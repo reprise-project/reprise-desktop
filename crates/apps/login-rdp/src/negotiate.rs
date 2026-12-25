@@ -10,9 +10,7 @@ const COOKIE_CHARS: usize = 9;
 /// The protocols the client offers and the user its `Cookie: mstshash=` names, without a
 /// `DOMAIN\` or `@domain`.
 pub fn peek_request(bytes: &[u8]) -> Option<(SecurityProtocol, Option<String>)> {
-    let request = ironrdp_core::decode::<X224<ConnectionRequest>>(bytes)
-        .ok()?
-        .0;
+    let request = ironrdp_core::decode::<X224<ConnectionRequest>>(bytes).ok()?.0;
     let user = match request.nego_data {
         Some(NegoRequestData::Cookie(cookie)) => {
             Some(repriselogin::account_name(&cookie.0).to_owned())

@@ -189,12 +189,8 @@ impl Row {
             Col::State => state_text(s.proto, s.state),
             Col::SentRate => self.conn.sent_rate.map(rate_text).unwrap_or_default(),
             Col::ReceivedRate => self.conn.recv_rate.map(rate_text).unwrap_or_default(),
-            Col::Sent => tcp
-                .map(|t| kb_text(t.bytes_sent / 1024))
-                .unwrap_or_default(),
-            Col::Received => (tcp)
-                .map(|t| kb_text(t.bytes_received / 1024))
-                .unwrap_or_default(),
+            Col::Sent => tcp.map(|t| kb_text(t.bytes_sent / 1024)).unwrap_or_default(),
+            Col::Received => (tcp).map(|t| kb_text(t.bytes_received / 1024)).unwrap_or_default(),
             Col::Rtt => (self.stat(col))
                 .map(|us| tr!("net-rtt", ms = us as f64 / 1000.0))
                 .unwrap_or_default(),
@@ -289,9 +285,7 @@ pub fn rows(
         .filter(|c| !(opt.hide_listening && c.socket.listening()))
         .filter(|c| !(opt.hide_loopback && c.socket.loopback()))
         .map(|c| {
-            let host = (!c.socket.listening())
-                .then(|| host_of(c.socket.remote.ip()))
-                .flatten();
+            let host = (!c.socket.listening()).then(|| host_of(c.socket.remote.ip())).flatten();
             Row {
                 name: c.owner.and_then(&name_of),
                 host_key: host.as_deref().map(str::to_lowercase),

@@ -31,10 +31,7 @@ impl State {
             return;
         }
         let Some((pick, enabled)) = self.menus.get(depth).map(|m| {
-            let enabled = matches!(
-                m.items.get(idx),
-                Some(MenuItem::Entry { enabled: true, .. })
-            );
+            let enabled = matches!(m.items.get(idx), Some(MenuItem::Entry { enabled: true, .. }));
             (m.kind.pick(idx), enabled)
         }) else {
             return;
@@ -90,11 +87,7 @@ impl State {
                 QuickCommand::Delete => self.quick_remove(&file),
             },
             MenuPick::Desktop { command, target } => self.desktop_command(command, target),
-            MenuPick::File {
-                command,
-                path,
-                facts,
-            } => self.file_command(command, path, &facts),
+            MenuPick::File { command, path, facts } => self.file_command(command, path, &facts),
             MenuPick::WindowList { windows, row } => self.window_list_activate(&windows, row),
             MenuPick::Jump { row, target } => self.jump_activate(row, &target),
             MenuPick::NotifyAction { id, key } => {
@@ -324,10 +317,7 @@ impl State {
             return;
         };
         let ws: Vec<WindowId> = a.windows.iter().map(|p| p.id).collect();
-        for Placed {
-            id: w, before: b, ..
-        } in a.windows
-        {
+        for Placed { id: w, before: b, .. } in a.windows {
             if b.maximized {
                 self.set_maximized(w, true);
             } else if let Some(x) = self.win(w) {
@@ -396,9 +386,7 @@ impl State {
             .collect();
         let shown = self.shown_desktops.take(self.desktops.current);
         let restore: Vec<WindowId> = match &shown {
-            Some(s) => (minimized.into_iter())
-                .filter(|w| s.minimized.contains(w))
-                .collect(),
+            Some(s) => (minimized.into_iter()).filter(|w| s.minimized.contains(w)).collect(),
             None if all => minimized,
             None => Vec::new(),
         };
@@ -449,14 +437,9 @@ impl State {
             }
         });
         self.focus_top();
-        let minimized = (shown.into_iter())
-            .filter(|&w| self.win(w).is_some_and(|x| x.minimized))
-            .collect();
-        self.shown_desktops.put(ShownDesktop {
-            desktop: self.desktops.current,
-            focus,
-            minimized,
-        });
+        let minimized =
+            (shown.into_iter()).filter(|&w| self.win(w).is_some_and(|x| x.minimized)).collect();
+        self.shown_desktops.put(ShownDesktop { desktop: self.desktops.current, focus, minimized });
     }
 
     /// In the buttons' order.
@@ -484,10 +467,8 @@ impl State {
         };
         let terminal = self.config.terminal.clone();
         self.spawn_quick_job(move || {
-            let files: Vec<Option<String>> = srcs
-                .iter()
-                .map(|src| crate::quicklaunch::add(&dir, src))
-                .collect();
+            let files: Vec<Option<String>> =
+                srcs.iter().map(|src| crate::quicklaunch::add(&dir, src)).collect();
             let items = crate::quicklaunch::scan(&dir, &terminal);
             Box::new(move |state: &mut State| state.quick_added(items, &files, slot, anchored))
         });
@@ -694,18 +675,10 @@ mod tests {
         assert_ne!(at(&h, a), Some((40, 50)));
         assert_ne!(asked(&h, a), Some((300, 200)));
         assert!(h.state.win(b.id).is_some_and(|x| !x.maximized));
-        assert_eq!(
-            row(&mut h),
-            Some(Undo::Tile),
-            "b's commit leaves it in its slot"
-        );
+        assert_eq!(row(&mut h), Some(Undo::Tile), "b's commit leaves it in its slot");
         command(&mut h, &mut c, TaskbarCommand::UndoArrange);
         assert_eq!(at(&h, a), Some((40, 50)));
-        assert_eq!(
-            asked(&h, a),
-            Some((300, 200)),
-            "a is asked for its old size"
-        );
+        assert_eq!(asked(&h, a), Some((300, 200)), "a is asked for its old size");
         let bw = h.state.win(b.id).expect("b");
         assert!(bw.maximized, "b is maximized again");
         assert_eq!(bw.saved, saved, "with its old restore frame");
@@ -761,12 +734,7 @@ mod tests {
     }
 
     /// Client size 300x200 at (40, 50), and what is kept for it, cascaded since.
-    fn cascaded() -> (
-        Harness,
-        TestClient,
-        Toplevel,
-        crate::windowrules::Remembered,
-    ) {
+    fn cascaded() -> (Harness, TestClient, Toplevel, crate::windowrules::Remembered) {
         let mut h = Harness::new();
         h.output("TEST-1", 1024, 768);
         let mut c = h.connect();
@@ -786,10 +754,7 @@ mod tests {
         let (mut h, mut c, t, own) = cascaded();
         h.state.set_maximized(t.id, true);
         h.roundtrip(&mut c);
-        let want = crate::windowrules::Remembered {
-            maximized: true,
-            ..own.clone()
-        };
+        let want = crate::windowrules::Remembered { maximized: true, ..own.clone() };
         assert_eq!(kept(&h, t), want);
         h.state.set_maximized(t.id, false);
         h.roundtrip(&mut c);
@@ -799,8 +764,7 @@ mod tests {
     #[test]
     fn a_cascaded_window_moved_or_snapped_since_keeps_its_own_size() {
         let (mut h, mut c, t, own) = cascaded();
-        h.state
-            .snap_to_zone(t.id, crate::raster::Rect::new(0, 0, 512, 700));
+        h.state.snap_to_zone(t.id, crate::raster::Rect::new(0, 0, 512, 700));
         h.roundtrip(&mut c);
         assert!(h.state.win(t.id).is_some_and(|w| w.snapped.is_some()));
         assert_eq!(kept(&h, t), own, "snapped");
@@ -816,11 +780,7 @@ mod tests {
             h.state.end_interaction();
             h.roundtrip(&mut c);
             let w = h.state.win(t.id).expect("window");
-            let want = crate::windowrules::Remembered {
-                x: w.x,
-                y: w.y,
-                ..own.clone()
-            };
+            let want = crate::windowrules::Remembered { x: w.x, y: w.y, ..own.clone() };
             assert!(w.snapped.is_none() && (w.x, w.y) != (own.x, own.y));
             assert_eq!(kept(&h, t), want, "dropped at {at:?}");
         }
@@ -831,8 +791,7 @@ mod tests {
         let (mut h, mut c, t, _) = cascaded();
         let r = h.state.win(t.id).expect("window").frame_rect();
         h.pointer_to(f64::from(r.right() - 1), 200.0);
-        h.state
-            .begin_resize(t.id, reprisekit::classic::frame::Edges::RIGHT);
+        h.state.begin_resize(t.id, reprisekit::classic::frame::Edges::RIGHT);
         h.pointer_to(f64::from(r.right() - 101), 200.0);
         h.state.end_interaction();
         h.roundtrip(&mut c);
@@ -970,10 +929,7 @@ mod tests {
         h.pointer_to(1400.0, 300.0);
         command(&mut h, &mut c, TaskbarCommand::Cascade);
         let x = at(&h, t).map(|(x, _)| x);
-        assert!(
-            x.is_some_and(|x| x >= 1024),
-            "TEST-2's cascade takes it, at {x:?}"
-        );
+        assert!(x.is_some_and(|x| x >= 1024), "TEST-2's cascade takes it, at {x:?}");
     }
 
     #[test]
@@ -989,19 +945,11 @@ mod tests {
         h.pointer_to(500.0, 400.0);
         command(&mut h, &mut c, TaskbarCommand::TileHorizontal);
         assert!(h.state.wm.snap.group_of(a.id).is_none(), "out of its group");
-        assert!(
-            h.state
-                .win(a.id)
-                .is_some_and(|x| x.snapped.is_none() && x.zone.is_none())
-        );
+        assert!(h.state.win(a.id).is_some_and(|x| x.snapped.is_none() && x.zone.is_none()));
         command(&mut h, &mut c, TaskbarCommand::UndoArrange);
         assert_eq!(frames(&h), was);
         assert!(h.state.wm.snap.shares_group(a.id, b.id), "grouped again");
-        assert!(
-            h.state
-                .win(b.id)
-                .is_some_and(|x| x.snapped.is_some() && x.zone.is_some())
-        );
+        assert!(h.state.win(b.id).is_some_and(|x| x.snapped.is_some() && x.zone.is_some()));
     }
 
     #[test]
@@ -1034,10 +982,6 @@ mod tests {
         }
         h.pointer_to(500.0, 400.0);
         command(&mut h, &mut c, TaskbarCommand::Cascade);
-        assert_eq!(
-            row(&mut h),
-            Some(Undo::Cascade),
-            "every window stayed at its slot"
-        );
+        assert_eq!(row(&mut h), Some(Undo::Cascade), "every window stayed at its slot");
     }
 }

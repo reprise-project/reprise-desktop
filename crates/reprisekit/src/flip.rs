@@ -22,10 +22,7 @@ impl Homography {
         if w <= f64::EPSILON {
             return None;
         }
-        Some((
-            (a[0] * u + a[1] * v + a[2]) / w,
-            (b[0] * u + b[1] * v + b[2]) / w,
-        ))
+        Some(((a[0] * u + a[1] * v + a[2]) / w, (b[0] * u + b[1] * v + b[2]) / w))
     }
 
     /// The most a short line at `(u, v)` grows, whichever way it runs.
@@ -277,11 +274,7 @@ pub fn insert_roll(pos: f64, to: f64, n: usize, i: usize, follow: bool) -> (f64,
     let m = (n + 1) as f64;
     let target = to.round().rem_euclid(n as f64);
     let onto = follow && to > pos && target == i as f64;
-    let end = if target < i as f64 || onto {
-        target
-    } else {
-        target + 1.0
-    };
+    let end = if target < i as f64 || onto { target } else { target + 1.0 };
     let ahead = now + (to - pos);
     (now, end + ((ahead - end) / m).round() * m)
 }
@@ -307,11 +300,7 @@ fn depth(k: usize, n: usize, pos: f64) -> f64 {
 /// more than `shown` cards the last shown one is half faded and the ones behind it are not drawn.
 fn place(depth: f64, n: usize, g: &Geometry) -> (f64, f32) {
     let tail = |d: f64| {
-        if n <= g.shown {
-            1.0
-        } else {
-            ((g.shown as f64 - d) / 2.0).clamp(0.0, 1.0)
-        }
+        if n <= g.shown { 1.0 } else { ((g.shown as f64 - d) / 2.0).clamp(0.0, 1.0) }
     };
     if depth >= 0.0 {
         return (depth, tail(depth) as f32);
@@ -411,11 +400,7 @@ impl Pose {
         let a = [ct, -st, st * h];
         let b = [st, ct, -ct * h];
         let lin = |p: [f64; 3], q: [f64; 3], x: f64, y: f64, c: f64| {
-            [
-                x * p[0] + y * q[0],
-                x * p[1] + y * q[1],
-                x * p[2] + y * q[2] + c,
-            ]
+            [x * p[0] + y * q[0], x * p[1] + y * q[1], x * p[2] + y * q[2] + c]
         };
         let wx = lin(a, b, s * cy_, 0.0, self.x);
         let wy = lin(a, b, 0.0, s * cp, self.y);
@@ -423,11 +408,7 @@ impl Pose {
         // A world point lands at centre + eye·(world - centre) / (eye - z).
         let rw = [-wz[0], -wz[1], eye - wz[2]];
         let row = |c: f64, p: [f64; 3]| {
-            [
-                c * rw[0] + eye * p[0],
-                c * rw[1] + eye * p[1],
-                c * rw[2] + eye * (p[2] - c),
-            ]
+            [c * rw[0] + eye * p[0], c * rw[1] + eye * p[1], c * rw[2] + eye * (p[2] - c)]
         };
         Homography([row(cx, wx), row(cy, wy), rw])
     }
@@ -438,10 +419,8 @@ impl Pose {
 pub fn bounds(m: &Homography, size: (i32, i32)) -> Rect {
     const NOISE: f64 = 1e-6;
     let (w, h) = (f64::from(size.0), f64::from(size.1));
-    let pts: Vec<(f64, f64)> = [(0.0, 0.0), (w, 0.0), (0.0, h), (w, h)]
-        .iter()
-        .filter_map(|&(u, v)| m.map(u, v))
-        .collect();
+    let pts: Vec<(f64, f64)> =
+        [(0.0, 0.0), (w, 0.0), (0.0, h), (w, h)].iter().filter_map(|&(u, v)| m.map(u, v)).collect();
     let min = |f: fn(&(f64, f64)) -> f64| pts.iter().map(f).fold(f64::INFINITY, f64::min);
     let max = |f: fn(&(f64, f64)) -> f64| pts.iter().map(f).fold(f64::NEG_INFINITY, f64::max);
     let x0 = (min(|p| p.0) + NOISE).floor();
@@ -492,25 +471,17 @@ mod tests {
     fn the_stack_recedes_up_and_left_in_ever_shorter_steps() {
         let cards = layout(HD, &[(800, 500); 5], 0.0, &GEOMETRY);
         let at: Vec<(f64, f64)> = (0..5).map(|k| corner(&card(&cards, k))).collect();
-        let steps: Vec<(f64, f64)> = at
-            .windows(2)
-            .map(|p| (p[1].0 - p[0].0, p[1].1 - p[0].1))
-            .collect();
+        let steps: Vec<(f64, f64)> =
+            at.windows(2).map(|p| (p[1].0 - p[0].0, p[1].1 - p[0].1)).collect();
         for s in &steps {
-            assert!(
-                s.0 < 0.0 && s.1 < 0.0,
-                "each step goes up and left: {steps:?}"
-            );
+            assert!(s.0 < 0.0 && s.1 < 0.0, "each step goes up and left: {steps:?}");
         }
         for s in steps.windows(2) {
             assert!(s[1].0.abs() < s[0].0.abs(), "x steps shrink: {steps:?}");
             assert!(s[1].1.abs() < s[0].1.abs(), "y steps shrink: {steps:?}");
         }
         let h = |k: usize| card(&cards, k).bounds.height;
-        assert!(
-            h(1) < h(0) && h(2) < h(1),
-            "cards further back draw smaller"
-        );
+        assert!(h(1) < h(0) && h(2) < h(1), "cards further back draw smaller");
     }
 
     #[test]
@@ -568,10 +539,7 @@ mod tests {
         let (f5, f9) = (corner(&card(&five, 0)), corner(&card(&nine, 0)));
         assert!(f9.0 > f5.0 + 50.0 && f9.1 > f5.1 + 40.0, "{f5:?} {f9:?}");
         let (e5, e9) = (corner(&card(&five, 4)), corner(&card(&nine, 8)));
-        assert!(
-            (e5.0 - e9.0).abs() < 15.0 && (e5.1 - e9.1).abs() < 15.0,
-            "{e5:?} {e9:?}"
-        );
+        assert!((e5.0 - e9.0).abs() < 15.0 && (e5.1 - e9.1).abs() < 15.0, "{e5:?} {e9:?}");
     }
 
     #[test]
@@ -579,10 +547,7 @@ mod tests {
         let sizes = [(800, 500); 5];
         let at = |pos: f64| corner(&card(&layout(HD, &sizes, pos, &GEOMETRY), 2));
         let (a, m, b) = (at(1.0), at(0.5), at(0.0));
-        assert!(
-            b.0 < m.0 && m.0 < a.0 && b.1 < m.1 && m.1 < a.1,
-            "{b:?} {m:?} {a:?}"
-        );
+        assert!(b.0 < m.0 && m.0 < a.0 && b.1 < m.1 && m.1 < a.1, "{b:?} {m:?} {a:?}");
     }
 
     #[test]
@@ -593,10 +558,7 @@ mod tests {
         let m = view.after(&c.to_screen).after(&texels);
         for (u, v) in [(0.0, 0.0), (320.0, 0.0), (0.0, 240.0), (160.0, 100.0)] {
             let (x, y) = c.to_screen.map(u * 2.0, v * 2.0).unwrap();
-            assert!(
-                close(m.map(u, v).unwrap(), (10.0 + 2.0 * x, 20.0 + 2.0 * y)),
-                "texel {u},{v}"
-            );
+            assert!(close(m.map(u, v).unwrap(), (10.0 + 2.0 * x, 20.0 + 2.0 * y)), "texel {u},{v}");
         }
     }
 
@@ -643,19 +605,13 @@ mod tests {
         let c = card(&early, 0);
         assert_eq!((c.depth, c.alpha), (-0.25, 0.5));
         let at = corner(&c);
-        assert!(
-            at.0 > front.0 && at.1 > front.1,
-            "on forward: {at:?} {front:?}"
-        );
+        assert!(at.0 > front.0 && at.1 > front.1, "on forward: {at:?} {front:?}");
         assert_eq!(early.last().unwrap().entry, 0, "drawn in front");
         let late = layout(AREA, &sizes, 0.75, &GEOMETRY);
         let c = card(&late, 0);
         assert_eq!(c.alpha, 0.5);
         let at = corner(&c);
-        assert!(
-            at.0 < back.0 + 1.0 && at.0 > back.0 - 100.0,
-            "at the back: {at:?} {back:?}"
-        );
+        assert!(at.0 < back.0 + 1.0 && at.0 > back.0 - 100.0, "at the back: {at:?} {back:?}");
         assert_eq!(late[0].entry, 0, "drawn behind every card");
         assert_eq!(card(&late, 1).depth, 0.25);
     }
@@ -692,10 +648,7 @@ mod tests {
         let (x, y) = front.to_screen.map(200.0, 150.0).unwrap();
         assert_eq!(hit(&cards, x, y), Some(0));
         let (x, y) = back.to_screen.map(5.0, 5.0).unwrap();
-        assert!(
-            hit(&cards[1..], x, y).is_none(),
-            "front card misses {x},{y}"
-        );
+        assert!(hit(&cards[1..], x, y).is_none(), "front card misses {x},{y}");
         assert_eq!(hit(&cards, x, y), Some(1));
         assert_eq!(hit(&cards, 999.0, 2.0), None);
     }
@@ -704,13 +657,7 @@ mod tests {
     fn a_flat_pose_maps_the_picture_onto_its_rect() {
         let r = Rect::new(130, 75, 640, 480);
         let m = Pose::flat(r).homography(AREA, (640, 480), &GEOMETRY);
-        for (u, v) in [
-            (0.0, 0.0),
-            (640.0, 0.0),
-            (0.0, 480.0),
-            (640.0, 480.0),
-            (17.0, 301.0),
-        ] {
+        for (u, v) in [(0.0, 0.0), (640.0, 0.0), (0.0, 480.0), (640.0, 480.0), (17.0, 301.0)] {
             let (x, y) = m.map(u, v).unwrap();
             assert!(
                 (x - 130.0 - u).abs() < 1e-6 && (y - 75.0 - v).abs() < 1e-6,
@@ -750,11 +697,7 @@ mod tests {
     #[test]
     fn unflown_the_windows_lie_on_the_desktop_with_the_top_one_last() {
         let sizes = [(400, 300), (640, 480), (300, 200)];
-        let flat = [
-            Some(Rect::new(10, 10, 400, 300)),
-            Some(Rect::new(200, 100, 640, 480)),
-            None,
-        ];
+        let flat = [Some(Rect::new(10, 10, 400, 300)), Some(Rect::new(200, 100, 640, 480)), None];
         let cards = fly(AREA, &sizes, &flat, 1, 0.0, 0.0, &GEOMETRY);
         let order: Vec<usize> = cards.iter().map(|c| c.entry).collect();
         assert_eq!(order, [0, 1], "the minimized one is not drawn; 1 on top");
@@ -816,11 +759,7 @@ mod tests {
                 for j in 0..n {
                     let was = card(&before, j).depth;
                     let is = card(&after, if j >= i { j + 1 } else { j }).depth;
-                    let want = if was < 0.0 || was < new {
-                        was
-                    } else {
-                        was + 1.0
-                    };
+                    let want = if was < 0.0 || was < new { was } else { was + 1.0 };
                     assert!(
                         (is - want).abs() < 1e-9,
                         "entry {j}, joining at {i} at {pos}: depth {is}, want {want}"

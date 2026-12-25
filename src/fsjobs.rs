@@ -87,10 +87,7 @@ pub fn setup(state: &mut State) {
     });
     match joined {
         Ok(_) => state.fsjobs.tx = Some(tx),
-        Err(e) => log::warn!(
-            "fsjobs: no channel ({}); file work runs on the loop",
-            e.error
-        ),
+        Err(e) => log::warn!("fsjobs: no channel ({}); file work runs on the loop", e.error),
     }
 }
 
@@ -222,9 +219,7 @@ impl FsJobs {
             (&mut self.watches, "folder watches"),
         ]
         .into_iter()
-        .fold(true, |all, (pool, what)| {
-            pool.start_waiting(&tx, what, now) && all
-        })
+        .fold(true, |all, (pool, what)| pool.start_waiting(&tx, what, now) && all)
     }
 }
 
@@ -342,20 +337,18 @@ fn thread(tx: Sender<OnLoop>, work: Work, running: Option<Arc<AtomicUsize>>) -> 
     // Outside the closure, which a failed spawn drops.
     let kept = Arc::new(Mutex::new(Some(work)));
     let taken = Arc::clone(&kept);
-    let spawned = std::thread::Builder::new()
-        .name("fsjobs".into())
-        .spawn(move || {
-            let Some(work) = lock(&taken).take() else {
-                return;
-            };
-            let done = std::panic::catch_unwind(std::panic::AssertUnwindSafe(work))
-                .unwrap_or_else(|_| Box::new(|_| log::error!("fsjobs: a job panicked")));
-            // Before the send, so the loop finds the thread free when the result arrives.
-            if let Some(running) = running {
-                running.fetch_sub(1, Ordering::AcqRel);
-            }
-            let _ = tx.send(done);
-        });
+    let spawned = std::thread::Builder::new().name("fsjobs".into()).spawn(move || {
+        let Some(work) = lock(&taken).take() else {
+            return;
+        };
+        let done = std::panic::catch_unwind(std::panic::AssertUnwindSafe(work))
+            .unwrap_or_else(|_| Box::new(|_| log::error!("fsjobs: a job panicked")));
+        // Before the send, so the loop finds the thread free when the result arrives.
+        if let Some(running) = running {
+            running.fetch_sub(1, Ordering::AcqRel);
+        }
+        let _ = tx.send(done);
+    });
     let Err(e) = spawned else {
         return Ok(());
     };
@@ -383,11 +376,7 @@ pub struct Reads<T = ()> {
 
 impl<T> Default for Reads<T> {
     fn default() -> Self {
-        Reads {
-            next: 0,
-            running: Vec::new(),
-            landed: 0,
-        }
+        Reads { next: 0, running: Vec::new(), landed: 0 }
     }
 }
 
@@ -447,27 +436,16 @@ pub struct Action {
 impl Action {
     /// A late answer is dropped.
     pub fn reads(title: impl Into<String>) -> Action {
-        Action {
-            title: title.into(),
-            late: None,
-            gave_up: None,
-        }
+        Action { title: title.into(), late: None, gave_up: None }
     }
 
     /// Its work changes files only after [`Gate::change`].
     pub fn changes(title: impl Into<String>, late: fn(&mut State)) -> Action {
-        Action {
-            title: title.into(),
-            late: Some(late),
-            gave_up: None,
-        }
+        Action { title: title.into(), late: Some(late), gave_up: None }
     }
 
     pub fn on_give_up(self, gave_up: fn(&mut State, bool)) -> Action {
-        Action {
-            gave_up: Some(gave_up),
-            ..self
-        }
+        Action { gave_up: Some(gave_up), ..self }
     }
 
     /// `changing`: the work had passed [`Gate::change`].
@@ -596,13 +574,11 @@ impl State {
         if std::mem::replace(&mut self.fsjobs.retrying, true) {
             return;
         }
-        let armed = self
-            .handle
-            .insert_source(Timer::from_duration(RETRY), |_, _, state| {
-                state.fsjobs.retrying = false;
-                state.start_waiting_jobs();
-                TimeoutAction::Drop
-            });
+        let armed = self.handle.insert_source(Timer::from_duration(RETRY), |_, _, state| {
+            state.fsjobs.retrying = false;
+            state.start_waiting_jobs();
+            TimeoutAction::Drop
+        });
         if let Err(e) = armed {
             self.fsjobs.retrying = false;
             log::warn!("fsjobs: no timer to try again: {}", e.error);
@@ -744,8 +720,7 @@ mod tests {
     #[test]
     fn a_job_answer_that_panics_leaves_later_launches_stamped_at_the_current_count() {
         let mut h = crate::harness::Harness::new();
-        h.state
-            .spawn_job(|| Box::new(|_: &mut State| panic!("a bug")));
+        h.state.spawn_job(|| Box::new(|_: &mut State| panic!("a bug")));
         h.state.turns.input_to(None);
         assert_eq!(h.state.new_launch().turns, h.state.turns.count());
     }
@@ -774,10 +749,7 @@ mod tests {
         use std::os::unix::fs::OpenOptionsExt;
         let hang = fifo("cap");
         let (tx, _rx) = channel::channel::<OnLoop>();
-        let mut jobs = FsJobs {
-            tx: Some(tx.clone()),
-            ..Default::default()
-        };
+        let mut jobs = FsJobs { tx: Some(tx.clone()), ..Default::default() };
         for _ in 0..MAX_THREADS + 3 {
             let path = hang.clone();
             let work: Work = Box::new(move || {
@@ -787,14 +759,9 @@ mod tests {
             assert!(jobs.files.spawn(tx.clone(), work, Instant::now()));
         }
         let running = Arc::clone(&jobs.files.running);
-        until("the threads to start", || {
-            running.load(Ordering::Acquire) == MAX_THREADS
-        });
+        until("the threads to start", || running.load(Ordering::Acquire) == MAX_THREADS);
         assert_eq!(jobs.files.waiting.len(), 3, "jobs past the cap wait");
-        assert_eq!(
-            jobs.files.check(Instant::now() + STALLED, "file jobs"),
-            None
-        );
+        assert_eq!(jobs.files.check(Instant::now() + STALLED, "file jobs"), None);
         assert!(jobs.files.warned);
         jobs.start_waiting(Instant::now());
         assert_eq!(jobs.files.waiting.len(), 3, "no thread came back");
@@ -826,10 +793,7 @@ mod tests {
     #[test]
     fn jobs_waiting_past_the_cap_warn_only_once_no_thread_has_come_back_for_stalled() {
         let (tx, _rx) = channel::channel::<OnLoop>();
-        let mut jobs = FsJobs {
-            tx: Some(tx.clone()),
-            ..Default::default()
-        };
+        let mut jobs = FsJobs { tx: Some(tx.clone()), ..Default::default() };
         let running = Arc::clone(&jobs.files.running);
         running.store(MAX_THREADS, Ordering::Release);
         let t0 = Instant::now();
@@ -849,10 +813,7 @@ mod tests {
         assert_eq!(jobs.files.waiting.len(), 2);
         assert!(!jobs.files.warned, "a burst past the cap is not a stall");
         let second = Duration::from_secs(1);
-        assert_eq!(
-            jobs.files.check(t0 + second, "file jobs"),
-            Some(STALLED - second)
-        );
+        assert_eq!(jobs.files.check(t0 + second, "file jobs"), Some(STALLED - second));
 
         running.fetch_sub(1, Ordering::AcqRel);
         jobs.files.start_waiting(&tx, "file jobs", t0 + second);
@@ -867,16 +828,12 @@ mod tests {
         assert!(jobs.files.warned, "no thread came back for {STALLED:?}");
 
         release.store(true, Ordering::Release);
-        until("the started job to end", || {
-            running.load(Ordering::Acquire) == MAX_THREADS - 1
-        });
+        until("the started job to end", || running.load(Ordering::Acquire) == MAX_THREADS - 1);
         jobs.files.start_waiting(&tx, "file jobs", t0 + STALLED * 2);
         assert!(jobs.files.waiting.is_empty());
         assert!(!jobs.files.warned, "the waiting jobs have started");
         assert_eq!(jobs.files.check(t0 + STALLED * 9, "file jobs"), None);
-        until("the last job to end", || {
-            running.load(Ordering::Acquire) == MAX_THREADS - 1
-        });
+        until("the last job to end", || running.load(Ordering::Acquire) == MAX_THREADS - 1);
         assert!(!jobs.files.warned);
     }
 
@@ -885,10 +842,7 @@ mod tests {
         use std::os::unix::fs::OpenOptionsExt;
         let hang = fifo("now");
         let (tx, _rx) = channel::channel::<OnLoop>();
-        let mut jobs = FsJobs {
-            tx: Some(tx.clone()),
-            ..Default::default()
-        };
+        let mut jobs = FsJobs { tx: Some(tx.clone()), ..Default::default() };
         for _ in 0..MAX_THREADS + 1 {
             let path = hang.clone();
             let work: Work = Box::new(move || {
@@ -898,9 +852,7 @@ mod tests {
             assert!(jobs.files.spawn(tx.clone(), work, Instant::now()));
         }
         let running = Arc::clone(&jobs.files.running);
-        until("the threads to start", || {
-            running.load(Ordering::Acquire) == MAX_THREADS
-        });
+        until("the threads to start", || running.load(Ordering::Acquire) == MAX_THREADS);
         let painted = Arc::new(AtomicBool::new(false));
         let done = Arc::clone(&painted);
         let paint: Work = Box::new(move || {
@@ -912,10 +864,8 @@ mod tests {
         assert_eq!(jobs.files.waiting.len(), 1, "only the file job waits");
         // Answers the blocked reads, so their threads end.
         while running.load(Ordering::Acquire) > 0 {
-            let _ = std::fs::OpenOptions::new()
-                .write(true)
-                .custom_flags(libc::O_NONBLOCK)
-                .open(&hang);
+            let _ =
+                std::fs::OpenOptions::new().write(true).custom_flags(libc::O_NONBLOCK).open(&hang);
             std::thread::sleep(Duration::from_millis(2));
         }
         let _ = std::fs::remove_dir_all(hang.parent().unwrap());
@@ -926,26 +876,15 @@ mod tests {
         let t0 = Instant::now();
         let mut r = Reads::default();
         let a = r.start(t0, ()).unwrap();
-        assert_eq!(
-            r.start(t0 + STUCK / 2, ()),
-            None,
-            "the first read runs fresh"
-        );
+        assert_eq!(r.start(t0 + STUCK / 2, ()), None, "the first read runs fresh");
         assert_eq!(r.retry_in(t0 + STUCK / 2), Some(STUCK / 2));
         let b = r.start(t0 + STUCK, ()).expect("the first read is stuck");
         assert_eq!(r.start(t0 + STUCK, ()), None, "the second read runs fresh");
         let c = r.start(t0 + STUCK * 2, ()).unwrap();
-        assert_eq!(
-            r.start(t0 + STUCK * 9, ()),
-            None,
-            "{MAX_READS} reads in flight"
-        );
+        assert_eq!(r.start(t0 + STUCK * 9, ()), None, "{MAX_READS} reads in flight");
         assert_eq!(r.retry_in(t0 + STUCK * 9), None);
         assert!(r.land(b), "the newest landing read is current");
-        assert!(
-            !r.land(a),
-            "an older read landing after a newer one is stale"
-        );
+        assert!(!r.land(a), "an older read landing after a newer one is stale");
         assert!(r.start(t0 + STUCK * 9, ()).is_some(), "a slot came back");
         assert!(r.land(c));
     }
@@ -955,10 +894,8 @@ mod tests {
         let end = Instant::now() + Duration::from_secs(5);
         while !done() {
             assert!(Instant::now() < end, "timed out answering the reads");
-            let _ = std::fs::OpenOptions::new()
-                .write(true)
-                .custom_flags(libc::O_NONBLOCK)
-                .open(hang);
+            let _ =
+                std::fs::OpenOptions::new().write(true).custom_flags(libc::O_NONBLOCK).open(hang);
             std::thread::sleep(Duration::from_millis(2));
         }
     }
@@ -968,10 +905,7 @@ mod tests {
         let hang = fifo("late");
         let made = hang.with_file_name("New Folder");
         let (tx, _rx) = channel::channel::<OnLoop>();
-        let mut jobs = FsJobs {
-            tx: Some(tx.clone()),
-            ..Default::default()
-        };
+        let mut jobs = FsJobs { tx: Some(tx.clone()), ..Default::default() };
         let gate = Gate::default();
         let entered = Arc::new(AtomicBool::new(false));
         let (path, dir, inside) = (hang.clone(), made.clone(), Arc::clone(&entered));
@@ -996,10 +930,7 @@ mod tests {
     fn actions_start_while_file_jobs_are_stuck_and_wait_only_for_actions() {
         let hang = fifo("pools");
         let (tx, _rx) = channel::channel::<OnLoop>();
-        let mut jobs = FsJobs {
-            tx: Some(tx.clone()),
-            ..Default::default()
-        };
+        let mut jobs = FsJobs { tx: Some(tx.clone()), ..Default::default() };
         let stuck = |path: std::path::PathBuf| -> Work {
             Box::new(move || {
                 let _ = std::fs::read(&path);
@@ -1007,15 +938,10 @@ mod tests {
             })
         };
         for _ in 0..MAX_THREADS {
-            assert!(
-                jobs.files
-                    .spawn(tx.clone(), stuck(hang.clone()), Instant::now())
-            );
+            assert!(jobs.files.spawn(tx.clone(), stuck(hang.clone()), Instant::now()));
         }
         let files = Arc::clone(&jobs.files.running);
-        until("the file jobs to start", || {
-            files.load(Ordering::Acquire) == MAX_THREADS
-        });
+        until("the file jobs to start", || files.load(Ordering::Acquire) == MAX_THREADS);
         let ran = Arc::new(AtomicBool::new(false));
         let done = Arc::clone(&ran);
         let action = gated(Gate::default(), None, move |_: &Gate| -> OnLoop {

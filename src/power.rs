@@ -238,12 +238,7 @@ async fn run(
         match login1
             .call_method(
                 "Inhibit",
-                &(
-                    what,
-                    "reprise",
-                    "the compositor handles the lid and the buttons",
-                    "block",
-                ),
+                &(what, "reprise", "the compositor handles the lid and the buttons", "block"),
             )
             .await
         {
@@ -318,10 +313,7 @@ async fn run(
         if iface != UPOWER_NAME {
             continue;
         }
-        if let Some(v) = changed
-            .get("OnBattery")
-            .and_then(|v| bool::try_from(v.clone()).ok())
-        {
+        if let Some(v) = changed.get("OnBattery").and_then(|v| bool::try_from(v.clone()).ok()) {
             let _ = reports.send(Report::OnBattery(v));
         }
     }
@@ -332,11 +324,7 @@ async fn run(
 pub(crate) async fn session_path(login1: &Proxy<'_>) -> zbus::Result<OwnedObjectPath> {
     let reply = match std::env::var("XDG_SESSION_ID") {
         Ok(id) if !id.is_empty() => login1.call_method("GetSession", &(id,)).await?,
-        _ => {
-            login1
-                .call_method("GetSessionByPID", &(std::process::id(),))
-                .await?
-        }
+        _ => login1.call_method("GetSessionByPID", &(std::process::id(),)).await?,
     };
     reply.body().deserialize()
 }
@@ -379,14 +367,7 @@ async fn preparing(conn: &Connection) -> bool {
 /// Whether systemd on `conn` has a start job queued for `shutdown.target`, which every power off,
 /// reboot, halt and kexec pulls in; false when systemd does not answer.
 async fn shutdown_queued(conn: &Connection) -> bool {
-    type Job = (
-        u32,
-        String,
-        String,
-        String,
-        OwnedObjectPath,
-        OwnedObjectPath,
-    );
+    type Job = (u32, String, String, String, OwnedObjectPath, OwnedObjectPath);
     let read = async {
         let systemd: Proxy<'_> = zbus::proxy::Builder::new(conn)
             .destination(SYSTEMD_NAME)
@@ -558,21 +539,10 @@ async fn watch_session(
 
 async fn sleep_delay(login1: &Proxy<'_>) -> Result<OwnedFd, String> {
     let reply = login1
-        .call_method(
-            "Inhibit",
-            &(
-                "sleep",
-                "reprise",
-                "locking the screen before sleep",
-                "delay",
-            ),
-        )
+        .call_method("Inhibit", &("sleep", "reprise", "locking the screen before sleep", "delay"))
         .await
         .map_err(|e| e.to_string())?;
-    let fd = reply
-        .body()
-        .deserialize::<ZOwnedFd>()
-        .map_err(|e| e.to_string())?;
+    let fd = reply.body().deserialize::<ZOwnedFd>().map_err(|e| e.to_string())?;
     Ok(fd.into())
 }
 
@@ -584,11 +554,7 @@ async fn take_sleep_delay(login1: &Proxy<'_>, reports: &Sender<Report>, loud: bo
             true
         }
         Err(e) => {
-            let level = if loud {
-                log::Level::Info
-            } else {
-                log::Level::Debug
-            };
+            let level = if loud { log::Level::Info } else { log::Level::Debug };
             log::log!(
                 level,
                 "power: no sleep delay inhibitor ({e}); asked again in {retry:?}",
@@ -650,10 +616,7 @@ async fn watch_sleep(login1: Proxy<'static>, reports: Sender<Report>, retry: Dur
 
 /// A system bus connection whose calls give up after [`reprisebus::METHOD_TIMEOUT`].
 async fn system_bus() -> zbus::Result<Connection> {
-    zbus::connection::Builder::system()
-        .method_timeout(reprisebus::METHOD_TIMEOUT)
-        .build()
-        .await
+    zbus::connection::Builder::system().method_timeout(reprisebus::METHOD_TIMEOUT).build().await
 }
 
 /// Runs [`watch_inhibitors`] on a thread and a connection of its own, so a stall there holds
@@ -785,11 +748,7 @@ pub(crate) fn report(state: &mut State, r: Report) {
                 crate::idle::arm(state);
                 if heard {
                     use repriseaudio::sounds::Event;
-                    state.event_sound(if v {
-                        Event::PowerUnplug
-                    } else {
-                        Event::PowerPlug
-                    });
+                    state.event_sound(if v { Event::PowerUnplug } else { Event::PowerPlug });
                 }
             }
         }
@@ -838,15 +797,13 @@ fn sleeping(state: &mut State) {
         return;
     }
     state.power.cover_wait = Some(wait);
-    let timer = state
-        .handle
-        .insert_source(Timer::from_duration(COVER_WAIT), |_, _, state| {
-            state.power.cover_timer = None;
-            if state.power.cover_wait.is_some() {
-                release_sleep(state, "the cover was not presented in time");
-            }
-            TimeoutAction::Drop
-        });
+    let timer = state.handle.insert_source(Timer::from_duration(COVER_WAIT), |_, _, state| {
+        state.power.cover_timer = None;
+        if state.power.cover_wait.is_some() {
+            release_sleep(state, "the cover was not presented in time");
+        }
+        TimeoutAction::Drop
+    });
     match timer {
         Ok(t) => state.power.cover_timer = Some(t),
         Err(e) => log::warn!("power: cover timer: {}", e.error),
@@ -894,9 +851,7 @@ pub fn capture_calls(state: &mut State) -> async_channel::Receiver<Call> {
 /// The calls `calls` holds, past every hint.
 #[cfg(test)]
 pub fn calls_but_hints(calls: &async_channel::Receiver<Call>) -> Vec<Call> {
-    std::iter::from_fn(|| calls.try_recv().ok())
-        .filter(|c| !matches!(c, Call::Hint(_)))
-        .collect()
+    std::iter::from_fn(|| calls.try_recv().ok()).filter(|c| !matches!(c, Call::Hint(_))).collect()
 }
 
 /// Hands the loop its calls; both hints go out first, so logind drops what a crashed
@@ -1011,10 +966,7 @@ pub fn setup_greeter(state: &mut State) {
             report(state, r);
         }
     }) {
-        log::warn!(
-            "power: no report channel ({}); logind keeps the lid",
-            e.error
-        );
+        log::warn!("power: no report channel ({}); logind keeps the lid", e.error);
         return;
     }
     let (calls_tx, calls_rx) = async_channel::unbounded::<Call>();
@@ -1149,12 +1101,7 @@ pub fn follow_lid(state: &mut State) {
     let mut undocked = false;
     for (panel, shown) in panels {
         let name = panel.name();
-        let want = panel_wanted(
-            state.power.lid_closed,
-            external,
-            shown,
-            lid_took(state, &name),
-        );
+        let want = panel_wanted(state.power.lid_closed, external, shown, lid_took(state, &name));
         if shown {
             lid_forgets(state, &name);
         }
@@ -1177,13 +1124,11 @@ fn arm_lid_check(state: &mut State) {
     if let Some(t) = state.power.lid_timer.take() {
         state.handle.remove(t);
     }
-    let timer = state
-        .handle
-        .insert_source(Timer::from_duration(LID_GRACE), |_, _, state| {
-            state.power.lid_timer = None;
-            lid_grace_over(state);
-            TimeoutAction::Drop
-        });
+    let timer = state.handle.insert_source(Timer::from_duration(LID_GRACE), |_, _, state| {
+        state.power.lid_timer = None;
+        lid_grace_over(state);
+        TimeoutAction::Drop
+    });
     match timer {
         Ok(t) => state.power.lid_timer = Some(t),
         Err(e) => log::warn!("power: lid timer: {}", e.error),
@@ -1221,10 +1166,8 @@ fn lid_shut(state: &mut State) {
 /// A shut lid a remote client holds the action of: the panels go dark, and unless this
 /// session's own client shows its desktop, a `lid_close` that would hide the desktop locks it.
 fn held_lid(state: &mut State) {
-    let hides = !matches!(
-        state.config.power.lid_close,
-        PowerAction::Nothing | PowerAction::ScreenOff
-    );
+    let hides =
+        !matches!(state.config.power.lid_close, PowerAction::Nothing | PowerAction::ScreenOff);
     if hides && !state.remote_controlled() {
         crate::lockview::lock(state);
     }
@@ -1370,10 +1313,7 @@ pub fn remote_control_changed(state: &mut State) {
     if std::mem::replace(&mut state.power.remote, remote) == remote {
         return;
     }
-    log::info!(
-        "power: remote control {}",
-        if remote { "started" } else { "ended" }
-    );
+    log::info!("power: remote control {}", if remote { "started" } else { "ended" });
     if remote {
         crate::idle::notify_activity(state);
     }
@@ -1431,11 +1371,7 @@ mod tests {
     #[test]
     fn going_to_sleep_locks_without_a_delay_inhibitor_and_waits_only_with_one() {
         assert_eq!(sleep_plan(true, true), (true, true));
-        assert_eq!(
-            sleep_plan(true, false),
-            (true, false),
-            "no inhibitor: lock, nothing to hold"
-        );
+        assert_eq!(sleep_plan(true, false), (true, false), "no inhibitor: lock, nothing to hold");
         assert_eq!(sleep_plan(false, true), (false, false));
         assert_eq!(sleep_plan(false, false), (false, false));
     }
@@ -1528,10 +1464,7 @@ mod tests {
         assert!(!held("idle", who, "block", 0));
         assert!(!held("sleep", "reprise", "block", 0));
         assert!(!held("sleep:idle", who, "delay", 0));
-        assert!(
-            !held("sleep:idle", who, "block", 1000),
-            "only root speaks for the login manager"
-        );
+        assert!(!held("sleep:idle", who, "block", 1000), "only root speaks for the login manager");
         assert!(!remote_elsewhere(&[]));
     }
 
@@ -1567,9 +1500,7 @@ mod tests {
             };
             let flag = Arc::new(AtomicBool::new(false));
             zbus::block_on(async {
-                let fake = FakeShutdown {
-                    preparing: flag.clone(),
-                };
+                let fake = FakeShutdown { preparing: flag.clone() };
                 let _logind = zbus::connection::Builder::address(bus.1.as_str())
                     .name(LOGIN1_NAME)
                     .serve_at(LOGIN1_PATH, fake)
@@ -1594,27 +1525,14 @@ mod tests {
         impl FakeSystemd {
             fn list_jobs(
                 &self,
-            ) -> Vec<(
-                u32,
-                String,
-                String,
-                String,
-                zbus::OwnedObjectPath,
-                zbus::OwnedObjectPath,
-            )> {
+            ) -> Vec<(u32, String, String, String, zbus::OwnedObjectPath, zbus::OwnedObjectPath)>
+            {
                 let path = |p: &str| zbus::OwnedObjectPath::try_from(p).expect("path");
                 (self.jobs.iter().enumerate())
                     .map(|(i, (unit, kind))| {
                         let job = path(&format!("/org/freedesktop/systemd1/job/{i}"));
                         let at = path("/org/freedesktop/systemd1/unit/x");
-                        (
-                            i as u32,
-                            unit.to_string(),
-                            kind.to_string(),
-                            "waiting".into(),
-                            job,
-                            at,
-                        )
+                        (i as u32, unit.to_string(), kind.to_string(), "waiting".into(), job, at)
                     })
                     .collect()
             }
@@ -1688,10 +1606,7 @@ mod tests {
                 return;
             };
             let asked = Arc::new(AtomicU32::new(0));
-            let fake = FakeManager {
-                refusals: Arc::new(AtomicU32::new(2)),
-                asked: asked.clone(),
-            };
+            let fake = FakeManager { refusals: Arc::new(AtomicU32::new(2)), asked: asked.clone() };
             let (tx, rx) = smithay::reexports::calloop::channel::channel::<Report>();
             let address = bus.1.clone();
             std::thread::spawn(move || {
@@ -1725,11 +1640,7 @@ mod tests {
                 );
                 std::thread::sleep(Duration::from_millis(10));
             }
-            assert_eq!(
-                asked.load(Ordering::SeqCst),
-                3,
-                "two refusals, then the delay"
-            );
+            assert_eq!(asked.load(Ordering::SeqCst), 3, "two refusals, then the delay");
         }
 
         /// Refuses `SetLockedHint` while `refusals` lasts and keeps each value it took.
@@ -1786,9 +1697,7 @@ mod tests {
                     drop(logind);
                 });
             });
-            calls_tx
-                .try_send(Call::Hint(Hint::Locked(true)))
-                .expect("the loop's calls");
+            calls_tx.try_send(Call::Hint(Hint::Locked(true))).expect("the loop's calls");
             let end = Instant::now() + Duration::from_secs(5);
             while heard.lock().expect("heard").is_empty() {
                 assert!(
@@ -1798,11 +1707,7 @@ mod tests {
                 );
                 std::thread::sleep(Duration::from_millis(10));
             }
-            assert_eq!(
-                asked.load(Ordering::SeqCst),
-                3,
-                "two refusals, then the hint"
-            );
+            assert_eq!(asked.load(Ordering::SeqCst), 3, "two refusals, then the hint");
             assert_eq!(*heard.lock().expect("heard"), [true]);
         }
 
@@ -1832,14 +1737,8 @@ mod tests {
             const CAN: &str = "/org/freedesktop/DisplayManager/Seat0";
             const CANNOT: &str = "/org/freedesktop/DisplayManager/Seat1";
             let switched = Arc::new(AtomicU32::new(0));
-            let can = FakeSeat {
-                can: true,
-                switched: switched.clone(),
-            };
-            let cannot = FakeSeat {
-                can: false,
-                switched: switched.clone(),
-            };
+            let can = FakeSeat { can: true, switched: switched.clone() };
+            let cannot = FakeSeat { can: false, switched: switched.clone() };
             let (calls_tx, calls) = async_channel::unbounded();
             let (tx, rx) = smithay::reexports::calloop::channel::channel::<Report>();
             let address = bus.1.clone();
@@ -1872,17 +1771,12 @@ mod tests {
                 assert!(Instant::now() < end, "no GreeterSwitch report");
                 std::thread::sleep(Duration::from_millis(10));
             }
-            calls_tx
-                .try_send(Call::SwitchToGreeter)
-                .expect("the loop's calls");
+            calls_tx.try_send(Call::SwitchToGreeter).expect("the loop's calls");
             while switched.load(Ordering::SeqCst) == 0 {
                 assert!(Instant::now() < end, "no SwitchToGreeter");
                 std::thread::sleep(Duration::from_millis(10));
             }
-            assert!(
-                rx.try_recv().is_err(),
-                "one report, for the seat that can switch"
-            );
+            assert!(rx.try_recv().is_err(), "one report, for the seat that can switch");
         }
     }
 
@@ -1954,11 +1848,8 @@ mod tests {
             };
             let listed = Arc::new(AtomicU32::new(0));
             let burst_sent = Arc::new(AtomicBool::new(false));
-            let fake = FakeManager {
-                burst: 200,
-                listed: listed.clone(),
-                burst_sent: burst_sent.clone(),
-            };
+            let fake =
+                FakeManager { burst: 200, listed: listed.clone(), burst_sent: burst_sent.clone() };
             let (tx, rx) = smithay::reexports::calloop::channel::channel::<Report>();
             let (logind, login1) = zbus::block_on(async {
                 let logind = zbus::connection::Builder::address(bus.1.as_str())
@@ -2077,19 +1968,9 @@ mod tests {
             h.output("eDP-1", 800, 600);
             let asked: Vec<Job> = jobs.try_iter().collect();
             for job in asked {
-                if let Job::Display(DisplayJob::Read {
-                    display,
-                    value,
-                    seq,
-                }) = job
-                {
+                if let Job::Display(DisplayJob::Read { display, value, seq }) = job {
                     let outcome = Outcome::Read(Some(Reading { level, floor: 1 }));
-                    let r = DisplayReport {
-                        display,
-                        value,
-                        seq,
-                        outcome,
-                    };
+                    let r = DisplayReport { display, value, seq, outcome };
                     crate::displays::report(&mut h.state, r);
                 }
             }
@@ -2113,9 +1994,8 @@ mod tests {
 
         #[test]
         fn opening_the_lid_lights_a_panel_that_went_dark_before_it_shut() {
-            let (mut h, _jobs) = laptop_with(60, |h| {
-                h.state.config.power.lid_close = PowerAction::ScreenOff
-            });
+            let (mut h, _jobs) =
+                laptop_with(60, |h| h.state.config.power.lid_close = PowerAction::ScreenOff);
             let panel = h.state.scene.outputs()[0].clone();
             h.state.test_power.push((panel.clone(), true));
             crate::idle::screen_off(&mut h.state);
@@ -2146,10 +2026,7 @@ mod tests {
             h.ei_close(peer);
             assert!(!h.state.remote_controlled());
             assert_eq!(panel_sets(&jobs), [60], "the panel comes back at 60%");
-            assert!(
-                !h.state.console_locked(),
-                "the lid action waits out the grace"
-            );
+            assert!(!h.state.console_locked(), "the lid action waits out the grace");
             assert!(h.state.power.lid_timer.is_some(), "the lid check is armed");
             lid_grace_over(&mut h.state);
             assert!(h.state.console_locked(), "lid_close ran");
@@ -2243,22 +2120,14 @@ mod tests {
             };
             switch_toggled(&mut h.state, Some(Switch::Lid), SwitchState::On);
             h.dispatch();
-            assert_eq!(
-                names(&h),
-                ["DP-1"],
-                "docked, the shut panel leaves the layout"
-            );
+            assert_eq!(names(&h), ["DP-1"], "docked, the shut panel leaves the layout");
             crate::standby::rdp_changed(&mut h.state, true);
             h.dispatch();
             h.state.test_heads.retain(|o| *o != dp);
             h.state.scene.remove_output(&dp);
             h.state.output_removed(&dp);
             h.dispatch();
-            assert_eq!(
-                names(&h),
-                ["eDP-1"],
-                "the panel comes back and no standby stays"
-            );
+            assert_eq!(names(&h), ["eDP-1"], "the panel comes back and no standby stays");
             assert!(h.state.power.lid_timer.is_some(), "the lid check is armed");
             lid_grace_over(&mut h.state);
             assert!(h.state.console_locked(), "lid_close ran");
@@ -2406,10 +2275,7 @@ mod tests {
             h.state.test_retiring.push(panel.clone());
             h.state.leave_layout(&dp);
             h.state.update_layout();
-            assert!(
-                h.state.scene.outputs().is_empty(),
-                "the panel is on its way"
-            );
+            assert!(h.state.scene.outputs().is_empty(), "the panel is on its way");
             h.state.save_layout();
             assert_eq!(saved_on(&h, &dp), None);
             crate::backend::fake::retired(&mut h.state, &panel);
@@ -2483,10 +2349,7 @@ mod tests {
             remote_elsewhere_changed(&mut h.state, true);
             let peer = h.ei_remote_session();
             switch_toggled(&mut h.state, Some(Switch::Lid), SwitchState::On);
-            assert!(
-                !h.state.console_locked(),
-                "its own client shows the desktop"
-            );
+            assert!(!h.state.console_locked(), "its own client shows the desktop");
             assert_eq!(panel_sets(&jobs), [0]);
             h.ei_close(peer);
             assert!(h.state.console_locked(), "the session locks");
@@ -2507,10 +2370,7 @@ mod tests {
             report(&mut h.state, Report::LidHold(null_fd()));
             assert!(h.state.power.lid_hold.is_some(), "the lid switch is held");
             remote_elsewhere_changed(&mut h.state, false);
-            assert!(
-                h.state.power.lid_hold.is_none(),
-                "logind's own lid action applies again"
-            );
+            assert!(h.state.power.lid_hold.is_none(), "logind's own lid action applies again");
             report(&mut h.state, Report::LidHold(null_fd()));
             assert!(
                 h.state.power.lid_hold.is_none(),
@@ -2524,10 +2384,7 @@ mod tests {
             let (mut h, _jobs) = laptop();
             let calls = capture_calls(&mut h.state);
             remote_elsewhere_changed(&mut h.state, true);
-            assert!(
-                calls_but_hints(&calls).is_empty(),
-                "its startup inhibitor holds the lid"
-            );
+            assert!(calls_but_hints(&calls).is_empty(), "its startup inhibitor holds the lid");
         }
 
         #[test]
@@ -2535,11 +2392,7 @@ mod tests {
             let (mut h, jobs) = laptop();
             h.state.host = crate::compositor::Host::Greeter;
             switch_toggled(&mut h.state, Some(Switch::Lid), SwitchState::On);
-            assert_eq!(
-                panel_sets(&jobs),
-                Vec::<u8>::new(),
-                "logind acts on the lid"
-            );
+            assert_eq!(panel_sets(&jobs), Vec::<u8>::new(), "logind acts on the lid");
             assert!(h.state.power.lid_timer.is_none());
             switch_toggled(&mut h.state, Some(Switch::Lid), SwitchState::Off);
 
@@ -2552,15 +2405,8 @@ mod tests {
             switch_toggled(&mut h.state, Some(Switch::Lid), SwitchState::On);
             assert_eq!(panel_sets(&jobs), [0]);
             remote_elsewhere_changed(&mut h.state, false);
-            assert_eq!(
-                panel_sets(&jobs),
-                [60],
-                "the panel comes back for logind's action"
-            );
-            assert!(
-                h.state.power.lid_timer.is_none(),
-                "the login screen runs no lid action"
-            );
+            assert_eq!(panel_sets(&jobs), [60], "the panel comes back for logind's action");
+            assert!(h.state.power.lid_timer.is_none(), "the login screen runs no lid action");
             assert!(!h.state.console_locked());
         }
 
@@ -2582,10 +2428,7 @@ mod tests {
             h.state.output_removed(&dp);
             h.dispatch();
             assert_eq!(names(&h), ["eDP-1"]);
-            assert!(
-                h.state.power.lid_timer.is_none(),
-                "no lid check after undocking"
-            );
+            assert!(h.state.power.lid_timer.is_none(), "no lid check after undocking");
         }
 
         #[test]
@@ -2597,11 +2440,7 @@ mod tests {
             assert!(!h.state.console_locked(), "lid_close does not run");
             let _peer = h.ei_remote_session();
             crate::power::remote_elsewhere_changed(&mut h.state, true);
-            assert_eq!(
-                panel_sets(&jobs),
-                Vec::<u8>::new(),
-                "the panel is left alone"
-            );
+            assert_eq!(panel_sets(&jobs), Vec::<u8>::new(), "the panel is left alone");
         }
 
         fn record_in_scratch(name: &str) -> std::path::PathBuf {
@@ -2630,11 +2469,7 @@ mod tests {
                 h.state.power.left_dark = read_record(&record);
                 h.state.power.record = Some(record.clone());
             });
-            assert_eq!(
-                panel_sets(&jobs),
-                [60],
-                "eDP-1 reads 0 and goes back to 60%"
-            );
+            assert_eq!(panel_sets(&jobs), [60], "eDP-1 reads 0 and goes back to 60%");
             assert!(!record.exists(), "the record goes once restored");
         }
 

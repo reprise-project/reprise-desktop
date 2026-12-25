@@ -16,8 +16,7 @@ fn main() {
         enc.set_depth(png::BitDepth::Eight);
         enc.set_compression(png::Compression::High);
         let mut w = enc.write_header().expect("png header");
-        w.write_image_data(&noteicon::rgba(&noteicon::draw(n)))
-            .expect("png data");
+        w.write_image_data(&noteicon::rgba(&noteicon::draw(n))).expect("png data");
         w.finish().expect("png end");
         println!("wrote {}", path.display());
     }

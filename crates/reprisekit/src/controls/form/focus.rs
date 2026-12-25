@@ -7,14 +7,7 @@ use super::{Control, Event, Form, Item};
 impl Form {
     pub fn default_button(&self) -> Option<usize> {
         self.items.iter().position(|i| {
-            matches!(
-                &i.control,
-                Control::Button {
-                    default: true,
-                    enabled: true,
-                    ..
-                }
-            )
+            matches!(&i.control, Control::Button { default: true, enabled: true, .. })
         })
     }
 
@@ -51,9 +44,8 @@ impl Form {
     /// Moves a parked focus to the tab stop after the control it left, else the one before; false
     /// when none was parked or no stop is live.
     pub fn hand_on_parked(&mut self) -> bool {
-        let Some(from) = (self.parked)
-            .filter(|_| self.focus.is_none())
-            .and_then(|id| self.index_of(id))
+        let Some(from) =
+            (self.parked).filter(|_| self.focus.is_none()).and_then(|id| self.index_of(id))
         else {
             return false;
         };
@@ -78,10 +70,8 @@ impl Form {
                 tf.forget_typing();
             }
         }
-        if let Some(Control::HotKey(h)) = self
-            .focus
-            .and_then(|i| self.items.get_mut(i))
-            .map(|i| &mut i.control)
+        if let Some(Control::HotKey(h)) =
+            self.focus.and_then(|i| self.items.get_mut(i)).map(|i| &mut i.control)
         {
             h.blur();
         }
@@ -167,11 +157,7 @@ impl Form {
         }
         let start = self.focus.unwrap_or(if back { 0 } else { n - 1 });
         for k in 1..=n {
-            let i = if back {
-                (start + n - k) % n
-            } else {
-                (start + k) % n
-            };
+            let i = if back { (start + n - k) % n } else { (start + k) % n };
             if self.tab_stop(i) {
                 self.focus_by_key(i);
                 return Event::Redraw;
@@ -192,10 +178,7 @@ impl Form {
     /// [`Form::tab_no_wrap`] from the control greying took the focus from: `false` when there is
     /// none or no live stop lies that way.
     pub fn tab_from_parked(&mut self, back: bool) -> bool {
-        match (self.parked)
-            .filter(|_| self.focus.is_none())
-            .and_then(|id| self.index_of(id))
-        {
+        match (self.parked).filter(|_| self.focus.is_none()).and_then(|id| self.index_of(id)) {
             Some(start) => self.step_no_wrap(start, back),
             None => false,
         }
@@ -287,11 +270,7 @@ impl Form {
     }
 
     pub(super) fn changed(&self, i: usize, changed: bool) -> Event {
-        if changed {
-            Event::Changed(self.items[i].id)
-        } else {
-            Event::Redraw
-        }
+        if changed { Event::Changed(self.items[i].id) } else { Event::Redraw }
     }
 
     pub(super) fn pick_radio(&mut self, i: usize) -> bool {
@@ -301,10 +280,7 @@ impl Form {
         let group = *group;
         let mut changed = false;
         for (k, it) in self.items.iter_mut().enumerate() {
-            if let Control::Radio {
-                group: g, checked, ..
-            } = &mut it.control
-            {
+            if let Control::Radio { group: g, checked, .. } = &mut it.control {
                 if *g != group {
                     continue;
                 }
@@ -328,13 +304,7 @@ impl Form {
         };
         let mut first = None;
         for (k, it) in self.items.iter().enumerate() {
-            if let Control::Radio {
-                group: g,
-                checked,
-                enabled,
-                ..
-            } = &it.control
-            {
+            if let Control::Radio { group: g, checked, enabled, .. } = &it.control {
                 if g != group || !*enabled {
                     continue;
                 }
@@ -362,11 +332,7 @@ impl Form {
                 } if g == group
             )
         };
-        if back {
-            (0..from).rev().find(same)
-        } else {
-            (from + 1..self.items.len()).find(same)
-        }
+        if back { (0..from).rev().find(same) } else { (from + 1..self.items.len()).find(same) }
     }
 
     /// The arrows skip the round Back button.
@@ -409,15 +375,9 @@ impl Form {
             .filter_map(|i| {
                 let b = self.items[i].rect;
                 let above = b.bottom() <= r.y;
-                let gap = if above {
-                    r.y - b.bottom()
-                } else {
-                    b.y - r.bottom()
-                };
+                let gap = if above { r.y - b.bottom() } else { b.y - r.bottom() };
                 let aside = ((b.x + b.width / 2) - (r.x + r.width / 2)).abs();
-                (0..r.height)
-                    .contains(&gap)
-                    .then_some((above, gap, aside, i))
+                (0..r.height).contains(&gap).then_some((above, gap, aside, i))
             })
             .collect();
         if rows.is_empty() {

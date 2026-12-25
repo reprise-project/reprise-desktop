@@ -6,11 +6,7 @@ fn a_growing_picture_doubles_inside_its_kept_frame() {
         Item::new(
             id,
             Rect::new(10, y, 52, 52),
-            Control::Picture {
-                canvas: None,
-                frame: 2,
-                sharp: None,
-            },
+            Control::Picture { canvas: None, frame: 2, sharp: None },
         )
     };
     let f = Form::new(vec![picture("grows", 20).grows(), picture("keeps", 80)]);
@@ -47,10 +43,7 @@ fn grown_form_draws_rects_with_the_text_and_keeps_glyphs() {
         let mut f = sized_form();
         let mut c = Canvas::new(500, 400);
         c.fill_rect(c.bounds(), cs.button_face);
-        let p = Paint {
-            text: u,
-            ..classic_paint(cs, 1)
-        };
+        let p = Paint { text: u, ..classic_paint(cs, 1) };
         draw(&mut c, &text, &p, &f, false, px);
         for id in ["e", "ok", "g", "cb"] {
             let design = f.item(id).unwrap().rect;
@@ -59,34 +52,21 @@ fn grown_form_draws_rects_with_the_text_and_keeps_glyphs() {
         let ok = f.rect("ok").unwrap();
         assert_eq!(
             ok,
-            Rect::new(
-                u.len(130),
-                u.len(140),
-                u.len(205) - u.len(130),
-                u.len(163) - u.len(140)
-            )
+            Rect::new(u.len(130), u.len(140), u.len(205) - u.len(130), u.len(163) - u.len(140))
         );
         assert_eq!(
             c.get(ok.right() - 1, ok.bottom() - 1),
             cs.button_dk_shadow.argb(),
             "{pct}%: 1 px bevel at the grown corner"
         );
-        assert_eq!(
-            c.get(ok.right() - 2, ok.bottom() - 2),
-            cs.button_shadow.argb(),
-            "{pct}%"
-        );
+        assert_eq!(c.get(ok.right() - 2, ok.bottom() - 2), cs.button_shadow.argb(), "{pct}%");
         assert_eq!(f.rect("p").unwrap().width, 32, "the picture keeps its size");
 
         let row = f.rect("c").unwrap();
         assert_eq!(row.height, u.len(52 + CHECK) - u.len(52));
         let side = u.len(CHECK);
         let by = row.y + (row.height - side) / 2;
-        assert_eq!(
-            c.get(row.x, by),
-            cs.button_shadow.argb(),
-            "{pct}%: the box's top-left"
-        );
+        assert_eq!(c.get(row.x, by), cs.button_shadow.argb(), "{pct}%: the box's top-left");
         assert_eq!(
             c.get(row.x + side - 1, by + side - 1),
             cs.button_hilight.argb(),
@@ -109,21 +89,14 @@ fn grown_form_draws_rects_with_the_text_and_keeps_glyphs() {
         f.focus_id("cb");
         f.key(Key::Drop);
         draw(&mut c, &text, &p, &f, false, px);
-        let Control::Combo(cb) = &f.item("cb").unwrap().control else {
-            unreachable!()
-        };
+        let Control::Combo(cb) = &f.item("cb").unwrap().control else { unreachable!() };
         let lay = combo::layout(cb, f.rect("cb").unwrap(), &f.controls());
         assert_eq!(lay.row_h, u.len(13), "{pct}%");
         assert_eq!(lay.list.height, 3 * u.len(13) + 2);
         let x = lay.list.right() - 3;
-        let lit = (lay.list.y..lay.list.bottom())
-            .filter(|&y| c.get(x, y) == cs.hilight.argb())
-            .count();
-        assert_eq!(
-            lit as i32,
-            u.len(13),
-            "{pct}%: the picked row is drawn a grown row tall"
-        );
+        let lit =
+            (lay.list.y..lay.list.bottom()).filter(|&y| c.get(x, y) == cs.hilight.argb()).count();
+        assert_eq!(lit as i32, u.len(13), "{pct}%: the picked row is drawn a grown row tall");
     }
 }
 
@@ -132,10 +105,7 @@ fn a_grown_form_grows_its_calendar_clock_and_tree() {
     let text = TextRenderer::load(&FontConfig::default());
     let cs = &Theme::default().colors;
     let tv = TreeView::new(
-        vec![
-            treeview::Node::new("One", false),
-            treeview::Node::new("Two", false),
-        ],
+        vec![treeview::Node::new("One", false), treeview::Node::new("Two", false)],
         treeview::Style::Plain,
     );
     let mut f = Form::new(vec![
@@ -152,10 +122,7 @@ fn a_grown_form_grows_its_calendar_clock_and_tree() {
         Item::new("tree", Rect::new(10, 230, 200, 60), Control::Tree(tv)),
     ]);
     let u = TextUnits::new(22, 11);
-    let p = Paint {
-        text: u,
-        ..classic_paint(cs, 1)
-    };
+    let p = Paint { text: u, ..classic_paint(cs, 1) };
     let mut c = Canvas::new(800, 700);
     draw(&mut c, &text, &p, &f, false, 22);
     for id in ["cal", "clock", "tree"] {
@@ -172,13 +139,7 @@ fn a_grown_form_grows_its_calendar_clock_and_tree() {
     let row_h = u.len(18);
     let hit = f.hit(tree.x + 40, tree.y + row_h + 2, &text, 22);
     assert!(
-        matches!(
-            hit,
-            Some(Hit {
-                part: Part::Tree(treeview::Hit::Row(1)),
-                ..
-            })
-        ),
+        matches!(hit, Some(Hit { part: Part::Tree(treeview::Hit::Row(1)), .. })),
         "the second row a grown row down, got {hit:?}"
     );
 }
@@ -191,10 +152,7 @@ fn a_grown_rule_grows_along_its_length_only() {
         Item::rule("down", Rect::new(20, 10, 2, 60)),
     ]);
     let theme = Theme::default();
-    let p = Paint {
-        text: TextUnits::new(22, 11),
-        ..classic_paint(&theme.colors, 1)
-    };
+    let p = Paint { text: TextUnits::new(22, 11), ..classic_paint(&theme.colors, 1) };
     draw(&mut Canvas::new(700, 300), &text, &p, &f, false, 22);
     assert_eq!(f.rect("across"), Some(Rect::new(20, 200, 600, 1)));
     assert_eq!(f.rect("down"), Some(Rect::new(40, 20, 2, 120)));
@@ -205,37 +163,20 @@ fn a_growing_icon_list_doubles_its_cells() {
     let text = TextRenderer::load(&FontConfig::default());
     let icons = iconlist::IconList::new(vec!["a".into(); 8], vec![None; 8], Some(0));
     let r = Rect::new(10, 20, 76, 199);
-    let f = Form::new(vec![
-        Item::new("icons", r, Control::IconList(Box::new(icons))).grows(),
-    ]);
+    let f = Form::new(vec![Item::new("icons", r, Control::IconList(Box::new(icons))).grows()]);
     let theme = Theme::default();
     let u = TextUnits::new(22, 11);
-    let p = Paint {
-        text: u,
-        ..classic_paint(&theme.colors, 1)
-    };
+    let p = Paint { text: u, ..classic_paint(&theme.colors, 1) };
     draw(&mut Canvas::new(400, 500), &text, &p, &f, false, 22);
     let grown = f.rect("icons").unwrap();
-    assert_eq!(
-        grown,
-        Rect::new(20, 40, 152, 199 + 4 * 44 + 16),
-        "its bar 16 px thicker"
-    );
+    assert_eq!(grown, Rect::new(20, 40, 152, 199 + 4 * 44 + 16), "its bar 16 px thicker");
     let cm = ControlMetrics::CLASSIC.grown(u);
     let lay = icon_list_layout(iconlist::Flow::Columns, true, grown, &cm);
     assert_eq!((lay.cell, lay.icon, lay.cols), ((72, 88), (4, 12), 2));
     let at_100 = iconlist::layout(r, &ControlMetrics::CLASSIC);
-    assert_eq!(
-        grown.bottom() - lay.bar.bottom(),
-        r.bottom() - at_100.bar.bottom()
-    );
-    let Control::IconList(l) = &f.items[0].control else {
-        unreachable!()
-    };
-    assert_eq!(
-        l.cell_rect(&lay, 5),
-        Some(Rect::new(22 + 72, 42 + 88, 72, 88))
-    );
+    assert_eq!(grown.bottom() - lay.bar.bottom(), r.bottom() - at_100.bar.bottom());
+    let Control::IconList(l) = &f.items[0].control else { unreachable!() };
+    assert_eq!(l.cell_rect(&lay, 5), Some(Rect::new(22 + 72, 42 + 88, 72, 88)));
 }
 
 #[test]
@@ -243,30 +184,16 @@ fn a_grown_icon_list_widens_and_keeps_its_bar_at_its_foot() {
     let text = TextRenderer::load(&FontConfig::default());
     let icons = iconlist::IconList::new(vec!["a".into(); 12], vec![None; 12], Some(0));
     let r = Rect::new(10, 20, 76, 199);
-    let f = Form::new(vec![Item::new(
-        "icons",
-        r,
-        Control::IconList(Box::new(icons)),
-    )]);
+    let f = Form::new(vec![Item::new("icons", r, Control::IconList(Box::new(icons)))]);
     let theme = Theme::default();
-    let p = Paint {
-        text: TextUnits::new(22, 11),
-        ..classic_paint(&theme.colors, 1)
-    };
+    let p = Paint { text: TextUnits::new(22, 11), ..classic_paint(&theme.colors, 1) };
     draw(&mut Canvas::new(400, 300), &text, &p, &f, false, 22);
     let grown = f.rect("icons").unwrap();
-    assert_eq!(
-        grown,
-        Rect::new(20, 40, 152, 199 + 16),
-        "taller by the bar's growth"
-    );
+    assert_eq!(grown, Rect::new(20, 40, 152, 199 + 16), "taller by the bar's growth");
     let at_100 = iconlist::layout(r, &ControlMetrics::CLASSIC);
     let lay = iconlist::layout(grown, &ControlMetrics::CLASSIC.grown(p.text));
     assert_eq!(lay.bar.bottom() - grown.y, at_100.bar.bottom() - r.y + 16);
-    assert_eq!(
-        grown.bottom() - lay.bar.bottom(),
-        r.bottom() - at_100.bar.bottom()
-    );
+    assert_eq!(grown.bottom() - lay.bar.bottom(), r.bottom() - at_100.bar.bottom());
     assert_eq!(lay.cols, 4, "the width shows more columns");
 }
 
@@ -281,37 +208,20 @@ fn change_icon_drop_keeps_a_shown_pick_in_view_at_grown_text() {
     let mut f = change_icon_form("x", list, false);
     let theme = Theme::default();
     let u = TextUnits::new(22, 11);
-    let p = Paint {
-        text: u,
-        ..classic_paint(&theme.colors, 1)
-    };
+    let p = Paint { text: u, ..classic_paint(&theme.colors, 1) };
     draw(&mut Canvas::new(900, 900), &text, &p, &f, false, 22);
     let grown = f.rect(CHANGE_ICON_LIST).unwrap();
-    let lay = icon_list_layout(
-        iconlist::Flow::Columns,
-        false,
-        grown,
-        &ControlMetrics::CLASSIC.grown(u),
-    );
+    let lay =
+        icon_list_layout(iconlist::Flow::Columns, false, grown, &ControlMetrics::CLASSIC.grown(u));
     assert_eq!(lay.cols, 14, "the grown list shows 14 columns");
     change_icon_list_mut(&mut f).unwrap().left = 5;
     let l = change_icon_list_mut(&mut f).unwrap().clone();
-    assert!(
-        l.cell_rect(&lay, l.selected.unwrap()).is_some(),
-        "shown before the drop"
-    );
+    assert!(l.cell_rect(&lay, l.selected.unwrap()).is_some(), "shown before the drop");
     let gone: Vec<String> = (0..60).map(|i| format!("i{i}")).collect();
     change_icon_drop(&mut f, &gone);
     let l = change_icon_list_mut(&mut f).unwrap().clone();
-    assert!(
-        l.cell_rect(&lay, l.selected.unwrap()).is_some(),
-        "still shown after the drop"
-    );
-    assert_eq!(
-        l.left + lay.cols,
-        l.columns(),
-        "no blank columns past the last icon"
-    );
+    assert!(l.cell_rect(&lay, l.selected.unwrap()).is_some(), "still shown after the drop");
+    assert_eq!(l.left + lay.cols, l.columns(), "no blank columns past the last icon");
 }
 
 #[test]
@@ -322,10 +232,7 @@ fn a_grown_form_keeps_its_origin() {
     let mut f = sized_form();
     f.origin = (3, 21);
     let u = TextUnits::new(17, 11);
-    let p = Paint {
-        text: u,
-        ..classic_paint(cs, 1)
-    };
+    let p = Paint { text: u, ..classic_paint(cs, 1) };
     draw(&mut Canvas::new(500, 400), &text, &p, &f, false, 17);
     let r = f.rect("ok").unwrap();
     assert_eq!((r.x, r.y), (3 + u.len(130), 21 + u.len(140)));
@@ -336,22 +243,13 @@ fn a_grown_notes_rows_keep_their_descenders() {
     crate::pins::fonts();
     let t = tr();
     let cs = &Theme::default().colors;
-    let lines = [
-        "gypsy jogging",
-        "happy puppy",
-        "quietly typing",
-        "yoga pigs",
-        "gulps jumpy",
-    ];
+    let lines = ["gypsy jogging", "happy puppy", "quietly typing", "yoga pigs", "gulps jumpy"];
     let mut cut = Vec::new();
     for (pct, px) in [(100, 11), (125, 14), (150, 17)] {
         for s in [1, 2] {
             for on in [true, false] {
                 let f = Form::new(vec![Item::lines_at("n", 8, 7, 160, &lines).enabled(on)]);
-                let p = Paint {
-                    text: TextUnits::new(px, 11),
-                    ..classic_paint(cs, s)
-                };
+                let p = Paint { text: TextUnits::new(px, 11), ..classic_paint(cs, s) };
                 let mut c = Canvas::new(400 * s as u32, 200 * s as u32);
                 let ((), cuts) =
                     crate::pins::clipped_ink(|| draw(&mut c, &t, &p, &f, false, px * s as u32));
@@ -359,11 +257,7 @@ fn a_grown_notes_rows_keep_their_descenders() {
             }
         }
     }
-    assert_eq!(
-        cut,
-        Vec::new(),
-        "(text size, scale, live, line, ink rows cut)"
-    );
+    assert_eq!(cut, Vec::new(), "(text size, scale, live, line, ink rows cut)");
 }
 
 #[test]
@@ -383,10 +277,7 @@ fn grown_labels_keep_their_descenders() {
                         Item::check("c", 16, 62 + dy, "&Check gypsy").enabled(on),
                         Item::radio("r", 16, 80 + dy, "&Radio gypsy", "rg").enabled(on),
                     ]);
-                    let p = Paint {
-                        text: TextUnits::new(px, 11),
-                        ..classic_paint(cs, s)
-                    };
+                    let p = Paint { text: TextUnits::new(px, 11), ..classic_paint(cs, s) };
                     let mut c = Canvas::new(500 * s as u32, 400 * s as u32);
                     let ((), cuts) =
                         crate::pins::clipped_ink(|| draw(&mut c, &t, &p, &f, false, px * s as u32));
@@ -395,11 +286,7 @@ fn grown_labels_keep_their_descenders() {
             }
         }
     }
-    assert_eq!(
-        cut,
-        Vec::new(),
-        "(text size, scale, live, rows down, label, ink rows cut)"
-    );
+    assert_eq!(cut, Vec::new(), "(text size, scale, live, rows down, label, ink rows cut)");
 }
 
 #[test]
@@ -432,24 +319,12 @@ fn labels_fitted_to_their_ink_keep_it_on_a_scale_2_canvas() {
         });
         let px = 11;
         for w in words {
-            let f = Form::new(vec![Item::label_at(
-                "l",
-                16,
-                44,
-                t.ink_width(w, false, px),
-                w,
-            )]);
-            let p = Paint {
-                text: TextUnits::new(px, 11),
-                ..classic_paint(cs, 1)
-            };
+            let f = Form::new(vec![Item::label_at("l", 16, 44, t.ink_width(w, false, px), w)]);
+            let p = Paint { text: TextUnits::new(px, 11), ..classic_paint(cs, 1) };
             for s in [1, 2] {
                 let mut c = Canvas::with_scale(300, 100, s);
                 let ((), cuts) = crate::pins::clipped_ink(|| draw(&mut c, &t, &p, &f, false, px));
-                assert!(
-                    f.rendered.ellipsized.borrow().is_empty(),
-                    "{family}: {w:?} fits its ink"
-                );
+                assert!(f.rendered.ellipsized.borrow().is_empty(), "{family}: {w:?} fits its ink");
                 cut.extend(cuts.into_iter().map(|c| (family, s, c.text, c.cols)));
             }
         }
@@ -476,24 +351,14 @@ fn a_bar_hanging_past_the_descent_keeps_its_ink() {
                 Item::lines_at("n", 16, 110, 380, &["e.g. 1|1 2|1 1:2|1:2"]),
             ]);
             let (ps, cs_) = if by_canvas { (1, s) } else { (s, 1) };
-            let p = Paint {
-                text: TextUnits::new(px, 11),
-                ..classic_paint(cs, ps)
-            };
+            let p = Paint { text: TextUnits::new(px, 11), ..classic_paint(cs, ps) };
             let mut c = Canvas::with_scale(900 * ps as u32, 600 * ps as u32, cs_);
             let ((), cuts) =
                 crate::pins::clipped_ink(|| draw(&mut c, &t, &p, &f, false, px * ps as u32));
-            cut.extend(
-                cuts.into_iter()
-                    .map(|c| (pct, s, by_canvas, c.text, c.rows)),
-            );
+            cut.extend(cuts.into_iter().map(|c| (pct, s, by_canvas, c.text, c.rows)));
         }
     }
-    assert_eq!(
-        cut,
-        Vec::new(),
-        "(text size, scale, by the canvas, line, ink rows cut)"
-    );
+    assert_eq!(cut, Vec::new(), "(text size, scale, by the canvas, line, ink rows cut)");
 }
 
 /// A canvas at 1x drawn at scale 2 with twice the px fits its text as scale 1 does.
@@ -504,13 +369,7 @@ fn a_form_fits_its_text_at_scale_1_and_2() {
     let f = Form::new(vec![
         Item::label_at("l", 10, 14, 30, "A long label:"),
         Item::edit("e", Rect::new(44, 10, 120, 21), "", true),
-        Item::button(
-            "b",
-            Rect::new(10, 40, 40, 23),
-            "Restore Defaults",
-            false,
-            false,
-        ),
+        Item::button("b", Rect::new(10, 40, 40, 23), "Restore Defaults", false, false),
     ]);
     let laid = |s: i32| {
         let theme = Theme::default().scaled(s);
@@ -525,15 +384,8 @@ fn a_form_fits_its_text_at_scale_1_and_2() {
     assert_ne!(e, Rect::new(44, 10, 120, 21), "the label moves the field");
     assert_ne!(b, Rect::new(10, 40, 40, 23), "the button widens");
     let [l2, e2, b2] = laid(2);
-    assert!(
-        l2.width >= l.width && b2.width >= b.width,
-        "as wide at scale 2"
-    );
-    assert_eq!(
-        e2.right(),
-        e.right(),
-        "the field gives up width on its left"
-    );
+    assert!(l2.width >= l.width && b2.width >= b.width, "as wide at scale 2");
+    assert_eq!(e2.right(), e.right(), "the field gives up width on its left");
 }
 
 /// DejaVu Sans' J inks left of its pen, Tahoma's starts at it.
@@ -554,10 +406,7 @@ fn a_label_keeps_a_first_glyph_that_hooks_left_of_its_pen() {
     ]);
     let mut cut = Vec::new();
     for s in [1, 2] {
-        let by_paint = (
-            classic_paint(cs, s),
-            Canvas::new(300 * s as u32, 100 * s as u32),
-        );
+        let by_paint = (classic_paint(cs, s), Canvas::new(300 * s as u32, 100 * s as u32));
         let by_canvas = (classic_paint(cs, 1), Canvas::with_scale(300, 100, s));
         for (how, (p, mut c)) in [("paint", by_paint), ("canvas", by_canvas)] {
             let px = 11 * p.s as u32;
@@ -577,25 +426,13 @@ fn the_appearance_sample_grows_with_the_text_in_every_look() {
         let f = Form::new(vec![Item::new(
             "sample",
             Rect::new(0, 0, 350, 188),
-            Control::Sample {
-                themes: false,
-                theme: theme.clone(),
-                icon: None,
-                desktop: None,
-            },
+            Control::Sample { themes: false, theme: theme.clone(), icon: None, desktop: None },
         )]);
         for s in [1, 2] {
             let theme = theme.scaled(s);
             let text = TextRenderer::load(&theme.fonts);
             let mut c = Canvas::new(700 * s as u32, 376 * s as u32);
-            draw(
-                &mut c,
-                &text,
-                &theme.paint(),
-                &f,
-                false,
-                theme.fonts.size_px,
-            );
+            draw(&mut c, &text, &theme.paint(), &f, false, theme.fonts.size_px);
             assert_eq!(f.rect("sample"), Some(Rect::new(0, 0, 700, 376)), "{i:?}");
             let corner = (696 * s, 372 * s);
             assert_eq!(
@@ -614,14 +451,9 @@ fn small_controls_form() -> Form {
     list.checks = vec![true, false, true, false, true, false, true, false];
     let mut open = treeview::Node::new("Open", true);
     open.expanded = true;
-    open.children = vec![
-        treeview::Node::new("Folded", true),
-        treeview::Node::new("Leaf", false),
-    ];
-    let tree = TreeView::new(
-        vec![open, treeview::Node::new("Closed", true)],
-        treeview::Style::Classic,
-    );
+    open.children = vec![treeview::Node::new("Folded", true), treeview::Node::new("Leaf", false)];
+    let tree =
+        TreeView::new(vec![open, treeview::Node::new("Closed", true)], treeview::Style::Classic);
     let mut f = Form::new(vec![
         Item::check("on", 10, 10, "On"),
         Item::check("off", 10, 30, "Off"),
@@ -629,18 +461,11 @@ fn small_controls_form() -> Form {
         Item::radio("r1", 90, 10, "One", "rg"),
         Item::radio("r2", 90, 30, "Two", "rg"),
         Item::combo("cb", 10, 72, 100, &["Picked", "Other"], 2),
-        Item::new(
-            "spin",
-            Rect::new(120, 72, 50, 20),
-            Control::UpDown(UpDown::new(3, 0, 9)),
-        ),
+        Item::new("spin", Rect::new(120, 72, 50, 20), Control::UpDown(UpDown::new(3, 0, 9))),
         Item::new(
             "list",
             Rect::new(10, 100, 120, 60),
-            Control::ListBox {
-                list,
-                icons: Vec::new(),
-            },
+            Control::ListBox { list, icons: Vec::new() },
         ),
         Item::new("tree", Rect::new(140, 100, 100, 60), Control::Tree(tree)),
     ]);
@@ -656,31 +481,17 @@ fn a_form_grows_its_small_controls_twice_at_200_percent_in_every_look() {
     let mut got = Vec::new();
     for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
         for s in [1, 2] {
-            let theme = crate::interfaces::theme_for(i)
-                .with_text_size(200)
-                .scaled(s);
+            let theme = crate::interfaces::theme_for(i).with_text_size(200).scaled(s);
             let text = TextRenderer::load(&theme.fonts);
             let f = small_controls_form();
             let mut c = Canvas::new(500 * s as u32, 330 * s as u32);
             c.fill_rect(c.bounds(), theme.colors.button_face);
-            draw(
-                &mut c,
-                &text,
-                &theme.paint(),
-                &f,
-                false,
-                theme.fonts.size_px,
-            );
+            draw(&mut c, &text, &theme.paint(), &f, false, theme.fonts.size_px);
             let at_100 = theme.look.controls_at_100();
             let cm = f.controls();
             assert_eq!(
                 (cm.check, cm.radio, cm.scroll, cm.combo_drop),
-                (
-                    2 * at_100.check,
-                    2 * at_100.radio,
-                    2 * at_100.scroll,
-                    2 * at_100.combo_drop
-                ),
+                (2 * at_100.check, 2 * at_100.radio, 2 * at_100.scroll, 2 * at_100.combo_drop),
                 "{i:?}: the small controls are twice their 100% size"
             );
             got.push((format!("{i:?}@{s}"), crate::pins::fnv(&c)));
@@ -710,10 +521,7 @@ fn classic_draws_its_check_box_and_scrollbar_doubled_at_200_percent() {
     let (mut grown, mut want) = (Canvas::new(32, 200), Canvas::new(32, 200));
     draw_scrollbar(&mut grown, &pb, sb, 0, 10, 10, None);
     draw_scrollbar(&mut want, &doubled, sb, 0, 10, 10, None);
-    assert!(
-        grown == want,
-        "a bar with everything in view is the 16 px bar doubled"
-    );
+    assert!(grown == want, "a bar with everything in view is the 16 px bar doubled");
     assert_eq!(
         grown.get(31, 31),
         theme.colors.button_dk_shadow.argb(),
@@ -728,16 +536,10 @@ fn a_forms_trackbars_grow_twice_at_200_percent_in_every_look() {
     let mut got = Vec::new();
     for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
         for s in [1, 2] {
-            let theme = crate::interfaces::theme_for(i)
-                .with_text_size(200)
-                .scaled(s);
+            let theme = crate::interfaces::theme_for(i).with_text_size(200).scaled(s);
             let text = TextRenderer::load(&theme.fonts);
             let track = |id, y, tb| {
-                Item::new(
-                    id,
-                    Rect::new(10, y, 120, trackbar::HEIGHT),
-                    Control::TrackBar(tb),
-                )
+                Item::new(id, Rect::new(10, y, 120, trackbar::HEIGHT), Control::TrackBar(tb))
             };
             let f = Form::new(vec![
                 track("ticked", 10, TrackBar::new(3, 11)),
@@ -746,14 +548,7 @@ fn a_forms_trackbars_grow_twice_at_200_percent_in_every_look() {
             ]);
             let mut c = Canvas::new(280 * s as u32, 200 * s as u32);
             c.fill_rect(c.bounds(), theme.colors.button_face);
-            draw(
-                &mut c,
-                &text,
-                &theme.paint(),
-                &f,
-                false,
-                theme.fonts.size_px,
-            );
+            draw(&mut c, &text, &theme.paint(), &f, false, theme.fonts.size_px);
             let r = f.rect("ticked").unwrap();
             let Some(Control::TrackBar(t)) = f.item("ticked").map(|it| &it.control) else {
                 unreachable!()
@@ -766,8 +561,7 @@ fn a_forms_trackbars_grow_twice_at_200_percent_in_every_look() {
             );
             let corner = (lay.thumb.right() - 1, lay.thumb.bottom() - 1);
             assert_eq!(
-                f.hit(corner.0, corner.1, &text, theme.fonts.size_px)
-                    .map(|h| (h.item, h.part)),
+                f.hit(corner.0, corner.1, &text, theme.fonts.size_px).map(|h| (h.item, h.part)),
                 Some((0, Part::TrackBar(trackbar::Hit::Thumb))),
                 "{i:?}: the grown thumb's far corner"
             );
@@ -781,11 +575,7 @@ fn a_forms_trackbars_grow_twice_at_200_percent_in_every_look() {
 fn a_combo_fitted_to_its_widest_row_keeps_it_at_scale_2() {
     crate::pins::fonts();
     let t = tr();
-    let rows = [
-        "Every 5 minutes",
-        "At log on",
-        "Once per startup, at log on",
-    ];
+    let rows = ["Every 5 minutes", "At log on", "Once per startup, at log on"];
     let mut cut = Vec::new();
     for pct in [100, 125, 150, 175, 200] {
         for (s, by_canvas) in [(1, false), (2, false), (2, true)] {
@@ -809,21 +599,14 @@ fn a_combo_fitted_to_its_widest_row_keeps_it_at_scale_2() {
             cut.extend(short.into_iter().map(|c| (pct, s, by_canvas, c.text)));
         }
     }
-    assert_eq!(
-        cut,
-        Vec::new(),
-        "(text size, scale, by the canvas, row cut or shortened)"
-    );
+    assert_eq!(cut, Vec::new(), "(text size, scale, by the canvas, row cut or shortened)");
 }
 
 #[test]
 fn a_grown_choice_label_takes_clicks_to_its_text_end() {
     let text = TextRenderer::load(&FontConfig::default());
     let label = "Show the text cursor and focus under the magnifier as they move";
-    let f = Form::new(vec![
-        Item::check("c", 10, 10, label),
-        Item::radio("r", 10, 40, label, "rg"),
-    ]);
+    let f = Form::new(vec![Item::check("c", 10, 10, label), Item::radio("r", 10, 40, label, "rg")]);
     let theme = Theme::default().with_text_size(150);
     f.drawn_with(&theme.paint());
     let px = f.units().px(11);
@@ -833,21 +616,10 @@ fn a_grown_choice_label_takes_clicks_to_its_text_end() {
         let r = f.rect(id).unwrap();
         let end = r.x + dx + w;
         let y = r.y + r.height / 2;
-        assert!(
-            end - 2 > r.x + f.units().len(200),
-            "the label runs past 200 units"
-        );
+        assert!(end - 2 > r.x + f.units().len(200), "the label runs past 200 units");
         let hit = f.hit(end - 2, y, &text, px).map(|h| h.item);
-        assert_eq!(
-            hit,
-            f.index_of(id),
-            "{id}: its text's last pixels take the click"
-        );
-        assert_eq!(
-            f.hit(end + 10, y, &text, px),
-            None,
-            "{id}: past its text is empty"
-        );
+        assert_eq!(hit, f.index_of(id), "{id}: its text's last pixels take the click");
+        assert_eq!(f.hit(end + 10, y, &text, px), None, "{id}: past its text is empty");
     }
 }
 
@@ -856,10 +628,8 @@ fn a_cut_check_label_ends_where_the_static_label_on_its_row_starts() {
     crate::pins::fonts();
     let t = tr();
     let label = "Show the text cursor and focus under the magnifier as they move about the screen";
-    let mut f = Form::new(vec![
-        Item::check("c", 10, 10, label),
-        Item::label_at("n", 300, 10, 80, "Note"),
-    ]);
+    let mut f =
+        Form::new(vec![Item::check("c", 10, 10, label), Item::label_at("n", 300, 10, 80, "Note")]);
     let theme = Theme::default().with_text_size(150);
     let px = theme.fonts.size_px;
     let mut c = Canvas::new(600, 100);
@@ -869,11 +639,7 @@ fn a_cut_check_label_ends_where_the_static_label_on_its_row_starts() {
     let past_200 = r.x + f.units().len(200) + 4;
     assert!(past_200 < note.x - 2, "the cut lies past 200 units");
     let check = f.index_of("c");
-    assert_eq!(
-        f.hit(past_200, y, &t, px).map(|h| h.item),
-        check,
-        "the label"
-    );
+    assert_eq!(f.hit(past_200, y, &t, px).map(|h| h.item), check, "the label");
     assert_eq!(f.hit(note.x + 2, y, &t, px), None, "the static label");
     f.rest_pointer(Some((past_200, y)));
     assert!(f.tip_tick(), "the cut label shows its tip");

@@ -21,14 +21,8 @@ const CORNER: f64 = 1.5;
 
 /// Pointing up, design px. The sides are cut upright at columns 4 and 11 so the stretchable column
 /// 3 stays clear.
-const CHEVRON: [(f64, f64); 6] = [
-    (7.0, 2.0),
-    (8.0, 2.0),
-    (11.0, 5.0),
-    (11.0, 6.0),
-    (4.0, 6.0),
-    (4.0, 5.0),
-];
+const CHEVRON: [(f64, f64); 6] =
+    [(7.0, 2.0), (8.0, 2.0), (11.0, 5.0), (11.0, 6.0), (4.0, 6.0), (4.0, 5.0)];
 
 const NOTCH: [(f64, f64); 3] = [(7.5, 4.6), (8.9, 6.0), (6.1, 6.0)];
 
@@ -45,18 +39,8 @@ enum Dir {
 
 pub(super) fn parts(v: Tone, scale: i32) -> Vec<(Part, PartImage)> {
     let s = v.scheme();
-    let up = [
-        &s.spin_up.normal,
-        &s.spin_up.hot,
-        &s.spin_up.pressed,
-        &s.spin_up.disabled,
-    ];
-    let down = [
-        &s.spin_down.normal,
-        &s.spin_down.hot,
-        &s.spin_down.pressed,
-        &s.spin_down.disabled,
-    ];
+    let up = [&s.spin_up.normal, &s.spin_up.hot, &s.spin_up.pressed, &s.spin_up.disabled];
+    let down = [&s.spin_down.normal, &s.spin_down.hot, &s.spin_down.pressed, &s.spin_down.disabled];
     vec![
         (Part::SpinUp, button(up, Dir::Up, 1, scale)),
         (Part::SpinDown, button(down, Dir::Down, seam_down(v), scale)),
@@ -193,15 +177,8 @@ mod tests {
             for part in PARTS {
                 for state in STATES {
                     let one = img(v, part, 1);
-                    assert!(
-                        alpha(px(&one, state, 0, 0)) < 255,
-                        "{v:?} {part:?} {state:?}"
-                    );
-                    assert_eq!(
-                        alpha(px(&one, state, 7, 0)),
-                        255,
-                        "{v:?} {part:?} {state:?}"
-                    );
+                    assert!(alpha(px(&one, state, 0, 0)) < 255, "{v:?} {part:?} {state:?}");
+                    assert_eq!(alpha(px(&one, state, 7, 0)), 255, "{v:?} {part:?} {state:?}");
                     let two = img(v, part, 2);
                     assert!(
                         alpha(px(&two, state, 0, 0)) < alpha(px(&one, state, 0, 0)),
@@ -211,10 +188,7 @@ mod tests {
                         let a = alpha(px(&two, state, i % 3, i / 3));
                         a > 0 && a < 255
                     });
-                    assert!(
-                        soft,
-                        "{v:?} {part:?} {state:?}: the 2x corner is anti-aliased"
-                    );
+                    assert!(soft, "{v:?} {part:?} {state:?}: the 2x corner is anti-aliased");
                 }
             }
         }
@@ -268,10 +242,8 @@ mod tests {
     fn the_up_and_down_chevrons_point_opposite_ways() {
         for v in Tone::ALL {
             let (up, down) = (img(v, Part::SpinUp, 1), img(v, Part::SpinDown, 1));
-            let (iu, id) = (
-                ink(v, Part::SpinUp, State::Normal),
-                ink(v, Part::SpinDown, State::Normal),
-            );
+            let (iu, id) =
+                (ink(v, Part::SpinUp, State::Normal), ink(v, Part::SpinDown, State::Normal));
             let u = solid_ink(&up, State::Normal, iu);
             let dn = solid_ink(&down, State::Normal, id);
             assert!(u.contains(&(7, 2)) && !u.contains(&(4, 2)), "{v:?} up");
@@ -298,9 +270,8 @@ mod tests {
                             }
                         }
                         for y in seam * d..(seam + 1) * d {
-                            let row: Vec<u32> = (2 * d..(W - 2) * d)
-                                .map(|x| px(&img, state, x, y))
-                                .collect();
+                            let row: Vec<u32> =
+                                (2 * d..(W - 2) * d).map(|x| px(&img, state, x, y)).collect();
                             assert!(
                                 row.windows(2).all(|w| w[0] == w[1]),
                                 "{v:?} {part:?} {state:?} d {d}: seam row {seam} is plain, {f:?}"
@@ -320,12 +291,9 @@ mod tests {
         let face_of = |v: Tone, part: Part, state: State| {
             let s = v.scheme();
             let f = match part {
-                Part::SpinUp => [
-                    &s.spin_up.normal,
-                    &s.spin_up.hot,
-                    &s.spin_up.pressed,
-                    &s.spin_up.disabled,
-                ],
+                Part::SpinUp => {
+                    [&s.spin_up.normal, &s.spin_up.hot, &s.spin_up.pressed, &s.spin_up.disabled]
+                }
                 _ => [
                     &s.spin_down.normal,
                     &s.spin_down.hot,
@@ -397,18 +365,10 @@ mod tests {
                     assert_eq!(tall.get(x, y), short.get(x, y), "{v:?} {part:?} ({x}, {y})");
                 }
                 for y in seam + 1..seam + 3 {
-                    assert_eq!(
-                        tall.get(x, y),
-                        short.get(x, seam),
-                        "{v:?} {part:?} ({x}, {y})"
-                    );
+                    assert_eq!(tall.get(x, y), short.get(x, seam), "{v:?} {part:?} ({x}, {y})");
                 }
                 for y in seam + 3..H + 2 {
-                    assert_eq!(
-                        tall.get(x, y),
-                        short.get(x, y - 2),
-                        "{v:?} {part:?} ({x}, {y})"
-                    );
+                    assert_eq!(tall.get(x, y), short.get(x, y - 2), "{v:?} {part:?} ({x}, {y})");
                 }
             }
         }

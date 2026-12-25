@@ -69,16 +69,10 @@ fn page_from(v: &toml::Value) -> PageSetup {
                 .collect::<Option<Vec<i32>>>()
         })
         .and_then(|m| <[i32; 4]>::try_from(m).ok());
-    let text = |k| {
-        get(k)
-            .and_then(toml::Value::as_str)
-            .map_or_else(String::new, String::from)
-    };
+    let text = |k| get(k).and_then(toml::Value::as_str).map_or_else(String::new, String::from);
     let mut page = PageSetup {
         paper,
-        landscape: get("landscape")
-            .and_then(toml::Value::as_bool)
-            .unwrap_or(false),
+        landscape: get("landscape").and_then(toml::Value::as_bool).unwrap_or(false),
         margins: margins.unwrap_or(base.margins),
         header: text("header"),
         footer: text("footer"),
@@ -91,11 +85,7 @@ fn page_from(v: &toml::Value) -> PageSetup {
 }
 
 pub(crate) fn path() -> Option<PathBuf> {
-    Some(
-        reprisexdg::config_home()?
-            .join("reprise")
-            .join("notepad.toml"),
-    )
+    Some(reprisexdg::config_home()?.join("reprise").join("notepad.toml"))
 }
 
 /// The defaults where the file is missing or does not read.

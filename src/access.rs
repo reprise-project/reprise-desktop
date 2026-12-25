@@ -152,10 +152,7 @@ impl Access {
             }
         });
         if let Err(e) = joined {
-            log::warn!(
-                "access: {}; screen readers get no compositor trees",
-                e.error
-            );
+            log::warn!("access: {}; screen readers get no compositor trees", e.error);
             return Access::default();
         }
         // True once the bus answers; false when it came back after a restart.
@@ -170,17 +167,10 @@ impl Access {
             }
         });
         if let Err(e) = joined {
-            log::warn!(
-                "access: {}; screen readers get no compositor trees",
-                e.error
-            );
+            log::warn!("access: {}; screen readers get no compositor trees", e.error);
             return Access::default();
         }
-        Access {
-            tx: Some(tx),
-            bus_wait: Some(BusWait(ready)),
-            ..Access::default()
-        }
+        Access { tx: Some(tx), bus_wait: Some(BusWait(ready)), ..Access::default() }
     }
 }
 
@@ -407,12 +397,7 @@ pub fn focus_rect(state: &State) -> Option<Rect> {
     };
     let b = t?.focus_bounds()?;
     let (x0, y0) = (b.x0.floor() as i32, b.y0.floor() as i32);
-    Some(Rect::new(
-        x0,
-        y0,
-        b.x1.ceil() as i32 - x0,
-        b.y1.ceil() as i32 - y0,
-    ))
+    Some(Rect::new(x0, y0, b.x1.ceil() as i32 - x0, b.y1.ceil() as i32 - y0))
 }
 
 pub fn root(role: Role, name: &str, rect: Rect) -> Tree {
@@ -637,13 +622,8 @@ fn staged(
     published: &mut Published,
     t: Tree,
 ) -> (TreeUpdate, Option<TreeUpdate>) {
-    let alerts = matches!(
-        surface,
-        Surface::Balloons | Surface::Osd | Surface::PromptNotice
-    );
-    let bare = (alerts && !published.is_live())
-        .then(|| t.get(ROOT).cloned())
-        .flatten();
+    let alerts = matches!(surface, Surface::Balloons | Surface::Osd | Surface::PromptNotice);
+    let bare = (alerts && !published.is_live()).then(|| t.get(ROOT).cloned()).flatten();
     let Some(mut root) = bare else {
         return (published.update(t), None);
     };
@@ -797,10 +777,7 @@ fn uncover(state: &mut State, surface: Surface, act: Act, at: (f64, f64)) -> Opt
         let owner = state.surface_pid(s);
         if crate::layer::close_flyout(state, s) {
             hit = state.scene_hit(Point::from(at));
-            if let Hit::Taskbar {
-                bar,
-                hit: reprisekit::taskbar::TaskbarHit::Tray(i),
-            } = hit
+            if let Hit::Taskbar { bar, hit: reprisekit::taskbar::TaskbarHit::Tray(i) } = hit
                 && owner.is_some()
                 && crate::tray::item_pid(state, bar, i) == owner
             {
@@ -821,15 +798,15 @@ fn select(state: &mut State, hit: &Hit) -> bool {
             state.select_icon(Some(i));
         }
         Hit::Switcher { cell: Some(i) } => state.switcher_select(i),
-        Hit::Overview {
-            spot: Some(reprisekit::overview::Spot::Window(i)),
-        } => state.overview_select(i),
-        Hit::Overview {
-            spot: Some(reprisekit::overview::Spot::Desktop(n)),
-        } => state.overview_select_desk(n),
-        Hit::Launcher {
-            hit: reprisekit::controls::launcher::Hit::Row(p),
-        } => state.launcher_highlight(p),
+        Hit::Overview { spot: Some(reprisekit::overview::Spot::Window(i)) } => {
+            state.overview_select(i)
+        }
+        Hit::Overview { spot: Some(reprisekit::overview::Spot::Desktop(n)) } => {
+            state.overview_select_desk(n)
+        }
+        Hit::Launcher { hit: reprisekit::controls::launcher::Hit::Row(p) } => {
+            state.launcher_highlight(p)
+        }
         _ => return false,
     }
     true
@@ -956,11 +933,7 @@ pub fn echo_key(state: &mut State, code: Keycode, k: &KeyPress, time: u32) {
     let Some(note) = key_note(state, code, k, time) else {
         return;
     };
-    state
-        .access
-        .keys
-        .get_or_insert_with(KeyEcho::spawn)
-        .send(note);
+    state.access.keys.get_or_insert_with(KeyEcho::spawn).send(note);
 }
 
 /// Under the console's lock and at the login screen, whose fields take every key, and in lock mode,
@@ -1032,23 +1005,14 @@ mod tests {
         h.roundtrip(&mut c);
         h.run_for(20);
         assert_eq!(focus_of(&keyboard(&h.state)), Some(Surface::Desktop));
-        assert!(
-            h.state.access.syncs > synced,
-            "the close moves the focus to the desktop"
-        );
+        assert!(h.state.access.syncs > synced, "the close moves the focus to the desktop");
 
         let synced = h.state.access.syncs;
         h.map_flyout(&mut c);
         h.run_for(20);
-        assert!(
-            h.state.layers_shell.focused.is_some(),
-            "the layer has the keys"
-        );
+        assert!(h.state.layers_shell.focused.is_some(), "the layer has the keys");
         assert_ne!(focus_of(&keyboard(&h.state)), Some(Surface::Desktop));
-        assert!(
-            h.state.access.syncs > synced,
-            "the layer takes the focus from the desktop"
-        );
+        assert!(h.state.access.syncs > synced, "the layer takes the focus from the desktop");
 
         h.state.access.queued = false;
         h.state.enter_keyboard(None);
@@ -1086,10 +1050,7 @@ mod tests {
         let mut by_place: Vec<usize> = (0..entries.len()).collect();
         by_place.sort_by_key(|&i| (v.cells[i].x, v.cells[i].y));
         let labels: Vec<_> = by_place.iter().map(|&i| entries[i].label.clone()).collect();
-        assert_eq!(
-            names, labels,
-            "an option per icon, by its label, down each column"
-        );
+        assert_eq!(names, labels, "an option per icon, by its label, down each column");
         let stuff = tree.find(Role::ListBoxOption, "Stuff").unwrap();
         assert_eq!(tree.get(stuff).unwrap().description(), Some("File Folder"));
         let focused = tree.get(tree.focus()).unwrap();
@@ -1097,28 +1058,13 @@ mod tests {
         assert_eq!(focused.is_selected(), Some(true));
         let cell = h.state.desktop.as_ref().unwrap().cells[diary];
         let b = tree.focus_bounds().unwrap();
-        assert_eq!(
-            (b.x0, b.y0),
-            (f64::from(cell.x), f64::from(cell.y)),
-            "where it is drawn"
-        );
-        let root = tree
-            .get(reprisekit::access::ROOT)
-            .unwrap()
-            .bounds()
-            .unwrap();
-        assert!(
-            root.width() == 1024.0 && root.height() > 0.0,
-            "the usable area: {root:?}"
-        );
+        assert_eq!((b.x0, b.y0), (f64::from(cell.x), f64::from(cell.y)), "where it is drawn");
+        let root = tree.get(reprisekit::access::ROOT).unwrap().bounds().unwrap();
+        assert!(root.width() == 1024.0 && root.height() > 0.0, "the usable area: {root:?}");
 
         let mut c = h.connect();
         h.map_toplevel(&mut c, "one", 300, 200);
-        assert_ne!(
-            focus_of(&keyboard(&h.state)),
-            Some(Surface::Desktop),
-            "a window has the keys"
-        );
+        assert_ne!(focus_of(&keyboard(&h.state)), Some(Surface::Desktop), "a window has the keys");
 
         let stuff = at(&h.state, "Stuff");
         let hit = Hit::Desktop { index: Some(stuff) };
@@ -1150,15 +1096,9 @@ mod tests {
             }
             h.run_for(20);
             assert!(h.state.desktop.as_ref().unwrap().selection.is(stuff));
-            assert_eq!(
-                h.state.focused, None,
-                "single_click {single}: the desktop has the keys"
-            );
+            assert_eq!(h.state.focused, None, "single_click {single}: the desktop has the keys");
             let spawned = crate::spawn::recorded();
-            assert!(
-                spawned.is_empty(),
-                "single_click {single}: nothing opens: {spawned:?}"
-            );
+            assert!(spawned.is_empty(), "single_click {single}: nothing opens: {spawned:?}");
         }
     }
 
@@ -1208,12 +1148,7 @@ mod tests {
         h.state.open_overview();
         let one = Some(reprisekit::overview::Spot::Window(1));
         assert!(select(&mut h.state, &Hit::Overview { spot: one }));
-        let v = h
-            .state
-            .overview
-            .view
-            .as_ref()
-            .expect("the overview stays up");
+        let v = h.state.overview.view.as_ref().expect("the overview stays up");
         assert_eq!(v.model.selected, 1);
         assert_eq!(h.state.focused, front, "no window activated");
         assert!(
@@ -1240,21 +1175,11 @@ mod tests {
             "the flyout covers the bar"
         );
         let focus = uncover(&mut h.state, Surface::Taskbar(bar), Act::Focus, at).expect("a hit");
-        assert!(
-            matches!(focus, Hit::Surface { .. }),
-            "a focus closes nothing"
-        );
+        assert!(matches!(focus, Hit::Surface { .. }), "a focus closes nothing");
         let click = uncover(&mut h.state, Surface::Taskbar(bar), Act::Click, at).expect("a hit");
-        assert!(
-            lands_on(&h.state, Surface::Taskbar(bar), &click),
-            "the click lands on the bar"
-        );
+        assert!(lands_on(&h.state, Surface::Taskbar(bar), &click), "the click lands on the bar");
         h.roundtrip(&mut c);
-        assert_eq!(
-            c.side.layers_closed,
-            [f],
-            "the flyout's client hears closed"
-        );
+        assert_eq!(c.side.layers_closed, [f], "the flyout's client hears closed");
     }
 
     #[test]
@@ -1308,13 +1233,7 @@ mod tests {
         h.map_flyout(&mut other);
         let hit = uncover(&mut h.state, Surface::Taskbar(tree), Act::Click, at);
         assert!(
-            matches!(
-                hit,
-                Some(Hit::Taskbar {
-                    hit: TaskbarHit::Tray(_),
-                    ..
-                })
-            ),
+            matches!(hit, Some(Hit::Taskbar { hit: TaskbarHit::Tray(_), .. })),
             "another program's flyout closes and the click reaches the icon"
         );
     }
@@ -1339,21 +1258,13 @@ mod tests {
     fn a_readers_click_while_a_button_is_held_lets_it_go_and_clicks() {
         use crate::harness::LEFT;
         for caption in [true, false] {
-            let what = if caption {
-                "a caption drag"
-            } else {
-                "a press in the window"
-            };
+            let what = if caption { "a caption drag" } else { "a press in the window" };
             let mut h = crate::harness::Harness::new();
             h.output("TEST-1", 1024, 768);
             let mut c = h.connect();
             let t = h.map_toplevel(&mut c, "test.app", 300, 200);
             let w = h.state.win(t.id).expect("the window");
-            let part = if caption {
-                w.geom.caption
-            } else {
-                w.geom.client
-            };
+            let part = if caption { w.geom.caption } else { w.geom.client };
             let (px, py) = (
                 f64::from(w.x + part.x + part.width / 2),
                 f64::from(w.y + part.y + part.height / 2),
@@ -1370,34 +1281,20 @@ mod tests {
             );
             let start = start_button(&h);
             click(&mut h.state, start, BTN_LEFT);
-            assert_eq!(
-                h.state.interaction,
-                Interaction::Idle,
-                "{what}: the gesture ends"
-            );
+            assert_eq!(h.state.interaction, Interaction::Idle, "{what}: the gesture ends");
             assert_eq!(h.state.buttons_down, 0, "{what}: no button counts as down");
             assert!(start_open(&h.state), "{what}: the click opens Start");
             h.button(LEFT, false);
             h.state.settle_moves();
             h.roundtrip(&mut c);
-            let heard: &[(u32, bool)] = if caption {
-                &[]
-            } else {
-                &[(LEFT, true), (LEFT, false)]
-            };
-            assert_eq!(
-                c.side.buttons, heard,
-                "{what}: the window hears the release once"
-            );
+            let heard: &[(u32, bool)] = if caption { &[] } else { &[(LEFT, true), (LEFT, false)] };
+            assert_eq!(c.side.buttons, heard, "{what}: the window hears the release once");
             assert_eq!(
                 h.state.win(t.id).expect("the window").frame_rect(),
                 held,
                 "{what}: the window stays where the gesture left it"
             );
-            assert!(
-                start_open(&h.state),
-                "{what}: the late release leaves Start open"
-            );
+            assert!(start_open(&h.state), "{what}: the late release leaves Start open");
         }
     }
 
@@ -1405,11 +1302,7 @@ mod tests {
     fn find(s: &State, want: impl Fn(&State, &Hit) -> bool) -> (f64, f64) {
         (0..768)
             .step_by(2)
-            .flat_map(|y| {
-                (0..1024)
-                    .step_by(2)
-                    .map(move |x| (f64::from(x), f64::from(y)))
-            })
+            .flat_map(|y| (0..1024).step_by(2).map(move |x| (f64::from(x), f64::from(y))))
             .find(|&p| want(s, &s.scene_hit(p.into())))
             .expect("the target")
     }
@@ -1442,10 +1335,7 @@ mod tests {
         h.state.cursor = text.clone();
         let bar = |b: TaskbarHit| move |_: &State, hit: &Hit| matches!(hit, Hit::Taskbar { hit, .. } if *hit == b);
         let row = |s: &State, hit: &Hit| match hit {
-            Hit::Menu {
-                depth,
-                row: Some(r),
-            } => matches!(
+            Hit::Menu { depth, row: Some(r) } => matches!(
                 s.menus.get(*depth).and_then(|m| m.items.get(*r)),
                 Some(MenuItem::Entry { label, .. }) if label.contains("Programs")
             ),
@@ -1453,10 +1343,7 @@ mod tests {
         };
         let other = other.id;
         let minimize = move |_: &State, hit: &Hit| {
-            *hit == Hit::Frame {
-                window: other,
-                hit: FrameHit::Button(CaptionButton::Minimize),
-            }
+            *hit == Hit::Frame { window: other, hit: FrameHit::Button(CaptionButton::Minimize) }
         };
         let steps: [(&str, Want); 4] = [
             ("Start", &bar(TaskbarHit::Start)),
@@ -1467,11 +1354,7 @@ mod tests {
         for (what, want) in steps {
             let at = find(&h.state, want);
             click(&mut h.state, at, BTN_LEFT);
-            assert_eq!(
-                h.state.pointer_location(),
-                real,
-                "{what}: the pointer stays put"
-            );
+            assert_eq!(h.state.pointer_location(), real, "{what}: the pointer stays put");
             assert_eq!(
                 h.state.seat.get_pointer().and_then(|p| p.current_focus()),
                 focus,
@@ -1527,19 +1410,12 @@ mod tests {
         h.state.move_to(t.id, 100, 100);
         h.dispatch();
         h.state.begin_key_move(t.id);
-        assert!(
-            h.state.interaction.is_keyboard(),
-            "the move is a keyboard move"
-        );
+        assert!(h.state.interaction.is_keyboard(), "the move is a keyboard move");
         let p = h.state.pointer_location();
         h.pointer_to(p.x + 80.0, p.y + 60.0);
         h.state.settle_moves();
         let moved = h.state.win(t.id).expect("the window").frame_rect();
-        assert_eq!(
-            (moved.x, moved.y),
-            (180, 160),
-            "the window follows the pointer"
-        );
+        assert_eq!((moved.x, moved.y), (180, 160), "the window follows the pointer");
         let start = start_button(&h);
         click(&mut h.state, start, BTN_LEFT);
         h.state.settle_moves();
@@ -1554,58 +1430,32 @@ mod tests {
 
     #[test]
     fn a_readers_click_mid_swipe_springs_the_swipe_back_and_clicks() {
-        for (what, step) in [
-            ("a desktop swipe", (60.0, 0.0)),
-            ("an overview swipe", (0.0, -60.0)),
-        ] {
+        for (what, step) in [("a desktop swipe", (60.0, 0.0)), ("an overview swipe", (0.0, -60.0))]
+        {
             let config = crate::config::Config {
-                base: repriseconf::config::Config {
-                    workspaces: 4,
-                    ..Default::default()
-                },
+                base: repriseconf::config::Config { workspaces: 4, ..Default::default() },
                 ..Default::default()
             };
             let mut h = crate::harness::Harness::with_config(config);
             h.output("TEST-1", 1024, 768);
             let start = start_button(&h);
             h.swipe_with(3, &[step; 6], |h| {
-                assert!(
-                    h.state.pointers.swipe.is_some(),
-                    "{what}: the swipe is kept"
-                );
+                assert!(h.state.pointers.swipe.is_some(), "{what}: the swipe is kept");
                 if step.1 != 0.0 {
-                    assert!(
-                        h.state.overview.view.is_some(),
-                        "{what}: the overview fades in"
-                    );
+                    assert!(h.state.overview.view.is_some(), "{what}: the overview fades in");
                 }
                 let bar = Surface::Taskbar(h.state.bars[0].tree);
                 uncover(&mut h.state, bar, Act::Focus, start);
-                assert!(
-                    h.state.pointers.swipe.is_some(),
-                    "{what}: a focus leaves the swipe"
-                );
+                assert!(h.state.pointers.swipe.is_some(), "{what}: a focus leaves the swipe");
                 let hit = uncover(&mut h.state, bar, Act::Click, start).expect("a hit");
-                assert!(
-                    h.state.pointers.swipe.is_none(),
-                    "{what}: the click drops the swipe"
-                );
+                assert!(h.state.pointers.swipe.is_none(), "{what}: the click drops the swipe");
                 assert!(h.state.overview.view.is_none(), "{what}: and its overview");
-                assert!(
-                    lands_on(&h.state, bar, &hit),
-                    "{what}: the click lands on the bar"
-                );
+                assert!(lands_on(&h.state, bar, &hit), "{what}: the click lands on the bar");
                 click(&mut h.state, start, BTN_LEFT);
                 assert!(start_open(&h.state), "{what}: the click opens Start");
             });
-            assert_eq!(
-                h.state.desktops.current, 0,
-                "{what}: the lift switches nothing"
-            );
-            assert!(
-                h.state.overview.view.is_none(),
-                "{what}: the lift opens nothing"
-            );
+            assert_eq!(h.state.desktops.current, 0, "{what}: the lift switches nothing");
+            assert!(h.state.overview.view.is_none(), "{what}: the lift opens nothing");
             assert!(start_open(&h.state), "{what}: Start stays open");
         }
     }
@@ -1614,10 +1464,7 @@ mod tests {
     fn enter_on_a_bar_item_mid_swipe_springs_the_swipe_back_and_clicks() {
         const KEY_ENTER: u32 = 28;
         let config = crate::config::Config {
-            base: repriseconf::config::Config {
-                workspaces: 4,
-                ..Default::default()
-            },
+            base: repriseconf::config::Config { workspaces: 4, ..Default::default() },
             ..Default::default()
         };
         let mut h = crate::harness::Harness::with_config(config);
@@ -1633,8 +1480,7 @@ mod tests {
             .expect("a's task button");
         h.swipe_with(3, &[(60.0, 0.0); 6], |h| {
             assert!(h.state.pointers.swipe.is_some(), "the swipe is kept");
-            h.state
-                .focus_bar_item(tree, reprisekit::taskbar::TaskbarHit::Task(i));
+            h.state.focus_bar_item(tree, reprisekit::taskbar::TaskbarHit::Task(i));
             h.key(KEY_ENTER, true);
             h.key(KEY_ENTER, false);
             assert!(h.state.pointers.swipe.is_none(), "Enter drops the swipe");
@@ -1652,10 +1498,7 @@ mod tests {
         let code = Keycode::new(38);
         let open_dialog = |s: &mut State| {
             crate::power::run_action(s, PowerAction::Ask, Origin::Desktop);
-            assert!(
-                s.active_dialog_id().is_some(),
-                "the dialog has the keyboard"
-            );
+            assert!(s.active_dialog_id().is_some(), "the dialog has the keyboard");
         };
         let mut h = crate::harness::Harness::new();
         h.output("eDP-1", 1920, 1080);
@@ -1680,10 +1523,7 @@ mod tests {
         let mut h = crate::harness::Harness::new();
         h.output("TEST-1", 1024, 768);
         let idle = surfaces(&h.state);
-        assert!(
-            !idle.contains(&Surface::Balloons),
-            "no empty frame: {idle:?}"
-        );
+        assert!(!idle.contains(&Surface::Balloons), "no empty frame: {idle:?}");
         let n = crate::tray::Notification::new(1, "Mail".into(), "x".into());
         crate::notifyview::show(&mut h.state, n);
         assert!(surfaces(&h.state).contains(&Surface::Balloons));
@@ -1711,10 +1551,7 @@ mod tests {
         let mut c = h.connect();
         h.map_titled(&mut c, "mail", "Inbox - private", (300, 200));
         let before = surfaces(&h.state);
-        assert!(
-            before.iter().any(|s| matches!(s, Surface::Frame(_))),
-            "{before:?}"
-        );
+        assert!(before.iter().any(|s| matches!(s, Surface::Frame(_))), "{before:?}");
         h.state.lock.helpers = crate::lockview::Helpers {
             password: |_, _| {
                 let mut c = std::process::Command::new("sh");
@@ -1725,11 +1562,7 @@ mod tests {
             ..Default::default()
         };
         crate::lockview::lock(&mut h.state);
-        assert_eq!(
-            surfaces(&h.state),
-            [Surface::Lock],
-            "nothing behind the lock"
-        );
+        assert_eq!(surfaces(&h.state), [Surface::Lock], "nothing behind the lock");
         assert_eq!(focus_of(&keyboard(&h.state)), Some(Surface::Lock));
 
         let l = h.state.lock.console.as_mut().expect("locked");
@@ -1742,14 +1575,9 @@ mod tests {
                 .any(|s| s.contains("Inbox"))
         };
         assert!(!t.nodes().any(|(_, n)| said(n)), "no window's title");
-        let (pw, n) = (t.nodes())
-            .find(|(_, n)| n.role() == Role::PasswordInput)
-            .expect("the password field");
-        assert_eq!(
-            n.value(),
-            Some("\u{25cf}\u{25cf}"),
-            "bullets, never the value"
-        );
+        let (pw, n) =
+            (t.nodes()).find(|(_, n)| n.role() == Role::PasswordInput).expect("the password field");
+        assert_eq!(n.value(), Some("\u{25cf}\u{25cf}"), "bullets, never the value");
         assert_eq!(t.focus(), pw, "the password has the focus");
 
         h.key(28, true);
@@ -1760,9 +1588,7 @@ mod tests {
             h.run_for(5);
         }
         let t = tree(&h.state, Surface::Lock).expect("still locked");
-        let (_, msg) = (t.nodes())
-            .find(|(_, n)| n.role() == Role::Label)
-            .expect("the message");
+        let (_, msg) = (t.nodes()).find(|(_, n)| n.role() == Role::Label).expect("the message");
         assert_eq!(msg.value(), Some(crate::lock::incorrect().as_str()));
         assert_eq!(msg.live(), Some(Live::Polite), "spoken when it changes");
     }
@@ -1772,17 +1598,11 @@ mod tests {
         let (mut h, _portal, _lock) = crate::console::tests::in_lock_mode();
         let mut c = h.connect();
         h.map_titled(&mut c, "mail", "Inbox - private", (300, 200));
-        let edp = (h.state.scene.outputs().iter())
-            .find(|o| o.name() == "eDP-1")
-            .cloned()
-            .expect("eDP-1");
+        let edp =
+            (h.state.scene.outputs().iter()).find(|o| o.name() == "eDP-1").cloned().expect("eDP-1");
         let console = h.state.layout_box(Some(&edp));
         let check = |h: &crate::harness::Harness, when: &str| {
-            assert_eq!(
-                surfaces(&h.state),
-                [Surface::Lock],
-                "{when}: the console's lock alone"
-            );
+            assert_eq!(surfaces(&h.state), [Surface::Lock], "{when}: the console's lock alone");
             assert_eq!(
                 focus_of(&bus_keyboard(&h.state)),
                 Some(Surface::Lock),
@@ -1838,14 +1658,9 @@ mod tests {
             h.key(code, false);
         }
         let t = tree(&h.state, Surface::Greeter).expect("the login screen's tree");
-        let (pw, n) = (t.nodes())
-            .find(|(_, n)| n.role() == Role::PasswordInput)
-            .expect("the password field");
-        assert_eq!(
-            n.value(),
-            Some("\u{25cf}\u{25cf}"),
-            "bullets, never the value"
-        );
+        let (pw, n) =
+            (t.nodes()).find(|(_, n)| n.role() == Role::PasswordInput).expect("the password field");
+        assert_eq!(n.value(), Some("\u{25cf}\u{25cf}"), "bullets, never the value");
         assert_eq!(t.focus(), pw, "the password has the focus");
         let a = crate::keyboard::key_press(vec![u32::from('a')], 0, true);
         assert!(
@@ -1858,59 +1673,26 @@ mod tests {
     fn the_keyboards_holder_has_the_focus_in_route_order() {
         let none = Keyboard::default();
         assert_eq!(focus_of(&none), None, "nothing of ours is open");
-        let menu_over_dialog = Keyboard {
-            menus: true,
-            dialog: Some(3),
-            ..Keyboard::default()
-        };
+        let menu_over_dialog = Keyboard { menus: true, dialog: Some(3), ..Keyboard::default() };
         assert_eq!(focus_of(&menu_over_dialog), Some(Surface::Menus));
-        let dialog = Keyboard {
-            dialog: Some(3),
-            ..Keyboard::default()
-        };
+        let dialog = Keyboard { dialog: Some(3), ..Keyboard::default() };
         assert_eq!(focus_of(&dialog), Some(Surface::Dialog(3)));
-        let locked = Keyboard {
-            elsewhere: true,
-            menus: true,
-            ..Keyboard::default()
-        };
-        assert_eq!(
-            focus_of(&locked),
-            None,
-            "a locker client or a capture has the keys"
-        );
-        let screen = Keyboard {
-            lock: true,
-            elsewhere: true,
-            dialog: Some(3),
-            ..Keyboard::default()
-        };
+        let locked = Keyboard { elsewhere: true, menus: true, ..Keyboard::default() };
+        assert_eq!(focus_of(&locked), None, "a locker client or a capture has the keys");
+        let screen =
+            Keyboard { lock: true, elsewhere: true, dialog: Some(3), ..Keyboard::default() };
         assert_eq!(focus_of(&screen), Some(Surface::Lock));
-        let power_menu = Keyboard {
-            menus: true,
-            ..screen
-        };
+        let power_menu = Keyboard { menus: true, ..screen };
         assert_eq!(focus_of(&power_menu), Some(Surface::Menus));
-        let picking = Keyboard {
-            color_pick: true,
-            elsewhere: true,
-            dialog: Some(3),
-            ..Keyboard::default()
-        };
-        assert_eq!(
-            focus_of(&picking),
-            Some(Surface::ColorPick),
-            "the loupe takes every key"
-        );
+        let picking =
+            Keyboard { color_pick: true, elsewhere: true, dialog: Some(3), ..Keyboard::default() };
+        assert_eq!(focus_of(&picking), Some(Surface::ColorPick), "the loupe takes every key");
     }
 
     #[test]
     fn each_popup_that_takes_keys_has_the_focus_alone() {
-        let none = Keyboard {
-            snap_picker_keys: true,
-            tray_flyout_keys: true,
-            ..Keyboard::default()
-        };
+        let none =
+            Keyboard { snap_picker_keys: true, tray_flyout_keys: true, ..Keyboard::default() };
         for p in Popup::ALL {
             let mut k = none.clone();
             k.popup_up(p);
@@ -1922,70 +1704,36 @@ mod tests {
         }
         let mut pointer = Keyboard::default();
         pointer.popup_up(Popup::TrayFlyout);
-        assert_eq!(
-            focus_of(&pointer),
-            None,
-            "the flyout the pointer opened takes no focus"
-        );
+        assert_eq!(focus_of(&pointer), None, "the flyout the pointer opened takes no focus");
     }
 
     #[test]
     fn the_taskbar_with_the_keyboard_has_the_focus_under_a_menu_over_a_dialog() {
         let mut scene = crate::compositor::DeskScene::new();
         let t = scene.tree_create(scene.root());
-        let bar = Keyboard {
-            taskbar: Some(t),
-            dialog: Some(3),
-            ..Keyboard::default()
-        };
+        let bar = Keyboard { taskbar: Some(t), dialog: Some(3), ..Keyboard::default() };
         assert_eq!(focus_of(&bar), Some(Surface::Taskbar(t)));
         let menu = Keyboard { menus: true, ..bar };
-        assert_eq!(
-            focus_of(&menu),
-            Some(Surface::Menus),
-            "a menu the bar opened has it"
-        );
+        assert_eq!(focus_of(&menu), Some(Surface::Menus), "a menu the bar opened has it");
     }
 
     #[test]
     fn a_focused_reply_field_has_the_focus_over_the_history() {
-        let center = Keyboard {
-            notify_center: true,
-            ..Keyboard::default()
-        };
+        let center = Keyboard { notify_center: true, ..Keyboard::default() };
         assert_eq!(focus_of(&center), Some(Surface::NotifyCenter));
-        let reply = Keyboard {
-            notify_reply: true,
-            ..center
-        };
+        let reply = Keyboard { notify_reply: true, ..center };
         assert_eq!(focus_of(&reply), Some(Surface::Balloons));
-        let emoji = Keyboard {
-            emojiview: true,
-            ..reply
-        };
+        let emoji = Keyboard { emojiview: true, ..reply };
         assert_eq!(focus_of(&emoji), Some(Surface::EmojiView));
     }
 
     #[test]
     fn the_open_calendar_has_the_focus_over_a_dialog_and_under_the_start_menu() {
-        let cal = Keyboard {
-            calendar: true,
-            ..Keyboard::default()
-        };
+        let cal = Keyboard { calendar: true, ..Keyboard::default() };
         assert_eq!(focus_of(&cal), Some(Surface::Calendar));
-        let over_dialog = Keyboard {
-            dialog: Some(3),
-            ..cal
-        };
-        assert_eq!(
-            focus_of(&over_dialog),
-            Some(Surface::Calendar),
-            "as the keys go"
-        );
-        let under_start = Keyboard {
-            start_panel: true,
-            ..cal
-        };
+        let over_dialog = Keyboard { dialog: Some(3), ..cal };
+        assert_eq!(focus_of(&over_dialog), Some(Surface::Calendar), "as the keys go");
+        let under_start = Keyboard { start_panel: true, ..cal };
         assert_eq!(focus_of(&under_start), Some(Surface::StartPanel));
     }
 
@@ -1997,11 +1745,8 @@ mod tests {
     const KEY_LEFTMETA: u32 = 125;
 
     /// One output, a focused "notepad" window at (100, 100) and the clock's popup opened over it.
-    fn calendar_over_notepad() -> (
-        crate::harness::Harness,
-        crate::harness::TestClient,
-        crate::harness::Toplevel,
-    ) {
+    fn calendar_over_notepad()
+    -> (crate::harness::Harness, crate::harness::TestClient, crate::harness::Toplevel) {
         let mut h = crate::harness::Harness::new();
         h.output("TEST-1", 1024, 768);
         let mut c = h.connect();
@@ -2046,11 +1791,7 @@ mod tests {
         tap(&mut h, KEY_A);
         tap(&mut h, KEY_RIGHT);
         h.roundtrip(&mut c);
-        assert_eq!(
-            c.side.keys,
-            [],
-            "the window hears neither the letter nor the arrow"
-        );
+        assert_eq!(c.side.keys, [], "the window hears neither the letter nor the arrow");
         assert_ne!(day(&h), before, "Right moved the focused day");
     }
 
@@ -2076,11 +1817,7 @@ mod tests {
             c.side.keys.clear();
             tap(&mut h, KEY_A);
             h.roundtrip(&mut c);
-            assert_eq!(
-                c.side.keys,
-                [(KEY_A, true), (KEY_A, false)],
-                "click {click}"
-            );
+            assert_eq!(c.side.keys, [(KEY_A, true), (KEY_A, false)], "click {click}");
         }
     }
 
@@ -2092,10 +1829,7 @@ mod tests {
         tap(&mut h, KEY_V);
         h.key(KEY_LEFTMETA, false);
         h.run_for(20);
-        assert!(
-            !crate::calendarview::is_open(&h.state),
-            "the bind closed it"
-        );
+        assert!(!crate::calendarview::is_open(&h.state), "the bind closed it");
         assert!(h.state.panels.clipview.is_some(), "and opened the history");
         assert_eq!(focus_of(&keyboard(&h.state)), Some(Surface::ClipView));
         assert!(!window_hears_keys(&h), "the history takes the keys");
@@ -2103,10 +1837,7 @@ mod tests {
         h.roundtrip(&mut c);
         assert!(!crate::calendarview::is_open(&h.state));
         assert_eq!(focus_of(&keyboard(&h.state)), Some(Surface::ClipView));
-        assert!(
-            !c.side.keys.iter().any(|&(k, _)| k == KEY_DOWN),
-            "Down went to the history"
-        );
+        assert!(!c.side.keys.iter().any(|&(k, _)| k == KEY_DOWN), "Down went to the history");
     }
 
     #[test]
@@ -2132,8 +1863,7 @@ mod tests {
             assert!(!window_hears_keys(&h), "{style}: Start takes the keys");
             // Not `h.key`, which runs the loop's idles after the key.
             let esc = |s: &mut State| s.handle_key((KEY_ESC + 8).into(), true, InputTime::now());
-            h.state
-                .with_source(crate::inputproto::InputSource::Physical, esc);
+            h.state.with_source(crate::inputproto::InputSource::Physical, esc);
             assert!(!h.state.withholds_client(), "{style}: Escape closed Start");
             assert!(sync_queued(&h.state), "{style}: and queued a sync");
             h.state.follow_after_event();
@@ -2142,10 +1872,7 @@ mod tests {
                 "{style}: the key's idle leaves the give-back to the sync"
             );
             sync(&mut h.state);
-            assert!(
-                window_hears_keys(&h),
-                "{style}: the sync gives it back after publishing"
-            );
+            assert!(window_hears_keys(&h), "{style}: the sync gives it back after publishing");
             h.key(KEY_ESC, false);
         }
     }
@@ -2189,11 +1916,7 @@ mod tests {
         let to = |slots: &mut [(Surface, Published)], focus| {
             focus_moves(slots.iter_mut().map(|(s, p)| (*s, p)), focus)
         };
-        assert_eq!(
-            to(&mut slots, Some(desk)),
-            [],
-            "an adapter no reader holds is not told"
-        );
+        assert_eq!(to(&mut slots, Some(desk)), [], "an adapter no reader holds is not told");
         for (_, p) in &mut slots {
             p.update(Tree::window("", (10, 10)));
         }
@@ -2235,13 +1958,8 @@ mod tests {
     #[test]
     fn the_bus_wait_starts_when_the_begin_commands_end() {
         let (tx, rx) = std::sync::mpsc::channel();
-        let end = first_of(std::time::Duration::from_secs(3600), move || {
-            tx.send(()).unwrap()
-        });
-        assert!(
-            rx.recv_timeout(std::time::Duration::from_millis(50))
-                .is_err()
-        );
+        let end = first_of(std::time::Duration::from_secs(3600), move || tx.send(()).unwrap());
+        assert!(rx.recv_timeout(std::time::Duration::from_millis(50)).is_err());
         end();
         rx.recv_timeout(std::time::Duration::from_secs(5)).unwrap();
     }
@@ -2249,9 +1967,7 @@ mod tests {
     #[test]
     fn the_bus_wait_starts_after_its_bound_while_the_begin_commands_hang() {
         let (tx, rx) = std::sync::mpsc::channel();
-        let _end = first_of(std::time::Duration::from_millis(20), move || {
-            tx.send(()).unwrap()
-        });
+        let _end = first_of(std::time::Duration::from_millis(20), move || tx.send(()).unwrap());
         rx.recv_timeout(std::time::Duration::from_secs(5)).unwrap();
     }
 }

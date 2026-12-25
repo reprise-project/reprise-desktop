@@ -102,10 +102,7 @@ static OPEN: LazyLock<tokio::sync::watch::Sender<usize>> =
 
 impl Drop for Grant {
     fn drop(&mut self) {
-        if commands()
-            .send(Command::Close(self.session.clone()))
-            .is_err()
-        {
+        if commands().send(Command::Close(self.session.clone())).is_err() {
             OPEN.send_modify(|n| *n -= 1);
         }
     }
@@ -117,9 +114,8 @@ fn commands() -> &'static mpsc::Sender<Command> {
     static COMMANDS: OnceLock<mpsc::Sender<Command>> = OnceLock::new();
     COMMANDS.get_or_init(|| {
         let (tx, rx) = mpsc::channel();
-        if let Err(e) = std::thread::Builder::new()
-            .name("reprise-rdp-portal".into())
-            .spawn(move || serve(rx))
+        if let Err(e) =
+            std::thread::Builder::new().name("reprise-rdp-portal".into()).spawn(move || serve(rx))
         {
             log::error!("no portal thread: {e}");
         }
@@ -243,10 +239,7 @@ async fn fd(
         )
         .await
         .map_err(|e| format!("{method}: {e}"))?;
-    let fd: zbus::OwnedFd = reply
-        .body()
-        .deserialize()
-        .map_err(|e| format!("{method}: {e}"))?;
+    let fd: zbus::OwnedFd = reply.body().deserialize().map_err(|e| format!("{method}: {e}"))?;
     Ok(fd.into())
 }
 
@@ -333,13 +326,7 @@ pub(crate) mod tests {
             || {
                 tries += 1;
                 let ready = tries > 2;
-                async move {
-                    if ready {
-                        Ok(())
-                    } else {
-                        Err("not yet".to_string())
-                    }
-                }
+                async move { if ready { Ok(()) } else { Err("not yet".to_string()) } }
             },
             crate::wayland::SESSION_READY_WAIT,
         )
@@ -362,15 +349,9 @@ pub(crate) mod tests {
         let fdo = |e| zbus::Error::FDO(Box::new(e));
         let gone =
             "Object does not exist at path \"/org/freedesktop/portal/desktop/session/1_1/x\"";
-        assert!(already_closed(&fdo(zbus::fdo::Error::UnknownMethod(
-            gone.into()
-        ))));
-        assert!(already_closed(&fdo(zbus::fdo::Error::UnknownObject(
-            gone.into()
-        ))));
-        assert!(!already_closed(&fdo(zbus::fdo::Error::AccessDenied(
-            "no".into()
-        ))));
+        assert!(already_closed(&fdo(zbus::fdo::Error::UnknownMethod(gone.into()))));
+        assert!(already_closed(&fdo(zbus::fdo::Error::UnknownObject(gone.into()))));
+        assert!(!already_closed(&fdo(zbus::fdo::Error::AccessDenied("no".into()))));
         assert!(!already_closed(&zbus::Error::InterfaceNotFound));
     }
 
@@ -385,10 +366,8 @@ pub(crate) mod tests {
                 ("mapping_id", Variant::from(name.to_string())),
             ])
         };
-        let streams = vec![
-            (52u32, stream(1920, 1280, "DP-2")),
-            (47u32, stream(0, 1920, "HDMI-A-1")),
-        ];
+        let streams =
+            vec![(52u32, stream(1920, 1280, "DP-2")), (47u32, stream(0, 1920, "HDMI-A-1"))];
         let results = HashMap::from([
             ("devices", Variant::from(KEYBOARD)),
             ("streams", Variant::from(streams)),
@@ -404,10 +383,7 @@ pub(crate) mod tests {
         };
         assert_eq!(
             screens(started.streams).unwrap(),
-            vec![
-                screen(52, 1920, 1280, "DP-2"),
-                screen(47, 0, 1920, "HDMI-A-1")
-            ],
+            vec![screen(52, 1920, 1280, "DP-2"), screen(47, 0, 1920, "HDMI-A-1")],
             "the screens in the order the portal sent them"
         );
     }
@@ -425,9 +401,8 @@ pub(crate) mod tests {
         let results = HashMap::from([("streams", Variant::from(streams))]);
         let bytes = to_bytes(Context::new(LE, 0), &results).unwrap();
         let (started, _): (StartResults, _) = bytes.deserialize().unwrap();
-        let virtual_outputs: Vec<bool> = (screens(started.streams).unwrap().iter())
-            .map(|s| s.virtual_output)
-            .collect();
+        let virtual_outputs: Vec<bool> =
+            (screens(started.streams).unwrap().iter()).map(|s| s.virtual_output).collect();
         assert_eq!(virtual_outputs, [true, false]);
     }
 
@@ -448,14 +423,7 @@ pub(crate) mod tests {
         let token = String::try_from(options["handle_token"].try_clone().unwrap()).unwrap();
         let path = portal::request_path(hdr.sender().unwrap().as_str(), &token);
         let body = (0u32, results);
-        (conn.emit_signal(
-            None::<&str>,
-            path.as_str(),
-            portal::REQUEST,
-            "Response",
-            &body,
-        ))
-        .await?;
+        (conn.emit_signal(None::<&str>, path.as_str(), portal::REQUEST, "Response", &body)).await?;
         Ok(OwnedObjectPath::try_from(path).unwrap())
     }
 
@@ -474,13 +442,7 @@ pub(crate) mod tests {
         ) -> zbus::fdo::Result<OwnedObjectPath> {
             let session =
                 Variant::from("/org/freedesktop/portal/desktop/session/1_1/s".to_string());
-            answer(
-                conn,
-                &hdr,
-                &options,
-                HashMap::from([("session_handle", session)]),
-            )
-            .await
+            answer(conn, &hdr, &options, HashMap::from([("session_handle", session)])).await
         }
 
         async fn select_devices(
@@ -509,10 +471,7 @@ pub(crate) mod tests {
             };
             let results = HashMap::from([
                 ("devices", Variant::from(KEYBOARD | POINTER)),
-                (
-                    "streams",
-                    Variant::from(vec![(63u32, stream(0)), (74u32, stream(1920))]),
-                ),
+                ("streams", Variant::from(vec![(63u32, stream(0)), (74u32, stream(1920))])),
             ]);
             answer(conn, &hdr, &options, results).await
         }
@@ -560,9 +519,7 @@ pub(crate) mod tests {
             return;
         };
         let remotes = std::sync::Arc::default();
-        let fake = || Fake {
-            remotes: std::sync::Arc::clone(&remotes),
-        };
+        let fake = || Fake { remotes: std::sync::Arc::clone(&remotes) };
         let mut grant = zbus::block_on(async {
             let _portal = zbus::connection::Builder::address(bus.1.as_str())
                 .name(PORTAL)
@@ -571,34 +528,16 @@ pub(crate) mod tests {
                 .build()
                 .await
                 .unwrap();
-            let conn = zbus::connection::Builder::address(bus.1.as_str())
-                .build()
-                .await
-                .unwrap();
+            let conn = zbus::connection::Builder::address(bus.1.as_str()).build().await.unwrap();
             OPEN.send_modify(|n| *n += 1);
             open_on(&conn).await.unwrap()
         });
         let fds = grant.take_pipewire_fds();
-        assert_eq!(
-            remotes.lock().unwrap().len(),
-            2,
-            "one OpenPipeWireRemote call per screen"
-        );
-        let socket = |fd: &OwnedFd| {
-            std::fs::File::from(fd.try_clone().unwrap())
-                .metadata()
-                .unwrap()
-                .ino()
-        };
+        assert_eq!(remotes.lock().unwrap().len(), 2, "one OpenPipeWireRemote call per screen");
+        let socket =
+            |fd: &OwnedFd| std::fs::File::from(fd.try_clone().unwrap()).metadata().unwrap().ino();
         assert_eq!(fds.len(), 2, "a PipeWire fd for each of the two screens");
-        assert_ne!(
-            socket(&fds[0]),
-            socket(&fds[1]),
-            "the screens' fds are different sockets"
-        );
-        assert!(
-            grant.take_pipewire_fds().is_empty(),
-            "the fds are handed out once"
-        );
+        assert_ne!(socket(&fds[0]), socket(&fds[1]), "the screens' fds are different sockets");
+        assert!(grant.take_pipewire_fds().is_empty(), "the fds are handed out once");
     }
 }

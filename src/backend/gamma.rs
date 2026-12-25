@@ -29,15 +29,8 @@ pub(super) fn gamma_step(wanted: &Lut, held: Option<&Lut>, crtc: CrtcNow) -> Gam
     if held == Some(wanted) {
         return GammaStep::Skip;
     }
-    let crtc = CrtcNow {
-        unlit: crtc.unlit && held.is_some(),
-        ..crtc
-    };
-    if crtc.ready() {
-        GammaStep::Commit
-    } else {
-        GammaStep::Wait
-    }
+    let crtc = CrtcNow { unlit: crtc.unlit && held.is_some(), ..crtc };
+    if crtc.ready() { GammaStep::Commit } else { GammaStep::Wait }
 }
 
 /// What a CRTC whose GAMMA_LUT reads `value` holds; `ours` is the blob last put there, with `held`.
@@ -53,14 +46,8 @@ pub(super) fn lut_from_blob(value: u64, ours: Option<u64>, held: Option<Lut>) ->
 
 #[derive(Clone, Copy, Debug)]
 pub(super) enum Gamma {
-    Lut {
-        prop: smithay::reexports::drm::control::property::Handle,
-        size: u32,
-        blob: Option<u64>,
-    },
-    Legacy {
-        size: u32,
-    },
+    Lut { prop: smithay::reexports::drm::control::property::Handle, size: u32, blob: Option<u64> },
+    Legacy { size: u32 },
 }
 
 impl Gamma {
@@ -90,11 +77,7 @@ pub(super) fn find_gamma(dev: &DrmDevice, crtc: crtc::Handle) -> Option<Gamma> {
         }
     }
     if let (Some(prop), Some(size)) = (lut, lut_size.filter(|&s| s > 1)) {
-        return Some(Gamma::Lut {
-            prop,
-            size,
-            blob: None,
-        });
+        return Some(Gamma::Lut { prop, size, blob: None });
     }
     let size = dev.get_crtc(crtc).ok()?.gamma_length();
     (size > 1).then_some(Gamma::Legacy { size })
@@ -126,20 +109,11 @@ fn create_blob(dev: &impl std::os::fd::AsFd, data: &[u8]) -> std::io::Result<u64
         blob_id: u32,
     }
     const DRM_IOCTL_MODE_CREATEPROPBLOB: libc::c_ulong = 0xC010_64BD;
-    let mut arg = CreateBlob {
-        data: data.as_ptr() as u64,
-        length: data.len() as u32,
-        blob_id: 0,
-    };
+    let mut arg = CreateBlob { data: data.as_ptr() as u64, length: data.len() as u32, blob_id: 0 };
     // SAFETY: `arg` is the kernel's `drm_mode_create_blob` layout and points at `data`, which
     // outlives the call.
-    let r = unsafe {
-        libc::ioctl(
-            dev.as_fd().as_raw_fd(),
-            DRM_IOCTL_MODE_CREATEPROPBLOB,
-            &mut arg,
-        )
-    };
+    let r =
+        unsafe { libc::ioctl(dev.as_fd().as_raw_fd(), DRM_IOCTL_MODE_CREATEPROPBLOB, &mut arg) };
     if r < 0 {
         return Err(std::io::Error::last_os_error());
     }
@@ -149,10 +123,7 @@ fn create_blob(dev: &impl std::os::fd::AsFd, data: &[u8]) -> std::io::Result<u64
 fn lut_bytes(ramp: &[u16], size: usize) -> Vec<u8> {
     let (r, rest) = ramp.split_at(size);
     let (g, b) = rest.split_at(size);
-    (0..size)
-        .flat_map(|i| [r[i], g[i], b[i], 0])
-        .flat_map(u16::to_ne_bytes)
-        .collect()
+    (0..size).flat_map(|i| [r[i], g[i], b[i], 0]).flat_map(u16::to_ne_bytes).collect()
 }
 
 pub fn gamma_size(state: &State, output: &Output) -> Option<usize> {
@@ -283,9 +254,7 @@ pub(super) fn write_gamma(
             };
             let (red, rest) = r.split_at(size);
             let (green, blue) = rest.split_at(size);
-            fd.set_gamma(crtc, red, green, blue)
-                .map(|()| None)
-                .map_err(|e| e.to_string())
+            fd.set_gamma(crtc, red, green, blue).map(|()| None).map_err(|e| e.to_string())
         }
     }
 }

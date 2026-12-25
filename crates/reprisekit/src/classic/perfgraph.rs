@@ -17,11 +17,7 @@ const SEGMENT_GAP: i32 = 1;
 const MARGIN: i32 = 4;
 const COLUMN_GAP: i32 = 1;
 
-pub const LOOK: PerfLook = PerfLook {
-    graph,
-    meter,
-    meter_ink,
-};
+pub const LOOK: PerfLook = PerfLook { graph, meter, meter_ink };
 
 fn meter_ink(_: &ColorScheme) -> Color {
     LINE
@@ -72,35 +68,17 @@ mod tests {
     use crate::pins::fnv;
 
     fn wave() -> Vec<f32> {
-        (0..60)
-            .map(|i| 0.5 + (i as f32 * 0.3).sin() * 0.4)
-            .collect()
+        (0..60).map(|i| 0.5 + (i as f32 * 0.3).sin() * 0.4).collect()
     }
 
     #[test]
     fn the_line_is_lit_where_the_newest_sample_stands() {
         let s = [0.0f32, 0.0, 1.0];
-        let g = Graph {
-            lines: &[&s],
-            span: 3,
-            ticks: 0,
-        };
+        let g = Graph { lines: &[&s], span: 3, ticks: 0 };
         let c = graph(&g, &ColorScheme::default(), 40, 30, 1);
-        assert_eq!(
-            c.get(39, 0),
-            shape::pack(premul(LINE, 255)),
-            "full at the right edge"
-        );
-        assert_eq!(
-            c.get(5, 15),
-            shape::pack(premul(BLACK, 255)),
-            "black off the grid"
-        );
-        assert_eq!(
-            c.get(5, 29),
-            shape::pack(premul(LINE, 255)),
-            "the empty start on the floor"
-        );
+        assert_eq!(c.get(39, 0), shape::pack(premul(LINE, 255)), "full at the right edge");
+        assert_eq!(c.get(5, 15), shape::pack(premul(BLACK, 255)), "black off the grid");
+        assert_eq!(c.get(5, 29), shape::pack(premul(LINE, 255)), "the empty start on the floor");
     }
 
     #[test]
@@ -121,11 +99,7 @@ mod tests {
         let cs = ColorScheme::default();
         let mut got = Vec::new();
         for d in [1, 2] {
-            let g = Graph {
-                lines: &[&s, &swap],
-                span: 60,
-                ticks: 7,
-            };
+            let g = Graph { lines: &[&s, &swap], span: 60, ticks: 7 };
             got.push((format!("graph @{d}"), fnv(&graph(&g, &cs, 200, 90, d))));
             for f in [0.0, 0.37, 1.0] {
                 got.push((

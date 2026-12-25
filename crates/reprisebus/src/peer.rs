@@ -62,9 +62,8 @@ pub(crate) async fn granted_identity_under(
     };
     match placement(fd.as_fd(), pid, proc) {
         Placement::Host { desktop_id } => AppIdentity::Host { desktop_id },
-        _ => scoped_flatpak_app(fd.as_fd(), pid, proc).map_or(AppIdentity::Unknown, |app_id| {
-            AppIdentity::Sandboxed { app_id }
-        }),
+        _ => scoped_flatpak_app(fd.as_fd(), pid, proc)
+            .map_or(AppIdentity::Unknown, |app_id| AppIdentity::Sandboxed { app_id }),
     }
 }
 
@@ -72,12 +71,8 @@ impl From<Placement> for AppIdentity {
     fn from(placement: Placement) -> Self {
         match placement {
             Placement::Host { desktop_id } => AppIdentity::Host { desktop_id },
-            Placement::Flatpak {
-                app_id: Some(app_id),
-            }
-            | Placement::Snap {
-                app_id: Some(app_id),
-            } => AppIdentity::Sandboxed { app_id },
+            Placement::Flatpak { app_id: Some(app_id) }
+            | Placement::Snap { app_id: Some(app_id) } => AppIdentity::Sandboxed { app_id },
             _ => AppIdentity::Unknown,
         }
     }
@@ -117,10 +112,7 @@ pub fn scoped_flatpak_app(pidfd: BorrowedFd<'_>, pid: i32, proc: &Path) -> Optio
 pub fn unit_app(pidfd: BorrowedFd<'_>, pid: i32, proc: &Path) -> Option<String> {
     let seen = seen(pidfd, pid, proc, |_| None)?;
     // Without the mount namespace a classic snap reads as any other.
-    let named = Seen {
-        host_mnt: None,
-        ..seen
-    };
+    let named = Seen { host_mnt: None, ..seen };
     match named.placement() {
         Placement::Flatpak { app_id } | Placement::Snap { app_id } => app_id,
         Placement::Host { .. } | Placement::Unknown => None,
@@ -142,9 +134,7 @@ fn seen(
 ) -> Option<Seen> {
     let dir = std::fs::File::open(proc.join(pid.to_string())).ok()?;
     let mnt_ns = ns_at(&dir, c"ns/mnt");
-    let ours = std::fs::File::open(proc.join("self"))
-        .ok()
-        .and_then(|own| ns_at(&own, c"ns/mnt"));
+    let ours = std::fs::File::open(proc.join("self")).ok().and_then(|own| ns_at(&own, c"ns/mnt"));
     let seen = Seen {
         flatpak_info: info(&dir),
         cgroup: read_at(&dir, c"cgroup"),
@@ -205,9 +195,7 @@ impl Seen {
         if let Some(app_id) = self.snap() {
             return Placement::Snap { app_id };
         }
-        let host = Placement::Host {
-            desktop_id: scopes().find_map(scope_app),
-        };
+        let host = Placement::Host { desktop_id: scopes().find_map(scope_app) };
         match self.flatpak_info {
             Some(_) => host,
             None if self.cgroup.is_some() && self.pid_namespaced == Some(false) => host,
@@ -239,11 +227,7 @@ impl Seen {
         if self.snap().is_some() || self.pid_namespaced != Some(true) {
             return None;
         }
-        let app = self
-            .cgroup
-            .as_deref()?
-            .lines()
-            .find_map(user_flatpak_scope_app)?;
+        let app = self.cgroup.as_deref()?.lines().find_map(user_flatpak_scope_app)?;
         let Some(Some(info)) = &self.flatpak_info else {
             return None;
         };
@@ -262,20 +246,13 @@ fn flatpak_info_at(root: &OwnedFd) -> Option<Option<String>> {
     let mut st: libc::stat = unsafe { std::mem::zeroed() };
     // SAFETY: `INFO` is NUL-terminated, `st` live, `root` an open directory.
     let r = unsafe {
-        libc::fstatat(
-            root.as_raw_fd(),
-            INFO.as_ptr(),
-            &mut st,
-            libc::AT_SYMLINK_NOFOLLOW,
-        )
+        libc::fstatat(root.as_raw_fd(), INFO.as_ptr(), &mut st, libc::AT_SYMLINK_NOFOLLOW)
     };
     if r != 0 {
         let absent = std::io::Error::last_os_error().raw_os_error() == Some(libc::ENOENT);
         return absent.then_some(None);
     }
-    Some(Some(
-        read_small_at(root, INFO, INFO_BYTES).unwrap_or_default(),
-    ))
+    Some(Some(read_small_at(root, INFO, INFO_BYTES).unwrap_or_default()))
 }
 
 /// At most `max` bytes of regular file `name` in `dir`; `O_NONBLOCK` so a FIFO can't hold it.
@@ -450,10 +427,7 @@ impl Identities {
 
     /// Reads Flatpak's records from `runtime` in place of `$XDG_RUNTIME_DIR`.
     pub fn with_runtime_dir(self, runtime: impl Into<PathBuf>) -> Self {
-        Identities {
-            runtime: Some(runtime.into()),
-            ..self
-        }
+        Identities { runtime: Some(runtime.into()), ..self }
     }
 
     pub async fn of(&self, conn: &Connection, peer: &str) -> AppIdentity {
@@ -504,27 +478,15 @@ impl Identities {
         };
         match (peer.placement(), peer.flatpak_info.flatten(), peer.mnt_ns) {
             (Placement::Host { .. }, ..) => Files::Host,
-            (
-                Placement::Flatpak {
-                    app_id: Some(app_id),
-                },
-                Some(info),
-                Some(ns),
-            ) => match self.flatpak_root(&app_id, &info, ns) {
-                Some(root) => Files::Flatpak { app_id, root },
-                None => Files::Unknown,
-            },
-            (
-                Placement::Snap {
-                    app_id: Some(app_id),
-                },
-                ..,
-            ) => match app_id.rsplit_once('_') {
+            (Placement::Flatpak { app_id: Some(app_id) }, Some(info), Some(ns)) => {
+                match self.flatpak_root(&app_id, &info, ns) {
+                    Some(root) => Files::Flatpak { app_id, root },
+                    None => Files::Unknown,
+                }
+            }
+            (Placement::Snap { app_id: Some(app_id) }, ..) => match app_id.rsplit_once('_') {
                 // An app name holds no `_`; a snap instance name may.
-                Some((snap, _)) => Files::Snap {
-                    snap: snap.to_string(),
-                    app_id,
-                },
+                Some((snap, _)) => Files::Snap { snap: snap.to_string(), app_id },
                 None => Files::Unknown,
             },
             _ => Files::Unknown,
@@ -551,10 +513,7 @@ impl Identities {
         let child = u32::try_from(json_number(&json, "child-pid")?).ok()?;
         let recorded_ns = json_number(&json, "mnt-namespace")?;
         let pidfd = crate::pidfd::open(child).ok()?;
-        let host_ns = ns_at(
-            &std::fs::File::open(self.proc.join("self")).ok()?,
-            c"ns/mnt",
-        )?;
+        let host_ns = ns_at(&std::fs::File::open(self.proc.join("self")).ok()?, c"ns/mnt")?;
         let dir = std::fs::File::open(self.proc.join(child.to_string())).ok()?;
         let root = open_at(&dir, c"root", libc::O_PATH | libc::O_DIRECTORY)?;
         let own = flatpak_info_at(&root).flatten()?;
@@ -624,9 +583,7 @@ impl Default for HostOnly {
 impl HostOnly {
     /// Reads processes under `proc` instead of `/proc`.
     pub fn under(proc: &Path) -> HostOnly {
-        HostOnly {
-            proc: proc.to_path_buf(),
-        }
+        HostOnly { proc: proc.to_path_buf() }
     }
 
     pub async fn sandboxed(&self, conn: &Connection, peer: &str) -> bool {
@@ -705,10 +662,7 @@ pub(crate) mod tests {
 
     pub(crate) fn sandboxed_proc() -> tempfile::TempDir {
         let proc = tempfile::tempdir().unwrap();
-        let root = proc
-            .path()
-            .join(std::process::id().to_string())
-            .join("root");
+        let root = proc.path().join(std::process::id().to_string()).join("root");
         std::fs::create_dir_all(&root).unwrap();
         std::fs::write(root.join(".flatpak-info"), "[Application]\nname=x\n").unwrap();
         proc
@@ -752,19 +706,11 @@ pub(crate) mod tests {
             return;
         };
         let proc = proc_showing(&[
-            (
-                "root/.flatpak-info",
-                "[Application]\nname=org.example.Chat\n",
-            ),
-            (
-                "cgroup",
-                &format!("{USER}/app-reprise-firefox-1ax2.scope\n"),
-            ),
+            ("root/.flatpak-info", "[Application]\nname=org.example.Chat\n"),
+            ("cgroup", &format!("{USER}/app-reprise-firefox-1ax2.scope\n")),
             ("status", "NSpid:\t4242\t2\n"),
         ]);
-        let chat = AppIdentity::Sandboxed {
-            app_id: "org.example.Chat".into(),
-        };
+        let chat = AppIdentity::Sandboxed { app_id: "org.example.Chat".into() };
         assert_eq!(identity_on(&bus, proc.path()), (chat.clone(), chat));
     }
 
@@ -774,15 +720,10 @@ pub(crate) mod tests {
             return;
         };
         let scoped = proc_showing(&[
-            (
-                "cgroup",
-                &format!("{USER}/app-reprise-reprise\\x2dnotepad-s7x1ax2x3.scope\n"),
-            ),
+            ("cgroup", &format!("{USER}/app-reprise-reprise\\x2dnotepad-s7x1ax2x3.scope\n")),
             ("status", "NSpid:\t4242\n"),
         ]);
-        let notepad = AppIdentity::Host {
-            desktop_id: Some("reprise-notepad".into()),
-        };
+        let notepad = AppIdentity::Host { desktop_id: Some("reprise-notepad".into()) };
         assert_eq!(identity_on(&bus, scoped.path()), (notepad.clone(), notepad));
         let unscoped = proc_showing(&[
             ("cgroup", "0::/user.slice/user-1000.slice/session-7.scope\n"),
@@ -807,26 +748,17 @@ pub(crate) mod tests {
         zbus::block_on(async {
             use futures_util::StreamExt;
             let dbus = zbus::fdo::DBusProxy::new(&us).await.unwrap();
-            let mut left = dbus
-                .receive_name_owner_changed_with_args(&[(0, gone.as_str())])
-                .await
-                .unwrap();
+            let mut left =
+                dbus.receive_name_owner_changed_with_args(&[(0, gone.as_str())]).await.unwrap();
             leaving.close().await.unwrap();
             // A unique name changes owner only as it leaves.
             left.next().await.unwrap();
             assert_eq!(ids.of(&us, &gone).await, AppIdentity::Unknown, "left");
             assert_eq!(ids.of(&us, ":1.999").await, AppIdentity::Unknown);
-            assert_eq!(
-                ids.of(&us, "org.example.Nobody").await,
-                AppIdentity::Unknown
-            );
+            assert_eq!(ids.of(&us, "org.example.Nobody").await, AppIdentity::Unknown);
         });
         let zombie = proc_showing(&[("stat", "42 (app) Z 1 42\n"), ("cgroup", USER)]);
-        assert_eq!(
-            identity_on(&bus, zombie.path()).0,
-            AppIdentity::Unknown,
-            "exited"
-        );
+        assert_eq!(identity_on(&bus, zombie.path()).0, AppIdentity::Unknown, "exited");
     }
 
     /// What `Identities` under `proc`, reading Flatpak's records in `runtime`, make of the files
@@ -904,10 +836,7 @@ pub(crate) mod tests {
         let Some(bus) = bus() else {
             return;
         };
-        let app = [
-            ("root/.flatpak-info", APP_INFO),
-            ("root/app/icon.png", "inside"),
-        ];
+        let app = [("root/.flatpak-info", APP_INFO), ("root/app/icon.png", "inside")];
         let (proc, runtime) = flatpak_run(std::process::id(), &app, &[]);
         let files = files_on(&bus, proc.path(), runtime.path());
         assert_eq!(reads(files, c"app/icon.png").as_deref(), Some("inside"));
@@ -919,19 +848,12 @@ pub(crate) mod tests {
             return;
         };
         let proxied = format!("{APP_INFO}session-bus-proxy=true\n");
-        let proxy = [
-            ("root/.flatpak-info", proxied.as_str()),
-            ("root/home/u/x.png", "host"),
-        ];
+        let proxy = [("root/.flatpak-info", proxied.as_str()), ("root/home/u/x.png", "host")];
         let sandbox = [(".flatpak-info", APP_INFO), ("app/icon.png", "inside")];
         let child = sleeper();
         let (proc, runtime) = flatpak_run(child.0.id(), &proxy, &sandbox);
         let files = || files_on(&bus, proc.path(), runtime.path());
-        assert_eq!(
-            reads(files(), c"home/u/x.png"),
-            None,
-            "the proxy's host folders"
-        );
+        assert_eq!(reads(files(), c"home/u/x.png"), None, "the proxy's host folders");
         assert_eq!(reads(files(), c"app/icon.png").as_deref(), Some("inside"));
     }
 
@@ -957,50 +879,36 @@ pub(crate) mod tests {
         };
         type Tamper<'a> = &'a dyn Fn(&Path, &Path);
         let cases: [(&str, Tamper); 8] = [
-            ("another instance", &|proc: &Path, _: &Path| {
-                write(info(proc), &other_instance)
+            ("another instance", &|proc: &Path, _: &Path| write(info(proc), &other_instance)),
+            ("another app", &|proc: &Path, _: &Path| write(info(proc), &other_app)),
+            ("a mount namespace other than the recorded one", &|proc: &Path, _: &Path| {
+                // Written beside the old file first, so the new one can't reuse its inode.
+                let new = proc.join(&pid).join("ns/mnt.new");
+                write(new.clone(), "replaced");
+                std::fs::rename(new, proc.join(&pid).join("ns/mnt")).unwrap();
             }),
-            ("another app", &|proc: &Path, _: &Path| {
-                write(info(proc), &other_app)
+            ("the host's mount namespace", &|proc: &Path, runtime: &Path| {
+                let ns = ns(proc);
+                std::fs::hard_link(proc.join("self/ns/mnt"), &ns).unwrap();
+                let ino = std::os::unix::fs::MetadataExt::ino(&std::fs::metadata(&ns).unwrap());
+                let json = format!("{{\"child-pid\": {pid}, \"mnt-namespace\": {ino}}}");
+                write(record(runtime), &json);
             }),
-            (
-                "a mount namespace other than the recorded one",
-                &|proc: &Path, _: &Path| {
-                    // Written beside the old file first, so the new one can't reuse its inode.
-                    let new = proc.join(&pid).join("ns/mnt.new");
-                    write(new.clone(), "replaced");
-                    std::fs::rename(new, proc.join(&pid).join("ns/mnt")).unwrap();
-                },
-            ),
-            (
-                "the host's mount namespace",
-                &|proc: &Path, runtime: &Path| {
-                    let ns = ns(proc);
-                    std::fs::hard_link(proc.join("self/ns/mnt"), &ns).unwrap();
-                    let ino = std::os::unix::fs::MetadataExt::ino(&std::fs::metadata(&ns).unwrap());
-                    let json = format!("{{\"child-pid\": {pid}, \"mnt-namespace\": {ino}}}");
-                    write(record(runtime), &json);
-                },
-            ),
             ("an exited sandbox", &|proc: &Path, _: &Path| {
                 write(proc.join(&pid).join("stat"), "2 (bwrap) Z 1 2\n")
             }),
             ("no record", &|_: &Path, runtime: &Path| {
                 std::fs::remove_file(record(runtime)).unwrap()
             }),
-            (
-                "a record naming the proxy",
-                &|proc: &Path, runtime: &Path| {
-                    let ns = proc.join(&us).join("ns/mnt");
-                    let ino = std::os::unix::fs::MetadataExt::ino(&std::fs::metadata(ns).unwrap());
-                    let json = format!("{{\"child-pid\": {us}, \"mnt-namespace\": {ino}}}");
-                    write(record(runtime), &json);
-                },
-            ),
-            (
-                "an unproxied peer outside the sandbox",
-                &|proc: &Path, _: &Path| write(proc.join(&us).join("root/.flatpak-info"), APP_INFO),
-            ),
+            ("a record naming the proxy", &|proc: &Path, runtime: &Path| {
+                let ns = proc.join(&us).join("ns/mnt");
+                let ino = std::os::unix::fs::MetadataExt::ino(&std::fs::metadata(ns).unwrap());
+                let json = format!("{{\"child-pid\": {us}, \"mnt-namespace\": {ino}}}");
+                write(record(runtime), &json);
+            }),
+            ("an unproxied peer outside the sandbox", &|proc: &Path, _: &Path| {
+                write(proc.join(&us).join("root/.flatpak-info"), APP_INFO)
+            }),
         ];
         for (case, tamper) in cases {
             let sandbox = [(".flatpak-info", APP_INFO), ("app/icon.png", "inside")];
@@ -1023,10 +931,7 @@ pub(crate) mod tests {
         let Files::Snap { app_id, snap } = files_on(&bus, proc.path(), proc.path()) else {
             panic!("a snap peer's files are its snap's");
         };
-        assert_eq!(
-            (app_id.as_str(), snap.as_str()),
-            ("chat_beta_chat", "chat_beta")
-        );
+        assert_eq!((app_id.as_str(), snap.as_str()), ("chat_beta_chat", "chat_beta"));
     }
 
     #[test]
@@ -1035,32 +940,16 @@ pub(crate) mod tests {
             return;
         };
         let host = proc_showing(&[("cgroup", USER), ("status", "NSpid:\t4242\n")]);
-        assert!(matches!(
-            files_on(&bus, host.path(), host.path()),
-            Files::Host
-        ));
+        assert!(matches!(files_on(&bus, host.path(), host.path()), Files::Host));
         let zombie = proc_showing(&[
-            (
-                "root/.flatpak-info",
-                "[Application]\nname=org.example.App\n",
-            ),
+            ("root/.flatpak-info", "[Application]\nname=org.example.App\n"),
             ("stat", "42 (app) Z 1 42\n"),
         ]);
-        assert!(matches!(
-            files_on(&bus, zombie.path(), zombie.path()),
-            Files::Unknown
-        ));
-        let hidden = proc_showing(&[(
-            "cgroup",
-            &format!("{USER}/app-flatpak-org.example.App-12.scope\n"),
-        )]);
-        std::fs::remove_dir(
-            hidden
-                .path()
-                .join(std::process::id().to_string())
-                .join("root"),
-        )
-        .unwrap();
+        assert!(matches!(files_on(&bus, zombie.path(), zombie.path()), Files::Unknown));
+        let hidden =
+            proc_showing(&[("cgroup", &format!("{USER}/app-flatpak-org.example.App-12.scope\n"))]);
+        std::fs::remove_dir(hidden.path().join(std::process::id().to_string()).join("root"))
+            .unwrap();
         assert!(
             matches!(files_on(&bus, hidden.path(), hidden.path()), Files::Unknown),
             "a Flatpak whose root can't be opened"
@@ -1078,10 +967,7 @@ pub(crate) mod tests {
         let name = peer.unique_name().unwrap().to_string();
         let proc = proc_showing(&[("root/.flatpak-info", "[Application]\nname=org.a.A\n")]);
         let ids = Identities::under(proc.path());
-        let info = proc
-            .path()
-            .join(std::process::id().to_string())
-            .join("root/.flatpak-info");
+        let info = proc.path().join(std::process::id().to_string()).join("root/.flatpak-info");
         zbus::block_on(async {
             let first = ids.of(&us, &name).await;
             std::fs::write(&info, "[Application]\nname=org.b.B\n").unwrap();
@@ -1098,10 +984,7 @@ pub(crate) mod tests {
             return;
         };
         let proc = proc_showing(&[("cgroup", USER), ("status", "NSpid:\t4242\n")]);
-        let info = proc
-            .path()
-            .join(std::process::id().to_string())
-            .join("root/.flatpak-info");
+        let info = proc.path().join(std::process::id().to_string()).join("root/.flatpak-info");
         // A socket can't be opened, even by root.
         let _socket = std::os::unix::net::UnixListener::bind(&info).unwrap();
         assert_eq!(identity_on(&bus, proc.path()).0, AppIdentity::Unknown);
@@ -1123,12 +1006,8 @@ pub(crate) mod tests {
 
     #[test]
     fn a_process_is_placed_by_its_root_scope_or_profile() {
-        let flatpak = |id: Option<&str>| Placement::Flatpak {
-            app_id: id.map(Into::into),
-        };
-        let snapped = |id: Option<&str>| Placement::Snap {
-            app_id: id.map(Into::into),
-        };
+        let flatpak = |id: Option<&str>| Placement::Flatpak { app_id: id.map(Into::into) };
+        let snapped = |id: Option<&str>| Placement::Snap { app_id: id.map(Into::into) };
         let host = Placement::Host { desktop_id: None };
         let in_flatpak = format!("{USER}/app-flatpak-org.example.my-app-12345.scope\n");
         let snap = format!("{USER}/snap.code.code-0f3a9c1e-2b4d-4e8a-9c2f-1d2e3f4a5b6c.scope\n");
@@ -1136,10 +1015,7 @@ pub(crate) mod tests {
         let enforce = Some("snap.code.code-insiders (enforce)\n");
         let unconfined = Some("unconfined\n");
         let info = Some(Some("[Application]\nname=org.example.App\n"));
-        assert_eq!(
-            seen(info, &foot, unconfined, true),
-            flatpak(Some("org.example.App"))
-        );
+        assert_eq!(seen(info, &foot, unconfined, true), flatpak(Some("org.example.App")));
         assert_eq!(
             seen(None, &in_flatpak, None, true),
             flatpak(Some("org.example.my-app")),
@@ -1150,10 +1026,7 @@ pub(crate) mod tests {
             flatpak(None),
             "a .flatpak-info naming no app"
         );
-        assert_eq!(
-            seen(Some(None), &snap, enforce, false),
-            snapped(Some("code_code-insiders"))
-        );
+        assert_eq!(seen(Some(None), &snap, enforce, false), snapped(Some("code_code-insiders")));
         assert_eq!(
             seen(Some(None), &snap, None, false),
             snapped(Some("code_code")),
@@ -1187,9 +1060,7 @@ pub(crate) mod tests {
             host,
             "a unit that is no scope"
         );
-        let in_foot = Placement::Host {
-            desktop_id: Some("foot".into()),
-        };
+        let in_foot = Placement::Host { desktop_id: Some("foot".into()) };
         assert_eq!(seen(Some(None), &foot, unconfined, false), in_foot);
         assert_eq!(seen(None, &foot, None, false), in_foot, "a hidden root");
         assert_eq!(
@@ -1247,16 +1118,8 @@ pub(crate) mod tests {
             None,
             "under a devmode snap's profile"
         );
-        assert_eq!(
-            scoped(says_pass, &pass, None, false),
-            None,
-            "outside a pid namespace"
-        );
-        assert_eq!(
-            Seen::default().scoped_flatpak_app(),
-            None,
-            "nothing readable"
-        );
+        assert_eq!(scoped(says_pass, &pass, None, false), None, "outside a pid namespace");
+        assert_eq!(Seen::default().scoped_flatpak_app(), None, "nothing readable");
     }
 
     #[test]
@@ -1273,15 +1136,9 @@ pub(crate) mod tests {
             .scoped_flatpak_app()
         };
         let unit = "app-flatpak-org.example.Pass-1.scope";
-        assert_eq!(
-            scoped(format!("{USER}/{unit}\n")).as_deref(),
-            Some("org.example.Pass")
-        );
+        assert_eq!(scoped(format!("{USER}/{unit}\n")).as_deref(), Some("org.example.Pass"));
         for (cgroup, why) in [
-            (
-                format!("{USER}/podman-1.scope/{unit}\n"),
-                "a delegated subtree",
-            ),
+            (format!("{USER}/podman-1.scope/{unit}\n"), "a delegated subtree"),
             (format!("0::/system.slice/{unit}\n"), "a system unit"),
             (
                 format!("0::/user.slice/user-1000.slice/user@1001.service/app.slice/{unit}\n"),
@@ -1297,10 +1154,7 @@ pub(crate) mod tests {
     fn a_sandbox_naming_no_app_is_an_unknown_app() {
         let unnamed = AppIdentity::from(Placement::Flatpak { app_id: None });
         assert_eq!(unnamed, AppIdentity::Unknown);
-        assert_eq!(
-            AppIdentity::from(Placement::Snap { app_id: None }),
-            AppIdentity::Unknown
-        );
+        assert_eq!(AppIdentity::from(Placement::Snap { app_id: None }), AppIdentity::Unknown);
     }
 
     #[test]
@@ -1313,10 +1167,7 @@ pub(crate) mod tests {
     #[test]
     fn a_process_state_is_read_after_the_last_parenthesis() {
         assert!(runs("42 (foot) S 1 42"));
-        assert!(
-            !runs("42 (a) Z (b) Z 1"),
-            "a command may hold a parenthesis"
-        );
+        assert!(!runs("42 (a) Z (b) Z 1"), "a command may hold a parenthesis");
         assert!(runs("42 (a) Z (b) R 1"));
         assert!(!runs("42 (foot) X 1"));
         assert!(!runs(""));
@@ -1342,10 +1193,7 @@ pub(crate) mod tests {
         let name = peer.unique_name().unwrap().to_string();
         let proc = sandboxed_proc();
         zbus::block_on(async {
-            assert!(
-                !sandboxed(&us, &name).await,
-                "this test runs outside a sandbox"
-            );
+            assert!(!sandboxed(&us, &name).await, "this test runs outside a sandbox");
             assert!(sandboxed_under(&us, &name, proc.path()).await);
             assert!(sandboxed(&us, ":1.999").await, "no such peer");
         });
@@ -1375,20 +1223,10 @@ pub(crate) mod tests {
                 ],
                 true,
             ),
-            (
-                "strict without AppArmor, by its scope",
-                vec![("cgroup", scope), status],
-                true,
-            ),
+            ("strict without AppArmor, by its scope", vec![("cgroup", scope), status], true),
             (
                 "devmode, in a mount namespace of its own",
-                vec![
-                    complain,
-                    ("cgroup", scope),
-                    status,
-                    ours,
-                    ("ns/mnt", "snap"),
-                ],
+                vec![complain, ("cgroup", scope), status, ours, ("ns/mnt", "snap")],
                 true,
             ),
             (
@@ -1427,11 +1265,7 @@ pub(crate) mod tests {
         let name = peer.unique_name().unwrap().to_string();
         zbus::block_on(async {
             assert_eq!(is_process(&us, &name, std::process::id()).await, Ok(true));
-            assert_eq!(
-                is_process(&us, &name, 1).await,
-                Ok(false),
-                "another process"
-            );
+            assert_eq!(is_process(&us, &name, 1).await, Ok(false), "another process");
             assert!(
                 is_process(&us, ":1.999", std::process::id()).await.is_err(),
                 "the bus cannot answer for a peer it doesn't know"

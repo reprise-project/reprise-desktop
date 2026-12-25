@@ -18,10 +18,7 @@ impl Explorer {
         let file = first.and_then(Path::file_name);
         let title = match paths.len() {
             1 => file,
-            _ => first
-                .and_then(Path::parent)
-                .and_then(Path::file_name)
-                .or(file),
+            _ => first.and_then(Path::parent).and_then(Path::file_name).or(file),
         };
         let title = title.unwrap_or_default().to_string_lossy().into_owned();
         self.printing.from_file(first);
@@ -46,10 +43,7 @@ pub(crate) enum Failed {
     /// There is no printer to print on, or cupsd could not be asked for one; nothing was sent.
     Nowhere { files: Vec<PathBuf>, why: Nowhere },
     /// `failed` were skipped or not taken by cupsd; `sent` went to a printer all the same.
-    Files {
-        failed: Vec<(PathBuf, Why)>,
-        sent: Option<Sent>,
-    },
+    Files { failed: Vec<(PathBuf, Why)>, sent: Option<Sent> },
 }
 
 #[derive(Debug, PartialEq)]
@@ -89,10 +83,7 @@ fn print_with(
 ) -> Result<(), Failed> {
     let (mut failed, mut files) = (Vec::new(), Vec::new());
     for p in paths {
-        match std::fs::metadata(p)
-            .ok()
-            .and_then(|m| cups::not_printable(&m))
-        {
+        match std::fs::metadata(p).ok().and_then(|m| cups::not_printable(&m)) {
             Some(why) => failed.push((p.clone(), Why::Refused(why))),
             None => files.push(p),
         }
@@ -112,10 +103,7 @@ fn print_with(
                 Err(cups::FileError::Cups(e)) => failed.push((p.clone(), Why::Cups(e))),
             }
         }
-        sent = (!took.is_empty()).then_some(Sent {
-            printer,
-            files: took,
-        });
+        sent = (!took.is_empty()).then_some(Sent { printer, files: took });
     }
     match failed.is_empty() {
         true => Ok(()),
@@ -124,10 +112,7 @@ fn print_with(
 }
 
 fn nowhere(paths: &[PathBuf], why: Nowhere) -> Failed {
-    Failed::Nowhere {
-        files: paths.to_vec(),
-        why,
-    }
+    Failed::Nowhere { files: paths.to_vec(), why }
 }
 
 /// The box's title and text: one sentence per file that did not print, then what was sent.
@@ -162,11 +147,7 @@ pub(crate) fn failed_box(failed: &Failed) -> (String, Message) {
 fn sentence(path: &Path, why: &Why) -> String {
     match why {
         Why::Refused(r) => cups::refusal_text(r, path),
-        Why::Cups(e) => tr!(
-            "print-why-cups",
-            file = cups::file_name(path),
-            why = e.text()
-        ),
+        Why::Cups(e) => tr!("print-why-cups", file = cups::file_name(path), why = e.text()),
     }
 }
 
@@ -234,12 +215,7 @@ mod tests {
         ex.print_selected(&mut ctx);
         crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.dialog().is_some());
         match ex.dialog() {
-            Some(crate::dialogs::Dialog::Message {
-                title,
-                text,
-                warning,
-                ..
-            }) => {
+            Some(crate::dialogs::Dialog::Message { title, text, warning, .. }) => {
                 assert_eq!(title, "Could not print pipe");
                 assert_eq!(text, "pipe is not a regular file, and only files print.");
                 assert!(warning, "the box wears the warning icon");
@@ -261,10 +237,7 @@ mod tests {
         ex.sv.selection.select_all(2);
         ex.print_selected(&mut ctx);
         let print = repriseapp::print::PRINT;
-        assert!(
-            ex.children().iter().any(|c| c.id == print),
-            "the Print dialog is up"
-        );
+        assert!(ex.children().iter().any(|c| c.id == print), "the Print dialog is up");
         let enter = Event::Key(repriseapp::KeyInput {
             sym: reprisekit::textedit::keysym::RETURN,
             utf8: None,
@@ -315,10 +288,7 @@ mod tests {
         assert_eq!(
             r,
             Err(Failed::Files {
-                failed: vec![(
-                    dir.path().to_path_buf(),
-                    Why::Refused(cups::Refused::Folder)
-                )],
+                failed: vec![(dir.path().to_path_buf(), Why::Refused(cups::Refused::Folder))],
                 sent: None,
             })
         );

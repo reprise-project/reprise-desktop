@@ -93,9 +93,7 @@ pub fn release(state: &mut State, tree: TreeId) {
 
 fn on_arrow(state: &State, tree: TreeId) -> bool {
     let p = state.pointer_location();
-    state
-        .bar(tree)
-        .is_some_and(|b| state.bar_hit(b, p.x, p.y) == TaskbarHit::Chevron)
+    state.bar(tree).is_some_and(|b| state.bar_hit(b, p.x, p.y) == TaskbarHit::Chevron)
 }
 
 /// The run moves the arrow, so it goes to rest once it slid out from under a still pointer. While
@@ -145,11 +143,7 @@ fn set(state: &mut State, tree: TreeId, open: bool) {
     }) else {
         return;
     };
-    let ms = if side {
-        0
-    } else {
-        state.config.effects.motion_ms(SLIDE_MS)
-    };
+    let ms = if side { 0 } else { state.config.effects.motion_ms(SLIDE_MS) };
     let now = crate::animclock::now();
     let Some(bar) = state.bar_mut(tree) else {
         return;
@@ -205,15 +199,9 @@ fn idle_step<T: Copy + PartialEq>(
     open: impl Fn(T) -> bool,
 ) -> IdleStep<T> {
     if was == now {
-        return IdleStep {
-            cancel: None,
-            arm: None,
-        };
+        return IdleStep { cancel: None, arm: None };
     }
-    IdleStep {
-        cancel: now.filter(|&t| pending(t)),
-        arm: was.filter(|&t| open(t)),
-    }
+    IdleStep { cancel: now.filter(|&t| pending(t)), arm: was.filter(|&t| open(t)) }
 }
 
 /// The pointer moved onto bar `area`'s notification area, or off every one. An access click's
@@ -446,23 +434,14 @@ mod tests {
         idle_step(was, now, |t| pending.contains(&t), |t| open.contains(&t))
     }
 
-    const KEEP: IdleStep<u8> = IdleStep {
-        cancel: None,
-        arm: None,
-    };
+    const KEEP: IdleStep<u8> = IdleStep { cancel: None, arm: None };
 
     fn arm(t: u8) -> IdleStep<u8> {
-        IdleStep {
-            cancel: None,
-            arm: Some(t),
-        }
+        IdleStep { cancel: None, arm: Some(t) }
     }
 
     fn cancel(t: u8) -> IdleStep<u8> {
-        IdleStep {
-            cancel: Some(t),
-            arm: None,
-        }
+        IdleStep { cancel: Some(t), arm: None }
     }
 
     #[test]
@@ -495,10 +474,7 @@ mod tests {
         // Straight back onto 1: its timer stops and 2's starts.
         assert_eq!(
             step(Some(2), Some(1), &[1], &[1, 2]),
-            IdleStep {
-                cancel: Some(1),
-                arm: Some(2),
-            }
+            IdleStep { cancel: Some(1), arm: Some(2) }
         );
     }
 
@@ -514,10 +490,7 @@ mod tests {
         let moving = Slide::new(0, 60, now, SLIDE_MS, Ease::Out);
         assert!(step_redraws(&moving, 0, now), "a moving run");
         let settled = opened(60, now);
-        assert!(
-            step_redraws(&settled, 40, now),
-            "settled since its last draw"
-        );
+        assert!(step_redraws(&settled, 40, now), "settled since its last draw");
         assert!(!step_redraws(&settled, 60, now), "drawn at its end");
     }
 
@@ -541,18 +514,9 @@ mod tests {
 
     #[test]
     fn keys_leaving_arm_nothing_without_auto_hide_or_with_the_pointer_on_the_area() {
-        assert!(
-            !keys_arm(false, true, false),
-            "auto-hide off: the run stays out"
-        );
-        assert!(
-            !keys_arm(true, true, true),
-            "the pointer on the area holds it"
-        );
-        assert!(
-            !keys_arm(true, false, false),
-            "a shut run has nothing to shut"
-        );
+        assert!(!keys_arm(false, true, false), "auto-hide off: the run stays out");
+        assert!(!keys_arm(true, true, true), "the pointer on the area holds it");
+        assert!(!keys_arm(true, false, false), "a shut run has nothing to shut");
     }
 
     #[test]
@@ -631,10 +595,7 @@ mod tests {
             .map(f64::from)
             .filter(|&x| h.state.bar_hit(bar, x, y) == TaskbarHit::Chevron)
             .collect();
-        let (first, last) = (
-            xs.first().expect("the arrow"),
-            xs.last().expect("the arrow"),
-        );
+        let (first, last) = (xs.first().expect("the arrow"), xs.last().expect("the arrow"));
         ((first + last) / 2.0, y)
     }
 
@@ -655,10 +616,7 @@ mod tests {
         assert!(open(&h, tree));
         h.run_for(u64::from(SLIDE_MS) + 50);
         let (x2, y) = arrow(&h, tree);
-        assert!(
-            x2 < x,
-            "the run opened between the arrow and the shown icons"
-        );
+        assert!(x2 < x, "the run opened between the arrow and the shown icons");
         h.click(x2, y);
         assert!(!open(&h, tree));
     }
@@ -677,11 +635,7 @@ mod tests {
         crate::backend::take_asks();
         crate::animclock::pass(u64::from(SLIDE_MS) / 2);
         crate::animclock::step(&mut h.state, crate::animclock::now());
-        assert_eq!(
-            crate::backend::take_asked_outputs(),
-            ["TEST-1"],
-            "a frame asks the next"
-        );
+        assert_eq!(crate::backend::take_asked_outputs(), ["TEST-1"], "a frame asks the next");
         assert!(
             0 < drawn(&h) && drawn(&h) < full,
             "the bar draws the run partway at half its time: {} of {full}",
@@ -689,18 +643,11 @@ mod tests {
         );
         crate::animclock::pass(u64::from(SLIDE_MS) / 2);
         crate::animclock::step(&mut h.state, crate::animclock::now());
-        assert!(
-            !h.state.anim_clock.running(Anim::TrayReveal),
-            "the run settles at its end"
-        );
+        assert!(!h.state.anim_clock.running(Anim::TrayReveal), "the run settles at its end");
         assert_eq!(drawn(&h), full, "the bar draws the whole run at its end");
         crate::backend::take_asks();
         crate::animclock::step(&mut h.state, crate::animclock::now());
-        assert_eq!(
-            crate::backend::take_asks(),
-            [],
-            "a frame after its end asks none"
-        );
+        assert_eq!(crate::backend::take_asks(), [], "a frame after its end asks none");
     }
 
     #[test]
@@ -776,13 +723,7 @@ mod tests {
         let (x, y) = arrow(&h, tree);
         h.click(x, y);
         assert!(open(&h, tree));
-        let armed = |h: &Harness| {
-            h.state
-                .bar_shared
-                .reveal_idle
-                .iter()
-                .any(|&(b, _)| b == tree)
-        };
+        let armed = |h: &Harness| h.state.bar_shared.reveal_idle.iter().any(|&(b, _)| b == tree);
         h.pointer_to(x, y - 200.0);
         assert!(armed(&h), "off the area: the idle timer runs");
         h.pointer_to(x, y);

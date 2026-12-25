@@ -1,14 +1,7 @@
 use super::*;
 
 fn droplet(c: &SheetContent, expanded: bool) -> SheetLayout {
-    sheet_layout(
-        &theme_for(Interface::Glass),
-        &text(),
-        SheetShape::Droplet,
-        c,
-        expanded,
-    )
-    .unwrap()
+    sheet_layout(&theme_for(Interface::Glass), &text(), SheetShape::Droplet, c, expanded).unwrap()
 }
 
 #[test]
@@ -28,26 +21,14 @@ fn hover_expands_to_the_wrapped_body_and_actions() {
 
 #[test]
 fn the_droplet_picture_sits_at_the_right_end() {
-    let lay = droplet(
-        &SheetContent {
-            has_picture: true,
-            ..long()
-        },
-        false,
-    );
-    assert_eq!(
-        lay.picture,
-        Some(Rect::new(lay.sheet.right() - 64, lay.sheet.y + 10, 48, 48))
-    );
+    let lay = droplet(&SheetContent { has_picture: true, ..long() }, false);
+    assert_eq!(lay.picture, Some(Rect::new(lay.sheet.right() - 64, lay.sheet.y + 10, 48, 48)));
 }
 
 #[test]
 fn the_droplet_icon_slot_is_round_48() {
     let lay = droplet(&long(), false);
-    assert_eq!(
-        lay.icon,
-        Rect::new(lay.sheet.x + 10, lay.sheet.y + 10, 48, 48)
-    );
+    assert_eq!(lay.icon, Rect::new(lay.sheet.x + 10, lay.sheet.y + 10, 48, 48));
     assert_eq!(lay.well, Well::Round);
     assert_eq!(lay.badge, None);
 }
@@ -73,17 +54,8 @@ fn the_droplet_text_column_ends_short_of_the_close_and_picture() {
     assert_eq!(plain.parts.title.right(), close.x - 4);
     let open = droplet(&long(), true);
     assert_eq!(open.parts.body.right(), open.sheet.right() - 34);
-    assert_eq!(
-        open.parts.title, plain.parts.title,
-        "the head row keeps its end"
-    );
-    let pic = droplet(
-        &SheetContent {
-            has_picture: true,
-            ..long()
-        },
-        false,
-    );
+    assert_eq!(open.parts.title, plain.parts.title, "the head row keeps its end");
+    let pic = droplet(&SheetContent { has_picture: true, ..long() }, false);
     let p = pic.picture.unwrap();
     assert_eq!(pic.parts.close.right() + 4, p.x);
     assert_eq!(pic.parts.body.right(), pic.parts.close.x - 4);
@@ -92,18 +64,9 @@ fn the_droplet_text_column_ends_short_of_the_close_and_picture() {
 #[test]
 fn the_droplet_close_never_covers_the_picture() {
     for expanded in [false, true] {
-        let lay = droplet(
-            &SheetContent {
-                has_picture: true,
-                ..long()
-            },
-            expanded,
-        );
+        let lay = droplet(&SheetContent { has_picture: true, ..long() }, expanded);
         let (c, p) = (lay.parts.close, lay.picture.unwrap());
-        assert!(
-            c.intersect(&p).is_empty(),
-            "expanded={expanded}: {c:?} on {p:?}"
-        );
+        assert!(c.intersect(&p).is_empty(), "expanded={expanded}: {c:?} on {p:?}");
     }
 }
 
@@ -116,9 +79,7 @@ fn a_body_cut_at_the_line_cap_ends_in_an_ellipsis() {
         let last = lay.lines.last().unwrap();
         assert!(last.text.ends_with("..."), "{:?}: {last:?}", lay.shape);
         assert!(
-            text()
-                .pinned(last.lang)
-                .measure(&last.text, false, lay.body_px)
+            text().pinned(last.lang).measure(&last.text, false, lay.body_px)
                 <= lay.parts.body.width
         );
     }
@@ -129,14 +90,8 @@ fn a_body_cut_at_the_line_cap_ends_in_an_ellipsis() {
 #[test]
 fn the_droplet_close_spot_moves_up_when_expanded() {
     let (c, e) = (droplet(&long(), false), droplet(&long(), true));
-    assert_eq!(
-        c.parts.close,
-        Rect::new(c.sheet.right() - 54, c.sheet.y + 24, 20, 20)
-    );
-    assert_eq!(
-        e.parts.close,
-        Rect::new(e.sheet.right() - 34, e.sheet.y + 12, 20, 20)
-    );
+    assert_eq!(c.parts.close, Rect::new(c.sheet.right() - 54, c.sheet.y + 24, 20, 20));
+    assert_eq!(e.parts.close, Rect::new(e.sheet.right() - 34, e.sheet.y + 12, 20, 20));
     let x = c.parts.close;
     assert_eq!(sheet_hit(&c, x.x + 2, x.y + 2), Some(NotifyHit::Close));
 }
@@ -151,15 +106,9 @@ fn a_bodyless_droplet_centres_its_title_on_the_icon() {
 
 #[test]
 fn a_droplet_title_that_repeats_the_app_name_is_left_out() {
-    let lay = droplet(
-        &content("Network Connections", "Network Connections", "VPN failed"),
-        false,
-    );
+    let lay = droplet(&content("Network Connections", "Network Connections", "VPN failed"), false);
     assert_eq!(lay.title, vec![String::new()]);
-    assert_eq!(
-        lay.app_box.x, lay.parts.title.x,
-        "the app line starts at the text column"
-    );
+    assert_eq!(lay.app_box.x, lay.parts.title.x, "the app line starts at the text column");
 }
 
 #[test]
@@ -175,16 +124,8 @@ fn an_opening_droplet_draws_its_ends_at_0_and_1() {
     let icons = SheetIcons::default();
     let draw = |lay: &SheetLayout| draw_sheet(&theme, &t, lay, icons, None, None, None, None);
     let open = |k: f64| draw_sheet_opening(&theme, &t, &c, &e, k, icons, None, None, None, None);
-    assert_eq!(
-        fnv(&open(0.0)),
-        fnv(&draw(&c)),
-        "t = 0 is the collapsed sheet"
-    );
-    assert_eq!(
-        fnv(&open(1.0)),
-        fnv(&draw(&e)),
-        "t = 1 is the expanded sheet"
-    );
+    assert_eq!(fnv(&open(0.0)), fnv(&draw(&c)), "t = 0 is the collapsed sheet");
+    assert_eq!(fnv(&open(1.0)), fnv(&draw(&e)), "t = 1 is the expanded sheet");
     let half = open(0.5);
     assert_eq!(half.height as i32, open_layout(&c, &e, 0.5).height);
 }
@@ -199,9 +140,7 @@ fn an_opening_droplet_draws_no_part_it_has_dropped() {
     let hot = Some(NotifyHit::Body);
     let (mut opening, mut kept) = (SheetOpening::default(), SheetGlass::default());
     let icons = SheetIcons::default();
-    let drawn = opening.draw(
-        &mut kept, &theme, &t, &c, &e, 0.5, icons, None, None, hot, None,
-    );
+    let drawn = opening.draw(&mut kept, &theme, &t, &c, &e, 0.5, icons, None, None, hot, None);
     let key = &opening.layers.as_ref().unwrap().key;
     let glass = glass_at(&kept, key, true, open.sheet, 1);
     assert_eq!((drawn.width, drawn.height), (glass.width, glass.height));
@@ -226,42 +165,18 @@ fn warm(opening: &mut SheetOpening, kept: &mut SheetGlass, c: &SheetContent, lit
 #[test]
 fn a_droplet_warmed_at_rest_opens_under_any_hot_part_without_a_build() {
     let (mut opening, mut kept) = (SheetOpening::default(), SheetGlass::default());
-    assert!(
-        warm(&mut opening, &mut kept, &long(), true),
-        "the first warm paints"
-    );
-    assert!(
-        !warm(&mut opening, &mut kept, &long(), true),
-        "a second finds it warm"
-    );
+    assert!(warm(&mut opening, &mut kept, &long(), true), "the first warm paints");
+    assert!(!warm(&mut opening, &mut kept, &long(), true), "a second finds it warm");
     let (theme, t) = (glass(false, 1), text());
     let (c, e) = (droplet(&long(), false), droplet(&long(), true));
     let hots = [NotifyHit::Body, NotifyHit::Close, NotifyHit::Button(0)];
-    for (k, hot) in [0.1, 0.35, 0.6, 0.9]
-        .into_iter()
-        .zip(hots.into_iter().cycle())
-    {
+    for (k, hot) in [0.1, 0.35, 0.6, 0.9].into_iter().zip(hots.into_iter().cycle()) {
         let icons = SheetIcons::default();
-        opening.draw(
-            &mut kept,
-            &theme,
-            &t,
-            &c,
-            &e,
-            k,
-            icons,
-            None,
-            Some(hot),
-            Some(hot),
-            None,
-        );
+        opening.draw(&mut kept, &theme, &t, &c, &e, k, icons, None, Some(hot), Some(hot), None);
     }
     assert_eq!(opening.builds, 1, "hover and presses reuse the warm layers");
     let other = content("Chat", "Ben", "Running late, start without me.");
-    assert!(
-        warm(&mut opening, &mut kept, &other, true),
-        "new content paints once"
-    );
+    assert!(warm(&mut opening, &mut kept, &other, true), "new content paints once");
     assert!(!warm(&mut opening, &mut kept, &other, true));
     assert_eq!(opening.builds, 2);
 }
@@ -291,17 +206,12 @@ fn a_droplet_warmed_on_a_worker_paints_nothing_on_the_callers_thread() {
     let (mut opening, mut kept) = (SheetOpening::default(), SheetGlass::default());
     let icons = SheetIcons::default();
     let ask = |opening: &mut SheetOpening| {
-        opening
-            .warm_job(&kept, &theme, &c, &e, icons, None, true)
-            .is_some()
+        opening.warm_job(&kept, &theme, &c, &e, icons, None, true).is_some()
     };
     assert!(ask(&mut opening));
     assert!(!ask(&mut opening), "one job out per key and rim");
     opening.forget_job();
-    assert!(
-        ask(&mut opening),
-        "a job lost with its worker is asked again"
-    );
+    assert!(ask(&mut opening), "a job lost with its worker is asked again");
     opening.job_failed();
     assert!(!ask(&mut opening), "a job that panicked is not asked again");
     let other = |opening: &mut SheetOpening| {
@@ -321,15 +231,11 @@ fn a_droplet_warmed_on_a_worker_paints_nothing_on_the_callers_thread() {
         (0.5, Some(NotifyHit::Close), Some(NotifyHit::Close)),
         (1.0, None, Some(NotifyHit::Button(0))),
     ] {
-        opening.draw(
-            &mut kept, &theme, &t, &c, &e, k, icons, None, pushed, hot, None,
-        );
+        opening.draw(&mut kept, &theme, &t, &c, &e, k, icons, None, pushed, hot, None);
     }
     warm_off_thread(&mut opening, &mut kept, &theme, &long(), false).unwrap();
     for k in [0.7, 0.3, 0.0] {
-        opening.draw(
-            &mut kept, &theme, &t, &c, &e, k, icons, None, None, None, None,
-        );
+        opening.draw(&mut kept, &theme, &t, &c, &e, k, icons, None, None, None, None);
     }
     assert_eq!(
         (opening.builds(), kept.builds()),
@@ -352,29 +258,18 @@ fn a_droplet_keeps_its_glass_at_rest_and_the_ends_of_one_rim() {
     };
     assert_eq!(frame(&mut opening, &mut kept, 0.0, false), [false]);
     warm_off_thread(&mut opening, &mut kept, &theme, &long(), true).unwrap();
-    assert_eq!(
-        kept.kept.len(),
-        3,
-        "at rest, and both ends lit for the pointer"
-    );
+    assert_eq!(kept.kept.len(), 3, "at rest, and both ends lit for the pointer");
     assert_eq!(frame(&mut opening, &mut kept, 0.5, true), [true, true]);
     assert_eq!(frame(&mut opening, &mut kept, 1.0, true), [true]);
     warm_off_thread(&mut opening, &mut kept, &theme, &long(), false).unwrap();
-    assert_eq!(
-        kept.kept.len(),
-        3,
-        "at rest, and both ends plain for the close"
-    );
+    assert_eq!(kept.kept.len(), 3, "at rest, and both ends plain for the close");
     assert_eq!(frame(&mut opening, &mut kept, 0.5, false), [false, false]);
 }
 
 #[test]
 fn an_app_line_ageing_keeps_a_droplets_layers_and_draws_on_top() {
     let (theme, t) = (glass(false, 2), text());
-    let later = SheetContent {
-        when: "1 min ago",
-        ..long()
-    };
+    let later = SheetContent { when: "1 min ago", ..long() };
     let (mut opening, mut kept) = (SheetOpening::default(), SheetGlass::default());
     warm_off_thread(&mut opening, &mut kept, &theme, &long(), true).unwrap();
     assert!(
@@ -385,9 +280,7 @@ fn an_app_line_ageing_keeps_a_droplets_layers_and_draws_on_top() {
     let (c, e) = (lay(false).unwrap(), lay(true).unwrap());
     let hot = Some(NotifyHit::Body);
     let icons = SheetIcons::default();
-    let aged = opening.draw(
-        &mut kept, &theme, &t, &c, &e, 0.5, icons, None, None, hot, None,
-    );
+    let aged = opening.draw(&mut kept, &theme, &t, &c, &e, 0.5, icons, None, None, hot, None);
     let fresh = draw_sheet_opening(&theme, &t, &c, &e, 0.5, icons, None, None, hot, None);
     assert_eq!(opening.builds(), 0);
     assert!(aged == fresh);
@@ -401,9 +294,7 @@ fn a_droplet_parts_layer_painted_in_the_frame_leaves_the_app_line_to_the_top_pas
     let (icons, hot) = (SheetIcons::default(), Some(NotifyHit::Body));
     let (mut opening, mut kept) = (SheetOpening::default(), SheetGlass::default());
     let mut frame = |opening: &mut SheetOpening| {
-        opening.draw(
-            &mut kept, &theme, &t, &c, &e, 0.9, icons, None, None, hot, None,
-        )
+        opening.draw(&mut kept, &theme, &t, &c, &e, 0.9, icons, None, None, hot, None)
     };
     frame(&mut opening);
     let warmed = std::mem::take(&mut opening.layers.as_mut().unwrap().open_parts);
@@ -422,9 +313,7 @@ fn a_late_warm_result_for_earlier_content_leaves_the_layers_painted_since() {
     let (mut opening, mut kept) = (SheetOpening::default(), SheetGlass::default());
     let (c, e) = (droplet(&long(), false), droplet(&long(), true));
     let icons = SheetIcons::default();
-    let job = opening
-        .warm_job(&kept, &theme, &c, &e, icons, None, true)
-        .unwrap();
+    let job = opening.warm_job(&kept, &theme, &c, &e, icons, None, true).unwrap();
     let other = content("Chat", "Ben", "Running late, start without me.");
     let (oc, oe) = (droplet(&other, false), droplet(&other, true));
     let hot = Some(NotifyHit::Body);
@@ -432,11 +321,7 @@ fn a_late_warm_result_for_earlier_content_leaves_the_layers_painted_since() {
         opening.draw(kept, &theme, &t, &oc, &oe, k, icons, None, None, hot, None);
     };
     frame(&mut opening, &mut kept, 0.3);
-    assert_eq!(
-        opening.builds(),
-        1,
-        "the new content is painted in the frame"
-    );
+    assert_eq!(opening.builds(), 1, "the new content is painted in the frame");
     opening.install(&mut kept, build_warm(job, &t));
     frame(&mut opening, &mut kept, 0.6);
     assert_eq!(opening.builds(), 1, "the late result left the new layers");
@@ -452,32 +337,8 @@ fn a_frame_from_worker_layers_matches_one_from_layers_painted_in_place() {
     let (mut there, mut there_glass) = (SheetOpening::default(), SheetGlass::default());
     warm_off_thread(&mut there, &mut there_glass, &theme, &long(), true).unwrap();
     let (mut here, mut here_glass) = (SheetOpening::default(), SheetGlass::default());
-    let a = there.draw(
-        &mut there_glass,
-        &theme,
-        &t,
-        &c,
-        &e,
-        0.6,
-        icons,
-        None,
-        None,
-        hot,
-        None,
-    );
-    let b = here.draw(
-        &mut here_glass,
-        &theme,
-        &t,
-        &c,
-        &e,
-        0.6,
-        icons,
-        None,
-        None,
-        hot,
-        None,
-    );
+    let a = there.draw(&mut there_glass, &theme, &t, &c, &e, 0.6, icons, None, None, hot, None);
+    let b = here.draw(&mut here_glass, &theme, &t, &c, &e, 0.6, icons, None, None, hot, None);
     assert!(a == b);
 }
 
@@ -545,9 +406,7 @@ fn opening_frame_cost() {
         let (mut opening, mut kept) = (SheetOpening::default(), SheetGlass::default());
         let at = std::time::Instant::now();
         let icons = SheetIcons::default();
-        let job = opening
-            .warm_job(&kept, &theme, &c, &e, icons, None, true)
-            .unwrap();
+        let job = opening.warm_job(&kept, &theme, &c, &e, icons, None, true).unwrap();
         let asked = at.elapsed();
         let built = build_warm(job, &t);
         let warm = at.elapsed() - asked;
@@ -594,9 +453,7 @@ fn droplet_memory() {
     let end = |lay: &SheetLayout| lay.width as usize * lay.height as usize * 4;
     let hot = Some(NotifyHit::Body);
     for (k, hot) in [(0.0, None), (1.0, hot)] {
-        opening.draw(
-            &mut kept, &theme, &t, &c, &e, k, icons, None, None, hot, None,
-        );
+        opening.draw(&mut kept, &theme, &t, &c, &e, k, icons, None, None, hot, None);
         warm_off_thread(&mut opening, &mut kept, &theme, &long(), k < 1.0).unwrap();
         println!(
             "at rest t = {k}: glass {:.2} MB, parts {:.2} MB",
@@ -604,19 +461,12 @@ fn droplet_memory() {
             mb(opening.bytes())
         );
     }
-    println!(
-        "one end's glass: collapsed {:.2} MB, expanded {:.2} MB",
-        mb(end(&c)),
-        mb(end(&e))
-    );
+    println!("one end's glass: collapsed {:.2} MB, expanded {:.2} MB", mb(end(&c)), mb(end(&e)));
 }
 
 #[test]
 fn the_collapsed_ink_is_gone_before_the_expanded_ink_is_half_in() {
-    assert_eq!(
-        (opening_fades(0.0), opening_fades(1.0)),
-        ((1.0, 0.0), (0.0, 1.0))
-    );
+    assert_eq!((opening_fades(0.0), opening_fades(1.0)), ((1.0, 0.0), (0.0, 1.0)));
     let (shut, open) = opening_fades(0.4);
     assert!(shut == 0.0 && open < 0.5);
     for i in 0..=20 {
@@ -628,40 +478,16 @@ fn the_collapsed_ink_is_gone_before_the_expanded_ink_is_half_in() {
 fn droplet_case(case: usize, theme: &Theme, t: &TextRenderer) -> Canvas {
     let s = theme.scale;
     let base = long();
-    let c = SheetContent {
-        has_picture: matches!(case, 3 | 5),
-        ..base
-    };
+    let c = SheetContent { has_picture: matches!(case, 3 | 5), ..base };
     let lay = |expanded| sheet_layout(theme, t, SheetShape::Droplet, &c, expanded).unwrap();
     let app = swatch(Color::rgb(0x2E, 0x7D, 0xE0), 48 * s);
     let picture = swatch(Color::rgb(0xE0, 0x6A, 0x2E), 48 * s);
-    let icons = SheetIcons {
-        app: Some(&app),
-        picture: c.has_picture.then_some(&picture),
-        actions: &[],
-    };
+    let icons =
+        SheetIcons { app: Some(&app), picture: c.has_picture.then_some(&picture), actions: &[] };
     match case {
         0 | 3 => draw_sheet(theme, t, &lay(false), icons, None, None, None, None),
-        1 => draw_sheet(
-            theme,
-            t,
-            &lay(true),
-            icons,
-            None,
-            None,
-            Some(NotifyHit::Body),
-            None,
-        ),
-        2 | 5 => draw_sheet(
-            theme,
-            t,
-            &lay(true),
-            icons,
-            None,
-            None,
-            Some(NotifyHit::Close),
-            None,
-        ),
+        1 => draw_sheet(theme, t, &lay(true), icons, None, None, Some(NotifyHit::Body), None),
+        2 | 5 => draw_sheet(theme, t, &lay(true), icons, None, None, Some(NotifyHit::Close), None),
         _ => draw_sheet_opening(
             theme,
             t,
@@ -707,10 +533,7 @@ fn bead_pins() {
     let mut got = Vec::new();
     for dark in [false, true] {
         for s in [1, 2] {
-            got.push((
-                format!("dark={dark} x{s}"),
-                fnv(&drip_bead(&glass(dark, s)).unwrap().0),
-            ));
+            got.push((format!("dark={dark} x{s}"), fnv(&drip_bead(&glass(dark, s)).unwrap().0)));
         }
     }
     crate::pins::check("controls/notify_bead", &got);
@@ -728,16 +551,10 @@ fn the_bead_centres_its_round_body_in_clear_corners() {
     let alpha = |x: i32, y: i32| c.get(x, y) >> 24;
     let mid = body.x + body.width / 2;
     let corner = alpha(body.x, body.y);
+    assert!(corner < alpha(mid, mid) / 2, "the body square's corner is off the drop");
+    let rim = (1..body.width / 2).map(|i| alpha(body.x + i, body.y + i)).collect::<Vec<_>>();
     assert!(
-        corner < alpha(mid, mid) / 2,
-        "the body square's corner is off the drop"
-    );
-    let rim = (1..body.width / 2)
-        .map(|i| alpha(body.x + i, body.y + i))
-        .collect::<Vec<_>>();
-    assert!(
-        rim.windows(2)
-            .any(|p| p[0] < p[1] && p[1] < alpha(mid, mid)),
+        rim.windows(2).any(|p| p[0] < p[1] && p[1] < alpha(mid, mid)),
         "the curved edge is part covered at scale 2: {rim:?}"
     );
 }
@@ -759,10 +576,7 @@ fn the_bead_sits_on_the_drips_bead_then_at_its_tray_side_end() {
     assert_eq!(drip_bead_at(p, true), p);
     let (p, _) = drip_pose(0.4, rest, true);
     let b = drip_bead_at(p, true);
-    assert_eq!(
-        (b.right(), b.height, b.width),
-        (p.right(), p.height, p.height)
-    );
+    assert_eq!((b.right(), b.height, b.width), (p.right(), p.height, p.height));
     let (p, _) = drip_pose(0.4, rest, false);
     assert_eq!(drip_bead_at(p, false).x, p.x);
 }
@@ -810,10 +624,7 @@ fn render_sheets() {
                 let c = pin_case(case, &glass(dark, s), &t);
                 let mut bg = Canvas::new(c.width, c.height);
                 let w = c.width as i32;
-                bg.fill_rect(
-                    Rect::new(0, 0, w / 2, c.height as i32),
-                    Color::rgb(0x3A, 0x6E, 0xA5),
-                );
+                bg.fill_rect(Rect::new(0, 0, w / 2, c.height as i32), Color::rgb(0x3A, 0x6E, 0xA5));
                 bg.fill_rect(
                     Rect::new(w / 2, 0, w - w / 2, c.height as i32),
                     Color::rgb(0xC8, 0xD4, 0xE0),
@@ -829,14 +640,8 @@ fn render_sheets() {
 #[test]
 fn a_droplet_starts_as_a_bead_at_the_tray() {
     let rest = Rect::new(1000, 900, 360, 68);
-    assert_eq!(
-        drip_pose(0.0, rest, true),
-        (Rect::new(1320, 928, 12, 12), 0.0)
-    );
-    assert_eq!(
-        drip_pose(0.2, rest, true),
-        (Rect::new(1320, 928, 12, 12), 1.0)
-    );
+    assert_eq!(drip_pose(0.0, rest, true), (Rect::new(1320, 928, 12, 12), 0.0));
+    assert_eq!(drip_pose(0.2, rest, true), (Rect::new(1320, 928, 12, 12), 1.0));
     assert_eq!(drip_pose(0.0, rest, false).0, Rect::new(1028, 928, 12, 12));
 }
 

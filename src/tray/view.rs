@@ -17,10 +17,7 @@ pub type Shared = Arc<Mutex<View>>;
 
 /// Before the compositor says otherwise, nobody sees the desktop.
 pub fn unseen() -> Shared {
-    Arc::new(Mutex::new(View {
-        viewed: false,
-        locked: true,
-    }))
+    Arc::new(Mutex::new(View { viewed: false, locked: true }))
 }
 
 pub struct ViewObject {
@@ -58,9 +55,7 @@ impl ViewObject {
         #[zbus(header)] hdr: Header<'_>,
         serial: u64,
     ) -> zbus::fdo::Result<()> {
-        self.keyring_grant(conn, &hdr, KeyringCall::Disarm(serial))
-            .await
-            .map(drop)
+        self.keyring_grant(conn, &hdr, KeyringCall::Disarm(serial)).await.map(drop)
     }
 
     /// Closes grant `serial`'s prompt window, now or as it maps.
@@ -70,9 +65,7 @@ impl ViewObject {
         #[zbus(header)] hdr: Header<'_>,
         serial: u64,
     ) -> zbus::fdo::Result<()> {
-        self.keyring_grant(conn, &hdr, KeyringCall::Close(serial))
-            .await
-            .map(drop)
+        self.keyring_grant(conn, &hdr, KeyringCall::Close(serial)).await.map(drop)
     }
 }
 
@@ -87,22 +80,13 @@ impl ViewObject {
         let refused = || zbus::fdo::Error::AccessDenied("not the network agent".into());
         let sender = hdr.sender().ok_or_else(refused)?;
         let asker = reprisebus::peer::pid(conn, sender).await;
-        let asker = asker
-            .and_then(|p| i32::try_from(p).ok())
-            .ok_or_else(refused)?;
+        let asker = asker.and_then(|p| i32::try_from(p).ok()).ok_or_else(refused)?;
         if !crate::inputproto::runs_installed(asker, "reprise-netagent") {
             return Err(refused());
         }
         let (reply, answer) = async_channel::bounded(1);
-        super::dbus::emit(
-            &self.events,
-            self.eventfd,
-            TrayEvent::KeyringGrant { call, reply },
-        );
-        answer
-            .recv()
-            .await
-            .map_err(|_| zbus::fdo::Error::Failed("the compositor stopped".into()))
+        super::dbus::emit(&self.events, self.eventfd, TrayEvent::KeyringGrant { call, reply });
+        answer.recv().await.map_err(|_| zbus::fdo::Error::Failed("the compositor stopped".into()))
     }
 }
 
@@ -125,9 +109,7 @@ pub async fn host(conn: &Connection, object: ViewObject, name: &str) -> Result<(
 
 pub async fn set(conn: &Connection, shared: &Shared, view: View) {
     let was = std::mem::replace(&mut *lock(shared), view);
-    let iface = (conn.object_server())
-        .interface::<_, ViewObject>(reprisebus::view::PATH)
-        .await;
+    let iface = (conn.object_server()).interface::<_, ViewObject>(reprisebus::view::PATH).await;
     let Ok(iface) = iface else {
         return;
     };

@@ -26,10 +26,7 @@ pub const CLEAR: Px = (0.0, [0.0; 3]);
 
 pub fn premul(c: Color, a: u8) -> Px {
     let k = f64::from(a) / 255.0;
-    (
-        f64::from(a),
-        [f64::from(c.r) * k, f64::from(c.g) * k, f64::from(c.b) * k],
-    )
+    (f64::from(a), [f64::from(c.r) * k, f64::from(c.g) * k, f64::from(c.b) * k])
 }
 
 pub fn unpack(px: u32) -> Px {
@@ -39,10 +36,7 @@ pub fn unpack(px: u32) -> Px {
 
 pub fn over(top: Px, under: Px) -> Px {
     let k = 1.0 - top.0 / 255.0;
-    (
-        top.0 + under.0 * k,
-        std::array::from_fn(|i| top.1[i] + under.1[i] * k),
-    )
+    (top.0 + under.0 * k, std::array::from_fn(|i| top.1[i] + under.1[i] * k))
 }
 
 /// Abramowitz and Stegun 7.1.26, within 1.5e-7.
@@ -136,10 +130,7 @@ mod tests {
         assert_eq!(d(25.0, 5.0), -5.0, "inside, nearest the top");
         let out = 10.0 + 5.0;
         let diag = out / std::f64::consts::SQRT_2;
-        assert!(
-            (d(10.0 - diag, 10.0 - diag) - 5.0).abs() < 1e-9,
-            "round the corner"
-        );
+        assert!((d(10.0 - diag, 10.0 - diag) - 5.0).abs() < 1e-9, "round the corner");
     }
 
     #[test]
@@ -172,11 +163,7 @@ mod tests {
         });
         for (i, &p) in c.pixels.iter().enumerate() {
             let a = p >> 24;
-            assert_eq!(
-                p,
-                (a << 24) | (a << 16) | (a << 8) | a,
-                "pixel {i} is white at {a}"
-            );
+            assert_eq!(p, (a << 24) | (a << 16) | (a << 8) | a, "pixel {i} is white at {a}");
         }
     }
 
@@ -190,9 +177,7 @@ mod tests {
             0 => rim,
             _ => Stops(&fill).at((y - 1.0) / 20.0),
         });
-        draw(75, 23, d, |x, y| {
-            px[(y as i32 * 75 * d + x as i32) as usize]
-        })
+        draw(75, 23, d, |x, y| px[(y as i32 * 75 * d + x as i32) as usize])
     }
 
     #[test]
@@ -204,11 +189,7 @@ mod tests {
             assert!(c.get(0, 0) >> 24 < 8, "the corner is all but clear at {d}");
             assert_eq!(c.get(37 * d, 0), 0xFF1C_5180, "the rim at {d}");
             assert_eq!(c.get(37 * d, d), 0xFFFF_FFFF, "the face's top row at {d}");
-            assert_eq!(
-                c.get(37 * d, 21 * d + d - 1),
-                0xFFD8_D4CC,
-                "its bottom at {d}"
-            );
+            assert_eq!(c.get(37 * d, 21 * d + d - 1), 0xFFD8_D4CC, "its bottom at {d}");
         }
         let two = face(2);
         assert!(

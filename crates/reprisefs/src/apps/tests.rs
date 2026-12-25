@@ -27,10 +27,7 @@ fn a_link_file_round_trips_and_keeps_its_keys_to_itself() {
     assert_eq!(link_text("x", "https://a.test/\nExec=y"), None);
     assert_eq!(parse_link(FIREFOX), None);
     assert_eq!(parse_link("[Desktop Entry]\nType=Link\nName=x\n"), None);
-    assert_eq!(
-        parse_link("[Desktop Entry]\nType=Link\nName=x\nURL=file:///bin/sh\n"),
-        None
-    );
+    assert_eq!(parse_link("[Desktop Entry]\nType=Link\nName=x\nURL=file:///bin/sh\n"), None);
 }
 
 #[test]
@@ -39,10 +36,7 @@ fn parses_application_and_strips_codes() {
     assert_eq!(e.name, "Firefox");
     assert_eq!(launch_argv(&e, "foot").unwrap(), ["firefox"]);
     assert!(!e.terminal);
-    assert_eq!(
-        strip_field_codes("app %F --flag %c \"%k\" %%"),
-        "app --flag \"\" %"
-    );
+    assert_eq!(strip_field_codes("app %F --flag %c \"%k\" %%"), "app --flag \"\" %");
     assert_eq!(
         strip_field_codes("app   \"two  spaces\"  x"),
         "app \"two  spaces\" x",
@@ -54,9 +48,7 @@ fn parses_application_and_strips_codes() {
 fn an_entry_wears_its_reprise_icon_ahead_of_its_icon() {
     let icon = |keys: &str| {
         let text = format!("[Desktop Entry]\nType=Application\nName=G\nExec=g\n{keys}");
-        parse_desktop(&text, &"g.desktop".parse().unwrap())
-            .unwrap()
-            .icon
+        parse_desktop(&text, &"g.desktop".parse().unwrap()).unwrap().icon
     };
     let both = "Icon=applications-graphics\nX-Reprise-Icon=reprise-paint\n";
     assert_eq!(icon(both).as_deref(), Some("reprise-paint"));
@@ -69,9 +61,7 @@ fn an_entry_wears_its_reprise_icon_ahead_of_its_icon() {
 fn path_is_the_folder_an_entry_starts_in() {
     let entry = |path: &str| {
         let text = format!("[Desktop Entry]\nType=Application\nName=G\nExec=g\n{path}");
-        parse_desktop(&text, &"g.desktop".parse().unwrap())
-            .unwrap()
-            .path
+        parse_desktop(&text, &"g.desktop".parse().unwrap()).unwrap().path
     };
     assert_eq!(entry("Path=/opt/game\n"), Some("/opt/game".into()));
     assert_eq!(entry("Path=\n"), None);
@@ -86,11 +76,7 @@ fn exec_argv_follows_the_spec_not_the_shell() {
         vec!["/opt/my app/bin", "a \"quoted\" $HOME", "`x`;y", "100%"]
     );
     assert_eq!(exec_argv("  spaced   out  "), vec!["spaced", "out"]);
-    assert_eq!(
-        exec_argv("\"\""),
-        vec![""],
-        "an empty quoted argument stays"
-    );
+    assert_eq!(exec_argv("\"\""), vec![""], "an empty quoted argument stays");
     assert!(exec_argv("").is_empty());
 }
 
@@ -165,10 +151,7 @@ fn a_quoted_program_splits_off_its_arguments_and_round_trips_through_in_terminal
 #[test]
 fn string_values_decode_the_spec_escapes() {
     let kv = desktop_entry_kv("[Desktop Entry]\nName=a\\sb\\tc\\\\d\\;e\\\n");
-    assert_eq!(
-        kv["Name"], "a b\tc\\d\\;e\\",
-        "a pair it does not know stays"
-    );
+    assert_eq!(kv["Name"], "a b\tc\\d\\;e\\", "a pair it does not know stays");
     for v in ["plain", "back\\slash", "line\nbreak", "tab\tcr\r", "\\s"] {
         let text = format!("[Desktop Entry]\nName={}\n", escape_value(v));
         assert_eq!(desktop_entry_kv(&text)["Name"], v, "{text}");
@@ -181,10 +164,7 @@ fn a_launcher_to_a_program_keeps_its_file_code_and_drops_the_others() {
     for (exec, want) in [
         ("reprise-paint %f", "reprise-paint %f"),
         ("firefox --new-window %u", "firefox --new-window %u"),
-        (
-            "\"my app\" -p 50%% %k --icon %i %F",
-            "\"my app\" -p 50%% --icon %F",
-        ),
+        ("\"my app\" -p 50%% %k --icon %i %F", "\"my app\" -p 50%% --icon %F"),
         ("reprise-notepad", "reprise-notepad"),
         ("app --open=%u", "app --open=%u"),
         ("app --open=%u%% %k", "app --open=%u%%"),
@@ -203,12 +183,9 @@ fn a_launcher_to_a_program_keeps_its_file_code_and_drops_the_others() {
 
 #[test]
 fn a_hostile_label_stays_on_its_line_and_a_hostile_command_is_refused() {
-    let text = launcher_text(
-        "Shortcut to a\nExec=evil",
-        Some("i\rcon"),
-        Launch::Exec("xdg-open x"),
-    )
-    .unwrap();
+    let text =
+        launcher_text("Shortcut to a\nExec=evil", Some("i\rcon"), Launch::Exec("xdg-open x"))
+            .unwrap();
     assert_eq!(
         text,
         "[Desktop Entry]\nType=Application\nName=Shortcut to aExec=evil\n\
@@ -269,10 +246,8 @@ fn renaming_a_launcher_rewrites_it_in_place_and_keeps_its_mode_and_trust() {
     set_trusted(&path).unwrap();
     set_launcher_name(&path, "Web").unwrap();
     assert!(is_trusted(&path), "the rewrite keeps the trust marker");
-    let names: Vec<_> = std::fs::read_dir(t.path())
-        .unwrap()
-        .map(|e| e.unwrap().file_name())
-        .collect();
+    let names: Vec<_> =
+        std::fs::read_dir(t.path()).unwrap().map(|e| e.unwrap().file_name()).collect();
     assert_eq!(names, ["firefox.desktop"], "no temp file is left behind");
     assert_eq!(
         std::fs::read_to_string(&path).unwrap(),
@@ -311,11 +286,7 @@ fn a_shortcut_opens_the_path_it_was_made_for() {
         let cmd = open_command_for(Path::new(p)).unwrap();
         let text = launcher_text("s", None, Launch::Exec(&cmd)).unwrap();
         let entry = parse_desktop(&text, &"s.desktop".parse().unwrap()).unwrap();
-        assert_eq!(
-            launch_argv(&entry, "foot").unwrap(),
-            ["xdg-open", p],
-            "{text}"
-        );
+        assert_eq!(launch_argv(&entry, "foot").unwrap(), ["xdg-open", p], "{text}");
     }
 }
 
@@ -330,16 +301,9 @@ fn a_shortcut_to_a_name_that_is_not_utf8_is_refused() {
 fn open_argv_for_keeps_a_name_that_is_not_utf8() {
     use std::os::unix::ffi::OsStrExt;
     let path = Path::new(std::ffi::OsStr::from_bytes(b"/nonexistent/a\xffb.txt"));
-    assert_eq!(
-        open_argv_for(path),
-        [OsString::from("xdg-open"), path.as_os_str().to_owned()]
-    );
+    assert_eq!(open_argv_for(path), [OsString::from("xdg-open"), path.as_os_str().to_owned()]);
     let dir = std::env::temp_dir();
-    assert_eq!(
-        open_argv_for(&dir)[0],
-        "reprise-explorer",
-        "a folder opens in Explorer"
-    );
+    assert_eq!(open_argv_for(&dir)[0], "reprise-explorer", "a folder opens in Explorer");
 }
 
 #[test]
@@ -354,9 +318,7 @@ fn excludes_hidden_nodisplay_wrong_type_and_showin() {
     let quiet = "[Desktop Entry]\nType=Application\nName=x\nExec=x\nNoDisplay=true\n";
     assert!(parse_desktop(quiet, &"a.desktop".parse().unwrap()).is_none());
     assert!(
-        !parse_desktop_any(quiet, &"a.desktop".parse().unwrap())
-            .unwrap()
-            .shown,
+        !parse_desktop_any(quiet, &"a.desktop".parse().unwrap()).unwrap().shown,
         "the index keeps it, unshown"
     );
     assert!(
@@ -375,18 +337,12 @@ fn excludes_hidden_nodisplay_wrong_type_and_showin() {
         .is_none()
     );
     assert!(
-        parse_desktop(
-            "[Desktop Entry]\nType=Application\nName=x\n",
-            &"a.desktop".parse().unwrap()
-        )
-        .is_none()
+        parse_desktop("[Desktop Entry]\nType=Application\nName=x\n", &"a.desktop".parse().unwrap())
+            .is_none()
     );
     assert!(
-        parse_desktop(
-            "[Other]\nType=Application\nName=x\nExec=x\n",
-            &"a.desktop".parse().unwrap()
-        )
-        .is_none()
+        parse_desktop("[Other]\nType=Application\nName=x\nExec=x\n", &"a.desktop".parse().unwrap())
+            .is_none()
     );
 }
 
@@ -402,26 +358,16 @@ fn the_terminal_runs_alone_in_the_scope_of_the_entry_naming_its_program() {
         "[Desktop Entry]\nType=Application\nName=Foot\nExec=foot\n",
         &"org.codeberg.dnkl.foot.desktop".parse().unwrap(),
     )
-    .map(|e| AppEntry {
-        startup_wm_class: Some("foot".into()),
-        ..e
-    })
+    .map(|e| AppEntry { startup_wm_class: Some("foot".into()), ..e })
     .unwrap();
     let apps = [foot];
+    assert_eq!(terminal_argv("\"/usr/bin/foot\" --hold"), ["/usr/bin/foot", "--hold"]);
     assert_eq!(
-        terminal_argv("\"/usr/bin/foot\" --hold"),
-        ["/usr/bin/foot", "--hold"]
-    );
-    assert_eq!(
-        terminal_app("/usr/bin/foot --hold", &apps)
-            .map(|a| a.to_string())
-            .as_deref(),
+        terminal_app("/usr/bin/foot --hold", &apps).map(|a| a.to_string()).as_deref(),
         Some("org.codeberg.dnkl.foot")
     );
     assert_eq!(
-        terminal_app(DEFAULT_TERMINAL, &apps)
-            .map(|a| a.to_string())
-            .as_deref(),
+        terminal_app(DEFAULT_TERMINAL, &apps).map(|a| a.to_string()).as_deref(),
         Some("reprise-terminal"),
         "no entry: the program's name"
     );
@@ -455,10 +401,7 @@ fn a_menu_entry_whose_lone_program_holds_equals_is_refused_under_xterm() {
     )
     .unwrap();
     let refused = launch_argv(&e, "xterm").unwrap_err();
-    assert_eq!(
-        (refused.name.as_str(), *refused.why),
-        ("Tool", Refusal::Equals)
-    );
+    assert_eq!((refused.name.as_str(), *refused.why), ("Tool", Refusal::Equals));
     assert_eq!(
         unheld(launch_argv(&e, "foot").unwrap()),
         ["foot", "-e", "/opt/a=b/tool"],
@@ -474,10 +417,7 @@ fn launch_argv_passes_shell_syntax_through_as_plain_arguments() {
         &"x.desktop".parse().unwrap(),
     )
     .unwrap();
-    assert_eq!(
-        launch_argv(&e, "foot").unwrap(),
-        ["prog", "$HOME", "`id`;", "*.txt", "a b"]
-    );
+    assert_eq!(launch_argv(&e, "foot").unwrap(), ["prog", "$HOME", "`id`;", "*.txt", "a b"]);
 }
 
 #[test]
@@ -505,10 +445,7 @@ fn icon_and_name_codes_expand_from_the_entry() {
         open_argv(&e, "foot", Path::new("/tmp/a")).unwrap(),
         ["ed", "--icon", "ed", "--title", "My Ed", "--x", "/tmp/a"]
     );
-    assert_eq!(
-        launch_argv(&e, "foot").unwrap(),
-        ["ed", "--icon", "ed", "--title", "My Ed", "--x"]
-    );
+    assert_eq!(launch_argv(&e, "foot").unwrap(), ["ed", "--icon", "ed", "--title", "My Ed", "--x"]);
 }
 
 #[test]
@@ -530,20 +467,10 @@ fn open_argv_fills_the_file_slot_with_the_path_bytes() {
     };
     let p = path.as_os_str().as_bytes().to_vec();
     let b = |s: &str| s.as_bytes().to_vec();
-    assert_eq!(
-        open("ed --new %f --x", false, ""),
-        [b("ed"), b("--new"), p.clone(), b("--x")]
-    );
+    assert_eq!(open("ed --new %f --x", false, ""), [b("ed"), b("--new"), p.clone(), b("--x")]);
     assert_eq!(open("ed %F", false, ""), [b("ed"), p.clone()]);
-    assert_eq!(
-        open("web %u", false, ""),
-        [b("web"), b("file:///home/u/it%27s%20a%FF.txt")]
-    );
-    assert_eq!(
-        open("ed %f %f", false, ""),
-        [b("ed"), p.clone()],
-        "one file code"
-    );
+    assert_eq!(open("web %u", false, ""), [b("web"), b("file:///home/u/it%27s%20a%FF.txt")]);
+    assert_eq!(open("ed %f %f", false, ""), [b("ed"), p.clone()], "one file code");
     assert_eq!(
         open("\"/opt/my ed\" -i %i", false, ""),
         [b("/opt/my ed"), b("-i")],
@@ -551,14 +478,7 @@ fn open_argv_fills_the_file_slot_with_the_path_bytes() {
     );
     assert_eq!(
         open("vim %F", true, "foot --title \"a b\""),
-        [
-            b("foot"),
-            b("--title"),
-            b("a b"),
-            b("-e"),
-            b("vim"),
-            p.clone()
-        ]
+        [b("foot"), b("--title"), b("a b"), b("-e"), b("vim"), p.clone()]
     );
 }
 
@@ -576,10 +496,7 @@ fn open_args_argv_puts_the_arguments_in_the_first_file_slot() {
             .map(|a| a.into_string().unwrap())
             .collect()
     };
-    assert_eq!(
-        open("mail %u", &["-compose", "to=a"]),
-        ["mail", "-compose", "to=a"]
-    );
+    assert_eq!(open("mail %u", &["-compose", "to=a"]), ["mail", "-compose", "to=a"]);
     assert_eq!(
         open("mail --open=%U %u", &["mailto:a@b"]),
         ["mail", "--open=mailto:a@b"],
@@ -587,15 +504,7 @@ fn open_args_argv_puts_the_arguments_in_the_first_file_slot() {
     );
     assert_eq!(
         open("flatpak run org.x.Mail @@u %u @@", &["-compose", "to=a"]),
-        [
-            "flatpak",
-            "run",
-            "org.x.Mail",
-            "@@u",
-            "-compose",
-            "to=a",
-            "@@"
-        ]
+        ["flatpak", "run", "org.x.Mail", "@@u", "-compose", "to=a", "@@"]
     );
     assert_eq!(open("mail", &["-compose"]), ["mail"], "no file slot");
     assert!(open_args_argv(&entry("mail \"%u\""), "", Vec::new()).is_err());
@@ -670,11 +579,7 @@ fn a_shortcut_to_an_allowed_launcher_reaches_what_that_launcher_opens() {
     assert_eq!(reached(doc2), Reached::File(tool.into()));
     let own = t.path().join("own.desktop");
     launcher("own", &to(&own)).unwrap();
-    assert_eq!(
-        reached(own.clone()),
-        Reached::File(own.into()),
-        "one that names itself ends"
-    );
+    assert_eq!(reached(own.clone()), Reached::File(own.into()), "one that names itself ends");
 }
 
 #[test]
@@ -706,15 +611,9 @@ fn a_document_shortcut_names_its_file_in_every_form_xdg_open_takes() {
         ("xdg-open ./a:b.exe", "/d/a:b.exe"),
         (r"xdg-open /home/u/My\\ a.exe", "/home/u/My a.exe"),
         (r"xdg\\-open /home/u/\\a.exe", "/home/u/a.exe"),
-        (
-            r"/usr/bin/xdg-ope\\n file\\:///home/u/a.exe",
-            "/home/u/a.exe",
-        ),
+        (r"/usr/bin/xdg-ope\\n file\\:///home/u/a.exe", "/home/u/a.exe"),
         // Read line by line, as xdg-open does.
-        (
-            "xdg-open \"https://x\\nfile:///a.exe\"",
-            "/d/https:/x\nfile:/a.exe",
-        ),
+        ("xdg-open \"https://x\\nfile:///a.exe\"", "/d/https:/x\nfile:/a.exe"),
     ] {
         let doc = Document::from(PathBuf::from(path));
         assert_eq!(file(exec), Some(doc), "{exec}");
@@ -725,10 +624,7 @@ fn a_document_shortcut_names_its_file_in_every_form_xdg_open_takes() {
         ("file:///x/50%%23.html", "/x/50#.html", ""),
         ("/x/help.html#b", "/x/help.html#b", ""),
     ] {
-        let doc = Document {
-            file: path.into(),
-            part: part.into(),
-        };
+        let doc = Document { file: path.into(), part: part.into() };
         assert_eq!(file(&format!("xdg-open {exec}")), Some(doc), "{exec}");
     }
     for exec in [
@@ -767,18 +663,10 @@ fn an_xdg_open_counts_by_every_path_that_leads_to_the_systems_own() {
     let system = at("bin/xdg-open");
     let counts = |program: PathBuf| is_opener(&program, &[system.to_str().unwrap()]);
     assert!(counts("xdg-open".into()));
-    for path in [
-        "bin/xdg-open",
-        "sbin/xdg-open",
-        "local/xdg-open",
-        "home/../bin/xdg-open",
-    ] {
+    for path in ["bin/xdg-open", "sbin/xdg-open", "local/xdg-open", "home/../bin/xdg-open"] {
         assert!(counts(at(path)), "{path}");
     }
-    assert!(
-        !counts(at("home/xdg-open")),
-        "a program of that name elsewhere"
-    );
+    assert!(!counts(at("home/xdg-open")), "a program of that name elsewhere");
     assert!(!counts(at("gone/xdg-open")));
 }
 
@@ -788,23 +676,14 @@ fn an_address_keeps_its_part_for_a_program_that_takes_one_and_runs_nothing() {
         let text = format!("[Desktop Entry]\nType=Application\nName=x\nExec={exec}\n");
         parse_desktop_any(&text, &"x.desktop".parse().unwrap()).unwrap()
     };
-    let doc = Document {
-        file: "/x/a b.html".into(),
-        part: "#part".into(),
-    };
+    let doc = Document { file: "/x/a b.html".into(), part: "#part".into() };
     let open = |exec: &str, mime: &str| {
         let open = crate::props::open_document(&doc, Some(mime), &app(exec), "foot");
         open.unwrap().argv
     };
-    assert_eq!(
-        open("web %u", "text/html"),
-        ["web", "file:///x/a%20b.html#part"]
-    );
+    assert_eq!(open("web %u", "text/html"), ["web", "file:///x/a%20b.html#part"]);
     assert_eq!(open("web %f", "text/html"), ["web", "/x/a b.html"]);
-    assert_eq!(
-        open("wine %u", "application/x-msdownload"),
-        ["wine", "file:///x/a%20b.html"]
-    );
+    assert_eq!(open("wine %u", "application/x-msdownload"), ["wine", "file:///x/a%20b.html"]);
 }
 
 #[test]
@@ -880,19 +759,10 @@ fn icon_for_app_id_matches_id_then_wm_class() {
         icon_for_app_id(&entries, &AppId::new("ORG.MOZILLA.FIREFOX").unwrap()),
         Some("firefox")
     );
-    assert_eq!(
-        icon_for_app_id(&entries, &AppId::new("Code").unwrap()),
-        Some("vscode")
-    );
-    assert_eq!(
-        icon_for_app_id(&entries, &AppId::new("code").unwrap()),
-        Some("vscode")
-    );
+    assert_eq!(icon_for_app_id(&entries, &AppId::new("Code").unwrap()), Some("vscode"));
+    assert_eq!(icon_for_app_id(&entries, &AppId::new("code").unwrap()), Some("vscode"));
     assert_eq!(icon_for_app_id(&entries, &AppId::new("x").unwrap()), None);
-    assert_eq!(
-        icon_for_app_id(&entries, &AppId::new("nothing").unwrap()),
-        None
-    );
+    assert_eq!(icon_for_app_id(&entries, &AppId::new("nothing").unwrap()), None);
     assert_eq!(AppId::new(""), None);
 }
 
@@ -910,10 +780,7 @@ fn icon_for_app_id_prefers_the_id_match_over_a_class_match() {
         )
         .unwrap(),
     ];
-    assert_eq!(
-        icon_for_app_id(&entries, &AppId::new("code").unwrap()),
-        Some("vscode")
-    );
+    assert_eq!(icon_for_app_id(&entries, &AppId::new("code").unwrap()), Some("vscode"));
 }
 
 #[test]
@@ -923,11 +790,8 @@ fn scan_orders_and_overrides() {
     let sys = base.join("sys");
     std::fs::create_dir_all(&user).unwrap();
     std::fs::create_dir_all(&sys).unwrap();
-    std::fs::write(
-        sys.join("b.desktop"),
-        "[Desktop Entry]\nType=Application\nName=beta\nExec=b\n",
-    )
-    .unwrap();
+    std::fs::write(sys.join("b.desktop"), "[Desktop Entry]\nType=Application\nName=beta\nExec=b\n")
+        .unwrap();
     std::fs::write(
         sys.join("a.desktop"),
         "[Desktop Entry]\nType=Application\nName=Alpha\nExec=a-sys\n",
@@ -950,12 +814,7 @@ fn scan_orders_and_overrides() {
     .unwrap();
     std::fs::write(sys.join("notes.txt"), "ignored").unwrap();
     let list = scan(&[user.clone(), sys.clone()]);
-    assert_eq!(
-        list.iter()
-            .map(|e| e.exec_line.as_str())
-            .collect::<Vec<_>>(),
-        vec!["a-user", "b"]
-    );
+    assert_eq!(list.iter().map(|e| e.exec_line.as_str()).collect::<Vec<_>>(), vec!["a-user", "b"]);
     assert_eq!(list[0].name, "alpha");
     std::fs::remove_dir_all(&base).unwrap();
 }
@@ -977,10 +836,8 @@ fn a_nested_entry_takes_its_dash_joined_id_and_earlier_dirs_shadow_it() {
     write_entry(&user.join("x-y.desktop"), "top");
     write_entry(&user.join("x/y.desktop"), "nested");
     let ids = |list: Vec<AppEntry>| {
-        let mut v: Vec<(String, String)> = list
-            .into_iter()
-            .map(|e| (e.id.to_string(), e.exec_line))
-            .collect();
+        let mut v: Vec<(String, String)> =
+            list.into_iter().map(|e| (e.id.to_string(), e.exec_line)).collect();
         v.sort();
         v
     };
@@ -994,10 +851,7 @@ fn a_nested_entry_takes_its_dash_joined_id_and_earlier_dirs_shadow_it() {
     );
     let dirs = [user.clone(), sys.clone()];
     assert_eq!(
-        find_file_in(
-            &dirs,
-            &"wine-Programs-Test-Test App.desktop".parse().unwrap()
-        ),
+        find_file_in(&dirs, &"wine-Programs-Test-Test App.desktop".parse().unwrap()),
         Some(user.join("wine/Programs/Test/Test App.desktop"))
     );
     assert_eq!(
@@ -1008,10 +862,7 @@ fn a_nested_entry_takes_its_dash_joined_id_and_earlier_dirs_shadow_it() {
         find_file_in(&dirs, &"x-y.desktop".parse().unwrap()),
         Some(user.join("x-y.desktop"))
     );
-    assert_eq!(
-        find_file_in(&dirs, &"wine-Programs-Gone.desktop".parse().unwrap()),
-        None
-    );
+    assert_eq!(find_file_in(&dirs, &"wine-Programs-Gone.desktop".parse().unwrap()), None);
     let (apps, files) = scan_files(&dirs);
     assert_eq!(files.len(), apps.len());
     for a in &apps {
@@ -1036,10 +887,7 @@ fn a_scanned_entry_keeps_its_subtitle_and_comment() {
     assert_eq!(writer.subtitle.as_deref(), Some("Word Processor"));
     assert_eq!(writer.comment, "Write letters");
     let plain = &files[&"plain.desktop".parse().unwrap()];
-    assert_eq!(
-        (plain.subtitle.as_deref(), plain.comment.as_str()),
-        (None, "")
-    );
+    assert_eq!((plain.subtitle.as_deref(), plain.comment.as_str()), (None, ""));
 }
 
 #[test]
@@ -1060,16 +908,9 @@ fn a_linked_desktop_file_is_read_on_its_own_thread() {
         Some(false),
         "the link is read on its own and not polled"
     );
-    assert_eq!(
-        linked::listed(&apps),
-        None,
-        "its folder is not listed again"
-    );
+    assert_eq!(linked::listed(&apps), None, "its folder is not listed again");
     let vlc = &files[&"vlc.desktop".parse::<DesktopId>().unwrap()];
-    assert!(
-        !vlc.linked,
-        "a linked file in a plain folder is no folder below a link"
-    );
+    assert!(!vlc.linked, "a linked file in a plain folder is no folder below a link");
 }
 
 #[test]
@@ -1093,11 +934,7 @@ fn a_linked_desktop_file_that_hangs_holds_none_of_the_others() {
             })
             .collect()
     };
-    let shown = [
-        Some("a.desktop".to_string()),
-        None,
-        Some("b.desktop".to_string()),
-    ];
+    let shown = [Some("a.desktop".to_string()), None, Some("b.desktop".to_string())];
 
     assert_eq!(texts(linked_files(t.path(), links.to_vec(), read)), shown);
     let again = std::time::Instant::now();
@@ -1158,11 +995,7 @@ fn a_link_below_a_link_is_listed_on_its_own_and_shown_in_the_first_scan() {
     std::os::unix::fs::symlink(&store, apps.join("remote")).unwrap();
     std::os::unix::fs::symlink(&deep, store.join("inner")).unwrap();
     let inner = apps.join("remote/inner");
-    let ids = |list: Vec<AppEntry>| {
-        list.into_iter()
-            .map(|a| a.id.to_string())
-            .collect::<Vec<_>>()
-    };
+    let ids = |list: Vec<AppEntry>| list.into_iter().map(|a| a.id.to_string()).collect::<Vec<_>>();
 
     assert_eq!(
         ids(scan(std::slice::from_ref(&apps))),
@@ -1182,22 +1015,11 @@ fn a_mount_point_in_an_applications_dir_is_listed_on_its_own() {
     write_entry(&apps.join("drive/app.desktop"), "app");
     let real = std::fs::canonicalize(&apps).unwrap().join("drive");
     let mut reached = Vec::new();
-    let folders = walk_from(
-        &apps,
-        String::new(),
-        0,
-        &mut Seen::new(),
-        &mut reached,
-        Walking::Top,
-        &[real],
-    );
+    let folders =
+        walk_from(&apps, String::new(), 0, &mut Seen::new(), &mut reached, Walking::Top, &[real]);
     let drive = apps.join("drive");
     assert_eq!(reached, std::slice::from_ref(&drive));
-    assert_eq!(
-        linked::listed(&drive),
-        Some(true),
-        "listed on a thread and polled"
-    );
+    assert_eq!(linked::listed(&drive), Some(true), "listed on a thread and polled");
     let linked: Vec<_> = (folders.iter())
         .filter(|f| f.linked)
         .flat_map(|f| f.files.iter().map(|(id, _, _)| id.to_string()))
@@ -1221,10 +1043,7 @@ fn find_file_walks_only_the_folders_its_id_names_and_skips_a_hung_link() {
 
     assert_eq!(find("local.desktop"), Some(apps.join("local.desktop")));
     assert_eq!(find("missing.desktop"), None);
-    assert_eq!(
-        find("remote-app.desktop"),
-        Some(apps.join("remote/app.desktop"))
-    );
+    assert_eq!(find("remote-app.desktop"), Some(apps.join("remote/app.desktop")));
     assert_eq!(linked::listed(&apps.join("remote")), Some(true));
     assert_eq!(
         linked::listed(&apps.join("other")),
@@ -1234,15 +1053,8 @@ fn find_file_walks_only_the_folders_its_id_names_and_skips_a_hung_link() {
 
     hung_until(&OPEN, &apps.join("dead"));
     let started = std::time::Instant::now();
-    assert_eq!(
-        find("dead-app.desktop"),
-        None,
-        "nothing behind the hung link"
-    );
-    assert!(
-        started.elapsed() < reprisexdg::worker::WAIT / 2,
-        "the hung link is skipped at once"
-    );
+    assert_eq!(find("dead-app.desktop"), None, "nothing behind the hung link");
+    assert!(started.elapsed() < reprisexdg::worker::WAIT / 2, "the hung link is skipped at once");
     OPEN.store(true, Ordering::SeqCst);
 }
 
@@ -1321,17 +1133,7 @@ fn group_files_apps_by_first_matching_category() {
     ];
     let groups = group(&apps);
     let names: Vec<&str> = groups.iter().map(|g| g.name.as_str()).collect();
-    assert_eq!(
-        names,
-        [
-            "Accessories",
-            "Games",
-            "Internet",
-            "Programming",
-            "System Tools",
-            "Other"
-        ]
-    );
+    assert_eq!(names, ["Accessories", "Games", "Internet", "Programming", "System Tools", "Other"]);
     assert_eq!(groups[3].apps, [0], "Zed: the first category wins");
     assert_eq!(groups[5].apps, [3], "Mystery");
     assert!(group(&[]).is_empty());
@@ -1357,22 +1159,11 @@ fn reprise_s_own_paint_files_in_accessories_and_a_third_party_graphics_utility_a
         added_from: None,
     };
     let apps = [
-        app(
-            "Paint",
-            "reprise-paint.desktop",
-            &["Utility", "Graphics", "RasterGraphics"],
-        ),
+        app("Paint", "reprise-paint.desktop", &["Utility", "Graphics", "RasterGraphics"]),
         app("Krita", "krita.desktop", &["Graphics", "Utility"]),
     ];
     let groups = group(&apps);
-    let folder = |i: usize| {
-        groups
-            .iter()
-            .find(|g| g.apps.contains(&i))
-            .unwrap()
-            .name
-            .as_str()
-    };
+    let folder = |i: usize| groups.iter().find(|g| g.apps.contains(&i)).unwrap().name.as_str();
     assert_eq!(folder(0), "Accessories");
     assert_eq!(folder(1), "Graphics");
 }
@@ -1396,22 +1187,12 @@ fn entries_of_one_name_all_list_reprise_s_own_first_and_each_with_its_maker() {
     let stems: Vec<&str> = apps.iter().map(|a| a.id.stem()).collect();
     assert_eq!(
         stems,
-        [
-            "reprise-calc",
-            "org.gnome.Calculator",
-            "notes",
-            "a-paint",
-            "z-paint"
-        ],
+        ["reprise-calc", "org.gnome.Calculator", "notes", "a-paint", "z-paint"],
         "of a name Reprise's own first, then by id"
     );
     assert_eq!(one_per_name(&apps), [true, false, true, true, false]);
     let groups = group(&apps);
-    assert_eq!(
-        groups[0].apps,
-        [0, 1, 2, 3, 4],
-        "Accessories lists every entry"
-    );
+    assert_eq!(groups[0].apps, [0, 1, 2, 3, 4], "Accessories lists every entry");
     assert_eq!(
         groups[0].names,
         [
@@ -1447,9 +1228,8 @@ fn a_menu_tells_apart_a_name_its_folders_share() {
         },
     ];
     let groups = group(&apps);
-    let names: Vec<(&str, &[String])> = (groups.iter())
-        .map(|g| (g.name.as_str(), g.names.as_slice()))
-        .collect();
+    let names: Vec<(&str, &[String])> =
+        (groups.iter()).map(|g| (g.name.as_str(), g.names.as_slice())).collect();
     assert_eq!(
         names,
         [
@@ -1468,10 +1248,7 @@ fn run_finds_the_start_menus_pick_by_its_whole_name_without_case() {
         typed_entry("a-paint.desktop", "Paint", &[]),
         typed_entry("a-taskmgr.desktop", "task manager", &[]),
         typed_entry("reprise-taskmgr.desktop", "Task Manager", &[]),
-        AppEntry {
-            shown: false,
-            ..typed_entry("hidden.desktop", "Hidden", &[])
-        },
+        AppEntry { shown: false, ..typed_entry("hidden.desktop", "Hidden", &[]) },
     ];
     assert_eq!(named(&apps, "calculator"), Some(1), "Reprise's own first");
     assert_eq!(named(&apps, "PAINT"), Some(3), "then the lower id");
@@ -1503,28 +1280,20 @@ fn run_matches_a_translated_name_before_a_name_as_written() {
 }
 
 fn control_panel_stems(apps: &[AppEntry]) -> Vec<&str> {
-    (control_panel(apps).into_iter())
-        .map(|i| apps[i].id.stem())
-        .collect()
+    (control_panel(apps).into_iter()).map(|i| apps[i].id.stem()).collect()
 }
 
 #[test]
 fn control_panel_lists_reprise_s_program_for_a_job_and_leaves_out_another_s() {
     let apps = control_panel_apps();
     let stems = control_panel_stems(&apps);
-    for gone in [
-        "cups",
-        "org.example.Mixer",
-        "org.pulseaudio.pavucontrol",
-        "system-config-printer",
-    ] {
+    for gone in ["cups", "org.example.Mixer", "org.pulseaudio.pavucontrol", "system-config-printer"]
+    {
         assert!(!stems.contains(&gone), "{gone} is left out: {stems:?}");
     }
     assert!(stems.contains(&"reprise-printers") && stems.contains(&"reprise-volume"));
-    let no_volume: Vec<AppEntry> = (apps.iter())
-        .filter(|a| a.id.stem() != "reprise-volume")
-        .cloned()
-        .collect();
+    let no_volume: Vec<AppEntry> =
+        (apps.iter()).filter(|a| a.id.stem() != "reprise-volume").cloned().collect();
     let stems = control_panel_stems(&no_volume);
     assert!(
         stems.contains(&"org.example.Mixer") && stems.contains(&"org.pulseaudio.pavucontrol"),
@@ -1586,47 +1355,23 @@ fn control_panel_apps() -> Vec<AppEntry> {
         added_from: None,
     };
     vec![
-        app(
-            "Bluetooth Devices",
-            "reprise-bluetooth.desktop",
-            "Settings;HardwareSettings;",
-        ),
-        app(
-            "Device Manager",
-            "hp-toolbox.desktop",
-            "Settings;HardwareSettings;Printing;Scanning;",
-        ),
+        app("Bluetooth Devices", "reprise-bluetooth.desktop", "Settings;HardwareSettings;"),
+        app("Device Manager", "hp-toolbox.desktop", "Settings;HardwareSettings;Printing;Scanning;"),
         app("Displays", "a-displays.desktop", "Utility;"),
-        app(
-            "Displays",
-            "b-displays.desktop",
-            "Settings;DesktopSettings;",
-        ),
-        app(
-            "GPU Settings",
-            "nvidia-settings.desktop",
-            "Settings;HardwareSettings;",
-        ),
+        app("Displays", "b-displays.desktop", "Settings;DesktopSettings;"),
+        app("GPU Settings", "nvidia-settings.desktop", "Settings;HardwareSettings;"),
         app(
             "Manage Printing",
             "cups.desktop",
             "System;Settings;Printing;HardwareSettings;X-Red-Hat-Base;",
         ),
-        app(
-            "Mixer",
-            "org.example.Mixer.desktop",
-            "AudioVideo;Audio;Mixer;Qt;Settings;",
-        ),
+        app("Mixer", "org.example.Mixer.desktop", "AudioVideo;Audio;Mixer;Qt;Settings;"),
         app(
             "Print Settings",
             "system-config-printer.desktop",
             "System;Settings;HardwareSettings;Printing;GTK;",
         ),
-        app(
-            "Printers",
-            "reprise-printers.desktop",
-            "Settings;HardwareSettings;Printing;",
-        ),
+        app("Printers", "reprise-printers.desktop", "Settings;HardwareSettings;Printing;"),
         app(
             "Scope Panel",
             "scope-panel.desktop",
@@ -1637,20 +1382,13 @@ fn control_panel_apps() -> Vec<AppEntry> {
             "org.pulseaudio.pavucontrol.desktop",
             "AudioVideo;Audio;Mixer;GTK;Settings;X-XFCE-SettingsDialog;X-XFCE-HardwareSettings;",
         ),
-        app(
-            "Volume Control",
-            "reprise-volume.desktop",
-            "AudioVideo;Audio;Mixer;Settings;",
-        ),
+        app("Volume Control", "reprise-volume.desktop", "AudioVideo;Audio;Mixer;Settings;"),
     ]
 }
 
 #[test]
 fn mime_db_answers_per_table_in_order() {
-    let db = MimeDb::parse([
-        "50:text/x-mine:*.txt\n",
-        "50:text/plain:*.txt\n50:text/x-c:*.c:cs\n",
-    ]);
+    let db = MimeDb::parse(["50:text/x-mine:*.txt\n", "50:text/plain:*.txt\n50:text/x-c:*.c:cs\n"]);
     assert_eq!(db.mime_of_name("A.TXT").as_deref(), Some("text/x-mine"));
     assert_eq!(db.mime_of_name("main.c").as_deref(), Some("text/x-c"));
     assert_eq!(db.mime_of_name("MAIN.C"), None);
@@ -1663,12 +1401,7 @@ fn mime_description_is_memoised() {
     let db = MimeDb::empty();
     let first = db.description("application/x-reprise-no-such-type");
     assert_eq!(first, None);
-    assert!(
-        db.descriptions
-            .lock()
-            .unwrap()
-            .contains_key("application/x-reprise-no-such-type")
-    );
+    assert!(db.descriptions.lock().unwrap().contains_key("application/x-reprise-no-such-type"));
 }
 
 #[test]
@@ -1678,26 +1411,11 @@ fn mime_globs_pick_the_heaviest_longest_match() {
                  55:application/x-perl:*.pl\n50:text/x-c:*.c:cs\n\
                  50:text/x-makefile:makefile\n60:application/x-tar:*.tar.gz\n\
                  50:application/gzip:*.gz\n";
-    assert_eq!(
-        mime_from_globs(globs, "Notes.TXT").as_deref(),
-        Some("text/plain")
-    );
-    assert_eq!(
-        mime_from_globs(globs, "index.html").as_deref(),
-        Some("text/html")
-    );
-    assert_eq!(
-        mime_from_globs(globs, "README").as_deref(),
-        Some("text/x-readme")
-    );
-    assert_eq!(
-        mime_from_globs(globs, "a.tar.gz").as_deref(),
-        Some("application/x-tar")
-    );
-    assert_eq!(
-        mime_from_globs(globs, "main.c").as_deref(),
-        Some("text/x-c")
-    );
+    assert_eq!(mime_from_globs(globs, "Notes.TXT").as_deref(), Some("text/plain"));
+    assert_eq!(mime_from_globs(globs, "index.html").as_deref(), Some("text/html"));
+    assert_eq!(mime_from_globs(globs, "README").as_deref(), Some("text/x-readme"));
+    assert_eq!(mime_from_globs(globs, "a.tar.gz").as_deref(), Some("application/x-tar"));
+    assert_eq!(mime_from_globs(globs, "main.c").as_deref(), Some("text/x-c"));
     assert_eq!(mime_from_globs(globs, "MAIN.C"), None);
     assert_eq!(mime_from_globs(globs, "photo.jpg"), None);
 }
@@ -1732,19 +1450,13 @@ fn mime_folders_under_home_come_last_in_their_order() {
 fn mime_globs_match_dotless_suffixes_and_break_ties_by_line_order() {
     let globs = "50:application/x-trash:*~\n50:text/x-suffix:*a.b\n\
                  50:text/x-literal:a.b\n50:text/x-upper:*.C:cs\n";
-    assert_eq!(
-        mime_from_globs(globs, "notes.txt~").as_deref(),
-        Some("application/x-trash")
-    );
+    assert_eq!(mime_from_globs(globs, "notes.txt~").as_deref(), Some("application/x-trash"));
     assert_eq!(
         mime_from_globs(globs, "a.b").as_deref(),
         Some("text/x-suffix"),
         "equal weight and length: the earlier line"
     );
-    assert_eq!(
-        mime_from_globs(globs, "Main.C").as_deref(),
-        Some("text/x-upper")
-    );
+    assert_eq!(mime_from_globs(globs, "Main.C").as_deref(), Some("text/x-upper"));
 }
 
 #[test]
@@ -1784,10 +1496,7 @@ fn mime_globs_fold_mixed_case_patterns_and_prefer_longer_dotted_suffixes() {
         assert_eq!(db.mime_of_name(name).as_deref(), mime, "{name}");
     }
     let ext = db.extensions();
-    assert_eq!(
-        ext.get("application/x-compressed-tar").map(String::as_str),
-        Some(".tar.gz")
-    );
+    assert_eq!(ext.get("application/x-compressed-tar").map(String::as_str), Some(".tar.gz"));
     assert_eq!(ext.get("text/x-user").map(String::as_str), Some(".notes"));
 }
 
@@ -1800,11 +1509,7 @@ fn a_types_extension_is_its_heaviest_suffix() {
     assert_eq!(ext.get("text/plain").map(String::as_str), Some(".txt"));
     assert_eq!(ext.get("image/jpeg").map(String::as_str), Some(".jpg"));
     assert_eq!(ext.get("text/x-c").map(String::as_str), Some(".cc"));
-    assert_eq!(
-        ext.get("text/x-makefile"),
-        None,
-        "a literal name is no extension"
-    );
+    assert_eq!(ext.get("text/x-makefile"), None, "a literal name is no extension");
 }
 
 #[test]
@@ -1826,8 +1531,7 @@ fn mime_globs_parse_again_only_when_a_file_changes() {
     f.set_modified(stamp).unwrap();
     assert_eq!(mime(&mut globs).as_deref(), Some("text/plain"));
 
-    f.set_modified(stamp + std::time::Duration::from_secs(1))
-        .unwrap();
+    f.set_modified(stamp + std::time::Duration::from_secs(1)).unwrap();
     assert_eq!(mime(&mut globs).as_deref(), Some("text/x-other"));
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -1866,23 +1570,11 @@ fn open_with_lists_the_handlers_by_name_and_text_editors_for_text() {
         vec![1, 0]
     );
     assert_eq!(
-        open_with_in(
-            &apps,
-            &MimeTree::default(),
-            "text/plain",
-            None,
-            &no_removals
-        ),
+        open_with_in(&apps, &MimeTree::default(), "text/plain", None, &no_removals),
         vec![0]
     );
     assert_eq!(
-        open_with_in(
-            &apps,
-            &MimeTree::default(),
-            "inode/directory",
-            None,
-            &no_removals
-        ),
+        open_with_in(&apps, &MimeTree::default(), "inode/directory", None, &no_removals),
         vec![3]
     );
     assert!(open_with_in(&apps, &MimeTree::default(), "audio/ogg", None, &no_removals).is_empty());
@@ -1931,9 +1623,7 @@ fn open_with_lists_another_program_of_reprise_s_name_after_it() {
     ];
     let picks = open_with_in(&apps, &MimeTree::default(), "image/png", None, &no_removals);
     assert_eq!(picks, [2, 0, 1]);
-    let picks = open_with_in(&apps, &MimeTree::default(), "image/png", Some(0), &|_| {
-        false
-    });
+    let picks = open_with_in(&apps, &MimeTree::default(), "image/png", Some(0), &|_| false);
     assert_eq!(picks, [0, 2, 1], "the default first");
 }
 
@@ -1960,11 +1650,7 @@ fn a_program_sharing_its_name_with_any_listable_program_shows_its_maker() {
             "Paint (paint)",
         ]
     );
-    assert_eq!(
-        shown_names(&apps, &[0]),
-        ["Image Viewer (GNOME)"],
-        "tagged alone in a list"
-    );
+    assert_eq!(shown_names(&apps, &[0]), ["Image Viewer (GNOME)"], "tagged alone in a list");
     assert_eq!(shown_name(&apps, &apps[2]), "Image Viewer (Reprise)");
     assert_eq!(
         shown_names(&apps, &[6]),
@@ -1996,17 +1682,10 @@ fn a_maker_comes_from_the_id() {
     assert_eq!(maker("reprise-calc.desktop").as_deref(), Some("Reprise"));
     assert_eq!(maker("org.gnome.Papers.desktop").as_deref(), Some("GNOME"));
     assert_eq!(maker("org.kde.kcalc.desktop").as_deref(), Some("KDE"));
-    assert_eq!(
-        maker("com.obsproject.Studio.desktop").as_deref(),
-        Some("Obsproject")
-    );
+    assert_eq!(maker("com.obsproject.Studio.desktop").as_deref(), Some("Obsproject"));
     assert_eq!(maker("firefox_firefox.desktop"), None);
     assert_eq!(maker("python3.12.desktop"), None);
-    assert_eq!(
-        maker("io.github.someone.Tool.desktop"),
-        None,
-        "a code host makes nothing"
-    );
+    assert_eq!(maker("io.github.someone.Tool.desktop"), None, "a code host makes nothing");
     assert_eq!(maker("reprise-userapp-tool.desktop"), None);
     assert_eq!(maker("reprise-appimage-0a1b.desktop"), None);
 }
@@ -2028,10 +1707,7 @@ fn a_listed_nodisplay_program_is_tagged_only_against_the_programs_listed_with_it
     );
     assert_eq!(
         shown_names(&apps, &[0, 1]),
-        [
-            "Thunderbird Mail (thunderbird)",
-            "Thunderbird Mail (thunderbird_thunderbird)",
-        ]
+        ["Thunderbird Mail (thunderbird)", "Thunderbird Mail (thunderbird_thunderbird)",]
     );
 }
 
@@ -2041,36 +1717,21 @@ fn a_nodisplay_default_never_stands_in_for_a_twin_a_list_removes_for_the_type() 
     let mail = "x-scheme-handler/mailto";
     let mut apps = vec![
         typed_entry("thunderbird.desktop", "Thunderbird Mail", &[mail]),
-        typed_entry(
-            "thunderbird_thunderbird.desktop",
-            "Thunderbird Mail",
-            &[mail],
-        ),
-        typed_entry(
-            "org.mozilla.Thunderbird.desktop",
-            "Thunderbird Mail",
-            &[mail],
-        ),
+        typed_entry("thunderbird_thunderbird.desktop", "Thunderbird Mail", &[mail]),
+        typed_entry("org.mozilla.Thunderbird.desktop", "Thunderbird Mail", &[mail]),
     ];
     apps[0].shown = false;
     let lists = [crate::props::MimeList::parse(
         "[Removed Associations]\nx-scheme-handler/mailto=thunderbird_thunderbird.desktop;\n",
     )];
     let removed = |id: &DesktopId| crate::props::removed_in_lists(&lists, &tree, mail, id);
-    assert_eq!(
-        listed_as(&apps, &[1, 2], 0, &removed),
-        2,
-        "the other twin stands in"
-    );
+    assert_eq!(listed_as(&apps, &[1, 2], 0, &removed), 2, "the other twin stands in");
     assert_eq!(
         listed_as(&apps, &[1], 0, &removed),
         0,
         "with only the removed twin it keeps its row"
     );
-    assert_eq!(
-        chooser_groups_in(&apps, &tree, Some(mail), Some(0), &removed).2,
-        Some(2)
-    );
+    assert_eq!(chooser_groups_in(&apps, &tree, Some(mail), Some(0), &removed).2, Some(2));
 }
 
 #[test]
@@ -2086,21 +1747,11 @@ fn a_nodisplay_default_is_listed_as_its_shown_twin() {
     apps[0].shown = false;
     apps[3].shown = false;
     assert_eq!(listed_as(&apps, &[1, 2], 0, &no_removals), 1);
-    assert_eq!(
-        listed_as(&apps, &[2], 0, &no_removals),
-        0,
-        "no twin among the picks"
-    );
-    assert_eq!(
-        listed_as(&apps, &[0, 1], 1, &no_removals),
-        1,
-        "a shown program is itself"
-    );
+    assert_eq!(listed_as(&apps, &[2], 0, &no_removals), 0, "no twin among the picks");
+    assert_eq!(listed_as(&apps, &[0, 1], 1, &no_removals), 1, "a shown program is itself");
     let stand_in = StandIn::new(&apps, Some(0), Some(1)).expect("the twin stands in");
     assert_eq!(
-        stand_in
-            .picked("thunderbird_thunderbird.desktop")
-            .map(DesktopId::as_str),
+        stand_in.picked("thunderbird_thunderbird.desktop").map(DesktopId::as_str),
         Some("thunderbird.desktop")
     );
     assert_eq!(stand_in.picked("mutt.desktop"), None);
@@ -2121,11 +1772,7 @@ fn a_nodisplay_default_is_listed_as_its_shown_twin() {
         "one without a twin keeps its row"
     );
     apps[1].mime_types = vec![mail.into()];
-    apps.push(typed_entry(
-        "org.mozilla.Thunderbird.desktop",
-        "Thunderbird Mail",
-        &[mail],
-    ));
+    apps.push(typed_entry("org.mozilla.Thunderbird.desktop", "Thunderbird Mail", &[mail]));
     assert_eq!(
         open_with_in(&apps, &tree, mail, Some(0), &no_removals),
         [4, 2, 1],
@@ -2172,10 +1819,7 @@ fn recommended_programs_declare_the_type_or_an_alias_and_parent_types_lead_the_o
         "a default found through a parent type leads the others"
     );
     assert_eq!(groups("application/octet-stream", None).0, [4]);
-    assert_eq!(
-        open_with_in(&apps, &tree, "audio/mpeg", None, &no_removals),
-        [0]
-    );
+    assert_eq!(open_with_in(&apps, &tree, "audio/mpeg", None, &no_removals), [0]);
     assert_eq!(open_with_in(&apps, &tree, DOCX, None, &no_removals), [5]);
 }
 
@@ -2206,22 +1850,12 @@ fn a_twin_that_declares_the_type_stands_for_a_hidden_default_in_every_list() {
     let mut apps = vec![
         typed_entry("thunderbird.desktop", "Thunderbird Mail", &[mail]),
         typed_entry("org.mozilla.Thunderbird.desktop", "Thunderbird Mail", &[]),
-        typed_entry(
-            "thunderbird_thunderbird.desktop",
-            "Thunderbird Mail",
-            &[mail],
-        ),
+        typed_entry("thunderbird_thunderbird.desktop", "Thunderbird Mail", &[mail]),
         typed_entry("mutt.desktop", "Mutt", &[mail]),
     ];
     apps[0].shown = false;
-    assert_eq!(
-        chooser_groups_in(&apps, &tree, Some(mail), Some(0), &no_removals).2,
-        Some(2)
-    );
-    assert_eq!(
-        open_with_in(&apps, &tree, mail, Some(0), &no_removals),
-        [2, 3]
-    );
+    assert_eq!(chooser_groups_in(&apps, &tree, Some(mail), Some(0), &no_removals).2, Some(2));
+    assert_eq!(open_with_in(&apps, &tree, mail, Some(0), &no_removals), [2, 3]);
 }
 
 #[test]
@@ -2231,11 +1865,7 @@ fn the_submenu_leads_with_the_type_s_default() {
     let apps = vec![
         typed_entry("org.atheme.audacious.desktop", "Audacious", mp3),
         typed_entry("mpv.desktop", "mpv", mp3),
-        typed_entry(
-            "org.strawberrymusicplayer.strawberry.desktop",
-            "Strawberry",
-            mp3,
-        ),
+        typed_entry("org.strawberrymusicplayer.strawberry.desktop", "Strawberry", mp3),
         typed_entry("hex.desktop", "Hex Editor", &[]),
     ];
     let submenu = |default| open_with_in(&apps, &tree, "audio/mpeg", default, &no_removals);
@@ -2254,35 +1884,14 @@ fn programs_of_one_name_list_alike_in_the_submenu_and_the_chooser_whatever_the_i
     let mp3 = &["audio/mpeg"];
     let vlc = |id| typed_entry(id, "VLC media player", mp3);
     let orders = [
-        vec![
-            vlc("vlc_vlc.desktop"),
-            vlc("vlc.desktop"),
-            typed_entry("mpv.desktop", "mpv", mp3),
-        ],
-        vec![
-            typed_entry("mpv.desktop", "mpv", mp3),
-            vlc("vlc.desktop"),
-            vlc("vlc_vlc.desktop"),
-        ],
+        vec![vlc("vlc_vlc.desktop"), vlc("vlc.desktop"), typed_entry("mpv.desktop", "mpv", mp3)],
+        vec![typed_entry("mpv.desktop", "mpv", mp3), vlc("vlc.desktop"), vlc("vlc_vlc.desktop")],
     ];
     for apps in orders {
-        let ids = |picks: &[usize]| {
-            picks
-                .iter()
-                .map(|&i| apps[i].id.to_string())
-                .collect::<Vec<_>>()
-        };
+        let ids =
+            |picks: &[usize]| picks.iter().map(|&i| apps[i].id.to_string()).collect::<Vec<_>>();
         let want = ["mpv.desktop", "vlc.desktop", "vlc_vlc.desktop"];
-        assert_eq!(
-            ids(&open_with_in(
-                &apps,
-                &tree,
-                "audio/mpeg",
-                None,
-                &no_removals
-            )),
-            want
-        );
+        assert_eq!(ids(&open_with_in(&apps, &tree, "audio/mpeg", None, &no_removals)), want);
         let (recommended, ..) =
             chooser_groups_in(&apps, &tree, Some("audio/mpeg"), None, &no_removals);
         assert_eq!(ids(&recommended), want);
@@ -2307,18 +1916,10 @@ fn a_browsed_program_gets_an_unshown_entry_that_opens_its_file() {
         ["/opt/My Tools/view$1", "/home/u/a b.py"]
     );
     let text = std::fs::read_to_string(dir.join(e.id.as_str())).unwrap();
-    assert_eq!(
-        parse_desktop_any(&text, &e.id),
-        Some(e.clone()),
-        "the file says the same"
-    );
+    assert_eq!(parse_desktop_any(&text, &e.id), Some(e.clone()), "the file says the same");
     let again = program_entry_in(&dir, prog, Some("text/plain")).unwrap();
     assert_eq!(again.id, e.id, "the same program reuses its entry");
-    assert_eq!(
-        again.mime_types,
-        ["text/x-python", "text/plain"],
-        "and adds the new type"
-    );
+    assert_eq!(again.mime_types, ["text/x-python", "text/plain"], "and adds the new type");
     let text = std::fs::read_to_string(dir.join(e.id.as_str())).unwrap();
     assert_eq!(parse_desktop_any(&text, &e.id), Some(again.clone()));
     assert_eq!(
@@ -2327,15 +1928,10 @@ fn a_browsed_program_gets_an_unshown_entry_that_opens_its_file() {
         "a type it has is not added twice"
     );
     let other = program_entry_in(&dir, Path::new("/usr/bin/view$1"), None).unwrap();
-    assert_eq!(
-        other.id, "reprise-userapp-view_1-2.desktop",
-        "another program with the name"
-    );
+    assert_eq!(other.id, "reprise-userapp-view_1-2.desktop", "another program with the name");
     assert!(other.mime_types.is_empty());
     assert_eq!(
-        program_entry_in(&dir, Path::new("rel/view"), None)
-            .unwrap_err()
-            .kind(),
+        program_entry_in(&dir, Path::new("rel/view"), None).unwrap_err().kind(),
         std::io::ErrorKind::InvalidInput
     );
     std::fs::remove_dir_all(&dir).ok();
@@ -2355,24 +1951,9 @@ fn an_unshown_entry_is_left_out_of_the_lists_unless_it_is_the_default() {
         ..quiet.clone()
     };
     let apps = vec![loud, quiet.clone()];
+    assert_eq!(open_with_in(&apps, &MimeTree::default(), "text/plain", None, &no_removals), [0]);
     assert_eq!(
-        open_with_in(
-            &apps,
-            &MimeTree::default(),
-            "text/plain",
-            None,
-            &no_removals
-        ),
-        [0]
-    );
-    assert_eq!(
-        chooser_groups_in(
-            &apps,
-            &MimeTree::default(),
-            Some("text/plain"),
-            None,
-            &no_removals
-        ),
+        chooser_groups_in(&apps, &MimeTree::default(), Some("text/plain"), None, &no_removals),
         (vec![0], vec![], None)
     );
     assert_eq!(
@@ -2380,29 +1961,17 @@ fn an_unshown_entry_is_left_out_of_the_lists_unless_it_is_the_default() {
         (vec![], vec![0], None)
     );
     assert_eq!(
-        chooser_groups_in(
-            &apps,
-            &MimeTree::default(),
-            Some("text/plain"),
-            Some(1),
-            &no_removals
-        ),
+        chooser_groups_in(&apps, &MimeTree::default(), Some("text/plain"), Some(1), &no_removals),
         (vec![0, 1], vec![], Some(1)),
         "the default is listed however it is marked"
     );
     assert_eq!(
         group(&apps),
-        [Group {
-            name: "Accessories".into(),
-            apps: vec![0],
-            names: vec!["Loud".into()],
-        }]
+        [Group { name: "Accessories".into(), apps: vec![0], names: vec!["Loud".into()] }]
     );
     quiet.shown = true;
     assert_eq!(
-        open_with_in(&[quiet], &MimeTree::default(), "text/plain", None, &|_| {
-            false
-        }),
+        open_with_in(&[quiet], &MimeTree::default(), "text/plain", None, &|_| { false }),
         [0]
     );
 }
@@ -2424,39 +1993,15 @@ fn open_with_lists_a_browsed_program_for_its_types_only() {
     };
     assert!(browsed.is_browsed() && !quiet.is_browsed());
     let apps = vec![quiet, shown, browsed];
+    assert_eq!(open_with_in(&apps, &MimeTree::default(), "image/png", None, &no_removals), [1, 2]);
+    assert!(open_with_in(&apps, &MimeTree::default(), "image/jpeg", None, &no_removals).is_empty());
     assert_eq!(
-        open_with_in(&apps, &MimeTree::default(), "image/png", None, &no_removals),
-        [1, 2]
-    );
-    assert!(
-        open_with_in(
-            &apps,
-            &MimeTree::default(),
-            "image/jpeg",
-            None,
-            &no_removals
-        )
-        .is_empty()
-    );
-    assert_eq!(
-        chooser_groups_in(
-            &apps,
-            &MimeTree::default(),
-            Some("image/png"),
-            None,
-            &no_removals
-        ),
+        chooser_groups_in(&apps, &MimeTree::default(), Some("image/png"), None, &no_removals),
         (vec![1, 2], vec![], None),
         "the chooser recommends it for its type"
     );
     assert_eq!(
-        chooser_groups_in(
-            &apps,
-            &MimeTree::default(),
-            Some("image/jpeg"),
-            None,
-            &no_removals
-        ),
+        chooser_groups_in(&apps, &MimeTree::default(), Some("image/jpeg"), None, &no_removals),
         (vec![], vec![1], None),
         "and leaves it out for any other"
     );
@@ -2487,13 +2032,7 @@ fn chooser_groups_put_the_type_s_programs_and_default_first_and_the_rest_by_name
         e("ark", "ark.desktop", &[]),
     ];
     assert_eq!(
-        chooser_groups_in(
-            &apps,
-            &MimeTree::default(),
-            Some("text/plain"),
-            None,
-            &no_removals
-        ),
+        chooser_groups_in(&apps, &MimeTree::default(), Some("text/plain"), None, &no_removals),
         (vec![1], vec![2, 0], None)
     );
     assert_eq!(
@@ -2501,24 +2040,12 @@ fn chooser_groups_put_the_type_s_programs_and_default_first_and_the_rest_by_name
         (vec![], vec![2, 1, 0], None)
     );
     assert_eq!(
-        chooser_groups_in(
-            &apps,
-            &MimeTree::default(),
-            Some("text/plain"),
-            Some(0),
-            &no_removals
-        ),
+        chooser_groups_in(&apps, &MimeTree::default(), Some("text/plain"), Some(0), &no_removals),
         (vec![1, 0], vec![2], Some(0)),
         "the default is recommended even when it does not declare the type"
     );
     assert_eq!(
-        chooser_groups_in(
-            &apps,
-            &MimeTree::default(),
-            Some("text/plain"),
-            Some(1),
-            &no_removals
-        ),
+        chooser_groups_in(&apps, &MimeTree::default(), Some("text/plain"), Some(1), &no_removals),
         (vec![1], vec![2, 0], Some(1))
     );
 }
@@ -2530,10 +2057,7 @@ fn a_subtitle_is_the_generic_name_else_the_comment_never_the_name_again() {
         subtitle(&entry("Comment=Browse the web\nGenericName=Web Browser\n")).as_deref(),
         Some("Web Browser")
     );
-    assert_eq!(
-        subtitle(&entry("Comment=Browse the web\n")).as_deref(),
-        Some("Browse the web")
-    );
+    assert_eq!(subtitle(&entry("Comment=Browse the web\n")).as_deref(), Some("Browse the web"));
     assert_eq!(subtitle(&entry("GenericName=Firefox\n")), None);
     assert_eq!(subtitle(&entry("GenericName= \n")), None);
 }
@@ -2572,10 +2096,7 @@ fn a_field_code_inside_quotes_refuses_the_entry_and_runs_nothing() {
         r#"sh -c "tool --name %c""#,
     ] {
         let e = exec_entry(exec);
-        let refused = Err(ExecRefused {
-            name: "My Ed".into(),
-            why: Box::new(Refusal::Quoted),
-        });
+        let refused = Err(ExecRefused { name: "My Ed".into(), why: Box::new(Refusal::Quoted) });
         for path in hostile_names(t.path()) {
             assert_eq!(open_argv(&e, "foot", &path), refused, "{exec} on {path:?}");
         }
@@ -2588,11 +2109,7 @@ fn a_field_code_inside_quotes_refuses_the_entry_and_runs_nothing() {
 }
 
 fn refused_text() -> String {
-    ExecRefused {
-        name: "My Ed".into(),
-        why: Box::new(Refusal::Quoted),
-    }
-    .to_string()
+    ExecRefused { name: "My Ed".into(), why: Box::new(Refusal::Quoted) }.to_string()
 }
 
 #[test]
@@ -2613,10 +2130,7 @@ fn a_field_code_standing_alone_is_one_argument_the_shell_reads_as_data() {
                 path.clone().into()
             ]
         );
-        let out = std::process::Command::new(&argv[0])
-            .args(&argv[1..])
-            .output()
-            .unwrap();
+        let out = std::process::Command::new(&argv[0]).args(&argv[1..]).output().unwrap();
         assert_eq!(
             std::ffi::OsStr::from_bytes(&out.stdout),
             path.as_os_str(),
@@ -2624,27 +2138,16 @@ fn a_field_code_standing_alone_is_one_argument_the_shell_reads_as_data() {
         );
         let fish_argv = open_argv(&fish, "foot", &path).unwrap();
         assert_eq!(fish_argv.len(), 4);
-        assert_eq!(
-            fish_argv[3],
-            path.as_os_str(),
-            "fish gets the name as $argv[1]"
-        );
+        assert_eq!(fish_argv[3], path.as_os_str(), "fish gets the name as $argv[1]");
     }
-    assert!(
-        !t.path().join("pwned").exists(),
-        "no name ran as shell text"
-    );
+    assert!(!t.path().join("pwned").exists(), "no name ran as shell text");
 }
 
 #[test]
 fn a_quoted_program_a_literal_percent_and_escapes_keep_their_old_reading() {
     let path = Path::new("/home/u/a b.txt");
     assert_eq!(
-        open_argv(
-            &exec_entry(r#""/opt/my app/bin" "100%% \"done\"" --file=%f"#),
-            "foot",
-            path
-        ),
+        open_argv(&exec_entry(r#""/opt/my app/bin" "100%% \"done\"" --file=%f"#), "foot", path),
         Ok(vec![
             OsString::from("/opt/my app/bin"),
             "100% \"done\"".into(),
@@ -2663,10 +2166,8 @@ fn an_entry_shows_by_every_desktop_name_and_only_with_its_try_exec_program() {
     let on = |extra: &str, desktops: &[&str], installed: bool| {
         let text = format!("[Desktop Entry]\nType=Application\nName=x\nExec=x\n{extra}\n");
         let desktops: Vec<String> = desktops.iter().map(|d| d.to_string()).collect();
-        parse_desktop_on(&text, &"a.desktop".parse().unwrap(), &desktops, &[], |_| {
-            installed
-        })
-        .is_some()
+        parse_desktop_on(&text, &"a.desktop".parse().unwrap(), &desktops, &[], |_| installed)
+            .is_some()
     };
     let reprise = ["reprise"];
     assert!(!on("OnlyShowIn=GNOME;", &reprise, true));
@@ -2679,10 +2180,7 @@ fn an_entry_shows_by_every_desktop_name_and_only_with_its_try_exec_program() {
     );
     assert!(!on("NotShowIn=wlroots;", &["reprise", "wlroots"], true));
     assert!(on("TryExec=x", &reprise, true));
-    assert!(
-        !on("TryExec=gone", &reprise, false),
-        "a program uninstalled but for its entry"
-    );
+    assert!(!on("TryExec=gone", &reprise, false), "a program uninstalled but for its entry");
     assert!(on("TryExec=", &reprise, false), "an empty TryExec");
     let found = parse_desktop_any(
         "[Desktop Entry]\nType=Application\nName=x\nExec=x\nTryExec=/nonexistent/reprise-x\n",
@@ -2728,14 +2226,7 @@ Exec=mail -u
 
 fn mail_on(locale: &str) -> AppEntry {
     let locales = [locale.to_string()];
-    parse_desktop_on(
-        MAIL,
-        &"mail.desktop".parse().unwrap(),
-        &[],
-        &locales,
-        |_| true,
-    )
-    .unwrap()
+    parse_desktop_on(MAIL, &"mail.desktop".parse().unwrap(), &[], &locales, |_| true).unwrap()
 }
 
 #[test]
@@ -2757,11 +2248,7 @@ fn actions_follow_the_actions_key_and_need_a_name_and_a_command() {
         }
     );
     assert_eq!(e.actions[0].icon, None);
-    assert!(
-        mail_on_text("[Desktop Entry]\nType=Application\nName=M\nExec=m\n")
-            .actions
-            .is_empty()
-    );
+    assert!(mail_on_text("[Desktop Entry]\nType=Application\nName=M\nExec=m\n").actions.is_empty());
 }
 
 fn mail_on_text(text: &str) -> AppEntry {
@@ -2783,11 +2270,7 @@ fn a_repeated_exec_runs_its_last_line_in_the_entry_and_its_actions() {
 #[test]
 fn an_actions_name_is_the_most_specific_one_the_locale_has() {
     let names = |locale: &str| -> Vec<String> {
-        mail_on(locale)
-            .actions
-            .into_iter()
-            .map(|a| a.name)
-            .collect()
+        mail_on(locale).actions.into_iter().map(|a| a.name).collect()
     };
     assert_eq!(names("de_DE.UTF-8"), ["Verfassen", "Adressbuch"]);
     assert_eq!(names("de_AT.UTF-8@euro"), ["Write Message", "Adressen"]);
@@ -2795,12 +2278,7 @@ fn an_actions_name_is_the_most_specific_one_the_locale_has() {
     assert_eq!(names("C.UTF-8"), ["Write Message", "Address Book"]);
     assert_eq!(
         locale_keys("Name", "sr_RS@latin"),
-        [
-            "Name[sr_RS@latin]",
-            "Name[sr_RS]",
-            "Name[sr@latin]",
-            "Name[sr]",
-        ]
+        ["Name[sr_RS@latin]", "Name[sr_RS]", "Name[sr@latin]", "Name[sr]",]
     );
 }
 
@@ -2840,21 +2318,14 @@ fn a_localized_value_comes_from_the_first_ui_locale_that_has_one() {
         Some("Betrachter"),
         "a blank translation is none"
     );
-    assert_eq!(
-        viewer_in(&["it"]).as_deref(),
-        Some("Viewer"),
-        "the plain key without one"
-    );
+    assert_eq!(viewer_in(&["it"]).as_deref(), Some("Viewer"), "the plain key without one");
     assert_eq!(viewer_in(&[]).as_deref(), Some("Viewer"));
 }
 
 #[test]
 fn an_english_or_posix_locale_without_its_own_value_takes_the_plain_key() {
     assert_eq!(viewer_in(&["en_US", "de"]).as_deref(), Some("Viewer"));
-    assert_eq!(
-        viewer_in(&["en_GB.UTF-8", "de"]).as_deref(),
-        Some("Viewer (GB)")
-    );
+    assert_eq!(viewer_in(&["en_GB.UTF-8", "de"]).as_deref(), Some("Viewer (GB)"));
     assert_eq!(viewer_in(&["C.UTF-8"]).as_deref(), Some("Viewer"));
     assert_eq!(viewer_in(&["POSIX", "de"]).as_deref(), Some("Viewer"));
 }
@@ -2892,39 +2363,19 @@ const ATLAS: &str = "[Desktop Entry]\nType=Application\nName=Atlas\nName[de]=Wel
 fn an_entry_shows_its_translated_name_and_keeps_the_plain_one_for_search() {
     let id: DesktopId = "atlas.desktop".parse().unwrap();
     let de = parse_desktop_on(ATLAS, &id, &[], &locales(&["de_DE.UTF-8"]), |_| true).unwrap();
-    assert_eq!(
-        (de.name.as_str(), de.plain_name.as_deref()),
-        ("Weltatlas", Some("Atlas"))
-    );
-    assert_eq!(
-        de.search_names().collect::<Vec<_>>(),
-        ["Weltatlas", "Atlas"]
-    );
+    assert_eq!((de.name.as_str(), de.plain_name.as_deref()), ("Weltatlas", Some("Atlas")));
+    assert_eq!(de.search_names().collect::<Vec<_>>(), ["Weltatlas", "Atlas"]);
     let en = parse_desktop_on(ATLAS, &id, &[], &locales(&["en_US.UTF-8"]), |_| true).unwrap();
     assert_eq!((en.name.as_str(), en.plain_name), ("Atlas", None));
-    assert_eq!(
-        parse_desktop_in(ATLAS, &id, &locales(&["de"]))
-            .unwrap()
-            .name,
-        "Weltatlas"
-    );
+    assert_eq!(parse_desktop_in(ATLAS, &id, &locales(&["de"])).unwrap().name, "Weltatlas");
 }
 
 #[test]
 fn a_subtitle_is_in_the_ui_language() {
-    assert_eq!(
-        subtitle_in(ATLAS, &locales(&["de"])).as_deref(),
-        Some("Kartenansicht")
-    );
-    assert_eq!(
-        subtitle_in(ATLAS, &locales(&["C"])).as_deref(),
-        Some("Map Viewer")
-    );
+    assert_eq!(subtitle_in(ATLAS, &locales(&["de"])).as_deref(), Some("Kartenansicht"));
+    assert_eq!(subtitle_in(ATLAS, &locales(&["C"])).as_deref(), Some("Map Viewer"));
     let no_generic = ATLAS.replace("GenericName", "X-Generic");
-    assert_eq!(
-        subtitle_in(&no_generic, &locales(&["de"])).as_deref(),
-        Some("Karten")
-    );
+    assert_eq!(subtitle_in(&no_generic, &locales(&["de"])).as_deref(), Some("Karten"));
     let same = "[Desktop Entry]\nName=Atlas\nName[de]=Karten\nComment=Maps\nComment[de]=Karten\n";
     assert_eq!(
         subtitle_in(same, &locales(&["de"])),
@@ -2943,10 +2394,7 @@ fn a_subtitle_is_in_the_ui_language() {
 fn keywords_are_in_the_ui_language_then_as_written() {
     let text = "[Desktop Entry]\nName=Atlas\nKeywords=map;globe;\nKeywords[de]=Karte;globe;\n";
     let kv = desktop_entry_kv(text);
-    assert_eq!(
-        keywords_in(&kv, &locales(&["de"])),
-        ["Karte", "globe", "map"]
-    );
+    assert_eq!(keywords_in(&kv, &locales(&["de"])), ["Karte", "globe", "map"]);
     assert_eq!(keywords_in(&kv, &locales(&["C"])), ["map", "globe"]);
     let none = desktop_entry_kv("[Desktop Entry]\nName=Atlas\n");
     assert!(keywords_in(&none, &locales(&["de"])).is_empty());
@@ -2955,10 +2403,7 @@ fn keywords_are_in_the_ui_language_then_as_written() {
 #[test]
 fn generic_names_are_in_the_ui_language_then_as_written() {
     let kv = desktop_entry_kv(ATLAS);
-    assert_eq!(
-        generic_names_in(&kv, &locales(&["de"])),
-        ["Kartenansicht", "Map Viewer"]
-    );
+    assert_eq!(generic_names_in(&kv, &locales(&["de"])), ["Kartenansicht", "Map Viewer"]);
     assert_eq!(generic_names_in(&kv, &locales(&["C"])), ["Map Viewer"]);
     let none = desktop_entry_kv("[Desktop Entry]\nName=Atlas\nGenericName= \n");
     assert!(generic_names_in(&none, &locales(&["de"])).is_empty());
@@ -2976,10 +2421,7 @@ fn a_list_item_keeps_an_escaped_semicolon() {
 fn a_web_links_name_is_in_the_ui_language() {
     let text =
         "[Desktop Entry]\nType=Link\nName=News\nName[de]=Nachrichten\nURL=https://example.org\n";
-    assert_eq!(
-        parse_link_in(text, &locales(&["de"])).unwrap().name,
-        "Nachrichten"
-    );
+    assert_eq!(parse_link_in(text, &locales(&["de"])).unwrap().name, "Nachrichten");
     assert_eq!(parse_link_in(text, &[]).unwrap().name, "News");
 }
 
@@ -2988,15 +2430,7 @@ fn an_action_runs_its_own_command_with_the_entrys_field_codes_and_terminal() {
     let e = mail_on("");
     assert_eq!(
         action_argv(&e, &e.actions[0], "foot").unwrap(),
-        [
-            "mail",
-            "-compose",
-            "--icon-name",
-            "--icon",
-            "mail",
-            "--title",
-            "Mail"
-        ],
+        ["mail", "-compose", "--icon-name", "--icon", "mail", "--title", "Mail"],
         "%u takes no file; %i and %c name the entry"
     );
     let mut term = e.clone();
@@ -3005,27 +2439,18 @@ fn an_action_runs_its_own_command_with_the_entrys_field_codes_and_terminal() {
         unheld(action_argv(&term, &e.actions[1], "foot").unwrap()),
         ["foot", "-e", "mail", "-addressbook"]
     );
-    let quoted = DesktopAction {
-        exec_line: r#"mail "%u""#.into(),
-        ..e.actions[0].clone()
-    };
+    let quoted = DesktopAction { exec_line: r#"mail "%u""#.into(), ..e.actions[0].clone() };
     assert_eq!(
         action_argv(&e, &quoted, "foot"),
-        Err(ExecRefused {
-            name: "Write Message".into(),
-            why: Box::new(Refusal::Quoted),
-        })
+        Err(ExecRefused { name: "Write Message".into(), why: Box::new(Refusal::Quoted) })
     );
 }
 
 #[test]
 fn only_a_desktop_file_copied_out_of_the_applications_dirs_copies_a_program() {
     let t = tempfile::tempdir().unwrap();
-    let (user, system, folder) = (
-        t.path().join("user"),
-        t.path().join("system"),
-        t.path().join("docs"),
-    );
+    let (user, system, folder) =
+        (t.path().join("user"), t.path().join("system"), t.path().join("docs"));
     for d in [&user, &system.join("kde"), &folder] {
         std::fs::create_dir_all(d).unwrap();
     }
@@ -3033,56 +2458,30 @@ fn only_a_desktop_file_copied_out_of_the_applications_dirs_copies_a_program() {
     let menu = system.join("org.example.App.desktop");
     let nested = system.join("kde/org.example.App.desktop");
     let source = |src: &Path, dir: &Path| program_source(&dirs, src, dir);
-    let resolved = |p: &Path| {
-        p.parent()
-            .unwrap()
-            .canonicalize()
-            .unwrap()
-            .join(p.file_name().unwrap())
-    };
+    let resolved =
+        |p: &Path| p.parent().unwrap().canonicalize().unwrap().join(p.file_name().unwrap());
     assert_eq!(source(&menu, &folder), Some(resolved(&menu)));
     assert_eq!(source(&nested, &folder), Some(resolved(&nested)));
     assert_eq!(source(&menu, &user), None, "into the menu");
     assert_eq!(source(&menu, &system), None, "beside itself");
-    assert_eq!(
-        source(&system.join("notes.txt"), &folder),
-        None,
-        "not a .desktop file"
-    );
-    assert_eq!(
-        source(&folder.join("app.desktop"), &folder),
-        None,
-        "outside the menu"
-    );
+    assert_eq!(source(&system.join("notes.txt"), &folder), None, "not a .desktop file");
+    assert_eq!(source(&folder.join("app.desktop"), &folder), None, "outside the menu");
 }
 
 #[test]
 fn a_desktop_file_reached_through_dot_dot_or_a_link_out_of_the_menu_is_not_a_program() {
     let t = tempfile::tempdir().unwrap();
-    let (apps, outside, folder) = (
-        t.path().join("apps"),
-        t.path().join("dl"),
-        t.path().join("docs"),
-    );
+    let (apps, outside, folder) =
+        (t.path().join("apps"), t.path().join("dl"), t.path().join("docs"));
     for d in [&apps, &outside, &folder] {
         std::fs::create_dir(d).unwrap();
     }
     let dirs = [apps.clone()];
     let climbed = apps.join("../dl/evil.desktop");
-    assert_eq!(
-        program_source(&dirs, &climbed, &folder),
-        None,
-        "{}",
-        climbed.display()
-    );
+    assert_eq!(program_source(&dirs, &climbed, &folder), None, "{}", climbed.display());
     std::os::unix::fs::symlink(&outside, apps.join("out")).unwrap();
     let linked_out = apps.join("out/evil.desktop");
-    assert_eq!(
-        program_source(&dirs, &linked_out, &folder),
-        None,
-        "{}",
-        linked_out.display()
-    );
+    assert_eq!(program_source(&dirs, &linked_out, &folder), None, "{}", linked_out.display());
     let to_apps = t.path().join("menu-link");
     std::os::unix::fs::symlink(&apps, &to_apps).unwrap();
     let linked_in = to_apps.join("org.example.App.desktop");
@@ -3096,11 +2495,7 @@ fn a_desktop_file_reached_through_dot_dot_or_a_link_out_of_the_menu_is_not_a_pro
 #[test]
 fn a_link_repointed_after_the_check_copies_the_menus_file() {
     let t = tempfile::tempdir().unwrap();
-    let (apps, own, folder) = (
-        t.path().join("apps"),
-        t.path().join("own"),
-        t.path().join("docs"),
-    );
+    let (apps, own, folder) = (t.path().join("apps"), t.path().join("own"), t.path().join("docs"));
     for d in [&apps, &own, &folder] {
         std::fs::create_dir(d).unwrap();
     }
@@ -3110,24 +2505,13 @@ fn a_link_repointed_after_the_check_copies_the_menus_file() {
     let link = t.path().join("lnk");
     std::os::unix::fs::symlink(&apps, &link).unwrap();
 
-    let src = program_source(
-        std::slice::from_ref(&apps),
-        &link.join("app.desktop"),
-        &folder,
-    )
-    .expect("a program while the link points into the menu");
+    let src = program_source(std::slice::from_ref(&apps), &link.join("app.desktop"), &folder)
+        .expect("a program while the link points into the menu");
     std::fs::remove_file(&link).unwrap();
     std::os::unix::fs::symlink(&own, &link).unwrap();
-    let landed = crate::ops::put_in(
-        &src,
-        "app",
-        true,
-        &folder,
-        crate::ops::DropOp::Copy,
-        &[],
-        &|_| None,
-    )
-    .unwrap();
+    let landed =
+        crate::ops::put_in(&src, "app", true, &folder, crate::ops::DropOp::Copy, &[], &|_| None)
+            .unwrap();
 
     let text = std::fs::read_to_string(folder.join(landed)).unwrap();
     assert_eq!(text, FIREFOX, "expected the menu's file");
@@ -3154,10 +2538,7 @@ impl Flipping {
                 file.write_all_at(GOOD.as_bytes(), 0).unwrap();
             }
         });
-        Flipping {
-            stop,
-            thread: Some(thread),
-        }
+        Flipping { stop, thread: Some(thread) }
     }
 }
 
@@ -3205,22 +2586,12 @@ fn allow_launching_applies_to_a_program_entry_until_it_launches() {
     }
     assert!(asks(&put("plain.desktop", GOOD, 0o644)));
     let link = "[Desktop Entry]\nType=Link\nName=Site\nURL=https://example.org/\n";
-    assert_eq!(
-        launchable(&put("site.desktop", link, 0o755)),
-        Launchable::No,
-        "a web link"
-    );
+    assert_eq!(launchable(&put("site.desktop", link, 0o755)), Launchable::No, "a web link");
     assert_eq!(launchable(&put("notes.txt", GOOD, 0o755)), Launchable::No);
-    assert_eq!(
-        launchable(&t.path().join("missing.desktop")),
-        Launchable::No
-    );
+    assert_eq!(launchable(&t.path().join("missing.desktop")), Launchable::No);
     let missing =
         "[Desktop Entry]\nType=Application\nName=Gone\nExec=gone\nTryExec=/no/such/gone\n";
-    assert_eq!(
-        launchable(&put("gone.desktop", missing, 0o644)),
-        Launchable::Refused
-    );
+    assert_eq!(launchable(&put("gone.desktop", missing, 0o644)), Launchable::Refused);
     assert_eq!(
         launchable(&put("a\tb.desktop", GOOD, 0o644)),
         Launchable::Refused,
@@ -3289,11 +2660,7 @@ fn allow_shown_marks_only_the_bytes_the_box_showed() {
         }
         other => panic!("{other:?}"),
     }
-    assert_eq!(
-        mode(),
-        0o746,
-        "the owner's execute bit, the set-id bit dropped"
-    );
+    assert_eq!(mode(), 0o746, "the owner's execute bit, the set-id bit dropped");
     let meta = std::fs::metadata(&path).unwrap();
     assert!(
         matches!(shortcut_at(&path, &meta), Some(Shortcut::App(a)) if a.exec_line == "true"),
@@ -3330,10 +2697,7 @@ fn allow_written_marks_the_file_written_never_one_put_in_its_place() {
     file.write_all(GOOD.as_bytes()).unwrap();
     allow_written(&file, GOOD.as_bytes()).unwrap();
     let meta = std::fs::metadata(&path).unwrap();
-    assert!(
-        meta.permissions().mode() & 0o100 != 0,
-        "the owner's execute bit"
-    );
+    assert!(meta.permissions().mode() & 0o100 != 0, "the owner's execute bit");
     assert!(
         matches!(shortcut_at(&path, &meta), Some(Shortcut::App(a)) if a.exec_line == "true"),
         "a launcher of what was written"
@@ -3401,15 +2765,10 @@ fn a_program_dropped_as_a_launcher_written_over_as_it_lands_trusts_only_the_menu
                 }
             }
         });
-        let landed = crate::ops::put_in(
-            &src,
-            "app",
-            true,
-            &folder,
-            crate::ops::DropOp::Copy,
-            &[],
-            &|_| None,
-        );
+        let landed =
+            crate::ops::put_in(&src, "app", true, &folder, crate::ops::DropOp::Copy, &[], &|_| {
+                None
+            });
         stop.store(true, Ordering::Relaxed);
         flipper.join().unwrap();
         assert_eq!(landed.unwrap(), "app.desktop");
@@ -3426,10 +2785,7 @@ fn the_magnifier_entry_names_reprises_own_picture() {
     let text = std::fs::read_to_string(path).unwrap();
     let id = "reprise-magnifier.desktop".parse().unwrap();
     let app = parse_desktop_on(&text, &id, &["reprise".into()], &[], |_| true).unwrap();
-    assert_eq!(
-        app.icon.as_deref(),
-        Some(reprisekit::icontheme::MAGNIFIER_ICON)
-    );
+    assert_eq!(app.icon.as_deref(), Some(reprisekit::icontheme::MAGNIFIER_ICON));
 }
 
 #[test]
@@ -3448,10 +2804,7 @@ fn the_magnifier_and_screenshot_entries_file_under_accessories_on_reprise_only()
     assert_eq!(groups[0].name, "Accessories");
     assert_eq!(groups[0].apps.len(), 2, "both listed");
     for s in stems {
-        assert!(
-            entry(s, &["GNOME"]).is_none(),
-            "{s} stays off other desktops"
-        );
+        assert!(entry(s, &["GNOME"]).is_none(), "{s} stays off other desktops");
     }
 }
 
@@ -3473,11 +2826,7 @@ fn a_written_link_marks_the_file_it_wrote_never_one_put_in_its_place() {
     assert!(read_trusted(&dest).is_none(), "and carries no marker");
 
     let kept = write_link(dir, "Site", &text).unwrap();
-    assert_eq!(
-        kept,
-        dir.join("Site (2).desktop"),
-        "numbered past a taken name"
-    );
+    assert_eq!(kept, dir.join("Site (2).desktop"), "numbered past a taken name");
     if read_trusted(&kept).is_none() {
         eprintln!("SKIPPED: {} takes no user xattrs", dir.display());
         return;
@@ -3502,18 +2851,11 @@ fn a_snap_or_flatpak_twin_is_tagged_by_how_it_was_installed() {
     assert_eq!(deb.origin, None);
 
     let apps = vec![deb.clone(), snap.clone()];
-    assert_eq!(
-        shown_names(&apps, &[0, 1]),
-        ["VLC media player (vlc)", "VLC media player (Snap)"]
-    );
+    assert_eq!(shown_names(&apps, &[0, 1]), ["VLC media player (vlc)", "VLC media player (Snap)"]);
     let apps = vec![deb, snap.clone(), flatpak];
     assert_eq!(
         shown_names(&apps, &[0, 1, 2]),
-        [
-            "VLC media player (vlc)",
-            "VLC media player (Snap)",
-            "VLC media player (Flatpak)",
-        ],
+        ["VLC media player (vlc)", "VLC media player (Snap)", "VLC media player (Flatpak)",],
         "how it was installed, as one of them names no maker"
     );
     let mut fork = apps[2].clone();
@@ -3528,10 +2870,7 @@ fn a_snap_or_flatpak_twin_is_tagged_by_how_it_was_installed() {
     other.id = "vlc_vlc-beta.desktop".parse().unwrap();
     assert_eq!(
         shown_names(&[snap, other], &[0, 1]),
-        [
-            "VLC media player (vlc_vlc)",
-            "VLC media player (vlc_vlc-beta)"
-        ],
+        ["VLC media player (vlc_vlc)", "VLC media player (vlc_vlc-beta)"],
         "two Snaps of one name fall back to their ids"
     );
 }
@@ -3552,10 +2891,7 @@ fn an_appimage_twin_is_tagged_as_one_and_two_of_them_by_their_files() {
     );
     assert_eq!(
         shown_names(&[one, two], &[0, 1]),
-        [
-            "LocalSend (LocalSend 1.17.AppImage)",
-            "LocalSend (LocalSend-1.16.AppImage)"
-        ]
+        ["LocalSend (LocalSend 1.17.AppImage)", "LocalSend (LocalSend-1.16.AppImage)"]
     );
 }
 
@@ -3575,10 +2911,7 @@ fn a_tell_tags_every_name_of_the_entry_and_keeps_its_translations() {
 #[test]
 fn an_ending_no_type_claims_is_a_type_of_its_own_to_keep_a_program_under() {
     let of = |name: &str| ending_type(Path::new(name));
-    assert_eq!(
-        of("/d/Clip.SCAD").as_deref(),
-        Some("application/x-extension-scad")
-    );
+    assert_eq!(of("/d/Clip.SCAD").as_deref(), Some("application/x-extension-scad"));
     for odd in ["clip", ".scad", "a.b;c", "a.x=y", "a.b c"] {
         assert_eq!(of(odd), None, "{odd}");
     }
@@ -3586,11 +2919,7 @@ fn an_ending_no_type_claims_is_a_type_of_its_own_to_keep_a_program_under() {
     let apps = [parse_desktop(app, &"cad.desktop".parse().unwrap()).unwrap()];
     let list = "[Default Applications]\napplication/x-extension-scad=cad.desktop\n";
     let defaults = crate::props::Defaults::from_lists(vec![crate::props::MimeList::parse(list)]);
-    let opens = |name: &str| {
-        defaults
-            .opener(Path::new(name), None, &apps)
-            .map(|a| &a.name[..])
-    };
+    let opens = |name: &str| defaults.opener(Path::new(name), None, &apps).map(|a| &a.name[..]);
     assert_eq!(opens("/d/clip.scad"), Some("CAD"));
     assert_eq!(opens("/d/clip.stl"), None);
 }
@@ -3637,8 +2966,5 @@ fn an_appimage_picked_in_browse_is_kept_as_an_entry_that_asks() {
     let old = "[Desktop Entry]\nType=Application\nName=x\nExec=/d/x.AppImage %f\n";
     let id: DesktopId = "reprise-userapp-x.AppImage.desktop".parse().unwrap();
     let old = parse_desktop(old, &id).unwrap();
-    assert_eq!(
-        crate::appimage::of_entry(&old),
-        Some("/d/x.AppImage".into())
-    );
+    assert_eq!(crate::appimage::of_entry(&old), Some("/d/x.AppImage".into()));
 }

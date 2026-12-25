@@ -77,10 +77,7 @@ pub fn access_menu(
         }
         p => {
             let mut n = access::node(Role::Menu, rect);
-            if let Some(name) = p
-                .filter(|p| p.role() == Role::MenuItem)
-                .and_then(|p| p.label())
-            {
+            if let Some(name) = p.filter(|p| p.role() == Role::MenuItem).and_then(|p| p.label()) {
                 n.set_label(name.to_owned());
             }
             tree.push(parent, key, n)

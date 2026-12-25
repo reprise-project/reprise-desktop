@@ -129,11 +129,8 @@ impl Ffmpeg {
             avc444: false,
             no_views: None,
             target: None,
-            merge: matches!(
-                backend,
-                Backend::Vaapi { .. } | Backend::Nvenc | Backend::Software
-            )
-            .then(Merge::default),
+            merge: matches!(backend, Backend::Vaapi { .. } | Backend::Nvenc | Backend::Software)
+                .then(Merge::default),
             split: (true, 1),
             views_logged: false,
             open: None,
@@ -206,11 +203,7 @@ impl Ffmpeg {
                     true => Err(EncodeError("the aux encoder did not open".into())),
                     false => opened,
                 };
-                Some(AuxEncoder {
-                    encoder: opened.map_err(Failed::Merge)?,
-                    pts: 0,
-                    idr: false,
-                })
+                Some(AuxEncoder { encoder: opened.map_err(Failed::Merge)?, pts: 0, idr: false })
             }
             false => None,
         };
@@ -249,11 +242,7 @@ impl Ffmpeg {
         ctx.set_time_base((1, self.frame_rate as i32));
         ctx.set_frame_rate(Some((self.frame_rate as i32, 1)));
         // Our own IDR comes first: with AVC444 a picture is up to two frames.
-        ctx.set_gop(if avc444 {
-            2 * IDR_INTERVAL + 1
-        } else {
-            IDR_INTERVAL
-        });
+        ctx.set_gop(if avc444 { 2 * IDR_INTERVAL + 1 } else { IDR_INTERVAL });
         ctx.set_max_b_frames(0);
         ctx.set_colorspace(::ffmpeg::color::Space::BT709);
         ctx.set_color_range(colour::RANGE);
@@ -321,13 +310,7 @@ impl Ffmpeg {
             Input::Avc420(converter) => {
                 let (data, key) = next(converter.convert(frame)?, n == 0)?;
                 let since = if key { 0 } else { n };
-                (
-                    since,
-                    Encoded::Avc420 {
-                        data,
-                        regions: regions(since),
-                    },
-                )
+                (since, Encoded::Avc420 { data, regions: regions(since) })
             }
             Input::Avc444(views) => {
                 // The regions of the picture planned, which the auxiliary view is drawn for;
@@ -442,9 +425,7 @@ fn send(
                 data.extend_from_slice(packet.data().unwrap_or_default());
                 key |= packet.is_key();
             }
-            Err(::ffmpeg::Error::Other {
-                errno: libc::EAGAIN,
-            }) => break,
+            Err(::ffmpeg::Error::Other { errno: libc::EAGAIN }) => break,
             Err(e) => return Err(err(e)),
         }
     }
@@ -474,17 +455,12 @@ fn options(backend: Backend, quality: Quality, avc444: bool, merged: bool) -> Di
             ("zerolatency", "1"),
             ("forced-idr", "1"),
         ],
-        Backend::Vulkan => &[
-            ("async_depth", "1"),
-            ("tune", "ull"),
-            ("content", "desktop"),
-            ("units", "0"),
-        ],
-        Backend::Software => &[
-            ("preset", x264_preset),
-            ("tune", "zerolatency"),
-            ("forced-idr", "1"),
-        ],
+        Backend::Vulkan => {
+            &[("async_depth", "1"), ("tune", "ull"), ("content", "desktop"), ("units", "0")]
+        }
+        Backend::Software => {
+            &[("preset", x264_preset), ("tune", "zerolatency"), ("forced-idr", "1")]
+        }
     };
     for (k, v) in pairs {
         o.set(k, v);
@@ -586,9 +562,7 @@ impl Ffmpeg {
             let main = merge.main(&main).map_err(merge_failed)?;
             let sent = send(&mut aux.encoder, split.aux, true, &mut aux.pts, codec);
             aux.idr = false;
-            let aux = merge
-                .aux(&sent.map_err(Failed::Merge)?.0)
-                .map_err(merge_failed)?;
+            let aux = merge.aux(&sent.map_err(Failed::Merge)?.0).map_err(merge_failed)?;
             Ok(Encoded::Avc444 {
                 main,
                 aux: Some(aux),
@@ -657,12 +631,7 @@ fn scaled(damage: &[Rect], size: (u32, u32), target: (u32, u32)) -> Vec<Rect> {
         .filter_map(|r| {
             let (x, right) = span(r.x, r.width, size.0, target.0);
             let (y, bottom) = span(r.y, r.height, size.1, target.1);
-            (x < right && y < bottom).then(|| Rect {
-                x,
-                y,
-                width: right - x,
-                height: bottom - y,
-            })
+            (x < right && y < bottom).then(|| Rect { x, y, width: right - x, height: bottom - y })
         })
         .collect()
 }
@@ -706,13 +675,7 @@ pub(crate) mod tests {
 
     fn x264() -> Ffmpeg {
         silence();
-        Ffmpeg::new(
-            Backend::Software,
-            Path::new(RENDER_NODE),
-            60,
-            Quality::Balanced,
-        )
-        .unwrap()
+        Ffmpeg::new(Backend::Software, Path::new(RENDER_NODE), 60, Quality::Balanced).unwrap()
     }
 
     /// The pixel at (`x`, `y`) of picture `t`: smooth ramps and a square that moves.
@@ -733,11 +696,7 @@ pub(crate) mod tests {
                 [b, g, r, 0]
             })
             .collect::<Vec<u8>>();
-        let buffer = FrameBuffer::Shm {
-            data: data.into(),
-            fourcc: XRGB8888,
-            stride: w * 4,
-        };
+        let buffer = FrameBuffer::Shm { data: data.into(), fourcc: XRGB8888, stride: w * 4 };
         let mut frame = Frame::unleased(buffer, size);
         frame.damage = damage;
         frame
@@ -773,9 +732,7 @@ pub(crate) mod tests {
         fn decode(&mut self, data: &[u8]) -> frame::Video {
             self.0.send_packet(&::ffmpeg::Packet::copy(data)).unwrap();
             let mut out = frame::Video::empty();
-            self.0
-                .receive_frame(&mut out)
-                .expect("each access unit decodes at once");
+            self.0.receive_frame(&mut out).expect("each access unit decodes at once");
             out
         }
     }
@@ -850,9 +807,7 @@ pub(crate) mod tests {
 
     /// The `level_idc` of the first sequence parameter set in Annex B `data`.
     fn level_idc(data: &[u8]) -> Option<u8> {
-        let sps = data
-            .windows(4)
-            .position(|w| w[..3] == [0, 0, 1] && w[3] & 0x1f == 7)?;
+        let sps = data.windows(4).position(|w| w[..3] == [0, 0, 1] && w[3] & 0x1f == 7)?;
         data.get(sps + 6).copied()
     }
 
@@ -861,13 +816,9 @@ pub(crate) mod tests {
         silence();
         let size = (1920, 1080);
         for (rate, level) in [(60, 42), (144, 52)] {
-            let mut encoder = Ffmpeg::new(
-                Backend::Software,
-                Path::new(RENDER_NODE),
-                rate,
-                Quality::Balanced,
-            )
-            .unwrap();
+            let mut encoder =
+                Ffmpeg::new(Backend::Software, Path::new(RENDER_NODE), rate, Quality::Balanced)
+                    .unwrap();
             let damage = vec![Rect::full(size)];
             let (data, _) = avc(encoder.encode(&frame(size, 0, damage), true).unwrap());
             assert_eq!(level_idc(&data), Some(level), "{rate} frames a second");
@@ -883,34 +834,16 @@ pub(crate) mod tests {
     fn x264_searches_wide_motion_on_merged_views_only() {
         let qp = Quality::Balanced.qp().to_string();
         let pairs = |p: &[(&str, &str)]| -> Vec<(String, String)> {
-            [("qp", qp.as_str())]
-                .iter()
-                .chain(p)
-                .map(|&(k, v)| (k.into(), v.into()))
-                .collect()
+            [("qp", qp.as_str())].iter().chain(p).map(|&(k, v)| (k.into(), v.into())).collect()
         };
-        let base = [
-            ("preset", "superfast"),
-            ("tune", "zerolatency"),
-            ("forced-idr", "1"),
-        ];
+        let base = [("preset", "superfast"), ("tune", "zerolatency"), ("forced-idr", "1")];
         let single = [base.as_slice(), &[("sc_threshold", "0")]].concat();
-        let merged = [
-            single.as_slice(),
-            &[("weightp", "none"), ("x264-params", "me=umh:merange=64")],
-        ]
-        .concat();
+        let merged =
+            [single.as_slice(), &[("weightp", "none"), ("x264-params", "me=umh:merange=64")]]
+                .concat();
         assert_eq!(x264_options(false, false), pairs(&base), "AVC420");
-        assert_eq!(
-            x264_options(true, false),
-            pairs(&single),
-            "one-encoder AVC444"
-        );
-        assert_eq!(
-            x264_options(true, true),
-            pairs(&merged),
-            "merged AVC444 views"
-        );
+        assert_eq!(x264_options(true, false), pairs(&single), "one-encoder AVC444");
+        assert_eq!(x264_options(true, true), pairs(&merged), "merged AVC444 views");
     }
 
     #[test]
@@ -919,19 +852,10 @@ pub(crate) mod tests {
         let mut decoder = Decoder::new();
         let size = (65, 35);
         let (data, regions) = avc(encoder.encode(&frame(size, 0, vec![]), true).unwrap());
-        assert_eq!(
-            regions,
-            vec![Rect::full((64, 34))],
-            "the IDR updates the even size below"
-        );
+        assert_eq!(regions, vec![Rect::full((64, 34))], "the IDR updates the even size below");
         let picture = decoder.decode(&data);
         assert_eq!((picture.width(), picture.height()), (64, 34));
-        let last_column = Rect {
-            x: 64,
-            y: 0,
-            width: 1,
-            height: 35,
-        };
+        let last_column = Rect { x: 64, y: 0, width: 1, height: 35 };
         assert!(
             matches!(
                 encoder.encode(&frame(size, 1, vec![last_column]), false),
@@ -939,21 +863,11 @@ pub(crate) mod tests {
             ),
             "damage only outside the coded picture codes nothing"
         );
-        let edge = Rect {
-            x: 60,
-            y: 30,
-            width: 5,
-            height: 5,
-        };
+        let edge = Rect { x: 60, y: 30, width: 5, height: 5 };
         let (_, regions) = avc(encoder.encode(&frame(size, 2, vec![edge]), false).unwrap());
         assert_eq!(
             regions,
-            vec![Rect {
-                x: 60,
-                y: 30,
-                width: 4,
-                height: 4
-            }],
+            vec![Rect { x: 60, y: 30, width: 4, height: 4 }],
             "damage is clipped to the coded picture"
         );
     }
@@ -985,36 +899,20 @@ pub(crate) mod tests {
             })
             .fold(0.0, f64::max);
         let mix = |base: f64, light: f64| (base + (light - base) * curve * 0.7) as u8;
-        (
-            mix(60.0 + fx / 3.0, 235.0),
-            mix(40.0 + fy / 2.0, 235.0),
-            mix(170.0 - fx / 4.0, 240.0),
-        )
+        (mix(60.0 + fx / 3.0, 235.0), mix(40.0 + fy / 2.0, 235.0), mix(170.0 - fx / 4.0, 240.0))
     }
 
     #[test]
     fn a_dragged_windows_old_edges_leave_no_streaks_on_the_client() {
         silence();
-        let mut encoder = Ffmpeg::new(
-            Backend::Software,
-            Path::new(RENDER_NODE),
-            60,
-            Quality::Speed,
-        )
-        .unwrap();
+        let mut encoder =
+            Ffmpeg::new(Backend::Software, Path::new(RENDER_NODE), 60, Quality::Speed).unwrap();
         let mut decoder = Decoder::new();
         let at = |dx: u32| (8 + dx, 8 + dx / 3);
-        let window = |dx: u32| Rect {
-            x: at(dx).0,
-            y: at(dx).1,
-            width: DRAGGED.0,
-            height: DRAGGED.1,
-        };
+        let window =
+            |dx: u32| Rect { x: at(dx).0, y: at(dx).1, width: DRAGGED.0, height: DRAGGED.1 };
         let size = (320, 192);
-        let path: Vec<u32> = (0..=192)
-            .step_by(16)
-            .chain((0..=192).rev().step_by(16))
-            .collect();
+        let path: Vec<u32> = (0..=192).step_by(16).chain((0..=192).rev().step_by(16)).collect();
         let mut client = vec![[0u8; 3]; (size.0 * size.1) as usize];
         let mut decoded = None;
         let mut before = path[0];
@@ -1043,20 +941,12 @@ pub(crate) mod tests {
         let last = at(*path.last().unwrap());
         let off = |p: [u8; 3], x: u32, y: u32| {
             let (r, g, b) = dragged_desktop(x, y, last);
-            [r, g, b]
-                .iter()
-                .zip(p)
-                .map(|(&s, v)| s.abs_diff(v))
-                .max()
-                .unwrap()
+            [r, g, b].iter().zip(p).map(|(&s, v)| s.abs_diff(v)).max().unwrap()
         };
         let pixels = || (0..size.1).flat_map(|y| (0..size.0).map(move |x| (x, y)));
-        let client_off = pixels()
-            .filter(|&(x, y)| off(client[(y * size.0 + x) as usize], x, y) > 16)
-            .count();
-        let decoded_off = pixels()
-            .filter(|&(x, y)| off(shown(x, y), x, y) > 16)
-            .count();
+        let client_off =
+            pixels().filter(|&(x, y)| off(client[(y * size.0 + x) as usize], x, y) > 16).count();
+        let decoded_off = pixels().filter(|&(x, y)| off(shown(x, y), x, y) > 16).count();
         assert!(
             client_off <= decoded_off,
             "the client, which copies only the regions, is as close to the screen as the last \
@@ -1069,12 +959,7 @@ pub(crate) mod tests {
         let mut encoder = x264();
         let mut decoder = Decoder::new();
         let size = (64, 32);
-        let corner = Rect {
-            x: 0,
-            y: 0,
-            width: 16,
-            height: 16,
-        };
+        let corner = Rect { x: 0, y: 0, width: 16, height: 16 };
         let mut frames = Vec::new();
         for t in 0..5 {
             if t == 2 {
@@ -1084,11 +969,7 @@ pub(crate) mod tests {
             let (data, regions) = avc(encoder.encode(&frame(size, t, damage), t == 0).unwrap());
             let picture = decoder.decode(&data);
             let key = picture.kind() == ::ffmpeg::picture::Type::I;
-            frames.push((
-                key,
-                regions == [Rect::full(size)],
-                (!key).then(|| qp(&picture)),
-            ));
+            frames.push((key, regions == [Rect::full(size)], (!key).then(|| qp(&picture))));
         }
         assert_eq!(
             frames,
@@ -1118,11 +999,7 @@ pub(crate) mod tests {
             })
             .collect();
         let planes = avc444::Planes444::from_rgb(&data, w as usize * 4, size, XRGB8888);
-        let buffer = FrameBuffer::Shm {
-            data: data.into(),
-            fourcc: XRGB8888,
-            stride: w * 4,
-        };
+        let buffer = FrameBuffer::Shm { data: data.into(), fourcc: XRGB8888, stride: w * 4 };
         let mut frame = Frame::unleased(buffer, size);
         frame.damage = vec![Rect::full(size)];
         (frame, planes)
@@ -1130,9 +1007,7 @@ pub(crate) mod tests {
 
     fn views(encoded: Encoded) -> (Vec<u8>, Option<Vec<u8>>, Vec<Rect>) {
         match encoded {
-            Encoded::Avc444 {
-                main, aux, regions, ..
-            } => (main, aux, regions),
+            Encoded::Avc444 { main, aux, regions, .. } => (main, aux, regions),
             _ => panic!("AVC444 views"),
         }
     }
@@ -1146,10 +1021,7 @@ pub(crate) mod tests {
                 .copied()
                 .collect()
         };
-        let (u, v) = (
-            rows(1, width / 2, height / 2),
-            rows(2, width / 2, height / 2),
-        );
+        let (u, v) = (rows(1, width / 2, height / 2), rows(2, width / 2, height / 2));
         avc444::Nv12 {
             y: rows(0, width, height),
             uv: u.iter().zip(&v).flat_map(|(&u, &v)| [u, v]).collect(),
@@ -1161,21 +1033,11 @@ pub(crate) mod tests {
     /// The colour a client shows from `main` alone, each 2x2 block one chroma sample.
     fn main_only(main: &avc444::Nv12, (width, height): (u32, u32)) -> avc444::Planes444 {
         let at = |x: u32, y: u32, i: u32| main.uv[(y / 2 * main.width + x / 2 * 2 + i) as usize];
-        let plane = |i| {
-            (0..height)
-                .flat_map(|y| (0..width).map(move |x| at(x, y, i)))
-                .collect()
-        };
+        let plane = |i| (0..height).flat_map(|y| (0..width).map(move |x| at(x, y, i))).collect();
         let luma = (0..height)
             .flat_map(|y| &main.y[(y * main.width) as usize..][..width as usize])
             .copied();
-        avc444::Planes444 {
-            y: luma.collect(),
-            u: plane(0),
-            v: plane(1),
-            width,
-            height,
-        }
+        avc444::Planes444 { y: luma.collect(), u: plane(0), v: plane(1), width, height }
     }
 
     fn chroma_psnr(a: &avc444::Planes444, b: &avc444::Planes444) -> f64 {
@@ -1219,13 +1081,8 @@ pub(crate) mod tests {
             encoder.set_quality(quality);
             encoder.set_avc444(true);
             let mut decoder = Decoder::new();
-            let Encoded::Avc444 {
-                main,
-                aux,
-                regions,
-                layout,
-                ..
-            } = encoder.encode(&frame, true).unwrap()
+            let Encoded::Avc444 { main, aux, regions, layout, .. } =
+                encoder.encode(&frame, true).unwrap()
             else {
                 panic!("AVC444 views");
             };
@@ -1246,25 +1103,16 @@ pub(crate) mod tests {
             psnrs.push(full);
 
             let columns_at = |x: u32| (20..52).filter(|y| !rows.contains(y)).map(move |y| (x, y));
-            let rows_at = |y: u32| {
-                (50..110)
-                    .filter(|x| !columns.contains(x))
-                    .map(move |x| (x, y))
-            };
+            let rows_at = |y: u32| (50..110).filter(|x| !columns.contains(x)).map(move |x| (x, y));
             let lines: Vec<Vec<(u32, u32)>> = (columns.iter().map(|&x| columns_at(x).collect()))
                 .chain(rows.iter().map(|&y| rows_at(y).collect()))
                 .collect();
             let all: Vec<(u32, u32)> = lines.concat();
             let error = colour_error(&back, &src, &all);
-            assert!(
-                error < 8.0,
-                "the lines' colour is off by {error:.1} on average"
-            );
+            assert!(error < 8.0, "the lines' colour is off by {error:.1} on average");
             for (i, pixels) in lines.iter().enumerate() {
-                let (full, half) = (
-                    colour_error(&back, &src, pixels),
-                    colour_error(&only_main, &src, pixels),
-                );
+                let (full, half) =
+                    (colour_error(&back, &src, pixels), colour_error(&only_main, &src, pixels));
                 assert!(
                     full < half / 2.0,
                     "line {i} is off by {full:.1}, {half:.1} from the main view alone"
@@ -1286,12 +1134,7 @@ pub(crate) mod tests {
         let coloured_column =
             |x: u32| move |cx: u32, _| if cx == x { (255, 0, 64) } else { grey(cx) };
         let (first, _) = picture(size, coloured_column(5));
-        let rect = |x, y, width, height| Rect {
-            x,
-            y,
-            width,
-            height,
-        };
+        let rect = |x, y, width, height| Rect { x, y, width, height };
         type Paint = Box<dyn Fn(u32, u32) -> (u8, u8, u8)>;
         let steps: [(&str, Paint, Rect, bool); 3] = [
             (
@@ -1326,10 +1169,7 @@ pub(crate) mod tests {
             ),
         ];
         let (main, aux, _) = views(encoder.encode(&first, true).unwrap());
-        assert!(
-            aux.is_some(),
-            "the coloured column needs the auxiliary view"
-        );
+        assert!(aux.is_some(), "the coloured column needs the auxiliary view");
         decoder.decode(&main);
         decoder.decode(&aux.unwrap());
         let mut before: Option<(Paint, Vec<Rect>)> = None;
@@ -1339,10 +1179,7 @@ pub(crate) mod tests {
                 still.damage.clear();
                 for _ in 0..CARRIED {
                     let (main, aux, again) = views(encoder.encode(&still, false).unwrap());
-                    assert_eq!(
-                        again, regions,
-                        "the pictures after a change send its regions"
-                    );
+                    assert_eq!(again, regions, "the pictures after a change send its regions");
                     decoder.decode(&main);
                     if let Some(aux) = aux {
                         decoder.decode(&aux);
@@ -1354,11 +1191,7 @@ pub(crate) mod tests {
             let (main, aux, regions) = views(encoder.encode(&frame, false).unwrap());
             assert_eq!(aux.is_some(), needs_aux, "{what}");
             assert_eq!(regions.len(), 1, "{what}");
-            assert_eq!(
-                regions[0].x % 16 + regions[0].y % 16,
-                0,
-                "{what}: whole macroblocks"
-            );
+            assert_eq!(regions[0].x % 16 + regions[0].y % 16, 0, "{what}: whole macroblocks");
             let picture = decoder.decode(&main);
             assert_ne!(picture.kind(), ::ffmpeg::picture::Type::I, "{what}");
             if let Some(aux) = aux {
@@ -1386,18 +1219,8 @@ pub(crate) mod tests {
             (false, false) => (128, 128, 128),
         });
         next.damage = vec![
-            Rect {
-                x: 0,
-                y: 0,
-                width: 16,
-                height: 16,
-            },
-            Rect {
-                x: 80,
-                y: 32,
-                width: 16,
-                height: 16,
-            },
+            Rect { x: 0, y: 0, width: 16, height: 16 },
+            Rect { x: 80, y: 32, width: 16, height: 16 },
         ];
         let (_, aux, regions) = views(encoder.encode(&next, false).unwrap());
         assert_eq!(regions.len(), 2);
@@ -1413,23 +1236,13 @@ pub(crate) mod tests {
         let mut encoder = x264();
         encoder.set_quality(Quality::Speed);
         let size = (64, 32);
-        let corner = Rect {
-            x: 0,
-            y: 0,
-            width: 16,
-            height: 16,
-        };
+        let corner = Rect { x: 0, y: 0, width: 16, height: 16 };
         avc(encoder.encode(&frame(size, 0, vec![]), true).unwrap());
-        avc(encoder
-            .encode(&frame(size, 1, vec![corner]), false)
-            .unwrap());
+        avc(encoder.encode(&frame(size, 1, vec![corner]), false).unwrap());
         encoder.set_quality(Quality::Balanced);
         encoder.set_avc444(true);
-        let (main, _, regions) = views(
-            encoder
-                .encode(&frame(size, 2, vec![corner]), false)
-                .unwrap(),
-        );
+        let (main, _, regions) =
+            views(encoder.encode(&frame(size, 2, vec![corner]), false).unwrap());
         assert_eq!(regions, [Rect::full(size)], "the whole picture");
         let picture = Decoder::new().decode(&main);
         assert_eq!(
@@ -1450,18 +1263,12 @@ pub(crate) mod tests {
         }
         assert!(encoder.encode(&short, true).is_err());
         assert!(
-            matches!(
-                encoder.encode(&frame(size, 1, vec![]), true),
-                Ok(Encoded::Avc420 { .. })
-            ),
+            matches!(encoder.encode(&frame(size, 1, vec![]), true), Ok(Encoded::Avc420 { .. })),
             "AVC420 at the size the views failed at"
         );
         let other = (80, 48);
         assert!(
-            matches!(
-                encoder.encode(&frame(other, 2, vec![]), true),
-                Ok(Encoded::Avc444 { .. })
-            ),
+            matches!(encoder.encode(&frame(other, 2, vec![]), true), Ok(Encoded::Avc444 { .. })),
             "AVC444 again at another size"
         );
     }
@@ -1484,11 +1291,7 @@ pub(crate) mod tests {
             Ffmpeg::new(backend, Path::new(RENDER_NODE), 60, Quality::Balanced).unwrap();
         encoder.set_avc444(true);
         let gbm = gbm::Device::new(
-            std::fs::File::options()
-                .read(true)
-                .write(true)
-                .open(RENDER_NODE)
-                .unwrap(),
+            std::fs::File::options().read(true).write(true).open(RENDER_NODE).unwrap(),
         )
         .unwrap();
         let size = (256, 128);
@@ -1505,11 +1308,7 @@ pub(crate) mod tests {
             encoder.encode(&frame(size, 0, vec![]), true).is_err(),
             "VA-API cannot map a shared-memory frame for AVC420 either"
         );
-        assert_eq!(
-            kind(encoder.encode(&dmabuf, true)),
-            "AVC444",
-            "the next dma-buf frame"
-        );
+        assert_eq!(kind(encoder.encode(&dmabuf, true)), "AVC444", "the next dma-buf frame");
     }
 
     /// Access units in send order, true for the aux view's.
@@ -1582,10 +1381,7 @@ pub(crate) mod tests {
     }
 
     fn render_node() -> gbm::Device<std::fs::File> {
-        let file = std::fs::File::options()
-            .read(true)
-            .write(true)
-            .open(RENDER_NODE);
+        let file = std::fs::File::options().read(true).write(true).open(RENDER_NODE);
         gbm::Device::new(file.unwrap()).unwrap()
     }
 
@@ -1606,12 +1402,7 @@ pub(crate) mod tests {
                 seed ^= seed << 17;
                 seed
             };
-            let colours = [
-                [220, 220, 220],
-                [86, 156, 214],
-                [206, 145, 120],
-                [106, 153, 85],
-            ];
+            let colours = [[220, 220, 220], [86, 156, 214], [206, 145, 120], [106, 153, 85]];
             let text = (0..TEXT.0 * TEXT.1)
                 .map(|i| {
                     let (x, y) = (i % TEXT.0, i / TEXT.0);
@@ -1677,20 +1468,11 @@ pub(crate) mod tests {
                     .flat_map(|y| xs.clone().map(move |x| (x, y)))
                     .filter(|&(x, y)| a(x, y) != b(x, y))
                     .collect();
-                let (x0, x1) = (
-                    points.iter().map(|p| p.0).min()?,
-                    points.iter().map(|p| p.0).max()?,
-                );
-                let (y0, y1) = (
-                    points.iter().map(|p| p.1).min()?,
-                    points.iter().map(|p| p.1).max()?,
-                );
-                Some(Rect {
-                    x: x0,
-                    y: y0,
-                    width: x1 + 1 - x0,
-                    height: y1 + 1 - y0,
-                })
+                let (x0, x1) =
+                    (points.iter().map(|p| p.0).min()?, points.iter().map(|p| p.0).max()?);
+                let (y0, y1) =
+                    (points.iter().map(|p| p.1).min()?, points.iter().map(|p| p.1).max()?);
+                Some(Rect { x: x0, y: y0, width: x1 + 1 - x0, height: y1 + 1 - y0 })
             })
             .collect()
     }
@@ -1740,15 +1522,9 @@ pub(crate) mod tests {
             };
             let encoded = encoder.encode(&frame, KEYFRAMES.contains(&t)).unwrap();
             let own = tapped();
-            let own_view = |aux| {
-                own.iter()
-                    .find(|(a, _)| *a == aux)
-                    .map(|(_, au)| au.clone())
-            };
+            let own_view = |aux| own.iter().find(|(a, _)| *a == aux).map(|(_, au)| au.clone());
             match encoded {
-                Encoded::Avc444 {
-                    main, aux, layout, ..
-                } => sent.push(Sent {
+                Encoded::Avc444 { main, aux, layout, .. } => sent.push(Sent {
                     t,
                     main,
                     aux,
@@ -1797,8 +1573,7 @@ pub(crate) mod tests {
     }
 
     fn idr(au: &[u8]) -> bool {
-        au.windows(4)
-            .any(|w| w[..3] == [0, 0, 1] && w[3] & 0x1f == 5)
+        au.windows(4).any(|w| w[..3] == [0, 0, 1] && w[3] & 0x1f == 5)
     }
 
     fn x264_avc444() -> Ffmpeg {
@@ -1851,11 +1626,7 @@ pub(crate) mod tests {
         let (mut merged, mut main, mut aux) = (Decoder::new(), Decoder::new(), Decoder::new());
         let mut pictures = 0;
         for s in &sent {
-            let layout = if s.t < 41 {
-                AuxLayout::V2
-            } else {
-                AuxLayout::V1
-            };
+            let layout = if s.t < 41 { AuxLayout::V2 } else { AuxLayout::V1 };
             assert_eq!(s.layout, layout, "frame {}: the layout sent", s.t);
             let own = s.own_main.as_ref().expect("the main view's own encoder");
             assert_eq!(
@@ -1876,14 +1647,8 @@ pub(crate) mod tests {
             }
             pictures += 1;
         }
-        let skipped: Vec<u32> = (sent.iter())
-            .filter(|s| s.aux.is_none())
-            .map(|s| s.t)
-            .collect();
-        assert!(
-            skipped.contains(&32),
-            "an aux view skipped on an IDR: {skipped:?}"
-        );
+        let skipped: Vec<u32> = (sent.iter()).filter(|s| s.aux.is_none()).map(|s| s.t).collect();
+        assert!(skipped.contains(&32), "an aux view skipped on an IDR: {skipped:?}");
         assert!(
             skipped.iter().any(|t| (25..31).contains(t)),
             "the grey bar skips the aux view: {skipped:?}"
@@ -1928,16 +1693,8 @@ pub(crate) mod tests {
              on an IDR makes the next one an IDR"
         );
         for s in sent.iter().filter(|s| idr(s.own_main.as_ref().unwrap())) {
-            assert!(
-                idr(&s.main),
-                "frame {}: the merged main view is an IDR",
-                s.t
-            );
-            assert!(
-                !s.aux.as_deref().is_some_and(idr),
-                "frame {}: one IDR a frame",
-                s.t
-            );
+            assert!(idr(&s.main), "frame {}: the merged main view is an IDR", s.t);
+            assert!(!s.aux.as_deref().is_some_and(idr), "frame {}: one IDR a frame", s.t);
         }
     }
 
@@ -2008,13 +1765,8 @@ pub(crate) mod tests {
             let pixel = |x: u32, y: u32| [(x * 2) as u8, (y * 3 + t) as u8, (x + t * 8) as u8];
             let (mut frame, _, _bo) = crate::encode::split::tests::dmabuf_frame(&gbm, size, pixel);
             frame.damage = vec![Rect::full(size)];
-            let Ok(Encoded::Avc444 {
-                main,
-                aux,
-                regions,
-                layout,
-                ..
-            }) = encoder.encode(&frame, t == 0)
+            let Ok(Encoded::Avc444 { main, aux, regions, layout, .. }) =
+                encoder.encode(&frame, t == 0)
             else {
                 panic!("frame {t}: AVC444 views");
             };
@@ -2055,12 +1807,8 @@ pub(crate) mod tests {
             let (mut frame, data, _bo) =
                 crate::encode::split::tests::dmabuf_frame(&gbm, size, &pixel);
             frame.damage = vec![Rect::full(size)];
-            let Ok(Encoded::Avc444 {
-                main,
-                aux: Some(aux),
-                layout,
-                ..
-            }) = encoder.encode(&frame, t == 18)
+            let Ok(Encoded::Avc444 { main, aux: Some(aux), layout, .. }) =
+                encoder.encode(&frame, t == 18)
             else {
                 panic!("frame {t}: both AVC444 views");
             };
@@ -2070,10 +1818,8 @@ pub(crate) mod tests {
             let stride = data.len() / size.1 as usize;
             let src = avc444::Planes444::from_rgb(&data, stride, size, XRGB8888);
             let back = avc444::tests::crop(&avc444::combine_v2(&main, &aux), size);
-            let (full, half) = (
-                chroma_psnr(&back, &src),
-                chroma_psnr(&main_only(&main, size), &src),
-            );
+            let (full, half) =
+                (chroma_psnr(&back, &src), chroma_psnr(&main_only(&main, size), &src));
             eprintln!("frame {t}: chroma {full:.1} dB, {half:.1} dB from the main view");
             assert!(
                 full > 32.0 && full > half + 2.0,
@@ -2126,31 +1872,18 @@ pub(crate) mod tests {
             aux = Some(nv12(&decoder.decode(&a)));
         }
         let (frame, src) = picture(size, |x, y| window(x, y, false));
-        let Ok(Encoded::Avc444 {
-            main,
-            aux: Some(fresh_aux),
-            regions,
-            aux_refresh: true,
-            ..
-        }) = encoder.refresh(&frame)
+        let Ok(Encoded::Avc444 { main, aux: Some(fresh_aux), regions, aux_refresh: true, .. }) =
+            encoder.refresh(&frame)
         else {
             panic!("both views, the aux view an I picture");
         };
         assert_eq!(regions, [Rect::full(size)], "over the whole picture");
         let main = decoder.decode(&main);
-        assert_eq!(
-            main.kind(),
-            ::ffmpeg::picture::Type::P,
-            "the main view a P picture"
-        );
+        assert_eq!(main.kind(), ::ffmpeg::picture::Type::P, "the main view a P picture");
         let main = nv12(&main);
         let closed = aux_off(&avc444::combine_v2(&main, &aux.unwrap()), &src);
         let decoded = decoder.decode(&fresh_aux);
-        assert_eq!(
-            decoded.kind(),
-            ::ffmpeg::picture::Type::I,
-            "the aux view an I picture"
-        );
+        assert_eq!(decoded.kind(), ::ffmpeg::picture::Type::I, "the aux view an I picture");
         let refreshed = aux_off(&avc444::combine_v2(&main, &nv12(&decoded)), &src);
         let aux = fresh_aux;
 
@@ -2211,17 +1944,9 @@ pub(crate) mod tests {
                 break;
             }
         }
-        assert!(
-            p_bytes >= main_residue_bytes(size),
-            "P pictures of {p_bytes} bytes"
-        );
+        assert!(p_bytes >= main_residue_bytes(size), "P pictures of {p_bytes} bytes");
         let (frame, _) = picture(size, busy(0));
-        let Ok(Encoded::Avc444 {
-            main,
-            aux_refresh: true,
-            ..
-        }) = encoder.refresh(&frame)
-        else {
+        let Ok(Encoded::Avc444 { main, aux_refresh: true, .. }) = encoder.refresh(&frame) else {
             panic!("both views as a refresh");
         };
         assert!(idr(&main), "the main view an IDR");
@@ -2239,34 +1964,16 @@ pub(crate) mod tests {
         let mut encoder = x264_avc444();
         let (frame, _) = picture(size, |x, y| window(x, y, false));
         encoder.encode(&frame, true).unwrap();
-        let dialog = Rect {
-            x: 32,
-            y: 32,
-            width: 128,
-            height: 96,
-        };
+        let dialog = Rect { x: 32, y: 32, width: 128, height: 96 };
         let (mut frame, _) = picture(size, |x, y| window(x, y, true));
         frame.damage = vec![dialog];
-        let Ok(Encoded::Avc444 {
-            main,
-            aux_refresh: true,
-            ..
-        }) = encoder.refresh(&frame)
-        else {
+        let Ok(Encoded::Avc444 { main, aux_refresh: true, .. }) = encoder.refresh(&frame) else {
             panic!("both views as a refresh");
         };
         assert!(!idr(&main), "the main view a P picture");
-        frame.damage = vec![Rect {
-            x: 0,
-            y: 0,
-            width: 16,
-            height: 16,
-        }];
+        frame.damage = vec![Rect { x: 0, y: 0, width: 16, height: 16 }];
         let (_, _, regions) = views(encoder.encode(&frame, false).unwrap());
-        assert!(
-            regions.contains(&dialog),
-            "the dialog's rect among the regions, got {regions:?}"
-        );
+        assert!(regions.contains(&dialog), "the dialog's rect among the regions, got {regions:?}");
     }
 
     const COLOUR_SIZE: (u32, u32) = (1920, 1080);
@@ -2290,21 +1997,11 @@ pub(crate) mod tests {
 
     fn patch(i: usize) -> Rect {
         let (column, row) = (i as u32 % 4, i as u32 / 4);
-        Rect {
-            x: 80 + column * 440,
-            y: 40 + row * 300,
-            width: 400,
-            height: 260,
-        }
+        Rect { x: 80 + column * 440, y: 40 + row * 300, width: 400, height: 260 }
     }
 
     fn line(i: usize) -> (Rect, [u8; 3]) {
-        let rect = Rect {
-            x: 100 + 7 * i as u32,
-            y: 930,
-            width: 1,
-            height: 120,
-        };
+        let rect = Rect { x: 100 + 7 * i as u32, y: 930, width: 1, height: 120 };
         (rect, PATCHES[5 + i % 7])
     }
 
@@ -2333,9 +2030,8 @@ pub(crate) mod tests {
                 .into_iter()
                 .find_map(|flags| {
                     let linear = [gbm::Modifier::Linear].into_iter();
-                    (gl.gbm
-                        .create_buffer_object_with_modifiers2::<()>(w, h, format, linear, flags))
-                    .ok()
+                    (gl.gbm.create_buffer_object_with_modifiers2::<()>(w, h, format, linear, flags))
+                        .ok()
                 })
                 .ok_or_else(|| EncodeError("no LINEAR buffer".into()))?,
             false => (gl.gbm.create_buffer_object::<()>(w, h, format, rendering)).map_err(err)?,
@@ -2376,13 +2072,7 @@ pub(crate) mod tests {
 
     fn clear(gl: &Gl, frame: &Frame, rects: &[(Rect, [u8; 3])]) -> Result<(), EncodeError> {
         use glow::HasContext;
-        let FrameBuffer::Dmabuf {
-            objects,
-            fourcc,
-            modifier,
-            planes,
-        } = &frame.buffer
-        else {
+        let FrameBuffer::Dmabuf { objects, fourcc, modifier, planes } = &frame.buffer else {
             unreachable!("a dma-buf frame");
         };
         gl.current()?;
@@ -2395,13 +2085,7 @@ pub(crate) mod tests {
             let fb = g.create_framebuffer().unwrap();
             g.bind_framebuffer(glow::FRAMEBUFFER, Some(fb));
             let colour = glow::COLOR_ATTACHMENT0;
-            g.framebuffer_texture_2d(
-                glow::FRAMEBUFFER,
-                colour,
-                glow::TEXTURE_2D,
-                Some(texture),
-                0,
-            );
+            g.framebuffer_texture_2d(glow::FRAMEBUFFER, colour, glow::TEXTURE_2D, Some(texture), 0);
             let status = g.check_framebuffer_status(glow::FRAMEBUFFER);
             g.enable(glow::SCISSOR_TEST);
             for (r, rgb) in rects {
@@ -2473,11 +2157,7 @@ pub(crate) mod tests {
             let (x, y, margin) = (r.x / shrink, r.y / shrink, 60 / shrink);
             let (right, bottom) = ((r.x + r.width) / shrink, (r.y + r.height) / shrink);
             let xs = (x + margin..right - margin).step_by(7);
-            xs.flat_map(move |x| {
-                (y + margin..bottom - margin)
-                    .step_by(7)
-                    .map(move |y| (x, y))
-            })
+            xs.flat_map(move |x| (y + margin..bottom - margin).step_by(7).map(move |y| (x, y)))
         };
         (0..PATCHES.len())
             .map(|i| median_error(&shown, inside(patch(i)), PATCHES[i]))
@@ -2490,21 +2170,14 @@ pub(crate) mod tests {
         let rects = colour_rects();
         move |x, y| {
             let inside = |r: &Rect| x >= r.x && x < r.x + r.width && y >= r.y && y < r.y + r.height;
-            (rects.iter().rev())
-                .find(|(r, _)| inside(r))
-                .map_or([255, 255, 255], |&(_, c)| c)
+            (rects.iter().rev()).find(|(r, _)| inside(r)).map_or([255, 255, 255], |&(_, c)| c)
         }
     }
 
     fn nvenc() -> Ffmpeg {
         silence();
-        Ffmpeg::new(
-            Backend::Nvenc,
-            Path::new(RENDER_NODE),
-            60,
-            Quality::Balanced,
-        )
-        .expect("NVENC on this machine")
+        Ffmpeg::new(Backend::Nvenc, Path::new(RENDER_NODE), 60, Quality::Balanced)
+            .expect("NVENC on this machine")
     }
 
     fn gl() -> Gl {
@@ -2552,13 +2225,8 @@ pub(crate) mod tests {
         let (frame, _bo) = colour_frame(&gl, false, &colour_rects()).unwrap();
         let mut encoder = nvenc();
         encoder.set_avc444(true);
-        let Encoded::Avc444 {
-            main,
-            aux,
-            regions,
-            layout,
-            ..
-        } = encoder.encode(&frame, true).unwrap()
+        let Encoded::Avc444 { main, aux, regions, layout, .. } =
+            encoder.encode(&frame, true).unwrap()
         else {
             panic!("AVC444 views");
         };
@@ -2575,14 +2243,8 @@ pub(crate) mod tests {
             let pixels = || (r.y + 10..r.y + r.height - 10).map(|y| (r.x, y));
             let full = median_error(&shown_444(&back), pixels(), want);
             let half = median_error(&shown_444(&only_main), pixels(), want);
-            eprintln!(
-                "line {i} at x {}: off by {full}, {half} from the main view",
-                r.x
-            );
-            assert!(
-                full < half / 2,
-                "line {i} is off by {full}, {half} from the main view alone"
-            );
+            eprintln!("line {i} at x {}: off by {full}, {half} from the main view", r.x);
+            assert!(full < half / 2, "line {i} is off by {full}, {half} from the main view alone");
         }
     }
 
@@ -2600,13 +2262,8 @@ pub(crate) mod tests {
         assert!(error <= 3, "AVC420: a patch is off by {error}");
 
         encoder.set_avc444(true);
-        let Encoded::Avc444 {
-            main,
-            aux,
-            regions,
-            layout,
-            ..
-        } = encoder.encode(&frame, true).unwrap()
+        let Encoded::Avc444 { main, aux, regions, layout, .. } =
+            encoder.encode(&frame, true).unwrap()
         else {
             panic!("AVC444 views");
         };
@@ -2670,13 +2327,7 @@ pub(crate) mod tests {
                     assert_eq!((picture.width(), picture.height()), target);
                     patch_error(shown_420(&picture), 3)
                 }
-                Encoded::Avc444 {
-                    main,
-                    aux,
-                    regions,
-                    layout,
-                    ..
-                } => {
+                Encoded::Avc444 { main, aux, regions, layout, .. } => {
                     assert_eq!(regions, [Rect::full(target)]);
                     assert_eq!(layout, AuxLayout::V2);
                     let main = nv12(&decoder.decode(&main));
@@ -2701,13 +2352,8 @@ pub(crate) mod tests {
         for t in 0..5 {
             FAIL_AUX_SEND.set(t == 2);
             let (frame, planes) = picture((160, 96), |x, y| rgb(x, y, t));
-            let Encoded::Avc444 {
-                main,
-                aux,
-                regions,
-                layout,
-                ..
-            } = encoder.encode(&frame, t == 0).unwrap()
+            let Encoded::Avc444 { main, aux, regions, layout, .. } =
+                encoder.encode(&frame, t == 0).unwrap()
             else {
                 panic!("frame {t}: AVC444 views");
             };
@@ -2721,10 +2367,7 @@ pub(crate) mod tests {
                 _ => AuxLayout::V1,
             };
             assert_eq!(layout, expected, "frame {t}: v2 on two encoders, v1 on one");
-            assert!(
-                chroma_psnr(&back, &planes) > 35.0,
-                "frame {t}: views in {layout:?}"
-            );
+            assert!(chroma_psnr(&back, &planes) > 35.0, "frame {t}: views in {layout:?}");
             let want = match t {
                 0 | 2 => ::ffmpeg::picture::Type::I,
                 _ => ::ffmpeg::picture::Type::P,
@@ -2755,47 +2398,28 @@ pub(crate) mod tests {
         let mut decoder = Decoder::new();
         for t in 0..3 {
             let (frame, planes) = picture((160, 96), |x, y| rgb(x, y, t));
-            let Encoded::Avc444 {
-                main,
-                aux,
-                layout,
-                split,
-                ..
-            } = encoder.encode(&frame, t == 0).unwrap()
+            let Encoded::Avc444 { main, aux, layout, split, .. } =
+                encoder.encode(&frame, t == 0).unwrap()
             else {
                 panic!("frame {t}: AVC444 views");
             };
-            assert_eq!(
-                (layout, split, tapped().len()),
-                (AuxLayout::V1, false, 0),
-                "frame {t}"
-            );
+            assert_eq!((layout, split, tapped().len()), (AuxLayout::V1, false, 0), "frame {t}");
             let main = nv12(&decoder.decode(&main));
             let aux = nv12(&decoder.decode(&aux.expect("a coloured picture needs the aux view")));
             let back = avc444::tests::crop(&avc444::combine(layout, &main, &aux), (160, 96));
             assert!(chroma_psnr(&back, &planes) > 35.0, "frame {t}");
         }
         let line = "AVC444 views: one Software H.264 encoder, avc444_split_encoders is off";
-        assert_eq!(
-            crate::testlog::times_logged(line),
-            1,
-            "one journal line for the encoder"
-        );
+        assert_eq!(crate::testlog::times_logged(line), 1, "one journal line for the encoder");
     }
 
     #[test]
     fn the_journal_names_how_avc444_codes_its_views() {
         let mut encoder = x264_avc444();
         let line = |e: &Ffmpeg| e.views_line();
-        assert_eq!(
-            line(&encoder),
-            "AVC444 views: two Software H.264 encoders, merged"
-        );
+        assert_eq!(line(&encoder), "AVC444 views: two Software H.264 encoders, merged");
         encoder.merge = None;
-        assert_eq!(
-            line(&encoder),
-            "AVC444 views: one Software H.264 encoder, merging them failed"
-        );
+        assert_eq!(line(&encoder), "AVC444 views: one Software H.264 encoder, merging them failed");
         encoder.set_split_encoders(false, 1);
         assert_eq!(
             line(&encoder),
@@ -2813,30 +2437,16 @@ pub(crate) mod tests {
     #[test]
     fn a_connection_past_four_screens_codes_each_on_one_gpu_encoder_where_sessions_are_capped() {
         assert!(split_encoders(Backend::Nvenc, true, 4), "8 sessions fit");
-        assert!(
-            !split_encoders(Backend::Nvenc, true, 5),
-            "10 sessions don't"
-        );
+        assert!(!split_encoders(Backend::Nvenc, true, 5), "10 sessions don't");
         for backend in [Backend::Vaapi { low_power: false }, Backend::Software] {
-            assert!(
-                split_encoders(backend, true, 16),
-                "{backend:?} has no session cap"
-            );
+            assert!(split_encoders(backend, true, 16), "{backend:?} has no session cap");
         }
-        assert!(
-            !split_encoders(Backend::Software, false, 1),
-            "the key turns them off"
-        );
+        assert!(!split_encoders(Backend::Software, false, 1), "the key turns them off");
     }
 
     #[test]
     fn damage_grows_to_the_target_pixels_it_reaches() {
-        let r = |x, y, width, height| Rect {
-            x,
-            y,
-            width,
-            height,
-        };
+        let r = |x, y, width, height| Rect { x, y, width, height };
         let damage = [r(0, 0, 1, 1), r(100, 50, 20, 10), r(1270, 710, 10, 10)];
         assert_eq!(
             scaled(&damage, (1280, 720), (640, 360)),
@@ -2858,9 +2468,8 @@ pub(crate) mod tests {
             return;
         }
         let gl = gl();
-        let inverted: Vec<_> = (colour_rects().into_iter())
-            .map(|(r, c)| (r, c.map(|v| 255 - v)))
-            .collect();
+        let inverted: Vec<_> =
+            (colour_rects().into_iter()).map(|(r, c)| (r, c.map(|v| 255 - v))).collect();
         let frames = [
             colour_frame(&gl, false, &colour_rects()).unwrap(),
             colour_frame(&gl, false, &inverted).unwrap(),

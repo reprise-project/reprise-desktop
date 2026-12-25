@@ -31,20 +31,14 @@ pub fn shown(state: &State, side: Side) -> Option<Shown> {
         np.title.clear();
         np.artist.clear();
     }
-    Some(Shown {
-        owner: p.owner.clone(),
-        np,
-    })
+    Some(Shown { owner: p.owner.clone(), np })
 }
 
 /// Another player, or other text or state.
 pub fn moved(state: &State) -> bool {
-    [Side::Console, Side::Remote].into_iter().any(|side| {
-        state
-            .lock
-            .on(side)
-            .is_some_and(|l| l.media != shown(state, side))
-    })
+    [Side::Console, Side::Remote]
+        .into_iter()
+        .any(|side| state.lock.on(side).is_some_and(|l| l.media != shown(state, side)))
 }
 
 /// For a button of `side`'s strip; nothing when the player cannot take the call.
@@ -94,18 +88,9 @@ mod tests {
     fn add(p: &mut Players, bus: &str, owner: &str, title: &str, status: &str, previous: bool) {
         let meta: HashMap<String, Variant<'static>> = HashMap::from([
             ("xesam:title".to_string(), Variant::from(title.to_string())),
-            (
-                "xesam:artist".to_string(),
-                Variant::from(vec!["Band".to_string()]),
-            ),
-            (
-                "xesam:url".to_string(),
-                Variant::from("file:///home/u/private.mp3"),
-            ),
-            (
-                "mpris:artUrl".to_string(),
-                Variant::from("https://example.com/art.png"),
-            ),
+            ("xesam:artist".to_string(), Variant::from(vec!["Band".to_string()])),
+            ("xesam:url".to_string(), Variant::from("file:///home/u/private.mp3")),
+            ("mpris:artUrl".to_string(), Variant::from("https://example.com/art.png")),
         ]);
         let props = HashMap::from([
             ("PlaybackStatus", Variant::from(status)),
@@ -207,18 +192,10 @@ mod tests {
         let bus = OWNER.to_string();
         assert_eq!(
             sent(&h),
-            [
-                (bus.clone(), "Previous"),
-                (bus.clone(), "PlayPause"),
-                (bus, "Next")
-            ]
+            [(bus.clone(), "Previous"), (bus.clone(), "PlayPause"), (bus, "Next")]
         );
         untouched(&mut h, &mut c);
-        assert_eq!(
-            lock(&h).view.model.focus,
-            Part::Password,
-            "the password keeps the focus"
-        );
+        assert_eq!(lock(&h).view.model.focus, Part::Password, "the password keeps the focus");
     }
 
     #[test]
@@ -265,22 +242,14 @@ mod tests {
         tap(&mut h, KEY_ENTER);
         assert!(sent(&h).is_empty(), "Enter unlocks, it does not play");
         let m = &lock(&h).view.model;
-        assert!(
-            m.busy || m.message.is_some(),
-            "the password went to the check"
-        );
+        assert!(m.busy || m.message.is_some(), "the password went to the check");
     }
 
     #[test]
     fn the_strip_shows_the_title_and_artist_and_nothing_else_of_the_player() {
         let (h, _c) = locked(Some(players("Playing", true)));
         assert_eq!(
-            lock(&h)
-                .view
-                .model
-                .media
-                .as_ref()
-                .map(|np| (np.title.as_str(), np.artist.as_str())),
+            lock(&h).view.model.media.as_ref().map(|np| (np.title.as_str(), np.artist.as_str())),
             Some(("Song", "Band"))
         );
         let tree = crate::lockview::access(&h.state, crate::console::Side::Console)
@@ -292,10 +261,7 @@ mod tests {
             .collect();
         assert!(said.iter().any(|s| s == "Song, Band"), "{said:?}");
         for hidden in ["Hidden Player", "hidden", "private.mp3", "example.com"] {
-            assert!(
-                !said.iter().any(|s| s.contains(hidden)),
-                "{hidden} in {said:?}"
-            );
+            assert!(!said.iter().any(|s| s.contains(hidden)), "{hidden} in {said:?}");
         }
     }
 
@@ -343,12 +309,7 @@ mod tests {
         assert_eq!(l.view.model.focus, Part::Password, "the focus goes home");
         let layout = l.view.layout.as_ref().expect("laid out");
         assert_eq!(layout.media, None);
-        assert!(
-            !layout
-                .parts
-                .iter()
-                .any(|(p, _)| matches!(p, Part::Media(_)))
-        );
+        assert!(!layout.parts.iter().any(|(p, _)| matches!(p, Part::Media(_))));
         tap(&mut h, KEY_ENTER);
         assert!(sent(&h).is_empty());
     }
@@ -395,30 +356,12 @@ mod tests {
     #[test]
     fn the_strip_and_the_media_keys_follow_the_same_player() {
         let mut p = Players::default();
-        add(
-            &mut p,
-            "org.mpris.MediaPlayer2.a",
-            ":1.10",
-            "A",
-            "Playing",
-            true,
-        );
-        add(
-            &mut p,
-            "org.mpris.MediaPlayer2.b",
-            ":1.11",
-            "B",
-            "Paused",
-            true,
-        );
+        add(&mut p, "org.mpris.MediaPlayer2.a", ":1.10", "A", "Playing", true);
+        add(&mut p, "org.mpris.MediaPlayer2.b", ":1.11", "B", "Paused", true);
         let (mut h, _c) = locked(Some(p.clone()));
         let agree = |h: &Harness, title: &str, owner: &str| {
             assert_eq!(strip_title(h).as_deref(), Some(title));
-            assert_eq!(
-                key_target(h).as_deref(),
-                Some(owner),
-                "the key goes to {title}"
-            );
+            assert_eq!(key_target(h).as_deref(), Some(owner), "the key goes to {title}");
         };
         agree(&h, "A", ":1.10");
         let mut set = |h: &mut Harness, bus: &str, status: &str| {
@@ -442,14 +385,7 @@ mod tests {
     fn a_press_goes_to_the_player_the_strip_showed() {
         let (mut h, _c) = locked(Some(players("Playing", true)));
         let mut p = players("Playing", true);
-        add(
-            &mut p,
-            "org.mpris.MediaPlayer2.other",
-            ":1.20",
-            "Other",
-            "Playing",
-            true,
-        );
+        add(&mut p, "org.mpris.MediaPlayer2.other", ":1.20", "Other", "Playing", true);
         h.state.preview_players.players = p;
         click(&mut h, Part::Media(Transport::PlayPause));
         assert_eq!(sent(&h), [(OWNER.to_string(), "PlayPause")]);
@@ -460,14 +396,7 @@ mod tests {
         let (mut h, _c) = locked(Some(players("Playing", true)));
         assert!(!super::moved(&h.state));
         let mut p = players("Playing", true);
-        add(
-            &mut p,
-            "org.mpris.MediaPlayer2.idle",
-            ":1.30",
-            "Idle",
-            "Stopped",
-            true,
-        );
+        add(&mut p, "org.mpris.MediaPlayer2.idle", ":1.30", "Idle", "Stopped", true);
         h.state.preview_players.players = p.clone();
         assert!(!super::moved(&h.state), "a stopped player is not shown");
         turn(&mut p, BUS, "Paused");

@@ -89,12 +89,7 @@ fn free_one(renderer: &mut GlesRenderer) -> Result<(), GlesError> {
         unsafe {
             gl.GenBuffers(1, &mut id);
             gl.BindBuffer(ffi::PIXEL_PACK_BUFFER, id);
-            gl.BufferData(
-                ffi::PIXEL_PACK_BUFFER,
-                BUFFER,
-                std::ptr::null(),
-                ffi::STREAM_DRAW,
-            );
+            gl.BufferData(ffi::PIXEL_PACK_BUFFER, BUFFER, std::ptr::null(), ffi::STREAM_DRAW);
             gl.DeleteBuffers(1, &id);
             // Mesa queues the free until the next flush.
             gl.Flush();
@@ -134,16 +129,9 @@ mod tests {
             [60_000, 62_100, 122_100, 124_200],
             "the first two come too early for the last frame's buffers"
         );
-        assert_eq!(
-            looks(intel, &[0, 100_000]),
-            [60_000, 62_100, 160_000, 162_100]
-        );
+        assert_eq!(looks(intel, &[0, 100_000]), [60_000, 62_100, 160_000, 162_100]);
         let blinking: Vec<u64> = (0..240).map(|i| i * 500).collect();
-        assert_eq!(
-            looks(intel, &blinking).len(),
-            4,
-            "a caret blinks for two minutes"
-        );
+        assert_eq!(looks(intel, &blinking).len(), 4, "a caret blinks for two minutes");
         assert_eq!(looks("AMD Radeon 780M", &[0]), [0; 0]);
     }
 }

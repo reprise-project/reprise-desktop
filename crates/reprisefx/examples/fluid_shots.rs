@@ -40,8 +40,7 @@ fn wallpaper(r: &mut GlesRenderer, bright: bool) -> GlesTexture {
             bytes.extend_from_slice(&[c[0], c[1], c[2], 255]);
         }
     }
-    r.import_memory(&bytes, Fourcc::Abgr8888, (W, H).into(), false)
-        .expect("import the wallpaper")
+    r.import_memory(&bytes, Fourcc::Abgr8888, (W, H).into(), false).expect("import the wallpaper")
 }
 
 /// A finger's point at `t` in 0..1 of its stroke.
@@ -60,36 +59,11 @@ fn arc(cx: f32, cy: f32, r: f32, a0: f32, a1: f32, t: f32) -> (f32, f32) {
 }
 
 const STROKES: [Stroke; 6] = [
-    Stroke {
-        finger: 0,
-        from: 0,
-        to: 30,
-        path: |t| arc(380.0, 520.0, 260.0, -2.4, -1.0, t),
-    },
-    Stroke {
-        finger: 1,
-        from: 0,
-        to: 30,
-        path: |t| arc(900.0, 200.0, 260.0, 0.7, 2.1, t),
-    },
-    Stroke {
-        finger: 2,
-        from: 70,
-        to: 95,
-        path: |t| (180.0 + 120.0 * t, 120.0 + 200.0 * t),
-    },
-    Stroke {
-        finger: 3,
-        from: 70,
-        to: 95,
-        path: |t| (1100.0 - 150.0 * t, 640.0 - 160.0 * t),
-    },
-    Stroke {
-        finger: 4,
-        from: 140,
-        to: 170,
-        path: |t| arc(640.0, 360.0, 90.0, 0.0, TAU * 0.4, t),
-    },
+    Stroke { finger: 0, from: 0, to: 30, path: |t| arc(380.0, 520.0, 260.0, -2.4, -1.0, t) },
+    Stroke { finger: 1, from: 0, to: 30, path: |t| arc(900.0, 200.0, 260.0, 0.7, 2.1, t) },
+    Stroke { finger: 2, from: 70, to: 95, path: |t| (180.0 + 120.0 * t, 120.0 + 200.0 * t) },
+    Stroke { finger: 3, from: 70, to: 95, path: |t| (1100.0 - 150.0 * t, 640.0 - 160.0 * t) },
+    Stroke { finger: 4, from: 140, to: 170, path: |t| arc(640.0, 360.0, 90.0, 0.0, TAU * 0.4, t) },
     Stroke {
         finger: 5,
         from: 140,
@@ -143,16 +117,14 @@ fn stir(
             hands.up(Source::Finger(9), t);
         }
         let forces = hands.frame(t);
-        pool.step(r, fx, &forces, 1.0, profile.look(), 1.0 / HZ)
-            .expect("step");
+        pool.step(r, fx, &forces, 1.0, profile.look(), 1.0 / HZ).expect("step");
     }
     pool
 }
 
 fn shoot(r: &mut GlesRenderer, el: FluidElement) -> Vec<u8> {
-    let mut target: GlesTexture = r
-        .create_buffer(Fourcc::Abgr8888, (W, H).into())
-        .expect("a target");
+    let mut target: GlesTexture =
+        r.create_buffer(Fourcc::Abgr8888, (W, H).into()).expect("a target");
     let mut tracker = OutputDamageTracker::new((W, H), 1.0, Transform::Normal);
     let mut fb = r.bind(&mut target).expect("bind the target");
     tracker
@@ -169,9 +141,7 @@ fn write(path: &Path, rgba: &[u8]) {
     let mut enc = png::Encoder::new(std::io::BufWriter::new(file), W as u32, H as u32);
     enc.set_color(png::ColorType::Rgba);
     enc.set_depth(png::BitDepth::Eight);
-    enc.write_header()
-        .and_then(|mut w| w.write_image_data(rgba))
-        .expect("write the PNG");
+    enc.write_header().and_then(|mut w| w.write_image_data(rgba)).expect("write the PNG");
     println!("{}", path.display());
 }
 
@@ -193,8 +163,7 @@ fn main() {
     ];
     for (profile, flavour, name) in shots {
         let mut pool = stir(&mut r, &fx, profile, flavour, seconds, flood);
-        pool.shade(&mut r, &fx, profile, flavour, seconds)
-            .expect("shade");
+        pool.shade(&mut r, &fx, profile, flavour, seconds).expect("shade");
         for (wall, level, suffix) in [(0, 1.0, ""), (0, 0.5, "-half"), (1, 1.0, "-bright")] {
             let geo = Rectangle::from_size((W, H).into());
             let el = pool.element(

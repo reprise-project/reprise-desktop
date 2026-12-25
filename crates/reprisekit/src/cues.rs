@@ -14,14 +14,8 @@ pub struct Cues {
 }
 
 impl Cues {
-    pub const NONE: Cues = Cues {
-        focus: false,
-        keys: false,
-    };
-    pub const ALL: Cues = Cues {
-        focus: true,
-        keys: true,
-    };
+    pub const NONE: Cues = Cues { focus: false, keys: false };
+    pub const ALL: Cues = Cues { focus: true, keys: true };
 
     pub fn opened(by_key: bool) -> Cues {
         if by_key { Cues::ALL } else { Cues::NONE }
@@ -65,13 +59,7 @@ mod tests {
         let mut c = Cues::opened(false);
         assert_eq!(c, Cues::NONE);
         assert!(c.key(false), "a key brings out the rectangles");
-        assert_eq!(
-            c,
-            Cues {
-                focus: true,
-                keys: false
-            }
-        );
+        assert_eq!(c, Cues { focus: true, keys: false });
         assert!(!c.key(false), "a second key changes nothing");
         assert!(c.key(true), "Alt brings out the underlines");
         assert_eq!(c, Cues::ALL);
@@ -97,13 +85,7 @@ mod tests {
     fn losing_the_keyboard_hides_the_underlines_and_keeps_the_rectangles() {
         let mut c = Cues::ALL;
         assert!(c.blur(), "the underlines were out");
-        assert_eq!(
-            c,
-            Cues {
-                focus: true,
-                keys: false
-            }
-        );
+        assert_eq!(c, Cues { focus: true, keys: false });
         assert!(!c.blur(), "nothing left to hide");
         assert!(c.key(true), "Alt brings them back");
     }

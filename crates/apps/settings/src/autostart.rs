@@ -11,11 +11,7 @@ pub const RUN_AS: &str = "reprise-polkit";
 
 /// A user file standing in for a system entry reads System: it is that entry, unchecked.
 pub fn location(e: &Entry) -> String {
-    if e.user && !e.stand_in {
-        tr!("autostart-user")
-    } else {
-        tr!("autostart-system")
-    }
+    if e.user && !e.stand_in { tr!("autostart-user") } else { tr!("autostart-system") }
 }
 
 pub fn user_dir(config_home: &Path) -> PathBuf {
@@ -39,16 +35,10 @@ pub fn set_enabled(
             return repriseconf::write_atomic(&path, &autostart::set_hidden(&text, true));
         }
         std::fs::create_dir_all(dir)?;
-        let shadow = Entry {
-            hidden: true,
-            ..e.clone()
-        };
+        let shadow = Entry { hidden: true, ..e.clone() };
         return repriseconf::write_atomic(&path, &autostart::override_text(&shadow));
     }
-    let admitted = Entry {
-        hidden: false,
-        ..e.admitted(desktops)
-    };
+    let admitted = Entry { hidden: false, ..e.admitted(desktops) };
     if e.user {
         let text = std::fs::read_to_string(&path)?;
         // A marked override, or a `Hidden=true` file with no `Exec`, stands in for a system entry.
@@ -57,11 +47,7 @@ pub fn set_enabled(
         if !stand_in {
             let fenced =
                 admitted.only_show_in != e.only_show_in || admitted.not_show_in != e.not_show_in;
-            let text = if fenced {
-                autostart::set_show_in(&text, &admitted)
-            } else {
-                text
-            };
+            let text = if fenced { autostart::set_show_in(&text, &admitted) } else { text };
             return repriseconf::write_atomic(&path, &autostart::set_hidden(&text, false));
         }
         if autostart::system_entry(config_dirs, &e.id).is_some_and(|s| s.runs_on(desktops)) {
@@ -79,9 +65,7 @@ pub const OSK: &str = "squeekboard";
 
 fn starts(e: &Entry, program: &str) -> bool {
     let argv = apps::exec_argv(&e.exec_line);
-    argv.first()
-        .and_then(|p| Path::new(p).file_name())
-        .is_some_and(|n| n == program)
+    argv.first().and_then(|p| Path::new(p).file_name()).is_some_and(|n| n == program)
 }
 
 fn starts_reader(e: &Entry) -> bool {
@@ -89,15 +73,11 @@ fn starts_reader(e: &Entry) -> bool {
 }
 
 pub fn osk_at_logon(entries: &[Entry], desktops: &[String]) -> bool {
-    entries
-        .iter()
-        .any(|e| starts(e, OSK) && e.runs_on(desktops))
+    entries.iter().any(|e| starts(e, OSK) && e.runs_on(desktops))
 }
 
 pub fn reader_at_logon(entries: &[Entry], desktops: &[String]) -> bool {
-    entries
-        .iter()
-        .any(|e| starts_reader(e) && e.runs_on(desktops))
+    entries.iter().any(|e| starts_reader(e) && e.runs_on(desktops))
 }
 
 /// Deletes no file of the user's: unchecking hides every entry that starts it here, checking shows
@@ -111,10 +91,7 @@ pub fn set_reader_at_logon(
     config_dirs: &[PathBuf],
 ) -> std::io::Result<()> {
     if !on {
-        for e in entries
-            .iter()
-            .filter(|e| starts_reader(e) && e.runs_on(desktops))
-        {
+        for e in entries.iter().filter(|e| starts_reader(e) && e.runs_on(desktops)) {
             set_enabled(dir, e, false, desktops, config_dirs)?;
         }
         return Ok(());
@@ -141,10 +118,7 @@ pub fn set_reader_at_logon(
         stand_in: false,
     };
     std::fs::create_dir_all(dir)?;
-    repriseconf::write_atomic(
-        &dir.join(format!("{READER}.desktop")),
-        &autostart::copy_text(&e),
-    )
+    repriseconf::write_atomic(&dir.join(format!("{READER}.desktop")), &autostart::copy_text(&e))
 }
 
 /// A system entry, or a user file standing in for one, can only be unchecked: an error.
@@ -211,10 +185,7 @@ pub fn add(
     if let Some(found) = existing(dir, config_dirs, &stem) {
         return Err(std::io::Error::new(
             std::io::ErrorKind::AlreadyExists,
-            tr!(
-                "autostart-already-an-entry",
-                path = found.display().to_string()
-            ),
+            tr!("autostart-already-an-entry", path = found.display().to_string()),
         ));
     }
     std::fs::create_dir_all(dir)?;
@@ -250,21 +221,9 @@ mod tests {
     fn scan_merges_system_and_user_with_xdg_precedence() {
         let root = tmp("scan");
         let (etc, other, home) = (root.join("etc"), root.join("other"), root.join("home"));
-        put(
-            &etc.join("autostart"),
-            "a.desktop",
-            "[Desktop Entry]\nName=Alpha\nExec=/etc/a\n",
-        );
-        put(
-            &other.join("autostart"),
-            "a.desktop",
-            "[Desktop Entry]\nName=Alpha\nExec=/other/a\n",
-        );
-        put(
-            &other.join("autostart"),
-            "b.desktop",
-            "[Desktop Entry]\nName=Bravo\nExec=/other/b\n",
-        );
+        put(&etc.join("autostart"), "a.desktop", "[Desktop Entry]\nName=Alpha\nExec=/etc/a\n");
+        put(&other.join("autostart"), "a.desktop", "[Desktop Entry]\nName=Alpha\nExec=/other/a\n");
+        put(&other.join("autostart"), "b.desktop", "[Desktop Entry]\nName=Bravo\nExec=/other/b\n");
         put(
             &user_dir(&home),
             "b.desktop",
@@ -272,10 +231,8 @@ mod tests {
         );
 
         let got = autostart::scan(&[etc, other], &home);
-        let by: Vec<(&str, &str, bool, bool)> = got
-            .iter()
-            .map(|e| (e.id.as_str(), e.exec.as_str(), e.user, e.hidden))
-            .collect();
+        let by: Vec<(&str, &str, bool, bool)> =
+            got.iter().map(|e| (e.id.as_str(), e.exec.as_str(), e.user, e.hidden)).collect();
         assert_eq!(
             by,
             vec![("a", "/etc/a", false, false), ("b", "/home/b", true, true)],
@@ -318,16 +275,11 @@ mod tests {
             "reprise-sound.desktop",
             &sys("Volume", "reprise-sound --tray"),
         );
-        put(
-            &etc[0].join("autostart"),
-            "ssh-agent.desktop",
-            &sys("SSH Key Agent", "ssh-agent"),
-        );
+        put(&etc[0].join("autostart"), "ssh-agent.desktop", &sys("SSH Key Agent", "ssh-agent"));
         put(&dir, "ssh-agent.desktop", "[Desktop Entry]\nHidden=true\n");
         let here = vec!["reprise".to_string()];
-        let sound = (autostart::scan(&etc, &home).into_iter())
-            .find(|e| e.id == "reprise-sound")
-            .unwrap();
+        let sound =
+            (autostart::scan(&etc, &home).into_iter()).find(|e| e.id == "reprise-sound").unwrap();
         set_enabled(&dir, &sound, false, &here, &etc).expect("uncheck");
 
         for e in autostart::scan(&etc, &home) {
@@ -339,13 +291,9 @@ mod tests {
         assert!(dir.join("ssh-agent.desktop").exists());
 
         std::fs::remove_file(etc[0].join("autostart/reprise-sound.desktop")).unwrap();
-        let own = (autostart::scan(&etc, &home).into_iter())
-            .find(|e| e.id == "reprise-sound")
-            .unwrap();
-        assert!(
-            !own.stand_in,
-            "an override with nothing behind it is the user's"
-        );
+        let own =
+            (autostart::scan(&etc, &home).into_iter()).find(|e| e.id == "reprise-sound").unwrap();
+        assert!(!own.stand_in, "an override with nothing behind it is the user's");
         assert_eq!(location(&own), "User");
         remove(&dir, &own).expect("removed");
     }
@@ -358,11 +306,7 @@ mod tests {
             "mine.desktop",
             "# mine\n[Desktop Entry]\nName=Mine\nExec=mine\nComment=keep me\n",
         );
-        let e = entry(
-            "mine",
-            &std::fs::read_to_string(dir.join("mine.desktop")).unwrap(),
-            true,
-        );
+        let e = entry("mine", &std::fs::read_to_string(dir.join("mine.desktop")).unwrap(), true);
 
         let here = vec!["reprise".to_string()];
         set_enabled(&dir, &e, false, &here, &[]).expect("hide");
@@ -399,18 +343,12 @@ mod tests {
         assert!(copy.runs_on(&here), "checked after Apply");
 
         set_enabled(&dir, &copy, false, &here, &[]).expect("uncheck");
-        let off = entry(
-            "kwallet",
-            &std::fs::read_to_string(dir.join("kwallet.desktop")).unwrap(),
-            true,
-        );
+        let off =
+            entry("kwallet", &std::fs::read_to_string(dir.join("kwallet.desktop")).unwrap(), true);
         assert!(!off.runs_on(&here));
         set_enabled(&dir, &off, true, &here, &[]).expect("check again");
-        let again = entry(
-            "kwallet",
-            &std::fs::read_to_string(dir.join("kwallet.desktop")).unwrap(),
-            true,
-        );
+        let again =
+            entry("kwallet", &std::fs::read_to_string(dir.join("kwallet.desktop")).unwrap(), true);
         assert!(again.runs_on(&here), "a second check sticks too");
     }
 
@@ -424,11 +362,8 @@ mod tests {
             false,
         );
         put(&dir, "kwallet.desktop", &autostart::override_text(&sys));
-        let shadow = entry(
-            "kwallet",
-            &std::fs::read_to_string(dir.join("kwallet.desktop")).unwrap(),
-            true,
-        );
+        let shadow =
+            entry("kwallet", &std::fs::read_to_string(dir.join("kwallet.desktop")).unwrap(), true);
         set_enabled(&dir, &shadow, true, &here, &[]).expect("write");
         let text = std::fs::read_to_string(dir.join("kwallet.desktop")).expect("the file stays");
         assert!(!autostart::is_override(&text));
@@ -443,16 +378,9 @@ mod tests {
         let here = vec!["reprise".to_string()];
         let sys = "[Desktop Entry]\nName=Tray\nExec=tray\nHidden=true\n";
         put(&etc[0].join("autostart"), "tray.desktop", sys);
-        put(
-            &dir,
-            "tray.desktop",
-            &autostart::override_text(&entry("tray", sys, false)),
-        );
+        put(&dir, "tray.desktop", &autostart::override_text(&entry("tray", sys, false)));
         let row = |id: &str| {
-            autostart::scan(&etc, &home)
-                .into_iter()
-                .find(|e| e.id == id)
-                .expect("listed")
+            autostart::scan(&etc, &home).into_iter().find(|e| e.id == id).expect("listed")
         };
         assert!(!row("tray").runs_on(&here));
 
@@ -527,11 +455,7 @@ mod tests {
         let (dir, etc) = (root.join("autostart"), root.join("etc"));
         put(&dir, "stub.desktop", "[Desktop Entry]\nHidden=true\n");
         put(&dir, "broken.desktop", "not a desktop entry");
-        put(
-            &etc.join("autostart"),
-            "unit.desktop",
-            "[Desktop Entry]\nExec=unit\n",
-        );
+        put(&etc.join("autostart"), "unit.desktop", "[Desktop Entry]\nExec=unit\n");
         let found = |stem| existing(&dir, std::slice::from_ref(&etc), stem);
         assert_eq!(found("stub"), Some(dir.join("stub.desktop")));
         assert_eq!(found("broken"), Some(dir.join("broken.desktop")));
@@ -555,11 +479,7 @@ mod tests {
     fn add_refuses_an_id_a_system_entry_has() {
         let root = tmp("add-system");
         let (dir, etc) = (root.join("autostart"), root.join("etc"));
-        put(
-            &etc.join("autostart"),
-            "foo.desktop",
-            "[Desktop Entry]\nExec=foo\n",
-        );
+        put(&etc.join("autostart"), "foo.desktop", "[Desktop Entry]\nExec=foo\n");
         let src = root.join("foo.desktop");
         std::fs::write(&src, "[Desktop Entry]\nName=Foo\nExec=foo\n").unwrap();
         let err = add(&dir, &src, None, std::slice::from_ref(&etc)).unwrap_err();
@@ -599,23 +519,13 @@ mod tests {
     fn an_added_executable_parses_back_to_its_path() {
         let root = tmp("add-quoted");
         let dir = root.join("autostart");
-        for name in [
-            "run me",
-            "a$b`c\\d",
-            "50% off",
-            "start\u{a0}sync",
-            "wide\u{3000}gap",
-        ] {
+        for name in ["run me", "a$b`c\\d", "50% off", "start\u{a0}sync", "wide\u{3000}gap"] {
             let bin = root.join(name);
             std::fs::write(&bin, "#!/bin/sh\n").unwrap();
             let id = add(&dir, &bin, None, &[]).unwrap();
             let text = std::fs::read_to_string(dir.join(format!("{id}.desktop"))).unwrap();
             let e = autostart::parse(&id, &text, true).expect("parses");
-            assert_eq!(
-                apps::exec_argv(&e.exec_line),
-                [bin.to_string_lossy()],
-                "{text}"
-            );
+            assert_eq!(apps::exec_argv(&e.exec_line), [bin.to_string_lossy()], "{text}");
         }
     }
 
@@ -654,10 +564,7 @@ mod tests {
             std::fs::read_to_string(&path).unwrap(),
             "[Desktop Entry]\nType=Application\nName=Screen Reader\nExec=orca\nHidden=false\nOnlyShowIn=reprise;\nTryExec=orca\n"
         );
-        assert!(
-            !dir.join("orca-autostart.desktop").exists(),
-            "the system entry is not copied"
-        );
+        assert!(!dir.join("orca-autostart.desktop").exists(), "the system entry is not copied");
         assert!(reader_at_logon(&reader_entries(&etc, &root), &here));
 
         set_reader_at_logon(&dir, &reader_entries(&etc, &root), false, &here, &etc)
@@ -669,11 +576,7 @@ mod tests {
         set_reader_at_logon(&dir, &reader_entries(&etc, &root), true, &here, &etc)
             .expect("check again");
         assert!(reader_at_logon(&reader_entries(&etc, &root), &here));
-        assert_eq!(
-            std::fs::read_dir(&dir).unwrap().count(),
-            1,
-            "no second file"
-        );
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1, "no second file");
     }
 
     #[test]

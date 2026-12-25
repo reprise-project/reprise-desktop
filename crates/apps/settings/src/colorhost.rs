@@ -55,10 +55,7 @@ impl SettingsApp {
             return;
         }
         if let Some(edits) = &mut self.state_unread {
-            let slots = edits
-                .colors
-                .iter_mut()
-                .zip(custom.iter().zip(&self.custom_colors));
+            let slots = edits.colors.iter_mut().zip(custom.iter().zip(&self.custom_colors));
             for (edited, (new, old)) in slots {
                 *edited |= new != old;
             }

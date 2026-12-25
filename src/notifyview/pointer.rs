@@ -78,11 +78,7 @@ pub fn press(state: &mut State, x: f64, y: f64, button: u32) -> bool {
         state.clip_paste_primary(crate::clipboard::PasteTarget::NotifyReply(serial));
         return false;
     }
-    let hit = if button == BTN_LEFT {
-        hit
-    } else {
-        NotifyHit::Close
-    };
+    let hit = if button == BTN_LEFT { hit } else { NotifyHit::Close };
     let n = match state.notify.stack[i].item.clone() {
         Item::Burst(burst) => {
             let b = state.notify.stack.remove(i);
@@ -139,9 +135,7 @@ fn field_press(state: &mut State, i: usize, drawn: &Drawn, lx: i32, for_menu: bo
 
 fn lay_scale(state: &State) -> i32 {
     let v = &state.notify;
-    replying(v)
-        .or((!v.stack.is_empty()).then_some(0))
-        .map_or(1, |i| v.stack[i].target.scale())
+    replying(v).or((!v.stack.is_empty()).then_some(0)).map_or(1, |i| v.stack[i].target.scale())
 }
 
 /// Crossing the replying balloon restarts `REPLY_IDLE`.
@@ -195,9 +189,7 @@ pub(super) fn icon_tip(v: &NotifyView) -> Option<(u32, usize, String)> {
             return None;
         };
         let (key, label) = n.button_actions().nth(i)?;
-        n.action_icons
-            .contains_key(key)
-            .then(|| (n.id, i, label.clone()))
+        n.action_icons.contains_key(key).then(|| (n.id, i, label.clone()))
     })
 }
 
@@ -268,10 +260,7 @@ pub(super) fn press_target(
 }
 
 pub(super) fn held(v: &NotifyView) -> Option<(usize, NotifyHit, bool)> {
-    v.stack
-        .iter()
-        .enumerate()
-        .find_map(|(i, b)| b.held.map(|(part, down)| (i, part, down)))
+    v.stack.iter().enumerate().find_map(|(i, b)| b.held.map(|(part, down)| (i, part, down)))
 }
 
 pub fn drag(state: &mut State, x: f64, y: f64) {
@@ -334,10 +323,7 @@ fn open_more_menu(state: &mut State, id: u32) {
     };
     let rest: Vec<(String, String)> = n.button_actions().skip(NOTIFY_BUTTONS).cloned().collect();
     let oy = drawn.origin().1;
-    let more_y = drawn
-        .parts()
-        .more
-        .map_or(0, |m| (m.y - oy) / b.target.scale());
+    let more_y = drawn.parts().more.map_or(0, |m| (m.y - oy) / b.target.scale());
     let at = (b.at.0, b.at.1 + more_y);
     crate::notifycenter::open_actions_menu(state, id, rest, at, true);
 }

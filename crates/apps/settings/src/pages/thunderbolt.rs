@@ -62,12 +62,7 @@ pub fn thunderbolt(a: Area) -> Form {
             y,
             &tr!("pages-thunderbolt-authorize"),
         ),
-        button(
-            TB_FORGET,
-            list.right() - BUTTON_W,
-            y,
-            &tr!("pages-thunderbolt-forget"),
-        ),
+        button(TB_FORGET, list.right() - BUTTON_W, y, &tr!("pages-thunderbolt-forget")),
         Item::label_at(TB_STATUS, X, y + 30, a.w, ""),
     ]);
     for id in [TB_AUTHORIZE, TB_FORGET] {
@@ -88,10 +83,7 @@ pub fn detail(d: &Device) -> String {
     };
     match (d.auto, now.is_empty()) {
         (true, true) => tr!("pages-thunderbolt-always-authorized"),
-        (true, false) => tr!(
-            "pages-thunderbolt-now-always-authorized",
-            now = now.to_string()
-        ),
+        (true, false) => tr!("pages-thunderbolt-now-always-authorized", now = now.to_string()),
         (false, _) => now.into(),
     }
 }
@@ -114,10 +106,7 @@ pub fn show_thunderbolt(page: &mut Form, found: Option<&Found>, shown: Option<&F
     };
     let picked = selected(page, shown).map(|d| d.uid.clone());
     if let Some(Control::ListBox { list, .. }) = page.item_mut(TB_LIST).map(|i| &mut i.control) {
-        let items: Vec<String> = devices
-            .iter()
-            .map(reprisefs::names::thunderbolt_label)
-            .collect();
+        let items: Vec<String> = devices.iter().map(reprisefs::names::thunderbolt_label).collect();
         let at = picked.and_then(|uid| devices.iter().position(|d| d.uid == uid));
         if list.items != items {
             *list = ListBox::new(items, at);

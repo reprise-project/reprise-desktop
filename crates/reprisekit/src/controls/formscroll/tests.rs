@@ -24,13 +24,7 @@ fn narrowing(form: &mut Form, room: (i32, i32)) -> (i32, i32) {
         ("note", Rect::new(9, 9, w - 18, 13)),
         ("group", Rect::new(9, 30, w - 18, 140)),
         ("ok", Rect { x: OK.x - by, ..OK }),
-        (
-            "cancel",
-            Rect {
-                x: CANCEL.x - by,
-                ..CANCEL
-            },
-        ),
+        ("cancel", Rect { x: CANCEL.x - by, ..CANCEL }),
     ] {
         if let Some(it) = form.item_mut(id) {
             it.rect = r;
@@ -43,12 +37,7 @@ fn check(id: &'static str, r: Rect, label: &str) -> Item {
     Item::new(
         id,
         r,
-        Control::Check {
-            label: label.into(),
-            checked: true,
-            enabled: true,
-            mixed: None,
-        },
+        Control::Check { label: label.into(), checked: true, enabled: true, mixed: None },
     )
 }
 
@@ -58,11 +47,7 @@ fn form() -> Form {
         Item::new(
             id,
             r,
-            Control::Button {
-                label: label.into(),
-                enabled: true,
-                default: id == "cancel",
-            },
+            Control::Button { label: label.into(), enabled: true, default: id == "cancel" },
         )
     };
     Form::new(vec![
@@ -70,10 +55,7 @@ fn form() -> Form {
         Item::new(
             "group",
             Rect::new(9, 30, 170, 140),
-            Control::Group {
-                title: "Rows".into(),
-                enabled: true,
-            },
+            Control::Group { title: "Rows".into(), enabled: true },
         ),
         check("first", Rect::new(20, 48, 150, 13), "&First"),
         check("check", CHECK, "&Keep it"),
@@ -130,40 +112,22 @@ fn a_short_client_pins_the_buttons_and_scrolls_the_rest_under_the_bar() {
     assert_eq!(rect(&f, "ok"), Rect { y: 109, ..OK });
     assert_eq!(rect(&f, "cancel"), Rect { y: 109, ..CANCEL });
     let bar = classic().controls().scroll;
-    assert_eq!(
-        f.view,
-        Some(View {
-            rect: Rect::new(0, 0, 200 - bar, 102),
-            keep: KEEP,
-        })
-    );
+    assert_eq!(f.view, Some(View { rect: Rect::new(0, 0, 200 - bar, 102), keep: KEEP }));
     assert_eq!(fs.bar(&f), Some(Rect::new(200 - bar, 0, bar, 102)));
     assert_eq!(fs.hbar(&f), None, "the controls end before the bar");
 
     assert!(fs.wheel(&mut f, 1000));
-    assert_eq!(
-        fs.offset().1,
-        CHECK.bottom() - 102,
-        "the range ends at the last control"
-    );
+    assert_eq!(fs.offset().1, CHECK.bottom() - 102, "the range ends at the last control");
     assert_eq!(rect(&f, "check").bottom(), 102);
     assert_eq!(rect(&f, "ok").y, 109, "the buttons stay");
     assert!(!fs.wheel(&mut f, 1), "at the end");
 
     refit(&mut f, &mut fs, (200, 191));
-    assert_eq!(
-        fs.offset().1,
-        CHECK.bottom() - 152,
-        "a taller client holds the top to its range"
-    );
+    assert_eq!(fs.offset().1, CHECK.bottom() - 152, "a taller client holds the top to its range");
     assert_eq!(rect(&f, "check").bottom(), 152);
     refit(&mut f, &mut fs, SIZE);
     assert!(!fs.scrolls(&f));
-    assert_eq!(
-        f.items,
-        form().items,
-        "a client the form fits takes it back as built"
-    );
+    assert_eq!(f.items, form().items, "a client the form fits takes it back as built");
 }
 
 #[test]
@@ -193,21 +157,14 @@ fn an_inset_view_starts_under_the_header_and_ends_its_gap_over_the_buttons() {
     );
     f.focus_id("first");
     assert!(fs.reveal_focus(&mut f));
-    assert_eq!(
-        rect(&f, "first").y,
-        20,
-        "a control revealed shows under the inset"
-    );
+    assert_eq!(rect(&f, "first").y, 20, "a control revealed shows under the inset");
 }
 
 #[test]
 fn a_narrow_client_scrolls_across_too() {
     let (mut f, mut fs) = fitted(&classic(), 100, (150, 241), as_built);
     let hbar = fs.hbar(&f).expect("a bar along the view");
-    assert!(
-        fs.bar(&f).is_some(),
-        "which takes the view's foot from the controls"
-    );
+    assert!(fs.bar(&f).is_some(), "which takes the view's foot from the controls");
     assert_eq!(hbar.bottom(), 202);
     let thumb_min = f.controls().thumb_min;
     let frame = fs.frame(&f);
@@ -226,11 +183,7 @@ fn the_focused_control_scrolls_into_view() {
     f.focus_id("check");
     assert!(fs.reveal_focus(&mut f));
     let view = f.view.unwrap().rect;
-    assert_eq!(
-        rect(&f, "check").bottom(),
-        view.bottom(),
-        "as little as it takes"
-    );
+    assert_eq!(rect(&f, "check").bottom(), view.bottom(), "as little as it takes");
     f.focus_id("first");
     assert!(fs.reveal_focus(&mut f));
     assert_eq!((fs.offset().1, rect(&f, "first").y), (48, 0));
@@ -257,10 +210,7 @@ fn a_press_that_moved_the_focus_shows_it_once_released() {
     let (mut f, mut fs) = fitted(&classic(), 100, (200, 141), as_built);
     f.focus_id("check");
     fs.pressed(false);
-    assert!(
-        !fs.released(&mut f),
-        "a press that left the focus scrolls nothing"
-    );
+    assert!(!fs.released(&mut f), "a press that left the focus scrolls nothing");
     fs.pressed(true);
     assert!(fs.released(&mut f));
     assert_eq!(rect(&f, "check").bottom(), f.view.unwrap().rect.bottom());
@@ -297,12 +247,7 @@ fn fit_under(mut f: Form, head: &'static [&'static str], client: (i32, i32)) -> 
     let t = classic();
     f.drawn_with(&t.paint());
     let mut fs = FormScroll::new(KEEP, as_built).head(head);
-    fs.fit(
-        &mut f,
-        client,
-        &TextRenderer::load(&t.fonts),
-        t.fonts.size_px,
-    );
+    fs.fit(&mut f, client, &TextRenderer::load(&t.fonts), t.fonts.size_px);
     (f, fs)
 }
 
@@ -323,28 +268,18 @@ fn a_fit_lifts_a_trees_selected_row_to_its_first_to_show_it_under_the_head() {
     for pick in [6, 12] {
         let mut root = Node::new("Rows", true);
         root.expanded = true;
-        root.children = (0..12)
-            .map(|k| Node::new(&format!("Row {k}"), false))
-            .collect();
+        root.children = (0..12).map(|k| Node::new(&format!("Row {k}"), false)).collect();
         let mut tv = TreeView::new(vec![root], Style::Plain);
         let lay = treeview::layout_without_text(&tv, tree, &classic().controls());
         tv.select(pick, &lay);
-        assert!(
-            tv.top > 0 && tv.top < pick,
-            "the tree shows row {pick} low in its rows"
-        );
+        assert!(tv.top > 0 && tv.top < pick, "the tree shows row {pick} low in its rows");
         let mut f = form();
         f.items.retain(|it| it.id != "first");
         f.items.push(Item::new("tree", tree, Control::Tree(tv)));
         f.focus_id("tree");
         let (f, fs) = fit_under(f, &["note"], (200, 141));
-        let Some(Control::Tree(tv)) = f.item("tree").map(|it| &it.control) else {
-            unreachable!()
-        };
-        assert_eq!(
-            tv.top, pick,
-            "row {pick} is the tree's first, the last past its end"
-        );
+        let Some(Control::Tree(tv)) = f.item("tree").map(|it| &it.control) else { unreachable!() };
+        assert_eq!(tv.top, pick, "row {pick} is the tree's first, the last past its end");
         let view = f.view.unwrap().rect;
         let row = f.focus_part().unwrap();
         assert!(rect(&f, "note").y >= view.y, "the head shows");
@@ -365,11 +300,7 @@ fn the_bars_arrow_steps_a_line_its_track_a_view_and_its_thumb_drags() {
     assert!(fs.ticking(), "the arrow repeats while held");
     assert!(fs.release());
     assert!(fs.press(&mut f, x, bar.bottom() - bar.width - 4));
-    assert_eq!(
-        fs.offset().1,
-        range,
-        "the track pages a view, held to the range"
-    );
+    assert_eq!(fs.offset().1, range, "the track pages a view, held to the range");
     fs.release();
     assert!(fs.wheel(&mut f, -1000));
     let thumb_min = f.controls().thumb_min;
@@ -390,18 +321,10 @@ fn the_layout_gives_up_room_beside_the_bar_once_the_form_scrolls() {
     assert_eq!(fs.hbar(&f), None);
     let view = f.view.unwrap().rect;
     assert!(rect(&f, "note").right() + 9 <= view.right());
-    assert_eq!(
-        rect(&f, "cancel").right() + 9,
-        190,
-        "the buttons keep to the corner"
-    );
+    assert_eq!(rect(&f, "cancel").right() + 9, 190, "the buttons keep to the corner");
     let (f, fs) = fitted(&classic(), 100, (190, 241), narrowing);
     assert!(!fs.scrolls(&f));
-    assert_eq!(
-        rect(&f, "note").width,
-        172,
-        "no bar, no room given up for it"
-    );
+    assert_eq!(rect(&f, "note").width, 172, "no bar, no room given up for it");
 }
 
 #[test]
@@ -425,15 +348,9 @@ fn at_grown_text_the_view_ends_at_the_bar_and_over_the_buttons_in_px() {
     let bar = fs.bar(&f).unwrap();
     let view = u.rect(f.view.unwrap().rect);
     assert_eq!((view.bottom(), bar.bottom()), (bar.height, bar.height));
-    assert!(
-        (bar.x - 1..=bar.x).contains(&view.right()),
-        "{view:?} {bar:?}"
-    );
+    assert!((bar.x - 1..=bar.x).contains(&view.right()), "{view:?} {bar:?}");
     let cancel = u.rect(rect(&f, "cancel"));
-    assert!(
-        cancel.right() <= 380 && cancel.bottom() <= 300,
-        "{cancel:?}"
-    );
+    assert!(cancel.right() <= 380 && cancel.bottom() <= 300, "{cancel:?}");
     assert!(cancel.y > view.bottom());
 }
 
@@ -454,9 +371,7 @@ fn radios() -> Form {
 
 /// The lowest row that differs from `face`.
 fn lowest_ink(c: &Canvas, face: u32, cols: (i32, i32), top: i32, below: i32) -> Option<i32> {
-    (top..below)
-        .rev()
-        .find(|&y| (cols.0..cols.1).any(|x| c.get(x, y) != face))
+    (top..below).rev().find(|&y| (cols.0..cols.1).any(|x| c.get(x, y) != face))
 }
 
 #[test]
@@ -515,19 +430,11 @@ fn a_reader_click_on_a_hidden_control_scrolls_it_in_and_lands_on_it() {
             .map(|(id, _)| *id)
             .unwrap()
     };
-    let (_, view) = (nodes.iter())
-        .find(|(_, n)| n.role() == Role::ScrollView)
-        .unwrap();
+    let (_, view) = (nodes.iter()).find(|(_, n)| n.role() == Role::ScrollView).unwrap();
     let cancel = find(Role::DefaultButton, "Cancel");
-    assert!(
-        !view.children().contains(&cancel),
-        "a kept button hangs off the view"
-    );
+    assert!(!view.children().contains(&cancel), "a kept button hangs off the view");
     let hidden = find(Role::CheckBox, "Keep it");
-    let click = Request {
-        node: hidden,
-        act: Act::Click,
-    };
+    let click = Request { node: hidden, act: Act::Click };
     let Route::Reveal { reveal, then } = p.route(click) else {
         panic!("a hidden check box is revealed first");
     };
@@ -576,10 +483,7 @@ fn a_scrolled_form_pins_at_scale_1_and_2() {
                 };
                 assert!(inked(bar), "{i:?} {state} x{s}: the bar draws");
                 let gap = Rect::new(0, bar.bottom(), bar.x, (109 - 102) * s);
-                assert!(
-                    !inked(gap),
-                    "{i:?} {state} x{s}: nothing shows under the view"
-                );
+                assert!(!inked(gap), "{i:?} {state} x{s}: nothing shows under the view");
                 got.push((format!("{} {state} {s}", i.as_str()), fnv(&c)));
             }
         }

@@ -111,9 +111,7 @@ fn connect(server: &Server, timeout: Duration) -> Result<Box<dyn Stream>, Error>
 fn head(method: &str, resource: &str, len: Option<u64>, server: &Server, user: &str) -> String {
     let mut h = format!("{method} {resource} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n");
     if let Some(len) = len {
-        h.push_str(&format!(
-            "Content-Type: application/ipp\r\nContent-Length: {len}\r\n"
-        ));
+        h.push_str(&format!("Content-Type: application/ipp\r\nContent-Length: {len}\r\n"));
     }
     if matches!(server, Server::Socket(_)) && !user.is_empty() {
         h.push_str(&format!("Authorization: PeerCred {user}\r\n"));
@@ -150,20 +148,13 @@ pub fn post_read(
     user: &str,
     timeout: Duration,
 ) -> Result<Reply, Error> {
-    post_body(
-        server,
-        resource,
-        head.len() as u64 + len,
-        user,
-        timeout,
-        |s| {
-            s.write_all(head)?;
-            match std::io::copy(&mut rest.take(len), s)? {
-                n if n == len => Ok(()),
-                _ => Err(std::io::ErrorKind::UnexpectedEof.into()),
-            }
-        },
-    )
+    post_body(server, resource, head.len() as u64 + len, user, timeout, |s| {
+        s.write_all(head)?;
+        match std::io::copy(&mut rest.take(len), s)? {
+            n if n == len => Ok(()),
+            _ => Err(std::io::ErrorKind::UnexpectedEof.into()),
+        }
+    })
 }
 
 /// `write` writes the body, `len` bytes.
@@ -176,8 +167,7 @@ fn post_body(
     write: impl FnOnce(&mut dyn Stream) -> std::io::Result<()>,
 ) -> Result<Reply, Error> {
     let mut s = connect(server, timeout)?;
-    s.write_all(head("POST", resource, Some(len), server, user).as_bytes())
-        .map_err(io)?;
+    s.write_all(head("POST", resource, Some(len), server, user).as_bytes()).map_err(io)?;
     write(&mut *s).map_err(io)?;
     s.flush().map_err(io)?;
     read_reply(&mut s)
@@ -194,8 +184,7 @@ fn io(e: std::io::Error) -> Error {
 
 pub fn get(server: &Server, resource: &str, user: &str) -> Result<Reply, Error> {
     let mut s = connect(server, TIMEOUT)?;
-    s.write_all(head("GET", resource, None, server, user).as_bytes())
-        .map_err(io)?;
+    s.write_all(head("GET", resource, None, server, user).as_bytes()).map_err(io)?;
     read_reply(&mut s)
 }
 
@@ -225,12 +214,8 @@ fn read_reply(s: &mut dyn Stream) -> Result<Reply, Error> {
 /// With neither a length nor chunking the body runs to the end.
 fn parse_reply(raw: &[u8]) -> Result<Reply, Error> {
     let bad = Error::BadReply;
-    let Head {
-        end,
-        status,
-        chunked,
-        length,
-    } = reply_head(raw).ok_or_else(|| bad("no header end"))?;
+    let Head { end, status, chunked, length } =
+        reply_head(raw).ok_or_else(|| bad("no header end"))?;
     let status = status.ok_or_else(|| bad("status line"))?;
     let rest = &raw[end..];
     let body = if chunked {
@@ -254,10 +239,8 @@ fn reply_head(raw: &[u8]) -> Option<Head> {
     let end = raw.windows(4).position(|w| w == b"\r\n\r\n")?;
     let text = String::from_utf8_lossy(&raw[..end]);
     let mut lines = text.split("\r\n");
-    let status = lines
-        .next()
-        .and_then(|l| l.split_whitespace().nth(1))
-        .and_then(|c| c.parse::<u16>().ok());
+    let status =
+        lines.next().and_then(|l| l.split_whitespace().nth(1)).and_then(|c| c.parse::<u16>().ok());
     let mut chunked = false;
     let mut length = None;
     for l in lines {
@@ -271,12 +254,7 @@ fn reply_head(raw: &[u8]) -> Option<Head> {
             length = v.parse::<usize>().ok();
         }
     }
-    Some(Head {
-        end: end + 4,
-        status,
-        chunked,
-        length,
-    })
+    Some(Head { end: end + 4, status, chunked, length })
 }
 
 /// How far a reply has been read, so each read scans only the new bytes.
@@ -359,18 +337,9 @@ mod tests {
 
     #[test]
     fn the_server_comes_from_cups_server_first() {
-        assert_eq!(
-            Server::from_env(Some("/tmp/c.sock")),
-            Server::Socket("/tmp/c.sock".into())
-        );
-        assert_eq!(
-            Server::from_env(Some("print.lan")),
-            Server::Tcp("print.lan:631".into())
-        );
-        assert_eq!(
-            Server::from_env(Some("print.lan:8631")),
-            Server::Tcp("print.lan:8631".into())
-        );
+        assert_eq!(Server::from_env(Some("/tmp/c.sock")), Server::Socket("/tmp/c.sock".into()));
+        assert_eq!(Server::from_env(Some("print.lan")), Server::Tcp("print.lan:631".into()));
+        assert_eq!(Server::from_env(Some("print.lan:8631")), Server::Tcp("print.lan:8631".into()));
         let at = |var| Server::socket_from_env(var);
         assert_eq!(at(None), Some(SOCKET.into()), "made when cupsd starts");
         assert_eq!(at(Some("/tmp/c.sock")), Some("/tmp/c.sock".into()));
@@ -403,11 +372,7 @@ mod tests {
             let whole = |got: &[u8]| {
                 let end = got.windows(4).position(|w| w == b"\r\n\r\n")? + 4;
                 let head = std::str::from_utf8(&got[..end]).ok()?;
-                let len = head
-                    .split("Content-Length: ")
-                    .nth(1)?
-                    .split("\r\n")
-                    .next()?;
+                let len = head.split("Content-Length: ").nth(1)?.split("\r\n").next()?;
                 Some(got.len() >= end + len.parse::<usize>().ok()?)
             };
             while whole(&got) != Some(true)
@@ -437,17 +402,8 @@ mod tests {
 
     #[test]
     fn a_body_shorter_than_its_length_is_a_break_before_any_reply() {
-        let (reply, got) = served(|s| {
-            post_read(
-                s,
-                "/printers/a",
-                b"IPP",
-                &mut &b"short"[..],
-                14,
-                "",
-                TIMEOUT,
-            )
-        });
+        let (reply, got) =
+            served(|s| post_read(s, "/printers/a", b"IPP", &mut &b"short"[..], 14, "", TIMEOUT));
         let err = reply.err();
         assert!(matches!(err, Some(Error::Io(_))), "{err:?}");
         assert!(got.ends_with(b"IPPshort"));
@@ -497,11 +453,7 @@ mod tests {
         sized.extend_from_slice(&body);
         for reply in [chunked, sized] {
             for step in [1, reply.len()] {
-                let mut s = Trickle {
-                    reply: reply.clone(),
-                    at: 0,
-                    step,
-                };
+                let mut s = Trickle { reply: reply.clone(), at: 0, step };
                 let got = read_reply(&mut s).ok().map(|r| r.body);
                 assert_eq!(got.as_deref(), Some(body.as_slice()), "{step} bytes a read");
             }
@@ -511,19 +463,12 @@ mod tests {
     #[test]
     fn a_reply_is_whole_by_its_length_or_last_chunk() {
         assert!(!whole(b"HTTP/1.1 403 Forbidden\r\nContent-Length: 3\r\n"));
-        assert!(!whole(
-            b"HTTP/1.1 403 Forbidden\r\nContent-Length: 3\r\n\r\nab"
-        ));
-        assert!(whole(
-            b"HTTP/1.1 403 Forbidden\r\nContent-Length: 3\r\n\r\nabc"
-        ));
+        assert!(!whole(b"HTTP/1.1 403 Forbidden\r\nContent-Length: 3\r\n\r\nab"));
+        assert!(whole(b"HTTP/1.1 403 Forbidden\r\nContent-Length: 3\r\n\r\nabc"));
         let chunked = b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nabc\r\n";
         assert!(!whole(chunked));
         assert!(whole(&[&chunked[..], b"0\r\n\r\n"].concat()));
-        assert!(
-            !whole(b"HTTP/1.0 200 OK\r\n\r\nno length"),
-            "runs to the end"
-        );
+        assert!(!whole(b"HTTP/1.0 200 OK\r\n\r\nno length"), "runs to the end");
     }
 
     /// cupsd answers a refused job operation and keeps the socket open; the reply is read by length.
@@ -543,8 +488,7 @@ mod tests {
     #[test]
     fn a_reply_that_never_comes_is_a_timeout_and_a_cut_one_a_break() {
         let (mut ours, cupsd) = UnixStream::pair().unwrap();
-        ours.set_read_timeout(Some(Duration::from_millis(50)))
-            .unwrap();
+        ours.set_read_timeout(Some(Duration::from_millis(50))).unwrap();
         assert!(matches!(read_reply(&mut ours), Err(Error::TimedOut(_))));
         drop(cupsd);
         let (mut ours, cupsd) = UnixStream::pair().unwrap();

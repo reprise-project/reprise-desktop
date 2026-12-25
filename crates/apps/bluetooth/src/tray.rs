@@ -27,10 +27,7 @@ pub enum TrayMsg {
 }
 
 pub fn connected(s: &Snapshot) -> Vec<&Device> {
-    s.devices
-        .iter()
-        .filter(|d| d.paired && d.connected)
-        .collect()
+    s.devices.iter().filter(|d| d.paired && d.connected).collect()
 }
 
 pub fn translate(msg: Msg, s: &Snapshot) -> Option<TrayMsg> {
@@ -52,39 +49,28 @@ fn receiving(t: &bz::Transfer) -> String {
 pub fn menu(s: &Snapshot) -> Rows<TrayMsg> {
     let mut rows = Rows::default();
     for t in &s.receiving {
-        rows.add(TrayMsg::Receiving(t.path.clone()), |id| {
-            Node::inert(id, receiving(t))
-        })
-        .add(TrayMsg::StopReceiving(t.path.clone()), |id| {
-            Node::row(id, tr!("tray-stop-receiving")).marked()
-        })
-        .separator();
+        rows.add(TrayMsg::Receiving(t.path.clone()), |id| Node::inert(id, receiving(t)))
+            .add(TrayMsg::StopReceiving(t.path.clone()), |id| {
+                Node::row(id, tr!("tray-stop-receiving")).marked()
+            })
+            .separator();
     }
     if s.adapter.as_ref().is_some_and(|a| a.powered) {
         let devices = connected(s);
         for d in &devices {
-            rows.add(TrayMsg::Device(d.path.clone()), |id| {
-                Node::row(id, bz::battery_row(d))
-            });
+            rows.add(TrayMsg::Device(d.path.clone()), |id| Node::row(id, bz::battery_row(d)));
         }
         if !devices.is_empty() {
             rows.separator();
         }
     }
-    rows.add(TrayMsg::Show, |id| {
-        Node::row(id, tr!("tray-show")).marked().as_default()
-    });
+    rows.add(TrayMsg::Show, |id| Node::row(id, tr!("tray-show")).marked().as_default());
     if let Some(a) = &s.adapter {
         if a.powered {
             rows.add(TrayMsg::Add, |id| Node::row(id, tr!("tray-add")).marked());
         }
-        let word = if a.powered {
-            tr!("tray-turn-off")
-        } else {
-            tr!("tray-turn-on")
-        };
-        rows.separator()
-            .add(TrayMsg::TogglePower, |id| Node::row(id, word).marked());
+        let word = if a.powered { tr!("tray-turn-off") } else { tr!("tray-turn-on") };
+        rows.separator().add(TrayMsg::TogglePower, |id| Node::row(id, word).marked());
     }
     if let Some(mode) = s.airplane {
         rows.airplane(
@@ -95,8 +81,7 @@ pub fn menu(s: &Snapshot) -> Rows<TrayMsg> {
             &reprisekit::kit_tr!("airplane-killed"),
         );
     }
-    rows.separator()
-        .add(TrayMsg::Exit, |id| Node::row(id, tr!("tray-exit")).marked());
+    rows.separator().add(TrayMsg::Exit, |id| Node::row(id, tr!("tray-exit")).marked());
     rows
 }
 
@@ -120,20 +105,13 @@ pub fn tooltip(s: &Snapshot) -> String {
 
 /// The theme icon a host without Reprise's pictures shows.
 fn icon_name(on: bool) -> &'static str {
-    if on {
-        "bluetooth-active"
-    } else {
-        "bluetooth-disabled"
-    }
+    if on { "bluetooth-active" } else { "bluetooth-disabled" }
 }
 
 pub fn shown(s: &Snapshot) -> Shown {
     let on = s.adapter.as_ref().is_some_and(|a| a.powered);
     Shown {
-        icon: Icon::Art(
-            TrayArt::Bluetooth { on }.id(),
-            Box::new(Icon::Name(icon_name(on).into())),
-        ),
+        icon: Icon::Art(TrayArt::Bluetooth { on }.id(), Box::new(Icon::Name(icon_name(on).into()))),
         tip: tooltip(s),
         active: s.adapter.is_some(),
         nodes: menu_nodes(s),
@@ -164,11 +142,7 @@ mod tests {
 
     fn snap(powered: bool, connected: usize) -> Snapshot {
         Snapshot {
-            adapter: Some(Adapter {
-                path: "/a".into(),
-                powered,
-                ..Adapter::default()
-            }),
+            adapter: Some(Adapter { path: "/a".into(), powered, ..Adapter::default() }),
             devices: (0..connected)
                 .map(|i| Device {
                     path: format!("/a/{i}"),
@@ -191,14 +165,8 @@ mod tests {
         assert_eq!(tooltip(&Snapshot::default()), "No Bluetooth adapter");
         assert_eq!(tooltip(&snap(false, 0)), "Bluetooth is off");
         assert_eq!(tooltip(&snap(true, 0)), "Bluetooth: no devices connected");
-        assert_eq!(
-            tooltip(&snap(true, 1)),
-            "Bluetooth: 1 device connected\nDev 0"
-        );
-        assert_eq!(
-            tooltip(&snap(true, 3)),
-            "Bluetooth: 3 devices connected\nDev 0\nDev 1\nDev 2"
-        );
+        assert_eq!(tooltip(&snap(true, 1)), "Bluetooth: 1 device connected\nDev 0");
+        assert_eq!(tooltip(&snap(true, 3)), "Bluetooth: 3 devices connected\nDev 0\nDev 1\nDev 2");
     }
 
     #[test]
@@ -212,10 +180,7 @@ mod tests {
             battery: Some(50),
             ..Device::default()
         });
-        assert_eq!(
-            tooltip(&s),
-            "Bluetooth: 2 devices connected\nDev 0 \u{2014} 80%\nDev 1"
-        );
+        assert_eq!(tooltip(&s), "Bluetooth: 2 devices connected\nDev 0 \u{2014} 80%\nDev 1");
         assert_eq!(
             labels(&s)[..3],
             ["Dev 0 \u{2014} 80%", "Dev 1", ""],
@@ -247,18 +212,9 @@ mod tests {
         );
         assert_eq!(
             labels(&snap(false, 0)),
-            [
-                "Show Bluetooth Devices",
-                "",
-                "Turn Bluetooth On",
-                "",
-                "Exit"
-            ]
+            ["Show Bluetooth Devices", "", "Turn Bluetooth On", "", "Exit"]
         );
-        assert_eq!(
-            labels(&Snapshot::default()),
-            ["Show Bluetooth Devices", "", "Exit"]
-        );
+        assert_eq!(labels(&Snapshot::default()), ["Show Bluetooth Devices", "", "Exit"]);
     }
 
     #[test]
@@ -269,14 +225,7 @@ mod tests {
         let labels: Vec<&str> = nodes.iter().map(|n| n.label.as_str()).collect();
         assert_eq!(
             labels,
-            [
-                "Show Bluetooth Devices",
-                "",
-                "Turn Bluetooth On",
-                "Airplane Mode",
-                "",
-                "Exit"
-            ]
+            ["Show Bluetooth Devices", "", "Turn Bluetooth On", "Airplane Mode", "", "Exit"]
         );
         assert_eq!(nodes[3].toggle, Some(true));
         s.airplane = Some(Mode::Off);
@@ -303,14 +252,8 @@ mod tests {
         let on = snap(true, 0);
         let click = |row| translate(Rows::clicked(&row), &on);
         assert_eq!(translate(Msg::Activate(0, 0), &on), Some(TrayMsg::Show));
-        let bold: Vec<i32> = (menu_nodes(&on).iter().filter(|n| n.default))
-            .map(|n| n.id)
-            .collect();
-        assert_eq!(
-            bold,
-            [Rows::id(&TrayMsg::Show)],
-            "the row a double-click runs"
-        );
+        let bold: Vec<i32> = (menu_nodes(&on).iter().filter(|n| n.default)).map(|n| n.id).collect();
+        assert_eq!(bold, [Rows::id(&TrayMsg::Show)], "the row a double-click runs");
         assert_eq!(click(TrayMsg::Add), Some(TrayMsg::Add));
         assert_eq!(click(TrayMsg::TogglePower), Some(TrayMsg::TogglePower));
         assert_eq!(click(TrayMsg::Exit), Some(TrayMsg::Exit));

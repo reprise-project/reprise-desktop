@@ -18,18 +18,12 @@ use std::sync::mpsc::TryRecvError;
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 /// How long the loop waits for a read under home. Tests wait as long as it takes.
-pub(crate) const HOME_WAIT: std::time::Duration = if cfg!(test) {
-    std::time::Duration::from_secs(60)
-} else {
-    repriseapp::listjob::WAIT
-};
+pub(crate) const HOME_WAIT: std::time::Duration =
+    if cfg!(test) { std::time::Duration::from_secs(60) } else { repriseapp::listjob::WAIT };
 
 /// Not at all, as the Startup list is there without its marks. Tests see it with them.
-pub(crate) const GONE_WAIT: std::time::Duration = if cfg!(test) {
-    std::time::Duration::from_secs(60)
-} else {
-    std::time::Duration::ZERO
-};
+pub(crate) const GONE_WAIT: std::time::Duration =
+    if cfg!(test) { std::time::Duration::from_secs(60) } else { std::time::Duration::ZERO };
 
 /// A read that missed its wait, once it lands.
 type Late<T> = Arc<Mutex<Option<T>>>;
@@ -109,9 +103,7 @@ impl HomeWrites {
     }
 
     pub(crate) fn reader_logon_out(&self) -> usize {
-        (self.out.iter())
-            .filter(|o| matches!(o.then, Then::ReaderLogon))
-            .count()
+        (self.out.iter()).filter(|o| matches!(o.then, Then::ReaderLogon)).count()
     }
 
     /// One that a close past its wait says it drops.
@@ -167,11 +159,7 @@ impl Themes {
         let sound_events = (sounds.iter())
             .map(|t| (t.clone(), repriseaudio::sounds::event_sounds(dirs, t)))
             .collect();
-        Themes {
-            sounds,
-            sound_events,
-            ..Themes::default()
-        }
+        Themes { sounds, sound_events, ..Themes::default() }
     }
 }
 
@@ -229,10 +217,7 @@ impl SettingsApp {
         log::warn!("the state files do not answer; the sheet opens at its default size");
         self.state_unread = Some(StateEdits::default());
         // Taken as kept, so the sheet writes the state file only once the page moves.
-        let first = winstate::Saved {
-            page: Page::all().next(),
-            ..Default::default()
-        };
+        let first = winstate::Saved { page: Page::all().next(), ..Default::default() };
         (first, None)
     }
 

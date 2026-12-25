@@ -16,12 +16,7 @@ pub enum Auth {
 }
 
 impl Auth {
-    pub const ALL: [Auth; 4] = [
-        Auth::Tls,
-        Auth::Password,
-        Auth::PasswordTls,
-        Auth::StaticKey,
-    ];
+    pub const ALL: [Auth; 4] = [Auth::Tls, Auth::Password, Auth::PasswordTls, Auth::StaticKey];
 
     pub fn key(self) -> &'static str {
         match self {
@@ -43,10 +38,7 @@ impl Auth {
 
     /// The plugin reads a missing or unknown type as TLS.
     fn from_key(key: &str) -> Auth {
-        Auth::ALL
-            .into_iter()
-            .find(|a| a.key() == key)
-            .unwrap_or_default()
+        Auth::ALL.into_iter().find(|a| a.key() == key).unwrap_or_default()
     }
 
     pub fn index(self) -> usize {
@@ -108,12 +100,8 @@ const FORM_KEYS: [&str; 10] = [
 ];
 
 pub fn from_data(name: &str, data: &[(String, String)]) -> Config {
-    let get = |k: &str| {
-        data.iter()
-            .find(|(key, _)| key == k)
-            .map(|(_, v)| v.clone())
-            .unwrap_or_default()
-    };
+    let get =
+        |k: &str| data.iter().find(|(key, _)| key == k).map(|(_, v)| v.clone()).unwrap_or_default();
     Config {
         name: name.to_string(),
         gateway: get("remote"),
@@ -129,11 +117,7 @@ pub fn from_data(name: &str, data: &[(String, String)]) -> Config {
             .map_or(0, |i| i + 1),
         local_ip: get("local-ip"),
         remote_ip: get("remote-ip"),
-        rest: data
-            .iter()
-            .filter(|(k, _)| !FORM_KEYS.contains(&k.as_str()))
-            .cloned()
-            .collect(),
+        rest: data.iter().filter(|(k, _)| !FORM_KEYS.contains(&k.as_str())).cloned().collect(),
         ..Config::default()
     }
 }
@@ -146,12 +130,8 @@ pub fn to_data(cfg: &Config) -> Vec<(String, String)> {
         let secret = flags_key.strip_suffix("-flags").unwrap_or(flags_key);
         stored.iter().any(|(k, _)| k == secret)
     };
-    let mut out: Vec<(String, String)> = cfg
-        .rest
-        .iter()
-        .filter(|(k, _)| !stores(k))
-        .cloned()
-        .collect();
+    let mut out: Vec<(String, String)> =
+        cfg.rest.iter().filter(|(k, _)| !stores(k)).cloned().collect();
     let direction = (cfg.direction.checked_sub(1)).and_then(|i| DIRECTIONS.get(i));
     let fields = [
         ("connection-type", cfg.auth.key()),
@@ -161,10 +141,7 @@ pub fn to_data(cfg: &Config) -> Vec<(String, String)> {
         ("cert", cfg.cert.trim()),
         ("key", cfg.key.trim()),
         ("static-key", cfg.static_key.trim()),
-        (
-            "static-key-direction",
-            direction.copied().unwrap_or_default(),
-        ),
+        ("static-key-direction", direction.copied().unwrap_or_default()),
         ("local-ip", cfg.local_ip.trim()),
         ("remote-ip", cfg.remote_ip.trim()),
     ];
@@ -199,8 +176,7 @@ impl Config {
 
     /// Whether an agent is asked for the secret ([`crate::nm::AGENT_FLAGS`]).
     pub fn asked(&self, flags_key: &str) -> bool {
-        self.flags(flags_key)
-            .is_some_and(|f| crate::nm::agent_flags(f) != 0)
+        self.flags(flags_key).is_some_and(|f| crate::nm::agent_flags(f) != 0)
     }
 
     /// An agent asks for the secret at each connect; one it keeps (AGENT_OWNED) can be typed anew.
@@ -226,22 +202,12 @@ pub fn check(cfg: &Config) -> Option<(&'static str, String)> {
     let a = cfg.auth;
     let missing = [
         (true, cfg.name.as_str(), "name", tr!("ovpn-need-name")),
-        (
-            true,
-            cfg.gateway.as_str(),
-            "gateway",
-            tr!("ovpn-need-gateway"),
-        ),
+        (true, cfg.gateway.as_str(), "gateway", tr!("ovpn-need-gateway")),
         (a.user(), cfg.user.as_str(), "user", tr!("ovpn-need-user")),
         (a.ca(), cfg.ca.as_str(), "ca", tr!("ovpn-need-ca")),
         (a.certs(), cfg.cert.as_str(), "cert", tr!("ovpn-need-cert")),
         (a.certs(), cfg.key.as_str(), "key", tr!("ovpn-need-key")),
-        (
-            a == Auth::StaticKey,
-            cfg.static_key.as_str(),
-            "static",
-            tr!("ovpn-need-static-key"),
-        ),
+        (a == Auth::StaticKey, cfg.static_key.as_str(), "static", tr!("ovpn-need-static-key")),
     ];
     missing
         .into_iter()
@@ -254,9 +220,7 @@ mod tests {
     use super::*;
 
     fn pairs(p: &[(&str, &str)]) -> Vec<(String, String)> {
-        p.iter()
-            .map(|(k, v)| (k.to_string(), v.to_string()))
-            .collect()
+        p.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect()
     }
 
     #[test]
@@ -274,11 +238,7 @@ mod tests {
         assert_eq!(cfg.gateway, "vpn.example.org:1194");
         assert_eq!(cfg.ca, "/etc/vpn/ca.crt");
         assert_eq!(cfg.rest, pairs(&[("dev", "tun"), ("password-flags", "1")]));
-        assert_eq!(
-            to_data(&cfg),
-            data,
-            "an untouched form saves what it loaded"
-        );
+        assert_eq!(to_data(&cfg), data, "an untouched form saves what it loaded");
     }
 
     #[test]
@@ -289,10 +249,7 @@ mod tests {
             to_data(&cfg),
             pairs(&[("connection-type", "password"), ("password-flags", "0")])
         );
-        assert_eq!(
-            secrets(&cfg),
-            vec![("password".to_string(), Psk::new("hunter2"))]
-        );
+        assert_eq!(secrets(&cfg), vec![("password".to_string(), Psk::new("hunter2"))]);
     }
 
     #[test]
@@ -317,18 +274,12 @@ mod tests {
         let mut cfg = from_data("Work", &data);
         cfg.password = Psk::new("hunter2");
         assert_eq!(to_data(&cfg), data);
-        assert_eq!(
-            secrets(&cfg),
-            vec![("password".to_string(), Psk::new("hunter2"))]
-        );
+        assert_eq!(secrets(&cfg), vec![("password".to_string(), Psk::new("hunter2"))]);
     }
 
     #[test]
     fn an_unknown_type_reads_as_tls_and_a_cleared_field_drops_its_key() {
-        let mut cfg = from_data(
-            "Work",
-            &pairs(&[("connection-type", "odd"), ("cert", "/a.crt")]),
-        );
+        let mut cfg = from_data("Work", &pairs(&[("connection-type", "odd"), ("cert", "/a.crt")]));
         assert_eq!(cfg.auth, Auth::Tls);
         cfg.cert.clear();
         assert_eq!(to_data(&cfg), pairs(&[("connection-type", "tls")]));

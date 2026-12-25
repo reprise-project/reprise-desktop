@@ -102,12 +102,7 @@ impl Host {
     pub(crate) fn grip_pointer(&mut self, win: WinId, p: &PointerInput) -> bool {
         let (at, press) = match *p {
             PointerInput::Motion { x, y } => ((x, y), false),
-            PointerInput::Press {
-                x,
-                y,
-                button: BTN_LEFT,
-                ..
-            } => ((x, y), true),
+            PointerInput::Press { x, y, button: BTN_LEFT, .. } => ((x, y), true),
             _ => return false,
         };
         let Some(size) = self.slots.iter().find(|s| s.id == win).map(|s| s.size) else {
@@ -215,10 +210,7 @@ mod tests {
         p.set_grip(Some(Shape::EResize));
         p.ask(Kit::Default);
         p.set_grip(None);
-        assert_eq!(
-            *sent.0.borrow(),
-            [(1, Shape::Text), (1, Shape::EResize), (1, Shape::Default)]
-        );
+        assert_eq!(*sent.0.borrow(), [(1, Shape::Text), (1, Shape::EResize), (1, Shape::Default)]);
     }
 
     #[test]

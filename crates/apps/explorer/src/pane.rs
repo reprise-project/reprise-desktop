@@ -73,10 +73,7 @@ impl Plays {
         let Place::Folder(dir) = place else {
             return None;
         };
-        let (music, videos) = (
-            root_depth(&roots.music, dir),
-            root_depth(&roots.videos, dir),
-        );
+        let (music, videos) = (root_depth(&roots.music, dir), root_depth(&roots.videos, dir));
         match music.max(videos)? {
             deepest if music == Some(deepest) => Some(Plays::Songs),
             _ => Some(Plays::Videos),
@@ -111,13 +108,7 @@ pub struct Pictures {
 }
 
 fn row(text: &str, icons: &[&'static str], cmd: Command, enabled: bool) -> PaneRow {
-    PaneRow {
-        text: text.to_string(),
-        icons: icons.to_vec(),
-        cmd,
-        enabled,
-        tip: None,
-    }
+    PaneRow { text: text.to_string(), icons: icons.to_vec(), cmd, enabled, tip: None }
 }
 
 fn dead(text: &str, icons: &[&'static str]) -> PaneRow {
@@ -136,12 +127,7 @@ pub fn tasks(place: &Place, sel: Sel, count: usize) -> PaneSection {
                     true,
                 ),
                 dead(&tr!("pane-tasks-add-or-remove-programs"), PROGRAMS),
-                row(
-                    &tr!("pane-tasks-change-a-setting"),
-                    SETTINGS,
-                    Command::Settings,
-                    true,
-                ),
+                row(&tr!("pane-tasks-change-a-setting"), SETTINGS, Command::Settings, true),
             ],
         ),
         Place::Network(_) => (
@@ -155,12 +141,7 @@ pub fn tasks(place: &Place, sel: Sel, count: usize) -> PaneSection {
         ),
         Place::Archive(..) => (
             tr!("pane-tasks-folder-tasks"),
-            vec![row(
-                &tr!("pane-tasks-extract-all-files"),
-                EXTRACT,
-                Command::ExtractAll,
-                true,
-            )],
+            vec![row(&tr!("pane-tasks-extract-all-files"), EXTRACT, Command::ExtractAll, true)],
         ),
         Place::RecycleBin if count == 0 => (tr!("pane-tasks-recycle-bin-tasks"), Vec::new()),
         Place::RecycleBin => (
@@ -173,33 +154,22 @@ pub fn tasks(place: &Place, sel: Sel, count: usize) -> PaneSection {
                     true,
                 ),
                 match sel {
-                    Sel::None => row(
-                        &tr!("pane-tasks-restore-all-items"),
-                        RESTORE,
-                        Command::Restore,
-                        true,
-                    ),
+                    Sel::None => {
+                        row(&tr!("pane-tasks-restore-all-items"), RESTORE, Command::Restore, true)
+                    }
                     Sel::Many { .. } => row(
                         &tr!("pane-tasks-restore-the-selected-items"),
                         RESTORE,
                         Command::Restore,
                         true,
                     ),
-                    _ => row(
-                        &tr!("pane-tasks-restore-this-item"),
-                        RESTORE,
-                        Command::Restore,
-                        true,
-                    ),
+                    _ => row(&tr!("pane-tasks-restore-this-item"), RESTORE, Command::Restore, true),
                 },
             ],
         ),
         _ => (tr!("pane-tasks-file-and-folder-tasks"), folder_tasks(sel)),
     };
-    PaneSection {
-        title: title.to_string(),
-        rows,
-    }
+    PaneSection { title: title.to_string(), rows }
 }
 
 pub fn picture_tasks(p: Pictures) -> PaneSection {
@@ -225,19 +195,11 @@ pub fn picture_tasks(p: Pictures) -> PaneSection {
             true,
         ));
     }
-    PaneSection {
-        title: tr!("pane-picture-tasks"),
-        rows,
-    }
+    PaneSection { title: tr!("pane-picture-tasks"), rows }
 }
 
 pub fn play_tasks(m: PlayTasks) -> PaneSection {
-    let mut rows = vec![row(
-        &tr!("pane-music-tasks-play-all"),
-        PLAY_ALL,
-        Command::PlayAll,
-        m.any,
-    )];
+    let mut rows = vec![row(&tr!("pane-music-tasks-play-all"), PLAY_ALL, Command::PlayAll, m.any)];
     if m.picked {
         rows.push(row(
             &tr!("pane-music-tasks-play-selection"),
@@ -301,9 +263,7 @@ pub fn in_roots(roots: &[PathBuf], dir: &Path) -> bool {
 }
 
 fn root_depth(roots: &[PathBuf], dir: &Path) -> Option<usize> {
-    (roots.iter().filter(|r| dir.starts_with(r)))
-        .map(|r| r.components().count())
-        .max()
+    (roots.iter().filter(|r| dir.starts_with(r))).map(|r| r.components().count()).max()
 }
 
 pub fn is_pictures(roots: &Roots, place: &Place) -> bool {
@@ -327,47 +287,16 @@ pub fn kind_view(roots: &Roots, place: &Place) -> Option<Mode> {
 fn folder_tasks(sel: Sel) -> Vec<PaneRow> {
     match sel {
         Sel::None => vec![
-            row(
-                &tr!("pane-folder-tasks-make-a-new-folder"),
-                NEW_FOLDER,
-                Command::NewFolder,
-                true,
-            ),
-            dead(
-                &tr!("pane-folder-tasks-publish-this-folder-to-the-web"),
-                PUBLISH,
-            ),
+            row(&tr!("pane-folder-tasks-make-a-new-folder"), NEW_FOLDER, Command::NewFolder, true),
+            dead(&tr!("pane-folder-tasks-publish-this-folder-to-the-web"), PUBLISH),
             dead(&tr!("pane-folder-tasks-share-this-folder"), SHARE),
         ],
         Sel::File => vec![
-            row(
-                &tr!("pane-folder-tasks-rename-this-file"),
-                RENAME,
-                Command::Rename,
-                true,
-            ),
-            row(
-                &tr!("pane-folder-tasks-move-this-file"),
-                MOVE,
-                Command::MoveTo,
-                true,
-            ),
-            row(
-                &tr!("pane-folder-tasks-copy-this-file"),
-                COPY,
-                Command::CopyTo,
-                true,
-            ),
-            dead(
-                &tr!("pane-folder-tasks-publish-this-file-to-the-web"),
-                PUBLISH,
-            ),
-            row(
-                &tr!("pane-folder-tasks-e-mail-this-file"),
-                MAIL,
-                Command::Mail,
-                true,
-            ),
+            row(&tr!("pane-folder-tasks-rename-this-file"), RENAME, Command::Rename, true),
+            row(&tr!("pane-folder-tasks-move-this-file"), MOVE, Command::MoveTo, true),
+            row(&tr!("pane-folder-tasks-copy-this-file"), COPY, Command::CopyTo, true),
+            dead(&tr!("pane-folder-tasks-publish-this-file-to-the-web"), PUBLISH),
+            row(&tr!("pane-folder-tasks-e-mail-this-file"), MAIL, Command::Mail, true),
             row(
                 &tr!("pane-folder-tasks-delete-this-file"),
                 DELETE,
@@ -376,28 +305,10 @@ fn folder_tasks(sel: Sel) -> Vec<PaneRow> {
             ),
         ],
         Sel::Folder => vec![
-            row(
-                &tr!("pane-folder-tasks-rename-this-folder"),
-                RENAME,
-                Command::Rename,
-                true,
-            ),
-            row(
-                &tr!("pane-folder-tasks-move-this-folder"),
-                MOVE,
-                Command::MoveTo,
-                true,
-            ),
-            row(
-                &tr!("pane-folder-tasks-copy-this-folder"),
-                COPY,
-                Command::CopyTo,
-                true,
-            ),
-            dead(
-                &tr!("pane-folder-tasks-publish-this-folder-to-the-web"),
-                PUBLISH,
-            ),
+            row(&tr!("pane-folder-tasks-rename-this-folder"), RENAME, Command::Rename, true),
+            row(&tr!("pane-folder-tasks-move-this-folder"), MOVE, Command::MoveTo, true),
+            row(&tr!("pane-folder-tasks-copy-this-folder"), COPY, Command::CopyTo, true),
+            dead(&tr!("pane-folder-tasks-publish-this-folder-to-the-web"), PUBLISH),
             dead(&tr!("pane-folder-tasks-share-this-folder"), SHARE),
             row(
                 &tr!("pane-folder-tasks-delete-this-folder"),
@@ -407,28 +318,10 @@ fn folder_tasks(sel: Sel) -> Vec<PaneRow> {
             ),
         ],
         Sel::Many { folder } => vec![
-            row(
-                &tr!("pane-folder-tasks-move-the-selected-items"),
-                MOVE,
-                Command::MoveTo,
-                true,
-            ),
-            row(
-                &tr!("pane-folder-tasks-copy-the-selected-items"),
-                COPY,
-                Command::CopyTo,
-                true,
-            ),
-            dead(
-                &tr!("pane-folder-tasks-publish-the-selected-items-to-the"),
-                PUBLISH,
-            ),
-            row(
-                &tr!("pane-folder-tasks-e-mail-the-selected-items"),
-                MAIL,
-                Command::Mail,
-                !folder,
-            ),
+            row(&tr!("pane-folder-tasks-move-the-selected-items"), MOVE, Command::MoveTo, true),
+            row(&tr!("pane-folder-tasks-copy-the-selected-items"), COPY, Command::CopyTo, true),
+            dead(&tr!("pane-folder-tasks-publish-the-selected-items-to-the"), PUBLISH),
+            row(&tr!("pane-folder-tasks-e-mail-the-selected-items"), MAIL, Command::Mail, !folder),
             row(
                 &tr!("pane-folder-tasks-delete-the-selected-items"),
                 DELETE,
@@ -450,19 +343,12 @@ pub fn other_places(
 ) -> PaneSection {
     let link = |p: &Place| PaneRow {
         tip: p.shell().map(|s| s.tip()),
-        ..row(
-            &p.title_in(shares),
-            &icons(p),
-            Command::GoTo(p.clone()),
-            true,
-        )
+        ..row(&p.title_in(shares), &icons(p), Command::GoTo(p.clone()), true)
     };
     let rows = match place {
-        Place::Computer => vec![
-            link(&Place::Documents),
-            link(&Place::Home),
-            link(&Place::network()),
-        ],
+        Place::Computer => {
+            vec![link(&Place::Documents), link(&Place::Home), link(&Place::network())]
+        }
         _ => {
             let mut rows = Vec::new();
             let parent = parent.filter(|p| p != place);
@@ -470,12 +356,7 @@ pub fn other_places(
                 rows.push(link(p));
             }
             let listed = |p: &Place| Some(p) == parent.as_ref() || p == place;
-            for p in [
-                Place::Desktop,
-                Place::Documents,
-                Place::Home,
-                Place::Computer,
-            ] {
+            for p in [Place::Desktop, Place::Documents, Place::Home, Place::Computer] {
                 if !listed(&p) {
                     rows.push(link(&p));
                 }
@@ -483,10 +364,7 @@ pub fn other_places(
             rows
         }
     };
-    PaneSection {
-        title: tr!("pane-other-places-other-places"),
-        rows,
-    }
+    PaneSection { title: tr!("pane-other-places-other-places"), rows }
 }
 
 /// The pinned folders, each going to its folder, or connecting to its server when it is on none of
@@ -507,10 +385,7 @@ pub fn pinned(pins: &[Pin], shares: &[Share]) -> PaneSection {
             }
         })
         .collect();
-    PaneSection {
-        title: tr!("pane-pinned-pinned"),
-        rows,
-    }
+    PaneSection { title: tr!("pane-pinned-pinned"), rows }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -531,23 +406,12 @@ pub fn sections(
     }
     out.extend(pictures.map(picture_tasks));
     out.extend(play.map(play_tasks));
-    out.extend([
-        tasks(place, sel, count),
-        other_places(place, parent, shares, icons),
-    ]);
+    out.extend([tasks(place, sel, count), other_places(place, parent, shares, icons)]);
     out
 }
 
 /// Everything `sections` reads, and the rows' icon size: while it holds, only Details can differ.
-pub type PaneKey = (
-    Place,
-    Option<Place>,
-    Sel,
-    usize,
-    Option<Pictures>,
-    Option<PlayTasks>,
-    i32,
-);
+pub type PaneKey = (Place, Option<Place>, Sel, usize, Option<Pictures>, Option<PlayTasks>, i32);
 
 impl Explorer {
     pub fn build_taskpane(&mut self, ctx: &mut Ctx) {
@@ -560,15 +424,8 @@ impl Explorer {
         let icon_px = reprisekit::controls::taskpane::icon_px(ctx.theme.text);
         let pictures = self.pane_pictures();
         let play = self.pane_play();
-        let key = (
-            self.place.clone(),
-            parent.clone(),
-            sel,
-            self.items.len(),
-            pictures,
-            play,
-            icon_px,
-        );
+        let key =
+            (self.place.clone(), parent.clone(), sel, self.items.len(), pictures, play, icon_px);
         let mut details = Section::lines(tr!("pane-build-taskpane-details"), self.details_lines());
         details.open = self.pane_open(&details.title);
         if self.pane_key.as_ref() == Some(&key) {
@@ -661,20 +518,13 @@ impl Explorer {
             [] => Sel::None,
             [(_, it)] if it.is_folder() => Sel::Folder,
             [_] => Sel::File,
-            ref many => Sel::Many {
-                folder: many.iter().any(|(_, it)| it.is_folder()),
-            },
+            ref many => Sel::Many { folder: many.iter().any(|(_, it)| it.is_folder()) },
         }
     }
 
     fn details_lines(&self) -> Vec<(String, bool)> {
-        let chosen: Vec<&reprisefs::listing::Item> = self
-            .sv
-            .selection
-            .set
-            .iter()
-            .filter_map(|&i| self.items.get(i))
-            .collect();
+        let chosen: Vec<&reprisefs::listing::Item> =
+            self.sv.selection.set.iter().filter_map(|&i| self.items.get(i)).collect();
         let (dims, media) = match chosen[..] {
             [it] => (self.image_dims.get(&it.path).copied(), self.shown_media(it)),
             _ => (None, None),
@@ -697,10 +547,7 @@ mod tests {
     const PLAIN: PlaceIcons = &|p| vec![p.icon_name()];
 
     fn table(s: &PaneSection) -> (String, Vec<(String, bool)>) {
-        (
-            s.title.clone(),
-            s.rows.iter().map(|r| (r.text.clone(), r.enabled)).collect(),
-        )
+        (s.title.clone(), s.rows.iter().map(|r| (r.text.clone(), r.enabled)).collect())
     }
 
     fn texts(s: &PaneSection) -> Vec<String> {
@@ -855,12 +702,7 @@ mod tests {
         assert_eq!(many.rows[1].cmd, Command::Restore);
         let home = Place::Home.title();
         assert_eq!(
-            texts(&other_places(
-                &Place::RecycleBin,
-                Some(Place::Desktop),
-                &[],
-                PLAIN
-            )),
+            texts(&other_places(&Place::RecycleBin, Some(Place::Desktop), &[], PLAIN)),
             ["Desktop", "Documents", home.as_str(), "Computer"]
         );
     }
@@ -870,10 +712,7 @@ mod tests {
         let home = Place::Home.title();
         let parent = Place::Folder(PathBuf::from("/tmp/work"));
         let s = other_places(&folder(), Some(parent), &[], PLAIN);
-        assert_eq!(
-            texts(&s),
-            ["work", "Desktop", "Documents", home.as_str(), "Computer"]
-        );
+        assert_eq!(texts(&s), ["work", "Desktop", "Documents", home.as_str(), "Computer"]);
         assert!(s.rows.iter().all(|r| r.enabled));
 
         let s = other_places(&Place::Documents, Some(Place::Home), &[], PLAIN);
@@ -884,10 +723,7 @@ mod tests {
             &[],
             PLAIN,
         );
-        assert_eq!(
-            texts(&s),
-            [home.as_str(), "Desktop", "Documents", "Computer"]
-        );
+        assert_eq!(texts(&s), [home.as_str(), "Desktop", "Documents", "Computer"]);
         assert_eq!(
             texts(&other_places(&Place::Desktop, None, &[], PLAIN)),
             ["Documents", home.as_str(), "Computer"]
@@ -914,16 +750,9 @@ mod tests {
         let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
 
         let titles = |ex: &Explorer| -> Vec<String> {
-            ex.taskpane
-                .sections
-                .iter()
-                .map(|s| s.title.clone())
-                .collect()
+            ex.taskpane.sections.iter().map(|s| s.title.clone()).collect()
         };
-        assert_eq!(
-            titles(&ex),
-            ["File and Folder Tasks", "Other Places", "Details"]
-        );
+        assert_eq!(titles(&ex), ["File and Folder Tasks", "Other Places", "Details"]);
         assert_eq!(ex.pane_cmds[0][0], Command::NewFolder);
         assert_eq!(
             ex.taskpane.sections[2].body,
@@ -1007,41 +836,25 @@ mod tests {
     fn pinned_folders_lead_the_pane_and_a_missing_one_greys() {
         let pin = |path: &str, present| Pin {
             target: Path::new(path).into(),
-            label: PathBuf::from(path)
-                .file_name()
-                .unwrap()
-                .to_string_lossy()
-                .into(),
+            label: PathBuf::from(path).file_name().unwrap().to_string_lossy().into(),
             present,
         };
         let pins = [pin("/home/u/Work", true), pin("/run/media/u/Stick", false)];
         let s = sections(&folder(), None, Sel::None, 0, None, None, &pins, &[], PLAIN);
         assert_eq!(
             table(&s[0]),
-            (
-                "Pinned".to_string(),
-                vec![("Work".to_string(), true), ("Stick".to_string(), false)]
-            )
+            ("Pinned".to_string(), vec![("Work".to_string(), true), ("Stick".to_string(), false)])
         );
-        assert_eq!(
-            s[0].rows[0].cmd,
-            Command::GoTo(Place::Folder(PathBuf::from("/home/u/Work")))
-        );
+        assert_eq!(s[0].rows[0].cmd, Command::GoTo(Place::Folder(PathBuf::from("/home/u/Work"))));
         assert_eq!(s[0].rows[1].cmd, Command::Nothing);
         assert_eq!(s[1].title, "File and Folder Tasks");
-        assert_eq!(
-            sections(&folder(), None, Sel::None, 0, None, None, &[], &[], PLAIN).len(),
-            2
-        );
+        assert_eq!(sections(&folder(), None, Sel::None, 0, None, None, &[], &[], PLAIN).len(), 2);
     }
 
     #[test]
     fn a_pinned_server_wears_the_server_icon_and_a_share_its_own() {
-        let pin = |uri: &str| Pin {
-            target: Target::Uri(uri.into()),
-            label: uri.into(),
-            present: true,
-        };
+        let pin =
+            |uri: &str| Pin { target: Target::Uri(uri.into()), label: uri.into(), present: true };
         let rows = pinned(&[pin("smb://nas"), pin("smb://nas/public")], &[]).rows;
         assert_eq!(rows[0].icons, SERVER);
         assert_eq!(rows[1].icons, SHARE);
@@ -1066,30 +879,17 @@ mod tests {
         }
         ex.wake(&mut ctx);
         assert_eq!(ex.taskpane.sections[0].title, "Pinned");
-        assert_eq!(
-            ex.pane_cmds[0][0],
-            Command::GoTo(Place::from_path(dir.path()))
-        );
+        assert_eq!(ex.pane_cmds[0][0], Command::GoTo(Place::from_path(dir.path())));
     }
 
     #[test]
     fn picture_tasks_offer_the_slide_show_and_the_picked_pictures_verbs() {
-        let none = Pictures {
-            any: true,
-            ..Pictures::default()
-        };
+        let none = Pictures { any: true, ..Pictures::default() };
         assert_eq!(
             table(&picture_tasks(none)),
-            (
-                "Picture Tasks".to_string(),
-                vec![("View as a slide show".to_string(), true)]
-            )
+            ("Picture Tasks".to_string(), vec![("View as a slide show".to_string(), true)])
         );
-        let one = Pictures {
-            any: true,
-            background: true,
-            edit: true,
-        };
+        let one = Pictures { any: true, background: true, edit: true };
         let rows = picture_tasks(one).rows;
         assert_eq!(
             rows.iter().map(|r| r.cmd.clone()).collect::<Vec<_>>(),
@@ -1170,10 +970,7 @@ mod tests {
         std::fs::create_dir_all(pics.join("Trip")).expect("pictures");
         std::os::unix::fs::symlink(&pics, home.join("Pictures")).expect("link");
         let canon = |p: &Path| std::fs::canonicalize(p).ok();
-        let specials = [
-            (home.clone(), "user-home"),
-            (home.join("Pictures"), "folder-pictures"),
-        ];
+        let specials = [(home.clone(), "user-home"), (home.join("Pictures"), "folder-pictures")];
         let roots = special_roots(&specials, "folder-pictures", canon);
         let target = canon(&pics).expect("the target");
         assert!(in_roots(&roots, &target.join("Trip")), "{roots:?}");
@@ -1181,10 +978,8 @@ mod tests {
         assert!(!in_roots(&roots, &home.join("Work")));
 
         std::os::unix::fs::symlink(&home, dir.path().join("homelink")).expect("link");
-        let to_home = [
-            (home.clone(), "user-home"),
-            (dir.path().join("homelink"), "folder-pictures"),
-        ];
+        let to_home =
+            [(home.clone(), "user-home"), (dir.path().join("homelink"), "folder-pictures")];
         assert!(
             special_roots(&to_home, "folder-pictures", canon).is_empty(),
             "a link to home is home"
@@ -1204,9 +999,7 @@ mod tests {
         ex.pane_key = None;
         ex.refresh_chrome(&mut ctx);
         let at = |ex: &Explorer, name: &str| {
-            (ex.items.iter())
-                .position(|it| it.name == name)
-                .expect("listed")
+            (ex.items.iter()).position(|it| it.name == name).expect("listed")
         };
         let cmds = |ex: &Explorer| ex.pane_cmds[0].clone();
         assert_eq!(ex.taskpane.sections[0].title, "Picture Tasks");
@@ -1218,10 +1011,7 @@ mod tests {
 
         ex.sv.selection.set_only(Some(at(&ex, "a.png")));
         ex.refresh_chrome(&mut ctx);
-        assert_eq!(
-            cmds(&ex),
-            [Command::SlideShow, Command::SetBackground, Command::Edit]
-        );
+        assert_eq!(cmds(&ex), [Command::SlideShow, Command::SetBackground, Command::Edit]);
 
         ex.sv.selection.set_only(Some(at(&ex, "b.gif")));
         ex.refresh_chrome(&mut ctx);
@@ -1232,9 +1022,7 @@ mod tests {
         assert_eq!(cmds(&ex), [Command::SlideShow]);
 
         let argv = |ex: &Explorer| -> Vec<String> {
-            (ex.slide_show().spawn[0].iter())
-                .map(|a| a.to_string_lossy().into_owned())
-                .collect()
+            (ex.slide_show().spawn[0].iter()).map(|a| a.to_string_lossy().into_owned()).collect()
         };
         let first = dir.path().join("a.png");
         assert_eq!(argv(&ex)[..2], ["reprise-imageviewer", "--slideshow"]);

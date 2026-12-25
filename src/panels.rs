@@ -116,12 +116,11 @@ impl State {
             return false;
         }
         let timer =
-            self.handle
-                .insert_source(Timer::from_duration(CARET_WAIT), move |_, _, state| {
-                    state.panels.caret_wait = None;
-                    state.open_picker(picker, state.panel_anchor());
-                    TimeoutAction::Drop
-                });
+            self.handle.insert_source(Timer::from_duration(CARET_WAIT), move |_, _, state| {
+                state.panels.caret_wait = None;
+                state.open_picker(picker, state.panel_anchor());
+                TimeoutAction::Drop
+            });
         let Ok(token) = timer else {
             return false;
         };
@@ -230,15 +229,10 @@ mod tests {
             Picker::Emoji => (emojipicker::width(&cm), emojipicker::layout(&cm).height),
             Picker::Clip => {
                 let v = h.state.panels.clipview.as_ref().expect("the history opens");
-                (
-                    cliphistory::width(&cm),
-                    cliphistory::layout(&v.model, &cm).height,
-                )
+                (cliphistory::width(&cm), cliphistory::layout(&v.model, &cm).height)
             }
         };
-        let usable = h
-            .state
-            .usable_area(h.state.output_at(500.0, 400.0).as_ref());
+        let usable = h.state.usable_area(h.state.output_at(500.0, 400.0).as_ref());
         crate::textinput::popup_origin(anchor, size, usable)
     }
 
@@ -247,9 +241,7 @@ mod tests {
         let mut h = Harness::new();
         let o = h.output("TEST-1", 400, 300);
         let area = h.state.usable_area(Some(&o));
-        let at = h
-            .state
-            .picker_origin(None, (area.width + 200, area.height + 100), Some(&o));
+        let at = h.state.picker_origin(None, (area.width + 200, area.height + 100), Some(&o));
         assert_eq!(at, (area.x, area.y));
     }
 
@@ -291,9 +283,8 @@ mod tests {
                 h.state.open_window_menu_below(w, false);
             },
         ];
-        for (open, (picker, key)) in opens
-            .into_iter()
-            .flat_map(|o| [(o, (Picker::Clip, 47)), (o, (Picker::Emoji, 52))])
+        for (open, (picker, key)) in
+            opens.into_iter().flat_map(|o| [(o, (Picker::Clip, 47)), (o, (Picker::Emoji, 52))])
         {
             let (mut h, mut c, ti) = window_with_text_input();
             h.state.config.clipboard.history = true;
@@ -366,10 +357,7 @@ mod tests {
         h.key(KEY_ESC, true);
         h.key(KEY_ESC, false);
         h.roundtrip(&mut c);
-        assert!(
-            c.side.text_input_entered[ti],
-            "entered again with the keyboard"
-        );
+        assert!(c.side.text_input_entered[ti], "entered again with the keyboard");
         let text_input = &c.side.text_inputs[ti];
         text_input.enable();
         text_input.commit();

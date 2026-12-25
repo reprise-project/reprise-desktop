@@ -39,17 +39,11 @@ impl State {
         };
         let area = self.usable_area(Some(&output));
         let scale = self.draw_scale_at(Some(&output));
-        let State {
-            config,
-            text,
-            dialogs,
-            ..
-        } = self;
+        let State { config, text, dialogs, .. } = self;
         let v = &mut dialogs.views[index];
         let theme = &config.theme;
         let before = v.layout.size;
-        v.dialog
-            .fit_in(theme, text, (area.width, area.height), scale);
+        v.dialog.fit_in(theme, text, (area.width, area.height), scale);
         v.layout = DialogLayout::compute_at(theme, &v.dialog, scale);
         if v.layout.size != before
             && let Some((x, y)) = refit_origin(&v.dialog, (v.x, v.y), v.layout.size, area)
@@ -74,10 +68,9 @@ impl State {
         let scale = self.draw_scale_at(Some(&output));
         let waits = self.icons.waits();
         let (icon, waiter) = match location {
-            None => (
-                crate::sessionend::warning_icon(self, scale),
-                crate::icon::IconWaiter::SessionEnd,
-            ),
+            None => {
+                (crate::sessionend::warning_icon(self, scale), crate::icon::IconWaiter::SessionEnd)
+            }
             Some(desktop_id) => (
                 crate::location::prompt_icon(self, &desktop_id, scale),
                 crate::icon::IconWaiter::Location,
@@ -142,9 +135,8 @@ impl State {
         let scale = target.scale();
         let theme = base.scaled(scale);
         let wanted = crate::glass::wanted(&self.config);
-        let preedit = active
-            .then(|| self.ime_field_preedit(crate::caret::Editor::Dialog))
-            .flatten();
+        let preedit =
+            active.then(|| self.ime_field_preedit(crate::caret::Editor::Dialog)).flatten();
         // Reduce motion holds the default button still, and the compositor's dialogs have no
         // running bar. Nobody sees it move under the lock, on a dark output or with the seat away
         // (a remote desktop may still watch); unlock, wake and the seat's return draw it again.
@@ -153,14 +145,7 @@ impl State {
             && !self.desktop_locked()
             && (crate::backend::session_active(self) || self.remote_controlled())
             && crate::backend::output_power(self, &output) != Some(false);
-        let State {
-            dialogs,
-            icons: cache,
-            text,
-            scene,
-            glass,
-            ..
-        } = self;
+        let State { dialogs, icons: cache, text, scene, glass, .. } = self;
         let clock = moves.then(|| dialogs.epoch.get_or_insert_with(Instant::now).elapsed());
         let v = &mut dialogs.views[index];
         v.pulse = clock.map(|t| v.pulse.unwrap_or_else(|| reprisekit::anim::Pulse::new(t)));
@@ -169,8 +154,7 @@ impl State {
         let mut undecoded = Vec::new();
         if v.icons.as_ref().map(|(k, _)| k) != Some(&key) {
             let mut get = |n: &Option<String>, px: i32| {
-                n.as_deref()
-                    .and_then(|n| cached(cache, n, px, &mut undecoded))
+                n.as_deref().and_then(|n| cached(cache, n, px, &mut undecoded))
             };
             let icons = DialogIcons {
                 icon: get(&key.icon, px),
@@ -209,9 +193,8 @@ impl State {
         reprisekit::controls::form::draw_tip(&mut canvas, text, &theme);
         // What the backdrop sees: the client area. A raster-only draw leaves it, as a part's
         // phase does not show through a blur.
-        let part = (wanted && !raster_only)
-            .then(|| client_part(&canvas, &v.layout, scale))
-            .flatten();
+        let part =
+            (wanted && !raster_only).then(|| client_part(&canvas, &v.layout, scale)).flatten();
         match part {
             Some((c, at)) => {
                 let shown = Some((c, at, scale));
@@ -364,15 +347,13 @@ impl State {
     /// Looks dialog `id`'s icons up again in `wait`, when a decode job still running will have
     /// turned stuck and a newer one may take the files it holds back.
     fn relook_dialog_icons(&mut self, id: u64, wait: std::time::Duration) {
-        let added = self
-            .handle
-            .insert_source(Timer::from_duration(wait), move |_, _, state| {
-                if let Some(i) = state.dialog_index(id) {
-                    state.dialogs.views[i].icons = None;
-                    state.redraw_dialog(i);
-                }
-                TimeoutAction::Drop
-            });
+        let added = self.handle.insert_source(Timer::from_duration(wait), move |_, _, state| {
+            if let Some(i) = state.dialog_index(id) {
+                state.dialogs.views[i].icons = None;
+                state.redraw_dialog(i);
+            }
+            TimeoutAction::Drop
+        });
         if let Err(e) = added {
             log::warn!("dialog icon retry timer: {e}");
         }

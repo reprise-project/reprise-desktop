@@ -37,10 +37,7 @@ impl Default for Config {
             keybinds: repriseconf::keybind::DEFAULTS
                 .iter()
                 .map(|(keys, action)| {
-                    bind(
-                        keys,
-                        Action::from_parts(action, None).expect("default action"),
-                    )
+                    bind(keys, Action::from_parts(action, None).expect("default action"))
                 })
                 .collect(),
             global_shortcuts: Vec::new(),

@@ -66,14 +66,8 @@ mod tests {
         std::os::unix::fs::symlink(t.path().join("dir"), t.path().join("link")).unwrap();
         let mut got = entries(t.path());
         got.sort_by(|a, b| a.name.cmp(&b.name));
-        let want = |name: &str, dir| Entry {
-            name: name.into(),
-            dir,
-        };
-        assert_eq!(
-            got,
-            [want("dir", true), want("file", false), want("link", true)]
-        );
+        let want = |name: &str, dir| Entry { name: name.into(), dir };
+        assert_eq!(got, [want("dir", true), want("file", false), want("link", true)]);
         assert!(entries(&t.path().join("missing")).is_empty());
     }
 }

@@ -9,11 +9,8 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::{Duration, SystemTime};
 
-pub(crate) const WAIT: Duration = if cfg!(test) {
-    Duration::from_secs(60)
-} else {
-    reprisexdg::worker::WAIT
-};
+pub(crate) const WAIT: Duration =
+    if cfg!(test) { Duration::from_secs(60) } else { reprisexdg::worker::WAIT };
 
 /// The settings are None when the mtime is the one last loaded or the file is missing.
 pub(crate) struct Read {
@@ -62,10 +59,9 @@ fn written(
 ) -> Result<(Settings, Option<SystemTime>), String> {
     let (settings, keep) = match settings::try_load(path) {
         Ok(None) => (live, false),
-        Ok(Some(l)) => (
-            change.onto(&l.over(&live)),
-            !l.dropped.is_empty() || change.hides(&l.settings),
-        ),
+        Ok(Some(l)) => {
+            (change.onto(&l.over(&live)), !l.dropped.is_empty() || change.hides(&l.settings))
+        }
         Err(Unread::Line(_)) => (live, true),
         Err(Unread::File(why)) => return Err(why),
     };
@@ -73,8 +69,7 @@ fn written(
         true => repriseconf::keep_bad(path).map(drop),
         false => Ok(()),
     };
-    kept.and_then(|()| settings::save(path, &settings))
-        .map_err(|e| ioerr::why(&e))?;
+    kept.and_then(|()| settings::save(path, &settings)).map_err(|e| ioerr::why(&e))?;
     Ok((settings, mtime(path)))
 }
 

@@ -48,10 +48,7 @@ fn the_pointer_is_a_hand_on_a_live_link_row_and_an_i_beam_in_the_search_field() 
     assert_eq!(s.shape(Some(Hit::Search(0))), Shape::Text);
     assert_eq!(s.shape(Some(Hit::Tab(0))), Shape::Default);
     let row = s.layout(&text, px).list.unwrap().rows[0];
-    assert_eq!(
-        s.shape(s.hit(row.x + 20, row.y + 5, &text, px)),
-        Shape::Default
-    );
+    assert_eq!(s.shape(s.hit(row.x + 20, row.y + 5, &text, px)), Shape::Default);
 }
 
 #[test]
@@ -81,11 +78,7 @@ fn enter_on_the_link_the_list_rests_on_opens_it() {
     s.tabs.open = 1;
     s.click(Some(Hit::Tab(1)));
     assert_eq!(s.key(form::Key::Down, None), Event::Redraw);
-    assert_eq!(
-        (s.tabs.open, cursor(&s)),
-        (1, Some(0)),
-        "resting on a link opens nothing"
-    );
+    assert_eq!((s.tabs.open, cursor(&s)), (1, Some(0)), "resting on a link opens nothing");
     assert_eq!(s.key(form::Key::Enter, None), Event::Link(0));
     assert_eq!(s.key(form::Key::Down, None), Event::Redraw);
     assert_eq!((s.tabs.open, cursor(&s)), (2, None));
@@ -124,11 +117,7 @@ fn tab_from_a_link_row_walks_the_buttons_and_finds_the_row_again() {
         "through the search field the list finds the link"
     );
     s.key(form::Key::Down, None);
-    assert_eq!(
-        (s.tabs.open, cursor(&s)),
-        (2, None),
-        "Down opens the next page"
-    );
+    assert_eq!((s.tabs.open, cursor(&s)), (2, None), "Down opens the next page");
 }
 
 #[test]
@@ -151,10 +140,7 @@ fn resting_on_a_link_shows_its_name_over_a_page_cleared_to_the_buttons() {
         !changed.intersect(&title).is_empty() && changed.intersect(&check) == check,
         "the heading and the check box change, within {changed:?}"
     );
-    assert!(
-        changed.intersect(&ok).is_empty(),
-        "the buttons stay, outside {changed:?}"
-    );
+    assert!(changed.intersect(&ok).is_empty(), "the buttons stay, outside {changed:?}");
     let (hint, _) = s.link_hint(text.dialog(s.font), title, 1, px);
     let blank = resting.get(check.x - 2, check.bottom() - 1);
     for y in check.y..check.bottom() {
@@ -166,18 +152,10 @@ fn resting_on_a_link_shows_its_name_over_a_page_cleared_to_the_buttons() {
         .map(|y| (check.x, y))
         .find(|&(x, y)| !hint.contains(x, y) && page.get(x, y) != blank)
         .expect("the check box's frame shows outside the hint");
-    assert_eq!(
-        resting.get(fx, fy),
-        blank,
-        "the check box's frame is ground at {fx},{fy}"
-    );
+    assert_eq!(resting.get(fx, fy), blank, "the check box's frame is ground at {fx},{fy}");
     let at = |r: Rect| (r.x + 5, r.y + 5);
     let (cx, cy) = at(check);
-    assert_eq!(
-        s.hit(cx, cy, &text, px),
-        None,
-        "a cleared control takes no press"
-    );
+    assert_eq!(s.hit(cx, cy, &text, px), None, "a cleared control takes no press");
     let (ox, oy) = at(ok);
     assert!(matches!(s.hit(ox, oy, &text, px), Some(Hit::Control(_))));
     s.key(form::Key::Up, None);
@@ -199,16 +177,10 @@ fn resting_on_a_link_the_page_says_enter_opens_it() {
     s.click(Some(Hit::Tab(1)));
     s.key(form::Key::Down, None);
     assert_eq!(s.resting_link(), Some(0));
-    let hint = tr!(
-        "propsheet-link-hint",
-        enter = crate::keycap::shown_chord("Enter")
-    );
+    let hint = tr!("propsheet-link-hint", enter = crate::keycap::shown_chord("Enter"));
     let mut tree = Tree::window("T", s.size);
     s.access(&mut tree, ROOT, &text, px);
-    assert!(
-        tree.find(Role::Label, &hint).is_some(),
-        "a reader hears {hint:?}"
-    );
+    assert!(tree.find(Role::Label, &hint).is_some(), "a reader hears {hint:?}");
     let c = drawn(&s, &theme);
     let (r, lines) = s.link_hint(text.dialog(s.font), s.layout(&text, px).title, 1, px);
     assert_eq!(lines.len(), 1);
@@ -229,21 +201,14 @@ fn a_link_a_press_or_enter_opened_says_its_program_opened_until_the_next_key() {
         lines.join(" ")
     };
     let opened = tr!("propsheet-link-opened");
-    let press_enter = tr!(
-        "propsheet-link-hint",
-        enter = crate::keycap::shown_chord("Enter")
-    );
+    let press_enter = tr!("propsheet-link-hint", enter = crate::keycap::shown_chord("Enter"));
     assert_eq!(s.click(Some(Hit::Link(0))), Event::Link(0));
     assert_eq!(hint(&s), opened);
     let after_click = drawn(&s, &theme);
     s.key(form::Key::Up, None);
     s.key(form::Key::Down, None);
     assert_eq!(cursor(&s), Some(0));
-    assert_eq!(
-        hint(&s),
-        press_enter,
-        "resting on it by keyboard asks for Enter"
-    );
+    assert_eq!(hint(&s), press_enter, "resting on it by keyboard asks for Enter");
     assert_ne!(
         drawn(&s, &theme).differing_rect(&after_click),
         Rect::default(),
@@ -278,10 +243,8 @@ fn a_page_cleared_under_a_link_is_named_after_the_link() {
 fn a_page_cleared_under_a_link_takes_no_wheel_and_shows_again_before_a_key_acts() {
     use crate::access::{ROOT, Tree, accesskit::Role};
     let mut s = link_sheet();
-    s.pages[1] = Form::new(vec![
-        Item::check("top", 20, 50, "Top"),
-        Item::check("low", 20, 350, "&Low"),
-    ]);
+    s.pages[1] =
+        Form::new(vec![Item::check("top", 20, 50, "Top"), Item::check("low", 20, 350, "&Low")]);
     s.drawn_with(&Theme::default().paint());
     assert!(s.fit((398, 300)));
     s.tabs.open = 1;
@@ -290,11 +253,7 @@ fn a_page_cleared_under_a_link_takes_no_wheel_and_shows_again_before_a_key_acts(
     s.key(form::Key::Down, None);
     assert_eq!(s.resting_link(), Some(0));
     let offset = s.page_offset();
-    assert_eq!(
-        s.wheel(None, 1),
-        Event::None,
-        "the wheel over the cleared page"
-    );
+    assert_eq!(s.wheel(None, 1), Event::None, "the wheel over the cleared page");
     assert_eq!(s.page_offset(), offset, "the page stays put");
     let text = TextRenderer::load(&FontConfig::default());
     let top = |s: &PropSheet| {
@@ -336,10 +295,7 @@ fn a_pressed_link_half_out_of_the_list_scrolls_into_view() {
     let labels: Vec<&str> = labels.iter().map(String::as_str).collect();
     let pages = labels.iter().map(|l| check_page(l)).collect();
     let mut items: Vec<pagelist::Item> = labels.into_iter().map(pagelist::Item::Page).collect();
-    items.push(pagelist::Item::Link {
-        label: "Printers",
-        name: "Printers",
-    });
+    items.push(pagelist::Item::Link { label: "Printers", name: "Printers" });
     let mut s = PropSheet::with_list(&[("All", &items)], pages, (398, 424));
     s.list_mut().unwrap().top = 183;
     assert_eq!(s.click(Some(Hit::Link(0))), Event::Link(0));
@@ -358,15 +314,10 @@ fn a_resized_sheet_moves_its_buttons_and_pages_take_a_layout() {
     let after = s.layout(&text, px);
     assert_eq!(after.page.width, before.page.width + 100);
     assert_eq!(after.page.height, before.page.height + 60);
-    assert_eq!(
-        after.list.unwrap().frame.height,
-        before.list.unwrap().frame.height + 60
-    );
-    for (b, a) in [
-        (before.ok, after.ok),
-        (before.cancel, after.cancel),
-        (before.apply, after.apply),
-    ] {
+    assert_eq!(after.list.unwrap().frame.height, before.list.unwrap().frame.height + 60);
+    for (b, a) in
+        [(before.ok, after.ok), (before.cancel, after.cancel), (before.apply, after.apply)]
+    {
         assert_eq!((a.x, a.y), (b.x + 100, b.y + 60));
     }
     assert_eq!(s.pages[1].item(OK).unwrap().rect, after.ok);
@@ -377,11 +328,7 @@ fn a_resized_sheet_moves_its_buttons_and_pages_take_a_layout() {
     let it = s.pages[0].item("check").unwrap();
     assert_eq!((it.rect.x, it.rect.y), (40 + offset.0, 70 + offset.1));
     assert_eq!(s.pages[0].checked("check"), Some(true), "the state stays");
-    assert_eq!(
-        s.pages[0].item(OK).unwrap().rect,
-        after.ok,
-        "no template item"
-    );
+    assert_eq!(s.pages[0].item(OK).unwrap().rect, after.ok, "no template item");
 }
 
 #[test]
@@ -407,10 +354,7 @@ fn a_held_list_arrow_repeats_on_the_hosts_ticks() {
 #[test]
 fn the_wheel_over_the_page_list_moves_whole_rows_at_200_percent() {
     let mut s = long_list_sheet();
-    s.drawn_with(&Paint {
-        text: TextUnits::new(22, 11),
-        ..Theme::default().paint()
-    });
+    s.drawn_with(&Paint { text: TextUnits::new(22, 11), ..Theme::default().paint() });
     let row_h = s.list_layout().unwrap().row_h;
     assert!(row_h > pagelist::ROW_H, "the rows grow, got {row_h}");
     assert_eq!(s.wheel(Some(Hit::List), 3), Event::Redraw);
@@ -451,11 +395,7 @@ fn a_long_page_list_scrolls_to_the_open_page() {
         panic!("the thumb is at {thumb:?}");
     };
     assert!(matches!(grab, BarHit::Thumb(_)));
-    assert_eq!(
-        s.click(Some(Hit::ListBar(grab))),
-        Event::Redraw,
-        "the thumb draws pressed"
-    );
+    assert_eq!(s.click(Some(Hit::ListBar(grab))), Event::Redraw, "the thumb draws pressed");
     assert_eq!(s.motion(135, 900, None), Event::Redraw);
     assert_eq!(list_top(&s), 175);
     assert_eq!(s.release(), Event::Redraw, "and at rest once let go");
@@ -478,21 +418,12 @@ fn a_list_sheets_geometry() {
     let l = s.layout(&text, px);
     assert_eq!(l.page, Rect::new(152, 28, 386, 360));
     assert_eq!(l.search, Some(Rect::new(6, 8, 140, 20)));
-    assert_eq!(
-        l.list.as_ref().map(|l| l.frame),
-        Some(Rect::new(6, 32, 140, 356))
-    );
+    assert_eq!(l.list.as_ref().map(|l| l.frame), Some(Rect::new(6, 32, 140, 356)));
     assert_eq!(l.title, Rect::new(152, 10, 386, 17));
     assert!(l.tabs.is_empty());
-    assert_eq!(
-        (l.ok.x, l.cancel.x, l.apply.x, l.ok.y),
-        (301, 382, 463, 394)
-    );
+    assert_eq!((l.ok.x, l.cancel.x, l.apply.x, l.ok.y), (301, 382, 463, 394));
     assert_eq!(s.page_offset(), (146, 0));
-    assert_eq!(
-        s.open().item("check").unwrap().rect,
-        Rect::new(166, 50, 13, 13)
-    );
+    assert_eq!(s.open().item("check").unwrap().rect, Rect::new(166, 50, 13, 13));
     s.place((3, 21));
     assert_eq!(s.page_offset(), (146, 0), "the origin is the pages' own");
     assert_eq!(s.open().origin, (3, 21));
@@ -532,28 +463,15 @@ fn the_lists_keys_step_the_pages() {
     assert_eq!(key(&mut s, form::Key::Up), Event::Redraw);
     assert_eq!(s.tabs.open, 1);
     // Home and End reach a host as editing keys.
-    assert_eq!(
-        key(&mut s, form::Key::Edit(EditKey::Home { select: false })),
-        Event::Redraw
-    );
+    assert_eq!(key(&mut s, form::Key::Edit(EditKey::Home { select: false })), Event::Redraw);
     assert_eq!(s.tabs.open, 0);
-    assert_eq!(
-        key(&mut s, form::Key::Edit(EditKey::End { select: false })),
-        Event::Redraw
-    );
+    assert_eq!(key(&mut s, form::Key::Edit(EditKey::End { select: false })), Event::Redraw);
     assert_eq!(s.tabs.open, 2);
     assert_eq!(key(&mut s, form::Key::Left), Event::None);
     assert_eq!(key(&mut s, form::Key::Right), Event::None);
     assert_eq!(s.tabs.open, 2);
-    assert_eq!(
-        s.key(form::Key::Tab { back: false }, Some(false)),
-        Event::Redraw
-    );
-    assert_eq!(
-        (s.tabs.open, s.tabs.focused),
-        (0, true),
-        "Ctrl+Tab wraps round"
-    );
+    assert_eq!(s.key(form::Key::Tab { back: false }, Some(false)), Event::Redraw);
+    assert_eq!((s.tabs.open, s.tabs.focused), (0, true), "Ctrl+Tab wraps round");
     assert_eq!(key(&mut s, form::Key::Tab { back: false }), Event::Redraw);
     assert!(!s.tabs.focused);
     assert_eq!(s.open().focus(), Some(0), "Tab goes into the page");
@@ -564,10 +482,7 @@ fn the_lists_keys_step_the_pages() {
 #[test]
 fn an_access_key_takes_the_keyboard_from_the_list_or_the_strip() {
     let pages = || vec![check_page("&Night"), check_page("&Effects")];
-    let rows = [
-        pagelist::Item::Page("Night"),
-        pagelist::Item::Page("Effects"),
-    ];
+    let rows = [pagelist::Item::Page("Night"), pagelist::Item::Page("Effects")];
     let list = PropSheet::with_list(&[("All", &rows)], pages(), (398, 424));
     let strip = PropSheet::new(&["Night", "Effects"], pages(), (371, 424));
     for mut s in [list, strip] {
@@ -626,21 +541,10 @@ fn a_list_sheet_draws_in_every_look() {
         let c = drawn(&s, &theme);
         let l = s.layout(&text, px);
         let lay = l.list.clone().unwrap();
-        let Nav::List(list) = &s.nav else {
-            unreachable!("a list sheet")
-        };
+        let Nav::List(list) = &s.nav else { unreachable!("a list sheet") };
         let mut want = Canvas::new(544, 424);
         want.fill_rect(want.bounds(), theme.colors.button_face);
-        pagelist::draw(
-            &mut want,
-            text.dialog(s.font),
-            &p,
-            list,
-            &s.tabs,
-            &lay,
-            false,
-            px,
-        );
+        pagelist::draw(&mut want, text.dialog(s.font), &p, list, &s.tabs, &lay, false, px);
         for y in lay.frame.y..lay.frame.bottom() {
             for x in lay.frame.x..lay.frame.right() {
                 assert_eq!(c.get(x, y), want.get(x, y), "{i:?}: the list at ({x}, {y})");
@@ -661,22 +565,10 @@ fn a_list_sheet_draws_in_every_look() {
         bare.fill_rect(bare.bounds(), theme.colors.button_face);
         draw_page(&mut bare, &p, l.page);
         let (left, top) = ((l.page.x, l.page.y + 40), (l.page.x + 200, l.page.y));
-        assert_eq!(
-            c.get(left.0, left.1),
-            bare.get(left.0, left.1),
-            "{i:?}: the page's left edge"
-        );
-        assert_eq!(
-            c.get(top.0, top.1),
-            bare.get(top.0, top.1),
-            "{i:?}: its top edge, bare"
-        );
+        assert_eq!(c.get(left.0, left.1), bare.get(left.0, left.1), "{i:?}: the page's left edge");
+        assert_eq!(c.get(top.0, top.1), bare.get(top.0, top.1), "{i:?}: its top edge, bare");
         if i == Interface::Classic {
-            assert_eq!(
-                c.get(301, 394),
-                theme.colors.button_text.argb(),
-                "OK's default ring"
-            );
+            assert_eq!(c.get(301, 394), theme.colors.button_text.argb(), "OK's default ring");
         }
     }
 }
@@ -728,11 +620,7 @@ fn a_list_sheets_open_item_names_the_page_it_holds() {
     let (panel, focus) = s.access(&mut tree, ROOT, &text, 11);
     assert_eq!(focus, tree.find(Role::ListItem, "Bluetooth..."));
     let panel = tree.get(panel).unwrap();
-    assert_eq!(
-        panel.label(),
-        Some("Bluetooth"),
-        "the heading the link shows"
-    );
+    assert_eq!(panel.label(), Some("Bluetooth"), "the heading the link shows");
     assert!(panel.labelled_by().is_empty());
 }
 
@@ -746,11 +634,7 @@ fn ctrl_tab_and_ctrl_page_keys_step_the_pages() {
     assert_eq!(page_step(keysym::KP_PAGE_DOWN, true, false), Some(false));
     assert_eq!(page_step(keysym::PAGE_UP, true, false), Some(true));
     assert_eq!(page_step(keysym::KP_PAGE_UP, true, true), Some(true));
-    assert_eq!(
-        page_step(keysym::PAGE_DOWN, false, false),
-        None,
-        "the page's own"
-    );
+    assert_eq!(page_step(keysym::PAGE_DOWN, false, false), None, "the page's own");
     assert_eq!(page_step(keysym::TAB, false, false), None);
     assert_eq!(page_step(u32::from(b'a'), true, false), None);
 }
@@ -780,12 +664,7 @@ fn a_blank_on_a_blue_page_shows_the_page() {
         }
     }
     assert_eq!(c.get(40, 70), 0xFFFA_FCFA, "the page's row 70");
-    let line = crate::blue::Variant::Blue
-        .scheme()
-        .group_box
-        .normal
-        .rim
-        .argb();
+    let line = crate::blue::Variant::Blue.scheme().group_box.normal.rim.argb();
     assert_eq!(c.get(200, 70), line, "the group line past the blank");
 }
 
@@ -797,11 +676,7 @@ fn a_press_on_the_page_list_only_closes_an_open_combo_list() {
         Rect::new(20, 50, 150, 21),
         Control::Combo(Combo::new(&["A", "B"], 0, 2)),
     );
-    let pages = vec![
-        Form::new(vec![combo]),
-        check_page("Effects"),
-        check_page("Mouse"),
-    ];
+    let pages = vec![Form::new(vec![combo]), check_page("Effects"), check_page("Mouse")];
     let mut s = PropSheet::with_list(LIST_GROUPS, pages, (398, 424));
     if let Some(Control::Combo(c)) = s.open_mut().item_mut("combo").map(|i| &mut i.control) {
         c.open = Some(0);

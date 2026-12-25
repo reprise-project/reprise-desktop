@@ -23,18 +23,8 @@ pub const HEIGHT: i32 = GROUP_A_H + GROUP_B_H + GROUP_C_H;
 
 pub fn draw(c: &mut Canvas, theme: &Theme, text: &TextRenderer, r: Rect) {
     draw_group_a(c, theme, text, Rect::new(r.x, r.y, r.width, GROUP_A_H));
-    draw_group_b(
-        c,
-        theme,
-        text,
-        Rect::new(r.x, r.y + GROUP_A_H, r.width, GROUP_B_H),
-    );
-    draw_group_c(
-        c,
-        theme,
-        text,
-        Rect::new(r.x, r.y + GROUP_A_H + GROUP_B_H, r.width, GROUP_C_H),
-    );
+    draw_group_b(c, theme, text, Rect::new(r.x, r.y + GROUP_A_H, r.width, GROUP_B_H));
+    draw_group_c(c, theme, text, Rect::new(r.x, r.y + GROUP_A_H + GROUP_B_H, r.width, GROUP_C_H));
 }
 
 fn draw_group_a(c: &mut Canvas, theme: &Theme, text: &TextRenderer, r: Rect) {
@@ -62,13 +52,7 @@ fn draw_group_a(c: &mut Canvas, theme: &Theme, text: &TextRenderer, r: Rect) {
     for (i, (state, caption)) in helps.into_iter().enumerate() {
         let at = Rect::new(r.x + 500 + i as i32 * 33, r.y + 5, 29, 25);
         c.fill_rect(at, caption);
-        style.draw(
-            c,
-            Rect::new(at.x + 4, at.y + 2, 21, 21),
-            Part::HelpButton,
-            state,
-            1,
-        );
+        style.draw(c, Rect::new(at.x + 4, at.y + 2, 21, 21), Part::HelpButton, state, 1);
     }
     let ptrs = [Interaction::Idle, Interaction::Hot, Interaction::Pressed];
     let mut x = r.x + 8;
@@ -137,15 +121,7 @@ fn draw_group_c(c: &mut Canvas, theme: &Theme, text: &TextRenderer, r: Rect) {
     for (i, enabled) in [true, false].into_iter().enumerate() {
         let band = Rect::new(bx + i as i32 * 150, y + 50, 140, 18);
         let ink = draw_calendar_band(c, &p, band, enabled);
-        text.draw(
-            c,
-            band,
-            "S  M  T  W  T  F  S",
-            false,
-            ink,
-            Align::Center,
-            px,
-        );
+        text.draw(c, band, "S  M  T  W  T  F  S", false, ink, Align::Center, px);
     }
 
     let tb = trackbar::TrackBar::new(9, 18);
@@ -164,9 +140,8 @@ fn draw_group_c(c: &mut Canvas, theme: &Theme, text: &TextRenderer, r: Rect) {
 
     let thumb_w = theme.look.controls_at_100().vtrack_thumb;
     let upright = trackbar::TrackBar::new(3, 7);
-    for (i, ptr) in [Interaction::Idle, Interaction::Hot, Interaction::Pressed]
-        .into_iter()
-        .enumerate()
+    for (i, ptr) in
+        [Interaction::Idle, Interaction::Hot, Interaction::Pressed].into_iter().enumerate()
     {
         let lay = trackbar::layout_vertical_with(
             &upright,
@@ -198,11 +173,7 @@ fn draw_group_b(c: &mut Canvas, theme: &Theme, text: &TextRenderer, r: Rect) {
     }
     for (i, lit) in lit.into_iter().enumerate() {
         let thick = if i == 3 { 16 } else { 17 };
-        let lit = if i == 3 {
-            Some((ScrollHit::Forward, Interaction::Pressed))
-        } else {
-            lit
-        };
+        let lit = if i == 3 { Some((ScrollHit::Forward, Interaction::Pressed)) } else { lit };
         let bar = Rect::new(x0 + 110, y0 + i as i32 * 24, 210, thick);
         draw_hscrollbar(c, p, bar, 40, 50, 100, lit);
     }
@@ -226,41 +197,26 @@ fn draw_group_b(c: &mut Canvas, theme: &Theme, text: &TextRenderer, r: Rect) {
         size,
     );
     let cx = fx + 140;
-    for (i, (enabled, ptr)) in [
-        (true, Interaction::Idle),
-        (true, Interaction::Hot),
-        (false, Interaction::Idle),
-    ]
-    .into_iter()
-    .enumerate()
+    for (i, (enabled, ptr)) in
+        [(true, Interaction::Idle), (true, Interaction::Hot), (false, Interaction::Idle)]
+            .into_iter()
+            .enumerate()
     {
         let field = Rect::new(cx, y0 + i as i32 * 28, 120, 21);
         let drop = Rect::new(field.right() - 17, field.y + 2, 15, 17);
         let fill = if enabled { cs.window } else { cs.button_face };
         c.fill_rect(field, fill);
-        let look = ComboLook {
-            enabled,
-            focused: false,
-            ptr,
-            editable: true,
-        };
+        let look = ComboLook { enabled, focused: false, ptr, editable: true };
         draw_combo_frame(c, p, field, drop, fill, look);
         draw_combo_drop(c, p, drop, enabled, ptr, true);
-        let ink = if enabled {
-            cs.window_text
-        } else {
-            cs.gray_text
-        };
+        let ink = if enabled { cs.window_text } else { cs.gray_text };
         let label = Rect::new(field.x + 4, field.y + 2, 80, 17);
         text.draw(c, label, "Combo", false, ink, Align::Left, size);
     }
-    for (i, (enabled, lit)) in [
-        (true, None),
-        (true, Some((Arrow::Up, Interaction::Hot))),
-        (false, None),
-    ]
-    .into_iter()
-    .enumerate()
+    for (i, (enabled, lit)) in
+        [(true, None), (true, Some((Arrow::Up, Interaction::Hot))), (false, None)]
+            .into_iter()
+            .enumerate()
     {
         let field = Rect::new(cx + i as i32 * 42, y0 + 88, 38, 21);
         let up = Rect::new(field.right() - 17, field.y + 2, 15, 8);

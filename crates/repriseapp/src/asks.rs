@@ -26,11 +26,7 @@ pub struct Queue<B> {
 
 impl<B> Default for Queue<B> {
     fn default() -> Queue<B> {
-        Queue {
-            boxes: VecDeque::new(),
-            turn: false,
-            next: 0,
-        }
+        Queue { boxes: VecDeque::new(), turn: false, next: 0 }
     }
 }
 
@@ -46,9 +42,7 @@ impl<B> Queue<B> {
 
     /// Up when nothing is, else behind the box up and the held boxes before it.
     pub fn raise_held(&mut self, b: B) {
-        let at = (1..self.boxes.len())
-            .find(|&i| !self.boxes[i].1)
-            .unwrap_or(self.boxes.len());
+        let at = (1..self.boxes.len()).find(|&i| !self.boxes[i].1).unwrap_or(self.boxes.len());
         let id = self.number();
         self.boxes.insert(at, (b, true, id));
     }
@@ -188,11 +182,7 @@ impl<K> Asks<K> {
     /// Boxes in window `win` and one id derived from it, over [`MAIN`]. A program with several
     /// window roots gives each its own, such as `root.named_in("confirm")`.
     pub fn new(win: WinId) -> Asks<K> {
-        Asks {
-            queue: Queue::new(),
-            wins: [win, win.named_in("next")],
-            parent: MAIN,
-        }
+        Asks { queue: Queue::new(), wins: [win, win.named_in("next")], parent: MAIN }
     }
 
     pub fn over(mut self, parent: WinId) -> Asks<K> {
@@ -443,11 +433,7 @@ mod tests {
         let third = q.turn();
         q.raise("d");
         q.withdraw(|b| *b == "d");
-        assert_eq!(
-            q.turn(),
-            third,
-            "a waiting box's withdraw leaves the box up where it is"
-        );
+        assert_eq!(q.turn(), third, "a waiting box's withdraw leaves the box up where it is");
     }
 
     #[test]
@@ -515,15 +501,9 @@ mod tests {
         a.ask(ok_box("first"), 1);
         a.ask(ok_box("second"), 2);
         let win = a.win().unwrap();
-        assert_eq!(
-            a.event(win, &enter(), &text, &theme),
-            Answer::Closed(1, Some(0))
-        );
+        assert_eq!(a.event(win, &enter(), &text, &theme), Answer::Closed(1, Some(0)));
         let win = a.win().unwrap();
-        assert_eq!(
-            a.event(win, &Event::CloseRequest, &text, &theme),
-            Answer::Closed(2, None)
-        );
+        assert_eq!(a.event(win, &Event::CloseRequest, &text, &theme), Answer::Closed(2, None));
         assert!(a.is_empty());
     }
 
@@ -556,10 +536,7 @@ mod tests {
         assert_eq!(a.parent(win), Some(one));
         assert_eq!(a.parent(MAIN), None);
         assert!(!b.owns(win));
-        assert_eq!(
-            Asks::<()>::new(WinId::named("x")).parent(WinId::named("x")),
-            Some(MAIN)
-        );
+        assert_eq!(Asks::<()>::new(WinId::named("x")).parent(WinId::named("x")), Some(MAIN));
     }
 
     #[test]
@@ -581,10 +558,7 @@ mod tests {
                 "apart from the error and file dialog boxes"
             );
         }
-        assert_eq!(
-            p.asks.event(win, &enter(), &text, &theme),
-            Answer::Closed(7, Some(0))
-        );
+        assert_eq!(p.asks.event(win, &enter(), &text, &theme), Answer::Closed(7, Some(0)));
     }
 
     #[test]

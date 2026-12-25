@@ -45,10 +45,7 @@ pub(crate) fn crumbs(page: Page) -> (Vec<Crumb>, String) {
     let heading = heading_of(page).expect("every page is in GROUPS");
     let heading_label = heading.label();
     let label = page.label();
-    let crumb = |label: &str, t: Target| Crumb {
-        label: label.to_string(),
-        target: t.text(),
-    };
+    let crumb = |label: &str, t: Target| Crumb { label: label.to_string(), target: t.text() };
     let crumbs = vec![
         crumb(&root, Target::Settings),
         crumb(&heading_label, Target::Heading(heading)),
@@ -148,12 +145,7 @@ impl SettingsApp {
                 .collect(),
             RowMenu::Chevron(0) => (GROUPS.iter())
                 .map(|(h, _)| {
-                    go(
-                        &h.label(),
-                        Target::Heading(*h),
-                        Some(*h) == heading_of(open),
-                        true,
-                    )
+                    go(&h.label(), Target::Heading(*h), Some(*h) == heading_of(open), true)
                 })
                 .collect(),
             RowMenu::Chevron(1) => {
@@ -163,12 +155,9 @@ impl SettingsApp {
                 };
                 (rows.iter())
                     .map(|e| match e {
-                        Entry::Page(p) => go(
-                            &p.label(),
-                            Target::Page(*p),
-                            *p == open,
-                            !self.absent.contains(p),
-                        ),
+                        Entry::Page(p) => {
+                            go(&p.label(), Target::Page(*p), *p == open, !self.absent.contains(p))
+                        }
                         Entry::Program(id) => {
                             let label = repriseconf::pages::program(id)
                                 .map_or(String::new(), |p| p.label());
@@ -245,10 +234,7 @@ mod tests {
     fn a_pages_crumbs_run_control_panel_its_heading_and_the_page() {
         let (crumbs, text) = crumbs(Page::NightLight);
         let labels: Vec<&str> = crumbs.iter().map(|c| c.label.as_str()).collect();
-        assert_eq!(
-            labels,
-            ["Control Panel", "Display and Sound", "Night Light"]
-        );
+        assert_eq!(labels, ["Control Panel", "Display and Sound", "Night Light"]);
         assert_eq!(text, "Control Panel\\Display and Sound\\Night Light");
         let targets: Vec<Option<Target>> =
             crumbs.iter().map(|c| Target::parse(&c.target)).collect();

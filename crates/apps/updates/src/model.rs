@@ -155,11 +155,7 @@ impl Update {
             Origin::Package => self.kind.label(),
             _ => self.name.clone(),
         };
-        if self.summary.is_empty() {
-            what
-        } else {
-            format!("{what}: {}", self.summary)
-        }
+        if self.summary.is_empty() { what } else { format!("{what}: {}", self.summary) }
     }
 }
 
@@ -226,12 +222,7 @@ pub fn needs_names(ops: &[Op]) -> Vec<String> {
             let (name, branch) = (op.name.as_str(), op.branch.as_str());
             if alike(op, |a, b| a.id == b.id && a.branch == b.branch) {
                 let install = op.install.label();
-                tr!(
-                    "needs-name-branch-install",
-                    name = name,
-                    branch = branch,
-                    install = install
-                )
+                tr!("needs-name-branch-install", name = name, branch = branch, install = install)
             } else if alike(op, |a, b| a.id == b.id) {
                 tr!("needs-name-branch", name = name, branch = branch)
             } else {
@@ -260,10 +251,7 @@ pub fn brought_row(op: &Op, name: String) -> Update {
 
 /// The row of `u`, whose operation `op` does more than update it.
 pub fn told_row(op: &Op, u: &Update) -> Update {
-    Update {
-        summary: op.told(),
-        ..u.clone()
-    }
+    Update { summary: op.told(), ..u.clone() }
 }
 
 /// What the plan `ops` does beyond updating `picked` and what is `allowed`. None when a picked
@@ -273,12 +261,7 @@ pub fn unpicked(ops: &[Op], picked: &[Update], allowed: &[Op]) -> Option<Vec<Op>
         return None;
     }
     let expected = |op: &Op| !op.tells() && picked.iter().any(|u| op.is(u));
-    Some(
-        (ops.iter())
-            .filter(|op| !expected(op) && !allowed.contains(op))
-            .cloned()
-            .collect(),
-    )
+    Some((ops.iter()).filter(|op| !expected(op) && !allowed.contains(op)).cloned().collect())
 }
 
 pub fn sort(updates: &mut [Update]) {
@@ -374,26 +357,16 @@ pub fn headline(phase: &Phase, updates: &[Update], picked: usize) -> String {
         Phase::Ready if picked == 0 => {
             tr!("headline-none-selected", updates = count(updates.len()))
         }
-        Phase::Ready if picked < updates.len() => tr!(
-            "headline-some-selected",
-            picked = picked,
-            updates = count(updates.len())
-        ),
-        Phase::Ready => tr!(
-            "headline-available",
-            updates = count(updates.len()),
-            count = updates.len()
-        ),
-        Phase::Installing {
-            request: Some(r), ..
-        } => r.clone(),
+        Phase::Ready if picked < updates.len() => {
+            tr!("headline-some-selected", picked = picked, updates = count(updates.len()))
+        }
+        Phase::Ready => {
+            tr!("headline-available", updates = count(updates.len()), count = updates.len())
+        }
+        Phase::Installing { request: Some(r), .. } => r.clone(),
         Phase::Installing { .. } => tr!("headline-installing"),
         Phase::Installed(Restart::System) | Phase::RestartDue(_) if picked > 0 => {
-            tr!(
-                "headline-restart-picked",
-                updates = count(picked),
-                picked = picked
-            )
+            tr!("headline-restart-picked", updates = count(picked), picked = picked)
         }
         Phase::Installed(Restart::System) => tr!("headline-installed-restart"),
         Phase::Installed(Restart::Session) => tr!("headline-installed-logoff"),
@@ -432,11 +405,7 @@ pub struct Rights {
 }
 
 impl Rights {
-    pub const ALL: Rights = Rights {
-        packages: true,
-        flatpak: true,
-        snaps: true,
-    };
+    pub const ALL: Rights = Rights { packages: true, flatpak: true, snaps: true };
 
     /// The user's own Flatpak installation asks nobody.
     pub fn covers(self, u: &Update) -> bool {
@@ -456,18 +425,12 @@ impl Rights {
 
 /// The headline over `updates` none of which this account can install: an administrator does.
 pub fn admin_headline(updates: &[Update]) -> String {
-    tr!(
-        "headline-available-admin",
-        updates = count(updates.len()),
-        count = updates.len()
-    )
+    tr!("headline-available-admin", updates = count(updates.len()), count = updates.len())
 }
 
 pub fn progress_line(phase: &Phase, skipped: Skipped) -> String {
     match phase {
-        Phase::Installing {
-            fraction, doing, ..
-        } => match fraction {
+        Phase::Installing { fraction, doing, .. } => match fraction {
             Some(f) => tr!(
                 "progress-line",
                 doing = doing.as_str(),
@@ -492,11 +455,7 @@ pub struct TrayLook {
 /// An empty list does not read as up to date while system packages were not checked.
 pub fn tray_look(phase: &Phase, updates: &[Update], skipped: Skipped) -> TrayLook {
     let urgent = has_security(updates);
-    let available = if urgent {
-        "software-update-urgent"
-    } else {
-        "software-update-available"
-    };
+    let available = if urgent { "software-update-urgent" } else { "software-update-available" };
     match phase {
         Phase::Installing { fraction, .. } => TrayLook {
             icon: "software-update-available",
@@ -509,26 +468,18 @@ pub fn tray_look(phase: &Phase, updates: &[Update], skipped: Skipped) -> TrayLoo
             },
             active: true,
         },
-        Phase::Installed(Restart::System) => TrayLook {
-            icon: "system-reboot",
-            tip: tr!("tip-restart"),
-            active: true,
-        },
-        Phase::RestartDue(Due::System) => TrayLook {
-            icon: "system-reboot",
-            tip: tr!("tip-due-system"),
-            active: true,
-        },
-        Phase::RestartDue(Due::Reprise) => TrayLook {
-            icon: "system-reboot",
-            tip: tr!("tip-due-reprise"),
-            active: true,
-        },
-        Phase::Installed(Restart::Session) => TrayLook {
-            icon: "system-log-out",
-            tip: tr!("tip-logoff"),
-            active: true,
-        },
+        Phase::Installed(Restart::System) => {
+            TrayLook { icon: "system-reboot", tip: tr!("tip-restart"), active: true }
+        }
+        Phase::RestartDue(Due::System) => {
+            TrayLook { icon: "system-reboot", tip: tr!("tip-due-system"), active: true }
+        }
+        Phase::RestartDue(Due::Reprise) => {
+            TrayLook { icon: "system-reboot", tip: tr!("tip-due-reprise"), active: true }
+        }
+        Phase::Installed(Restart::Session) => {
+            TrayLook { icon: "system-log-out", tip: tr!("tip-logoff"), active: true }
+        }
         _ if updates.is_empty() => TrayLook {
             icon: "software-update-available",
             tip: match skipped.packages {
@@ -539,11 +490,7 @@ pub fn tray_look(phase: &Phase, updates: &[Update], skipped: Skipped) -> TrayLoo
         },
         _ => TrayLook {
             icon: available,
-            tip: tr!(
-                "tip-available",
-                updates = count(updates.len()),
-                count = updates.len()
-            ),
+            tip: tr!("tip-available", updates = count(updates.len()), count = updates.len()),
             active: true,
         },
     }
@@ -568,19 +515,9 @@ pub fn has_security(updates: &[Update]) -> bool {
 }
 
 pub fn news_balloon(updates: &[Update]) -> (String, String) {
-    let summary = if has_security(updates) {
-        tr!("balloon-news-security")
-    } else {
-        tr!("balloon-news")
-    };
-    (
-        summary,
-        tr!(
-            "balloon-news-body",
-            updates = count(updates.len()),
-            count = updates.len()
-        ),
-    )
+    let summary =
+        if has_security(updates) { tr!("balloon-news-security") } else { tr!("balloon-news") };
+    (summary, tr!("balloon-news-body", updates = count(updates.len()), count = updates.len()))
 }
 
 pub fn check_failed(why: &str) -> String {
@@ -606,9 +543,8 @@ pub fn install_why(done: &Outcome) -> String {
     });
     let dismissed = in_part(done).then(|| tr!("installer-password-dismissed"));
     let failed = clipped(&done.failures.join(" "));
-    let why: Vec<String> = (late.chain(dismissed))
-        .chain([failed].into_iter().filter(|f| !f.is_empty()))
-        .collect();
+    let why: Vec<String> =
+        (late.chain(dismissed)).chain([failed].into_iter().filter(|f| !f.is_empty())).collect();
     why.join(" ")
 }
 
@@ -622,14 +558,8 @@ pub fn install_ended(done: &Outcome, why: &str) -> (String, String) {
     let whole = done.failures.is_empty() && !in_part(done);
     match (done.installed.is_some(), whole) {
         (_, true) => (tr!("install-late-title"), tr!("install-late", why = why)),
-        (true, false) => (
-            tr!("install-some-failed-title"),
-            tr!("install-some-failed", why = why),
-        ),
-        (false, false) => (
-            tr!("install-failed-title"),
-            tr!("install-failed", why = why),
-        ),
+        (true, false) => (tr!("install-some-failed-title"), tr!("install-some-failed", why = why)),
+        (false, false) => (tr!("install-failed-title"), tr!("install-failed", why = why)),
     }
 }
 
@@ -658,24 +588,16 @@ pub struct Request {
 }
 
 pub fn request_balloon(r: &Request) -> (String, String) {
-    let summary = if r.now {
-        tr!("balloon-request-now")
-    } else {
-        tr!("balloon-request-later")
-    };
+    let summary = if r.now { tr!("balloon-request-now") } else { tr!("balloon-request-later") };
     (summary, r.message.clone())
 }
 
 /// A request to do now, which only the headline showed.
 pub fn closed_balloon(phase: &Phase) -> Option<(String, String)> {
     match phase {
-        Phase::Installing {
-            request: Some(message),
-            ..
-        } => Some(request_balloon(&Request {
-            message: message.clone(),
-            now: true,
-        })),
+        Phase::Installing { request: Some(message), .. } => {
+            Some(request_balloon(&Request { message: message.clone(), now: true }))
+        }
         _ => None,
     }
 }
@@ -694,24 +616,10 @@ mod tests {
                        click Programs... and uninstall it.";
         let dismissed = "Some updates could not be installed. The password prompt was dismissed.";
         for (installed, dismissed, late, failures, starts, ends) in [
-            (
-                true,
-                false,
-                vec![],
-                vec![],
-                "The updates were installed. ",
-                "",
-            ),
+            (true, false, vec![], vec![], "The updates were installed. ", ""),
             (false, true, vec![], vec![], "", ""),
             (true, true, vec![], vec![], dismissed, "was dismissed."),
-            (
-                true,
-                false,
-                vec![late()],
-                vec![],
-                "The updates were installed. Pinball",
-                pinball,
-            ),
+            (true, false, vec![late()], vec![], "The updates were installed. Pinball", pinball),
             (
                 true,
                 false,
@@ -747,12 +655,7 @@ mod tests {
     fn counts_of_a_thousand_or_more_have_no_group_separator() {
         assert_eq!(count(1234), "1234 updates");
         assert_eq!(
-            tray_look(
-                &Phase::Ready,
-                &vec![pkg("a", Kind::Normal); 1234],
-                Skipped::default()
-            )
-            .tip,
+            tray_look(&Phase::Ready, &vec![pkg("a", Kind::Normal); 1234], Skipped::default()).tip,
             "1234 updates are available"
         );
     }
@@ -797,10 +700,7 @@ mod tests {
     }
 
     fn from(name: &str, origin: Origin) -> Update {
-        Update {
-            origin,
-            ..pkg(name, Kind::Normal)
-        }
+        Update { origin, ..pkg(name, Kind::Normal) }
     }
 
     #[test]
@@ -844,10 +744,7 @@ mod tests {
         assert_eq!(pkg("bash", Kind::Normal).version_cell(), "1.0");
         let rt = from("Platform", Origin::Runtime(Install::System));
         assert_eq!(rt.type_cell(), "Runtime (system)");
-        assert_eq!(
-            from("Editor", Origin::App(Install::User)).type_cell(),
-            "Application (user)"
-        );
+        assert_eq!(from("Editor", Origin::App(Install::User)).type_cell(), "Application (user)");
         // One ref in both installations is two updates.
         let user = from("Platform", Origin::Runtime(Install::User));
         assert_ne!(rt.key(), user.key());
@@ -855,10 +752,7 @@ mod tests {
 
     #[test]
     fn a_package_id_splits_into_name_and_version() {
-        assert_eq!(
-            split_package_id("firefox;131.0-1;x86_64;extra"),
-            ("firefox", "131.0-1")
-        );
+        assert_eq!(split_package_id("firefox;131.0-1;x86_64;extra"), ("firefox", "131.0-1"));
         assert_eq!(split_package_id("odd"), ("odd", ""));
     }
 
@@ -883,18 +777,13 @@ mod tests {
             "1 update is available for your computer. Click Install to download and install it."
         );
         assert!(headline(&Phase::Ready, &two, 2).starts_with("2 updates are available"));
-        assert_eq!(
-            headline(&Phase::Ready, &[], 0),
-            "Your computer is up to date."
-        );
+        assert_eq!(headline(&Phase::Ready, &[], 0), "Your computer is up to date.");
     }
 
     #[test]
     fn the_headline_counts_the_checked_updates_when_some_are_unchecked() {
         let one = [pkg("a", Kind::Normal)];
-        let eight: Vec<Update> = (0..8)
-            .map(|i| pkg(&format!("p{i}"), Kind::Normal))
-            .collect();
+        let eight: Vec<Update> = (0..8).map(|i| pkg(&format!("p{i}"), Kind::Normal)).collect();
         assert_eq!(
             headline(&Phase::Ready, &eight, 5),
             "5 of 8 updates selected. Click Install to download and install them."
@@ -922,45 +811,30 @@ mod tests {
         assert!(look.active);
         assert_eq!(look.tip, "1 update is available");
         assert_eq!(look.icon, "software-update-available");
-        let urgent = tray_look(
-            &Phase::Ready,
-            &[pkg("openssl", Kind::Security)],
-            Skipped::default(),
-        );
+        let urgent =
+            tray_look(&Phase::Ready, &[pkg("openssl", Kind::Security)], Skipped::default());
         assert_eq!(urgent.icon, "software-update-urgent");
         assert!(tray_look(&Phase::Installed(Restart::System), &[], Skipped::default()).active);
     }
 
     #[test]
     fn without_packagekit_the_tip_and_balloon_claim_no_more_than_was_checked() {
-        let unchecked = Skipped {
-            metered: false,
-            packages: true,
-        };
+        let unchecked = Skipped { metered: false, packages: true };
         assert_eq!(
             tray_look(&Phase::Ready, &[], Skipped::default()).tip,
             "Your computer is up to date"
         );
-        assert_eq!(
-            tray_look(&Phase::Ready, &[], unchecked).tip,
-            "No updates were found"
-        );
+        assert_eq!(tray_look(&Phase::Ready, &[], unchecked).tip, "No updates were found");
         assert_eq!(
             installed_balloon(Restart::None, Skipped::default()).1,
             "Your computer is up to date."
         );
-        assert_eq!(
-            installed_balloon(Restart::None, unchecked).1,
-            "No other updates were found."
-        );
+        assert_eq!(installed_balloon(Restart::None, unchecked).1, "No other updates were found.");
     }
 
     #[test]
     fn a_skipped_check_says_so_until_a_check_runs() {
-        let metered = Skipped {
-            metered: true,
-            packages: true,
-        };
+        let metered = Skipped { metered: true, packages: true };
         let said = progress_line(&Phase::Ready, metered);
         assert_eq!(
             said,
@@ -973,10 +847,7 @@ mod tests {
 
     #[test]
     fn without_packagekit_the_line_says_system_packages_are_not_checked() {
-        let packages = Skipped {
-            metered: false,
-            packages: true,
-        };
+        let packages = Skipped { metered: false, packages: true };
         assert_eq!(
             progress_line(&Phase::Ready, packages),
             "System packages are not checked because PackageKit is not installed."
@@ -990,23 +861,13 @@ mod tests {
         let own = from("Editor", Origin::App(Install::User));
         let bash = pkg("bash", Kind::Normal);
         let cam = from("webcam", Origin::Firmware);
-        let standard = Rights {
-            packages: false,
-            flatpak: false,
-            snaps: false,
-        };
+        let standard = Rights { packages: false, flatpak: false, snaps: false };
         assert!(Rights::ALL.covers(&bash) && Rights::ALL.covers(&system));
         assert!(!standard.covers(&system) && !standard.covers(&bash));
         assert!(standard.covers(&own), "the user's own installation");
         assert!(standard.covers(&cam), "fwupd decides on firmware");
-        let flatpak = Rights {
-            flatpak: true,
-            ..standard
-        };
-        assert_eq!(
-            flatpak.mine(&[bash, system.clone(), own.clone()]),
-            [system, own]
-        );
+        let flatpak = Rights { flatpak: true, ..standard };
+        assert_eq!(flatpak.mine(&[bash, system.clone(), own.clone()]), [system, own]);
         assert_eq!(
             admin_headline(&[pkg("bash", Kind::Normal)]),
             "1 update is available for your computer. An administrator of this computer can install it."
@@ -1020,14 +881,8 @@ mod tests {
             doing: "Downloading firefox".into(),
             request: None,
         };
-        assert_eq!(
-            progress_line(&p, Skipped::default()),
-            "Downloading firefox (43%)"
-        );
-        assert_eq!(
-            tray_look(&p, &[], Skipped::default()).tip,
-            "Installing updates (43%)"
-        );
+        assert_eq!(progress_line(&p, Skipped::default()), "Downloading firefox (43%)");
+        assert_eq!(tray_look(&p, &[], Skipped::default()).tip, "Installing updates (43%)");
         assert!(p.busy());
         assert!(!Phase::Ready.busy());
     }
@@ -1046,10 +901,7 @@ mod tests {
     }
 
     fn flatpak_ref(id: &str, name: &str, origin: Origin) -> Update {
-        Update {
-            id: id.into(),
-            ..from(name, origin)
-        }
+        Update { id: id.into(), ..from(name, origin) }
     }
 
     fn op(id: &str, branch: &str, name: &str) -> Op {
@@ -1077,46 +929,26 @@ mod tests {
             Origin::Runtime(Install::System),
         );
         let ops = [
-            op(
-                "org.gnome.Platform.Locale",
-                "51",
-                "org.gnome.Platform.Locale",
-            ),
-            op(
-                "org.gnome.Platform",
-                "51",
-                "GNOME Application Platform version 51",
-            ),
+            op("org.gnome.Platform.Locale", "51", "org.gnome.Platform.Locale"),
+            op("org.gnome.Platform", "51", "GNOME Application Platform version 51"),
             op("org.telegram.desktop", "stable", "Telegram"),
         ];
         let names = |v: Option<Vec<Op>>| v.unwrap().into_iter().map(|o| o.id).collect::<Vec<_>>();
 
         let needs = unpicked(&ops, std::slice::from_ref(&app), &[]).unwrap();
-        assert_eq!(
-            names(Some(needs.clone())),
-            ["org.gnome.Platform.Locale", "org.gnome.Platform"]
-        );
+        assert_eq!(names(Some(needs.clone())), ["org.gnome.Platform.Locale", "org.gnome.Platform"]);
         assert!(needs[1].is(&platform), "the runtime is the unchecked row");
         assert!(!needs[0].is(&platform));
 
         let both = [app.clone(), platform.clone()];
-        assert_eq!(
-            names(unpicked(&ops, &both, &[])),
-            ["org.gnome.Platform.Locale"]
-        );
+        assert_eq!(names(unpicked(&ops, &both, &[])), ["org.gnome.Platform.Locale"]);
         assert!(
             unpicked(&ops, &both, &needs[..1]) == Some(Vec::new()),
             "the named extension is allowed and the runtime picked"
         );
 
-        let user = Update {
-            origin: Origin::Runtime(Install::User),
-            ..platform
-        };
-        assert!(
-            !ops[1].is(&user),
-            "a ref in the other installation is another update"
-        );
+        let user = Update { origin: Origin::Runtime(Install::User), ..platform };
+        assert!(!ops[1].is(&user), "a ref in the other installation is another update");
     }
 
     #[test]
@@ -1126,17 +958,9 @@ mod tests {
             "Telegram",
             Origin::App(Install::System),
         );
-        let ops = [op(
-            "org.gnome.Platform",
-            "51",
-            "GNOME Application Platform version 51",
-        )];
+        let ops = [op("org.gnome.Platform", "51", "GNOME Application Platform version 51")];
         assert_eq!(unpicked(&ops, std::slice::from_ref(&app), &[]), None);
-        assert_eq!(
-            unpicked(&[], &[app], &[]),
-            None,
-            "an empty plan for a picked update"
-        );
+        assert_eq!(unpicked(&[], &[app], &[]), None, "an empty plan for a picked update");
     }
 
     #[test]
@@ -1182,22 +1006,12 @@ mod tests {
         ];
         assert_eq!(
             needs_names(&ops),
-            [
-                "org.gnome.Platform.Locale (50)",
-                "GNOME Platform",
-                "org.gnome.Platform.Locale (51)"
-            ]
+            ["org.gnome.Platform.Locale (50)", "GNOME Platform", "org.gnome.Platform.Locale (51)"]
         );
-        let user = Op {
-            install: Install::User,
-            ..op(locale, "50", locale)
-        };
+        let user = Op { install: Install::User, ..op(locale, "50", locale) };
         assert_eq!(
             needs_names(&[op(locale, "50", locale), user]),
-            [
-                "org.gnome.Platform.Locale (50, system)",
-                "org.gnome.Platform.Locale (50, user)"
-            ],
+            ["org.gnome.Platform.Locale (50, system)", "org.gnome.Platform.Locale (50, user)"],
             "the same branch in two installations"
         );
     }
@@ -1212,10 +1026,7 @@ mod tests {
             })
         };
         let extra = added("extra", Some("Extra Disk"));
-        assert_eq!(
-            from("Editor", Origin::App(extra)).type_cell(),
-            "Application (Extra Disk)"
-        );
+        assert_eq!(from("Editor", Origin::App(extra)).type_cell(), "Application (Extra Disk)");
         assert_eq!(
             from("Platform", Origin::Runtime(added("bare", None))).type_cell(),
             "Runtime (bare)"

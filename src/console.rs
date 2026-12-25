@@ -279,9 +279,7 @@ pub fn leave_offered(state: &State) -> Leave {
     if disconnect_offered(state) {
         Leave::Disconnect
     } else {
-        Leave::SwitchUser {
-            live: crate::loginlink::desk_offers(state),
-        }
+        Leave::SwitchUser { live: crate::loginlink::desk_offers(state) }
     }
 }
 
@@ -341,11 +339,7 @@ pub fn desk_box(state: &State) -> Rect {
 }
 
 pub fn side_of(output: &Output) -> Side {
-    if crate::virtualout::is_remote(output) {
-        Side::Remote
-    } else {
-        Side::Console
-    }
+    if crate::virtualout::is_remote(output) { Side::Remote } else { Side::Console }
 }
 
 /// Resizes, makes or removes Remote outputs to match `layout`, then re-decides the standby, whose
@@ -363,9 +357,8 @@ fn apply(state: &mut State, layout: Vec<RemoteMonitor>) {
     }
     let gone = remotes.get(specs.len()..).unwrap_or_default();
     if remote_side(state) {
-        state.console.gone = (gone.iter())
-            .map(|o| (o.clone(), state.layout_box(Some(o))))
-            .collect();
+        state.console.gone =
+            (gone.iter()).map(|o| (o.clone(), state.layout_box(Some(o)))).collect();
     }
     for o in gone {
         crate::virtualout::remove(state, o);
@@ -398,16 +391,12 @@ fn send_screens(state: &State, objects: &[ObjectId]) {
 
 /// Each monitor at its physical size, its scale snapped to a quarter, placed in layout units.
 fn specs(layout: &[RemoteMonitor]) -> Vec<Spec> {
-    let scales: Vec<f64> = (layout.iter())
-        .map(|m| f64::from(quarter_scale(m.scale as f32 / 100.0)))
-        .collect();
+    let scales: Vec<f64> =
+        (layout.iter()).map(|m| f64::from(quarter_scale(m.scale as f32 / 100.0))).collect();
     let logical = |len: i32, i: usize| (f64::from(len) / scales[i]).round() as i32;
-    let widths: Vec<i32> = (layout.iter().enumerate())
-        .map(|(i, m)| logical(m.width, i))
-        .collect();
-    let heights: Vec<i32> = (layout.iter().enumerate())
-        .map(|(i, m)| logical(m.height, i))
-        .collect();
+    let widths: Vec<i32> = (layout.iter().enumerate()).map(|(i, m)| logical(m.width, i)).collect();
+    let heights: Vec<i32> =
+        (layout.iter().enumerate()).map(|(i, m)| logical(m.height, i)).collect();
     let xs = axis(layout, |m| (m.x, m.width, m.y, m.height), &widths, &scales);
     let ys = axis(layout, |m| (m.y, m.height, m.x, m.width), &heights, &scales);
     (layout.iter().enumerate())

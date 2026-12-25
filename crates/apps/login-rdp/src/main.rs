@@ -223,13 +223,7 @@ async fn serve(listener: std::net::TcpListener, ctx: Rc<Ctx>) -> ExitCode {
         let conn = next_conn;
         let (tell, heard) = mpsc::unbounded_channel();
         let task = tokio::task::spawn_local(connection(
-            Arrival {
-                tcp,
-                peer,
-                conn,
-                heard,
-                _permit: permit,
-            },
+            Arrival { tcp, peer, conn, heard, _permit: permit },
             ctx.clone(),
             conns.clone(),
             limits.clone(),
@@ -260,13 +254,7 @@ impl Drop for Forget {
 }
 
 async fn connection(arrival: Arrival, ctx: Rc<Ctx>, conns: Conns, limits: Rc<RefCell<Limits>>) {
-    let Arrival {
-        tcp,
-        peer,
-        conn,
-        mut heard,
-        _permit,
-    } = arrival;
+    let Arrival { tcp, peer, conn, mut heard, _permit } = arrival;
     let _forget = Forget(conns.clone(), conn);
     let pending = match accept::to_client_info(tcp, conn, &ctx, &mut heard).await {
         Ok(pending) => pending,
@@ -349,9 +337,7 @@ async fn verdict(heard: &mut mpsc::UnboundedReceiver<FrontEvent>) -> Option<Fron
 
 fn back_off(limits: &RefCell<Limits>, peer: SocketAddr, backoff_s: u32) {
     let for_ = Duration::from_secs(backoff_s.into());
-    limits
-        .borrow_mut()
-        .back_off(peer.ip(), for_, Instant::now());
+    limits.borrow_mut().back_off(peer.ip(), for_, Instant::now());
 }
 
 /// Logs a refusal before the logon in full at `level`, or counts it as `kind` for the next
@@ -412,10 +398,7 @@ async fn follow_link(ctx: Rc<Ctx>, conns: Conns, path: PathBuf) {
                 }
             }
             Err(e) if !told => {
-                log::warn!(
-                    "reprise-login: {e}; retrying every {} s",
-                    RECONNECT.as_secs()
-                );
+                log::warn!("reprise-login: {e}; retrying every {} s", RECONNECT.as_secs());
                 told = true;
             }
             Err(_) => {}
@@ -518,32 +501,17 @@ mod tests {
                 ));
                 let (tcp, peer) = rdp.accept().await.unwrap();
                 let limits = Rc::new(RefCell::new(Limits::new(1, 1)));
-                let permit = limits
-                    .borrow_mut()
-                    .admit(peer.ip(), Instant::now())
-                    .unwrap();
+                let permit = limits.borrow_mut().admit(peer.ip(), Instant::now()).unwrap();
                 let conns = Conns::default();
                 let (tell, heard) = mpsc::unbounded_channel();
-                let arrival = Arrival {
-                    tcp,
-                    peer,
-                    conn: 5,
-                    heard,
-                    _permit: permit,
-                };
+                let arrival = Arrival { tcp, peer, conn: 5, heard, _permit: permit };
                 let task = tokio::task::spawn_local(connection(
                     arrival,
                     ctx.clone(),
                     conns.clone(),
                     limits.clone(),
                 ));
-                conns.borrow_mut().insert(
-                    5,
-                    Conn {
-                        abort: task.abort_handle(),
-                        tell,
-                    },
-                );
+                conns.borrow_mut().insert(5, Conn { abort: task.abort_handle(), tell });
                 let authenticate = request(&daemon, &mut reader).await;
                 assert!(
                     matches!(authenticate, FrontRequest::Authenticate { conn: 5, .. }),

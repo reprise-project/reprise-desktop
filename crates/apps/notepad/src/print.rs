@@ -21,12 +21,7 @@ impl Notepad {
     fn print_doc(&self) -> (Doc, String) {
         let s = &self.settings;
         let doc = Doc::Text {
-            font: TextFont {
-                family: s.font.clone(),
-                bold: s.bold,
-                italic: s.italic,
-                pt: s.size,
-            },
+            font: TextFont { family: s.font.clone(), bold: s.bold, italic: s.italic, pt: s.size },
             lines: self.edit.lines().to_vec(),
         };
         let title = self

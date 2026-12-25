@@ -49,13 +49,8 @@ impl Log {
                 true,
             ),
         ];
-        let mut l = Log {
-            manager,
-            name: name.into(),
-            is_12h,
-            form: Form::new(items),
-            reading: false,
-        };
+        let mut l =
+            Log { manager, name: name.into(), is_12h, form: Form::new(items), reading: false };
         l.reading();
         l
     }
@@ -90,13 +85,7 @@ impl Log {
         if let Some(Control::Memo(m)) = self.form.item_mut(TEXT).map(|i| &mut i.control) {
             m.edit = MultiEdit::new(text);
             m.edit.set_read_only(true);
-            m.edit.place(
-                Pos {
-                    line: usize::MAX,
-                    col: 0,
-                },
-                false,
-            );
+            m.edit.place(Pos { line: usize::MAX, col: 0 }, false);
         }
     }
 

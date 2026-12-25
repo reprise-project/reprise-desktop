@@ -2,15 +2,8 @@ use super::*;
 
 fn remote_on(a: &mut SettingsApp) {
     let (tx, rx) = std::sync::mpsc::channel();
-    let remote = remotehost::Remote {
-        enabled: true,
-        ..remotehost::Remote::default()
-    };
-    tx.send(remotehost::Reading {
-        remote,
-        failed: None,
-    })
-    .unwrap();
+    let remote = remotehost::Remote { enabled: true, ..remotehost::Remote::default() };
+    tx.send(remotehost::Reading { remote, failed: None }).unwrap();
     a.remote_job = Some(rx);
     assert!(a.wake().redraw);
 }
@@ -45,11 +38,7 @@ fn a_named_control_greyed_until_its_page_is_read_takes_the_keyboard_once_lit() {
     b.open_page(Page::RemoteDesktop, Some(border));
     remote_on(&mut b);
     b.event(MAIN, Event::Resized, &mut ctx);
-    assert_eq!(
-        focused_id(&b),
-        Some(border),
-        "read before the window had its size"
-    );
+    assert_eq!(focused_id(&b), Some(border), "read before the window had its size");
     assert!(shows_at_200(&mut b, &ctx, border));
 }
 
@@ -72,18 +61,9 @@ fn a_key_before_the_read_drops_the_named_control() {
 #[test]
 fn the_page_argument_names_a_page_or_a_program() {
     let args = |v: &[&str]| page_arg(v.iter().map(|s| s.to_string())).map(|a| a.0);
-    assert_eq!(
-        args(&["--page", "night-light"]),
-        Some(Entry::Page(Page::NightLight))
-    );
-    assert_eq!(
-        args(&["--page=fonts-and-icons"]),
-        Some(Entry::Page(Page::FontsAndIcons))
-    );
-    assert_eq!(
-        args(&["--page", "power"]),
-        Some(Entry::Program("reprise-power.desktop"))
-    );
+    assert_eq!(args(&["--page", "night-light"]), Some(Entry::Page(Page::NightLight)));
+    assert_eq!(args(&["--page=fonts-and-icons"]), Some(Entry::Page(Page::FontsAndIcons)));
+    assert_eq!(args(&["--page", "power"]), Some(Entry::Program("reprise-power.desktop")));
     assert_eq!(args(&["--page", "nowhere"]), None);
     assert_eq!(args(&[]), None);
 }
@@ -95,10 +75,7 @@ fn the_sheet_reopens_on_the_page_it_shows() {
     for page in Page::all() {
         a.sheet.tabs.open = page.index();
         let arg = a.reopen(MAIN).unwrap();
-        assert_eq!(
-            page_arg(std::iter::once(arg)).map(|a| a.0),
-            Some(Entry::Page(page))
-        );
+        assert_eq!(page_arg(std::iter::once(arg)).map(|a| a.0), Some(Entry::Page(page)));
     }
     assert_eq!(a.reopen(WinId::named("add")), None, "only the sheet");
 }
@@ -106,10 +83,7 @@ fn the_sheet_reopens_on_the_page_it_shows() {
 #[test]
 fn focus_on_a_control_that_left_power_opens_its_page() {
     let args = |v: &[&str]| page_arg(v.iter().map(|s| s.to_string())).map(|a| a.0);
-    assert_eq!(
-        args(&["--page", "power", "--focus", "standby"]),
-        Some(Entry::Page(Page::Advanced))
-    );
+    assert_eq!(args(&["--page", "power", "--focus", "standby"]), Some(Entry::Page(Page::Advanced)));
     assert_eq!(
         args(&["--page", "power", "--focus", "low_space_percent"]),
         Some(Entry::Page(Page::Advanced))
@@ -130,16 +104,9 @@ fn help_and_unknown_arguments_get_the_usage_instead_of_a_window() {
     let args = |v: &[&str]| usage_arg(&v.iter().map(|s| s.to_string()).collect::<Vec<_>>());
     assert_eq!(args(&["--help"]), Some(Usage::Help));
     assert_eq!(args(&["--page", "display", "-h"]), Some(Usage::Help));
-    assert_eq!(
-        args(&["--frobnicate"]),
-        Some(Usage::Unknown("--frobnicate".into()))
-    );
+    assert_eq!(args(&["--frobnicate"]), Some(Usage::Unknown("--frobnicate".into())));
     assert_eq!(args(&["display"]), Some(Usage::Unknown("display".into())));
-    assert_eq!(
-        args(&["--page", "--help"]),
-        None,
-        "a value, even one that reads as a flag"
-    );
+    assert_eq!(args(&["--page", "--help"]), None, "a value, even one that reads as a flag");
     assert_eq!(args(&["--page=display", "--focus", "dpi"]), None);
     assert_eq!(args(&["--export", "/home/u/s.toml"]), None);
     assert_eq!(args(&[]), None);
@@ -157,14 +124,8 @@ fn the_usage_lists_every_page_name() {
 fn export_and_import_take_a_file_and_run_without_a_window() {
     let args = |v: &[&str]| backup_arg(&v.iter().map(|s| s.to_string()).collect::<Vec<_>>());
     let file = || PathBuf::from("/home/u/s.toml");
-    assert_eq!(
-        args(&["--export", "/home/u/s.toml"]),
-        Some(BackupVerb::Export(file()))
-    );
-    assert_eq!(
-        args(&["--import=/home/u/s.toml"]),
-        Some(BackupVerb::Import(file()))
-    );
+    assert_eq!(args(&["--export", "/home/u/s.toml"]), Some(BackupVerb::Export(file())));
+    assert_eq!(args(&["--import=/home/u/s.toml"]), Some(BackupVerb::Import(file())));
     assert_eq!(args(&["--export"]), None, "no file");
     assert_eq!(args(&["--page", "backup"]), None);
 }
@@ -172,23 +133,11 @@ fn export_and_import_take_a_file_and_run_without_a_window() {
 #[test]
 fn the_focus_argument_names_a_control_on_the_page() {
     let args = |v: &[&str]| page_arg(v.iter().map(|s| s.to_string()));
-    let mouse_keys = Some((
-        Entry::Page(Page::PointerAlerts),
-        Some("mouse_keys".to_string()),
-    ));
-    assert_eq!(
-        args(&["--page", "accessibility", "--focus", "mouse_keys"]),
-        mouse_keys
-    );
-    assert_eq!(
-        args(&["--focus=mouse_keys", "--page=accessibility"]),
-        mouse_keys
-    );
+    let mouse_keys = Some((Entry::Page(Page::PointerAlerts), Some("mouse_keys".to_string())));
+    assert_eq!(args(&["--page", "accessibility", "--focus", "mouse_keys"]), mouse_keys);
+    assert_eq!(args(&["--focus=mouse_keys", "--page=accessibility"]), mouse_keys);
     assert_eq!(args(&["--focus", "mouse_keys"]), None, "no page, no focus");
-    assert_eq!(
-        args(&["--page", "pointer-and-alerts", "--focus", "mouse_keys"]),
-        mouse_keys
-    );
+    assert_eq!(args(&["--page", "pointer-and-alerts", "--focus", "mouse_keys"]), mouse_keys);
 }
 
 #[test]
@@ -210,10 +159,7 @@ fn focus_on_a_moved_control_opens_its_new_page() {
     let mut a = app("moved-focus");
     a.open_page(Page::Privacy, Some("clipboard_history"));
     let page = a.sheet.open();
-    assert_eq!(
-        page.focus().map(|i| page.items[i].id),
-        Some("clipboard_history")
-    );
+    assert_eq!(page.focus().map(|i| page.items[i].id), Some("clipboard_history"));
     assert_eq!(
         args(&["--page", "sound", "--focus", "nowhere"]),
         Some((Entry::Page(Page::Sound), Some("nowhere".into()))),
@@ -241,15 +187,9 @@ fn a_request_with_a_control_opens_its_page_with_the_keyboard_on_it() {
     };
     assert!(a.request(&req("accessibility", "slow_keys")));
     assert_eq!(a.sheet.tabs.open, Page::TextKeys.index());
-    assert!(
-        !a.sheet.tabs.focused,
-        "the page strip lets go of the keyboard"
-    );
+    assert!(!a.sheet.tabs.focused, "the page strip lets go of the keyboard");
     assert_eq!(focused(&a), Some("slow_keys"));
-    assert!(
-        a.request(&req("accessibility", "sticky_keys")),
-        "the open page still moves the focus"
-    );
+    assert!(a.request(&req("accessibility", "sticky_keys")), "the open page still moves the focus");
     assert_eq!(focused(&a), Some("sticky_keys"));
 }
 

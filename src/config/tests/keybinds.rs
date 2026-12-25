@@ -23,14 +23,8 @@ fn a_global_shortcut_with_bad_keys_is_unassigned_and_the_file_still_loads() {
     )
     .unwrap();
     assert_eq!(cfg.global_shortcuts[0].chord, None);
-    assert_eq!(
-        cfg.global_shortcuts[0].keys, "Ctrl+Nope",
-        "the text is kept"
-    );
-    assert_eq!(
-        cfg.global_shortcuts[1].chord, None,
-        "a modifier-only chord takes no key"
-    );
+    assert_eq!(cfg.global_shortcuts[0].keys, "Ctrl+Nope", "the text is kept");
+    assert_eq!(cfg.global_shortcuts[1].chord, None, "a modifier-only chord takes no key");
 }
 
 #[test]
@@ -120,10 +114,7 @@ fn keybind_parsing() {
         "win is Super, as the settings sheet and its key field take it"
     );
     // The settings sheet's check trims too.
-    assert_eq!(
-        parse_keybind("Super + t").unwrap(),
-        parse_keybind("Super+t").unwrap()
-    );
+    assert_eq!(parse_keybind("Super + t").unwrap(), parse_keybind("Super+t").unwrap());
     assert!(parse_keybind("Super+NoSuchKey").is_err());
     assert!(parse_keybind("Super+").is_err());
 }
@@ -197,11 +188,7 @@ fn super_shift_s_and_super_i_are_bound_by_default() {
             .map(|b| b.action.clone())
             .collect::<Vec<_>>()
     };
-    assert_eq!(
-        on("Super+Shift+s"),
-        [Action::ScreenshotRegion],
-        "the area pick, as Shift+PrtSc"
-    );
+    assert_eq!(on("Super+Shift+s"), [Action::ScreenshotRegion], "the area pick, as Shift+PrtSc");
     assert_eq!(on("Super+i"), [Action::Settings]);
 }
 
@@ -209,22 +196,14 @@ fn super_shift_s_and_super_i_are_bound_by_default() {
 fn toggleframe_is_bound_by_default() {
     let (mods, keysym) = parse_keybind("Super+Shift+b").unwrap();
     let cfg = Config::default();
-    assert!(
-        cfg.keybinds
-            .iter()
-            .any(|b| b.on_key(mods, keysym) && b.action == Action::ToggleFrame)
-    );
+    assert!(cfg.keybinds.iter().any(|b| b.on_key(mods, keysym) && b.action == Action::ToggleFrame));
 }
 
 #[test]
 fn center_is_bound_to_super_c_by_default() {
     let (mods, keysym) = parse_keybind("Super+c").unwrap();
     let cfg = Config::default();
-    assert!(
-        cfg.keybinds
-            .iter()
-            .any(|b| b.on_key(mods, keysym) && b.action == Action::Center)
-    );
+    assert!(cfg.keybinds.iter().any(|b| b.on_key(mods, keysym) && b.action == Action::Center));
 }
 
 #[test]
@@ -239,9 +218,7 @@ fn print_screen_is_bound_by_default() {
     ] {
         let (mods, keysym) = parse_keybind(keys).unwrap();
         assert!(
-            cfg.keybinds
-                .iter()
-                .any(|b| b.on_key(mods, keysym) && b.action == action),
+            cfg.keybinds.iter().any(|b| b.on_key(mods, keysym) && b.action == action),
             "{keys} copies with {action:?}"
         );
     }
@@ -280,9 +257,7 @@ fn the_tab_keys_are_bound_by_default() {
     ] {
         let (mods, keysym) = parse_keybind(keys).unwrap();
         assert!(
-            cfg.keybinds
-                .iter()
-                .any(|b| b.on_key(mods, keysym) && b.action == action),
+            cfg.keybinds.iter().any(|b| b.on_key(mods, keysym) && b.action == action),
             "{keys} runs {action:?}"
         );
     }
@@ -292,11 +267,7 @@ fn the_tab_keys_are_bound_by_default() {
 fn launcher_is_bound_to_super_space_by_default() {
     let (mods, keysym) = parse_keybind("Super+space").unwrap();
     let cfg = Config::default();
-    assert!(
-        cfg.keybinds
-            .iter()
-            .any(|b| b.on_key(mods, keysym) && b.action == Action::Launcher)
-    );
+    assert!(cfg.keybinds.iter().any(|b| b.on_key(mods, keysym) && b.action == Action::Launcher));
 }
 
 #[test]
@@ -310,17 +281,11 @@ fn dialog_actions_and_power_commands_parse() {
     assert_eq!(action_on(&c, "Super+F4"), Some(Action::TurnOff));
     assert!(matches!(
         &c.startmenu[0],
-        MenuEntry::Item {
-            target: MenuTarget::Action(Action::Run),
-            ..
-        }
+        MenuEntry::Item { target: MenuTarget::Action(Action::Run), .. }
     ));
     assert!(matches!(
         &c.startmenu[1],
-        MenuEntry::Item {
-            target: MenuTarget::Action(Action::LogOff),
-            ..
-        }
+        MenuEntry::Item { target: MenuTarget::Action(Action::LogOff), .. }
     ));
     assert!(Config::parse("[power]\nhalt = \"x\"\n").is_err());
 }
@@ -328,11 +293,7 @@ fn dialog_actions_and_power_commands_parse() {
 #[test]
 fn lock_action_and_default_bind() {
     let c = Config::default();
-    assert!(
-        c.keybinds
-            .iter()
-            .any(|b| b.action == Action::Lock && b.on_key(MOD_LOGO, KEY_l))
-    );
+    assert!(c.keybinds.iter().any(|b| b.action == Action::Lock && b.on_key(MOD_LOGO, KEY_l)));
     let c = Config::parse("[[keybinds]]\nkeys = \"Super+F12\"\naction = \"lock\"\n").unwrap();
     assert_eq!(action_on(&c, "Super+F12"), Some(Action::Lock));
 }
@@ -340,12 +301,6 @@ fn lock_action_and_default_bind() {
 #[test]
 fn the_old_screen_order_names_carry_left_and_right() {
     use crate::snap::Dir;
-    assert_eq!(
-        Action::from_parts("move-output-prev", None),
-        Ok(Action::MoveToOutput(Dir::Left))
-    );
-    assert_eq!(
-        Action::from_parts("move-output-next", None),
-        Ok(Action::MoveToOutput(Dir::Right))
-    );
+    assert_eq!(Action::from_parts("move-output-prev", None), Ok(Action::MoveToOutput(Dir::Left)));
+    assert_eq!(Action::from_parts("move-output-next", None), Ok(Action::MoveToOutput(Dir::Right)));
 }

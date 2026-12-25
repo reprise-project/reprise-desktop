@@ -60,45 +60,25 @@ pub fn page_shell(mut c: Canvas, theme: &Theme, text: &TextRenderer, with_blue: 
             Item::new(
                 "key",
                 Rect::new(16, 3105, 72, 20),
-                Control::Edit {
-                    edit: secret,
-                    first: std::cell::Cell::new(0),
-                    enabled: true,
-                },
+                Control::Edit { edit: secret, first: std::cell::Cell::new(0), enabled: true },
             ),
             Item::new(
                 "shown",
                 Rect::new(94, 3105, 72, 20),
-                Control::Edit {
-                    edit: shown,
-                    first: std::cell::Cell::new(0),
-                    enabled: true,
-                },
+                Control::Edit { edit: shown, first: std::cell::Cell::new(0), enabled: true },
             ),
             Item::new(
                 "kept",
                 Rect::new(176, 3105, 238, 20),
-                Control::Edit {
-                    edit: kept,
-                    first: std::cell::Cell::new(0),
-                    enabled: true,
-                },
+                Control::Edit { edit: kept, first: std::cell::Cell::new(0), enabled: true },
             ),
         ]);
         form::draw(&mut c, text, &Paint { s, ..theme.paint() }, &key, true, px);
     }
 
     let osds = [
-        (
-            "Volume",
-            Some(osd::Meter::new(0.45, true)),
-            Some("Speakers"),
-        ),
-        (
-            "Muted",
-            Some(osd::Meter::new(0.45, false)),
-            Some(LONG_DEVICE),
-        ),
+        ("Volume", Some(osd::Meter::new(0.45, true)), Some("Speakers")),
+        ("Muted", Some(osd::Meter::new(0.45, false)), Some(LONG_DEVICE)),
         ("Caps Lock On", None, None),
         ("English (intl., with AltGr dead keys)", None, None),
     ];
@@ -116,19 +96,11 @@ pub fn page_shell(mut c: Canvas, theme: &Theme, text: &TextRenderer, with_blue: 
                 None,
             ),
         };
-        c.blit_canvas(
-            20 + (i as i32 % 2) * 280,
-            3145 + (i as i32 / 2) * 80,
-            &panel,
-        );
+        c.blit_canvas(20 + (i as i32 % 2) * 280, 3145 + (i as i32 / 2) * 80, &panel);
     }
 
     c.blit_canvas(20, 6190, &osd::draw_lines(theme, text, &display_lines()));
-    c.blit_canvas(
-        20,
-        6320,
-        &displaypanel::draw(theme, text, &display_panel(0)),
-    );
+    c.blit_canvas(20, 6320, &displaypanel::draw(theme, text, &display_panel(0)));
 
     {
         let l = switcher::SwitcherLayout::compute(
@@ -233,10 +205,7 @@ pub fn page_shell(mut c: Canvas, theme: &Theme, text: &TextRenderer, with_blue: 
             "Lunch on Friday?",
             &["Reply"],
             &[],
-            Some(tooltip::NotifyReply {
-                placeholder: "Write a reply",
-                send: "Send",
-            }),
+            Some(tooltip::NotifyReply { placeholder: "Write a reply", send: "Send" }),
             true,
         );
         let typed = reprisekit::textedit::TextEdit::new("Sounds good", false);
@@ -263,10 +232,7 @@ pub fn page_shell(mut c: Canvas, theme: &Theme, text: &TextRenderer, with_blue: 
     {
         use reprisekit::controls::grouplist::{GroupList, Row};
         c.fill_rect(Rect::new(340, 3545, 360, 230), cs.button_face);
-        let item = |name: &str| Row::Item {
-            name: name.into(),
-            data: (),
-        };
+        let item = |name: &str| Row::Item { name: name.into(), data: () };
         let mut rows = vec![
             Row::Group("Recommended Programs:".into()),
             item("Notepad"),
@@ -276,11 +242,8 @@ pub fn page_shell(mut c: Canvas, theme: &Theme, text: &TextRenderer, with_blue: 
         rows.extend((1..=10).map(|i| item(&format!("Program {i}"))));
         let mut list = GroupList::new(rows);
         list.select(2, 11);
-        let lay = grouplist::layout(
-            &list,
-            Rect::new(350, 3555, 338, 210),
-            &theme.look.controls_at_100(),
-        );
+        let lay =
+            grouplist::layout(&list, Rect::new(350, 3555, 338, 210), &theme.look.controls_at_100());
         let icon = swatch16(Color::rgb(80, 193, 255));
         let icons: Vec<Option<&Canvas>> = (0..list.rows.len()).map(|_| Some(&icon)).collect();
         grouplist::draw(
@@ -299,11 +262,8 @@ pub fn page_shell(mut c: Canvas, theme: &Theme, text: &TextRenderer, with_blue: 
             item("Text Editor"),
         ]);
         c.fill_rect(Rect::new(705, 3545, 240, 120), cs.button_face);
-        let lay = grouplist::layout(
-            &cued,
-            Rect::new(715, 3555, 220, 100),
-            &theme.look.controls_at_100(),
-        );
+        let lay =
+            grouplist::layout(&cued, Rect::new(715, 3555, 220, 100), &theme.look.controls_at_100());
         grouplist::draw(
             &mut c,
             text,
@@ -327,10 +287,7 @@ pub fn page_shell(mut c: Canvas, theme: &Theme, text: &TextRenderer, with_blue: 
         let mut ow = OpenWith::new(
             "New Text Document.txt",
             vec![p("notepad", "Notepad"), p("texteditor", "Text Editor")],
-            vec![
-                p("imageeditor", "Image Editor"),
-                p("imageviewer", "Image Viewer"),
-            ],
+            vec![p("imageeditor", "Image Editor"), p("imageviewer", "Image Viewer")],
         );
         ow.select_id("texteditor");
         let (x, y) = (350, 8596);
@@ -338,10 +295,7 @@ pub fn page_shell(mut c: Canvas, theme: &Theme, text: &TextRenderer, with_blue: 
         ow.draw(
             &mut c,
             text,
-            &Paint {
-                s: 1,
-                ..theme.paint()
-            },
+            &Paint { s: 1, ..theme.paint() },
             &lay,
             None,
             &[],
@@ -352,13 +306,7 @@ pub fn page_shell(mut c: Canvas, theme: &Theme, text: &TextRenderer, with_blue: 
 
     c.fill_rect(Rect::new(0, 3780, 950, 150), cs.background);
     for (x, chrome, title, active, pressed) in [
-        (
-            10,
-            Chrome::WINDOW,
-            "Untitled - Notepad",
-            true,
-            Some(CaptionButton::Close),
-        ),
+        (10, Chrome::WINDOW, "Untitled - Notepad", true, Some(CaptionButton::Close)),
         (360, Chrome::DIALOG, "Run", false, None),
     ] {
         let g =
@@ -387,13 +335,10 @@ pub fn page_shell(mut c: Canvas, theme: &Theme, text: &TextRenderer, with_blue: 
         let bcs = &blue_theme.colors;
         let band = Rect::new(0, 9050, 950, 240);
         c.fill_rect(band, bcs.background);
-        for (i, (active, pressed)) in [
-            (true, None),
-            (false, None),
-            (true, Some(CaptionButton::Close)),
-        ]
-        .into_iter()
-        .enumerate()
+        for (i, (active, pressed)) in
+            [(true, None), (false, None), (true, Some(CaptionButton::Close))]
+                .into_iter()
+                .enumerate()
         {
             let x = 10 + i as i32 * 240;
             let y = band.y + 10;
@@ -438,10 +383,7 @@ pub fn page_shell(mut c: Canvas, theme: &Theme, text: &TextRenderer, with_blue: 
         c.fill_rect(g.client, bcs.window);
         for (i, active) in [true, false].into_iter().enumerate() {
             let x = 350 + i as i32 * 300;
-            let dialog = Chrome {
-                help: active,
-                ..Chrome::DIALOG
-            };
+            let dialog = Chrome { help: active, ..Chrome::DIALOG };
             let g = FrameGeometry::layout(&blue_theme.metrics, 280, 50, false, dialog)
                 .translated(-x, -(band.y + 134));
             look::draw_dialog_frame(
@@ -535,14 +477,7 @@ pub fn page_shell(mut c: Canvas, theme: &Theme, text: &TextRenderer, with_blue: 
         let (gw, gh) = general.size;
         let mut general_c = Canvas::new(gw as u32, gh as u32);
         general_c.fill_rect(general_c.bounds(), cs.button_face);
-        propsheet::draw(
-            &mut general_c,
-            text,
-            &Paint { s, ..theme.paint() },
-            &general,
-            true,
-            px,
-        );
+        propsheet::draw(&mut general_c, text, &Paint { s, ..theme.paint() }, &general, true, px);
         c.blit_canvas(10, 4120, &general_c);
 
         let (aw, ah) = filesheet::ATTR_SIZE;
@@ -555,14 +490,7 @@ pub fn page_shell(mut c: Canvas, theme: &Theme, text: &TextRenderer, with_blue: 
             px,
             reprisekit::theme::TextUnits::ONE,
         );
-        form::draw(
-            &mut attr_c,
-            text,
-            &Paint { s, ..theme.paint() },
-            &attr,
-            true,
-            px,
-        );
+        form::draw(&mut attr_c, text, &Paint { s, ..theme.paint() }, &attr, true, px);
         c.blit_canvas(400, 4120, &attr_c);
 
         for (x, is_dir) in [(10, true), (400, false)] {
@@ -582,14 +510,7 @@ pub fn page_shell(mut c: Canvas, theme: &Theme, text: &TextRenderer, with_blue: 
                 px,
                 reprisekit::theme::TextUnits::ONE,
             );
-            form::draw(
-                &mut adv_c,
-                text,
-                &Paint { s, ..theme.paint() },
-                &adv,
-                true,
-                px,
-            );
+            form::draw(&mut adv_c, text, &Paint { s, ..theme.paint() }, &adv, true, px);
             c.blit_canvas(x, 4630, &adv_c);
         }
     }
@@ -597,18 +518,8 @@ pub fn page_shell(mut c: Canvas, theme: &Theme, text: &TextRenderer, with_blue: 
 
     let bar = StatusBar {
         panels: vec![
-            Panel {
-                text: "4 objects".into(),
-                width: 0,
-                pad: statusbar::TEXT_PAD,
-                icon: None,
-            },
-            Panel {
-                text: String::new(),
-                width: 76,
-                pad: statusbar::TEXT_PAD,
-                icon: None,
-            },
+            Panel { text: "4 objects".into(), width: 0, pad: statusbar::TEXT_PAD, icon: None },
+            Panel { text: String::new(), width: 76, pad: statusbar::TEXT_PAD, icon: None },
             Panel {
                 text: "Computer".into(),
                 width: 153,
@@ -619,12 +530,8 @@ pub fn page_shell(mut c: Canvas, theme: &Theme, text: &TextRenderer, with_blue: 
         grip: true,
         slider: None,
     };
-    let bar_r = Rect::new(
-        0,
-        c.height as i32 - statusbar::HEIGHT,
-        c.width as i32,
-        statusbar::HEIGHT,
-    );
+    let bar_r =
+        Rect::new(0, c.height as i32 - statusbar::HEIGHT, c.width as i32, statusbar::HEIGHT);
     statusbar::draw(&mut c, text, &Paint { s, ..theme.paint() }, &bar, bar_r, px);
 
     c
@@ -660,20 +567,10 @@ pub fn page_desk(
         list.focus_ring = true;
         let r = Rect::new(10, 4940, 360, 3 * TILE_H + 2 * 31 + 4);
         let lay = tilelist::layout(&list, r, &theme.look.controls_at_100());
-        let p = Paint {
-            s: 1,
-            ..theme.paint()
-        };
+        let p = Paint { s: 1, ..theme.paint() };
         tilelist::draw(&mut c, text, &p, &list, &lay, px, |c, rr, i, sel| {
             let (title, caption, tag, greyed) = rows[i];
-            let tile = Tile {
-                icon: None,
-                title,
-                tag,
-                detail: "",
-                caption,
-                greyed,
-            };
+            let tile = Tile { icon: None, title, tag, detail: "", caption, greyed };
             tilelist::draw_tile(c, text, &p, rr, &tile, sel, px, lay.text);
         });
     }
@@ -703,12 +600,8 @@ pub fn page_desk(
         }
         let mut icon = Canvas::new(16, 16);
         icon.fill_rect(Rect::new(1, 3, 14, 10), cs.button_shadow);
-        for (i, set) in [
-            [Badge::Default, Badge::Paused],
-            [Badge::Default, Badge::Error],
-        ]
-        .iter()
-        .enumerate()
+        for (i, set) in
+            [[Badge::Default, Badge::Paused], [Badge::Default, Badge::Error]].iter().enumerate()
         {
             c.blit_over(424 + 20 * i as i32, 5004, &apply(&icon, set));
         }
@@ -734,11 +627,7 @@ pub fn page_desk(
         let d = c.scale();
         c.fill_rect(Rect::new(540, 5070, 144, 104), cs.window);
         c.blit_over(544, 5074, &draw(32, d, (48, 36), (48, 36), px).at_scale(d));
-        c.blit_over(
-            584,
-            5074,
-            &draw(THUMB_INNER, d, (48, 36), (48, 36), px).at_scale(d),
-        );
+        c.blit_over(584, 5074, &draw(THUMB_INNER, d, (48, 36), (48, 36), px).at_scale(d));
     }
 
     {
@@ -746,12 +635,8 @@ pub fn page_desk(
         let mut icons = IconCache::new(IconTheme::load("none", &[]));
         icons.set_scale(c.scale());
         c.fill_rect(Rect::new(700, 5070, 228, 44), cs.window);
-        let names = [
-            "text-plain",
-            "printer",
-            "printer-error",
-            reprisekit::icontheme::SHOW_DESKTOP_ICON,
-        ];
+        let names =
+            ["text-plain", "printer", "printer-error", reprisekit::icontheme::SHOW_DESKTOP_ICON];
         for (i, name) in names.iter().enumerate() {
             for (x, px) in [(704, 16), (724, 32)] {
                 if let Some(icon) = icons.get(name, px) {
@@ -838,37 +723,14 @@ pub fn page_desk(
             false,
             false,
         );
-        let wp = Paint {
-            s: 1,
-            ..theme.paint()
-        };
+        let wp = Paint { s: 1, ..theme.paint() };
         first.arrange(&wp);
         interior.arrange(&wp);
         let (cw, ch) = wizard::CLIENT;
         let mut ce = Canvas::new(cw as u32, ch as u32);
-        wizard::draw(
-            &mut ce,
-            text,
-            &Paint {
-                s: 1,
-                ..theme.paint()
-            },
-            &first,
-            true,
-            px,
-        );
+        wizard::draw(&mut ce, text, &Paint { s: 1, ..theme.paint() }, &first, true, px);
         let mut ci = Canvas::new(cw as u32, ch as u32);
-        wizard::draw(
-            &mut ci,
-            text,
-            &Paint {
-                s: 1,
-                ..theme.paint()
-            },
-            &interior,
-            true,
-            px,
-        );
+        wizard::draw(&mut ci, text, &Paint { s: 1, ..theme.paint() }, &interior, true, px);
         c.blit_over(10, 5180, &ce);
         c.blit_over(10, 5180 + ch + 10, &ci);
     }
@@ -882,11 +744,7 @@ pub fn page_desk(
         let mut m = regionselect::RegionSelect::new((0, 0), false);
         m.press((80, 60));
         m.motion((280, 160));
-        c.blit_canvas(
-            520,
-            5180,
-            &regionselect::draw(theme, text, &m, area, &under),
-        );
+        c.blit_canvas(520, 5180, &regionselect::draw(theme, text, &m, area, &under));
     }
 
     {
@@ -900,50 +758,17 @@ pub fn page_desk(
             &theme.look.controls_at_100(),
             reprisekit::theme::TextUnits::ONE,
         );
-        updown::draw(
-            &mut c,
-            text,
-            &Paint { s, ..theme.paint() },
-            &year,
-            &yl,
-            false,
-            None,
-            px,
-        );
+        updown::draw(&mut c, text, &Paint { s, ..theme.paint() }, &year, &yl, false, None, px);
         let mut wait = updown::UpDown::new(10, 1, 9999);
         wait.enter();
         let wl = updown::layout(720, 5440);
-        updown::draw(
-            &mut c,
-            text,
-            &Paint { s, ..theme.paint() },
-            &wait,
-            &wl,
-            true,
-            None,
-            px,
-        );
+        updown::draw(&mut c, text, &Paint { s, ..theme.paint() }, &wait, &wl, true, None, px);
         let mut cal = calendar::Calendar::new(2026, 9, Some(24), 0);
         cal.today = Some((2026, 9, 3));
-        let cl = calendar::layout(
-            Rect::new(530, 5470, calendar::W, calendar::H),
-            &theme.controls(),
-        );
-        calendar::draw(
-            &mut c,
-            text,
-            &Paint { s, ..theme.paint() },
-            &cal,
-            &cl,
-            true,
-            None,
-            px,
-        );
-        let face = clockface::Face {
-            h: 23,
-            m: 41,
-            s: 24,
-        };
+        let cl =
+            calendar::layout(Rect::new(530, 5470, calendar::W, calendar::H), &theme.controls());
+        calendar::draw(&mut c, text, &Paint { s, ..theme.paint() }, &cal, &cl, true, None, px);
+        let face = clockface::Face { h: 23, m: 41, s: 24 };
         reprisekit::look::widgets::draw_sheet_clock(
             &mut c,
             &Paint { s, ..theme.paint() },
@@ -953,28 +778,10 @@ pub fn page_desk(
         let mut tf = timefield::TimeField::new(23, 41, 24, true);
         tf.select(1);
         let tl = timefield::layout(Rect::new(734, 5570, 103, 20), &theme.look.controls_at_100());
-        timefield::draw(
-            &mut c,
-            text,
-            &Paint { s, ..theme.paint() },
-            &tf,
-            &tl,
-            true,
-            None,
-            px,
-        );
+        timefield::draw(&mut c, text, &Paint { s, ..theme.paint() }, &tf, &tl, true, None, px);
         let hm = timefield::TimeField::hm(21, 0, false);
         let hl = timefield::layout(Rect::new(734, 5596, 70, 20), &theme.look.controls_at_100());
-        timefield::draw(
-            &mut c,
-            text,
-            &Paint { s, ..theme.paint() },
-            &hm,
-            &hl,
-            false,
-            None,
-            px,
-        );
+        timefield::draw(&mut c, text, &Paint { s, ..theme.paint() }, &hm, &hl, false, None, px);
         cal.day = None;
         cal.date = vec!["Thursday, September 3, 2026".into(), "09/03/2026".into()];
         c.blit_canvas(
@@ -1015,9 +822,8 @@ pub fn page_desk(
         use reprisekit::controls::searchfield::{self, SearchField};
         let mut typed = SearchField::default();
         typed.key(reprisekit::textedit::EditKey::Insert("report".into()));
-        for (k, (sf, focused)) in [(SearchField::default(), false), (typed, true)]
-            .iter()
-            .enumerate()
+        for (k, (sf, focused)) in
+            [(SearchField::default(), false), (typed, true)].iter().enumerate()
         {
             let field = Rect::new(734, 5734 + 26 * k as i32, 180, 22);
             searchfield::draw(
@@ -1033,11 +839,7 @@ pub fn page_desk(
         }
     }
 
-    c.blit_canvas(
-        10,
-        5930,
-        &notifyhistory::draw(theme, text, &notifyhistory::sample()),
-    );
+    c.blit_canvas(10, 5930, &notifyhistory::draw(theme, text, &notifyhistory::sample()));
     c.fill_rect(Rect::new(400, 5930, 48, 20), cs.button_face);
     for (i, label) in ["EN", "HU"].into_iter().enumerate() {
         let px = theme.text.base_px(theme.fonts.size_px);
@@ -1151,12 +953,7 @@ pub fn page_desk(
         );
         let mut panel = Canvas::new(l.rect.width as u32, l.rect.height as u32);
         let cells = [
-            taskpreview::Cell {
-                title: "user@reprise: ~",
-                icon: None,
-                active: true,
-                picture: None,
-            },
+            taskpreview::Cell { title: "user@reprise: ~", icon: None, active: true, picture: None },
             taskpreview::Cell {
                 title: "A window with a title too long for its cell",
                 icon: None,
@@ -1171,24 +968,11 @@ pub fn page_desk(
     {
         c.set_preedit(Preedit::new("nihao".into(), 2, 2));
         let field = Rect::new(20, 7090, 200, ROW_H);
-        let inner = draw_sunken_field(
-            &mut c,
-            &Paint { s, ..theme.paint() },
-            field,
-            theme.colors.window,
-        );
+        let inner =
+            draw_sunken_field(&mut c, &Paint { s, ..theme.paint() }, field, theme.colors.window);
         let mut edit = TextEdit::new("say  to all", false);
         edit.place(4, false);
-        draw_edit(
-            &mut c,
-            text,
-            &edit,
-            inner,
-            px,
-            &Paint { s, ..theme.paint() },
-            Caret::Shown,
-            0,
-        );
+        draw_edit(&mut c, text, &edit, inner, px, &Paint { s, ..theme.paint() }, Caret::Shown, 0);
         let m = multiedit::Metrics {
             bars_always: false,
             bar: theme.look.controls_at_100().scroll,

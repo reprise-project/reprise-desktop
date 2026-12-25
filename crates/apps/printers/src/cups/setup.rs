@@ -18,10 +18,7 @@ impl std::fmt::Debug for Change {
         f.debug_struct("Change")
             .field("info", &self.info)
             .field("location", &self.location)
-            .field(
-                "device_uri",
-                &self.device_uri.as_deref().map(without_userinfo),
-            )
+            .field("device_uri", &self.device_uri.as_deref().map(without_userinfo))
             .field("shared", &self.shared)
             .field("defaults", &self.defaults)
             .finish()
@@ -62,12 +59,10 @@ impl Change {
         };
         let color = text("print-color-mode-default");
         let quality = text("print-quality-default");
-        let picked_quality = quality
-            .as_deref()
-            .and_then(|q| ppd::preset_quality(ppd, color.as_deref(), q));
-        let picked_color = color
-            .as_deref()
-            .and_then(|c| ppd::preset_color(ppd, Some(c), quality.as_deref()));
+        let picked_quality =
+            quality.as_deref().and_then(|q| ppd::preset_quality(ppd, color.as_deref(), q));
+        let picked_color =
+            color.as_deref().and_then(|c| ppd::preset_color(ppd, Some(c), quality.as_deref()));
         for (k, v) in &mut self.defaults {
             match (k.as_str(), picked_color, picked_quality) {
                 ("print-color-mode-default", Some(c), _) => *v = Value::keyword(c),
@@ -115,11 +110,7 @@ impl Change {
         for (k, v) in self.defaults {
             let option = option_of(&k);
             let carried = ppd::CARRIED.contains(&option) && applied.iter().any(|a| a == option);
-            let v = if carried {
-                Value::Empty(ipp::DELETE_ATTR)
-            } else {
-                v
-            };
+            let v = if carried { Value::Empty(ipp::DELETE_ATTR) } else { v };
             req = req.printer_attr(&k, v);
         }
         if let Some(d) = data {
@@ -147,11 +138,7 @@ impl Change {
         }
         for k in stale {
             if !self.defaults.iter().any(|(d, _)| d == k) {
-                out.push(Call::PrinterAddOptionDefault(
-                    n(),
-                    option_of(k).into(),
-                    Vec::new(),
-                ));
+                out.push(Call::PrinterAddOptionDefault(n(), option_of(k).into(), Vec::new()));
             }
         }
         for (k, v) in &self.defaults {
@@ -163,16 +150,9 @@ impl Change {
                 out.push(Call::PrinterAddOptionDefault(n(), option, vec![text]));
                 continue;
             }
-            out.push(Call::PrinterAddOption(
-                n(),
-                option.clone(),
-                vec![text.clone()],
-            ));
-            let queue_value = if ppd::CARRIED.contains(&option.as_str()) {
-                Vec::new()
-            } else {
-                vec![text]
-            };
+            out.push(Call::PrinterAddOption(n(), option.clone(), vec![text.clone()]));
+            let queue_value =
+                if ppd::CARRIED.contains(&option.as_str()) { Vec::new() } else { vec![text] };
             out.push(Call::PrinterAddOptionDefault(n(), option, queue_value));
         }
         out
@@ -195,11 +175,7 @@ fn value_text(v: &Value) -> Option<String> {
 /// `None` for a queue without one: cupsd answers 404. Any other failure is an error, as a rename
 /// deletes the old queue and its driver after this read.
 fn ppd_of(c: &Client, name: &str) -> Result<Option<Vec<u8>>> {
-    match http::get(
-        &c.server,
-        &format!("/printers/{}.ppd", escape(name)),
-        &c.user,
-    ) {
+    match http::get(&c.server, &format!("/printers/{}.ppd", escape(name)), &c.user) {
         Ok(r) => Ok(Some(r.body).filter(|b| !b.is_empty())),
         Err(http::Error::Status(404)) => Ok(None),
         Err(e) => Err(e.into()),
@@ -210,11 +186,7 @@ pub fn modify(c: &Client, name: &str, change: Change) -> Result<()> {
     if change.is_empty() {
         return Ok(());
     }
-    let ppd = if change.defaults.is_empty() {
-        None
-    } else {
-        ppd_of(c, name)?
-    };
+    let ppd = if change.defaults.is_empty() { None } else { ppd_of(c, name)? };
     let change = match &ppd {
         Some(p) => change.settled(p),
         None => change,
@@ -224,11 +196,9 @@ pub fn modify(c: &Client, name: &str, change: Change) -> Result<()> {
         Vec::new()
     });
     let calls = change.calls(name, ppd.is_some(), &stale);
-    c.admin(
-        c.call("/admin/", change.into_request(name, ppd.as_deref(), &stale))
-            .map(drop),
-        || calls,
-    )
+    c.admin(c.call("/admin/", change.into_request(name, ppd.as_deref(), &stale)).map(drop), || {
+        calls
+    })
 }
 
 /// The media and sides defaults cupsd reports twice for queue `name`: a queue
@@ -347,27 +317,13 @@ pub fn add(c: &Client, p: &NewPrinter) -> Result<Added> {
 /// Adding as cups-pk-helper does it: its add leaves the printer's sharing and state to cupsd,
 /// so unsharing, enabling and accepting follow, unsharing first.
 pub(super) fn add_calls(p: &NewPrinter) -> Vec<Call> {
-    let (name, uri, info, location) = (
-        p.name.clone(),
-        p.device_uri.clone(),
-        p.info.clone(),
-        p.location.clone(),
-    );
+    let (name, uri, info, location) =
+        (p.name.clone(), p.device_uri.clone(), p.info.clone(), p.location.clone());
     let add = match &p.driver {
-        Driver::Everywhere => Call::PrinterAdd {
-            name,
-            uri,
-            ppd: "everywhere".into(),
-            info,
-            location,
-        },
-        Driver::Ppd(ppd) => Call::PrinterAdd {
-            name,
-            uri,
-            ppd: ppd.clone(),
-            info,
-            location,
-        },
+        Driver::Everywhere => {
+            Call::PrinterAdd { name, uri, ppd: "everywhere".into(), info, location }
+        }
+        Driver::Ppd(ppd) => Call::PrinterAdd { name, uri, ppd: ppd.clone(), info, location },
         Driver::File(path) => Call::PrinterAddWithPpdFile {
             name,
             uri,
@@ -446,9 +402,7 @@ pub(super) fn rename_in(
                 return Err(f.into());
             }
         }
-        peer => c.admin(peer, || {
-            helper_rename_calls(old, new, device_uri, &defaults)
-        })?,
+        peer => c.admin(peer, || helper_rename_calls(old, new, device_uri, &defaults))?,
     }
     let own = read_lpoptions(lpoptions)?;
     if renamed_default(&own, &system_lpoptions_text(), old, new).is_some() {
@@ -460,10 +414,7 @@ pub(super) fn rename_in(
 /// Why `old` cannot become `new`: cupsd finds a printer by its name in any case, so a rename onto
 /// another case of a name, `old`'s own included, would modify that printer and then delete it.
 pub fn name_clash(old: &str, new: &str, s: &Snapshot) -> Option<String> {
-    let p = s
-        .printers
-        .iter()
-        .find(|p| p.name.eq_ignore_ascii_case(new))?;
+    let p = s.printers.iter().find(|p| p.name.eq_ignore_ascii_case(new))?;
     Some(if p.name == old {
         tr!("cups-case-clash", new = new, old = old)
     } else {
@@ -485,11 +436,7 @@ pub(super) fn helper_rename_calls(
     }
     calls.extend(defaults.iter().filter_map(|(k, v)| {
         let option = option_of(k).to_string();
-        Some(Call::PrinterAddOptionDefault(
-            new.into(),
-            option,
-            vec![value_text(v)?],
-        ))
+        Some(Call::PrinterAddOptionDefault(new.into(), option, vec![value_text(v)?]))
     }));
     calls
 }
@@ -512,11 +459,7 @@ pub(super) fn pkexec_rename_verbs(
     let mut verbs = vec![Verb::Add {
         name: n(),
         uri: device_uri.map_or(p.device_uri.clone(), |u| u.0.clone()),
-        driver: if has_ppd {
-            HelperDriver::Stdin
-        } else {
-            HelperDriver::Raw
-        },
+        driver: if has_ppd { HelperDriver::Stdin } else { HelperDriver::Raw },
         info: p.info.clone(),
         location: p.location.clone(),
     }];
@@ -537,9 +480,7 @@ pub(super) fn pkexec_rename_verbs(
         };
         verbs.push(Verb::QueueSetting(n(), a.name.clone(), texts.join(",")));
     }
-    let accepting = settings
-        .bool("printer-is-accepting-jobs")
-        .unwrap_or(p.accepting);
+    let accepting = settings.bool("printer-is-accepting-jobs").unwrap_or(p.accepting);
     if !accepting {
         verbs.push(Verb::Reject(n()));
     }
@@ -617,26 +558,13 @@ pub(super) fn carried_defaults(o: &Options, has_ppd: bool) -> Vec<(String, Value
         }
     };
     if !has_ppd {
-        keep(
-            "media-default",
-            o.media.default.as_deref().map(Value::keyword),
-        );
-        keep(
-            "sides-default",
-            o.sides.default.as_deref().map(Value::keyword),
-        );
+        keep("media-default", o.media.default.as_deref().map(Value::keyword));
+        keep("sides-default", o.sides.default.as_deref().map(Value::keyword));
     }
-    keep(
-        "print-color-mode-default",
-        o.color.default.as_deref().map(Value::keyword),
-    );
+    keep("print-color-mode-default", o.color.default.as_deref().map(Value::keyword));
     keep(
         "print-quality-default",
-        o.quality
-            .default
-            .as_deref()
-            .and_then(|q| q.parse().ok())
-            .map(Value::Enum),
+        o.quality.default.as_deref().and_then(|q| q.parse().ok()).map(Value::Enum),
     );
     out
 }
@@ -655,27 +583,15 @@ const CARRIED: &[&str] = &[
 ];
 
 /// The reasons cupsd derives itself or holds only while a job runs, and drops from printers.conf.
-const PASSING_REASONS: &[&str] = &[
-    "connecting-to-device",
-    "cups-insecure-filter-warning",
-    "cups-missing-filter-warning",
-];
+const PASSING_REASONS: &[&str] =
+    &["connecting-to-device", "cups-insecure-filter-warning", "cups-missing-filter-warning"];
 
 /// Queue `name`'s [`CARRIED`] attributes, printer-state-reasons and printer-is-accepting-jobs.
 fn settings_of(c: &Client, name: &str) -> Result<ipp::Group> {
     let req = Request::new(GET_PRINTER_ATTRIBUTES)
         .op_attr("printer-uri", Value::uri(&printer_uri(name)))
-        .requested(
-            &[
-                CARRIED,
-                &["printer-state-reasons", "printer-is-accepting-jobs"],
-            ]
-            .concat(),
-        );
-    Ok(c.call("/", req)?
-        .first(PRINTER)
-        .cloned()
-        .unwrap_or_default())
+        .requested(&[CARRIED, &["printer-state-reasons", "printer-is-accepting-jobs"]].concat());
+    Ok(c.call("/", req)?.first(PRINTER).cloned().unwrap_or_default())
 }
 
 /// The CUPS-Add-Modify-Printer request creating `new` as a copy of `p`, in its state, at
@@ -698,20 +614,12 @@ pub(super) fn rename_request(
         .printer_attr("printer-is-accepting-jobs", Value::Bool(p.accepting))
         .printer_attr(
             "printer-state",
-            Value::Enum(if p.state == PrinterState::Stopped {
-                5
-            } else {
-                3
-            }),
+            Value::Enum(if p.state == PrinterState::Stopped { 5 } else { 3 }),
         );
     for (k, v) in defaults {
         req = req.printer_attr(k, v.clone());
     }
-    for a in settings
-        .attrs
-        .iter()
-        .filter(|a| CARRIED.contains(&a.name.as_str()))
-    {
+    for a in settings.attrs.iter().filter(|a| CARRIED.contains(&a.name.as_str())) {
         req = req.add(PRINTER, &a.name, a.values.clone());
     }
     if let Some(ppd) = ppd {
@@ -728,10 +636,7 @@ fn reasons_request(new: &str, settings: &ipp::Group) -> Option<Request> {
         .get("printer-state-reasons")
         .unwrap_or_default()
         .iter()
-        .filter(|v| {
-            v.as_str()
-                .is_some_and(|r| r != "none" && !PASSING_REASONS.contains(&r))
-        })
+        .filter(|v| v.as_str().is_some_and(|r| r != "none" && !PASSING_REASONS.contains(&r)))
         .cloned()
         .collect();
     (!reasons.is_empty()).then(|| {
@@ -755,19 +660,14 @@ pub(super) fn rename_by_peer(
     };
     let settings = settings_of(c, old)?;
     // `new` is made stopped when `old` is, so no job starts on it as it moves over.
-    c.call(
-        "/admin/",
-        rename_request(new, p, device_uri, ppd, defaults, &settings),
-    )?;
+    c.call("/admin/", rename_request(new, p, device_uri, ppd, defaults, &settings))?;
     if let Some(req) = reasons_request(new, &settings)
         && let Err(e) = c.call("/admin/", req)
     {
         log::warn!("carrying {old}'s state reasons to {new}: {e:?}");
     }
     let shut = Shut {
-        accepting: settings
-            .bool("printer-is-accepting-jobs")
-            .unwrap_or(p.accepting),
+        accepting: settings.bool("printer-is-accepting-jobs").unwrap_or(p.accepting),
         message: settings.string("printer-state-message"),
     };
     let mut moved = Vec::new();
@@ -776,9 +676,7 @@ pub(super) fn rename_by_peer(
         return Err(e);
     }
     let default = (s.server_default.as_deref() == Some(old)).then(|| set_server_default(c, new));
-    finish_rename(old, new, default, || {
-        delete(c, old).inspect_err(|_| reopen(c, old, &shut))
-    })
+    finish_rename(old, new, default, || delete(c, old).inspect_err(|_| reopen(c, old, &shut)))
 }
 
 /// How the old queue stood before a rename stopped it taking jobs.
@@ -844,9 +742,11 @@ fn reopen(c: &Client, old: &str, shut: &Shut) {
 }
 
 fn move_job(c: &Client, id: i32, to: &str) -> Result<()> {
-    let req = Request::new(CUPS_MOVE_JOB)
-        .op_attr("job-uri", Value::uri(&job_uri(id)))
-        .add(JOB, "job-printer-uri", vec![Value::uri(&printer_uri(to))]);
+    let req = Request::new(CUPS_MOVE_JOB).op_attr("job-uri", Value::uri(&job_uri(id))).add(
+        JOB,
+        "job-printer-uri",
+        vec![Value::uri(&printer_uri(to))],
+    );
     c.call("/jobs/", req).map(drop)
 }
 
@@ -858,9 +758,7 @@ fn gone(c: &Client, id: i32) -> bool {
         .requested(&["job-state"]);
     match c.send("/", req, http::TIMEOUT) {
         Ok(r) if r.status == NOT_FOUND => true,
-        Ok(r) if r.ok() => r
-            .first(JOB)
-            .is_some_and(|g| Job::from_group(g).state.done()),
+        Ok(r) if r.ok() => r.first(JOB).is_some_and(|g| Job::from_group(g).state.done()),
         _ => false,
     }
 }

@@ -98,10 +98,7 @@ impl Decoders {
     pub fn decode_to_save(&self, bytes: &[u8], budget: Budget) -> Result<Decoded, Unread> {
         let d = self.decode(bytes, (u32::MAX, u32::MAX), budget)?;
         Ok(match ImageCrateDecoder.probe(bytes) {
-            true => Decoded {
-                profile: profile(bytes),
-                ..d
-            },
+            true => Decoded { profile: profile(bytes), ..d },
             false => d,
         })
     }
@@ -129,10 +126,7 @@ pub struct Budget {
 
 impl Budget {
     /// Pictures read unasked or for a preview: thumbnails, infotips, the portal's previews.
-    pub const THUMBNAIL: Budget = Budget {
-        file: MAX_FILE_BYTES,
-        pixels: MAX_DECODED_BYTES,
-    };
+    pub const THUMBNAIL: Budget = Budget { file: MAX_FILE_BYTES, pixels: MAX_DECODED_BYTES };
 
     /// [`VIEWER_MAX_BYTES`], or an eighth of the machine's memory when that is less, but never
     /// below [`Budget::THUMBNAIL`].
@@ -142,13 +136,9 @@ impl Budget {
 
     /// The decoded picture and its full-size RGBA copy then take under a third of `mem_total`.
     fn viewer_for(mem_total: Option<u64>) -> Budget {
-        let pixels = mem_total.map_or(VIEWER_MAX_BYTES, |m| {
-            (m / 8).clamp(MAX_DECODED_BYTES, VIEWER_MAX_BYTES)
-        });
-        Budget {
-            file: pixels.max(MAX_FILE_BYTES),
-            pixels,
-        }
+        let pixels = mem_total
+            .map_or(VIEWER_MAX_BYTES, |m| (m / 8).clamp(MAX_DECODED_BYTES, VIEWER_MAX_BYTES));
+        Budget { file: pixels.max(MAX_FILE_BYTES), pixels }
     }
 }
 
@@ -242,12 +232,7 @@ fn decode_whole(
         D::ImageLumaA8(i) => fit_buffer(i, fw, fh),
         other => fit_buffer(&other.to_rgba8(), fw, fh),
     };
-    Ok(Decoded {
-        canvas,
-        width,
-        height,
-        profile: Embedded::None,
-    })
+    Ok(Decoded { canvas, width, height, profile: Embedded::None })
 }
 
 /// Decodes row by row straight into the fit. None for a picture that decodes whole: one that fits
@@ -340,10 +325,7 @@ pub fn frames(bytes: &[u8], budget: Budget) -> Option<Vec<Frame>> {
             if !d.is_apng().ok()? {
                 return None;
             }
-            animation_capped(d, budget.pixels)?
-                .apng()
-                .ok()?
-                .into_frames()
+            animation_capped(d, budget.pixels)?.apng().ok()?.into_frames()
         }
         image::ImageFormat::WebP => {
             let d = WebPDecoder::new(cur).ok()?;
@@ -367,11 +349,7 @@ pub fn frames(bytes: &[u8], budget: Budget) -> Option<Vec<Frame>> {
         }
         out.push(Frame {
             canvas: fit_buffer(&buf, buf.width(), buf.height()),
-            delay_ms: if ms < MIN_DELAY_MS {
-                SHORT_DELAY_MS
-            } else {
-                ms
-            },
+            delay_ms: if ms < MIN_DELAY_MS { SHORT_DELAY_MS } else { ms },
         });
     }
     (out.len() > 1).then_some(out)
@@ -564,24 +542,13 @@ mod tests {
         assert!(open_capped(&png_header(4096, rows), MAX_DECODED_BYTES).is_ok());
         let past = png_header(4096, rows + 1);
         assert!(ImageCrateDecoder.probe(&past));
+        assert_eq!(open_capped(&past, MAX_DECODED_BYTES).err(), Some(Unread::TooLarge));
         assert_eq!(
-            open_capped(&past, MAX_DECODED_BYTES).err(),
+            ImageCrateDecoder.decode(&past, (96, 96), Budget::THUMBNAIL).err(),
             Some(Unread::TooLarge)
         );
-        assert_eq!(
-            ImageCrateDecoder
-                .decode(&past, (96, 96), Budget::THUMBNAIL)
-                .err(),
-            Some(Unread::TooLarge)
-        );
-        let viewer = Budget {
-            file: MAX_FILE_BYTES,
-            pixels: 2 * MAX_DECODED_BYTES,
-        };
-        assert!(
-            open_capped(&past, viewer.pixels).is_ok(),
-            "a larger budget opens it"
-        );
+        let viewer = Budget { file: MAX_FILE_BYTES, pixels: 2 * MAX_DECODED_BYTES };
+        assert!(open_capped(&past, viewer.pixels).is_ok(), "a larger budget opens it");
     }
 
     #[test]
@@ -599,9 +566,7 @@ mod tests {
     #[test]
     fn decode_downscales_premultiplied() {
         let bytes = encode_png(2, 1, &[255, 0, 0, 255, 0, 0, 255, 0]);
-        let decoded = ImageCrateDecoder
-            .decode(&bytes, (1, 1), Budget::THUMBNAIL)
-            .unwrap();
+        let decoded = ImageCrateDecoder.decode(&bytes, (1, 1), Budget::THUMBNAIL).unwrap();
         assert_eq!((decoded.width, decoded.height), (2, 1));
         assert_eq!((decoded.canvas.width, decoded.canvas.height), (1, 1));
         assert_eq!(decoded.canvas.get(0, 0), 0x8080_0000);
@@ -639,11 +604,7 @@ mod tests {
         for &b in data {
             c ^= b as u32;
             for _ in 0..8 {
-                c = if c & 1 != 0 {
-                    0xEDB8_8320 ^ (c >> 1)
-                } else {
-                    c >> 1
-                };
+                c = if c & 1 != 0 { 0xEDB8_8320 ^ (c >> 1) } else { c >> 1 };
             }
         }
         !c
@@ -672,9 +633,7 @@ mod tests {
         rgba[0..4].copy_from_slice(&[200, 100, 50, 128]);
         let bytes = encode_png(4, 2, &rgba);
 
-        let decoded = Decoders::default_set()
-            .decode(&bytes, (96, 96), Budget::THUMBNAIL)
-            .unwrap();
+        let decoded = Decoders::default_set().decode(&bytes, (96, 96), Budget::THUMBNAIL).unwrap();
 
         assert_eq!(decoded.width, 4);
         assert_eq!(decoded.height, 2);
@@ -697,14 +656,8 @@ mod tests {
 
     #[test]
     fn jpeg_xl_and_avif_are_the_helpers_formats() {
-        assert_eq!(
-            helper_format(AVIF_HEAD),
-            Some(reprise_decode_protocol::Format::Avif)
-        );
-        assert_eq!(
-            helper_format(&[0xff, 0x0a, 0, 0]),
-            Some(reprise_decode_protocol::Format::Jxl)
-        );
+        assert_eq!(helper_format(AVIF_HEAD), Some(reprise_decode_protocol::Format::Avif));
+        assert_eq!(helper_format(&[0xff, 0x0a, 0, 0]), Some(reprise_decode_protocol::Format::Jxl));
         assert_eq!(helper_format(b"\x89PNG\r\n\x1a\n"), None);
     }
 
@@ -747,10 +700,7 @@ mod tests {
             }
             bytes
         };
-        let two = gif(vec![
-            frame([255, 0, 0, 255], 250),
-            frame([0, 0, 255, 255], 0),
-        ]);
+        let two = gif(vec![frame([255, 0, 0, 255], 250), frame([0, 0, 255, 255], 0)]);
         let got = frames(&two, Budget::THUMBNAIL).expect("two frames");
         assert_eq!(got.len(), 2);
         assert_eq!((got[0].delay_ms, got[1].delay_ms), (250, 100));
@@ -759,10 +709,7 @@ mod tests {
         assert!(frames(&gif(vec![frame([0, 255, 0, 255], 100)]), Budget::THUMBNAIL).is_none());
         assert!(frames(&encode_png(1, 1, &[0, 0, 0, 255]), Budget::THUMBNAIL).is_none());
         assert!(animated(&two));
-        assert!(
-            animated(&two[..two.len() - 3]),
-            "cut short inside its second frame"
-        );
+        assert!(animated(&two[..two.len() - 3]), "cut short inside its second frame");
         assert!(!animated(&gif(vec![frame([0, 255, 0, 255], 100)])));
         assert!(!animated(&encode_png(1, 1, &[0, 0, 0, 255])));
     }
@@ -783,19 +730,13 @@ mod tests {
         GifEncoder::new(&mut gif)
             .encode_frames(vec![dot([255, 0, 0, 255]), dot([0, 0, 255, 255])])
             .unwrap();
-        assert!(
-            frames(&gif, Budget::THUMBNAIL).is_some(),
-            "the 1x1 screen plays"
-        );
+        assert!(frames(&gif, Budget::THUMBNAIL).is_some(), "the 1x1 screen plays");
         gif[6..10].copy_from_slice(&[0xff; 4]);
         assert!(frames(&gif, Budget::THUMBNAIL).is_none());
         let actl = [0, 0, 0, 2, 0, 0, 0, 0];
         let apng = png_chunks(65535, 65535, &[(b"acTL", &actl)]);
         assert!(frames(&apng, Budget::THUMBNAIL).is_none());
-        assert!(
-            animated(&gif) && animated(&apng),
-            "both still read as animated"
-        );
+        assert!(animated(&gif) && animated(&apng), "both still read as animated");
         let one = png_chunks(1, 1, &[(b"acTL", &[0, 0, 0, 1, 0, 0, 0, 0])]);
         assert!(!animated(&one), "an APNG of one frame");
     }
@@ -849,9 +790,7 @@ mod tests {
         for format in [F::WebP, F::Tiff, F::Ico, F::Qoi, F::Pnm] {
             let mut bytes = std::io::Cursor::new(Vec::new());
             let encoded = if format == F::Pnm {
-                image::DynamicImage::ImageRgba8(img.clone())
-                    .to_rgb8()
-                    .write_to(&mut bytes, format)
+                image::DynamicImage::ImageRgba8(img.clone()).to_rgb8().write_to(&mut bytes, format)
             } else {
                 img.write_to(&mut bytes, format)
             };
@@ -891,8 +830,7 @@ mod tests {
         let mut png = Vec::new();
         let mut enc = image::codecs::png::PngEncoder::new(&mut png);
         enc.set_icc_profile(vec![0; 384 << 20]).unwrap();
-        enc.write_image(&[9, 9, 9, 255], 1, 1, image::ExtendedColorType::Rgba8)
-            .unwrap();
+        enc.write_image(&[9, 9, 9, 255], 1, 1, image::ExtendedColorType::Rgba8).unwrap();
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("bomb.ico");
         std::fs::write(&path, ico(1, &png)).unwrap();
@@ -908,9 +846,7 @@ mod tests {
 
     /// An ICO of a 2x2 32-bit BMP: red, green over blue, white, the blue masked out.
     fn bmp_ico() -> Vec<u8> {
-        let mut out = vec![
-            0, 0, 1, 0, 1, 0, 2, 2, 0, 0, 1, 0, 32, 0, 64, 0, 0, 0, 22, 0, 0, 0,
-        ];
+        let mut out = vec![0, 0, 1, 0, 1, 0, 2, 2, 0, 0, 1, 0, 32, 0, 64, 0, 0, 0, 22, 0, 0, 0];
         // Its header states the height of the picture and the mask together.
         for n in [40u32, 2, 4, 1 | 32 << 16, 0, 0, 0, 0, 0, 0] {
             out.extend(n.to_le_bytes());
@@ -923,9 +859,7 @@ mod tests {
 
     #[test]
     fn an_icos_bmp_picture_is_read_with_its_mask() {
-        let seen = ImageCrateDecoder
-            .decode(&bmp_ico(), (96, 96), Budget::THUMBNAIL)
-            .unwrap();
+        let seen = ImageCrateDecoder.decode(&bmp_ico(), (96, 96), Budget::THUMBNAIL).unwrap();
         assert_eq!((seen.width, seen.height), (2, 2));
         let at = |x, y| seen.canvas.get(x, y);
         assert_eq!((at(0, 0), at(1, 0)), (0xffff_0000, 0xff00_ff00));
@@ -947,11 +881,8 @@ mod tests {
         let mut bytes = Vec::new();
         let mut enc = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut bytes, 100);
         enc.set_exif_metadata(exif.to_vec()).unwrap();
-        enc.write_image(img.as_raw(), 8, 4, image::ExtendedColorType::Rgb8)
-            .unwrap();
-        let decoded = ImageCrateDecoder
-            .decode(&bytes, (96, 96), Budget::THUMBNAIL)
-            .unwrap();
+        enc.write_image(img.as_raw(), 8, 4, image::ExtendedColorType::Rgb8).unwrap();
+        let decoded = ImageCrateDecoder.decode(&bytes, (96, 96), Budget::THUMBNAIL).unwrap();
         assert_eq!((decoded.width, decoded.height), (4, 8));
         assert_eq!(
             reprisefs::imagesize::dimensions(&bytes),
@@ -960,17 +891,9 @@ mod tests {
         );
         assert_eq!((decoded.canvas.width, decoded.canvas.height), (4, 8));
         let [_, r, _, b] = decoded.canvas.get(1, 1).to_be_bytes();
-        assert!(
-            r > 200 && b < 60,
-            "top is red: {:08x}",
-            decoded.canvas.get(1, 1)
-        );
+        assert!(r > 200 && b < 60, "top is red: {:08x}", decoded.canvas.get(1, 1));
         let [_, r, _, b] = decoded.canvas.get(1, 6).to_be_bytes();
-        assert!(
-            r < 60 && b > 200,
-            "bottom is blue: {:08x}",
-            decoded.canvas.get(1, 6)
-        );
+        assert!(r < 60 && b > 200, "bottom is blue: {:08x}", decoded.canvas.get(1, 6));
     }
 
     /// Left half flat, right half noise, so a box straddling the edge or a sample off by one shows.
@@ -1038,9 +961,7 @@ mod tests {
     #[test]
     fn a_png_larger_than_its_fit_decodes_row_by_row_to_the_whole_decodes_pixels() {
         use png::{BitDepth as D, ColorType as C};
-        let palette: Vec<u8> = (0..16u8)
-            .flat_map(|i| [i * 16, 255 - i * 9, i * 5])
-            .collect();
+        let palette: Vec<u8> = (0..16u8).flat_map(|i| [i * 16, 255 - i * 9, i * 5]).collect();
         let alphas: Vec<u8> = (0..16u8).map(|i| i * 17).collect();
         let cases = [
             ("rgb", C::Rgb, D::Eight, None, None),
@@ -1055,13 +976,7 @@ mod tests {
                 None,
                 Some([0, 0x9A, 0, 0xAB, 0, 0xBC].as_slice()),
             ),
-            (
-                "palette",
-                C::Indexed,
-                D::Eight,
-                Some(palette.as_slice()),
-                None,
-            ),
+            ("palette", C::Indexed, D::Eight, Some(palette.as_slice()), None),
             (
                 "palette with alpha",
                 C::Indexed,
@@ -1071,11 +986,7 @@ mod tests {
             ),
         ];
         for (name, color, depth, plte, trns) in cases {
-            for (w, h, max) in [
-                (300, 200, (96, 96)),
-                (37, 251, (16, 16)),
-                (90, 60, (89, 60)),
-            ] {
+            for (w, h, max) in [(300, 200, (96, 96)), (37, 251, (16, 16)), (90, 60, (89, 60))] {
                 let bytes = layout_png(w, h, color, depth, |enc| {
                     if let Some(p) = plte {
                         enc.set_palette(p.to_vec());
@@ -1087,11 +998,7 @@ mod tests {
                 let fitted = png_fitted(&bytes, (w, h), max)
                     .unwrap_or_else(|| panic!("{name} {w}x{h} decodes row by row"));
                 let whole = whole(&bytes, max);
-                assert_eq!(
-                    (fitted.width, fitted.height),
-                    (w, h),
-                    "{name}: the source's size"
-                );
+                assert_eq!((fitted.width, fitted.height), (w, h), "{name}: the source's size");
                 assert_eq!(
                     (fitted.canvas.width, fitted.canvas.height),
                     (whole.canvas.width, whole.canvas.height),
@@ -1101,9 +1008,7 @@ mod tests {
                     fitted.canvas.pixels == whole.canvas.pixels,
                     "{name} {w}x{h}: the whole decode's pixels"
                 );
-                let decoded = ImageCrateDecoder
-                    .decode(&bytes, max, Budget::THUMBNAIL)
-                    .unwrap();
+                let decoded = ImageCrateDecoder.decode(&bytes, max, Budget::THUMBNAIL).unwrap();
                 assert!(
                     decoded.canvas.pixels == whole.canvas.pixels,
                     "{name}: through the decoder"
@@ -1116,19 +1021,11 @@ mod tests {
     fn a_png_that_fits_a_16_bit_one_or_a_turned_one_keeps_the_whole_decode() {
         use png::{BitDepth as D, ColorType as C};
         let small = layout_png(90, 60, C::Rgba, D::Eight, |_| {});
-        assert!(
-            png_fitted(&small, (90, 60), (96, 96)).is_none(),
-            "it fits as it is"
-        );
+        assert!(png_fitted(&small, (90, 60), (96, 96)).is_none(), "it fits as it is");
 
         let deep = layout_png(300, 200, C::Rgba, D::Sixteen, |_| {});
-        assert!(
-            png_fitted(&deep, (300, 200), (96, 96)).is_none(),
-            "16 bits a channel"
-        );
-        let decoded = ImageCrateDecoder
-            .decode(&deep, (96, 96), Budget::THUMBNAIL)
-            .unwrap();
+        assert!(png_fitted(&deep, (300, 200), (96, 96)).is_none(), "16 bits a channel");
+        let decoded = ImageCrateDecoder.decode(&deep, (96, 96), Budget::THUMBNAIL).unwrap();
         assert!(decoded.canvas.pixels == whole(&deep, (96, 96)).canvas.pixels);
         let rows = reprisekit::icontheme::png_to_canvas_resampled(&deep, 300, |_, _| (96, 64));
         assert!(
@@ -1147,14 +1044,10 @@ mod tests {
             let mut enc = png::Encoder::new(&mut turned, 300, 200);
             enc.set_color(C::Rgba);
             let mut writer = enc.write_header().unwrap();
-            writer
-                .write_chunk(png::chunk::ChunkType(*b"eXIf"), &exif)
-                .unwrap();
+            writer.write_chunk(png::chunk::ChunkType(*b"eXIf"), &exif).unwrap();
             writer.write_image_data(&data).unwrap();
         }
-        let decoded = ImageCrateDecoder
-            .decode(&turned, (96, 96), Budget::THUMBNAIL)
-            .unwrap();
+        let decoded = ImageCrateDecoder.decode(&turned, (96, 96), Budget::THUMBNAIL).unwrap();
         assert_eq!((decoded.width, decoded.height), (200, 300), "upright");
         assert_eq!((decoded.canvas.width, decoded.canvas.height), (64, 96));
         assert!(decoded.canvas.pixels == whole(&turned, (96, 96)).canvas.pixels);

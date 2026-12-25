@@ -34,19 +34,13 @@ pub fn to_file(laid: &Laid, range: Range) -> io::Result<(File, Missed)> {
         .ok_or_else(|| io::Error::from(io::ErrorKind::NotFound))?
         .join("reprise/print");
     let (out, missed) = spool(laid, range, BufWriter::new(unnamed_in(&dir)?))?;
-    Ok((
-        out.into_inner().map_err(io::IntoInnerError::into_error)?,
-        missed,
-    ))
+    Ok((out.into_inner().map_err(io::IntoInnerError::into_error)?, missed))
 }
 
 /// Uses `O_TMPFILE` where the file system has it, else a fresh name unlinked at once. Makes `dir`
 /// if missing, private to the user.
 fn unnamed_in(dir: &Path) -> io::Result<File> {
-    std::fs::DirBuilder::new()
-        .recursive(true)
-        .mode(0o700)
-        .create(dir)?;
+    std::fs::DirBuilder::new().recursive(true).mode(0o700).create(dir)?;
     std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700))?;
     let open = |flags, path: &Path| {
         std::fs::OpenOptions::new()
@@ -122,19 +116,12 @@ mod tests {
         let (seen, at_draw) = (written.clone(), Arc::new(Mutex::new(Vec::new())));
         let log = at_draw.clone();
         let draw: PageDrawer = Arc::new(move |_, (w, h)| {
-            log.lock()
-                .unwrap()
-                .push((seen.load(Ordering::Relaxed), w * h * 3));
+            log.lock().unwrap().push((seen.load(Ordering::Relaxed), w * h * 3));
             Some(noise(w, h))
         });
         let one_inch = vec![(72.0, 72.0); PAGES];
         let laid = Laid::new(
-            Doc::Pages {
-                sizes: one_inch,
-                draw,
-                copy: None,
-                protected: false,
-            },
+            Doc::Pages { sizes: one_inch, draw, copy: None, protected: false },
             PageSetup::on(&PAPERS[4]),
             "noise.pdf",
         );
@@ -183,12 +170,7 @@ mod tests {
             Some(noise(w, h))
         });
         let laid = Laid::new(
-            Doc::Pages {
-                sizes: vec![(72.0, 72.0); 20],
-                draw,
-                copy: None,
-                protected: false,
-            },
+            Doc::Pages { sizes: vec![(72.0, 72.0); 20], draw, copy: None, protected: false },
             PageSetup::on(&PAPERS[4]),
             "noise.pdf",
         );
@@ -203,11 +185,7 @@ mod tests {
     fn a_spool_file_leaves_no_name_in_a_folder_only_its_user_enters() {
         let dir = tempfile::tempdir().unwrap();
         let spool_dir = dir.path().join("reprise/print");
-        std::fs::DirBuilder::new()
-            .recursive(true)
-            .mode(0o755)
-            .create(&spool_dir)
-            .unwrap();
+        std::fs::DirBuilder::new().recursive(true).mode(0o755).create(&spool_dir).unwrap();
         let mut f = unnamed_in(&spool_dir).unwrap();
         f.write_all(b"%PDF-1.5").unwrap();
         let mode = std::fs::metadata(&spool_dir).unwrap().permissions().mode();

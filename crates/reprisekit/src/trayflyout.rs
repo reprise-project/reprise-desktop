@@ -114,11 +114,7 @@ impl FlyoutLayout {
         self.cells
             .iter()
             .position(|r| r.contains(x, y))
-            .or_else(|| {
-                self.link
-                    .filter(|l| l.contains(x, y))
-                    .map(|_| self.cells.len())
-            })
+            .or_else(|| self.link.filter(|l| l.contains(x, y)).map(|_| self.cells.len()))
     }
 }
 
@@ -234,12 +230,7 @@ mod tests {
     }
 
     fn glass_theme() -> Theme {
-        theme_with(
-            Interface::Glass,
-            crate::blue::Variant::Blue,
-            false,
-            &glass::Settings::default(),
-        )
+        theme_with(Interface::Glass, crate::blue::Variant::Blue, false, &glass::Settings::default())
     }
 
     #[test]
@@ -342,11 +333,7 @@ mod tests {
         assert_eq!(mid(&c, &l, 1), 0xFFFF_0000, "the colour icon");
         let mut got = Vec::new();
         for mode in [glass::Mode::Light, glass::Mode::Dark] {
-            let g = glass::Settings {
-                mode,
-                transparency: false,
-                ..glass::Settings::default()
-            };
+            let g = glass::Settings { mode, transparency: false, ..glass::Settings::default() };
             let base = theme_with(Interface::Glass, crate::blue::Variant::Blue, false, &g);
             let l = FlyoutLayout::compute(&base, 2);
             for s in [1, 2] {
@@ -369,23 +356,10 @@ mod tests {
         let mut theme = glass_theme();
         let l = FlyoutLayout::compute(&theme, 5);
         let l = FlyoutLayout { link: None, ..l };
-        let one = draw_panel(
-            &theme,
-            &text(),
-            &l,
-            &[None, None, None, None, None],
-            false,
-            None,
-        );
+        let one = draw_panel(&theme, &text(), &l, &[None, None, None, None, None], false, None);
         theme.scale = 2;
-        let two = draw_panel(
-            &theme,
-            &text(),
-            &l.scaled(2),
-            &[None, None, None, None, None],
-            false,
-            None,
-        );
+        let two =
+            draw_panel(&theme, &text(), &l.scaled(2), &[None, None, None, None, None], false, None);
         assert!(
             crate::look::styled::fixture::doubles_at_scale_1(&one, &two),
             "the scale-2 frame and panel are the scale-1 pixels, each 2x2"
@@ -410,22 +384,12 @@ mod tests {
             .flat_map(|y| (8..140).map(move |x| (x, y)))
             .filter(|&(x, y)| c.get(x, y) != band)
             .collect();
-        let (x0, x1) = (
-            ink.iter().map(|p| p.0).min().unwrap(),
-            ink.iter().map(|p| p.0).max().unwrap(),
-        );
-        let (y0, y1) = (
-            ink.iter().map(|p| p.1).min().unwrap(),
-            ink.iter().map(|p| p.1).max().unwrap(),
-        );
-        assert!(
-            ((x0 - 8) - (139 - x1)).abs() <= 3,
-            "centred across: {x0}..{x1}"
-        );
-        assert!(
-            ((y0 - 42) - (84 - y1)).abs() <= 2,
-            "centred down: {y0}..{y1}"
-        );
+        let (x0, x1) =
+            (ink.iter().map(|p| p.0).min().unwrap(), ink.iter().map(|p| p.0).max().unwrap());
+        let (y0, y1) =
+            (ink.iter().map(|p| p.1).min().unwrap(), ink.iter().map(|p| p.1).max().unwrap());
+        assert!(((x0 - 8) - (139 - x1)).abs() <= 3, "centred across: {x0}..{x1}");
+        assert!(((y0 - 42) - (84 - y1)).abs() <= 2, "centred down: {y0}..{y1}");
         let hot = draw_panel(&theme, &text(), &l, &[None, None], true, None);
         let under = (y1 + 1..85)
             .find(|&y| (x0 + 1..x1).all(|x| hot.get(x, y) == link))
@@ -453,35 +417,19 @@ mod tests {
             false,
             None,
         );
-        assert_eq!(
-            (classic.width, classic.height),
-            (32, 32),
-            "no shadow in Classic"
-        );
+        assert_eq!((classic.width, classic.height), (32, 32), "no shadow in Classic");
     }
 
     #[test]
     fn each_cell_is_a_named_button() {
         let l = FlyoutLayout::compute(&Theme::default(), 2);
         let mut t = Tree::window("Hidden icons", (l.width, l.height));
-        access(
-            &l,
-            &["Battery".into(), "Mail".into()],
-            None,
-            &mut t,
-            access::ROOT,
-        );
+        access(&l, &["Battery".into(), "Mail".into()], None, &mut t, access::ROOT);
         assert!(t.find(Role::Button, "Battery").is_some());
         assert!(t.find(Role::Button, "Mail").is_some());
         let l = FlyoutLayout::compute(&glass_theme(), 2);
         let mut t = Tree::window("Hidden icons", (l.width, l.height));
-        access(
-            &l,
-            &["Battery".into(), "Mail".into()],
-            None,
-            &mut t,
-            access::ROOT,
-        );
+        access(&l, &["Battery".into(), "Mail".into()], None, &mut t, access::ROOT);
         assert!(t.find(Role::Link, "Customize...").is_some());
     }
 
@@ -557,29 +505,17 @@ mod tests {
         assert_eq!(t.focus(), t.find(Role::Link, "Customize...").unwrap());
         let mut t = Tree::window("Hidden icons", (l.width, l.height));
         access(&l, &names, None, &mut t, access::ROOT);
-        assert_eq!(
-            t.focus(),
-            access::ROOT,
-            "the pointer's flyout takes no focus"
-        );
+        assert_eq!(t.focus(), access::ROOT, "the pointer's flyout takes no focus");
     }
 
     #[test]
     fn a_reader_can_press_each_cell_and_the_link() {
         let l = FlyoutLayout::compute(&glass_theme(), 2);
         let mut t = Tree::window("Hidden icons", (l.width, l.height));
-        access(
-            &l,
-            &["Battery".into(), "Mail".into()],
-            None,
-            &mut t,
-            access::ROOT,
-        );
-        for (role, name) in [
-            (Role::Button, "Battery"),
-            (Role::Button, "Mail"),
-            (Role::Link, "Customize..."),
-        ] {
+        access(&l, &["Battery".into(), "Mail".into()], None, &mut t, access::ROOT);
+        for (role, name) in
+            [(Role::Button, "Battery"), (Role::Button, "Mail"), (Role::Link, "Customize...")]
+        {
             let n = t.get(t.find(role, name).unwrap()).unwrap();
             assert!(n.supports_action(Action::Click), "{name} takes a click");
         }

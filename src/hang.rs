@@ -62,10 +62,7 @@ impl Liveness {
     /// None is out, and the last went `every` ago or more.
     pub fn due(&mut self, now: Instant, outstanding: bool, every: Duration) -> bool {
         self.settle(outstanding);
-        !outstanding
-            && self
-                .last_ping
-                .is_none_or(|t| now.saturating_duration_since(t) >= every)
+        !outstanding && self.last_ping.is_none_or(|t| now.saturating_duration_since(t) >= every)
     }
 
     pub fn pinged(&mut self, now: Instant) {
@@ -135,21 +132,16 @@ pub(crate) fn pidfd_ino(fd: &OwnedFd) -> u64 {
 
 /// `dialogs`: each one's `end_program_proc`.
 fn end_programs(dialogs: &[Option<Proc>], ends: impl Fn(Proc) -> bool) -> Vec<(usize, Proc)> {
-    dialogs
-        .iter()
-        .enumerate()
-        .filter_map(|(i, p)| p.filter(|&p| ends(p)).map(|p| (i, p)))
-        .collect()
+    dialogs.iter().enumerate().filter_map(|(i, p)| p.filter(|&p| ends(p)).map(|p| (i, p))).collect()
 }
 
 /// Whether `pid` never answers again: its main thread has SIGKILL pending (blocked on a dead mount
 /// it keeps it), or has exited while the program is torn down or has no other thread. After a
 /// `pthread_exit` of the main thread alone the program still answers.
 fn dying(pid: i32) -> bool {
-    dying_by(
-        &std::fs::read_to_string(format!("/proc/{pid}/stat")).unwrap_or_default(),
-        || killed(pid) || threads(pid) <= 1,
-    )
+    dying_by(&std::fs::read_to_string(format!("/proc/{pid}/stat")).unwrap_or_default(), || {
+        killed(pid) || threads(pid) <= 1
+    })
 }
 
 /// From a `/proc/<pid>/stat` line; `torn_down` is read only for an exited main thread. The `signal`
@@ -171,9 +163,7 @@ fn stat_signal(stat: &str) -> Option<u64> {
 
 /// From `state` on; the command name before it may hold `)`.
 fn stat_fields(stat: &str) -> impl Iterator<Item = &str> {
-    stat.rsplit_once(')')
-        .map_or("", |(_, rest)| rest)
-        .split_ascii_whitespace()
+    stat.rsplit_once(')').map_or("", |(_, rest)| rest).split_ascii_whitespace()
 }
 
 fn sigkill_bit() -> u64 {
@@ -183,13 +173,9 @@ fn sigkill_bit() -> u64 {
 /// A thread of it has SIGKILL pending, as a fatal signal and `exit_group` leave on every thread
 /// they end; one stuck on a dead mount keeps it.
 fn killed(pid: i32) -> bool {
-    std::fs::read_dir(format!("/proc/{pid}/task"))
-        .into_iter()
-        .flatten()
-        .flatten()
-        .any(|t| {
-            std::fs::read_to_string(t.path().join("status")).is_ok_and(|s| sigkill_pending(&s))
-        })
+    std::fs::read_dir(format!("/proc/{pid}/task")).into_iter().flatten().flatten().any(|t| {
+        std::fs::read_to_string(t.path().join("status")).is_ok_and(|s| sigkill_pending(&s))
+    })
 }
 
 /// In a `/proc/<pid>/task/<tid>/status`.
@@ -197,10 +183,7 @@ fn sigkill_pending(status: &str) -> bool {
     let bit = sigkill_bit();
     status
         .lines()
-        .filter_map(|l| {
-            l.strip_prefix("SigPnd:")
-                .or_else(|| l.strip_prefix("ShdPnd:"))
-        })
+        .filter_map(|l| l.strip_prefix("SigPnd:").or_else(|| l.strip_prefix("ShdPnd:")))
         .filter_map(|v| u64::from_str_radix(v.trim(), 16).ok())
         .any(|mask| mask & bit != 0)
 }
@@ -295,11 +278,7 @@ pub struct Hang {
 
 /// Those with a window not yet dropped; none stops the timer.
 fn dying_scan(threads: &HashMap<Proc, Threads>) -> Vec<Proc> {
-    threads
-        .iter()
-        .filter(|(_, t)| !t.dropped)
-        .map(|(&p, _)| p)
-        .collect()
+    threads.iter().filter(|(_, t)| !t.dropped).map(|(&p, _)| p).collect()
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -359,15 +338,12 @@ impl State {
     }
 
     fn ping_outstanding(&mut self, w: WindowId) -> bool {
-        self.ping_target(w)
-            .is_some_and(|t| self.hang.pings.contains_key(&t))
+        self.ping_target(w).is_some_and(|t| self.hang.pings.contains_key(&t))
     }
 
     fn window_hang(&mut self, w: WindowId) -> &mut WindowHang {
         let windows = &self.windows;
-        self.hang
-            .windows
-            .retain(|id, _| windows.iter().any(|x| x.id == *id));
+        self.hang.windows.retain(|id, _| windows.iter().any(|x| x.id == *id));
         self.hang.windows.entry(w).or_default()
     }
 
@@ -425,16 +401,15 @@ impl State {
             return;
         }
         let timer =
-            self.handle
-                .insert_source(Timer::from_duration(FOCUSED_EVERY), |_, _, state| {
-                    let watched = !state.idle.quiet_for(FOCUSED_FOR);
-                    let Some(w) = state.focused.filter(|&w| watched && !state.unseen(w)) else {
-                        state.hang.focused = None;
-                        return TimeoutAction::Drop;
-                    };
-                    state.ping_when_due(w, FOCUSED_EVERY);
-                    TimeoutAction::ToDuration(FOCUSED_EVERY)
-                });
+            self.handle.insert_source(Timer::from_duration(FOCUSED_EVERY), |_, _, state| {
+                let watched = !state.idle.quiet_for(FOCUSED_FOR);
+                let Some(w) = state.focused.filter(|&w| watched && !state.unseen(w)) else {
+                    state.hang.focused = None;
+                    return TimeoutAction::Drop;
+                };
+                state.ping_when_due(w, FOCUSED_EVERY);
+                TimeoutAction::ToDuration(FOCUSED_EVERY)
+            });
         match timer {
             Ok(t) => self.hang.focused = Some(t),
             Err(e) => log::warn!("focused ping timer: {}", e.error),
@@ -453,10 +428,7 @@ impl State {
         if std::mem::replace(&mut win.not_responding, hung) == hung {
             return;
         }
-        let title = crate::retitle::Changes {
-            title: true,
-            ..Default::default()
-        };
+        let title = crate::retitle::Changes { title: true, ..Default::default() };
         self.retitled(w, title);
         crate::dim::frame(self);
         let listed = crate::switcherview::Entry::Window(w);
@@ -477,12 +449,10 @@ impl State {
         if !on {
             return;
         }
-        let timer = self
-            .handle
-            .insert_source(Timer::immediate(), |_, _, state| {
-                state.ping_round();
-                TimeoutAction::ToDuration(WATCH_EVERY)
-            });
+        let timer = self.handle.insert_source(Timer::immediate(), |_, _, state| {
+            state.ping_round();
+            TimeoutAction::ToDuration(WATCH_EVERY)
+        });
         match timer {
             Ok(t) => self.hang.watch = Some(t),
             Err(e) => log::warn!("ping round timer: {}", e.error),
@@ -491,10 +461,7 @@ impl State {
 
     fn ping_round(&mut self) {
         let now = Instant::now();
-        let ids: Vec<WindowId> = (self.windows.iter())
-            .filter(|w| w.mapped)
-            .map(|w| w.id)
-            .collect();
+        let ids: Vec<WindowId> = (self.windows.iter()).filter(|w| w.mapped).map(|w| w.id).collect();
         for w in ids {
             let outstanding = self.ping_outstanding(w);
             if (self.window_hang(w).liveness).due(now, outstanding, WATCH_EVERY) {
@@ -580,11 +547,10 @@ impl State {
             return;
         }
         let timer =
-            self.handle
-                .insert_source(Timer::from_duration(PING_TIMEOUT), move |_, _, state| {
-                    state.ping_timed_out(target);
-                    TimeoutAction::Drop
-                });
+            self.handle.insert_source(Timer::from_duration(PING_TIMEOUT), move |_, _, state| {
+                state.ping_timed_out(target);
+                TimeoutAction::Drop
+            });
         match timer {
             Ok(t) => {
                 if let Some(old) = self.hang.pings.insert(target, t) {
@@ -617,9 +583,7 @@ impl State {
 
     fn windows_of(&mut self, target: Target) -> Vec<WindowId> {
         let ids: Vec<WindowId> = self.windows.iter().map(|w| w.id).collect();
-        ids.into_iter()
-            .filter(|&w| self.ping_target(w) == Some(target))
-            .collect()
+        ids.into_iter().filter(|&w| self.ping_target(w) == Some(target)).collect()
     }
 
     /// As a client that never answers makes it.
@@ -676,11 +640,8 @@ impl State {
         }
         let known: Vec<i32> = threads.watched.iter().map(|&(t, _)| t).collect();
         let n = WATCHED_THREADS.saturating_sub(known.len());
-        let fresh = if threads.dropped || n == 0 {
-            Vec::new()
-        } else {
-            thread_pidfds(pid, &known, n)
-        };
+        let fresh =
+            if threads.dropped || n == 0 { Vec::new() } else { thread_pidfds(pid, &known, n) };
         for (tid, fd) in fresh {
             let source = Generic::new(fd, Interest::READ, Mode::Level);
             match self.handle.insert_source(source, move |_, _, state| {
@@ -722,9 +683,7 @@ impl State {
         }
         let timer = self
             .handle
-            .insert_source(Timer::from_duration(DYING_EVERY), |_, _, state| {
-                state.dying_check()
-            });
+            .insert_source(Timer::from_duration(DYING_EVERY), |_, _, state| state.dying_check());
         match timer {
             Ok(t) => self.hang.dying_check = Some((t, until)),
             Err(e) => log::warn!("dying check timer: {}", e.error),
@@ -766,15 +725,14 @@ impl State {
     fn settle_then_drop(&mut self, proc: Proc, why: &str, still: fn(i32) -> bool) {
         let why = why.to_string();
         let timer =
-            self.handle
-                .insert_source(Timer::from_duration(KILL_SETTLE), move |_, _, state| {
-                    let live = state.hang.threads.get(&proc).is_some_and(|t| !t.dropped);
-                    if live && still(proc.pid) {
-                        log::info!("pid {}: {why}", proc.pid);
-                        state.drop_program(proc);
-                    }
-                    TimeoutAction::Drop
-                });
+            self.handle.insert_source(Timer::from_duration(KILL_SETTLE), move |_, _, state| {
+                let live = state.hang.threads.get(&proc).is_some_and(|t| !t.dropped);
+                if live && still(proc.pid) {
+                    log::info!("pid {}: {why}", proc.pid);
+                    state.drop_program(proc);
+                }
+                TimeoutAction::Drop
+            });
         if let Err(e) = timer {
             log::warn!("kill settle timer: {}", e.error);
         }
@@ -825,10 +783,8 @@ impl State {
 
     /// Only a window asked to close gets End Program, once per close.
     fn offer_end(&mut self, w: WindowId) {
-        let Some((title, app_id)) = self
-            .win(w)
-            .filter(|x| x.mapped)
-            .map(|x| (x.title(), x.app_id()))
+        let Some((title, app_id)) =
+            self.win(w).filter(|x| x.mapped).map(|x| (x.title(), x.app_id()))
         else {
             return;
         };
@@ -845,10 +801,7 @@ impl State {
             log::info!("window {w:?} ({app_id:?}) is not responding; no pid to end");
             return;
         };
-        log::info!(
-            "window {w:?} ({app_id:?}, pid {}) is not responding",
-            proc.pid
-        );
+        log::info!("window {w:?} ({app_id:?}, pid {}) is not responding", proc.pid);
         crate::taskpreview::end_program_opened(self, w);
         self.snap_assist_answered(w);
         if let Some(name) = app_name(&self.app_index, &app_id) {
@@ -902,16 +855,9 @@ impl State {
     /// For programs with no window left. One that exited keeps its watch while a window it
     /// connected is up.
     pub fn close_ended_programs(&mut self) {
-        let live: Vec<Proc> = (self.windows.iter())
-            .filter_map(|w| self.proc_of(w.id))
-            .collect();
-        let gone: Vec<Proc> = self
-            .hang
-            .threads
-            .keys()
-            .copied()
-            .filter(|p| !live.contains(p))
-            .collect();
+        let live: Vec<Proc> = (self.windows.iter()).filter_map(|w| self.proc_of(w.id)).collect();
+        let gone: Vec<Proc> =
+            self.hang.threads.keys().copied().filter(|p| !live.contains(p)).collect();
         let mut stale = Vec::new();
         for proc in gone {
             let threads = self.hang.threads.remove(&proc).unwrap_or_default();
@@ -967,9 +913,8 @@ impl State {
     }
 
     fn close_end_programs(&mut self, ends: impl Fn(Proc) -> bool, why: &str) {
-        let procs: Vec<Option<Proc>> = (self.dialogs.views.iter())
-            .map(|v| v.dialog.end_program_proc())
-            .collect();
+        let procs: Vec<Option<Proc>> =
+            (self.dialogs.views.iter()).map(|v| v.dialog.end_program_proc()).collect();
         for (i, p) in end_programs(&procs, ends).into_iter().rev() {
             log::info!("end program: pid {} {why}; closing", p.pid);
             self.close_dialog_at(i);
@@ -1202,10 +1147,7 @@ impl State {
             }),
             Kind::X11(_) => win.x11_pidfd.as_ref().map(pidfd_ino),
         };
-        Some(Proc {
-            pid,
-            ino: ino.unwrap_or(0),
-        })
+        Some(Proc { pid, ino: ino.unwrap_or(0) })
     }
 
     /// Behind a window.
@@ -1306,11 +1248,7 @@ const GRACE_POLL: Duration = Duration::from_millis(20);
 /// The pidfd reads ready then, or the poll fails.
 pub(crate) fn exited(fd: impl std::os::fd::AsFd) -> bool {
     use std::os::fd::AsRawFd;
-    let mut p = libc::pollfd {
-        fd: fd.as_fd().as_raw_fd(),
-        events: libc::POLLIN,
-        revents: 0,
-    };
+    let mut p = libc::pollfd { fd: fd.as_fd().as_raw_fd(), events: libc::POLLIN, revents: 0 };
     // SAFETY: one valid pollfd, no wait.
     unsafe { libc::poll(&mut p, 1, 0) != 0 }
 }
@@ -1324,10 +1262,7 @@ fn signals(pid: i32, claims: Vec<Option<i32>>) -> bool {
 /// A window claiming another process than `pid` (`inner` in its innermost pid namespace) is
 /// forwarded (`ssh -X`), and `pid` is the forwarder: End Now leaves it.
 fn signalled(pid: i32, inner: Option<i32>, claims: impl IntoIterator<Item = Option<i32>>) -> bool {
-    claims
-        .into_iter()
-        .flatten()
-        .all(|c| c == pid || Some(c) == inner)
+    claims.into_iter().flatten().all(|c| c == pid || Some(c) == inner)
 }
 
 /// `owner` is `Some` when there is one, with its process when it is an X11 window too.
@@ -1350,18 +1285,9 @@ mod tests {
         let mut l = Liveness::default();
         assert!(l.due(t0, false, PING_EVERY), "first input pings");
         l.pinged(t0);
-        assert!(
-            !l.due(at(t0, 100), true, PING_EVERY),
-            "no ping while one is out"
-        );
-        assert!(
-            !l.due(at(t0, 1500), false, PING_EVERY),
-            "answered, but 1.5 s is too soon"
-        );
-        assert!(
-            l.due(at(t0, 2000), false, PING_EVERY),
-            "pings again after 2 s"
-        );
+        assert!(!l.due(at(t0, 100), true, PING_EVERY), "no ping while one is out");
+        assert!(!l.due(at(t0, 1500), false, PING_EVERY), "answered, but 1.5 s is too soon");
+        assert!(l.due(at(t0, 2000), false, PING_EVERY), "pings again after 2 s");
     }
 
     #[test]
@@ -1372,10 +1298,7 @@ mod tests {
         assert!(!l.hung(true), "a ping still out is not hung yet");
         l.timed_out();
         assert!(l.hung(false), "hung after the timeout");
-        assert!(
-            l.due(at(t0, 5000), false, PING_EVERY),
-            "input pings a hung window again"
-        );
+        assert!(l.due(at(t0, 5000), false, PING_EVERY), "input pings a hung window again");
         l.pinged(at(t0, 5000));
         assert!(l.hung(true), "still hung while the new ping is out");
         assert!(!l.hung(false), "the new ping answered clears it");
@@ -1390,10 +1313,7 @@ mod tests {
 
     #[test]
     fn a_child_left_unreaped_has_exited_and_a_running_one_has_not() {
-        let mut running = std::process::Command::new("sleep")
-            .arg("30")
-            .spawn()
-            .unwrap();
+        let mut running = std::process::Command::new("sleep").arg("30").spawn().unwrap();
         assert!(!dying(running.id() as i32), "running sleep");
         running.kill().unwrap();
         running.wait().unwrap();
@@ -1414,20 +1334,11 @@ mod tests {
             format!("42 (a) b) {state}{} {signal} 0 0 0 0", " 1".repeat(27))
         };
         let never = || -> bool { panic!("read only for an exited main thread") };
-        assert!(
-            dying_by(&stat('D', 256), never),
-            "stuck on a dead mount, killed"
-        );
+        assert!(dying_by(&stat('D', 256), never), "stuck on a dead mount, killed");
         assert!(!dying_by(&stat('D', 0), never), "stuck, not killed");
-        assert!(
-            !dying_by(&stat('S', 0x4002), never),
-            "running, other signals pending"
-        );
+        assert!(!dying_by(&stat('S', 0x4002), never), "running, other signals pending");
         assert!(dying_by(&stat('Z', 0), || true), "exited, torn down");
-        assert!(
-            !dying_by(&stat('Z', 0), || false),
-            "main thread exited by itself, others run"
-        );
+        assert!(!dying_by(&stat('Z', 0), || false), "main thread exited by itself, others run");
         assert!(!dying_by("", never), "gone");
     }
 
@@ -1516,38 +1427,22 @@ mod tests {
     #[test]
     fn sigkill_shows_in_either_pending_mask() {
         let status = |sig: &str, shd: &str| format!("Name:\tx\nSigPnd:\t{sig}\nShdPnd:\t{shd}\n");
-        assert!(sigkill_pending(&status(
-            "0000000000000100",
-            "0000000000000000"
-        )));
-        assert!(sigkill_pending(&status(
-            "0000000000000000",
-            "0000000000000100"
-        )));
-        assert!(!sigkill_pending(&status(
-            "0000000000004002",
-            "0000000000000000"
-        )));
+        assert!(sigkill_pending(&status("0000000000000100", "0000000000000000")));
+        assert!(sigkill_pending(&status("0000000000000000", "0000000000000100")));
+        assert!(!sigkill_pending(&status("0000000000004002", "0000000000000000")));
         assert!(!sigkill_pending("Name:\tx\n"));
     }
 
     fn readable(fd: &OwnedFd, ms: i32) -> bool {
         use std::os::fd::AsRawFd;
-        let mut p = libc::pollfd {
-            fd: fd.as_raw_fd(),
-            events: libc::POLLIN,
-            revents: 0,
-        };
+        let mut p = libc::pollfd { fd: fd.as_raw_fd(), events: libc::POLLIN, revents: 0 };
         // SAFETY: one valid pollfd.
         unsafe { libc::poll(&mut p, 1, ms) == 1 }
     }
 
     #[test]
     fn a_process_pidfd_fires_once_the_program_exits() {
-        let mut child = std::process::Command::new("sleep")
-            .arg("30")
-            .spawn()
-            .unwrap();
+        let mut child = std::process::Command::new("sleep").arg("30").spawn().unwrap();
         let fd = process_pidfd(child.id() as i32).unwrap();
         assert!(!readable(&fd, 0), "a running program");
         child.kill().unwrap();
@@ -1610,30 +1505,19 @@ mod tests {
             eprintln!("no PIDFD_THREAD on this kernel");
             return;
         }
-        assert_eq!(
-            fds.len(),
-            2,
-            "both threads besides the main one are watched"
-        );
+        assert_eq!(fds.len(), 2, "both threads besides the main one are watched");
         let rest = thread_pidfds(pid, &[fds[0].0], WATCHED_THREADS);
         assert_eq!(
             rest.iter().map(|(t, _)| *t).collect::<Vec<_>>(),
             [fds[1].0],
             "a re-scan takes only the threads not yet watched"
         );
-        assert!(
-            fds.iter().all(|(_, fd)| !readable(fd, 50)),
-            "quiet while all run"
-        );
+        assert!(fds.iter().all(|(_, fd)| !readable(fd, 50)), "quiet while all run");
         // SAFETY: writes one byte from a live buffer.
         unsafe { libc::write(go[1], [1u8].as_ptr().cast(), 1) };
         let fired = fds.iter().filter(|(_, fd)| readable(fd, 2000)).count();
         let ended = fds.iter().filter(|(_, fd)| readable(fd, 0)).count();
-        assert_eq!(
-            (fired, ended),
-            (1, 1),
-            "only the thread that returned fires"
-        );
+        assert_eq!((fired, ended), (1, 1), "only the thread that returned fires");
         assert!(!killed(pid), "a thread ending by itself is no kill");
         reap();
     }
@@ -1643,15 +1527,7 @@ mod tests {
         let threads = |dropped: &[(i32, bool)]| -> HashMap<Proc, Threads> {
             dropped
                 .iter()
-                .map(|&(p, dropped)| {
-                    (
-                        Proc::bare(p),
-                        Threads {
-                            dropped,
-                            ..Threads::default()
-                        },
-                    )
-                })
+                .map(|&(p, dropped)| (Proc::bare(p), Threads { dropped, ..Threads::default() }))
                 .collect()
         };
         let scan = dying_scan(&threads(&[(10, false), (20, true), (30, false)]));
@@ -1662,10 +1538,7 @@ mod tests {
             dying_scan(&threads(&[(20, true)])).is_empty(),
             "only dropped programs left: the timer stops"
         );
-        assert!(
-            dying_scan(&HashMap::new()).is_empty(),
-            "no program with a window: no timer"
-        );
+        assert!(dying_scan(&HashMap::new()).is_empty(), "no program with a window: no timer");
     }
 
     #[test]
@@ -1675,20 +1548,11 @@ mod tests {
         h.output("o", 800, 600);
         let mut c = h.connect_as(PID);
         let t = h.map_toplevel(&mut c, "app", 200, 100);
-        assert!(
-            h.state.hang.threads.keys().any(|p| p.pid == PID),
-            "the map watches the program"
-        );
-        assert!(
-            h.state.hang.dying_check.is_none(),
-            "a mapped window polls nothing"
-        );
+        assert!(h.state.hang.threads.keys().any(|p| p.pid == PID), "the map watches the program");
+        assert!(h.state.hang.dying_check.is_none(), "a mapped window polls nothing");
         let target = h.state.ping_target(t.id).expect("ping target");
         h.state.ping_timed_out(target);
-        assert!(
-            h.state.hang.dying_check.is_some(),
-            "a timed-out ping arms the check"
-        );
+        assert!(h.state.hang.dying_check.is_some(), "a timed-out ping arms the check");
     }
 
     #[test]
@@ -1715,28 +1579,18 @@ mod tests {
         );
         h.state.watch_responding(true);
         h.dispatch();
-        assert!(
-            h.state.hang.pings.contains_key(&target),
-            "the watch pings it at once"
-        );
+        assert!(h.state.hang.pings.contains_key(&target), "the watch pings it at once");
         h.state.ping_timed_out(target);
         let hung = vec![("app".to_string(), PID as u32)];
         assert_eq!(h.state.not_responding(), hung);
         assert_eq!(reported(), [hung], "the change goes to the bus once");
         h.state.ping_round();
-        assert_eq!(
-            reported(),
-            Vec::<Vec<_>>::new(),
-            "and not again while it stands"
-        );
+        assert_eq!(reported(), Vec::<Vec<_>>::new(), "and not again while it stands");
         h.roundtrip(&mut c);
         assert!(h.state.not_responding().is_empty(), "the answer clears it");
         assert_eq!(reported(), [vec![]]);
         h.state.watch_responding(false);
-        assert!(
-            h.state.hang.watch.is_none(),
-            "the last watcher gone stops the round"
-        );
+        assert!(h.state.hang.watch.is_none(), "the last watcher gone stops the round");
     }
 
     #[test]
@@ -1747,10 +1601,7 @@ mod tests {
         let mut c = h.connect();
         let t = h.map_titled(&mut c, "app", "Notes", (200, 100));
         h.state.focus_window(t.id);
-        assert!(
-            h.state.hang.focused.is_some(),
-            "the focus starts the slow ping"
-        );
+        assert!(h.state.hang.focused.is_some(), "the focus starts the slow ping");
         let target = h.state.ping_target(t.id).expect("ping target");
         h.state.input_reached(t.id);
         assert!(h.state.hang.pings.contains_key(&target), "input pings it");
@@ -1759,11 +1610,7 @@ mod tests {
         let win = h.state.win(t.id).unwrap();
         let marked = "Notes (Not Responding)";
         assert_eq!(win.shown_title(), marked, "the caption");
-        assert_eq!(
-            crate::taskbar::task_title(&[], win),
-            marked,
-            "the task button"
-        );
+        assert_eq!(crate::taskbar::task_title(&[], win), marked, "the task button");
         let entry = crate::switcherview::Entry::Window(t.id);
         assert_eq!(h.state.entry_title(entry), marked, "the switcher");
         assert_eq!(win.title(), "Notes", "the client's own title is untouched");
@@ -1776,11 +1623,7 @@ mod tests {
         assert!(!h.state.scene.enabled(win.dim), "and lifts the veil");
     }
 
-    fn hung_notes() -> (
-        crate::harness::Harness,
-        crate::harness::TestClient,
-        WindowId,
-    ) {
+    fn hung_notes() -> (crate::harness::Harness, crate::harness::TestClient, WindowId) {
         let mut h = crate::harness::Harness::new();
         h.output("o", 800, 600);
         let mut c = h.connect();
@@ -1799,10 +1642,7 @@ mod tests {
         h.state.focus_window(w);
         let out = FOCUSED_EVERY + PING_TIMEOUT + Duration::from_millis(200);
         h.run_for(out.as_millis() as u64);
-        assert!(
-            marked(&h, w),
-            "a focused window that stops answering is marked"
-        );
+        assert!(marked(&h, w), "a focused window that stops answering is marked");
         let (mut h, _c, w) = hung_notes();
         h.state.focus_window(w);
         h.state.lock.seat_away = true;
@@ -1862,10 +1702,7 @@ mod tests {
         h.state.ping_timed_out(target);
         assert!(marked(&h, w));
         h.state.handle_commit(w);
-        assert!(
-            marked(&h, w),
-            "a frame drawn by another thread is no answer"
-        );
+        assert!(marked(&h, w), "a frame drawn by another thread is no answer");
         h.roundtrip(&mut c);
         assert!(!marked(&h, w), "the answer clears it");
     }
@@ -1876,10 +1713,7 @@ mod tests {
         let target = h.state.ping_target(w).expect("ping target");
         h.state.ping_on_close(w, true);
         h.roundtrip(&mut c);
-        assert!(
-            !h.state.window_hang(w).close_asked,
-            "the answer forgets the close"
-        );
+        assert!(!h.state.window_hang(w).close_asked, "the answer forgets the close");
         h.state.input_reached(w);
         h.state.ping_timed_out(target);
         assert!(marked(&h, w));
@@ -1919,10 +1753,7 @@ mod tests {
     fn end_now_signals_an_x_client_only_when_its_windows_claim_it() {
         assert!(signalled(4321, None, [Some(4321)]), "its own pid");
         assert!(signalled(4321, None, [None]), "no claim");
-        assert!(
-            signalled(4321, Some(2), [Some(2), Some(4321)]),
-            "its pid inside its sandbox"
-        );
+        assert!(signalled(4321, Some(2), [Some(2), Some(4321)]), "its pid inside its sandbox");
         assert!(
             !signalled(4321, None, [Some(4321), Some(2)]),
             "a forwarded window claims a pid on another host"
@@ -1940,14 +1771,9 @@ mod tests {
         h.map_toplevel(&mut c, "app", 200, 100);
         h.map_toplevel(&mut c, "app", 100, 80);
         h.map_toplevel(&mut other, "app", 200, 100);
-        let pids: Vec<i32> = (h.state.windows_by_app().iter())
-            .map(|w| i32::try_from(w.pid).unwrap())
-            .collect();
-        assert_eq!(
-            pids,
-            [PID, PID, OTHER],
-            "each window is listed with its pid"
-        );
+        let pids: Vec<i32> =
+            (h.state.windows_by_app().iter()).map(|w| i32::try_from(w.pid).unwrap()).collect();
+        assert_eq!(pids, [PID, PID, OTHER], "each window is listed with its pid");
         assert_eq!(h.state.end_task_windows(&[PID, 1], None), 2);
         h.roundtrip(&mut c);
         h.roundtrip(&mut other);
@@ -1968,11 +1794,7 @@ mod tests {
         h.map_modal(&mut c, "app", main, (100, 80));
         assert_eq!(h.state.end_task_windows(&[PID], None), 2);
         h.roundtrip(&mut c);
-        assert_eq!(
-            c.side.closes,
-            [1, 0],
-            "the box is asked first, then the main window"
-        );
+        assert_eq!(c.side.closes, [1, 0], "the box is asked first, then the main window");
     }
 
     #[test]
@@ -1988,11 +1810,7 @@ mod tests {
         h.roundtrip(&mut c);
         assert_eq!(h.state.end_task_windows(&[PID], None), 2);
         h.roundtrip(&mut c);
-        assert_eq!(
-            c.side.closes,
-            [0, 1],
-            "the box is asked first, then the window that owns it"
-        );
+        assert_eq!(c.side.closes, [0, 1], "the box is asked first, then the window that owns it");
     }
 
     #[test]
@@ -2021,9 +1839,8 @@ mod tests {
         let mut c = h.connect_as(i32::MAX - 816);
         let main = h.map_toplevel(&mut c, "app", 200, 100);
         let save = h.map_dialog(&mut c, "app", Some(main), "", (100, 80));
-        let owners: Vec<(u64, u64)> = (h.state.windows_by_app().iter())
-            .map(|w| (w.id, w.owner))
-            .collect();
+        let owners: Vec<(u64, u64)> =
+            (h.state.windows_by_app().iter()).map(|w| (w.id, w.owner)).collect();
         assert_eq!(owners, [(main.id.raw(), 0), (save.id.raw(), main.id.raw())]);
     }
 
@@ -2034,14 +1851,8 @@ mod tests {
             !same_x11_process(Some(7), Some(Some(8))),
             "another X11 program's window owns nothing it names"
         );
-        assert!(
-            !same_x11_process(None, Some(None)),
-            "unknown processes are never one"
-        );
-        assert!(
-            !same_x11_process(Some(7), None),
-            "a Wayland window owns no X11 window"
-        );
+        assert!(!same_x11_process(None, Some(None)), "unknown processes are never one");
+        assert!(!same_x11_process(Some(7), None), "a Wayland window owns no X11 window");
     }
 
     #[test]
@@ -2055,19 +1866,13 @@ mod tests {
         h.map_toplevel(&mut first, "app", 200, 100);
         h.map_toplevel(&mut twin, "app", 200, 100);
         let listed = h.state.windows_by_app();
-        let id = (listed.iter())
-            .find(|w| w.pid == OTHER as u32)
-            .expect("the twin is listed")
-            .id;
+        let id = (listed.iter()).find(|w| w.pid == OTHER as u32).expect("the twin is listed").id;
         assert!(h.state.task_window(id, WindowAct::Close, None));
         h.roundtrip(&mut first);
         h.roundtrip(&mut twin);
         assert_eq!(twin.side.closes, [0], "the window named is asked to close");
         assert!(first.side.closes.is_empty(), "its twin keeps its window");
-        assert!(
-            !h.state.task_window(u64::MAX, WindowAct::Close, None),
-            "no such window"
-        );
+        assert!(!h.state.task_window(u64::MAX, WindowAct::Close, None), "no such window");
     }
 
     #[test]
@@ -2165,11 +1970,7 @@ mod tests {
         assert_eq!(h.state.focused, Some(a.id), "a has the focus");
         assert!(h.state.task_window(idb, WindowAct::Minimize, None));
         assert!(h.state.task_window(idb, WindowAct::Maximize, None));
-        assert_eq!(
-            state(&h, b.id),
-            (false, true),
-            "a minimized b comes back maximized"
-        );
+        assert_eq!(state(&h, b.id), (false, true), "a minimized b comes back maximized");
     }
 
     #[test]
@@ -2190,22 +1991,11 @@ mod tests {
             crate::input::Hit::Surface { surface, .. } => h.state.window_for_surface(&surface),
             _ => None,
         };
-        assert_eq!(
-            h.state.focused,
-            Some(over.id),
-            "the later window starts active"
-        );
+        assert_eq!(h.state.focused, Some(over.id), "the later window starts active");
         assert_eq!(window_at(&h), Some(over.id), "and on top");
-        assert!(
-            h.state
-                .task_window(under.id.raw(), WindowAct::Maximize, None)
-        );
+        assert!(h.state.task_window(under.id.raw(), WindowAct::Maximize, None));
         assert!(h.state.win(under.id).expect("mapped").maximized);
-        assert_eq!(
-            h.state.focused,
-            Some(under.id),
-            "the maximized window is active"
-        );
+        assert_eq!(h.state.focused, Some(under.id), "the maximized window is active");
         assert_eq!(window_at(&h), Some(under.id), "and on top");
     }
 
@@ -2218,11 +2008,7 @@ mod tests {
         h.map_toplevel(&mut own, "app", 200, 100);
         h.map_toplevel(&mut init, "app", 200, 100);
         let pids: Vec<u32> = h.state.windows_by_app().iter().map(|w| w.pid).collect();
-        assert_eq!(
-            pids,
-            [0, 0],
-            "End Now never reaches the compositor or pid 1"
-        );
+        assert_eq!(pids, [0, 0], "End Now never reaches the compositor or pid 1");
     }
 
     #[test]
@@ -2235,9 +2021,8 @@ mod tests {
         let b = h.map_titled(&mut c, "app", "b.txt - Notepad", (200, 100));
         let save = h.map_dialog(&mut c, "app", Some(a), "save", (100, 80));
         h.state.focus_window(a.id);
-        let listed: Vec<(u64, String, bool)> = (h.state.windows_by_app().into_iter())
-            .map(|w| (w.id, w.title, w.button))
-            .collect();
+        let listed: Vec<(u64, String, bool)> =
+            (h.state.windows_by_app().into_iter()).map(|w| (w.id, w.title, w.button)).collect();
         assert_eq!(
             listed,
             [
@@ -2254,10 +2039,7 @@ mod tests {
         let dialogs = [10, 0, 20, 10].map(|p| (p > 0).then(|| Proc::bare(p)));
         let orphaned = |live: &[i32]| {
             let ended = end_programs(&dialogs, |p| !live.contains(&p.pid));
-            ended
-                .into_iter()
-                .map(|(i, p)| (i, p.pid))
-                .collect::<Vec<_>>()
+            ended.into_iter().map(|(i, p)| (i, p.pid)).collect::<Vec<_>>()
         };
         assert_eq!(orphaned(&[20, 30]), vec![(0, 10), (3, 10)]);
         assert_eq!(orphaned(&[10, 20]), vec![]);
@@ -2353,29 +2135,19 @@ mod tests {
         h.state.close_dialog_at(0);
         let shown =
             (h.state.dialogs.views.iter()).find(|v| v.dialog.end_program_pid() == Some(pid));
-        assert_eq!(
-            shown.map(|v| &v.dialog.title),
-            Some(&named),
-            "it opens named"
-        );
+        assert_eq!(shown.map(|v| &v.dialog.title), Some(&named), "it opens named");
         let _ = child.kill();
         let _ = child.wait();
     }
 
     #[test]
     fn end_now_kills_through_its_pidfd_and_never_signals_a_process_that_exited() {
-        let mut child = std::process::Command::new("sleep")
-            .arg("30")
-            .spawn()
-            .unwrap();
+        let mut child = std::process::Command::new("sleep").arg("30").spawn().unwrap();
         let pid = child.id() as i32;
         let fd = process_pidfd(pid).unwrap();
         assert!(matches!(end_now(pid, &fd, vec![Some(pid)]), Ended::Killed));
         assert!(child.wait().is_ok(), "it ends");
-        let mut child = std::process::Command::new("sleep")
-            .arg("30")
-            .spawn()
-            .unwrap();
+        let mut child = std::process::Command::new("sleep").arg("30").spawn().unwrap();
         let pid = child.id() as i32;
         let fd = process_pidfd(pid).unwrap();
         let _ = child.kill();
@@ -2394,10 +2166,7 @@ mod tests {
     }
 
     fn sleeper() -> std::process::Child {
-        std::process::Command::new("sleep")
-            .arg("30")
-            .spawn()
-            .unwrap()
+        std::process::Command::new("sleep").arg("30").spawn().unwrap()
     }
 
     /// Window `left` is of a program that exited, whose pid a running `sleep` took; `own` is the
@@ -2418,20 +2187,10 @@ mod tests {
         let left = h.map_toplevel(&mut a, "app", 200, 100).id;
         let mut b = h.connect_held(pid, process_pidfd(pid).unwrap());
         let own = h.map_toplevel(&mut b, "app", 200, 100).id;
-        assert_eq!(
-            h.state.client_pid(left),
-            None,
-            "no pid once its process left"
-        );
+        assert_eq!(h.state.client_pid(left), None, "no pid once its process left");
         assert_eq!(h.state.connected_pid(left), Some(pid));
         assert_eq!(h.state.client_pid(own), Some(pid));
-        Reused {
-            sleep,
-            fd: process_pidfd(pid).unwrap(),
-            left,
-            own,
-            _clients: [a, b],
-        }
+        Reused { sleep, fd: process_pidfd(pid).unwrap(), left, own, _clients: [a, b] }
     }
 
     #[test]
@@ -2440,10 +2199,7 @@ mod tests {
         for (lasts, grace, signal) in [("0.1", 10_000, None), ("60", 100, Some(libc::SIGKILL))] {
             let mut h = crate::harness::Harness::new();
             h.output("o", 800, 600);
-            let mut child = std::process::Command::new("sleep")
-                .arg(lasts)
-                .spawn()
-                .unwrap();
+            let mut child = std::process::Command::new("sleep").arg(lasts).spawn().unwrap();
             let pid = child.id() as i32;
             let mut c = h.connect_held(pid, process_pidfd(pid).unwrap());
             h.map_toplevel(&mut c, "app", 200, 100);
@@ -2475,10 +2231,7 @@ mod tests {
         h.state.end_program(proc);
         h.until("its window goes", |s| s.win(r.left).is_none());
         assert!(!readable(&r.fd, 200), "the process under its pid runs on");
-        assert!(
-            h.state.win(r.own).is_some(),
-            "that process keeps its window"
-        );
+        assert!(h.state.win(r.own).is_some(), "that process keeps its window");
         let _ = r.sleep.kill();
         let _ = r.sleep.wait();
     }
@@ -2493,10 +2246,7 @@ mod tests {
         let _ = r.sleep.wait();
         h.until("its window goes", |s| s.win(r.own).is_none());
         h.wait_out(200);
-        assert!(
-            h.state.win(r.left).is_some(),
-            "the exited program's window stays"
-        );
+        assert!(h.state.win(r.left).is_some(), "the exited program's window stays");
     }
 
     #[test]
@@ -2509,14 +2259,9 @@ mod tests {
         let _ = r.sleep.kill();
         let _ = r.sleep.wait();
         h.until("its window goes", |s| s.win(r.own).is_none());
-        h.until("the connection a child keeps goes", |s| {
-            s.win(kept).is_none()
-        });
+        h.until("the connection a child keeps goes", |s| s.win(kept).is_none());
         h.wait_out(200);
-        assert!(
-            h.state.win(r.left).is_some(),
-            "the earlier program's window stays"
-        );
+        assert!(h.state.win(r.left).is_some(), "the earlier program's window stays");
     }
 
     #[test]
@@ -2554,20 +2299,10 @@ mod tests {
             let target = h.state.ping_target(w).expect("ping target");
             h.state.ping_timed_out(target);
         }
-        assert!(
-            !up(&h, BY_ID) && !up(&h, BY_PID),
-            "Task Manager offers End Now itself"
-        );
-        assert_eq!(
-            h.state.not_responding().len(),
-            2,
-            "both are reported not responding"
-        );
+        assert!(!up(&h, BY_ID) && !up(&h, BY_PID), "Task Manager offers End Now itself");
+        assert_eq!(h.state.not_responding().len(), 2, "both are reported not responding");
         assert!(h.state.task_window(ta.id.raw(), WindowAct::Close, None));
-        assert!(
-            up(&h, BY_ID),
-            "a plain close of a hung window opens End Program"
-        );
+        assert!(up(&h, BY_ID), "a plain close of a hung window opens End Program");
     }
 
     #[test]
@@ -2583,10 +2318,7 @@ mod tests {
         let up = |h: &crate::harness::Harness, pid: i32| {
             (h.state.dialogs.views.iter()).any(|v| v.dialog.end_program_pid() == Some(pid))
         };
-        assert!(
-            h.state
-                .task_window(ta.id.raw(), WindowAct::EndTask, Some(":1.7"))
-        );
+        assert!(h.state.task_window(ta.id.raw(), WindowAct::EndTask, Some(":1.7")));
         assert_eq!(h.state.end_task_windows(&[STAYS], Some(":1.8")), 1);
         for w in [ta.id, tb.id] {
             let target = h.state.ping_target(w).expect("ping target");
@@ -2604,10 +2336,7 @@ mod tests {
         assert!(!l.answered(), "a window never hung did not recover");
         l.pinged(Instant::now());
         l.timed_out();
-        assert!(
-            l.answered(),
-            "the first answer after a timeout is a recovery"
-        );
+        assert!(l.answered(), "the first answer after a timeout is a recovery");
         assert!(!l.answered(), "a second answer is not");
         assert!(!l.hung(false), "not hung after recovering");
     }
@@ -2615,10 +2344,7 @@ mod tests {
     /// The kernel adds " (deleted)" for a binary replaced since it started.
     #[test]
     fn exe_name_is_the_file_name() {
-        assert_eq!(
-            exe_name("/app/Signal/signal-desktop").as_deref(),
-            Some("signal-desktop")
-        );
+        assert_eq!(exe_name("/app/Signal/signal-desktop").as_deref(), Some("signal-desktop"));
         assert_eq!(exe_name("/usr/bin/foot (deleted)").as_deref(), Some("foot"));
         assert_eq!(exe_name("/"), None);
     }
@@ -2642,10 +2368,7 @@ mod tests {
             origin: None,
             added_from: None,
         }];
-        assert_eq!(
-            app_name(&index, "reprise.notepad").as_deref(),
-            Some("Notepad")
-        );
+        assert_eq!(app_name(&index, "reprise.notepad").as_deref(), Some("Notepad"));
         assert_eq!(app_name(&index, "foot").as_deref(), Some("foot"));
         assert_eq!(app_name(&index, ""), None);
     }

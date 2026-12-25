@@ -48,10 +48,7 @@ fn decode(bytes: &[u8], pixel_bytes: u64, time_limit: Duration) -> Result<Rgba, 
     options.sample_limit = Some(usize::try_from(pixel_bytes).map_or(usize::MAX, |p| p + 1));
     options.alpha_mode = AlphaMode::Unpremultiplied;
     let mut dec = JxlDecoder::new(options);
-    let mut clock = Clock {
-        deadline: Instant::now() + time_limit,
-        late: false,
-    };
+    let mut clock = Clock { deadline: Instant::now() + time_limit, late: false };
     let (mut at, mut window) = (0, CHUNK);
     let mut out: Option<Out> = None;
     loop {
@@ -66,11 +63,7 @@ fn decode(bytes: &[u8], pixel_bytes: u64, time_limit: Duration) -> Result<Rgba, 
             let row = w * o.channels * o.sample_bytes();
             [JxlOutputBuffer::new(&mut o.px[..row * h], h, row)]
         });
-        let event = dec.process(
-            &mut input,
-            bufs.as_mut().map(|b| &mut b[..]),
-            Some(&mut clock),
-        );
+        let event = dec.process(&mut input, bufs.as_mut().map(|b| &mut b[..]), Some(&mut clock));
         at = end - input.len();
         match event.map_err(|e| refusal(e, clock.late))? {
             Event::BasicInfo => out = Some(Out::start(&mut dec, pixel_bytes)?),
@@ -117,15 +110,9 @@ impl Out {
         let xyb = !info.uses_original_profile;
         let intensity = info.tone_mapping.intensity_target;
         let extra = info.extra_channels.len();
-        let grey = dec
-            .current_pixel_format()
-            .is_some_and(|f| f.color_type.is_grayscale());
+        let grey = dec.current_pixel_format().is_some_and(|f| f.color_type.is_grayscale());
         let format = |samples| JxlPixelFormat {
-            color_type: if grey {
-                JxlColorType::GrayscaleAlpha
-            } else {
-                JxlColorType::Rgba
-            },
+            color_type: if grey { JxlColorType::GrayscaleAlpha } else { JxlColorType::Rgba },
             color_data_format: Some(samples),
             extra_channel_format: vec![None; extra],
         };
@@ -159,25 +146,13 @@ impl Out {
             other => other,
         };
         if to_srgb.as_ref().is_some_and(|t| t.max == u16::MAX) {
-            let u16 = JxlDataFormat::U16 {
-                endianness: Endianness::native(),
-                bit_depth: 16,
-            };
-            dec.set_pixel_format(format(u16))
-                .map_err(|_| Refused::Broken)?;
+            let u16 = JxlDataFormat::U16 { endianness: Endianness::native(), bit_depth: 16 };
+            dec.set_pixel_format(format(u16)).map_err(|_| Refused::Broken)?;
         }
-        let out = Out {
-            size: (w, h),
-            channels: channels as usize,
-            px: Vec::new(),
-            to_srgb,
-            profile,
-        };
+        let out =
+            Out { size: (w, h), channels: channels as usize, px: Vec::new(), to_srgb, profile };
         let len = w * h * out.channels * out.sample_bytes();
-        Ok(Out {
-            px: zeroed(len.max(w * h * 4))?,
-            ..out
-        })
+        Ok(Out { px: zeroed(len.max(w * h * 4))?, ..out })
     }
 
     fn sample_bytes(&self) -> usize {
@@ -189,13 +164,7 @@ impl Out {
 
     fn finish(self) -> Rgba {
         let bytes = self.sample_bytes();
-        let Out {
-            size: (w, h),
-            channels: c,
-            mut px,
-            to_srgb,
-            profile,
-        } = self;
+        let Out { size: (w, h), channels: c, mut px, to_srgb, profile } = self;
         let stride = c * bytes;
         if stride != 4 || to_srgb.is_some() {
             let mut rgba = |i: usize| {
@@ -224,12 +193,7 @@ impl Out {
             px.truncate(w * h * 4);
             px.shrink_to_fit();
         }
-        Rgba {
-            width: w as u32,
-            height: h as u32,
-            px,
-            profile,
-        }
+        Rgba { width: w as u32, height: h as u32, px, profile }
     }
 }
 
@@ -298,11 +262,7 @@ mod tests {
             ("in sRGB", Colour::Lossless, None),
             ("turned to sRGB", Colour::Icc(&icc), None),
         ] {
-            let bytes = Picture {
-                colour,
-                ..Picture::new(16, 16, &frames)
-            }
-            .encode();
+            let bytes = Picture { colour, ..Picture::new(16, 16, &frames) }.encode();
             let got = first_frame(&bytes, 1 << 20, NO_HURRY).unwrap();
             assert_eq!(got.profile.as_ref(), want, "{name}");
             assert_eq!(got.px == px, !matches!(colour, Colour::Icc(_)), "{name}");
@@ -313,11 +273,8 @@ mod tests {
     fn a_lossy_picture_tagged_with_an_icc_profile_decodes_to_srgb() {
         let grey = [128, 128, 128, 255].repeat(64 * 64);
         let icc = tabled_srgb_icc();
-        let bytes = Picture {
-            colour: Colour::Icc(&icc),
-            ..Picture::new(64, 64, &[(&grey, 1)])
-        }
-        .encode();
+        let bytes =
+            Picture { colour: Colour::Icc(&icc), ..Picture::new(64, 64, &[(&grey, 1)]) }.encode();
         let px = first_frame(&bytes, 1 << 20, NO_HURRY).unwrap().px;
         assert!(
             px[..3].iter().all(|&v| v.abs_diff(128) <= 4),
@@ -329,11 +286,8 @@ mod tests {
     #[test]
     fn a_lossy_display_p3_picture_decodes_to_srgb() {
         let red_in_p3 = [234, 51, 36, 255].repeat(64 * 64);
-        let bytes = Picture {
-            colour: Colour::P3,
-            ..Picture::new(64, 64, &[(&red_in_p3, 1)])
-        }
-        .encode();
+        let bytes =
+            Picture { colour: Colour::P3, ..Picture::new(64, 64, &[(&red_in_p3, 1)]) }.encode();
         let px = first_frame(&bytes, 1 << 20, NO_HURRY).unwrap().px;
         assert!(
             px[0] >= 247 && px[1] <= 8 && px[2] <= 8,
@@ -443,13 +397,7 @@ mod tests {
         let refs = [(&big[..], 0); 4];
         let shown = [(&big[..], 1)];
         let refs = |n: usize| [&refs[..n], &shown].concat();
-        let refs = |n: usize| {
-            Picture {
-                references: true,
-                ..Picture::new(w, w, &refs(n))
-            }
-            .encode()
-        };
+        let refs = |n: usize| Picture { references: true, ..Picture::new(w, w, &refs(n)) }.encode();
         let deep: Vec<u8> = (0..w * w * 3)
             .flat_map(|i| ((i.wrapping_mul(2_654_435_761) >> 13) as u16).to_ne_bytes())
             .collect();
@@ -467,48 +415,22 @@ mod tests {
             ("lossless", Box::new(|| encode(w, w, &[&big], false)), None),
             (
                 "lossy",
-                Box::new(|| {
-                    Picture {
-                        colour: Colour::P3,
-                        ..Picture::new(w, w, &shown)
-                    }
-                    .encode()
-                }),
+                Box::new(|| Picture { colour: Colour::P3, ..Picture::new(w, w, &shown) }.encode()),
                 None,
             ),
             (
                 "four extra channels",
                 Box::new(|| {
-                    Picture {
-                        extra: 3,
-                        ..Picture::new(w * 3 / 4, w * 3 / 4, &[(&ec, 1)])
-                    }
-                    .encode()
+                    Picture { extra: 3, ..Picture::new(w * 3 / 4, w * 3 / 4, &[(&ec, 1)]) }.encode()
                 }),
                 None,
             ),
-            (
-                "two-frame animation",
-                Box::new(|| encode(w, w, &[&big, &big], false)),
-                None,
-            ),
+            ("two-frame animation", Box::new(|| encode(w, w, &[&big, &big], false)), None),
             ("PQ", Box::new(|| hdr(Tf::PQ)), None),
             ("HLG", Box::new(|| hdr(Tf::HLG)), None),
-            (
-                "fifty layers",
-                Box::new(|| layered(w, w, 50)),
-                Some(Refused::Memory),
-            ),
-            (
-                "one reference frame",
-                Box::new(|| refs(1)),
-                Some(Refused::Memory),
-            ),
-            (
-                "three reference frames",
-                Box::new(|| refs(3)),
-                Some(Refused::Memory),
-            ),
+            ("fifty layers", Box::new(|| layered(w, w, 50)), Some(Refused::Memory)),
+            ("one reference frame", Box::new(|| refs(1)), Some(Refused::Memory)),
+            ("three reference frames", Box::new(|| refs(3)), Some(Refused::Memory)),
         ];
         (cases.into_iter())
             .filter(|(_, _, refused)| keep(refused))
@@ -548,30 +470,18 @@ mod tests {
             0 => ("lossless", encode(256, 256, &[&px()], false)),
             1 => (
                 "lossy",
-                Picture {
-                    colour: Colour::P3,
-                    ..Picture::new(256, 256, &[(&px(), 1)])
-                }
-                .encode(),
+                Picture { colour: Colour::P3, ..Picture::new(256, 256, &[(&px(), 1)]) }.encode(),
             ),
             2 => {
                 let px = px();
                 let refs = [(&px[..], 0), (&px[..], 0), (&px[..], 1)];
-                let bytes = Picture {
-                    references: true,
-                    ..Picture::new(256, 256, &refs)
-                }
-                .encode();
+                let bytes = Picture { references: true, ..Picture::new(256, 256, &refs) }.encode();
                 ("reference frames", bytes)
             }
             3 => ("wide lossless", encode(16384, 4, &[&wide()], false)),
             4 => (
                 "wide lossy",
-                Picture {
-                    colour: Colour::P3,
-                    ..Picture::new(16384, 4, &[(&wide(), 1)])
-                }
-                .encode(),
+                Picture { colour: Colour::P3, ..Picture::new(16384, 4, &[(&wide(), 1)]) }.encode(),
             ),
             _ => return None,
         })
@@ -599,10 +509,7 @@ mod tests {
             let (nth, path) = asked.split_once(' ').unwrap();
             let bytes = std::fs::read(path).unwrap();
             let refuse = |f| heapcap::within_refusing(usize::MAX, nth.parse().unwrap(), f);
-            match refuse(|| first_frame(&bytes, SWEEP_BUDGET, NO_HURRY))
-                .unwrap()
-                .0
-            {
+            match refuse(|| first_frame(&bytes, SWEEP_BUDGET, NO_HURRY)).unwrap().0 {
                 Ok(p) => println!("SWEPT picture {}", hash(&p.px)),
                 Err(e) => println!("SWEPT {e:?}"),
             }
@@ -628,10 +535,7 @@ mod tests {
                 // SAFETY: setrlimit is async-signal-safe and reads one rlimit from `core`.
                 unsafe {
                     child.pre_exec(|| {
-                        let core = libc::rlimit {
-                            rlim_cur: 1,
-                            rlim_max: 1,
-                        };
+                        let core = libc::rlimit { rlim_cur: 1, rlim_max: 1 };
                         libc::setrlimit(libc::RLIMIT_CORE, &raw const core);
                         Ok(())
                     })
@@ -659,20 +563,12 @@ mod tests {
     #[test]
     fn a_grey_picture_decodes_with_and_without_alpha() {
         let grey: Vec<u8> = (0..64 * 64).map(|i| (i % 251) as u8).collect();
-        let bytes = Picture {
-            channels: 1,
-            ..Picture::new(64, 64, &[(&grey, 1)])
-        }
-        .encode();
+        let bytes = Picture { channels: 1, ..Picture::new(64, 64, &[(&grey, 1)]) }.encode();
         let px = first_frame(&bytes, 1 << 20, NO_HURRY).unwrap().px;
         let want: Vec<u8> = grey.iter().flat_map(|&g| [g, g, g, 255]).collect();
         assert!(px == want, "grey g becomes (g, g, g, 255)");
         let with_alpha: Vec<u8> = grey.iter().flat_map(|&g| [g, 255 - g]).collect();
-        let bytes = Picture {
-            channels: 2,
-            ..Picture::new(64, 64, &[(&with_alpha, 1)])
-        }
-        .encode();
+        let bytes = Picture { channels: 2, ..Picture::new(64, 64, &[(&with_alpha, 1)]) }.encode();
         let px = first_frame(&bytes, 1 << 20, NO_HURRY).unwrap().px;
         let want: Vec<u8> = grey.iter().flat_map(|&g| [g, g, g, 255 - g]).collect();
         assert!(px == want, "grey g at alpha a becomes (g, g, g, a)");
@@ -681,9 +577,8 @@ mod tests {
     #[test]
     fn an_animation_decodes_its_first_frame_without_the_rest() {
         let red = [200, 10, 10, 255].repeat(64 * 64);
-        let noise: Vec<u8> = (0..64u32 * 64 * 4)
-            .map(|i| (i.wrapping_mul(2_654_435_761) >> 11) as u8 | 1)
-            .collect();
+        let noise: Vec<u8> =
+            (0..64u32 * 64 * 4).map(|i| (i.wrapping_mul(2_654_435_761) >> 11) as u8 | 1).collect();
         let bytes = encode(64, 64, &[&red, &noise], false);
         assert_eq!(first_frame(&bytes, 1 << 20, NO_HURRY).unwrap().px, red);
         let cut = &bytes[..bytes.len() / 2];
@@ -699,10 +594,7 @@ mod tests {
         let px = 8 * 1024 * 1024 * 4;
         let few = layered(1024, 1024, 3);
         let start = Instant::now();
-        assert_eq!(
-            first_frame(&few, px, NO_HURRY).unwrap().px[..4],
-            [90, 90, 90, 255]
-        );
+        assert_eq!(first_frame(&few, px, NO_HURRY).unwrap().px[..4], [90, 90, 90, 255]);
         // The bound is in layers timed here: an unoptimised layer takes from 0.2 s to over 1 s.
         let three_layers = start.elapsed();
         let many = layered(1024, 1024, 1_000);
@@ -718,9 +610,8 @@ mod tests {
 
     #[test]
     fn a_lossless_picture_decodes_to_its_samples() {
-        let px: Vec<u8> = (0..40 * 30)
-            .flat_map(|i| [(i % 40) as u8 * 6, (i / 40) as u8 * 8, 90, 255])
-            .collect();
+        let px: Vec<u8> =
+            (0..40 * 30).flat_map(|i| [(i % 40) as u8 * 6, (i / 40) as u8 * 8, 90, 255]).collect();
         let p = first_frame(&encode(40, 30, &[&px], false), 1 << 20, NO_HURRY).unwrap();
         assert_eq!((p.width, p.height), (40, 30));
         assert!(p.px == px);

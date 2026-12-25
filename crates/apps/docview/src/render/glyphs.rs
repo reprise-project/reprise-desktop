@@ -121,13 +121,8 @@ impl Collect {
                 false => advance.filter(|a| a.is_finite()).unwrap_or(ADVANCE),
             };
             let to_page = props.transform * g.transform();
-            let corners = [
-                (0.0, below),
-                (advance, below),
-                (0.0, above),
-                (advance, above),
-            ]
-            .map(|(x, y)| to_page * Point::new(x, y));
+            let corners = [(0.0, below), (advance, below), (0.0, above), (advance, above)]
+                .map(|(x, y)| to_page * Point::new(x, y));
             let fold = |pick: fn(f64, f64) -> f64, of: fn(&Point) -> f64| {
                 corners.iter().map(of).reduce(pick).unwrap_or(0.0) as f32
             };
@@ -140,11 +135,7 @@ impl Collect {
             if rect.iter().any(|v| !v.is_finite()) {
                 continue;
             }
-            self.glyphs.push(Glyph {
-                text: text_of(g.as_unicode()),
-                rect,
-                vertical,
-            });
+            self.glyphs.push(Glyph { text: text_of(g.as_unicode()), rect, vertical });
         }
     }
 }
@@ -155,10 +146,7 @@ fn font_band(data: &[u8]) -> Option<(f64, f64)> {
     let font = skrifa::FontRef::new(data).ok()?;
     let m = font.metrics(Size::unscaled(), LocationRef::default());
     let em = f64::from(m.units_per_em);
-    let (below, above) = (
-        f64::from(m.descent) * 1000.0 / em,
-        f64::from(m.ascent) * 1000.0 / em,
-    );
+    let (below, above) = (f64::from(m.descent) * 1000.0 / em, f64::from(m.ascent) * 1000.0 / em);
     let height = above - below;
     (below <= 0.0 && above > 0.0 && (300.0..=3000.0).contains(&height)).then_some((below, above))
 }
@@ -167,8 +155,7 @@ fn font_band(data: &[u8]) -> Option<(f64, f64)> {
 fn ink_of<'a>(t: &Type3Glyph<'a>, paint: &Paint<'a>) -> Option<Rect> {
     let mut ink = Ink(None);
     t.interpret(&mut ink, Affine::IDENTITY, Affine::IDENTITY, paint);
-    ink.0
-        .filter(|r| [r.x0, r.y0, r.x1, r.y1].iter().all(|v| v.is_finite()))
+    ink.0.filter(|r| [r.x0, r.y0, r.x1, r.y1].iter().all(|v| v.is_finite()))
 }
 
 struct Ink(Option<Rect>);
@@ -195,12 +182,7 @@ impl<'a> Device<'a> for Ink {
     }
     fn draw_glyph_run(&mut self, _: &GlyphRun<'_, 'a>, _: DrawProps<'a>, _: &DrawMode) {}
     fn draw_image(&mut self, image: Image<'a, '_>, props: ImageDrawProps<'a>) {
-        let local = Rect::new(
-            0.0,
-            0.0,
-            f64::from(image.width()),
-            f64::from(image.height()),
-        );
+        let local = Rect::new(0.0, 0.0, f64::from(image.width()), f64::from(image.height()));
         self.add(props.transform.transform_rect_bbox(local));
     }
     fn pop_clip(&mut self) {}
@@ -275,18 +257,9 @@ mod tests {
                 "each glyph's box ends where the next starts"
             );
         }
-        assert!(
-            (g[0].rect[0] - 30.0).abs() < 0.01,
-            "the first starts at the text's x"
-        );
-        assert!(
-            (g[0].rect[1] - (base - 0.8 * 24.0)).abs() < 0.01,
-            "the box's top is the ascent"
-        );
-        assert!(
-            (g[0].rect[3] - (base + 0.2 * 24.0)).abs() < 0.01,
-            "its bottom the descent"
-        );
+        assert!((g[0].rect[0] - 30.0).abs() < 0.01, "the first starts at the text's x");
+        assert!((g[0].rect[1] - (base - 0.8 * 24.0)).abs() < 0.01, "the box's top is the ascent");
+        assert!((g[0].rect[3] - (base + 0.2 * 24.0)).abs() < 0.01, "its bottom the descent");
     }
 
     #[test]
@@ -311,15 +284,9 @@ mod tests {
         let g = glyphs(&pdf.pages()[0], &InterpreterSettings::default());
         assert_eq!(g.len(), 2);
         assert!(g.iter().all(|g| g.vertical), "{g:?}");
-        assert!(
-            g[1].rect[1] >= g[0].rect[3] - 0.01,
-            "the second below the first: {g:?}"
-        );
+        assert!(g[1].rect[1] >= g[0].rect[3] - 0.01, "the second below the first: {g:?}");
         let across = |g: &Glyph| (g.rect[0] + g.rect[2]) / 2.0;
-        assert!(
-            (across(&g[0]) - 300.0).abs() < 0.01,
-            "centred on the pen: {g:?}"
-        );
+        assert!((across(&g[0]) - 300.0).abs() < 0.01, "centred on the pen: {g:?}");
     }
 
     #[test]
@@ -333,20 +300,13 @@ mod tests {
         };
         let near = |a: [f32; 4], b: [f32; 4]| a.iter().zip(b).all(|(a, b)| (a - b).abs() < 0.01);
         // A glyph of 0.05 by 0.07 em, its advance 0.06 em, at 200 pt; the baseline 392 pt down.
-        let fine = boxes(
-            "0.0001 0 0 0.0001 0 0",
-            600,
-            "600 0 0 0 500 700 d1 0 0 500 700 re f",
-            200,
-        );
+        let fine =
+            boxes("0.0001 0 0 0.0001 0 0", 600, "600 0 0 0 500 700 d1 0 0 500 700 re f", 200);
         assert!(near(fine[0], [100.0, 378.0, 112.0, 392.0]), "{fine:?}");
         assert!(near(fine[1], [112.0, 378.0, 124.0, 392.0]), "{fine:?}");
         // The same glyph drawn down a flipped matrix of 100 units to the em, at 20 pt.
         let flipped = boxes("0.01 0 0 -0.01 0 0", 60, "60 0 d0 0 -70 50 70 re f", 20);
-        assert!(
-            near(flipped[0], [100.0, 378.0, 112.0, 392.0]),
-            "{flipped:?}"
-        );
+        assert!(near(flipped[0], [100.0, 378.0, 112.0, 392.0]), "{flipped:?}");
     }
 
     #[test]

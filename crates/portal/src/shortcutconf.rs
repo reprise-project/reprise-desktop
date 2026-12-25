@@ -33,10 +33,7 @@ fn str_of<'a>(t: &'a Table, k: &str) -> &'a str {
 }
 
 fn tables(doc: &DocumentMut) -> impl Iterator<Item = &Table> {
-    doc.get(LIST)
-        .and_then(Item::as_array_of_tables)
-        .into_iter()
-        .flat_map(ArrayOfTables::iter)
+    doc.get(LIST).and_then(Item::as_array_of_tables).into_iter().flat_map(ArrayOfTables::iter)
 }
 
 pub fn entries(doc: &DocumentMut, app: &str) -> Vec<Entry> {
@@ -52,11 +49,7 @@ pub fn entries(doc: &DocumentMut, app: &str) -> Vec<Entry> {
 
 /// The stored `keys` as the compositor takes them: none for a key that types text.
 fn keys_given(keys: &str) -> &str {
-    if repriseconf::keybind::types_text(keys) {
-        ""
-    } else {
-        keys
-    }
+    if repriseconf::keybind::types_text(keys) { "" } else { keys }
 }
 
 fn denied_list(doc: &DocumentMut) -> Vec<String> {
@@ -66,11 +59,7 @@ fn denied_list(doc: &DocumentMut) -> Vec<String> {
 fn list(doc: &DocumentMut, key: &repriseconf::Key) -> Vec<String> {
     repriseconf::get(doc, key)
         .and_then(Item::as_array)
-        .map(|a| {
-            a.iter()
-                .filter_map(|v| v.as_str().map(String::from))
-                .collect()
-        })
+        .map(|a| a.iter().filter_map(|v| v.as_str().map(String::from)).collect())
         .unwrap_or_default()
 }
 
@@ -89,10 +78,8 @@ fn set_list(doc: &mut DocumentMut, key: &repriseconf::Key, list: &[String]) {
         let arr: Array = list.iter().map(String::as_str).collect();
         // A file holding only comments keeps them as trailing text, which
         // a new table would be written above; carry them along as its prefix.
-        let lead = doc
-            .as_table()
-            .is_empty()
-            .then(|| doc.trailing().as_str().unwrap_or("").to_string());
+        let lead =
+            doc.as_table().is_empty().then(|| doc.trailing().as_str().unwrap_or("").to_string());
         // [portal] is a plain table this module owns; set() only fails on a non-table.
         let _ = repriseconf::set(doc, key, Value::Array(arr));
         if let Some(lead) = lead.filter(|l| !l.is_empty())
@@ -164,12 +151,7 @@ fn free(doc: &DocumentMut, keys: &str) -> bool {
         .and_then(Item::as_array_of_tables)
         .map(|a| {
             a.iter()
-                .map(|t| {
-                    (
-                        str_of(t, "keys").to_string(),
-                        str_of(t, "action").to_string(),
-                    )
-                })
+                .map(|t| (str_of(t, "keys").to_string(), str_of(t, "action").to_string()))
                 .collect()
         })
         .unwrap_or_default();
@@ -204,9 +186,7 @@ fn clean(description: &str) -> String {
 }
 
 fn assign(doc: &DocumentMut, trigger: &str) -> String {
-    trigger_keys(trigger)
-        .filter(|k| free(doc, k))
-        .unwrap_or_default()
+    trigger_keys(trigger).filter(|k| free(doc, k)).unwrap_or_default()
 }
 
 /// "description: keys" for each id of `wanted` that `bind` would add for `app`, with the key
@@ -219,13 +199,11 @@ pub fn preview(doc: &DocumentMut, app: &str, wanted: &[Wanted], all: bool) -> Ve
     let mut seen = Vec::new();
     let bound = bind(&mut d, app, wanted);
     let mut listed = if all { entries(&d, app) } else { bound };
-    listed.sort_by_key(
-        |e| match Chord::parse(&e.keys).and_then(|c| programs_use(&c)) {
-            Some("other") => 1,
-            Some(_) => 0,
-            None => 2,
-        },
-    );
+    listed.sort_by_key(|e| match Chord::parse(&e.keys).and_then(|c| programs_use(&c)) {
+        Some("other") => 1,
+        Some(_) => 0,
+        None => 2,
+    });
     listed
         .into_iter()
         .filter(|e| all || !had.iter().any(|h| h.id == e.id))
@@ -237,22 +215,15 @@ pub fn preview(doc: &DocumentMut, app: &str, wanted: &[Wanted], all: bool) -> Ve
             new
         })
         .map(|e| {
-            let what = if e.description.is_empty() {
-                e.id
-            } else {
-                e.description
-            };
+            let what = if e.description.is_empty() { e.id } else { e.description };
             let Some(chord) = Chord::parse(&e.keys) else {
                 return tr!("shortcut-line-no-key", what = what);
             };
             let keys = chord.shown();
             match programs_use(&chord) {
-                Some(command) => tr!(
-                    "shortcut-line-used",
-                    command = command,
-                    keys = keys,
-                    what = what
-                ),
+                Some(command) => {
+                    tr!("shortcut-line-used", command = command, keys = keys, what = what)
+                }
                 None => tr!("shortcut-line", keys = keys, what = what),
             }
         })
@@ -304,13 +275,9 @@ pub fn bind(doc: &mut DocumentMut, app: &str, wanted: &[Wanted]) -> Vec<Entry> {
     let mut kept = entries(doc, app).len();
     for w in wanted {
         let description = clean(&w.description);
-        let found = doc
-            .get_mut(LIST)
-            .and_then(Item::as_array_of_tables_mut)
-            .and_then(|a| {
-                a.iter_mut()
-                    .find(|t| str_of(t, "app") == app && str_of(t, "id") == w.id)
-            });
+        let found = doc.get_mut(LIST).and_then(Item::as_array_of_tables_mut).and_then(|a| {
+            a.iter_mut().find(|t| str_of(t, "app") == app && str_of(t, "id") == w.id)
+        });
         match found {
             Some(t) => {
                 if !description.is_empty() && str_of(t, "description") != description {
@@ -340,10 +307,7 @@ pub fn bind(doc: &mut DocumentMut, app: &str, wanted: &[Wanted]) -> Vec<Entry> {
         }
     }
     let all = entries(doc, app);
-    wanted
-        .iter()
-        .filter_map(|w| all.iter().find(|e| e.id == w.id).cloned())
-        .collect()
+    wanted.iter().filter_map(|w| all.iter().find(|e| e.id == w.id).cloned()).collect()
 }
 
 pub fn read() -> DocumentMut {
@@ -374,29 +338,15 @@ mod tests {
         s.parse().unwrap()
     }
     fn w(id: &str, trigger: &str) -> Wanted {
-        Wanted {
-            id: id.into(),
-            description: format!("{id} desc"),
-            trigger: trigger.into(),
-        }
+        Wanted { id: id.into(), description: format!("{id} desc"), trigger: trigger.into() }
     }
 
     #[test]
     fn triggers_become_keybind_text() {
-        assert_eq!(
-            trigger_keys("CTRL+ALT+space").as_deref(),
-            Some("Ctrl+Alt+space")
-        );
+        assert_eq!(trigger_keys("CTRL+ALT+space").as_deref(), Some("Ctrl+Alt+space"));
         assert_eq!(trigger_keys("Pause").as_deref(), Some("Pause"));
-        assert_eq!(
-            trigger_keys("LOGO+SHIFT+k").as_deref(),
-            Some("Super+Shift+k")
-        );
-        assert_eq!(
-            trigger_keys("NUM+k"),
-            None,
-            "Num Lock is not a modifier binds use"
-        );
+        assert_eq!(trigger_keys("LOGO+SHIFT+k").as_deref(), Some("Super+Shift+k"));
+        assert_eq!(trigger_keys("NUM+k"), None, "Num Lock is not a modifier binds use");
         assert_eq!(trigger_keys("CTRL+Nope"), None);
         assert_eq!(trigger_keys("CTRL+Shift_L"), None, "modifier-only");
         assert_eq!(trigger_keys(""), None);
@@ -417,16 +367,10 @@ mod tests {
         let long = "x".repeat(MAX_TEXT + 1);
         let got = bind(&mut d, "t", &[w("", ""), w(&long, ""), w("a\nb", "")]);
         assert!(got.is_empty(), "{got:?}");
-        let many: Vec<Wanted> = (0..MAX_PER_APP + 5)
-            .map(|i| w(&i.to_string(), ""))
-            .collect();
+        let many: Vec<Wanted> = (0..MAX_PER_APP + 5).map(|i| w(&i.to_string(), "")).collect();
         assert_eq!(bind(&mut d, "t", &many).len(), MAX_PER_APP);
         assert_eq!(bind(&mut d, "t", &[w("late", "")]).len(), 0);
-        assert_eq!(
-            bind(&mut d, "t", &[w("0", "")]).len(),
-            1,
-            "a kept id still binds"
-        );
+        assert_eq!(bind(&mut d, "t", &[w("0", "")]).len(), 1, "a kept id still binds");
     }
 
     #[test]
@@ -463,16 +407,8 @@ mod tests {
         assert_eq!(
             got,
             [
-                Entry {
-                    id: "talk".into(),
-                    description: "talk desc".into(),
-                    keys: "Pause".into()
-                },
-                Entry {
-                    id: "mute".into(),
-                    description: "mute desc".into(),
-                    keys: "".into()
-                },
+                Entry { id: "talk".into(), description: "talk desc".into(), keys: "Pause".into() },
+                Entry { id: "mute".into(), description: "mute desc".into(), keys: "".into() },
             ]
         );
         assert!(!is_denied(&d, "t"));
@@ -495,11 +431,7 @@ mod tests {
             "none frees a default chord"
         );
         assert_eq!(bind(&mut d, "c", &[w("u", "LOGO+F9")])[0].keys, "");
-        assert_eq!(
-            bind(&mut d, "c", &[w("v", "LOGO+t")])[0].keys,
-            "",
-            "the other defaults stay"
-        );
+        assert_eq!(bind(&mut d, "c", &[w("v", "LOGO+t")])[0].keys, "", "the other defaults stay");
     }
 
     #[test]
@@ -522,11 +454,7 @@ mod tests {
     #[test]
     fn a_reserved_trigger_is_left_unassigned() {
         let mut d = doc("");
-        let got = bind(
-            &mut d,
-            "a",
-            &[w("x", "LOGO+SHIFT+Escape"), w("y", "XF86AudioPlay")],
-        );
+        let got = bind(&mut d, "a", &[w("x", "LOGO+SHIFT+Escape"), w("y", "XF86AudioPlay")]);
         assert!(got.iter().all(|e| e.keys.is_empty()), "{got:?}");
     }
 
@@ -538,11 +466,7 @@ mod tests {
         let got = bind(&mut d, "t", &[w("talk", "Pause")]);
         assert_eq!(
             got,
-            [Entry {
-                id: "talk".into(),
-                description: "talk desc".into(),
-                keys: "F8".into()
-            }]
+            [Entry { id: "talk".into(), description: "talk desc".into(), keys: "F8".into() }]
         );
     }
 
@@ -586,12 +510,7 @@ mod tests {
     fn the_prompt_lists_what_bind_would_give() {
         let d = doc("");
         assert_eq!(
-            preview(
-                &d,
-                "t",
-                &[w("talk", "Pause"), w("x", "ALT+Tab"), w("talk", "F5")],
-                false
-            ),
+            preview(&d, "t", &[w("talk", "Pause"), w("x", "ALT+Tab"), w("talk", "F5")], false),
             ["Pause: talk desc", "x desc (no key)"]
         );
     }
@@ -606,14 +525,8 @@ mod tests {
             ("F5", "F5 (programs use it too): a desc"),
             ("CTRL+Left", "Ctrl+Left (programs use it too): a desc"),
             ("ALT+Left", "Alt+Left (programs use it too): a desc"),
-            (
-                "CTRL+SHIFT+End",
-                "Ctrl+Shift+End (programs use it too): a desc",
-            ),
-            (
-                "CTRL+BackSpace",
-                "Ctrl+Backspace (programs use it too): a desc",
-            ),
+            ("CTRL+SHIFT+End", "Ctrl+Shift+End (programs use it too): a desc"),
+            ("CTRL+BackSpace", "Ctrl+Backspace (programs use it too): a desc"),
             ("CTRL+Tab", "Ctrl+Tab (programs use it too): a desc"),
             ("CTRL+plus", "Ctrl++ (programs use it too): a desc"),
             ("CTRL+Print", "Ctrl+Print: a desc"),
@@ -646,10 +559,7 @@ mod tests {
         );
         assert_eq!(
             preview(&d, "t", &[w("talk", "F5"), w("mute", "CTRL+m")], true),
-            [
-                "Ctrl+M (programs use it too): mute desc",
-                "Pause: talk desc"
-            ],
+            ["Ctrl+M (programs use it too): mute desc", "Pause: talk desc"],
             "all of them, keys as they stand"
         );
         bind(&mut d, "t", &[w("record", "CTRL+r")]);

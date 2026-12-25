@@ -45,13 +45,9 @@ pub fn build(p: Page, src: &Sources, a: Area) -> Form {
             a,
         ),
         Page::NightLight => pages::night_light(a),
-        Page::FontsAndIcons => pages::fonts_and_icons(
-            a,
-            src.icon_themes,
-            src.gtk_themes,
-            src.qt_tools,
-            src.smooth_w,
-        ),
+        Page::FontsAndIcons => {
+            pages::fonts_and_icons(a, src.icon_themes, src.gtk_themes, src.qt_tools, src.smooth_w)
+        }
         Page::Effects => pages::effects(a),
         Page::Taskbar => pages::taskbar(a),
         Page::StartMenu => crate::menupage::page(a, true),
@@ -152,10 +148,7 @@ mod tests {
     use reprisekit::theme::{FontConfig, Theme};
 
     pub fn hicolor() -> Vec<ThemeRow> {
-        vec![ThemeRow {
-            id: "hicolor".into(),
-            name: "Hicolor".into(),
-        }]
+        vec![ThemeRow { id: "hicolor".into(), name: "Hicolor".into() }]
     }
 
     pub fn built() -> PropSheet {
@@ -262,11 +255,7 @@ mod tests {
             ("sounds", Page::Sound),
         ] {
             assert_eq!(Page::named(old), Some(now), "{old}");
-            assert_eq!(
-                repriseconf::pages::named(old),
-                Some(Entry::Page(now)),
-                "{old}"
-            );
+            assert_eq!(repriseconf::pages::named(old), Some(Entry::Page(now)), "{old}");
         }
         assert_eq!(Page::named("autostart"), None, "the page is Startup");
         assert_eq!(Page::named("Night Light"), None);
@@ -275,16 +264,10 @@ mod tests {
     #[test]
     fn the_sheet_is_the_pages_client_plus_the_list() {
         let s = built();
-        assert_eq!(
-            s.size,
-            (pages::CLIENT.0 + pages::LIST_ADVANCE, pages::CLIENT.1)
-        );
+        assert_eq!(s.size, (pages::CLIENT.0 + pages::LIST_ADVANCE, pages::CLIENT.1));
         assert_eq!(s.size, (556, 528));
         assert_eq!(s.pages.len(), Page::all().count());
-        assert_eq!(
-            s.tabs.labels,
-            Page::all().map(Page::label).collect::<Vec<_>>()
-        );
+        assert_eq!(s.tabs.labels, Page::all().map(Page::label).collect::<Vec<_>>());
         assert_eq!(open(&s), Page::Appearance, "the first page opens");
     }
 
@@ -321,10 +304,7 @@ mod tests {
         assert!(sheet.reveal_open());
         let (r, inner) = row(&sheet);
         assert_eq!(r.bottom(), inner.bottom(), "Backup at the bottom");
-        assert_eq!(
-            sheet.hit(r.x + 20, r.y + 8, &text, px),
-            Some(Hit::Tab(Page::Backup.index()))
-        );
+        assert_eq!(sheet.hit(r.x + 20, r.y + 8, &text, px), Some(Hit::Tab(Page::Backup.index())));
 
         sheet.click(Some(Hit::Tab(Page::Backup.index())));
         assert!(sheet.tabs.focused);
@@ -345,10 +325,7 @@ mod tests {
             let px = theme.fonts.size_px;
             let mut sheet = built();
             sheet.drawn_with(&theme.paint());
-            assert!(
-                !sheet.fit_list(&text, px),
-                "{i:?}: the list keeps its width"
-            );
+            assert!(!sheet.fit_list(&text, px), "{i:?}: the list keeps its width");
             assert_eq!(sheet.list_advance(), pages::LIST_ADVANCE);
             let font = sheet.font;
             let mut labels = sheet.tabs.labels.clone();
@@ -360,10 +337,7 @@ mod tests {
                 let room = s * (lay.rows[1].width - pagelist::PAGE_X);
                 for l in &labels {
                     let w = text.dialog(font).measure(l, false, s as u32 * px);
-                    assert!(
-                        w <= room,
-                        "{i:?} at {s}x: {l} is {w} px, the row holds {room}"
-                    );
+                    assert!(w <= room, "{i:?} at {s}x: {l} is {w} px, the row holds {room}");
                 }
             }
         }
@@ -390,10 +364,7 @@ mod tests {
             heads: &[],
             smooth_w: pages::SMOOTH_W,
         };
-        let glass = Settings {
-            interface: "glass".into(),
-            ..Settings::default()
-        };
+        let glass = Settings { interface: "glass".into(), ..Settings::default() };
         let mut display = crate::displaypage::Display::with_heads(vec![
             crate::displaypage::test_head("eDP-1"),
             crate::displaypage::test_head("HDMI-A-1"),
@@ -443,42 +414,22 @@ mod tests {
     /// The forms a page swaps in for its state, besides [`every_page`]'s.
     fn variants(a: Area) -> impl Iterator<Item = (Page, Form)> {
         let appearance = ["classic", "blue"].map(|i| {
-            let s = Settings {
-                interface: i.into(),
-                ..Settings::default()
-            };
+            let s = Settings { interface: i.into(), ..Settings::default() };
             (Page::Appearance, crate::appearancepage::page(&s, a))
         });
-        let managed = pages::Prints {
-            fingerprint: String::new(),
-            thumbprint: String::new(),
-        };
-        let running = reprisebus::remote::Status {
-            encoder: "Software H.264".into(),
-            ..Default::default()
-        };
+        let managed = pages::Prints { fingerprint: String::new(), thumbprint: String::new() };
+        let running =
+            reprisebus::remote::Status { encoder: "Software H.264".into(), ..Default::default() };
         let mut side_bar = pages::taskbar(a);
-        let right = Settings {
-            taskbar_position: "right".into(),
-            ..Settings::default()
-        };
+        let right = Settings { taskbar_position: "right".into(), ..Settings::default() };
         pages::follow_bar_size(&mut side_bar, &right);
         let others = [
             (Page::Taskbar, side_bar),
             (Page::StartMenu, crate::menupage::page(a, false)),
-            (
-                Page::RemoteDesktop,
-                pages::remote_desktop(a, None, false, Some(&managed)),
-            ),
-            (
-                Page::RemoteDesktop,
-                pages::remote_desktop(a, Some(&running), true, None),
-            ),
+            (Page::RemoteDesktop, pages::remote_desktop(a, None, false, Some(&managed))),
+            (Page::RemoteDesktop, pages::remote_desktop(a, Some(&running), true, None)),
         ];
-        appearance
-            .into_iter()
-            .chain(others)
-            .chain(capture_variants(a))
+        appearance.into_iter().chain(others).chain(capture_variants(a))
     }
 
     /// Alt plus a letter reaches the first control holding it. A control whose label has no letter
@@ -525,9 +476,7 @@ mod tests {
                 }
             }
             if restore_yields {
-                held.entry(restore_key)
-                    .or_default()
-                    .retain(|id| *id != RESTORE);
+                held.entry(restore_key).or_default().retain(|id| *id != RESTORE);
             }
             clashes.extend(
                 (held.into_iter())
@@ -564,13 +513,8 @@ mod tests {
             recording_audio_codec: "flac".into(),
             ..Settings::default()
         };
-        let jxl = Settings {
-            screenshot_format: "jxl".into(),
-            ..Settings::default()
-        };
-        [jpg, jxl]
-            .into_iter()
-            .map(move |s| (Page::ScreenCapture, crate::capturepage::page(&s, a)))
+        let jxl = Settings { screenshot_format: "jxl".into(), ..Settings::default() };
+        [jpg, jxl].into_iter().map(move |s| (Page::ScreenCapture, crate::capturepage::page(&s, a)))
     }
 
     /// The placed rect, widened for a check box's or radio's label.
@@ -613,11 +557,7 @@ mod tests {
     fn no_control_covers_another_or_leaves_the_page_at_any_size() {
         use reprisekit::controls::form::Control;
         use reprisekit::interface::Interface;
-        let sizes = [
-            Area::MIN.sheet_size(pages::LIST_ADVANCE),
-            crate::winstate::DEFAULT,
-            LARGE,
-        ];
+        let sizes = [Area::MIN.sheet_size(pages::LIST_ADVANCE), crate::winstate::DEFAULT, LARGE];
         let mut clashes = Vec::new();
         for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
             let theme = reprisekit::interfaces::theme_for(i);
@@ -674,10 +614,8 @@ mod tests {
                 let t = split_mnemonic(t).0;
                 (t.split('\n').map(|l| text.measure(l, false, px)).max()).unwrap_or(0)
             };
-            let mut areas = vec![
-                Area::MIN,
-                Area::of_size(crate::winstate::DEFAULT, pages::LIST_ADVANCE),
-            ];
+            let mut areas =
+                vec![Area::MIN, Area::of_size(crate::winstate::DEFAULT, pages::LIST_ADVANCE)];
             if theme.text.len(100) >= 125 {
                 areas.push(Area {
                     w: Area::MIN.w - theme.text.design(cm.scroll),
@@ -932,45 +870,17 @@ mod tests {
             (Page::Mouse, "double_click_ms", "Double-click speed"),
             (Page::Mouse, "mouse_scroll_speed", "Scroll speed"),
             (Page::Touchpad, "touchpad_scroll_speed", "Scroll speed"),
-            (
-                Page::TextKeys,
-                "slow_keys_delay",
-                "Keys must be held down for:",
-            ),
-            (
-                Page::TextKeys,
-                "bounce_keys_delay",
-                "Ignore a key pressed again within:",
-            ),
+            (Page::TextKeys, "slow_keys_delay", "Keys must be held down for:"),
+            (Page::TextKeys, "bounce_keys_delay", "Ignore a key pressed again within:"),
             (Page::PointerAlerts, "mouse_keys_speed", "MouseKeys speed"),
-            (
-                Page::PointerAlerts,
-                "mouse_keys_acceleration",
-                "MouseKeys acceleration",
-            ),
+            (Page::PointerAlerts, "mouse_keys_acceleration", "MouseKeys acceleration"),
             (Page::RemoteDesktop, "quality", "Picture quality"),
             (Page::Appearance, "dark_to", "Dark until"),
             (Page::StartMenu, crate::menupage::TREE, "Start menu"),
-            (
-                Page::ScreenCapture,
-                crate::capturepage::QUALITY,
-                "Recording quality",
-            ),
-            (
-                Page::ScreenCapture,
-                crate::capturepage::PNG_COMPRESSION,
-                "PNG compression",
-            ),
-            (
-                Page::ScreenCapture,
-                crate::capturepage::AUDIO_CODEC,
-                "Audio codec",
-            ),
-            (
-                Page::ScreenCapture,
-                crate::capturepage::AUDIO_BITRATE,
-                "Audio bitrate",
-            ),
+            (Page::ScreenCapture, crate::capturepage::QUALITY, "Recording quality"),
+            (Page::ScreenCapture, crate::capturepage::PNG_COMPRESSION, "PNG compression"),
+            (Page::ScreenCapture, crate::capturepage::AUDIO_CODEC, "Audio codec"),
+            (Page::ScreenCapture, crate::capturepage::AUDIO_BITRATE, "Audio bitrate"),
         ] {
             let (_, f) = &pages[p.index()];
             let named = control_labels(f).into_iter().find(|(i, _)| *i == id);
@@ -978,21 +888,9 @@ mod tests {
         }
         let variants: Vec<(Page, Form)> = capture_variants(Area::MIN).collect();
         for (f, id, name) in [
-            (
-                &variants[0].1,
-                crate::capturepage::JPG_QUALITY,
-                "JPG quality",
-            ),
-            (
-                &variants[1].1,
-                crate::capturepage::JXL_QUALITY,
-                "JPEG XL quality",
-            ),
-            (
-                &variants[0].1,
-                crate::capturepage::FLAC_COMPRESSION,
-                "FLAC compression",
-            ),
+            (&variants[0].1, crate::capturepage::JPG_QUALITY, "JPG quality"),
+            (&variants[1].1, crate::capturepage::JXL_QUALITY, "JPEG XL quality"),
+            (&variants[0].1, crate::capturepage::FLAC_COMPRESSION, "FLAC compression"),
         ] {
             let named = control_labels(f).into_iter().find(|(i, _)| *i == id);
             assert_eq!(named, Some((id, name.to_string())));
@@ -1034,21 +932,15 @@ mod tests {
             a.0 == b.0 && (a.1 == b.1 || RUNTIME_LABELS.contains(&(p, a.0)))
         };
         let lines = |ts: Vec<&(&str, String)>| -> String {
-            ts.iter()
-                .map(|(id, l)| format!("        ({id:?}, {l:?}),\n"))
-                .collect()
+            ts.iter().map(|(id, l)| format!("        ({id:?}, {l:?}),\n")).collect()
         };
         let mut report = String::new();
         for (p, built) in &built {
             let listed = p.terms_with(&|id, args| crate::i18n::STRINGS.tr_args(id, args));
-            let missing: Vec<_> = built
-                .iter()
-                .filter(|t| !listed.iter().any(|l| same(*p, t, l)))
-                .collect();
-            let stale: Vec<_> = listed
-                .iter()
-                .filter(|l| !built.iter().any(|t| same(*p, t, l)))
-                .collect();
+            let missing: Vec<_> =
+                built.iter().filter(|t| !listed.iter().any(|l| same(*p, t, l))).collect();
+            let stale: Vec<_> =
+                listed.iter().filter(|l| !built.iter().any(|t| same(*p, t, l))).collect();
             let twice: Vec<_> = listed
                 .iter()
                 .enumerate()
@@ -1094,11 +986,7 @@ mod tests {
         let advance = built().list_advance();
         assert_eq!(advance, pages::LIST_ADVANCE);
         assert_eq!(Area::MIN.sheet_size(advance), built().size);
-        assert_eq!(
-            Area::of_size((100, 100), advance),
-            Area::MIN,
-            "never smaller"
-        );
+        assert_eq!(Area::of_size((100, 100), advance), Area::MIN, "never smaller");
         let a = Area::of_size(crate::winstate::DEFAULT, advance);
         assert_eq!(a.sheet_size(advance), crate::winstate::DEFAULT);
         assert_eq!((a.w, a.dh), (760 - 198, 680 - 528));

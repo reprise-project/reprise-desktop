@@ -16,10 +16,8 @@ pub(super) fn paint(p: &TaskProgress, _: &ColorScheme, w: i32, h: i32, d: i32) -
     let k = f64::from(d);
     let [a, b] = if p.paused { AMBER } else { GREEN };
     let (top, low) = (premul(a, ALPHA[0]), premul(b, ALPHA[1]));
-    let (bw, bh) = (
-        (f64::from(w) - 2.0 * INSET).max(0.0) * k,
-        (f64::from(h) - 2.0 * INSET).max(0.0) * k,
-    );
+    let (bw, bh) =
+        ((f64::from(w) - 2.0 * INSET).max(0.0) * k, (f64::from(h) - 2.0 * INSET).max(0.0) * k);
     let fw = bw * p.fraction.clamp(0.0, 1.0);
     shape::draw(w, h, d, |x, y| {
         let (lx, ly) = (x - INSET * k, y - INSET * k);

@@ -77,22 +77,13 @@ mod tests {
         assert_eq!(numerals_width(""), 0);
         assert_eq!(numerals_width("7"), 3);
         assert_eq!(numerals_width("99+"), 11);
-        assert_eq!(
-            rows("10", 1),
-            [".#..###", "##..#.#", ".#..#.#", ".#..#.#", "###.###"]
-        );
-        assert_eq!(
-            rows("4+", 1),
-            ["#.#....", "#.#..#.", "###.###", "..#..#.", "..#...."]
-        );
+        assert_eq!(rows("10", 1), [".#..###", "##..#.#", ".#..#.#", ".#..#.#", "###.###"]);
+        assert_eq!(rows("4+", 1), ["#.#....", "#.#..#.", "###.###", "..#..#.", "..#...."]);
     }
 
     #[test]
     fn every_numeral_draws_apart_and_doubles_exactly_at_2() {
-        let all: Vec<_> = "0123456789+"
-            .chars()
-            .map(|c| rows(&c.to_string(), 1))
-            .collect();
+        let all: Vec<_> = "0123456789+".chars().map(|c| rows(&c.to_string(), 1)).collect();
         let distinct: std::collections::HashSet<_> = all.iter().collect();
         assert_eq!(distinct.len(), all.len());
         for c in "0123456789+".chars() {

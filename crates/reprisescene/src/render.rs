@@ -40,19 +40,12 @@ pub struct View {
 
 impl View {
     pub fn new(area: Rectangle<i32, Logical>, scale: impl Into<Scale<f64>>) -> Self {
-        View {
-            area,
-            scale: scale.into(),
-            scanout: false,
-        }
+        View { area, scale: scale.into(), scanout: false }
     }
 
     /// `None` without a mode.
     pub fn of(output: &Output) -> Option<View> {
-        Some(View::new(
-            output_rect(output)?,
-            output.current_scale().fractional_scale(),
-        ))
+        Some(View::new(output_rect(output)?, output.current_scale().fractional_scale()))
     }
 
     /// `pos`, layout, as physical pixels from the view's top-left.
@@ -70,9 +63,7 @@ impl View {
     }
 
     pub fn pixel(&self, point: Point<f64, Logical>) -> Point<i32, Physical> {
-        (point - self.area.loc.to_f64())
-            .to_physical(self.scale)
-            .to_i32_floor()
+        (point - self.area.loc.to_f64()).to_physical(self.scale).to_i32_floor()
     }
 }
 
@@ -194,8 +185,7 @@ impl<R: Renderer, E: RenderElement<R>> RenderElement<R> for BufferElement<E> {
         opaque_regions: &[Rectangle<i32, Physical>],
         cache: Option<&UserDataMap>,
     ) -> Result<(), R::Error> {
-        self.inner
-            .draw(frame, src, dst, damage, opaque_regions, cache)
+        self.inner.draw(frame, src, dst, damage, opaque_regions, cache)
     }
     fn underlying_storage(&self, renderer: &mut R) -> Option<UnderlyingStorage<'_>> {
         self.inner.underlying_storage(renderer)
@@ -374,10 +364,7 @@ where
         view: &View,
     ) -> Vec<SceneElement<R>> {
         let passed = Cell::new(false);
-        let mode = Mode::Below {
-            anchor: node.into(),
-            passed: &passed,
-        };
+        let mode = Mode::Below { anchor: node.into(), passed: &passed };
         self.elements(renderer, view, mode)
     }
 
@@ -388,10 +375,7 @@ where
         let passed = Cell::new(false);
         let pass = Pass {
             view: &View::new(area, 1.0),
-            mode: Mode::Below {
-                anchor: node.into(),
-                passed: &passed,
-            },
+            mode: Mode::Below { anchor: node.into(), passed: &passed },
             hoist: true,
             stop: None,
         };
@@ -416,12 +400,8 @@ where
 
     /// The leaves the screen shows in `area` (layout), front to back.
     pub fn leaves_in(&self, area: Rectangle<i32, Logical>) -> Vec<NodeId> {
-        let pass = Pass {
-            view: &View::new(area, 1.0),
-            mode: Mode::Screen,
-            hoist: true,
-            stop: None,
-        };
+        let pass =
+            Pass { view: &View::new(area, 1.0), mode: Mode::Screen, hoist: true, stop: None };
         let mut out = Vec::new();
         self.walk(
             self.root().node(),
@@ -462,12 +442,7 @@ where
         let mut out = Vec::new();
         if let Some(n) = self.node(id) {
             let origin = self.origin_of(id);
-            let pass = Pass {
-                view,
-                mode: Mode::Picture,
-                hoist: false,
-                stop: None,
-            };
+            let pass = Pass { view, mode: Mode::Picture, hoist: false, stop: None };
             self.walk_node(
                 id,
                 n,
@@ -478,9 +453,7 @@ where
                 None,
                 &mut |leaf, n, pos, alpha, _, clip| {
                     if !left_out.contains(&leaf) {
-                        out.extend(Self::leaf_element(
-                            renderer, n, pos, alpha, view, clip, false,
-                        ))
+                        out.extend(Self::leaf_element(renderer, n, pos, alpha, view, clip, false))
                     }
                 },
             );
@@ -491,12 +464,7 @@ where
     fn elements(&self, renderer: &mut R, view: &View, mode: Mode) -> Vec<SceneElement<R>> {
         let mut out = Vec::new();
         let scanout = mode.offers_planes(view);
-        let pass = Pass {
-            view,
-            mode,
-            hoist: true,
-            stop: None,
-        };
+        let pass = Pass { view, mode, hoist: true, stop: None };
         self.walk(
             self.root().node(),
             Point::default(),
@@ -505,9 +473,7 @@ where
             pass,
             None,
             &mut |_, n, pos, alpha, _, clip| {
-                out.extend(Self::leaf_element(
-                    renderer, n, pos, alpha, view, clip, scanout,
-                ))
+                out.extend(Self::leaf_element(renderer, n, pos, alpha, view, clip, scanout))
             },
         );
         out
@@ -696,9 +662,9 @@ where
                 alpha,
                 Kind::Unspecified,
             ))],
-            Content::Buffer(b) => buffer_element(renderer, b, location, view.scale, alpha)
-                .into_iter()
-                .collect(),
+            Content::Buffer(b) => {
+                buffer_element(renderer, b, location, view.scale, alpha).into_iter().collect()
+            }
             Content::Surface(s) => surface_elements(
                 renderer,
                 &s.surface,
@@ -732,9 +698,7 @@ where
 {
     let size = b.size();
     // Always explicit: without one, Smithay crops to the dest size.
-    let s = b
-        .source
-        .unwrap_or_else(|| Rectangle::from_size(b.buffer_size.to_f64()));
+    let s = b.source.unwrap_or_else(|| Rectangle::from_size(b.buffer_size.to_f64()));
     let src = Some(Rectangle::<f64, Logical>::new(
         (s.loc.x, s.loc.y).into(),
         (s.size.w, s.size.h).into(),

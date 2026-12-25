@@ -41,10 +41,7 @@ impl KeepFiles {
         let (names, keep) = std::iter::once((tr!("keep-files-root"), 0))
             .chain(named.map(|n| (n.text, n.keep)))
             .unzip();
-        let list = ListBox {
-            keep,
-            ..ListBox::new(names, Some(0))
-        };
+        let list = ListBox { keep, ..ListBox::new(names, Some(0)) };
         let by = CLIENT.1 - X - BUTTON_H;
         let cancel_x = CLIENT.0 - X - BUTTON_W;
         let intro = tr!("keep-files-intro");
@@ -55,10 +52,7 @@ impl KeepFiles {
             Item::new(
                 WHO,
                 Rect::new(X, LIST_Y, W, by - X - LIST_Y),
-                Control::ListBox {
-                    list,
-                    icons: Vec::new(),
-                },
+                Control::ListBox { list, icons: Vec::new() },
             ),
             Item::button(
                 OK,
@@ -138,11 +132,8 @@ mod tests {
     }
 
     fn dialog() -> KeepFiles {
-        let rows = [
-            user(1000, "jo", "Jo Doe"),
-            user(1001, "al", ""),
-            user(1002, "mia", "Mia Long"),
-        ];
+        let rows =
+            [user(1000, "jo", "Jo Doe"), user(1001, "al", ""), user(1002, "mia", "Mia Long")];
         KeepFiles::new(&rows[1], &rows)
     }
 
@@ -160,15 +151,11 @@ mod tests {
             list(&mut d).items,
             ["An administrator, as root", "Jo Doe (jo)", "Mia Long (mia)"]
         );
-        for (row, files) in [
-            (0, Files::Keep),
-            (1, Files::Give("jo".into())),
-            (2, Files::Give("mia".into())),
-        ] {
+        for (row, files) in
+            [(0, Files::Keep), (1, Files::Give("jo".into())), (2, Files::Give("mia".into()))]
+        {
             list(&mut d).selected = Some(row);
-            let Outcome::Delete(op) = d.event(form::Event::Default) else {
-                panic!("OK deletes")
-            };
+            let Outcome::Delete(op) = d.event(form::Event::Default) else { panic!("OK deletes") };
             assert_eq!(op, Op::Delete { uid: 1001, files });
         }
     }
@@ -186,11 +173,7 @@ mod tests {
     #[test]
     fn the_dialog_lists_the_accounts_until_one_comes_or_goes() {
         let d = dialog();
-        let mut rows = vec![
-            user(1000, "jo", ""),
-            user(1001, "al", ""),
-            user(1002, "mia", ""),
-        ];
+        let mut rows = vec![user(1000, "jo", ""), user(1001, "al", ""), user(1002, "mia", "")];
         assert!(d.lists(&rows));
         rows.remove(1);
         assert!(!d.lists(&rows), "the deleted account is gone already");

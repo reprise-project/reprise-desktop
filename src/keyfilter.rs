@@ -306,9 +306,7 @@ impl KeyFilter {
             }
         }
         if self.cfg.shortcuts
-            && self
-                .right_shift_since
-                .is_some_and(|t| t + RIGHT_SHIFT_HOLD_MS <= now)
+            && self.right_shift_since.is_some_and(|t| t + RIGHT_SHIFT_HOLD_MS <= now)
         {
             self.right_shift_since = None;
             self.shortcut(Aid::SlowKeys, &mut fx);
@@ -395,11 +393,7 @@ impl KeyFilter {
             return false;
         }
         let (count, last) = self.shift_run;
-        let count = if count > 0 && now - last <= SHIFT_GAP_MS {
-            count + 1
-        } else {
-            1
-        };
+        let count = if count > 0 && now - last <= SHIFT_GAP_MS { count + 1 } else { 1 };
         self.shift_run = (count, now);
         if count == SHIFT_PRESSES {
             self.shift_run = (0, now);
@@ -431,10 +425,7 @@ impl KeyFilter {
         let held = |bit| self.left_down.iter().any(|l| l.1 == bit);
         held(MOD_ALT)
             && held(MOD_SHIFT)
-            && self
-                .down
-                .iter()
-                .all(|&c| c == num_lock || self.left_down.iter().any(|l| l.0 == c))
+            && self.down.iter().all(|&c| c == num_lock || self.left_down.iter().any(|l| l.0 == c))
     }
 
     fn shortcut(&mut self, aid: Aid, fx: &mut Effects) {
@@ -473,10 +464,7 @@ impl KeyFilter {
     pub fn reset(&mut self) -> bool {
         let had = self.latched | self.locked != 0;
         let cfg = std::mem::take(&mut self.cfg);
-        *self = KeyFilter {
-            cfg,
-            ..Default::default()
-        };
+        *self = KeyFilter { cfg, ..Default::default() };
         had
     }
 
@@ -579,14 +567,11 @@ impl State {
     /// too. After true, route it, then call `aids_after_key`.
     pub fn aids_key(&mut self, code: u32, k: &KeyPress) -> bool {
         let modifier = k.syms.iter().find_map(|&s| modifier_key(s));
-        let group_switch = k
-            .syms
-            .iter()
-            .any(|s| (KEY_ISO_Next_Group..=KEY_ISO_Last_Group_Lock).contains(s));
+        let group_switch =
+            k.syms.iter().any(|s| (KEY_ISO_Next_Group..=KEY_ISO_Last_Group_Lock).contains(s));
         // StickyKeys still sees the layout switch, so only the shortcuts read its first level.
-        let first_level = (modifier.is_none() && group_switch)
-            .then(|| self.first_level_modifier(code))
-            .flatten();
+        let first_level =
+            (modifier.is_none() && group_switch).then(|| self.first_level_modifier(code)).flatten();
         if k.pressed && first_level.is_some() {
             self.key_input.aids.switched = Some((code, self.active_layout()));
         }
@@ -859,10 +844,7 @@ pub fn delay_tip(aids: &KeyAids) -> String {
         lines.push(tr!("misc-delay-tip-slow", s = seconds(c.slow_keys_delay)));
     }
     if c.bounce_keys {
-        lines.push(tr!(
-            "misc-delay-tip-bounce",
-            s = seconds(c.bounce_keys_delay)
-        ));
+        lines.push(tr!("misc-delay-tip-bounce", s = seconds(c.bounce_keys_delay)));
     }
     if c.slow_keys && c.shortcuts {
         let keys = Aid::SlowKeys.shortcut_keys();
@@ -879,12 +861,8 @@ pub fn delay_settings_argv(aids: &KeyAids) -> [&'static str; 5] {
     argv
 }
 
-const MODIFIERS: [(u32, &str); 4] = [
-    (MOD_SHIFT, "Shift"),
-    (MOD_CTRL, "Ctrl"),
-    (MOD_ALT, "Alt"),
-    (MOD_LOGO, "Super"),
-];
+const MODIFIERS: [(u32, &str); 4] =
+    [(MOD_SHIFT, "Shift"), (MOD_CTRL, "Ctrl"), (MOD_ALT, "Alt"), (MOD_LOGO, "Super")];
 
 #[cfg(test)]
 mod tests {
@@ -923,10 +901,7 @@ mod tests {
 
     fn sticky() -> KeyFilter {
         let mut f = KeyFilter::default();
-        f.configure(&AccessibilityConfig {
-            sticky_keys: true,
-            ..Default::default()
-        });
+        f.configure(&AccessibilityConfig { sticky_keys: true, ..Default::default() });
         f
     }
 
@@ -1121,11 +1096,7 @@ mod tests {
             "the dropped release restarts the delay"
         );
         f.key(key(A, false), 750);
-        assert_eq!(
-            f.key(key(A, true), 1250).0,
-            Verdict::Pass,
-            "the delay ran out"
-        );
+        assert_eq!(f.key(key(A, true), 1250).0, Verdict::Pass, "the delay ran out");
     }
 
     #[test]
@@ -1157,11 +1128,7 @@ mod tests {
         assert!(f.reset(), "the latch went");
         assert_eq!((f.latched(), f.deadline()), (0, None));
         assert_eq!(f.config(), &cfg);
-        assert_eq!(
-            f.key(key(A, true), 1100).0,
-            Verdict::Swallow,
-            "a waits anew"
-        );
+        assert_eq!(f.key(key(A, true), 1100).0, Verdict::Swallow, "a waits anew");
         assert_eq!(f.tick(1400).accept, [A]);
     }
 
@@ -1170,11 +1137,7 @@ mod tests {
         let mut f = bounce(500);
         tap(&mut f, A, 0);
         assert_eq!(f.key(key(B, true), 100).0, Verdict::Pass);
-        assert_eq!(
-            f.key(key(A, true), 120).0,
-            Verdict::Pass,
-            "b was pressed between"
-        );
+        assert_eq!(f.key(key(A, true), 120).0, Verdict::Pass, "b was pressed between");
         f.key(key(A, false), 150);
         f.key(key(B, false), 160);
         assert_eq!(f.key(key(A, true), 200).0, Verdict::Pass, "b went up last");
@@ -1192,14 +1155,8 @@ mod tests {
         tap(&mut f, CTRL, 0);
         assert_eq!(f.latched(), MOD_CTRL);
         tap(&mut f, CTRL, 200);
-        assert_eq!(
-            (f.latched(), f.locked()),
-            (MOD_CTRL, 0),
-            "the second tap bounced"
-        );
-        let notices: Vec<_> = (0..5)
-            .filter_map(|i| tap(&mut f, LSHIFT, 1000 + i * 100))
-            .collect();
+        assert_eq!((f.latched(), f.locked()), (MOD_CTRL, 0), "the second tap bounced");
+        let notices: Vec<_> = (0..5).filter_map(|i| tap(&mut f, LSHIFT, 1000 + i * 100)).collect();
         assert!(notices.is_empty(), "four of the five bounced");
     }
 
@@ -1220,14 +1177,9 @@ mod tests {
         for i in 0..4 {
             assert_eq!(tap(&mut f, LSHIFT, i * 200), None);
         }
-        assert_eq!(
-            tap(&mut f, RSHIFT, 800),
-            Some(Notice::Prompt(Aid::StickyKeys))
-        );
+        assert_eq!(tap(&mut f, RSHIFT, 800), Some(Notice::Prompt(Aid::StickyKeys)));
         let mut f = sticky();
-        let notices: Vec<_> = (0..5)
-            .filter_map(|i| tap(&mut f, LSHIFT, i * 200))
-            .collect();
+        let notices: Vec<_> = (0..5).filter_map(|i| tap(&mut f, LSHIFT, i * 200)).collect();
         assert_eq!(notices, vec![Notice::Off(Aid::StickyKeys)]);
         assert!(!f.config().sticky_keys);
         assert_eq!((f.latched(), f.locked()), (0, 0));
@@ -1238,9 +1190,7 @@ mod tests {
         let mut f = KeyFilter::default();
         f.configure(&AccessibilityConfig::default());
         let run = |f: &mut KeyFilter, start: u64| {
-            (0..4)
-                .filter_map(|i| tap(f, LSHIFT, start + i * 200))
-                .collect::<Vec<_>>()
+            (0..4).filter_map(|i| tap(f, LSHIFT, start + i * 200)).collect::<Vec<_>>()
         };
         assert!(run(&mut f, 0).is_empty());
         tap(&mut f, A, 700);
@@ -1295,19 +1245,13 @@ mod tests {
     #[test]
     fn the_tip_names_what_is_held_and_locked() {
         let mut aids = KeyAids::default();
-        aids.filter.configure(&AccessibilityConfig {
-            sticky_keys: true,
-            ..Default::default()
-        });
+        aids.filter.configure(&AccessibilityConfig { sticky_keys: true, ..Default::default() });
         assert_eq!(tip(&aids), "StickyKeys");
         tap(&mut aids.filter, CTRL, 0);
         tap(&mut aids.filter, LSHIFT, 100);
         tap(&mut aids.filter, SUPER, 200);
         tap(&mut aids.filter, SUPER, 300);
-        assert_eq!(
-            tip(&aids),
-            "StickyKeys\nHeld for the next key: Shift, Ctrl\nLocked: Super"
-        );
+        assert_eq!(tip(&aids), "StickyKeys\nHeld for the next key: Shift, Ctrl\nLocked: Super");
     }
 
     #[test]
@@ -1329,10 +1273,7 @@ mod tests {
         let off = "Holding the right Shift key for eight seconds turns SlowKeys off.";
         assert_eq!(set(true, false, true), (true, format!("{slow}\n{off}")));
         assert_eq!(set(false, true, true), (true, bounce.to_string()));
-        assert_eq!(
-            set(true, true, true),
-            (true, format!("{slow}\n{bounce}\n{off}"))
-        );
+        assert_eq!(set(true, true, true), (true, format!("{slow}\n{bounce}\n{off}")));
         assert_eq!(
             set(true, true, false),
             (true, format!("{slow}\n{bounce}")),
@@ -1350,10 +1291,7 @@ mod tests {
             shortcuts: false,
             ..Default::default()
         });
-        assert_eq!(
-            delay_tip(&aids),
-            "SlowKeys: keys must be held down for 0.2 seconds"
-        );
+        assert_eq!(delay_tip(&aids), "SlowKeys: keys must be held down for 0.2 seconds");
     }
 
     #[test]
@@ -1368,19 +1306,13 @@ mod tests {
             delay_settings_argv(&aids)
         };
         assert_eq!(focus(true, true), Aid::SlowKeys.settings_argv());
-        assert_eq!(
-            focus(false, true)[2..],
-            ["text-and-keys", "--focus", "bounce_keys"]
-        );
+        assert_eq!(focus(false, true)[2..], ["text-and-keys", "--focus", "bounce_keys"]);
     }
 
     #[test]
     fn shortcuts_off_keeps_both_quiet() {
         let mut f = KeyFilter::default();
-        f.configure(&AccessibilityConfig {
-            shortcuts: false,
-            ..Default::default()
-        });
+        f.configure(&AccessibilityConfig { shortcuts: false, ..Default::default() });
         assert!((0..5).all(|i| tap(&mut f, LSHIFT, i * 100).is_none()));
         f.key(key(RSHIFT, true), 1000);
         assert_eq!(f.deadline(), None);
@@ -1402,10 +1334,7 @@ mod tests {
         assert_eq!(f.key(key(NUMLOCK, false), 60).0, Verdict::Swallow);
         f.key(key(LSHIFT, false), 70);
         f.key(key(ALT, false), 80);
-        assert_eq!(
-            f.key(key(NUMLOCK, true), 200),
-            (Verdict::Pass, Effects::default())
-        );
+        assert_eq!(f.key(key(NUMLOCK, true), 200), (Verdict::Pass, Effects::default()));
         f.key(key(NUMLOCK, false), 250);
         f.key(key(ALT, true), 300);
         f.key(key(RSHIFT, true), 310);
@@ -1419,10 +1348,7 @@ mod tests {
             f.key(key(c, false), 400);
         }
 
-        f.configure(&AccessibilityConfig {
-            mouse_keys: true,
-            ..Default::default()
-        });
+        f.configure(&AccessibilityConfig { mouse_keys: true, ..Default::default() });
         f.key(key(LSHIFT, true), 1000);
         f.key(key(ALT, true), 1010);
         let fx = f.key(key(NUMLOCK, true), 1020).1;
@@ -1433,14 +1359,8 @@ mod tests {
     #[test]
     fn the_high_contrast_shortcut_asks_while_its_box_is_ticked() {
         let mut f = KeyFilter::default();
-        f.configure(&AccessibilityConfig {
-            shortcuts: false,
-            ..Default::default()
-        });
-        let chord = |pressed| Key {
-            high_contrast: pressed,
-            ..key(H, pressed)
-        };
+        f.configure(&AccessibilityConfig { shortcuts: false, ..Default::default() });
+        let chord = |pressed| Key { high_contrast: pressed, ..key(H, pressed) };
         f.key(key(SUPER, true), 0);
         f.key(key(ALT, true), 10);
         let (v, fx) = f.key(chord(true), 20);
@@ -1450,10 +1370,7 @@ mod tests {
         f.key(key(ALT, false), 70);
         f.key(key(SUPER, false), 80);
 
-        f.configure(&AccessibilityConfig {
-            high_contrast_shortcut: false,
-            ..Default::default()
-        });
+        f.configure(&AccessibilityConfig { high_contrast_shortcut: false, ..Default::default() });
         f.key(key(SUPER, true), 1000);
         f.key(key(ALT, true), 1010);
         let (v, fx) = f.key(chord(true), 1020);
@@ -1468,10 +1385,7 @@ mod tests {
             sticky_two_keys_off: false,
             ..Default::default()
         });
-        let chord = |pressed| Key {
-            high_contrast: pressed,
-            ..key(H, pressed)
-        };
+        let chord = |pressed| Key { high_contrast: pressed, ..key(H, pressed) };
         f.key(key(SUPER, true), 0);
         f.key(key(ALT, true), 10);
         assert_eq!(f.key(chord(true), 20).1.notice, Some(Notice::HighContrast));
@@ -1484,10 +1398,7 @@ mod tests {
         tap(&mut f, ALT, 1100);
         assert_eq!(f.latched(), MOD_LOGO | MOD_ALT);
         let (v, fx) = f.key(chord(true), 1200);
-        assert_eq!(
-            (v, fx.notice),
-            (Verdict::Swallow, Some(Notice::HighContrast))
-        );
+        assert_eq!((v, fx.notice), (Verdict::Swallow, Some(Notice::HighContrast)));
         assert!(fx.mods_changed);
         assert_eq!(f.latched(), 0, "the chord takes the latches");
         f.key(chord(false), 1250);
@@ -1516,10 +1427,7 @@ mod tests {
         f.key(key(ALT, true), 1100);
         f.key(key(LSHIFT, true), 1110);
         let (v, fx) = f.key(key(NUMLOCK, true), 1120);
-        assert_eq!(
-            (v, fx.notice),
-            (Verdict::Swallow, Some(Notice::Prompt(Aid::MouseKeys)))
-        );
+        assert_eq!((v, fx.notice), (Verdict::Swallow, Some(Notice::Prompt(Aid::MouseKeys))));
         assert_eq!(f.latched(), 0, "the chord takes the latch");
         f.key(key(NUMLOCK, false), 1160);
         f.key(key(LSHIFT, false), 1170);
@@ -1535,16 +1443,8 @@ mod tests {
         let (_, index) = h.state.xkb_mask().expect("the seat's mask");
         h.key(42, true);
         h.key(42, false);
-        assert_eq!(
-            h.state.xkb_mask().unwrap().0.latched,
-            1 << index[0],
-            "Shift latched"
-        );
-        assert_eq!(
-            h.layout_heard(&mut c),
-            (1, 1, 1),
-            "de, and the client hears it"
-        );
+        assert_eq!(h.state.xkb_mask().unwrap().0.latched, 1 << index[0], "Shift latched");
+        assert_eq!(h.layout_heard(&mut c), (1, 1, 1), "de, and the client hears it");
     }
 
     const EV_LEFTALT: u32 = 56;
@@ -1582,11 +1482,7 @@ mod tests {
                 press_mouse_keys_shortcut(&mut h, first, second);
                 let case = format!("options {options:?}, key {first} first");
                 let top = h.state.dialogs.views.last();
-                assert_eq!(
-                    top.map(|v| v.dialog.title.as_str()),
-                    Some("MouseKeys"),
-                    "{case}"
-                );
+                assert_eq!(top.map(|v| v.dialog.title.as_str()), Some("MouseKeys"), "{case}");
                 assert_eq!(h.state.active_layout(), 0, "{case}: us stays");
                 assert_eq!(h.state.key_input.layouts.current, 0, "{case}");
                 assert_eq!(h.state.osd.layout(), None, "{case}: no name stays up");
@@ -1598,12 +1494,9 @@ mod tests {
     fn an_alt_shift_tap_after_the_mouse_keys_shortcut_switches_the_layout() {
         let mut h = two_layouts("");
         press_mouse_keys_shortcut(&mut h, EV_LEFTALT, EV_LEFTSHIFT);
-        for (code, down) in [
-            (EV_LEFTALT, true),
-            (EV_LEFTSHIFT, true),
-            (EV_LEFTSHIFT, false),
-            (EV_LEFTALT, false),
-        ] {
+        for (code, down) in
+            [(EV_LEFTALT, true), (EV_LEFTSHIFT, true), (EV_LEFTSHIFT, false), (EV_LEFTALT, false)]
+        {
             h.key(code, down);
         }
         assert_eq!(h.state.active_layout(), 1, "de");
@@ -1614,12 +1507,9 @@ mod tests {
         let mut h = two_layouts("grp:alt_shift_toggle");
         h.state.config.accessibility.sticky_keys = true;
         h.state.aids_configured();
-        for (code, down) in [
-            (EV_LEFTALT, true),
-            (EV_LEFTALT, false),
-            (EV_LEFTSHIFT, true),
-            (EV_LEFTSHIFT, false),
-        ] {
+        for (code, down) in
+            [(EV_LEFTALT, true), (EV_LEFTALT, false), (EV_LEFTSHIFT, true), (EV_LEFTSHIFT, false)]
+        {
             h.key(code, down);
         }
         let f = &h.state.key_input.aids.filter;
@@ -1631,10 +1521,7 @@ mod tests {
     fn every_aid_says_it_is_on_or_off_and_how_to_switch_it_back() {
         for (aid, keys) in [
             (Aid::StickyKeys, "Pressing Shift five times"),
-            (
-                Aid::SlowKeys,
-                "Holding the right Shift key for eight seconds",
-            ),
+            (Aid::SlowKeys, "Holding the right Shift key for eight seconds"),
             (Aid::MouseKeys, "Left Alt+left Shift+Num Lock"),
         ] {
             let (summary, body) = switched_notice(aid, true, false, true, true);
@@ -1682,12 +1569,7 @@ mod tests {
             h.key(EV_LEFTSHIFT, true);
             h.key(EV_LEFTSHIFT, false);
         }
-        let top = h
-            .state
-            .dialogs
-            .views
-            .last()
-            .expect("the StickyKeys question");
+        let top = h.state.dialogs.views.last().expect("the StickyKeys question");
         assert_eq!(top.dialog.title, "StickyKeys");
         h
     }
@@ -1774,10 +1656,7 @@ mod tests {
         h.run_for(200);
         assert!(heard(&mut h, &mut c).is_empty(), "nothing typed while away");
         h.key(EV_A, false);
-        assert!(
-            heard(&mut h, &mut c).is_empty(),
-            "the late release reaches no one"
-        );
+        assert!(heard(&mut h, &mut c).is_empty(), "the late release reaches no one");
     }
 
     #[test]
@@ -1813,13 +1692,7 @@ mod tests {
     fn the_notice_click_opens_settings_on_the_aids_own_check_box() {
         assert_eq!(
             Aid::SlowKeys.settings_argv(),
-            [
-                "reprise-settings",
-                "--page",
-                "text-and-keys",
-                "--focus",
-                "slow_keys"
-            ]
+            ["reprise-settings", "--page", "text-and-keys", "--focus", "slow_keys"]
         );
         assert_eq!(Aid::StickyKeys.settings_argv()[4], "sticky_keys");
         assert_eq!(

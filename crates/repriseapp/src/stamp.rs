@@ -38,14 +38,8 @@ impl Stamp {
     /// before the file written as them has its name: a change after it then leaves other times, and
     /// [`Stamp::holds`] compares the bytes.
     pub fn holding(self, bytes: &[u8]) -> Stamp {
-        let held = Held {
-            len: bytes.len() as u64,
-            hash: hash(bytes),
-        };
-        Stamp {
-            bytes: Some(held),
-            ..self
-        }
+        let held = Held { len: bytes.len() as u64, hash: hash(bytes) };
+        Stamp { bytes: Some(held), ..self }
     }
 
     /// Whether the file at `path`, there as `now`, is still the one stamped. A share numbers its files
@@ -71,12 +65,7 @@ impl From<Seen> for Stamp {
 impl Seen {
     pub fn of(m: &std::fs::Metadata) -> Seen {
         use std::os::unix::fs::MetadataExt;
-        Seen {
-            mtime: m.mtime(),
-            mtime_nsec: m.mtime_nsec(),
-            len: m.len(),
-            ino: m.ino(),
-        }
+        Seen { mtime: m.mtime(), mtime_nsec: m.mtime_nsec(), len: m.len(), ino: m.ino() }
     }
 
     /// The file at `path` now, None when it was removed. A server that does not answer, which on some
@@ -119,8 +108,7 @@ mod tests {
     fn rewrite(path: &Path, bytes: &[u8], secs: u64) {
         std::fs::write(path, bytes).unwrap();
         let f = std::fs::File::options().write(true).open(path).unwrap();
-        f.set_modified(SystemTime::UNIX_EPOCH + Duration::from_secs(secs))
-            .unwrap();
+        f.set_modified(SystemTime::UNIX_EPOCH + Duration::from_secs(secs)).unwrap();
     }
 
     #[test]
@@ -135,10 +123,7 @@ mod tests {
         let before = Stamp::of(&path).unwrap();
         rewrite(&path, b"his!", 2);
         assert!(!holds(before.holding(b"hers"), &path));
-        assert!(
-            holds(before.holding(b"his!"), &path),
-            "read after his write"
-        );
+        assert!(holds(before.holding(b"his!"), &path), "read after his write");
     }
 
     #[test]
@@ -150,10 +135,7 @@ mod tests {
         assert_eq!(now.len, 0);
         let stamp = Stamp::from(now).holding(&bytes);
         assert!(stamp.holds(path, now));
-        let later = Seen {
-            mtime: now.mtime + 1,
-            ..now
-        };
+        let later = Seen { mtime: now.mtime + 1, ..now };
         assert!(stamp.holds(path, later), "the same bytes at another time");
         assert!(!Stamp::from(now).holding(b"other").holds(path, later));
     }

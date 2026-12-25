@@ -162,10 +162,7 @@ impl EmojiFont {
         let db = crate::text::system_fonts(&wanted);
         let lib = Library::init().ok()?;
         FAMILIES.iter().find_map(|family| {
-            let id = db.query(&Query {
-                families: &[Family::Name(family)],
-                ..Query::default()
-            })?;
+            let id = db.query(&Query { families: &[Family::Name(family)], ..Query::default() })?;
             // A query names a fallback when the family is missing; take only the family asked for.
             let face = db.face(id)?;
             if !face.families.iter().any(|(n, _)| n == family) {
@@ -239,9 +236,7 @@ impl EmojiFont {
     /// A bitmap font's nearest strike at or above `side`, else its largest.
     fn raster(&self, gid: u32, side: u32, ink: Color) -> Option<Canvas> {
         self.size_for(side)?;
-        self.face
-            .load_glyph(gid, LoadFlag::COLOR | LoadFlag::RENDER)
-            .ok()?;
+        self.face.load_glyph(gid, LoadFlag::COLOR | LoadFlag::RENDER).ok()?;
         bitmap_canvas(&self.face.glyph().bitmap(), ink)
     }
 
@@ -294,9 +289,7 @@ impl EmojiFont {
     pub(crate) fn text_glyph(&self, gid: u32, ppem: u32, max_h: u32) -> Option<TextGlyph> {
         use freetype::bitmap::PixelMode;
         let source = self.size_for(ppem)?;
-        self.face
-            .load_glyph(gid, LoadFlag::COLOR | LoadFlag::RENDER)
-            .ok()?;
+        self.face.load_glyph(gid, LoadFlag::COLOR | LoadFlag::RENDER).ok()?;
         let slot = self.face.glyph();
         let bm = slot.bitmap();
         if !matches!(bm.pixel_mode(), Ok(PixelMode::Bgra)) {
@@ -305,10 +298,7 @@ impl EmojiFont {
         let img = bitmap_canvas(&bm, Color::rgb(0, 0, 0))?;
         let k = (f64::from(ppem) / f64::from(source)).min(f64::from(max_h) / f64::from(img.height));
         let at = |v: f64| (v * k).round() as i32;
-        let (w, h) = (
-            at(f64::from(img.width)).max(1),
-            at(f64::from(img.height)).max(1),
-        );
+        let (w, h) = (at(f64::from(img.width)).max(1), at(f64::from(img.height)).max(1));
         Some(TextGlyph {
             pixels: img.resample_box(w as u32, h as u32),
             left: at(f64::from(slot.bitmap_left())),
@@ -334,11 +324,7 @@ fn bitmap_canvas(bm: &freetype::Bitmap, ink: Color) -> Option<Canvas> {
     }
     let buf = bm.buffer();
     let row = |y: usize| {
-        if pitch >= 0 {
-            y * pitch as usize
-        } else {
-            (h - 1 - y) * (-pitch) as usize
-        }
+        if pitch >= 0 { y * pitch as usize } else { (h - 1 - y) * (-pitch) as usize }
     };
     let mode = bm.pixel_mode().ok()?;
     let mut px = vec![0u32; w * h];
@@ -351,14 +337,9 @@ fn bitmap_canvas(bm: &freetype::Bitmap, ink: Color) -> Option<Canvas> {
                     u32::from_le_bytes([p[0], p[1], p[2], p[3]])
                 }
                 PixelMode::Gray => ink_at(ink, buf[r + x]),
-                PixelMode::Mono => ink_at(
-                    ink,
-                    if buf[r + x / 8] & (0x80 >> (x % 8)) != 0 {
-                        255
-                    } else {
-                        0
-                    },
-                ),
+                PixelMode::Mono => {
+                    ink_at(ink, if buf[r + x / 8] & (0x80 >> (x % 8)) != 0 { 255 } else { 0 })
+                }
                 _ => return None,
             };
         }
@@ -430,10 +411,7 @@ mod tests {
         assert!(continues('#', '\u{FE0F}'));
         assert!(!continues('a', '\u{FE0F}'), "not an emoji");
         assert!(!continues('😀', 'b'));
-        assert!(
-            !continues('😀', '🇺'),
-            "a flag's letter follows only a letter"
-        );
+        assert!(!continues('😀', '🇺'), "a flag's letter follows only a letter");
     }
 
     #[test]

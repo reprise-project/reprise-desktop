@@ -205,12 +205,7 @@ pub fn form(dests: Option<&Dests>, at: usize, pages: u32) -> Form {
         ),
         Item::button(
             PRINT,
-            Rect::new(
-                CLIENT.0 - PAD - 2 * BUTTON_W - 6,
-                BUTTONS_Y,
-                BUTTON_W,
-                BUTTON_H,
-            ),
+            Rect::new(CLIENT.0 - PAD - 2 * BUTTON_W - 6, BUTTONS_Y, BUTTON_W, BUTTON_H),
             &tr!("printdlg-print"),
             live,
             true,
@@ -291,11 +286,7 @@ pub fn read(f: &Form, pages: u32) -> Result<Choice, Refusal> {
     if range.of(pages).len() > MAX_PAGES as usize {
         return Err(Refusal::TooMany);
     }
-    Ok(Choice {
-        dest: f.combo_selected(PRINTER).unwrap_or(0),
-        copies,
-        range,
-    })
+    Ok(Choice { dest: f.combo_selected(PRINTER).unwrap_or(0), copies, range })
 }
 
 pub fn refused(f: &mut Form) {

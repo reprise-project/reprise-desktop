@@ -21,11 +21,7 @@ impl Helper {
 
     fn status(&self, key: &str) -> String {
         let s = std::fs::read_to_string(format!("/proc/{}/status", self.child.id())).unwrap();
-        (s.lines())
-            .find_map(|l| l.strip_prefix(key)?.strip_prefix(':'))
-            .unwrap()
-            .trim()
-            .to_string()
+        (s.lines()).find_map(|l| l.strip_prefix(key)?.strip_prefix(':')).unwrap().trim().to_string()
     }
 }
 
@@ -39,11 +35,7 @@ fn helper_after(first: &str, args: &[&str]) -> Option<Helper> {
     let mut child = in_namespace(first, args, Stdio::piped()).ok()?;
     let input = child.stdin.take()?;
     let output = greeted(&mut child)?;
-    Some(Helper {
-        child,
-        input,
-        output,
-    })
+    Some(Helper { child, input, output })
 }
 
 /// cargo's run-time value, else beside the test binary's `deps`: the compile-time path of a test
@@ -105,10 +97,7 @@ fn inspecting_keeps_only_cap_sys_ptrace_and_reads_facts_under_its_filter() {
     assert_eq!(h.status("NoNewPrivs"), "1");
     assert_eq!(h.status("Seccomp"), "2", "a filter is installed");
     let pid = h.child.id();
-    let reply = h.ask(Request::Facts {
-        pid,
-        fields: Fields::ALL,
-    });
+    let reply = h.ask(Request::Facts { pid, fields: Fields::ALL });
     let FactsReply::Found(f) = FactsReply::decode(&reply).unwrap() else {
         panic!("the helper is running");
     };
@@ -117,16 +106,10 @@ fn inspecting_keeps_only_cap_sys_ptrace_and_reads_facts_under_its_filter() {
     assert!(exe.path.ends_with(b"/reprise-taskmgr-helper"), "{exe:?}");
     let file = std::fs::metadata(bin_path()).unwrap();
     use std::os::unix::fs::MetadataExt;
-    assert_eq!(
-        (exe.dev, exe.ino),
-        (file.dev(), file.ino()),
-        "the program file's own"
-    );
+    assert_eq!((exe.dev, exe.ino), (file.dev(), file.ino()), "the program file's own");
     let held = [format!("/proc/{pid}"), format!("/proc/{pid}/fd")].map(String::into_bytes);
-    let fds: Vec<u32> = (f.files.unwrap().iter())
-        .filter(|o| !held.contains(&o.target))
-        .map(|o| o.fd)
-        .collect();
+    let fds: Vec<u32> =
+        (f.files.unwrap().iter()).filter(|o| !held.contains(&o.target)).map(|o| o.fd).collect();
     assert_eq!(
         fds,
         [0, 1, 2],
@@ -136,11 +119,7 @@ fn inspecting_keeps_only_cap_sys_ptrace_and_reads_facts_under_its_filter() {
     assert!(proto::decode_sockets(&sockets).is_ok());
     h.input.write_all(b"\x01garbage on stdin").unwrap();
     let status = h.child.wait().unwrap();
-    assert_eq!(
-        status.code(),
-        Some(2),
-        "exits on garbage rather than dying of seccomp: {status}"
-    );
+    assert_eq!(status.code(), Some(2), "exits on garbage rather than dying of seccomp: {status}");
 }
 
 #[test]
@@ -158,16 +137,10 @@ fn inspecting_reads_another_processs_facts() {
     while !std::fs::read_link(format!("/proc/{sleeper}/exe"))
         .is_ok_and(|exe| exe.as_os_str().as_encoded_bytes().ends_with(b"/sleep"))
     {
-        assert!(
-            std::time::Instant::now() < deadline,
-            "the sleeper runs sleep"
-        );
+        assert!(std::time::Instant::now() < deadline, "the sleeper runs sleep");
         std::thread::sleep(std::time::Duration::from_millis(10));
     }
-    let reply = h.ask(Request::Facts {
-        pid: sleeper,
-        fields: Fields::IO.with(Fields::EXE),
-    });
+    let reply = h.ask(Request::Facts { pid: sleeper, fields: Fields::IO.with(Fields::EXE) });
     // SAFETY: kill takes a pid and a signal, no pointers.
     unsafe { libc::kill(sleeper as libc::pid_t, libc::SIGKILL) };
     let FactsReply::Found(f) = FactsReply::decode(&reply).unwrap() else {
@@ -182,9 +155,7 @@ fn the_helper_exits_once_its_stdin_ends() {
     let Some(h) = helper(&["--inspect"]) else {
         return;
     };
-    let Helper {
-        mut child, input, ..
-    } = h;
+    let Helper { mut child, input, .. } = h;
     drop(input);
     assert_eq!(child.wait().unwrap().code(), Some(0));
 }
@@ -211,13 +182,9 @@ fn end_process(
     targets: &[(u32, u64)],
     input: Stdio,
 ) -> Option<(Vec<Ended>, Option<i32>)> {
-    let list = targets
-        .iter()
-        .flat_map(|(p, s)| [p.to_string(), s.to_string()]);
-    let args: Vec<String> = ["--end-process".into(), signal.into()]
-        .into_iter()
-        .chain(list)
-        .collect();
+    let list = targets.iter().flat_map(|(p, s)| [p.to_string(), s.to_string()]);
+    let args: Vec<String> =
+        ["--end-process".into(), signal.into()].into_iter().chain(list).collect();
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
     let mut child = in_namespace("", &args, input).unwrap();
     let mut output = greeted(&mut child)?;
@@ -251,18 +218,11 @@ fn end_process_signals_the_processes_its_command_line_lists_and_reads_nothing() 
         return;
     };
     // The exit code says the helper read back CAP_KILL alone, no new privileges and its filter.
-    assert_eq!(
-        replies,
-        (vec![Ended::Gone], Some(0)),
-        "a later start is left alone"
-    );
+    assert_eq!(replies, (vec![Ended::Gone], Some(0)), "a later start is left alone");
     assert!(second.try_wait().unwrap().is_none());
 
     let (unread, mut writer) = std::io::pipe().unwrap();
-    let facts = Request::Facts {
-        pid: a.0,
-        fields: Fields::IO,
-    };
+    let facts = Request::Facts { pid: a.0, fields: Fields::IO };
     writer.write_all(&facts.encode()).unwrap();
     let gone = (2_000_000_000, 5);
     let input = Stdio::from(unread.try_clone().unwrap());
@@ -278,26 +238,17 @@ fn end_process_signals_the_processes_its_command_line_lists_and_reads_nothing() 
     drop(writer);
     let mut left = Vec::new();
     (&unread).read_to_end(&mut left).unwrap();
-    assert_eq!(
-        left,
-        facts.encode(),
-        "the request on its stdin is still there"
-    );
+    assert_eq!(left, facts.encode(), "the request on its stdin is still there");
 }
 
 #[test]
 fn end_process_with_a_command_line_out_of_place_ends_nothing() {
     let (mut child, (pid, start)) = sleeper();
     let (pid, start) = (pid.to_string(), start.to_string());
-    let seventeen: Vec<String> = (0..17)
-        .flat_map(|i| [(3_000_000 + i).to_string(), "5".into()])
-        .collect();
+    let seventeen: Vec<String> =
+        (0..17).flat_map(|i| [(3_000_000 + i).to_string(), "5".into()]).collect();
     let seventeen: Vec<&str> = seventeen.iter().map(String::as_str).collect();
-    let over_cap = [
-        &["--end-process", "TERM", &pid, &start][..],
-        &seventeen[2..],
-    ]
-    .concat();
+    let over_cap = [&["--end-process", "TERM", &pid, &start][..], &seventeen[2..]].concat();
     for args in [
         &["--end-process"][..],
         &["--end-process", "TERM"],
@@ -310,18 +261,11 @@ fn end_process_with_a_command_line_out_of_place_ends_nothing() {
         &["--end-process", "TERM", &pid, &start, "x", "5"],
         &over_cap,
     ] {
-        let out = Command::new(bin_path())
-            .args(args)
-            .stdin(Stdio::null())
-            .output()
-            .unwrap();
+        let out = Command::new(bin_path()).args(args).stdin(Stdio::null()).output().unwrap();
         assert_eq!(out.status.code(), Some(2), "{args:?}");
         assert!(out.stdout.is_empty(), "{args:?}: no greeting");
     }
-    assert!(
-        child.try_wait().unwrap().is_none(),
-        "a list refused whole ends none of it"
-    );
+    assert!(child.try_wait().unwrap().is_none(), "a list refused whole ends none of it");
     let _ = child.kill();
     let _ = child.wait();
 }
@@ -336,10 +280,7 @@ fn the_fence_reads_beneath_proc_and_opens_nothing_outside_it() {
     // Landlock and no_new_privs bind the calling thread only, so the test fences a thread of
     // its own.
     std::thread::spawn(|| {
-        let outside = format!(
-            "{}/Cargo.toml",
-            std::env::var("CARGO_MANIFEST_DIR").unwrap()
-        );
+        let outside = format!("{}/Cargo.toml", std::env::var("CARGO_MANIFEST_DIR").unwrap());
         assert!(std::fs::File::open(&outside).is_ok());
         repriseconfine::no_new_privs().unwrap();
         fence::to(std::path::Path::new("/proc")).unwrap();
@@ -349,9 +290,7 @@ fn the_fence_reads_beneath_proc_and_opens_nothing_outside_it() {
             let e = std::fs::File::open(&path).unwrap_err();
             assert_eq!(e.raw_os_error(), Some(libc::EACCES), "{path}");
         }
-        let write = std::fs::OpenOptions::new()
-            .write(true)
-            .open("/proc/self/comm");
+        let write = std::fs::OpenOptions::new().write(true).open("/proc/self/comm");
         assert_eq!(write.unwrap_err().raw_os_error(), Some(libc::EACCES));
     })
     .join()
@@ -369,15 +308,9 @@ fn clock_call_under_the_filter(clock: libc::clockid_t) -> std::process::ExitStat
     let pid = unsafe { libc::fork() };
     assert!(pid >= 0, "fork: {}", std::io::Error::last_os_error());
     if pid == 0 {
-        let mut ts = libc::timespec {
-            tv_sec: 0,
-            tv_nsec: 0,
-        };
+        let mut ts = libc::timespec { tv_sec: 0, tv_nsec: 0 };
         // A 1-byte core limit skips the core dump handler on SIGSYS; a limit of 0 still runs it.
-        let core = libc::rlimit {
-            rlim_cur: 1,
-            rlim_max: 1,
-        };
+        let core = libc::rlimit { rlim_cur: 1, rlim_max: 1 };
         // SAFETY: setrlimit reads one rlimit from `core`.
         unsafe { libc::setrlimit(libc::RLIMIT_CORE, &raw const core) };
         let confined =

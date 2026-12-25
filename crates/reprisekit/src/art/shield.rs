@@ -59,11 +59,7 @@ pub fn draw(enabled: bool, d: i32) -> Canvas {
         let left = x + 0.5 < SPLIT.0 * k;
         let top = y + 0.5 < SPLIT.1 * k;
         let quarter = if left == top { dark } else { light };
-        let px = shape::mix(
-            premul(outline, 255),
-            premul(quarter, 255),
-            polygon(x, y, &face),
-        );
+        let px = shape::mix(premul(outline, 255), premul(quarter, 255), polygon(x, y, &face));
         shape::scale(px, cover)
     })
 }

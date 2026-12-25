@@ -42,8 +42,7 @@ pub fn limited<R: std::io::BufRead + std::io::Seek>(
     }
     let (mut ico, mut file) = (reader.into_inner(), Vec::new());
     ico.rewind()?;
-    ico.take(max_alloc.unwrap_or(u64::MAX))
-        .read_to_end(&mut file)?;
+    ico.take(max_alloc.unwrap_or(u64::MAX)).read_to_end(&mut file)?;
     let picture = std::io::Cursor::new(reprisefs::ico::picture(&file));
     let reader = image::ImageReader::new(picture).with_guessed_format()?;
     upright(reader, max_side, max_alloc)
@@ -97,10 +96,7 @@ const BUILTIN_SIZE: (u32, u32) = (1920, 1080);
 /// `b` drawn at the cut's size, or `BUILTIN_SIZE` without one (for callers not tied to an output).
 fn draw_builtin(b: Builtin, cut: Option<Cut>) -> Loaded {
     let (w, h) = cut.map_or(BUILTIN_SIZE, |c| (c.w.max(1), c.h.max(1)));
-    Loaded {
-        image: draw(b, w, h),
-        cut,
-    }
+    Loaded { image: draw(b, w, h), cut }
 }
 
 pub fn draw(b: Builtin, w: u32, h: u32) -> Canvas {
@@ -128,8 +124,7 @@ impl Drawn {
     /// Outputs now show `sizes`: other pictures are dropped; sizes neither drawn nor
     /// being drawn are returned once each and counted as being drawn.
     pub fn want(&mut self, sizes: &[(u32, u32)]) -> Vec<(u32, u32)> {
-        self.pictures
-            .retain(|p| sizes.contains(&(p.width, p.height)));
+        self.pictures.retain(|p| sizes.contains(&(p.width, p.height)));
         self.drawing.retain(|s| sizes.contains(s));
         self.released.retain(|s| sizes.contains(s));
         let mut new = Vec::new();
@@ -339,11 +334,7 @@ impl Decoded {
         Some(Decoded {
             w: img.width(),
             h: img.height(),
-            full: if quarter_turned(o) {
-                (fh, fw)
-            } else {
-                (fw, fh)
-            },
+            full: if quarter_turned(o) { (fh, fw) } else { (fw, fh) },
             n: self.n,
             bytes: img.into_bytes(),
         })
@@ -386,10 +377,7 @@ pub struct Wanted<'a> {
 }
 
 impl Wanted<'static> {
-    pub const WHOLE: Wanted<'static> = Wanted {
-        deadline: DECODE_DEADLINE,
-        stop: &never,
-    };
+    pub const WHOLE: Wanted<'static> = Wanted { deadline: DECODE_DEADLINE, stop: &never };
 }
 
 fn never() -> bool {
@@ -408,10 +396,7 @@ struct Helper {
 const HELPER_HEAD: u64 = 64 << 10;
 
 impl Helper {
-    const INSTALLED: Helper = Helper {
-        program: None,
-        budget: MAX_BYTES,
-    };
+    const INSTALLED: Helper = Helper { program: None, budget: MAX_BYTES };
 
     fn decoded(&self, path: &Path, format: Format, wanted: Wanted) -> Result<Decoded, NoPicture> {
         let name = match format {
@@ -425,12 +410,7 @@ impl Helper {
                 true => log::Level::Debug,
                 false => log::Level::Warn,
             };
-            log::log!(
-                level,
-                "wallpaper {}: {name} not decoded: {}",
-                path.display(),
-                no.why()
-            );
+            log::log!(level, "wallpaper {}: {name} not decoded: {}", path.display(), no.why());
         })
     }
 
@@ -443,10 +423,7 @@ impl Helper {
             return Err(NoPicture::TooLarge(why));
         }
         let mut head = Vec::new();
-        (&mut file)
-            .take(HELPER_HEAD)
-            .read_to_end(&mut head)
-            .map_err(unread)?;
+        (&mut file).take(HELPER_HEAD).read_to_end(&mut head).map_err(unread)?;
         if let Some((w, h)) = reprisefs::imagesize::dimensions(&head) {
             self.fits(w, h)?;
         }
@@ -454,24 +431,14 @@ impl Helper {
             Some(p) => p.clone(),
             None => repriseconfine::helper::find(PROGRAM).map_err(NoPicture::Broken)?,
         };
-        let limits = Limits {
-            file: self.budget,
-            pixels: self.budget,
-            deadline: wanted.deadline,
-        };
+        let limits = Limits { file: self.budget, pixels: self.budget, deadline: wanted.deadline };
         let request = Request { format, len };
         let input = head.as_slice().chain(file);
         let kill_after = wanted.deadline + SLACK;
         let p = client::decode(&program, request, input, limits, kill_after, wanted.stop)?;
         let (w, h) = (p.width, p.height);
         self.fits(w, h)?;
-        Ok(Decoded {
-            w,
-            h,
-            full: (w, h),
-            n: 4,
-            bytes: p.into_rgba(),
-        })
+        Ok(Decoded { w, h, full: (w, h), n: 4, bytes: p.into_rgba() })
     }
 
     fn fits(&self, w: u32, h: u32) -> Result<(), NoPicture> {
@@ -505,13 +472,7 @@ fn image_decoded(path: &Path) -> Option<Decoded> {
         image::DynamicImage::ImageRgba8(b) => (4, b.into_raw()),
         other => (4, other.to_rgba8().into_raw()),
     };
-    Some(Decoded {
-        w,
-        h,
-        full: (w, h),
-        n,
-        bytes,
-    })
+    Some(Decoded { w, h, full: (w, h), n, bytes })
 }
 
 /// Decodes at the smallest DCT scale (1/8 to 1) whose both sides reach `cover(full width, full
@@ -546,19 +507,11 @@ fn jpeg_scaled(path: &Path, cover: impl FnOnce(u32, u32) -> (u32, u32)) -> Optio
         .find(|&k| eighths(sw, k) >= cw && eighths(sh, k) >= ch)
         .unwrap_or(8);
     // The decoder takes a scale when either side reaches the request, so ask for both sides at `k`.
-    let (dw, dh) = dec
-        .scale(eighths(sw, k) as u16, eighths(sh, k) as u16)
-        .ok()?;
+    let (dw, dh) = dec.scale(eighths(sw, k) as u16, eighths(sh, k) as u16).ok()?;
     let bytes = dec.decode().ok()?;
     let (w, h) = (dw as u32, dh as u32);
     (bytes.len() == w as usize * h as usize * n)
-        .then_some(Decoded {
-            w,
-            h,
-            full: (sw, sh),
-            n,
-            bytes,
-        })?
+        .then_some(Decoded { w, h, full: (sw, sh), n, bytes })?
         .oriented(orientation)
 }
 
@@ -585,10 +538,7 @@ fn reduce(sw: u32, sh: u32, px: impl Fn(u32, u32) -> u32, cut: Option<Cut>) -> L
     };
     let ((ox, kw, tw), (oy, kh, th)) = match even {
         Some((ew, eh)) => ((0, sw, ew), (0, sh, eh)),
-        None => (
-            dim(sw, cut.map_or(0, |c| c.w)),
-            dim(sh, cut.map_or(0, |c| c.h)),
-        ),
+        None => (dim(sw, cut.map_or(0, |c| c.w)), dim(sh, cut.map_or(0, |c| c.h))),
     };
     let image = if (kw, kh) == (tw, th) {
         let mut c = Canvas::new(tw, th);
@@ -617,11 +567,7 @@ mod tests {
             for &b in bytes {
                 c ^= b as u32;
                 for _ in 0..8 {
-                    c = if c & 1 != 0 {
-                        0xEDB8_8320 ^ (c >> 1)
-                    } else {
-                        c >> 1
-                    };
+                    c = if c & 1 != 0 { 0xEDB8_8320 ^ (c >> 1) } else { c >> 1 };
                 }
             }
             !c
@@ -651,12 +597,7 @@ mod tests {
     }
 
     fn cut_of(src: &Canvas, cut: Cut) -> Loaded {
-        reduce(
-            src.width,
-            src.height,
-            |x, y| src.get(x as i32, y as i32),
-            Some(cut),
-        )
+        reduce(src.width, src.height, |x, y| src.get(x as i32, y as i32), Some(cut))
     }
 
     #[test]
@@ -664,14 +605,7 @@ mod tests {
         let bg = Color::rgb(0, 0, 255);
         let src = numbered();
         for position in [Position::Center, Position::Tile] {
-            let reduced = cut_of(
-                &src,
-                Cut {
-                    position,
-                    w: 4,
-                    h: 3,
-                },
-            );
+            let reduced = cut_of(&src, Cut { position, w: 4, h: 3 });
             assert!(reduced.image.width < 11 && reduced.image.height < 9);
             assert!(reduced.cut.is_some());
             for (w, h, scale) in [(4, 3, 1), (8, 6, 2), (3, 2, 1)] {
@@ -683,14 +617,7 @@ mod tests {
                 );
             }
         }
-        let stretched = cut_of(
-            &src,
-            Cut {
-                position: Position::Stretch,
-                w: 4,
-                h: 3,
-            },
-        );
+        let stretched = cut_of(&src, Cut { position: Position::Stretch, w: 4, h: 3 });
         assert_eq!((stretched.image.width, stretched.image.height), (4, 3));
     }
 
@@ -698,11 +625,7 @@ mod tests {
     fn fill_and_fit_cuts_keep_the_whole_picture_scaled_evenly_to_cover() {
         let src = numbered();
         for position in [Position::Fill, Position::Fit] {
-            let cut = Cut {
-                position,
-                w: 4,
-                h: 2,
-            };
+            let cut = Cut { position, w: 4, h: 2 };
             let reduced = cut_of(&src, cut);
             assert_eq!(
                 (reduced.image.width, reduced.image.height),
@@ -711,10 +634,7 @@ mod tests {
             );
             assert_eq!(reduced.cut, Some(cut));
             let whole = cut_of(&src, Cut { w: 20, ..cut });
-            assert_eq!(
-                whole.image.pixels, src.pixels,
-                "{position:?}: nothing to drop"
-            );
+            assert_eq!(whole.image.pixels, src.pixels, "{position:?}: nothing to drop");
             assert_eq!(whole.cut, None);
         }
     }
@@ -722,29 +642,12 @@ mod tests {
     #[test]
     fn a_picture_within_the_cut_is_kept_whole() {
         let src = numbered();
-        let kept = cut_of(
-            &src,
-            Cut {
-                position: Position::Center,
-                w: 20,
-                h: 9,
-            },
-        );
+        let kept = cut_of(&src, Cut { position: Position::Center, w: 20, h: 9 });
         assert_eq!(kept.image.pixels, src.pixels);
         assert_eq!(kept.cut, None, "a whole picture covers every cut");
-        let want = Cut {
-            position: Position::Tile,
-            w: 99,
-            h: 99,
-        };
+        let want = Cut { position: Position::Tile, w: 99, h: 99 };
         assert!(Cut::covers(None, want));
-        assert!(!Cut::covers(
-            Some(Cut {
-                position: Position::Center,
-                ..want
-            }),
-            want
-        ));
+        assert!(!Cut::covers(Some(Cut { position: Position::Center, ..want }), want));
         assert!(!Cut::covers(Some(Cut { w: 98, ..want }), want));
     }
 
@@ -755,11 +658,7 @@ mod tests {
         let path =
             std::env::temp_dir().join(format!("reprise-wallpaper-rgb-{}.png", std::process::id()));
         rgb.save(&path).unwrap();
-        let cut = Cut {
-            position: Position::Tile,
-            w: 4,
-            h: 5,
-        };
+        let cut = Cut { position: Position::Tile, w: 4, h: 5 };
         let loaded = load(&path, Some(cut), Wanted::WHOLE);
         std::fs::remove_file(&path).unwrap();
         let loaded = loaded.unwrap();
@@ -829,10 +728,7 @@ mod tests {
         d.release();
         assert!(d.get(s).is_none(), "its pixels are let go");
         assert!(d.has(s) && d.drew_any(), "the size still counts as drawn");
-        assert!(
-            d.want(&[s]).is_empty(),
-            "a refit does not draw it again by itself"
-        );
+        assert!(d.want(&[s]).is_empty(), "a refit does not draw it again by itself");
         assert!(d.redraw(s), "a fit that needs its pixels draws it again");
         assert!(!d.redraw(s), "once");
         assert!(d.land(Canvas::new(16, 9)));
@@ -859,11 +755,7 @@ mod tests {
         let (eighth, half, whole) = (size(8, 6), size(20, 20), size(100, 100));
         std::fs::remove_file(&path).unwrap();
         assert_eq!(eighth, Some((8, 6, 3)), "fit 8x6: 1/8");
-        assert_eq!(
-            half,
-            Some((32, 24, 3)),
-            "fit 20x15: 1/4 is 16x12, short of it"
-        );
+        assert_eq!(half, Some((32, 24, 3)), "fit 20x15: 1/4 is 16x12, short of it");
         assert_eq!(whole, Some((64, 48, 3)), "fit 100x75: full size");
     }
 
@@ -882,22 +774,10 @@ mod tests {
         let loaded = load(&path, cut(Position::Stretch, 16, 12), Wanted::WHOLE).unwrap();
         std::fs::remove_file(&path).unwrap();
         assert_eq!(quarter, Some((16, 12, (64, 48))), "16x12 from 1/4");
-        assert_eq!(
-            wide,
-            Some((32, 24, (64, 48))),
-            "30 wide needs 1/2 though 6 high fits 1/8"
-        );
+        assert_eq!(wide, Some((32, 24, (64, 48))), "30 wide needs 1/2 though 6 high fits 1/8");
         assert_eq!(centred, Some((64, 48, (64, 48))), "Center shows pixels 1:1");
-        assert_eq!(
-            filled,
-            Some((16, 12, (64, 48))),
-            "covering 16x8 evenly from 1/4"
-        );
-        assert_eq!(
-            fitted,
-            Some((32, 24, (64, 48))),
-            "covering 30x6 evenly from 1/2"
-        );
+        assert_eq!(filled, Some((16, 12, (64, 48))), "covering 16x8 evenly from 1/4");
+        assert_eq!(fitted, Some((32, 24, (64, 48))), "covering 30x6 evenly from 1/2");
         assert_eq!((loaded.image.width, loaded.image.height), (16, 12));
         assert_eq!(
             loaded.cut,
@@ -920,8 +800,7 @@ mod tests {
         let mut bytes = Vec::new();
         let mut enc = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut bytes, 100);
         enc.set_exif_metadata(exif.to_vec()).unwrap();
-        enc.write_image(img.as_raw(), 8, 4, image::ExtendedColorType::Rgb8)
-            .unwrap();
+        enc.write_image(img.as_raw(), 8, 4, image::ExtendedColorType::Rgb8).unwrap();
         let path = std::env::temp_dir().join(format!("reprise-turn-{}-{name}", std::process::id()));
         std::fs::write(&path, bytes).unwrap();
         path
@@ -935,18 +814,11 @@ mod tests {
         std::fs::remove_file(&path).unwrap();
         let mut plain = Vec::new();
         image::RgbImage::new(8, 4)
-            .write_to(
-                &mut std::io::Cursor::new(&mut plain),
-                image::ImageFormat::Jpeg,
-            )
+            .write_to(&mut std::io::Cursor::new(&mut plain), image::ImageFormat::Jpeg)
             .unwrap();
         let decode = |bytes: &[u8], cap| {
-            limited(
-                image::ImageReader::new(std::io::Cursor::new(bytes)),
-                64,
-                Some(cap),
-            )
-            .map(|i| (i.width(), i.height()))
+            limited(image::ImageReader::new(std::io::Cursor::new(bytes)), 64, Some(cap))
+                .map(|i| (i.width(), i.height()))
         };
         assert_eq!(decode(&plain, 150).ok(), Some((8, 4)));
         assert!(
@@ -979,9 +851,7 @@ mod tests {
 
     /// An ICO of a 2x2 32-bit BMP: red, green over blue, white, the blue masked out.
     fn bmp_ico() -> Vec<u8> {
-        let mut out = vec![
-            0, 0, 1, 0, 1, 0, 2, 2, 0, 0, 1, 0, 32, 0, 64, 0, 0, 0, 22, 0, 0, 0,
-        ];
+        let mut out = vec![0, 0, 1, 0, 1, 0, 2, 2, 0, 0, 1, 0, 32, 0, 64, 0, 0, 0, 22, 0, 0, 0];
         // Its header states the height of the picture and the mask together.
         for n in [40u32, 2, 4, 1 | 32 << 16, 0, 0, 0, 0, 0, 0] {
             out.extend(n.to_le_bytes());
@@ -1005,13 +875,7 @@ mod tests {
     #[test]
     fn a_jpeg_shows_upright_by_its_exif_orientation_under_every_position() {
         let path = written_turned("turned.jpg");
-        let cut = |position| {
-            Some(Cut {
-                position,
-                w: 4,
-                h: 8,
-            })
-        };
+        let cut = |position| Some(Cut { position, w: 4, h: 8 });
         let mut shown = Vec::new();
         for position in [Position::Stretch, Position::Fill, Position::Center] {
             let d = decoded_for(&path, cut(position), &Helper::INSTALLED, Wanted::WHOLE).unwrap();
@@ -1031,19 +895,14 @@ mod tests {
 
     #[test]
     fn a_fitted_photo_is_centred_on_black_from_jpeg_and_png() {
-        for (name, format) in [
-            ("fit.jpg", image::ImageFormat::Jpeg),
-            ("fit.png", image::ImageFormat::Png),
-        ] {
+        for (name, format) in
+            [("fit.jpg", image::ImageFormat::Jpeg), ("fit.png", image::ImageFormat::Png)]
+        {
             let path = written(name, format);
             let c = load_fit(&path, 16, 16, Wanted::WHOLE).unwrap();
             std::fs::remove_file(&path).unwrap();
             assert_eq!((c.width, c.height), (16, 16), "{name}");
-            assert_eq!(
-                c.get(8, 1),
-                0xFF00_0000,
-                "{name}: black above the 16x12 picture"
-            );
+            assert_eq!(c.get(8, 1), 0xFF00_0000, "{name}: black above the 16x12 picture");
             assert_eq!(c.get(8, 14), 0xFF00_0000, "{name}: black below");
             let mid = c.get(8, 8);
             assert!(
@@ -1074,10 +933,7 @@ mod tests {
         );
         std::fs::write(&path, script).unwrap();
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
-        Helper {
-            program: Some(path),
-            budget,
-        }
+        Helper { program: Some(path), budget }
     }
 
     /// 2x1: opaque red, then half-transparent blue.
@@ -1099,18 +955,12 @@ mod tests {
             let loaded = load_with(&path, None, &helper, Wanted::WHOLE).expect(name);
             assert_eq!((loaded.image.width, loaded.image.height), (2, 1), "{name}");
             assert_eq!(loaded.image.get(0, 0), 0xFFFF_0000, "{name}: opaque red");
-            assert_eq!(
-                loaded.image.get(1, 0),
-                0x8000_0080,
-                "{name}: blue premultiplied"
-            );
+            assert_eq!(loaded.image.get(1, 0), 0x8000_0080, "{name}: blue premultiplied");
             assert!(ran.exists(), "{name} went to the helper");
             std::fs::remove_file(&ran).unwrap();
         }
         let png = dir.join("a.png");
-        image::RgbImage::from_pixel(3, 2, image::Rgb([0, 255, 0]))
-            .save(&png)
-            .unwrap();
+        image::RgbImage::from_pixel(3, 2, image::Rgb([0, 255, 0])).save(&png).unwrap();
         let loaded = load_with(&png, None, &helper, Wanted::WHOLE).unwrap();
         assert_eq!(loaded.image.get(0, 0), 0xFF00_FF00);
         assert!(!ran.exists(), "a PNG decodes here");
@@ -1138,10 +988,7 @@ mod tests {
             assert_eq!(c.get(0, 0), 0xFFFF_0000, "{name}: opaque red");
             assert!(load_with(&path, None, &shows, Wanted::WHOLE).is_none());
         }
-        let no_decoder = format!(
-            "printf '\\{:03o}'",
-            reprise_decode_protocol::REPLY_NO_DECODER
-        );
+        let no_decoder = format!("printf '\\{:03o}'", reprise_decode_protocol::REPLY_NO_DECODER);
         for (body, want) in [
             (no_decoder.as_str(), Missed::NoHeicDecoder),
             ("printf '\\002cut short'", Missed::Undecoded),
@@ -1158,15 +1005,9 @@ mod tests {
         let dir = folder("failed");
         let path = dir.join("a.jxl");
         std::fs::write(&path, JXL).unwrap();
-        let missing = Helper {
-            program: Some(dir.join("none")),
-            budget: 1 << 20,
-        };
+        let missing = Helper { program: Some(dir.join("none")), budget: 1 << 20 };
         assert!(load_with(&path, None, &missing, Wanted::WHOLE).is_none());
-        let why = missing
-            .picture(&path, Format::Jxl, Wanted::WHOLE)
-            .err()
-            .unwrap();
+        let why = missing.picture(&path, Format::Jxl, Wanted::WHOLE).err().unwrap();
         assert!(why.why().starts_with("cannot start"), "{why:?}");
         for (body, said) in [
             ("printf '\\002cut short'", "cut short"),
@@ -1176,14 +1017,8 @@ mod tests {
             ("printf '\\001'", "past 1048576 bytes of pixels"),
         ] {
             let helper = fake_helper(&dir, body, 1 << 20);
-            assert!(
-                load_with(&path, None, &helper, Wanted::WHOLE).is_none(),
-                "{body}"
-            );
-            let why = helper
-                .picture(&path, Format::Jxl, Wanted::WHOLE)
-                .err()
-                .unwrap();
+            assert!(load_with(&path, None, &helper, Wanted::WHOLE).is_none(), "{body}");
+            let why = helper.picture(&path, Format::Jxl, Wanted::WHOLE).err().unwrap();
             assert!(why.why().contains(said), "{body}: {why:?}");
         }
         std::fs::remove_dir_all(&dir).unwrap();
@@ -1197,15 +1032,9 @@ mod tests {
         let helper = fake_helper(&dir, "exec sleep 30", 1 << 20);
         let start = std::time::Instant::now();
         let stop = || start.elapsed() > Duration::from_millis(200);
-        let wanted = Wanted {
-            deadline: DECODE_DEADLINE,
-            stop: &stop,
-        };
+        let wanted = Wanted { deadline: DECODE_DEADLINE, stop: &stop };
         assert!(load_with(&path, None, &helper, wanted).is_none());
-        assert!(
-            start.elapsed() < Duration::from_secs(5),
-            "stopped well before its 60 s deadline"
-        );
+        assert!(start.elapsed() < Duration::from_secs(5), "stopped well before its 60 s deadline");
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
@@ -1219,10 +1048,7 @@ mod tests {
         ] {
             let path = dir.join(name);
             std::fs::write(&path, bytes).unwrap();
-            assert!(
-                load_with(&path, None, &helper, Wanted::WHOLE).is_none(),
-                "{name}"
-            );
+            assert!(load_with(&path, None, &helper, Wanted::WHOLE).is_none(), "{name}");
             assert!(!dir.join("ran").exists(), "{name} never reaches the helper");
         }
         std::fs::remove_dir_all(&dir).unwrap();
@@ -1236,15 +1062,9 @@ mod tests {
         let huge = dir.join("huge.jxl");
         std::fs::write(&huge, [0xff, 0x0a, 0xfc, 0x70, 0x22, 0x01]).unwrap();
         let helper = fake_helper(&dir, PICTURE_REPLY, u64::MAX);
-        let why = helper
-            .picture(&huge, Format::Jxl, Wanted::WHOLE)
-            .err()
-            .unwrap();
+        let why = helper.picture(&huge, Format::Jxl, Wanted::WHOLE).err().unwrap();
         assert_eq!(why.why(), "20000x20000 passes 16384 a side");
-        assert!(
-            !ran.exists(),
-            "a stated size past the limits is refused unsent"
-        );
+        assert!(!ran.exists(), "a stated size past the limits is refused unsent");
         let small = dir.join("a.jxl");
         std::fs::write(&small, JXL).unwrap();
         let tight = fake_helper(&dir, PICTURE_REPLY, 7);
@@ -1255,16 +1075,10 @@ mod tests {
         assert!(ran.exists());
         std::fs::remove_file(&ran).unwrap();
         let tiny = fake_helper(&dir, PICTURE_REPLY, 3);
-        let why = tiny
-            .picture(&small, Format::Jxl, Wanted::WHOLE)
-            .err()
-            .unwrap();
+        let why = tiny.picture(&small, Format::Jxl, Wanted::WHOLE).err().unwrap();
         assert_eq!(why.why(), "the file passes 3 bytes");
         assert!(!ran.exists(), "a file past the budget is not sent");
-        assert_eq!(
-            Helper::INSTALLED.budget,
-            image::Limits::default().max_alloc.unwrap()
-        );
+        assert_eq!(Helper::INSTALLED.budget, image::Limits::default().max_alloc.unwrap());
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

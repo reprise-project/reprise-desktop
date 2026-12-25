@@ -36,10 +36,8 @@ impl<'a> Pam<'a> {
         let cservice = c_string(service, "service name")?;
         let cuser = c_string(user, "user name")?;
         let appdata = Box::into_raw(Box::new(conv));
-        let pam_conv = Box::new(ffi::pam_conv {
-            conv: Some(converse),
-            appdata_ptr: appdata.cast(),
-        });
+        let pam_conv =
+            Box::new(ffi::pam_conv { conv: Some(converse), appdata_ptr: appdata.cast() });
         let mut handle = std::ptr::null_mut();
         // SAFETY: the strings are NUL-terminated and `pam_conv` and the
         // `Converse` it points at are boxed and live as long as the handle.
@@ -53,12 +51,7 @@ impl<'a> Pam<'a> {
                 text: format!("cannot start PAM service {service} (code {rc})"),
             });
         }
-        Ok(Pam {
-            handle,
-            last: rc,
-            _conv: pam_conv,
-            converse: appdata,
-        })
+        Ok(Pam { handle, last: rc, _conv: pam_conv, converse: appdata })
     }
 
     pub fn set_tty(&mut self, tty: &str) -> Result<(), PamError> {
@@ -71,9 +64,7 @@ impl<'a> Pam<'a> {
     /// `None` clears it.
     pub fn set_item_rhost(&mut self, rhost: Option<&str>) -> Result<(), PamError> {
         let rhost = rhost.map(|r| c_string(r, "remote host")).transpose()?;
-        let item = rhost
-            .as_ref()
-            .map_or(std::ptr::null(), |r| r.as_ptr().cast());
+        let item = rhost.as_ref().map_or(std::ptr::null(), |r| r.as_ptr().cast());
         // SAFETY: the handle is live; libpam copies the string, and a NULL item clears it.
         let rc = unsafe { ffi::pam_set_item(self.handle, ffi::PAM_RHOST, item) };
         self.check(rc)
@@ -165,10 +156,8 @@ impl<'a> Pam<'a> {
             let mut i = 0;
             while !(*list.add(i)).is_null() {
                 let entry = *list.add(i);
-                if let Some((k, v)) = CStr::from_ptr(entry)
-                    .to_str()
-                    .ok()
-                    .and_then(|s| s.split_once('='))
+                if let Some((k, v)) =
+                    CStr::from_ptr(entry).to_str().ok().and_then(|s| s.split_once('='))
                 {
                     env.push((k.to_owned(), v.to_owned()));
                 }
@@ -187,10 +176,7 @@ impl<'a> Pam<'a> {
         }
         // SAFETY: the handle is live; pam_strerror returns a static string.
         let text = unsafe { CStr::from_ptr(ffi::pam_strerror(self.handle, rc)) };
-        Err(PamError {
-            code: rc,
-            text: text.to_string_lossy().into_owned(),
-        })
+        Err(PamError { code: rc, text: text.to_string_lossy().into_owned() })
     }
 }
 

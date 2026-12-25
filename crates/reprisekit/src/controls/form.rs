@@ -66,9 +66,7 @@ pub const BAND_ABOVE: i32 = 10;
 /// over 100%.
 pub fn button_need(text: &crate::text::TextRenderer, label: &str, px: u32, u: TextUnits) -> i32 {
     let (shown, _) = crate::text::split_mnemonic(label);
-    let w = text
-        .ink_width(&shown, false, px)
-        .max(text.measure(&shown, false, px));
+    let w = text.ink_width(&shown, false, px).max(text.measure(&shown, false, px));
     u.design(w) + 2 * crate::controls::fit::BUTTON_PAD
 }
 
@@ -432,13 +430,7 @@ impl Rendered {
             found => {
                 #[cfg(test)]
                 self.renders.set(self.renders.get() + 1);
-                let e = Rendering {
-                    item,
-                    scale: s,
-                    size,
-                    from: from.clone(),
-                    canvases: make(),
-                };
+                let e = Rendering { item, scale: s, size, from: from.clone(), canvases: make() };
                 match found {
                     Some(k) => {
                         entries[k] = e;
@@ -532,11 +524,7 @@ impl Drag {
             Drag::TrackBar(_) => Drag::TrackBar(j),
             Drag::Bar { thumb, .. } => Drag::Bar { item: j, thumb },
             Drag::Edit(_) => Drag::Edit(j),
-            Drag::Memo { thumb, span, .. } => Drag::Memo {
-                item: j,
-                thumb,
-                span,
-            },
+            Drag::Memo { thumb, span, .. } => Drag::Memo { item: j, thumb, span },
             Drag::Arrange(_) => Drag::Arrange(j),
         }
     }
@@ -583,13 +571,12 @@ impl Light {
                     | Control::HotKey(_)
                     | Control::Memo(_),
                 Light::Body
-            ) | (
-                Control::Combo(_),
-                Light::Drop | Light::Field | Light::Bar(_)
-            ) | (
-                Control::ListBox { .. } | Control::Tree(_) | Control::IconList(_),
-                Light::Bar(_)
-            ) | (Control::UpDown(_) | Control::Time(_), Light::Spin(_))
+            ) | (Control::Combo(_), Light::Drop | Light::Field | Light::Bar(_))
+                | (
+                    Control::ListBox { .. } | Control::Tree(_) | Control::IconList(_),
+                    Light::Bar(_)
+                )
+                | (Control::UpDown(_) | Control::Time(_), Light::Spin(_))
                 | (Control::TrackBar(_), Light::Thumb)
         )
     }
@@ -681,9 +668,7 @@ impl Form {
     /// Keeps `p`'s look and text size for `hit`, `access` and the keys. `draw` does this itself; a
     /// host that draws a copy of the form, or reads a form not drawn yet, calls it first.
     pub fn drawn_with(&self, p: &Paint) {
-        self.rendered
-            .controls
-            .set(p.look.controls_at_100().grown(p.text));
+        self.rendered.controls.set(p.look.controls_at_100().grown(p.text));
         self.rendered.text.set(p.text);
         self.rendered.scale.set(p.s);
         self.rendered.styled.set(p.look.lights_pointer());
@@ -698,10 +683,7 @@ impl Form {
     /// A memo keeps its horizontal scroll in the device px of the last draw.
     fn memo_view_1x(&self, memo: &Memo) -> multiedit::View {
         let v = memo.view.get();
-        multiedit::View {
-            left: v.left / self.rendered.scale.get().max(1),
-            ..v
-        }
+        multiedit::View { left: v.left / self.rendered.scale.get().max(1), ..v }
     }
 
     /// The inverse of [`Form::memo_view_1x`]. A horizontal scroll left alone keeps its device px,
@@ -749,12 +731,7 @@ impl Form {
     /// On the surface, at the last draw's text size.
     fn band_at(&self) -> Option<Rect> {
         let r = self.units().rect(self.band?);
-        Some(Rect::new(
-            r.x + self.origin.0,
-            r.y + self.origin.1,
-            r.width,
-            r.height,
-        ))
+        Some(Rect::new(r.x + self.origin.0, r.y + self.origin.1, r.width, r.height))
     }
 
     /// The rect from the form's top to the band's foot, and the band's top row, in device px.
@@ -784,9 +761,7 @@ impl Form {
     /// Whether a separator lies in the band, where the band's rule replaces it.
     fn under_rule(&self, p: &Paint, placed: Rect) -> bool {
         crate::look::widgets::dialog_banded(p)
-            && self
-                .band_at()
-                .is_some_and(|b| (b.y..b.bottom()).contains(&placed.y))
+            && self.band_at().is_some_and(|b| (b.y..b.bottom()).contains(&placed.y))
     }
 }
 

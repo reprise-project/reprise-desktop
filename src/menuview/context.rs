@@ -168,27 +168,18 @@ impl State {
         let close_keys = close_binds()
             .find(|b| b.on_key(keys::MOD_ALT, keys::KEY_F4))
             .or_else(|| close_binds().find(|b| b.key().is_some()))
-            .and_then(|b| {
-                b.key()
-                    .map(|sym| crate::keysheetview::chord_spelling(b.mods, sym))
-            });
+            .and_then(|b| b.key().map(|sym| crate::keysheetview::chord_spelling(b.mods, sym)));
         let mut menu = crate::winmenu::window_menu(state, close_keys.as_deref());
         if from_taskbar && self.has_recent(w) {
             menu = crate::winmenu::with_recent(menu);
         }
         let (items, rows) = menu;
-        let from = if from_taskbar {
-            MenuFrom::Bar
-        } else {
-            MenuFrom::Elsewhere
-        };
+        let from = if from_taskbar { MenuFrom::Bar } else { MenuFrom::Elsewhere };
         self.push_context_menu(at, items, MenuKind::Window { window: w, rows }, from);
     }
 
     pub fn open_window_menu_below(&mut self, w: WindowId, from_taskbar: bool) {
-        let Some(at) = self
-            .win(w)
-            .map(|x| (x.x + x.geom.caption.x, x.y + x.geom.caption.bottom()))
+        let Some(at) = self.win(w).map(|x| (x.x + x.geom.caption.x, x.y + x.geom.caption.bottom()))
         else {
             return;
         };
@@ -276,29 +267,18 @@ impl State {
             self.config.desktop_icons,
             (self.desktop.as_ref()).and_then(|v| {
                 let (id, label) = v.undos.head()?;
-                Some((
-                    id,
-                    label,
-                    !self.desktop_undoing() && v.undos.held().is_none(),
-                ))
+                Some((id, label, !self.desktop_undoing() && v.undos.held().is_none()))
             }),
             self.slideshow_running(),
         );
         self.desktop_menu_at = Some(at);
-        let kind = MenuKind::Desktop {
-            commands,
-            target: None,
-        };
+        let kind = MenuKind::Desktop { commands, target: None };
         self.push_context_menu(at, items, kind, MenuFrom::Elsewhere);
     }
 
     pub fn open_icon_menu(&mut self, index: usize, at: (i32, i32)) {
         self.close_menu();
-        let Some(target) = self
-            .desktop
-            .as_ref()
-            .and_then(|d| d.entries.get(index))
-            .map(|e| e.id())
+        let Some(target) = self.desktop.as_ref().and_then(|d| d.entries.get(index)).map(|e| e.id())
         else {
             return;
         };
@@ -306,10 +286,7 @@ impl State {
             return;
         };
         self.desktop_menu_at = None;
-        let kind = MenuKind::Desktop {
-            commands,
-            target: Some(target),
-        };
+        let kind = MenuKind::Desktop { commands, target: Some(target) };
         self.push_context_menu(at, items, kind, MenuFrom::Elsewhere);
     }
 
@@ -320,16 +297,12 @@ impl State {
         allowed: crate::dragview::Allowed,
     ) {
         self.close_menu();
-        let system = self
-            .drags
-            .pending_drop
-            .as_ref()
-            .is_some_and(|(sources, _)| sources.iter().any(crate::dragview::DragSource::is_system));
+        let system =
+            self.drags.pending_drop.as_ref().is_some_and(|(sources, _)| {
+                sources.iter().any(crate::dragview::DragSource::is_system)
+            });
         let (items, commands) = crate::desktopview::drop_menu(system, default, allowed);
-        let kind = MenuKind::Desktop {
-            commands,
-            target: None,
-        };
+        let kind = MenuKind::Desktop { commands, target: None };
         self.push_context_menu(at, items, kind, MenuFrom::Elsewhere);
     }
 

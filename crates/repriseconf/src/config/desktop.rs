@@ -71,11 +71,8 @@ pub enum PngCompression {
 }
 
 impl PngCompression {
-    pub const ALL: [PngCompression; 3] = [
-        PngCompression::Fast,
-        PngCompression::Default,
-        PngCompression::Best,
-    ];
+    pub const ALL: [PngCompression; 3] =
+        [PngCompression::Fast, PngCompression::Default, PngCompression::Best];
 
     pub fn name(self) -> &'static str {
         match self {
@@ -89,11 +86,9 @@ impl PngCompression {
 impl FromStr for PngCompression {
     type Err = String;
     fn from_str(s: &str) -> Result<Self, String> {
-        (PngCompression::ALL.into_iter())
-            .find(|c| c.name() == s)
-            .ok_or_else(|| {
-                format!("screenshot.png_compression {s:?} is not \"fast\", \"default\" or \"best\"")
-            })
+        (PngCompression::ALL.into_iter()).find(|c| c.name() == s).ok_or_else(|| {
+            format!("screenshot.png_compression {s:?} is not \"fast\", \"default\" or \"best\"")
+        })
     }
 }
 
@@ -202,11 +197,7 @@ pub struct OsdConfig {
 
 impl Default for OsdConfig {
     fn default() -> Self {
-        OsdConfig {
-            caps_lock: true,
-            num_lock: true,
-            layout: true,
-        }
+        OsdConfig { caps_lock: true, num_lock: true, layout: true }
     }
 }
 
@@ -253,10 +244,7 @@ pub const PREVIEW_FPS_MAX: u32 = 60;
 
 impl Default for PreviewsConfig {
     fn default() -> Self {
-        PreviewsConfig {
-            taskbar: true,
-            fps: 10,
-        }
+        PreviewsConfig { taskbar: true, fps: 10 }
     }
 }
 
@@ -308,13 +296,7 @@ pub struct GesturesConfig {
 
 impl Default for GesturesConfig {
     fn default() -> Self {
-        GesturesConfig {
-            enabled: true,
-            fingers: 3,
-            distance: 400,
-            commit_at: 30,
-            flick_speed: 300,
-        }
+        GesturesConfig { enabled: true, fingers: 3, distance: 400, commit_at: 30, flick_speed: 300 }
     }
 }
 
@@ -331,9 +313,7 @@ impl FromStr for SwitcherStyle {
         match s {
             "icons" => Ok(SwitcherStyle::Icons),
             "thumbnails" => Ok(SwitcherStyle::Thumbnails),
-            other => Err(format!(
-                "switcher.style {other:?} is not \"icons\" or \"thumbnails\""
-            )),
+            other => Err(format!("switcher.style {other:?} is not \"icons\" or \"thumbnails\"")),
         }
     }
 }
@@ -352,11 +332,7 @@ impl SwitcherConfig {
     pub fn default_for(interface: Interface) -> SwitcherConfig {
         let glass = interface == Interface::Glass;
         SwitcherConfig {
-            style: if glass {
-                SwitcherStyle::Thumbnails
-            } else {
-                SwitcherStyle::Icons
-            },
+            style: if glass { SwitcherStyle::Thumbnails } else { SwitcherStyle::Icons },
             preview: true,
             desktop: glass,
             peek: glass,
@@ -375,11 +351,7 @@ pub struct SessionConfig {
 
 impl Default for SessionConfig {
     fn default() -> Self {
-        SessionConfig {
-            restore: true,
-            exclude: Vec::new(),
-            end_processes: true,
-        }
+        SessionConfig { restore: true, exclude: Vec::new(), end_processes: true }
     }
 }
 
@@ -426,9 +398,7 @@ pub struct FocusConfig {
 
 impl Default for FocusConfig {
     fn default() -> Self {
-        FocusConfig {
-            prompts: DEFAULT_PROMPTS.iter().map(|s| s.to_string()).collect(),
-        }
+        FocusConfig { prompts: DEFAULT_PROMPTS.iter().map(|s| s.to_string()).collect() }
     }
 }
 
@@ -444,9 +414,7 @@ pub fn prompt_matches(entry: &str, exe: &[u8]) -> bool {
     if entry.is_empty() || entry.contains('/') {
         return false;
     }
-    let dir = exe
-        .strip_suffix(entry.as_bytes())
-        .and_then(|d| d.strip_suffix(b"/"));
+    let dir = exe.strip_suffix(entry.as_bytes()).and_then(|d| d.strip_suffix(b"/"));
     dir.is_some_and(|d| {
         d.starts_with(b"/usr/") && d != b"/usr/local" && !d.starts_with(b"/usr/local/")
     })
@@ -527,10 +495,7 @@ pub struct BluetoothConfig {
 
 impl Default for BluetoothConfig {
     fn default() -> Self {
-        BluetoothConfig {
-            battery_warning: crate::BT_BATTERY_WARNING,
-            receive_files: false,
-        }
+        BluetoothConfig { battery_warning: crate::BT_BATTERY_WARNING, receive_files: false }
     }
 }
 
@@ -567,11 +532,8 @@ pub enum OnConnect {
 }
 
 impl OnConnect {
-    pub const ALL: [OnConnect; 3] = [
-        OnConnect::Playback,
-        OnConnect::PlaybackAndRecording,
-        OnConnect::Keep,
-    ];
+    pub const ALL: [OnConnect; 3] =
+        [OnConnect::Playback, OnConnect::PlaybackAndRecording, OnConnect::Keep];
 
     pub fn key(self) -> &'static str {
         match self {

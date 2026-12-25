@@ -150,9 +150,7 @@ where
     B: zbus::export::serde::Serialize + zbus::DynamicType,
     R: for<'d> zbus::wire::DynamicDeserialize<'d>,
 {
-    call_auth_raw(p, method, body)
-        .await
-        .map_err(|e| auth_failure(e, reprisebus::polkit::dismissed))
+    call_auth_raw(p, method, body).await.map_err(|e| auth_failure(e, reprisebus::polkit::dismissed))
 }
 
 /// [`call_auth`] with the bus's own error, for a caller that tells some apart.
@@ -165,11 +163,7 @@ where
     B: zbus::export::serde::Serialize + zbus::DynamicType,
     R: for<'d> zbus::wire::DynamicDeserialize<'d>,
 {
-    let call = p.call_with_flags(
-        method,
-        zbus::proxy::MethodFlags::ALLOW_INTERACTIVE_AUTH,
-        body,
-    );
+    let call = p.call_with_flags(method, zbus::proxy::MethodFlags::ALLOW_INTERACTIVE_AUTH, body);
     reprisebus::polkit::asking(reprisebus::polkit::PROMPT_TIMEOUT, true, call).await
 }
 

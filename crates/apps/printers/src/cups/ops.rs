@@ -5,14 +5,8 @@ use super::*;
 use repriseapp::print::cups as print;
 
 const TEST_PAGES: [(&str, &str); 2] = [
-    (
-        "/usr/share/cups/data/default-testpage.pdf",
-        "application/pdf",
-    ),
-    (
-        "/usr/share/cups/data/testprint",
-        "application/vnd.cups-banner",
-    ),
+    ("/usr/share/cups/data/default-testpage.pdf", "application/pdf"),
+    ("/usr/share/cups/data/testprint", "application/vnd.cups-banner"),
 ];
 
 pub(super) fn printer_op(c: &Client, op: u16, name: &str) -> Result<()> {
@@ -62,9 +56,7 @@ pub fn cancel_all(c: &Client, name: &str) -> Result<()> {
 }
 
 pub(super) fn cancel_calls(jobs: &[Job]) -> Vec<Call> {
-    jobs.iter()
-        .map(|j| Call::JobCancelPurge(j.id, j.state.done()))
-        .collect()
+    jobs.iter().map(|j| Call::JobCancelPurge(j.id, j.state.done())).collect()
 }
 
 /// Sets the server's default, and the user's own when an lpoptions names one, which would hide it.
@@ -84,9 +76,7 @@ pub(super) fn set_default_in(c: &Client, name: &str, lpoptions: &std::path::Path
 }
 
 pub(super) fn set_server_default(c: &Client, name: &str) -> Result<()> {
-    c.admin(printer_op(c, CUPS_SET_DEFAULT, name), || {
-        vec![Call::PrinterSetDefault(name.into())]
-    })
+    c.admin(printer_op(c, CUPS_SET_DEFAULT, name), || vec![Call::PrinterSetDefault(name.into())])
 }
 
 /// [`Error::NeedsHelper`] when this account can never change printers, answered within
@@ -128,10 +118,7 @@ impl Prompts {
 /// IPP error is one it let through.
 pub fn refuses_admin(c: &Client) -> Option<bool> {
     match c.send("/admin/", rights_request(), print::LIST_TIMEOUT) {
-        Ok(r) => Some(matches!(
-            r.status,
-            FORBIDDEN | NOT_AUTHENTICATED | NOT_AUTHORIZED
-        )),
+        Ok(r) => Some(matches!(r.status, FORBIDDEN | NOT_AUTHENTICATED | NOT_AUTHORIZED)),
         Err(Error::Denied) => Some(true),
         Err(_) => None,
     }
@@ -152,20 +139,19 @@ pub fn prompts(c: &Client, refused: bool) -> Prompts {
 /// `<Limit>`; a cupsd.conf that keeps only CUPS-Get-Devices to the admins is refused here too.
 /// The request includes no backend, so it searches nothing.
 fn peer_admin(c: &Client) -> Result<()> {
-    c.call_within("/admin/", rights_request(), print::LIST_TIMEOUT)
-        .map(drop)
+    c.call_within("/admin/", rights_request(), print::LIST_TIMEOUT).map(drop)
 }
 
 fn rights_request() -> Request {
-    Request::new(CUPS_GET_DEVICES)
-        .op_attr("timeout", Value::Int(1))
-        .add(OPERATION, "include-schemes", vec![Value::name("none")])
+    Request::new(CUPS_GET_DEVICES).op_attr("timeout", Value::Int(1)).add(
+        OPERATION,
+        "include-schemes",
+        vec![Value::name("none")],
+    )
 }
 
 pub fn delete(c: &Client, name: &str) -> Result<()> {
-    c.admin(printer_op(c, CUPS_DELETE_PRINTER, name), || {
-        vec![Call::PrinterDelete(name.into())]
-    })
+    c.admin(printer_op(c, CUPS_DELETE_PRINTER, name), || vec![Call::PrinterDelete(name.into())])
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -180,9 +166,7 @@ pub enum JobOp {
 }
 
 pub fn job_op(c: &Client, id: i32, op: JobOp) -> Result<()> {
-    c.admin(c.call("/jobs/", job_request(id, op)).map(drop), || {
-        vec![job_call(id, op)]
-    })
+    c.admin(c.call("/jobs/", job_request(id, op)).map(drop), || vec![job_call(id, op)])
 }
 
 fn job_request(id: i32, op: JobOp) -> Request {
@@ -220,18 +204,11 @@ pub fn test_page(c: &Client, name: &str) -> Result<i32> {
         .copied()
         .unwrap_or(TEST_PAGES[TEST_PAGES.len() - 1]);
     let data = std::fs::read(path).map_err(|e| {
-        Error::Refused(tr!(
-            "cups-test-page-unreadable",
-            path = path,
-            why = e.to_string()
-        ))
+        Error::Refused(tr!("cups-test-page-unreadable", path = path, why = e.to_string()))
     })?;
     let req = Request::new(PRINT_JOB)
         .op_attr("printer-uri", Value::uri(&printer_uri(name)))
-        .op_attr(
-            "job-name",
-            Value::name(&print::ipp_name(&tr!("test-page-job"))),
-        )
+        .op_attr("job-name", Value::name(&print::ipp_name(&tr!("test-page-job"))))
         .op_attr("document-format", Value::mime(format))
         .with_data(data);
     let r = c.call(&format!("/printers/{}", escape(name)), req)?;
@@ -246,10 +223,7 @@ pub fn print_document(c: &Client, name: &str, path: &std::path::Path, data: &[u8
         P::NotRunning => Error::NotRunning,
         P::Denied
         | P::Status(FORBIDDEN | NOT_AUTHENTICATED | NOT_AUTHORIZED)
-        | P::Server {
-            status: FORBIDDEN | NOT_AUTHENTICATED | NOT_AUTHORIZED,
-            ..
-        } => Error::Denied,
+        | P::Server { status: FORBIDDEN | NOT_AUTHENTICATED | NOT_AUTHORIZED, .. } => Error::Denied,
         P::Server { why, .. } => Error::Refused(sentence(&why)),
         P::Status(code) => Error::Refused(tr!("cups-refused-status", code = format!("{code:04x}"))),
         other => Error::Refused(other.text()),

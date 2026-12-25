@@ -205,9 +205,7 @@ impl State {
     fn lay_out_desktop(&mut self) {
         self.lay_out_widgets();
         let desks = self.desks();
-        let blocked: Vec<_> = (desks.iter())
-            .map(|d| self.icon_blocked_on(&d.output))
-            .collect();
+        let blocked: Vec<_> = (desks.iter()).map(|d| self.icon_blocked_on(&d.output)).collect();
         let keyboard = self.rename_has_keyboard();
         let caret = Caret::new(keyboard, self.caret.on);
         let preedit = self.ime_field_preedit(crate::caret::Editor::Rename);
@@ -216,11 +214,8 @@ impl State {
         let mut spot = None;
         let pxs = self.desk_icon_sizes();
         // A Cut file shows its icon at half strength until it is pasted.
-        let cut: Vec<PathBuf> = self
-            .own_file_clip()
-            .filter(|c| c.cut)
-            .map(|c| c.paths)
-            .unwrap_or_default();
+        let cut: Vec<PathBuf> =
+            self.own_file_clip().filter(|c| c.cut).map(|c| c.paths).unwrap_or_default();
         let Some(mut view) = self.desktop.take() else {
             return;
         };
@@ -260,9 +255,8 @@ impl State {
         let mut carried: Vec<usize> = Vec::new();
         let mut strayed: Vec<(String, DeskCell)> = Vec::new();
         for (k, desk) in desks.iter().enumerate() {
-            let mut here: Vec<usize> = (order.iter().copied())
-                .filter(|&i| on[i].is_some_and(|(d, _)| d == k))
-                .collect();
+            let mut here: Vec<usize> =
+                (order.iter().copied()).filter(|&i| on[i].is_some_and(|(d, _)| d == k)).collect();
             let guests = std::mem::take(&mut carried);
             let laid = if view.auto_arrange {
                 here.extend(&guests);
@@ -361,24 +355,17 @@ impl State {
         let mut redraw = Vec::new();
         // A folder whose picture has not landed at this size wears its icon meanwhile.
         let mut unworn = false;
-        let dropping = view
-            .rename
-            .as_ref()
-            .zip(view.rename_drop)
-            .map(|((_, e), at)| {
-                let mut e = e.clone();
-                e.place(at, false);
-                e
-            });
+        let dropping = view.rename.as_ref().zip(view.rename_drop).map(|((_, e), at)| {
+            let mut e = e.clone();
+            e.place(at, false);
+            e
+        });
         for (i, (e, cell)) in view.entries.iter().zip(&view.cells).enumerate() {
             let target = desks.get(laid_on[i]).map_or(Target::plain(1), |d| d.target);
             let px = ICON_PX * target.scale();
             let is_cut = cut.contains(&e.path);
-            let editing = view
-                .rename
-                .as_ref()
-                .filter(|(ri, _)| *ri == i)
-                .map(|(_, edit)| match &dropping {
+            let editing =
+                view.rename.as_ref().filter(|(ri, _)| *ri == i).map(|(_, edit)| match &dropping {
                     Some(d) => (d, Caret::Shown),
                     None => (edit, caret),
                 });
@@ -422,10 +409,7 @@ impl State {
                 shortcut: e.shortcut,
                 broken: e.broken,
                 cut: is_cut,
-                mark: desktop::CellMark {
-                    mark,
-                    origin: (cell.x, cell.y),
-                },
+                mark: desktop::CellMark { mark, origin: (cell.x, cell.y) },
                 editing: editing.map(|(ed, on)| (ed.clone(), on)),
                 room,
             });
@@ -523,8 +507,7 @@ impl State {
         self.water_obstacles();
         if full_changed {
             let past = past.unwrap_or_default();
-            self.handle
-                .insert_idle(move |state| state.desktop_full(past, dir));
+            self.handle.insert_idle(move |state| state.desktop_full(past, dir));
         }
     }
 
@@ -554,15 +537,13 @@ impl State {
         if view.area_timer.is_some() {
             return;
         }
-        let token = self
-            .handle
-            .insert_source(Timer::from_duration(left), |_, _, state| {
-                if let Some(view) = state.desktop.as_mut() {
-                    view.area_timer = None;
-                }
-                state.relayout_desktop();
-                TimeoutAction::Drop
-            });
+        let token = self.handle.insert_source(Timer::from_duration(left), |_, _, state| {
+            if let Some(view) = state.desktop.as_mut() {
+                view.area_timer = None;
+            }
+            state.relayout_desktop();
+            TimeoutAction::Drop
+        });
         match token {
             Ok(t) => {
                 if let Some(view) = self.desktop.as_mut() {
@@ -594,8 +575,7 @@ impl State {
     /// The drop target of the desktop cell under (`x`, `y`) ([`State::desk_cell_at`]); None with no
     /// desk.
     pub(crate) fn desktop_drop_at(&self, x: i32, y: i32) -> Option<crate::dragview::DropTarget> {
-        self.desk_cell_at(x, y)
-            .map(crate::dragview::DropTarget::Desktop)
+        self.desk_cell_at(x, y).map(crate::dragview::DropTarget::Desktop)
     }
 
     pub(crate) fn desktop_auto_arrange(&self) -> bool {
@@ -683,10 +663,7 @@ impl State {
         if crate::console::remote_side(self) {
             return Vec::new();
         }
-        self.desks()
-            .into_iter()
-            .map(|d| (d.output, d.screen))
-            .collect()
+        self.desks().into_iter().map(|d| (d.output, d.screen)).collect()
     }
 
     /// `wanted` is the cell picked when the job was asked; the icon takes the free cell nearest it
@@ -706,10 +683,8 @@ impl State {
             return;
         };
         let screen = Some(desk.screen.clone());
-        let landed: Vec<(i32, i32)> = (view.landed.iter())
-            .filter(|c| c.screen == screen)
-            .map(|c| c.cell)
-            .collect();
+        let landed: Vec<(i32, i32)> =
+            (view.landed.iter()).filter(|c| c.screen == screen).map(|c| c.cell).collect();
         let cell = landing_cell(
             grid,
             desk.area,

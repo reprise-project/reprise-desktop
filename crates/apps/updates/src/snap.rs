@@ -78,10 +78,7 @@ fn unreachable(e: std::io::Error) -> String {
 }
 
 fn timed_out(e: &std::io::Error) -> bool {
-    matches!(
-        e.kind(),
-        std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
-    )
+    matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut)
 }
 
 fn exchange(
@@ -237,11 +234,7 @@ fn parse_refreshes(body: &[u8], installed: &HashMap<String, String>) -> Result<V
             };
             Update {
                 current: installed.get(&f.name).cloned().unwrap_or_default(),
-                name: if f.title.is_empty() {
-                    f.name.clone()
-                } else {
-                    f.title
-                },
+                name: if f.title.is_empty() { f.name.clone() } else { f.title },
                 id: f.name,
                 version: f.version,
                 summary,
@@ -346,9 +339,7 @@ impl Change {
         let last = (self.err.lines().map(str::trim))
             .rfind(|l| !l.is_empty())
             .map(|l| l.trim_start_matches("- "));
-        Err(Error::Failed(
-            last.map_or_else(|| tr!("snap-failed"), sentence),
-        ))
+        Err(Error::Failed(last.map_or_else(|| tr!("snap-failed"), sentence)))
     }
 }
 
@@ -390,16 +381,8 @@ fn install_on(
     let body = match reply(&mut s, &mut raw) {
         Ok(body) => body,
         Err(e) if timed_out(&e) => {
-            let open = names
-                .iter()
-                .map(|id| (socket.to_path_buf(), id.to_string()));
-            wait_late(
-                socket.to_path_buf(),
-                Waiting::new(open.collect()),
-                s,
-                raw,
-                ended,
-            );
+            let open = names.iter().map(|id| (socket.to_path_buf(), id.to_string()));
+            wait_late(socket.to_path_buf(), Waiting::new(open.collect()), s, raw, ended);
             return Err(Error::Failed(tr!("snap-prompt-unanswered")));
         }
         Err(e) => return Err(Error::Failed(unreachable(e))),
@@ -494,11 +477,7 @@ fn parse_programs(body: &[u8]) -> Result<Vec<Program>, Error> {
     Ok((snaps.into_iter())
         .filter(|s| s.kind == "app" && s.apps.iter().any(|a| a.daemon.is_none()))
         .map(|s| {
-            let title = if s.title.is_empty() {
-                &s.name
-            } else {
-                &s.title
-            };
+            let title = if s.title.is_empty() { &s.name } else { &s.title };
             Program {
                 title: reprisefs::names::shown_line(title, 60),
                 name: s.name,
@@ -594,9 +573,7 @@ fn wait_late(
         drop(held);
         ended();
     };
-    let spawned = (std::thread::Builder::new())
-        .name("reprise-updates-snap".into())
-        .spawn(late);
+    let spawned = (std::thread::Builder::new()).name("reprise-updates-snap".into()).spawn(late);
     if let Err(e) = spawned {
         log::warn!("could not wait on the snap password prompt: {e}");
     }
@@ -625,11 +602,7 @@ struct Follow {
 
 impl Follow {
     fn new(now: Instant) -> Self {
-        Self {
-            last: Vec::new(),
-            moved: now,
-            down: None,
-        }
+        Self { last: Vec::new(), moved: now, down: None }
     }
 
     /// One poll's reply at `now`: the change while it runs, None for a poll snapd did not

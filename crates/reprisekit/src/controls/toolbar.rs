@@ -75,18 +75,8 @@ pub const BIG_SEP_W: i32 = 6;
 /// `label` is drawn right of the icon on the big strip and ignored on the small one.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Item {
-    Button {
-        id: &'static str,
-        icon: Option<Canvas>,
-        label: Option<String>,
-        enabled: bool,
-    },
-    DropButton {
-        id: &'static str,
-        icon: Option<Canvas>,
-        label: Option<String>,
-        enabled: bool,
-    },
+    Button { id: &'static str, icon: Option<Canvas>, label: Option<String>, enabled: bool },
+    DropButton { id: &'static str, icon: Option<Canvas>, label: Option<String>, enabled: bool },
     Separator,
 }
 
@@ -127,9 +117,7 @@ impl ToolBar {
     /// Without wrapping.
     pub fn step(&self, from: usize, back: bool) -> Option<usize> {
         match back {
-            true => (0..from.min(self.items.len()))
-                .rev()
-                .find(|&i| self.live(i)),
+            true => (0..from.min(self.items.len())).rev().find(|&i| self.live(i)),
             false => (from + 1..self.items.len()).find(|&i| self.live(i)),
         }
     }
@@ -149,11 +137,7 @@ fn label_of(item: &Item) -> Option<&str> {
 }
 
 /// No trailing space: the drop part carries one.
-const VIEWS_PADS: ButtonPads = ButtonPads {
-    inset: BIG_PAD,
-    gap: 0,
-    trail: 0,
-};
+const VIEWS_PADS: ButtonPads = ButtonPads { inset: BIG_PAD, gap: 0, trail: 0 };
 
 /// Below the strip's middle.
 const VIEWS_ARROW_DY: i32 = 1;
@@ -199,11 +183,7 @@ fn drop_width(big: bool, item: &Item, m: &ToolbarMetrics, u: TextUnits) -> i32 {
 }
 
 pub fn height(big: bool, cm: &ControlMetrics) -> i32 {
-    if big {
-        cm.toolbar.height
-    } else {
-        cm.text.len(HEIGHT)
-    }
+    if big { cm.toolbar.height } else { cm.text.len(HEIGHT) }
 }
 
 /// Flush left to right; all share `r.height`.
@@ -267,10 +247,7 @@ impl Fit {
             shown -= 1;
         }
         rects.truncate(shown);
-        Fit {
-            rects,
-            more: Some(more),
-        }
+        Fit { rects, more: Some(more) }
     }
 
     /// The buttons in the » menu, in strip order.
@@ -287,9 +264,7 @@ impl Fit {
 
     /// The » included; `x` when the strip shows nothing.
     pub fn right(&self, x: i32) -> i32 {
-        (self.more.iter().chain(&self.rects))
-            .map(|r| r.right())
-            .fold(x, i32::max)
+        (self.more.iter().chain(&self.rects)).map(|r| r.right()).fold(x, i32::max)
     }
 }
 
@@ -381,28 +356,23 @@ pub fn hit_part(
     y: i32,
     cm: &ControlMetrics,
 ) -> Option<(usize, Part)> {
-    tb.items
-        .iter()
-        .zip(rects)
-        .enumerate()
-        .find_map(|(i, (item, rect))| {
-            if !rect.contains(x, y) {
-                return None;
+    tb.items.iter().zip(rects).enumerate().find_map(|(i, (item, rect))| {
+        if !rect.contains(x, y) {
+            return None;
+        }
+        match item {
+            Item::Button { enabled: true, .. } => Some((i, Part::Main)),
+            Item::DropButton { enabled: true, .. } => {
+                let part = if x >= rect.right() - drop_width(tb.big, item, &cm.toolbar, cm.text) {
+                    Part::Drop
+                } else {
+                    Part::Main
+                };
+                Some((i, part))
             }
-            match item {
-                Item::Button { enabled: true, .. } => Some((i, Part::Main)),
-                Item::DropButton { enabled: true, .. } => {
-                    let part = if x >= rect.right() - drop_width(tb.big, item, &cm.toolbar, cm.text)
-                    {
-                        Part::Drop
-                    } else {
-                        Part::Main
-                    };
-                    Some((i, part))
-                }
-                _ => None,
-            }
-        })
+            _ => None,
+        }
+    })
 }
 
 /// `off` moves a held button's content; `greyed` (num, den) fades a disabled icon.
@@ -492,18 +462,8 @@ fn draw_strip(
     look::draw_background(c, p, r.scaled(s));
     for (i, (item, &rect)) in tb.items.iter().zip(rects).enumerate() {
         let sr = rect.scaled(s);
-        let (Item::Button {
-            icon,
-            label,
-            enabled,
-            ..
-        }
-        | Item::DropButton {
-            icon,
-            label,
-            enabled,
-            ..
-        }) = item
+        let (Item::Button { icon, label, enabled, .. }
+        | Item::DropButton { icon, label, enabled, .. }) = item
         else {
             if glass_ink.is_none() {
                 look::draw_separator(c, p, tb.big, sr);
@@ -512,12 +472,8 @@ fn draw_strip(
         };
         let (icon, label, enabled) = (icon.as_ref(), label.as_deref(), *enabled);
         let drop = matches!(item, Item::DropButton { .. });
-        let state = look::state(
-            enabled,
-            tb.hot == Some(i),
-            tb.pressed == Some(i),
-            tb.latched == Some(i),
-        );
+        let state =
+            look::state(enabled, tb.hot == Some(i), tb.pressed == Some(i), tb.latched == Some(i));
         let drop_w = drop_width(tb.big, item, m, u) * s;
         let split = is_split(item).then(|| sr.right() - drop_w);
         look::draw_button(c, p, sr, split, state);
@@ -569,11 +525,7 @@ fn draw_strip(
                 _ => look::arrow_ink(p, state),
             };
             if tb.big {
-                let dy = if split.is_some() {
-                    m.split_arrow_dy
-                } else {
-                    VIEWS_ARROW_DY
-                };
+                let dy = if split.is_some() { m.split_arrow_dy } else { VIEWS_ARROW_DY };
                 draw_big_arrow(c, arrow_r, s, dy, color);
             } else {
                 // The 5x3 arrow keeps its px; its centre moves with the grown button.
@@ -654,21 +606,11 @@ mod tests {
     }
 
     fn button(id: &'static str, label: Option<&str>, enabled: bool) -> Item {
-        Item::Button {
-            id,
-            icon: None,
-            label: label.map(str::to_string),
-            enabled,
-        }
+        Item::Button { id, icon: None, label: label.map(str::to_string), enabled }
     }
 
     fn drop_button(id: &'static str, label: Option<&str>, enabled: bool) -> Item {
-        Item::DropButton {
-            id,
-            icon: None,
-            label: label.map(str::to_string),
-            enabled,
-        }
+        Item::DropButton { id, icon: None, label: label.map(str::to_string), enabled }
     }
 
     fn small(items: Vec<Item>) -> ToolBar {
@@ -708,9 +650,8 @@ mod tests {
         let tb = explorer_strip();
         let tips: Vec<Option<String>> = (0..tb.items.len()).map(|i| name(&tb, i, &[])).collect();
         let want = ["Back", "Forward", "Up", "", "Folders", "", "Views"];
-        let want: Vec<Option<String>> = (want.iter())
-            .map(|w| (!w.is_empty()).then(|| w.to_string()))
-            .collect();
+        let want: Vec<Option<String>> =
+            (want.iter()).map(|w| (!w.is_empty()).then(|| w.to_string())).collect();
         assert_eq!(tips, want);
         let names = vec![String::new(), String::new(), "Parent folder".to_string()];
         assert_eq!(name(&tb, 2, &names).as_deref(), Some("Parent folder"));
@@ -747,12 +688,7 @@ mod tests {
         let mut icon = Canvas::new(32, 32);
         icon.fill_rect(icon.bounds(), RED);
         let tb = small(vec![
-            Item::Button {
-                id: UP,
-                icon: Some(icon),
-                label: None,
-                enabled: true,
-            },
+            Item::Button { id: UP, icon: Some(icon), label: None, enabled: true },
             Item::Separator,
             drop_button(VIEWS, None, true),
         ]);
@@ -763,10 +699,7 @@ mod tests {
         assert_eq!(widths, [46, 16, 60]);
         assert!(rects.iter().all(|r| r.height == 44));
         let cs = Theme::default().colors;
-        let p = Paint {
-            text: u,
-            ..classic_paint(&cs, 1)
-        };
+        let p = Paint { text: u, ..classic_paint(&cs, 1) };
         let mut c = Canvas::new(200, 44);
         draw(&mut c, &text, &p, &tb, Rect::new(0, 0, 200, 44), &rects, 22);
         let red: Vec<(i32, i32)> = (0..44)
@@ -776,9 +709,8 @@ mod tests {
         assert_eq!(red.first(), Some(&(7, 6)), "the icon's top-left");
         assert_eq!(red.last(), Some(&(38, 37)), "the icon's bottom-right");
         let views = rects[2];
-        let arrow: Vec<i32> = (views.x..views.right())
-            .filter(|&x| c.get(x, 21) == cs.button_text.argb())
-            .collect();
+        let arrow: Vec<i32> =
+            (views.x..views.right()).filter(|&x| c.get(x, 21) == cs.button_text.argb()).collect();
         assert_eq!(
             arrow,
             (views.right() - 15..views.right() - 10).collect::<Vec<_>>(),
@@ -826,9 +758,7 @@ mod tests {
         crate::pins::fonts();
         let text = renderer();
         let tb = explorer_strip();
-        let cm = crate::interfaces::blue_theme(crate::blue::Variant::Blue)
-            .look
-            .controls_at_100();
+        let cm = crate::interfaces::blue_theme(crate::blue::Variant::Blue).look.controls_at_100();
         let r = Rect::new(0, 24, 792, 38);
         let rects = layout(&tb, &text, 11, r, &cm);
         let edges: Vec<(i32, i32)> = rects.iter().map(|b| (b.x, b.width)).collect();
@@ -844,27 +774,15 @@ mod tests {
                 (248, VIEWS_W),
             ]
         );
-        assert_eq!(
-            drop_width(true, &tb.items[0], &cm.toolbar, TextUnits::ONE),
-            14
-        );
-        assert_eq!(
-            drop_width(true, &tb.items[6], &cm.toolbar, TextUnits::ONE),
-            BIG_DROP_W
-        );
+        assert_eq!(drop_width(true, &tb.items[0], &cm.toolbar, TextUnits::ONE), 14);
+        assert_eq!(drop_width(true, &tb.items[6], &cm.toolbar, TextUnits::ONE), BIG_DROP_W);
         let back = pads(true, Some("Back"), &cm.toolbar);
         assert_eq!((back.inset, back.gap), (6, 5));
         let folders = pads(false, Some("Folders"), &cm.toolbar);
         assert_eq!((folders.inset, folders.gap), (3, 4));
         let b = rects[0];
-        assert_eq!(
-            hit_part(&tb, &rects, b.right() - 14, 30, &cm),
-            Some((0, Part::Drop))
-        );
-        assert_eq!(
-            hit_part(&tb, &rects, b.right() - 15, 30, &cm),
-            Some((0, Part::Main))
-        );
+        assert_eq!(hit_part(&tb, &rects, b.right() - 14, 30, &cm), Some((0, Part::Drop)));
+        assert_eq!(hit_part(&tb, &rects, b.right() - 15, 30, &cm), Some((0, Part::Main)));
     }
 
     #[test]
@@ -970,9 +888,8 @@ mod tests {
             assert_ne!(c.get(x, top - 1), red.argb(), "{pct}%");
             assert_ne!(c.get(x, top + side), red.argb(), "{pct}%");
             let ink = theme.colors.button_text.argb();
-            let rows: Vec<i32> = (0..h)
-                .filter(|&y| (x + side..200).any(|x| c.get(x, y) == ink))
-                .collect();
+            let rows: Vec<i32> =
+                (0..h).filter(|&y| (x + side..200).any(|x| c.get(x, y) == ink)).collect();
             let (first, last) = (rows[0], *rows.last().unwrap());
             assert!(
                 first > 1 && last < h - 2,
@@ -984,19 +901,12 @@ mod tests {
     #[test]
     fn hit_finds_the_item_under_the_pointer() {
         let text = renderer();
-        let tb = small(vec![
-            button(UP, None, true),
-            Item::Separator,
-            button(NEW_FOLDER, None, true),
-        ]);
+        let tb =
+            small(vec![button(UP, None, true), Item::Separator, button(NEW_FOLDER, None, true)]);
         let r = Rect::new(0, 0, 200, HEIGHT);
         let rects = layout(&tb, &text, 11, r, &ControlMetrics::CLASSIC);
         assert_eq!(hit(&tb, &rects, rects[0].x + 2, r.y + 2), Some(0));
-        assert_eq!(
-            hit(&tb, &rects, rects[1].x + 1, r.y + 2),
-            None,
-            "a separator is not hittable"
-        );
+        assert_eq!(hit(&tb, &rects, rects[1].x + 1, r.y + 2), None, "a separator is not hittable");
         assert_eq!(hit(&tb, &rects, r.x + 199, r.y + 2), None);
     }
 
@@ -1020,23 +930,11 @@ mod tests {
             Some((0, Part::Main))
         );
         assert_eq!(
-            hit_part(
-                &tb,
-                &rects,
-                b.right() - BIG_DROP_W,
-                4,
-                &ControlMetrics::CLASSIC
-            ),
+            hit_part(&tb, &rects, b.right() - BIG_DROP_W, 4, &ControlMetrics::CLASSIC),
             Some((0, Part::Drop))
         );
         assert_eq!(
-            hit_part(
-                &tb,
-                &rects,
-                b.right() - BIG_DROP_W - 1,
-                4,
-                &ControlMetrics::CLASSIC
-            ),
+            hit_part(&tb, &rects, b.right() - BIG_DROP_W - 1, 4, &ControlMetrics::CLASSIC),
             Some((0, Part::Main))
         );
         assert_eq!(
@@ -1068,11 +966,7 @@ mod tests {
         assert_eq!(f.folded(&tb).collect::<Vec<_>>(), [2, 3]);
         assert_eq!(f.hit(&tb, m.x + 2, 4), Some(Hit::More));
         assert_eq!(f.hit(&tb, rects[0].x + 2, 4), Some(Hit::Item(0)));
-        assert_eq!(
-            f.hit(&tb, rects[2].x + 2, 4),
-            None,
-            "a folded button is not hit"
-        );
+        assert_eq!(f.hit(&tb, rects[2].x + 2, 4), None, "a folded button is not hit");
     }
 
     #[test]
@@ -1080,23 +974,14 @@ mod tests {
         crate::pins::fonts();
         let r = Rect::new(0, 0, MORE_W, HEIGHT);
         let mut got = Vec::new();
-        for i in [
-            crate::interface::Interface::Classic,
-            crate::interface::Interface::Blue,
-        ] {
+        for i in [crate::interface::Interface::Classic, crate::interface::Interface::Blue] {
             let theme = crate::interfaces::theme_for(i);
             for s in [1, 2] {
                 let p = Paint { s, ..theme.paint() };
-                for (name, hot, held) in [
-                    ("rest", false, false),
-                    ("hot", true, false),
-                    ("held", true, true),
-                ] {
-                    let tb = ToolBar {
-                        more_hot: hot,
-                        more_held: held,
-                        ..small(Vec::new())
-                    };
+                for (name, hot, held) in
+                    [("rest", false, false), ("hot", true, false), ("held", true, true)]
+                {
+                    let tb = ToolBar { more_hot: hot, more_held: held, ..small(Vec::new()) };
                     let mut c = Canvas::new((r.width * s) as u32, (r.height * s) as u32);
                     c.fill_rect(c.bounds(), p.cs.button_face);
                     draw_more(&mut c, &p, &tb, r, held, None);
@@ -1113,26 +998,17 @@ mod tests {
     fn a_folded_labelled_strip_is_pinned_per_interface_scale_and_more_state() {
         crate::pins::fonts();
         let mut got = Vec::new();
-        for i in [
-            crate::interface::Interface::Classic,
-            crate::interface::Interface::Blue,
-        ] {
+        for i in [crate::interface::Interface::Classic, crate::interface::Interface::Blue] {
             let theme = crate::interfaces::theme_for(i);
             let (text, px) = (TextRenderer::load(&theme.fonts), theme.fonts.size_px);
             let cm = theme.look.controls_at_100();
             let r = Rect::new(0, 0, 150, height(true, &cm));
             for s in [1, 2] {
                 let p = Paint { s, ..theme.paint() };
-                for (name, hot, held) in [
-                    ("rest", false, false),
-                    ("hot", true, false),
-                    ("held", true, true),
-                ] {
-                    let tb = ToolBar {
-                        more_hot: hot,
-                        more_held: held,
-                        ..explorer_strip()
-                    };
+                for (name, hot, held) in
+                    [("rest", false, false), ("hot", true, false), ("held", true, true)]
+                {
+                    let tb = ToolBar { more_hot: hot, more_held: held, ..explorer_strip() };
                     let f = fit(&tb, &text, px, r, &cm);
                     let more = f.more.expect("Folders and Views fold");
                     assert!(f.rects.len() >= 2, "{i:?}: Back and Forward show");
@@ -1169,15 +1045,9 @@ mod tests {
     fn over_glass_a_dark_line_icon_takes_a_light_glass_ink_and_keeps_its_own_beside_a_dark_one() {
         use crate::glass::{Mode, Settings, Style};
         use crate::icon::testing::{GLYPH_GREY, dark_glyph};
-        let onyx = Settings {
-            style: Style::Onyx,
-            opaque_when_maximized: true,
-            ..Default::default()
-        };
-        let dark = Settings {
-            mode: Mode::Dark,
-            ..Default::default()
-        };
+        let onyx =
+            Settings { style: Style::Onyx, opaque_when_maximized: true, ..Default::default() };
+        let dark = Settings { mode: Mode::Dark, ..Default::default() };
         // Light Onyx fills a maximized window's band with dark navy.
         for (what, settings, maximized, light_ink) in [
             ("light Glass", Settings::default(), false, false),
@@ -1247,10 +1117,7 @@ mod tests {
         let theme = Theme::default();
         let cs = &theme.colors;
         let text = renderer();
-        let tb = ToolBar {
-            hot: Some(0),
-            ..small(vec![button(UP, None, true)])
-        };
+        let tb = ToolBar { hot: Some(0), ..small(vec![button(UP, None, true)]) };
         let r = Rect::new(0, 0, 40, HEIGHT);
         let mut c = Canvas::new(40, HEIGHT as u32);
         c.fill_rect(c.bounds(), cs.button_face);
@@ -1266,10 +1133,7 @@ mod tests {
         let rects = layout(&tb, &text, 11, r, &ControlMetrics::CLASSIC);
         let b = rects[0];
         assert_eq!(c.get(b.x, b.y), cs.button_hilight.argb());
-        assert_eq!(
-            c.get(b.right() - 1, b.bottom() - 1),
-            cs.button_shadow.argb()
-        );
+        assert_eq!(c.get(b.right() - 1, b.bottom() - 1), cs.button_shadow.argb());
 
         let cold = ToolBar { hot: None, ..tb };
         let mut c2 = Canvas::new(40, HEIGHT as u32);
@@ -1291,10 +1155,7 @@ mod tests {
         let theme = Theme::default();
         let cs = &theme.colors;
         let text = renderer();
-        let tb = ToolBar {
-            pressed: Some(0),
-            ..small(vec![button(UP, None, true)])
-        };
+        let tb = ToolBar { pressed: Some(0), ..small(vec![button(UP, None, true)]) };
         let r = Rect::new(0, 0, 40, HEIGHT);
         let mut c = Canvas::new(40, HEIGHT as u32);
         c.fill_rect(c.bounds(), cs.button_face);
@@ -1309,10 +1170,7 @@ mod tests {
         );
         let b = layout(&tb, &text, 11, r, &ControlMetrics::CLASSIC)[0];
         assert_eq!(c.get(b.x, b.y), cs.button_shadow.argb());
-        assert_eq!(
-            c.get(b.right() - 1, b.bottom() - 1),
-            cs.button_hilight.argb()
-        );
+        assert_eq!(c.get(b.right() - 1, b.bottom() - 1), cs.button_hilight.argb());
     }
 
     #[test]
@@ -1335,11 +1193,7 @@ mod tests {
         c.fill_rect(c.bounds(), cs.button_face);
         draw(&mut c, &text, &classic_paint(cs, 1), &tb, r, &[r], 11);
         assert_eq!(c.get(0, 5), cs.button_shadow.argb(), "left edge");
-        assert_eq!(
-            c.get(FOLDERS_W - 1, 5),
-            cs.button_hilight.argb(),
-            "right edge"
-        );
+        assert_eq!(c.get(FOLDERS_W - 1, 5), cs.button_hilight.argb(), "right edge");
         for (x, y) in [(22, 5), (23, 5), (22, 6)] {
             assert_eq!(c.get(x, y), cs.button_face.argb(), "no dither at {x},{y}");
         }
@@ -1375,18 +1229,12 @@ mod tests {
 
         let hot = render(Some(0), None);
         assert_eq!(hot.get(0, 0), cs.button_hilight.argb());
-        assert_eq!(
-            hot.get(FOLDERS_W - 1, BIG_HEIGHT - 1),
-            cs.button_shadow.argb()
-        );
+        assert_eq!(hot.get(FOLDERS_W - 1, BIG_HEIGHT - 1), cs.button_shadow.argb());
         assert_eq!(label_pen(&hot), BIG_PAD + BIG_ICON + LABEL_GAP);
 
         let pressed = render(None, Some(0));
         assert_eq!(pressed.get(0, 0), cs.button_shadow.argb());
-        assert_eq!(
-            pressed.get(FOLDERS_W - 1, BIG_HEIGHT - 1),
-            cs.button_hilight.argb()
-        );
+        assert_eq!(pressed.get(FOLDERS_W - 1, BIG_HEIGHT - 1), cs.button_hilight.argb());
         assert_eq!(
             label_pen(&pressed),
             BIG_PAD + BIG_ICON + LABEL_GAP + 1,
@@ -1414,11 +1262,7 @@ mod tests {
         draw(&mut c, &text, &classic_paint(cs, 1), &tb, r, &[r], 11);
         for y in BIG_SEP_INSET..BIG_HEIGHT - BIG_SEP_INSET {
             assert_eq!(c.get(BIG_SEP_INSET, y), cs.button_shadow.argb(), "y {y}");
-            assert_eq!(
-                c.get(BIG_SEP_INSET + 1, y),
-                cs.button_hilight.argb(),
-                "y {y}"
-            );
+            assert_eq!(c.get(BIG_SEP_INSET + 1, y), cs.button_hilight.argb(), "y {y}");
         }
         assert_eq!(c.get(BIG_SEP_INSET, 0), cs.button_face.argb());
         assert_eq!(c.get(BIG_SEP_INSET, BIG_HEIGHT - 1), cs.button_face.argb());
@@ -1444,10 +1288,7 @@ mod tests {
                 Interface::Glass,
                 Default::default(),
                 false,
-                &crate::glass::Settings {
-                    mode,
-                    ..Default::default()
-                },
+                &crate::glass::Settings { mode, ..Default::default() },
             );
             let p = theme.paint();
             let mut c = Canvas::new(BIG_SEP_W as u32, BIG_HEIGHT as u32);
@@ -1462,10 +1303,7 @@ mod tests {
                 2,
                 "{mode:?}: two lines, {alphas:?}"
             );
-            assert!(
-                alphas.iter().all(|&a| a < 0x90),
-                "{mode:?}: both translucent, {alphas:?}"
-            );
+            assert!(alphas.iter().all(|&a| a < 0x90), "{mode:?}: both translucent, {alphas:?}");
         }
     }
 
@@ -1477,10 +1315,7 @@ mod tests {
             crate::interface::Interface::Glass,
             Default::default(),
             false,
-            &crate::glass::Settings {
-                mode: crate::glass::Mode::Light,
-                ..Default::default()
-            },
+            &crate::glass::Settings { mode: crate::glass::Mode::Light, ..Default::default() },
         );
         let text = TextRenderer::load(&theme.fonts);
         let ink = crate::look::ink_on_glass(&theme).expect("Glass inks over glass");
@@ -1542,11 +1377,7 @@ mod tests {
         let text = renderer();
         let ink = Color::rgb(0, 0, 0);
         let greyed = Color::rgb(0x66, 0x66, 0x66);
-        assert_eq!(
-            crate::look::greyed_on_glass(&p, ink),
-            greyed,
-            "3/5 from the white glow"
-        );
+        assert_eq!(crate::look::greyed_on_glass(&p, ink), greyed, "3/5 from the white glow");
         let red = Color::rgb(0xFF, 0, 0);
         let mut icon = Canvas::new(BIG_ICON as u32, BIG_ICON as u32);
         icon.fill_rect(icon.bounds(), red);
@@ -1572,22 +1403,10 @@ mod tests {
         red_px.fill_rect(red_px.bounds(), red);
         faded.blit_over_greyed(0, 0, &red_px, 2, 3);
         let shown = c.pixels.iter().filter(|&&px| px == faded.pixels[0]).count();
-        assert_eq!(
-            shown,
-            (BIG_ICON * BIG_ICON) as usize,
-            "the icon shows in greys at two thirds"
-        );
-        let inks: std::collections::BTreeSet<u32> = c
-            .pixels
-            .iter()
-            .copied()
-            .filter(|&px| px >> 24 == 0xFF)
-            .collect();
-        assert_eq!(
-            inks,
-            [greyed.argb()].into(),
-            "label and arrow in the greyed ink, with no etch"
-        );
+        assert_eq!(shown, (BIG_ICON * BIG_ICON) as usize, "the icon shows in greys at two thirds");
+        let inks: std::collections::BTreeSet<u32> =
+            c.pixels.iter().copied().filter(|&px| px >> 24 == 0xFF).collect();
+        assert_eq!(inks, [greyed.argb()].into(), "label and arrow in the greyed ink, with no etch");
     }
 
     #[test]
@@ -1687,12 +1506,7 @@ mod tests {
         let held = label_inks(&blue_folders(Variant::Blue, true, true, true, false));
         assert!(held.contains(&0xFFFFFFFF), "a held label is white");
         assert!(!held.contains(&0xFF000000), "and not black");
-        for v in [
-            Variant::Blue,
-            Variant::Olive,
-            Variant::Silver,
-            Variant::Steel,
-        ] {
+        for v in [Variant::Blue, Variant::Olive, Variant::Silver, Variant::Steel] {
             let grey = v.scheme().inks.toolbar_disabled.argb();
             let greyed = label_inks(&blue_folders(v, false, false, false, false));
             assert!(greyed.contains(&grey), "{v:?}: the greyed ink");
@@ -1751,11 +1565,7 @@ mod tests {
             .filter(|&p| p != 0xFF010203)
             .collect();
         assert_eq!(inked.len(), 9, "a 5-3-1 arrow");
-        let grey = crate::blue::Variant::Blue
-            .scheme()
-            .inks
-            .toolbar_drop_disabled
-            .argb();
+        let grey = crate::blue::Variant::Blue.scheme().inks.toolbar_drop_disabled.argb();
         assert!(inked.iter().all(|&p| p == grey));
     }
 

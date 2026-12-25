@@ -56,17 +56,10 @@ fn an_open_past_the_wait_shows_its_box_holds_input_and_lands_on_a_wake() {
     std::fs::write(&path, "new").expect("write");
     let (mut np, go) = held_open();
     np.open_within(path.clone(), None, Missing::Fails, Duration::ZERO);
-    assert_eq!(
-        box_text(&np),
-        Some(("Opening a.txt...".into(), vec!["Cancel".into()]))
-    );
+    assert_eq!(box_text(&np), Some(("Opening a.txt...".into(), vec!["Cancel".into()])));
     let mut ctx = test_ctx();
     np.event(MAIN, letter("x"), &mut ctx);
-    assert_eq!(
-        np.edit.text(),
-        "old",
-        "the document takes no keys meanwhile"
-    );
+    assert_eq!(np.edit.text(), "old", "the document takes no keys meanwhile");
     assert!(np.take_opening().is_none());
 
     go.send(()).expect("release");
@@ -93,11 +86,7 @@ fn cancel_drops_an_open_past_the_wait() {
     let mut ctx = test_ctx();
     np.event(MAIN, Event::Wake, &mut ctx);
     np.event(MAIN, letter("x"), &mut ctx);
-    assert_eq!(
-        np.edit.text(),
-        "xold",
-        "the old document stays and takes keys"
-    );
+    assert_eq!(np.edit.text(), "xold", "the old document stays and takes keys");
     assert_eq!(np.path, None);
 }
 
@@ -142,10 +131,7 @@ fn a_recovered_text_landing_while_an_open_is_out_opens_in_a_notepad_of_its_own()
     let reply = np.event(MAIN, Event::Wake, &mut test_ctx());
     assert_eq!(reply.spawn, vec![crate::file::recovered_argv(&kept)]);
     assert_eq!(np.edit.text(), "new");
-    assert_eq!(
-        np.rescued, None,
-        "the opened file's save leaves the recovery file"
-    );
+    assert_eq!(np.rescued, None, "the opened file's save leaves the recovery file");
 }
 
 #[test]
@@ -227,10 +213,7 @@ fn in_namespace(test: &str) -> bool {
     if std::env::var_os(crate::tests::CHILD).is_some() {
         return true;
     }
-    let probe = std::process::Command::new(NAMESPACE[0])
-        .args(&NAMESPACE[1..])
-        .arg("true")
-        .status();
+    let probe = std::process::Command::new(NAMESPACE[0]).args(&NAMESPACE[1..]).arg("true").status();
     if !probe.is_ok_and(|s| s.success()) {
         skipped("no user and mount namespace here");
         return false;
@@ -250,9 +233,7 @@ impl StoppedMount {
     fn over(dir: &Path) -> Option<StoppedMount> {
         use std::os::fd::AsRawFd;
         use std::os::unix::ffi::OsStrExt;
-        let device = (std::fs::OpenOptions::new().read(true).write(true))
-            .open("/dev/fuse")
-            .ok();
+        let device = (std::fs::OpenOptions::new().read(true).write(true)).open("/dev/fuse").ok();
         let target = std::ffi::CString::new(dir.as_os_str().as_bytes()).expect("a path");
         let mounted = device.filter(|d| {
             let options = format!("fd={},rootmode=40000,user_id=0,group_id=0\0", d.as_raw_fd());
@@ -271,10 +252,7 @@ impl StoppedMount {
         if mounted.is_none() {
             skipped("no FUSE mount here");
         }
-        Some(StoppedMount {
-            dir: target,
-            device: Some(mounted?),
-        })
+        Some(StoppedMount { dir: target, device: Some(mounted?) })
     }
 }
 
@@ -299,12 +277,7 @@ fn an_open_on_a_stopped_mount_never_holds_the_window() {
     let mut np = Notepad::new(None);
     np.edit = MultiEdit::new("old");
     let mut ctx = test_ctx();
-    np.open_within(
-        tmp.path().join("a.txt"),
-        None,
-        Missing::Fails,
-        Duration::from_millis(50),
-    );
+    np.open_within(tmp.path().join("a.txt"), None, Missing::Fails, Duration::from_millis(50));
     assert!(box_text(&np).is_some(), "the box is up");
     np.event(MAIN, Event::Wake, &mut ctx);
     np.answer_box(Some(0));

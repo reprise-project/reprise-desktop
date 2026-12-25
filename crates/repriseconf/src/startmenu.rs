@@ -67,30 +67,20 @@ impl Entry {
     /// A row running `command`, labelled with the plain text `name`: an `&` in it is doubled, so it
     /// does not mark the access key.
     pub fn program(name: &str, icon: &str, command: String) -> Entry {
-        Entry::item(
-            &reprisekit::text::escape_mnemonic(name),
-            icon,
-            Target::Command(command),
-        )
+        Entry::item(&reprisekit::text::escape_mnemonic(name), icon, Target::Command(command))
     }
 
     /// The folder's entries, for a folder the page can open and fill.
     pub fn items(&self) -> Option<&Vec<Entry>> {
         match self {
-            Entry::Item {
-                target: Target::Folder(v),
-                ..
-            } => Some(v),
+            Entry::Item { target: Target::Folder(v), .. } => Some(v),
             _ => None,
         }
     }
 
     fn items_mut(&mut self) -> Option<&mut Vec<Entry>> {
         match self {
-            Entry::Item {
-                target: Target::Folder(v),
-                ..
-            } => Some(v),
+            Entry::Item { target: Target::Folder(v), .. } => Some(v),
             _ => None,
         }
     }
@@ -98,33 +88,21 @@ impl Entry {
     /// The page rows a Control Panel row shows ([`Target::Special`]).
     pub fn fixed(&self) -> Option<&Vec<Entry>> {
         match self {
-            Entry::Item {
-                target: Target::Special(_, Some(v)),
-                ..
-            } => Some(v),
+            Entry::Item { target: Target::Special(_, Some(v)), .. } => Some(v),
             _ => None,
         }
     }
 
     fn fixed_mut(&mut self) -> Option<&mut Vec<Entry>> {
         match self {
-            Entry::Item {
-                target: Target::Special(_, Some(v)),
-                ..
-            } => Some(v),
+            Entry::Item { target: Target::Special(_, Some(v)), .. } => Some(v),
             _ => None,
         }
     }
 
     /// Whether the row opens a submenu, one the compositor fills included.
     pub fn is_folder(&self) -> bool {
-        matches!(
-            self,
-            Entry::Item {
-                target: Target::Folder(_) | Target::Special(..),
-                ..
-            }
-        )
+        matches!(self, Entry::Item { target: Target::Folder(_) | Target::Special(..), .. })
     }
 
     pub fn label(&self) -> Option<&str> {
@@ -151,13 +129,7 @@ impl Entry {
     fn plain(&self) -> Entry {
         match self {
             Entry::Separator { .. } => Entry::Separator { id: None },
-            Entry::Item {
-                label,
-                icon,
-                tip,
-                target,
-                ..
-            } => Entry::Item {
+            Entry::Item { label, icon, tip, target, .. } => Entry::Item {
                 id: None,
                 label: label.clone(),
                 icon: icon.clone(),
@@ -329,8 +301,7 @@ pub fn show_page(entries: &mut [Entry], id: &str, on: bool) -> bool {
 
 fn hides_page(entries: &[Entry], id: &str) -> bool {
     (entries.iter()).any(|e| {
-        e.fixed()
-            .is_some_and(|v| !v.iter().any(|f| f.id() == Some(id)))
+        e.fixed().is_some_and(|v| !v.iter().any(|f| f.id() == Some(id)))
             || hides_page(e.items().map_or(&[][..], Vec::as_slice), id)
     })
 }
@@ -342,9 +313,7 @@ fn has_pages(entries: &[Entry]) -> bool {
 }
 
 pub fn default_menu() -> Vec<Entry> {
-    (crate::config::default_startmenu_entries().iter())
-        .map(from_file)
-        .collect()
+    (crate::config::default_startmenu_entries().iter()).map(from_file).collect()
 }
 
 /// `f` as [`read_entry`] reads its table.
@@ -379,15 +348,9 @@ pub fn read(doc: &DocumentMut) -> Option<Vec<Entry>> {
         return read_list(item);
     }
     crate::get(doc, &CHANGES)?;
-    let changes: Vec<_> = (crate::config::startmenu_changes_in(&doc.to_string())?)
-        .into_iter()
-        .flatten()
-        .collect();
-    Some(
-        (crate::config::startmenu_with(&changes).iter())
-            .map(from_file)
-            .collect(),
-    )
+    let changes: Vec<_> =
+        (crate::config::startmenu_changes_in(&doc.to_string())?).into_iter().flatten().collect();
+    Some((crate::config::startmenu_with(&changes).iter()).map(from_file).collect())
 }
 
 pub fn tables(item: &Item) -> Option<Vec<&dyn TableLike>> {
@@ -408,10 +371,7 @@ fn read_list(item: &Item) -> Option<Vec<Entry>> {
 
 fn read_entry(t: &dyn TableLike) -> Option<Entry> {
     let text = |name: &str| {
-        t.get(name)
-            .and_then(Item::as_str)
-            .map(str::to_string)
-            .filter(|s| !s.is_empty())
+        t.get(name).and_then(Item::as_str).map(str::to_string).filter(|s| !s.is_empty())
     };
     if t.get("separator").and_then(Item::as_bool) == Some(true) {
         return Some(Entry::Separator { id: None });
@@ -439,14 +399,7 @@ fn read_entry(t: &dyn TableLike) -> Option<Entry> {
 
 fn table(e: &Entry) -> Table {
     let mut t = Table::new();
-    let Entry::Item {
-        label,
-        icon,
-        tip,
-        target,
-        ..
-    } = e
-    else {
+    let Entry::Item { label, icon, tip, target, .. } = e else {
         t["separator"] = toml_edit::value(true);
         return t;
     };
@@ -537,17 +490,13 @@ pub fn write(doc: &mut DocumentMut, want: &[Entry], base: &[Entry], have: &[Entr
         .filter_map(|t| t.get("default")?.as_str().map(str::to_string))
         .collect();
     let old = array(doc, &CHANGES);
-    let idle = if listed {
-        idle_tables(doc, &hidden, whole || has_pages(want))
-    } else {
-        Vec::new()
-    };
+    let idle =
+        if listed { idle_tables(doc, &hidden, whole || has_pages(want)) } else { Vec::new() };
     let free: Vec<Option<&Table>> = (old.iter().enumerate())
         .map(|(i, t)| (!idle.iter().any(|(j, _)| *j == i)).then_some(t))
         .collect();
-    let made_from = paired(&free, &made, 3, |pass, o, n| {
-        o.is_some_and(|o| same_change(pass, o, n))
-    });
+    let made_from =
+        paired(&free, &made, 3, |pass, o, n| o.is_some_and(|o| same_change(pass, o, n)));
     let from: Vec<Option<usize>> = (lone.iter().map(|_| None))
         .chain(made_from.iter().copied())
         .chain(idle.iter().map(|(i, _)| Some(*i)))
@@ -629,9 +578,7 @@ fn same_change(pass: usize, old: &Table, new: &Table) -> bool {
 /// and stays on top.
 fn rewritten(old: &[Table], want: &[Entry]) -> Vec<Table> {
     let read: Vec<Option<Entry>> = old.iter().map(|t| read_entry(t)).collect();
-    let from = paired(&read, want, 3, |pass, r, w| {
-        r.as_ref().is_some_and(|r| alike(pass, r, w))
-    });
+    let from = paired(&read, want, 3, |pass, r, w| r.as_ref().is_some_and(|r| alike(pass, r, w)));
     let mut out: Vec<Table> = (want.iter().zip(&from))
         .map(|(w, f)| match f {
             Some(j) => merged(&old[*j], table(w)),
@@ -734,9 +681,8 @@ pub fn in_blocks(doc: &mut DocumentMut, key: &Key) -> bool {
     let Some(Item::Value(toml_edit::Value::Array(a))) = root.remove(key.name) else {
         return true;
     };
-    let mut tables: ArrayOfTables = (a.into_iter())
-        .filter_map(|v| lone_table(&Item::Value(v)))
-        .collect();
+    let mut tables: ArrayOfTables =
+        (a.into_iter()).filter_map(|v| lone_table(&Item::Value(v))).collect();
     if let Some(t) = tables.get_mut(0) {
         t.decor_mut().set_prefix(head);
     }
@@ -766,9 +712,7 @@ fn idle_tables(doc: &DocumentMut, hidden: &[String], pages: bool) -> Vec<(usize,
     let read = crate::config::startmenu_changes_in(&doc.to_string()).unwrap_or_default();
     let good: Vec<_> = read.iter().flatten().cloned().collect();
     let mut idle = crate::config::idle_changes(&good, hidden, pages).into_iter();
-    let keep: Vec<bool> = (read.iter())
-        .map(|c| c.is_none() || idle.next() == Some(true))
-        .collect();
+    let keep: Vec<bool> = (read.iter()).map(|c| c.is_none() || idle.next() == Some(true)).collect();
     let raw = item.as_array_of_tables().into_iter().flatten();
     (raw.zip(keep).enumerate())
         .filter(|(_, (_, keep))| *keep)
@@ -859,15 +803,8 @@ fn diff(folder: &str, defaults: &[Entry], want: &[Entry], out: &mut Vec<Table>) 
         let mut t = Table::new();
         t["default"] = toml_edit::value(id);
         if let (
-            Entry::Item {
-                label, icon, tip, ..
-            },
-            Entry::Item {
-                label: l,
-                icon: i,
-                tip: p,
-                ..
-            },
+            Entry::Item { label, icon, tip, .. },
+            Entry::Item { label: l, icon: i, tip: p, .. },
         ) = (d, w)
         {
             if l != label {
@@ -1000,9 +937,7 @@ impl RowEdit {
                 let e = level(entries, parent).and_then(|v| v.get_mut(i));
                 let shown = (e.and_then(|e| e.fixed()))
                     .is_some_and(|v| v.iter().any(|f| f.id() == Some(row.as_str())));
-                (shown && show_page(entries, row, false))
-                    .then_some(())
-                    .ok_or_else(gone)
+                (shown && show_page(entries, row, false)).then_some(()).ok_or_else(gone)
             }
         }
     }
@@ -1089,32 +1024,11 @@ command = \"b\"
         let at = vec![step(2, "B")];
         assert_eq!(after(RowEdit::Delete { at }), "A F{x y}");
         let (from, into) = (vec![step(1, "F"), step(1, "y")], vec![]);
-        assert_eq!(
-            after(RowEdit::Move {
-                from,
-                into,
-                slot: 0
-            }),
-            "y A F{x} B"
-        );
+        assert_eq!(after(RowEdit::Move { from, into, slot: 0 }), "y A F{x} B");
         let (from, into) = (vec![step(0, "A")], vec![step(1, "F")]);
-        assert_eq!(
-            after(RowEdit::Move {
-                from,
-                into,
-                slot: 2
-            }),
-            "F{x y A} B"
-        );
+        assert_eq!(after(RowEdit::Move { from, into, slot: 2 }), "F{x y A} B");
         let (from, into) = (vec![step(0, "A")], vec![]);
-        assert_eq!(
-            after(RowEdit::Move {
-                from,
-                into,
-                slot: 3
-            }),
-            "F{x y} B A"
-        );
+        assert_eq!(after(RowEdit::Move { from, into, slot: 3 }), "F{x y} B A");
     }
 
     #[test]
@@ -1130,14 +1044,8 @@ label = \"Tool\"
 icon = \"system-run\"
 command = \"tool\"
 ";
-        let icons: Vec<_> = load(text)
-            .iter()
-            .map(|e| e.icon().map(str::to_string))
-            .collect();
-        assert_eq!(
-            icons,
-            [Some(RUN_ICON.to_string()), Some("system-run".to_string())]
-        );
+        let icons: Vec<_> = load(text).iter().map(|e| e.icon().map(str::to_string)).collect();
+        assert_eq!(icons, [Some(RUN_ICON.to_string()), Some("system-run".to_string())]);
     }
 
     #[test]
@@ -1146,17 +1054,7 @@ command = \"tool\"
         let at = vec![step(0, "Gone")];
         assert!(edit_text(text, &RowEdit::Delete { at }).is_err());
         let (from, into) = (vec![step(0, "F")], vec![step(0, "F")]);
-        assert!(
-            edit_text(
-                text,
-                &RowEdit::Move {
-                    from,
-                    into,
-                    slot: 0
-                }
-            )
-            .is_err()
-        );
+        assert!(edit_text(text, &RowEdit::Move { from, into, slot: 0 }).is_err());
     }
 
     #[test]
@@ -1164,14 +1062,7 @@ command = \"tool\"
         let m = default_menu();
         let label = m[0].label().unwrap().to_string();
         let at = vec![(0, label)];
-        let saved = edit_text(
-            "",
-            &RowEdit::Rename {
-                at,
-                to: "Mine".into(),
-            },
-        )
-        .unwrap();
+        let saved = edit_text("", &RowEdit::Rename { at, to: "Mine".into() }).unwrap();
         assert!(saved.contains("[[startmenu_changes]]"), "{saved}");
         assert!(!saved.contains("[[startmenu]]"), "{saved}");
         let mut want = m;
@@ -1182,10 +1073,7 @@ command = \"tool\"
     #[test]
     fn a_row_edit_the_file_cannot_take_is_an_error() {
         let label = default_menu()[0].label().unwrap().to_string();
-        let edit = RowEdit::Rename {
-            at: vec![(0, label)],
-            to: "Mine".into(),
-        };
+        let edit = RowEdit::Rename { at: vec![(0, label)], to: "Mine".into() };
         assert!(edit_text("startmenu_changes = 3\n", &edit).is_err());
     }
 
@@ -1200,9 +1088,7 @@ command = \"tool\"
     }
 
     fn page_ids(e: &Entry) -> Vec<&str> {
-        (e.fixed().into_iter().flatten())
-            .filter_map(Entry::id)
-            .collect()
+        (e.fixed().into_iter().flatten()).filter_map(Entry::id).collect()
     }
 
     const CONTROL_PANEL: [usize; 2] = [2, 0];
@@ -1216,10 +1102,7 @@ command = \"tool\"
         assert_eq!(rows[0].0.label(), Some("Appearance"), "sorted by name");
         assert_eq!(rows[3].0.label(), Some("Fonts and Icons"));
         assert!(show_page(&mut m, "control-panel-mouse", false));
-        assert!(
-            !show_page(&mut m, "control-panel-mouse", false),
-            "already hidden"
-        );
+        assert!(!show_page(&mut m, "control-panel-mouse", false), "already hidden");
         assert!(!show_page(&mut m, "nothing", false));
         let text = saved("", &m);
         assert_eq!(
@@ -1230,9 +1113,7 @@ command = \"tool\"
         assert_eq!(back, m);
         let cp = get(&back, &CONTROL_PANEL).unwrap();
         assert!(!page_ids(cp).contains(&"control-panel-mouse"));
-        let mouse = fixed_rows(cp)
-            .into_iter()
-            .find(|(f, _)| f.id() == Some("control-panel-mouse"));
+        let mouse = fixed_rows(cp).into_iter().find(|(f, _)| f.id() == Some("control-panel-mouse"));
         assert_eq!(
             mouse.map(|(f, on)| (f.label().map(str::to_string), on)),
             Some((Some("Mouse".into()), false))
@@ -1279,11 +1160,7 @@ command = \"tool\"
     fn control_panel_moved_to_another_folder_keeps_its_hidden_pages() {
         let text = "[[startmenu_changes]]\ndefault = \"control-panel-mouse\"\nhidden = true\n";
         let from = vec![step(2, "&Settings"), step(0, "&Control Panel")];
-        let moved = RowEdit::Move {
-            from,
-            into: vec![],
-            slot: 0,
-        };
+        let moved = RowEdit::Move { from, into: vec![], slot: 0 };
         let out = edit_text(text, &moved).unwrap();
         assert_eq!(count(&out, "default = \"control-panel-mouse\""), 1, "{out}");
         let m = load(&out);
@@ -1392,11 +1269,7 @@ command = \"foot\"
                         Entry::item("Apps", "", Target::Special("programs".into(), None)),
                     ])
                 ),
-                Entry::item(
-                    "Spawned",
-                    "",
-                    Target::Action("spawn".into(), Some("foot".into()))
-                ),
+                Entry::item("Spawned", "", Target::Action("spawn".into(), Some("foot".into()))),
             ]
         );
         assert_eq!(whole(&menu), text);
@@ -1537,11 +1410,7 @@ command = \"a\"
     fn the_default_menu_is_written_as_no_block_at_all() {
         let text = "[[startmenu]]\nlabel = \"A\"\ncommand = \"a\"\n";
         assert_eq!(saved(text, &default_menu()), "");
-        assert_eq!(
-            saved(text, &load(text)),
-            text,
-            "an unchanged menu leaves the file alone"
-        );
+        assert_eq!(saved(text, &load(text)), text, "an unchanged menu leaves the file alone");
     }
 
     #[test]
@@ -1550,14 +1419,8 @@ command = \"a\"
         assert_eq!(shift(&mut m, &[0], -1), None);
         assert_eq!(shift(&mut m, &[8], 1), None);
         assert_eq!(shift(&mut m, &[2, 0], 1), Some(vec![2, 1]));
-        assert_eq!(
-            get(&m, &[2, 0]).and_then(Entry::id),
-            Some("settings-separator")
-        );
-        assert_eq!(
-            get(&m, &[2, 1]).and_then(Entry::label),
-            Some("&Control Panel")
-        );
+        assert_eq!(get(&m, &[2, 0]).and_then(Entry::id), Some("settings-separator"));
+        assert_eq!(get(&m, &[2, 1]).and_then(Entry::label), Some("&Control Panel"));
         assert_eq!(shift(&mut m, &[0], 1), Some(vec![1]));
         assert_eq!(get(&m, &[0]).and_then(Entry::label), Some("&Documents"));
     }
@@ -1575,17 +1438,10 @@ command = \"a\"
         bare.truncate(6);
         assert_eq!(insertion(&bare, None), vec![6], "a menu without them");
         let mut lock = m.clone();
-        lock.insert(
-            8,
-            Entry::item("&Lock", "", Target::Action("lock".into(), None)),
-        );
+        lock.insert(8, Entry::item("&Lock", "", Target::Action("lock".into(), None)));
         assert_eq!(insertion(&lock, None), vec![6], "a Lock row joins them");
         assert_eq!(insertion(&m, Some(&[2])), vec![2, 5], "into Settings");
-        assert_eq!(
-            insertion(&m, Some(&[2, 1])),
-            vec![2, 2],
-            "after the separator"
-        );
+        assert_eq!(insertion(&m, Some(&[2, 1])), vec![2, 2], "after the separator");
         assert_eq!(
             insertion(&m, Some(&[0])),
             vec![1],
@@ -1601,20 +1457,14 @@ command = \"a\"
         put(&mut m, &at, Entry::program("Plans", "", "plans".into())).unwrap();
         let text = saved("", &m);
         assert_eq!(load(&text), m);
-        let changes: Vec<_> = (crate::config::startmenu_changes_in(&text).unwrap())
-            .into_iter()
-            .flatten()
-            .collect();
+        let changes: Vec<_> =
+            (crate::config::startmenu_changes_in(&text).unwrap()).into_iter().flatten().collect();
         let labels: Vec<_> = (crate::config::startmenu_with(&changes).iter())
             .rev()
             .take(3)
             .map(|e| e.label.clone().unwrap_or_default())
             .collect();
-        assert_eq!(
-            labels,
-            ["T&urn Off Computer...", "Plans", "&Log Off {user}..."],
-            "{text}"
-        );
+        assert_eq!(labels, ["T&urn Off Computer...", "Plans", "&Log Off {user}..."], "{text}");
     }
 
     #[test]
@@ -1641,18 +1491,11 @@ name = "Virtual-1"
         let at = insertion(&m, Some(&[1]));
         put(&mut m, &at, Entry::program("Plans", "", "plans".into())).unwrap();
         let saved = saved(text, &m);
-        let labels: Vec<_> = load(&saved)
-            .iter()
-            .filter_map(|e| e.label().map(str::to_string))
-            .collect();
+        let labels: Vec<_> =
+            load(&saved).iter().filter_map(|e| e.label().map(str::to_string)).collect();
         assert_eq!(
             labels,
-            [
-                "&Run...",
-                "&Log Off {user}...",
-                "Plans",
-                "T&urn Off Computer..."
-            ],
+            ["&Run...", "&Log Off {user}...", "Plans", "T&urn Off Computer..."],
             "{saved}"
         );
     }
@@ -1681,19 +1524,9 @@ name = "Virtual-1"
         take(&mut m, &[4]).unwrap();
         shift(&mut m, &[4], -4).unwrap();
         assert!(rename(&mut m, &[4, 0], "&Files..."));
-        put(
-            &mut m,
-            &[3, 4],
-            Entry::program("Scan", "scanner", "simple-scan".into()),
-        )
-        .unwrap();
+        put(&mut m, &[3, 4], Entry::program("Scan", "scanner", "simple-scan".into())).unwrap();
         let end = m.len();
-        put(
-            &mut m,
-            &[end],
-            Entry::item("New Folder", "", Target::Folder(Vec::new())),
-        )
-        .unwrap();
+        put(&mut m, &[end], Entry::item("New Folder", "", Target::Folder(Vec::new()))).unwrap();
         let text = saved("", &m);
         assert_eq!(
             text,
@@ -1723,16 +1556,8 @@ items = []
 "#
         );
         assert_eq!(load(&text), m);
-        assert_eq!(
-            saved(&text, &m),
-            text,
-            "an unchanged menu leaves the file alone"
-        );
-        assert_eq!(
-            saved(&text, &default_menu()),
-            "",
-            "the default menu takes the key out"
-        );
+        assert_eq!(saved(&text, &m), text, "an unchanged menu leaves the file alone");
+        assert_eq!(saved(&text, &default_menu()), "", "the default menu takes the key out");
     }
 
     /// The paths of every folder of entries in `entries`, default or the user's own.
@@ -1810,11 +1635,7 @@ items = []
                 rename(m, &at, to.as_deref().unwrap_or("Re&named"));
             }
             3 | 4 => drop(put(m, &at, Entry::program("Mine", "", "mine".into()))),
-            5 => drop(put(
-                m,
-                &at,
-                Entry::item("New Folder", "", Target::Folder(Vec::new())),
-            )),
+            5 => drop(put(m, &at, Entry::item("New Folder", "", Target::Folder(Vec::new())))),
             6 if roll(4) == 0 => level(m, &folder).unwrap().clear(),
             _ => drop(put(m, &at, Entry::program("Other", "x", "other".into()))),
         }
@@ -1868,11 +1689,7 @@ items = []
 
     fn each_comment_once(text: &str) {
         let mut seen = Vec::new();
-        for c in text
-            .lines()
-            .filter_map(|l| l.split_once('#'))
-            .map(|(_, c)| c)
-        {
+        for c in text.lines().filter_map(|l| l.split_once('#')).map(|(_, c)| c) {
             assert!(!seen.contains(&c), "#{c} twice in\n{text}");
             seen.push(c);
         }
@@ -2111,11 +1928,7 @@ command = "mine" # my tool
              [[startmenu_changes]]\ndefault = \"help\"\nhidden = true\n"
         );
         let scalar = "startmenu_changes = 3\n";
-        assert_eq!(
-            saved(scalar, &want),
-            scalar,
-            "a value no table stays, and so does the menu"
-        );
+        assert_eq!(saved(scalar, &want), scalar, "a value no table stays, and so does the menu");
     }
 
     #[test]

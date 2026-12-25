@@ -11,8 +11,5 @@ pub fn insets(st: &Style) -> Option<(Insets, Insets)> {
 pub fn draw_box(st: &Style, c: &mut Canvas, r: Rect, s: i32, fallback: Color) -> Option<Color> {
     st.part(Part::Tooltip)?;
     st.draw(c, r, Part::Tooltip, State::Normal, s);
-    Some(
-        st.text_color(Part::Tooltip, State::Normal)
-            .unwrap_or(fallback),
-    )
+    Some(st.text_color(Part::Tooltip, State::Normal).unwrap_or(fallback))
 }

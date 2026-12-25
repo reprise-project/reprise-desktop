@@ -39,11 +39,7 @@ pub fn layout(rb: &Rebar, r: Rect, m: &RebarMetrics) -> Vec<Rect> {
 }
 
 pub fn height(rb: &Rebar, m: &RebarMetrics) -> i32 {
-    rb.bands
-        .iter()
-        .enumerate()
-        .map(|(i, b)| above(i, m) + b.height)
-        .sum()
+    rb.bands.iter().enumerate().map(|(i, b)| above(i, m) + b.height).sum()
 }
 
 pub fn draw(c: &mut Canvas, p: &Paint, rb: &Rebar, r: Rect) {
@@ -84,9 +80,7 @@ mod tests {
     const BLUE_HEIGHT: i32 = 86;
 
     fn bands(heights: [i32; 3]) -> Rebar {
-        Rebar {
-            bands: heights.iter().map(|&height| Band { height }).collect(),
-        }
+        Rebar { bands: heights.iter().map(|&height| Band { height }).collect() }
     }
 
     fn explorer() -> Rebar {
@@ -111,10 +105,7 @@ mod tests {
     #[test]
     fn blues_first_band_wears_no_line() {
         let rb = bands(BLUE_HEIGHTS);
-        let m = interfaces::blue_theme(Variant::Blue)
-            .look
-            .controls_at_100()
-            .rebar;
+        let m = interfaces::blue_theme(Variant::Blue).look.controls_at_100().rebar;
         let rects = layout(&rb, Rect::new(0, 0, 792, BLUE_HEIGHT), &m);
         let ys: Vec<i32> = rects.iter().map(|r| r.y).collect();
         assert_eq!(ys, BLUE_CONTENT);
@@ -159,11 +150,7 @@ mod tests {
         for (i, &y) in LINES.iter().enumerate() {
             for x in [0, 400, 791] {
                 assert_eq!(c.get(x, y), cs.button_shadow.argb(), "band {i} at x {x}");
-                assert_eq!(
-                    c.get(x, y + 1),
-                    cs.button_hilight.argb(),
-                    "band {i} at x {x}"
-                );
+                assert_eq!(c.get(x, y + 1), cs.button_hilight.argb(), "band {i} at x {x}");
             }
         }
         assert_eq!(c.get(400, CONTENT[1]), cs.button_face.argb());
@@ -172,12 +159,7 @@ mod tests {
     #[test]
     fn blue_draws_its_background_and_band_lines() {
         const MARK: Color = Color::rgb(1, 2, 3);
-        for v in [
-            Variant::Blue,
-            Variant::Olive,
-            Variant::Silver,
-            Variant::Steel,
-        ] {
+        for v in [Variant::Blue, Variant::Olive, Variant::Silver, Variant::Steel] {
             let theme = interfaces::blue_theme(v);
             let rb = bands(BLUE_HEIGHTS);
             let r = Rect::new(0, 0, 792, BLUE_HEIGHT);

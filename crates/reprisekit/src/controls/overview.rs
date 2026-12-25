@@ -49,11 +49,7 @@ pub fn draw(
                 }
             };
             let (w, h) = (icon.width as i32, icon.height as i32);
-            canvas.blit_over(
-                pic.x + (pic.width - w) / 2,
-                pic.y + (pic.height - h) / 2,
-                icon,
-            );
+            canvas.blit_over(pic.x + (pic.width - w) / 2, pic.y + (pic.height - h) / 2, icon);
         }
         let (ix, tx, title) = title_run(
             row,
@@ -74,11 +70,7 @@ pub fn draw(
                 row,
                 &title.text,
                 false,
-                if i == selected {
-                    cs.hilight_text
-                } else {
-                    on_dim
-                },
+                if i == selected { cs.hilight_text } else { on_dim },
                 size,
             );
         }
@@ -120,12 +112,7 @@ mod tests {
                 picture: Some(l.pictures[0]),
                 stand_in: None,
             },
-            Cell {
-                title: "Notepad",
-                icon: None,
-                picture: None,
-                stand_in: None,
-            },
+            Cell { title: "Notepad", icon: None, picture: None, stand_in: None },
             Cell {
                 title: "Explorer",
                 icon: Some(&icon),
@@ -149,11 +136,7 @@ mod tests {
         assert_eq!(c.get(cell.x + 1, cell.y + 1), hl);
         assert_eq!(c.get(cell.x + 2, cell.y + 2), hl, "2 px inside it");
         assert_eq!(c.get(cell.x + 3, cell.y + 3), 0, "clear inside the frame");
-        assert_eq!(
-            c.get(cell.x, row.y + 1),
-            ring,
-            "the ring goes round the band"
-        );
+        assert_eq!(c.get(cell.x, row.y + 1), ring, "the ring goes round the band");
         assert_eq!(c.get(cell.x + 1, row.y + 1), hl, "the band");
         assert_eq!(c.get(cell.right() - 4, row.bottom() - 2), hl);
         assert_eq!(c.get(cell.x + 20, cell.bottom() - 1), ring);
@@ -172,10 +155,7 @@ mod tests {
         let dim = Color::rgb(v, v, v);
         let text = TextRenderer::load(&FontConfig::default());
         for contrast in crate::glass::contrast::Contrast::ALL {
-            let theme = Theme {
-                colors: contrast.colors(),
-                ..Theme::default()
-            };
+            let theme = Theme { colors: contrast.colors(), ..Theme::default() };
             let (c, l) = sample_in(&theme, &text, 0, Some(2), 1);
             let (picked, hot) = (l.cells[0], l.cells[2]);
             for (what, r) in [("picked", picked), ("hot", hot)] {
@@ -201,10 +181,7 @@ mod tests {
         let mut got = Vec::new();
         for contrast in crate::glass::contrast::Contrast::ALL {
             for scale in [1, 2] {
-                let theme = Theme {
-                    colors: contrast.colors(),
-                    ..Theme::default()
-                };
+                let theme = Theme { colors: contrast.colors(), ..Theme::default() };
                 let (c, _) = sample_in(&theme, &text, 0, Some(2), scale);
                 got.push((format!("{contrast:?} {scale}"), crate::pins::fnv(&c)));
             }
@@ -234,17 +211,13 @@ mod tests {
             .collect();
         assert!(!ink.is_empty());
         let red = Color::rgb(255, 0, 0).argb();
-        let icon: Vec<i32> = (row.x..row.right())
-            .filter(|&x| c.get(x, row.y + row.height / 2) == red)
-            .collect();
+        let icon: Vec<i32> =
+            (row.x..row.right()).filter(|&x| c.get(x, row.y + row.height / 2) == red).collect();
         assert_eq!(icon.len(), ICON_PX as usize);
         let (from, to) = (icon[0], *ink.last().unwrap());
         let mid = (from + to) / 2;
         assert!((mid - (row.x + row.width / 2)).abs() <= 2, "{from}..{to}");
-        assert!(
-            ink[0] >= icon[ICON_PX as usize - 1] + ICON_GAP,
-            "text after the icon"
-        );
+        assert!(ink[0] >= icon[ICON_PX as usize - 1] + ICON_GAP, "text after the icon");
     }
 
     #[test]

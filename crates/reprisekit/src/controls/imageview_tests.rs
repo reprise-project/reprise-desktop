@@ -7,9 +7,7 @@ use crate::pins::fnv;
 
 /// `w` x `h` with each pixel's red its x and green its y, so a read names where it came from.
 fn coded(w: u32, h: u32) -> Canvas {
-    let px = (0..w * h)
-        .map(|i| 0xFF00_0000 | (i % w) << 16 | (i / w) << 8)
-        .collect();
+    let px = (0..w * h).map(|i| 0xFF00_0000 | (i % w) << 16 | (i / w) << 8).collect();
     Canvas::from_pixels(w, h, px)
 }
 
@@ -60,18 +58,10 @@ fn each_turn_reads_the_pixel_that_lands_there() {
     // A 3x2 picture; the top-left pixel shown after each clockwise turn.
     let size = (3, 2);
     assert_eq!(source_of(0, 0, size, 0), (0, 0));
-    assert_eq!(
-        source_of(0, 0, size, 1),
-        (0, 1),
-        "the bottom-left comes to the top"
-    );
+    assert_eq!(source_of(0, 0, size, 1), (0, 1), "the bottom-left comes to the top");
     assert_eq!(source_of(0, 0, size, 2), (2, 1));
     assert_eq!(source_of(0, 0, size, 3), (2, 0));
-    assert_eq!(
-        source_of(1, 2, size, 1),
-        (2, 0),
-        "the shown 2x3's bottom-right"
-    );
+    assert_eq!(source_of(1, 2, size, 1), (2, 0), "the shown 2x3's bottom-right");
     assert_eq!(turned(size, 1), (2, 3));
     assert_eq!(turned(size, 2), (3, 2));
 }
@@ -85,11 +75,7 @@ fn render_turns_and_scales_the_picture() {
     assert_eq!(at(&r, 1, 0), (0, 0));
     assert_eq!(at(&r, 1, 3), (3, 0));
     let half = render(&coded(4, 4), 0, (2, 2));
-    assert_eq!(
-        at(&half, 1, 1),
-        (3, 3),
-        "the 2x2 box (2..4) averages to 2.5, rounded up"
-    );
+    assert_eq!(at(&half, 1, 1), (3, 3), "the 2x2 box (2..4) averages to 2.5, rounded up");
 }
 
 #[test]
@@ -200,20 +186,14 @@ fn draw_samples_the_turned_picture_and_prefers_the_rendered_copy() {
     assert_eq!(lay.content, (4, 8));
     let pic = coded(4, 2);
     let mut c = Canvas::new(4, 8);
-    let src = Source {
-        picture: &pic,
-        rendered: None,
-    };
+    let src = Source { picture: &pic, rendered: None };
     draw(&mut c, &p, &v, src, &lay, Color::rgb(0, 0, 0));
     assert_eq!(at(&c, 0, 0), (0, 1));
     assert_eq!(at(&c, 1, 1), (0, 1), "nearest picture pixel, twice as big");
     assert_eq!(at(&c, 3, 7), (3, 0));
     let mut red = Canvas::new(4, 8);
     red.fill_rect(red.bounds(), Color::rgb(0xFF, 0, 0));
-    let src = Source {
-        picture: &pic,
-        rendered: Some(&red),
-    };
+    let src = Source { picture: &pic, rendered: Some(&red) };
     draw(&mut c, &p, &v, src, &lay, Color::rgb(0, 0, 0));
     assert_eq!(c.get(2, 2), 0xFFFF_0000);
 }
@@ -230,26 +210,16 @@ fn a_see_through_picture_shows_a_checker_of_8_px_squares_through_it() {
         let mut pic = Canvas::from_pixels(20, 20, vec![0; 400]);
         pic.pixels[0] = 0x8080_0000;
         let mut c = Canvas::with_scale(24, 24, s);
-        let src = Source {
-            picture: &pic,
-            rendered: None,
-        };
+        let src = Source { picture: &pic, rendered: None };
         draw(&mut c, &p, &v, src, &lay, Color::rgb(0, 0, 0xFF));
         let at = |x: i32, y: i32| c.pixels[((oy + y) * 24 * s + ox + x) as usize];
-        assert_eq!(
-            at(0, 0),
-            0xFFFF_7F7F,
-            "half see-through red over the light square"
-        );
+        assert_eq!(at(0, 0), 0xFFFF_7F7F, "half see-through red over the light square");
         assert_eq!(at(s, 0), light, "@{s}");
         assert_eq!(at(8 * s - 1, 8 * s - 1), light, "@{s}");
         assert_eq!(at(8 * s, 0), dark, "@{s}");
         assert_eq!(at(0, 8 * s), dark, "@{s}");
         assert_eq!(at(8 * s, 8 * s), light, "@{s}");
-        assert_eq!(
-            c.pixels[0], 0xFF00_00FF,
-            "the ground stays outside the picture @{s}"
-        );
+        assert_eq!(c.pixels[0], 0xFF00_00FF, "the ground stays outside the picture @{s}");
     }
 }
 
@@ -268,10 +238,7 @@ fn a_caption_is_white_on_a_dark_band_over_any_picture_and_is_pinned() {
             let light = |(x, y): (i32, i32), c: &Canvas| c.get(x, y) & 0xFF;
             let band = (row(50).chain(row(74))).filter(|&(x, _)| (72..88).contains(&x));
             assert!(band.clone().all(|at| light(at, &c) <= 0x50), "{name}");
-            assert!(
-                (row(60).chain(row(62))).any(|at| light(at, &c) > 0xE0),
-                "{name}: white text"
-            );
+            assert!((row(60).chain(row(62))).any(|at| light(at, &c) > 0xE0), "{name}: white text");
             assert!(row(20).all(|at| light(at, &c) == u32::from(ground)));
             got.push((format!("{name} {}", caption.len()), fnv(&c)));
         }
@@ -284,11 +251,9 @@ fn a_caption_is_white_on_a_dark_band_over_any_picture_and_is_pinned() {
 #[test]
 fn the_view_is_pinned_per_interface_and_scale() {
     let mut got = Vec::new();
-    for (name, i) in [
-        ("classic", Interface::Classic),
-        ("blue", Interface::Blue),
-        ("glass", Interface::Glass),
-    ] {
+    for (name, i) in
+        [("classic", Interface::Classic), ("blue", Interface::Blue), ("glass", Interface::Glass)]
+    {
         for s in [1, 2] {
             let mut theme = theme_for(i);
             theme.look = theme.look.at_scale(s);
@@ -301,10 +266,7 @@ fn the_view_is_pinned_per_interface_and_scale() {
             v.bars.motion(v.bar_at(&lay, 155, 5));
             let pic = coded(240, 160);
             let mut c = Canvas::with_scale(160, 120, s);
-            let src = Source {
-                picture: &pic,
-                rendered: None,
-            };
+            let src = Source { picture: &pic, rendered: None };
             draw(&mut c, &p, &v, src, &lay, theme.colors.window);
             got.push((format!("{name}@{s}"), fnv(&c)));
         }
@@ -325,31 +287,16 @@ fn at_scale_1_5_100_percent_draws_each_picture_pixel_on_one_device_pixel() {
     assert_eq!(v.picture_rect(&lay), Rect::new(33, 40, 534, 400));
     let pic = coded(800, 600);
     let mut c = Canvas::new(900, 630);
-    let src = Source {
-        picture: &pic,
-        rendered: None,
-    };
+    let src = Source { picture: &pic, rendered: None };
     draw_pixels(&mut c, &v, src, &lay, Color::rgb(1, 2, 3), (0, 45));
     let (x0, y0) = (ox as u32, (oy - 45) as u32);
     for k in 0..800 {
-        assert_eq!(
-            at(&c, x0 + k, y0 + 255).0,
-            k % 256,
-            "column {k} is picture column {k}"
-        );
+        assert_eq!(at(&c, x0 + k, y0 + 255).0, k % 256, "column {k} is picture column {k}");
     }
     for k in 0..600 {
-        assert_eq!(
-            at(&c, x0 + 7, y0 + k).1,
-            k % 256,
-            "row {k} is picture row {k}"
-        );
+        assert_eq!(at(&c, x0 + 7, y0 + k).1, k % 256, "row {k} is picture row {k}");
     }
-    assert_eq!(
-        c.pixels[0],
-        Color::rgb(1, 2, 3).argb(),
-        "the ground fills the rest"
-    );
+    assert_eq!(c.pixels[0], Color::rgb(1, 2, 3).argb(), "the ground fills the rest");
 }
 
 /// The layer's size is its logical size times the scale, rounded.
@@ -365,10 +312,7 @@ fn at_scale_1_5_a_scrolled_picture_fills_a_layer_on_a_half_device_px() {
     assert_eq!(b, Rect::new(2, 2, 302, 227));
     let ground = Color::rgb(1, 2, 3).argb();
     let pic = coded(1000, 800);
-    let src = Source {
-        picture: &pic,
-        rendered: None,
-    };
+    let src = Source { picture: &pic, rendered: None };
     let mut c = Canvas::new(b.width as u32, b.height as u32);
     draw_pixels(&mut c, &v, src, &lay, Color::rgb(1, 2, 3), (b.x, b.y));
     let px = |x: i32, y: i32| c.pixels[(y * b.width + x) as usize];

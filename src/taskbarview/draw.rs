@@ -40,12 +40,10 @@ impl State {
         if crate::taskbar::spot_due(drawn, x, fading, armed) != crate::taskbar::SpotStep::Arm {
             return;
         }
-        let token = self
-            .handle
-            .insert_source(Timer::from_duration(SPOT_TICK), |_, _, state| {
-                state.spot_tick();
-                TimeoutAction::Drop
-            });
+        let token = self.handle.insert_source(Timer::from_duration(SPOT_TICK), |_, _, state| {
+            state.spot_tick();
+            TimeoutAction::Drop
+        });
         match token {
             Ok(t) => self.bar_shared.spot_timer = Some(t),
             Err(e) => log::warn!("spot timer: {}", e.error),
@@ -67,12 +65,7 @@ impl State {
     }
 
     pub(super) fn held_task(&self, bar: &Bar) -> Option<usize> {
-        let Interaction::TaskPress {
-            bar: tree,
-            key,
-            dragging: false,
-            ..
-        } = self.interaction
+        let Interaction::TaskPress { bar: tree, key, dragging: false, .. } = self.interaction
         else {
             return None;
         };
@@ -98,8 +91,7 @@ impl State {
         if b.width <= 0 || !self.has_bar(&bar.output) {
             self.scene.set_enabled(bar.tree, false);
             self.scene.set_enabled(bar.orb_tree, false);
-            bar.glass
-                .set(&mut self.scene, &self.glass, bar.glass_tree, None);
+            bar.glass.set(&mut self.scene, &self.glass, bar.glass_tree, None);
             bar.slots.clear();
             bar.shown = Default::default();
             bar.start_mix = None;
@@ -146,11 +138,7 @@ impl State {
                 false => measure(&date),
             },
         });
-        let theme = if scale == 1 {
-            Cow::Borrowed(base)
-        } else {
-            Cow::Owned(base.scaled(scale))
-        };
+        let theme = if scale == 1 { Cow::Borrowed(base) } else { Cow::Owned(base.scaled(scale)) };
         let px = theme.icon_size();
         let active = self.active_task_window();
         let slide = self.config.effects.task_button_slide && !self.task_dragging(bar.tree);
@@ -174,13 +162,7 @@ impl State {
                 .map(|q| quick_icon(icons, q.entry.icon.as_deref(), px))
                 .collect()
         };
-        let TaskWindows {
-            windows,
-            apps,
-            places,
-            dialogs,
-            pager,
-        } = tasks;
+        let TaskWindows { windows, apps, places, dialogs, pager } = tasks;
         let (pin_count, pin_of, pin_icons): (usize, Vec<Option<usize>>, Vec<Option<String>>) =
             if pinned {
                 let pins: &[QuickItem] = &self.quicklaunch;
@@ -253,10 +235,7 @@ impl State {
         let now = crate::animclock::now();
         let dialog_tasks: Vec<crate::taskbar::DialogTask> = dialogs
             .iter()
-            .map(|d| crate::taskbar::DialogTask {
-                id: d.id,
-                place: d.place,
-            })
+            .map(|d| crate::taskbar::DialogTask { id: d.id, place: d.place })
             .collect();
         let (slots, shown) = crate::taskbar::lay_slots(
             &mut layout,
@@ -276,9 +255,7 @@ impl State {
         let task_px = shape.task_icon * scale;
         let task_glow = base.look.style().and_then(|s| s.task_glow);
         let glow_of = |icon: &Option<Arc<Canvas>>| {
-            task_glow
-                .zip(icon.as_deref())
-                .and_then(|(g, ic)| glow_colour(g, ic))
+            task_glow.zip(icon.as_deref()).and_then(|(g, ic)| glow_colour(g, ic))
         };
         let index = &self.app_index;
         let wins = &self.windows;
@@ -288,10 +265,7 @@ impl State {
             .iter()
             .map(|slot| {
                 let group = &slot.windows;
-                if let Some(d) = slot
-                    .dialog
-                    .and_then(|id| dialogs.iter().find(|d| d.id == id))
-                {
+                if let Some(d) = slot.dialog.and_then(|id| dialogs.iter().find(|d| d.id == id)) {
                     let icon =
                         (d.icon.as_deref()).and_then(|n| crate::icon::unread(icons, n, task_px));
                     return crate::taskbar::dialog_entry(&d.title, d.active, icon);
@@ -337,12 +311,12 @@ impl State {
             .collect();
         let group = mode == crate::config::TaskbarButtons::Group;
         let row_before = taskslide::Before::of(bar);
-        let ring = (self.bar_shared.keys.as_ref())
-            .filter(|k| k.bar == bar.tree)
-            .and_then(|k| match k.at {
+        let ring = (self.bar_shared.keys.as_ref()).filter(|k| k.bar == bar.tree).and_then(|k| {
+            match k.at {
                 TaskbarHit::Task(i) => Some((i, bar.slots.clone())),
                 _ => None,
-            });
+            }
+        });
         bar.slots = (slots.iter())
             .map(|s| crate::taskbar::Slot {
                 windows: s.windows.iter().map(|&i| windows[i]).collect(),
@@ -367,9 +341,7 @@ impl State {
         let start_icon = start_icon(&self.config, icons, scale);
         bar.tray_drag = crate::tray::drag::drawn(self, bar);
         bar.tray_drop_hides = crate::tray::drag::hides(self, bar);
-        let task_hot = bar
-            .task_hot
-            .and_then(|key| crate::taskbar::find_task(&bar.slots, &key));
+        let task_hot = bar.task_hot.and_then(|key| crate::taskbar::find_task(&bar.slots, &key));
         bar.task_held = self.held_task(bar);
         // An idle pin's slot light has no spot, so moves over it redraw nothing.
         let spot = bar.task_held.or(task_hot).is_some_and(|i| {
@@ -399,9 +371,8 @@ impl State {
                 s.windows.iter().find_map(|id| {
                     let w = self.windows.iter().find(|w| w.id == *id)?;
                     let entries = &self.launcher_entries;
-                    entries.progress(pid(w.id), &w.app_id(), &self.app_index, |p| {
-                        owners.contains(&p)
-                    })
+                    entries
+                        .progress(pid(w.id), &w.app_id(), &self.app_index, |p| owners.contains(&p))
                 })
             })
             .collect();
@@ -473,10 +444,7 @@ impl State {
             meter: crate::netspeed::lines(self),
         };
         let layout = bar.layout.scaled(scale);
-        let (text, start_text) = (
-            self.text.for_target(target),
-            self.start_text.for_target(target),
-        );
+        let (text, start_text) = (self.text.for_target(target), self.start_text.for_target(target));
         // The orb's rows past the bar, and while held the whole orb, which then stands over the
         // menu unless a fullscreen window covers the bar.
         let draw_orb = |state: &TaskbarState| {
@@ -496,11 +464,7 @@ impl State {
         let paint = |state: &TaskbarState, r: Rect| {
             let mut canvas = Canvas::new(whole.width as u32, whole.height as u32);
             redraw(&mut canvas, state, r);
-            if r == whole {
-                canvas
-            } else {
-                canvas.copy_rect(r)
-            }
+            if r == whole { canvas } else { canvas.copy_rect(r) }
         };
         let held = state.start_pressed;
         let fading =
@@ -531,38 +495,18 @@ impl State {
             _ => (draw_orb(&state).map(|c| (c, true)), Some(whole)),
         };
         let part = damage.map(|r| (paint(&state, r), r));
-        let start = StateDamage {
-            start: true,
-            cells: None,
-        };
+        let start = StateDamage { start: true, cells: None };
         if fading && let Some(at) = reprisekit::look::taskbar_damage(&theme, text, &layout, start) {
             let dark = (paint(&state, at), draw_orb(&state));
             state.start_hot = true;
             let lit = (paint(&state, at), draw_orb(&state));
             state.start_hot = false;
-            bar.start_mix = Some(StartMix {
-                dark,
-                lit,
-                at,
-                held,
-                target,
-            });
+            bar.start_mix = Some(StartMix { dark, lit, at, held, target });
         }
         let orb_up = orb.as_ref().map(|(c, fresh)| (c, *fresh));
-        let up = self.upload_bar(
-            bar,
-            part.as_ref().map(|(c, r)| (c, *r)),
-            orb_up,
-            held,
-            scale,
-        );
+        let up = self.upload_bar(bar, part.as_ref().map(|(c, r)| (c, *r)), orb_up, held, scale);
         bar.orb_up = up.orb_up;
-        bar.drawn = Some(DrawnBar {
-            state,
-            layout,
-            target,
-            orb: orb.map(|(c, _)| c),
-        });
+        bar.drawn = Some(DrawnBar { state, layout, target, orb: orb.map(|(c, _)| c) });
         if fading {
             self.redraw_start(bar, crate::animclock::now());
         }
@@ -599,11 +543,7 @@ impl State {
         let source = (!whole).then(|| {
             smithay::utils::Rectangle::new(
                 (f64::from(rows.x * scale), f64::from(rows.y * scale)).into(),
-                (
-                    f64::from(rows.width * scale),
-                    f64::from(rows.height * scale),
-                )
-                    .into(),
+                (f64::from(rows.width * scale), f64::from(rows.height * scale)).into(),
             )
         });
         scene.buffer_set_source_box(bar.buffer, source);
@@ -624,10 +564,8 @@ impl State {
             }],
             holes: Vec::new(),
         });
-        bar.glass
-            .set_surface(reprisekit::glass::tint::Surface::Taskbar);
-        bar.glass
-            .set(&mut self.scene, &self.glass, bar.glass_tree, pane);
+        bar.glass.set_surface(reprisekit::glass::tint::Surface::Taskbar);
+        bar.glass.set(&mut self.scene, &self.glass, bar.glass_tree, pane);
     }
 
     /// Bar-local logical px; fewer while the bar slides or hides.
@@ -649,9 +587,7 @@ impl State {
         let orb = (m.dark.1.as_ref().zip(m.lit.1.as_ref())).map(|(d, h)| mix(d, h));
         let (at, held, scale) = (m.at, m.held, m.target.scale());
         let orb_up = orb.as_ref().map(|c| (c, true));
-        bar.orb_up = self
-            .upload_bar(bar, Some((&cell, at)), orb_up, held, scale)
-            .orb_up;
+        bar.orb_up = self.upload_bar(bar, Some((&cell, at)), orb_up, held, scale).orb_up;
         self.place_bar(bar);
         if bar.start_glow.settled(now) {
             bar.start_mix = None;
@@ -734,10 +670,7 @@ impl State {
             _ => scene.set_enabled(bar.start_above, false),
         }
         scene.set_enabled(bar.orb_tree, over_menu);
-        Upload {
-            orb_up: pictured.then_some(over_menu),
-            painted,
-        }
+        Upload { orb_up: pictured.then_some(over_menu), painted }
     }
 }
 

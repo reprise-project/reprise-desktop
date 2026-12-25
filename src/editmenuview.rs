@@ -57,11 +57,9 @@ impl State {
                 }),
             },
             Editor::Rename => self.desktop.as_ref()?.rename.as_ref().map(|(_, e)| line(e)),
-            Editor::StartRename => self
-                .menus
-                .iter()
-                .find_map(|m| m.rename.as_ref())
-                .map(|(_, e)| line(e)),
+            Editor::StartRename => {
+                self.menus.iter().find_map(|m| m.rename.as_ref()).map(|(_, e)| line(e))
+            }
             Editor::Launcher => self.launcher.as_ref().map(|v| line(v.model.edit())),
             Editor::StartPanel => self.start_panel.as_ref().map(|v| line(v.model.edit())),
             Editor::ClipView => self.panels.clipview.as_ref().map(|v| line(v.model.edit())),
@@ -104,9 +102,7 @@ impl State {
     }
 
     pub fn edit_menu_open(&self) -> bool {
-        self.menus
-            .first()
-            .is_some_and(|m| matches!(m.kind, MenuKind::Edit { .. }))
+        self.menus.first().is_some_and(|m| matches!(m.kind, MenuKind::Edit { .. }))
     }
 
     /// `true` when it opened and the key goes no further. The launcher and the Start menu's search
@@ -114,10 +110,7 @@ impl State {
     pub fn edit_menu_key(&mut self, route: &KeyRoute, syms: &[u32], mods: u32) -> bool {
         let shift = mods & crate::keys::MOD_SHIFT != 0;
         crate::imefield::field_route(route)
-            && !matches!(
-                route,
-                KeyRoute::Launcher | KeyRoute::StartPanel | KeyRoute::StartRename
-            )
+            && !matches!(route, KeyRoute::Launcher | KeyRoute::StartPanel | KeyRoute::StartRename)
             && syms.iter().any(|&s| editmenu::opens(s, shift))
             && self.open_edit_menu(None)
     }
@@ -196,28 +189,15 @@ mod tests {
                     s.toggle_launcher();
                     s.launcher_paste("foot");
                     let v = s.launcher.as_mut().expect("the launcher is up");
-                    v.search.set(
-                        0,
-                        vec![crate::search::Found::Note(reprisefs::search::no_tool())],
-                    );
+                    v.search.set(0, vec![crate::search::Found::Note(reprisefs::search::no_tool())]);
                     s.show_launcher_found();
                     s.redraw_launcher();
                 },
-                |h| {
-                    matches!(
-                        h,
-                        Hit::Launcher {
-                            hit: launcher::Hit::Field
-                        }
-                    )
-                },
+                |h| matches!(h, Hit::Launcher { hit: launcher::Hit::Field }),
                 |s| {
-                    s.launcher.as_ref().map(|v| {
-                        (
-                            v.model.edit().text().to_string(),
-                            v.model.edit().selection(),
-                        )
-                    })
+                    s.launcher
+                        .as_ref()
+                        .map(|v| (v.model.edit().text().to_string(), v.model.edit().selection()))
                 },
             ),
             (
@@ -226,21 +206,12 @@ mod tests {
                     s.toggle_clipview();
                     s.clipview_paste("foot");
                 },
-                |h| {
-                    matches!(
-                        h,
-                        Hit::ClipView {
-                            hit: cliphistory::Hit::Field
-                        }
-                    )
-                },
+                |h| matches!(h, Hit::ClipView { hit: cliphistory::Hit::Field }),
                 |s| {
-                    s.panels.clipview.as_ref().map(|v| {
-                        (
-                            v.model.edit().text().to_string(),
-                            v.model.edit().selection(),
-                        )
-                    })
+                    s.panels
+                        .clipview
+                        .as_ref()
+                        .map(|v| (v.model.edit().text().to_string(), v.model.edit().selection()))
                 },
             ),
             (
@@ -249,21 +220,12 @@ mod tests {
                     s.toggle_emoji();
                     s.emoji_paste("foot");
                 },
-                |h| {
-                    matches!(
-                        h,
-                        Hit::EmojiView {
-                            hit: emojipicker::Hit::Field
-                        }
-                    )
-                },
+                |h| matches!(h, Hit::EmojiView { hit: emojipicker::Hit::Field }),
                 |s| {
-                    s.panels.emojiview.as_ref().map(|v| {
-                        (
-                            v.model.edit().text().to_string(),
-                            v.model.edit().selection(),
-                        )
-                    })
+                    s.panels
+                        .emojiview
+                        .as_ref()
+                        .map(|v| (v.model.edit().text().to_string(), v.model.edit().selection()))
                 },
             ),
         ];
@@ -271,11 +233,7 @@ mod tests {
             let mut h = crate::harness::Harness::new();
             h.output("TEST-1", 1024, 768);
             open(&mut h.state);
-            assert_eq!(
-                text(&h.state),
-                Some(("foot".into(), 4..4)),
-                "{editor:?} opens"
-            );
+            assert_eq!(text(&h.state), Some(("foot".into(), 4..4)), "{editor:?} opens");
             let (x, y) = point_where(&h, on_field);
             h.pointer_to(x, y);
             h.button(BTN_RIGHT, true);
@@ -289,10 +247,7 @@ mod tests {
                 |hit| matches!(hit, Hit::Menu { row: Some(r), .. } if editmenu::command(&[*r]) == Some(Command::SelectAll)),
             );
             h.click(x, y);
-            assert!(
-                h.state.menus.is_empty(),
-                "{editor:?}: the pick closes the menu"
-            );
+            assert!(h.state.menus.is_empty(), "{editor:?}: the pick closes the menu");
             assert_eq!(
                 text(&h.state),
                 Some(("foot".into(), 0..4)),

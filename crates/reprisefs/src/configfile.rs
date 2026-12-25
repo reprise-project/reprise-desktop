@@ -22,10 +22,7 @@ pub fn path() -> PathBuf {
     if let Some(path) = lock(&SET).clone() {
         return path;
     }
-    path_from(
-        std::env::var_os(ENV),
-        reprisexdg::config_home().unwrap_or_default(),
-    )
+    path_from(std::env::var_os(ENV), reprisexdg::config_home().unwrap_or_default())
 }
 
 fn path_from(env: Option<OsString>, config_home: PathBuf) -> PathBuf {
@@ -36,20 +33,17 @@ fn path_from(env: Option<OsString>, config_home: PathBuf) -> PathBuf {
 
 /// The folders are watched off the caller's thread. None when inotify fails.
 pub fn watch(path: &Path, wake: impl Fn() + Send + Sync + 'static) -> Option<Watch> {
-    let mut w = Watch::new(wake)
-        .map_err(|e| log::warn!("the config file is not watched: {e}"))
-        .ok()?;
+    let mut w =
+        Watch::new(wake).map_err(|e| log::warn!("the config file is not watched: {e}")).ok()?;
     let add = w.watch_all_later();
     let path = path.to_path_buf();
-    let spawned = std::thread::Builder::new()
-        .name("config-watch".into())
-        .spawn(move || {
-            let entries: Vec<_> = watch_targets(&path)
-                .into_iter()
-                .flat_map(|(dir, names)| names.into_iter().map(move |n| (dir.clone(), Some(n))))
-                .collect();
-            add.run_then_wake(&entries);
-        });
+    let spawned = std::thread::Builder::new().name("config-watch".into()).spawn(move || {
+        let entries: Vec<_> = watch_targets(&path)
+            .into_iter()
+            .flat_map(|(dir, names)| names.into_iter().map(move |n| (dir.clone(), Some(n))))
+            .collect();
+        add.run_then_wake(&entries);
+    });
     if let Err(e) = spawned {
         log::warn!("the config file is not watched: {e}");
         return None;
@@ -101,11 +95,7 @@ mod tests {
             PathBuf::from("/tmp/test.toml")
         );
         assert_eq!(path_from(Some("".into()), home()), default, "empty");
-        assert_eq!(
-            path_from(Some("x.toml".into()), home()),
-            default,
-            "relative"
-        );
+        assert_eq!(path_from(Some("x.toml".into()), home()), default, "relative");
     }
     #[test]
     fn a_save_through_a_symlinked_config_wakes_the_watch() {
@@ -127,10 +117,7 @@ mod tests {
 
         crate::ops::write_atomic(&link, b"terminal = \"foot\"\n").unwrap();
 
-        assert!(
-            rx.recv_timeout(ten).is_ok(),
-            "the save through the link wakes the watch"
-        );
+        assert!(rx.recv_timeout(ten).is_ok(), "the save through the link wakes the watch");
         assert!(w.take_changed());
     }
 

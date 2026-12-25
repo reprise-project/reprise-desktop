@@ -85,17 +85,8 @@ impl Message {
             }
             text.push_str(line);
         }
-        let list = List {
-            items: at,
-            more,
-            end: text.len(),
-            reasons: false,
-        };
-        Message {
-            whole: text.clone(),
-            text,
-            lists: vec![list],
-        }
+        let list = List { items: at, more, end: text.len(), reasons: false };
+        Message { whole: text.clone(), text, lists: vec![list] }
     }
 
     /// Sets the text to copy.
@@ -144,17 +135,8 @@ impl Message {
             }
             text.push_str(&count_line(more));
         }
-        let list = List {
-            items,
-            more,
-            end: text.len(),
-            reasons: true,
-        };
-        Message {
-            whole: text.clone(),
-            text,
-            lists: vec![list],
-        }
+        let list = List { items, more, end: text.len(), reasons: true };
+        Message { whole: text.clone(), text, lists: vec![list] }
     }
 
     /// This message where `around` puts the text it is given, such as a Fluent variable on a line
@@ -187,8 +169,7 @@ impl Message {
         let by = self.text.len();
         self.text.push_str(&next.text);
         self.whole.push_str(&next.whole);
-        self.lists
-            .extend(next.lists.into_iter().map(|l| l.after(by)));
+        self.lists.extend(next.lists.into_iter().map(|l| l.after(by)));
         self
     }
 }
@@ -269,9 +250,8 @@ fn without(text: &str, lists: &[List], n: usize) -> String {
         });
         if let Some(run) = runs.filter(|run| **run > 1).max() {
             *run -= 1;
-        } else if let Some(names) = (kept.iter_mut().rev())
-            .flat_map(|k| k.names.iter_mut().rev())
-            .find(|names| **names > 0)
+        } else if let Some(names) =
+            (kept.iter_mut().rev()).flat_map(|k| k.names.iter_mut().rev()).find(|names| **names > 0)
         {
             *names = 0;
         } else if let Some(k) = kept.iter_mut().rev().find(|k| k.items > 1) {
@@ -304,11 +284,7 @@ fn without(text: &str, lists: &[List], n: usize) -> String {
 
 impl From<String> for Message {
     fn from(text: String) -> Message {
-        Message {
-            whole: text.clone(),
-            text,
-            lists: Vec::new(),
-        }
+        Message { whole: text.clone(), text, lists: Vec::new() }
     }
 }
 
@@ -398,10 +374,7 @@ mod tests {
                 names: items(&["a", "b", "c", "d", "e"]),
                 more: 0,
             })
-            .chain((0..lone).map(|n| Reason {
-                line: format!("lone {n}"),
-                ..Reason::default()
-            }))
+            .chain((0..lone).map(|n| Reason { line: format!("lone {n}"), ..Reason::default() }))
             .collect();
         Message::reasons(&reasons, 0)
     }
@@ -466,10 +439,7 @@ mod tests {
     #[test]
     fn a_name_with_a_line_break_goes_whole() {
         let m = Message::list(&items(&["a", "b\nb", "c\nc"]), 0);
-        assert_eq!(
-            cut(&m, &m.lists, at_most(4)).as_deref(),
-            Some("a\nb\nb\nand 1 more item")
-        );
+        assert_eq!(cut(&m, &m.lists, at_most(4)).as_deref(), Some("a\nb\nb\nand 1 more item"));
     }
 
     #[test]

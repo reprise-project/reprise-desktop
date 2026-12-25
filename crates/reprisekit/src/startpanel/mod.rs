@@ -30,12 +30,8 @@ pub enum PowerButton {
 }
 
 impl PowerButton {
-    pub const ALL: [PowerButton; 4] = [
-        PowerButton::ShutDown,
-        PowerButton::LogOff,
-        PowerButton::Lock,
-        PowerButton::Restart,
-    ];
+    pub const ALL: [PowerButton; 4] =
+        [PowerButton::ShutDown, PowerButton::LogOff, PowerButton::Lock, PowerButton::Restart];
 
     /// The config's word for it (`startmenu_power`).
     pub fn name(self) -> &'static str {
@@ -122,16 +118,8 @@ pub struct PlaceRow {
 /// closed one. Apps at depth 0 stand at the top level.
 #[derive(Clone, Debug, PartialEq)]
 pub enum TreeRow {
-    Folder {
-        name: String,
-        open: bool,
-        icon: Option<Canvas>,
-    },
-    App {
-        name: String,
-        icon: Option<Canvas>,
-        depth: u8,
-    },
+    Folder { name: String, open: bool, icon: Option<Canvas> },
+    App { name: String, icon: Option<Canvas>, depth: u8 },
 }
 
 /// `detail` is drawn dimmed after the name (a file's folder, a search provider's description).
@@ -306,9 +294,9 @@ impl StartPanel {
             Shape::Glass | Shape::Onyx => text
                 .fitting(layout::width(self), room.0)
                 .fitting(layout::least_height(self), room.1),
-            Shape::Blue => text
-                .fitting(bluelayout::W, room.0)
-                .fitting(bluelayout::least_height(self), room.1),
+            Shape::Blue => {
+                text.fitting(bluelayout::W, room.0).fitting(bluelayout::least_height(self), room.1)
+            }
         };
         self.room = Some(room);
     }
@@ -355,11 +343,7 @@ impl StartPanel {
     }
 
     pub fn walked(&self) -> Option<Spot> {
-        self.lit.or_else(|| {
-            (self.mode == Mode::Search)
-                .then(|| self.first_result())
-                .flatten()
-        })
+        self.lit.or_else(|| (self.mode == Mode::Search).then(|| self.first_result()).flatten())
     }
 
     pub fn programs(&self) -> impl Iterator<Item = &ProgramRow> {
@@ -405,14 +389,8 @@ impl StartPanel {
         let in_field = self.mode == Mode::Search && self.focus == Spot::Search;
         match k {
             Key::Char(ek) => self.edit_key(ek),
-            Key::Left if in_field => self.edit_key(EditKey::Left {
-                select: false,
-                word: false,
-            }),
-            Key::Right if in_field => self.edit_key(EditKey::Right {
-                select: false,
-                word: false,
-            }),
+            Key::Left if in_field => self.edit_key(EditKey::Left { select: false, word: false }),
+            Key::Right if in_field => self.edit_key(EditKey::Right { select: false, word: false }),
             Key::Home if in_field => self.edit_key(EditKey::Home { select: false }),
             Key::End if in_field => self.edit_key(EditKey::End { select: false }),
             Key::Up => self.walk(Step::By(-1)),
@@ -573,10 +551,7 @@ impl StartPanel {
     }
 
     pub fn scroll_tree(&mut self, rows: i64) -> Event {
-        let max = self
-            .tree_rows()
-            .len()
-            .saturating_sub(layout::tree_capacity(self));
+        let max = self.tree_rows().len().saturating_sub(layout::tree_capacity(self));
         let top = (self.tree_top as i64 + rows).clamp(0, max as i64) as usize;
         if top == self.tree_top {
             return Event::None;
@@ -660,9 +635,7 @@ impl StartPanel {
         self.set_results(groups);
         let reads = |groups: &[ResultGroup]| -> Vec<Vec<(String, String)>> {
             let row = |r: &ResultRow| (r.name.clone(), r.detail.clone());
-            (groups.iter())
-                .map(|g| g.rows.iter().map(row).collect())
-                .collect()
+            (groups.iter()).map(|g| g.rows.iter().map(row).collect()).collect()
         };
         if reads(&old) != reads(&self.results) {
             self.hot = None;
@@ -675,10 +648,7 @@ impl StartPanel {
     }
 
     fn first_result(&self) -> Option<Spot> {
-        self.results
-            .iter()
-            .position(|g| !g.rows.is_empty())
-            .map(|g| Spot::Result(g, 0))
+        self.results.iter().position(|g| !g.rows.is_empty()).map(|g| Spot::Result(g, 0))
     }
 
     fn has_context(&self, s: Spot) -> bool {
@@ -781,11 +751,8 @@ impl StartPanel {
             Mode::Search => layout::places_in_search(self),
             Mode::Jump(_) => false,
         };
-        let mut col: Vec<Spot> = if places {
-            (0..self.places.len()).map(Spot::Place).collect()
-        } else {
-            Vec::new()
-        };
+        let mut col: Vec<Spot> =
+            if places { (0..self.places.len()).map(Spot::Place).collect() } else { Vec::new() };
         if self.shape == Shape::Blue {
             col.push(Spot::LogOff);
         }
@@ -848,10 +815,7 @@ impl StartPanel {
             Some(Spot::Tree(i)) => match self.tree.get(i) {
                 Some(TreeRow::Folder { open: true, .. }) => self.toggle_folder(i),
                 Some(TreeRow::App { depth: 1.., .. }) => {
-                    match self.tree[..i]
-                        .iter()
-                        .rposition(|r| matches!(r, TreeRow::Folder { .. }))
-                    {
+                    match self.tree[..i].iter().rposition(|r| matches!(r, TreeRow::Folder { .. })) {
                         Some(f) => self.light(Spot::Tree(f)),
                         None => return Event::None,
                     }
@@ -961,11 +925,7 @@ impl StartPanel {
         match s {
             Spot::AllPrograms if self.shape == Shape::Blue => Event::Activate(s),
             Spot::AllPrograms => {
-                let to = if self.mode == Mode::Programs {
-                    Mode::Home
-                } else {
-                    Mode::Programs
-                };
+                let to = if self.mode == Mode::Programs { Mode::Home } else { Mode::Programs };
                 self.set_mode(to);
                 Event::Redraw
             }
@@ -1034,8 +994,7 @@ impl StartPanel {
         self.rows_in_order()
             .into_iter()
             .filter(|&s| {
-                self.jump_letter(s)
-                    .is_some_and(|f| f.to_lowercase().eq(low.iter().copied()))
+                self.jump_letter(s).is_some_and(|f| f.to_lowercase().eq(low.iter().copied()))
             })
             .collect()
     }
@@ -1122,13 +1081,7 @@ pub(crate) mod tests {
     use super::*;
 
     pub(crate) fn prow(name: &str, jump: bool) -> ProgramRow {
-        ProgramRow {
-            detail: None,
-            name: name.into(),
-            icon: None,
-            jump,
-            new_pin: false,
-        }
+        ProgramRow { detail: None, name: name.into(), icon: None, jump, new_pin: false }
     }
 
     pub(crate) fn place(label: &str) -> PlaceRow {
@@ -1142,17 +1095,11 @@ pub(crate) mod tests {
     }
 
     pub(crate) fn section(title: &str, names: &[&str]) -> ResultGroup {
-        ResultGroup {
-            title: title.into(),
-            rows: names.iter().map(|n| row(n)).collect(),
-        }
+        ResultGroup { title: title.into(), rows: names.iter().map(|n| row(n)).collect() }
     }
 
     pub(crate) fn row(name: &str) -> ResultRow {
-        ResultRow {
-            name: name.into(),
-            ..ResultRow::default()
-        }
+        ResultRow { name: name.into(), ..ResultRow::default() }
     }
 
     fn typed(s: &str) -> Key {
@@ -1160,19 +1107,11 @@ pub(crate) mod tests {
     }
 
     fn folder(name: &str) -> TreeRow {
-        TreeRow::Folder {
-            name: name.into(),
-            open: false,
-            icon: None,
-        }
+        TreeRow::Folder { name: name.into(), open: false, icon: None }
     }
 
     fn app(name: &str, depth: u8) -> TreeRow {
-        TreeRow::App {
-            name: name.into(),
-            icon: None,
-            depth,
-        }
+        TreeRow::App { name: name.into(), icon: None, depth }
     }
 
     #[test]
@@ -1193,10 +1132,7 @@ pub(crate) mod tests {
         p.set_mode(Mode::Programs);
         p.key(typed("n"));
         assert_eq!(p.mode(), Mode::Search);
-        assert_eq!(
-            p.key(Key::Char(EditKey::Backspace { word: false })),
-            Event::QueryChanged
-        );
+        assert_eq!(p.key(Key::Char(EditKey::Backspace { word: false })), Event::QueryChanged);
         assert_eq!(p.mode(), Mode::Programs);
         assert_eq!(p.paste("x"), Event::QueryChanged);
         assert_eq!((p.mode(), p.query()), (Mode::Search, "x"));
@@ -1215,11 +1151,7 @@ pub(crate) mod tests {
         p.set_mode(Mode::Programs);
         assert_eq!(p.key(Key::Escape), Event::Redraw);
         assert_eq!(p.mode(), Mode::Home);
-        assert_eq!(
-            p.lit(),
-            Some(Spot::AllPrograms),
-            "Back lands on All Programs"
-        );
+        assert_eq!(p.lit(), Some(Spot::AllPrograms), "Back lands on All Programs");
         p.set_mode(Mode::Jump(0));
         assert_eq!(p.key(Key::Escape), Event::Redraw);
         assert_eq!((p.mode(), p.lit()), (Mode::Home, Some(Spot::Program(0))));
@@ -1270,11 +1202,7 @@ pub(crate) mod tests {
         assert_eq!(p.key(Key::Enter), Event::Activate(Spot::SeeMore));
         p.set_results(Vec::new());
         p.key(Key::Down);
-        assert_eq!(
-            p.lit(),
-            Some(Spot::SeeMore),
-            "with nothing found it is the one row"
-        );
+        assert_eq!(p.lit(), Some(Spot::SeeMore), "with nothing found it is the one row");
     }
 
     #[test]
@@ -1282,10 +1210,7 @@ pub(crate) mod tests {
         let mut p = StartPanel::new();
         p.key(typed("no"));
         p.set_results(vec![
-            ResultGroup {
-                title: "Programs (1)".into(),
-                rows: vec![row("Notepad")],
-            },
+            ResultGroup { title: "Programs (1)".into(), rows: vec![row("Notepad")] },
             ResultGroup {
                 title: "Files (2)".into(),
                 rows: vec![row("notes.txt"), row("north.png")],
@@ -1302,20 +1227,14 @@ pub(crate) mod tests {
     }
 
     fn named(title: &str, rows: &[&str]) -> ResultGroup {
-        ResultGroup {
-            title: title.into(),
-            rows: rows.iter().map(|n| row(n)).collect(),
-        }
+        ResultGroup { title: title.into(), rows: rows.iter().map(|n| row(n)).collect() }
     }
 
     #[test]
     fn a_section_that_fills_above_the_lit_result_leaves_its_row_lit() {
         let mut p = StartPanel::new();
         p.key(typed("no"));
-        p.set_results(vec![
-            named("Programs (1)", &["Notepad"]),
-            named("Contacts (1)", &["Nora"]),
-        ]);
+        p.set_results(vec![named("Programs (1)", &["Notepad"]), named("Contacts (1)", &["Nora"])]);
         p.key(Key::Down);
         p.relist_results(
             vec![
@@ -1395,17 +1314,10 @@ pub(crate) mod tests {
     #[test]
     fn hovering_all_programs_opens_the_tree_after_the_delay() {
         let mut p = StartPanel::new();
-        assert_eq!(
-            p.pointer(Some(Spot::AllPrograms)),
-            Event::ArmHover(Spot::AllPrograms)
-        );
+        assert_eq!(p.pointer(Some(Spot::AllPrograms)), Event::ArmHover(Spot::AllPrograms));
         assert_eq!(p.hover_fired(Spot::AllPrograms), Event::Redraw);
         assert_eq!(p.mode(), Mode::Programs);
-        assert_eq!(
-            p.pointer(Some(Spot::Search)),
-            Event::Redraw,
-            "Back arms nothing"
-        );
+        assert_eq!(p.pointer(Some(Spot::Search)), Event::Redraw, "Back arms nothing");
         assert_eq!(p.pointer(Some(Spot::AllPrograms)), Event::Redraw);
     }
 
@@ -1438,11 +1350,7 @@ pub(crate) mod tests {
         assert_eq!(p.key(Key::Enter), Event::Activate(Spot::Result(0, 0)));
         p.pointer(Some(Spot::Result(0, 0)));
         p.key(Key::Escape);
-        assert_eq!(
-            (p.mode(), p.hot()),
-            (Mode::Home, None),
-            "the result is gone"
-        );
+        assert_eq!((p.mode(), p.hot()), (Mode::Home, None), "the result is gone");
     }
 
     #[test]
@@ -1473,17 +1381,11 @@ pub(crate) mod tests {
             Event::Redraw,
             "no jump list, nothing to arm"
         );
-        assert_eq!(
-            p.pointer(Some(Spot::Program(0))),
-            Event::ArmHover(Spot::Program(0))
-        );
+        assert_eq!(p.pointer(Some(Spot::Program(0))), Event::ArmHover(Spot::Program(0)));
         assert_eq!(p.hover_fired(Spot::Program(0)), Event::Redraw);
         assert_eq!(p.mode(), Mode::Jump(0));
         // The pointer crosses another row on its way to the list.
-        assert_eq!(
-            p.pointer(Some(Spot::Program(1))),
-            Event::ArmHover(Spot::Program(1))
-        );
+        assert_eq!(p.pointer(Some(Spot::Program(1))), Event::ArmHover(Spot::Program(1)));
         assert_eq!(p.pointer(Some(Spot::Jump(2))), Event::Redraw);
         assert_eq!(p.hover_fired(Spot::Program(1)), Event::None);
         assert_eq!(p.mode(), Mode::Jump(0));
@@ -1508,14 +1410,8 @@ pub(crate) mod tests {
     #[test]
     fn hovering_the_arrow_opens_the_shut_down_options() {
         let mut p = StartPanel::new();
-        assert_eq!(
-            p.pointer(Some(Spot::ShutdownArrow)),
-            Event::ArmHover(Spot::ShutdownArrow)
-        );
-        assert_eq!(
-            p.hover_fired(Spot::ShutdownArrow),
-            Event::Activate(Spot::ShutdownArrow)
-        );
+        assert_eq!(p.pointer(Some(Spot::ShutdownArrow)), Event::ArmHover(Spot::ShutdownArrow));
+        assert_eq!(p.hover_fired(Spot::ShutdownArrow), Event::Activate(Spot::ShutdownArrow));
         assert_eq!(p.pointer(Some(Spot::ShutdownArrow)), Event::None, "no move");
     }
 
@@ -1545,20 +1441,14 @@ pub(crate) mod tests {
         assert_eq!(p.lit(), Some(Spot::Jump(0)));
         p.key(Key::Down);
         assert_eq!(p.lit(), Some(Spot::Jump(1)), "the first task");
-        assert_eq!(
-            p.jump_row(1).map(|r| r.name.as_str()),
-            Some("Write Message")
-        );
+        assert_eq!(p.jump_row(1).map(|r| r.name.as_str()), Some("Write Message"));
         p.key(Key::End);
         assert_eq!(p.lit(), Some(Spot::Jump(2)));
         assert_eq!(p.key(Key::Enter), Event::Activate(Spot::Jump(2)));
         p.key(Key::Home);
         assert_eq!(p.lit(), Some(Spot::Jump(0)));
 
-        p.relist_jump(
-            vec![section("Recent", &[]), section("Tasks", &["Write Message"])],
-            |_| None,
-        );
+        p.relist_jump(vec![section("Recent", &[]), section("Tasks", &["Write Message"])], |_| None);
         p.key(Key::Left);
         p.key(Key::Right);
         assert_eq!(
@@ -1577,10 +1467,7 @@ pub(crate) mod tests {
         p.key(Key::Right);
         p.key(Key::Down);
         assert_eq!(p.lit(), Some(Spot::Jump(1)));
-        p.relist_jump(
-            vec![section("Recent", &["new.txt", "a.txt", "b.txt"])],
-            |k| Some(k + 1),
-        );
+        p.relist_jump(vec![section("Recent", &["new.txt", "a.txt", "b.txt"])], |k| Some(k + 1));
         assert_eq!(p.lit(), Some(Spot::Jump(2)), "b.txt kept the light");
         p.relist_jump(vec![section("Recent", &["new.txt"])], |_| None);
         assert_eq!(p.lit(), Some(Spot::Jump(0)), "no row left below: the last");
@@ -1592,9 +1479,7 @@ pub(crate) mod tests {
     fn relisted_places_keep_the_focus_light_hot_spot_and_picture_on_their_rows() {
         let names = |n: &[&str]| n.iter().map(|s| place(s)).collect::<Vec<_>>();
         let relist = |p: &mut StartPanel, old: &[&str], new: &[&str]| {
-            p.relist_places(names(new), |i| {
-                crate::selection::follow(old, new, i, |_| true)
-            })
+            p.relist_places(names(new), |i| crate::selection::follow(old, new, i, |_| true))
         };
         let mut p = StartPanel::new();
         let all = ["Home", "Documents", "Pictures", "Music", "Recent Items"];
@@ -1615,11 +1500,7 @@ pub(crate) mod tests {
 
         let no_documents = ["Home", "Music", "Recent Items"];
         relist(&mut p, &no_pictures, &no_documents);
-        assert_eq!(
-            p.hot(),
-            Some(Spot::Place(1)),
-            "the next row took the hot spot"
-        );
+        assert_eq!(p.hot(), Some(Spot::Place(1)), "the next row took the hot spot");
         assert_eq!(p.picture(), Some(1), "and the picture");
         p.pointer(None);
         assert_eq!(p.lit(), Some(Spot::Place(1)), "Music kept the light");
@@ -1647,11 +1528,7 @@ pub(crate) mod tests {
         assert_eq!(p.key(Key::Enter), Event::Activate(Spot::Program(1)));
         p.key(Key::Down);
         p.key(Key::Down);
-        assert_eq!(
-            p.lit(),
-            Some(Spot::AllPrograms),
-            "the walk stops at the end"
-        );
+        assert_eq!(p.lit(), Some(Spot::AllPrograms), "the walk stops at the end");
         assert_eq!(p.key(Key::Enter), Event::Redraw);
         assert_eq!(p.mode(), Mode::Programs);
     }
@@ -1689,10 +1566,7 @@ pub(crate) mod tests {
         let r = l.rect(Spot::Picture).expect("Home shows the picture");
         let at = layout::hit(&l, r.x + r.width / 2, r.y + r.height / 2);
         assert_eq!(at, Some(Spot::Picture));
-        assert_eq!(
-            p.press(Spot::Picture, Button::Left),
-            Event::Activate(Spot::Picture)
-        );
+        assert_eq!(p.press(Spot::Picture, Button::Left), Event::Activate(Spot::Picture));
         assert_eq!(p.press(Spot::Picture, Button::Right), Event::None);
     }
 
@@ -1766,27 +1640,13 @@ pub(crate) mod tests {
     fn a_right_click_opens_a_context_menu_on_program_rows_and_places_with_one() {
         let mut p = StartPanel::new();
         p.frequent = vec![prow("Notepad", false)];
-        let documents = PlaceRow {
-            context: true,
-            ..place("Documents")
-        };
+        let documents = PlaceRow { context: true, ..place("Documents") };
         p.places = vec![documents, place("Run...")];
         p.tree = vec![folder("Graphics"), app("Paint", 1)];
-        for s in [
-            Spot::Program(0),
-            Spot::Tree(1),
-            Spot::Result(0, 0),
-            Spot::Place(0),
-        ] {
+        for s in [Spot::Program(0), Spot::Tree(1), Spot::Result(0, 0), Spot::Place(0)] {
             assert_eq!(p.press(s, Button::Right), Event::Context(s));
         }
-        for s in [
-            Spot::Place(1),
-            Spot::Tree(0),
-            Spot::AllPrograms,
-            Spot::Shutdown,
-            Spot::Jump(0),
-        ] {
+        for s in [Spot::Place(1), Spot::Tree(0), Spot::AllPrograms, Spot::Shutdown, Spot::Jump(0)] {
             assert_eq!(p.press(s, Button::Right), Event::None, "{s:?}");
         }
         p.jump = vec![ResultGroup {
@@ -1795,11 +1655,7 @@ pub(crate) mod tests {
         }];
         p.jump_files = 1;
         p.set_mode(Mode::Jump(0));
-        assert_eq!(
-            p.press(Spot::Jump(0), Button::Right),
-            Event::Context(Spot::Jump(0)),
-            "a file"
-        );
+        assert_eq!(p.press(Spot::Jump(0), Button::Right), Event::Context(Spot::Jump(0)), "a file");
         assert_eq!(p.press(Spot::Jump(1), Button::Right), Event::None, "a task");
         p.set_mode(Mode::Home);
         p.key(Key::Down);
@@ -1815,25 +1671,15 @@ pub(crate) mod tests {
         let mut p = StartPanel::new();
         p.frequent = vec![prow("Notepad", true)];
         p.tree = vec![folder("Graphics"), app("Paint", 1)];
-        assert_eq!(
-            p.press(Spot::Program(0), Button::Left),
-            Event::Activate(Spot::Program(0))
-        );
+        assert_eq!(p.press(Spot::Program(0), Button::Left), Event::Activate(Spot::Program(0)));
         assert_eq!(p.press(Spot::AllPrograms, Button::Left), Event::Redraw);
         assert_eq!(p.mode(), Mode::Programs);
         assert_eq!(p.press(Spot::Tree(0), Button::Left), Event::Redraw);
         assert_eq!(p.tree_rows(), [0, 1], "the folder opened");
-        assert_eq!(
-            p.press(Spot::Tree(1), Button::Left),
-            Event::Activate(Spot::Tree(1))
-        );
+        assert_eq!(p.press(Spot::Tree(1), Button::Left), Event::Activate(Spot::Tree(1)));
         assert_eq!(p.press(Spot::AllPrograms, Button::Left), Event::Redraw);
         assert_eq!(p.mode(), Mode::Home, "Back");
-        assert_eq!(
-            p.press(Spot::Jump(0), Button::Left),
-            Event::None,
-            "no jump row"
-        );
+        assert_eq!(p.press(Spot::Jump(0), Button::Left), Event::None, "no jump row");
     }
 
     #[test]
@@ -1856,21 +1702,13 @@ pub(crate) mod tests {
         p.key(Key::Down);
         assert_eq!(p.lit(), Some(Spot::Tree(2)));
         assert_eq!(p.key(Key::Left), Event::Redraw);
-        assert_eq!(
-            p.lit(),
-            Some(Spot::Tree(1)),
-            "Left from an app to its folder"
-        );
+        assert_eq!(p.lit(), Some(Spot::Tree(1)), "Left from an app to its folder");
         p.key(Key::Down);
         p.toggle_folder(1);
         assert_eq!(p.tree_rows(), [0, 1, 4]);
         assert_eq!(p.lit(), Some(Spot::Tree(1)));
         p.key(Key::Right);
-        assert_eq!(
-            p.tree_rows(),
-            [0, 1, 2, 3, 4],
-            "Right opens a closed folder"
-        );
+        assert_eq!(p.tree_rows(), [0, 1, 2, 3, 4], "Right opens a closed folder");
         p.key(Key::Left);
         assert_eq!(p.tree_rows(), [0, 1, 4], "Left closes an open one");
     }
@@ -1901,11 +1739,7 @@ pub(crate) mod tests {
         p.frequent = vec![prow("Notepad", false), prow("Nautilus", false)];
         p.places = ["Documents", "Recent Items", "Computer"]
             .iter()
-            .map(|&l| PlaceRow {
-                submenu: l == "Recent Items",
-                context: false,
-                ..place(l)
-            })
+            .map(|&l| PlaceRow { submenu: l == "Recent Items", context: false, ..place(l) })
             .collect();
         p
     }
@@ -1970,33 +1804,14 @@ pub(crate) mod tests {
     #[test]
     fn blue_all_programs_and_recent_items_open_after_the_hover_delay() {
         let mut p = blue();
-        assert_eq!(
-            p.pointer(Some(Spot::AllPrograms)),
-            Event::ArmHover(Spot::AllPrograms)
-        );
-        assert_eq!(
-            p.hover_fired(Spot::AllPrograms),
-            Event::Activate(Spot::AllPrograms)
-        );
+        assert_eq!(p.pointer(Some(Spot::AllPrograms)), Event::ArmHover(Spot::AllPrograms));
+        assert_eq!(p.hover_fired(Spot::AllPrograms), Event::Activate(Spot::AllPrograms));
         assert_eq!(p.mode(), Mode::Home, "no tree in place");
-        assert_eq!(
-            p.press(Spot::AllPrograms, Button::Left),
-            Event::Activate(Spot::AllPrograms)
-        );
-        assert_eq!(
-            p.pointer(Some(Spot::Place(1))),
-            Event::ArmHover(Spot::Place(1))
-        );
-        assert_eq!(
-            p.hover_fired(Spot::Place(1)),
-            Event::Activate(Spot::Place(1))
-        );
+        assert_eq!(p.press(Spot::AllPrograms, Button::Left), Event::Activate(Spot::AllPrograms));
+        assert_eq!(p.pointer(Some(Spot::Place(1))), Event::ArmHover(Spot::Place(1)));
+        assert_eq!(p.hover_fired(Spot::Place(1)), Event::Activate(Spot::Place(1)));
         assert_eq!(p.pointer(Some(Spot::Place(0))), Event::Redraw);
-        assert_eq!(
-            p.hover_fired(Spot::Place(1)),
-            Event::None,
-            "the pointer left"
-        );
+        assert_eq!(p.hover_fired(Spot::Place(1)), Event::None, "the pointer left");
     }
 
     fn onyx() -> StartPanel {
@@ -2017,13 +1832,7 @@ pub(crate) mod tests {
         }
         assert_eq!(
             stops,
-            [
-                Spot::Place(0),
-                Spot::Shutdown,
-                Spot::Lock,
-                Spot::ShutdownArrow,
-                Spot::Search
-            ]
+            [Spot::Place(0), Spot::Shutdown, Spot::Lock, Spot::ShutdownArrow, Spot::Search]
         );
         p.focus_on(Spot::Shutdown);
         p.key(Key::Right);
@@ -2033,11 +1842,7 @@ pub(crate) mod tests {
         p.key(Key::Left);
         assert_eq!(p.lit(), Some(Spot::Lock));
         p.key(Key::Up);
-        assert_eq!(
-            p.lit(),
-            Some(Spot::Place(1)),
-            "up from the buttons to the last place"
-        );
+        assert_eq!(p.lit(), Some(Spot::Place(1)), "up from the buttons to the last place");
         p.focus_on(Spot::Lock);
         assert_eq!(p.key(Key::Enter), Event::Activate(Spot::Lock));
     }
@@ -2047,31 +1852,18 @@ pub(crate) mod tests {
         let mut p = onyx();
         assert_eq!(p.pointer(Some(Spot::ShutdownArrow)), Event::Redraw);
         let mut glass = StartPanel::new();
-        assert_eq!(
-            glass.pointer(Some(Spot::ShutdownArrow)),
-            Event::ArmHover(Spot::ShutdownArrow)
-        );
+        assert_eq!(glass.pointer(Some(Spot::ShutdownArrow)), Event::ArmHover(Spot::ShutdownArrow));
         p.key(Key::Char(EditKey::Insert("no".into())));
         assert_eq!(p.mode(), Mode::Search);
         p.key(Key::Tab);
-        assert_eq!(
-            p.focus(),
-            Spot::Place(0),
-            "Tab reaches the places in Search"
-        );
+        assert_eq!(p.focus(), Spot::Place(0), "Tab reaches the places in Search");
     }
 
     #[test]
     fn onyxs_recent_items_opens_on_hover() {
         let mut p = onyx();
         p.places[1].submenu = true;
-        assert_eq!(
-            p.pointer(Some(Spot::Place(1))),
-            Event::ArmHover(Spot::Place(1))
-        );
-        assert_eq!(
-            p.hover_fired(Spot::Place(1)),
-            Event::Activate(Spot::Place(1))
-        );
+        assert_eq!(p.pointer(Some(Spot::Place(1))), Event::ArmHover(Spot::Place(1)));
+        assert_eq!(p.hover_fired(Spot::Place(1)), Event::Activate(Spot::Place(1)));
     }
 }

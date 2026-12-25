@@ -66,10 +66,7 @@ fn change_of(iface: &str, changed: &HashMap<String, OwnedVariant>) -> Option<Cha
     let orientation = (changed.get("AccelerometerOrientation"))
         .and_then(|v| String::try_from(v.try_clone().ok()?).ok())
         .map(|s| Orientation::parse(&s));
-    Some(Change {
-        has_accelerometer,
-        orientation,
-    })
+    Some(Change { has_accelerometer, orientation })
 }
 
 async fn property<T>(conn: &Connection, name: &str) -> zbus::Result<T>
@@ -77,18 +74,14 @@ where
     T: TryFrom<OwnedVariant>,
     T::Error: Into<zbus::Error>,
 {
-    let reply = conn
-        .call_method(Some(NAME), PATH, Some(PROPERTIES), "Get", &(IFACE, name))
-        .await?;
+    let reply = conn.call_method(Some(NAME), PATH, Some(PROPERTIES), "Get", &(IFACE, name)).await?;
     let v: OwnedVariant = reply.body().deserialize()?;
     T::try_from(v).map_err(Into::into)
 }
 
 /// Whether the proxy runs (the bus starts it when installed) and reports an accelerometer.
 pub async fn has_accelerometer(conn: &Connection) -> bool {
-    property::<bool>(conn, "HasAccelerometer")
-        .await
-        .unwrap_or(false)
+    property::<bool>(conn, "HasAccelerometer").await.unwrap_or(false)
 }
 
 /// The orientation now; None while it is undefined. Read after [`claim`]: an unclaimed sensor
@@ -101,15 +94,11 @@ pub async fn orientation(conn: &Connection) -> zbus::Result<Option<Orientation>>
 /// Start the sensor for `conn`; the proxy stops it once every claimant released it or left the
 /// bus.
 pub async fn claim(conn: &Connection) -> zbus::Result<()> {
-    conn.call_method(Some(NAME), PATH, Some(IFACE), "ClaimAccelerometer", &())
-        .await
-        .map(|_| ())
+    conn.call_method(Some(NAME), PATH, Some(IFACE), "ClaimAccelerometer", &()).await.map(|_| ())
 }
 
 pub async fn release(conn: &Connection) -> zbus::Result<()> {
-    conn.call_method(Some(NAME), PATH, Some(IFACE), "ReleaseAccelerometer", &())
-        .await
-        .map(|_| ())
+    conn.call_method(Some(NAME), PATH, Some(IFACE), "ReleaseAccelerometer", &()).await.map(|_| ())
 }
 
 #[cfg(test)]
@@ -118,10 +107,7 @@ mod tests {
     use zbus::Variant;
 
     fn props(pairs: &[(&str, Variant<'_>)]) -> HashMap<String, OwnedVariant> {
-        pairs
-            .iter()
-            .map(|(k, v)| (k.to_string(), v.try_to_owned().unwrap()))
-            .collect()
+        pairs.iter().map(|(k, v)| (k.to_string(), v.try_to_owned().unwrap())).collect()
     }
 
     #[test]
@@ -144,10 +130,7 @@ mod tests {
         );
         assert_eq!(
             c,
-            Some(Change {
-                has_accelerometer: None,
-                orientation: Some(Some(Orientation::LeftUp)),
-            })
+            Some(Change { has_accelerometer: None, orientation: Some(Some(Orientation::LeftUp)) })
         );
         let c = change_of(
             IFACE,
@@ -156,25 +139,13 @@ mod tests {
                 ("AccelerometerOrientation", Variant::from("undefined")),
             ]),
         );
-        assert_eq!(
-            c,
-            Some(Change {
-                has_accelerometer: Some(false),
-                orientation: Some(None),
-            })
-        );
-        assert_eq!(
-            change_of("net.hadess.SensorProxy.Compass", &props(&[])),
-            None
-        );
+        assert_eq!(c, Some(Change { has_accelerometer: Some(false), orientation: Some(None) }));
+        assert_eq!(change_of("net.hadess.SensorProxy.Compass", &props(&[])), None);
     }
 
     #[test]
     fn a_value_of_another_type_reads_as_no_change() {
-        let c = change_of(
-            IFACE,
-            &props(&[("AccelerometerOrientation", Variant::from(1u32))]),
-        );
+        let c = change_of(IFACE, &props(&[("AccelerometerOrientation", Variant::from(1u32))]));
         assert_eq!(c, Some(Change::default()));
     }
 }

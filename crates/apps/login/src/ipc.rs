@@ -59,10 +59,7 @@ pub struct Paths {
 
 impl Default for Paths {
     fn default() -> Self {
-        Paths {
-            greeter: GREETER_SOCKET.into(),
-            session: SESSION_SOCKET.into(),
-        }
+        Paths { greeter: GREETER_SOCKET.into(), session: SESSION_SOCKET.into() }
     }
 }
 
@@ -218,8 +215,7 @@ impl Gate {
 
     /// `None`: never switched. Each linked session is told of a change.
     pub fn set_high_contrast(&self, on: Option<bool>) {
-        self.high_contrast
-            .send_if_modified(|was| std::mem::replace(was, on) != on);
+        self.high_contrast.send_if_modified(|was| std::mem::replace(was, on) != on);
     }
 
     /// Dropped with no greeter connected. One whose queue is full is disconnected, and its worker
@@ -299,11 +295,7 @@ impl Default for Checks {
 
 impl Checks {
     pub(crate) fn new(most: usize) -> Checks {
-        Checks {
-            all: 0,
-            by_uid: HashMap::new(),
-            most,
-        }
+        Checks { all: 0, by_uid: HashMap::new(), most }
     }
 }
 
@@ -323,10 +315,7 @@ impl InFlight {
         }
         c.all += 1;
         *c.by_uid.entry(uid).or_default() += 1;
-        Some(InFlight {
-            checks: checks.clone(),
-            uid,
-        })
+        Some(InFlight { checks: checks.clone(), uid })
     }
 }
 
@@ -352,11 +341,7 @@ struct Refusals {
 
 impl Refusals {
     fn new(kind: Listener) -> Refusals {
-        Refusals {
-            kind,
-            uids: RefCell::default(),
-            full: Spell::default(),
-        }
+        Refusals { kind, uids: RefCell::default(), full: Spell::default() }
     }
 
     /// Whether to log this refusal: `uid`'s first, while under [`MAX_REFUSALS`] uids.
@@ -482,13 +467,7 @@ async fn admit_greeter(
     let (tx, mut rx) = mpsc::channel(LINK_QUEUE);
     let writer = Reader::spawn(write_frames(wr, async move || rx.recv().await));
     let reader = Reader::spawn(read_greeter(rd, serial, worker, s.clone()));
-    gate.link = Some(Link {
-        serial,
-        worker,
-        tx,
-        _writer: writer,
-        _reader: reader,
-    });
+    gate.link = Some(Link { serial, worker, tx, _writer: writer, _reader: reader });
     true
 }
 
@@ -497,17 +476,8 @@ async fn admit_greeter(
 fn admit_session(stream: UnixStream, uid: u32, session: Option<String>, s: &Rc<Server>) -> bool {
     let allowed = {
         let gate = s.gate.borrow();
-        let table_uid = session
-            .as_ref()
-            .and_then(|id| gate.sessions.get(id).copied());
-        peer_allowed(
-            Listener::Session,
-            uid,
-            session.as_deref(),
-            gate.greeter_uid,
-            None,
-            table_uid,
-        )
+        let table_uid = session.as_ref().and_then(|id| gate.sessions.get(id).copied());
+        peer_allowed(Listener::Session, uid, session.as_deref(), gate.greeter_uid, None, table_uid)
     };
     let Some(id) = session.filter(|_| allowed) else {
         refuse_session(&stream);
@@ -524,11 +494,7 @@ fn admit_session(stream: UnixStream, uid: u32, session: Option<String>, s: &Rc<S
         frame::encode(&SessionReply::LoginScreen { high_contrast }).ok()
     }));
     let reader = Reader::spawn(read_session(rd, id.clone(), serial, s.clone()));
-    let link = SessionLink {
-        serial,
-        _writer: writer,
-        _reader: reader,
-    };
+    let link = SessionLink { serial, _writer: writer, _reader: reader };
     gate.session_links.insert(id, link);
     true
 }
@@ -605,11 +571,7 @@ async fn read_session(rd: tokio::net::unix::OwnedReadHalf, id: String, serial: u
             log::warn!("session {id}: skipped outputs the login screen cannot take");
         }
     };
-    let input = |request, seat_active| Input::Session {
-        id: id.clone(),
-        request,
-        seat_active,
-    };
+    let input = |request, seat_active| Input::Session { id: id.clone(), request, seat_active };
     let why = loop {
         let outputs_ready = outputs.is_some() && tokio::time::Instant::now() >= outputs_due;
         let next = tokio::select! {
@@ -677,11 +639,7 @@ async fn read_session(rd: tokio::net::unix::OwnedReadHalf, id: String, serial: u
             None => None,
         };
         for waiting in [hello.take(), waiting_outputs].into_iter().flatten() {
-            if s.input
-                .send(input(waiting, seat_active.clone()))
-                .await
-                .is_err()
-            {
+            if s.input.send(input(waiting, seat_active.clone())).await.is_err() {
                 return;
             }
         }
@@ -701,11 +659,7 @@ async fn read_session(rd: tokio::net::unix::OwnedReadHalf, id: String, serial: u
         log::warn!("session {id}: dropping its link: {}", error_kind(&why));
     }
     let mut gate = s.gate.borrow_mut();
-    if gate
-        .session_links
-        .get(&id)
-        .is_some_and(|l| l.serial == serial)
-    {
+    if gate.session_links.get(&id).is_some_and(|l| l.serial == serial) {
         gate.session_links.remove(&id);
     }
 }
@@ -831,10 +785,7 @@ mod tests {
     }
 
     fn paths(dir: &Path) -> Paths {
-        Paths {
-            greeter: dir.join("greeter.sock"),
-            session: dir.join("session.sock"),
-        }
+        Paths { greeter: dir.join("greeter.sock"), session: dir.join("session.sock") }
     }
 
     fn ids() -> (u32, u32) {
@@ -909,9 +860,7 @@ mod tests {
     }
 
     fn hello() -> SessionRequest {
-        SessionRequest::Hello {
-            interface: repriselogin::Interface::Blue,
-        }
+        SessionRequest::Hello { interface: repriselogin::Interface::Blue }
     }
 
     async fn eof_within(stream: &mut UnixStream, wait: Duration) -> Option<bool> {
@@ -960,9 +909,7 @@ mod tests {
             .run_until(async {
                 let dir = tempfile::tempdir().unwrap();
                 let (_gate, _rx) = serve_in(dir.path(), ids().0 + 1, "c1");
-                let mut c = UnixStream::connect(dir.path().join("greeter.sock"))
-                    .await
-                    .unwrap();
+                let mut c = UnixStream::connect(dir.path().join("greeter.sock")).await.unwrap();
                 assert_eq!(eof_within(&mut c, Duration::from_secs(5)).await, Some(true));
             })
             .await;
@@ -983,17 +930,11 @@ mod tests {
                     Input::GreeterRequest(GREETER, GreeterRequest::Hello)
                 );
                 let mut second = UnixStream::connect(&path).await.unwrap();
-                assert_eq!(
-                    eof_within(&mut second, Duration::from_secs(5)).await,
-                    Some(true)
-                );
+                assert_eq!(eof_within(&mut second, Duration::from_secs(5)).await, Some(true));
                 gate.borrow_mut().reply(&GreeterReply::Success);
                 let mut b = vec![0u8; encode(&GreeterReply::Success).unwrap().len()];
                 first.read_exact(&mut b).await.unwrap();
-                assert_eq!(
-                    frame::decode::<GreeterReply>(&b[4..]).unwrap(),
-                    GreeterReply::Success
-                );
+                assert_eq!(frame::decode::<GreeterReply>(&b[4..]).unwrap(), GreeterReply::Success);
             })
             .await;
     }
@@ -1005,9 +946,7 @@ mod tests {
             .run_until(async {
                 let dir = tempfile::tempdir().unwrap();
                 let (_gate, mut rx) = serve_in(dir.path(), ids().0, "c1");
-                let mut c = UnixStream::connect(dir.path().join("greeter.sock"))
-                    .await
-                    .unwrap();
+                let mut c = UnixStream::connect(dir.path().join("greeter.sock")).await.unwrap();
                 send(&mut c, &SessionRequest::SwitchUser).await;
                 assert_eq!(next(&mut rx).await, Input::GreeterGone(GREETER));
                 assert_eq!(eof_within(&mut c, Duration::from_secs(5)).await, Some(true));
@@ -1022,9 +961,7 @@ mod tests {
             .run_until(async {
                 let dir = tempfile::tempdir().unwrap();
                 let (_gate, mut rx) = serve_in(dir.path(), ids().0, "3");
-                let mut c = UnixStream::connect(dir.path().join("session.sock"))
-                    .await
-                    .unwrap();
+                let mut c = UnixStream::connect(dir.path().join("session.sock")).await.unwrap();
                 send(&mut c, &GreeterRequest::StartSession).await;
                 send(&mut c, &SessionRequest::SwitchUser).await;
                 assert_eq!(
@@ -1057,18 +994,14 @@ mod tests {
             .run_until(async {
                 let dir = tempfile::tempdir().unwrap();
                 let (_gate, _rx) = serve_in(dir.path(), ids().0, "9");
-                let mut c = UnixStream::connect(dir.path().join("session.sock"))
-                    .await
-                    .unwrap();
+                let mut c = UnixStream::connect(dir.path().join("session.sock")).await.unwrap();
                 assert_eq!(all_within(&mut c, Duration::from_secs(5)).await, refused());
             })
             .await;
     }
 
     fn login_screen(high_contrast: Option<bool>) -> Vec<u8> {
-        encode(&SessionReply::LoginScreen { high_contrast })
-            .unwrap()
-            .to_vec()
+        encode(&SessionReply::LoginScreen { high_contrast }).unwrap().to_vec()
     }
 
     async fn read_exact(stream: &mut UnixStream, want: &[u8]) {
@@ -1086,9 +1019,7 @@ mod tests {
                 let dir = tempfile::tempdir().unwrap();
                 let (gate, _rx) = serve_in(dir.path(), ids().0, "3");
                 gate.borrow().set_high_contrast(Some(true));
-                let mut c = UnixStream::connect(dir.path().join("session.sock"))
-                    .await
-                    .unwrap();
+                let mut c = UnixStream::connect(dir.path().join("session.sock")).await.unwrap();
                 read_exact(&mut c, &login_screen(Some(true))).await;
                 gate.borrow().set_high_contrast(Some(true));
                 gate.borrow().set_high_contrast(Some(false));
@@ -1110,9 +1041,7 @@ mod tests {
                 let dir = tempfile::tempdir().unwrap();
                 let (gate, _rx) = serve_in(dir.path(), ids().0, "9");
                 gate.borrow().set_high_contrast(Some(true));
-                let mut c = UnixStream::connect(dir.path().join("session.sock"))
-                    .await
-                    .unwrap();
+                let mut c = UnixStream::connect(dir.path().join("session.sock")).await.unwrap();
                 assert_eq!(all_within(&mut c, Duration::from_secs(5)).await, refused());
             })
             .await;
@@ -1128,13 +1057,9 @@ mod tests {
                     Box::pin(async { Some("3".into()) })
                 });
                 gate.borrow_mut().sessions = HashMap::from([("3".into(), ids().0 + 1)]);
-                let mut c = UnixStream::connect(dir.path().join("greeter.sock"))
-                    .await
-                    .unwrap();
+                let mut c = UnixStream::connect(dir.path().join("greeter.sock")).await.unwrap();
                 assert_eq!(eof_within(&mut c, Duration::from_secs(5)).await, Some(true));
-                let mut c = UnixStream::connect(dir.path().join("session.sock"))
-                    .await
-                    .unwrap();
+                let mut c = UnixStream::connect(dir.path().join("session.sock")).await.unwrap();
                 assert_eq!(all_within(&mut c, Duration::from_secs(5)).await, refused());
                 assert_eq!(lookups.get(), 0);
             })
@@ -1148,22 +1073,14 @@ mod tests {
             .run_until(async {
                 let dir = tempfile::tempdir().unwrap();
                 let (_gate, _rx, lookups) =
-                    serve_with(
-                        dir.path(),
-                        ids().0,
-                        "3",
-                        || Box::pin(std::future::pending()),
-                    );
+                    serve_with(dir.path(), ids().0, "3", || Box::pin(std::future::pending()));
                 let path = dir.path().join("session.sock");
                 let mut waiting = Vec::new();
                 for _ in 0..MAX_PENDING_PER_UID {
                     waiting.push(UnixStream::connect(&path).await.unwrap());
                 }
                 let mut over = UnixStream::connect(&path).await.unwrap();
-                assert_eq!(
-                    eof_within(&mut over, Duration::from_secs(5)).await,
-                    Some(true)
-                );
+                assert_eq!(eof_within(&mut over, Duration::from_secs(5)).await, Some(true));
                 assert_eq!(lookups.get(), MAX_PENDING_PER_UID as u32);
                 assert_eq!(
                     eof_within(&mut waiting[0], Duration::from_millis(100)).await,
@@ -1189,15 +1106,9 @@ mod tests {
                 send(&mut new, &SessionRequest::SwitchUser).await;
                 assert!(matches!(
                     next(&mut rx).await,
-                    Input::Session {
-                        request: SessionRequest::SwitchUser,
-                        ..
-                    }
+                    Input::Session { request: SessionRequest::SwitchUser, .. }
                 ));
-                assert_eq!(
-                    all_within(&mut old, Duration::from_secs(5)).await,
-                    login_screen(None)
-                );
+                assert_eq!(all_within(&mut old, Duration::from_secs(5)).await, login_screen(None));
             })
             .await;
     }
@@ -1209,16 +1120,11 @@ mod tests {
             .run_until(async {
                 let dir = tempfile::tempdir().unwrap();
                 let (gate, mut rx) = serve_in(dir.path(), ids().0, "3");
-                let mut c = UnixStream::connect(dir.path().join("session.sock"))
-                    .await
-                    .unwrap();
+                let mut c = UnixStream::connect(dir.path().join("session.sock")).await.unwrap();
                 send(&mut c, &hello()).await;
                 assert!(matches!(next(&mut rx).await, Input::Session { .. }));
                 gate.borrow_mut().set_sessions(HashMap::new());
-                assert_eq!(
-                    all_within(&mut c, Duration::from_secs(5)).await,
-                    login_screen(None)
-                );
+                assert_eq!(all_within(&mut c, Duration::from_secs(5)).await, login_screen(None));
             })
             .await;
     }
@@ -1230,9 +1136,7 @@ mod tests {
             .run_until(async {
                 let dir = tempfile::tempdir().unwrap();
                 let (gate, mut rx) = serve_in(dir.path(), ids().0, "c1");
-                let mut c = UnixStream::connect(dir.path().join("greeter.sock"))
-                    .await
-                    .unwrap();
+                let mut c = UnixStream::connect(dir.path().join("greeter.sock")).await.unwrap();
                 send(&mut c, &GreeterRequest::Hello).await;
                 assert_eq!(
                     next(&mut rx).await,
@@ -1254,9 +1158,7 @@ mod tests {
                 let dir = tempfile::tempdir().unwrap();
                 let (gate, mut rx) = serve_in(dir.path(), ids().0, "c1");
                 gate.borrow_mut().greeter_spawned(GREETER);
-                let mut c = UnixStream::connect(dir.path().join("greeter.sock"))
-                    .await
-                    .unwrap();
+                let mut c = UnixStream::connect(dir.path().join("greeter.sock")).await.unwrap();
                 tokio::time::sleep(Duration::from_millis(200)).await;
                 gate.borrow_mut().greeter_started(GREETER, "c1");
                 send(&mut c, &GreeterRequest::Hello).await;
@@ -1277,13 +1179,8 @@ mod tests {
                 let (gate, _rx) = serve_in(dir.path(), ids().0, "c1");
                 gate.borrow_mut().greeter_spawned(GREETER);
                 let started = std::time::Instant::now();
-                let mut c = UnixStream::connect(dir.path().join("greeter.sock"))
-                    .await
-                    .unwrap();
-                assert_eq!(
-                    eof_within(&mut c, Duration::from_secs(10)).await,
-                    Some(true)
-                );
+                let mut c = UnixStream::connect(dir.path().join("greeter.sock")).await.unwrap();
+                assert_eq!(eof_within(&mut c, Duration::from_secs(10)).await, Some(true));
                 assert!(started.elapsed() >= GREETER_WAIT, "{:?}", started.elapsed());
             })
             .await;
@@ -1305,10 +1202,7 @@ mod tests {
         assert_eq!(held.len(), MAX_PENDING, "the listener's cap");
         assert!(InFlight::begin(&checks, 2000).is_none());
         held.remove(0);
-        assert!(
-            InFlight::begin(&checks, 1000).is_some(),
-            "a finished check frees its slot"
-        );
+        assert!(InFlight::begin(&checks, 1000).is_some(), "a finished check frees its slot");
         drop(held);
         assert_eq!(checks.borrow().all, 0);
         assert!(checks.borrow().by_uid.is_empty());
@@ -1330,9 +1224,7 @@ mod tests {
             .run_until(async {
                 let dir = tempfile::tempdir().unwrap();
                 let (gate, mut rx) = serve_in(dir.path(), ids().0, "c1");
-                let mut c = UnixStream::connect(dir.path().join("greeter.sock"))
-                    .await
-                    .unwrap();
+                let mut c = UnixStream::connect(dir.path().join("greeter.sock")).await.unwrap();
                 send(&mut c, &GreeterRequest::Hello).await;
                 assert_eq!(
                     next(&mut rx).await,
@@ -1352,15 +1244,10 @@ mod tests {
             .run_until(async {
                 let dir = tempfile::tempdir().unwrap();
                 let (_gate, mut rx) = serve_in(dir.path(), ids().0, "3");
-                let mut c = UnixStream::connect(dir.path().join("session.sock"))
-                    .await
-                    .unwrap();
+                let mut c = UnixStream::connect(dir.path().join("session.sock")).await.unwrap();
                 let hellos = [Interface::Classic, Interface::Blue]
                     .map(|interface| encode(&SessionRequest::Hello { interface }).unwrap());
-                let last = encode(&SessionRequest::Hello {
-                    interface: Interface::Glass,
-                })
-                .unwrap();
+                let last = encode(&SessionRequest::Hello { interface: Interface::Glass }).unwrap();
                 let flood = tokio::task::spawn_local(async move {
                     for i in 0..FLOOD {
                         c.write_all(&hellos[i % 2]).await.unwrap();
@@ -1376,9 +1263,7 @@ mod tests {
                 assert!(rx.len() <= QUEUE, "{} queued", rx.len());
                 let glass = Input::Session {
                     id: "3".into(),
-                    request: SessionRequest::Hello {
-                        interface: Interface::Glass,
-                    },
+                    request: SessionRequest::Hello { interface: Interface::Glass },
                     seat_active: Some("3".into()),
                 };
                 let mut heard = vec![next(&mut rx).await];
@@ -1396,11 +1281,7 @@ mod tests {
         SessionRequest::Outputs {
             outputs: vec![ShownOutput {
                 name: "DP-1".into(),
-                mode: LoginMode {
-                    width,
-                    height: 1080,
-                    refresh_mhz: None,
-                },
+                mode: LoginMode { width, height: 1080, refresh_mhz: None },
                 quarters: 4,
                 monitor: String::new(),
             }],
@@ -1414,9 +1295,7 @@ mod tests {
             .run_until(async {
                 let dir = tempfile::tempdir().unwrap();
                 let (_gate, mut rx) = serve_in(dir.path(), ids().0, "3");
-                let mut c = UnixStream::connect(dir.path().join("session.sock"))
-                    .await
-                    .unwrap();
+                let mut c = UnixStream::connect(dir.path().join("session.sock")).await.unwrap();
                 let layouts = [1280, 1600].map(|w| encode(&dp1_at(w)).unwrap());
                 let last = encode(&dp1_at(1920)).unwrap();
                 let start = std::time::Instant::now();
@@ -1459,9 +1338,7 @@ mod tests {
             .run_until(async {
                 let dir = tempfile::tempdir().unwrap();
                 let (_gate, mut rx) = serve_in(dir.path(), ids().0, "3");
-                let mut c = UnixStream::connect(dir.path().join("session.sock"))
-                    .await
-                    .unwrap();
+                let mut c = UnixStream::connect(dir.path().join("session.sock")).await.unwrap();
                 let input = |request| Input::Session {
                     id: "3".into(),
                     request,
@@ -1487,9 +1364,7 @@ mod tests {
             .run_until(async {
                 let dir = tempfile::tempdir().unwrap();
                 let (_gate, mut rx) = serve_on_seat(dir.path(), ids().0, "3", "4");
-                let mut c = UnixStream::connect(dir.path().join("session.sock"))
-                    .await
-                    .unwrap();
+                let mut c = UnixStream::connect(dir.path().join("session.sock")).await.unwrap();
                 let start = std::time::Instant::now();
                 for i in 0..PAIRS {
                     send(&mut c, &dp1_at([1280, 1600][i % 2])).await;
@@ -1508,13 +1383,7 @@ mod tests {
                 let switches = heard
                     .iter()
                     .filter(|i| {
-                        matches!(
-                            i,
-                            Input::Session {
-                                request: SessionRequest::SwitchUser,
-                                ..
-                            }
-                        )
+                        matches!(i, Input::Session { request: SessionRequest::SwitchUser, .. })
                     })
                     .count();
                 let outputs = heard.len() - switches;
@@ -1534,11 +1403,7 @@ mod tests {
         let layout = |width, quarters| SessionRequest::Outputs {
             outputs: vec![ShownOutput {
                 name: "DP-1".into(),
-                mode: LoginMode {
-                    width,
-                    height: 1080,
-                    refresh_mhz: None,
-                },
+                mode: LoginMode { width, height: 1080, refresh_mhz: None },
                 quarters,
                 monitor: String::new(),
             }],
@@ -1548,9 +1413,7 @@ mod tests {
             .run_until(async {
                 let dir = tempfile::tempdir().unwrap();
                 let (_gate, mut rx) = serve_in(dir.path(), ids().0, "3");
-                let mut c = UnixStream::connect(dir.path().join("session.sock"))
-                    .await
-                    .unwrap();
+                let mut c = UnixStream::connect(dir.path().join("session.sock")).await.unwrap();
                 for bad in [layout(1024, 4), layout(1920, 3)] {
                     send(&mut c, &bad).await;
                 }
@@ -1575,9 +1438,7 @@ mod tests {
             .run_until(async {
                 let dir = tempfile::tempdir().unwrap();
                 let (_gate, mut rx) = serve_in(dir.path(), ids().0, "3");
-                let mut c = UnixStream::connect(dir.path().join("session.sock"))
-                    .await
-                    .unwrap();
+                let mut c = UnixStream::connect(dir.path().join("session.sock")).await.unwrap();
                 send(&mut c, &hello()).await;
                 assert_eq!(
                     next(&mut rx).await,
@@ -1598,31 +1459,17 @@ mod tests {
             .run_until(async {
                 let dir = tempfile::tempdir().unwrap();
                 let (_gate, mut rx) = serve_in(dir.path(), ids().0, "3");
-                let mut c = UnixStream::connect(dir.path().join("session.sock"))
-                    .await
-                    .unwrap();
+                let mut c = UnixStream::connect(dir.path().join("session.sock")).await.unwrap();
                 send(&mut c, &hello()).await;
                 send(&mut c, &SessionRequest::SwitchUser).await;
                 let first = next(&mut rx).await;
                 assert!(
-                    matches!(
-                        &first,
-                        Input::Session {
-                            request: SessionRequest::Hello { .. },
-                            ..
-                        }
-                    ),
+                    matches!(&first, Input::Session { request: SessionRequest::Hello { .. }, .. }),
                     "{first:?}"
                 );
                 let second = next(&mut rx).await;
                 assert!(
-                    matches!(
-                        &second,
-                        Input::Session {
-                            request: SessionRequest::SwitchUser,
-                            ..
-                        }
-                    ),
+                    matches!(&second, Input::Session { request: SessionRequest::SwitchUser, .. }),
                     "{second:?}"
                 );
             })
@@ -1648,9 +1495,7 @@ mod tests {
             .run_until(async {
                 let dir = tempfile::tempdir().unwrap();
                 let (_gate, mut rx) = serve_in(dir.path(), ids().0, "c1");
-                let mut c = UnixStream::connect(dir.path().join("greeter.sock"))
-                    .await
-                    .unwrap();
+                let mut c = UnixStream::connect(dir.path().join("greeter.sock")).await.unwrap();
                 let hello = encode(&GreeterRequest::Hello).unwrap();
                 let flood = tokio::task::spawn_local(async move {
                     for _ in 0..FLOOD {
@@ -1689,9 +1534,7 @@ mod tests {
             .run_until(async {
                 let dir = tempfile::tempdir().unwrap();
                 let (gate, mut rx) = serve_in(dir.path(), ids().0, "c1");
-                let mut c = UnixStream::connect(dir.path().join("greeter.sock"))
-                    .await
-                    .unwrap();
+                let mut c = UnixStream::connect(dir.path().join("greeter.sock")).await.unwrap();
                 let flood = tokio::task::spawn_local(async move {
                     let hello = encode(&GreeterRequest::Hello).unwrap();
                     while c.write_all(&hello).await.is_ok() {}

@@ -21,40 +21,21 @@ fn the_cpu_is_named_by_its_model() {
 
 #[test]
 fn a_disk_is_active_for_the_share_of_the_time_it_had_io_in_flight() {
-    let a = disk::Stat {
-        read_sectors: 0,
-        written_sectors: 100,
-        busy_ms: 1000,
-        ios: 10,
-        io_ms: 40,
-    };
-    let b = disk::Stat {
-        read_sectors: 2048,
-        written_sectors: 100,
-        busy_ms: 1250,
-        ios: 14,
-        io_ms: 50,
-    };
+    let a = disk::Stat { read_sectors: 0, written_sectors: 100, busy_ms: 1000, ios: 10, io_ms: 40 };
+    let b =
+        disk::Stat { read_sectors: 2048, written_sectors: 100, busy_ms: 1250, ios: 14, io_ms: 50 };
     let r = disk_rates(a, b, 0.5);
     assert_eq!(r.active, 0.5);
     assert_eq!((r.read, r.write), (2_097_152, 0), "a MiB in half a second");
     assert_eq!(r.response_ms, Some(2.5), "10 ms over 4 requests");
-    assert_eq!(
-        disk_rates(b, a, 1.0).active,
-        0.0,
-        "a counter going back reads as idle"
-    );
+    assert_eq!(disk_rates(b, a, 1.0).active, 0.0, "a counter going back reads as idle");
 }
 
 fn machine(root: &Path) {
     write(root, "proc/cpuinfo", "model name\t: Test CPU 9000\n");
     write(root, "sys/block/nvme0n1/size", "1000\n");
     write(root, "sys/block/nvme0n1/device/model", "Disk Model\n");
-    write(
-        root,
-        "proc/diskstats",
-        " 259 0 nvme0n1 10 0 100 5 20 0 200 7 0 1000 12 0 0 0 0\n",
-    );
+    write(root, "proc/diskstats", " 259 0 nvme0n1 10 0 100 5 20 0 200 7 0 1000 12 0 0 0 0\n");
     write(root, "sys/class/net/enp4s0/operstate", "up\n");
     write(root, "sys/class/net/enp4s0/type", "1\n");
     write(root, "sys/class/net/enp4s0/device/uevent", "");
@@ -74,11 +55,7 @@ fn machine(root: &Path) {
         let drv = root.join(format!("sys/bus/pci/drivers/{driver}"));
         std::fs::create_dir_all(&drv).unwrap();
         link(root, &format!("{dev}/driver"), &drv);
-        link(
-            root,
-            &format!("sys/class/drm/card{n}/device"),
-            &root.join(&dev),
-        );
+        link(root, &format!("sys/class/drm/card{n}/device"), &root.join(&dev));
     }
     let amd = "sys/devices/pci0000:00/0000:07:00.0";
     write(root, &format!("{amd}/gpu_busy_percent"), "40\n");
@@ -115,29 +92,16 @@ fn every_device_is_read_and_a_gpu_without_a_counter_falls_back_to_fdinfo() {
     assert_eq!(first.disks[0].rates, None, "nothing to measure against yet");
     assert_eq!(first.disks[0].read_total, 100 * 512);
     assert_eq!(first.nets[0].adapter.kind, net::Kind::Ethernet);
-    let cards: Vec<(&str, Source)> = (first.gpus.iter())
-        .map(|g| (g.card.driver.as_str(), g.source))
-        .collect();
+    let cards: Vec<(&str, Source)> =
+        (first.gpus.iter()).map(|g| (g.card.driver.as_str(), g.source)).collect();
     assert_eq!(
         cards,
-        [
-            ("amdgpu", Source::Device),
-            ("i915", Source::None),
-            ("virtio_gpu", Source::None)
-        ]
+        [("amdgpu", Source::Device), ("i915", Source::None), ("virtio_gpu", Source::None)]
     );
-    assert_eq!(
-        first.gpus[0].temp,
-        Some(52.0),
-        "the chip on the card's device"
-    );
+    assert_eq!(first.gpus[0].temp, Some(52.0), "the chip on the card's device");
     assert_eq!(first.gpus[0].vram, Some((1 << 20, 4 << 20)));
 
-    write(
-        r,
-        "proc/diskstats",
-        " 259 0 nvme0n1 10 0 2148 5 20 0 200 7 0 1500 12 0 0 0 0\n",
-    );
+    write(r, "proc/diskstats", " 259 0 nvme0n1 10 0 2148 5 20 0 200 7 0 1500 12 0 0 0 0\n");
     write(r, "sys/class/net/enp4s0/statistics/rx_bytes", "3000\n");
     write(r, "proc/40/fdinfo/3", &fdinfo(250_000_000));
     let next = s.sample(t + Duration::from_secs(1), &[(40, 7)]);
@@ -155,11 +119,7 @@ fn a_sleeping_gpu_is_left_asleep() {
     let root = tempfile::tempdir().unwrap();
     let r = root.path();
     machine(r);
-    write(
-        r,
-        "sys/devices/pci0000:00/0000:07:00.0/power/runtime_status",
-        "suspended\n",
-    );
+    write(r, "sys/devices/pci0000:00/0000:07:00.0/power/runtime_status", "suspended\n");
     let read = Sampler::new(r).sample(Instant::now(), &[]);
     let g = &read.gpus[0];
     assert!(g.asleep);
@@ -171,11 +131,7 @@ fn nvml_lists_processes_only_on_awake_nvidia_cards_and_only_when_wanted() {
     let root = tempfile::tempdir().unwrap();
     let r = root.path();
     machine(r);
-    write(
-        r,
-        "sys/devices/pci0000:00/0000:07:00.0/power/runtime_status",
-        "suspended\n",
-    );
+    write(r, "sys/devices/pci0000:00/0000:07:00.0/power/runtime_status", "suspended\n");
     let mut gpus = Sampler::new(r).sample(Instant::now(), &[]).gpus;
     for g in &mut gpus {
         g.card.driver = "nvidia".into();
@@ -273,21 +229,11 @@ fn the_processor_is_counted_by_topology_and_its_caches_once_per_shared_set() {
     for cpu in 0..4 {
         let at = format!("sys/devices/system/cpu/cpu{cpu}");
         write(r, &format!("{at}/topology/physical_package_id"), "0\n");
-        write(
-            r,
-            &format!("{at}/topology/core_id"),
-            &format!("{}\n", cpu / 2),
-        );
+        write(r, &format!("{at}/topology/core_id"), &format!("{}\n", cpu / 2));
         for (i, level, ty, size, shared) in [
             (0, 1, "Data", "32K", format!("{cpu}")),
             (1, 1, "Instruction", "32K", format!("{cpu}")),
-            (
-                2,
-                2,
-                "Unified",
-                "1024K",
-                format!("{}-{}", cpu / 2 * 2, cpu / 2 * 2 + 1),
-            ),
+            (2, 2, "Unified", "1024K", format!("{}-{}", cpu / 2 * 2, cpu / 2 * 2 + 1)),
             (3, 3, "Unified", "16384K", "0-3".to_string()),
         ] {
             let c = format!("{at}/cache/index{i}");
@@ -311,16 +257,8 @@ fn the_processor_is_counted_by_topology_and_its_caches_once_per_shared_set() {
     write(r, "sys/class/powercap/intel-rapl:0/energy_uj", "1000000\n");
     write(r, "sys/class/powercap/intel-rapl:0:0/name", "core\n");
     write(r, "sys/class/powercap/intel-rapl:0:0/energy_uj", "900000\n");
-    write(
-        r,
-        "sys/class/powercap/intel-rapl-mmio:0/name",
-        "package-0\n",
-    );
-    write(
-        r,
-        "sys/class/powercap/intel-rapl-mmio:0/energy_uj",
-        "1000000\n",
-    );
+    write(r, "sys/class/powercap/intel-rapl-mmio:0/name", "package-0\n");
+    write(r, "sys/class/powercap/intel-rapl-mmio:0/energy_uj", "1000000\n");
     let cpus = cpu::cpus(r);
     let l = cpu::layout(r, &cpus, "flags\t\t: fpu svm hypervisor\n");
     assert_eq!((l.sockets, l.cores, l.logical), (1, 2, 4));
@@ -339,11 +277,7 @@ fn the_processor_is_counted_by_topology_and_its_caches_once_per_shared_set() {
     assert_eq!(first.uptime_secs, Some(3974));
     assert_eq!(first.watts, None, "nothing to measure against yet");
     write(r, "sys/class/powercap/intel-rapl:0/energy_uj", "7000000\n");
-    write(
-        r,
-        "sys/class/powercap/intel-rapl-mmio:0/energy_uj",
-        "7000000\n",
-    );
+    write(r, "sys/class/powercap/intel-rapl-mmio:0/energy_uj", "7000000\n");
     let next = m.sample(r, &cpus, t + Duration::from_secs(1));
     assert_eq!(
         next.watts,
@@ -353,11 +287,7 @@ fn the_processor_is_counted_by_topology_and_its_caches_once_per_shared_set() {
     assert_eq!(next.governor.as_deref(), Some("powersave"));
     assert_eq!(next.energy_preference, None);
     let bare = tempfile::tempdir().unwrap();
-    write(
-        bare.path(),
-        "proc/cpuinfo",
-        "cpu MHz\t\t: 2400.000\ncpu MHz\t\t: 2600.500\n",
-    );
+    write(bare.path(), "proc/cpuinfo", "cpu MHz\t\t: 2400.000\ncpu MHz\t\t: 2600.500\n");
     assert_eq!(
         cpu::Meter::default().sample(bare.path(), &[], t).khz,
         Some(2_500_250),
@@ -372,16 +302,8 @@ fn memory_modules_come_from_udevs_dmi_record() {
               E:MEMORY_DEVICE_0_SPEED_MTS=5600\nE:MEMORY_DEVICE_0_CONFIGURED_SPEED_MTS=5200\n\
               E:MEMORY_DEVICE_1_PRESENT=0\nE:MEMORY_DEVICE_2_SIZE=17179869184\n";
     let m = mem::parse(db);
-    assert_eq!(
-        m.speed,
-        Some(5200),
-        "the configured speed before the rated one"
-    );
-    assert_eq!(
-        m.slots,
-        Some((2, 4)),
-        "an empty slot and one with no size are not used"
-    );
+    assert_eq!(m.speed, Some(5200), "the configured speed before the rated one");
+    assert_eq!(m.slots, Some((2, 4)), "an empty slot and one with no size are not used");
     assert_eq!(m.form_factor.as_deref(), Some("SODIMM"));
     assert_eq!(m.kind.as_deref(), Some("DDR5"));
     let vm = mem::parse(
@@ -435,12 +357,7 @@ fn partitions_gather_their_mounts_through_stacked_devices_and_udevs_file_system(
         summary,
         [
             ("nvme0n1p1", Some("vfat"), vec!["/boot"], 1000 * 512),
-            (
-                "nvme0n1p2",
-                Some("btrfs"),
-                vec!["/", "/srv data"],
-                2000 * 512
-            ),
+            ("nvme0n1p2", Some("btrfs"), vec!["/", "/srv data"], 2000 * 512),
             ("nvme0n1p3", Some("swap"), vec![], 500 * 512),
             ("nvme0n1p4", Some("ext4"), vec!["/var", "/home"], 3000 * 512),
         ],
@@ -470,22 +387,10 @@ fn partitions_gather_their_mounts_through_stacked_devices_and_udevs_file_system(
 /// `threads` lists the threads of its core.
 fn topology(root: &Path, cpu: usize, package: usize, core_id: usize, threads: &str) {
     let at = format!("sys/devices/system/cpu/cpu{cpu}/topology");
-    write(
-        root,
-        &format!("{at}/physical_package_id"),
-        &format!("{package}\n"),
-    );
+    write(root, &format!("{at}/physical_package_id"), &format!("{package}\n"));
     write(root, &format!("{at}/core_id"), &format!("{core_id}\n"));
-    write(
-        root,
-        &format!("{at}/core_cpus_list"),
-        &format!("{threads}\n"),
-    );
-    write(
-        root,
-        &format!("{at}/thread_siblings_list"),
-        &format!("{threads}\n"),
-    );
+    write(root, &format!("{at}/core_cpus_list"), &format!("{threads}\n"));
+    write(root, &format!("{at}/thread_siblings_list"), &format!("{threads}\n"));
 }
 
 #[test]
@@ -500,13 +405,7 @@ fn cores_are_counted_by_their_threads_where_core_id_repeats_across_clusters_and_
     let amd = tempfile::tempdir().unwrap();
     for cpu in 0..16 {
         let core = cpu % 8;
-        topology(
-            amd.path(),
-            cpu,
-            0,
-            core % 4,
-            &format!("{core},{}", core + 8),
-        );
+        topology(amd.path(), cpu, 0, core % 4, &format!("{core},{}", core + 8));
     }
     let l = cpu::layout(amd.path(), &cpu::cpus(amd.path()), "");
     assert_eq!((l.sockets, l.cores, l.logical), (1, 8, 16));
@@ -533,11 +432,7 @@ fn usage_skips_fuse_and_a_mount_point_that_reports_another_device() {
     let here = std::os::unix::fs::MetadataExt::dev(&std::fs::metadata(r).unwrap());
     let (major, minor) = (libc::major(here), libc::minor(here));
     write(r, "sys/class/block/sdb1/dev", &format!("{major}:{minor}\n"));
-    write(
-        r,
-        "sys/class/block/sdc1/dev",
-        &format!("{major}:{}\n", minor + 1),
-    );
+    write(r, "sys/class/block/sdc1/dev", &format!("{major}:{}\n", minor + 1));
     let mounts = parts::parse_mounts(
         r,
         "/dev/sdb1 /mnt ext4 rw 0 0\n/dev/sdc1 /mnt vfat rw 0 0\n/dev/sdd1 /mnt fuseblk rw 0 0\n\
@@ -583,10 +478,7 @@ fn a_mount_under_an_autofs_directory_is_an_automount() {
         "auto /media/auto autofs rw 0 0\n/dev/sdb1 /media/auto/usb vfat rw 0 0\n\
          /dev/sdc1 /media/autox ext4 rw 0 0\n",
     );
-    assert_eq!(
-        mounts.iter().map(|m| m.automount).collect::<Vec<_>>(),
-        [true, false]
-    );
+    assert_eq!(mounts.iter().map(|m| m.automount).collect::<Vec<_>>(), [true, false]);
 }
 
 #[test]
@@ -615,11 +507,7 @@ fn an_automounted_file_system_is_statted_once_and_not_on_every_sample() {
     let mut s = Sampler::new(r);
     let t = Instant::now();
     let usage = |read: Readings| -> Vec<bool> {
-        read.disks[0]
-            .parts
-            .iter()
-            .map(|p| p.usage.is_some())
-            .collect()
+        read.disks[0].parts.iter().map(|p| p.usage.is_some()).collect()
     };
     assert_eq!(usage(s.sample(t, &[])), [true, true]);
     std::fs::remove_dir(r.join("efi")).unwrap();
@@ -638,11 +526,7 @@ fn an_automount_whose_read_fails_is_read_again_at_widening_gaps() {
     machine(r);
     write(r, "sys/block/nvme0n1/nvme0n1p1/partition", "1\n");
     write(r, "sys/block/nvme0n1/nvme0n1p1/size", "100\n");
-    write(
-        r,
-        "proc/self/mounts",
-        "systemd-1 /efi autofs rw 0 0\n/dev/nvme0n1p1 /efi vfat rw 0 0\n",
-    );
+    write(r, "proc/self/mounts", "systemd-1 /efi autofs rw 0 0\n/dev/nvme0n1p1 /efi vfat rw 0 0\n");
     let mut s = Sampler::new(r);
     let t = Instant::now();
     let at = |s: &mut Sampler, secs| {
@@ -735,11 +619,7 @@ fn the_cpu_draw_comes_from_its_sensor_chip_where_rapl_is_unreadable() {
     write(r, "sys/class/hwmon/hwmon2/power1_input", "35500000\n");
     let read = Sampler::new(r).sample(Instant::now(), &[]);
     assert_eq!(read.cpu_live.watts, Some(35.5));
-    assert_eq!(
-        read.cpu_temp,
-        Some(61.5),
-        "k10temp still gives the temperature"
-    );
+    assert_eq!(read.cpu_temp, Some(61.5), "k10temp still gives the temperature");
 }
 
 #[test]
@@ -748,35 +628,18 @@ fn static_figures_are_read_again_only_at_the_rescan() {
     let r = root.path();
     machine(r);
     topology(r, 0, 0, 0, "0");
-    write(
-        r,
-        "sys/devices/system/cpu/cpu0/cpufreq/scaling_cur_freq",
-        "1000000\n",
-    );
+    write(r, "sys/devices/system/cpu/cpu0/cpufreq/scaling_cur_freq", "1000000\n");
     write(r, "sys/class/net/enp4s0/address", "02:00:00:00:00:1e\n");
     let mut s = Sampler::new(r);
     let t = Instant::now();
     s.sample(t, &[]);
     topology(r, 1, 0, 1, "1");
-    write(
-        r,
-        "sys/devices/system/cpu/cpu1/cpufreq/scaling_cur_freq",
-        "3000000\n",
-    );
+    write(r, "sys/devices/system/cpu/cpu1/cpufreq/scaling_cur_freq", "3000000\n");
     write(r, "sys/class/net/enp4s0/address", "02:00:00:00:00:1f\n");
     let next = s.sample(t + Duration::from_secs(1), &[]);
     assert_eq!(next.cpu_live.khz, Some(1_000_000));
-    assert_eq!(
-        next.nets[0].hw_address.as_deref(),
-        Some("02:00:00:00:00:1E")
-    );
+    assert_eq!(next.nets[0].hw_address.as_deref(), Some("02:00:00:00:00:1E"));
     let later = s.sample(t + RESCAN, &[]);
-    assert_eq!(
-        (later.cpu.logical, later.cpu_live.khz),
-        (2, Some(2_000_000))
-    );
-    assert_eq!(
-        later.nets[0].hw_address.as_deref(),
-        Some("02:00:00:00:00:1F")
-    );
+    assert_eq!((later.cpu.logical, later.cpu_live.khz), (2, Some(2_000_000)));
+    assert_eq!(later.nets[0].hw_address.as_deref(), Some("02:00:00:00:00:1F"));
 }

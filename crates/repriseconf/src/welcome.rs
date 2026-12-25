@@ -106,10 +106,7 @@ mod tests {
         let d = dir("take");
         let state = d.join("state.toml");
         assert_eq!(take(&state), Ok(false));
-        assert!(
-            !state.exists(),
-            "nothing is written when the flag is not set"
-        );
+        assert!(!state.exists(), "nothing is written when the flag is not set");
         std::fs::write(&state, "run_history = [\"foot\"]\nwelcome_pending = true\n").unwrap();
         assert_eq!(take(&state), Ok(true));
         assert_eq!(take(&state), Ok(false));

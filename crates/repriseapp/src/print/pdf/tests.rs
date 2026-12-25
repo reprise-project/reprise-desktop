@@ -19,9 +19,7 @@ fn page(c: &Canvas) -> Page {
 
 fn inflate(img: &Image) -> Vec<u8> {
     let mut got = Vec::new();
-    ZlibDecoder::new(&img.deflated[..])
-        .read_to_end(&mut got)
-        .unwrap();
+    ZlibDecoder::new(&img.deflated[..]).read_to_end(&mut got).unwrap();
     got
 }
 
@@ -100,9 +98,7 @@ fn the_picture_stream_inflates_back_to_its_samples() {
     let start = dict + find(&pdf[dict..], b"stream\n").unwrap() + 7;
     let end = start + find(&pdf[start..], b"\nendstream").unwrap();
     let mut got = Vec::new();
-    ZlibDecoder::new(&pdf[start..end])
-        .read_to_end(&mut got)
-        .unwrap();
+    ZlibDecoder::new(&pdf[start..end]).read_to_end(&mut got).unwrap();
     assert_eq!(got, vec![255, 0, 255, 255, 0, 255]);
 }
 
@@ -144,18 +140,12 @@ fn embed_face(file: &std::path::Path) -> EmbedFace {
 }
 
 fn text_page(runs: Vec<TextRun>) -> Page {
-    Page {
-        size: (595.0, 842.0),
-        content: Content::Text(runs),
-    }
+    Page { size: (595.0, 842.0), content: Content::Text(runs) }
 }
 
 #[test]
 fn a_text_page_reads_back_through_its_to_unicode_map() {
-    let pdf = write(&[text_page(vec![
-        noto_run("Héllo ő wörld"),
-        noto_run("a\u{2013}b"),
-    ])]);
+    let pdf = write(&[text_page(vec![noto_run("Héllo ő wörld"), noto_run("a\u{2013}b")])]);
     let doc = read::Pdf::parse(&pdf);
     let page = doc.pages()[0];
     assert_eq!(doc.runs(page), vec!["Héllo ő wörld", "a\u{2013}b"]);
@@ -177,20 +167,11 @@ fn the_embedded_subset_is_a_font_with_the_used_glyphs_only() {
     let file = read::Pdf::reference(doc.dict(desc), "/FontFile2").unwrap();
     let subset = doc.data(file);
     let whole = std::fs::read(reprisekit::pins::fonts().join("NotoSans-Regular.ttf")).unwrap();
-    assert!(
-        subset.len() * 20 < whole.len(),
-        "{} of {} bytes",
-        subset.len(),
-        whole.len()
-    );
+    assert!(subset.len() * 20 < whole.len(), "{} of {} bytes", subset.len(), whole.len());
     let face = EmbedFace::new(Rc::new(subset.to_vec()), 0).expect("the subset opens");
     let source = embed_face(&noto());
     let a = noto_run("a").glyphs[0].gid;
-    assert_eq!(
-        face.advance(1),
-        source.advance(a.into()),
-        "glyph 1 is the a"
-    );
+    assert_eq!(face.advance(1), source.advance(a.into()), "glyph 1 is the a");
     assert_eq!(face.advance(4), None, "a notdef and three glyphs");
     assert!(doc.dict(cid).contains("/W [0 ["), "{}", doc.dict(cid));
 }
@@ -216,36 +197,27 @@ fn a_glyph_off_its_natural_advance_moves_by_a_tj_adjustment() {
 
 #[test]
 fn a_face_on_two_pages_embeds_once_and_each_page_names_it() {
-    let pdf = write(&[
-        text_page(vec![noto_run("one")]),
-        text_page(vec![noto_run("two")]),
-    ]);
+    let pdf = write(&[text_page(vec![noto_run("one")]), text_page(vec![noto_run("two")])]);
     let doc = read::Pdf::parse(&pdf);
     let fonts: Vec<_> = doc.pages().iter().map(|&p| doc.fonts(p)["F0"]).collect();
     assert_eq!(fonts[0], fonts[1]);
-    assert_eq!(
-        String::from_utf8_lossy(&pdf).matches("/FontFile2").count(),
-        1
-    );
+    assert_eq!(String::from_utf8_lossy(&pdf).matches("/FontFile2").count(), 1);
     assert_eq!(doc.runs(doc.pages()[1]), vec!["two"]);
 }
 
 #[test]
 fn glyphs_a_later_page_adds_follow_the_earlier_ones_in_the_subset() {
     let (one, tw) = (noto_run("one"), noto_run("tw"));
-    let doc = read::Pdf::parse(&write(&[
-        text_page(vec![one.clone()]),
-        text_page(vec![tw.clone()]),
-    ]));
+    let doc =
+        read::Pdf::parse(&write(&[text_page(vec![one.clone()]), text_page(vec![tw.clone()])]));
     let type0 = doc.dict(doc.fonts(doc.pages()[0])["F0"]);
     let cid = read::Pdf::reference(type0, "/DescendantFonts").unwrap();
     let desc = read::Pdf::reference(doc.dict(cid), "/FontDescriptor").unwrap();
     let file = read::Pdf::reference(doc.dict(desc), "/FontFile2").unwrap();
     let face = EmbedFace::new(Rc::new(doc.data(file).to_vec()), 0).expect("the subset opens");
     let source = embed_face(&noto());
-    let want: Vec<_> = (one.glyphs.iter().chain(&tw.glyphs))
-        .map(|g| source.advance(g.gid.into()))
-        .collect();
+    let want: Vec<_> =
+        (one.glyphs.iter().chain(&tw.glyphs)).map(|g| source.advance(g.gid.into())).collect();
     let got: Vec<_> = (1..=5).map(|i| face.advance(i)).collect();
     assert_eq!(got, want, "o, n, e, then t, w");
 }
@@ -260,19 +232,11 @@ fn a_cff_font_embeds_its_cid_keyed_cff_table() {
     assert_eq!(doc.runs(page), vec!["Café ő"]);
     let type0 = doc.dict(doc.fonts(page)["F0"]);
     let cid = read::Pdf::reference(type0, "/DescendantFonts").unwrap();
-    assert!(
-        doc.dict(cid).contains("/Subtype /CIDFontType0 "),
-        "{}",
-        doc.dict(cid)
-    );
+    assert!(doc.dict(cid).contains("/Subtype /CIDFontType0 "), "{}", doc.dict(cid));
     assert!(!doc.dict(cid).contains("CIDToGIDMap"));
     let desc = read::Pdf::reference(doc.dict(cid), "/FontDescriptor").unwrap();
     let file3 = read::Pdf::reference(doc.dict(desc), "/FontFile3").unwrap();
-    assert!(
-        doc.dict(file3).contains("/Subtype /CIDFontType0C"),
-        "{}",
-        doc.dict(file3)
-    );
+    assert!(doc.dict(file3).contains("/Subtype /CIDFontType0C"), "{}", doc.dict(file3));
     let cff = doc.data(file3);
     assert_eq!(cff[0], 1, "a bare CFF table, version 1");
     let (_, names_end) = cff_index(cff, usize::from(cff[2]));
@@ -284,11 +248,7 @@ fn a_cff_font_embeds_its_cid_keyed_cff_table() {
     let face = EmbedFace::new(Rc::new(cff.to_vec()), 0).expect("the CFF opens");
     let source = embed_face(&file);
     let c = run_in(&file, "C").glyphs[0].gid;
-    assert_eq!(
-        face.advance(1),
-        source.advance(c.into()),
-        "glyph 1 is the C"
-    );
+    assert_eq!(face.advance(1), source.advance(c.into()), "glyph 1 is the C");
 }
 
 /// Of a CFF DICT, past the operands: one byte, or two after 12.
@@ -385,10 +345,7 @@ fn widths(font: &str) -> Vec<f64> {
 /// The text starts with a space, so the first glyph the font loads is empty.
 fn prints_both_instances(file: &std::path::Path, bold: u32) {
     let text = " Café ő";
-    let pdf = write(&[text_page(vec![
-        run_at(file, 0, text),
-        run_at(file, bold, text),
-    ])]);
+    let pdf = write(&[text_page(vec![run_at(file, 0, text), run_at(file, bold, text)])]);
     let doc = read::Pdf::parse(&pdf);
     let page = doc.pages()[0];
     assert_eq!(doc.runs(page), vec![text, text]);
@@ -402,22 +359,12 @@ fn prints_both_instances(file: &std::path::Path, bold: u32) {
         let id = read::Pdf::reference(font, glyph).unwrap();
         String::from_utf8_lossy(doc.data(id)).into_owned()
     };
-    assert!(
-        proc(regular, "/g0").ends_with(" 0 0 0 0 0 d1\n"),
-        "a space draws nothing"
-    );
-    assert_ne!(
-        proc(bold, "/g1"),
-        proc(regular, "/g1"),
-        "Bold draws its own C"
-    );
+    assert!(proc(regular, "/g0").ends_with(" 0 0 0 0 0 d1\n"), "a space draws nothing");
+    assert_ne!(proc(bold, "/g1"), proc(regular, "/g1"), "Bold draws its own C");
     assert_ne!(widths(bold), widths(regular), "and its own advances");
     let c = proc(regular, "/g1");
     assert!(c.starts_with(&format!("{} 0 ", widths(regular)[1])), "{c}");
-    assert!(
-        c.contains(" d1\n") && c.contains(" m\n") && c.ends_with("h f\n"),
-        "{c}"
-    );
+    assert!(c.contains(" d1\n") && c.contains(" m\n") && c.ends_with("h f\n"), "{c}");
 }
 
 #[test]
@@ -434,13 +381,8 @@ fn a_glyf_variable_font_s_text_prints_as_type3_glyphs_of_the_instance_drawn() {
 fn a_variable_font_s_glyphs_past_256_go_to_a_second_type3_font() {
     let mut run = run_at(&cantarell(), 0, "C");
     let one = run.glyphs[0].clone();
-    run.glyphs = (0..300)
-        .map(|gid| Glyph {
-            gid,
-            x: one.x + f64::from(gid),
-            ..one.clone()
-        })
-        .collect();
+    run.glyphs =
+        (0..300).map(|gid| Glyph { gid, x: one.x + f64::from(gid), ..one.clone() }).collect();
     let pdf = write(&[text_page(vec![run])]);
     let doc = read::Pdf::parse(&pdf);
     let page = doc.pages()[0];
@@ -448,15 +390,9 @@ fn a_variable_font_s_glyphs_past_256_go_to_a_second_type3_font() {
     let names: std::collections::BTreeSet<_> = fonts.keys().map(String::as_str).collect();
     assert_eq!(names, ["F0", "F0-1"].into());
     let second = doc.dict(fonts["F0-1"]);
-    assert!(
-        second.contains("/LastChar 43 "),
-        "glyphs 256 to 299: {second}"
-    );
+    assert!(second.contains("/LastChar 43 "), "glyphs 256 to 299: {second}");
     let content = doc.content(page);
-    assert!(
-        content.contains("<FF>") && content.contains("/F0-1 10 Tf"),
-        "{content}"
-    );
+    assert!(content.contains("<FF>") && content.contains("/F0-1 10 Tf"), "{content}");
     assert_eq!(doc.runs(page), vec!["C".repeat(300)]);
 }
 
@@ -467,15 +403,9 @@ fn a_glyph_standing_for_other_text_than_its_first_reads_through_actual_text() {
     let pdf = write(&[text_page(vec![run])]);
     let doc = read::Pdf::parse(&pdf);
     let page = doc.pages()[0];
-    assert!(
-        doc.content(page)
-            .contains("/Span << /ActualText <FEFF00E1> >> BDC [<0001>] TJ EMC")
-    );
+    assert!(doc.content(page).contains("/Span << /ActualText <FEFF00E1> >> BDC [<0001>] TJ EMC"));
     assert_eq!(doc.runs(page), vec!["a\u{e1}"]);
-    assert!(
-        pdf.starts_with(b"%PDF-1.5\n"),
-        "marked content needs PDF 1.5"
-    );
+    assert!(pdf.starts_with(b"%PDF-1.5\n"), "marked content needs PDF 1.5");
 }
 
 #[test]
@@ -505,31 +435,18 @@ fn copied(first: usize) -> Copied {
          /Resources << /XObject << /X {} 0 R >> >> /Length 7 >>\nstream\n/X Do  \nendstream\nendobj\n",
         first + 1
     );
-    let image = format!(
-        "{} 0 obj\n<< /Length 0 >>\nstream\n\nendstream\nendobj\n",
-        first + 1
-    );
+    let image = format!("{} 0 obj\n<< /Length 0 >>\nstream\n\nendstream\nendobj\n", first + 1);
     Copied {
         offsets: vec![0, form.len()],
         bytes: [form, image].concat().into_bytes(),
-        forms: vec![
-            None,
-            Some(Form {
-                id: first,
-                size: (72.0, 36.0),
-            }),
-        ],
+        forms: vec![None, Some(Form { id: first, size: (72.0, 36.0) })],
     }
 }
 
 fn form_page(form: Form, turns: u8) -> Page {
     Page {
         size: (595.28, 841.89),
-        content: Content::Form {
-            form,
-            at: [100.0, 50.0, 144.0, 72.0],
-            turns,
-        },
+        content: Content::Form { form, at: [100.0, 50.0, 144.0, 72.0], turns },
     }
 }
 
@@ -542,39 +459,21 @@ fn copied_objects_sit_where_the_table_says_and_a_page_draws_its_form() {
         Some(copied(first))
     });
     assert_eq!(given, 3, "numbered after the catalog and the page tree");
-    let form = Form {
-        id: 3,
-        size: (72.0, 36.0),
-    };
+    let form = Form { id: 3, size: (72.0, 36.0) };
     assert_eq!(forms, [None, Some(form)]);
     assert!(w.page(&form_page(form, 0)));
     let pdf = w.finish().unwrap();
     let text = String::from_utf8_lossy(&pdf).into_owned();
-    let xref: usize = text
-        .rsplit("startxref\n")
-        .next()
-        .unwrap()
-        .lines()
-        .next()
-        .unwrap()
-        .parse()
-        .unwrap();
+    let xref: usize =
+        text.rsplit("startxref\n").next().unwrap().lines().next().unwrap().parse().unwrap();
     let table = std::str::from_utf8(&pdf[xref..]).expect("the table is text");
     for (n, line) in table.lines().skip(3).take(6).enumerate() {
         let at: usize = line[..10].parse().unwrap();
-        assert!(
-            pdf[at..].starts_with(format!("{} 0 obj", n + 1).as_bytes()),
-            "object {}",
-            n + 1
-        );
+        assert!(pdf[at..].starts_with(format!("{} 0 obj", n + 1).as_bytes()), "object {}", n + 1);
     }
     let read = read::Pdf::parse(&pdf);
     let page = read.pages()[0];
-    assert!(
-        read.dict(page).contains("/XObject << /Fm0 3 0 R >>"),
-        "{}",
-        read.dict(page)
-    );
+    assert!(read.dict(page).contains("/XObject << /Fm0 3 0 R >>"), "{}", read.dict(page));
     assert_eq!(
         read.content(page),
         "q 100 719.89 144 72 re W n 2 0 0 2 100 719.89 cm /Fm0 Do Q",
@@ -593,10 +492,7 @@ fn copied_objects_not_where_they_say_write_nothing_and_their_form_is_refused() {
     });
     assert!(forms.is_empty());
     assert_eq!(w.at, at, "nothing written");
-    let form = Form {
-        id: 3,
-        size: (72.0, 36.0),
-    };
+    let form = Form { id: 3, size: (72.0, 36.0) };
     assert!(!w.page(&form_page(form, 0)), "a form never copied");
 }
 
@@ -622,21 +518,11 @@ fn a_turned_form_puts_its_top_left_where_the_turn_takes_it() {
 #[test]
 fn a_jpeg_page_holds_the_file_as_it_is() {
     let file = Arc::new(b"\xFF\xD8not decoded here\xFF\xD9".to_vec());
-    let jpeg = Jpeg {
-        data: file.clone(),
-        width: 6,
-        height: 2,
-        gray: false,
-        mirror: false,
-        turns: 0,
-    };
+    let jpeg =
+        Jpeg { data: file.clone(), width: 6, height: 2, gray: false, mirror: false, turns: 0 };
     let pdf = write(&[Page {
         size: (595.28, 841.89),
-        content: Content::Jpeg {
-            jpeg,
-            at: [56.69, 70.87, 481.89, 160.63],
-            turns: 0,
-        },
+        content: Content::Jpeg { jpeg, at: [56.69, 70.87, 481.89, 160.63], turns: 0 },
     }]);
     let text = String::from_utf8_lossy(&pdf);
     assert!(text.contains(

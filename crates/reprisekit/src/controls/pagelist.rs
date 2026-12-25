@@ -211,17 +211,12 @@ impl PageList {
     pub fn bar_drag(&mut self, x: i32, y: i32, lay: &Layout) -> Option<bool> {
         let parts = bar_parts(lay)?;
         let (visible, total) = (lay.inner.height as usize, lay.total as usize);
-        let top = self
-            .drag
-            .pos(Axis::Vertical, &parts, (x, y), visible, total)?;
+        let top = self.drag.pos(Axis::Vertical, &parts, (x, y), visible, total)?;
         Some(self.scroll_to(top as i32, lay))
     }
 
     pub fn page_count(&self) -> usize {
-        self.rows
-            .iter()
-            .filter(|r| matches!(r, Row::Page(_)))
-            .count()
+        self.rows.iter().filter(|r| matches!(r, Row::Page(_))).count()
     }
 
     /// Grey or ungrey link `i`; greying the cursor's link lets go of it.
@@ -266,9 +261,7 @@ impl PageList {
     }
 
     fn picks(&self) -> impl Iterator<Item = Pick> + '_ {
-        (0..self.rows.len())
-            .filter(|&i| self.shown(i))
-            .filter_map(|i| pick_of(&self.rows[i]))
+        (0..self.rows.len()).filter(|&i| self.shown(i)).filter_map(|i| pick_of(&self.rows[i]))
     }
 
     /// Scrolls to the top. Panics unless there is one flag per page and per link.
@@ -292,10 +285,9 @@ impl PageList {
     pub fn shown(&self, row: usize) -> bool {
         match self.rows.get(row) {
             None => false,
-            Some(Row::Heading(_)) => self.rows[row + 1..]
-                .iter()
-                .map_while(pick_of)
-                .any(|p| self.shows(p)),
+            Some(Row::Heading(_)) => {
+                self.rows[row + 1..].iter().map_while(pick_of).any(|p| self.shows(p))
+            }
             Some(r) => pick_of(r).is_some_and(|p| self.shows(p)),
         }
     }
@@ -324,13 +316,7 @@ impl PageList {
     pub fn cycle(&self, open: usize, back: bool) -> Option<usize> {
         let n = self.page_count();
         (1..n)
-            .map(|d| {
-                if back {
-                    (open + n - d) % n
-                } else {
-                    (open + d) % n
-                }
-            })
+            .map(|d| if back { (open + n - d) % n } else { (open + d) % n })
             .find(|&k| self.shows(Pick::Page(k)))
     }
 }
@@ -397,15 +383,7 @@ pub fn layout(list: &PageList, frame: Rect, cm: &ControlMetrics) -> Layout {
 pub fn bar_parts(lay: &Layout) -> Option<ScrollParts> {
     let sb = lay.scrollbar?;
     let (visible, total) = (lay.inner.height as usize, lay.total as usize);
-    Some(scrollbar_parts(
-        sb,
-        1,
-        lay.top as usize,
-        visible,
-        total,
-        false,
-        lay.thumb_min,
-    ))
+    Some(scrollbar_parts(sb, 1, lay.top as usize, visible, total, false, lay.thumb_min))
 }
 
 pub fn hit_bar(lay: &Layout, x: i32, y: i32) -> Option<BarHit> {
@@ -480,9 +458,8 @@ pub fn draw(
         }
         if list.shows_none() {
             // A greyed row's ink in every look.
-            let ink = inks.map_or(cs.gray_text, |k| {
-                page::link_ink(&k, true, false, false, cs.gray_text)
-            });
+            let ink =
+                inks.map_or(cs.gray_text, |k| page::link_ink(&k, true, false, false, cs.gray_text));
             for (r, line) in no_match_lines(text, lay, s, px) {
                 (text.pinned(line.lang)).draw(
                     c,
@@ -538,10 +515,7 @@ fn row_text(list: &PageList, strip: &TabStrip, row: &Row) -> Option<(String, boo
     match row {
         Row::Heading(_) => None,
         Row::Page(k) => Some((strip.labels.get(*k)?.clone(), true)),
-        Row::Link(k) => list
-            .links
-            .get(*k)
-            .map(|l| (format!("{}...", l.label), l.enabled)),
+        Row::Link(k) => list.links.get(*k).map(|l| (format!("{}...", l.label), l.enabled)),
     }
 }
 
@@ -566,12 +540,7 @@ fn draw_item_row(
     px: u32,
 ) {
     let Paint { cs, s, .. } = *p;
-    let Shown {
-        label,
-        enabled,
-        selected,
-        hot,
-    } = row;
+    let Shown { label, enabled, selected, hot } = row;
     let tx = r.x + PAGE_X * s;
     let tr = Rect::new(tx, r.y, r.right() - tx, r.height);
     if let Some(inks) = page::inks(p) {
@@ -587,11 +556,7 @@ fn draw_item_row(
             }
             return;
         }
-        let mark = Mark {
-            selected: true,
-            lead: focused,
-            ..Mark::default()
-        };
+        let mark = Mark { selected: true, lead: focused, ..Mark::default() };
         let row = Rect::new(r.x + s, r.y, r.width - 2 * s, r.height);
         // A look that boxes no items marks the selected page with the highlight below.
         if !selected || item::draw_item(c, p, row, mark) {
@@ -600,19 +565,11 @@ fn draw_item_row(
         }
     }
     if !selected {
-        let ink = if enabled {
-            cs.button_text
-        } else {
-            cs.gray_text
-        };
+        let ink = if enabled { cs.button_text } else { cs.gray_text };
         text.draw(c, tr, label, false, ink, Align::Left, px);
         return;
     }
-    let mark = Mark {
-        selected: true,
-        lead: focused,
-        ..Mark::default()
-    };
+    let mark = Mark { selected: true, lead: focused, ..Mark::default() };
     let row = Rect::new(r.x + s, r.y, r.width - 2 * s, r.height);
     if item::draw_item(c, p, row, mark) {
         text.draw(c, tr, label, false, cs.button_text, Align::Left, px);
@@ -648,10 +605,8 @@ pub fn access(
     list_node.set_size_of_set(list.picks().count());
     let id = tree.push(parent, key, list_node);
     let current = list.current(strip.open);
-    let mut nodes = Nodes {
-        pages: vec![None; list.page_count()],
-        links: vec![None; list.links.len()],
-    };
+    let mut nodes =
+        Nodes { pages: vec![None; list.page_count()], links: vec![None; list.links.len()] };
     let mut place_in_set = 0;
     for (i, (row, r)) in list.rows.iter().zip(&lay.rows).enumerate() {
         if !list.shown(i) {
@@ -723,10 +678,7 @@ mod tests {
     const FRAME: Rect = Rect::new(6, 8, 140, 120);
 
     fn page_nodes(n: Nodes) -> Vec<NodeId> {
-        n.pages
-            .into_iter()
-            .map(|p| p.expect("every page has a node"))
-            .collect()
+        n.pages.into_iter().map(|p| p.expect("every page has a node")).collect()
     }
 
     fn strip(open: usize, focused: bool) -> TabStrip {
@@ -786,52 +738,23 @@ mod tests {
             for y in FRAME.y..FRAME.bottom() {
                 for x in FRAME.x..FRAME.right() {
                     if !lay.inner.contains(x, y) {
-                        assert_eq!(
-                            c.get(x, y),
-                            bare.get(x, y),
-                            "{i:?}: ({x}, {y}) is the frame"
-                        );
+                        assert_eq!(c.get(x, y), bare.get(x, y), "{i:?}: ({x}, {y}) is the frame");
                     }
                 }
             }
             let tw = text.measure("Effects", false, px);
-            assert_eq!(
-                c.get(20, 46),
-                cs.hilight.argb(),
-                "{i:?}: the highlight's left column"
-            );
-            assert_eq!(
-                c.get(23 + tw, 60),
-                cs.hilight.argb(),
-                "{i:?}: its bottom-right pixel"
-            );
+            assert_eq!(c.get(20, 46), cs.hilight.argb(), "{i:?}: the highlight's left column");
+            assert_eq!(c.get(23 + tw, 60), cs.hilight.argb(), "{i:?}: its bottom-right pixel");
             assert_eq!(c.get(19, 46), cs.window.argb(), "{i:?}: window left of it");
-            assert_eq!(
-                c.get(24 + tw, 46),
-                cs.window.argb(),
-                "{i:?}: window right of it"
-            );
+            assert_eq!(c.get(24 + tw, 46), cs.window.argb(), "{i:?}: window right of it");
             assert_eq!(c.get(20, 61), cs.window.argb(), "{i:?}: 17 rows tall");
-            assert_eq!(
-                c.get(21, 30),
-                cs.window.argb(),
-                "{i:?}: a closed page has none"
-            );
+            assert_eq!(c.get(21, 30), cs.window.argb(), "{i:?}: a closed page has none");
             let inks = |r: Rect, col: Color| {
                 (r.y..r.bottom()).any(|y| (r.x..r.right()).any(|x| c.get(x, y) == col.argb()))
             };
-            assert!(
-                inks(Rect::new(12, 10, 60, 17), group_label_ink(&p)),
-                "{i:?}: the heading"
-            );
-            assert!(
-                inks(Rect::new(22, 27, 60, 17), cs.button_text),
-                "{i:?}: a closed page"
-            );
-            assert!(
-                inks(Rect::new(22, 44, tw, 17), cs.hilight_text),
-                "{i:?}: the open page"
-            );
+            assert!(inks(Rect::new(12, 10, 60, 17), group_label_ink(&p)), "{i:?}: the heading");
+            assert!(inks(Rect::new(22, 27, 60, 17), cs.button_text), "{i:?}: a closed page");
+            assert!(inks(Rect::new(22, 44, tw, 17), cs.hilight_text), "{i:?}: the open page");
         }
     }
 
@@ -851,16 +774,7 @@ mod tests {
         for (focused, outline) in [(false, 0xFF81_A5DC), (true, 0xFF7A_9BCD)] {
             let mut c = Canvas::new(160, 140);
             c.fill_rect(c.bounds(), cs.button_face);
-            draw(
-                &mut c,
-                &text,
-                &p,
-                &list,
-                &strip(1, focused),
-                &lay,
-                false,
-                px,
-            );
+            draw(&mut c, &text, &p, &list, &strip(1, focused), &lay, false, px);
             let x = row.x + 40;
             assert_eq!(c.get(x, row.y), outline, "focused {focused}: the outline");
             assert_eq!(
@@ -888,25 +802,13 @@ mod tests {
             .find_map(|(r, at)| matches!(r, Row::Page(1)).then_some(*at))
             .expect("page 1 has a row");
         for c in Contrast::ALL {
-            let glass = crate::glass::Settings {
-                contrast: Some(c),
-                ..Default::default()
-            };
+            let glass = crate::glass::Settings { contrast: Some(c), ..Default::default() };
             let theme =
                 crate::interfaces::theme_with(Interface::Glass, Default::default(), false, &glass);
             let (p, cs, px) = (theme.paint(), &theme.colors, theme.fonts.size_px);
             let mut canvas = Canvas::new(160, 140);
             canvas.fill_rect(canvas.bounds(), cs.button_face);
-            draw(
-                &mut canvas,
-                &text,
-                &p,
-                &list,
-                &strip(1, false),
-                &lay,
-                false,
-                px,
-            );
+            draw(&mut canvas, &text, &p, &list, &strip(1, false), &lay, false, px);
             let lit = (row.y..row.bottom())
                 .any(|y| (row.x..row.right()).any(|x| canvas.get(x, y) == cs.hilight.argb()));
             assert!(lit, "{}: the open page is the highlight", c.name());
@@ -920,17 +822,13 @@ mod tests {
         let (p, cs, px) = (theme.paint(), &theme.colors, theme.fonts.size_px);
         let list = PageList::new(GROUPS);
         let lay = layout(&list, FRAME, &ControlMetrics::CLASSIC);
-        for (focused, cues, ringed) in [
-            (true, true, true),
-            (true, false, false),
-            (false, true, false),
-        ] {
+        for (focused, cues, ringed) in
+            [(true, true, true), (true, false, false), (false, true, false)]
+        {
             let mut c = Canvas::new(160, 140);
             c.fill_rect(c.bounds(), cs.button_face);
             draw(&mut c, &text, &p, &list, &strip(1, focused), &lay, cues, px);
-            let dots = (44..61)
-                .filter(|&y| c.get(20, y) == cs.hilight_text.argb())
-                .count();
+            let dots = (44..61).filter(|&y| c.get(20, y) == cs.hilight_text.argb()).count();
             assert_eq!(dots > 0, ringed, "focused {focused}, cues {cues}");
         }
     }
@@ -940,14 +838,7 @@ mod tests {
         let list = PageList::new(GROUPS);
         let lay = layout(&list, FRAME, &ControlMetrics::CLASSIC);
         let mut tree = Tree::window("T", (160, 140));
-        let items = page_nodes(access(
-            &list,
-            &strip(1, false),
-            &lay,
-            &mut tree,
-            ROOT,
-            "pages",
-        ));
+        let items = page_nodes(access(&list, &strip(1, false), &lay, &mut tree, ROOT, "pages"));
         assert_eq!(items.len(), 3);
         let effects = tree.find(Role::ListItem, "Effects").unwrap();
         assert_eq!(items[1], effects);
@@ -957,20 +848,11 @@ mod tests {
         let kids = tree.get(node).unwrap().children().to_vec();
         assert_eq!(kids.len(), 5, "two headings and three pages, in order");
         let heading = tree.get(kids[3]).unwrap();
-        assert_eq!(
-            (heading.role(), heading.label()),
-            (Role::Heading, Some("Input"))
-        );
+        assert_eq!((heading.role(), heading.label()), (Role::Heading, Some("Input")));
         assert_eq!(kids[4], items[2]);
         assert_eq!(tree.get(node).unwrap().label(), Some("Pages"));
-        let sets: Vec<_> = items
-            .iter()
-            .map(|&i| crate::access::heard_place(&tree, i))
-            .collect();
-        assert_eq!(
-            sets,
-            vec![(Some(1), Some(3)), (Some(2), Some(3)), (Some(3), Some(3))]
-        );
+        let sets: Vec<_> = items.iter().map(|&i| crate::access::heard_place(&tree, i)).collect();
+        assert_eq!(sets, vec![(Some(1), Some(3)), (Some(2), Some(3)), (Some(3), Some(3))]);
     }
 
     #[test]
@@ -1058,32 +940,20 @@ mod tests {
         let mut list = PageList::new(GROUPS);
         let lay = layout(&list, SHORT, &ControlMetrics::CLASSIC);
         assert!(list.bar_hover(Some(BarHit::Forward)));
-        assert_eq!(
-            list.bars.lit(),
-            Some((ScrollHit::Forward, Interaction::Hot))
-        );
+        assert_eq!(list.bars.lit(), Some((ScrollHit::Forward, Interaction::Hot)));
         list.bar_press(BarHit::Forward, &lay);
-        assert_eq!(
-            list.bars.lit(),
-            Some((ScrollHit::Forward, Interaction::Pressed))
-        );
+        assert_eq!(list.bars.lit(), Some((ScrollHit::Forward, Interaction::Pressed)));
         assert!(list.bar_hover(None), "dragged off: at rest");
         assert_eq!(list.bars.lit(), None);
         assert!(list.bar_hover(Some(BarHit::Forward)), "back on: pressed");
         assert!(list.bar_release());
-        assert_eq!(
-            list.bars.lit(),
-            Some((ScrollHit::Forward, Interaction::Hot))
-        );
+        assert_eq!(list.bars.lit(), Some((ScrollHit::Forward, Interaction::Hot)));
         assert!(list.bar_leave());
         assert_eq!(list.bars.lit(), None);
         let thumb = bar_parts(&lay).unwrap().thumb.unwrap();
         list.bar_press(BarHit::Thumb(thumb.y + 3), &lay);
         list.bar_hover(None);
-        assert_eq!(
-            list.bars.lit(),
-            Some((ScrollHit::Thumb, Interaction::Pressed))
-        );
+        assert_eq!(list.bars.lit(), Some((ScrollHit::Thumb, Interaction::Pressed)));
     }
 
     #[test]
@@ -1195,31 +1065,17 @@ mod tests {
         list.top = 25;
         let lay = layout(&list, SHORT, &ControlMetrics::CLASSIC);
         let mut tree = Tree::window("T", (160, 140));
-        let items = page_nodes(access(
-            &list,
-            &strip(0, false),
-            &lay,
-            &mut tree,
-            ROOT,
-            "pages",
-        ));
+        let items = page_nodes(access(&list, &strip(0, false), &lay, &mut tree, ROOT, "pages"));
         let bounds = |t: &Tree, id| t.get(id).unwrap().bounds();
         assert_eq!(
             bounds(&tree, items[0]),
             Some(access::bounds(Rect::new(8, 2, 120, 17))),
             "the cut first page's whole row"
         );
-        assert_eq!(
-            bounds(&tree, items[1]),
-            Some(access::bounds(Rect::new(8, 19, 120, 17)))
-        );
+        assert_eq!(bounds(&tree, items[1]), Some(access::bounds(Rect::new(8, 19, 120, 17))));
         let (node, _) = tree.nodes().find(|(_, n)| n.role() == Role::List).unwrap();
         let heading = tree.get(node).unwrap().children()[0];
-        assert_eq!(
-            bounds(&tree, heading),
-            None,
-            "the first heading is out of view"
-        );
+        assert_eq!(bounds(&tree, heading), None, "the first heading is out of view");
         let first = items[0];
         let mut p = crate::access::Published::default();
         p.update(tree);
@@ -1228,14 +1084,7 @@ mod tests {
         assert!(list.reveal(Pick::Page(0), &lay));
         assert_eq!(list.top, 0, "the page comes in with its heading");
         let mut tree = Tree::window("T", (160, 140));
-        let items = page_nodes(access(
-            &list,
-            &strip(0, false),
-            &lay,
-            &mut tree,
-            ROOT,
-            "pages",
-        ));
+        let items = page_nodes(access(&list, &strip(0, false), &lay, &mut tree, ROOT, "pages"));
         assert_eq!(
             tree.get(items[2]).unwrap().position_in_set(),
             Some(2),
@@ -1248,15 +1097,9 @@ mod tests {
         (
             "Devices",
             &[
-                Item::Link {
-                    label: "Bluetooth",
-                    name: "Bluetooth Devices",
-                },
+                Item::Link { label: "Bluetooth", name: "Bluetooth Devices" },
                 Item::Page("Mouse"),
-                Item::Link {
-                    label: "Printers",
-                    name: "Printers",
-                },
+                Item::Link { label: "Printers", name: "Printers" },
             ],
         ),
     ];
@@ -1281,16 +1124,8 @@ mod tests {
         assert_eq!(
             list.links,
             vec![
-                Link {
-                    label: "Bluetooth".into(),
-                    name: "Bluetooth Devices".into(),
-                    enabled: true
-                },
-                Link {
-                    label: "Printers".into(),
-                    name: "Printers".into(),
-                    enabled: true
-                },
+                Link { label: "Bluetooth".into(), name: "Bluetooth Devices".into(), enabled: true },
+                Link { label: "Printers".into(), name: "Printers".into(), enabled: true },
             ]
         );
         let lay = layout(&list, LINK_FRAME, &ControlMetrics::CLASSIC);
@@ -1308,28 +1143,16 @@ mod tests {
         use form::Key;
         let mut list = PageList::new(LINK_GROUPS);
         list.set_link_enabled(1, false);
-        assert_eq!(
-            list.target(1, &Key::Down),
-            Some(Pick::Link(0)),
-            "onto a link"
-        );
+        assert_eq!(list.target(1, &Key::Down), Some(Pick::Link(0)), "onto a link");
         list.cursor = Some(0);
         assert_eq!(list.current(1), Pick::Link(0));
         assert_eq!(list.target(1, &Key::Down), Some(Pick::Page(2)));
         assert_eq!(list.target(1, &Key::Up), Some(Pick::Page(1)));
         list.cursor = None;
-        assert_eq!(
-            list.target(2, &Key::Down),
-            Some(Pick::Page(2)),
-            "a greyed link is skipped"
-        );
+        assert_eq!(list.target(2, &Key::Down), Some(Pick::Page(2)), "a greyed link is skipped");
         assert_eq!(list.target(2, &Key::Home), Some(Pick::Page(0)));
         assert_eq!(list.target(0, &Key::End), Some(Pick::Page(2)));
-        assert_eq!(
-            list.target(0, &Key::Up),
-            Some(Pick::Page(0)),
-            "stops at the first"
-        );
+        assert_eq!(list.target(0, &Key::Up), Some(Pick::Page(0)), "stops at the first");
         assert_eq!(list.target(1, &Key::Left), None);
         list.set_link_enabled(1, true);
         assert_eq!(list.target(0, &Key::End), Some(Pick::Link(1)));
@@ -1398,10 +1221,7 @@ mod tests {
 
     #[test]
     fn a_deep_pane_bullets_the_open_page_in_its_own_inks() {
-        let g = crate::glass::Settings {
-            style: crate::glass::Style::Onyx,
-            ..Default::default()
-        };
+        let g = crate::glass::Settings { style: crate::glass::Style::Onyx, ..Default::default() };
         let mut got = Vec::new();
         for mode in crate::glass::Mode::ALL {
             let g = crate::glass::Settings { mode, ..g };
@@ -1420,16 +1240,7 @@ mod tests {
                 for (state, focused) in [("rest", false), ("focused", true)] {
                     let mut c = Canvas::new(160 * s as u32, 160 * s as u32);
                     c.fill_rect(c.bounds(), inks.pane[0]);
-                    draw(
-                        &mut c,
-                        &text,
-                        &p,
-                        &list,
-                        &strip(1, focused),
-                        &lay,
-                        focused,
-                        px,
-                    );
+                    draw(&mut c, &text, &p, &list, &strip(1, focused), &lay, focused, px);
                     got.push((format!("{mode:?} {s} {state}"), fnv(&c)));
                     if s != 1 || focused {
                         continue;
@@ -1440,24 +1251,10 @@ mod tests {
                     };
                     let (r0, r2, r6) = (lay.rows[0], lay.rows[2], lay.rows[6]);
                     let dot = (r2.x + PAGE_X / 2, r2.y + r2.height / 2);
-                    assert_eq!(
-                        c.get(dot.0, dot.1),
-                        inks.task.argb(),
-                        "{mode:?}: the bullet"
-                    );
-                    assert_eq!(
-                        c.get(r2.x + 40, r2.y),
-                        inks.pane[0].argb(),
-                        "{mode:?}: no box"
-                    );
-                    assert!(
-                        has(r0, pane.label),
-                        "{mode:?}: the heading in the pane's label ink"
-                    );
-                    assert!(
-                        has(r6, pane.greyed),
-                        "{mode:?}: Printers greys in the pane's grey"
-                    );
+                    assert_eq!(c.get(dot.0, dot.1), inks.task.argb(), "{mode:?}: the bullet");
+                    assert_eq!(c.get(r2.x + 40, r2.y), inks.pane[0].argb(), "{mode:?}: no box");
+                    assert!(has(r0, pane.label), "{mode:?}: the heading in the pane's label ink");
+                    assert!(has(r6, pane.greyed), "{mode:?}: Printers greys in the pane's grey");
                 }
             }
         }
@@ -1473,13 +1270,8 @@ mod tests {
         let r2 = lay.rows[2];
         let y = 2 * (r2.y + r2.height / 2);
         let at = |x: i32| c.pixels[(y * 320 + x) as usize];
-        let lit = (0..2 * (r2.x + PAGE_X))
-            .filter(|&x| at(x) >> 8 & 0xFF > 0x80)
-            .count();
-        assert!(
-            lit >= 8,
-            "a scale 2 canvas draws the bullet 10 px wide, {lit} lit"
-        );
+        let lit = (0..2 * (r2.x + PAGE_X)).filter(|&x| at(x) >> 8 & 0xFF > 0x80).count();
+        assert!(lit >= 8, "a scale 2 canvas draws the bullet 10 px wide, {lit} lit");
         crate::pins::check("controls/page_list_onyx", &got);
     }
 
@@ -1503,21 +1295,12 @@ mod tests {
         list.cursor = Some(0);
         let mut tree = Tree::window("T", (160, 160));
         let nodes = access(&list, &strip, &lay, &mut tree, ROOT, "pages");
-        assert_eq!(
-            tree.get(nodes.links[0].unwrap()).unwrap().is_selected(),
-            Some(true)
-        );
-        assert_eq!(
-            tree.get(nodes.pages[1].unwrap()).unwrap().is_selected(),
-            Some(false)
-        );
+        assert_eq!(tree.get(nodes.links[0].unwrap()).unwrap().is_selected(), Some(true));
+        assert_eq!(tree.get(nodes.pages[1].unwrap()).unwrap().is_selected(), Some(false));
     }
 
     fn only(pages: [bool; 3], links: [bool; 2]) -> Filter {
-        Filter {
-            pages: pages.to_vec(),
-            links: links.to_vec(),
-        }
+        Filter { pages: pages.to_vec(), links: links.to_vec() }
     }
 
     #[test]
@@ -1528,11 +1311,7 @@ mod tests {
         assert_eq!(shown, [0, 2, 3, 4]);
         let lay = layout(&list, LINK_FRAME, &ControlMetrics::CLASSIC);
         let ys: Vec<i32> = shown.iter().map(|&i| lay.rows[i].y).collect();
-        assert_eq!(
-            ys,
-            [10, 27, 48, 65],
-            "shown rows close up, a gap before the second heading"
-        );
+        assert_eq!(ys, [10, 27, 48, 65], "shown rows close up, a gap before the second heading");
         assert_eq!(lay.total, 72);
         assert_eq!(lay.rows[1].height, 0, "a hidden row has no height");
         assert_eq!(hit(&list, &lay, 30, 30), Some(Pick::Page(1)));
@@ -1540,11 +1319,7 @@ mod tests {
         assert_eq!(list.item(1), Some(Pick::Link(0)));
         list.set_filter(Some(&only([false, false, true], [false, false])));
         let lay = layout(&list, LINK_FRAME, &ControlMetrics::CLASSIC);
-        assert_eq!(
-            (lay.rows[3].y, lay.rows[5].y),
-            (10, 27),
-            "no gap over the first shown heading"
-        );
+        assert_eq!((lay.rows[3].y, lay.rows[5].y), (10, 27), "no gap over the first shown heading");
         list.set_filter(None);
         assert!((0..list.rows.len()).all(|i| list.shown(i)));
     }
@@ -1554,11 +1329,7 @@ mod tests {
         use form::Key;
         let mut list = PageList::new(LINK_GROUPS);
         list.set_filter(Some(&only([false, true, false], [true, false])));
-        assert_eq!(
-            list.target(0, &Key::Down),
-            Some(Pick::Page(1)),
-            "from a hidden open page"
-        );
+        assert_eq!(list.target(0, &Key::Down), Some(Pick::Page(1)), "from a hidden open page");
         assert_eq!(list.target(1, &Key::Down), Some(Pick::Link(0)));
         assert_eq!(list.target(0, &Key::Home), Some(Pick::Page(1)));
         assert_eq!(list.target(0, &Key::End), Some(Pick::Link(0)));
@@ -1582,15 +1353,9 @@ mod tests {
     #[test]
     fn cycle_steps_round_the_shown_pages() {
         let mut list = PageList::new(LINK_GROUPS);
-        assert_eq!(
-            (list.cycle(2, false), list.cycle(0, true)),
-            (Some(0), Some(2))
-        );
+        assert_eq!((list.cycle(2, false), list.cycle(0, true)), (Some(0), Some(2)));
         list.set_filter(Some(&only([true, false, true], [true; 2])));
-        assert_eq!(
-            (list.cycle(0, false), list.cycle(0, true)),
-            (Some(2), Some(2))
-        );
+        assert_eq!((list.cycle(0, false), list.cycle(0, true)), (Some(2), Some(2)));
         assert_eq!(list.cycle(1, false), Some(2), "from a hidden open page");
         list.set_filter(Some(&only([true, false, false], [true; 2])));
         assert_eq!(list.cycle(0, false), None, "no other page shows");
@@ -1653,10 +1418,7 @@ mod tests {
                     Some((Role::Label, Some(accesskit::Live::Polite))),
                     "a reader is told the note as it appears"
                 );
-                assert!(
-                    !list.reveal(Pick::Page(1), &lay),
-                    "a hidden page is not revealed"
-                );
+                assert!(!list.reveal(Pick::Page(1), &lay), "a hidden page is not revealed");
             }
         }
         crate::pins::check("controls/page_list_no_match", &got);

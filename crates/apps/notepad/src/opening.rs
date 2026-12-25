@@ -14,11 +14,7 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError, TryRecvError};
 use std::time::Duration;
 
 /// Before the open's box comes up. Tests wait as long as it takes.
-const OPEN_WAIT: Duration = if cfg!(test) {
-    Duration::from_secs(60)
-} else {
-    SHOW_AFTER
-};
+const OPEN_WAIT: Duration = if cfg!(test) { Duration::from_secs(60) } else { SHOW_AFTER };
 
 /// What an open of a file that is not there does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -104,9 +100,7 @@ impl Notepad {
                 w.wake();
             }
         };
-        let spawned = std::thread::Builder::new()
-            .name("notepad-open".into())
-            .spawn(job);
+        let spawned = std::thread::Builder::new().name("notepad-open".into()).spawn(job);
         if let Err(e) = spawned {
             self.land(path, (Err(e), None), discarding);
             return;
@@ -122,12 +116,7 @@ impl Notepad {
                 let mut b = ok_box(tr!("opening", name = name), self.info_icon.clone());
                 b.fields.buttons = vec![reprisekit::kit_tr!("cancel")];
                 self.ask(b, Ask::Opening);
-                self.opening = Some(Opening {
-                    path,
-                    over: self.event_win,
-                    discarding,
-                    ended,
-                });
+                self.opening = Some(Opening { path, over: self.event_win, discarding, ended });
             }
         }
     }

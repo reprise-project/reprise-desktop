@@ -43,10 +43,7 @@ pub fn render_backgrounds() -> Canvas {
     }
     let left = Rect::new(0, 0, sw, sh);
     let right = Rect::new(sw, 0, sw, sh);
-    for (i, (id, part)) in [("span_left", left), ("span_right", right)]
-        .into_iter()
-        .enumerate()
-    {
+    for (i, (id, part)) in [("span_left", left), ("span_right", right)].into_iter().enumerate() {
         let screen = wallpaper::spanned(&pic, sw as u32, sh as u32, left.union(&right), part, teal);
         items.push(Item::new(
             id,
@@ -61,36 +58,18 @@ pub fn render_backgrounds() -> Canvas {
     let samples = [
         (
             "classic",
-            cued(interfaces::sample_theme(
-                Interface::Classic,
-                "Brick",
-                false,
-                &ruby,
-                None,
-            )),
+            cued(interfaces::sample_theme(Interface::Classic, "Brick", false, &ruby, None)),
             None,
         ),
         (
             "blue",
-            cued(interfaces::sample_theme(
-                Interface::Blue,
-                "Olive Green",
-                false,
-                &ruby,
-                None,
-            )),
+            cued(interfaces::sample_theme(Interface::Blue, "Olive Green", false, &ruby, None)),
             interfaces::default_wallpaper(Interface::Blue)
                 .map(|b| interfaces::resolve_wallpaper(b, &ruby)),
         ),
         (
             "glass",
-            cued(interfaces::sample_theme(
-                Interface::Glass,
-                "",
-                false,
-                &ruby,
-                Some(teal),
-            )),
+            cued(interfaces::sample_theme(Interface::Glass, "", false, &ruby, Some(teal))),
             interfaces::default_wallpaper(Interface::Glass)
                 .map(|b| interfaces::resolve_wallpaper(b, &ruby)),
         ),
@@ -99,22 +78,10 @@ pub fn render_backgrounds() -> Canvas {
         items.push(Item::new(
             id,
             Rect::new(10 + 360 * i as i32, 198, 350, 188),
-            Control::Sample {
-                themes: false,
-                theme: t,
-                icon: None,
-                desktop,
-            },
+            Control::Sample { themes: false, theme: t, icon: None, desktop },
         ));
     }
-    form::draw(
-        &mut c,
-        &text,
-        &theme.paint(),
-        &form::Form::new(items),
-        false,
-        px,
-    );
+    form::draw(&mut c, &text, &theme.paint(), &form::Form::new(items), false, px);
     c
 }
 
@@ -147,14 +114,7 @@ pub fn render_savers() -> Canvas {
             Control::Monitor(form::Screen::Picture(screen)),
         ));
     }
-    form::draw(
-        &mut c,
-        &text,
-        &theme.paint(),
-        &form::Form::new(items),
-        false,
-        theme.fonts.size_px,
-    );
+    form::draw(&mut c, &text, &theme.paint(), &form::Form::new(items), false, theme.fonts.size_px);
     c
 }
 
@@ -170,11 +130,7 @@ pub fn render_show_desktop() -> Canvas {
             Some(s) => TextRenderer::load(&s.start_text.font()),
             None => TextRenderer::load(&FontConfig::default()),
         };
-        let counts = TaskbarCounts {
-            tray: 1,
-            show_desktop: true,
-            ..TaskbarCounts::default()
-        };
+        let counts = TaskbarCounts { tray: 1, show_desktop: true, ..TaskbarCounts::default() };
         let shape = theme.taskbar_shape();
         let mut layout = TaskbarLayout::compute(
             &theme.metrics,
@@ -243,19 +199,14 @@ pub fn render_file_preview(scale: i32) -> Canvas {
     let (cell_w, cell_h) = (380, 220);
     let mut out = Canvas::with_scale(3 * cell_w as u32, 3 * cell_h as u32, scale);
     out.fill_rect(out.bounds(), Color::rgb(0x40, 0x40, 0x40));
-    for (row, i) in [Interface::Classic, Interface::Blue, Interface::Glass]
-        .into_iter()
-        .enumerate()
+    for (row, i) in [Interface::Classic, Interface::Blue, Interface::Glass].into_iter().enumerate()
     {
         let mut theme = interfaces::theme_for(i);
         theme.look = theme.look.at_scale(scale);
         let p = theme.paint();
         let mono_px = theme.text.px(13);
         let mono = TextRenderer::monospace(mono_px);
-        let mut m = Metrics {
-            bars_always: false,
-            ..Metrics::for_font(&mono, mono_px)
-        };
+        let mut m = Metrics { bars_always: false, ..Metrics::for_font(&mono, mono_px) };
         m.follow_look(&theme.look.controls_at_100());
         let (pw, ph) = (180 * scale as u32, 120 * scale as u32);
         let pixels = (0..pw * ph)
@@ -263,11 +214,7 @@ pub fn render_file_preview(scale: i32) -> Canvas {
             .collect();
         let picture = Canvas::from_pixels(pw, ph, pixels).at_scale(scale);
         let doc = "[appearance]\ninterface = \"glass\"\n\n# Space shows a file;\n# the arrows walk the folder.";
-        let bodies = [
-            Body::Picture(picture),
-            Body::Text(MultiEdit::new(doc)),
-            Body::Card,
-        ];
+        let bodies = [Body::Picture(picture), Body::Text(MultiEdit::new(doc)), Body::Card];
         for (col, body) in bodies.into_iter().enumerate() {
             let facts = Facts {
                 name: "Holiday report.odt".into(),
@@ -303,9 +250,7 @@ pub fn render_image_view(scale: i32) -> Canvas {
         })
         .collect();
     let picture = Canvas::from_pixels(pw, ph, pixels);
-    for (row, i) in [Interface::Classic, Interface::Blue, Interface::Glass]
-        .into_iter()
-        .enumerate()
+    for (row, i) in [Interface::Classic, Interface::Blue, Interface::Glass].into_iter().enumerate()
     {
         let mut theme = interfaces::theme_for(i);
         theme.look = theme.look.at_scale(scale);
@@ -325,17 +270,10 @@ pub fn render_image_view(scale: i32) -> Canvas {
             let lay = imageview::layout(&v, r, scale, &theme.controls());
             v.pan(120, 90, &lay);
             let rendered = (lay.scale < 1.0).then(|| {
-                imageview::render(
-                    &picture,
-                    v.turns,
-                    (lay.content.0 as u32, lay.content.1 as u32),
-                )
+                imageview::render(&picture, v.turns, (lay.content.0 as u32, lay.content.1 as u32))
             });
             let mut c = Canvas::with_scale(r.width as u32, r.height as u32, scale);
-            let src = Source {
-                picture: &picture,
-                rendered: rendered.as_ref(),
-            };
+            let src = Source { picture: &picture, rendered: rendered.as_ref() };
             imageview::draw(&mut c, &p, &v, src, &lay, theme.colors.window);
             if col == 3 {
                 let mut m = CropFrame::new((pw, ph));
@@ -368,11 +306,7 @@ pub fn render_termgrid(scale: i32) -> Canvas {
     use reprisekit::controls::termgrid::{self, CursorShape, Flags, Scrollback, Snapshot};
     use reprisekit::pointer::Interaction;
     let text = TextRenderer::load(&FontConfig {
-        family: vec![
-            "Lucida Console".into(),
-            "Liberation Mono".into(),
-            "DejaVu Sans Mono".into(),
-        ],
+        family: vec!["Lucida Console".into(), "Liberation Mono".into(), "DejaVu Sans Mono".into()],
         size_px: 13,
         antialias: true,
         ..FontConfig::default()
@@ -431,41 +365,11 @@ pub fn render_termgrid(scale: i32) -> Canvas {
     put(3, 15, "current", fg, Flags::MATCH | Flags::MATCH_CURRENT);
     put(3, 23, "link", blue, Flags::LINK);
     put(3, 28, "hovered", blue, Flags::LINK | Flags::UNDERLINE);
-    put(
-        4,
-        0,
-        "┌──────┬───┐ ╔══════╦═══╗ ╭────╮",
-        fg,
-        Flags::default(),
-    );
-    put(
-        5,
-        0,
-        "│ box  │ ├─┤ ║ dbl  ║ ╬ ║ │ ▲▼ │",
-        fg,
-        Flags::default(),
-    );
-    put(
-        6,
-        0,
-        "├──────┼───┤ ╠══════╬═══╣ ╰────╯",
-        fg,
-        Flags::default(),
-    );
-    put(
-        7,
-        0,
-        "└──────┴───┘ ╚══════╩═══╝ ╱╲╳ ┃━╋",
-        fg,
-        Flags::default(),
-    );
-    put(
-        8,
-        0,
-        "▀▄█▌▐░▒▓ ▁▂▃▄▅▆▇█ ▖▗▘▙▚▛▜▝▞▟ ┄┅┆┈╌╍",
-        fg,
-        Flags::default(),
-    );
+    put(4, 0, "┌──────┬───┐ ╔══════╦═══╗ ╭────╮", fg, Flags::default());
+    put(5, 0, "│ box  │ ├─┤ ║ dbl  ║ ╬ ║ │ ▲▼ │", fg, Flags::default());
+    put(6, 0, "├──────┼───┤ ╠══════╬═══╣ ╰────╯", fg, Flags::default());
+    put(7, 0, "└──────┴───┘ ╚══════╩═══╝ ╱╲╳ ┃━╋", fg, Flags::default());
+    put(8, 0, "▀▄█▌▐░▒▓ ▁▂▃▄▅▆▇█ ▖▗▘▙▚▛▜▝▞▟ ┄┅┆┈╌╍", fg, Flags::default());
     put(9, 0, "日本語", fg, Flags::WIDE);
     put(9, 7, "wide chars", fg, Flags::default());
     put(10, 0, "$ ", fg, Flags::default());
@@ -497,42 +401,19 @@ pub fn render_termgrid(scale: i32) -> Canvas {
     snap.cursor = (10, 2, CursorShape::Block);
     let w = (cols as i32 * m.cell_w + scale - 1) / scale;
     let h = (rows as i32 * m.cell_h + scale - 1) / scale;
-    let back = Scrollback {
-        history: 60,
-        offset: 20,
-        rows,
-    };
+    let back = Scrollback { history: 60, offset: 20, rows };
     let bars = [
         (Interface::Classic, back, None),
-        (
-            Interface::Blue,
-            back,
-            Some((ScrollHit::Thumb, Interaction::Hot)),
-        ),
-        (
-            Interface::Glass,
-            back,
-            Some((ScrollHit::Thumb, Interaction::Pressed)),
-        ),
-        (
-            Interface::Classic,
-            Scrollback {
-                history: 0,
-                offset: 0,
-                rows,
-            },
-            None,
-        ),
+        (Interface::Blue, back, Some((ScrollHit::Thumb, Interaction::Hot))),
+        (Interface::Glass, back, Some((ScrollHit::Thumb, Interaction::Pressed))),
+        (Interface::Classic, Scrollback { history: 0, offset: 0, rows }, None),
     ];
     let mut out = Canvas::with_scale((w + 40) as u32, (bars.len() as i32 * (h + 8)) as u32, scale);
     out.fill_rect(out.bounds(), Color::rgb(0x40, 0x40, 0x40));
     for (i, (look, sb, lit)) in bars.into_iter().enumerate() {
         let mut theme = interfaces::theme_for(look);
         theme.look = theme.look.at_scale(scale);
-        let p = look::Paint {
-            s: 1,
-            ..theme.paint()
-        };
+        let p = look::Paint { s: 1, ..theme.paint() };
         let bar_w = theme.controls().scroll;
         let mut c = Canvas::with_scale((w + bar_w) as u32, h as u32, scale);
         let (cells, bar) = termgrid::split(Rect::new(0, 0, w + bar_w, h), bar_w);
@@ -550,10 +431,7 @@ pub fn render_grid_drag(scale: i32) -> Canvas {
     let mut c = Canvas::new((600 * scale) as u32, (330 * scale) as u32);
     c.fill_rect(c.bounds(), theme.colors.window);
     let mut x = 10;
-    for (mode, px) in [
-        (shellview::Mode::Tiles, 48),
-        (shellview::Mode::Thumbnails, 80),
-    ] {
+    for (mode, px) in [(shellview::Mode::Tiles, 48), (shellview::Mode::Thumbnails, 80)] {
         let sv = shellview::sample(mode, false);
         let lay = shellview::layout(&sv, Rect::new(0, 0, 500, 400), &theme.controls());
         let icons: Vec<(usize, Canvas)> = [0, 1, 2]
@@ -566,10 +444,7 @@ pub fn render_grid_drag(scale: i32) -> Canvas {
             .collect();
         let rows: Vec<shellview::DragRow> = icons
             .iter()
-            .map(|(index, icon)| shellview::DragRow {
-                index: *index,
-                icon: Some(icon),
-            })
+            .map(|(index, icon)| shellview::DragRow { index: *index, icon: Some(icon) })
             .collect();
         let cell = lay.cells[1];
         let at = (cell.x + 8, cell.y + cell.height / 2);
@@ -605,11 +480,7 @@ pub fn render_drives(scale: i32) -> Canvas {
             let mut c = Canvas::new((w * scale) as u32, (h * scale) as u32);
             let px = theme.fonts.size_px;
             shellview::draw(&mut c, &text, &theme.paint(), &sv, &lay, None, px);
-            out.blit_canvas(
-                col as i32 * (w + 8) * scale,
-                row as i32 * (h + 8) * scale,
-                &c,
-            );
+            out.blit_canvas(col as i32 * (w + 8) * scale, row as i32 * (h + 8) * scale, &c);
         }
     }
     out
@@ -626,10 +497,8 @@ pub fn render_grouped_views(scale: i32) -> Canvas {
         shellview::Mode::List,
     ];
     let rows = modes.len() as i32 + 1;
-    let mut out = Canvas::new(
-        ((w + 8) * looks.len() as i32 * scale) as u32,
-        ((h + 8) * rows * scale) as u32,
-    );
+    let mut out =
+        Canvas::new(((w + 8) * looks.len() as i32 * scale) as u32, ((h + 8) * rows * scale) as u32);
     for (col, look) in looks.into_iter().enumerate() {
         let base = interfaces::theme_for(look);
         let theme = base.scaled(scale);
@@ -641,11 +510,7 @@ pub fn render_grouped_views(scale: i32) -> Canvas {
             let mut c = Canvas::new((r.width * scale) as u32, (r.height * scale) as u32);
             let px = theme.fonts.size_px;
             shellview::draw(&mut c, &text, &theme.paint(), &sv, &lay, None, px);
-            out.blit_canvas(
-                col as i32 * (w + 8) * scale,
-                row as i32 * (h + 8) * scale,
-                &c,
-            );
+            out.blit_canvas(col as i32 * (w + 8) * scale, row as i32 * (h + 8) * scale, &c);
         }
     }
     out
@@ -655,21 +520,16 @@ pub fn render_grouped_views(scale: i32) -> Canvas {
 pub fn render_view_note(scale: i32) -> Canvas {
     let (w, h) = (360, 120);
     let looks = [Interface::Classic, Interface::Blue, Interface::Glass];
-    let mut out = Canvas::new(
-        ((w + 8) * looks.len() as i32 * scale) as u32,
-        ((h + 8) * 3 * scale) as u32,
-    );
+    let mut out =
+        Canvas::new(((w + 8) * looks.len() as i32 * scale) as u32, ((h + 8) * 3 * scale) as u32);
     for (col, look) in looks.into_iter().enumerate() {
         let base = interfaces::theme_for(look);
         let theme = base.scaled(scale);
         let text = TextRenderer::load(&theme.fonts);
-        for (row, mode) in [
-            shellview::Mode::List,
-            shellview::Mode::Details,
-            shellview::Mode::Details,
-        ]
-        .into_iter()
-        .enumerate()
+        for (row, mode) in
+            [shellview::Mode::List, shellview::Mode::Details, shellview::Mode::Details]
+                .into_iter()
+                .enumerate()
         {
             let note = match row {
                 2 => shellview::Note {
@@ -683,20 +543,12 @@ pub fn render_view_note(scale: i32) -> Canvas {
                     button: Default::default(),
                 },
             };
-            let sv = shellview::ShellView {
-                mode,
-                note: Some(note),
-                ..Default::default()
-            };
+            let sv = shellview::ShellView { mode, note: Some(note), ..Default::default() };
             let lay = shellview::layout(&sv, Rect::new(0, 0, w, h), &base.controls());
             let mut c = Canvas::new((w * scale) as u32, (h * scale) as u32);
             let px = theme.fonts.size_px;
             shellview::draw(&mut c, &text, &theme.paint(), &sv, &lay, None, px);
-            out.blit_canvas(
-                col as i32 * (w + 8) * scale,
-                row as i32 * (h + 8) * scale,
-                &c,
-            );
+            out.blit_canvas(col as i32 * (w + 8) * scale, row as i32 * (h + 8) * scale, &c);
         }
     }
     out

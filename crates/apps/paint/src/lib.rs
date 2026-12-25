@@ -341,10 +341,7 @@ impl Paint {
             tool_hot: None,
             tool_pressed: None,
             keys_in: KeysIn::Tools,
-            tool_focus: doc::TOOLS
-                .iter()
-                .position(|&t| t == Tool::Pencil)
-                .unwrap_or(0),
+            tool_focus: doc::TOOLS.iter().position(|&t| t == Tool::Pencil).unwrap_or(0),
             well_focus: 0,
             focus_cue: false,
             zoom_thumb: Interaction::Idle,
@@ -435,10 +432,7 @@ impl Paint {
     }
 
     fn form_look(&self) -> Look<'_> {
-        Look {
-            s: 1,
-            ..self.forms.paint()
-        }
+        Look { s: 1, ..self.forms.paint() }
     }
 }
 
@@ -509,10 +503,7 @@ impl App for Paint {
         kids.extend(self.zip_save.child(&self.forms));
         let asked = self.prompt.child(&self.dialog_text, &self.forms);
         // A modal box would keep the close box from Paint, which refuses the other input itself.
-        kids.extend(asked.map(|c| Child {
-            modal: !self.is_working(c.id),
-            ..c
-        }));
+        kids.extend(asked.map(|c| Child { modal: !self.is_working(c.id), ..c }));
         kids
     }
 
@@ -619,10 +610,7 @@ impl App for Paint {
             self.sync_ribbon(ctx, None);
         }
         *reprisebus::mutex::lock(&self.unsaved) = self.holds_log_off();
-        Reply {
-            redraw_all: reply.redraw_all || printed || listed,
-            ..reply
-        }
+        Reply { redraw_all: reply.redraw_all || printed || listed, ..reply }
     }
 
     fn draw(&mut self, win: WinId, c: &mut Canvas, ctx: &Ctx) {
@@ -788,10 +776,7 @@ impl Extended for Paint {
             SAVEAS => self.saveas.as_mut()?,
             _ => return None,
         };
-        Some(FileDrop {
-            dlg,
-            host: &mut self.host,
-        })
+        Some(FileDrop { dlg, host: &mut self.host })
     }
 
     fn access(&mut self, win: WinId, tree: &mut Tree, ctx: &Ctx) {

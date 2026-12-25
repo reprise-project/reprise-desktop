@@ -112,10 +112,7 @@ mod tests {
     fn a_resident_program_s_threads_share_one_heap() {
         if std::env::var_os(CHILD).is_none() {
             let out = std::process::Command::new(std::env::current_exe().unwrap())
-                .args([
-                    "--exact",
-                    "heap::tests::a_resident_program_s_threads_share_one_heap",
-                ])
+                .args(["--exact", "heap::tests::a_resident_program_s_threads_share_one_heap"])
                 .args(["--nocapture", "--test-threads=1"])
                 .env(CHILD, "1")
                 .output()
@@ -132,9 +129,7 @@ mod tests {
                 let out = libc::open_memstream(&mut text, &mut len);
                 libc::malloc_info(0, out);
                 libc::fclose(out);
-                let info = std::ffi::CStr::from_ptr(text)
-                    .to_string_lossy()
-                    .into_owned();
+                let info = std::ffi::CStr::from_ptr(text).to_string_lossy().into_owned();
                 libc::free(text.cast());
                 info.matches("<heap nr=").count()
             }

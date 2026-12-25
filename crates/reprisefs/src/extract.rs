@@ -32,12 +32,7 @@ pub const MIMES: [&str; 7] = [
 /// The box naming what Extract Here left out of the archive `name`, as its title and text.
 pub fn left_out(name: &str, left: &LeftOut) -> (String, Message) {
     let text = left.listed(name, |name, count, items| {
-        tr!(
-            "left-out-extract",
-            name = name,
-            count = count,
-            items = items
-        )
+        tr!("left-out-extract", name = name, count = count, items = items)
     });
     (tr!("left-out-extract-title"), text)
 }
@@ -104,9 +99,8 @@ fn can_extract_with<'a>(
     names: impl IntoIterator<Item = &'a OsStr>,
     installed: impl Fn(&str) -> bool,
 ) -> bool {
-    let tools: std::collections::BTreeSet<&str> = (names.into_iter())
-        .map(|name| unpacker(name).unwrap_or("bsdtar"))
-        .collect();
+    let tools: std::collections::BTreeSet<&str> =
+        (names.into_iter()).map(|name| unpacker(name).unwrap_or("bsdtar")).collect();
     tools.into_iter().all(installed)
 }
 
@@ -129,9 +123,7 @@ impl ExtractAt {
     }
 
     pub fn from_arg(arg: &str) -> Option<ExtractAt> {
-        [ExtractAt::All, ExtractAt::Here, ExtractAt::Folder]
-            .into_iter()
-            .find(|a| a.arg() == arg)
+        [ExtractAt::All, ExtractAt::Here, ExtractAt::Folder].into_iter().find(|a| a.arg() == arg)
     }
 }
 
@@ -316,9 +308,7 @@ impl Flushes {
     }
 
     pub(crate) fn landed(&mut self, dir: &Path) {
-        (self.0.iter_mut())
-            .filter(|(d, _, _)| d == dir)
-            .for_each(|(_, _, landed)| *landed = true);
+        (self.0.iter_mut()).filter(|(d, _, _)| d == dir).for_each(|(_, _, landed)| *landed = true);
     }
 
     /// Waits until each drive something landed on holds it, and sends the first failure
@@ -439,31 +429,20 @@ impl ArchiveJob {
         let (tx, events) = mpsc::channel();
         let m = meter.clone();
         let failed = tx.clone();
-        let spawned = std::thread::Builder::new()
-            .name(name.into())
-            .spawn(move || {
-                body(&m, &|ev| {
-                    let sent = tx.send(ev).is_ok();
-                    wake();
-                    sent
-                })
-            });
+        let spawned = std::thread::Builder::new().name(name.into()).spawn(move || {
+            body(&m, &|ev| {
+                let sent = tx.send(ev).is_ok();
+                wake();
+                sent
+            })
+        });
         // A job with no thread ends with a failure, read at the host's next wake.
         if let Err(e) = spawned {
             log::error!("reprisefs: cannot spawn {name}: {e}");
             let text = tr!("job-no-thread", why = e.to_string());
-            let _ = failed.send(ArchiveEvent::Failed {
-                index: 0,
-                text,
-                why: None,
-            });
+            let _ = failed.send(ArchiveEvent::Failed { index: 0, text, why: None });
         }
-        ArchiveJob {
-            events,
-            meter,
-            finished: false,
-            given: Given::default(),
-        }
+        ArchiveJob { events, meter, finished: false, given: Given::default() }
     }
 
     /// Answers `asked`'s [`ArchiveEvent::Locked`]; None, for a cancelled box, refuses the archive.
@@ -788,9 +767,7 @@ fn listing(argv: &[OsString], cpu_secs: u64, m: &Meter) -> Result<Listed, Failur
             return true;
         };
         let cut = |sep: &[u8]| {
-            (rest.windows(sep.len()))
-                .position(|w| w == sep)
-                .map_or(rest, |at| &rest[..at])
+            (rest.windows(sep.len())).position(|w| w == sep).map_or(rest, |at| &rest[..at])
         };
         let entry = match kind {
             b'l' => cut(b" -> "),
@@ -875,12 +852,10 @@ fn listed_line(line: &[u8]) -> Option<(u8, u64, &[u8])> {
 }
 
 fn top_name(entry: &[u8]) -> Option<&[u8]> {
-    Path::new(OsStr::from_bytes(entry))
-        .components()
-        .find_map(|c| match c {
-            Component::Normal(n) => Some(n.as_bytes()),
-            _ => None,
-        })
+    Path::new(OsStr::from_bytes(entry)).components().find_map(|c| match c {
+        Component::Normal(n) => Some(n.as_bytes()),
+        _ => None,
+    })
 }
 
 /// For a hidden top-level entry, or a top-level `bin` in the home folder (docs/security.md).
@@ -907,11 +882,7 @@ struct Extracted {
 
 impl Extracted {
     fn made(into: PathBuf) -> Extracted {
-        Extracted {
-            into,
-            made: true,
-            left: LeftOut::default(),
-        }
+        Extracted { into, made: true, left: LeftOut::default() }
     }
 }
 
@@ -985,11 +956,7 @@ fn extract(
     for (argv, keys, alone) in &runs {
         let mut child = spawn_keyed(argv, false, keys, |cmd| {
             english_errors(cmd);
-            crate::archive::limit(
-                cmd,
-                cpu.saturating_sub(cpu_spent).max(1),
-                Some(listed.bytes),
-            );
+            crate::archive::limit(cmd, cpu.saturating_sub(cpu_spent).max(1), Some(listed.bytes));
         })
         .map_err(undo)?;
         let err = child.stderr.take().ok_or_else(no_pipe).map_err(undo)?;
@@ -1002,9 +969,8 @@ fn extract(
         };
         let wrote = || io_count(pid, "wchar");
         let is_past = |w: u64| {
-            let allowed = (listed.bytes)
-                .saturating_add(said_bytes.get())
-                .saturating_add(WRITE_SLACK);
+            let allowed =
+                (listed.bytes).saturating_add(said_bytes.get()).saturating_add(WRITE_SLACK);
             spent.get().saturating_add(w) > allowed
         };
         // Without a write count (no /proc, or one that does not show it), each entry bsdtar
@@ -1050,10 +1016,7 @@ fn extract(
                 Some(w) => (spent.get().saturating_add(w)).saturating_sub(said_bytes.get()),
                 None => landed.borrow().bytes,
             };
-            count(Totals {
-                bytes: bytes.min(listed.bytes),
-                ..out.get()
-            });
+            count(Totals { bytes: bytes.min(listed.bytes), ..out.get() });
         };
         let read = lines_ticking(
             &mut child,
@@ -1065,10 +1028,7 @@ fn extract(
                     Some(entry) => {
                         m.set_current(OsStr::from_bytes(without_asks(entry)));
                         let done = out.get();
-                        count(Totals {
-                            items: done.items + 1,
-                            ..done
-                        });
+                        count(Totals { items: done.items + 1, ..done });
                         // bsdtar ends an entry's line once it is written, with `: why` when that
                         // failed. A name holding `: ` is told apart by having landed.
                         let fails = entry.windows(2).any(|w| w == b": ");
@@ -1142,10 +1102,7 @@ fn extract(
         return Err(undo(Failure::Refused(tr!("archive-locked"))));
     }
     if !ok {
-        let why = and_others(
-            said(&first.unwrap_or_default(), &tr!("archive-unread")),
-            others,
-        );
+        let why = and_others(said(&first.unwrap_or_default(), &tr!("archive-unread")), others);
         return Err(undo(Failure::Tool(why)));
     }
     let modes = open_up(&into).map_err(io).map_err(undo)?;
@@ -1155,10 +1112,7 @@ fn extract(
     }
     let reach = leads_out(&into).map_err(io).map_err(undo)?;
     if let Some(entry) = reach.out {
-        return Err(undo(Failure::Refused(tr!(
-            "extract-link-out",
-            entry = entry
-        ))));
+        return Err(undo(Failure::Refused(tr!("extract-link-out", entry = entry))));
     }
     // Merged into `dir`, a link to nothing in the archive could name what `dir` already holds.
     if !here || reach.dangles {
@@ -1176,20 +1130,13 @@ fn extract(
     if let Ok((moved, _)) = &merged {
         let landed = |rel: &Path| moved.iter().any(|m| rel.starts_with(m));
         if let Err(e) = set_modes(dir, &modes, landed) {
-            log::warn!(
-                "reprisefs: cannot set the folder modes of {}: {e}",
-                a.src.display()
-            );
+            log::warn!("reprisefs: cannot set the folder modes of {}: {e}", a.src.display());
         }
     }
     if !matches!(merged, Err(Failure::Kept(_))) {
         remove();
     }
-    merged.map(|(_, left)| Extracted {
-        into: dir.to_path_buf(),
-        made: false,
-        left,
-    })
+    merged.map(|(_, left)| Extracted { into: dir.to_path_buf(), made: false, left })
 }
 
 /// Only its owner reads `to` until it is whole and takes `src`'s permissions, less execute and what
@@ -1265,10 +1212,7 @@ fn unpack(
     if crate::archive::ran_out(&status) {
         return Err(Failure::Refused(tr!("extract-too-long")));
     }
-    Err(Failure::Tool(said(
-        &last,
-        &tr!("extract-tool-failed", tool = tool),
-    )))
+    Err(Failure::Tool(said(&last, &tr!("extract-tool-failed", tool = tool))))
 }
 
 /// One run of every entry but those `apart` names, then one per key `apart` names of its entries
@@ -1286,10 +1230,7 @@ fn runs<'a>(
         .filter_map(|(name, k)| Some((path(name)?, *k)))
         .collect();
     for (path, _) in &apart {
-        all.extend([
-            "--exclude".into(),
-            crate::archive::excluding(path.as_bytes()),
-        ]);
+        all.extend(["--exclude".into(), crate::archive::excluding(path.as_bytes())]);
     }
     let mut runs = vec![(all, keys, false)];
     let mut by_key: std::collections::BTreeMap<usize, Vec<&[u8]>> = Default::default();
@@ -1460,12 +1401,7 @@ enum Resolves {
 /// A link through a folder it cannot search counts as outside.
 fn resolves(base: &std::fs::File, rel: &Path) -> std::io::Result<Resolves> {
     use crate::ops::at::{c_path, open_resolved};
-    let e = match open_resolved(
-        base.as_fd(),
-        &c_path(rel)?,
-        libc::O_PATH,
-        libc::RESOLVE_BENEATH,
-    ) {
+    let e = match open_resolved(base.as_fd(), &c_path(rel)?, libc::O_PATH, libc::RESOLVE_BENEATH) {
         Ok(_) => return Ok(Resolves::Beneath),
         Err(e) => e,
     };
@@ -1550,10 +1486,7 @@ fn merge_at(
             continue;
         }
         let there = open_dir(to, &name, false).map_err(|_| {
-            Failure::Refused(tr!(
-                "extract-not-a-folder",
-                folder = rel.display().to_string()
-            ))
+            Failure::Refused(tr!("extract-not-a-folder", folder = rel.display().to_string()))
         })?;
         let here = open_dir(from, &name, false).map_err(|e| io(&rel, e))?;
         merge_at(here.as_fd(), there.as_fd(), &rel, moved, left)?;
@@ -1611,11 +1544,8 @@ const UNKNOWN: [&str; 2] = ["Unrecognized archive format", "in mtree specificati
 /// Without its own name, or `fallback` when it said nothing. An unknown format is worded here.
 pub(crate) fn said(stderr: &[u8], fallback: &str) -> String {
     let text = String::from_utf8_lossy(stderr);
-    let line = text
-        .lines()
-        .rev()
-        .find(|l| !l.trim().is_empty() && !l.contains(DELAYED))
-        .unwrap_or("");
+    let line =
+        text.lines().rev().find(|l| !l.trim().is_empty() && !l.contains(DELAYED)).unwrap_or("");
     let line = line.strip_prefix("bsdtar: ").unwrap_or(line).trim();
     match line {
         "" => fallback.into(),
@@ -1773,11 +1703,7 @@ pub(crate) fn spawn_io(
     cmd.stderr(Stdio::piped());
     cmd.spawn().map_err(|e| {
         let package = crate::sysinfo::family().pick("libarchive", "libarchive-tools");
-        Failure::Tool(tr!(
-            "extract-no-bsdtar",
-            why = e.to_string(),
-            package = package
-        ))
+        Failure::Tool(tr!("extract-no-bsdtar", why = e.to_string(), package = package))
     })
 }
 
@@ -1857,11 +1783,7 @@ pub(crate) fn writing(
     child: &mut Child,
     err: std::process::ChildStderr,
     m: &Meter,
-    Written {
-        from,
-        total,
-        packed,
-    }: Written,
+    Written { from, total, packed }: Written,
 ) -> (std::io::Result<bool>, Vec<u8>) {
     let pid = child.id();
     let items = std::cell::Cell::new(0u64);
@@ -1874,10 +1796,7 @@ pub(crate) fn writing(
             Some(read) => read,
             None => share,
         };
-        m.settle(Totals {
-            items: items.get(),
-            bytes: from + bytes.min(total.bytes),
-        });
+        m.settle(Totals { items: items.get(), bytes: from + bytes.min(total.bytes) });
     };
     let look = || {
         let now = io_count(pid, "rchar");
@@ -1974,19 +1893,11 @@ pub(crate) fn chunks(
         }
         if m.paused() != stopped {
             stopped = !stopped;
-            let sig = if stopped {
-                libc::SIGSTOP
-            } else {
-                libc::SIGCONT
-            };
+            let sig = if stopped { libc::SIGSTOP } else { libc::SIGCONT };
             // SAFETY: `pid` is our own unreaped child, so the id names no other process.
             unsafe { libc::kill(pid, sig) };
         }
-        let mut pfd = libc::pollfd {
-            fd,
-            events: libc::POLLIN,
-            revents: 0,
-        };
+        let mut pfd = libc::pollfd { fd, events: libc::POLLIN, revents: 0 };
         // SAFETY: `pfd` is one valid pollfd for the duration of the call.
         let ready = unsafe { libc::poll(&mut pfd, 1, SLICE_MS) };
         tick();
@@ -2039,9 +1950,7 @@ pub(crate) fn finish_status(
 /// Each file counts once however many links it has. No link is followed.
 fn landed_bytes(root: &Path) -> std::io::Result<u64> {
     let mut bytes = 0u64;
-    landed_files(root, false, |st| {
-        bytes = bytes.saturating_add(st.st_size as u64)
-    })?;
+    landed_files(root, false, |st| bytes = bytes.saturating_add(st.st_size as u64))?;
     Ok(bytes)
 }
 
@@ -2163,16 +2072,11 @@ thread_local! {
 /// The whole seconds of CPU time the process `pid` has used, rounded up, from `/proc`.
 fn cpu_used(pid: u32) -> Option<u64> {
     let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
-    let mut fields = stat
-        .get(stat.rfind(')')? + 1..)?
-        .split_whitespace()
-        .skip(11);
+    let mut fields = stat.get(stat.rfind(')')? + 1..)?.split_whitespace().skip(11);
     let user: u64 = fields.next()?.parse().ok()?;
     let system: u64 = fields.next()?.parse().ok()?;
     // SAFETY: sysconf only reads a limit.
-    let tick = u64::try_from(unsafe { libc::sysconf(libc::_SC_CLK_TCK) })
-        .ok()?
-        .max(1);
+    let tick = u64::try_from(unsafe { libc::sysconf(libc::_SC_CLK_TCK) }).ok()?.max(1);
     Some((user + system).div_ceil(tick))
 }
 
@@ -2185,11 +2089,7 @@ pub(crate) fn io_count(pid: u32, field: &str) -> Option<u64> {
         left => IO_COUNTS_LEFT.with(|c| c.set(left - 1)),
     }
     let io = std::fs::read_to_string(format!("/proc/{pid}/io")).ok()?;
-    io.lines()
-        .find_map(|l| l.strip_prefix(field)?.strip_prefix(':'))?
-        .trim()
-        .parse()
-        .ok()
+    io.lines().find_map(|l| l.strip_prefix(field)?.strip_prefix(':'))?.trim().parse().ok()
 }
 
 #[cfg(test)]
@@ -2231,11 +2131,7 @@ pub(crate) mod tests {
                 m.snapshot()
             })
         };
-        let bar = Written {
-            from: 0,
-            total: Totals { bytes: 0, items: 9 },
-            packed: false,
-        };
+        let bar = Written { from: 0, total: Totals { bytes: 0, items: 9 }, packed: false };
         let (read, first) = writing(&mut child, err, &m, bar);
         assert!(finish(child, &read).is_ok());
         let at = waits.join().unwrap();
@@ -2275,30 +2171,15 @@ pub(crate) mod tests {
                 half
             })
         };
-        let a = Archive {
-            src,
-            here: false,
-            to: None,
-        };
-        let listed = Listed {
-            entries: 1,
-            bytes: 4 << 20,
-            longest: 7,
-            ..Listed::default()
-        };
-        let before = Totals {
-            bytes: 100,
-            items: 5,
-        };
+        let a = Archive { src, here: false, to: None };
+        let listed = Listed { entries: 1, bytes: 4 << 20, longest: 7, ..Listed::default() };
+        let before = Totals { bytes: 100, items: 5 };
         let on = (&a, &[][..], &[][..]);
         let out = extract(on, &mut Vec::new(), &m, before, listed, Limits::of);
         assert!(out.is_ok(), "{out:?}");
         let half = half.join().unwrap();
         assert_eq!((half.current.as_str(), half.items), ("big.bin", 5));
-        assert!(
-            (100 + (1 << 20)..100 + (3 << 20)).contains(&half.bytes),
-            "{half:?}"
-        );
+        assert!((100 + (1 << 20)..100 + (3 << 20)).contains(&half.bytes), "{half:?}");
         assert_eq!(m.snapshot().items, 6);
     }
 
@@ -2313,11 +2194,8 @@ pub(crate) mod tests {
             crate::jobs::ONTO_A_DRIVE.set(Some(onto_a_drive));
             FLUSH_FAULT.set(fault);
             let mut ended = Vec::new();
-            let archives = [false, true].map(|here| Archive {
-                src: d.join("a.tar"),
-                here,
-                to: None,
-            });
+            let archives =
+                [false, true].map(|here| Archive { src: d.join("a.tar"), here, to: None });
             for zips in [false, true] {
                 let m = Meter::default();
                 let got = std::cell::RefCell::new(Vec::new());
@@ -2371,21 +2249,14 @@ pub(crate) mod tests {
                 "it is not an archive that can be opened here, or it is damaged."
             );
         }
-        assert_eq!(
-            said(b"bsdtar: a.txt: Not found\n", "nothing"),
-            "a.txt: Not found"
-        );
+        assert_eq!(said(b"bsdtar: a.txt: Not found\n", "nothing"), "a.txt: Not found");
         assert_eq!(said(b"", "nothing"), "nothing");
     }
 
     #[test]
     fn an_archive_refused_by_its_drive_is_told_from_a_broken_one() {
         let t = tempfile::tempdir().unwrap();
-        let a = Archive {
-            src: t.path().join("a.zip"),
-            here: false,
-            to: Some(t.path().join("to")),
-        };
+        let a = Archive { src: t.path().join("a.zip"), here: false, to: Some(t.path().join("to")) };
         let tool = |why: &str| Failure::Tool(why.into());
         let of = |e: &Failure, listed: Option<&Listed>| {
             cause(e, &a, listed, |_| Limits::from_free(1000, None))
@@ -2393,14 +2264,8 @@ pub(crate) mod tests {
         assert_eq!(of(&tool("broken"), None), Cause::Gone);
         std::fs::create_dir(t.path().join("to")).unwrap();
         assert_eq!(of(&tool("broken"), None), Cause::Item);
-        let big = Listed {
-            bytes: 2000,
-            ..Listed::default()
-        };
-        assert_eq!(
-            of(&Failure::Refused("no room".into()), Some(&big)),
-            Cause::Full
-        );
+        let big = Listed { bytes: 2000, ..Listed::default() };
+        assert_eq!(of(&Failure::Refused("no room".into()), Some(&big)), Cause::Full);
         let write = "a.txt: Write failed: No space left on device";
         assert_eq!(of(&tool(write), None), Cause::Full);
         for errno in [libc::ENOSPC, libc::EDQUOT] {
@@ -2425,11 +2290,7 @@ pub(crate) mod tests {
         assert_eq!(envs(None), std::slice::from_ref(&messages));
         assert_eq!(
             envs(Some("de_DE.UTF-8")),
-            [
-                ("LC_ALL".into(), None),
-                ("LC_CTYPE".into(), Some("de_DE.UTF-8".into())),
-                messages
-            ]
+            [("LC_ALL".into(), None), ("LC_CTYPE".into(), Some("de_DE.UTF-8".into())), messages]
         );
     }
 
@@ -2487,11 +2348,7 @@ pub(crate) mod tests {
     }
 
     fn bsdtar(dir: &Path, args: &[&str]) {
-        let st = Command::new("bsdtar")
-            .current_dir(dir)
-            .args(args)
-            .status()
-            .expect("bsdtar runs");
+        let st = Command::new("bsdtar").current_dir(dir).args(args).status().expect("bsdtar runs");
         assert!(st.success(), "bsdtar {args:?}");
     }
 
@@ -2518,8 +2375,7 @@ pub(crate) mod tests {
         let mut keys = keys.iter();
         let mut all = Vec::new();
         while !job.is_finished() {
-            woke.recv_timeout(std::time::Duration::from_secs(30))
-                .expect("a wake");
+            woke.recv_timeout(std::time::Duration::from_secs(30)).expect("a wake");
             for ev in job.poll() {
                 match ev {
                     ArchiveEvent::Failed { .. } => job.meter().decide(pick),
@@ -2544,23 +2400,11 @@ pub(crate) mod tests {
             let d = t.path();
             std::fs::write(d.join("a.txt"), "secret").unwrap();
             let options = format!("zip:encryption={how}");
-            let args = [
-                "--options",
-                &options,
-                "--passphrase",
-                "pw",
-                "-a",
-                "-cf",
-                "locked.zip",
-            ];
+            let args = ["--options", &options, "--passphrase", "pw", "-a", "-cf", "locked.zip"];
             bsdtar(d, &[&args[..], &["a.txt"]].concat());
             std::fs::create_dir(d.join("out")).unwrap();
             let got = run_keyed(
-                vec![Archive {
-                    src: d.join("locked.zip"),
-                    here: false,
-                    to: Some(d.join("out")),
-                }],
+                vec![Archive { src: d.join("locked.zip"), here: false, to: Some(d.join("out")) }],
                 Decision::Abort,
                 &[Some("nope"), Some("pw")],
             );
@@ -2568,14 +2412,8 @@ pub(crate) mod tests {
                 matches!(
                     &got[..],
                     [
-                        ArchiveEvent::Locked {
-                            index: 0,
-                            ask: Ask::First
-                        },
-                        ArchiveEvent::Locked {
-                            index: 0,
-                            ask: Ask::Wrong
-                        },
+                        ArchiveEvent::Locked { index: 0, ask: Ask::First },
+                        ArchiveEvent::Locked { index: 0, ask: Ask::Wrong },
                         ArchiveEvent::Landed { index: 0, .. },
                         ArchiveEvent::Finished,
                     ]
@@ -2589,10 +2427,7 @@ pub(crate) mod tests {
 
     #[test]
     fn a_name_loses_the_asks_for_a_password_bsdtar_wrote_after_it() {
-        assert_eq!(
-            without_asks(b"a.txtEnter passphrase:Enter passphrase:"),
-            b"a.txt"
-        );
+        assert_eq!(without_asks(b"a.txtEnter passphrase:Enter passphrase:"), b"a.txt");
         assert_eq!(without_asks(b"a.txt"), b"a.txt");
     }
 
@@ -2602,43 +2437,25 @@ pub(crate) mod tests {
         let d = t.path();
         std::fs::write(d.join("a.txt"), "secret").unwrap();
         let args = ["--options", "zip:encryption=aes256", "--passphrase", "pw"];
-        bsdtar(
-            d,
-            &[&args[..], &["-a", "-cf", "locked.zip", "a.txt"]].concat(),
-        );
+        bsdtar(d, &[&args[..], &["-a", "-cf", "locked.zip", "a.txt"]].concat());
         std::fs::create_dir(d.join("out")).unwrap();
         let (got, m) = run_keyed_on(
-            vec![Archive {
-                src: d.join("locked.zip"),
-                here: false,
-                to: Some(d.join("out")),
-            }],
+            vec![Archive { src: d.join("locked.zip"), here: false, to: Some(d.join("out")) }],
             Decision::Abort,
             &[Some("pw")],
         );
-        assert!(
-            matches!(got.last(), Some(ArchiveEvent::Finished)),
-            "{got:?}"
-        );
+        assert!(matches!(got.last(), Some(ArchiveEvent::Finished)), "{got:?}");
         assert_eq!(m.snapshot().current, "a.txt");
     }
 
     #[test]
     fn a_file_garbled_by_the_first_password_comes_out_with_the_one_typed_for_it() {
-        for (b, lands) in [
-            ("b.txt", "b.txt"),
-            ("./b.txt", "b.txt"),
-            ("a//b.txt", "a/b.txt"),
-        ] {
+        for (b, lands) in [("b.txt", "b.txt"), ("./b.txt", "b.txt"), ("a//b.txt", "a/b.txt")] {
             let t = tempfile::tempdir().unwrap();
             let zip = crate::archive::tests::garbling_zip(t.path(), b);
             std::fs::create_dir(t.path().join("out")).unwrap();
             let got = run_keyed(
-                vec![Archive {
-                    src: zip,
-                    here: false,
-                    to: Some(t.path().join("out")),
-                }],
+                vec![Archive { src: zip, here: false, to: Some(t.path().join("out")) }],
                 Decision::Abort,
                 &[Some("pw1"), Some("pw2"), None],
             );
@@ -2646,14 +2463,8 @@ pub(crate) mod tests {
                 matches!(
                     &got[..],
                     [
-                        ArchiveEvent::Locked {
-                            index: 0,
-                            ask: Ask::First
-                        },
-                        ArchiveEvent::Locked {
-                            index: 0,
-                            ask: Ask::Another
-                        },
+                        ArchiveEvent::Locked { index: 0, ask: Ask::First },
+                        ArchiveEvent::Locked { index: 0, ask: Ask::Another },
                         ArchiveEvent::Landed { index: 0, .. },
                         ArchiveEvent::Finished,
                     ]
@@ -2672,10 +2483,7 @@ pub(crate) mod tests {
     #[test]
     fn a_child_counts_the_cpu_time_it_used() {
         let mut child = Command::new("sh")
-            .args([
-                "-c",
-                "i=0; while [ $i -lt 400000 ]; do i=$((i+1)); done; sleep 30",
-            ])
+            .args(["-c", "i=0; while [ $i -lt 400000 ]; do i=$((i+1)); done; sleep 30"])
             .spawn()
             .unwrap();
         let until = Instant::now() + std::time::Duration::from_secs(20);
@@ -2693,11 +2501,7 @@ pub(crate) mod tests {
     fn a_name_that_is_no_plain_path_or_too_long_stays_with_the_rest() {
         let mut apart = Vec::new();
         let long = vec![b'a'; 4000];
-        go_apart(
-            &mut apart,
-            vec![b"../x".to_vec(), long, b"./b.txt".to_vec()],
-            1,
-        );
+        go_apart(&mut apart, vec![b"../x".to_vec(), long, b"./b.txt".to_vec()], 1);
         assert_eq!(apart, [(b"./b.txt".to_vec(), 1)]);
     }
 
@@ -2706,10 +2510,7 @@ pub(crate) mod tests {
         let names = [b"a".to_vec(), b"a: b".to_vec(), b"c d".to_vec()];
         let name = |line: &[u8]| failed_name(line, &names);
         assert_eq!(name(b"a: ZIP bad CRC"), Some(&b"a"[..]));
-        assert_eq!(
-            name(b"a: bEnter passphrase:: ZIP bad CRC"),
-            Some(&b"a: b"[..])
-        );
+        assert_eq!(name(b"a: bEnter passphrase:: ZIP bad CRC"), Some(&b"a: b"[..]));
         assert_eq!(name(b"c\\040d: Incorrect passphrase"), Some(&b"c d"[..]));
         assert_eq!(name(b"c d: Incorrect passphrase"), Some(&b"c d"[..]));
         assert_eq!(name(b"e: ZIP bad CRC"), None);
@@ -2721,11 +2522,7 @@ pub(crate) mod tests {
         let zip = crate::archive::tests::two_password_zip(t.path());
         std::fs::create_dir(t.path().join("out")).unwrap();
         let got = run_keyed(
-            vec![Archive {
-                src: zip,
-                here: false,
-                to: Some(t.path().join("out")),
-            }],
+            vec![Archive { src: zip, here: false, to: Some(t.path().join("out")) }],
             Decision::Abort,
             &[Some("pw1"), Some("pw2")],
         );
@@ -2733,14 +2530,8 @@ pub(crate) mod tests {
             matches!(
                 &got[..],
                 [
-                    ArchiveEvent::Locked {
-                        index: 0,
-                        ask: Ask::First
-                    },
-                    ArchiveEvent::Locked {
-                        index: 0,
-                        ask: Ask::Another
-                    },
+                    ArchiveEvent::Locked { index: 0, ask: Ask::First },
+                    ArchiveEvent::Locked { index: 0, ask: Ask::Another },
                     ArchiveEvent::Landed { index: 0, .. },
                     ArchiveEvent::Finished,
                 ]
@@ -2748,10 +2539,7 @@ pub(crate) mod tests {
             "{got:?}"
         );
         let read = |n: &str| std::fs::read_to_string(t.path().join("out/two").join(n)).unwrap();
-        assert_eq!(
-            (read("a.txt"), read("b.txt")),
-            ("first".into(), "second".into())
-        );
+        assert_eq!((read("a.txt"), read("b.txt")), ("first".into(), "second".into()));
     }
 
     #[test]
@@ -2770,11 +2558,7 @@ pub(crate) mod tests {
         std::fs::write(&zip, bytes).unwrap();
         std::fs::create_dir(t.path().join("out")).unwrap();
         let got = run_keyed(
-            vec![Archive {
-                src: zip,
-                here: false,
-                to: Some(t.path().join("out")),
-            }],
+            vec![Archive { src: zip, here: false, to: Some(t.path().join("out")) }],
             Decision::Abort,
             &[Some("pw"), None],
         );
@@ -2782,10 +2566,7 @@ pub(crate) mod tests {
             matches!(
                 &got[..],
                 [
-                    ArchiveEvent::Locked {
-                        index: 0,
-                        ask: Ask::First
-                    },
+                    ArchiveEvent::Locked { index: 0, ask: Ask::First },
                     ArchiveEvent::Failed { index: 0, .. },
                     ArchiveEvent::Finished,
                 ]
@@ -2800,26 +2581,15 @@ pub(crate) mod tests {
         let argv = ["sh", "-c", "head -n 1; cat; echo \"cat $?\""].map(OsString::from);
         let mut child = spawn_keyed(&argv, true, std::slice::from_ref(&key), |_| {}).unwrap();
         let mut out = String::new();
-        child
-            .stdout
-            .take()
-            .unwrap()
-            .read_to_string(&mut out)
-            .unwrap();
+        child.stdout.take().unwrap().read_to_string(&mut out).unwrap();
         child.wait().unwrap();
-        assert_eq!(
-            out, "pw\ncat 1\n",
-            "the line, then a read that fails, not an end"
-        );
+        assert_eq!(out, "pw\ncat 1\n", "the line, then a read that fails, not an end");
     }
 
     #[test]
     fn the_argv_lists_and_extracts_with_bsdtar_and_never_passes_p() {
         let (a, d) = (Path::new("/d/-x.zip"), Path::new("/d/-x"));
-        assert_eq!(
-            list_argv(a),
-            ["bsdtar", "-tv", "--numeric-owner", "-f", "/d/-x.zip"]
-        );
+        assert_eq!(list_argv(a), ["bsdtar", "-tv", "--numeric-owner", "-f", "/d/-x.zip"]);
         assert_eq!(
             extract_argv(a, d),
             ["bsdtar", "-xv", "-f", "/d/-x.zip", "-C", "/d/-x"],
@@ -2837,12 +2607,7 @@ pub(crate) mod tests {
         ] {
             assert!(is_archive(mime), "{mime}");
         }
-        for mime in [
-            "application/gzip",
-            "application/x-xz",
-            "application/zstd",
-            "text/plain",
-        ] {
+        for mime in ["application/gzip", "application/x-xz", "application/zstd", "text/plain"] {
             assert!(!is_archive(mime), "{mime}");
         }
     }
@@ -2941,14 +2706,8 @@ pub(crate) mod tests {
         std::fs::write(t.path().join("notes.txt"), "old").unwrap();
         let events = only(&src, true);
         let landed = t.path().join("notes (2).txt");
-        let [
-            ArchiveEvent::Landed {
-                into,
-                undo: ForUndo::Entry(u),
-                ..
-            },
-            ArchiveEvent::Finished,
-        ] = events.as_slice()
+        let [ArchiveEvent::Landed { into, undo: ForUndo::Entry(u), .. }, ArchiveEvent::Finished] =
+            events.as_slice()
         else {
             panic!("{events:?}");
         };
@@ -2983,14 +2742,7 @@ pub(crate) mod tests {
             std::fs::set_permissions(&into, PermissionsExt::from_mode(folder)).unwrap();
             let to = into.join("dump.sql");
             let limits = Limits::from_free(1 << 20, None);
-            unpack(
-                "gzip",
-                &src,
-                &to,
-                limits,
-                (&Meter::default(), Totals::default()),
-            )
-            .unwrap();
+            unpack("gzip", &src, &to, limits, (&Meter::default(), Totals::default())).unwrap();
             let mode = to.metadata().unwrap().permissions().mode();
             assert_eq!(mode & 0o7777, out, "{folder:o}");
         }
@@ -3024,17 +2776,8 @@ pub(crate) mod tests {
         for (suffix, tool) in SUFFIXES.iter().filter_map(|(s, t)| Some((s, (*t)?))) {
             let src = lone(t.path(), &format!("big{suffix}"), tool, &[0; 4 << 20]);
             let to = t.path().join(tool);
-            let limits = Limits {
-                bytes: 1 << 20,
-                entries: 1,
-            };
-            let r = unpack(
-                tool,
-                &src,
-                &to,
-                limits,
-                (&Meter::default(), Totals::default()),
-            );
+            let limits = Limits { bytes: 1 << 20, entries: 1 };
+            let r = unpack(tool, &src, &to, limits, (&Meter::default(), Totals::default()));
             let Err(Failure::Refused(why)) = r else {
                 panic!("{tool}: {r:?}");
             };
@@ -3052,9 +2795,8 @@ pub(crate) mod tests {
         // One file over the listing's total, and files each under it that pass it together, with
         // the write count read and without it.
         let cases = [(1u64, 8usize << 20, 1000u64), (8, 1 << 20, 3 << 20)];
-        for (counted, (files, size, listed)) in [true, false]
-            .into_iter()
-            .flat_map(|c| cases.map(|case| (c, case)))
+        for (counted, (files, size, listed)) in
+            [true, false].into_iter().flat_map(|c| cases.map(|case| (c, case)))
         {
             IO_COUNTS_LEFT.with(|c| c.set(if counted { u32::MAX } else { 0 }));
             let t = tempfile::tempdir().unwrap();
@@ -3070,16 +2812,8 @@ pub(crate) mod tests {
             bsdtar(&src, &args);
             let out = t.path().join("out");
             std::fs::create_dir(&out).unwrap();
-            let a = Archive {
-                src: tar,
-                here: false,
-                to: Some(out.clone()),
-            };
-            let lying = Listed {
-                entries: files,
-                bytes: listed,
-                ..Listed::default()
-            };
+            let a = Archive { src: tar, here: false, to: Some(out.clone()) };
+            let lying = Listed { entries: files, bytes: listed, ..Listed::default() };
             assert_eq!(
                 extract(
                     (&a, &[], &[]),
@@ -3089,16 +2823,10 @@ pub(crate) mod tests {
                     lying,
                     room
                 ),
-                Err(Failure::Refused(
-                    "it holds more than its listing says.".into()
-                )),
+                Err(Failure::Refused("it holds more than its listing says.".into())),
                 "{files} files, write count read: {counted}"
             );
-            assert_eq!(
-                std::fs::read_dir(&out).unwrap().count(),
-                0,
-                "nothing is left"
-            );
+            assert_eq!(std::fs::read_dir(&out).unwrap().count(), 0, "nothing is left");
         }
         IO_COUNTS_LEFT.with(|c| c.set(u32::MAX));
     }
@@ -3130,35 +2858,17 @@ pub(crate) mod tests {
         let tar = t.path().join("p.tar");
         let list = t.path().join("names");
         std::fs::write(&list, names.join("\n")).unwrap();
-        bsdtar(
-            &src,
-            &["-cf", tar.to_str().unwrap(), "-T", list.to_str().unwrap()],
-        );
+        bsdtar(&src, &["-cf", tar.to_str().unwrap(), "-T", list.to_str().unwrap()]);
         let out = t.path().join("out");
         std::fs::create_dir(&out).unwrap();
-        let a = Archive {
-            src: tar,
-            here: false,
-            to: Some(out.clone()),
-        };
-        let lying = Listed {
-            entries: files as u64,
-            bytes: 100 << 10,
-            ..Listed::default()
-        };
+        let a = Archive { src: tar, here: false, to: Some(out.clone()) };
+        let lying = Listed { entries: files as u64, bytes: 100 << 10, ..Listed::default() };
         let m = Meter::default();
         assert_eq!(
-            extract(
-                (&a, &[], &[]),
-                &mut Vec::new(),
-                &m,
-                Totals::default(),
-                lying,
-                |_| { Limits::from_free(u64::MAX, None) }
-            ),
-            Err(Failure::Refused(
-                "it holds more than its listing says.".into()
-            ))
+            extract((&a, &[], &[]), &mut Vec::new(), &m, Totals::default(), lying, |_| {
+                Limits::from_free(u64::MAX, None)
+            }),
+            Err(Failure::Refused("it holds more than its listing says.".into()))
         );
         IO_COUNTS_LEFT.with(|c| c.set(u32::MAX));
         let reported = m.snapshot().items;
@@ -3166,11 +2876,7 @@ pub(crate) mod tests {
             reported < files as u64 / 2,
             "bsdtar is stopped within a pipe's worth of entries of the 26th, not after all {files}: {reported}"
         );
-        assert_eq!(
-            std::fs::read_dir(&out).unwrap().count(),
-            0,
-            "nothing is left"
-        );
+        assert_eq!(std::fs::read_dir(&out).unwrap().count(), 0, "nothing is left");
     }
 
     #[test]
@@ -3214,11 +2920,7 @@ pub(crate) mod tests {
         std::fs::write(work.join("evil"), "x").unwrap();
         bsdtar(&work, &["-cf", "../evil.tar", "-s", ",^,../,", "evil"]);
         let got = run_job(
-            vec![Archive {
-                src: t.path().join("evil.tar"),
-                here: false,
-                to: None,
-            }],
+            vec![Archive { src: t.path().join("evil.tar"), here: false, to: None }],
             Decision::Abort,
         );
         assert!(
@@ -3253,22 +2955,16 @@ pub(crate) mod tests {
         std::fs::create_dir(d.join("out")).unwrap();
         for name in ["locked.zip", "sfx.zip"] {
             let got = run_keyed(
-                vec![Archive {
-                    src: d.join(name),
-                    here: false,
-                    to: Some(d.join("out")),
-                }],
+                vec![Archive { src: d.join(name), here: false, to: Some(d.join("out")) }],
                 Decision::Abort,
                 &[None],
             );
             let failed = match &got[..] {
-                [
-                    ArchiveEvent::Locked {
-                        index: 0,
-                        ask: Ask::First,
-                    },
-                    rest @ ..,
-                ] if name == "locked.zip" => rest,
+                [ArchiveEvent::Locked { index: 0, ask: Ask::First }, rest @ ..]
+                    if name == "locked.zip" =>
+                {
+                    rest
+                }
                 rest => rest,
             };
             assert!(
@@ -3287,24 +2983,13 @@ pub(crate) mod tests {
         std::fs::create_dir_all(d.join("src/sub")).unwrap();
         std::fs::write(d.join("src/a.txt"), "a").unwrap();
         std::fs::write(d.join("src/sub/b.txt"), "b").unwrap();
-        bsdtar(
-            &d.join("src"),
-            &["-a", "-cf", "../pack.zip", "a.txt", "sub"],
-        );
+        bsdtar(&d.join("src"), &["-a", "-cf", "../pack.zip", "a.txt", "sub"]);
         std::fs::write(d.join("broken.zip"), "not an archive").unwrap();
         std::fs::create_dir(d.join("pack")).unwrap();
         let got = run_job(
             vec![
-                Archive {
-                    src: d.join("broken.zip"),
-                    here: false,
-                    to: None,
-                },
-                Archive {
-                    src: d.join("pack.zip"),
-                    here: false,
-                    to: None,
-                },
+                Archive { src: d.join("broken.zip"), here: false, to: None },
+                Archive { src: d.join("pack.zip"), here: false, to: None },
             ],
             Decision::Skip,
         );
@@ -3319,10 +3004,7 @@ pub(crate) mod tests {
             ),
             "{got:?}"
         );
-        assert_eq!(
-            std::fs::read_to_string(d.join("pack (2)/sub/b.txt")).unwrap(),
-            "b"
-        );
+        assert_eq!(std::fs::read_to_string(d.join("pack (2)/sub/b.txt")).unwrap(), "b");
         assert!(!d.join("broken").exists(), "a failure leaves no folder");
     }
 
@@ -3337,11 +3019,7 @@ pub(crate) mod tests {
         let (wtx, woke) = mpsc::channel();
         let meter = Arc::new(Meter::default());
         meter.set_paused(true);
-        let items = vec![Archive {
-            src: d.join("pack.tar"),
-            here: false,
-            to: None,
-        }];
+        let items = vec![Archive { src: d.join("pack.tar"), here: false, to: None }];
         let job = ArchiveJob::on_thread(
             "reprisefs-extract",
             meter.clone(),
@@ -3356,10 +3034,7 @@ pub(crate) mod tests {
             "the extraction's thread ends within 5 s"
         );
         assert!(meter.cancelled(), "the extraction is cancelled");
-        let left: Vec<_> = std::fs::read_dir(d)
-            .unwrap()
-            .map(|e| e.unwrap().file_name())
-            .collect();
+        let left: Vec<_> = std::fs::read_dir(d).unwrap().map(|e| e.unwrap().file_name()).collect();
         assert_eq!(left, ["pack.tar"], "nothing is extracted");
     }
 
@@ -3383,39 +3058,19 @@ pub(crate) mod tests {
             std::fs::remove_dir_all(d.join(dir)).unwrap();
         }
         let got = run_job(
-            vec![Archive {
-                src: d.join("pack.tar"),
-                here: false,
-                to: None,
-            }],
+            vec![Archive { src: d.join("pack.tar"), here: false, to: None }],
             Decision::Skip,
         );
         assert!(
-            matches!(
-                &got[..],
-                [
-                    ArchiveEvent::Failed { index: 0, .. },
-                    ArchiveEvent::Finished
-                ]
-            ),
+            matches!(&got[..], [ArchiveEvent::Failed { index: 0, .. }, ArchiveEvent::Finished]),
             "{got:?}"
         );
-        let left: Vec<_> = std::fs::read_dir(d)
-            .unwrap()
-            .map(|e| e.unwrap().file_name())
-            .collect();
+        let left: Vec<_> = std::fs::read_dir(d).unwrap().map(|e| e.unwrap().file_name()).collect();
         assert_eq!(left, ["pack.tar"], "the half folder is removed");
     }
 
     fn only(src: &Path, here: bool) -> Vec<ArchiveEvent> {
-        run_job(
-            vec![Archive {
-                src: src.to_path_buf(),
-                here,
-                to: None,
-            }],
-            Decision::Abort,
-        )
+        run_job(vec![Archive { src: src.to_path_buf(), here, to: None }], Decision::Abort)
     }
 
     #[test]
@@ -3427,11 +3082,7 @@ pub(crate) mod tests {
         std::fs::write(d.join("src/a.txt"), "a").unwrap();
         bsdtar(&d.join("src"), &["-cf", "../pack.tar", "a.txt"]);
         let got = run_job(
-            vec![Archive {
-                src: d.join("pack.tar"),
-                here: false,
-                to: Some(to.clone()),
-            }],
+            vec![Archive { src: d.join("pack.tar"), here: false, to: Some(to.clone()) }],
             Decision::Abort,
         );
         assert!(
@@ -3457,11 +3108,7 @@ pub(crate) mod tests {
         std::fs::write(d.join("src/spec"), spec).unwrap();
         bsdtar(&d.join("src"), &["-cf", "../pack.tar", "@spec"]);
         let got = run_job(
-            vec![Archive {
-                src: d.join("pack.tar"),
-                here: false,
-                to: None,
-            }],
+            vec![Archive { src: d.join("pack.tar"), here: false, to: None }],
             Decision::Abort,
         );
         let locked = d.join("pack/locked");
@@ -3471,13 +3118,7 @@ pub(crate) mod tests {
         assert!(
             matches!(
                 &got[..],
-                [
-                    ArchiveEvent::Landed {
-                        undo: ForUndo::Nothing,
-                        ..
-                    },
-                    ArchiveEvent::Finished
-                ]
+                [ArchiveEvent::Landed { undo: ForUndo::Nothing, .. }, ArchiveEvent::Finished]
             ),
             "{got:?}"
         );
@@ -3502,10 +3143,7 @@ pub(crate) mod tests {
         std::fs::write(src.join("a.txt"), "a").unwrap();
         std::os::unix::fs::symlink("a.txt", src.join("ln")).unwrap();
         let tar = d.join("pack.tar");
-        bsdtar(
-            &src,
-            &["-cf", tar.to_str().unwrap(), ".config", "a.txt", "ln"],
-        );
+        bsdtar(&src, &["-cf", tar.to_str().unwrap(), ".config", "a.txt", "ln"]);
         let got = only(&tar, true);
         assert!(
             matches!(&got[..], [ArchiveEvent::Landed { into, .. }, ArchiveEvent::Finished]
@@ -3529,9 +3167,8 @@ pub(crate) mod tests {
         std::fs::write(d.join(".ssh/id"), "key").unwrap();
         std::fs::create_dir_all(src.join("pkg")).unwrap();
         std::fs::write(src.join("a.txt"), "a").unwrap();
-        for (i, (name, target)) in [("docs", ".ssh"), ("pkg/lnk", "../.ssh")]
-            .into_iter()
-            .enumerate()
+        for (i, (name, target)) in
+            [("docs", ".ssh"), ("pkg/lnk", "../.ssh")].into_iter().enumerate()
         {
             let _ = std::fs::remove_file(src.join(name));
             std::os::unix::fs::symlink(target, src.join(name)).unwrap();
@@ -3547,10 +3184,7 @@ pub(crate) mod tests {
                     if *at == into),
                 "{name}: {got:?}"
             );
-            assert_eq!(
-                std::fs::read_link(into.join(name)).unwrap(),
-                Path::new(target)
-            );
+            assert_eq!(std::fs::read_link(into.join(name)).unwrap(), Path::new(target));
             assert!(into.join("a.txt").exists(), "{name}");
             assert!(!d.join("a.txt").exists(), "{name}: nothing merges into d");
             std::fs::remove_file(src.join(name)).unwrap();
@@ -3564,13 +3198,10 @@ pub(crate) mod tests {
         let t = tempfile::tempdir().unwrap();
         let (d, src) = (t.path().join("d"), t.path().join("src"));
         std::fs::create_dir(&d).unwrap();
-        for (i, links) in [
-            &[("ln", "/etc")][..],
-            &[("ln", "../../x")],
-            &[("sub/b", ".."), ("ln", "sub/b/..")],
-        ]
-        .into_iter()
-        .enumerate()
+        for (i, links) in
+            [&[("ln", "/etc")][..], &[("ln", "../../x")], &[("sub/b", ".."), ("ln", "sub/b/..")]]
+                .into_iter()
+                .enumerate()
         {
             let _ = std::fs::remove_dir_all(&src);
             std::fs::create_dir_all(src.join("sub")).unwrap();
@@ -3603,10 +3234,7 @@ pub(crate) mod tests {
         assert_eq!(long.len(), 4087);
         let tar = d.join("pack.tar");
         let rename = format!(",^f$,{long},");
-        bsdtar(
-            t.path(),
-            &["-cf", tar.to_str().unwrap(), "-s", &rename, "f"],
-        );
+        bsdtar(t.path(), &["-cf", tar.to_str().unwrap(), "-s", &rename, "f"]);
         for here in [false, true] {
             let got = only(&tar, here);
             assert!(
@@ -3622,29 +3250,18 @@ pub(crate) mod tests {
     fn entries_that_fail_to_land_name_the_first_and_count_the_others() {
         let t = tempfile::tempdir().unwrap();
         let (d, src) = (t.path().join("d"), t.path().join("src"));
-        for dir in [
-            d.clone(),
-            src.join("one/d"),
-            src.join("one/e"),
-            src.join("two"),
-        ] {
+        for dir in [d.clone(), src.join("one/d"), src.join("one/e"), src.join("two")] {
             std::fs::create_dir_all(dir).unwrap();
         }
         for f in ["one/d/f", "one/e/f", "one/a: b.txt", "two/d", "two/e"] {
             std::fs::write(src.join(f), "f").unwrap();
         }
         let (one, two) = (src.join("one.tar"), src.join("two.tar"));
-        bsdtar(
-            &src.join("one"),
-            &["-cf", one.to_str().unwrap(), "d", "e", "a: b.txt"],
-        );
+        bsdtar(&src.join("one"), &["-cf", one.to_str().unwrap(), "d", "e", "a: b.txt"]);
         bsdtar(&src.join("two"), &["-cf", two.to_str().unwrap(), "d", "e"]);
         let both = d.join("both.tar");
         let cat = |p: &Path| format!("@{}", p.display());
-        bsdtar(
-            &src,
-            &["-cf", both.to_str().unwrap(), &cat(&one), &cat(&two)],
-        );
+        bsdtar(&src, &["-cf", both.to_str().unwrap(), &cat(&one), &cat(&two)]);
         let got = only(&both, false);
         let want = "Cannot extract both.tar: d: Can't replace existing directory with \
                     non-directory: Directory not empty, and 1 other item could not be extracted";
@@ -3664,10 +3281,7 @@ pub(crate) mod tests {
         std::fs::create_dir(&d).unwrap();
         std::fs::write(src.join("b"), "b").unwrap();
         let tar = d.join("abs.tar");
-        bsdtar(
-            &src,
-            &["-cf", tar.to_str().unwrap(), "-P", "-s", ",^b,/abs/b,", "b"],
-        );
+        bsdtar(&src, &["-cf", tar.to_str().unwrap(), "-P", "-s", ",^b,/abs/b,", "b"]);
         for here in [false, true] {
             let got = only(&tar, here);
             assert!(
@@ -3682,17 +3296,8 @@ pub(crate) mod tests {
     #[test]
     fn extract_here_merges_into_a_folder_there_and_never_through_a_link() {
         let t = tempfile::tempdir().unwrap();
-        let (d, src, away) = (
-            t.path().join("d"),
-            t.path().join("src"),
-            t.path().join("away"),
-        );
-        for dir in [
-            d.join("real"),
-            src.join("real"),
-            src.join("linked"),
-            away.clone(),
-        ] {
+        let (d, src, away) = (t.path().join("d"), t.path().join("src"), t.path().join("away"));
+        for dir in [d.join("real"), src.join("real"), src.join("linked"), away.clone()] {
             std::fs::create_dir_all(dir).unwrap();
         }
         std::fs::write(d.join("real/old.txt"), "old").unwrap();
@@ -3705,10 +3310,7 @@ pub(crate) mod tests {
 
         let got = only(&one, true);
         assert!(
-            matches!(
-                &got[..],
-                [ArchiveEvent::Landed { .. }, ArchiveEvent::Finished]
-            ),
+            matches!(&got[..], [ArchiveEvent::Landed { .. }, ArchiveEvent::Finished]),
             "{got:?}"
         );
         assert_eq!(names_in(&d.join("real")), ["new.txt", "old.txt"]);
@@ -3719,11 +3321,7 @@ pub(crate) mod tests {
                 if text.contains("linked")),
             "{got:?}"
         );
-        assert_eq!(
-            std::fs::read_dir(&away).unwrap().count(),
-            0,
-            "nothing lands through the link"
-        );
+        assert_eq!(std::fs::read_dir(&away).unwrap().count(), 0, "nothing lands through the link");
         assert_eq!(names_in(&d), ["linked", "one.tar", "real", "two.tar"]);
     }
 
@@ -3734,11 +3332,7 @@ pub(crate) mod tests {
         std::fs::create_dir_all(root.join("sub")).unwrap();
         std::fs::write(root.join("sub/a"), "a").unwrap();
         std::fs::hard_link(root.join("sub/a"), root.join("b")).unwrap();
-        assert_eq!(
-            leads_out(&root).unwrap().out,
-            None,
-            "links within the folder are fine"
-        );
+        assert_eq!(leads_out(&root).unwrap().out, None, "links within the folder are fine");
         std::fs::write(t.path().join("secret"), "s").unwrap();
         std::fs::hard_link(t.path().join("secret"), root.join("sub/c")).unwrap();
         assert_eq!(leads_out(&root).unwrap().out.as_deref(), Some("sub/c"));
@@ -3754,19 +3348,11 @@ pub(crate) mod tests {
         std::fs::hard_link(src.join("e"), src.join("dir name/e2")).unwrap();
         std::os::unix::fs::symlink("e", src.join("l -> x")).unwrap();
         let tar = t.path().join("p.tar");
-        bsdtar(
-            &src,
-            &["-cf", tar.to_str().unwrap(), "e", "dir name", "l -> x"],
-        );
+        bsdtar(&src, &["-cf", tar.to_str().unwrap(), "e", "dir name", "l -> x"]);
         let got = list(&tar, false, &Meter::default()).unwrap();
         assert_eq!(
             got,
-            Listed {
-                entries: 5,
-                bytes: 8,
-                longest: "dir name/a b".len(),
-                ..Listed::default()
-            },
+            Listed { entries: 5, bytes: 8, longest: "dir name/a b".len(), ..Listed::default() },
             "a hard link adds no bytes"
         );
         std::fs::write(src.join(".rc"), "").unwrap();
@@ -3776,10 +3362,7 @@ pub(crate) mod tests {
         std::fs::write(src.join("bin/sudo"), "").unwrap();
         std::fs::create_dir_all(src.join("pkg/bin")).unwrap();
         bsdtar(&src, &["-cf", tar.to_str().unwrap(), "e", "pkg"]);
-        assert!(
-            !list(&tar, false, &Meter::default()).unwrap().bin,
-            "a bin below the top"
-        );
+        assert!(!list(&tar, false, &Meter::default()).unwrap().bin, "a bin below the top");
         bsdtar(&src, &["-cf", tar.to_str().unwrap(), "e", "bin"]);
         assert!(list(&tar, false, &Meter::default()).unwrap().bin);
     }
@@ -3796,20 +3379,14 @@ pub(crate) mod tests {
         let tar = t.path().join("p.tar");
         let tar_arg = tar.to_str().unwrap();
         bsdtar(&src, &["--format", "gnutar", "-cf", tar_arg, "."]);
-        assert_eq!(
-            list(&tar, false, &Meter::default()).unwrap().longest,
-            "./".len() + 150
-        );
+        assert_eq!(list(&tar, false, &Meter::default()).unwrap().longest, "./".len() + 150);
     }
 
     #[test]
     fn a_link_line_counts_its_whole_name_and_only_a_hard_link_target() {
         assert_eq!(path_len(b'l', b"a -> b -> /far/away"), "a -> b".len());
         assert_eq!(path_len(b'h', b"k link to dir/longer"), "dir/longer".len());
-        assert_eq!(
-            path_len(b'h', b"name link to x link to y"),
-            "name link to x".len()
-        );
+        assert_eq!(path_len(b'h', b"name link to x link to y"), "name link to x".len());
         assert_eq!(path_len(b'-', br"\377\\a"), 3);
     }
 
@@ -3819,10 +3396,7 @@ pub(crate) mod tests {
         let (home, other) = (t.path().join("home"), t.path().join("other"));
         std::fs::create_dir_all(&home).unwrap();
         std::fs::create_dir_all(&other).unwrap();
-        let bin = Listed {
-            bin: true,
-            ..Listed::default()
-        };
+        let bin = Listed { bin: true, ..Listed::default() };
         assert!(kept_apart(bin, &home, Some(&home)));
         assert!(
             kept_apart(bin, &home.join("."), Some(&t.path().join("other/../home"))),
@@ -3831,44 +3405,21 @@ pub(crate) mod tests {
         assert!(!kept_apart(bin, &other, Some(&home)));
         assert!(!kept_apart(bin, &home, None));
         assert!(!kept_apart(Listed::default(), &home, Some(&home)));
-        let hidden = Listed {
-            hidden: true,
-            ..Listed::default()
-        };
+        let hidden = Listed { hidden: true, ..Listed::default() };
         assert!(kept_apart(hidden, &other, None));
     }
 
     #[test]
     fn an_extraction_takes_ninety_percent_of_the_free_space_and_a_million_entries() {
-        let at = |bytes, entries| Listed {
-            entries,
-            bytes,
-            ..Listed::default()
-        };
+        let at = |bytes, entries| Listed { entries, bytes, ..Listed::default() };
         let limits = Limits::from_free(1000, None);
-        assert_eq!(
-            limits,
-            Limits {
-                bytes: 900,
-                entries: 1_000_000
-            }
-        );
+        assert_eq!(limits, Limits { bytes: 900, entries: 1_000_000 });
         assert!(limits.admit(at(900, 1_000_000)).is_ok());
         let e = limits.admit(at(901, 1)).unwrap_err();
-        assert!(
-            matches!(&e, Failure::Refused(why) if why.contains("takes 901 bytes")),
-            "{e:?}"
-        );
+        assert!(matches!(&e, Failure::Refused(why) if why.contains("takes 901 bytes")), "{e:?}");
         let e = limits.admit(at(1, 1_000_001)).unwrap_err();
-        assert!(
-            matches!(&e, Failure::Refused(why) if why.contains("1000001 entries")),
-            "{e:?}"
-        );
-        assert_eq!(
-            Limits::from_free(1000, Some(7)).entries,
-            7,
-            "fewer free inodes cap it lower"
-        );
+        assert!(matches!(&e, Failure::Refused(why) if why.contains("1000001 entries")), "{e:?}");
+        assert_eq!(Limits::from_free(1000, Some(7)).entries, 7, "fewer free inodes cap it lower");
     }
 
     #[test]
@@ -3881,11 +3432,7 @@ pub(crate) mod tests {
         std::fs::remove_dir_all(d.join("src")).unwrap();
         for here in [false, true] {
             let (wtx, woke) = mpsc::channel();
-            let items = vec![Archive {
-                src: d.join("pack.tar"),
-                here,
-                to: None,
-            }];
+            let items = vec![Archive { src: d.join("pack.tar"), here, to: None }];
             let mut job = ArchiveJob::extract_within(
                 items,
                 |_| Limits::from_free(0, None),
@@ -3895,8 +3442,7 @@ pub(crate) mod tests {
             );
             let mut got = Vec::new();
             while !job.is_finished() {
-                woke.recv_timeout(std::time::Duration::from_secs(30))
-                    .expect("a wake");
+                woke.recv_timeout(std::time::Duration::from_secs(30)).expect("a wake");
                 for ev in job.poll() {
                     if matches!(ev, ArchiveEvent::Failed { .. }) {
                         job.meter().decide(Decision::Abort);
@@ -3952,10 +3498,7 @@ pub(crate) mod tests {
                 .collect();
             writable(&into, &["pkg", "pkg/sub"]);
             assert!(
-                matches!(
-                    &got[..],
-                    [ArchiveEvent::Landed { .. }, ArchiveEvent::Finished]
-                ),
+                matches!(&got[..], [ArchiveEvent::Landed { .. }, ArchiveEvent::Finished]),
                 "here={here}: {got:?}"
             );
             assert_eq!(g.as_deref(), Some("g"), "here={here}");
@@ -4005,17 +3548,10 @@ pub(crate) mod tests {
             let got = only(&d.join("pack.tar"), true);
             writable(&d, &["sub"]);
             assert!(
-                matches!(
-                    &got[..],
-                    [ArchiveEvent::Failed { .. }, ArchiveEvent::Finished]
-                ),
+                matches!(&got[..], [ArchiveEvent::Failed { .. }, ArchiveEvent::Finished]),
                 "{there}: {got:?}"
             );
-            assert_eq!(
-                names_in(&d),
-                ["pack.tar", "sub"],
-                "{there}: nothing moved stays"
-            );
+            assert_eq!(names_in(&d), ["pack.tar", "sub"], "{there}: nothing moved stays");
             assert_eq!(std::fs::read_dir(&away).unwrap().count(), 0, "{there}");
         }
     }
@@ -4049,10 +3585,7 @@ pub(crate) mod tests {
         shut(&d.join("sub/deep"), 0o555);
         let got = failed(&two);
         shut(&d.join("sub/deep"), 0o755);
-        assert_eq!(
-            got,
-            format!("Cannot extract two.tar: sub/deep/y.txt: {denied}")
-        );
+        assert_eq!(got, format!("Cannot extract two.tar: sub/deep/y.txt: {denied}"));
 
         shut(&d, 0o555);
         let got = failed(&one);
@@ -4071,11 +3604,7 @@ pub(crate) mod tests {
         bsdtar(&d.join("src"), &["-cf", "../pack.tar", "a.txt", "b.txt"]);
         std::fs::write(d.join("a.txt"), "old").unwrap();
         let got = run_job(
-            vec![Archive {
-                src: d.join("pack.tar"),
-                here: true,
-                to: None,
-            }],
+            vec![Archive { src: d.join("pack.tar"), here: true, to: None }],
             Decision::Abort,
         );
         assert!(

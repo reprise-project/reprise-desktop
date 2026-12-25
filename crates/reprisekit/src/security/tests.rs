@@ -26,11 +26,7 @@ fn it_opens_on_lock_and_tab_walks_classics_rows_round() {
         .collect();
     assert_eq!(seen, all);
     m.key(Key::Up);
-    assert_eq!(
-        m.focus,
-        Part::Cancel,
-        "Up from the first part wraps to the last"
-    );
+    assert_eq!(m.focus, Part::Cancel, "Up from the first part wraps to the last");
 }
 
 #[test]
@@ -51,11 +47,7 @@ fn a_greyed_item_takes_no_focus_key_letter_or_press() {
     m.key(Key::Down);
     assert_eq!(m.focus, Part::Item(Item::LogOff), "Down skips Switch User");
     m.key(Key::Down);
-    assert_eq!(
-        m.focus,
-        Part::Item(Item::TaskManager),
-        "Down skips Change a password"
-    );
+    assert_eq!(m.focus, Part::Item(Item::TaskManager), "Down skips Change a password");
     assert_eq!(m.key(Key::Letter('p')), Event::None);
     assert_eq!(m.click(Some(Part::Item(Item::SwitchUser))), Event::None);
     assert_eq!(m.hover(Some(Part::Item(Item::Password))), Event::None);
@@ -106,18 +98,11 @@ fn glass_names_the_power_halves_as_the_lock_does_and_each_opens_the_power_choice
     m.key(Key::Tab { back: false });
     assert_eq!(m.focus, Part::Power);
     m.key(Key::Tab { back: false });
-    assert_eq!(
-        m.focus,
-        Part::PowerMenu,
-        "Tab visits the arrow after the button"
-    );
+    assert_eq!(m.focus, Part::PowerMenu, "Tab visits the arrow after the button");
     assert_eq!(m.key(Key::Enter), Event::Power);
     assert_eq!(m.click(Some(Part::Power)), Event::Power);
     let classic = page(&[]);
-    assert!(
-        !classic.stops().contains(&Part::PowerMenu),
-        "only Glass splits it"
-    );
+    assert!(!classic.stops().contains(&Part::PowerMenu), "only Glass splits it");
 }
 
 #[test]
@@ -143,10 +128,7 @@ fn hover_redraws_only_on_a_change() {
 }
 
 fn looks() -> Vec<(&'static str, Interface, Settings)> {
-    let onyx = Settings {
-        style: Style::Onyx,
-        ..Default::default()
-    };
+    let onyx = Settings { style: Style::Onyx, ..Default::default() };
     vec![
         ("classic", Interface::Classic, Settings::default()),
         ("blue", Interface::Blue, Settings::default()),
@@ -172,19 +154,10 @@ fn states(i: Interface) -> Vec<(&'static str, Security)> {
     lit.hover(Some(Part::Cancel));
     lit.focus = Part::Item(Item::TaskManager);
     let greyed = Security::new(i, vec![Item::SwitchUser, Item::Password]);
-    let focused = |part| Security {
-        focus: part,
-        ..rest.clone()
-    };
+    let focused = |part| Security { focus: part, ..rest.clone() };
     let (cancel, power) = (focused(Part::Cancel), focused(Part::Power));
-    let keys = Security {
-        underlined: true,
-        ..rest.clone()
-    };
-    let disconnect = Security {
-        disconnect: true,
-        ..rest.clone()
-    };
+    let keys = Security { underlined: true, ..rest.clone() };
+    let disconnect = Security { disconnect: true, ..rest.clone() };
     vec![
         ("disconnect", disconnect),
         ("keys", keys),
@@ -198,23 +171,10 @@ fn states(i: Interface) -> Vec<(&'static str, Security)> {
 
 fn more_looks() -> Vec<(&'static str, Interface, Settings, bool)> {
     use crate::glass::contrast::Contrast;
-    let hc = |c| Settings {
-        contrast: Some(c),
-        ..Default::default()
-    };
+    let hc = |c| Settings { contrast: Some(c), ..Default::default() };
     vec![
-        (
-            "glass hc-black",
-            Interface::Glass,
-            hc(Contrast::Black),
-            false,
-        ),
-        (
-            "glass hc-white",
-            Interface::Glass,
-            hc(Contrast::White),
-            false,
-        ),
+        ("glass hc-black", Interface::Glass, hc(Contrast::Black), false),
+        ("glass hc-white", Interface::Glass, hc(Contrast::White), false),
         ("blue dark", Interface::Blue, Settings::default(), true),
     ]
 }
@@ -253,9 +213,8 @@ fn security_page_pins_at_scale_1_and_2() {
 #[test]
 fn each_state_draws_apart_and_every_part_lies_on_the_output_apart() {
     for (look, i, g) in looks() {
-        let shown: Vec<(&str, u64)> = (states(i).into_iter())
-            .map(|(name, m)| (name, fnv(&drawn(&m, &g, 1).0)))
-            .collect();
+        let shown: Vec<(&str, u64)> =
+            (states(i).into_iter()).map(|(name, m)| (name, fnv(&drawn(&m, &g, 1).0))).collect();
         for (a, x) in &shown {
             for (b, y) in &shown {
                 assert!(a == b || x != y, "{look}: {a} and {b} draw alike");
@@ -263,16 +222,9 @@ fn each_state_draws_apart_and_every_part_lies_on_the_output_apart() {
         }
         let (_, l) = drawn(&Security::new(i, Vec::new()), &g, 1);
         let halves = if i == Interface::Glass { 2 } else { 1 };
-        assert_eq!(
-            l.parts.len(),
-            6 + halves,
-            "{look}: five items, Cancel and power"
-        );
+        assert_eq!(l.parts.len(), 6 + halves, "{look}: five items, Cancel and power");
         for (n, &(p, r)) in l.parts.iter().enumerate() {
-            assert!(
-                OUTPUT.intersect(&r) == r,
-                "{look}: {p:?} at {r:?} is on the output"
-            );
+            assert!(OUTPUT.intersect(&r) == r, "{look}: {p:?} at {r:?} is on the output");
             for &(q, other) in &l.parts[n + 1..] {
                 assert!(!r.intersects(other), "{look}: {p:?} and {q:?} overlap");
             }
@@ -290,18 +242,11 @@ fn a_reader_hears_every_part_with_the_greyed_ones_disabled_and_the_focus_set() {
     let mut tree = Tree::new(ax::node(Role::Window, OUTPUT));
     let focus = access(&m, &l, &mut tree, crate::access::ROOT);
     assert_eq!(tree.pushed(), 9, "the window and its eight parts");
-    assert_eq!(
-        focus,
-        Some(Tree::id_of(crate::access::ROOT, Part::Item(Item::Lock)))
-    );
+    assert_eq!(focus, Some(Tree::id_of(crate::access::ROOT, Part::Item(Item::Lock))));
     for &(p, _) in &l.parts {
         let id = Tree::id_of(crate::access::ROOT, p);
         let n = tree.get(id).expect("a node per part");
-        assert_eq!(
-            tree.name_of(n),
-            Some(split_mnemonic(&m.name_of(p)).0),
-            "{p:?}"
-        );
+        assert_eq!(tree.name_of(n), Some(split_mnemonic(&m.name_of(p)).0), "{p:?}");
         assert_eq!(n.is_disabled(), p == Part::Item(Item::SwitchUser), "{p:?}");
     }
 }
@@ -310,10 +255,7 @@ fn a_reader_hears_every_part_with_the_greyed_ones_disabled_and_the_focus_set() {
 fn under_high_contrast_glass_draws_the_page_opaque_in_the_scheme() {
     use crate::glass::contrast::Contrast;
     for k in [Contrast::Black, Contrast::White] {
-        let g = Settings {
-            contrast: Some(k),
-            ..Default::default()
-        };
+        let g = Settings { contrast: Some(k), ..Default::default() };
         let cs = k.colors();
         for (state, m) in states(Interface::Glass) {
             let (c, l) = drawn_in(&m, &g, false, 1);
@@ -343,10 +285,7 @@ fn under_high_contrast_glass_draws_the_page_opaque_in_the_scheme() {
 #[test]
 fn blue_rings_the_focused_power_button_outside_its_tile() {
     let rest = Security::new(Interface::Blue, Vec::new());
-    let power = Security {
-        focus: Part::Power,
-        ..rest.clone()
-    };
+    let power = Security { focus: Part::Power, ..rest.clone() };
     let (a, l) = drawn(&rest, &Settings::default(), 1);
     let (b, _) = drawn(&power, &Settings::default(), 1);
     let r = l.rect(Part::Power).expect("Turn off computer is laid out");

@@ -61,9 +61,7 @@ fn confine(mode: Mode) -> std::io::Result<()> {
 
 #[cfg(not(any(target_arch = "x86_64", target_arch = "aarch64")))]
 fn confine(_mode: Mode) -> std::io::Result<()> {
-    Err(std::io::Error::other(
-        "no seccomp filter for this architecture",
-    ))
+    Err(std::io::Error::other("no seccomp filter for this architecture"))
 }
 
 fn main() -> ExitCode {
@@ -104,12 +102,7 @@ fn main() -> ExitCode {
 }
 
 fn inspect(out: &mut impl Write) -> ExitCode {
-    match serve::serve(
-        Path::new("/proc"),
-        &mut std::io::stdin().lock(),
-        out,
-        watchdog,
-    ) {
+    match serve::serve(Path::new("/proc"), &mut std::io::stdin().lock(), out, watchdog) {
         Ok(()) => ExitCode::SUCCESS,
         Err(Stop::Malformed) => {
             eprintln!("reprise-taskmgr-helper: a request out of place; exiting");
@@ -125,16 +118,9 @@ fn inspect(out: &mut impl Write) -> ExitCode {
 /// Arms the SIGALRM that ends the helper once a request outlasts [`serve::REQUEST_LIMIT`], or
 /// disarms it.
 fn watchdog(on: bool) -> std::io::Result<()> {
-    let secs = if on {
-        serve::REQUEST_LIMIT.as_secs()
-    } else {
-        0
-    };
+    let secs = if on { serve::REQUEST_LIMIT.as_secs() } else { 0 };
     let t = libc::itimerval {
-        it_interval: libc::timeval {
-            tv_sec: 0,
-            tv_usec: 0,
-        },
+        it_interval: libc::timeval { tv_sec: 0, tv_usec: 0 },
         it_value: libc::timeval {
             tv_sec: libc::time_t::try_from(secs).unwrap_or(libc::time_t::MAX),
             tv_usec: 0,

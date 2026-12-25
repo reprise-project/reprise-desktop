@@ -36,9 +36,7 @@ impl PreviewPlayers {
             return PreviewPlayers::default();
         }
         PreviewPlayers {
-            watch: Some(reprisebus::mpris::watch("preview-mpris", move || {
-                ping.ping()
-            })),
+            watch: Some(reprisebus::mpris::watch("preview-mpris", move || ping.ping())),
             ..PreviewPlayers::default()
         }
     }
@@ -194,14 +192,8 @@ pub(crate) mod tests {
     #[test]
     fn a_windows_own_process_owns_its_player() {
         let p = players(&[
-            (
-                "org.mpris.MediaPlayer2.mpv.instance10",
-                about(10, None, "mpv"),
-            ),
-            (
-                "org.mpris.MediaPlayer2.mpv.instance20",
-                about(20, None, "mpv"),
-            ),
+            ("org.mpris.MediaPlayer2.mpv.instance10", about(10, None, "mpv")),
+            ("org.mpris.MediaPlayer2.mpv.instance20", about(20, None, "mpv")),
         ]);
         assert_eq!(
             picked(&p, 20, &["mpv"], &[10, 20]).as_deref(),
@@ -214,14 +206,8 @@ pub(crate) mod tests {
     #[test]
     fn a_windowless_player_goes_to_its_apps_windows_by_sandbox_then_desktop_entry() {
         let p = players(&[
-            (
-                "org.mpris.MediaPlayer2.spotify",
-                about(50, Some("com.spotify.Client"), "spotify"),
-            ),
-            (
-                "org.mpris.MediaPlayer2.music",
-                about(60, None, "org.example.Music"),
-            ),
+            ("org.mpris.MediaPlayer2.spotify", about(50, Some("com.spotify.Client"), "spotify")),
+            ("org.mpris.MediaPlayer2.music", about(60, None, "org.example.Music")),
         ]);
         assert_eq!(
             picked(&p, 5, &["com.spotify.client"], &[5]).as_deref(),
@@ -253,9 +239,6 @@ pub(crate) mod tests {
             "paused beats stopped"
         );
         p.changed("org.mpris.MediaPlayer2.b", &status("Playing", true));
-        assert_eq!(
-            picked(&p, 7, &[], &[7]).as_deref(),
-            Some("org.mpris.MediaPlayer2.b")
-        );
+        assert_eq!(picked(&p, 7, &[], &[7]).as_deref(), Some("org.mpris.MediaPlayer2.b"));
     }
 }

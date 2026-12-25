@@ -146,10 +146,9 @@ impl Ages {
     /// The newest age whose start `t` is at or past, else its year; no time is long ago.
     pub fn of(&self, t: Option<i64>) -> Age {
         let Some(t) = t else { return Age::LongAgo };
-        (self.0.iter()).find(|(start, _)| t >= *start).map_or_else(
-            || Age::Year(locale::localtime(t).tm_year + 1900),
-            |(_, age)| *age,
-        )
+        (self.0.iter())
+            .find(|(start, _)| t >= *start)
+            .map_or_else(|| Age::Year(locale::localtime(t).tm_year + 1900), |(_, age)| *age)
     }
 }
 
@@ -165,10 +164,7 @@ pub(crate) fn heading(
     let song = media.of(it);
     Some(match field {
         Field::Name => Heading::Letters(letters(it.label())),
-        Field::Kind => Heading::Kind {
-            file: !it.is_folder(),
-            key: it.kind.to_lowercase(),
-        },
+        Field::Kind => Heading::Kind { file: !it.is_folder(), key: it.kind.to_lowercase() },
         Field::Size if it.is_folder() => Heading::Size(Band::Folders),
         Field::Size => Heading::Size(band(if sized(it) { it.size } else { 0 })),
         Field::Modified => Heading::Age(ages.of(it.modified)),
@@ -220,9 +216,7 @@ fn span(length: Option<Duration>) -> Span {
     let Some(secs) = length.map(|l| l.as_secs()) else {
         return Span::Unknown;
     };
-    (SPANS.iter())
-        .find(|(below, _)| secs < *below)
-        .map_or(Span::Longer, |(_, s)| *s)
+    (SPANS.iter()).find(|(below, _)| secs < *below).map_or(Span::Longer, |(_, s)| *s)
 }
 
 fn letters(name: &str) -> Letters {
@@ -237,9 +231,7 @@ fn letters(name: &str) -> Letters {
 }
 
 fn band(bytes: u64) -> Band {
-    (BANDS.iter())
-        .find(|(below, _)| bytes < *below)
-        .map_or(Band::Huge, |(_, b)| *b)
+    (BANDS.iter()).find(|(below, _)| bytes < *below).map_or(Band::Huge, |(_, b)| *b)
 }
 
 fn age_title(age: Age) -> String {
@@ -293,28 +285,16 @@ fn title(heading: &Heading, members: &[&Item], field: Field, media: &MediaProbes
         Heading::Age(a) => age_title(*a),
         Heading::Folder(dir) => crate::place::shown(dir),
         Heading::Song { file: false, .. } => tr!("group-song-folders"),
-        Heading::Song {
-            by: SongGroup::Unread,
-            ..
-        } => tr!("group-song-unread"),
-        Heading::Song {
-            by: SongGroup::Taken(age),
-            ..
-        } => match age {
+        Heading::Song { by: SongGroup::Unread, .. } => tr!("group-song-unread"),
+        Heading::Song { by: SongGroup::Taken(age), .. } => match age {
             Some(age) => age_title(*age),
             None => tr!("group-picture-none", field = "taken"),
         },
-        Heading::Song {
-            by: SongGroup::Dimensions(size),
-            ..
-        } => match size {
+        Heading::Song { by: SongGroup::Dimensions(size), .. } => match size {
             Some((_, w, h)) => crate::mediaprobe::dimensions_text((*w, *h)),
             None => tr!("group-picture-none", field = "dimensions"),
         },
-        Heading::Song {
-            by: SongGroup::Length(span),
-            ..
-        } => tr!(
+        Heading::Song { by: SongGroup::Length(span), .. } => tr!(
             "group-length",
             span = match span {
                 Span::Unknown => "unknown",
@@ -326,10 +306,7 @@ fn title(heading: &Heading, members: &[&Item], field: Field, media: &MediaProbes
                 Span::Longer => "longer",
             }
         ),
-        Heading::Song {
-            by: SongGroup::Tag(_),
-            ..
-        } => match (members.iter())
+        Heading::Song { by: SongGroup::Tag(_), .. } => match (members.iter())
             .filter_map(|it| song_tag(field, media.of(it)).filter(|t| !t.is_empty()))
             .min_by_key(|t| natural_key(t))
         {
@@ -359,9 +336,8 @@ pub(crate) fn grouped(
     media: &MediaProbes,
     ages: &Ages,
 ) -> Option<Grouped> {
-    let heads: Vec<Heading> = (items.iter())
-        .map(|it| heading(it, field, asc, ages, media))
-        .collect::<Option<_>>()?;
+    let heads: Vec<Heading> =
+        (items.iter()).map(|it| heading(it, field, asc, ages, media)).collect::<Option<_>>()?;
     let mut order = sort_order(items, field, asc, spaces, media);
     let lead = order.partition_point(|&i| row_rank(&items[i]) != usize::MAX);
     order[lead..].sort_by(|&a, &b| match asc {
@@ -441,10 +417,7 @@ mod tests {
             (at(11, 1, 0), Age::LastMonth),
             (at(10, 31, 23), Age::EarlierThisYear),
             (at(1, 1, 0), Age::EarlierThisYear),
-            (
-                Some(locale::mktime(2025, 12, 31, 23, 0, 0)),
-                Age::Year(2025),
-            ),
+            (Some(locale::mktime(2025, 12, 31, 23, 0, 0)), Age::Year(2025)),
             (Some(locale::mktime(1958, 6, 1, 12, 0, 0)), Age::Year(1958)),
             (None, Age::LongAgo),
         ];
@@ -469,39 +442,19 @@ mod tests {
 
     #[test]
     fn names_group_by_folded_first_letter() {
-        let names = [
-            "2026 taxes",
-            "apple",
-            "Émile",
-            "Hat",
-            "ink",
-            "Pear",
-            "quail",
-            "zoo",
-            "_x",
-        ];
+        let names = ["2026 taxes", "apple", "Émile", "Hat", "ink", "Pear", "quail", "zoo", "_x"];
         let got: Vec<Letters> = names.iter().map(|n| letters(n)).collect();
         use Letters::*;
-        assert_eq!(
-            got,
-            [Digits, AToH, AToH, AToH, IToP, IToP, QToZ, QToZ, Other]
-        );
+        assert_eq!(got, [Digits, AToH, AToH, AToH, IToP, IToP, QToZ, QToZ, Other]);
     }
 
     #[test]
     fn sizes_band_at_16_kb_1_mb_128_mb_and_1_gb() {
         use Band::*;
-        let got: Vec<Band> = [
-            0,
-            (16 << 10) - 1,
-            16 << 10,
-            1 << 20,
-            128 << 20,
-            (1 << 30) - 1,
-            1 << 30,
-        ]
-        .map(band)
-        .to_vec();
+        let got: Vec<Band> =
+            [0, (16 << 10) - 1, 16 << 10, 1 << 20, 128 << 20, (1 << 30) - 1, 1 << 30]
+                .map(band)
+                .to_vec();
         assert_eq!(got, [Tiny, Tiny, Small, Medium, Large, Large, Huge]);
     }
 
@@ -515,27 +468,13 @@ mod tests {
         ];
         let spaces = Spaces::default();
         let ages = Ages::at(thursday(), 1);
-        let (order, groups) = grouped(
-            &items,
-            Field::Size,
-            true,
-            &spaces,
-            &MediaProbes::default(),
-            &ages,
-        )
-        .unwrap();
+        let (order, groups) =
+            grouped(&items, Field::Size, true, &spaces, &MediaProbes::default(), &ages).unwrap();
         assert_eq!(order, [1, 2, 3, 0]);
         assert_eq!(titles(&groups), ["Folders", "Tiny", "Huge"]);
         assert_eq!(groups.iter().map(|g| g.1).collect::<Vec<_>>(), [0, 1, 3]);
-        let (order, groups) = grouped(
-            &items,
-            Field::Size,
-            false,
-            &spaces,
-            &MediaProbes::default(),
-            &ages,
-        )
-        .unwrap();
+        let (order, groups) =
+            grouped(&items, Field::Size, false, &spaces, &MediaProbes::default(), &ages).unwrap();
         assert_eq!(order, [0, 3, 2, 1], "largest first, folders last");
         assert_eq!(titles(&groups), ["Huge", "Tiny", "Folders"]);
     }
@@ -549,15 +488,9 @@ mod tests {
             item("todo.txt", false, 1, None, "text document"),
         ];
         let ages = Ages::at(thursday(), 1);
-        let (order, groups) = grouped(
-            &items,
-            Field::Kind,
-            true,
-            &Spaces::default(),
-            &MediaProbes::default(),
-            &ages,
-        )
-        .unwrap();
+        let (order, groups) =
+            grouped(&items, Field::Kind, true, &Spaces::default(), &MediaProbes::default(), &ages)
+                .unwrap();
         assert_eq!(order, [2, 1, 0, 3]);
         assert_eq!(
             titles(&groups),
@@ -605,21 +538,14 @@ mod tests {
         };
         let (order, groups) = by(false);
         assert_eq!(order, [3, 1, 2, 0, 4]);
-        assert_eq!(
-            titles(&groups),
-            ["Earlier this year", "2024", "1965", "A long time ago"]
-        );
-        assert_eq!(
-            titles(&by(true).1),
-            ["A long time ago", "1965", "2024", "Earlier this year"]
-        );
+        assert_eq!(titles(&groups), ["Earlier this year", "2024", "1965", "A long time ago"]);
+        assert_eq!(titles(&by(true).1), ["A long time ago", "1965", "2024", "Earlier this year"]);
     }
 
     /// `names` as sound files, with `tags` read for those it names.
     fn songs(names: &[&str], tags: &[(&str, reprisefs::media::Media)]) -> (Vec<Item>, MediaProbes) {
-        let mut items: Vec<Item> = (names.iter())
-            .map(|n| item(n, false, 1, None, "MP3 audio"))
-            .collect();
+        let mut items: Vec<Item> =
+            (names.iter()).map(|n| item(n, false, 1, None, "MP3 audio")).collect();
         items.push(item("Live", true, 0, None, "File Folder"));
         let mut media = MediaProbes::default();
         for it in &mut items {
@@ -632,10 +558,7 @@ mod tests {
     }
 
     fn by_artist(artist: &str) -> reprisefs::media::Media {
-        reprisefs::media::Media {
-            artist: Some(artist.into()),
-            ..Default::default()
-        }
+        reprisefs::media::Media { artist: Some(artist.into()), ..Default::default() }
     }
 
     #[test]
@@ -657,15 +580,9 @@ mod tests {
         let (order, groups) = by_artist(true);
         let names: Vec<&str> = order.iter().map(|&i| items[i].name.as_str()).collect();
         assert_eq!(names, ["Live", "d.mp3", "b.mp3", "c.mp3", "a.mp3", "e.mp3"]);
-        assert_eq!(
-            titles(&groups),
-            ["Folders", "No artist", "Band 2", "Band 10", "Not read yet"]
-        );
+        assert_eq!(titles(&groups), ["Folders", "No artist", "Band 2", "Band 10", "Not read yet"]);
         let (_, groups) = by_artist(false);
-        assert_eq!(
-            titles(&groups),
-            ["Band 10", "Band 2", "No artist", "Not read yet", "Folders"]
-        );
+        assert_eq!(titles(&groups), ["Band 10", "Band 2", "No artist", "Not read yet", "Folders"]);
     }
 
     #[test]
@@ -676,28 +593,17 @@ mod tests {
         };
         let lengths = [59, 60, 299, 300, 600, 1800, 3599, 3600];
         let names: Vec<String> = (0..lengths.len()).map(|i| format!("{i}.mp3")).collect();
-        let mut tags: Vec<(&str, reprisefs::media::Media)> = (names.iter().zip(lengths))
-            .map(|(n, secs)| (n.as_str(), long(secs)))
-            .collect();
+        let mut tags: Vec<(&str, reprisefs::media::Media)> =
+            (names.iter().zip(lengths)).map(|(n, secs)| (n.as_str(), long(secs))).collect();
         tags.push(("none.mp3", reprisefs::media::Media::default()));
         let mut all: Vec<&str> = names.iter().map(String::as_str).collect();
         all.extend(["none.mp3", "unread.mp3"]);
         let (items, media) = songs(&all, &tags);
         let ages = Ages::at(thursday(), 1);
-        let (_, groups) = grouped(
-            &items,
-            Field::Length,
-            false,
-            &Spaces::default(),
-            &media,
-            &ages,
-        )
-        .unwrap();
+        let (_, groups) =
+            grouped(&items, Field::Length, false, &Spaces::default(), &media, &ages).unwrap();
         assert_eq!(
-            groups
-                .iter()
-                .map(|(t, k)| (t.as_str(), *k))
-                .collect::<Vec<_>>(),
+            groups.iter().map(|(t, k)| (t.as_str(), *k)).collect::<Vec<_>>(),
             [
                 ("Over an hour", 0),
                 ("30 to 60 minutes", 1),
@@ -714,11 +620,8 @@ mod tests {
 
     #[test]
     fn a_date_taken_sort_heads_the_ages_and_a_dimensions_sort_each_size_by_its_pixels() {
-        let picture = |taken, dimensions| reprisefs::media::Media {
-            taken,
-            dimensions,
-            ..Default::default()
-        };
+        let picture =
+            |taken, dimensions| reprisefs::media::Media { taken, dimensions, ..Default::default() };
         let (mut items, mut media) = songs(&["a", "b", "c", "d", "e"], &[]);
         for it in items.iter_mut().filter(|it| !it.is_dir) {
             it.mime = Some("image/jpeg".into());
@@ -730,27 +633,14 @@ mod tests {
         let taken = Some(locale::mktime(1965, 5, 1, 9, 0, 0));
         media.put(&items[3], picture(taken, None));
         let ages = Ages::at(thursday(), 1);
-        let by = |field, asc| {
-            grouped(&items, field, asc, &Spaces::default(), &media, &ages)
-                .unwrap()
-                .1
-        };
+        let by =
+            |field, asc| grouped(&items, field, asc, &Spaces::default(), &media, &ages).unwrap().1;
         assert_eq!(
             titles(&by(Field::Taken, true)),
-            [
-                "Folders",
-                "No date taken",
-                "1965",
-                "Earlier this year",
-                "Today",
-                "Not read yet"
-            ]
+            ["Folders", "No date taken", "1965", "Earlier this year", "Today", "Not read yet"]
         );
         assert_eq!(
-            by(Field::Dimensions, false)
-                .iter()
-                .map(|(t, k)| (t.as_str(), *k))
-                .collect::<Vec<_>>(),
+            by(Field::Dimensions, false).iter().map(|(t, k)| (t.as_str(), *k)).collect::<Vec<_>>(),
             [
                 ("3000 x 4000", 0),
                 ("640 x 480", 2),
@@ -765,9 +655,7 @@ mod tests {
     fn the_desktops_shell_rows_lead_ahead_of_the_first_group() {
         let ages = Ages::at(thursday(), 1);
         let mut bin = item("Recycle Bin", true, 0, None, "System Folder");
-        bin.path = crate::place::Place::RecycleBin
-            .row_path()
-            .expect("a Desktop row");
+        bin.path = crate::place::Place::RecycleBin.row_path().expect("a Desktop row");
         let items = [
             item("zoo.txt", false, 1, None, "File"),
             bin,
@@ -785,11 +673,7 @@ mod tests {
             .unwrap();
             assert_eq!(order[0], 1, "the Recycle Bin leads, ascending {asc}");
             assert_eq!(groups[0].1, 1, "the first group starts after it");
-            assert_eq!(
-                groups.len(),
-                2,
-                "one group per letter range, ascending {asc}"
-            );
+            assert_eq!(groups.len(), 2, "one group per letter range, ascending {asc}");
         }
     }
 
@@ -798,14 +682,7 @@ mod tests {
         let items = [item("a", false, 1, None, "File")];
         let ages = Ages::at(thursday(), 1);
         assert_eq!(
-            grouped(
-                &items,
-                Field::Free,
-                true,
-                &Spaces::default(),
-                &MediaProbes::default(),
-                &ages
-            ),
+            grouped(&items, Field::Free, true, &Spaces::default(), &MediaProbes::default(), &ages),
             None
         );
     }

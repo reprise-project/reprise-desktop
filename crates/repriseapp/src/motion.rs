@@ -24,10 +24,7 @@ pub(crate) struct HostMotion {
 
 impl Default for HostMotion {
     fn default() -> HostMotion {
-        HostMotion {
-            epoch: Instant::now(),
-            timer: None,
-        }
+        HostMotion { epoch: Instant::now(), timer: None }
     }
 }
 
@@ -184,9 +181,7 @@ impl SlotMotion {
     fn covers(&self, area: Rect, last: &Drawn, (w, h): (i32, i32)) -> bool {
         let spot = last.spot.as_ref().map(|s| s.caret);
         let told = [spot, last.caret, last.tip, last.sides.layer];
-        let mut over = (told.iter().flatten())
-            .chain(&self.rects)
-            .chain(&self.rests);
+        let mut over = (told.iter().flatten()).chain(&self.rects).chain(&self.rests);
         area.intersect(&Rect::new(0, 0, w, h)) != area || over.any(|r| r.intersects(area))
     }
 
@@ -301,19 +296,10 @@ impl Moving {
     pub(crate) fn take(c: &mut Canvas) -> Moving {
         let window = c.bounds();
         let cut = |rects: Vec<Rect>| -> Vec<Rect> {
-            (rects.iter())
-                .map(|r| r.intersect(&window))
-                .filter(|r| !r.is_empty())
-                .collect()
+            (rects.iter()).map(|r| r.intersect(&window)).filter(|r| !r.is_empty()).collect()
         };
-        let ask = c.take_frame_ask().map(|a| FrameAsk {
-            rects: cut(a.rects),
-            ..a
-        });
-        Moving {
-            ask: ask.filter(|a| !a.rects.is_empty()),
-            rests: cut(c.take_rests()),
-        }
+        let ask = c.take_frame_ask().map(|a| FrameAsk { rects: cut(a.rects), ..a });
+        Moving { ask: ask.filter(|a| !a.rects.is_empty()), rests: cut(c.take_rests()) }
     }
 
     /// A part that both passes reached counts once.
@@ -379,10 +365,7 @@ impl Host {
     /// The default button breathes again, with a motion frame at once when it had come to rest.
     pub(crate) fn stir_pulse(&mut self, id: WinId) {
         let clock = self.motion.now();
-        if self
-            .slot_mut(id)
-            .is_some_and(|s| s.motion.stir(clock, Instant::now()))
-        {
+        if self.slot_mut(id).is_some_and(|s| s.motion.stir(clock, Instant::now())) {
             self.arm_motion();
         }
     }
@@ -471,18 +454,7 @@ mod tests {
         c.set_clock(active.then(|| HostMotion::default().now()));
         let p = theme.paint();
         let ok = Rect::new(10, 10, 75, 23);
-        draw_button(
-            &mut c,
-            &text,
-            &p,
-            ok,
-            "OK",
-            true,
-            Interaction::Idle,
-            true,
-            false,
-            11,
-        );
+        draw_button(&mut c, &text, &p, ok, "OK", true, Interaction::Idle, true, false, 11);
         c.take_frame_ask()
     }
 
@@ -510,18 +482,7 @@ mod tests {
         }
         c.fill_rect(c.bounds(), theme.colors.button_face);
         for (r, label, default) in [(OK, "OK", true), (CANCEL, "Cancel", false)] {
-            draw_button(
-                c,
-                &text,
-                &p,
-                r,
-                label,
-                default,
-                Interaction::Idle,
-                true,
-                false,
-                11,
-            );
+            draw_button(c, &text, &p, r, label, default, Interaction::Idle, true, false, 11);
         }
     }
 
@@ -538,10 +499,7 @@ mod tests {
             FrameStart::Clear,
             "nothing moved"
         );
-        let ask = |rects| FrameAsk {
-            after: Duration::from_millis(100),
-            rects,
-        };
+        let ask = |rects| FrameAsk { after: Duration::from_millis(100), rects };
         m.drawn(Some(ask(vec![OK, CANCEL])), now);
         let both = OK.join(&CANCEL);
         assert_eq!(
@@ -616,10 +574,7 @@ mod tests {
         let open = Duration::from_secs(3);
         frame(&mut m, open, None);
         assert!(m.due.is_some(), "a new pulse breathes");
-        assert!(
-            !m.stir(open + ms(100), now),
-            "a breathing pulse needs no extra frame"
-        );
+        assert!(!m.stir(open + ms(100), now), "a breathing pulse needs no extra frame");
 
         let idle = open + Duration::from_secs(60);
         frame(&mut m, idle, None);
@@ -635,10 +590,7 @@ mod tests {
         let mut full = Canvas::new(200, 80);
         dialog(&mut full, later, m.pulse);
         assert!(full.take_rests().is_empty(), "no longer resting");
-        assert!(
-            motion == full.pixels,
-            "the motion frame equals a full redraw"
-        );
+        assert!(motion == full.pixels, "the motion frame equals a full redraw");
 
         assert_eq!(m.pulse(None), None, "an inactive window holds no pulse");
         assert!(!m.stir(stirred, now), "and input there asks nothing");
@@ -647,10 +599,7 @@ mod tests {
     #[test]
     fn a_frame_reports_where_parts_moved_last_frame_and_this_one() {
         let now = Instant::now();
-        let ask = |r: Rect| FrameAsk {
-            after: Duration::from_millis(50),
-            rects: vec![r],
-        };
+        let ask = |r: Rect| FrameAsk { after: Duration::from_millis(50), rects: vec![r] };
         let (a, b) = (Rect::new(0, 0, 10, 10), Rect::new(20, 0, 10, 10));
         let mut m = SlotMotion::default();
         assert_eq!(m.drawn(Some(ask(a)), now), Some(vec![a]));
@@ -722,9 +671,7 @@ mod tests {
         fn frame(&mut self, scene: Scene, blink: Option<Rect>, scale: i32) -> (FrameStart, u64) {
             let fresh = self.canvas.as_ref().is_some_and(|c| c.scale() == scale);
             let only = blink.as_ref().map(|r| Only::Rects(std::slice::from_ref(r)));
-            let start = self
-                .motion
-                .start(fresh, false, only, &Drawn::default(), SIZE);
+            let start = self.motion.start(fresh, false, only, &Drawn::default(), SIZE);
             let mut c = match (&start, self.canvas.take()) {
                 (FrameStart::New, _) | (_, None) => Canvas::with_scale(200, 80, scale),
                 (FrameStart::Clear, Some(mut c)) => {
@@ -750,10 +697,7 @@ mod tests {
     fn a_blink_draws_the_caret_alone_until_something_else_changed() {
         for scale in [1, 2] {
             let mut w = Frames::default();
-            let mut s = Scene {
-                caret: true,
-                ..Scene::default()
-            };
+            let mut s = Scene { caret: true, ..Scene::default() };
             let (start, whole) = w.frame(s, None, scale);
             assert_eq!(start, FrameStart::New);
             let caret = w.last.caret.expect("the field reports its caret");
@@ -766,26 +710,14 @@ mod tests {
             w.blink.heard();
             (s.caret, s.hovered, s.done) = (true, true, 70);
             let (start, _) = w.blink(s);
-            assert_eq!(
-                start,
-                FrameStart::Clear,
-                "a hover and a job nobody drew yet"
-            );
+            assert_eq!(start, FrameStart::Clear, "a hover and a job nobody drew yet");
             s.caret = false;
-            assert_eq!(
-                w.blink(s).0,
-                FrameStart::Redraw(vec![caret]),
-                "all drawn again"
-            );
+            assert_eq!(w.blink(s).0, FrameStart::Redraw(vec![caret]), "all drawn again");
 
             (s.caret, s.tip) = (true, true);
             assert_eq!(w.blink(s).0, FrameStart::Clear, "a tip came with the blink");
             s.caret = false;
-            assert_eq!(
-                w.blink(s).0,
-                FrameStart::Redraw(vec![caret]),
-                "under a steady tip"
-            );
+            assert_eq!(w.blink(s).0, FrameStart::Redraw(vec![caret]), "under a steady tip");
 
             let (start, _) = w.frame(s, Some(caret), 3 - scale);
             assert_eq!(start, FrameStart::New, "the scale changed");
@@ -799,21 +731,15 @@ mod tests {
         c.set_clock(Some(Duration::ZERO));
         c.fill_rect(c.bounds(), cs.button_face);
         for (i, r) in ROWS.into_iter().enumerate() {
-            let ink = if hot == Some(i) {
-                cs.hilight
-            } else {
-                cs.window
-            };
+            let ink = if hot == Some(i) { cs.hilight } else { cs.window };
             c.fill_rect(r, ink);
         }
         if c.reaches(PULSE) {
             c.fill_rect(PULSE, cs.gray_text);
             c.ask_frame(Duration::from_millis(100), PULSE);
         }
-        let drawn = Drawn {
-            caret: (!forgets || c.reaches(FIELD)).then_some(FIELD),
-            ..Drawn::default()
-        };
+        let drawn =
+            Drawn { caret: (!forgets || c.reaches(FIELD)).then_some(FIELD), ..Drawn::default() };
         (drawn, Moving::take(c))
     }
 
@@ -828,18 +754,11 @@ mod tests {
         let mut m = SlotMotion::default();
         m.drawn(moving.ask, Instant::now());
 
-        let start = m.start(
-            true,
-            false,
-            Some(Only::Rects(&ROWS)),
-            &Drawn::default(),
-            WIDE,
-        );
+        let start = m.start(true, false, Some(Only::Rects(&ROWS)), &Drawn::default(), WIDE);
         let areas = start.areas().expect("less than the window").to_vec();
         assert_eq!(areas, [ROWS[0], ROWS[1], PULSE]);
-        let (drawn, moving, end) = paint(&mut c, start.clone(), &last, |c| {
-            skipping(c, Some(1), false)
-        });
+        let (drawn, moving, end) =
+            paint(&mut c, start.clone(), &last, |c| skipping(c, Some(1), false));
         assert_eq!((&drawn, &end), (&last, &start));
         let ask = moving.ask.expect("the button asks on");
         assert_eq!(ask.rects, [PULSE], "once, whichever pass drew it");
@@ -853,11 +772,7 @@ mod tests {
     #[test]
     fn a_scroll_under_something_of_the_hosts_draws_whole() {
         let list = Rect::new(150, 100, 700, 600);
-        let by = Scrolled {
-            area: list,
-            dx: 0,
-            dy: -30,
-        };
+        let by = Scrolled { area: list, dx: 0, dy: -30 };
         let rects = [Rect::new(150, 670, 700, 30), Rect::new(850, 100, 17, 600)];
         let start = |m: &SlotMotion, by: Scrolled, last: &Drawn| {
             m.start(true, false, Some(Only::Scrolled(by, &rects)), last, WIDE)
@@ -865,19 +780,16 @@ mod tests {
         type Put = fn(&mut Drawn, &mut SlotMotion, Rect);
         let cases: [(&str, Put); 6] = [
             ("a caret", |d, _, r| d.caret = Some(r)),
-            ("a field", |d, _, r| {
-                d.spot = Some(TextEdit::new("", false).spot(r, r))
-            }),
+            ("a field", |d, _, r| d.spot = Some(TextEdit::new("", false).spot(r, r))),
             ("a tip", |d, _, r| d.tip = Some(r)),
             ("a layer", |d, _, r| d.sides.layer = Some(r)),
             ("a moving part", |_, m, r| m.rects.push(r)),
             ("a part at rest", |_, m, r| m.rests.push(r)),
         ];
         for (what, put) in cases {
-            for (r, whole) in [
-                (Rect::new(190, 300, 2, 20), true),
-                (Rect::new(10, 10, 80, 20), false),
-            ] {
+            for (r, whole) in
+                [(Rect::new(190, 300, 2, 20), true), (Rect::new(10, 10, 80, 20), false)]
+            {
                 let (mut last, mut m) = (Drawn::default(), SlotMotion::default());
                 put(&mut last, &mut m, r);
                 let start = start(&m, by, &last);
@@ -914,11 +826,7 @@ mod tests {
         b.answered(false);
         b.heard();
         b.answered(true);
-        assert_eq!(
-            b.area(),
-            None,
-            "the event before may have changed something"
-        );
+        assert_eq!(b.area(), None, "the event before may have changed something");
     }
 
     #[test]
@@ -927,20 +835,13 @@ mod tests {
         let told = |x, preedit: Option<&Preedit>| Drawn {
             spot: Some(TextEdit::new("", false).spot(FIELD, caret(x))),
             caret: Some(caret(x)),
-            sides: Sides {
-                preedit: preedit.cloned(),
-                ..Sides::default()
-            },
+            sides: Sides { preedit: preedit.cloned(), ..Sides::default() },
             ..Drawn::default()
         };
-        let composed = Preedit {
-            text: "ka".into(),
-            cursor: Some(2),
-        };
-        for (preedit, end) in [
-            (None, FrameStart::Redraw(vec![FIELD])),
-            (Some(&composed), FrameStart::Clear),
-        ] {
+        let composed = Preedit { text: "ka".into(), cursor: Some(2) };
+        for (preedit, end) in
+            [(None, FrameStart::Redraw(vec![FIELD])), (Some(&composed), FrameStart::Clear)]
+        {
             let mut c = Canvas::new(WIDE.0 as u32, WIDE.1 as u32);
             let (last, now) = (told(FIELD.x, preedit), told(FIELD.x + 9, preedit));
             let start = FrameStart::Redraw(vec![FIELD]);
@@ -975,13 +876,7 @@ mod tests {
         assert!(past.rests.is_empty());
         m.drawn(past.ask, now);
         assert_eq!(m.due, None, "a part nobody sees asks for no frames");
-        let blink = m.start(
-            true,
-            false,
-            Some(Only::Rects(&[caret])),
-            &Drawn::default(),
-            SIZE,
-        );
+        let blink = m.start(true, false, Some(Only::Rects(&[caret])), &Drawn::default(), SIZE);
         assert_eq!(blink, FrameStart::Redraw(vec![caret]));
         assert!(!m.outside(&[caret]));
     }
@@ -1005,10 +900,7 @@ mod tests {
         let blink = Some(Only::Rects(std::slice::from_ref(&caret)));
         let start = |m: &SlotMotion, keeps| m.start(true, keeps, blink, &Drawn::default(), SIZE);
         assert_eq!(start(&m, false), FrameStart::Redraw(vec![caret]));
-        let ask = FrameAsk {
-            after: Duration::from_millis(100),
-            rects: vec![OK],
-        };
+        let ask = FrameAsk { after: Duration::from_millis(100), rects: vec![OK] };
         m.drawn(Some(ask), Instant::now());
         let both = caret.join(&OK);
         assert_eq!(start(&m, false), FrameStart::Redraw(vec![both]));

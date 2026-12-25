@@ -5,11 +5,7 @@ fn lang(s: &str) -> LanguageIdentifier {
 }
 
 fn env_of<'a>(vars: &'a [(&'a str, &'a str)]) -> impl Fn(&str) -> Option<String> + 'a {
-    move |n| {
-        vars.iter()
-            .find(|(k, _)| *k == n)
-            .map(|(_, v)| v.to_string())
-    }
+    move |n| vars.iter().find(|(k, _)| *k == n).map(|(_, v)| v.to_string())
 }
 
 const EN: &str = "
@@ -63,14 +59,8 @@ fn plurals_follow_the_language_and_no_isolation_marks_are_added() {
 
 #[test]
 fn numbers_group_and_take_their_fraction_digits() {
-    let en = Separators {
-        group: ",".into(),
-        decimal: ".".into(),
-    };
-    let de = Separators {
-        group: ".".into(),
-        decimal: ",".into(),
-    };
+    let en = Separators { group: ",".into(), decimal: ".".into() };
+    let de = Separators { group: ".".into(), decimal: ",".into() };
     let opts = FluentNumberOptions::default();
     assert_eq!(format_number(16_777_216.0, &opts, &en), "16,777,216");
     assert_eq!(format_number(16_777_216.0, &opts, &de), "16.777.216");
@@ -82,20 +72,14 @@ fn numbers_group_and_take_their_fraction_digits() {
         ..Default::default()
     };
     assert_eq!(format_number(4.9, &two, &de), "4,90");
-    let flat = FluentNumberOptions {
-        use_grouping: false,
-        ..Default::default()
-    };
+    let flat = FluentNumberOptions { use_grouping: false, ..Default::default() };
     assert_eq!(format_number(2026.0, &flat, &en), "2026");
 }
 
 #[test]
 fn number_placeables_use_reprisekits_english_separators() {
     let c = Catalog::english(EN);
-    assert_eq!(
-        c.tr_args("memory", &[("kb", 16_384_000u64.into())]),
-        "16,384,000 KB"
-    );
+    assert_eq!(c.tr_args("memory", &[("kb", 16_384_000u64.into())]), "16,384,000 KB");
     assert_eq!(c.tr_args("ghz", &[("ghz", 4.9.into())]), "up to 4.90 GHz");
 }
 
@@ -134,20 +118,11 @@ fn short_sizes_in_whole_kb_read_as_the_size_column() {
 
 #[test]
 fn numbers_follow_lc_numeric_then_lang() {
-    let got = numeric_locale(env_of(&[
-        ("LC_NUMERIC", "hu_HU.UTF-8"),
-        ("LANG", "en_US.UTF-8"),
-    ]));
+    let got = numeric_locale(env_of(&[("LC_NUMERIC", "hu_HU.UTF-8"), ("LANG", "en_US.UTF-8")]));
     assert_eq!(got.as_deref(), Some("hu_HU.UTF-8"));
-    let got = numeric_locale(env_of(&[
-        ("LC_ALL", "de_DE.UTF-8"),
-        ("LC_NUMERIC", "hu_HU.UTF-8"),
-    ]));
+    let got = numeric_locale(env_of(&[("LC_ALL", "de_DE.UTF-8"), ("LC_NUMERIC", "hu_HU.UTF-8")]));
     assert_eq!(got.as_deref(), Some("de_DE.UTF-8"));
-    assert_eq!(
-        numeric_locale(env_of(&[("LANG", "en_US.UTF-8")])).as_deref(),
-        Some("en_US.UTF-8")
-    );
+    assert_eq!(numeric_locale(env_of(&[("LANG", "en_US.UTF-8")])).as_deref(), Some("en_US.UTF-8"));
     assert_eq!(numeric_locale(env_of(&[])), None);
 }
 
@@ -177,10 +152,7 @@ fn a_number_in_the_separator_strings_formats_without_the_separators() {
         "number-group-separator = { 1000 }\nnumber-decimal-separator = { \"\\u202F\" }",
     );
     let Separators { group, decimal } = separators_from(|| {
-        [
-            c.tr_args("number-group-separator", &[]),
-            c.tr_args("number-decimal-separator", &[]),
-        ]
+        [c.tr_args("number-group-separator", &[]), c.tr_args("number-decimal-separator", &[])]
     });
     assert_eq!(group, "1000");
     assert_eq!(decimal, "\u{202F}");
@@ -188,10 +160,7 @@ fn a_number_in_the_separator_strings_formats_without_the_separators() {
 
 #[test]
 fn a_translation_that_fails_to_format_falls_back_to_english() {
-    let c = Catalog::from_texts(&[
-        (lang("de"), "greeting = Hallo, { $nobody }"),
-        (lang("en"), EN),
-    ]);
+    let c = Catalog::from_texts(&[(lang("de"), "greeting = Hallo, { $nobody }"), (lang("en"), EN)]);
     assert_eq!(c.tr_args("greeting", &[("name", "Jo".into())]), "Hello, Jo");
 }
 
@@ -199,10 +168,7 @@ fn a_translation_that_fails_to_format_falls_back_to_english() {
 fn the_locale_comes_from_language_then_the_message_locale() {
     let got = requested(env_of(&[("LANGUAGE", "fr:de"), ("LANG", "pt_BR.UTF-8")]));
     assert_eq!(got, [lang("fr"), lang("de"), lang("pt-BR")]);
-    let got = requested(env_of(&[
-        ("LC_MESSAGES", "de_AT@euro"),
-        ("LANG", "en_US.UTF-8"),
-    ]));
+    let got = requested(env_of(&[("LC_MESSAGES", "de_AT@euro"), ("LANG", "en_US.UTF-8")]));
     assert_eq!(got, [lang("de-AT")]);
     let got = requested(env_of(&[("LC_ALL", "C.UTF-8"), ("LANGUAGE", "de")]));
     assert_eq!(got, [lang("en")], "a C locale silences LANGUAGE");
@@ -215,17 +181,10 @@ fn a_script_modifier_becomes_the_script() {
         ("LANGUAGE", "sr@latin:uz_UZ@cyrillic"),
         ("LANG", "sr_RS.UTF-8@latin"),
     ]));
-    assert_eq!(
-        got,
-        [lang("sr-Latn"), lang("uz-Cyrl-UZ"), lang("sr-Latn-RS")]
-    );
+    assert_eq!(got, [lang("sr-Latn"), lang("uz-Cyrl-UZ"), lang("sr-Latn-RS")]);
     let installed = [lang("sr-Latn")];
     let picked = negotiate(&got[2..], |l| installed.contains(l));
-    assert_eq!(
-        picked,
-        [lang("sr-Latn")],
-        "sr_RS@latin reaches an installed sr-Latn"
-    );
+    assert_eq!(picked, [lang("sr-Latn")], "sr_RS@latin reaches an installed sr-Latn");
 }
 
 #[test]
@@ -307,11 +266,7 @@ fn a_locale_dir_that_does_not_answer_is_left_out_after_the_wait() {
     });
     let shown = rx.recv_timeout(Duration::from_secs(30));
     dead::resume(&user);
-    assert_eq!(
-        shown.as_deref(),
-        Ok("&Datei"),
-        "the system translation loads without the user's"
-    );
+    assert_eq!(shown.as_deref(), Ok("&Datei"), "the system translation loads without the user's");
     std::fs::remove_dir_all(&root).unwrap();
 }
 
@@ -325,26 +280,14 @@ fn only_a_locale_dir_under_home_is_read_against_the_wait() {
 
 #[test]
 fn a_region_matches_its_own_tag_or_the_bare_language_and_english_stops_the_list() {
-    let installed = [
-        lang("en-XA"),
-        lang("en-GB"),
-        lang("de"),
-        lang("pt-BR"),
-        lang("sr-Latn"),
-    ];
+    let installed = [lang("en-XA"), lang("en-GB"), lang("de"), lang("pt-BR"), lang("sr-Latn")];
     let pick = |req: &[&str]| -> Vec<String> {
         let req: Vec<LanguageIdentifier> = req.iter().map(|r| lang(r)).collect();
-        (negotiate(&req, |l| installed.contains(l)).iter())
-            .map(ToString::to_string)
-            .collect()
+        (negotiate(&req, |l| installed.contains(l)).iter()).map(ToString::to_string).collect()
     };
     assert_eq!(pick(&["en-US"]), [""; 0], "en-XA is not en-US");
     assert_eq!(pick(&["en-XA"]), ["en-XA"]);
-    assert_eq!(
-        pick(&["en-GB", "de"]),
-        ["en-GB"],
-        "English answers before German"
-    );
+    assert_eq!(pick(&["en-GB", "de"]), ["en-GB"], "English answers before German");
     assert_eq!(pick(&["de-AT", "pt-PT"]), ["de"], "pt-BR is not pt-PT");
     assert_eq!(pick(&["sr-Latn-RS"]), ["sr-Latn"]);
     assert_eq!(pick(&["fr", "pt-BR"]), ["pt-BR"]);
@@ -352,12 +295,7 @@ fn a_region_matches_its_own_tag_or_the_bare_language_and_english_stops_the_list(
 
 #[test]
 fn a_tag_without_a_script_reaches_the_installed_likely_script() {
-    let installed = [
-        lang("zh-Hans"),
-        lang("zh-Hant"),
-        lang("sr-Cyrl"),
-        lang("de"),
-    ];
+    let installed = [lang("zh-Hans"), lang("zh-Hant"), lang("sr-Cyrl"), lang("de")];
     let pick = |req: &str| -> Vec<String> {
         (negotiate(&[lang(req)], |l| installed.contains(l)).iter())
             .map(ToString::to_string)
@@ -450,18 +388,12 @@ fn every_string_reads_as_in_its_file_parsed_whole() {
         }
     }
     let mut files = Vec::new();
-    walk(
-        &Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."),
-        &mut files,
-    );
+    walk(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."), &mut files);
     let translated = files.iter().filter(|f| !f.ends_with("en.ftl")).count();
     assert!(files.len() > 30 && translated >= 3, "{files:?}");
     for file in files {
         let text = std::fs::read_to_string(&file).unwrap();
-        let code = file
-            .file_stem()
-            .filter(|s| *s == "en")
-            .map_or("de", |_| "en");
+        let code = file.file_stem().filter(|s| *s == "en").map_or("de", |_| "en");
         assert!(agrees_with_the_whole_parse(&file.display().to_string(), code, &text) > 4);
     }
 }
@@ -535,10 +467,7 @@ tab\t= not a message
 under_score-1 = Named
 9digit = not a message
 ending = no newline at the end";
-    for (name, text) in [
-        ("lf", text.to_string()),
-        ("crlf", text.replace('\n', "\r\n")),
-    ] {
+    for (name, text) in [("lf", text.to_string()), ("crlf", text.replace('\n', "\r\n"))] {
         assert!(agrees_with_the_whole_parse(name, "en", &text) > 100);
     }
 }
@@ -573,10 +502,7 @@ fn the_first_number_reads_separators_from_the_strings_it_is_in() {
     std::fs::write(dir.join("reprisekit.ftl"), text).unwrap();
     let mut child = std::process::Command::new(std::env::current_exe().unwrap())
         .args(["--exact", NAME])
-        .envs([
-            ("REPRISE_LOCALE_DIR", root.as_path()),
-            ("LC_ALL", Path::new("de_XX")),
-        ])
+        .envs([("REPRISE_LOCALE_DIR", root.as_path()), ("LC_ALL", Path::new("de_XX"))])
         .env("REPRISE_TEST_LOCALE", "1")
         .spawn()
         .unwrap();

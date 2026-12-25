@@ -48,20 +48,12 @@ impl FluidFx {
         }
         let still = grid(r, (1, 1).into(), ffi::LINEAR, ffi::RGBA16F)?;
         r.with_context(|gl| fluid_gl::zero(gl, fbo, tex(&still)))?;
-        Ok(FluidFx {
-            programs: fluid_shaders::compile(r)?,
-            fbo,
-            still,
-        })
+        Ok(FluidFx { programs: fluid_shaders::compile(r)?, fbo, still })
     }
 
     fn run<T>(&self, r: &mut GlesRenderer, f: impl FnOnce(&Run<'_>) -> T) -> Result<T, GlesError> {
         r.with_context(|gl| {
-            let out = f(&Run {
-                gl,
-                fbo: self.fbo,
-                p: &self.programs,
-            });
+            let out = f(&Run { gl, fbo: self.fbo, p: &self.programs });
             fluid_gl::done(gl, self.fbo);
             out
         })
@@ -188,10 +180,7 @@ impl FluidPool {
             dye: [g(dye, l, rgba)?, g(dye, l, rgba)?],
             display: g(dye, l, rgba)?,
             sparks: None,
-            bloom: [
-                [g(near, l, rgba)?, g(near, l, rgba)?],
-                [g(far, l, rgba)?, g(far, l, rgba)?],
-            ],
+            bloom: [[g(near, l, rgba)?, g(near, l, rgba)?], [g(far, l, rgba)?, g(far, l, rgba)?]],
         });
         self.clear(r, fx)?;
         Ok(true)
@@ -251,10 +240,7 @@ impl FluidPool {
         };
         let iters = self.pressure_iters;
         let [v, d] = &mut self.unfaded;
-        let decay = [
-            fade(v, dt, look.velocity_half_life),
-            fade(d, dt, look.dye_half_life),
-        ];
+        let decay = [fade(v, dt, look.velocity_half_life), fade(d, dt, look.dye_half_life)];
         self.scale = scale as f32;
         self.steps = self.steps.wrapping_add(1);
         let seed = (self.steps % 4096) as f32;
@@ -398,20 +384,10 @@ impl Grids {
         let mut reach = Vec::with_capacity(forces.len());
         for (slot, f) in m.iter_mut().zip(forces) {
             let columns = match *f {
-                Force::Splat {
-                    from,
-                    at,
-                    vel,
-                    radius,
-                    colour,
-                    amount,
-                } => {
+                Force::Splat { from, at, vel, radius, colour, amount } => {
                     let r = radius * look.splat_radius * shorter;
                     let [cr, cg, cb] = colour.map(|c| c * amount);
-                    let (a, b) = (
-                        (from.0 * scale, from.1 * scale),
-                        (at.0 * scale, at.1 * scale),
-                    );
+                    let (a, b) = ((from.0 * scale, from.1 * scale), (at.0 * scale, at.1 * scale));
                     reach.push(Reach::Splat(
                         a.0.min(b.0),
                         a.1.min(b.1),
@@ -428,11 +404,7 @@ impl Grids {
                         [a.0, a.1, 0.0, 0.0],
                     ]
                 }
-                Force::Swirl {
-                    centre,
-                    radius,
-                    spin,
-                } => {
+                Force::Swirl { centre, radius, spin } => {
                     let (c, r) = ((centre.0 * scale, centre.1 * scale), radius * scale);
                     reach.push(Reach::Swirl(c.0 - r, c.1 - r, c.0 + r, c.1 + r));
                     // Its rim turns at spin * r / SIM_DIV cells/s.
@@ -488,13 +460,7 @@ impl Grids {
         let sim = self.sim();
         run.swap(&p.vorticity, &mut self.velocity, &[&curl], &u);
         let size = || ("size", Value::Vec2(sim));
-        run.pass(
-            &p.divergence,
-            &self.velocity[0],
-            &[],
-            &self.divergence,
-            &[size()],
-        );
+        run.pass(&p.divergence, &self.velocity[0], &[], &self.divergence, &[size()]);
         let u = [size(), ("divergence", Value::Int(1))];
         for _ in 0..iters {
             run.swap(&p.jacobi, &mut self.pressure, &[&self.divergence], &u);
@@ -550,11 +516,7 @@ fn size(t: &GlesTexture) -> Value<'static> {
 
 fn tex(t: &GlesTexture) -> Tex {
     let s = t.size();
-    Tex {
-        id: t.tex_id(),
-        w: s.w,
-        h: s.h,
-    }
+    Tex { id: t.tex_id(), w: s.w, h: s.h }
 }
 
 /// A run of passes on the renderer's context, through `fbo`.
@@ -612,17 +574,7 @@ impl Run<'_> {
     ) {
         // `tex` is the other buffer: the target is never bound to a unit while drawn.
         let (to, other) = (tex(&pair[0]), tex(&pair[1]));
-        fluid_gl::draw(
-            self.gl,
-            self.fbo,
-            prog,
-            other,
-            &[],
-            to,
-            uniforms,
-            &[rect],
-            blend,
-        );
+        fluid_gl::draw(self.gl, self.fbo, prog, other, &[], to, uniforms, &[rect], blend);
     }
 }
 
@@ -763,26 +715,14 @@ fn read(r: &mut GlesRenderer, t: &GlesTexture) -> Result<Vec<[f32; 4]>, GlesErro
             );
             let status = gl.CheckFramebufferStatus(ffi::FRAMEBUFFER);
             if status == ffi::FRAMEBUFFER_COMPLETE {
-                gl.ReadPixels(
-                    0,
-                    0,
-                    size.w,
-                    size.h,
-                    ffi::RGBA,
-                    ffi::FLOAT,
-                    out.as_mut_ptr().cast(),
-                );
+                gl.ReadPixels(0, 0, size.w, size.h, ffi::RGBA, ffi::FLOAT, out.as_mut_ptr().cast());
             }
             gl.BindFramebuffer(ffi::FRAMEBUFFER, 0);
             gl.DeleteFramebuffers(1, &fbo);
             status == ffi::FRAMEBUFFER_COMPLETE && gl.GetError() == ffi::NO_ERROR
         }
     })?;
-    if status {
-        Ok(out)
-    } else {
-        Err(GlesError::UnsupportedPixelFormat(FORMAT))
-    }
+    if status { Ok(out) } else { Err(GlesError::UnsupportedPixelFormat(FORMAT)) }
 }
 
 #[derive(Debug)]
@@ -849,11 +789,7 @@ impl RenderElement<GlesRenderer> for FluidElement {
         opaque_regions: &[Rectangle<i32, Physical>],
         _cache: Option<&UserDataMap>,
     ) -> Result<(), GlesError> {
-        let ids = [
-            self.display.tex_id(),
-            self.bloom[0].tex_id(),
-            self.bloom[1].tex_id(),
-        ];
+        let ids = [self.display.tex_id(), self.bloom[0].tex_id(), self.bloom[1].tex_id()];
         frame.with_context(|gl| units(gl, &ids))?;
         let uniforms = [
             Uniform::new("display", 1i32),
@@ -918,16 +854,10 @@ mod tests {
         let mut total = 1.0f64;
         for _ in 0..600 {
             let f = fade(&mut unfaded, dt, half_life);
-            assert!(
-                f == 1.0 || 1.0 - f >= LEAST_FADE,
-                "a fade of {f} rounds away"
-            );
+            assert!(f == 1.0 || 1.0 - f >= LEAST_FADE, "a fade of {f} rounds away");
             total *= f64::from(f);
         }
         let want = 0.5f64.powf(600.0 / 144.0 / 20.0);
-        assert!(
-            (total - want).abs() < 0.002,
-            "{total} after 600 steps, want {want}"
-        );
+        assert!((total - want).abs() < 0.002, "{total} after 600 steps, want {want}");
     }
 }

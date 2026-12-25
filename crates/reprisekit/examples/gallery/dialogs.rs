@@ -15,12 +15,7 @@ use reprisekit::theme::{Color, FontConfig, Theme};
 /// Three outputs, then greyed with output 3 copying 1, plus Identify's badge.
 pub fn render_monitors(with_blue: bool) -> Canvas {
     use reprisekit::controls::arrange::{self, Arrange, BADGE, Tile};
-    let tile = |number, pos, size| Tile {
-        number,
-        name: format!("OUT-{number}"),
-        pos,
-        size,
-    };
+    let tile = |number, pos, size| Tile { number, name: format!("OUT-{number}"), pos, size };
     let tiles = vec![
         tile(1, (0, 0), (1920, 1080)),
         tile(2, (1920, 0), (1280, 1024)),
@@ -47,27 +42,11 @@ pub fn render_monitors(with_blue: bool) -> Canvas {
         face.fill_rect(face.bounds(), theme.colors.button_face);
         let mut a = Arrange::new(tiles.clone(), 1);
         let well = Rect::new(10, 10, ww, wh);
-        arrange::draw(
-            &mut face,
-            &text,
-            &p,
-            &a,
-            &arrange::layout(well, &a),
-            true,
-            px,
-        );
+        arrange::draw(&mut face, &text, &p, &a, &arrange::layout(well, &a), true, px);
         a.enabled = false;
         a.tiles[2].pos = (0, 0);
         let greyed = Rect::new(10, 20 + wh, ww, wh);
-        arrange::draw(
-            &mut face,
-            &text,
-            &p,
-            &a,
-            &arrange::layout(greyed, &a),
-            false,
-            px,
-        );
+        arrange::draw(&mut face, &text, &p, &a, &arrange::layout(greyed, &a), false, px);
         c.blit_canvas(x, 0, &face);
         c.blit_canvas(x + ww + 25, 10, &arrange::draw_badge(theme, &text, &[1, 3]));
     }
@@ -78,10 +57,7 @@ pub fn render_end_session(with_blue: bool) -> Canvas {
     let fields = endsession::Fields {
         goal: endsession::Goal::LogOff,
         rows: vec![
-            endsession::Row {
-                name: "Untitled - Notepad".into(),
-                reason: String::new(),
-            },
+            endsession::Row { name: "Untitled - Notepad".into(), reason: String::new() },
             endsession::Row {
                 name: "Text Editor".into(),
                 reason: "There are unsaved documents".into(),
@@ -105,10 +81,7 @@ pub fn render_end_session(with_blue: bool) -> Canvas {
         Theme::default().fonts.size_px,
         reprisekit::theme::TextUnits::ONE,
     );
-    let mut c = Canvas::new(
-        (themes.len() as i32 * (w + 10) + 10) as u32,
-        (h + 20) as u32,
-    );
+    let mut c = Canvas::new((themes.len() as i32 * (w + 10) + 10) as u32, (h + 20) as u32);
     c.fill_rect(c.bounds(), Color::rgb(58, 110, 165));
     for (i, theme) in themes.iter().enumerate() {
         let text = TextRenderer::load(&theme.fonts);
@@ -169,30 +142,16 @@ pub fn render_install_sheet(with_blue: bool) -> Canvas {
             ..sheet(Stage::Refused)
         },
         reinstall.clone(),
-        Sheet {
-            shield: true,
-            ..reinstall.clone()
-        },
-        Sheet {
-            only_me: Some(true),
-            installed: installsheet::Installed::No,
-            ..reinstall
-        },
+        Sheet { shield: true, ..reinstall.clone() },
+        Sheet { only_me: Some(true), installed: installsheet::Installed::No, ..reinstall },
         Sheet {
             verb: Verb::Install,
             note: "It is in Start under System Tools.".into(),
             run: true,
             ..sheet(Stage::Done)
         },
-        Sheet {
-            open: Some("Foot Server".into()),
-            ..sheet(Stage::Asking { ready: true })
-        },
-        Sheet {
-            settings: Some(true),
-            shield: true,
-            ..sheet(Stage::Asking { ready: true })
-        },
+        Sheet { open: Some("Foot Server".into()), ..sheet(Stage::Asking { ready: true }) },
+        Sheet { settings: Some(true), shield: true, ..sheet(Stage::Asking { ready: true }) },
         Sheet {
             note: "1.92 GB of Flatpak runtimes that no program uses now stay.".into(),
             clean_up: true,
@@ -231,21 +190,10 @@ pub fn render_bin_sheet(with_blue: bool) -> Canvas {
     use reprisekit::controls::binsheet::{BinSheet, Drive, Rule, Settings};
     use reprisekit::controls::propsheet;
     let drives = vec![
-        Drive {
-            key: "home".into(),
-            label: "Local Disk (/home)".into(),
-            size: 21_365_735_424,
-        },
-        Drive {
-            key: "5A1F".into(),
-            label: "STICK".into(),
-            size: 7_999_999_999,
-        },
+        Drive { key: "home".into(), label: "Local Disk (/home)".into(), size: 21_365_735_424 },
+        Drive { key: "5A1F".into(), label: "STICK".into(), size: 7_999_999_999 },
     ];
-    let global = Rule {
-        remove_immediately: false,
-        max_percent: 10,
-    };
+    let global = Rule { remove_immediately: false, max_percent: 10 };
     let settings = Settings {
         confirm: true,
         independent: false,
@@ -253,17 +201,8 @@ pub fn render_bin_sheet(with_blue: bool) -> Canvas {
         drives: Default::default(),
         older_than_days: 0,
     };
-    let mut apart = Settings {
-        independent: true,
-        ..settings.clone()
-    };
-    apart.drives.insert(
-        "5A1F".into(),
-        Rule {
-            remove_immediately: true,
-            ..global
-        },
-    );
+    let mut apart = Settings { independent: true, ..settings.clone() };
+    apart.drives.insert("5A1F".into(), Rule { remove_immediately: true, ..global });
     let mut on_drive = BinSheet::new(apart, drives.clone());
     on_drive.sheet.open_tab(2);
     let sheets = [BinSheet::new(settings, drives), on_drive];
@@ -304,18 +243,15 @@ pub fn render_folder_sheet(with_blue: bool) -> Canvas {
         tips: false,
         cache_thumbnails: false,
     };
-    let sheets: Vec<FolderSheet> = [
-        (Settings::default(), 0),
-        (flipped, 1),
-        (Settings::default(), 2),
-    ]
-    .into_iter()
-    .map(|(settings, tab)| {
-        let mut s = FolderSheet::new(settings);
-        s.sheet.open_tab(tab);
-        s
-    })
-    .collect();
+    let sheets: Vec<FolderSheet> =
+        [(Settings::default(), 0), (flipped, 1), (Settings::default(), 2)]
+            .into_iter()
+            .map(|(settings, tab)| {
+                let mut s = FolderSheet::new(settings);
+                s.sheet.open_tab(tab);
+                s
+            })
+            .collect();
     let mut themes = vec![cued(interfaces::classic())];
     if with_blue {
         themes.push(cued(interfaces::theme_for(Interface::Blue)));
@@ -355,40 +291,17 @@ pub fn render_import_sheet(with_blue: bool) -> Canvas {
             Source {
                 name: "GNOME".into(),
                 lines: vec![
-                    line(
-                        "Wallpaper",
-                        "None",
-                        "/home/sam/Pictures/Fjord.jpg (Stretch)",
-                        false,
-                    ),
+                    line("Wallpaper", "None", "/home/sam/Pictures/Fjord.jpg (Stretch)", false),
                     line("Dark style", "Off", "On", false),
-                    line(
-                        "Keyboard layouts",
-                        "System default",
-                        "us, de (nodeadkeys)",
-                        false,
-                    ),
+                    line("Keyboard layouts", "System default", "us, de (nodeadkeys)", false),
                     line("Touchpad natural scrolling", "Off", "On", false),
                     line("Text size", "100%", "125%", false),
                     line("Quick Launch", "", "Firefox", false),
-                    line(
-                        "Clock",
-                        "the clock follows the formats locale",
-                        "12-hour",
-                        true,
-                    ),
-                    line(
-                        "Input method",
-                        "set up in the input method",
-                        "ibus: anthy",
-                        true,
-                    ),
+                    line("Clock", "the clock follows the formats locale", "12-hour", true),
+                    line("Input method", "set up in the input method", "ibus: anthy", true),
                 ],
             },
-            Source {
-                name: "Plasma".into(),
-                lines: vec![line("Tap to click", "On", "Off", false)],
-            },
+            Source { name: "Plasma".into(), lines: vec![line("Tap to click", "On", "Off", false)] },
         ]
     };
     let mut themes = vec![cued(interfaces::classic())];
@@ -397,10 +310,8 @@ pub fn render_import_sheet(with_blue: bool) -> Canvas {
         themes.push(cued(interfaces::theme_for(Interface::Glass)));
     }
     let (w, h) = importsheet::CLIENT;
-    let mut c = Canvas::new(
-        (2 * (w + 10) + 10) as u32,
-        (themes.len() as i32 * (h + 10) + 10) as u32,
-    );
+    let mut c =
+        Canvas::new((2 * (w + 10) + 10) as u32, (themes.len() as i32 * (h + 10) + 10) as u32);
     c.fill_rect(c.bounds(), Color::rgb(58, 110, 165));
     for (row, theme) in themes.iter().enumerate() {
         let text = TextRenderer::load(&theme.fonts);
@@ -424,10 +335,7 @@ pub fn render_import_sheet(with_blue: bool) -> Canvas {
 pub fn render_location_prompt(with_blue: bool) -> Canvas {
     let mut icon = Canvas::new(32, 32);
     icon.fill_rect(Rect::new(4, 4, 24, 24), Color::rgb(52, 160, 80));
-    let fields = locationprompt::Fields {
-        program: "Maps".into(),
-        icon: Some(icon),
-    };
+    let fields = locationprompt::Fields { program: "Maps".into(), icon: Some(icon) };
     let mut themes = vec![cued(interfaces::classic())];
     if with_blue {
         themes.push(cued(interfaces::theme_for(Interface::Blue)));
@@ -440,10 +348,7 @@ pub fn render_location_prompt(with_blue: bool) -> Canvas {
         Theme::default().fonts.size_px,
         reprisekit::theme::TextUnits::ONE,
     );
-    let mut c = Canvas::new(
-        (themes.len() as i32 * (w + 10) + 10) as u32,
-        (h + 20) as u32,
-    );
+    let mut c = Canvas::new((themes.len() as i32 * (w + 10) + 10) as u32, (h + 20) as u32);
     c.fill_rect(c.bounds(), Color::rgb(58, 110, 165));
     for (i, theme) in themes.iter().enumerate() {
         let text = TextRenderer::load(&theme.fonts);
@@ -461,24 +366,13 @@ pub fn render_location_prompt(with_blue: bool) -> Canvas {
 /// Turn Off Computer, Log Off and the login screen's Turn off, in three schemes.
 pub fn render_power_box() -> Canvas {
     use reprisekit::powerpanel::{First, Leave, Panel, UpdatesBox};
-    let mut turn_off = Panel::turn_off(First::StandBy {
-        live: true,
-        hibernate: true,
-    });
+    let mut turn_off = Panel::turn_off(First::StandBy { live: true, hibernate: true });
     turn_off.restart_into = true;
-    turn_off.updates = Some(UpdatesBox {
-        checked: false,
-        touched: false,
-    });
-    let login = Panel::turn_off(First::StandBy {
-        live: false,
-        hibernate: false,
-    });
+    turn_off.updates = Some(UpdatesBox { checked: false, touched: false });
+    let login = Panel::turn_off(First::StandBy { live: false, hibernate: false });
     let log_off = Panel::log_off(Leave::SwitchUser { live: true });
-    let boxes: Vec<powerbox::Fields> = [turn_off, log_off, login]
-        .iter()
-        .map(powerbox::Fields::of)
-        .collect();
+    let boxes: Vec<powerbox::Fields> =
+        [turn_off, log_off, login].iter().map(powerbox::Fields::of).collect();
     let themes: Vec<Theme> = ["Reprise Standard", "High Contrast Black", "Dracula"]
         .into_iter()
         .map(|name| {
@@ -491,9 +385,8 @@ pub fn render_power_box() -> Canvas {
     let text = TextRenderer::load(&Theme::default().fonts);
     let px = Theme::default().fonts.size_px;
     let u = reprisekit::theme::TextUnits::ONE;
-    let sizes: Vec<(i32, i32)> = (boxes.iter())
-        .map(|f| powerbox::client(f, &text, px, u, 1))
-        .collect();
+    let sizes: Vec<(i32, i32)> =
+        (boxes.iter()).map(|f| powerbox::client(f, &text, px, u, 1)).collect();
     let w = sizes.iter().map(|s| s.0 + 10).sum::<i32>() + 10;
     let h = sizes.iter().map(|s| s.1).max().unwrap_or(0) + 10;
     let mut c = Canvas::new(w as u32, (themes.len() as i32 * h + 10) as u32);
@@ -521,11 +414,7 @@ pub fn render_favorites(with_blue: bool) -> Canvas {
     let rows = [
         row("Projects", "/home/user/Projects", favorites::State::Opens),
         row("Server", "sftp://server/srv/share", favorites::State::Opens),
-        row(
-            "Backup",
-            "/run/media/user/Backup",
-            favorites::State::Missing,
-        ),
+        row("Backup", "/run/media/user/Backup", favorites::State::Missing),
         row("Recent", "recent:///", favorites::State::Unsupported),
     ];
     let organize = favorites::organize(&rows, Some(3));
@@ -537,19 +426,15 @@ pub fn render_favorites(with_blue: bool) -> Canvas {
     }
     let (w, h) = favorites::CLIENT;
     let add_h = namebox::CLIENT.1;
-    let mut c = Canvas::new(
-        (themes.len() as i32 * (w + 10) + 10) as u32,
-        (h + add_h + 30) as u32,
-    );
+    let mut c = Canvas::new((themes.len() as i32 * (w + 10) + 10) as u32, (h + add_h + 30) as u32);
     c.fill_rect(c.bounds(), Color::rgb(58, 110, 165));
     for (i, theme) in themes.iter().enumerate() {
         let text = TextRenderer::load(&theme.fonts);
         let p = theme.paint();
         let x = 10 + i as i32 * (w + 10);
-        for (f, (bw, bh), y) in [
-            (&organize, favorites::CLIENT, 10),
-            (&add, namebox::CLIENT, h + 20),
-        ] {
+        for (f, (bw, bh), y) in
+            [(&organize, favorites::CLIENT, 10), (&add, namebox::CLIENT, h + 20)]
+        {
             let mut box_c = Canvas::new(bw as u32, bh as u32);
             box_c.fill_rect(box_c.bounds(), p.cs.button_face);
             form::draw(&mut box_c, &text, &p, f, true, theme.fonts.size_px);
@@ -569,11 +454,8 @@ pub fn render_form_scroll(with_blue: bool) -> Canvas {
     }
     let built = || {
         let button = |id, x, label: &str| {
-            let control = Control::Button {
-                label: label.into(),
-                enabled: true,
-                default: id == "cancel",
-            };
+            let control =
+                Control::Button { label: label.into(), enabled: true, default: id == "cancel" };
             Item::new(id, Rect::new(x, 228, BUTTON_W, BUTTON_H), control)
         };
         let check = Control::Check {
@@ -583,18 +465,11 @@ pub fn render_form_scroll(with_blue: bool) -> Canvas {
             mixed: None,
         };
         Form::new(vec![
-            Item::label(
-                "note",
-                Rect::new(11, 11, 184, 13),
-                "Choose onl&y one of these.",
-            ),
+            Item::label("note", Rect::new(11, 11, 184, 13), "Choose onl&y one of these."),
             Item::new(
                 "group",
                 Rect::new(9, 32, 186, 160),
-                Control::Group {
-                    title: "Sources".into(),
-                    enabled: false,
-                },
+                Control::Group { title: "Sources".into(), enabled: false },
             ),
             Item::new("check", Rect::new(9, 200, 180, 13), check),
             button("ok", 56, "OK"),
@@ -627,10 +502,7 @@ pub fn render_form_scroll(with_blue: bool) -> Canvas {
             box_c.fill_rect(box_c.bounds(), p.cs.button_face);
             form::draw(&mut box_c, &text, &p, &f, true, theme.fonts.size_px);
             scroll.draw(&mut box_c, &p, &f);
-            let at = (
-                10 + col * (client.0 + 10),
-                10 + row as i32 * (client.1 + 10),
-            );
+            let at = (10 + col * (client.0 + 10), 10 + row as i32 * (client.1 + 10));
             c.blit_canvas(at.0, at.1, &box_c);
         }
     }
@@ -648,11 +520,9 @@ pub fn render_wizard_cut_short(with_blue: bool) -> Canvas {
     }
     let page = |last: bool| {
         let body = INTERIOR_BODY;
-        let items = (["a", "b", "c", "d", "e", "f", "g", "h"]
-            .into_iter()
-            .zip(0..))
-        .map(|(id, i)| Item::check(id, body.x, body.y + 28 * i, "&Share this printer"))
-        .collect();
+        let items = (["a", "b", "c", "d", "e", "f", "g", "h"].into_iter().zip(0..))
+            .map(|(id, i)| Item::check(id, body.x, body.y + 28 * i, "&Share this printer"))
+            .collect();
         let header = match last {
             true => Header {
                 title: "Completing the Add Printer Wizard".into(),
@@ -684,10 +554,7 @@ pub fn render_wizard_cut_short(with_blue: bool) -> Canvas {
             w.fit.fit(&mut w.form, client, &text, t.fonts.size_px);
             let mut box_c = Canvas::new(client.0 as u32, client.1 as u32);
             wizard::draw(&mut box_c, &text, &p, &w, true, t.fonts.size_px);
-            let at = (
-                10 + col as i32 * (client.0 + 10),
-                10 + row as i32 * (client.1 + 10),
-            );
+            let at = (10 + col as i32 * (client.0 + 10), 10 + row as i32 * (client.1 + 10));
             c.blit_canvas(at.0, at.1, &box_c);
         }
     }
@@ -717,48 +584,13 @@ pub fn render_copy_progress(with_blue: bool, scale: i32) -> Canvas {
         },
     ));
     let mut boxes: Vec<(Theme, Kind, Phase, bool)> = vec![
-        (
-            cued(interfaces::classic()),
-            Kind::Move,
-            Phase::Preparing,
-            true,
-        ),
-        (
-            cued(interfaces::classic()),
-            Kind::Move,
-            Phase::Copying,
-            true,
-        ),
-        (
-            cued(interfaces::classic()),
-            Kind::Move,
-            Phase::Finishing,
-            true,
-        ),
-        (
-            cued(interfaces::classic()),
-            Kind::Move,
-            Phase::Waiting,
-            true,
-        ),
-        (
-            cued(interfaces::classic()),
-            Kind::Delete,
-            Phase::Copying,
-            true,
-        ),
-        (
-            cued(interfaces::classic()),
-            Kind::Empty,
-            Phase::Copying,
-            true,
-        ),
-        (
-            cued(interfaces::classic()),
-            Kind::Restore,
-            Phase::Copying,
-            true,
-        ),
+        (cued(interfaces::classic()), Kind::Move, Phase::Preparing, true),
+        (cued(interfaces::classic()), Kind::Move, Phase::Copying, true),
+        (cued(interfaces::classic()), Kind::Move, Phase::Finishing, true),
+        (cued(interfaces::classic()), Kind::Move, Phase::Waiting, true),
+        (cued(interfaces::classic()), Kind::Delete, Phase::Copying, true),
+        (cued(interfaces::classic()), Kind::Empty, Phase::Copying, true),
+        (cued(interfaces::classic()), Kind::Restore, Phase::Copying, true),
     ];
     if with_blue {
         for v in [
@@ -766,12 +598,7 @@ pub fn render_copy_progress(with_blue: bool, scale: i32) -> Canvas {
             reprisekit::blue::Variant::Olive,
             reprisekit::blue::Variant::Silver,
         ] {
-            boxes.push((
-                cued(interfaces::blue_theme(v)),
-                Kind::Move,
-                Phase::Copying,
-                true,
-            ));
+            boxes.push((cued(interfaces::blue_theme(v)), Kind::Move, Phase::Copying, true));
         }
         let blue = cued(interfaces::blue_theme(reprisekit::blue::Variant::Blue));
         for kind in [Kind::Delete, Kind::Empty, Kind::Restore] {
@@ -811,11 +638,8 @@ pub fn render_copy_progress(with_blue: bool, scale: i32) -> Canvas {
     let cell_w = drawn.iter().map(|c| c.width as i32).max().unwrap_or(0) + 10;
     let cell_h = drawn.iter().map(|c| c.height as i32).max().unwrap_or(0) + 10;
     let rows = drawn.len().div_ceil(cols) as i32;
-    let mut c = Canvas::with_scale(
-        (cols as i32 * cell_w + 10) as u32,
-        (rows * cell_h + 10) as u32,
-        scale,
-    );
+    let mut c =
+        Canvas::with_scale((cols as i32 * cell_w + 10) as u32, (rows * cell_h + 10) as u32, scale);
     c.fill_rect(c.bounds(), Color::rgb(58, 110, 165));
     for (i, b) in drawn.iter().enumerate() {
         let (col, row) = ((i % cols) as i32, (i / cols) as i32);
@@ -866,17 +690,8 @@ pub fn render_windowed_dialog(scale: i32) -> Canvas {
     use reprisekit::blue::Variant;
     use reprisekit::glass::{Frame, Mode, Settings};
     let glass = |mode, frame| {
-        let s = Settings {
-            mode,
-            frame,
-            ..Settings::default()
-        };
-        cued(interfaces::theme_with(
-            Interface::Glass,
-            Variant::default(),
-            false,
-            &s,
-        ))
+        let s = Settings { mode, frame, ..Settings::default() };
+        cued(interfaces::theme_with(Interface::Glass, Variant::default(), false, &s))
     };
     let looks = [
         cued(interfaces::classic()),
@@ -888,12 +703,7 @@ pub fn render_windowed_dialog(scale: i32) -> Canvas {
         glass(Mode::Light, Frame::Square),
     ];
     let min = Some(CaptionButton::Minimize);
-    let states = [
-        (true, None, None),
-        (true, min, None),
-        (true, None, min),
-        (false, None, None),
-    ];
+    let states = [(true, None, None), (true, min, None), (true, None, min), (false, None, None)];
     let (cw, ch) = (200, 40);
     let totals = looks
         .iter()
@@ -977,22 +787,10 @@ pub fn render_about_system(with_blue: bool, pct: u32) -> Canvas {
     let system = aboutbox::System {
         logo: Some(logo),
         groups: vec![
-            g(
-                "Reprise:",
-                &["Version 0.1.0 (build a1b2c3d)", "Classic interface"],
-            ),
-            g(
-                "Operating system:",
-                &["Arch Linux", "Linux 6.9.0-1-generic (x86_64)"],
-            ),
+            g("Reprise:", &["Version 0.1.0 (build a1b2c3d)", "Classic interface"]),
+            g("Operating system:", &["Arch Linux", "Linux 6.9.0-1-generic (x86_64)"]),
             g("Computer:", &["den", "QEMU Standard PC (Q35 + ICH9, 2009)"]),
-            g(
-                "Processor:",
-                &[
-                    "Example CPU @ 2.00GHz",
-                    "4 cores, 8 threads, up to 3.40 GHz",
-                ],
-            ),
+            g("Processor:", &["Example CPU @ 2.00GHz", "4 cores, 8 threads, up to 3.40 GHz"]),
             g("Graphics:", &["Red Hat Virtio 1.0 GPU"]),
             g("Memory:", &["16,777,216 KB", "9,542,041 KB available"]),
             g("Disk (/):", &["500.0 GB (120.0 GB free)"]),
@@ -1006,10 +804,7 @@ pub fn render_about_system(with_blue: bool, pct: u32) -> Canvas {
         themes.push(cued(interfaces::theme_for(Interface::Glass)).with_text_size(pct));
     }
     let (w, h) = themes[0].text.size(aboutbox::system_size(&system));
-    let mut c = Canvas::new(
-        (themes.len() as i32 * (w + 10) + 10) as u32,
-        (h + 20) as u32,
-    );
+    let mut c = Canvas::new((themes.len() as i32 * (w + 10) + 10) as u32, (h + 20) as u32);
     c.fill_rect(c.bounds(), Color::rgb(58, 110, 165));
     for (i, theme) in themes.iter().enumerate() {
         let text = TextRenderer::load(&theme.fonts);
@@ -1029,10 +824,7 @@ pub fn render_file_dialog() -> Canvas {
 }
 
 pub fn render_file_dialog_blue_dark() -> Canvas {
-    render_file_dialog_in(&cued(interfaces::blue_theme_in(
-        reprisekit::blue::Variant::Blue,
-        true,
-    )))
+    render_file_dialog_in(&cued(interfaces::blue_theme_in(reprisekit::blue::Variant::Blue, true)))
 }
 
 fn render_file_dialog_in(theme: &Theme) -> Canvas {
@@ -1052,24 +844,14 @@ fn render_file_dialog_in(theme: &Theme) -> Canvas {
         name: name.into(),
         is_dir,
         size,
-        kind: if is_dir {
-            "File Folder"
-        } else {
-            "Text Document"
-        }
-        .into(),
+        kind: if is_dir { "File Folder" } else { "Text Document" }.into(),
         modified: "9/12/2026 10:13 AM".into(),
         ..Default::default()
     };
     d.set_listing(filedlg::Folder {
         id: 1,
         parent: None,
-        crumbs: vec![filedlg::Crumb {
-            id: 1,
-            label: "Documents".into(),
-            depth: 0,
-            icon: None,
-        }],
+        crumbs: vec![filedlg::Crumb { id: 1, label: "Documents".into(), depth: 0, icon: None }],
         entries: vec![
             entry(2, "Letters", true, 0),
             entry(3, "notes.txt", false, 1_024),
@@ -1099,19 +881,12 @@ fn render_file_dialog_in(theme: &Theme) -> Canvas {
 /// Under Glass's `style`, light then dark, the dark one with Organize open.
 pub fn render_file_dialog_glass(style: reprisekit::glass::Style, scale: i32) -> Canvas {
     let text = TextRenderer::load(&FontConfig::default());
-    let modes = [
-        reprisekit::glass::Mode::Light,
-        reprisekit::glass::Mode::Dark,
-    ];
+    let modes = [reprisekit::glass::Mode::Light, reprisekit::glass::Mode::Dark];
     let (w, h) = filedlg::SHELL_CLIENT;
     let mut c = Canvas::with_scale((2 * w + 30) as u32, (h + 20) as u32, scale);
     c.fill_rect(c.bounds(), Color::rgb(0x23, 0x60, 0x9C));
     for (i, mode) in modes.into_iter().enumerate() {
-        let g = reprisekit::glass::Settings {
-            mode,
-            style,
-            ..Default::default()
-        };
+        let g = reprisekit::glass::Settings { mode, style, ..Default::default() };
         let theme = interfaces::theme_with(Interface::Glass, Default::default(), false, &g);
         let place = |label: &str, pinned| reprisekit::controls::placesbar::Place {
             label: label.into(),
@@ -1137,25 +912,13 @@ pub fn render_file_dialog_glass(style: reprisekit::glass::Style, scale: i32) -> 
             ],
         );
         d.set_place_folders(vec![Some(7), Some(8), Some(9), Some(1), Some(10), Some(11)]);
-        d.set_drives(
-            Some(4),
-            vec![filedlg::NavDrive {
-                label: "Data".into(),
-                icon: None,
-                id: 12,
-            }],
-        );
+        d.set_drives(Some(4), vec![filedlg::NavDrive { label: "Data".into(), icon: None, id: 12 }]);
         let entry = |id: u64, name: &str, is_dir: bool, size: u64| shellview::Entry {
             id,
             name: name.into(),
             is_dir,
             size,
-            kind: if is_dir {
-                "File Folder"
-            } else {
-                "Text Document"
-            }
-            .into(),
+            kind: if is_dir { "File Folder" } else { "Text Document" }.into(),
             modified: "9/12/2026 10:13 AM".into(),
             ..Default::default()
         };
@@ -1179,10 +942,7 @@ pub fn render_file_dialog_glass(style: reprisekit::glass::Style, scale: i32) -> 
         });
         d.set_place_text("/home/user/Documents");
         d.follow_look(&theme.paint());
-        d.restore(filedlg::Remembered {
-            mode: shellview::Mode::Details,
-            ..Default::default()
-        });
+        d.restore(filedlg::Remembered { mode: shellview::Mode::Details, ..Default::default() });
         let r = Rect::new(0, 0, w, h);
         let mut dc = Canvas::with_scale(w as u32, h as u32, scale);
         d.draw(&mut dc, &text, &theme.paint(), r, theme.fonts.size_px);
@@ -1212,30 +972,18 @@ pub fn render_font_dialog(with_blue: bool, scale: i32) -> Canvas {
         themes.push(cued(interfaces::theme_for(Interface::Blue)));
         themes.push(cued(interfaces::theme_for(Interface::Glass)));
     }
-    let families = [
-        "Arial",
-        "DejaVu Sans",
-        "DejaVu Sans Mono",
-        "Lucida Console",
-        "Tahoma",
-    ]
-    .map(String::from)
-    .to_vec();
-    let pick = fontdlg::Pick {
-        family: "Tahoma".into(),
-        style: fontdlg::Style::Bold,
-        size: 14,
-    };
+    let families = ["Arial", "DejaVu Sans", "DejaVu Sans Mono", "Lucida Console", "Tahoma"]
+        .map(String::from)
+        .to_vec();
+    let pick = fontdlg::Pick { family: "Tahoma".into(), style: fontdlg::Style::Bold, size: 14 };
     let sample = TextRenderer::load(&FontConfig {
         family: vec![pick.family.clone()],
         antialias: true,
         ..FontConfig::default()
     });
     let (w, h) = (fontdlg::CLIENT.0 * scale, fontdlg::CLIENT.1 * scale);
-    let mut c = Canvas::new(
-        (themes.len() as i32 * (w + 10) + 10) as u32,
-        (3 * (h + 10) + 10) as u32,
-    );
+    let mut c =
+        Canvas::new((themes.len() as i32 * (w + 10) + 10) as u32, (3 * (h + 10) + 10) as u32);
     c.fill_rect(c.bounds(), Color::rgb(58, 110, 165));
     for (i, theme) in themes.iter().enumerate() {
         let theme = theme.scaled(scale);
@@ -1305,10 +1053,7 @@ pub fn render_print_dialogs(with_blue: bool, scale: i32) -> Canvas {
     let (pw, ph) = (printdlg::CLIENT.0 * scale, printdlg::CLIENT.1 * scale);
     let (fw, fh) = (printprefs::CLIENT.0 * scale, printprefs::CLIENT.1 * scale);
     let col = sw.max(pw).max(fw) + 10;
-    let mut c = Canvas::new(
-        (themes.len() as i32 * col + 10) as u32,
-        (sh + ph + fh + 40) as u32,
-    );
+    let mut c = Canvas::new((themes.len() as i32 * col + 10) as u32, (sh + ph + fh + 40) as u32);
     c.fill_rect(c.bounds(), Color::rgb(58, 110, 165));
     for (i, theme) in themes.iter().enumerate() {
         let theme = theme.scaled(scale);
@@ -1348,11 +1093,7 @@ pub fn render_print_preview(with_blue: bool, scale: i32) -> Canvas {
     let a4 = (21000, 29700);
     let (w, h) = printpreview::CLIENT;
     let col = w + 10;
-    let mut c = Canvas::with_scale(
-        (themes.len() as i32 * col + 10) as u32,
-        (h + 20) as u32,
-        scale,
-    );
+    let mut c = Canvas::with_scale((themes.len() as i32 * col + 10) as u32, (h + 20) as u32, scale);
     c.fill_rect(c.bounds(), Color::rgb(58, 110, 165));
     let mut page = Canvas::new(2480, 3508);
     page.fill_rect(page.bounds(), Color::rgb(255, 255, 255));
@@ -1411,10 +1152,8 @@ pub fn render_column_pick(with_blue: bool) -> Canvas {
     }
     let (w, h) = columnpick::client(true);
     let plain_h = columnpick::client(false).1;
-    let mut c = Canvas::new(
-        (themes.len() as i32 * (w + 10) + 10) as u32,
-        (h + plain_h + 30) as u32,
-    );
+    let mut c =
+        Canvas::new((themes.len() as i32 * (w + 10) + 10) as u32, (h + plain_h + 30) as u32);
     c.fill_rect(c.bounds(), Color::rgb(58, 110, 165));
     for (i, theme) in themes.iter().enumerate() {
         let text = TextRenderer::load(&theme.fonts);

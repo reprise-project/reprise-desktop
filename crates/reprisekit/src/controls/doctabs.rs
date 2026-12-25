@@ -15,10 +15,7 @@ impl<T> Default for Tabs<T> {
 
 impl<T> Tabs<T> {
     pub fn new() -> Tabs<T> {
-        Tabs {
-            list: Vec::new(),
-            strip: TabStrip::document(Vec::new(), 0),
-        }
+        Tabs { list: Vec::new(), strip: TabStrip::document(Vec::new(), 0) }
     }
 
     pub fn open(&mut self, t: T, label: String) {
@@ -157,11 +154,7 @@ mod tests {
         assert_eq!(order(&t), ["a", "c"]);
         assert_eq!(t.current(), Some(&"c"), "the right neighbour opens");
         t.close(1);
-        assert_eq!(
-            t.current(),
-            Some(&"a"),
-            "the last tab's left neighbour opens"
-        );
+        assert_eq!(t.current(), Some(&"a"), "the last tab's left neighbour opens");
     }
 
     #[test]
@@ -192,15 +185,8 @@ mod tests {
         let area = Rect::new(0, 0, 600, tabstrip::doc_height(TextUnits::ONE));
         let l = tabstrip::doc_layout(&text, 11, &t.strip, area, TextUnits::ONE);
         let r = l.tabs[0];
-        t.strip.dragging = Some(Drag {
-            tab: 0,
-            grab: 5,
-            x: r.x + 5,
-        });
-        assert!(
-            t.drag_to(&l, l.tabs[1].x + 15),
-            "its middle passes the next tab's"
-        );
+        t.strip.dragging = Some(Drag { tab: 0, grab: 5, x: r.x + 5 });
+        assert!(t.drag_to(&l, l.tabs[1].x + 15), "its middle passes the next tab's");
         assert_eq!(order(&t), ["b", "a", "c"]);
         assert_eq!(t.current(), Some(&"a"));
     }

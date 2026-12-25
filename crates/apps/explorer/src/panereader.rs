@@ -109,10 +109,7 @@ impl Parts {
     /// A test reading a small file has no deadline a loaded run could make it miss.
     #[cfg(test)]
     pub(crate) fn unhurried() -> Parts {
-        Parts {
-            guard: Arc::new(|_, call| call()),
-            ..Parts::installed()
-        }
+        Parts { guard: Arc::new(|_, call| call()), ..Parts::installed() }
     }
 }
 
@@ -127,8 +124,7 @@ impl Marks {
 
     /// A mark past [`MARK_FOR`] is dropped.
     pub(crate) fn holds(&mut self, dir: &Path, now: Instant) -> bool {
-        self.0
-            .retain(|_, at| now.saturating_duration_since(*at) < MARK_FOR);
+        self.0.retain(|_, at| now.saturating_duration_since(*at) < MARK_FOR);
         self.0.contains_key(dir)
     }
 }
@@ -151,22 +147,20 @@ impl Reader {
     pub(crate) fn spawn(parts: Parts, wake: Waker) -> Reader {
         let (ask, asked) = channel::<Request>();
         let (tell, answers) = channel();
-        let started = std::thread::Builder::new()
-            .name("preview-pane".into())
-            .spawn(move || {
-                sweep_scratch();
-                let mut marks = Marks::default();
-                for req in asked {
-                    let read = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                        read(&parts, &mut marks, &req)
-                    }));
-                    let loaded = read.unwrap_or(Loaded::Nothing);
-                    if tell.send((req.key, loaded)).is_err() {
-                        break;
-                    }
-                    wake.wake();
+        let started = std::thread::Builder::new().name("preview-pane".into()).spawn(move || {
+            sweep_scratch();
+            let mut marks = Marks::default();
+            for req in asked {
+                let read = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    read(&parts, &mut marks, &req)
+                }));
+                let loaded = read.unwrap_or(Loaded::Nothing);
+                if tell.send((req.key, loaded)).is_err() {
+                    break;
                 }
-            });
+                wake.wake();
+            }
+        });
         if let Err(e) = started {
             log::warn!("preview pane reader: {e}");
         }
@@ -304,11 +298,8 @@ impl Scratch {
             name = format!("{name}.{ext}");
         }
         let at = scratch_dir().join(name);
-        let mut f = std::fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .mode(0o600)
-            .open(&at)?;
+        let mut f =
+            std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&at)?;
         let copy = Scratch(at);
         f.write_all(bytes)?;
         Ok(copy)

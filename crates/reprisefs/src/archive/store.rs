@@ -74,9 +74,7 @@ fn cache_base() -> Option<PathBuf> {
 
 pub(super) fn memory_base() -> Option<PathBuf> {
     let runtime = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from)?;
-    runtime
-        .is_absolute()
-        .then(|| runtime.join("reprise-archives"))
+    runtime.is_absolute().then(|| runtime.join("reprise-archives"))
 }
 
 /// The folders scratch folders are in.
@@ -175,11 +173,7 @@ pub(super) fn at_each_unmount(mut sweep: impl FnMut() -> bool) -> io::Result<()>
     let mut again = AGAIN_MS.0;
     loop {
         let wait = if sweep() { again } else { -1 };
-        let mut polled = libc::pollfd {
-            fd: table.as_raw_fd(),
-            events: libc::POLLPRI,
-            revents: 0,
-        };
+        let mut polled = libc::pollfd { fd: table.as_raw_fd(), events: libc::POLLPRI, revents: 0 };
         // SAFETY: `polled` is one writable pollfd whose descriptor `table` keeps open.
         match unsafe { libc::poll(&mut polled, 1, wait) } {
             0 => again = again.saturating_mul(2).min(AGAIN_MS.1),
@@ -456,13 +450,7 @@ mod tests {
             let then = std::time::SystemTime::now() - std::time::Duration::from_secs(mins * 60);
             File::open(dir).unwrap().set_modified(then).unwrap();
         };
-        for (dir, mins) in [
-            (&older, 50),
-            (&old, 40),
-            (&open, 60),
-            (&held, 60),
-            (&read, 70),
-        ] {
+        for (dir, mins) in [(&older, 50), (&old, 40), (&open, 60), (&held, 60), (&read, 70)] {
             age(dir, mins);
         }
         let _reads = File::open(open.join("a.txt")).unwrap();
@@ -505,10 +493,7 @@ mod tests {
             crate::archive::write_entries((&zip, None), &into, &files, |_| 0o600, &m, |_| {})
         };
         let why = copy(3).unwrap_err();
-        assert!(
-            why.contains("held in memory") && why.contains("Copy To Folder"),
-            "{why}"
-        );
+        assert!(why.contains("held in memory") && why.contains("Copy To Folder"), "{why}");
         assert!(!to.exists());
         copy(4).unwrap();
         TMPFS.set(None);

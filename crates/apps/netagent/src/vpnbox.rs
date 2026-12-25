@@ -25,12 +25,9 @@ const VALUE_MAX: usize = 1024;
 const LABEL_H: i32 = LINE_H + 2;
 const ROW_PITCH: i32 = LABEL_H + FIELD_H + 8;
 
-const FIELDS: [&str; ROWS_MAX] = [
-    "row0", "row1", "row2", "row3", "row4", "row5", "row6", "row7",
-];
-const LABELS: [&str; ROWS_MAX] = [
-    "row0_l", "row1_l", "row2_l", "row3_l", "row4_l", "row5_l", "row6_l", "row7_l",
-];
+const FIELDS: [&str; ROWS_MAX] = ["row0", "row1", "row2", "row3", "row4", "row5", "row6", "row7"];
+const LABELS: [&str; ROWS_MAX] =
+    ["row0_l", "row1_l", "row2_l", "row3_l", "row4_l", "row5_l", "row6_l", "row7_l"];
 
 pub fn title(asked: &Asked, network: &str) -> String {
     match asked.title.trim() {
@@ -104,11 +101,7 @@ impl VpnBox {
         ];
         for (i, row) in asked.rows.iter().take(rows).enumerate() {
             let y = rows_y + i as i32 * ROW_PITCH;
-            let mut edit = if row.secret {
-                TextEdit::secret()
-            } else {
-                TextEdit::new("", false)
-            };
+            let mut edit = if row.secret { TextEdit::secret() } else { TextEdit::new("", false) };
             edit.set_limit(Limit::Bytes(VALUE_MAX));
             edit.paste(&row.value, &[]);
             items.push(Item::label(
@@ -119,11 +112,7 @@ impl VpnBox {
             items.push(Item::new(
                 FIELDS[i],
                 Rect::new(TEXT_X, y + LABEL_H, INTRO_W, FIELD_H),
-                Control::Edit {
-                    edit,
-                    first: Cell::new(0),
-                    enabled: true,
-                },
+                Control::Edit { edit, first: Cell::new(0), enabled: true },
             ));
         }
         let fields_end = rows_y + rows as i32 * ROW_PITCH - 8;
@@ -195,9 +184,8 @@ impl VpnBox {
                 if !self.valid() {
                     return Outcome::None;
                 }
-                let values = (0..self.rows)
-                    .map(|i| Zeroizing::new(self.value(i).to_owned()))
-                    .collect();
+                let values =
+                    (0..self.rows).map(|i| Zeroizing::new(self.value(i).to_owned())).collect();
                 self.wipe();
                 Outcome::Connect(values)
             }
@@ -227,11 +215,7 @@ impl VpnBox {
         // One line: the note that keys came too early stands in for Caps Lock's until it goes.
         let status = match (self.retyped, self.caps_lock) {
             (true, _) => {
-                let what = if self.secrets().count() == 1 {
-                    "password"
-                } else {
-                    "passwords"
-                };
+                let what = if self.secrets().count() == 1 { "password" } else { "passwords" };
                 Some(tr!("netagent-retype", what = what))
             }
             (false, caps) => caps.then(|| tr!("netagent-caps")),
@@ -242,12 +226,12 @@ impl VpnBox {
 
     /// The masked fields.
     fn secrets(&mut self) -> impl Iterator<Item = &mut TextEdit> {
-        (self.form.items.iter_mut())
-            .filter(|it| FIELDS[..self.rows].contains(&it.id))
-            .filter_map(|it| match &mut it.control {
+        (self.form.items.iter_mut()).filter(|it| FIELDS[..self.rows].contains(&it.id)).filter_map(
+            |it| match &mut it.control {
                 Control::Edit { edit, .. } if edit.is_secret() => Some(edit),
                 _ => None,
-            })
+            },
+        )
     }
 
     /// After keys the box dropped ([`Form::take_retype`]): the rest, drawn as typed, stays for the
@@ -285,12 +269,7 @@ mod tests {
     const INTRO_COLS: usize = 52;
 
     fn row(key: &str, label: &str, value: &str, secret: bool) -> Row {
-        Row {
-            key: key.into(),
-            label: label.into(),
-            value: Zeroizing::new(value.into()),
-            secret,
-        }
+        Row { key: key.into(), label: label.into(), value: Zeroizing::new(value.into()), secret }
     }
 
     fn asked(rows: Vec<Row>) -> Asked {
@@ -362,11 +341,7 @@ mod tests {
             "The password for the VPN connection 'Office' was not accepted. Type it again.";
         assert_eq!(intro(&bare, "Office", true), refused);
         let again = intro(&a, "Office", true);
-        assert_eq!(
-            again.lines().next(),
-            Some(refused),
-            "above the plugin's text"
-        );
+        assert_eq!(again.lines().next(), Some(refused), "above the plugin's text");
         assert!(again.contains("You need to authenticate"));
     }
 
@@ -386,11 +361,7 @@ mod tests {
             &b.form.item("row1").unwrap().control,
             Control::Edit { edit, .. } if !edit.is_secret()
         ));
-        assert_eq!(
-            b.form.focus(),
-            b.form.index_of("row0"),
-            "the first empty field"
-        );
+        assert_eq!(b.form.focus(), b.form.index_of("row0"), "the first empty field");
         assert!(b.form.item("row2").is_none());
     }
 
@@ -400,10 +371,7 @@ mod tests {
         let Control::Label { text, .. } = &b.form.item("row0_l").unwrap().control else {
             panic!("a label");
         };
-        assert_eq!(
-            reprisekit::text::split_mnemonic(text),
-            ("PIN & token".into(), None)
-        );
+        assert_eq!(reprisekit::text::split_mnemonic(text), ("PIN & token".into(), None));
     }
 
     #[test]
@@ -450,11 +418,7 @@ mod tests {
 
     #[test]
     fn the_rows_stack_inside_the_client() {
-        let a = asked(
-            (0..ROWS_MAX)
-                .map(|i| row(&format!("s{i}"), "Secret", "", true))
-                .collect(),
-        );
+        let a = asked((0..ROWS_MAX).map(|i| row(&format!("s{i}"), "Secret", "", true)).collect());
         let b = vpn_box(&a);
         let (w, h) = b.size;
         let intro = rect(&b, "intro");
@@ -466,10 +430,7 @@ mod tests {
             assert_eq!(f.right(), w - MARGIN);
             last = f.bottom();
         }
-        assert!(
-            rect(&b, FIELDS[0]).y >= ICON.bottom(),
-            "the field clears the icon"
-        );
+        assert!(rect(&b, FIELDS[0]).y >= ICON.bottom(), "the field clears the icon");
         let show = rect(&b, "show");
         assert!(show.y > last);
         assert!(rect(&b, "status").y > show.bottom());
@@ -490,18 +451,12 @@ mod tests {
             let lines = intro_lines(text, &a, "Office", false, w, px);
             let mut b = VpnBox::new(title(&a, "Office"), &lines, None, &a);
             b.set_caps_lock(true);
-            let long = Asked {
-                description: "The server says: ".repeat(200),
-                ..a.clone()
-            };
+            let long = Asked { description: "The server says: ".repeat(200), ..a.clone() };
             let cut = intro_lines(text, &long, "Office", false, w, px);
             assert_eq!(cut.len(), INTRO_LINES);
             assert!(cut[INTRO_LINES - 1].ends_with("..."), "{cut:?}");
             let long = VpnBox::new(title(&long, "Office"), &cut, None, &long);
-            vec![
-                ("vpn".to_owned(), b.form.clone()),
-                ("long".to_owned(), long.form.clone()),
-            ]
+            vec![("vpn".to_owned(), b.form.clone()), ("long".to_owned(), long.form.clone())]
         });
         assert!(over.is_empty(), "{}", over.join("\n"));
     }
@@ -512,10 +467,7 @@ mod tests {
             row("password", "Password", "", true),
             row("cert-pass", "Certificate password", "", true),
         ]);
-        let bare = Asked {
-            rows: vec![row("password", "Password", "", true)],
-            ..Asked::default()
-        };
+        let bare = Asked { rows: vec![row("password", "Password", "", true)], ..Asked::default() };
         let states: [(&str, &Asked, &str, bool, bool); 6] = [
             ("empty", &one, "", false, false),
             ("typed", &one, "hunter22", false, false),
@@ -531,10 +483,7 @@ mod tests {
                 ("Blue", Interface::Blue),
                 ("Glass", Interface::Glass),
             ] {
-                let theme = Theme {
-                    access_keys: true,
-                    ..reprisekit::interfaces::theme_for(i)
-                };
+                let theme = Theme { access_keys: true, ..reprisekit::interfaces::theme_for(i) };
                 let text = TextRenderer::load(&theme.fonts);
                 let px = theme.fonts.size_px;
                 let lines = intro_lines(&text, a, "Office", false, INTRO_W, px);
@@ -562,9 +511,8 @@ mod tests {
     #[test]
     fn the_box_pins_its_pixels_in_every_look() {
         reprisekit::pins::fonts();
-        let got: Vec<(String, u64)> = (drawn().iter())
-            .map(|(k, c)| (k.clone(), reprisekit::pins::fnv(c)))
-            .collect();
+        let got: Vec<(String, u64)> =
+            (drawn().iter()).map(|(k, c)| (k.clone(), reprisekit::pins::fnv(c))).collect();
         let file = reprisekit::crate_dir!().join("tests/pins/vpn.txt");
         reprisekit::pins::check_file(&file, &got);
     }

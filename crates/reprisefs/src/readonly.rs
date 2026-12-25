@@ -70,9 +70,7 @@ pub(crate) fn change_mode(held: &File, at: &Path, mode: u32, drop: u32) -> io::R
 /// The write bits besides the owner's that clearing Read-only gives the item at `path` back.
 pub(crate) fn gives_back(path: &Path) -> u32 {
     use std::os::unix::fs::OpenOptionsExt;
-    let held = (std::fs::OpenOptions::new().read(true))
-        .custom_flags(libc::O_PATH)
-        .open(path);
+    let held = (std::fs::OpenOptions::new().read(true)).custom_flags(libc::O_PATH).open(path);
     let Ok((held, now)) = held.and_then(|h| h.metadata().map(|m| (h, m))) else {
         return 0;
     };
@@ -125,11 +123,7 @@ fn acl_beside_mode(at: &Path) -> io::Result<Vec<u8>> {
         read => read?,
     };
     let entries = acl.as_deref().and_then(|a| a.get(4..)).unwrap_or_default();
-    Ok((entries.chunks(8))
-        .filter(|e| !IN_MODE.contains(&e[0]))
-        .flatten()
-        .copied()
-        .collect())
+    Ok((entries.chunks(8)).filter(|e| !IN_MODE.contains(&e[0])).flatten().copied().collect())
 }
 
 #[cfg(test)]
@@ -200,9 +194,8 @@ mod tests {
         let Some(t) = noting() else { return };
         std::fs::create_dir(t.path().join("sub")).unwrap();
         let modes = [0o666, 0o664, 0o646, 0o644, 0o600, 0o777];
-        let files: Vec<_> = (modes.iter())
-            .map(|m| file(&t.path().join("sub"), &format!("{m:o}"), *m))
-            .collect();
+        let files: Vec<_> =
+            (modes.iter()).map(|m| file(&t.path().join("sub"), &format!("{m:o}"), *m)).collect();
         chmod(&t.path().join("sub"), 0o775);
         crate::props::set_read_only_tree(&t.path().join("sub"), true).unwrap();
         for (f, m) in files.iter().zip(modes) {
@@ -281,11 +274,7 @@ mod tests {
         chmod(&shared, 0o644);
         set_read_only(&shared, true).unwrap();
         set_read_only(&shared, false).unwrap();
-        assert_eq!(
-            mode(&shared),
-            0o644,
-            "it takes away what the first time noted"
-        );
+        assert_eq!(mode(&shared), 0o644, "it takes away what the first time noted");
     }
 
     #[test]

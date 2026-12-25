@@ -73,13 +73,7 @@ pub fn fonts_and_icons(
     smooth_w: i32,
 ) -> Form {
     let gw = a.gw();
-    let mut items = vec![group(
-        a,
-        "fonts_group",
-        44,
-        112,
-        &tr!("pages-appearance-fonts"),
-    )];
+    let mut items = vec![group(a, "fonts_group", 44, 112, &tr!("pages-appearance-fonts"))];
     items.extend(font_field(
         ("family_label", "font_family"),
         (GX, 60),
@@ -91,13 +85,7 @@ pub fn fonts_and_icons(
             tr!("pages-appearance-browse-family-name"),
         ),
     ));
-    items.push(Item::label_at(
-        "size_label",
-        GX,
-        98,
-        SIZE_W,
-        &tr!("pages-appearance-size"),
-    ));
+    items.push(Item::label_at("size_label", GX, 98, SIZE_W, &tr!("pages-appearance-size")));
     items.push(updown(
         "font_size_px",
         GX,
@@ -123,13 +111,7 @@ pub fn fonts_and_icons(
             tr!("pages-appearance-browse-shell-dlg-name"),
         ),
     ));
-    items.push(Item::link_at(
-        crate::displaypage::TEXT_SIZE_NOTE,
-        GX,
-        138,
-        gw,
-        &text_size_note(),
-    ));
+    items.push(Item::link_at(crate::displaypage::TEXT_SIZE_NOTE, GX, 138, gw, &text_size_note()));
 
     let cw = a.combo(Area::MIN.gw() - 88);
     let shared = a.gw() >= SUBPIXEL_SHARED_GW && smooth_w <= SMOOTH_W;
@@ -141,13 +123,7 @@ pub fn fonts_and_icons(
     let subpixel_w = SUBPIXEL_COMBO_W - a.under_min();
     let contrast_x = subpixel_x + subpixel_w + 8;
     let dy = if shared { 0 } else { 26 };
-    items.push(group(
-        a,
-        "smoothing_group",
-        164,
-        72 + dy,
-        &tr!("pages-appearance-font-smoothing"),
-    ));
+    items.push(group(a, "smoothing_group", 164, 72 + dy, &tr!("pages-appearance-font-smoothing")));
     items.push(Item::label_at(
         "reprise_text_label",
         GX,
@@ -168,13 +144,7 @@ pub fn fonts_and_icons(
         label_w,
         &tr!("pages-appearance-subpixels"),
     ));
-    items.push(choice(
-        "font_subpixel",
-        subpixel_x,
-        y,
-        subpixel_w,
-        SUBPIXELS,
-    ));
+    items.push(choice("font_subpixel", subpixel_x, y, subpixel_w, SUBPIXELS));
     items.push(Item::label_at(
         "contrast_label",
         contrast_x,
@@ -196,37 +166,13 @@ pub fn fonts_and_icons(
         84,
         &tr!("pages-appearance-other-programs"),
     ));
-    items.push(choice(
-        "font_smoothing",
-        GX + 88,
-        208 + dy,
-        cw,
-        FONT_SMOOTHINGS,
-    ));
+    items.push(choice("font_smoothing", GX + 88, 208 + dy, cw, FONT_SMOOTHINGS));
 
-    items.push(group(
-        a,
-        "icons_group",
-        244 + dy,
-        48,
-        &tr!("pages-appearance-icons"),
-    ));
-    items.push(Item::label_at(
-        "theme_label",
-        GX,
-        268 + dy,
-        56,
-        &tr!("pages-appearance-theme"),
-    ));
+    items.push(group(a, "icons_group", 244 + dy, 48, &tr!("pages-appearance-icons")));
+    items.push(Item::label_at("theme_label", GX, 268 + dy, 56, &tr!("pages-appearance-theme")));
     let names: Vec<String> = icon_themes.iter().map(|t| t.name.clone()).collect();
-    let mut icon_combo = combo(
-        "icon_theme",
-        GX + 60,
-        264 + dy,
-        a.combo(Area::MIN.gw() - 60),
-        &names,
-        8,
-    );
+    let mut icon_combo =
+        combo("icon_theme", GX + 60, 264 + dy, a.combo(Area::MIN.gw() - 60), &names, 8);
     if let Control::Combo(c) = &mut icon_combo.control {
         for (row, theme) in c.items.iter_mut().zip(icon_themes) {
             row.value = Some(theme.id.clone());
@@ -234,13 +180,7 @@ pub fn fonts_and_icons(
     }
     items.push(icon_combo);
 
-    items.push(group(
-        a,
-        "windows_group",
-        300 + dy,
-        46,
-        &tr!("pages-appearance-window-frames"),
-    ));
+    items.push(group(a, "windows_group", 300 + dy, 46, &tr!("pages-appearance-window-frames")));
     items.extend(spin(
         "frame_label",
         "frame_width",
@@ -250,13 +190,7 @@ pub fn fonts_and_icons(
         &tr!("pages-appearance-frame-width"),
         (0, 32),
     ));
-    items.push(Item::label_at(
-        "frame_units",
-        GX + 136,
-        322 + dy,
-        20,
-        &tr!("units-px"),
-    ));
+    items.push(Item::label_at("frame_units", GX + 136, 322 + dy, 20, &tr!("units-px")));
     items.extend(spin(
         "caption_label",
         "caption_height",
@@ -266,45 +200,15 @@ pub fn fonts_and_icons(
         &tr!("pages-appearance-caption-height"),
         (12, 128),
     ));
-    items.push(Item::label_at(
-        "caption_units",
-        GX + 312,
-        322 + dy,
-        20,
-        &tr!("units-px"),
-    ));
+    items.push(Item::label_at("caption_units", GX + 312, 322 + dy, 20, &tr!("units-px")));
 
     let mut gtk: Vec<String> = GTK_FIXED_ROWS.iter().map(|(_, row)| row()).collect();
     gtk.extend(gtk_themes.iter().cloned());
-    items.push(group(
-        a,
-        "toolkits_group",
-        354 + dy,
-        88,
-        &tr!("pages-appearance-programs"),
-    ));
-    items.push(Item::label_at(
-        "gtk_label",
-        GX,
-        376 + dy,
-        84,
-        &tr!("pages-appearance-gtk-theme"),
-    ));
+    items.push(group(a, "toolkits_group", 354 + dy, 88, &tr!("pages-appearance-programs")));
+    items.push(Item::label_at("gtk_label", GX, 376 + dy, 84, &tr!("pages-appearance-gtk-theme")));
     items.push(combo("gtk_theme", GX + 88, 372 + dy, cw, &gtk, 8));
-    items.push(Item::label_at(
-        "qt_label",
-        GX,
-        402 + dy,
-        84,
-        &tr!("pages-appearance-qt-style"),
-    ));
-    let mut qt = choice(
-        "qt_platform_theme",
-        GX + 88,
-        398 + dy,
-        cw,
-        QT_PLATFORM_THEMES,
-    );
+    items.push(Item::label_at("qt_label", GX, 402 + dy, 84, &tr!("pages-appearance-qt-style")));
+    let mut qt = choice("qt_platform_theme", GX + 88, 398 + dy, cw, QT_PLATFORM_THEMES);
     if let Control::Combo(c) = &mut qt.control
         && let Some(row) = c.items.iter_mut().find(|i| i.text == reprise_toolkit_row())
     {
@@ -345,13 +249,7 @@ pub fn night_light(a: Area) -> Form {
         44,
         &tr!("pages-appearance-warm-the-screens-colors-at-night"),
     )];
-    items.push(group(
-        a,
-        "nl_color_group",
-        70,
-        76,
-        &tr!("pages-appearance-color-temperature"),
-    ));
+    items.push(group(a, "nl_color_group", 70, 76, &tr!("pages-appearance-color-temperature")));
     items.push(Item::label_at(
         "nl_temp_label",
         GX,
@@ -365,20 +263,11 @@ pub fn night_light(a: Area) -> Form {
         Some(&tr!("pages-appearance-color-temperature-2")),
         117,
         27,
-        (
-            &tr!("pages-appearance-warmer"),
-            &tr!("pages-appearance-cooler"),
-        ),
+        (&tr!("pages-appearance-warmer"), &tr!("pages-appearance-cooler")),
         GX,
         TrackBar::new(0, KELVIN_STEPS),
     ));
-    items.push(group(
-        a,
-        "nl_schedule_group",
-        156,
-        104,
-        &tr!("pages-appearance-schedule"),
-    ));
+    items.push(group(a, "nl_schedule_group", 156, 104, &tr!("pages-appearance-schedule")));
     items.push(radio(
         "nl_sun",
         "nl_schedule",
@@ -386,49 +275,22 @@ pub fn night_light(a: Area) -> Form {
         178,
         &tr!("pages-appearance-from-sunset-to-sunrise"),
     ));
-    items.push(radio(
-        "nl_fixed",
-        "nl_schedule",
-        GX,
-        200,
-        &tr!("pages-appearance-at-fixed-times"),
-    ));
-    let times = time(
-        "nl_from_label",
-        "nl_from",
-        GX,
-        230,
-        36,
-        &tr!("pages-appearance-from"),
-    )
-    .into_iter()
-    .chain(time(
-        "nl_to_label",
-        "nl_to",
-        GX + 132,
-        230,
-        24,
-        &tr!("pages-appearance-to"),
-    ));
+    items.push(radio("nl_fixed", "nl_schedule", GX, 200, &tr!("pages-appearance-at-fixed-times")));
+    let times = time("nl_from_label", "nl_from", GX, 230, 36, &tr!("pages-appearance-from"))
+        .into_iter()
+        .chain(time("nl_to_label", "nl_to", GX + 132, 230, 24, &tr!("pages-appearance-to")));
     items.extend(times.map(Item::under_check));
     items.push(Item::new(
         "nl_note",
         Rect::new(X, 272, a.w, 4 * LINE_H),
-        Control::Lines(vec![tr!(
-            "pages-appearance-sunset-and-sunrise-are-worked-out"
-        )]),
+        Control::Lines(vec![tr!("pages-appearance-sunset-and-sunrise-are-worked-out")]),
     ));
     Form::new(items)
 }
 
 pub fn effects(a: Area) -> Form {
     let mut items = vec![
-        Item::check(
-            "reduce_motion",
-            GX,
-            66,
-            &tr!("pages-appearance-reduce-motion-everywhere"),
-        ),
+        Item::check("reduce_motion", GX, 66, &tr!("pages-appearance-reduce-motion-everywhere")),
         Item::check(
             "window_animation",
             GX,
@@ -450,12 +312,7 @@ pub fn effects(a: Area) -> Form {
         &tr!("pages-appearance-close"),
     ));
     items.extend(anim.into_iter().map(Item::under_check));
-    items.push(Item::check(
-        "hover_fade",
-        GX,
-        144,
-        &tr!("pages-appearance-fade-button-highlights"),
-    ));
+    items.push(Item::check("hover_fade", GX, 144, &tr!("pages-appearance-fade-button-highlights")));
     let mut hover = Vec::new();
     hover.extend(ms_spin(
         ["in_label", "hover_in_ms", "in_units"],
@@ -475,24 +332,9 @@ pub fn effects(a: Area) -> Form {
         items.push(Item::check(id, GX, y, &label));
         y += 22;
     }
-    items.insert(
-        0,
-        group(
-            a,
-            "effects_group",
-            44,
-            y - 42,
-            &tr!("pages-appearance-animation"),
-        ),
-    );
+    items.insert(0, group(a, "effects_group", 44, y - 42, &tr!("pages-appearance-animation")));
     let m = y + 12;
-    items.push(group(
-        a,
-        "menus_group",
-        m,
-        74,
-        &tr!("pages-appearance-menus"),
-    ));
+    items.push(group(a, "menus_group", m, 74, &tr!("pages-appearance-menus")));
     items.extend(spin(
         "shadow_label",
         "menu_shadow",
@@ -502,13 +344,7 @@ pub fn effects(a: Area) -> Form {
         &tr!("pages-appearance-shadow"),
         (0, 32),
     ));
-    items.push(Item::label_at(
-        "shadow_units",
-        GX + 118,
-        m + 22,
-        20,
-        &tr!("units-px"),
-    ));
+    items.push(Item::label_at("shadow_units", GX + 118, m + 22, 20, &tr!("units-px")));
     items.extend(spin(
         "hover_label",
         "menu_hover_ms",
@@ -518,13 +354,7 @@ pub fn effects(a: Area) -> Form {
         &tr!("pages-appearance-hover"),
         (0, 9999),
     ));
-    items.push(Item::label_at(
-        "menu_hover_units",
-        GX + 268,
-        m + 22,
-        20,
-        &tr!("units-ms"),
-    ));
+    items.push(Item::label_at("menu_hover_units", GX + 268, m + 22, 20, &tr!("units-ms")));
     items.extend(spin(
         "fade_label",
         "menu_fade_ms",
@@ -534,13 +364,7 @@ pub fn effects(a: Area) -> Form {
         &tr!("pages-appearance-time"),
         (0, 9999),
     ));
-    items.push(Item::label_at(
-        "menu_fade_units",
-        GX + 118,
-        m + 48,
-        20,
-        &tr!("units-ms"),
-    ));
+    items.push(Item::label_at("menu_fade_units", GX + 118, m + 48, 20, &tr!("units-ms")));
     items.push(Item::label_at(
         "menu_animation_label",
         GX + 140,
@@ -548,65 +372,31 @@ pub fn effects(a: Area) -> Form {
         70,
         &tr!("pages-appearance-animation-2"),
     ));
-    items.push(choice(
-        "menu_animation",
-        GX + 214,
-        m + 44,
-        110,
-        MENU_ANIMATIONS,
-    ));
+    items.push(choice("menu_animation", GX + 214, m + 44, 110, MENU_ANIMATIONS));
     Form::new(items)
 }
 
 fn effects_checks() -> Vec<(&'static str, String)> {
     vec![
-        (
-            "session_fade",
-            tr!("pages-appearance-fade-the-screen-at-log-on"),
-        ),
-        (
-            "logon_animation",
-            tr!("pages-appearance-animate-the-lock-screen"),
-        ),
+        ("session_fade", tr!("pages-appearance-fade-the-screen-at-log-on")),
+        ("logon_animation", tr!("pages-appearance-animate-the-lock-screen")),
         ("peek_fade", tr!("pages-appearance-fade-windows-in-a-peek")),
         ("tooltip_fade", tr!("pages-appearance-fade-tooltips")),
         ("preview_fade", tr!("pages-appearance-fade-task-previews")),
-        (
-            "switcher_fade",
-            tr!("pages-appearance-fade-the-alt-tab-panel"),
-        ),
-        (
-            "minimize_animation",
-            tr!("pages-appearance-animate-windows-minimizing"),
-        ),
-        (
-            "task_button_slide",
-            tr!("pages-appearance-slide-task-buttons"),
-        ),
-        (
-            "switcher_glide",
-            tr!("pages-appearance-glide-the-alt-tab-selection"),
-        ),
+        ("switcher_fade", tr!("pages-appearance-fade-the-alt-tab-panel")),
+        ("minimize_animation", tr!("pages-appearance-animate-windows-minimizing")),
+        ("task_button_slide", tr!("pages-appearance-slide-task-buttons")),
+        ("switcher_glide", tr!("pages-appearance-glide-the-alt-tab-selection")),
     ]
 }
 
 fn ms_spin(ids: [&'static str; 3], x: i32, y: i32, text: &str) -> [Item; 3] {
     let [label, updown] = spin(ids[0], ids[1], x, y, 40, text, (0, EFFECTS_MS_MAX as i32));
-    [
-        label,
-        updown,
-        Item::label_at(ids[2], x + 98, y, 20, &tr!("units-ms")),
-    ]
+    [label, updown, Item::label_at(ids[2], x + 98, y, 20, &tr!("units-ms"))]
 }
 
-pub(super) const ANIM_CONTROLS: [&str; 6] = [
-    "open_label",
-    "window_open_ms",
-    "open_units",
-    "close_label",
-    "window_close_ms",
-    "close_units",
-];
+pub(super) const ANIM_CONTROLS: [&str; 6] =
+    ["open_label", "window_open_ms", "open_units", "close_label", "window_close_ms", "close_units"];
 
 pub(super) const MOTION_CONTROLS: [&str; 15] = [
     "window_animation",
@@ -626,14 +416,8 @@ pub(super) const MOTION_CONTROLS: [&str; 15] = [
     "menu_animation_label",
 ];
 
-pub(super) const HOVER_CONTROLS: [&str; 6] = [
-    "in_label",
-    "hover_in_ms",
-    "in_units",
-    "out_label",
-    "hover_out_ms",
-    "out_units",
-];
+pub(super) const HOVER_CONTROLS: [&str; 6] =
+    ["in_label", "hover_in_ms", "in_units", "out_label", "hover_out_ms", "out_units"];
 
 pub fn text_size_note() -> String {
     tr!(

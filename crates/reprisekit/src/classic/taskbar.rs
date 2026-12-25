@@ -11,12 +11,7 @@ use super::widgets::draw_focus_ring;
 fn start_labelled(theme: &Theme, text: &TextRenderer, layout: &TaskbarLayout) -> bool {
     let room = layout.start.width - 21 * theme.scale.max(1);
     layout.start.width >= theme.metrics.start_button_width
-        || !text.cuts(
-            &tr!("classic-taskbar-start"),
-            room,
-            true,
-            theme.fonts.size_px,
-        )
+        || !text.cuts(&tr!("classic-taskbar-start"), room, true, theme.fonts.size_px)
 }
 
 /// The dotted ring of a focused Start; it may reach past Start's cell.
@@ -33,12 +28,7 @@ pub(crate) fn start_ring(
         return Rect::new(st.x + o, st.y + o, st.width, st.height).inset(3 * s);
     }
     let tw = text.measure(&tr!("classic-taskbar-start"), true, theme.fonts.size_px);
-    Rect::new(
-        st.x + 19 * s + o,
-        st.y + 5 * s,
-        tw + 4 * s,
-        st.height - 6 * s,
-    )
+    Rect::new(st.x + 19 * s + o, st.y + 5 * s, tw + 4 * s, st.height - 6 * s)
 }
 
 /// `canvas` is sized to `layout`, already scaled to `theme.scale`. The hilight line and ^ turn to
@@ -61,11 +51,7 @@ pub fn draw_taskbar(
     });
 
     let st = layout.start;
-    let style = if state.start_pressed {
-        EdgeStyle::ButtonPushed
-    } else {
-        EdgeStyle::ButtonRaised
-    };
+    let style = if state.start_pressed { EdgeStyle::ButtonPushed } else { EdgeStyle::ButtonRaised };
     canvas.edge_t(st, style, cs, s);
     let o = if state.start_pressed { s } else { 0 };
     let labelled = start_labelled(theme, text, layout);
@@ -89,12 +75,7 @@ pub fn draw_taskbar(
             cs.active_title,
         ),
     }
-    let label = Rect::new(
-        st.x + 19 * s + o,
-        st.y + o,
-        (st.width - 21 * s).max(0),
-        st.height,
-    );
+    let label = Rect::new(st.x + 19 * s + o, st.y + o, (st.width - 21 * s).max(0), st.height);
     if labelled {
         text.draw(
             canvas,
@@ -172,11 +153,7 @@ pub fn draw_taskbar(
             canvas.fill_rect(inner, cs.hilight);
         }
         let o = if b.current { s } else { 0 };
-        let ink = if b.attention && !b.current {
-            cs.hilight_text
-        } else {
-            cs.button_text
-        };
+        let ink = if b.attention && !b.current { cs.hilight_text } else { cs.button_text };
         let label = Rect::new(r.x + o, r.y + o, r.width, r.height);
         text.draw(
             canvas,
@@ -195,9 +172,7 @@ pub fn draw_taskbar(
     let count = layout.tasks.len().min(state.tasks.len());
     let float = state.task_float.filter(|&(i, _)| i < count);
     let floated = |i: usize| float.is_some_and(|(f, _)| f == i);
-    let order = (0..count)
-        .filter(|&i| !floated(i))
-        .chain(float.map(|(f, _)| f));
+    let order = (0..count).filter(|&i| !floated(i)).chain(float.map(|(f, _)| f));
     crate::taskbar::draw_ghosts(canvas, state);
     let mut fade = crate::taskbar::ButtonFade::default();
     for i in order {
@@ -229,10 +204,7 @@ pub fn draw_taskbar(
             if state.task_hot == Some(i) || floated(i) {
                 canvas.edge_t(*r, EdgeStyle::ThinRaised, cs, s);
             }
-            let at = (
-                r.x + (r.width - icon_px) / 2,
-                r.y + (r.height - icon_px) / 2,
-            );
+            let at = (r.x + (r.width - icon_px) / 2, r.y + (r.height - icon_px) / 2);
             blit_icon(canvas, theme, &mut fallback, at, task.icon.as_deref());
             draw_badge(canvas);
             continue;
@@ -283,11 +255,7 @@ pub fn draw_taskbar(
             label,
             &title.text,
             pressed,
-            if asks {
-                cs.hilight_text
-            } else {
-                cs.button_text
-            },
+            if asks { cs.hilight_text } else { cs.button_text },
             Align::Left,
             size,
         );
@@ -307,11 +275,7 @@ pub fn draw_taskbar(
         }
         canvas.edge_t(r, frame, cs, s);
         let at = Rect::new(r.x + o, r.y + o, r.width, r.height);
-        let ink = if asks {
-            cs.hilight_text
-        } else {
-            cs.button_text
-        };
+        let ink = if asks { cs.hilight_text } else { cs.button_text };
         crate::taskbar::draw_more(canvas, at, ink, s);
     }
 
@@ -341,9 +305,7 @@ pub fn draw_taskbar(
             let o = thin_cell(canvas, cs, r, state.chevron.open, state.chevron.hot, s);
             let at = Rect::new(r.x + o, r.y + o, r.width, r.height);
             let q = crate::taskbar::mark_px(r.width, s);
-            layout.edge.draw_art(canvas, at, |c, at| {
-                crate::taskbar::draw_chevron(c, at, ink, q)
-            });
+            layout.edge.draw_art(canvas, at, |c, at| crate::taskbar::draw_chevron(c, at, ink, q));
         }
     }
 
@@ -362,15 +324,7 @@ pub fn draw_taskbar(
         _ => {
             let r = layout.clock.inset(s);
             let px = crate::taskbar::clock_px(text, &state.clock, r.width, size);
-            text.draw(
-                canvas,
-                r,
-                &state.clock,
-                false,
-                cs.button_text,
-                Align::Center,
-                px,
-            )
+            text.draw(canvas, r, &state.clock, false, cs.button_text, Align::Center, px)
         }
     }
     if let (Some(r), Some(lines)) = (layout.meter, &state.meter) {
@@ -390,10 +344,7 @@ fn stacked(slot: Rect, stack: u8, s: i32) -> (Rect, Option<Rect>) {
     }
     let e = TaskbarShape::CLASSIC.stack_room * s;
     let w = slot.width - e;
-    (
-        Rect::new(slot.x, slot.y, w, slot.height),
-        Some(Rect::new(slot.x + e, slot.y, w, slot.height)),
-    )
+    (Rect::new(slot.x, slot.y, w, slot.height), Some(Rect::new(slot.x + e, slot.y, w, slot.height)))
 }
 
 /// A quick-launch or tray cell; returns how far its content moves right and down.

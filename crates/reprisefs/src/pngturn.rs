@@ -87,11 +87,7 @@ struct Chunks<'a> {
 
 impl<'a> Chunks<'a> {
     fn of(bytes: &'a [u8]) -> Option<Chunks<'a>> {
-        Some(Chunks {
-            rest: bytes.strip_prefix(PNG_SIGNATURE)?,
-            ended: false,
-            broken: false,
-        })
+        Some(Chunks { rest: bytes.strip_prefix(PNG_SIGNATURE)?, ended: false, broken: false })
     }
 
     /// Whether the walk reached IEND with nothing after it.
@@ -169,19 +165,10 @@ const XMP_KEYWORD: &[u8] = b"XML:com.adobe.xmp\0";
 
 /// Keywords whose text is no word of the picture's: the program that wrote the file, and the times
 /// ImageMagick writes of the file it read and of the writing.
-const TECHNICAL: [&[u8]; 4] = [
-    b"Software",
-    b"date:create",
-    b"date:modify",
-    b"date:timestamp",
-];
+const TECHNICAL: [&[u8]; 4] = [b"Software", b"date:create", b"date:modify", b"date:timestamp"];
 
 pub(crate) fn texts(file: &[u8]) -> Texts<'_> {
-    let mut out = Texts {
-        xmp: None,
-        comment: false,
-        others: false,
-    };
+    let mut out = Texts { xmp: None, comment: false, others: false };
     let kinds = [*b"tEXt", *b"zTXt", *b"iTXt"];
     for c in (Chunks::of(file).into_iter().flatten()).filter(|c| kinds.contains(&c.kind)) {
         let packet = c.data.strip_prefix(XMP_KEYWORD);
@@ -214,9 +201,7 @@ pub(crate) fn with_xmp(png: &[u8], packet: &str) -> Option<Vec<u8>> {
 
 /// Decoders read the facing the screen shows only from an eXIf before the first IDAT.
 fn exif_shown(file: &[u8]) -> bool {
-    (Chunks::of(file).into_iter().flatten())
-        .map(|c| c.kind)
-        .find(|k| k == b"eXIf" || k == b"IDAT")
+    (Chunks::of(file).into_iter().flatten()).map(|c| c.kind).find(|k| k == b"eXIf" || k == b"IDAT")
         == Some(*b"eXIf")
 }
 
@@ -265,11 +250,8 @@ pub fn profile(file: &[u8]) -> Embedded {
         return Embedded::None;
     }
     let grey = matches!(file.get(COLOR_TYPE), Some(0 | 4));
-    let icc = (!grey)
-        .then(|| decoder(file).and_then(|mut d| d.icc_profile()).ok())
-        .flatten();
-    icc.flatten()
-        .map_or(Embedded::Unfit, |icc| Embedded::of(Some(icc)))
+    let icc = (!grey).then(|| decoder(file).and_then(|mut d| d.icc_profile()).ok()).flatten();
+    icc.flatten().map_or(Embedded::Unfit, |icc| Embedded::of(Some(icc)))
 }
 
 impl Over {
@@ -333,9 +315,8 @@ pub fn encode_rgba(
     if img.pixels().any(|p| p[3] != 0xff) {
         return encode(Pixels::Rgba(img.as_raw()), w, h, how, profile);
     }
-    let rgb: Vec<u8> = (img.as_raw().as_chunks::<4>().0.iter())
-        .flat_map(|&[r, g, b, _]| [r, g, b])
-        .collect();
+    let rgb: Vec<u8> =
+        (img.as_raw().as_chunks::<4>().0.iter()).flat_map(|&[r, g, b, _]| [r, g, b]).collect();
     encode(Pixels::Rgb(&rgb), w, h, how, profile)
 }
 
@@ -394,10 +375,7 @@ mod tests {
     }
 
     fn loses_its_profile() -> Over {
-        Over::Loses(Losses {
-            profile: true,
-            ..Default::default()
-        })
+        Over::Loses(Losses { profile: true, ..Default::default() })
     }
 
     #[test]

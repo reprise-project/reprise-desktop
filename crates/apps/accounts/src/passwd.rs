@@ -122,11 +122,7 @@ impl Dialogue {
         let mut lines: Zeroizing<Vec<String>> =
             Zeroizing::new(self.pending.lines().map(str::to_string).collect());
         let before_prompt = lines.len().saturating_sub(1);
-        self.said.extend(
-            lines
-                .drain(..before_prompt)
-                .filter(|l| !l.trim().is_empty()),
-        );
+        self.said.extend(lines.drain(..before_prompt).filter(|l| !l.trim().is_empty()));
         let prompt = lines.pop().unwrap_or_default().to_lowercase();
         self.pending.clear();
         let (retype, new) = (prompt.contains("retype"), prompt.contains("new"));
@@ -150,10 +146,7 @@ impl Dialogue {
     /// The last line that says more than that it failed. Without one, how far passwd came tells: it
     /// asks for a new password only once the current one is right.
     pub fn why(&self) -> String {
-        const FAILED: [&str; 2] = [
-            "Authentication token manipulation",
-            "Authentication failure",
-        ];
+        const FAILED: [&str; 2] = ["Authentication token manipulation", "Authentication failure"];
         const GENERIC: [&str; 2] = ["Changing password", "password unchanged"];
         let holds = |l: &str, any: &[&str]| any.iter().any(|part| l.contains(part));
         let pending = match self.answered {
@@ -235,9 +228,7 @@ fn talk(mut cmd: Command, current: &str, new: &str) -> Result<(), String> {
             Ok(())
         });
     }
-    let mut child = cmd
-        .spawn()
-        .map_err(|e| tr!("passwd-start-failed", why = ioerr::why(&e)))?;
+    let mut child = cmd.spawn().map_err(|e| tr!("passwd-start-failed", why = ioerr::why(&e)))?;
     // The command keeps its copies of the slave until dropped; any left open here
     // stop the master hanging up when passwd exits.
     drop(cmd);
@@ -247,11 +238,7 @@ fn talk(mut cmd: Command, current: &str, new: &str) -> Result<(), String> {
     let mut buf = Zeroizing::new([0u8; 512]);
     let mut last = Instant::now();
     let refused = loop {
-        let mut pfd = libc::pollfd {
-            fd: file.as_raw_fd(),
-            events: libc::POLLIN,
-            revents: 0,
-        };
+        let mut pfd = libc::pollfd { fd: file.as_raw_fd(), events: libc::POLLIN, revents: 0 };
         // SAFETY: one pollfd on a descriptor this function owns.
         let n = unsafe { libc::poll(&mut pfd, 1, 500) };
         if n == 0 {
@@ -325,11 +312,7 @@ mod tests {
     fn a_hash_is_a_crypt_string_that_checks_out() {
         let h = crypt("s3cret pass").unwrap();
         assert!(h.starts_with('$'), "{h}");
-        assert_ne!(
-            h,
-            crypt("s3cret pass").unwrap(),
-            "each hash gets its own salt"
-        );
+        assert_ne!(h, crypt("s3cret pass").unwrap(), "each hash gets its own salt");
     }
 
     /// Prompts read with echo off: "old", then the same new one twice, succeeds.
@@ -399,35 +382,22 @@ mod tests {
         assert_eq!(d.feed("word: "), Step::Answer(Ask::Current));
         assert_eq!(d.feed("\r\nNew password: "), Step::Answer(Ask::New));
         assert_eq!(d.feed("\r\nRetype new password: "), Step::Answer(Ask::New));
-        assert_eq!(
-            d.feed("\r\npasswd: password updated successfully\r\n"),
-            Step::Wait
-        );
+        assert_eq!(d.feed("\r\npasswd: password updated successfully\r\n"), Step::Wait);
     }
 
     #[test]
     fn an_account_without_a_password_is_asked_only_for_the_new_one() {
         let mut d = Dialogue::default();
-        assert_eq!(
-            d.feed("Changing password for jo.\nNew password: "),
-            Step::Answer(Ask::New)
-        );
+        assert_eq!(d.feed("Changing password for jo.\nNew password: "), Step::Answer(Ask::New));
         assert_eq!(d.feed("\nRetype new password: "), Step::Answer(Ask::New));
-        assert_eq!(
-            d.feed("\npasswd: password updated successfully\n"),
-            Step::Wait
-        );
+        assert_eq!(d.feed("\npasswd: password updated successfully\n"), Step::Wait);
     }
 
     #[test]
     fn passwd_status_says_none_only_for_np() {
         assert!(says_none("jo NP 1970-01-01 -1 -1 -1 -1\n"));
-        for line in [
-            "jo P 1970-01-01 -1 -1 -1 -1\n",
-            "jo L 2026-11-19 0 99999 7 -1\n",
-            "jo NP",
-            "",
-        ] {
+        for line in ["jo P 1970-01-01 -1 -1 -1 -1\n", "jo L 2026-11-19 0 99999 7 -1\n", "jo NP", ""]
+        {
             assert_eq!(says_none(line), line == "jo NP", "{line:?}");
         }
     }
@@ -435,10 +405,7 @@ mod tests {
     #[test]
     fn a_prompt_for_anything_else_is_refused_unanswered() {
         let mut d = Dialogue::default();
-        assert_eq!(
-            d.feed("Verification code: "),
-            Step::Refused(tr!("passwd-cannot-change"))
-        );
+        assert_eq!(d.feed("Verification code: "), Step::Refused(tr!("passwd-cannot-change")));
         let mut d = Dialogue::default();
         d.feed("Current password: ");
         assert_eq!(
@@ -456,10 +423,7 @@ mod tests {
         d.feed("\nRetype new password: ");
         let step =
             d.feed("\nBAD PASSWORD: The password is shorter than 8 characters\nNew password: ");
-        assert_eq!(
-            step,
-            Step::Refused("The password is shorter than 8 characters.".into())
-        );
+        assert_eq!(step, Step::Refused("The password is shorter than 8 characters.".into()));
     }
 
     #[test]
@@ -489,10 +453,7 @@ mod tests {
         let mut d = Dialogue::default();
         d.feed("Current password: ");
         d.feed("\npasswd: Have exhausted maximum number of retries for service\n");
-        assert_eq!(
-            d.why(),
-            "Have exhausted maximum number of retries for service."
-        );
+        assert_eq!(d.why(), "Have exhausted maximum number of retries for service.");
     }
 
     #[test]

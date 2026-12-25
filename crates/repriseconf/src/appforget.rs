@@ -28,18 +28,13 @@ fn forget_in(doc: &mut DocumentMut, app: &str) {
     if !listed.iter().any(|a| a == app) {
         return;
     }
-    if let Some(all) = doc
-        .get_mut(SHORTCUTS)
-        .and_then(Item::as_array_of_tables_mut)
-    {
+    if let Some(all) = doc.get_mut(SHORTCUTS).and_then(Item::as_array_of_tables_mut) {
         all.retain(|t: &Table| t.get("app").and_then(Item::as_str) != Some(app));
         if all.is_empty() {
             doc.remove(SHORTCUTS);
         }
     }
-    let left: Array = (listed.iter().filter(|a| *a != app))
-        .map(String::as_str)
-        .collect();
+    let left: Array = (listed.iter().filter(|a| *a != app)).map(String::as_str).collect();
     if left.is_empty() {
         crate::remove(doc, &SANDBOXED);
     } else {

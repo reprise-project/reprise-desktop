@@ -65,9 +65,7 @@ fn change(
     edit: impl FnOnce(&mut DocumentMut, &str) -> Result<(), String>,
 ) -> Result<(), String> {
     let kept = reprisefs::archivecopy::lasting_background(picture).map_err(|e| e.to_string())?;
-    let image = kept
-        .to_str()
-        .ok_or_else(|| tr!("background-path-not-utf8"))?;
+    let image = kept.to_str().ok_or_else(|| tr!("background-path-not-utf8"))?;
     if !gate.change(config) {
         return Ok(());
     }
@@ -132,10 +130,7 @@ mod tests {
         )
         .unwrap();
         let text = std::fs::read_to_string(&config).unwrap();
-        assert!(
-            text.contains("image = \"/home/u/Pictures/cat.png\""),
-            "{text}"
-        );
+        assert!(text.contains("image = \"/home/u/Pictures/cat.png\""), "{text}");
         assert!(!text.contains("slideshow"), "{text}");
         assert!(text.contains("position = \"center\""), "{text}");
         std::fs::remove_dir_all(&dir).ok();
@@ -158,10 +153,7 @@ mod tests {
         let text = std::fs::read_to_string(&config).unwrap();
         let fills = fills(&config);
         std::fs::remove_dir_all(&dir).ok();
-        assert!(
-            text.contains("image = \"/home/u/Pictures/small.png\""),
-            "{text}"
-        );
+        assert!(text.contains("image = \"/home/u/Pictures/small.png\""), "{text}");
         assert!(text.contains("position = \"center\"") && !fills, "{text}");
     }
 
@@ -173,13 +165,8 @@ mod tests {
         std::fs::write(&config, "[wallpaper]\nimage = \"/old.png\"\n").unwrap();
         let gate = Gate::default();
         assert_eq!(gate.give_up(), Some(false));
-        set_background(
-            &config,
-            Path::new("/home/u/Pictures/cat.png"),
-            &Screens::Desktop,
-            &gate,
-        )
-        .unwrap();
+        set_background(&config, Path::new("/home/u/Pictures/cat.png"), &Screens::Desktop, &gate)
+            .unwrap();
         let text = std::fs::read_to_string(&config).unwrap();
         std::fs::remove_dir_all(&dir).ok();
         assert_eq!(text, "[wallpaper]\nimage = \"/old.png\"\n");
@@ -198,9 +185,8 @@ mod tests {
         let text = pointed(before, &Screens::One("Virtual-2".into()));
         let cfg = crate::config::Config::parse(&text).unwrap();
         assert_eq!(cfg.wallpaper.image.as_deref(), Some(Path::new("/old.png")));
-        let own: Vec<_> = (cfg.wallpaper.outputs.iter())
-            .map(|o| (o.name.as_str(), o.image.as_deref()))
-            .collect();
+        let own: Vec<_> =
+            (cfg.wallpaper.outputs.iter()).map(|o| (o.name.as_str(), o.image.as_deref())).collect();
         assert_eq!(own, [("Virtual-2", Some(Path::new("/p/cat.png")))]);
         assert!(text.contains("name = \"DP-1\"\nscale = 2\n"), "{text}");
     }

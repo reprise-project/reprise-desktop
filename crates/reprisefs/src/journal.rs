@@ -7,11 +7,8 @@ use serde_json::Value;
 pub const JSON_ARGS: [&str; 3] = ["--all", "--output=json", "--output-fields=MESSAGE"];
 
 /// [`JSON_ARGS`] for [`output`], which also reads the unit an entry came from.
-pub const OUTPUT_ARGS: [&str; 3] = [
-    "--all",
-    "--output=json",
-    "--output-fields=MESSAGE,_SYSTEMD_USER_UNIT",
-];
+pub const OUTPUT_ARGS: [&str; 3] =
+    ["--all", "--output=json", "--output-fields=MESSAGE,_SYSTEMD_USER_UNIT"];
 
 /// Entry `e`'s message; None for one with no text.
 fn message(e: &Value) -> Option<String> {
@@ -19,11 +16,7 @@ fn message(e: &Value) -> Option<String> {
         Value::String(s) => s.clone(),
         // The journal writes a message that is not UTF-8 as its bytes.
         Value::Array(bytes) => {
-            let bytes: Vec<u8> = bytes
-                .iter()
-                .filter_map(Value::as_u64)
-                .map(|b| b as u8)
-                .collect();
+            let bytes: Vec<u8> = bytes.iter().filter_map(Value::as_u64).map(|b| b as u8).collect();
             String::from_utf8_lossy(&bytes).into_owned()
         }
         _ => return None,

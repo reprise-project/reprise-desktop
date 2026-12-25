@@ -24,10 +24,7 @@ pub const GRID: Grid = Grid {
 
 /// The backdrop's streaks show through; the panel adds none.
 pub const PANEL: Panel = Panel {
-    corners: Corners::Cut {
-        rows: GRID.corner,
-        bottom: true,
-    },
+    corners: Corners::Cut { rows: GRID.corner, bottom: true },
     lines: (1.0, 1.0),
     sheen_rows: 0,
     ends: Some(ENDS),
@@ -43,19 +40,11 @@ pub const PANEL: Panel = Panel {
     }),
 };
 
-const ENDS: Ends = Ends {
-    reach: 128.0,
-    slope: 1.2,
-    width: 90.0,
-    fade: (90.0, STRETCHED_ROW as f64),
-};
+const ENDS: Ends =
+    Ends { reach: 128.0, slope: 1.2, width: 90.0, fade: (90.0, STRETCHED_ROW as f64) };
 
 /// For `[switcher] style = "icons"`.
-pub const ICON_GRID: Grid = Grid {
-    cell: (56, 56),
-    picture: Rect::new(12, 12, 32, 32),
-    ..GRID
-};
+pub const ICON_GRID: Grid = Grid { cell: (56, 56), picture: Rect::new(12, 12, 32, 32), ..GRID };
 
 const ICON_H: i32 = ICON_GRID.pad.top + ICON_GRID.cell.1 + ICON_GRID.pad.bottom;
 
@@ -64,13 +53,8 @@ const ICON_STRETCHED_ROW: i32 =
     ICON_H - (GRID.pad.top + GRID.cell.1 + GRID.pad.bottom - STRETCHED_ROW);
 
 /// The sheen eases out above [`ICON_STRETCHED_ROW`].
-const ICON_PANEL: Panel = Panel {
-    ends: Some(Ends {
-        fade: (60.0, ICON_STRETCHED_ROW as f64),
-        ..ENDS
-    }),
-    ..PANEL
-};
+const ICON_PANEL: Panel =
+    Panel { ends: Some(Ends { fade: (60.0, ICON_STRETCHED_ROW as f64), ..ENDS }), ..PANEL };
 
 /// From either end; past it the glass is plain.
 const SHEEN_REACH: i32 = 176;
@@ -117,35 +101,22 @@ pub const PICTURE_SHADOW: Shadow = Shadow {
 /// them.
 pub fn frame_part(s: &Settings, d: i32) -> PartImage {
     let h = GRID.pad.top + GRID.cell.1 + GRID.pad.bottom;
-    let fixed = Insets::new(
-        SHEEN_REACH,
-        STRETCHED_ROW,
-        SHEEN_REACH,
-        h - STRETCHED_ROW - 1,
-    );
+    let fixed = Insets::new(SHEEN_REACH, STRETCHED_ROW, SHEEN_REACH, h - STRETCHED_ROW - 1);
     panel::part(&PANEL, s, 2 * SHEEN_REACH + 1, h, fixed, d)
 }
 
 /// [`ICON_PANEL`], as [`frame_part`].
 pub fn icon_frame_part(s: &Settings, d: i32) -> PartImage {
-    let fixed = Insets::new(
-        SHEEN_REACH,
-        ICON_STRETCHED_ROW,
-        SHEEN_REACH,
-        ICON_H - ICON_STRETCHED_ROW - 1,
-    );
+    let fixed =
+        Insets::new(SHEEN_REACH, ICON_STRETCHED_ROW, SHEEN_REACH, ICON_H - ICON_STRETCHED_ROW - 1);
     panel::part(&ICON_PANEL, s, 2 * SHEEN_REACH + 1, ICON_H, fixed, d)
 }
 
 /// A cell tall; the rows between the borders stretch, so the fill keeps its fade.
 fn cell_box(b: &LightBox, d: i32) -> PartImage {
-    PartImage::new(
-        panel::light_box(b, 9, GRID.cell.1, d),
-        &[State::Normal],
-        Layout::Vertical,
-    )
-    .sizing(Insets::new(4, 4, 4, 4))
-    .at_scale(d)
+    PartImage::new(panel::light_box(b, 9, GRID.cell.1, d), &[State::Normal], Layout::Vertical)
+        .sizing(Insets::new(4, 4, 4, 4))
+        .at_scale(d)
 }
 
 pub fn select_part(d: i32) -> PartImage {
@@ -255,9 +226,7 @@ pub fn draw_panel_title(
     let glass = at(Rect::new(0, 0, layout.rect.width, layout.rect.height)).inset(2 * s);
     let baseline = layout.grid.unwrap_or(GRID).title_baseline * s - area.y;
     let ink = title_ink(style);
-    draw_title(
-        canvas, style, ink, text, size_px, band, baseline, glass, title, s,
-    );
+    draw_title(canvas, style, ink, text, size_px, band, baseline, glass, title, s);
 }
 
 /// The caption's ink, or under High Contrast, whose panels are the face colour, the text colour
@@ -286,9 +255,7 @@ pub(super) fn draw_title(
 ) {
     let spec = &style.caption_text;
     let title = text.ellipsize(title, band.width, spec.bold, size);
-    let w = text
-        .pinned(title.lang)
-        .measure(&title.text, spec.bold, size);
+    let w = text.pinned(title.lang).measure(&title.text, spec.bold, size);
     if title.text.is_empty() || w <= 0 || band.height <= 0 {
         return;
     }
@@ -312,9 +279,7 @@ pub(super) fn draw_title(
             );
         })
     };
-    let colour = text
-        .pinned(title.lang)
-        .has_colour(&title.text, spec.bold, size);
+    let colour = text.pinned(title.lang).has_colour(&title.text, spec.bold, size);
     let coverage = mask(text.inked());
     let plain = colour.then(|| mask(text.without_colour()));
     let (mx, my) = (x - reach, band.y);
@@ -400,10 +365,7 @@ mod tests {
                     .collect();
                 let (top, bottom) = (inked[0], inked[inked.len() - 1]);
                 let band = l.cells[0].y - a.y;
-                assert!(
-                    top > 2 - a.y && bottom < band,
-                    "{percent}%: {top}..{bottom}"
-                );
+                assert!(top > 2 - a.y && bottom < band, "{percent}%: {top}..{bottom}");
                 bottom - top
             });
             assert_eq!(rows[0], rows[1], "{percent}%: both panels' titles alike");
@@ -448,34 +410,11 @@ mod tests {
             Some(Rect::new(r.x + dx, r.y + 8, w, 69))
         };
         let shown = [
-            ThumbCell {
-                icon: None,
-                picture: pic(0, 14, 116),
-                still: None,
-            },
-            ThumbCell {
-                icon: None,
-                picture: pic(1, 14, 116),
-                still: None,
-            },
-            ThumbCell {
-                icon: None,
-                picture: pic(2, 11, 122),
-                still: None,
-            },
+            ThumbCell { icon: None, picture: pic(0, 14, 116), still: None },
+            ThumbCell { icon: None, picture: pic(1, 14, 116), still: None },
+            ThumbCell { icon: None, picture: pic(2, 11, 122), still: None },
         ];
-        draw(
-            &mut c,
-            style,
-            &text,
-            16,
-            &l,
-            "Untitled - Notepad",
-            &shown,
-            None,
-            1,
-            hot,
-        );
+        draw(&mut c, style, &text, 16, &l, "Untitled - Notepad", &shown, None, 1, hot);
         (c, l)
     }
 
@@ -490,18 +429,7 @@ mod tests {
             let band = Rect::new(0, 0, 200, 40);
             let mut c = Canvas::new(200, 40);
             c.fill_rect(band, Color::rgb(0x80, 0x80, 0x80));
-            draw_title(
-                &mut c,
-                &style,
-                title_ink(&style),
-                &text,
-                16,
-                band,
-                26,
-                band,
-                "Notepad",
-                1,
-            );
+            draw_title(&mut c, &style, title_ink(&style), &text, 16, band, 26, band, "Notepad", 1);
             c.pixels
         });
     }
@@ -543,23 +471,11 @@ mod tests {
         let (moving, _) = panel_gliding(None, mid);
         let at = |x: i32, y: i32| (x - a.x, y - a.y);
         let (x, y) = at(c0.x + c0.width / 2 + 3, c0.y + 4);
-        assert_ne!(
-            moving.get(x, y),
-            plain.get(x, y),
-            "the box lights the first cell"
-        );
+        assert_ne!(moving.get(x, y), plain.get(x, y), "the box lights the first cell");
         let (x, y) = at(c1.right() - 3, c1.y + 4);
-        assert_ne!(
-            moving.get(x, y),
-            plain.get(x, y),
-            "and has left the selected cell's end"
-        );
+        assert_ne!(moving.get(x, y), plain.get(x, y), "and has left the selected cell's end");
         let (x, y) = at(c0.x + 30, c0.y + 40);
-        assert_eq!(
-            moving.get(x, y),
-            plain.get(x, y),
-            "the picture's shadow lies over it"
-        );
+        assert_eq!(moving.get(x, y), plain.get(x, y), "the picture's shadow lies over it");
     }
 
     fn frame_only(n: usize) -> (Canvas, SwitcherLayout) {
@@ -573,18 +489,7 @@ mod tests {
         let l = SwitcherLayout::thumbnails(n, 0, Rect::new(0, 0, 1920, 1040), grid);
         let a = l.canvas();
         let mut c = Canvas::new(a.width as u32, a.height as u32);
-        draw(
-            &mut c,
-            style,
-            &text,
-            16,
-            &l,
-            "",
-            &[],
-            None,
-            usize::MAX,
-            None,
-        );
+        draw(&mut c, style, &text, 16, &l, "", &[], None, usize::MAX, None);
         (c, l)
     }
 
@@ -602,22 +507,14 @@ mod tests {
                 assert_eq!(large.get(x, y), small.get(x, y), "the top left, ({x}, {y})");
             }
             for y in top + STRETCHED_ROW + 1..small.height as i32 {
-                assert_eq!(
-                    large.get(x, y + grow),
-                    small.get(x, y),
-                    "the bottom left, ({x}, {y})"
-                );
+                assert_eq!(large.get(x, y + grow), small.get(x, y), "the bottom left, ({x}, {y})");
             }
         }
         // The right end too, by its distance from the panel's right edge.
         let (sr, lr) = (sx + ls.rect.width, lx + ll.rect.width);
         for d in -SHEEN_REACH..small.width as i32 - sr {
             for y in 0..top + STRETCHED_ROW {
-                assert_eq!(
-                    large.get(lr + d, y),
-                    small.get(sr + d, y),
-                    "the top right, ({d}, {y})"
-                );
+                assert_eq!(large.get(lr + d, y), small.get(sr + d, y), "the top right, ({d}, {y})");
             }
         }
     }
@@ -633,16 +530,8 @@ mod tests {
             let panel_right3 = -l3.canvas().x + l3.rect.width - 1;
             let left = -l.canvas().x;
             for y in 0..c.height as i32 {
-                assert_eq!(
-                    c.get(0, y),
-                    three.get(0, y),
-                    "{n}: the shadow's column 0, row {y}"
-                );
-                assert_eq!(
-                    c.get(left, y),
-                    three.get(left, y),
-                    "{n}: the left outline, row {y}"
-                );
+                assert_eq!(c.get(0, y), three.get(0, y), "{n}: the shadow's column 0, row {y}");
+                assert_eq!(c.get(left, y), three.get(left, y), "{n}: the left outline, row {y}");
                 assert_eq!(
                     c.get(panel_right, y),
                     three.get(panel_right3, y),
@@ -654,10 +543,7 @@ mod tests {
                     "{n}: the shadow's last column, row {y}"
                 );
             }
-            assert!(
-                c.get(left, top + 60) >> 24 > 0xB0,
-                "{n}: the outline is there"
-            );
+            assert!(c.get(left, top + 60) >> 24 > 0xB0, "{n}: the outline is there");
         }
     }
 
@@ -669,18 +555,10 @@ mod tests {
         for n in 3..=21 {
             let (c, l) = frame_only(n);
             let drawn = panel::draw(&PANEL, &Settings::default(), l.rect.width, l.rect.height, 1);
-            assert_eq!(
-                (c.width, c.height),
-                (drawn.width, drawn.height),
-                "{n}: its size"
-            );
+            assert_eq!((c.width, c.height), (drawn.width, drawn.height), "{n}: its size");
             for y in 0..c.height as i32 {
                 for x in 0..c.width as i32 {
-                    assert_eq!(
-                        c.get(x, y),
-                        drawn.get(x, y),
-                        "{n} cells: ({x}, {y}) as drawn"
-                    );
+                    assert_eq!(c.get(x, y), drawn.get(x, y), "{n} cells: ({x}, {y}) as drawn");
                 }
             }
             rows.insert(l.rect.height);
@@ -696,11 +574,7 @@ mod tests {
         let red = Color::rgb(255, 0, 0);
         let mut icon = Canvas::new(32, 32);
         icon.fill_rect(icon.bounds(), red);
-        let cells = [ThumbCell {
-            icon: Some(&icon),
-            picture: Some(r),
-            still: None,
-        }];
+        let cells = [ThumbCell { icon: Some(&icon), picture: Some(r), still: None }];
         let mut c = Canvas::new(a.width as u32, a.height as u32);
         draw_badges(&mut c, &l, &cells);
         let (x, y) = badge(&GRID, r, 32, 1);
@@ -721,24 +595,10 @@ mod tests {
         let pic = one.cells[0];
         let pic = Rect::new(pic.x + 14, pic.y + 8, 116, 69);
         let cells = [
-            ThumbCell {
-                icon: None,
-                picture: Some(pic),
-                still: None,
-            },
-            ThumbCell {
-                icon: None,
-                picture: None,
-                still: None,
-            },
+            ThumbCell { icon: None, picture: Some(pic), still: None },
+            ThumbCell { icon: None, picture: None, still: None },
         ];
-        let cells2 = [
-            ThumbCell {
-                picture: Some(pic.scaled(2)),
-                ..cells[0]
-            },
-            cells[1],
-        ];
+        let cells2 = [ThumbCell { picture: Some(pic.scaled(2)), ..cells[0] }, cells[1]];
         let draw_at = |st: &Style, l: &SwitcherLayout, cells: &[ThumbCell], size: u32| {
             let a = l.canvas();
             let mut c = Canvas::new(a.width as u32, a.height as u32);
@@ -760,9 +620,7 @@ mod tests {
                 panel::in_corner(panel, 7.0, x, y)
                     || panel::beside(panel, x, y)
                     || panel::beside(picture, x, y)
-                    || boxes
-                        .iter()
-                        .any(|&b| panel::in_corner(b, SELECT.radius, x, y))
+                    || boxes.iter().any(|&b| panel::in_corner(b, SELECT.radius, x, y))
             },
         );
     }
@@ -775,13 +633,8 @@ mod tests {
         let l = SwitcherLayout::thumbnails(n, 1, Rect::new(0, 0, 1920, 1040), ICON_GRID);
         let mut red = Canvas::new(32, 32);
         red.fill_rect(red.bounds(), Color::rgb(255, 0, 0));
-        let cells: Vec<ThumbCell> = (0..n)
-            .map(|_| ThumbCell {
-                icon: Some(&red),
-                picture: None,
-                still: None,
-            })
-            .collect();
+        let cells: Vec<ThumbCell> =
+            (0..n).map(|_| ThumbCell { icon: Some(&red), picture: None, still: None }).collect();
         let a = l.canvas();
         let mut c = Canvas::new(a.width as u32, a.height as u32);
         draw(&mut c, style, &text, 16, &l, "", &cells, None, 1, None);
@@ -803,10 +656,7 @@ mod tests {
         // The outline is opaque, the glass between cells translucent.
         assert!(alpha(&c, 0, 30) > 0xC0, "the outline down the left side");
         let glass = alpha(&c, 4, 70);
-        assert!(
-            glass > 0 && glass < 0xF0,
-            "the glass is translucent: {glass:X}"
-        );
+        assert!(glass > 0 && glass < 0xF0, "the glass is translucent: {glass:X}");
         for (k, cell) in l.cells.iter().enumerate() {
             for (dx, dy) in [(12, 12), (43, 43)] {
                 assert_eq!(
@@ -839,18 +689,7 @@ mod tests {
         let cell = well(l.preview.unwrap());
         let a = l.canvas();
         let mut c = Canvas::new(a.width as u32, a.height as u32);
-        draw(
-            &mut c,
-            &style,
-            &text,
-            16 * d as u32,
-            &l,
-            "",
-            &[],
-            Some(&cell),
-            1,
-            None,
-        );
+        draw(&mut c, &style, &text, 16 * d as u32, &l, "", &[], Some(&cell), 1, None);
         (c, l)
     }
 
@@ -861,30 +700,15 @@ mod tests {
             red.fill_rect(red.bounds(), Color::rgb(255, 0, 0));
             red
         });
-        let (iconic, l) = well_panel(1, |_| ThumbCell {
-            icon: Some(&RED),
-            picture: None,
-            still: None,
-        });
+        let (iconic, l) =
+            well_panel(1, |_| ThumbCell { icon: Some(&RED), picture: None, still: None });
         let a = l.canvas();
         let w = l.preview.unwrap();
         let (cx, cy) = (w.x + w.width / 2 - a.x, w.y + w.height / 2 - a.y);
-        assert_eq!(
-            iconic.get(cx - 16, cy - 16),
-            0xFFFF_0000,
-            "the icon's top left"
-        );
-        assert_eq!(
-            iconic.get(cx + 15, cy + 15),
-            0xFFFF_0000,
-            "its bottom right"
-        );
+        assert_eq!(iconic.get(cx - 16, cy - 16), 0xFFFF_0000, "the icon's top left");
+        assert_eq!(iconic.get(cx + 15, cy + 15), 0xFFFF_0000, "its bottom right");
         assert_ne!(iconic.get(cx - 17, cy), 0xFFFF_0000);
-        let (empty, _) = well_panel(1, |_| ThumbCell {
-            icon: None,
-            picture: None,
-            still: None,
-        });
+        let (empty, _) = well_panel(1, |_| ThumbCell { icon: None, picture: None, still: None });
         let (shadowed, _) = well_panel(1, |w| ThumbCell {
             icon: None,
             picture: Some(Rect::new(w.x + 2, w.y + 13, 396, 223)),
@@ -952,18 +776,7 @@ mod tests {
                 l.gliding = Some(Rect::new((c0.x + c1.x) / 2, c0.y, c0.width, c0.height));
                 let a = l.canvas();
                 let mut c = Canvas::new(a.width as u32, a.height as u32);
-                draw(
-                    &mut c,
-                    &style,
-                    &text,
-                    16 * d as u32,
-                    &l,
-                    "",
-                    &[],
-                    None,
-                    1,
-                    None,
-                );
+                draw(&mut c, &style, &text, 16 * d as u32, &l, "", &[], None, 1, None);
                 (format!("s{d}"), crate::pins::fnv(&c))
             })
             .into();
@@ -981,37 +794,13 @@ mod tests {
             let l = SwitcherLayout::thumbnails(n, 0, Rect::new(0, 0, 1920, 1040), ICON_GRID);
             let a = l.canvas();
             let mut c = Canvas::new(a.width as u32, a.height as u32);
-            draw(
-                &mut c,
-                style,
-                &text,
-                16,
-                &l,
-                "",
-                &[],
-                None,
-                usize::MAX,
-                None,
-            );
-            let drawn = panel::draw(
-                &ICON_PANEL,
-                &Settings::default(),
-                l.rect.width,
-                l.rect.height,
-                1,
-            );
-            assert_eq!(
-                (c.width, c.height),
-                (drawn.width, drawn.height),
-                "{n}: its size"
-            );
+            draw(&mut c, style, &text, 16, &l, "", &[], None, usize::MAX, None);
+            let drawn =
+                panel::draw(&ICON_PANEL, &Settings::default(), l.rect.width, l.rect.height, 1);
+            assert_eq!((c.width, c.height), (drawn.width, drawn.height), "{n}: its size");
             for y in 0..c.height as i32 {
                 for x in 0..c.width as i32 {
-                    assert_eq!(
-                        c.get(x, y),
-                        drawn.get(x, y),
-                        "{n} cells: ({x}, {y}) as drawn"
-                    );
+                    assert_eq!(c.get(x, y), drawn.get(x, y), "{n} cells: ({x}, {y}) as drawn");
                 }
             }
             rows.insert(l.rect.height);
@@ -1039,11 +828,7 @@ mod tests {
         panel::assert_round_corner("select", &select, (0, 0), 2.0 * SELECT.radius, 90, 4);
         panel::assert_round_corner("hot", &hot, (0, 0), 2.0 * HOT.radius, 20, 4);
         for y in [8, h, 2 * h - 9] {
-            assert_ne!(
-                select.get(9, y),
-                hot.get(9, y),
-                "row {y}: the states differ"
-            );
+            assert_ne!(select.get(9, y), hot.get(9, y), "row {y}: the states differ");
         }
     }
 
@@ -1075,14 +860,8 @@ mod tests {
                     .unwrap()
             };
             let what = format!("over {back:?}");
-            assert!(
-                edge(&boxed, &plain, 1) >= 40,
-                "{what}: the selection's edge shows"
-            );
-            assert!(
-                edge(&boxed, &plain, 2) >= 24,
-                "{what}: the hot box's edge shows"
-            );
+            assert!(edge(&boxed, &plain, 1) >= 40, "{what}: the selection's edge shows");
+            assert!(edge(&boxed, &plain, 2) >= 24, "{what}: the hot box's edge shows");
             let sel = l.cells[1];
             let hot = l.cells[2];
             let y = |c: Rect| c.y + c.height / 2 - a.y;
@@ -1094,10 +873,7 @@ mod tests {
                 })
                 .max()
                 .unwrap();
-            assert!(
-                diff >= 24,
-                "{what}: the selection and the hot box differ: {diff}"
-            );
+            assert!(diff >= 24, "{what}: the selection and the hot box differ: {diff}");
         }
     }
 
@@ -1107,16 +883,9 @@ mod tests {
             let p = shadow_part(d);
             let m = PICTURE_SHADOW.margin.scaled(d);
             let inside = (m.left + 4 * d, m.top + 4 * d);
-            assert_eq!(
-                p.atlas.get(inside.0, inside.1),
-                0,
-                "x{d}: clear under the picture"
-            );
+            assert_eq!(p.atlas.get(inside.0, inside.1), 0, "x{d}: clear under the picture");
             let below = (m.left + 4 * d, m.top + 9 * d + d);
-            assert!(
-                p.atlas.get(below.0, below.1) >> 24 > 40,
-                "x{d}: shadow below it"
-            );
+            assert!(p.atlas.get(below.0, below.1) >> 24 > 40, "x{d}: shadow below it");
         }
     }
 
@@ -1136,14 +905,9 @@ mod tests {
         let cell = l.cells[1];
         let (x, y) = (cell.x + 6 - a.x, cell.y + 10 - a.y);
         let ch = |p: u32, sh: u32| ((p >> sh) & 0xFF) as i32;
-        let lift: Vec<i32> = [16, 8, 0]
-            .iter()
-            .map(|&sh| ch(lit.get(x, y), sh) - ch(plain.get(x, y), sh))
-            .collect();
-        assert!(
-            lift.iter().all(|&d| d > 30),
-            "lighter in every channel: {lift:?}"
-        );
+        let lift: Vec<i32> =
+            [16, 8, 0].iter().map(|&sh| ch(lit.get(x, y), sh) - ch(plain.get(x, y), sh)).collect();
+        assert!(lift.iter().all(|&d| d > 30), "lighter in every channel: {lift:?}");
         let blue = |p: u32| ch(p, 0) - ch(p, 16);
         assert!(
             blue(lit.get(x, y)) <= blue(plain.get(x, y)),

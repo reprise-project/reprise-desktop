@@ -9,21 +9,14 @@ fn settings() -> Settings {
     Settings {
         confirm: true,
         independent: false,
-        global: Rule {
-            remove_immediately: false,
-            max_percent: 10,
-        },
+        global: Rule { remove_immediately: false, max_percent: 10 },
         drives: BTreeMap::new(),
         older_than_days: 0,
     }
 }
 
 fn drive(key: &str, label: &str) -> Drive {
-    Drive {
-        key: key.into(),
-        label: label.into(),
-        size: 21_365_735_424,
-    }
+    Drive { key: key.into(), label: label.into(), size: 21_365_735_424 }
 }
 
 fn sheet() -> BinSheet {
@@ -53,10 +46,7 @@ fn a_landing_drive_tab_keeps_the_open_tab_and_the_boxes() {
     let all = vec![home.clone(), drive("a", "A"), drive("b", "B")];
     assert!(s.show_drives(all.clone()));
     assert!(!s.show_drives(all));
-    assert_eq!(
-        s.sheet.tabs.labels,
-        ["Global", "Local Disk (/home)", "A", "B"]
-    );
+    assert_eq!(s.sheet.tabs.labels, ["Global", "Local Disk (/home)", "A", "B"]);
     assert_eq!(s.sheet.tabs.open, 3, "B's tab stays open");
     assert!(!s.pending.confirm, "what the boxes said");
     s.sheet.open_tab(2);
@@ -109,8 +99,7 @@ fn the_do_not_move_second_line_follows_the_label_in_every_look() {
             );
         }
         let top = |x: i32, y: std::ops::Range<i32>| {
-            y.into_iter()
-                .find(|&y| (x..x + 6).any(|x| c.get(x, y) & 0xFF < 0xA0))
+            y.into_iter().find(|&y| (x..x + 6).any(|x| c.get(x, y) & 0xFF < 0xA0))
         };
         let (d_top, r_top) = match i {
             Interface::Classic => (96, 109),
@@ -133,10 +122,7 @@ fn the_do_not_move_second_line_follows_the_label_in_every_look() {
 #[test]
 fn a_greyed_do_not_move_label_greys_both_lines_alike() {
     crate::pins::fonts();
-    let independent = Settings {
-        independent: true,
-        ..settings()
-    };
+    let independent = Settings { independent: true, ..settings() };
     let page = BinSheet::new(independent, vec![drive("home", "Local Disk (/home)")]).page_global();
     for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
         let theme = crate::interfaces::theme_for(i);
@@ -159,10 +145,7 @@ fn a_greyed_do_not_move_label_greys_both_lines_alike() {
         let first = ink(Rect::new(44, 91, 200, 14));
         let second = ink(Rect::new(44, 105, 200, 14));
         assert!(second.0 < Some(face_luma), "{i:?}: the second line inks");
-        assert_eq!(
-            second, first,
-            "{i:?}: (darkest ink, highlight) of each line"
-        );
+        assert_eq!(second, first, "{i:?}: (darkest ink, highlight) of each line");
     }
 }
 
@@ -191,11 +174,7 @@ fn the_trackbar_and_its_percentage_follow_the_setting() {
         Control::TrackBar(t) => trackbar::layout(t, bar.rect.x, bar.rect.y, bar.rect.width),
         _ => panic!(),
     };
-    assert_eq!(
-        lay.thumb.x + lay.thumb.width / 2,
-        lay.ticks[10],
-        "10% on the second tick"
-    );
+    assert_eq!(lay.thumb.x + lay.thumb.width / 2, lay.ticks[10], "10% on the second tick");
     // The thumb covers the channel where it sits.
     let mut s = sheet();
     let ten = draw(&s);
@@ -208,16 +187,10 @@ fn the_trackbar_and_its_percentage_follow_the_setting() {
     assert_eq!(ten.get(lay.ticks[90], row), c.get(lay.ticks[90], row));
     let ink =
         |c: &Canvas, colour: u32| (176..189).any(|y| (139..180).any(|x| c.get(x, y) == colour));
-    assert!(
-        ink(&c, theme.colors.button_text.argb()),
-        "the live percentage"
-    );
+    assert!(ink(&c, theme.colors.button_text.argb()), "the live percentage");
     s.pending.independent = true;
     let c = draw(&s);
-    assert!(
-        !ink(&c, theme.colors.button_text.argb()),
-        "greyed with its group"
-    );
+    assert!(!ink(&c, theme.colors.button_text.argb()), "greyed with its group");
     assert!(ink(&c, theme.colors.button_shadow.argb()));
 }
 
@@ -240,16 +213,9 @@ fn a_second_row_of_tabs_grows_the_sheet_and_survives_a_rebuild() {
     assert_eq!(ok(&s), Rect::new(95, 364, 75, 23));
     s.rebuild();
     assert_eq!(ok(&s), Rect::new(95, 364, 75, 23));
-    assert_eq!(
-        s.sheet.pages[0].rect("confirm").unwrap(),
-        Rect::new(30, 260, 13, 13)
-    );
+    assert_eq!(s.sheet.pages[0].rect("confirm").unwrap(), Rect::new(30, 260, 13, 13));
     let l = s.sheet.layout(&text, px);
-    assert!(
-        l.tabs
-            .iter()
-            .all(|r| r.x >= page.x && r.right() <= page.right())
-    );
+    assert!(l.tabs.iter().all(|r| r.x >= page.x && r.right() <= page.right()));
     assert_eq!(l.tabs[0].bottom(), page.y, "the open tab meets the page");
 }
 
@@ -276,33 +242,17 @@ fn pages_sit_on_their_pixels() {
     assert_eq!(lay.ticks.last(), Some(&259));
     assert!(matches!(
         bar.control,
-        Control::TrackBar(TrackBar {
-            pos: 10,
-            count: 101,
-            enabled: true,
-            ..
-        })
+        Control::TrackBar(TrackBar { pos: 10, count: 101, enabled: true, .. })
     ));
     assert!(matches!(
         g.item("all").unwrap().control,
-        Control::Radio {
-            checked: true,
-            enabled: true,
-            ..
-        }
+        Control::Radio { checked: true, enabled: true, .. }
     ));
     assert!(matches!(
         g.item("confirm").unwrap().control,
-        Control::Check {
-            checked: true,
-            enabled: true,
-            ..
-        }
+        Control::Check { checked: true, enabled: true, .. }
     ));
-    assert!(matches!(
-        g.item("apply").unwrap().control,
-        Control::Button { enabled: false, .. }
-    ));
+    assert!(matches!(g.item("apply").unwrap().control, Control::Button { enabled: false, .. }));
     assert_eq!(rect("ok"), Rect::new(95, 346, 75, 23));
     assert_eq!(rect("cancel"), Rect::new(176, 346, 75, 23));
     assert_eq!(rect("apply"), Rect::new(257, 346, 75, 23));
@@ -310,10 +260,7 @@ fn pages_sit_on_their_pixels() {
     let d = &pages[1];
     assert_eq!(label(d, "size_of"), "19.9 GB");
     assert_eq!(label(d, "reserved"), "1.98 GB");
-    assert!(matches!(
-        d.item("no_bin").unwrap().control,
-        Control::Check { enabled: false, .. }
-    ));
+    assert!(matches!(d.item("no_bin").unwrap().control, Control::Check { enabled: false, .. }));
     assert_eq!(d.rect("no_bin").unwrap().x, 21);
     assert_eq!(d.rect("size_of").unwrap(), Rect::new(153, 41, 160, 13));
     assert!(d.item("confirm").is_none());
@@ -324,17 +271,11 @@ fn boxes_feed_the_settings_and_ok_applies_them() {
     let mut s = sheet();
     assert_eq!(press(&mut s, "no_bin", Key::Space), Outcome::Redraw);
     assert_eq!(press(&mut s, "confirm", Key::Space), Outcome::Redraw);
-    let mut want = Settings {
-        confirm: false,
-        ..settings()
-    };
+    let mut want = Settings { confirm: false, ..settings() };
     want.global.remove_immediately = true;
     assert_eq!(s.pending, want);
     let page = s.sheet.open();
-    assert!(matches!(
-        page.item("apply").unwrap().control,
-        Control::Button { enabled: true, .. }
-    ));
+    assert!(matches!(page.item("apply").unwrap().control, Control::Button { enabled: true, .. }));
     assert!(
         matches!(
             page.item("size").unwrap().control,
@@ -344,22 +285,13 @@ fn boxes_feed_the_settings_and_ok_applies_them() {
     );
     assert_eq!(
         s.event(propsheet::Event::Apply),
-        Outcome::Save {
-            settings: want.clone(),
-            close: false
-        }
+        Outcome::Save { settings: want.clone(), close: false }
     );
     assert!(matches!(
         s.sheet.open().item("apply").unwrap().control,
         Control::Button { enabled: false, .. }
     ));
-    assert_eq!(
-        s.event(propsheet::Event::Ok),
-        Outcome::Save {
-            settings: want,
-            close: true
-        }
-    );
+    assert_eq!(s.event(propsheet::Event::Ok), Outcome::Save { settings: want, close: true });
     assert_eq!(s.event(propsheet::Event::Cancel), Outcome::Close);
 }
 
@@ -379,18 +311,10 @@ fn the_age_box_sets_the_days_old_items_are_kept() {
     press(&mut s, "aging", Key::Space);
     assert_eq!(s.pending.older_than_days, 0);
     assert_eq!(days(&s), (31, false));
-    let Outcome::Save {
-        settings: saved, ..
-    } = s.event(propsheet::Event::Ok)
-    else {
-        panic!()
-    };
+    let Outcome::Save { settings: saved, .. } = s.event(propsheet::Event::Ok) else { panic!() };
     assert_eq!(saved.older_than_days, 0);
 
-    let set = Settings {
-        older_than_days: 7,
-        ..settings()
-    };
+    let set = Settings { older_than_days: 7, ..settings() };
     assert_eq!(days(&BinSheet::new(set, vec![])), (7, true));
 }
 
@@ -411,10 +335,7 @@ fn independent_drives_take_their_own_settings() {
     let mut s = BinSheet::new(settings(), drives);
     s.sheet.open_mut().focus_id("all");
     let ev = s.sheet.key(Key::Up, None);
-    assert_eq!(
-        ev,
-        propsheet::Event::Page(0, FormEvent::Changed("independent"))
-    );
+    assert_eq!(ev, propsheet::Event::Page(0, FormEvent::Changed("independent")));
     s.event(ev);
     assert!(s.pending.independent);
     assert!(matches!(
@@ -450,10 +371,7 @@ fn the_sheet_is_338x376_with_a_tab_per_drive() {
 #[test]
 fn the_sheet_draws_its_pins() {
     let drives = vec![drive("home", "Local Disk (/home)"), drive("5A1F", "STICK")];
-    let independent = Settings {
-        independent: true,
-        ..settings()
-    };
+    let independent = Settings { independent: true, ..settings() };
     let states = [
         ("global", BinSheet::new(settings(), drives.clone()), 0),
         ("drive", BinSheet::new(independent, drives), 2),
@@ -462,10 +380,8 @@ fn the_sheet_draws_its_pins() {
     for look in [Interface::Classic, Interface::Blue, Interface::Glass] {
         for (name, s, tab) in &states {
             for scale in [1, 2] {
-                let theme = Theme {
-                    access_keys: true,
-                    ..crate::interfaces::theme_for(look).scaled(scale)
-                };
+                let theme =
+                    Theme { access_keys: true, ..crate::interfaces::theme_for(look).scaled(scale) };
                 let text = TextRenderer::load(&theme.fonts);
                 let p = theme.paint();
                 let mut s = s.clone();

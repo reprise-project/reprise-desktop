@@ -10,14 +10,11 @@ fn a_field_copies_its_selection_and_takes_a_paste() {
     assert!(a.event(MAIN, Event::Key(ctrl(b'v')), &mut ctx).paste);
     a.event(MAIN, Event::Pasted("1|1 2\nmore".into()), &mut ctx);
     let behavior = Page::WindowBehavior.index();
-    let text = |a: &SettingsApp| match &a.sheet.pages[behavior]
-        .item("snap_layouts")
-        .unwrap()
-        .control
-    {
-        form::Control::Edit { edit, .. } => edit.text().to_string(),
-        _ => unreachable!(),
-    };
+    let text =
+        |a: &SettingsApp| match &a.sheet.pages[behavior].item("snap_layouts").unwrap().control {
+            form::Control::Edit { edit, .. } => edit.text().to_string(),
+            _ => unreachable!(),
+        };
     assert_eq!(text(&a), "1|1 2", "the paste's first line goes in");
     a.event(MAIN, Event::Key(ctrl(b'a')), &mut ctx);
     let r = a.event(MAIN, Event::Key(ctrl(b'c')), &mut ctx);
@@ -32,36 +29,22 @@ fn a_field_pick_is_the_primary_selection_and_a_middle_click_pastes_at_the_press(
     a.open_page(Page::WindowBehavior, Some("snap_layouts"));
     a.event(MAIN, Event::Key(ctrl(b'v')), &mut ctx);
     a.event(MAIN, Event::Pasted("1|1 2".into()), &mut ctx);
-    let shift = Mods {
-        shift: true,
-        ..Mods::default()
-    };
+    let shift = Mods { shift: true, ..Mods::default() };
     press_key(&mut a, &ctx, keysym::HOME, shift);
     let up = key_input(keysym::SHIFT_L, Mods::default(), None);
     a.event(MAIN, Event::KeyUp(up), &mut ctx);
     let offered = repriseapp::keys::take_clipboard_for_tests().copy_primary;
-    assert_eq!(
-        offered.as_deref(),
-        Some("1|1 2"),
-        "letting Shift go offers the pick"
-    );
+    assert_eq!(offered.as_deref(), Some("1|1 2"), "letting Shift go offers the pick");
     a.sheet.open_mut().set_focus(None);
     press_control(&mut a, &mut ctx, "snap_layouts", repriseapp::BTN_MIDDLE);
     assert!(repriseapp::keys::take_clipboard_for_tests().paste_primary);
     a.event(MAIN, Event::PastedPrimary("2|2 ".into()), &mut ctx);
     let behavior = Page::WindowBehavior.index();
-    let text = match &a.sheet.pages[behavior]
-        .item("snap_layouts")
-        .unwrap()
-        .control
-    {
+    let text = match &a.sheet.pages[behavior].item("snap_layouts").unwrap().control {
         form::Control::Edit { edit, .. } => edit.text().to_string(),
         _ => unreachable!(),
     };
-    assert_eq!(
-        text, "2|2 1|1 2",
-        "the text lands where the middle button went down"
-    );
+    assert_eq!(text, "2|2 1|1 2", "the text lands where the middle button went down");
 }
 
 #[test]
@@ -69,39 +52,25 @@ fn the_permission_list_takes_its_tab_stop_after_its_check_on_the_privacy_page() 
     let mut a = app("privacy-tab");
     let ctx = test_ctx();
     a.open_page(Page::Privacy, None);
-    assert!(
-        !a.permissions_focus,
-        "opening the page leaves the list unfocused"
-    );
+    assert!(!a.permissions_focus, "opening the page leaves the list unfocused");
 
     let page = a.sheet.open_mut();
     let check = page.index_of(pages::PRIVACY_LOCATION).unwrap();
     page.set_focus(Some(check));
     tab(&mut a, &ctx, false);
-    assert!(
-        a.permissions_focus && a.permissions.focus_ring,
-        "Tab from the check enters the list"
-    );
+    assert!(a.permissions_focus && a.permissions.focus_ring, "Tab from the check enters the list");
     assert_eq!(a.sheet.open().focus(), None, "one dotted rectangle");
 
     tab(&mut a, &ctx, false);
     assert!(!a.permissions_focus);
-    let next = a
-        .sheet
-        .open()
-        .focus()
-        .expect("a form control after the list");
+    let next = a.sheet.open().focus().expect("a form control after the list");
     assert!(next > check, "Tab leaves the list onward, got item {next}");
 
     tab(&mut a, &ctx, true);
     assert!(a.permissions_focus, "Shift+Tab comes back into the list");
     tab(&mut a, &ctx, true);
     assert!(!a.permissions_focus);
-    assert_eq!(
-        a.sheet.open().focus(),
-        Some(check),
-        "Shift+Tab leaves it for its check"
-    );
+    assert_eq!(a.sheet.open().focus(), Some(check), "Shift+Tab leaves it for its check");
 }
 
 #[test]
@@ -119,17 +88,10 @@ fn the_shortcut_list_takes_its_tab_stop_after_the_delay() {
     assert!(a.shortcuts_focus, "Shift+Tab comes back into the list");
     tab(&mut a, &ctx, true);
     assert!(!a.shortcuts_focus);
-    assert_eq!(
-        focused_id(&a),
-        Some(pages::SC_OVERLAY_MS),
-        "Shift+Tab leaves it for the delay"
-    );
+    assert_eq!(focused_id(&a), Some(pages::SC_OVERLAY_MS), "Shift+Tab leaves it for the delay");
 
     tab(&mut a, &ctx, false);
-    assert!(
-        a.shortcuts_focus && a.shortcuts.focus_ring,
-        "Tab from the delay enters the list"
-    );
+    assert!(a.shortcuts_focus && a.shortcuts.focus_ring, "Tab from the delay enters the list");
     assert_eq!(a.sheet.open().focus(), None, "one dotted rectangle");
 }
 
@@ -173,10 +135,7 @@ fn a_name_typed_on_a_side_list_picks_its_row_and_presses_no_button() {
     };
     a.defaults = Some(defaultspage::tests::defaults());
     a.open_page(Page::DefaultPrograms, None);
-    a.types.rows = [".doc", ".ods", ".odt", ".zip"]
-        .map(row)
-        .into_iter()
-        .collect();
+    a.types.rows = [".doc", ".ods", ".odt", ".zip"].map(row).into_iter().collect();
     a.focus_types(true);
     for (text, at) in [("odt", 2), (".zip", 3), (".do", 0)] {
         a.types.typed = Default::default();
@@ -198,15 +157,8 @@ fn the_on_screen_keyboard_note_names_the_next_step() {
             _ => unreachable!("a note"),
         }
     };
-    assert!(
-        note(&a).starts_with("For touch, install squeekboard"),
-        "{}",
-        note(&a)
-    );
-    let there = crate::homeread::Themes {
-        squeekboard: true,
-        ..Default::default()
-    };
+    assert!(note(&a).starts_with("For touch, install squeekboard"), "{}", note(&a));
+    let there = crate::homeread::Themes { squeekboard: true, ..Default::default() };
     a.themes_read(&there);
     assert!(note(&a).starts_with("Add squeekboard"), "{}", note(&a));
     a.entries[1].exec_line = "/usr/bin/squeekboard".into();
@@ -235,51 +187,32 @@ fn the_file_types_list_takes_its_tab_stop_after_the_filter() {
     let filter = page_index(&a, defaultspage::FILTER);
     a.sheet.open_mut().set_focus(Some(filter));
     tab(&mut a, &ctx, false);
-    assert!(
-        a.types_focus && a.types.focus_ring,
-        "Tab from the filter enters the list"
-    );
+    assert!(a.types_focus && a.types.focus_ring, "Tab from the filter enters the list");
     assert_eq!(a.sheet.open().focus(), None, "one dotted rectangle");
     tab(&mut a, &ctx, false);
     assert!(!a.types_focus);
     let (page, filter) = (a.sheet.open(), page_index(&a, defaultspage::FILTER));
     let next = page.focus().expect("a form control after the list");
-    assert!(
-        next > filter,
-        "Tab leaves the list onward, got {}",
-        page.items[next].id
-    );
+    assert!(next > filter, "Tab leaves the list onward, got {}", page.items[next].id);
 
     tab(&mut a, &ctx, true);
     assert!(a.types_focus, "Shift+Tab comes back into the list");
     tab(&mut a, &ctx, true);
     assert!(!a.types_focus);
-    assert_eq!(
-        focused_id(&a),
-        Some(defaultspage::FILTER),
-        "Shift+Tab leaves it for the filter"
-    );
+    assert_eq!(focused_id(&a), Some(defaultspage::FILTER), "Shift+Tab leaves it for the filter");
 }
 
 const FIELD: [bool; 4] = [true, false, false, false];
 
 fn ctrl_key(a: &mut SettingsApp, ctx: &Ctx, sym: u32, shift: bool) {
-    let mods = Mods {
-        ctrl: true,
-        shift,
-        alt: false,
-    };
+    let mods = Mods { ctrl: true, shift, alt: false };
     press_key(a, ctx, sym, mods);
 }
 
 fn press_search_field(a: &mut SettingsApp, ctx: &mut Ctx) {
     ctx.size = (1920, 1080);
     let px = a.sheet.open().units().px(ctx.theme.fonts.size_px);
-    let field = a
-        .sheet
-        .layout(&ctx.text, px)
-        .search
-        .expect("a search field");
+    let field = a.sheet.layout(&ctx.text, px).search.expect("a search field");
     let press = PointerInput::Press {
         x: field.x + 4,
         y: field.y + 4,
@@ -293,13 +226,8 @@ fn press_search_field(a: &mut SettingsApp, ctx: &mut Ctx) {
 fn press_control(a: &mut SettingsApp, ctx: &mut Ctx, id: &str, button: u32) {
     ctx.size = (1920, 1080);
     let r = a.sheet.open().rect(id).expect("the control");
-    let press = PointerInput::Press {
-        x: r.x + 4,
-        y: r.y + 4,
-        button,
-        time: 0,
-        mods: Mods::default(),
-    };
+    let press =
+        PointerInput::Press { x: r.x + 4, y: r.y + 4, button, time: 0, mods: Mods::default() };
     a.event(MAIN, Event::Pointer(press), ctx);
 }
 
@@ -308,11 +236,7 @@ fn the_search_field_and_a_side_list_never_hold_the_keyboard_together() {
     let mut a = app("search-side-list");
     let mut ctx = test_ctx();
     a.open_page(Page::Shortcuts, None);
-    assert_eq!(
-        holders(&a),
-        SIDE_LIST,
-        "the page opens on its shortcut list"
-    );
+    assert_eq!(holders(&a), SIDE_LIST, "the page opens on its shortcut list");
 
     press_search_field(&mut a, &mut ctx);
     assert_eq!(holders(&a), FIELD, "a press in the field");
@@ -340,11 +264,7 @@ fn the_search_field_and_a_side_list_never_hold_the_keyboard_together() {
     ctrl_key(&mut a, &ctx, tab_sym, true);
     ctrl_key(&mut a, &ctx, u32::from(b'f'), false);
     assert_eq!(holders(&a), FIELD, "Ctrl+F on the page before Shortcuts");
-    assert_ne!(
-        a.sheet.tabs.open,
-        Page::Shortcuts.index(),
-        "Ctrl+Shift+Tab leaves Shortcuts"
-    );
+    assert_ne!(a.sheet.tabs.open, Page::Shortcuts.index(), "Ctrl+Shift+Tab leaves Shortcuts");
     ctrl_key(&mut a, &ctx, tab_sym, false);
     assert_eq!(a.sheet.tabs.open, Page::Shortcuts.index());
     assert_eq!(holders(&a), SIDE_LIST, "Ctrl+Tab from the field");
@@ -361,29 +281,15 @@ fn the_search_field_and_a_side_list_never_hold_the_keyboard_together() {
 
 #[test]
 fn a_side_list_never_fires_the_pages_access_keys() {
-    let alt = Mods {
-        alt: true,
-        ..Mods::default()
-    };
+    let alt = Mods { alt: true, ..Mods::default() };
     for (page, letter) in [(Page::Startup, "r"), (Page::Shortcuts, "d")] {
         let (mut a, mut ctx) = (app("side-list-letters"), test_ctx());
         a.open_page(page, None);
         assert_eq!(holders(&a), SIDE_LIST, "{page:?}");
         typed(&mut a, &mut ctx, letter);
-        assert_eq!(
-            holders(&a),
-            SIDE_LIST,
-            "{page:?}: {letter} stays on the list"
-        );
-        a.key(
-            key_input(u32::from(b'd'), alt, Some("d")),
-            &ctx.forms().controls(),
-        );
-        assert_eq!(
-            holders(&a),
-            PAGE,
-            "{page:?}: Alt+D for Add takes it to the page"
-        );
+        assert_eq!(holders(&a), SIDE_LIST, "{page:?}: {letter} stays on the list");
+        a.key(key_input(u32::from(b'd'), alt, Some("d")), &ctx.forms().controls());
+        assert_eq!(holders(&a), PAGE, "{page:?}: Alt+D for Add takes it to the page");
     }
 }
 
@@ -394,10 +300,7 @@ fn the_search_field_and_the_permission_list_never_hold_the_keyboard_together() {
     let mut ctx = test_ctx();
     a.open_page(Page::Privacy, None);
     a.permissions_due = false;
-    pages::fill_permissions(
-        &mut a.permissions,
-        &[("Maps".into(), "Location".into(), true)],
-    );
+    pages::fill_permissions(&mut a.permissions, &[("Maps".into(), "Location".into(), true)]);
 
     press_search_field(&mut a, &mut ctx);
     assert_eq!(holders(&a), FIELD, "a press in the field");
@@ -405,11 +308,7 @@ fn the_search_field_and_the_permission_list_never_hold_the_keyboard_together() {
     assert_eq!(holders(&a), SIDE_LIST, "a press on the permission list");
 
     press_search_field(&mut a, &mut ctx);
-    assert_eq!(
-        holders(&a),
-        FIELD,
-        "a press in the field takes it from the list"
-    );
+    assert_eq!(holders(&a), FIELD, "a press in the field takes it from the list");
 
     let tab_sym = keysym::TAB;
     ctrl_key(&mut a, &ctx, tab_sym, true);
@@ -418,20 +317,13 @@ fn the_search_field_and_the_permission_list_never_hold_the_keyboard_together() {
     assert_eq!(holders(&a), FIELD, "Ctrl+F on the page before Privacy");
     ctrl_key(&mut a, &ctx, tab_sym, false);
     assert_eq!(registry::open(&a.sheet), Page::Privacy);
-    assert!(
-        !holders(&a)[1],
-        "Ctrl+Tab from the field: the list is not the page's first stop"
-    );
+    assert!(!holders(&a)[1], "Ctrl+Tab from the field: the list is not the page's first stop");
 
     ctrl_key(&mut a, &ctx, u32::from(b'f'), false);
     assert_eq!(holders(&a), FIELD, "Ctrl+F on Privacy");
     tab(&mut a, &ctx, true);
     assert_eq!(holders(&a), PAGE, "Shift+Tab off the field");
-    assert_eq!(
-        focused_id(&a),
-        Some(propsheet::CANCEL),
-        "Privacy's last stop (Apply is greyed)"
-    );
+    assert_eq!(focused_id(&a), Some(propsheet::CANCEL), "Privacy's last stop (Apply is greyed)");
 }
 
 #[test]
@@ -455,17 +347,7 @@ fn send(a: &mut SettingsApp, ctx: &mut Ctx, ev: PointerInput) {
 fn left_drag(a: &mut SettingsApp, ctx: &mut Ctx, (x, y): (i32, i32), to: Option<(i32, i32)>) {
     let (button, mods) = (BTN_LEFT, Mods::default());
     let time = 0;
-    send(
-        a,
-        ctx,
-        PointerInput::Press {
-            x,
-            y,
-            button,
-            time,
-            mods,
-        },
-    );
+    send(a, ctx, PointerInput::Press { x, y, button, time, mods });
     let (x, y) = to.unwrap_or((x, y));
     send(a, ctx, PointerInput::Motion { x, y });
     send(a, ctx, PointerInput::Release { x, y, button, mods });
@@ -489,24 +371,11 @@ fn an_error_box_mid_drag_lets_go_of_the_side_list_thumb() {
     let p = scrollbar_parts(sb, 1, 0, lay.rows, list.slots(), false, lay.thumb_min);
     let thumb = p.thumb.expect("a thumb");
     let (x, y) = (thumb.x + 2, thumb.y + 3);
-    let press = PointerInput::Press {
-        x,
-        y,
-        button: BTN_LEFT,
-        time: 0,
-        mods: Mods::default(),
-    };
+    let press = PointerInput::Press { x, y, button: BTN_LEFT, time: 0, mods: Mods::default() };
     send(&mut a, &mut ctx, press);
     fail_under_box(&mut a, &ctx, "refused");
     close_box(&mut a, &mut ctx);
-    send(
-        &mut a,
-        &mut ctx,
-        PointerInput::Motion {
-            x: x + 40,
-            y: sb.bottom(),
-        },
-    );
+    send(&mut a, &mut ctx, PointerInput::Motion { x: x + 40, y: sb.bottom() });
     assert_eq!(top(&mut a), 0, "the list stays at its top");
     assert!(!a.dirty());
 }
@@ -518,24 +387,14 @@ fn an_error_box_mid_drag_lets_go_of_a_page_trackbar() {
     ctx.size = (1920, 1080);
     a.open_page(Page::Mouse, None);
     send(&mut a, &mut ctx, PointerInput::Motion { x: 0, y: 0 });
-    let r = a
-        .sheet
-        .open()
-        .rect("mouse_speed")
-        .expect("the speed trackbar");
+    let r = a.sheet.open().rect("mouse_speed").expect("the speed trackbar");
     let Some(form::Control::TrackBar(t)) = a.sheet.open().item("mouse_speed").map(|i| &i.control)
     else {
         panic!("the speed is a trackbar");
     };
     let (pos, thumb) = (t.pos, trackbar::layout(t, r.x, r.y, r.width).thumb);
     let (x, y) = (thumb.x + thumb.width / 2, thumb.y + thumb.height / 2);
-    let press = PointerInput::Press {
-        x,
-        y,
-        button: BTN_LEFT,
-        time: 0,
-        mods: Mods::default(),
-    };
+    let press = PointerInput::Press { x, y, button: BTN_LEFT, time: 0, mods: Mods::default() };
     send(&mut a, &mut ctx, press);
     fail_under_box(&mut a, &ctx, "refused");
     close_box(&mut a, &mut ctx);
@@ -565,35 +424,16 @@ fn the_shortcut_list_thumb_drags_to_the_end_and_the_track_pages_back() {
 
     left_drag(&mut a, &mut ctx, (x, y), Some((x + 40, sb.bottom())));
     let end = top(&mut a);
-    assert!(
-        end > lay.rows,
-        "the drag off the bar's side reaches the end"
-    );
+    assert!(end > lay.rows, "the drag off the bar's side reaches the end");
     send(&mut a, &mut ctx, PointerInput::Motion { x, y: sb.y });
     assert_eq!(top(&mut a), end, "the release lets go of the thumb");
     let (bx, by) = (lay.body.x + 8, lay.body.y + 8);
-    send(
-        &mut a,
-        &mut ctx,
-        PointerInput::Scroll {
-            x: bx,
-            y: by,
-            rows: 3,
-        },
-    );
+    send(&mut a, &mut ctx, PointerInput::Scroll { x: bx, y: by, rows: 3 });
     assert_eq!(top(&mut a), end, "nothing lies past the end");
 
     left_drag(&mut a, &mut ctx, (x, sb.y + cm.scroll + 2), None);
     assert_eq!(top(&mut a), end - lay.rows, "the track pages back");
-    send(
-        &mut a,
-        &mut ctx,
-        PointerInput::Scroll {
-            x: bx,
-            y: by,
-            rows: -1,
-        },
-    );
+    send(&mut a, &mut ctx, PointerInput::Scroll { x: bx, y: by, rows: -1 });
     assert_eq!(top(&mut a), end - lay.rows - 1, "the wheel scrolls a row");
 }
 
@@ -612,24 +452,10 @@ fn a_thumb_held_across_a_page_switch_lets_go_at_the_release() {
     let thumb = p.thumb.expect("a thumb");
     let (x, y) = (thumb.x + 2, thumb.y + 3);
     let (button, mods) = (BTN_LEFT, Mods::default());
-    send(
-        &mut a,
-        &mut ctx,
-        PointerInput::Press {
-            x,
-            y,
-            button,
-            time: 0,
-            mods,
-        },
-    );
+    send(&mut a, &mut ctx, PointerInput::Press { x, y, button, time: 0, mods });
     ctrl_key(&mut a, &ctx, keysym::TAB, false);
     assert_ne!(registry::open(&a.sheet), Page::Shortcuts);
-    send(
-        &mut a,
-        &mut ctx,
-        PointerInput::Release { x, y, button, mods },
-    );
+    send(&mut a, &mut ctx, PointerInput::Release { x, y, button, mods });
 
     a.open_page(Page::Shortcuts, None);
     send(&mut a, &mut ctx, PointerInput::Motion { x, y: sb.bottom() });
@@ -651,13 +477,7 @@ fn a_header_lit_during_a_thumb_drag_redraws_at_once() {
     let p = scrollbar_parts(sb, 1, 0, lay.rows, list.slots(), false, lay.thumb_min);
     let thumb = p.thumb.expect("a thumb");
     let (button, mods) = (BTN_LEFT, Mods::default());
-    let press = PointerInput::Press {
-        x: thumb.x + 2,
-        y: thumb.y + 3,
-        button,
-        time: 0,
-        mods,
-    };
+    let press = PointerInput::Press { x: thumb.x + 2, y: thumb.y + 3, button, time: 0, mods };
     send(&mut a, &mut ctx, press);
     let (hx, hy) = (lay.header.x + 8, lay.header.y + lay.header.height / 2);
     let over = PointerInput::Motion { x: hx, y: hy };
@@ -674,14 +494,8 @@ fn an_access_key_after_a_page_list_click_gives_its_field_the_arrows() {
     let (mut a, mut ctx) = (app("access-after-list"), test_ctx());
     press_page_row(&mut a, &mut ctx, Page::ScreenCapture);
     assert!(a.sheet.tabs.focused, "the click focuses the list");
-    let alt = Mods {
-        alt: true,
-        ..Mods::default()
-    };
-    a.key(
-        key_input(u32::from(b'y'), alt, Some("y")),
-        &ctx.forms().controls(),
-    );
+    let alt = Mods { alt: true, ..Mods::default() };
+    a.key(key_input(u32::from(b'y'), alt, Some("y")), &ctx.forms().controls());
     assert_eq!(focused_id(&a), Some(capturepage::DELAY));
     assert_eq!(holders(&a), PAGE);
     plain_key(&mut a, &ctx, keysym::UP);
@@ -700,10 +514,7 @@ fn alt_a_applies_a_change_on_the_glass_appearance_page() {
     a.open_page(Page::Appearance, None);
     a.event(MAIN, Event::Resized, &mut ctx);
     let alt = |a: &mut SettingsApp, ch: &str| {
-        let mods = Mods {
-            alt: true,
-            ..Mods::default()
-        };
+        let mods = Mods { alt: true, ..Mods::default() };
         let k = key_input(u32::from(ch.as_bytes()[0]), mods, Some(ch));
         a.key(k, &ctx.forms().controls());
     };
@@ -727,13 +538,7 @@ fn the_mouse_folder_turns_on_a_double_click_at_the_speed_the_slider_shows() {
     let press_at = |a: &mut SettingsApp, ctx: &mut Ctx, (x, y), time| {
         let mods = Mods::default();
         let button = BTN_LEFT;
-        let down = PointerInput::Press {
-            x,
-            y,
-            button,
-            time,
-            mods,
-        };
+        let down = PointerInput::Press { x, y, button, time, mods };
         let redraw = a.event(MAIN, Event::Pointer(down), ctx).redraw;
         send(a, ctx, PointerInput::Release { x, y, button, mods });
         redraw
@@ -780,10 +585,8 @@ fn the_mouse_folder_turns_on_a_double_click_at_the_speed_the_slider_shows() {
 fn an_empty_layout_list_names_localeds_layouts_once_read_and_a_picked_one_stays() {
     let read = || {
         let (tx, rx) = std::sync::mpsc::channel();
-        let keyboard = reprisebus::locale::Keyboard {
-            layout: "xh,xd".into(),
-            ..Default::default()
-        };
+        let keyboard =
+            reprisebus::locale::Keyboard { layout: "xh,xd".into(), ..Default::default() };
         tx.send(Some(keyboard)).unwrap();
         Some(rx)
     };

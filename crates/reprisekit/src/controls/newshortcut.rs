@@ -140,10 +140,7 @@ impl NewShortcut {
                     Item::new(
                         PROGRAMS,
                         Rect::new(body.x, LIST_Y, body.width, LIST_H),
-                        Control::ListBox {
-                            list,
-                            icons: self.icons.clone(),
-                        },
+                        Control::ListBox { list, icons: self.icons.clone() },
                     ),
                     Item::lines(
                         PROBLEM,
@@ -222,9 +219,7 @@ impl NewShortcut {
     pub fn picked(&self) -> Option<Picked<'_>> {
         match self.program {
             Some(i) => Some(Picked::Program(i)),
-            None => Some(self.location.trim())
-                .filter(|t| !t.is_empty())
-                .map(Picked::Typed),
+            None => Some(self.location.trim()).filter(|t| !t.is_empty()).map(Picked::Typed),
         }
     }
 
@@ -369,9 +364,7 @@ mod tests {
     use crate::interfaces;
 
     fn programs() -> Vec<String> {
-        ["Calculator", "Notepad", "Terminal"]
-            .map(String::from)
-            .into()
+        ["Calculator", "Notepad", "Terminal"].map(String::from).into()
     }
 
     fn type_in(w: &mut NewShortcut, id: &'static str, s: &str, theme: &Theme) -> Outcome {
@@ -406,23 +399,12 @@ mod tests {
         assert!(next_live(&w));
         pick(&mut w, 1, &theme);
         assert_eq!(w.picked(), Some(Picked::Program(1)));
-        assert_eq!(
-            w.wizard.form.edit_text(LOCATION),
-            "",
-            "a pick clears the field"
-        );
+        assert_eq!(w.wizard.form.edit_text(LOCATION), "", "a pick clears the field");
         type_in(&mut w, LOCATION, "htop", &theme);
-        assert_eq!(
-            w.picked(),
-            Some(Picked::Typed("htop")),
-            "typing clears the pick"
-        );
+        assert_eq!(w.picked(), Some(Picked::Typed("htop")), "typing clears the pick");
         w.set_location("/home/u/Music");
         assert_eq!(w.picked(), Some(Picked::Typed("/home/u/Music")));
-        assert_eq!(
-            w.event(form::Event::Pressed(BROWSE), &theme),
-            Outcome::Browse
-        );
+        assert_eq!(w.event(form::Event::Pressed(BROWSE), &theme), Outcome::Browse);
     }
 
     #[test]
@@ -436,11 +418,7 @@ mod tests {
             _ => panic!("the problem lines"),
         };
         assert_eq!(lines(&w), "Cannot find 'htpo'.");
-        assert_eq!(
-            w.wizard.form.edit_text(LOCATION),
-            "htpo",
-            "the field keeps the text"
-        );
+        assert_eq!(w.wizard.form.edit_text(LOCATION), "htpo", "the field keeps the text");
         type_in(&mut w, LOCATION, "htop", &theme);
         assert_eq!(lines(&w), "", "an edit clears it");
     }
@@ -467,10 +445,7 @@ mod tests {
         let theme = Theme::default();
         let mut w = NewShortcut::new(programs(), &theme);
         type_in(&mut w, LOCATION, "htop", &theme);
-        assert_eq!(
-            w.event(form::Event::Pressed(wizard::NEXT), &theme),
-            Outcome::Next
-        );
+        assert_eq!(w.event(form::Event::Pressed(wizard::NEXT), &theme), Outcome::Next);
         assert_eq!(w.page, Page::Target, "the host moves on");
         w.named("htop", &theme);
         assert_eq!((w.page, w.name()), (Page::Name, "htop"));
@@ -484,10 +459,7 @@ mod tests {
             ("   ", ""),
             ("a/b", "A name cannot contain a slash (/)."),
             ("..", "A name cannot be . or .. alone."),
-            (
-                "名".repeat(81).as_str(),
-                "This name is too long for a file name.",
-            ),
+            ("名".repeat(81).as_str(), "This name is too long for a file name."),
         ] {
             type_in(&mut w, NAME, bad, &theme);
             assert!(!next_live(&w), "{bad:?} greys Finish");
@@ -495,29 +467,14 @@ mod tests {
         }
         w.named("https:--example.com/a", &theme);
         assert!(!next_live(&w), "an offered name with a slash greys Finish");
-        assert_eq!(
-            problem(&w),
-            "A name cannot contain a slash (/).",
-            "and says why"
-        );
+        assert_eq!(problem(&w), "A name cannot contain a slash (/).", "and says why");
         type_in(&mut w, NAME, "Task Viewer", &theme);
-        assert_eq!(
-            w.event(form::Event::Pressed(wizard::NEXT), &theme),
-            Outcome::Finish
-        );
+        assert_eq!(w.event(form::Event::Pressed(wizard::NEXT), &theme), Outcome::Finish);
         assert_eq!(w.name(), "Task Viewer");
         w.event(form::Event::Pressed(wizard::BACK), &theme);
         assert_eq!(w.page, Page::Target);
-        assert_eq!(
-            w.wizard.form.edit_text(LOCATION),
-            "htop",
-            "Back keeps the field"
-        );
-        assert_eq!(
-            w.event(form::Event::Cancel, &theme),
-            Outcome::Cancel,
-            "Escape cancels"
-        );
+        assert_eq!(w.wizard.form.edit_text(LOCATION), "htop", "Back keeps the field");
+        assert_eq!(w.event(form::Event::Cancel, &theme), Outcome::Cancel, "Escape cancels");
     }
 
     #[test]
@@ -549,10 +506,7 @@ mod tests {
                 let theme = interfaces::theme_for(i).scaled(s);
                 let text = TextRenderer::load(&theme.fonts);
                 let mut w = NewShortcut::new(programs(), &theme);
-                w.refuse(
-                    "Cannot find 'htpo'. Check the spelling, then try again.",
-                    &theme,
-                );
+                w.refuse("Cannot find 'htpo'. Check the spelling, then try again.", &theme);
                 pick(&mut w, 1, &theme);
                 let mut draw_page = |w: &NewShortcut, page: &str| {
                     let mut c = Canvas::new((CLIENT.0 * s) as u32, (CLIENT.1 * s) as u32);

@@ -71,11 +71,7 @@ pub(crate) struct Loaded {
 fn read(path: &Path, what: Load) -> Result<Loaded, String> {
     if let Load::Paste = what {
         let doc = Doc::new(file::load(path)?);
-        return Ok(Loaded {
-            doc,
-            stamp: None,
-            zip: None,
-        });
+        return Ok(Loaded { doc, stamp: None, zip: None });
     }
     let (doc, stamp) = file::open(path)?;
     let copy = path.to_path_buf();
@@ -208,15 +204,10 @@ impl Paint {
         }
         self.open = None;
         let name = |p: &Path| p.file_name().map(|n| n.to_string_lossy().into_owned());
-        let doc = (self.path.as_deref())
-            .and_then(name)
-            .unwrap_or_else(|| tr!("untitled"));
+        let doc = (self.path.as_deref()).and_then(name).unwrap_or_else(|| tr!("untitled"));
         // For a copy out of a zip that Paint saves, the Yes also updates the zip, so the save asks
         // nothing more.
-        let into_zip = self
-            .zip_entry
-            .as_ref()
-            .filter(|_| self.writable().is_some());
+        let into_zip = self.zip_entry.as_ref().filter(|_| self.writable().is_some());
         let text = match into_zip.and_then(|(zip, _, _)| name(zip)) {
             Some(zip) => reprisekit::kit_tr!(
                 "save-changes-archive",
@@ -359,11 +350,7 @@ impl Paint {
             Some((_, _, true)) => return self.start_save(how, Dest::Zip(then), false),
             Some((zip, _, false)) => zip,
         };
-        let text = tr!(
-            "update-archive",
-            name = name_of(&path),
-            archive = name_of(zip)
-        );
+        let text = tr!("update-archive", name = name_of(&path), archive = name_of(zip));
         let buttons = vec![
             reprisekit::kit_tr!("yes"),
             reprisekit::kit_tr!("no"),
@@ -496,12 +483,7 @@ impl Paint {
                 tr!("background-fill"),
                 reprisekit::kit_tr!("cancel"),
             ];
-            self.ask(
-                tr!("background-small"),
-                buttons,
-                0,
-                Prompt::SmallBackground(path),
-            );
+            self.ask(tr!("background-small"), buttons, 0, Prompt::SmallBackground(path));
             return Reply::redraw_all();
         }
         self.background_on(&path, false)
@@ -562,15 +544,10 @@ impl Paint {
             return;
         };
         let found = move || reprisefs::recovery::claim_found(&dir, RECOVERY.extension());
-        let claims = self
-            .home()
-            .ask(state::START_WAIT, found)
-            .unwrap_or_else(|| {
-                log::warn!(
-                    "the recovery dir does not answer; its files are offered at the next start"
-                );
-                Vec::new()
-            });
+        let claims = self.home().ask(state::START_WAIT, found).unwrap_or_else(|| {
+            log::warn!("the recovery dir does not answer; its files are offered at the next start");
+            Vec::new()
+        });
         let files: Vec<PathBuf> = claims.iter().map(|c| c.path().to_path_buf()).collect();
         self.claims.extend(claims);
         let count = files.len();
@@ -696,11 +673,7 @@ impl Paint {
             return Some(read.unwrap_or_else(|| Err(tr!("unreadable"))));
         }
         self.working(tr!("opening", name = name_of(path)));
-        self.loading = Some(Loading {
-            job,
-            path: path.to_path_buf(),
-            what,
-        });
+        self.loading = Some(Loading { job, path: path.to_path_buf(), what });
         None
     }
 
@@ -769,11 +742,7 @@ impl Paint {
     }
 
     fn open_failed(&mut self, path: &Path, why: String) {
-        self.error(tr!(
-            "open-failed",
-            path = path.display().to_string(),
-            error = why
-        ));
+        self.error(tr!("open-failed", path = path.display().to_string(), error = why));
     }
 
     pub(crate) fn saveas_event(&mut self, ev: Event, ctx: &mut Ctx) -> Reply {
@@ -826,9 +795,6 @@ fn recovered_name(file: &Path) -> String {
     let untitled = tr!("untitled");
     match reprisefs::recovery::stem(file) {
         Some(stem) if stem != untitled => stem.to_string(),
-        _ => tr!(
-            "recovered-untitled",
-            when = reprisefs::recovery::kept_at(file)
-        ),
+        _ => tr!("recovered-untitled", when = reprisefs::recovery::kept_at(file)),
     }
 }

@@ -75,15 +75,15 @@ fn convert(event: libinput::Event) -> Option<InputEvent<LibinputInputBackend>> {
             PointerEvent::Motion(event) => InputEvent::PointerMotion { event },
             PointerEvent::MotionAbsolute(event) => InputEvent::PointerMotionAbsolute { event },
             PointerEvent::Button(event) => InputEvent::PointerButton { event },
-            PointerEvent::ScrollWheel(e) => InputEvent::PointerAxis {
-                event: PointerScrollAxis::Wheel(e),
-            },
-            PointerEvent::ScrollFinger(e) => InputEvent::PointerAxis {
-                event: PointerScrollAxis::Finger(e),
-            },
-            PointerEvent::ScrollContinuous(e) => InputEvent::PointerAxis {
-                event: PointerScrollAxis::Continuous(e),
-            },
+            PointerEvent::ScrollWheel(e) => {
+                InputEvent::PointerAxis { event: PointerScrollAxis::Wheel(e) }
+            }
+            PointerEvent::ScrollFinger(e) => {
+                InputEvent::PointerAxis { event: PointerScrollAxis::Finger(e) }
+            }
+            PointerEvent::ScrollContinuous(e) => {
+                InputEvent::PointerAxis { event: PointerScrollAxis::Continuous(e) }
+            }
             _ => return None,
         },
         E::Touch(e) => match e {

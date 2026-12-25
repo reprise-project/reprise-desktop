@@ -56,10 +56,8 @@ pub fn spelled(verb: Verb) -> &'static str {
 pub fn refusal(verb: Verb, blocks: &[(Why, String)]) -> String {
     const LISTED: usize = 6;
     let group = |why: Why, reason: &str| {
-        let names: Vec<&str> = (blocks.iter())
-            .filter(|(w, _)| *w == why)
-            .map(|(_, n)| n.as_str())
-            .collect();
+        let names: Vec<&str> =
+            (blocks.iter()).filter(|(w, _)| *w == why).map(|(_, n)| n.as_str()).collect();
         if names.is_empty() {
             return None;
         }
@@ -87,9 +85,7 @@ pub fn refusal(verb: Verb, blocks: &[(Why, String)]) -> String {
 pub fn listed(names: &[&str]) -> String {
     let mut names = names.iter();
     let first = names.next().map(|n| n.to_string()).unwrap_or_default();
-    names.fold(first, |list, name| {
-        tr!("package-list-next", list = list, name = *name)
-    })
+    names.fold(first, |list, name| tr!("package-list-next", list = list, name = *name))
 }
 
 /// The note for a dry run PackageKit refused over packages the system holds: [`refusal`] with those
@@ -113,9 +109,7 @@ fn held_names(details: &str) -> Option<Vec<&str>> {
     if !(head.ends_with(" packages") || head.ends_with(" package")) {
         return None;
     }
-    let names: Vec<&str> = (list.split([',', ' ', '\t', '\n']))
-        .filter(|n| !n.is_empty())
-        .collect();
+    let names: Vec<&str> = (list.split([',', ' ', '\t', '\n'])).filter(|n| !n.is_empty()).collect();
     (!names.is_empty() && names.iter().all(|n| is_package(n))).then_some(names)
 }
 
@@ -163,9 +157,7 @@ fn named(names: &[&str]) -> String {
 
 /// Whether `s` can be a pacman or dpkg package name, a dpkg one with its `:arch`.
 fn is_package(s: &str) -> bool {
-    !s.is_empty()
-        && s.chars()
-            .all(|c| c.is_ascii_alphanumeric() || "+-._@:".contains(c))
+    !s.is_empty() && s.chars().all(|c| c.is_ascii_alphanumeric() || "+-._@:".contains(c))
 }
 
 /// Every HoldPkg name and pattern under `[options]`, or pacman's shipped default without one.
@@ -212,10 +204,7 @@ pub(crate) struct Desc {
 }
 
 pub(crate) fn desc(text: &str) -> Desc {
-    let mut d = Desc {
-        asked: true,
-        ..Desc::default()
-    };
+    let mut d = Desc { asked: true, ..Desc::default() };
     let mut field = "";
     for line in text.lines() {
         if line.starts_with('%') && line.ends_with('%') {
@@ -363,10 +352,7 @@ pub fn essential(set: &[&str], native: &str) -> BTreeSet<String> {
         let conf = std::fs::read_to_string(PACMAN_CONF).unwrap_or_default();
         return pacman_essential(&conf, pacman_installed());
     }
-    match run(
-        "dpkg-query",
-        &[&["-W", "-f", DPKG_FORMAT][..], set].concat(),
-    ) {
+    match run("dpkg-query", &[&["-W", "-f", DPKG_FORMAT][..], set].concat()) {
         Ok(out) => dpkg_essential(&out, native),
         Err(_) => BTreeSet::new(),
     }
@@ -432,10 +418,7 @@ mod tests {
     fn an_essential_package_in_the_set_blocks_it() {
         let essential = names(&["glibc", "pacman", "base"]);
         let got = blocks(&["libfoo", "pacman", "base"], &essential);
-        assert_eq!(
-            got,
-            [(Why::System, "base".into()), (Why::System, "pacman".into())]
-        );
+        assert_eq!(got, [(Why::System, "base".into()), (Why::System, "pacman".into())]);
         assert_eq!(
             refusal(Verb::Uninstall, &got),
             "Uninstalling it would remove base, pacman (needed by the system)."
@@ -525,10 +508,7 @@ mod tests {
     #[test]
     fn an_unknown_native_architecture_refuses_over_every_plain_name() {
         let out = "libc6\tamd64\t\trequired\nlibc6\ti386\t\trequired\n";
-        assert_eq!(
-            dpkg_essential(out, ""),
-            names(&["libc6", "libc6:amd64", "libc6:i386"])
-        );
+        assert_eq!(dpkg_essential(out, ""), names(&["libc6", "libc6:amd64", "libc6:i386"]));
     }
 
     #[test]
@@ -537,10 +517,7 @@ mod tests {
             "libc6\tamd64\t\trequired\nlibc6\ti386\t\toptional\nbase-files\tall\tyes\trequired\n";
         let essential = dpkg_essential(out, "amd64");
         assert_eq!(
-            blocks(
-                &["libc6", "libc6:amd64", "libc6:i386", "base-files"],
-                &essential
-            ),
+            blocks(&["libc6", "libc6:amd64", "libc6:i386", "base-files"], &essential),
             [
                 (Why::System, "base-files".into()),
                 (Why::System, "libc6".into()),
@@ -551,18 +528,9 @@ mod tests {
 
     #[test]
     fn a_package_id_names_a_foreign_architecture_as_apt_does() {
-        assert_eq!(
-            package_name("libc6;2.42-2;i386;installed", "amd64"),
-            "libc6:i386"
-        );
-        assert_eq!(
-            package_name("libc6;2.42-2;amd64;installed", "amd64"),
-            "libc6"
-        );
-        assert_eq!(
-            package_name("tzdata;2025b-1;all;installed", "amd64"),
-            "tzdata"
-        );
+        assert_eq!(package_name("libc6;2.42-2;i386;installed", "amd64"), "libc6:i386");
+        assert_eq!(package_name("libc6;2.42-2;amd64;installed", "amd64"), "libc6");
+        assert_eq!(package_name("tzdata;2025b-1;all;installed", "amd64"), "tzdata");
         assert_eq!(package_name("glibc;2.42-1;x86_64;installed", ""), "glibc");
         assert_eq!(package_name("odd", "amd64"), "odd");
     }
@@ -580,29 +548,16 @@ mod tests {
         let unmet = "The following packages have unmet dependencies:\n  \
             libparted2t64: Depends: libuuid1 (>= 2.16) but it is not going to be installed\n";
         let refused = |n: &[&str]| -> BTreeSet<String> {
-            n.iter()
-                .filter(|&&n| n == "libuuid1")
-                .map(|n| n.to_string())
-                .collect()
+            n.iter().filter(|&&n| n == "libuuid1").map(|n| n.to_string()).collect()
         };
         let (note, refuses) = dry_run_failed("libuuid1", unmet, refused);
         assert!(refuses, "the target joins the set it is checked with");
-        assert_eq!(
-            note,
-            refusal(Verb::Uninstall, &[(Why::System, "libuuid1".into())])
-        );
+        assert_eq!(note, refusal(Verb::Uninstall, &[(Why::System, "libuuid1".into())]));
         let none = |_: &[&str]| BTreeSet::new();
-        assert_eq!(
-            dry_run_failed("libuuid1", unmet, none),
-            (unmet.into(), false)
-        );
+        assert_eq!(dry_run_failed("libuuid1", unmet, none), (unmet.into(), false));
         let hold = "error: failed to prepare transaction\nglibc: could not remove HoldPkg";
         let all = |n: &[&str]| n.iter().map(|n| n.to_string()).collect();
-        assert_eq!(
-            dry_run_failed("glibc", hold, all),
-            (hold.into(), false),
-            "no unmet line"
-        );
+        assert_eq!(dry_run_failed("glibc", hold, all), (hold.into(), false), "no unmet line");
     }
 
     #[test]
@@ -632,19 +587,15 @@ mod tests {
                 for key in ["pkgname=", "provides="] {
                     if let Some(v) = line.strip_prefix(key) {
                         let v = v.trim_matches(['(', ')']);
-                        found.extend(
-                            v.split_whitespace()
-                                .map(|n| n.trim_matches('\'').to_string()),
-                        );
+                        found
+                            .extend(v.split_whitespace().map(|n| n.trim_matches('\'').to_string()));
                     }
                 }
             }
         }
         let deb = std::fs::read_to_string(root.join("deb/build.sh")).expect("build.sh reads");
         found.extend(
-            deb.lines()
-                .filter_map(|l| l.strip_prefix("Package: "))
-                .map(|n| n.trim().to_string()),
+            deb.lines().filter_map(|l| l.strip_prefix("Package: ")).map(|n| n.trim().to_string()),
         );
         assert_eq!(found, names(&OWN));
     }
@@ -664,10 +615,7 @@ HoldPkg = not-options
 Include = /etc/pacman.d/mirrorlist
 ";
         assert_eq!(hold_pkg(conf), ["pacman", "glibc", "linux"]);
-        assert_eq!(
-            hold_pkg("[options]\n#HoldPkg = pacman\n"),
-            ["pacman", "glibc"]
-        );
+        assert_eq!(hold_pkg("[options]\n#HoldPkg = pacman\n"), ["pacman", "glibc"]);
         assert_eq!(hold_pkg(""), ["pacman", "glibc"]);
     }
 
@@ -681,10 +629,7 @@ Include = /etc/pacman.d/mirrorlist
             "[options]\nHoldPkg = pacman\n",
             [base, member, other].map(String::from),
         );
-        assert_eq!(
-            got,
-            names(&["base", "bash", "filesystem", "glibc", "old-tool", "pacman"])
-        );
+        assert_eq!(got, names(&["base", "bash", "filesystem", "glibc", "old-tool", "pacman"]));
     }
 
     #[test]
@@ -693,14 +638,7 @@ Include = /etc/pacman.d/mirrorlist
                    htop\tamd64\t\toptional\nmawk\tamd64\t\trequired\ntzdata\tall\t\timportant\n";
         assert_eq!(
             dpkg_essential(out, "amd64"),
-            names(&[
-                "coreutils",
-                "coreutils:amd64",
-                "dpkg",
-                "dpkg:amd64",
-                "mawk",
-                "mawk:amd64"
-            ])
+            names(&["coreutils", "coreutils:amd64", "dpkg", "dpkg:amd64", "mawk", "mawk:amd64"])
         );
     }
 
@@ -761,9 +699,6 @@ Include = /etc/pacman.d/mirrorlist
             "[options]\nHoldPkg = pacman linux*\n",
             ["linux", "linux-lts", "util-linux", "htop"].map(desc),
         );
-        assert_eq!(
-            got,
-            names(&["base", "linux", "linux*", "linux-lts", "pacman"])
-        );
+        assert_eq!(got, names(&["base", "linux", "linux*", "linux-lts", "pacman"]));
     }
 }

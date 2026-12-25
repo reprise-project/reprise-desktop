@@ -111,18 +111,9 @@ impl Layout {
                 }
             };
             let placed = (placed.into_iter())
-                .map(|(i, m)| Placed {
-                    screen: i,
-                    target: fit(screens[i].pixels, m),
-                })
+                .map(|(i, m)| Placed { screen: i, target: fit(screens[i].pixels, m) })
                 .collect();
-            Layout {
-                kind: Kind::Paired,
-                desktop,
-                monitors,
-                placed,
-                pixels,
-            }
+            Layout { kind: Kind::Paired, desktop, monitors, placed, pixels }
         } else {
             Layout {
                 kind: Kind::Scaled,
@@ -165,13 +156,7 @@ impl Layout {
         let axis = |p: u16, origin: u16, target: u16, pixels: u32| {
             u16::try_from(muldiv(u32::from(p - origin), pixels, u32::from(target))).ok()
         };
-        Some((
-            placed.screen,
-            (
-                axis(p.0, t.x, t.w, pixels.0)?,
-                axis(p.1, t.y, t.h, pixels.1)?,
-            ),
-        ))
+        Some((placed.screen, (axis(p.0, t.x, t.w, pixels.0)?, axis(p.1, t.y, t.h, pixels.1)?)))
     }
 
     pub fn pixels(&self, screen: usize) -> Option<(u32, u32)> {
@@ -231,16 +216,9 @@ impl Whole {
         let desktop = (u32::from(desktop.0), u32::from(desktop.1));
         let wide = u64::from(desktop.0) * u64::from(self.size.1)
             <= u64::from(desktop.1) * u64::from(self.size.0);
-        let (num, den) = if wide {
-            (desktop.0, self.size.0)
-        } else {
-            (desktop.1, self.size.1)
-        };
+        let (num, den) = if wide { (desktop.0, self.size.0) } else { (desktop.1, self.size.1) };
         let scale = |v: u32| muldiv(v, num, den);
-        let margin = (
-            (desktop.0 - scale(self.size.0)) / 2,
-            (desktop.1 - scale(self.size.1)) / 2,
-        );
+        let margin = ((desktop.0 - scale(self.size.0)) / 2, (desktop.1 - scale(self.size.1)) / 2);
         self.screens
             .iter()
             .map(|&Offset { screen, at, size }| Placed {
@@ -263,10 +241,7 @@ fn order(screens: &[ScreenRect]) -> Vec<usize> {
 
 /// The largest desktop within [`DESKTOP_SIDES`] of `size`'s shape, its sides even.
 fn fitted((w, h): (u32, u32)) -> (u16, u16) {
-    let (min, max) = (
-        u32::from(*DESKTOP_SIDES.start()),
-        u32::from(*DESKTOP_SIDES.end()),
-    );
+    let (min, max) = (u32::from(*DESKTOP_SIDES.start()), u32::from(*DESKTOP_SIDES.end()));
     let (w, h) = match w >= h {
         true => (max, muldiv(h, max, w)),
         false => (muldiv(w, max, h), max),
@@ -294,42 +269,25 @@ fn whole(screens: &[ScreenRect], order: &[usize]) -> Whole {
     let left = screens.iter().map(|s| s.position.0).min().unwrap_or(0);
     let top = screens.iter().map(|s| s.position.1).min().unwrap_or(0);
     let offset = |v: i32, min: i32, (num, den): (u32, u32)| {
-        muldiv(
-            u32::try_from(i64::from(v) - i64::from(min)).unwrap_or(u32::MAX),
-            num,
-            den,
-        )
+        muldiv(u32::try_from(i64::from(v) - i64::from(min)).unwrap_or(u32::MAX), num, den)
     };
     let screens: Vec<_> = order
         .iter()
         .map(|&i| {
             let s = &screens[i];
-            let at = (
-                offset(s.position.0, left, fx),
-                offset(s.position.1, top, fy),
-            );
-            Offset {
-                screen: i,
-                at,
-                size: s.pixels,
-            }
+            let at = (offset(s.position.0, left, fx), offset(s.position.1, top, fy));
+            Offset { screen: i, at, size: s.pixels }
         })
         .collect();
     let size = screens.iter().fold((0, 0), |(w, h), o| {
-        (
-            w.max(o.at.0.saturating_add(o.size.0)),
-            h.max(o.at.1.saturating_add(o.size.1)),
-        )
+        (w.max(o.at.0.saturating_add(o.size.0)), h.max(o.at.1.saturating_add(o.size.1)))
     });
     Whole { size, screens }
 }
 
 /// The desktop `client`'s monitors span when they give Paired or Scaled, whatever the screens.
 pub fn client_desktop(client: &[Monitor]) -> Option<(u16, u16)> {
-    of_client(client, false)
-        .ok()
-        .flatten()
-        .map(|(desktop, _)| desktop)
+    of_client(client, false).ok().flatten().map(|(desktop, _)| desktop)
 }
 
 /// A connection's shared screens and its client's monitors, and the layout they give now.
@@ -364,14 +322,7 @@ impl Desk {
     fn on(screens: Vec<ScreenRect>, client: &[Monitor], pairing: Pairing, fixed: bool) -> Desk {
         let client = kept(client, fixed);
         let layout = Layout::onto(&screens, &client, pairing, fixed);
-        Desk {
-            screens,
-            client,
-            pairing,
-            bitmaps: false,
-            fixed,
-            layout,
-        }
+        Desk { screens, client, pairing, bitmaps: false, fixed, layout }
     }
 
     /// The client owns the screens from now on: a lone monitor gives Whole again, as on a
@@ -493,9 +444,7 @@ pub fn usable(client: &[Monitor]) -> Result<ClientDesktop, &'static str> {
     if client.len() > 1 && (0..client.len()).any(alone) {
         return Err("a monitor touches no other");
     }
-    let mut primaries = client
-        .iter()
-        .filter(|m| m.flags.contains(MonitorFlags::PRIMARY));
+    let mut primaries = client.iter().filter(|m| m.flags.contains(MonitorFlags::PRIMARY));
     let (Some(primary), None) = (primaries.next(), primaries.next()) else {
         return Err("not exactly one primary monitor");
     };
@@ -582,11 +531,7 @@ mod tests {
     use super::*;
 
     fn screen(x: i32, y: i32, w: u32, h: u32) -> ScreenRect {
-        ScreenRect {
-            position: (x, y),
-            logical: (w, h),
-            pixels: (w, h),
-        }
+        ScreenRect { position: (x, y), logical: (w, h), pixels: (w, h) }
     }
 
     fn monitor(left: i32, top: i32, right: i32, bottom: i32, primary: bool) -> Monitor {
@@ -595,11 +540,7 @@ mod tests {
             top,
             right,
             bottom,
-            flags: if primary {
-                MonitorFlags::PRIMARY
-            } else {
-                MonitorFlags::empty()
-            },
+            flags: if primary { MonitorFlags::PRIMARY } else { MonitorFlags::empty() },
         }
     }
 
@@ -622,10 +563,7 @@ mod tests {
 
     #[test]
     fn two_screens_whole_without_client_monitors() {
-        let layout = Layout::new(
-            &[screen(0, 0, 1920, 1080), screen(1920, 0, 1280, 1024)],
-            &[],
-        );
+        let layout = Layout::new(&[screen(0, 0, 1920, 1080), screen(1920, 0, 1280, 1024)], &[]);
         assert_eq!(layout.kind, Kind::Whole);
         assert_eq!(layout.desktop, (3200, 1080));
         assert_eq!(
@@ -646,11 +584,7 @@ mod tests {
 
     #[test]
     fn whole_screens_at_mixed_scales_take_the_largest_scale_per_axis() {
-        let hidpi = ScreenRect {
-            position: (1920, 0),
-            logical: (1280, 720),
-            pixels: (2560, 1440),
-        };
+        let hidpi = ScreenRect { position: (1920, 0), logical: (1280, 720), pixels: (2560, 1440) };
         let layout = Layout::new(&[screen(0, 0, 1920, 1080), hidpi], &[]);
         assert_eq!(layout.desktop, (6400, 1440));
         assert_eq!(
@@ -661,10 +595,7 @@ mod tests {
 
     #[test]
     fn screens_are_placed_in_position_order() {
-        let layout = Layout::new(
-            &[screen(1920, 0, 1280, 1024), screen(0, 0, 1920, 1080)],
-            &[],
-        );
+        let layout = Layout::new(&[screen(1920, 0, 1280, 1024), screen(0, 0, 1920, 1080)], &[]);
         assert_eq!(
             targets(&layout),
             vec![(1, rect(0, 0, 1920, 1080)), (0, rect(1920, 0, 1280, 1024))]
@@ -675,19 +606,13 @@ mod tests {
     fn two_monitors_pair_with_two_screens() {
         let layout = Layout::new(
             &[screen(0, 0, 1920, 1200), screen(1920, 0, 1920, 1080)],
-            &[
-                monitor(0, 0, 2559, 1439, true),
-                monitor(2560, 0, 4479, 1079, false),
-            ],
+            &[monitor(0, 0, 2559, 1439, true), monitor(2560, 0, 4479, 1079, false)],
         );
         assert_eq!(layout.kind, Kind::Paired);
         assert_eq!(layout.desktop, (4480, 1440));
         assert_eq!(
             targets(&layout),
-            vec![
-                (0, rect(128, 0, 2304, 1440)),
-                (1, rect(2560, 0, 1920, 1080))
-            ]
+            vec![(0, rect(128, 0, 2304, 1440)), (1, rect(2560, 0, 1920, 1080))]
         );
     }
 
@@ -695,19 +620,13 @@ mod tests {
     fn a_secondary_left_of_the_primary_moves_the_box_to_zero() {
         let layout = Layout::new(
             &[screen(0, 0, 1920, 1080)],
-            &[
-                monitor(-1920, 0, -1, 1079, false),
-                monitor(0, 0, 1919, 1079, true),
-            ],
+            &[monitor(-1920, 0, -1, 1079, false), monitor(0, 0, 1919, 1079, true)],
         );
         assert_eq!(layout.kind, Kind::Paired);
         assert_eq!(layout.desktop, (3840, 1080));
         assert_eq!(
             layout.monitors,
-            vec![
-                monitor(-1920, 0, -1, 1079, false),
-                monitor(0, 0, 1919, 1079, true),
-            ],
+            vec![monitor(-1920, 0, -1, 1079, false), monitor(0, 0, 1919, 1079, true),],
             "the reset lists the monitors relative to the primary"
         );
         assert_eq!(targets(&layout), vec![(0, rect(1920, 0, 1920, 1080))]);
@@ -716,13 +635,11 @@ mod tests {
     #[test]
     fn a_client_box_the_acceptor_would_refuse_is_whole() {
         let screens = [screen(0, 0, 1920, 1080), screen(1920, 0, 1280, 1024)];
-        let five_wide: Vec<Monitor> = (0..5)
-            .map(|i| monitor(i * 1920, 0, i * 1920 + 1919, 1079, i == 0))
-            .collect();
+        let five_wide: Vec<Monitor> =
+            (0..5).map(|i| monitor(i * 1920, 0, i * 1920 + 1919, 1079, i == 0)).collect();
         let short = [monitor(0, 0, 99, 99, true), monitor(100, 0, 199, 99, false)];
-        let widest: Vec<Monitor> = (0..4)
-            .map(|i| monitor(i * 2048, 0, i * 2048 + 2047, 1151, i == 0))
-            .collect();
+        let widest: Vec<Monitor> =
+            (0..4).map(|i| monitor(i * 2048, 0, i * 2048 + 2047, 1151, i == 0)).collect();
         for client in [&five_wide[..], &short] {
             let layout = Layout::new(&screens, client);
             assert_eq!(layout.kind, Kind::Whole, "{client:?} span past 200..=8192");
@@ -734,22 +651,10 @@ mod tests {
     #[test]
     fn a_client_monitor_under_200_in_a_valid_box_is_whole() {
         let screens = [screen(0, 0, 1920, 1080), screen(1920, 0, 1280, 1024)];
-        let narrow = [
-            monitor(0, 0, 1919, 1079, true),
-            monitor(1920, 0, 2069, 1079, false),
-        ];
-        let short = [
-            monitor(0, 0, 1919, 1079, true),
-            monitor(1920, 0, 3839, 149, false),
-        ];
-        let one_short = [
-            monitor(0, 0, 1919, 1079, true),
-            monitor(1920, 0, 2118, 199, false),
-        ];
-        let smallest = [
-            monitor(0, 0, 1919, 1079, true),
-            monitor(1920, 0, 2119, 199, false),
-        ];
+        let narrow = [monitor(0, 0, 1919, 1079, true), monitor(1920, 0, 2069, 1079, false)];
+        let short = [monitor(0, 0, 1919, 1079, true), monitor(1920, 0, 3839, 149, false)];
+        let one_short = [monitor(0, 0, 1919, 1079, true), monitor(1920, 0, 2118, 199, false)];
+        let smallest = [monitor(0, 0, 1919, 1079, true), monitor(1920, 0, 2119, 199, false)];
         for client in [&narrow, &short, &one_short] {
             let layout = Layout::new(&screens, client);
             assert_eq!(layout.kind, Kind::Whole, "{client:?} has a side under 200");
@@ -761,20 +666,10 @@ mod tests {
     #[test]
     fn unusable_client_monitors_are_logged_once_per_desk() {
         crate::listen::tests::capture_log();
-        let two_primaries = [
-            monitor(0, 0, 1919, 1079, true),
-            monitor(1920, 0, 3839, 1079, true),
-        ];
-        let mut desk = Desk::new(
-            vec![screen(0, 0, 1920, 1080)],
-            &two_primaries,
-            Pairing::ByPlace,
-        );
+        let two_primaries = [monitor(0, 0, 1919, 1079, true), monitor(1920, 0, 3839, 1079, true)];
+        let mut desk = Desk::new(vec![screen(0, 0, 1920, 1080)], &two_primaries, Pairing::ByPlace);
         assert!(desk.resized(0, (3840, 2160)));
-        assert!(
-            !desk.resized(0, (3840, 2160)),
-            "the same size changes nothing"
-        );
+        assert!(!desk.resized(0, (3840, 2160)), "the same size changes nothing");
         assert!(desk.resized(0, (1920, 1080)));
         assert_eq!(desk.layout().kind, Kind::Whole);
         assert_eq!(
@@ -789,10 +684,7 @@ mod tests {
     fn a_desk_follows_its_screens_and_goes_whole() {
         let mut desk = Desk::new(
             vec![screen(0, 0, 1920, 1200), screen(1920, 0, 1920, 1080)],
-            &[
-                monitor(0, 0, 2559, 1439, true),
-                monitor(2560, 0, 4479, 1079, false),
-            ],
+            &[monitor(0, 0, 2559, 1439, true), monitor(2560, 0, 4479, 1079, false)],
             Pairing::ByPlace,
         );
         assert_eq!(desk.layout().kind, Kind::Paired);
@@ -810,19 +702,12 @@ mod tests {
     #[test]
     fn a_desk_given_new_screens_keeps_its_client_monitors_and_bitmaps() {
         let two = vec![screen(0, 0, 1920, 1080), screen(1920, 0, 1920, 1080)];
-        let client = [
-            monitor(0, 0, 1919, 1079, true),
-            monitor(1920, 0, 3839, 1079, false),
-        ];
+        let client = [monitor(0, 0, 1919, 1079, true), monitor(1920, 0, 3839, 1079, false)];
         let mut desk = Desk::new(two.clone(), &client, Pairing::ByPlace);
         assert!(desk.set_screens(vec![screen(0, 0, 1920, 1080)]));
         assert_eq!(desk.layout().kind, Kind::Paired);
         assert_eq!(desk.layout().desktop, (3840, 1080), "the client's desktop");
-        assert_eq!(
-            desk.layout().target(1),
-            None,
-            "the second monitor stays black"
-        );
+        assert_eq!(desk.layout().target(1), None, "the second monitor stays black");
         assert!(desk.set_screens(two.clone()));
         assert_eq!(desk.layout().target(1), Some(rect(1920, 0, 1920, 1080)));
         assert!(!desk.set_screens(two), "the same screens change nothing");
@@ -836,10 +721,7 @@ mod tests {
     #[test]
     fn screens_in_order_pair_with_the_monitors_primary_first_whatever_their_place() {
         let screens = [screen(2944, 0, 1280, 720), screen(1920, 0, 1024, 768)];
-        let client = [
-            monitor(0, 0, 1279, 719, true),
-            monitor(-1024, 0, -1, 767, false),
-        ];
+        let client = [monitor(0, 0, 1279, 719, true), monitor(-1024, 0, -1, 767, false)];
         let layout = Layout::paired(&screens, &client, Pairing::InOrder);
         assert_eq!(layout.kind, Kind::Paired);
         assert_eq!(layout.desktop, (2304, 768));
@@ -864,9 +746,7 @@ mod tests {
         assert_eq!(desk.layout().desktop, (1280, 800));
         assert_eq!(desk.layout().target(0), Some(rect(0, 40, 1280, 720)));
         assert_eq!(
-            Desk::new(vec![screen(0, 0, 1920, 1080)], &one, Pairing::InOrder)
-                .layout()
-                .kind,
+            Desk::new(vec![screen(0, 0, 1920, 1080)], &one, Pairing::InOrder).layout().kind,
             Kind::Whole,
             "an unfixed desk with one monitor follows the screens"
         );
@@ -884,10 +764,7 @@ mod tests {
         let mut desk = Desk::fixed(vec![screen(0, 0, 1920, 1080)], &one, Pairing::InOrder);
         assert_eq!(desk.layout().kind, Kind::Paired);
         assert!(desk.unfix(), "the layout changed");
-        assert_eq!(
-            (desk.layout().kind, desk.layout().desktop),
-            (Kind::Whole, (1920, 1080))
-        );
+        assert_eq!((desk.layout().kind, desk.layout().desktop), (Kind::Whole, (1920, 1080)));
     }
 
     #[test]
@@ -895,15 +772,9 @@ mod tests {
         let one = [monitor(0, 0, 1279, 799, true)];
         let mut desk = Desk::fixed(vec![screen(0, 0, 1920, 1080)], &one, Pairing::InOrder);
         assert!(!desk.unfix(), "the layout stays");
-        assert_eq!(
-            (desk.layout().kind, desk.layout().desktop),
-            (Kind::Paired, (1280, 800))
-        );
+        assert_eq!((desk.layout().kind, desk.layout().desktop), (Kind::Paired, (1280, 800)));
         assert!(desk.resized(0, (1280, 800)));
-        assert_eq!(
-            (desk.layout().kind, desk.layout().desktop),
-            (Kind::Whole, (1280, 800))
-        );
+        assert_eq!((desk.layout().kind, desk.layout().desktop), (Kind::Whole, (1280, 800)));
     }
 
     #[test]
@@ -922,22 +793,13 @@ mod tests {
     fn a_desk_given_new_client_monitors_spans_them() {
         let mut desk = Desk::new(
             vec![screen(0, 0, 1280, 720), screen(1280, 0, 1024, 768)],
-            &[
-                monitor(0, 0, 1279, 719, true),
-                monitor(1280, 0, 2303, 767, false),
-            ],
+            &[monitor(0, 0, 1279, 719, true), monitor(1280, 0, 2303, 767, false)],
             Pairing::InOrder,
         );
         assert_eq!(desk.layout().desktop, (2304, 768));
-        let resized = [
-            monitor(0, 0, 1279, 719, true),
-            monitor(1280, 0, 2879, 899, false),
-        ];
+        let resized = [monitor(0, 0, 1279, 719, true), monitor(1280, 0, 2879, 899, false)];
         assert!(desk.set_client(&resized));
-        assert!(
-            !desk.set_client(&resized),
-            "the same monitors change nothing"
-        );
+        assert!(!desk.set_client(&resized), "the same monitors change nothing");
         assert!(desk.resized(1, (1600, 900)));
         let layout = desk.layout();
         assert_eq!(layout.desktop, (2880, 900));
@@ -948,11 +810,7 @@ mod tests {
     #[test]
     fn screens_after_the_first_pair_with_monitors_top_then_left() {
         let layout = Layout::new(
-            &[
-                screen(0, 0, 1920, 1080),
-                screen(1920, 0, 1920, 1080),
-                screen(0, 1080, 1920, 1080),
-            ],
+            &[screen(0, 0, 1920, 1080), screen(1920, 0, 1920, 1080), screen(0, 1080, 1920, 1080)],
             &[
                 monitor(0, 1080, 1919, 2159, false),
                 monitor(0, 0, 1919, 1079, true),
@@ -974,10 +832,7 @@ mod tests {
     fn a_wider_monitor_letterboxes_and_its_bars_take_no_input() {
         let layout = Layout::new(
             &[screen(0, 0, 1920, 1200)],
-            &[
-                monitor(0, 0, 2559, 1079, true),
-                monitor(2560, 0, 4479, 1079, false),
-            ],
+            &[monitor(0, 0, 2559, 1079, true), monitor(2560, 0, 4479, 1079, false)],
         );
         assert_eq!(targets(&layout), vec![(0, rect(416, 0, 1728, 1080))]);
         assert_eq!(layout.to_screen((10, 10)), None);
@@ -988,24 +843,14 @@ mod tests {
     #[test]
     fn three_screens_on_two_monitors_scale_together() {
         let layout = Layout::new(
-            &[
-                screen(0, 0, 1920, 1080),
-                screen(1920, 0, 1920, 1080),
-                screen(3840, 0, 1920, 1080),
-            ],
-            &[
-                monitor(0, 0, 1919, 1079, true),
-                monitor(1920, 0, 3839, 1079, false),
-            ],
+            &[screen(0, 0, 1920, 1080), screen(1920, 0, 1920, 1080), screen(3840, 0, 1920, 1080)],
+            &[monitor(0, 0, 1919, 1079, true), monitor(1920, 0, 3839, 1079, false)],
         );
         assert_eq!(layout.kind, Kind::Scaled);
         assert_eq!(layout.desktop, (3840, 1080));
         assert_eq!(
             layout.monitors,
-            vec![
-                monitor(0, 0, 1919, 1079, true),
-                monitor(1920, 0, 3839, 1079, false),
-            ]
+            vec![monitor(0, 0, 1919, 1079, true), monitor(1920, 0, 3839, 1079, false),]
         );
         assert_eq!(
             targets(&layout),
@@ -1020,37 +865,16 @@ mod tests {
     #[test]
     fn bad_client_monitors_fall_back_to_whole() {
         let screens = [screen(0, 0, 1920, 1080), screen(1920, 0, 1280, 1024)];
-        let zero_size = [
-            monitor(0, 0, 1919, 1079, true),
-            monitor(1920, 0, 1919, 1079, false),
-        ];
-        let inverted = [
-            monitor(0, 0, 1919, 1079, true),
-            monitor(1920, 1079, 3839, 0, false),
-        ];
-        let seventeen: Vec<Monitor> = (0..17)
-            .map(|i| monitor(i * 100, 0, i * 100 + 99, 99, i == 0))
-            .collect();
-        let no_primary = [
-            monitor(0, 0, 1919, 1079, false),
-            monitor(1920, 0, 3839, 1079, false),
-        ];
-        let two_primaries = [
-            monitor(0, 0, 1919, 1079, true),
-            monitor(1920, 0, 3839, 1079, true),
-        ];
-        let primary_off_origin = [
-            monitor(-1920, 0, -1, 1079, false),
-            monitor(1, 0, 1920, 1079, true),
-        ];
-        let overlapping = [
-            monitor(0, 0, 1919, 1079, true),
-            monitor(1919, 0, 3838, 1079, false),
-        ];
-        let apart = [
-            monitor(0, 0, 1919, 1079, true),
-            monitor(1921, 0, 3840, 1079, false),
-        ];
+        let zero_size = [monitor(0, 0, 1919, 1079, true), monitor(1920, 0, 1919, 1079, false)];
+        let inverted = [monitor(0, 0, 1919, 1079, true), monitor(1920, 1079, 3839, 0, false)];
+        let seventeen: Vec<Monitor> =
+            (0..17).map(|i| monitor(i * 100, 0, i * 100 + 99, 99, i == 0)).collect();
+        let no_primary = [monitor(0, 0, 1919, 1079, false), monitor(1920, 0, 3839, 1079, false)];
+        let two_primaries = [monitor(0, 0, 1919, 1079, true), monitor(1920, 0, 3839, 1079, true)];
+        let primary_off_origin =
+            [monitor(-1920, 0, -1, 1079, false), monitor(1, 0, 1920, 1079, true)];
+        let overlapping = [monitor(0, 0, 1919, 1079, true), monitor(1919, 0, 3838, 1079, false)];
+        let apart = [monitor(0, 0, 1919, 1079, true), monitor(1921, 0, 3840, 1079, false)];
         for client in [
             &zero_size[..],
             &inverted,
@@ -1069,23 +893,14 @@ mod tests {
 
     #[test]
     fn client_monitors_touching_at_a_corner_are_used() {
-        let corner = [
-            monitor(0, 0, 1919, 1079, true),
-            monitor(1920, 1080, 3839, 2159, false),
-        ];
-        assert_eq!(
-            usable(&corner).map(|(desktop, _)| desktop),
-            Ok((3840, 2160))
-        );
+        let corner = [monitor(0, 0, 1919, 1079, true), monitor(1920, 1080, 3839, 2159, false)];
+        assert_eq!(usable(&corner).map(|(desktop, _)| desktop), Ok((3840, 2160)));
     }
 
     #[test]
     fn three_4k_screens_scale_into_8192() {
-        let screens = [
-            screen(0, 0, 3840, 2160),
-            screen(3840, 0, 3840, 2160),
-            screen(7680, 0, 3840, 2160),
-        ];
+        let screens =
+            [screen(0, 0, 3840, 2160), screen(3840, 0, 3840, 2160), screen(7680, 0, 3840, 2160)];
         let layout = Layout::new(&screens, &[]);
         assert_eq!(layout.kind, Kind::Scaled);
         assert_eq!(layout.desktop, (8192, 1536));
@@ -1109,11 +924,7 @@ mod tests {
 
     #[test]
     fn a_scale_2_screen_right_of_a_3840_wide_one_scales_into_8192() {
-        let laptop = ScreenRect {
-            position: (3840, 0),
-            logical: (1440, 900),
-            pixels: (2880, 1800),
-        };
+        let laptop = ScreenRect { position: (3840, 0), logical: (1440, 900), pixels: (2880, 1800) };
         let layout = Layout::new(&[screen(0, 0, 3840, 2160), laptop], &[]);
         assert_eq!(layout.kind, Kind::Scaled, "the whole box is 10560 wide");
         assert_eq!(layout.desktop, (8192, 1674));
@@ -1148,10 +959,7 @@ mod tests {
 
         let paired = Layout::new(
             &[screen(0, 0, 1366, 768)],
-            &[
-                monitor(0, 0, 1919, 1079, true),
-                monitor(1920, 0, 3839, 1079, false),
-            ],
+            &[monitor(0, 0, 1919, 1079, true), monitor(1920, 0, 3839, 1079, false)],
         );
         assert_eq!(targets(&paired), vec![(0, rect(0, 1, 1920, 1078))]);
     }
@@ -1160,32 +968,16 @@ mod tests {
     fn to_client_inverts_to_screen() {
         let paired = Layout::new(
             &[screen(0, 0, 1920, 1200), screen(1920, 0, 1920, 1080)],
-            &[
-                monitor(0, 0, 2559, 1439, true),
-                monitor(2560, 0, 4479, 1079, false),
-            ],
+            &[monitor(0, 0, 2559, 1439, true), monitor(2560, 0, 4479, 1079, false)],
         );
         let scaled = Layout::new(
-            &[
-                screen(0, 0, 1920, 1080),
-                screen(1920, 0, 1920, 1080),
-                screen(3840, 0, 1920, 1080),
-            ],
-            &[
-                monitor(0, 0, 1919, 1079, true),
-                monitor(1920, 0, 3839, 1079, false),
-            ],
+            &[screen(0, 0, 1920, 1080), screen(1920, 0, 1920, 1080), screen(3840, 0, 1920, 1080)],
+            &[monitor(0, 0, 1919, 1079, true), monitor(1920, 0, 3839, 1079, false)],
         );
         for layout in [&paired, &scaled] {
             for placed in &layout.placed {
                 let t = placed.target;
-                for (dx, dy) in [
-                    (0, 0),
-                    (1, 1),
-                    (7, 13),
-                    (t.w / 2, t.h / 3),
-                    (t.w - 1, t.h - 1),
-                ] {
+                for (dx, dy) in [(0, 0), (1, 1), (7, 13), (t.w / 2, t.h / 3), (t.w - 1, t.h - 1)] {
                     let p = (t.x + dx, t.y + dy);
                     let (screen, s) = layout.to_screen(p).expect("inside a target");
                     assert_eq!(screen, placed.screen);

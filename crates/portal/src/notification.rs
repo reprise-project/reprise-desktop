@@ -102,10 +102,9 @@ impl Shown {
             self.buttons.get(n)?.clone()
         };
         Some(match action.name.strip_prefix("app.") {
-            Some(name) => Invoke::ActivateAction(Action {
-                name: name.to_string(),
-                target: action.target,
-            }),
+            Some(name) => {
+                Invoke::ActivateAction(Action { name: name.to_string(), target: action.target })
+            }
             None => Invoke::Signal(action),
         })
     }
@@ -150,12 +149,7 @@ impl Turn {
         turns.in_flight += 1;
         let showing = turns.showing.clone();
         drop(b);
-        Turn {
-            book: book.clone(),
-            key,
-            n,
-            showing,
-        }
+        Turn { book: book.clone(), key, n, showing }
     }
 
     /// Counts the call once the frontend check passed, so a refused call overtakes none.
@@ -167,9 +161,7 @@ impl Turn {
 
     fn overtaken(&self) -> bool {
         let b = self.book.lock().unwrap();
-        b.turns
-            .get(&self.key)
-            .is_some_and(|t| t.newest_admitted != self.n)
+        b.turns.get(&self.key).is_some_and(|t| t.newest_admitted != self.n)
     }
 }
 
@@ -266,12 +258,10 @@ impl Notification {
             .get(&(app_id.clone(), id.clone()))
             .copied()
             .unwrap_or(0);
-        let server_id = notify(conn, &app_id, replaces, &p, image)
-            .await
-            .map_err(|e| {
-                log::warn!("Notification {app_id:?}/{id:?}: {e}");
-                zbus::fdo::Error::Failed(format!("{SERVER}: {e}"))
-            })?;
+        let server_id = notify(conn, &app_id, replaces, &p, image).await.map_err(|e| {
+            log::warn!("Notification {app_id:?}/{id:?}: {e}");
+            zbus::fdo::Error::Failed(format!("{SERVER}: {e}"))
+        })?;
         self.book.lock().unwrap().insert(
             server_id,
             Shown {
@@ -331,10 +321,8 @@ impl Notification {
 /// are left out, as the frontend already refused malformed ones.
 pub fn parse(n: &HashMap<String, OwnedVariant>) -> Parsed {
     let string = |k: &str| n.get(k).and_then(|v| String::try_from(v.clone()).ok());
-    let default_action = string("default-action").map(|name| Action {
-        name,
-        target: n.get("default-action-target").cloned(),
-    });
+    let default_action = string("default-action")
+        .map(|name| Action { name, target: n.get("default-action-target").cloned() });
     let mut reply = None;
     let buttons = n
         .get("buttons")
@@ -410,9 +398,7 @@ fn parse_icon(v: &OwnedVariant) -> Icon {
         "themed" => Vec::<String>::try_from(inner)
             .map(|names| Icon::Themed(names.into_iter().filter(|n| !n.contains('/')).collect()))
             .unwrap_or_default(),
-        "bytes" => Vec::<u8>::try_from(inner)
-            .map(Icon::Bytes)
-            .unwrap_or_default(),
+        "bytes" => Vec::<u8>::try_from(inner).map(Icon::Bytes).unwrap_or_default(),
         _ => Icon::None,
     }
 }
@@ -482,19 +468,14 @@ type ImageData = (i32, i32, i32, bool, i32, i32, Vec<u8>);
 /// larger than `MAX_ICON_SIDE` on a side.
 fn image_data(bytes: &[u8]) -> Option<ImageData> {
     let bytes = reprisefs::ico::picture(bytes);
-    let mut reader = image::ImageReader::new(std::io::Cursor::new(bytes))
-        .with_guessed_format()
-        .ok()?;
+    let mut reader =
+        image::ImageReader::new(std::io::Cursor::new(bytes)).with_guessed_format().ok()?;
     let mut limits = image::Limits::default();
     limits.max_image_width = Some(MAX_ICON_SIDE);
     limits.max_image_height = Some(MAX_ICON_SIDE);
     limits.max_alloc = Some(MAX_ICON_ALLOC);
     reader.limits(limits);
-    let img = reader
-        .decode()
-        .map_err(|e| log::debug!("notification icon: {e}"))
-        .ok()?
-        .into_rgba8();
+    let img = reader.decode().map_err(|e| log::debug!("notification icon: {e}")).ok()?.into_rgba8();
     let (w, h) = (img.width() as i32, img.height() as i32);
     Some((w, h, w * 4, true, 8, 4, img.into_raw()))
 }
@@ -549,10 +530,7 @@ pub fn app_path(app_id: &str) -> String {
 }
 
 fn platform_data(token: Option<&str>) -> HashMap<&'static str, Variant<'_>> {
-    token
-        .map(|t| ("activation-token", Variant::from(t)))
-        .into_iter()
-        .collect()
+    token.map(|t| ("activation-token", Variant::from(t))).into_iter().collect()
 }
 
 /// What a click on `server_id`'s `key` runs, with the app id and the
@@ -610,10 +588,7 @@ async fn invoke(
             let body = (a.name.as_str(), param, platform);
             if let Err(e) = app_call(conn, app_id, "ActivateAction", &body).await {
                 log::info!("Notification {app_id:?}/{id:?}: {e}; telling the app instead");
-                let a = Action {
-                    name: format!("app.{}", a.name),
-                    target: a.target,
-                };
+                let a = Action { name: format!("app.{}", a.name), target: a.target };
                 signal(conn, app_id, id, &a, token, None).await;
             }
         }
@@ -631,15 +606,11 @@ where
     B: serde::Serialize + zbus::DynamicType,
 {
     if app_id.is_empty() || zbus::names::BusName::try_from(app_id).is_err() {
-        return Err(zbus::Error::Failure(format!(
-            "{app_id:?} is not a bus name"
-        )));
+        return Err(zbus::Error::Failure(format!("{app_id:?} is not a bus name")));
     }
     let iface = Some("org.freedesktop.Application");
     let path = app_path(app_id);
-    conn.call_method(Some(app_id), path.as_str(), iface, method, body)
-        .await
-        .map(drop)
+    conn.call_method(Some(app_id), path.as_str(), iface, method, body).await.map(drop)
 }
 
 async fn signal(
@@ -657,11 +628,7 @@ async fn signal(
     if let Some(Ok(v)) = response.map(|r| Variant::from(r).try_to_owned()) {
         parameter.push(v);
     }
-    let Ok(iface) = conn
-        .object_server()
-        .interface::<_, Notification>(crate::PATH)
-        .await
-    else {
+    let Ok(iface) = conn.object_server().interface::<_, Notification>(crate::PATH).await else {
         return;
     };
     let _ =
@@ -707,10 +674,7 @@ pub async fn watch(conn: zbus::Connection, book: Shared) {
                 let Ok((server_id, key)) = m.body().deserialize::<(u32, String)>() else {
                     continue;
                 };
-                let token = token
-                    .take()
-                    .filter(|(id, _)| *id == server_id)
-                    .map(|(_, t)| t);
+                let token = token.take().filter(|(id, _)| *id == server_id).map(|(_, t)| t);
                 let Some((app_id, id, what)) = clicked(&book.lock().unwrap(), server_id, &key)
                 else {
                     continue;
@@ -771,10 +735,7 @@ mod tests {
         n.insert("priority".to_string(), owned("urgent"));
         n.insert("default-action".to_string(), owned("app.open"));
         n.insert("default-action-target".to_string(), owned(7u32));
-        n.insert(
-            "icon".to_string(),
-            owned(("themed", Variant::from(vec!["mail-unread", "mail"]))),
-        );
+        n.insert("icon".to_string(), owned(("themed", Variant::from(vec!["mail-unread", "mail"]))));
         n.insert(
             "buttons".to_string(),
             owned(vec![button("Reply", "reply"), button("", "nolabel")]),
@@ -782,16 +743,10 @@ mod tests {
         let p = parse(&n);
         assert_eq!(p.title, "Hi");
         assert_eq!(p.urgency, 2);
-        assert_eq!(
-            p.icon,
-            Icon::Themed(vec!["mail-unread".into(), "mail".into()])
-        );
+        assert_eq!(p.icon, Icon::Themed(vec!["mail-unread".into(), "mail".into()]));
         assert_eq!(p.default_action.as_ref().unwrap().name, "app.open");
         assert_eq!(p.buttons.len(), 1, "a button without a label is dropped");
-        assert_eq!(
-            action_list(&p),
-            ["default", "", "button0", "Reply"].map(String::from)
-        );
+        assert_eq!(action_list(&p), ["default", "", "button0", "Reply"].map(String::from));
     }
 
     #[test]
@@ -802,10 +757,7 @@ mod tests {
         let mut second = button("Answer", "app.answer");
         second.insert("purpose".to_string(), owned(REPLY_PURPOSE));
         let mut n = HashMap::new();
-        n.insert(
-            "buttons".to_string(),
-            owned(vec![button("Mute", "mute"), reply, second]),
-        );
+        n.insert("buttons".to_string(), owned(vec![button("Mute", "mute"), reply, second]));
         let p = parse(&n);
         assert_eq!(p.buttons.len(), 1);
         let (label, a) = p.reply.clone().unwrap();
@@ -825,20 +777,14 @@ mod tests {
                 reply: Some(a.clone()),
             },
         );
-        assert_eq!(
-            replied(&book, 3),
-            Some(("org.example.Chat".into(), "m1".into(), a))
-        );
+        assert_eq!(replied(&book, 3), Some(("org.example.Chat".into(), "m1".into(), a)));
         assert_eq!(replied(&book, 4), None);
     }
 
     #[test]
     fn the_reply_field_is_advertised() {
-        let opts = Notification {
-            book: Shared::default(),
-            frontend: crate::Frontend::default(),
-        }
-        .supported_options();
+        let opts = Notification { book: Shared::default(), frontend: crate::Frontend::default() }
+            .supported_options();
         let list = |k: &str| Vec::<String>::try_from(opts[k].clone()).unwrap();
         assert_eq!(list("button-purpose"), [REPLY_PURPOSE]);
         assert_eq!(list("category"), [IM_CATEGORY]);
@@ -854,10 +800,7 @@ mod tests {
     #[test]
     fn bytes_icons_and_unknown_priorities() {
         let mut n = HashMap::new();
-        n.insert(
-            "icon".to_string(),
-            owned(("bytes", Variant::from(vec![1u8, 2, 3]))),
-        );
+        n.insert("icon".to_string(), owned(("bytes", Variant::from(vec![1u8, 2, 3]))));
         n.insert("priority".to_string(), owned("low"));
         let p = parse(&n);
         assert_eq!(p.icon, Icon::Bytes(vec![1, 2, 3]));
@@ -874,10 +817,7 @@ mod tests {
         assert_eq!(p.body.for_server(), "1 &lt; 2");
         assert!(!p.transient);
         n.insert("markup-body".to_string(), owned("<b>Hi</b>"));
-        n.insert(
-            "display-hint".to_string(),
-            owned(vec!["show-as-new", "transient"]),
-        );
+        n.insert("display-hint".to_string(), owned(vec!["show-as-new", "transient"]));
         let p = parse(&n);
         assert_eq!(p.body, Body::Markup("<b>Hi</b>".into()));
         assert_eq!(p.body.for_server(), "<b>Hi</b>");
@@ -892,10 +832,7 @@ mod tests {
         file.seek(std::io::SeekFrom::Start(3)).unwrap();
         let fd = zbus::Fd::from(std::os::fd::OwnedFd::from(file));
         let mut n = HashMap::new();
-        n.insert(
-            "icon".to_string(),
-            owned(("file-descriptor", Variant::Fd(fd))),
-        );
+        n.insert("icon".to_string(), owned(("file-descriptor", Variant::Fd(fd))));
         assert_eq!(parse(&n).icon, Icon::Bytes(b"picture".to_vec()));
     }
 
@@ -918,30 +855,18 @@ mod tests {
             reply: None,
             default_action: None,
             buttons: vec![
-                Action {
-                    name: "app.reply".into(),
-                    target: None,
-                },
-                Action {
-                    name: "dismiss".into(),
-                    target: None,
-                },
+                Action { name: "app.reply".into(), target: None },
+                Action { name: "dismiss".into(), target: None },
             ],
         };
         assert_eq!(s.route("default"), Some(Invoke::Activate));
         assert_eq!(
             s.route("button0"),
-            Some(Invoke::ActivateAction(Action {
-                name: "reply".into(),
-                target: None
-            }))
+            Some(Invoke::ActivateAction(Action { name: "reply".into(), target: None }))
         );
         assert_eq!(
             s.route("button1"),
-            Some(Invoke::Signal(Action {
-                name: "dismiss".into(),
-                target: None
-            }))
+            Some(Invoke::Signal(Action { name: "dismiss".into(), target: None }))
         );
         assert_eq!(s.route("button2"), None);
         assert_eq!(s.route("other"), None);
@@ -1017,8 +942,7 @@ mod tests {
         let mut png = Vec::new();
         let mut enc = image::codecs::png::PngEncoder::new(&mut png);
         enc.set_icc_profile(vec![0; 384 << 20]).unwrap();
-        enc.write_image(&[9, 9, 9, 255], 1, 1, image::ExtendedColorType::Rgba8)
-            .unwrap();
+        enc.write_image(&[9, 9, 9, 255], 1, 1, image::ExtendedColorType::Rgba8).unwrap();
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("bomb.png");
         std::fs::write(&path, png).unwrap();
@@ -1087,11 +1011,7 @@ mod tests {
         async fn serve(bus: &crate::lockmode::tests::Bus, delay: std::time::Duration) -> Rig {
             let got = Arc::new(Mutex::new(Vec::new()));
             let open = Arc::new(Mutex::new(HashMap::new()));
-            let fake = FakeServer {
-                got: got.clone(),
-                open: open.clone(),
-                delay,
-            };
+            let fake = FakeServer { got: got.clone(), open: open.clone(), delay };
             let server = zbus::connection::Builder::address(bus.1.as_str())
                 .name(SERVER)
                 .serve_at(SERVER_PATH, fake)
@@ -1105,10 +1025,7 @@ mod tests {
             let portal = zbus::connection::Builder::address(bus.1.as_str())
                 .serve_at(
                     crate::PATH,
-                    Notification {
-                        book: book.clone(),
-                        frontend: frontend.clone(),
-                    },
+                    Notification { book: book.clone(), frontend: frontend.clone() },
                 )
                 .build()
                 .await
@@ -1116,14 +1033,7 @@ mod tests {
             let _ = frontend.conn.set(portal.clone());
             zruntime::spawn(watch(portal.clone(), book.clone())).detach();
             let dest = portal.unique_name().unwrap().to_string();
-            Rig {
-                got,
-                open,
-                book,
-                server,
-                client,
-                dest,
-            }
+            Rig { got, open, book, server, client, dest }
         }
 
         async fn call<B>(&self, method: &str, body: &B)
@@ -1186,10 +1096,7 @@ mod tests {
             first.insert("icon", Variant::from(("bytes", Variant::from(png))));
             futures_lite::future::zip(
                 rig.call("AddNotification", &("org.example.App", "n1", first)),
-                rig.call(
-                    "AddNotification",
-                    &("org.example.App", "n1", titled("second")),
-                ),
+                rig.call("AddNotification", &("org.example.App", "n1", titled("second"))),
             )
             .await;
             let open = rig.open.lock().unwrap().clone();
@@ -1237,36 +1144,20 @@ mod tests {
             b.insert("target", Variant::from("log"));
             n.insert("buttons", Variant::from(vec![b]));
             for _ in 0..2 {
-                rig.call("AddNotification", &("org.example.App", "n1", &n))
-                    .await;
+                rig.call("AddNotification", &("org.example.App", "n1", &n)).await;
             }
             {
                 let got = got.lock().unwrap();
                 assert_eq!(got.len(), 2);
                 assert_eq!(got[0].0, 0);
                 assert_eq!(got[1].0, 41, "the second call replaces the first");
-                assert_eq!(
-                    got[0].2,
-                    ["default", "", "button0", "Show"].map(String::from)
-                );
-                assert_eq!(
-                    got[0].3,
-                    ["desktop-entry", "image-data", "urgency"].map(String::from)
-                );
+                assert_eq!(got[0].2, ["default", "", "button0", "Show"].map(String::from));
+                assert_eq!(got[0].3, ["desktop-entry", "image-data", "urgency"].map(String::from));
             }
             let emitter = SignalEmitter::new(server, SERVER_PATH).unwrap();
-            emitter
-                .emit(SERVER, "ActivationToken", &(41u32, "tok"))
-                .await
-                .unwrap();
-            emitter
-                .emit(SERVER, "ActionInvoked", &(41u32, "button0"))
-                .await
-                .unwrap();
-            emitter
-                .emit(SERVER, "NotificationClosed", &(41u32, 2u32))
-                .await
-                .unwrap();
+            emitter.emit(SERVER, "ActivationToken", &(41u32, "tok")).await.unwrap();
+            emitter.emit(SERVER, "ActionInvoked", &(41u32, "button0")).await.unwrap();
+            emitter.emit(SERVER, "NotificationClosed", &(41u32, 2u32)).await.unwrap();
             let m = invoked.next().await.unwrap().unwrap();
             let (app, id, action, param): (String, String, String, Vec<OwnedVariant>) =
                 m.body().deserialize().unwrap();
@@ -1277,10 +1168,7 @@ mod tests {
             assert_eq!(String::try_from(param[0].clone()).unwrap(), "log");
             assert_eq!(param.len(), 2, "the target, then the platform data");
             let platform = HashMap::<String, OwnedVariant>::try_from(param[1].clone()).unwrap();
-            assert_eq!(
-                String::try_from(platform["activation-token"].clone()).unwrap(),
-                "tok"
-            );
+            assert_eq!(String::try_from(platform["activation-token"].clone()).unwrap(), "tok");
         });
     }
 }

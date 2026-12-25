@@ -1,12 +1,6 @@
 //! Reprise's private `reprise_output_trial_v1` protocol: the compositor puts a configuration back
 //! unless the program keeps it.
-#![allow(
-    non_upper_case_globals,
-    non_camel_case_types,
-    unused_imports,
-    dead_code,
-    clippy::all
-)]
+#![allow(non_upper_case_globals, non_camel_case_types, unused_imports, dead_code, clippy::all)]
 
 // File::open in the scanner macros leaves cargo no dependency edge on the XML.
 const _: &[u8] = include_bytes!("../../../protocols/reprise-output-trial-v1.xml");

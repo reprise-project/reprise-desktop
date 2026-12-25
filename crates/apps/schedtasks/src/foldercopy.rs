@@ -25,10 +25,8 @@ impl Job {
     pub fn new(from: &Path, into: &Path) -> Job {
         let into = into.canonicalize().unwrap_or_else(|_| into.to_path_buf());
         // One that cannot be told runs only when `into` is a mount itself.
-        let drive = Drive::of(&into).unwrap_or_else(|_| Drive {
-            at: into.clone(),
-            id: String::new(),
-        });
+        let drive =
+            Drive::of(&into).unwrap_or_else(|_| Drive { at: into.clone(), id: String::new() });
         let mounted = |real: PathBuf| Drive::of(&real).ok().filter(|drive| drive.at == real);
         Job {
             from: from.to_path_buf(),
@@ -96,11 +94,7 @@ impl Job {
                 return true;
             }
         };
-        say(tr!(
-            "copy-start",
-            from = shown(&self.from),
-            into = shown(&self.into)
-        ));
+        say(tr!("copy-start", from = shown(&self.from), into = shown(&self.into)));
         let mut left = Left::default();
         let name = self.from.file_name().unwrap_or_default();
         let into = (&into, &*self.into);
@@ -315,10 +309,7 @@ mod tests {
         put(&to.join("a.txt"), "changed there", SystemTime::now());
         let (lines, failed) = run(&Job::new(&from, &disk));
         assert_eq!((lines.len(), failed), (2, false), "{lines:?}");
-        assert!(
-            lines[0].contains("Letters/a.txt was not copied"),
-            "{lines:?}"
-        );
+        assert!(lines[0].contains("Letters/a.txt was not copied"), "{lines:?}");
         assert_eq!(text(to.join("a.txt")), "changed there");
     }
 
@@ -355,10 +346,7 @@ mod tests {
         mode(0o440);
         assert_eq!(run(&job), copied("1 file"));
         let copy = disk.join("Letters/a.txt");
-        assert_eq!(
-            fs::metadata(&copy).unwrap().permissions().mode() & 0o777,
-            0o440
-        );
+        assert_eq!(fs::metadata(&copy).unwrap().permissions().mode() & 0o777, 0o440);
         assert_eq!(text(copy), "one, changed");
     }
 
@@ -434,11 +422,7 @@ mod tests {
         let (lines, failed) = run(&Job::new(&inner, &from));
         assert!(!failed, "a namesake goes anywhere else: {lines:?}");
         let (lines, failed) = run(&Job::new(&inner, from.parent().unwrap()));
-        assert_eq!(
-            (lines, failed),
-            (vec![tr!("new-copy-over")], true),
-            "over the folder it is in"
-        );
+        assert_eq!((lines, failed), (vec![tr!("new-copy-over")], true), "over the folder it is in");
         assert_eq!(text(from.join("Old/b.txt")), "two");
     }
 
@@ -447,28 +431,14 @@ mod tests {
         let (_t, from, disk) = letters();
         let job = Job::new(&from, &disk);
         let other = |p: &Path| tr!("copy-other-drive", folder = p.display().to_string());
-        let not_mounted = Drive {
-            at: job.into.clone(),
-            ..job.drive.clone()
-        };
-        let another = Drive {
-            id: "another".into(),
-            ..job.drive.clone()
-        };
+        let not_mounted = Drive { at: job.into.clone(), ..job.drive.clone() };
+        let another = Drive { id: "another".into(), ..job.drive.clone() };
         for drive in [not_mounted, another] {
             let (into, source) = (job.into.clone(), None);
-            let job = Job {
-                from: from.clone(),
-                into,
-                drive: drive.clone(),
-                source,
-            };
+            let job = Job { from: from.clone(), into, drive: drive.clone(), source };
             assert_eq!(run(&job), (vec![other(&job.into)], true), "{drive:?}");
             let source = Some(drive);
-            let job = Job {
-                source,
-                ..Job::new(&from, &disk)
-            };
+            let job = Job { source, ..Job::new(&from, &disk) };
             assert_eq!(run(&job), (vec![other(&from)], true), "{:?}", job.source);
         }
         assert_eq!(fs::read_dir(&disk).unwrap().count(), 0);
@@ -502,10 +472,7 @@ mod tests {
         assert_eq!((args.len(), Job::wanted(&args[..3])), (5, None));
         // Where a drive is mounted on every computer.
         let job = Job::new(Path::new("/proc"), &disk);
-        assert_eq!(
-            job.source.as_ref().map(|d| &*d.at),
-            Some(Path::new("/proc"))
-        );
+        assert_eq!(job.source.as_ref().map(|d| &*d.at), Some(Path::new("/proc")));
         assert_eq!(Job::wanted(&job.args()), Some(job));
     }
 }

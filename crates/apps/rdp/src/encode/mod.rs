@@ -85,21 +85,9 @@ impl From<video::Encoded> for Encoded {
     fn from(e: video::Encoded) -> Encoded {
         match e {
             video::Encoded::Avc420 { data, regions } => Encoded::Avc420 { data, regions },
-            video::Encoded::Avc444 {
-                main,
-                aux,
-                regions,
-                layout,
-                aux_refresh,
-                split,
-            } => Encoded::Avc444 {
-                main,
-                aux,
-                regions,
-                layout,
-                aux_refresh,
-                split,
-            },
+            video::Encoded::Avc444 { main, aux, regions, layout, aux_refresh, split } => {
+                Encoded::Avc444 { main, aux, regions, layout, aux_refresh, split }
+            }
             video::Encoded::Nothing => Encoded::Nothing,
         }
     }
@@ -352,13 +340,8 @@ mod tests {
 
     fn x264() -> Ffmpeg {
         silence();
-        Ffmpeg::new(
-            Backend::Software,
-            Path::new(probe::RENDER_NODE),
-            60,
-            Quality::Balanced,
-        )
-        .unwrap()
+        Ffmpeg::new(Backend::Software, Path::new(probe::RENDER_NODE), 60, Quality::Balanced)
+            .unwrap()
     }
 
     fn frame(size: (u32, u32), damage: Vec<Rect>) -> Frame {
@@ -376,10 +359,9 @@ mod tests {
 
     fn sizes(encoded: Result<Encoded, EncodeError>) -> Vec<(u16, u16)> {
         match encoded {
-            Ok(Encoded::Bitmap(updates)) => updates
-                .iter()
-                .map(|u| (u.width.get(), u.height.get()))
-                .collect(),
+            Ok(Encoded::Bitmap(updates)) => {
+                updates.iter().map(|u| (u.width.get(), u.height.get())).collect()
+            }
             _ => panic!("a bitmap"),
         }
     }
@@ -388,12 +370,7 @@ mod tests {
     fn a_va_error_falls_back_to_bitmap() {
         let mut switch = Switch::new(Box::new(|_, _, _| Ok(Box::new(Broken))));
         switch.select(vec![Backend::Software]);
-        let damage = Rect {
-            x: 1,
-            y: 0,
-            width: 1,
-            height: 1,
-        };
+        let damage = Rect { x: 1, y: 0, width: 1, height: 1 };
         let frame = Frame::detached(vec![0; 4 * 2 * 4], (4, 2), vec![damage]);
         assert_eq!(
             sizes(switch.encode(&frame, false, false, true)),
@@ -433,17 +410,13 @@ mod tests {
         switch.encode(&frame, true, false, true).unwrap();
         assert!(matches!(
             switch.encode(&frame, false, true, true),
-            Ok(Encoded::Avc444 {
-                aux_refresh: true,
-                ..
-            })
+            Ok(Encoded::Avc444 { aux_refresh: true, .. })
         ));
 
         let coded = Coded::default();
         let log = coded.clone();
-        let mut switch = Switch::new(Box::new(move |b, _, _| {
-            Ok(Box::new(Recorder(b, log.clone())))
-        }));
+        let mut switch =
+            Switch::new(Box::new(move |b, _, _| Ok(Box::new(Recorder(b, log.clone())))));
         switch.select(vec![Backend::Software]);
         switch.encode(&frame, false, true, true).unwrap();
         assert_eq!(
@@ -464,10 +437,7 @@ mod tests {
         }));
         switch.select(vec![Backend::Nvenc, Backend::Software]);
         let frame = Frame::detached(vec![0; 4 * 2 * 4], (4, 2), vec![Rect::full((4, 2))]);
-        assert!(matches!(
-            switch.encode(&frame, false, false, true),
-            Ok(Encoded::Avc420 { .. })
-        ));
+        assert!(matches!(switch.encode(&frame, false, false, true), Ok(Encoded::Avc420 { .. })));
         switch.encode(&frame, false, false, true).unwrap();
         assert_eq!(
             *coded.lock().unwrap(),
@@ -509,15 +479,9 @@ mod tests {
         }));
         switch.select(vec![VAAPI, Backend::Software]);
         assert!(switch.encode(&dmabuf(Y_TILED), false, false, true).is_err());
-        assert_eq!(
-            switch.using(),
-            Some(Backend::Software),
-            "x264 codes the next frame"
-        );
+        assert_eq!(switch.using(), Some(Backend::Software), "x264 codes the next frame");
         assert!(coded.lock().unwrap().is_empty(), "x264 got no tiled buffer");
-        switch
-            .encode(&dmabuf(DRM_FORMAT_MOD_LINEAR), true, false, true)
-            .unwrap();
+        switch.encode(&dmabuf(DRM_FORMAT_MOD_LINEAR), true, false, true).unwrap();
         assert_eq!(*coded.lock().unwrap(), [(Backend::Software, true)]);
 
         switch.select(vec![VAAPI]);
@@ -544,11 +508,7 @@ mod tests {
         let linear = |stride| {
             let mut frame = dmabuf(DRM_FORMAT_MOD_LINEAR);
             if let FrameBuffer::Dmabuf { planes, .. } = &mut frame.buffer {
-                planes.push(crate::stream::Plane {
-                    object: 0,
-                    offset: 0,
-                    stride,
-                });
+                planes.push(crate::stream::Plane { object: 0, offset: 0, stride });
             }
             frame
         };
@@ -557,14 +517,8 @@ mod tests {
                 !reads(Some(VAAPI), &linear(stride)),
                 "VA-API is not handed LINEAR rows of {stride} bytes"
             );
-            assert!(
-                reads(Some(Backend::Software), &linear(stride)),
-                "x264 reads them"
-            );
-            assert!(
-                reads(Some(Backend::Vulkan), &linear(stride)),
-                "Vulkan maps them"
-            );
+            assert!(reads(Some(Backend::Software), &linear(stride)), "x264 reads them");
+            assert!(reads(Some(Backend::Vulkan), &linear(stride)), "Vulkan maps them");
         }
         assert!(reads(Some(VAAPI), &linear(10752)));
         assert!(reads(Some(VAAPI), &linear(7680)));
@@ -609,19 +563,12 @@ mod tests {
     #[test]
     fn an_encoder_that_failed_to_start_falls_back_on_the_first_h264_frame() {
         let worker = Worker::spawn(|| {
-            Switch::new(Box::new(|_, _, _| {
-                Err(EncodeError("no H.264 encoder".into()))
-            }))
+            Switch::new(Box::new(|_, _, _| Err(EncodeError("no H.264 encoder".into()))))
         })
         .unwrap();
         let mut done = worker.done;
         let frame = |damage| Frame::detached(vec![0; 4 * 2 * 4], (4, 2), vec![damage]);
-        let small = Rect {
-            x: 1,
-            y: 0,
-            width: 1,
-            height: 1,
-        };
+        let small = Rect { x: 1, y: 0, width: 1, height: 1 };
         for (h264, epoch) in [(false, 1), (true, 2), (true, 3)] {
             let job = Job {
                 frame: frame(small),
@@ -661,19 +608,13 @@ mod tests {
                 .map(|f| Box::new(f) as Box<dyn Encoder>)
         }));
         switch.select(vec![vaapi]);
-        let damage = Rect {
-            x: 1,
-            y: 0,
-            width: 1,
-            height: 1,
-        };
+        let damage = Rect { x: 1, y: 0, width: 1, height: 1 };
         let first = switch.encode(&frame((4, 2), vec![damage]), false, false, true);
         assert!(switch.fell_back());
         match first {
             Ok(Encoded::Bitmap(updates)) => {
-                let sizes: Vec<_> = (updates.iter())
-                    .map(|u| (u.width.get(), u.height.get()))
-                    .collect();
+                let sizes: Vec<_> =
+                    (updates.iter()).map(|u| (u.width.get(), u.height.get())).collect();
                 assert_eq!(sizes, [(4, 2)], "the first frame goes whole as a bitmap");
             }
             _ => panic!("bitmaps"),
@@ -713,10 +654,6 @@ mod tests {
         );
         let line =
             format!("H.264 failed, sending bitmaps from now on: format {NV12:#x} is not supported");
-        assert_eq!(
-            crate::listen::tests::times_logged(&line),
-            1,
-            "one journal line"
-        );
+        assert_eq!(crate::listen::tests::times_logged(&line), 1, "one journal line");
     }
 }

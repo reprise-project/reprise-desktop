@@ -111,10 +111,7 @@ fn main() -> ExitCode {
     };
     let seat = seat::Seat::follow();
     sink::recover();
-    let rt = match tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-    {
+    let rt = match tokio::runtime::Builder::new_current_thread().enable_all().build() {
         Ok(rt) => rt,
         Err(e) => {
             log::error!("no runtime: {e}");
@@ -175,11 +172,9 @@ fn main() -> ExitCode {
         // Up and taking hand-overs during the lock wait: reprise-login's login waits on the
         // intake's first report and on its Took. Serving starts after the lock's first try.
         let mut intake = match hand_over.map(tokio::net::UnixListener::from_std) {
-            Some(Ok(listener)) => Some(handover::HandOverIntake::new(
-                listener,
-                ROOT,
-                status.subscribe(),
-            )),
+            Some(Ok(listener)) => {
+                Some(handover::HandOverIntake::new(listener, ROOT, status.subscribe()))
+            }
             Some(Err(e)) => {
                 log::error!("hand-over socket: {e}");
                 return ExitCode::FAILURE;
@@ -232,11 +227,7 @@ fn main() -> ExitCode {
         let idle = Rc::new(Notify::new());
         let owed = lock.owed();
         let viewers = Rc::<RefCell<viewers::Viewers>>::default();
-        let leave = Leaving {
-            inner: lock,
-            status: status.subscribe(),
-            idle: idle.clone(),
-        };
+        let leave = Leaving { inner: lock, status: status.subscribe(), idle: idle.clone() };
         let server = listen::Server {
             identity: identity_rx,
             user,
@@ -252,10 +243,7 @@ fn main() -> ExitCode {
             let on_shown = shown.subscribe();
             let cut = ending.clipboard();
             let (input, feed) = input::Input::new(sync_owner.clone());
-            let h264 = probed
-                .borrow()
-                .as_ref()
-                .is_none_or(|p| !p.working.is_empty());
+            let h264 = probed.borrow().as_ref().is_none_or(|p| !p.working.is_empty());
             let gfx = h264.then(gfx::Gfx::default);
             let factory = gfx.as_ref().map(gfx::Gfx::factory);
             let layout = client::ClientLayout::default();
@@ -273,22 +261,12 @@ fn main() -> ExitCode {
                 links.clone(),
                 connection,
             );
-            let client = client::Handler {
-                layout,
-                whole: Box::new(display.offer_whole()),
-            };
+            let client = client::Handler { layout, whole: Box::new(display.offer_whole()) };
             let clipboard: Box<dyn ironrdp_server::CliprdrServerFactory> =
                 Box::new(clipboard::Factory::new(on_shown, desktop_lock.clone(), cut));
             let sound: Box<dyn ironrdp_server::SoundServerFactory> =
                 Box::new(sound::Factory::new(config_rx.clone()));
-            (
-                display,
-                input,
-                factory,
-                Some(clipboard),
-                Some(sound),
-                client,
-            )
+            (display, input, factory, Some(clipboard), Some(sound), client)
         };
         match intake {
             Some(intake) => {
@@ -530,33 +508,31 @@ fn spawn_probe(
     connect: fn() -> Result<wayland_client::Connection, String>,
 ) -> display::Probed {
     let (tx, rx) = watch::channel(None);
-    let spawned = std::thread::Builder::new()
-        .name("reprise-rdp-probe".into())
-        .spawn({
-            let tx = tx.clone();
-            move || {
-                let connected = connect();
-                let up = connected.is_ok();
-                let _ = display.send(connected);
-                if !up {
-                    tx.send_replace(Some(Arc::default()));
-                    return;
-                }
-                probe_until_settled(
-                    picture,
-                    |found: display::Picture| {
-                        if found.working.is_empty() {
-                            log::info!("encoder: {}", choice::BITMAP_LABEL);
-                        }
-                        tx.send_replace(Some(Arc::new(found)));
-                    },
-                    |after| {
-                        log::info!("probing the encoders again in {:.0} s", after.as_secs_f32());
-                        std::thread::sleep(after);
-                    },
-                );
+    let spawned = std::thread::Builder::new().name("reprise-rdp-probe".into()).spawn({
+        let tx = tx.clone();
+        move || {
+            let connected = connect();
+            let up = connected.is_ok();
+            let _ = display.send(connected);
+            if !up {
+                tx.send_replace(Some(Arc::default()));
+                return;
             }
-        });
+            probe_until_settled(
+                picture,
+                |found: display::Picture| {
+                    if found.working.is_empty() {
+                        log::info!("encoder: {}", choice::BITMAP_LABEL);
+                    }
+                    tx.send_replace(Some(Arc::new(found)));
+                },
+                |after| {
+                    log::info!("probing the encoders again in {:.0} s", after.as_secs_f32());
+                    std::thread::sleep(after);
+                },
+            );
+        }
+    });
     if let Err(e) = spawned {
         log::error!("no probe thread: {e}");
         tx.send_replace(Some(Arc::default()));
@@ -614,11 +590,7 @@ fn picture() -> Option<(display::Picture, Option<Duration>)> {
     if found.retry.is_some() {
         log::info!("a colour check on {} could not run", device.display());
     }
-    let picture = display::Picture {
-        device,
-        working: found.working,
-        cpu: found.cpu,
-    };
+    let picture = display::Picture { device, working: found.working, cpu: found.cpu };
     Some((picture, found.retry))
 }
 
@@ -641,10 +613,7 @@ async fn show_encoders(
         if !matches!(chosen, EncoderChoice::Auto | EncoderChoice::None)
             && !backends.iter().any(|b| b.choice() == chosen)
         {
-            log::warn!(
-                "encoder {} is unavailable here; using {label}",
-                chosen.name()
-            );
+            log::warn!("encoder {} is unavailable here; using {label}", chosen.name());
         }
         let idle = first || lives.load(Ordering::Relaxed) == 0;
         status.send_modify(|s| {
@@ -661,9 +630,7 @@ async fn show_encoders(
 }
 
 fn cert_dir() -> PathBuf {
-    reprisexdg::data_home()
-        .unwrap_or_default()
-        .join("reprise/rdp")
+    reprisexdg::data_home().unwrap_or_default().join("reprise/rdp")
 }
 
 #[cfg(test)]
@@ -710,15 +677,8 @@ mod tests {
             settled(&[Some(Some(first)), None, Some(None)]),
             (vec![1, 3], vec![first, second])
         );
-        assert_eq!(
-            settled(&[Some(Some(first)), None, None]),
-            (vec![1], vec![first, second])
-        );
-        assert_eq!(
-            settled(&[None; 3]),
-            (vec![0], vec![first, second]),
-            "nothing works, said once"
-        );
+        assert_eq!(settled(&[Some(Some(first)), None, None]), (vec![1], vec![first, second]));
+        assert_eq!(settled(&[None; 3]), (vec![0], vec![first, second]), "nothing works, said once");
     }
 
     #[tokio::test(start_paused = true)]
@@ -744,10 +704,7 @@ mod tests {
         assert!(!unused.is_finished(), "a listed client keeps it serving");
         status.send_modify(|s| s.clients.clear());
         tokio::time::sleep(super::QUIET - second).await;
-        assert!(
-            !unused.is_finished(),
-            "the wait starts again once the list empties"
-        );
+        assert!(!unused.is_finished(), "the wait starts again once the list empties");
         (tokio::time::timeout(2 * second, &mut unused).await)
             .expect("no client listed for the quiet wait stops it")
             .unwrap();
@@ -773,10 +730,7 @@ mod tests {
                 let (logging_in, _kicked) = viewers.borrow_mut().join(peer, 4).unwrap();
                 drop(relock);
                 tokio::task::yield_now().await;
-                assert!(
-                    !stop.is_finished(),
-                    "a connection still logging in arrived meanwhile"
-                );
+                assert!(!stop.is_finished(), "a connection still logging in arrived meanwhile");
                 viewers.borrow_mut().leave(logging_in);
                 idle.notify_one();
                 stop.await.unwrap();
@@ -819,19 +773,13 @@ mod tests {
         drop(connected);
         let stop = super::session_stop(std::future::pending(), display);
         assert!(
-            tokio::time::timeout(std::time::Duration::from_millis(200), stop)
-                .await
-                .is_err(),
+            tokio::time::timeout(std::time::Duration::from_millis(200), stop).await.is_err(),
             "it keeps serving"
         );
         let (connected, display) = tokio::sync::oneshot::channel();
         drop(connected);
         let code = super::session_stop(std::future::ready(()), display).await;
-        assert_eq!(
-            code,
-            std::process::ExitCode::SUCCESS,
-            "SIGTERM still stops it"
-        );
+        assert_eq!(code, std::process::ExitCode::SUCCESS, "SIGTERM still stops it");
     }
 
     /// The exit statuses `unit` (under data/systemd) does not restart on.
@@ -849,25 +797,16 @@ mod tests {
 
     #[test]
     fn neither_unit_restarts_a_server_whose_name_is_held() {
-        for unit in [
-            "app-org.reprise.RemoteDesktop.service",
-            "reprise-rdp-handover.service",
-        ] {
+        for unit in ["app-org.reprise.RemoteDesktop.service", "reprise-rdp-handover.service"] {
             let prevented = restart_prevented(unit);
-            assert!(
-                prevented.contains(&reprisebus::remote::NAME_HELD),
-                "{unit}: {prevented:?}"
-            );
+            assert!(prevented.contains(&reprisebus::remote::NAME_HELD), "{unit}: {prevented:?}");
         }
     }
 
     #[test]
     fn the_session_unit_fails_at_once_when_no_display_answers() {
         let prevented = restart_prevented("app-org.reprise.RemoteDesktop.service");
-        assert!(
-            prevented.contains(&reprisebus::remote::NO_DISPLAY),
-            "{prevented:?}"
-        );
+        assert!(prevented.contains(&reprisebus::remote::NO_DISPLAY), "{prevented:?}");
     }
 
     #[test]
@@ -883,18 +822,13 @@ mod tests {
 
     #[test]
     fn the_default_filter_keeps_zbus_to_warnings() {
-        let logger = super::journal::Builder::new()
-            .parse_filters(super::DEFAULT_FILTER)
-            .build();
+        let logger = super::journal::Builder::new().parse_filters(super::DEFAULT_FILTER).build();
         let enabled = |target, level| {
             logger.enabled(&log::Metadata::builder().target(target).level(level).build())
         };
         assert!(enabled("reprise_rdp::handover", log::Level::Info));
         for dep in ["zbus::connection::handshake::common", "tracing::span"] {
-            assert!(
-                !enabled(dep, log::Level::Info),
-                "{dep} does not log at info"
-            );
+            assert!(!enabled(dep, log::Level::Info), "{dep} does not log at info");
             assert!(enabled(dep, log::Level::Warn), "{dep} logs warnings");
         }
     }

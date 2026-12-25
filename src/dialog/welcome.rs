@@ -80,10 +80,7 @@ impl DialogLayout {
             .collect();
         let client_h = plain_y - y0 + BUTTON_H + GLASS_WELCOME_MARGIN;
         DialogLayout {
-            size: (
-                GLASS_WELCOME_W + 2 * DIALOG_FRAME,
-                client_h + 2 * DIALOG_FRAME + CAPTION_H,
-            ),
+            size: (GLASS_WELCOME_W + 2 * DIALOG_FRAME, client_h + 2 * DIALOG_FRAME + CAPTION_H),
             buttons,
             ..Default::default()
         }
@@ -152,9 +149,7 @@ fn buttons_of(w: &Welcome) -> Vec<DialogButton> {
                 .actions
                 .iter()
                 .find(|(c, _)| *c == choice)
-                .map_or(DialogAction::Cancel, |(_, a)| {
-                    with_updates(a.clone(), p.updates())
-                }),
+                .map_or(DialogAction::Cancel, |(_, a)| with_updates(a.clone(), p.updates())),
             default: p.focus == Part::Big(i),
             choice: Some(choice),
             enabled: on,
@@ -278,20 +273,13 @@ impl Welcome {
             return;
         };
         if self.panel.updates.is_some() {
-            self.panel.updates = Some(UpdatesBox {
-                checked,
-                touched: b.touched,
-            });
+            self.panel.updates = Some(UpdatesBox { checked, touched: b.touched });
         }
     }
 
     fn updates(&self) -> Updates {
         match self.classic.as_deref() {
-            Some(FormDialog {
-                kind: FormKind::Power(b),
-                form,
-                ..
-            }) => b.updates(form),
+            Some(FormDialog { kind: FormKind::Power(b), form, .. }) => b.updates(form),
             _ => self.panel.updates(),
         }
     }
@@ -499,18 +487,7 @@ pub(super) fn draw_icon_button(
     let s = p.s;
     let px = theme.fonts.size_px;
     let icon_px = ICON_PX * s;
-    draw_button(
-        c,
-        text,
-        p,
-        r,
-        "",
-        look.default,
-        look.ptr,
-        b.enabled,
-        look.focus,
-        px,
-    );
+    draw_button(c, text, p, r, "", look.default, look.ptr, b.enabled, look.focus, px);
     let Some(choice) = b.choice else {
         return;
     };
@@ -525,11 +502,7 @@ pub(super) fn draw_icon_button(
         faded.fade(1, 3);
         c.blit_over(at.0, at.1, &faded);
     }
-    let ink = if b.enabled {
-        p.cs.button_text
-    } else {
-        p.cs.gray_text
-    };
+    let ink = if b.enabled { p.cs.button_text } else { p.cs.gray_text };
     if cues.keys {
         draw_label(c, text, label, &b.label, false, ink, Align::Center, px, s);
     } else {

@@ -37,10 +37,7 @@ pub fn keysym(name: &str) -> Option<u32> {
     let c = CString::new(name).ok()?;
     // SAFETY: `c` is a NUL-terminated string that outlives the call.
     let sym = unsafe {
-        xkb_keysym_to_lower(xkb_keysym_from_name(
-            c.as_ptr(),
-            XKB_KEYSYM_CASE_INSENSITIVE,
-        ))
+        xkb_keysym_to_lower(xkb_keysym_from_name(c.as_ptr(), XKB_KEYSYM_CASE_INSENSITIVE))
     };
     (sym != 0).then_some(sym)
 }
@@ -95,10 +92,7 @@ pub fn key_text(sym: u32) -> String {
         prev = Some(c);
     }
     let mut chars = out.chars();
-    chars
-        .next()
-        .map(|f| f.to_uppercase().chain(chars).collect())
-        .unwrap_or_default()
+    chars.next().map(|f| f.to_uppercase().chain(chars).collect()).unwrap_or_default()
 }
 
 /// The modifiers a chord's spelling may start with, each followed by "+".
@@ -194,9 +188,8 @@ impl KeyNames<'_> {
     pub fn shown(&self, english: &str) -> String {
         let mut out = String::new();
         let mut rest = english;
-        while let Some((m, after)) = MODIFIERS
-            .iter()
-            .find_map(|m| Some((*m, rest.strip_prefix(m)?.strip_prefix('+')?)))
+        while let Some((m, after)) =
+            MODIFIERS.iter().find_map(|m| Some((*m, rest.strip_prefix(m)?.strip_prefix('+')?)))
         {
             out += &self.word(m);
             out += &self.separator;
@@ -274,9 +267,7 @@ impl Mouse {
     }
 
     pub fn button(code: u32) -> Option<Mouse> {
-        (BTN_LEFT..=BTN_LAST)
-            .contains(&code)
-            .then_some(Mouse::Button(one_code(code)))
+        (BTN_LEFT..=BTN_LAST).contains(&code).then_some(Mouse::Button(one_code(code)))
     }
 
     /// As config writes it; [`Mouse::named`] reads it back.
@@ -355,10 +346,7 @@ mod tests {
         assert_eq!(key_name(0x21).as_deref(), Some("exclam"));
         assert_eq!(key_name(0xff0d).as_deref(), Some("Return"));
         assert_eq!(key_name(0xffe9).as_deref(), Some("Alt_L"));
-        assert_eq!(
-            key_name(0x1008ff13).as_deref(),
-            Some("XF86AudioRaiseVolume")
-        );
+        assert_eq!(key_name(0x1008ff13).as_deref(), Some("XF86AudioRaiseVolume"));
     }
 
     #[test]
@@ -425,20 +413,14 @@ mod tests {
         assert_eq!(Mouse::named("Button12"), Some(Mouse::Button(0x117)));
         assert_eq!(Mouse::button(0x116), Mouse::named("Back"), "BTN_BACK");
         assert_eq!(Mouse::button(0x115), Mouse::named("Forward"), "BTN_FORWARD");
-        for name in [
-            "Button0", "Button4", "Button7", "Button21", "Button", "b", "Left",
-        ] {
+        for name in ["Button0", "Button4", "Button7", "Button21", "Button", "b", "Left"] {
             assert_eq!(Mouse::named(name), None, "{name}");
         }
         for name in ["Button1", "Button3"] {
             assert!(!Mouse::named(name).unwrap().bindable(), "{name}");
         }
         assert_eq!(Mouse::button(BTN_LEFT), Some(Mouse::Button(BTN_LEFT)));
-        assert_eq!(
-            Mouse::button(0x120),
-            None,
-            "a pen's touch is no mouse button"
-        );
+        assert_eq!(Mouse::button(0x120), None, "a pen's touch is no mouse button");
     }
 
     #[test]
@@ -448,10 +430,7 @@ mod tests {
         assert_eq!(Mouse::Button(BTN_SIDE + 1).text(), "Forward Button");
         assert_eq!(Mouse::Button(BTN_MIDDLE).text(), "Middle Button");
         assert_eq!(Mouse::Button(0x117).text(), "Button 12");
-        assert_eq!(
-            shown_chord("Super+Ctrl+Wheel Down"),
-            "Super+Ctrl+Wheel Down"
-        );
+        assert_eq!(shown_chord("Super+Ctrl+Wheel Down"), "Super+Ctrl+Wheel Down");
         assert_eq!(shown_chord("Super+Button 12"), "Super+Button 12");
     }
 
@@ -460,12 +439,7 @@ mod tests {
         use crate::i18n::Catalog;
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/i18n-keys");
         let de = "de".parse().unwrap();
-        let cat = Catalog::load(
-            "reprisekit",
-            include_str!("../locale/en.ftl"),
-            &[de],
-            &[dir],
-        );
+        let cat = Catalog::load("reprisekit", include_str!("../locale/en.ftl"), &[de], &[dir]);
         macro_rules! fixture {
             ($id:literal $(, $name:ident = $value:expr)*) => {
                 cat.tr_args($id, &[$((stringify!($name), crate::i18n::Value::from($value))),*])
@@ -478,19 +452,12 @@ mod tests {
         assert_eq!(names.shown("Ctrl+Plus"), "Strg + Plus");
         assert_eq!(names.shown("Alt+Enter"), "Alt + Eingabe");
         assert_eq!(names.shown("Del"), "Entf");
-        assert_eq!(
-            names.shown("Super+Shift+Page Up"),
-            "Super + Umschalt + Bild auf"
-        );
+        assert_eq!(names.shown("Super+Shift+Page Up"), "Super + Umschalt + Bild auf");
         assert_eq!(names.shown("Ctrl+"), "Strg + ");
         assert_eq!(names.shown("Left Alt"), "Alt links");
         assert_eq!(names.shown("Print"), "Druck");
         assert_eq!(names.shown("F5"), "F5");
         assert_eq!(names.shown("Super+Button 12"), "Super + Maustaste 12");
-        assert_eq!(
-            names.shown("Esc"),
-            "Esc",
-            "a word the translation lacks is English"
-        );
+        assert_eq!(names.shown("Esc"), "Esc", "a word the translation lacks is English");
     }
 }

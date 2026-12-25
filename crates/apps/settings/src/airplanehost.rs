@@ -49,10 +49,7 @@ fn set(on: bool) -> Reading {
 impl SettingsApp {
     pub(crate) fn ensure_airplane(&mut self) {
         if registry::open(&self.sheet) == Page::Network && self.airplane.job.is_none() {
-            self.start_airplane(|| Reading {
-                state: read(),
-                failed: None,
-            });
+            self.start_airplane(|| Reading { state: read(), failed: None });
         }
     }
 
@@ -60,12 +57,7 @@ impl SettingsApp {
     pub(crate) fn airplane_toggled(&mut self) {
         let page = &mut self.sheet.pages[Page::Network.index()];
         let acting = self.airplane.acting;
-        let Some(on) = self
-            .airplane
-            .state
-            .and_then(Mode::flipped)
-            .filter(|_| !acting)
-        else {
+        let Some(on) = self.airplane.state.and_then(Mode::flipped).filter(|_| !acting) else {
             pages::show_airplane(page, self.airplane.state, acting);
             return;
         };
@@ -83,10 +75,7 @@ impl SettingsApp {
         let done = match take(rx) {
             Ok(None) => return false,
             Ok(Some(r)) => r,
-            Err(()) => Reading {
-                state: self.airplane.state,
-                failed: None,
-            },
+            Err(()) => Reading { state: self.airplane.state, failed: None },
         };
         self.airplane.job = None;
         let acted = std::mem::take(&mut self.airplane.acting);
@@ -103,10 +92,7 @@ impl SettingsApp {
         if registry::open(&self.sheet) == Page::Network {
             self.start_airplane(|| {
                 std::thread::sleep(POLL);
-                Reading {
-                    state: read(),
-                    failed: None,
-                }
+                Reading { state: read(), failed: None }
             });
         }
         changed

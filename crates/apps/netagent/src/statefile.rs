@@ -32,10 +32,7 @@ impl<T> Found<T> {
 }
 
 fn not_mine(what: &str) -> std::io::Error {
-    std::io::Error::new(
-        ErrorKind::PermissionDenied,
-        format!("{what} isn't this user's own"),
-    )
+    std::io::Error::new(ErrorKind::PermissionDenied, format!("{what} isn't this user's own"))
 }
 
 pub fn dir(state_home: &Path) -> PathBuf {
@@ -110,10 +107,7 @@ impl Folder {
     }
 
     pub fn file(self: &Arc<Self>, name: &str) -> StateFile {
-        StateFile {
-            folder: self.clone(),
-            name: name.to_owned(),
-        }
+        StateFile { folder: self.clone(), name: name.to_owned() }
     }
 
     /// Waits until `until` for another thread of this process.
@@ -124,15 +118,10 @@ impl Folder {
             if left.is_zero() {
                 return Err(ErrorKind::WouldBlock.into());
             }
-            held = (self.freed.wait_timeout(held, left))
-                .unwrap_or_else(PoisonError::into_inner)
-                .0;
+            held = (self.freed.wait_timeout(held, left)).unwrap_or_else(PoisonError::into_inner).0;
         }
         held.insert(name.to_owned());
-        Ok(Taken {
-            folder: self.clone(),
-            name: name.to_owned(),
-        })
+        Ok(Taken { folder: self.clone(), name: name.to_owned() })
     }
 }
 
@@ -229,10 +218,7 @@ impl StateFile {
                 if !self.still_named(&self.lock_name(), &lock)? {
                     return Err(not_mine("the lock file, replaced while it was taken,"));
                 }
-                return Ok(Held {
-                    _lock: lock,
-                    _taken: taken,
-                });
+                return Ok(Held { _lock: lock, _taken: taken });
             }
             let e = std::io::Error::last_os_error();
             match e.kind() {
@@ -447,20 +433,10 @@ mod tests {
         let moved = dir.join("moved");
         std::fs::rename(&state, &moved).unwrap();
         std::os::unix::fs::symlink(&elsewhere, &state).unwrap();
-        assert_eq!(
-            marks.read().known().unwrap(),
-            "u-1\n",
-            "read from the folder opened"
-        );
+        assert_eq!(marks.read().known().unwrap(), "u-1\n", "read from the folder opened");
         marks.rewrite(|t| format!("{t}u-2\n")).unwrap();
-        assert_eq!(
-            std::fs::read_to_string(moved.join("marks")).unwrap(),
-            "u-1\nu-2\n"
-        );
-        assert_eq!(
-            std::fs::read_to_string(elsewhere.join("marks")).unwrap(),
-            "u-9\n"
-        );
+        assert_eq!(std::fs::read_to_string(moved.join("marks")).unwrap(), "u-1\nu-2\n");
+        assert_eq!(std::fs::read_to_string(elsewhere.join("marks")).unwrap(), "u-9\n");
         let planted = std::fs::read_dir(&elsewhere).unwrap().count();
         assert_eq!(planted, 1, "no lock or temp file lands through the link");
         let _ = std::fs::remove_dir_all(&dir);
@@ -483,11 +459,7 @@ mod tests {
         std::os::unix::fs::symlink(&elsewhere, dir.join("marks")).unwrap();
         assert!(matches!(marks.read(), Found::Unknown(_)), "a link");
         assert!(marks.rewrite(|_| "u-1\n".into()).is_err());
-        assert!(
-            std::fs::symlink_metadata(dir.join("marks"))
-                .unwrap()
-                .is_symlink()
-        );
+        assert!(std::fs::symlink_metadata(dir.join("marks")).unwrap().is_symlink());
         assert_eq!(std::fs::read_to_string(&elsewhere).unwrap(), "u-9\n");
         std::fs::remove_file(dir.join("marks")).unwrap();
         mkfifo(&dir.join("marks"));
@@ -530,20 +502,12 @@ mod tests {
         assert!(marks.rewrite(|_| "u-1\n".into()).is_err());
         assert!(start.elapsed() < LOCK_WAIT, "no wait for a reader");
         use std::os::unix::fs::FileTypeExt;
-        assert!(
-            std::fs::symlink_metadata(&lock)
-                .unwrap()
-                .file_type()
-                .is_fifo()
-        );
+        assert!(std::fs::symlink_metadata(&lock).unwrap().file_type().is_fifo());
         std::fs::remove_file(&lock).unwrap();
         std::fs::create_dir(&lock).unwrap();
         assert!(marks.lock().is_err());
         assert!(lock.is_dir());
-        assert!(
-            matches!(marks.read(), Found::Empty(_)),
-            "nothing was written"
-        );
+        assert!(matches!(marks.read(), Found::Empty(_)), "nothing was written");
     }
 
     #[test]
@@ -594,12 +558,7 @@ mod tests {
         }
         let ago = std::time::SystemTime::now() - std::time::Duration::from_secs(120);
         for p in [&old, &other] {
-            std::fs::File::options()
-                .write(true)
-                .open(p)
-                .unwrap()
-                .set_modified(ago)
-                .unwrap();
+            std::fs::File::options().write(true).open(p).unwrap().set_modified(ago).unwrap();
         }
         marks.sweep().unwrap();
         assert!(!old.exists());

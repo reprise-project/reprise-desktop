@@ -89,11 +89,7 @@ pub fn login_client(domain: bool) -> (i32, i32) {
 
 fn message(lines: &[String]) -> Item {
     let refs: Vec<&str> = lines.iter().take(MSG_LINES).map(String::as_str).collect();
-    Item::lines(
-        "message",
-        Rect::new(MSG_X, MSG_Y, MSG_W, LINE_H * MSG_LINES as i32),
-        &refs,
-    )
+    Item::lines("message", Rect::new(MSG_X, MSG_Y, MSG_W, LINE_H * MSG_LINES as i32), &refs)
 }
 
 fn field(label_id: &'static str, label: &str, edit: Item, y: i32) -> [Item; 2] {
@@ -103,10 +99,7 @@ fn field(label_id: &'static str, label: &str, edit: Item, y: i32) -> [Item; 2] {
             Rect::new(LABEL_X, y + LABEL_DY, FIELD_X - LABEL_X - 4, LINE_H),
             label,
         ),
-        Item {
-            rect: Rect::new(FIELD_X, y, FIELD_W, FIELD_H),
-            ..edit
-        },
+        Item { rect: Rect::new(FIELD_X, y, FIELD_W, FIELD_H), ..edit },
     ]
 }
 
@@ -132,25 +125,12 @@ pub fn connect_form(lines: &[String], address: &str, icon: Option<Canvas>) -> Fo
     let address = Item::new(
         ADDRESS,
         Rect::default(),
-        Control::Edit {
-            edit: TextEdit::new(address, true),
-            first: Cell::new(0),
-            enabled: true,
-        },
+        Control::Edit { edit: TextEdit::new(address, true), first: Cell::new(0), enabled: true },
     );
-    items.extend(field(
-        "address_l",
-        &tr!("netconnect-address"),
-        address,
-        FIRST_Y + 8,
-    ));
+    items.extend(field("address_l", &tr!("netconnect-address"), address, FIRST_Y + 8));
     items.push(
-        Item::lines(
-            STATUS,
-            Rect::new(LABEL_X, FIRST_Y + 8 + ROW + 4, STATUS_W, LINE_H),
-            &[""],
-        )
-        .live(),
+        Item::lines(STATUS, Rect::new(LABEL_X, FIRST_Y + 8 + ROW + 4, STATUS_W, LINE_H), &[""])
+            .live(),
     );
     items.extend(buttons("C&onnect", CONNECT_CLIENT));
     let mut form = Form::new(items);
@@ -194,11 +174,7 @@ pub fn login_form(l: &Login, icon: Option<Canvas>) -> Form {
     let secret = Item::new(
         PASSWORD,
         Rect::default(),
-        Control::Edit {
-            edit: TextEdit::secret(),
-            first: Cell::new(0),
-            enabled: true,
-        },
+        Control::Edit { edit: TextEdit::secret(), first: Cell::new(0), enabled: true },
     );
     items.extend(field("password_l", &tr!("netconnect-password"), secret, y));
     let (check_y, status_y) = login_rows(l.domain.is_some());
@@ -208,20 +184,11 @@ pub fn login_form(l: &Login, icon: Option<Canvas>) -> Form {
     };
     items.push(Item::check(REMEMBER, LABEL_X, check_y, &remember).enabled(l.can_remember));
     items.push(
-        Item::label(
-            STATUS,
-            Rect::new(LABEL_X, status_y, WIDTH - LABEL_X - 16, LINE_H),
-            "",
-        )
-        .live(),
+        Item::label(STATUS, Rect::new(LABEL_X, status_y, WIDTH - LABEL_X - 16, LINE_H), "").live(),
     );
     items.extend(buttons("OK", size));
     let mut form = Form::new(items);
-    form.focus_id(if l.asks_user && l.user.is_empty() {
-        USER
-    } else {
-        PASSWORD
-    });
+    form.focus_id(if l.asks_user && l.user.is_empty() { USER } else { PASSWORD });
     follow(&mut form);
     form
 }
@@ -235,11 +202,7 @@ pub fn follow(form: &mut Form) {
     let focused = form.focus() == form.index_of(OK);
     form.set_enabled(OK, ready);
     if focused && !ready {
-        form.focus_id(if form.item(ADDRESS).is_some() {
-            ADDRESS
-        } else {
-            USER
-        });
+        form.focus_id(if form.item(ADDRESS).is_some() { ADDRESS } else { USER });
     }
 }
 
@@ -257,16 +220,7 @@ pub fn enabled(form: &Form, id: &str) -> bool {
 
 /// Greys everything but Cancel while connecting.
 pub fn set_busy(form: &mut Form, busy: bool, status: &str) {
-    for id in [
-        ADDRESS,
-        USER,
-        DOMAIN,
-        PASSWORD,
-        REMEMBER,
-        "address_l",
-        "user_l",
-        "domain_l",
-    ] {
+    for id in [ADDRESS, USER, DOMAIN, PASSWORD, REMEMBER, "address_l", "user_l", "domain_l"] {
         if form.item(id).is_some() {
             form.set_enabled(id, !busy);
         }
@@ -277,9 +231,7 @@ pub fn set_busy(form: &mut Form, busy: bool, status: &str) {
         form.focus_id(CANCEL);
     } else {
         follow(form);
-        let first = [ADDRESS, PASSWORD]
-            .into_iter()
-            .find(|id| form.item(id).is_some());
+        let first = [ADDRESS, PASSWORD].into_iter().find(|id| form.item(id).is_some());
         if let Some(id) = first {
             form.focus_id(id);
         }
@@ -392,11 +344,7 @@ mod tests {
         let over = interfaces::form_overflows(|_, _, _| {
             let mut retry = smb();
             retry.set_text(STATUS, &wrong());
-            vec![
-                ("connect".into(), connect()),
-                ("smb".into(), retry),
-                ("sftp".into(), sftp()),
-            ]
+            vec![("connect".into(), connect()), ("smb".into(), retry), ("sftp".into(), sftp())]
         });
         assert!(over.is_empty(), "{}", over.join("\n"));
     }
@@ -406,16 +354,10 @@ mod tests {
     fn looks() -> Vec<(String, Theme)> {
         let mut out = vec![
             ("Classic".to_string(), Theme::default()),
-            (
-                "Blue".to_string(),
-                interfaces::blue_theme(crate::blue::Variant::ALL[0]),
-            ),
+            ("Blue".to_string(), interfaces::blue_theme(crate::blue::Variant::ALL[0])),
         ];
         for mode in [crate::glass::Mode::Light, crate::glass::Mode::Dark] {
-            let g = crate::glass::Settings {
-                mode,
-                ..Default::default()
-            };
+            let g = crate::glass::Settings { mode, ..Default::default() };
             let t = interfaces::theme_with(Interface::Glass, Default::default(), false, &g);
             out.push((format!("Glass {mode:?}"), t));
         }
@@ -460,10 +402,7 @@ mod tests {
         for (name, theme) in looks() {
             for (state, f, size) in &states {
                 for s in [1, 2] {
-                    got.push((
-                        format!("{name} {state} {s}"),
-                        fnv(&drawn(&theme, f, *size, s)),
-                    ));
+                    got.push((format!("{name} {state} {s}"), fnv(&drawn(&theme, f, *size, s))));
                 }
             }
         }

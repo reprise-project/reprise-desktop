@@ -31,9 +31,5 @@ fn no_source_cites_an_incompatible_licence() {
             }
         }
     }
-    assert!(
-        hits.is_empty(),
-        "every source is GPL-3.0-or-later compatible:\n{}",
-        hits.join("\n")
-    );
+    assert!(hits.is_empty(), "every source is GPL-3.0-or-later compatible:\n{}", hits.join("\n"));
 }

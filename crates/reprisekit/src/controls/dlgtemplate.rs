@@ -210,10 +210,7 @@ impl Layout {
             r.x -= dx;
             r.y -= dy;
         };
-        [&mut self.icon, &mut self.field_label, &mut self.field]
-            .into_iter()
-            .flatten()
-            .for_each(mv);
+        [&mut self.icon, &mut self.field_label, &mut self.field].into_iter().flatten().for_each(mv);
         self.lines.iter_mut().for_each(|(r, _)| mv(r));
         self.buttons.iter_mut().for_each(mv);
         self.size = (self.size.0 - 2 * FRAME, self.size.1 - 2 * FRAME - CAPTION_H);
@@ -305,17 +302,10 @@ pub fn layout_at(
         w => u.within(w) + 2 * FRAME,
     };
     let left = cm.left;
-    let text_x = if f.icon {
-        left + ICON_PX + cm.icon_gap
-    } else {
-        left
-    };
+    let text_x = if f.icon { left + ICON_PX + cm.icon_gap } else { left };
     // See `Layout::beside_icon`.
-    let start = if f.icon && !f.field {
-        u.len(left) + ICON_PX + cm.icon_gap
-    } else {
-        u.len(text_x)
-    };
+    let start =
+        if f.icon && !f.field { u.len(left) + ICON_PX + cm.icon_gap } else { u.len(text_x) };
     let column = |button_rows: i32| match cm.width {
         Some(w) => {
             let w = w.min(screen);
@@ -324,11 +314,8 @@ pub fn layout_at(
         None => {
             let cap = (msgbox::WRAP_W + 2 * FRAME).min(screen);
             let lines = wrap_in(u.len(cap - cm.right) - start, button_rows);
-            let widest = lines
-                .iter()
-                .map(|l| design(text.measure(l, false, device_px)))
-                .max()
-                .unwrap_or(0);
+            let widest =
+                lines.iter().map(|l| design(text.measure(l, false, device_px))).max().unwrap_or(0);
             (u.design(start + widest) + cm.right, lines)
         }
     };
@@ -350,15 +337,7 @@ pub fn layout_at(
         .into_iter()
         .enumerate()
         .map(|(i, s)| {
-            (
-                Rect::new(
-                    text_x,
-                    text_y + i as i32 * cm.line_pitch,
-                    right - text_x,
-                    LINE_H,
-                ),
-                s,
-            )
+            (Rect::new(text_x, text_y + i as i32 * cm.line_pitch, right - text_x, LINE_H), s)
         })
         .collect();
     let room = match f.text_h {
@@ -416,10 +395,7 @@ pub fn delete_default(erase: bool) -> String {
 /// The first when [`delete_default`]'s button is not among `buttons`.
 pub fn delete_default_index(buttons: &[impl AsRef<str>], erase: bool) -> usize {
     let label = delete_default(erase);
-    buttons
-        .iter()
-        .position(|b| b.as_ref() == label)
-        .unwrap_or(0)
+    buttons.iter().position(|b| b.as_ref() == label).unwrap_or(0)
 }
 
 /// `label` has `&` before its access key.
@@ -462,10 +438,7 @@ fn build(
     }
     if let Some((first, _)) = lay.lines.first() {
         let lines: Vec<&str> = lay.lines.iter().map(|(_, s)| s.as_str()).collect();
-        let h = lay
-            .lines
-            .last()
-            .map_or(first.height, |(r, _)| r.bottom() - first.y);
+        let h = lay.lines.last().map_or(first.height, |(r, _)| r.bottom() - first.y);
         let step = lay.beside_icon().unwrap_or(0);
         let r = Rect::new(first.x - step, first.y, first.width + step, h);
         let tops = lay.lines.iter().map(|(l, _)| l.y - first.y).collect();
@@ -498,10 +471,7 @@ mod tests {
     use crate::theme::{FontConfig, Theme};
 
     fn rend() -> (TextRenderer, u32) {
-        (
-            TextRenderer::load(&FontConfig::default()),
-            Theme::default().fonts.size_px,
-        )
+        (TextRenderer::load(&FontConfig::default()), Theme::default().fonts.size_px)
     }
 
     #[test]
@@ -544,10 +514,7 @@ mod tests {
         let (a, b) = (whole.buttons[0], client.buttons[0]);
         assert_eq!((b.x, b.y), (a.x - 3, a.y - 21));
         let form = form(&client, None, &["&Yes".into(), "&No".into()], 0);
-        assert_eq!(
-            form.item(BUTTON_IDS[1]).map(|it| it.rect),
-            Some(client.buttons[1])
-        );
+        assert_eq!(form.item(BUTTON_IDS[1]).map(|it| it.rect), Some(client.buttons[1]));
     }
 
     #[test]
@@ -564,18 +531,9 @@ mod tests {
         let lay = layout(Template::MessageBox, &text, px, &f, TextUnits::ONE);
         let ink = text.ink_width("Open in Notepad", false, px);
         let w = lay.buttons[1].width;
-        assert!(
-            w > 80,
-            "the button is wider than the template's 80 px, at {w}"
-        );
-        assert!(
-            ink + 2 * BUTTON_LABEL_PAD <= w,
-            "{ink} px of label fits {w} px"
-        );
-        assert!(
-            lay.buttons.iter().all(|r| r.width == w),
-            "one width for the row"
-        );
+        assert!(w > 80, "the button is wider than the template's 80 px, at {w}");
+        assert!(ink + 2 * BUTTON_LABEL_PAD <= w, "{ink} px of label fits {w} px");
+        assert!(lay.buttons.iter().all(|r| r.width == w), "one width for the row");
         assert!(lay.buttons[0].x >= 0, "the row stays inside the dialog");
     }
 
@@ -595,20 +553,14 @@ mod tests {
         let big = layout(Template::Run, &text, 17, &f, u).grown(u);
         assert_eq!(big.size.0, 2 * FRAME + u.len(347 - 2 * FRAME));
         let pitch = big.lines[1].0.y - big.lines[0].0.y;
-        assert!(
-            pitch >= u.len(LINE_H) - 1 && pitch <= u.len(LINE_H) + 1,
-            "pitch {pitch}"
-        );
+        assert!(pitch >= u.len(LINE_H) - 1 && pitch <= u.len(LINE_H) + 1, "pitch {pitch}");
         for (r, line) in &big.lines {
             assert!(text.measure(line, false, 17) <= r.width, "{line:?} fits");
         }
         let icon = big.icon.unwrap();
         assert_eq!((icon.width, icon.height), (ICON_PX, ICON_PX));
         let field_h = big.field.unwrap().height;
-        assert!(
-            (u.len(ROW_H) - 1..=u.len(ROW_H) + 1).contains(&field_h),
-            "{field_h}"
-        );
+        assert!((u.len(ROW_H) - 1..=u.len(ROW_H) + 1).contains(&field_h), "{field_h}");
         let last = *big.buttons.last().unwrap();
         assert!(last.right() <= big.size.0 - FRAME && last.bottom() <= big.size.1 - FRAME);
     }
@@ -633,20 +585,13 @@ mod tests {
             assert_eq!((icon.width, icon.height), (ICON_PX, ICON_PX), "{pct}%");
             for (r, line) in &whole.lines {
                 assert_eq!(r.x - icon.right(), EXPECTED_GAP, "{pct}%: the gap");
-                assert!(
-                    text.measure(line, false, px) <= r.width,
-                    "{pct}%: {line:?} fits"
-                );
+                assert!(text.measure(line, false, px) <= r.width, "{pct}%: {line:?} fits");
             }
             let form = form(&lay.client(), None, &["&Yes".into(), "&No".into()], 0);
             form.drawn_with(&theme.paint());
             let (icon, lines) = (form.rect("icon").unwrap(), form.rect("text").unwrap());
             assert_eq!((icon.width, icon.height), (ICON_PX, ICON_PX), "{pct}%");
-            assert_eq!(
-                lines.x - icon.right(),
-                EXPECTED_GAP,
-                "{pct}%: the form's gap"
-            );
+            assert_eq!(lines.x - icon.right(), EXPECTED_GAP, "{pct}%: the form's gap");
         }
     }
 
@@ -657,10 +602,7 @@ mod tests {
         let theme = Theme::default().with_form_text(200);
         let (u, px) = (theme.text, theme.fonts.size_px);
         let buttons = ["&Skip", "Skip &All", "&Retry", "Cancel"].map(String::from);
-        let long = format!(
-            "Cannot copy {}: it is gone.\n\nThe end.",
-            "a long name/".repeat(80)
-        );
+        let long = format!("Cannot copy {}: it is gone.\n\nThe end.", "a long name/".repeat(80));
         let laid = |body: &str, (max_w, max_h)| {
             let f = Fields {
                 text: body,
@@ -701,14 +643,7 @@ mod tests {
         let ran = ["&Run", "Run in &Terminal", "&Open in Notepad", "Cancel"].map(String::from);
         let said = "Do you want to run this file, or see what is in it? ".repeat(9);
         let laid = |buttons: &[String], (max_w, max_h)| {
-            let f = Fields {
-                text: &said,
-                icon: true,
-                buttons,
-                max_w,
-                max_h,
-                ..Default::default()
-            };
+            let f = Fields { text: &said, icon: true, buttons, max_w, max_h, ..Default::default() };
             layout(Template::MessageBox, &text, px, &f, u).client()
         };
         for n in [3, 4] {
@@ -737,11 +672,7 @@ mod tests {
     fn a_template_laid_out_at_scale_2_fits_its_text_at_twice_the_size() {
         let text = TextRenderer::load(&FontConfig::default());
         let device = text.for_output(2);
-        let buttons = [
-            "&Yes".into(),
-            "Yes to &All of These Items".into(),
-            "&No".into(),
-        ];
+        let buttons = ["&Yes".into(), "Yes to &All of These Items".into(), "&No".into()];
         let f = Fields {
             text: "The contents of the folder will not be deleted. You can restore this icon \
                    to the desktop on the Background page of Reprise Settings.",
@@ -766,11 +697,7 @@ mod tests {
                 let two = layout_at(template, device, px, &f, u, 2).grown(u);
                 for (r, line) in &two.lines {
                     let w = device.measure(line, false, 2 * px);
-                    assert!(
-                        w <= 2 * r.width,
-                        "{at}: {line:?} is {w} px in {}",
-                        2 * r.width
-                    );
+                    assert!(w <= 2 * r.width, "{at}: {line:?} is {w} px in {}", 2 * r.width);
                 }
                 for (r, label) in two.buttons.iter().zip(&buttons) {
                     let w = device.ink_width(&split_mnemonic(label).0, false, 2 * px);
@@ -805,20 +732,11 @@ mod tests {
             assert!(one.size.0 - 2 * FRAME < cap, "{pct}%: and its own width");
             let wrapped = lay(long);
             let w = wrapped.size.0 - 2 * FRAME;
-            assert!(
-                w <= cap,
-                "{pct}%: the client is {w} px, within the {cap} px cap"
-            );
-            assert!(
-                w > cap * 3 / 4,
-                "{pct}%: {w} px fills most of the {cap} px cap"
-            );
+            assert!(w <= cap, "{pct}%: the client is {w} px, within the {cap} px cap");
+            assert!(w > cap * 3 / 4, "{pct}%: {w} px fills most of the {cap} px cap");
             assert!(wrapped.lines.len() > 1, "{pct}%: the long line wraps");
             for (r, line) in &wrapped.lines {
-                assert!(
-                    text.measure(line, false, px) <= r.width,
-                    "{pct}%: {line:?} fits"
-                );
+                assert!(text.measure(line, false, px) <= r.width, "{pct}%: {line:?} fits");
             }
         }
     }
@@ -828,16 +746,10 @@ mod tests {
         use crate::glass::{Mode, Settings};
         use crate::interface::Interface;
         use crate::interfaces::{theme_for, theme_with};
-        let dark = Settings {
-            mode: Mode::Dark,
-            ..Settings::default()
-        };
+        let dark = Settings { mode: Mode::Dark, ..Settings::default() };
         let themes = [
             ("glass", theme_for(Interface::Glass)),
-            (
-                "glass dark",
-                theme_with(Interface::Glass, Default::default(), false, &dark),
-            ),
+            ("glass dark", theme_with(Interface::Glass, Default::default(), false, &dark)),
             ("classic", theme_for(Interface::Classic)),
             ("blue", theme_for(Interface::Blue)),
         ];
@@ -846,14 +758,8 @@ mod tests {
         for (name, theme) in themes {
             let (text, px) = (TextRenderer::load(&theme.fonts), theme.fonts.size_px);
             for (template, question) in [
-                (
-                    Template::MessageBox,
-                    "Are you sure you want to delete 'notes.txt'?",
-                ),
-                (
-                    Template::MultiDelete,
-                    "Are you sure you want to delete these 3 items?",
-                ),
+                (Template::MessageBox, "Are you sure you want to delete 'notes.txt'?"),
+                (Template::MultiDelete, "Are you sure you want to delete these 3 items?"),
             ] {
                 let f = Fields {
                     text: question,
@@ -866,10 +772,7 @@ mod tests {
                 let (w, h) = lay.size;
                 // A clear 4 px rim shows the content under it.
                 let mut icon = Canvas::new(ICON_PX as u32, ICON_PX as u32);
-                icon.fill_rect(
-                    Rect::new(4, 4, 24, 24),
-                    crate::theme::Color::rgb(200, 40, 40),
-                );
+                icon.fill_rect(Rect::new(4, 4, 24, 24), crate::theme::Color::rgb(200, 40, 40));
                 let built = form(&lay, Some(icon), &buttons, 0);
                 let rim = lay.icon.map(|r| (r.x + 1, r.y + 1)).expect("an icon");
                 for s in [1, 2] {
@@ -935,11 +838,7 @@ mod tests {
         let lay = layout(Template::MessageBox, &text, px, &f, TextUnits::ONE).client();
         for (erase, pressed) in [(false, BUTTON_IDS[0]), (true, BUTTON_IDS[1])] {
             let mut form = form(&lay, None, &buttons, delete_default_index(&buttons, erase));
-            assert_eq!(
-                form.key(Key::Enter),
-                Event::Pressed(pressed),
-                "erase {erase}"
-            );
+            assert_eq!(form.key(Key::Enter), Event::Pressed(pressed), "erase {erase}");
         }
     }
 
@@ -965,10 +864,7 @@ mod tests {
     fn a_notice_keeps_its_blank_line_and_puts_each_line_at_its_top() {
         let (lay, buttons) = notice();
         let lines: Vec<&str> = lay.lines.iter().map(|(_, s)| s.as_str()).collect();
-        assert_eq!(
-            lines,
-            ["Delete it?", "", "It comes back from the Recycle Bin."]
-        );
+        assert_eq!(lines, ["Delete it?", "", "It comes back from the Recycle Bin."]);
         let f = form(&lay, None, &buttons, 0);
         let text = f.item("text").expect("the text");
         assert_eq!(text.tops, Some(vec![0, LINE_H, 2 * LINE_H]));
@@ -1018,10 +914,7 @@ mod tests {
         let no = tree.get(focus.expect("a focused node")).unwrap();
         assert_eq!(no.label(), Some("No"));
         assert_eq!(no.role(), Role::DefaultButton);
-        let yes = tree
-            .nodes()
-            .find(|(_, n)| n.label() == Some("Yes"))
-            .unwrap();
+        let yes = tree.nodes().find(|(_, n)| n.label() == Some("Yes")).unwrap();
         assert_eq!(yes.1.role(), Role::Button, "the ring left Yes");
     }
 }

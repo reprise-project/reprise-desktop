@@ -162,10 +162,7 @@ fn turn(
         path: path.to_path_buf(),
         cw,
         left: fingerprint(&turned),
-        dates: Dates {
-            was: replaced.read.mtime,
-            left: replaced.left.mtime,
-        },
+        dates: Dates { was: replaced.read.mtime, left: replaced.left.mtime },
     };
     Ok((undo, replaced))
 }
@@ -274,11 +271,7 @@ fn write_over(
     let written = progress::flushing(|| crate::ops::write_document_with(path, fill));
     match changed {
         true => Err(NotTurned::Changed),
-        false => Ok(written.map(|()| Replaced {
-            path: path.to_path_buf(),
-            read: was,
-            left,
-        })?),
+        false => Ok(written.map(|()| Replaced { path: path.to_path_buf(), read: was, left })?),
     }
 }
 
@@ -337,10 +330,7 @@ mod tests {
     fn jpeg() -> Vec<u8> {
         let mut bytes = Vec::new();
         image::RgbImage::from_fn(5, 3, |x, y| image::Rgb([x as u8 * 60, y as u8 * 120, 90]))
-            .write_to(
-                &mut std::io::Cursor::new(&mut bytes),
-                image::ImageFormat::Jpeg,
-            )
+            .write_to(&mut std::io::Cursor::new(&mut bytes), image::ImageFormat::Jpeg)
             .unwrap();
         bytes
     }
@@ -354,9 +344,7 @@ mod tests {
     fn two_rotates_of_a_set_undo_and_redo_one_after_the_other() {
         let t = tempfile::tempdir().unwrap();
         let paths = ["a.jpg", "b.jpg"].map(|n| t.path().join(n));
-        paths
-            .iter()
-            .for_each(|p| std::fs::write(p, jpeg()).unwrap());
+        paths.iter().for_each(|p| std::fs::write(p, jpeg()).unwrap());
         let undos = SharedUndo::at(t.path().join("undo"));
         for _ in 0..2 {
             let turned = turn_all(&paths, true);
@@ -392,10 +380,7 @@ mod tests {
         std::fs::write(&path, jpeg()).unwrap();
         let mut out = crate::undo::Reversed::default();
         let e = turned.undos[0].reverse(None, false, Since::Copied, &mut out);
-        assert_eq!(
-            e.unwrap_err().to_string(),
-            "'a.jpg' has changed since it was rotated"
-        );
+        assert_eq!(e.unwrap_err().to_string(), "'a.jpg' has changed since it was rotated");
         assert_eq!(std::fs::read(&path).unwrap(), jpeg());
     }
 
@@ -404,9 +389,7 @@ mod tests {
         let t = tempfile::tempdir().unwrap();
         let [a, b, c] = ["a.jpg", "b.jpg", "c.jpg"].map(|n| t.path().join(n));
         let paths = [a.clone(), b.clone(), c.clone()];
-        paths
-            .iter()
-            .for_each(|p| std::fs::write(p, jpeg()).unwrap());
+        paths.iter().for_each(|p| std::fs::write(p, jpeg()).unwrap());
         let undos = SharedUndo::at(t.path().join("undo"));
         let turned = turn_all(&paths, true);
         undos.push_turned(turned.undos, &turned.replaced);
@@ -459,10 +442,7 @@ mod tests {
         undos.push(rename(&a, &b));
         let turned = turn_all(std::slice::from_ref(&b), true);
         let ids = &turned.replaced[0];
-        assert_ne!(
-            ids.read.id, ids.left.id,
-            "the turn puts a new file at the name"
-        );
+        assert_ne!(ids.read.id, ids.left.id, "the turn puts a new file at the name");
         assert_eq!(crate::undo::file_id(&b), Some(ids.left.id));
         undos.push_turned(turned.undos, &turned.replaced);
         undos.push(rename(&b, &c));
@@ -490,14 +470,7 @@ mod tests {
             std::fs::write(&from, jpeg()).unwrap();
             std::fs::rename(&from, &to).unwrap();
             let id = crate::undo::file_id(&to);
-            Undoable::Move {
-                from,
-                to,
-                listed: false,
-                id,
-                left: None,
-                link: None,
-            }
+            Undoable::Move { from, to, listed: false, id, left: None, link: None }
         });
         undos.push_all(moves.into());
         let turned = turn_all(&[into.join("a.jpg"), into.join("b.jpg")], true);
@@ -560,18 +533,9 @@ mod tests {
         }
         [
             (copy.clone(), Undoable::Copied(copy.clone(), landed(&copy))),
-            (
-                folder.join("sub/c.jpg"),
-                Undoable::Copied(folder.clone(), landed(&folder)),
-            ),
-            (
-                zip.join("sub/c.jpg"),
-                Undoable::Extracted(zip.clone(), landed(&zip).unwrap()),
-            ),
-            (
-                back.clone(),
-                Undoable::Batch(vec![Undoable::Restored(back.clone(), landed(&back))]),
-            ),
+            (folder.join("sub/c.jpg"), Undoable::Copied(folder.clone(), landed(&folder))),
+            (zip.join("sub/c.jpg"), Undoable::Extracted(zip.clone(), landed(&zip).unwrap())),
+            (back.clone(), Undoable::Batch(vec![Undoable::Restored(back.clone(), landed(&back))])),
         ]
     }
 
@@ -661,10 +625,7 @@ mod tests {
         let renamed = rename(&a, &b);
         undos.push(renamed);
         undos.push_turned(turned.undos, &turned.replaced);
-        assert!(
-            step(&undos, false).is_some(),
-            "the turn, its picture renamed"
-        );
+        assert!(step(&undos, false).is_some(), "the turn, its picture renamed");
         assert_eq!(step(&undos, false), None, "the rename");
         assert_eq!(facing(&a), Some(Orient::CW));
     }
@@ -706,14 +667,9 @@ mod tests {
                 dates.push(dated(&path));
             }
             assert!(dates[1].0 > old.0 && dates[2].0 > dates[1].0, "{dates:?}");
-            for (redo, turns) in [
-                (false, 1),
-                (false, 0),
-                (true, 1),
-                (true, 2),
-                (false, 1),
-                (false, 0),
-            ] {
+            for (redo, turns) in
+                [(false, 1), (false, 0), (true, 1), (true, 2), (false, 1), (false, 0)]
+            {
                 assert_eq!(step(&undos, redo), None);
                 assert_eq!(dated(&path), dates[turns], "{turns} turns, redo: {redo}");
                 assert_eq!(facing(&path), Some(Orient::turns(turns as u8)));
@@ -836,9 +792,8 @@ mod tests {
         let path = t.path().join("a.jpg");
         std::fs::write(&path, jpeg()).unwrap();
         crate::ops::AFTER_STAT.set(Some(|_| progress::current().unwrap().cancel()));
-        let turned = progress::metered(&Default::default(), || {
-            turn_all(std::slice::from_ref(&path), true)
-        });
+        let turned =
+            progress::metered(&Default::default(), || turn_all(std::slice::from_ref(&path), true));
         crate::ops::AFTER_STAT.set(None);
         assert!(turned.undos.is_empty());
         assert_eq!(std::fs::read(&path).unwrap(), jpeg());
@@ -852,15 +807,11 @@ mod tests {
         std::fs::write(&a, jpeg()).unwrap();
         std::fs::hard_link(&a, &b).unwrap();
         crate::ops::AFTER_STAT.set(Some(|_| progress::current().unwrap().cancel()));
-        let turned = progress::metered(&Default::default(), || {
-            turn_all(std::slice::from_ref(&a), true)
-        });
+        let turned =
+            progress::metered(&Default::default(), || turn_all(std::slice::from_ref(&a), true));
         crate::ops::AFTER_STAT.set(None);
         assert_eq!(turned.undos.len(), 1);
-        assert_eq!(
-            (facing(&a), facing(&b)),
-            (Some(Orient::CW), Some(Orient::CW))
-        );
+        assert_eq!((facing(&a), facing(&b)), (Some(Orient::CW), Some(Orient::CW)));
         assert_eq!(std::fs::read_dir(t.path()).unwrap().count(), 2);
     }
 
@@ -877,10 +828,7 @@ mod tests {
             let job =
                 s.spawn(|| progress::metered(&meter, || write_over(&a, &read, b"turned", None)));
             while !meter.parked() {
-                assert!(
-                    !job.is_finished(),
-                    "the write holds while its job is paused"
-                );
+                assert!(!job.is_finished(), "the write holds while its job is paused");
                 std::thread::sleep(Duration::from_millis(1));
             }
             std::fs::write(&b, "newer").unwrap();
@@ -939,9 +887,7 @@ mod tests {
              empty.jpg: The file holds no JPEG or PNG picture"
         );
         assert!(left_box(&[]).is_none());
-        let many: Vec<_> = (0..66)
-            .map(|n| (at(&format!("{n}.png")), NotTurned::Type))
-            .collect();
+        let many: Vec<_> = (0..66).map(|n| (at(&format!("{n}.png")), NotTurned::Type)).collect();
         let (_, text) = left_box(&many).unwrap();
         assert!(
             text.starts_with(

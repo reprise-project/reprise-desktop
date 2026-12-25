@@ -23,10 +23,8 @@ use crate::style::{Layout, PartImage, State};
 use crate::theme::Color;
 
 /// Less than the opaque looks fade, so the glass round it still reads as the same window.
-pub const HUNG_VEIL: crate::frame::Veil = crate::frame::Veil {
-    color: Color::rgb(255, 255, 255),
-    alpha: 112,
-};
+pub const HUNG_VEIL: crate::frame::Veil =
+    crate::frame::Veil { color: Color::rgb(255, 255, 255), alpha: 112 };
 
 /// Outline, light line, 26 glass rows, the client's two edges.
 pub const BAND: i32 = 30;
@@ -41,12 +39,8 @@ pub const SIDE: i32 = 8;
 pub const END: i32 = 240;
 
 /// Both ends alike, so a band narrower than both meets its halves without a seam.
-const CAPTION_SHEEN: Ends = Ends {
-    reach: 147.0,
-    slope: 1.7,
-    width: 180.0,
-    fade: (BAND as f64, BAND as f64 + 1.0),
-};
+const CAPTION_SHEEN: Ends =
+    Ends { reach: 147.0, slope: 1.7, width: 180.0, fade: (BAND as f64, BAND as f64 + 1.0) };
 
 /// Extra sheen at the end of the first glass row, and the px in from it where that is gone.
 const TOP_ROW_SHEEN: (f64, f64) = (0.3, 64.0);
@@ -61,16 +55,8 @@ struct SideSheen {
 
 /// Focused, unfocused.
 const SIDE_SHEEN: [SideSheen; 2] = [
-    SideSheen {
-        top: 0.94,
-        end: 2.1,
-        from: 0.09,
-    },
-    SideSheen {
-        top: 0.885,
-        end: 0.58,
-        from: 0.14,
-    },
+    SideSheen { top: 0.94, end: 2.1, from: 0.09 },
+    SideSheen { top: 0.885, end: 0.58, from: 0.14 },
 ];
 
 /// Where a side's sheen stops, as a share of the side's height.
@@ -115,10 +101,7 @@ enum Ring {
 
 /// Pixel (`x`, `y`) of a `w` x `h` frame with corners `cut`, its client starting `band` rows down.
 fn ring(cut: &'static [i32], band: i32, x: i32, y: i32, w: i32, h: i32) -> Ring {
-    let corners = Corners::Cut {
-        rows: cut,
-        bottom: true,
-    };
+    let corners = Corners::Cut { rows: cut, bottom: true };
     let rings = |x, y| panel::rings(corners, x, y, w, h);
     match rings(x, y) {
         [0.0, ..] => return Ring::Off,
@@ -128,11 +111,7 @@ fn ring(cut: &'static [i32], band: i32, x: i32, y: i32, w: i32, h: i32) -> Ring 
             let off = |(dx, dy)| rings(x + dx, y + dy)[0] == 0.0;
             // Only a cut leaves a diagonal off inside the frame's own edge.
             let inside = x > 0 && y > 0 && x < w - 1 && y < h - 1;
-            return if inside && diagonal.into_iter().any(off) {
-                Ring::Turn
-            } else {
-                Ring::Light
-            };
+            return if inside && diagonal.into_iter().any(off) { Ring::Turn } else { Ring::Light };
         }
         _ => {}
     }
@@ -197,10 +176,7 @@ impl Whole {
     }
 
     fn inside(&self, x: i32, y: i32) -> bool {
-        let corners = Corners::Cut {
-            rows: self.cut,
-            bottom: true,
-        };
+        let corners = Corners::Cut { rows: self.cut, bottom: true };
         panel::rings(corners, x, y, self.w, self.h)[0] > 0.0
     }
 }
@@ -277,22 +253,14 @@ impl Paint {
             Ring::ClientCorner => mix(over(client_dark, plain), over(client_light, glass), 0.5),
             _ => glass,
         };
-        let layers = [
-            (over(outline, plain), o - l),
-            (over(light, glass), l - g),
-            (inner, g),
-        ];
+        let layers = [(over(outline, plain), o - l), (over(light, glass), l - g), (inner, g)];
         // Finished as if wholly covered (opaque with transparency off), then cut to its coverage.
         let whole: Px = (
             layers.iter().map(|(p, c)| p.0 * c).sum::<f64>() / o,
             std::array::from_fn(|i| layers.iter().map(|(p, c)| p.1[i] * c).sum::<f64>() / o),
         );
         let px = self.finish.finish(pack(whole));
-        if o >= 1.0 {
-            px
-        } else {
-            pack(shape::scale(shape::unpack(px), o))
-        }
+        if o >= 1.0 { px } else { pack(shape::scale(shape::unpack(px), o)) }
     }
 }
 
@@ -303,10 +271,8 @@ fn cut(s: &Settings) -> &'static [i32] {
     }
 }
 
-const SURFACES: [(Surface, State); 2] = [
-    (Surface::Active, State::Normal),
-    (Surface::Inactive, State::Inactive),
-];
+const SURFACES: [(Surface, State); 2] =
+    [(Surface::Active, State::Normal), (Surface::Inactive, State::Inactive)];
 
 /// `w` x `h` design px per surface, stacked; `px` takes device px.
 fn frames(
@@ -331,9 +297,7 @@ fn frames(
 /// The stronger end's sheen at (`x`, `y`), plus row 2's extra.
 fn caption_sheen(x: f64, y: f64, w: i32) -> f64 {
     let far = f64::from(w - 1) - x;
-    let ends = CAPTION_SHEEN
-        .at_point(x, y)
-        .max(CAPTION_SHEEN.at_point(far, y));
+    let ends = CAPTION_SHEEN.at_point(x, y).max(CAPTION_SHEEN.at_point(far, y));
     let top = if y.round() as i32 == 2 {
         let (more, over) = TOP_ROW_SHEEN;
         more * (1.0 - x.min(far) / over).max(0.0)
@@ -352,10 +316,7 @@ pub(super) struct Under {
 
 impl Under {
     pub(super) fn new(s: &Settings, surface: Surface) -> Under {
-        Under {
-            paint: Paint::new(s, surface),
-            band: onyx_band(s).map(|[glass, ..]| glass),
-        }
+        Under { paint: Paint::new(s, surface), band: onyx_band(s).map(|[glass, ..]| glass) }
     }
 
     /// The band `d` design px in from its right end at row `y`, both possibly between pixels.
@@ -374,24 +335,14 @@ impl Under {
             sheen += more * (1.0 - d / reach).max(0.0);
         }
         let glass = p.glass.at(sheen, 0.0);
-        if row == 1 {
-            over(p.layers[1], glass)
-        } else {
-            glass
-        }
+        if row == 1 { over(p.layers[1], glass) } else { glass }
     }
 }
 
 /// Ends stay fixed and the middle stretches; a rect narrower than both ends shares them.
 pub fn caption(s: &Settings, d: i32) -> PartImage {
     let w = 2 * END + 2;
-    let f = Whole {
-        cut: cut(s),
-        band: BAND,
-        w,
-        h: BAND + SIDE + 2,
-        client: true,
-    };
+    let f = Whole { cut: cut(s), band: BAND, w, h: BAND + SIDE + 2, client: true };
     frames(s, (w, BAND), d, |p, x, y| {
         let sheen = caption_sheen(centre(x, d), centre(y, d), w);
         p.px_at(f, d, x, y, sheen)
@@ -422,11 +373,8 @@ pub fn max_caption(s: &Settings, d: i32) -> PartImage {
 }
 
 /// Glass rows, then the client's light and dark edges, focused or not.
-pub const ONYX_MAX_BAND: [Color; 3] = [
-    Color::rgb(0x0C, 0x1F, 0x32),
-    Color::rgb(0x96, 0x9F, 0xA7),
-    Color::rgb(0x13, 0x1C, 0x24),
-];
+pub const ONYX_MAX_BAND: [Color; 3] =
+    [Color::rgb(0x0C, 0x1F, 0x32), Color::rgb(0x96, 0x9F, 0xA7), Color::rgb(0x13, 0x1C, 0x24)];
 
 pub(super) fn onyx_max(s: &Settings) -> bool {
     s.opaque_when_maximized && s.style == Style::Onyx
@@ -437,10 +385,7 @@ fn onyx_band(s: &Settings) -> Option<[u32; 3]> {
 }
 
 pub fn maximized(s: &Settings) -> Settings {
-    Settings {
-        transparency: s.transparency && !s.opaque_when_maximized,
-        ..*s
-    }
+    Settings { transparency: s.transparency && !s.opaque_when_maximized, ..*s }
 }
 
 fn side(s: &Settings, right: bool, d: i32) -> PartImage {
@@ -463,29 +408,15 @@ pub fn frame_right(s: &Settings, d: i32) -> PartImage {
 
 pub fn frame_bottom(s: &Settings, d: i32) -> PartImage {
     let (w, h) = (2 * SIDE + 2, BAND + SIDE + 2);
-    let f = Whole {
-        cut: cut(s),
-        band: BAND,
-        w,
-        h,
-        client: true,
-    };
-    frames(s, (w, SIDE), d, |p, x, y| {
-        p.px_at(f, d, x, y + (h - SIDE) * d, 0.0)
-    })
-    .sizing(Insets::new(SIDE, 0, SIDE, 0))
-    .clip_ends()
+    let f = Whole { cut: cut(s), band: BAND, w, h, client: true };
+    frames(s, (w, SIDE), d, |p, x, y| p.px_at(f, d, x, y + (h - SIDE) * d, 0.0))
+        .sizing(Insets::new(SIDE, 0, SIDE, 0))
+        .clip_ends()
 }
 
 /// Plain glass with no caption, sheen or client edges: a peek at one window shows the others so.
 pub fn sheet(s: &Settings, d: i32) -> PartImage {
-    let f = Whole {
-        cut: cut(s),
-        band: BAND,
-        w: SHEET,
-        h: SHEET,
-        client: false,
-    };
+    let f = Whole { cut: cut(s), band: BAND, w: SHEET, h: SHEET, client: false };
     frames(s, (SHEET, SHEET), d, |p, x, y| p.px_at(f, d, x, y, 0.0))
         .sizing(Insets::new(SIDE, SIDE, SIDE, SIDE))
 }
@@ -501,10 +432,7 @@ const OUTLINE_WASH: f64 = 20.0;
 
 /// The frame's shape over a faint wash with no blur behind it: a desktop peek shows windows so.
 pub fn outline(s: &Settings, d: i32) -> PartImage {
-    let corners = Corners::Cut {
-        rows: cut(s),
-        bottom: true,
-    };
+    let corners = Corners::Cut { rows: cut(s), bottom: true };
     let [rim, light] = [OUTLINE_RIM, OUTLINE_LIGHT].map(|(c, a)| shape::premul(c, a));
     frames(s, (SHEET, SHEET), d, |p, x, y| {
         let [o, l, g] = panel::rings_at(corners, x, y, SHEET, SHEET, d);
@@ -538,13 +466,8 @@ pub fn client_glass(s: &Settings, d: i32) -> PartImage {
     let (left, top) = (SIDE - CLIENT_EDGES, BAND - CLIENT_EDGES);
     let far = w + 2 * left - 1;
     frames(s, (w, CLIENT_ROWS), d, |p, x, y| {
-        let (x, y) = (
-            centre(x, d) + f64::from(left),
-            centre(y, d) + f64::from(top),
-        );
-        let sheen = CLIENT_SHEEN
-            .at_point(x, y)
-            .max(CLIENT_SHEEN.at_point(f64::from(far) - x, y));
+        let (x, y) = (centre(x, d) + f64::from(left), centre(y, d) + f64::from(top));
+        let sheen = CLIENT_SHEEN.at_point(x, y).max(CLIENT_SHEEN.at_point(f64::from(far) - x, y));
         p.px(Ring::Glass, sheen)
     })
     .sizing(Insets::new(END, CLIENT_ROWS - 1, END, 0))
@@ -623,14 +546,10 @@ fn edge_strip(
     let mut out = Vec::new();
     for row in -o..band.height {
         let y = centre(row, d) + f64::from(BAND);
-        let side = p
-            .side
-            .at((f64::from(row) + 0.5) / f64::from(client_h.max(1)));
+        let side = p.side.at((f64::from(row) + 0.5) / f64::from(client_h.max(1)));
         for col in left.clone().chain(right.clone()) {
             let x = centre(col, d) + f64::from(SIDE);
-            let own = CLIENT_SHEEN
-                .at_point(x, y)
-                .max(CLIENT_SHEEN.at_point(fw - 1.0 - x, y));
+            let own = CLIENT_SHEEN.at_point(x, y).max(CLIENT_SHEEN.at_point(fw - 1.0 - x, y));
             let inward = (x - f64::from(SIDE)).min(fw - 1.0 - f64::from(SIDE) - x);
             let w = match row < 0 {
                 true => 0.0,
@@ -735,33 +654,21 @@ mod tests {
     #[test]
     fn sky_draws_the_frames_own_lines_glass_and_sheen() {
         let s = Settings::default();
-        let (cap, max, left, bottom) = (
-            caption(&s, 1),
-            max_caption(&s, 1),
-            frame_left(&s, 1),
-            frame_bottom(&s, 1),
-        );
+        let (cap, max, left, bottom) =
+            (caption(&s, 1), max_caption(&s, 1), frame_left(&s, 1), frame_bottom(&s, 1));
         for (k, (_, state)) in SURFACES.into_iter().enumerate() {
             let [outline, light, client_light, client_dark] = art::LINES[k];
             let plain = art::PLAIN[k];
             let mid = END + 1;
             assert_eq!(at(&cap, state, mid, 0), outline, "{state:?}: the outline");
             assert_eq!(at(&cap, state, mid, 1), light, "{state:?}: the light line");
-            assert_eq!(
-                at(&cap, state, mid, 10),
-                plain,
-                "{state:?}: the plain glass"
-            );
+            assert_eq!(at(&cap, state, mid, 10), plain, "{state:?}: the plain glass");
             assert_eq!(
                 at(&cap, state, mid, 28),
                 client_light,
                 "{state:?}: the client's light edge"
             );
-            assert_eq!(
-                at(&cap, state, mid, 29),
-                client_dark,
-                "{state:?}: the client's dark edge"
-            );
+            assert_eq!(at(&cap, state, mid, 29), client_dark, "{state:?}: the client's dark edge");
             for (x, y) in [(10, 10), (2 * END - 9, 10), (10, 2)] {
                 assert!(
                     at(&cap, state, x, y) >> 24 > plain >> 24,
@@ -772,11 +679,7 @@ mod tests {
                 at(&left, state, 3, 20) >> 24 > plain >> 24,
                 "{state:?}: the side's sheen near its top"
             );
-            assert_eq!(
-                at(&left, state, 3, 400),
-                plain,
-                "{state:?}: plain glass lower down"
-            );
+            assert_eq!(at(&left, state, 3, 400), plain, "{state:?}: plain glass lower down");
             assert_eq!(
                 [0, 1, 6, 7].map(|x| at(&left, state, x, 400)),
                 [outline, light, client_light, client_dark],
@@ -801,11 +704,7 @@ mod tests {
         let s = Settings::default();
         let (cap, left) = (caption(&s, 1), frame_left(&s, 1));
         let state = State::Normal;
-        assert_eq!(
-            at(&cap, state, 10, 10),
-            art::SHEEN[0],
-            "the sheen at the end"
-        );
+        assert_eq!(at(&cap, state, 10, 10), art::SHEEN[0], "the sheen at the end");
         for (name, got, want) in [
             ("caption (100, 15)", at(&cap, state, 100, 15), 0x6F3E_4C5C),
             ("caption (140, 20)", at(&cap, state, 140, 20), 0x521A_2A3C),
@@ -829,10 +728,7 @@ mod tests {
     fn the_frames_parts_keep_their_pixels_at_sky() {
         let mut got = Vec::new();
         for frame in [Frame::Rounded, Frame::Square] {
-            let s = Settings {
-                frame,
-                ..Settings::default()
-            };
+            let s = Settings { frame, ..Settings::default() };
             for (name, img) in parts(&s) {
                 got.push((format!("{frame:?} {name}"), fnv(&img)));
             }
@@ -843,10 +739,7 @@ mod tests {
     #[test]
     fn a_sheet_is_the_frames_glass_and_lines_with_nothing_over_it() {
         for frame in [Frame::Rounded, Frame::Square] {
-            let s = Settings {
-                frame,
-                ..Settings::default()
-            };
+            let s = Settings { frame, ..Settings::default() };
             let img = sheet(&s, 1);
             for (k, (_, state)) in SURFACES.into_iter().enumerate() {
                 let [outline, light, ..] = art::LINES[k];
@@ -893,20 +786,13 @@ mod tests {
             at(&img, State::Inactive, mid, mid),
             "focused and unfocused glass differ"
         );
-        assert_eq!(
-            img.sizing,
-            Insets::new(SIDE, SIDE, SIDE, SIDE),
-            "edges in design px"
-        );
+        assert_eq!(img.sizing, Insets::new(SIDE, SIDE, SIDE, SIDE), "edges in design px");
     }
 
     #[test]
     fn with_transparency_off_the_sheet_is_opaque_but_its_cut_corners() {
         for d in [1, 2] {
-            let s = Settings {
-                transparency: false,
-                ..Settings::default()
-            };
+            let s = Settings { transparency: false, ..Settings::default() };
             let img = sheet(&s, d);
             let (w, side) = (img.atlas.width as i32, SIDE * d);
             let h = img.atlas.height as i32 / 2;
@@ -920,16 +806,8 @@ mod tests {
                 );
             }
             for state in [State::Normal, State::Inactive] {
-                assert_eq!(
-                    at(&img, state, 0, 0),
-                    0,
-                    "at {d}: the cut corner stays clear"
-                );
-                assert_eq!(
-                    at(&img, state, SIDE * d, SIDE * d) >> 24,
-                    0xFF,
-                    "at {d}: the middle"
-                );
+                assert_eq!(at(&img, state, 0, 0), 0, "at {d}: the cut corner stays clear");
+                assert_eq!(at(&img, state, SIDE * d, SIDE * d) >> 24, 0xFF, "at {d}: the middle");
             }
         }
     }
@@ -943,23 +821,14 @@ mod tests {
             (Mode::Light, Material::Molten, Frame::Rounded),
             (Mode::Dark, Material::Frosted, Frame::Rounded),
         ] {
-            let s = Settings {
-                mode,
-                material,
-                frame,
-                ..Settings::default()
-            };
+            let s = Settings { mode, material, frame, ..Settings::default() };
             for d in [1, 2] {
                 let key = format!("{mode:?} {material:?} {frame:?} {d}");
                 got.push((key, fnv(&sheet(&s, d))));
             }
         }
         for mode in Mode::ALL {
-            let s = Settings {
-                mode,
-                transparency: false,
-                ..Settings::default()
-            };
+            let s = Settings { mode, transparency: false, ..Settings::default() };
             for d in [1, 2] {
                 got.push((format!("{mode:?} opaque {d}"), fnv(&sheet(&s, d))));
             }
@@ -973,19 +842,12 @@ mod tests {
         let [rim, light] = [OUTLINE_RIM, OUTLINE_LIGHT].map(|(c, a)| pack(shape::premul(c, a)));
         let mid = |s: &Settings| at(&outline(s, 1), State::Inactive, SIDE, SIDE);
         for frame in [Frame::Rounded, Frame::Square] {
-            let s = Settings {
-                frame,
-                ..Settings::default()
-            };
+            let s = Settings { frame, ..Settings::default() };
             let img = outline(&s, 1);
             for (_, state) in SURFACES {
                 let what = format!("{frame:?} {state:?}");
                 let wash = at(&img, state, SIDE, SIDE);
-                assert_eq!(
-                    wash >> 24,
-                    20,
-                    "{what}: the wash lets 92% of the desktop through"
-                );
+                assert_eq!(wash >> 24, 20, "{what}: the wash lets 92% of the desktop through");
                 assert_eq!(
                     [0, 1, 2, SIDE].map(|y| at(&img, state, SIDE, y)),
                     [rim, light, wash, wash],
@@ -1005,10 +867,7 @@ mod tests {
             }
         }
         let sky = Settings::default();
-        let red = Settings {
-            color: ruby,
-            ..Settings::default()
-        };
+        let red = Settings { color: ruby, ..Settings::default() };
         let ch = |px: u32, shift: u32| (px >> shift) & 0xFF;
         assert!(
             ch(mid(&red), 16) > ch(mid(&sky), 16) && ch(mid(&red), 0) < ch(mid(&sky), 0),
@@ -1020,16 +879,8 @@ mod tests {
 
     #[test]
     fn the_outline_has_soft_corners_and_lines_twice_as_wide_at_scale_2() {
-        let (one, two) = (
-            outline(&Settings::default(), 1),
-            outline(&Settings::default(), 2),
-        );
-        let whole = [
-            0,
-            OUTLINE_RIM.1.into(),
-            OUTLINE_LIGHT.1.into(),
-            OUTLINE_WASH as u32,
-        ];
+        let (one, two) = (outline(&Settings::default(), 1), outline(&Settings::default(), 2));
+        let whole = [0, OUTLINE_RIM.1.into(), OUTLINE_LIGHT.1.into(), OUTLINE_WASH as u32];
         assert!(
             (0..2 * SIDE).any(|x| !whole.contains(&(at(&two, State::Normal, x, x) >> 24))),
             "partial-coverage pixels on the cut corner"
@@ -1047,11 +898,7 @@ mod tests {
             at(&two, State::Inactive, mid, mid),
             "focused and unfocused washes differ"
         );
-        assert_eq!(
-            two.sizing,
-            Insets::new(SIDE, SIDE, SIDE, SIDE),
-            "edges in design px"
-        );
+        assert_eq!(two.sizing, Insets::new(SIDE, SIDE, SIDE, SIDE), "edges in design px");
     }
 
     #[test]
@@ -1064,12 +911,7 @@ mod tests {
             ("Sky", Material::Molten, Frame::Rounded, SWATCHES[0].color),
             ("Ruby", Material::Frosted, Frame::Rounded, ruby),
         ] {
-            let s = Settings {
-                material,
-                frame,
-                color,
-                ..Settings::default()
-            };
+            let s = Settings { material, frame, color, ..Settings::default() };
             for d in [1, 2] {
                 let key = format!("{name} {material:?} {frame:?} {d}");
                 got.push((key, fnv(&outline(&s, d))));
@@ -1096,11 +938,7 @@ mod tests {
         }
         let shifted = draw(&kept, 9, State::Normal, 1);
         let at4 = draw(&kept, 4, State::Normal, 1);
-        assert_eq!(
-            shifted[5..],
-            at4[..at4.len() - 5],
-            "a strip lands wherever the band is"
-        );
+        assert_eq!(shifted[5..], at4[..at4.len() - 5], "a strip lands wherever the band is");
     }
 
     #[test]
@@ -1120,10 +958,7 @@ mod tests {
             Insets::new(CLIENT_EDGES, CLIENT_EDGES, CLIENT_EDGES, 0),
             "over the client's edges beside and above, none below"
         );
-        let opaque = Settings {
-            transparency: false,
-            ..Settings::default()
-        };
+        let opaque = Settings { transparency: false, ..Settings::default() };
         assert_eq!(
             at(&max_client_glass(&opaque, 1), State::Normal, 0, 0),
             0xFFB0_C9E6,
@@ -1151,10 +986,7 @@ mod tests {
                 let (below, above) = (at(&img, state, x, 0), at(&cap, state, x + SIDE - 2, 27));
                 let near = (0..4)
                     .all(|i| (below >> (8 * i) & 0xFF).abs_diff(above >> (8 * i) & 0xFF) <= 4);
-                assert!(
-                    near,
-                    "{state:?} column {x}: {below:08X} carries on {above:08X}"
-                );
+                assert!(near, "{state:?} column {x}: {below:08X} carries on {above:08X}");
             }
         }
         let img = client_glass(&s, 1);
@@ -1174,19 +1006,10 @@ mod tests {
     fn client_glass_keeps_its_pixels_in_each_material() {
         let mut got = Vec::new();
         for material in [Material::Frosted, Material::Smoked, Material::Molten] {
-            let s = Settings {
-                material,
-                ..Settings::default()
-            };
+            let s = Settings { material, ..Settings::default() };
             for d in [1, 2] {
-                got.push((
-                    format!("{material:?} {d} sheened"),
-                    fnv(&client_glass(&s, d)),
-                ));
-                got.push((
-                    format!("{material:?} {d} plain"),
-                    fnv(&max_client_glass(&s, d)),
-                ));
+                got.push((format!("{material:?} {d} sheened"), fnv(&client_glass(&s, d))));
+                got.push((format!("{material:?} {d} plain"), fnv(&max_client_glass(&s, d))));
             }
         }
         crate::pins::check("glass/client_glass", &got);
@@ -1201,10 +1024,7 @@ mod tests {
             for (surface, state) in SURFACES {
                 let plain = Paint::new(&s, surface).px(Ring::Glass, 0.0);
                 for (row, cap_row) in [(0, BAND - 2), (1, BAND - 1)] {
-                    let got = pack(over(
-                        tint::split(at(&edge, state, 0, row)),
-                        tint::split(plain),
-                    ));
+                    let got = pack(over(tint::split(at(&edge, state, 0, row)), tint::split(plain)));
                     let want = at(&cap, state, END + 1, cap_row);
                     assert!(
                         channel_off(got, want) <= 2,
@@ -1238,12 +1058,7 @@ mod tests {
         for mode in [Mode::Light, Mode::Dark] {
             for transparency in [true, false] {
                 for material in Material::ALL {
-                    let s = Settings {
-                        mode,
-                        transparency,
-                        material,
-                        ..Settings::default()
-                    };
+                    let s = Settings { mode, transparency, material, ..Settings::default() };
                     for d in [1, 2] {
                         let what = format!("{mode:?} {transparency} {material:?} {d}");
                         got.push((what, fnv(&client_top_edge(&s, d))));
@@ -1264,10 +1079,7 @@ mod tests {
                 let all: Vec<Ring> = (0..d)
                     .flat_map(|i| (0..d).map(move |j| foot_turn(band, d, col + i, row + j)))
                     .collect();
-                assert!(
-                    all.windows(2).all(|w| w[0] == w[1]),
-                    "at {d}: whole design px"
-                );
+                assert!(all.windows(2).all(|w| w[0] == w[1]), "at {d}: whole design px");
                 all[0]
             };
             for (outer, inner) in [(-o, -d), (band.width + d, band.width)] {
@@ -1276,23 +1088,12 @@ mod tests {
                         [block(outer, light_row), block(inner, light_row)],
                         [block(outer, dark_row), block(inner, dark_row)],
                     ],
-                    [
-                        [Ring::Glass, Ring::ClientLight],
-                        [Ring::ClientLight, Ring::ClientCorner],
-                    ],
+                    [[Ring::Glass, Ring::ClientLight], [Ring::ClientLight, Ring::ClientCorner],],
                     "at {d}: the light edge turns round the dark one at column {inner}"
                 );
-                assert_eq!(
-                    block(inner, light_row - d),
-                    Ring::Glass,
-                    "at {d}: glass above"
-                );
+                assert_eq!(block(inner, light_row - d), Ring::Glass, "at {d}: glass above");
             }
-            assert_eq!(
-                block(0, dark_row),
-                Ring::Glass,
-                "at {d}: the client's own column"
-            );
+            assert_eq!(block(0, dark_row), Ring::Glass, "at {d}: the client's own column");
         }
     }
 
@@ -1310,20 +1111,13 @@ mod tests {
             for (i, (a, b)) in turned.iter().zip(&plain).enumerate() {
                 let (col, row) = (cols[i % cols.len()], i as i32 / cols.len() as i32 - o);
                 let ring = foot_turn(band, d, col, row);
-                assert_eq!(
-                    a != b,
-                    ring != Ring::Glass,
-                    "at {d}: ({col}, {row}) {ring:?}"
-                );
+                assert_eq!(a != b, ring != Ring::Glass, "at {d}: ({col}, {row}) {ring:?}");
             }
         }
     }
 
     fn channel_off(a: u32, b: u32) -> u32 {
-        (0..4)
-            .map(|i| (a >> (8 * i) & 0xFF).abs_diff(b >> (8 * i) & 0xFF))
-            .max()
-            .unwrap()
+        (0..4).map(|i| (a >> (8 * i) & 0xFF).abs_diff(b >> (8 * i) & 0xFF)).max().unwrap()
     }
 
     #[test]
@@ -1353,10 +1147,7 @@ mod tests {
 
     #[test]
     fn opaque_plain_glass_lands_on_its_opaque_colour() {
-        let s = Settings {
-            transparency: false,
-            ..Settings::default()
-        };
+        let s = Settings { transparency: false, ..Settings::default() };
         let c = caption(&s, 1);
         assert_eq!(
             at(&c, State::Normal, END + 1, 10),
@@ -1481,16 +1272,10 @@ mod tests {
     #[test]
     fn with_transparency_off_the_frame_is_opaque_but_its_cut_corners() {
         for s in settings() {
-            let s = Settings {
-                transparency: false,
-                ..s
-            };
+            let s = Settings { transparency: false, ..s };
             for (name, img) in parts(&s) {
                 assert!(
-                    img.atlas
-                        .pixels
-                        .iter()
-                        .all(|&px| px == 0 || px >> 24 == 0xFF),
+                    img.atlas.pixels.iter().all(|&px| px == 0 || px >> 24 == 0xFF),
                     "{name}, {:?} {:?} at {}: every pixel opaque or clear",
                     s.color,
                     s.material,
@@ -1498,11 +1283,7 @@ mod tests {
                 );
             }
             for state in [State::Normal, State::Inactive] {
-                assert_eq!(
-                    at(&caption(&s, 1), state, 0, 0),
-                    0,
-                    "the cut corner stays clear"
-                );
+                assert_eq!(at(&caption(&s, 1), state, 0, 0), 0, "the cut corner stays clear");
                 assert_eq!(at(&caption(&s, 1), state, 5, 0) >> 24, 0xFF, "the outline");
             }
         }
@@ -1511,10 +1292,7 @@ mod tests {
     #[test]
     fn rounded_corners_cut_the_staircase_and_square_ones_none() {
         let rounded = Settings::default();
-        let square = Settings {
-            frame: Frame::Square,
-            ..rounded
-        };
+        let square = Settings { frame: Frame::Square, ..rounded };
         for state in [State::Normal, State::Inactive] {
             let (cap, bottom) = (caption(&rounded, 1), frame_bottom(&rounded, 1));
             let (w, h) = (2 * END + 2, SIDE);
@@ -1550,11 +1328,7 @@ mod tests {
                     "{state:?}: the top outline at x {x}"
                 );
             }
-            assert_eq!(
-                at(&cap, state, 1, 1),
-                at(&cap, state, 7, 1),
-                "{state:?}: the light line"
-            );
+            assert_eq!(at(&cap, state, 1, 1), at(&cap, state, 7, 1), "{state:?}: the light line");
             for (x, along) in [(0, 6), (b - 1, b - 7)] {
                 assert_eq!(
                     at(&bottom, state, x, SIDE - 1),
@@ -1611,10 +1385,7 @@ mod tests {
             (Part::Caption, Rect::new(0, 0, w, BAND)),
             (Part::MaxCaption, Rect::new(0, 0, w, MAX_BAND)),
             (Part::FrameLeft, Rect::new(0, BAND, SIDE, h - BAND - SIDE)),
-            (
-                Part::FrameRight,
-                Rect::new(w - SIDE, BAND, SIDE, h - BAND - SIDE),
-            ),
+            (Part::FrameRight, Rect::new(w - SIDE, BAND, SIDE, h - BAND - SIDE)),
             (Part::FrameBottom, Rect::new(0, h - SIDE, w, SIDE)),
         ]
     }
@@ -1629,13 +1400,9 @@ mod tests {
     fn the_style_at_scale_2_paints_the_frame_at_2() {
         let style = crate::glass::style(&Settings::default());
         let two = style.at_scale(2);
-        for part in [
-            Part::Caption,
-            Part::MaxCaption,
-            Part::FrameLeft,
-            Part::FrameRight,
-            Part::FrameBottom,
-        ] {
+        for part in
+            [Part::Caption, Part::MaxCaption, Part::FrameLeft, Part::FrameRight, Part::FrameBottom]
+        {
             assert_eq!(two.part(part).unwrap().scale, 2, "{part:?}");
             assert_eq!(style.part(part).unwrap().scale, 1, "{part:?}");
         }
@@ -1643,11 +1410,7 @@ mod tests {
         assert!(std::sync::Arc::ptr_eq(&style, &style.at_scale(1)));
         let theme = crate::interfaces::theme_for(crate::interface::Interface::Glass).scaled(2);
         let scaled = theme.look.style().unwrap();
-        assert_eq!(
-            scaled.part(Part::Caption).unwrap().scale,
-            2,
-            "a scaled theme's"
-        );
+        assert_eq!(scaled.part(Part::Caption).unwrap().scale, 2, "a scaled theme's");
     }
 
     #[test]
@@ -1657,10 +1420,7 @@ mod tests {
         // corners.
         let (w, h) = (640, 400);
         for frame in Frame::ALL {
-            let style = crate::glass::style(&Settings {
-                frame,
-                ..Settings::default()
-            });
+            let style = crate::glass::style(&Settings { frame, ..Settings::default() });
             let two = style.at_scale(2);
             for state in [State::Normal, State::Inactive] {
                 for (part, r) in rects(w, h) {
@@ -1736,11 +1496,7 @@ mod tests {
                     } else {
                         partial.insert(px >> 24);
                     }
-                    assert_eq!(
-                        at(&cap, state, cw - 1 - x, y),
-                        px,
-                        "{what}: the top corners alike"
-                    );
+                    assert_eq!(at(&cap, state, cw - 1 - x, y), px, "{what}: the top corners alike");
                     let low = at(&bottom, state, x, bh - 1 - y);
                     assert_eq!(
                         at(&bottom, state, bw - 1 - x, bh - 1 - y),
@@ -1755,13 +1511,7 @@ mod tests {
                 "{state:?}: the curve's edge in many levels, not a step: {partial:?}"
             );
         }
-        let square = caption(
-            &Settings {
-                frame: Frame::Square,
-                ..s
-            },
-            2,
-        );
+        let square = caption(&Settings { frame: Frame::Square, ..s }, 2);
         for state in [State::Normal, State::Inactive] {
             for (x, y) in [(0, 0), (1, 1), (0, R2), (R2, 0)] {
                 assert_eq!(
@@ -1777,11 +1527,7 @@ mod tests {
     fn opaque_frames_keep_their_pixels_light_and_dark() {
         let mut got = Vec::new();
         for mode in Mode::ALL {
-            let s = Settings {
-                mode,
-                transparency: false,
-                ..Settings::default()
-            };
+            let s = Settings { mode, transparency: false, ..Settings::default() };
             for d in [1, 2] {
                 for (name, img) in parts_at(&s, d) {
                     got.push((format!("{mode:?} {name} at {d}"), fnv(&img)));
@@ -1792,11 +1538,7 @@ mod tests {
     }
 
     fn opaque_max(style: crate::glass::Style) -> Settings {
-        Settings {
-            style,
-            opaque_when_maximized: true,
-            ..Settings::default()
-        }
+        Settings { style, opaque_when_maximized: true, ..Settings::default() }
     }
 
     #[test]
@@ -1840,27 +1582,12 @@ mod tests {
     #[test]
     fn glass_opaque_when_maximized_draws_only_the_maximized_parts_with_transparency_off() {
         let s = opaque_max(crate::glass::Style::Glass);
-        let off = Settings {
-            transparency: false,
-            ..Settings::default()
-        };
+        let off = Settings { transparency: false, ..Settings::default() };
         let on = Settings::default();
         for d in [1, 2] {
-            assert_eq!(
-                fnv(&max_caption(&s, d)),
-                fnv(&max_caption(&off, d)),
-                "at {d}"
-            );
-            assert_eq!(
-                fnv(&max_client_glass(&s, d)),
-                fnv(&max_client_glass(&off, d)),
-                "at {d}"
-            );
-            assert_eq!(
-                fnv(&caption(&s, d)),
-                fnv(&caption(&on, d)),
-                "at {d}: restored stays glass"
-            );
+            assert_eq!(fnv(&max_caption(&s, d)), fnv(&max_caption(&off, d)), "at {d}");
+            assert_eq!(fnv(&max_client_glass(&s, d)), fnv(&max_client_glass(&off, d)), "at {d}");
+            assert_eq!(fnv(&caption(&s, d)), fnv(&caption(&on, d)), "at {d}: restored stays glass");
         }
     }
 
@@ -1869,10 +1596,7 @@ mod tests {
         let mut got = Vec::new();
         for style in crate::glass::Style::ALL {
             for mode in Mode::ALL {
-                let s = Settings {
-                    mode,
-                    ..opaque_max(style)
-                };
+                let s = Settings { mode, ..opaque_max(style) };
                 for d in [1, 2] {
                     for (name, img) in [
                         ("max caption", max_caption(&s, d)),
@@ -1891,10 +1615,7 @@ mod tests {
     fn the_frames_parts_at_scale_2_keep_their_pixels_at_sky() {
         let mut got = Vec::new();
         for frame in [Frame::Rounded, Frame::Square] {
-            let s = Settings {
-                frame,
-                ..Settings::default()
-            };
+            let s = Settings { frame, ..Settings::default() };
             for (name, img) in parts_at(&s, 2) {
                 got.push((format!("{frame:?} {name}"), fnv(&img)));
             }
@@ -1907,11 +1628,7 @@ mod tests {
         // Along a rounded corner's curve a pixel is its opaque colour cut to coverage.
         for s in settings() {
             for frame in Frame::ALL {
-                let s = Settings {
-                    transparency: false,
-                    frame,
-                    ..s
-                };
+                let s = Settings { transparency: false, frame, ..s };
                 for (name, img) in parts_at(&s, 2) {
                     let (w, h) = (img.atlas.width as i32, img.atlas.height as i32 / 2);
                     let (top, fh) = match name {
@@ -1946,10 +1663,7 @@ mod tests {
             crate::interface::Interface::Glass,
             crate::blue::Variant::default(),
             false,
-            &Settings {
-                mode: Mode::Dark,
-                ..Settings::default()
-            },
+            &Settings { mode: Mode::Dark, ..Settings::default() },
         );
         let style = theme.look.style().unwrap();
         let text = TextRenderer::load(&style.caption_text.font());
@@ -1982,10 +1696,7 @@ mod tests {
     fn a_bare_caption_keeps_its_pixels_and_draws_no_icon_or_title() {
         let mut got = Vec::new();
         for mode in [Mode::Light, Mode::Dark] {
-            let glass = Settings {
-                mode,
-                ..Settings::default()
-            };
+            let glass = Settings { mode, ..Settings::default() };
             let theme = crate::interfaces::theme_with(
                 crate::interface::Interface::Glass,
                 crate::blue::Variant::default(),
@@ -1996,10 +1707,7 @@ mod tests {
             let text = TextRenderer::load(&style.caption_text.font());
             let side = theme.icon_size();
             let mut icon = Canvas::new(side as u32, side as u32);
-            icon.fill_rect(
-                Rect::new(0, 0, side, side),
-                crate::theme::Color::rgb(255, 0, 0),
-            );
+            icon.fill_rect(Rect::new(0, 0, side, side), crate::theme::Color::rgb(255, 0, 0));
             for d in [1, 2] {
                 let at = theme.scaled(d);
                 for maximized in [false, true] {
@@ -2043,11 +1751,7 @@ mod tests {
     fn the_title_glow_keeps_to_the_bands_glass_rows_unchanged() {
         let cap = caption(&Settings::default(), 1);
         let (mid, state) = (END + 1, State::Normal);
-        assert_eq!(
-            at(&cap, state, mid, 1),
-            art::LINES[0][1],
-            "row 1 is the light line"
-        );
+        assert_eq!(at(&cap, state, mid, 1), art::LINES[0][1], "row 1 is the light line");
         assert_eq!(
             at(&cap, state, mid, BAND - 2),
             art::LINES[0][2],
@@ -2068,26 +1772,15 @@ mod tests {
         };
         let mut got = Vec::new();
         for (mode, color, reach) in [(Mode::Light, 0xFF, [17, 36]), (Mode::Dark, 0, [3, 7])] {
-            let st = crate::glass::style(&Settings {
-                mode,
-                ..Settings::default()
-            });
+            let st = crate::glass::style(&Settings { mode, ..Settings::default() });
             let g = st.caption_title.glow.unwrap();
             assert_eq!(
                 g.rows,
                 [(2, 2), (0, 2)],
                 "{mode:?}: the glass rows, restored and maximized"
             );
-            assert_eq!(
-                g.color,
-                crate::theme::Color::rgb(color, color, color),
-                "{mode:?}"
-            );
-            assert_eq!(
-                [(g.reach)(1), (g.reach)(2)],
-                reach,
-                "{mode:?}: its reach at scale 1 and 2"
-            );
+            assert_eq!(g.color, crate::theme::Color::rgb(color, color, color), "{mode:?}");
+            assert_eq!([(g.reach)(1), (g.reach)(2)], reach, "{mode:?}: its reach at scale 1 and 2");
             for active in [true, false] {
                 let mask = crate::style::GlowMask {
                     coverage: &title,

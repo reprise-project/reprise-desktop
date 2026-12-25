@@ -16,10 +16,7 @@ const PLATE_ALPHA: u8 = 176;
 
 /// Smoked glass's colour, premultiplied RGBA.
 pub fn dim(s: &Settings) -> [f32; 4] {
-    let smoked = Settings {
-        material: Material::Smoked,
-        ..*s
-    };
+    let smoked = Settings { material: Material::Smoked, ..*s };
     let (c, _) = tint::material_glass(&smoked);
     let [r, g, b] = c.map(|v| (v / 255.0) as f32 * DIM_ALPHA);
     [r, g, b, DIM_ALPHA]
@@ -42,11 +39,7 @@ fn plate_colour(style: &Style) -> Color {
 fn draw_plate(canvas: &mut Canvas, style: &Style, row: Rect, run: (i32, i32), s: i32) {
     let pad = PLATE_PAD * s;
     let plate = Rect::new(run.0 - pad, row.y, run.1 - run.0 + 2 * pad, row.height);
-    let (w, h, r) = (
-        f64::from(plate.width),
-        f64::from(plate.height),
-        f64::from(PLATE_RADIUS * s),
-    );
+    let (w, h, r) = (f64::from(plate.width), f64::from(plate.height), f64::from(PLATE_RADIUS * s));
     let colour = shape::premul(plate_colour(style), PLATE_ALPHA);
     let mut c = Canvas::new(plate.width.max(0) as u32, plate.height.max(0) as u32);
     for y in 0..plate.height {
@@ -123,11 +116,7 @@ pub fn draw(
 pub(super) fn draw_stand_in(canvas: &mut Canvas, pic: Rect, c: &Cell) {
     if let Some(icon) = c.stand_in.or(c.icon) {
         let (w, h) = (icon.width as i32, icon.height as i32);
-        canvas.blit_over(
-            pic.x + (pic.width - w) / 2,
-            pic.y + (pic.height - h) / 2,
-            icon,
-        );
+        canvas.blit_over(pic.x + (pic.width - w) / 2, pic.y + (pic.height - h) / 2, icon);
     }
 }
 
@@ -158,18 +147,8 @@ mod tests {
                 picture: Some(l.pictures[0]),
                 stand_in: None,
             },
-            Cell {
-                title: "Notepad",
-                icon: Some(&icon),
-                picture: None,
-                stand_in: None,
-            },
-            Cell {
-                title: "Explorer",
-                icon: None,
-                picture: Some(l.pictures[2]),
-                stand_in: None,
-            },
+            Cell { title: "Notepad", icon: Some(&icon), picture: None, stand_in: None },
+            Cell { title: "Explorer", icon: None, picture: Some(l.pictures[2]), stand_in: None },
         ];
         let mut c = Canvas::new(l.area.width as u32, l.area.height as u32);
         let size = style.caption_text.size_px * d as u32;
@@ -192,10 +171,7 @@ mod tests {
                 4 * alpha(left - 1, mid) < alpha(left, mid),
                 "@{d}: a sharp side under the glow"
             );
-            assert!(
-                alpha(left, row.y) < u32::from(PLATE_ALPHA),
-                "@{d}: a rounded corner"
-            );
+            assert!(alpha(left, row.y) < u32::from(PLATE_ALPHA), "@{d}: a rounded corner");
             let ink = (left..row.right())
                 .find(|&x| {
                     (row.y..row.bottom()).any(|y| c.get(x, y) & 0xFF < 0x40 && alpha(x, y) > 0xC0)
@@ -213,10 +189,7 @@ mod tests {
         let d = dim(&sky);
         assert!(d[3] > crate::overview::DIM[3], "{d:?}");
         assert!(d[..3].iter().all(|&v| v <= d[3]), "premultiplied: {d:?}");
-        let other = Settings {
-            color: tint::SWATCHES[5].color,
-            ..sky
-        };
+        let other = Settings { color: tint::SWATCHES[5].color, ..sky };
         assert_ne!(dim(&other), d, "the glass colour tints it");
     }
 
@@ -237,10 +210,7 @@ mod tests {
         let p = l.pictures[2];
         assert!(c.get(p.right() + 1, p.y + p.height / 2) >> 24 > 0, "shadow");
         let q = l.pictures[1];
-        assert_eq!(
-            c.get(q.x + q.width / 2, q.y + q.height / 2),
-            Color::rgb(255, 0, 0).argb()
-        );
+        assert_eq!(c.get(q.x + q.width / 2, q.y + q.height / 2), Color::rgb(255, 0, 0).argb());
     }
 
     #[test]

@@ -119,10 +119,7 @@ impl Appearance {
     }
 
     pub fn live(state: &crate::compositor::State) -> Appearance {
-        let (fonts, factor) = (
-            &state.config.theme.fonts,
-            state.config.accessibility.text_factor(),
-        );
+        let (fonts, factor) = (&state.config.theme.fonts, state.config.accessibility.text_factor());
         Appearance {
             font_name: font_name(fonts, factor, family_opens_in_sandbox),
             x11_font_name: font_name(fonts, 1.0, family_opens_in_sandbox),
@@ -147,48 +144,16 @@ impl Appearance {
     fn keys(&self) -> Vec<(&'static str, &'static str, zbus::Variant<'static>)> {
         let (antialiasing, hinting) = self.font_smoothing.gnome_keys();
         vec![
-            (
-                NAMESPACE,
-                "color-scheme",
-                zbus::Variant::U32(self.color_scheme),
-            ),
+            (NAMESPACE, "color-scheme", zbus::Variant::U32(self.color_scheme)),
             (NAMESPACE, "contrast", zbus::Variant::U32(self.contrast)),
-            (
-                NAMESPACE,
-                "reduced-motion",
-                zbus::Variant::U32(self.reduce_motion.into()),
-            ),
+            (NAMESPACE, "reduced-motion", zbus::Variant::U32(self.reduce_motion.into())),
             (NAMESPACE, "accent-color", zbus::Variant::from(self.accent)),
-            (
-                look::NAMESPACE,
-                look::INTERFACE,
-                zbus::Variant::from(self.interface.as_str()),
-            ),
-            (
-                look::NAMESPACE,
-                look::BLUE_VARIANT,
-                zbus::Variant::from(self.blue_variant.as_str()),
-            ),
-            (
-                look::NAMESPACE,
-                look::COLORS,
-                zbus::Variant::from(self.colors.clone()),
-            ),
-            (
-                look::NAMESPACE,
-                look::ICON_THEME,
-                zbus::Variant::from(self.icon_theme.clone()),
-            ),
-            (
-                look::NAMESPACE,
-                look::SHELL_DLG,
-                zbus::Variant::from(self.shell_dlg.clone()),
-            ),
-            (
-                look::NAMESPACE,
-                look::FONT_FAMILY,
-                zbus::Variant::from(self.font_family.clone()),
-            ),
+            (look::NAMESPACE, look::INTERFACE, zbus::Variant::from(self.interface.as_str())),
+            (look::NAMESPACE, look::BLUE_VARIANT, zbus::Variant::from(self.blue_variant.as_str())),
+            (look::NAMESPACE, look::COLORS, zbus::Variant::from(self.colors.clone())),
+            (look::NAMESPACE, look::ICON_THEME, zbus::Variant::from(self.icon_theme.clone())),
+            (look::NAMESPACE, look::SHELL_DLG, zbus::Variant::from(self.shell_dlg.clone())),
+            (look::NAMESPACE, look::FONT_FAMILY, zbus::Variant::from(self.font_family.clone())),
             (
                 look::NAMESPACE,
                 look::FONT_ANTIALIAS,
@@ -204,31 +169,19 @@ impl Appearance {
                 look::FONT_CONTRAST,
                 zbus::Variant::from(crate::config::contrast_name(self.font_contrast)),
             ),
-            (
-                look::NAMESPACE,
-                look::MODE,
-                zbus::Variant::from(self.mode.as_str()),
-            ),
+            (look::NAMESPACE, look::MODE, zbus::Variant::from(self.mode.as_str())),
             (
                 look::NAMESPACE,
                 look::GLASS_MATERIAL,
                 zbus::Variant::from(self.glass_material.as_str()),
             ),
-            (
-                look::NAMESPACE,
-                look::GLASS_STYLE,
-                zbus::Variant::from(self.glass_style.as_str()),
-            ),
+            (look::NAMESPACE, look::GLASS_STYLE, zbus::Variant::from(self.glass_style.as_str())),
             (
                 look::NAMESPACE,
                 look::GLASS_OPAQUE_MAXIMIZED,
                 zbus::Variant::from(self.glass_opaque_max.to_string()),
             ),
-            (
-                look::NAMESPACE,
-                look::GLASS_COLOR,
-                zbus::Variant::from(self.glass_color.hex()),
-            ),
+            (look::NAMESPACE, look::GLASS_COLOR, zbus::Variant::from(self.glass_color.hex())),
             (
                 look::NAMESPACE,
                 look::GLASS_INTENSITY,
@@ -239,11 +192,7 @@ impl Appearance {
                 look::GLASS_CONTRAST,
                 zbus::Variant::from(self.glass_contrast.map_or("", |c| c.name())),
             ),
-            (
-                look::NAMESPACE,
-                look::TEXT_SIZE,
-                zbus::Variant::from(self.text_size.to_string()),
-            ),
+            (look::NAMESPACE, look::TEXT_SIZE, zbus::Variant::from(self.text_size.to_string())),
             (
                 look::NAMESPACE,
                 look::DOUBLE_CLICK_MS,
@@ -257,80 +206,33 @@ impl Appearance {
             (
                 GNOME,
                 "color-scheme",
-                zbus::Variant::from(if self.dark() {
-                    "prefer-dark"
-                } else {
-                    "default"
-                }),
+                zbus::Variant::from(if self.dark() { "prefer-dark" } else { "default" }),
             ),
-            (
-                GNOME,
-                "gtk-theme",
-                zbus::Variant::from(self.gtk_theme().to_string()),
-            ),
+            (GNOME, "gtk-theme", zbus::Variant::from(self.gtk_theme().to_string())),
             // Classic's generated theme draws its scroll bars beside the content.
-            (
-                GNOME,
-                "overlay-scrolling",
-                zbus::Variant::Bool(!self.classic_gtk_theme()),
-            ),
-            (
-                GNOME,
-                "icon-theme",
-                zbus::Variant::from(self.toolkit_icon_theme.clone()),
-            ),
-            (
-                GNOME,
-                "cursor-theme",
-                zbus::Variant::from(self.cursor_theme.clone()),
-            ),
+            (GNOME, "overlay-scrolling", zbus::Variant::Bool(!self.classic_gtk_theme())),
+            (GNOME, "icon-theme", zbus::Variant::from(self.toolkit_icon_theme.clone())),
+            (GNOME, "cursor-theme", zbus::Variant::from(self.cursor_theme.clone())),
             (GNOME, "cursor-size", zbus::Variant::I32(self.cursor_size)),
-            (
-                GNOME,
-                "font-name",
-                zbus::Variant::from(self.font_name.clone()),
-            ),
+            (GNOME, "font-name", zbus::Variant::from(self.font_name.clone())),
             // GTK3 leaves text unsmoothed and unhinted at 0 dpi until the
             // portal names these, so every one is answered.
-            (
-                GNOME,
-                "font-antialiasing",
-                zbus::Variant::from(antialiasing),
-            ),
+            (GNOME, "font-antialiasing", zbus::Variant::from(antialiasing)),
             (GNOME, "font-hinting", zbus::Variant::from(hinting)),
-            (
-                GNOME,
-                "font-rgba-order",
-                zbus::Variant::from(self.rgba_order),
-            ),
-            (
-                GNOME,
-                "text-scaling-factor",
-                zbus::Variant::F64(self.text_size as f64 / 100.0),
-            ),
-            (
-                GNOME,
-                "enable-animations",
-                zbus::Variant::Bool(!self.reduce_motion),
-            ),
+            (GNOME, "font-rgba-order", zbus::Variant::from(self.rgba_order)),
+            (GNOME, "text-scaling-factor", zbus::Variant::F64(self.text_size as f64 / 100.0)),
+            (GNOME, "enable-animations", zbus::Variant::Bool(!self.reduce_motion)),
             // GTK4 falls back to its simple module when the namespace lacks
             // this key; empty lets it pick text-input-v3 (input methods).
             (GNOME, "gtk-im-module", zbus::Variant::from("")),
             // GTK's fallback is close only, which client-drawn captions
             // (Chromium, libadwaita) then show.
-            (
-                GNOME_WM,
-                "button-layout",
-                zbus::Variant::from(":minimize,maximize,close"),
-            ),
+            (GNOME_WM, "button-layout", zbus::Variant::from(":minimize,maximize,close")),
         ]
     }
 
     fn get(&self, namespace: &str, key: &str) -> Option<zbus::Variant<'static>> {
-        self.keys()
-            .into_iter()
-            .find(|(n, k, _)| *n == namespace && *k == key)
-            .map(|(_, _, v)| v)
+        self.keys().into_iter().find(|(n, k, _)| *n == namespace && *k == key).map(|(_, _, v)| v)
     }
 }
 
@@ -341,17 +243,8 @@ fn font_name(
     factor: f64,
     keep: impl Fn(&str) -> bool,
 ) -> String {
-    let kept: Vec<&str> = f
-        .family
-        .iter()
-        .map(String::as_str)
-        .filter(|f| keep(f))
-        .collect();
-    let families = if kept.is_empty() {
-        "Sans".to_string()
-    } else {
-        kept.join(", ")
-    };
+    let kept: Vec<&str> = f.family.iter().map(String::as_str).filter(|f| keep(f)).collect();
+    let families = if kept.is_empty() { "Sans".to_string() } else { kept.join(", ") };
     let pt = (f64::from(f.size_px) * 0.75 / factor * 100.0).round() / 100.0;
     format!("{families} {pt}")
 }
@@ -415,10 +308,7 @@ fn ask_sandbox(family: &str) -> SandboxCheck {
         }
         _ => true,
     });
-    SandboxCheck::Asked {
-        answer,
-        waited: false,
-    }
+    SandboxCheck::Asked { answer, waited: false }
 }
 
 /// The loop waits [`WAIT`] once for the worker's answer and takes a later one at a later call;
@@ -428,26 +318,14 @@ fn family_opens_in_sandbox(family: &str) -> bool {
     let (opens, check) = match check.unwrap_or_else(|| ask_sandbox(family)) {
         SandboxCheck::Known(opens) => (opens, SandboxCheck::Known(opens)),
         SandboxCheck::Asked { answer, waited } => {
-            let got = if waited {
-                answer.take()
-            } else {
-                answer.wait(WAIT)
-            };
+            let got = if waited { answer.take() } else { answer.wait(WAIT) };
             match got {
                 Some(opens) => (opens, SandboxCheck::Known(opens)),
-                None => (
-                    true,
-                    SandboxCheck::Asked {
-                        answer,
-                        waited: true,
-                    },
-                ),
+                None => (true, SandboxCheck::Asked { answer, waited: true }),
             }
         }
     };
-    lock(&SANDBOX_CHECKS)
-        .get_or_insert_default()
-        .insert(family.to_string(), check);
+    lock(&SANDBOX_CHECKS).get_or_insert_default().insert(family.to_string(), check);
     opens
 }
 
@@ -486,9 +364,7 @@ impl Settings {
             if matches(&namespaces, namespace)
                 && let Ok(v) = value.try_to_owned()
             {
-                out.entry(namespace.to_string())
-                    .or_default()
-                    .insert(key.to_string(), v);
+                out.entry(namespace.to_string()).or_default().insert(key.to_string(), v);
             }
         }
         out
@@ -530,11 +406,7 @@ pub async fn update(conn: &zbus::Connection, current: &Mutex<Appearance>, next: 
     if prev == next {
         return;
     }
-    let Ok(iface) = conn
-        .object_server()
-        .interface::<_, Settings>(look::SETTINGS_PATH)
-        .await
-    else {
+    let Ok(iface) = conn.object_server().interface::<_, Settings>(look::SETTINGS_PATH).await else {
         return;
     };
     let emitter = iface.signal_emitter();
@@ -575,32 +447,17 @@ mod tests {
         assert_eq!(standard.color_scheme, 2);
         assert_eq!(standard.contrast, 0);
         assert_eq!(standard.accent, (10.0 / 255.0, 36.0 / 255.0, 106.0 / 255.0));
-        for name in [
-            "Tokyo Night",
-            "Dracula",
-            "Ayu Dark",
-            "Nord",
-            "High Contrast Black",
-        ] {
-            let a = of(
-                &reprisekit::schemes::scheme(name).unwrap(),
-                Interface::Classic,
-            );
+        for name in ["Tokyo Night", "Dracula", "Ayu Dark", "Nord", "High Contrast Black"] {
+            let a = of(&reprisekit::schemes::scheme(name).unwrap(), Interface::Classic);
             assert_eq!(a.color_scheme, 1, "{name}");
         }
         for name in ["Brick", "Desert", "High Contrast White"] {
-            let a = of(
-                &reprisekit::schemes::scheme(name).unwrap(),
-                Interface::Classic,
-            );
+            let a = of(&reprisekit::schemes::scheme(name).unwrap(), Interface::Classic);
             assert_eq!(a.color_scheme, 2, "{name}");
         }
         assert_eq!(
-            of(
-                &reprisekit::schemes::scheme("High Contrast #1").unwrap(),
-                Interface::Classic
-            )
-            .contrast,
+            of(&reprisekit::schemes::scheme("High Contrast #1").unwrap(), Interface::Classic)
+                .contrast,
             1
         );
     }
@@ -648,10 +505,7 @@ mod tests {
                 Appearance::of(&c)
             })),
         };
-        assert_eq!(
-            s.read_all(vec![look::NAMESPACE.into()])[look::NAMESPACE].len(),
-            19
-        );
+        assert_eq!(s.read_all(vec![look::NAMESPACE.into()])[look::NAMESPACE].len(), 19);
         let text = |key| String::try_from(s.lookup(look::NAMESPACE, key).unwrap()).unwrap();
         assert_eq!(text(look::INTERFACE), "blue");
         assert_eq!(text(look::BLUE_VARIANT), "silver");
@@ -685,10 +539,7 @@ mod tests {
         let mut c = crate::config::Config::default();
         c.glass.color = reprisekit::theme::Color::rgb(0x80, 0x20, 0x40);
         c.interface = Interface::Glass;
-        assert_eq!(
-            Appearance::of(&c).accent,
-            (128.0 / 255.0, 32.0 / 255.0, 64.0 / 255.0)
-        );
+        assert_eq!(Appearance::of(&c).accent, (128.0 / 255.0, 32.0 / 255.0, 64.0 / 255.0));
         c.interface = Interface::Classic;
         let a = c.theme.colors.active_title;
         assert_eq!(
@@ -710,21 +561,10 @@ mod tests {
         let black = parse("High Contrast Black", "light");
         let white = parse("High Contrast White", "dark");
         let key = |a: &Appearance| a.get(look::NAMESPACE, look::GLASS_CONTRAST);
-        assert_eq!(
-            key(&black),
-            Some(zbus::Variant::from("High Contrast Black"))
-        );
-        assert_eq!(
-            black.color_scheme, 1,
-            "High Contrast Black is dark in light mode"
-        );
-        assert_eq!(
-            white.color_scheme, 2,
-            "High Contrast White is light in dark mode"
-        );
-        let h = reprisekit::schemes::scheme("High Contrast Black")
-            .unwrap()
-            .hilight;
+        assert_eq!(key(&black), Some(zbus::Variant::from("High Contrast Black")));
+        assert_eq!(black.color_scheme, 1, "High Contrast Black is dark in light mode");
+        assert_eq!(white.color_scheme, 2, "High Contrast White is light in dark mode");
+        let h = reprisekit::schemes::scheme("High Contrast Black").unwrap().hilight;
         let rgb = |c: reprisekit::theme::Color| {
             (c.r as f64 / 255.0, c.g as f64 / 255.0, c.b as f64 / 255.0)
         };
@@ -761,10 +601,7 @@ mod tests {
             toolkit_icon_theme: "Adwaita".into(),
             ..Appearance::of(&crate::config::Config::default())
         };
-        assert_eq!(
-            toolkit_icons.get(GNOME, "icon-theme"),
-            Some(zbus::Variant::from("Adwaita"))
-        );
+        assert_eq!(toolkit_icons.get(GNOME, "icon-theme"), Some(zbus::Variant::from("Adwaita")));
         assert_eq!(
             toolkit_icons.get(look::NAMESPACE, look::ICON_THEME),
             Some(zbus::Variant::from("hicolor")),
@@ -773,11 +610,7 @@ mod tests {
         let mut c = crate::config::Config::default();
         c.theme.colors = reprisekit::schemes::scheme("Tokyo Night").unwrap();
         c.toolkits.gtk_theme = "Arc".into();
-        assert_eq!(
-            Appearance::of(&c).gtk_theme(),
-            "Arc",
-            "a configured theme stands, dark or not"
-        );
+        assert_eq!(Appearance::of(&c).gtk_theme(), "Arc", "a configured theme stands, dark or not");
         let mut c = crate::config::Config::default();
         c.theme.fonts.family = vec!["DejaVu Sans".into()];
         c.theme.fonts.size_px = 12;
@@ -796,22 +629,11 @@ mod tests {
         assert_eq!(large.theme.fonts.size_px, 17);
         let big = Appearance::of(&large);
         assert_eq!(big.font_name, "Tahoma, DejaVu Sans 8.5");
-        assert_eq!(
-            big.get(GNOME, "text-scaling-factor"),
-            Some(zbus::Variant::F64(1.5))
-        );
-        assert_eq!(
-            big.get(look::NAMESPACE, look::TEXT_SIZE),
-            Some(zbus::Variant::from("150"))
-        );
-        assert_eq!(
-            (a.cursor_theme.clone(), a.cursor_size as u32),
-            c.cursor.effective()
-        );
+        assert_eq!(big.get(GNOME, "text-scaling-factor"), Some(zbus::Variant::F64(1.5)));
+        assert_eq!(big.get(look::NAMESPACE, look::TEXT_SIZE), Some(zbus::Variant::from("150")));
+        assert_eq!((a.cursor_theme.clone(), a.cursor_size as u32), c.cursor.effective());
         assert!(
-            light
-                .lookup("org.gnome.desktop.wm.preferences", "theme")
-                .is_err(),
+            light.lookup("org.gnome.desktop.wm.preferences", "theme").is_err(),
             "other GNOME keys stay NotFound"
         );
     }
@@ -821,35 +643,19 @@ mod tests {
         let mut c = crate::config::Config::default();
         c.toolkits.gtk_theme = "reprise".into();
         assert_eq!(Appearance::of(&c).gtk_theme(), "Adwaita");
-        let before = Appearance {
-            gtk_generated: Some("Reprise"),
-            ..Appearance::of(&c)
-        };
-        let after = Appearance {
-            gtk_generated: Some("Reprise-alt"),
-            ..before.clone()
-        };
-        let s = Settings {
-            current: Arc::new(Mutex::new(after.clone())),
-        };
-        assert_eq!(
-            String::try_from(s.lookup(GNOME, "gtk-theme").unwrap()).unwrap(),
-            "Reprise-alt"
-        );
-        let moved: Vec<_> = changed(&before, &after)
-            .into_iter()
-            .map(|(_, k, _)| k)
-            .collect();
+        let before = Appearance { gtk_generated: Some("Reprise"), ..Appearance::of(&c) };
+        let after = Appearance { gtk_generated: Some("Reprise-alt"), ..before.clone() };
+        let s = Settings { current: Arc::new(Mutex::new(after.clone())) };
+        assert_eq!(String::try_from(s.lookup(GNOME, "gtk-theme").unwrap()).unwrap(), "Reprise-alt");
+        let moved: Vec<_> = changed(&before, &after).into_iter().map(|(_, k, _)| k).collect();
         assert_eq!(moved, ["gtk-theme"]);
     }
 
     /// A scratch tree: `shared/` stands for a folder Flatpak maps, holding `in.ttf` and
     /// `link.ttf`, a link to `elsewhere/out.ttf`.
     fn font_tree(tag: &str) -> (PathBuf, Vec<PathBuf>) {
-        let root = std::env::temp_dir().join(format!(
-            "reprise-sandbox-fonts-{tag}-{}",
-            std::process::id()
-        ));
+        let root = std::env::temp_dir()
+            .join(format!("reprise-sandbox-fonts-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         for d in ["shared", "elsewhere"] {
             std::fs::create_dir_all(root.join(d)).unwrap();
@@ -890,11 +696,7 @@ mod tests {
         };
         assert_eq!(font_name(&fonts, 1.0, opens), "DejaVu Sans 8.25");
         fonts.family = vec!["Tahoma".into(), "Wine Only".into()];
-        assert_eq!(
-            font_name(&fonts, 1.0, opens),
-            "Sans 8.25",
-            "none left gives Sans"
-        );
+        assert_eq!(font_name(&fonts, 1.0, opens), "Sans 8.25", "none left gives Sans");
         let _ = std::fs::remove_dir_all(root);
     }
 
@@ -911,9 +713,7 @@ mod tests {
             a.get(GNOME_WM, "button-layout"),
             Some(zbus::Variant::from(":minimize,maximize,close"))
         );
-        let s = Settings {
-            current: Arc::new(Mutex::new(a)),
-        };
+        let s = Settings { current: Arc::new(Mutex::new(a)) };
         assert!(s.lookup(GNOME_WM, "button-layout").is_ok());
     }
 
@@ -921,27 +721,13 @@ mod tests {
     fn classics_generated_theme_turns_overlay_scrolling_off() {
         let overlay = |a: &Appearance| a.get(GNOME, "overlay-scrolling").unwrap();
         let mut c = crate::config::Config::default();
-        assert_eq!(
-            overlay(&Appearance::of(&c)),
-            zbus::Variant::Bool(true),
-            "Adwaita"
-        );
+        assert_eq!(overlay(&Appearance::of(&c)), zbus::Variant::Bool(true), "Adwaita");
         c.toolkits.gtk_theme = "reprise".into();
-        assert_eq!(
-            overlay(&Appearance::of(&c)),
-            zbus::Variant::Bool(true),
-            "nothing written yet"
-        );
-        let classic = Appearance {
-            gtk_generated: Some("Reprise"),
-            ..Appearance::of(&c)
-        };
+        assert_eq!(overlay(&Appearance::of(&c)), zbus::Variant::Bool(true), "nothing written yet");
+        let classic = Appearance { gtk_generated: Some("Reprise"), ..Appearance::of(&c) };
         assert_eq!(overlay(&classic), zbus::Variant::Bool(false));
         c.interface = Interface::Blue;
-        let blue = Appearance {
-            gtk_generated: Some("Reprise-alt"),
-            ..Appearance::of(&c)
-        };
+        let blue = Appearance { gtk_generated: Some("Reprise-alt"), ..Appearance::of(&c) };
         assert_eq!(overlay(&blue), zbus::Variant::Bool(true));
         assert!(
             changed(&classic, &blue)
@@ -961,10 +747,7 @@ mod tests {
         assert_eq!(read(&grayscale, "font-antialiasing"), "grayscale");
         assert_eq!(read(&grayscale, "font-hinting"), "slight");
         assert_eq!(read(&grayscale, "font-rgba-order"), "rgb");
-        assert_eq!(
-            grayscale.get(GNOME, "text-scaling-factor"),
-            Some(zbus::Variant::F64(1.0))
-        );
+        assert_eq!(grayscale.get(GNOME, "text-scaling-factor"), Some(zbus::Variant::F64(1.0)));
         c.toolkits.font_smoothing = FontSmoothing::Subpixel;
         let subpixel = Appearance::of(&c);
         assert_eq!(read(&subpixel, "font-antialiasing"), "rgba");
@@ -972,11 +755,7 @@ mod tests {
         c.toolkits.font_smoothing = FontSmoothing::None;
         let none = Appearance::of(&c);
         assert_eq!(read(&none, "font-antialiasing"), "none");
-        assert_eq!(
-            read(&none, "font-hinting"),
-            "full",
-            "monochrome glyphs are fully hinted"
-        );
+        assert_eq!(read(&none, "font-hinting"), "full", "monochrome glyphs are fully hinted");
         assert_eq!(
             changed(&grayscale, &none),
             [
@@ -1020,9 +799,7 @@ mod tests {
             let a = Appearance::of(&c);
             assert_eq!(a.color_scheme, 1, "dark {interface} is dark to the portal");
             assert_eq!(a.gtk_theme(), "Adwaita-dark", "{interface}");
-            let s = Settings {
-                current: Arc::new(Mutex::new(a)),
-            };
+            let s = Settings { current: Arc::new(Mutex::new(a)) };
             assert_eq!(
                 String::try_from(s.lookup(look::NAMESPACE, look::MODE).unwrap()).unwrap(),
                 "dark",
@@ -1046,21 +823,14 @@ mod tests {
             changed(&light, &dark),
             [
                 (NAMESPACE, "color-scheme", zbus::Variant::U32(1)),
-                (
-                    look::NAMESPACE,
-                    look::COLORS,
-                    zbus::Variant::from(dark.colors.clone())
-                ),
+                (look::NAMESPACE, look::COLORS, zbus::Variant::from(dark.colors.clone())),
                 (look::NAMESPACE, look::MODE, zbus::Variant::from("dark")),
                 (GNOME, "color-scheme", zbus::Variant::from("prefer-dark")),
                 (GNOME, "gtk-theme", zbus::Variant::from("Adwaita-dark")),
             ],
             "the scheme, the colours and the mode move; the accent, icons, cursor and font stay"
         );
-        assert!(
-            changed(&dark, &dark).is_empty(),
-            "nothing moved, nothing signalled"
-        );
+        assert!(changed(&dark, &dark).is_empty(), "nothing moved, nothing signalled");
     }
 
     #[test]
@@ -1070,23 +840,13 @@ mod tests {
             Appearance::of(&c.unwrap())
         };
         let (moving, reduced) = (still(false), still(true));
-        assert_eq!(
-            moving.get(NAMESPACE, "reduced-motion"),
-            Some(zbus::Variant::U32(0))
-        );
-        assert_eq!(
-            moving.get(GNOME, "enable-animations"),
-            Some(zbus::Variant::Bool(true))
-        );
+        assert_eq!(moving.get(NAMESPACE, "reduced-motion"), Some(zbus::Variant::U32(0)));
+        assert_eq!(moving.get(GNOME, "enable-animations"), Some(zbus::Variant::Bool(true)));
         assert_eq!(
             changed(&moving, &reduced),
             [
                 (NAMESPACE, "reduced-motion", zbus::Variant::U32(1)),
-                (
-                    look::NAMESPACE,
-                    look::REDUCE_MOTION,
-                    zbus::Variant::from("true".to_string())
-                ),
+                (look::NAMESPACE, look::REDUCE_MOTION, zbus::Variant::from("true".to_string())),
                 (GNOME, "enable-animations", zbus::Variant::Bool(false)),
             ]
         );

@@ -62,12 +62,7 @@ impl Side {
     /// The size line: the file's size and, for a picture, its width and height.
     fn size_line(&self, dims: Option<(u32, u32)>) -> String {
         match dims.filter(|_| !self.size.is_empty()) {
-            Some((w, h)) => tr!(
-                "replacebox-size-dims",
-                size = self.size.as_str(),
-                w = w,
-                h = h
-            ),
+            Some((w, h)) => tr!("replacebox-size-dims", size = self.size.as_str(), w = w, h = h),
             None => self.size.clone(),
         }
     }
@@ -129,10 +124,7 @@ impl Inside {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Subject {
     /// A file onto a file.
-    File {
-        existing: Box<Side>,
-        incoming: Box<Side>,
-    },
+    File { existing: Box<Side>, incoming: Box<Side> },
     /// A folder onto a folder: the two merge.
     Folder(Inside),
 }
@@ -330,9 +322,7 @@ fn op_key(op: Op) -> &'static str {
 }
 
 fn buttons(f: &Fields) -> Vec<(&'static str, String)> {
-    let keep = f
-        .keep_both
-        .then(|| (KEEP_BOTH, tr!("replacebox-keep-both")));
+    let keep = f.keep_both.then(|| (KEEP_BOTH, tr!("replacebox-keep-both")));
     ([(YES, tr!("yes"))].into_iter().chain(keep))
         .chain([(NO, tr!("replacebox-skip")), (CANCEL, tr!("cancel"))])
         .collect()
@@ -360,16 +350,8 @@ impl Others {
         match &self.differ[..] {
             [] if taken == 0 => tr!("replacebox-others", count = count),
             [] => tr!("replacebox-others-taken", count = count, taken = taken),
-            [name] => tr!(
-                "replacebox-others-differs",
-                count = count,
-                name = name.as_str()
-            ),
-            names => tr!(
-                "replacebox-others-differ",
-                count = count,
-                differ = names.len()
-            ),
+            [name] => tr!("replacebox-others-differs", count = count, name = name.as_str()),
+            names => tr!("replacebox-others-differ", count = count, differ = names.len()),
         }
     }
 
@@ -396,15 +378,11 @@ impl Foot {
             Foot::All(_) => (TEXT_X + CHECK_LABEL_X, tr!("replacebox-for-all")),
             Foot::Same(s) => (
                 TEXT_X + CHECK_LABEL_X,
-                tr!(
-                    "replacebox-skip-same",
-                    moves = if s.moves { "yes" } else { "no" }
-                ),
+                tr!("replacebox-skip-same", moves = if s.moves { "yes" } else { "no" }),
             ),
-            Foot::Comparing(done, of) => (
-                TEXT_X,
-                tr!("replacebox-comparing", done = *done, count = *of),
-            ),
+            Foot::Comparing(done, of) => {
+                (TEXT_X, tr!("replacebox-comparing", done = *done, count = *of))
+            }
         }
     }
 }
@@ -462,10 +440,7 @@ fn foot_rows(n: usize, y: i32, give: i32) -> (Vec<i32>, Vec<i32>) {
     let row = |i: usize| top + i as i32 * FOOT_PITCH;
     let ys = (0..n).map(row).chain([row(n) + FOOT_BUTTON_GAP]);
     let (first, next, buttons) = FOOT_GIVES;
-    let gives = [first]
-        .into_iter()
-        .chain(vec![next; n - 1])
-        .chain([buttons]);
+    let gives = [first].into_iter().chain(vec![next; n - 1]).chain([buttons]);
     (ys.collect(), gives.collect())
 }
 
@@ -552,12 +527,8 @@ fn plan_of(
         Subject::File { existing, incoming } => {
             let button_y = FILE_BUTTON_Y + 2 * more;
             let (below, below_gives) = foot_rows(foot.len(), button_y, FILE_BUTTON_GIVE);
-            let mut rows = vec![
-                FILE_QUESTION_Y,
-                FILE_EXISTING_Y,
-                FILE_WITH_Y + more,
-                FILE_INCOMING_Y + more,
-            ];
+            let mut rows =
+                vec![FILE_QUESTION_Y, FILE_EXISTING_Y, FILE_WITH_Y + more, FILE_INCOMING_Y + more];
             rows.extend(below);
             let gives = [&FILE_GIVES[..], &below_gives].concat();
             squeeze(over(&rows), &mut rows, &gives);
@@ -573,10 +544,7 @@ fn plan_of(
             lines.push((tr!("replacebox-with-this-one").into(), rows[2]));
             Plan {
                 lines,
-                sides: vec![
-                    (rows[1], Side::clone(existing)),
-                    (rows[3], Side::clone(incoming)),
-                ],
+                sides: vec![(rows[1], Side::clone(existing)), (rows[3], Side::clone(incoming))],
                 more,
                 button_y: rows[rows.len() - 1],
                 foot: foot.into_iter().zip(rows.split_off(4)).collect(),
@@ -585,11 +553,7 @@ fn plan_of(
             }
         }
         Subject::Folder(inside) => {
-            let merge = tr!(
-                "replacebox-merge-text",
-                op = op_key(f.op),
-                files = inside.key()
-            );
+            let merge = tr!("replacebox-merge-text", op = op_key(f.op), files = inside.key());
             let para = crate::text::wrap(text, &merge, u.len(FOLDER_WRAP_W), px);
             let button_y = FOLDER_PARA_Y + para.len() as i32 * LINE_H + FOLDER_BUTTON_GAP;
             let (below, below_gives) = foot_rows(foot.len(), button_y, FOLDER_BUTTON_GIVE);
@@ -626,12 +590,7 @@ fn whole_first_line(f: &Fields) -> String {
 fn first_line_of(what: &str, dir: Option<&str>, name: &str) -> String {
     match dir {
         None => tr!("replacebox-contains", kind = what, name = name),
-        Some(dir) => tr!(
-            "replacebox-folder-contains",
-            kind = what,
-            dir = dir,
-            name = name
-        ),
+        Some(dir) => tr!("replacebox-folder-contains", kind = what, dir = dir, name = name),
     }
 }
 
@@ -645,10 +604,7 @@ fn first_line(f: &Fields, what: &str, text: &TextRenderer, px: u32, max: i32) ->
         return full.into();
     }
     let lang = text.lang_for(&full);
-    let shortened = |text: String| Cut {
-        text: text.into(),
-        lang,
-    };
+    let shortened = |text: String| Cut { text: text.into(), lang };
     let dots = "...";
     if let Some(dir) = &f.folder {
         use unicode_segmentation::UnicodeSegmentation;
@@ -668,10 +624,7 @@ fn first_line(f: &Fields, what: &str, text: &TextRenderer, px: u32, max: i32) ->
     }
     let dir = f.folder.as_ref().map(|_| dots);
     let room = max - text.measure(&line(dir, ""), false, px);
-    shortened(line(
-        dir,
-        &text.ellipsize_name(&f.name, room, false, px).text,
-    ))
+    shortened(line(dir, &text.ellipsize_name(&f.name, room, false, px).text))
 }
 
 fn side_text_x(tall: bool) -> i32 {
@@ -687,9 +640,7 @@ fn button_row_w(n: usize, button_w: i32) -> i32 {
 pub fn client(f: &Fields, text: &TextRenderer, px: u32, u: TextUnits) -> (i32, i32) {
     let p = plan(f, text, px, u, (i32::MAX, i32::MAX));
     let lines = p.lines.iter().map(|(l, _)| {
-        let text = l
-            .lang
-            .map_or_else(|| text.lang_of(&l.text), |g| text.pinned(Some(g)));
+        let text = l.lang.map_or_else(|| text.lang_of(&l.text), |g| text.pinned(Some(g)));
         TEXT_X + u.design(text.measure(&l.text, false, px))
     });
     // The incoming file's size line takes its longer form's room at once: the files are compared
@@ -776,12 +727,7 @@ fn layout(f: &Fields, text: &TextRenderer, px: u32, u: TextUnits, room: (i32, i3
             _ => (side.icon.as_ref(), (ICON, ICON)),
         };
         if let Some(c) = shown {
-            let r = Rect::new(
-                at.x + (at.width - cw) / 2,
-                at.y + (at.height - ch) / 2,
-                cw,
-                ch,
-            );
+            let r = Rect::new(at.x + (at.width - cw) / 2, at.y + (at.height - ch) / 2, cw, ch);
             items.push(Item::picture(icon_id, r, Some(c.clone())));
         }
         let x = side_text_x(tall);
@@ -798,11 +744,7 @@ fn layout(f: &Fields, text: &TextRenderer, px: u32, u: TextUnits, room: (i32, i3
     for (row, y) in &p.foot {
         let label = row.label().1;
         let line = |id| Item::label_at(id, TEXT_X, *y, w - TEXT_X - MARGIN, &label);
-        let check = |id, on| {
-            Item::check(id, TEXT_X, *y, &label)
-                .checked(on)
-                .enabled(asks)
-        };
+        let check = |id, on| Item::check(id, TEXT_X, *y, &label).checked(on).enabled(asks);
         items.push(match row {
             Foot::ForGood => line("for-good"),
             Foot::Others(..) => line("others"),
@@ -926,55 +868,26 @@ mod tests {
         let ids = |f: Fields| button_ids(&form(&f, &text, px, TextUnits::ONE));
         let one = form(&file(), &text, px, TextUnits::ONE);
         assert_eq!(button_ids(&one), [YES, KEEP_BOTH, NO, CANCEL]);
-        assert_eq!(
-            button_labels(&one),
-            ["&Yes", "&Keep both", "&Skip", "Cancel"]
-        );
+        assert_eq!(button_labels(&one), ["&Yes", "&Keep both", "&Skip", "Cancel"]);
         assert_eq!(one.default_button().map(|i| one.items[i].id), Some(YES));
-        let without = Fields {
-            keep_both: false,
-            for_good: false,
-            ..file()
-        };
+        let without = Fields { keep_both: false, for_good: false, ..file() };
         assert_eq!(ids(without), [YES, NO, CANCEL]);
-        let batch = Fields {
-            for_all: Some(false),
-            ..file()
-        };
+        let batch = Fields { for_all: Some(false), ..file() };
         let batch = form(&batch, &text, px, TextUnits::ONE);
         assert_eq!(button_ids(&batch), [YES, KEEP_BOTH, NO, CANCEL]);
-        assert_eq!(
-            button_labels(&batch),
-            ["&Yes", "&Keep both", "&Skip", "Cancel"]
-        );
+        assert_eq!(button_labels(&batch), ["&Yes", "&Keep both", "&Skip", "Cancel"]);
         let many = form(&folder(), &text, px, TextUnits::ONE);
         assert_eq!(button_ids(&many), [YES, NO, CANCEL]);
         assert_eq!(many.default_button().map(|i| many.items[i].id), Some(YES));
         assert_eq!(many.focus().map(|i| many.items[i].id), Some(YES));
-        let one_folder = Fields {
-            for_all: None,
-            keep_both: true,
-            for_good: false,
-            ..folder()
-        };
+        let one_folder = Fields { for_all: None, keep_both: true, for_good: false, ..folder() };
         assert_eq!(ids(one_folder.clone()), [YES, KEEP_BOTH, NO, CANCEL]);
         let one_folder = form(&one_folder, &text, px, TextUnits::ONE);
-        assert_eq!(
-            button_labels(&one_folder),
-            ["&Yes", "&Keep both", "&Skip", "Cancel"]
-        );
-        let folders = Fields {
-            keep_both: true,
-            for_good: false,
-            ..folder()
-        };
+        assert_eq!(button_labels(&one_folder), ["&Yes", "&Keep both", "&Skip", "Cancel"]);
+        let folders = Fields { keep_both: true, for_good: false, ..folder() };
         assert_eq!(ids(folders), [YES, KEEP_BOTH, NO, CANCEL]);
         assert_eq!(choice(&Event::Default), Some(Choice::Yes));
-        assert_eq!(
-            choice(&Event::Changed(ALL)),
-            None,
-            "the tick answers nothing"
-        );
+        assert_eq!(choice(&Event::Changed(ALL)), None, "the tick answers nothing");
         assert_eq!(choice(&Event::Pressed(KEEP_BOTH)), Some(Choice::KeepBoth));
         assert_eq!(choice(&Event::Pressed(NO)), Some(Choice::No));
         assert_eq!(choice(&Event::Cancel), Some(Choice::Cancel));
@@ -1009,10 +922,7 @@ mod tests {
         assert_eq!(r(NO), (242, 195));
         assert_eq!(r(CANCEL), (329, 195));
         assert_eq!(f.item(NO).unwrap().rect.width, 80);
-        let batch = Fields {
-            for_all: Some(false),
-            ..file()
-        };
+        let batch = Fields { for_all: Some(false), ..file() };
         assert_eq!(client(&batch, &text, px, TextUnits::ONE), (420, 250));
         let f = form(&batch, &text, px, TextUnits::ONE);
         let r = |id: &str| f.item(id).expect("the item exists").rect;
@@ -1027,20 +937,11 @@ mod tests {
     #[test]
     fn the_folder_prompt_wraps_its_paragraph_over_the_buttons() {
         let (text, px) = rend();
-        let fields = Fields {
-            for_all: None,
-            keep_both: true,
-            for_good: false,
-            ..folder()
-        };
+        let fields = Fields { for_all: None, keep_both: true, for_good: false, ..folder() };
         let f = form(&fields, &text, px, TextUnits::ONE);
         assert!(f.item("existing_size").is_none());
-        let rows: Vec<i32> = f
-            .items
-            .iter()
-            .filter(|i| i.id.starts_with("line"))
-            .map(|i| i.rect.y)
-            .collect();
+        let rows: Vec<i32> =
+            f.items.iter().filter(|i| i.id.starts_with("line")).map(|i| i.rect.y).collect();
         assert_eq!(rows[..2], [16, 42]);
         assert_eq!(rows.len(), 4, "the paragraph wraps to three lines");
         let yes = f.item(YES).unwrap().rect;
@@ -1085,10 +986,7 @@ mod tests {
         };
         assert_eq!(
             crate::text::split_mnemonic(label),
-            (
-                "The folder 'Q&A' already contains a file named 'R&D notes.txt'.".to_string(),
-                None
-            )
+            ("The folder 'Q&A' already contains a file named 'R&D notes.txt'.".to_string(), None)
         );
     }
 
@@ -1116,20 +1014,14 @@ mod tests {
     #[test]
     fn a_deep_folder_is_elided_from_its_start() {
         let (text, px) = rend();
-        for (px, u) in [
-            (px, TextUnits::ONE),
-            (px * 3 / 2, TextUnits::new(px * 3 / 2, px)),
-        ] {
+        for (px, u) in [(px, TextUnits::ONE), (px * 3 / 2, TextUnits::new(px * 3 / 2, px))] {
             let mut deep = file();
             deep.folder = Some(format!("{}/2024", ["Reports"; 80].join("/")));
             let (w, _) = client(&deep, &text, px, u);
             assert!(w <= 553, "{w} px wide");
             let line = line0(&form(&deep, &text, px, u));
             assert!(line.starts_with("The folder '.../Reports/"), "{line}");
-            assert!(
-                line.ends_with("/2024' already contains a file named 'notes.txt'."),
-                "{line}"
-            );
+            assert!(line.ends_with("/2024' already contains a file named 'notes.txt'."), "{line}");
             deep.folder = Some("e\u{301}".repeat(400));
             let line = line0(&form(&deep, &text, px, u));
             assert!(line.starts_with("The folder '...e\u{301}"), "{line}");
@@ -1145,10 +1037,7 @@ mod tests {
         let (w, _) = client(&long, &text, px, TextUnits::ONE);
         assert!(w <= 553, "{w} px wide");
         let line = line0(&form(&long, &text, px, TextUnits::ONE));
-        assert!(
-            line.starts_with("The folder '...' already contains a file named 'aaa"),
-            "{line}"
-        );
+        assert!(line.starts_with("The folder '...' already contains a file named 'aaa"), "{line}");
         assert!(line.contains("a...a"), "{line}");
         assert!(line.ends_with("aaa'."), "{line}");
     }
@@ -1161,14 +1050,10 @@ mod tests {
         let (u, px) = (theme.text, theme.fonts.size_px);
         let text = TextRenderer::load(&FontConfig::default());
         let long = "Szerződés tervezet a nyári felújításról és a kert rendezéséről";
-        for (stem, end, size) in [
-            (long, ". változat.txt", (1100, 600)),
-            ("Szerződés tervezet", ".txt", (792, 520)),
-        ] {
-            let named = |n: u32| Fields {
-                name: format!("{stem} {n}{end}"),
-                ..file()
-            };
+        for (stem, end, size) in
+            [(long, ". változat.txt", (1100, 600)), ("Szerződés tervezet", ".txt", (792, 520))]
+        {
+            let named = |n: u32| Fields { name: format!("{stem} {n}{end}"), ..file() };
             let [a, b] = [11, 12].map(|n| fitted(&named(n), &text, px, u, size));
             let (a, b) = (a.item("line0").unwrap(), b.item("line0").unwrap());
             let shown = |it: &Item| match &it.control {
@@ -1183,10 +1068,7 @@ mod tests {
                 "{} fits its row at {size:?}",
                 shown(a)
             );
-            assert_eq!(
-                a.tip.as_deref(),
-                Some(whole_first_line(&named(11)).as_str())
-            );
+            assert_eq!(a.tip.as_deref(), Some(whole_first_line(&named(11)).as_str()));
         }
         let whole = form(&file(), &text, px, u);
         assert_eq!(whole.item("line0").unwrap().tip, None);
@@ -1226,27 +1108,16 @@ mod tests {
             assert!(at(id).bottom() <= 420, "{id} ends at {}", at(id).bottom());
             assert!(at(id).right() <= 840, "{id} ends at x {}", at(id).right());
         }
-        let batch = Fields {
-            for_all: Some(false),
-            cancels: Some(Work::Copy),
-            ..file()
-        };
+        let batch = Fields { for_all: Some(false), cancels: Some(Work::Copy), ..file() };
         let wide = fitted(&batch, &text, px, u, (840, 420));
         let at = |id: &str| u.rect(wide.item(id).expect("the item exists").rect);
-        for (above, below) in [
-            ("incoming_modified", "cancels"),
-            ("cancels", ALL),
-            (ALL, YES),
-        ] {
+        for (above, below) in [("incoming_modified", "cancels"), ("cancels", ALL), (ALL, YES)] {
             assert!(at(above).bottom() <= at(below).y, "{above} over {below}");
         }
         assert!(at(YES).bottom() <= 420, "Yes ends at {}", at(YES).bottom());
         let narrow = fitted(&batch, &text, px, u, (600, 420));
         let row = [YES, KEEP_BOTH, NO, CANCEL].map(|id| u.rect(narrow.item(id).unwrap().rect));
-        assert!(
-            row[0].x >= u.len(MARGIN),
-            "Yes keeps the left margin at 600"
-        );
+        assert!(row[0].x >= u.len(MARGIN), "Yes keeps the left margin at 600");
         assert!(row.windows(2).all(|r| r[0].right() < r[1].x), "{row:?}");
         assert!(row[0].width >= u.len(MIN_BUTTON_W) && row[0].width < u.len(BUTTON_W));
         let pin = |f: &Form| {
@@ -1257,10 +1128,7 @@ mod tests {
         };
         crate::pins::check(
             "controls/replacebox_fitted",
-            &[
-                ("text 200 840x420".into(), pin(&f)),
-                ("batch text 200 840x420".into(), pin(&wide)),
-            ],
+            &[("text 200 840x420".into(), pin(&f)), ("batch text 200 840x420".into(), pin(&wide))],
         );
     }
 
@@ -1269,17 +1137,11 @@ mod tests {
     #[test]
     fn the_prompt_says_first_that_the_existing_file_is_gone_for_good() {
         let (text, px) = rend();
-        let fields = Fields {
-            for_good: true,
-            for_all: Some(false),
-            cancels: Some(Work::Copy),
-            ..file()
-        };
+        let fields =
+            Fields { for_good: true, for_all: Some(false), cancels: Some(Work::Copy), ..file() };
         let f = form(&fields, &text, px, TextUnits::ONE);
         let line = f.item("for-good").expect("the line");
-        let form::Control::Label { text: says, .. } = &line.control else {
-            panic!("a label")
-        };
+        let form::Control::Label { text: says, .. } = &line.control else { panic!("a label") };
         assert_eq!(
             says,
             "The existing file is deleted permanently. This and earlier actions cannot be undone."
@@ -1294,11 +1156,7 @@ mod tests {
     fn the_prompt_says_what_cancel_leaves_undone() {
         let (text, px) = rend();
         let of = |cancels, for_all| {
-            let fields = Fields {
-                cancels,
-                for_all,
-                ..file()
-            };
+            let fields = Fields { cancels, for_all, ..file() };
             let size = client(&fields, &text, px, TextUnits::ONE);
             (form(&fields, &text, px, TextUnits::ONE), size)
         };
@@ -1310,18 +1168,9 @@ mod tests {
         for (work, says) in [
             (Work::Copy, "If you cancel, none of the items is copied."),
             (Work::Move, "If you cancel, none of the items is moved."),
-            (
-                Work::CopyMove,
-                "If you cancel, none of the items is copied or moved.",
-            ),
-            (
-                Work::Zip,
-                "If you cancel, nothing is added to the compressed folder.",
-            ),
-            (
-                Work::Restore,
-                "If you cancel, none of the items is restored.",
-            ),
+            (Work::CopyMove, "If you cancel, none of the items is copied or moved."),
+            (Work::Zip, "If you cancel, nothing is added to the compressed folder."),
+            (Work::Restore, "If you cancel, none of the items is restored."),
         ] {
             let (f, _) = of(Some(work), None);
             match &f.item("cancels").expect("the line").control {
@@ -1340,10 +1189,7 @@ mod tests {
         crate::pins::fonts();
         let (text, px) = rend();
         let theme = Theme::default();
-        let waiting = Fields {
-            pictures: true,
-            ..file()
-        };
+        let waiting = Fields { pictures: true, ..file() };
         let picture = |w: u32, h: u32, rgb: (u8, u8, u8)| {
             let mut c = Canvas::new(w, h);
             c.fill_rect(c.bounds(), crate::theme::Color::rgb(rgb.0, rgb.1, rgb.2));
@@ -1395,12 +1241,8 @@ mod tests {
     #[test]
     fn a_client_too_short_for_the_pictures_shows_the_icons() {
         let (text, px) = rend();
-        let mut fields = Fields {
-            pictures: true,
-            for_all: Some(false),
-            cancels: Some(Work::Copy),
-            ..file()
-        };
+        let mut fields =
+            Fields { pictures: true, for_all: Some(false), cancels: Some(Work::Copy), ..file() };
         if let Subject::File { existing, .. } = &mut fields.subject {
             existing.picture = Some(Canvas::new(64, 64));
         }
@@ -1442,10 +1284,7 @@ mod tests {
         use crate::interface::Interface;
         crate::pins::fonts();
         let (text, px) = rend();
-        let comparing = Fields {
-            comparing: Some((12, 340)),
-            ..skipping(true, true)
-        };
+        let comparing = Fields { comparing: Some((12, 340)), ..skipping(true, true) };
         let label = |f: &Form, id: &str| match &f.item(id).expect("the row").control {
             form::Control::Label { text, .. } => text.clone(),
             form::Control::Check { label, .. } => label.clone(),
@@ -1453,15 +1292,9 @@ mod tests {
         };
         let own = |f: &Fields| client(f, &text, px, TextUnits::ONE);
         let laid = |f: &Fields| form(f, &text, px, TextUnits::ONE);
-        let (copy, moving, busy) = (
-            laid(&skipping(false, false)),
-            laid(&skipping(true, true)),
-            laid(&comparing),
-        );
-        assert_eq!(
-            label(&copy, SAME),
-            "Skip the other fi&les that are the same"
-        );
+        let (copy, moving, busy) =
+            (laid(&skipping(false, false)), laid(&skipping(true, true)), laid(&comparing));
+        assert_eq!(label(&copy, SAME), "Skip the other fi&les that are the same");
         assert_eq!(
             label(&moving, SAME),
             "Skip the other fi&les that are the same (they are not moved)"
@@ -1488,10 +1321,7 @@ mod tests {
                 for s in [1, 2] {
                     let mut c = Canvas::with_scale(w as u32, h as u32, s);
                     draw(&mut c, &text, &theme.paint(), &f, px);
-                    got.push((
-                        format!("{look:?} {what} {w}x{h} @{s}"),
-                        crate::pins::fnv(&c),
-                    ));
+                    got.push((format!("{look:?} {what} {w}x{h} @{s}"), crate::pins::fnv(&c)));
                 }
             }
         }
@@ -1506,16 +1336,10 @@ mod tests {
         let text = TextRenderer::load(&FontConfig::default());
         let theme = Theme::default().with_text_size(200);
         let (px, u) = (theme.fonts.size_px, theme.text);
-        for (height, cancels, for_good) in [
-            (640, true, false),
-            (420, false, false),
-            (640, true, true),
-            (420, false, true),
-        ] {
-            let fields = Fields {
-                for_good,
-                ..skipping(false, true)
-            };
+        for (height, cancels, for_good) in
+            [(640, true, false), (420, false, false), (640, true, true), (420, false, true)]
+        {
+            let fields = Fields { for_good, ..skipping(false, true) };
             let (own_w, own_h) = u.size(client(&fields, &text, px, u));
             assert!(own_w <= 1000, "{own_w} px wide");
             let f = fitted(&fields, &text, px, u, (own_w, height.min(own_h)));
@@ -1531,10 +1355,7 @@ mod tests {
                 ("incoming_modified", ALL),
                 (last, YES),
             ] {
-                assert!(
-                    at(above).bottom() <= at(below).y,
-                    "{above} over {below} at {height}"
-                );
+                assert!(at(above).bottom() <= at(below).y, "{above} over {below} at {height}");
             }
             assert!(!same || at(ALL).bottom() <= at(SAME).y, "at {height}");
             assert!(at(CANCEL).bottom() <= height, "the buttons at {height}");
@@ -1588,21 +1409,13 @@ mod tests {
         let theme = Theme::default().with_text_size(200);
         let (px, u) = (theme.fonts.size_px, theme.text);
         for ((count, taken), differ, says) in [
-            (
-                (1, 0),
-                &[][..],
-                "The answer counts for the photo's other file too.",
-            ),
+            ((1, 0), &[][..], "The answer counts for the photo's other file too."),
             (
                 (1, 1),
                 &[],
                 "The answer counts for the photo's other file too (it is there already).",
             ),
-            (
-                (3, 0),
-                &[],
-                "The answer counts for the photo's 3 other files too.",
-            ),
+            ((3, 0), &[], "The answer counts for the photo's 3 other files too."),
             (
                 (3, 1),
                 &[],
@@ -1671,10 +1484,7 @@ mod tests {
             let form::Control::Label { text: says, .. } = &line.control else {
                 panic!("a label");
             };
-            assert!(
-                says.contains("...") && says.ends_with(" differs there)."),
-                "{says}"
-            );
+            assert!(says.contains("...") && says.ends_with(" differs there)."), "{says}");
             let room = u.rect(line.rect).width;
             assert!(text.measure(says, false, px) <= room, "{says} in {w}");
         }
@@ -1689,16 +1499,8 @@ mod tests {
         let theme = Theme::default().with_text_size(200);
         let (px, u) = (theme.fonts.size_px, theme.text);
         for (unread, differ, says) in [
-            (
-                1,
-                &["a.xmp"][..],
-                Some("1 more is there but was not compared."),
-            ),
-            (
-                2,
-                &["a.xmp"],
-                Some("2 more are there but were not compared."),
-            ),
+            (1, &["a.xmp"][..], Some("1 more is there but was not compared.")),
+            (2, &["a.xmp"], Some("2 more are there but were not compared.")),
             (0, &["a.xmp"], None),
             (1, &[], None),
         ] {
@@ -1742,11 +1544,7 @@ mod tests {
             let fields = Fields {
                 for_all: Some(ticked),
                 cancels,
-                others: Others {
-                    count: others,
-                    taken: others / 2,
-                    ..Others::default()
-                },
+                others: Others { count: others, taken: others / 2, ..Others::default() },
                 ..file()
             };
             let (w, h) = client(&fields, &text, px, TextUnits::ONE);
@@ -1768,12 +1566,7 @@ mod tests {
         crate::pins::fonts();
         let (text, px) = rend();
         let theme = Theme::default();
-        let fields = Fields {
-            for_all: None,
-            keep_both: true,
-            for_good: false,
-            ..folder()
-        };
+        let fields = Fields { for_all: None, keep_both: true, for_good: false, ..folder() };
         let f = form(&fields, &text, px, TextUnits::ONE);
         assert_eq!(button_ids(&f), [YES, KEEP_BOTH, NO, CANCEL]);
         let (w, h) = client(&fields, &text, px, TextUnits::ONE);
@@ -1792,10 +1585,7 @@ mod tests {
         crate::pins::fonts();
         let (text, px) = rend();
         let theme = Theme::default();
-        let restore = |f: Fields| Fields {
-            op: Op::Restore,
-            ..f
-        };
+        let restore = |f: Fields| Fields { op: Op::Restore, ..f };
         let words = |f: &Fields| {
             plan(f, &text, px, TextUnits::ONE, (i32::MAX, i32::MAX))
                 .lines
@@ -1805,10 +1595,7 @@ mod tests {
                 .collect::<Vec<_>>()
                 .join(" ")
         };
-        let merges = |inside| Fields {
-            subject: Subject::Folder(inside),
-            ..folder()
-        };
+        let merges = |inside| Fields { subject: Subject::Folder(inside), ..folder() };
         for (inside, put, restored) in [
             (
                 Inside::Asked,
@@ -1877,23 +1664,14 @@ mod tests {
             "Would you like to move the existing file to the Recycle Bin and replace it with this \
              one?"
         );
-        let restore_for_good = Fields {
-            for_good: true,
-            ..restore(file())
-        };
+        let restore_for_good = Fields { for_good: true, ..restore(file()) };
         assert_eq!(
             words(&restore_for_good),
             "Would you like to replace the existing file with this one?"
         );
-        assert_eq!(
-            words(&file()),
-            "Would you like to replace the existing file with this one?"
-        );
+        assert_eq!(words(&file()), "Would you like to replace the existing file with this one?");
         let mut got = Vec::new();
-        for (what, fields) in [
-            ("restore", restore(folder())),
-            ("restore file", restore(file())),
-        ] {
+        for (what, fields) in [("restore", restore(folder())), ("restore file", restore(file()))] {
             let f = form(&fields, &text, px, TextUnits::ONE);
             let (w, h) = client(&fields, &text, px, TextUnits::ONE);
             for s in [1, 2] {
@@ -1946,31 +1724,16 @@ mod tests {
     #[ignore = "preview for scripts/pixels-unchanged.sh"]
     fn render_replacebox() {
         let (text, px) = rend();
-        let theme = Theme {
-            access_keys: true,
-            ..Theme::default()
-        };
+        let theme = Theme { access_keys: true, ..Theme::default() };
         for (fields, name) in [
             (file(), "replacebox-file-preview.png"),
-            (
-                Fields {
-                    for_all: Some(false),
-                    ..file()
-                },
-                "replacebox-batch-preview.png",
-            ),
+            (Fields { for_all: Some(false), ..file() }, "replacebox-batch-preview.png"),
             (folder(), "replacebox-folder-preview.png"),
             (skipping(false, true), "replacebox-same-preview.png"),
         ] {
             let (w, h) = client(&fields, &text, px, TextUnits::ONE);
             let mut c = Canvas::new(w as u32, h as u32);
-            draw(
-                &mut c,
-                &text,
-                &theme.paint(),
-                &form(&fields, &text, px, TextUnits::ONE),
-                px,
-            );
+            draw(&mut c, &text, &theme.paint(), &form(&fields, &text, px, TextUnits::ONE), px);
             crate::raster::write_preview(&c, name);
         }
     }
@@ -1980,30 +1743,14 @@ mod tests {
         use crate::fontfallback::Lang::Ja;
         let text = TextRenderer::cjk_stub(9, 12);
         let name = |name: String| Fields { name, ..file() };
-        let lang = |f: &Fields| {
-            form(f, &text, 11, TextUnits::ONE)
-                .item("line0")
-                .unwrap()
-                .lang
-        };
-        let built = form(
-            &name(format!("漢字{0}の{0}.txt", "a".repeat(100))),
-            &text,
-            11,
-            TextUnits::ONE,
-        );
+        let lang = |f: &Fields| form(f, &text, 11, TextUnits::ONE).item("line0").unwrap().lang;
+        let built =
+            form(&name(format!("漢字{0}の{0}.txt", "a".repeat(100))), &text, 11, TextUnits::ONE);
         let form::Control::Label { text: line, .. } = &built.item("line0").unwrap().control else {
             panic!("line0 is a label");
         };
-        assert!(
-            !line.contains('の'),
-            "the premise: the kana is cut off: {line}"
-        );
+        assert!(!line.contains('の'), "the premise: the kana is cut off: {line}");
         assert_eq!(built.item("line0").unwrap().lang, Some(Ja));
-        assert_eq!(
-            lang(&name("漢字.txt".into())),
-            None,
-            "a whole line shows its own language"
-        );
+        assert_eq!(lang(&name("漢字.txt".into())), None, "a whole line shows its own language");
     }
 }

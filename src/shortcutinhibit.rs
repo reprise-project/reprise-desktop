@@ -116,10 +116,7 @@ fn grab_holds<'a, S: PartialEq + 'a>(
 
 fn x11_taker(w: &crate::window::Window, client: ClientId) -> Taker {
     let ino = w.x11_pidfd.as_ref().map_or(0, crate::hang::pidfd_ino);
-    Taker {
-        client,
-        x11: w.x11_pid.map(|pid| (pid, ino)),
-    }
+    Taker { client, x11: w.x11_pid.map(|pid| (pid, ino)) }
 }
 
 impl XWaylandKeyboardGrabHandler for State {
@@ -175,10 +172,7 @@ impl State {
             if want && !i.is_active() {
                 log::debug!("shortcuts inhibitor on {:?} active", i.wl_surface());
                 i.activate();
-                let taker = i.wl_surface().client().map(|c| Taker {
-                    client: c.id(),
-                    x11: None,
-                });
+                let taker = i.wl_surface().client().map(|c| Taker { client: c.id(), x11: None });
                 if let Some(c) = taker
                     && !inhibit.told.contains(&c)
                 {
@@ -258,22 +252,14 @@ impl State {
     fn taker_of(&self, surface: &WlSurface) -> Option<Taker> {
         let client = surface.client()?.id();
         let window = self.window_for_surface(surface).and_then(|w| self.win(w));
-        Some(window.map_or(
-            Taker {
-                client: client.clone(),
-                x11: None,
-            },
-            |w| x11_taker(w, client),
-        ))
+        Some(window.map_or(Taker { client: client.clone(), x11: None }, |w| x11_taker(w, client)))
     }
 
     /// Gone: a closed connection, or an X11 program with no window left.
     fn prune_told(&mut self) {
         let mut told = std::mem::take(&mut self.key_input.inhibit.told);
         told.retain(|t| {
-            let connected = (self.dh.backend_handle())
-                .get_client_data(t.client.clone())
-                .is_ok();
+            let connected = (self.dh.backend_handle()).get_client_data(t.client.clone()).is_ok();
             connected
                 && (t.x11.is_none()
                     || (self.windows.iter()).any(|w| {
@@ -331,10 +317,7 @@ impl State {
 
     /// The timer wakes the loop when the wait and the cap end.
     fn x11_holding_started(&mut self, now: Instant) {
-        self.key_input.inhibit.x11_holding = Some(X11Holding {
-            since: now,
-            none_since: None,
-        });
+        self.key_input.inhibit.x11_holding = Some(X11Holding { since: now, none_since: None });
         let cap = now + X11_GRAB_TOLD_CAP;
         let timer = Timer::from_deadline(now + X11_GRAB_TOLD_AFTER);
         let added = (self.handle).insert_source(timer, move |at, _, _| match at < cap {
@@ -392,12 +375,7 @@ impl State {
         let program = self.program_of_surface(surface);
         let inhibit = &mut self.key_input.inhibit;
         inhibit.off = true;
-        inhibit.suspended = Some(Suspended {
-            program,
-            at,
-            judged: Vec::new(),
-            turned: false,
-        });
+        inhibit.suspended = Some(Suspended { program, at, judged: Vec::new(), turned: false });
     }
 }
 
@@ -460,19 +438,9 @@ mod tests {
         h.roundtrip(&mut a);
         assert!(h.state.key_input.inhibit.active(), "the game takes them");
         press_chord(&mut h, &[KEY_LEFTMETA, KEY_LEFTSHIFT, KEY_ESC]);
-        assert!(
-            !h.state.key_input.inhibit.active(),
-            "the chord takes them back"
-        );
+        assert!(!h.state.key_input.inhibit.active(), "the chord takes them back");
         press_chord(&mut h, &[KEY_A]);
-        Released {
-            h,
-            a,
-            game,
-            inhibitor,
-            b,
-            other,
-        }
+        Released { h, a, game, inhibitor, b, other }
     }
 
     #[test]
@@ -501,10 +469,7 @@ mod tests {
         press_chord(&mut r.h, &[KEY_A]);
         assert!(!r.h.state.key_input.inhibit.active(), "after a key into it");
         click_corner(&mut r.h, &mut again, second, false);
-        assert!(
-            !r.h.state.key_input.inhibit.active(),
-            "after a press into it"
-        );
+        assert!(!r.h.state.key_input.inhibit.active(), "after a press into it");
     }
 
     #[test]
@@ -538,11 +503,7 @@ mod tests {
         r.h.roundtrip(&mut r.b);
         r.a.destroy(r.game);
         r.h.roundtrip(&mut r.a);
-        assert_eq!(
-            r.h.state.focused,
-            Some(r.other.id),
-            "the keyboard falls back"
-        );
+        assert_eq!(r.h.state.focused, Some(r.other.id), "the keyboard falls back");
         assert!(!r.h.state.key_input.inhibit.active(), "no input since");
         click_corner(&mut r.h, &mut r.b, r.other, true);
         assert!(r.h.state.key_input.inhibit.active());
@@ -588,10 +549,7 @@ mod tests {
         assert!(!r.h.state.desktop_locked());
         assert_eq!(r.h.state.focused, Some(r.game.id), "back to the game");
         press_chord(&mut r.h, &[KEY_A]);
-        assert!(
-            !r.h.state.key_input.inhibit.active(),
-            "a key into the game after the lock"
-        );
+        assert!(!r.h.state.key_input.inhibit.active(), "a key into the game after the lock");
     }
 
     #[test]
@@ -602,18 +560,11 @@ mod tests {
         let _panel = r.h.map_panel(&mut r.b);
         r.h.click(100.0, 15.0);
         r.h.roundtrip(&mut r.b);
-        assert_eq!(
-            r.h.state.focused,
-            Some(r.game.id),
-            "the panel takes no keys"
-        );
+        assert_eq!(r.h.state.focused, Some(r.game.id), "the panel takes no keys");
         r.a.destroy(r.game);
         r.h.roundtrip(&mut r.a);
         assert_eq!(r.h.state.focused, Some(r.other.id), "the keyboard falls");
-        assert!(
-            !r.h.state.key_input.inhibit.active(),
-            "no input while it had the keyboard"
-        );
+        assert!(!r.h.state.key_input.inhibit.active(), "no input while it had the keyboard");
         click_corner(&mut r.h, &mut r.b, r.other, true);
         assert!(r.h.state.key_input.inhibit.active());
     }
@@ -650,19 +601,12 @@ mod tests {
         };
         let game = h.map_x11(&x, "test.game", 300, 200);
         let game = surface(&h, game);
-        let started = Started(
-            std::process::Command::new("sleep")
-                .arg("60")
-                .spawn()
-                .expect("sleep"),
-        );
+        let started =
+            Started(std::process::Command::new("sleep").arg("60").spawn().expect("sleep"));
         let mut c = h.connect_as(i32::try_from(started.0.id()).expect("a pid"));
         let helper = h.map_toplevel(&mut c, "test.helper", 300, 200);
         let helper = surface(&h, helper.id);
-        assert!(
-            counts_as_released(&mut h, &game, &helper),
-            "the helper the X11 game started"
-        );
+        assert!(counts_as_released(&mut h, &game, &helper), "the helper the X11 game started");
     }
 
     #[test]
@@ -679,10 +623,7 @@ mod tests {
         let game = surface(&h, game.id);
         let helper = h.map_x11(&x, "test.helper", 300, 200);
         let helper = surface(&h, helper);
-        assert!(
-            counts_as_released(&mut h, &game, &helper),
-            "the X11 helper the game started"
-        );
+        assert!(counts_as_released(&mut h, &game, &helper), "the X11 helper the game started");
     }
 
     /// Also the X window it grabs the keyboard on.
@@ -694,9 +635,7 @@ mod tests {
         h.until("the keyboard on the X11 window", |s| {
             s.key_input.inhibit.focus().as_ref() == Some(&held)
         });
-        let xid = (h.state.win(w))
-            .and_then(|w| w.x11())
-            .map(|s| s.window_id());
+        let xid = (h.state.win(w)).and_then(|w| w.x11()).map(|s| s.window_id());
         Some((x, xid.expect("an X window")))
     }
 
@@ -705,27 +644,17 @@ mod tests {
         let status = crate::harness::x11::x_once(h, x, |c| {
             let mode = GrabMode::ASYNC;
             let cookie = c.grab_keyboard(false, xid, x11rb::CURRENT_TIME, mode, mode);
-            cookie
-                .expect("grab_keyboard")
-                .reply()
-                .expect("the grab's answer")
-                .status
+            cookie.expect("grab_keyboard").reply().expect("the grab's answer").status
         });
         assert_eq!(status, GrabStatus::SUCCESS, "the X server grants the grab");
-        h.until("Xwayland passes the grab on", |s| {
-            s.key_input.inhibit.grab_holds()
-        });
+        h.until("Xwayland passes the grab on", |s| s.key_input.inhibit.grab_holds());
     }
 
     fn ungrab_x11_keyboard(h: &mut Harness, x: &crate::harness::x11::X11Client) {
         use x11rb::{connection::Connection, protocol::xproto::ConnectionExt};
-        x.conn()
-            .ungrab_keyboard(x11rb::CURRENT_TIME)
-            .expect("ungrab_keyboard");
+        x.conn().ungrab_keyboard(x11rb::CURRENT_TIME).expect("ungrab_keyboard");
         x.conn().flush().expect("X flush");
-        h.until("Xwayland ends the grab", |s| {
-            !s.key_input.inhibit.grab_holds()
-        });
+        h.until("Xwayland ends the grab", |s| !s.key_input.inhibit.grab_holds());
     }
 
     const WAIT_MS: u64 = super::X11_GRAB_TOLD_AFTER.as_millis() as u64;
@@ -744,14 +673,8 @@ mod tests {
             return;
         };
         let or = h.map_x11_override(&x, 1, 1, kind);
-        let or_xid = (h.state.win(or))
-            .and_then(|w| w.x11())
-            .map(|s| s.window_id());
-        let grabbed = if grab_on_it {
-            or_xid.expect("an X window")
-        } else {
-            xid
-        };
+        let or_xid = (h.state.win(or)).and_then(|w| w.x11()).map(|s| s.window_id());
+        let grabbed = if grab_on_it { or_xid.expect("an X window") } else { xid };
         grab_x11_keyboard(&mut h, &x, grabbed);
         h.run_for(WAIT_MS / 2);
         assert!(!balloon_up(&h), "no balloon within the wait");
@@ -879,15 +802,9 @@ mod tests {
         let grabbed = [1, 2];
         let suspended = true;
         assert!(grab_holds(grabbed.iter(), Some(&1), !suspended));
-        assert!(
-            !grab_holds(grabbed.iter(), Some(&3), !suspended),
-            "focus on another surface"
-        );
+        assert!(!grab_holds(grabbed.iter(), Some(&3), !suspended), "focus on another surface");
         assert!(!grab_holds(grabbed.iter(), None, !suspended), "no focus");
-        assert!(
-            !grab_holds(grabbed.iter(), Some(&1), suspended),
-            "suspended"
-        );
+        assert!(!grab_holds(grabbed.iter(), Some(&1), suspended), "suspended");
         assert!(
             !grab_holds(grabbed.iter(), Some(&2), suspended),
             "another grabbed surface while suspended"

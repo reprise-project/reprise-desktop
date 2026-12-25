@@ -18,23 +18,12 @@ pub fn size(text: &TextRenderer, theme: &Theme, lines: &[String]) -> (i32, i32) 
 
 /// Each line finds its own language.
 fn whole(lines: &[String]) -> Vec<Cut<'_>> {
-    (lines.iter())
-        .map(|l| Cut {
-            text: l.into(),
-            lang: None,
-        })
-        .collect()
+    (lines.iter()).map(|l| Cut { text: l.into(), lang: None }).collect()
 }
 
 /// `canvas_scale` is the scale of the canvas the tip is blitted onto.
 pub fn draw(theme: &Theme, text: &TextRenderer, lines: &[String], canvas_scale: i32) -> Canvas {
-    draw_box(
-        theme,
-        text,
-        &whole(lines),
-        (PAD, line_pitch(theme)),
-        canvas_scale,
-    )
+    draw_box(theme, text, &whole(lines), (PAD, line_pitch(theme)), canvas_scale)
 }
 
 /// [`BELOW_POINTER`] from the hotspot, pushed left and up to stay inside `within`.
@@ -71,10 +60,7 @@ mod tests {
         assert_eq!(h, FRAME.height);
         let widest = text.measure(&lines[0], false, theme.fonts.size_px);
         assert_eq!(w, widest + 2 * PAD + 2);
-        assert!(
-            (w - FRAME.width).abs() <= 2,
-            "{w} is not within 2 px of 122"
-        );
+        assert!((w - FRAME.width).abs() <= 2, "{w} is not within 2 px of 122");
         let (_, one) = size(&text, &theme, &lines[..1]);
         assert_eq!(one, h - 2 * LINE_H);
         let long = vec![
@@ -105,10 +91,7 @@ mod tests {
         }
         for top in LINE_TOPS {
             let y = top - FRAME.y;
-            assert!(
-                (INK_X - FRAME.x..w - 1).any(|x| c.get(x, y) == ink),
-                "no ink on line row {y}"
-            );
+            assert!((INK_X - FRAME.x..w - 1).any(|x| c.get(x, y) == ink), "no ink on line row {y}");
         }
         let mut bare = Canvas::new(FRAME.width as u32, LINE_H as u32);
         let line_box = bare.bounds();

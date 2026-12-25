@@ -15,10 +15,7 @@ const LOOKS: [Interface; 3] = [Interface::Classic, Interface::Blue, Interface::G
 
 fn square(px: i32, colour: Color) -> Canvas {
     let mut c = Canvas::new(px as u32, px as u32);
-    c.fill_rect(
-        Rect::new(px / 16, px / 16, px - px / 8, px - px / 8),
-        colour,
-    );
+    c.fill_rect(Rect::new(px / 16, px / 16, px - px / 8, px - px / 8), colour);
     c
 }
 
@@ -27,10 +24,7 @@ fn windows_first(scale: i32) -> Launcher {
     let mut l = Launcher::new();
     l.key(Key::Char(EditKey::Insert("fire".into())));
     let icon = Some(square(16 * scale, Color::rgb(230, 120, 30)));
-    let row = |name: &str| Row {
-        name: name.into(),
-        icon: icon.clone(),
-    };
+    let row = |name: &str| Row { name: name.into(), icon: icon.clone() };
     l.set_windows(vec![row("Start Page - Firefox")], true);
     l.set_rows(vec![FoundRow {
         name: "Firefox".into(),
@@ -65,9 +59,7 @@ fn side_by_side(scale: i32, draw: impl Fn(&Theme, &TextRenderer) -> Canvas) -> C
 pub fn launcher_windows(scale: i32) -> Canvas {
     let l = windows_first(scale);
     let icon = square(launcher::ICON * scale, Color::rgb(230, 120, 30));
-    side_by_side(scale, |theme, text| {
-        launcher::draw(theme, text, &l, Some(&icon), true, None)
-    })
+    side_by_side(scale, |theme, text| launcher::draw(theme, text, &l, Some(&icon), true, None))
 }
 
 fn key_sheet_sample() -> KeySheet {
@@ -75,10 +67,7 @@ fn key_sheet_sample() -> KeySheet {
         title: title.into(),
         rows: rows
             .iter()
-            .map(|(keys, what)| Binding {
-                keys: (*keys).into(),
-                what: (*what).into(),
-            })
+            .map(|(keys, what)| Binding { keys: (*keys).into(), what: (*what).into() })
             .collect(),
     };
     KeySheet {
@@ -97,10 +86,7 @@ fn key_sheet_sample() -> KeySheet {
             ),
             group(
                 "Desktops",
-                &[
-                    ("Super+Ctrl+Left", "Previous desktop"),
-                    ("Super+Ctrl+Right", "Next desktop"),
-                ],
+                &[("Super+Ctrl+Left", "Previous desktop"), ("Super+Ctrl+Right", "Next desktop")],
             ),
             group(
                 "Launch and search",
@@ -111,17 +97,8 @@ fn key_sheet_sample() -> KeySheet {
                     ("Super+V", "Clipboard history"),
                 ],
             ),
-            group(
-                "Screenshots",
-                &[("Print", "Whole screen"), ("Shift+Print", "Area")],
-            ),
-            group(
-                "System",
-                &[
-                    ("Super+L", "Lock"),
-                    ("Shift+Left Alt", "Next keyboard layout"),
-                ],
-            ),
+            group("Screenshots", &[("Print", "Whole screen"), ("Shift+Print", "Area")]),
+            group("System", &[("Super+L", "Lock"), ("Shift+Left Alt", "Next keyboard layout")]),
         ],
     }
 }
@@ -138,10 +115,7 @@ pub fn key_sheet(scale: i32) -> Canvas {
     let glass: Vec<(Canvas, i32, i32)> = [Mode::Light, Mode::Dark]
         .into_iter()
         .map(|mode| {
-            let g = Settings {
-                mode,
-                ..Default::default()
-            };
+            let g = Settings { mode, ..Default::default() };
             let theme = theme_with(Interface::Glass, Default::default(), false, &g).scaled(scale);
             let text = TextRenderer::load(&theme.fonts);
             let m = panel::margin(&theme);

@@ -1,12 +1,6 @@
 //! Reprise's private `reprise_caption_v1` protocol
 //! ([`Extended::bare_caption`](crate::Extended::bare_caption)).
-#![allow(
-    non_upper_case_globals,
-    non_camel_case_types,
-    unused_imports,
-    dead_code,
-    clippy::all
-)]
+#![allow(non_upper_case_globals, non_camel_case_types, unused_imports, dead_code, clippy::all)]
 
 // The scanner macros leave cargo no dependency edge on the XML; this one rebuilds us on an edit.
 const _: &[u8] = include_bytes!("../../../protocols/reprise-caption-v1.xml");

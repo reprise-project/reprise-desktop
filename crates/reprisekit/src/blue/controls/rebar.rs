@@ -35,12 +35,7 @@ pub(super) fn metrics(v: Tone) -> RebarMetrics {
         | Variant::Cobalt
         | Variant::Carbon => 2,
     };
-    RebarMetrics {
-        top: 0,
-        first_line: false,
-        closing: 0,
-        band_top,
-    }
+    RebarMetrics { top: 0, first_line: false, closing: 0, band_top }
 }
 
 pub(super) fn inks(v: Tone) -> Vec<(Part, State, Color)> {
@@ -66,28 +61,19 @@ fn background(face: &Face, d: i32) -> PartImage {
     let inner = shape::premul(face.inner, 255);
     let rim = shape::premul(face.rim, 255);
     let closes = face.down.last().is_some_and(|&(_, c)| c == face.rim);
-    let mid = (0..H - BOTTOM)
-        .map(|r| light(down.at((f64::from(r) + 0.5) / f64::from(H))))
-        .sum::<f64>()
-        / f64::from(H - BOTTOM);
+    let mid =
+        (0..H - BOTTOM).map(|r| light(down.at((f64::from(r) + 0.5) / f64::from(H)))).sum::<f64>()
+            / f64::from(H - BOTTOM);
     let reach = light(inner) - mid;
     let lean = |t: f64| {
-        if reach.abs() < LEAN_MIN {
-            0.0
-        } else {
-            (light(down.at(t)) - mid) / reach
-        }
+        if reach.abs() < LEAN_MIN { 0.0 } else { (light(down.at(t)) - mid) / reach }
     };
     let canvas = shape::draw(W, H, d, |x, y| {
         let row = y as i32 / d;
         if closes && row == H - 1 {
             return rim;
         }
-        let v = if row >= SHADE_ROW {
-            f64::from(row)
-        } else {
-            shape::centre(y as i32, d)
-        };
+        let v = if row >= SHADE_ROW { f64::from(row) } else { shape::centre(y as i32, d) };
         let u = shape::centre(x as i32, d);
         let t = |p: f64, n: i32| (p + 0.5) / f64::from(n);
         shape::mix(across.at(t(u, W)), inner, lean(t(v, H)))
@@ -114,11 +100,7 @@ mod tests {
     use crate::raster::Rect;
 
     fn part(v: Tone, part: Part, d: i32) -> PartImage {
-        parts(v, d)
-            .into_iter()
-            .find(|(p, _)| *p == part)
-            .expect("the part")
-            .1
+        parts(v, d).into_iter().find(|(p, _)| *p == part).expect("the part").1
     }
 
     use crate::pins::fnv;
@@ -177,10 +159,7 @@ mod tests {
             for d in [1, 2] {
                 let a = part(v, Part::Rebar, d).atlas;
                 let (w, h) = (a.width as i32, a.height as i32);
-                assert!(
-                    a.pixels.iter().all(|p| p >> 24 == 0xFF),
-                    "{v:?} at {d}: opaque"
-                );
+                assert!(a.pixels.iter().all(|p| p >> 24 == 0xFF), "{v:?} at {d}: opaque");
                 assert!(
                     channels(a.get(0, 0)) > channels(a.get(w - 1, 0)),
                     "{v:?} at {d}: lighter at the left"
@@ -249,9 +228,7 @@ mod tests {
                     }
                 }
             }
-            let [(part, state, ink)] = inks(v)[..] else {
-                panic!("{v:?}: one ink")
-            };
+            let [(part, state, ink)] = inks(v)[..] else { panic!("{v:?}: one ink") };
             assert_eq!((part, state), (Part::RebarBand, State::Normal));
             assert_eq!(ink, v.scheme().inks.rebar_label, "{v:?}: the band label");
         }

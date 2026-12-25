@@ -22,19 +22,12 @@ use std::time::Duration;
 #[derive(Clone, Debug)]
 pub enum Removal {
     /// To the Recycle Bin, its size from the room check when it still holds.
-    Trash {
-        path: PathBuf,
-        known: Option<Measured>,
-    },
+    Trash { path: PathBuf, known: Option<Measured> },
     /// For good, file by file.
     Erase(PathBuf),
     /// A Recycle Bin entry for good while it is still the item its question asked about, `counted`
     /// ([`Arrival::of`]); `record` names it.
-    EraseTrashed {
-        files: PathBuf,
-        record: Option<Trashed>,
-        counted: Option<Arrival>,
-    },
+    EraseTrashed { files: PathBuf, record: Option<Trashed>, counted: Option<Arrival> },
     /// A Recycle Bin entry back where it came from, or into folder `into` (a paste of a cut bin
     /// item), once it is still the item `record` lists: over what holds its name as `over` says
     /// ([`trash::restore_over`]), else beside it.
@@ -48,18 +41,10 @@ pub enum Removal {
     Empty(Arc<CountedBin>),
     /// A picture a quarter turn in its file, clockwise when `cw`, once per file of the job
     /// ([`Removal::turns`]).
-    Turn {
-        path: PathBuf,
-        cw: bool,
-        seen: crate::turn::Seen,
-    },
+    Turn { path: PathBuf, cw: bool, seen: crate::turn::Seen },
     /// `picked` for the folder `path` and everything of this user's inside ([`rights::Allowed`]).
     /// `room` is Undo's for the whole job; without one it goes without Undo.
-    Allow {
-        path: PathBuf,
-        picked: rights::Picked,
-        room: Option<rights::Room>,
-    },
+    Allow { path: PathBuf, picked: rights::Picked, room: Option<rights::Room> },
     /// One step of an undo ([`crate::undo::Undo::run`]).
     Undo(Box<crate::undo::Step>),
 }
@@ -120,11 +105,7 @@ impl Removal {
     /// Rotate's items for the pictures `paths`.
     pub fn turns(paths: &[PathBuf], cw: bool) -> Vec<Removal> {
         let seen = crate::turn::Seen::default();
-        let turn = |path: &PathBuf| Removal::Turn {
-            path: path.clone(),
-            cw,
-            seen: seen.clone(),
-        };
+        let turn = |path: &PathBuf| Removal::Turn { path: path.clone(), cw, seen: seen.clone() };
         paths.iter().map(turn).collect()
     }
 
@@ -185,12 +166,8 @@ impl Removal {
             | Removal::Erase(path)
             | Removal::Turn { path, .. }
             | Removal::Allow { path, .. } => path,
-            Removal::EraseTrashed {
-                record: Some(t), ..
-            }
-            | Removal::Restore {
-                record: Some(t), ..
-            } => return std::ffi::OsStr::new(&t.name),
+            Removal::EraseTrashed { record: Some(t), .. }
+            | Removal::Restore { record: Some(t), .. } => return std::ffi::OsStr::new(&t.name),
             Removal::EraseTrashed { files, .. } | Removal::Restore { files, .. } => files,
             Removal::Empty(counted) => counted.root(),
             Removal::Undo(undo) => match &undo.step {
@@ -219,11 +196,7 @@ impl Removal {
         let (path, folder) = match self {
             Removal::Trash { path, .. } | Removal::Erase(path) => (path, path.parent()?.into()),
             Removal::EraseTrashed { files, .. } => (files, files.parent()?.into()),
-            Removal::Restore {
-                files,
-                into: Some(into),
-                ..
-            } => (files, into.clone()),
+            Removal::Restore { files, into: Some(into), .. } => (files, into.clone()),
             Removal::Restore { files, record, .. } => {
                 let read = || trash::trashed(files).ok();
                 let original = record.clone().or_else(read)?.original;
@@ -268,12 +241,7 @@ impl Removal {
             Removal::EraseTrashed { files, counted, .. } => {
                 trash::erase_counted(files, counted.as_ref(), Some(m)).map(|()| Removed::Erased)
             }
-            Removal::Restore {
-                files,
-                record,
-                over,
-                into,
-            } => {
+            Removal::Restore { files, record, over, into } => {
                 trash::check_listed(files, record.as_ref())?;
                 let mut t = match trash::trashed(files) {
                     // A paste says where it goes.
@@ -299,13 +267,8 @@ impl Removal {
                         let bins = bins.ok_or_else(trash::NoTrash::error)?;
                         trash::restore_over(&t, over, bins, &m.cancel).map_err(worded)?
                     }
-                    None => (trash::restore_free(&t).map_err(worded)).map(|(to, left)| {
-                        trash::RestoredOver {
-                            to,
-                            left,
-                            ..Default::default()
-                        }
-                    })?,
+                    None => (trash::restore_free(&t).map_err(worded))
+                        .map(|(to, left)| trash::RestoredOver { to, left, ..Default::default() })?,
                 };
                 // Undo takes the restored item back to the bin first, freeing the name for the
                 // file it replaced.
@@ -316,10 +279,7 @@ impl Removal {
                     _ if back.unrecorded || back.overtaken => None,
                     Some(old) if back.left.is_empty() => {
                         let at = back.to.clone();
-                        Some(Undoable::Batch(vec![
-                            Undoable::Binned { old, at },
-                            restored(),
-                        ]))
+                        Some(Undoable::Batch(vec![Undoable::Binned { old, at }, restored()]))
                     }
                     None if !back.merge && back.left.is_empty() => Some(restored()),
                     _ => (!merged.is_empty()).then_some(Undoable::Batch(merged)),
@@ -423,10 +383,7 @@ impl RemoveJob {
         let (watch_tx, watch_wake) = (tx.clone(), wake.clone());
         progress::watch(&meter, &ended, deadline, clock, "removal", move |m| {
             let error = not_responding();
-            let _ = watch_tx.send(RemoveEvent::Failed {
-                index: m.at(),
-                error,
-            });
+            let _ = watch_tx.send(RemoveEvent::Failed { index: m.at(), error });
             let _ = watch_tx.send(RemoveEvent::Finished);
             (*watch_wake)();
         });
@@ -435,9 +392,8 @@ impl RemoveJob {
         let fills = filled.clone();
         #[cfg(test)]
         let gvfs = crate::netshare::silent::ROOT.with_borrow(Clone::clone);
-        let spawned = std::thread::Builder::new()
-            .name("reprisefs-remove".into())
-            .spawn(move || {
+        let spawned =
+            std::thread::Builder::new().name("reprisefs-remove".into()).spawn(move || {
                 #[cfg(test)]
                 crate::netshare::silent::ROOT.set(gvfs);
                 let _batch = crate::bincap::batch();
@@ -538,12 +494,7 @@ impl RemoveJob {
         if let Err(e) = spawned {
             log::error!("reprisefs: cannot spawn the removal thread: {e}");
         }
-        RemoveJob {
-            events,
-            meter,
-            finished: false,
-            filled,
-        }
+        RemoveJob { events, meter, finished: false, filled }
     }
 
     /// What a Delete or a Restore sent to the bins and its hold on them, once it finished. None for
@@ -630,10 +581,7 @@ mod tests {
         let until = std::time::Instant::now() + Duration::from_secs(30);
         let mut all = Vec::new();
         while !job.is_finished() {
-            assert!(
-                std::time::Instant::now() < until,
-                "the job finishes: {all:?}"
-            );
+            assert!(std::time::Instant::now() < until, "the job finishes: {all:?}");
             if stuck(job.meter(), &all) {
                 clock.advance(Duration::from_secs(3600));
             }
@@ -675,14 +623,8 @@ mod tests {
             matches!(
                 got.as_slice(),
                 [
-                    RemoveEvent::Done {
-                        index: 0,
-                        removed: Removed::Erased
-                    },
-                    RemoveEvent::Done {
-                        index: 1,
-                        removed: Removed::Erased
-                    },
+                    RemoveEvent::Done { index: 0, removed: Removed::Erased },
+                    RemoveEvent::Done { index: 1, removed: Removed::Erased },
                     RemoveEvent::Finished,
                 ]
             ),
@@ -744,13 +686,7 @@ mod tests {
         let clock = Clock::held();
         let (wtx, woke) = channel();
         let job = RemoveJob::start_metered(
-            vec![
-                Removal::Erase(a.clone()),
-                Removal::Trash {
-                    path: b.clone(),
-                    known: None,
-                },
-            ],
+            vec![Removal::Erase(a.clone()), Removal::Trash { path: b.clone(), known: None }],
             (Some(Bins::new(root.clone(), Vec::new())), None),
             Arc::new(Meter::default()),
             Duration::from_millis(300),
@@ -774,10 +710,7 @@ mod tests {
             ),
             "a.txt goes, the stuck entry fails as not responding, then Finished: {got:?}"
         );
-        assert!(
-            meter.cancelled(),
-            "the stuck call stops the job once it returns"
-        );
+        assert!(meter.cancelled(), "the stuck call stops the job once it returns");
         assert!(b.exists(), "nothing goes past the stuck call");
         drop(stall);
     }
@@ -812,18 +745,12 @@ mod tests {
             matches!(
                 got.as_slice(),
                 [
-                    RemoveEvent::Done {
-                        index: 0,
-                        removed: Removed::Turned(Some(_))
-                    },
+                    RemoveEvent::Done { index: 0, removed: Removed::Turned(Some(_)) },
                     RemoveEvent::Done {
                         index: 1,
                         removed: Removed::NotTurned(crate::turn::NotTurned::Type)
                     },
-                    RemoveEvent::Done {
-                        index: 2,
-                        removed: Removed::Turned(Some(_))
-                    },
+                    RemoveEvent::Done { index: 2, removed: Removed::Turned(Some(_)) },
                     RemoveEvent::Finished,
                 ]
             ),
@@ -851,9 +778,10 @@ mod tests {
         crate::testfs::slow::set(&copy, Duration::ZERO);
         let (wtx, woke) = channel();
         let job = RemoveJob::start(
-            vec![Removal::Undo(Box::new(crate::undo::Step::alone(
-                crate::undo::Undoable::Copied(copy.clone(), landed),
-            )))],
+            vec![Removal::Undo(Box::new(crate::undo::Step::alone(crate::undo::Undoable::Copied(
+                copy.clone(),
+                landed,
+            ))))],
             Some(Bins::new(root, Vec::new())),
             move || {
                 let _ = wtx.send(());
@@ -865,20 +793,13 @@ mod tests {
             matches!(
                 got.as_slice(),
                 [
-                    RemoveEvent::Done {
-                        index: 0,
-                        removed: Removed::Undone(_)
-                    },
+                    RemoveEvent::Done { index: 0, removed: Removed::Undone(_) },
                     RemoveEvent::Finished,
                 ]
             ),
             "the Undo takes the copy away: {got:?}"
         );
-        assert_eq!(
-            stirs.len(),
-            503,
-            "the walk reads the 500 files and 3 folders"
-        );
+        assert_eq!(stirs.len(), 503, "the walk reads the 500 files and 3 folders");
         assert!(
             crate::testfs::slow::each_stirred(&stirs),
             "each entry the walk reads moves the job's step count: {stirs:?}"
@@ -898,9 +819,10 @@ mod tests {
         let m = Arc::new(Meter::default());
         let (wtx, woke) = channel();
         let job = RemoveJob::start_metered(
-            vec![Removal::Undo(Box::new(crate::undo::Step::alone(
-                crate::undo::Undoable::Copied(copy.clone(), landed),
-            )))],
+            vec![Removal::Undo(Box::new(crate::undo::Step::alone(crate::undo::Undoable::Copied(
+                copy.clone(),
+                landed,
+            ))))],
             (Some(Bins::new(root, Vec::new())), None),
             m.clone(),
             Duration::from_secs(30),
@@ -937,10 +859,7 @@ mod tests {
             std::fs::write(&at, "old").unwrap();
             let old = bins.trash_only(&at, None).unwrap();
             std::fs::write(&at, "new").unwrap();
-            batch.push(Undoable::Binned {
-                old,
-                at: at.clone(),
-            });
+            batch.push(Undoable::Binned { old, at: at.clone() });
             batch.push(Undoable::Move {
                 from: p("src").join(n),
                 id: crate::undo::file_id(&at),
@@ -970,10 +889,7 @@ mod tests {
         let got = run(job, woke);
         assert_eq!(got.len(), 3, "both steps of b, then the end: {got:?}");
         let read = |n: &str| std::fs::read_to_string(p(n)).unwrap_or_default();
-        assert_eq!(
-            (read("src/b"), read("dest/b")),
-            ("new".into(), "old".into())
-        );
+        assert_eq!((read("src/b"), read("dest/b")), ("new".into(), "old".into()));
         assert_eq!((read("src/a"), read("dest/a")), ("".into(), "new".into()));
     }
 
@@ -1020,10 +936,7 @@ mod tests {
         assert_eq!(error.kind(), io::ErrorKind::AlreadyExists);
         assert!(from.join("c.txt").exists() && !to.join("c.txt").exists());
 
-        u.push(
-            undo.left(1, Some(error), Vec::new())
-                .expect("the rest stays"),
-        );
+        u.push(undo.left(1, Some(error), Vec::new()).expect("the rest stays"));
         let left = u.take().expect("the rest");
         assert_eq!(left.dirs(), [from.clone(), to.clone()]);
         let names: Vec<_> = (left.steps().iter())
@@ -1171,13 +1084,7 @@ mod tests {
         );
         let got = run(job, woke);
         let [
-            RemoveEvent::Done {
-                removed:
-                    Removed::Restored {
-                        undo: Some(undo), ..
-                    },
-                ..
-            },
+            RemoveEvent::Done { removed: Removed::Restored { undo: Some(undo), .. }, .. },
             RemoveEvent::Finished,
         ] = got.as_slice()
         else {
@@ -1211,10 +1118,7 @@ mod tests {
                 over: over.map(Box::new),
                 into,
             }],
-            Some(Bins::new(
-                put.files.parent().unwrap().parent().unwrap().into(),
-                Vec::new(),
-            )),
+            Some(Bins::new(put.files.parent().unwrap().parent().unwrap().into(), Vec::new())),
             move || {
                 let _ = wtx.send(());
             },
@@ -1251,16 +1155,9 @@ mod tests {
         let e = restore_error(&put, None, Some(shut.clone()));
         let beside = restore_error(&report, None, Some(shut.clone()));
         mode(&shut, 0o755);
-        let blamed = format!(
-            "you do not have permission to add files to {}",
-            shut.display()
-        );
+        let blamed = format!("you do not have permission to add files to {}", shut.display());
         assert_eq!(e.to_string(), blamed);
-        assert_eq!(
-            beside.to_string(),
-            blamed,
-            "a file beside a folder of its name"
-        );
+        assert_eq!(beside.to_string(), blamed, "a file beside a folder of its name");
 
         let d = home.join("d");
         std::fs::create_dir_all(d.join("sub")).unwrap();
@@ -1278,10 +1175,7 @@ mod tests {
         mode(&d.join("sub"), 0o755);
         for (e, home) in [(e, "writable"), (shut_home, "read-only")] {
             assert_eq!(e.kind(), io::ErrorKind::PermissionDenied);
-            assert!(
-                !e.to_string().contains("add files to"),
-                "the {home} home is not blamed: {e}"
-            );
+            assert!(!e.to_string().contains("add files to"), "the {home} home is not blamed: {e}");
         }
     }
 
@@ -1342,12 +1236,8 @@ mod tests {
             }
             let restore = |into| {
                 let (tx, woke) = channel();
-                let item = Removal::Restore {
-                    files: put.files.clone(),
-                    record: None,
-                    over: None,
-                    into,
-                };
+                let item =
+                    Removal::Restore { files: put.files.clone(), record: None, over: None, into };
                 let job = RemoveJob::start(vec![item], Some(bins.clone()), move || {
                     let _ = tx.send(());
                 });
@@ -1357,11 +1247,7 @@ mod tests {
             let RemoveEvent::Failed { error, .. } = &refused[0] else {
                 panic!("{refused:?}");
             };
-            assert!(
-                error
-                    .to_string()
-                    .ends_with("Cut it and paste it into a folder")
-            );
+            assert!(error.to_string().ends_with("Cut it and paste it into a folder"));
             assert!(put.files.exists());
             let pasted = restore(Some(folder.clone()));
             assert!(matches!(pasted[0], RemoveEvent::Done { .. }), "{pasted:?}");
@@ -1399,15 +1285,7 @@ mod tests {
         );
         let got = run(job, woke);
         let [
-            RemoveEvent::Done {
-                removed:
-                    Removed::Restored {
-                        back,
-                        undo: Some(undo),
-                        ..
-                    },
-                ..
-            },
+            RemoveEvent::Done { removed: Removed::Restored { back, undo: Some(undo), .. }, .. },
             RemoveEvent::Finished,
         ] = got.as_slice()
         else {
@@ -1430,10 +1308,7 @@ mod tests {
             .map(|e| trash::trashed(&e.path()).unwrap())
             .collect();
         assert_eq!(listed.len(), 1);
-        assert_eq!(
-            listed[0].original, moved,
-            "back in the bin from the folder it went to"
-        );
+        assert_eq!(listed[0].original, moved, "back in the bin from the folder it went to");
     }
 
     /// A restore beside the file holding its name undoes as a Restore that sends it back to the
@@ -1463,13 +1338,7 @@ mod tests {
         );
         let got = run(job, woke);
         let [
-            RemoveEvent::Done {
-                removed:
-                    Removed::Restored {
-                        undo: Some(undo), ..
-                    },
-                ..
-            },
+            RemoveEvent::Done { removed: Removed::Restored { undo: Some(undo), .. }, .. },
             RemoveEvent::Finished,
         ] = got.as_slice()
         else {
@@ -1495,11 +1364,7 @@ mod tests {
 
         u.redo_in(Some(&bins)).unwrap().unwrap();
         assert_eq!(read(&beside), "old", "Redo restores it beside again");
-        assert_eq!(
-            u.label(),
-            Some(Label::Restore),
-            "and is undone as a Restore"
-        );
+        assert_eq!(u.label(), Some(Label::Restore), "and is undone as a Restore");
     }
 
     /// A folder restored onto one of its name merges, here with No on `b.txt`: one Undo Restore
@@ -1544,12 +1409,7 @@ mod tests {
         let got = run(job, woke);
         let [
             RemoveEvent::Done {
-                removed:
-                    Removed::Restored {
-                        undo: Some(undo),
-                        stays: true,
-                        ..
-                    },
+                removed: Removed::Restored { undo: Some(undo), stays: true, .. },
                 ..
             },
             RemoveEvent::Finished,
@@ -1564,10 +1424,7 @@ mod tests {
         u.push_all(vec![(**undo).clone()]);
         assert_eq!(u.label(), Some(crate::undo::Label::Restore));
         let (_, error, reversed) = u.take().expect("the restore").reverse(Some(&bins), false);
-        assert!(
-            error.is_none() && reversed.kept.is_empty(),
-            "{error:?} {reversed:?}"
-        );
+        assert!(error.is_none() && reversed.kept.is_empty(), "{error:?} {reversed:?}");
         assert_eq!(read(&dir.join("a.txt")), "new a");
         assert_eq!(read(&dir.join("b.txt")), "new b");
         assert!(!dir.join("c.txt").exists());
@@ -1584,17 +1441,11 @@ mod tests {
         let home = t.path().join("home");
         let mut bins = Bins::new(home.join("Trash"), vec![t.path().to_path_buf()]);
         bins.policy.global.max_percent = 1;
-        let cap = bins
-            .policy
-            .global
-            .cap(crate::bincap::drive_size(&bins.home));
+        let cap = bins.policy.global.cap(crate::bincap::drive_size(&bins.home));
         let sized = |name: &str, twentieths: u64| {
             let p = home.join(name);
             std::fs::create_dir_all(&home).unwrap();
-            std::fs::File::create(&p)
-                .unwrap()
-                .set_len(cap * twentieths / 20)
-                .unwrap();
+            std::fs::File::create(&p).unwrap().set_len(cap * twentieths / 20).unwrap();
             p
         };
         let (old, _) = bins.trash(&sized("old", 15)).unwrap();
@@ -1658,10 +1509,7 @@ mod tests {
             file.set_len(cap / 5 * 3).unwrap();
             path
         };
-        let items = vec![Removal::Trash {
-            path: sized("a"),
-            known: None,
-        }];
+        let items = vec![Removal::Trash { path: sized("a"), known: None }];
         let (tx, woke) = mpsc::channel();
         let job = RemoveJob::start_asking(items, Some(bins.clone()), ours.clone(), move || {
             let _ = tx.send(());
@@ -1672,22 +1520,14 @@ mod tests {
             events.extend(job.poll());
             let _ = woke.recv_timeout(Duration::from_millis(50));
         }
-        let RemoveEvent::Done {
-            removed: Removed::Trashed { trashed, .. },
-            ..
-        } = &events[0]
-        else {
+        let RemoveEvent::Done { removed: Removed::Trashed { trashed, .. }, .. } = &events[0] else {
             panic!("{events:?}");
         };
         let filled = job.filled().expect("a Delete holds the bins");
         let (b, purged) = bins.trash(&sized("b")).unwrap();
         assert!(purged.is_empty() && trashed.files.exists() && b.files.exists());
         ours.push(Undoable::Trash(trashed.clone()));
-        assert_eq!(
-            ours.make_room(&bins, filled),
-            [b.files],
-            "all but its own file"
-        );
+        assert_eq!(ours.make_room(&bins, filled), [b.files], "all but its own file");
         assert!(trashed.files.exists());
         assert!(ours.label().is_some());
     }
@@ -1712,10 +1552,7 @@ mod tests {
         );
         let until = std::time::Instant::now() + Duration::from_secs(5);
         while !meter.parked() {
-            assert!(
-                std::time::Instant::now() < until,
-                "the paused removal parks"
-            );
+            assert!(std::time::Instant::now() < until, "the paused removal parks");
             std::thread::sleep(Duration::from_millis(2));
         }
         drop(job);

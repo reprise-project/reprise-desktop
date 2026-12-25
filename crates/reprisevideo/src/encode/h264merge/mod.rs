@@ -103,22 +103,16 @@ impl Merge {
                 _ => slices.extend(slice_nal(nal)?),
             }
         }
-        let (Some((_, fields)), Some((_, pps_fields))) = (
-            sps.as_ref().or(self.sps.as_ref()),
-            pps.as_ref().or(self.pps.as_ref()),
-        ) else {
+        let (Some((_, fields)), Some((_, pps_fields))) =
+            (sps.as_ref().or(self.sps.as_ref()), pps.as_ref().or(self.pps.as_ref()))
+        else {
             return Err(Error::Order("a slice before the main view's SPS and PPS"));
         };
         let slices = parse(&slices, fields, pps_fields)?;
         let idr = slices[0].idr;
         let max = 1 << fields.log2_max_frame_num;
         let (frame_num, picture) = match (idr, self.last_main) {
-            (true, _) => (
-                0,
-                Picture::MainIdr {
-                    idr_pic_id: u16::from(self.sent_idr == Some(0)),
-                },
-            ),
+            (true, _) => (0, Picture::MainIdr { idr_pic_id: u16::from(self.sent_idr == Some(0)) }),
             (false, Some(last)) => {
                 let drop = self.frame_num.wrapping_sub(last).wrapping_sub(1) & (max - 1);
                 (self.frame_num, Picture::Main { drop })
@@ -158,9 +152,7 @@ impl Merge {
                 }
             };
             if main.is_none_or(|main| main[..] != *nal) {
-                return Err(Error::Unsupported(
-                    "aux parameter sets other than the main's",
-                ));
+                return Err(Error::Unsupported("aux parameter sets other than the main's"));
             }
         }
         let (Some((_, sps)), Some((_, pps))) = (&self.sps, &self.pps) else {
@@ -168,9 +160,7 @@ impl Merge {
         };
         let slices = parse(&slices, sps, pps)?;
         if !self.aux_ref && !slices[0].idr {
-            return Err(Error::Order(
-                "an aux picture other than an IDR first after a main IDR",
-            ));
+            return Err(Error::Order("an aux picture other than an IDR first after a main IDR"));
         }
         let max = 1 << sps.log2_max_frame_num;
         let mut out = Vec::with_capacity(au.len() + 16);
@@ -187,9 +177,8 @@ impl Merge {
 /// One picture's slice NAL units: the first at macroblock 0, then in raster order, all with
 /// one source `frame_num`.
 fn parse(nals: &[&[u8]], sps: &Sps, pps: &Pps) -> Result<Vec<Slice>, Error> {
-    let slices = (nals.iter())
-        .map(|nal| Slice::parse(nal, sps, pps))
-        .collect::<Result<Vec<_>, _>>()?;
+    let slices =
+        (nals.iter()).map(|nal| Slice::parse(nal, sps, pps)).collect::<Result<Vec<_>, _>>()?;
     let Some(first) = slices.first() else {
         return Err(Error::Malformed("an access unit without a slice"));
     };
@@ -214,9 +203,7 @@ fn slice_nal(nal: &[u8]) -> Result<Option<&[u8]>, Error> {
     match nal[0] & 0x1f {
         1 | 5 => Ok(Some(nal)),
         6 | 9 => Ok(None),
-        _ => Err(Error::Unsupported(
-            "NAL units other than slices, SEI and parameter sets",
-        )),
+        _ => Err(Error::Unsupported("NAL units other than slices, SEI and parameter sets")),
     }
 }
 
@@ -232,11 +219,7 @@ mod tests {
 
     macro_rules! fixture {
         ($name:literal) => {
-            include_bytes!(concat!(
-                env!("CARGO_MANIFEST_DIR"),
-                "/tests/fixtures/avc444/",
-                $name
-            ))
+            include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/avc444/", $name))
         };
     }
 
@@ -382,10 +365,8 @@ mod tests {
     /// Each picture FFmpeg's software decoder makes of `aus`, as its cropped Y, U and V planes.
     fn decode(aus: &[Vec<u8>]) -> Vec<Vec<u8>> {
         let codec = ::ffmpeg::decoder::find(::ffmpeg::codec::Id::H264).unwrap();
-        let mut decoder = ::ffmpeg::codec::Context::new_with_codec(codec)
-            .decoder()
-            .video()
-            .unwrap();
+        let mut decoder =
+            ::ffmpeg::codec::Context::new_with_codec(codec).decoder().video().unwrap();
         let mut pictures = Vec::new();
         let mut frame = ::ffmpeg::frame::Video::empty();
         let mut drain = |decoder: &mut ::ffmpeg::decoder::Video| {
@@ -415,10 +396,7 @@ mod tests {
         ::ffmpeg::util::log::set_level(::ffmpeg::util::log::Level::Quiet);
         let main = decode(&access_units(f.main));
         let aux = decode(&access_units(f.aux));
-        assert_eq!(
-            (main.len(), aux.len()),
-            (f.frames, f.frames - f.skipped.len())
-        );
+        assert_eq!((main.len(), aux.len()), (f.frames, f.frames - f.skipped.len()));
         let merged = decode(&merged(f));
         let plan = plan(f);
         assert_eq!(merged.len(), plan.len());
@@ -459,10 +437,7 @@ mod tests {
         let sei = |stream: &[u8]| (nal_units(stream).iter()).any(|nal| nal[0] & 0x1f == 6);
         assert!(sei(X264_HRD.main) && sei(X264_HRD.aux));
         assert_decodes_to_each_views_own_pictures(&X264_HRD);
-        assert!(
-            !sei(&merged(&X264_HRD).concat()),
-            "the merged stream has no SEI"
-        );
+        assert!(!sei(&merged(&X264_HRD).concat()), "the merged stream has no SEI");
     }
 
     #[test]
@@ -485,10 +460,7 @@ mod tests {
         let mut merge = Merge::default();
         merge.main(&main[0]).unwrap();
         merge.aux(&aux[0]).unwrap();
-        assert!(matches!(
-            merge.main(&main[1][..6]),
-            Err(Error::Malformed(_))
-        ));
+        assert!(matches!(merge.main(&main[1][..6]), Err(Error::Malformed(_))));
         assert!(matches!(merge.main(&main[2]), Err(Error::Order(_))));
         assert!(matches!(merge.aux(&aux[1]), Err(Error::Order(_))));
         merge.main(&main[6]).unwrap();
@@ -519,10 +491,7 @@ mod tests {
         let mut merge = Merge::default();
         merge.main(&main[0]).unwrap();
         merge.main(&p_slice(2, Some(0))).unwrap();
-        assert!(matches!(
-            merge.main(&p_slice(2, Some(1))),
-            Err(Error::Unsupported(_))
-        ));
+        assert!(matches!(merge.main(&p_slice(2, Some(1))), Err(Error::Unsupported(_))));
 
         let pps = nal(0x68, |w| {
             [0, 0].into_iter().for_each(|v| w.ue(v)); // pps id, sps id
@@ -538,14 +507,9 @@ mod tests {
         });
         let idr = nal_units(&main[0]);
         let sps = idr.iter().find(|n| n[0] & 0x1f == SPS).unwrap();
-        merge
-            .main(&au([sps, &pps[..], idr.last().unwrap()]))
-            .unwrap();
+        merge.main(&au([sps, &pps[..], idr.last().unwrap()])).unwrap();
         merge.main(&p_slice(2, Some(0))).unwrap();
-        assert!(matches!(
-            merge.main(&p_slice(2, None)),
-            Err(Error::Unsupported(_))
-        ));
+        assert!(matches!(merge.main(&p_slice(2, None)), Err(Error::Unsupported(_))));
     }
 
     #[test]
@@ -553,10 +517,7 @@ mod tests {
         let main = access_units(ONE_SLICE.main);
         let mut merge = Merge::default();
         merge.main(&main[0]).unwrap();
-        assert!(matches!(
-            merge.main(&p_slice(0, None)),
-            Err(Error::Unsupported(_))
-        ));
+        assert!(matches!(merge.main(&p_slice(0, None)), Err(Error::Unsupported(_))));
     }
 
     #[test]
@@ -579,10 +540,7 @@ mod tests {
         let main = access_units(ONE_SLICE.main);
         let mut merge = Merge::default();
         merge.main(&main[0]).unwrap();
-        assert!(matches!(
-            merge.main(&[&main[1][..], &main[2]].concat()),
-            Err(Error::Malformed(_))
-        ));
+        assert!(matches!(merge.main(&[&main[1][..], &main[2]].concat()), Err(Error::Malformed(_))));
 
         let main = access_units(THREE_SLICES.main);
         merge.main(&main[0]).unwrap();
@@ -600,10 +558,7 @@ mod tests {
             w.flag(true);
         });
         let mut merge = Merge::default();
-        assert!(matches!(
-            merge.main(&au([&sps[..]])),
-            Err(Error::Malformed(_))
-        ));
+        assert!(matches!(merge.main(&au([&sps[..]])), Err(Error::Malformed(_))));
     }
 
     #[test]
@@ -613,9 +568,7 @@ mod tests {
         merge.main(&main[0]).unwrap();
         let sps = nal_units(&main[0])[0].to_vec();
         assert_eq!(sps[0] & 0x1f, SPS);
-        merge
-            .main(&[au([&sps[..]]), main[1].clone()].concat())
-            .unwrap();
+        merge.main(&[au([&sps[..]]), main[1].clone()].concat()).unwrap();
         let mut level = sps;
         level[3] ^= 1;
         assert!(matches!(

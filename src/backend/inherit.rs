@@ -69,9 +69,7 @@ fn lit(drm: &DrmDevice) -> Result<Option<Inherited>, String> {
     let fd = drm.device_fd();
     let mut names = HashMap::new();
     let value = |p: &Props, name: &str| p.get(name).map_or(0, |(_, v)| *v);
-    let res = fd
-        .resource_handles()
-        .map_err(|e| format!("resources: {e}"))?;
+    let res = fd.resource_handles().map_err(|e| format!("resources: {e}"))?;
     let mut connectors = Vec::new();
     for &c in res.connectors() {
         let p = props(fd, c, &mut names)?;
@@ -106,9 +104,7 @@ fn lit(drm: &DrmDevice) -> Result<Option<Inherited>, String> {
                 .map(|(pl, ..)| *pl)
                 .collect(),
             // The first that fits, as `DrmDevice::create_surface` picks.
-            takes: (primaries.iter())
-                .find(|(_, _, fits)| fits.contains(&c))
-                .map(|(pl, ..)| *pl),
+            takes: (primaries.iter()).find(|(_, _, fits)| fits.contains(&c)).map(|(pl, ..)| *pl),
         });
     }
     Ok(keep(&found, overlay_lit).map(|kept| {
@@ -219,11 +215,7 @@ mod tests {
     use super::*;
 
     fn on(connectors: &[(u32, bool)]) -> Found<u32> {
-        Found {
-            connectors: connectors.to_vec(),
-            primaries: vec![31],
-            takes: Some(31),
-        }
+        Found { connectors: connectors.to_vec(), primaries: vec![31], takes: Some(31) }
     }
 
     #[test]
@@ -313,15 +305,9 @@ mod tests {
         let want = (7, timings(1080));
         assert!(same_signal(&want, &want));
         assert!(!same_signal(&(9, want.1), &want), "another connector");
-        let slower = Timings {
-            clock: 148_352,
-            ..want.1
-        };
+        let slower = Timings { clock: 148_352, ..want.1 };
         assert!(!same_signal(&(7, slower), &want), "59.94 Hz is not 60 Hz");
-        let polarity = Timings {
-            flags: ModeFlags::PHSYNC | ModeFlags::NVSYNC,
-            ..want.1
-        };
+        let polarity = Timings { flags: ModeFlags::PHSYNC | ModeFlags::NVSYNC, ..want.1 };
         assert!(!same_signal(&(7, polarity), &want));
         let sd = (7, timings(576));
         assert!(!same_signal(&sd, &sd), "576 lines come in two aspects");

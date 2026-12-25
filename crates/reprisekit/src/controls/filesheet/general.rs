@@ -13,18 +13,8 @@ use crate::raster::{Canvas, Rect};
 use crate::text::escape_mnemonic;
 
 pub fn rows(facts: &Facts) -> Vec<Row> {
-    let pair = |ids, label: String, value: String| Row::Pair {
-        ids,
-        label,
-        value,
-        wraps: false,
-    };
-    let date = |ids, label: String, value: String| Row::Pair {
-        ids,
-        label,
-        value,
-        wraps: true,
-    };
+    let pair = |ids, label: String, value: String| Row::Pair { ids, label, value, wraps: false };
+    let date = |ids, label: String, value: String| Row::Pair { ids, label, value, wraps: true };
     let mut rows = vec![
         Row::Header,
         Row::Separator,
@@ -41,44 +31,24 @@ pub fn rows(facts: &Facts) -> Vec<Row> {
     if let Some(app) = &facts.opens_with {
         rows.push(Row::OpensWith { name: app.clone() });
     } else if let Some(d) = &facts.description {
-        rows.push(pair(
-            ("l_desc", "v_desc"),
-            tr!("filesheet-general-description"),
-            d.clone(),
-        ));
+        rows.push(pair(("l_desc", "v_desc"), tr!("filesheet-general-description"), d.clone()));
     }
     if !facts.is_dir {
         rows.push(Row::Separator);
     }
-    rows.push(pair(
-        ("l_loc", "v_loc"),
-        tr!("filesheet-general-location"),
-        facts.location.clone(),
-    ));
-    rows.push(pair(
-        ("l_size", "v_size"),
-        tr!("filesheet-general-size"),
-        facts.size.clone(),
-    ));
+    rows.push(pair(("l_loc", "v_loc"), tr!("filesheet-general-location"), facts.location.clone()));
+    rows.push(pair(("l_size", "v_size"), tr!("filesheet-general-size"), facts.size.clone()));
     rows.push(pair(
         ("l_disk", "v_disk"),
         tr!("filesheet-general-size-on-disk"),
         facts.on_disk.clone(),
     ));
     if let Some(has) = &facts.contains {
-        rows.push(pair(
-            ("l_has", "v_has"),
-            tr!("filesheet-general-contains"),
-            has.clone(),
-        ));
+        rows.push(pair(("l_has", "v_has"), tr!("filesheet-general-contains"), has.clone()));
     }
     let mut dates = Vec::new();
     if let Some(created) = &facts.created {
-        dates.push(date(
-            ("l_made", "v_made"),
-            tr!("filesheet-general-created"),
-            created.clone(),
-        ));
+        dates.push(date(("l_made", "v_made"), tr!("filesheet-general-created"), created.clone()));
     }
     if !facts.is_dir {
         dates.push(date(
@@ -99,22 +69,14 @@ pub fn rows(facts: &Facts) -> Vec<Row> {
     rows.extend(facts.rights.iter().cloned().flat_map(rights_rows));
     rows.push(Row::Separator);
     rows.push(Row::Attributes {
-        read_only: if facts.is_dir {
-            CheckState::Mixed
-        } else {
-            tick(facts.read_only)
-        },
+        read_only: if facts.is_dir { CheckState::Mixed } else { tick(facts.read_only) },
         hidden: tick(facts.hidden),
         fixed: facts.fixed,
         executable: Some(Executable {
             on: facts.executable && !facts.is_dir,
             enabled: facts.can_set_executable && !facts.is_dir,
         }),
-        subject: if facts.is_dir {
-            Subject::Folder
-        } else {
-            Subject::File
-        },
+        subject: if facts.is_dir { Subject::Folder } else { Subject::File },
     });
     rows
 }
@@ -127,30 +89,12 @@ pub fn set_rows(facts: &SetFacts) -> Vec<Row> {
         wraps: false,
     };
     let mut rows = vec![
-        Row::Count {
-            text: facts.count.clone(),
-        },
+        Row::Count { text: facts.count.clone() },
         Row::Separator,
-        pair(
-            ("l_type", "v_type"),
-            tr!("filesheet-general-type"),
-            &facts.type_text,
-        ),
-        pair(
-            ("l_loc", "v_loc"),
-            tr!("filesheet-general-location"),
-            &facts.location,
-        ),
-        pair(
-            ("l_size", "v_size"),
-            tr!("filesheet-general-size"),
-            &facts.size,
-        ),
-        pair(
-            ("l_disk", "v_disk"),
-            tr!("filesheet-general-size-on-disk"),
-            &facts.on_disk,
-        ),
+        pair(("l_type", "v_type"), tr!("filesheet-general-type"), &facts.type_text),
+        pair(("l_loc", "v_loc"), tr!("filesheet-general-location"), &facts.location),
+        pair(("l_size", "v_size"), tr!("filesheet-general-size"), &facts.size),
+        pair(("l_disk", "v_disk"), tr!("filesheet-general-size-on-disk"), &facts.on_disk),
     ];
     rows.extend(facts.rights.iter().cloned().flat_map(rights_rows));
     rows.extend([
@@ -160,9 +104,7 @@ pub fn set_rows(facts: &SetFacts) -> Vec<Row> {
             hidden: facts.hidden,
             fixed: facts.fixed,
             executable: None,
-            subject: Subject::Set {
-                has_dir: facts.has_dir,
-            },
+            subject: Subject::Set { has_dir: facts.has_dir },
         },
     ]);
     rows
@@ -181,9 +123,8 @@ const CHOICE_IDS: [&str; 2] = [ALLOW_GROUP, ALLOW_OTHERS];
 const V_FOLDER: &str = "v_folder";
 const V_NOTES: [&str; CHOICE_NOTES] = ["v_note0", "v_note1"];
 const V_OWNER: &str = "v_owner";
-pub(super) const V_RIGHTS: [&str; RIGHTS] = [
-    "v_right0", "v_right1", "v_right2", "v_right3", "v_right4", "v_right5", "v_right6",
-];
+pub(super) const V_RIGHTS: [&str; RIGHTS] =
+    ["v_right0", "v_right1", "v_right2", "v_right3", "v_right4", "v_right5", "v_right6"];
 
 /// Refills the rows with names read since; `facts` has as many lines as `page` was built with.
 pub fn fill_rights(page: &mut Form, facts: &RightsFacts) {
@@ -301,12 +242,7 @@ pub fn general_page(
                 items.push(sep(id, y, SEP_RIGHT));
                 y += SEP_TO_ROW;
             }
-            Row::Pair {
-                ids,
-                label: l,
-                value,
-                wraps,
-            } => {
+            Row::Pair { ids, label: l, value, wraps } => {
                 items.push(Item::label_at(ids.0, LABEL_X, y, value_x - LABEL_X, l));
                 let w = SEP_RIGHT - value_x;
                 items.push(if *wraps {
@@ -399,21 +335,9 @@ pub fn general_page(
                 ));
                 y += ROW_PITCH;
             }
-            Row::Attributes {
-                read_only,
-                hidden,
-                fixed,
-                executable,
-                subject,
-            } => {
+            Row::Attributes { read_only, hidden, fixed, executable, subject } => {
                 let label = tr!("filesheet-general-attributes");
-                items.push(Item::label_at(
-                    "l_attr",
-                    LABEL_X,
-                    y,
-                    value_x - LABEL_X,
-                    &label,
-                ));
+                items.push(Item::label_at("l_attr", LABEL_X, y, value_x - LABEL_X, &label));
                 let by = y + CHECK_DY;
                 items.push(check_enabled(
                     READ_ONLY,
@@ -515,18 +439,11 @@ pub fn set_moves(page: &Form, opened: (CheckState, CheckState)) -> (Option<bool>
         now if now == was => None,
         now => Some(now.is_on()),
     };
-    (
-        moved(read_only(page), opened.0),
-        moved(hidden_state(page), opened.1),
-    )
+    (moved(read_only(page), opened.0), moved(hidden_state(page), opened.1))
 }
 
 pub fn shown_name(file_name: &str, ext: &str, hidden: bool) -> String {
     let name = file_name.strip_suffix(ext).unwrap_or(file_name);
-    let name = if hidden {
-        name.strip_prefix('.').unwrap_or(name)
-    } else {
-        name
-    };
+    let name = if hidden { name.strip_prefix('.').unwrap_or(name) } else { name };
     name.to_string()
 }

@@ -89,10 +89,7 @@ mod tests {
     }
 
     fn named(identity: &str) -> About {
-        About {
-            identity: identity.into(),
-            ..About::default()
-        }
+        About { identity: identity.into(), ..About::default() }
     }
 
     #[test]
@@ -100,10 +97,7 @@ mod tests {
         let mut p = Players::default();
         let meta: HashMap<String, Variant<'static>> = HashMap::from([
             ("xesam:title".to_string(), Variant::from("Song")),
-            (
-                "xesam:artist".to_string(),
-                Variant::from(vec!["One".to_string(), "Two".to_string()]),
-            ),
+            ("xesam:artist".to_string(), Variant::from(vec!["One".to_string(), "Two".to_string()])),
         ]);
         p.add(
             "org.mpris.MediaPlayer2.a",
@@ -130,10 +124,7 @@ mod tests {
                 can_pause: true,
             }
         );
-        p.changed(
-            "org.mpris.MediaPlayer2.a",
-            &props(vec![("CanControl", Variant::from(false))]),
-        );
+        p.changed("org.mpris.MediaPlayer2.a", &props(vec![("CanControl", Variant::from(false))]));
         let (_, np) = pick(&p).unwrap();
         assert!(!np.can_next && !np.can_pause, "uncontrollable: all greyed");
     }
@@ -159,10 +150,7 @@ mod tests {
         assert_eq!(np.artist.chars().count(), TEXT_CHARS);
         p.changed(
             "org.mpris.MediaPlayer2.a",
-            &props(vec![(
-                "Metadata",
-                Variant::from(HashMap::<String, Variant<'static>>::new()),
-            )]),
+            &props(vec![("Metadata", Variant::from(HashMap::<String, Variant<'static>>::new()))]),
         );
         assert_eq!(pick(&p).unwrap().1.title.chars().count(), TEXT_CHARS);
     }
@@ -185,10 +173,7 @@ mod tests {
         assert_eq!(pick(&p).unwrap().1.title, "My Song.ogg");
         p.changed(
             "org.mpris.MediaPlayer2.a",
-            &props(vec![(
-                "Metadata",
-                Variant::from(HashMap::<String, Variant<'static>>::new()),
-            )]),
+            &props(vec![("Metadata", Variant::from(HashMap::<String, Variant<'static>>::new()))]),
         );
         assert_eq!(pick(&p).unwrap().1.title, "mpv");
     }

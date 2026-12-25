@@ -10,12 +10,8 @@ pub enum Projection {
 
 impl Projection {
     /// In the order the switcher's tiles and the combo's rows list them.
-    pub const ALL: [Projection; 4] = [
-        Projection::Extend,
-        Projection::Duplicate,
-        Projection::Only(0),
-        Projection::Only(1),
-    ];
+    pub const ALL: [Projection; 4] =
+        [Projection::Extend, Projection::Duplicate, Projection::Only(0), Projection::Only(1)];
 
     /// The switcher tile's caption.
     pub fn label(self) -> String {

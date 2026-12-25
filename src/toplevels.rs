@@ -85,10 +85,7 @@ impl Toplevels {
     }
 
     pub fn window_of(&self, handle: &ForeignToplevelHandle) -> Option<WindowId> {
-        self.handles
-            .iter()
-            .find(|(_, h)| h.matches(handle))
-            .map(|(w, _)| *w)
+        self.handles.iter().find(|(_, h)| h.matches(handle)).map(|(w, _)| *w)
     }
 
     /// Of clients with a listed window.
@@ -242,11 +239,7 @@ pub struct WlrGlobal;
 impl Wlr {
     fn new(dh: &DisplayHandle) -> Wlr {
         dh.create_global::<State, ZwlrForeignToplevelManagerV1, _>(WLR_VERSION, WlrGlobal);
-        Wlr {
-            dh: dh.clone(),
-            managers: Vec::new(),
-            windows: HashMap::new(),
-        }
+        Wlr { dh: dh.clone(), managers: Vec::new(), windows: HashMap::new() }
     }
 }
 
@@ -402,10 +395,7 @@ impl State {
                 Some(data) if data.shown == shown => {}
                 Some(data) => data.update(shown),
                 None => {
-                    let mut data = WlrWindow {
-                        shown,
-                        handles: Vec::new(),
-                    };
+                    let mut data = WlrWindow { shown, handles: Vec::new() };
                     for m in &wlr.managers {
                         data.add_handle(&wlr.dh, m, w);
                     }
@@ -584,10 +574,7 @@ mod tests {
         h.dispatch();
         h.state.set_maximized(t.id, true);
         h.dispatch();
-        assert!(
-            h.state.toplevels.wlr.windows.is_empty(),
-            "no window is kept for no one"
-        );
+        assert!(h.state.toplevels.wlr.windows.is_empty(), "no window is kept for no one");
         h.state.toplevels.refreshes = 0;
         h.state.set_maximized(t.id, false);
         h.dispatch();
@@ -643,17 +630,11 @@ mod tests {
             assert!(t.unresolved.contains_key(&w), "retried");
         }
         t.resolved(w, Err(()));
-        assert!(
-            !t.unresolved.contains_key(&w),
-            "given up after {LOOKUP_TRIES}"
-        );
+        assert!(!t.unresolved.contains_key(&w), "given up after {LOOKUP_TRIES}");
         t.unresolved.insert(w, 1);
         t.resolved(w, Ok(Some("org.example.App".into())));
         assert!(!t.unresolved.contains_key(&w));
-        assert_eq!(
-            t.sandboxed_apps(),
-            BTreeSet::from(["org.example.App".to_string()])
-        );
+        assert_eq!(t.sandboxed_apps(), BTreeSet::from(["org.example.App".to_string()]));
     }
 
     #[test]
@@ -699,12 +680,7 @@ mod tests {
         h.run_for(600);
         h.state.finish_window_anims();
         let client = (h.state.win(a.id).and_then(|x| x.wl_surface().client())).expect("client");
-        let seat = h
-            .state
-            .seat
-            .client_seats(&client)
-            .pop()
-            .expect("the client's seat");
+        let seat = h.state.seat.client_seats(&client).pop().expect("the client's seat");
         let activate = |h: &mut crate::harness::Harness, w: WindowId| {
             take_scene_outputs();
             let seat = seat.clone();
@@ -744,11 +720,7 @@ mod tests {
         h.roundtrip(&mut c);
         typed(&mut h);
         h.map_modal(&mut c, "test.b", b, (200, 100));
-        assert_eq!(
-            h.state.focused,
-            Some(a.id),
-            "the tab typed in keeps the keyboard"
-        );
+        assert_eq!(h.state.focused, Some(a.id), "the tab typed in keeps the keyboard");
         let tab = h.state.win(b.id).expect("the closed tab");
         assert!(tab.tab_hidden, "the closed tab stays hidden");
         assert!(tab.attention.is_some(), "its button asks");

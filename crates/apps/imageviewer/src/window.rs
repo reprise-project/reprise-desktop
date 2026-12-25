@@ -23,12 +23,7 @@ impl Viewer {
 
     pub(crate) fn bar_layout(&self, ctx: &Ctx) -> menubar::Layout {
         self.bar
-            .layout(
-                &ctx.text,
-                ctx.theme.fonts.size_px,
-                self.client(ctx),
-                &ctx.theme.controls(),
-            )
+            .layout(&ctx.text, ctx.theme.fonts.size_px, self.client(ctx), &ctx.theme.controls())
             .reaching(ctx.menu_within())
     }
 
@@ -52,22 +47,13 @@ impl Viewer {
         let top = (self.chrome(ctx).map(|ch| ch.bottom))
             .or_else(|| self.cmdbar_layout(ctx).map(|l| l.bar.bottom()))
             .unwrap_or(0);
-        let bottom = self.strip_h(ctx)
-            + if self.status_bar {
-                statusbar::height(&cm)
-            } else {
-                0
-            };
+        let bottom = self.strip_h(ctx) + if self.status_bar { statusbar::height(&cm) } else { 0 };
         let top = top + self.crop_bar_h(ctx);
         Rect::new(c.x, c.y + top, c.width, (c.height - top - bottom).max(0))
     }
 
     fn strip_h(&self, ctx: &Ctx) -> i32 {
-        if self.glass(ctx) {
-            picturebar::HEIGHT
-        } else {
-            0
-        }
+        if self.glass(ctx) { picturebar::HEIGHT } else { 0 }
     }
 
     /// The client size that shows the launch picture at 100%: once, while the window is at its own
@@ -124,11 +110,8 @@ impl Viewer {
         if p.animated() || lay.scale >= 1.0 {
             return;
         }
-        let key = RenderKey {
-            generation: self.generation,
-            turns: self.view.turns,
-            size: lay.content,
-        };
+        let key =
+            RenderKey { generation: self.generation, turns: self.view.turns, size: lay.content };
         if self.asked == Some(key) {
             return;
         }
@@ -155,18 +138,10 @@ impl Viewer {
                 rendered: old.scaled.map(|_| &*old.canvas),
             });
         };
-        let key = RenderKey {
-            generation: self.generation,
-            turns: self.view.turns,
-            size: lay.content,
-        };
-        let rendered = (self.rendered.as_ref())
-            .filter(|(k, _)| *k == key)
-            .map(|(_, r)| r);
-        Some(Source {
-            picture: &p.frames[self.frame.min(p.frames.len() - 1)].0,
-            rendered,
-        })
+        let key =
+            RenderKey { generation: self.generation, turns: self.view.turns, size: lay.content };
+        let rendered = (self.rendered.as_ref()).filter(|(k, _)| *k == key).map(|(_, r)| r);
+        Some(Source { picture: &p.frames[self.frame.min(p.frames.len() - 1)].0, rendered })
     }
 
     /// The window's layer: the box at the output's own pixels ([`Viewer::layer_at`]).
@@ -191,23 +166,10 @@ impl Viewer {
         let src = self.source(&lay);
         let v = lay.view;
         let mut h = std::hash::DefaultHasher::new();
-        (
-            self.generation,
-            self.picture.is_some(),
-            self.frame,
-            src.map(|s| s.rendered.is_some()),
-        )
+        (self.generation, self.picture.is_some(), self.frame, src.map(|s| s.rendered.is_some()))
             .hash(&mut h);
         (self.view.turns, self.view.origin(&lay), lay.content).hash(&mut h);
-        (
-            v.x,
-            v.y,
-            v.width,
-            v.height,
-            lay.scale.to_bits(),
-            lay.d.to_bits(),
-        )
-            .hash(&mut h);
+        (v.x, v.y, v.width, v.height, lay.scale.to_bits(), lay.d.to_bits()).hash(&mut h);
         self.ground(ctx).hash(&mut h);
         let frame = self.crop.as_ref().map(|k| k.frame.rect());
         frame.map(|r| (r.x, r.y, r.width, r.height)).hash(&mut h);
@@ -217,10 +179,7 @@ impl Viewer {
 
     pub(crate) fn draw_main(&mut self, c: &mut Canvas, ctx: &Ctx) {
         self.scale = c.scale().max(1);
-        let paint = Paint {
-            s: 1,
-            ..ctx.theme.paint()
-        };
+        let paint = Paint { s: 1, ..ctx.theme.paint() };
         let lay = self.view_layout(ctx);
         self.want_render(&lay);
         let ground = self.ground(ctx);
@@ -331,20 +290,12 @@ impl Viewer {
         let (px, u) = (ctx.theme.fonts.size_px, ctx.theme.text);
         let fit = |text: &str| statusbar::fit_width(&ctx.text, text, px, statusbar::TEXT_PAD, u);
         let need = u.len(fit(&self.status_name()));
-        let panel = |text: String, width: i32| Panel {
-            text,
-            width,
-            pad: statusbar::TEXT_PAD,
-            icon: None,
-        };
+        let panel =
+            |text: String, width: i32| Panel { text, width, pad: statusbar::TEXT_PAD, icon: None };
         let mut panels = vec![panel(name, 0)];
         panels.extend(rest.into_iter().zip(PANELS).map(|(t, w)| panel(t, w)));
         let strip = self.strip_h(ctx);
-        let mut bar = StatusBar {
-            panels,
-            grip: !ctx.maximized && strip == 0,
-            slider: None,
-        };
+        let mut bar = StatusBar { panels, grip: !ctx.maximized && strip == 0, slider: None };
         let h = statusbar::height(&ctx.theme.controls());
         let r = Rect::new(0, ctx.size.1 - strip - h, ctx.size.0, h);
         let cut = |bar: &StatusBar| statusbar::layout(bar, r, u)[0].width < need;
@@ -376,16 +327,9 @@ impl Viewer {
             // Panels `status` dropped from the end for a long name are still read, at the bar's
             // right edge.
             let end = Rect::new(r.x + r.width, r.y, 0, r.height);
-            let left_out = rest
-                .iter()
-                .filter(|t| !t.is_empty())
-                .skip(bar.panels.len() - 1);
+            let left_out = rest.iter().filter(|t| !t.is_empty()).skip(bar.panels.len() - 1);
             for (i, text) in left_out.enumerate() {
-                tree.push(
-                    id,
-                    ("left out", i),
-                    reprisekit::access::static_text(end, text, true),
-                );
+                tree.push(id, ("left out", i), reprisekit::access::static_text(end, text, true));
             }
         }
         let strip = self.access_strip(tree, ctx);

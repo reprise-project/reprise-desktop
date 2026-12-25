@@ -66,9 +66,7 @@ fn scan(text: &str) -> (Vec<String>, Vec<String>) {
         if line.starts_with('#') {
             continue;
         }
-        let end = line
-            .find(|c: char| c.is_whitespace() || c == '=')
-            .unwrap_or(line.len());
+        let end = line.find(|c: char| c.is_whitespace() || c == '=').unwrap_or(line.len());
         let (key, rest) = line.split_at(end);
         let words = words(rest.trim_start_matches(|c: char| c.is_whitespace() || c == '='));
         if key.eq_ignore_ascii_case("host") {
@@ -98,11 +96,7 @@ fn expand(dir: &Path, pattern: &str) -> Vec<PathBuf> {
     };
     let mut out: Vec<PathBuf> = entries
         .flatten()
-        .filter(|e| {
-            e.file_name()
-                .to_str()
-                .is_some_and(|n| repriseconf::glob::glob(name, n))
-        })
+        .filter(|e| e.file_name().to_str().is_some_and(|n| repriseconf::glob::glob(name, n)))
         .map(|e| e.path())
         .collect();
     out.sort();
@@ -118,10 +112,7 @@ mod tests {
     fn ssh_hosts_skip_wildcards() {
         for (text, hosts) in [
             ("Host a b *.lan !x\n  User me\nHost ?ab\n", &["a", "b"][..]),
-            (
-                "Match host c exec true\n  Port 2\n# Host d\nhost=e\n",
-                &["e"],
-            ),
+            ("Match host c exec true\n  Port 2\n# Host d\nhost=e\n", &["e"]),
             ("Host box # my server\nHost a#b\n", &["box", "a#b"]),
             (r#"Host "one" "build box" b"x" it's "open"#, &["one"]),
             ("Host caf\u{fffd} ok\n", &["ok"]),

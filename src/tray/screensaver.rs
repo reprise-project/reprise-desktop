@@ -51,20 +51,13 @@ impl Inhibits {
                 break self.next;
             }
         };
-        self.held.push(Held {
-            cookie,
-            sender: sender.to_string(),
-            app: app.to_string(),
-        });
+        self.held.push(Held { cookie, sender: sender.to_string(), app: app.to_string() });
         Ok(cookie)
     }
 
     /// The application name `cookie` was taken under; None when `sender` holds no such cookie.
     pub fn remove(&mut self, sender: &str, cookie: u32) -> Option<String> {
-        let i = self
-            .held
-            .iter()
-            .position(|h| h.cookie == cookie && h.sender == sender)?;
+        let i = self.held.iter().position(|h| h.cookie == cookie && h.sender == sender)?;
         Some(self.held.remove(i).app)
     }
 
@@ -117,11 +110,7 @@ impl Shared {
         let r = f(&mut held);
         let now = !held.is_empty();
         if was != now {
-            super::dbus::emit(
-                &self.events,
-                self.eventfd,
-                TrayEvent::ScreenSaverInhibited(now),
-            );
+            super::dbus::emit(&self.events, self.eventfd, TrayEvent::ScreenSaverInhibited(now));
         }
         r
     }
@@ -208,10 +197,7 @@ mod tests {
         let b = h.add(":1.5", "deskflow").unwrap();
         let c = h.add(":1.6", "mpv").unwrap();
         assert!(a != 0 && b != 0 && c != 0, "cookie 0 is never handed out");
-        assert!(
-            a != b && b != c && a != c,
-            "three held cookies are distinct"
-        );
+        assert!(a != b && b != c && a != c, "three held cookies are distinct");
     }
 
     #[test]
@@ -219,11 +205,7 @@ mod tests {
         let mut h = Inhibits::default();
         assert_eq!(h.add(":1.5", "deskflow"), Ok(1));
         h.next = u32::MAX;
-        assert_eq!(
-            h.add(":1.5", "deskflow"),
-            Ok(2),
-            "0 and the held 1 are skipped"
-        );
+        assert_eq!(h.add(":1.5", "deskflow"), Ok(2), "0 and the held 1 are skipped");
     }
 
     #[test]

@@ -20,9 +20,7 @@ fn plan(keys: &str, path_var: &Path) -> Result<LaunchPlan, Refusal> {
 }
 
 fn strings(argv: &[OsString]) -> Vec<String> {
-    argv.iter()
-        .map(|a| a.to_string_lossy().into_owned())
-        .collect()
+    argv.iter().map(|a| a.to_string_lossy().into_owned()).collect()
 }
 
 #[test]
@@ -30,11 +28,7 @@ fn a_plan_runs_its_program_by_absolute_path_with_the_untranslated_name() {
     let t = tempfile::tempdir().unwrap();
     let bin = t.path().join("bin");
     let tool = program(&bin.join("tool"));
-    let p = plan(
-        "Name=Tool\nName[de]=Werkzeug\nIcon=tool\nExec=tool %c %i %f",
-        &bin,
-    )
-    .unwrap();
+    let p = plan("Name=Tool\nName[de]=Werkzeug\nIcon=tool\nExec=tool %c %i %f", &bin).unwrap();
     assert_eq!(p.main.program, tool);
     assert_eq!(p.main.target, None);
     let tool = tool.to_string_lossy().into_owned();
@@ -55,10 +49,7 @@ fn a_plan_runs_its_program_by_absolute_path_with_the_untranslated_name() {
         Err(Refusal::Missing("i22-not-on-path".into()))
     );
     let missing = t.path().join("gone/tool").to_string_lossy().into_owned();
-    assert_eq!(
-        plan(&format!("Name=Tool\nExec={missing}"), &bin),
-        Err(Refusal::Missing(missing))
-    );
+    assert_eq!(plan(&format!("Name=Tool\nExec={missing}"), &bin), Err(Refusal::Missing(missing)));
 }
 
 #[test]
@@ -75,20 +66,14 @@ fn a_relative_program_runs_from_its_folder_and_needs_one_that_exists() {
     }
     let gone = t.path().join("Gone");
     assert_eq!(
-        plan(
-            &format!("Name=G\nPath={}\nExec=./run.sh", gone.display()),
-            t.path()
-        ),
+        plan(&format!("Name=G\nPath={}\nExec=./run.sh", gone.display()), t.path()),
         Err(Refusal::Folder(gone))
     );
     assert_eq!(
         plan("Name=G\nPath=Game\nExec=./run.sh", t.path()),
         Err(Refusal::Folder("Game".into()))
     );
-    assert_eq!(
-        plan("Name=G\nExec=./bin/run.sh", t.path()),
-        Err(Refusal::Relative)
-    );
+    assert_eq!(plan("Name=G\nExec=./bin/run.sh", t.path()), Err(Refusal::Relative));
     for exec in ["./bin/../bin/run.sh", "././bin/run.sh", "bin/./run.sh"] {
         assert_eq!(
             plan(&format!("Name=G\nPath={dir}\nExec={exec}"), t.path()),
@@ -97,10 +82,7 @@ fn a_relative_program_runs_from_its_folder_and_needs_one_that_exists() {
         );
     }
     assert_eq!(
-        plan(
-            &format!("Name=G\nPath={dir}/bin/..\nExec=./run.sh"),
-            t.path()
-        ),
+        plan(&format!("Name=G\nPath={dir}/bin/..\nExec=./run.sh"), t.path()),
         Err(Refusal::Dots)
     );
 }
@@ -127,10 +109,7 @@ fn a_link_someone_but_root_can_change_is_refused_by_its_path() {
         Err(Refusal::Link(folder.clone()))
     );
     assert_eq!(
-        plan(
-            &format!("Name=T\nPath={}\nExec=./tool", folder.display()),
-            t.path()
-        ),
+        plan(&format!("Name=T\nPath={}\nExec=./tool", folder.display()), t.path()),
         Err(Refusal::Link(folder))
     );
 }
@@ -159,20 +138,11 @@ fn a_link_in_a_sticky_root_folder_is_followed_only_when_root_owns_it() {
         })
     };
     let (in_store, below) = ("/nix/store/abc-current", "/nix/store/abc-system/sw");
-    assert!(
-        fixed(in_store, 0o41775, 0),
-        "root's, in a sticky folder its group may write"
-    );
+    assert!(fixed(in_store, 0o41775, 0), "root's, in a sticky folder its group may write");
     assert!(!fixed(in_store, 0o41775, 1000), "someone else's link in it");
     assert!(!fixed(in_store, 0o40775, 0), "the folder not sticky");
-    assert!(
-        !fixed(in_store, 0o41777, 0),
-        "the folder writable by others"
-    );
-    assert!(
-        fixed(below, 0o41775, 1000),
-        "in a root folder no one else writes"
-    );
+    assert!(!fixed(in_store, 0o41777, 0), "the folder writable by others");
+    assert!(fixed(below, 0o41775, 1000), "in a root folder no one else writes");
     assert!(!fixed(below, 0o40775, 0), "below a group-writable folder");
 }
 
@@ -187,11 +157,7 @@ fn a_command_line_that_could_not_show_exactly_is_refused() {
         ("%i /bin/sh", Refusal::CodedProgram),
         ("/bin/s%uh", Refusal::CodedProgram),
     ] {
-        assert_eq!(
-            plan(&format!("Name=S\nExec={exec}"), bin),
-            Err(why),
-            "{exec}"
-        );
+        assert_eq!(plan(&format!("Name=S\nExec={exec}"), bin), Err(why), "{exec}");
     }
     assert_eq!(
         plan("Name=S\nIcon=a\u{a0}b\nExec=/bin/sh %i", bin),
@@ -205,10 +171,7 @@ fn an_action_is_planned_as_the_launcher_and_refuses_it_with_its_own_faults() {
     let keys =
         "Name=S\nExec=/bin/sh\nActions=new;\n\n[Desktop Action new]\nName=New\nExec=/bin/sh -c %c";
     let p = plan(keys, Path::new("/usr/bin")).unwrap();
-    assert_eq!(
-        strings(&p.action_argv("new").unwrap()),
-        ["/bin/sh", "-c", "S"]
-    );
+    assert_eq!(strings(&p.action_argv("new").unwrap()), ["/bin/sh", "-c", "S"]);
     assert_eq!(p.action_argv("old"), None);
     let bad = keys.replace("-c %c", "\"%f\"");
     assert_eq!(plan(&bad, Path::new("/usr/bin")), Err(Refusal::Quoted));
@@ -223,14 +186,7 @@ fn a_terminal_launcher_needs_a_terminal_reprise_knows_and_finds() {
     let p = LaunchPlan::with_path(&e, "xterm -hold", t.path().as_os_str()).unwrap();
     assert_eq!(
         strings(&crate::program::unheld(p.argv())),
-        [
-            &*xterm.to_string_lossy(),
-            "-hold",
-            "-e",
-            "/bin/sh",
-            "-c",
-            "echo 'hi'"
-        ]
+        [&*xterm.to_string_lossy(), "-hold", "-e", "/bin/sh", "-c", "echo 'hi'"]
     );
     assert_eq!(strings(&p.command_argv()), ["/bin/sh", "-c", "echo 'hi'"]);
     assert_eq!(
@@ -252,10 +208,7 @@ fn a_lone_program_holding_an_equals_sign_is_refused_where_env_would_read_it_as_a
     let odd = program(&t.path().join("a=b"));
     let lone = entry(&format!("Name=S\nTerminal=true\nExec={}", odd.display()));
     let path = t.path().as_os_str();
-    assert_eq!(
-        LaunchPlan::with_path(&lone, "xterm", path),
-        Err(Refusal::Equals)
-    );
+    assert_eq!(LaunchPlan::with_path(&lone, "xterm", path), Err(Refusal::Equals));
     assert!(
         LaunchPlan::with_path(&lone, "foot", path).is_ok(),
         "foot takes a lone argument as the program"
@@ -281,11 +234,7 @@ fn a_document_shortcut_names_the_file_it_opens() {
     program(&bin.join("xterm"));
     let notes = t.path().join("My notes.txt");
     std::fs::write(&notes, "n").unwrap();
-    let doc = plan(
-        &format!("Name=D\nExec=xdg-open \"{}\"", notes.display()),
-        &bin,
-    )
-    .unwrap();
+    let doc = plan(&format!("Name=D\nExec=xdg-open \"{}\"", notes.display()), &bin).unwrap();
     let opened = crate::apps::Document::from(notes.clone());
     assert_eq!(doc.opens(), Some(&opened));
     for exec in [
@@ -299,11 +248,7 @@ fn a_document_shortcut_names_the_file_it_opens() {
     let elsewhere = program(&t.path().join("other/xdg-open"));
     let exec = format!("{} \"{}\"", elsewhere.display(), notes.display());
     let p = plan(&format!("Name=D\nExec={exec}"), &bin).unwrap();
-    assert_eq!(
-        p.opens(),
-        None,
-        "a program of that name elsewhere runs as itself"
-    );
+    assert_eq!(p.opens(), None, "a program of that name elsewhere runs as itself");
     let dir = t.path().display();
     for keys in [
         format!("Terminal=true\nExec=xdg-open \"{}\"", notes.display()),
@@ -394,10 +339,7 @@ fn open_argvs_starts_once_per_file_once_for_a_list_and_never_without_a_file() {
         starts("tool %f", &paths),
         [vec![&*tool, "/home/u/a b.txt"], vec![&*tool, "/home/u/c"]]
     );
-    assert_eq!(
-        starts("tool %F", &paths),
-        [vec![&*tool, "/home/u/a b.txt", "/home/u/c"]]
-    );
+    assert_eq!(starts("tool %F", &paths), [vec![&*tool, "/home/u/a b.txt", "/home/u/c"]]);
     assert_eq!(
         starts("tool %U", &paths),
         [vec![&*tool, "file:///home/u/a%20b.txt", "file:///home/u/c"]]

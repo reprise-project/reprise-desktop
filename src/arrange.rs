@@ -64,17 +64,12 @@ pub fn tile_vertical(count: usize, usable: Rect) -> Vec<Rect> {
 /// How many tiles of [`TILE_MIN`] fit beside and above each other.
 fn most_tiles(usable: Rect) -> (usize, usize) {
     let most = |len: i32, least: i32| (len / least).max(1) as usize;
-    (
-        most(usable.width, TILE_MIN.0),
-        most(usable.height, TILE_MIN.1),
-    )
+    (most(usable.width, TILE_MIN.0), most(usable.height, TILE_MIN.1))
 }
 
 /// The first lines take the odd windows.
 fn parts(count: usize, lines: usize) -> Vec<usize> {
-    (0..lines)
-        .map(|i| count / lines + usize::from(i < count % lines))
-        .collect()
+    (0..lines).map(|i| count / lines + usize::from(i < count % lines)).collect()
 }
 
 fn lines(windows: &[usize], total: i32) -> impl Iterator<Item = ((i32, i32), usize)> {
@@ -127,13 +122,9 @@ mod tests {
         let u = Rect::new(10, 20, 30, 30);
         let r = cascade(100, u, 24);
         assert_eq!(r.len(), 100);
+        assert!(r.iter().all(|w| w.width >= 10 && w.height >= 10), "every window at least 10x10");
         assert!(
-            r.iter().all(|w| w.width >= 10 && w.height >= 10),
-            "every window at least 10x10"
-        );
-        assert!(
-            r.iter()
-                .all(|w| w.right() <= u.right() && w.bottom() <= u.bottom()),
+            r.iter().all(|w| w.right() <= u.right() && w.bottom() <= u.bottom()),
             "every window ends inside (40, 50)"
         );
     }
@@ -148,8 +139,7 @@ mod tests {
                 "every tile starts at or after (10, 20)"
             );
             assert!(
-                r.iter()
-                    .all(|w| w.right() <= u.right() && w.bottom() <= u.bottom()),
+                r.iter().all(|w| w.right() <= u.right() && w.bottom() <= u.bottom()),
                 "every tile ends at or before (60, 60)"
             );
         }
@@ -199,19 +189,11 @@ mod tests {
             let half = width / 2;
             let u = Rect::new(0, 0, width, height);
             let side = |x, y, h| Rect::new(x, y, half, h);
-            assert_eq!(
-                tile_vertical(2, u),
-                [side(0, 0, height), side(half, 0, height)]
-            );
+            assert_eq!(tile_vertical(2, u), [side(0, 0, height), side(half, 0, height)]);
             let low = height / 2;
             assert_eq!(
                 tile_vertical(4, u),
-                [
-                    side(0, 0, low),
-                    side(half, 0, low),
-                    side(0, low, low),
-                    side(half, low, low)
-                ]
+                [side(0, 0, low), side(half, 0, low), side(0, low, low), side(half, low, low)]
             );
         }
     }

@@ -49,12 +49,7 @@ fn build(
 ) -> Form {
     let mut items = passkey::items(ask, name, BODY, text, forms, started);
     if trust {
-        let y = items
-            .iter()
-            .map(|i| i.rect.bottom())
-            .max()
-            .unwrap_or(BODY.y)
-            + 10;
+        let y = items.iter().map(|i| i.rect.bottom()).max().unwrap_or(BODY.y) + 10;
         items.push(Item::check(TRUST, BODY.x, y, &tr!("pair-trust")));
     }
     let y = CLIENT.1 - 12 - BUTTON_H;
@@ -89,25 +84,12 @@ impl PairDialog {
             (!started && !waits).then(|| build(&req.ask, name, false, false, false, text, forms));
         let mut form = match code {
             Some(_) => build(&Ask::Authorize, name, false, true, false, text, forms),
-            None => build(
-                &req.ask,
-                name,
-                started,
-                waits,
-                !started && waits,
-                text,
-                forms,
-            ),
+            None => build(&req.ask, name, started, waits, !started && waits, text, forms),
         };
         if !started {
             form.set_consent();
         }
-        let mut d = PairDialog {
-            req,
-            form,
-            started,
-            code,
-        };
+        let mut d = PairDialog { req, form, started, code };
         d.sync();
         d
     }
@@ -118,11 +100,7 @@ impl PairDialog {
     }
 
     pub fn close(&self) -> Outcome {
-        if self.code.is_some() {
-            Outcome::Refused
-        } else {
-            Outcome::Done
-        }
+        if self.code.is_some() { Outcome::Refused } else { Outcome::Done }
     }
 
     fn ok_live(&self) -> bool {
@@ -182,16 +160,9 @@ mod tests {
 
     fn asked(ask: Ask, started: bool) -> (PairDialog, async_channel::Receiver<Answer>) {
         let (done, wait) = async_channel::bounded(1);
-        let req = AgentRequest {
-            device: "/d/1".into(),
-            ask,
-            done: Some(done),
-        };
+        let req = AgentRequest { device: "/d/1".into(), ask, done: Some(done) };
         let text = TextRenderer::load(&FontConfig::default());
-        (
-            PairDialog::new(req, "Pad", started, &text, &Theme::default()),
-            wait,
-        )
+        (PairDialog::new(req, "Pad", started, &text, &Theme::default()), wait)
     }
 
     #[test]
@@ -209,11 +180,7 @@ mod tests {
             .flat_map(|ask| {
                 [false, true].map(|started| {
                     let name = format!("{ask:?} started={started}");
-                    let req = AgentRequest {
-                        device: "/d/1".into(),
-                        ask: ask.clone(),
-                        done: None,
-                    };
+                    let req = AgentRequest { device: "/d/1".into(), ask: ask.clone(), done: None };
                     let d = PairDialog::new(req, "Pad", started, text, forms);
                     (name, d.code.unwrap_or(d.form))
                 })
@@ -226,10 +193,7 @@ mod tests {
     #[test]
     fn ok_answers_and_cancel_drops() {
         let (mut d, wait) = dialog(Ask::Confirm(7));
-        assert_eq!(
-            d.event(form::Event::Pressed(OK)),
-            Outcome::Answered(Answer::Accept)
-        );
+        assert_eq!(d.event(form::Event::Pressed(OK)), Outcome::Answered(Answer::Accept));
         assert_eq!(wait.try_recv(), Ok(Answer::Accept));
         let (mut d, wait) = dialog(Ask::Authorize);
         assert_eq!(d.event(form::Event::Cancel), Outcome::Done);
@@ -241,11 +205,7 @@ mod tests {
     fn a_request_nobody_started_refuses_by_default() {
         for ask in [Ask::Confirm(7), Ask::Authorize] {
             let (mut d, wait) = asked(ask.clone(), false);
-            assert_eq!(
-                d.event(form::Event::Default),
-                Outcome::Answered(Answer::Reject),
-                "{ask:?}"
-            );
+            assert_eq!(d.event(form::Event::Default), Outcome::Answered(Answer::Reject), "{ask:?}");
             assert_eq!(wait.try_recv(), Ok(Answer::Reject));
         }
     }
@@ -285,23 +245,13 @@ mod tests {
             let (mut d, wait) = asked(ask.clone(), false);
             for ch in ['1', '2', '3', '4'] {
                 let e = d.form.key(Key::Edit(EditKey::Insert(ch.to_string())));
-                assert_eq!(
-                    d.event(e),
-                    Outcome::Redraw,
-                    "{ask:?}: {ch} goes into the field"
-                );
+                assert_eq!(d.event(e), Outcome::Redraw, "{ask:?}: {ch} goes into the field");
             }
-            assert!(
-                passkey::ready(&ask, &d.form),
-                "{ask:?}: 1234 is a valid answer"
-            );
+            assert!(passkey::ready(&ask, &d.form), "{ask:?}: 1234 is a valid answer");
             let e = d.form.key(Key::Enter);
             assert_eq!(d.event(e), Outcome::Done, "{ask:?}: Enter presses Cancel");
             drop(d);
-            assert!(
-                wait.try_recv().is_err() && wait.is_closed(),
-                "{ask:?}: closed with no answer"
-            );
+            assert!(wait.try_recv().is_err() && wait.is_closed(), "{ask:?}: closed with no answer");
         }
     }
 
@@ -311,20 +261,13 @@ mod tests {
         crate::props::set_edit(&mut d.form, passkey::CODE, "0000");
         d.event(form::Event::Changed(passkey::CODE));
         let want = Answer::Pin("0000".into());
-        assert_eq!(
-            d.event(form::Event::Pressed(OK)),
-            Outcome::Answered(want.clone())
-        );
+        assert_eq!(d.event(form::Event::Pressed(OK)), Outcome::Answered(want.clone()));
         assert_eq!(wait.try_recv(), Ok(want));
     }
 
     /// A box for a code to type on the device, which waits for no answer.
     fn showing(ask: Ask, started: bool) -> PairDialog {
-        let req = AgentRequest {
-            device: "/d/1".into(),
-            ask,
-            done: None,
-        };
+        let req = AgentRequest { device: "/d/1".into(), ask, done: None };
         let text = TextRenderer::load(&FontConfig::default());
         PairDialog::new(req, "Pad", started, &text, &Theme::default())
     }
@@ -344,11 +287,7 @@ mod tests {
             d.event(e);
             assert_eq!(d.event(form::Event::Pressed(OK)), Outcome::Redraw);
             assert!(d.form.item("shown").is_some(), "{ask:?}: the code shows");
-            assert_eq!(
-                d.close(),
-                Outcome::Done,
-                "{ask:?}: allowed, closing only closes"
-            );
+            assert_eq!(d.close(), Outcome::Done, "{ask:?}: allowed, closing only closes");
             assert_eq!(d.event(form::Event::Pressed(OK)), Outcome::Done);
             assert!(!d.trusts());
         }
@@ -376,16 +315,9 @@ mod tests {
     #[test]
     fn ok_waits_for_a_valid_passkey() {
         let (mut d, _wait) = dialog(Ask::Passkey);
-        assert_eq!(
-            d.event(form::Event::Default),
-            Outcome::None,
-            "nothing typed"
-        );
+        assert_eq!(d.event(form::Event::Default), Outcome::None, "nothing typed");
         crate::props::set_edit(&mut d.form, passkey::CODE, "123456");
         d.event(form::Event::Changed(passkey::CODE));
-        assert_eq!(
-            d.event(form::Event::Default),
-            Outcome::Answered(Answer::Passkey(123456))
-        );
+        assert_eq!(d.event(form::Event::Default), Outcome::Answered(Answer::Passkey(123456)));
     }
 }

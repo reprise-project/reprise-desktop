@@ -39,12 +39,8 @@ pub fn translate(msg: Msg) -> Option<TrayMsg> {
 
 pub fn rows() -> Rows<TrayMsg> {
     let mut rows = Rows::default();
-    rows.add(TrayMsg::Open, |id| {
-        Node::row(id, tr!("tray-review")).marked().as_default()
-    })
-    .add(TrayMsg::Check, |id| {
-        Node::row(id, tr!("tray-check")).marked()
-    });
+    rows.add(TrayMsg::Open, |id| Node::row(id, tr!("tray-review")).marked().as_default())
+        .add(TrayMsg::Check, |id| Node::row(id, tr!("tray-check")).marked());
     rows
 }
 
@@ -56,10 +52,7 @@ pub fn shown(look: &TrayLook) -> Shown {
         _ => Updates::Available,
     };
     Shown {
-        icon: Icon::Art(
-            TrayArt::Updates(art).id(),
-            Box::new(Icon::Name(look.icon.into())),
-        ),
+        icon: Icon::Art(TrayArt::Updates(art).id(), Box::new(Icon::Name(look.icon.into()))),
         tip: look.tip.clone(),
         active: look.active,
         nodes: rows().into_nodes(),
@@ -90,28 +83,15 @@ mod tests {
         assert_eq!(translate(Msg::Activate(1, 2)), Some(TrayMsg::Open));
         let nodes = rows().into_nodes();
         let bold: Vec<i32> = nodes.iter().filter(|n| n.default).map(|n| n.id).collect();
-        assert_eq!(
-            bold,
-            [Rows::id(&TrayMsg::Open)],
-            "the row a double-click runs"
-        );
+        assert_eq!(bold, [Rows::id(&TrayMsg::Open)], "the row a double-click runs");
         assert!(
             nodes.iter().all(|n| n.label != "Exit"),
             "the icon leaves with the updates, not by a menu row"
         );
         assert_eq!(translate(Msg::BalloonClicked(0)), Some(TrayMsg::Open));
-        assert_eq!(
-            translate(Rows::clicked(&TrayMsg::Open)),
-            Some(TrayMsg::Open)
-        );
-        assert_eq!(
-            translate(Rows::clicked(&TrayMsg::Check)),
-            Some(TrayMsg::Check)
-        );
-        assert_eq!(
-            translate(Msg::BalloonButton(RESTART_BALLOON, 0)),
-            Some(TrayMsg::Restart)
-        );
+        assert_eq!(translate(Rows::clicked(&TrayMsg::Open)), Some(TrayMsg::Open));
+        assert_eq!(translate(Rows::clicked(&TrayMsg::Check)), Some(TrayMsg::Check));
+        assert_eq!(translate(Msg::BalloonButton(RESTART_BALLOON, 0)), Some(TrayMsg::Restart));
         assert_eq!(translate(Msg::BalloonButton(RESTART_BALLOON, 1)), None);
         assert_eq!(translate(Msg::Clicked(0)), None);
         assert_eq!(translate(Msg::Scroll(1)), None);
@@ -120,11 +100,7 @@ mod tests {
     #[test]
     fn the_icon_carries_the_art_for_its_theme_icon() {
         let art = |icon| {
-            let look = TrayLook {
-                icon,
-                tip: String::new(),
-                active: true,
-            };
+            let look = TrayLook { icon, tip: String::new(), active: true };
             match shown(&look).icon {
                 Icon::Art(id, own) => (TrayArt::parse(&id), *own),
                 other => panic!("no art: {other:?}"),

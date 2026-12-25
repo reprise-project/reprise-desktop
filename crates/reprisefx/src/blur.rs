@@ -34,11 +34,7 @@ pub enum Quality {
 }
 
 pub fn quality(dragging: bool, fast_drag: bool) -> Quality {
-    if dragging && fast_drag {
-        Quality::Coarse
-    } else {
-        Quality::Full
-    }
+    if dragging && fast_drag { Quality::Coarse } else { Quality::Full }
 }
 
 pub fn sigma(blur: u8, material: Material) -> f32 {
@@ -89,11 +85,7 @@ impl Plan {
         };
         let factor = coarse.max(backdrop_downscale(scale));
         let sigma = s * 2.0 / factor as f32;
-        Plan {
-            factor,
-            sigma,
-            pairs: (3.0 * sigma / 2.0).ceil().clamp(1.0, MAX_PAIRS),
-        }
+        Plan { factor, sigma, pairs: (3.0 * sigma / 2.0).ceil().clamp(1.0, MAX_PAIRS) }
     }
 
     /// How far a lookup from a backdrop source moves out at the edge of the glass's first hole, in
@@ -150,16 +142,8 @@ pub(crate) fn clamp(renderer: &mut GlesRenderer, t: &GlesTexture) -> Result<(), 
         // is a live 2D texture of it.
         unsafe {
             gl.BindTexture(ffi::TEXTURE_2D, id);
-            gl.TexParameteri(
-                ffi::TEXTURE_2D,
-                ffi::TEXTURE_WRAP_S,
-                ffi::CLAMP_TO_EDGE as i32,
-            );
-            gl.TexParameteri(
-                ffi::TEXTURE_2D,
-                ffi::TEXTURE_WRAP_T,
-                ffi::CLAMP_TO_EDGE as i32,
-            );
+            gl.TexParameteri(ffi::TEXTURE_2D, ffi::TEXTURE_WRAP_S, ffi::CLAMP_TO_EDGE as i32);
+            gl.TexParameteri(ffi::TEXTURE_2D, ffi::TEXTURE_WRAP_T, ffi::CLAMP_TO_EDGE as i32);
             gl.BindTexture(ffi::TEXTURE_2D, 0);
         }
     })
@@ -207,11 +191,7 @@ fn blit(
             gl.BindFramebuffer(ffi::DRAW_FRAMEBUFFER, current as u32);
             gl.Enable(ffi::SCISSOR_TEST);
             gl.DeleteFramebuffers(1, &fbo);
-            if gl.GetError() == ffi::NO_ERROR {
-                Ok(())
-            } else {
-                Err(GlesError::BlitError)
-            }
+            if gl.GetError() == ffi::NO_ERROR { Ok(()) } else { Err(GlesError::BlitError) }
         }
     })?
 }
@@ -285,11 +265,7 @@ pub(crate) fn draw_from(
 }
 
 pub(crate) fn gaussian(plan: Plan, dir: (f32, f32)) -> [Uniform<'static>; 3] {
-    [
-        Uniform::new("dir", dir),
-        Uniform::new("sigma", plan.sigma),
-        Uniform::new("pairs", plan.pairs),
-    ]
+    [Uniform::new("dir", dir), Uniform::new("sigma", plan.sigma), Uniform::new("pairs", plan.pairs)]
 }
 
 pub(crate) struct Capture<'a> {
@@ -405,18 +381,12 @@ mod tests {
 
     #[test]
     fn reach_grows_with_the_strength() {
-        let r: Vec<i32> = (1..=5)
-            .map(|b| reach(b, Material::Frosted, Quality::Full, 1.0))
-            .collect();
+        let r: Vec<i32> =
+            (1..=5).map(|b| reach(b, Material::Frosted, Quality::Full, 1.0)).collect();
         assert_eq!(r, vec![20, 28, 40, 52, 64]);
-        let c: Vec<i32> = (1..=5)
-            .map(|b| reach(b, Material::Frosted, Quality::Coarse, 1.0))
-            .collect();
-        assert_eq!(
-            c,
-            vec![20, 32, 48, 56, 72],
-            "the coarse blur's wider texels"
-        );
+        let c: Vec<i32> =
+            (1..=5).map(|b| reach(b, Material::Frosted, Quality::Coarse, 1.0)).collect();
+        assert_eq!(c, vec![20, 32, 48, 56, 72], "the coarse blur's wider texels");
         assert_eq!(
             reach(0, Material::Frosted, Quality::Full, 1.0),
             reach(1, Material::Frosted, Quality::Full, 1.0),
@@ -464,10 +434,7 @@ mod tests {
             );
             assert_eq!(Plan::new(b, F, Quality::Coarse, 2.0), two, "blur {b}");
         }
-        assert_eq!(
-            reach(2, F, Quality::Full, 2.0),
-            reach(2, F, Quality::Coarse, 1.0)
-        );
+        assert_eq!(reach(2, F, Quality::Full, 2.0), reach(2, F, Quality::Coarse, 1.0));
     }
 
     #[test]
@@ -490,22 +457,10 @@ mod tests {
     fn a_capture_snaps_to_the_downscaled_grid_and_stays_on_the_output() {
         let out = Size::from((1920, 1080));
         let r = |x, y, w, h| Rectangle::<i32, Physical>::new((x, y).into(), (w, h).into());
-        assert_eq!(
-            capture_rect(r(101, 51, 10, 10), out, 2),
-            Some(r(100, 50, 12, 12))
-        );
-        assert_eq!(
-            capture_rect(r(101, 51, 10, 10), out, 4),
-            Some(r(100, 48, 12, 16))
-        );
-        assert_eq!(
-            capture_rect(r(-30, -30, 50, 50), out, 2),
-            Some(r(0, 0, 20, 20))
-        );
-        assert_eq!(
-            capture_rect(r(1900, 1070, 50, 50), out, 4),
-            Some(r(1900, 1068, 20, 12))
-        );
+        assert_eq!(capture_rect(r(101, 51, 10, 10), out, 2), Some(r(100, 50, 12, 12)));
+        assert_eq!(capture_rect(r(101, 51, 10, 10), out, 4), Some(r(100, 48, 12, 16)));
+        assert_eq!(capture_rect(r(-30, -30, 50, 50), out, 2), Some(r(0, 0, 20, 20)));
+        assert_eq!(capture_rect(r(1900, 1070, 50, 50), out, 4), Some(r(1900, 1068, 20, 12)));
         assert_eq!(capture_rect(r(2000, 0, 50, 50), out, 2), None);
     }
 }

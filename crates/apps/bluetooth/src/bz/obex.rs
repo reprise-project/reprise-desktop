@@ -252,14 +252,8 @@ impl Agent {
         }
         let reply = crate::receive::incoming_name(transfer.as_str());
         log::info!("receiving {name:?} from {sender}");
-        let file = Accepted {
-            incoming: root.join(&reply),
-            name,
-            sender,
-            size,
-            got: 0,
-            _open: open,
-        };
+        let file =
+            Accepted { incoming: root.join(&reply), name, sender, size, got: 0, _open: open };
         {
             let mut accepted = lock(&self.shared.accepted);
             // Turned off while the box was up. Under this lock, as `unregister` looks: a file is
@@ -328,11 +322,7 @@ pub(super) fn start(
 
 async fn serve(conn: Connection, bluez: Connection, poster: Poster) -> Option<Obex> {
     let shared = Arc::new(Shared::new());
-    let agent = Agent {
-        poster: poster.clone(),
-        bluez,
-        shared: shared.clone(),
-    };
+    let agent = Agent { poster: poster.clone(), bluez, shared: shared.clone() };
     if let Err(e) = conn.object_server().at(PATH, agent).await {
         log::warn!("cannot serve the file transfer agent: {e}");
         poster.post(BzMsg::Obex(false));
@@ -561,9 +551,8 @@ impl Obex {
         let Some(path) = hdr.path().map(|p| p.to_string()) else {
             return;
         };
-        let Ok((_, changed, _)) = m
-            .body()
-            .deserialize::<(String, HashMap<String, OwnedVariant>, Vec<String>)>()
+        let Ok((_, changed, _)) =
+            m.body().deserialize::<(String, HashMap<String, OwnedVariant>, Vec<String>)>()
         else {
             return;
         };
@@ -571,10 +560,7 @@ impl Obex {
             self.moved_on(&path, got, poster);
         }
         let status = prop::<String>(&changed, "Status");
-        let Some(done) = status
-            .as_deref()
-            .filter(|s| matches!(*s, "complete" | "error"))
-        else {
+        let Some(done) = status.as_deref().filter(|s| matches!(*s, "complete" | "error")) else {
             return;
         };
         let Some(a) = self.shared.take(&path, poster) else {
@@ -630,11 +616,7 @@ fn finish(a: Accepted, complete: bool, poster: &Poster) -> async_channel::Receiv
         if complete {
             return land(a, &poster);
         }
-        log::warn!(
-            "{:?} from {} stopped before it was complete",
-            a.name,
-            a.sender
-        );
+        log::warn!("{:?} from {} stopped before it was complete", a.name, a.sender);
         not_received(a, &poster);
     };
     let thread = std::thread::Builder::new().name("obex-land".into());
@@ -652,10 +634,7 @@ fn land(a: Accepted, poster: &Poster) {
     match landed {
         Ok(path) => {
             log::info!("received {}", path.display());
-            poster.post(BzMsg::Received {
-                path,
-                sender: a.sender,
-            });
+            poster.post(BzMsg::Received { path, sender: a.sender });
         }
         Err(e) => {
             log::warn!("cannot move {} into Downloads: {e}", a.incoming.display());
@@ -666,10 +645,7 @@ fn land(a: Accepted, poster: &Poster) {
 
 fn not_received(a: Accepted, poster: &Poster) {
     let _ = std::fs::remove_file(&a.incoming);
-    poster.post(BzMsg::NotReceived {
-        name: a.name,
-        sender: a.sender,
-    });
+    poster.post(BzMsg::NotReceived { name: a.name, sender: a.sender });
 }
 
 #[cfg(test)]
@@ -828,17 +804,9 @@ pub(super) mod tests {
         reprisebus::testbus::serve(&obexd, MANAGER_PATH, manager).await;
         let root = root_for(name);
         std::fs::create_dir_all(&root).unwrap();
-        let session = FakeSession {
-            destination: from,
-            root: root.to_string_lossy().into_owned(),
-        };
+        let session = FakeSession { destination: from, root: root.to_string_lossy().into_owned() };
         reprisebus::testbus::serve(&obexd, SESSION, session).await;
-        let transfer = FakeTransfer {
-            name: name.into(),
-            status: "queued".into(),
-            got: 0,
-            agent,
-        };
+        let transfer = FakeTransfer { name: name.into(), status: "queued".into(), got: 0, agent };
         reprisebus::testbus::serve(&obexd, TRANSFER, transfer).await;
         obexd.request_name(NAME).await.unwrap();
         (bluez, obexd, registered)
@@ -912,9 +880,7 @@ pub(super) mod tests {
         let (out, posted, registered) = zbus::block_on(async {
             let (_bluez, obexd, registered) = fakes(&bus.1, name, from).await;
             let conn = connect(&bus.1).await;
-            let obex = serve(conn.clone(), conn.clone(), poster)
-                .await
-                .expect("served");
+            let obex = serve(conn.clone(), conn.clone(), poster).await.expect("served");
             obex.receive(true).await.unwrap();
             let out = body(&bus.1, &obexd, &conn, &obex).await;
             (out, posted, registered)
@@ -933,12 +899,7 @@ pub(super) mod tests {
         }
         let iface = server.interface::<_, FakeTransfer>(TRANSFER).await.unwrap();
         iface.get_mut().await.status = "complete".into();
-        iface
-            .get()
-            .await
-            .status_changed(iface.signal_emitter())
-            .await
-            .unwrap();
+        iface.get().await.status_changed(iface.signal_emitter()).await.unwrap();
     }
 
     #[test]
@@ -953,10 +914,7 @@ pub(super) mod tests {
             return;
         };
         assert_eq!(registered.try_recv().as_deref(), Ok(PATH));
-        assert_eq!(
-            reply, ".reprise-session0-transfer0",
-            "a bare name: obexd's root folder"
-        );
+        assert_eq!(reply, ".reprise-session0-transfer0", "a bare name: obexd's root folder");
         assert!(matches!(
             next(&posted, LONG, |m| matches!(m, BzMsg::Obex(_))),
             Some(BzMsg::Obex(true))
@@ -966,14 +924,9 @@ pub(super) mod tests {
             matches!(&offer, Some(BzMsg::Offer(o)) if o.sender == "Pixel (AA:BB:CC:DD:EE:01)" && o.size == Some(1234)),
             "{offer:?}"
         );
-        let want = crate::receive::downloads()
-            .unwrap()
-            .join("holiday photo.jpg");
+        let want = crate::receive::downloads().unwrap().join("holiday photo.jpg");
         let done = next(&posted, LONG, |m| matches!(m, BzMsg::Received { .. }));
-        assert!(
-            matches!(&done, Some(BzMsg::Received { path, .. }) if *path == want),
-            "{done:?}"
-        );
+        assert!(matches!(&done, Some(BzMsg::Received { path, .. }) if *path == want), "{done:?}");
         assert_eq!(std::fs::read_to_string(&want).unwrap(), "picture");
         assert!(!root_for(name).join(&reply).exists(), "moved, not copied");
     }
@@ -990,10 +943,7 @@ pub(super) mod tests {
             return;
         };
         let done = next(&posted, LONG, |m| matches!(m, BzMsg::NotReceived { .. }));
-        assert!(
-            matches!(&done, Some(BzMsg::NotReceived { name: n, .. }) if n == name),
-            "{done:?}"
-        );
+        assert!(matches!(&done, Some(BzMsg::NotReceived { name: n, .. }) if n == name), "{done:?}");
         assert!(!root_for(name).join(&reply).exists());
         assert!(!crate::receive::downloads().unwrap().join(name).exists());
     }
@@ -1145,18 +1095,13 @@ pub(super) mod tests {
 
     #[test]
     fn only_obexd_may_ask_and_only_while_receiving() {
-        let got = with_agent(
-            "other.txt",
-            PAIRED,
-            true,
-            async |address, obexd, conn, obex| {
-                let other = connect(address).await;
-                let stranger = push(&other, conn).await;
-                obex.receive(false).await.unwrap();
-                let off = push(obexd, conn).await;
-                (stranger, off)
-            },
-        );
+        let got = with_agent("other.txt", PAIRED, true, async |address, obexd, conn, obex| {
+            let other = connect(address).await;
+            let stranger = push(&other, conn).await;
+            obex.receive(false).await.unwrap();
+            let off = push(obexd, conn).await;
+            (stranger, off)
+        });
         let Some(((stranger, off), posted, _, _bus)) = got else {
             return;
         };
@@ -1184,10 +1129,7 @@ pub(super) mod tests {
         let Some(BzMsg::Offer(mut offer)) = offer else {
             panic!("{offer:?}");
         };
-        let off = Cmd::Receive {
-            on: false,
-            asked: true,
-        };
+        let off = Cmd::Receive { on: false, asked: true };
         zbus::block_on(obex.command(off, &poster));
         assert!(next(&rx, LONG, |m| matches!(m, BzMsg::OfferGone(_))).is_some());
         offer.answer(true);
@@ -1203,9 +1145,7 @@ pub(super) mod tests {
         let (first, second, obex, _conns) = zbus::block_on(async {
             let (bluez, obexd, first) = fakes(&bus.1, "idle.txt", PAIRED).await;
             let conn = connect(&bus.1).await;
-            let obex = serve(conn.clone(), conn.clone(), poster)
-                .await
-                .expect("served");
+            let obex = serve(conn.clone(), conn.clone(), poster).await.expect("served");
             // Unticked with a file under way, which kept the agent.
             *lock(&obex.shared.registered) = obexd.unique_name().map(|n| n.to_string());
             obexd.release_name(NAME).await.unwrap();
@@ -1215,14 +1155,8 @@ pub(super) mod tests {
             again.request_name(NAME).await.unwrap();
             (first, second, obex, (bluez, obexd, again))
         });
-        assert!(
-            first.recv_timeout(SHORT).is_err(),
-            "not registered at start"
-        );
-        assert!(
-            second.recv_timeout(SHORT).is_err(),
-            "not registered on restart"
-        );
+        assert!(first.recv_timeout(SHORT).is_err(), "not registered at start");
+        assert!(second.recv_timeout(SHORT).is_err(), "not registered on restart");
         zbus::block_on(obex.receive(true)).unwrap();
         assert_eq!(second.recv_timeout(LONG).as_deref(), Ok(PATH));
     }
@@ -1250,9 +1184,7 @@ pub(super) mod tests {
             };
             reprisebus::testbus::serve(&obexd, SECOND, second).await;
             let conn = connect(&bus.1).await;
-            let obex = serve(conn.clone(), conn.clone(), poster)
-                .await
-                .expect("served");
+            let obex = serve(conn.clone(), conn.clone(), poster).await.expect("served");
             obex.receive(true).await.unwrap();
             (obexd, conn, (bluez, obex))
         });
@@ -1277,10 +1209,7 @@ pub(super) mod tests {
         assert!(rejected(first.join().unwrap()));
         assert!(gone(TRANSFER), "the first prompt closes");
         zbus::block_on(obexd_cancels(&obexd, &conn));
-        assert!(
-            gone(SECOND),
-            "obexd's next Cancel is about the second offer"
-        );
+        assert!(gone(SECOND), "obexd's next Cancel is about the second offer");
         drop(second_offer);
         assert!(rejected(second.join().unwrap()));
     }
@@ -1311,11 +1240,7 @@ pub(super) mod tests {
             let conn = connect(&bus.1).await;
             let (_bluez, obexd, _) = fakes(&bus.1, "left over.txt", PAIRED).await;
             sweep(&conn, &root, &poster).await;
-            assert_eq!(
-                listed(),
-                [live.as_str(), "photo.jpg"],
-                "the transfer obexd lists stays"
-            );
+            assert_eq!(listed(), [live.as_str(), "photo.jpg"], "the transfer obexd lists stays");
             assert!(left(), "the other is told");
             obexd.release_name(NAME).await.unwrap();
             sweep(&conn, &root, &poster).await;

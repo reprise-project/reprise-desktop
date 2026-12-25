@@ -93,10 +93,7 @@ pub struct Group {
 
 impl Group {
     pub fn get(&self, name: &str) -> Option<&[Value]> {
-        self.attrs
-            .iter()
-            .find(|a| a.name == name)
-            .map(|a| a.values.as_slice())
+        self.attrs.iter().find(|a| a.name == name).map(|a| a.values.as_slice())
     }
 
     pub fn str(&self, name: &str) -> Option<&str> {
@@ -158,16 +155,10 @@ impl Request {
 
     /// Opens the group tagged `tag` after the others when it is not there yet.
     pub fn add(mut self, tag: u8, name: &str, values: Vec<Value>) -> Request {
-        let attr = Attr {
-            name: name.into(),
-            values,
-        };
+        let attr = Attr { name: name.into(), values };
         match self.groups.iter_mut().find(|g| g.tag == tag) {
             Some(g) => g.attrs.push(attr),
-            None => self.groups.push(Group {
-                tag,
-                attrs: vec![attr],
-            }),
+            None => self.groups.push(Group { tag, attrs: vec![attr] }),
         }
         self
     }
@@ -357,11 +348,7 @@ fn decode_value(tag: u8, body: &[u8], r: &mut Reader) -> Result<Value, ParseErro
         DATE => Value::Date(body.to_vec()),
         TEXT_LANG | NAME_LANG => {
             // language length, language, text length, text
-            let mut inner = Reader {
-                b: body,
-                at: 0,
-                depth: 0,
-            };
+            let mut inner = Reader { b: body, at: 0, depth: 0 };
             inner.chunk()?;
             let t = if tag == TEXT_LANG { TEXT } else { NAME };
             Value::Str(t, utf8(inner.chunk()?))
@@ -387,10 +374,7 @@ fn decode_members(r: &mut Reader) -> Result<Vec<Attr>, ParseError> {
         let body = r.chunk()?;
         match tag {
             END_COLLECTION => return Ok(members),
-            MEMBER => members.push(Attr {
-                name: utf8(body),
-                values: Vec::new(),
-            }),
+            MEMBER => members.push(Attr { name: utf8(body), values: Vec::new() }),
             _ => {
                 let v = decode_value(tag, body, r)?;
                 match members.last_mut() {
@@ -412,17 +396,12 @@ pub fn parse(b: &[u8]) -> Result<Response, ParseError> {
         let tag = r.u8()?;
         match tag {
             END => break,
-            0x00..=0x0f => groups.push(Group {
-                tag,
-                attrs: Vec::new(),
-            }),
+            0x00..=0x0f => groups.push(Group { tag, attrs: Vec::new() }),
             _ => {
                 let name = utf8(r.chunk()?);
                 let body = r.chunk()?;
                 let v = decode_value(tag, body, &mut r)?;
-                let g = groups
-                    .last_mut()
-                    .ok_or(ParseError("attribute before any group"))?;
+                let g = groups.last_mut().ok_or(ParseError("attribute before any group"))?;
                 if name.is_empty() {
                     // An additional value of the attribute before it.
                     match g.attrs.last_mut() {
@@ -430,10 +409,7 @@ pub fn parse(b: &[u8]) -> Result<Response, ParseError> {
                         None => return Err(ParseError("additional value with no attribute")),
                     }
                 } else {
-                    g.attrs.push(Attr {
-                        name,
-                        values: vec![v],
-                    });
+                    g.attrs.push(Attr { name, values: vec![v] });
                 }
             }
         }
@@ -479,10 +455,7 @@ mod tests {
         let r = round_trip(&req);
         assert_eq!(r.status, 0x000B);
         let op = r.first(OPERATION).unwrap();
-        assert_eq!(
-            op.strs("requested-attributes"),
-            ["printer-name", "printer-state"]
-        );
+        assert_eq!(op.strs("requested-attributes"), ["printer-name", "printer-state"]);
         let p = r.first(PRINTER).unwrap();
         assert_eq!(p.bool("printer-is-shared"), Some(true));
         assert_eq!(p.int("printer-state"), Some(3));
@@ -498,17 +471,11 @@ mod tests {
         for name in ["one", "two"] {
             req.groups.push(Group {
                 tag: PRINTER,
-                attrs: vec![Attr {
-                    name: "printer-name".into(),
-                    values: vec![Value::name(name)],
-                }],
+                attrs: vec![Attr { name: "printer-name".into(), values: vec![Value::name(name)] }],
             });
         }
         let r = round_trip(&req);
-        let names: Vec<String> = r
-            .groups(PRINTER)
-            .map(|g| g.string("printer-name"))
-            .collect();
+        let names: Vec<String> = r.groups(PRINTER).map(|g| g.string("printer-name")).collect();
         assert_eq!(names, ["one", "two"]);
     }
 
@@ -518,20 +485,11 @@ mod tests {
             Attr {
                 name: "media-size".into(),
                 values: vec![Value::Collection(vec![
-                    Attr {
-                        name: "x-dimension".into(),
-                        values: vec![Value::Int(21000)],
-                    },
-                    Attr {
-                        name: "y-dimension".into(),
-                        values: vec![Value::Int(29700)],
-                    },
+                    Attr { name: "x-dimension".into(), values: vec![Value::Int(21000)] },
+                    Attr { name: "y-dimension".into(), values: vec![Value::Int(29700)] },
                 ])],
             },
-            Attr {
-                name: "media-source".into(),
-                values: vec![Value::keyword("main")],
-            },
+            Attr { name: "media-source".into(), values: vec![Value::keyword("main")] },
         ]);
         let req = Request::new(0)
             .printer_attr("media-col-default", col.clone())

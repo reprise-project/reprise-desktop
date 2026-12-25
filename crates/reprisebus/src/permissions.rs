@@ -57,9 +57,7 @@ pub struct Entry {
 /// Every entry of `table`; empty when the store has never written it. One deleted between the
 /// listing and its lookup is left out.
 pub async fn entries(conn: &zbus::Connection, table: &str) -> zbus::Result<Vec<Entry>> {
-    let listed = conn
-        .call_method(Some(NAME), PATH, Some(INTERFACE), "List", &(table,))
-        .await;
+    let listed = conn.call_method(Some(NAME), PATH, Some(INTERFACE), "List", &(table,)).await;
     let ids: Vec<String> = match listed {
         Err(e) if crate::error::name(&e).is_some_and(|n| n == NOT_FOUND) => {
             return Ok(Vec::new());
@@ -68,9 +66,8 @@ pub async fn entries(conn: &zbus::Connection, table: &str) -> zbus::Result<Vec<E
     };
     let mut out = Vec::with_capacity(ids.len());
     for id in ids {
-        let found = conn
-            .call_method(Some(NAME), PATH, Some(INTERFACE), "Lookup", &(table, &id))
-            .await;
+        let found =
+            conn.call_method(Some(NAME), PATH, Some(INTERFACE), "Lookup", &(table, &id)).await;
         let found = match found {
             Err(e) if crate::error::name(&e).is_some_and(|n| n == NOT_FOUND) => continue,
             r => r?,
@@ -174,17 +171,10 @@ mod tests {
             Variant::Variant(Box::new(token))
         };
         let desk = "org.example.Desk";
-        assert!(answers_prompts(&data(&format!(
-            "{desk}:remote-desktop:515"
-        ))));
+        assert!(answers_prompts(&data(&format!("{desk}:remote-desktop:515"))));
         let screen = format!("{desk}:remote-desktop:771;output:DP-1");
         assert!(answers_prompts(&data(&screen)));
-        for grant in [
-            "remote-desktop:259",
-            "remote-desktop:3;512",
-            "remote-desktop:x",
-            "512",
-        ] {
+        for grant in ["remote-desktop:259", "remote-desktop:3;512", "remote-desktop:x", "512"] {
             let grant = format!("{desk}:{grant}");
             assert!(!answers_prompts(&data(&grant)), "{grant}");
         }

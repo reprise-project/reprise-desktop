@@ -113,10 +113,7 @@ impl Sessions {
 
     pub fn route(&self, user: &str) -> Route {
         match self.by_user(user) {
-            Some(e) => Route::Resume {
-                id: e.id.clone(),
-                vt: e.vt,
-            },
+            Some(e) => Route::Resume { id: e.id.clone(), vt: e.vt },
             None => Route::Start,
         }
     }
@@ -149,13 +146,7 @@ mod tests {
     #[test]
     fn route_resumes_a_users_session_and_starts_otherwise() {
         let mut s = table();
-        assert_eq!(
-            s.route("anna"),
-            Route::Resume {
-                id: "3".into(),
-                vt: 7
-            }
-        );
+        assert_eq!(s.route("anna"), Route::Resume { id: "3".into(), vt: 7 });
         assert_eq!(s.route("carl"), Route::Start);
         assert_eq!(s.remove("3").map(|e| e.user), Some("anna".into()));
         assert_eq!(s.route("anna"), Route::Start);
@@ -182,10 +173,9 @@ mod tests {
         let notes = table().notes(|uid| uid == 1008, |_| true);
         assert_eq!(
             notes,
-            HashMap::from([
-                ("anna".to_string(), Note::Locked),
-                ("bert".to_string(), Note::Remote),
-            ])
+            HashMap::from(
+                [("anna".to_string(), Note::Locked), ("bert".to_string(), Note::Remote),]
+            )
         );
     }
 
@@ -194,24 +184,12 @@ mod tests {
         let mut s = table();
         s.insert(entry("9", "anna", 9));
         assert_eq!(s.by_user("anna").map(|e| e.id.as_str()), Some("9"));
-        assert!(
-            s.by_id("3").is_none(),
-            "the same user replaces the old entry"
-        );
-        s.insert(SessionEntry {
-            uid: 1009,
-            ..entry("11", "Anna", 11)
-        });
+        assert!(s.by_id("3").is_none(), "the same user replaces the old entry");
+        s.insert(SessionEntry { uid: 1009, ..entry("11", "Anna", 11) });
         assert_eq!(s.by_uid(1009).map(|e| e.id.as_str()), Some("11"));
-        assert!(
-            s.by_id("9").is_none(),
-            "the same uid replaces the old entry"
-        );
+        assert!(s.by_id("9").is_none(), "the same uid replaces the old entry");
         s.insert(entry("5", "dora", 12));
-        assert!(
-            s.by_user("bert").is_none(),
-            "the same id replaces the old entry"
-        );
+        assert!(s.by_user("bert").is_none(), "the same id replaces the old entry");
         assert_eq!(s.taken_vts(), BTreeSet::from([11, 12]));
     }
 

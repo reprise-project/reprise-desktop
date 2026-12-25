@@ -146,10 +146,7 @@ impl State {
 
     fn screenshot(&mut self, window: bool) {
         let area = if window {
-            let Some(r) = self
-                .shot_window()
-                .and_then(|w| self.win(w))
-                .map(|w| w.frame_rect())
+            let Some(r) = self.shot_window().and_then(|w| self.win(w)).map(|w| w.frame_rect())
             else {
                 return;
             };
@@ -178,8 +175,7 @@ impl State {
             return Some(f);
         }
         self.focus_order.iter().rev().copied().find(|&w| {
-            self.win(w)
-                .is_some_and(|x| x.mapped && !x.hidden() && !x.override_redirect)
+            self.win(w).is_some_and(|x| x.mapped && !x.hidden() && !x.override_redirect)
                 && self.on_current_desktop(w)
         })
     }
@@ -206,10 +202,7 @@ impl State {
         let mut shots = Vec::new();
         for (o, still) in outputs.iter().zip(stills) {
             let Some(still) = still else {
-                log::warn!(
-                    "screenshot: could not take a still of {}; nothing saved",
-                    o.name()
-                );
+                log::warn!("screenshot: could not take a still of {}; nothing saved", o.name());
                 return;
             };
             shots.push(Shot {
@@ -228,10 +221,7 @@ impl State {
     fn screenshot_content(&mut self) {
         let Some((content, client)) = self.shot_window().and_then(|w| self.win(w)).map(|w| {
             let (x, y) = w.client_origin();
-            (
-                w.content,
-                Rect::new(x, y, w.geom.client.width, w.geom.client.height),
-            )
+            (w.content, Rect::new(x, y, w.geom.client.width, w.geom.client.height))
         }) else {
             return;
         };
@@ -270,18 +260,8 @@ impl State {
         let Some((frame, scale, output)) = self.alone_place(frame) else {
             return self.not_taken(&tr!("screenshot-window-off-screen"));
         };
-        let State {
-            backend,
-            scene,
-            glass,
-            config,
-            shots,
-            ..
-        } = self;
-        let Some(renderer) = shots
-            .renderer()
-            .or(backend.as_mut().map(|b| &mut b.renderer))
-        else {
+        let State { backend, scene, glass, config, shots, .. } = self;
+        let Some(renderer) = shots.renderer().or(backend.as_mut().map(|b| &mut b.renderer)) else {
             return;
         };
         no_glass(glass, &output, &config.glass);
@@ -437,16 +417,8 @@ fn draw_alone(
 
 /// Glass would blur the transparency the next picture is drawn over.
 fn no_glass(ctx: &crate::glass::GlassCtx, output: &Output, settings: &reprisekit::glass::Settings) {
-    let settings = reprisekit::glass::Settings {
-        transparency: false,
-        ..*settings
-    };
-    ctx.begin(
-        output,
-        settings,
-        reprisefx::Quality::default(),
-        crate::glass::Hold::No,
-    );
+    let settings = reprisekit::glass::Settings { transparency: false, ..*settings };
+    ctx.begin(output, settings, reprisefx::Quality::default(), crate::glass::Hold::No);
 }
 
 /// Lays `over` (layout coordinates, as `area`, which `still` shows) over `under`; clear pixels stay
@@ -529,10 +501,7 @@ pub fn when_saved(state: &mut State, wait: Duration, then: Box<dyn FnOnce(&mut S
     if saves.count() == 0 {
         return then(state);
     }
-    log::info!(
-        "screenshot: waiting for {} file(s) to be saved",
-        saves.count()
-    );
+    log::info!("screenshot: waiting for {} file(s) to be saved", saves.count());
     crate::notifyview::notice(
         state,
         crate::notifyview::Own::Saving,
@@ -548,10 +517,7 @@ pub fn when_saved(state: &mut State, wait: Duration, then: Box<dyn FnOnce(&mut S
                 return TimeoutAction::ToDuration(SAVED_POLL);
             }
             if saves.count() > 0 {
-                log::warn!(
-                    "screenshot: {} file(s) not saved in {wait:?}",
-                    saves.count()
-                );
+                log::warn!("screenshot: {} file(s) not saved in {wait:?}", saves.count());
             }
             if let Some(then) = fire.take() {
                 then(state);
@@ -612,11 +578,7 @@ fn saved_notice(
                     String::new(),
                     OwnAction::Open(path.clone()),
                 ),
-                (
-                    "edit".to_string(),
-                    tr!("screenshot-action-edit"),
-                    OwnAction::Run(edit),
-                ),
+                ("edit".to_string(), tr!("screenshot-action-edit"), OwnAction::Run(edit)),
                 (
                     "folder".to_string(),
                     tr!("screenshot-action-folder"),
@@ -650,11 +612,7 @@ fn write_file(bytes: &[u8], secs: i64, ext: &str) -> Result<PathBuf, String> {
     use std::io::Write;
     let dir = reprisefs::places::screenshots_dir().ok_or_else(|| tr!("screenshot-no-home"))?;
     std::fs::create_dir_all(&dir).map_err(|e| {
-        tr!(
-            "screenshot-cannot-make",
-            path = dir.display().to_string(),
-            error = e.to_string()
-        )
+        tr!("screenshot-cannot-make", path = dir.display().to_string(), error = e.to_string())
     })?;
     let name = file_name(&reprisefs::locale::localtime(secs), ext);
     write_into(&dir.join(name), |f| f.write_all(bytes))
@@ -689,11 +647,7 @@ fn stale_temps(dir: &std::path::Path, old: std::time::SystemTime) -> Vec<PathBuf
             let name = name.to_string_lossy();
             name.starts_with(".Screenshot ") && name.ends_with(".tmp")
         })
-        .filter(|e| {
-            e.metadata()
-                .and_then(|m| m.modified())
-                .is_ok_and(|t| t < old)
-        })
+        .filter(|e| e.metadata().and_then(|m| m.modified()).is_ok_and(|t| t < old))
         .map(|e| e.path())
         .collect()
 }
@@ -744,11 +698,7 @@ mod tests {
     use super::*;
 
     fn shot(layout: Rect, scale: f32, w: u32, h: u32, px: &[u32]) -> Shot {
-        Shot {
-            layout,
-            scale,
-            still: Canvas::from_pixels(w, h, px.to_vec()),
-        }
+        Shot { layout, scale, still: Canvas::from_pixels(w, h, px.to_vec()) }
     }
 
     #[test]
@@ -776,32 +726,18 @@ mod tests {
         let c = compose(Rect::new(0, 0, 2, 1), &[hi, lo]);
         assert_eq!((c.width, c.height), (4, 2));
         let k = 0xff00_0000;
-        assert_eq!(
-            c.pixels,
-            [k | 1, k | 2, k | 5, k | 5, k | 3, k | 4, k | 5, k | 5]
-        );
+        assert_eq!(c.pixels, [k | 1, k | 2, k | 5, k | 5, k | 3, k | 4, k | 5, k | 5]);
     }
 
     #[test]
     fn compose_takes_a_1_5_output_at_its_own_pixels_beside_a_scale_1_one() {
         // 2x2 logical at 1.5 is a 3x3 still.
-        let hi = shot(
-            Rect::new(0, 0, 2, 2),
-            1.5,
-            3,
-            3,
-            &[1, 2, 3, 4, 5, 6, 7, 8, 9],
-        );
+        let hi = shot(Rect::new(0, 0, 2, 2), 1.5, 3, 3, &[1, 2, 3, 4, 5, 6, 7, 8, 9]);
         let lo = shot(Rect::new(2, 0, 2, 2), 1.0, 2, 2, &[10, 11, 12, 13]);
         let c = compose(Rect::new(0, 0, 4, 2), &[hi, lo]);
         assert_eq!((c.width, c.height), (6, 3));
         let rgb: Vec<u32> = c.pixels.iter().map(|p| p & 0xff_ffff).collect();
-        assert_eq!(
-            rgb,
-            [
-                1, 2, 3, 10, 11, 11, 4, 5, 6, 12, 13, 13, 7, 8, 9, 12, 13, 13
-            ]
-        );
+        assert_eq!(rgb, [1, 2, 3, 10, 11, 11, 4, 5, 6, 12, 13, 13, 7, 8, 9, 12, 13, 13]);
     }
 
     fn tm() -> libc::tm {
@@ -818,10 +754,7 @@ mod tests {
 
     #[test]
     fn the_file_is_named_for_the_local_date_and_time() {
-        assert_eq!(
-            file_name(&tm(), "png"),
-            "Screenshot 2026-09-05 07-03-09.png"
-        );
+        assert_eq!(file_name(&tm(), "png"), "Screenshot 2026-09-05 07-03-09.png");
     }
 
     fn names_in(dir: &std::path::Path) -> Vec<String> {
@@ -994,11 +927,7 @@ mod tests {
         assert!(h.state.shots.waiting.is_some(), "the third waits again");
         assert_eq!(h.state.shots.taken, [], "nothing is taken before the delay");
         h.until("the delay ends", |s| s.shots.waiting.is_none());
-        assert_eq!(
-            h.state.shots.taken,
-            [Take::Content],
-            "only the third is taken"
-        );
+        assert_eq!(h.state.shots.taken, [Take::Content], "only the third is taken");
     }
 
     #[test]
@@ -1009,10 +938,7 @@ mod tests {
         crate::lockview::lock(&mut h.state);
         assert!(h.state.shots.waiting.is_none(), "the lock cancels it");
         h.state.shoot(Take::Screen);
-        assert!(
-            h.state.shots.waiting.is_some(),
-            "a shot armed under the lock waits"
-        );
+        assert!(h.state.shots.waiting.is_some(), "a shot armed under the lock waits");
         h.until("the delay ends", |s| s.shots.waiting.is_none());
         assert_eq!(h.state.shots.taken, [], "nothing is taken under the lock");
     }
@@ -1067,20 +993,10 @@ mod tests {
         h.roundtrip(&mut c);
         let still =
             draw_alone(&mut renderer, &h.state.scene, tree.into(), &shadow, f, 1.0).expect("drawn");
-        assert_eq!(
-            (still.width, still.height),
-            (f.width as u32, f.height as u32)
-        );
+        assert_eq!((still.width, still.height), (f.width as u32, f.height as u32));
         assert_eq!(still.get(client.0 - f.x + 10, client.1 - f.y + 10), LOW);
-        assert!(
-            !still.pixels.contains(&TOP),
-            "nothing of the window over it"
-        );
-        assert_ne!(
-            still.get(f.width / 2, (client.1 - f.y) / 2),
-            0,
-            "the title bar"
-        );
+        assert!(!still.pixels.contains(&TOP), "nothing of the window over it");
+        assert_ne!(still.get(f.width / 2, (client.1 - f.y) / 2), 0, "the title bar");
     }
 
     #[test]
@@ -1102,10 +1018,7 @@ mod tests {
         let mut still =
             draw_alone(&mut renderer, &h.state.scene, tree.into(), &shadow, f, 1.0).expect("drawn");
         let caption = (f.width / 2, 4);
-        assert!(
-            still.get(caption.0, caption.1) >> 24 < 0xFF,
-            "the glass has nothing behind it"
-        );
+        assert!(still.get(caption.0, caption.1) >> 24 < 0xFF, "the glass has nothing behind it");
         let (over, under) = h.state.solid_under(t.id).expect("a glass frame");
         assert_eq!(over, f);
         lay_over(&mut still, f, 1.0, over, under);
@@ -1139,10 +1052,7 @@ mod tests {
         assert!(h.state.window_locked(t.id), "its centre is on eDP-1");
         h.state.take(Take::Picked(t.id));
         let still = h.state.shots.pictures.last().expect("taken");
-        assert_eq!(
-            (still.width, still.height),
-            (f.width as u32, f.height as u32)
-        );
+        assert_eq!((still.width, still.height), (f.width as u32, f.height as u32));
         assert_eq!(pictured(&h, 20, f.height / 2), FILL, "whole");
         h.state.move_to(t.id, 100, 100);
         h.dispatch();
@@ -1150,10 +1060,7 @@ mod tests {
         assert_eq!(h.state.shots.pictures.len(), 1, "off the remote screen");
         assert_eq!(
             crate::notifyview::last_own_text(&h.state),
-            Some((
-                "Screenshot not taken".into(),
-                "The window is no longer on the screen.".into()
-            ))
+            Some(("Screenshot not taken".into(), "The window is no longer on the screen.".into()))
         );
     }
 
@@ -1226,10 +1133,7 @@ mod tests {
     fn prtsc_over_an_open_start_menu_shoots_and_leaves_it_open() {
         const SHIFT: u32 = 42;
         const SYSRQ: u32 = 99;
-        for style in [
-            crate::config::StartMenuStyle::Classic,
-            crate::config::StartMenuStyle::Blue,
-        ] {
+        for style in [crate::config::StartMenuStyle::Classic, crate::config::StartMenuStyle::Blue] {
             let mut h = crate::harness::Harness::new();
             h.state.config.startmenu_style = style;
             h.output("TEST-1", 1024, 768);
@@ -1245,10 +1149,7 @@ mod tests {
             h.key(SYSRQ, true);
             h.key(SYSRQ, false);
             h.key(SHIFT, false);
-            assert!(
-                h.state.panels.region.is_some(),
-                "{style:?} the overlay opens"
-            );
+            assert!(h.state.panels.region.is_some(), "{style:?} the overlay opens");
             assert!(open(&h.state), "{style:?} Start stays open under it");
         }
     }

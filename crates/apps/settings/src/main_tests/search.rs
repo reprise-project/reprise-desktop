@@ -6,12 +6,7 @@ fn a_query_filters_the_list_and_enter_focuses_the_control_it_found() {
     find(&mut a, &mut ctx, "debug overlay");
     let adv = Page::Advanced.index();
     assert_eq!(a.search_hits[adv], Some(Hit::Control(pages::DEBUG_OVERLAY)));
-    assert!(
-        a.search_hits
-            .iter()
-            .enumerate()
-            .all(|(i, h)| i == adv || h.is_none())
-    );
+    assert!(a.search_hits.iter().enumerate().all(|(i, h)| i == adv || h.is_none()));
     let list = a.sheet.list_mut().unwrap();
     assert!(list.shows(pagelist::Pick::Page(adv)));
     assert!(!list.shows(pagelist::Pick::Page(Page::Appearance.index())));
@@ -26,10 +21,7 @@ fn enter_on_a_found_control_takes_the_keyboard_from_the_permission_list() {
     let (mut a, mut ctx) = (app("search-from-list"), test_ctx());
     a.open_page(Page::Privacy, None);
     a.permissions_due = false;
-    pages::fill_permissions(
-        &mut a.permissions,
-        &[("Maps".into(), "Location".into(), true)],
-    );
+    pages::fill_permissions(&mut a.permissions, &[("Maps".into(), "Location".into(), true)]);
     press_side_row(&mut a, &mut ctx, 0, 1000);
     assert!(a.permissions_focus);
     find(&mut a, &mut ctx, "history");
@@ -151,9 +143,7 @@ fn enter_on_a_found_shortcut_picks_its_row_in_the_shortcut_list() {
             ("Super+F8", "volume-up"),
             ("Super+F10", "mute"),
         ] {
-            a.want
-                .shortcuts
-                .push(model::Shortcut::new(keys, action, ""));
+            a.want.shortcuts.push(model::Shortcut::new(keys, action, ""));
         }
         a.fill_shortcuts();
         a
@@ -171,11 +161,9 @@ fn enter_on_a_found_shortcut_picks_its_row_in_the_shortcut_list() {
     assert_eq!(holders(&a), SIDE_LIST);
     assert_eq!(picked(&a).as_deref(), Some("Volume up"));
 
-    for (q, row) in [
-        ("brightness down", "Brightness down"),
-        ("volume up", "Volume up"),
-        ("mute", "Mute"),
-    ] {
+    for (q, row) in
+        [("brightness down", "Brightness down"), ("volume up", "Volume up"), ("mute", "Mute")]
+    {
         let (mut a, mut ctx) = (bound("search-shortcut-action"), test_ctx());
         find(&mut a, &mut ctx, q);
         plain_key(&mut a, &ctx, keysym::RETURN);
@@ -195,19 +183,11 @@ fn a_page_handed_over_clears_a_query_that_hides_it() {
     let mut a = app("handoff-hidden");
     let query = |a: &mut SettingsApp, q: &str| {
         a.sheet.row.search.clear();
-        a.sheet
-            .row
-            .search
-            .key(reprisekit::textedit::EditKey::Insert(q.into()));
+        a.sheet.row.search.key(reprisekit::textedit::EditKey::Insert(q.into()));
         a.sheet_event(propsheet::Event::Search);
     };
     query(&mut a, "wifi");
-    assert!(
-        !a.sheet
-            .list_mut()
-            .unwrap()
-            .shows(pagelist::Pick::Page(Page::Mouse.index()))
-    );
+    assert!(!a.sheet.list_mut().unwrap().shows(pagelist::Pick::Page(Page::Mouse.index())));
     assert!(a.request(&page_request("mouse-and-touchpad")));
     assert_eq!(registry::open(&a.sheet), Page::Mouse);
     assert_eq!(a.sheet.row.search.text(), "");
@@ -216,11 +196,7 @@ fn a_page_handed_over_clears_a_query_that_hides_it() {
 
     query(&mut a, "mouse");
     assert!(a.request(&page_request("pointer-and-alerts")));
-    assert_eq!(
-        a.sheet.row.search.text(),
-        "mouse",
-        "a query showing the page stays"
-    );
+    assert_eq!(a.sheet.row.search.text(), "mouse", "a query showing the page stays");
     assert!(a.sheet.list_mut().unwrap().filter().is_some());
 }
 
@@ -246,10 +222,7 @@ fn down_and_tab_from_the_field_open_a_found_page_without_focusing_its_control() 
 fn an_emptied_query_drops_the_hits() {
     let mut a = app("search-clear");
     a.open_page(Page::Backup, None);
-    a.sheet
-        .row
-        .search
-        .key(reprisekit::textedit::EditKey::Insert("backup".into()));
+    a.sheet.row.search.key(reprisekit::textedit::EditKey::Insert("backup".into()));
     a.sheet_event(propsheet::Event::Search);
     assert_eq!(registry::open(&a.sheet), Page::Backup);
     assert!(!a.search_hits.is_empty());
@@ -269,11 +242,7 @@ fn a_query_that_shows_the_same_rows_keeps_the_list_scrolled() {
     a.search("s ");
     assert_eq!(a.sheet.list_mut().unwrap().top, 40);
     a.search("sw");
-    assert_eq!(
-        a.sheet.list_mut().unwrap().top,
-        0,
-        "fewer rows start at the top"
-    );
+    assert_eq!(a.sheet.list_mut().unwrap().top, 0, "fewer rows start at the top");
 }
 
 #[test]
@@ -285,10 +254,7 @@ fn enter_on_a_greyed_found_control_leaves_the_keyboard_on_the_list() {
         .iter()
         .position(|h| *h == Some(Hit::Control("glass_fast_drag")))
         .expect("a page holds the control");
-    assert!(
-        !a.sheet.pages[page].can_focus("glass_fast_drag"),
-        "greyed under Classic"
-    );
+    assert!(!a.sheet.pages[page].can_focus("glass_fast_drag"), "greyed under Classic");
     plain_key(&mut a, &ctx, keysym::RETURN);
     assert_eq!(a.sheet.tabs.open, page);
     assert_eq!(holders(&a), [false, false, true, false]);
@@ -298,11 +264,7 @@ fn enter_on_a_greyed_found_control_leaves_the_keyboard_on_the_list() {
 /// first stop.
 #[test]
 fn tab_passes_over_a_page_list_that_matches_nothing() {
-    let pages = [
-        (Page::Mouse, PAGE),
-        (Page::DefaultPrograms, PAGE),
-        (Page::Startup, SIDE_LIST),
-    ];
+    let pages = [(Page::Mouse, PAGE), (Page::DefaultPrograms, PAGE), (Page::Startup, SIDE_LIST)];
     for (page, first) in pages {
         let (mut a, mut ctx) = (app("search-tab-none"), test_ctx());
         a.open_page(page, None);
@@ -310,10 +272,7 @@ fn tab_passes_over_a_page_list_that_matches_nothing() {
         tab(&mut a, &ctx, false);
         assert_eq!(holders(&a), first, "{page:?}: Tab from the field");
         tab(&mut a, &ctx, true);
-        assert!(
-            a.sheet.search_focused,
-            "{page:?}: Shift+Tab back to the field"
-        );
+        assert!(a.sheet.search_focused, "{page:?}: Shift+Tab back to the field");
     }
 }
 
@@ -323,15 +282,8 @@ fn enter_on_the_remote_logins_box_lands_on_login_manager_where_it_sets_them() {
         let (mut a, mut ctx) = (app("search-managed"), test_ctx());
         let answer = |a: &mut SettingsApp| {
             let (tx, rx) = std::sync::mpsc::channel();
-            let remote = remotehost::Remote {
-                manager: true,
-                ..remotehost::Remote::default()
-            };
-            tx.send(remotehost::Reading {
-                remote,
-                failed: None,
-            })
-            .unwrap();
+            let remote = remotehost::Remote { manager: true, ..remotehost::Remote::default() };
+            tx.send(remotehost::Reading { remote, failed: None }).unwrap();
             a.remote_job = Some(rx);
             assert!(a.remote_done());
         };

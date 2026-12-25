@@ -110,12 +110,7 @@ impl Explorer {
         let same = (sides[0].size == sides[1].size && sides.iter().all(|s| s.held.is_none()))
             .then(|| compare(paths.clone(), stop.clone(), ctx))
             .flatten();
-        let look = Look {
-            paths,
-            same,
-            dims,
-            stop,
-        };
+        let look = Look { paths, same, dims, stop };
         (Some(look), !wanted.is_empty())
     }
 
@@ -131,8 +126,7 @@ impl Explorer {
     }
 
     fn is_image(&self, side: &ReadSide) -> bool {
-        self.mime_of_side(side)
-            .is_some_and(|m| m.starts_with("image/"))
+        self.mime_of_side(side).is_some_and(|m| m.starts_with("image/"))
     }
 
     fn pictured(&self, side: &ReadSide) -> bool {
@@ -224,9 +218,8 @@ impl Explorer {
         if let Some(look) = &r.look {
             look.stop.store(true, Ordering::Relaxed);
         }
-        let files: Vec<_> = (r.asker.later_files().into_iter())
-            .map(|at| (r.pending.files(&at), at))
-            .collect();
+        let files: Vec<_> =
+            (r.asker.later_files().into_iter()).map(|at| (r.pending.files(&at), at)).collect();
         let of = files.len();
         let stop = Arc::new(AtomicBool::new(false));
         let done = Arc::new(AtomicUsize::new(0));
@@ -264,18 +257,9 @@ impl Explorer {
         if let Some(Dialog::Replace(r)) = self.dialogs.up_mut() {
             r.fields.comparing = Some((0, of));
             r.focus = None;
-            r.comparing = Some(Comparing {
-                choice: c,
-                job,
-                done,
-                of,
-                stop,
-            });
+            r.comparing = Some(Comparing { choice: c, job, done, of, stop });
         }
-        Reply {
-            redraw_all: true,
-            ..Reply::none()
-        }
+        Reply { redraw_all: true, ..Reply::none() }
     }
 
     /// A comparison that broke off asks about every file.
@@ -297,10 +281,7 @@ impl Explorer {
             Err(TryRecvError::Empty) => {
                 let now = Some((c.done.load(Ordering::Relaxed), c.of));
                 let moved = std::mem::replace(&mut r.fields.comparing, now) != now;
-                return moved.then(|| Reply {
-                    redraw_all: true,
-                    ..Reply::none()
-                });
+                return moved.then(|| Reply { redraw_all: true, ..Reply::none() });
             }
         };
         let choice = c.choice;
@@ -326,12 +307,10 @@ fn compare([a, b]: [PathBuf; 2], stop: Arc<AtomicBool>, ctx: &Ctx) -> Option<Job
             wake.wake();
         }
     };
-    (std::thread::Builder::new()
-        .name("compare".into())
-        .spawn(read))
-    .map_err(|e| log::warn!("no thread to compare two files: {e}"))
-    .ok()
-    .map(|_| job)
+    (std::thread::Builder::new().name("compare".into()).spawn(read))
+        .map_err(|e| log::warn!("no thread to compare two files: {e}"))
+        .ok()
+        .map(|_| job)
 }
 
 #[cfg(test)]

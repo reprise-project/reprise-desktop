@@ -211,9 +211,7 @@ impl Canvas {
     /// [`Canvas::blit_over_faded`] in greys: a disabled toolbar button's icon.
     pub fn blit_over_greyed(&mut self, x: i32, y: i32, src: &Canvas, num: u32, den: u32) {
         let clip = self.bounds();
-        self.blit_rows(x, y, src, clip, |s, d| {
-            over_px(fade_px(grey_px(s), num, den), d)
-        });
+        self.blit_rows(x, y, src, clip, |s, d| over_px(fade_px(grey_px(s), num, den), d));
     }
 
     /// `mask` is row-major coverage, `w * h` bytes (else a panic), laid from device px (x, y);
@@ -281,11 +279,8 @@ impl Canvas {
         );
         self.mask_pixels(x, y, w, h, mask, clip, |d, cov| {
             let dst = *d;
-            let cov = if dst >> 24 == 0 {
-                u32::from(cov)
-            } else {
-                u32::from(map[usize::from(cov)])
-            };
+            let cov =
+                if dst >> 24 == 0 { u32::from(cov) } else { u32::from(map[usize::from(cov)]) };
             let lerp =
                 |dc: u32, s: u8| -> u32 { ((dc * (255 - cov) + s as u32 * cov) / 255) & 0xFF };
             let r = lerp((dst >> 16) & 0xFF, color.r);
@@ -332,10 +327,7 @@ impl Canvas {
             let d0 = (dst.y as usize + row) * dw + dst.x as usize;
             let p0 = ((oy + row) * w + ox) * 3;
             let drow = &mut self.pixels[d0..d0 + n];
-            for (d, c) in drow
-                .iter_mut()
-                .zip(plane[p0..p0 + n * 3].as_chunks::<3>().0)
-            {
+            for (d, c) in drow.iter_mut().zip(plane[p0..p0 + n * 3].as_chunks::<3>().0) {
                 let (cr, cg, cb) = match lcd {
                     Lcd::Rgb => (c[0], c[1], c[2]),
                     Lcd::Bgr => (c[2], c[1], c[0]),
@@ -371,10 +363,7 @@ impl Canvas {
         src: &[u32],
         clip: Rect,
     ) {
-        assert!(
-            src.len() >= w * h,
-            "blit_pixels_over: {w}x{h} pixels are short"
-        );
+        assert!(src.len() >= w * h, "blit_pixels_over: {w}x{h} pixels are short");
         let dst = Rect::new(x, y, w as i32, h as i32).intersect(&self.device_area(clip));
         if dst.is_empty() {
             return;

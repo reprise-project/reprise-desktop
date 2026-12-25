@@ -150,11 +150,7 @@ fn field_swatch(combo: &Combo) -> Option<Color> {
 }
 
 fn items_row_h(items: &[ListItem], cm: &ControlMetrics) -> i32 {
-    if shell(items) {
-        cm.text.len(SHELL_ROW_H)
-    } else {
-        cm.combo_row
-    }
+    if shell(items) { cm.text.len(SHELL_ROW_H) } else { cm.combo_row }
 }
 
 /// The most rows a list that dropped whole grows to for a row [`Combo::select_or_add`] adds.
@@ -199,11 +195,7 @@ pub struct Combo {
 
 impl Combo {
     pub fn new(items: &[&str], selected: usize, rows: usize) -> Combo {
-        Combo::with_items(
-            items.iter().map(|s| ListItem::new(*s)).collect(),
-            selected,
-            rows,
-        )
+        Combo::with_items(items.iter().map(|s| ListItem::new(*s)).collect(), selected, rows)
     }
 
     pub fn with_items(items: Vec<ListItem>, selected: usize, rows: usize) -> Combo {
@@ -262,9 +254,7 @@ impl Combo {
             None => self.selected = 0,
         }
         self.top = find(self, top).unwrap_or(0);
-        self.top = self
-            .top
-            .min(self.items.len().saturating_sub(self.visible()));
+        self.top = self.top.min(self.items.len().saturating_sub(self.visible()));
         if self.open.is_some() {
             let at = find(self, lit).unwrap_or(self.selected);
             self.open = Some(at);
@@ -326,9 +316,7 @@ impl Combo {
     }
 
     pub fn value(&self) -> &str {
-        self.items
-            .get(self.selected)
-            .map_or("", |i| i.text.as_str())
+        self.items.get(self.selected).map_or("", |i| i.text.as_str())
     }
 
     pub fn text(&self) -> &str {
@@ -480,11 +468,7 @@ impl Combo {
             return false;
         }
         let open = |&i: &usize| !self.items[i].greyed;
-        let i = if end {
-            (0..n).rev().find(open)
-        } else {
-            (0..n).find(open)
-        };
+        let i = if end { (0..n).rev().find(open) } else { (0..n).find(open) };
         let Some(i) = i else {
             return false;
         };
@@ -525,11 +509,7 @@ impl Combo {
     }
 
     fn at(&self) -> RowScroll {
-        RowScroll {
-            top: self.top,
-            visible: self.visible(),
-            total: self.items.len(),
-        }
+        RowScroll { top: self.top, visible: self.visible(), total: self.items.len() }
     }
 }
 
@@ -612,10 +592,7 @@ impl Hosted for Popped<'_> {
         draw_list(
             c,
             text,
-            &Paint {
-                s: 1,
-                ..theme.paint()
-            },
+            &Paint { s: 1, ..theme.paint() },
             &self.combo.items,
             self.combo.open,
             self.combo.top,
@@ -638,12 +615,7 @@ impl Hosted for Popped<'_> {
 
 /// Logical px right and down of the open list.
 pub fn list_shadow(theme: &crate::theme::Theme) -> i32 {
-    match theme
-        .look
-        .style()
-        .and_then(|st| st.drop_list)
-        .and_then(|d| d.shadow)
-    {
+    match theme.look.style().and_then(|st| st.drop_list).and_then(|d| d.shadow) {
         Some(_) => crate::style::DropShadow::N as i32,
         None => 0,
     }
@@ -656,22 +628,12 @@ pub fn layout(combo: &Combo, field: Rect, cm: &ControlMetrics) -> Layout {
 /// Rows `row_h` tall; draw them with [`draw_list_rows`].
 pub fn layout_rows(combo: &Combo, field: Rect, cm: &ControlMetrics, row_h: i32) -> Layout {
     let inner = field.inset(2);
-    let drop = Rect::new(
-        inner.right() - cm.combo_drop,
-        inner.y,
-        cm.combo_drop,
-        inner.height,
-    );
+    let drop = Rect::new(inner.right() - cm.combo_drop, inner.y, cm.combo_drop, inner.height);
     // The place icon, or else the picked row's swatch.
     let icon = match (&combo.icon, field_swatch(combo)) {
         (Some(_), _) => {
             let side = field_icon_px(cm.text, field.height);
-            Some(Rect::new(
-                field.x + FIELD_PAD,
-                inner.y + (inner.height - side) / 2,
-                side,
-                side,
-            ))
+            Some(Rect::new(field.x + FIELD_PAD, inner.y + (inner.height - side) / 2, side, side))
         }
         (None, Some(_)) => Some(Rect::new(
             field.x + FIELD_PAD,
@@ -686,12 +648,8 @@ pub fn layout_rows(combo: &Combo, field: Rect, cm: &ControlMetrics, row_h: i32) 
         (None, true) => field.x + EDIT_TEXT_X,
         (None, false) => inner.x + 2,
     };
-    let highlight = Rect::new(
-        inner.x + 1,
-        inner.y + 1,
-        drop.x - cm.combo_gap - inner.x - 1,
-        inner.height - 2,
-    );
+    let highlight =
+        Rect::new(inner.x + 1, inner.y + 1, drop.x - cm.combo_gap - inner.x - 1, inner.height - 2);
     // The address bar's edit sits 1 px below the centre of the inner box; a plain editable one
     // fills the field's height less its 3 px pad.
     let text = match (icon, combo.edit.is_some()) {
@@ -709,25 +667,9 @@ pub fn layout_rows(combo: &Combo, field: Rect, cm: &ControlMetrics, row_h: i32) 
         ),
     };
     let list = list_rect_rows(combo, field, row_h);
-    let scrollbar = (combo.items.len() > combo.rows).then(|| {
-        Rect::new(
-            list.right() - 1 - cm.scroll,
-            list.y + 1,
-            cm.scroll,
-            list.height - 2,
-        )
-    });
-    Layout {
-        field,
-        drop,
-        icon,
-        highlight,
-        text,
-        list,
-        scrollbar,
-        thumb_min: cm.thumb_min,
-        row_h,
-    }
+    let scrollbar = (combo.items.len() > combo.rows)
+        .then(|| Rect::new(list.right() - 1 - cm.scroll, list.y + 1, cm.scroll, list.height - 2));
+    Layout { field, drop, icon, highlight, text, list, scrollbar, thumb_min: cm.thumb_min, row_h }
 }
 
 /// Widens `lay`'s open list to its widest row's text at `px`, up to `right`; a row still wider is
@@ -796,9 +738,7 @@ pub fn hit(combo: &Combo, lay: &Layout, x: i32, y: i32) -> Option<Hit> {
 }
 
 pub fn top_at(combo: &Combo, lay: &Layout, y: i32, grab: i32) -> usize {
-    lay.scrollbar.map_or(combo.top, |sb| {
-        combo.at().top_at(sb, lay.thumb_min, y, grab)
-    })
+    lay.scrollbar.map_or(combo.top, |sb| combo.at().top_at(sb, lay.thumb_min, y, grab))
 }
 
 impl Hit {
@@ -896,10 +836,7 @@ pub struct ComboLit {
 }
 
 impl ComboLit {
-    pub const IDLE: ComboLit = ComboLit {
-        frame: Interaction::Idle,
-        drop: Interaction::Idle,
-    };
+    pub const IDLE: ComboLit = ComboLit { frame: Interaction::Idle, drop: Interaction::Idle };
 }
 
 /// The closed part; the caller draws the open list last ([`draw_list`]). `focus` puts the picked
@@ -922,34 +859,18 @@ pub fn draw(
     let Paint { cs, s, .. } = *p;
     let field = lay.field.scaled(s);
     let editable = combo.edit.is_some();
-    let fill = if combo.enabled {
-        cs.window
-    } else {
-        cs.button_face
-    };
+    let fill = if combo.enabled { cs.window } else { cs.button_face };
     c.fill_rect(field, fill);
-    let list_button = p
-        .look
-        .style()
-        .is_some_and(|st| st.part(Part::ComboList).is_some());
+    let list_button = p.look.style().is_some_and(|st| st.part(Part::ComboList).is_some());
     let ptr = if list_button && !editable && combo.open.is_some() {
         Interaction::Pressed
     } else {
         lit.frame
     };
-    let look = ComboLook {
-        enabled: combo.enabled,
-        focused: focus && editable,
-        ptr,
-        editable,
-    };
+    let look = ComboLook { enabled: combo.enabled, focused: focus && editable, ptr, editable };
     draw_combo_frame(c, p, field, lay.drop.scaled(s), fill, look);
     if let (Some(color), None, Some(r)) = (field_swatch(combo), &combo.icon, lay.icon) {
-        let ink = if combo.enabled {
-            cs.window_text
-        } else {
-            cs.gray_text
-        };
+        let ink = if combo.enabled { cs.window_text } else { cs.gray_text };
         draw_swatch(c, r.scaled(s), color, ink, s);
     }
     if let (Some(icon), Some(r)) = (&combo.icon, lay.icon) {
@@ -974,17 +895,10 @@ pub fn draw(
     if !combo.enabled {
         // Under a style's edit border the ring of what sits behind the combo covers the text rect's
         // last column, so the greyed value stops short of it.
-        let ringed = p
-            .look
-            .style()
-            .is_some_and(|st| st.part(crate::style::Part::EditBorder).is_some());
+        let ringed =
+            p.look.style().is_some_and(|st| st.part(crate::style::Part::EditBorder).is_some());
         let clip = if ringed {
-            Rect::new(
-                field.x,
-                field.y,
-                lay.drop.x * s - 3 * s - field.x,
-                field.height,
-            )
+            Rect::new(field.x, field.y, lay.drop.x * s - 3 * s - field.x, field.height)
         } else {
             field
         };
@@ -1020,20 +934,13 @@ pub fn draw(
         }
     } else if list_button {
         let ink = combo_list_ink(p, ptr);
-        text.pinned(value.lang)
-            .draw(c, tr, &value.text, false, ink, Align::Left, px);
+        text.pinned(value.lang).draw(c, tr, &value.text, false, ink, Align::Left, px);
         if focus && cue && combo.open.is_none() {
             // Where the highlight would start, or a pixel right of the combo's own place icon.
-            let left = lay
-                .icon
-                .map_or(lay.highlight.scaled(s).x, |r| r.scaled(s).right() + s);
+            let left = lay.icon.map_or(lay.highlight.scaled(s).x, |r| r.scaled(s).right() + s);
             let drop = lay.drop.scaled(s);
-            let ring = Rect::new(
-                left,
-                field.y + 3 * s,
-                drop.x - 2 * s - left,
-                field.height - 6 * s,
-            );
+            let ring =
+                Rect::new(left, field.y + 3 * s, drop.x - 2 * s - left, field.height - 6 * s);
             // Dots where x + y is odd counting from the list's top-left.
             let origin = (-field.x.div_euclid(s), -field.y.div_euclid(s));
             let white = crate::theme::Color::rgb(0xFF, 0xFF, 0xFF);
@@ -1050,8 +957,7 @@ pub fn draw(
             None => lay.highlight.scaled(s),
         };
         c.fill_rect(hl, cs.hilight);
-        text.pinned(value.lang)
-            .draw(c, tr, &value.text, false, cs.hilight_text, Align::Left, px);
+        text.pinned(value.lang).draw(c, tr, &value.text, false, cs.hilight_text, Align::Left, px);
         if cue {
             // The ring alternates the inverted highlight with ink: the second pass, its origin off
             // by one, takes the other parity.
@@ -1059,8 +965,7 @@ pub fn draw(
             draw_focus_ring_screen(c, hl, s, cs.button_text, (1, 0));
         }
     } else {
-        text.pinned(value.lang)
-            .draw(c, tr, &value.text, false, cs.button_text, Align::Left, px);
+        text.pinned(value.lang).draw(c, tr, &value.text, false, cs.button_text, Align::Left, px);
     }
     draw_combo_drop(c, p, lay.drop.scaled(s), combo.enabled, lit.drop, editable);
 }
@@ -1084,10 +989,7 @@ fn fitted<'t>(
     px: u32,
 ) -> crate::text::Cut<'t> {
     if fits(text, s, width, px) {
-        crate::text::Cut {
-            text: s.into(),
-            lang: text.lang_for(s),
-        }
+        crate::text::Cut { text: s.into(), lang: text.lang_for(s) }
     } else {
         text.ellipsize_keeping(s, keep, width, false, px)
     }
@@ -1128,20 +1030,7 @@ pub fn draw_list(
     px: u32,
 ) {
     let row_h = items_row_h(items, &p.look.controls_at_100().grown(p.text));
-    draw_list_rows(
-        c,
-        text,
-        p,
-        items,
-        highlighted,
-        top,
-        rows,
-        list,
-        scrollbar,
-        bar,
-        px,
-        row_h,
-    );
+    draw_list_rows(c, text, p, items, highlighted, top, rows, list, scrollbar, bar, px, row_h);
 }
 
 /// For a list laid out by [`layout_rows`].
@@ -1189,11 +1078,7 @@ pub fn draw_list_rows(
             let line = p.text.len(LINE_H) * s;
             let ty = r.y + (r.height - line) / 2;
             if let Some(color) = items[i].swatch {
-                let ink = if items[i].greyed {
-                    cs.gray_text
-                } else {
-                    cs.window_text
-                };
+                let ink = if items[i].greyed { cs.gray_text } else { cs.window_text };
                 let x = r.x + (FIELD_PAD - 1) * s;
                 let swatch = Rect::new(x, r.y + s, rh, rh - 2 * s);
                 draw_swatch(c, swatch, color, ink, s);
@@ -1201,11 +1086,8 @@ pub fn draw_list_rows(
             let inset = plain_text_x(items, row_h, p.text) * s;
             let tr = Rect::new(r.x + inset, ty, r.width - inset, line);
             let label = fitted(text, &items[i].text, items[i].keep, tr.width, px);
-            let tr = text
-                .pinned(label.lang)
-                .ink_box(tr, &label.text, false, px, c.scale());
-            text.pinned(label.lang)
-                .draw(c, tr, &label.text, false, fg, Align::Left, px);
+            let tr = text.pinned(label.lang).ink_box(tr, &label.text, false, px, c.scale());
+            text.pinned(label.lang).draw(c, tr, &label.text, false, fg, Align::Left, px);
             if keyed && !lit {
                 draw_focus_ring_screen(c, r, s, cs.window_text, (0, 0));
             }
@@ -1226,13 +1108,7 @@ pub fn draw_list_rows(
             }
         }
         let tx = ix + (slot + ICON_GAP) * s;
-        let label = fitted(
-            text,
-            &items[i].text,
-            items[i].keep,
-            inner.right() - s - tx,
-            px,
-        );
+        let label = fitted(text, &items[i].text, items[i].keep, inner.right() - s - tx, px);
         let tw = text.pinned(label.lang).measure(&label.text, false, px);
         let hl = Rect::new(tx - s, r.y + s, tw + 2 * s, r.height - s).intersect(&inner);
         if lit {
@@ -1243,11 +1119,8 @@ pub fn draw_list_rows(
             draw_focus_ring_screen(c, hl, s, cs.window_text, (0, 0));
         }
         let tr = Rect::new(tx, r.y + s, (inner.right() - tx).max(0), r.height);
-        let tr = text
-            .pinned(label.lang)
-            .ink_box(tr, &label.text, false, px, c.scale());
-        text.pinned(label.lang)
-            .draw(c, tr, &label.text, false, fg, Align::Left, px);
+        let tr = text.pinned(label.lang).ink_box(tr, &label.text, false, px, c.scale());
+        text.pinned(label.lang).draw(c, tr, &label.text, false, fg, Align::Left, px);
     }
 }
 
@@ -1295,11 +1168,7 @@ fn push_access(
     key: impl std::hash::Hash,
     name: Option<&str>,
 ) -> NodeId {
-    let role = if combo.edit.is_some() {
-        Role::EditableComboBox
-    } else {
-        Role::ComboBox
-    };
+    let role = if combo.edit.is_some() { Role::EditableComboBox } else { Role::ComboBox };
     let mut n = access::node(role, lay.field);
     if let Some(name) = name {
         n.set_label(name);
@@ -1325,29 +1194,14 @@ fn push_access(
             lay.text.width + 2 * FIELD_PAD,
             lay.field.height,
         );
-        focus = access_edit(
-            edit,
-            first,
-            false,
-            field,
-            combo.enabled,
-            text,
-            px,
-            tree,
-            id,
-            "edit",
-        );
+        focus = access_edit(edit, first, false, field, combo.enabled, text, px, tree, id, "edit");
         if let (Some(name), Some(n)) = (name, tree.get_mut(Tree::id_of(id, "edit"))) {
             n.set_label(name);
         }
     }
     let rh = lay.row_h;
-    let rows = Rect::new(
-        lay.list.x + 1,
-        lay.list.y + 1,
-        lay.list.width - 2,
-        combo.visible() as i32 * rh,
-    );
+    let rows =
+        Rect::new(lay.list.x + 1, lay.list.y + 1, lay.list.width - 2, combo.visible() as i32 * rh);
     let mut l = access::node(Role::ListBox, rows);
     l.set_size_of_set(combo.items.len());
     let list = tree.push(id, "list", l);

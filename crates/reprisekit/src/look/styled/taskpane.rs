@@ -49,14 +49,8 @@ pub fn draw_header(
         let y = r.y + (r.height - h) / 2;
         st.draw(c, Rect::new(r.right() - w, y, w, h), mark, state, s);
     }
-    let lit = if state == State::Normal {
-        State::Normal
-    } else {
-        State::Hot
-    };
-    let ink = st
-        .text_color(Part::TaskGroupHeader, lit)
-        .unwrap_or(p.cs.button_text);
+    let lit = if state == State::Normal { State::Normal } else { State::Hot };
+    let ink = st.text_color(Part::TaskGroupHeader, lit).unwrap_or(p.cs.button_text);
     text.draw(c, title_r, title, true, ink, Align::Left, px);
     true
 }
@@ -104,11 +98,7 @@ mod tests {
             draw_back(&mut c, &p, Rect::new(0, 0, 10, 456));
             let down = v.scheme().task_pane.normal.down;
             assert_eq!(c.get(4, 0), px(down[0].1), "{v:?} top row");
-            assert_eq!(
-                c.get(4, 455),
-                px(down[down.len() - 1].1),
-                "{v:?} bottom row"
-            );
+            assert_eq!(c.get(4, 455), px(down[down.len() - 1].1), "{v:?} bottom row");
         }
     }
 
@@ -134,10 +124,7 @@ mod tests {
             assert_eq!(c.get(apex.0, apex.1), rest, "{v:?} glyph at rest");
             let hot = header(v, Interaction::Hot, true, 1);
             assert_eq!(hot.get(apex.0, apex.1), lit, "{v:?} glyph lit");
-            assert!(
-                hot == header(v, Interaction::Pressed, true, 1),
-                "{v:?} held draws lit"
-            );
+            assert!(hot == header(v, Interaction::Pressed, true, 1), "{v:?} held draws lit");
             let shut = header(v, Interaction::Idle, false, 1);
             let unfold = px(s.task_expand.normal.mark.unwrap());
             assert_eq!(shut.get(BAND_W - 24 + 6, 8), unfold, "{v:?} unfold glyph");
@@ -147,12 +134,7 @@ mod tests {
 
     #[test]
     fn a_flat_title_band_rounds_its_corners_and_sits_its_button_on_a_disc() {
-        for v in [
-            Variant::Blue,
-            Variant::Olive,
-            Variant::Silver,
-            Variant::Steel,
-        ] {
+        for v in [Variant::Blue, Variant::Olive, Variant::Silver, Variant::Steel] {
             let c = header(v, Interaction::Idle, true, 1);
             for (x, y) in [(0, 0), (BAND_W - 1, 0)] {
                 assert_eq!(c.get(x, y), px(SENTINEL), "{v:?} corner {x},{y}");
@@ -236,10 +218,7 @@ mod tests {
             let theme = blue_theme(v);
             let p = theme.paint();
             let st = p.look.style().expect("Blue has a style");
-            for (state, want) in [
-                (State::Normal, i.task_title),
-                (State::Hot, i.task_title_hot),
-            ] {
+            for (state, want) in [(State::Normal, i.task_title), (State::Hot, i.task_title_hot)] {
                 assert_eq!(
                     st.text_color(Part::TaskGroupHeader, state),
                     Some(want),
@@ -249,10 +228,8 @@ mod tests {
             assert_eq!(link_ink(&p, true, false), i.task_link, "{v:?}");
             assert_eq!(link_ink(&p, true, true), i.task_link_hot, "{v:?}");
             assert_eq!(link_ink(&p, false, true), p.cs.gray_text, "{v:?} dead link");
-            let light_titles = !matches!(
-                v,
-                Variant::Blue | Variant::Olive | Variant::Silver | Variant::Steel
-            );
+            let light_titles =
+                !matches!(v, Variant::Blue | Variant::Olive | Variant::Silver | Variant::Steel);
             assert_eq!(i.task_title != i.task_link, light_titles, "{v:?}");
         }
         let classic_theme = theme_for(Interface::Classic);
@@ -284,13 +261,7 @@ mod tests {
         for v in Variant::ALL {
             let size = |pct: u32, s: i32| {
                 let theme = blue_theme(v).with_text_size(pct).scaled(s);
-                let img = theme
-                    .look
-                    .style()
-                    .unwrap()
-                    .part(Part::TaskCollapseMark)
-                    .unwrap()
-                    .clone();
+                let img = theme.look.style().unwrap().part(Part::TaskCollapseMark).unwrap().clone();
                 let f = img.frame(State::Normal);
                 (f.width / img.scale, f.height / img.scale)
             };
@@ -317,17 +288,7 @@ mod tests {
                 let p = theme.paint();
                 let band = Rect::new(0, 0, BAND_W, theme.text.len(band_h(v)));
                 let mut c = Canvas::new(band.width as u32, band.height as u32);
-                draw_header(
-                    &mut c,
-                    &text,
-                    &p,
-                    band,
-                    band,
-                    "",
-                    true,
-                    Interaction::Idle,
-                    11,
-                );
+                draw_header(&mut c, &text, &p, band, band, "", true, Interaction::Idle, 11);
                 let mark = px(v.scheme().task_collapse.normal.mark.unwrap());
                 (0..c.height as i32)
                     .flat_map(|y| (0..c.width as i32).map(move |x| (x, y)))
@@ -342,13 +303,7 @@ mod tests {
             );
 
             let theme = blue_theme(v).with_text_size(200).scaled(2);
-            let img = theme
-                .look
-                .style()
-                .unwrap()
-                .part(Part::TaskCollapseMark)
-                .unwrap()
-                .clone();
+            let img = theme.look.style().unwrap().part(Part::TaskCollapseMark).unwrap().clone();
             let partial = (img.atlas.pixels.iter()).any(|&p| (1..255).contains(&(p >> 24)));
             assert!(partial, "{v:?} anti-aliased edges at scale 2");
         }

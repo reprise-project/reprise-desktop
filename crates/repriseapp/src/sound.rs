@@ -29,10 +29,7 @@ mod tests {
     #[test]
     fn the_events_switch_off_silences_a_program_sound() {
         let on = SoundsConfig::default();
-        let off = SoundsConfig {
-            events: false,
-            ..on.clone()
-        };
+        let off = SoundsConfig { events: false, ..on.clone() };
         assert!(play(&on, Event::Warning), "events on by default");
         assert!(!play(&off, Event::Warning), "events = false is silent");
     }

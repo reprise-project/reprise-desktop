@@ -58,11 +58,8 @@ pub struct BarShared {
     held: u32,
     owed: bool,
     /// By cell and px: a redraw drawing one the same keeps it, so the bar sees no change.
-    pub(crate) builtin_icons: Vec<(
-        crate::tray::builtin::Builtin,
-        i32,
-        Arc<reprisekit::icon::TrayIcon>,
-    )>,
+    pub(crate) builtin_icons:
+        Vec<(crate::tray::builtin::Builtin, i32, Arc<reprisekit::icon::TrayIcon>)>,
     pub(crate) pin_apps: crate::taskbar::PinApps,
 }
 
@@ -125,18 +122,11 @@ impl TaskWindows {
         let windows: Vec<WindowId> = (state.task_windows().into_iter())
             .filter(|&w| state.win(w).is_some_and(|x| here(x.frame_rect())))
             .collect();
-        let apps = windows
-            .iter()
-            .filter_map(|&w| state.win(w))
-            .map(|w| w.app_id())
-            .collect();
+        let apps = windows.iter().filter_map(|&w| state.win(w)).map(|w| w.app_id()).collect();
         let places = windows
             .iter()
             .filter_map(|&w| state.win(w))
-            .map(|w| Place {
-                anchor: w.anchor,
-                seq: w.seq,
-            })
+            .map(|w| Place { anchor: w.anchor, seq: w.seq })
             .collect();
         let top = state.active_dialog_id();
         let dialogs = state
@@ -146,22 +136,13 @@ impl TaskWindows {
             .filter(|v| v.dialog.on_taskbar() && here(v.rect()))
             .map(|v| TaskDialog {
                 id: v.id,
-                place: Place {
-                    anchor: v.anchor,
-                    seq: v.seq,
-                },
+                place: Place { anchor: v.anchor, seq: v.seq },
                 title: v.dialog.title.clone(),
                 icon: v.dialog.icon.clone(),
                 active: top == Some(v.id),
             })
             .collect();
-        TaskWindows {
-            windows,
-            apps,
-            places,
-            dialogs,
-            pager: state.pager_buttons(),
-        }
+        TaskWindows { windows, apps, places, dialogs, pager: state.pager_buttons() }
     }
 }
 
@@ -365,10 +346,7 @@ pub(crate) fn app_icon_waiting(
     };
     match icons.get_unread(name, px) {
         Some(icon) => (icon, None),
-        None => (
-            crate::icon::stand_in(icons, name, px),
-            Some(name.to_string()),
-        ),
+        None => (crate::icon::stand_in(icons, name, px), Some(name.to_string())),
     }
 }
 
@@ -445,10 +423,7 @@ pub(crate) fn glow_colour(glow: TaskGlow, icon: &Canvas) -> Option<Color> {
             return *c;
         }
         if kept.len() >= GLOW_KEEP {
-            let oldest = kept
-                .iter()
-                .min_by_key(|(_, (_, used))| *used)
-                .map(|(k, _)| *k);
+            let oldest = kept.iter().min_by_key(|(_, (_, used))| *used).map(|(k, _)| *k);
             if let Some(k) = oldest {
                 kept.remove(&k);
             }
@@ -577,13 +552,10 @@ impl State {
         let outputs = if self.host == crate::compositor::Host::Greeter {
             Vec::new()
         } else {
-            (self.own_outputs().into_iter())
-                .filter(|o| self.has_bar(o))
-                .collect()
+            (self.own_outputs().into_iter()).filter(|o| self.has_bar(o)).collect()
         };
-        let (kept, gone): (Vec<Bar>, Vec<Bar>) = std::mem::take(&mut self.bars)
-            .into_iter()
-            .partition(|b| outputs.contains(&b.output));
+        let (kept, gone): (Vec<Bar>, Vec<Bar>) =
+            std::mem::take(&mut self.bars).into_iter().partition(|b| outputs.contains(&b.output));
         self.bars = kept;
         // A gone bar's Show desktop peek has nothing to leave onto.
         if gone.iter().any(|b| b.show_desktop_hot) {
@@ -727,14 +699,13 @@ impl State {
             return;
         }
         let token =
-            self.handle
-                .insert_source(Timer::from_duration(to_next_minute()), |_, _, state| {
-                    reprisefs::locale::refresh_zone();
-                    state.redraw_taskbars();
-                    crate::lockview::clock_ticked(state);
-                    crate::calendarview::clock_ticked(state);
-                    TimeoutAction::ToDuration(to_next_minute())
-                });
+            self.handle.insert_source(Timer::from_duration(to_next_minute()), |_, _, state| {
+                reprisefs::locale::refresh_zone();
+                state.redraw_taskbars();
+                crate::lockview::clock_ticked(state);
+                crate::calendarview::clock_ticked(state);
+                TimeoutAction::ToDuration(to_next_minute())
+            });
         match token {
             Ok(t) => self.clock_timer = Some(t),
             Err(e) => log::warn!("clock timer: {}", e.error),
@@ -809,11 +780,7 @@ impl State {
     }
 
     pub fn bar_placement(&self, output: &Output) -> BarPlacement {
-        let hidden = if self.bar_hide.headed_out(output) {
-            1.0
-        } else {
-            0.0
-        };
+        let hidden = if self.bar_hide.headed_out(output) { 1.0 } else { 0.0 };
         self.bar_at(output, hidden)
     }
 
@@ -825,10 +792,7 @@ impl State {
     pub fn side_clock_w(&self) -> i32 {
         let px = self.config.theme.fonts.size_px;
         let widest = crate::taskbar::widest_times().iter();
-        widest
-            .map(|t| self.text.measure(t, false, px))
-            .max()
-            .unwrap_or(0)
+        widest.map(|t| self.text.measure(t, false, px)).max().unwrap_or(0)
     }
 
     /// With `[taskbar] all_displays` off only the primary of its side has one, the computer's own

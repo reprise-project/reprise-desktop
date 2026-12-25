@@ -69,11 +69,7 @@ fn the_buttons_fit_their_text_under_every_interface() {
 fn the_whole_page_fits_the_box_and_printed_size_is_96_dpi_a_logical_px() {
     let room = Rect::new(0, 35, 620, 465);
     let (w, h) = sheet_size(A4, Zoom::Page, room, 1);
-    assert_eq!(
-        h as i32,
-        465 - 2 * INSET - SHADOW,
-        "an upright page fills the height"
-    );
+    assert_eq!(h as i32, 465 - 2 * INSET - SHADOW, "an upright page fills the height");
     assert_eq!(w, h * 210 / 297, "with A4's shape");
     let (w2, h2) = sheet_size(A4, Zoom::Page, room, 2);
     assert_eq!(h2, h * 2, "scale 2 draws it afresh at twice the px");
@@ -90,19 +86,9 @@ fn the_window_opens_most_of_the_output_tall_with_room_for_the_whole_page() {
     assert_eq!(h, 1080 * 85 / 100);
     let room = Rect::new(0, BAR_H, w, h - BAR_H);
     let (pw, ph) = sheet_size(A4, Zoom::Page, room, 1);
-    assert_eq!(
-        ph as i32,
-        h - BAR_H - 2 * INSET - SHADOW,
-        "the page fills the height"
-    );
-    assert!(
-        w - pw as i32 <= 2 * INSET + SHADOW + 1,
-        "{w} wide for a {pw} px page"
-    );
-    assert!(
-        ph as i32 > 445 * 3 / 2,
-        "half again the least window's page"
-    );
+    assert_eq!(ph as i32, h - BAR_H - 2 * INSET - SHADOW, "the page fills the height");
+    assert!(w - pw as i32 <= 2 * INSET + SHADOW + 1, "{w} wide for a {pw} px page");
+    assert!(ph as i32 > 445 * 3 / 2, "half again the least window's page");
 
     let landscape = open_size((29700, 21000), one, Some((1000, 800)));
     assert_eq!(landscape, (850, 680), "a wide page held inside the output");
@@ -125,11 +111,7 @@ fn a_page_is_asked_for_once_per_page_and_size_until_dropped() {
     let r = Rect::new(0, 0, CLIENT.0, CLIENT.1);
     let mut pv = Preview::new(A4);
     let lay = layout(&pv, r, 1, TextUnits::ONE, &cm);
-    assert_eq!(
-        pv.wanted(&lay),
-        None,
-        "nothing before the pages are laid out"
-    );
+    assert_eq!(pv.wanted(&lay), None, "nothing before the pages are laid out");
     pv.laid(2);
     let first = pv.wanted(&lay).expect("page 1");
     assert_eq!(first.0, 0);
@@ -152,11 +134,7 @@ fn a_page_is_asked_for_once_per_page_and_size_until_dropped() {
     );
     pv.zoom_to(Zoom::Actual);
     let lay = layout(&pv, r, 1, TextUnits::ONE, &cm);
-    assert_eq!(
-        pv.wanted(&lay),
-        Some((1, (794, 1123))),
-        "printed size asks again"
-    );
+    assert_eq!(pv.wanted(&lay), Some((1, (794, 1123))), "printed size asks again");
 }
 
 #[test]
@@ -179,10 +157,7 @@ fn page_keys_turn_within_the_document_and_grey_the_buttons_at_its_ends() {
     pv.laid(3);
     let lay = layout(&pv, r, 1, TextUnits::ONE, &cm);
     let enabled = |pv: &Preview, id| {
-        matches!(
-            pv.form.item(id).map(|i| &i.control),
-            Some(Control::Button { enabled: true, .. })
-        )
+        matches!(pv.form.item(id).map(|i| &i.control), Some(Control::Button { enabled: true, .. }))
     };
     assert!(!enabled(&pv, PREVIOUS) && enabled(&pv, NEXT));
     assert_eq!(
@@ -202,11 +177,7 @@ fn page_keys_turn_within_the_document_and_grey_the_buttons_at_its_ends() {
     pv.key(keysym::END, true, &lay);
     assert_eq!(pv.page, 2, "Ctrl+End to the last");
     let focused = pv.form.focus().map(|i| pv.form.items[i].id);
-    assert_eq!(
-        focused,
-        Some(PREVIOUS),
-        "the focus leaves the greyed Next Page"
-    );
+    assert_eq!(focused, Some(PREVIOUS), "the focus leaves the greyed Next Page");
     assert_eq!(pv.key(keysym::ESCAPE, false, &lay), Some(Action::Close));
     assert_eq!(pv.pressed(ZOOM_IN), Action::Redraw);
     assert!(!enabled(&pv, ZOOM_IN) && enabled(&pv, ZOOM_OUT));
@@ -219,10 +190,7 @@ fn home_and_end_go_to_the_top_left_of_the_first_and_last_page() {
     let at = |pv: &Preview| (pv.page, pv.view.left, pv.view.top);
     pv.key(keysym::DOWN, false, &lay);
     pv.key(keysym::RIGHT, false, &lay);
-    assert!(
-        pv.view.top > 0 && pv.view.left > 0,
-        "a page at its printed size pans"
-    );
+    assert!(pv.view.top > 0 && pv.view.left > 0, "a page at its printed size pans");
     pv.key(keysym::END, false, &lay);
     assert_eq!(at(&pv), (2, 0, 0), "End goes to the last page");
     pv.key(keysym::HOME, false, &lay);
@@ -230,11 +198,7 @@ fn home_and_end_go_to_the_top_left_of_the_first_and_last_page() {
     pv.key(keysym::DOWN, false, &lay);
     pv.key(keysym::RIGHT, false, &lay);
     pv.key(keysym::HOME, false, &lay);
-    assert_eq!(
-        at(&pv),
-        (0, 0, 0),
-        "Home on the first page goes to its top left"
-    );
+    assert_eq!(at(&pv), (0, 0, 0), "Home on the first page goes to its top left");
 }
 
 #[test]
@@ -251,12 +215,7 @@ fn end_on_the_last_page_goes_to_its_bottom() {
 fn a_sheet_draws_the_page_where_it_goes_on_white_paper() {
     let mut drawn = Canvas::new(10, 10);
     drawn.fill_rect(drawn.bounds(), Color::rgb(0, 0, 0));
-    let c = sheet(
-        &drawn,
-        Rect::new(5000, 10000, 10000, 10000),
-        (20000, 40000),
-        (40, 80),
-    );
+    let c = sheet(&drawn, Rect::new(5000, 10000, 10000, 10000), (20000, 40000), (40, 80));
     let black = Color::rgb(0, 0, 0).argb();
     assert_eq!(c.get(10, 20), black, "the page's ink from 5 mm, 10 mm in");
     assert_eq!(c.get(29, 39), black);

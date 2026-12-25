@@ -54,13 +54,7 @@ pub fn grant_on(pid: i32, turns: u64, output: Option<String>, token: Option<Stri
     let mut v = lock(&LAUNCHES);
     let now = Instant::now();
     v.retain(|l| now.duration_since(l.at) < LAUNCH_GRACE);
-    v.push(Launch {
-        pid,
-        at: now,
-        turns,
-        output,
-        token,
-    });
+    v.push(Launch { pid, at: now, turns, output, token });
 }
 
 impl Launch {
@@ -81,10 +75,7 @@ impl Launch {
     /// startup id alone is the only one to present that id.
     pub fn left_by(self, lineage: &[i32], session: Option<i32>) -> Launch {
         let pid = (lineage.first()).filter(|_| !self.names(lineage, session, None));
-        Launch {
-            pid: pid.copied().unwrap_or(self.pid),
-            ..self
-        }
+        Launch { pid: pid.copied().unwrap_or(self.pid), ..self }
     }
 
     pub fn names_token(&self, token: &str) -> bool {
@@ -389,11 +380,7 @@ pub fn holds_focus(lineage: &[i32], session: Option<i32>, focused: Option<Holder
 /// The keyboard's holder: Reprise itself (`reprise`: a dialog or the
 /// taskbar has it), owning no program's window, else `window`.
 pub fn holder(reprise: bool, window: Option<Holder>) -> Option<Holder> {
-    if reprise {
-        Some(Holder::default())
-    } else {
-        window
-    }
+    if reprise { Some(Holder::default()) } else { window }
 }
 
 /// Whether a minimized window its client restores takes the keyboard: outside the lock, on the
@@ -465,9 +452,7 @@ const MAX_LINEAGE: usize = 32;
 
 pub fn lineage(pid: i32) -> (Vec<i32>, Option<i32>) {
     let read = |p: i32| {
-        std::fs::read_to_string(format!("/proc/{p}/stat"))
-            .ok()
-            .and_then(|s| parse_stat(&s))
+        std::fs::read_to_string(format!("/proc/{p}/stat")).ok().and_then(|s| parse_stat(&s))
     };
     let mut chain = vec![pid];
     let first = read(pid);
@@ -498,9 +483,7 @@ pub fn serves(lineage: &[i32], focused: i32) -> bool {
     let Some(server) = exe(root) else {
         return false;
     };
-    descendants(focused)
-        .into_iter()
-        .any(|p| p != root && exe(p).as_ref() == Some(&server))
+    descendants(focused).into_iter().any(|p| p != root && exe(p).as_ref() == Some(&server))
 }
 
 /// Terminal multiplexer servers by executable name; a versioned name (`screen-5.0.1`) counts.
@@ -520,10 +503,9 @@ pub fn serves_multiplexer(lineage: &[i32], focused: i32) -> bool {
 }
 
 fn is_multiplexer(name: &str) -> bool {
-    MULTIPLEXERS.iter().any(|m| {
-        name.strip_prefix(m)
-            .is_some_and(|rest| rest.is_empty() || rest.starts_with('-'))
-    })
+    MULTIPLEXERS
+        .iter()
+        .any(|m| name.strip_prefix(m).is_some_and(|rest| rest.is_empty() || rest.starts_with('-')))
 }
 
 /// Every process below `pid`, read from `/proc`.
@@ -723,11 +705,7 @@ impl KeyringGrant {
     /// Arms a new prompt at `now` in place of the slot's; its serial.
     pub fn arm(&mut self, now: Instant) -> u64 {
         self.last = self.last.wrapping_add(1);
-        self.slot = Some(Slot {
-            serial: self.last,
-            at: now,
-            stage: Stage::Armed,
-        });
+        self.slot = Some(Slot { serial: self.last, at: now, stage: Stage::Armed });
         self.last
     }
 
@@ -793,19 +771,11 @@ impl KeyringGrant {
 
     /// Whether `w` is the slot's window and took the keyboard through it.
     pub fn focuses(&self, w: WindowId) -> bool {
-        self.slot.is_some_and(|s| {
-            s.stage
-                == Stage::Mapped {
-                    window: w,
-                    focus: true,
-                }
-        })
+        self.slot.is_some_and(|s| s.stage == Stage::Mapped { window: w, focus: true })
     }
 
     pub fn forget(&mut self, w: WindowId) {
-        if self
-            .slot
-            .is_some_and(|s| matches!(s.stage, Stage::Mapped { window, .. } if window == w))
+        if self.slot.is_some_and(|s| matches!(s.stage, Stage::Mapped { window, .. } if window == w))
         {
             self.slot = None;
         }
@@ -824,16 +794,12 @@ impl KeyringGrant {
 
     /// The arm of window `w`, when a grant gave it the keyboard.
     pub fn arm_of(&mut self, w: WindowId) -> Option<&mut reprisekit::controls::form::Arm> {
-        (self.arms.iter_mut())
-            .find(|(a, _)| *a == w)
-            .map(|(_, arm)| arm)
+        (self.arms.iter_mut()).find(|(a, _)| *a == w).map(|(_, arm)| arm)
     }
 
     /// [`KeyringGrant::arm_of`], read only.
     pub fn arm_ref(&self, w: WindowId) -> Option<&reprisekit::controls::form::Arm> {
-        (self.arms.iter())
-            .find(|(a, _)| *a == w)
-            .map(|(_, arm)| arm)
+        (self.arms.iter()).find(|(a, _)| *a == w).map(|(_, arm)| arm)
     }
 }
 
@@ -927,22 +893,14 @@ mod tests {
     const OTHER: usize = 0x20;
 
     fn editor_focused() -> Option<Holder> {
-        Some(Holder {
-            client: Some(EDITOR),
-            pid: Some(500),
-            owns: false,
-        })
+        Some(Holder { client: Some(EDITOR), pid: Some(500), owns: false })
     }
 
     const STRANGER: &[i32] = &[900, 800];
 
     #[test]
     fn a_background_window_maps_without_focus() {
-        let new = Arrival {
-            client: Some(OTHER),
-            lineage: STRANGER,
-            ..Arrival::default()
-        };
+        let new = Arrival { client: Some(OTHER), lineage: STRANGER, ..Arrival::default() };
         assert!(!takes_focus(&new, editor_focused()), "expected no focus");
     }
 
@@ -959,78 +917,39 @@ mod tests {
 
     #[test]
     fn a_second_window_of_the_focused_client_takes_focus() {
-        let new = Arrival {
-            client: Some(EDITOR),
-            lineage: &[500, 1],
-            ..Arrival::default()
-        };
+        let new = Arrival { client: Some(EDITOR), lineage: &[500, 1], ..Arrival::default() };
         assert!(takes_focus(&new, editor_focused()), "expected focus");
     }
 
     #[test]
     fn an_x11_window_of_the_focused_process_takes_focus() {
-        let focused = Some(Holder {
-            client: None,
-            pid: Some(700),
-            owns: false,
-        });
-        let dialog = Arrival {
-            lineage: &[700],
-            ..Arrival::default()
-        };
+        let focused = Some(Holder { client: None, pid: Some(700), owns: false });
+        let dialog = Arrival { lineage: &[700], ..Arrival::default() };
         assert!(takes_focus(&dialog, focused), "expected focus");
-        let stranger = Arrival {
-            lineage: &[701],
-            ..Arrival::default()
-        };
+        let stranger = Arrival { lineage: &[701], ..Arrival::default() };
         assert!(!takes_focus(&stranger, focused), "expected no focus");
     }
 
     #[test]
     fn a_window_restoring_itself_takes_the_keyboard_only_from_nobody_or_its_own_process() {
-        let held = |pid| {
-            Some(Holder {
-                pid,
-                ..Holder::default()
-            })
-        };
+        let held = |pid| Some(Holder { pid, ..Holder::default() });
         let restores = |pid, focused| takes_focus_on_restore(false, true, pid, focused);
         assert!(restores(Some(700), None), "no window has the keyboard");
-        assert!(
-            restores(Some(700), held(Some(700))),
-            "its own process has it"
-        );
-        assert!(
-            !restores(Some(700), held(Some(500))),
-            "another program has it"
-        );
-        assert!(
-            !restores(None, held(None)),
-            "a Reprise dialog or the taskbar has it"
-        );
+        assert!(restores(Some(700), held(Some(700))), "its own process has it");
+        assert!(!restores(Some(700), held(Some(500))), "another program has it");
+        assert!(!restores(None, held(None)), "a Reprise dialog or the taskbar has it");
         assert!(!restores(None, held(Some(500))), "no pid matches none");
         assert!(
             !takes_focus_on_restore(false, false, Some(700), None),
             "on another desktop, which is not shown"
         );
-        assert!(
-            !takes_focus_on_restore(true, true, Some(700), None),
-            "under the lock"
-        );
+        assert!(!takes_focus_on_restore(true, true, Some(700), None), "under the lock");
     }
 
     #[test]
     fn x11_windows_do_not_match_on_the_shared_xwayland_client() {
-        let focused = Some(Holder {
-            client: None,
-            pid: Some(700),
-            owns: false,
-        });
-        let new = Arrival {
-            client: None,
-            lineage: &[701],
-            ..Arrival::default()
-        };
+        let focused = Some(Holder { client: None, pid: Some(700), owns: false });
+        let new = Arrival { client: None, lineage: &[701], ..Arrival::default() };
         assert!(!takes_focus(&new, focused), "expected no focus");
     }
 
@@ -1065,10 +984,7 @@ mod tests {
             !gone.made_again_by(Drawer::Wayland(EDITOR), "editor", "Save As"),
             "a box of the same program"
         );
-        assert!(
-            !gone.made_again_by(Drawer::Wayland(EDITOR), "viewer", "Notes"),
-            "another app id"
-        );
+        assert!(!gone.made_again_by(Drawer::Wayland(EDITOR), "viewer", "Notes"), "another app id");
     }
 
     #[test]
@@ -1080,10 +996,7 @@ mod tests {
             gone.made_again_by(x11(7, Some(700)), "game", "Game - Fullscreen"),
             "its X window, retitled"
         );
-        assert!(
-            gone.made_again_by(x11(9, Some(700)), "game", "Game"),
-            "a new X window"
-        );
+        assert!(gone.made_again_by(x11(9, Some(700)), "game", "Game"), "a new X window");
         assert!(
             !gone.made_again_by(x11(9, Some(700)), "game", "Options"),
             "a box of the same process"
@@ -1092,10 +1005,7 @@ mod tests {
             !gone.made_again_by(x11(7, Some(701)), "game", "Game"),
             "another process given the freed X window"
         );
-        assert!(
-            !gone.made_again_by(Drawer::Wayland(EDITOR), "game", "Game"),
-            "a Wayland window"
-        );
+        assert!(!gone.made_again_by(Drawer::Wayland(EDITOR), "game", "Game"), "a Wayland window");
         let unnamed = departed(x11(7, None), "game", "Game", Duration::ZERO);
         assert!(
             unnamed.made_again_by(x11(7, None), "game", "Other"),
@@ -1128,17 +1038,11 @@ mod tests {
         let wl = Drawer::Wayland(EDITOR);
         let mut gone = vec![departed(wl, "editor", "Old", Duration::from_millis(500))];
         for i in 0..20 {
-            depart(
-                &mut gone,
-                departed(wl, "editor", &i.to_string(), Duration::ZERO),
-            );
+            depart(&mut gone, departed(wl, "editor", &i.to_string(), Duration::ZERO));
         }
         let titles: Vec<&str> = gone.iter().map(|d| d.title.as_str()).collect();
         let newest: Vec<String> = (4..20).map(|i| i.to_string()).collect();
-        assert_eq!(
-            titles, newest,
-            "the lapsed one and the four oldest are dropped"
-        );
+        assert_eq!(titles, newest, "the lapsed one and the four oldest are dropped");
         let again = departed(wl, "editor", "Again", Duration::ZERO);
         let window = gone[0].window;
         depart(&mut gone, Departure { window, ..again });
@@ -1168,11 +1072,7 @@ mod tests {
 
     #[test]
     fn a_program_the_focused_one_started_takes_focus() {
-        let new = Arrival {
-            client: Some(OTHER),
-            lineage: &[600, 500, 1],
-            ..Arrival::default()
-        };
+        let new = Arrival { client: Some(OTHER), lineage: &[600, 500, 1], ..Arrival::default() };
         assert!(takes_focus(&new, editor_focused()), "expected focus");
     }
 
@@ -1185,14 +1085,8 @@ mod tests {
             ..Arrival::default()
         };
         assert!(takes_focus(&orphan, editor_focused()), "expected focus");
-        let stranger = Arrival {
-            session: Some(501),
-            ..orphan
-        };
-        assert!(
-            !takes_focus(&stranger, editor_focused()),
-            "expected no focus"
-        );
+        let stranger = Arrival { session: Some(501), ..orphan };
+        assert!(!takes_focus(&stranger, editor_focused()), "expected no focus");
     }
 
     /// Spawns `sleep 30` from a private copy named `name` in `dir`, so no other test's child
@@ -1236,10 +1130,7 @@ mod tests {
         let (server, client) = (sleep(), sleep());
         let me = std::process::id() as i32;
         let lineage = [12345, server.id() as i32];
-        assert!(
-            serves(&lineage, me),
-            "expected the client to tie the server to us"
-        );
+        assert!(serves(&lineage, me), "expected the client to tie the server to us");
         reap(client);
         assert!(!serves(&lineage, me), "expected no tie without a client");
         reap(server);
@@ -1253,23 +1144,14 @@ mod tests {
         let shell = sleep_as(&dir.join("a"), "bash");
         let (server, client) = (shell(), shell());
         let lineage = [12345, server.id() as i32];
-        assert!(
-            serves(&lineage, me),
-            "expected the map-time rule to tie them"
-        );
-        assert!(
-            !serves_multiplexer(&lineage, me),
-            "expected no hand-off for a detached shell"
-        );
+        assert!(serves(&lineage, me), "expected the map-time rule to tie them");
+        assert!(!serves_multiplexer(&lineage, me), "expected no hand-off for a detached shell");
         reap(client);
         reap(server);
         let tmux = sleep_as(&dir.join("b"), "tmux");
         let (server, client) = (tmux(), tmux());
         let lineage = [12345, server.id() as i32];
-        assert!(
-            serves_multiplexer(&lineage, me),
-            "expected a hand-off for a tmux pane"
-        );
+        assert!(serves_multiplexer(&lineage, me), "expected a hand-off for a tmux pane");
         reap(client);
         reap(server);
         let _ = std::fs::remove_dir_all(&dir);
@@ -1296,22 +1178,14 @@ mod tests {
 
     #[test]
     fn a_prompt_takes_focus() {
-        let new = Arrival {
-            client: Some(OTHER),
-            lineage: STRANGER,
-            prompt: true,
-            ..Arrival::default()
-        };
+        let new =
+            Arrival { client: Some(OTHER), lineage: STRANGER, prompt: true, ..Arrival::default() };
         assert!(takes_focus(&new, editor_focused()), "expected focus");
     }
 
     #[test]
     fn a_dialog_the_focused_window_owns_takes_focus_from_another_program() {
-        let dialog = Arrival {
-            client: Some(OTHER),
-            lineage: STRANGER,
-            ..Arrival::default()
-        };
+        let dialog = Arrival { client: Some(OTHER), lineage: STRANGER, ..Arrival::default() };
         let owner = editor_focused().map(|h| Holder { owns: true, ..h });
         assert!(takes_focus(&dialog, owner), "expected focus");
         let held = holder(true, owner);
@@ -1320,11 +1194,7 @@ mod tests {
 
     #[test]
     fn any_window_takes_focus_when_nothing_has_it() {
-        let new = Arrival {
-            client: Some(OTHER),
-            lineage: STRANGER,
-            ..Arrival::default()
-        };
+        let new = Arrival { client: Some(OTHER), lineage: STRANGER, ..Arrival::default() };
         assert!(takes_focus(&new, None), "expected focus");
     }
 
@@ -1336,128 +1206,66 @@ mod tests {
             note: true,
             ..n
         };
-        assert!(
-            !takes_focus(&note(Arrival::default()), None),
-            "nobody focused"
-        );
-        let launched = note(Arrival {
-            launched: true,
-            ..Arrival::default()
-        });
+        assert!(!takes_focus(&note(Arrival::default()), None), "nobody focused");
+        let launched = note(Arrival { launched: true, ..Arrival::default() });
         assert!(!takes_focus(&launched, None), "an autostart's launch");
-        let activated = note(Arrival {
-            activated: true,
-            ..Arrival::default()
-        });
+        let activated = note(Arrival { activated: true, ..Arrival::default() });
         assert!(takes_focus(&activated, None), "a token");
-        let notes_focused = Some(Holder {
-            client: Some(OTHER),
-            ..Holder::default()
-        });
-        assert!(
-            takes_focus(&activated, notes_focused),
-            "its focused note's +"
-        );
+        let notes_focused = Some(Holder { client: Some(OTHER), ..Holder::default() });
+        assert!(takes_focus(&activated, notes_focused), "its focused note's +");
         let late = note(Arrival::default());
         assert!(
             !takes_focus(&late, notes_focused),
             "a kept note read late, behind the note being typed"
         );
-        let confirm = note(Arrival {
-            parented: true,
-            ..Arrival::default()
-        });
+        let confirm = note(Arrival { parented: true, ..Arrival::default() });
         assert!(takes_focus(&confirm, notes_focused), "a box of its program");
-        assert!(
-            !takes_focus(&confirm, editor_focused()),
-            "behind another program"
-        );
+        assert!(!takes_focus(&confirm, editor_focused()), "behind another program");
     }
 
     #[test]
     fn the_focus_holder_is_the_focused_process_or_one_below_it() {
         assert!(holds_focus(&[500], None, editor_focused()));
         assert!(holds_focus(&[700, 500], None, editor_focused()), "a child");
-        assert!(
-            holds_focus(&[700], Some(500), editor_focused()),
-            "in its session"
-        );
+        assert!(holds_focus(&[700], Some(500), editor_focused()), "in its session");
         assert!(!holds_focus(STRANGER, Some(800), editor_focused()));
-        assert!(
-            !holds_focus(&[500], None, holder(true, editor_focused())),
-            "a dialog holds it"
-        );
+        assert!(!holds_focus(&[500], None, holder(true, editor_focused())), "a dialog holds it");
         assert!(!holds_focus(&[500], None, None), "nothing has focus");
     }
 
     #[test]
     fn a_window_maps_behind_a_dialog_with_the_keyboard() {
         let held = holder(true, None);
-        let stranger = Arrival {
-            client: Some(OTHER),
-            lineage: STRANGER,
-            ..Arrival::default()
-        };
+        let stranger = Arrival { client: Some(OTHER), lineage: STRANGER, ..Arrival::default() };
         assert!(!takes_focus(&stranger, held), "expected no focus");
-        let launched = Arrival {
-            launched: true,
-            ..stranger
-        };
+        let launched = Arrival { launched: true, ..stranger };
         assert!(takes_focus(&launched, held), "expected focus");
-        assert!(
-            takes_focus(&stranger, holder(false, None)),
-            "expected focus with no dialog"
-        );
+        assert!(takes_focus(&stranger, holder(false, None)), "expected focus with no dialog");
     }
 
     #[test]
     fn a_window_mapping_while_the_taskbar_has_the_keys_asks_for_attention() {
         let held = holder(true, None);
-        let stranger = Arrival {
-            client: Some(OTHER),
-            lineage: STRANGER,
-            ..Arrival::default()
-        };
+        let stranger = Arrival { client: Some(OTHER), lineage: STRANGER, ..Arrival::default() };
         let mut activated = false;
-        let verdict = on_map(false, true, true, &mut activated, |_| {
-            takes_focus(&stranger, held)
-        });
+        let verdict = on_map(false, true, true, &mut activated, |_| takes_focus(&stranger, held));
         assert_eq!(verdict, OnMap::Attention);
-        let launched = Arrival {
-            launched: true,
-            ..stranger
-        };
-        let verdict = on_map(false, true, true, &mut activated, |_| {
-            takes_focus(&launched, held)
-        });
-        assert_eq!(
-            verdict,
-            OnMap::Focus,
-            "a window the bar launched takes focus"
-        );
+        let launched = Arrival { launched: true, ..stranger };
+        let verdict = on_map(false, true, true, &mut activated, |_| takes_focus(&launched, held));
+        assert_eq!(verdict, OnMap::Focus, "a window the bar launched takes focus");
     }
 
     #[test]
     fn a_pre_map_activation_focuses_one_map_only() {
         let weigh = |activated| {
-            let new = Arrival {
-                activated,
-                client: Some(OTHER),
-                lineage: STRANGER,
-                ..Arrival::default()
-            };
+            let new =
+                Arrival { activated, client: Some(OTHER), lineage: STRANGER, ..Arrival::default() };
             takes_focus(&new, editor_focused())
         };
         let mut activated = true;
-        assert_eq!(
-            on_map(false, true, false, &mut activated, weigh),
-            OnMap::Focus
-        );
+        assert_eq!(on_map(false, true, false, &mut activated, weigh), OnMap::Focus);
         assert!(!activated, "expected the activation used up");
-        assert_eq!(
-            on_map(false, true, false, &mut activated, weigh),
-            OnMap::Behind
-        );
+        assert_eq!(on_map(false, true, false, &mut activated, weigh), OnMap::Behind);
     }
 
     #[test]
@@ -1473,29 +1281,13 @@ mod tests {
     #[test]
     fn a_launch_is_taken_by_its_first_window_only() {
         let t0 = Instant::now();
-        let mut v = vec![Launch {
-            pid: 42,
-            at: t0,
-            turns: 0,
-            output: None,
-            token: None,
-        }];
+        let mut v = vec![Launch { pid: 42, at: t0, turns: 0, output: None, token: None }];
         assert_eq!(
             take_launch(&mut v, &[43, 42], None, None, 0, t0),
-            Some(Launch {
-                pid: 42,
-                at: t0,
-                turns: 0,
-                output: None,
-                token: None,
-            }),
+            Some(Launch { pid: 42, at: t0, turns: 0, output: None, token: None }),
             "the child matches"
         );
-        assert_eq!(
-            take_launch(&mut v, &[44, 42], None, None, 0, t0),
-            None,
-            "taken already"
-        );
+        assert_eq!(take_launch(&mut v, &[44, 42], None, None, 0, t0), None, "taken already");
     }
 
     #[test]
@@ -1518,11 +1310,7 @@ mod tests {
         let pid = 900_001;
         grant(pid, 0);
         let first = take_recorded_launch(&[pid], None, None, 0).expect("the first window takes it");
-        assert_eq!(
-            take_recorded_launch(&[pid], None, None, 0),
-            None,
-            "taken already"
-        );
+        assert_eq!(take_recorded_launch(&[pid], None, None, 0), None, "taken already");
         give_back(first.clone(), 2);
         assert_eq!(
             take_recorded_launch(&[pid], None, None, 2),
@@ -1550,60 +1338,28 @@ mod tests {
     #[test]
     fn a_launch_matches_through_the_session_it_leads() {
         let t0 = Instant::now();
-        let mut v = vec![Launch {
-            pid: 42,
-            at: t0,
-            turns: 0,
-            output: None,
-            token: None,
-        }];
-        assert!(
-            take_launch(&mut v, &[43, 1], Some(42), None, 0, t0).is_some(),
-            "expected a match"
-        );
+        let mut v = vec![Launch { pid: 42, at: t0, turns: 0, output: None, token: None }];
+        assert!(take_launch(&mut v, &[43, 1], Some(42), None, 0, t0).is_some(), "expected a match");
     }
 
     #[test]
     fn a_launch_expires_after_the_grace() {
         let t0 = Instant::now();
-        let mut v = vec![Launch {
-            pid: 42,
-            at: t0,
-            turns: 0,
-            output: None,
-            token: None,
-        }];
+        let mut v = vec![Launch { pid: 42, at: t0, turns: 0, output: None, token: None }];
         let late = t0 + LAUNCH_GRACE;
-        assert_eq!(
-            take_launch(&mut v, &[42], None, None, 0, late),
-            None,
-            "expected expiry"
-        );
+        assert_eq!(take_launch(&mut v, &[42], None, None, 0, late), None, "expected expiry");
         assert!(v.is_empty(), "the expired launch is dropped");
     }
 
     #[test]
     fn a_launch_is_taken_only_while_the_turns_are_unchanged() {
         let t0 = Instant::now();
-        let launch = Launch {
-            pid: 42,
-            at: t0,
-            turns: 3,
-            output: None,
-            token: None,
-        };
+        let launch = Launch { pid: 42, at: t0, turns: 3, output: None, token: None };
         let mut v = vec![launch.clone()];
-        assert_eq!(
-            take_launch(&mut v, &[42], None, None, 3, t0),
-            Some(launch.clone())
-        );
+        assert_eq!(take_launch(&mut v, &[42], None, None, 3, t0), Some(launch.clone()));
         for lineage in [&[42][..], &[43, 42]] {
             let mut v = vec![launch.clone()];
-            assert_eq!(
-                take_launch(&mut v, lineage, None, None, 4, t0),
-                None,
-                "turned"
-            );
+            assert_eq!(take_launch(&mut v, lineage, None, None, 4, t0), None, "turned");
             assert!(v.is_empty(), "{lineage:?} used it up");
         }
         let mut v = vec![launch.clone()];
@@ -1619,24 +1375,10 @@ mod tests {
         let editor = h.map_toplevel(&mut c, "editor", 400, 300);
         h.state.focus_window(editor.id);
         let mut bt = h.connect_as(TEST_BLUETOOTH_PID);
-        h.map_titled(
-            &mut bt,
-            "reprise.bluetooth",
-            "Bluetooth Devices",
-            (300, 200),
-        );
-        assert_eq!(
-            h.state.focused,
-            Some(editor.id),
-            "the devices window maps behind"
-        );
+        h.map_titled(&mut bt, "reprise.bluetooth", "Bluetooth Devices", (300, 200));
+        assert_eq!(h.state.focused, Some(editor.id), "the devices window maps behind");
         h.state.focus_window(editor.id);
-        h.map_titled(
-            &mut bt,
-            "reprise.bluetooth",
-            "Bluetooth File Transfer",
-            (300, 150),
-        );
+        h.map_titled(&mut bt, "reprise.bluetooth", "Bluetooth File Transfer", (300, 150));
         assert_eq!(
             h.state.focused,
             Some(editor.id),
@@ -1644,11 +1386,7 @@ mod tests {
         );
         let tag = crate::window::DEVICE_PROMPT_TAG;
         let prompt = h.map_dialog(&mut bt, "reprise.bluetooth", None, tag, (300, 150));
-        assert_eq!(
-            h.state.focused,
-            Some(prompt.id),
-            "a device-prompt takes focus"
-        );
+        assert_eq!(h.state.focused, Some(prompt.id), "a device-prompt takes focus");
         let place = h.state.win(prompt.id).and_then(|w| w.place_tag.clone());
         assert_eq!(place, None, "the tag names no place to keep");
         let buttons = h.state.win(prompt.id).map(|w| w.chrome().buttons);
@@ -1660,11 +1398,7 @@ mod tests {
         let mut other = h.connect_as(i32::MAX - 3);
         h.state.focus_window(editor.id);
         h.map_dialog(&mut other, "reprise.bluetooth", None, tag, (300, 150));
-        assert_eq!(
-            h.state.focused,
-            Some(editor.id),
-            "another program's device-prompt maps behind"
-        );
+        assert_eq!(h.state.focused, Some(editor.id), "another program's device-prompt maps behind");
     }
 
     #[test]
@@ -1679,11 +1413,7 @@ mod tests {
         h.state.focus_window(chooser.id);
         let mut gcr = h.connect_as(TEST_PROMPTER_PID);
         h.map_toplevel(&mut gcr, "gcr-prompter", 300, 200);
-        assert_eq!(
-            h.state.focused,
-            Some(chooser.id),
-            "an unarmed prompt maps behind the chooser"
-        );
+        assert_eq!(h.state.focused, Some(chooser.id), "an unarmed prompt maps behind the chooser");
 
         h.state.keyring_grant.arm(Instant::now());
         let mut other = h.connect_as(i32::MAX - 3);
@@ -1708,11 +1438,7 @@ mod tests {
         );
         h.state.focus_window(chooser.id);
         h.map_toplevel(&mut gcr, "gcr-prompter", 300, 200);
-        assert_eq!(
-            h.state.focused,
-            Some(chooser.id),
-            "a second prompt maps behind"
-        );
+        assert_eq!(h.state.focused, Some(chooser.id), "a second prompt maps behind");
 
         let mut agent = h.connect_as(TEST_NETAGENT_PID);
         let key_box = h.map_toplevel(&mut agent, "reprise.netagent", 360, 200);
@@ -1742,17 +1468,10 @@ mod tests {
         );
 
         h.state.focus_window(chooser.id);
-        h.state.keyring_grant.slot = Some(Slot {
-            serial: 1,
-            at: Instant::now() - KEYRING_GRANT,
-            stage: Stage::Armed,
-        });
+        h.state.keyring_grant.slot =
+            Some(Slot { serial: 1, at: Instant::now() - KEYRING_GRANT, stage: Stage::Armed });
         h.map_toplevel(&mut gcr, "gcr-prompter", 300, 200);
-        assert_eq!(
-            h.state.focused,
-            Some(chooser.id),
-            "a lapsed grant gives nothing"
-        );
+        assert_eq!(h.state.focused, Some(chooser.id), "a lapsed grant gives nothing");
     }
 
     /// reprise-netagent's `call` on the keyring prompt's slot; the reply, empty while an arm is held.
@@ -1825,17 +1544,10 @@ mod tests {
         let serial = arm(&mut h);
         let gone = h.map_toplevel(&mut gcr, "gcr-prompter", 300, 200);
         h.state.unmap_window(gone.id);
-        assert_eq!(
-            h.state.keyring_grant.slot, None,
-            "the unmap emptied the slot"
-        );
+        assert_eq!(h.state.keyring_grant.slot, None, "the unmap emptied the slot");
         keyring(&mut h, Close(serial));
         h.roundtrip(&mut gcr);
-        assert_eq!(
-            gcr.side.closes.len(),
-            1,
-            "an unmapped prompt closes nothing"
-        );
+        assert_eq!(gcr.side.closes.len(), 1, "an unmapped prompt closes nothing");
     }
 
     #[test]
@@ -1848,20 +1560,12 @@ mod tests {
         let mut gcr = h.connect_as(TEST_PROMPTER_PID);
         let serial = arm(&mut h);
         let unlock = h.map_toplevel(&mut gcr, "gcr-prompter", 300, 200);
-        assert_eq!(
-            h.state.focused,
-            Some(editor.id),
-            "the prompt maps behind another program"
-        );
+        assert_eq!(h.state.focused, Some(editor.id), "the prompt maps behind another program");
         withdraw(&mut h, serial);
         h.roundtrip(&mut gcr);
         assert_eq!(gcr.side.closes, [unlock.shell], "its withdrawal closes it");
         h.state.unmap_window(unlock.id);
-        assert_eq!(
-            h.state.focused,
-            Some(editor.id),
-            "the editor keeps the keyboard"
-        );
+        assert_eq!(h.state.focused, Some(editor.id), "the editor keeps the keyboard");
     }
 
     #[test]
@@ -1871,38 +1575,21 @@ mod tests {
         withdraw(&mut h, withdrawn);
         let next = keyring(&mut h, crate::tray::KeyringCall::Arm);
         assert!(next.try_recv().is_err(), "the next arm waits");
-        assert!(
-            h.state.keyring_grant.lapse.is_some(),
-            "until the slot lapses at most"
-        );
+        assert!(h.state.keyring_grant.lapse.is_some(), "until the slot lapses at most");
 
         let stale = h.map_toplevel(&mut gcr, "gcr-prompter", 300, 200);
         h.roundtrip(&mut gcr);
-        assert_eq!(
-            gcr.side.closes,
-            [stale.shell],
-            "the withdrawn prompt closes as it maps"
-        );
-        assert_eq!(
-            h.state.focused,
-            Some(chooser.id),
-            "and never takes the keyboard"
-        );
+        assert_eq!(gcr.side.closes, [stale.shell], "the withdrawn prompt closes as it maps");
+        assert_eq!(h.state.focused, Some(chooser.id), "and never takes the keyboard");
         assert!(
             h.state.windows.iter().all(|w| w.attention.is_none()),
             "nor flashes its task button"
         );
-        let serial = next
-            .try_recv()
-            .expect("the held arm is answered once its window closed");
+        let serial = next.try_recv().expect("the held arm is answered once its window closed");
         assert!(h.state.keyring_grant.lapse.is_none());
 
         let unlock = h.map_toplevel(&mut gcr, "gcr-prompter", 300, 200);
-        assert_eq!(
-            h.state.focused,
-            Some(unlock.id),
-            "the next prompt takes its own slot"
-        );
+        assert_eq!(h.state.focused, Some(unlock.id), "the next prompt takes its own slot");
         keyring(&mut h, crate::tray::KeyringCall::Disarm(serial));
         h.roundtrip(&mut gcr);
         assert_eq!(gcr.side.closes.len(), 1, "an answered prompt stays");
@@ -1925,15 +1612,8 @@ mod tests {
 
         let retry = h.map_toplevel(&mut gcr, "gcr-prompter", 300, 200);
         h.roundtrip(&mut gcr);
-        assert!(
-            gcr.side.closes.is_empty(),
-            "the retry's window is not closed"
-        );
-        assert_eq!(
-            h.state.focused,
-            Some(retry.id),
-            "it takes the keyboard from the chooser"
-        );
+        assert!(gcr.side.closes.is_empty(), "the retry's window is not closed");
+        assert_eq!(h.state.focused, Some(retry.id), "it takes the keyboard from the chooser");
         assert_ne!(h.state.focused, Some(chooser.id));
 
         h.state.focus_window(chooser.id);
@@ -1966,12 +1646,8 @@ mod tests {
         let withdrawn = arm(&mut h);
         withdraw(&mut h, withdrawn);
         let late = keyring(&mut h, crate::tray::KeyringCall::Arm);
-        h.state
-            .keyring_slot_ended(Instant::now() + KEYRING_GRANT * 2);
-        assert!(
-            late.try_recv().is_err() && late.is_closed(),
-            "no serial for a caller gone on"
-        );
+        h.state.keyring_slot_ended(Instant::now() + KEYRING_GRANT * 2);
+        assert!(late.try_recv().is_err() && late.is_closed(), "no serial for a caller gone on");
         assert_eq!(h.state.keyring_grant.slot, None, "and nothing armed for it");
     }
 
@@ -1996,11 +1672,7 @@ mod tests {
         h.state.focus_window(terminal.id);
         h.state.focus_window(other.id);
         h.state.unmap_window(other.id);
-        assert_eq!(
-            h.state.focused,
-            Some(terminal.id),
-            "a window leaving hands the keyboard on"
-        );
+        assert_eq!(h.state.focused, Some(terminal.id), "a window leaving hands the keyboard on");
 
         let mut gcr = h.connect_as(TEST_PROMPTER_PID);
         let serial = arm(&mut h);
@@ -2008,10 +1680,7 @@ mod tests {
         h.state.focus_window(unlock.id);
         withdraw(&mut h, serial);
         h.state.unmap_window(unlock.id);
-        assert_eq!(
-            h.state.focused, None,
-            "the closed prompt hands the keyboard to nobody"
-        );
+        assert_eq!(h.state.focused, None, "the closed prompt hands the keyboard to nobody");
         assert_eq!(h.state.keyring_grant.closed, None);
 
         h.state.focus_window(terminal.id);
@@ -2093,11 +1762,7 @@ mod tests {
         let mut h = crate::harness::Harness::new();
         let (_, [_c, mut kio]) = typed_into_editor(&mut h);
         let login = h.map_modal_of(&mut kio, "org.kde.kiod6", None, (300, 200));
-        assert_eq!(
-            h.state.focused,
-            Some(login.id),
-            "the login box has the keyboard"
-        );
+        assert_eq!(h.state.focused, Some(login.id), "the login box has the keyboard");
         assert!(
             h.state.keyring_grant.arm_of(login.id).is_some(),
             "keys reach it only after its arm delay"
@@ -2115,11 +1780,7 @@ mod tests {
         h.key(30, false);
         h.roundtrip(&mut c);
         h.resize_self(&mut kio, login, 300, 200);
-        assert_eq!(
-            h.state.focused,
-            Some(login.id),
-            "it takes the keyboard back"
-        );
+        assert_eq!(h.state.focused, Some(login.id), "it takes the keyboard back");
         assert!(
             h.state.keyring_grant.arm_of(login.id).is_some(),
             "keys reach it only after its arm delay"
@@ -2132,11 +1793,7 @@ mod tests {
         let (editor, [_c, mut kio]) = typed_into_editor(&mut h);
         h.state.turns.age_client_input(PROMPT_INPUT);
         h.map_modal_of(&mut kio, "org.kde.kiod6", None, (300, 200));
-        assert_eq!(
-            h.state.focused,
-            Some(editor),
-            "the box maps behind the editor"
-        );
+        assert_eq!(h.state.focused, Some(editor), "the box maps behind the editor");
     }
 
     #[test]
@@ -2145,11 +1802,7 @@ mod tests {
         let (editor, [_c, mut kio]) = typed_into_editor(&mut h);
         h.state.config.focus.prompts.clear();
         h.map_modal_of(&mut kio, "org.kde.kiod6", None, (300, 200));
-        assert_eq!(
-            h.state.focused,
-            Some(editor),
-            "an empty list names no program"
-        );
+        assert_eq!(h.state.focused, Some(editor), "an empty list names no program");
         let mut stranger = h.connect_as(i32::MAX - 8);
         h.state.config.focus = Default::default();
         h.map_modal_of(&mut stranger, "stranger", None, (300, 200));
@@ -2165,11 +1818,7 @@ mod tests {
         let mut h = crate::harness::Harness::new();
         let (editor, [_c, mut kio]) = typed_into_editor(&mut h);
         h.map_toplevel(&mut kio, "org.kde.kiod6", 300, 200);
-        assert_eq!(
-            h.state.focused,
-            Some(editor),
-            "only a modal box takes the keyboard"
-        );
+        assert_eq!(h.state.focused, Some(editor), "only a modal box takes the keyboard");
     }
 
     #[test]
@@ -2187,11 +1836,7 @@ mod tests {
         h.key(30, true);
         h.key(30, false);
         h.roundtrip(&mut kio);
-        assert_eq!(
-            kio.side.keys,
-            [(30, true), (30, false)],
-            "a key after the arm types"
-        );
+        assert_eq!(kio.side.keys, [(30, true), (30, false)], "a key after the arm types");
     }
 
     #[test]
@@ -2200,11 +1845,7 @@ mod tests {
         let (editor, _clients) = typed_into_editor(&mut h);
         let mut app = h.connect_sandboxed_as(TEST_LISTED_PROMPT_PID);
         h.map_modal_of(&mut app, "org.kde.kiod6", None, (300, 200));
-        assert_eq!(
-            h.state.focused,
-            Some(editor),
-            "the box maps behind the editor"
-        );
+        assert_eq!(h.state.focused, Some(editor), "the box maps behind the editor");
     }
 
     #[test]
@@ -2230,26 +1871,15 @@ mod tests {
         h.state.keyring_grant.arm(Instant::now());
         let mut gcr = h.connect_as(TEST_PROMPTER_PID);
         let prompt = h.map_toplevel(&mut gcr, "gcr-prompter", 300, 200);
-        assert_eq!(
-            h.state.focused,
-            Some(prompt.id),
-            "the keyring prompt has the keyboard"
-        );
+        assert_eq!(h.state.focused, Some(prompt.id), "the keyring prompt has the keyboard");
         let mut kio = h.connect_as(TEST_LISTED_PROMPT_PID);
         let login = h.map_modal_of(&mut kio, "org.kde.kiod6", None, (300, 200));
-        assert_eq!(
-            h.state.focused,
-            Some(prompt.id),
-            "the login box waits for the keyboard"
-        );
+        assert_eq!(h.state.focused, Some(prompt.id), "the login box waits for the keyboard");
         assert!(
             h.state.keyring_grant.arm_of(prompt.id).is_some(),
             "the keyring prompt keeps its arm"
         );
-        assert!(
-            h.state.keyring_grant.arm_of(login.id).is_some(),
-            "the login box has its own"
-        );
+        assert!(h.state.keyring_grant.arm_of(login.id).is_some(), "the login box has its own");
         h.state.keyring_grant.forget(login.id);
         assert!(
             h.state.keyring_grant.arm_of(prompt.id).is_some(),

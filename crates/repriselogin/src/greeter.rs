@@ -48,20 +48,16 @@ impl fmt::Debug for GreeterRequest {
                     Some(_) => format_args!("<redacted>"),
                     None => format_args!("None"),
                 };
-                f.debug_struct("PostAuthResponse")
-                    .field("response", &shown)
-                    .finish()
+                f.debug_struct("PostAuthResponse").field("response", &shown).finish()
             }
             GreeterRequest::StartSession => f.write_str("StartSession"),
             GreeterRequest::CancelSession => f.write_str("CancelSession"),
             GreeterRequest::Power { action } => {
                 f.debug_struct("Power").field("action", action).finish()
             }
-            GreeterRequest::PowerAs { action, user } => f
-                .debug_struct("PowerAs")
-                .field("action", action)
-                .field("user", user)
-                .finish(),
+            GreeterRequest::PowerAs { action, user } => {
+                f.debug_struct("PowerAs").field("action", action).field("user", user).finish()
+            }
             GreeterRequest::HighContrast { on } => {
                 f.debug_struct("HighContrast").field("on", on).finish()
             }
@@ -208,22 +204,15 @@ mod tests {
     #[test]
     fn wire_shapes_are_pinned() {
         assert_eq!(
-            body(&GreeterRequest::CreateSession {
-                user: "anna".into()
-            }),
+            body(&GreeterRequest::CreateSession { user: "anna".into() }),
             r#"{"create_session":{"user":"anna"}}"#
         );
         assert_eq!(
-            body(&GreeterReply::AuthMessage {
-                kind: AuthKind::Secret,
-                text: "Password:".into()
-            }),
+            body(&GreeterReply::AuthMessage { kind: AuthKind::Secret, text: "Password:".into() }),
             r#"{"auth_message":{"kind":"secret","text":"Password:"}}"#
         );
         assert_eq!(
-            body(&GreeterRequest::Power {
-                action: PowerAction::PowerOff
-            }),
+            body(&GreeterRequest::Power { action: PowerAction::PowerOff }),
             r#"{"power":{"action":"power_off"}}"#
         );
         assert_eq!(
@@ -238,24 +227,16 @@ mod tests {
             r#"{"error":{"kind":"account","text":"User account has expired"}}"#
         );
         assert_eq!(
-            body(&GreeterReply::AdminNeeded {
-                action: PowerAction::PowerOff
-            }),
+            body(&GreeterReply::AdminNeeded { action: PowerAction::PowerOff }),
             r#"{"admin_needed":{"action":"power_off"}}"#
         );
         assert_eq!(
-            body(&GreeterRequest::PowerAs {
-                action: PowerAction::Reboot,
-                user: "anna".into()
-            }),
+            body(&GreeterRequest::PowerAs { action: PowerAction::Reboot, user: "anna".into() }),
             r#"{"power_as":{"action":"reboot","user":"anna"}}"#
         );
         assert_eq!(serde_json::to_string(&Note::Remote).unwrap(), r#""remote""#);
         assert_eq!(serde_json::to_string(&Note::Locked).unwrap(), r#""locked""#);
-        assert_eq!(
-            serde_json::to_string(&Notice::SwitchUser).unwrap(),
-            r#""switch_user""#
-        );
+        assert_eq!(serde_json::to_string(&Notice::SwitchUser).unwrap(), r#""switch_user""#);
     }
 
     #[test]
@@ -277,10 +258,7 @@ mod tests {
         let json = body(&GreeterReply::Greeting(g.clone()));
         assert!(json.starts_with(r#"{"greeting":{"interface":"classic","#));
         assert!(json.contains(r#""notice":"session_ended_early""#));
-        assert_eq!(
-            decode::<GreeterReply>(json.as_bytes()).unwrap(),
-            GreeterReply::Greeting(g)
-        );
+        assert_eq!(decode::<GreeterReply>(json.as_bytes()).unwrap(), GreeterReply::Greeting(g));
     }
 
     #[test]
@@ -296,11 +274,7 @@ mod tests {
             notice: None,
             outputs: vec![LoginOutput {
                 name: "DP-1".into(),
-                mode: Some(LoginMode {
-                    width: 2560,
-                    height: 1440,
-                    refresh_mhz: Some(59_951),
-                }),
+                mode: Some(LoginMode { width: 2560, height: 1440, refresh_mhz: Some(59_951) }),
                 quarters: 5,
                 transform: Transform::Rotate270,
                 position: Some((-2560, 0)),
@@ -324,10 +298,7 @@ mod tests {
             ),
             "{json}"
         );
-        assert_eq!(
-            decode::<GreeterReply>(json.as_bytes()).unwrap(),
-            GreeterReply::Greeting(g)
-        );
+        assert_eq!(decode::<GreeterReply>(json.as_bytes()).unwrap(), GreeterReply::Greeting(g));
         let builtin = serde_json::to_string(&Background::Builtin("reprise:tarn/dusk".into()));
         assert_eq!(builtin.unwrap(), r#"{"builtin":"reprise:tarn/dusk"}"#);
     }
@@ -339,10 +310,7 @@ mod tests {
             panic!("a greeting");
         };
         assert_eq!((g.outputs, g.background), (vec![], None));
-        assert!(
-            g.animation,
-            "a daemon that sends no animation key leaves it on"
-        );
+        assert!(g.animation, "a daemon that sends no animation key leaves it on");
         assert_eq!(
             g.color_scheme, None,
             "a daemon that sends no color_scheme key leaves the default scheme"
@@ -376,46 +344,30 @@ mod tests {
 
     #[test]
     fn a_response_round_trips_in_hex() {
-        let sent = GreeterRequest::PostAuthResponse {
-            response: Some(Zeroizing::new("hun\"ter2".into())),
-        };
+        let sent =
+            GreeterRequest::PostAuthResponse { response: Some(Zeroizing::new("hun\"ter2".into())) };
         let json = body(&sent);
-        assert_eq!(
-            json,
-            r#"{"post_auth_response":{"response":"68756e2274657232"}}"#
-        );
+        assert_eq!(json, r#"{"post_auth_response":{"response":"68756e2274657232"}}"#);
         assert_eq!(decode::<GreeterRequest>(json.as_bytes()).unwrap(), sent);
         let none = GreeterRequest::PostAuthResponse { response: None };
-        assert_eq!(
-            decode::<GreeterRequest>(body(&none).as_bytes()).unwrap(),
-            none
-        );
+        assert_eq!(decode::<GreeterRequest>(body(&none).as_bytes()).unwrap(), none);
     }
 
     #[test]
     fn debug_of_a_response_never_shows_it() {
-        let m = GreeterRequest::PostAuthResponse {
-            response: Some(Zeroizing::new("hunter2".into())),
-        };
+        let m =
+            GreeterRequest::PostAuthResponse { response: Some(Zeroizing::new("hunter2".into())) };
         let shown = format!("{m:?}");
         assert!(!shown.contains("hunter2"), "{shown}");
         assert_eq!(shown, "PostAuthResponse { response: <redacted> }");
         assert_eq!(
-            format!(
-                "{:?}",
-                GreeterRequest::CreateSession {
-                    user: "anna".into()
-                }
-            ),
+            format!("{:?}", GreeterRequest::CreateSession { user: "anna".into() }),
             r#"CreateSession { user: "anna" }"#
         );
         assert_eq!(
             format!(
                 "{:?}",
-                GreeterRequest::PowerAs {
-                    action: PowerAction::Reboot,
-                    user: "anna".into()
-                }
+                GreeterRequest::PowerAs { action: PowerAction::Reboot, user: "anna".into() }
             ),
             r#"PowerAs { action: Reboot, user: "anna" }"#
         );

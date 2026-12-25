@@ -245,23 +245,17 @@ impl State {
                 let mime = (path.file_name())
                     .and_then(|n| self.with_mime(|db| db.mime_of_name(&n.to_string_lossy())));
                 let app = app.clone().or_else(|| {
-                    let i = lists
-                        .as_ref()?
-                        .default_app(mime.as_deref()?, &self.app_index)?;
+                    let i = lists.as_ref()?.default_app(mime.as_deref()?, &self.app_index)?;
                     Some(self.app_index[i].clone())
                 });
                 (path, app, mime)
             })
             .collect();
         self.spawn_fs_job(move || {
-            let borrowed: Vec<reprisefs::recent::Opening> = (opened.iter())
-                .map(|(p, a, m)| (p.as_path(), a.as_ref(), m.as_deref()))
-                .collect();
+            let borrowed: Vec<reprisefs::recent::Opening> =
+                (opened.iter()).map(|(p, a, m)| (p.as_path(), a.as_ref(), m.as_deref())).collect();
             if let Err(e) = reprisefs::recent::record_at(&xbel, &borrowed) {
-                log::warn!(
-                    "recent files: could not record {} files: {e}",
-                    borrowed.len()
-                );
+                log::warn!("recent files: could not record {} files: {e}", borrowed.len());
             }
             Box::new(|_: &mut State| {})
         });
@@ -353,9 +347,8 @@ impl State {
         let (found, statting) = (self.recent.found.clone(), self.recent.statting.clone());
         self.spawn_fs_job(move || {
             let table = std::fs::read("/proc/self/mounts").unwrap_or_default();
-            let mounts: Vec<PathBuf> = (reprisefs::places::mount_table(&table).into_iter())
-                .map(|(m, _)| m)
-                .collect();
+            let mounts: Vec<PathBuf> =
+                (reprisefs::places::mount_table(&table).into_iter()).map(|(m, _)| m).collect();
             let probe = Probe {
                 found: &found,
                 statting: &statting,
@@ -383,15 +376,13 @@ impl State {
         if std::mem::replace(&mut self.recent.retry_armed, true) {
             return;
         }
-        let added = self
-            .handle
-            .insert_source(Timer::from_duration(wait), |_, _, state| {
-                state.recent.retry_armed = false;
-                if std::mem::take(&mut state.recent.recheck) {
-                    state.check_recent();
-                }
-                TimeoutAction::Drop
-            });
+        let added = self.handle.insert_source(Timer::from_duration(wait), |_, _, state| {
+            state.recent.retry_armed = false;
+            if std::mem::take(&mut state.recent.recheck) {
+                state.check_recent();
+            }
+            TimeoutAction::Drop
+        });
         if let Err(e) = added {
             self.recent.retry_armed = false;
             log::warn!("recent check retry timer: {e}");
@@ -423,11 +414,7 @@ impl State {
                         None
                     };
                     built.map(|(items, rows, icons)| {
-                        let kind = MenuKind::JumpList {
-                            rows,
-                            target,
-                            button,
-                        };
+                        let kind = MenuKind::JumpList { rows, target, button };
                         (items, kind, icons)
                     })
                 }
@@ -459,11 +446,7 @@ impl State {
 /// The top of a menu at `y` resized from `old_h` to `new_h`: one standing on the `usable` area's
 /// bottom (opened up from the taskbar) keeps its bottom edge, and none stands past it.
 pub(crate) fn keep_bottom(y: i32, old_h: i32, new_h: i32, usable: Rect) -> i32 {
-    let top = if y + old_h >= usable.bottom() {
-        y + old_h - new_h
-    } else {
-        y
-    };
+    let top = if y + old_h >= usable.bottom() { y + old_h - new_h } else { y };
     top.min(usable.bottom() - new_h).max(usable.y)
 }
 
@@ -497,12 +480,7 @@ mod tests {
     }
 
     fn probe<'a>(docs: &'a RecentDocs, mounts: &'a [PathBuf], stat: Stat) -> Probe<'a> {
-        Probe {
-            found: &docs.found,
-            statting: &docs.statting,
-            mounts,
-            stat,
-        }
+        Probe { found: &docs.found, statting: &docs.statting, mounts, stat }
     }
 
     fn checked(docs: &mut RecentDocs) {
@@ -542,18 +520,11 @@ mod tests {
         assert_eq!(docs.current(10).len(), 5, "nothing checked: all listed");
 
         let (_, paths) = docs.start_check(Instant::now(), true).unwrap();
-        assert!(
-            docs.start_check(Instant::now(), true).is_none(),
-            "one check at a time"
-        );
+        assert!(docs.start_check(Instant::now(), true).is_none(), "one check at a time");
         let (found, statting) = (docs.found.clone(), docs.statting.clone());
         let job = std::thread::spawn(move || {
-            let probe = Probe {
-                found: &found,
-                statting: &statting,
-                mounts: &[],
-                stat: open_then_stat,
-            };
+            let probe =
+                Probe { found: &found, statting: &statting, mounts: &[], stat: open_then_stat };
             check(&paths, &probe)
         });
         let end = Instant::now() + Duration::from_secs(5);
@@ -562,10 +533,7 @@ mod tests {
             std::thread::sleep(Duration::from_millis(5));
         }
         let listed = Instant::now();
-        assert_eq!(
-            docs.current(10),
-            [kept.clone(), hang.clone(), later.clone()]
-        );
+        assert_eq!(docs.current(10), [kept.clone(), hang.clone(), later.clone()]);
         assert!(listed.elapsed() < Duration::from_secs(1));
         assert!(!job.is_finished(), "the check still hangs");
 
@@ -604,12 +572,8 @@ mod tests {
         let (first, paths) = docs.start_check(t0, true).unwrap();
         let (found, statting, table) = (docs.found.clone(), docs.statting.clone(), mounts.clone());
         let job = std::thread::spawn(move || {
-            let probe = Probe {
-                found: &found,
-                statting: &statting,
-                mounts: &table,
-                stat: open_then_stat,
-            };
+            let probe =
+                Probe { found: &found, statting: &statting, mounts: &table, stat: open_then_stat };
             check_with_dirs(paths, &probe, Vec::new)
         });
         let end = Instant::now() + Duration::from_secs(5);
@@ -620,10 +584,7 @@ mod tests {
 
         std::fs::remove_file(&local).unwrap();
         let fresh = t0 + crate::fsjobs::STUCK / 2;
-        assert!(
-            docs.start_check(fresh, true).is_none(),
-            "the first is fresh"
-        );
+        assert!(docs.start_check(fresh, true).is_none(), "the first is fresh");
         let (second, paths) = docs.start_check(t0 + crate::fsjobs::STUCK, true).unwrap();
         let (dirs, asked) =
             check_with_dirs(paths, &probe(&docs, &mounts, open_then_stat), Vec::new);
@@ -655,12 +616,8 @@ mod tests {
         std::fs::create_dir_all(&documents).unwrap();
         std::fs::create_dir_all(&music).unwrap();
         let docs = RecentDocs::at(None);
-        let dirs = || {
-            vec![
-                (documents.clone(), "folder-documents"),
-                (music.clone(), "folder-music"),
-            ]
-        };
+        let dirs =
+            || vec![(documents.clone(), "folder-documents"), (music.clone(), "folder-music")];
         let places = |docs: &RecentDocs| -> Vec<String> {
             crate::startmenu::places(
                 false,
@@ -702,10 +659,7 @@ mod tests {
         assert_eq!(docs.document_dirs(), [], "nothing read yet");
 
         let first = || {
-            vec![
-                (home.join("Documents"), "folder-documents"),
-                (home.join("Music"), "folder-music"),
-            ]
+            vec![(home.join("Documents"), "folder-documents"), (home.join("Music"), "folder-music")]
         };
         let moved = || vec![(home.join("Papers"), "folder-documents")];
         let (id, paths) = docs.start_check(Instant::now(), false).unwrap();
@@ -724,10 +678,7 @@ mod tests {
         let (dirs, asked) =
             check_with_dirs(paths, &probe(&docs, &[], |p| std::fs::metadata(p)), moved);
         assert!(docs.land_check(id, dirs, asked));
-        assert_eq!(
-            docs.document_dirs(),
-            [(home.join("Papers"), "folder-documents")]
-        );
+        assert_eq!(docs.document_dirs(), [(home.join("Papers"), "folder-documents")]);
         assert!(!docs.is_document_dir(&home.join("Documents")));
         let _ = std::fs::remove_dir_all(&home);
     }
@@ -798,25 +749,17 @@ mod tests {
             menu.relist_to(items, kind, RowIcons::default(), |l, _| l.column_width)
         };
         let listed = |menu: &Menu| -> Vec<Option<PathBuf>> {
-            let MenuKind::Documents { paths, .. } = &menu.kind else {
-                unreachable!()
-            };
+            let MenuKind::Documents { paths, .. } = &menu.kind else { unreachable!() };
             paths[2..].to_vec()
         };
 
         std::fs::write(&xbel_path, xbel(&[&c, &a, &b])).unwrap();
         assert!(read(&mut docs));
         assert!(relist(&mut menu, &docs));
-        assert_eq!(
-            listed(&menu),
-            [Some(c.clone()), Some(a.clone()), Some(b.clone())]
-        );
+        assert_eq!(listed(&menu), [Some(c.clone()), Some(a.clone()), Some(b.clone())]);
         assert_eq!(menu.items[2], MenuItem::entry("c.txt"));
         assert_eq!(menu.hovered, Some(4), "b.txt kept the hover a row down");
-        assert_eq!(
-            menu.layout,
-            MenuLayout::compute_styled(&style, &menu.items, usize::MAX)
-        );
+        assert_eq!(menu.layout, MenuLayout::compute_styled(&style, &menu.items, usize::MAX));
         assert!(!read(&mut docs), "the xbel did not change");
         assert!(!relist(&mut menu, &docs));
 
@@ -833,10 +776,7 @@ mod tests {
         std::fs::remove_file(&c).unwrap();
         checked(&mut docs);
         assert!(relist(&mut menu, &docs));
-        assert_eq!(
-            listed(&menu),
-            [Some(d.clone()), Some(a.clone()), Some(b.clone())]
-        );
+        assert_eq!(listed(&menu), [Some(d.clone()), Some(a.clone()), Some(b.clone())]);
         assert_eq!(menu.hovered, Some(3), "a.txt slid up under the hover");
 
         for f in [&a, &b, &d] {
@@ -860,10 +800,6 @@ mod tests {
             270,
             "a menu grown past the bottom moves up"
         );
-        assert_eq!(
-            keep_bottom(100, 200, 150, usable),
-            100,
-            "a menu off the bottom keeps its top"
-        );
+        assert_eq!(keep_bottom(100, 200, 150, usable), 100, "a menu off the bottom keeps its top");
     }
 }

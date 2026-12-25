@@ -25,9 +25,7 @@ pub fn max(dev: &Path) -> Option<Link> {
 }
 
 fn read(dev: &Path, which: &str) -> Option<Link> {
-    let width = read_trim(&dev.join(format!("{which}_link_width")))?
-        .parse::<u32>()
-        .ok()?;
+    let width = read_trim(&dev.join(format!("{which}_link_width")))?.parse::<u32>().ok()?;
     let generation = generation(&read_trim(&dev.join(format!("{which}_link_speed")))?)?;
     (width > 0).then_some((generation, width))
 }

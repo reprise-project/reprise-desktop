@@ -24,11 +24,7 @@ pub(crate) enum Task {
     /// 0-based.
     GoTo(u64),
     /// Find `query` in every page but `shown`, in the search's order from it.
-    Find {
-        query: String,
-        opts: FindOpts,
-        shown: usize,
-    },
+    Find { query: String, opts: FindOpts, shown: usize },
     /// Copy the bytes up to the file's size when opened, unless the target is that file, and open
     /// the copy.
     Copy(PathBuf),
@@ -114,42 +110,30 @@ impl Walk {
         });
         let wake: Arc<dyn Fn() + Send + Sync> = Arc::new(wake);
         let (tx, ended) = std::sync::mpsc::channel();
-        let ctl = Ctl {
-            shared: shared.clone(),
-        };
+        let ctl = Ctl { shared: shared.clone() };
         let (ticks, tick) = (shared.clone(), wake.clone());
-        std::thread::Builder::new()
-            .name("notepad-walk-tick".into())
-            .spawn(move || {
+        std::thread::Builder::new().name("notepad-walk-tick".into()).spawn(move || {
+            std::thread::sleep(WAKE_EVERY);
+            while !ticks.over.load(Ordering::Relaxed) {
+                tick();
                 std::thread::sleep(WAKE_EVERY);
-                while !ticks.over.load(Ordering::Relaxed) {
-                    tick();
-                    std::thread::sleep(WAKE_EVERY);
-                }
-            })?;
+            }
+        })?;
         let walking = shared.clone();
-        let spawned = std::thread::Builder::new()
-            .name("notepad-walk".into())
-            .spawn(move || {
-                let outcome = ended_as(work(&mut p, &ctl), ctl.cancelled());
-                if !ctl.cancelled() {
-                    p.look_for_change();
-                }
-                walking.over.store(true, Ordering::Relaxed);
-                let _ = tx.send((p, outcome));
-                wake();
-            });
+        let spawned = std::thread::Builder::new().name("notepad-walk".into()).spawn(move || {
+            let outcome = ended_as(work(&mut p, &ctl), ctl.cancelled());
+            if !ctl.cancelled() {
+                p.look_for_change();
+            }
+            walking.over.store(true, Ordering::Relaxed);
+            let _ = tx.send((p, outcome));
+            wake();
+        });
         if let Err(e) = spawned {
             shared.over.store(true, Ordering::Relaxed);
             return Err(e);
         }
-        Ok(Walk {
-            shared,
-            total,
-            ended,
-            started: Instant::now(),
-            abandoned: false,
-        })
+        Ok(Walk { shared, total, ended, started: Instant::now(), abandoned: false })
     }
 
     /// The view has the counts the walk made. A walk whose thread died ends failed.
@@ -315,10 +299,7 @@ fn find(p: &mut Paged, query: &str, opts: &FindOpts, shown: usize, ctl: &Ctl) ->
             let lines = held.lines();
             let from = match opts.down {
                 true => Pos::default(),
-                false => Pos {
-                    line: lines.len() - 1,
-                    col: lines.last().map_or(0, String::len),
-                },
+                false => Pos { line: lines.len() - 1, col: lines.last().map_or(0, String::len) },
             };
             if let Some(hit) = multiedit::find(lines, query, from, opts) {
                 return Ok(Found::Hit(k, hit));
@@ -345,24 +326,12 @@ fn across(p: &mut Paged, k: usize, query: &str, opts: &FindOpts) -> io::Result<O
     }
     let next = p.read(k + 1)?;
     let last = page.text.rsplit('\n').next().unwrap_or("");
-    let tail_at = last
-        .char_indices()
-        .rev()
-        .nth(reach - 1)
-        .map_or(0, |(i, _)| i);
+    let tail_at = last.char_indices().rev().nth(reach - 1).map_or(0, |(i, _)| i);
     let tail = &last[tail_at..];
-    let head: String = next
-        .text
-        .chars()
-        .take_while(|&c| c != '\n')
-        .take(reach)
-        .collect();
+    let head: String = next.text.chars().take_while(|&c| c != '\n').take(reach).collect();
     let seam = [format!("{tail}{head}")];
     let mut from = Pos::default();
-    let forward = FindOpts {
-        down: true,
-        ..opts.clone()
-    };
+    let forward = FindOpts { down: true, ..opts.clone() };
     while let Some((s, e)) = multiedit::find(&seam, query, from, &forward) {
         if s.col >= tail.len() {
             break;
@@ -373,10 +342,8 @@ fn across(p: &mut Paged, k: usize, query: &str, opts: &FindOpts) -> io::Result<O
                 col: last.len() - tail.len() + s.col,
             }));
         }
-        from = Pos {
-            line: 0,
-            col: s.col + seam[0][s.col..].chars().next().map_or(1, char::len_utf8),
-        };
+        from =
+            Pos { line: 0, col: s.col + seam[0][s.col..].chars().next().map_or(1, char::len_utf8) };
     }
     Ok(None)
 }

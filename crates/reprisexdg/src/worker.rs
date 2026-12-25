@@ -30,12 +30,7 @@ pub struct Queue<J> {
 
 impl<J: Send + 'static> Queue<J> {
     pub fn new(thread: impl Into<String>, run: impl Fn(J) + Send + Sync + 'static) -> Queue<J> {
-        Queue {
-            thread: thread.into(),
-            idle: IDLE,
-            run: Arc::new(run),
-            jobs: Arc::default(),
-        }
+        Queue { thread: thread.into(), idle: IDLE, run: Arc::new(run), jobs: Arc::default() }
     }
 
     /// Hands `job` back if no thread starts.
@@ -63,24 +58,22 @@ impl<J: Send + 'static> Queue<J> {
         let (tx, rx) = channel::<J>();
         let (thread, idle) = (self.thread.clone(), self.idle);
         let (run, jobs) = (self.run.clone(), self.jobs.clone());
-        std::thread::Builder::new()
-            .name(self.thread.clone())
-            .spawn(move || {
-                loop {
-                    let job = match rx.recv_timeout(idle) {
-                        Ok(job) => job,
-                        Err(RecvTimeoutError::Timeout) => match last_look(&mut lock(&jobs), &rx) {
-                            Some(job) => job,
-                            None => return,
-                        },
-                        Err(RecvTimeoutError::Disconnected) => return,
-                    };
-                    let ran = std::panic::AssertUnwindSafe(|| run(job));
-                    if std::panic::catch_unwind(ran).is_err() {
-                        log::warn!("a job on the {thread} thread panicked");
-                    }
+        std::thread::Builder::new().name(self.thread.clone()).spawn(move || {
+            loop {
+                let job = match rx.recv_timeout(idle) {
+                    Ok(job) => job,
+                    Err(RecvTimeoutError::Timeout) => match last_look(&mut lock(&jobs), &rx) {
+                        Some(job) => job,
+                        None => return,
+                    },
+                    Err(RecvTimeoutError::Disconnected) => return,
+                };
+                let ran = std::panic::AssertUnwindSafe(|| run(job));
+                if std::panic::catch_unwind(ran).is_err() {
+                    log::warn!("a job on the {thread} thread panicked");
                 }
-            })?;
+            }
+        })?;
         Ok(tx)
     }
 
@@ -140,10 +133,7 @@ impl Worker {
 
     /// Calls `wake` on its thread after each job, for a loop to take a late answer.
     pub fn waking(name: &'static str, wake: impl Fn() + Send + Sync + 'static) -> Worker {
-        let state = State {
-            wake: Some(Box::new(wake)),
-            ..State::default()
-        };
+        let state = State { wake: Some(Box::new(wake)), ..State::default() };
         Worker::with_state(name, state)
     }
 
@@ -159,11 +149,7 @@ impl Worker {
                 wake();
             }
         };
-        Worker {
-            name,
-            queue: Queue::new(format!("{name}-worker"), run),
-            state,
-        }
+        Worker { name, queue: Queue::new(format!("{name}-worker"), run), state }
     }
 
     pub fn send<T: Send + 'static>(&self, job: impl FnOnce() -> T + Send + 'static) -> Answer<T> {
@@ -187,11 +173,7 @@ impl Worker {
             log::warn!("{} worker is not running; its job is dropped", self.name);
         }
         drop(sent);
-        Answer {
-            rx,
-            seq,
-            state: self.state.clone(),
-        }
+        Answer { rx, seq, state: self.state.clone() }
     }
 
     /// `None` past `wait`, and at once, queuing nothing, while the worker is [`Worker::stuck`].
@@ -351,10 +333,7 @@ mod tests {
         let jobs = Mutex::new(Some(tx.clone()));
         tx.send(7).unwrap();
         assert_eq!(last_look(&mut lock(&jobs), &rx), Some(7));
-        assert!(
-            lock(&jobs).is_some(),
-            "the thread goes on, so sends still go to it"
-        );
+        assert!(lock(&jobs).is_some(), "the thread goes on, so sends still go to it");
         assert_eq!(last_look(&mut lock(&jobs), &rx), None);
         assert!(lock(&jobs).is_none(), "the next send starts another thread");
     }
@@ -396,10 +375,7 @@ mod tests {
             assert!(std::time::Instant::now() < until, "the thread never ended");
             std::thread::yield_now();
         }
-        assert!(
-            lock(&seen).iter().copied().eq(0..2000),
-            "every job, in order"
-        );
+        assert!(lock(&seen).iter().copied().eq(0..2000), "every job, in order");
     }
 
     #[test]
@@ -421,11 +397,7 @@ mod tests {
         go.send(()).unwrap();
         let got: Vec<u32> = std::iter::from_fn(|| runs.recv_timeout(LONG).ok()).collect();
         assert_eq!(got, [0, 1, 2]);
-        assert_eq!(
-            runs.try_recv(),
-            Err(TryRecvError::Disconnected),
-            "the thread ended at once"
-        );
+        assert_eq!(runs.try_recv(), Err(TryRecvError::Disconnected), "the thread ended at once");
     }
 
     #[test]
@@ -452,16 +424,8 @@ mod tests {
             assert!(std::time::Instant::now() < until, "the job never finished");
             std::thread::yield_now();
         }
-        assert_eq!(
-            ran.load(Ordering::Acquire),
-            1,
-            "the skipped ask queued nothing"
-        );
-        assert_eq!(
-            w.ask(LONG, || 2),
-            Some(2),
-            "the late answer is not handed on"
-        );
+        assert_eq!(ran.load(Ordering::Acquire), 1, "the skipped ask queued nothing");
+        assert_eq!(w.ask(LONG, || 2), Some(2), "the late answer is not handed on");
     }
 
     #[test]
@@ -469,10 +433,7 @@ mod tests {
         let w = Worker::new("test");
         let (landed, late) = channel::<u32>();
         let l = landed.clone();
-        assert_eq!(
-            w.ask_or_leave("a", LONG, || 1, move |n| l.send(n).unwrap()),
-            Some(1)
-        );
+        assert_eq!(w.ask_or_leave("a", LONG, || 1, move |n| l.send(n).unwrap()), Some(1));
         let (go, gate) = channel::<()>();
         let held = w.ask_or_leave(
             "a",
@@ -487,16 +448,9 @@ mod tests {
         assert!(w.stuck());
         let start = std::time::Instant::now();
         assert_eq!(w.ask_or_leave("a", LONG, || 3, |_| {}), None);
-        assert!(
-            start.elapsed() < LONG / 2,
-            "a stuck worker is not waited on"
-        );
+        assert!(start.elapsed() < LONG / 2, "a stuck worker is not waited on");
         go.send(()).unwrap();
-        assert_eq!(
-            late.recv_timeout(LONG),
-            Ok(2),
-            "the late answer is handed on"
-        );
+        assert_eq!(late.recv_timeout(LONG), Ok(2), "the late answer is handed on");
         assert!(late.recv_timeout(Duration::from_millis(20)).is_err());
     }
 
@@ -504,12 +458,7 @@ mod tests {
     fn while_stuck_only_the_latest_ask_or_leave_waits_behind() {
         let w = Worker::new("test");
         let (go, gate) = channel::<()>();
-        let held = w.ask_or_leave(
-            "a",
-            Duration::from_millis(20),
-            move || gate.recv().ok(),
-            |_| {},
-        );
+        let held = w.ask_or_leave("a", Duration::from_millis(20), move || gate.recv().ok(), |_| {});
         assert_eq!(held, None);
         assert!(w.stuck());
         let (first_late, first) = channel::<u32>();
@@ -540,12 +489,7 @@ mod tests {
     fn while_stuck_an_ask_or_leave_under_another_key_does_not_replace_one() {
         let w = Worker::new("test");
         let (go, gate) = channel::<()>();
-        let held = w.ask_or_leave(
-            "a",
-            Duration::from_millis(20),
-            move || gate.recv().ok(),
-            |_| {},
-        );
+        let held = w.ask_or_leave("a", Duration::from_millis(20), move || gate.recv().ok(), |_| {});
         assert_eq!(held, None);
         assert!(w.stuck());
         let (landed, late) = channel::<u32>();
@@ -565,26 +509,14 @@ mod tests {
     fn a_left_behind_job_that_panics_leaves_the_other_keys_jobs_running() {
         let w = Worker::new("test");
         let (go, gate) = channel::<()>();
-        let held = w.ask_or_leave(
-            "a",
-            Duration::from_millis(20),
-            move || gate.recv().ok(),
-            |_| {},
-        );
+        let held = w.ask_or_leave("a", Duration::from_millis(20), move || gate.recv().ok(), |_| {});
         assert_eq!(held, None);
         let panics = || -> u32 { panic!("a left-behind job that panics") };
         assert_eq!(w.ask_or_leave("a", LONG, panics, |_| {}), None);
         let (landed, late) = channel::<u32>();
-        assert_eq!(
-            w.ask_or_leave("b", LONG, || 2, move |n| landed.send(n).unwrap()),
-            None
-        );
+        assert_eq!(w.ask_or_leave("b", LONG, || 2, move |n| landed.send(n).unwrap()), None);
         go.send(()).unwrap();
-        assert_eq!(
-            late.recv_timeout(LONG),
-            Ok(2),
-            "the job after the panic runs"
-        );
+        assert_eq!(late.recv_timeout(LONG), Ok(2), "the job after the panic runs");
     }
 
     #[test]
@@ -600,10 +532,7 @@ mod tests {
         go.send(()).unwrap();
         let until = std::time::Instant::now() + LONG;
         while w.stuck() {
-            assert!(
-                std::time::Instant::now() < until,
-                "the panic left the worker stuck"
-            );
+            assert!(std::time::Instant::now() < until, "the panic left the worker stuck");
             std::thread::yield_now();
         }
         assert_eq!(w.ask(LONG, || 2), Some(2), "the next job runs");
@@ -652,10 +581,7 @@ mod tests {
         let s = seen.clone();
         let start = std::time::Instant::now();
         assert_eq!(w.run(LONG, move || s.lock().unwrap().push(2)), None);
-        assert!(
-            start.elapsed() < LONG / 2,
-            "a run on a stuck worker waits for nothing"
-        );
+        assert!(start.elapsed() < LONG / 2, "a run on a stuck worker waits for nothing");
         let s = seen.clone();
         let third = w.send(move || s.lock().unwrap().push(3));
         go.send(()).unwrap();

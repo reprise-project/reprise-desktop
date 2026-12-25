@@ -29,10 +29,8 @@ pub fn layout(m: &Security, theme: &Theme, text: &TextRenderer, output: Rect) ->
     let centred = |w: i32, y: i32, h: i32| Rect::new(cx - w / 2, y, w, h);
     let item_px = u.px(ITEM_PX);
     let items = m.items();
-    let widest = (items.iter())
-        .map(|i| text.measure(&plain(&i.label()), false, item_px))
-        .max()
-        .unwrap_or(0);
+    let widest =
+        (items.iter()).map(|i| text.measure(&plain(&i.label()), false, item_px)).max().unwrap_or(0);
     let item_w = (widest + 2 * u.len(ITEM_PAD)).max(u.len(ITEM_W));
     let cancel = plain(&crate::security::text::cancel());
     let button_w =
@@ -57,11 +55,7 @@ pub fn layout(m: &Security, theme: &Theme, text: &TextRenderer, output: Rect) ->
     );
     let arrow = Rect::new(power.right(), power.y, MENU_W, POWER_H);
     parts.extend([(Part::Power, power), (Part::PowerMenu, arrow)]);
-    SecurityLayout {
-        output,
-        dialog: None,
-        parts,
-    }
+    SecurityLayout { output, dialog: None, parts }
 }
 
 fn face(m: &Security, part: Part) -> Face {
@@ -101,15 +95,7 @@ pub fn draw(
             (Part::Item(i), Some(cs)) => {
                 let ink = ink_of(cs, m.live(part), f);
                 let label = i.label();
-                contrast_item(
-                    c,
-                    text,
-                    at(r),
-                    (&label, m.underlined),
-                    (item_px, s),
-                    ink,
-                    cs,
-                );
+                contrast_item(c, text, at(r), (&label, m.underlined), (item_px, s), ink, cs);
             }
             (Part::Item(i), None) => {
                 if f != Face::Rest {
@@ -171,6 +157,5 @@ fn contrast_item(
     }
     let words = plain(label);
     let shown = text.ellipsize(&words, r.width, false, px);
-    text.pinned(shown.lang)
-        .draw(c, r, &shown.text, false, ink, Align::Center, px);
+    text.pinned(shown.lang).draw(c, r, &shown.text, false, ink, Align::Center, px);
 }

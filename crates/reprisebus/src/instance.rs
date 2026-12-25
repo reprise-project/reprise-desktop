@@ -43,9 +43,7 @@ impl Handoff {
     /// This process's own start.
     pub fn from_env() -> Handoff {
         Handoff {
-            token: std::env::var("XDG_ACTIVATION_TOKEN")
-                .ok()
-                .and_then(usable_token),
+            token: std::env::var("XDG_ACTIVATION_TOKEN").ok().and_then(usable_token),
             by_key: std::env::var_os(KEYBOARD_LAUNCH_ENV).is_some_and(|v| v == "1"),
         }
     }
@@ -84,10 +82,7 @@ impl Handoff {
                 .and_then(|v| <&str>::try_from(&**v).ok())
                 .map(str::to_string)
                 .and_then(usable_token),
-            by_key: data
-                .get(BY_KEY)
-                .and_then(|v| bool::try_from(&**v).ok())
-                .unwrap_or(false),
+            by_key: data.get(BY_KEY).and_then(|v| bool::try_from(&**v).ok()).unwrap_or(false),
         }
     }
 }
@@ -128,9 +123,7 @@ const REFUSED: u8 = 2;
 impl Settled {
     /// Whether this call settled it, as `how`.
     fn settle(&self, how: u8) -> bool {
-        (self.0)
-            .compare_exchange(PENDING, how, Ordering::AcqRel, Ordering::Acquire)
-            .is_ok()
+        (self.0).compare_exchange(PENDING, how, Ordering::AcqRel, Ordering::Acquire).is_ok()
     }
 
     fn is(&self, how: u8) -> bool {
@@ -331,13 +324,7 @@ fn claim_shown_on(
     };
     let answers = Answers::default();
     let (app, requests) = owner(Some(within), Some(answers.clone()));
-    let mut showing = Showing {
-        conn,
-        connect: Box::new(connect),
-        app,
-        answers,
-        name: None,
-    };
+    let mut showing = Showing { conn, connect: Box::new(connect), app, answers, name: None };
     if let Some(name) = name.filter(|_| hand) {
         match showing.ask(name, RequestNameFlags::DO_NOT_QUEUE) {
             Ok(true) => showing.name = Some(name.to_string()),
@@ -435,13 +422,9 @@ fn hand(
                 Some((action, params)) => {
                     let params: Vec<Variant> = params.into_iter().map(Variant::from).collect();
                     let body = (action, params, data);
-                    app.call_with_flags::<_, _, ()>("ActivateAction", none, &body)
-                        .await
+                    app.call_with_flags::<_, _, ()>("ActivateAction", none, &body).await
                 }
-                None => {
-                    app.call_with_flags::<_, _, ()>("Activate", none, &(data,))
-                        .await
-                }
+                None => app.call_with_flags::<_, _, ()>("Activate", none, &(data,)).await,
             }
             .map(drop)
         };
@@ -459,19 +442,14 @@ fn hand(
         let mut checked = MessageStream::for_match_rule(rule, conn, None).await?;
         let late = async {
             let heard = futures_lite::StreamExt::next(&mut checked);
-            if crate::within(crate::METHOD_TIMEOUT, async { Ok(heard.await) })
-                .await
-                .is_err()
-            {
+            if crate::within(crate::METHOD_TIMEOUT, async { Ok(heard.await) }).await.is_err() {
                 return Err(zbus::Error::Failure(format!(
                     "not checked within {:?}",
                     crate::METHOD_TIMEOUT
                 )));
             }
             async_io::Timer::after(within).await;
-            Err(zbus::Error::Failure(format!(
-                "no answer within {within:?} of the check"
-            )))
+            Err(zbus::Error::Failure(format!("no answer within {within:?} of the check")))
         };
         futures_lite::future::or(call, late).await
     })
@@ -511,33 +489,31 @@ fn keep(
     app: Application,
     connect: impl Fn() -> zbus::Result<Connection> + Send + 'static,
 ) {
-    let spawned = std::thread::Builder::new()
-        .name("instance".into())
-        .spawn(move || {
-            let (mut conn, mut pause) = (conn, Duration::ZERO);
-            loop {
-                let up = Instant::now();
-                crate::wait(conn.closed());
-                log::warn!("{name}: lost the session bus connection");
-                pause = crate::reconnect_pause(pause, up.elapsed());
-                conn = loop {
-                    std::thread::sleep(pause);
-                    let owned = connect().and_then(|c| {
-                        let flags = RequestNameFlags::DO_NOT_QUEUE;
-                        Ok((own(&c, &name, app.clone(), flags)?, c))
-                    });
-                    match owned {
-                        Ok((true, c)) => break c,
-                        Ok((false, _)) => {
-                            log::warn!("{name}: another copy owns the name now");
-                            return;
-                        }
-                        Err(e) => log::warn!("{name}: could not own the name again: {e}"),
+    let spawned = std::thread::Builder::new().name("instance".into()).spawn(move || {
+        let (mut conn, mut pause) = (conn, Duration::ZERO);
+        loop {
+            let up = Instant::now();
+            crate::wait(conn.closed());
+            log::warn!("{name}: lost the session bus connection");
+            pause = crate::reconnect_pause(pause, up.elapsed());
+            conn = loop {
+                std::thread::sleep(pause);
+                let owned = connect().and_then(|c| {
+                    let flags = RequestNameFlags::DO_NOT_QUEUE;
+                    Ok((own(&c, &name, app.clone(), flags)?, c))
+                });
+                match owned {
+                    Ok((true, c)) => break c,
+                    Ok((false, _)) => {
+                        log::warn!("{name}: another copy owns the name now");
+                        return;
                     }
-                    pause = crate::reconnect_pause(pause, Duration::ZERO);
-                };
-            }
-        });
+                    Err(e) => log::warn!("{name}: could not own the name again: {e}"),
+                }
+                pause = crate::reconnect_pause(pause, Duration::ZERO);
+            };
+        }
+    });
     if let Err(e) = spawned {
         log::warn!("no thread to own a single-instance name again after a bus restart: {e}");
     }
@@ -585,9 +561,8 @@ impl Application {
         let start = Instant::now();
         if self.live.is_some()
             && let (Some(caller), Some(path)) = (header.sender(), header.path())
-            && let Err(e) = (conn)
-                .emit_signal(Some(caller.as_str()), path, CHECKED.0, CHECKED.1, &())
-                .await
+            && let Err(e) =
+                (conn).emit_signal(Some(caller.as_str()), path, CHECKED.0, CHECKED.1, &()).await
         {
             log::warn!("could not tell {caller} it was checked: {e}");
         }
@@ -633,9 +608,7 @@ impl Application {
         }
         if settled.settle(REFUSED) {
             log::warn!("the event loop did not take a request within {wait:?}; refused");
-            return Err(zbus::fdo::Error::Failed(
-                "the running copy is not answering".into(),
-            ));
+            return Err(zbus::fdo::Error::Failed("the running copy is not answering".into()));
         }
         if settled.is(REFUSED) {
             return Err(shows_else());
@@ -703,8 +676,7 @@ impl Application {
             .iter()
             .filter_map(|v| <&str>::try_from(&**v).ok().map(str::to_string))
             .collect();
-        self.send(conn, &header, Some((action_name, params)), &platform_data)
-            .await
+        self.send(conn, &header, Some((action_name, params)), &platform_data).await
     }
 }
 
@@ -733,10 +705,7 @@ mod tests {
             envs.sort();
             envs
         };
-        let given = Handoff {
-            token: Some("t".into()),
-            by_key: true,
-        };
+        let given = Handoff { token: Some("t".into()), by_key: true };
         assert_eq!(
             env(&given),
             [
@@ -757,15 +726,9 @@ mod tests {
 
     #[test]
     fn a_handoff_survives_the_platform_data() {
-        let h = Handoff {
-            token: Some("t-1".into()),
-            by_key: true,
-        };
+        let h = Handoff { token: Some("t-1".into()), by_key: true };
         assert_eq!(received(&h), h);
-        let pointer = Handoff {
-            token: Some("t-2".into()),
-            by_key: false,
-        };
+        let pointer = Handoff { token: Some("t-2".into()), by_key: false };
         assert!(!pointer.platform_data().contains_key(BY_KEY));
         assert_eq!(received(&pointer), pointer);
         assert_eq!(received(&Handoff::default()), Handoff::default());
@@ -773,10 +736,7 @@ mod tests {
 
     #[test]
     fn a_token_too_long_for_one_wayland_request_is_dropped() {
-        let with = |t: String| Handoff {
-            token: Some(t),
-            by_key: true,
-        };
+        let with = |t: String| Handoff { token: Some(t), by_key: true };
         let short = "a".repeat(100);
         assert_eq!(received(&with(short.clone())), with(short.clone()));
         assert_eq!(usable_token(short.clone()), Some(short));
@@ -791,9 +751,7 @@ mod tests {
         (to, path, member): (&str, &str, &str),
         body: &(impl serde::Serialize + zbus::DynamicType),
     ) -> zbus::Result<()> {
-        conn.call_method(Some(to), path, Some(INTERFACE), member, body)
-            .await
-            .map(drop)
+        conn.call_method(Some(to), path, Some(INTERFACE), member, body).await.map(drop)
     }
 
     /// The reply to another peer's call, and the requests an [`Application`] reading processes
@@ -877,21 +835,12 @@ mod tests {
         };
         requests.wake_with(|| {});
         let started = Instant::now();
-        assert!(matches!(
-            claim_on(name, None, Some(within), connect.clone()),
-            Claim::Alone
-        ));
-        assert!(
-            started.elapsed() < within,
-            "refused before the start gives up"
-        );
+        assert!(matches!(claim_on(name, None, Some(within), connect.clone()), Claim::Alone));
+        assert!(started.elapsed() < within, "refused before the start gives up");
         assert_eq!(requests.next(), None, "the refused request is passed by");
 
         let taker = take_after(requests, Duration::ZERO);
-        assert!(matches!(
-            claim_on(name, None, Some(within), connect),
-            Claim::Handed
-        ));
+        assert!(matches!(claim_on(name, None, Some(within), connect), Claim::Handed));
         assert_eq!(taker.join().unwrap(), Some(Request::default()));
     }
 
@@ -924,10 +873,7 @@ mod tests {
             panic!("the first start owns the name");
         };
         let started = Instant::now();
-        assert!(matches!(
-            claim_on(name, None, Some(within), connect),
-            Claim::Handed
-        ));
+        assert!(matches!(claim_on(name, None, Some(within), connect), Claim::Handed));
         assert!(
             started.elapsed() < owner_wait(within) / 2,
             "answered without waiting for the loop"
@@ -960,15 +906,8 @@ mod tests {
             crate::testbus::serve(&owner, path(name).as_str(), app).await;
             owner.request_name(name).await.unwrap();
         });
-        assert!(matches!(
-            claim_on(name, None, Some(within), connect),
-            Claim::Alone
-        ));
-        let requests = Requests {
-            rx,
-            wake,
-            answers: None,
-        };
+        assert!(matches!(claim_on(name, None, Some(within), connect), Claim::Alone));
+        let requests = Requests { rx, wake, answers: None };
         assert_eq!(requests.next(), None, "the refused request is passed by");
     }
 
@@ -1011,21 +950,14 @@ mod tests {
             starting_until: Instant::now() + STARTING,
             answers: None,
         };
-        let requests = Requests {
-            rx,
-            wake,
-            answers: None,
-        };
+        let requests = Requests { rx, wake, answers: None };
         requests.wake_with(|| {});
         zbus::block_on(async {
             crate::testbus::serve(&owner, path(name).as_str(), SlowCheck { app, delay }).await;
             owner.request_name(name).await.unwrap();
         });
         let taker = take_after(requests, within + Duration::from_millis(300));
-        assert!(matches!(
-            claim_on(name, None, Some(within), connect),
-            Claim::Handed
-        ));
+        assert!(matches!(claim_on(name, None, Some(within), connect), Claim::Handed));
         assert_eq!(taker.join().unwrap(), Some(Request::default()));
     }
 
@@ -1083,11 +1015,7 @@ mod tests {
         };
         first_shows.show(Some(b));
         assert!(matches!(start(a, true), Shown::Handed));
-        assert_eq!(
-            second.next(),
-            Some(Request::default()),
-            "the queued copy took a over"
-        );
+        assert_eq!(second.next(), Some(Request::default()), "the queued copy took a over");
         assert_eq!(first.next(), None);
         assert!(matches!(start(b, true), Shown::Handed));
         assert_eq!(first.next(), Some(Request::default()));
@@ -1136,10 +1064,7 @@ mod tests {
         let to = server.unique_name().unwrap().to_string();
         let data = Handoff::default().platform_data();
         let activate = |at: &str| zbus::block_on(call(&caller, (&to, at, "Activate"), &(&data,)));
-        assert!(
-            activate(&a).is_err(),
-            "a start for what the copy showed before"
-        );
+        assert!(activate(&a).is_err(), "a start for what the copy showed before");
         assert!(activate(&b).is_ok());
         assert_eq!(requests.next(), Some(Request::default()));
         requests.gone();
@@ -1204,11 +1129,7 @@ mod tests {
         let refused = start();
         heard.recv().unwrap();
         lock(&answers).path = Some(path(b));
-        assert_eq!(
-            requests.next_for(Some(b)),
-            None,
-            "not taken by the moved window"
-        );
+        assert_eq!(requests.next_for(Some(b)), None, "not taken by the moved window");
         let (reply, took) = refused.join().unwrap();
         assert!(reply.is_err(), "the start runs alone");
         assert!(took < within / 2, "refused at once, took {took:?}");
@@ -1284,11 +1205,7 @@ mod tests {
     impl Minter {
         async fn activation_for(&self, caller: String) -> String {
             async_io::Timer::after(self.delay).await;
-            if self.mints {
-                format!("for {caller}")
-            } else {
-                String::new()
-            }
+            if self.mints { format!("for {caller}") } else { String::new() }
         }
     }
 
@@ -1319,24 +1236,14 @@ mod tests {
             crate::testbus::serve(&server, path.as_str(), app).await;
             let to = (server_name.as_str(), path.as_str(), "Activate");
             for handoff in starts {
-                call(&caller, to, &(handoff.platform_data(),))
-                    .await
-                    .unwrap();
+                call(&caller, to, &(handoff.platform_data(),)).await.unwrap();
             }
         });
-        (
-            rx.try_iter()
-                .map(|q: Queued| q.request.handoff.token)
-                .collect(),
-            caller_name,
-        )
+        (rx.try_iter().map(|q: Queued| q.request.handoff.token).collect(), caller_name)
     }
 
     fn own() -> Handoff {
-        Handoff {
-            token: Some("own".into()),
-            by_key: false,
-        }
+        Handoff { token: Some("own".into()), by_key: false }
     }
 
     #[test]
@@ -1344,10 +1251,7 @@ mod tests {
         let Some(bus) = crate::testbus::bus() else {
             return;
         };
-        let minter = Minter {
-            mints: true,
-            delay: Duration::ZERO,
-        };
+        let minter = Minter { mints: true, delay: Duration::ZERO };
         let (tokens, caller) = handed(&bus, minter, &[Handoff::default(), own()]);
         let minted = Some(format!("for {caller}"));
         assert_eq!(tokens, [minted.clone(), minted]);
@@ -1358,23 +1262,14 @@ mod tests {
         let Some(bus) = crate::testbus::bus() else {
             return;
         };
-        let none = Minter {
-            mints: false,
-            delay: Duration::ZERO,
-        };
+        let none = Minter { mints: false, delay: Duration::ZERO };
         let (tokens, _) = handed(&bus, none, &[own()]);
         assert_eq!(tokens, [Some("own".into())], "none minted");
-        let late = Minter {
-            mints: true,
-            delay: MINT_WAIT * 3,
-        };
+        let late = Minter { mints: true, delay: MINT_WAIT * 3 };
         let start = Instant::now();
         let (tokens, _) = handed(&bus, late, &[own()]);
         assert_eq!(tokens, [Some("own".into())], "minted too late");
-        assert!(
-            start.elapsed() < MINT_WAIT * 2,
-            "Activate answers within MINT_WAIT"
-        );
+        assert!(start.elapsed() < MINT_WAIT * 2, "Activate answers within MINT_WAIT");
     }
 
     #[test]
@@ -1394,11 +1289,7 @@ mod tests {
             assert_eq!(requests, [], "{member} hands nothing on");
             let (reply, requests) = activated(&bus, std::path::Path::new("/proc"), member);
             assert!(reply.is_ok(), "{member} from the host: {reply:?}");
-            assert_eq!(
-                requests.len(),
-                1,
-                "{member} from the host hands one request on"
-            );
+            assert_eq!(requests.len(), 1, "{member} from the host hands one request on");
         }
     }
 }

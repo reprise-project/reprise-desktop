@@ -192,11 +192,9 @@ impl Picture {
         }
         // A needed texel reads the changes within the reach of it.
         let g = key.reach();
-        let reads = u.needed.map(|n| {
-            n.iter()
-                .filter_map(|r| grow(*r, g, g).intersection(extent))
-                .collect()
-        });
+        let reads = u
+            .needed
+            .map(|n| n.iter().filter_map(|r| grow(*r, g, g).intersection(extent)).collect());
         if whole {
             self.reads = reads;
         } else {
@@ -229,11 +227,8 @@ impl Picture {
             blur::clamp(renderer, u.backdrop)?;
             self.clamped = Some(u.backdrop.clone());
         }
-        let parts = if whole && self.reads.is_none() {
-            Parts::whole(extent)
-        } else {
-            Parts::of(&due, key)
-        };
+        let parts =
+            if whole && self.reads.is_none() { Parts::whole(extent) } else { Parts::of(&due, key) };
         let at = key.area.loc;
         let texels = |rects: &[Rectangle<i32, Physical>]| -> Vec<Rectangle<i32, Physical>> {
             rects
@@ -252,11 +247,7 @@ impl Picture {
         let picture_uniforms = blur::gaussian(key.plan, (0.0, 1.0 / out.h as f32));
         let across_parts = texels(&parts.across);
         let picture_parts = texels(&parts.picture);
-        let streaks = if key.streaks {
-            fx.streaks(renderer, s, u.output, u.scale)?
-        } else {
-            None
-        };
+        let streaks = if key.streaks { fx.streaks(renderer, s, u.output, u.scale)? } else { None };
         // One frame for the passes, on the picture that none of them reads.
         let mut target = renderer.bind(&mut picture)?;
         let mut frame = renderer.render(&mut target, (out.w, out.h).into(), Transform::Normal)?;
@@ -277,15 +268,7 @@ impl Picture {
             None => u.backdrop.clone(),
         };
         blur::drawing_into(&mut frame, &across, |frame| {
-            blur::draw_from(
-                frame,
-                &from,
-                src,
-                out,
-                Some(program),
-                &across_uniforms,
-                &across_parts,
-            )
+            blur::draw_from(frame, &from, src, out, Some(program), &across_uniforms, &across_parts)
         })?;
         blur::draw_from(
             &mut frame,
@@ -297,22 +280,13 @@ impl Picture {
             &picture_parts,
         )?;
         if let Some(row) = &streaks {
-            let streaks = Streaks {
-                row,
-                shown: extent,
-                transform: Transform::Normal,
-            };
+            let streaks = Streaks { row, shown: extent, transform: Transform::Normal };
             streaks.draw_over(&mut frame, fx, out, &picture_parts)?;
         }
         frame.finish_unsynced()?;
         // A lookup at an output pixel reads the texels either side of it.
         let output = Rectangle::from_size(u.output);
-        self.damage.add(
-            parts
-                .picture
-                .iter()
-                .filter_map(|r| grow(*r, f, f).intersection(output)),
-        );
+        self.damage.add(parts.picture.iter().filter_map(|r| grow(*r, f, f).intersection(output)));
         self.drawn = Some(key);
         Ok(())
     }
@@ -450,38 +424,18 @@ struct Parts {
 
 impl Parts {
     fn whole(extent: Rectangle<i32, Physical>) -> Parts {
-        Parts {
-            level: vec![extent],
-            across: vec![extent],
-            picture: vec![extent],
-        }
+        Parts { level: vec![extent], across: vec![extent], picture: vec![extent] }
     }
 
     fn of(changed: &[Rectangle<i32, Physical>], key: Key) -> Parts {
         let (f, g, extent) = (key.plan.factor, key.reach(), key.extent());
-        let level = merge(
-            changed
-                .iter()
-                .filter_map(|r| snap(*r, f).intersection(extent))
-                .collect(),
-        );
-        let across = merge(
-            level
-                .iter()
-                .filter_map(|r| grow(*r, g, 0).intersection(extent))
-                .collect(),
-        );
-        let picture = merge(
-            level
-                .iter()
-                .filter_map(|r| grow(*r, g, g).intersection(extent))
-                .collect(),
-        );
-        Parts {
-            level,
-            across,
-            picture,
-        }
+        let level =
+            merge(changed.iter().filter_map(|r| snap(*r, f).intersection(extent)).collect());
+        let across =
+            merge(level.iter().filter_map(|r| grow(*r, g, 0).intersection(extent)).collect());
+        let picture =
+            merge(level.iter().filter_map(|r| grow(*r, g, g).intersection(extent)).collect());
+        Parts { level, across, picture }
     }
 }
 
@@ -494,10 +448,7 @@ fn snap(r: Rectangle<i32, Physical>, f: i32) -> Rectangle<i32, Physical> {
 }
 
 fn grow(r: Rectangle<i32, Physical>, x: i32, y: i32) -> Rectangle<i32, Physical> {
-    Rectangle::new(
-        (r.loc.x - x, r.loc.y - y).into(),
-        (r.size.w + 2 * x, r.size.h + 2 * y).into(),
-    )
+    Rectangle::new((r.loc.x - x, r.loc.y - y).into(), (r.size.w + 2 * x, r.size.h + 2 * y).into())
 }
 
 /// `rects` made disjoint so each texel is drawn once (the streaks blend): an
@@ -553,30 +504,17 @@ mod tests {
         let g = k.reach();
         let p = Parts::of(&[r(101, 51, 10, 10)], k);
         assert_eq!(p.level, vec![r(100, 50, 12, 12)], "out to the 2 px grid");
-        assert_eq!(
-            p.across,
-            vec![r(100 - g, 50, 12 + 2 * g, 12)],
-            "across only"
-        );
+        assert_eq!(p.across, vec![r(100 - g, 50, 12 + 2 * g, 12)], "across only");
         assert_eq!(p.picture, vec![r(100 - g, 50 - g, 12 + 2 * g, 12 + 2 * g)]);
         let edge = Parts::of(&[r(0, 0, 4, 4)], k);
-        assert_eq!(
-            edge.picture,
-            vec![r(0, 0, 4 + g, 4 + g)],
-            "cut to the output"
-        );
+        assert_eq!(edge.picture, vec![r(0, 0, 4 + g, 4 + g)], "cut to the output");
     }
 
     #[test]
     fn overlapping_parts_merge_so_each_texel_draws_once() {
         let changed = [r(100, 100, 10, 10), r(112, 100, 10, 10), r(300, 0, 2, 2)];
         let p = Parts::of(&changed, key(1));
-        assert_eq!(
-            p.picture.len(),
-            2,
-            "the two near changes are one part: {:?}",
-            p.picture
-        );
+        assert_eq!(p.picture.len(), 2, "the two near changes are one part: {:?}", p.picture);
         for (i, a) in p.picture.iter().enumerate() {
             for b in &p.picture[i + 1..] {
                 assert!(!a.overlaps(*b), "{a:?} and {b:?}");
@@ -586,12 +524,7 @@ mod tests {
 
     /// The four sides of a 200x150 frame at (100, 100), 8 px wide.
     fn ring() -> Vec<Rectangle<i32, Physical>> {
-        vec![
-            r(100, 100, 200, 8),
-            r(100, 242, 200, 8),
-            r(100, 108, 8, 134),
-            r(292, 108, 8, 134),
-        ]
+        vec![r(100, 100, 200, 8), r(100, 242, 200, 8), r(100, 108, 8, 134), r(292, 108, 8, 134)]
     }
 
     #[test]
@@ -610,10 +543,8 @@ mod tests {
             }
         }
         let drawn: i64 = p.picture.iter().map(|r| area(*r)).sum();
-        let sides = grow(r(100, 100, 200, 150), g, g)
-            .intersection(k.extent())
-            .map_or(0, area)
-            - area(hole);
+        let sides =
+            grow(r(100, 100, 200, 150), g, g).intersection(k.extent()).map_or(0, area) - area(hole);
         assert_eq!(drawn, sides, "every texel the sides reach, once");
     }
 
@@ -637,9 +568,7 @@ mod tests {
         let mut p = Picture::new();
         let read = r(100, 0, 20, 500);
         p.reads = Some(vec![read]);
-        p.pending = (0..12)
-            .flat_map(|i| [r(92, 40 * i, 4, 4), r(124, 40 * i, 4, 4)])
-            .collect();
+        p.pending = (0..12).flat_map(|i| [r(92, 40 * i, 4, 4), r(124, 40 * i, 4, 4)]).collect();
         let kept = p.pending.clone();
         assert!(!p.is_stale(), "no change lies where a needed texel reads");
         for _ in 0..3 {
@@ -656,9 +585,8 @@ mod tests {
         let mut p = Picture::new();
         let read = r(100, 0, 20, 500);
         p.reads = Some(vec![read]);
-        let changed: Vec<_> = (0..12)
-            .flat_map(|i| [r(92, 40 * i, 4, 4), r(124, 40 * i, 4, 4)])
-            .collect();
+        let changed: Vec<_> =
+            (0..12).flat_map(|i| [r(92, 40 * i, 4, 4), r(124, 40 * i, 4, 4)]).collect();
         p.await_blur(&changed, Some(vec![read]));
         assert!(p.pending.len() > PENDING_KEPT, "split around the reads");
         assert_eq!(p.joins, 1);

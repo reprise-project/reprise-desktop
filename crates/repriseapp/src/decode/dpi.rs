@@ -100,19 +100,11 @@ fn exif(t: &[u8]) -> Option<u32> {
     };
     let u16_at = |at: usize| -> Option<u16> {
         let b: [u8; 2] = t.get(at..at + 2)?.try_into().ok()?;
-        Some(if little {
-            u16::from_le_bytes(b)
-        } else {
-            u16::from_be_bytes(b)
-        })
+        Some(if little { u16::from_le_bytes(b) } else { u16::from_be_bytes(b) })
     };
     let u32_at = |at: usize| -> Option<u32> {
         let b: [u8; 4] = t.get(at..at + 4)?.try_into().ok()?;
-        Some(if little {
-            u32::from_le_bytes(b)
-        } else {
-            u32::from_be_bytes(b)
-        })
+        Some(if little { u32::from_le_bytes(b) } else { u32::from_be_bytes(b) })
     };
     let ifd = u32_at(4)? as usize;
     let (mut res, mut unit) = (None, 2);
@@ -225,11 +217,7 @@ mod tests {
             "118 per centimetre is 300 dpi"
         );
         let aspect_then_exif = jpeg_with(&[(0xE0, jfif_density(0, 1)), (0xE1, exif_res(72, 1, 2))]);
-        assert_eq!(
-            dpi(&aspect_then_exif),
-            Some(72),
-            "JFIF without a unit defers to EXIF"
-        );
+        assert_eq!(dpi(&aspect_then_exif), Some(72), "JFIF without a unit defers to EXIF");
         assert_eq!(dpi(&jpeg_with(&[(0xE1, exif_res(1200, 10, 3))])), Some(305));
         assert_eq!(dpi(&jpeg_with(&[(0xE0, jfif_density(0, 1))])), None);
     }
@@ -247,11 +235,7 @@ mod tests {
 
     #[test]
     fn an_implausible_or_cut_short_file_states_no_dpi() {
-        assert_eq!(
-            dpi(&jpeg_with(&[(0xE0, jfif_density(1, 1))])),
-            None,
-            "1 dpi"
-        );
+        assert_eq!(dpi(&jpeg_with(&[(0xE0, jfif_density(1, 1))])), None, "1 dpi");
         let cut = jpeg_with(&[(0xE1, exif_res(300, 1, 2))]);
         assert_eq!(dpi(&cut[..30]), None);
         assert_eq!(dpi(b"GIF89a"), None);

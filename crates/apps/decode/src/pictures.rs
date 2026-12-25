@@ -26,12 +26,7 @@ pub fn encode_with(
     premultiplied: bool,
     options: &[(enc::JxlEncoderFrameSettingId, i64)],
 ) -> Vec<u8> {
-    Picture {
-        premultiplied,
-        options,
-        ..Picture::new(w, h, frames)
-    }
-    .encode()
+    Picture { premultiplied, options, ..Picture::new(w, h, frames) }.encode()
 }
 
 #[derive(Clone, Copy)]
@@ -84,18 +79,11 @@ impl<'a> Picture<'a> {
         let ok = |s: EncStatus| assert_eq!(s, EncStatus::Success);
         let format = Format {
             num_channels: self.channels,
-            data_type: if self.sixteen {
-                JxlDataType::Uint16
-            } else {
-                JxlDataType::Uint8
-            },
+            data_type: if self.sixteen { JxlDataType::Uint16 } else { JxlDataType::Uint8 },
             endianness: JxlEndianness::Native,
             align: 0,
         };
-        let grey = Format {
-            num_channels: 1,
-            ..format
-        };
+        let grey = Format { num_channels: 1, ..format };
         let lossless = matches!(self.colour, Colour::Lossless | Colour::LosslessIcc(_));
         let animated = self.frames.len() > 1;
         // SAFETY: every pointer handed over is live for the call; the encoder is destroyed
@@ -224,9 +212,8 @@ pub fn layered(w: u32, h: u32, layers: usize) -> Vec<u8> {
     let two = encode_with(w, h, &[(&grey, 0), (&grey, 0), (&grey, 1)], false, &small);
     assert!(one.starts_with(&[0xff, 0x0a]), "a bare codestream");
     let layer = two.len() - one.len();
-    let at = (0..=one.len())
-        .find(|&i| two[..i] == one[..i] && two[i + layer..] == one[i..])
-        .unwrap();
+    let at =
+        (0..=one.len()).find(|&i| two[..i] == one[..i] && two[i + layer..] == one[i..]).unwrap();
     let mut out = one[..at].to_vec();
     for _ in 0..layers - 1 {
         out.extend(&two[at..at + layer]);
@@ -241,11 +228,7 @@ pub fn tabled_srgb_icc() -> Vec<u8> {
     let xyz = |x, y, z| [&b"XYZ \0\0\0\0"[..], &s15(x), &s15(y), &s15(z)].concat();
     let curve = (0..8).flat_map(|i| {
         let v = f64::from(i) / 7.0;
-        let linear = if v <= 0.04045 {
-            v / 12.92
-        } else {
-            ((v + 0.055) / 1.055).powf(2.4)
-        };
+        let linear = if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) };
         ((linear * 65535.0).round() as u16).to_be_bytes()
     });
     let trc = [&b"curv\0\0\0\0\0\0\0\x08"[..], &curve.collect::<Vec<u8>>()].concat();
@@ -268,9 +251,7 @@ pub fn tabled_srgb_icc() -> Vec<u8> {
         table.extend((body.len() as u32).to_be_bytes());
         data.extend(body);
     }
-    let mut icc = ((128 + table.len() + data.len()) as u32)
-        .to_be_bytes()
-        .to_vec();
+    let mut icc = ((128 + table.len() + data.len()) as u32).to_be_bytes().to_vec();
     icc.extend(b"none\x02\x10\0\0mntrRGB XYZ ");
     icc.resize(36, 0);
     icc.extend(b"acsp");
@@ -283,7 +264,5 @@ pub fn tabled_srgb_icc() -> Vec<u8> {
 }
 
 pub fn noise(w: u32, h: u32) -> Vec<u8> {
-    (0..w * h * 4)
-        .map(|i| (i.wrapping_mul(2_654_435_761) >> 13) as u8)
-        .collect()
+    (0..w * h * 4).map(|i| (i.wrapping_mul(2_654_435_761) >> 13) as u8).collect()
 }

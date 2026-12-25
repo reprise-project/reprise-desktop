@@ -71,22 +71,11 @@ fn place_label(name: &str) -> String {
 
 /// `classic` for the Classic style's menu, else the Blue and Glass ones'.
 pub fn page(a: Area, classic: bool) -> Form {
-    let style = choice(
-        "startmenu_style",
-        X + 114,
-        44,
-        a.combo(Area::MIN.w - 114),
-        STARTMENU_STYLES,
-    );
+    let style =
+        choice("startmenu_style", X + 114, 44, a.combo(Area::MIN.w - 114), STARTMENU_STYLES);
     let below_style = style.rect.bottom() + GROUP_GAP;
     let mut items = vec![
-        Item::label_at(
-            "startmenu_style_label",
-            X,
-            48,
-            110,
-            &tr!("menupage-start-menu-style"),
-        ),
+        Item::label_at("startmenu_style_label", X, 48, 110, &tr!("menupage-start-menu-style")),
         style,
     ];
     if classic {
@@ -136,22 +125,11 @@ fn panel_items(a: Area, top: i32) -> Vec<Item> {
     for (i, (id, name)) in PLACES.into_iter().enumerate() {
         let (col, row) = (i as i32 / rows, i as i32 % rows);
         let x = GX + col * a.gw() / 2;
-        items.push(Item::check(
-            id,
-            x,
-            top + 20 + row * PLACE_PITCH,
-            &place_label(name),
-        ));
+        items.push(Item::check(id, x, top + 20 + row * PLACE_PITCH, &place_label(name)));
     }
     let y = top + 24 + rows * PLACE_PITCH + 8;
     items.extend([
-        Item::label_at(
-            "startmenu_power_label",
-            X,
-            y + 4,
-            110,
-            &tr!("menupage-power-button"),
-        ),
+        Item::label_at("startmenu_power_label", X, y + 4, 110, &tr!("menupage-power-button")),
         choice(POWER, X + 114, y, 120, STARTMENU_POWERS),
     ]);
     items.extend(spin(
@@ -238,11 +216,7 @@ fn node(e: &Entry) -> Node {
         Some(v) => nodes(v),
         None => fixed_nodes(e),
     };
-    Node {
-        has_children: !kids.is_empty(),
-        children: kids,
-        ..Node::new(&shown(e), false)
-    }
+    Node { has_children: !kids.is_empty(), children: kids, ..Node::new(&shown(e), false) }
 }
 
 fn fixed_node(f: &Entry, on: bool) -> Node {
@@ -254,9 +228,7 @@ fn fixed_node(f: &Entry, on: bool) -> Node {
 }
 
 fn fixed_nodes(e: &Entry) -> Vec<Node> {
-    (startmenu::fixed_rows(e).iter())
-        .map(|(f, on)| fixed_node(f, *on))
-        .collect()
+    (startmenu::fixed_rows(e).iter()).map(|(f, on)| fixed_node(f, *on)).collect()
 }
 
 fn tree(entries: &[Entry]) -> TreeView {
@@ -327,9 +299,7 @@ pub fn sync(form: &mut Form, entries: &[Entry]) {
         Some((&i, parent)) => {
             let n = match parent {
                 [] => entries.len(),
-                p => startmenu::get(entries, p)
-                    .and_then(Entry::items)
-                    .map_or(0, Vec::len),
+                p => startmenu::get(entries, p).and_then(Entry::items).map_or(0, Vec::len),
             };
             (i, n)
         }
@@ -414,9 +384,7 @@ fn toggle_fixed(form: &mut Form, entries: &mut [Entry], parent: &[usize], k: usi
 fn refresh_pages(form: &mut Form, entries: &[Entry], at: &mut Vec<usize>) {
     let level = match at.as_slice() {
         [] => entries,
-        p => startmenu::get(entries, p)
-            .and_then(Entry::items)
-            .map_or(&[][..], Vec::as_slice),
+        p => startmenu::get(entries, p).and_then(Entry::items).map_or(&[][..], Vec::as_slice),
     };
     for (i, e) in level.iter().enumerate() {
         at.push(i);
@@ -446,9 +414,7 @@ pub fn remove(form: &mut Form, entries: &mut Vec<Entry>, cm: &ControlMetrics) ->
     let (&i, parent) = p.split_last().unwrap_or((&0, &[]));
     let left = match parent {
         [] => entries.len(),
-        pp => startmenu::get(entries, pp)
-            .and_then(Entry::items)
-            .map_or(0, Vec::len),
+        pp => startmenu::get(entries, pp).and_then(Entry::items).map_or(0, Vec::len),
     };
     if !parent.is_empty() {
         refresh(form, entries, parent);
@@ -527,9 +493,8 @@ pub fn set_icons(form: &mut Form, entries: &[Entry], get: &mut dyn FnMut(&str) -
             match e.items() {
                 Some(kids) => walk(&mut n.children, kids, get),
                 None => {
-                    let fixed: Vec<Entry> = (startmenu::fixed_rows(e).into_iter())
-                        .map(|(f, _)| f)
-                        .collect();
+                    let fixed: Vec<Entry> =
+                        (startmenu::fixed_rows(e).into_iter()).map(|(f, _)| f).collect();
                     walk(&mut n.children, &fixed, get);
                 }
             }
@@ -595,26 +560,15 @@ mod tests {
         assert_eq!(t.roots[0].label, "Start Menu");
         assert!(t.roots[0].expanded);
         assert!(t.node(&[0, 2]).unwrap().has_children, "Settings opens");
-        assert!(
-            !t.node(&[0, 0]).unwrap().has_children,
-            "Programs is filled at open"
-        );
+        assert!(!t.node(&[0, 0]).unwrap().has_children, "Programs is filled at open");
     }
 
     #[test]
     fn log_off_shows_the_user_name_and_keeps_the_placeholder_in_the_menu() {
         let m = default_menu();
         assert_eq!(shown_as(&m[7], "New Person"), "Log Off New Person...");
-        assert_eq!(
-            shown_as(&m[7], "a&b"),
-            "Log Off a&b...",
-            "an & in the name is text"
-        );
-        assert_eq!(
-            m[7].label(),
-            Some("&Log Off {user}..."),
-            "the written label keeps {{user}}"
-        );
+        assert_eq!(shown_as(&m[7], "a&b"), "Log Off a&b...", "an & in the name is text");
+        assert_eq!(m[7].label(), Some("&Log Off {user}..."), "the written label keeps {{user}}");
     }
 
     #[test]
@@ -650,10 +604,7 @@ mod tests {
         assert_eq!(selected(&f), Some(vec![3]));
         assert_eq!(labels(&f, &[])[3], "Settings");
         assert!(tv(&f).unwrap().node(&[0, 3]).unwrap().expanded);
-        assert_eq!(
-            startmenu::get(&m, &[3]).and_then(Entry::label),
-            Some("&Settings")
-        );
+        assert_eq!(startmenu::get(&m, &[3]).and_then(Entry::label), Some("&Settings"));
         assert_eq!(
             labels(&f, &[3]),
             [
@@ -676,10 +627,7 @@ mod tests {
         assert!(remove(&mut f, &mut m, &CM));
         assert_eq!(selected(&f), Some(vec![3]), "the emptied folder");
         assert!(!tv(&f).unwrap().node(&[0, 3]).unwrap().has_children);
-        assert_eq!(
-            startmenu::get(&m, &[3]).and_then(Entry::items),
-            Some(&Vec::new())
-        );
+        assert_eq!(startmenu::get(&m, &[3]).and_then(Entry::items), Some(&Vec::new()));
     }
 
     #[test]
@@ -695,16 +643,10 @@ mod tests {
         assert!(t.node(&[0, 5]).unwrap().expanded && t.node(&[0, 5]).unwrap().has_children);
         assert_eq!(labels(&f, &[5]), ["Editor"]);
         pick(&mut f, &[5], &CM);
-        assert_eq!(
-            selected_label(&f, &m).as_deref(),
-            Some(new_folder_text().as_str())
-        );
+        assert_eq!(selected_label(&f, &m).as_deref(), Some(new_folder_text().as_str()));
         assert!(rename(&mut f, &mut m, "&Tools"));
         assert_eq!(labels(&f, &[])[5], "Tools");
-        assert_eq!(
-            startmenu::get(&m, &[5]).and_then(Entry::label),
-            Some("&Tools")
-        );
+        assert_eq!(startmenu::get(&m, &[5]).and_then(Entry::label), Some("&Tools"));
     }
 
     #[test]
@@ -773,17 +715,7 @@ mod tests {
                 (r.x, r.y)
             })
             .collect();
-        assert_eq!(
-            tops,
-            [
-                (303, 100),
-                (303, 127),
-                (303, 154),
-                (303, 181),
-                (303, 208),
-                (303, 235)
-            ]
-        );
+        assert_eq!(tops, [(303, 100), (303, 127), (303, 154), (303, 181), (303, 208), (303, 235)]);
     }
 
     #[test]
@@ -812,14 +744,7 @@ mod tests {
         select(&mut f, &[2]);
         let mut c = Canvas::new(400, 340);
         c.fill_rect(c.bounds(), theme.colors.button_face);
-        form::draw(
-            &mut c,
-            &text,
-            &theme.paint(),
-            &f,
-            false,
-            theme.fonts.size_px,
-        );
+        form::draw(&mut c, &text, &theme.paint(), &f, false, theme.fonts.size_px);
         let cs = &theme.colors;
         let body = tree_rect(Area::MIN).inset(2);
         assert_eq!(
@@ -830,16 +755,11 @@ mod tests {
         assert_eq!(c.get(body.x + 1, body.bottom() - 2), cs.window.argb());
         let lit = |row: i32| {
             let y = body.y + row * treeview::ROW_H + treeview::ROW_H / 2;
-            (body.x..body.right())
-                .filter(|&x| c.get(x, y) == cs.hilight.argb())
-                .min()
+            (body.x..body.right()).filter(|&x| c.get(x, y) == cs.hilight.argb()).min()
         };
         assert_eq!(lit(0), None, "the root");
         assert_eq!(lit(2), None, "Documents");
-        assert_eq!(
-            lit(3),
-            Some(body.x + 2 * treeview::INDENT + treeview::ICON_PX)
-        );
+        assert_eq!(lit(3), Some(body.x + 2 * treeview::INDENT + treeview::ICON_PX));
         assert_eq!(lit(4), None, "Search");
     }
 }

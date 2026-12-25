@@ -19,10 +19,7 @@ const TIMEOUT: Duration = Duration::from_secs(5);
 /// [`enrolled`], blocking, each call cut off after 5 s (false).
 pub fn has_finger(user: &str) -> bool {
     zbus::block_on(async {
-        let Ok(conn) = zbus::connection::Builder::system()
-            .method_timeout(TIMEOUT)
-            .build()
-            .await
+        let Ok(conn) = zbus::connection::Builder::system().method_timeout(TIMEOUT).build().await
         else {
             return false;
         };
@@ -40,10 +37,7 @@ pub async fn enrolled(conn: &Connection, user: &str) -> bool {
             return false;
         }
     };
-    match device
-        .call::<_, _, Vec<String>>("ListEnrolledFingers", &(user,))
-        .await
-    {
+    match device.call::<_, _, Vec<String>>("ListEnrolledFingers", &(user,)).await {
         Ok(fingers) => !fingers.is_empty(),
         Err(e) => {
             log::info!("fprint: no enrolled finger for {user} ({e})");
@@ -99,10 +93,7 @@ pub enum Found {
 /// [`read_on`], blocking, each call cut off after 5 s.
 pub fn read() -> Found {
     zbus::block_on(async {
-        let built = zbus::connection::Builder::system()
-            .method_timeout(TIMEOUT)
-            .build()
-            .await;
+        let built = zbus::connection::Builder::system().method_timeout(TIMEOUT).build().await;
         match built {
             Ok(conn) => read_on(&conn).await,
             Err(e) => {
@@ -127,10 +118,7 @@ pub async fn read_on(conn: &Connection) -> Found {
         Ok(d) => d,
         Err(e) => return missing(e),
     };
-    let fingers = match device
-        .call::<_, _, Vec<String>>("ListEnrolledFingers", &("",))
-        .await
-    {
+    let fingers = match device.call::<_, _, Vec<String>>("ListEnrolledFingers", &("",)).await {
         Ok(f) => f,
         Err(e) if error_name(&e).as_deref() == Some(NO_PRINTS) => Vec::new(),
         Err(e) => return missing(e),
@@ -143,16 +131,8 @@ pub async fn read_on(conn: &Connection) -> Found {
         .get_property::<i32>("num-enroll-stages")
         .await
         .map_or(0, |n| u32::try_from(n).unwrap_or(0));
-    let swipe = device
-        .get_property::<String>("scan-type")
-        .await
-        .is_ok_and(|t| t == "swipe");
-    Found::Reader(Reader {
-        name,
-        swipe,
-        stages,
-        fingers,
-    })
+    let swipe = device.get_property::<String>("scan-type").await.is_ok_and(|t| t == "swipe");
+    Found::Reader(Reader { name, swipe, stages, fingers })
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -182,10 +162,7 @@ fn refusal(doing: &str, e: &zbus::Error) -> Refusal {
 }
 
 async fn asking(work: impl AsyncFnOnce(Connection) -> Result<(), Refusal>) -> Result<(), Refusal> {
-    let built = zbus::connection::Builder::system()
-        .method_timeout(TIMEOUT)
-        .build()
-        .await;
+    let built = zbus::connection::Builder::system().method_timeout(TIMEOUT).build().await;
     match built {
         Ok(conn) => work(conn).await,
         Err(e) => Err(refusal("system bus", &e)),
@@ -197,17 +174,11 @@ async fn interactive(device: &Proxy<'_>, method: &str, arg: Option<&str>) -> zbu
     let flags = MethodFlags::ALLOW_INTERACTIVE_AUTH;
     let call = async {
         match arg {
-            Some(a) => {
-                device
-                    .call_with_flags::<_, _, ()>(method, flags, &(a,))
-                    .await
-            }
+            Some(a) => device.call_with_flags::<_, _, ()>(method, flags, &(a,)).await,
             None => device.call_with_flags::<_, _, ()>(method, flags, &()).await,
         }
     };
-    crate::polkit::asking(crate::polkit::PROMPT_TIMEOUT, true, call)
-        .await
-        .map(drop)
+    crate::polkit::asking(crate::polkit::PROMPT_TIMEOUT, true, call).await.map(drop)
 }
 
 /// By fprintd's name, or all of the caller's fingers with `None`. Blocks.
@@ -216,12 +187,8 @@ pub fn delete(finger: Option<&str>) -> Result<(), Refusal> {
 }
 
 pub async fn delete_on(conn: &Connection, finger: Option<&str>) -> Result<(), Refusal> {
-    let device = default_device(conn)
-        .await
-        .map_err(|e| refusal("no reader", &e))?;
-    interactive(&device, "Claim", Some(""))
-        .await
-        .map_err(|e| refusal("claim", &e))?;
+    let device = default_device(conn).await.map_err(|e| refusal("no reader", &e))?;
+    interactive(&device, "Claim", Some("")).await.map_err(|e| refusal("claim", &e))?;
     let deleted = match finger {
         Some(f) => interactive(&device, "DeleteEnrolledFinger", Some(f)).await,
         None => interactive(&device, "DeleteEnrolledFingers2", None).await,
@@ -275,19 +242,13 @@ pub async fn add_on(
     stop: StopSignal,
     mut tell: impl FnMut(Adding),
 ) -> Result<(), Refusal> {
-    let device = default_device(conn)
-        .await
-        .map_err(|e| refusal("no reader", &e))?;
+    let device = default_device(conn).await.map_err(|e| refusal("no reader", &e))?;
     let (claimed, started) = (Cell::new(false), Cell::new(false));
     let run = async {
-        interactive(&device, "Claim", Some(""))
-            .await
-            .map_err(|e| refusal("claim", &e))?;
+        interactive(&device, "Claim", Some("")).await.map_err(|e| refusal("claim", &e))?;
         claimed.set(true);
-        let mut status = device
-            .receive_signal("EnrollStatus")
-            .await
-            .map_err(|e| refusal("follow", &e))?;
+        let mut status =
+            device.receive_signal("EnrollStatus").await.map_err(|e| refusal("follow", &e))?;
         interactive(&device, "EnrollStart", Some(finger))
             .await
             .map_err(|e| refusal("start", &e))?;
@@ -345,11 +306,7 @@ mod tests {
     #[zbus::interface(name = "net.reactivated.Fprint.Device")]
     impl FakeDevice {
         fn list_enrolled_fingers(&self, user: &str) -> Vec<String> {
-            if user == "someone" {
-                self.0.clone()
-            } else {
-                Vec::new()
-            }
+            if user == "someone" { self.0.clone() } else { Vec::new() }
         }
     }
 
@@ -542,10 +499,7 @@ mod tests {
 
     #[test]
     fn a_read_polkit_refuses_finds_not_authorized() {
-        let r = Reader {
-            deny: true,
-            ..Reader::default()
-        };
+        let r = Reader { deny: true, ..Reader::default() };
         let Some(found) = with_reader(&r, async |c| read_on(c).await) else {
             return;
         };
@@ -572,10 +526,7 @@ mod tests {
             return;
         };
         assert_eq!(out, Ok(()));
-        let status = |result: &str, done| Adding::Status {
-            result: result.into(),
-            done,
-        };
+        let status = |result: &str, done| Adding::Status { result: result.into(), done };
         assert_eq!(
             told,
             [
@@ -588,21 +539,13 @@ mod tests {
         );
         assert_eq!(
             calls(&r),
-            [
-                "Claim \"\"",
-                "EnrollStart right-index-finger",
-                "EnrollStop",
-                "Release"
-            ]
+            ["Claim \"\"", "EnrollStart right-index-finger", "EnrollStop", "Release"]
         );
     }
 
     #[test]
     fn a_stopped_add_stops_the_reader_and_lets_it_go() {
-        let r = Reader {
-            hang: true,
-            ..Reader::default()
-        };
+        let r = Reader { hang: true, ..Reader::default() };
         let (stop, signal) = Stop::new();
         let mut stop = Some(stop);
         let Some(out) = with_reader(&r, async |c| {
@@ -616,23 +559,12 @@ mod tests {
             return;
         };
         assert_eq!(out, Ok(()));
-        assert_eq!(
-            calls(&r),
-            [
-                "Claim \"\"",
-                "EnrollStart left-thumb",
-                "EnrollStop",
-                "Release"
-            ]
-        );
+        assert_eq!(calls(&r), ["Claim \"\"", "EnrollStart left-thumb", "EnrollStop", "Release"]);
     }
 
     #[test]
     fn a_refused_claim_reads_as_not_authorized() {
-        let r = Reader {
-            deny: true,
-            ..Reader::default()
-        };
+        let r = Reader { deny: true, ..Reader::default() };
         let (_stop, signal) = Stop::new();
         let Some(out) = with_reader(&r, async |c| add_on(c, "left-thumb", signal, |_| {}).await)
         else {
@@ -641,11 +573,7 @@ mod tests {
         assert_eq!(out, Err(Refusal::NotAuthorized));
         let out = with_reader(&r, async |c| delete_on(c, None).await);
         assert_eq!(out, Some(Err(Refusal::NotAuthorized)));
-        assert_eq!(
-            calls(&r),
-            ["Claim \"\"", "Claim \"\""],
-            "nothing past the claim"
-        );
+        assert_eq!(calls(&r), ["Claim \"\"", "Claim \"\""], "nothing past the claim");
     }
 
     #[test]
@@ -659,19 +587,13 @@ mod tests {
     #[test]
     fn a_delete_claims_deletes_and_lets_the_reader_go() {
         let r = Reader::default();
-        r.fingers
-            .lock()
-            .unwrap()
-            .extend(["left-thumb".into(), "right-index-finger".into()]);
+        r.fingers.lock().unwrap().extend(["left-thumb".into(), "right-index-finger".into()]);
         let Some(out) = with_reader(&r, async |c| delete_on(c, Some("left-thumb")).await) else {
             return;
         };
         assert_eq!(out, Ok(()));
         assert_eq!(*r.fingers.lock().unwrap(), ["right-index-finger"]);
-        assert_eq!(
-            with_reader(&r, async |c| delete_on(c, None).await),
-            Some(Ok(()))
-        );
+        assert_eq!(with_reader(&r, async |c| delete_on(c, None).await), Some(Ok(())));
         assert!(r.fingers.lock().unwrap().is_empty());
         assert_eq!(
             calls(&r),

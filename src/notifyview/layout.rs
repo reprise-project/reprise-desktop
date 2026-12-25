@@ -94,28 +94,17 @@ pub(super) fn lay_out(
         Item::Note(n) => {
             named = button_labels(n);
             labels = named.iter().map(AsRef::as_ref).collect::<Vec<&str>>();
-            let reply = n.reply.as_ref().filter(|_| replying).map(|r| NotifyReply {
-                placeholder: &r.placeholder,
-                send: &r.send,
-            });
-            (
-                n.app.as_str(),
-                n.summary.as_str(),
-                n.body.as_str(),
-                &labels[..],
-                reply,
-            )
+            let reply = n
+                .reply
+                .as_ref()
+                .filter(|_| replying)
+                .map(|r| NotifyReply { placeholder: &r.placeholder, send: &r.send });
+            (n.app.as_str(), n.summary.as_str(), n.body.as_str(), &labels[..], reply)
         }
         Item::Burst(b) => {
             let lines: Vec<&str> = b.lines.iter().map(String::as_str).collect();
             burst = (b.title(), lines.join("\n"));
-            (
-                b.app.as_str(),
-                burst.0.as_str(),
-                burst.1.as_str(),
-                &[][..],
-                None,
-            )
+            (b.app.as_str(), burst.0.as_str(), burst.1.as_str(), &[][..], None)
         }
     };
     let content = SheetContent {
@@ -179,10 +168,7 @@ pub(super) fn lay_out_open(
     t: f64,
 ) -> (Drawn, Option<[SheetLayout; 2]>) {
     let Some([shut, open]) = droplet_ends(theme, text, item, replying, edge, shape, when) else {
-        return (
-            lay_out(theme, text, item, replying, edge, shape, false, when),
-            None,
-        );
+        return (lay_out(theme, text, item, replying, edge, shape, false, when), None);
     };
     let lay = match t {
         t if t <= 0.0 => shut.clone(),

@@ -146,13 +146,8 @@ pub enum Period {
 }
 
 impl Period {
-    pub const ALL: [Period; 5] = [
-        Period::Today,
-        Period::Yesterday,
-        Period::Week,
-        Period::Month,
-        Period::Year,
-    ];
+    pub const ALL: [Period; 5] =
+        [Period::Today, Period::Yesterday, Period::Week, Period::Month, Period::Year];
 
     pub fn word(self) -> &'static str {
         match self {
@@ -212,10 +207,8 @@ impl Calendar {
 
     /// First and last second of the day.
     fn day(&self, text: &str) -> Option<(i64, i64)> {
-        let parts: Vec<&str> = text
-            .split(|c: char| !c.is_ascii_digit())
-            .filter(|p| !p.is_empty())
-            .collect();
+        let parts: Vec<&str> =
+            text.split(|c: char| !c.is_ascii_digit()).filter(|p| !p.is_empty()).collect();
         let [a, b, c] = parts[..] else {
             return None;
         };
@@ -255,9 +248,7 @@ impl Calendar {
 
 /// The unit steps by 1024 and may drop its `B`. The decimal mark is a point or a comma.
 fn bytes(v: &str) -> Option<u64> {
-    let at = v
-        .find(|c: char| !(c.is_ascii_digit() || c == '.' || c == ','))
-        .unwrap_or(v.len());
+    let at = v.find(|c: char| !(c.is_ascii_digit() || c == '.' || c == ',')).unwrap_or(v.len());
     let (num, unit) = v.split_at(at);
     let num: f64 = num.replace(',', ".").parse().ok()?;
     let scale = match unit {
@@ -277,9 +268,8 @@ fn size(v: &str) -> Option<(u64, u64)> {
     if let Some(r) = SizeRange::ALL.into_iter().find(|r| r.word() == v) {
         return Some(r.bytes());
     }
-    let (op, rest) = ["<=", ">=", "<", ">"]
-        .into_iter()
-        .find_map(|op| v.strip_prefix(op).map(|r| (op, r)))?;
+    let (op, rest) =
+        ["<=", ">=", "<", ">"].into_iter().find_map(|op| v.strip_prefix(op).map(|r| (op, r)))?;
     let n = bytes(rest)?;
     Some(match op {
         "<=" => (0, n),
@@ -353,9 +343,7 @@ impl Terms {
         modified: Option<i64>,
     ) -> bool {
         self.kinds.iter().all(|k| kind == Some(*k))
-            && self
-                .size
-                .is_none_or(|(min, max)| !folder && (min..=max).contains(&size))
+            && self.size.is_none_or(|(min, max)| !folder && (min..=max).contains(&size))
             && self
                 .modified
                 .is_none_or(|(from, to)| modified.is_some_and(|t| (from..=to).contains(&t)))
@@ -364,10 +352,8 @@ impl Terms {
     pub fn narrow(&self, filter: &mut Filter, globs: &Arc<MimeDb>) {
         filter.size = self.size;
         filter.time = self.modified.map(|(a, b)| (Stamp::Modified, a, b));
-        filter.kind = (!self.kinds.is_empty()).then(|| KindIs {
-            kinds: self.kinds.clone(),
-            globs: globs.clone(),
-        });
+        filter.kind = (!self.kinds.is_empty())
+            .then(|| KindIs { kinds: self.kinds.clone(), globs: globs.clone() });
     }
 }
 

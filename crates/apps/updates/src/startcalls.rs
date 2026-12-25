@@ -77,10 +77,7 @@ const DEPTH_MAX: usize = 4;
 /// Whether `at`, which a link in `/etc` leads to, comes with a package or is the empty file that
 /// turns a unit off: no setting of this computer's own.
 fn is_packaged(at: &Path) -> bool {
-    ["/usr", "/lib", "/dev/null"]
-        .iter()
-        .any(|p| at.starts_with(p))
-        && !at.starts_with("/usr/local")
+    ["/usr", "/lib", "/dev/null"].iter().any(|p| at.starts_with(p)) && !at.starts_with("/usr/local")
 }
 
 #[derive(Debug, Default)]
@@ -163,10 +160,7 @@ impl Called {
             }
             return whole;
         }
-        if at
-            .file_name()
-            .is_some_and(|n| n.as_encoded_bytes().starts_with(b"README"))
-        {
+        if at.file_name().is_some_and(|n| n.as_encoded_bytes().starts_with(b"README")) {
             return true;
         }
         let mut text = Vec::new();
@@ -288,14 +282,8 @@ pub mod tests {
                     "etc/systemd/system/mine.service.d/start.conf",
                     "[Service]\nExecStart=\nExecStart=-/usr/bin/hexyl --plain /x\n",
                 ),
-                (
-                    "etc/udev/rules.d/9.rules",
-                    "ACTION==\"add\", RUN+=\"/bin/pv %k\"\n",
-                ),
-                (
-                    "etc/pam.d/login",
-                    "auth optional pam_exec.so /usr/bin/told\n",
-                ),
+                ("etc/udev/rules.d/9.rules", "ACTION==\"add\", RUN+=\"/bin/pv %k\"\n"),
+                ("etc/pam.d/login", "auth optional pam_exec.so /usr/bin/told\n"),
                 ("etc/profile.d/x.sh", "eval \"$(starship init bash)\"\n"),
                 ("etc/greetd/start.sh", "#!/usr/bin/dash\n #!tilix\n"),
                 ("etc/hosts", "tmux\n"),
@@ -324,10 +312,7 @@ pub mod tests {
                     "usr/share/libalpm/hooks/x.hook",
                     "[Action]\nDescription = Counts with wc\nExec = /usr/bin/fc-cache -s\n",
                 ),
-                (
-                    "etc/apt/apt.conf.d/50x",
-                    "// uses jq\nDPkg::Post-Invoke {\"needrestart\";};\n",
-                ),
+                ("etc/apt/apt.conf.d/50x", "// uses jq\nDPkg::Post-Invoke {\"needrestart\";};\n"),
             ],
         );
         let called = Called::read(&dir);
@@ -386,16 +371,7 @@ pub mod tests {
         );
         let called = Called::read(&dir);
         std::fs::remove_dir_all(&dir).unwrap();
-        for command in [
-            "fd",
-            "sd",
-            "acpi",
-            "ata_id",
-            "resources",
-            "grim",
-            "notify",
-            "duf",
-        ] {
+        for command in ["fd", "sd", "acpi", "ata_id", "resources", "grim", "notify", "duf"] {
             assert!(!names(&called, command), "{command}");
         }
         for command in ["ethtool", "cut", "hdparm", "foot", "slurp", "bindfs"] {
@@ -448,10 +424,7 @@ pub mod tests {
             &[
                 ("etc/fstab", &"x ".repeat(FILE_MAX as usize)),
                 ("etc/profile", "hexyl\n"),
-                (
-                    "usr/lib/initcpio/busybox",
-                    &format!("\x7fELF{}", "x ".repeat(FILE_MAX as usize)),
-                ),
+                ("usr/lib/initcpio/busybox", &format!("\x7fELF{}", "x ".repeat(FILE_MAX as usize))),
                 ("mine/greeter.toml", "gtkgreet\n"),
                 ("etc/pam.d/a/b/c/d/e/f", "deep\n"),
             ],

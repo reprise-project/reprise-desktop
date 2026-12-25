@@ -21,15 +21,8 @@ fn classic_full(edge: Edge) -> TaskbarLayout {
         chevron: true,
         ..TaskbarCounts::default()
     };
-    TaskbarLayout::compute(
-        &Metrics::default(),
-        &TaskbarShape::CLASSIC,
-        800,
-        false,
-        c,
-        30,
-    )
-    .on_edge(edge)
+    TaskbarLayout::compute(&Metrics::default(), &TaskbarShape::CLASSIC, 800, false, c, 30)
+        .on_edge(edge)
 }
 
 fn counts(quick: usize, tasks: usize, tray: usize) -> TaskbarCounts {
@@ -56,11 +49,7 @@ fn classic_row(n: usize) -> TaskbarLayout {
 }
 
 fn classic_column(edge: Edge, t: i32, c: TaskbarCounts, locked: bool) -> TaskbarLayout {
-    let span = BarSpan {
-        edge,
-        length: 600,
-        thickness: t,
-    };
+    let span = BarSpan { edge, length: 600, thickness: t };
     let clock = ClockText { time: 30, date: 0 };
     TaskbarLayout::compute_on(
         &Metrics::default(),
@@ -82,30 +71,12 @@ fn look_column(
     bands: Bands,
 ) -> TaskbarLayout {
     let theme = crate::interfaces::theme_for(interface);
-    let span = BarSpan {
-        edge,
-        length,
-        thickness: t,
-    };
-    TaskbarLayout::compute_on(
-        &theme.metrics,
-        &theme.taskbar_shape(),
-        span,
-        true,
-        c,
-        clock,
-        bands,
-    )
+    let span = BarSpan { edge, length, thickness: t };
+    TaskbarLayout::compute_on(&theme.metrics, &theme.taskbar_shape(), span, true, c, clock, bands)
 }
 
 fn arrow_counts(tray: usize, hidden: usize, reveal: i32) -> TaskbarCounts {
-    TaskbarCounts {
-        tray,
-        hidden,
-        reveal,
-        chevron: true,
-        ..TaskbarCounts::default()
-    }
+    TaskbarCounts { tray, hidden, reveal, chevron: true, ..TaskbarCounts::default() }
 }
 
 #[test]
@@ -124,10 +95,7 @@ fn a_badge_sits_in_the_buttons_top_right_corner_and_the_label_stops_before_it() 
     assert_eq!(badge_at(button, 11, 1), (246, 13));
     assert_eq!(badge_at(button.scaled(2), 22, 2), (492, 26));
     let label = Rect::new(124, 10, 132, 24);
-    assert_eq!(
-        label_before_badge(label, 246, 1),
-        Rect::new(124, 10, 120, 24)
-    );
+    assert_eq!(label_before_badge(label, 246, 1), Rect::new(124, 10, 120, 24));
     assert_eq!(
         label_before_badge(label, 100, 1).width,
         0,

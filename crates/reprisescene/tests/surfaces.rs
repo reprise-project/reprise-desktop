@@ -104,21 +104,14 @@ impl Dispatch<wl_registry::WlRegistry, ()> for Peer {
         _: &Connection,
         qh: &QueueHandle<Self>,
     ) {
-        if let wl_registry::Event::Global {
-            name,
-            interface,
-            version,
-        } = event
-        {
+        if let wl_registry::Event::Global { name, interface, version } = event {
             match interface.as_str() {
                 "wl_compositor" => {
                     state.compositor = Some(registry.bind(name, version.min(6), qh, ()))
                 }
                 "wl_subcompositor" => state.subcompositor = Some(registry.bind(name, 1, qh, ())),
                 "wl_shm" => state.shm = Some(registry.bind(name, 1, qh, ())),
-                "wl_output" => state
-                    .outputs
-                    .push(registry.bind(name, version.min(4), qh, ())),
+                "wl_output" => state.outputs.push(registry.bind(name, version.min(4), qh, ())),
                 _ => {}
             }
         }
@@ -195,16 +188,8 @@ fn output(name: &str, x: i32) -> Output {
             serial_number: String::new(),
         },
     );
-    let mode = Mode {
-        size: (100, 100).into(),
-        refresh: 60_000,
-    };
-    o.change_current_state(
-        Some(mode),
-        Some(Transform::Normal),
-        None,
-        Some((x, 0).into()),
-    );
+    let mode = Mode { size: (100, 100).into(), refresh: 60_000 };
+    o.change_current_state(Some(mode), Some(Transform::Normal), None, Some((x, 0).into()));
     o.set_preferred(mode);
     o
 }
@@ -225,9 +210,7 @@ impl World {
         let (a, b) = UnixStream::pair().unwrap();
         a.set_nonblocking(true).unwrap();
         b.set_nonblocking(true).unwrap();
-        dh.clone()
-            .insert_client(a, Arc::new(ClientState::default()))
-            .unwrap();
+        dh.clone().insert_client(a, Arc::new(ClientState::default())).unwrap();
         let conn = Connection::from_socket(b).unwrap();
         let queue = conn.new_event_queue();
         conn.display().get_registry(&queue.handle(), ());
@@ -264,12 +247,7 @@ impl World {
         let surface = compositor.create_surface(&qh, ());
         let mut file = tempfile::tempfile().unwrap();
         file.write_all(&[0xff; 40 * 40 * 4]).unwrap();
-        let pool = self
-            .peer
-            .shm
-            .as_ref()
-            .unwrap()
-            .create_pool(file.as_fd(), 40 * 40 * 4, &qh, ());
+        let pool = self.peer.shm.as_ref().unwrap().create_pool(file.as_fd(), 40 * 40 * 4, &qh, ());
         let buffer = pool.create_buffer(0, 40, 40, 160, wl_shm::Format::Argb8888, &qh, ());
         let region = compositor.create_region(&qh, ());
         region.add(0, 0, 20, 40);
@@ -317,12 +295,7 @@ impl World {
         parent: Option<(&wl_surface::WlSurface, (i32, i32), bool)>,
     ) -> (wl_surface::WlSurface, WlSurface) {
         let qh = self.queue.handle();
-        let surface = self
-            .peer
-            .compositor
-            .clone()
-            .unwrap()
-            .create_surface(&qh, ());
+        let surface = self.peer.compositor.clone().unwrap().create_surface(&qh, ());
         if let Some((parent, (x, y), below)) = parent {
             let sub = self.peer.subcompositor.clone().unwrap();
             let sub = sub.get_subsurface(&surface, parent, &qh, ());
@@ -416,10 +389,7 @@ fn a_surface_takes_the_pointer_only_in_its_input_region() {
     scene.set_position(s, 10, 10);
     assert_eq!(
         scene.extents(s),
-        Some(smithay::utils::Rectangle::new(
-            (70, 10).into(),
-            (40, 40).into()
-        ))
+        Some(smithay::utils::Rectangle::new((70, 10).into(), (40, 40).into()))
     );
     let hit = scene.node_at(root, pt(75.5, 20.0)).unwrap();
     assert_eq!(hit.node, s.node());
@@ -431,26 +401,14 @@ fn a_surface_takes_the_pointer_only_in_its_input_region() {
         "right of the input region"
     );
     scene.set_input(s, reprisescene::Input::Passthrough);
-    assert_eq!(
-        scene.node_at(root, pt(75.0, 20.0)).unwrap().node,
-        desktop.node()
-    );
+    assert_eq!(scene.node_at(root, pt(75.0, 20.0)).unwrap().node, desktop.node());
     assert_eq!(scene.surface(s), Some(&surface));
-    let view = View::new(
-        smithay::utils::Rectangle::new((50, 0).into(), (100, 100).into()),
-        2.0,
-    );
+    let view = View::new(smithay::utils::Rectangle::new((50, 0).into(), (100, 100).into()), 2.0);
     let els = scene.render_elements(&mut DummyRenderer, &view);
-    assert!(
-        matches!(els[0], SceneElement::Surface(_)),
-        "the surface is in front"
-    );
+    assert!(matches!(els[0], SceneElement::Surface(_)), "the surface is in front");
     assert!(matches!(els[1], SceneElement::Solid(_)));
     assert_eq!(els[0].id(), &Id::from(&surface));
-    assert_eq!(
-        els[0].geometry(view.scale),
-        Rectangle::new((40, 20).into(), (80, 80).into())
-    );
+    assert_eq!(els[0].geometry(view.scale), Rectangle::new((40, 20).into(), (80, 80).into()));
 }
 
 #[test]
@@ -597,21 +555,14 @@ fn a_surface_hidden_on_an_output_is_not_shown_by_it_and_takes_no_frames_from_it(
     );
     assert_eq!(scene.outputs_of(s), vec![w.right.clone()]);
     assert_eq!(scene.primary_output(s), Some(w.right.clone()));
-    assert_eq!(
-        w.rendered(&mut scene),
-        [] as [String; 0],
-        "it stays on both outputs"
-    );
+    assert_eq!(w.rendered(&mut scene), [] as [String; 0], "it stays on both outputs");
     let at = Duration::from_millis(16);
     scene.send_frames(&scene.surface_pass(&w.left), at, None);
     assert_eq!(w.events(), [] as [String; 0], "no frame from the left");
     scene.send_frames(&scene.surface_pass(&w.right), at, None);
     assert_eq!(w.events(), ["frame"]);
     scene.set_hidden_in(t, None);
-    assert_eq!(
-        scene.outputs_showing(&surface),
-        Some(vec![w.left.clone(), w.right.clone()])
-    );
+    assert_eq!(scene.outputs_showing(&surface), Some(vec![w.left.clone(), w.right.clone()]));
     assert_eq!(scene.primary_output(s), Some(w.left.clone()));
 }
 
@@ -647,87 +598,43 @@ fn a_surface_under_opaque_leaves_is_not_shown_by_that_output_and_takes_no_frames
     scene.set_position(s, 10, 10);
     assert_eq!(w.rendered(&mut scene), ["enter L"]);
     let cover = scene.rect_create(root, (100, 100), [0.0, 0.0, 0.0, 1.0]);
-    assert_eq!(
-        scene.outputs_showing(&surface),
-        Some(vec![]),
-        "under an opaque rect"
-    );
-    assert_eq!(
-        scene.outputs_of(s),
-        vec![left.clone()],
-        "it still lies on the left output"
-    );
+    assert_eq!(scene.outputs_showing(&surface), Some(vec![]), "under an opaque rect");
+    assert_eq!(scene.outputs_of(s), vec![left.clone()], "it still lies on the left output");
     assert_eq!(scene.primary_output(s), None);
-    assert_eq!(
-        w.rendered(&mut scene),
-        [] as [String; 0],
-        "it stays entered"
-    );
+    assert_eq!(w.rendered(&mut scene), [] as [String; 0], "it stays entered");
     scene.send_frames(&scene.surface_pass(&left), Duration::from_millis(16), None);
     assert_eq!(w.events(), [] as [String; 0], "no frame under the cover");
 
     let shown = Some(vec![left.clone()]);
     scene.set_opacity(cover, 0.9);
-    assert_eq!(
-        scene.outputs_showing(&surface),
-        shown,
-        "a cover drawn translucent"
-    );
+    assert_eq!(scene.outputs_showing(&surface), shown, "a cover drawn translucent");
     scene.set_opacity(cover, 1.0);
     scene.rect_set_color(cover, [0.0, 0.0, 0.0, 0.5]);
-    assert_eq!(
-        scene.outputs_showing(&surface),
-        shown,
-        "a translucent colour"
-    );
+    assert_eq!(scene.outputs_showing(&surface), shown, "a translucent colour");
     scene.rect_set_color(cover, [0.0, 0.0, 0.0, 1.0]);
     scene.rect_set_size(cover, (49, 100));
-    assert_eq!(
-        scene.outputs_showing(&surface),
-        shown,
-        "a cover a pixel short"
-    );
+    assert_eq!(scene.outputs_showing(&surface), shown, "a cover a pixel short");
     scene.rect_set_size(cover, (100, 100));
     scene.raise_to_top(s);
-    assert_eq!(
-        scene.outputs_showing(&surface),
-        shown,
-        "raised above the cover"
-    );
+    assert_eq!(scene.outputs_showing(&surface), shown, "raised above the cover");
     scene.raise_to_top(cover);
     let glass = scene.custom_create(root, Box::new(Pane));
     scene.set_position(glass, 150, 0);
-    assert_eq!(
-        scene.outputs_showing(&surface),
-        Some(vec![]),
-        "glass on the other output"
-    );
+    assert_eq!(scene.outputs_showing(&surface), Some(vec![]), "glass on the other output");
     scene.set_position(glass, 90, 90);
-    assert_eq!(
-        scene.outputs_showing(&surface),
-        shown,
-        "glass above on its output"
-    );
+    assert_eq!(scene.outputs_showing(&surface), shown, "glass above on its output");
     scene.destroy(glass);
     assert_eq!(scene.outputs_showing(&surface), Some(vec![]));
 
     scene.set_position(s, 70, 10);
     assert_eq!(scene.outputs_showing(&surface), Some(vec![right.clone()]));
-    assert_eq!(
-        scene.primary_output(s),
-        Some(right.clone()),
-        "the output that draws it"
-    );
+    assert_eq!(scene.primary_output(s), Some(right.clone()), "the output that draws it");
     scene.set_position(s, 10, 10);
     scene.set_enabled(cover, false);
     assert_eq!(scene.outputs_showing(&surface), shown);
     assert_eq!(scene.primary_output(s), Some(left.clone()));
     scene.send_frames(&scene.surface_pass(&left), Duration::from_millis(32), None);
-    assert_eq!(
-        w.events(),
-        ["frame"],
-        "the frame it asked for under the cover"
-    );
+    assert_eq!(w.events(), ["frame"], "the frame it asked for under the cover");
 }
 
 /// Glass of `size` reading its rect grown by `grow` beneath it.
@@ -744,10 +651,7 @@ impl reprisescene::CustomNode<DummyRenderer> for Reading {
     fn reads_beneath(&self, _: f64) -> Option<Vec<Rectangle<i32, smithay::utils::Logical>>> {
         let g = self.grow.get();
         let (w, h) = self.size;
-        Some(vec![Rectangle::new(
-            (-g, -g).into(),
-            (w + 2 * g, h + 2 * g).into(),
-        )])
+        Some(vec![Rectangle::new((-g, -g).into(), (w + 2 * g, h + 2 * g).into())])
     }
 
     fn elements(
@@ -776,30 +680,16 @@ fn a_surface_under_opaque_leaves_is_covered_unless_glass_shown_or_read_reads_it(
     scene.set_in_backdrop(cover, false);
     let (covered, shown) = (Some(vec![]), Some(vec![left.clone()]));
     let reading = |scene: &mut Scene<DummyRenderer>, size, at: (i32, i32), grow: &Rc<Cell<i32>>| {
-        let n = scene.custom_create(
-            root,
-            Box::new(Reading {
-                size,
-                grow: grow.clone(),
-            }),
-        );
+        let n = scene.custom_create(root, Box::new(Reading { size, grow: grow.clone() }));
         scene.set_position(n, at.0, at.1);
         n
     };
 
     let bar_grow = Rc::new(Cell::new(10));
     let bar = reading(&mut scene, (100, 20), (0, 80), &bar_grow);
-    assert_eq!(
-        scene.outputs_showing(&surface),
-        covered,
-        "glass above whose reads end 20 px short"
-    );
+    assert_eq!(scene.outputs_showing(&surface), covered, "glass above whose reads end 20 px short");
     bar_grow.set(35);
-    assert_eq!(
-        scene.outputs_showing(&surface),
-        shown,
-        "glass above reading 5 px of it"
-    );
+    assert_eq!(scene.outputs_showing(&surface), shown, "glass above reading 5 px of it");
     bar_grow.set(10);
 
     let low_grow = Rc::new(Cell::new(25));
@@ -862,25 +752,15 @@ fn a_surface_glass_reads_only_through_an_opaque_window_below_the_glass_is_covere
     let mid = scene.tree_create(windows);
     let body = scene.rect_create(mid, (100, 100), [0.0, 0.0, 0.0, 1.0]);
     let top = scene.tree_create(windows);
-    let bar = scene.custom_create(
-        top,
-        Box::new(Reading {
-            size: (100, 20),
-            grow: Rc::new(Cell::new(10)),
-        }),
-    );
+    let bar = scene
+        .custom_create(top, Box::new(Reading { size: (100, 20), grow: Rc::new(Cell::new(10)) }));
     assert_eq!(
         scene.outputs_showing(&surface),
         covered,
         "a title bar reading it through the window body between them"
     );
-    let ring = scene.custom_create(
-        low,
-        Box::new(Reading {
-            size: (40, 40),
-            grow: Rc::new(Cell::new(0)),
-        }),
-    );
+    let ring =
+        scene.custom_create(low, Box::new(Reading { size: (40, 40), grow: Rc::new(Cell::new(0)) }));
     scene.set_position(ring, 10, 10);
     assert_eq!(
         scene.outputs_showing(&surface),
@@ -890,11 +770,7 @@ fn a_surface_glass_reads_only_through_an_opaque_window_below_the_glass_is_covere
     scene.destroy(ring);
 
     scene.set_in_backdrop(body, false);
-    assert_eq!(
-        scene.outputs_showing(&surface),
-        shown,
-        "the body left out of the backdrop"
-    );
+    assert_eq!(scene.outputs_showing(&surface), shown, "the body left out of the backdrop");
     scene.set_in_backdrop(body, true);
 
     scene.destroy(body);
@@ -959,24 +835,12 @@ fn a_custom_node_reading_nothing_leaves_a_surface_under_an_opaque_rect_below_it_
     scene.set_position(s, 10, 10);
     let (covered, shown) = (Some(vec![]), Some(vec![left.clone()]));
     let node = scene.custom_create(root, Box::new(Blending((100, 100))));
-    assert_eq!(
-        scene.outputs_showing(&surface),
-        shown,
-        "drawn over it with nothing opaque between"
-    );
+    assert_eq!(scene.outputs_showing(&surface), shown, "drawn over it with nothing opaque between");
     let black = scene.rect_create(root, (100, 100), [0.0, 0.0, 0.0, 1.0]);
     scene.place_below(black, node);
-    assert_eq!(
-        scene.outputs_showing(&surface),
-        covered,
-        "drawn over an opaque rect over it"
-    );
+    assert_eq!(scene.outputs_showing(&surface), covered, "drawn over an opaque rect over it");
     scene.rect_set_size(black, (49, 100));
-    assert_eq!(
-        scene.outputs_showing(&surface),
-        shown,
-        "the rect a pixel short"
-    );
+    assert_eq!(scene.outputs_showing(&surface), shown, "the rect a pixel short");
     scene.rect_set_size(black, (100, 100));
     scene.destroy(node);
     scene.custom_create(root, Box::new(Pane));
@@ -1009,11 +873,7 @@ fn a_surface_on_one_output_walks_the_cover_of_that_output_once() {
     scene.surface_pass(&left);
     assert_eq!(walked(&scene, &mut since), 1, "a pass on the left output");
     scene.surface_pass(&right);
-    assert_eq!(
-        walked(&scene, &mut since),
-        0,
-        "a pass on the right output it does not lie on"
-    );
+    assert_eq!(walked(&scene, &mut since), 0, "a pass on the right output it does not lie on");
     scene.surface_pass(&left);
     assert_eq!(scene.outputs_showing(&surface), Some(vec![left.clone()]));
     assert_eq!(
@@ -1023,11 +883,7 @@ fn a_surface_on_one_output_walks_the_cover_of_that_output_once() {
     );
     scene.set_position(s, 10, 12);
     assert_eq!(scene.outputs_showing(&surface), Some(vec![left.clone()]));
-    assert_eq!(
-        walked(&scene, &mut since),
-        1,
-        "the outputs showing it, moved"
-    );
+    assert_eq!(walked(&scene, &mut since), 1, "the outputs showing it, moved");
     assert_eq!(scene.surface_primary_output(&surface), Some(left));
     assert_eq!(walked(&scene, &mut since), 0, "its primary output");
 }
@@ -1053,27 +909,16 @@ fn an_output_walks_its_cover_again_when_its_view_a_node_a_surface_or_glass_chang
         assert_eq!(scene.outputs_showing(&surface), *want, "{why}, asked again");
         assert_eq!(walked(scene, &mut since), 0, "{why}, asked again: no walk");
     };
-    let mode = |w: i32, h: i32| Mode {
-        size: (w, h).into(),
-        refresh: 60_000,
-    };
+    let mode = |w: i32, h: i32| Mode { size: (w, h).into(), refresh: 60_000 };
     check(&scene, &shown, "the rect covering its left 20 px");
 
     left.change_current_state(Some(mode(20, 100)), None, None, None);
-    check(
-        &scene,
-        &covered,
-        "an output 20 px wide, its shown part under the rect",
-    );
+    check(&scene, &covered, "an output 20 px wide, its shown part under the rect");
     left.change_current_state(Some(mode(100, 100)), None, None, None);
     check(&scene, &shown, "the output 100 px wide again");
 
     left.change_current_state(None, None, None, Some((-80, 0).into()));
-    check(
-        &scene,
-        &covered,
-        "the output moved to show only its left 10 px",
-    );
+    check(&scene, &covered, "the output moved to show only its left 10 px");
     left.change_current_state(None, None, None, Some((0, 0).into()));
     check(&scene, &shown, "the output moved back");
 
@@ -1081,23 +926,13 @@ fn an_output_walks_its_cover_again_when_its_view_a_node_a_surface_or_glass_chang
     check(&scene, &covered, "the rect grown to its edges");
     let half = smithay::output::Scale::Fractional(1.5);
     left.change_current_state(None, None, Some(half), None);
-    check(
-        &scene,
-        &shown,
-        "at scale 1.5 the rect's edges round a pixel in",
-    );
+    check(&scene, &shown, "at scale 1.5 the rect's edges round a pixel in");
     let one = smithay::output::Scale::Integer(1);
     left.change_current_state(None, None, Some(one), None);
     check(&scene, &covered, "at scale 1");
 
     let grow = Rc::new(Cell::new(0));
-    let glass = scene.custom_create(
-        root,
-        Box::new(Reading {
-            size: (10, 10),
-            grow: grow.clone(),
-        }),
-    );
+    let glass = scene.custom_create(root, Box::new(Reading { size: (10, 10), grow: grow.clone() }));
     scene.set_position(glass, 60, 60);
     check(&scene, &covered, "glass away from it");
     grow.set(15);
@@ -1114,11 +949,7 @@ fn an_output_walks_its_cover_again_when_its_view_a_node_a_surface_or_glass_chang
         w.set_opaque(&client, Some(opaque));
         let mut since = scene.cover_walks();
         scene.outputs_showing(&server);
-        assert_eq!(
-            walked(&scene, &mut since),
-            1,
-            "its commit walks: {opaque:?}"
-        );
+        assert_eq!(walked(&scene, &mut since), 1, "its commit walks: {opaque:?}");
         assert_eq!(scene.outputs_showing(&surface), *want, "under {opaque:?}");
         assert_eq!(walked(&scene, &mut since), 0, "{opaque:?}: no walk");
     }
@@ -1144,15 +975,8 @@ fn a_commit_reads_its_own_tree_and_a_frame_each_shown_tree_twice() {
     scene.surface_pass(&left);
     let mut was = tree_walks();
     let mut read = || tree_walks() - std::mem::replace(&mut was, tree_walks());
-    assert_eq!(
-        scene.outputs_showing(&surfaces[0]),
-        Some(vec![left.clone()])
-    );
-    assert_eq!(
-        read(),
-        2,
-        "a commit: its box, and its box with its opaque parts"
-    );
+    assert_eq!(scene.outputs_showing(&surfaces[0]), Some(vec![left.clone()]));
+    assert_eq!(read(), 2, "a commit: its box, and its box with its opaque parts");
     assert_eq!(scene.outputs_showing(&surfaces[19]), Some(vec![]));
     assert_eq!(read(), 0, "a hidden one's commit");
     scene.surface_pass(&left);
@@ -1179,11 +1003,7 @@ fn a_frame_or_a_surface_gone_notices_what_changed_without_a_commit_asking() {
     assert_eq!(scene.outputs_showing(&surface), covered, "after a frame");
     w.set_opaque(&client, None);
     scene.surface_gone();
-    assert_eq!(
-        scene.outputs_showing(&surface),
-        shown,
-        "after a surface went"
-    );
+    assert_eq!(scene.outputs_showing(&surface), shown, "after a surface went");
 }
 
 #[test]
@@ -1205,11 +1025,7 @@ fn a_surface_covers_what_lies_under_its_opaque_region_or_its_buffer_without_alph
         let c = w.cover(format, opaque);
         let node = scene.surface_create(root, c);
         let showing = scene.outputs_showing(&surface).unwrap();
-        assert_eq!(
-            showing.is_empty(),
-            covered,
-            "{format:?} with opaque region {opaque:?}"
-        );
+        assert_eq!(showing.is_empty(), covered, "{format:?} with opaque region {opaque:?}");
         scene.destroy(node);
     }
 }
@@ -1219,23 +1035,14 @@ fn at_a_fractional_scale_a_cover_reaches_a_pixel_past_the_surface_it_covers() {
     let mut w = World::new();
     let surface = w.surface();
     let left = w.left.clone();
-    left.change_current_state(
-        None,
-        None,
-        Some(smithay::output::Scale::Fractional(1.5)),
-        None,
-    );
+    left.change_current_state(None, None, Some(smithay::output::Scale::Fractional(1.5)), None);
     let mut scene = Scene::<DummyRenderer>::new();
     scene.add_output(&left);
     let root = scene.root();
     let s = scene.surface_create(root, surface.clone());
     scene.set_position(s, 10, 10);
     let cover = scene.rect_create(root, (50, 50), [0.0, 0.0, 0.0, 1.0]);
-    assert_eq!(
-        scene.outputs_showing(&surface),
-        Some(vec![left.clone()]),
-        "edge on edge"
-    );
+    assert_eq!(scene.outputs_showing(&surface), Some(vec![left.clone()]), "edge on edge");
     scene.rect_set_size(cover, (51, 51));
     assert_eq!(scene.outputs_showing(&surface), Some(vec![]));
 }
@@ -1257,17 +1064,13 @@ fn removing_an_output_makes_its_surfaces_leave() {
 fn a_surface_is_asked_for_the_highest_scale_among_the_outputs_it_lies_on() {
     let mut w = World::new();
     let surface = w.surface();
-    w.right
-        .change_current_state(None, None, Some(Scale::Fractional(1.25)), None);
+    w.right.change_current_state(None, None, Some(Scale::Fractional(1.25)), None);
     let mut scene = Scene::<DummyRenderer>::new();
     scene.add_output(&w.left);
     scene.add_output(&w.right);
     let s = scene.surface_create(scene.root(), surface.clone());
-    let fractional = || {
-        with_states(&surface, |d| {
-            with_fractional_scale(d, |f| f.preferred_scale())
-        })
-    };
+    let fractional =
+        || with_states(&surface, |d| with_fractional_scale(d, |f| f.preferred_scale()));
     let asked = |w: &mut World, scene: &mut Scene<DummyRenderer>| {
         w.rendered(scene);
         std::mem::take(&mut w.peer.scales)
@@ -1282,44 +1085,24 @@ fn a_surface_is_asked_for_the_highest_scale_among_the_outputs_it_lies_on() {
     assert_eq!(fractional(), Some(1.0));
 
     scene.set_position(s, 70, 10);
-    assert_eq!(
-        asked(&mut w, &mut scene),
-        [2],
-        "a strip on the 1.25x output"
-    );
+    assert_eq!(asked(&mut w, &mut scene), [2], "a strip on the 1.25x output");
     assert_eq!(fractional(), Some(1.25));
 
     scene.set_position(s, 65, 20);
-    assert_eq!(
-        asked(&mut w, &mut scene),
-        [] as [i32; 0],
-        "still on both outputs"
-    );
+    assert_eq!(asked(&mut w, &mut scene), [] as [i32; 0], "still on both outputs");
 
     let cover = scene.rect_create(scene.root(), (100, 100), [0.0, 0.0, 0.0, 1.0]);
     scene.set_position(cover, 100, 0);
-    assert_eq!(
-        asked(&mut w, &mut scene),
-        [] as [i32; 0],
-        "the strip covered on the 1.25x output"
-    );
+    assert_eq!(asked(&mut w, &mut scene), [] as [i32; 0], "the strip covered on the 1.25x output");
     assert_eq!(fractional(), Some(1.25));
     scene.raise_to_top(s);
-    assert_eq!(
-        asked(&mut w, &mut scene),
-        [] as [i32; 0],
-        "raised above the cover"
-    );
+    assert_eq!(asked(&mut w, &mut scene), [] as [i32; 0], "raised above the cover");
     scene.raise_to_top(cover);
     assert_eq!(asked(&mut w, &mut scene), [] as [i32; 0], "covered again");
     assert_eq!(fractional(), Some(1.25));
 
     scene.set_position(s, 10, 10);
-    assert_eq!(
-        asked(&mut w, &mut scene),
-        [1],
-        "back wholly on the 1x output"
-    );
+    assert_eq!(asked(&mut w, &mut scene), [1], "back wholly on the 1x output");
     assert_eq!(fractional(), Some(1.0));
 }
 
@@ -1334,36 +1117,16 @@ fn frames_come_from_the_primary_output_only() {
     scene.set_position(s, 70, 10);
     assert_eq!(scene.primary_output(s), Some(w.left.clone()));
     w.rendered(&mut scene);
-    scene.send_frames(
-        &scene.surface_pass(&w.right),
-        Duration::from_millis(16),
-        None,
-    );
-    assert_eq!(
-        w.events(),
-        [] as [String; 0],
-        "the right output is not primary"
-    );
-    scene.send_frames(
-        &scene.surface_pass(&w.left),
-        Duration::from_millis(16),
-        None,
-    );
+    scene.send_frames(&scene.surface_pass(&w.right), Duration::from_millis(16), None);
+    assert_eq!(w.events(), [] as [String; 0], "the right output is not primary");
+    scene.send_frames(&scene.surface_pass(&w.left), Duration::from_millis(16), None);
     assert_eq!(w.events(), ["frame"]);
     w.request_frame();
     scene.set_enabled(s, false);
-    scene.send_frames(
-        &scene.surface_pass(&w.left),
-        Duration::from_millis(32),
-        None,
-    );
+    scene.send_frames(&scene.surface_pass(&w.left), Duration::from_millis(32), None);
     assert_eq!(w.events(), [] as [String; 0]);
     scene.set_enabled(s, true);
-    scene.send_frames(
-        &scene.surface_pass(&w.left),
-        Duration::from_millis(48),
-        None,
-    );
+    scene.send_frames(&scene.surface_pass(&w.left), Duration::from_millis(48), None);
     assert_eq!(w.events(), ["frame"]);
     let view = View::of(&w.left).unwrap();
     assert_eq!(view.area.size, (100, 100).into());
@@ -1395,23 +1158,16 @@ fn pointer_lands_on_drawn_pixels(
         // A pixel the root's layout box adds past its buffer reports the column or row past it.
         let drawn = drawn.or_else(|| {
             let past = (k - root_geo.loc.x, j - root_geo.loc.y);
-            root_pixels
-                .contains((k, j))
-                .then(|| (surfaces[0].clone(), past))
+            root_pixels.contains((k, j)).then(|| (surfaces[0].clone(), past))
         });
         for (fx, fy) in [(0.1, 0.5), (0.5, 0.5), (0.9, 0.5), (0.5, 0.1), (0.5, 0.9)] {
             let point = view.area.loc.to_f64()
                 + Point::<f64, Physical>::from((k as f64 + fx, j as f64 + fy))
                     .to_logical(view.scale);
-            let hit = scene
-                .node_at(scene.root(), point)
-                .expect("the backdrop at least");
+            let hit = scene.node_at(scene.root(), point).expect("the backdrop at least");
             let landed = hit.surface.map(|surface| {
                 let local = hit.local;
-                (
-                    surface,
-                    ((local.x * s).floor() as i32, (local.y * s).floor() as i32),
-                )
+                (surface, ((local.x * s).floor() as i32, (local.y * s).floor() as i32))
             });
             assert_eq!(
                 landed, drawn,
@@ -1458,11 +1214,8 @@ fn at_a_fractional_scale_a_point_lands_on_the_surface_and_pixel_drawn_under_it()
         left.change_current_state(None, None, Some(scale), None);
         let view = View::of(&left).unwrap();
         let sub = geometry_of(&scene, &view, &child);
-        let pixels = across(
-            geometry_of(&scene, &view, &parent),
-            sub.loc + Point::from((5, 4)),
-        )
-        .chain(across(sub, sub.loc + Point::from((5, 4))));
+        let pixels = across(geometry_of(&scene, &view, &parent), sub.loc + Point::from((5, 4)))
+            .chain(across(sub, sub.loc + Point::from((5, 4))));
         let root = Rectangle::new((11, 3).into(), (41, 31).into());
         pointer_lands_on_drawn_pixels(&scene, &view, &[&parent, &child], root, pixels);
     }
@@ -1491,10 +1244,7 @@ fn a_surface_across_two_outputs_takes_points_by_each_output_s_own_pixels() {
     let sub = geometry_of(&scene, &r, &child);
     let mid = |g: Rectangle<i32, Physical>| g.loc + Point::from((g.size.w / 2, 7));
     let left_edge = (on_left.loc.x - 2..on_left.loc.x + 3).map(|k| (k, mid(on_left).y));
-    let (root, both) = (
-        Rectangle::new((41, 3).into(), (41, 31).into()),
-        [&parent, &child],
-    );
+    let (root, both) = (Rectangle::new((41, 3).into(), (41, 31).into()), [&parent, &child]);
     pointer_lands_on_drawn_pixels(&scene, &l, &both, root, left_edge);
     let right_edge = (0..on_right.loc.x + on_right.size.w + 2).map(|k| (k, mid(sub).y));
     pointer_lands_on_drawn_pixels(&scene, &r, &both, root, right_edge);
@@ -1516,25 +1266,13 @@ fn a_surface_takes_the_pixels_of_its_layout_box_past_what_it_draws_from_its_devi
     let view = View::of(&left).unwrap();
     let drawn = geometry_of(&scene, &view, &surface);
     let boxed = view.pixels(Rectangle::new((5, 3).into(), (41, 31).into()));
-    assert_eq!(
-        (drawn.loc.x, drawn.size.w),
-        (6, 51),
-        "41 at 1.25 draws 51 wide"
-    );
-    assert_eq!(
-        boxed.loc.x + boxed.size.w,
-        58,
-        "its layout box ends a pixel later"
-    );
+    assert_eq!((drawn.loc.x, drawn.size.w), (6, 51), "41 at 1.25 draws 51 wide");
+    assert_eq!(boxed.loc.x + boxed.size.w, 58, "its layout box ends a pixel later");
     let at = |k: i32| pt((f64::from(k) + 0.9) / 1.25, 10.0);
     let hit = scene.node_at(root, at(57)).unwrap();
     assert_eq!(hit.surface, Some(surface));
     assert_eq!(hit.origin.x, 6.0 / 1.25, "counted from device column 6");
-    assert_eq!(
-        (hit.local.x * 1.25).floor(),
-        51.0,
-        "the column just past the 51 the buffer draws"
-    );
+    assert_eq!((hit.local.x * 1.25).floor(), 51.0, "the column just past the 51 the buffer draws");
     assert_eq!(scene.node_at(root, at(58)), None, "past the layout box");
 }
 
@@ -1551,11 +1289,7 @@ fn a_surface_that_takes_the_point_keeps_it_from_a_subsurface_below() {
         &mut DummyRenderer,
         &View::new(Rectangle::new((0, 0).into(), (100, 100).into()), 1.0),
     );
-    assert_eq!(
-        els.last().map(|e| e.id().clone()),
-        Some(Id::from(&child)),
-        "drawn below"
-    );
+    assert_eq!(els.last().map(|e| e.id().clone()), Some(Id::from(&child)), "drawn below");
     let hit = scene.node_at(root, pt(20.0, 18.0)).unwrap();
     assert_eq!(hit.surface, Some(parent), "the parent is drawn over it");
 }
@@ -1578,11 +1312,7 @@ fn the_pixels_nested_subsurfaces_round_past_their_box_take_the_point() {
     scene.set_position(s, 10, 10);
     let view = View::of(&left).unwrap();
     let drawn = geometry_of(&scene, &view, &last);
-    assert_eq!(
-        (drawn.loc.x, drawn.size.w),
-        (27, 15),
-        "each level's 1.5 px rounds to 2"
-    );
+    assert_eq!((drawn.loc.x, drawn.size.w), (27, 15), "each level's 1.5 px rounds to 2");
     let pixel = |i: i32| pt((f64::from(i) + 0.5) / 1.5, (f64::from(i) + 0.5) / 1.5);
     let hit = |i: i32| scene.node_at(root, pixel(i)).and_then(|h| h.surface);
     assert_eq!(hit(41), Some(last), "3 px past the box, which ends at 39");
@@ -1635,10 +1365,7 @@ fn at_a_fractional_scale_a_subsurface_at_a_negative_device_origin_draws_its_buff
     };
     for x in -13..=-8 {
         scene.set_position(s, x, x);
-        assert!(
-            geometry_of(&scene, &l, &child).loc.y < 0,
-            "above the output"
-        );
+        assert!(geometry_of(&scene, &l, &child).loc.y < 0, "above the output");
         check(&scene, &l, (x, x));
     }
     for x in 50..=59 {
@@ -1698,20 +1425,12 @@ fn a_clip_flush_with_a_surface_crops_the_pixel_it_draws_past_the_clip() {
     scene.surface_create(t, surface.clone());
     let view = View::of(&left).unwrap();
     let clip = view.pixels(Rectangle::new((11, 3).into(), (41, 31).into()));
-    assert_eq!(
-        (clip.loc.x, clip.size.w),
-        (17, 61),
-        "the clip covers device columns 17 to 77"
-    );
+    assert_eq!((clip.loc.x, clip.size.w), (17, 61), "the clip covers device columns 17 to 77");
     assert_eq!(
         geometry_of(&scene, &view, &surface),
         clip,
         "the 62 columns the surface draws are cropped to the clip"
     );
     let hit = scene.node_at(root, pt(78.5 / 1.5, 10.0));
-    assert_eq!(
-        hit.map(|h| h.node),
-        Some(backdrop.node()),
-        "column 78 is past the clip"
-    );
+    assert_eq!(hit.map(|h| h.node), Some(backdrop.node()), "column 78 is past the clip");
 }

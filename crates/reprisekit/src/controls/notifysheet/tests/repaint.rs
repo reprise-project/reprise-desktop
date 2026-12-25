@@ -15,12 +15,7 @@ fn a_sheet_on_kept_glass_matches_one_drawn_whole() {
     let (theme, t) = (glass(false, 2), text());
     let lay = reply_sheet(&theme, "now", "Hi", false);
     let mut kept = SheetGlass::default();
-    for hot in [
-        None,
-        Some(NotifyHit::Button(0)),
-        Some(NotifyHit::Body),
-        None,
-    ] {
+    for hot in [None, Some(NotifyHit::Button(0)), Some(NotifyHit::Body), None] {
         let icons = SheetIcons::default();
         let whole = draw_sheet(&theme, &t, &lay, icons, None, None, hot, None);
         let drawn = kept.draw(&theme, &t, &lay, icons, None, None, hot, None);
@@ -36,16 +31,7 @@ fn a_caret_blink_or_an_age_tick_paints_no_glass_and_a_resize_paints_one() {
     let mut kept = SheetGlass::default();
     let mut draw = |lay: &SheetLayout, shown: bool| {
         let reply = Some((&edit, Caret::new(true, shown), None));
-        kept.draw(
-            &theme,
-            &t,
-            lay,
-            SheetIcons::default(),
-            None,
-            None,
-            None,
-            reply,
-        );
+        kept.draw(&theme, &t, lay, SheetIcons::default(), None, None, None, reply);
         kept.builds()
     };
     let now = reply_sheet(&theme, "now", "Hi", true);
@@ -82,11 +68,7 @@ fn stack_paint_cost() {
     };
     // Sheet 0 is replying; the pointer is on sheet 1 and moves to its first pill.
     let state = |hover: NotifyHit, shown: bool| {
-        [
-            (None, Some((&edit, Caret::new(true, shown), None))),
-            (Some(hover), None),
-            (None, None),
-        ]
+        [(None, Some((&edit, Caret::new(true, shown), None))), (Some(hover), None), (None, None)]
     };
     let whole = |hover: NotifyHit, shown: bool| {
         for (lay, (hot, reply)) in lays.iter().zip(state(hover, shown)) {

@@ -21,12 +21,7 @@ const DROP_LIST: DropList = DropList {
 
 /// The list's shadow, shared by menus, from a box offset right and down so each strip fades in a
 /// few px along and out to nothing past the list.
-const DROP_SHADOW: DropShadow = DropShadow {
-    opacity: 0.5,
-    blur: 1.2,
-    spread: 2.0,
-    inset: 7.0,
-};
+const DROP_SHADOW: DropShadow = DropShadow { opacity: 0.5, blur: 1.2, spread: 2.0, inset: 7.0 };
 
 pub fn drop_list(mode: Mode) -> DropList {
     match mode {
@@ -104,11 +99,7 @@ const FIELD_INNER_RADIUS: f64 = 1.0;
 #[derive(Clone, Copy)]
 enum Fill {
     Run([Color; 2]),
-    Split {
-        at: f64,
-        upper: [Color; 2],
-        lower: [Color; 2],
-    },
+    Split { at: f64, upper: [Color; 2], lower: [Color; 2] },
 }
 
 #[derive(Clone, Copy)]
@@ -240,19 +231,11 @@ const BLACK: Color = Color::rgb(0, 0, 0);
 
 const GREYED_CHEVRON: Color = Color::rgb(0xAC, 0xAD, 0xAD);
 
-const LIST_CHEVRON: Chevron = Chevron {
-    glyph: Glyph::ArrowDown,
-    size: 9,
-    at: (10, LIST_CHEVRON_ROW - 3),
-    ink: [BLACK; 2],
-};
+const LIST_CHEVRON: Chevron =
+    Chevron { glyph: Glyph::ArrowDown, size: 9, at: (10, LIST_CHEVRON_ROW - 3), ink: [BLACK; 2] };
 
-const DROP_CHEVRON: Chevron = Chevron {
-    glyph: Glyph::ArrowDown,
-    size: 9,
-    at: (4, DROP_CHEVRON_ROW - 3),
-    ink: [BLACK; 2],
-};
+const DROP_CHEVRON: Chevron =
+    Chevron { glyph: Glyph::ArrowDown, size: 9, at: (4, DROP_CHEVRON_ROW - 3), ink: [BLACK; 2] };
 
 const SPIN_CHEVRON: Chevron = Chevron {
     glyph: Glyph::ArrowUp,
@@ -317,10 +300,7 @@ fn field_in(lines: &[Line; 4], d: i32) -> PartImage {
 /// [`super::navrow::flat_field`], clear inside.
 pub(super) fn contrast_field(cs: &crate::theme::ColorScheme, d: i32) -> PartImage {
     let frames = super::navrow::flat_field(cs, &FIELD_STATES, (FIELD, FIELD), None, d);
-    PartImage {
-        border_only: true,
-        ..frames
-    }
+    PartImage { border_only: true, ..frames }
 }
 
 /// The left columns and the right ones, the chevron's among them, stay put. A taller list repeats a
@@ -330,10 +310,7 @@ fn list_part(d: i32) -> PartImage {
     let d = d.max(1);
     PartImage::new(
         stack(STATES.iter().zip(&LIST).map(|(&st, f)| {
-            let chevron = Chevron {
-                ink: chevron_ink(st),
-                ..LIST_CHEVRON
-            };
+            let chevron = Chevron { ink: chevron_ink(st), ..LIST_CHEVRON };
             button(LIST_SIZE, [LIST_RADIUS; 4], d, Some(f), chevron)
         })),
         &STATES,
@@ -356,10 +333,7 @@ fn drop_part(d: i32) -> PartImage {
                 State::Pressed => Some(&DROP_HELD),
                 _ => None,
             };
-            let chevron = Chevron {
-                ink: chevron_ink(st),
-                ..DROP_CHEVRON
-            };
+            let chevron = Chevron { ink: chevron_ink(st), ..DROP_CHEVRON };
             button(DROP_SIZE, DROP_RADII, d, face, chevron)
         })),
         &STATES,
@@ -378,11 +352,7 @@ fn spin_part(glyph: Glyph, d: i32) -> PartImage {
             State::Disabled => SPIN_GREYED_INK,
             _ => SPIN_CHEVRON.ink,
         };
-        let chevron = Chevron {
-            glyph,
-            ink,
-            ..SPIN_CHEVRON
-        };
+        let chevron = Chevron { glyph, ink, ..SPIN_CHEVRON };
         button(SPIN_SIZE, [0.0; 4], d, Some(f), chevron)
     });
     PartImage::new(stack(frames), &STATES, Layout::Vertical)
@@ -411,13 +381,7 @@ fn field_frame(line: &Line, d: i32) -> Canvas {
     let n = f64::from(FIELD);
     draw(FIELD, FIELD, d, |x, y| {
         let cover = rounded(x, y, n * k, n * k, FIELD_RADIUS * k)
-            - rounded(
-                x - k,
-                y - k,
-                (n - 2.0) * k,
-                (n - 2.0) * k,
-                FIELD_INNER_RADIUS * k,
-            );
+            - rounded(x - k, y - k, (n - 2.0) * k, (n - 2.0) * k, FIELD_INNER_RADIUS * k);
         if cover <= 0.0 {
             return CLEAR;
         }
@@ -462,9 +426,7 @@ fn button(
     let row = (w * d) as usize;
     draw(w, h, d, |x, y| {
         let (xi, yi) = (x as i32, y as i32);
-        let under = base
-            .as_ref()
-            .map_or(CLEAR, |b| b[yi as usize * row + xi as usize]);
+        let under = base.as_ref().map_or(CLEAR, |b| b[yi as usize * row + xi as usize]);
         let (gx, gy) = (xi - ox, yi - oy);
         if gx < 0 || gy < 0 || gx >= mask.width as i32 || gy >= mask.height as i32 {
             return under;
@@ -576,11 +538,7 @@ mod tests {
 
     #[track_caller]
     fn pin(c: &Canvas, x: i32, y: i32, rgb: u32, what: &str) {
-        assert_eq!(
-            c.get(x, y),
-            0xFF00_0000 | rgb,
-            "{what}: ({x}, {y}) is {rgb:06X}"
-        );
+        assert_eq!(c.get(x, y), 0xFF00_0000 | rgb, "{what}: ({x}, {y}) is {rgb:06X}");
     }
 
     fn face(w: u32, h: u32) -> Canvas {
@@ -621,13 +579,7 @@ mod tests {
                 "{what}: the inner corner tinted, {:08X}",
                 c.get(3, 3)
             );
-            pin(
-                &c,
-                30,
-                3,
-                0xFFFFFF,
-                &format!("{what}: the ring is the fill"),
-            );
+            pin(&c, 30, 3, 0xFFFFFF, &format!("{what}: the ring is the fill"));
             pin(&c, 1, 1, FACE, &format!("{what}: nothing outside the rect"));
             assert_eq!(inner, r.inset(3), "the text goes 3 px in");
         }
@@ -659,14 +611,7 @@ mod tests {
         let mut f = Form::new(vec![Item::edit("e", Rect::new(2, 2, 60, 21), "x", true)]);
         f.focus_id("e");
         let mut c = face(64, 25);
-        form::draw(
-            &mut c,
-            &text,
-            &theme.paint(),
-            &f,
-            false,
-            theme.fonts.size_px,
-        );
+        form::draw(&mut c, &text, &theme.paint(), &f, false, theme.fonts.size_px);
         pin(&c, 30, 2, 0x3C73A9, "the focused edit's top line");
     }
 
@@ -678,34 +623,17 @@ mod tests {
         let mut c = face(146, 25);
         c.fill_rect(r, p.cs.window);
         let (enabled, ptr) = inputs(state);
-        let look = ComboLook {
-            enabled,
-            focused: false,
-            ptr,
-            editable: false,
-        };
+        let look = ComboLook { enabled, focused: false, ptr, editable: false };
         draw_combo_frame(&mut c, &p, r, drop, p.cs.window, look);
         draw_combo_drop(&mut c, &p, drop, enabled, ptr, false);
         c
     }
 
     const LIST_PINS: [(State, [u32; 5]); 4] = [
-        (
-            State::Normal,
-            [0x6D6D6D, 0xFCFBFC, 0xF2F1F2, 0xCDCCCD, 0x000000],
-        ),
-        (
-            State::Hot,
-            [0x3B77AD, 0xFAFDFD, 0xE9F5FD, 0xA4D4F5, 0x000000],
-        ),
-        (
-            State::Pressed,
-            [0x2B5B87, 0x94A6B2, 0xDDEBF6, 0x62A7D6, 0x000000],
-        ),
-        (
-            State::Disabled,
-            [0xABAFB3, 0xFCFBFC, 0xF3F4F4, 0xF3F4F4, 0xACADAD],
-        ),
+        (State::Normal, [0x6D6D6D, 0xFCFBFC, 0xF2F1F2, 0xCDCCCD, 0x000000]),
+        (State::Hot, [0x3B77AD, 0xFAFDFD, 0xE9F5FD, 0xA4D4F5, 0x000000]),
+        (State::Pressed, [0x2B5B87, 0x94A6B2, 0xDDEBF6, 0x62A7D6, 0x000000]),
+        (State::Disabled, [0xABAFB3, 0xFCFBFC, 0xF3F4F4, 0xF3F4F4, 0xACADAD]),
     ];
 
     #[test]
@@ -713,30 +641,13 @@ mod tests {
         for (state, want) in LIST_PINS {
             let c = list(state);
             let what = format!("{state:?}");
-            for ((x, y), rgb) in [(60, 2), (8, 3), (8, 4), (8, 20), (130, 11)]
-                .into_iter()
-                .zip(want)
+            for ((x, y), rgb) in [(60, 2), (8, 3), (8, 4), (8, 20), (130, 11)].into_iter().zip(want)
             {
                 pin(&c, x, y, rgb, &what);
             }
-            pin(
-                &c,
-                136,
-                11,
-                want[4],
-                &format!("{what}: the chevron's top row"),
-            );
-            pin(
-                &c,
-                133,
-                14,
-                want[4],
-                &format!("{what}: the chevron's point"),
-            );
-            assert!(
-                lum(c.get(2, 2)) >= lum(0xE7E6E7),
-                "{what}: the rounded corner shows the face"
-            );
+            pin(&c, 136, 11, want[4], &format!("{what}: the chevron's top row"));
+            pin(&c, 133, 14, want[4], &format!("{what}: the chevron's point"));
+            assert!(lum(c.get(2, 2)) >= lum(0xE7E6E7), "{what}: the rounded corner shows the face");
         }
     }
 
@@ -747,12 +658,8 @@ mod tests {
         let drop = Rect::new(r.right() - 18, r.y + 2, 16, 17);
         let mut c = face(146, 25);
         c.fill_rect(r, p.cs.window);
-        let look = ComboLook {
-            enabled: true,
-            focused: false,
-            ptr: Interaction::Idle,
-            editable: true,
-        };
+        let look =
+            ComboLook { enabled: true, focused: false, ptr: Interaction::Idle, editable: true };
         draw_combo_frame(&mut c, &p, r, drop, p.cs.window, look);
         let (enabled, ptr) = inputs(drop_state);
         draw_combo_drop(&mut c, &p, drop, enabled, ptr, true);
@@ -783,12 +690,8 @@ mod tests {
         let drop = Rect::new(r.right() - 18, r.y + 2, 16, 17);
         let mut c = face(146, 25);
         c.fill_rect(r, p.cs.window);
-        let look = ComboLook {
-            enabled: true,
-            focused: false,
-            ptr: Interaction::Pressed,
-            editable: true,
-        };
+        let look =
+            ComboLook { enabled: true, focused: false, ptr: Interaction::Pressed, editable: true };
         draw_combo_frame(&mut c, &p, r, drop, p.cs.window, look);
         draw_combo_drop(&mut c, &p, drop, true, Interaction::Pressed, true);
         pin(&c, 60, 2, 0x538CBE, "the field's top line stays hot");
@@ -804,12 +707,7 @@ mod tests {
         let lit = |focused: bool| {
             let mut c = face(146, 25);
             c.fill_rect(r, p.cs.window);
-            let look = ComboLook {
-                enabled: true,
-                focused,
-                ptr: Interaction::Hot,
-                editable: true,
-            };
+            let look = ComboLook { enabled: true, focused, ptr: Interaction::Hot, editable: true };
             draw_combo_frame(&mut c, &p, r, drop, p.cs.window, look);
             draw_combo_drop(&mut c, &p, drop, true, Interaction::Hot, true);
             c
@@ -840,29 +738,16 @@ mod tests {
 
     #[test]
     fn a_hot_or_held_drop_button_covers_the_field_s_right_end() {
-        for (state, line, fill) in [
-            (State::Hot, 0x3B77AD, 0xE9F5FD),
-            (State::Pressed, 0x2B5B87, 0xDEEBF7),
-        ] {
+        for (state, line, fill) in
+            [(State::Hot, 0x3B77AD, 0xE9F5FD), (State::Pressed, 0x2B5B87, 0xDEEBF7)]
+        {
             let c = editable(state);
             let what = format!("{state:?}");
             pin(&c, 125, 12, line, &format!("{what}: its left line"));
             pin(&c, 133, 4, fill, &format!("{what}: its fill"));
             pin(&c, 130, 12, 0x000000, &format!("{what}: the chevron"));
-            pin(
-                &c,
-                124,
-                12,
-                0xFFFFFF,
-                &format!("{what}: the field left of it"),
-            );
-            pin(
-                &c,
-                142,
-                12,
-                FACE,
-                &format!("{what}: nothing past the field"),
-            );
+            pin(&c, 124, 12, 0xFFFFFF, &format!("{what}: the field left of it"));
+            pin(&c, 142, 12, FACE, &format!("{what}: nothing past the field"));
         }
     }
 
@@ -903,11 +788,7 @@ mod tests {
     #[test]
     fn a_focused_glass_drop_down_list_rings_its_plain_item() {
         let (plain, focused) = (focused_list(false, false), focused_list(true, false));
-        assert_eq!(
-            count(&focused, Rect::new(2, 2, 201, 23), 0x1A6EE0),
-            0,
-            "no highlight"
-        );
+        assert_eq!(count(&focused, Rect::new(2, 2, 201, 23), 0x1A6EE0), 0, "no highlight");
         let inverted = |x: i32, y: i32| (plain.get(x, y) ^ 0x00FF_FFFF) == focused.get(x, y);
         let (l, t, r, b) = (2 + 3, 2 + 3, 2 + 201 - 21, 2 + 23 - 4);
         for (x, y) in [(l + 1, t), (l, t + 1), (r, t), (l + 1, b), (r, b)] {
@@ -923,11 +804,7 @@ mod tests {
             "the item inks black as it does unfocused"
         );
         let (open, open_plain) = (focused_list(true, true), focused_list(false, true));
-        assert_eq!(
-            open.get(l + 1, t),
-            open_plain.get(l + 1, t),
-            "open, no ring"
-        );
+        assert_eq!(open.get(l + 1, t), open_plain.get(l + 1, t), "open, no ring");
     }
 
     #[test]
@@ -938,16 +815,11 @@ mod tests {
             Some(i)
         };
         let theme = theme_for(Interface::Glass);
-        let cb = Combo {
-            icon: icon(),
-            ..Combo::new(&["x"], 0, 4)
-        };
+        let cb = Combo { icon: icon(), ..Combo::new(&["x"], 0, 4) };
         let lay = combo::layout(&cb, Rect::new(2, 2, 201, 23), &theme.look.controls_at_100());
         let ir = lay.icon.expect("an icon rect");
-        let (plain, focused) = (
-            focused_list_with(false, false, icon()),
-            focused_list_with(true, false, icon()),
-        );
+        let (plain, focused) =
+            (focused_list_with(false, false, icon()), focused_list_with(true, false, icon()));
         let changed: Vec<(i32, i32)> = (0..28)
             .flat_map(|y| (0..206).map(move |x| (x, y)))
             .filter(|&(x, y)| plain.get(x, y) != focused.get(x, y))
@@ -968,11 +840,7 @@ mod tests {
         let mut list = Combo::new(&["Greyed"], 0, 4);
         list.enabled = false;
         let f = Form::new(vec![
-            Item::new(
-                "c",
-                Rect::new(2, 2, 120, combo::COMBO_H),
-                form::Control::Combo(list),
-            ),
+            Item::new("c", Rect::new(2, 2, 120, combo::COMBO_H), form::Control::Combo(list)),
             Item::new(
                 "s",
                 Rect::new(2, 30, updown::WIDTH, updown::HEIGHT),
@@ -980,24 +848,13 @@ mod tests {
             ),
         ]);
         let mut c = face(126, 56);
-        form::draw(
-            &mut c,
-            &text,
-            &theme.paint(),
-            &f,
-            false,
-            theme.fonts.size_px,
-        );
+        form::draw(&mut c, &text, &theme.paint(), &f, false, theme.fonts.size_px);
         for (what, r) in [
             ("the greyed list", Rect::new(6, 5, 90, 15)),
             ("the greyed spinner", Rect::new(5, 33, 30, 14)),
         ] {
             assert!(count(&c, r, 0x6B6B6B) > 0, "{what}'s text inks 6B6B6B");
-            assert_eq!(
-                count(&c, r, 0x9D9E9E),
-                0,
-                "{what}'s text is not etched: no 9D9E9E"
-            );
+            assert_eq!(count(&c, r, 0x9D9E9E), 0, "{what}'s text is not etched: no 9D9E9E");
         }
     }
 
@@ -1009,14 +866,7 @@ mod tests {
             let theme = theme_for(i);
             let f = Form::new(vec![Item::edit("e", Rect::new(2, 2, 60, 21), "10", false)]);
             let mut c = face(64, 25);
-            form::draw(
-                &mut c,
-                &text,
-                &theme.paint(),
-                &f,
-                false,
-                theme.fonts.size_px,
-            );
+            form::draw(&mut c, &text, &theme.paint(), &f, false, theme.fonts.size_px);
             c
         };
         let inside = Rect::new(4, 4, 56, 17);
@@ -1036,49 +886,18 @@ mod tests {
         ud.enabled = false;
         let lay = updown::layout(2, 2);
         let mut c = face(56, 24);
-        updown::draw(
-            &mut c,
-            &text,
-            &theme.paint(),
-            &ud,
-            &lay,
-            false,
-            None,
-            theme.fonts.size_px,
-        );
+        updown::draw(&mut c, &text, &theme.paint(), &ud, &lay, false, None, theme.fonts.size_px);
         pin(&c, 2, 12, 0xACADAD, "the greyed field's left line");
         pin(&c, 20, 2, 0xACADAD, "the greyed field's top line");
         pin(&c, 4, 10, 0xFFFFFF, "the greyed field is white");
-        pin(
-            &c,
-            lay.up.x,
-            lay.up.y,
-            0xBCBDBD,
-            "the greyed up button's corner",
-        );
+        pin(&c, lay.up.x, lay.up.y, 0xBCBDBD, "the greyed up button's corner");
     }
 
     const SPIN_PINS: [(State, [u32; 3], [u32; 3]); 4] = [
-        (
-            State::Normal,
-            [0xA9AAB1, 0xF2F1F2, 0x5C68A3],
-            [0xA9AAB1, 0xF2F1F2, 0x5C68A3],
-        ),
-        (
-            State::Hot,
-            [0x3B77AD, 0xE8F5FD, 0x5C68A3],
-            [0x3B77AD, 0xE8F5FD, 0x5C68A3],
-        ),
-        (
-            State::Pressed,
-            [0x2B5B87, 0xC0E0F6, 0x5C68A3],
-            [0x2B5B87, 0xC0E0F6, 0x5C68A3],
-        ),
-        (
-            State::Disabled,
-            [0xBCBDBD, 0xEDECED, 0x9D9EA2],
-            [0xBCBDBD, 0xEDECED, 0x9D9EA2],
-        ),
+        (State::Normal, [0xA9AAB1, 0xF2F1F2, 0x5C68A3], [0xA9AAB1, 0xF2F1F2, 0x5C68A3]),
+        (State::Hot, [0x3B77AD, 0xE8F5FD, 0x5C68A3], [0x3B77AD, 0xE8F5FD, 0x5C68A3]),
+        (State::Pressed, [0x2B5B87, 0xC0E0F6, 0x5C68A3], [0x2B5B87, 0xC0E0F6, 0x5C68A3]),
+        (State::Disabled, [0xBCBDBD, 0xEDECED, 0x9D9EA2], [0xBCBDBD, 0xEDECED, 0x9D9EA2]),
     ];
 
     #[test]
@@ -1104,16 +923,7 @@ mod tests {
         let ud = updown::UpDown::new(10, 1, 9999);
         let lay = updown::layout(2, 2);
         let mut c = face(56, 24);
-        updown::draw(
-            &mut c,
-            &text,
-            &theme.paint(),
-            &ud,
-            &lay,
-            false,
-            None,
-            theme.fonts.size_px,
-        );
+        updown::draw(&mut c, &text, &theme.paint(), &ud, &lay, false, None, theme.fonts.size_px);
         pin(&c, 20, 2, 0xA9AAB1, "the field's top line");
         pin(&c, lay.up.x, lay.up.y, 0xA9AAB1, "the up button's corner");
         pin(&c, lay.up.x + 7, lay.up.y + 4, 0x5C68A3, "the up chevron");
@@ -1126,14 +936,7 @@ mod tests {
         let p = theme.paint();
         let draw = |c: &mut Canvas| {
             c.fill_rect(Rect::new(0, 0, 146, 50), Color::rgb(0xEF, 0xEE, 0xEF));
-            draw_edit_field(
-                c,
-                &p,
-                Rect::new(2, 2, 60, 21),
-                p.cs.window,
-                true,
-                Interaction::Idle,
-            );
+            draw_edit_field(c, &p, Rect::new(2, 2, 60, 21), p.cs.window, true, Interaction::Idle);
             let r = Rect::new(2, 26, 140, 21);
             let drop = Rect::new(r.right() - 18, r.y + 2, 16, 17);
             c.fill_rect(r, p.cs.window);
@@ -1163,12 +966,8 @@ mod tests {
             let r = Rect::new(2, 2, 140, 21);
             let drop = Rect::new(r.right() - 18, r.y + 2, 16, 17);
             c.fill_rect(r, p.cs.window);
-            let look = ComboLook {
-                enabled: true,
-                focused: true,
-                ptr: Interaction::Hot,
-                editable: true,
-            };
+            let look =
+                ComboLook { enabled: true, focused: true, ptr: Interaction::Hot, editable: true };
             draw_combo_frame(c, &p, r, drop, p.cs.window, look);
             draw_combo_drop(c, &p, drop, true, Interaction::Hot, true);
         };
@@ -1189,12 +988,8 @@ mod tests {
         let drop = Rect::new(r.right() - 36, r.y + 4, 32, 34);
         let mut c = face(292, 50);
         c.fill_rect(r, p.cs.window);
-        let look = ComboLook {
-            enabled: true,
-            focused: false,
-            ptr: Interaction::Idle,
-            editable: true,
-        };
+        let look =
+            ComboLook { enabled: true, focused: false, ptr: Interaction::Idle, editable: true };
         draw_combo_frame(&mut c, &p, r, drop, p.cs.window, look);
         draw_combo_drop(&mut c, &p, drop, true, Interaction::Hot, true);
         pin(&c, 250, 24, 0x3B77AD, "its left line");
@@ -1212,19 +1007,15 @@ mod tests {
         let draw = |c: &mut Canvas, p: &crate::look::Paint| {
             let s = p.s;
             let white = p.cs.window;
-            let edits = [
-                (false, Interaction::Idle),
-                (false, Interaction::Hot),
-                (true, Interaction::Idle),
-            ];
+            let edits =
+                [(false, Interaction::Idle), (false, Interaction::Hot), (true, Interaction::Idle)];
             for (i, (focused, ptr)) in edits.into_iter().enumerate() {
                 let r = Rect::new(2, 2 + 24 * i as i32, 60, 21).scaled(s);
                 draw_edit_field(c, p, r, white, focused, ptr);
             }
             draw_disabled_field(c, p, Rect::new(2, 74, 60, 21).scaled(s));
-            for (i, state) in [State::Normal, State::Hot, State::Pressed, State::Disabled]
-                .into_iter()
-                .enumerate()
+            for (i, state) in
+                [State::Normal, State::Hot, State::Pressed, State::Disabled].into_iter().enumerate()
             {
                 let (enabled, ptr) = inputs(state);
                 for (col, editable) in [(0, false), (1, true)] {
@@ -1233,12 +1024,7 @@ mod tests {
                     let r = Rect::new(x, y, 80, 21).scaled(s);
                     let drop = Rect::new(x + 62, y + 2, 16, 17).scaled(s);
                     c.fill_rect(r, white);
-                    let look = ComboLook {
-                        enabled,
-                        focused: false,
-                        ptr,
-                        editable,
-                    };
+                    let look = ComboLook { enabled, focused: false, ptr, editable };
                     draw_combo_frame(c, p, r, drop, white, look);
                     draw_combo_drop(c, p, drop, enabled, ptr, editable);
                 }
@@ -1271,12 +1057,7 @@ mod tests {
         let r = Rect::new(2, 2, 140, 23);
         let mut c = face(146, 27);
         let (enabled, ptr) = inputs(state);
-        let look = ComboLook {
-            enabled,
-            focused: false,
-            ptr,
-            editable: false,
-        };
+        let look = ComboLook { enabled, focused: false, ptr, editable: false };
         draw_combo_frame(&mut c, &p, r, r, p.cs.window, look);
         c
     }
@@ -1303,11 +1084,7 @@ mod tests {
         assert_eq!(hot[11], 0xBCE2FD, "hot: the step on row 11");
         let c = tall_list(State::Normal);
         let end = column(&c, 136, 11, 2);
-        assert_eq!(
-            end,
-            [0xEBEAEB, 0x000000],
-            "the chevron's top row on row 10, its right end"
-        );
+        assert_eq!(end, [0xEBEAEB, 0x000000], "the chevron's top row on row 10, its right end");
         assert_eq!(
             column(&c, 133, 11, 5),
             [0xEBEAEB, 0x000000, 0x000000, 0x000000, 0x000000],
@@ -1323,10 +1100,7 @@ mod tests {
             Interface::Glass,
             crate::blue::Variant::default(),
             false,
-            &crate::glass::Settings {
-                mode,
-                ..crate::glass::Settings::default()
-            },
+            &crate::glass::Settings { mode, ..crate::glass::Settings::default() },
         );
         let p = crate::look::Paint { s, ..theme.paint() };
         let mut cb = Combo::new(&["Show", "Hide", "Only"], 0, 8);
@@ -1445,27 +1219,9 @@ mod tests {
         use crate::glass::dark::remap_color;
         let (c, ..) = open_list(crate::glass::Mode::Dark, 1);
         let rgb = |col: Color| u32::from(col.r) << 16 | u32::from(col.g) << 8 | u32::from(col.b);
-        pin(
-            &c,
-            3,
-            25,
-            rgb(remap_color(Color::rgb(0x80, 0x83, 0x8B))),
-            "top line",
-        );
-        pin(
-            &c,
-            2,
-            40,
-            rgb(remap_color(Color::rgb(0xC4, 0xC5, 0xD1))),
-            "left line",
-        );
-        pin(
-            &c,
-            3,
-            71,
-            rgb(remap_color(Color::rgb(0xD0, 0xD9, 0xE4))),
-            "bottom line",
-        );
+        pin(&c, 3, 25, rgb(remap_color(Color::rgb(0x80, 0x83, 0x8B))), "top line");
+        pin(&c, 2, 40, rgb(remap_color(Color::rgb(0xC4, 0xC5, 0xD1))), "left line");
+        pin(&c, 3, 71, rgb(remap_color(Color::rgb(0xD0, 0xD9, 0xE4))), "bottom line");
         pin(&c, 281, 35, 0x8D8D8D, "the same shadow");
     }
 
@@ -1500,10 +1256,7 @@ mod tests {
     use crate::pins::fnv;
 
     fn frame(part: Part, state: State, d: i32) -> Canvas {
-        let (_, img) = super::parts(d)
-            .into_iter()
-            .find(|(p, _)| *p == part)
-            .unwrap();
+        let (_, img) = super::parts(d).into_iter().find(|(p, _)| *p == part).unwrap();
         img.atlas.copy_rect(img.frame(state))
     }
 
@@ -1528,10 +1281,7 @@ mod tests {
             .into_iter()
             .zip(super::parts(2))
             .flat_map(|((p, one), (_, two))| {
-                [
-                    (format!("{p:?} @1"), fnv(&one.atlas)),
-                    (format!("{p:?} @2"), fnv(&two.atlas)),
-                ]
+                [(format!("{p:?} @1"), fnv(&one.atlas)), (format!("{p:?} @2"), fnv(&two.atlas))]
             })
             .collect();
         crate::pins::check("glass/field_parts", &got);
@@ -1695,11 +1445,7 @@ mod tests {
             }
         }
         let drop = frame(Part::ComboDrop, State::Normal, 2);
-        assert_eq!(
-            drop.get(17, 21),
-            0xFF00_0000,
-            "the drop chevron's middle at 2"
-        );
+        assert_eq!(drop.get(17, 21), 0xFF00_0000, "the drop chevron's middle at 2");
         assert!(soft(&drop, 8, 20, 20), "its slanted sides are soft at 2");
     }
 
@@ -1710,31 +1456,20 @@ mod tests {
         let r = Rect::new(4, 4, 280, 42);
         let drop = Rect::new(r.right() - 36, r.y + 4, 32, 34);
         let mut c = face(292, 50);
-        let look = ComboLook {
-            enabled: true,
-            focused: false,
-            ptr: Interaction::Idle,
-            editable: false,
-        };
+        let look =
+            ComboLook { enabled: true, focused: false, ptr: Interaction::Idle, editable: false };
         draw_combo_frame(&mut c, &p, r, drop, p.cs.window, look);
         pin(&c, 120, 4, 0x6D6D6D, "the outline's first row");
         pin(&c, 120, 5, 0x6D6D6D, "and its second");
         let corner: Vec<u32> = (4..8).map(|i| c.get(i, 4 + (7 - i)) & 0xFF).collect();
-        assert!(
-            corner.iter().any(|&v| v > 0x70 && v < 0xF0),
-            "a soft corner: {corner:X?}"
-        );
+        assert!(corner.iter().any(|&v| v > 0x70 && v < 0xF0), "a soft corner: {corner:X?}");
     }
 
     #[test]
     fn a_dark_fields_edge_reads_at_3_to_1_on_the_window_on_every_side() {
         use crate::glass::{Mode, Settings, Style, style};
         for look in [Style::Glass, Style::Onyx] {
-            let s = Settings {
-                style: look,
-                mode: Mode::Dark,
-                ..Settings::default()
-            };
+            let s = Settings { style: look, mode: Mode::Dark, ..Settings::default() };
             for d in [1, 2] {
                 let st = style(&s).at_scale(d);
                 let window = st.colors.window;

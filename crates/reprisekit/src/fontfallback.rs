@@ -80,10 +80,7 @@ pub(crate) fn cjk(ch: char) -> bool {
 
 /// A control or unassigned code point, which no fallback face is looked up for.
 pub(crate) fn no_fallback(ch: char) -> bool {
-    matches!(
-        ch.general_category(),
-        GeneralCategory::Control | GeneralCategory::Unassigned
-    )
+    matches!(ch.general_category(), GeneralCategory::Control | GeneralCategory::Unassigned)
 }
 
 /// The faces found so far, each with the `K` it was opened from, and which of them each block has
@@ -121,8 +118,7 @@ impl<K: PartialEq, F> FallbackCache<K, F> {
     ) -> Option<&F> {
         let find = |ch, bold| Ok(find(ch, bold));
         let open = |key: &K| Ok(open(key));
-        self.pick_keyed(ch, bold, None, has, find, open)
-            .map(|(_, f)| f)
+        self.pick_keyed(ch, bold, None, has, find, open).map(|(_, f)| f)
     }
 
     /// A face the char's block already used when `has` says it has `ch`, else what `find` names for
@@ -140,11 +136,7 @@ impl<K: PartialEq, F> FallbackCache<K, F> {
         open: impl FnOnce(&K) -> Result<Option<F>, NoAnswer>,
     ) -> Option<(&K, &F)> {
         let expiry = self.expiry;
-        if self
-            .missing
-            .get(&(ch, bold, lang))
-            .is_some_and(|at| at.elapsed() < expiry)
-        {
+        if self.missing.get(&(ch, bold, lang)).is_some_and(|at| at.elapsed() < expiry) {
             return None;
         }
         let block = (ch as u32 >> BLOCK_BITS, bold, lang);
@@ -224,21 +216,14 @@ pub(crate) fn fontconfig_face_for(
     #[cfg(test)]
     FONTCONFIG_ASKS.set(FONTCONFIG_ASKS.get() + 1);
     let q = fallback_query(ch, bold, lang);
-    ASKS.ask(WAIT, move || sorted_face(&q, bitmap))
-        .ok_or_else(|| {
-            log::debug!("fontconfig does not answer; no fallback face for {ch:?} yet");
-            NoAnswer
-        })
+    ASKS.ask(WAIT, move || sorted_face(&q, bitmap)).ok_or_else(|| {
+        log::debug!("fontconfig does not answer; no fallback face for {ch:?} yet");
+        NoAnswer
+    })
 }
 
 fn fallback_query(ch: char, bold: bool, lang: Option<Lang>) -> FaceQuery<'static> {
-    FaceQuery {
-        family: c"sans-serif",
-        lang: lang.map(Lang::tag),
-        ch,
-        bold,
-        italic: None,
-    }
+    FaceQuery { family: c"sans-serif", lang: lang.map(Lang::tag), ch, bold, italic: None }
 }
 
 /// `family` may be a generic name such as `serif`; `lang` is like `ja` or `zh-cn`.
@@ -303,11 +288,7 @@ fn sorted_face(q: &FaceQuery, bitmap: bool) -> Option<FaceFile> {
         }
         FcPatternAddString(pat, FC_FAMILY.as_ptr(), q.family.as_ptr().cast());
         if let Some(italic) = q.italic {
-            let slant = if italic {
-                FC_SLANT_ITALIC
-            } else {
-                FC_SLANT_ROMAN
-            };
+            let slant = if italic { FC_SLANT_ITALIC } else { FC_SLANT_ROMAN };
             FcPatternAddInteger(pat, FC_SLANT.as_ptr(), slant);
         }
         if let Some(lang) = q.lang {
@@ -318,11 +299,7 @@ fn sorted_face(q: &FaceQuery, bitmap: bool) -> Option<FaceFile> {
                 FcLangSetDestroy(langs);
             }
         }
-        let weight = if bold {
-            FC_WEIGHT_BOLD
-        } else {
-            FC_WEIGHT_REGULAR
-        };
+        let weight = if bold { FC_WEIGHT_BOLD } else { FC_WEIGHT_REGULAR };
         FcPatternAddInteger(pat, FC_WEIGHT.as_ptr(), weight);
         let want = FcCharSetCreate();
         if want.is_null() {
@@ -438,10 +415,7 @@ mod tests {
             asked.set(asked.get() + 1);
             Some(1)
         };
-        assert_eq!(
-            c.pick('中', false, has, find, |_| Some("中丁")),
-            Some(&"中丁")
-        );
+        assert_eq!(c.pick('中', false, has, find, |_| Some("中丁")), Some(&"中丁"));
         assert_eq!(c.pick('丁', false, has, find, |_| None), Some(&"中丁"));
         assert_eq!(asked.get(), 1, "the second char came from the block's face");
     }
@@ -510,11 +484,7 @@ mod tests {
         c.expiry = Duration::ZERO;
         c.pick('\u{E000}', false, has, none, |_| None);
         c.pick('\u{E002}', false, has, none, |_| None);
-        assert_eq!(
-            asked.get(),
-            4,
-            "the missed char and the given-up block are asked again"
-        );
+        assert_eq!(asked.get(), 4, "the missed char and the given-up block are asked again");
     }
 
     #[test]
@@ -526,18 +496,11 @@ mod tests {
             Err(NoAnswer)
         };
         for ch in ['中', '中', '丁', '丂'] {
-            assert!(
-                c.pick_keyed(ch, false, None, has, late, |_| Ok(None))
-                    .is_none()
-            );
+            assert!(c.pick_keyed(ch, false, None, has, late, |_| Ok(None)).is_none());
         }
         assert_eq!(asked.get(), 4, "each pick asks again");
         let got = c.pick('中', false, has, |_, _| Some(1), |_| Some("中丁"));
-        assert_eq!(
-            got,
-            Some(&"中丁"),
-            "the answer once it comes draws the char"
-        );
+        assert_eq!(got, Some(&"中丁"), "the answer once it comes draws the char");
     }
 
     #[test]
@@ -562,11 +525,7 @@ mod tests {
         for ch in '\u{1E01}'..='\u{1E7F}' {
             c.pick(ch, false, has, none, |_| None);
         }
-        assert_eq!(
-            asked.get(),
-            0x7F,
-            "every other char of the block was asked about"
-        );
+        assert_eq!(asked.get(), 0x7F, "every other char of the block was asked about");
         let got = c.pick('\u{1E7F}', false, has, |_, _| None, |_| None);
         assert_eq!(got, None, "a char no face has is still remembered");
     }
@@ -576,33 +535,16 @@ mod tests {
         assert_eq!(Lang::guess("漢字のファイル.txt"), Some(Lang::Ja));
         assert_eq!(Lang::guess("ｶﾀｶﾅ"), Some(Lang::Ja), "halfwidth katakana");
         assert_eq!(Lang::guess("漢字 한국어"), Some(Lang::Ko));
-        assert_eq!(
-            Lang::guess("한글 かな"),
-            Some(Lang::Ko),
-            "the first script wins"
-        );
+        assert_eq!(Lang::guess("한글 かな"), Some(Lang::Ko), "the first script wins");
         assert_eq!(Lang::guess("汉字文件.txt"), None, "Han alone says nothing");
         assert_eq!(Lang::guess("readme.txt"), None);
-        assert_eq!(
-            Lang::guess("列夫・托尔斯泰"),
-            None,
-            "the middle dot is no kana"
-        );
+        assert_eq!(Lang::guess("列夫・托尔斯泰"), None, "the middle dot is no kana");
         assert_eq!(Lang::guess("\u{30FC}"), None);
     }
 
     #[test]
     fn han_kana_hangul_and_fullwidth_forms_are_cjk_and_latin_is_not() {
-        for ch in [
-            '中',
-            'の',
-            'ア',
-            '한',
-            '\u{3001}',
-            'Ａ',
-            '\u{20000}',
-            '\u{F900}',
-        ] {
+        for ch in ['中', 'の', 'ア', '한', '\u{3001}', 'Ａ', '\u{20000}', '\u{F900}'] {
             assert!(cjk(ch), "U+{:04X}", ch as u32);
         }
         for ch in ['a', 'é', 'Ж', '\u{2014}', '\u{1F600}'] {
@@ -634,8 +576,7 @@ mod tests {
                 Ok(Some(key))
             };
             let open = |k: &&str| Ok(Some(if *k == "sc" { "中丁 sc" } else { "中丁" }));
-            c.pick_keyed(ch, false, lang, has, find, open)
-                .map(|(k, _)| *k)
+            c.pick_keyed(ch, false, lang, has, find, open).map(|(k, _)| *k)
         };
         assert_eq!(pick('中', None), Some("sc"));
         assert_eq!(pick('中', Some(Lang::Ja)), Some("jp"), "not the sc face");
@@ -648,15 +589,7 @@ mod tests {
 
     #[test]
     fn controls_and_unassigned_code_points_take_no_fallback() {
-        for ch in [
-            '\0',
-            '\t',
-            '\u{7F}',
-            '\u{9F}',
-            '\u{0378}',
-            '\u{40000}',
-            '\u{FFFF}',
-        ] {
+        for ch in ['\0', '\t', '\u{7F}', '\u{9F}', '\u{0378}', '\u{40000}', '\u{FFFF}'] {
             assert!(no_fallback(ch), "U+{:04X}", ch as u32);
         }
         for ch in ['a', '中', '\u{E000}', '\u{F0001}', '\u{200D}', '\u{1F600}'] {
@@ -668,24 +601,14 @@ mod tests {
     fn bold_and_regular_pick_their_own_faces() {
         let mut c = FallbackCache::<u32, Fake>::default();
         c.pick('中', false, has, |_, _| Some(1), |_| Some("中"));
-        let bold = c.pick(
-            '中',
-            true,
-            has,
-            |_, b| Some(if b { 2 } else { 1 }),
-            |_| Some("中 bold"),
-        );
+        let bold = c.pick('中', true, has, |_, b| Some(if b { 2 } else { 1 }), |_| Some("中 bold"));
         assert_eq!(bold, Some(&"中 bold"));
     }
 
     #[test]
     fn a_bitmap_fallback_takes_the_strike_nearest_the_size() {
         let wqy = [12, 13, 15, 16];
-        assert_eq!(
-            fallback_strike(wqy, 11),
-            Some(12),
-            "12 px beside 11 px text"
-        );
+        assert_eq!(fallback_strike(wqy, 11), Some(12), "12 px beside 11 px text");
         assert_eq!(fallback_strike(wqy, 13), Some(13));
         assert_eq!(fallback_strike(wqy, 14), Some(15), "the larger on a tie");
         assert_eq!(fallback_strike(wqy, 9), None, "none within 2 px");
@@ -714,13 +637,7 @@ mod tests {
             return;
         }
         let file = |family: &CStr, lang: Option<&CStr>, ch, bold, italic| {
-            let q = FaceQuery {
-                family,
-                lang,
-                ch,
-                bold,
-                italic,
-            };
+            let q = FaceQuery { family, lang, ch, bold, italic };
             system_face(&q).map(|(p, _)| p.file_name().unwrap().to_string_lossy().into_owned())
         };
         assert_eq!(
@@ -756,17 +673,12 @@ mod tests {
     fn packaged_rule_keeps_bitmaps(family: &CStr, antialias: Option<bool>) -> bool {
         use fontconfig_sys::constants::{FC_ANTIALIAS, FC_EMBEDDED_BITMAP, FC_FAMILY};
         use fontconfig_sys::*;
-        let rule = concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/../../data/fontconfig/20-reprise-tahoma.conf\0"
-        );
+        let rule =
+            concat!(env!("CARGO_MANIFEST_DIR"), "/../../data/fontconfig/20-reprise-tahoma.conf\0");
         // SAFETY: every object made here is destroyed before the return.
         unsafe {
             let config = FcConfigCreate();
-            assert!(
-                FcConfigParseAndLoad(config, rule.as_ptr(), 1) != 0,
-                "the rule loads"
-            );
+            assert!(FcConfigParseAndLoad(config, rule.as_ptr(), 1) != 0, "the rule loads");
             let (pat, font) = (FcPatternCreate(), FcPatternCreate());
             FcPatternAddString(pat, FC_FAMILY.as_ptr(), family.as_ptr().cast());
             FcPatternAddString(font, FC_FAMILY.as_ptr(), family.as_ptr().cast());

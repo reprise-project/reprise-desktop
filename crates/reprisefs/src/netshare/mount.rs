@@ -185,11 +185,7 @@ pub fn connect(addr: Address, start: Start, post: impl FnMut(Step) + Send + 'sta
     if let Err(e) = spawned {
         log::warn!("could not start a gio mount thread: {e}");
     }
-    Connecting {
-        to_talk,
-        slot,
-        stop,
-    }
+    Connecting { to_talk, slot, stop }
 }
 
 fn run(
@@ -312,9 +308,7 @@ impl Talk<'_> {
     ) -> Result<Option<PathBuf>, Failed> {
         went_through?;
         let server = self.addr.is_server();
-        let folder = (!server)
-            .then(|| super::local_path(&self.addr.uri()))
-            .flatten();
+        let folder = (!server).then(|| super::local_path(&self.addr.uri())).flatten();
         if reprisebus::mutex::lock(slot).cancelled {
             self.undo = self.made;
             return Err(Failed::Cancelled);
@@ -336,10 +330,7 @@ impl Talk<'_> {
         let mut asking = Asking::Nothing;
         loop {
             let Ok(input) = rx.recv() else {
-                return Err(Failure {
-                    code: Code::Cancelled,
-                    message: String::new(),
-                });
+                return Err(Failure { code: Code::Cancelled, message: String::new() });
             };
             match input {
                 In::Mount(Event::Password(_) | Event::Question { .. }) if self.cancelled => {
@@ -462,11 +453,7 @@ fn reach(addr: &Address) -> Reach {
         Some(p) => std::slice::from_ref(p),
         None => addr.usual_ports(),
     };
-    let host = addr
-        .host
-        .trim_start_matches('[')
-        .trim_end_matches(']')
-        .to_string();
+    let host = addr.host.trim_start_matches('[').trim_end_matches(']').to_string();
     let netbios = addr.scheme == "smb" && !host.contains(['.', ':']);
     let found = answers_within(RESOLVE_WAIT, move || addresses(&host));
     let ips = match found {
@@ -484,9 +471,7 @@ fn reach(addr: &Address) -> Reach {
 
 /// What the system resolves `host` to; empty when it cannot. Can block for longer than anyone waits.
 pub(super) fn addresses(host: &str) -> Vec<IpAddr> {
-    ((host, 0).to_socket_addrs())
-        .map(|at| at.map(|a| a.ip()).collect())
-        .unwrap_or_default()
+    ((host, 0).to_socket_addrs()).map(|at| at.map(|a| a.ip()).collect()).unwrap_or_default()
 }
 
 /// The best of what connecting to each of `targets` at once says, within [`CONNECT_WAIT`].
@@ -495,12 +480,10 @@ fn connects(targets: impl Iterator<Item = SocketAddr>) -> Reach {
     let mut tried = 0;
     for at in targets {
         let tx = tx.clone();
-        let spawned = std::thread::Builder::new()
-            .name("reach".into())
-            .spawn(move || {
-                let r = TcpStream::connect_timeout(&at, CONNECT_WAIT);
-                _ = tx.send(r.map(drop).map_err(|e| e.kind()));
-            });
+        let spawned = std::thread::Builder::new().name("reach".into()).spawn(move || {
+            let r = TcpStream::connect_timeout(&at, CONNECT_WAIT);
+            _ = tx.send(r.map(drop).map_err(|e| e.kind()));
+        });
         tried += usize::from(spawned.is_ok());
     }
     drop(tx);
@@ -529,21 +512,15 @@ fn answers_within<T: Send + 'static>(
     ask: impl FnOnce() -> T + Send + 'static,
 ) -> Option<T> {
     let (tx, rx) = std::sync::mpsc::channel();
-    let asked = std::thread::Builder::new()
-        .name("resolve".into())
-        .spawn(move || _ = tx.send(ask()));
+    let asked =
+        std::thread::Builder::new().name("resolve".into()).spawn(move || _ = tx.send(ask()));
     asked.ok().and_then(|_| rx.recv_timeout(wait).ok())
 }
 
 /// The password typed into the address, answered like one typed into the box.
 fn in_address(addr: &Address) -> Option<Credentials> {
     let (domain, user) = addr.login().unwrap_or_default();
-    Some(Credentials {
-        user,
-        domain,
-        password: addr.password.as_ref()?.0.clone(),
-        remember: false,
-    })
+    Some(Credentials { user, domain, password: addr.password.as_ref()?.0.clone(), remember: false })
 }
 
 /// `stop` ends an unlock prompt.
@@ -649,10 +626,7 @@ mod tests {
         let tried = talk.mount(mounts_at_once, &mut |s| posted.push(s), &rx, tx, &slot);
         assert_eq!(tried, Err(Failed::Cancelled));
         assert!(posted.is_empty());
-        assert!(
-            reprisebus::mutex::lock(&slot).mounting.is_none(),
-            "no mount started"
-        );
+        assert!(reprisebus::mutex::lock(&slot).mounting.is_none(), "no mount started");
     }
 
     struct Quiet;
@@ -688,16 +662,10 @@ mod tests {
         assert_eq!(tried, Ok(()));
         reprisebus::mutex::lock(&slot).cancelled = true;
         assert_eq!(early.finish(tried, &slot), Err(Failed::Cancelled));
-        assert!(
-            early.undo,
-            "a Cancel while the folder is looked up unmounts too"
-        );
+        assert!(early.undo, "a Cancel while the folder is looked up unmounts too");
 
         let there = |_: &str, post: Box<dyn Fn(Event) + Send>| {
-            post(Event::Done(Err(Failure {
-                code: Code::AlreadyMounted,
-                message: String::new(),
-            })));
+            post(Event::Done(Err(Failure { code: Code::AlreadyMounted, message: String::new() })));
             Ok(Arc::new(Quiet) as Arc<dyn Operation>)
         };
         let slot = Arc::new(Mutex::new(Slot::default()));
@@ -838,11 +806,7 @@ mod tests {
     ) -> (Secrets, Keyring, zbus::Connection) {
         use reprisebus::testbus;
         let logins = logins.into_iter().map(|(attributes, password, modified)| {
-            Some(Login {
-                attributes,
-                password: password.into(),
-                modified,
-            })
+            Some(Login { attributes, password: password.into(), modified })
         });
         let keyring = Keyring(Arc::new(Mutex::new(logins.collect())));
         zbus::block_on(async {
@@ -853,10 +817,7 @@ mod tests {
             }
             testbus::serve(&service, COLLECTION, Collection(keyring.clone())).await;
             testbus::serve(&service, "/org/freedesktop/secrets", keyring.clone()).await;
-            service
-                .request_name("org.freedesktop.secrets")
-                .await
-                .unwrap();
+            service.request_name("org.freedesktop.secrets").await.unwrap();
             let secrets = Secrets::connect(testbus::connect(&bus.1).await).await;
             (secrets.unwrap(), keyring, service)
         })
@@ -865,9 +826,7 @@ mod tests {
     fn kept(protocol: &str, server: &str, more: &[(&str, &str)]) -> HashMap<String, String> {
         let schema = ("xdg:schema", "org.gnome.keyring.NetworkPassword");
         let all = [schema, ("protocol", protocol), ("server", server)];
-        (all.iter().chain(more))
-            .map(|(k, v)| (k.to_string(), v.to_string()))
-            .collect()
+        (all.iter().chain(more)).map(|(k, v)| (k.to_string(), v.to_string())).collect()
     }
 
     #[test]
@@ -918,10 +877,7 @@ mod tests {
         let addr = Address::parse("smb://nas/photos").unwrap();
         let next = || stored(&secrets, &addr, std::future::pending()).map(|c| c.user);
         assert_eq!(next().as_deref(), Some("bob"));
-        let ann = Credentials {
-            domain: String::new(),
-            ..creds("ann", "ann's")
-        };
+        let ann = Credentials { domain: String::new(), ..creds("ann", "ann's") };
         assert_eq!(remember(&secrets, &addr, &ann), Ok(()));
         assert_eq!(next().as_deref(), Some("ann"));
         let left = keyring.logins().into_iter().map(|(_, l)| l.password);
@@ -961,10 +917,7 @@ mod tests {
     }
 
     fn done(code: Code) -> In {
-        In::Mount(Event::Done(Err(Failure {
-            code,
-            message: String::new(),
-        })))
+        In::Mount(Event::Done(Err(Failure { code, message: String::new() })))
     }
 
     /// What `converse` answered, by kind and user, and what it posted, for `inputs` queued in
@@ -1038,11 +991,7 @@ mod tests {
             ],
         );
         assert_eq!(done.unwrap_err().code, Code::Cancelled);
-        assert_eq!(
-            replies,
-            ["abort", "abort", "abort"],
-            "no stored password, no guest"
-        );
+        assert_eq!(replies, ["abort", "abort", "abort"], "no stored password, no guest");
         assert!(posted.is_empty());
     }
 
@@ -1067,10 +1016,7 @@ mod tests {
         );
         assert!(talk.typed.is_some_and(|c| !c.remember));
 
-        let kept_again = Credentials {
-            remember: true,
-            ..creds("alice", "kept")
-        };
+        let kept_again = Credentials { remember: true, ..creds("alice", "kept") };
         let mut talk = self::talk(&addr, Some(kept_again));
         let inputs = vec![ask(false), In::Mount(Event::Done(Ok(())))];
         assert_eq!(conversation(&mut talk, inputs).0, Ok(()));
@@ -1107,15 +1053,8 @@ mod tests {
 
     #[test]
     fn mount_failures_read_as_the_common_problems_by_code() {
-        let failed = |code: Code| {
-            outcome(
-                Err(Failure {
-                    code,
-                    message: "Fehler".into(),
-                }),
-                || Reach::Open,
-            )
-        };
+        let failed =
+            |code: Code| outcome(Err(Failure { code, message: "Fehler".into() }), || Reach::Open);
         let problem = |p| Err(Failed::Error(p));
         assert_eq!(failed(Code::HostNotFound), problem(Problem::UnknownHost));
         assert_eq!(failed(Code::Refused), problem(Problem::Refused));
@@ -1125,18 +1064,9 @@ mod tests {
         assert_eq!(failed(Code::Cancelled), Err(Failed::Cancelled));
         assert_eq!(failed(Code::AlreadyMounted), Ok(()));
         assert_eq!(failed(Code::NotSupported), problem(Problem::NoGio));
-        assert_eq!(
-            failed(Code::Other),
-            problem(Problem::Other("Fehler".into()))
-        );
+        assert_eq!(failed(Code::Other), problem(Problem::Other("Fehler".into())));
         let told = |reach: Reach| {
-            outcome(
-                Err(Failure {
-                    code: Code::Other,
-                    message: "Fehler".into(),
-                }),
-                || reach,
-            )
+            outcome(Err(Failure { code: Code::Other, message: "Fehler".into() }), || reach)
         };
         assert_eq!(told(Reach::Unknown), problem(Problem::UnknownHost));
         assert_eq!(told(Reach::Refused), problem(Problem::Refused));
@@ -1145,10 +1075,7 @@ mod tests {
             problem(Problem::NoAnswer),
             "a resolver or server that does not answer in time: the server could not be reached"
         );
-        assert_eq!(
-            told(Reach::Unsure),
-            problem(Problem::Other("Fehler".into()))
-        );
+        assert_eq!(told(Reach::Unsure), problem(Problem::Other("Fehler".into())));
         assert_eq!(
             told(Reach::Open),
             problem(Problem::Other("Fehler".into())),

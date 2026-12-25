@@ -128,11 +128,7 @@ mod tests {
         let cases: [(&[u32], &str, &[u32]); 13] = [
             (&[KEY_dead_acute, KEY_Shift_L, KEY_e], "é", &[KEY_Shift_L]),
             (&[KEY_dead_acute, KEY_t], "´", &[KEY_t]),
-            (
-                &[KEY_dead_acute, KEY_Shift_L, KEY_T],
-                "´",
-                &[KEY_Shift_L, KEY_T],
-            ),
+            (&[KEY_dead_acute, KEY_Shift_L, KEY_T], "´", &[KEY_Shift_L, KEY_T]),
             (&[KEY_dead_acute, KEY_Return], "´", &[KEY_Return]),
             (&[KEY_dead_acute, KEY_Tab], "´", &[KEY_Tab]),
             (&[KEY_dead_acute, KEY_Left], "´", &[KEY_Left]),
@@ -140,17 +136,9 @@ mod tests {
             (&[KEY_dead_acute, KEY_Escape], "", &[]),
             (&[KEY_dead_diaeresis, KEY_apostrophe, KEY_t], "¨'", &[KEY_t]),
             (&[KEY_dead_diaeresis, KEY_dead_acute, KEY_e], "¨é", &[]),
-            (
-                &[KEY_dead_acute, KEY_Multi_key, KEY_apostrophe, KEY_e],
-                "´é",
-                &[],
-            ),
+            (&[KEY_dead_acute, KEY_Multi_key, KEY_apostrophe, KEY_e], "´é", &[]),
             (&[KEY_Multi_key, KEY_t], "", &[KEY_t]),
-            (
-                &[KEY_Multi_key, KEY_apostrophe, KEY_Return],
-                "",
-                &[KEY_Return],
-            ),
+            (&[KEY_Multi_key, KEY_apostrophe, KEY_Return], "", &[KEY_Return]),
         ];
         for (syms, text, through) in cases {
             let mut c = Compose::over(&table);
@@ -163,9 +151,7 @@ mod tests {
     #[test]
     fn a_sequence_that_types_nothing_leaves_no_accent_behind() {
         use keys::*;
-        let mut c = Compose::over(&table_of(
-            "<dead_acute> <e> : \"\"\n<dead_acute> <a> : \"á\"\n",
-        ));
+        let mut c = Compose::over(&table_of("<dead_acute> <e> : \"\"\n<dead_acute> <a> : \"á\"\n"));
         let got = pressed(&mut c, &[KEY_dead_acute, KEY_e, KEY_dead_acute, KEY_t]);
         assert_eq!(got, ("´".into(), vec![KEY_t]));
     }
@@ -206,21 +192,13 @@ mod tests {
     #[test]
     fn the_locale_comes_from_lc_all_then_lc_ctype_then_lang() {
         let env = |pairs: &'static [(&'static str, &'static str)]| {
-            move |v: &str| {
-                pairs
-                    .iter()
-                    .find(|(k, _)| *k == v)
-                    .map(|(_, s)| s.to_string())
-            }
+            move |v: &str| pairs.iter().find(|(k, _)| *k == v).map(|(_, s)| s.to_string())
         };
         assert_eq!(
             locale(env(&[("LANG", "de_DE.UTF-8"), ("LC_CTYPE", "fr_FR.UTF-8")])),
             "fr_FR.UTF-8"
         );
-        assert_eq!(
-            locale(env(&[("LC_ALL", ""), ("LANG", "de_DE.UTF-8")])),
-            "de_DE.UTF-8"
-        );
+        assert_eq!(locale(env(&[("LC_ALL", ""), ("LANG", "de_DE.UTF-8")])), "de_DE.UTF-8");
         assert_eq!(locale(env(&[])), "C");
     }
 }

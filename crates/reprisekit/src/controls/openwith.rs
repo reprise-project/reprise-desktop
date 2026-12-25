@@ -120,13 +120,7 @@ pub enum Focus {
     Cancel,
 }
 
-const TAB_ORDER: [Focus; 5] = [
-    Focus::List,
-    Focus::Always,
-    Focus::Browse,
-    Focus::Ok,
-    Focus::Cancel,
-];
+const TAB_ORDER: [Focus; 5] = [Focus::List, Focus::Always, Focus::Browse, Focus::Ok, Focus::Cancel];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Hit {
@@ -232,18 +226,16 @@ fn rows(recommended_programs: Vec<Program>, other_programs: Vec<Program>) -> Vec
         .collect();
     let mut names = told_apart_each(&listed).into_iter();
     let mut rows = Vec::new();
-    for (label, programs) in [
-        (recommended(), recommended_programs),
-        (others(), other_programs),
-    ] {
+    for (label, programs) in [(recommended(), recommended_programs), (others(), other_programs)] {
         if programs.is_empty() {
             continue;
         }
         rows.push(Row::Group(label));
-        rows.extend(programs.into_iter().map(|p| Row::Item {
-            name: names.next().unwrap_or_default(),
-            data: p,
-        }));
+        rows.extend(
+            programs
+                .into_iter()
+                .map(|p| Row::Item { name: names.next().unwrap_or_default(), data: p }),
+        );
     }
     rows
 }
@@ -294,10 +286,7 @@ impl OpenWith {
             host: String::new(),
             target: Target::File,
             list: programs_list(recommended, others),
-            always: Check {
-                on: false,
-                enabled: true,
-            },
+            always: Check { on: false, enabled: true },
             browse_enabled: true,
             focus: Focus::List,
             pointer: Pointer::new(),
@@ -343,16 +332,10 @@ impl OpenWith {
             return;
         }
         let rows = &mut self.list.rows;
-        if !rows
-            .iter()
-            .any(|r| matches!(r, Row::Group(g) if g == &others()))
-        {
+        if !rows.iter().any(|r| matches!(r, Row::Group(g) if g == &others())) {
             rows.push(Row::Group(others()));
         }
-        rows.push(Row::Item {
-            name: p.name.clone(),
-            data: p,
-        });
+        rows.push(Row::Item { name: p.name.clone(), data: p });
         let last = rows.len() - 1;
         self.list.select(last, self.rows.get());
     }
@@ -387,10 +370,7 @@ impl OpenWith {
             }
             Focus::Browse if self.browse_enabled => Event::Browse,
             Focus::Ok => match self.chosen() {
-                Some(p) => Event::Choose {
-                    id: p.id.clone(),
-                    always: self.always.on,
-                },
+                Some(p) => Event::Choose { id: p.id.clone(), always: self.always.on },
                 None => Event::None,
             },
             Focus::Cancel => Event::Cancel,
@@ -475,10 +455,7 @@ impl OpenWith {
                 let Some(bar) = h.bar() else {
                     return Event::None;
                 };
-                let by = self
-                    .thumb
-                    .press(Axis::Vertical, bar)
-                    .by(1, self.rows.get() as i64);
+                let by = self.thumb.press(Axis::Vertical, bar).by(1, self.rows.get() as i64);
                 redraw_if(self.list.scroll(by as i32, self.rows.get()))
             }
             Hit::Always => self.arm(Focus::Always),
@@ -643,18 +620,8 @@ impl OpenWith {
         };
         let (plain_group, _) = split_mnemonic(&group());
         let (plain_always, _) = split_mnemonic(&always(self.target));
-        let line = at(Rect::new(
-            CHECK_AT.0,
-            CHECK_AT.1,
-            cm.check_100(),
-            cm.check_100(),
-        ));
-        let check = Rect::new(
-            line.x,
-            line.y + (line.height - cm.check) / 2,
-            cm.check,
-            cm.check,
-        );
+        let line = at(Rect::new(CHECK_AT.0, CHECK_AT.1, cm.check_100(), cm.check_100()));
+        let check = Rect::new(line.x, line.y + (line.height - cm.check) / 2, cm.check, cm.check);
         let list = grouplist::layout(&self.list, raised(LIST), cm);
         self.rows.set(list.visible);
         let file = at(FILE_AT);
@@ -665,10 +632,7 @@ impl OpenWith {
             prompt: at(PROMPT_AT),
             file: match self.file.is_empty() {
                 true => Rect { height: 0, ..file },
-                false => Rect {
-                    height: file.height + more * u.len(LINE_H),
-                    ..file
-                },
+                false => Rect { height: file.height + more * u.len(LINE_H), ..file },
             },
             group: raised(GROUP_R),
             group_label: Rect {
@@ -744,10 +708,7 @@ impl OpenWith {
             px,
         );
         if !self.file.is_empty() {
-            let line = Rect {
-                height: p.text.len(LINE_H),
-                ..lay.file
-            };
+            let line = Rect { height: p.text.len(LINE_H), ..lay.file };
             text.draw(
                 c,
                 line.scaled(s),
@@ -758,12 +719,8 @@ impl OpenWith {
                 px,
             );
             let indent = p.text.len(FILE_NAME_X) - p.text.len(FILE_AT.x);
-            let name_r = Rect::new(
-                lay.file.x + indent,
-                lay.file.y,
-                lay.file.width - indent,
-                line.height,
-            );
+            let name_r =
+                Rect::new(lay.file.x + indent, lay.file.y, lay.file.width - indent, line.height);
             let host = i32::from(!self.host.is_empty());
             let lines = match lay.file.height / line.height.max(1) - host {
                 ..2 => vec![text.ellipsize(&self.file, name_r.width * s, false, px)],
@@ -795,16 +752,7 @@ impl OpenWith {
             }
         }
         let label = label_rect(lay.group_label, s);
-        draw_group_box(
-            c,
-            text,
-            p,
-            lay.group.scaled(s),
-            label,
-            &cues.label(&group()),
-            true,
-            px,
-        );
+        draw_group_box(c, text, p, lay.group.scaled(s), label, &cues.label(&group()), true, px);
         let shown = match (self.focus == Focus::List && active, dots) {
             (false, _) => grouplist::Shown::Away,
             (true, false) => grouplist::Shown::Focused,
@@ -818,30 +766,11 @@ impl OpenWith {
             (false, _) => {}
             (true, true) => {
                 draw_checkbox(c, p, b, self.always.on, self.pointer.of(Focus::Always));
-                draw_label(
-                    c,
-                    text,
-                    lr,
-                    &always,
-                    false,
-                    cs.button_text,
-                    Align::Left,
-                    px,
-                    s,
-                );
+                draw_label(c, text, lr, &always, false, cs.button_text, Align::Left, px, s);
             }
             (true, false) => {
                 draw_checkbox_disabled(c, p, b, self.always.on);
-                draw_disabled_label(
-                    c,
-                    text,
-                    p,
-                    lr,
-                    &always,
-                    Align::Left,
-                    px,
-                    Some(Part::CheckBox),
-                );
+                draw_disabled_label(c, text, p, lr, &always, Align::Left, px, Some(Part::CheckBox));
             }
         }
         if self.focus == Focus::Always && dots {
@@ -856,12 +785,7 @@ impl OpenWith {
                 }
         };
         for (r, label, enabled, f) in [
-            (
-                lay.browse,
-                &*cues.label(&browse()),
-                self.browse_enabled,
-                Focus::Browse,
-            ),
+            (lay.browse, &*cues.label(&browse()), self.browse_enabled, Focus::Browse),
             (lay.ok, "OK", self.ok_enabled(), Focus::Ok),
             (lay.cancel, &tr!("cancel"), true, Focus::Cancel),
         ] {
@@ -900,11 +824,7 @@ impl OpenWith {
             tree.push(root, "host", access::static_text(lay.file, &line, true));
         }
         let name = crate::text::split_mnemonic(&group()).0;
-        let group = tree.push(
-            root,
-            "group",
-            access::named(Role::Group, lay.group, &group()),
-        );
+        let group = tree.push(root, "group", access::named(Role::Group, lay.group, &group()));
         let list = grouplist::access(&self.list, &lay.list, &name, tree, group, "list");
         let always = self.shows_always().then(|| {
             tree.push(
@@ -924,16 +844,9 @@ impl OpenWith {
             "browse",
             access::button(lay.browse, &browse(), self.browse_enabled, false),
         );
-        let ok = tree.push(
-            root,
-            "ok",
-            access::button(lay.ok, "OK", self.ok_enabled(), true),
-        );
-        let cancel = tree.push(
-            root,
-            "cancel",
-            access::button(lay.cancel, &tr!("cancel"), true, false),
-        );
+        let ok = tree.push(root, "ok", access::button(lay.ok, "OK", self.ok_enabled(), true));
+        let cancel =
+            tree.push(root, "cancel", access::button(lay.cancel, &tr!("cancel"), true, false));
         let focus = match self.focus {
             Focus::List => list,
             Focus::Always => always.unwrap_or(list),
@@ -965,12 +878,7 @@ mod tests {
 
     fn sample() -> OpenWith {
         let others = (0..12)
-            .map(|i| {
-                p(
-                    &format!("app{}.desktop", 10 + i),
-                    &format!("Program {i:02}"),
-                )
-            })
+            .map(|i| p(&format!("app{}.desktop", 10 + i), &format!("Program {i:02}")))
             .collect();
         OpenWith::new(
             "New Text Document.txt",
@@ -1021,11 +929,7 @@ mod tests {
         let cm = ControlMetrics::CLASSIC.grown(u);
         let tall = o.layout(&text(), 15, (0, 0), &cm);
         o.room = Some(client(&cm).1);
-        assert_eq!(
-            o.layout(&text(), 15, (0, 0), &cm),
-            tall,
-            "a room that holds the box"
-        );
+        assert_eq!(o.layout(&text(), 15, (0, 0), &cm), tall, "a room that holds the box");
         o.room = Some(453);
         let lay = o.layout(&text(), 15, (0, 0), &cm);
         let give = tall.client.height - 453;
@@ -1038,23 +942,13 @@ mod tests {
             (lay.ok, tall.ok, "OK"),
             (lay.cancel, tall.cancel, "Cancel"),
         ] {
-            assert_eq!(
-                r,
-                Rect {
-                    y: was.y - give,
-                    ..was
-                },
-                "{what} moves up"
-            );
+            assert_eq!(r, Rect { y: was.y - give, ..was }, "{what} moves up");
             assert!(r.bottom() <= 453, "{what} ends inside the client");
         }
         assert_eq!((lay.prompt, lay.file), (tall.prompt, tall.file));
         o.room = Some(100);
         let lay = o.layout(&text(), 15, (0, 0), &cm);
-        assert_eq!(
-            lay.list.visible, MIN_ROWS as usize,
-            "the list keeps three rows"
-        );
+        assert_eq!(lay.list.visible, MIN_ROWS as usize, "the list keeps three rows");
     }
 
     #[test]
@@ -1063,43 +957,20 @@ mod tests {
         let cs = &theme.colors;
         let t = text();
         let o = OpenWith::new("", vec![p("a", "A")], vec![]);
-        let l = o.layout(
-            &t,
-            theme.fonts.size_px,
-            (0, 0),
-            &theme.look.controls_at_100(),
-        );
+        let l = o.layout(&t, theme.fonts.size_px, (0, 0), &theme.look.controls_at_100());
         let mut c = Canvas::new(CLIENT.0 as u32, CLIENT.1 as u32);
-        o.draw(
-            &mut c,
-            &t,
-            &classic_paint(cs, 1),
-            &l,
-            None,
-            &[],
-            Cues::NONE,
-            theme.fonts.size_px,
-        );
+        o.draw(&mut c, &t, &classic_paint(cs, 1), &l, None, &[], Cues::NONE, theme.fonts.size_px);
         let named = OpenWith::new("f", vec![p("a", "A")], vec![]).layout(
             &t,
             theme.fonts.size_px,
             (0, 0),
             &theme.look.controls_at_100(),
         );
-        let band = Rect::new(
-            0,
-            l.prompt.bottom(),
-            CLIENT.0,
-            l.group_label.y - l.prompt.bottom(),
-        );
+        let band = Rect::new(0, l.prompt.bottom(), CLIENT.0, l.group_label.y - l.prompt.bottom());
         assert!(!any_in(&c, band, cs.button_text.argb()), "no File: line");
         assert_eq!(l.file.height, 0);
         assert!(l.group_label.y < named.group_label.y, "Programs moves up");
-        assert_eq!(
-            l.group_label.y,
-            l.icon.bottom() + ICON_GAP,
-            "Programs stays below the icon"
-        );
+        assert_eq!(l.group_label.y, l.icon.bottom() + ICON_GAP, "Programs stays below the icon");
         let big = Theme::default().with_text_size(200);
         let at = |file: &str| {
             OpenWith::new(file, vec![p("a", "A")], vec![]).layout(
@@ -1117,11 +988,7 @@ mod tests {
         assert!(empty.group_label.y > empty.icon.bottom());
         let lift = named.group.y - l.group.y;
         assert_eq!(l.list.frame.y, named.list.frame.y - lift);
-        assert_eq!(
-            l.list.frame.bottom(),
-            named.list.frame.bottom(),
-            "the list takes the height"
-        );
+        assert_eq!(l.list.frame.bottom(), named.list.frame.bottom(), "the list takes the height");
         assert_eq!(
             (l.group.bottom(), l.ok, l.client),
             (named.group.bottom(), named.ok, named.client)
@@ -1129,8 +996,7 @@ mod tests {
         let mut tree = Tree::window(&title(), CLIENT);
         o.access(&mut tree, &l);
         assert!(
-            tree.nodes()
-                .any(|(_, n)| n.value() == Some(prompt(Target::File).as_str())),
+            tree.nodes().any(|(_, n)| n.value() == Some(prompt(Target::File).as_str())),
             "the reader hears the prompt alone"
         );
     }
@@ -1139,25 +1005,14 @@ mod tests {
     fn a_link_is_called_a_link_in_the_heading_and_the_check_box() {
         let theme = Theme::default();
         let t = text();
-        assert_eq!(
-            prompt(Target::Link),
-            "Choose the program you want to use to open this link:"
-        );
+        assert_eq!(prompt(Target::Link), "Choose the program you want to use to open this link:");
         let mut o = OpenWith::new("", vec![p("a", "A")], vec![]);
         o.target = Target::Link;
-        let l = o.layout(
-            &t,
-            theme.fonts.size_px,
-            (0, 0),
-            &theme.look.controls_at_100(),
-        );
+        let l = o.layout(&t, theme.fonts.size_px, (0, 0), &theme.look.controls_at_100());
         let mut tree = Tree::window(&title(), CLIENT);
         o.access(&mut tree, &l);
         let heard = |words: &str| tree.nodes().any(|(_, n)| n.value() == Some(words));
-        assert!(
-            heard(&prompt(Target::Link)),
-            "the reader hears the link heading"
-        );
+        assert!(heard(&prompt(Target::Link)), "the reader hears the link heading");
         assert!(!heard(&prompt(Target::File)), "and no file heading");
         let box_named = |words: &str| tree.nodes().any(|(_, n)| n.label() == Some(words));
         assert_eq!(
@@ -1168,21 +1023,15 @@ mod tests {
             box_named(&split_mnemonic(&always(Target::Link)).0),
             "the check box speaks of a link"
         );
-        assert!(
-            !box_named(&split_mnemonic(&always(Target::File)).0),
-            "and not of a file"
-        );
+        assert!(!box_named(&split_mnemonic(&always(Target::File)).0), "and not of a file");
     }
 
     #[test]
     fn a_startup_chooser_pins_its_pixels_in_every_interface() {
         use crate::interface::Interface;
         crate::pins::fonts();
-        let mut o = OpenWith::new(
-            "",
-            vec![],
-            vec![p("calc", "Calculator"), p("notepad", "Notepad")],
-        );
+        let mut o =
+            OpenWith::new("", vec![], vec![p("calc", "Calculator"), p("notepad", "Notepad")]);
         o.target = Target::Startup;
         o.select_id("notepad");
         let mut got = Vec::new();
@@ -1215,36 +1064,22 @@ mod tests {
         assert!(down > 0 && down % LINE_H == 0, "{:?}", more.file);
         assert_eq!(more.group.y, one.group.y + down);
         assert_eq!(more.group.bottom(), one.group.bottom());
-        assert_eq!(
-            (more.check, more.ok, more.client),
-            (one.check, one.ok, one.client)
-        );
+        assert_eq!((more.check, more.ok, more.client), (one.check, one.ok, one.client));
         assert!(more.file.bottom() <= more.group_label.y, "{more:?}");
         let endless = lay(&long.repeat(40), Target::Link);
         assert!(endless.list.visible >= MIN_ROWS as usize, "{endless:?}");
         let mut hosted = OpenWith::new(&long.repeat(40), vec![], vec![]);
         (hosted.target, hosted.host) = (Target::Link, "evil.example".into());
         let l = hosted.layout(&text, px, (0, 0), &cm);
-        assert_eq!(
-            l.file.height,
-            endless.file.height + LINE_H,
-            "a line for the host"
-        );
+        assert_eq!(l.file.height, endless.file.height + LINE_H, "a line for the host");
         let host = format!("{}evil.example", "bank.example.".repeat(30));
         let cut = keep_end(&text, &host, 200, px);
-        assert!(
-            cut.starts_with("...") && cut.ends_with(".evil.example"),
-            "{cut}"
-        );
+        assert!(cut.starts_with("...") && cut.ends_with(".evil.example"), "{cut}");
         assert!(text.measure(&cut, false, px) <= 200);
         let huge = format!("{}evil.example", "i".repeat(4_000_000));
         let cut = keep_end(&text, &huge, i32::MAX, px);
         assert_eq!(cut.len(), "...".len() + HOST_CHARS);
-        assert_eq!(
-            lay(&long, Target::File).file,
-            FILE_AT,
-            "a file's name stays on one line"
-        );
+        assert_eq!(lay(&long, Target::File).file, FILE_AT, "a file's name stays on one line");
     }
 
     #[test]
@@ -1258,43 +1093,22 @@ mod tests {
         );
         let mut o = OpenWith::new("", vec![], vec![p("a", "A")]);
         o.target = Target::Startup;
-        let l = o.layout(
-            &t,
-            theme.fonts.size_px,
-            (0, 0),
-            &theme.look.controls_at_100(),
-        );
+        let l = o.layout(&t, theme.fonts.size_px, (0, 0), &theme.look.controls_at_100());
         assert_eq!(o.hit(&l, l.check.x + 6, l.check.y + 6), None);
         assert_eq!(o.key(Key::Access('a')), Event::None);
         assert!(!o.always.on, "Alt+A ticks nothing");
         o.key(Key::Tab { back: false });
-        assert_eq!(
-            o.focus,
-            Focus::Browse,
-            "Tab goes from the list to Browse..."
-        );
+        assert_eq!(o.focus, Focus::Browse, "Tab goes from the list to Browse...");
         let mut tree = Tree::window(&title(), CLIENT);
         o.access(&mut tree, &l);
         let heard = |words: &str| tree.nodes().any(|(_, n)| n.value() == Some(words));
-        assert!(
-            heard(&prompt(Target::Startup)),
-            "the reader hears the heading"
-        );
+        assert!(heard(&prompt(Target::Startup)), "the reader hears the heading");
         assert!(
             !tree.nodes().any(|(_, n)| n.role() == Role::CheckBox),
             "the reader finds no check box"
         );
         let mut c = Canvas::new(CLIENT.0 as u32, CLIENT.1 as u32);
-        o.draw(
-            &mut c,
-            &t,
-            &classic_paint(cs, 1),
-            &l,
-            None,
-            &[],
-            Cues::NONE,
-            theme.fonts.size_px,
-        );
+        o.draw(&mut c, &t, &classic_paint(cs, 1), &l, None, &[], Cues::NONE, theme.fonts.size_px);
         let r = l.check.union(&l.check_label);
         let face = |x, y| c.get(x, y) == cs.button_face.argb();
         assert!(
@@ -1308,13 +1122,7 @@ mod tests {
         let o = OpenWith::new("f", vec![], vec![p("a", "A")]);
         assert_eq!(
             o.list.rows,
-            vec![
-                Row::Group(others()),
-                Row::Item {
-                    name: "A".into(),
-                    data: p("a", "A")
-                }
-            ]
+            vec![Row::Group(others()), Row::Item { name: "A".into(), data: p("a", "A") }]
         );
     }
 
@@ -1367,10 +1175,7 @@ mod tests {
                 Row::Group(_) => None,
             })
             .collect();
-        assert_eq!(
-            names,
-            ["Firefox (firefox)", "Firefox (org.mozilla.firefox)", "Vim"]
-        );
+        assert_eq!(names, ["Firefox (firefox)", "Firefox (org.mozilla.firefox)", "Vim"]);
         assert!(o.select_id("org.mozilla.firefox"));
     }
 
@@ -1381,10 +1186,7 @@ mod tests {
         let lay = o.layout(&text(), 11, (0, 0), &ControlMetrics::CLASSIC);
         let mut tree = Tree::window("", (lay.client.width, lay.client.height));
         o.access(&mut tree, &lay);
-        assert!(
-            tree.find(Role::ListBox, "Programs").is_some(),
-            "a reader hears the list's name"
-        );
+        assert!(tree.find(Role::ListBox, "Programs").is_some(), "a reader hears the list's name");
         let last = tree.find(Role::ListBoxOption, "Program 11").unwrap();
         let mut p = Published::default();
         p.update(tree);
@@ -1405,10 +1207,7 @@ mod tests {
         let mut o = OpenWith::new("f", vec![], vec![]);
         assert!(!o.ok_enabled());
         assert_eq!(o.key(Key::Enter), Event::None);
-        assert_eq!(
-            o.double_click(Some(Hit::List(grouplist::Hit::Row(0)))),
-            Event::Redraw
-        );
+        assert_eq!(o.double_click(Some(Hit::List(grouplist::Hit::Row(0)))), Event::Redraw);
         for _ in 0..5 {
             o.key(Key::Tab { back: false });
             assert_ne!(o.focus, Focus::Ok, "OK never takes the focus while greyed");
@@ -1448,22 +1247,13 @@ mod tests {
         assert_eq!(o.key(Key::Access('a')), Event::Redraw);
         assert!(o.always.on);
         assert_eq!(o.focus, Focus::Always);
-        assert_eq!(
-            o.key(Key::Enter),
-            Event::Choose {
-                id: "micro.desktop".into(),
-                always: true
-            }
-        );
+        assert_eq!(o.key(Key::Enter), Event::Choose { id: "micro.desktop".into(), always: true });
     }
 
     #[test]
     fn a_greyed_box_does_not_flip() {
         let mut o = sample();
-        o.always = Check {
-            on: true,
-            enabled: false,
-        };
+        o.always = Check { on: true, enabled: false };
         assert_eq!(o.key(Key::Access('a')), Event::None);
         assert_eq!(o.click(Some(Hit::Always)), Event::None);
         assert!(!o.holding(), "a greyed box is not held");
@@ -1495,11 +1285,7 @@ mod tests {
     fn letters_walk_the_rows_and_wrap() {
         let mut o = sample();
         assert_eq!(o.key(Key::Char('o')), Event::Redraw);
-        assert_eq!(
-            o.list.selected,
-            Some(3),
-            "o lands on the Other Programs header"
-        );
+        assert_eq!(o.list.selected, Some(3), "o lands on the Other Programs header");
         let apart = |o: &mut OpenWith| o.list.typed = Default::default();
         apart(&mut o);
         assert_eq!(o.key(Key::Char('p')), Event::Redraw);
@@ -1509,19 +1295,14 @@ mod tests {
         o.list.select(15, ROWS);
         apart(&mut o);
         assert_eq!(o.key(Key::Char('p')), Event::Redraw);
-        assert_eq!(
-            o.list.selected,
-            Some(4),
-            "from the last P a p wraps to the first"
-        );
+        assert_eq!(o.list.selected, Some(4), "from the last P a p wraps to the first");
     }
 
     #[test]
     fn a_name_typed_quickly_lands_on_its_program() {
         let others = ["Date and Time", "Disk Usage", "Notepad", "Notes"];
-        let others = (others.iter())
-            .map(|n| p(&format!("{}.desktop", n.to_lowercase()), n))
-            .collect();
+        let others =
+            (others.iter()).map(|n| p(&format!("{}.desktop", n.to_lowercase()), n)).collect();
         let mut o = OpenWith::new("a.txt", vec![p("vim.desktop", "Vim")], others);
         for c in "notep".chars() {
             o.key(Key::Char(c));
@@ -1532,9 +1313,8 @@ mod tests {
     #[test]
     fn a_space_goes_on_with_the_program_name_typed() {
         let others = ["Disk Images", "Disk Usage"];
-        let others = (others.iter())
-            .map(|n| p(&format!("{}.desktop", n.to_lowercase()), n))
-            .collect();
+        let others =
+            (others.iter()).map(|n| p(&format!("{}.desktop", n.to_lowercase()), n)).collect();
         let mut o = OpenWith::new("a.txt", vec![p("vim.desktop", "Vim")], others);
         for c in "disk".chars() {
             o.key(Key::Char(c));
@@ -1550,10 +1330,7 @@ mod tests {
         let row = |i| Some(Hit::List(grouplist::Hit::Row(i)));
         assert_eq!(
             o.double_click(row(5)),
-            Event::Choose {
-                id: "app11.desktop".into(),
-                always: false
-            }
+            Event::Choose { id: "app11.desktop".into(), always: false }
         );
         assert_eq!(o.double_click(row(3)), Event::Redraw);
         assert_eq!(o.list.selected, Some(3));
@@ -1592,10 +1369,7 @@ mod tests {
         assert_eq!(o.pointer.lit(), Some((Focus::Ok, Interaction::Pressed)));
         assert_eq!(
             o.release(Some(Hit::Ok)),
-            Event::Choose {
-                id: "micro.desktop".into(),
-                always: false
-            }
+            Event::Choose { id: "micro.desktop".into(), always: false }
         );
         assert!(!o.holding());
         assert_eq!(o.release(Some(Hit::Ok)), Event::None, "nothing held");
@@ -1665,25 +1439,11 @@ mod tests {
         assert_eq!(o.release(Some(Hit::Browse)), Event::Browse);
         assert_eq!(o.focus, Focus::Browse);
         o.add_program(p("/usr/bin/nano", "nano"));
-        assert_eq!(
-            o.focus,
-            Focus::List,
-            "a new pick puts the focus on the list"
-        );
-        assert_eq!(
-            o.key(Key::Enter),
-            Event::Choose {
-                id: "/usr/bin/nano".into(),
-                always: false
-            }
-        );
+        assert_eq!(o.focus, Focus::List, "a new pick puts the focus on the list");
+        assert_eq!(o.key(Key::Enter), Event::Choose { id: "/usr/bin/nano".into(), always: false });
         o.focus = Focus::Browse;
         o.add_program(p("vim.desktop", "Vim"));
-        assert_eq!(
-            o.focus,
-            Focus::List,
-            "a listed pick puts the focus on the list"
-        );
+        assert_eq!(o.focus, Focus::List, "a listed pick puts the focus on the list");
     }
 
     #[test]
@@ -1749,9 +1509,7 @@ mod tests {
         let hit = o.hit(&l, sb.x + 8, grab_y);
         assert_eq!(
             hit,
-            Some(Hit::List(grouplist::Hit::Bar(
-                crate::classic::widgets::BarHit::Thumb(4)
-            )))
+            Some(Hit::List(grouplist::Hit::Bar(crate::classic::widgets::BarHit::Thumb(4))))
         );
         assert_eq!(o.click(hit), Event::None, "the press moves nothing");
         assert!(o.holding());
@@ -1766,9 +1524,7 @@ mod tests {
         let above = o.hit(&l, sb.x + 8, sb.y + 20);
         assert_eq!(
             above,
-            Some(Hit::List(grouplist::Hit::Bar(
-                crate::classic::widgets::BarHit::PageBack
-            )))
+            Some(Hit::List(grouplist::Hit::Bar(crate::classic::widgets::BarHit::PageBack)))
         );
         assert_eq!(o.click(above), Event::Redraw);
         assert_eq!(o.list.top, 0, "a page back");
@@ -1812,10 +1568,7 @@ mod tests {
         assert_eq!(l.browse, Rect::new(291, 320, 75, 23));
         assert_eq!(l.ok, Rect::new(210, 363, 75, 23));
         assert_eq!(l.cancel, Rect::new(291, 363, 75, 23));
-        assert_eq!(
-            l.list.scrollbar,
-            Some(Rect::new(24 + 338 - 2 - 16, 83, 16, 206))
-        );
+        assert_eq!(l.list.scrollbar, Some(Rect::new(24 + 338 - 2 - 16, 83, 16, 206)));
         let moved = o.layout(&t, 11, (3, 21), &ControlMetrics::CLASSIC);
         assert_eq!(moved.list.frame, Rect::new(27, 102, 338, 210));
         assert_eq!(moved.ok, Rect::new(213, 384, 75, 23));
@@ -1827,15 +1580,9 @@ mod tests {
         let o = sample();
         let l = o.layout(&t, 11, (0, 0), &ControlMetrics::CLASSIC);
         let row3 = (l.list.inner.x + 40, l.list.inner.y + 3 * 18 + 5);
-        assert_eq!(
-            o.hit(&l, row3.0, row3.1),
-            Some(Hit::List(grouplist::Hit::Row(3)))
-        );
+        assert_eq!(o.hit(&l, row3.0, row3.1), Some(Hit::List(grouplist::Hit::Row(3))));
         assert_eq!(o.hit(&l, l.check.x + 6, l.check.y + 6), Some(Hit::Always));
-        assert_eq!(
-            o.hit(&l, l.check_label.x + 10, l.check_label.y + 6),
-            Some(Hit::Always)
-        );
+        assert_eq!(o.hit(&l, l.check_label.x + 10, l.check_label.y + 6), Some(Hit::Always));
         assert_eq!(o.hit(&l, 300, 330), Some(Hit::Browse));
         assert_eq!(o.hit(&l, 250, 369), Some(Hit::Ok));
         assert_eq!(o.hit(&l, 300, 369), Some(Hit::Cancel));
@@ -1848,43 +1595,14 @@ mod tests {
         let cs = &theme.colors;
         let t = text();
         let mut o = sample();
-        o.always = Check {
-            on: true,
-            enabled: false,
-        };
-        let l = o.layout(
-            &t,
-            theme.fonts.size_px,
-            (0, 0),
-            &theme.look.controls_at_100(),
-        );
+        o.always = Check { on: true, enabled: false };
+        let l = o.layout(&t, theme.fonts.size_px, (0, 0), &theme.look.controls_at_100());
         let mut c = Canvas::new(CLIENT.0 as u32, CLIENT.1 as u32);
-        o.draw(
-            &mut c,
-            &t,
-            &classic_paint(cs, 1),
-            &l,
-            None,
-            &[],
-            Cues::NONE,
-            theme.fonts.size_px,
-        );
+        o.draw(&mut c, &t, &classic_paint(cs, 1), &l, None, &[], Cues::NONE, theme.fonts.size_px);
         let g = l.group;
-        assert_eq!(
-            c.get(g.x + 200, g.y),
-            cs.button_shadow.argb(),
-            "etched top line, shadow"
-        );
-        assert_eq!(
-            c.get(g.x + 200, g.y + 1),
-            cs.button_hilight.argb(),
-            "etched top line, light"
-        );
-        assert_eq!(
-            c.get(g.x + 12, g.y),
-            cs.button_face.argb(),
-            "the line breaks under the label"
-        );
+        assert_eq!(c.get(g.x + 200, g.y), cs.button_shadow.argb(), "etched top line, shadow");
+        assert_eq!(c.get(g.x + 200, g.y + 1), cs.button_hilight.argb(), "etched top line, light");
+        assert_eq!(c.get(g.x + 12, g.y), cs.button_face.argb(), "the line breaks under the label");
         let f = l.list.frame;
         assert_eq!(c.get(f.x, f.y), cs.button_shadow.argb(), "sunken list edge");
         assert_eq!(
@@ -1894,27 +1612,14 @@ mod tests {
         );
         let sel_y = l.list.inner.y + 18 + 9;
         // Left of the label, clear of its ink.
-        assert_eq!(
-            c.get(f.x + 44, sel_y),
-            cs.hilight.argb(),
-            "the picked row is highlighted"
-        );
+        assert_eq!(c.get(f.x + 44, sel_y), cs.hilight.argb(), "the picked row is highlighted");
         let b = l.check;
         let has = |r: Rect, color: u32| {
             (r.x..r.right()).any(|x| (r.y..r.bottom()).any(|y| c.get(x, y) == color))
         };
-        assert!(
-            has(b.inset(2), cs.button_face.argb()),
-            "a greyed box is face inside"
-        );
-        assert!(
-            !has(b, cs.button_text.argb()),
-            "a greyed box has no black mark"
-        );
-        assert!(
-            !has(l.check_label, cs.button_text.argb()),
-            "a greyed label is etched"
-        );
+        assert!(has(b.inset(2), cs.button_face.argb()), "a greyed box is face inside");
+        assert!(!has(b, cs.button_text.argb()), "a greyed box has no black mark");
+        assert!(!has(l.check_label, cs.button_text.argb()), "a greyed label is etched");
     }
 
     #[test]
@@ -1923,12 +1628,7 @@ mod tests {
         let cs = &theme.colors;
         let t = text();
         let mut o = sample();
-        let l = o.layout(
-            &t,
-            theme.fonts.size_px,
-            (0, 0),
-            &theme.look.controls_at_100(),
-        );
+        let l = o.layout(&t, theme.fonts.size_px, (0, 0), &theme.look.controls_at_100());
         let shot = |o: &OpenWith| {
             let mut c = Canvas::new(CLIENT.0 as u32, CLIENT.1 as u32);
             o.draw(
@@ -1943,33 +1643,17 @@ mod tests {
             );
             c.get(l.ok.x + 1, l.ok.y + 1)
         };
-        assert_ne!(
-            shot(&o),
-            cs.button_shadow.argb(),
-            "raised: light inside the ring"
-        );
+        assert_ne!(shot(&o), cs.button_shadow.argb(), "raised: light inside the ring");
         o.click(Some(Hit::Ok));
-        assert_eq!(
-            shot(&o),
-            cs.button_shadow.argb(),
-            "pushed: shadow inside the ring"
-        );
+        assert_eq!(shot(&o), cs.button_shadow.argb(), "pushed: shadow inside the ring");
     }
 
     fn shot(o: &OpenWith, active: bool, cues: Cues) -> (Canvas, Layout) {
         let theme = Theme::default();
         let t = text();
-        let l = o.layout(
-            &t,
-            theme.fonts.size_px,
-            (0, 0),
-            &theme.look.controls_at_100(),
-        );
+        let l = o.layout(&t, theme.fonts.size_px, (0, 0), &theme.look.controls_at_100());
         let mut c = Canvas::new(CLIENT.0 as u32, CLIENT.1 as u32);
-        let p = Paint {
-            active,
-            ..classic_paint(&theme.colors, 1)
-        };
+        let p = Paint { active, ..classic_paint(&theme.colors, 1) };
         o.draw(&mut c, &t, &p, &l, None, &[], cues, theme.fonts.size_px);
         (c, l)
     }
@@ -1979,11 +1663,7 @@ mod tests {
         let cs = Theme::default().colors;
         let o = sample();
         let (c, l) = shot(&o, true, Cues::NONE);
-        assert_eq!(
-            c.get(l.ok.x, l.ok.y + 10),
-            cs.button_text.argb(),
-            "active: the ring"
-        );
+        assert_eq!(c.get(l.ok.x, l.ok.y + 10), cs.button_text.argb(), "active: the ring");
         let (c, l) = shot(&o, false, Cues::NONE);
         assert_eq!(
             c.get(l.ok.x, l.ok.y + 10),
@@ -2005,11 +1685,7 @@ mod tests {
         assert!(dotted(&c, dots), "with cues Cancel is dotted");
         let (c, _) = shot(&o, true, Cues::NONE);
         assert!(!dotted(&c, dots), "without cues no dots");
-        assert_eq!(
-            c.get(l.cancel.x, l.cancel.y + 10),
-            cs.button_text.argb(),
-            "the ring stays"
-        );
+        assert_eq!(c.get(l.cancel.x, l.cancel.y + 10), cs.button_text.argb(), "the ring stays");
         let (c, _) = shot(&o, false, Cues::ALL);
         assert!(!dotted(&c, dots), "inactive: no dots");
         o.focus = Focus::Always;
@@ -2025,10 +1701,7 @@ mod tests {
     fn underlines_wait_for_alt() {
         let mut o = sample();
         o.focus = Focus::Cancel;
-        let focus = Cues {
-            focus: true,
-            keys: false,
-        };
+        let focus = Cues { focus: true, keys: false };
         let (bare, l) = shot(&o, true, focus);
         let (keyed, _) = shot(&o, true, Cues::ALL);
         let differs = |r: Rect| {
@@ -2038,10 +1711,7 @@ mod tests {
         assert!(differs(l.group_label), "Programs' P");
         assert!(differs(l.check_label), "Always' A");
         assert!(differs(l.browse), "Browse...'s B");
-        assert!(
-            !differs(l.cancel) && !differs(l.list.frame),
-            "the rest is alike"
-        );
+        assert!(!differs(l.cancel) && !differs(l.list.frame), "the rest is alike");
     }
 
     #[test]
@@ -2054,23 +1724,11 @@ mod tests {
         let (c, l) = shot(&o, true, Cues::NONE);
         for (r, name) in [(l.ok, "OK"), (l.browse, "Browse...")] {
             let label = r.inset(5);
-            assert!(
-                any_in(&c, label, cs.button_shadow.argb()),
-                "{name}: shadow ink"
-            );
-            assert!(
-                any_in(&c, label, cs.button_hilight.argb()),
-                "{name}: white copy"
-            );
-            assert!(
-                !any_in(&c, label, cs.button_text.argb()),
-                "{name}: no black ink"
-            );
+            assert!(any_in(&c, label, cs.button_shadow.argb()), "{name}: shadow ink");
+            assert!(any_in(&c, label, cs.button_hilight.argb()), "{name}: white copy");
+            assert!(!any_in(&c, label, cs.button_text.argb()), "{name}: no black ink");
         }
-        assert!(
-            any_in(&c, l.cancel.inset(5), cs.button_text.argb()),
-            "Cancel stays live"
-        );
+        assert!(any_in(&c, l.cancel.inset(5), cs.button_text.argb()), "Cancel stays live");
     }
 
     #[test]
@@ -2079,23 +1737,9 @@ mod tests {
         let cs = &theme.colors;
         let t = text();
         let o = sample();
-        let l = o.layout(
-            &t,
-            theme.fonts.size_px,
-            (0, 0),
-            &theme.look.controls_at_100(),
-        );
+        let l = o.layout(&t, theme.fonts.size_px, (0, 0), &theme.look.controls_at_100());
         let mut c = Canvas::new(CLIENT.0 as u32, CLIENT.1 as u32);
-        o.draw(
-            &mut c,
-            &t,
-            &classic_paint(cs, 1),
-            &l,
-            None,
-            &[],
-            Cues::NONE,
-            theme.fonts.size_px,
-        );
+        o.draw(&mut c, &t, &classic_paint(cs, 1), &l, None, &[], Cues::NONE, theme.fonts.size_px);
         assert_eq!(c.get(l.check.x + 6, l.check.y + 6), cs.window.argb());
     }
 
@@ -2106,23 +1750,9 @@ mod tests {
         let cs = &theme.colors;
         let t = text();
         let o = sample();
-        let l = o.layout(
-            &t,
-            theme.fonts.size_px,
-            (0, 0),
-            &theme.look.controls_at_100(),
-        );
+        let l = o.layout(&t, theme.fonts.size_px, (0, 0), &theme.look.controls_at_100());
         let mut c = Canvas::new(CLIENT.0 as u32, CLIENT.1 as u32);
-        o.draw(
-            &mut c,
-            &t,
-            &classic_paint(cs, 1),
-            &l,
-            None,
-            &[],
-            Cues::NONE,
-            theme.fonts.size_px,
-        );
+        o.draw(&mut c, &t, &classic_paint(cs, 1), &l, None, &[], Cues::NONE, theme.fonts.size_px);
         let ink =
             |x0: i32, x1: i32| any_in(&c, Rect::new(x0, 38, x1 - x0, 13), cs.button_text.argb());
         assert!(ink(54, 72), "\"File:\" draws from x 54");
@@ -2136,16 +1766,7 @@ mod tests {
         let px = theme.fonts.size_px;
         let l = o.layout(&t, px, (0, 0), &ControlMetrics::CLASSIC);
         let mut c = Canvas::new(2 * CLIENT.0 as u32, 2 * CLIENT.1 as u32);
-        o.draw(
-            &mut c,
-            &t,
-            &classic_paint(&theme.colors, 2),
-            &l,
-            None,
-            &[],
-            Cues::ALL,
-            px,
-        );
+        o.draw(&mut c, &t, &classic_paint(&theme.colors, 2), &l, None, &[], Cues::ALL, px);
         (c, l, theme.colors)
     }
 
@@ -2184,17 +1805,9 @@ mod tests {
         let mut o = sample();
         let pick = |(c, l): (Canvas, Layout)| c.get(l.list.frame.x + 44, l.list.inner.y + 27);
         assert_eq!(pick(shot(&o, true, Cues::NONE)), cs.hilight.argb());
-        assert_eq!(
-            pick(shot(&o, false, Cues::NONE)),
-            cs.button_face.argb(),
-            "inactive"
-        );
+        assert_eq!(pick(shot(&o, false, Cues::NONE)), cs.button_face.argb(), "inactive");
         o.focus = Focus::Cancel;
-        assert_eq!(
-            pick(shot(&o, true, Cues::ALL)),
-            cs.button_face.argb(),
-            "focus elsewhere"
-        );
+        assert_eq!(pick(shot(&o, true, Cues::ALL)), cs.button_face.argb(), "focus elsewhere");
     }
 
     #[test]
@@ -2206,20 +1819,10 @@ mod tests {
         let mut tree = Tree::window(&title(), CLIENT);
         let focus = o.access(&mut tree, &l);
         let n = tree.get(focus).unwrap();
-        assert_eq!(
-            n.label(),
-            Some(recommended().as_str()),
-            "the picked header row has the focus"
-        );
-        let ok = tree
-            .nodes()
-            .find(|(_, n)| n.label() == Some("OK"))
-            .map(|(_, n)| n.clone())
-            .unwrap();
+        assert_eq!(n.label(), Some(recommended().as_str()), "the picked header row has the focus");
+        let ok =
+            tree.nodes().find(|(_, n)| n.label() == Some("OK")).map(|(_, n)| n.clone()).unwrap();
         assert!(ok.is_disabled(), "OK is greyed on a header");
-        assert!(
-            tree.nodes().any(|(_, n)| n.role() == Role::CheckBox),
-            "the box is a check box"
-        );
+        assert!(tree.nodes().any(|(_, n)| n.role() == Role::CheckBox), "the box is a check box");
     }
 }

@@ -42,19 +42,13 @@ impl Explorer {
         let want = want.cloned();
         // The search's caption takes no drop.
         (self.navrow.crumbs.crumbs, self.crumb_places) = match &want {
-            Some(p) => (
-                vec![crate::chrome::search_crumb(p, &self.shares.shares)],
-                Vec::new(),
-            ),
+            Some(p) => (vec![crate::chrome::search_crumb(p, &self.shares.shares)], Vec::new()),
             None => crate::chrome::crumbs_for(&self.place, &self.drives, &self.shares.shares),
         };
         self.navrow.crumbs.searching = want.is_some();
         self.search_crumb = want;
-        (
-            self.navrow.crumbs.hot,
-            self.navrow.crumbs.pressed,
-            self.navrow.crumbs.open_menu,
-        ) = (None, None, None);
+        (self.navrow.crumbs.hot, self.navrow.crumbs.pressed, self.navrow.crumbs.open_menu) =
+            (None, None, None);
         true
     }
 
@@ -211,9 +205,7 @@ impl Explorer {
 
     /// A left press at (`x`, `y`) anywhere but the splitter: its double click starts over.
     pub(crate) fn nav_press_elsewhere(&mut self, x: i32, y: i32, ctx: &Ctx) {
-        let on = self
-            .shell_layout(ctx)
-            .is_some_and(|sl| sl.splitter.contains(x, y));
+        let on = self.shell_layout(ctx).is_some_and(|sl| sl.splitter.contains(x, y));
         if !on {
             self.navrow.press_elsewhere();
         }
@@ -273,9 +265,7 @@ impl Explorer {
         for (n, p) in ahead.iter().enumerate().rev() {
             m.row(MenuItem::entry(self.title_of(p)), Command::GoForward(n + 1));
         }
-        let here = MenuItem::entry(self.title_of(&self.place))
-            .checked(true)
-            .radio(true);
+        let here = MenuItem::entry(self.title_of(&self.place)).checked(true).radio(true);
         m.row(here, Command::Nothing);
         for (title, cmd) in self.back_rows() {
             m.row(MenuItem::entry(title), cmd);

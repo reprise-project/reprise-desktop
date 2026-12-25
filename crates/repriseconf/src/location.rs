@@ -6,10 +6,7 @@ use std::path::{Path, PathBuf};
 use toml_edit::{DocumentMut, Item, Table, value};
 
 pub fn path() -> PathBuf {
-    reprisexdg::state_home()
-        .unwrap_or_default()
-        .join("reprise")
-        .join("location.toml")
+    reprisexdg::state_home().unwrap_or_default().join("reprise").join("location.toml")
 }
 
 /// The remembered answers, by desktop id. A missing or broken file, or an
@@ -29,11 +26,7 @@ fn parse(text: &str) -> BTreeMap<String, bool> {
     };
     doc.get("apps")
         .and_then(Item::as_table_like)
-        .map(|t| {
-            t.iter()
-                .filter_map(|(k, v)| Some((k.to_string(), v.as_bool()?)))
-                .collect()
-        })
+        .map(|t| t.iter().filter_map(|(k, v)| Some((k.to_string(), v.as_bool()?))).collect())
         .unwrap_or_default()
 }
 
@@ -96,10 +89,7 @@ mod tests {
         forget_in(&p, "org.example.Weather").unwrap();
         let left = load_from(&p);
         let _ = std::fs::remove_dir_all(&dir);
-        assert_eq!(
-            left,
-            BTreeMap::from([("org.gnome.Maps".to_string(), false)])
-        );
+        assert_eq!(left, BTreeMap::from([("org.gnome.Maps".to_string(), false)]));
     }
 
     #[test]

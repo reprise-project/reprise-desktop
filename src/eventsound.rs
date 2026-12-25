@@ -62,17 +62,11 @@ mod tests {
     fn an_error_box_plays_the_error_sound_and_the_switch_silences_it() {
         let mut h = Harness::new();
         h.output("TEST-1", 1024, 768);
-        h.state
-            .open_dialog(crate::dialog::Dialog::error("Oops", "Broken.".into()));
+        h.state.open_dialog(crate::dialog::Dialog::error("Oops", "Broken.".into()));
         assert_eq!(h.state.event_sounds, [Event::Error]);
         h.state.close_all_dialogs();
         h.state.config.sounds.events = false;
-        h.state
-            .open_dialog(crate::dialog::Dialog::error("Oops", "Broken.".into()));
-        assert_eq!(
-            h.state.event_sounds,
-            [Event::Error],
-            "events = false is silent"
-        );
+        h.state.open_dialog(crate::dialog::Dialog::error("Oops", "Broken.".into()));
+        assert_eq!(h.state.event_sounds, [Event::Error], "events = false is silent");
     }
 }

@@ -17,11 +17,7 @@ pub struct Remembered {
     pub last_user: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub last_interface: Option<Interface>,
-    #[serde(
-        default,
-        skip_serializing_if = "Vec::is_empty",
-        deserialize_with = "lenient"
-    )]
+    #[serde(default, skip_serializing_if = "Vec::is_empty", deserialize_with = "lenient")]
     pub last_outputs: Vec<ShownOutput>,
     /// Set from the login screen; it outranks `[login] color_scheme` until switched back.
     #[serde(skip_serializing_if = "Option::is_none")]

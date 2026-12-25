@@ -13,13 +13,8 @@ use crate::compositor::State;
 use crate::config::Config;
 
 /// Opens Settings on the shortcut's check box.
-pub const SETTINGS_ARGV: [&str; 5] = [
-    "reprise-settings",
-    "--page",
-    "text-and-keys",
-    "--focus",
-    "high_contrast_shortcut",
-];
+pub const SETTINGS_ARGV: [&str; 5] =
+    ["reprise-settings", "--page", "text-and-keys", "--focus", "high_contrast_shortcut"];
 
 const INTERFACE: repriseconf::Key = repriseconf::key("appearance", "interface");
 const SCHEME: repriseconf::Key = repriseconf::key("appearance", "color_scheme");
@@ -89,10 +84,7 @@ impl State {
             let req = repriselogin::greeter::GreeterRequest::HighContrast { on };
             return crate::greeterlink::send(self, &req);
         }
-        log::info!(
-            "High Contrast turned {} from the keyboard",
-            if on { "on" } else { "off" }
-        );
+        log::info!("High Contrast turned {} from the keyboard", if on { "on" } else { "off" });
         crate::configwrite::save_values(&self.config_path, edits(&self.config, on));
     }
 }
@@ -130,10 +122,7 @@ mod tests {
     #[test]
     fn the_default_classic_scheme_comes_back_as_no_color_scheme() {
         let (text, on) = switched("", true);
-        assert_eq!(
-            on.accessibility.high_contrast_restore,
-            Some((Interface::Classic, None))
-        );
+        assert_eq!(on.accessibility.high_contrast_restore, Some((Interface::Classic, None)));
         let (text, off) = switched(&text, false);
         assert_eq!(off.color_scheme, None);
         assert!(!text.contains("color_scheme ="), "{text}");
@@ -158,24 +147,15 @@ mod tests {
         assert_eq!(on.interface, Interface::Glass);
         assert!(on.glass.contrast.is_some());
         let (_, off) = switched(&text, false);
-        assert_eq!(
-            (off.interface, off.glass.contrast),
-            (Interface::Glass, None)
-        );
+        assert_eq!((off.interface, off.glass.contrast), (Interface::Glass, None));
     }
 
     #[test]
     fn off_remembers_the_scheme_worn_and_on_wears_it_again() {
         let picked = "[appearance]\ncolor_scheme = \"High Contrast Black\"\n";
         let (text, off) = switched(picked, false);
-        assert_eq!(
-            off.accessibility.high_contrast_scheme,
-            Some(Contrast::Black)
-        );
-        assert_eq!(
-            off.color_scheme, None,
-            "nothing to restore: the default scheme"
-        );
+        assert_eq!(off.accessibility.high_contrast_scheme, Some(Contrast::Black));
+        assert_eq!(off.color_scheme, None, "nothing to restore: the default scheme");
         let (_, on) = switched(&text, true);
         assert_eq!(on.color_scheme.as_deref(), Some("High Contrast Black"));
     }
@@ -195,10 +175,7 @@ mod tests {
         let (text, _) = switched(start, true);
         let picked = text.replace("interface = \"classic\"", "interface = \"glass\"");
         let (text, off) = switched(&picked, false);
-        assert_eq!(
-            (off.interface, off.color_scheme.as_deref()),
-            (Interface::Glass, None)
-        );
+        assert_eq!((off.interface, off.color_scheme.as_deref()), (Interface::Glass, None));
         assert!(!text.contains("high_contrast_restore"), "{text}");
     }
 
@@ -222,10 +199,7 @@ mod tests {
             (Interface::Classic, None),
             "a scheme picked since keeps Classic, and off only takes color_scheme out"
         );
-        assert_eq!(
-            off.accessibility.high_contrast_scheme,
-            Some(Contrast::Black)
-        );
+        assert_eq!(off.accessibility.high_contrast_scheme, Some(Contrast::Black));
         assert!(!text.contains("high_contrast_restore"), "{text}");
     }
 
@@ -266,12 +240,7 @@ mod tests {
 
     /// Yes, then a reload of config.toml as the config watch does.
     fn yes(h: &mut crate::harness::Harness, asks: &str) {
-        let top = h
-            .state
-            .dialogs
-            .views
-            .last()
-            .expect("the High Contrast question");
+        let top = h.state.dialogs.views.last().expect("the High Contrast question");
         assert_eq!(top.dialog.title, "High Contrast");
         assert!(top.dialog.text.contains(asks), "{}", top.dialog.text);
         h.key(EV_ENTER, true);
@@ -297,10 +266,7 @@ mod tests {
         yes(&mut h, "Turn off High Contrast?");
         assert!(!is_on(&h.state.config));
         assert_eq!(h.state.config.color_scheme.as_deref(), Some("Brick"));
-        assert_eq!(
-            h.state.config.accessibility.high_contrast_scheme,
-            Some(Contrast::One)
-        );
+        assert_eq!(h.state.config.accessibility.high_contrast_scheme, Some(Contrast::One));
     }
 
     #[test]
@@ -318,10 +284,7 @@ mod tests {
 
     #[test]
     fn the_shortcut_asks_nothing_while_its_box_is_unticked() {
-        let mut h = session(
-            "hc-off",
-            "[accessibility]\nhigh_contrast_shortcut = false\n",
-        );
+        let mut h = session("hc-off", "[accessibility]\nhigh_contrast_shortcut = false\n");
         chord(&mut h);
         assert!(h.state.dialogs.views.is_empty());
     }
@@ -345,12 +308,9 @@ mod tests {
     #[test]
     fn the_shortcut_is_super_alt_h_and_nothing_else() {
         let mut h = session("hc-chord", "");
-        for held in [
-            &[][..],
-            &[EV_LEFTALT],
-            &[EV_LEFTMETA],
-            &[EV_LEFTMETA, EV_LEFTALT, EV_LEFTSHIFT],
-        ] {
+        for held in
+            [&[][..], &[EV_LEFTALT], &[EV_LEFTMETA], &[EV_LEFTMETA, EV_LEFTALT, EV_LEFTSHIFT]]
+        {
             press_h(&mut h, held);
             assert!(h.state.dialogs.views.is_empty(), "{held:?} asks nothing");
         }

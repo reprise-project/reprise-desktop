@@ -200,10 +200,9 @@ fn diag_msg(m: &[u8], proto: Proto) -> Option<Socket> {
         let port = u16::from_be_bytes([m[port_at], m[port_at + 1]]);
         let raw = &m[addr_at..addr_at + 16];
         Some(match family {
-            libc::AF_INET => SocketAddr::new(
-                Ipv4Addr::from(<[u8; 4]>::try_from(&raw[..4]).ok()?).into(),
-                port,
-            ),
+            libc::AF_INET => {
+                SocketAddr::new(Ipv4Addr::from(<[u8; 4]>::try_from(&raw[..4]).ok()?).into(), port)
+            }
             libc::AF_INET6 => match Ipv6Addr::from(<[u8; 16]>::try_from(raw).ok()?) {
                 ip if ip.is_unicast_link_local() => {
                     SocketAddrV6::new(ip, port, 0, interface).into()
@@ -271,12 +270,7 @@ fn recv(fd: &OwnedFd, buf: &mut [u8]) -> io::Result<usize> {
     loop {
         // SAFETY: buf is writable for its whole length.
         let n = unsafe {
-            libc::recv(
-                fd.as_raw_fd(),
-                buf.as_mut_ptr().cast(),
-                buf.len(),
-                libc::MSG_TRUNC,
-            )
+            libc::recv(fd.as_raw_fd(), buf.as_mut_ptr().cast(), buf.len(), libc::MSG_TRUNC)
         };
         if n >= 0 {
             // With MSG_TRUNC, n is the datagram's whole length.
@@ -342,10 +336,7 @@ pub fn list() -> io::Result<Vec<Socket>> {
 
 /// The inode of a `/proc/<pid>/fd` link to a socket, `socket:[N]`.
 pub fn socket_inode(link: &[u8]) -> Option<u64> {
-    std::str::from_utf8(link.strip_prefix(b"socket:[")?.strip_suffix(b"]")?)
-        .ok()?
-        .parse()
-        .ok()
+    std::str::from_utf8(link.strip_prefix(b"socket:[")?.strip_suffix(b"]")?).ok()?.parse().ok()
 }
 
 /// None where the `fd` folder is unreadable (another user's process) or the process is gone.
@@ -425,10 +416,8 @@ impl Owners {
         }
         let mut owners = self.owners();
         let listed: HashSet<u64> = sockets.iter().map(|s| s.0).collect();
-        self.given_up
-            .retain(|i, _| listed.contains(i) && !owners.contains_key(i));
-        self.wanted
-            .retain(|i, _| listed.contains(i) && !owners.contains_key(i));
+        self.given_up.retain(|i, _| listed.contains(i) && !owners.contains_key(i));
+        self.wanted.retain(|i, _| listed.contains(i) && !owners.contains_key(i));
         // The rest of this round, then a whole next one.
         let covered = self.reads + (self.round.len() + self.held.len()) as u64;
         for &(i, uid) in sockets {
@@ -451,11 +440,7 @@ impl Owners {
             }
         }
         let hinted = likely.clone();
-        likely.extend(
-            self.likely(&fresh)
-                .into_iter()
-                .filter(|k| !hinted.contains(k)),
-        );
+        likely.extend(self.likely(&fresh).into_iter().filter(|k| !hinted.contains(k)));
         let mut read = 0;
         for k in likely.into_iter().take((self.budget / 4).max(1)) {
             self.read_fds(k, &mut owners);
@@ -467,12 +452,7 @@ impl Owners {
         let last = self.wanted.values().max().copied().unwrap_or(0);
         while !self.wanted.is_empty() && read < self.budget && self.reads < last {
             if self.round.is_empty() {
-                self.round = self
-                    .held
-                    .keys()
-                    .filter(|k| !fresh.contains(k))
-                    .copied()
-                    .collect();
+                self.round = self.held.keys().filter(|k| !fresh.contains(k)).copied().collect();
                 self.round.sort_unstable_by(|a, b| b.cmp(a));
                 if self.round.is_empty() {
                     break;
@@ -487,16 +467,12 @@ impl Owners {
             read += 1;
         }
         let reads = self.reads;
-        let missed: Vec<u64> = (self.wanted.iter())
-            .filter(|(_, end)| **end <= reads)
-            .map(|(i, _)| *i)
-            .collect();
+        let missed: Vec<u64> =
+            (self.wanted.iter()).filter(|(_, end)| **end <= reads).map(|(i, _)| *i).collect();
         for i in missed {
             self.wanted.remove(&i);
-            let wait = self
-                .given_up
-                .get(&i)
-                .map_or(self.retry, |&(_, w)| (w * 2).min(self.retry * 16));
+            let wait =
+                self.given_up.get(&i).map_or(self.retry, |&(_, w)| (w * 2).min(self.retry * 16));
             self.given_up.insert(i, (now + wait, wait));
         }
         owners
@@ -579,9 +555,7 @@ fn accepted(sockets: &[Socket]) -> HashMap<u64, u64> {
 /// A socket several processes hold (pre-fork workers sharing a listener) goes to the lowest
 /// pid, so its owner stays put across readings.
 pub(crate) fn claim(owners: &mut HashMap<u64, Key>, inode: u64, k: Key) {
-    (owners.entry(inode))
-        .and_modify(|o| *o = (*o).min(k))
-        .or_insert(k);
+    (owners.entry(inode)).and_modify(|o| *o = (*o).min(k)).or_insert(k);
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -620,11 +594,7 @@ pub struct Reader {
 
 impl Reader {
     pub fn new(root: &Path, uid: Option<u32>) -> Reader {
-        Reader {
-            owners: Owners::new(root, uid),
-            bytes: HashMap::new(),
-            at: None,
-        }
+        Reader { owners: Owners::new(root, uid), bytes: HashMap::new(), at: None }
     }
 
     /// So the next reading has no rates rather than ones averaged over the time it was off.
@@ -650,9 +620,8 @@ impl Reader {
         if !unnamed.is_empty() {
             owners.extend(more(&unnamed));
         }
-        let secs = (self.at)
-            .map(|t| now.saturating_duration_since(t).as_secs_f64())
-            .filter(|s| *s > 0.0);
+        let secs =
+            (self.at).map(|t| now.saturating_duration_since(t).as_secs_f64()).filter(|s| *s > 0.0);
         let mut bytes = HashMap::new();
         let mut per: HashMap<Key, ProcNet> = (procs.iter())
             .filter(|k| self.owners.readable(**k))
@@ -673,9 +642,8 @@ impl Reader {
                     }
                 });
                 let rates = rates.flatten();
-                let owner = (socket.inode != 0)
-                    .then(|| owners.get(&socket.inode).copied())
-                    .flatten();
+                let owner =
+                    (socket.inode != 0).then(|| owners.get(&socket.inode).copied()).flatten();
                 if let Some(p) = owner.and_then(|k| per.get_mut(&k)) {
                     p.sockets += 1;
                     if let Some((out, inn)) = rates {
@@ -683,12 +651,7 @@ impl Reader {
                         p.tcp_in += inn;
                     }
                 }
-                Conn {
-                    socket,
-                    owner,
-                    sent_rate: rates.map(|r| r.0),
-                    recv_rate: rates.map(|r| r.1),
-                }
+                Conn { socket, owner, sent_rate: rates.map(|r| r.0), recv_rate: rates.map(|r| r.1) }
             })
             .collect();
         self.bytes = bytes;

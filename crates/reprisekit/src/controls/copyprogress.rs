@@ -208,11 +208,7 @@ pub fn ended_note(
         ),
         Kind::Extract => {
             let archive = what(from, 0);
-            let what = if first.is_empty() {
-                archive.as_str()
-            } else {
-                named
-            };
+            let what = if first.is_empty() { archive.as_str() } else { named };
             (
                 tr!("copyprogress-done-extract", items = items),
                 tr!("copyprogress-done-extract-body", what = what, to = to),
@@ -237,14 +233,12 @@ pub fn ended_note(
             tr!("copyprogress-done-rights", items = items),
             tr!("copyprogress-done-rights-body", what = named, from = from),
         ),
-        Kind::Password(lock) => (
-            tr!("copyprogress-done-password", doing = lock.word()),
-            to.to_string(),
-        ),
-        Kind::Empty => (
-            tr!("copyprogress-done-empty"),
-            tr!("copyprogress-done-delete", items = items),
-        ),
+        Kind::Password(lock) => {
+            (tr!("copyprogress-done-password", doing = lock.word()), to.to_string())
+        }
+        Kind::Empty => {
+            (tr!("copyprogress-done-empty"), tr!("copyprogress-done-delete", items = items))
+        }
     })
 }
 
@@ -304,11 +298,7 @@ impl CopyProgress {
 
     /// Done and in all: items for a [`Kind::by_items`] job, else bytes.
     fn measure(&self, s: &Status) -> (u64, u64) {
-        if self.kind.by_items() {
-            (s.items, s.total_items)
-        } else {
-            (s.bytes, s.total_bytes)
-        }
+        if self.kind.by_items() { (s.items, s.total_items) } else { (s.bytes, s.total_bytes) }
     }
 
     /// [`CopyProgress::measure`] a second, once the job has run long enough to tell.
@@ -327,11 +317,7 @@ impl CopyProgress {
             .flatten()
             .filter(|m| m.at_ms <= now_ms)
             .map(|m| {
-                let done = if self.kind.by_items() {
-                    m.items
-                } else {
-                    m.bytes
-                };
+                let done = if self.kind.by_items() { m.items } else { m.bytes };
                 (m.at_ms, done)
             });
         if running && self.copying_since.is_none() {
@@ -350,11 +336,7 @@ impl CopyProgress {
             match self.last {
                 Some((t, b)) if now_ms >= t + RATE_MS => {
                     let inst = done.saturating_sub(b) as f64 * 1000.0 / (now_ms - t) as f64;
-                    self.rate = if self.rate == 0.0 {
-                        inst
-                    } else {
-                        0.8 * self.rate + 0.2 * inst
-                    };
+                    self.rate = if self.rate == 0.0 { inst } else { 0.8 * self.rate + 0.2 * inst };
                     self.last = Some((now_ms, done));
                 }
                 Some(_) => {}
@@ -428,11 +410,7 @@ impl CopyProgress {
         match self.rate() {
             Some(r) if left <= r * LONGEST_S => {
                 let body = remaining_body(left / r);
-                if sentence {
-                    tr!("copyprogress-remaining", body = body.as_str())
-                } else {
-                    body
-                }
+                if sentence { tr!("copyprogress-remaining", body = body.as_str()) } else { body }
             }
             _ => tr!("copyprogress-calculating"),
         }
@@ -544,11 +522,7 @@ impl CopyProgress {
     }
 
     fn buttons_y(&self) -> i32 {
-        if self.graph {
-            self.band_y() + (BAND_H - BUTTON_H) / 2
-        } else {
-            self.band_y()
-        }
+        if self.graph { self.band_y() + (BAND_H - BUTTON_H) / 2 } else { self.band_y() }
     }
 
     fn build_form(&self) -> Form {
@@ -591,8 +565,7 @@ impl CopyProgress {
 
     /// At 100%, on the graph page only.
     fn toggle_rect(&self) -> Option<Rect> {
-        self.graph
-            .then(|| Rect::new(MARGIN, self.buttons_y() + 3, TOGGLE_W, TOGGLE_ICON))
+        self.graph.then(|| Rect::new(MARGIN, self.buttons_y() + 3, TOGGLE_W, TOGGLE_ICON))
     }
 
     pub fn on_toggle(&self, x: i32, y: i32, u: TextUnits) -> bool {
@@ -641,21 +614,15 @@ impl CopyProgress {
         let ink = cs.button_text;
         let r = line(NAME_Y);
         let cut = text.ellipsize(&name, r.width, false, px);
-        text.pinned(cut.lang)
-            .draw(c, r, &cut.text, false, ink, Align::Left, px);
+        text.pinned(cut.lang).draw(c, r, &cut.text, false, ink, Align::Left, px);
         let r = line(FROM_Y);
         let from_to = if self.kind.has_dest() {
-            tr!(
-                "copyprogress-from-to",
-                from = self.from.as_str(),
-                to = self.to.as_str()
-            )
+            tr!("copyprogress-from-to", from = self.from.as_str(), to = self.to.as_str())
         } else {
             tr!("copyprogress-from", from = self.from.as_str())
         };
         let cut = text.ellipsize(&from_to, r.width, false, px);
-        text.pinned(cut.lang)
-            .draw(c, r, &cut.text, false, ink, Align::Left, px);
+        text.pinned(cut.lang).draw(c, r, &cut.text, false, ink, Align::Left, px);
         let bar = u.rect(Rect::new(MARGIN, BAR_Y, W - 2 * MARGIN, BAR_H));
         self.draw_bar(c, p, bar);
         let r = line(LEFT_Y);
@@ -683,16 +650,8 @@ impl CopyProgress {
         let s = p.s;
         let mut full =
             Canvas::with_scale((bar.width * s) as u32, (bar.height * s) as u32, c.scale());
-        draw_progress(
-            &mut full,
-            p,
-            Rect::new(0, 0, bar.width, bar.height),
-            1.0,
-            true,
-        );
-        c.with_clip(clip.scaled(s), |c| {
-            c.blit_canvas(bar.x * s, bar.y * s, &full)
-        });
+        draw_progress(&mut full, p, Rect::new(0, 0, bar.width, bar.height), 1.0, true);
+        c.with_clip(clip.scaled(s), |c| c.blit_canvas(bar.x * s, bar.y * s, &full));
     }
 
     fn draw_page(&self, c: &mut Canvas, text: &TextRenderer, p: &Paint, look: &GraphLook, px: u32) {
@@ -755,12 +714,7 @@ impl CopyProgress {
             for (i, (label, value)) in rows.iter().enumerate() {
                 let y = ROWS_Y + i as i32 * ROW_H;
                 let l = u.rect(Rect::new(GLASS_MARGIN, y, LABEL_W, LINE_H + 2));
-                let v = u.rect(Rect::new(
-                    GLASS_MARGIN + LABEL_W,
-                    y,
-                    w - LABEL_W,
-                    LINE_H + 2,
-                ));
+                let v = u.rect(Rect::new(GLASS_MARGIN + LABEL_W, y, w - LABEL_W, LINE_H + 2));
                 text.draw(c, l, label, false, cs.gray_text, Align::Left, px);
                 let value = text.ellipsize(value, v.width, false, px);
                 text.pinned(value.lang).draw(
@@ -776,21 +730,8 @@ impl CopyProgress {
         } else {
             let bar = u.rect(Rect::new(GLASS_MARGIN, FEWER_BAR_Y, w, BAR_H));
             self.draw_bar(c, p, bar);
-            let r = u.rect(Rect::new(
-                GLASS_MARGIN,
-                FEWER_BAR_Y + BAR_H + 6,
-                w,
-                LINE_H + 2,
-            ));
-            text.draw(
-                c,
-                r,
-                &self.remaining(),
-                false,
-                cs.window_text,
-                Align::Left,
-                px,
-            );
+            let r = u.rect(Rect::new(GLASS_MARGIN, FEWER_BAR_Y + BAR_H + 6, w, LINE_H + 2));
+            text.draw(c, r, &self.remaining(), false, cs.window_text, Align::Left, px);
         }
         if let Some(t) = self.toggle_rect() {
             self.draw_toggle(c, text, p, u.rect(t), px);
@@ -841,11 +782,8 @@ impl CopyProgress {
             String::new()
         };
         let fixed = text.measure(&lead, false, px) + text.measure(&to, false, px);
-        let each = if to.is_empty() {
-            (r.width - fixed).max(0)
-        } else {
-            ((r.width - fixed) / 2).max(0)
-        };
+        let each =
+            if to.is_empty() { (r.width - fixed).max(0) } else { ((r.width - fixed) / 2).max(0) };
         let from = text.ellipsize(&self.from, each, false, px);
         let dest = if to.is_empty() {
             Default::default()
@@ -861,15 +799,7 @@ impl CopyProgress {
         ] {
             let text = text.pinned(lang);
             let w = text.measure(s, false, px);
-            text.draw(
-                c,
-                Rect::new(x, r.y, w + 1, r.height),
-                s,
-                false,
-                ink,
-                Align::Left,
-                px,
-            );
+            text.draw(c, Rect::new(x, r.y, w + 1, r.height), s, false, ink, Align::Left, px);
             x += w;
         }
     }
@@ -887,10 +817,7 @@ impl CopyProgress {
         let s = f64::from(side);
         let chevron: Vec<(f64, f64)> = {
             let (a, b) = if up { (0.62, 0.40) } else { (0.40, 0.62) };
-            [(0.30, a), (0.50, b), (0.70, a)]
-                .iter()
-                .map(|&(x, y)| (x * s * k, y * s * k))
-                .collect()
+            [(0.30, a), (0.50, b), (0.70, a)].iter().map(|&(x, y)| (x * s * k, y * s * k)).collect()
         };
         let art = shape::draw(side, side, d, |x, y| {
             let c0 = s * k / 2.0;
@@ -924,24 +851,14 @@ impl CopyProgress {
         let all = Rect::new(0, 0, w, h);
         let lines = [
             self.status.current.clone(),
-            tr!(
-                "copyprogress-access-from-to",
-                from = self.from.as_str(),
-                to = self.to.as_str()
-            ),
+            tr!("copyprogress-access-from-to", from = self.from.as_str(), to = self.to.as_str()),
             self.remaining(),
         ];
         for (i, l) in lines.iter().enumerate() {
             tree.push(ROOT, ("line", i), access::static_text(all, l, true));
         }
-        let mut bar = access::range(
-            Role::ProgressIndicator,
-            all,
-            self.fraction() * 100.0,
-            0.0,
-            100.0,
-            true,
-        );
+        let mut bar =
+            access::range(Role::ProgressIndicator, all, self.fraction() * 100.0, 0.0, 100.0, true);
         bar.set_label(self.title());
         tree.push(ROOT, "progress", bar);
         if let Some(t) = self.toggle_rect() {
@@ -950,11 +867,7 @@ impl CopyProgress {
             } else {
                 tr!("copyprogress-access-more-details")
             };
-            tree.push(
-                ROOT,
-                "details",
-                access::button(u.rect(t), &label, true, false),
-            );
+            tree.push(ROOT, "details", access::button(u.rect(t), &label, true, false));
         }
         if let Some(f) = self.form.access(tree, ROOT, text, px) {
             tree.set_focus(f);
@@ -963,11 +876,7 @@ impl CopyProgress {
 }
 
 fn pause_label(paused: bool) -> String {
-    if paused {
-        tr!("copyprogress-resume")
-    } else {
-        tr!("copyprogress-pause")
-    }
+    if paused { tr!("copyprogress-resume") } else { tr!("copyprogress-pause") }
 }
 
 fn premul_of(c: Color) -> shape::Px {
@@ -1010,10 +919,7 @@ const SWEEP_MS: u64 = 1400;
 /// "A few seconds", seconds in fives, minutes, then hours and minutes; each unit takes over once
 /// the smaller one rounds up to it.
 pub fn remaining_text(secs: f64) -> String {
-    tr!(
-        "copyprogress-remaining",
-        body = remaining_body(secs).as_str()
-    )
+    tr!("copyprogress-remaining", body = remaining_body(secs).as_str())
 }
 
 /// [`remaining_text`] without its last word.
@@ -1085,16 +991,10 @@ mod tests {
             CopyProgress::new(Kind::Empty, "a", "", SKY).title(),
             "Emptying the Recycle Bin..."
         );
-        assert_eq!(
-            CopyProgress::new(Kind::Restore, "a", "", SKY).title(),
-            "Restoring..."
-        );
+        assert_eq!(CopyProgress::new(Kind::Restore, "a", "", SKY).title(), "Restoring...");
         assert_eq!(
             ended(&cp, 2),
-            Some((
-                "Deleted 2 items".to_string(),
-                "'a.txt' and 1 more from Downloads".to_string()
-            ))
+            Some(("Deleted 2 items".to_string(), "'a.txt' and 1 more from Downloads".to_string()))
         );
     }
 
@@ -1106,17 +1006,8 @@ mod tests {
     fn a_copy_says_once_how_many_items_which_and_where_to() {
         let cp = CopyProgress::new(Kind::Copy, "Documents", "KINGSTON", SKY);
         let note = |n| ended(&cp, n).unwrap();
-        assert_eq!(
-            note(1),
-            ("Copied 1 item".into(), "'a.txt' to KINGSTON".into())
-        );
-        assert_eq!(
-            note(11),
-            (
-                "Copied 11 items".into(),
-                "'a.txt' and 10 more to KINGSTON".into()
-            )
-        );
+        assert_eq!(note(1), ("Copied 1 item".into(), "'a.txt' to KINGSTON".into()));
+        assert_eq!(note(11), ("Copied 11 items".into(), "'a.txt' and 10 more to KINGSTON".into()));
     }
 
     #[test]
@@ -1144,10 +1035,9 @@ mod tests {
         let cp = CopyProgress::new(Kind::Extract, "pack.zip", "Downloads", SKY);
         assert!(!Kind::Extract.by_items());
         assert_eq!(cp.title(), "Extracting...");
-        for (first, body) in [
-            ("b.zip", "'b.zip' and 2 more to Downloads"),
-            ("", "'pack.zip' to Downloads"),
-        ] {
+        for (first, body) in
+            [("b.zip", "'b.zip' and 2 more to Downloads"), ("", "'pack.zip' to Downloads")]
+        {
             assert_eq!(
                 ended_note(cp.kind, first, &cp.from, &cp.to, 3),
                 Some(("Extracted 3 items".to_string(), body.to_string()))
@@ -1185,16 +1075,10 @@ mod tests {
                 "'a.txt' and 20 more in Desktop".to_string()
             ))
         );
-        assert_eq!(
-            ended(&cp, 1).map(|n| n.0).as_deref(),
-            Some("Created 1 shortcut")
-        );
+        assert_eq!(ended(&cp, 1).map(|n| n.0).as_deref(), Some("Created 1 shortcut"));
         assert_eq!(ended(&cp, 0), None);
         assert!(!cp.flight().moving, "the files stay where they are");
-        assert!(
-            Kind::Shortcut.by_items(),
-            "a shortcut is an item of no bytes"
-        );
+        assert!(Kind::Shortcut.by_items(), "a shortcut is an item of no bytes");
         cp.status.phase = Phase::Copying;
         cp.status.current = "a.txt".into();
         assert_eq!(cp.name_line(), "a.txt");
@@ -1206,10 +1090,7 @@ mod tests {
     fn a_job_waiting_for_another_on_its_file_says_so() {
         let mut cp = CopyProgress::new(Kind::Password(Lock::Add), "Documents", "a.zip", SKY);
         cp.status.phase = Phase::Waiting;
-        assert_eq!(
-            cp.name_line(),
-            "Waiting for another change to 'a.zip' to end..."
-        );
+        assert_eq!(cp.name_line(), "Waiting for another change to 'a.zip' to end...");
         assert_eq!(cp.flight().stage, Stage::Preparing);
         assert_eq!(cp.remaining(), "Calculating...");
     }
@@ -1229,18 +1110,11 @@ mod tests {
             },
             0,
         );
-        assert_eq!(
-            cp.fraction(),
-            0.86,
-            "860 of 1000 bytes, the one item unfinished"
-        );
+        assert_eq!(cp.fraction(), 0.86, "860 of 1000 bytes, the one item unfinished");
         assert_eq!(cp.title(), "Compressing...");
         assert_eq!(
             ended(&cp, 1),
-            Some((
-                "Compressed 1 item".to_string(),
-                "Into Reports.zip".to_string()
-            ))
+            Some(("Compressed 1 item".to_string(), "Into Reports.zip".to_string()))
         );
         assert!(!cp.flight().moving, "the items stay where they are");
     }
@@ -1291,10 +1165,7 @@ mod tests {
     fn a_dialog_shown_mid_copy_measures_from_the_jobs_start() {
         let mut cp = CopyProgress::new(Kind::Copy, "Downloads", "KINGSTON", SKY);
         let resumed = Some(Mark::default());
-        let at = |bytes| Status {
-            resumed,
-            ..copying(bytes, 100_000_000)
-        };
+        let at = |bytes| Status { resumed, ..copying(bytes, 100_000_000) };
         cp.update(at(4_000_000), 500);
         assert_eq!(cp.remaining(), "Calculating...", "too soon to tell");
         cp.update(at(8_000_000), 1000);
@@ -1306,15 +1177,8 @@ mod tests {
     #[test]
     fn a_dialog_shown_after_a_held_job_measures_from_where_it_went_on() {
         let mut cp = CopyProgress::new(Kind::Copy, "Downloads", "KINGSTON", SKY);
-        let resumed = Some(Mark {
-            at_ms: 20_000,
-            bytes: 1_000_000,
-            items: 1,
-        });
-        let at = |bytes| Status {
-            resumed,
-            ..copying(bytes, 100_000_000)
-        };
+        let resumed = Some(Mark { at_ms: 20_000, bytes: 1_000_000, items: 1 });
+        let at = |bytes| Status { resumed, ..copying(bytes, 100_000_000) };
         cp.update(at(2_000_000), 20_100);
         cp.update(at(9_000_000), 21_000);
         let rate = cp.rate().expect("a rate a second after the answer");
@@ -1327,10 +1191,7 @@ mod tests {
         cp.update(copying(0, 100), 0);
         cp.update(copying(50, 100), 1000);
         let flown = cp.anim_ms;
-        let paused = Status {
-            paused: true,
-            ..copying(50, 100)
-        };
+        let paused = Status { paused: true, ..copying(50, 100) };
         cp.update(paused.clone(), 1500);
         cp.update(paused, 9000);
         assert_eq!(cp.anim_ms, flown, "the sheets stop where they are");
@@ -1354,35 +1215,17 @@ mod tests {
         assert_eq!(cp.flight().ms, 10 * FRAME_MS, "ten frames flown");
         assert!(cp.wants_ticks());
 
-        let asking = Status {
-            asking: true,
-            ..copying(50, 100)
-        };
+        let asking = Status { asking: true, ..copying(50, 100) };
         hold(&mut cp, &asking, 11 * FRAME_MS, 40 * FRAME_MS);
-        assert_eq!(
-            cp.flight().ms,
-            10 * FRAME_MS,
-            "the sheets stop where they are"
-        );
-        assert!(
-            !cp.update(asking.clone(), 41 * FRAME_MS),
-            "a held frame draws nothing new"
-        );
+        assert_eq!(cp.flight().ms, 10 * FRAME_MS, "the sheets stop where they are");
+        assert!(!cp.update(asking.clone(), 41 * FRAME_MS), "a held frame draws nothing new");
         assert!(!cp.wants_ticks(), "nothing moves until the answer");
 
         cp.update(copying(50, 100), 60_000);
-        assert_eq!(
-            cp.flight().ms,
-            10 * FRAME_MS,
-            "the time on the question is no flight"
-        );
+        assert_eq!(cp.flight().ms, 10 * FRAME_MS, "the time on the question is no flight");
         assert!(cp.wants_ticks());
         assert!(cp.update(copying(50, 100), 60_000 + FRAME_MS));
-        assert_eq!(
-            cp.flight().ms,
-            11 * FRAME_MS,
-            "the next frame after the held one"
-        );
+        assert_eq!(cp.flight().ms, 11 * FRAME_MS, "the next frame after the held one");
     }
 
     /// `cp` takes `status` every frame from `from` up to `to` ms.
@@ -1399,20 +1242,14 @@ mod tests {
         hold(&mut cp, &copying(0, ALL), 0, 0);
         hold(&mut cp, &copying(8_000_000, ALL), 1000, 1000);
         assert_eq!(cp.remaining(), "About 15 seconds remaining");
-        let asking = Status {
-            asking: true,
-            ..copying(8_000_000, ALL)
-        };
+        let asking = Status { asking: true, ..copying(8_000_000, ALL) };
         hold(&mut cp, &asking, 1066, 61_000);
         assert_eq!(
             cp.remaining(),
             "About 15 seconds remaining",
             "a minute on the question is no copying at all"
         );
-        let paused = Status {
-            paused: true,
-            ..asking.clone()
-        };
+        let paused = Status { paused: true, ..asking.clone() };
         hold(&mut cp, &paused, 61_066, 62_000);
         assert_eq!(cp.remaining(), "Paused");
         hold(&mut cp, &asking, 62_066, 92_000);
@@ -1431,10 +1268,7 @@ mod tests {
         let mut cp = CopyProgress::new(Kind::Copy, "a", "b", SKY);
         hold(&mut cp, &copying(0, ALL), 0, 0);
         hold(&mut cp, &copying(8_000_000, ALL), 1000, 1000);
-        let paused = Status {
-            paused: true,
-            ..copying(8_000_000, ALL)
-        };
+        let paused = Status { paused: true, ..copying(8_000_000, ALL) };
         hold(&mut cp, &paused, 1066, 61_000);
         hold(&mut cp, &copying(8_000_000, ALL), 61_066, 61_066);
         hold(&mut cp, &copying(12_000_000, ALL), 61_566, 61_566);
@@ -1449,11 +1283,7 @@ mod tests {
         let mut cp = CopyProgress::new(Kind::Copy, "a", "b", SKY);
         hold(&mut cp, &copying(0, ALL), 0, 0);
         hold(&mut cp, &copying(1_000_000, ALL), 1000, 1000);
-        assert_eq!(
-            cp.remaining(),
-            "About 27 hours and 47 minutes remaining",
-            "1 MB a second"
-        );
+        assert_eq!(cp.remaining(), "About 27 hours and 47 minutes remaining", "1 MB a second");
         hold(&mut cp, &copying(1_000_000, ALL), 1066, 4000);
         assert_eq!(
             cp.remaining(),
@@ -1470,13 +1300,7 @@ mod tests {
     #[test]
     fn finishing_fills_the_bar_and_names_the_drive() {
         let mut cp = CopyProgress::new(Kind::Move, "a", "KINGSTON", SKY);
-        cp.update(
-            Status {
-                phase: Phase::Finishing,
-                ..copying(90, 100)
-            },
-            0,
-        );
+        cp.update(Status { phase: Phase::Finishing, ..copying(90, 100) }, 0);
         assert_eq!(cp.fraction(), 1.0);
         assert_eq!(cp.remaining(), "Finishing: writing to KINGSTON...");
         assert_eq!(cp.title(), "Moving...");
@@ -1501,11 +1325,7 @@ mod tests {
         assert_eq!(cp.press(t.x + 4, t.y + 4, u), Some(Outcome::Resized));
         assert!(cp.details);
         cp.follow(&blue_theme(blue::Variant::Olive).paint());
-        assert_eq!(
-            cp.toggle_details(),
-            Outcome::None,
-            "no details without the graph"
-        );
+        assert_eq!(cp.toggle_details(), Outcome::None, "no details without the graph");
     }
 
     #[test]
@@ -1516,9 +1336,7 @@ mod tests {
         cp.update(copying(10, 100), 0);
         let mut tree = Tree::new(access::node(Role::Window, Rect::new(0, 0, 400, 200)));
         cp.access(&mut tree, &text, &theme.paint(), theme.fonts.size_px);
-        let said = tree
-            .nodes()
-            .find(|(_, n)| n.value() == Some("From Tom & Jerry to KINGSTON"));
+        let said = tree.nodes().find(|(_, n)| n.value() == Some("From Tom & Jerry to KINGSTON"));
         assert!(said.is_some(), "the & is read out");
     }
 
@@ -1527,10 +1345,7 @@ mod tests {
         let mut cp = CopyProgress::new(Kind::Copy, "a", "b", SKY);
         assert_eq!(cp.event(form::Event::Cancel), Outcome::Cancel);
         assert_eq!(cp.event(form::Event::Pressed(CANCEL)), Outcome::Cancel);
-        assert_eq!(
-            cp.form.default_button().map(|i| cp.form.items[i].id),
-            Some(CANCEL)
-        );
+        assert_eq!(cp.form.default_button().map(|i| cp.form.items[i].id), Some(CANCEL));
     }
 
     #[test]
@@ -1558,14 +1373,7 @@ mod tests {
                 for (op, moving, from, to) in ops {
                     for s in [1, 2] {
                         let mut c = Canvas::with_scale(340, STRIP_H as u32, s);
-                        let f = Flight {
-                            ms: 420,
-                            fraction,
-                            moving,
-                            stage,
-                            from,
-                            to,
-                        };
+                        let f = Flight { ms: 420, fraction, moving, stage, from, to };
                         draw_copy_flight(&mut c, &theme.paint(), Rect::new(0, 0, 340, STRIP_H), &f);
                         got.push((format!("{name} {stage_name} {op} @{s}"), fnv(&c)));
                     }
@@ -1595,18 +1403,9 @@ mod tests {
             } else {
                 theme.colors.button_face
             };
-            assert_eq!(
-                c.get(1, h - 2),
-                face.argb(),
-                "{i:?}: the bottom is the face"
-            );
-            let bar_or_graph = (20..w - 20)
-                .filter(|&x| c.get(x, 110) != c.get(x, 2))
-                .count();
-            assert!(
-                bar_or_graph > 40,
-                "{i:?}: something is drawn across the middle"
-            );
+            assert_eq!(c.get(1, h - 2), face.argb(), "{i:?}: the bottom is the face");
+            let bar_or_graph = (20..w - 20).filter(|&x| c.get(x, 110) != c.get(x, 2)).count();
+            assert!(bar_or_graph > 40, "{i:?}: something is drawn across the middle");
         }
     }
 
@@ -1616,27 +1415,9 @@ mod tests {
     fn render_copyprogress() {
         let text = TextRenderer::load(&FontConfig::default());
         for (name, theme) in [
-            (
-                "classic",
-                Theme {
-                    access_keys: true,
-                    ..Theme::default()
-                },
-            ),
-            (
-                "blue",
-                Theme {
-                    access_keys: true,
-                    ..theme_for(Interface::Blue)
-                },
-            ),
-            (
-                "glass",
-                Theme {
-                    access_keys: true,
-                    ..theme_for(Interface::Glass)
-                },
-            ),
+            ("classic", Theme { access_keys: true, ..Theme::default() }),
+            ("blue", Theme { access_keys: true, ..theme_for(Interface::Blue) }),
+            ("glass", Theme { access_keys: true, ..theme_for(Interface::Glass) }),
         ] {
             for s in [1, 2] {
                 let p = theme.paint();

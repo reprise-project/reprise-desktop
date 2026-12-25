@@ -81,13 +81,7 @@ enum LateFile {
 impl Cursors {
     pub fn new(theme_size: (String, u32)) -> Cursors {
         let roots = theme::roots();
-        Cursors::load_at(
-            theme_size,
-            &roots,
-            &HOME_READS,
-            WAIT,
-            reprisexdg::under_home,
-        )
+        Cursors::load_at(theme_size, &roots, &HOME_READS, WAIT, reprisexdg::under_home)
     }
 
     fn load_at(
@@ -156,8 +150,7 @@ impl Cursors {
                     arrow(pixel_size)
                 });
             let at = (!whole).then_some(landed);
-            self.loaded
-                .insert(key.clone(), (to_cursor(&image, self.size), at));
+            self.loaded.insert(key.clone(), (to_cursor(&image, self.size), at));
         }
         &self.loaded[&key].0
     }
@@ -193,11 +186,8 @@ impl Cursors {
 
     /// `path`'s images; a file under home is read on the worker, and is [`Away`] past the wait.
     fn read(&self, path: &Path) -> Result<Option<Vec<Image>>, Away> {
-        let data = if (self.under_home)(path) {
-            self.read_home(path)?
-        } else {
-            std::fs::read(path).ok()
-        };
+        let data =
+            if (self.under_home)(path) { self.read_home(path)? } else { std::fs::read(path).ok() };
         Ok(data.and_then(|d| parse_xcursor(&d)))
     }
 
@@ -237,9 +227,7 @@ fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 }
 
 fn nearest(images: &[Image], size: u32) -> Option<&Image> {
-    images
-        .iter()
-        .min_by_key(|i| (i64::from(i.size) - i64::from(size)).abs())
+    images.iter().min_by_key(|i| (i64::from(i.size) - i64::from(size)).abs())
 }
 
 /// An xcursor file holds little-endian premultiplied ARGB words, in memory DRM `Argb8888`:
@@ -260,16 +248,11 @@ fn to_cursor(image: &Image, base: u32) -> CursorImage {
         Transform::Normal,
         None,
     );
-    CursorImage {
-        buffer,
-        hotspot: (image.xhot as i32 / scale, image.yhot as i32 / scale).into(),
-    }
+    CursorImage { buffer, hotspot: (image.xhot as i32 / scale, image.yhot as i32 / scale).into() }
 }
 
 fn buffer_scale(image_size: u32, base: u32) -> i32 {
-    (f64::from(image_size) / f64::from(base.max(1)))
-        .round()
-        .max(1.0) as i32
+    (f64::from(image_size) / f64::from(base.max(1))).round().max(1.0) as i32
 }
 
 fn arrow(size: u32) -> Image {
@@ -368,10 +351,7 @@ mod tests {
         let wait = Duration::from_millis(20);
         let roots = [home, system];
         let mut cursors = Cursors::load_at(("mine".into(), 1), &roots, &READS, wait, in_home);
-        assert!(
-            READS.stuck(),
-            "the read of home's root waits behind the held job"
-        );
+        assert!(READS.stuck(), "the read of home's root waits behind the held job");
         assert!(!cursors.has("text"), "home's cursor is left out");
         assert!(cursors.has("default"), "the system root's is read");
         cursors.get("text", 1);
@@ -379,10 +359,7 @@ mod tests {
         READS.send(|| ()).recv();
         assert!(cursors.has("text"), "the landed read brings home's cursor");
         assert!(cursors.landing.is_none());
-        assert!(
-            cursors.loaded.is_empty(),
-            "what was drawn without it is loaded again"
-        );
+        assert!(cursors.loaded.is_empty(), "what was drawn without it is loaded again");
     }
 
     #[test]
@@ -400,19 +377,13 @@ mod tests {
         let release = hold(&READS);
         cursors.get("text", 1);
         let key = ("text".to_string(), 1);
-        assert!(
-            cursors.loaded[&key].1.is_some(),
-            "drawn from the system's copy"
-        );
+        assert!(cursors.loaded[&key].1.is_some(), "drawn from the system's copy");
         cursors.get("text", 1);
         drop(release);
         READS.send(|| ()).recv();
         let release = hold(&READS);
         cursors.get("text", 1);
-        assert_eq!(
-            cursors.loaded[&key].1, None,
-            "home's copy, from its late read"
-        );
+        assert_eq!(cursors.loaded[&key].1, None, "home's copy, from its late read");
         assert!(!READS.stuck(), "nothing waited on the held worker");
         drop(release);
     }
@@ -429,10 +400,7 @@ mod tests {
         let stopped = StoppedMount::over(&icons);
         let mut h = Harness::with_host(crate::config::Config::default(), Host::Session);
         h.output("TEST-1", 1024, 768);
-        assert!(
-            h.state.cursors.landing.is_some(),
-            "home's roots are left out"
-        );
+        assert!(h.state.cursors.landing.is_some(), "home's roots are left out");
         h.state.cursors.get("text", 1);
         h.state.cursors = Cursors::new(("Adwaita".into(), 24));
         h.state.cursors.get("text", 1);
@@ -461,17 +429,9 @@ mod tests {
     #[test]
     fn a_cursor_is_scaled_by_the_size_the_theme_had_not_the_size_asked_for() {
         assert_eq!(buffer_scale(48, 24), 2);
-        assert_eq!(
-            buffer_scale(24, 24),
-            1,
-            "no 48 px image: drawn 24 px at scale 2"
-        );
+        assert_eq!(buffer_scale(24, 24), 1, "no 48 px image: drawn 24 px at scale 2");
         assert_eq!(buffer_scale(32, 24), 1);
-        assert_eq!(
-            buffer_scale(96, 24),
-            4,
-            "only a large image: drawn 24 px at scale 1"
-        );
+        assert_eq!(buffer_scale(96, 24), 4, "only a large image: drawn 24 px at scale 1");
         assert_eq!(buffer_scale(16, 24), 1);
         let mut big = image(48);
         (big.xhot, big.yhot) = (10, 20);

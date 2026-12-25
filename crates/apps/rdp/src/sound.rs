@@ -64,10 +64,7 @@ pub struct Factory {
 
 impl Factory {
     pub fn new(config: watch::Receiver<RemoteDesktop>) -> Factory {
-        Factory {
-            config,
-            events: None,
-        }
+        Factory { config, events: None }
     }
 }
 
@@ -100,9 +97,7 @@ struct Backend {
 
 impl std::fmt::Debug for Backend {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Backend")
-            .field("formats", &self.formats)
-            .finish_non_exhaustive()
+        f.debug_struct("Backend").field("formats", &self.formats).finish_non_exhaustive()
     }
 }
 
@@ -112,14 +107,7 @@ impl Backend {
         events: Option<UnboundedSender<ServerEvent>>,
         play: Play,
     ) -> Backend {
-        Backend {
-            formats: offered(),
-            config,
-            events,
-            play,
-            playing: Arc::default(),
-            follow: None,
-        }
+        Backend { formats: offered(), config, events, play, playing: Arc::default(), follow: None }
     }
 
     /// Play `format` now if `sound` is on, and follow `sound` until [`RdpsndServerHandler::stop`].
@@ -170,11 +158,7 @@ fn play(format: &AudioFormat, events: UnboundedSender<ServerEvent>) -> Result<Pl
         });
     })
     .map_err(|e| e.to_string())?;
-    let name = if format.format == WaveFormat::OPUS {
-        "Opus"
-    } else {
-        "PCM"
-    };
+    let name = if format.format == WaveFormat::OPUS { "Opus" } else { "PCM" };
     log::info!("sound: {name} at {rate} Hz");
     Ok(Box::new(sink))
 }
@@ -212,10 +196,7 @@ struct Packets {
 impl Packets {
     fn new(rate: u32) -> Packets {
         let bytes = (rate * PACKET_MS / 1000) as usize * FRAME_BYTES;
-        Packets {
-            bytes,
-            pending: Vec::with_capacity(2 * bytes),
-        }
+        Packets { bytes, pending: Vec::with_capacity(2 * bytes) }
     }
 
     /// Add `samples` and pass on each packet they complete.
@@ -272,9 +253,7 @@ impl Opus {
         let mut options = ::ffmpeg::Dictionary::new();
         options.set("application", "lowdelay");
         options.set("frame_duration", PACKET_MS.to_string());
-        let encoder = ctx
-            .open_as_with(codec, options)
-            .map_err(|e| format!("libopus: {e}"))?;
+        let encoder = ctx.open_as_with(codec, options).map_err(|e| format!("libopus: {e}"))?;
         Ok(Opus { encoder, pts: 0 })
     }
 
@@ -332,16 +311,11 @@ mod tests {
 
     #[tokio::test]
     async fn sound_follows_the_setting_while_connected() {
-        let (config, rx) = watch::channel(RemoteDesktop {
-            sound: false,
-            ..RemoteDesktop::default()
-        });
+        let (config, rx) =
+            watch::channel(RemoteDesktop { sound: false, ..RemoteDesktop::default() });
         let (events, mut sent) = tokio::sync::mpsc::unbounded_channel();
         let mut backend = Backend::new(rx, Some(events), counted);
-        assert!(
-            backend.get_formats().contains(&pcm()),
-            "PCM is offered with sound off"
-        );
+        assert!(backend.get_formats().contains(&pcm()), "PCM is offered with sound off");
         backend.begin(&pcm()).unwrap();
         assert_eq!(STARTED.load(Ordering::SeqCst), 0, "sound off plays nothing");
 
@@ -353,26 +327,15 @@ mod tests {
         settle().await;
         assert_eq!(STOPPED.load(Ordering::SeqCst), 1, "turned off, it stops");
         assert!(
-            matches!(
-                sent.try_recv(),
-                Ok(ServerEvent::Rdpsnd(RdpsndServerMessage::Close))
-            ),
+            matches!(sent.try_recv(), Ok(ServerEvent::Rdpsnd(RdpsndServerMessage::Close))),
             "the client is told to close its stream"
         );
 
         config.send_modify(|c| c.sound = true);
         settle().await;
-        assert_eq!(
-            STARTED.load(Ordering::SeqCst),
-            2,
-            "turned on again, it plays"
-        );
+        assert_eq!(STARTED.load(Ordering::SeqCst), 2, "turned on again, it plays");
         backend.stop();
-        assert_eq!(
-            STOPPED.load(Ordering::SeqCst),
-            2,
-            "the channel going stops it"
-        );
+        assert_eq!(STOPPED.load(Ordering::SeqCst), 2, "the channel going stops it");
     }
 
     #[test]
@@ -389,11 +352,7 @@ mod tests {
         for chunk in [1000, 4096, 4096, 3] {
             packets.push(&vec![1; chunk * FRAME_BYTES], |p| out.push(p.len()));
         }
-        assert_eq!(
-            out,
-            vec![882 * FRAME_BYTES; 10],
-            "882 frames are 20 ms at 44.1 kHz"
-        );
+        assert_eq!(out, vec![882 * FRAME_BYTES; 10], "882 frames are 20 ms at 44.1 kHz");
         assert_eq!(packets.pending.len(), (9195 - 8820) * FRAME_BYTES);
     }
 

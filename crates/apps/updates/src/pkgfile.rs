@@ -92,11 +92,7 @@ pub fn private_copy(path: &Path, parent: &Path) -> io::Result<Copy> {
         .file_name()
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "no file name"))?;
     let dir = fresh_dir(parent)?;
-    let mut copy = Copy {
-        file: dir.join(name),
-        dir,
-        signed: false,
-    };
+    let mut copy = Copy { file: dir.join(name), dir, signed: false };
     copy_regular(path, &copy.file)?;
     let sig = |p: &Path| {
         let mut s = p.as_os_str().to_owned();
@@ -130,16 +126,9 @@ fn copy_regular(from: &Path, to: &Path) -> io::Result<()> {
         .custom_flags(libc::O_NONBLOCK | libc::O_NOCTTY)
         .open(from)?;
     if !src.metadata()?.is_file() {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidInput,
-            "not a regular file",
-        ));
+        return Err(io::Error::new(io::ErrorKind::InvalidInput, "not a regular file"));
     }
-    let mut dst = std::fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .mode(0o600)
-        .open(to)?;
+    let mut dst = std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(to)?;
     io::copy(&mut src, &mut dst)?;
     Ok(())
 }
@@ -284,13 +273,7 @@ pub fn installed_version(kind: Kind, name: &str, arch: &str) -> Option<String> {
         Kind::Deb => {
             let format = "${db:Status-Status}\t${Version}";
             let spec = dpkg_spec(name, arch);
-            let args = [
-                os("-W"),
-                os("--showformat"),
-                os(format),
-                os("--"),
-                os(&spec),
-            ];
+            let args = [os("-W"), os("--showformat"), os(format), os("--"), os(&spec)];
             parse_dpkg_query(&output("dpkg-query", &args).ok()?)
         }
         Kind::FlatpakRef | Kind::FlatpakBundle => None,
@@ -299,11 +282,7 @@ pub fn installed_version(kind: Kind, name: &str, arch: &str) -> Option<String> {
 
 /// `name:arch`, as a plain name also matches other architectures of a Multi-Arch: same package.
 fn dpkg_spec(name: &str, arch: &str) -> String {
-    if arch.is_empty() || arch == "all" {
-        name.to_string()
-    } else {
-        format!("{name}:{arch}")
-    }
+    if arch.is_empty() || arch == "all" { name.to_string() } else { format!("{name}:{arch}") }
 }
 
 /// `pacman -Q NAME`'s `name version` line.
@@ -418,13 +397,7 @@ pub fn read(path: &Path, kind: Kind, stop: &dyn Fn() -> bool) -> Result<Facts, S
     let facts = match kind {
         Kind::Pacman => parse_pacman(&output("pacman", &[os("-Qip"), os("--"), p])?),
         Kind::Deb => {
-            let fields = [
-                "Package",
-                "Architecture",
-                "Version",
-                "Installed-Size",
-                "Maintainer",
-            ];
+            let fields = ["Package", "Architecture", "Version", "Installed-Size", "Maintainer"];
             let mut args = vec![os("--field"), p];
             args.extend(fields.map(os));
             parse_deb(&output("dpkg-deb", &args)?)
@@ -466,22 +439,11 @@ pub fn pacman_targets(path: &Path, stop: &dyn Fn() -> bool) -> Result<Vec<String
     let os = OsStr::new;
     let out = opened(
         "pacman",
-        &[
-            os("-Up"),
-            os("--print-format"),
-            os("%n"),
-            os("--"),
-            path.as_os_str(),
-        ],
+        &[os("-Up"), os("--print-format"), os("%n"), os("--"), path.as_os_str()],
         READ_WAIT,
         stop,
     )?;
-    Ok(out
-        .lines()
-        .map(str::trim)
-        .filter(|l| !l.is_empty())
-        .map(String::from)
-        .collect())
+    Ok(out.lines().map(str::trim).filter(|l| !l.is_empty()).map(String::from).collect())
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -609,13 +571,7 @@ impl PacmanFollow {
         let downloads = if self.downloads { DOWNLOAD_SHARE } else { 0.0 };
         let mut advance = |to: f64| self.done = self.done.max(to.clamp(0.0, 1.0));
         if let Some((k, n, what)) = counted(label) {
-            let installs = [
-                "installing",
-                "upgrading",
-                "reinstalling",
-                "downgrading",
-                "removing",
-            ];
+            let installs = ["installing", "upgrading", "reinstalling", "downgrading", "removing"];
             if let Some(i) = CHECKS.iter().position(|c| what.starts_with(c)) {
                 let share = (i as f64 + here) / CHECKS.len() as f64;
                 advance(downloads + CHECK_SHARE * share);
@@ -653,23 +609,11 @@ fn bar(line: &str) -> Option<(&str, u32)> {
 /// A pseudo-terminal pair (master, slave), close-on-exec and `cols` wide.
 pub(crate) fn open_pty(cols: u16) -> io::Result<(OwnedFd, OwnedFd)> {
     let (mut m, mut s) = (-1, -1);
-    let size = libc::winsize {
-        ws_row: 24,
-        ws_col: cols,
-        ws_xpixel: 0,
-        ws_ypixel: 0,
-    };
+    let size = libc::winsize { ws_row: 24, ws_col: cols, ws_xpixel: 0, ws_ypixel: 0 };
     // SAFETY: openpty writes two descriptors into the two locals; the name and termios pointers
     // may be null and the window size outlives the call.
-    let rc = unsafe {
-        libc::openpty(
-            &mut m,
-            &mut s,
-            std::ptr::null_mut(),
-            std::ptr::null(),
-            &size,
-        )
-    };
+    let rc =
+        unsafe { libc::openpty(&mut m, &mut s, std::ptr::null_mut(), std::ptr::null(), &size) };
     if rc < 0 {
         return Err(io::Error::last_os_error());
     }
@@ -692,9 +636,7 @@ pub fn pacman_install(
     let not_started =
         |e: io::Error| PacmanError::Failed(tr!("pkgfile-pkexec-failed", why = e.to_string()));
     // Wide enough for pacman to leave its names whole.
-    let pty = open_pty(200)
-        .inspect_err(|e| log::warn!("no terminal for pacman: {e}"))
-        .ok();
+    let pty = open_pty(200).inspect_err(|e| log::warn!("no terminal for pacman: {e}")).ok();
     let (mut child, master) = {
         let mut cmd = pkexec::command(Path::new("/usr/bin/pacman")).map_err(not_started)?;
         cmd.args(["-U", "--noconfirm", "--color", "never", "--"])
@@ -737,9 +679,7 @@ pub fn pacman_install(
             follow.feed(&mut pending, step);
         }
     }
-    let status = child
-        .wait()
-        .map_err(|e| PacmanError::Failed(e.to_string()))?;
+    let status = child.wait().map_err(|e| PacmanError::Failed(e.to_string()))?;
     let stderr = err.and_then(|t| t.join().ok()).unwrap_or_default();
     pacman_ended(status.code(), &stderr)
 }
@@ -773,16 +713,8 @@ mod tests {
         let failed = |why: &str| Err(PacmanError::Failed(why.into()));
         for (code, stderr, want) in [
             (0, "warning: x is up to date\n".into(), Ok(())),
-            (
-                126,
-                format!("{user}Request dismissed\n"),
-                Err(PacmanError::Dismissed),
-            ),
-            (
-                127,
-                format!("{user}Not authorized{trailer}"),
-                failed(&kit_tr!("polkit-not-allowed")),
-            ),
+            (126, format!("{user}Request dismissed\n"), Err(PacmanError::Dismissed)),
+            (127, format!("{user}Not authorized{trailer}"), failed(&kit_tr!("polkit-not-allowed"))),
             (127, format!("{shell}{trailer}"), failed(shell)),
             (1, "error: no space left\n".into(), failed("no space left")),
         ] {
@@ -792,10 +724,7 @@ mod tests {
 
     #[test]
     fn the_installed_version_is_read_only_off_an_installed_package() {
-        assert_eq!(
-            parse_pacman_q("foot 1.28.0-2\n", "foot").as_deref(),
-            Some("1.28.0-2")
-        );
+        assert_eq!(parse_pacman_q("foot 1.28.0-2\n", "foot").as_deref(), Some("1.28.0-2"));
         assert_eq!(parse_pacman_q("foot-git 1.29\n", "foot"), None);
         assert_eq!(
             parse_dpkg_query("installed\t0.1.0.r5205.734902efd").as_deref(),
@@ -851,9 +780,7 @@ mod tests {
         std::fs::write(from.join("foot-1.28.0-2-x86_64.pkg.tar.zst.sig"), "sig").unwrap();
         let signed = private_copy(&pkg, &to).unwrap();
         assert!(signed.signed);
-        let sig = signed
-            .file
-            .with_file_name("foot-1.28.0-2-x86_64.pkg.tar.zst.sig");
+        let sig = signed.file.with_file_name("foot-1.28.0-2-x86_64.pkg.tar.zst.sig");
         assert_eq!(std::fs::read_to_string(sig).unwrap(), "sig");
         drop(signed);
 
@@ -863,11 +790,7 @@ mod tests {
         assert_eq!(unsafe { libc::mkfifo(c.as_ptr(), 0o600) }, 0);
         let refused = private_copy(&fifo, &to).unwrap_err();
         assert_eq!(refused.kind(), io::ErrorKind::InvalidInput);
-        assert_eq!(
-            std::fs::read_dir(&to).unwrap().count(),
-            0,
-            "no folder left behind"
-        );
+        assert_eq!(std::fs::read_dir(&to).unwrap().count(), 0, "no folder left behind");
         let _ = std::fs::remove_dir_all(&from);
         let _ = std::fs::remove_dir_all(&to);
     }
@@ -917,11 +840,7 @@ mod tests {
         );
         assert_eq!(
             steps(&seen),
-            [
-                "Installing htop",
-                "Checking package integrity",
-                "Arming ConditionNeedsUpdate"
-            ]
+            ["Installing htop", "Checking package integrity", "Arming ConditionNeedsUpdate"]
         );
     }
 
@@ -931,17 +850,10 @@ mod tests {
         let shown = steps(&seen);
         assert_eq!(
             shown[..3],
-            [
-                "Loading packages",
-                "Resolving dependencies",
-                "Looking for conflicting packages"
-            ]
+            ["Loading packages", "Resolving dependencies", "Looking for conflicting packages"]
         );
         assert!(shown.contains(&"Checking package integrity"), "{shown:?}");
-        assert!(
-            !shown.iter().any(|s| s.starts_with("Downloading")),
-            "{shown:?}"
-        );
+        assert!(!shown.iter().any(|s| s.starts_with("Downloading")), "{shown:?}");
         assert!(rises(&seen), "the bar never goes back: {seen:?}");
         assert_eq!(at(&seen, "Checking keys in keyring"), 0.0);
         let installing = at(&seen, "Installing reprise-g5-sample");
@@ -958,28 +870,18 @@ mod tests {
 
     #[test]
     fn a_package_with_a_download_fills_the_first_share_downloading() {
-        let seen = followed(include_bytes!(
-            "../tests/fixtures/pacman-download-candy.txt"
-        ));
+        let seen = followed(include_bytes!("../tests/fixtures/pacman-download-candy.txt"));
         let shown = steps(&seen);
         assert!(rises(&seen), "{seen:?}");
         assert!((at(&seen, "Downloading sl-5.05-6-x86_64") - 0.4 * 0.89).abs() < 1e-9);
-        assert!(
-            (at(&seen, "Checking keys in keyring") - 0.4).abs() < 1e-9,
-            "{seen:?}"
-        );
+        assert!((at(&seen, "Checking keys in keyring") - 0.4).abs() < 1e-9, "{seen:?}");
         assert!(at(&seen, "Installing sl") >= 0.6, "{seen:?}");
         assert!(
             (at(&seen, "Installing reprise-g5-sample") - 0.8).abs() < 1e-9,
             "the second of two installs starts half way through the last share: {seen:?}"
         );
         assert_eq!(seen.last().map(|l| l.0), Some(1.0));
-        assert!(
-            shown
-                .iter()
-                .all(|s| !s.contains('\u{1b}') && !s.contains('[')),
-            "{shown:?}"
-        );
+        assert!(shown.iter().all(|s| !s.contains('\u{1b}') && !s.contains('[')), "{shown:?}");
     }
 
     #[test]
@@ -994,10 +896,7 @@ mod tests {
 
     #[test]
     fn escapes_are_dropped() {
-        assert_eq!(
-            plain("\x1b[1F a \x1b[1;33mC\x1b[m]\x1b]3008;x=1\x1b\\ 9%\0"),
-            " a C] 9%"
-        );
+        assert_eq!(plain("\x1b[1F a \x1b[1;33mC\x1b[m]\x1b]3008;x=1\x1b\\ 9%\0"), " a C] 9%");
     }
 
     #[test]
@@ -1007,36 +906,20 @@ mod tests {
         let script = format!("echo $$ >{}; exec sleep 60", pid.display());
         let args = ["-c", &script].map(OsStr::new);
         let unread = Err(tr!("pkgfile-unreadable"));
-        assert_eq!(
-            opened("sh", &args, Duration::from_secs(1), &|| false),
-            unread
-        );
+        assert_eq!(opened("sh", &args, Duration::from_secs(1), &|| false), unread);
         let sleeps = std::fs::read_to_string(&pid).unwrap();
         std::fs::remove_file(&pid).unwrap();
-        let there = || {
-            Path::new("/proc")
-                .join(sleeps.trim())
-                .join("exe")
-                .read_link()
-        };
+        let there = || Path::new("/proc").join(sleeps.trim()).join("exe").read_link();
         let started = std::time::Instant::now();
         while there().is_ok() {
             assert!(started.elapsed() < Duration::from_secs(60), "it runs on");
             std::thread::sleep(Duration::from_millis(10));
         }
         let forever = Duration::from_secs(600);
-        assert_eq!(
-            opened("sh", &args, forever, &|| true),
-            unread,
-            "told to stop"
-        );
+        assert_eq!(opened("sh", &args, forever, &|| true), unread, "told to stop");
         let latin = ["-c", "printf 'Name : a\\377\\n'"].map(OsStr::new);
         let odd = opened("sh", &latin, forever, &|| false);
-        assert_eq!(
-            odd,
-            Ok("Name : a\u{fffd}\n".into()),
-            "an odd byte loses no text"
-        );
+        assert_eq!(odd, Ok("Name : a\u{fffd}\n".into()), "an odd byte loses no text");
     }
 
     #[test]
@@ -1126,10 +1009,7 @@ mod tests {
             installed("x", "2", &[], &["x"]),
             installed("foot", "1", &[], &[]),
         ];
-        assert_eq!(
-            conflicting(&new, system, &numeric),
-            ["bash", "less", "old", "vim"]
-        );
+        assert_eq!(conflicting(&new, system, &numeric), ["bash", "less", "old", "vim"]);
     }
 
     #[test]
@@ -1145,10 +1025,7 @@ mod tests {
         let some = |l: &str| Some(l.to_string());
         let required = || some("PackageRequired\nPackageTrustedOnly\n");
         assert_eq!(local_level(some(""), required), required());
-        assert_eq!(
-            local_level(some("\n"), || some("PackageNever\n")),
-            some("PackageNever\n")
-        );
+        assert_eq!(local_level(some("\n"), || some("PackageNever\n")), some("PackageNever\n"));
         let optional = some("PackageOptional\n");
         assert_eq!(local_level(optional.clone(), required), optional);
         assert_eq!(local_level(None, required), None, "pacman-conf failed");

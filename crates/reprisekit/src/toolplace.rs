@@ -62,10 +62,7 @@ mod tests {
     fn room_everywhere_needs_a_side_with_room_wherever_the_owner_sits() {
         let area = (1000, 800);
         assert!(room_everywhere((500, 300), (200, 100), area), "beside");
-        assert!(
-            room_everywhere((900, 500), (200, 100), area),
-            "above or below"
-        );
+        assert!(room_everywhere((900, 500), (200, 100), area), "above or below");
         assert!(
             !room_everywhere((700, 700), (200, 100), area),
             "a centred owner has 150 px on each side and 50 above and below"

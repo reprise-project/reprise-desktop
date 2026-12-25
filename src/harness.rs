@@ -156,10 +156,7 @@ fn drop_onto_b(bound: bool, takes: bool) -> (Harness, TestClient, TestClient, To
     let centre = |h: &Harness, id| {
         let w = h.state.win(id).expect("the window");
         let c = w.geom.client;
-        (
-            f64::from(w.x + c.x + c.width / 2),
-            f64::from(w.y + c.y + c.height / 2),
-        )
+        (f64::from(w.x + c.x + c.width / 2), f64::from(w.y + c.y + c.height / 2))
     };
     let (sx, sy) = centre(&h, source.id);
     h.pointer_to(sx, sy);
@@ -241,10 +238,7 @@ pub fn in_child(name: &str) -> bool {
 pub fn in_child_with_mounts(name: &str) -> bool {
     const UNSHARE: [&str; 4] = ["unshare", "--user", "--map-root-user", "--mount"];
     if std::env::var_os(CHILD).is_none() {
-        let probe = std::process::Command::new(UNSHARE[0])
-            .args(&UNSHARE[1..])
-            .arg("true")
-            .status();
+        let probe = std::process::Command::new(UNSHARE[0]).args(&UNSHARE[1..]).arg("true").status();
         if !probe.is_ok_and(|s| s.success()) {
             skipped(name, "no user and mount namespace here", REQUIRE_MOUNTS);
             return false;
@@ -318,9 +312,7 @@ impl StoppedMount {
     fn try_over(dir: &std::path::Path) -> Option<StoppedMount> {
         use std::os::fd::AsRawFd;
         use std::os::unix::ffi::OsStrExt;
-        let device = (std::fs::OpenOptions::new().read(true).write(true))
-            .open("/dev/fuse")
-            .ok()?;
+        let device = (std::fs::OpenOptions::new().read(true).write(true)).open("/dev/fuse").ok()?;
         let target = std::ffi::CString::new(dir.as_os_str().as_bytes()).ok()?;
         let fd = device.as_raw_fd();
         let options = format!("fd={fd},rootmode=40000,user_id=0,group_id=0\0");
@@ -334,10 +326,7 @@ impl StoppedMount {
                 options.as_ptr().cast(),
             )
         };
-        (mounted == 0).then(|| StoppedMount {
-            dir: target,
-            device: Some(device),
-        })
+        (mounted == 0).then(|| StoppedMount { dir: target, device: Some(device) })
     }
 }
 
@@ -420,10 +409,7 @@ impl Drop for Harness {
     fn drop(&mut self) {
         let refused = crate::spawn::refused_user_manager();
         if !std::thread::panicking() {
-            assert!(
-                refused.is_empty(),
-                "a test ran user manager commands: {refused:?}"
-            );
+            assert!(refused.is_empty(), "a test ran user manager commands: {refused:?}");
         }
     }
 }
@@ -477,11 +463,7 @@ impl Harness {
         state.saved_layouts.path = own.join("displays.toml");
         state.saved_layouts.first = own.join("login-displays.toml");
         state.recent = crate::recentdocs::RecentDocs::reading(own.join("recently-used.xbel"));
-        Harness {
-            event_loop,
-            state,
-            _clock: clock::Held::new(),
-        }
+        Harness { event_loop, state, _clock: clock::Held::new() }
     }
 
     /// `[keyboard] layout = "us,de"` with one focused window, switched to de; the window's
@@ -502,18 +484,12 @@ impl Harness {
     /// The seat's layout group, the tray's, and the one `c` last heard.
     pub fn layout_heard(&mut self, c: &mut TestClient) -> (u32, u32, u32) {
         self.roundtrip(c);
-        (
-            self.state.active_layout(),
-            self.state.key_input.layouts.current,
-            c.side.group,
-        )
+        (self.state.active_layout(), self.state.key_input.layouts.current, c.side.group)
     }
 
     /// One turn of the loop: what is ready runs, then the turn's end (`State::turn_end`).
     pub fn dispatch(&mut self) {
-        self.event_loop
-            .dispatch(Some(Duration::ZERO), &mut self.state)
-            .expect("dispatch");
+        self.event_loop.dispatch(Some(Duration::ZERO), &mut self.state).expect("dispatch");
         self.state.turn_end();
     }
 
@@ -523,9 +499,7 @@ impl Harness {
         self.state.handle.insert_idle(queue);
         self.dispatch();
         let started = std::time::Instant::now();
-        self.event_loop
-            .dispatch(Some(Duration::from_secs(3)), &mut self.state)
-            .expect("dispatch");
+        self.event_loop.dispatch(Some(Duration::from_secs(3)), &mut self.state).expect("dispatch");
         started.elapsed()
     }
 
@@ -546,10 +520,7 @@ impl Harness {
     /// Steps every running shell animation past its end, as a mapped window's task button fading
     /// in: the frames it asks on the machine's clock no longer mix with the asks a test counts.
     pub fn settle_animations(&mut self) {
-        crate::animclock::step(
-            &mut self.state,
-            std::time::Instant::now() + Duration::from_secs(1),
-        );
+        crate::animclock::step(&mut self.state, std::time::Instant::now() + Duration::from_secs(1));
     }
 
     /// Turns of the loop for `ms` on the machine's clock: the time another thread or a child
@@ -635,10 +606,7 @@ impl Harness {
                 serial_number: serial.into(),
             },
         );
-        let mode = Mode {
-            size: (w, h).into(),
-            refresh: 60_000,
-        };
+        let mode = Mode { size: (w, h).into(), refresh: 60_000 };
         output.set_preferred(mode);
         output.change_current_state(
             Some(mode),
@@ -663,22 +631,14 @@ impl Harness {
 
     /// Move the computer's pointer to (`x`, `y`) and run the hover work its settle timer would.
     pub fn pointer_to(&mut self, x: f64, y: f64) {
-        self.from(InputSource::Physical, |s| {
-            s.pointer_to(Point::from((x, y)), InputTime::now())
-        });
+        self.from(InputSource::Physical, |s| s.pointer_to(Point::from((x, y)), InputTime::now()));
         self.state.settle_pointer();
         self.dispatch();
     }
 
     pub fn button(&mut self, button: u32, pressed: bool) {
-        let s = if pressed {
-            ButtonState::Pressed
-        } else {
-            ButtonState::Released
-        };
-        self.from(InputSource::Physical, |st| {
-            st.handle_button(button, s, InputTime::now())
-        });
+        let s = if pressed { ButtonState::Pressed } else { ButtonState::Released };
+        self.from(InputSource::Physical, |st| st.handle_button(button, s, InputTime::now()));
         self.dispatch();
     }
 
@@ -707,9 +667,7 @@ impl Harness {
     pub fn remote_click(&mut self, x: f64, y: f64) {
         self.remote_pointer_to(x, y);
         for s in [ButtonState::Pressed, ButtonState::Released] {
-            self.from(InputSource::Remote, |st| {
-                st.handle_button(LEFT, s, InputTime::now())
-            });
+            self.from(InputSource::Remote, |st| st.handle_button(LEFT, s, InputTime::now()));
         }
     }
 
@@ -765,9 +723,7 @@ impl Harness {
 
     /// A client in a Flatpak sandbox.
     pub fn connect_sandboxed(&mut self) -> TestClient {
-        self.connect_with(None, |d| {
-            d.sandbox.process = crate::sandbox::Process::Flatpak
-        })
+        self.connect_with(None, |d| d.sandbox.process = crate::sandbox::Process::Flatpak)
     }
 
     /// A client the global filter takes for the installed reprise-portal.
@@ -831,20 +787,12 @@ impl Harness {
         let (server, client) = UnixStream::pair().expect("socket pair");
         let mut data = ClientState::of_stream(&server, context);
         edit(&mut data);
-        let server = self
-            .state
-            .dh
-            .insert_client(server, Arc::new(data))
-            .expect("client");
+        let server = self.state.dh.insert_client(server, Arc::new(data)).expect("client");
         let conn = Connection::from_socket(client).expect("connection");
         let queue = conn.new_event_queue();
         let qh = queue.handle();
         conn.display().get_registry(&qh, ());
-        let mut c = TestClient {
-            queue,
-            side: ClientSide::default(),
-            server,
-        };
+        let mut c = TestClient { queue, side: ClientSide::default(), server };
         self.roundtrip(&mut c);
         c.bind_globals();
         self.roundtrip(&mut c);
@@ -894,9 +842,7 @@ impl Harness {
             if let Some(guard) = c.queue.prepare_read() {
                 let _ = guard.read();
             }
-            c.queue
-                .dispatch_pending(&mut c.side)
-                .expect("client dispatch");
+            c.queue.dispatch_pending(&mut c.side).expect("client dispatch");
         }
     }
 
@@ -1011,13 +957,7 @@ impl Harness {
         setup(self, c, Toplevel { id, shell });
         c.side.shells[shell].size = (w, h);
         let surface = c.side.shells[shell].surface.clone();
-        attach(
-            c.side.shm.as_ref().expect("wl_shm"),
-            &c.qh(),
-            &surface,
-            w,
-            h,
-        );
+        attach(c.side.shm.as_ref().expect("wl_shm"), &c.qh(), &surface, w, h);
         self.roundtrip(c);
         assert!(
             self.state.win(id).is_some_and(|w| w.mapped),
@@ -1031,13 +971,7 @@ impl Harness {
     pub fn resize_self(&mut self, c: &mut TestClient, t: Toplevel, w: i32, h: i32) {
         c.side.shells[t.shell].size = (w, h);
         let surface = c.side.shells[t.shell].surface.clone();
-        attach(
-            c.side.shm.as_ref().expect("wl_shm"),
-            &c.qh(),
-            &surface,
-            w,
-            h,
-        );
+        attach(c.side.shm.as_ref().expect("wl_shm"), &c.qh(), &surface, w, h);
         self.roundtrip(c);
     }
 
@@ -1070,13 +1004,9 @@ impl Harness {
     /// transparency does.
     pub fn draw_opaque(&mut self, c: &mut TestClient, t: Toplevel, argb: u32) {
         let qh = c.qh();
-        let region = (c.side.compositor.as_ref())
-            .expect("wl_compositor")
-            .create_region(&qh, ());
+        let region = (c.side.compositor.as_ref()).expect("wl_compositor").create_region(&qh, ());
         region.add(0, 0, 1 << 16, 1 << 16);
-        c.side.shells[t.shell]
-            .surface
-            .set_opaque_region(Some(&region));
+        c.side.shells[t.shell].surface.set_opaque_region(Some(&region));
         region.destroy();
         self.draw_self(c, t, argb);
     }
@@ -1120,9 +1050,7 @@ impl Harness {
     ) -> Popup {
         let qh = c.qh();
         let wm = c.side.wm_base.clone().expect("xdg_wm_base");
-        let surface = (c.side.compositor.as_ref())
-            .expect("wl_compositor")
-            .create_surface(&qh, ());
+        let surface = (c.side.compositor.as_ref()).expect("wl_compositor").create_surface(&qh, ());
         let xdg = wm.get_xdg_surface(&surface, &qh, ());
         let positioner = wm.create_positioner(&qh, ());
         positioner.set_size(w, h);
@@ -1137,18 +1065,13 @@ impl Harness {
         self.roundtrip(c);
         attach(c.side.shm.as_ref().expect("wl_shm"), &qh, &surface, w, h);
         self.roundtrip(c);
-        Popup {
-            surface,
-            xdg,
-            popup,
-        }
+        Popup { surface, xdg, popup }
     }
 
     /// A `wl_surface` from `c` with no role, as `c` sees it.
     pub fn bare_client_surface(&mut self, c: &mut TestClient) -> WlSurface {
-        let surface = (c.side.compositor.as_ref())
-            .expect("wl_compositor")
-            .create_surface(&c.qh(), ());
+        let surface =
+            (c.side.compositor.as_ref()).expect("wl_compositor").create_surface(&c.qh(), ());
         self.roundtrip(c);
         surface
     }
@@ -1159,9 +1082,8 @@ impl Harness {
         c: &mut TestClient,
     ) -> smithay::reexports::wayland_server::protocol::wl_surface::WlSurface {
         use wc::Proxy;
-        let surface = (c.side.compositor.as_ref())
-            .expect("wl_compositor")
-            .create_surface(&c.qh(), ());
+        let surface =
+            (c.side.compositor.as_ref()).expect("wl_compositor").create_surface(&c.qh(), ());
         self.roundtrip(c);
         c.server
             .object_from_protocol_id(&self.state.dh, surface.id().protocol_id())
@@ -1178,13 +1100,7 @@ impl Harness {
     ) -> smithay::reexports::wayland_server::protocol::wl_surface::WlSurface {
         use wc::Proxy;
         let surface = self.bare_client_surface(c);
-        attach(
-            c.side.shm.as_ref().expect("wl_shm"),
-            &c.qh(),
-            &surface,
-            w,
-            h,
-        );
+        attach(c.side.shm.as_ref().expect("wl_shm"), &c.qh(), &surface, w, h);
         self.roundtrip(c);
         c.server
             .object_from_protocol_id(&self.state.dh, surface.id().protocol_id())
@@ -1239,9 +1155,8 @@ impl Harness {
         let constraints: ZwpPointerConstraintsV1 = c.bind("zwp_pointer_constraints_v1", 1);
         let qh = c.qh();
         let region = rect.map(|(x, y, w, h)| {
-            let region = (c.side.compositor.as_ref())
-                .expect("wl_compositor")
-                .create_region(&qh, ());
+            let region =
+                (c.side.compositor.as_ref()).expect("wl_compositor").create_region(&qh, ());
             region.add(x, y, w, h);
             region
         });
@@ -1274,11 +1189,7 @@ impl Harness {
         let constraints: ZwpPointerConstraintsV1 = c.bind("zwp_pointer_constraints_v1", 1);
         let surface = c.side.shells[t.shell].surface.clone();
         let pointer = c.side.pointer.clone().expect("wl_pointer");
-        let lifetime = if oneshot {
-            Lifetime::Oneshot
-        } else {
-            Lifetime::Persistent
-        };
+        let lifetime = if oneshot { Lifetime::Oneshot } else { Lifetime::Persistent };
         let lock = constraints.lock_pointer(&surface, &pointer, None, lifetime, &c.qh(), ());
         lock.set_cursor_position_hint(x, y);
         surface.commit();
@@ -1327,19 +1238,15 @@ impl Harness {
         layer: zwlr_layer_shell_v1::Layer,
     ) -> (WlSurface, ZwlrLayerSurfaceV1) {
         let qh = c.qh();
-        let surface = (c.side.compositor.as_ref())
-            .expect("wl_compositor")
-            .create_surface(&qh, ());
-        let layer = (c.side.layer_shell.as_ref())
-            .expect("zwlr_layer_shell_v1")
-            .get_layer_surface(
-                &surface,
-                output,
-                layer,
-                "test.flyout".into(),
-                &qh,
-                surface.clone(),
-            );
+        let surface = (c.side.compositor.as_ref()).expect("wl_compositor").create_surface(&qh, ());
+        let layer = (c.side.layer_shell.as_ref()).expect("zwlr_layer_shell_v1").get_layer_surface(
+            &surface,
+            output,
+            layer,
+            "test.flyout".into(),
+            &qh,
+            surface.clone(),
+        );
         use zwlr_layer_surface_v1::{Anchor, KeyboardInteractivity};
         layer.set_anchor(Anchor::Top | Anchor::Bottom | Anchor::Left | Anchor::Right);
         layer.set_exclusive_zone(-1);
@@ -1395,19 +1302,15 @@ impl Harness {
     pub fn map_reserving_panel(&mut self, c: &mut TestClient, zone: i32) -> WlSurface {
         use zwlr_layer_surface_v1::Anchor;
         let qh = c.qh();
-        let surface = (c.side.compositor.as_ref())
-            .expect("wl_compositor")
-            .create_surface(&qh, ());
-        let layer = (c.side.layer_shell.as_ref())
-            .expect("zwlr_layer_shell_v1")
-            .get_layer_surface(
-                &surface,
-                None,
-                zwlr_layer_shell_v1::Layer::Bottom,
-                "test.panel".into(),
-                &qh,
-                surface.clone(),
-            );
+        let surface = (c.side.compositor.as_ref()).expect("wl_compositor").create_surface(&qh, ());
+        let layer = (c.side.layer_shell.as_ref()).expect("zwlr_layer_shell_v1").get_layer_surface(
+            &surface,
+            None,
+            zwlr_layer_shell_v1::Layer::Bottom,
+            "test.panel".into(),
+            &qh,
+            surface.clone(),
+        );
         layer.set_anchor(Anchor::Top | Anchor::Left | Anchor::Right);
         layer.set_size(0, zone as u32);
         layer.set_exclusive_zone(zone);
@@ -1430,16 +1333,14 @@ impl Harness {
         let qh = c.qh();
         let compositor = c.side.compositor.clone().expect("wl_compositor");
         let panel = compositor.create_surface(&qh, ());
-        let layer = (c.side.layer_shell.as_ref())
-            .expect("zwlr_layer_shell_v1")
-            .get_layer_surface(
-                &panel,
-                None,
-                zwlr_layer_shell_v1::Layer::Top,
-                "test.panel".into(),
-                &qh,
-                panel.clone(),
-            );
+        let layer = (c.side.layer_shell.as_ref()).expect("zwlr_layer_shell_v1").get_layer_surface(
+            &panel,
+            None,
+            zwlr_layer_shell_v1::Layer::Top,
+            "test.panel".into(),
+            &qh,
+            panel.clone(),
+        );
         layer.set_anchor(Anchor::Top | Anchor::Left);
         layer.set_size(200, 30);
         panel.commit();
@@ -1461,9 +1362,7 @@ impl Harness {
     ) -> Popup {
         let qh = c.qh();
         let wm = c.side.wm_base.clone().expect("xdg_wm_base");
-        let surface = (c.side.compositor.as_ref())
-            .expect("wl_compositor")
-            .create_surface(&qh, ());
+        let surface = (c.side.compositor.as_ref()).expect("wl_compositor").create_surface(&qh, ());
         let xdg = wm.get_xdg_surface(&surface, &qh, ());
         let positioner = wm.create_positioner(&qh, ());
         positioner.set_size(w, h);
@@ -1479,19 +1378,14 @@ impl Harness {
         self.roundtrip(c);
         attach(c.side.shm.as_ref().expect("wl_shm"), &qh, &surface, w, h);
         self.roundtrip(c);
-        Popup {
-            surface,
-            xdg,
-            popup,
-        }
+        Popup { surface, xdg, popup }
     }
 
     /// `c` takes the session lock without a lock surface yet.
     pub fn take_lock(&mut self, c: &mut TestClient) -> ExtSessionLockV1 {
         let qh = c.qh();
-        let lock = (c.side.lock_manager.as_ref())
-            .expect("ext_session_lock_manager_v1")
-            .lock(&qh, ());
+        let lock =
+            (c.side.lock_manager.as_ref()).expect("ext_session_lock_manager_v1").lock(&qh, ());
         self.roundtrip(c);
         lock
     }
@@ -1500,12 +1394,9 @@ impl Harness {
     /// configured and mapped with its first buffer.
     pub fn map_lock_surface(&mut self, c: &mut TestClient) -> (ExtSessionLockV1, WlSurface) {
         let qh = c.qh();
-        let lock = (c.side.lock_manager.as_ref())
-            .expect("ext_session_lock_manager_v1")
-            .lock(&qh, ());
-        let surface = (c.side.compositor.as_ref())
-            .expect("wl_compositor")
-            .create_surface(&qh, ());
+        let lock =
+            (c.side.lock_manager.as_ref()).expect("ext_session_lock_manager_v1").lock(&qh, ());
+        let surface = (c.side.compositor.as_ref()).expect("wl_compositor").create_surface(&qh, ());
         let output = c.side.outputs.first().expect("a wl_output");
         lock.get_lock_surface(&surface, output, &qh, surface.clone());
         self.roundtrip(c);
@@ -1523,12 +1414,7 @@ impl Harness {
     /// and binds the pointer too.
     pub fn ei_remote_session(&mut self) -> EiPeer {
         use crate::inputproto::{DEVICE_KEYBOARD, DEVICE_POINTER};
-        self.ei_keyboard_as(
-            crate::eis::Kind::Sender,
-            true,
-            DEVICE_KEYBOARD | DEVICE_POINTER,
-            "",
-        )
+        self.ei_keyboard_as(crate::eis::Kind::Sender, true, DEVICE_KEYBOARD | DEVICE_POINTER, "")
     }
 
     /// [`Harness::ei_keyboard`] with `present`, the `devices` mask it binds and the `app` the
@@ -1598,12 +1484,7 @@ impl Harness {
             if bound.is_some_and(|c| c.devices().is_some())
                 && let Some(events) = events
             {
-                return EiPeer {
-                    id,
-                    context,
-                    events,
-                    heard,
-                };
+                return EiPeer { id, context, events, heard };
             }
         }
         panic!("the ei client never got its keyboard");
@@ -1619,8 +1500,7 @@ impl Harness {
             };
             peer.events.handle_event(ev).expect("ei event");
         }
-        peer.heard
-            .extend(std::iter::from_fn(|| peer.events.next_event()));
+        peer.heard.extend(std::iter::from_fn(|| peer.events.next_event()));
     }
 
     /// Close `peer`'s socket and turn the loop until the compositor has let it go.
@@ -1690,20 +1570,15 @@ impl TestClient {
     pub fn popup_on(&self, parent: &xdg_surface::XdgSurface) -> Popup {
         let qh = self.qh();
         let wm = self.side.wm_base.as_ref().expect("xdg_wm_base");
-        let surface = (self.side.compositor.as_ref())
-            .expect("wl_compositor")
-            .create_surface(&qh, ());
+        let surface =
+            (self.side.compositor.as_ref()).expect("wl_compositor").create_surface(&qh, ());
         let xdg = wm.get_xdg_surface(&surface, &qh, ());
         let positioner = wm.create_positioner(&qh, ());
         positioner.set_size(1, 1);
         positioner.set_anchor_rect(0, 0, 1, 1);
         let popup = xdg.get_popup(Some(parent), &positioner, &qh, ());
         positioner.destroy();
-        Popup {
-            surface,
-            xdg,
-            popup,
-        }
+        Popup { surface, xdg, popup }
     }
 
     /// Closes the connection as a client that exits does; the compositor reads the hang-up on
@@ -1724,9 +1599,7 @@ impl TestClient {
             .find(|(_, i, _)| i == interface)
             .map(|(n, _, _)| *n)
             .unwrap_or_else(|| panic!("{interface} is offered"));
-        (self.side.registry.as_ref())
-            .expect("wl_registry")
-            .bind(name, version, &self.qh(), ())
+        (self.side.registry.as_ref()).expect("wl_registry").bind(name, version, &self.qh(), ())
     }
 
     /// Ask for the presentation feedback of `surface`'s next commit; the cell holds its outcome
@@ -1777,9 +1650,7 @@ impl TestClient {
             .find(|(_, i, _)| i == "reprise_tool_window_v1")
             .map(|(n, _, _)| *n)
             .expect("reprise_tool_window_v1 is advertised");
-        (self.side.registry.as_ref())
-            .expect("wl_registry")
-            .bind(name, 1, &self.qh(), ())
+        (self.side.registry.as_ref()).expect("wl_registry").bind(name, 1, &self.qh(), ())
     }
 
     /// Bind `reprise_on_top_v1`; its `changed` events land in [`ClientSide::on_top`].
@@ -1788,9 +1659,7 @@ impl TestClient {
             .find(|(_, i, _)| i == "reprise_on_top_v1")
             .map(|(n, _, _)| *n)
             .expect("reprise_on_top_v1 is advertised");
-        (self.side.registry.as_ref())
-            .expect("wl_registry")
-            .bind(name, 1, &self.qh(), ())
+        (self.side.registry.as_ref()).expect("wl_registry").bind(name, 1, &self.qh(), ())
     }
 
     pub fn bind_tabs(&self) -> tabs_client::reprise_tabs_v1::RepriseTabsV1 {
@@ -1798,9 +1667,7 @@ impl TestClient {
             .find(|(_, i, _)| i == "reprise_tabs_v1")
             .map(|(n, _, _)| *n)
             .expect("reprise_tabs_v1 is advertised");
-        (self.side.registry.as_ref())
-            .expect("wl_registry")
-            .bind(name, 1, &self.qh(), ())
+        (self.side.registry.as_ref()).expect("wl_registry").bind(name, 1, &self.qh(), ())
     }
 
     pub fn bind_reopen(&self) -> reopen_client::reprise_reopen_v1::RepriseReopenV1 {
@@ -1808,9 +1675,7 @@ impl TestClient {
             .find(|(_, i, _)| i == "reprise_reopen_v1")
             .map(|(n, _, _)| *n)
             .expect("reprise_reopen_v1 is advertised");
-        (self.side.registry.as_ref())
-            .expect("wl_registry")
-            .bind(name, 1, &self.qh(), ())
+        (self.side.registry.as_ref()).expect("wl_registry").bind(name, 1, &self.qh(), ())
     }
 
     /// Bind `reprise_input_v1` v5 and watch the sandboxed apps with a window, as the portal
@@ -1820,9 +1685,8 @@ impl TestClient {
             .find(|(_, i, _)| i == "reprise_input_v1")
             .map(|(n, _, _)| *n)
             .expect("reprise_input_v1 is shown to the portal");
-        let input: input_client::reprise_input_v1::RepriseInputV1 = (self.side.registry.as_ref())
-            .expect("wl_registry")
-            .bind(name, 5, &self.qh(), ());
+        let input: input_client::reprise_input_v1::RepriseInputV1 =
+            (self.side.registry.as_ref()).expect("wl_registry").bind(name, 5, &self.qh(), ());
         input.watch_sandboxed(&self.qh(), ())
     }
 
@@ -1891,12 +1755,10 @@ impl TestClient {
         ask: impl FnOnce(&xdg_toplevel::XdgToplevel),
     ) -> usize {
         let qh = self.qh();
-        let surface = (self.side.compositor.as_ref())
-            .expect("wl_compositor")
-            .create_surface(&qh, ());
-        let xdg = (self.side.wm_base.as_ref())
-            .expect("xdg_wm_base")
-            .get_xdg_surface(&surface, &qh, ());
+        let surface =
+            (self.side.compositor.as_ref()).expect("wl_compositor").create_surface(&qh, ());
+        let xdg =
+            (self.side.wm_base.as_ref()).expect("xdg_wm_base").get_xdg_surface(&surface, &qh, ());
         let i = self.side.shells.len();
         let toplevel = xdg.get_toplevel(&qh, i);
         toplevel.set_app_id(app_id.into());
@@ -2165,11 +2027,7 @@ impl TestClient {
     /// it heard.
     pub fn im_commit_string(&mut self, i: usize, text: &str) {
         let im = &self.side.ims[i];
-        let done = im
-            .events
-            .iter()
-            .filter(|e| matches!(e, ImHeard::Done))
-            .count();
+        let done = im.events.iter().filter(|e| matches!(e, ImHeard::Done)).count();
         im.obj.commit_string(text.into());
         im.obj.commit(done as u32);
     }
@@ -2177,11 +2035,7 @@ impl TestClient {
     /// Input method `i` composes `text` in the focused text input, its caret at the end.
     pub fn im_preedit_string(&mut self, i: usize, text: &str) {
         let im = &self.side.ims[i];
-        let done = im
-            .events
-            .iter()
-            .filter(|e| matches!(e, ImHeard::Done))
-            .count();
+        let done = im.events.iter().filter(|e| matches!(e, ImHeard::Done)).count();
         let end = text.len() as i32;
         im.obj.set_preedit_string(text.into(), end, end);
         im.obj.commit(done as u32);
@@ -2201,13 +2055,10 @@ impl TestClient {
     /// Input method `i`'s candidate popup, a `w`x`h` surface with its first buffer.
     pub fn input_popup(&mut self, i: usize, w: i32, h: i32) -> WlSurface {
         let qh = self.qh();
-        let surface = (self.side.compositor.as_ref())
-            .expect("wl_compositor")
-            .create_surface(&qh, ());
+        let surface =
+            (self.side.compositor.as_ref()).expect("wl_compositor").create_surface(&qh, ());
         let _: ZwpInputPopupSurfaceV2 =
-            self.side.ims[i]
-                .obj
-                .get_input_popup_surface(&surface, &qh, ());
+            self.side.ims[i].obj.get_input_popup_surface(&surface, &qh, ());
         attach(self.side.shm.as_ref().expect("wl_shm"), &qh, &surface, w, h);
         surface
     }
@@ -2586,9 +2437,7 @@ impl ClientSide {
         std::fs::File::from(fd.try_clone().expect("keymap fd"))
             .read_exact_at(&mut text, 0)
             .expect("keymap read");
-        String::from_utf8_lossy(&text)
-            .trim_end_matches('\0')
-            .to_string()
+        String::from_utf8_lossy(&text).trim_end_matches('\0').to_string()
     }
 }
 
@@ -2602,12 +2451,7 @@ impl wc::Dispatch<wl_registry::WlRegistry, ()> for ClientSide {
         _: &QueueHandle<Self>,
     ) {
         st.registry = Some(registry.clone());
-        if let wl_registry::Event::Global {
-            name,
-            interface,
-            version,
-        } = ev
-        {
+        if let wl_registry::Event::Global { name, interface, version } = ev {
             st.globals.push((name, interface, version));
         }
     }
@@ -2657,10 +2501,7 @@ impl wc::Dispatch<xdg_surface::XdgSurface, ()> for ClientSide {
                 let v = if asked > 0 { asked } else { now };
                 if most > 0 { v.min(most) } else { v }
             };
-            asked = (
-                side(asked.0, s.size.0, s.bounds.0),
-                side(asked.1, s.size.1, s.bounds.1),
-            );
+            asked = (side(asked.0, s.size.0, s.bounds.0), side(asked.1, s.size.1, s.bounds.1));
         }
         let (w, h) = (asked.0.max(s.floor.0), asked.1.max(s.floor.1));
         if w > 0 && h > 0 && (w, h) != s.size {
@@ -2683,22 +2524,14 @@ impl wc::Dispatch<xdg_toplevel::XdgToplevel, usize> for ClientSide {
         _: &QueueHandle<Self>,
     ) {
         match ev {
-            xdg_toplevel::Event::Configure {
-                width,
-                height,
-                states,
-            } => {
+            xdg_toplevel::Event::Configure { width, height, states } => {
                 st.shells[i].pending = (width, height);
                 st.shells[i].asks.push((width, height));
                 let has = |s: xdg_toplevel::State| {
                     (states.as_chunks::<4>().0.iter()).any(|&b| u32::from_ne_bytes(b) == s as u32)
                 };
-                st.shells[i]
-                    .suspended
-                    .push(has(xdg_toplevel::State::Suspended));
-                st.shells[i]
-                    .activated
-                    .push(has(xdg_toplevel::State::Activated));
+                st.shells[i].suspended.push(has(xdg_toplevel::State::Suspended));
+                st.shells[i].activated.push(has(xdg_toplevel::State::Activated));
             }
             xdg_toplevel::Event::ConfigureBounds { width, height } => {
                 st.shells[i].bounds = (width, height);
@@ -2729,11 +2562,7 @@ impl wc::Dispatch<ZwlrLayerSurfaceV1, WlSurface> for ClientSide {
         qh: &QueueHandle<Self>,
     ) {
         match ev {
-            zwlr_layer_surface_v1::Event::Configure {
-                serial,
-                width,
-                height,
-            } => {
+            zwlr_layer_surface_v1::Event::Configure { serial, width, height } => {
                 layer.ack_configure(serial);
                 let shm = st.shm.as_ref().expect("wl_shm");
                 attach(shm, qh, surface, width as i32, height as i32);
@@ -2753,12 +2582,7 @@ impl wc::Dispatch<ExtSessionLockSurfaceV1, WlSurface> for ClientSide {
         _: &Connection,
         qh: &QueueHandle<Self>,
     ) {
-        if let ext_session_lock_surface_v1::Event::Configure {
-            serial,
-            width,
-            height,
-        } = ev
-        {
+        if let ext_session_lock_surface_v1::Event::Configure { serial, width, height } = ev {
             lock_surface.ack_configure(serial);
             let shm = st.shm.as_ref().expect("wl_shm");
             attach(shm, qh, surface, width as i32, height as i32);
@@ -2781,11 +2605,7 @@ impl wc::Dispatch<wl_keyboard::WlKeyboard, ()> for ClientSide {
                 st.keys.push((key, down));
                 st.key_log.push(KeyHeard::Key(key, down));
             }
-            wl_keyboard::Event::Enter {
-                serial,
-                surface,
-                keys,
-            } => {
+            wl_keyboard::Event::Enter { serial, surface, keys } => {
                 st.enter_keys = keys;
                 st.enter_serial = serial;
                 st.enters += 1;
@@ -2798,11 +2618,7 @@ impl wc::Dispatch<wl_keyboard::WlKeyboard, ()> for ClientSide {
                 st.keyboard_focus.take_if(|f| *f == surface);
             }
             wl_keyboard::Event::Keymap { fd, size, .. } => st.keymap = Some((fd, size)),
-            wl_keyboard::Event::Modifiers {
-                mods_depressed,
-                group,
-                ..
-            } => {
+            wl_keyboard::Event::Modifiers { mods_depressed, group, .. } => {
                 st.group = group;
                 st.key_log.push(KeyHeard::Mods(mods_depressed));
             }
@@ -2821,9 +2637,7 @@ impl wc::Dispatch<wl_touch::WlTouch, ()> for ClientSide {
         _: &QueueHandle<Self>,
     ) {
         let heard = match ev {
-            wl_touch::Event::Down {
-                serial, id, x, y, ..
-            } => {
+            wl_touch::Event::Down { serial, id, x, y, .. } => {
                 st.touch_down_serial = serial;
                 TouchHeard::Down(id, (x, y))
             }
@@ -2847,33 +2661,18 @@ impl wc::Dispatch<wl_pointer::WlPointer, ()> for ClientSide {
         _: &QueueHandle<Self>,
     ) {
         match ev {
-            wl_pointer::Event::Motion {
-                surface_x,
-                surface_y,
-                ..
-            } => {
+            wl_pointer::Event::Motion { surface_x, surface_y, .. } => {
                 st.motions += 1;
                 st.pointer_at = (surface_x, surface_y);
             }
-            wl_pointer::Event::Enter {
-                serial,
-                surface_x,
-                surface_y,
-                ..
-            } => {
+            wl_pointer::Event::Enter { serial, surface_x, surface_y, .. } => {
                 st.pointer_enters += 1;
                 st.pointer_enter_serial = serial;
                 st.pointer_at = (surface_x, surface_y);
             }
             _ => {}
         }
-        if let wl_pointer::Event::Button {
-            button,
-            state,
-            serial,
-            ..
-        } = ev
-        {
+        if let wl_pointer::Event::Button { button, state, serial, .. } = ev {
             let down = state == wc::WEnum::Value(wl_pointer::ButtonState::Pressed);
             st.buttons.push((button, down));
             st.button_serial = serial;
@@ -2919,11 +2718,7 @@ impl wc::Dispatch<ZwpInputMethodKeyboardGrabV2, usize> for ClientSide {
                 let down = state == wc::WEnum::Value(wl_keyboard::KeyState::Pressed);
                 st.ims[i].grab_keys.push((key, down));
             }
-            im_grab::Event::Modifiers {
-                mods_depressed,
-                group,
-                ..
-            } => {
+            im_grab::Event::Modifiers { mods_depressed, group, .. } => {
                 st.ims[i].grab_mods.push(mods_depressed);
                 st.ims[i].grab_group = group;
             }
@@ -2944,20 +2739,14 @@ impl wc::Dispatch<wl_data_device::WlDataDevice, ()> for ClientSide {
         match ev {
             wl_data_device::Event::DataOffer { id } => st.offers.push((id, Vec::new())),
             wl_data_device::Event::Selection { id } => st.selection = id,
-            wl_data_device::Event::Enter {
-                serial,
-                id: Some(offer),
-                ..
-            } if st.takes_drags => {
+            wl_data_device::Event::Enter { serial, id: Some(offer), .. } if st.takes_drags => {
                 offer.accept(serial, Some("text/plain".into()));
                 let copy = wl_data_device_manager::DndAction::Copy;
                 offer.set_actions(copy, copy);
             }
-            wl_data_device::Event::Enter {
-                serial,
-                id: Some(offer),
-                ..
-            } if st.declines_drags => offer.accept(serial, None),
+            wl_data_device::Event::Enter { serial, id: Some(offer), .. } if st.declines_drags => {
+                offer.accept(serial, None)
+            }
             wl_data_device::Event::Drop => st.drops += 1,
             _ => {}
         }
@@ -2984,13 +2773,7 @@ impl wc::Dispatch<ZwlrForeignToplevelManagerV1, ()> for ClientSide {
     ]);
 }
 
-#[allow(
-    dead_code,
-    non_camel_case_types,
-    non_upper_case_globals,
-    unused_imports,
-    clippy::all
-)]
+#[allow(dead_code, non_camel_case_types, non_upper_case_globals, unused_imports, clippy::all)]
 pub mod input_client {
     pub mod __interfaces {
         use wayland_client::backend as wayland_backend;
@@ -3059,14 +2842,9 @@ impl wc::Dispatch<tool_window_client::reprise_tool_window_v1::RepriseToolWindowV
         _: &QueueHandle<Self>,
     ) {
         let tool_window_client::reprise_tool_window_v1::Event::Frame {
-            x,
-            y,
-            width,
-            height,
-            ..
+            x, y, width, height, ..
         } = ev;
-        st.tool_frames
-            .push(reprisekit::raster::Rect::new(x, y, width, height));
+        st.tool_frames.push(reprisekit::raster::Rect::new(x, y, width, height));
     }
 }
 
@@ -3181,8 +2959,7 @@ impl wc::Dispatch<ExtBackgroundEffectManagerV1, ()> for ClientSide {
     ) {
         if let ext_background_effect_manager_v1::Event::Capabilities { flags } = ev {
             let blur = ext_background_effect_manager_v1::Capability::Blur;
-            st.blur_offers
-                .push(flags.into_result().is_ok_and(|f| f.contains(blur)));
+            st.blur_offers.push(flags.into_result().is_ok_and(|f| f.contains(blur)));
         }
     }
 }
@@ -3338,15 +3115,13 @@ impl wc::Dispatch<wp_presentation_feedback::WpPresentationFeedback, Feedback> fo
         _: &QueueHandle<Self>,
     ) {
         let outcome = match ev {
-            wp_presentation_feedback::Event::Presented { refresh, .. } => Presented::Shown {
-                refresh_ns: refresh,
-            },
+            wp_presentation_feedback::Event::Presented { refresh, .. } => {
+                Presented::Shown { refresh_ns: refresh }
+            }
             wp_presentation_feedback::Event::Discarded => Presented::Discarded,
             _ => return,
         };
-        *heard
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(outcome);
+        *heard.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(outcome);
     }
 }
 impl wc::Dispatch<wl_data_offer::WlDataOffer, ()> for ClientSide {
@@ -3374,36 +3149,25 @@ pub struct Answers {
 
 impl Answers {
     fn same(bytes: &[u8]) -> Answers {
-        Answers {
-            rest: Arc::from(bytes),
-            by_type: Arc::new([]),
-        }
+        Answers { rest: Arc::from(bytes), by_type: Arc::new([]) }
     }
 
     fn each(offers: &[(&str, &[u8])]) -> Answers {
         Answers {
             rest: Arc::new([]),
-            by_type: (offers.iter())
-                .map(|(m, b)| (m.to_string(), Arc::from(*b)))
-                .collect(),
+            by_type: (offers.iter()).map(|(m, b)| (m.to_string(), Arc::from(*b))).collect(),
         }
     }
 
     fn send(&self, mime: &str, fd: std::os::fd::OwnedFd) {
         use std::io::Write;
         use std::os::fd::AsRawFd;
-        let bytes = (self.by_type.iter())
-            .find(|(m, _)| m == mime)
-            .map_or(&self.rest, |(_, b)| b);
+        let bytes = (self.by_type.iter()).find(|(m, _)| m == mime).map_or(&self.rest, |(_, b)| b);
         // The reader is this thread's compositor: an answer the pipe cannot hold would block.
         if bytes.len() > 1 << 16 {
             // SAFETY: fcntl only reads the descriptor and the size.
             let set = unsafe {
-                libc::fcntl(
-                    fd.as_raw_fd(),
-                    libc::F_SETPIPE_SZ,
-                    bytes.len() as libc::c_int,
-                )
+                libc::fcntl(fd.as_raw_fd(), libc::F_SETPIPE_SZ, bytes.len() as libc::c_int)
             };
             assert!(
                 set >= 0,
@@ -3625,8 +3389,5 @@ fn a_headless_state_maps_a_clients_toplevel_on_its_output() {
 }
 
 fn flatpak_context(app_id: &str) -> crate::sandbox::Sandbox {
-    crate::sandbox::Sandbox {
-        engine: Some("org.flatpak".into()),
-        app_id: Some(app_id.into()),
-    }
+    crate::sandbox::Sandbox { engine: Some("org.flatpak".into()), app_id: Some(app_id.into()) }
 }

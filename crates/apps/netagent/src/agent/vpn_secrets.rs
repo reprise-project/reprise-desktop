@@ -28,10 +28,8 @@ impl Agent {
             return Err(Error::InvalidConnection("the profile has no uuid".into()));
         }
         let id = settings.text("connection", "id").to_owned();
-        let (profile, network) = (
-            super::profile_id(&settings).to_owned(),
-            super::network_name(&settings),
-        );
+        let (profile, network) =
+            (super::profile_id(&settings).to_owned(), super::network_name(&settings));
         let service = settings.text(SETTING, "service-type").to_owned();
         let bound = keyring::binding(&settings, self.owns(&settings));
         let none = HashMap::new();
@@ -40,20 +38,15 @@ impl Agent {
         let window = answered::vpn_window(&settings);
         let start = Instant::now();
         let end = start + DEADLINE;
-        let watch = self
-            .owner
-            .watch(hdr, Some(key.clone()))
-            .ok_or_else(withdrawn)?;
+        let watch = self.owner.watch(hdr, Some(key.clone())).ok_or_else(withdrawn)?;
         let slots: Vec<Slot> = kept.iter().map(|k| Slot::new(SETTING, k)).collect();
         // Unlike other settings, every answer is noted and every request that may interact
         // counts repeats: an autoconnect's re-ask would otherwise replay a refused password until
         // the connect times out. Each refusable slot is read, so a repeat counts once.
         let interactive = model::interactive(flags).is_ok();
         let sent = settings.map(SETTING, "secrets").unwrap_or(&none);
-        let given: Vec<String> = (sent.iter())
-            .filter(|(_, v)| !v.is_empty())
-            .map(|(k, _)| k.clone())
-            .collect();
+        let given: Vec<String> =
+            (sent.iter()).filter(|(_, v)| !v.is_empty()).map(|(k, _)| k.clone()).collect();
         let refused = vpn::refused(&kept, &given, hints, flags, |k| {
             (self.answered).repeated(&uuid, &Slot::new(SETTING, k), start)
         });
@@ -115,9 +108,7 @@ impl Agent {
                 return Err(withdrawn());
             }
             // A secret the hints name beyond the kept ones (a challenge) needs the dialog.
-            let more = vpn::named(hints)
-                .iter()
-                .any(|n| !kept.iter().any(|k| k == n));
+            let more = vpn::named(hints).iter().any(|n| !kept.iter().any(|k| k == n));
             if stored.0.len() == kept.len() && !vpn::never_saved(data) && !renew && !more {
                 log::info!("{uuid} {SETTING}: from the keyring");
                 note(&[]);
@@ -162,8 +153,7 @@ impl Agent {
         let expected = lock(&self.expected).request(&uuid, Instant::now());
         if !expected && self.expected_elsewhere(&uuid).await {
             // NetworkManager replaced any older request for the key with this one.
-            self.owner
-                .post(hdr, &self.poster, Some(&watch), Msg::Cancel(key))?;
+            self.owner.post(hdr, &self.poster, Some(&watch), Msg::Cancel(key))?;
             return Err(Refusal::ExpectedElsewhere.into());
         }
         let facts = lock(&self.expected).facts;
@@ -179,10 +169,8 @@ impl Agent {
             data.iter().map(|(k, v)| (k.as_str(), v.as_str())),
             known.0.iter().map(|(k, v)| (k.as_str(), v.as_str())),
         );
-        let handed: Vec<String> = (known.0.iter())
-            .filter(|(_, v)| !v.is_empty())
-            .map(|(k, _)| k.clone())
-            .collect();
+        let handed: Vec<String> =
+            (known.0.iter()).filter(|(_, v)| !v.is_empty()).map(|(k, _)| k.clone()).collect();
         drop(known);
         let request = dialog::Request {
             uuid: &uuid,
@@ -212,17 +200,8 @@ impl Agent {
                     "the plugin's window gives nothing new for a refused secret".into(),
                 ));
             }
-            note(
-                &(secrets.0.iter())
-                    .map(|(k, _)| k.clone())
-                    .collect::<Vec<_>>(),
-            );
-            let ids = (
-                uuid.as_str(),
-                profile.as_str(),
-                service.as_str(),
-                key.path.as_str(),
-            );
+            note(&(secrets.0.iter()).map(|(k, _)| k.clone()).collect::<Vec<_>>());
+            let ids = (uuid.as_str(), profile.as_str(), service.as_str(), key.path.as_str());
             let asked = need::Asked::Vpn(vpn::Asked::default());
             (self.store_kept(hdr, &watch, (ids, &bound), &kept, &secrets, asked)).await;
             return Ok(secrets);
@@ -297,27 +276,16 @@ impl Agent {
             remember: remember::Row::default(),
         };
         let path = ask.key.path.clone();
-        self.owner
-            .post(hdr, &self.poster, Some(&watch), Msg::Get { ask, done })?;
+        self.owner.post(hdr, &self.poster, Some(&watch), Msg::Get { ask, done })?;
         let (values, _) = self
-            .typed(
-                id,
-                wait,
-                end,
-                (&network, crate::wifi::icon_name(false), remember::PASSWORD),
-            )
+            .typed(id, wait, end, (&network, crate::wifi::icon_name(false), remember::PASSWORD))
             .await?;
         if values.len() != keys.len() {
             return Err(Error::Failed("the box answered another set of keys".into()));
         }
         note(&keys);
         let typed = VpnSecrets(keys.into_iter().zip(values).collect());
-        let ids = (
-            uuid.as_str(),
-            profile.as_str(),
-            service.as_str(),
-            path.as_str(),
-        );
+        let ids = (uuid.as_str(), profile.as_str(), service.as_str(), path.as_str());
         (self.store_kept(hdr, &watch, (ids, &bound), &kept, &typed, asked)).await;
         for (k, v) in typed.0 {
             reply.set(&k, v);
@@ -346,9 +314,7 @@ impl Agent {
             bound,
             service,
             path,
-            slots: (typed.0.iter())
-                .map(|(k, _)| Slot::new(SETTING, k))
-                .collect(),
+            slots: (typed.0.iter()).map(|(k, _)| Slot::new(SETTING, k)).collect(),
             asked,
             flags: (typed.0.iter())
                 .map(|(k, _)| match kept.contains(k) {

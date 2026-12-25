@@ -112,13 +112,7 @@ impl Bar {
         let (marked, items) = (items.into_iter())
             .map(|(label, item)| {
                 let shown = split_mnemonic(&label).0;
-                (
-                    label,
-                    Item {
-                        label: shown,
-                        ..item
-                    },
-                )
+                (label, Item { label: shown, ..item })
             })
             .unzip();
         self.marked = marked;
@@ -130,10 +124,7 @@ impl Bar {
     }
 
     pub fn draw(&self, c: &mut Canvas, text: &TextRenderer, forms: &Theme, l: &Layout) {
-        let p = Paint {
-            s: 1,
-            ..forms.paint()
-        };
+        let p = Paint { s: 1, ..forms.paint() };
         commandbar::draw(c, text, &p, &self.bar, l, forms.fonts.size_px);
     }
 
@@ -184,13 +175,7 @@ impl Bar {
 
     /// None for a part with no menu or a greyed command.
     fn open(&mut self, h: Hit, l: &Layout) -> Option<Out> {
-        let live = |i: usize| {
-            self.bar
-                .left
-                .get(i)
-                .filter(|c| c.enabled)
-                .map(|c| c.command)
-        };
+        let live = |i: usize| self.bar.left.get(i).filter(|c| c.enabled).map(|c| c.command);
         let out = match h {
             Hit::More => Out::More(l.more?),
             Hit::Item(i) if self.opens_menu(h) => Out::Menu(live(i)?, l.items.get(i)?.main),
@@ -206,12 +191,7 @@ impl Bar {
         match *ev {
             PointerInput::Motion { x, y } => self.light(at(x, y)),
             PointerInput::Leave => self.light(None),
-            PointerInput::Press {
-                x,
-                y,
-                button: BTN_LEFT,
-                ..
-            } => match at(x, y) {
+            PointerInput::Press { x, y, button: BTN_LEFT, .. } => match at(x, y) {
                 Some(h) if self.opens_menu(h) => self.open(h, l).unwrap_or(Out::None),
                 Some(h @ Hit::Item(_)) => {
                     self.bar.pressed = Some(h);
@@ -219,22 +199,19 @@ impl Bar {
                 }
                 _ => Out::None,
             },
-            PointerInput::Release {
-                x,
-                y,
-                button: BTN_LEFT,
-                ..
-            } => match (self.bar.pressed, at(x, y)) {
-                (Some(held), _) if self.opens_menu(held) => Out::None,
-                (Some(held), over) => {
-                    self.bar.pressed = None;
-                    match (held, over) {
-                        (Hit::Item(i), Some(Hit::Item(j))) if i == j => self.run(i),
-                        _ => Out::Redraw,
+            PointerInput::Release { x, y, button: BTN_LEFT, .. } => {
+                match (self.bar.pressed, at(x, y)) {
+                    (Some(held), _) if self.opens_menu(held) => Out::None,
+                    (Some(held), over) => {
+                        self.bar.pressed = None;
+                        match (held, over) {
+                            (Hit::Item(i), Some(Hit::Item(j))) if i == j => self.run(i),
+                            _ => Out::Redraw,
+                        }
                     }
+                    (None, _) => Out::None,
                 }
-                (None, _) => Out::None,
-            },
+            }
             _ => Out::None,
         }
     }

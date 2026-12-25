@@ -25,10 +25,7 @@ pub struct Sample {
 
 impl Sample {
     pub fn new(family: &str) -> Sample {
-        Sample {
-            family: family.to_string(),
-            text: load(family),
-        }
+        Sample { family: family.to_string(), text: load(family) }
     }
 
     pub fn text(&self) -> &TextRenderer {
@@ -106,11 +103,7 @@ mod tests {
     }
 
     fn pick(family: &str) -> Pick {
-        Pick {
-            family: family.into(),
-            style: Style::Regular,
-            size: 10,
-        }
+        Pick { family: family.into(), style: Style::Regular, size: 10 }
     }
 
     #[test]
@@ -133,9 +126,6 @@ mod tests {
         let ev = form::Event::Changed(fontdlg::FAMILY_LIST);
         assert_eq!(outcome(&mut f, &mut sample, ev), Outcome::Redraw);
         assert_eq!(sample.family, "DejaVu Sans");
-        assert_eq!(
-            outcome(&mut f, &mut sample, form::Event::Cancel),
-            Outcome::Cancel
-        );
+        assert_eq!(outcome(&mut f, &mut sample, form::Event::Cancel), Outcome::Cancel);
     }
 }

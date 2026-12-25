@@ -11,12 +11,7 @@ pub struct Remembered {
 
 impl Default for Remembered {
     fn default() -> Remembered {
-        Remembered {
-            mode: Mode::List,
-            sort: Field::Name,
-            ascending: true,
-            hidden: false,
-        }
+        Remembered { mode: Mode::List, sort: Field::Name, ascending: true, hidden: false }
     }
 }
 

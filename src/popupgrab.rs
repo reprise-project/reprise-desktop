@@ -47,9 +47,7 @@ impl PopupPointer {
 }
 
 pub fn holding(pointer: &PointerHandle<State>) -> Option<PopupGrab<State>> {
-    pointer
-        .with_grab(|_, g| g.downcast_ref::<PopupPointer>().map(|p| p.popup.clone()))
-        .flatten()
+    pointer.with_grab(|_, g| g.downcast_ref::<PopupPointer>().map(|p| p.popup.clone())).flatten()
 }
 
 /// The popups a grab keeps open.
@@ -105,11 +103,7 @@ impl<G: Popups> Held<G> {
 
 /// Through the pointer's grab or a running drag's.
 pub fn open(state: &State) -> bool {
-    state
-        .seat
-        .get_pointer()
-        .is_some_and(|p| holding(&p).is_some())
-        || state.dnd.holds_popup()
+    state.seat.get_pointer().is_some_and(|p| holding(&p).is_some()) || state.dnd.holds_popup()
 }
 
 /// As a press outside the client popups would: the keyboard goes back to the surface they opened

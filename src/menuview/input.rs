@@ -97,9 +97,7 @@ impl State {
         {
             return;
         }
-        let ch = smithay::input::keyboard::Keysym::new(sym)
-            .key_char()
-            .map(String::from);
+        let ch = smithay::input::keyboard::Keysym::new(sym).key_char().map(String::from);
         let Some(key) = MenuKey::from_keysym(sym, ch.as_deref()) else {
             return;
         };
@@ -136,10 +134,7 @@ impl State {
         let stops = KeyStops::of(&self.config.theme);
         let takes = |d: usize| {
             let m = &self.menus[d];
-            !matches!(
-                key_act_in(&m.items, &m.layout, m.hovered, key, stops),
-                KeyAct::Nothing
-            )
+            !matches!(key_act_in(&m.items, &m.layout, m.hovered, key, stops), KeyAct::Nothing)
         };
         let parent_takes = match depth {
             0 => self.menus[0].from == MenuFrom::StartPanel && panel_takes,
@@ -310,10 +305,7 @@ impl State {
     fn menu_hover_fired(&mut self) {
         match self.menu_pending.take() {
             Some(MenuPending::Open { depth, row }) => {
-                let still = self
-                    .menus
-                    .get(depth)
-                    .is_some_and(|m| m.hovered == Some(row));
+                let still = self.menus.get(depth).is_some_and(|m| m.hovered == Some(row));
                 if still && !self.submenu_open_for(depth, row) {
                     self.open_submenu(depth, row);
                 }
@@ -371,8 +363,7 @@ impl State {
 
     fn menu_arrow_at(&self, depth: usize, x: f64, y: f64) -> Option<ScrollArrow> {
         let m = self.menus.get(depth)?;
-        m.layout
-            .arrow_at(x as i32 - m.x - m.shift.0, y as i32 - m.y - m.shift.1)
+        m.layout.arrow_at(x as i32 - m.x - m.shift.0, y as i32 - m.y - m.shift.1)
     }
 
     /// Closes the menus it had open; true when it moved. A menu under a rename box stays put.
@@ -408,18 +399,17 @@ impl State {
             return;
         }
         let token =
-            self.handle
-                .insert_source(Timer::from_duration(SCROLL_REPEAT), move |_, _, state| {
-                    let p = state.pointer_location();
-                    let still = state.menu_scrolling == Some((depth, arrow))
-                        && state.menu_arrow_at(depth, p.x, p.y) == Some(arrow);
-                    if still && state.scroll_menu(depth, arrow_step(arrow)) {
-                        return TimeoutAction::ToDuration(SCROLL_REPEAT);
-                    }
-                    state.menu_scrolling = None;
-                    state.menu_scroll_timer = None;
-                    TimeoutAction::Drop
-                });
+            self.handle.insert_source(Timer::from_duration(SCROLL_REPEAT), move |_, _, state| {
+                let p = state.pointer_location();
+                let still = state.menu_scrolling == Some((depth, arrow))
+                    && state.menu_arrow_at(depth, p.x, p.y) == Some(arrow);
+                if still && state.scroll_menu(depth, arrow_step(arrow)) {
+                    return TimeoutAction::ToDuration(SCROLL_REPEAT);
+                }
+                state.menu_scrolling = None;
+                state.menu_scroll_timer = None;
+                TimeoutAction::Drop
+            });
         match token {
             Ok(t) => self.menu_scroll_timer = Some(t),
             Err(e) => log::warn!("menu scroll timer: {}", e.error),
@@ -429,11 +419,7 @@ impl State {
     /// By `v120` notches or `travel` px; the row under the pointer lights. True when the menu
     /// scrolls at all.
     pub fn menu_wheel(&mut self, depth: usize, v120: i32, travel: f64) -> bool {
-        if !self
-            .menus
-            .get(depth)
-            .is_some_and(|m| m.layout.scroll.is_some())
-        {
+        if !self.menus.get(depth).is_some_and(|m| m.layout.scroll.is_some()) {
             return false;
         }
         let rows = self.panels.wheel.lines(v120, travel);
@@ -447,8 +433,7 @@ impl State {
 
     pub fn menu_row_at(&self, depth: usize, x: f64, y: f64) -> Option<usize> {
         let m = self.menus.get(depth)?;
-        m.layout
-            .hit(x as i32 - m.x - m.shift.0, y as i32 - m.y - m.shift.1)
+        m.layout.hit(x as i32 - m.x - m.shift.0, y as i32 - m.y - m.shift.1)
     }
 }
 

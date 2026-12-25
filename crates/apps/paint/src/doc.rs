@@ -89,10 +89,7 @@ impl Default for Options {
     fn default() -> Options {
         Options {
             width: 1,
-            brush: Brush {
-                tip: Tip::Round,
-                size: 4,
-            },
+            brush: Brush { tip: Tip::Round, size: 4 },
             eraser: 8,
             spray: 8,
             fill: FillStyle::Outline,
@@ -384,17 +381,11 @@ impl Doc {
                 if self.sel.as_ref().is_some_and(|s| s.holds(at)) {
                     self.lift(m.ctrl);
                     let r = self.sel.as_ref().map_or(Rect::default(), |s| s.rect);
-                    self.drag = Some(Drag::Move {
-                        grab: (at.0 - r.x, at.1 - r.y),
-                    });
+                    self.drag = Some(Drag::Move { grab: (at.0 - r.x, at.1 - r.y) });
                 } else {
                     self.drop_selection();
                     self.drag = Some(if tool == Tool::Select {
-                        Drag::Marquee {
-                            from: at,
-                            to: at,
-                            cell: m.cell,
-                        }
+                        Drag::Marquee { from: at, to: at, cell: m.cell }
                     } else {
                         Drag::Lasso { pts: vec![at] }
                     });
@@ -402,11 +393,7 @@ impl Doc {
                 Effect::Redraw
             }
             Tool::Text => {
-                self.drag = Some(Drag::TextBox {
-                    from: at,
-                    to: at,
-                    cell: m.cell,
-                });
+                self.drag = Some(Drag::TextBox { from: at, to: at, cell: m.cell });
                 Effect::Redraw
             }
             Tool::Picker => match self.img.get(at.0, at.1) {
@@ -447,10 +434,7 @@ impl Doc {
                         self.shape(tool, at, at, ink, m);
                     }
                     Some(c) => {
-                        self.drag = Some(Drag::Shape {
-                            from: at,
-                            ink: c.ink,
-                        });
+                        self.drag = Some(Drag::Shape { from: at, ink: c.ink });
                         self.bend(at);
                     }
                 }
@@ -471,10 +455,7 @@ impl Doc {
                     }
                     self.poly.push(at);
                 }
-                self.drag = Some(Drag::Shape {
-                    from: at,
-                    ink: self.poly_ink,
-                });
+                self.drag = Some(Drag::Shape { from: at, ink: self.poly_ink });
                 self.draw_polyline();
                 Effect::Redraw
             }
@@ -511,18 +492,10 @@ impl Doc {
                 _ => self.shape(tool, from, at, ink, m),
             },
             Drag::Marquee { from, .. } => {
-                self.drag = Some(Drag::Marquee {
-                    from,
-                    to: at,
-                    cell: m.cell,
-                })
+                self.drag = Some(Drag::Marquee { from, to: at, cell: m.cell })
             }
             Drag::TextBox { from, .. } => {
-                self.drag = Some(Drag::TextBox {
-                    from,
-                    to: at,
-                    cell: m.cell,
-                })
+                self.drag = Some(Drag::TextBox { from, to: at, cell: m.cell })
             }
             Drag::Lasso { mut pts } => {
                 if pts.last() != Some(&at) {
@@ -549,14 +522,7 @@ impl Doc {
             Drag::Stroke { .. } | Drag::Spray { .. } => self.commit(),
             Drag::Shape { from, ink } => match tool {
                 Tool::Curve => match &mut self.curve {
-                    None => {
-                        self.curve = Some(Curve {
-                            a: from,
-                            b: at,
-                            c1: None,
-                            ink,
-                        })
-                    }
+                    None => self.curve = Some(Curve { a: from, b: at, c1: None, ink }),
                     Some(c) if c.c1.is_none() => c.c1 = Some(at),
                     Some(_) => {
                         self.curve = None;
@@ -569,11 +535,7 @@ impl Doc {
             Drag::Marquee { from, to, cell } => {
                 let r = boxed(from, to, cell).intersect(&self.img.bounds());
                 if from != to && !r.is_empty() {
-                    self.sel = Some(Selection {
-                        rect: r,
-                        mask: None,
-                        float: None,
-                    });
+                    self.sel = Some(Selection { rect: r, mask: None, float: None });
                 }
             }
             Drag::Lasso { pts } => self.lasso(&pts),
@@ -718,10 +680,7 @@ impl Doc {
             Tool::RoundRect => BoxShape::RoundRect,
             Tool::Rect => BoxShape::Rect,
             _ => {
-                self.plot_preview(
-                    &shapes::stamp(&shapes::line(from, to), Brush::square(w)),
-                    line,
-                );
+                self.plot_preview(&shapes::stamp(&shapes::line(from, to), Brush::square(w)), line);
                 return;
             }
         };
@@ -745,20 +704,14 @@ impl Doc {
             None => (at, at),
             Some(c1) => (c1, at),
         };
-        let pts = shapes::stamp(
-            &shapes::curve(c.a, c1, c2, c.b),
-            Brush::square(self.opts.width),
-        );
+        let pts = shapes::stamp(&shapes::curve(c.a, c1, c2, c.b), Brush::square(self.opts.width));
         let ink = self.color(c.ink);
         self.plot_preview(&pts, ink);
     }
 
     fn draw_polyline(&mut self) {
         self.unpreview();
-        let pts = shapes::stamp(
-            &shapes::polyline(&self.poly),
-            Brush::square(self.opts.width),
-        );
+        let pts = shapes::stamp(&shapes::polyline(&self.poly), Brush::square(self.opts.width));
         let c = self.color(self.poly_ink);
         self.plot_preview(&pts, c);
     }
@@ -788,10 +741,7 @@ impl Doc {
     fn lasso(&mut self, pts: &[P]) {
         let inside = shapes::polygon_fill(pts);
         let b = self.img.bounds();
-        let inside: Pts = inside
-            .into_iter()
-            .filter(|p| b.contains(p.0, p.1))
-            .collect();
+        let inside: Pts = inside.into_iter().filter(|p| b.contains(p.0, p.1)).collect();
         let Some(x0) = inside.iter().map(|p| p.0).min() else {
             return;
         };
@@ -803,11 +753,7 @@ impl Doc {
         for (x, y) in inside {
             mask[((y - r.y) * r.width + x - r.x) as usize] = true;
         }
-        self.sel = Some(Selection {
-            rect: r,
-            mask: Some(mask),
-            float: None,
-        });
+        self.sel = Some(Selection { rect: r, mask: Some(mask), float: None });
     }
 
     /// Picks the selection's pixels up; `keep` leaves a copy. Else the place takes the secondary
@@ -900,11 +846,7 @@ impl Doc {
         let src = self.base.as_ref().unwrap_or(&self.img);
         let b = src.bounds();
         let r = self.sel.as_ref().map_or(b, |s| s.rect.intersect(&b));
-        let r = if r.width > 0 && r.height > 0 {
-            r
-        } else {
-            Rect::new(0, 0, 0, 0)
-        };
+        let r = if r.width > 0 && r.height > 0 { r } else { Rect::new(0, 0, 0, 0) };
         (r, src.copy(r, self.secondary))
     }
 
@@ -971,11 +913,7 @@ impl Doc {
 
     pub fn select_all(&mut self) {
         self.finish();
-        self.sel = Some(Selection {
-            rect: self.img.bounds(),
-            mask: None,
-            float: None,
-        });
+        self.sel = Some(Selection { rect: self.img.bounds(), mask: None, float: None });
     }
 
     pub fn crop(&mut self) {

@@ -9,10 +9,7 @@ pub(crate) fn boxed(kind: &[u8; 4], body: &[u8]) -> Vec<u8> {
 /// with `gap` bytes ahead of the first.
 pub(crate) fn heic(exif: &[u8], xmp: &[u8], gap: usize) -> Vec<u8> {
     let infe = |id: u8, kind: &[u8; 4], name: &[u8]| {
-        boxed(
-            b"infe",
-            &[b"\x02\0\0\0\0", &[id][..], b"\0\0", kind, name].concat(),
-        )
+        boxed(b"infe", &[b"\x02\0\0\0\0", &[id][..], b"\0\0", kind, name].concat())
     };
     let iinf = [
         b"\0\0\0\0\0\x02".to_vec(),
@@ -56,16 +53,9 @@ pub(crate) fn heic(exif: &[u8], xmp: &[u8], gap: usize) -> Vec<u8> {
 #[test]
 fn an_item_reads_from_its_parts_in_the_file_and_from_the_meta_box() {
     let file = heic(b"0123456789", b"<xmp/>", 40);
-    assert_eq!(
-        item(&file[..], Item::Exif, 10),
-        Some(Ok(b"0123456789".to_vec()))
-    );
+    assert_eq!(item(&file[..], Item::Exif, 10), Some(Ok(b"0123456789".to_vec())));
     assert_eq!(item(&file[..], Item::Xmp, 10), Some(Ok(b"<xmp/>".to_vec())));
-    assert_eq!(
-        item(&file[..], Item::Exif, 9),
-        Some(Err(())),
-        "past the most"
-    );
+    assert_eq!(item(&file[..], Item::Exif, 9), Some(Err(())), "past the most");
     let cut = &file[..file.len() - 1];
     assert_eq!(item(cut, Item::Exif, 10), Some(Err(())), "cut short");
     let none = [boxed(b"ftyp", b"heic\0\0\0\0"), boxed(b"meta", b"\0\0\0\0")].concat();
@@ -88,19 +78,10 @@ fn a_broken_or_hostile_heif_gives_nothing_and_ends_soon() {
         }
     }
     // 65535 parts of no size for each of 65535 items.
-    let iloc = [
-        &b"\0\0\0\0\0\0\xff\xff"[..],
-        &b"\0\x05\0\0\xff\xff".repeat(65_535),
-    ]
-    .concat();
+    let iloc = [&b"\0\0\0\0\0\0\xff\xff"[..], &b"\0\x05\0\0\xff\xff".repeat(65_535)].concat();
     let infe = boxed(b"infe", b"\x02\0\0\0\0\x01\0\0Exif\0");
     let iinf = [&b"\0\0\0\0\0\x01"[..], &infe].concat();
-    let meta = [
-        b"\0\0\0\0".to_vec(),
-        boxed(b"iinf", &iinf),
-        boxed(b"iloc", &iloc),
-    ]
-    .concat();
+    let meta = [b"\0\0\0\0".to_vec(), boxed(b"iinf", &iinf), boxed(b"iloc", &iloc)].concat();
     let file = [boxed(b"ftyp", b"heic\0\0\0\0"), boxed(b"meta", &meta)].concat();
     assert_eq!(item(&file[..], Item::Exif, 64), Some(Err(())));
     assert!(start.elapsed().as_secs() < 10);
@@ -124,9 +105,7 @@ fn described_heic(items: &[(u8, &[u8; 4], &[u8])], refs: &[(u8, u8)]) -> Vec<u8>
         iloc.extend((body.len() as u32).to_be_bytes());
         idat.extend(*body);
     }
-    let refs = refs
-        .iter()
-        .map(|&(from, to)| boxed(b"cdsc", &[0, from, 0, 1, 0, to]));
+    let refs = refs.iter().map(|&(from, to)| boxed(b"cdsc", &[0, from, 0, 1, 0, to]));
     let iref = [vec![0; 4], refs.collect::<Vec<_>>().concat()].concat();
     let meta = [
         vec![0; 4],

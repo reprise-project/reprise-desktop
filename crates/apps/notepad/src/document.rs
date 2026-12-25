@@ -30,9 +30,7 @@ impl Encoding {
     pub(crate) fn of_system() -> Encoding {
         let set = |k: &&str| std::env::var(k).ok().filter(|v| !v.is_empty());
         Encoding::of_locale(
-            &(["LC_ALL", "LC_CTYPE", "LANG"].iter())
-                .find_map(set)
-                .unwrap_or_default(),
+            &(["LC_ALL", "LC_CTYPE", "LANG"].iter()).find_map(set).unwrap_or_default(),
         )
     }
 
@@ -144,19 +142,12 @@ pub(crate) fn shown_encoding(key: &str) -> String {
 
 impl Format {
     pub(crate) fn encoding_row(self) -> usize {
-        ENCODINGS
-            .iter()
-            .position(|&(_, e, bom)| e == self.encoding && bom == self.bom)
-            .unwrap_or(0)
+        ENCODINGS.iter().position(|&(_, e, bom)| e == self.encoding && bom == self.bom).unwrap_or(0)
     }
 
     pub(crate) fn with_encoding_row(self, row: usize) -> Format {
         let (_, encoding, bom) = ENCODINGS.get(row).copied().unwrap_or(ENCODINGS[0]);
-        Format {
-            encoding,
-            bom,
-            ..self
-        }
+        Format { encoding, bom, ..self }
     }
 
     /// Whether every character of `lines` has bytes in this format's encoding.
@@ -168,11 +159,7 @@ impl Format {
 
     /// UTF-8 without a BOM holds any text.
     pub(crate) fn utf8(self) -> Format {
-        Format {
-            encoding: Encoding::Utf8,
-            bom: false,
-            ..self
-        }
+        Format { encoding: Encoding::Utf8, bom: false, ..self }
     }
 }
 
@@ -233,10 +220,7 @@ pub(crate) fn sniff(bytes: &[u8]) -> Option<Encoding> {
     bom.or_else(|| {
         let units = bytes[..bytes.len().min(SNIFF_BYTES)].as_chunks::<2>().0;
         let zeros = |i: usize| units.iter().filter(|u| u[i] == 0).count();
-        let (mostly, few) = (
-            |z: usize| z * 2 > units.len(),
-            |z: usize| z * 10 < units.len(),
-        );
+        let (mostly, few) = (|z: usize| z * 2 > units.len(), |z: usize| z * 10 < units.len());
         let (guess, unit): (_, fn([u8; 2]) -> u16) = match (zeros(0), zeros(1)) {
             _ if units.len() < 2 => return None,
             (even, odd) if mostly(odd) && few(even) => (Encoding::Utf16Le, u16::from_le_bytes),
@@ -270,11 +254,8 @@ pub(crate) fn decode(
             .map(str::to_string)
             .map_err(|_| String::from_utf8_lossy(body).into_owned()),
         Encoding::Utf16Le | Encoding::Utf16Be => {
-            let unit = if encoding == Encoding::Utf16Le {
-                u16::from_le_bytes
-            } else {
-                u16::from_be_bytes
-            };
+            let unit =
+                if encoding == Encoding::Utf16Le { u16::from_le_bytes } else { u16::from_be_bytes };
             let units: Vec<u16> = body.as_chunks::<2>().0.iter().map(|&c| unit(c)).collect();
             match String::from_utf16(&units) {
                 Ok(t) if body.len().is_multiple_of(2) => Ok(t),
@@ -333,12 +314,12 @@ pub(crate) fn encode(lines: &[impl AsRef<str>], format: Format) -> Option<Vec<u8
         for part in [sep, line.as_ref()] {
             match format.encoding {
                 Encoding::Utf8 => out.extend_from_slice(part.as_bytes()),
-                Encoding::Utf16Le => part
-                    .encode_utf16()
-                    .for_each(|u| out.extend_from_slice(&u.to_le_bytes())),
-                Encoding::Utf16Be => part
-                    .encode_utf16()
-                    .for_each(|u| out.extend_from_slice(&u.to_be_bytes())),
+                Encoding::Utf16Le => {
+                    part.encode_utf16().for_each(|u| out.extend_from_slice(&u.to_le_bytes()))
+                }
+                Encoding::Utf16Be => {
+                    part.encode_utf16().for_each(|u| out.extend_from_slice(&u.to_be_bytes()))
+                }
                 Encoding::Cp1252 | Encoding::Cp1250 | Encoding::Iso8859_2 => {
                     let page = format.encoding.code_page()?;
                     for c in part.chars() {
@@ -353,10 +334,7 @@ pub(crate) fn encode(lines: &[impl AsRef<str>], format: Format) -> Option<Vec<u8
 
 pub(crate) fn unheld(format: Format) -> std::io::Error {
     let id = encoding_id(format.encoding);
-    std::io::Error::new(
-        std::io::ErrorKind::InvalidData,
-        format!("{id} cannot hold the text"),
-    )
+    std::io::Error::new(std::io::ErrorKind::InvalidData, format!("{id} cannot hold the text"))
 }
 
 /// The whole text lives in one edit buffer; a larger file opens read-only a page at a time
@@ -456,24 +434,15 @@ impl Origin {
                 };
                 // An older one has no length after the hash.
                 let held_len = held.get(1).and_then(|l| l.parse().ok());
-                let bytes = (held.first().and_then(|h| h.parse().ok())).map(|hash| Held {
-                    len: held_len.unwrap_or(file.len),
-                    hash,
-                });
+                let bytes = (held.first().and_then(|h| h.parse().ok()))
+                    .map(|hash| Held { len: held_len.unwrap_or(file.len), hash });
                 Some(Stamp { file, bytes })
             }
             _ => return None,
         };
-        let format = Format {
-            line_end,
-            ..Format::default()
-        };
+        let format = Format { line_end, ..Format::default() };
         let path = PathBuf::from(std::ffi::OsStr::from_bytes(&bytes[cut + 1..]));
-        path.is_absolute().then(|| Origin {
-            path,
-            stamp,
-            format: format.with_encoding_row(row),
-        })
+        path.is_absolute().then(|| Origin { path, stamp, format: format.with_encoding_row(row) })
     }
 
     /// None for an Untitled text, and for a copy out of an archive that is gone.
@@ -539,21 +508,11 @@ mod tests {
 
     #[test]
     fn decode_reads_each_bom_and_leaves_it_out_of_the_text() {
-        let utf8 = Format {
-            bom: true,
-            ..Format::default()
-        };
+        let utf8 = Format { bom: true, ..Format::default() };
         assert_eq!(auto(b"\xEF\xBB\xBFhi").unwrap(), ("hi".into(), utf8));
-        let le = Format {
-            encoding: Encoding::Utf16Le,
-            bom: true,
-            line_end: LineEnd::Crlf,
-        };
+        let le = Format { encoding: Encoding::Utf16Le, bom: true, line_end: LineEnd::Crlf };
         assert_eq!(auto(b"\xFF\xFEh\0\r\0\n\0").unwrap(), ("h\r\n".into(), le));
-        let be = Format {
-            encoding: Encoding::Utf16Be,
-            ..le
-        };
+        let be = Format { encoding: Encoding::Utf16Be, ..le };
         assert_eq!(auto(b"\xFE\xFF\0h\0\r\0\n").unwrap(), ("h\r\n".into(), be));
         assert_eq!(auto(b"a\rb").unwrap().1.line_end, LineEnd::Cr);
     }
@@ -561,17 +520,11 @@ mod tests {
     #[test]
     fn decode_refuses_a_lone_surrogate_and_an_odd_byte() {
         let lone = auto(b"\xFF\xFEa\0\x00\xD8").unwrap_err();
-        assert_eq!(
-            (lone.encoding, lone.lossy.as_str()),
-            (Encoding::Utf16Le, "a\u{fffd}")
-        );
+        assert_eq!((lone.encoding, lone.lossy.as_str()), (Encoding::Utf16Le, "a\u{fffd}"));
         let odd = auto(b"\xFE\xFF\0a\0").unwrap_err();
         assert_eq!(odd.lossy, "a\u{fffd}");
         let bad = auto(b"\xEF\xBB\xBFcaf\xe9").unwrap_err();
-        assert_eq!(
-            (bad.encoding, bad.lossy.as_str()),
-            (Encoding::Utf8, "caf\u{fffd}")
-        );
+        assert_eq!((bad.encoding, bad.lossy.as_str()), (Encoding::Utf8, "caf\u{fffd}"));
     }
 
     #[test]
@@ -580,11 +533,7 @@ mod tests {
         assert_eq!((text.as_str(), format), ("caf\u{e9}", Format::default()));
         let (text, format) = auto(b"caf\xe9 \x80\x93\r\n").unwrap();
         assert_eq!(text, "caf\u{e9} \u{20AC}\u{201C}\r\n");
-        let cp1252 = Format {
-            encoding: Encoding::Cp1252,
-            bom: false,
-            line_end: LineEnd::Crlf,
-        };
+        let cp1252 = Format { encoding: Encoding::Cp1252, bom: false, line_end: LineEnd::Crlf };
         assert_eq!(format, cp1252);
     }
 
@@ -608,10 +557,7 @@ mod tests {
         assert_eq!(auto(b"a\0").unwrap().1.encoding, Encoding::Utf8);
         let some_nuls = b"ab\0dabcd";
         assert_eq!(auto(some_nuls).unwrap().1.encoding, Encoding::Utf8);
-        let table: Vec<u8> = (1..=40u16)
-            .chain([0xFF])
-            .flat_map(u16::to_le_bytes)
-            .collect();
+        let table: Vec<u8> = (1..=40u16).chain([0xFF]).flat_map(u16::to_le_bytes).collect();
         let (read, format) = auto(&table).unwrap();
         assert_eq!(
             (read.chars().count(), format.encoding),
@@ -623,16 +569,9 @@ mod tests {
     #[test]
     fn decode_reads_the_encoding_picked_over_the_one_detected() {
         let (text, format) = decode("caf\u{e9}".as_bytes(), Some(Encoding::Cp1252)).unwrap();
-        assert_eq!(
-            (text.as_str(), format.encoding),
-            ("caf\u{c3}\u{a9}", Encoding::Cp1252)
-        );
+        assert_eq!((text.as_str(), format.encoding), ("caf\u{c3}\u{a9}", Encoding::Cp1252));
         let (text, format) = decode(b"h\0i\0", Some(Encoding::Utf16Le)).unwrap();
-        assert_eq!(
-            (text.as_str(), format.bom),
-            ("hi", true),
-            "UTF-16 saves a BOM"
-        );
+        assert_eq!((text.as_str(), format.bom), ("hi", true), "UTF-16 saves a BOM");
         let (text, format) = decode(b"\xEF\xBB\xBFhi", Some(Encoding::Utf8)).unwrap();
         assert_eq!((text.as_str(), format.bom), ("hi", true));
         let bad = decode(b"caf\xe9", Some(Encoding::Utf8)).unwrap_err();
@@ -641,23 +580,12 @@ mod tests {
 
     #[test]
     fn an_origin_reads_back_as_it_was_written_and_a_damaged_one_not_at_all() {
-        let file = Seen {
-            mtime: -1,
-            mtime_nsec: 5,
-            len: 7,
-            ino: u64::MAX,
-        };
-        let hashed = Some(Held {
-            len: 9,
-            hash: u64::MAX,
-        });
+        let file = Seen { mtime: -1, mtime_nsec: 5, len: 7, ino: u64::MAX };
+        let hashed = Some(Held { len: 9, hash: u64::MAX });
         let stamps = [None, Some(None), Some(hashed)].map(|s| s.map(|bytes| Stamp { file, bytes }));
         for (row, stamp) in (0..ENCODINGS.len()).flat_map(|r| stamps.map(|s| (r, s))) {
             for line_end in [LineEnd::Lf, LineEnd::Crlf, LineEnd::Cr] {
-                let format = Format {
-                    line_end,
-                    ..Format::default()
-                };
+                let format = Format { line_end, ..Format::default() };
                 let origin = Origin {
                     path: "/a folder/line\nbreak 1".into(),
                     stamp,
@@ -669,13 +597,7 @@ mod tests {
                 assert_eq!(seen(&read), seen(&origin));
             }
         }
-        for bad in [
-            "",
-            "utf-8 lf",
-            "utf-8 lf\nnotes.txt",
-            "x lf\n/a",
-            "utf-8 lf 1 2\n/a",
-        ] {
+        for bad in ["", "utf-8 lf", "utf-8 lf\nnotes.txt", "x lf\n/a", "utf-8 lf 1 2\n/a"] {
             assert!(Origin::from_bytes(bad.as_bytes()).is_none(), "{bad:?}");
         }
     }
@@ -686,10 +608,7 @@ mod tests {
         for page in [Encoding::Cp1252, Encoding::Cp1250, Encoding::Iso8859_2] {
             let (text, format) = decode(&bytes, Some(page)).unwrap();
             assert_eq!(text.chars().count(), 256);
-            let lf = Format {
-                line_end: LineEnd::Lf,
-                ..format
-            };
+            let lf = Format { line_end: LineEnd::Lf, ..format };
             assert!(lf.holds(&[&text]), "{page:?}");
             let lines: Vec<&str> = text.split('\n').collect();
             assert_eq!(encode(&lines, lf).as_deref(), Some(bytes.as_slice()));
@@ -711,23 +630,10 @@ mod tests {
 
     #[test]
     fn the_systems_language_picks_the_code_page() {
-        for locale in [
-            "hu_HU.UTF-8",
-            "pl",
-            "cs_CZ",
-            "sr_RS@latin",
-            "ro_RO.UTF-8@euro",
-        ] {
+        for locale in ["hu_HU.UTF-8", "pl", "cs_CZ", "sr_RS@latin", "ro_RO.UTF-8@euro"] {
             assert_eq!(Encoding::of_locale(locale), Encoding::Cp1250, "{locale}");
         }
-        for locale in [
-            "",
-            "C.UTF-8",
-            "en_US.UTF-8",
-            "de_DE",
-            "sr_RS.UTF-8",
-            "ru_RU",
-        ] {
+        for locale in ["", "C.UTF-8", "en_US.UTF-8", "de_DE", "sr_RS.UTF-8", "ru_RU"] {
             assert_eq!(Encoding::of_locale(locale), Encoding::Cp1252, "{locale}");
         }
     }
@@ -748,18 +654,12 @@ mod tests {
     #[test]
     fn encode_writes_the_bom_and_each_line_end() {
         let lines = ["a", "b"];
-        let cr = Format {
-            line_end: LineEnd::Cr,
-            ..Format::default()
-        };
+        let cr = Format { line_end: LineEnd::Cr, ..Format::default() };
         let bytes = |f: Format| encode(&lines, f).expect("holds");
         assert_eq!(bytes(cr), b"a\rb");
         assert_eq!(bytes(cr.with_encoding_row(1)), b"\xEF\xBB\xBFa\rb");
         assert_eq!(bytes(cr.with_encoding_row(2)), b"\xFF\xFEa\0\r\0b\0");
-        let crlf = Format {
-            line_end: LineEnd::Crlf,
-            ..Format::default()
-        };
+        let crlf = Format { line_end: LineEnd::Crlf, ..Format::default() };
         assert_eq!(bytes(crlf.with_encoding_row(3)), b"\xFE\xFF\0a\0\r\0\n\0b");
         assert_eq!(bytes(crlf.with_encoding_row(4)), b"a\r\nb");
         for row in 0..ENCODINGS.len() {
@@ -771,10 +671,7 @@ mod tests {
     fn a_document_in_a_code_page_is_kept_for_recovery_in_utf8() {
         let tmp = tempfile::tempdir().expect("tempdir");
         for encoding in [Encoding::Cp1252, Encoding::Cp1250, Encoding::Iso8859_2] {
-            let format = Format {
-                encoding,
-                ..Format::default()
-            };
+            let format = Format { encoding, ..Format::default() };
             let text = "\u{151}\u{65e5}";
             let kept = keep_recovery(tmp.path(), "a", text, format, None, None).expect("write");
             assert_eq!(std::fs::read(kept.path()).expect("read"), text.as_bytes());

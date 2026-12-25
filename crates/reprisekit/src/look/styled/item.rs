@@ -15,27 +15,11 @@ pub struct Mark {
 impl Mark {
     fn states(self) -> &'static [State] {
         match self {
-            Mark {
-                selected: true,
-                hot: true,
-                ..
-            } => &[State::CheckedHot],
-            Mark {
-                selected: true,
-                dim: true,
-                ..
-            } => &[State::Inactive],
-            Mark {
-                selected: true,
-                lead: true,
-                ..
-            } => &[State::CheckedHot],
+            Mark { selected: true, hot: true, .. } => &[State::CheckedHot],
+            Mark { selected: true, dim: true, .. } => &[State::Inactive],
+            Mark { selected: true, lead: true, .. } => &[State::CheckedHot],
             Mark { selected: true, .. } => &[State::Checked],
-            Mark {
-                hot: true,
-                ring: true,
-                ..
-            } => &[State::Hot, State::Focused],
+            Mark { hot: true, ring: true, .. } => &[State::Hot, State::Focused],
             Mark { hot: true, .. } => &[State::Hot],
             Mark { ring: true, .. } => &[State::Focused],
             _ => &[],
@@ -64,11 +48,7 @@ pub fn draw_desktop_item(st: &Style, c: &mut Canvas, r: Rect, m: Mark, s: i32) -
         return false;
     }
     let focus = m.ring && !m.dim;
-    let m = Mark {
-        ring: focus,
-        lead: focus,
-        ..m
-    };
+    let m = Mark { ring: focus, lead: focus, ..m };
     for &state in m.states() {
         st.draw(c, r, Part::DesktopItem, state, s);
     }

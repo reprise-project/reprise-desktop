@@ -83,9 +83,7 @@ pub fn send_all(state: &mut State) {
     };
     let screen = |w: WindowId, paired: Option<usize>| {
         let i = (left.iter().find(|(l, _)| *l == w)).map(|(_, i)| *i);
-        (i.or(paired).and_then(|i| remotes.get(i)))
-            .unwrap_or(&primary)
-            .clone()
+        (i.or(paired).and_then(|i| remotes.get(i))).unwrap_or(&primary).clone()
     };
     let outs = console_outputs(state);
     let ids = crate::outputlayouts::monitor_ids(&outs.iter().collect::<Vec<_>>());
@@ -191,13 +189,7 @@ fn land(state: &mut State, outs: Vec<Output>) {
                 .or_else(|| outs.iter().position(|o| o.name() == h.connector))
         });
         let to = outs[at_home.unwrap_or(0)].clone();
-        carry(
-            state,
-            w,
-            from,
-            &to,
-            home.as_ref().filter(|_| at_home.is_some()),
-        );
+        carry(state, w, from, &to, home.as_ref().filter(|_| at_home.is_some()));
     }
 }
 
@@ -218,9 +210,8 @@ pub fn refit_remote(state: &mut State, before: &[Placed], after: &[Placed]) {
     };
     let changed = |(from, to): &(Placed, Placed)| from != to;
     // A hidden tab follows its shown tab, which carries it.
-    let shown: Vec<WindowId> = (movable(state).into_iter())
-        .filter(|&w| !state.tabs.groups.is_hidden(w))
-        .collect();
+    let shown: Vec<WindowId> =
+        (movable(state).into_iter()).filter(|&w| !state.tabs.groups.is_hidden(w)).collect();
     for &w in &shown {
         for i in 0..RESTORES {
             // A restore rect goes with the output under its centre, else with the window's.
@@ -243,10 +234,8 @@ pub fn refit_remote(state: &mut State, before: &[Placed], after: &[Placed]) {
         let Some(fit) = fit_of(state, w) else {
             continue;
         };
-        let zone_area = (
-            state.usable_area_at(Some(&from), old),
-            state.usable_area_at(Some(&to), new),
-        );
+        let zone_area =
+            (state.usable_area_at(Some(&from), old), state.usable_area_at(Some(&to), new));
         let Some(frame) = state.win(w).map(Window::unshaded_frame) else {
             continue;
         };
@@ -284,9 +273,7 @@ fn carry_way(
     (from, area): (Rect, Rect),
     (to, pressed): (Rect, bool),
 ) {
-    let had = state
-        .win_mut(w)
-        .is_some_and(|win| way_on(win, on).is_some());
+    let had = state.win_mut(w).is_some_and(|win| way_on(win, on).is_some());
     if pressed || !had {
         state.note_way(w);
     }
@@ -346,12 +333,7 @@ fn carry_user_place(
     (from, area): (Rect, Rect),
     by_area: bool,
 ) {
-    let first = Taken {
-        user: k.user_frame(),
-        home_box: old,
-        area: from,
-        by_area,
-    };
+    let first = Taken { user: k.user_frame(), home_box: old, area: from, by_area };
     let taken = *k.taken.get_or_insert(first);
     let (x, y) = if taken.by_area {
         relative_origin(taken.user, taken.area, area)
@@ -388,10 +370,7 @@ fn console_outputs(state: &State) -> Vec<Output> {
 
 /// All but X11 menus and tooltips, minimized and on other desktops too.
 fn movable(state: &State) -> Vec<WindowId> {
-    (state.windows.iter())
-        .filter(|w| w.mapped && !w.override_redirect)
-        .map(|w| w.id)
-        .collect()
+    (state.windows.iter()).filter(|w| w.mapped && !w.override_redirect).map(|w| w.id).collect()
 }
 
 /// Which of `outs` has `w`'s [`anchor`].
@@ -466,20 +445,8 @@ fn gaps_kept(r: Rect, at: (i32, i32), from: Rect, to: Rect) -> (i32, i32) {
         }
     };
     (
-        axis(
-            r.x,
-            r.width,
-            at.0,
-            (from.x, from.right()),
-            (to.x, to.right()),
-        ),
-        axis(
-            r.y,
-            r.height,
-            at.1,
-            (from.y, from.bottom()),
-            (to.y, to.bottom()),
-        ),
+        axis(r.x, r.width, at.0, (from.x, from.right()), (to.x, to.right())),
+        axis(r.y, r.height, at.1, (from.y, from.bottom()), (to.y, to.bottom())),
     )
 }
 
@@ -502,20 +469,8 @@ fn edges_kept(r: Rect, at: (i32, i32), from: Rect, to: Rect) -> (i32, i32) {
         }
     };
     (
-        axis(
-            r.x,
-            r.width,
-            at.0,
-            (from.x, from.right()),
-            (to.x, to.right()),
-        ),
-        axis(
-            r.y,
-            r.height,
-            at.1,
-            (from.y, from.bottom()),
-            (to.y, to.bottom()),
-        ),
+        axis(r.x, r.width, at.0, (from.x, from.right()), (to.x, to.right())),
+        axis(r.y, r.height, at.1, (from.y, from.bottom()), (to.y, to.bottom())),
     )
 }
 
@@ -526,11 +481,7 @@ fn carry(state: &mut State, w: WindowId, from: Rect, to: &Output, home: Option<&
     let Some(fit) = fit_of(state, w) else {
         return;
     };
-    let side = if is_remote(to) {
-        remote_outputs(state)
-    } else {
-        console_outputs(state)
-    };
+    let side = if is_remote(to) { remote_outputs(state) } else { console_outputs(state) };
     let group_away =
         (state.wm.snap.group_output(w)).is_some_and(|name| !side.iter().any(|o| o.name() == name));
     let Some(win) = state.win_mut(w) else {

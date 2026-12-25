@@ -82,17 +82,8 @@ pub const NAVY: Scheme = Scheme {
         task_left: 13,
         task_right: 4,
         tray_edge: 3,
-        dialog_drop: DialogDrop {
-            left: 0,
-            right: 0,
-            bottom: 1,
-            caption: 11,
-        },
-        radii: Radii {
-            caption: 7.5,
-            tab_item: 3.0,
-            task_group_header: 3.5,
-        },
+        dialog_drop: DialogDrop { left: 0, right: 0, bottom: 1, caption: 11 },
+        radii: Radii { caption: 7.5, tab_item: 3.0, task_group_header: 3.5 },
     },
     caption: FrameFaces {
         normal: Face {

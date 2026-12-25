@@ -63,11 +63,7 @@ impl Withheld {
 }
 
 fn pressed(input: KeyInput, logo: bool) -> Event {
-    if logo {
-        Event::SuperKey(input)
-    } else {
-        Event::Key(input)
-    }
+    if logo { Event::SuperKey(input) } else { Event::Key(input) }
 }
 
 impl Host {
@@ -75,29 +71,18 @@ impl Host {
     fn key_sym(&self, event: &KeyEvent) -> u32 {
         let sym = event.keysym.raw();
         let chord = self.mods.ctrl || self.mods.alt || self.mods.logo;
-        (chord.then(|| self.xkb.latin(event.raw_code, event.keysym)))
-            .flatten()
-            .unwrap_or(sym)
+        (chord.then(|| self.xkb.latin(event.raw_code, event.keysym))).flatten().unwrap_or(sym)
     }
 
     fn key_input(&self, event: &KeyEvent) -> KeyInput {
         let sym = self.key_sym(event);
         let utf8 = event.utf8.clone();
         let edit = key_for(sym, self.mods.ctrl, self.mods.shift, utf8.as_deref());
-        KeyInput {
-            sym,
-            utf8,
-            mods: self.seat_mods(),
-            edit,
-        }
+        KeyInput { sym, utf8, mods: self.seat_mods(), edit }
     }
 
     fn seat_mods(&self) -> Mods {
-        Mods {
-            ctrl: self.mods.ctrl,
-            shift: self.mods.shift,
-            alt: self.mods.alt,
-        }
+        Mods { ctrl: self.mods.ctrl, shift: self.mods.shift, alt: self.mods.alt }
     }
 
     pub(crate) fn echo_key(&mut self, event: &KeyEvent, pressed: bool) {
@@ -114,10 +99,8 @@ impl Host {
             | u32::from(m.alt) << 3
             | u32::from(m.num_lock) << 4
             | u32::from(m.logo) << 6;
-        let typed = event
-            .utf8
-            .as_deref()
-            .filter(|t| t.chars().all(|c| !c.is_control()) && !t.is_empty());
+        let typed =
+            event.utf8.as_deref().filter(|t| t.chars().all(|c| !c.is_control()) && !t.is_empty());
         // What goes into a password field stays in the program.
         let secret = self
             .focus
@@ -129,12 +112,7 @@ impl Host {
         }
         let text = match typed {
             Some(t) => t.to_string(),
-            None => event
-                .keysym
-                .name()
-                .unwrap_or_default()
-                .trim_start_matches("XK_")
-                .to_string(),
+            None => event.keysym.name().unwrap_or_default().trim_start_matches("XK_").to_string(),
         };
         echo.send(reprisebus::a11y::KeyNote {
             pressed,
@@ -240,10 +218,7 @@ impl Host {
 
     /// So a flyout's default button follows the keyboard. A toplevel redraws with its `Activation`.
     fn redraw_if_active_shows(&mut self, id: WinId) {
-        let flyout = self
-            .slots
-            .iter()
-            .any(|s| s.id == id && matches!(s.window, Shell::Layer(_)));
+        let flyout = self.slots.iter().any(|s| s.id == id && matches!(s.window, Shell::Layer(_)));
         if flyout {
             self.mark_dirty(id);
         }
@@ -255,12 +230,7 @@ impl Host {
             EditKey::Insert(s) => Some(s.clone()),
             _ => None,
         };
-        let input = KeyInput {
-            sym: 0,
-            utf8,
-            mods: Mods::default(),
-            edit: Some(edit),
-        };
+        let input = KeyInput { sym: 0, utf8, mods: Mods::default(), edit: Some(edit) };
         self.stir_caret();
         self.input(win, Event::Key(input));
     }
@@ -286,16 +256,13 @@ impl Host {
                     self.mark_dirty(id);
                 }
             }
-            E::PreeditString {
-                text,
-                cursor_begin,
-                cursor_end,
-            } => t.preedit_string(text, cursor_begin, cursor_end),
+            E::PreeditString { text, cursor_begin, cursor_end } => {
+                t.preedit_string(text, cursor_begin, cursor_end)
+            }
             E::CommitString { text } => t.commit_string(text),
-            E::DeleteSurroundingText {
-                before_length,
-                after_length,
-            } => t.delete_surrounding(before_length, after_length),
+            E::DeleteSurroundingText { before_length, after_length } => {
+                t.delete_surrounding(before_length, after_length)
+            }
             E::Done { .. } => {
                 let Some(win) = t.entered else {
                     return;
@@ -556,37 +523,19 @@ impl PointerHandler for Host {
                     PointerInput::Motion { x, y }
                 }
                 PointerEventKind::Leave { .. } => PointerInput::Leave,
-                PointerEventKind::Press {
-                    button,
-                    serial,
-                    time,
-                } => {
+                PointerEventKind::Press { button, serial, time } => {
                     self.last_serial = serial;
                     self.press_serial = serial;
                     self.input_serial = serial;
                     self.press_time = time;
                     self.key_last = false;
                     focus_click = self.focus == Some(id) && precedes(serial, self.focus_serial);
-                    PointerInput::Press {
-                        x,
-                        y,
-                        button,
-                        time,
-                        mods: self.seat_mods(),
-                    }
+                    PointerInput::Press { x, y, button, time, mods: self.seat_mods() }
                 }
-                PointerEventKind::Release { button, .. } => PointerInput::Release {
-                    x,
-                    y,
-                    button,
-                    mods: self.seat_mods(),
-                },
-                PointerEventKind::Axis {
-                    horizontal,
-                    vertical,
-                    source,
-                    ..
-                } => {
+                PointerEventKind::Release { button, .. } => {
+                    PointerInput::Release { x, y, button, mods: self.seat_mods() }
+                }
+                PointerEventKind::Axis { horizontal, vertical, source, .. } => {
                     let v120 = (horizontal.value120, vertical.value120);
                     let wheel = matches!(
                         source,
@@ -600,16 +549,7 @@ impl PointerHandler for Host {
                     if wheel && v120 != (0, 0) {
                         let mods = self.seat_mods();
                         let lines = (cols, rows);
-                        self.pointer(
-                            id,
-                            PointerInput::Wheel {
-                                x,
-                                y,
-                                v120,
-                                lines,
-                                mods,
-                            },
-                        );
+                        self.pointer(id, PointerInput::Wheel { x, y, v120, lines, mods });
                     }
                     if cols != 0 {
                         self.pointer(id, PointerInput::ScrollAcross { x, y, cols });
@@ -695,12 +635,7 @@ mod tests {
 
     #[test]
     fn a_press_under_super_is_a_super_key() {
-        let g = KeyInput {
-            sym: 0x67,
-            utf8: Some("g".into()),
-            mods: Mods::default(),
-            edit: None,
-        };
+        let g = KeyInput { sym: 0x67, utf8: Some("g".into()), mods: Mods::default(), edit: None };
         assert!(matches!(pressed(g.clone(), true), Event::SuperKey(k) if k == g));
         assert!(matches!(pressed(g.clone(), false), Event::Key(k) if k == g));
     }

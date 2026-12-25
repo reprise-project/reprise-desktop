@@ -117,11 +117,7 @@ impl RowLabels {
             failed: tr!("svc-failed-only"),
             system: tr!("system-services"),
             svc_buttons: [tr!("start"), tr!("stop"), tr!("restart")],
-            net: [
-                tr!("net-hide-listening"),
-                tr!("net-hide-loopback"),
-                tr!("net-group-by-process"),
-            ],
+            net: [tr!("net-hide-listening"), tr!("net-hide-loopback"), tr!("net-group-by-process")],
         }
     }
 }
@@ -131,29 +127,16 @@ pub(crate) fn layout_with(t: &TaskMgr, ctx: &Ctx, labels: Option<&RowLabels>) ->
     let cm = ctx.theme.controls();
     let (w, h) = ctx.size;
     let px = ctx.theme.fonts.size_px;
-    let bar = (t.bar)
-        .layout(&ctx.text, px, Rect::new(0, 0, w, h), &cm)
-        .reaching(ctx.menu_within());
+    let bar = (t.bar).layout(&ctx.text, px, Rect::new(0, 0, w, h), &cm).reaching(ctx.menu_within());
     let status_h = statusbar::height(&cm);
     let status = Rect::new(0, h - status_h, w, status_h);
     let top = menubar::bar_h(&cm) + MARGIN;
     let tab_h = ctx.theme.text.len(tabstrip::TAB_H) + 2;
-    let tabs = tabstrip::layout(
-        &ctx.text,
-        px,
-        &t.tabs,
-        MARGIN,
-        top,
-        w - 2 * MARGIN,
-        ctx.theme.text,
-    );
+    let tabs =
+        tabstrip::layout(&ctx.text, px, &t.tabs, MARGIN, top, w - 2 * MARGIN, ctx.theme.text);
     let page_y = tabs.iter().map(Rect::bottom).max().unwrap_or(top + tab_h);
-    let page = Rect::new(
-        MARGIN,
-        page_y,
-        (w - 2 * MARGIN).max(1),
-        (status.y - MARGIN - page_y).max(1),
-    );
+    let page =
+        Rect::new(MARGIN, page_y, (w - 2 * MARGIN).max(1), (status.y - MARGIN - page_y).max(1));
     let inner = Rect::new(
         page.x + PAD,
         page.y + PAD,
@@ -161,40 +144,23 @@ pub(crate) fn layout_with(t: &TaskMgr, ctx: &Ctx, labels: Option<&RowLabels>) ->
         (page.height - 2 * PAD).max(1),
     );
     let buttons_y = inner.bottom() - ctx.theme.text.len(BUTTON_H);
-    let list_area = Rect::new(
-        inner.x,
-        inner.y,
-        inner.width,
-        (buttons_y - PAD - inner.y).max(1),
-    );
+    let list_area = Rect::new(inner.x, inner.y, inner.width, (buttons_y - PAD - inner.y).max(1));
     let (u, inner_100) = (ctx.theme.text, ctx.theme.text.within_rect(inner));
     let lifted = |r: Rect, lift: i32| Rect::new(r.x, r.y, r.width, (r.height - u.len(lift)).max(1));
     let under = |h: i32| {
         let h = ctx.theme.text.len(h) + GAP;
-        Rect::new(
-            list_area.x,
-            list_area.y + h,
-            list_area.width,
-            (list_area.height - h).max(1),
-        )
+        Rect::new(list_area.x, list_area.y + h, list_area.width, (list_area.height - h).max(1))
     };
     let under_row = under(FILTER_H);
     let svc = labels.map(|l| {
         let filter = FilterRow::new(inner_100, &l.filter, &l.failed, ctx);
         let start = row_spans(ctx, inner_100, inner_100.x, shield_lead(t), &svc_buttons(l))[0].0;
         let system = SystemRow::new(inner_100, u.within(buttons_y), start, &l.system, ctx);
-        SvcRows {
-            list: lifted(under(filter.height), system.lift),
-            filter,
-            system,
-        }
+        SvcRows { list: lifted(under(filter.height), system.lift), filter, system }
     });
     let net = labels.map(|l| {
         let checks = NetChecks::new(inner_100, u.within(buttons_y), &l.net, ctx);
-        NetRows {
-            list: lifted(list_area, checks.lift),
-            checks,
-        }
+        NetRows { list: lifted(list_area, checks.lift), checks }
     });
     let list = match t.page() {
         Page::Performance => None,
@@ -225,9 +191,7 @@ pub(crate) fn layout_with(t: &TaskMgr, ctx: &Ctx, labels: Option<&RowLabels>) ->
 fn advance(ctx: &Ctx, s: &str) -> i32 {
     let (shown, _) = reprisekit::text::split_mnemonic(s);
     let px = ctx.theme.fonts.size_px;
-    ctx.theme
-        .text
-        .design(ctx.text.lang_of(s).measure(&shown, false, px))
+    ctx.theme.text.design(ctx.text.lang_of(s).measure(&shown, false, px))
 }
 
 /// From the box's left to the label's end, in 100% px.
@@ -265,10 +229,7 @@ impl FilterRow {
         FilterRow {
             label_w,
             field,
-            check: (
-                x.min(inner.right() - check_w).max(inner.x),
-                field.bottom() + 4,
-            ),
+            check: (x.min(inner.right() - check_w).max(inner.x), field.bottom() + 4),
             height: FILTER_H + CHECK_LINE,
         }
     }
@@ -293,15 +254,9 @@ pub struct SystemRow {
 impl SystemRow {
     pub fn new(inner: Rect, by: i32, start: i32, label: &str, ctx: &Ctx) -> SystemRow {
         if inner.x + check_w(ctx, label) + GAP <= start {
-            return SystemRow {
-                check: (inner.x, by + 5),
-                lift: 0,
-            };
+            return SystemRow { check: (inner.x, by + 5), lift: 0 };
         }
-        SystemRow {
-            check: (inner.x, by - CHECK_LINE),
-            lift: CHECK_LINE,
-        }
+        SystemRow { check: (inner.x, by - CHECK_LINE), lift: CHECK_LINE }
     }
 }
 
@@ -338,11 +293,7 @@ impl NetChecks {
 
 pub(crate) fn svc_buttons(labels: &RowLabels) -> [(&'static str, i32, String); 3] {
     let [start, stop, restart] = labels.svc_buttons.clone();
-    [
-        (START, BUTTON_W, start),
-        (STOP, BUTTON_W, stop),
-        (RESTART, BUTTON_W, restart),
-    ]
+    [(START, BUTTON_W, start), (STOP, BUTTON_W, stop), (RESTART, BUTTON_W, restart)]
 }
 
 /// A Standard account's buttons keep room for the shield on every row, so they stay in place.
@@ -409,14 +360,7 @@ pub(crate) fn button_row(
 pub(crate) fn processes_row(ctx: &Ctx, inner: Rect, by: i32, all: &str, end: String) -> Vec<Item> {
     let mut items = vec![Item::check(ALL_USERS, inner.x, by + 5, all)];
     let left = inner.x + check_w(ctx, all) + GAP;
-    items.extend(button_row(
-        ctx,
-        inner,
-        left,
-        by,
-        0,
-        &[(END_PROCESS, BUTTON_W + 15, end)],
-    ));
+    items.extend(button_row(ctx, inner, left, by, 0, &[(END_PROCESS, BUTTON_W + 15, end)]));
     items
 }
 
@@ -426,13 +370,7 @@ fn build_form(t: &TaskMgr, lay: &Layout, ctx: &Ctx) -> Form {
     let by = u.within(lay.buttons_y);
     let items = match t.page() {
         Page::Applications => {
-            let mut items = vec![Item::label_at(
-                SUMMARY,
-                inner.x,
-                inner.y + 4,
-                inner.width,
-                "",
-            )];
+            let mut items = vec![Item::label_at(SUMMARY, inner.x, inner.y + 4, inner.width, "")];
             items.extend(button_row(
                 ctx,
                 inner,
@@ -455,20 +393,11 @@ fn build_form(t: &TaskMgr, lay: &Layout, ctx: &Ctx) -> Form {
         Page::Services => {
             let svc = RowLabels::shown();
             let rows = lay.svc();
-            let filter = rows
-                .filter
-                .items(inner, &svc.filter, &svc.failed, &t.svc.filter);
+            let filter = rows.filter.items(inner, &svc.filter, &svc.failed, &t.svc.filter);
             let (x, y) = rows.system.check;
             let mut items = Vec::from(filter);
             items.push(Item::check(SYSTEM, x, y, &svc.system));
-            items.extend(button_row(
-                ctx,
-                inner,
-                inner.x,
-                by,
-                shield_lead(t),
-                &svc_buttons(&svc),
-            ));
+            items.extend(button_row(ctx, inner, inner.x, by, shield_lead(t), &svc_buttons(&svc)));
             items
         }
         Page::Networking => {
@@ -594,20 +523,12 @@ pub(crate) fn status_bar(t: &TaskMgr, ctx: &Ctx) -> StatusBar {
     let processes =
         |shown: &str, count: String| tr!("status-processes", shown = shown, count = count);
     let shown = [
-        processes(
-            if t.all_users { "all" } else { "own" },
-            t.proc_rows.len().to_string(),
-        ),
+        processes(if t.all_users { "all" } else { "own" }, t.proc_rows.len().to_string()),
         tr!("status-cpu", percent = cpu.to_string()),
-        tr!(
-            "status-memory",
-            percent = pct(s.mem.used(), s.mem.total).to_string()
-        ),
+        tr!("status-memory", percent = pct(s.mem.used(), s.mem.total).to_string()),
     ];
     let widest = [
-        ["own", "all"]
-            .map(|shown| processes(shown, "9999".into()))
-            .into(),
+        ["own", "all"].map(|shown| processes(shown, "9999".into())).into(),
         vec![tr!("status-cpu", percent = "100")],
         vec![tr!("status-memory", percent = "100")],
     ];
@@ -617,11 +538,7 @@ pub(crate) fn status_bar(t: &TaskMgr, ctx: &Ctx) -> StatusBar {
 /// The count and CPU panels widen for their widest text (`widest`); on a window too narrow for that
 /// they take their shown text's width.
 pub(crate) fn status_panels(shown: [String; 3], widest: [Vec<String>; 3], ctx: &Ctx) -> StatusBar {
-    let (px, u, pad) = (
-        ctx.theme.fonts.size_px,
-        ctx.theme.text,
-        statusbar::EXPLORER_TEXT_PAD,
-    );
+    let (px, u, pad) = (ctx.theme.fonts.size_px, ctx.theme.text, statusbar::EXPLORER_TEXT_PAD);
     let fit = |least: i32, texts: &[String]| {
         (texts.iter())
             .map(|text| statusbar::fit_width(&ctx.text, text, px, pad, u))
@@ -635,11 +552,7 @@ pub(crate) fn status_panels(shown: [String; 3], widest: [Vec<String>; 3], ctx: &
             pad,
             icon: None,
         });
-        StatusBar {
-            panels: panels.collect(),
-            grip: true,
-            slider: None,
-        }
+        StatusBar { panels: panels.collect(), grip: true, slider: None }
     };
     let wide = bar(fit(PROCESSES_W, &widest[0]), fit(CPU_W, &widest[1]));
     let r = Rect::new(0, 0, ctx.size.0, statusbar::HEIGHT);
@@ -656,10 +569,7 @@ pub fn draw(t: &mut TaskMgr, c: &mut Canvas, ctx: &Ctx) {
     let t = &*t;
     let lay = layout(t, ctx);
     let px = ctx.theme.fonts.size_px;
-    let p = Paint {
-        s: 1,
-        ..ctx.theme.paint()
-    };
+    let p = Paint { s: 1, ..ctx.theme.paint() };
     c.fill_rect(c.bounds(), ctx.theme.colors.button_face);
     draw_page(c, &p, lay.page);
     tabstrip::draw(c, &ctx.text, &p, &t.tabs, &lay.tabs, lay.page, true, px);

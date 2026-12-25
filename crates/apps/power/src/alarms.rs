@@ -21,10 +21,7 @@ pub struct Alarms {
 
 impl Default for Alarms {
     fn default() -> Self {
-        Alarms {
-            low_armed: true,
-            critical_armed: true,
-        }
+        Alarms { low_armed: true, critical_armed: true }
     }
 }
 
@@ -99,11 +96,7 @@ mod tests {
             lid: false,
             available: true,
             on_battery: state == State::Discharging,
-            battery: Some(Battery {
-                state,
-                percent,
-                ..Battery::default()
-            }),
+            battery: Some(Battery { state, percent, ..Battery::default() }),
             limit: None,
         }
     }
@@ -112,40 +105,25 @@ mod tests {
     fn low_fires_once_and_rearms_on_charge() {
         let mut a = Alarms::default();
         assert_eq!(a.feed(&at(50, State::Discharging), 10, 3), None);
-        assert_eq!(
-            a.feed(&at(10, State::Discharging), 10, 3),
-            Some(Alarm::Low(10))
-        );
+        assert_eq!(a.feed(&at(10, State::Discharging), 10, 3), Some(Alarm::Low(10)));
         assert_eq!(a.feed(&at(9, State::Discharging), 10, 3), None);
         assert_eq!(a.feed(&at(30, State::Charging), 10, 3), None);
-        assert_eq!(
-            a.feed(&at(8, State::Discharging), 10, 3),
-            Some(Alarm::Low(8))
-        );
+        assert_eq!(a.feed(&at(8, State::Discharging), 10, 3), Some(Alarm::Low(8)));
     }
 
     #[test]
     fn critical_fires_on_its_own_line() {
         let mut a = Alarms::default();
-        assert_eq!(
-            a.feed(&at(10, State::Discharging), 10, 3),
-            Some(Alarm::Low(10))
-        );
+        assert_eq!(a.feed(&at(10, State::Discharging), 10, 3), Some(Alarm::Low(10)));
         assert_eq!(a.feed(&at(5, State::Discharging), 10, 3), None);
-        assert_eq!(
-            a.feed(&at(3, State::Discharging), 10, 3),
-            Some(Alarm::Critical(3))
-        );
+        assert_eq!(a.feed(&at(3, State::Discharging), 10, 3), Some(Alarm::Critical(3)));
         assert_eq!(a.feed(&at(2, State::Discharging), 10, 3), None);
     }
 
     #[test]
     fn a_straight_fall_to_critical_is_one_alarm() {
         let mut a = Alarms::default();
-        assert_eq!(
-            a.feed(&at(2, State::Discharging), 10, 3),
-            Some(Alarm::Critical(2))
-        );
+        assert_eq!(a.feed(&at(2, State::Discharging), 10, 3), Some(Alarm::Critical(2)));
         assert_eq!(a.feed(&at(1, State::Discharging), 10, 3), None);
     }
 
@@ -158,17 +136,11 @@ mod tests {
     #[test]
     fn a_one_point_wobble_at_the_line_does_not_fire_again() {
         let mut a = Alarms::default();
-        assert_eq!(
-            a.feed(&at(3, State::Discharging), 10, 3),
-            Some(Alarm::Critical(3))
-        );
+        assert_eq!(a.feed(&at(3, State::Discharging), 10, 3), Some(Alarm::Critical(3)));
         assert_eq!(a.feed(&at(4, State::Discharging), 10, 3), None);
         assert_eq!(a.feed(&at(3, State::Discharging), 10, 3), None);
         let mut a = Alarms::default();
-        assert_eq!(
-            a.feed(&at(10, State::Discharging), 10, 0),
-            Some(Alarm::Low(10))
-        );
+        assert_eq!(a.feed(&at(10, State::Discharging), 10, 0), Some(Alarm::Low(10)));
         assert_eq!(a.feed(&at(11, State::Discharging), 10, 0), None);
         assert_eq!(a.feed(&at(10, State::Discharging), 10, 0), None);
     }
@@ -176,15 +148,9 @@ mod tests {
     #[test]
     fn rising_two_points_above_the_line_rearms() {
         let mut a = Alarms::default();
-        assert_eq!(
-            a.feed(&at(10, State::Discharging), 10, 0),
-            Some(Alarm::Low(10))
-        );
+        assert_eq!(a.feed(&at(10, State::Discharging), 10, 0), Some(Alarm::Low(10)));
         assert_eq!(a.feed(&at(12, State::Discharging), 10, 0), None);
-        assert_eq!(
-            a.feed(&at(10, State::Discharging), 10, 0),
-            Some(Alarm::Low(10))
-        );
+        assert_eq!(a.feed(&at(10, State::Discharging), 10, 0), Some(Alarm::Low(10)));
     }
 
     #[test]
@@ -194,11 +160,7 @@ mod tests {
         assert_eq!(s.feed(&at(10, State::Discharging), 10, true), Some(true));
         assert_eq!(s.feed(&at(9, State::Discharging), 10, true), None);
         assert_eq!(s.feed(&at(9, State::Charging), 10, true), Some(false));
-        assert_eq!(
-            s.feed(&at(9, State::Discharging), 10, true),
-            Some(true),
-            "unplugged again"
-        );
+        assert_eq!(s.feed(&at(9, State::Discharging), 10, true), Some(true), "unplugged again");
     }
 
     #[test]

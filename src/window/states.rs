@@ -227,10 +227,7 @@ impl State {
     /// At its normal client size `(cw, ch)`, or a size of its own when it never had one
     /// (`own_size`).
     fn restore_size(&mut self, w: WindowId, (cw, ch): (i32, i32)) {
-        if !self
-            .win_mut(w)
-            .is_some_and(|x| std::mem::take(&mut x.own_size))
-        {
+        if !self.win_mut(w).is_some_and(|x| std::mem::take(&mut x.own_size)) {
             let sent = self.request_size_kept(w, cw, ch);
             return self.hold_restored(w, sent);
         }
@@ -355,9 +352,8 @@ impl State {
         }
         self.cancel_interaction_for(w);
         self.toplevels.dirty = true;
-        let target = output
-            .filter(|o| self.fullscreen_target(o))
-            .map(|o| self.layout_box(Some(&o)));
+        let target =
+            output.filter(|o| self.fullscreen_target(o)).map(|o| self.layout_box(Some(&o)));
         let from = self.fit_output(w);
         let Some(win) = self.win_mut(w) else {
             return;
@@ -424,10 +420,8 @@ impl State {
 
     /// [`State::mark_suspended`] on every mapped window, configuring those that changed.
     pub(crate) fn mark_all_suspended(&mut self) {
-        let mapped: Vec<WindowId> = (self.windows.iter())
-            .filter(|w| w.mapped)
-            .map(|w| w.id)
-            .collect();
+        let mapped: Vec<WindowId> =
+            (self.windows.iter()).filter(|w| w.mapped).map(|w| w.id).collect();
         for w in mapped {
             if self.mark_suspended(w) {
                 self.send_configure(w);
@@ -452,10 +446,7 @@ impl State {
         let window = self
             .focused
             .filter(|&f| self.win(f).is_some_and(|f| f.mapped && !f.hidden()))
-            .map(|f| crate::mapfocus::Holder {
-                pid: self.client_pid(f),
-                ..Default::default()
-            });
+            .map(|f| crate::mapfocus::Holder { pid: self.client_pid(f), ..Default::default() });
         let reprise = self.dialogs.active || self.bar_shared.keys.is_some() || self.desktop_holds();
         let takes = crate::mapfocus::takes_focus_on_restore(
             self.desktop_locked(),

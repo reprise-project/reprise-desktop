@@ -35,11 +35,7 @@ const BIN_RESTORE: Rect = Rect::new(265, 344, BUTTON_W, BUTTON_H);
 /// Archive, Compressed and Encrypt contents stand for nothing here, so they are never ticked.
 pub fn bin_page(facts: &BinFacts, name: &str, icon: Option<Canvas>) -> Form {
     let mut items = vec![
-        Item::picture(
-            "icon",
-            Rect::new(LABEL_X, BIN_ICON_Y, ICON_PX, ICON_PX),
-            icon,
-        ),
+        Item::picture("icon", Rect::new(LABEL_X, BIN_ICON_Y, ICON_PX, ICON_PX), icon),
         Item::label_at(
             NAME,
             BIN_NAME.0,
@@ -64,42 +60,13 @@ pub fn bin_page(facts: &BinFacts, name: &str, icon: Option<Canvas>) -> Form {
     };
     let [first, second, attrs] = BIN_BLOCKS;
     let types = ("l_type", "v_type");
-    let y = row(
-        types,
-        &tr!("filesheet-bin-type"),
-        &facts.type_name,
-        BIN_VALUE_X,
-        first,
-        true,
-    );
+    let y = row(types, &tr!("filesheet-bin-type"), &facts.type_name, BIN_VALUE_X, first, true);
     let origins = ("l_origin", "v_origin");
-    let y = row(
-        origins,
-        &tr!("filesheet-bin-origin"),
-        &facts.origin,
-        BIN_VALUE_X,
-        y,
-        true,
-    );
-    row(
-        ("l_size", "v_size"),
-        &tr!("filesheet-bin-size"),
-        &facts.size,
-        BIN_VALUE_X,
-        y,
-        false,
-    );
+    let y = row(origins, &tr!("filesheet-bin-origin"), &facts.origin, BIN_VALUE_X, y, true);
+    row(("l_size", "v_size"), &tr!("filesheet-bin-size"), &facts.size, BIN_VALUE_X, y, false);
     let dates = [
-        (
-            ("l_deleted", "v_deleted"),
-            &tr!("filesheet-bin-deleted"),
-            &facts.deleted,
-        ),
-        (
-            ("l_made", "v_made"),
-            &tr!("filesheet-bin-created"),
-            &facts.created,
-        ),
+        (("l_deleted", "v_deleted"), &tr!("filesheet-bin-deleted"), &facts.deleted),
+        (("l_made", "v_made"), &tr!("filesheet-bin-created"), &facts.created),
     ];
     let mut y = second;
     for (ids, label, value) in dates {
@@ -116,49 +83,14 @@ pub fn bin_page(facts: &BinFacts, name: &str, icon: Option<Canvas>) -> Form {
     ));
     let [left, right] = BIN_CHECK_X;
     for (id, x, y, label, checked) in [
-        (
-            READ_ONLY,
-            left,
-            BIN_CHECK_Y[0],
-            &tr!("filesheet-bin-read-only"),
-            facts.read_only,
-        ),
-        (
-            HIDDEN,
-            right,
-            BIN_CHECK_Y[0],
-            &tr!("filesheet-bin-hidden"),
-            facts.hidden,
-        ),
-        (
-            "archive",
-            left,
-            BIN_CHECK_Y[1],
-            &tr!("filesheet-bin-archive"),
-            false,
-        ),
-        (
-            "compress",
-            left,
-            BIN_CHECK_Y[2],
-            &tr!("filesheet-bin-compressed"),
-            false,
-        ),
-        (
-            "encrypt",
-            left,
-            BIN_CHECK_Y[3],
-            &tr!("filesheet-bin-encrypt-contents"),
-            false,
-        ),
+        (READ_ONLY, left, BIN_CHECK_Y[0], &tr!("filesheet-bin-read-only"), facts.read_only),
+        (HIDDEN, right, BIN_CHECK_Y[0], &tr!("filesheet-bin-hidden"), facts.hidden),
+        ("archive", left, BIN_CHECK_Y[1], &tr!("filesheet-bin-archive"), false),
+        ("compress", left, BIN_CHECK_Y[2], &tr!("filesheet-bin-compressed"), false),
+        ("encrypt", left, BIN_CHECK_Y[3], &tr!("filesheet-bin-encrypt-contents"), false),
     ] {
         items.push(check_enabled(id, x, y, label, tick(checked), false));
     }
-    items.push(button(
-        RESTORE,
-        BIN_RESTORE,
-        &tr!("filesheet-bin-restore"),
-        true,
-    ));
+    items.push(button(RESTORE, BIN_RESTORE, &tr!("filesheet-bin-restore"), true));
     Form::new(items)
 }

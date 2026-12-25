@@ -46,18 +46,9 @@ pub struct Answer {
 pub fn answer(form: &Form, ev: &Event) -> Option<Answer> {
     let remember = form.checked(REMEMBER).unwrap_or(false);
     match ev {
-        Event::Pressed(ALLOW) => Some(Answer {
-            allow: true,
-            remember,
-        }),
-        Event::Pressed(DENY) | Event::Default => Some(Answer {
-            allow: false,
-            remember,
-        }),
-        Event::Cancel => Some(Answer {
-            allow: false,
-            remember: false,
-        }),
+        Event::Pressed(ALLOW) => Some(Answer { allow: true, remember }),
+        Event::Pressed(DENY) | Event::Default => Some(Answer { allow: false, remember }),
+        Event::Cancel => Some(Answer { allow: false, remember: false }),
         _ => None,
     }
 }
@@ -82,23 +73,13 @@ struct Plan {
 /// At 100%, for text at `px` that grows by `u`: a paragraph wraps at its grown column's width.
 fn plan(f: &Fields, text: &TextRenderer, px: u32, u: TextUnits) -> Plan {
     let col = u.len(W - TEXT_X - MARGIN);
-    let wrap = |body: &str| {
-        crate::text::wrap(text, body, col, px)
-            .into_iter()
-            .map(String::from)
-    };
+    let wrap = |body: &str| crate::text::wrap(text, body, col, px).into_iter().map(String::from);
     let question: Vec<String> = wrap(&f.question()).collect();
     let detail_y = TEXT_Y + question.len() as i32 * LINE_H + GAP;
     let detail: Vec<String> = wrap(&detail_text()).collect();
     let check_y = (detail_y + detail.len() as i32 * LINE_H + GAP).max(ICON_XY.1 + ICON + GAP);
     let button_y = check_y + LINE_H + BUTTON_GAP_Y;
-    Plan {
-        question,
-        detail,
-        detail_y,
-        check_y,
-        button_y,
-    }
+    Plan { question, detail, detail_y, check_y, button_y }
 }
 
 /// A long program name wraps and makes the prompt taller.
@@ -171,10 +152,7 @@ mod tests {
     }
 
     fn fields() -> Fields {
-        Fields {
-            program: "Maps".into(),
-            icon: None,
-        }
+        Fields { program: "Maps".into(), icon: None }
     }
 
     #[test]
@@ -183,11 +161,7 @@ mod tests {
         let mut f = form(&fields(), &text, px, TextUnits::ONE);
         assert_eq!(f.focus().map(|i| f.items[i].id), Some(DENY));
         assert_eq!(f.default_button().map(|i| f.items[i].id), Some(DENY));
-        assert_eq!(
-            f.checked(REMEMBER),
-            Some(true),
-            "remembering is the default"
-        );
+        assert_eq!(f.checked(REMEMBER), Some(true), "remembering is the default");
         let yes = |allow, remember| Some(Answer { allow, remember });
         assert_eq!(answer(&f, &Event::Pressed(ALLOW)), yes(true, true));
         assert_eq!(answer(&f, &Event::Pressed(DENY)), yes(false, true));
@@ -254,21 +228,9 @@ mod tests {
         draw(&mut c, &text, &theme.paint(), &f, px);
         let r = |id: &str| f.item(id).unwrap().rect;
         let (allow, deny, check) = (r(ALLOW), r(DENY), r(REMEMBER));
-        assert_eq!(
-            c.get(deny.x, deny.y + 5),
-            cs.button_text.argb(),
-            "Deny's ring"
-        );
-        assert_eq!(
-            c.get(allow.x, allow.y + 5),
-            cs.button_hilight.argb(),
-            "Allow's raised edge"
-        );
-        assert_eq!(
-            c.get(check.x, check.y + 5),
-            cs.button_shadow.argb(),
-            "the box edge"
-        );
+        assert_eq!(c.get(deny.x, deny.y + 5), cs.button_text.argb(), "Deny's ring");
+        assert_eq!(c.get(allow.x, allow.y + 5), cs.button_hilight.argb(), "Allow's raised edge");
+        assert_eq!(c.get(check.x, check.y + 5), cs.button_shadow.argb(), "the box edge");
         let tick = (check.x + 2..check.right() - 2)
             .flat_map(|x| (check.y + 2..check.bottom() - 2).map(move |y| (x, y)))
             .filter(|&(x, y)| c.get(x, y) == cs.window_text.argb())
@@ -305,10 +267,7 @@ mod tests {
                 .flat_map(|y| (allow.x..allow.right()).map(move |x| (x, y)))
                 .filter(|&(x, y)| c.get(x, y) != classic.get(x, y))
                 .count();
-            assert!(
-                differs > 100,
-                "{i:?}: Allow is the look's button ({differs} px)"
-            );
+            assert!(differs > 100, "{i:?}: Allow is the look's button ({differs} px)");
         }
     }
 
@@ -316,20 +275,11 @@ mod tests {
     #[ignore = "preview for scripts/pixels-unchanged.sh"]
     fn render_locationprompt() {
         let (text, px) = rend();
-        let theme = Theme {
-            access_keys: true,
-            ..Theme::default()
-        };
+        let theme = Theme { access_keys: true, ..Theme::default() };
         let fields = fields();
         let (w, h) = client(&fields, &text, px, TextUnits::ONE);
         let mut c = Canvas::new(w as u32, h as u32);
-        draw(
-            &mut c,
-            &text,
-            &theme.paint(),
-            &form(&fields, &text, px, TextUnits::ONE),
-            px,
-        );
+        draw(&mut c, &text, &theme.paint(), &form(&fields, &text, px, TextUnits::ONE), px);
         crate::raster::write_preview(&c, "locationprompt-preview.png");
     }
 }

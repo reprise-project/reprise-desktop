@@ -46,10 +46,7 @@ fn menus() -> Vec<(String, Vec<MenuItem>)> {
     vec![
         (
             tr!("menu-edit"),
-            vec![
-                mi(tr!("menu-copy"), Some("Ctrl+C")),
-                mi(tr!("menu-paste"), Some("Ctrl+V")),
-            ],
+            vec![mi(tr!("menu-copy"), Some("Ctrl+C")), mi(tr!("menu-paste"), Some("Ctrl+V"))],
         ),
         (
             tr!("menu-view"),
@@ -107,11 +104,7 @@ impl Calculator {
 
     fn restore(&mut self, path: PathBuf) {
         let k: Kept = repriseconf::statefile::load(&path);
-        let mode = if k.scientific {
-            Mode::Scientific
-        } else {
-            Mode::Standard
-        };
+        let mode = if k.scientific { Mode::Scientific } else { Mode::Standard };
         self.calc.set_mode(mode);
         self.history = k.history;
         self.relayout();
@@ -120,10 +113,7 @@ impl Calculator {
 
     /// Writes only what changed, so another Calculator's change to the other stands.
     fn persist(&mut self) {
-        let now = Kept {
-            scientific: self.calc.mode == Mode::Scientific,
-            history: self.history,
-        };
+        let now = Kept { scientific: self.calc.mode == Mode::Scientific, history: self.history };
         if let Some((path, saved)) = &mut self.kept
             && *saved != now
             && repriseconf::statefile::save_changes(path, saved, &now)
@@ -136,18 +126,12 @@ impl Calculator {
         let set = |item: &mut MenuItem, on: bool| item.set_checked(on);
         let view = &mut self.bar.menus[title::VIEW];
         set(&mut view[row::STANDARD], self.calc.mode == Mode::Standard);
-        set(
-            &mut view[row::SCIENTIFIC],
-            self.calc.mode == Mode::Scientific,
-        );
+        set(&mut view[row::SCIENTIFIC], self.calc.mode == Mode::Scientific);
         set(&mut view[row::HISTORY], self.history);
     }
 
     fn size(&self, ctx: &Ctx) -> (i32, i32) {
-        let (w, h) = ctx
-            .forms()
-            .text
-            .size(calculator::client(self.calc.mode, self.history));
+        let (w, h) = ctx.forms().text.size(calculator::client(self.calc.mode, self.history));
         (w, h + menubar::bar_h(&ctx.theme.controls()))
     }
 
@@ -191,14 +175,8 @@ impl Calculator {
 
     fn command(&mut self, title: usize, row: usize) -> Reply {
         match (title, row) {
-            (title::EDIT, row::COPY) => Reply {
-                copy: self.calc.copy_text(),
-                ..Reply::none()
-            },
-            (title::EDIT, row::PASTE) => Reply {
-                paste: true,
-                ..Reply::redraw()
-            },
+            (title::EDIT, row::COPY) => Reply { copy: self.calc.copy_text(), ..Reply::none() },
+            (title::EDIT, row::PASTE) => Reply { paste: true, ..Reply::redraw() },
             (title::VIEW, row::STANDARD) => self.set_mode(Mode::Standard),
             (title::VIEW, row::SCIENTIFIC) => self.set_mode(Mode::Scientific),
             (title::VIEW, row::HISTORY) => {
@@ -317,10 +295,7 @@ impl Calculator {
                     Action::Chosen { title, row, .. } => return self.command(title, row),
                     Action::Redraw => return Reply::redraw(),
                     Action::Passed => {
-                        return Reply {
-                            redraw: true,
-                            ..self.pointer(p, ev, ctx)
-                        };
+                        return Reply { redraw: true, ..self.pointer(p, ev, ctx) };
                     }
                     Action::Ignored => {}
                 }
@@ -333,21 +308,10 @@ impl Calculator {
             PointerInput::Leave => title_lit = self.bar.leave(),
             _ => {}
         }
-        if let PointerInput::Press {
-            x,
-            y,
-            button: BTN_MIDDLE,
-            ..
-        } = *p
-            && self
-                .form
-                .rect(calculator::DISPLAY)
-                .is_some_and(|r| r.contains(x, y))
+        if let PointerInput::Press { x, y, button: BTN_MIDDLE, .. } = *p
+            && self.form.rect(calculator::DISPLAY).is_some_and(|r| r.contains(x, y))
         {
-            return Reply {
-                paste_primary: true,
-                ..Reply::none()
-            };
+            return Reply { paste_primary: true, ..Reply::none() };
         }
         let mut reply = match form_input(&mut self.form, ev, ctx) {
             Some(e) => self.form_event(e),
@@ -396,10 +360,7 @@ impl App for Calculator {
                 }
                 Reply::redraw()
             }
-            Event::CloseRequest => Reply {
-                quit: true,
-                ..Reply::none()
-            },
+            Event::CloseRequest => Reply { quit: true, ..Reply::none() },
             Event::Focus(false) => {
                 self.alt_arm.interrupt();
                 self.bar.close();
@@ -423,18 +384,8 @@ impl App for Calculator {
         let (forms, origin) = self.pad(ctx);
         self.form.origin = origin;
         c.fill_rect(c.bounds(), forms.colors.button_face);
-        let p = Paint {
-            s: 1,
-            ..forms.paint()
-        };
-        calculator::draw(
-            c,
-            &ctx.text,
-            &p,
-            &self.form,
-            &self.calc,
-            forms.fonts.size_px,
-        );
+        let p = Paint { s: 1, ..forms.paint() };
+        calculator::draw(c, &ctx.text, &p, &self.form, &self.calc, forms.fonts.size_px);
         let lay = self.bar_layout(ctx);
         self.bar.draw(c, &ctx.text, &ctx.theme, &lay);
     }
@@ -468,9 +419,7 @@ pub fn main(_args: Vec<std::ffi::OsString>) {
     calc.restore(repriseconf::statefile::path("calc"));
     let forms = repriseapp::start_forms();
     calc.asked = {
-        let (w, h) = forms
-            .text
-            .size(calculator::client(calc.calc.mode, calc.history));
+        let (w, h) = forms.text.size(calculator::client(calc.calc.mode, calc.history));
         (w, h + menubar::bar_h(&forms.controls()))
     };
     repriseapp::run(Box::new(calc)).unwrap_or_else(|e| e.exit());

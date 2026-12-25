@@ -155,11 +155,7 @@ struct Asked {
 
 impl Asked {
     fn of(state: &State, w: WindowId) -> Asked {
-        Asked {
-            back: Returning::of(state, w),
-            process: state.client_pidfd(w),
-            used: false,
-        }
+        Asked { back: Returning::of(state, w), process: state.client_pidfd(w), used: false }
     }
 }
 
@@ -192,15 +188,7 @@ pub fn begin(state: &mut State, goal: Goal, cmd: Option<String>, origin: Origin)
 /// update just before the computer goes down (`offlineupdate::around`).
 pub fn begin_updates(state: &mut State, goal: Goal, cmd: String, updates: Updates) {
     let cmd = Some(cmd);
-    check(
-        state,
-        goal,
-        cmd,
-        Aim::Clear,
-        updates,
-        false,
-        Origin::Desktop,
-    );
+    check(state, goal, cmd, Aim::Clear, updates, false, Origin::Desktop);
 }
 
 /// Restart with `cmd` into `boot`; Skip from an unticked Install updates check box takes back an
@@ -212,29 +200,13 @@ pub fn begin_into(state: &mut State, cmd: String, boot: BootTarget, updates: Upd
         Updates::Install => Updates::Leave,
         u => u,
     };
-    check(
-        state,
-        Goal::Restart,
-        cmd,
-        aim,
-        updates,
-        false,
-        Origin::Desktop,
-    );
+    check(state, Goal::Restart, cmd, aim, updates, false, Origin::Desktop);
 }
 
 pub fn begin_critical(state: &mut State, cmd: String) {
     let cmd = Some(cmd);
     let updates = Updates::Leave;
-    check(
-        state,
-        Goal::TurnOff,
-        cmd,
-        Aim::Clear,
-        updates,
-        true,
-        Origin::Console,
-    );
+    check(state, Goal::TurnOff, cmd, Aim::Clear, updates, true, Origin::Console);
 }
 
 /// What a power attempt does with logind's restart target before it acts.
@@ -385,9 +357,9 @@ fn with_trigger(password: Password, verdict: Verdict) -> Result<Password, Refuse
     match verdict {
         Verdict::Allowed => Ok(password),
         Verdict::Prompts => Ok(password.or(Password::Yes)),
-        Verdict::Refused => Err(Refused::Failed(not_set(&reprisekit::kit_tr!(
-            "polkit-not-allowed"
-        )))),
+        Verdict::Refused => {
+            Err(Refused::Failed(not_set(&reprisekit::kit_tr!("polkit-not-allowed"))))
+        }
     }
 }
 
@@ -467,10 +439,7 @@ fn start(
         }
         return;
     }
-    log::info!(
-        "session end: {goal:?}{}",
-        if critical { " (critical battery)" } else { "" }
-    );
+    log::info!("session end: {goal:?}{}", if critical { " (critical battery)" } else { "" });
     // The apps a cancelled end is still to bring back are in the list it kept.
     state.session.kept = !state.session.returning.is_empty();
     state.powering.went_on = false;
@@ -520,10 +489,7 @@ fn start(
         password,
         unasked: Vec::new(),
         drawn_from: None,
-        parting: Parting {
-            own_first: !ask_portal || no_reports,
-            ..Parting::default()
-        },
+        parting: Parting { own_first: !ask_portal || no_reports, ..Parting::default() },
     });
     feed(state, Event::Start { critical });
     if ask_portal && !critical && !no_reports {
@@ -604,9 +570,9 @@ fn feed(state: &mut State, event: Event) {
             Effect::AskAgain => ask_again(state),
             Effect::EndListed => end_listed(state),
             Effect::EndAll => end_all(state),
-            Effect::Finish {
-                override_inhibitors,
-            } => finish(state, override_inhibitors, was.critical()),
+            Effect::Finish { override_inhibitors } => {
+                finish(state, override_inhibitors, was.critical())
+            }
             Effect::Stop => cancel(state),
         }
     }
@@ -629,10 +595,8 @@ fn hear_report(state: &mut State, r: Report) {
         return;
     };
     if !r.unchecked {
-        e.reasons = (r.holders.iter())
-            .filter(|h| !h.shutdown_only && h.pid.is_some())
-            .cloned()
-            .collect();
+        e.reasons =
+            (r.holders.iter()).filter(|h| !h.shutdown_only && h.pid.is_some()).cloned().collect();
     }
     let mut holders = r.holders;
     if r.logind_unread {
@@ -642,8 +606,7 @@ fn hear_report(state: &mut State, r: Report) {
     let parting = matches!(e.stage, Stage::Parting { .. });
     if parting && !r.unchecked {
         // Let go of since End Now: the program is asked to close as any other, and holds anew.
-        e.overridden
-            .retain(|o| holders.iter().any(|h| same_holder(o, h)));
+        e.overridden.retain(|o| holders.iter().any(|h| same_holder(o, h)));
     }
     e.holders = Some(holders);
     // The closing's box lists logind's holds, which no program's window can let go of.
@@ -719,9 +682,8 @@ fn start_parting(state: &mut State) {
     let Some(e) = state.ending.as_ref() else {
         return;
     };
-    let unasked = (before.iter().copied())
-        .filter(|&w| !e.parting.stays(state.client_pid(w)))
-        .collect();
+    let unasked =
+        (before.iter().copied()).filter(|&w| !e.parting.stays(state.client_pid(w))).collect();
     if let Some(e) = state.ending.as_mut() {
         e.parting.before = before;
         e.unasked = unasked;
@@ -753,10 +715,8 @@ fn take_up_unanswered(state: &mut State) {
     };
     e.parting.before.retain(|w| !answer(w));
     let before = e.parting.asked.len();
-    (e.parting.asked).extend(now.into_iter().map(|a| Asked {
-        used: a.used,
-        ..Asked::of(state, a.back.window)
-    }));
+    (e.parting.asked)
+        .extend(now.into_iter().map(|a| Asked { used: a.used, ..Asked::of(state, a.back.window) }));
     let questions = questions(state, &e);
     let mut waited = e.parting.asked.split_off(before);
     waited.retain(|a| {
@@ -766,13 +726,9 @@ fn take_up_unanswered(state: &mut State) {
         (waited.iter()).any(|a| question_of(state, &questions, a.back.pid) == Some(*q))
     };
     let question = questions.iter().rev().copied().find(asks);
-    e.unasked
-        .retain(|w| !waited.iter().any(|a| a.back.window == *w));
+    e.unasked.retain(|w| !waited.iter().any(|a| a.back.window == *w));
     e.parting.asked.extend(waited);
-    state.unanswered = Unanswered {
-        asked: later,
-        boxes,
-    };
+    state.unanswered = Unanswered { asked: later, boxes };
     state.ending = Some(e);
     if let Some(q) = question {
         log::info!("session end: a program still asks since the cancelled end");
@@ -1019,10 +975,7 @@ fn listed_of(e: &Ending, pids: Vec<i32>) -> Vec<i32> {
 
 /// The processes of `programs` the `listed` holders hold off the end in.
 fn holder_pids(programs: &[Program], listed: &[Holder]) -> Vec<i32> {
-    (programs.iter())
-        .filter(|p| listed.iter().any(|h| holds(h, p)))
-        .filter_map(|p| p.pid)
-        .collect()
+    (programs.iter()).filter(|p| listed.iter().any(|h| holds(h, p))).filter_map(|p| p.pid).collect()
 }
 
 /// End every program with a window, also one whose connecting process exited while a child
@@ -1214,16 +1167,7 @@ fn finish(state: &mut State, override_inhibitors: bool, critical: bool) {
     if let Some(i) = prompt_index(state) {
         state.close_dialog_at(i);
     }
-    go_on(
-        state,
-        e.goal,
-        e.cmd,
-        e.aim,
-        e.updates,
-        override_inhibitors,
-        e.password,
-        critical,
-    );
+    go_on(state, e.goal, e.cmd, e.aim, e.updates, override_inhibitors, e.password, critical);
 }
 
 /// Wait for screenshot files under way, [`SAVE_SHOTS`] at most, fade the screen out, then end: stop
@@ -1262,20 +1206,12 @@ fn go_on(
                 state,
                 SAVE_SHOTS,
                 Box::new(move |state| {
-                    let how = Run {
-                        wind_down_for: Some(goal),
-                        faded: false,
-                        ..how
-                    };
+                    let how = Run { wind_down_for: Some(goal), faded: false, ..how };
                     attempt(state, Act::of(goal), cmd, aim, how);
                 }),
             );
         }
-        cmd => wind_down(
-            state,
-            goal,
-            Box::new(move |state| act(state, goal, cmd, aim, how)),
-        ),
+        cmd => wind_down(state, goal, Box::new(move |state| act(state, goal, cmd, aim, how))),
     }
 }
 
@@ -1325,12 +1261,7 @@ fn fade_out(
     saves: Duration,
     end: OnLoop,
 ) -> Arc<Mutex<Wait>> {
-    let wait = Arc::new(Mutex::new(Wait {
-        faded: false,
-        told,
-        heard,
-        end: Some(end),
-    }));
+    let wait = Arc::new(Mutex::new(Wait { faded: false, told, heard, end: Some(end) }));
     let faded = Arc::clone(&wait);
     crate::screenshot::when_saved(
         state,
@@ -1374,11 +1305,7 @@ fn arrive(wait: &Mutex<Wait>, state: &mut State, mark: impl FnOnce(&mut Wait)) {
     let end = {
         let mut w = wait.lock().unwrap_or_else(|e| e.into_inner());
         mark(&mut w);
-        if w.faded && w.told && w.heard {
-            w.end.take()
-        } else {
-            None
-        }
+        if w.faded && w.told && w.heard { w.end.take() } else { None }
     };
     if let Some(end) = end {
         end(state);
@@ -1504,15 +1431,7 @@ pub fn anyway(state: &mut State, again: Again) {
             return sleep_with(state, again.act, again.cmd, Aim::Leave, how);
         }
     };
-    check(
-        state,
-        goal,
-        Some(again.cmd),
-        Aim::Leave,
-        again.updates,
-        false,
-        Origin::Desktop,
-    );
+    check(state, goal, Some(again.cmd), Aim::Leave, again.updates, false, Origin::Desktop);
 }
 
 /// The power actions run off the loop ([`attempt`]), one at a time. Each is numbered; one given up
@@ -1592,10 +1511,7 @@ impl Powering {
     }
 
     fn ticket(&self, id: u64) -> Ticket {
-        Ticket {
-            id,
-            newest: Arc::clone(&self.newest),
-        }
+        Ticket { id, newest: Arc::clone(&self.newest) }
     }
 }
 
@@ -1655,10 +1571,7 @@ fn await_down(state: &mut State, id: u64, act: Act, updates: Updates) {
         TimeoutAction::Drop
     });
     if let Err(e) = armed {
-        log::warn!(
-            "session end: no timer for a {act:?} that is done: {}",
-            e.error
-        );
+        log::warn!("session end: no timer for a {act:?} that is done: {}", e.error);
     }
 }
 
@@ -1715,11 +1628,7 @@ fn attempt(state: &mut State, act: Act, cmd: String, aim: Aim, how: Run) {
     if let Err(e) = deadline {
         log::warn!("session end: no deadline for {act:?}: {}", e.error);
     }
-    let again = Again {
-        act,
-        cmd: cmd.clone(),
-        updates: how.updates,
-    };
+    let again = Again { act, cmd: cmd.clone(), updates: how.updates };
     let (bus, made) = (Arc::clone(&state.offline.bus), state.offline.made.clone());
     let spawned = state.spawn_job(move || {
         let failed = unpanicked(|| {
@@ -1776,10 +1685,9 @@ fn elsewhere(
     }
     match made.take_back(bus, Some(id)) {
         Left::Nothing => None,
-        Left::Stays => Some(Failed::Updates(Some(Pick {
-            title: boot.title.clone(),
-            cleared: true,
-        }))),
+        Left::Stays => {
+            Some(Failed::Updates(Some(Pick { title: boot.title.clone(), cleared: true })))
+        }
         Left::Down => Some(Failed::Down),
     }
 }
@@ -1932,10 +1840,7 @@ fn restart_into(
         }
     };
     Some(match failed {
-        Failed::Updates(None) => Failed::Updates(Some(Pick {
-            title: boot.title.clone(),
-            cleared,
-        })),
+        Failed::Updates(None) => Failed::Updates(Some(Pick { title: boot.title.clone(), cleared })),
         failed => failed,
     })
 }
@@ -1989,10 +1894,7 @@ fn answered(
             hold_back(state, &set, Again { updates, ..again });
         }
         Some(Failed::Updates(into)) => {
-            let again = Again {
-                updates: Updates::Leave,
-                ..again
-            };
+            let again = Again { updates: Updates::Leave, ..again };
             hold_back(state, &updates_set(into.as_ref()), again);
         }
         Some(Failed::Refused(why)) => refuse(state, act, &why),
@@ -2022,10 +1924,7 @@ fn hold_back(state: &mut State, set: &str, again: Again) {
     desktop_back(state, act);
     let lock = format!("{}\n\n{set}", tr!("pow-could-not", action = act.on("the")));
     crate::lockview::refused(state, lock);
-    let text = format!(
-        "{set}\n\n{}",
-        tr!("pow-do-you-want", action = act.on("the"))
-    );
+    let text = format!("{set}\n\n{}", tr!("pow-do-you-want", action = act.on("the")));
     let d = crate::dialog::Dialog::power_anyway(&act.title(), text, &act.anyway(), again);
     state.open_dialog(d);
     let boxes = state.dialogs.views.iter().map(|v| &v.dialog);
@@ -2048,14 +1947,12 @@ pub(crate) fn held_box_gone(state: &mut State) {
 fn updates_set(into: Option<&Pick>) -> String {
     let set = tr!("pow-updates-set");
     match into {
-        Some(Pick {
-            title,
-            cleared: true,
-        }) => tr!("pow-updates-set-cleared", set = set, title = title.as_str()),
-        Some(Pick {
-            title,
-            cleared: false,
-        }) => tr!("pow-updates-set-pending", set = set, title = title.as_str()),
+        Some(Pick { title, cleared: true }) => {
+            tr!("pow-updates-set-cleared", set = set, title = title.as_str())
+        }
+        Some(Pick { title, cleared: false }) => {
+            tr!("pow-updates-set-pending", set = set, title = title.as_str())
+        }
         None => set,
     }
 }
@@ -2205,10 +2102,7 @@ fn refuse(state: &mut State, act: Act, why: &Refused) {
 /// Show why `act` did not happen, on the lock and in a message box.
 fn tell(state: &mut State, act: Act, why: &Refused) {
     crate::lockview::refused(state, refusal_text(act, &unnamed(why)));
-    state.open_dialog(crate::dialog::Dialog::error(
-        &act.title(),
-        refusal_text(act, why),
-    ));
+    state.open_dialog(crate::dialog::Dialog::error(&act.title(), refusal_text(act, why)));
 }
 
 /// `why` for the lock, which anyone at the computer reads: it names no program and quotes no
@@ -2228,11 +2122,7 @@ fn lock_failed() -> String {
 }
 
 fn refusal_text(act: Act, why: &Refused) -> String {
-    format!(
-        "{}\n\n{}",
-        tr!("pow-could-not", action = act.on("the")),
-        reason(act, why)
-    )
+    format!("{}\n\n{}", tr!("pow-could-not", action = act.on("the")), reason(act, why))
 }
 
 fn reason(act: Act, why: &Refused) -> String {
@@ -2253,10 +2143,7 @@ fn reason(act: Act, why: &Refused) -> String {
             text
         }
         Refused::Failed(m) => m.clone(),
-        Refused::Late => tr!(
-            "pow-late",
-            minutes = (ANSWER_WITHIN.as_secs() / 60).to_string()
-        ),
+        Refused::Late => tr!("pow-late", minutes = (ANSWER_WITHIN.as_secs() / 60).to_string()),
         Refused::Internal => tr!("pow-internal"),
         Refused::Stays(None) => tr!("pow-updates-stay"),
         Refused::Stays(Some(why)) => format!("{}\n\n{}", reason(act, why), tr!("pow-updates-stay")),
@@ -2393,23 +2280,13 @@ async fn with_holders(conn: &zbus::Connection, verb: Verb, why: Refused) -> Refu
     }
     let holders = (logind_holders(conn, verb.inhibited_by(), &mut Outage::default()).await)
         .unwrap_or_default();
-    if holders.is_empty() {
-        why
-    } else {
-        Refused::Held(holders)
-    }
+    if holders.is_empty() { why } else { Refused::Held(holders) }
 }
 
 /// A call that fails lets the end go ahead: the action itself reports.
 async fn can(conn: &zbus::Connection, verb: Verb) -> Result<Password, Refused> {
     let reply = conn
-        .call_method(
-            Some(LOGIND),
-            LOGIND_PATH,
-            Some(LOGIND_MANAGER),
-            verb.can(),
-            &(),
-        )
+        .call_method(Some(LOGIND), LOGIND_PATH, Some(LOGIND_MANAGER), verb.can(), &())
         .await
         .and_then(|m| m.body().deserialize::<String>());
     match reply {
@@ -2432,11 +2309,7 @@ async fn can(conn: &zbus::Connection, verb: Verb) -> Result<Password, Refused> {
 const SKIP_INHIBITORS: u64 = 1 << 4;
 
 fn logind_flags(override_inhibitors: bool) -> u64 {
-    if override_inhibitors {
-        SKIP_INHIBITORS
-    } else {
-        0
-    }
+    if override_inhibitors { SKIP_INHIBITORS } else { 0 }
 }
 
 /// A logind without `*WithFlags` (before 248) or without the skip flag
@@ -2474,15 +2347,10 @@ async fn call(verb: Verb, override_inhibitors: bool, interactive: bool) -> Optio
             false => zbus::proxy::MethodFlags::empty(),
         };
         let flags = logind_flags(override_inhibitors);
-        match proxy
-            .call_with_flags::<_, _, ()>(verb.method_with_flags(), auth, &(flags,))
-            .await
-        {
+        match proxy.call_with_flags::<_, _, ()>(verb.method_with_flags(), auth, &(flags,)).await {
             Err(e) if too_old_for_flags(&e) => {
                 log::info!("session end: {}: {e}", verb.method_with_flags());
-                proxy
-                    .call_with_flags::<_, _, ()>(verb.method(), auth, &(interactive,))
-                    .await
+                proxy.call_with_flags::<_, _, ()>(verb.method(), auth, &(interactive,)).await
             }
             r => r,
         }
@@ -2540,8 +2408,7 @@ fn run(cmd: &str, env: &crate::spawn::SessionEnv, after_exit: Duration) -> Optio
         return Some(Refused::NotAllowed);
     };
     crate::spawn::detach(&mut c);
-    c.stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::piped());
+    c.stdout(std::process::Stdio::null()).stderr(std::process::Stdio::piped());
     let mut child = match c.spawn() {
         Ok(child) => child,
         Err(e) => return Some(Refused::Failed(not_started(cmd, &e))),
@@ -2663,11 +2530,7 @@ fn group<I: Copy + Eq>(windows: Vec<Shown<I>>) -> Vec<Program> {
     for w in &windows {
         let k = key(w);
         let owned = w.owner.is_some();
-        let name = if w.title.is_empty() {
-            w.app_id.clone()
-        } else {
-            w.title.clone()
-        };
+        let name = if w.title.is_empty() { w.app_id.clone() } else { w.title.clone() };
         match out.iter_mut().find(|(at, _, _)| *at == k) {
             // An owned window names the program only until an unowned
             // one comes.
@@ -2677,15 +2540,7 @@ fn group<I: Copy + Eq>(windows: Vec<Shown<I>>) -> Vec<Program> {
                     *named_by_owned = false;
                 }
             }
-            None => out.push((
-                k,
-                Program {
-                    pid: w.pid,
-                    app_id: w.app_id.clone(),
-                    name,
-                },
-                owned,
-            )),
+            None => out.push((k, Program { pid: w.pid, app_id: w.app_id.clone(), name }, owned)),
         }
     }
     out.into_iter().map(|(_, p, _)| p).collect()
@@ -2706,13 +2561,8 @@ fn holds(h: &Holder, p: &Program) -> bool {
 }
 
 fn rows(programs: &[Program], holders: &[Holder], name_of: impl Fn(&str) -> String) -> Vec<Row> {
-    let mut rows: Vec<Row> = programs
-        .iter()
-        .map(|p| Row {
-            name: p.name.clone(),
-            reason: String::new(),
-        })
-        .collect();
+    let mut rows: Vec<Row> =
+        programs.iter().map(|p| Row { name: p.name.clone(), reason: String::new() }).collect();
     for h in holders {
         let window = programs.iter().position(|p| holds(h, p));
         match window {
@@ -2721,11 +2571,7 @@ fn rows(programs: &[Program], holders: &[Holder], name_of: impl Fn(&str) -> Stri
             }
             _ => {
                 let row = Row {
-                    name: if h.shutdown_only {
-                        h.who.clone()
-                    } else {
-                        name_of(&h.who)
-                    },
+                    name: if h.shutdown_only { h.who.clone() } else { name_of(&h.who) },
                     reason: h.why.clone(),
                 };
                 // A program may hold the session twice for one reason.
@@ -2764,13 +2610,7 @@ pub(crate) fn box_has_keys(state: &State) -> bool {
 
 /// Whether the end is asking without the portal's answer, so the prompt lists every program.
 fn unchecked_asking(e: &Ending) -> bool {
-    matches!(
-        e.stage,
-        Stage::Asking {
-            unchecked: true,
-            ..
-        }
-    )
+    matches!(e.stage, Stage::Asking { unchecked: true, .. })
 }
 
 /// The programs the prompt lists in its first rows, in order. While asking, only those holding
@@ -2821,9 +2661,7 @@ fn questions(state: &State, e: &Ending) -> Vec<WindowId> {
 fn question_of(state: &State, questions: &[WindowId], pid: Option<i32>) -> Option<WindowId> {
     pid?;
     let over = |q: WindowId| state.owner(q).and_then(|o| state.client_pid(o));
-    (questions.iter().rev())
-        .find(|&&q| over(q) == pid || state.client_pid(q) == pid)
-        .copied()
+    (questions.iter().rev()).find(|&&q| over(q) == pid || state.client_pid(q) == pid).copied()
 }
 
 /// Bring up the window of the program on the prompt's row `row`, or the question it has up,
@@ -2966,15 +2804,8 @@ fn sync_prompt(state: &mut State) {
             r.reason = tr!("pow-asking");
         }
     }
-    let mut fields = endsession::Fields {
-        goal,
-        rows,
-        icon: None,
-        critical,
-        unchecked,
-        closed,
-        room: None,
-    };
+    let mut fields =
+        endsession::Fields { goal, rows, icon: None, critical, unchecked, closed, room: None };
     if recording {
         fields.rows.push(Row {
             name: tr!("pow-screen-recording"),
@@ -3202,11 +3033,7 @@ async fn poll(
             system = None;
         }
         holders.extend(logind.into_iter().flatten());
-        let report = Report {
-            holders,
-            unchecked,
-            logind_unread,
-        };
+        let report = Report { holders, unchecked, logind_unread };
         if tx.send(report).is_err() {
             break;
         }
@@ -3359,8 +3186,7 @@ async fn session_end_call(
 ) -> zbus::Result<Vec<(String, String, u32)>> {
     let query = async |ending: bool| {
         let body = (ending,);
-        conn.call_method(Some(PORTAL), PORTAL_PATH, Some(SESSION_END), "Query", &body)
-            .await
+        conn.call_method(Some(PORTAL), PORTAL_PATH, Some(SESSION_END), "Query", &body).await
     };
     let reply = match *told {
         Told::Over => query(false).await,
@@ -3390,21 +3216,14 @@ async fn logind_holders(
 ) -> Option<Vec<Holder>> {
     type Inhibitor = (String, String, String, String, u32, u32);
     let reply = conn
-        .call_method(
-            Some(LOGIND),
-            LOGIND_PATH,
-            Some(LOGIND_MANAGER),
-            "ListInhibitors",
-            &(),
-        )
+        .call_method(Some(LOGIND), LOGIND_PATH, Some(LOGIND_MANAGER), "ListInhibitors", &())
         .await
         .and_then(|m| m.body().deserialize::<Vec<Inhibitor>>());
     match reply {
         Ok(v) => {
             outage.over();
             Some(blocks(
-                v.into_iter()
-                    .map(|(what, who, why, mode, _, _)| (what, who, why, mode)),
+                v.into_iter().map(|(what, who, why, mode, _, _)| (what, who, why, mode)),
                 blocked,
             ))
         }
@@ -3459,11 +3278,7 @@ mod tests {
         assert_eq!(fail(), log::Level::Warn, "the first failure");
         assert_eq!(fail(), log::Level::Debug, "the same outage");
         o.over();
-        assert_eq!(
-            o.failed(format_args!("logind: test")),
-            log::Level::Warn,
-            "a new outage"
-        );
+        assert_eq!(o.failed(format_args!("logind: test")), log::Level::Warn, "a new outage");
     }
 
     /// A harness with icons from `root` and the session-end prompt open.
@@ -3523,15 +3338,8 @@ mod tests {
         assert_eq!(failed, Some(Failed::Refused(Refused::Unsupported)));
         assert_eq!(*f.set.lock().unwrap(), ["entry \"b.conf\"", "entry \"\""]);
         f.set.lock().unwrap().clear();
-        assert_eq!(
-            restart_into(&f.client, &target_b(), false, &ticket(false), || None),
-            None
-        );
-        assert_eq!(
-            *f.set.lock().unwrap(),
-            ["entry \"b.conf\""],
-            "a reboot under way keeps it"
-        );
+        assert_eq!(restart_into(&f.client, &target_b(), false, &ticket(false), || None), None);
+        assert_eq!(*f.set.lock().unwrap(), ["entry \"b.conf\""], "a reboot under way keeps it");
     }
 
     #[test]
@@ -3541,10 +3349,7 @@ mod tests {
         };
         f.hold("a.conf", true);
         let reboot = || None;
-        assert_eq!(
-            restart_into(&f.client, &target_b(), false, &ticket(false), reboot),
-            None
-        );
+        assert_eq!(restart_into(&f.client, &target_b(), false, &ticket(false), reboot), None);
         assert_eq!(
             *f.set.lock().unwrap(),
             ["firmware false", "entry \"b.conf\""],
@@ -3553,10 +3358,7 @@ mod tests {
         f.set.lock().unwrap().clear();
         f.hold("a.conf", false);
         let firmware = BootTarget::firmware(false);
-        assert_eq!(
-            restart_into(&f.client, &firmware, false, &ticket(false), reboot),
-            None
-        );
+        assert_eq!(restart_into(&f.client, &firmware, false, &ticket(false), reboot), None);
         assert_eq!(*f.set.lock().unwrap(), ["entry \"\"", "firmware true"]);
     }
 
@@ -3566,9 +3368,8 @@ mod tests {
             return;
         };
         f.hold("", true);
-        let failed = restart_into(&f.client, &target_b(), false, &ticket(false), || {
-            panic!("no reboot")
-        });
+        let failed =
+            restart_into(&f.client, &target_b(), false, &ticket(false), || panic!("no reboot"));
         assert_eq!(failed, Some(Failed::Aimed("Firmware Setup".into())));
         assert!(f.set.lock().unwrap().is_empty(), "B is not set");
         let failed = restart_into(&f.client, &target_b(), true, &ticket(false), || None);
@@ -3598,15 +3399,10 @@ mod tests {
         let Some(f) = crate::restartinto::tests::logind_asking_to_clear() else {
             return;
         };
-        let failed = restart_into(&f.client, &target_b(), true, &ticket(false), || {
-            Some(Failed::Dismissed)
-        });
+        let failed =
+            restart_into(&f.client, &target_b(), true, &ticket(false), || Some(Failed::Dismissed));
         assert_eq!(failed, Some(Failed::Dismissed));
-        assert_eq!(
-            f.held.lock().unwrap().entry,
-            "b.conf",
-            "left for the next power action's read"
-        );
+        assert_eq!(f.held.lock().unwrap().entry, "b.conf", "left for the next power action's read");
     }
 
     #[test]
@@ -3685,31 +3481,17 @@ mod tests {
             drawn_from: None,
             parting: Parting::default(),
         });
-        begin(
-            &mut h.state,
-            Goal::TurnOff,
-            Some("true".into()),
-            Origin::Desktop,
-        );
+        begin(&mut h.state, Goal::TurnOff, Some("true".into()), Origin::Desktop);
         let e = h.state.ending.as_ref().expect("the end under way");
-        assert_eq!(
-            (e.goal, &e.aim, e.password),
-            (Goal::TurnOff, &Aim::Leave, Password::Yes)
-        );
+        assert_eq!((e.goal, &e.aim, e.password), (Goal::TurnOff, &Aim::Leave, Password::Yes));
         assert_eq!(Aim::Clear.joined(Aim::Clear), Aim::Clear);
         assert_eq!(
             Aim::Into(target_b()).joined(Aim::Clear),
             Aim::Clear,
             "a pick is not carried to a plain Turn Off"
         );
-        assert_eq!(
-            Aim::Clear.joined(Aim::Into(target_b())),
-            Aim::Into(target_b())
-        );
-        assert_eq!(
-            Password::OverInhibitors.or(Password::No),
-            Password::OverInhibitors
-        );
+        assert_eq!(Aim::Clear.joined(Aim::Into(target_b())), Aim::Into(target_b()));
+        assert_eq!(Password::OverInhibitors.or(Password::No), Password::OverInhibitors);
         assert_eq!(Password::No.or(Password::Yes), Password::Yes);
     }
 
@@ -3738,11 +3520,7 @@ mod tests {
         });
         begin_into(&mut h.state, "true".into(), target_b(), Updates::Leave);
         let updates = |h: &crate::harness::Harness| h.state.ending.as_ref().unwrap().updates;
-        assert_eq!(
-            updates(&h),
-            Updates::Leave,
-            "a Restart Into installs nothing"
-        );
+        assert_eq!(updates(&h), Updates::Leave, "a Restart Into installs nothing");
         begin_into(&mut h.state, "true".into(), target_b(), Updates::Install);
         assert_eq!(updates(&h), Updates::Leave, "not even asked to");
         h.state.ending.as_mut().unwrap().updates = Updates::Install;
@@ -3761,12 +3539,7 @@ mod tests {
         crate::fsjobs::setup(&mut h.state);
         h.state.fsjobs.refuse_threads = true;
         let open = dialogs(&h);
-        begin(
-            &mut h.state,
-            Goal::Restart,
-            Some("true".into()),
-            Origin::Desktop,
-        );
+        begin(&mut h.state, Goal::Restart, Some("true".into()), Origin::Desktop);
         assert!(h.state.ending.is_none());
         assert_eq!(dialogs(&h), open + 1, "the refusal's box");
     }
@@ -3805,23 +3578,14 @@ mod tests {
         h.state.config.power.reboot = "true".into();
         crate::restartinto::pick(&mut h.state, target_b());
         let e = h.state.ending.as_ref().expect("the restart under way");
-        assert_eq!(
-            (e.aim.clone(), e.updates),
-            (Aim::Into(target_b()), Updates::Skip)
-        );
+        assert_eq!((e.aim.clone(), e.updates), (Aim::Into(target_b()), Updates::Skip));
     }
 
     #[test]
     fn an_install_polkit_would_prompt_for_asks_before_the_fade_and_one_it_refuses_is_refused_up_front()
      {
-        assert_eq!(
-            with_trigger(Password::No, Verdict::Allowed),
-            Ok(Password::No)
-        );
-        assert_eq!(
-            with_trigger(Password::OverInhibitors, Verdict::Prompts),
-            Ok(Password::Yes)
-        );
+        assert_eq!(with_trigger(Password::No, Verdict::Allowed), Ok(Password::No));
+        assert_eq!(with_trigger(Password::OverInhibitors, Verdict::Prompts), Ok(Password::Yes));
         let refused = with_trigger(Password::No, Verdict::Refused);
         assert_eq!(
             refused,
@@ -3880,11 +3644,7 @@ mod tests {
         assert_eq!(dialogs(&h), open + 1, "the refusal's box");
         begin_updates(&mut h.state, Goal::TurnOff, "true".into(), Updates::Skip);
         let e = h.state.ending.as_ref().unwrap();
-        assert_eq!(
-            (e.goal, e.updates),
-            (Goal::TurnOff, Updates::Skip),
-            "asks nothing"
-        );
+        assert_eq!((e.goal, e.updates), (Goal::TurnOff, Updates::Skip), "asks nothing");
     }
 
     #[test]
@@ -3896,9 +3656,8 @@ mod tests {
         turned_down(&mut h.state, Goal::TurnOff, true, &Refused::NotAllowed);
         assert_eq!(dialogs(&h), open, "no box over the fade");
         resume(&mut h.state, Act::Restart);
-        let texts: Vec<_> = (h.state.dialogs.views.iter().skip(open))
-            .map(|v| v.dialog.text.clone())
-            .collect();
+        let texts: Vec<_> =
+            (h.state.dialogs.views.iter().skip(open)).map(|v| v.dialog.text.clone()).collect();
         assert_eq!(
             texts,
             [refusal_text(Act::TurnOff, &Refused::NotAllowed)],
@@ -3975,10 +3734,7 @@ mod tests {
         h.state.session.kept = true;
         late(&mut h.state, id, Act::Restart, false);
         let withdrawn = bus.0.load(Ordering::SeqCst);
-        assert_eq!(
-            withdrawn, 1,
-            "its prompts are withdrawn, a retry's prompt is not"
-        );
+        assert_eq!(withdrawn, 1, "its prompts are withdrawn, a retry's prompt is not");
         assert_eq!(h.state.offline.made.by(), None, "nothing takes it back now");
         let d = &h.state.dialogs.views.last().expect("the refusal").dialog;
         assert_eq!(
@@ -3986,10 +3742,7 @@ mod tests {
             "Reprise could not restart the computer.\n\nIt had not happened after 2 minutes.\n\n\
              Updates will install the next time the computer starts."
         );
-        assert!(
-            crate::crash::is_ending() && h.state.session.kept,
-            "it may still go through"
-        );
+        assert!(crate::crash::is_ending() && h.state.session.kept, "it may still go through");
         crate::crash::not_ending();
     }
 
@@ -4040,11 +3793,7 @@ mod tests {
         crate::crash::not_ending();
         let open = dialogs(&h);
         answered(&mut h.state, id, again(Act::Restart), stays(), None);
-        assert_eq!(
-            dialogs(&h),
-            open + 1,
-            "a Log Off cancelled in between still tells"
-        );
+        assert_eq!(dialogs(&h), open + 1, "a Log Off cancelled in between still tells");
         let id = unsure(&mut h);
         quit(&mut h.state);
         h.until("the fade", |s| s.session_fade.darkens());
@@ -4052,10 +3801,7 @@ mod tests {
         let open = dialogs(&h);
         answered(&mut h.state, id, again(Act::Restart), stays(), None);
         assert_eq!(dialogs(&h), open, "no box over a session that quit");
-        assert!(
-            h.state.powering.untold.is_some(),
-            "told if the desktop comes back"
-        );
+        assert!(h.state.powering.untold.is_some(), "told if the desktop comes back");
     }
 
     #[test]
@@ -4118,16 +3864,8 @@ mod tests {
         let made = crate::offlineupdate::Made::default();
         made.set(Some(1));
         let failed = elsewhere(&Stuck, &made, 2, Updates::Leave, &target_b());
-        assert_eq!(
-            failed,
-            Some(Failed::Updates(Some(pick_b(true)))),
-            "B not set"
-        );
-        assert_eq!(
-            elsewhere(&Stuck, &made, 2, Updates::Leave, &target_b()),
-            None,
-            "none left"
-        );
+        assert_eq!(failed, Some(Failed::Updates(Some(pick_b(true)))), "B not set");
+        assert_eq!(elsewhere(&Stuck, &made, 2, Updates::Leave, &target_b()), None, "none left");
         made.set(Some(1));
         assert_eq!(
             elsewhere(&Stuck, &made, 2, Updates::Skip, &target_b()),
@@ -4177,34 +3915,20 @@ mod tests {
     }
 
     fn pick_b(cleared: bool) -> Pick {
-        Pick {
-            title: "B".into(),
-            cleared,
-        }
+        Pick { title: "B".into(), cleared }
     }
 
     /// Attempt 1, given up on when `given_up`.
     fn ticket(given_up: bool) -> Ticket {
-        Ticket {
-            id: 1,
-            newest: Arc::new(AtomicU64::new(if given_up { 2 } else { 1 })),
-        }
+        Ticket { id: 1, newest: Arc::new(AtomicU64::new(if given_up { 2 } else { 1 })) }
     }
 
     fn target_b() -> BootTarget {
-        BootTarget {
-            entry: Some("b.conf".into()),
-            title: "B".into(),
-            password: false,
-        }
+        BootTarget { entry: Some("b.conf".into()), title: "B".into(), password: false }
     }
 
     fn again(act: Act) -> Again {
-        Again {
-            act,
-            cmd: "true".into(),
-            updates: Updates::Leave,
-        }
+        Again { act, cmd: "true".into(), updates: Updates::Leave }
     }
 
     fn dialogs(h: &crate::harness::Harness) -> usize {
@@ -4217,31 +3941,15 @@ mod tests {
         h.output("TEST-1", 1024, 768);
         let id = h.state.powering.begin();
         begin_into(&mut h.state, "true".into(), target_b(), Updates::Leave);
-        begin(
-            &mut h.state,
-            Goal::Restart,
-            Some("true".into()),
-            Origin::Desktop,
-        );
+        begin(&mut h.state, Goal::Restart, Some("true".into()), Origin::Desktop);
         assert!(h.state.ending.is_none());
         sleep(&mut h.state, Act::StandBy, "true".into());
         anyway(&mut h.state, again(Act::TurnOff));
         assert!(h.state.ending.is_none());
         assert!(h.state.powering.busy(), "Stand By did not run and answer");
-        answered(
-            &mut h.state,
-            id,
-            again(Act::Restart),
-            Some(Failed::Dismissed),
-            None,
-        );
+        answered(&mut h.state, id, again(Act::Restart), Some(Failed::Dismissed), None);
         assert!(!h.state.powering.busy());
-        begin(
-            &mut h.state,
-            Goal::Restart,
-            Some("true".into()),
-            Origin::Desktop,
-        );
+        begin(&mut h.state, Goal::Restart, Some("true".into()), Origin::Desktop);
         assert!(h.state.ending.is_some(), "a Restart once it answered");
     }
 
@@ -4251,12 +3959,7 @@ mod tests {
         h.output("TEST-1", 1024, 768);
         let id = h.state.powering.begin();
         begin(&mut h.state, Goal::LogOff, None, Origin::Desktop);
-        assert!(
-            h.state
-                .ending
-                .as_ref()
-                .is_some_and(|e| e.goal == Goal::LogOff)
-        );
+        assert!(h.state.ending.as_ref().is_some_and(|e| e.goal == Goal::LogOff));
         assert!(!h.state.powering.busy());
         let open = dialogs(&h);
         answered(
@@ -4382,21 +4085,14 @@ mod tests {
         assert_eq!(dialogs(&h), 1);
         assert!(!crate::crash::is_ending() && !h.state.session.kept);
         crate::session::save(&mut h.state);
-        assert_eq!(
-            h.state.session.apps.len(),
-            1,
-            "the empty desktop leaves the list"
-        );
+        assert_eq!(h.state.session.apps.len(), 1, "the empty desktop leaves the list");
         assert!(sleeps(&mut h));
 
         let id = h.state.powering.begin();
         answered(&mut h.state, id, again(Act::TurnOff), None, None);
         assert!(h.state.powering.done.is_some());
         quit(&mut h.state);
-        assert!(
-            h.state.powering.done.is_none(),
-            "the session ends after all"
-        );
+        assert!(h.state.powering.done.is_none(), "the session ends after all");
         crate::crash::not_ending();
     }
 
@@ -4409,12 +4105,7 @@ mod tests {
             h.map_titled(&mut c, "org.example.Writer", "Report", (400, 300));
             match critical {
                 true => begin_critical(&mut h.state, " ".into()),
-                false => begin(
-                    &mut h.state,
-                    Goal::TurnOff,
-                    Some(String::new()),
-                    Origin::Desktop,
-                ),
+                false => begin(&mut h.state, Goal::TurnOff, Some(String::new()), Origin::Desktop),
             }
             h.roundtrip(&mut c);
             assert!(h.state.ending.is_none());
@@ -4441,10 +4132,7 @@ mod tests {
         assert_eq!(dialogs(&h), open);
         let critical = h.state.powering.begin();
         answered(&mut h.state, id, again(Act::Restart), None, None);
-        assert!(
-            h.state.powering.busy(),
-            "the old answer leaves the critical attempt {critical}"
-        );
+        assert!(h.state.powering.busy(), "the old answer leaves the critical attempt {critical}");
     }
 
     #[test]
@@ -4473,14 +4161,8 @@ mod tests {
         assert_eq!(dialogs(&h), open + 1, "the late answer shows nothing");
         let next = h.state.powering.begin();
         late(&mut h.state, id, Act::Restart, false);
-        assert!(
-            h.state.powering.busy(),
-            "the old deadline leaves attempt {next}"
-        );
-        assert_eq!(
-            reason(Act::Restart, &Refused::Late),
-            "It had not happened after 2 minutes."
-        );
+        assert!(h.state.powering.busy(), "the old deadline leaves attempt {next}");
+        assert_eq!(reason(Act::Restart, &Refused::Late), "It had not happened after 2 minutes.");
     }
 
     #[test]
@@ -4550,10 +4232,7 @@ mod tests {
 
     #[test]
     fn a_panicking_power_action_still_answers() {
-        assert_eq!(
-            unpanicked(|| panic!("a bug")),
-            Some(Failed::Refused(Refused::Internal))
-        );
+        assert_eq!(unpanicked(|| panic!("a bug")), Some(Failed::Refused(Refused::Internal)));
         assert_eq!(unpanicked(|| None), None);
     }
 
@@ -4580,9 +4259,8 @@ mod tests {
         let Some(f) = crate::restartinto::tests::logind("yes", "yes", &[]) else {
             return;
         };
-        let failed = restart_into(&f.client, &target_b(), false, &ticket(true), || {
-            panic!("no reboot")
-        });
+        let failed =
+            restart_into(&f.client, &target_b(), false, &ticket(true), || panic!("no reboot"));
         assert_eq!(failed, Some(Failed::Dismissed));
         assert_eq!(*f.set.lock().unwrap(), ["entry \"b.conf\"", "entry \"\""]);
     }
@@ -4598,11 +4276,7 @@ mod tests {
             Some(Failed::Dismissed)
         });
         assert_eq!(failed, Some(Failed::Dismissed));
-        assert_eq!(
-            *f.set.lock().unwrap(),
-            ["entry \"b.conf\""],
-            "no prompt once given up on"
-        );
+        assert_eq!(*f.set.lock().unwrap(), ["entry \"b.conf\""], "no prompt once given up on");
         assert_eq!(zbus::block_on(clear(&f.client, None, true, false)), None);
         assert_eq!(f.held.lock().unwrap().entry, "", "the next action read it");
     }
@@ -4620,17 +4294,9 @@ mod tests {
         );
         assert_eq!(f.held.lock().unwrap().entry, "b.conf");
         assert_eq!(zbus::block_on(clear(&f.client, None, true, false)), None);
-        assert_eq!(
-            *f.held.lock().unwrap(),
-            Default::default(),
-            "the entry and the firmware flag"
-        );
+        assert_eq!(*f.held.lock().unwrap(), Default::default(), "the entry and the firmware flag");
         assert_eq!(zbus::block_on(clear(&f.client, None, true, false)), None);
-        assert_eq!(
-            f.set.lock().unwrap().len(),
-            2,
-            "nothing set, nothing cleared"
-        );
+        assert_eq!(f.set.lock().unwrap().len(), 2, "nothing set, nothing cleared");
     }
 
     #[test]
@@ -4669,11 +4335,7 @@ mod tests {
         assert_eq!(ask(Aim::Clear), Ok((Password::No, Aim::Clear)));
         f.hold("b.conf", false);
         assert_eq!(ask(Aim::Clear), Ok((Password::Yes, Aim::Clear)));
-        assert_eq!(
-            ask(Aim::Leave),
-            Ok((Password::No, Aim::Leave)),
-            "going ahead anyway leaves it"
-        );
+        assert_eq!(ask(Aim::Leave), Ok((Password::No, Aim::Leave)), "going ahead anyway leaves it");
         assert_eq!(f.held.lock().unwrap().entry, "b.conf", "read, not cleared");
     }
 
@@ -4687,13 +4349,7 @@ mod tests {
             (Act::Hibernate, "&Hibernate Anyway"),
         ] {
             let id = h.state.powering.begin();
-            answered(
-                &mut h.state,
-                id,
-                again(act),
-                Some(Failed::Aimed("B".into())),
-                None,
-            );
+            answered(&mut h.state, id, again(act), Some(Failed::Aimed("B".into())), None);
             let d = &h.state.dialogs.views.last().expect("the box").dialog;
             assert_eq!(
                 d.text,
@@ -4706,10 +4362,7 @@ mod tests {
             let buttons = d.message_buttons();
             let labels: Vec<&str> = buttons.iter().map(|b| b.0.as_str()).collect();
             assert_eq!(labels, [go, "Cancel"]);
-            assert_eq!(
-                d.answers()[0],
-                crate::dialog::Outcome::PowerAnyway(again(act))
-            );
+            assert_eq!(d.answers()[0], crate::dialog::Outcome::PowerAnyway(again(act)));
             assert!(buttons[1].2, "Cancel is the default");
             h.state.close_dialog_at(dialogs(&h) - 1);
         }
@@ -4719,8 +4372,7 @@ mod tests {
     fn going_ahead_anyway_ends_the_session_again_leaving_the_target() {
         let mut h = crate::harness::Harness::new();
         h.output("TEST-1", 1024, 768);
-        h.state
-            .apply_dialog(crate::dialog::Outcome::PowerAnyway(again(Act::Restart)));
+        h.state.apply_dialog(crate::dialog::Outcome::PowerAnyway(again(Act::Restart)));
         let e = h.state.ending.as_ref().expect("the restart under way");
         assert_eq!((e.goal, &e.aim), (Goal::Restart, &Aim::Leave));
     }
@@ -4729,10 +4381,7 @@ mod tests {
     fn a_guarded_or_held_restart_target_asks_for_the_password_up_front() {
         let guarded = Aim::Into(BootTarget::firmware(true));
         assert_eq!(Password::No.with(&guarded, false), Password::Yes);
-        assert_eq!(
-            Password::OverInhibitors.with(&Aim::Clear, false),
-            Password::OverInhibitors
-        );
+        assert_eq!(Password::OverInhibitors.with(&Aim::Clear, false), Password::OverInhibitors);
         assert_eq!(Password::No.with(&Aim::Clear, true), Password::Yes);
         let open = Aim::Into(BootTarget::firmware(false));
         assert_eq!(Password::No.with(&open, false), Password::No);
@@ -4743,14 +4392,10 @@ mod tests {
         let Some(f) = crate::restartinto::tests::logind("no", "no", &[]) else {
             return;
         };
-        let target = BootTarget {
-            entry: Some("b.conf".into()),
-            title: "B".into(),
-            password: false,
-        };
-        let failed = restart_into(&f.client, &target, false, &ticket(false), || {
-            panic!("no reboot")
-        });
+        let target =
+            BootTarget { entry: Some("b.conf".into()), title: "B".into(), password: false };
+        let failed =
+            restart_into(&f.client, &target, false, &ticket(false), || panic!("no reboot"));
         assert_eq!(failed, Some(Failed::Refused(Refused::NotAllowed)));
         assert!(f.set.lock().unwrap().is_empty());
     }
@@ -4766,26 +4411,13 @@ mod tests {
             password: false,
         };
         let now = zbus::block_on(target_now(&f.client, entry("a.conf")));
-        assert_eq!(
-            now.map(|b| b.password),
-            Ok(true),
-            "the password logind asks for now"
-        );
+        assert_eq!(now.map(|b| b.password), Ok(true), "the password logind asks for now");
         assert_eq!(
             zbus::block_on(target_now(&f.client, entry("b.conf"))),
-            Err(Refused::Failed(
-                "\"B.CONF\" is no longer a boot entry.".into()
-            ))
+            Err(Refused::Failed("\"B.CONF\" is no longer a boot entry.".into()))
         );
-        let firmware = BootTarget {
-            entry: None,
-            title: "Firmware Setup".into(),
-            password: false,
-        };
-        assert_eq!(
-            zbus::block_on(target_now(&f.client, firmware)),
-            Err(Refused::Unsupported)
-        );
+        let firmware = BootTarget { entry: None, title: "Firmware Setup".into(), password: false };
+        assert_eq!(zbus::block_on(target_now(&f.client, firmware)), Err(Refused::Unsupported));
         assert!(f.set.lock().unwrap().is_empty());
     }
 
@@ -4794,10 +4426,7 @@ mod tests {
         use smithay::output::Scale;
         let root = crate::icon::svg_theme(&["dialog-warning"], &[]);
         let mut h = crate::icon::two_outputs("classic", &root);
-        let one = (h.state.scene.outputs().iter())
-            .find(|o| o.name() == "TEST-1")
-            .cloned()
-            .unwrap();
+        let one = (h.state.scene.outputs().iter()).find(|o| o.name() == "TEST-1").cloned().unwrap();
         let rescale = |h: &mut crate::harness::Harness, s| {
             one.change_current_state(None, None, Some(s), None);
             h.state.update_layout();
@@ -4840,10 +4469,7 @@ mod tests {
         use smithay::output::Scale;
         let root = crate::icon::svg_theme(&["dialog-warning"], &[]);
         let mut h = crate::icon::two_outputs("classic", &root);
-        let one = (h.state.scene.outputs().iter())
-            .find(|o| o.name() == "TEST-1")
-            .cloned()
-            .unwrap();
+        let one = (h.state.scene.outputs().iter()).find(|o| o.name() == "TEST-1").cloned().unwrap();
         let rescale = |h: &mut crate::harness::Harness, s| {
             one.change_current_state(None, None, Some(Scale::Integer(s)), None);
             h.state.update_layout();
@@ -4858,10 +4484,7 @@ mod tests {
         assert!(red_at(&h, 64), "opened at 2");
         for (scale, px) in [(1, 32), (3, 96)] {
             rescale(&mut h, scale);
-            assert!(
-                red_at(&h, px),
-                "at {scale} the icon shown before stands in at {px} px"
-            );
+            assert!(red_at(&h, px), "at {scale} the icon shown before stands in at {px} px");
             crate::icon::land(&mut h);
             assert!(red_at(&h, px), "and the icon at {scale} once it lands");
         }
@@ -4873,15 +4496,9 @@ mod tests {
         let root = crate::icon::svg_theme(&["dialog-warning"], &[]);
         let mut h = prompted(&root);
         let blank = picture(&h).expect("a stand-in in the picture's place");
-        assert!(
-            blank.pixels.iter().all(|&p| p == 0),
-            "the stand-in is blank"
-        );
+        assert!(blank.pixels.iter().all(|&p| p == 0), "the stand-in is blank");
         crate::icon::land(&mut h);
-        assert!(
-            picture(&h).is_some_and(|c| crate::icon::red(&c)),
-            "the prompt took the icon"
-        );
+        assert!(picture(&h).is_some_and(|c| crate::icon::red(&c)), "the prompt took the icon");
         std::fs::remove_dir_all(&root).unwrap();
     }
 
@@ -4973,10 +4590,7 @@ mod tests {
         );
         h.output("TEST-1", 1024, 768);
         tick(&mut h.state);
-        assert!(
-            prompt_index(&h.state).is_some(),
-            "up once an output arrives"
-        );
+        assert!(prompt_index(&h.state).is_some(), "up once an output arrives");
         std::fs::remove_dir_all(&root).unwrap();
     }
 
@@ -5054,10 +4668,7 @@ mod tests {
         alt(&mut h, true);
         tap(&mut h, Physical, KEY_N);
         alt(&mut h, false);
-        assert!(
-            matches!(stage(&h), Some(Stage::Closing { .. })),
-            "Alt+N answers End Now"
-        );
+        assert!(matches!(stage(&h), Some(Stage::Closing { .. })), "Alt+N answers End Now");
     }
 
     #[test]
@@ -5070,11 +4681,7 @@ mod tests {
         hear(&mut h.state, vec![job()]);
         let i = prompt_index(&h.state).expect("the prompt");
         let id = h.state.dialogs.views[i].id;
-        assert_eq!(
-            h.state.active_dialog_id(),
-            Some(id),
-            "the prompt takes the keyboard"
-        );
+        assert_eq!(h.state.active_dialog_id(), Some(id), "the prompt takes the keyboard");
         h.state.focus_window(w.id);
         assert_eq!(h.state.active_dialog_id(), None, "Notepad took it");
         let i = prompt_index(&h.state).unwrap();
@@ -5082,11 +4689,7 @@ mod tests {
         let cap = v.layout.caption;
         let (x, y) = (v.x + cap.x + 30, v.y + cap.y + cap.height / 2);
         h.click(f64::from(x), f64::from(y));
-        assert_eq!(
-            h.state.active_dialog_id(),
-            Some(id),
-            "the click gives it back"
-        );
+        assert_eq!(h.state.active_dialog_id(), Some(id), "the click gives it back");
         let top = h.state.dialogs.views.last().map(|v| v.id);
         assert_eq!(top, Some(id), "and raises the prompt");
     }
@@ -5135,24 +4738,14 @@ mod tests {
         let at = end_now_at(&h);
         just_opened(&mut h);
         crate::access::click(&mut h.state, at, LEFT);
-        assert!(
-            h.state.active_dialog_id().is_some(),
-            "it gives the box the keyboard"
-        );
+        assert!(h.state.active_dialog_id().is_some(), "it gives the box the keyboard");
         assert_eq!(stage(&h), up, "and answers nothing");
         crate::access::click(&mut h.state, at, LEFT);
         h.click(at.0, at.1);
-        assert_eq!(
-            stage(&h),
-            up,
-            "a second press inside the arm answers nothing"
-        );
+        assert_eq!(stage(&h), up, "a second press inside the arm answers nothing");
         crate::consent::tests::arm(&mut h);
         crate::access::click(&mut h.state, at, LEFT);
-        assert!(
-            matches!(stage(&h), Some(Stage::Parting { .. })),
-            "once armed it presses End Now"
-        );
+        assert!(matches!(stage(&h), Some(Stage::Parting { .. })), "once armed it presses End Now");
     }
 
     #[test]
@@ -5168,22 +4761,11 @@ mod tests {
     }
 
     fn win(id: u32, pid: Option<i32>, app: &str, title: &str, owner: Option<u32>) -> Shown<u32> {
-        Shown {
-            id,
-            pid,
-            app_id: app.into(),
-            title: title.into(),
-            owner,
-        }
+        Shown { id, pid, app_id: app.into(), title: title.into(), owner }
     }
 
     fn holder(who: &str, why: &str, shutdown_only: bool) -> Holder {
-        Holder {
-            who: who.into(),
-            why: why.into(),
-            shutdown_only,
-            pid: None,
-        }
+        Holder { who: who.into(), why: why.into(), shutdown_only, pid: None }
     }
 
     #[test]
@@ -5197,10 +4779,7 @@ mod tests {
             win(6, Some(10), "reprise-notepad", "notes.txt - Notepad", None),
         ]);
         let names: Vec<&str> = got.iter().map(|p| p.name.as_str()).collect();
-        assert_eq!(
-            names,
-            ["Untitled - Notepad", "foot", "No pid", "No pid either"]
-        );
+        assert_eq!(names, ["Untitled - Notepad", "foot", "No pid", "No pid either"]);
         assert_eq!(got[0].pid, Some(10));
     }
 
@@ -5231,17 +4810,16 @@ mod tests {
             holder("", "Burning a disc", false),
             holder("packagekit", "Installing updates", true),
         ];
-        let got = rows(&programs, &holders, |id| {
-            if id.is_empty() {
-                "A program".into()
-            } else {
-                id.into()
-            }
-        });
-        let pairs: Vec<(&str, &str)> = got
-            .iter()
-            .map(|r| (r.name.as_str(), r.reason.as_str()))
-            .collect();
+        let got =
+            rows(
+                &programs,
+                &holders,
+                |id| {
+                    if id.is_empty() { "A program".into() } else { id.into() }
+                },
+            );
+        let pairs: Vec<(&str, &str)> =
+            got.iter().map(|r| (r.name.as_str(), r.reason.as_str())).collect();
         assert_eq!(
             pairs,
             [
@@ -5285,10 +4863,7 @@ mod tests {
             name: "Screen recording".into(),
             reason: "Finishing the screen recording".into(),
         };
-        assert!(
-            endsession::set_rows(form, &[row]) == Refill::Same,
-            "its one row"
-        );
+        assert!(endsession::set_rows(form, &[row]) == Refill::Same, "its one row");
         h.state.recording = None;
         tick(&mut h.state);
         assert!(h.state.ending.is_none(), "it ends once the file is closed");
@@ -5332,10 +4907,7 @@ mod tests {
         assert!(c.side.closes.is_empty(), "the copy's window stays open");
         let i = prompt_index(&h.state).expect("the prompt");
         let form = h.state.dialogs.views[i].dialog.end_session_form().unwrap();
-        let row = Row {
-            name: "Copying...".into(),
-            reason: "Copying files".into(),
-        };
+        let row = Row { name: "Copying...".into(), reason: "Copying files".into() };
         assert!(
             endsession::set_rows(form, &[row]) == Refill::Same,
             "one row for the window and its reason"
@@ -5437,10 +5009,7 @@ mod tests {
         assert!(!crate::crash::is_ending());
         begin(&mut h.state, Goal::LogOff, None, Origin::Desktop);
         assert!(h.state.session_fade.fading_out(), "the fade runs");
-        assert!(
-            crate::crash::is_ending(),
-            "a panic in the fade ends the process"
-        );
+        assert!(crate::crash::is_ending(), "a panic in the fade ends the process");
     }
 
     #[test]
@@ -5456,10 +5025,7 @@ mod tests {
             Password::No,
             false,
         );
-        assert_eq!(
-            h.state.ended_clients,
-            [crate::console::ClientsEnd::LoggedOff]
-        );
+        assert_eq!(h.state.ended_clients, [crate::console::ClientsEnd::LoggedOff]);
 
         let mut h = crate::harness::Harness::new();
         h.output("TEST-1", 1024, 768);
@@ -5493,10 +5059,7 @@ mod tests {
             Password::No,
             false,
         );
-        assert_eq!(
-            h.state.ended_clients,
-            [crate::console::ClientsEnd::LoggedOff]
-        );
+        assert_eq!(h.state.ended_clients, [crate::console::ClientsEnd::LoggedOff]);
     }
 
     #[test]
@@ -5505,10 +5068,7 @@ mod tests {
         h.output("TEST-1", 1024, 768);
         h.state.env.defers_user_units = true;
         crate::standby::rdp_changed(&mut h.state, true);
-        assert!(
-            !h.state.standby.rdp_on(),
-            "the server is the other session's"
-        );
+        assert!(!h.state.standby.rdp_on(), "the server is the other session's");
         go_on(
             &mut h.state,
             Goal::LogOff,
@@ -5526,27 +5086,15 @@ mod tests {
     fn a_log_off_beside_another_reprise_session_leaves_the_shared_portal_running() {
         let alone = crate::spawn::SessionEnv::default();
         let log_off = Goal::LogOff;
-        assert!(
-            asks_portal(&alone, log_off, || false),
-            "the only session asks"
-        );
+        assert!(asks_portal(&alone, log_off, || false), "the only session asks");
         assert!(
             !asks_portal(&alone, log_off, || true),
             "a session another one started beside leaves it"
         );
-        let deferring = crate::spawn::SessionEnv {
-            defers_user_units: true,
-            ..alone
-        };
-        assert!(
-            !asks_portal(&deferring, log_off, || true),
-            "a deferring one leaves it"
-        );
+        let deferring = crate::spawn::SessionEnv { defers_user_units: true, ..alone };
+        assert!(!asks_portal(&deferring, log_off, || true), "a deferring one leaves it");
         for goal in [Goal::TurnOff, Goal::Restart] {
-            assert!(
-                asks_portal(&deferring, goal, || true),
-                "{goal:?} ends them all"
-            );
+            assert!(asks_portal(&deferring, goal, || true), "{goal:?} ends them all");
         }
     }
 
@@ -5566,10 +5114,7 @@ mod tests {
             Password::No,
             false,
         );
-        assert_eq!(
-            h.state.ended_clients,
-            [crate::console::ClientsEnd::PoweredOff]
-        );
+        assert_eq!(h.state.ended_clients, [crate::console::ClientsEnd::PoweredOff]);
     }
 
     #[test]
@@ -5579,11 +5124,7 @@ mod tests {
         let faded: fn(&mut Wait) = |w| w.faded = true;
         let told: fn(&mut Wait) = |w| w.told = true;
         let heard: fn(&mut Wait) = |w| w.heard = true;
-        for marks in [
-            [faded, told, heard],
-            [told, heard, faded],
-            [heard, faded, told],
-        ] {
+        for marks in [[faded, told, heard], [told, heard, faded], [heard, faded, told]] {
             let ends = Arc::new(AtomicUsize::new(0));
             let counted = Arc::clone(&ends);
             let wait = Mutex::new(Wait {
@@ -5600,11 +5141,7 @@ mod tests {
             arrive(&wait, &mut h.state, marks[2]);
             assert_eq!(ends.load(Ordering::Relaxed), 1, "all three arrived");
             arrive(&wait, &mut h.state, told);
-            assert_eq!(
-                ends.load(Ordering::Relaxed),
-                1,
-                "the timer's late answer ends nothing"
-            );
+            assert_eq!(ends.load(Ordering::Relaxed), 1, "the timer's late answer ends nothing");
         }
     }
 
@@ -5623,19 +5160,9 @@ mod tests {
         });
         fade_out(&mut h.state, true, true, SAVE_SHOTS, end);
         h.run_for(300);
-        assert!(
-            !h.state.session_fade.fading_out(),
-            "no fade while the file is under way"
-        );
-        let notice = h
-            .state
-            .notify
-            .log
-            .get(crate::notifyview::last_own(&h.state));
-        assert_eq!(
-            notice.map(|e| e.n.summary.as_str()),
-            Some("Saving screenshots...")
-        );
+        assert!(!h.state.session_fade.fading_out(), "no fade while the file is under way");
+        let notice = h.state.notify.log.get(crate::notifyview::last_own(&h.state));
+        assert_eq!(notice.map(|e| e.n.summary.as_str()), Some("Saving screenshots..."));
         drop(saving);
         h.run_for(200);
         assert!(h.state.session_fade.fading_out(), "the file landed");
@@ -5702,10 +5229,7 @@ mod tests {
     }
 
     fn closing(mode: machine::Mode) -> Stage {
-        Stage::Closing {
-            since: std::time::Instant::now(),
-            mode,
-        }
+        Stage::Closing { since: std::time::Instant::now(), mode }
     }
 
     /// An end of `goal` with no poll, asking and no report heard yet.
@@ -5733,12 +5257,7 @@ mod tests {
     }
 
     fn job() -> Holder {
-        Holder {
-            who: String::new(),
-            why: "Burning a disc".into(),
-            shutdown_only: false,
-            pid: None,
-        }
+        Holder { who: String::new(), why: "Burning a disc".into(), shutdown_only: false, pid: None }
     }
 
     fn stage(h: &crate::harness::Harness) -> Option<Stage> {
@@ -5762,14 +5281,8 @@ mod tests {
         hear(&mut h.state, vec![job()]);
         h.roundtrip(&mut c);
         assert!(c.side.closes.is_empty(), "nothing closes while held");
-        assert!(
-            !h.state.session.kept,
-            "the session is kept only once closing"
-        );
-        let row = Row {
-            name: "A program".into(),
-            reason: "Burning a disc".into(),
-        };
+        assert!(!h.state.session.kept, "the session is kept only once closing");
+        let row = Row { name: "A program".into(), reason: "Burning a disc".into() };
         assert!(
             listed(&mut h, &[row]),
             "only the holder is listed, not the windows that are not closing"
@@ -5777,10 +5290,7 @@ mod tests {
         answer(&mut h.state, Choice::Cancel);
         h.roundtrip(&mut c);
         assert!(h.state.ending.is_none());
-        assert!(
-            c.side.closes.is_empty(),
-            "a cancel leaves every window open"
-        );
+        assert!(c.side.closes.is_empty(), "a cancel leaves every window open");
         assert!(!h.state.session.kept, "and the saved session alone");
     }
 
@@ -5789,20 +5299,13 @@ mod tests {
 
     /// A Log Off that asked the portal and goes on, with Notepad (`OWN`) a Reprise program and a
     /// text editor (`OTHER`) not, each with a window.
-    fn two_programs() -> (
-        crate::harness::Harness,
-        [crate::harness::TestClient; 2],
-        [crate::harness::Toplevel; 2],
-    ) {
+    fn two_programs()
+    -> (crate::harness::Harness, [crate::harness::TestClient; 2], [crate::harness::Toplevel; 2])
+    {
         let mut h = crate::harness::Harness::new();
         h.output("TEST-1", 1920, 1080);
         let mut own = h.connect_as(OWN);
-        let note = h.map_titled(
-            &mut own,
-            "reprise.notepad",
-            "notes.txt - Notepad",
-            (400, 300),
-        );
+        let note = h.map_titled(&mut own, "reprise.notepad", "notes.txt - Notepad", (400, 300));
         let mut other = h.connect_as(OTHER);
         let letter = h.map_titled(&mut other, "org.gnome.TextEditor", "Letter", (400, 300));
         asking(&mut h, Goal::LogOff);
@@ -5828,10 +5331,7 @@ mod tests {
         }
         assert_eq!(closes(&mut h, &mut c), [0, 1], "only the text editor");
         feed(&mut h.state, Event::Deadline);
-        let row = |reason: &str| Row {
-            name: "Letter".into(),
-            reason: reason.into(),
-        };
+        let row = |reason: &str| Row { name: "Letter".into(), reason: reason.into() };
         assert!(listed(&mut h, &[row("")]), "Notepad is not waited on");
         c[1].destroy(letter);
         h.roundtrip(&mut c[1]);
@@ -5896,11 +5396,7 @@ mod tests {
     }
 
     /// [`two_programs`] with entries, asked by a Turn Off; the text editor has closed.
-    fn one_closed() -> (
-        crate::harness::Harness,
-        [crate::harness::TestClient; 2],
-        WindowId,
-    ) {
+    fn one_closed() -> (crate::harness::Harness, [crate::harness::TestClient; 2], WindowId) {
         let (mut h, mut c, [_, letter]) = two_programs();
         h.state.config.effects.session_fade = true;
         h.state.config.effects.session_fade_out_ms = 400;
@@ -5958,10 +5454,7 @@ mod tests {
             assert!(format!("{started:?}").contains("TextEditor"));
             assert!(h.state.session.returning.is_empty() && !h.state.session.kept);
             assert_eq!(h.state.session.apps.len(), 2, "{way:?}: the list stands");
-            assert!(
-                !h.state.session.restore_marked,
-                "a crash now still restores the session"
-            );
+            assert!(!h.state.session.restore_marked, "a crash now still restores the session");
             assert!(h.state.win(bystander).is_some());
         }
     }
@@ -6007,10 +5500,7 @@ mod tests {
         finish(&mut h.state, false, false);
         let editor = h.state.app_index[1].clone();
         h.state.launch_entry(&editor);
-        assert!(
-            h.state.session.kept,
-            "the list is not taken from the empty desktop"
-        );
+        assert!(h.state.session.kept, "the list is not taken from the empty desktop");
         let id = h.state.powering.begin();
         let failed = Some(Failed::Dismissed);
         answered(&mut h.state, id, again(Act::TurnOff), failed, None);
@@ -6039,18 +5529,13 @@ mod tests {
         assert!(!h.state.powering.went_on && !crate::crash::is_ending());
         assert!(h.state.ended_clients.is_empty());
         let logout = repriseaudio::sounds::Event::Logout;
-        assert_eq!(
-            sounds.contains(&logout),
-            h.state.event_sounds.contains(&logout)
-        );
+        assert_eq!(sounds.contains(&logout), h.state.event_sounds.contains(&logout));
         assert_eq!(ATTEMPTED.with_borrow(Vec::len), 0);
 
         let e = h.state.ending.as_mut().unwrap();
         e.cmd = Some("false".into());
         answer(&mut h.state, Choice::EndNow);
-        h.until("a command that may go over the hold", |_| {
-            !ATTEMPTED.with_borrow(Vec::is_empty)
-        });
+        h.until("a command that may go over the hold", |_| !ATTEMPTED.with_borrow(Vec::is_empty));
     }
 
     #[test]
@@ -6075,11 +5560,7 @@ mod tests {
     /// A Log Off that asked the text editor `pid`, to be ended by its own window's close.
     fn editor_asked(
         pid: i32,
-    ) -> (
-        crate::harness::Harness,
-        crate::harness::TestClient,
-        crate::harness::Toplevel,
-    ) {
+    ) -> (crate::harness::Harness, crate::harness::TestClient, crate::harness::Toplevel) {
         let mut h = crate::harness::Harness::new();
         h.output("TEST-1", 1024, 768);
         crate::fsjobs::setup(&mut h.state);
@@ -6102,10 +5583,7 @@ mod tests {
     #[test]
     fn a_program_still_closing_at_a_cancel_starts_again_and_one_that_asks_does_not() {
         for asks in [false, true] {
-            let mut child = std::process::Command::new("sleep")
-                .arg("60")
-                .spawn()
-                .unwrap();
+            let mut child = std::process::Command::new("sleep").arg("60").spawn().unwrap();
             let (mut h, mut c, letter) = editor_asked(child.id() as i32);
             if asks {
                 h.map_modal(&mut c, "org.gnome.TextEditor", letter, (200, 100));
@@ -6149,11 +5627,7 @@ mod tests {
             answer(&mut h.state, Choice::Cancel);
             crate::session::bring_back(&mut h.state);
             let started = crate::spawn::recorded();
-            assert_eq!(
-                started.len(),
-                usize::from(named),
-                "asks {asks}: {started:?}"
-            );
+            assert_eq!(started.len(), usize::from(named), "asks {asks}: {started:?}");
             assert!(!h.state.session.kept, "the session saves go on");
             child.kill().unwrap();
             child.wait().unwrap();
@@ -6272,10 +5746,7 @@ mod tests {
 
     #[test]
     fn a_signal_right_after_a_cancel_keeps_the_list_of_the_cancelled_end() {
-        let mut child = std::process::Command::new("sleep")
-            .arg("60")
-            .spawn()
-            .unwrap();
+        let mut child = std::process::Command::new("sleep").arg("60").spawn().unwrap();
         let (mut h, mut c, letter) = editor_asked(child.id() as i32);
         let mut other = h.connect_as(OTHER);
         h.map_titled(&mut other, "org.example.Late", "Late", (300, 200));
@@ -6290,9 +5761,7 @@ mod tests {
         child.wait().unwrap();
         assert!(crate::spawn::recorded().is_empty(), "nothing starts now");
         crate::session::end(&mut h.state);
-        let kept: Vec<&str> = (h.state.session.apps.iter())
-            .map(|a| a.app_id.as_str())
-            .collect();
+        let kept: Vec<&str> = (h.state.session.apps.iter()).map(|a| a.app_id.as_str()).collect();
         assert_eq!(kept, ["org.gnome.TextEditor"]);
         crate::crash::not_ending();
     }
@@ -6308,11 +5777,7 @@ mod tests {
         for _ in 0..2 {
             hear(&mut h.state, Vec::new());
         }
-        assert_eq!(
-            closes(&mut h, &mut c),
-            [1, 0],
-            "Notepad may have a question"
-        );
+        assert_eq!(closes(&mut h, &mut c), [1, 0], "Notepad may have a question");
         let save = h.map_modal(&mut c[0], "reprise.notepad", note, (200, 100));
         feed(&mut h.state, Event::Deadline);
         let row = Row {
@@ -6386,17 +5851,11 @@ mod tests {
             hear(&mut h.state, Vec::new());
         }
         feed(&mut h.state, Event::Deadline);
-        let row = |name: &str, reason: &str| Row {
-            name: name.into(),
-            reason: reason.into(),
-        };
+        let row = |name: &str, reason: &str| Row { name: name.into(), reason: reason.into() };
         assert!(listed(&mut h, &[row("Letter", "")]));
         let save = h.map_modal(&mut c[1], "org.gnome.TextEditor", second, (200, 100));
         tick(&mut h.state);
-        assert!(listed(
-            &mut h,
-            &[row("Second", "It is asking you a question")]
-        ));
+        assert!(listed(&mut h, &[row("Second", "It is asking you a question")]));
         answer(&mut h.state, Choice::Show(0));
         assert_eq!(h.state.focused, Some(save.id), "the row leads to it");
     }
@@ -6485,10 +5944,7 @@ mod tests {
         let save = h.map_modal(&mut c[1], "org.gnome.TextEditor", letter, (500, 200));
         assert_eq!(h.state.focused, Some(save.id));
         feed(&mut h.state, Event::Deadline);
-        let row = Row {
-            name: "Letter".into(),
-            reason: "It is asking you a question".into(),
-        };
+        let row = Row { name: "Letter".into(), reason: "It is asking you a question".into() };
         assert!(listed(&mut h, &[row]));
         let frame = |h: &crate::harness::Harness| {
             let v = &h.state.dialogs.views[prompt_index(&h.state).unwrap()];
@@ -6496,10 +5952,7 @@ mod tests {
         };
         let question = h.state.win(save.id).unwrap().frame_rect();
         assert!(!frame(&h).intersects(question), "{:?}", frame(&h));
-        assert!(
-            !h.state.dialog_has_keyboard(),
-            "the keys go to the question"
-        );
+        assert!(!h.state.dialog_has_keyboard(), "the keys go to the question");
 
         let i = prompt_index(&h.state).unwrap();
         h.state.move_dialog(i, question.x, question.y);
@@ -6510,10 +5963,7 @@ mod tests {
         let next = h.map_modal(&mut c[1], "org.gnome.TextEditor", letter, (500, 200));
         tick(&mut h.state);
         let question = h.state.win(next.id).unwrap().frame_rect();
-        assert!(
-            !frame(&h).intersects(question),
-            "the next question moves it away"
-        );
+        assert!(!frame(&h).intersects(question), "the next question moves it away");
         assert_eq!(h.state.focused, Some(next.id));
         assert!(!h.state.dialog_has_keyboard(), "and keeps the keys");
         let over_writer = |h: &crate::harness::Harness| {
@@ -6715,10 +6165,7 @@ mod tests {
             assert_eq!(closes(&mut h, &mut c), [0, 2], "no second close, {what}");
             assert_eq!(h.state.focused, Some(save.id), "{what}");
             feed(&mut h.state, Event::Deadline);
-            let row = Row {
-                name: "Letter".into(),
-                reason: "It is asking you a question".into(),
-            };
+            let row = Row { name: "Letter".into(), reason: "It is asking you a question".into() };
             assert!(listed(&mut h, &[row]), "{what}");
             assert!(!h.state.dialog_has_keyboard(), "{what}");
             c[1].destroy(save);
@@ -6756,11 +6203,7 @@ mod tests {
             h.roundtrip(&mut c[1]);
             h.map_dialog(&mut c[1], app, Some(letter), "Find", (200, 100));
         });
-        assert_eq!(
-            closes(&mut h, &mut c),
-            [0, 3],
-            "the letter and its Find box"
-        );
+        assert_eq!(closes(&mut h, &mut c), [0, 3], "the letter and its Find box");
     }
 
     #[test]
@@ -6868,11 +6311,7 @@ mod tests {
         }
         let asked = closes(&mut h, &mut c);
         feed(&mut h.state, Event::Start { critical: false });
-        assert_eq!(
-            closes(&mut h, &mut c),
-            asked,
-            "the end's own closes are none"
-        );
+        assert_eq!(closes(&mut h, &mut c), asked, "the end's own closes are none");
         h.state.close(find.id);
         let closed = closes(&mut h, &mut c);
         feed(&mut h.state, Event::Start { critical: false });
@@ -6906,22 +6345,11 @@ mod tests {
     fn hear(state: &mut State, holders: Vec<Holder>) {
         let unchecked = false;
         let logind_unread = false;
-        hear_report(
-            state,
-            Report {
-                holders,
-                unchecked,
-                logind_unread,
-            },
-        );
+        hear_report(state, Report { holders, unchecked, logind_unread });
     }
 
     fn unchecked(h: &mut crate::harness::Harness) {
-        let report = Report {
-            holders: Vec::new(),
-            unchecked: true,
-            logind_unread: false,
-        };
+        let report = Report { holders: Vec::new(), unchecked: true, logind_unread: false };
         hear_report(&mut h.state, report);
     }
 
@@ -6937,15 +6365,10 @@ mod tests {
         }
         h.roundtrip(&mut c);
         assert!(c.side.closes.is_empty(), "nothing closes unchecked");
-        assert!(
-            prompt_index(&h.state).is_none(),
-            "no box before the deadline"
-        );
+        assert!(prompt_index(&h.state).is_none(), "no box before the deadline");
         feed(&mut h.state, Event::Deadline);
-        let row = Row {
-            name: "notes.txt - Notepad".into(),
-            reason: "May have unsaved work".into(),
-        };
+        let row =
+            Row { name: "notes.txt - Notepad".into(), reason: "May have unsaved work".into() };
         assert!(listed(&mut h, &[row]), "Notepad is listed unchecked");
         let i = prompt_index(&h.state).unwrap();
         let form = h.state.dialogs.views[i].dialog.form().unwrap();
@@ -6968,11 +6391,7 @@ mod tests {
         feed(&mut h.state, Event::Deadline);
         age_end_now(&mut h);
         answer(&mut h.state, Choice::EndNow);
-        assert_eq!(
-            closes(&mut h, &mut c),
-            [1, 0],
-            "Notepad may have a question"
-        );
+        assert_eq!(closes(&mut h, &mut c), [1, 0], "Notepad may have a question");
         c[0].destroy(note);
         h.roundtrip(&mut c[0]);
         tick(&mut h.state);
@@ -7014,14 +6433,7 @@ mod tests {
         h.map_titled(&mut c, "reprise.terminal", "Terminal", (400, 300));
         asking(&mut h, Goal::TurnOff);
         let holders = vec![holder("backup", "Backing up", true)];
-        hear_report(
-            &mut h.state,
-            Report {
-                holders,
-                unchecked: true,
-                logind_unread: false,
-            },
-        );
+        hear_report(&mut h.state, Report { holders, unchecked: true, logind_unread: false });
         let i = prompt_index(&h.state).expect("the hold shows the box at once");
         let form = h.state.dialogs.views[i].dialog.form().unwrap();
         assert!(endsession::unchecked(form.open_page()));
@@ -7041,14 +6453,8 @@ mod tests {
         );
         feed(&mut h.state, Event::Deadline);
         let rows = [
-            Row {
-                name: "Terminal".into(),
-                reason: String::new(),
-            },
-            Row {
-                name: "backup".into(),
-                reason: "Backing up".into(),
-            },
+            Row { name: "Terminal".into(), reason: String::new() },
+            Row { name: "backup".into(), reason: "Backing up".into() },
         ];
         assert!(listed(&mut h, &rows), "the holder is listed as holding");
     }
@@ -7062,12 +6468,7 @@ mod tests {
         h.output("TEST-1", 1024, 768);
         h.state.desktops.count = 2;
         let mut here = h.connect_as(NO_PID + 1);
-        h.map_titled(
-            &mut here,
-            "reprise.notepad",
-            "Untitled - Notepad",
-            (400, 300),
-        );
+        h.map_titled(&mut here, "reprise.notepad", "Untitled - Notepad", (400, 300));
         let mut c = h.connect_as(NO_PID);
         let away = h.map_titled(&mut c, "reprise.notepad", "Untitled - Notepad", (400, 300));
         h.state.move_to_desktop(&[away.id], 1);
@@ -7078,16 +6479,10 @@ mod tests {
             shutdown_only: false,
             pid: Some(NO_PID),
         };
-        hear(
-            &mut h.state,
-            vec![unsaved, holder("backup", "Backing up", false)],
-        );
+        hear(&mut h.state, vec![unsaved, holder("backup", "Backing up", false)]);
         assert_eq!(h.state.ending.as_ref().unwrap().listed, [NO_PID]);
         answer(&mut h.state, Choice::Show(1));
-        assert_eq!(
-            h.state.desktops.current, 0,
-            "a row naming no program shows nothing"
-        );
+        assert_eq!(h.state.desktops.current, 0, "a row naming no program shows nothing");
         answer(&mut h.state, Choice::Show(0));
         assert_eq!(h.state.desktops.current, 1, "the window's desktop");
         assert_eq!(h.state.focused, Some(away.id));
@@ -7111,10 +6506,7 @@ mod tests {
             shutdown_only: false,
             pid: Some(NO_PID),
         };
-        hear(
-            &mut h.state,
-            vec![unsaved, holder("backup", "Backing up", false)],
-        );
+        hear(&mut h.state, vec![unsaved, holder("backup", "Backing up", false)]);
         let i = prompt_index(&h.state).unwrap();
         let form = &h.state.dialogs.views[i].dialog.form().unwrap().form;
         let item = form.items.iter().position(|x| x.id == LIST).unwrap();
@@ -7127,15 +6519,9 @@ mod tests {
         };
         h.state.dialog_press(i, row(1), 1000);
         h.state.dialog_press(i, row(0), 1100);
-        assert_eq!(
-            h.state.desktops.current, 0,
-            "a press on another row picks it"
-        );
+        assert_eq!(h.state.desktops.current, 0, "a press on another row picks it");
         h.state.dialog_press(i, row(0), 1200);
-        assert_eq!(
-            h.state.desktops.current, 1,
-            "a double click on Notepad's row"
-        );
+        assert_eq!(h.state.desktops.current, 1, "a double click on Notepad's row");
     }
 
     #[test]
@@ -7156,36 +6542,20 @@ mod tests {
         let e = h.state.ending.as_ref().unwrap();
         assert_eq!(e.listed, [NO_PID], "the box lists Notepad");
         assert_eq!(
-            listed_of(
-                e,
-                holder_pids(&programs(&h.state), std::slice::from_ref(&unsaved))
-            ),
+            listed_of(e, holder_pids(&programs(&h.state), std::slice::from_ref(&unsaved))),
             [NO_PID],
             "End Now ends it"
         );
         answer(&mut h.state, Choice::EndNow);
         let e = h.state.ending.as_ref().unwrap();
         assert_eq!(e.overridden, [unsaved], "only the portal's hold is let go");
-        assert_eq!(
-            holding_now(e),
-            std::slice::from_ref(&backup),
-            "logind's hold still holds"
-        );
+        assert_eq!(holding_now(e), std::slice::from_ref(&backup), "logind's hold still holds");
         tick(&mut h.state);
-        assert!(
-            matches!(stage(&h), Some(Stage::Closing { .. })),
-            "and keeps the end waiting"
-        );
+        assert!(matches!(stage(&h), Some(Stage::Closing { .. })), "and keeps the end waiting");
         feed(&mut h.state, Event::Deadline);
-        let row = Row {
-            name: "backup".into(),
-            reason: "Backing up".into(),
-        };
+        let row = Row { name: "backup".into(), reason: "Backing up".into() };
         let rows: Vec<Row> = (programs(&h.state).iter())
-            .map(|p| Row {
-                name: p.name.clone(),
-                reason: String::new(),
-            })
+            .map(|p| Row { name: p.name.clone(), reason: String::new() })
             .chain([row])
             .collect();
         assert!(listed(&mut h, &rows), "the closing box lists the holder");
@@ -7198,11 +6568,7 @@ mod tests {
         asking(&mut h, Goal::TurnOff);
         let backup = holder("backup", "Backing up", true);
         hear(&mut h.state, vec![backup.clone()]);
-        let unread = Report {
-            holders: Vec::new(),
-            unchecked: false,
-            logind_unread: true,
-        };
+        let unread = Report { holders: Vec::new(), unchecked: false, logind_unread: true };
         hear_report(&mut h.state, unread);
         let e = h.state.ending.as_ref().unwrap();
         assert_eq!(holding_now(e), [backup], "the last read still holds");
@@ -7223,19 +6589,11 @@ mod tests {
         assert!(prompt_index(&h.state).is_some(), "the closing box");
         let e = h.state.ending.as_ref().unwrap();
         let open = vec![NO_PID, NO_PID + 1];
-        assert_eq!(
-            listed_of(e, open.clone()),
-            [NO_PID],
-            "a program not drawn yet"
-        );
+        assert_eq!(listed_of(e, open.clone()), [NO_PID], "a program not drawn yet");
         let mut b = h.connect_as(NO_PID + 1);
         h.map_titled(&mut b, "reprise.terminal", "Terminal", (400, 300));
         let e = h.state.ending.as_ref().unwrap();
-        assert_eq!(
-            listed_of(e, open),
-            [NO_PID, NO_PID + 1],
-            "once the box lists it"
-        );
+        assert_eq!(listed_of(e, open), [NO_PID, NO_PID + 1], "once the box lists it");
         start_closing(&mut h.state);
         let e = h.state.ending.as_ref().unwrap();
         assert!(e.listed.is_empty(), "a closed box lists nothing");
@@ -7276,10 +6634,7 @@ mod tests {
         let e = h.state.ending.as_ref().unwrap();
         assert_eq!(e.listed, [NO_PID + 1], "but stands for the other Notepad");
         answer(&mut h.state, Choice::EndNow);
-        assert!(
-            prompt_index(&h.state).is_some(),
-            "End Now at once does nothing"
-        );
+        assert!(prompt_index(&h.state).is_some(), "End Now at once does nothing");
         assert!(h.state.ending.as_ref().unwrap().overridden.is_empty());
         age_end_now(&mut h);
         answer(&mut h.state, Choice::EndNow);
@@ -7306,15 +6661,9 @@ mod tests {
         };
         hear(&mut h.state, vec![unsaved(NO_PID), backup]);
         let form = h.state.dialogs.views[i].dialog.end_session_form().unwrap();
-        assert!(
-            form.consent_press(Instant::now()),
-            "the box still takes a click on Cancel"
-        );
+        assert!(form.consent_press(Instant::now()), "the box still takes a click on Cancel");
         answer(&mut h.state, Choice::EndNow);
-        assert!(
-            prompt_index(&h.state).is_some(),
-            "End Now at once does nothing"
-        );
+        assert!(prompt_index(&h.state).is_some(), "End Now at once does nothing");
         answer(&mut h.state, Choice::Cancel);
         assert!(h.state.ending.is_none(), "Cancel ends nothing and answers");
     }
@@ -7340,17 +6689,12 @@ mod tests {
             Password::No,
         );
         let i = prompt_index(&h.state).expect("the critical box");
-        assert!(endsession::critical(
-            h.state.dialogs.views[i].dialog.form().unwrap().open_page()
-        ));
+        assert!(endsession::critical(h.state.dialogs.views[i].dialog.form().unwrap().open_page()));
         crate::consent::tests::arm(&mut h);
         let enter = 28;
         crate::consent::tests::tap(&mut h, crate::inputproto::InputSource::Physical, enter);
         assert!(prompt_index(&h.state).is_some(), "Enter leaves the box up");
-        assert!(
-            stage(&h).is_some_and(Stage::critical),
-            "and the end waits on"
-        );
+        assert!(stage(&h).is_some_and(Stage::critical), "and the end waits on");
     }
 
     #[test]
@@ -7397,10 +6741,7 @@ mod tests {
         };
         hear(&mut h.state, vec![unsaved]);
         unchecked(&mut h);
-        let row = Row {
-            name: "notes.txt - Notepad".into(),
-            reason: tr!("pow-unchecked"),
-        };
+        let row = Row { name: "notes.txt - Notepad".into(), reason: tr!("pow-unchecked") };
         assert!(
             listed(&mut h, &[row]),
             "the row takes the unchecked wording, as another instance of the app may have held"
@@ -7413,11 +6754,7 @@ mod tests {
         h.output("TEST-1", 1024, 768);
         asking(&mut h, Goal::TurnOff);
         unchecked_until_asked(&mut h.state);
-        let fresh = Stage::Asking {
-            prompted: false,
-            clear: false,
-            unchecked: false,
-        };
+        let fresh = Stage::Asking { prompted: false, clear: false, unchecked: false };
         assert_eq!(stage(&h), Some(fresh), "no window, nothing to check");
         cancel(&mut h.state);
         let mut c = h.connect();
@@ -7426,10 +6763,7 @@ mod tests {
         unchecked_until_asked(&mut h.state);
         feed(&mut h.state, Event::Deadline);
         h.roundtrip(&mut c);
-        assert!(
-            c.side.closes.is_empty(),
-            "a poll that never reports closes nothing"
-        );
+        assert!(c.side.closes.is_empty(), "a poll that never reports closes nothing");
         let i = prompt_index(&h.state).expect("the box at the deadline");
         let form = h.state.dialogs.views[i].dialog.form().unwrap();
         assert!(endsession::unchecked(form.open_page()));
@@ -7442,28 +6776,16 @@ mod tests {
         asking(&mut h, Goal::LogOff);
         let (tx, rx) = async_channel::bounded(1);
         h.state.ending.as_mut().unwrap().poll = Some(tx);
-        feed(
-            &mut h.state,
-            Event::Report {
-                held: false,
-                unchecked: false,
-            },
-        );
+        feed(&mut h.state, Event::Report { held: false, unchecked: false });
         assert!(rx.is_empty(), "nothing while the end asks");
         feed(&mut h.state, Event::Deadline);
         assert_eq!(stage(&h), Some(Stage::Parting { prompted: false }));
         assert!(rx.is_empty(), "nor while the other programs part");
         tick(&mut h.state);
         assert!(matches!(stage(&h), Some(Stage::Closing { .. })));
-        assert!(
-            matches!(rx.try_recv(), Ok(ClosingStarted)),
-            "told once closing"
-        );
+        assert!(matches!(rx.try_recv(), Ok(ClosingStarted)), "told once closing");
         feed(&mut h.state, Event::Cancel);
-        assert!(
-            rx.is_closed(),
-            "a cancel stops the poll, which calls the end off"
-        );
+        assert!(rx.is_closed(), "a cancel stops the poll, which calls the end off");
     }
 
     #[test]
@@ -7568,10 +6890,7 @@ mod tests {
             assert!(asker.no_closing, "and is not asked Closing again");
             asker.holders().await;
         });
-        assert_eq!(
-            *closing.lock().unwrap(),
-            ["Query(true)", "Closing", "Query(false)"]
-        );
+        assert_eq!(*closing.lock().unwrap(), ["Query(true)", "Closing", "Query(false)"]);
         assert_eq!(*query_only.lock().unwrap(), ["Query(true)", "Query(true)"]);
     }
 
@@ -7627,11 +6946,7 @@ mod tests {
         });
         assert_eq!(tries.get(), 2, "connected again once");
         let started = std::fs::read_to_string(&starts).unwrap_or_default();
-        assert_eq!(
-            started.lines().count(),
-            2,
-            "the frontend is started once on each connection"
-        );
+        assert_eq!(started.lines().count(), 2, "the frontend is started once on each connection");
     }
 
     #[test]
@@ -7659,19 +6974,11 @@ mod tests {
             let f = reprisebus::testbus::connect(&failing.1).await;
             let mut asker = PortalAsker::new(async || Some(f.clone()));
             for _ in 0..3 {
-                assert_eq!(
-                    asker.holders().await,
-                    None,
-                    "a frontend that fails to start"
-                );
+                assert_eq!(asker.holders().await, None, "a frontend that fails to start");
             }
         });
         let tries = std::fs::read_to_string(&starts).unwrap_or_default();
-        assert_eq!(
-            tries.lines().count(),
-            1,
-            "the frontend is started once per end"
-        );
+        assert_eq!(tries.lines().count(), 1, "the frontend is started once per end");
     }
 
     #[test]
@@ -7685,20 +6992,14 @@ mod tests {
         hear(&mut h.state, vec![job()]);
         hear(&mut h.state, Vec::new());
         h.roundtrip(&mut c);
-        assert!(
-            c.side.closes.is_empty(),
-            "one clear report may miss a hold on its way"
-        );
+        assert!(c.side.closes.is_empty(), "one clear report may miss a hold on its way");
         assert!(prompt_index(&h.state).is_some(), "the box stays meanwhile");
         hear(&mut h.state, Vec::new());
         h.roundtrip(&mut c);
         assert_eq!(c.side.closes.len(), 2, "every window is asked");
         assert!(prompt_index(&h.state).is_none(), "the box goes");
         assert!(!prompting(&h.state));
-        assert!(
-            h.state.session.kept,
-            "the session is kept for the next login"
-        );
+        assert!(h.state.session.kept, "the session is kept for the next login");
     }
 
     #[test]
@@ -7717,15 +7018,8 @@ mod tests {
             Some(Stage::Parting { prompted: false }),
             "the end goes on to close the rest, it does not end them"
         );
-        assert_eq!(
-            c.side.closes.len(),
-            2,
-            "each other window gets its own question"
-        );
-        let reworded = Holder {
-            why: "Burning a disc: 40%".into(),
-            ..job()
-        };
+        assert_eq!(c.side.closes.len(), 2, "each other window gets its own question");
+        let reworded = Holder { why: "Burning a disc: 40%".into(), ..job() };
         hear(&mut h.state, vec![reworded]);
         let e = h.state.ending.as_ref().unwrap();
         assert!(
@@ -7733,10 +7027,7 @@ mod tests {
             "the overridden holder no longer holds, under a new reason too"
         );
         tick(&mut h.state);
-        assert!(
-            h.state.ending.is_some(),
-            "the windows still open keep it waiting"
-        );
+        assert!(h.state.ending.is_some(), "the windows still open keep it waiting");
     }
 
     #[test]
@@ -7750,9 +7041,7 @@ mod tests {
         hear(&mut h.state, Vec::new());
         feed(&mut h.state, Event::Deadline);
         let i = prompt_index(&h.state).expect("the closing box");
-        assert!(!endsession::critical(
-            h.state.dialogs.views[i].dialog.form().unwrap().open_page()
-        ));
+        assert!(!endsession::critical(h.state.dialogs.views[i].dialog.form().unwrap().open_page()));
         let critical = Some("true".to_string());
         let console = Origin::Console;
         start(
@@ -7767,16 +7056,10 @@ mod tests {
         );
         let i = prompt_index(&h.state).expect("the box stays up");
         let form = h.state.dialogs.views[i].dialog.form().unwrap().open_page();
-        assert!(
-            endsession::critical(form),
-            "with Cancel greyed and the end said"
-        );
+        assert!(endsession::critical(form), "with Cancel greyed and the end said");
         answer(&mut h.state, Choice::Cancel);
         assert!(prompt_index(&h.state).is_some(), "Escape leaves it up");
-        assert!(
-            stage(&h).is_some_and(Stage::critical),
-            "and the end goes on"
-        );
+        assert!(stage(&h).is_some_and(Stage::critical), "and the end goes on");
     }
 
     #[test]
@@ -7790,24 +7073,14 @@ mod tests {
         assert!(h.state.ending.is_none(), "nothing else bounds it");
         asking(&mut h, Goal::LogOff);
         armed(&mut h.state, None);
-        assert!(
-            h.state.ending.is_some(),
-            "an end that is not critical waits"
-        );
+        assert!(h.state.ending.is_some(), "an end that is not critical waits");
     }
 
     #[test]
     fn end_now_while_asking_ends_only_the_programs_the_box_lists() {
-        let p = |pid, app: &str| Program {
-            pid: Some(pid),
-            app_id: app.into(),
-            name: app.into(),
-        };
-        let programs = [
-            p(10, "reprise.terminal"),
-            p(20, "org.gnome.TextEditor"),
-            p(30, "reprise.notepad"),
-        ];
+        let p = |pid, app: &str| Program { pid: Some(pid), app_id: app.into(), name: app.into() };
+        let programs =
+            [p(10, "reprise.terminal"), p(20, "org.gnome.TextEditor"), p(30, "reprise.notepad")];
         let by_pid = Holder {
             pid: Some(10),
             ..holder("reprise.terminal", "A program is still running", false)
@@ -7847,10 +7120,7 @@ mod tests {
         );
         h.roundtrip(&mut c);
         assert_eq!(c.side.closes.len(), 1, "the window is asked first");
-        assert!(
-            stage(&h).is_some_and(Stage::critical),
-            "and forced at the deadline"
-        );
+        assert!(stage(&h).is_some_and(Stage::critical), "and forced at the deadline");
         let i = prompt_index(&h.state).expect("the asking's box stays up");
         let form = h.state.dialogs.views[i].dialog.form().unwrap().open_page();
         assert!(endsession::critical(form), "without its Cancel");
@@ -7866,10 +7136,7 @@ mod tests {
         feed(&mut h.state, Event::Deadline);
         h.roundtrip(&mut c);
         assert_eq!(c.side.closes.len(), 1, "each program gets its own question");
-        assert!(
-            prompt_index(&h.state).is_none(),
-            "the box waits for the closing's deadline"
-        );
+        assert!(prompt_index(&h.state).is_none(), "the box waits for the closing's deadline");
     }
 
     #[test]
@@ -7887,17 +7154,11 @@ mod tests {
         };
         assert_eq!(
             blocks(list(), Verb::PowerOff.inhibited_by()),
-            [
-                holder("packagekit", "Installing", true),
-                holder("backup", "Copying", true)
-            ]
+            [holder("packagekit", "Installing", true), holder("backup", "Copying", true)]
         );
         assert_eq!(
             blocks(list(), Verb::Suspend.inhibited_by()),
-            [
-                holder("packagekit", "Installing", true),
-                holder("portal", "Playing", true)
-            ]
+            [holder("packagekit", "Installing", true), holder("portal", "Playing", true)]
         );
     }
 
@@ -7906,30 +7167,19 @@ mod tests {
         let long = "x".repeat(10_000);
         let portal = portal_list(vec![("org.example.App".into(), long.clone(), 7); 10_000]);
         let block = |who: &str, why: &str| {
-            (
-                "shutdown".to_string(),
-                who.to_string(),
-                why.to_string(),
-                "block".to_string(),
-            )
+            ("shutdown".to_string(), who.to_string(), why.to_string(), "block".to_string())
         };
         let logind = blocks((0..10_000).map(|_| block(&long, &long)), "shutdown");
         for list in [&portal, &logind] {
             assert_eq!(list.len(), HOLDERS_MAX);
-            assert!(
-                list.iter()
-                    .all(|h| h.who.chars().count() <= HOLDER_WHO_CHARS
-                        && h.why.chars().count() <= HOLDER_WHY_CHARS)
-            );
+            assert!(list.iter().all(|h| h.who.chars().count() <= HOLDER_WHO_CHARS
+                && h.why.chars().count() <= HOLDER_WHY_CHARS));
         }
         let dirty = "Back\u{202e}up\n\0 photos";
         let portal = portal_list(vec![(dirty.into(), dirty.into(), 7)]);
         let logind = blocks(std::iter::once(block(dirty, dirty)), "shutdown");
         for h in portal.iter().chain(&logind) {
-            assert_eq!(
-                (h.who.as_str(), h.why.as_str()),
-                ("Backup photos", "Backup photos")
-            );
+            assert_eq!((h.who.as_str(), h.why.as_str()), ("Backup photos", "Backup photos"));
         }
         let text = reason(Act::TurnOff, &Refused::Held(logind));
         assert_eq!(text.lines().count(), 2, "one line for the holder: {text:?}");
@@ -7958,10 +7208,7 @@ mod tests {
             drawn_from: None,
             parting: Parting::default(),
         });
-        let row = |name: &str, reason: &str| Row {
-            name: name.into(),
-            reason: reason.into(),
-        };
+        let row = |name: &str, reason: &str| Row { name: name.into(), reason: reason.into() };
         let shows = |h: &mut crate::harness::Harness, r: Row| {
             let i = prompt_index(&h.state).expect("the prompt");
             let form = h.state.dialogs.views[i].dialog.end_session_form().unwrap();
@@ -7971,15 +7218,9 @@ mod tests {
         assert!(shows(&mut h, row("backup", "Copying")));
         assert!(!shows(&mut h, row("stand-in", "")));
         tick(&mut h.state);
-        assert!(
-            shows(&mut h, row("stand-in", "")),
-            "the rows were not rebuilt"
-        );
-        h.state.ending.as_mut().unwrap().holders = Some(vec![holder(
-            "org.example.Backup",
-            "Copying the photos",
-            false,
-        )]);
+        assert!(shows(&mut h, row("stand-in", "")), "the rows were not rebuilt");
+        h.state.ending.as_mut().unwrap().holders =
+            Some(vec![holder("org.example.Backup", "Copying the photos", false)]);
         tick(&mut h.state);
         assert!(
             shows(&mut h, row("org.example.Backup", "Copying the photos")),
@@ -8052,10 +7293,7 @@ mod tests {
             );
         };
         off(&mut h, "false", Password::Yes);
-        assert!(
-            !h.state.session_fade.fading_out(),
-            "no fade before the answer"
-        );
+        assert!(!h.state.session_fade.fading_out(), "no fade before the answer");
         assert!(!crate::crash::is_ending(), "the session goes on");
         assert_eq!(h.state.dialogs.views.len(), 1, "the refusal's message box");
         off(&mut h, "true", Password::Yes);
@@ -8063,10 +7301,7 @@ mod tests {
 
         let mut h = fading();
         off(&mut h, "false", Password::No);
-        assert!(
-            h.state.session_fade.fading_out(),
-            "without a password the fade goes first"
-        );
+        assert!(h.state.session_fade.fading_out(), "without a password the fade goes first");
     }
 
     #[test]
@@ -8093,9 +7328,7 @@ mod tests {
         h.state.config.effects.session_fade = false;
         ATTEMPTED.with_borrow_mut(Vec::clear);
         begin_critical(&mut h.state, "false".into());
-        h.until("the turn off is attempted", |_| {
-            ATTEMPTED.with_borrow(|a| !a.is_empty())
-        });
+        h.until("the turn off is attempted", |_| ATTEMPTED.with_borrow(|a| !a.is_empty()));
         let how = ATTEMPTED.with_borrow(|a| a[0]);
         assert!(how.override_inhibitors, "{how:?}");
         assert!(how.unattended, "{how:?}");
@@ -8109,13 +7342,7 @@ mod tests {
         crate::sessionfade::out(&mut h.state, Box::new(|_| {}));
         assert!(h.state.session_fade.fading_out());
         let id = h.state.powering.begin();
-        answered(
-            &mut h.state,
-            id,
-            again(Act::TurnOff),
-            Some(Failed::Dismissed),
-            None,
-        );
+        answered(&mut h.state, id, again(Act::TurnOff), Some(Failed::Dismissed), None);
         assert!(!h.state.session_fade.fading_out(), "the desktop shows");
         assert!(!crate::crash::is_ending(), "the session goes on");
         assert!(!h.state.session.kept, "the session saves resume");
@@ -8188,17 +7415,10 @@ mod tests {
         use std::os::unix::process::ExitStatusExt;
         let st = std::process::ExitStatus::from_raw(1 << 8);
         assert_eq!(
-            command_failure(
-                "off",
-                &st,
-                b"warning\nCall to PowerOff failed: Access denied\n\n"
-            ),
+            command_failure("off", &st, b"warning\nCall to PowerOff failed: Access denied\n\n"),
             "Call to PowerOff failed: Access denied"
         );
-        assert_eq!(
-            command_failure("off", &st, b""),
-            "\"off\" failed (exit status: 1)."
-        );
+        assert_eq!(command_failure("off", &st, b""), "\"off\" failed (exit status: 1).");
     }
 
     #[test]
@@ -8263,10 +7483,7 @@ mod tests {
         hear(&mut h.state, vec![job()]);
         let i = prompt_index(&h.state).expect("the box");
         let (id, tree) = (h.state.dialogs.views[i].id, h.state.dialogs.views[i].tree);
-        assert!(
-            h.state.dialogs.views[i].dialog.on_taskbar(),
-            "a task button"
-        );
+        assert!(h.state.dialogs.views[i].dialog.on_taskbar(), "a task button");
         let window_over =
             |h: &crate::harness::Harness| draws_over(h, h.state.win(w).unwrap().tree, tree);
         assert!(!window_over(&h), "the box opens over the focused Save As");
@@ -8321,13 +7538,9 @@ mod tests {
         let mut h = crate::harness::Harness::new();
         h.output("TEST-1", 1024, 768);
         let mut c = h.connect();
-        let taskmgr = h
-            .map_titled(&mut c, "reprise.taskmgr", "Task Manager", (760, 560))
-            .id;
+        let taskmgr = h.map_titled(&mut c, "reprise.taskmgr", "Task Manager", (760, 560)).id;
         h.state.set_on_top(taskmgr, true);
-        let notepad = h
-            .map_titled(&mut c, "reprise.notepad", "notes.txt - Notepad", (400, 300))
-            .id;
+        let notepad = h.map_titled(&mut c, "reprise.notepad", "notes.txt - Notepad", (400, 300)).id;
         asking(&mut h, Goal::LogOff);
         hear(&mut h.state, vec![job()]);
         let i = prompt_index(&h.state).expect("the box");
@@ -8341,9 +7554,6 @@ mod tests {
             "also once the user turns to Notepad"
         );
         h.state.set_on_top(taskmgr, false);
-        assert!(
-            draws_over(&h, tree, on_top) && draws_over(&h, tree, notes),
-            "and after a restack"
-        );
+        assert!(draws_over(&h, tree, on_top) && draws_over(&h, tree, notes), "and after a restack");
     }
 }

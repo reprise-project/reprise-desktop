@@ -23,18 +23,11 @@ fn an_icon_file_not_decoded_yet_is_left_for_a_job_and_shows_nothing() {
     let shown = cached(&mut cache, file, 32, &mut undecoded);
     assert_eq!(shown.map(|c| c.width), Some(32));
     assert_eq!(cached(&mut cache, file, 16, &mut undecoded), None);
-    assert_eq!(
-        undecoded,
-        [(file.to_string(), 16)],
-        "another size is its own decode"
-    );
+    assert_eq!(undecoded, [(file.to_string(), 16)], "another size is its own decode");
     cache.put_file(file, 16, None);
     undecoded.clear();
     assert_eq!(cached(&mut cache, file, 16, &mut undecoded), None);
-    assert!(
-        undecoded.is_empty(),
-        "a file that failed to decode is not tried again"
-    );
+    assert!(undecoded.is_empty(), "a file that failed to decode is not tried again");
 }
 
 #[test]
@@ -70,11 +63,7 @@ fn an_icon_file_stuck_decoding_holds_one_job_and_the_others_decode_once_it_is_st
     let Decode::Start(read, files) = next_decode(&mut decodes, all, t0 + STUCK) else {
         panic!("the other files decode once the held job is stuck");
     };
-    assert_eq!(
-        files,
-        [good, queued],
-        "the dead file stays with the held job"
-    );
+    assert_eq!(files, [good, queued], "the dead file stays with the held job");
     assert!(decodes.land(read));
     assert!(!decodes.land(held));
 }
@@ -86,10 +75,7 @@ fn only_the_dialog_with_the_keyboard_keeps_its_underlines() {
     assert!(blur_cues_without_keyboard(stack.iter_mut(), Some(2)));
     assert_eq!(stack.map(|c| c.keys), [false, false, true]);
     assert!(stack[0].focus, "the rectangles stay");
-    assert!(
-        !blur_cues_without_keyboard(stack.iter_mut(), Some(2)),
-        "nothing left to hide"
-    );
+    assert!(!blur_cues_without_keyboard(stack.iter_mut(), Some(2)), "nothing left to hide");
     assert!(blur_cues_without_keyboard(stack.iter_mut(), None));
     assert_eq!(stack.map(|c| c.keys), [false; 3]);
 }
@@ -111,13 +97,7 @@ fn a_readers_focus_brings_out_the_focus_rectangles_but_not_the_underlines() {
     assert!(reader_focus(&mut run, &mut cues, &l, at, &text, px));
     let form = &run.form().unwrap().form;
     assert_eq!(form.focus().map(|i| form.items[i].id), Some("btn1"));
-    assert_eq!(
-        cues,
-        Cues {
-            focus: true,
-            keys: false
-        }
-    );
+    assert_eq!(cues, Cues { focus: true, keys: false });
     let mut cues = Cues::NONE;
     assert!(
         reader_focus(&mut run, &mut cues, &l, at, &text, px),
@@ -141,28 +121,19 @@ fn a_glass_dialogs_backdrop_covers_its_frame_only() {
     let pane = glass_pane(&glass, true, &run).expect("glass under the frame");
     assert_eq!(pane.shapes.len(), 1);
     assert_eq!(pane.shapes[0].rect, Rect::new(0, 0, f.total.0, f.total.1));
-    assert_eq!(
-        pane.shapes[0].corner,
-        reprisekit::glass::CORNER,
-        "the rounded corners"
-    );
+    assert_eq!(pane.shapes[0].corner, reprisekit::glass::CORNER, "the rounded corners");
     assert_eq!(pane.holes, vec![f.client], "the client stays clear");
     assert_eq!(f.total, run.size, "the frame is the whole dialog");
     assert!(glass_pane(&glass, false, &run).is_none(), "opaque glass");
     let classic = crate::theme::Theme::default();
     let cl = DialogLayout::compute(&classic, &Dialog::run(&[]));
     assert!(glass_pane(&classic, true, &cl).is_none(), "Classic");
-    let welcome = DialogLayout::compute(
-        &classic,
-        &Dialog::log_off(Leave::SwitchUser { live: false }),
-    );
+    let welcome =
+        DialogLayout::compute(&classic, &Dialog::log_off(Leave::SwitchUser { live: false }));
     assert!(glass_pane(&classic, true, &welcome).is_none(), "Welcome");
     let welcome =
         DialogLayout::compute(&glass, &Dialog::log_off(Leave::SwitchUser { live: false }));
-    assert!(
-        glass_pane(&glass, true, &welcome).is_some(),
-        "a Welcome panel under glass is framed"
-    );
+    assert!(glass_pane(&glass, true, &welcome).is_some(), "a Welcome panel under glass is framed");
 }
 
 #[test]
@@ -181,21 +152,12 @@ fn a_dialogs_backdrop_content_is_its_client_area() {
     }
     let (part, at) = client_part(&canvas, &run, 2).expect("a framed dialog");
     assert_eq!(at, client);
-    assert_eq!(
-        (part.width, part.height),
-        (client.width as u32 * 2, client.height as u32 * 2)
-    );
+    assert_eq!((part.width, part.height), (client.width as u32 * 2, client.height as u32 * 2));
     let (x, y) = (client.x as u32 * 2, client.y as u32 * 2);
-    assert_eq!(
-        part.pixels[0],
-        0xff00_0000 | (y * w + x),
-        "the client's top-left"
-    );
+    assert_eq!(part.pixels[0], 0xff00_0000 | (y * w + x), "the client's top-left");
     let classic = crate::theme::Theme::default();
-    let welcome = DialogLayout::compute(
-        &classic,
-        &Dialog::log_off(Leave::SwitchUser { live: false }),
-    );
+    let welcome =
+        DialogLayout::compute(&classic, &Dialog::log_off(Leave::SwitchUser { live: false }));
     assert!(client_part(&canvas, &welcome, 2).is_none(), "Welcome");
 }
 
@@ -203,18 +165,9 @@ fn a_dialogs_backdrop_content_is_its_client_area() {
 fn a_dialog_left_outside_a_shrunken_output_moves_back_inside() {
     let d = Dialog::run(&[]);
     let area = Rect::new(0, 0, 1280, 692);
-    assert_eq!(
-        refit_origin(&d, (900, 469), (404, 611), area),
-        Some((876, 81))
-    );
-    assert_eq!(
-        refit_origin(&d, (200, 10), (404, 611), area),
-        Some((200, 10))
-    );
-    assert_eq!(
-        refit_origin(&d, (900, 469), (404, 611), Rect::default()),
-        None
-    );
+    assert_eq!(refit_origin(&d, (900, 469), (404, 611), area), Some((876, 81)));
+    assert_eq!(refit_origin(&d, (200, 10), (404, 611), area), Some((200, 10)));
+    assert_eq!(refit_origin(&d, (900, 469), (404, 611), Rect::default()), None);
     let welcome = Dialog::log_off(Leave::SwitchUser { live: false });
     assert_eq!(refit_origin(&welcome, (900, 469), (404, 611), area), None);
 }
@@ -331,21 +284,13 @@ fn a_dialog_draws_again_when_its_output_turns_and_grey_at_scale_2() {
         h.state.config.subpixel = s;
         h.state.redraw_dialog(0);
         let v = &h.state.dialogs.views[0];
-        let pixels = h
-            .state
-            .scene
-            .buffer_canvas(v.buffer)
-            .expect("the dialog's raster");
+        let pixels = h.state.scene.buffer_canvas(v.buffer).expect("the dialog's raster");
         (pixels, v.drawn_for.expect("drawn").lcd())
     };
     drawn(&mut h, Subpixel::Off);
     let (fringed, lcd) = drawn(&mut h, Subpixel::Auto);
     assert_eq!(lcd, Some(Lcd::Rgb));
-    assert_ne!(
-        fringed,
-        drawn(&mut h, Subpixel::Off).0,
-        "the text draws per subpixel"
-    );
+    assert_ne!(fringed, drawn(&mut h, Subpixel::Off).0, "the text draws per subpixel");
     h.state.config.subpixel = Subpixel::Auto;
     one.change_current_state(None, Some(Transform::_180), None, None);
     h.state.update_layout();
@@ -399,17 +344,10 @@ fn a_dialog_and_the_taskbar_draw_grey_while_their_output_is_magnified_or_streame
     h.state.zoom(ZoomStep::Toggle);
     assert_eq!(h.state.target_at(Some(&one)), grey);
     assert_eq!(lcd(&h), Some(None), "grey once zoomed");
-    assert_eq!(
-        bar(&mut h, grey),
-        (grey, true),
-        "the bar draws whole in grey"
-    );
+    assert_eq!(bar(&mut h, grey), (grey, true), "the bar draws whole in grey");
     h.state.dialogs.views[0].drawn_for = unseen;
     h.state.zoom(ZoomStep::In);
-    assert_eq!(
-        h.state.dialogs.views[0].drawn_for, unseen,
-        "a deeper zoom draws nothing again"
-    );
+    assert_eq!(h.state.dialogs.views[0].drawn_for, unseen, "a deeper zoom draws nothing again");
     h.state.toggle_magnifier();
     assert_eq!(lcd(&h), Some(Some(Lcd::Rgb)), "back after");
     assert_eq!(bar(&mut h, rgb), (rgb, true));
@@ -442,10 +380,7 @@ fn create_new_task_opens_centred_on_its_window_on_that_windows_output() {
     assert_eq!((v.x, v.y), centred, "centred on the frame");
     h.state.close_all_dialogs();
     h.state.open_dialog(Dialog::run(&[]));
-    assert_eq!(
-        h.state.dialogs.views[0].output, one,
-        "Run opens by the pointer"
-    );
+    assert_eq!(h.state.dialogs.views[0].output, one, "Run opens by the pointer");
 }
 
 #[test]
@@ -456,10 +391,8 @@ fn a_dialog_asks_for_frames_only_on_the_outputs_it_covers() {
     h.pointer_to(500.0, 400.0);
     h.state.open_dialog(Dialog::run(&[]));
     let outputs = || {
-        let mut asked: Vec<String> = crate::backend::take_asks()
-            .into_iter()
-            .map(|(o, _)| o)
-            .collect();
+        let mut asked: Vec<String> =
+            crate::backend::take_asks().into_iter().map(|(o, _)| o).collect();
         asked.sort();
         asked.dedup();
         asked
@@ -470,11 +403,7 @@ fn a_dialog_asks_for_frames_only_on_the_outputs_it_covers() {
     h.state.redraw_dialog(0);
     assert_eq!(outputs(), vec!["TEST-1"], "a redraw");
     h.state.move_dialog(0, 1000, 300);
-    assert_eq!(
-        outputs(),
-        vec!["TEST-1", "TEST-2"],
-        "a move onto TEST-2's edge"
-    );
+    assert_eq!(outputs(), vec!["TEST-1", "TEST-2"], "a move onto TEST-2's edge");
     h.state.move_dialog(0, 1300, 300);
     assert_eq!(outputs(), vec!["TEST-1", "TEST-2"], "a move off TEST-1");
     h.state.blink_dialog();
@@ -492,20 +421,14 @@ fn a_hide_question_about_another_icon_opens_over_an_unanswered_one() {
     h.state.open_dialog(docs.clone());
     h.state.open_dialog(pc.clone());
     let shown = |h: &crate::harness::Harness| -> Vec<Dialog> {
-        (h.state.dialogs.views.iter())
-            .map(|v| v.dialog.clone())
-            .collect()
+        (h.state.dialogs.views.iter()).map(|v| v.dialog.clone()).collect()
     };
     let texts = |ds: Vec<Dialog>| -> Vec<String> { ds.into_iter().map(|d| d.text).collect() };
     let want = [&docs, &pc].map(|d| d.text.clone());
     assert_eq!(texts(shown(&h)), want, "two questions, newest on top");
     h.state.open_dialog(docs.clone());
     let top = shown(&h).pop().unwrap();
-    assert_eq!(
-        top.identity(),
-        docs.identity(),
-        "the same question is raised"
-    );
+    assert_eq!(top.identity(), docs.identity(), "the same question is raised");
     assert_eq!(shown(&h).len(), 2, "and not opened twice");
 }
 
@@ -514,39 +437,26 @@ fn a_second_hung_instance_gets_its_own_end_program() {
     let mut h = crate::harness::Harness::new();
     h.output("TEST-1", 1024, 768);
     for pid in [4321, 4322, 4321] {
-        h.state
-            .open_dialog(Dialog::end_program("foot", crate::hang::Proc::bare(pid)));
+        h.state.open_dialog(Dialog::end_program("foot", crate::hang::Proc::bare(pid)));
     }
-    let pids: Vec<_> = (h.state.dialogs.views.iter())
-        .filter_map(|v| v.dialog.end_program_pid())
-        .collect();
-    assert_eq!(
-        pids,
-        [4322, 4321],
-        "one box per pid, the first raised again"
-    );
+    let pids: Vec<_> =
+        (h.state.dialogs.views.iter()).filter_map(|v| v.dialog.end_program_pid()).collect();
+    assert_eq!(pids, [4322, 4321], "one box per pid, the first raised again");
 }
 
 #[test]
 fn a_welcome_panels_still_fades_in_on_its_outputs_frames_over_its_time() {
     let mut h = crate::harness::Harness::new();
     h.output("TEST-1", 1024, 768);
-    h.state
-        .open_dialog(Dialog::turn_off(&h.state.config.power, false));
+    h.state.open_dialog(Dialog::turn_off(&h.state.config.power, false));
     let (id, tree) = (h.state.dialogs.views[0].id, h.state.dialogs.views[0].tree);
     let node = h.state.scene.buffer_create(tree);
     let still = crate::raster::Canvas::new(64, 64);
     (h.state.scene).buffer_set_canvas(node, &still.pixels, 64, 64);
     h.state.fade_in_stills(id, vec![node]);
-    let start = (h.state.dialogs.views[0].fade.as_ref())
-        .expect("the still fades")
-        .1;
+    let start = (h.state.dialogs.views[0].fade.as_ref()).expect("the still fades").1;
     crate::animclock::step(&mut h.state, start + super::FADE / 2);
-    assert_eq!(
-        h.state.scene.opacity(node),
-        Some(0.5),
-        "half way, half shown"
-    );
+    assert_eq!(h.state.scene.opacity(node), Some(0.5), "half way, half shown");
     crate::animclock::assert_steps_until(
         &mut h.state,
         crate::animclock::Anim::DialogFade,
@@ -554,11 +464,7 @@ fn a_welcome_panels_still_fades_in_on_its_outputs_frames_over_its_time() {
         start + super::FADE / 2,
         start + super::FADE,
     );
-    assert_eq!(
-        h.state.scene.opacity(node),
-        Some(1.0),
-        "shown whole at its end"
-    );
+    assert_eq!(h.state.scene.opacity(node), Some(1.0), "shown whole at its end");
 }
 
 #[test]
@@ -579,31 +485,15 @@ fn a_welcome_panel_greys_every_output_behind_it() {
             s.scene.buffer_set_canvas(node, &pixels, b.width, b.height);
             true
         });
-        let stills = (h.state.dialogs.views[0].fade.as_ref())
-            .expect("the stills fade")
-            .0
-            .clone();
+        let stills = (h.state.dialogs.views[0].fade.as_ref()).expect("the stills fade").0.clone();
         let outputs = h.state.scene.outputs().to_vec();
         assert_eq!(stills.len(), outputs.len(), "one still per output");
         for (o, node) in outputs.iter().zip(stills) {
             let b = h.state.layout_box(Some(o));
-            let p = h
-                .state
-                .scene
-                .position(node)
-                .expect("the still is on the scene");
-            assert_eq!(
-                (p.x + at.0, p.y + at.1),
-                (b.x, b.y),
-                "{}'s still lies on it",
-                o.name()
-            );
+            let p = h.state.scene.position(node).expect("the still is on the scene");
+            assert_eq!((p.x + at.0, p.y + at.1), (b.x, b.y), "{}'s still lies on it", o.name());
             assert_eq!(h.state.scene.parent(node), Some(tree), "under the panel");
-            assert!(
-                h.state.scene.outputs_of(node).contains(o),
-                "{} shows its still",
-                o.name()
-            );
+            assert!(h.state.scene.outputs_of(node).contains(o), "{} shows its still", o.name());
         }
         h.state.close_all_dialogs();
     }
@@ -629,10 +519,7 @@ fn a_welcome_panel_closes_when_any_output_comes_goes_or_rescales() {
     h.add_output("TEST-3", 640, 480, Some((0, 768)));
     h.dispatch();
     assert!(!up(&h), "an output came");
-    h.state
-        .open_dialog(Dialog::log_off(reprisekit::powerpanel::Leave::SwitchUser {
-            live: true,
-        }));
+    h.state.open_dialog(Dialog::log_off(reprisekit::powerpanel::Leave::SwitchUser { live: true }));
     h.state.scene.remove_output(&two);
     h.state.update_layout();
     assert!(!up(&h), "an output went");
@@ -654,17 +541,9 @@ fn every_dialog(h: &Harness) -> Vec<(&'static str, Dialog)> {
         closed: endsession::Closed::None,
         room: None,
     };
-    let maps = locationprompt::Fields {
-        program: "Maps".into(),
-        icon: None,
-    };
-    let tray = TrayCustomize::new(
-        Wording::of(t),
-        Vec::new(),
-        Vec::new(),
-        None,
-        t.look.controls_at_100(),
-    );
+    let maps = locationprompt::Fields { program: "Maps".into(), icon: None };
+    let tray =
+        TrayCustomize::new(Wording::of(t), Vec::new(), Vec::new(), None, t.look.controls_at_100());
     let tool = std::path::PathBuf::from("/srv/tool");
     let mut undos = reprisefs::undo::UndoStack::default();
     undos.push(reprisefs::undo::Undoable::New(tool.clone(), None));
@@ -672,46 +551,23 @@ fn every_dialog(h: &Harness) -> Vec<(&'static str, Dialog)> {
     let entry = undos.put_back(taken, 0, None).unwrap();
     vec![
         ("end_session", Dialog::end_session(&ending, text, px, u)),
-        (
-            "location_prompt",
-            Dialog::location_prompt(&maps, MAPS.into(), text, px, u),
-        ),
+        ("location_prompt", Dialog::location_prompt(&maps, MAPS.into(), text, px, u)),
         ("run", Dialog::run(&["notepad".into()])),
-        (
-            "new_task",
-            Dialog::new_task(&["notepad".into()], Rect::new(100, 100, 600, 500)),
-        ),
+        ("new_task", Dialog::new_task(&["notepad".into()], Rect::new(100, 100, 600, 500))),
         ("rename_desktop", Dialog::rename_desktop(1, None)),
         ("tray_customize", Dialog::tray_customize(tray)),
-        (
-            "confirm_hide",
-            Dialog::confirm_hide(crate::desktop::Place::Documents, "Documents"),
-        ),
-        (
-            "confirm_delete_icons",
-            Dialog::confirm_delete_icons(vec!["computer".into()], Vec::new()),
-        ),
+        ("confirm_hide", Dialog::confirm_hide(crate::desktop::Place::Documents, "Documents")),
+        ("confirm_delete_icons", Dialog::confirm_delete_icons(vec!["computer".into()], Vec::new())),
         (
             "confirm_delete_start_row",
             Dialog::confirm_delete_start_row(
                 "Help and Support",
-                repriseconf::startmenu::RowEdit::Delete {
-                    at: vec![(4, "&Help".into())],
-                },
+                repriseconf::startmenu::RowEdit::Delete { at: vec![(4, "&Help".into())] },
             ),
         ),
-        (
-            "key_aid_prompt",
-            Dialog::key_aid_prompt(crate::keyfilter::Aid::StickyKeys, true),
-        ),
-        (
-            "high_contrast_prompt",
-            Dialog::high_contrast_prompt(true, true),
-        ),
-        (
-            "end_program",
-            Dialog::end_program("foot", crate::hang::Proc::bare(4321)),
-        ),
+        ("key_aid_prompt", Dialog::key_aid_prompt(crate::keyfilter::Aid::StickyKeys, true)),
+        ("high_contrast_prompt", Dialog::high_contrast_prompt(true, true)),
+        ("end_program", Dialog::end_program("foot", crate::hang::Proc::bare(4321))),
         (
             "ask_run",
             Dialog::ask_run(
@@ -723,12 +579,7 @@ fn every_dialog(h: &Harness) -> Vec<(&'static str, Dialog)> {
         ),
         (
             "ask_open",
-            Dialog::ask_open(
-                tool.clone(),
-                None,
-                false,
-                &Question::new(&tool, Asked::Typed),
-            ),
+            Dialog::ask_open(tool.clone(), None, false, &Question::new(&tool, Asked::Typed)),
         ),
         (
             "ask_open_in",
@@ -743,26 +594,14 @@ fn every_dialog(h: &Harness) -> Vec<(&'static str, Dialog)> {
         ),
         (
             "ask_allow",
-            Dialog::ask_allow(
-                tool.clone(),
-                ScriptOpen::Run,
-                &Question::new(&tool, Asked::Allow),
-            ),
+            Dialog::ask_allow(tool.clone(), ScriptOpen::Run, &Question::new(&tool, Asked::Allow)),
         ),
         (
             "ask_new_ending",
-            Dialog::ask_new_ending(
-                tool.clone(),
-                "Sunset.txt".into(),
-                "Sunset.txt".into(),
-                ".png",
-            ),
+            Dialog::ask_new_ending(tool.clone(), "Sunset.txt".into(), "Sunset.txt".into(), ".png"),
         ),
         ("ask_mount", Dialog::ask_mount(tool.clone())),
-        (
-            "ask_remove_from_start",
-            Dialog::ask_remove_from_start(tool.clone()),
-        ),
+        ("ask_remove_from_start", Dialog::ask_remove_from_start(tool.clone())),
         (
             "ask_remove_pin",
             Dialog::ask_remove_pin(
@@ -779,14 +618,8 @@ fn every_dialog(h: &Harness) -> Vec<(&'static str, Dialog)> {
             ),
         ),
         ("file_gone", Dialog::file_gone(&tool)),
-        (
-            "ask_launcher",
-            Dialog::ask_launcher(tool.clone(), &calc_launcher(), text, px, u),
-        ),
-        (
-            "ask_undo_erase",
-            Dialog::ask_undo_erase("Delete it?".into(), entry),
-        ),
+        ("ask_launcher", Dialog::ask_launcher(tool.clone(), &calc_launcher(), text, px, u)),
+        ("ask_undo_erase", Dialog::ask_undo_erase("Delete it?".into(), entry)),
         ("error", Dialog::error("Run", "Not found.".into())),
         ("notice", Dialog::notice("Start Menu", "Added.".into())),
         (
@@ -803,15 +636,9 @@ fn every_dialog(h: &Harness) -> Vec<(&'static str, Dialog)> {
             ),
         ),
         ("run_not_found", Dialog::run_not_found("nothing")),
-        (
-            "run_other_computer",
-            Dialog::run_other_computer("file://nas/share", "smb://nas/share"),
-        ),
+        ("run_other_computer", Dialog::run_other_computer("file://nas/share", "smb://nas/share")),
         ("not_utf8_program", Dialog::not_utf8_program("Run", &tool)),
-        (
-            "log_off",
-            Dialog::log_off(Leave::SwitchUser { live: false }),
-        ),
+        ("log_off", Dialog::log_off(Leave::SwitchUser { live: false })),
         ("turn_off", Dialog::turn_off(&h.state.config.power, false)),
         ("greeter_turn_off", Dialog::greeter_turn_off()),
     ]
@@ -823,12 +650,8 @@ pub(crate) fn calc_launcher() -> reprisefs::program::LauncherAsk {
     let id = reprisefs::apps::DesktopId::from_file_name("calc.desktop").unwrap();
     let text = "[Desktop Entry]\nType=Application\nName=Calc\nExec=true\n";
     let entry = reprisefs::apps::parse_desktop(text, &id).unwrap();
-    let found = reprisefs::apps::Unlaunched {
-        entry,
-        digest: [0; 32],
-        changed: false,
-        builtin: false,
-    };
+    let found =
+        reprisefs::apps::Unlaunched { entry, digest: [0; 32], changed: false, builtin: false };
     reprisefs::program::LauncherAsk::new(std::path::Path::new("calc.desktop"), &found, "xterm")
 }
 
@@ -904,22 +727,14 @@ fn a_box_cleared_away_leaves_nobody_waiting_on_it() {
             };
             h.state.open_dialog(d);
             let over = h.state.dialogs.views.last().expect("the box").id;
-            h.state.browse_started(Browsing {
-                pid: Some(0x7EAD_0100),
-                over,
-                pidfd: None,
-            });
+            h.state.browse_started(Browsing { pid: Some(0x7EAD_0100), over, pidfd: None });
             if teardown == teardowns[0] {
-                h.state
-                    .open_dialog(Dialog::log_off(Leave::SwitchUser { live: false }));
+                h.state.open_dialog(Dialog::log_off(Leave::SwitchUser { live: false }));
             } else {
                 h.state.scene.remove_output(&o);
                 h.state.output_removed(&o);
             }
-            assert!(
-                h.state.dialog_index(over).is_none(),
-                "{name} under {teardown}: closed"
-            );
+            assert!(h.state.dialog_index(over).is_none(), "{name} under {teardown}: closed");
             if let Some(reply) = reply {
                 assert_eq!(
                     reply.try_recv(),
@@ -947,16 +762,12 @@ fn alt_f4_closes_the_box_with_the_keyboard() {
         h.key(F4, false);
         h.key(ALT, false);
     };
-    h.state
-        .open_dialog(Dialog::error("Run", "Not found.".into()));
+    h.state.open_dialog(Dialog::error("Run", "Not found.".into()));
     alt_f4(&mut h);
     assert!(h.state.dialogs.views.is_empty(), "the error box closes");
     h.state.open_dialog(Dialog::run(&["notepad".into()]));
     alt_f4(&mut h);
-    assert!(
-        h.state.dialogs.views.is_empty(),
-        "Run closes instead of dropping its list"
-    );
+    assert!(h.state.dialogs.views.is_empty(), "Run closes instead of dropping its list");
 }
 
 #[test]
@@ -964,8 +775,7 @@ fn ctrl_tab_moves_a_dialogs_focus_as_tab_does() {
     use crate::dialogview::DialogKey;
     let mut h = crate::harness::Harness::new();
     h.output("TEST-1", 1024, 768);
-    h.state
-        .open_dialog(Dialog::end_program("foot", crate::hang::Proc::bare(4321)));
+    h.state.open_dialog(Dialog::end_program("foot", crate::hang::Proc::bare(4321)));
     let focused = |h: &crate::harness::Harness| {
         let d = &h.state.dialogs.views.last().expect("the box").dialog;
         d.form().and_then(|f| f.open_page().focus())
@@ -976,11 +786,7 @@ fn ctrl_tab_moves_a_dialogs_focus_as_tab_does() {
         Some(form.items[i].id)
     };
     assert_eq!(focused(&h), Some("btn1"), "Cancel has the focus at first");
-    let tab = |mods| DialogKey {
-        syms: vec![crate::keys::KEY_Tab],
-        mods,
-        edit: None,
-    };
+    let tab = |mods| DialogKey { syms: vec![crate::keys::KEY_Tab], mods, edit: None };
     h.state.dialog_key(&tab(crate::keys::MOD_CTRL));
     assert_eq!(focused(&h), Some("btn0"), "Ctrl+Tab wraps round to End Now");
     h.state.dialog_key(&tab(0));
@@ -998,15 +804,9 @@ fn a_box_raised_under_a_welcome_panel_waits_until_the_panel_closes() {
     h.state.open_dialog(error.clone());
     assert_eq!(h.state.dialogs.views.len(), 1, "the panel alone is up");
     assert!(h.state.dialog_is_modal(), "and keeps the keyboard");
-    assert_eq!(
-        h.state.dialogs.held,
-        std::slice::from_ref(&error),
-        "held once"
-    );
+    assert_eq!(h.state.dialogs.held, std::slice::from_ref(&error), "held once");
     h.state.close_dialog_at(0);
-    let shown: Vec<_> = (h.state.dialogs.views.iter())
-        .map(|v| v.dialog.identity())
-        .collect();
+    let shown: Vec<_> = (h.state.dialogs.views.iter()).map(|v| v.dialog.identity()).collect();
     assert_eq!(shown, [error.identity()], "up once the panel closed");
     assert!(h.state.dialogs.held.is_empty());
 }
@@ -1021,9 +821,7 @@ fn two_errors_with_one_title_both_show_and_one_error_twice_shows_once() {
     h.state.open_dialog(denied.clone());
     h.state.open_dialog(busy.clone());
     h.state.open_dialog(busy.clone());
-    let texts: Vec<&str> = (h.state.dialogs.views.iter())
-        .map(|v| v.dialog.text.as_str())
-        .collect();
+    let texts: Vec<&str> = (h.state.dialogs.views.iter()).map(|v| v.dialog.text.as_str()).collect();
     assert_eq!(texts, [denied.text.as_str(), busy.text.as_str()]);
 }
 
@@ -1039,16 +837,9 @@ fn a_browse_dialog_opens_over_run_on_runs_output_past_a_place_kept_on_another() 
     h.state.open_dialog(Dialog::run(&[]));
     let (run, r) = (h.state.dialogs.views[0].id, h.state.dialogs.views[0].rect());
     assert!(area.contains(r.x, r.y), "Run opens on TEST-2");
-    let kept = repriseconf::filedialog::Geometry {
-        at: Some((100, 100)),
-        size: Some((600, 400)),
-    };
+    let kept = repriseconf::filedialog::Geometry { at: Some((100, 100)), size: Some((600, 400)) };
     (h.state.wm.file_dialog.geometry).insert(crate::filedlggeom::OWN_APP.into(), kept);
-    h.state.browse_started(Browsing {
-        pid: Some(PID),
-        over: run,
-        pidfd: None,
-    });
+    h.state.browse_started(Browsing { pid: Some(PID), over: run, pidfd: None });
     let mut c = h.connect_as(PID);
     let tag = crate::window::FILE_DIALOG_TAG;
     let t = h.map_dialog(&mut c, crate::filedlggeom::OWN_APP, None, tag, (600, 400));
@@ -1076,11 +867,7 @@ fn a_dialog_draws_no_composed_text_in_the_next_field() {
         ]);
         form.focus_id("first");
         let form = FormDialog::from_client((120, 90), form, Kind::EndSession);
-        h.state.open_dialog(Dialog::new(
-            "Fields",
-            Style::Form(Box::new(form)),
-            Placement::Center,
-        ));
+        h.state.open_dialog(Dialog::new("Fields", Style::Form(Box::new(form)), Placement::Center));
         h.roundtrip(&mut m);
         m.im_preedit_string(0, "ni");
         h.roundtrip(&mut m);
@@ -1118,11 +905,7 @@ fn ctrl_v_in_a_form_field_takes_a_paste_reprise_answers_at_once() {
         },
     )]);
     let form = FormDialog::from_client((120, 40), form, Kind::EndSession);
-    h.state.open_dialog(Dialog::new(
-        "Paste",
-        Style::Form(Box::new(form)),
-        Placement::Center,
-    ));
+    h.state.open_dialog(Dialog::new("Paste", Style::Form(Box::new(form)), Placement::Center));
     h.state.clip_copy("own");
     h.state.dialog_key(&DialogKey {
         syms: vec![crate::keys::KEY_v],
@@ -1130,9 +913,7 @@ fn ctrl_v_in_a_form_field_takes_a_paste_reprise_answers_at_once() {
         edit: Some(crate::textedit::EditKey::Paste),
     });
     let d = &h.state.dialogs.views.last().expect("the box").dialog;
-    let Style::Form(f) = &d.style else {
-        unreachable!("a form dialog")
-    };
+    let Style::Form(f) = &d.style else { unreachable!("a form dialog") };
     assert_eq!(f.form.edit_text("field"), "own");
 }
 
@@ -1160,18 +941,11 @@ fn a_press_on_runs_caption_or_its_boxes_while_its_folder_reads_keeps_the_late_li
             _ => d.help_box.holding(),
         };
         assert!(held, "a press on {hit:?} drags Run or holds its box");
-        let entries = ["Documents", "Downloads"]
-            .map(|n| Entry {
-                name: n.into(),
-                dir: true,
-            })
-            .to_vec();
+        let entries =
+            ["Documents", "Downloads"].map(|n| Entry { name: n.into(), dir: true }).to_vec();
         let (pc, e) = d.completion().unwrap();
         pc.set_listing(e, &want, entries);
-        assert!(
-            !pc.is_open(),
-            "a press on {hit:?}: the listing that lands leaves the list shut"
-        );
+        assert!(!pc.is_open(), "a press on {hit:?}: the listing that lands leaves the list shut");
         d.key(Key::Edit(EditKey::Insert("w".into())));
         assert_eq!(
             d.completion().unwrap().0.rows(),
@@ -1284,10 +1058,7 @@ fn runs_list_on_the_taskbar_opens_eight_rows_over_its_field_past_the_box_and_tak
     let theme = &h.state.config.theme;
     let cm = theme.look.controls_at_100().grown(theme.text);
     let drop = reprisekit::controls::combo::layout(&combo(&v.dialog), field, &cm).drop;
-    h.click(
-        f64::from(vx + drop.x + drop.width / 2),
-        f64::from(vy + drop.y + drop.height / 2),
-    );
+    h.click(f64::from(vx + drop.x + drop.width / 2), f64::from(vy + drop.y + drop.height / 2));
     let v = &h.state.dialogs.views[0];
     let row = combo(&v.dialog).row_h(&cm);
     let theme = reprisekit::theme::Theme::default();
@@ -1300,10 +1071,7 @@ fn runs_list_on_the_taskbar_opens_eight_rows_over_its_field_past_the_box_and_tak
         "eight rows over the field"
     );
     assert!(list.y < 0, "the list reaches past the box's top");
-    let (x, y) = (
-        f64::from(vx + list.x + 10),
-        f64::from(vy + list.y + 1 + row + row / 2),
-    );
+    let (x, y) = (f64::from(vx + list.x + 10), f64::from(vy + list.y + 1 + row + row / 2));
     let hit = h.state.scene_hit((x, y).into());
     assert!(
         matches!(
@@ -1322,10 +1090,7 @@ fn runs_list_on_the_taskbar_opens_eight_rows_over_its_field_past_the_box_and_tak
     );
     h.click(x, y);
     let d = &h.state.dialogs.views[0].dialog;
-    assert_eq!(
-        (combo(d).open, d.field_edit().unwrap().text()),
-        (None, "cmd1")
-    );
+    assert_eq!((combo(d).open, d.field_edit().unwrap().text()), (None, "cmd1"));
 }
 
 #[test]
@@ -1333,8 +1098,7 @@ fn runs_list_widened_for_a_long_command_stays_on_the_output_at_its_right_edge() 
     let mut h = Harness::new();
     h.output("TEST-1", 1024, 768);
     let long = "explorer /home/user/a/folder/with/a/rather/long/path/in/it/too";
-    h.state
-        .open_dialog(Dialog::run(&[long.into(), "notepad".into()]));
+    h.state.open_dialog(Dialog::run(&[long.into(), "notepad".into()]));
     let out = h.state.dialogs.views[0].output.clone();
     let area = h.state.usable_area(Some(&out));
     let size = h.state.dialogs.views[0].layout.size;
@@ -1394,11 +1158,7 @@ fn message_boxes_publish_an_alert_dialog_and_other_dialogs_a_dialog() {
         let id = h.state.dialogs.views.last().expect("the box").id;
         let tree = h.state.dialog_access(id).expect("its tree");
         let role = tree.get(ROOT).expect("the window").role();
-        let want = if boxes.contains(&name) {
-            Role::AlertDialog
-        } else {
-            Role::Dialog
-        };
+        let want = if boxes.contains(&name) { Role::AlertDialog } else { Role::Dialog };
         assert_eq!(role, want, "{name}");
     }
 }
@@ -1411,16 +1171,10 @@ fn only_a_dialog_with_the_keyboard_keeps_a_timer_for_its_moving_parts() {
     h.state.open_dialog(Dialog::run(&[]));
     h.state.dialogs.active = true;
     h.state.redraw_dialog(0);
-    assert!(
-        h.state.dialogs.motion.is_some(),
-        "the default button pulses"
-    );
+    assert!(h.state.dialogs.motion.is_some(), "the default button pulses");
     h.state.dialogs.active = false;
     h.state.redraw_dialog(0);
-    assert!(
-        h.state.dialogs.motion.is_none(),
-        "a dialog without the keyboard keeps still"
-    );
+    assert!(h.state.dialogs.motion.is_none(), "a dialog without the keyboard keeps still");
 }
 
 #[test]
@@ -1432,24 +1186,15 @@ fn a_rested_dialog_pulse_keeps_no_timer_until_input_or_focus_stirs_it() {
     h.state.open_dialog(Dialog::run(&[]));
     h.state.dialogs.active = true;
     let idle = std::time::Duration::from_secs(60);
-    h.state.dialogs.epoch = Some(
-        std::time::Instant::now()
-            .checked_sub(idle)
-            .expect("a minute of uptime"),
-    );
+    h.state.dialogs.epoch =
+        Some(std::time::Instant::now().checked_sub(idle).expect("a minute of uptime"));
     h.state.dialogs.views[0].pulse = Some(Pulse::new(std::time::Duration::ZERO));
     h.state.redraw_dialog(0);
-    assert!(
-        h.state.dialogs.motion.is_none(),
-        "a rested pulse keeps no timer"
-    );
+    assert!(h.state.dialogs.motion.is_none(), "a rested pulse keeps no timer");
     assert!(h.state.dialogs.views[0].rests);
 
     h.state.dialog_hover(Some((0, None)));
-    assert!(
-        h.state.dialogs.motion.is_some(),
-        "the pointer over it stirs it"
-    );
+    assert!(h.state.dialogs.motion.is_some(), "the pointer over it stirs it");
     assert!(!h.state.dialogs.views[0].rests);
 
     h.state.dialogs.views[0].pulse = Some(Pulse::new(std::time::Duration::ZERO));
@@ -1457,16 +1202,10 @@ fn a_rested_dialog_pulse_keeps_no_timer_until_input_or_focus_stirs_it() {
     assert!(h.state.dialogs.motion.is_none(), "rested again");
     h.state.dialogs.active = false;
     h.state.redraw_dialog(0);
-    assert_eq!(
-        h.state.dialogs.views[0].pulse, None,
-        "no pulse without the keyboard"
-    );
+    assert_eq!(h.state.dialogs.views[0].pulse, None, "no pulse without the keyboard");
     h.state.dialogs.active = true;
     h.state.redraw_dialog(0);
-    assert!(
-        h.state.dialogs.motion.is_some(),
-        "the keyboard back starts a new pulse"
-    );
+    assert!(h.state.dialogs.motion.is_some(), "the keyboard back starts a new pulse");
 }
 
 #[test]
@@ -1480,10 +1219,7 @@ fn under_reduce_motion_a_dialog_with_the_keyboard_keeps_no_timer() {
     h.state.open_dialog(Dialog::run(&[]));
     h.state.dialogs.active = true;
     h.state.redraw_dialog(0);
-    assert!(
-        h.state.dialogs.motion.is_none(),
-        "the default button keeps still"
-    );
+    assert!(h.state.dialogs.motion.is_none(), "the default button keeps still");
 }
 
 #[test]
@@ -1495,10 +1231,7 @@ fn a_dialog_with_the_keyboard_keeps_still_locked_on_a_dark_output_or_with_the_se
     h.state.open_dialog(Dialog::run(&[]));
     h.state.dialogs.active = true;
     h.state.redraw_dialog(0);
-    assert!(
-        h.state.dialogs.motion.is_some(),
-        "the default button pulses"
-    );
+    assert!(h.state.dialogs.motion.is_some(), "the default button pulses");
 
     crate::lockview::lock(&mut h.state);
     h.state.redraw_dialog(0);
@@ -1529,23 +1262,14 @@ fn meta_l_and_a_key_under_a_held_alt_underline_a_dialog() {
     let mut h = Harness::new();
     h.output("TEST-1", 1024, 768);
     h.click(500.0, 300.0);
-    h.state
-        .open_dialog(Dialog::error("Run", "Not found.".into()));
+    h.state.open_dialog(Dialog::error("Run", "Not found.".into()));
     assert!(!underlined(&h), "opened after a click");
-    h.state.dialog_key(&DialogKey {
-        syms: vec![KEY_Meta_L],
-        mods: MOD_SHIFT,
-        edit: None,
-    });
-    assert!(
-        underlined(&h),
-        "Meta_L, the Alt key under Shift, brings them out"
-    );
+    h.state.dialog_key(&DialogKey { syms: vec![KEY_Meta_L], mods: MOD_SHIFT, edit: None });
+    assert!(underlined(&h), "Meta_L, the Alt key under Shift, brings them out");
     h.state.close_dialog_at(0);
     h.key(ALT, true);
     h.click(500.0, 300.0);
-    h.state
-        .open_dialog(Dialog::error("Run", "Not found.".into()));
+    h.state.open_dialog(Dialog::error("Run", "Not found.".into()));
     assert!(!underlined(&h), "opened after a click with Alt held");
     h.key(X, true);
     h.key(X, false);

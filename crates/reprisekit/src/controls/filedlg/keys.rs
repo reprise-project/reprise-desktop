@@ -227,10 +227,8 @@ impl FileDlg {
 
     fn take_wildcard(&self, name: &str) -> Option<Event> {
         let dir = name.rfind('/').map_or("", |i| &name[..=i]);
-        self.is_pattern(name).then(|| Event::Wildcard {
-            dir: dir.to_string(),
-            name: name.to_string(),
-        })
+        self.is_pattern(name)
+            .then(|| Event::Wildcard { dir: dir.to_string(), name: name.to_string() })
     }
 
     /// `ch` is the keystroke's literal character, for the shell view's type-ahead; `r` is the rect
@@ -328,10 +326,7 @@ impl FileDlg {
             _ => false,
         };
         if !matches!(self.focus, Focus::FileName | Focus::Address | Focus::Search)
-            && matches!(
-                key,
-                form::Key::Backspace | form::Key::Edit(EditKey::Backspace { .. })
-            )
+            && matches!(key, form::Key::Backspace | form::Key::Edit(EditKey::Backspace { .. }))
         {
             return self.up();
         }
@@ -465,10 +460,9 @@ impl FileDlg {
         };
         let to = ed.text().trim();
         match self.shell.entries.get(i) {
-            Some(e) if !to.is_empty() && to != e.name => Event::Rename {
-                from: e.name.clone(),
-                to: to.to_string(),
-            },
+            Some(e) if !to.is_empty() && to != e.name => {
+                Event::Rename { from: e.name.clone(), to: to.to_string() }
+            }
             _ => Event::Redraw,
         }
     }
@@ -487,23 +481,13 @@ impl FileDlg {
             form::Key::Backspace => EditKey::Backspace { word: false },
             form::Key::Space => EditKey::Insert(" ".into()),
             form::Key::Char(c) => EditKey::Insert(c.to_string()),
-            form::Key::Left => EditKey::Left {
-                select: false,
-                word: false,
-            },
-            form::Key::Right => EditKey::Right {
-                select: false,
-                word: false,
-            },
+            form::Key::Left => EditKey::Left { select: false, word: false },
+            form::Key::Right => EditKey::Right { select: false, word: false },
             form::Key::Home => EditKey::Home { select: false },
             form::Key::End => EditKey::End { select: false },
             _ => return Event::None,
         };
-        let changed = self
-            .shell
-            .edit
-            .as_mut()
-            .is_some_and(|(_, ed)| ed.key(ek).changed());
+        let changed = self.shell.edit.as_mut().is_some_and(|(_, ed)| ed.key(ek).changed());
         if changed { Event::Redraw } else { Event::None }
     }
 
@@ -525,13 +509,7 @@ impl FileDlg {
     ) -> Event {
         if matches!(key, form::Key::Space) && self.multi() && mods.ctrl {
             if let Some(i) = self.shell.selection.focus {
-                self.shell.selection.click(
-                    i,
-                    Mods {
-                        ctrl: true,
-                        shift: false,
-                    },
-                );
+                self.shell.selection.click(i, Mods { ctrl: true, shift: false });
                 self.sync_name_field();
                 return Event::Redraw;
             }

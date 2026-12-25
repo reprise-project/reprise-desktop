@@ -112,9 +112,7 @@ const ENGINE_ERROR: &str = "org.gtk.GDBus.UnmappedGError.Quark._pk_2dengine_2der
 /// are Denied and RefusedByPolicy.
 pub fn refused(name: &str) -> bool {
     name == "org.freedesktop.DBus.Error.AccessDenied"
-        || name
-            .strip_prefix(ENGINE_ERROR)
-            .is_some_and(|code| code == "0" || code == "2")
+        || name.strip_prefix(ENGINE_ERROR).is_some_and(|code| code == "0" || code == "2")
 }
 
 /// How long a Trigger or Cancel may take. PackageKit waits on its password prompt for as long as
@@ -173,10 +171,7 @@ fn settled(
 }
 
 async fn timed() -> zbus::Result<Connection> {
-    zbus::connection::Builder::system()
-        .method_timeout(CALL_TIMEOUT)
-        .build()
-        .await
+    zbus::connection::Builder::system().method_timeout(CALL_TIMEOUT).build().await
 }
 
 fn to_tell(e: &zbus::Error) -> Option<Told> {
@@ -186,9 +181,9 @@ fn to_tell(e: &zbus::Error) -> Option<Told> {
         Some(Refusal::Denied) => Some(Told::NotAllowed),
         Some(Refusal::TimedOut) => Some(Told::TimedOut),
         Some(Refusal::GaveUp) => Some(Told::GaveUp),
-        None => Some(Told::Text(
-            crate::error::message(e).map_or_else(|| e.to_string(), String::from),
-        )),
+        None => {
+            Some(Told::Text(crate::error::message(e).map_or_else(|| e.to_string(), String::from)))
+        }
     }
 }
 
@@ -249,19 +244,12 @@ mod tests {
         zbus::block_on(async move {
             let action = Arc::new(Mutex::new(None));
             let pk = connect(&bus.1).await;
-            let fake = Fake {
-                prepared: true,
-                action: action.clone(),
-                ..Fake::default()
-            };
+            let fake = Fake { prepared: true, action: action.clone(), ..Fake::default() };
             serve(&pk, PATH, fake).await;
             pk.request_name(NAME).await.unwrap();
 
             let conn = connect(&bus.1).await;
-            let ready = Status {
-                prepared: true,
-                triggered: false,
-            };
+            let ready = Status { prepared: true, triggered: false };
             assert_eq!(status(&conn).await, Some(ready));
             trigger(&conn, After::PowerOff, false).await.unwrap();
             assert_eq!(action.lock().unwrap().as_deref(), Some("power-off"));
@@ -280,10 +268,7 @@ mod tests {
         };
         zbus::block_on(async move {
             let pk = connect(&bus.1).await;
-            let fake = Fake {
-                refuse: true,
-                ..Fake::default()
-            };
+            let fake = Fake { refuse: true, ..Fake::default() };
             serve(&pk, PATH, fake).await;
             pk.request_name(NAME).await.unwrap();
             let conn = connect(&bus.1).await;
@@ -301,10 +286,7 @@ mod tests {
         let reads = std::cell::Cell::new(0);
         let later = || {
             reads.set(reads.get() + 1);
-            Some(Status {
-                prepared: true,
-                triggered: reads.get() > 1,
-            })
+            Some(Status { prepared: true, triggered: reads.get() > 1 })
         };
         let triggered = |s: Status| s.triggered;
         let pause = Duration::from_millis(1);
@@ -313,10 +295,7 @@ mod tests {
         let never = || Some(Status::default());
         assert!(settled(timed_out(), true, triggered, never, pause).is_err());
         let unread = || -> Option<Status> { panic!("a refusal is not read again") };
-        let refused = Err(crate::error::reply(
-            "org.freedesktop.DBus.Error.AccessDenied",
-            "no",
-        ));
+        let refused = Err(crate::error::reply("org.freedesktop.DBus.Error.AccessDenied", "no"));
         assert!(settled(refused, true, triggered, unread, pause).is_err());
         assert!(settled(timed_out(), false, triggered, unread, pause).is_err());
     }

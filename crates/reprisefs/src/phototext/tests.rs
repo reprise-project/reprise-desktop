@@ -3,11 +3,7 @@ use crate::stillfile::{Jxl, Pixels, PngLevel, encode};
 
 const JPG: Still = Still::Jpg(90);
 const PNG: Still = Still::Png(PngLevel::Fast);
-const JXL: Still = Still::Jxl(Jxl {
-    lossless: false,
-    quality: 90,
-    effort: 7,
-});
+const JXL: Still = Still::Jxl(Jxl { lossless: false, quality: 90, effort: 7 });
 
 /// A fresh picture coded `how`; a JPEG XL is a codestream's first bytes.
 fn blank(how: &Still) -> Vec<u8> {
@@ -19,10 +15,8 @@ fn blank(how: &Still) -> Vec<u8> {
 
 /// An RDF packet of `inner` with the namespaces the tests use.
 fn rdf(inner: &str) -> String {
-    let ns: String = NAMESPACES
-        .iter()
-        .map(|(uri, prefix)| format!(" xmlns:{prefix}='{uri}'"))
-        .collect();
+    let ns: String =
+        NAMESPACES.iter().map(|(uri, prefix)| format!(" xmlns:{prefix}='{uri}'")).collect();
     format!(
         "<?xpacket begin='' id='W5M0'?><x:xmpmeta xmlns:x='adobe:ns:meta/'><rdf:RDF \
          xmlns:rdf='{RDF}' xmlns:tiff='http://ns.adobe.com/tiff/1.0/' \
@@ -54,17 +48,12 @@ fn photoshop(iim: &[u8]) -> Vec<u8> {
         let id = id.to_be_bytes();
         [b"8BIM", &id[..], name, &len, data, pad(data.len())].concat()
     };
-    let body = [
-        resource(1036, b"\x03abc", b"PREVIEW"),
-        resource(1028, b"\0\0", iim),
-    ];
+    let body = [resource(1036, b"\x03abc", b"PREVIEW"), resource(1028, b"\0\0", iim)];
     orient::segment(0xed, PHOTOSHOP_ID, &body.concat()).unwrap()
 }
 
 fn jpeg(segments: &[Vec<u8>]) -> Vec<u8> {
-    segments.iter().rev().fold(blank(&JPG), |jpeg, seg| {
-        orient::with_segment(&jpeg, seg).unwrap()
-    })
+    segments.iter().rev().fold(blank(&JPG), |jpeg, seg| orient::with_segment(&jpeg, seg).unwrap())
 }
 
 fn xmp_segment(packet: &str) -> Vec<u8> {
@@ -96,11 +85,7 @@ fn a_jpeg_s_words_go_into_a_jpeg_png_and_jpeg_xl_and_its_previews_and_facing_int
     let words = PhotoText::of(&file);
     assert_eq!(text(&words, "xmp", "Rating"), ["5"]);
     assert_eq!(text(&words, "dc", "title"), ["Kapu & <gate>", "Kapu"]);
-    assert_eq!(
-        text(&words, "dc", "creator"),
-        ["Kovács"],
-        "no list around it"
-    );
+    assert_eq!(text(&words, "dc", "creator"), ["Kovács"], "no list around it");
     let web = text(&words, "xmpRights", "WebStatement");
     assert_eq!(web, ["https://example.org/"]);
     let keywords = [(25, "kapu"), (25, "évszám"), (55, "20190613")];
@@ -119,28 +104,18 @@ fn a_jpeg_s_words_go_into_a_jpeg_png_and_jpeg_xl_and_its_previews_and_facing_int
             continue;
         }
         assert_eq!(back.xmp[..words.xmp.len()], words.xmp, "{how:?}");
-        assert_eq!(
-            text(&back, "dc", "subject"),
-            ["gate", "street"],
-            "the XMP's own"
-        );
+        assert_eq!(text(&back, "dc", "subject"), ["gate", "street"], "the XMP's own");
         assert_eq!(text(&back, "photoshop", "DateCreated"), ["2019-06-13"]);
     }
     assert_eq!(words.lost_in(&Still::Bmp), Loss::All);
-    assert_eq!(
-        words.carried(blank(&Still::Bmp), &Still::Bmp),
-        blank(&Still::Bmp)
-    );
+    assert_eq!(words.carried(blank(&Still::Bmp), &Still::Bmp), blank(&Still::Bmp));
 }
 
 #[test]
 fn what_no_copy_carries_is_a_part_lost_and_how_the_file_was_made_is_not() {
     let loss = |inner: &str| PhotoText::of(&jpeg(&[xmp_segment(&rdf(inner))])).lost_in(&JPG);
     let about = |p: &str| format!("<rdf:Description xmp:Rating='3'>{p}</rdf:Description>");
-    assert_eq!(
-        loss(&about("<xmp:CreatorTool>GIMP</xmp:CreatorTool>")),
-        Loss::None
-    );
+    assert_eq!(loss(&about("<xmp:CreatorTool>GIMP</xmp:CreatorTool>")), Loss::None);
     assert_eq!(loss(&about("<mine:Place>a</mine:Place>")), Loss::Part);
     let odd = "<dc:title><dc:title>a</dc:title></dc:title>";
     assert_eq!(loss(&about(odd)), Loss::Part, "a value that is no text");
@@ -199,21 +174,14 @@ fn a_hostile_packet_gives_nothing_and_costs_little() {
     ] {
         let png = pngturn::with_xmp(&blank(&PNG), &packet).unwrap();
         let words = PhotoText::of(&png);
-        assert!(
-            words.is_empty() && words.partly_lost,
-            "{}",
-            &packet[..60.min(packet.len())]
-        );
+        assert!(words.is_empty() && words.partly_lost, "{}", &packet[..60.min(packet.len())]);
     }
     assert!(start.elapsed().as_secs() < 20, "{:?}", start.elapsed());
 }
 
 #[test]
 fn a_character_xml_has_no_place_for_leaves_the_packet_readable() {
-    let iim = [
-        dataset(1, 90, b"\x1b%G"),
-        dataset(2, 120, "a\u{1}b]]>\r".as_bytes()),
-    ];
+    let iim = [dataset(1, 90, b"\x1b%G"), dataset(2, 120, "a\u{1}b]]>\r".as_bytes())];
     let words = PhotoText::of(&jpeg(&[photoshop(&iim.concat())]));
     let back = PhotoText::of(&words.carried(blank(&PNG), &PNG));
     assert_eq!(text(&back, "dc", "description"), ["ab]]>\r"]);
@@ -231,13 +199,7 @@ fn iptc_that_is_no_utf8_is_read_as_cp1252_unless_only_its_last_letter_is_cut() {
             dataset(2, 5, b"Caf\xe9"),
         ];
         let words = PhotoText::of(&jpeg(&[photoshop(&iim.concat())]));
-        let want = [
-            (120, "Anna’s € 5"),
-            (90, "Györ"),
-            (105, "Győr"),
-            (80, "Kovács "),
-            (5, "Café"),
-        ];
+        let want = [(120, "Anna’s € 5"), (90, "Györ"), (105, "Győr"), (80, "Kovács "), (5, "Café")];
         assert_eq!(words.iptc, want.map(|(n, t)| (n, t.to_string())));
         assert_eq!(PhotoText::of(&words.carried(blank(&JPG), &JPG)), words);
     }

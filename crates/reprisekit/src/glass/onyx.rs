@@ -23,12 +23,7 @@ const FOOT_LINE: (Color, u8) = (Color::rgb(0x02, 0x03, 0x04), 246);
 
 /// At the outer rim, 1 px tighter per ring inward.
 const BUTTON_RADIUS: f64 = 4.0;
-const LABELLED: LabelledButton = LabelledButton {
-    gap: 2,
-    icon_x: 12,
-    icon_box: 16,
-    text_x: 34,
-};
+const LABELLED: LabelledButton = LabelledButton { gap: 2, icon_x: 12, icon_box: 16, text_x: 34 };
 const LABELLED_WIDTH: i32 = 158;
 
 /// Rows of the bar above and below a button frame.
@@ -113,12 +108,8 @@ pub fn taskbar(s: &Settings, h: i32, d: i32) -> PartImage {
 
 /// Clear: Onyx has no shade under the notification area.
 pub fn tray_area(h: i32, d: i32) -> PartImage {
-    PartImage::new(
-        Canvas::new(d as u32, (h * d) as u32),
-        &[State::Normal],
-        Layout::Vertical,
-    )
-    .at_scale(d)
+    PartImage::new(Canvas::new(d as u32, (h * d) as u32), &[State::Normal], Layout::Vertical)
+        .at_scale(d)
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -198,18 +189,14 @@ pub fn buttons((w, h): (i32, i32), d: i32) -> PartImage {
     let mut c = Canvas::new((w * d) as u32, (h * d * count) as u32);
     for (i, state) in BUTTON_STATES.into_iter().enumerate() {
         let (face, lit) = look_of(state);
-        let px = ringed(w, bh, BUTTON_RADIUS, 3, d, |_, y, ring| {
-            frame_px(face, lit, ring, y, bh)
-        });
+        let px = ringed(w, bh, BUTTON_RADIUS, 3, d, |_, y, ring| frame_px(face, lit, ring, y, bh));
         let top = (i as i32 * h + BUTTON_INSET) * d;
         for (k, p) in px.into_iter().enumerate() {
             let k = k as i32;
             c.put_raw(k % (w * d), top + k / (w * d), pack(p));
         }
     }
-    PartImage::new(c, &BUTTON_STATES, Layout::Vertical)
-        .sizing(BUTTON_SIZING)
-        .at_scale(d)
+    PartImage::new(c, &BUTTON_STATES, Layout::Vertical).sizing(BUTTON_SIZING).at_scale(d)
 }
 
 pub(super) fn restyle(
@@ -243,10 +230,7 @@ mod tests {
     use crate::glass::{Material, Mode, SWATCHES, Style};
 
     fn onyx() -> Settings {
-        Settings {
-            style: Style::Onyx,
-            ..Settings::default()
-        }
+        Settings { style: Style::Onyx, ..Settings::default() }
     }
 
     fn state_canvas(img: &PartImage, state: State) -> Canvas {
@@ -266,10 +250,7 @@ mod tests {
         for d in [1, 2] {
             for (h, w) in [(30, 44), (40, 60)] {
                 for transparency in [true, false] {
-                    let s = Settings {
-                        transparency,
-                        ..onyx()
-                    };
+                    let s = Settings { transparency, ..onyx() };
                     got.push((
                         format!("{h} px bar, transparency {transparency}, at {d}"),
                         crate::pins::fnv(&taskbar(&s, h, d).atlas),
@@ -291,19 +272,10 @@ mod tests {
     fn the_bar_is_near_black_glass_whatever_the_glass_settings() {
         let bar = taskbar(&onyx(), 30, 1);
         let (a, p) = crate::shape::unpack(bar.atlas.get(0, 20));
-        assert!(
-            (160.0..=200.0).contains(&a),
-            "the body lets about a third through, alpha {a}"
-        );
-        assert!(
-            p.iter().all(|&c| c < 40.0),
-            "the body is near black, got {p:?}"
-        );
+        assert!((160.0..=200.0).contains(&a), "the body lets about a third through, alpha {a}");
+        assert!(p.iter().all(|&c| c < 40.0), "the body is near black, got {p:?}");
         let (top, gloss) = crate::shape::unpack(bar.atlas.get(0, 5));
-        assert!(
-            top >= a && gloss[0] > p[0],
-            "the top half is a lighter gloss"
-        );
+        assert!(top >= a && gloss[0] > p[0], "the top half is a lighter gloss");
         let ruby = SWATCHES.iter().find(|w| w.name == "ruby").unwrap().color;
         let other = Settings {
             color: ruby,
@@ -313,14 +285,7 @@ mod tests {
             ..onyx()
         };
         assert_eq!(taskbar(&other, 30, 1).atlas.pixels, bar.atlas.pixels);
-        let opaque = taskbar(
-            &Settings {
-                transparency: false,
-                ..onyx()
-            },
-            30,
-            2,
-        );
+        let opaque = taskbar(&Settings { transparency: false, ..onyx() }, 30, 2);
         assert!(opaque.atlas.pixels.iter().all(|px| px >> 24 == 0xFF));
     }
 
@@ -348,25 +313,15 @@ mod tests {
             let c = state_canvas(&b, state);
             let (w, h) = (c.width as i32, c.height as i32);
             for x in 0..w {
-                assert_eq!(
-                    c.get(x, 0) >> 24,
-                    0,
-                    "{state:?}: the bar's top row is clear"
-                );
+                assert_eq!(c.get(x, 0) >> 24, 0, "{state:?}: the bar's top row is clear");
                 assert_eq!(c.get(x, h - 1) >> 24, 0, "{state:?}: the foot row is clear");
             }
             for (x, y) in [(0, 2), (w - 1, 2), (0, h - 3), (w - 1, h - 3)] {
-                assert_eq!(
-                    c.get(x, y) >> 24,
-                    0,
-                    "{state:?}: corner ({x}, {y}) is clear"
-                );
+                assert_eq!(c.get(x, y) >> 24, 0, "{state:?}: corner ({x}, {y}) is clear");
             }
             let curved = (0..8).flat_map(|y| (0..8).map(move |x| (x, y + 2)));
             assert!(
-                curved
-                    .map(|(x, y)| c.get(x, y) >> 24)
-                    .any(|a| a > 0 && a < 0xFF),
+                curved.map(|(x, y)| c.get(x, y) >> 24).any(|a| a > 0 && a < 0xFF),
                 "{state:?}: the curved corner has partly covered pixels at scale 2"
             );
         }
@@ -375,38 +330,22 @@ mod tests {
     #[test]
     fn button_frames_double_at_scale_2() {
         let (one, two) = (buttons((44, 30), 1), buttons((44, 30), 2));
-        assert_eq!(
-            one.sizing, two.sizing,
-            "the nine-grid insets are design pixels"
-        );
+        assert_eq!(one.sizing, two.sizing, "the nine-grid insets are design pixels");
         for state in BUTTON_STATES {
             let (a, b) = (one.frame(state), two.frame(state));
-            assert_eq!(
-                (b.width, b.height),
-                (2 * a.width, 2 * a.height),
-                "{state:?}"
-            );
+            assert_eq!((b.width, b.height), (2 * a.width, 2 * a.height), "{state:?}");
         }
     }
 
     #[test]
     fn onyx_takes_its_bar_white_labels_and_framed_labelled_buttons() {
         let st = crate::glass::small_bar_style(&onyx());
-        assert!(
-            st.part(Part::TaskLabel).is_none(),
-            "labelled buttons draw the task button"
-        );
+        assert!(st.part(Part::TaskLabel).is_none(), "labelled buttons draw the task button");
         assert!(st.task_glow.is_none() && st.task_spot().is_none());
         assert_eq!(st.taskbar.labelled, LABELLED);
         assert_eq!(crate::glass::bar_ink(&onyx()), Color::rgb(0xFF, 0xFF, 0xFF));
-        let opaque_light = Settings {
-            transparency: false,
-            ..onyx()
-        };
-        assert_eq!(
-            crate::glass::bar_ink(&opaque_light),
-            Color::rgb(0xFF, 0xFF, 0xFF)
-        );
+        let opaque_light = Settings { transparency: false, ..onyx() };
+        assert_eq!(crate::glass::bar_ink(&opaque_light), Color::rgb(0xFF, 0xFF, 0xFF));
         let glass = crate::glass::small_bar_style(&Settings::default());
         assert!(glass.task_glow.is_some(), "Glass keeps its glowing buttons");
         let attention = st.part(Part::TaskButton).unwrap();

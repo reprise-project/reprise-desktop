@@ -22,10 +22,8 @@ fn is_classic_box(d: &Dialog) -> bool {
 fn under_classic_the_panels_and_the_login_box_are_classic_boxes() {
     let schemes = ["Reprise Standard", "High Contrast Black", "Dracula"];
     for scheme in schemes {
-        let theme = Theme {
-            colors: reprisekit::schemes::scheme(scheme).unwrap(),
-            ..Theme::default()
-        };
+        let theme =
+            Theme { colors: reprisekit::schemes::scheme(scheme).unwrap(), ..Theme::default() };
         for (d, title) in [
             (turn_off(), "Shut Down Reprise"),
             (log_off(), "Log Off Reprise"),
@@ -40,10 +38,7 @@ fn under_classic_the_panels_and_the_login_box_are_classic_boxes() {
         }
     }
     let blue = classic(turn_off().always_blue());
-    assert!(
-        !is_classic_box(&blue),
-        "a panel that is always Blue stays Blue"
-    );
+    assert!(!is_classic_box(&blue), "a panel that is always Blue stays Blue");
     assert_eq!(blue.title, "Turn Off Computer");
 }
 
@@ -67,38 +62,20 @@ fn the_classic_box_answers_as_the_panel_does() {
         Outcome::EndSession(Goal::TurnOff, "systemctl poweroff".into())
     );
     assert_eq!(t.key(Key::Down), Outcome::Redraw);
-    assert_eq!(
-        t.key(Key::Enter),
-        Outcome::EndSession(Goal::Restart, "systemctl reboot".into())
-    );
+    assert_eq!(t.key(Key::Enter), Outcome::EndSession(Goal::Restart, "systemctl reboot".into()));
     t.key(Key::Up);
     t.key(Key::Up);
-    assert_eq!(
-        t.clone().key(Key::Enter),
-        Outcome::Hibernate("systemctl hibernate".into())
-    );
+    assert_eq!(t.clone().key(Key::Enter), Outcome::Hibernate("systemctl hibernate".into()));
     t.key(Key::Up);
-    assert_eq!(
-        t.key(Key::Enter),
-        Outcome::StandBy("systemctl suspend".into())
-    );
+    assert_eq!(t.key(Key::Enter), Outcome::StandBy("systemctl suspend".into()));
     assert_ne!(t.key(Key::Access('h')), Outcome::Close, "Help does nothing");
     assert_eq!(t.key(Key::Escape), Outcome::Close);
-    assert_eq!(
-        classic(log_off()).key(Key::Enter),
-        Outcome::Act(Action::Exit)
-    );
+    assert_eq!(classic(log_off()).key(Key::Enter), Outcome::Act(Action::Exit));
     use repriselogin::greeter::PowerAction;
     let mut g = classic(Dialog::greeter_turn_off());
-    assert_eq!(
-        g.key(Key::Enter),
-        Outcome::GreeterPower(PowerAction::PowerOff)
-    );
+    assert_eq!(g.key(Key::Enter), Outcome::GreeterPower(PowerAction::PowerOff));
     g.key(Key::Down);
-    assert_eq!(
-        g.key(Key::Enter),
-        Outcome::GreeterPower(PowerAction::Reboot)
-    );
+    assert_eq!(g.key(Key::Enter), Outcome::GreeterPower(PowerAction::Reboot));
 }
 
 #[test]
@@ -116,10 +93,7 @@ fn the_classic_box_takes_clicks_on_its_buttons() {
     let hit = l.hit(&d, x, y, &text, px);
     assert!(matches!(hit, Some(DialogHit::Control(_))));
     d.click(hit, false);
-    assert_eq!(
-        d.release(hit),
-        Outcome::EndSession(Goal::TurnOff, "systemctl poweroff".into())
-    );
+    assert_eq!(d.release(hit), Outcome::EndSession(Goal::TurnOff, "systemctl poweroff".into()));
     let (x, y) = at(&d, reprisekit::controls::powerbox::CANCEL);
     let hit = l.hit(&d, x, y, &text, px);
     assert!(d.cancels(hit));
@@ -131,11 +105,7 @@ fn the_classic_box_keeps_its_choice_and_check_box_through_a_refit() {
     assert!(d.offer_updates(true, false));
     let theme = Theme::default();
     d = fitted(d, &theme);
-    assert_eq!(
-        d.updates(),
-        Updates::Install,
-        "checked from the first frame"
-    );
+    assert_eq!(d.updates(), Updates::Install, "checked from the first frame");
     d.key(Key::Down);
     assert_eq!(d.key(Key::Access('p')), Outcome::Redraw);
     assert_eq!(d.updates(), Updates::Skip, "unticked");
@@ -155,11 +125,7 @@ fn the_classic_box_keeps_its_choice_and_check_box_through_a_refit() {
         "Restart stays picked, the box unticked"
     );
     let blue = fitted(d, &theme_for(Interface::Blue));
-    assert_eq!(
-        blue.updates(),
-        Updates::Skip,
-        "the panel takes the check box"
-    );
+    assert_eq!(blue.updates(), Updates::Skip, "the panel takes the check box");
     assert_eq!(
         blue.clone().press(2),
         Outcome::EndSessionUpdates {
@@ -179,25 +145,16 @@ fn every_control_of_the_classic_box_is_in_the_reader_tree() {
     let (tree, focus) = tree_of(&d);
     let nodes: Vec<_> = tree.nodes().map(|(_, n)| n).collect();
     let named = |role: Role, label: &str| {
-        nodes
-            .iter()
-            .any(|n| n.role() == role && n.label().is_some_and(|l| l.contains(label)))
+        nodes.iter().any(|n| n.role() == role && n.label().is_some_and(|l| l.contains(label)))
     };
-    assert!(named(
-        Role::ComboBox,
-        "What do you want the computer to do?"
-    ));
+    assert!(named(Role::ComboBox, "What do you want the computer to do?"));
     assert!(named(Role::CheckBox, "Install updates"));
     assert!(named(Role::DefaultButton, "OK"));
     for b in ["Cancel", "Help", "Restart Into..."] {
         assert!(named(Role::Button, b), "{b}");
     }
     let focused = tree.nodes().find(|(id, _)| *id == focus).map(|(_, n)| n);
-    assert_eq!(
-        focused.map(|n| n.role()),
-        Some(Role::ComboBox),
-        "the list has the focus"
-    );
+    assert_eq!(focused.map(|n| n.role()), Some(Role::ComboBox), "the list has the focus");
 }
 
 #[test]
@@ -228,10 +185,8 @@ fn the_classic_box_hands_the_focus_on_when_a_focused_button_or_check_box_goes() 
 #[test]
 fn the_classic_boxs_symbolic_picture_reads_on_a_dark_high_contrast_face() {
     for scheme in ["High Contrast #1", "High Contrast Black"] {
-        let theme = Theme {
-            colors: reprisekit::schemes::scheme(scheme).unwrap(),
-            ..Theme::default()
-        };
+        let theme =
+            Theme { colors: reprisekit::schemes::scheme(scheme).unwrap(), ..Theme::default() };
         let face = theme.colors.button_face;
         let text = TextRenderer::load(&theme.fonts);
         for (d, name) in [(turn_off(), "turn off"), (log_off(), "log off")] {

@@ -63,12 +63,7 @@ static INK: Look = Look {
 };
 
 static GLOW: Look = Look {
-    palettes: &[&[
-        [1.00, 0.95, 0.80],
-        [1.00, 0.75, 0.25],
-        [0.30, 0.55, 1.00],
-        [0.85, 0.90, 1.00],
-    ]],
+    palettes: &[&[[1.00, 0.95, 0.80], [1.00, 0.75, 0.25], [0.30, 0.55, 1.00], [0.85, 0.90, 1.00]]],
     backdrop: [[0.10, 0.09, 0.12]; 2],
     dim: 0.8,
     bloom: 0.6,
@@ -80,12 +75,7 @@ static GLOW: Look = Look {
 };
 
 static SPARKS: Look = Look {
-    palettes: &[&[
-        [0.25, 0.55, 1.00],
-        [1.00, 0.50, 0.20],
-        [0.45, 0.75, 1.00],
-        [1.00, 0.35, 0.15],
-    ]],
+    palettes: &[&[[0.25, 0.55, 1.00], [1.00, 0.50, 0.20], [0.45, 0.75, 1.00], [1.00, 0.35, 0.15]]],
     backdrop: [[0.06, 0.07, 0.10]; 2],
     dim: 0.85,
     bloom: 1.2,
@@ -216,11 +206,7 @@ pub const RISE_S: f32 = 0.3;
 
 /// `dt_s` after showing `shown`: it rises over [`RISE_S`] and falls at once.
 pub fn shown_level(shown: f32, target: f32, dt_s: f32) -> f32 {
-    if target > shown {
-        (shown + dt_s / RISE_S).min(target)
-    } else {
-        target
-    }
+    if target > shown { (shown + dt_s / RISE_S).min(target) } else { target }
 }
 
 const STROKE_RADIUS: f32 = 1.0;
@@ -357,17 +343,7 @@ impl Hands {
         amount: f32,
     ) {
         let colour = self.colour(tint);
-        self.queue.push((
-            s,
-            Force::Splat {
-                from,
-                at,
-                vel,
-                radius,
-                colour,
-                amount,
-            },
-        ));
+        self.queue.push((s, Force::Splat { from, at, vel, radius, colour, amount }));
     }
 
     fn index(&self, s: Source) -> Option<usize> {
@@ -455,10 +431,7 @@ impl Hands {
     /// With no button held.
     pub fn hover(&mut self, at: (f32, f32), ms: u32) {
         self.latest_ms = ms;
-        let ms = self
-            .hover_to
-            .or(self.last_hover)
-            .map_or(ms, |(_, t)| ms.max(t));
+        let ms = self.hover_to.or(self.last_hover).map_or(ms, |(_, t)| ms.max(t));
         if self.last_hover.is_none() {
             self.last_hover = Some((at, ms));
         }
@@ -502,11 +475,8 @@ impl Hands {
             }
             return;
         }
-        let window: Vec<_> = h
-            .samples
-            .iter()
-            .filter(|p| p.1 + FEEL.flick_window_ms >= ms)
-            .collect();
+        let window: Vec<_> =
+            h.samples.iter().filter(|p| p.1 + FEEL.flick_window_ms >= ms).collect();
         let from = match window.first() {
             Some(&&f) if window.len() >= 2 => Some(f),
             Some(&&f) => h.samples.iter().rev().find(|p| p.1 < f.1).copied(),
@@ -544,10 +514,7 @@ impl Hands {
     }
 
     fn fingers(&self) -> Vec<&Held> {
-        self.held
-            .iter()
-            .filter(|h| h.source != Source::Pointer)
-            .collect()
+        self.held.iter().filter(|h| h.source != Source::Pointer).collect()
     }
 
     fn angle(&self) -> Option<f32> {
@@ -559,12 +526,8 @@ impl Hands {
 
     /// For whenever the set of fingers changes.
     fn retwist(&mut self, ms: u32) {
-        self.twist = self.angle().map(|a| Twist {
-            prev_angle: a,
-            total: 0.0,
-            prev_ms: ms,
-            turning: false,
-        });
+        self.twist =
+            self.angle().map(|a| Twist { prev_angle: a, total: 0.0, prev_ms: ms, turning: false });
     }
 
     /// Gestures in the order they happened, then one stroke splat per moving source.
@@ -601,10 +564,7 @@ impl Hands {
                 ((a.last.0 + b.last.0) / 2.0, (a.last.1 + b.last.1) / 2.0),
                 dist(a.last, b.last) / 2.0,
             );
-            let t = self
-                .twist
-                .as_mut()
-                .expect("two fingers always have a twist");
+            let t = self.twist.as_mut().expect("two fingers always have a twist");
             let delta = (angle - t.prev_angle + std::f32::consts::PI)
                 .rem_euclid(std::f32::consts::TAU)
                 - std::f32::consts::PI;
@@ -618,11 +578,7 @@ impl Hands {
             if t.turning && delta != 0.0 && dt > 0 {
                 // Screen y points down, so a positive angle change turns clockwise.
                 let spin = -delta * 1000.0 / dt as f32;
-                out.push(Force::Swirl {
-                    centre,
-                    radius,
-                    spin,
-                });
+                out.push(Force::Swirl { centre, radius, spin });
             }
         }
         out
@@ -715,27 +671,15 @@ mod tests {
         h.frame(ms)
     }
 
-    type Splat<'a> = (
-        &'a (f32, f32),
-        &'a (f32, f32),
-        f32,
-        [f32; 3],
-        f32,
-        (f32, f32),
-    );
+    type Splat<'a> = (&'a (f32, f32), &'a (f32, f32), f32, [f32; 3], f32, (f32, f32));
 
     /// Each splat's (at, vel, radius, colour, amount, from).
     fn splats(f: &[Force]) -> Vec<Splat<'_>> {
         f.iter()
             .filter_map(|f| match f {
-                Force::Splat {
-                    from,
-                    at,
-                    vel,
-                    radius,
-                    colour,
-                    amount,
-                } => Some((at, vel, *radius, *colour, *amount, *from)),
+                Force::Splat { from, at, vel, radius, colour, amount } => {
+                    Some((at, vel, *radius, *colour, *amount, *from))
+                }
                 _ => None,
             })
             .collect()
@@ -773,11 +717,7 @@ mod tests {
         h.moved(Source::Finger(0), (90.0, 0.0), 20);
         let f = forces(&mut h, 20);
         let s = splats(&f);
-        assert_eq!(
-            (s[0].5, *s[0].0),
-            ((80.0, 0.0), (90.0, 0.0)),
-            "the next frame goes on"
-        );
+        assert_eq!((s[0].5, *s[0].0), ((80.0, 0.0), (90.0, 0.0)), "the next frame goes on");
     }
 
     #[test]
@@ -884,10 +824,7 @@ mod tests {
     #[test]
     fn a_strokes_dye_follows_its_time_not_its_events() {
         let mouse = dye_in_a_second(60, 60);
-        assert!(
-            (mouse - FEEL.stroke_dye).abs() < 0.05 * FEEL.stroke_dye,
-            "{mouse}"
-        );
+        assert!((mouse - FEEL.stroke_dye).abs() < 0.05 * FEEL.stroke_dye, "{mouse}");
         for (event_hz, frame_hz) in [(1000, 60), (120, 60), (1000, 144), (60, 144)] {
             let got = dye_in_a_second(event_hz, frame_hz);
             assert!(
@@ -899,10 +836,7 @@ mod tests {
 
     /// `d` look splat radii from the centre all `splats` share.
     fn dye_at(splats: &[Splat<'_>], d: f32) -> f32 {
-        splats
-            .iter()
-            .map(|s| s.4 * (-(d * d) / (s.2 * s.2)).exp())
-            .sum()
+        splats.iter().map(|s| s.4 * (-(d * d) / (s.2 * s.2)).exp()).sum()
     }
 
     /// In look splat radii.
@@ -942,11 +876,7 @@ mod tests {
         let f = forces(&mut h, 50);
         let s = splats(&f);
         assert_eq!(s.len(), 1);
-        assert!(
-            (s[0].1.0 - 2500.0 * FEEL.flick_boost).abs() < 1.0,
-            "{}",
-            s[0].1.0
-        );
+        assert!((s[0].1.0 - 2500.0 * FEEL.flick_boost).abs() < 1.0, "{}", s[0].1.0);
     }
 
     #[test]
@@ -964,11 +894,7 @@ mod tests {
         let f = forces(&mut h, 10_000);
         let s = splats(&f);
         assert_eq!(s.len(), 1, "the flick still fires");
-        assert!(
-            (s[0].1.0 - 2000.0 * FEEL.flick_boost).abs() < 1.0,
-            "{}",
-            s[0].1.0
-        );
+        assert!((s[0].1.0 - 2000.0 * FEEL.flick_boost).abs() < 1.0, "{}", s[0].1.0);
     }
 
     #[test]
@@ -993,11 +919,7 @@ mod tests {
         let sw: Vec<_> = f
             .iter()
             .filter_map(|f| match f {
-                Force::Swirl {
-                    centre,
-                    radius,
-                    spin,
-                } => Some((*centre, *radius, *spin)),
+                Force::Swirl { centre, radius, spin } => Some((*centre, *radius, *spin)),
                 _ => None,
             })
             .collect();

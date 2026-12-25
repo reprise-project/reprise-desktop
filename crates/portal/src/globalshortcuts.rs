@@ -47,9 +47,7 @@ pub struct GlobalShortcuts {
 pub type Config = fn() -> toml_edit::DocumentMut;
 
 fn string_opt(opts: &HashMap<String, OwnedVariant>, key: &str) -> String {
-    opts.get(key)
-        .and_then(|v| String::try_from(v.clone()).ok())
-        .unwrap_or_default()
+    opts.get(key).and_then(|v| String::try_from(v.clone()).ok()).unwrap_or_default()
 }
 
 fn wanted(shortcuts: Shortcuts) -> Vec<Wanted> {
@@ -114,11 +112,7 @@ fn granted(had: &[Entry], wanted: &[Wanted], answer: Answer) -> Vec<Wanted> {
         Answer::Allow { .. } => wanted.to_vec(),
         Answer::Deny => (wanted.iter())
             .map(|w| Wanted {
-                trigger: if known(w) {
-                    w.trigger.clone()
-                } else {
-                    String::new()
-                },
+                trigger: if known(w) { w.trigger.clone() } else { String::new() },
                 ..w.clone()
             })
             .collect(),
@@ -141,15 +135,11 @@ fn described(entries: &[Entry]) -> Shortcuts {
             let mut o = HashMap::new();
             o.insert(
                 "description".into(),
-                Variant::from(e.description.as_str())
-                    .try_to_owned()
-                    .expect("string"),
+                Variant::from(e.description.as_str()).try_to_owned().expect("string"),
             );
             o.insert(
                 "trigger_description".into(),
-                Variant::from(trigger(&e.keys))
-                    .try_to_owned()
-                    .expect("string"),
+                Variant::from(trigger(&e.keys)).try_to_owned().expect("string"),
             );
             (e.id.clone(), o)
         })
@@ -160,9 +150,7 @@ fn results(entries: &[Entry]) -> Results {
     let mut r = Results::new();
     r.insert(
         "shortcuts".into(),
-        Variant::from(described(entries))
-            .try_to_owned()
-            .expect("shortcuts"),
+        Variant::from(described(entries)).try_to_owned().expect("shortcuts"),
     );
     r
 }
@@ -186,17 +174,8 @@ fn go_live(
     let h = link.create_shortcuts(app)?;
     let path = OwnedObjectPath::try_from(session).ok()?;
     // The task dies with the session's data.
-    let relay = zruntime::spawn(relay(
-        conn.clone(),
-        sessions.clone(),
-        path,
-        h.events(),
-        config,
-    ));
-    Some(Live {
-        _handle: h,
-        _relay: relay,
-    })
+    let relay = zruntime::spawn(relay(conn.clone(), sessions.clone(), path, h.events(), config));
+    Some(Live { _handle: h, _relay: relay })
 }
 
 /// A host program wrote `app`'s entries: its sandboxed sessions no longer own them, so they let
@@ -246,9 +225,7 @@ fn sessions_of(sessions: &Sessions, app: &str) -> usize {
 
 async fn current(config: Config, app: &str, ids: &[String]) -> Vec<Entry> {
     let all = shortcutconf::entries(&read(config).await, app);
-    ids.iter()
-        .filter_map(|id| all.iter().find(|e| &e.id == id).cloned())
-        .collect()
+    ids.iter().filter_map(|id| all.iter().find(|e| &e.id == id).cloned()).collect()
 }
 
 impl GlobalShortcuts {
@@ -287,9 +264,8 @@ impl GlobalShortcuts {
                     false => crate::permit::Kind::Shortcuts,
                 };
                 let session = Some((&self.sessions, key));
-                let asked = request.ask(session, move |c| {
-                    crate::permit::ask(kind, &id, items, false, parent, c)
-                });
+                let asked = request
+                    .ask(session, move |c| crate::permit::ask(kind, &id, items, false, parent, c));
                 asked.await.unwrap_or(Answer::Dismissed)
             }
         };
@@ -413,10 +389,7 @@ impl GlobalShortcuts {
             );
             return Ok((RESPONSE_OTHER, Results::new()));
         };
-        log::info!(
-            "GlobalShortcuts.CreateSession {} for {app_id:?}",
-            session_handle.as_str()
-        );
+        log::info!("GlobalShortcuts.CreateSession {} for {app_id:?}", session_handle.as_str());
         let sandboxed = self.frontend.sandboxed_app(session_handle.as_str()).await;
         let key = session_handle.as_str();
         let live = match owns(&doc, &app_id, sandboxed) {
@@ -447,13 +420,7 @@ impl GlobalShortcuts {
         )
         .await;
         server
-            .at(
-                session_handle.clone(),
-                crate::Session {
-                    path,
-                    sessions: self.sessions.clone(),
-                },
-            )
+            .at(session_handle.clone(), crate::Session { path, sessions: self.sessions.clone() })
             .await?;
         let (owner, key) = (crate::sender(&hdr), session_handle.as_str());
         if crate::frontend_left(conn, &self.frontend, &self.sessions, &owner, key).await {
@@ -490,9 +457,7 @@ impl GlobalShortcuts {
             wanted.iter().map(|w| &w.id).collect::<Vec<_>>()
         );
         let request = crate::Served::new(server, &handle, &asker, &app).await?;
-        let out = self
-            .bind(conn, &request, key, app, wanted, parent_window)
-            .await;
+        let out = self.bind(conn, &request, key, app, wanted, parent_window).await;
         request.end().await;
         Ok(out)
     }
@@ -513,10 +478,9 @@ impl GlobalShortcuts {
                 };
                 Ok((RESPONSE_OK, results(&entries)))
             }
-            Some((app, ids, _)) => Ok((
-                RESPONSE_OK,
-                results(&current(self.config, &app, &ids).await),
-            )),
+            Some((app, ids, _)) => {
+                Ok((RESPONSE_OK, results(&current(self.config, &app, &ids).await)))
+            }
             None => Ok((RESPONSE_OTHER, Results::new())),
         }
     }
@@ -619,11 +583,8 @@ async fn relay(
 fn shortcuts_page(options: &HashMap<String, Variant<'_>>) -> std::process::Command {
     let mut cmd = std::process::Command::new("reprise-settings");
     cmd.args(["--page", "shortcuts"]);
-    reprisebus::instance::Handoff {
-        token: crate::email::activation_token(options),
-        by_key: false,
-    }
-    .apply(&mut cmd);
+    reprisebus::instance::Handoff { token: crate::email::activation_token(options), by_key: false }
+        .apply(&mut cmd);
     cmd
 }
 
@@ -649,10 +610,7 @@ mod tests {
         let doc: toml_edit::DocumentMut = "[portal]\nshortcuts_denied = [\"t\"]\n".parse().unwrap();
         assert!(may_open(&doc, "o", 0));
         assert!(may_open(&doc, "o", MAX_SESSIONS_PER_APP - 1));
-        assert!(
-            !may_open(&doc, "o", MAX_SESSIONS_PER_APP),
-            "the share is full"
-        );
+        assert!(!may_open(&doc, "o", MAX_SESSIONS_PER_APP), "the share is full");
         assert!(!may_open(&doc, "t", 0), "t is denied");
     }
 
@@ -678,11 +636,7 @@ mod tests {
         );
         assert_eq!(
             got[1],
-            Wanted {
-                id: "bare".into(),
-                description: String::new(),
-                trigger: String::new()
-            }
+            Wanted { id: "bare".into(), description: String::new(), trigger: String::new() }
         );
     }
 
@@ -694,30 +648,16 @@ mod tests {
             keys: "Pause".into(),
         }]);
         assert_eq!(out[0].0, "talk");
-        assert_eq!(
-            String::try_from(out[0].1["trigger_description"].clone()).unwrap(),
-            "Pause"
-        );
-        assert_eq!(
-            String::try_from(out[0].1["description"].clone()).unwrap(),
-            "Hold to talk"
-        );
+        assert_eq!(String::try_from(out[0].1["trigger_description"].clone()).unwrap(), "Pause");
+        assert_eq!(String::try_from(out[0].1["description"].clone()).unwrap(), "Hold to talk");
     }
 
     #[test]
     fn keys_the_compositor_leaves_unassigned_have_no_trigger_description() {
-        let e = |keys: &str| Entry {
-            id: "x".into(),
-            description: String::new(),
-            keys: keys.into(),
-        };
-        let out = described(&[
-            e("Ctrl+Shift_L"),
-            e("Super+Nope"),
-            e(""),
-            e("Pause"),
-            e("Super+Back"),
-        ]);
+        let e =
+            |keys: &str| Entry { id: "x".into(), description: String::new(), keys: keys.into() };
+        let out =
+            described(&[e("Ctrl+Shift_L"), e("Super+Nope"), e(""), e("Pause"), e("Super+Back")]);
         let trigger = |i: usize| String::try_from(out[i].1["trigger_description"].clone()).unwrap();
         assert_eq!(trigger(0), "", "a modifier-only chord never fires");
         assert_eq!(trigger(1), "", "a key the layout does not name");
@@ -727,44 +667,23 @@ mod tests {
     }
 
     fn w(id: &str, trigger: &str) -> Wanted {
-        Wanted {
-            id: id.into(),
-            description: String::new(),
-            trigger: trigger.into(),
-        }
+        Wanted { id: id.into(), description: String::new(), trigger: trigger.into() }
     }
 
     fn bound() -> toml_edit::DocumentMut {
-        "[[global_shortcuts]]\napp = \"t\"\nid = \"talk\"\nkeys = \"Pause\"\n"
-            .parse()
-            .unwrap()
+        "[[global_shortcuts]]\napp = \"t\"\nid = \"talk\"\nkeys = \"Pause\"\n".parse().unwrap()
     }
 
     #[test]
     fn a_first_bind_of_nothing_asks_nothing() {
         let none = toml_edit::DocumentMut::new();
-        assert_eq!(
-            step(&none, "t", false, &[]),
-            Step::Nothing,
-            "nothing to ask about"
-        );
-        assert_eq!(
-            step(&none, "t", false, &[w("", "")]),
-            Step::Nothing,
-            "no id is added"
-        );
+        assert_eq!(step(&none, "t", false, &[]), Step::Nothing, "nothing to ask about");
+        assert_eq!(step(&none, "t", false, &[w("", "")]), Step::Nothing, "no id is added");
         assert_eq!(
             step(&none, "t", false, &[w("talk", "")]),
-            Step::Ask {
-                first: true,
-                new: vec!["talk (no key)".into()]
-            }
+            Step::Ask { first: true, new: vec!["talk (no key)".into()] }
         );
-        assert_eq!(
-            step(&bound(), "t", false, &[]),
-            Step::Write,
-            "an allowed app binds"
-        );
+        assert_eq!(step(&bound(), "t", false, &[]), Step::Write, "an allowed app binds");
         let denied: toml_edit::DocumentMut =
             "[portal]\nshortcuts_denied = [\"t\"]\n".parse().unwrap();
         assert_eq!(step(&denied, "t", false, &[]), Step::Refused);
@@ -779,16 +698,8 @@ mod tests {
     #[test]
     fn a_rebind_with_a_new_id_asks_about_that_id_only() {
         assert_eq!(
-            step(
-                &bound(),
-                "t",
-                false,
-                &[w("talk", "Pause"), w("mute", "CTRL+m")]
-            ),
-            Step::Ask {
-                first: false,
-                new: vec!["Ctrl+M (programs use it too): mute".into()]
-            }
+            step(&bound(), "t", false, &[w("talk", "Pause"), w("mute", "CTRL+m")]),
+            Step::Ask { first: false, new: vec!["Ctrl+M (programs use it too): mute".into()] }
         );
     }
 
@@ -811,10 +722,7 @@ mod tests {
         shortcutconf::bind(&mut d, "t", &[w("record", "CTRL+r")]);
         assert_eq!(
             step(&d, "t", true, &[w("talk", "F5")]),
-            Step::AskAll(vec![
-                "Ctrl+R (programs use it too): record".into(),
-                "Pause: talk".into()
-            ]),
+            Step::AskAll(vec!["Ctrl+R (programs use it too): record".into(), "Pause: talk".into()]),
             "an Allow hands over record too"
         );
     }
@@ -842,15 +750,10 @@ mod tests {
             });
             SessionData::new(String::new(), kind)
         };
-        for (key, app, sandboxed) in [
-            ("host", "t", false),
-            ("flatpak", "t", true),
-            ("other", "o", true),
-        ] {
-            sessions
-                .lock()
-                .unwrap()
-                .insert(key.into(), session(app, sandboxed));
+        for (key, app, sandboxed) in
+            [("host", "t", false), ("flatpak", "t", true), ("other", "o", true)]
+        {
+            sessions.lock().unwrap().insert(key.into(), session(app, sandboxed));
         }
         disown(&sessions, "t");
         let live = |key: &str| match &sessions.lock().unwrap()[key].kind {
@@ -914,15 +817,8 @@ mod tests {
             // A sender no longer on the bus is taken for a sandboxed one.
             let sandboxed = format!("{}9_999/s", crate::SESSION_PREFIX);
             assert_eq!(create(sandboxed.clone()).await, RESPONSE_OK);
-            assert!(
-                !live(&sandboxed),
-                "no compositor object: no chord is taken or reported to it"
-            );
-            let me = client
-                .unique_name()
-                .unwrap()
-                .trim_start_matches(':')
-                .replace('.', "_");
+            assert!(!live(&sandboxed), "no compositor object: no chord is taken or reported to it");
+            let me = client.unique_name().unwrap().trim_start_matches(':').replace('.', "_");
             let host = format!("{}{me}/s", crate::SESSION_PREFIX);
             assert_eq!(create(host.clone()).await, RESPONSE_OK);
             assert!(live(&host), "a host program's session takes its chords");
@@ -938,11 +834,7 @@ mod tests {
     }
 
     fn e(id: &str, keys: &str) -> Entry {
-        Entry {
-            id: id.into(),
-            description: String::new(),
-            keys: keys.into(),
-        }
+        Entry { id: id.into(), description: String::new(), keys: keys.into() }
     }
 
     #[test]
@@ -985,11 +877,7 @@ mod tests {
     fn bound_config_held_open() -> toml_edit::DocumentMut {
         BOUND_CONFIG.wait();
         let mut doc = toml_edit::DocumentMut::new();
-        let talk = Wanted {
-            id: "talk".into(),
-            description: "Talk".into(),
-            trigger: String::new(),
-        };
+        let talk = Wanted { id: "talk".into(), description: "Talk".into(), trigger: String::new() };
         shortcutconf::bind(&mut doc, "org.example.App", &[talk]);
         doc
     }

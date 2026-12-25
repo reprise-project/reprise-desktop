@@ -136,12 +136,7 @@ impl Framing {
 enum Show {
     /// Fitted to `well` (logical, relative to the buffer's parent) at `scale` device pixels per
     /// logical pixel.
-    Well {
-        buffer: BufferId,
-        well: Rect,
-        scale: i32,
-        framing: Framing,
-    },
+    Well { buffer: BufferId, well: Rect, scale: i32, framing: Framing },
     /// `px` in device pixels, with mipmaps (the 3D switcher draws it smaller).
     Whole { px: (i32, i32), slot: TextureSlot },
 }
@@ -169,11 +164,7 @@ impl Shot {
             let content = (!x.shaded).then_some(NodeId::from(x.content));
             let glass = x.client_glass().iter().rev().map(|g| g.buffer.into());
             return Some(Shot {
-                roots: content
-                    .into_iter()
-                    .chain(glass)
-                    .chain([x.frame_tree.into()])
-                    .collect(),
+                roots: content.into_iter().chain(glass).chain([x.frame_tree.into()]).collect(),
                 rect: x.frame_rect(),
                 whole,
                 glass: Vec::new(),
@@ -185,9 +176,7 @@ impl Shot {
             roots: vec![x.content.into()],
             rect: Rect::new(at.x, at.y, x.client_w, x.client_h),
             whole,
-            glass: (x.client_glass().iter())
-                .map(|g| (g.buffer, g.backing.clone()))
-                .collect(),
+            glass: (x.client_glass().iter()).map(|g| (g.buffer, g.backing.clone())).collect(),
             surface,
         })
     }
@@ -228,12 +217,7 @@ impl State {
             return None;
         }
         let buffer = self.scene.buffer_create(parent);
-        let show = Show::Well {
-            buffer,
-            well,
-            scale: scale.max(1),
-            framing,
-        };
+        let show = Show::Well { buffer, well, scale: scale.max(1), framing };
         let id = self.thumb_push(w, show, None);
         self.draw_thumbs(Some(&[id]));
         Some(id)
@@ -249,10 +233,7 @@ impl State {
     ) -> Vec<Option<ThumbId>> {
         let sheet = self.live_previews.next;
         self.live_previews.next += 1;
-        self.live_previews.sheets.push(Sheet {
-            id: sheet,
-            pages: Vec::new(),
-        });
+        self.live_previews.sheets.push(Sheet { id: sheet, pages: Vec::new() });
         let mut seen = Vec::new();
         let ids: Vec<Option<ThumbId>> = wants
             .iter()
@@ -261,12 +242,7 @@ impl State {
                     return None;
                 }
                 let buffer = self.scene.buffer_create(parent);
-                let show = Show::Well {
-                    buffer,
-                    well,
-                    scale: scale.max(1),
-                    framing,
-                };
+                let show = Show::Well { buffer, well, scale: scale.max(1), framing };
                 // A window's elements appear once per render: a second picture gets its own
                 // texture.
                 let shared = (!seen.contains(&w)).then_some(sheet);
@@ -327,10 +303,7 @@ impl State {
         }
         if !wants.is_empty() {
             let (at, wants): (Vec<usize>, Vec<_>) = wants.into_iter().unzip();
-            for (i, id) in at
-                .into_iter()
-                .zip(self.thumbs_create(parent, &wants, scale, framing))
-            {
+            for (i, id) in at.into_iter().zip(self.thumbs_create(parent, &wants, scale, framing)) {
                 thumbs[i] = id;
             }
         }
@@ -376,8 +349,7 @@ impl State {
     fn sheet_forget_unused(&mut self) {
         let p = &mut self.live_previews;
         let thumbs = &p.thumbs;
-        p.sheets
-            .retain(|s| thumbs.iter().any(|t| t.sheet == Some(s.id)));
+        p.sheets.retain(|s| thumbs.iter().any(|t| t.sheet == Some(s.id)));
     }
 
     pub fn thumb_drop(&mut self, id: ThumbId) {
@@ -420,9 +392,7 @@ impl State {
 
     #[cfg(test)]
     pub(crate) fn thumb_sheet(&self, id: ThumbId) -> Option<u64> {
-        (self.live_previews.thumbs.iter())
-            .find(|t| t.id == id)?
-            .sheet
+        (self.live_previews.thumbs.iter()).find(|t| t.id == id)?.sheet
     }
 
     /// Of a well picture.
@@ -466,14 +436,8 @@ impl State {
         let p = &mut self.live_previews;
         let mut any = false;
         for t in p.thumbs.iter_mut().filter(|t| t.window == w) {
-            let shows_frame = matches!(
-                t.show,
-                Show::Whole { .. }
-                    | Show::Well {
-                        framing: Framing::Framed,
-                        ..
-                    }
-            );
+            let shows_frame =
+                matches!(t.show, Show::Whole { .. } | Show::Well { framing: Framing::Framed, .. });
             if frame && !shows_frame {
                 continue;
             }
@@ -484,13 +448,11 @@ impl State {
             return;
         }
         let wait = preview_wait(p.drawn, Instant::now(), self.preview_period());
-        let token = self
-            .handle
-            .insert_source(Timer::from_duration(wait), |_, _, state| {
-                state.live_previews.timer = None;
-                state.draw_thumbs(None);
-                TimeoutAction::Drop
-            });
+        let token = self.handle.insert_source(Timer::from_duration(wait), |_, _, state| {
+            state.live_previews.timer = None;
+            state.draw_thumbs(None);
+            TimeoutAction::Drop
+        });
         match token {
             Ok(t) => self.live_previews.timer = Some(t),
             Err(e) => log::warn!("live preview timer: {}", e.error),
@@ -501,11 +463,8 @@ impl State {
     fn draw_thumbs(&mut self, only: Option<&[ThumbId]>) {
         let picked = |t: &Thumb| only.map_or(t.marked, |ids| ids.contains(&t.id));
         let thumbs = &self.live_previews.thumbs;
-        let sheets: Vec<u64> = thumbs
-            .iter()
-            .filter(|t| picked(t))
-            .filter_map(|t| t.sheet)
-            .collect();
+        let sheets: Vec<u64> =
+            thumbs.iter().filter(|t| picked(t)).filter_map(|t| t.sheet).collect();
         let jobs: Vec<(usize, Shot)> = thumbs
             .iter()
             .enumerate()
@@ -525,37 +484,20 @@ impl State {
         let now = self.now();
         let output = self.scene.outputs().first().cloned();
         let shown_on = self.thumb_outputs(jobs.iter().map(|(i, _)| *i));
-        let State {
-            backend,
-            scene,
-            live_previews,
-            glass,
-            config,
-            ..
-        } = self;
+        let State { backend, scene, live_previews, glass, config, .. } = self;
         let Some(renderer) = backend.as_mut().map(|b| &mut b.renderer) else {
             return;
         };
         if crate::gpufence::ready(renderer).is_err() {
             return;
         }
-        let cap = *live_previews
-            .sheet_cap
-            .get_or_insert_with(|| sheet_cap(renderer));
+        let cap = *live_previews.sheet_cap.get_or_insert_with(|| sheet_cap(renderer));
         // Glass in a whole-window picture would blur the transparency it is drawn over. The next
         // screen frame begins its own pass.
         let whole = jobs.iter().any(|(_, shot)| shot.whole);
         if whole && let Some(o) = &output {
-            let settings = reprisekit::glass::Settings {
-                transparency: false,
-                ..config.glass
-            };
-            glass.begin(
-                o,
-                settings,
-                reprisefx::Quality::default(),
-                crate::glass::Hold::No,
-            );
+            let settings = reprisekit::glass::Settings { transparency: false, ..config.glass };
+            glass.begin(o, settings, reprisefx::Quality::default(), crate::glass::Hold::No);
         }
         let mut drew = false;
         for sheet in live_previews.sheets.iter_mut() {
@@ -565,14 +507,7 @@ impl State {
                 .map(|(i, shot)| (*i, shot))
                 .collect();
             if !cells.is_empty() {
-                drew |= draw_sheet(
-                    renderer,
-                    scene,
-                    sheet,
-                    &mut live_previews.thumbs,
-                    &cells,
-                    cap,
-                );
+                drew |= draw_sheet(renderer, scene, sheet, &mut live_previews.thumbs, &cells, cap);
             }
         }
         for (i, shot) in jobs {
@@ -623,9 +558,7 @@ impl State {
 
 /// How long after `now` a picture last drawn at `drawn` (None for never) may draw again.
 pub fn preview_wait(drawn: Option<Instant>, now: Instant, period: Duration) -> Duration {
-    drawn.map_or(Duration::ZERO, |d| {
-        period.saturating_sub(now.saturating_duration_since(d))
-    })
+    drawn.map_or(Duration::ZERO, |d| period.saturating_sub(now.saturating_duration_since(d)))
 }
 
 /// True when what shows changed.
@@ -635,13 +568,7 @@ fn draw(
     t: &mut Thumb,
     shot: &Shot,
 ) -> bool {
-    let Some(Fit {
-        size,
-        pic,
-        mode,
-        scale,
-    }) = fit_shot(t, shot)
-    else {
+    let Some(Fit { size, pic, mode, scale }) = fit_shot(t, shot) else {
         return false;
     };
     let (cw, ch) = (shot.rect.width, shot.rect.height);
@@ -758,12 +685,7 @@ fn fit_shot(t: &Thumb, shot: &Shot) -> Option<Fit> {
     if size.0 <= 0 || size.1 <= 0 {
         return None;
     }
-    Some(Fit {
-        size,
-        pic,
-        mode: (size.0, size.1, cw, ch),
-        scale: cover_scale(size, (cw, ch)),
-    })
+    Some(Fit { size, pic, mode: (size.0, size.1, cw, ch), scale: cover_scale(size, (cw, ch)) })
 }
 
 /// `cells` is (thumb index, shot). A new size of any cell lays the sheet out again. True when what
@@ -776,10 +698,8 @@ fn draw_sheet(
     cells: &[(usize, &Shot)],
     cap: i32,
 ) -> bool {
-    let fits: Vec<Option<Fit>> = cells
-        .iter()
-        .map(|(i, shot)| fit_shot(&thumbs[*i], shot))
-        .collect();
+    let fits: Vec<Option<Fit>> =
+        cells.iter().map(|(i, shot)| fit_shot(&thumbs[*i], shot)).collect();
     let fresh = sheet.pages.is_empty()
         || cells.iter().zip(&fits).any(|((i, _), f)| {
             f.is_some_and(|f| f.mode != thumbs[*i].mode || thumbs[*i].cell.is_none())
@@ -787,9 +707,8 @@ fn draw_sheet(
     if fresh {
         let sizes: Vec<(i32, i32)> = fits.iter().map(|f| f.map_or((0, 0), |f| f.size)).collect();
         let (at, pages) = pack(&sizes, cap);
-        let made: Result<Vec<Target>, _> = (pages.iter())
-            .map(|&size| Target::new(renderer, size.into(), 1.0))
-            .collect();
+        let made: Result<Vec<Target>, _> =
+            (pages.iter()).map(|&size| Target::new(renderer, size.into(), 1.0)).collect();
         sheet.pages = match made {
             Ok(made) => made,
             Err(e) => {
@@ -799,9 +718,7 @@ fn draw_sheet(
         };
         for (((i, _), f), (page, at)) in cells.iter().zip(&fits).zip(at) {
             let t = &mut thumbs[*i];
-            t.cell = f
-                .filter(|_| !sheet.pages.is_empty())
-                .map(|_| (page, at.into()));
+            t.cell = f.filter(|_| !sheet.pages.is_empty()).map(|_| (page, at.into()));
             let (Some(f), Show::Well { buffer, .. }) = (f, &t.show) else {
                 continue;
             };
@@ -844,18 +761,10 @@ fn draw_page(
         let (cw, ch) = (shot.rect.width, shot.rect.height);
         let view = View::new(Rectangle::new(shot.at(), (cw, ch).into()), f.scale);
         let crop = Rectangle::new(cell, f.size.into());
-        elements.extend(
-            shot_elements(renderer, scene, shot, &view)
-                .into_iter()
-                .filter_map(|e| {
-                    let placed = Placed {
-                        inner: e,
-                        scale: f.scale.into(),
-                        offset: cell,
-                    };
-                    CropRenderElement::from_element(placed, 1.0, crop)
-                }),
-        );
+        elements.extend(shot_elements(renderer, scene, shot, &view).into_iter().filter_map(|e| {
+            let placed = Placed { inner: e, scale: f.scale.into(), offset: cell };
+            CropRenderElement::from_element(placed, 1.0, crop)
+        }));
     }
     let damage = match target.render(renderer, &elements) {
         Ok(d) => d,
@@ -981,8 +890,7 @@ impl<R: Renderer, E: RenderElement<R>> RenderElement<R> for Placed<E> {
         opaque_regions: &[Rectangle<i32, Physical>],
         cache: Option<&UserDataMap>,
     ) -> Result<(), R::Error> {
-        self.inner
-            .draw(frame, src, dst, damage, opaque_regions, cache)
+        self.inner.draw(frame, src, dst, damage, opaque_regions, cache)
     }
     fn underlying_storage(&self, renderer: &mut R) -> Option<UnderlyingStorage<'_>> {
         self.inner.underlying_storage(renderer)
@@ -1028,40 +936,24 @@ mod tests {
         let (at, pages) = pack(&sizes, SHEET_MAX);
         assert_eq!(
             at,
-            vec![
-                (0, (0, 0)),
-                (0, (2002, 0)),
-                (0, (0, 0)),
-                (0, (0, 152)),
-                (0, (2002, 152))
-            ],
+            vec![(0, (0, 0)), (0, (2002, 0)), (0, (0, 0)), (0, (0, 152)), (0, (2002, 152))],
             "two 2000 wide per row, 2 apart; the empty one takes no room"
         );
         assert_eq!(pages, vec![(4002, 232)]);
-        assert_eq!(
-            pack(&[], SHEET_MAX).1,
-            vec![(1, 1)],
-            "an empty sheet is still a texture"
-        );
+        assert_eq!(pack(&[], SHEET_MAX).1, vec![(1, 1)], "an empty sheet is still a texture");
     }
 
     #[test]
     fn a_sheet_taller_than_its_cap_goes_on_to_another_page() {
         for (cell, cap) in [((180, 135), 1024), ((360, 270), SHEET_MAX)] {
             let (at, pages) = pack(&[cell; 200], cap);
-            assert!(
-                pages.len() > 1,
-                "200 {cell:?} cells overflow one {cap} page"
-            );
+            assert!(pages.len() > 1, "200 {cell:?} cells overflow one {cap} page");
             for &(w, h) in &pages {
                 assert!(w <= cap && h <= cap, "page {w}x{h} within {cap}");
             }
             for &(page, (x, y)) in &at {
                 let (w, h) = pages[page];
-                assert!(
-                    x + cell.0 <= w && y + cell.1 <= h,
-                    "cell at ({x}, {y}) on its page"
-                );
+                assert!(x + cell.0 <= w && y + cell.1 <= h, "cell at ({x}, {y}) on its page");
             }
         }
     }
@@ -1072,19 +964,14 @@ mod tests {
             allocator::Fourcc,
             renderer::{ImportMem, element::texture::TextureRenderElement},
         };
-        let Some(mut r) = reprisefx::headless::renderer()
-            .map_err(|e| reprisekit::pins::skipped(&e))
-            .ok()
+        let Some(mut r) =
+            reprisefx::headless::renderer().map_err(|e| reprisekit::pins::skipped(&e)).ok()
         else {
             return;
         };
         // B G R A bytes, drawn 3x3 logical at scale 3, so the 6x6 picture crops it.
-        let bytes = [
-            0, 0, 255, 255, 0, 255, 0, 255, 255, 0, 0, 255, 255, 255, 255, 255,
-        ];
-        let texture = r
-            .import_memory(&bytes, Fourcc::Argb8888, (2, 2).into(), false)
-            .unwrap();
+        let bytes = [0, 0, 255, 255, 0, 255, 0, 255, 255, 0, 0, 255, 255, 255, 255, 255];
+        let texture = r.import_memory(&bytes, Fourcc::Argb8888, (2, 2).into(), false).unwrap();
         let context = r.context_id();
         let element = || {
             TextureRenderElement::from_static_texture(
@@ -1106,11 +993,7 @@ mod tests {
         let own = own.read(&mut r).unwrap();
 
         let cell = Point::from((9, 2));
-        let placed = Placed {
-            inner: element(),
-            scale: 3.0.into(),
-            offset: cell,
-        };
+        let placed = Placed { inner: element(), scale: 3.0.into(), offset: cell };
         let crop = Rectangle::new(cell, (6, 6).into());
         let placed = CropRenderElement::from_element(placed, 1.0, crop).unwrap();
         let mut sheet = Target::new(&mut r, (20, 10).into(), 1.0).unwrap();
@@ -1129,10 +1012,7 @@ mod tests {
                 assert_eq!(got, want, "sheet pixel ({x}, {y})");
             }
         }
-        assert_ne!(
-            own.pixels[0], own.pixels[35],
-            "the picture is not one colour"
-        );
+        assert_ne!(own.pixels[0], own.pixels[35], "the picture is not one colour");
     }
 
     /// The glass under the 30-row blur band of a 300x200 window, without the client's own pixels;
@@ -1145,9 +1025,8 @@ mod tests {
         let (mut h, _c, t) = band_window(transparency, peeked);
         let s = &mut h.state;
         let x = s.win(t).unwrap();
-        let glass: Vec<_> = (x.client_glass().iter())
-            .map(|g| (g.buffer, g.backing.clone()))
-            .collect();
+        let glass: Vec<_> =
+            (x.client_glass().iter()).map(|g| (g.buffer, g.backing.clone())).collect();
         assert_eq!(glass.len(), 1, "the frame's glass runs under the band");
         let (origin, _) = s.scene.coords(x.content).unwrap();
         let surface = x.wl_surface().clone();
@@ -1169,11 +1048,7 @@ mod tests {
     fn band_window(
         transparency: bool,
         peeked: bool,
-    ) -> (
-        crate::harness::Harness,
-        crate::harness::TestClient,
-        WindowId,
-    ) {
+    ) -> (crate::harness::Harness, crate::harness::TestClient, WindowId) {
         let text = format!(
             "[appearance]\ninterface = \"glass\"\n[glass]\ntransparency = {transparency}\n"
         );
@@ -1199,9 +1074,7 @@ mod tests {
         let (mut h, _c, w) = band_window(true, true);
         let glass = |h: &crate::harness::Harness| {
             let x = h.state.win(w).unwrap();
-            (x.client_glass().iter())
-                .map(|g| h.state.scene.enabled(g.buffer))
-                .collect::<Vec<_>>()
+            (x.client_glass().iter()).map(|g| h.state.scene.enabled(g.buffer)).collect::<Vec<_>>()
         };
         assert_eq!(glass(&h), [false], "kept for pictures, off on screen");
         crate::peek::key_up(&mut h.state);
@@ -1210,34 +1083,23 @@ mod tests {
 
     #[test]
     fn a_sheets_picture_draws_its_glass_band_as_it_does_unpeeked() {
-        let Some(mut r) = reprisefx::headless::renderer()
-            .map_err(|e| reprisekit::pins::skipped(&e))
-            .ok()
+        let Some(mut r) =
+            reprisefx::headless::renderer().map_err(|e| reprisekit::pins::skipped(&e)).ok()
         else {
             return;
         };
-        let (peeked, shown) = (
-            band_picture(&mut r, true, true),
-            band_picture(&mut r, true, false),
-        );
-        assert!(
-            peeked.pixels == shown.pixels,
-            "the sheet's band is the window's"
-        );
+        let (peeked, shown) = (band_picture(&mut r, true, true), band_picture(&mut r, true, false));
+        assert!(peeked.pixels == shown.pixels, "the sheet's band is the window's");
     }
 
     #[test]
     fn a_pictures_glass_band_is_the_frames_glass_with_transparency_off() {
-        let Some(mut r) = reprisefx::headless::renderer()
-            .map_err(|e| reprisekit::pins::skipped(&e))
-            .ok()
+        let Some(mut r) =
+            reprisefx::headless::renderer().map_err(|e| reprisekit::pins::skipped(&e)).ok()
         else {
             return;
         };
-        let (on, off) = (
-            band_picture(&mut r, true, false),
-            band_picture(&mut r, false, false),
-        );
+        let (on, off) = (band_picture(&mut r, true, false), band_picture(&mut r, false, false));
         for (i, (&a, &b)) in on.pixels.iter().zip(&off.pixels).enumerate() {
             let (x, y) = (i % 300, i / 300);
             assert_eq!(a >> 24, 0xFF, "({x}, {y}) is opaque: {a:#010x}");
@@ -1261,11 +1123,7 @@ mod tests {
         }
         let x = s.win(t).unwrap();
         assert!(Framing::Framed.frames(x), "the window has a server frame");
-        assert_eq!(
-            x.client_glass().len(),
-            1,
-            "the frame's glass runs under the band"
-        );
+        assert_eq!(x.client_glass().len(), 1, "the frame's glass runs under the band");
         let shot = Shot::of(&s.scene, x, true).unwrap();
         let size = (shot.rect.width, shot.rect.height);
         let view = View::new(Rectangle::new(shot.at(), size.into()), 1.0);
@@ -1277,9 +1135,8 @@ mod tests {
 
     #[test]
     fn a_peeked_windows_whole_picture_is_the_one_it_has_unpeeked() {
-        let Some(mut r) = reprisefx::headless::renderer()
-            .map_err(|e| reprisekit::pins::skipped(&e))
-            .ok()
+        let Some(mut r) =
+            reprisefx::headless::renderer().map_err(|e| reprisekit::pins::skipped(&e)).ok()
         else {
             return;
         };
@@ -1290,10 +1147,7 @@ mod tests {
         );
         for (when, d) in [("mid-fade", 60), ("at rest", 1000)] {
             let peeked = whole_picture(&mut r, Some(Duration::from_millis(d)));
-            assert!(
-                peeked.pixels == shown.pixels,
-                "{when}: the unpeeked window's picture"
-            );
+            assert!(peeked.pixels == shown.pixels, "{when}: the unpeeked window's picture");
         }
     }
 
@@ -1308,11 +1162,7 @@ mod tests {
         let x = s.win(t).unwrap();
         assert!(x.shaded, "the window is rolled up");
         let shot = Shot::of(&s.scene, x, true).unwrap();
-        assert_eq!(
-            shot.roots,
-            [NodeId::from(x.frame_tree)],
-            "the frame alone, no content"
-        );
+        assert_eq!(shot.roots, [NodeId::from(x.frame_tree)], "the frame alone, no content");
     }
 
     #[test]
@@ -1320,11 +1170,7 @@ mod tests {
         let t0 = Instant::now();
         let period = Duration::from_millis(100);
         let ms = Duration::from_millis;
-        assert_eq!(
-            preview_wait(None, t0, period),
-            Duration::ZERO,
-            "never drawn"
-        );
+        assert_eq!(preview_wait(None, t0, period), Duration::ZERO, "never drawn");
         assert_eq!(preview_wait(Some(t0), t0 + ms(30), period), ms(70));
         assert_eq!(preview_wait(Some(t0), t0 + ms(100), period), Duration::ZERO);
         assert_eq!(preview_wait(Some(t0), t0 + ms(250), period), Duration::ZERO);
@@ -1372,12 +1218,8 @@ mod tests {
     /// shaded by `dim_inactive` when `Dimmed`, hung when `Hung`.
     fn client_window(
         case: Case,
-    ) -> (
-        crate::harness::Harness,
-        crate::harness::TestClient,
-        crate::harness::TestClient,
-        WindowId,
-    ) {
+    ) -> (crate::harness::Harness, crate::harness::TestClient, crate::harness::TestClient, WindowId)
+    {
         let mut h = crate::harness::Harness::new();
         h.output("TEST-1", 1024, 768);
         h.state.config.effects.window_animation = false;
@@ -1424,9 +1266,8 @@ mod tests {
             Rectangle::new((rect.x, rect.y).into(), (rect.width, rect.height).into()),
             scale,
         );
-        let elements: Vec<_> = (roots.iter())
-            .flat_map(|&root| s.scene.render_elements_of(r, root, &view))
-            .collect();
+        let elements: Vec<_> =
+            (roots.iter()).flat_map(|&root| s.scene.render_elements_of(r, root, &view)).collect();
         let size = crate::offscreen::physical_size((rect.width, rect.height).into(), scale);
         let mut target = Target::new(r, size, scale).unwrap();
         target.render(r, &elements).unwrap();
@@ -1439,9 +1280,8 @@ mod tests {
 
     #[test]
     fn every_picture_of_a_hung_window_shows_its_veil_and_a_live_or_dimmed_ones_none() {
-        let Some(mut r) = reprisefx::headless::renderer()
-            .map_err(|e| reprisekit::pins::skipped(&e))
-            .ok()
+        let Some(mut r) =
+            reprisefx::headless::renderer().map_err(|e| reprisekit::pins::skipped(&e)).ok()
         else {
             return;
         };
@@ -1498,15 +1338,8 @@ mod tests {
             h.roundtrip(&mut c);
             let s = &h.state;
             assert!(!s.win(w).unwrap().not_responding, "{level}: answered");
-            assert_eq!(
-                s.scene.enabled(dim),
-                level > 0,
-                "{level}: the dim shade back"
-            );
-            assert!(
-                s.thumb_marked(id),
-                "{level}: the answer redraws the picture"
-            );
+            assert_eq!(s.scene.enabled(dim), level > 0, "{level}: the dim shade back");
+            assert!(s.thumb_marked(id), "{level}: the answer redraws the picture");
         }
     }
 }

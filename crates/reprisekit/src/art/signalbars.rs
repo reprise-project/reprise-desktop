@@ -15,11 +15,7 @@ const OFF: Color = Color::rgb(0xc0, 0xc0, 0xc0);
 
 /// NetworkManager's 0..100 strength to the 0..=5 bars this draws, rounded up.
 pub fn five(strength: u8) -> u8 {
-    if strength == 0 {
-        0
-    } else {
-        (strength as u32).div_ceil(20).min(5) as u8
-    }
+    if strength == 0 { 0 } else { (strength as u32).div_ceil(20).min(5) as u8 }
 }
 
 /// A greyed indicator lights no bar: the strength shows only while its list can act on it.

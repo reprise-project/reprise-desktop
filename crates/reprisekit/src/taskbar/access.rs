@@ -59,9 +59,7 @@ pub fn access(layout: &TaskbarLayout, names: &TaskbarNames, tree: &mut Tree, par
             focus = Some(id);
         }
     };
-    let start_rect = layout
-        .disc_past_bar()
-        .map_or(layout.start, |d| layout.start.union(&d));
+    let start_rect = layout.disc_past_bar().map_or(layout.start, |d| layout.start.union(&d));
     let mut start = button(start_rect, &tr!("taskbar-access-start"));
     start.set_has_popup(HasPopup::Menu);
     start.set_expanded(names.start_open);
@@ -80,21 +78,11 @@ pub fn access(layout: &TaskbarLayout, names: &TaskbarNames, tree: &mut Tree, par
             n.set_description(attention());
         }
     };
-    let quick_cells: Vec<Rect> = layout
-        .quick
-        .iter()
-        .copied()
-        .chain(layout.quick_more)
-        .collect();
+    let quick_cells: Vec<Rect> = layout.quick.iter().copied().chain(layout.quick_more).collect();
     // The bands read in the order they are drawn.
     let tools = |tree: &mut Tree, mark: &mut dyn FnMut(TaskbarHit, NodeId)| {
         if !layout.pager.is_empty() {
-            let id = bar(
-                tree,
-                "pager",
-                &layout.pager,
-                &tr!("taskbar-access-desktops"),
-            );
+            let id = bar(tree, "pager", &layout.pager, &tr!("taskbar-access-desktops"));
             for (i, r) in layout.pager.iter().enumerate() {
                 let name = (names.pager.get(i).cloned())
                     .unwrap_or_else(|| tr!("taskbar-desktop-n", n = (i + 1) as i64));
@@ -105,12 +93,7 @@ pub fn access(layout: &TaskbarLayout, names: &TaskbarNames, tree: &mut Tree, par
             }
         }
         if !quick_cells.is_empty() {
-            let id = bar(
-                tree,
-                "quick",
-                &quick_cells,
-                &tr!("taskbar-access-quick-launch"),
-            );
+            let id = bar(tree, "quick", &quick_cells, &tr!("taskbar-access-quick-launch"));
             for (i, (r, name)) in layout.quick.iter().zip(&names.quick).enumerate() {
                 mark(TaskbarHit::Quick(i), tree.push(id, i, button(*r, name)));
             }
@@ -124,12 +107,7 @@ pub fn access(layout: &TaskbarLayout, names: &TaskbarNames, tree: &mut Tree, par
     };
     let tasks = |tree: &mut Tree, mark: &mut dyn FnMut(TaskbarHit, NodeId)| {
         if !layout.tasks.is_empty() {
-            let id = bar(
-                tree,
-                "tasks",
-                &layout.tasks,
-                &tr!("taskbar-access-running-applications"),
-            );
+            let id = bar(tree, "tasks", &layout.tasks, &tr!("taskbar-access-running-applications"));
             for (i, (r, (title, active))) in layout.tasks.iter().zip(&names.tasks).enumerate() {
                 let mut n = match names.badges.get(i).copied().flatten() {
                     Some(count) => button(*r, &unread(title, count)),
@@ -171,12 +149,7 @@ pub fn access(layout: &TaskbarLayout, names: &TaskbarNames, tree: &mut Tree, par
         mark(TaskbarHit::Chevron, tree.push(parent, "chevron", n));
     }
     if !layout.tray.is_empty() {
-        let id = bar(
-            tree,
-            "tray",
-            &layout.tray,
-            &tr!("taskbar-access-notification-area"),
-        );
+        let id = bar(tree, "tray", &layout.tray, &tr!("taskbar-access-notification-area"));
         for (i, (r, name)) in layout.tray.iter().zip(&names.tray).enumerate() {
             mark(TaskbarHit::Tray(i), tree.push(id, i, button(*r, name)));
         }
@@ -196,11 +169,7 @@ pub fn access(layout: &TaskbarLayout, names: &TaskbarNames, tree: &mut Tree, par
         mark(TaskbarHit::Clock, tree.push(parent, "clock", clock));
     }
     if let Some(r) = layout.show_desktop {
-        let id = tree.push(
-            parent,
-            "show_desktop",
-            button(r, &tr!("taskbar-access-show-desktop")),
-        );
+        let id = tree.push(parent, "show_desktop", button(r, &tr!("taskbar-access-show-desktop")));
         mark(TaskbarHit::ShowDesktop, id);
     }
     if let Some(id) = focus {

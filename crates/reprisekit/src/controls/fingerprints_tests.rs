@@ -7,18 +7,11 @@ use crate::text::TextRenderer;
 use crate::theme::Theme;
 
 fn found(fingers: &[Finger]) -> Reader {
-    Reader::Found {
-        name: "Synaptics Sensors".into(),
-        fingers: fingers.to_vec(),
-    }
+    Reader::Found { name: "Synaptics Sensors".into(), fingers: fingers.to_vec() }
 }
 
 fn yours(reader: Reader) -> Facts {
-    Facts {
-        reader,
-        yours: true,
-        busy: false,
-    }
+    Facts { reader, yours: true, busy: false }
 }
 
 #[test]
@@ -35,15 +28,8 @@ fn each_finger_round_trips_through_its_fprintd_name() {
 
 #[test]
 fn another_users_page_shows_only_a_greyed_note() {
-    for reader in [
-        Reader::Looking,
-        Reader::NoService,
-        found(&[Finger::RightIndex]),
-    ] {
-        let s = section(&Facts {
-            yours: false,
-            ..yours(reader)
-        });
+    for reader in [Reader::Looking, Reader::NoService, found(&[Finger::RightIndex])] {
+        let s = section(&Facts { yours: false, ..yours(reader) });
         assert_eq!(s.note, Some(not_yours()));
         assert!(!s.add && !s.delete && s.fingers.is_empty());
         let (items, _) = items(&s, 0, 0, W);
@@ -85,10 +71,7 @@ fn with_a_reader_add_is_lit_and_delete_all_needs_a_finger() {
 #[test]
 fn a_reader_name_past_one_line_is_cut_short() {
     let long = "x".repeat(NAME_CHARS + 5);
-    let s = section(&yours(Reader::Found {
-        name: long,
-        fingers: Vec::new(),
-    }));
+    let s = section(&yours(Reader::Found { name: long, fingers: Vec::new() }));
     let (items, _) = items(&s, 0, 0, W);
     let form = Form::new(items);
     let shown = match form.item(READER).map(|i| &i.control) {
@@ -100,10 +83,7 @@ fn a_reader_name_past_one_line_is_cut_short() {
 
 #[test]
 fn a_change_under_way_greys_every_action() {
-    let s = section(&Facts {
-        busy: true,
-        ..yours(found(&[Finger::RightIndex]))
-    });
+    let s = section(&Facts { busy: true, ..yours(found(&[Finger::RightIndex])) });
     assert!(!s.add && !s.delete);
     let (items, _) = items(&s, 0, 0, W);
     let mut form = Form::new(items);
@@ -114,10 +94,7 @@ fn a_change_under_way_greys_every_action() {
 }
 
 fn lit(form: &Form, id: &str) -> bool {
-    matches!(
-        form.item(id).map(|i| &i.control),
-        Some(Control::Button { enabled: true, .. })
-    )
+    matches!(form.item(id).map(|i| &i.control), Some(Control::Button { enabled: true, .. }))
 }
 
 #[test]
@@ -138,10 +115,7 @@ fn delete_lights_for_the_picked_row_and_names_its_finger() {
         Some(Action::Delete(Finger::RightIndex))
     );
     assert_eq!(action(&Event::Pressed(ADD), &form, &s), Some(Action::Add));
-    assert_eq!(
-        action(&Event::Pressed(CLEAR), &form, &s),
-        Some(Action::DeleteAll)
-    );
+    assert_eq!(action(&Event::Pressed(CLEAR), &form, &s), Some(Action::DeleteAll));
     assert_eq!(action(&Event::Default, &form, &s), None);
 }
 
@@ -156,10 +130,7 @@ fn states() -> Vec<(&'static str, Facts)> {
         ("no reader", yours(Reader::NoReader)),
         ("silent", yours(Reader::Silent)),
         ("none added", yours(found(&[]))),
-        (
-            "two added",
-            yours(found(&[Finger::LeftThumb, Finger::RightIndex])),
-        ),
+        ("two added", yours(found(&[Finger::LeftThumb, Finger::RightIndex]))),
         (
             "all added on a long-named reader",
             yours(Reader::Found {
@@ -167,20 +138,8 @@ fn states() -> Vec<(&'static str, Facts)> {
                 fingers: Finger::ALL.to_vec(),
             }),
         ),
-        (
-            "busy",
-            Facts {
-                busy: true,
-                ..yours(found(&[Finger::RightIndex]))
-            },
-        ),
-        (
-            "another user",
-            Facts {
-                yours: false,
-                ..yours(found(&[Finger::RightIndex]))
-            },
-        ),
+        ("busy", Facts { busy: true, ..yours(found(&[Finger::RightIndex])) }),
+        ("another user", Facts { yours: false, ..yours(found(&[Finger::RightIndex])) }),
     ]
 }
 
@@ -207,10 +166,7 @@ fn every_item_sits_inside_the_page() {
 #[test]
 fn the_page_fits_its_text_under_every_interface() {
     let over = interfaces::form_overflows(|_, _, _| {
-        states()
-            .into_iter()
-            .map(|(name, f)| (name.to_string(), form_of(&f).0))
-            .collect()
+        states().into_iter().map(|(name, f)| (name.to_string(), form_of(&f).0)).collect()
     });
     assert!(over.is_empty(), "{}", over.join("\n"));
 }
@@ -220,16 +176,10 @@ use crate::pins::fnv;
 pub(crate) fn looks() -> Vec<(String, Theme)> {
     let mut out = vec![
         ("Classic".to_string(), Theme::default()),
-        (
-            "Blue".to_string(),
-            interfaces::blue_theme(crate::blue::Variant::ALL[0]),
-        ),
+        ("Blue".to_string(), interfaces::blue_theme(crate::blue::Variant::ALL[0])),
     ];
     for mode in [crate::glass::Mode::Light, crate::glass::Mode::Dark] {
-        let g = crate::glass::Settings {
-            mode,
-            ..Default::default()
-        };
+        let g = crate::glass::Settings { mode, ..Default::default() };
         let t = interfaces::theme_with(Interface::Glass, Default::default(), false, &g);
         out.push((format!("Glass {mode:?}"), t));
     }

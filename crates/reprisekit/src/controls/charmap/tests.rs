@@ -29,10 +29,7 @@ fn the_characters_group_by_block_in_code_point_order() {
         ]
     );
     assert!(!map.chars.contains(&'\n'), "controls are left out");
-    assert!(
-        !map.chars.contains(&'\u{378}'),
-        "unassigned code points are left out"
-    );
+    assert!(!map.chars.contains(&'\u{378}'), "unassigned code points are left out");
     assert_eq!(map.shown.len(), map.chars.len(), "no block shows them all");
 }
 
@@ -44,11 +41,7 @@ fn a_block_shows_only_its_characters() {
     assert_eq!(map.shown, ['←', '→']);
     assert_eq!(map.picked(), Some('←'), "the first is picked");
     map.set_block(None);
-    assert_eq!(
-        map.picked(),
-        Some('←'),
-        "the pick stays when it is still shown"
-    );
+    assert_eq!(map.picked(), Some('←'), "the pick stays when it is still shown");
 }
 
 #[test]
@@ -63,11 +56,7 @@ fn search_finds_names_codes_and_the_character_itself() {
     map.set_query("20b9");
     assert_eq!(map.shown, ['₹']);
     map.set_query("é");
-    assert_eq!(
-        map.shown,
-        ['É', 'é'],
-        "one character finds itself in either case"
-    );
+    assert_eq!(map.shown, ['É', 'é'], "one character finds itself in either case");
     map.set_query("rupee");
     assert_eq!(map.shown, ['₹']);
     map.set_query("nothing like this");
@@ -117,11 +106,7 @@ fn a_new_font_keeps_the_block_and_pick_it_has() {
     assert_eq!(map.block, Some(1));
     assert_eq!(map.picked(), Some('→'));
     map.set_chars(['a', 'b']);
-    assert_eq!(
-        (map.block, map.picked()),
-        (None, Some('a')),
-        "a block it lacks shows all"
-    );
+    assert_eq!((map.block, map.picked()), (None, Some('a')), "a block it lacks shows all");
 }
 
 #[test]
@@ -132,18 +117,9 @@ fn a_cell_hit_is_the_shown_character_under_it() {
     let r = lay.cell_rect(&map, 3).expect("in view");
     assert_eq!(hit(&map, &lay, &cm, r.x + 2, r.y + 2), Some(Hit::Cell(3)));
     let r = lay.cell_rect(&map, COLS + 1).expect("in view");
-    assert_eq!(
-        hit(&map, &lay, &cm, r.x + 2, r.y + 2),
-        Some(Hit::Cell(COLS + 1))
-    );
-    assert!(matches!(
-        hit(&map, &lay, &cm, lay.bar.x + 2, lay.bar.y + 2),
-        Some(Hit::Bar(_))
-    ));
-    assert!(
-        lay.cell_rect(&map, lay.rows * COLS).is_none(),
-        "below the view"
-    );
+    assert_eq!(hit(&map, &lay, &cm, r.x + 2, r.y + 2), Some(Hit::Cell(COLS + 1)));
+    assert!(matches!(hit(&map, &lay, &cm, lay.bar.x + 2, lay.bar.y + 2), Some(Hit::Bar(_))));
+    assert!(lay.cell_rect(&map, lay.rows * COLS).is_none(), "below the view");
 }
 
 #[test]
@@ -174,11 +150,7 @@ fn the_form_follows_the_blocks_and_the_pick() {
         _ => unreachable!(),
     };
     assert_eq!(combo(&f, FONT), (2, 1));
-    assert_eq!(
-        combo(&f, BLOCK),
-        (map.blocks.len() + 1, 0),
-        "All blocks first"
-    );
+    assert_eq!(combo(&f, BLOCK), (map.blocks.len() + 1, 0), "All blocks first");
     map.set_block(Some(3));
     map.pick_char('€');
     follow(&mut f, &map);
@@ -195,10 +167,7 @@ fn the_form_follows_the_blocks_and_the_pick() {
 #[test]
 fn the_window_fits_its_text_under_every_interface() {
     let over = interfaces::form_overflows(|_, _, _| {
-        vec![(
-            "Character Map".into(),
-            form(&["DejaVu Sans".into()], 0, &sample()),
-        )]
+        vec![("Character Map".into(), form(&["DejaVu Sans".into()], 0, &sample()))]
     });
     assert!(over.is_empty(), "{}", over.join("\n"));
 }
@@ -208,16 +177,10 @@ use crate::pins::fnv;
 fn looks() -> Vec<(String, Theme)> {
     let mut out = vec![
         ("Classic".to_string(), Theme::default()),
-        (
-            "Blue".to_string(),
-            interfaces::blue_theme(crate::blue::Variant::ALL[0]),
-        ),
+        ("Blue".to_string(), interfaces::blue_theme(crate::blue::Variant::ALL[0])),
     ];
     for mode in [crate::glass::Mode::Light, crate::glass::Mode::Dark] {
-        let g = crate::glass::Settings {
-            mode,
-            ..Default::default()
-        };
+        let g = crate::glass::Settings { mode, ..Default::default() };
         let t = interfaces::theme_with(Interface::Glass, Default::default(), false, &g);
         out.push((format!("Glass {mode:?}"), t));
     }
@@ -230,16 +193,7 @@ fn drawn(theme: &Theme, f: &Form, map: &CharMap, focused: bool, s: i32) -> Canva
     let p = theme.paint();
     let mut c = Canvas::new((CLIENT.0 * s) as u32, (CLIENT.1 * s) as u32);
     c.fill_rect(c.bounds(), p.cs.button_face);
-    draw_window(
-        &mut c,
-        &text,
-        &text,
-        &p,
-        f,
-        map,
-        focused,
-        theme.fonts.size_px,
-    );
+    draw_window(&mut c, &text, &text, &p, f, map, focused, theme.fonts.size_px);
     c
 }
 
@@ -257,15 +211,11 @@ fn character_map_pins_at_scale_1_and_2() {
     let f_search = form(&fonts, 0, &search);
     let mut got = Vec::new();
     for (name, theme) in looks() {
-        for (state, f, map, focused) in [
-            ("all, grid focused", &f_all, &all, true),
-            ("searched", &f_search, &search, false),
-        ] {
+        for (state, f, map, focused) in
+            [("all, grid focused", &f_all, &all, true), ("searched", &f_search, &search, false)]
+        {
             for s in [1, 2] {
-                got.push((
-                    format!("{name} {state} {s}"),
-                    fnv(&drawn(&theme, f, map, focused, s)),
-                ));
+                got.push((format!("{name} {state} {s}"), fnv(&drawn(&theme, f, map, focused, s))));
             }
         }
     }
@@ -297,11 +247,7 @@ fn a_search_tells_what_the_font_lacks() {
     let arrows = others("arrow right", &ascii);
     assert!(arrows.contains(&'\u{2192}'));
     assert!(arrows.iter().all(|c| !ascii.contains(c)));
-    assert!(
-        others("latin small letter a", &['a'])
-            .iter()
-            .all(|&c| c != 'a')
-    );
+    assert!(others("latin small letter a", &['a']).iter().all(|&c| c != 'a'));
     assert_eq!(others("€", &ascii), ['€']);
     assert!(others("no such character", &ascii).is_empty());
 
@@ -314,10 +260,7 @@ fn a_search_tells_what_the_font_lacks() {
     };
     assert_eq!(label(&f, NAME), "No character here matches the search.");
     say_others(&mut f, &map, Some(&("Symbols".into(), 3)));
-    assert_eq!(
-        label(&f, OTHERS),
-        "Symbols has 3 more characters that match."
-    );
+    assert_eq!(label(&f, OTHERS), "Symbols has 3 more characters that match.");
     say_others(&mut f, &map, None);
     assert_eq!(label(&f, OTHERS), "No other installed font has one.");
     map.set_query("");

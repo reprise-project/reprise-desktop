@@ -162,10 +162,7 @@ struct DrivesApp {
     space: Option<Receiver<space::Round>>,
     /// Low disk space balloons by tag, kept for the history's buttons.
     space_asks: HashMap<u32, space::Reading>,
-    bolt: Option<(
-        Receiver<thunderbolt::Msg>,
-        repriseapp::Poster<thunderbolt::Msg>,
-    )>,
+    bolt: Option<(Receiver<thunderbolt::Msg>, repriseapp::Poster<thunderbolt::Msg>)>,
     /// What boltd knows now, which a pressed button checks its device against.
     bolt_devices: Vec<reprisebus::bolt::Device>,
     bolt_asked: thunderbolt::Asked,
@@ -177,11 +174,8 @@ struct DrivesApp {
 
 impl DrivesApp {
     fn snap(&self) -> &Snapshot {
-        static EMPTY: Snapshot = Snapshot {
-            disks: Vec::new(),
-            volumes: Vec::new(),
-            filesystems: Vec::new(),
-        };
+        static EMPTY: Snapshot =
+            Snapshot { disks: Vec::new(), volumes: Vec::new(), filesystems: Vec::new() };
         self.snapshot.as_ref().unwrap_or(&EMPTY)
     }
 
@@ -226,9 +220,8 @@ impl DrivesApp {
         self.unlock_queue.retain(|v| !gone(v));
         self.open_after.retain(|v| still(v).is_some());
         let pulled = |t: &Target| matches!(t, Target::Disk(d) if snap.disk(d).is_none());
-        let done: Vec<u32> = (self.unsure.extract_if(|t, _| pulled(t)))
-            .map(|(_, tag)| tag)
-            .collect();
+        let done: Vec<u32> =
+            (self.unsure.extract_if(|t, _| pulled(t))).map(|(_, tag)| tag).collect();
         let tray = self.tray.as_ref();
         end_offers(tray, &mut self.asks, |(a, v)| !model::stands(snap, a, v));
         end_offers(tray, &mut self.balloons, |(at, seen)| {
@@ -327,9 +320,7 @@ impl DrivesApp {
     }
 
     fn space_read(&mut self, round: space::Round) {
-        end_offers(self.tray.as_ref(), &mut self.space_asks, |r| {
-            round.over.contains(&r.dev)
-        });
+        end_offers(self.tray.as_ref(), &mut self.space_asks, |r| round.over.contains(&r.dev));
         for r in round.warn {
             let (summary, body) = space::balloon(&r);
             log::info!("{body}");
@@ -410,11 +401,7 @@ impl DrivesApp {
         let Some(change) = thunderbolt::change_for(i) else {
             return false;
         };
-        let Some(d) = self
-            .bolt_devices
-            .iter()
-            .find(|d| d.uid == asked.uid && d.waiting())
-        else {
+        let Some(d) = self.bolt_devices.iter().find(|d| d.uid == asked.uid && d.waiting()) else {
             log::info!("Thunderbolt device {} no longer waits", asked.uid);
             return false;
         };
@@ -442,11 +429,7 @@ impl DrivesApp {
     }
 
     fn unlock_win(&self) -> WinId {
-        if self.unlock_turn {
-            UNLOCK_NEXT
-        } else {
-            UNLOCK
-        }
+        if self.unlock_turn { UNLOCK_NEXT } else { UNLOCK }
     }
 
     fn close_unlock(&mut self) {
@@ -476,10 +459,10 @@ impl DrivesApp {
     }
 
     fn mounted(&mut self, volume: &str, result: Result<PathBuf, reprisefs::udisks::Error>) {
-        let name = self.snap().volume(volume).map_or_else(
-            || tr!("removable-disk"),
-            |v| model::volume_name(self.snap(), v),
-        );
+        let name = self
+            .snap()
+            .volume(volume)
+            .map_or_else(|| tr!("removable-disk"), |v| model::volume_name(self.snap(), v));
         match result {
             Ok(at) if self.open_after.remove(volume) => self.open_path(&at),
             Ok(at) => {
@@ -566,12 +549,7 @@ impl DrivesApp {
     /// A balloon that stays up until the user or [`DrivesApp::withdraw`] takes it down.
     fn notify_urgent(&self, (summary, body): (String, String), tag: u32) {
         if let Some(t) = &self.tray {
-            t.notify_urgent(
-                &summary,
-                &body,
-                tag,
-                reprisekit::trayart::TrayArt::Eject.id(),
-            );
+            t.notify_urgent(&summary, &body, tag, reprisekit::trayart::TrayArt::Eject.id());
         }
     }
 
@@ -663,12 +641,8 @@ impl DrivesApp {
         if self.removing.contains_key(&target) {
             return;
         }
-        let r = Removing {
-            disk: s.name.clone(),
-            named: s.name.clone(),
-            forced: true,
-            notice: None,
-        };
+        let r =
+            Removing { disk: s.name.clone(), named: s.name.clone(), forced: true, notice: None };
         self.begin_removal(target, r, |c| c.unmount(at, true));
     }
 
@@ -781,9 +755,8 @@ impl DrivesApp {
             Ok(at) => self.open_path(&at),
             Err(e) => {
                 log::warn!("mounting {uri}: {e:?}");
-                let name = (self.devices.iter())
-                    .find(|d| d.uri == uri)
-                    .map_or(uri, |d| d.name.as_str());
+                let name =
+                    (self.devices.iter()).find(|d| d.uri == uri).map_or(uri, |d| d.name.as_str());
                 self.notify(model::open_problem_balloon(name, &e));
             }
         }
@@ -804,11 +777,7 @@ impl DrivesApp {
         let token = self.tray.as_ref().and_then(|t| t.take_activation_token());
         let mut cmd = std::process::Command::new(program.as_ref());
         cmd.args(args);
-        reprisebus::instance::Handoff {
-            token,
-            by_key: false,
-        }
-        .apply(&mut cmd);
+        reprisebus::instance::Handoff { token, by_key: false }.apply(&mut cmd);
         match cmd.spawn() {
             Ok(mut child) => {
                 std::thread::spawn(move || child.wait());
@@ -903,8 +872,7 @@ impl DrivesApp {
             px: ctx.theme.fonts.size_px,
             within: Rect::new(0, 0, ctx.size.0, ctx.size.1),
         };
-        f.menu
-            .get_or_insert_with(|| open_menu(&f.tree, ctx.anchor(), f.edge, &cx))
+        f.menu.get_or_insert_with(|| open_menu(&f.tree, ctx.anchor(), f.edge, &cx))
     }
 
     fn flyout_event(&mut self, ev: Event, ctx: &Ctx) -> Reply {
@@ -933,12 +901,9 @@ impl DrivesApp {
                     MenuAction::None
                 }
             }
-            Event::Pointer(PointerInput::Press {
-                x,
-                y,
-                button: BTN_LEFT,
-                ..
-            }) => menu.click(&f.tree, x, y, &cx),
+            Event::Pointer(PointerInput::Press { x, y, button: BTN_LEFT, .. }) => {
+                menu.click(&f.tree, x, y, &cx)
+            }
             Event::Pointer(PointerInput::Press { x, y, .. }) if !menu.contains(x, y) => {
                 MenuAction::Close
             }
@@ -1106,10 +1071,7 @@ impl repriseapp::Extended for DrivesApp {
             return None;
         }
         let u = self.unlock.as_mut()?;
-        let form = repriseapp::DropForm {
-            form: &mut u.form,
-            px: None,
-        };
+        let form = repriseapp::DropForm { form: &mut u.form, px: None };
         Some(repriseapp::ReaderForm::Form(form))
     }
 
@@ -1159,10 +1121,7 @@ mod tests {
 
     fn recorded() -> (DrivesApp, reprisetray::Sent) {
         let (tray, sent) = reprisetray::TrayHandle::recording();
-        let app = DrivesApp {
-            tray: Some(tray),
-            ..DrivesApp::default()
-        };
+        let app = DrivesApp { tray: Some(tray), ..DrivesApp::default() };
         (app, sent)
     }
 
@@ -1174,11 +1133,7 @@ mod tests {
                 removable: true,
                 ..Default::default()
             }],
-            volumes: vec![Volume {
-                path: "sdb1".into(),
-                disk: Some("stick".into()),
-                ..v
-            }],
+            volumes: vec![Volume { path: "sdb1".into(), disk: Some("stick".into()), ..v }],
             filesystems: Vec::new(),
         }
     }
@@ -1221,36 +1176,20 @@ mod tests {
         for (what, asked, a, next) in [
             ("pulled", plain("A", None), mount(), Snapshot::default()),
             ("another", plain("A", None), mount(), plain("B", None)),
-            (
-                "mounted",
-                plain("A", None),
-                mount(),
-                plain("A", Some("/m/A")),
-            ),
+            ("mounted", plain("A", None), mount(), plain("A", Some("/m/A"))),
             ("another", locked("A", None), unlock(), locked("B", None)),
-            (
-                "unlocked",
-                locked("A", None),
-                unlock(),
-                locked("A", Some("dm-0")),
-            ),
+            ("unlocked", locked("A", None), unlock(), locked("A", Some("dm-0"))),
         ] {
             let (mut app, sent) = recorded();
             app.snapshot_in(asked.clone());
             app.ask(a.clone());
             app.snapshot_in(asked);
             let up = sent.stream();
-            assert!(
-                !up.iter().any(|s| matches!(s, Seen::Withdrawn(_))),
-                "{what}"
-            );
+            assert!(!up.iter().any(|s| matches!(s, Seen::Withdrawn(_))), "{what}");
             app.snapshot_in(next);
             assert!(sent.stream().contains(&Seen::Withdrawn(0)), "{what}");
             app.ask_answered(0, 0);
-            assert!(
-                app.open_after.is_empty() && app.unlock_queue.is_empty(),
-                "{what}"
-            );
+            assert!(app.open_after.is_empty() && app.unlock_queue.is_empty(), "{what}");
 
             app.ask(a);
             let asks_again = what == "another";
@@ -1338,30 +1277,16 @@ mod tests {
     fn a_low_space_balloon_goes_once_its_disk_has_room_again() {
         use reprisetray::Seen;
         let (mut app, sent) = recorded();
-        let disk = |dev| space::Reading {
-            dev,
-            mount: "/".into(),
-            free: 0,
-            total: 100 << 30,
-            bin: false,
-        };
-        app.space_read(space::Round {
-            warn: vec![disk(1), disk(2)],
-            over: Vec::new(),
-        });
+        let disk =
+            |dev| space::Reading { dev, mount: "/".into(), free: 0, total: 100 << 30, bin: false };
+        app.space_read(space::Round { warn: vec![disk(1), disk(2)], over: Vec::new() });
         assert_eq!(app.space_asks.len(), 2);
         let stays = |s: &Seen| matches!(s, Seen::Resident(_));
         let shown = sent.stream();
         assert_eq!(shown.len(), 2);
         assert!(shown.iter().all(stays), "a click leaves it to the withdraw");
-        let first = *(app.space_asks.iter())
-            .find(|(_, r)| r.dev == 1)
-            .map(|(tag, _)| tag)
-            .unwrap();
-        app.space_read(space::Round {
-            warn: Vec::new(),
-            over: vec![1],
-        });
+        let first = *(app.space_asks.iter()).find(|(_, r)| r.dev == 1).map(|(tag, _)| tag).unwrap();
+        app.space_read(space::Round { warn: Vec::new(), over: vec![1] });
         assert_eq!(sent.stream(), [Seen::Withdrawn(first)]);
         let left: Vec<u64> = app.space_asks.values().map(|r| r.dev).collect();
         assert_eq!(left, [2]);
@@ -1423,25 +1348,15 @@ mod tests {
         let notice = "Writing to Kingston DataTraveler".to_string();
         assert_eq!(balloons(&sent), [Seen::Resident(notice.clone())]);
         app.removed(&stick, Ok(()));
-        assert_eq!(
-            row(&app),
-            ("No drive or device to remove".into(), false, false)
-        );
+        assert_eq!(row(&app), ("No drive or device to remove".into(), false, false));
         let safe = Seen::Balloon("Safe To Remove Hardware".into());
         assert_eq!(balloons(&sent), [Seen::Withdrawn(0), safe]);
 
         app.snapshot_in(snap(true));
-        let error = |kind| Error {
-            kind,
-            message: String::new(),
-            came_off: Vec::new(),
-            stuck: None,
-        };
+        let error =
+            |kind| Error { kind, message: String::new(), came_off: Vec::new(), stuck: None };
         let failed = Seen::Balloon("Problem Ejecting Kingston DataTraveler".into());
-        for (kind, told) in [
-            (ErrorKind::Busy, vec![failed]),
-            (ErrorKind::Cancelled, Vec::new()),
-        ] {
+        for (kind, told) in [(ErrorKind::Busy, vec![failed]), (ErrorKind::Cancelled, Vec::new())] {
             app.remove(&entry);
             app.slow(&stick);
             let tag = app.removing[&stick].notice.expect("a notice");
@@ -1464,11 +1379,7 @@ mod tests {
         let tag = app.unsure[&stick];
         app.snapshot_in(snap(false));
         let again = "Safely remove Kingston DataTraveler";
-        assert_eq!(
-            row(&app),
-            (again.into(), true, true),
-            "unmounted, but not known to be done"
-        );
+        assert_eq!(row(&app), (again.into(), true, true), "unmounted, but not known to be done");
         let entry = app.entries[0].clone();
         app.remove(&entry);
         assert_eq!(row(&app), going);
@@ -1479,11 +1390,7 @@ mod tests {
         balloons(&sent);
         let tag = app.unsure[&stick];
         app.snapshot_in(Snapshot::default());
-        assert_eq!(
-            balloons(&sent),
-            [Seen::Withdrawn(tag)],
-            "the drive was pulled"
-        );
+        assert_eq!(balloons(&sent), [Seen::Withdrawn(tag)], "the drive was pulled");
         assert!(app.entries.is_empty());
     }
 
@@ -1493,12 +1400,8 @@ mod tests {
         let mut app = DrivesApp::default();
         let at = PathBuf::from("/run/user/1000/gvfs/mtp:host=Pixel");
         let mut fail = |forced: bool, problem: Problem| {
-            let r = Removing {
-                disk: "Pixel 9".into(),
-                named: "Pixel 9".into(),
-                forced,
-                notice: None,
-            };
+            let r =
+                Removing { disk: "Pixel 9".into(), named: "Pixel 9".into(), forced, notice: None };
             app.removing.insert(Target::Mount(at.clone()), r);
             app.unmounted(at.clone(), Err(problem));
             app.force_asks.len()
@@ -1549,10 +1452,7 @@ mod tests {
         app.shares_changed(Vec::new());
         assert!(sent.stream().contains(&reprisetray::Seen::Withdrawn(3)));
         app.shares_changed(vec![share]);
-        assert!(
-            app.force_asks.is_empty(),
-            "the mount came back; the old button forces nothing"
-        );
+        assert!(app.force_asks.is_empty(), "the mount came back; the old button forces nothing");
         app.remove_anyway(3);
         assert!(app.removing.is_empty());
     }
@@ -1562,20 +1462,11 @@ mod tests {
         use reprisebus::bolt::{Device, Found, Status};
         let dock = dock();
         let (mut app, sent) = recorded();
-        let found = |devices: Vec<Device>| {
-            Some(Found {
-                domains: 1,
-                devices,
-            })
-        };
+        let found = |devices: Vec<Device>| Some(Found { domains: 1, devices });
         app.bolt_found(found(vec![dock.clone()]));
         app.bolt_found(None);
         app.bolt_found(found(vec![dock.clone()]));
-        assert_eq!(
-            app.bolt_asks.len(),
-            1,
-            "a boltd restart asks no second time"
-        );
+        assert_eq!(app.bolt_asks.len(), 1, "a boltd restart asks no second time");
         app.bolt_asks.insert(7, dock.clone());
         let first = *app.bolt_asks.keys().find(|&&t| t != 7).unwrap();
         assert!(app.bolt_answered(first, thunderbolt::AUTHORIZE_ONCE));
@@ -1586,18 +1477,12 @@ mod tests {
         app.bolt_done("dock", "Acme Dock", Err(None));
         app.bolt_asks.insert(8, dock.clone());
         assert!(app.bolt_answered(8, thunderbolt::ALWAYS));
-        let authorized = Device {
-            status: Status::Authorized,
-            ..dock
-        };
+        let authorized = Device { status: Status::Authorized, ..dock };
         app.bolt_asks.insert(9, authorized.clone());
         sent.stream();
         app.bolt_found(found(vec![authorized]));
         assert_eq!(sent.stream(), [reprisetray::Seen::Withdrawn(9)]);
-        assert!(
-            app.bolt_asks.is_empty(),
-            "a device that stopped waiting drops its balloons"
-        );
+        assert!(app.bolt_asks.is_empty(), "a device that stopped waiting drops its balloons");
     }
 
     #[test]
@@ -1615,14 +1500,8 @@ mod tests {
     fn a_thunderbolt_balloon_asks_to_stay_up_for_30_seconds() {
         use reprisebus::bolt::Found;
         let (tray, sent) = reprisetray::TrayHandle::recording();
-        let mut app = DrivesApp {
-            tray: Some(tray),
-            ..DrivesApp::default()
-        };
-        app.bolt_found(Some(Found {
-            domains: 1,
-            devices: vec![dock()],
-        }));
+        let mut app = DrivesApp { tray: Some(tray), ..DrivesApp::default() };
+        app.bolt_found(Some(Found { domains: 1, devices: vec![dock()] }));
         let expires: Vec<_> = sent.balloons().into_iter().map(|(_, e)| e).collect();
         assert_eq!(expires, [Some(std::time::Duration::from_secs(30))]);
     }
@@ -1631,16 +1510,12 @@ mod tests {
     fn the_unlock_box_resizes_when_the_text_size_changes() {
         let mut app = DrivesApp::default();
         let mut ctx = test_ctx(100);
-        app.unlock_queue
-            .push_back("/org/freedesktop/UDisks2/block_devices/sdc".into());
+        app.unlock_queue.push_back("/org/freedesktop/UDisks2/block_devices/sdc".into());
         app.open_unlock(&mut ctx);
         assert_eq!(app.children()[0].size, unlock::CLIENT);
         let mut ctx = test_ctx(200);
         let _ = app.event(UNLOCK, Event::Resized, &mut ctx);
-        assert_eq!(
-            app.children()[0].size,
-            (2 * unlock::CLIENT.0, 2 * unlock::CLIENT.1)
-        );
+        assert_eq!(app.children()[0].size, (2 * unlock::CLIENT.0, 2 * unlock::CLIENT.1));
         let fresh = unlock::Unlock::open("sdc".into(), "Removable Disk", &mut ctx);
         let u = app.unlock.as_ref().expect("the box stays up");
         assert_eq!(
@@ -1655,10 +1530,7 @@ mod tests {
         Event::Key(repriseapp::KeyInput {
             sym,
             utf8: None,
-            mods: repriseapp::Mods {
-                ctrl: true,
-                ..Default::default()
-            },
+            mods: repriseapp::Mods { ctrl: true, ..Default::default() },
             edit: reprisekit::textedit::key_for(sym, true, false, None),
         })
     }
@@ -1738,10 +1610,7 @@ mod tests {
         let _ = app.event(win, ctrl_v(), &mut ctx);
         let _ = app.event(win, Event::Pasted("secret".into()), &mut ctx);
         let _ = app.event(win, enter(), &mut ctx);
-        assert_eq!(
-            app.unlocked(sdc, Ok(clear.into())),
-            Some(Unlocked::Mount(clear.into()))
-        );
+        assert_eq!(app.unlocked(sdc, Ok(clear.into())), Some(Unlocked::Mount(clear.into())));
         assert!(app.open_after.contains(clear));
     }
 
@@ -1760,10 +1629,7 @@ mod tests {
         assert_eq!(next.len(), 1);
         assert_ne!(next[0].id, first);
         let _ = app.event(first, Event::CloseRequest, &mut ctx);
-        assert!(
-            app.unlock.is_some(),
-            "a late event on the first window misses the second box"
-        );
+        assert!(app.unlock.is_some(), "a late event on the first window misses the second box");
     }
 
     #[test]
@@ -1772,10 +1638,7 @@ mod tests {
         let sdd = "/org/freedesktop/UDisks2/block_devices/sdd";
         let clear = "/org/freedesktop/UDisks2/block_devices/dm_2d0";
         let (tx, rx) = std::sync::mpsc::channel();
-        let mut app = DrivesApp {
-            bus: Some(rx),
-            ..Default::default()
-        };
+        let mut app = DrivesApp { bus: Some(rx), ..Default::default() };
         let mut ctx = test_ctx(100);
         app.unlock_queue.extend([sdc.to_string(), sdd.to_string()]);
         app.open_unlock(&mut ctx);
@@ -1784,11 +1647,7 @@ mod tests {
         let _ = app.event(win, Event::CloseRequest, &mut ctx);
         assert!(app.unlock.is_none(), "the cancelled unlock still runs");
         app.mounting = 1;
-        tx.send(watch::Msg::Unlocked {
-            volume: sdc.into(),
-            result: Ok(clear.into()),
-        })
-        .unwrap();
+        tx.send(watch::Msg::Unlocked { volume: sdc.into(), result: Ok(clear.into()) }).unwrap();
         app.wake(&mut ctx);
         assert!(app.unlock.is_none(), "a mount still runs");
         tx.send(watch::Msg::Mounted {
@@ -1831,10 +1690,7 @@ mod tests {
         let MenuItem::Entry { label, enabled, .. } = &f.tree.items()[0] else {
             panic!("an entry row");
         };
-        assert_eq!(
-            (label.as_str(), *enabled),
-            ("No drive or device to remove", false)
-        );
+        assert_eq!((label.as_str(), *enabled), ("No drive or device to remove", false));
     }
 
     #[test]
@@ -1862,9 +1718,8 @@ mod tests {
             px: theme.fonts.size_px,
             within: Rect::new(0, 0, 1920, 1080),
         };
-        let tree = MenuTree::flat(vec![MenuItem::entry(
-            "Safely remove Kingston DataTraveler - KINGSTON",
-        )]);
+        let tree =
+            MenuTree::flat(vec![MenuItem::entry("Safely remove Kingston DataTraveler - KINGSTON")]);
         let r = open_menu(&tree, (1849, 30), Edge::Top, &cx).rect();
         assert_eq!((r.right(), r.y), (1849, 30));
     }
@@ -1890,10 +1745,7 @@ mod tests {
     fn a_tray_click_by_key_marks_the_flyout_by_key() {
         let by_key = |by_key: bool| {
             let mut ctx = test_ctx(100);
-            let handoff = reprisebus::instance::Handoff {
-                token: None,
-                by_key,
-            };
+            let handoff = reprisebus::instance::Handoff { token: None, by_key };
             let (tx, rx) = std::sync::mpsc::channel();
             let mut app = DrivesApp {
                 tray: Some(reprisetray::TrayHandle::holding(handoff)),

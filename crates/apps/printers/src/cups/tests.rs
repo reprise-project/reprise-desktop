@@ -4,13 +4,7 @@ use repriseapp::print::cups::user_default;
 fn group(attrs: Vec<(&str, Vec<Value>)>) -> ipp::Group {
     ipp::Group {
         tag: PRINTER,
-        attrs: attrs
-            .into_iter()
-            .map(|(n, v)| ipp::Attr {
-                name: n.into(),
-                values: v,
-            })
-            .collect(),
+        attrs: attrs.into_iter().map(|(n, v)| ipp::Attr { name: n.into(), values: v }).collect(),
     }
 }
 
@@ -34,20 +28,15 @@ fn a_printer_reads_its_state_and_reasons() {
         ("printer-state", vec![Value::Enum(5)]),
         (
             "printer-state-reasons",
-            vec![
-                Value::keyword("paused"),
-                Value::keyword("media-empty-error"),
-            ],
+            vec![Value::keyword("paused"), Value::keyword("media-empty-error")],
         ),
     ]);
     let p = Printer::from_group(&g);
     assert!(!p.paused(), "an error is not a pause");
     assert_eq!(p.status_word(), "Error: Media empty");
 
-    let idle = Printer::from_group(&group(vec![(
-        "printer-state-reasons",
-        vec![Value::keyword("none")],
-    )]));
+    let idle =
+        Printer::from_group(&group(vec![("printer-state-reasons", vec![Value::keyword("none")])]));
     assert!(idle.reasons.is_empty());
     assert_eq!(idle.status_word(), "Ready");
 }
@@ -62,30 +51,21 @@ fn a_printing_printer_shows_its_state_message_after_the_word() {
             ("printer-state-message", vec![Value::text(message)]),
         ]))
     };
-    assert_eq!(
-        printing(UNREACHABLE).status_word(),
-        format!("Printing: {UNREACHABLE}")
-    );
+    assert_eq!(printing(UNREACHABLE).status_word(), format!("Printing: {UNREACHABLE}"));
     assert_eq!(printing("").status_word(), "Printing");
     assert_eq!(
         printing("Waiting\n for   the\tprinter.").status_word(),
         "Printing: Waiting for the printer.",
         "the message on one line"
     );
-    assert!(
-        printing(UNREACHABLE).problem().is_none(),
-        "a message is no error reason"
-    );
+    assert!(printing(UNREACHABLE).problem().is_none(), "a message is no error reason");
 }
 
 #[test]
 fn a_job_names_its_printer_from_its_uri() {
     let g = group(vec![
         ("job-id", vec![Value::Int(7)]),
-        (
-            "job-printer-uri",
-            vec![Value::uri("ipp://localhost/printers/Front%20Desk")],
-        ),
+        ("job-printer-uri", vec![Value::uri("ipp://localhost/printers/Front%20Desk")]),
         ("job-state", vec![Value::Enum(4)]),
         ("job-name", vec![Value::name("report.pdf")]),
     ]);
@@ -94,10 +74,7 @@ fn a_job_names_its_printer_from_its_uri() {
     assert_eq!(j.printer, "Front Desk");
     assert_eq!(j.state, JobState::Held);
     assert_eq!(j.status_word(), "Paused");
-    assert_eq!(
-        printer_uri("Front Desk"),
-        "ipp://localhost/printers/Front%20Desk"
-    );
+    assert_eq!(printer_uri("Front Desk"), "ipp://localhost/printers/Front%20Desk");
 }
 
 #[test]
@@ -106,10 +83,7 @@ fn the_users_default_reads_and_writes_in_lpoptions() {
     let text = "Dest Other sides=one-sided\nDefault Laser/draft media=a4\n";
     assert_eq!(user_default(text), Some("Laser".into()));
     let new = with_user_default(text, "Inkjet");
-    assert_eq!(
-        new,
-        "Default Inkjet\nDest Other sides=one-sided\nDest Laser/draft media=a4\n"
-    );
+    assert_eq!(new, "Default Inkjet\nDest Other sides=one-sided\nDest Laser/draft media=a4\n");
     assert_eq!(user_default(&new), Some("Inkjet".into()));
     assert_eq!(own_default_in(&new, text), Some("Inkjet".into()));
     assert_eq!(
@@ -147,15 +121,9 @@ fn a_rename_carries_the_default_the_system_lpoptions_names() {
 #[test]
 fn devices_are_driverless_over_ipp() {
     assert!(driverless_uri("ipp://10.0.0.5/ipp/print"));
-    assert!(driverless_uri(
-        "dnssd://Office%20Jet._ipp._tcp.local/?uuid=1"
-    ));
-    assert!(!driverless_uri(
-        "dnssd://Office%20Jet._pdl-datastream._tcp.local/"
-    ));
-    assert!(!driverless_uri(
-        "dnssd://Lab._ipp._tcp.x._pdl-datastream._tcp.local/"
-    ));
+    assert!(driverless_uri("dnssd://Office%20Jet._ipp._tcp.local/?uuid=1"));
+    assert!(!driverless_uri("dnssd://Office%20Jet._pdl-datastream._tcp.local/"));
+    assert!(!driverless_uri("dnssd://Lab._ipp._tcp.x._pdl-datastream._tcp.local/"));
     assert!(!driverless_uri("usb://HP/LaserJet?serial=1"));
     let d = Device {
         uri: "usb://HP/LaserJet".into(),
@@ -174,10 +142,7 @@ fn devices_are_driverless_over_ipp() {
     };
     assert_eq!(found.label(), "Lab (network, no driver needed)");
     assert_eq!(found.maker(), "Example");
-    let pdf = Device {
-        make_model: "Virtual PDF Printer".into(),
-        ..Default::default()
-    };
+    let pdf = Device { make_model: "Virtual PDF Printer".into(), ..Default::default() };
     assert_eq!(pdf.maker(), "Virtual");
 }
 
@@ -186,16 +151,10 @@ fn options_read_supported_and_default() {
     let g = group(vec![
         (
             "media-supported",
-            vec![
-                Value::keyword("iso_a4_210x297mm"),
-                Value::keyword("na_letter_8.5x11in"),
-            ],
+            vec![Value::keyword("iso_a4_210x297mm"), Value::keyword("na_letter_8.5x11in")],
         ),
         ("media-default", vec![Value::keyword("iso_a4_210x297mm")]),
-        (
-            "print-quality-supported",
-            vec![Value::Enum(3), Value::Enum(4)],
-        ),
+        ("print-quality-supported", vec![Value::Enum(3), Value::Enum(4)]),
         ("print-quality-default", vec![Value::Enum(4)]),
     ]);
     let o = options_of(&g);
@@ -214,10 +173,7 @@ fn messages_read_as_sentences() {
 
 #[test]
 fn a_printer_address_loses_its_user_and_password_in_logs_and_messages() {
-    assert_eq!(
-        without_userinfo("smb://alice:hunter2@srv/queue"),
-        "smb://srv/queue"
-    );
+    assert_eq!(without_userinfo("smb://alice:hunter2@srv/queue"), "smb://srv/queue");
     assert_eq!(
         without_userinfo("Bad device-uri \"ipp://bob@[::1]:631/ipp\" and ipp://h/p@x"),
         "Bad device-uri \"ipp://[::1]:631/ipp\" and ipp://h/p@x"
@@ -232,10 +188,8 @@ fn a_printer_address_loses_its_user_and_password_in_logs_and_messages() {
             .text()
             .contains("hunter2")
     );
-    let change = Change {
-        device_uri: Some("smb://alice:hunter2@srv/q".into()),
-        ..Change::default()
-    };
+    let change =
+        Change { device_uri: Some("smb://alice:hunter2@srv/q".into()), ..Change::default() };
     let new = NewPrinter {
         name: "Laser".into(),
         device_uri: "ipp://alice:hunter2@srv/ipp".into(),
@@ -244,10 +198,7 @@ fn a_printer_address_loses_its_user_and_password_in_logs_and_messages() {
         location: String::new(),
     };
     for logged in [format!("{change:?}"), format!("{new:?}")] {
-        assert!(
-            !logged.contains("hunter2") && !logged.contains("alice"),
-            "{logged}"
-        );
+        assert!(!logged.contains("hunter2") && !logged.contains("alice"), "{logged}");
         assert!(logged.contains("://srv/"), "{logged}");
     }
 }
@@ -278,10 +229,7 @@ fn admin_operations_go_to_the_helper_only_when_cupsd_says_no() {
     assert!(h.calls().is_empty());
 
     let h = Arc::new(pkhelper::fake::Fake::default());
-    assert_eq!(
-        client(&h).admin(Err(Error::Denied), delete),
-        Err(Error::NeedsHelper)
-    );
+    assert_eq!(client(&h).admin(Err(Error::Denied), delete), Err(Error::NeedsHelper));
     assert!(h.calls().is_empty());
     let text = Error::NeedsHelper.text();
     assert!(text.contains("administrator"), "{text}");
@@ -291,15 +239,8 @@ fn admin_operations_go_to_the_helper_only_when_cupsd_says_no() {
         answer: Some(Error::NotAuthorized),
         ..pkhelper::fake::Fake::installed()
     });
-    assert_eq!(
-        client(&h).admin(Err(Error::Denied), delete),
-        Err(Error::NotAuthorized)
-    );
-    assert!(
-        Error::NotAuthorized
-            .text()
-            .contains("administrator's password")
-    );
+    assert_eq!(client(&h).admin(Err(Error::Denied), delete), Err(Error::NotAuthorized));
+    assert!(Error::NotAuthorized.text().contains("administrator's password"));
 }
 
 #[test]
@@ -310,17 +251,12 @@ fn the_rights_check_lists_no_devices_on_admin_and_needs_the_helper_only_without_
     let h = Arc::new(pkhelper::fake::Fake::installed());
     c.helper = h.clone();
     assert_eq!(may_change(&c), Ok(()), "the helper may change printers");
-    assert!(
-        h.calls().is_empty(),
-        "the check runs nothing through the helper"
-    );
+    assert!(h.calls().is_empty(), "the check runs nothing through the helper");
     let get_devices = format!("0x{CUPS_GET_DEVICES:04x}");
     assert_eq!(cupsd.requests(), [get_devices.clone(), get_devices]);
     assert_eq!(cupsd.resources(), ["/admin/", "/admin/"]);
     let schemes = cupsd.sent(CUPS_GET_DEVICES);
-    let schemes = schemes
-        .first(OPERATION)
-        .and_then(|g| g.str("include-schemes"));
+    let schemes = schemes.first(OPERATION).and_then(|g| g.str("include-schemes"));
     assert_eq!(schemes, Some("none"), "no backend searched");
 }
 
@@ -330,33 +266,13 @@ fn changes_prompt_only_when_cupsd_refuses_the_account_and_a_helper_or_pkexec_is_
     let mut c = refusing.client();
     assert_eq!(refuses_admin(&c), Some(true));
     let asked = refusing.requests().len();
-    assert_eq!(
-        prompts(&c, true),
-        Prompts::default(),
-        "without a helper nothing prompts"
-    );
+    assert_eq!(prompts(&c, true), Prompts::default(), "without a helper nothing prompts");
     c.pkexec = true;
-    let pkexec = Prompts {
-        any: true,
-        set_default: false,
-        cancel_all: true,
-    };
-    assert_eq!(
-        prompts(&c, true),
-        pkexec,
-        "the account sets its own default"
-    );
+    let pkexec = Prompts { any: true, set_default: false, cancel_all: true };
+    assert_eq!(prompts(&c, true), pkexec, "the account sets its own default");
     c.helper = Arc::new(pkhelper::fake::Fake::installed());
-    let helper = Prompts {
-        any: true,
-        set_default: true,
-        cancel_all: false,
-    };
-    assert_eq!(
-        prompts(&c, true),
-        helper,
-        "cancelling asks only for other people's"
-    );
+    let helper = Prompts { any: true, set_default: true, cancel_all: false };
+    assert_eq!(prompts(&c, true), helper, "cancelling asks only for other people's");
     c.pkexec = false;
     assert_eq!(prompts(&c, true), helper);
     c.pkexec = true;
@@ -390,10 +306,7 @@ fn a_device_scan_without_the_prompt_never_asks_the_helper() {
         ]),
         ..pkhelper::fake::Fake::installed()
     });
-    assert_eq!(
-        devices_after(&client(&h), Err(Error::Denied), 6, false),
-        Err(Error::Denied)
-    );
+    assert_eq!(devices_after(&client(&h), Err(Error::Denied), 6, false), Err(Error::Denied));
     assert_eq!(*h.scans.lock().unwrap(), 0);
 
     let found = devices_after(&client(&h), Err(Error::Denied), 6, true).expect("devices");
@@ -462,10 +375,7 @@ fn a_network_printer_cupsd_lists_too_shows_once_as_cupsds_unless_only_avahi_has_
     other_host.extend(seen("Office Jet", "_ipp._tcp", "jet.local"));
     assert_eq!(
         uris(&merge(&cups[..1], &other_host)),
-        [
-            "dnssd://Office%20Jet._ipp._tcp.local/?uuid=1",
-            "dnssd://Office%20Jet._ipps._tcp.local/",
-        ],
+        ["dnssd://Office%20Jet._ipp._tcp.local/?uuid=1", "dnssd://Office%20Jet._ipps._tcp.local/",],
         "another computer that takes the name does not stand in for cupsd's printer"
     );
 }
@@ -490,13 +400,7 @@ fn a_network_printer_shows_once_encrypted_and_without_a_driver() {
         }
     }
     let shown = merge(&[], &network);
-    assert_eq!(
-        uris(&shown),
-        [
-            "dnssd://Attic._ipps._tcp.local/",
-            "dnssd://Lab._ipps._tcp.local/"
-        ]
-    );
+    assert_eq!(uris(&shown), ["dnssd://Attic._ipps._tcp.local/", "dnssd://Lab._ipps._tcp.local/"]);
     assert!(shown.iter().all(Device::driverless));
 }
 
@@ -507,11 +411,7 @@ fn an_encrypted_address_wins_over_any_other_cupsd_lists_for_the_printer() {
         cups[0].origin = None;
         let mut network = seen("Lab", "_ipps._tcp", "lab.local");
         network.extend(seen("Lab", kind, "lab.local"));
-        assert_eq!(
-            uris(&merge(&cups, &network)),
-            ["dnssd://Lab._ipps._tcp.local/"],
-            "over {kind}"
-        );
+        assert_eq!(uris(&merge(&cups, &network)), ["dnssd://Lab._ipps._tcp.local/"], "over {kind}");
     }
 }
 
@@ -521,10 +421,7 @@ fn one_name_announced_by_two_hosts_is_two_printers() {
     network.extend(seen("Lab", "_ipp._tcp", "lab.local"));
     assert_eq!(
         uris(&merge(&[], &network)),
-        [
-            "dnssd://Lab._ipps._tcp.local/",
-            "dnssd://Lab._ipp._tcp.local/"
-        ]
+        ["dnssd://Lab._ipps._tcp.local/", "dnssd://Lab._ipp._tcp.local/"]
     );
 }
 
@@ -540,10 +437,7 @@ fn two_usb_printers_of_one_model_both_show_with_their_serial_numbers() {
     let one = merge(&[usb("A1")], &seen("HP LaserJet", "_ipp._tcp", "hp.local"));
     assert_eq!(
         labels(&one),
-        [
-            "HP LaserJet (network, no driver needed)",
-            "HP LaserJet (connected to this computer)"
-        ],
+        ["HP LaserJet (network, no driver needed)", "HP LaserJet (connected to this computer)"],
         "a USB printer and a network one of its name are two"
     );
     assert_eq!(
@@ -636,20 +530,12 @@ fn device_settings_on_a_ppd_queue_upload_the_ppd_with_its_defaults() {
     let change = Change {
         defaults: vec![
             ("media-default".into(), Value::keyword("iso_a4_210x297mm")),
-            (
-                "sides-default".into(),
-                Value::keyword("two-sided-short-edge"),
-            ),
-            (
-                "print-color-mode-default".into(),
-                Value::keyword("monochrome"),
-            ),
+            ("sides-default".into(), Value::keyword("two-sided-short-edge")),
+            ("print-color-mode-default".into(), Value::keyword("monochrome")),
         ],
         ..Change::default()
     };
-    let req = change
-        .clone()
-        .into_request("Laser", Some(PPD.as_bytes()), &[]);
+    let req = change.clone().into_request("Laser", Some(PPD.as_bytes()), &[]);
     let ppd = String::from_utf8(req.data.clone()).expect("UTF-8");
     assert!(ppd.contains("*DefaultPageSize: A4\n"));
     assert!(ppd.contains("*DefaultDuplex: None\n"));
@@ -657,14 +543,8 @@ fn device_settings_on_a_ppd_queue_upload_the_ppd_with_its_defaults() {
         printer_attrs(&req),
         [
             ("media-default".into(), Value::Empty(ipp::DELETE_ATTR)),
-            (
-                "sides-default".into(),
-                Value::keyword("two-sided-short-edge")
-            ),
-            (
-                "print-color-mode-default".into(),
-                Value::keyword("monochrome")
-            ),
+            ("sides-default".into(), Value::keyword("two-sided-short-edge")),
+            ("print-color-mode-default".into(), Value::keyword("monochrome")),
         ]
     );
 
@@ -678,10 +558,7 @@ fn device_settings_on_a_ppd_queue_upload_the_ppd_with_its_defaults() {
     };
     let req = same.into_request("Laser", Some(PPD.as_bytes()), &[]);
     assert!(req.data.is_empty(), "an unchanged PPD stays on the server");
-    assert_eq!(
-        printer_attrs(&req),
-        [("media-default".into(), Value::Empty(ipp::DELETE_ATTR))]
-    );
+    assert_eq!(printer_attrs(&req), [("media-default".into(), Value::Empty(ipp::DELETE_ATTR))]);
 }
 
 #[test]
@@ -747,14 +624,10 @@ fn a_grey_choice_whose_fallback_preset_prints_colour_saves_colour() {
         ],
         "a grey normal-quality pair falls back to the colour preset"
     );
-    assert_eq!(
-        settled(ppd, "monochrome", 5)[0].1,
-        Value::keyword("monochrome")
-    );
-    let black = ppd.replace("Gray\n  com", "Black\n  com").replace(
-        "*ColorModel RGB/",
-        "*ColorModel Black/Black Only: \"\"\n*ColorModel RGB/",
-    );
+    assert_eq!(settled(ppd, "monochrome", 5)[0].1, Value::keyword("monochrome"));
+    let black = ppd
+        .replace("Gray\n  com", "Black\n  com")
+        .replace("*ColorModel RGB/", "*ColorModel Black/Black Only: \"\"\n*ColorModel RGB/");
     assert_eq!(
         settled(&black, "monochrome", 5)[0].1,
         Value::keyword("monochrome"),
@@ -766,10 +639,7 @@ fn a_grey_choice_whose_fallback_preset_prints_colour_saves_colour() {
 fn a_default_reported_twice_reads_as_the_ppds_and_the_next_change_deletes_the_queue_option() {
     let g = group(vec![
         ("media-default", vec![Value::keyword("iso_a5_148x210mm")]),
-        (
-            "sides-default",
-            vec![Value::keyword("two-sided-short-edge")],
-        ),
+        ("sides-default", vec![Value::keyword("two-sided-short-edge")]),
         ("media-default", vec![Value::keyword("na_letter_8.5x11in")]),
         ("sides-default", vec![Value::keyword("one-sided")]),
     ]);
@@ -778,22 +648,14 @@ fn a_default_reported_twice_reads_as_the_ppds_and_the_next_change_deletes_the_qu
     assert_eq!(o.sides.default.as_deref(), Some("one-sided"));
     let stale = stale_in(&g);
     assert_eq!(stale, ["media-default", "sides-default"]);
-    let once = group(vec![(
-        "media-default",
-        vec![Value::keyword("iso_a4_210x297mm")],
-    )]);
+    let once = group(vec![("media-default", vec![Value::keyword("iso_a4_210x297mm")])]);
     assert!(stale_in(&once).is_empty());
 
     let change = Change {
-        defaults: vec![(
-            "sides-default".into(),
-            Value::keyword("two-sided-long-edge"),
-        )],
+        defaults: vec![("sides-default".into(), Value::keyword("two-sided-long-edge"))],
         ..Change::default()
     };
-    let req = change
-        .clone()
-        .into_request("Laser", Some(PPD.as_bytes()), &stale);
+    let req = change.clone().into_request("Laser", Some(PPD.as_bytes()), &stale);
     assert_eq!(
         printer_attrs(&req),
         [
@@ -814,15 +676,8 @@ fn a_default_reported_twice_reads_as_the_ppds_and_the_next_change_deletes_the_qu
 
 #[test]
 fn a_helper_rename_is_refused_while_jobs_wait_or_print() {
-    let job = |state| Job {
-        printer: "Laser".into(),
-        state,
-        ..Job::default()
-    };
-    let with = |state| Snapshot {
-        jobs: vec![job(state)],
-        ..Snapshot::default()
-    };
+    let job = |state| Job { printer: "Laser".into(), state, ..Job::default() };
+    let with = |state| Snapshot { jobs: vec![job(state)], ..Snapshot::default() };
     for state in [JobState::Pending, JobState::Printing] {
         assert_eq!(
             helper_rename_refusal("Laser", &with(state)),
@@ -837,14 +692,8 @@ fn a_helper_rename_is_refused_while_jobs_wait_or_print() {
 
 #[test]
 fn a_rename_to_another_case_of_a_printer_name_is_refused() {
-    let named = |name: &str| Printer {
-        name: name.into(),
-        ..Printer::default()
-    };
-    let s = Snapshot {
-        printers: vec![named("laser"), named("Inkjet")],
-        ..Snapshot::default()
-    };
+    let named = |name: &str| Printer { name: name.into(), ..Printer::default() };
+    let s = Snapshot { printers: vec![named("laser"), named("Inkjet")], ..Snapshot::default() };
     assert_eq!(
         name_clash("laser", "Laser", &s).as_deref(),
         Some("Laser differs from laser only in case, which printer names ignore.")
@@ -858,38 +707,18 @@ fn a_rename_to_another_case_of_a_printer_name_is_refused() {
 
 #[test]
 fn a_rename_takes_the_address_typed_in_the_same_apply() {
-    let p = Printer {
-        name: "Share".into(),
-        device_uri: "smb://server/q".into(),
-        ..Printer::default()
-    };
+    let p =
+        Printer { name: "Share".into(), device_uri: "smb://server/q".into(), ..Printer::default() };
     let device_uri = |req: &Request| {
-        printer_attrs(req)
-            .into_iter()
-            .find(|(k, _)| k == "device-uri")
-            .map(|(_, v)| v)
+        printer_attrs(req).into_iter().find(|(k, _)| k == "device-uri").map(|(_, v)| v)
     };
     let typed = DeviceUri("smb://u:p@server/q".into());
     assert_eq!(
-        device_uri(&rename_request(
-            "Office",
-            &p,
-            Some(&typed),
-            None,
-            &[],
-            &ipp::Group::default()
-        )),
+        device_uri(&rename_request("Office", &p, Some(&typed), None, &[], &ipp::Group::default())),
         Some(Value::uri("smb://u:p@server/q"))
     );
     assert_eq!(
-        device_uri(&rename_request(
-            "Office",
-            &p,
-            None,
-            None,
-            &[],
-            &ipp::Group::default()
-        )),
+        device_uri(&rename_request("Office", &p, None, None, &[], &ipp::Group::default())),
         Some(Value::uri("smb://server/q"))
     );
     assert_eq!(
@@ -905,28 +734,13 @@ fn a_rename_takes_the_address_typed_in_the_same_apply() {
 #[test]
 fn a_rename_keeps_the_defaults_the_ppd_does_not_hold() {
     let o = Options {
-        media: Setting {
-            default: Some("iso_a4_210x297mm".into()),
-            ..Setting::default()
-        },
-        sides: Setting {
-            default: Some("one-sided".into()),
-            ..Setting::default()
-        },
-        color: Setting {
-            default: Some("monochrome".into()),
-            ..Setting::default()
-        },
-        quality: Setting {
-            default: Some("5".into()),
-            ..Setting::default()
-        },
+        media: Setting { default: Some("iso_a4_210x297mm".into()), ..Setting::default() },
+        sides: Setting { default: Some("one-sided".into()), ..Setting::default() },
+        color: Setting { default: Some("monochrome".into()), ..Setting::default() },
+        quality: Setting { default: Some("5".into()), ..Setting::default() },
     };
     let tail = [
-        (
-            "print-color-mode-default".into(),
-            Value::keyword("monochrome"),
-        ),
+        ("print-color-mode-default".into(), Value::keyword("monochrome")),
         ("print-quality-default".into(), Value::Enum(5)),
     ];
     assert_eq!(carried_defaults(&o, true), tail);
@@ -1014,10 +828,7 @@ fn a_helper_call_failing_after_the_add_leaves_the_queue_added_unfinished() {
             answer_from,
             ..Default::default()
         });
-        let c = Client {
-            helper: helper.clone(),
-            ..cupsd.client()
-        };
+        let c = Client { helper: helper.clone(), ..cupsd.client() };
         (add(&c, &p), helper.calls())
     };
     let (r, calls) = added(1);
@@ -1027,24 +838,14 @@ fn a_helper_call_failing_after_the_add_leaves_the_queue_added_unfinished() {
         [Call::PrinterSetShared("Lab".into(), false)],
         "unsharing comes first after the add, and a failure stops there"
     );
-    assert_eq!(
-        added(0).0,
-        Err(Error::Dismissed),
-        "a failed add made no queue"
-    );
+    assert_eq!(added(0).0, Err(Error::Dismissed), "a failed add made no queue");
     assert_eq!(added(usize::MAX).0, Ok(Added::Done));
 }
 
 #[test]
 fn job_operations_map_to_the_helpers_job_calls() {
-    assert_eq!(
-        job_call(7, JobOp::Pause),
-        Call::JobSetHoldUntil(7, "indefinite".into())
-    );
-    assert_eq!(
-        job_call(7, JobOp::Resume),
-        Call::JobSetHoldUntil(7, "no-hold".into())
-    );
+    assert_eq!(job_call(7, JobOp::Pause), Call::JobSetHoldUntil(7, "indefinite".into()));
+    assert_eq!(job_call(7, JobOp::Resume), Call::JobSetHoldUntil(7, "no-hold".into()));
     assert_eq!(job_call(7, JobOp::Restart), Call::JobRestart(7));
     assert_eq!(job_call(7, JobOp::Cancel), Call::JobCancelPurge(7, false));
     assert_eq!(job_call(7, JobOp::Remove), Call::JobCancelPurge(7, true));
@@ -1055,10 +856,7 @@ fn job_operations_map_to_the_helpers_job_calls() {
     });
     assert_eq!(
         cancel_calls(&jobs),
-        [
-            Call::JobCancelPurge(3, false),
-            Call::JobCancelPurge(9, true)
-        ],
+        [Call::JobCancelPurge(3, false), Call::JobCancelPurge(9, true)],
         "a finished job is purged, the only way it leaves"
     );
 }
@@ -1087,35 +885,18 @@ fn each_job_state_has_its_status_word_and_restart_needs_kept_files() {
             JobState::Stopped | JobState::Canceled | JobState::Aborted | JobState::Completed
         );
         assert_eq!(j.restartable(), restartable, "{state:?} with its files");
-        let gone = Job {
-            preserved: false,
-            ..j
-        };
-        assert_eq!(
-            gone.restartable(),
-            state == JobState::Stopped,
-            "{state:?} without its files"
-        );
+        let gone = Job { preserved: false, ..j };
+        assert_eq!(gone.restartable(), state == JobState::Stopped, "{state:?} without its files");
     }
 }
 
 #[test]
 fn a_queue_lists_its_jobs_and_aborted_ones_by_number() {
-    let job = |id, printer: &str, state| Job {
-        id,
-        printer: printer.into(),
-        state,
-        ..Job::default()
-    };
+    let job =
+        |id, printer: &str, state| Job { id, printer: printer.into(), state, ..Job::default() };
     let s = Snapshot {
-        jobs: vec![
-            job(5, "Laser", JobState::Pending),
-            job(6, "Inkjet", JobState::Held),
-        ],
-        aborted: vec![
-            job(2, "Laser", JobState::Aborted),
-            job(3, "Inkjet", JobState::Aborted),
-        ],
+        jobs: vec![job(5, "Laser", JobState::Pending), job(6, "Inkjet", JobState::Held)],
+        aborted: vec![job(2, "Laser", JobState::Aborted), job(3, "Inkjet", JobState::Aborted)],
         ..Snapshot::default()
     };
     let ids: Vec<i32> = s.queue_of("Laser").iter().map(|j| j.id).collect();
@@ -1146,10 +927,7 @@ fn a_rename_deletes_the_old_queue_when_making_the_new_one_the_default_fails() {
             "Laser is now called Office, but Office could not be made the default printer.".into()
         ))
     );
-    assert_eq!(
-        finish_rename("Laser", "Office", Some(Ok(())), || Ok(())),
-        Ok(())
-    );
+    assert_eq!(finish_rename("Laser", "Office", Some(Ok(())), || Ok(())), Ok(()));
 }
 
 /// Records every IPP request, its operation in `status`, and answers each with what `answer` builds
@@ -1226,11 +1004,7 @@ impl FakeCupsd {
                 s.write_all(&reply).ok();
             }
         });
-        FakeCupsd {
-            path,
-            seen,
-            resources,
-        }
+        FakeCupsd { path, seen, resources }
     }
 
     pub(crate) fn client(&self) -> Client {
@@ -1282,16 +1056,12 @@ fn request_line(r: &Response) -> String {
     };
     match r.status {
         CUPS_ADD_MODIFY_PRINTER => format!("add {}", attr(OPERATION, "printer-uri")),
-        CUPS_MOVE_JOB => format!(
-            "move {} to {}",
-            attr(OPERATION, "job-uri"),
-            attr(JOB, "job-printer-uri")
-        ),
-        PRINT_JOB => format!(
-            "print {} on {}",
-            attr(OPERATION, "job-name"),
-            attr(OPERATION, "printer-uri")
-        ),
+        CUPS_MOVE_JOB => {
+            format!("move {} to {}", attr(OPERATION, "job-uri"), attr(JOB, "job-printer-uri"))
+        }
+        PRINT_JOB => {
+            format!("print {} on {}", attr(OPERATION, "job-name"), attr(OPERATION, "printer-uri"))
+        }
         GET_JOB_ATTRIBUTES => format!("read {}", attr(OPERATION, "job-uri")),
         GET_PRINTER_ATTRIBUTES => format!("read {}", attr(OPERATION, "printer-uri")),
         PAUSE_PRINTER => format!("pause {}", attr(OPERATION, "printer-uri")),
@@ -1299,11 +1069,9 @@ fn request_line(r: &Response) -> String {
         CUPS_DELETE_PRINTER => format!("delete {}", attr(OPERATION, "printer-uri")),
         CUPS_REJECT_JOBS => format!("reject {}", attr(OPERATION, "printer-uri")),
         CUPS_ACCEPT_JOBS => format!("accept {}", attr(OPERATION, "printer-uri")),
-        GET_JOBS => format!(
-            "{} jobs of {}",
-            attr(OPERATION, "which-jobs"),
-            attr(OPERATION, "printer-uri")
-        ),
+        GET_JOBS => {
+            format!("{} jobs of {}", attr(OPERATION, "which-jobs"), attr(OPERATION, "printer-uri"))
+        }
         op => format!("0x{op:04x}"),
     }
 }
@@ -1323,23 +1091,15 @@ fn laser_queue(
             reply.groups.extend(left.iter().map(|&id| ipp::Group {
                 tag: JOB,
                 attrs: vec![
-                    ipp::Attr {
-                        name: "job-id".into(),
-                        values: vec![Value::Int(id)],
-                    },
-                    ipp::Attr {
-                        name: "job-state".into(),
-                        values: vec![Value::Enum(3)],
-                    },
+                    ipp::Attr { name: "job-id".into(), values: vec![Value::Int(id)] },
+                    ipp::Attr { name: "job-state".into(), values: vec![Value::Enum(3)] },
                 ],
             }));
             return reply;
         }
         let reply = answer(r);
         if reply.op == 0
-            && let Some(id) = line
-                .strip_prefix("move ")
-                .and_then(|l| l.strip_suffix(" to Office"))
+            && let Some(id) = line.strip_prefix("move ").and_then(|l| l.strip_suffix(" to Office"))
         {
             left.retain(|j| j.to_string() != id);
         }
@@ -1348,12 +1108,7 @@ fn laser_queue(
 }
 
 fn laser_with_jobs(state: PrinterState, accepting: bool) -> Snapshot {
-    let job = |id, state| Job {
-        id,
-        printer: "Laser".into(),
-        state,
-        ..Job::default()
-    };
+    let job = |id, state| Job { id, printer: "Laser".into(), state, ..Job::default() };
     Snapshot {
         running: true,
         printers: vec![Printer {
@@ -1363,11 +1118,7 @@ fn laser_with_jobs(state: PrinterState, accepting: bool) -> Snapshot {
             accepting,
             ..Printer::default()
         }],
-        jobs: vec![
-            job(5, JobState::Pending),
-            job(6, JobState::Pending),
-            job(7, JobState::Held),
-        ],
+        jobs: vec![job(5, JobState::Pending), job(6, JobState::Pending), job(7, JobState::Held)],
         ..Snapshot::default()
     }
 }
@@ -1375,12 +1126,7 @@ fn laser_with_jobs(state: PrinterState, accepting: bool) -> Snapshot {
 #[test]
 fn a_renamed_queue_is_made_in_the_old_ones_state_before_its_jobs_move() {
     let cases = [
-        (
-            PrinterState::Stopped,
-            false,
-            5,
-            "a paused queue not accepting",
-        ),
+        (PrinterState::Stopped, false, 5, "a paused queue not accepting"),
         (PrinterState::Stopped, true, 5, "a paused queue"),
         (PrinterState::Idle, true, 3, "an idle queue"),
     ];
@@ -1405,19 +1151,11 @@ fn a_renamed_queue_is_made_in_the_old_ones_state_before_its_jobs_move() {
             "aborted jobs of Laser",
             "delete Laser",
         ]);
-        assert_eq!(
-            cupsd.requests(),
-            expected,
-            "{case}: the jobs move once Office is made"
-        );
+        assert_eq!(cupsd.requests(), expected, "{case}: the jobs move once Office is made");
         let add = cupsd.sent(CUPS_ADD_MODIFY_PRINTER);
         let made = add.first(PRINTER).expect("printer attributes");
         assert_eq!(made.int("printer-state"), Some(made_state), "{case}");
-        assert_eq!(
-            made.bool("printer-is-accepting-jobs"),
-            Some(accepting),
-            "{case}"
-        );
+        assert_eq!(made.bool("printer-is-accepting-jobs"), Some(accepting), "{case}");
     }
 }
 
@@ -1435,31 +1173,20 @@ fn a_renamed_queue_keeps_its_state_message_reasons_policies_users_banners_and_qu
         ),
         ("printer-error-policy", vec![Value::name("stop-printer")]),
         ("printer-op-policy", vec![Value::name("authenticated")]),
-        (
-            "job-sheets-default",
-            vec![Value::name("standard"), Value::name("none")],
-        ),
-        (
-            "requesting-user-name-denied",
-            vec![Value::name("bob"), Value::name("eve")],
-        ),
+        ("job-sheets-default", vec![Value::name("standard"), Value::name("none")]),
+        ("requesting-user-name-denied", vec![Value::name("bob"), Value::name("eve")]),
         ("job-quota-period", vec![Value::Int(86400)]),
         ("job-k-limit", vec![Value::Int(1024)]),
         ("job-page-limit", vec![Value::Int(100)]),
     ];
     let reported = settings.clone();
     let cupsd = laser_queue(vec![5, 6, 7], move |r| match request_line(r).as_str() {
-        "read Laser" => reported
-            .iter()
-            .fold(ok(), |req, (k, v)| req.add(PRINTER, k, v.clone())),
+        "read Laser" => reported.iter().fold(ok(), |req, (k, v)| req.add(PRINTER, k, v.clone())),
         _ => ok(),
     });
     let s = laser_with_jobs(PrinterState::Stopped, true);
     let ppd = Some(b"*PPD-Adobe: \"4.3\"\n".to_vec());
-    assert_eq!(
-        rename_by_peer(&cupsd.client(), "Laser", "Office", None, &s, ppd, &[]),
-        Ok(())
-    );
+    assert_eq!(rename_by_peer(&cupsd.client(), "Laser", "Office", None, &s, ppd, &[]), Ok(()));
     assert_eq!(
         cupsd.requests(),
         [
@@ -1479,10 +1206,7 @@ fn a_renamed_queue_keeps_its_state_message_reasons_policies_users_banners_and_qu
     );
     let seen = cupsd.seen.lock().unwrap();
     let made = seen[1].first(PRINTER).expect("printer attributes");
-    for (k, v) in settings
-        .iter()
-        .filter(|(k, _)| *k != "printer-state-reasons")
-    {
+    for (k, v) in settings.iter().filter(|(k, _)| *k != "printer-state-reasons") {
         assert_eq!(made.get(k), Some(v.as_slice()), "Office is made with {k}");
     }
     assert_eq!(made.get("printer-state-reasons"), None);
@@ -1491,10 +1215,7 @@ fn a_renamed_queue_keeps_its_state_message_reasons_policies_users_banners_and_qu
         reasons.attrs,
         [ipp::Attr {
             name: "printer-state-reasons".into(),
-            values: vec![
-                Value::keyword("paused"),
-                Value::keyword("media-empty-error")
-            ],
+            values: vec![Value::keyword("paused"), Value::keyword("media-empty-error")],
         }],
         "Office takes Laser's reasons but connecting-to-device"
     );
@@ -1577,10 +1298,7 @@ fn a_rename_moves_the_jobs_cupsd_lists_after_the_last_reading() {
     let cupsd = laser_queue(vec![8], |_| ok());
     let mut s = laser_with_jobs(PrinterState::Idle, true);
     s.jobs.clear();
-    assert_eq!(
-        rename_by_peer(&cupsd.client(), "Laser", "Office", None, &s, None, &[]),
-        Ok(())
-    );
+    assert_eq!(rename_by_peer(&cupsd.client(), "Laser", "Office", None, &s, None, &[]), Ok(()));
     assert_eq!(
         cupsd.requests(),
         [
@@ -1599,11 +1317,9 @@ fn a_rename_moves_the_jobs_cupsd_lists_after_the_last_reading() {
 #[test]
 fn a_queue_whose_jobs_could_not_be_listed_stays_and_takes_jobs_with_its_state_message() {
     let cupsd = FakeCupsd::start(|r| match request_line(r).as_str() {
-        "read Laser" => ok().add(
-            PRINTER,
-            "printer-state-message",
-            vec![Value::text("Out of paper")],
-        ),
+        "read Laser" => {
+            ok().add(PRINTER, "printer-state-message", vec![Value::text("Out of paper")])
+        }
         "not-completed jobs of Laser" => refused(0x0500),
         _ => ok(),
     });
@@ -1625,11 +1341,7 @@ fn a_queue_whose_jobs_could_not_be_listed_stays_and_takes_jobs_with_its_state_me
         ]
     );
     let seen = cupsd.seen.lock().unwrap();
-    let message = |i: usize, tag| {
-        seen[i]
-            .first(tag)
-            .and_then(|g| g.str("printer-state-message"))
-    };
+    let message = |i: usize, tag| seen[i].first(tag).and_then(|g| g.str("printer-state-message"));
     assert_eq!(
         message(2, OPERATION),
         Some("Out of paper"),
@@ -1653,10 +1365,7 @@ fn an_old_queue_that_could_not_be_deleted_takes_jobs_again() {
         rename_by_peer(&cupsd.client(), "Laser", "Office", None, &s, None, &[]),
         Err(Error::Refused("Refused.".into()))
     );
-    assert_eq!(
-        cupsd.requests().last().map(String::as_str),
-        Some("accept Laser")
-    );
+    assert_eq!(cupsd.requests().last().map(String::as_str), Some("accept Laser"));
 }
 
 #[test]
@@ -1695,10 +1404,7 @@ fn only_not_found_reads_as_an_empty_list() {
     };
     for op in [CUPS_GET_PRINTERS, CUPS_GET_PPDS, CUPS_GET_DEFAULT, GET_JOBS] {
         assert_eq!(read(Some(NOT_FOUND), op), Ok(true), "0x{op:04x}");
-        assert!(
-            matches!(read(None, op), Err(Error::NoAnswer(_))),
-            "0x{op:04x} without a reply"
-        );
+        assert!(matches!(read(None, op), Err(Error::NoAnswer(_))), "0x{op:04x} without a reply");
     }
     for op in [CUPS_GET_PRINTERS, CUPS_GET_PPDS, CUPS_GET_DEFAULT] {
         assert!(matches!(read(Some(0x0500), op), Err(Error::Refused(_))));
@@ -1727,10 +1433,7 @@ fn cancelling_all_through_the_helper_fails_when_the_documents_cannot_be_listed()
         cancel(|| ok().add(JOB, "job-id", vec![Value::Int(5)])),
         (Ok(()), vec![Call::JobCancelPurge(5, false)])
     );
-    assert_eq!(
-        cancel(|| refused(0x0500)),
-        (Err(Error::Refused("Refused.".into())), Vec::new())
-    );
+    assert_eq!(cancel(|| refused(0x0500)), (Err(Error::Refused("Refused.".into())), Vec::new()));
 }
 
 #[test]
@@ -1784,10 +1487,7 @@ fn a_rename_moves_the_server_s_default_and_the_account_s_own_each_only_when_it_n
             server_default: Some(server.into()),
             ..laser_with_jobs(PrinterState::Idle, true)
         };
-        assert_eq!(
-            rename_in(&cupsd.client(), "Laser", "Office", None, &s, &path),
-            Ok(())
-        );
+        assert_eq!(rename_in(&cupsd.client(), "Laser", "Office", None, &s, &path), Ok(()));
         let requests = cupsd.requests();
         assert_eq!(
             requests.contains(&"default Office".into()),
@@ -1818,10 +1518,7 @@ fn setting_the_default_keeps_an_lpoptions_it_cannot_read_and_a_link_to_one() {
     std::os::unix::fs::symlink(&real, &path).unwrap();
     assert_eq!(set(), Ok(()));
     assert!(path.is_symlink());
-    assert_eq!(
-        std::fs::read_to_string(&real).unwrap(),
-        "Default Laser\nDest Other media=a4\n"
-    );
+    assert_eq!(std::fs::read_to_string(&real).unwrap(), "Default Laser\nDest Other media=a4\n");
 }
 
 #[test]
@@ -1863,18 +1560,11 @@ fn a_job_that_fails_during_a_rename_keeps_the_old_queue() {
 #[test]
 fn a_rename_stops_the_old_queue_taking_jobs_when_cupsd_says_it_takes_them() {
     let cupsd = laser_queue(vec![], |r| match request_line(r).as_str() {
-        "read Laser" => ok().add(
-            PRINTER,
-            "printer-is-accepting-jobs",
-            vec![Value::Bool(true)],
-        ),
+        "read Laser" => ok().add(PRINTER, "printer-is-accepting-jobs", vec![Value::Bool(true)]),
         _ => ok(),
     });
     let s = laser_with_jobs(PrinterState::Idle, false);
-    assert_eq!(
-        rename_by_peer(&cupsd.client(), "Laser", "Office", None, &s, None, &[]),
-        Ok(())
-    );
+    assert_eq!(rename_by_peer(&cupsd.client(), "Laser", "Office", None, &s, None, &[]), Ok(()));
     assert_eq!(
         cupsd.requests(),
         [
@@ -1926,18 +1616,12 @@ fn a_rename_through_the_helper_makes_the_new_queue_in_the_old_one_s_state_then_m
     s.printers[0].shared = true;
     s.printers[0].device_uri = "ipp://lab/ipp/print".into();
     s.server_default = Some("Laser".into());
-    let attr = |name: &str, values: Vec<Value>| ipp::Attr {
-        name: name.into(),
-        values,
-    };
+    let attr = |name: &str, values: Vec<Value>| ipp::Attr { name: name.into(), values };
     let settings = ipp::Group {
         tag: PRINTER,
         attrs: vec![
             attr("printer-state-message", vec![Value::text("Out of paper")]),
-            attr(
-                "requesting-user-name-allowed",
-                vec![Value::name("ann"), Value::name("@staff")],
-            ),
+            attr("requesting-user-name-allowed", vec![Value::name("ann"), Value::name("@staff")]),
             attr("job-quota-period", vec![Value::Int(0)]),
             attr("printer-is-accepting-jobs", vec![Value::Bool(true)]),
         ],
@@ -1964,10 +1648,8 @@ fn a_rename_through_the_helper_makes_the_new_queue_in_the_old_one_s_state_then_m
         ),
         "an address with a password never reaches a command line"
     );
-    let undo: Vec<String> = pkexec_rename_undo("Laser", "Office", &verbs)
-        .iter()
-        .flat_map(Verb::args)
-        .collect();
+    let undo: Vec<String> =
+        pkexec_rename_undo("Laser", "Office", &verbs).iter().flat_map(Verb::args).collect();
     assert_eq!(
         undo.join("|"),
         "accept|Laser|move-jobs|Office|Laser|default|Laser|delete|Office",
@@ -2002,8 +1684,5 @@ fn a_failed_rename_of_a_rejecting_queue_without_jobs_only_drops_the_new_one() {
         Verb::Reject("Office".into()),
         Verb::Delete("Laser".into()),
     ];
-    assert_eq!(
-        pkexec_rename_undo("Laser", "Office", &verbs),
-        [Verb::Delete("Office".into())]
-    );
+    assert_eq!(pkexec_rename_undo("Laser", "Office", &verbs), [Verb::Delete("Office".into())]);
 }

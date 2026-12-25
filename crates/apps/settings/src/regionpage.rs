@@ -18,24 +18,12 @@ const NOTE: &str = "region_note";
 
 /// Label id, value id, label.
 const SAMPLE_ROWS: [(&str, &str, Label); 6] = [
-    ("region_date_label", "region_date", || {
-        tr!("regionpage-date")
-    }),
-    ("region_time_label", "region_time", || {
-        tr!("regionpage-time")
-    }),
-    ("region_number_label", "region_number", || {
-        tr!("regionpage-numbers")
-    }),
-    ("region_currency_label", "region_currency", || {
-        tr!("regionpage-currency")
-    }),
-    ("region_measure_label", "region_measure", || {
-        tr!("regionpage-measures")
-    }),
-    ("region_paper_label", "region_paper", || {
-        tr!("regionpage-paper")
-    }),
+    ("region_date_label", "region_date", || tr!("regionpage-date")),
+    ("region_time_label", "region_time", || tr!("regionpage-time")),
+    ("region_number_label", "region_number", || tr!("regionpage-numbers")),
+    ("region_currency_label", "region_currency", || tr!("regionpage-currency")),
+    ("region_measure_label", "region_measure", || tr!("regionpage-measures")),
+    ("region_paper_label", "region_paper", || tr!("regionpage-paper")),
 ];
 
 pub fn same() -> String {
@@ -76,36 +64,11 @@ const DROP_ROWS: usize = 12;
 pub fn page(a: Area) -> Form {
     let value_w = a.gright() - VALUE_X;
     let mut items = vec![
-        group(
-            a,
-            "region_account_group",
-            44,
-            84,
-            &tr!("regionpage-language-formats"),
-        ),
-        Item::label_at(
-            "region_language_label",
-            GX,
-            70,
-            LABEL_W,
-            &tr!("regionpage-language"),
-        ),
+        group(a, "region_account_group", 44, 84, &tr!("regionpage-language-formats")),
+        Item::label_at("region_language_label", GX, 70, LABEL_W, &tr!("regionpage-language")),
         Item::combo(LANGUAGE, VALUE_X, 66, a.combo(COMBO_W), &[], DROP_ROWS),
-        Item::label_at(
-            "region_formats_label",
-            GX,
-            100,
-            LABEL_W,
-            &tr!("regionpage-formats"),
-        ),
-        Item::combo(
-            FORMATS,
-            VALUE_X,
-            96,
-            a.combo(COMBO_W),
-            &[&same()],
-            DROP_ROWS,
-        ),
+        Item::label_at("region_formats_label", GX, 100, LABEL_W, &tr!("regionpage-formats")),
+        Item::combo(FORMATS, VALUE_X, 96, a.combo(COMBO_W), &[&same()], DROP_ROWS),
         group(
             a,
             "region_sample_group",
@@ -126,13 +89,7 @@ pub fn page(a: Area) -> Form {
             Rect::new(X, NOTE_Y + LINE_H, a.w, ADD_LOCALE_ROWS * LINE_H),
             &[&add_locale()],
         ),
-        group(
-            a,
-            "region_system_group",
-            SYSTEM_Y,
-            112,
-            &tr!("regionpage-login-screen-new-users"),
-        ),
+        group(a, "region_system_group", SYSTEM_Y, 112, &tr!("regionpage-login-screen-new-users")),
         Item::new(
             SYSTEM_TEXT,
             Rect::new(GX, SYSTEM_Y + 22, a.gw(), 2 * LINE_H),
@@ -168,11 +125,7 @@ pub fn named(locales: Vec<(String, String)>) -> Vec<(String, String)> {
             match shared {
                 true => (
                     code.clone(),
-                    tr!(
-                        "regionpage-name-code",
-                        name = name.as_str(),
-                        code = code.as_str()
-                    ),
+                    tr!("regionpage-name-code", name = name.as_str(), code = code.as_str()),
                 ),
                 false => (code.clone(), name.clone()),
             }
@@ -203,10 +156,7 @@ pub fn show_choice(page: &mut Form, locales: &[(String, String)], want: &Choice,
     for id in [LANGUAGE, FORMATS] {
         page.set_enabled(id, !locales.is_empty());
     }
-    show_sample(
-        page,
-        reprisefs::region::sample(want.formats_locale(), now).as_ref(),
-    );
+    show_sample(page, reprisefs::region::sample(want.formats_locale(), now).as_ref());
 }
 
 pub fn read_choice(page: &Form, locales: &[(String, String)]) -> Option<Choice> {
@@ -215,10 +165,7 @@ pub fn read_choice(page: &Form, locales: &[(String, String)]) -> Option<Choice> 
         0 => None,
         i => Some(locales.get(i - 1)?.0.clone()),
     };
-    Some(Choice {
-        formats: formats.filter(|f| *f != language),
-        language,
-    })
+    Some(Choice { formats: formats.filter(|f| *f != language), language })
 }
 
 fn show_sample(page: &mut Form, s: Option<&Sample>) {
@@ -251,21 +198,14 @@ fn paper((w, h): (u32, u32)) -> String {
         (210, 297) => tr!("regionpage-a4"),
         (216, 279) => tr!("regionpage-letter"),
         (216, 356) => tr!("regionpage-legal"),
-        _ => tr!(
-            "regionpage-paper-size",
-            w = w.to_string(),
-            h = h.to_string()
-        ),
+        _ => tr!("regionpage-paper-size", w = w.to_string(), h = h.to_string()),
     }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum System {
     /// localed's locale, and whether polkit would let this account change it.
-    Read {
-        locale: Vec<(String, String)>,
-        may_set: bool,
-    },
+    Read { locale: Vec<(String, String)>, may_set: bool },
     /// localed does not answer.
     Unread,
 }
@@ -285,10 +225,7 @@ pub fn show_system(
             let now = reprisefs::region::Choice::of(locale);
             let lines = match &now {
                 Some(c) => vec![
-                    tr!(
-                        "regionpage-language-line",
-                        name = name_of(locales, &c.language)
-                    ),
+                    tr!("regionpage-language-line", name = name_of(locales, &c.language)),
                     tr!(
                         "regionpage-formats-line",
                         name = c
@@ -326,16 +263,10 @@ pub fn show_note(page: &mut Form, written: bool) {
 pub fn filled(a: Area) -> Form {
     let mut p = page(a);
     let locales = named(vec![
-        (
-            "es_DO.UTF-8".into(),
-            "español (República Dominicana)".into(),
-        ),
+        ("es_DO.UTF-8".into(), "español (República Dominicana)".into()),
         ("en_US.UTF-8".into(), "English (United States)".into()),
     ]);
-    let want = Choice {
-        language: "es_DO.UTF-8".into(),
-        formats: Some("en_US.UTF-8".into()),
-    };
+    let want = Choice { language: "es_DO.UTF-8".into(), formats: Some("en_US.UTF-8".into()) };
     show_choice(&mut p, &locales, &want, 0);
     let widest = [
         "Wednesday, September 30, 2026".to_string(),
@@ -401,15 +332,8 @@ mod tests {
     fn the_combos_show_and_read_back_the_choice() {
         let l = locales();
         let mut p = page(Area::MIN);
-        assert_eq!(
-            read_choice(&p, &[]),
-            None,
-            "nothing to pick before the read"
-        );
-        let want = Choice {
-            language: "de_DE.UTF-8".into(),
-            formats: Some("en_US.UTF-8".into()),
-        };
+        assert_eq!(read_choice(&p, &[]), None, "nothing to pick before the read");
+        let want = Choice { language: "de_DE.UTF-8".into(), formats: Some("en_US.UTF-8".into()) };
         show_choice(&mut p, &l, &want, 0);
         assert_eq!(p.combo_selected(LANGUAGE), Some(2));
         assert_eq!(p.combo_selected(FORMATS), Some(4));
@@ -435,10 +359,7 @@ mod tests {
         assert_eq!(paper((182, 257)), "182 x 257 mm");
         assert_eq!(measures(false), "U.S. customary");
         let mut p = page(Area::MIN);
-        let c = Choice {
-            language: "C".into(),
-            formats: None,
-        };
+        let c = Choice { language: "C".into(), formats: None };
         show_choice(&mut p, &[], &c, 0);
         let number = p.item("region_number").map(|i| match &i.control {
             Control::Label { text, .. } => text.clone(),
@@ -452,10 +373,7 @@ mod tests {
     fn apply_to_the_system_lights_only_for_a_different_allowed_choice() {
         let l = locales();
         let mut p = page(Area::MIN);
-        let want = Choice {
-            language: "de_DE.UTF-8".into(),
-            formats: None,
-        };
+        let want = Choice { language: "de_DE.UTF-8".into(), formats: None };
         let read = |lang: &str, may_set| System::Read {
             locale: vec![("LANG".into(), lang.into())],
             may_set,
@@ -489,12 +407,6 @@ mod tests {
             Some(Control::Lines(l)) => l.clone(),
             _ => Vec::new(),
         };
-        assert_eq!(
-            text,
-            [
-                "Language: Deutsch (Deutschland)",
-                "Formats: Same as the language"
-            ]
-        );
+        assert_eq!(text, ["Language: Deutsch (Deutschland)", "Formats: Same as the language"]);
     }
 }

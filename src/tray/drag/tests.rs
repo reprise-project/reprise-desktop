@@ -140,10 +140,7 @@ impl Row {
         if !self.h.state.bars[0].tray_open {
             crate::trayreveal::toggle(&mut self.h.state, tree);
         }
-        assert!(
-            self.h.state.bars[0].layout.tray_hidden > 0,
-            "the run is open"
-        );
+        assert!(self.h.state.bars[0].layout.tray_hidden > 0, "the run is open");
     }
 
     fn choice(&self, key: &str) -> Option<Behaviour> {
@@ -183,10 +180,7 @@ fn a_drag_past_the_last_icon_moves_it_there_and_keeps_the_order() {
     r.drag(0, (cx + 4.0, cy));
     assert_eq!(
         r.drawn(),
-        Some(TrayDrag {
-            cell: Some(start),
-            gap: Some(start + 3)
-        }),
+        Some(TrayDrag { cell: Some(start), gap: Some(start + 3) }),
         "a dims and the line stands after c"
     );
     r.h.button(BTN_LEFT, false);
@@ -195,15 +189,8 @@ fn a_drag_past_the_last_icon_moves_it_there_and_keeps_the_order() {
     assert!(r.clicks().is_empty(), "a drag never activates");
     crate::state::flush();
     let saved = crate::state::load_from(&own);
-    assert_eq!(
-        saved.tray_row,
-        Some(vec!["b".into(), "c".into(), "a".into()])
-    );
-    assert_eq!(
-        saved.tray_order,
-        ["a", "b", "c"],
-        "first seen, as they came"
-    );
+    assert_eq!(saved.tray_row, Some(vec!["b".into(), "c".into(), "a".into()]));
+    assert_eq!(saved.tray_order, ["a", "b", "c"], "first seen, as they came");
 }
 
 #[test]
@@ -261,11 +248,7 @@ fn alt_and_an_arrow_move_the_focused_icon_and_the_focus_with_it() {
     r.h.state.bar_key(LEFT, crate::keys::MOD_ALT);
     assert_eq!(r.shown(), ["a", "b", "c"], "no further than the first cell");
     r.h.state.bar_key(RIGHT, 0);
-    assert_eq!(
-        r.shown(),
-        ["a", "b", "c"],
-        "a bare arrow only moves the focus"
-    );
+    assert_eq!(r.shown(), ["a", "b", "c"], "a bare arrow only moves the focus");
 }
 
 #[test]
@@ -318,10 +301,7 @@ fn no_line_stands_beside_the_held_icons_own_cell() {
     r.drag(1, (ax + 2.0, by));
     assert_eq!(
         r.drawn(),
-        Some(TrayDrag {
-            cell: Some(start + 1),
-            gap: None
-        }),
+        Some(TrayDrag { cell: Some(start + 1), gap: None }),
         "a drop here moves nothing: b only dims"
     );
     r.h.pointer_to(bx + 2.0, by);
@@ -340,17 +320,9 @@ fn the_line_and_the_dimmed_icon_follow_a_row_that_changes_mid_drag() {
     assert_eq!(r.drawn().and_then(|d| d.cell), Some(start + 2));
     r.send(vec![TrayEvent::Removed("a".into())]);
     let drawn = r.drawn();
-    assert_eq!(
-        drawn.and_then(|d| d.cell),
-        Some(start + 1),
-        "c is second now"
-    );
+    assert_eq!(drawn.and_then(|d| d.cell), Some(start + 1), "c is second now");
     r.h.pointer_to(bx - 3.0, by);
-    assert_eq!(
-        r.drawn(),
-        drawn,
-        "the line already stands where a move puts it"
-    );
+    assert_eq!(r.drawn(), drawn, "the line already stands where a move puts it");
 }
 
 #[test]
@@ -361,9 +333,7 @@ fn alt_and_an_arrow_on_a_cell_with_no_item_walk_the_focus() {
     r.h.state.redraw_taskbars();
     let b = &r.h.state.bars[0];
     let (tree, cells, laid) = (b.tree, item_cells(&r.h.state, b), b.layout.tray.len());
-    let other = (0..laid)
-        .rfind(|c| !cells.contains(c))
-        .expect("the bell's cell");
+    let other = (0..laid).rfind(|c| !cells.contains(c)).expect("the bell's cell");
     let walk = |r: &mut Row, mods| {
         r.h.state.focus_bar_item(tree, TaskbarHit::Tray(other));
         r.h.state.bar_key(LEFT, mods);
@@ -385,11 +355,7 @@ fn alt_and_an_arrow_move_icons_sharing_a_key_from_either_end() {
     r.h.state.bar_key(RIGHT, crate::keys::MOD_ALT);
     assert_eq!(r.shown(), ["a", "x1", "x2"], "x1 takes x2 past a");
     let at = r.h.state.bar_shared.keys.map(|k| k.at);
-    assert_eq!(
-        at,
-        Some(TaskbarHit::Tray(start + 1)),
-        "the focus follows x1"
-    );
+    assert_eq!(at, Some(TaskbarHit::Tray(start + 1)), "the focus follows x1");
     r.h.state.focus_bar_item(tree, TaskbarHit::Tray(start + 2));
     r.h.state.bar_key(LEFT, crate::keys::MOD_ALT);
     assert_eq!(r.shown(), ["x1", "x2", "a"], "x2 takes x1 back past a");
@@ -397,10 +363,9 @@ fn alt_and_an_arrow_move_icons_sharing_a_key_from_either_end() {
 
 #[test]
 fn an_icon_dropped_on_the_chevron_or_arrow_hides_and_keeps_the_choice() {
-    for (interface, file) in [
-        ("glass", "tray-hide-glass.toml"),
-        ("classic", "tray-hide-classic.toml"),
-    ] {
+    for (interface, file) in
+        [("glass", "tray-hide-glass.toml"), ("classic", "tray-hide-classic.toml")]
+    {
         let own = crate::harness::scratch().join(file);
         crate::state::OWN_PATH.set(Some(own.clone()));
         let mut r = overflow(interface, &[("a", false), ("b", false), ("p", true)]);
@@ -408,17 +373,10 @@ fn an_icon_dropped_on_the_chevron_or_arrow_hides_and_keeps_the_choice() {
         let (cx, cy) = r.chevron();
         r.drag(1, (cx, cy));
         assert_eq!(r.drawn().map(|d| d.gap), Some(None), "{interface}: no line");
-        assert!(
-            r.h.state.bars[0].tray_drop_hides,
-            "{interface}: the ^ draws held"
-        );
+        assert!(r.h.state.bars[0].tray_drop_hides, "{interface}: the ^ draws held");
         r.h.button(BTN_LEFT, false);
         assert_eq!(r.shown(), ["a"], "{interface}");
-        assert_eq!(
-            r.hidden(),
-            ["b", "p"],
-            "{interface}: b keeps its place in the order"
-        );
+        assert_eq!(r.hidden(), ["b", "p"], "{interface}: b keeps its place in the order");
         assert_eq!(r.choice("b"), Some(Behaviour::Hide), "{interface}");
         assert!(!r.h.state.bars[0].tray_drop_hides, "{interface}");
         assert!(r.clicks().is_empty(), "{interface}: a drag never activates");
@@ -442,10 +400,7 @@ fn an_icon_dragged_from_the_flyout_to_a_gap_shows_there_and_keeps_both() {
     r.h.pointer_to((ax + bx) / 2.0, ay);
     assert_eq!(
         r.drawn(),
-        Some(TrayDrag {
-            cell: None,
-            gap: Some(start + 1)
-        }),
+        Some(TrayDrag { cell: None, gap: Some(start + 1) }),
         "the line stands between a and b"
     );
     r.h.button(BTN_LEFT, false);
@@ -455,10 +410,7 @@ fn an_icon_dragged_from_the_flyout_to_a_gap_shows_there_and_keeps_both() {
     assert!(r.clicks().is_empty(), "a drag never activates");
     crate::state::flush();
     let saved = crate::state::load_from(&own);
-    assert_eq!(
-        saved.tray_row,
-        Some(vec!["a".into(), "p".into(), "b".into()])
-    );
+    assert_eq!(saved.tray_row, Some(vec!["a".into(), "p".into(), "b".into()]));
     let kept = saved.tray_icons.get("p").map(|c| c.behaviour);
     assert_eq!(kept, Some(Behaviour::Show));
 }
@@ -469,16 +421,10 @@ fn a_click_in_the_flyout_activates_on_the_release() {
     r.open_flyout();
     r.press_in_flyout(0);
     assert!(r.clicks().is_empty(), "nothing on the press");
-    assert!(
-        crate::trayflyout::open_on(&r.h.state).is_some(),
-        "still open"
-    );
+    assert!(crate::trayflyout::open_on(&r.h.state).is_some(), "still open");
     r.h.button(BTN_LEFT, false);
     assert_eq!(r.clicks(), [("p".to_string(), ClickKind::Activate)]);
-    assert!(
-        crate::trayflyout::open_on(&r.h.state).is_none(),
-        "the click closes it"
-    );
+    assert!(crate::trayflyout::open_on(&r.h.state).is_none(), "the click closes it");
 
     r.open_flyout();
     r.press_in_flyout(0);
@@ -486,10 +432,7 @@ fn a_click_in_the_flyout_activates_on_the_release() {
     r.h.pointer_to(x, y - 5.0);
     r.h.pointer_to(x, y);
     r.h.button(BTN_LEFT, false);
-    assert!(
-        r.clicks().is_empty(),
-        "a drag past the distance never activates"
-    );
+    assert!(r.clicks().is_empty(), "a drag past the distance never activates");
     assert_eq!(r.hidden(), ["p"]);
 }
 
@@ -506,10 +449,7 @@ fn escape_or_a_release_off_the_row_leaves_a_flyout_icon_hidden() {
     assert_eq!(r.drawn(), None, "Escape takes the line down");
     r.h.button(BTN_LEFT, false);
     assert_eq!(r.hidden(), ["p"]);
-    assert!(
-        crate::trayflyout::open_on(&r.h.state).is_some(),
-        "the flyout stays"
-    );
+    assert!(crate::trayflyout::open_on(&r.h.state).is_some(), "the flyout stays");
 
     r.press_in_flyout(0);
     r.h.pointer_to(ax, ay - 300.0);
@@ -523,24 +463,15 @@ fn escape_or_a_release_off_the_row_leaves_a_flyout_icon_hidden() {
 fn a_drag_with_nothing_hidden_lays_out_the_chevron_or_arrow_to_hide_on() {
     for interface in ["glass", "classic"] {
         let mut r = overflow(interface, &[("a", false), ("b", false)]);
-        assert_eq!(
-            r.h.state.bars[0].layout.chevron, None,
-            "{interface}: nothing hidden"
-        );
+        assert_eq!(r.h.state.bars[0].layout.chevron, None, "{interface}: nothing hidden");
         let (ax, ay) = r.at(0);
         r.drag(1, (ax + 10.0, ay));
-        assert!(
-            r.h.state.bars[0].layout.chevron.is_some(),
-            "{interface}: offered"
-        );
+        assert!(r.h.state.bars[0].layout.chevron.is_some(), "{interface}: offered");
         assert_eq!(r.at(0), (ax, ay), "{interface}: the row stays put");
         r.h.key(KEY_ESC, true);
         r.h.key(KEY_ESC, false);
         r.h.button(BTN_LEFT, false);
-        assert_eq!(
-            r.h.state.bars[0].layout.chevron, None,
-            "{interface}: gone on Escape"
-        );
+        assert_eq!(r.h.state.bars[0].layout.chevron, None, "{interface}: gone on Escape");
 
         r.drag(1, (ax + 10.0, ay));
         let (cx, cy) = r.chevron();
@@ -550,10 +481,7 @@ fn a_drag_with_nothing_hidden_lays_out_the_chevron_or_arrow_to_hide_on() {
         assert_eq!(r.shown(), ["a"], "{interface}");
         assert_eq!(r.hidden(), ["b"], "{interface}");
         assert_eq!(r.choice("b"), Some(Behaviour::Hide), "{interface}");
-        assert!(
-            r.h.state.bars[0].layout.chevron.is_some(),
-            "{interface}: b is behind it"
-        );
+        assert!(r.h.state.bars[0].layout.chevron.is_some(), "{interface}: b is behind it");
     }
 }
 
@@ -571,11 +499,7 @@ fn the_only_icon_hidden_by_drag_drags_back_out_into_the_empty_row() {
     let (wx, wy) = r.well();
     r.h.pointer_to(wx, wy);
     let start = item_cells(&r.h.state, &r.h.state.bars[0]).start;
-    assert_eq!(
-        r.drawn().and_then(|d| d.gap),
-        Some(start),
-        "the empty row's gap"
-    );
+    assert_eq!(r.drawn().and_then(|d| d.gap), Some(start), "the empty row's gap");
     r.h.button(BTN_LEFT, false);
     assert_eq!(r.shown(), ["a"]);
     assert_eq!(r.choice("a"), Some(Behaviour::Show));
@@ -594,10 +518,7 @@ fn a_drop_while_customize_is_open_survives_its_ok() {
     assert_eq!(r.choice("b"), Some(Behaviour::Hide));
     let view = r.h.state.dialogs.views.last_mut().expect("Customize");
     let picked = view.dialog.tray_mut().expect("Customize").choices();
-    assert!(
-        picked.behaviours.contains(&("b".into(), Behaviour::Hide)),
-        "the row shows the drop"
-    );
+    assert!(picked.behaviours.contains(&("b".into(), Behaviour::Hide)), "the row shows the drop");
     r.h.state.apply_dialog(Outcome::TrayChoices(picked));
     assert_eq!(r.choice("b"), Some(Behaviour::Hide), "OK keeps the drop");
     assert_eq!(r.hidden(), ["b", "p"]);
@@ -627,8 +548,7 @@ fn the_classic_run_hides_on_its_cells_shows_out_of_them_and_clicks_on_the_releas
         .find(|&c| {
             let t = r.h.state.tray.as_ref().unwrap();
             let b = &r.h.state.bars[0];
-            t.item_at(&super::super::row_of(&r.h.state, &b.layout), c)
-                .is_some_and(|i| i.id == "p")
+            t.item_at(&super::super::row_of(&r.h.state, &b.layout), c).is_some_and(|i| i.id == "p")
         })
         .expect("p's run cell");
     let (px, py) = r.cell(p);
@@ -670,11 +590,7 @@ fn the_line_goes_when_the_held_icon_goes() {
 
 #[test]
 fn on_a_glass_side_bar_a_short_drag_of_the_first_icon_hides_it_only_on_the_offered_cell() {
-    let mut r = overflow_with(
-        "glass",
-        "position = \"left\"\n",
-        &[("a", false), ("b", false)],
-    );
+    let mut r = overflow_with("glass", "position = \"left\"\n", &[("a", false), ("b", false)]);
     let before = r.h.state.bars[0].layout.clone();
     assert!(before.edge.is_side());
     assert_eq!(before.chevron, None, "nothing hidden");
@@ -704,10 +620,7 @@ fn on_a_glass_side_bar_a_short_drag_of_the_first_icon_hides_it_only_on_the_offer
 
 #[test]
 fn a_flyout_icon_that_turns_active_while_held_still_keeps_show_on_the_drop() {
-    let mut r = overflow(
-        "glass",
-        &[("a", false), ("b", false), ("p", true), ("q", true)],
-    );
+    let mut r = overflow("glass", &[("a", false), ("b", false), ("p", true), ("q", true)]);
     r.open_flyout();
     r.press_in_flyout(0);
     let (ax, ay) = r.at(0);
@@ -724,11 +637,7 @@ fn a_flyout_icon_that_turns_active_while_held_still_keeps_show_on_the_drop() {
     r.h.pointer_to(ax + 6.0, ay);
     r.h.button(BTN_LEFT, false);
     assert_eq!(r.shown(), ["a", "p", "b"]);
-    assert_eq!(
-        r.choice("p"),
-        Some(Behaviour::Show),
-        "hidden at the press, so the drop keeps Show"
-    );
+    assert_eq!(r.choice("p"), Some(Behaviour::Show), "hidden at the press, so the drop keeps Show");
 }
 
 #[test]
@@ -746,10 +655,8 @@ fn a_drop_on_the_offered_arrow_over_a_squeezed_quick_launch_band_hides() {
             }
         })
         .collect();
-    r.h.state.bar_shared.bands = reprisekit::taskbar::Bands {
-        tasks_first: true,
-        first_width: None,
-    };
+    r.h.state.bar_shared.bands =
+        reprisekit::taskbar::Bands { tasks_first: true, first_width: None };
     let tree = r.h.state.bars[0].tree;
     r.h.state.redraw_taskbar(tree);
     r.h.dispatch();
@@ -758,10 +665,7 @@ fn a_drop_on_the_offered_arrow_over_a_squeezed_quick_launch_band_hides() {
     let s = &r.h.state;
     let l = &s.bars[0].layout;
     let cell = l.chevron.expect("offered");
-    let band = l
-        .quick_more
-        .or(l.quick.last().copied())
-        .expect("Quick Launch");
+    let band = l.quick_more.or(l.quick.last().copied()).expect("Quick Launch");
     let (x, y) = (cell.x, cell.y + cell.height / 2);
     assert!(band.contains(x, y), "the band's end lies under the arrow");
     let under = bar_cell(s.bar_drawn(&s.bars[0].output).shown, Rect::new(x, y, 1, 1));
@@ -814,10 +718,7 @@ fn a_200_px_bar_opens_the_icons_it_has_no_room_for_in_the_flyout_in_every_interf
 fn an_icon_left_on_a_short_bar_takes_its_own_click_and_a_folded_one_drops_beside_it() {
     let mut r = narrow("classic", 280, false);
     let folded = r.h.state.bars[0].layout.tray_folded;
-    assert!(
-        (1..8).contains(&folded),
-        "some stay on the bar: {folded} fold"
-    );
+    assert!((1..8).contains(&folded), "some stay on the bar: {folded} fold");
     let (x, y) = r.at(0);
     r.h.pointer_to(x, y);
     r.h.button(BTN_LEFT, true);

@@ -11,24 +11,12 @@ use crate::theme::Color;
 const BAR_W: i32 = 21;
 const BAR_H: i32 = 18;
 const BAR_RADIUS: f64 = 2.5;
-const BAR_FRAME: [(f64, u8); 6] = [
-    (0.0, 0xB0),
-    (2.0, 0xAC),
-    (6.5, 0x9C),
-    (11.5, 0x9C),
-    (15.0, 0x8E),
-    (17.0, 0x89),
-];
+const BAR_FRAME: [(f64, u8); 6] =
+    [(0.0, 0xB0), (2.0, 0xAC), (6.5, 0x9C), (11.5, 0x9C), (15.0, 0x8E), (17.0, 0x89)];
 const TROUGH_TOP: u8 = 0xF3;
 const TROUGH_BOTTOM: u8 = 0xE9;
-const TROUGH: [(f64, u8); 6] = [
-    (2.0, 0xFC),
-    (3.0, 0xED),
-    (6.5, 0xD7),
-    (6.5, 0xC7),
-    (11.5, 0xC7),
-    (15.0, 0xD4),
-];
+const TROUGH: [(f64, u8); 6] =
+    [(2.0, 0xFC), (3.0, 0xED), (6.5, 0xD7), (6.5, 0xC7), (11.5, 0xC7), (15.0, 0xD4)];
 const TROUGH_END_DARK: f64 = 0.26;
 const TROUGH_END_FROM: f64 = 2.0;
 const TROUGH_END_TO: f64 = 9.0;
@@ -210,10 +198,7 @@ fn opaque(c: Color) -> Px {
 }
 
 fn grey_at(stops: &[(f64, u8)], y: f64) -> f64 {
-    let s: Vec<(f64, Px)> = stops
-        .iter()
-        .map(|&(t, v)| (t, grey(f64::from(v))))
-        .collect();
+    let s: Vec<(f64, Px)> = stops.iter().map(|&(t, v)| (t, grey(f64::from(v)))).collect();
     Stops(&s).at(y).1[0]
 }
 
@@ -244,9 +229,7 @@ fn progress_bar(d: i32) -> Canvas {
         };
         grey((255.0 - (255.0 - t) * depth).max(0.0))
     });
-    draw(BAR_W, BAR_H, d, |x, y| {
-        px[(y as i32 * BAR_W * d + x as i32) as usize]
-    })
+    draw(BAR_W, BAR_H, d, |x, y| px[(y as i32 * BAR_W * d + x as i32) as usize])
 }
 
 /// A bar fill's inks: its middle column, its sides, the glow at its ends and the lift along its
@@ -265,11 +248,7 @@ fn fill(ink: &Fill, d: i32) -> Canvas {
         let (u, v) = (centre(x as i32, d), centre(y as i32, d));
         // The middle column stays flat so that it stretches cleanly.
         let off = ((u - FILL_MID_COL).abs() - 0.5).max(0.0);
-        let body = mix(
-            opaque(ink.mid),
-            opaque(ink.side),
-            (off / FILL_FALL).min(1.0).powi(2),
-        );
+        let body = mix(opaque(ink.mid), opaque(ink.side), (off / FILL_FALL).min(1.0).powi(2));
         let from_end = u.min(last - u).max(0.0);
         let body = if from_end < FILL_END_COLS {
             mix(body, opaque(ink.end), 0.5_f64.powf(from_end))
@@ -339,9 +318,7 @@ fn pointed(t: f64, k: f64, (dx, dy): (f64, f64)) -> Vec<(f64, f64)> {
     pts.push((w - t, THUMB_SIDE - t * (root2 - 1.0)));
     pts.push((w / 2.0, THUMB_SIDE + w / 2.0 - t * root2));
     pts.push((t, THUMB_SIDE - t * (root2 - 1.0)));
-    pts.into_iter()
-        .map(|(x, y)| ((x + dx) * k, (y + dy) * k))
-        .collect()
+    pts.into_iter().map(|(x, y)| ((x + dx) * k, (y + dy) * k)).collect()
 }
 
 fn thumb(ink: &ThumbInks, d: i32) -> Canvas {
@@ -388,13 +365,8 @@ fn thumb_v(ink: &ThumbInks, d: i32) -> Canvas {
     })
 }
 
-const THUMB_STATES: [State; 5] = [
-    State::Normal,
-    State::Hot,
-    State::Pressed,
-    State::Focused,
-    State::Disabled,
-];
+const THUMB_STATES: [State; 5] =
+    [State::Normal, State::Hot, State::Pressed, State::Focused, State::Disabled];
 
 struct ThumbInks {
     outline: Color,
@@ -417,12 +389,7 @@ fn inks(state: State) -> ThumbInks {
         State::Disabled => premul(black, SHADOW_GREYED),
         _ => shadow,
     };
-    ThumbInks {
-        outline,
-        face,
-        focus: state == State::Focused,
-        under,
-    }
+    ThumbInks { outline, face, focus: state == State::Focused, under }
 }
 
 #[cfg(test)]
@@ -481,20 +448,8 @@ mod tests {
                 );
                 assert_eq!(at.scale, d, "{p:?} at {d}");
                 assert_eq!(
-                    (
-                        at.sizing,
-                        at.content,
-                        at.outset,
-                        at.true_size,
-                        at.states.len()
-                    ),
-                    (
-                        one.sizing,
-                        one.content,
-                        one.outset,
-                        one.true_size,
-                        one.states.len()
-                    ),
+                    (at.sizing, at.content, at.outset, at.true_size, at.states.len()),
+                    (one.sizing, one.content, one.outset, one.true_size, one.states.len()),
                     "{p:?} at {d}: design insets"
                 );
             }
@@ -535,9 +490,8 @@ mod tests {
 
     #[test]
     fn the_fills_are_glossy_and_flat_where_they_stretch() {
-        for (p, d) in [Part::ProgressChunk, Part::ShareChunk]
-            .into_iter()
-            .flat_map(|p| [1, 2].map(|d| (p, d)))
+        for (p, d) in
+            [Part::ProgressChunk, Part::ShareChunk].into_iter().flat_map(|p| [1, 2].map(|d| (p, d)))
         {
             let c = part(d, p).atlas;
             assert!(c.pixels.iter().all(|p| p >> 24 == 0xFF), "at {d}: opaque");
@@ -551,16 +505,9 @@ mod tests {
                 "at {d}: a hard step under the gloss"
             );
             for x in mid..mid + d {
-                assert_eq!(
-                    c.get(x, 8 * d),
-                    c.get(mid, 8 * d),
-                    "at {d}: the middle column"
-                );
+                assert_eq!(c.get(x, 8 * d), c.get(mid, 8 * d), "at {d}: the middle column");
             }
-            assert!(
-                c.get(0, 8 * d) != c.get(6 * d, 8 * d),
-                "at {d}: the end glows"
-            );
+            assert!(c.get(0, 8 * d) != c.get(6 * d, 8 * d), "at {d}: the end glows");
         }
         for p in [Part::ProgressChunk, Part::ShareChunk] {
             let two = part(2, p).atlas;
@@ -586,10 +533,7 @@ mod tests {
 
     #[test]
     fn thumbs_have_distinct_states_clear_corners_and_soft_edges() {
-        for (p, (w, h)) in [
-            (Part::TrackbarThumb, (11, 19)),
-            (Part::TrackbarThumbV, (23, 11)),
-        ] {
+        for (p, (w, h)) in [(Part::TrackbarThumb, (11, 19)), (Part::TrackbarThumbV, (23, 11))] {
             for d in [1, 2] {
                 let img = part(d, p);
                 let frames: Vec<Vec<u32>> = THUMB_STATES
@@ -613,10 +557,7 @@ mod tests {
             let one = part(1, p).atlas;
             let two = part(2, p).atlas;
             let x0 = if p == Part::TrackbarThumbV { 1 } else { 0 };
-            assert!(
-                one.get(x0, 0) >> 24 < 0x60,
-                "{p:?}: a clear top left corner"
-            );
+            assert!(one.get(x0, 0) >> 24 < 0x60, "{p:?}: a clear top left corner");
             if p == Part::TrackbarThumbV {
                 assert!(
                     (0..11).all(|y| one.get(0, y) >> 24 == 0),
@@ -646,11 +587,7 @@ mod tests {
 
     #[track_caller]
     fn pin(c: &Canvas, x: i32, y: i32, rgb: u32, what: &str) {
-        assert_eq!(
-            c.get(x, y),
-            0xFF00_0000 | rgb,
-            "{what}: ({x}, {y}) is {rgb:06X}"
-        );
+        assert_eq!(c.get(x, y), 0xFF00_0000 | rgb, "{what}: ({x}, {y}) is {rgb:06X}");
     }
 
     fn luma(p: u32) -> u32 {
@@ -660,13 +597,7 @@ mod tests {
     fn bar(fraction: f64, enabled: bool, h: i32, s: i32) -> Canvas {
         let theme = theme_for(Interface::Glass);
         let mut c = face(220, 40, s);
-        draw_progress(
-            &mut c,
-            &theme.paint(),
-            Rect::new(10, 10, 200, h),
-            fraction,
-            enabled,
-        );
+        draw_progress(&mut c, &theme.paint(), Rect::new(10, 10, 200, h), fraction, enabled);
         c
     }
 
@@ -679,15 +610,9 @@ mod tests {
         pin(&c, 110, 19, 0xC7C7C7, "the trough's middle");
         assert!(luma(c.get(10, 19)) < 0xB0, "the frame's left side");
         assert!(luma(c.get(13, 19)) < 0xC9, "the trough's ends shade darker");
-        assert!(
-            luma(c.get(11, 19)) > luma(c.get(13, 19)),
-            "its first column is lighter"
-        );
+        assert!(luma(c.get(11, 19)) > luma(c.get(13, 19)), "its first column is lighter");
         assert!(luma(c.get(208, 19)) > luma(c.get(206, 19)), "and its last");
-        assert!(
-            luma(c.get(110, 12)) > luma(c.get(110, 19)),
-            "a pale gloss on top"
-        );
+        assert!(luma(c.get(110, 12)) > luma(c.get(110, 19)), "a pale gloss on top");
         assert_ne!(c.get(10, 10), 0xFFB0_B0B0, "a rounded corner");
         assert_eq!(c.get(9, 19), FACE.argb(), "nothing left of the frame");
     }
@@ -698,15 +623,9 @@ mod tests {
         pin(&c, 11, 19, 0x27C841, "the fill's first column");
         pin(&c, 47, 19, 0x00CE31, "the fill's middle");
         let green = |p: u32| p >> 8 & 0xFF;
-        assert!(
-            green(c.get(17, 19)) < green(c.get(47, 19)),
-            "deeper toward the ends"
-        );
+        assert!(green(c.get(17, 19)) < green(c.get(47, 19)), "deeper toward the ends");
         assert!(luma(c.get(47, 11)) > 0xC0, "the fill's pale top row");
-        assert!(
-            luma(c.get(47, 26)) > luma(c.get(47, 19)),
-            "its bottom rows lift"
-        );
+        assert!(luma(c.get(47, 26)) > luma(c.get(47, 19)), "its bottom rows lift");
         pin(&c, 180, 19, 0xC7C7C7, "the trough past the fill");
         let greyed = bar(0.5, false, 18, 1);
         assert!(greyed == c, "a greyed bar draws as an enabled one");
@@ -715,13 +634,7 @@ mod tests {
     fn share(share: f64, h: i32, s: i32) -> Canvas {
         let theme = theme_for(Interface::Glass);
         let mut c = face(220, 40, s);
-        draw_share_bar(
-            &mut c,
-            &theme.paint(),
-            Rect::new(10, 10, 200, h),
-            share,
-            true,
-        );
+        draw_share_bar(&mut c, &theme.paint(), Rect::new(10, 10, 200, h), share, true);
         c
     }
 
@@ -736,27 +649,14 @@ mod tests {
             b > g && g > r + 0x40
         };
         assert!(teal(c.get(47, 19)), "a teal middle: {:08X}", c.get(47, 19));
-        assert!(
-            luma(c.get(47, 11)) > luma(c.get(47, 19)),
-            "a pale gloss on top"
-        );
-        assert!(
-            share(0.0, 18, 1) == bar(0.0, true, 18, 1),
-            "empty, a trough"
-        );
+        assert!(luma(c.get(47, 11)) > luma(c.get(47, 19)), "a pale gloss on top");
+        assert!(share(0.0, 18, 1) == bar(0.0, true, 18, 1), "empty, a trough");
         let full = share(1.0, 18, 1);
-        assert!(
-            teal(full.get(205, 19)),
-            "a full bar is teal to its right end"
-        );
+        assert!(teal(full.get(205, 19)), "a full bar is teal to its right end");
         // 10 of 198 px, under the ends' 26 each.
         let narrow = share(0.05, 18, 1);
         assert!(teal(narrow.get(15, 19)), "a narrow run is teal");
-        assert_eq!(
-            narrow.get(25, 19),
-            bar(0.0, true, 18, 1).get(25, 19),
-            "the trough after it"
-        );
+        assert_eq!(narrow.get(25, 19), bar(0.0, true, 18, 1).get(25, 19), "the trough after it");
         for (f, h) in [(0.3, 10), (0.3, 14), (0.05, 10), (1.0, 18)] {
             assert!(
                 doubles(&share(f, h, 1), &share(f, h, 2)),
@@ -830,41 +730,21 @@ mod tests {
         pin(&c, 99, 11, 0x6D6D6D, "the thumb's outline, one row down");
         pin(&c, 100, 13, 0xF2F1F2, "the face's top");
         pin(&c, 97, 16, 0x6D6D6D, "the thumb's left side");
-        assert!(
-            luma(c.get(98, 12)) > 0xC0,
-            "a light line inside the outline"
-        );
-        assert!(
-            luma(c.get(100, 21)) < luma(c.get(100, 13)),
-            "the lower face is darker"
-        );
+        assert!(luma(c.get(98, 12)) > 0xC0, "a light line inside the outline");
+        assert!(luma(c.get(100, 21)) < luma(c.get(100, 13)), "the lower face is darker");
         assert_eq!(c.get(99, 10), FACE.argb(), "nothing above the thumb");
-        assert_eq!(
-            c.get(97, 28),
-            FACE.argb(),
-            "the point leaves the corner bare"
-        );
+        assert_eq!(c.get(97, 28), FACE.argb(), "the point leaves the corner bare");
         let hot = slider(true, false, Interaction::Hot, 1);
         pin(&hot, 97, 16, 0x3B77AD, "hot: a blue outline");
         let blue = |p: u32| (p & 0xFF) > (p >> 16 & 0xFF) + 0x20;
         assert!(blue(hot.get(100, 21)), "hot: a pale blue face");
         let held = slider(true, false, Interaction::Pressed, 1);
         pin(&held, 97, 16, 0x2B5B87, "held: a deeper outline");
-        assert!(
-            luma(held.get(100, 21)) < luma(hot.get(100, 21)),
-            "held: a deeper face"
-        );
+        assert!(luma(held.get(100, 21)) < luma(hot.get(100, 21)), "held: a deeper face");
         let focused = slider(true, true, Interaction::Idle, 1);
         let p = focused.get(98, 16);
-        assert!(
-            p >> 16 & 0xFF < 0x50 && p >> 8 & 0xFF > 0xD0,
-            "focused: a cyan line {p:08X}"
-        );
-        assert_eq!(
-            focused.get(100, 21),
-            hot.get(100, 21),
-            "focused: the pale blue face"
-        );
+        assert!(p >> 16 & 0xFF < 0x50 && p >> 8 & 0xFF > 0xD0, "focused: a cyan line {p:08X}");
+        assert_eq!(focused.get(100, 21), hot.get(100, 21), "focused: the pale blue face");
         let lit = slider(true, true, Interaction::Hot, 1);
         assert!(lit == hot, "the pointer outranks the focus");
         let greyed = slider(false, true, Interaction::Hot, 1);
@@ -878,15 +758,9 @@ mod tests {
         let theme = theme_for(Interface::Glass);
         let lay = trackbar::layout(&TrackBar::new(5, 11), 10, 10, 184);
         let mut c = face(210, 40, 1);
-        let p = Paint {
-            active: false,
-            ..theme.paint()
-        };
+        let p = Paint { active: false, ..theme.paint() };
         draw_trackbar(&mut c, &p, &lay, true, true, Interaction::Idle);
-        assert!(
-            c == slider(true, false, Interaction::Idle, 1),
-            "same as unfocused"
-        );
+        assert!(c == slider(true, false, Interaction::Idle, 1), "same as unfocused");
     }
 
     #[test]
@@ -898,10 +772,7 @@ mod tests {
             (false, false, Interaction::Idle),
         ] {
             assert!(
-                doubles(
-                    &slider(enabled, focused, ptr, 1),
-                    &slider(enabled, focused, ptr, 2)
-                ),
+                doubles(&slider(enabled, focused, ptr, 1), &slider(enabled, focused, ptr, 2)),
                 "{enabled} {focused} {ptr:?}: every pixel doubles"
             );
         }
@@ -915,14 +786,7 @@ mod tests {
         draw_trackbar(&mut one, &theme.paint(), &lay, enabled, focused, ptr);
         let mut two = Canvas::new(420, 80);
         two.fill_rect(two.bounds(), FACE);
-        draw_trackbar(
-            &mut two,
-            &theme.scaled(2).paint(),
-            &lay,
-            enabled,
-            focused,
-            ptr,
-        );
+        draw_trackbar(&mut two, &theme.scaled(2).paint(), &lay, enabled, focused, ptr);
         (one, two)
     }
 
@@ -939,13 +803,7 @@ mod tests {
                 assert_eq!(two.get(x, 21), FACE.argb(), "nothing above the thumb");
                 assert_eq!(one.get(x / 2, 10), FACE.argb(), "nothing above at 1");
             }
-            pin(
-                &two,
-                200,
-                22,
-                one.get(100, 11) & 0xFF_FFFF,
-                "the outline's top",
-            );
+            pin(&two, 200, 22, one.get(100, 11) & 0xFF_FFFF, "the outline's top");
             let differs =
                 (20..62).any(|y| (194..216).any(|x| two.get(x, y) != one.get(x / 2, y / 2)));
             assert!(differs, "{enabled} {focused} {ptr:?}: redrawn, not doubled");
@@ -1010,56 +868,22 @@ mod tests {
     #[test]
     fn a_vertical_glass_thumb_is_a_rounded_bar_that_lights_blue() {
         let c = upright(true, false, Interaction::Idle, 1);
-        pin(
-            &c,
-            17,
-            45,
-            0x6D6D6D,
-            "the top outline, in the rect's top row",
-        );
-        pin(
-            &c,
-            15,
-            47,
-            0x6D6D6D,
-            "the left outline, in its first column",
-        );
-        pin(
-            &c,
-            35,
-            47,
-            0x6D6D6D,
-            "the right outline, in its last column",
-        );
+        pin(&c, 17, 45, 0x6D6D6D, "the top outline, in the rect's top row");
+        pin(&c, 15, 47, 0x6D6D6D, "the left outline, in its first column");
+        pin(&c, 35, 47, 0x6D6D6D, "the right outline, in its last column");
         pin(&c, 17, 54, 0x6D6D6D, "the bottom outline, in its tenth row");
         pin(&c, 17, 46, 0xFCFCFC, "a light row under the outline");
         pin(&c, 17, 47, 0xF2F1F2, "the face's top row");
         pin(&c, 25, 52, 0xD2D3D3, "the face's darkest row");
         pin(&c, 25, 53, 0xF4F4F4, "a light row over the bottom outline");
-        assert!(
-            luma(c.get(25, 50)) < luma(c.get(25, 48)),
-            "the face darker below its middle"
-        );
+        assert!(luma(c.get(25, 50)) < luma(c.get(25, 48)), "the face darker below its middle");
         let shade = luma(c.get(36, 50));
-        assert!(
-            (0xA0..0xE0).contains(&shade),
-            "the shadow column over the face"
-        );
+        assert!((0xA0..0xE0).contains(&shade), "the shadow column over the face");
         assert!(luma(c.get(20, 55)) < 0xF0, "the shadow row over the face");
         assert_eq!(c.get(14, 50), FACE.argb(), "nothing left of the rect");
-        assert_eq!(
-            c.get(15, 55),
-            FACE.argb(),
-            "the shadow row starts a column in"
-        );
+        assert_eq!(c.get(15, 55), FACE.argb(), "the shadow row starts a column in");
         assert_eq!(c.get(37, 49), FACE.argb(), "nothing right of the shadow");
-        pin(
-            &c,
-            37,
-            50,
-            0xC1C2C2,
-            "the thumb's tick, right against its shadow",
-        );
+        pin(&c, 37, 50, 0xC1C2C2, "the thumb's tick, right against its shadow");
         assert_eq!(c.get(25, 44), 0xFFE6_E9E9, "the track above the thumb");
         let hot = upright(true, false, Interaction::Hot, 1);
         pin(&hot, 17, 45, 0x3B77AD, "hot: a blue outline");
@@ -1069,11 +893,7 @@ mod tests {
         pin(&held, 25, 52, 0x4C99CB, "held: its darkest row");
         let focused = upright(true, true, Interaction::Idle, 1);
         pin(&focused, 17, 46, 0x3CEDFD, "focused: a cyan ring's top");
-        assert_eq!(
-            focused.get(25, 50),
-            hot.get(25, 50),
-            "focused: the pale blue face"
-        );
+        assert_eq!(focused.get(25, 50), hot.get(25, 50), "focused: the pale blue face");
         let lit = upright(true, true, Interaction::Hot, 1);
         assert!(lit == hot, "the pointer outranks the focus");
         let greyed = upright(false, true, Interaction::Hot, 1);
@@ -1086,15 +906,9 @@ mod tests {
     fn a_focused_vertical_glass_thumb_in_an_inactive_window_draws_at_rest() {
         let theme = theme_for(Interface::Glass);
         let mut c = face(50, 100, 1);
-        let p = Paint {
-            active: false,
-            ..theme.paint()
-        };
+        let p = Paint { active: false, ..theme.paint() };
         draw_vertical_trackbar(&mut c, &p, &upright_layout(), true, true, Interaction::Idle);
-        assert!(
-            c == upright(true, false, Interaction::Idle, 1),
-            "same as unfocused"
-        );
+        assert!(c == upright(true, false, Interaction::Idle, 1), "same as unfocused");
     }
 
     #[test]
@@ -1108,21 +922,8 @@ mod tests {
                 "{enabled} {focused} {ptr:?}: a scale-2 canvas doubles every pixel"
             );
             let mut two = face(100, 200, 1);
-            draw_vertical_trackbar(
-                &mut two,
-                &theme.scaled(2).paint(),
-                &lay,
-                enabled,
-                focused,
-                ptr,
-            );
-            pin(
-                &two,
-                34,
-                90,
-                one.get(17, 45) & 0xFF_FFFF,
-                "the outline's top",
-            );
+            draw_vertical_trackbar(&mut two, &theme.scaled(2).paint(), &lay, enabled, focused, ptr);
+            pin(&two, 34, 90, one.get(17, 45) & 0xFF_FFFF, "the outline's top");
             assert_eq!(two.get(28, 100), FACE.argb(), "nothing left of the rect");
             let differs =
                 (88..112).any(|y| (28..76).any(|x| two.get(x, y) != one.get(x / 2, y / 2)));
@@ -1178,10 +979,7 @@ mod tests {
                 assert_eq!(a(x, y), 255, "at {d}: ({x}, {y}) is the thumb's");
             }
             assert_eq!(a(0, 7), 0, "at {d}: nothing left of the rect");
-            assert!(
-                a(26, 7) > 0,
-                "at {d}: the shadow a column right of the rect"
-            );
+            assert!(a(26, 7) > 0, "at {d}: the shadow a column right of the rect");
             assert!(a(13, 14) > 0, "at {d}: the shadow on the rect's last row");
         }
     }

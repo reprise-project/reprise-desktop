@@ -26,10 +26,7 @@ pub fn bus_start(entry: &AppEntry, argv: &[OsString], terminal: &str) -> Option<
     }
     let extra = args.len().checked_sub(own.len() - 1)?;
     if extra == 0 {
-        return (args == &own[1..]).then_some(BusStart {
-            name,
-            uris: Vec::new(),
-        });
+        return (args == &own[1..]).then_some(BusStart { name, uris: Vec::new() });
     }
     let at = file_code_at(entry, terminal)?.checked_sub(1)?;
     let files = args.get(at..at + extra)?.to_vec();
@@ -81,9 +78,7 @@ fn uri(arg: &OsString) -> Option<String> {
     let s = arg.to_str()?;
     let (scheme, _) = s.split_once(':')?;
     let ok = scheme.starts_with(|c: char| c.is_ascii_alphabetic())
-        && scheme
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || "+-.".contains(c));
+        && scheme.chars().all(|c| c.is_ascii_alphanumeric() || "+-.".contains(c));
     ok.then(|| s.to_string())
 }
 
@@ -125,29 +120,16 @@ mod tests {
     #[test]
     fn the_entrys_own_start_activates_and_a_file_in_its_file_code_opens() {
         let e = entry("gnome-text-editor %U", true);
+        assert_eq!(bus_start(&e, &argv(&["gnome-text-editor"]), "foot"), start(&[]));
         assert_eq!(
-            bus_start(&e, &argv(&["gnome-text-editor"]), "foot"),
-            start(&[])
-        );
-        assert_eq!(
-            bus_start(
-                &e,
-                &argv(&["gnome-text-editor", "file:///tmp/a%20b.txt"]),
-                "foot"
-            ),
+            bus_start(&e, &argv(&["gnome-text-editor", "file:///tmp/a%20b.txt"]), "foot"),
             start(&["file:///tmp/a%20b.txt"])
         );
         let f = entry("/usr/bin/gnome-text-editor --new-window %F --x", true);
         assert_eq!(
             bus_start(
                 &f,
-                &argv(&[
-                    "/usr/bin/gnome-text-editor",
-                    "--new-window",
-                    "/tmp/a b.txt",
-                    "/c",
-                    "--x"
-                ]),
+                &argv(&["/usr/bin/gnome-text-editor", "--new-window", "/tmp/a b.txt", "/c", "--x"]),
                 "foot"
             ),
             start(&["file:///tmp/a%20b.txt", "file:///c"])
@@ -194,10 +176,7 @@ mod tests {
             assert_eq!(bus_start(&e, &argv(other), "foot"), None, "{other:?}");
         }
         let plain = entry("gnome-text-editor %U", false);
-        assert_eq!(
-            bus_start(&plain, &argv(&["gnome-text-editor"]), "foot"),
-            None
-        );
+        assert_eq!(bus_start(&plain, &argv(&["gnome-text-editor"]), "foot"), None);
         let mut no_name = entry("firefox %u", true);
         no_name.id = "firefox.desktop".parse().unwrap();
         assert_eq!(bus_start(&no_name, &argv(&["firefox"]), "foot"), None);
@@ -205,16 +184,9 @@ mod tests {
 
     #[test]
     fn a_flatpak_export_opens_its_files_by_exec_only_when_its_owner_is_sandboxed() {
-        let e = entry(
-            "/usr/bin/flatpak run --file-forwarding org.gnome.TextEditor @@u %U @@",
-            true,
-        );
-        let run = [
-            "/usr/bin/flatpak",
-            "run",
-            "--file-forwarding",
-            "org.gnome.TextEditor",
-        ];
+        let e =
+            entry("/usr/bin/flatpak run --file-forwarding org.gnome.TextEditor @@u %U @@", true);
+        let run = ["/usr/bin/flatpak", "run", "--file-forwarding", "org.gnome.TextEditor"];
         let with = |more: &[&str]| argv(&[&run[..], more].concat());
         assert_eq!(bus_start(&e, &with(&["@@u", "@@"]), "foot"), start(&[]));
         assert_eq!(
@@ -230,10 +202,7 @@ mod tests {
         no_name.id = "firefox.desktop".parse().unwrap();
         let apps = [entry("gnome-text-editor %U", true), no_name];
         let found = |id: &str| bus_entry(&apps, &AppId::new(id).unwrap()).map(|e| &e.exec_line);
-        assert_eq!(
-            found("org.gnome.TextEditor").map(String::as_str),
-            Some("gnome-text-editor %U")
-        );
+        assert_eq!(found("org.gnome.TextEditor").map(String::as_str), Some("gnome-text-editor %U"));
         assert_eq!(found("gnome-text-editor"), None);
         assert_eq!(found("firefox"), None, "no bus name");
         let plain = [entry("other %U", false)];

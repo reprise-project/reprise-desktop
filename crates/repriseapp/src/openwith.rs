@@ -22,10 +22,7 @@ pub struct ChooserInput {
 
 impl ChooserInput {
     pub fn opened(by_key: bool) -> ChooserInput {
-        ChooserInput {
-            cues: Cues::opened(by_key),
-            ..Default::default()
-        }
+        ChooserInput { cues: Cues::opened(by_key), ..Default::default() }
     }
 
     pub fn cues(&self) -> Cues {
@@ -83,13 +80,7 @@ impl ChooserInput {
                 Some(key) => ow.key(key),
                 None => openwith::Event::None,
             },
-            Event::Pointer(PointerInput::Press {
-                x,
-                y,
-                button: BTN_LEFT,
-                time,
-                ..
-            }) => {
+            Event::Pointer(PointerInput::Press { x, y, button: BTN_LEFT, time, .. }) => {
                 let hit = ow.hit(lay, *x, *y);
                 if self.clicks.press(hit, metrics.click(*x, *y, *time)) {
                     ow.double_click(hit)
@@ -97,12 +88,9 @@ impl ChooserInput {
                     ow.click(hit)
                 }
             }
-            Event::Pointer(PointerInput::Release {
-                x,
-                y,
-                button: BTN_LEFT,
-                ..
-            }) => ow.release(ow.hit(lay, *x, *y)),
+            Event::Pointer(PointerInput::Release { x, y, button: BTN_LEFT, .. }) => {
+                ow.release(ow.hit(lay, *x, *y))
+            }
             Event::Pointer(PointerInput::Motion { x, y }) => match ow.drag(lay, *y) {
                 Some(ev) => ev,
                 None => ow.motion(ow.hit(lay, *x, *y)),
@@ -121,10 +109,7 @@ pub fn browse_fields() -> Fields {
     Fields {
         title: tr!("browse-programs-title"),
         accept_label: tr!("browse-programs-open"),
-        filters: vec![
-            tr!("browse-programs-programs"),
-            tr!("browse-programs-all-files"),
-        ],
+        filters: vec![tr!("browse-programs-programs"), tr!("browse-programs-all-files")],
         mode: DlgMode::Open,
         multiple: false,
     }
@@ -140,16 +125,9 @@ pub fn programs_keep(
 /// `None` for a path that is not UTF-8, which cannot be run as a command line.
 pub fn program_pick(path: &Path) -> Option<Program> {
     let id = path.to_str()?.to_string();
-    let name = path
-        .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_else(|| id.clone());
-    Some(Program {
-        tell: id.clone(),
-        id,
-        name,
-        icon: Some(openwith::PROGRAM_ICON.into()),
-    })
+    let name =
+        path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| id.clone());
+    Some(Program { tell: id.clone(), id, name, icon: Some(openwith::PROGRAM_ICON.into()) })
 }
 
 #[cfg(test)]
@@ -164,12 +142,7 @@ mod tests {
     const PX: u32 = 11;
 
     fn prog(id: &str, name: &str) -> Program {
-        Program {
-            id: id.into(),
-            name: name.into(),
-            icon: None,
-            tell: id.into(),
-        }
+        Program { id: id.into(), name: name.into(), icon: None, tell: id.into() }
     }
 
     fn chooser() -> (OpenWith, Layout) {
@@ -196,22 +169,11 @@ mod tests {
     }
 
     fn press((x, y): (i32, i32), time: u32) -> Event {
-        Event::Pointer(PointerInput::Press {
-            x,
-            y,
-            button: BTN_LEFT,
-            time,
-            mods: Mods::default(),
-        })
+        Event::Pointer(PointerInput::Press { x, y, button: BTN_LEFT, time, mods: Mods::default() })
     }
 
     fn release((x, y): (i32, i32)) -> Event {
-        Event::Pointer(PointerInput::Release {
-            x,
-            y,
-            button: BTN_LEFT,
-            mods: Mods::default(),
-        })
+        Event::Pointer(PointerInput::Release { x, y, button: BTN_LEFT, mods: Mods::default() })
     }
 
     fn key(sym: u32, utf8: &str) -> Event {
@@ -224,10 +186,7 @@ mod tests {
     }
 
     fn choose(id: &str) -> openwith::Event {
-        openwith::Event::Choose {
-            id: id.into(),
-            always: false,
-        }
+        openwith::Event::Choose { id: id.into(), always: false }
     }
 
     #[test]
@@ -235,12 +194,7 @@ mod tests {
         let (mut ow, lay) = chooser();
         let mut input = ChooserInput::default();
         assert_eq!(
-            input.event(
-                &mut ow,
-                &lay,
-                &press(centre(lay.ok), 1000),
-                &Metrics::default()
-            ),
+            input.event(&mut ow, &lay, &press(centre(lay.ok), 1000), &Metrics::default()),
             openwith::Event::Redraw,
             "the press only arms OK"
         );
@@ -255,12 +209,7 @@ mod tests {
         let (mut ow, lay) = chooser();
         let mut input = ChooserInput::default();
         let motion = |(x, y)| Event::Pointer(PointerInput::Motion { x, y });
-        input.event(
-            &mut ow,
-            &lay,
-            &press(centre(lay.ok), 1000),
-            &Metrics::default(),
-        );
+        input.event(&mut ow, &lay, &press(centre(lay.ok), 1000), &Metrics::default());
         let mut drag = |at| input.event(&mut ow, &lay, &motion(at), &Metrics::default());
         assert_eq!(drag((5, 5)), openwith::Event::Redraw, "off OK it pops up");
         assert_eq!(drag((6, 5)), openwith::Event::None, "still off it");
@@ -275,19 +224,9 @@ mod tests {
     fn two_quick_presses_on_one_row_choose_it() {
         let (mut ow, lay) = chooser();
         let mut input = ChooserInput::default();
-        input.event(
-            &mut ow,
-            &lay,
-            &press(row(&lay, 2), 1000),
-            &Metrics::default(),
-        );
+        input.event(&mut ow, &lay, &press(row(&lay, 2), 1000), &Metrics::default());
         assert_eq!(
-            input.event(
-                &mut ow,
-                &lay,
-                &press(row(&lay, 2), 1300),
-                &Metrics::default()
-            ),
+            input.event(&mut ow, &lay, &press(row(&lay, 2), 1300), &Metrics::default()),
             choose("beta")
         );
     }
@@ -296,10 +235,7 @@ mod tests {
     fn presses_pair_within_the_configured_double_click_time() {
         let (mut ow, lay) = chooser();
         let mut input = ChooserInput::default();
-        let slow = Metrics {
-            double_click_ms: 900,
-            ..Metrics::default()
-        };
+        let slow = Metrics { double_click_ms: 900, ..Metrics::default() };
         input.event(&mut ow, &lay, &press(row(&lay, 2), 1000), &slow);
         assert_eq!(
             input.event(&mut ow, &lay, &press(row(&lay, 2), 1800), &slow),
@@ -312,19 +248,9 @@ mod tests {
     fn two_quick_presses_on_different_rows_only_pick_the_second() {
         let (mut ow, lay) = chooser();
         let mut input = ChooserInput::default();
-        input.event(
-            &mut ow,
-            &lay,
-            &press(row(&lay, 1), 1000),
-            &Metrics::default(),
-        );
+        input.event(&mut ow, &lay, &press(row(&lay, 1), 1000), &Metrics::default());
         assert_eq!(
-            input.event(
-                &mut ow,
-                &lay,
-                &press(row(&lay, 4), 1300),
-                &Metrics::default()
-            ),
+            input.event(&mut ow, &lay, &press(row(&lay, 4), 1300), &Metrics::default()),
             openwith::Event::Redraw
         );
         assert_eq!(ow.chosen().map(|p| p.id.as_str()), Some("gamma"));
@@ -333,9 +259,7 @@ mod tests {
     #[test]
     fn the_wheel_scrolls_the_list_under_the_pointer() {
         let (mut ow, lay) = chooser();
-        ow.list
-            .rows
-            .extend(ow.list.rows.clone().into_iter().cycle().take(15));
+        ow.list.rows.extend(ow.list.rows.clone().into_iter().cycle().take(15));
         let mut input = ChooserInput::default();
         let wheel = |(x, y), rows| Event::Pointer(PointerInput::Scroll { x, y, rows });
         assert_eq!(
@@ -344,12 +268,7 @@ mod tests {
         );
         assert_eq!(ow.list.top, 3);
         assert_eq!(
-            input.event(
-                &mut ow,
-                &lay,
-                &wheel(centre(lay.ok), 3),
-                &Metrics::default()
-            ),
+            input.event(&mut ow, &lay, &wheel(centre(lay.ok), 3), &Metrics::default()),
             openwith::Event::None,
             "off the list"
         );
@@ -376,21 +295,13 @@ mod tests {
     fn the_cues_wait_for_a_key() {
         let (mut ow, lay) = chooser();
         let mut input = ChooserInput::default();
-        input.event(
-            &mut ow,
-            &lay,
-            &press(centre(lay.cancel), 1000),
-            &Metrics::default(),
-        );
+        input.event(&mut ow, &lay, &press(centre(lay.cancel), 1000), &Metrics::default());
         input.event(&mut ow, &lay, &release((0, 0)), &Metrics::default());
         assert_eq!(input.cues(), Cues::NONE, "the pointer alone shows no cues");
         input.event(&mut ow, &lay, &key(0xff09, "\t"), &Metrics::default());
         assert_eq!(
             input.cues(),
-            Cues {
-                focus: true,
-                keys: false
-            },
+            Cues { focus: true, keys: false },
             "a key shows the rectangles only"
         );
     }
@@ -399,17 +310,8 @@ mod tests {
     fn a_readers_focus_shows_the_rectangles_only() {
         let (mut ow, lay) = chooser();
         let mut input = ChooserInput::default();
-        assert_eq!(
-            input.reader_focus(&mut ow, &lay, centre(lay.cancel)),
-            openwith::Event::Redraw
-        );
-        assert_eq!(
-            input.cues(),
-            Cues {
-                focus: true,
-                keys: false
-            }
-        );
+        assert_eq!(input.reader_focus(&mut ow, &lay, centre(lay.cancel)), openwith::Event::Redraw);
+        assert_eq!(input.cues(), Cues { focus: true, keys: false });
         assert_eq!(
             input.reader_focus(&mut ow, &lay, centre(lay.cancel)),
             openwith::Event::None,
@@ -454,9 +356,6 @@ mod tests {
         assert_eq!(p.icon.as_deref(), Some(openwith::PROGRAM_ICON));
         use std::os::unix::ffi::OsStrExt;
         let odd = Path::new(std::ffi::OsStr::from_bytes(b"/usr/bin/a\xffb"));
-        assert!(
-            program_pick(odd).is_none(),
-            "a path that is not UTF-8 is refused"
-        );
+        assert!(program_pick(odd).is_none(), "a path that is not UTF-8 is refused");
     }
 }

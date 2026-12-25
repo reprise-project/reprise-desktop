@@ -40,9 +40,7 @@ where
     T: TryFrom<zbus::OwnedVariant>,
     T::Error: Into<zbus::Error>,
 {
-    let reply = conn
-        .call_method(Some(DEST), PATH, Some(PROPERTIES), "Get", &(IFACE, name))
-        .await?;
+    let reply = conn.call_method(Some(DEST), PATH, Some(PROPERTIES), "Get", &(IFACE, name)).await?;
     let v: zbus::OwnedVariant = reply.body().deserialize()?;
     T::try_from(v).map_err(Into::into)
 }
@@ -81,16 +79,14 @@ pub fn read() -> zbus::Result<(System, Vec<String>)> {
     zbus::block_on(async {
         let conn = connect(Some(READ_TIMEOUT)).await?;
         let system = read_system(&conn).await?;
-        let zones = match conn
-            .call_method(Some(DEST), PATH, Some(IFACE), "ListTimezones", &())
-            .await
-        {
-            Ok(reply) => reply.body().deserialize()?,
-            Err(e) => {
-                log::warn!("timedated lists no zones: {e}");
-                Vec::new()
-            }
-        };
+        let zones =
+            match conn.call_method(Some(DEST), PATH, Some(IFACE), "ListTimezones", &()).await {
+                Ok(reply) => reply.body().deserialize()?,
+                Err(e) => {
+                    log::warn!("timedated lists no zones: {e}");
+                    Vec::new()
+                }
+            };
         Ok((system, listed(zones, &zone_table())))
     })
 }
@@ -109,10 +105,8 @@ pub fn listed(all: Vec<String>, table: &str) -> Vec<String> {
         .filter(|l| !l.starts_with('#'))
         .filter_map(|l| l.split('\t').nth(2))
         .collect();
-    let mut zones: Vec<String> = (all.iter())
-        .filter(|z| named.contains(z.as_str()))
-        .cloned()
-        .collect();
+    let mut zones: Vec<String> =
+        (all.iter()).filter(|z| named.contains(z.as_str())).cloned().collect();
     if zones.is_empty() {
         return all;
     }
@@ -178,11 +172,9 @@ async fn follow(zones: Sender<String>, waker: repriseapp::Waker) {
 
 fn names_zone(m: &zbus::Message) -> bool {
     type Changed = (String, HashMap<String, zbus::OwnedVariant>, Vec<String>);
-    m.body()
-        .deserialize::<Changed>()
-        .is_ok_and(|(_, changed, invalidated)| {
-            changed.contains_key(TIMEZONE) || invalidated.iter().any(|p| p == TIMEZONE)
-        })
+    m.body().deserialize::<Changed>().is_ok_and(|(_, changed, invalidated)| {
+        changed.contains_key(TIMEZONE) || invalidated.iter().any(|p| p == TIMEZONE)
+    })
 }
 
 /// Network time goes off before a time is set (timedated refuses one while it is on) and on after
@@ -374,30 +366,18 @@ mod tests {
             listed(all.clone(), table),
             ["America/New_York", "Europe/Budapest", "Europe/Kyiv", "UTC"]
         );
-        assert_eq!(
-            listed(all.clone(), ""),
-            all,
-            "no table keeps the whole list"
-        );
+        assert_eq!(listed(all.clone(), ""), all, "no table keeps the whole list");
     }
 
     #[test]
     fn access_denied_is_a_dismissal_or_a_refusal() {
-        let denied = || {
-            error(
-                "org.freedesktop.DBus.Error.AccessDenied",
-                "Permission denied",
-            )
-        };
+        let denied = || error("org.freedesktop.DBus.Error.AccessDenied", "Permission denied");
         assert_eq!(describe("SetNTP", denied(), || true), Failure::Dismissed);
         let refused = describe("SetNTP", denied(), || false);
         assert_eq!(refused, Failure::Denied("Permission denied".into()));
         let other = describe(
             "SetTime",
-            error(
-                "org.freedesktop.timedate1.AutomaticTimeSyncEnabled",
-                "NTP is on",
-            ),
+            error("org.freedesktop.timedate1.AutomaticTimeSyncEnabled", "NTP is on"),
             || panic!("only a refusal asks whether the prompt was dismissed"),
         );
         assert_eq!(other, Failure::Text("NTP is on".into()));
@@ -475,11 +455,7 @@ mod tests {
                 let detail = |k: &str| HashMap::from([(k.to_string(), "1".to_string())]);
                 match (flags, st.prompt) {
                     (0, Prompt::NotKept) => (false, true, HashMap::new()),
-                    (0, _) => (
-                        false,
-                        true,
-                        detail("polkit.retains_authorization_after_challenge"),
-                    ),
+                    (0, _) => (false, true, detail("polkit.retains_authorization_after_challenge")),
                     (_, Prompt::Dismissed) => (false, false, detail("polkit.dismissed")),
                     (_, Prompt::Refused) => (false, false, HashMap::new()),
                     _ => (true, false, detail("polkit.temporary_authorization_id")),
@@ -502,11 +478,7 @@ mod tests {
             }
 
             fn set_timezone(&self, zone: String, _interactive: bool) {
-                self.0
-                    .lock()
-                    .unwrap()
-                    .calls
-                    .push(format!("SetTimezone {zone}"));
+                self.0.lock().unwrap().calls.push(format!("SetTimezone {zone}"));
             }
 
             fn set_time(&self, _usec: i64, _relative: bool, _interactive: bool) {
@@ -580,10 +552,7 @@ mod tests {
             };
             for (fails_after, made) in [(0, false), (1, true)] {
                 let zone = (fails_after == 1).then(|| "Europe/Budapest".to_string());
-                let change = Change {
-                    zone,
-                    ..on_in_budapest.clone()
-                };
+                let change = Change { zone, ..on_in_budapest.clone() };
                 let Some((answer, _, was)) = applied_to(Some(Prompt::Kept), fails_after, &change)
                 else {
                     return;
@@ -596,13 +565,7 @@ mod tests {
         fn off_and_set() -> Change {
             Change {
                 ntp: Some(false),
-                time: Some(Local {
-                    year: 2026,
-                    month: 12,
-                    day: 18,
-                    h: 9,
-                    ..Local::default()
-                }),
+                time: Some(Local { year: 2026, month: 12, day: 18, h: 9, ..Local::default() }),
                 ..Change::default()
             }
         }
@@ -622,10 +585,7 @@ mod tests {
                     "SetTime",
                 ]
             );
-            let zone_and_time = Change {
-                zone: Some("Europe/Budapest".into()),
-                ..off_and_set()
-            };
+            let zone_and_time = Change { zone: Some("Europe/Budapest".into()), ..off_and_set() };
             let Some((_, calls)) = applied(Prompt::Kept, &zone_and_time) else {
                 return;
             };
@@ -647,10 +607,7 @@ mod tests {
                 return;
             };
             assert_eq!(answer, Err(Failure::Dismissed));
-            assert_eq!(
-                calls,
-                ["CheckAuthorization flags=0", "CheckAuthorization flags=1"]
-            );
+            assert_eq!(calls, ["CheckAuthorization flags=0", "CheckAuthorization flags=1"]);
         }
 
         #[test]
@@ -660,14 +617,9 @@ mod tests {
             };
             assert_eq!(
                 answer,
-                Err(Failure::Denied(
-                    "You are not allowed to make this change.".into()
-                ))
+                Err(Failure::Denied("You are not allowed to make this change.".into()))
             );
-            assert_eq!(
-                calls,
-                ["CheckAuthorization flags=0", "CheckAuthorization flags=1"]
-            );
+            assert_eq!(calls, ["CheckAuthorization flags=0", "CheckAuthorization flags=1"]);
         }
 
         #[test]
@@ -684,14 +636,8 @@ mod tests {
             let Some((_, calls)) = applied(Prompt::NotKept, &off_and_set()) else {
                 return;
             };
-            assert_eq!(
-                calls,
-                ["CheckAuthorization flags=0", "SetNTP false", "SetTime"]
-            );
-            let time_alone = Change {
-                ntp: None,
-                ..off_and_set()
-            };
+            assert_eq!(calls, ["CheckAuthorization flags=0", "SetNTP false", "SetTime"]);
+            let time_alone = Change { ntp: None, ..off_and_set() };
             let Some((_, calls)) = applied(Prompt::Kept, &time_alone) else {
                 return;
             };

@@ -136,10 +136,7 @@ fn open(state: &mut State, w: WindowId) {
     };
     state.mini_views.minis.push(mini);
     rebuild(state, id);
-    log::info!(
-        "mini view {id}: {:?} at {rect:?}",
-        state.win(w).map(|x| x.app())
-    );
+    log::info!("mini view {id}: {:?} at {rect:?}", state.win(w).map(|x| x.app()));
 }
 
 /// For its rect and the output under it.
@@ -148,10 +145,8 @@ fn rebuild(state: &mut State, id: u64) {
         return;
     };
     let (w, tree, rect) = (m.window, m.tree, m.rect);
-    let out = state.output_at(
-        f64::from(rect.x + rect.width / 2),
-        f64::from(rect.y + rect.height / 2),
-    );
+    let out =
+        state.output_at(f64::from(rect.x + rect.width / 2), f64::from(rect.y + rect.height / 2));
     let scale = state.draw_scale_at(out.as_ref()).max(1);
     let layout = m.layout();
     let old_thumb = state.mini_views.get_mut(id).and_then(|m| m.thumb.take());
@@ -165,10 +160,7 @@ fn rebuild(state: &mut State, id: u64) {
     scene.set_position(tree, rect.x, rect.y);
     let frame = scene.buffer_create(tree);
     let (fw, fh) = layout.size;
-    scene.set_input(
-        frame,
-        Input::Rect(Rectangle::new((0, 0).into(), (fw, fh).into())),
-    );
+    scene.set_input(frame, Input::Rect(Rectangle::new((0, 0).into(), (fw, fh).into())));
     let thumb = state.thumb_create(w, tree, layout.picture, scale, Framing::Client);
     // Dropped after the new one is made, so a minimized window is never suspended in between.
     if let Some(t) = old_thumb {
@@ -194,8 +186,7 @@ fn rebuild(state: &mut State, id: u64) {
         m.thumb = thumb;
         m.scale = scale;
         let glass_tree = m.glass_tree;
-        m.backdrop
-            .set(&mut state.scene, &state.glass, glass_tree, pane);
+        m.backdrop.set(&mut state.scene, &state.glass, glass_tree, pane);
     }
     if thumb.is_none() {
         log::info!("mini view {id}: the window has no picture now, showing none");
@@ -236,8 +227,7 @@ pub fn close(state: &mut State, id: u64) {
     if let Some(t) = m.thumb.take() {
         state.thumb_drop(t);
     }
-    m.backdrop
-        .set(&mut state.scene, &state.glass, m.glass_tree, None);
+    m.backdrop.set(&mut state.scene, &state.glass, m.glass_tree, None);
     state.destroy_redrawn(m.tree);
     crate::access::touch(state);
 }
@@ -296,10 +286,8 @@ pub fn output_gone(state: &mut State) {
             continue;
         };
         let size = miniview::size_for(m.look, m.rect.width, aspect, miniview::room(work));
-        let taken: Vec<Rect> = (state.mini_views.minis.iter())
-            .filter(|o| o.id != id)
-            .map(|o| o.rect)
-            .collect();
+        let taken: Vec<Rect> =
+            (state.mini_views.minis.iter()).filter(|o| o.id != id).map(|o| o.rect).collect();
         let rect = miniview::place(work, size, &taken);
         if let Some(m) = state.mini_views.get_mut(id) {
             m.rect = rect;
@@ -345,12 +333,8 @@ pub fn press(state: &mut State, id: u64, part: Option<Part>, at: (f64, f64), tim
     match part {
         Some(Part::Close) => close(state, id),
         Some(Part::Grip) => {
-            state.interaction = crate::input::Interaction::MiniResize {
-                id,
-                start: rect,
-                cx: at.0,
-                cy: at.1,
-            };
+            state.interaction =
+                crate::input::Interaction::MiniResize { id, start: rect, cx: at.0, cy: at.1 };
         }
         Some(Part::Body) => {
             let click = (state.config.theme.metrics).click(at.0 as i32, at.1 as i32, time);
@@ -376,27 +360,14 @@ pub fn press(state: &mut State, id: u64, part: Option<Part>, at: (f64, f64), tim
 
 /// Moved once past `desktop::DRAG_PX`.
 pub fn drag_to(state: &mut State, x: f64, y: f64) {
-    let crate::input::Interaction::MiniMove {
-        id,
-        dx,
-        dy,
-        press,
-        moved,
-    } = state.interaction
-    else {
+    let crate::input::Interaction::MiniMove { id, dx, dy, press, moved } = state.interaction else {
         return;
     };
     let far = (x - press.0).abs().max((y - press.1).abs()) >= f64::from(crate::desktop::DRAG_PX);
     if !moved && !far {
         return;
     }
-    state.interaction = crate::input::Interaction::MiniMove {
-        id,
-        dx,
-        dy,
-        press,
-        moved: true,
-    };
+    state.interaction = crate::input::Interaction::MiniMove { id, dx, dy, press, moved: true };
     let Some(m) = state.mini_views.get_mut(id) else {
         return;
     };
@@ -431,9 +402,7 @@ pub fn size_to(state: &mut State, id: u64, start: Rect, (dx, dy): (f64, f64)) {
 /// A move that never moved is a click, which brings up the window.
 pub fn released(state: &mut State, was: crate::input::Interaction) {
     match was {
-        crate::input::Interaction::MiniMove {
-            id, moved: false, ..
-        } => {
+        crate::input::Interaction::MiniMove { id, moved: false, .. } => {
             if let Some(w) = state.mini_views.window(id) {
                 state.bring_up(w);
             }
@@ -462,10 +431,7 @@ impl MiniViews {
 pub fn access(state: &State, id: u64) -> Option<reprisekit::access::Tree> {
     use reprisekit::access::{ROOT, accesskit::Role};
     let m = state.mini_views.get(id)?;
-    let title = state
-        .win(m.window)
-        .map(|x| x.shown_title())
-        .unwrap_or_default();
+    let title = state.win(m.window).map(|x| x.shown_title()).unwrap_or_default();
     let mut tree = crate::access::root(Role::Window, &miniview::title(&title), m.rect);
     miniview::access(&m.layout(), m.hot, &mut tree, ROOT);
     Some(tree)
@@ -501,20 +467,13 @@ mod tests {
         let r = h.state.mini_views.rect(id).unwrap();
         let work = h.state.usable_area(h.state.scene.outputs().first());
         assert_eq!(r.width, 320);
-        assert_eq!(
-            (r.right(), r.bottom()),
-            (work.right() - 16, work.bottom() - 16)
-        );
+        assert_eq!((r.right(), r.bottom()), (work.right() - 16, work.bottom() - 16));
         assert_eq!(r.height, 6 + 236, "the window's 4:3 picture");
         let m = h.state.mini_views.get(id).unwrap();
         assert_eq!(h.state.scene.parent(m.tree), Some(h.state.layers.minis));
         assert!(m.thumb.is_some(), "a live picture");
         super::toggle(&mut h.state, t.id);
-        assert_eq!(
-            h.state.mini_views.of(t.id),
-            None,
-            "Mini View again closes it"
-        );
+        assert_eq!(h.state.mini_views.of(t.id), None, "Mini View again closes it");
     }
 
     #[test]
@@ -595,10 +554,7 @@ mod tests {
         assert!(!h.state.thumb_marked(thumb), "drawn as it opened");
         // Headless nothing draws, so the mark stays: it shows the commit reached the picture.
         h.draw_self(&mut c, t, 0xFF00_FF00);
-        assert!(
-            h.state.thumb_marked(thumb),
-            "a minimized window's commit draws it again"
-        );
+        assert!(h.state.thumb_marked(thumb), "a minimized window's commit draws it again");
     }
 
     fn suspended(h: &Harness, t: Toplevel) -> bool {
@@ -677,11 +633,7 @@ mod tests {
         assert_eq!(h.state.mini_views.of(t.id), Some(id), "a click keeps it");
         h.state.focus_window(other.id);
         h.click(x + 1.0, y);
-        assert_eq!(
-            h.state.mini_views.of(t.id),
-            None,
-            "the second click closes it"
-        );
+        assert_eq!(h.state.mini_views.of(t.id), None, "the second click closes it");
         assert_eq!(h.state.focused, Some(t.id));
     }
 

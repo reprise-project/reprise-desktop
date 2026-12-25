@@ -90,11 +90,7 @@ const CONNECT_LABEL: &str = "connect_label";
 const CONNECT: &str = "connect";
 const CONNECT_Y: i32 = SOURCE_Y + GROUP_H + 24;
 fn connect_rows() -> [String; 3] {
-    [
-        tr!("connect-playback"),
-        tr!("connect-both"),
-        tr!("connect-keep"),
-    ]
+    [tr!("connect-playback"), tr!("connect-both"), tr!("connect-keep")]
 }
 
 const APP_GROUP: &str = "app_group";
@@ -227,13 +223,7 @@ impl Sheet {
     pub fn new(snap: &Snapshot, icons: Icons, connect: OnConnect, boost: bool) -> Sheet {
         let mut items = row_items(&SINK, SINK_Y, &tr!("group-playback"));
         items.extend(row_items(&SOURCE, SOURCE_Y, &tr!("group-recording")));
-        items.push(Item::label_at(
-            CONNECT_LABEL,
-            21,
-            CONNECT_Y - 16,
-            220,
-            &tr!("connect-label"),
-        ));
+        items.push(Item::label_at(CONNECT_LABEL, 21, CONNECT_Y - 16, 220, &tr!("connect-label")));
         items.push(Item::combo(
             CONNECT,
             21,
@@ -242,10 +232,7 @@ impl Sheet {
             &connect_rows().each_ref().map(String::as_str),
             3,
         ));
-        let pages = vec![
-            Form::new(items).set_in(DialogFont::ShellDlg),
-            Form::new(app_items()),
-        ];
+        let pages = vec![Form::new(items).set_in(DialogFont::ShellDlg), Form::new(app_items())];
         let mut sheet = Sheet {
             sheet: PropSheet::new(&tabs().each_ref().map(String::as_str), pages, CLIENT),
             applied: snap.clone(),
@@ -289,10 +276,7 @@ impl Sheet {
             if let Some(Control::TrackBar(t)) =
                 self.sheet.pages[page].item_mut(id).map(|i| &mut i.control)
             {
-                *t = TrackBar {
-                    enabled: t.enabled,
-                    ..bar
-                };
+                *t = TrackBar { enabled: t.enabled, ..bar };
             }
         }
         self.write();
@@ -398,19 +382,11 @@ impl Sheet {
     }
 
     fn list(&self, sink: bool) -> &[Device] {
-        if sink {
-            &self.applied.sinks
-        } else {
-            &self.applied.sources
-        }
+        if sink { &self.applied.sinks } else { &self.applied.sources }
     }
 
     fn pick(&self, sink: bool) -> Option<usize> {
-        if sink {
-            self.pending.sink
-        } else {
-            self.pending.source
-        }
+        if sink { self.pending.sink } else { self.pending.source }
     }
 
     fn set_pick(&mut self, sink: bool, i: Option<usize>) {
@@ -423,30 +399,17 @@ impl Sheet {
 
     /// A card the snapshot does not list counts as on.
     fn card_was_on(&self, id: u32) -> bool {
-        self.applied
-            .cards
-            .iter()
-            .find(|c| c.id == id)
-            .is_none_or(|c| !c.off)
+        self.applied.cards.iter().find(|c| c.id == id).is_none_or(|c| !c.off)
     }
 
     fn card_on(&self, id: u32) -> bool {
-        self.pending
-            .cards
-            .get(&id)
-            .copied()
-            .unwrap_or_else(|| self.card_was_on(id))
+        self.pending.cards.get(&id).copied().unwrap_or_else(|| self.card_was_on(id))
     }
 
     /// A sink's monitor goes with its sink's card, though it has none of its own to Disable.
     fn device_on(&self, d: &Device) -> bool {
         let card = match crate::pipewire::monitored_sink(d.id) {
-            Some(sink) => self
-                .applied
-                .sinks
-                .iter()
-                .find(|s| s.id == sink)
-                .and_then(|s| s.card),
+            Some(sink) => self.applied.sinks.iter().find(|s| s.id == sink).and_then(|s| s.card),
             None => d.card,
         };
         card.is_none_or(|c| self.card_on(c))
@@ -522,9 +485,8 @@ impl Sheet {
         self.levels = levels;
         for ids in [&SINK, &SOURCE] {
             let meters = self.row_meters(ids.sink);
-            if let Some(Control::ListBox { list, .. }) = self.sheet.pages[AUDIO]
-                .item_mut(ids.list)
-                .map(|i| &mut i.control)
+            if let Some(Control::ListBox { list, .. }) =
+                self.sheet.pages[AUDIO].item_mut(ids.list).map(|i| &mut i.control)
             {
                 list.meters = meters;
             }
@@ -551,11 +513,7 @@ impl Sheet {
                     true => levels.get(&t).copied().unwrap_or(0.0),
                     false => 0.0,
                 };
-                Some(PeakMeter {
-                    level,
-                    hold: None,
-                    enabled,
-                })
+                Some(PeakMeter { level, hold: None, enabled })
             })
             .collect()
     }
@@ -577,11 +535,8 @@ impl Sheet {
                 .position(|d| d.name == *name)
                 .map(Entry::Device)
                 .or_else(|| card.and_then(card_row)),
-            Held::Card(c) => card_row(*c).or_else(|| {
-                list.iter()
-                    .position(|d| d.card == Some(*c))
-                    .map(Entry::Device)
-            }),
+            Held::Card(c) => card_row(*c)
+                .or_else(|| list.iter().position(|d| d.card == Some(*c)).map(Entry::Device)),
         }
     }
 
@@ -692,19 +647,8 @@ impl Sheet {
         ] {
             let (list, default) = row_of(&self.applied, sink);
             let sel = sel.filter(|&i| list.get(i).is_some_and(|d| self.device_on(d)));
-            let direction = if sink {
-                Direction::Output
-            } else {
-                Direction::Input
-            };
-            row_changes(
-                direction,
-                self.scale(sink),
-                (list, default, sel),
-                volume,
-                mute,
-                &mut out,
-            );
+            let direction = if sink { Direction::Output } else { Direction::Input };
+            row_changes(direction, self.scale(sink), (list, default, sel), volume, mute, &mut out);
         }
         let scale = self.scale(true);
         for app in &self.applied.apps {
@@ -798,9 +742,7 @@ impl Sheet {
         let pick = self.pick(sink);
         let old = pick.and_then(|i| old_list.get(i));
         let moved = pick != named_index(old_list, old_default);
-        let held = old
-            .filter(|_| moved)
-            .and_then(|o| list.iter().position(|d| d.name == o.name));
+        let held = old.filter(|_| moved).and_then(|o| list.iter().position(|d| d.name == o.name));
         let pick = held.or_else(|| named_index(list, default));
         let Some(d) = pick.and_then(|i| list.get(i)) else {
             return (pick, 0.0, false);
@@ -813,11 +755,8 @@ impl Sheet {
         match old.filter(|o| o.name == d.name) {
             Some(o) => {
                 let scale = self.scale(sink);
-                let volume = if scale.pos(volume) == scale.pos(o.volume) {
-                    d.volume
-                } else {
-                    volume
-                };
+                let volume =
+                    if scale.pos(volume) == scale.pos(o.volume) { d.volume } else { volume };
                 (pick, volume, if mute == o.mute { d.mute } else { mute })
             }
             None => (pick, d.volume, d.mute),
@@ -825,9 +764,7 @@ impl Sheet {
     }
 
     fn selected_name(&self, sink: bool) -> Option<String> {
-        self.pick(sink)
-            .and_then(|i| self.list(sink).get(i))
-            .map(|d| d.name.clone())
+        self.pick(sink).and_then(|i| self.list(sink).get(i)).map(|d| d.name.clone())
     }
 
     /// Folds the pending state into `applied` so Apply greys at once; the `pw-dump` that follows
@@ -1000,18 +937,14 @@ impl Sheet {
         let k = usize::from(!ids.sink);
         let old = self.selected(ids);
         let entries = self.entries(ids.sink);
-        let rows: Vec<(String, String, bool)> = entries
-            .iter()
-            .map(|&e| self.entry_text(e, ids.sink))
-            .collect();
+        let rows: Vec<(String, String, bool)> =
+            entries.iter().map(|&e| self.entry_text(e, ids.sink)).collect();
         let pick = self.pick(ids.sink);
         let sel = old
             .and_then(|o| entries.iter().position(|e| *e == o))
             .or_else(|| pick.and_then(|i| entries.iter().position(|e| *e == Entry::Device(i))))
             .or_else(|| (!entries.is_empty()).then_some(0));
-        let on = pick
-            .and_then(|i| self.list(ids.sink).get(i))
-            .is_some_and(|d| self.device_on(d));
+        let on = pick.and_then(|i| self.list(ids.sink).get(i)).is_some_and(|d| self.device_on(d));
         let (volume, mute) = if ids.sink {
             (self.pending.sink_volume, self.pending.sink_mute)
         } else {
@@ -1051,18 +984,8 @@ impl Sheet {
             if items.is_empty() {
                 (items, greyed) = (vec![(ids.empty)()], vec![true]);
             }
-            *icons = if entries.is_empty() {
-                vec![None]
-            } else {
-                vec![icon; entries.len()]
-            };
-            let rows = ListBox {
-                greyed,
-                detail,
-                tall: true,
-                meters,
-                ..ListBox::new(items, None)
-            };
+            *icons = if entries.is_empty() { vec![None] } else { vec![icon; entries.len()] };
+            let rows = ListBox { greyed, detail, tall: true, meters, ..ListBox::new(items, None) };
             update_list(list, rows, sel, LIST_ROWS);
         }
         if let Some(item) = page.item_mut(ids.set_default) {
@@ -1107,24 +1030,16 @@ impl Sheet {
             .iter()
             .map(|a| {
                 let (volume, mute) = self.app_values(a);
-                let detail = if mute {
-                    tr!("muted")
-                } else {
-                    volume_percent(scale, volume)
-                };
+                let detail = if mute { tr!("muted") } else { volume_percent(scale, volume) };
                 let icon = self.app_icons.get(&a.key).and_then(|i| i.small.clone());
                 (crate::app_name(a), detail, icon)
             })
             .collect();
         let chosen = sel.map(|i| &apps[i]);
         let (volume, mute) = chosen.map_or((0.0, false), |a| self.app_values(a));
-        let large = chosen
-            .and_then(|a| self.app_icons.get(&a.key))
-            .and_then(|i| i.large.clone());
+        let large = chosen.and_then(|a| self.app_icons.get(&a.key)).and_then(|i| i.large.clone());
         let on = chosen.is_some();
-        let keys = (apps.iter())
-            .map(|a| (a.key.clone(), a.program.clone()))
-            .collect();
+        let keys = (apps.iter()).map(|a| (a.key.clone(), a.program.clone())).collect();
         let mut outputs: Vec<String> = std::iter::once(app_default())
             .chain(self.applied.sinks.iter().map(|d| d.label.clone()))
             .collect();
@@ -1158,11 +1073,7 @@ impl Sheet {
             update_list(list, fresh, sel, APP_ROWS);
         }
         if let Some(item) = page.item_mut(APP_ICON) {
-            item.control = Control::Picture {
-                canvas: large,
-                frame: 0,
-                sharp: None,
-            };
+            item.control = Control::Picture { canvas: large, frame: 0, sharp: None };
         }
         let same = match page.item(APP_OUTPUT).map(|i| &i.control) {
             Some(Control::Combo(c)) => c.items.iter().map(|i| &i.text).eq(outputs.iter()),
@@ -1182,14 +1093,7 @@ impl Sheet {
         page.set_enabled(APP_OUTPUT_LABEL, on);
         page.set_enabled(APP_TRACK, on);
         page.set_track(APP_TRACK, scale.pos(volume));
-        page.set_text(
-            APP_PERCENT,
-            &if on {
-                volume_percent(scale, volume)
-            } else {
-                String::new()
-            },
-        );
+        page.set_text(APP_PERCENT, &if on { volume_percent(scale, volume) } else { String::new() });
         page.set_enabled(APP_PERCENT, on);
         page.set_enabled(APP_VOLUME_LABEL, on);
         if let Some(item) = page.item_mut(APP_MUTE) {
@@ -1212,52 +1116,23 @@ fn app_items() -> Vec<Item> {
         Item::new(
             APP_GROUP,
             Rect::new(21, y, 320, SOURCE_Y + GROUP_H - y),
-            Control::Group {
-                title: tr!("program-volume"),
-                enabled: true,
-            },
+            Control::Group { title: tr!("program-volume"), enabled: true },
         ),
         Item::new(
             APP_ICON,
             Rect::new(28 + inset, y + 18 + inset, ICON_PX, ICON_PX),
-            Control::Picture {
-                canvas: None,
-                frame: 0,
-                sharp: None,
-            },
+            Control::Picture { canvas: None, frame: 0, sharp: None },
         )
         .grows(),
         Item::new(
             APP_LIST,
             Rect::new(70, y + 18, 261, list_h),
-            Control::ListBox {
-                list: ListBox::new(Vec::new(), None),
-                icons: Vec::new(),
-            },
+            Control::ListBox { list: ListBox::new(Vec::new(), None), icons: Vec::new() },
         )
         .named(tr!("programs-list")),
-        Item::label_at(
-            APP_OUTPUT_LABEL,
-            71,
-            APP_OUTPUT_Y + 4,
-            44,
-            &tr!("output-label"),
-        ),
-        Item::combo(
-            APP_OUTPUT,
-            120,
-            APP_OUTPUT_Y,
-            211,
-            &[&app_default()],
-            APP_OUTPUT_ROWS,
-        ),
-        Item::label_at(
-            APP_VOLUME_LABEL,
-            71,
-            APP_TRACK_Y + 4,
-            44,
-            &tr!("volume-label"),
-        ),
+        Item::label_at(APP_OUTPUT_LABEL, 71, APP_OUTPUT_Y + 4, 44, &tr!("output-label")),
+        Item::combo(APP_OUTPUT, 120, APP_OUTPUT_Y, 211, &[&app_default()], APP_OUTPUT_ROWS),
+        Item::label_at(APP_VOLUME_LABEL, 71, APP_TRACK_Y + 4, 44, &tr!("volume-label")),
         Item::new(
             APP_TRACK,
             Rect::new(120, APP_TRACK_Y, 130, trackbar::HEIGHT),
@@ -1268,29 +1143,17 @@ fn app_items() -> Vec<Item> {
         Item::new(
             APP_MUTE,
             Rect::new(290, APP_TRACK_Y + 8, 13, 13),
-            Control::Check {
-                label: tr!("mute"),
-                checked: false,
-                enabled: true,
-                mixed: None,
-            },
+            Control::Check { label: tr!("mute"), checked: false, enabled: true, mixed: None },
         ),
     ]
 }
 
 fn button(label: &str, enabled: bool) -> Control {
-    Control::Button {
-        label: label.into(),
-        enabled,
-        default: false,
-    }
+    Control::Button { label: label.into(), enabled, default: false }
 }
 
 fn volume_percent(scale: Scale, volume: f64) -> String {
-    tr!(
-        "volume-percent",
-        percent = scale.percent(scale.pos(volume)) as i64
-    )
+    tr!("volume-percent", percent = scale.percent(scale.pos(volume)) as i64)
 }
 
 /// Shaded past 100 % when it runs on.
@@ -1304,12 +1167,7 @@ fn update_list(list: &mut ListBox, rows: ListBox, sel: Option<usize>, visible: u
     let was = list.selected;
     let top = list.top.min(rows.items.len().saturating_sub(visible));
     let hot = list.hot.filter(|_| top == list.top);
-    list.refill(ListBox {
-        selected: sel,
-        top,
-        hot: hot.filter(|&i| i < rows.items.len()),
-        ..rows
-    });
+    list.refill(ListBox { selected: sel, top, hot: hot.filter(|&i| i < rows.items.len()), ..rows });
     if let Some(i) = sel.filter(|_| sel != was) {
         list.reveal(i, visible);
     }
@@ -1345,15 +1203,11 @@ fn row_changes(
     if sel != named_index(list, default) {
         out.push(Change::Default(direction, d.name.clone()));
     }
-    let volume_set = out
-        .iter()
-        .any(|c| matches!(c, Change::Volume(id, _) if *id == d.id));
+    let volume_set = out.iter().any(|c| matches!(c, Change::Volume(id, _) if *id == d.id));
     if !volume_set && scale.pos(volume) != scale.pos(d.volume) {
         out.push(Change::Volume(d.id, quantized(scale, volume)));
     }
-    let mute_set = out
-        .iter()
-        .any(|c| matches!(c, Change::Mute(id, _) if *id == d.id));
+    let mute_set = out.iter().any(|c| matches!(c, Change::Mute(id, _) if *id == d.id));
     if !mute_set && mute != d.mute {
         out.push(Change::Mute(d.id, mute));
     }
@@ -1364,18 +1218,12 @@ fn row_items(ids: &Row, y: i32, title: &str) -> Vec<Item> {
         Item::new(
             ids.group,
             Rect::new(21, y, 320, GROUP_H),
-            Control::Group {
-                title: title.into(),
-                enabled: true,
-            },
+            Control::Group { title: title.into(), enabled: true },
         ),
         Item::new(
             ids.list,
             Rect::new(31, y + 18, 300, LIST_H),
-            Control::ListBox {
-                list: ListBox::new(Vec::new(), None),
-                icons: Vec::new(),
-            },
+            Control::ListBox { list: ListBox::new(Vec::new(), None), icons: Vec::new() },
         )
         .named(match ids.sink {
             true => tr!("playback-devices"),
@@ -1396,13 +1244,7 @@ fn row_items(ids: &Row, y: i32, title: &str) -> Vec<Item> {
             Rect::new(226, y + BUTTONS_DY, 105, 23),
             button(&(ids.mixer_label)(), true),
         ),
-        Item::label_at(
-            ids.volume_label,
-            71,
-            y + TRACK_DY + 4,
-            44,
-            &tr!("volume-label"),
-        ),
+        Item::label_at(ids.volume_label, 71, y + TRACK_DY + 4, 44, &tr!("volume-label")),
         Item::new(
             ids.track,
             Rect::new(120, y + TRACK_DY, 130, trackbar::HEIGHT),
@@ -1413,12 +1255,7 @@ fn row_items(ids: &Row, y: i32, title: &str) -> Vec<Item> {
         Item::new(
             ids.mute,
             Rect::new(290, y + TRACK_DY + 8, 13, 13),
-            Control::Check {
-                label: tr!("mute"),
-                checked: false,
-                enabled: true,
-                mixed: None,
-            },
+            Control::Check { label: tr!("mute"), checked: false, enabled: true, mixed: None },
         ),
     ]
 }
@@ -1428,9 +1265,7 @@ impl Pending {
         let sink = named_index(&snap.sinks, snap.default_sink.as_deref());
         let source = named_index(&snap.sources, snap.default_source.as_deref());
         let at = |list: &[Device], i: Option<usize>| {
-            i.and_then(|i| list.get(i))
-                .map(|d| (d.volume, d.mute))
-                .unwrap_or((0.0, false))
+            i.and_then(|i| list.get(i)).map(|d| (d.volume, d.mute)).unwrap_or((0.0, false))
         };
         let (sink_volume, sink_mute) = at(&snap.sinks, sink);
         let (source_volume, source_mute) = at(&snap.sources, source);
@@ -1500,10 +1335,7 @@ mod tests {
             default_source: Some("mic".into()),
             configured_sink: None,
             configured_source: None,
-            cards: vec![
-                card(40, "Built-in Audio", false),
-                card(41, "USB Headset", true),
-            ],
+            cards: vec![card(40, "Built-in Audio", false), card(41, "USB Headset", true)],
             apps: Vec::new(),
         }
     }
@@ -1517,10 +1349,7 @@ mod tests {
         let mut s = sheet(&fixture());
         let theme = reprisekit::theme::Theme::default();
         let text = reprisekit::text::TextRenderer::load(&theme.fonts);
-        assert_eq!(
-            s.sheet.unnamed(&text, theme.fonts.size_px),
-            Vec::<String>::new()
-        );
+        assert_eq!(s.sheet.unnamed(&text, theme.fonts.size_px), Vec::<String>::new());
     }
 
     #[test]
@@ -1551,12 +1380,10 @@ mod tests {
     /// As "name (state)", or the name alone where the state line is empty.
     fn rows(l: &ListBox) -> Vec<String> {
         (l.items.iter().enumerate())
-            .map(
-                |(i, name)| match l.detail.get(i).filter(|d| !d.is_empty()) {
-                    Some(d) => format!("{name} ({d})"),
-                    None => name.clone(),
-                },
-            )
+            .map(|(i, name)| match l.detail.get(i).filter(|d| !d.is_empty()) {
+                Some(d) => format!("{name} ({d})"),
+                None => name.clone(),
+            })
             .collect()
     }
 
@@ -1590,9 +1417,7 @@ mod tests {
 
     fn check(s: &Sheet, id: &str) -> (bool, bool) {
         match &s.sheet.open().item(id).expect("check exists").control {
-            Control::Check {
-                checked, enabled, ..
-            } => (*checked, *enabled),
+            Control::Check { checked, enabled, .. } => (*checked, *enabled),
             other => panic!("{id} is {other:?}"),
         }
     }
@@ -1614,27 +1439,15 @@ mod tests {
     #[test]
     fn each_rows_volume_button_opens_volume_control_on_its_side() {
         let mut s = sheet(&fixture());
-        assert_eq!(
-            rect_of(&s, SINK.mixer),
-            Rect::new(226, SINK_Y + BUTTONS_DY, 105, 23)
-        );
-        assert_eq!(
-            rect_of(&s, SOURCE.mixer),
-            Rect::new(226, SOURCE_Y + BUTTONS_DY, 105, 23)
-        );
+        assert_eq!(rect_of(&s, SINK.mixer), Rect::new(226, SINK_Y + BUTTONS_DY, 105, 23));
+        assert_eq!(rect_of(&s, SOURCE.mixer), Rect::new(226, SOURCE_Y + BUTTONS_DY, 105, 23));
         assert_eq!(
             rect_of(&s, SINK.mixer).right(),
             rect_of(&s, SINK.list).right(),
             "flush with the list"
         );
-        assert_eq!(
-            press_button(&mut s, SINK.mixer),
-            Outcome::VolumeControl { record: false }
-        );
-        assert_eq!(
-            press_button(&mut s, SOURCE.mixer),
-            Outcome::VolumeControl { record: true }
-        );
+        assert_eq!(press_button(&mut s, SINK.mixer), Outcome::VolumeControl { record: false });
+        assert_eq!(press_button(&mut s, SOURCE.mixer), Outcome::VolumeControl { record: true });
         assert!(!s.dirty(), "opening it changes nothing");
     }
 
@@ -1644,20 +1457,13 @@ mod tests {
         let l = list(&s, SINK.list);
         assert_eq!(
             rows(&l),
-            vec![
-                "Dummy Output (Ready)",
-                "Speaker (Default Device)",
-                "USB Headset (Disabled)"
-            ]
+            vec!["Dummy Output (Ready)", "Speaker (Default Device)", "USB Headset (Disabled)"]
         );
         assert_eq!(l.greyed, vec![false, false, true]);
         assert_eq!(l.selected, Some(1), "the default is selected");
         assert_eq!(
             rows(&list(&s, SOURCE.list)),
-            vec![
-                "Built-in Microphone (Default Device)",
-                "USB Headset (Disabled)"
-            ]
+            vec!["Built-in Microphone (Default Device)", "USB Headset (Disabled)"]
         );
         assert_eq!(
             button_state(&s, SINK.set_default),
@@ -1674,10 +1480,7 @@ mod tests {
         select(&mut s, SINK.list, 0);
         assert!(button_state(&s, SINK.set_default).1);
         press_button(&mut s, SINK.set_default);
-        assert_eq!(
-            rows(&list(&s, SINK.list))[0],
-            "Dummy Output (Default Device)"
-        );
+        assert_eq!(rows(&list(&s, SINK.list))[0], "Dummy Output (Default Device)");
         assert_eq!(track(&s, SINK.track).pos, 20, "Dummy Output's own volume");
         assert_eq!(
             s.event(propsheet::Event::Apply),
@@ -1725,12 +1528,7 @@ mod tests {
     fn a_monitor_picked_as_the_default_input_gets_its_own_level_write() {
         let speakers = dev(70, "speakers", "Speakers", 0.5, false, None);
         let snap = Snapshot {
-            sources: vec![Device::monitor_of(
-                &speakers,
-                0.5,
-                false,
-                Default::default(),
-            )],
+            sources: vec![Device::monitor_of(&speakers, 0.5, false, Default::default())],
             sinks: vec![speakers],
             default_sink: Some("speakers".into()),
             default_source: Some("speakers".into()),
@@ -1781,10 +1579,7 @@ mod tests {
         press_button(&mut s, SINK.toggle);
         assert_eq!(
             rows(&list(&s, SOURCE.list))[..2],
-            [
-                "USB Microphone (Default Device)",
-                "Monitor of Speaker (Disabled)"
-            ]
+            ["USB Microphone (Default Device)", "Monitor of Speaker (Disabled)"]
         );
         assert_eq!(
             s.event(propsheet::Event::Apply),
@@ -1802,17 +1597,10 @@ mod tests {
         select(&mut s, SINK.list, 1);
         press_button(&mut s, SINK.toggle);
         let l = list(&s, SINK.list);
-        assert_eq!(
-            rows(&l)[0],
-            "Dummy Output (Default Device)",
-            "the next enabled device"
-        );
+        assert_eq!(rows(&l)[0], "Dummy Output (Default Device)", "the next enabled device");
         assert_eq!(rows(&l)[1], "Speaker (Disabled)");
         assert_eq!(button_state(&s, SINK.toggle).0, "&Enable");
-        assert_eq!(
-            rows(&list(&s, SOURCE.list))[0],
-            "Built-in Microphone (Disabled)"
-        );
+        assert_eq!(rows(&list(&s, SOURCE.list))[0], "Built-in Microphone (Disabled)");
         assert!(!track(&s, SOURCE.track).enabled);
         assert_eq!(
             s.event(propsheet::Event::Apply),
@@ -1828,16 +1616,10 @@ mod tests {
         let mut s = sheet(&fixture());
         select(&mut s, SINK.list, 2);
         assert_eq!(button_state(&s, SINK.toggle), ("&Enable".into(), true));
-        assert!(
-            !button_state(&s, SINK.set_default).1,
-            "no device to make default yet"
-        );
+        assert!(!button_state(&s, SINK.set_default).1, "no device to make default yet");
         press_button(&mut s, SINK.toggle);
         assert_eq!(rows(&list(&s, SINK.list))[2], "USB Headset");
-        assert_eq!(
-            s.event(propsheet::Event::Apply),
-            Outcome::Apply(vec![Change::Profile(41, 2)])
-        );
+        assert_eq!(s.event(propsheet::Event::Apply), Outcome::Apply(vec![Change::Profile(41, 2)]));
     }
 
     #[test]
@@ -1857,10 +1639,7 @@ mod tests {
         press_button(&mut s, SINK.toggle);
         assert!(!s.dirty(), "nothing is left to apply");
         assert_eq!(rows(&list(&s, SINK.list))[1], "Speaker (Default Device)");
-        assert_eq!(
-            rows(&list(&s, SOURCE.list))[0],
-            "Built-in Microphone (Default Device)"
-        );
+        assert_eq!(rows(&list(&s, SOURCE.list))[0], "Built-in Microphone (Default Device)");
         assert!(track(&s, SOURCE.track).enabled);
     }
 
@@ -1892,11 +1671,7 @@ mod tests {
                 "USB Headset (Disabled)"
             ]
         );
-        assert_eq!(
-            l.selected,
-            Some(1),
-            "still on the card that was switched off"
-        );
+        assert_eq!(l.selected, Some(1), "still on the card that was switched off");
         assert_eq!(button_state(&s, SINK.toggle).0, "&Enable");
     }
 
@@ -1929,11 +1704,7 @@ mod tests {
         assert_eq!((t.pos, t.count, t.full_at), (26, 31, Some(20)));
         assert_eq!(label_text(&s, SINK.percent), "130%");
         let mic = track(&s, SOURCE.track);
-        assert_eq!(
-            (mic.pos, mic.count, mic.full_at),
-            (20, 21, None),
-            "recording stops at 100 %"
-        );
+        assert_eq!((mic.pos, mic.count, mic.full_at), (20, 21, None), "recording stops at 100 %");
         assert!(!s.dirty());
         s.sheet.open_mut().focus_id(SINK.track);
         let ev = s.sheet.key(form::Key::Left, None);
@@ -1995,22 +1766,11 @@ mod tests {
         assert_eq!(label_text(&s, APP_PERCENT), "150%");
         assert!(s.dirty());
         s.set_boost(false);
-        assert!(
-            !s.dirty(),
-            "150 % pending comes down to 100 %, which the rows already show"
-        );
+        assert!(!s.dirty(), "150 % pending comes down to 100 %, which the rows already show");
         s.set_boost(true);
-        assert_eq!(
-            label_text(&s, APP_PERCENT),
-            "120%",
-            "the program's own volume"
-        );
+        assert_eq!(label_text(&s, APP_PERCENT), "120%", "the program's own volume");
         s.sheet.tabs.open = AUDIO;
-        assert_eq!(
-            label_text(&s, SINK.percent),
-            "130%",
-            "the speaker's own volume"
-        );
+        assert_eq!(label_text(&s, SINK.percent), "130%", "the speaker's own volume");
         assert!(!s.dirty());
     }
 
@@ -2020,10 +1780,7 @@ mod tests {
         s.sheet.open_mut().focus_id(SINK.mute);
         let ev = s.sheet.key(form::Key::Space, None);
         s.event(ev);
-        assert_eq!(
-            s.event(propsheet::Event::Apply),
-            Outcome::Apply(vec![Change::Mute(52, true)])
-        );
+        assert_eq!(s.event(propsheet::Event::Apply), Outcome::Apply(vec![Change::Mute(52, true)]));
         assert_eq!(s.applied.sinks[1].volume, 1.3);
         s.set_boost(true);
         assert!(!s.dirty());
@@ -2111,15 +1868,11 @@ mod tests {
         assert_eq!(s.pending.sink, Some(0), "auto_null picked");
 
         let mut next = fixture();
-        next.sinks
-            .insert(0, dev(70, "usb", "USB Speaker", 1.0, false, None));
+        next.sinks.insert(0, dev(70, "usb", "USB Speaker", 1.0, false, None));
         s.refresh(&next);
 
         assert_eq!(s.pending.sink, Some(1), "still auto_null");
-        assert_eq!(
-            rows(&list(&s, SINK.list))[1],
-            "Dummy Output (Default Device)"
-        );
+        assert_eq!(rows(&list(&s, SINK.list))[1], "Dummy Output (Default Device)");
         assert_eq!(
             s.event(propsheet::Event::Apply),
             Outcome::Apply(vec![Change::Default(Direction::Output, "auto_null".into())])
@@ -2129,8 +1882,7 @@ mod tests {
     #[test]
     fn a_refresh_never_picks_a_device_on_a_card_pending_off() {
         let mut snap = fixture();
-        snap.sinks
-            .push(dev(53, "headset", "Headset", 0.7, false, Some(42)));
+        snap.sinks.push(dev(53, "headset", "Headset", 0.7, false, Some(42)));
         snap.cards.push(card(42, "Headset Card", false));
         let mut s = sheet(&snap);
         select(&mut s, SINK.list, 2);
@@ -2202,10 +1954,7 @@ mod tests {
 
         assert_eq!(s.pending.sink, Some(0), "speaker");
         assert_eq!((s.pending.sink_volume, s.pending.sink_mute), (0.25, false));
-        assert_eq!(
-            s.event(propsheet::Event::Apply),
-            Outcome::Apply(vec![Change::Mute(92, false)])
-        );
+        assert_eq!(s.event(propsheet::Event::Apply), Outcome::Apply(vec![Change::Mute(92, false)]));
     }
 
     fn meters(s: &Sheet, id: &str) -> Vec<Option<PeakMeter>> {
@@ -2228,22 +1977,14 @@ mod tests {
         let mic = Target::source(&live, &live.sources[0]).unwrap();
         assert_eq!(s.meter_targets(), [monitor(0), monitor(1), mic]);
         s.open(APPS);
-        assert_eq!(
-            s.meter_targets(),
-            [],
-            "the Applications page meters nothing"
-        );
+        assert_eq!(s.meter_targets(), [], "the Applications page meters nothing");
         s.open(AUDIO);
         live.sources.clear();
         s.refresh(&live);
         assert_eq!(s.meter_targets(), [monitor(0), monitor(1)], "the mic left");
         select(&mut s, SINK.list, 1);
         press_button(&mut s, SINK.toggle);
-        assert_eq!(
-            s.meter_targets(),
-            [monitor(0)],
-            "a device to be disabled is not recorded"
-        );
+        assert_eq!(s.meter_targets(), [monitor(0)], "a device to be disabled is not recorded");
     }
 
     #[test]
@@ -2255,35 +1996,13 @@ mod tests {
         let levels = HashMap::from([(speaker, 0.5)]);
         assert!(s.set_levels(Some(levels.clone())));
         assert!(!s.set_levels(Some(levels)), "the same levels move nothing");
-        let on = |level| {
-            Some(PeakMeter {
-                level,
-                hold: None,
-                enabled: true,
-            })
-        };
-        assert_eq!(
-            meters(&s, SINK.list),
-            [on(0.0), on(0.5), None],
-            "the off card's row has none"
-        );
-        let flat = Some(PeakMeter {
-            level: 0.0,
-            hold: None,
-            enabled: false,
-        });
-        assert_eq!(
-            meters(&s, SOURCE.list),
-            [flat, None],
-            "the muted microphone"
-        );
+        let on = |level| Some(PeakMeter { level, hold: None, enabled: true });
+        assert_eq!(meters(&s, SINK.list), [on(0.0), on(0.5), None], "the off card's row has none");
+        let flat = Some(PeakMeter { level: 0.0, hold: None, enabled: false });
+        assert_eq!(meters(&s, SOURCE.list), [flat, None], "the muted microphone");
         select(&mut s, SINK.list, 1);
         press_button(&mut s, SINK.toggle);
-        assert_eq!(
-            meters(&s, SINK.list)[1],
-            flat,
-            "a device to be disabled lies flat"
-        );
+        assert_eq!(meters(&s, SINK.list)[1], flat, "a device to be disabled lies flat");
         assert!(s.set_levels(None));
         assert_eq!(meters(&s, SINK.list), [], "no recorder, no meters");
     }
@@ -2299,14 +2018,8 @@ mod tests {
         assert_eq!(rows(&list(&s, SOURCE.list)), vec!["No Recording Devices"]);
         assert!(!button_state(&s, SINK.set_default).1);
         assert!(!button_state(&s, SINK.toggle).1);
-        assert!(
-            !button_state(&s, SINK.mixer).1,
-            "no playback device to set a volume on"
-        );
-        assert!(
-            !button_state(&s, SOURCE.mixer).1,
-            "no recording device to set a volume on"
-        );
+        assert!(!button_state(&s, SINK.mixer).1, "no playback device to set a volume on");
+        assert!(!button_state(&s, SOURCE.mixer).1, "no recording device to set a volume on");
         assert!(!track(&s, SINK.track).enabled);
         assert_eq!(check(&s, SINK.mute), (false, false));
         assert!(!s.dirty(), "nothing to apply with no devices");
@@ -2314,11 +2027,7 @@ mod tests {
 
     #[test]
     fn each_rows_volume_button_greys_with_its_own_list_and_comes_back_with_it() {
-        let playback_only = Snapshot {
-            sources: Vec::new(),
-            default_source: None,
-            ..fixture()
-        };
+        let playback_only = Snapshot { sources: Vec::new(), default_source: None, ..fixture() };
         let mut s = sheet(&playback_only);
         assert!(button_state(&s, SINK.mixer).1);
         assert!(!button_state(&s, SOURCE.mixer).1);
@@ -2326,10 +2035,7 @@ mod tests {
         s.refresh(&Snapshot::default());
         assert!(!button_state(&s, SINK.mixer).1);
         s.refresh(&fixture());
-        assert!(
-            button_state(&s, SINK.mixer).1,
-            "devices back, Volume... back"
-        );
+        assert!(button_state(&s, SINK.mixer).1, "devices back, Volume... back");
         assert!(button_state(&s, SOURCE.mixer).1);
     }
 
@@ -2538,32 +2244,22 @@ mod tests {
             fewer.sinks.pop();
             fewer.apps.pop();
             s.refresh(&fewer);
-            assert_eq!(
-                at(&s),
-                (Some(0), 1, None),
-                "{id}: no gap under the last row"
-            );
+            assert_eq!(at(&s), (Some(0), 1, None), "{id}: no gap under the last row");
 
             let mut moved = snap.clone();
             moved.sinks.rotate_left(1);
             moved.apps.rotate_left(1);
             s.refresh(&moved);
             let last = visible + 1;
-            assert_eq!(
-                at(&s),
-                (Some(last), 2, None),
-                "{id}: the picked row is in view"
-            );
+            assert_eq!(at(&s), (Some(last), 2, None), "{id}: the picked row is in view");
         }
     }
 
     fn combo(s: &Sheet, id: &str) -> (Vec<String>, usize, bool) {
         match &s.sheet.open().item(id).expect("combo exists").control {
-            Control::Combo(c) => (
-                c.items.iter().map(|i| i.text.clone()).collect(),
-                c.selected,
-                c.enabled,
-            ),
+            Control::Combo(c) => {
+                (c.items.iter().map(|i| i.text.clone()).collect(), c.selected, c.enabled)
+            }
             other => panic!("{id} is {other:?}"),
         }
     }
@@ -2572,18 +2268,13 @@ mod tests {
     fn a_program_output_moves_every_stream_on_apply_and_default_moves_it_back() {
         let mut s = sheet(&playing());
         select_app(&mut s, 0);
-        let rows: Vec<String> = ["Default", "Dummy Output", "Speaker"]
-            .map(String::from)
-            .into();
+        let rows: Vec<String> = ["Default", "Dummy Output", "Speaker"].map(String::from).into();
         assert_eq!(combo(&s, APP_OUTPUT), (rows.clone(), 0, true));
         select(&mut s, APP_OUTPUT, 2);
         assert!(s.dirty());
         assert_eq!(
             s.event(propsheet::Event::Apply),
-            Outcome::Apply(vec![
-                Change::Target(90, Some(52)),
-                Change::Target(91, Some(52))
-            ])
+            Outcome::Apply(vec![Change::Target(90, Some(52)), Change::Target(91, Some(52))])
         );
         assert!(!s.dirty());
         assert_eq!(combo(&s, APP_OUTPUT), (rows, 2, true), "the pick stands");
@@ -2669,18 +2360,14 @@ mod tests {
         ];
         let mut s = sheet(&snap);
         s.open(APPS);
-        assert_eq!(
-            list(&s, APP_LIST).items,
-            ["Firefox: Evening Mix", "Firefox: Morning News"]
-        );
+        assert_eq!(list(&s, APP_LIST).items, ["Firefox: Evening Mix", "Firefox: Morning News"]);
     }
 
     #[test]
     fn a_name_cut_in_the_list_shows_whole_in_a_tip() {
         let long = "Evening Mix by The Band, live at the hall on the longest night of summer";
         let mut snap = playing();
-        snap.apps
-            .push(playing_as("firefox", "Firefox", long, &[93]));
+        snap.apps.push(playing_as("firefox", "Firefox", long, &[93]));
         let mut s = sheet(&snap);
         s.open(APPS);
         let theme = reprisekit::theme::Theme::default();
@@ -2770,8 +2457,7 @@ mod tests {
         let mut s = sheet(&playing());
         select_app(&mut s, 1);
         let mut next = playing();
-        next.apps
-            .insert(0, app("audacious", "Audacious", &[95], 1.0, false));
+        next.apps.insert(0, app("audacious", "Audacious", &[95], 1.0, false));
         s.refresh(&next);
         assert_eq!(list(&s, APP_LIST).selected, Some(2), "still mpv");
     }
@@ -2807,13 +2493,7 @@ mod tests {
         let mut s = sheet(&playing());
         let icon = |px| Some(Canvas::new(px, px));
         let mut icons = BTreeMap::new();
-        icons.insert(
-            "mpv".to_string(),
-            AppIcon {
-                small: icon(16),
-                large: icon(32),
-            },
-        );
+        icons.insert("mpv".to_string(), AppIcon { small: icon(16), large: icon(32) });
         s.set_app_icons(icons);
         select_app(&mut s, 1);
         let page = &s.sheet.pages[APPS];
@@ -2867,15 +2547,11 @@ mod tests {
     #[ignore = "preview for scripts/pixels-unchanged.sh"]
     fn render_the_applications_tab() {
         use reprisekit::icontheme::{IconCache, IconTheme};
-        let theme = Theme {
-            access_keys: true,
-            ..Theme::default()
-        };
+        let theme = Theme { access_keys: true, ..Theme::default() };
         let text = TextRenderer::load(&FontConfig::default());
         let px = theme.fonts.size_px;
         let mut snap = playing();
-        snap.apps
-            .push(app("mystery-player", "Mystery Player", &[93], 0.3, false));
+        snap.apps.push(app("mystery-player", "Mystery Player", &[93], 0.3, false));
         let mut s = sheet(&snap);
         let cache = IconCache::new(IconTheme::load(
             reprisebus::testsession::ICONS,
@@ -2893,10 +2569,7 @@ mod tests {
     #[test]
     #[ignore = "preview for scripts/pixels-unchanged.sh"]
     fn render_the_sheet() {
-        let theme = Theme {
-            access_keys: true,
-            ..Theme::default()
-        };
+        let theme = Theme { access_keys: true, ..Theme::default() };
         let text = TextRenderer::load(&FontConfig::default());
         let px = theme.fonts.size_px;
         let snap = fixture();

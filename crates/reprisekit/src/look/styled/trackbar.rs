@@ -23,11 +23,7 @@ pub fn draw_trackbar(
     let (s, k) = (p.s, lay.grow);
     let g = s * k;
     let m = st.track_marks;
-    let state = if enabled {
-        State::Normal
-    } else {
-        State::Disabled
-    };
+    let state = if enabled { State::Normal } else { State::Disabled };
     let ch = lay.channel;
     let track = Rect::new(ch.x, ch.y + k * m.drop, ch.width, ch.height);
     st.draw(c, track.scaled(s), Part::TrackbarTrack, state, g);
@@ -45,10 +41,7 @@ pub fn draw_trackbar(
         let shade = Rect::new(shade.x, shade.y + k * m.drop, shade.width, shade.height);
         c.fill_rect(shade.scaled(s), ink);
         if lay.ticked {
-            c.fill_rect(
-                Rect::new(lay.ticks[full], base, k, k * m.end_len).scaled(s),
-                ink,
-            );
+            c.fill_rect(Rect::new(lay.ticks[full], base, k, k * m.end_len).scaled(s), ink);
         }
     }
     let thumb = thumb_state(p, enabled, focused, thumb);
@@ -70,11 +63,7 @@ pub fn draw_vertical_trackbar(
     }
     let (s, g) = (p.s, p.s * lay.grow);
     let m = st.track_marks;
-    let state = if enabled {
-        State::Normal
-    } else {
-        State::Disabled
-    };
+    let state = if enabled { State::Normal } else { State::Disabled };
     st.draw(c, lay.channel.scaled(s), Part::TrackbarTrackV, state, g);
     let every = if m.sparse { lay.tick_every } else { 1 };
     for tick in vertical_ticks(lay, every, m.tick_len, m.end_len_v) {
@@ -137,14 +126,7 @@ mod tests {
         let lay = trackbar::layout(&tb, 4, 4, 71);
         for enabled in [true, false] {
             let (mut a, mut b) = (Canvas::new(90, 40), Canvas::new(90, 40));
-            draw_trackbar(
-                &mut a,
-                &theme.paint(),
-                &lay,
-                enabled,
-                false,
-                Interaction::Idle,
-            );
+            draw_trackbar(&mut a, &theme.paint(), &lay, enabled, false, Interaction::Idle);
             classic::trackbar::draw(&mut b, &theme.paint(), &lay, enabled);
             assert!(a == b, "a Classic look paints the Classic painter");
         }
@@ -164,25 +146,12 @@ mod tests {
         let rows: Vec<u32> = (0..4).map(|i| lum(c.get(80, y + i))).collect();
         assert!(rows[0] < 3 * 0xB0, "the top line is dark grey");
         assert!(rows[1] > 3 * 0xE0 && rows[2] > 3 * 0xE0, "two pale rows");
-        assert!(
-            rows[3] >= rows[1] && rows[3] >= rows[2],
-            "the bottom row is the lightest"
-        );
+        assert!(rows[3] >= rows[1] && rows[3] >= rows[2], "the bottom row is the lightest");
         assert_eq!(c.get(80, y + 4), SENTINEL.argb(), "nothing below the track");
-        assert!(
-            lum(c.get(ch.x, y + 2)) < 3 * 0xB0,
-            "the left end's edge is dark"
-        );
+        assert!(lum(c.get(ch.x, y + 2)) < 3 * 0xB0, "the left end's edge is dark");
         let r = ch.right() - 1;
-        assert!(
-            lum(c.get(r, y + 1)) > 3 * 0xE0,
-            "the right end's edge is light"
-        );
-        assert_eq!(
-            c.get(r + 1, y + 1),
-            SENTINEL.argb(),
-            "the track stops at the channel's right"
-        );
+        assert!(lum(c.get(r, y + 1)) > 3 * 0xE0, "the right end's edge is light");
+        assert_eq!(c.get(r + 1, y + 1), SENTINEL.argb(), "the track stops at the channel's right");
     }
 
     fn green(px: u32) -> bool {
@@ -201,10 +170,7 @@ mod tests {
         assert!(lum(at(5, 1)) > lum(at(5, 3)), "the cap deepens down");
         assert!(lum(at(5, 4)) > 3 * 0xE8, "the body is pale");
         assert!(lum(at(10, 8)) < lum(at(9, 8)), "the right edge is darker");
-        assert!(
-            lum(at(9, 8)) < lum(at(5, 8)),
-            "the body shades to the right"
-        );
+        assert!(lum(at(9, 8)) < lum(at(5, 8)), "the body shades to the right");
         assert_eq!(at(0, 17), none, "the point starts in from the side");
         assert!(green(at(3, 17)), "the point's left edge is green");
         assert!(green(at(7, 17)), "the point's right edge is green");
@@ -219,29 +185,14 @@ mod tests {
         let top = lay.bounds.y + TICK_Y;
         assert_eq!(top, 338, "the ticks start on row 338");
         for (i, &tx) in lay.ticks.iter().enumerate() {
-            assert_eq!(
-                c.get(tx, top - 1),
-                SENTINEL.argb(),
-                "tick {i} starts on row 338"
-            );
+            assert_eq!(c.get(tx, top - 1), SENTINEL.argb(), "tick {i} starts on row 338");
             for dy in 0..TICK_LEN {
-                assert_eq!(
-                    c.get(tx, top + dy),
-                    TICK.argb(),
-                    "tick {i} row {dy} is grey"
-                );
+                assert_eq!(c.get(tx, top + dy), TICK.argb(), "tick {i} row {dy} is grey");
             }
-            assert_eq!(
-                c.get(tx, top + TICK_LEN),
-                SENTINEL.argb(),
-                "tick {i} is 3 rows long"
-            );
+            assert_eq!(c.get(tx, top + TICK_LEN), SENTINEL.argb(), "tick {i} is 3 rows long");
             assert_eq!(c.get(tx + 1, top), SENTINEL.argb(), "tick {i} is 1 px wide");
         }
-        assert!(
-            top + TICK_LEN <= lay.bounds.bottom(),
-            "the ticks stay inside the trackbar"
-        );
+        assert!(top + TICK_LEN <= lay.bounds.bottom(), "the ticks stay inside the trackbar");
     }
 
     #[test]
@@ -255,23 +206,13 @@ mod tests {
             ch.iter().max().unwrap() - ch.iter().min().unwrap() < 0x20
         };
         for (x, y) in [(5, 1), (5, 4), (10, 8), (3, 17), (5, 20)] {
-            assert!(
-                grey(at(x, y)),
-                "the greyed thumb at ({x}, {y}) has no colour"
-            );
+            assert!(grey(at(x, y)), "the greyed thumb at ({x}, {y}) has no colour");
         }
-        assert!(
-            lum(at(10, 8)) < lum(at(5, 8)),
-            "the greyed right edge is darker"
-        );
+        assert!(lum(at(10, 8)) < lum(at(5, 8)), "the greyed right edge is darker");
         for x in 0..200 {
             for y in 0..400 {
                 if !t.contains(x, y) {
-                    assert_eq!(
-                        off.get(x, y),
-                        on.get(x, y),
-                        "({x}, {y}) is unchanged when greyed"
-                    );
+                    assert_eq!(off.get(x, y), on.get(x, y), "({x}, {y}) is unchanged when greyed");
                 }
             }
         }
@@ -291,10 +232,7 @@ mod tests {
         for y in 1..4 {
             assert!(orange(at(&hot, 5, y)), "the hot cap's row {y} is orange");
             let (p, n) = (at(&pressed, 5, y), at(&normal, 5, y));
-            assert!(
-                green(p) && lum(p) < lum(n),
-                "the pressed cap's row {y} is a deeper green"
-            );
+            assert!(green(p) && lum(p) < lum(n), "the pressed cap's row {y} is a deeper green");
         }
         let theme = theme_for(Interface::Blue);
         let st = theme.look.style().expect("Blue carries a style");
@@ -305,10 +243,7 @@ mod tests {
             assert!(*c == want, "only the thumb changes, to its {state:?} frame");
         }
         for ptr in [Interaction::Hot, Interaction::Pressed] {
-            assert!(
-                blue_lit(false, ptr).0 == blue(false).0,
-                "greyed under {ptr:?}"
-            );
+            assert!(blue_lit(false, ptr).0 == blue(false).0, "greyed under {ptr:?}");
         }
     }
 
@@ -324,16 +259,8 @@ mod tests {
             c
         };
         let (normal, hot, pressed) = (draw(State::Normal), draw(State::Hot), draw(State::Pressed));
-        assert_eq!(
-            hot.get(5, 0),
-            normal.get(5, 0),
-            "the hot top edge is as at rest"
-        );
-        assert_eq!(
-            pressed.get(10, 8),
-            normal.get(10, 8),
-            "the pressed right edge is as at rest"
-        );
+        assert_eq!(hot.get(5, 0), normal.get(5, 0), "the hot top edge is as at rest");
+        assert_eq!(pressed.get(10, 8), normal.get(10, 8), "the pressed right edge is as at rest");
     }
 
     #[test]
@@ -343,22 +270,8 @@ mod tests {
         let (mut one, mut two) = (Canvas::new(90, 40), Canvas::with_scale(90, 40, 2));
         one.fill_rect(one.bounds(), theme.colors.button_face);
         two.fill_rect(two.bounds(), theme.colors.button_face);
-        draw_trackbar(
-            &mut one,
-            &theme.paint(),
-            &lay,
-            true,
-            false,
-            Interaction::Idle,
-        );
-        draw_trackbar(
-            &mut two,
-            &theme.paint(),
-            &lay,
-            true,
-            false,
-            Interaction::Idle,
-        );
+        draw_trackbar(&mut one, &theme.paint(), &lay, true, false, Interaction::Idle);
+        draw_trackbar(&mut two, &theme.paint(), &lay, true, false, Interaction::Idle);
         assert!(crate::look::styled::fixture::doubles(&one, &two));
     }
 
@@ -380,10 +293,7 @@ mod tests {
         let (mut a, mut b) = (Canvas::new(90, 40), Canvas::new(90, 40));
         draw_trackbar(&mut a, &p, &lay, true, false, Interaction::Idle);
         classic::trackbar::draw(&mut b, &p, &lay, true);
-        assert!(
-            a == b,
-            "a style with no thumb part paints Classic's trackbar"
-        );
+        assert!(a == b, "a style with no thumb part paints Classic's trackbar");
     }
 
     #[test]
@@ -408,10 +318,7 @@ mod tests {
         draw_vertical_trackbar(&mut c, &theme.paint(), &lay, true, false, Interaction::Idle);
         let run =
             |y: i32, xs: std::ops::Range<i32>| xs.filter(|&x| c.get(x, y) == TICK.argb()).count();
-        let (left, right) = (
-            lay.bounds.x..lay.thumb.x,
-            lay.thumb.right()..lay.bounds.right(),
-        );
+        let (left, right) = (lay.bounds.x..lay.thumb.x, lay.thumb.right()..lay.bounds.right());
         for (i, len) in [(0, 4), (1, 3), (2, 4)] {
             let y = lay.ticks[i];
             assert_eq!(run(y, left.clone()), len, "tick {i}, left");
@@ -425,15 +332,8 @@ mod tests {
     fn boosted(look: Interface, n: i32, enabled: bool) -> (Canvas, trackbar::Layout) {
         let theme = theme_for(look);
         let look = theme.look.at_scale(n);
-        let p = crate::look::Paint {
-            s: 1,
-            look: &look,
-            ..theme.paint()
-        };
-        let tb = trackbar::TrackBar::new(24, 31)
-            .paged(4, 2)
-            .untick()
-            .boosted(Some(20));
+        let p = crate::look::Paint { s: 1, look: &look, ..theme.paint() };
+        let tb = trackbar::TrackBar::new(24, 31).paged(4, 2).untick().boosted(Some(20));
         let lay = trackbar::layout_vertical(&tb, 4, 4, 140);
         let mut c = Canvas::with_scale(40, 150, n);
         c.fill_rect(c.bounds(), theme.colors.button_face);
@@ -460,11 +360,7 @@ mod tests {
                 let ch = lay.channel;
                 let (x, full) = (ch.x + 1, lay.ticks[20]);
                 let shade = c.get(x, ch.y + 6);
-                assert_ne!(
-                    shade,
-                    c.get(x, full + 4),
-                    "{look:?} x{n}: shaded only past 100 %"
-                );
+                assert_ne!(shade, c.get(x, full + 4), "{look:?} x{n}: shaded only past 100 %");
                 assert_eq!(
                     shade,
                     c.get(lay.bounds.x, full),
@@ -481,11 +377,7 @@ mod tests {
     fn boosted_flat(look: Interface, n: i32, enabled: bool) -> (Canvas, trackbar::Layout) {
         let theme = theme_for(look);
         let look = theme.look.at_scale(n);
-        let p = crate::look::Paint {
-            s: 1,
-            look: &look,
-            ..theme.paint()
-        };
+        let p = crate::look::Paint { s: 1, look: &look, ..theme.paint() };
         let tb = trackbar::TrackBar::new(26, 31).boosted(Some(20));
         let lay = trackbar::layout(&tb, 4, 4, 130);
         let mut c = Canvas::with_scale(140, 40, n);
@@ -506,10 +398,7 @@ mod tests {
                 let inked =
                     |c: &Canvas, x: i32| (ch.y..ch.bottom() + 2).any(|y| c.get(x, y) == mark);
                 assert!(inked(&c, lay.ticks[29]), "{look:?} x{n}: shaded past 100 %");
-                assert!(
-                    !inked(&c, lay.ticks[10]),
-                    "{look:?} x{n}: plain below 100 %"
-                );
+                assert!(!inked(&c, lay.ticks[10]), "{look:?} x{n}: plain below 100 %");
                 let (grey, _) = boosted_flat(look, n, false);
                 assert_ne!(
                     grey.get(lay.ticks[20], lay.bounds.y + 24),

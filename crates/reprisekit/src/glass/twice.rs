@@ -29,11 +29,7 @@ pub(super) fn twice_over(
     // inside it.
     let axis = |v: i32, len: i32, same: &dyn Fn(i32) -> bool| {
         let o = v / 2;
-        let next = if centre(v, 2) < f64::from(o) {
-            o - 1
-        } else {
-            o + 1
-        };
+        let next = if centre(v, 2) < f64::from(o) { o - 1 } else { o + 1 };
         if (0..len).contains(&next) && same(next) {
             return (vec![o, next], None);
         }
@@ -45,10 +41,7 @@ pub(super) fn twice_over(
     let (ys, iy) = axis(y, h, &|sy| kind(ox, sy).1 == own.1);
     let px = |sx: i32, sy: i32| one.get(sx, top1 + sy);
     let got = big.get(x, top2 + y);
-    let around: Vec<u32> = ys
-        .iter()
-        .flat_map(|&sy| xs.iter().map(move |&sx| px(sx, sy)))
-        .collect();
+    let around: Vec<u32> = ys.iter().flat_map(|&sy| xs.iter().map(move |&sx| px(sx, sy))).collect();
     if exact && around.iter().all(|&p| p == around[0]) {
         assert_eq!(got, around[0], "{what}: {got:08X}");
         return;
@@ -63,12 +56,7 @@ pub(super) fn twice_over(
     for sh in [24, 16, 8, 0] {
         let ch = |p: u32| ((p >> sh) & 0xFF) as i32;
         let on = runs.iter().map(|&(e, i)| ch(e) + (ch(e) - ch(i)) / 2);
-        let lo = around
-            .iter()
-            .map(|&p| ch(p))
-            .chain(on.clone())
-            .min()
-            .unwrap();
+        let lo = around.iter().map(|&p| ch(p)).chain(on.clone()).min().unwrap();
         let hi = around.iter().map(|&p| ch(p)).chain(on).max().unwrap();
         assert!(
             (lo - 1..=hi + 1).contains(&ch(got)),

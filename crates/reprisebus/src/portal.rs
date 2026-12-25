@@ -104,13 +104,9 @@ pub(crate) async fn owner(conn: &Connection) -> Result<String, Error> {
     let bus = zbus::fdo::DBusProxy::new(conn).await?;
     // A bus with no activation file for the portal may answer ServiceUnknown even while the
     // name has an owner; GetNameOwner decides.
-    let _ = bus
-        .start_service_by_name(WellKnownName::from_static_str_unchecked(PORTAL), 0)
-        .await;
+    let _ = bus.start_service_by_name(WellKnownName::from_static_str_unchecked(PORTAL), 0).await;
     let owner = bus
-        .get_name_owner(BusName::WellKnown(
-            WellKnownName::from_static_str_unchecked(PORTAL),
-        ))
+        .get_name_owner(BusName::WellKnown(WellKnownName::from_static_str_unchecked(PORTAL)))
         .await?;
     Ok(owner.to_string())
 }
@@ -192,18 +188,13 @@ mod tests {
     #[test]
     fn the_response_is_awaited_from_the_portal_on_the_path_the_token_names() {
         let path = request_path(":1.42", "reprise_1");
-        assert_eq!(
-            path,
-            "/org/freedesktop/portal/desktop/request/1_42/reprise_1"
-        );
+        assert_eq!(path, "/org/freedesktop/portal/desktop/request/1_42/reprise_1");
         let rule = response_rule(&path, ":1.7").unwrap();
         assert_eq!(rule.sender().map(|s| s.as_str()), Some(":1.7"));
         assert_eq!(rule.member().map(|m| m.as_str()), Some("Response"));
         assert_eq!(
             rule.path_spec(),
-            Some(&zbus::match_rule::PathSpec::Path(
-                path.as_str().try_into().unwrap()
-            ))
+            Some(&zbus::match_rule::PathSpec::Path(path.as_str().try_into().unwrap()))
         );
         assert_ne!(
             rule,
@@ -215,10 +206,7 @@ mod tests {
     use crate::testbus::bus;
 
     async fn connect(address: &str) -> Connection {
-        zbus::connection::Builder::address(address)
-            .build()
-            .await
-            .expect("connect")
+        zbus::connection::Builder::address(address).build().await.expect("connect")
     }
 
     type Asked = HashMap<String, OwnedVariant>;
@@ -246,24 +234,13 @@ mod tests {
             let path = request_path(&caller, &token);
             let forged = who("forger");
             for to in [None, Some(caller.as_str())] {
-                (self.forger)
-                    .emit_signal(to, path.as_str(), REQUEST, "Response", &forged)
-                    .await?;
+                (self.forger).emit_signal(to, path.as_str(), REQUEST, "Response", &forged).await?;
             }
             // The bus handles the forger's messages in order, so its signals are delivered
             // before this reply.
-            zbus::fdo::DBusProxy::new(&self.forger)
-                .await?
-                .get_id()
+            zbus::fdo::DBusProxy::new(&self.forger).await?.get_id().await?;
+            (conn.emit_signal(None::<&str>, path.as_str(), REQUEST, "Response", &who("portal")))
                 .await?;
-            (conn.emit_signal(
-                None::<&str>,
-                path.as_str(),
-                REQUEST,
-                "Response",
-                &who("portal"),
-            ))
-            .await?;
             Ok(())
         }
 
@@ -276,9 +253,7 @@ mod tests {
             return;
         };
         zbus::block_on(async {
-            let fake = Fake {
-                forger: connect(&bus.1).await,
-            };
+            let fake = Fake { forger: connect(&bus.1).await };
             let _portal = zbus::connection::Builder::address(bus.1.as_str())
                 .name(PORTAL)
                 .serve_at(PORTAL_PATH, fake)
@@ -287,21 +262,14 @@ mod tests {
                 .unwrap();
             let conn = connect(&bus.1).await;
             let wait = Some(Duration::from_secs(5));
-            let results: Asked = request(&conn, "org.reprise.Test", "Ask", wait, |o| (o,))
-                .await
-                .unwrap();
-            assert_eq!(
-                String::try_from(results["who"].try_clone().unwrap()).unwrap(),
-                "portal"
-            );
+            let results: Asked =
+                request(&conn, "org.reprise.Test", "Ask", wait, |o| (o,)).await.unwrap();
+            assert_eq!(String::try_from(results["who"].try_clone().unwrap()).unwrap(), "portal");
             let short = Duration::from_millis(200);
             let silent =
                 request::<_, Asked>(&conn, "org.reprise.Test", "Ignore", Some(short), |o| (o,))
                     .await;
-            assert!(
-                matches!(silent, Err(Error::NoAnswer(d)) if d == short),
-                "{silent:?}"
-            );
+            assert!(matches!(silent, Err(Error::NoAnswer(d)) if d == short), "{silent:?}");
         });
     }
 }

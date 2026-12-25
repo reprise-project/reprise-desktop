@@ -10,9 +10,7 @@ pub struct IconsConfig {
 
 impl Default for IconsConfig {
     fn default() -> Self {
-        IconsConfig {
-            theme: "hicolor".into(),
-        }
+        IconsConfig { theme: "hicolor".into() }
     }
 }
 
@@ -420,9 +418,7 @@ impl WallpaperConfig {
     }
 
     pub fn position_for(&self, name: &str) -> reprisekit::wallpaper::Position {
-        self.output(name)
-            .and_then(|o| o.position)
-            .unwrap_or(self.position)
+        self.output(name).and_then(|o| o.position).unwrap_or(self.position)
     }
 
     fn output(&self, name: &str) -> Option<&OutputWallpaper> {
@@ -465,12 +461,8 @@ pub enum AppearanceMode {
 }
 
 impl AppearanceMode {
-    pub const ALL: [AppearanceMode; 4] = [
-        AppearanceMode::Light,
-        AppearanceMode::Dark,
-        AppearanceMode::Night,
-        AppearanceMode::Hours,
-    ];
+    pub const ALL: [AppearanceMode; 4] =
+        [AppearanceMode::Light, AppearanceMode::Dark, AppearanceMode::Night, AppearanceMode::Hours];
 
     pub fn as_str(self) -> &'static str {
         match self {
@@ -500,11 +492,7 @@ pub struct ModeConfig {
 
 impl Default for ModeConfig {
     fn default() -> Self {
-        ModeConfig {
-            mode: AppearanceMode::Light,
-            from: 19 * 60,
-            to: 7 * 60,
-        }
+        ModeConfig { mode: AppearanceMode::Light, from: 19 * 60, to: 7 * 60 }
     }
 }
 

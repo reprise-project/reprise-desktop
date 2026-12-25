@@ -93,17 +93,13 @@ impl Arrivals {
                 });
             }
         }
-        self.asked
-            .retain(|id| snap.cards.iter().any(|c| c.id == *id && c.off));
+        self.asked.retain(|id| snap.cards.iter().any(|c| c.id == *id && c.off));
         self.arrivals.retain(|a| {
             now < a.at + WAIT && (snap.cards.iter()).any(|c| c.id == a.card && c.serial == a.serial)
         });
         self.cards = (snap.cards.iter())
             .map(|c| {
-                let seen = Seen {
-                    serial: c.serial,
-                    off: c.off,
-                };
+                let seen = Seen { serial: c.serial, off: c.off };
                 (c.id, seen)
             })
             .collect();
@@ -155,10 +151,7 @@ fn of_card(list: &[Device], card: u32) -> Option<&Device> {
 }
 
 fn set(direction: Direction, d: &Device) -> SetDefault {
-    SetDefault {
-        direction,
-        name: d.name.clone(),
-    }
+    SetDefault { direction, name: d.name.clone() }
 }
 
 #[cfg(test)]
@@ -235,13 +228,7 @@ mod tests {
         let t0 = Instant::now();
         let mut a = settled(t0);
         let sets = a.update(&headset(410, true), 1, OnConnect::Playback, later(t0, 0));
-        assert_eq!(
-            sets,
-            [SetDefault {
-                direction: Direction::Output,
-                name: "headset_out".into()
-            }]
-        );
+        assert_eq!(sets, [SetDefault { direction: Direction::Output, name: "headset_out".into() }]);
     }
 
     #[test]
@@ -278,10 +265,7 @@ mod tests {
         assert_eq!(names(&sets), ["headset_out"]);
         let sets = a.update(&headset(410, true), 1, choice, later(t0, 2));
         assert_eq!(names(&sets), ["headset_in"], "the output is set once");
-        assert!(
-            a.update(&headset(410, true), 1, choice, later(t0, 3))
-                .is_empty()
-        );
+        assert!(a.update(&headset(410, true), 1, choice, later(t0, 3)).is_empty());
     }
 
     #[test]
@@ -292,10 +276,7 @@ mod tests {
         bare.cards.push(card(41, 410, false));
         a.update(&bare, 1, OnConnect::Playback, later(t0, 0));
         let late = later(t0, WAIT.as_secs());
-        assert!(
-            a.update(&headset(410, true), 1, OnConnect::Playback, late)
-                .is_empty()
-        );
+        assert!(a.update(&headset(410, true), 1, OnConnect::Playback, late).is_empty());
     }
 
     #[test]
@@ -304,14 +285,8 @@ mod tests {
         let mut a = Arrivals::default();
         assert!(a.update(&start(), 1, OnConnect::Playback, t0).is_empty());
         let early = t0 + SETTLING - Duration::from_millis(1);
-        assert!(
-            a.update(&headset(410, true), 1, OnConnect::Playback, early)
-                .is_empty()
-        );
-        assert!(
-            a.update(&headset(410, true), 1, OnConnect::Playback, later(t0, 0))
-                .is_empty()
-        );
+        assert!(a.update(&headset(410, true), 1, OnConnect::Playback, early).is_empty());
+        assert!(a.update(&headset(410, true), 1, OnConnect::Playback, later(t0, 0)).is_empty());
     }
 
     #[test]
@@ -350,21 +325,12 @@ mod tests {
         let mut a = settled(t0);
         let mut hfp = start();
         hfp.sinks[1] = dev(52, "speaker_hdmi", Some(40));
-        assert!(
-            a.update(&hfp, 1, OnConnect::Playback, later(t0, 0))
-                .is_empty()
-        );
+        assert!(a.update(&hfp, 1, OnConnect::Playback, later(t0, 0)).is_empty());
         let mut gap = start();
         gap.sinks.truncate(1);
         gap.sources.clear();
-        assert!(
-            a.update(&gap, 1, OnConnect::Playback, later(t0, 1))
-                .is_empty()
-        );
-        assert!(
-            a.update(&start(), 1, OnConnect::Playback, later(t0, 2))
-                .is_empty()
-        );
+        assert!(a.update(&gap, 1, OnConnect::Playback, later(t0, 1)).is_empty());
+        assert!(a.update(&start(), 1, OnConnect::Playback, later(t0, 2)).is_empty());
     }
 
     #[test]
@@ -404,17 +370,8 @@ mod tests {
         let mut moved = headset(410, true);
         moved.default_source = Some("headset_in".into());
         let sets = a.update(&moved, 1, OnConnect::Playback, later(t0, 1));
-        assert_eq!(
-            sets,
-            [SetDefault {
-                direction: Direction::Input,
-                name: "mic".into()
-            }]
-        );
-        assert!(
-            a.update(&moved, 1, OnConnect::Playback, later(t0, 2))
-                .is_empty()
-        );
+        assert_eq!(sets, [SetDefault { direction: Direction::Input, name: "mic".into() }]);
+        assert!(a.update(&moved, 1, OnConnect::Playback, later(t0, 2)).is_empty());
     }
 
     #[test]
@@ -425,9 +382,6 @@ mod tests {
         let mut picked = headset(410, true);
         picked.default_source = Some("headset_in".into());
         picked.configured_source = Some("headset_in".into());
-        assert!(
-            a.update(&picked, 1, OnConnect::Playback, later(t0, 1))
-                .is_empty()
-        );
+        assert!(a.update(&picked, 1, OnConnect::Playback, later(t0, 1)).is_empty());
     }
 }

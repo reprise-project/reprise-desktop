@@ -122,9 +122,8 @@ impl Watches {
         if mask & (libc::IN_CREATE | libc::IN_MOVED_TO) == 0 {
             return false;
         }
-        let (made, waiting): (Vec<_>, Vec<_>) = std::mem::take(&mut watched.awaited)
-            .into_iter()
-            .partition(|(next, _)| next == name);
+        let (made, waiting): (Vec<_>, Vec<_>) =
+            std::mem::take(&mut watched.awaited).into_iter().partition(|(next, _)| next == name);
         watched.awaited = waiting;
         self.await_all(made)
     }
@@ -209,12 +208,8 @@ fn watch(
     loop {
         let fds = std::iter::once(watches.fd.as_raw_fd())
             .chain(live.iter().map(|&i| stops[i].0.as_raw_fd()));
-        let mut polls: Vec<libc::pollfd> = (fds.map(|fd| libc::pollfd {
-            fd,
-            events: libc::POLLIN,
-            revents: 0,
-        }))
-        .collect();
+        let mut polls: Vec<libc::pollfd> =
+            (fds.map(|fd| libc::pollfd { fd, events: libc::POLLIN, revents: 0 })).collect();
         // SAFETY: `polls` holds `polls.len()` valid pollfds.
         match unsafe { libc::poll(polls.as_mut_ptr(), polls.len() as libc::nfds_t, timeout) } {
             0 => return Ok(None),
@@ -276,8 +271,7 @@ mod tests {
         let ino = format!(" ino:{:x} ", std::fs::metadata(dir).unwrap().ino());
         let on_dir = |fd: std::fs::DirEntry| {
             std::fs::read_to_string(fd.path()).is_ok_and(|info| {
-                info.lines()
-                    .any(|l| l.starts_with("inotify ") && l.contains(&ino))
+                info.lines().any(|l| l.starts_with("inotify ") && l.contains(&ino))
             })
         };
         let until = Instant::now() + Duration::from_secs(30);
@@ -400,9 +394,7 @@ mod tests {
     fn a_path_without_a_watchable_directory_above_it_returns_at_once() {
         let (_stop, stopped) = stop().unwrap();
         assert_eq!(
-            wait(&[PathBuf::from("relative/icons")], Duration::ZERO, &stopped)
-                .unwrap_err()
-                .kind(),
+            wait(&[PathBuf::from("relative/icons")], Duration::ZERO, &stopped).unwrap_err().kind(),
             ErrorKind::NotFound
         );
     }

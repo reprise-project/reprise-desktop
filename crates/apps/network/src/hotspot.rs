@@ -31,23 +31,14 @@ fn security() -> [String; 2] {
 }
 
 fn bands() -> [String; 3] {
-    [
-        tr!("hotspot-band-automatic"),
-        tr!("hotspot-band-24"),
-        tr!("hotspot-band-5"),
-    ]
+    [tr!("hotspot-band-automatic"), tr!("hotspot-band-24"), tr!("hotspot-band-5")]
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Outcome {
     None,
     Redraw,
-    Start {
-        ssid: String,
-        psk: Psk,
-        wpa3: bool,
-        band: Band,
-    },
+    Start { ssid: String, psk: Psk, wpa3: bool, band: Band },
     Cancel,
 }
 
@@ -81,12 +72,8 @@ impl HotspotDialog {
             n => n * LINE_H + WARNING_GAP,
         };
         let btn_y = BTN_Y + grow;
-        let ssid_field = Item::edit(
-            "ssid",
-            Rect::new(FIELD_X, ROW_Y[0], FIELD_W, FIELD_H),
-            ssid,
-            true,
-        );
+        let ssid_field =
+            Item::edit("ssid", Rect::new(FIELD_X, ROW_Y[0], FIELD_W, FIELD_H), ssid, true);
         let password_field = Item::new(
             "password",
             Rect::new(FIELD_X, ROW_Y[1], FIELD_W, FIELD_H),
@@ -127,13 +114,7 @@ impl HotspotDialog {
                 &bands().each_ref().map(String::as_str),
                 3,
             ),
-            Item::lines_at(
-                "hint",
-                MARGIN,
-                HINT_Y,
-                CLIENT.0 - 2 * MARGIN,
-                &[&tr!("hotspot-hint")],
-            ),
+            Item::lines_at("hint", MARGIN, HINT_Y, CLIENT.0 - 2 * MARGIN, &[&tr!("hotspot-hint")]),
             Item::button(
                 "start",
                 Rect::new(START_X, btn_y, BUTTON_W, BUTTON_H),
@@ -141,25 +122,12 @@ impl HotspotDialog {
                 false,
                 true,
             ),
-            Item::button_at(
-                "cancel",
-                CANCEL_X,
-                btn_y,
-                BUTTON_W,
-                &kit_tr!("cancel"),
-                true,
-            ),
+            Item::button_at("cancel", CANCEL_X, btn_y, BUTTON_W, &kit_tr!("cancel"), true),
         ];
         if !warning.is_empty() {
             let lines: Vec<&str> = warning.iter().map(String::as_str).collect();
             let y = HINT_Y + LINE_H + WARNING_GAP;
-            items.push(Item::lines_at(
-                "warning",
-                MARGIN,
-                y,
-                CLIENT.0 - 2 * MARGIN,
-                &lines,
-            ));
+            items.push(Item::lines_at("warning", MARGIN, y, CLIENT.0 - 2 * MARGIN, &lines));
         }
         let mut d = HotspotDialog {
             device: device.to_string(),
@@ -254,14 +222,8 @@ mod tests {
         let over = reprisekit::interfaces::form_overflows(|_, _, _| {
             let joined = "Library Guest Wireless Long Name";
             vec![
-                (
-                    "hotspot".into(),
-                    HotspotDialog::new("/dev/3", "desk", None).form,
-                ),
-                (
-                    "joined".into(),
-                    HotspotDialog::new("/dev/3", "desk", Some(joined)).form,
-                ),
+                ("hotspot".into(), HotspotDialog::new("/dev/3", "desk", None).form),
+                ("joined".into(), HotspotDialog::new("/dev/3", "desk", Some(joined)).form),
             ]
         });
         assert!(over.is_empty(), "{}", over.join("\n"));
@@ -281,17 +243,11 @@ mod tests {
             "Starting the hotspot disconnects this computer from Home. It stays off that network \
              until the hotspot stops."
         );
-        let (warning, start) = (
-            d.form.item("warning").unwrap().rect,
-            d.form.item("start").unwrap().rect,
-        );
+        let (warning, start) =
+            (d.form.item("warning").unwrap().rect, d.form.item("start").unwrap().rect);
         assert!(warning.bottom() < start.y, "above Start");
         assert!(warning.y > d.form.item("hint").unwrap().rect.bottom());
-        assert_eq!(
-            start.bottom(),
-            d.client.1 - MARGIN,
-            "the dialog grows by the warning"
-        );
+        assert_eq!(start.bottom(), d.client.1 - MARGIN, "the dialog grows by the warning");
     }
 
     fn type_into(d: &mut HotspotDialog, id: &str, s: &str) {
@@ -303,10 +259,7 @@ mod tests {
     }
 
     fn start_enabled(d: &HotspotDialog) -> bool {
-        matches!(
-            d.form.item("start").unwrap().control,
-            Control::Button { enabled: true, .. }
-        )
+        matches!(d.form.item("start").unwrap().control, Control::Button { enabled: true, .. })
     }
 
     #[test]
@@ -337,11 +290,7 @@ mod tests {
         d.form.set_combo("band", 2);
         assert!(matches!(
             d.event(form::Event::Default),
-            Outcome::Start {
-                wpa3: true,
-                band: Band::A,
-                ..
-            }
+            Outcome::Start { wpa3: true, band: Band::A, .. }
         ));
         assert_eq!(d.event(form::Event::Cancel), Outcome::Cancel);
     }
@@ -372,24 +321,11 @@ mod tests {
         let d = HotspotDialog::new("/dev/3", "desk", None);
         let mut c = Canvas::new(CLIENT.0 as u32, CLIENT.1 as u32);
         c.fill_rect(c.bounds(), theme.colors.button_face);
-        form::draw(
-            &mut c,
-            &text,
-            &theme.paint(),
-            &d.form,
-            true,
-            theme.fonts.size_px,
-        );
+        form::draw(&mut c, &text, &theme.paint(), &d.form, true, theme.fonts.size_px);
         let rgb = |v: u32| v & 0xffffff;
         let ssid = d.form.item("ssid").unwrap().rect;
-        assert_eq!(
-            rgb(c.get(ssid.x, ssid.y)),
-            rgb(theme.colors.button_shadow.argb())
-        );
-        assert_eq!(
-            rgb(c.get(ssid.x + 3, ssid.y + 3)),
-            rgb(theme.colors.window.argb())
-        );
+        assert_eq!(rgb(c.get(ssid.x, ssid.y)), rgb(theme.colors.button_shadow.argb()));
+        assert_eq!(rgb(c.get(ssid.x + 3, ssid.y + 3)), rgb(theme.colors.window.argb()));
         let start = d.form.item("start").unwrap().rect;
         let greyed = rgb(theme.colors.gray_text.argb());
         assert!(
@@ -406,23 +342,14 @@ mod tests {
     #[test]
     #[ignore = "preview for scripts/pixels-unchanged.sh"]
     fn render_hotspot() {
-        let theme = reprisekit::theme::Theme {
-            access_keys: true,
-            ..reprisekit::theme::Theme::default()
-        };
+        let theme =
+            reprisekit::theme::Theme { access_keys: true, ..reprisekit::theme::Theme::default() };
         let text = reprisekit::text::TextRenderer::load(&reprisekit::theme::FontConfig::default());
         let mut d = HotspotDialog::new("/dev/3", "desk", None);
         type_into(&mut d, "password", "correct horse");
         let mut c = Canvas::new(CLIENT.0 as u32, CLIENT.1 as u32);
         c.fill_rect(c.bounds(), theme.colors.button_face);
-        form::draw(
-            &mut c,
-            &text,
-            &theme.paint(),
-            &d.form,
-            true,
-            theme.fonts.size_px,
-        );
+        form::draw(&mut c, &text, &theme.paint(), &d.form, true, theme.fonts.size_px);
         reprisekit::raster::write_preview(&c, "create-hotspot.png");
     }
 }

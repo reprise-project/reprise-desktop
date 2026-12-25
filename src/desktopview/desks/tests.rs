@@ -92,9 +92,7 @@ fn on_desk(h: &Harness, out: &Output, cell: (i32, i32)) -> DeskCell {
     let area = h.state.usable_area(Some(out));
     let grid = h.state.desktop_grid();
     let r = desktop::cell_rect(grid, area, cell.0, cell.1);
-    h.state
-        .desk_cell_at(r.x + 1, r.y + 1)
-        .expect("TEST-2's desk")
+    h.state.desk_cell_at(r.x + 1, r.y + 1).expect("TEST-2's desk")
 }
 
 fn unplug(h: &mut Harness, o: &Output) {
@@ -111,17 +109,9 @@ fn an_icon_saved_on_another_output_stands_there_and_the_rest_flow_on_the_primary
     let (h, _, one, two) = two_screens("desks-saved", &["a.txt", "b.txt", "c.txt"], cells, screens);
     assert_eq!(cell_on(&h, &two, "b.txt"), Some((2, 1)));
     assert_eq!(cell_on(&h, &one, "a.txt"), Some((0, 0)));
-    assert_eq!(
-        cell_on(&h, &one, "c.txt"),
-        Some((0, 1)),
-        "the primary fills on its own"
-    );
+    assert_eq!(cell_on(&h, &one, "c.txt"), Some((0, 1)), "the primary fills on its own");
     let one_id = SAVED_ONE.to_string();
-    assert_eq!(
-        saved(&h, "a.txt"),
-        (Some((0, 0)), Some(one_id)),
-        "a pin keeps its output"
-    );
+    assert_eq!(saved(&h, "a.txt"), (Some((0, 0)), Some(one_id)), "a pin keeps its output");
 }
 
 #[test]
@@ -131,10 +121,7 @@ fn a_drop_on_the_second_output_lands_there_and_is_accepted() {
     let sources = h.state.drag_sources(index(&h, "a.txt"));
     let b = h.state.usable_area(Some(&two));
     let at = smithay::utils::Point::from((f64::from(b.x + 200), 300.0));
-    let target = h
-        .state
-        .drop_target_at(&sources, at)
-        .expect("a drop on TEST-2 is taken");
+    let target = h.state.drop_target_at(&sources, at).expect("a drop on TEST-2 is taken");
     let want = DeskCell {
         screen: Some(SAVED_TWO.into()),
         cell: desktop::cell_at(h.state.desktop_grid(), b, b.x + 200, 300),
@@ -142,10 +129,7 @@ fn a_drop_on_the_second_output_lands_there_and_is_accepted() {
     assert_eq!(target, DropTarget::Desktop(want.clone()));
     h.state.perform_all(&sources, &target, DropOp::Move);
     assert_eq!(cell_on(&h, &two, "a.txt"), Some(want.cell));
-    assert_eq!(
-        saved(&h, "a.txt"),
-        (Some(want.cell), Some(SAVED_TWO.into()))
-    );
+    assert_eq!(saved(&h, "a.txt"), (Some(want.cell), Some(SAVED_TWO.into())));
 }
 
 #[test]
@@ -172,26 +156,14 @@ fn a_new_folder_made_from_the_menu_on_the_second_output_lands_under_the_menu() {
 
 #[test]
 fn an_icon_whose_output_is_unplugged_stands_on_the_primary_and_returns_with_it() {
-    let (mut h, _, one, two) = two_screens(
-        "desks-unplug",
-        &["a.txt", "b.txt"],
-        BTreeMap::new(),
-        BTreeMap::new(),
-    );
+    let (mut h, _, one, two) =
+        two_screens("desks-unplug", &["a.txt", "b.txt"], BTreeMap::new(), BTreeMap::new());
     let at = on_two(&h, &two, (3, 2));
     h.state.place_icon("b.txt", at.clone());
     assert_eq!(cell_on(&h, &two, "b.txt"), Some((3, 2)));
     unplug(&mut h, &two);
-    assert_eq!(
-        cell_on(&h, &one, "a.txt"),
-        Some((0, 0)),
-        "the primary's icon stays"
-    );
-    assert_eq!(
-        cell_on(&h, &one, "b.txt"),
-        Some((3, 2)),
-        "its saved cell, free on the primary"
-    );
+    assert_eq!(cell_on(&h, &one, "a.txt"), Some((0, 0)), "the primary's icon stays");
+    assert_eq!(cell_on(&h, &one, "b.txt"), Some((3, 2)), "its saved cell, free on the primary");
     assert_eq!(
         saved(&h, "b.txt"),
         (Some((3, 2)), Some(SAVED_TWO.into())),
@@ -219,21 +191,9 @@ fn icons_of_a_swapped_primary_keep_their_saved_cells_and_return_with_it() {
     assert_eq!(h.state.monitor_id(&one), Some(ONE.into()));
     assert_eq!(cell_on(&h, &one, "a.txt"), Some((3, 2)));
     unplug(&mut h, &one);
-    assert_eq!(
-        cell_on(&h, &two, "c.txt"),
-        Some((3, 2)),
-        "TEST-2's own first"
-    );
-    assert_eq!(
-        cell_on(&h, &two, "b.txt"),
-        Some((5, 5)),
-        "a free saved cell"
-    );
-    assert_eq!(
-        cell_on(&h, &two, "a.txt"),
-        Some((3, 3)),
-        "the free cell nearest a taken one"
-    );
+    assert_eq!(cell_on(&h, &two, "c.txt"), Some((3, 2)), "TEST-2's own first");
+    assert_eq!(cell_on(&h, &two, "b.txt"), Some((5, 5)), "a free saved cell");
+    assert_eq!(cell_on(&h, &two, "a.txt"), Some((3, 3)), "the free cell nearest a taken one");
     assert_eq!(
         saved(&h, "a.txt"),
         (Some((3, 2)), Some(ONE.into())),
@@ -249,12 +209,8 @@ fn icons_of_a_swapped_primary_keep_their_saved_cells_and_return_with_it() {
 fn an_icon_past_a_full_primary_flows_onto_the_next_output_unpinned_and_comes_back() {
     let names: Vec<String> = (0..64).map(|i| format!("f{i:02}.txt")).collect();
     let files: Vec<&str> = names.iter().map(String::as_str).collect();
-    let (mut h, desk, one, two) = desktop_of(
-        "desks-carry",
-        &[],
-        crate::state::Persisted::default(),
-        (300, 300),
-    );
+    let (mut h, desk, one, two) =
+        desktop_of("desks-carry", &[], crate::state::Persisted::default(), (300, 300));
     let area = h.state.usable_area(Some(&one));
     let grid = h.state.desktop_grid();
     let fits = desktop::columns(grid, area) * desktop::rows_per_column(grid, area);
@@ -264,9 +220,7 @@ fn an_icon_past_a_full_primary_flows_onto_the_next_output_unpinned_and_comes_bac
     }
     let read = |h: &mut Harness, n: usize| {
         h.state.rescan_desktop();
-        h.until("the desktop read", |s| {
-            s.desktop.as_ref().unwrap().entries.len() == n
-        });
+        h.until("the desktop read", |s| s.desktop.as_ref().unwrap().entries.len() == n);
         settle(h);
     };
     read(&mut h, fits);
@@ -277,35 +231,19 @@ fn an_icon_past_a_full_primary_flows_onto_the_next_output_unpinned_and_comes_bac
     assert_eq!(saved(&h, last), (None, None), "and left unpinned there");
     std::fs::remove_file(desk.join(files[0])).unwrap();
     read(&mut h, fits);
-    assert_eq!(
-        cell_on(&h, &one, last),
-        Some((0, 0)),
-        "back in TEST-1's freed cell"
-    );
+    assert_eq!(cell_on(&h, &one, last), Some((0, 0)), "back in TEST-1's freed cell");
     assert_eq!(saved(&h, last), (Some((0, 0)), Some(SAVED_ONE.into())));
 }
 
 #[test]
 fn an_icon_saved_over_another_on_a_full_primary_stands_on_the_next_output_and_keeps_its_cell() {
-    let (h, _, one, _) = desktop_of(
-        "desks-stacked-size",
-        &[],
-        crate::state::Persisted::default(),
-        (300, 300),
-    );
+    let (h, _, one, _) =
+        desktop_of("desks-stacked-size", &[], crate::state::Persisted::default(), (300, 300));
     let (area, grid) = (h.state.usable_area(Some(&one)), h.state.desktop_grid());
-    let (cols, rows) = (
-        desktop::columns(grid, area),
-        desktop::rows_per_column(grid, area),
-    );
+    let (cols, rows) = (desktop::columns(grid, area), desktop::rows_per_column(grid, area));
     drop(h);
     let mut cells: BTreeMap<String, (i32, i32)> = (0..cols * rows)
-        .map(|i| {
-            (
-                format!("f{i:02}.txt"),
-                ((i / rows) as i32, (i % rows) as i32),
-            )
-        })
+        .map(|i| (format!("f{i:02}.txt"), ((i / rows) as i32, (i % rows) as i32)))
         .collect();
     cells.insert("f00b.txt".into(), (0, 0));
     let files: Vec<&str> = cells.keys().map(String::as_str).collect();
@@ -329,10 +267,8 @@ fn an_icon_saved_over_another_on_a_full_primary_stands_on_the_next_output_and_ke
 #[test]
 fn a_remote_session_keeps_the_console_primarys_cells_and_records_its_id() {
     let cells = BTreeMap::from([("a.txt".to_string(), (3, 2))]);
-    let screens = BTreeMap::from([
-        ("a.txt".to_string(), ONE.into()),
-        ("c.txt".to_string(), TWO.into()),
-    ]);
+    let screens =
+        BTreeMap::from([("a.txt".to_string(), ONE.into()), ("c.txt".to_string(), TWO.into())]);
     let (mut h, ..) = two_screens("desks-remote", &["a.txt", "b.txt", "c.txt"], cells, screens);
     let mut portal = h.connect_portal();
     let lock = portal.lock_screen();
@@ -344,10 +280,7 @@ fn a_remote_session_keeps_the_console_primarys_cells_and_records_its_id() {
     assert_eq!(cell_on(&h, &remote, "a.txt"), Some((3, 2)));
     let area = h.state.usable_area(Some(&remote));
     let r = desktop::cell_rect(h.state.desktop_grid(), area, 4, 4);
-    let at = h
-        .state
-        .desk_cell_at(r.x + 1, r.y + 1)
-        .expect("the remote desk");
+    let at = h.state.desk_cell_at(r.x + 1, r.y + 1).expect("the remote desk");
     h.state.place_icon("b.txt", at);
     assert_eq!(cell_on(&h, &remote, "b.txt"), Some((4, 4)));
     assert_eq!(
@@ -374,17 +307,9 @@ fn a_pair_dragged_onto_the_second_output_stays_side_by_side() {
     }
     let sources = h.state.drag_sources(a);
     assert_eq!(sources.len(), 2);
-    h.state.perform_all(
-        &sources,
-        &DropTarget::Desktop(on_two(&h, &two, (5, 5))),
-        DropOp::Move,
-    );
+    h.state.perform_all(&sources, &DropTarget::Desktop(on_two(&h, &two, (5, 5))), DropOp::Move);
     assert_eq!(cell_on(&h, &two, "a.txt"), Some((5, 5)));
-    assert_eq!(
-        cell_on(&h, &two, "b.txt"),
-        Some((6, 5)),
-        "right of a, as dragged"
-    );
+    assert_eq!(cell_on(&h, &two, "b.txt"), Some((6, 5)), "right of a, as dragged");
 }
 
 #[test]
@@ -421,12 +346,8 @@ fn auto_arrange_and_arrange_by_pack_each_output_and_keep_the_icons_outputs() {
 #[test]
 fn under_auto_arrange_every_icon_goes_to_the_primary_picked_and_returns_with_it() {
     let files = ["a.txt", "b.txt", "c.txt"];
-    let (mut h, _, one, two) = two_screens(
-        "desks-primary-auto",
-        &files,
-        BTreeMap::new(),
-        BTreeMap::new(),
-    );
+    let (mut h, _, one, two) =
+        two_screens("desks-primary-auto", &files, BTreeMap::new(), BTreeMap::new());
     h.state.place_icon("b.txt", on_two(&h, &two, (4, 4)));
     (h.state).desktop_command(DesktopCommand::AutoArrange, None);
     h.state.place_icon("c.txt", on_desk(&h, &one, (3, 3)));
@@ -511,9 +432,7 @@ fn an_icon_flowed_on_from_a_full_primary_stays_in_its_cell_when_another_is_picke
     let persisted = crate::state::Persisted::default();
     let (mut h, _, one, two) = desktop_of("desks-primary-full", &files, persisted, (340, 300));
     let stand = |h: &Harness| -> Vec<_> {
-        (files.iter())
-            .map(|f| (cell_on(h, &one, f), cell_on(h, &two, f)))
-            .collect()
+        (files.iter()).map(|f| (cell_on(h, &one, f), cell_on(h, &two, f))).collect()
     };
     let before = stand(&h);
     let cells: std::collections::BTreeSet<_> = before.iter().collect();
@@ -586,12 +505,8 @@ fn icons_stay_together_when_mirrored_outputs_take_another_primary_and_part_again
 #[test]
 fn a_primary_nothing_names_is_primary_again_once_plugged_back() {
     let files = ["a.txt", "b.txt"];
-    let (mut h, _, one, two) = two_screens(
-        "desks-primary-unnamed",
-        &files,
-        BTreeMap::new(),
-        BTreeMap::new(),
-    );
+    let (mut h, _, one, two) =
+        two_screens("desks-primary-unnamed", &files, BTreeMap::new(), BTreeMap::new());
     (h.state).desktop_command(DesktopCommand::AutoArrange, None);
     h.state.desktop.as_mut().unwrap().screens.clear();
     unplug(&mut h, &one);
@@ -660,11 +575,7 @@ fn cells_saved_before_the_desktop_spanned_outputs_stand_on_the_primary() {
     let cells = BTreeMap::from([("b.txt".to_string(), (2, 1))]);
     let (h, _, one, _) = two_screens("desks-old", &["a.txt", "b.txt"], cells, BTreeMap::new());
     assert_eq!(cell_on(&h, &one, "b.txt"), Some((2, 1)));
-    assert_eq!(
-        saved(&h, "b.txt"),
-        (Some((2, 1)), None),
-        "left as it was saved"
-    );
+    assert_eq!(saved(&h, "b.txt"), (Some((2, 1)), None), "left as it was saved");
 
     // Cells an older build moved since are all its one output's: their outputs are dropped.
     let persisted = crate::state::Persisted {
@@ -686,18 +597,10 @@ fn each_output_draws_its_icons_at_its_own_scale() {
     two.change_current_state(None, None, Some(Scale::Fractional(2.0)), None);
     h.state.update_layout();
     settle(&mut h);
-    assert_eq!(
-        h.state.usable_area(Some(&two)).width,
-        512,
-        "TEST-2 is laid out at scale 2"
-    );
+    assert_eq!(h.state.usable_area(Some(&two)).width, 512, "TEST-2 is laid out at scale 2");
     assert!(cell_on(&h, &two, "b.txt").is_some());
     let view = h.state.desktop.as_ref().unwrap();
-    let scale = |name: &str| {
-        view.drawn[index(&h, name)]
-            .as_ref()
-            .map(|k| k.target.scale())
-    };
+    let scale = |name: &str| view.drawn[index(&h, name)].as_ref().map(|k| k.target.scale());
     assert_eq!(scale("a.txt"), Some(1));
     assert_eq!(scale("b.txt"), Some(2));
 }
@@ -719,10 +622,7 @@ fn an_icon_on_one_of_two_alike_monitors_stays_on_it_as_the_other_comes_and_goes(
     settle(&mut h);
     let at = on_two(&h, &b, (3, 2));
     h.state.place_icon("a.txt", at);
-    assert_eq!(
-        saved(&h, "a.txt").1.as_deref(),
-        Some("Reprise|Test||TEST-3")
-    );
+    assert_eq!(saved(&h, "a.txt").1.as_deref(), Some("Reprise|Test||TEST-3"));
     unplug(&mut h, &a);
     assert_eq!(
         cell_on(&h, &b, "a.txt"),
@@ -739,11 +639,7 @@ fn an_icon_on_one_of_two_alike_monitors_stays_on_it_as_the_other_comes_and_goes(
     );
     h.monitor("TEST-2", "", 1024, 768);
     settle(&mut h);
-    assert_eq!(
-        cell_on(&h, &b, "a.txt"),
-        Some((3, 2)),
-        "plugging it back too"
-    );
+    assert_eq!(cell_on(&h, &b, "a.txt"), Some((3, 2)), "plugging it back too");
     assert_eq!(cell_on(&h, &b, "b.txt"), Some((5, 1)));
 }
 
@@ -786,94 +682,49 @@ fn rename_stays_inside(h: &mut Harness, name: &str, out: &Output) {
     let free = desktop::edit_layout(theme, &h.state.text, edit, grid).rect;
     let cell = rect(h, name);
     let free = Rect::new(cell.x + free.x, cell.y + free.y, free.width, free.height);
-    assert_ne!(
-        free.kept_in(area),
-        free,
-        "{name}'s box centred on its cell leaves its desk"
-    );
+    assert_ne!(free.kept_in(area), free, "{name}'s box centred on its cell leaves its desk");
 
     let node = h.state.desktop.as_ref().unwrap().nodes[i];
-    let e = h
-        .state
-        .scene
-        .extents(node)
-        .expect("the renamed icon's extents");
+    let e = h.state.scene.extents(node).expect("the renamed icon's extents");
     let drawn = Rect::new(e.loc.x, e.loc.y, e.size.w, e.size.h);
-    let on: Vec<String> = (h.state.scene.outputs_of(node).iter())
-        .map(Output::name)
-        .collect();
+    let on: Vec<String> = (h.state.scene.outputs_of(node).iter()).map(Output::name).collect();
     assert_eq!(on, [out.name()], "{name} is drawn on its own output alone");
-    assert_eq!(
-        drawn.kept_in(area),
-        drawn,
-        "{name} is drawn inside {area:?}"
-    );
+    assert_eq!(drawn.kept_in(area), drawn, "{name} is drawn inside {area:?}");
     let r = h.state.rename_box().expect("the rename's box").rect();
     assert_eq!(r.kept_in(area), r, "{name}'s box is inside {area:?}");
-    assert!(
-        drawn.contains(r.x, r.y),
-        "{name}'s box {r:?} is in its drawing {drawn:?}"
-    );
+    assert!(drawn.contains(r.x, r.y), "{name}'s box {r:?} is in its drawing {drawn:?}");
 
     let desks = h.state.desks();
     let all = (desks.iter()).fold(desks[0].area, |a, d| a.union(&d.area));
     let tree = h.state.desktop_access().expect("the desktop's tree");
     let field = tree.get(tree.focus()).expect("the rename field");
     let at = Rect::new(r.x - all.x, r.y - all.y, r.width, r.height);
-    assert_eq!(
-        field.bounds(),
-        Some(reprisekit::access::bounds(at)),
-        "{name}'s field is its box"
-    );
+    assert_eq!(field.bounds(), Some(reprisekit::access::bounds(at)), "{name}'s field is its box");
 
     let (x, y) = (r.x + 1, r.y + 1);
     assert!(
         h.state.rename_press(x.into(), y.into(), 0),
         "{name}'s box takes a press at its corner"
     );
-    assert!(
-        h.state.desktop.as_ref().unwrap().rename.is_some(),
-        "{name} is still renamed"
-    );
+    assert!(h.state.desktop.as_ref().unwrap().rename.is_some(), "{name} is still renamed");
     h.state.cancel_rename();
 }
 
 #[test]
 fn a_rename_box_past_its_desks_edge_moves_back_inside_and_stays_on_its_output() {
     let (left, right) = (format!("l_{WIDE}.txt"), format!("r_{WIDE}.txt"));
-    let low = format!(
-        "{}.txt",
-        ["a b c d e f g h i j k l m n o p q r s t u v w x y z"; 3].join(" ")
-    );
+    let low =
+        format!("{}.txt", ["a b c d e f g h i j k l m n o p q r s t u v w x y z"; 3].join(" "));
     let files = [left.as_str(), right.as_str(), low.as_str()];
-    let (mut h, _, one, two) = two_screens(
-        "desks-rename-edge",
-        &files,
-        BTreeMap::new(),
-        BTreeMap::new(),
-    );
+    let (mut h, _, one, two) =
+        two_screens("desks-rename-edge", &files, BTreeMap::new(), BTreeMap::new());
     let (grid, area) = (h.state.desktop_grid(), h.state.usable_area(Some(&one)));
     let last = desktop::columns(grid, area) as i32 - 1;
     let bottom = desktop::rows_per_column(grid, area) as i32 - 1;
-    pin(
-        &mut h,
-        &[
-            (&left, TWO, (0, 0)),
-            (&right, ONE, (last, 0)),
-            (&low, ONE, (1, bottom)),
-        ],
-    );
+    pin(&mut h, &[(&left, TWO, (0, 0)), (&right, ONE, (last, 0)), (&low, ONE, (1, bottom))]);
     assert_eq!(cell_on(&h, &two, &left), Some((0, 0)), "TEST-2's left edge");
-    assert_eq!(
-        cell_on(&h, &one, &right),
-        Some((last, 0)),
-        "TEST-1's right edge"
-    );
-    assert_eq!(
-        cell_on(&h, &one, &low),
-        Some((1, bottom)),
-        "TEST-1's bottom row"
-    );
+    assert_eq!(cell_on(&h, &one, &right), Some((last, 0)), "TEST-1's right edge");
+    assert_eq!(cell_on(&h, &one, &low), Some((1, bottom)), "TEST-1's bottom row");
     rename_stays_inside(&mut h, &left, &two);
     rename_stays_inside(&mut h, &right, &one);
     rename_stays_inside(&mut h, &low, &one);
@@ -894,10 +745,7 @@ fn composing_rename_stays_inside(
     h.state.begin_rename(i);
     h.roundtrip(m);
     h.run_for(20);
-    assert!(
-        h.state.ime.field.active(),
-        "{name}'s box has the input method"
-    );
+    assert!(h.state.ime.field.active(), "{name}'s box has the input method");
     m.im_preedit_string(0, word);
     h.roundtrip(m);
     h.run_for(20);
@@ -908,16 +756,7 @@ fn composing_rename_stays_inside(
         Some(preedit.clone()),
         "{name}'s box composes {word}"
     );
-    let edit = h
-        .state
-        .desktop
-        .as_ref()
-        .unwrap()
-        .rename
-        .as_ref()
-        .unwrap()
-        .1
-        .clone();
+    let edit = h.state.desktop.as_ref().unwrap().rename.as_ref().unwrap().1.clone();
     let (composed, _, _) = preedit.compose(&edit);
     let (theme, grid) = (&h.state.config.theme, h.state.desktop_grid());
     let free = desktop::edit_layout(theme, &h.state.text, &composed, grid).rect;
@@ -929,11 +768,7 @@ fn composing_rename_stays_inside(
         "{name}'s composing box centred on its cell leaves its desk"
     );
     let r = h.state.rename_box().expect("the rename's box").rect();
-    assert_eq!(
-        r,
-        free.kept_in(area),
-        "{name}'s composing box is kept inside {area:?}"
-    );
+    assert_eq!(r, free.kept_in(area), "{name}'s composing box is kept inside {area:?}");
     let tree = h.state.desktop_access().expect("the desktop's tree");
     let run = tree.get(tree.focus()).expect("the rename field").children()[0];
     assert_eq!(
@@ -945,11 +780,7 @@ fn composing_rename_stays_inside(
     let node = h.state.desktop.as_ref().unwrap().nodes[i];
     let e = (h.state.scene.extents(node)).expect("the renamed icon's extents");
     let drawn = Rect::new(e.loc.x, e.loc.y, e.size.w, e.size.h);
-    assert_eq!(
-        drawn.union(&r),
-        drawn,
-        "{name}'s box {r:?} is in its drawing {drawn:?}"
-    );
+    assert_eq!(drawn.union(&r), drawn, "{name}'s box {r:?} is in its drawing {drawn:?}");
     assert!(
         r.x == drawn.x || r.right() == drawn.right(),
         "{name}'s box {r:?} past its cell sets its drawing's edge {drawn:?}"
@@ -969,28 +800,16 @@ fn composing_rename_stays_inside(
 
 #[test]
 fn a_composing_rename_box_at_a_desks_edge_stays_inside_and_is_the_box_drawn() {
-    let (mut h, _, one, two) = two_screens(
-        "desks-rename-compose",
-        &["l.txt", "r.txt"],
-        BTreeMap::new(),
-        BTreeMap::new(),
-    );
+    let (mut h, _, one, two) =
+        two_screens("desks-rename-compose", &["l.txt", "r.txt"], BTreeMap::new(), BTreeMap::new());
     let mut m = h.connect();
     m.input_method();
     h.roundtrip(&mut m);
     let (grid, area) = (h.state.desktop_grid(), h.state.usable_area(Some(&one)));
     let last = desktop::columns(grid, area) as i32 - 1;
     pin(&mut h, &[("l.txt", TWO, (0, 0)), ("r.txt", ONE, (last, 0))]);
-    assert_eq!(
-        cell_on(&h, &two, "l.txt"),
-        Some((0, 0)),
-        "TEST-2's left edge"
-    );
-    assert_eq!(
-        cell_on(&h, &one, "r.txt"),
-        Some((last, 0)),
-        "TEST-1's right edge"
-    );
+    assert_eq!(cell_on(&h, &two, "l.txt"), Some((0, 0)), "TEST-2's left edge");
+    assert_eq!(cell_on(&h, &one, "r.txt"), Some((last, 0)), "TEST-1's right edge");
     composing_rename_stays_inside(&mut h, &mut m, "l.txt", &two, WIDE);
     composing_rename_stays_inside(&mut h, &mut m, "r.txt", &one, WIDE);
 }
@@ -1004,11 +823,8 @@ fn a_rename_box_stays_inside_a_desk_with_its_bar_on_the_left_and_at_scale_2() {
     two.change_current_state(None, None, Some(Scale::Fractional(2.0)), None);
     h.state.update_layout();
     h.state.config.system_icons.clear();
-    let (first, left, right) = (
-        format!("a_{WIDE}.txt"),
-        format!("l_{WIDE}.txt"),
-        format!("r_{WIDE}.txt"),
-    );
+    let (first, left, right) =
+        (format!("a_{WIDE}.txt"), format!("l_{WIDE}.txt"), format!("r_{WIDE}.txt"));
     let desk = crate::harness::scratch().join("desks-rename-bar-left");
     let _ = std::fs::remove_dir_all(&desk);
     std::fs::create_dir_all(&desk).unwrap();
@@ -1018,39 +834,13 @@ fn a_rename_box_stays_inside_a_desk_with_its_bar_on_the_left_and_at_scale_2() {
     crate::desktopview::create(&mut h.state, desk, Default::default(), None);
     h.state.rescan_desktop();
     let (grid, area) = (h.state.desktop_grid(), h.state.usable_area(Some(&two)));
-    assert!(
-        h.state.usable_area(Some(&one)).x > 0,
-        "TEST-1's bar takes its left"
-    );
-    assert_eq!(
-        h.state.draw_scale_at(Some(&two)),
-        2,
-        "TEST-2 draws at scale 2"
-    );
+    assert!(h.state.usable_area(Some(&one)).x > 0, "TEST-1's bar takes its left");
+    assert_eq!(h.state.draw_scale_at(Some(&two)), 2, "TEST-2 draws at scale 2");
     let last = desktop::columns(grid, area) as i32 - 1;
-    pin(
-        &mut h,
-        &[
-            (&first, ONE, (0, 0)),
-            (&left, TWO, (0, 0)),
-            (&right, TWO, (last, 0)),
-        ],
-    );
-    assert_eq!(
-        cell_on(&h, &one, &first),
-        Some((0, 0)),
-        "beside TEST-1's bar"
-    );
-    assert_eq!(
-        cell_on(&h, &two, &left),
-        Some((0, 0)),
-        "beside TEST-2's bar"
-    );
-    assert_eq!(
-        cell_on(&h, &two, &right),
-        Some((last, 0)),
-        "TEST-2's right edge"
-    );
+    pin(&mut h, &[(&first, ONE, (0, 0)), (&left, TWO, (0, 0)), (&right, TWO, (last, 0))]);
+    assert_eq!(cell_on(&h, &one, &first), Some((0, 0)), "beside TEST-1's bar");
+    assert_eq!(cell_on(&h, &two, &left), Some((0, 0)), "beside TEST-2's bar");
+    assert_eq!(cell_on(&h, &two, &right), Some((last, 0)), "TEST-2's right edge");
     rename_stays_inside(&mut h, &first, &one);
     rename_stays_inside(&mut h, &left, &two);
     rename_stays_inside(&mut h, &right, &two);
@@ -1086,9 +876,7 @@ fn an_icon_added_or_removed_asks_a_frame_from_its_output() {
     let (mut h, desk, ..) = one_icon_on_each("desks-asks-added", "b.txt", "a.txt");
     let read = |h: &mut Harness, n: usize| {
         h.state.rescan_desktop();
-        h.until("the desktop read", |s| {
-            s.desktop.as_ref().unwrap().entries.len() == n
-        });
+        h.until("the desktop read", |s| s.desktop.as_ref().unwrap().entries.len() == n);
     };
     std::fs::remove_file(desk.join("b.txt")).unwrap();
     read(&mut h, 1);

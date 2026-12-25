@@ -87,11 +87,7 @@ pub fn wants(ask: Ask, captured: bool) -> Option<Wants> {
 }
 
 pub fn interval(captured: bool, frame_rate: u32) -> Duration {
-    let hz = if captured {
-        frame_rate.clamp(1, MAX_RATE)
-    } else {
-        1
-    };
+    let hz = if captured { frame_rate.clamp(1, MAX_RATE) } else { 1 };
     Duration::from_secs(1) / hz
 }
 
@@ -112,10 +108,7 @@ pub fn create(state: &mut State, name: &str, spec: Spec, kind: Kind) -> Output {
             serial_number: String::new(),
         },
     );
-    let mode = Mode {
-        size: spec.size.into(),
-        refresh: spec.refresh,
-    };
+    let mode = Mode { size: spec.size.into(), refresh: spec.refresh };
     output.set_preferred(mode);
     output.change_current_state(
         Some(mode),
@@ -193,21 +186,13 @@ pub fn resize(state: &mut State, output: &Output, size: (i32, i32), scale: f64) 
     if same_scale && old.is_some_and(|m| m.size == size.into()) {
         return;
     }
-    let mode = Mode {
-        size: size.into(),
-        refresh: old.map_or(60_000, |m| m.refresh),
-    };
+    let mode = Mode { size: size.into(), refresh: old.map_or(60_000, |m| m.refresh) };
     if let Some(old) = old.filter(|&m| m != mode) {
         output.delete_mode(old);
     }
     output.set_preferred(mode);
     output.change_current_state(Some(mode), None, Some(Scale::Fractional(scale)), None);
-    log::info!(
-        "output {}: virtual, now {}x{} scale {scale}",
-        output.name(),
-        size.0,
-        size.1
-    );
+    log::info!("output {}: virtual, now {}x{} scale {scale}", output.name(), size.0, size.1);
     crate::capture::constraints_changed(state, output);
     want_tick(state, output, Wants::Frame);
 }
@@ -298,9 +283,8 @@ pub fn capture_waits(state: &mut State, output: &Output) {
 
 /// A commit that shows nothing new: its frame callbacks go at the next tick.
 pub fn answer_frames(state: &mut State) {
-    let outputs: Vec<Output> = (state.virtual_outputs.screens.iter())
-        .map(|s| s.output.clone())
-        .collect();
+    let outputs: Vec<Output> =
+        (state.virtual_outputs.screens.iter()).map(|s| s.output.clone()).collect();
     for o in outputs {
         want_tick(state, &o, Wants::Callbacks);
     }
@@ -339,12 +323,10 @@ fn arm(state: &mut State, output: &Output) {
         None => {}
     }
     let o = output.clone();
-    let token = state
-        .handle
-        .insert_source(Timer::from_deadline(at), move |_, _, state| {
-            tick(state, &o);
-            TimeoutAction::Drop
-        });
+    let token = state.handle.insert_source(Timer::from_deadline(at), move |_, _, state| {
+        tick(state, &o);
+        TimeoutAction::Drop
+    });
     let Some(s) = screen_mut(state, output) else {
         return;
     };
@@ -480,13 +462,8 @@ mod tests {
     use crate::harness::{Harness, Presented};
 
     fn remote(h: &mut Harness, size: (i32, i32), scale: f64, at: (i32, i32)) -> Output {
-        let spec = Spec {
-            size,
-            refresh: 60_000,
-            scale,
-            transform: Transform::Normal,
-            position: at,
-        };
+        let spec =
+            Spec { size, refresh: 60_000, scale, transform: Transform::Normal, position: at };
         let name = next_name(&h.state, Kind::Remote);
         let o = create(&mut h.state, &name, spec, Kind::Remote);
         h.state.update_layout();
@@ -542,11 +519,7 @@ mod tests {
         resize(&mut h.state, &o, (1920, 1080), 1.0);
         h.state.update_layout();
         client.roundtrip(&mut h);
-        assert_eq!(
-            client.buffer_sizes(),
-            [(1920, 1080)],
-            "one buffer size, sent once"
-        );
+        assert_eq!(client.buffer_sizes(), [(1920, 1080)], "one buffer size, sent once");
     }
 
     #[test]
@@ -603,9 +576,7 @@ mod tests {
         h.roundtrip(&mut c);
         assert_eq!(
             *feedback.lock().unwrap(),
-            Some(Presented::Shown {
-                refresh_ns: 1_000_000_000
-            }),
+            Some(Presented::Shown { refresh_ns: 1_000_000_000 }),
             "shown at the next tick, an uncaptured standby's second apart"
         );
     }
@@ -670,18 +641,9 @@ mod tests {
 
     #[test]
     fn a_frame_ask_outranks_a_pointer_ask_which_outranks_a_callback_ask() {
-        assert_eq!(
-            Some(Wants::Callbacks).max(Some(Wants::Frame)),
-            Some(Wants::Frame)
-        );
-        assert_eq!(
-            Some(Wants::Pointer).max(Some(Wants::Frame)),
-            Some(Wants::Frame)
-        );
-        assert_eq!(
-            Some(Wants::Callbacks).max(Some(Wants::Pointer)),
-            Some(Wants::Pointer)
-        );
+        assert_eq!(Some(Wants::Callbacks).max(Some(Wants::Frame)), Some(Wants::Frame));
+        assert_eq!(Some(Wants::Pointer).max(Some(Wants::Frame)), Some(Wants::Frame));
+        assert_eq!(Some(Wants::Callbacks).max(Some(Wants::Pointer)), Some(Wants::Pointer));
         assert_eq!(None.max(Some(Wants::Callbacks)), Some(Wants::Callbacks));
     }
 }

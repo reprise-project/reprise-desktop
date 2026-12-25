@@ -139,10 +139,7 @@ impl CharMapWindow {
 
     fn copy(&self) -> Reply {
         let text = self.form.edit_text(charmap::TO_COPY);
-        Reply {
-            copy: (!text.is_empty()).then(|| text.to_string()),
-            ..Reply::redraw()
-        }
+        Reply { copy: (!text.is_empty()).then(|| text.to_string()), ..Reply::redraw() }
     }
 
     fn form_event(&mut self, ev: form::Event, ctx: &Ctx) -> Reply {
@@ -187,10 +184,7 @@ impl CharMapWindow {
             keysym::END | keysym::KP_END => Step::End,
             keysym::RETURN | keysym::KP_ENTER | keysym::SPACE => return Some(self.append_picked()),
             _ if k.edit == Some(EditKey::Copy) => {
-                return Some(Reply {
-                    copy: self.map.picked().map(String::from),
-                    ..Reply::none()
-                });
+                return Some(Reply { copy: self.map.picked().map(String::from), ..Reply::none() });
             }
             _ => return None,
         };
@@ -240,54 +234,47 @@ impl CharMapWindow {
         let cm = ctx.forms().controls();
         let popup = self.form.popup_open();
         match *p {
-            PointerInput::Press {
-                x,
-                y,
-                button: BTN_LEFT,
-                time,
-                ..
-            } if !popup => match charmap::hit(&self.map, &lay, &cm, x, y) {
-                Some(Hit::Cell(i)) => {
-                    self.focus_grid();
-                    self.map.selected = Some(i);
-                    charmap::follow(&mut self.form, &self.map);
-                    if self.clicks.press(i, ctx.theme.metrics.click(x, y, time)) {
-                        self.append_picked();
+            PointerInput::Press { x, y, button: BTN_LEFT, time, .. } if !popup => {
+                match charmap::hit(&self.map, &lay, &cm, x, y) {
+                    Some(Hit::Cell(i)) => {
+                        self.focus_grid();
+                        self.map.selected = Some(i);
+                        charmap::follow(&mut self.form, &self.map);
+                        if self.clicks.press(i, ctx.theme.metrics.click(x, y, time)) {
+                            self.append_picked();
+                        }
+                        return Reply::redraw();
                     }
-                    return Reply::redraw();
+                    Some(Hit::Bar(hit)) => {
+                        self.thumb.press(Axis::Vertical, hit);
+                        let (rows, page) = (lay.rows, lay.rows as i64);
+                        match hit {
+                            BarHit::Back => self.map.scroll(-1, rows),
+                            BarHit::Forward => self.map.scroll(1, rows),
+                            BarHit::PageBack => self.map.scroll(-page, rows),
+                            BarHit::PageForward => self.map.scroll(page, rows),
+                            BarHit::Thumb(_) | BarHit::Track => false,
+                        };
+                        return Reply::redraw();
+                    }
+                    None if lay.frame.contains(x, y) => {
+                        self.focus_grid();
+                        return Reply::redraw();
+                    }
+                    None => {}
                 }
-                Some(Hit::Bar(hit)) => {
-                    self.thumb.press(Axis::Vertical, hit);
-                    let (rows, page) = (lay.rows, lay.rows as i64);
-                    match hit {
-                        BarHit::Back => self.map.scroll(-1, rows),
-                        BarHit::Forward => self.map.scroll(1, rows),
-                        BarHit::PageBack => self.map.scroll(-page, rows),
-                        BarHit::PageForward => self.map.scroll(page, rows),
-                        BarHit::Thumb(_) | BarHit::Track => false,
-                    };
-                    return Reply::redraw();
-                }
-                None if lay.frame.contains(x, y) => {
-                    self.focus_grid();
-                    return Reply::redraw();
-                }
-                None => {}
-            },
+            }
             PointerInput::Motion { x, y } if self.thumb.holding() => {
                 let parts = lay.bar_parts(&self.map, cm.thumb_min);
                 let total = self.map.rows();
-                if let Some(top) = self
-                    .thumb
-                    .pos(Axis::Vertical, &parts, (x, y), lay.rows, total)
-                {
+                if let Some(top) = self.thumb.pos(Axis::Vertical, &parts, (x, y), lay.rows, total) {
                     self.map.scroll_to(top, lay.rows);
                 }
                 return Reply::redraw();
             }
-            PointerInput::Release {
-                button: BTN_LEFT, ..
-            } if self.thumb.release() => return Reply::redraw(),
+            PointerInput::Release { button: BTN_LEFT, .. } if self.thumb.release() => {
+                return Reply::redraw();
+            }
             PointerInput::Scroll { x, y, rows } if !popup && lay.frame.contains(x, y) => {
                 return if self.map.scroll(i64::from(rows), lay.rows) {
                     Reply::redraw()
@@ -326,10 +313,7 @@ impl App for CharMapWindow {
         let mut reply = match &ev {
             Event::Key(k) => self.key(k, &ev, ctx),
             Event::Pointer(p) => self.pointer(p, &ev, ctx),
-            Event::CloseRequest => Reply {
-                quit: true,
-                ..Reply::none()
-            },
+            Event::CloseRequest => Reply { quit: true, ..Reply::none() },
             Event::Resized | Event::Focus(_) => Reply::redraw(),
             Event::Wake => self.looked(ctx),
             _ => match form_input(&mut self.form, &ev, ctx) {
@@ -346,10 +330,7 @@ impl App for CharMapWindow {
         self.fit(ctx);
         let forms = ctx.forms();
         c.fill_rect(c.bounds(), forms.colors.button_face);
-        let p = Paint {
-            s: 1,
-            ..forms.paint()
-        };
+        let p = Paint { s: 1, ..forms.paint() };
         charmap::draw_window(
             c,
             &ctx.text,
@@ -394,10 +375,7 @@ pub fn main(_args: Vec<std::ffi::OsString>) {
     reprisebus::journal::init_logger(reprisebus::journal::PROGRAM_FILTER);
     let fonts = reprisekit::text::families();
     let ui = repriseapp::start_forms().fonts.family;
-    let font = ui
-        .iter()
-        .find_map(|f| fonts.iter().position(|g| g == f))
-        .unwrap_or(0);
+    let font = ui.iter().find_map(|f| fonts.iter().position(|g| g == f)).unwrap_or(0);
     repriseapp::run(Box::new(CharMapWindow::new(fonts, font))).unwrap_or_else(|e| e.exit());
 }
 

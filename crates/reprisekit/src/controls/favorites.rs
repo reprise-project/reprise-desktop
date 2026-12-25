@@ -82,27 +82,13 @@ pub fn organize(rows: &[Row], selected: Option<usize>) -> Form {
         Item::new(
             LIST,
             Rect::new(MARGIN, LIST_Y, LIST_W, LIST_H),
-            Control::ListBox {
-                list: ListBox::new(Vec::new(), None),
-                icons: Vec::new(),
-            },
+            Control::ListBox { list: ListBox::new(Vec::new(), None), icons: Vec::new() },
         ),
         button(DELETE, 0, &tr!("favorites-delete")),
         button(UP, 1, &tr!("favorites-move-up")),
         button(DOWN, 2, &tr!("favorites-move-down")),
-        Item::label_at(
-            "name_l",
-            MARGIN,
-            NAME_Y + 4,
-            FIELD_X - MARGIN - 4,
-            &tr!("favorites-name"),
-        ),
-        Item::edit(
-            NAME,
-            Rect::new(FIELD_X, NAME_Y, MARGIN + LIST_W - FIELD_X, EDIT_H),
-            "",
-            false,
-        ),
+        Item::label_at("name_l", MARGIN, NAME_Y + 4, FIELD_X - MARGIN - 4, &tr!("favorites-name")),
+        Item::edit(NAME, Rect::new(FIELD_X, NAME_Y, MARGIN + LIST_W - FIELD_X, EDIT_H), "", false),
         Item::button(
             RENAME,
             Rect::new(BUTTON_X, NAME_Y - 1, BUTTON_W, BUTTON_H),
@@ -206,11 +192,7 @@ mod tests {
                 address: "sftp://h/srv/share".into(),
                 state: State::Opens,
             },
-            Row {
-                label: "Recent".into(),
-                address: "recent:///".into(),
-                state: State::Unsupported,
-            },
+            Row { label: "Recent".into(), address: "recent:///".into(), state: State::Unsupported },
         ]
     }
 
@@ -242,13 +224,8 @@ mod tests {
         assert!(!enabled(&f, RENAME), "the name is unchanged");
         let f = organize(&rows, Some(2));
         assert!(enabled(&f, UP) && !enabled(&f, DOWN));
-        assert_eq!(
-            label(&f, NOTE),
-            "Explorer cannot open this kind of address."
-        );
-        let Control::ListBox { list, .. } = &f.item(LIST).unwrap().control else {
-            unreachable!()
-        };
+        assert_eq!(label(&f, NOTE), "Explorer cannot open this kind of address.");
+        let Control::ListBox { list, .. } = &f.item(LIST).unwrap().control else { unreachable!() };
         assert_eq!(list.greyed, [false, false, true]);
     }
 
@@ -318,15 +295,9 @@ mod tests {
 
     fn looks() -> Vec<(String, Theme)> {
         let mut out = vec![("Classic".to_string(), Theme::default())];
-        out.push((
-            "Blue".to_string(),
-            interfaces::blue_theme(crate::blue::Variant::ALL[0]),
-        ));
+        out.push(("Blue".to_string(), interfaces::blue_theme(crate::blue::Variant::ALL[0])));
         for mode in [crate::glass::Mode::Light, crate::glass::Mode::Dark] {
-            let g = crate::glass::Settings {
-                mode,
-                ..Default::default()
-            };
+            let g = crate::glass::Settings { mode, ..Default::default() };
             let t = interfaces::theme_with(Interface::Glass, Default::default(), false, &g);
             out.push((format!("Glass {mode:?}"), t));
         }
@@ -350,11 +321,7 @@ mod tests {
         let organize_first = organize(&rows(), Some(0));
         let add = NameBox::new("Projects").form;
         let states = [
-            (
-                "organize, an address Explorer cannot open",
-                &organize_unsupported,
-                CLIENT,
-            ),
+            ("organize, an address Explorer cannot open", &organize_unsupported, CLIENT),
             ("organize, the first row", &organize_first, CLIENT),
             ("add", &add, crate::controls::namebox::CLIENT),
         ];

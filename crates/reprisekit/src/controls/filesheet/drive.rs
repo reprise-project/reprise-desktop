@@ -39,11 +39,7 @@ const EJECT_X: i32 = 265;
 
 pub fn drive_page(facts: &DriveFacts, name: &str, icon: Option<Canvas>) -> Form {
     let mut items = vec![
-        Item::picture(
-            "icon",
-            Rect::new(LABEL_X, DRIVE_ICON_Y, ICON_PX, ICON_PX),
-            icon,
-        ),
+        Item::picture("icon", Rect::new(LABEL_X, DRIVE_ICON_Y, ICON_PX, ICON_PX), icon),
         match &facts.label {
             Some(label) => name_edit(DRIVE_FIELD, label),
             None => Item::label_at(
@@ -60,13 +56,7 @@ pub fn drive_page(facts: &DriveFacts, name: &str, icon: Option<Canvas>) -> Form 
     }
     let [kind, space, capacity] = DRIVE_BLOCKS;
     let rows: [(&'static str, &'static str, String, &str, i32); 6] = [
-        (
-            "l_type",
-            "v_type",
-            tr!("filesheet-drive-type"),
-            &facts.type_name,
-            kind,
-        ),
+        ("l_type", "v_type", tr!("filesheet-drive-type"), &facts.type_name, kind),
         (
             "l_fs",
             "v_fs",
@@ -81,27 +71,9 @@ pub fn drive_page(facts: &DriveFacts, name: &str, icon: Option<Canvas>) -> Form 
             &facts.device,
             kind + 2 * DRIVE_PITCH,
         ),
-        (
-            "l_used",
-            "v_used",
-            tr!("filesheet-drive-used-space"),
-            &facts.used,
-            space,
-        ),
-        (
-            "l_free",
-            "v_free",
-            tr!("filesheet-drive-free-space"),
-            &facts.free,
-            space + DRIVE_PITCH,
-        ),
-        (
-            "l_capacity",
-            "v_capacity",
-            tr!("filesheet-drive-capacity"),
-            &facts.capacity,
-            capacity,
-        ),
+        ("l_used", "v_used", tr!("filesheet-drive-used-space"), &facts.used, space),
+        ("l_free", "v_free", tr!("filesheet-drive-free-space"), &facts.free, space + DRIVE_PITCH),
+        ("l_capacity", "v_capacity", tr!("filesheet-drive-capacity"), &facts.capacity, capacity),
     ];
     let (used, total) = facts.space;
     for (l, v, label, value, y) in rows {
@@ -119,13 +91,7 @@ pub fn drive_page(facts: &DriveFacts, name: &str, icon: Option<Canvas>) -> Form 
         };
         items.push(Item::label_at(l, x, y, DRIVE_VALUE_X - x, &label));
         let w = SEP_RIGHT - DRIVE_VALUE_X;
-        items.push(Item::label_at(
-            v,
-            DRIVE_VALUE_X,
-            y,
-            w,
-            &escape_mnemonic(value),
-        ));
+        items.push(Item::label_at(v, DRIVE_VALUE_X, y, w, &escape_mnemonic(value)));
     }
     if total > 0 {
         let x = (LABEL_X + SEP_RIGHT - PIE_W) / 2;

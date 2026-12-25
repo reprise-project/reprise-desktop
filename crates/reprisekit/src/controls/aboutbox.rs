@@ -55,52 +55,28 @@ pub fn banner_wide(text: &TextRenderer, px: u32, w: i32, u: TextUnits) -> Canvas
     c.hgradient(Rect::new(flat_x, 0, peak_x - flat_x, h), BASE, PEAK);
     c.hgradient(Rect::new(peak_x, 0, w - peak_x, h), PEAK, EDGE);
     let bar = u.rect(Rect::new(0, ORANGE_TOP, 0, BANNER_H - ORANGE_TOP));
-    c.hgradient(
-        Rect::new(0, bar.y, orange_x + 1, bar.height),
-        BAR_LEFT,
-        ORANGE,
-    );
-    c.hgradient(
-        Rect::new(orange_x, bar.y, w - orange_x, bar.height),
-        ORANGE,
-        BAR_RIGHT,
-    );
+    c.hgradient(Rect::new(0, bar.y, orange_x + 1, bar.height), BAR_LEFT, ORANGE);
+    c.hgradient(Rect::new(orange_x, bar.y, w - orange_x, bar.height), ORANGE, BAR_RIGHT);
     // Copyright, light on blue, two lines split on the newline. Its baselines keep their grown
     // distance above the bar, so the descenders clear it at every size.
     let white = Color::rgb(255, 255, 255);
     for (i, line) in banner_copyright().iter().enumerate() {
         let r = Rect::new(CR_X, CR_Y[i], 0, px as i32 + 4);
         let r = grown_text(text, r, false, px, u, |b| bar.y - u.len(ORANGE_TOP - b));
-        let r = Rect {
-            width: w - r.x,
-            ..r
-        };
+        let r = Rect { width: w - r.x, ..r };
         let r = text.ink_box(r, line, false, u.px(px), c.scale());
         text.draw(&mut c, r, line, false, white, Align::Left, u.px(px));
     }
     let mark = Rect::new(PEAK_X - 120, 24, 0, 28);
     let mark = grown_text(text, mark, true, px * 2, u, |b| u.len(b));
-    let mark = Rect {
-        width: w - mark.x - u.len(12),
-        ..mark
-    };
+    let mark = Rect { width: w - mark.x - u.len(12), ..mark };
     let mark_px = u.px(px * 2);
     let mark = text.ink_box(mark, BANNER_MARK, true, mark_px, c.scale());
-    text.draw(
-        &mut c,
-        mark,
-        BANNER_MARK,
-        true,
-        white,
-        Align::Right,
-        mark_px,
-    );
+    text.draw(&mut c, mark, BANNER_MARK, true, white, Align::Right, mark_px);
     // Its last solid column is the gap before the wordmark, its last solid row on the wordmark's
     // foot.
     let left = mark.right() - text.measure(BANNER_MARK, true, mark_px);
-    let foot = text
-        .baseline(mark, true, mark_px)
-        .map_or(mark.bottom(), |b| b - 1);
+    let foot = text.baseline(mark, true, mark_px).map_or(mark.bottom(), |b| b - 1);
     let n = u.len(BANNER_LOGO);
     let (right, bottom) = solid_extent(n);
     crate::art::logo::draw_any(
@@ -125,10 +101,7 @@ fn grown_text(
 ) -> Rect {
     let g = u.rect(r);
     match (text.baseline(r, bold, px), text.baseline(g, bold, u.px(px))) {
-        (Some(at), Some(grown)) => Rect {
-            y: g.y + to(at) - grown,
-            ..g
-        },
+        (Some(at), Some(grown)) => Rect { y: g.y + to(at) - grown, ..g },
         _ => g,
     }
 }
@@ -138,14 +111,8 @@ fn solid_extent(n: i32) -> (i32, i32) {
     let m = crate::art::logo::coverage_any(n as usize);
     let solid = |i: usize| m[i] >= 128;
     let n = n as usize;
-    let right = (0..n)
-        .rev()
-        .find(|&x| (0..n).any(|y| solid(y * n + x)))
-        .unwrap_or(0);
-    let bottom = (0..n)
-        .rev()
-        .find(|&y| (0..n).any(|x| solid(y * n + x)))
-        .unwrap_or(0);
+    let right = (0..n).rev().find(|&x| (0..n).any(|y| solid(y * n + x))).unwrap_or(0);
+    let bottom = (0..n).rev().find(|&y| (0..n).any(|x| solid(y * n + x))).unwrap_or(0);
     (right as i32, bottom as i32)
 }
 
@@ -192,8 +159,7 @@ fn row_h(px: u32) -> i32 {
 
 /// Puts a row's last inked pixel on its `*_BASE` row; 0 without a font.
 fn baseline_offset(text: &TextRenderer, px: u32) -> i32 {
-    text.baseline(Rect::new(0, 0, 200, row_h(px)), false, px)
-        .map_or(0, |raw| raw - 1)
+    text.baseline(Rect::new(0, 0, 200, row_h(px)), false, px).map_or(0, |raw| raw - 1)
 }
 
 pub fn form(f: &Fields, text: &TextRenderer, px: u32) -> Form {
@@ -236,13 +202,7 @@ pub fn form(f: &Fields, text: &TextRenderer, px: u32) -> Form {
         Rect::new(VALUE_X, row(MEMORY_BASE), VALUE_W, line_h),
         &f.memory_value,
     ));
-    items.push(Item::button(
-        OK,
-        Rect::new(OK_X, OK_Y, BUTTON_W, BUTTON_H),
-        &tr!("ok"),
-        true,
-        true,
-    ));
+    items.push(Item::button(OK, Rect::new(OK_X, OK_Y, BUTTON_W, BUTTON_H), &tr!("ok"), true, true));
     Form::new(items)
 }
 
@@ -341,13 +301,7 @@ pub fn system_form(s: &System, text: &TextRenderer, px: u32, u: TextUnits) -> Fo
     let fit = |line: &str| {
         let shown = crate::text::split_mnemonic(line).0;
         let cut = text.ellipsize(&shown, grown_w, false, u.px(px));
-        (cut != shown).then(|| {
-            (
-                crate::text::escape_mnemonic(&cut.text),
-                cut.lang,
-                shown.clone(),
-            )
-        })
+        (cut != shown).then(|| (crate::text::escape_mnemonic(&cut.text), cut.lang, shown.clone()))
     };
     let mut lines = groups.iter().flat_map(|g| g.lines.iter());
     let mut last_group = None;
@@ -368,11 +322,7 @@ pub fn system_form(s: &System, text: &TextRenderer, px: u32, u: TextUnits) -> Fo
         });
     }
     let (sep, by) = system_footer(s);
-    items.push(Item::new(
-        "sep",
-        Rect::new(RIGHT, sep, w - 2 * RIGHT, 2),
-        Control::Separator,
-    ));
+    items.push(Item::new("sep", Rect::new(RIGHT, sep, w - 2 * RIGHT, 2), Control::Separator));
     let ok_x = w - RIGHT - BUTTON_W;
     items.push(Item::button(
         COPY,
@@ -381,13 +331,7 @@ pub fn system_form(s: &System, text: &TextRenderer, px: u32, u: TextUnits) -> Fo
         true,
         false,
     ));
-    items.push(Item::button(
-        OK,
-        Rect::new(ok_x, by, BUTTON_W, BUTTON_H),
-        &tr!("ok"),
-        true,
-        true,
-    ));
+    items.push(Item::button(OK, Rect::new(ok_x, by, BUTTON_W, BUTTON_H), &tr!("ok"), true, true));
     let mut form = Form::new(items);
     form.focus_id(OK);
     form.band = Some(Rect::new(0, sep, w, h - sep));
@@ -417,10 +361,7 @@ mod tests {
         let mark = Rect::new(PEAK_X - 120, 24, BANNER_W - (PEAK_X - 120) - 12, 28);
         let left = mark.right() - text.measure(BANNER_MARK, true, px * 2);
         let foot = text.baseline(mark, true, px * 2).unwrap() - 1;
-        let (x, y) = (
-            left - BANNER_LOGO_GAP - (BANNER_LOGO - 1),
-            foot - (BANNER_LOGO - 2),
-        );
+        let (x, y) = (left - BANNER_LOGO_GAP - (BANNER_LOGO - 1), foot - (BANNER_LOGO - 2));
         crate::art::logo::assert_drawn(&c, x, y, BANNER_LOGO, Color::rgb(255, 255, 255));
         assert_ne!(c.get(x + 3, foot + 1), 0xFFFF_FFFF, "banner under the stem");
     }
@@ -442,11 +383,7 @@ mod tests {
                 EXPECTED_ORANGE.argb(),
                 "row {y} is orange at the plateau"
             );
-            assert_eq!(
-                c.get(BANNER_W - 1, y),
-                EXPECTED_RIGHT.argb(),
-                "row {y} is blue at x412"
-            );
+            assert_eq!(c.get(BANNER_W - 1, y), EXPECTED_RIGHT.argb(), "row {y} is blue at x412");
         }
         assert_ne!(c.get(0, BAR_TOP - 1), EXPECTED_LEFT.argb());
         // It ramps rather than steps: halfway to the plateau the red channel is far from orange.
@@ -553,11 +490,7 @@ mod tests {
                 cut.extend(cuts.into_iter().map(|c| (pct, how, c.text, c.rows, c.cols)));
             }
         }
-        assert_eq!(
-            cut,
-            Vec::new(),
-            "(text size, drawn, line, ink rows cut, ink columns cut)"
-        );
+        assert_eq!(cut, Vec::new(), "(text size, drawn, line, ink rows cut, ink columns cut)");
     }
 
     #[test]
@@ -569,15 +502,7 @@ mod tests {
         let f = sample();
         let form = form(&f, &text, px);
         let x = |id: &str| form.item(id).expect("item exists").rect.x;
-        for id in [
-            "product",
-            "version",
-            "copyright",
-            "fact0",
-            "fact1",
-            "fact2",
-            "memlabel",
-        ] {
+        for id in ["product", "version", "copyright", "fact0", "fact1", "fact2", "memlabel"] {
             assert_eq!(x(id), EXPECTED_TEXT_X, "{id} starts at x53");
         }
         assert_eq!(x("memvalue"), EXPECTED_VALUE_X);
@@ -697,9 +622,7 @@ mod tests {
         let bg = cs.button_face.argb();
         // These columns cover the "A" only.
         let last_ink_near = |base: i32| -> Option<i32> {
-            (base - 12..=base + 2)
-                .rev()
-                .find(|&y| (TEXT_X..TEXT_X + 15).any(|x| c.get(x, y) != bg))
+            (base - 12..=base + 2).rev().find(|&y| (TEXT_X..TEXT_X + 15).any(|x| c.get(x, y) != bg))
         };
         assert_eq!(
             last_ink_near(PRODUCT_BASE),
@@ -717,11 +640,7 @@ mod tests {
             "copyright ink ends on its base row"
         );
         for base in FACT_BASE {
-            assert_eq!(
-                last_ink_near(base),
-                Some(base),
-                "fact ink ends on its base row"
-            );
+            assert_eq!(last_ink_near(base), Some(base), "fact ink ends on its base row");
         }
         assert_eq!(
             last_ink_near(MEMORY_BASE),
@@ -741,16 +660,10 @@ mod tests {
             .expect("the banner item exists")
             .control
         {
-            Control::Picture {
-                canvas: Some(c), ..
-            } => c.clone(),
+            Control::Picture { canvas: Some(c), .. } => c.clone(),
             _ => panic!("the banner is a Picture carrying a canvas"),
         };
-        assert_eq!(
-            pic(&sample()),
-            pic(&other),
-            "the banner does not vary with `product`"
-        );
+        assert_eq!(pic(&sample()), pic(&other), "the banner does not vary with `product`");
         // Not vacuous: the product row does change.
         let row = |f: &Fields| match &form(f, &text, px)
             .item("product")
@@ -786,14 +699,8 @@ mod tests {
     #[test]
     fn the_wide_banner_at_413_is_the_banner() {
         let text = TextRenderer::load(&FontConfig::default());
-        assert_eq!(
-            banner_wide(&text, 11, BANNER_W, TextUnits::ONE),
-            banner(&text, 11)
-        );
-        assert_eq!(
-            banner_wide(&text, 11, 200, TextUnits::ONE).width,
-            BANNER_W as u32
-        );
+        assert_eq!(banner_wide(&text, 11, BANNER_W, TextUnits::ONE), banner(&text, 11));
+        assert_eq!(banner_wide(&text, 11, 200, TextUnits::ONE).width, BANNER_W as u32);
     }
 
     #[test]
@@ -813,17 +720,9 @@ mod tests {
             for y in bar_top..h {
                 assert_eq!(c.get(0, y), BAR_LEFT.argb(), "{pct}%: bar row {y} at x0");
                 assert_eq!(c.get(u.len(ORANGE_X), y), ORANGE.argb(), "{pct}%: plateau");
-                assert_eq!(
-                    c.get(w - 1, y),
-                    BAR_RIGHT.argb(),
-                    "{pct}%: bar row {y} at the edge"
-                );
+                assert_eq!(c.get(w - 1, y), BAR_RIGHT.argb(), "{pct}%: bar row {y} at the edge");
             }
-            assert_eq!(
-                c.get(0, bar_top - 1),
-                BASE.argb(),
-                "{pct}%: field over the bar"
-            );
+            assert_eq!(c.get(0, bar_top - 1), BASE.argb(), "{pct}%: field over the bar");
             assert_eq!(c.get(u.len(PEAK_X), 5), PEAK.argb(), "{pct}%: peak");
             assert_eq!(c.get(w - 1, 5), EDGE.argb(), "{pct}%: edge");
             for x in 0..u.len(CR_X) {
@@ -833,11 +732,7 @@ mod tests {
             }
             for x in 0..w {
                 for y in bar_top..h {
-                    assert_ne!(
-                        c.get(x, y),
-                        WHITE,
-                        "{pct}%: no ink on the bar at ({x}, {y})"
-                    );
+                    assert_ne!(c.get(x, y), WHITE, "{pct}%: no ink on the bar at ({x}, {y})");
                 }
             }
         }
@@ -855,10 +750,7 @@ mod tests {
             let mark_px = u.px(22);
             let mark = Rect::new(PEAK_X - 120, 24, 0, 28);
             let mark = grown_text(&text, mark, true, 22, u, |b| u.len(b));
-            let mark = Rect {
-                width: w - mark.x - u.len(12),
-                ..mark
-            };
+            let mark = Rect { width: w - mark.x - u.len(12), ..mark };
             let left = mark.right() - text.measure(BANNER_MARK, true, mark_px);
             let foot = text.baseline(mark, true, mark_px).unwrap() - 1;
             let (right, bottom) = solid_extent(logo);
@@ -873,16 +765,10 @@ mod tests {
                 "{pct}%: the gap between logo and wordmark is clear"
             );
             let last_row = |cols: std::ops::Range<i32>| {
-                (0..c.height as i32)
-                    .rev()
-                    .find(|&y| cols.clone().any(|x| c.get(x, y) == white))
+                (0..c.height as i32).rev().find(|&y| cols.clone().any(|x| c.get(x, y) == white))
             };
             let r_w = text.advance('R', true, mark_px);
-            assert_eq!(
-                last_row(left..left + r_w),
-                Some(foot),
-                "{pct}%: the R's foot"
-            );
+            assert_eq!(last_row(left..left + r_w), Some(foot), "{pct}%: the R's foot");
         }
     }
 
@@ -896,15 +782,8 @@ mod tests {
             let c = banner_wide(&text, 11, u.len(SYSTEM_W), u);
             let inked = |y: i32| (0..u.len(FLAT_X)).any(|x| c.get(x, y) == white);
             let rows: Vec<i32> = (0..c.height as i32).filter(|&y| inked(y)).collect();
-            assert_eq!(
-                (rows[0], rows[rows.len() - 1]),
-                span,
-                "{pct}%: copyright ink rows"
-            );
-            assert!(
-                span.1 < u.len(ORANGE_TOP) - 1,
-                "{pct}%: a row clear above the bar"
-            );
+            assert_eq!((rows[0], rows[rows.len() - 1]), span, "{pct}%: copyright ink rows");
+            assert!(span.1 < u.len(ORANGE_TOP) - 1, "{pct}%: a row clear above the bar");
         }
     }
 
@@ -917,23 +796,13 @@ mod tests {
             let built = system_form(&system_sample(), &text, 11, u);
             let (w, _) = u.size(system_size(&system_sample()));
             let item = built.item("banner").expect("banner");
-            let Control::Picture {
-                canvas: Some(pic), ..
-            } = &item.control
-            else {
+            let Control::Picture { canvas: Some(pic), .. } = &item.control else {
                 panic!("the banner is a picture");
             };
             let at = u.at(item.rect);
-            assert_eq!(
-                (at.x, pic.width as i32),
-                (0, w),
-                "{pct}%: as wide as the window"
-            );
+            assert_eq!((at.x, pic.width as i32), (0, w), "{pct}%: as wide as the window");
             let table = u.rect(built.item("group0").expect("group0").rect).y;
-            assert!(
-                at.y + pic.height as i32 <= table,
-                "{pct}%: the banner ends above the table"
-            );
+            assert!(at.y + pic.height as i32 <= table, "{pct}%: the banner ends above the table");
         }
     }
 
@@ -948,10 +817,7 @@ mod tests {
         System {
             logo: Some(logo),
             groups: vec![
-                g(
-                    "Reprise:",
-                    &["Version 0.1.0 (build a1b2c3d)", "Classic interface"],
-                ),
+                g("Reprise:", &["Version 0.1.0 (build a1b2c3d)", "Classic interface"]),
                 g("Empty:", &[]),
                 g("Memory:", &["15,728,640 KB"]),
                 g(
@@ -1009,21 +875,14 @@ mod tests {
         assert_eq!((ok.x, ok.y, ok.width, ok.height), (413, 226, 75, 23));
         let copy = rect(COPY);
         assert_eq!((copy.x, copy.y), (332, 226));
-        assert_eq!(
-            built.focus().map(|i| built.items[i].id),
-            Some(OK),
-            "OK has the focus"
-        );
+        assert_eq!(built.focus().map(|i| built.items[i].id), Some(OK), "OK has the focus");
     }
 
     #[test]
     fn a_short_table_still_fits_the_logo() {
         let s = System {
             logo: None,
-            groups: vec![Group {
-                label: "Memory:".into(),
-                lines: vec!["1.0 GB".into()],
-            }],
+            groups: vec![Group { label: "Memory:".into(), lines: vec!["1.0 GB".into()] }],
         };
         let (sep, _) = system_footer(&s);
         assert_eq!(sep, TABLE_Y + LOGO + SEP_GAP);
@@ -1044,33 +903,20 @@ mod tests {
         let bg = cs.button_face.argb();
         let ink_in =
             |x0: i32, x1: i32, y: i32| (x0..x1).find(|&x| (y..y + 14).any(|yy| c.get(x, yy) != bg));
-        for (label, line) in [
-            ("group0", "line0"),
-            ("group1", "line2"),
-            ("group2", "line3"),
-        ] {
+        for (label, line) in [("group0", "line0"), ("group1", "line2"), ("group2", "line3")] {
             let y = built.item(label).expect("label").rect.y;
             let gx = ink_in(90, 204, y).expect("the label inks");
-            assert!(
-                (96..99).contains(&gx),
-                "{label} ink starts at x96, not {gx}"
-            );
+            assert!((96..99).contains(&gx), "{label} ink starts at x96, not {gx}");
             let lx =
                 ink_in(200, 500, built.item(line).expect("line").rect.y).expect("the line inks");
-            assert!(
-                (204..207).contains(&lx),
-                "{line} ink starts at x204, not {lx}"
-            );
+            assert!((204..207).contains(&lx), "{line} ink starts at x204, not {lx}");
         }
         let long_y = built.item("line3").expect("line").rect.y;
         let last = (204..500)
             .rev()
             .find(|&x| (long_y..long_y + 14).any(|y| c.get(x, y) != bg))
             .expect("the long line inks");
-        assert!(
-            last < 488,
-            "the long line stops before the margin, at {last}"
-        );
+        assert!(last < 488, "the long line stops before the margin, at {last}");
         assert_eq!(c.get(250, 212), cs.button_shadow.argb());
         assert_eq!(c.get(250, 213), cs.button_hilight.argb());
         assert_eq!(c.get(11, 212), bg, "the separator starts at x12");
@@ -1099,13 +945,7 @@ mod tests {
         .iter()
         .map(|s| just_fits(s))
         .collect();
-        let system = System {
-            logo: None,
-            groups: vec![Group {
-                label: "Lines:".into(),
-                lines,
-            }],
-        };
+        let system = System { logo: None, groups: vec![Group { label: "Lines:".into(), lines }] };
         for pct in [100, 125, 150, 175, 200] {
             let theme = Theme::default().with_form_text(pct);
             let built = system_form(&system, &text, px, theme.text);
@@ -1121,17 +961,9 @@ mod tests {
             Control::Label { text, .. } => text.clone(),
             _ => panic!("{id} is a label"),
         };
-        assert!(
-            label(&built, "line3").ends_with("..."),
-            "{}",
-            label(&built, "line3")
-        );
+        assert!(label(&built, "line3").ends_with("..."), "{}", label(&built, "line3"));
         assert_eq!(label(&built, "line4"), "Ampersand && Co");
-        assert_eq!(
-            built.item("line4").expect("line4").tip,
-            None,
-            "a line that fits"
-        );
+        assert_eq!(built.item("line4").expect("line4").tip, None, "a line that fits");
 
         let whole = "AMD Radeon RX 7900 XT/7900 XTX/7900 GRE/7900M and a name far too long to fit";
         let r = built.rect("line3").expect("line3");
@@ -1143,13 +975,9 @@ mod tests {
         let text = TextRenderer::load(&FontConfig::default());
         let mut tree = crate::access::Tree::window("About", system_size(&system_sample()));
         built.access(&mut tree, crate::access::ROOT, &text, 11);
-        let read: Vec<String> = (tree.nodes())
-            .filter_map(|(_, n)| n.value().map(str::to_owned))
-            .collect();
-        assert!(
-            read.iter().any(|v| v == whole),
-            "a reader hears it whole: {read:?}"
-        );
+        let read: Vec<String> =
+            (tree.nodes()).filter_map(|(_, n)| n.value().map(str::to_owned)).collect();
+        assert!(read.iter().any(|v| v == whole), "a reader hears it whole: {read:?}");
     }
 
     fn sample() -> Fields {
@@ -1183,10 +1011,6 @@ mod tests {
         let item = |id: &str| built.item(id).expect(id);
         assert!(item("line0").tip.is_some(), "the premise: line0 is cut");
         assert_eq!(item("line0").lang, Some(Ja));
-        assert_eq!(
-            item("line1").lang,
-            None,
-            "a whole line shows its own language"
-        );
+        assert_eq!(item("line1").lang, None, "a whole line shows its own language");
     }
 }

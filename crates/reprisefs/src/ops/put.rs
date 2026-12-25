@@ -426,10 +426,7 @@ fn same_inode(a: &std::fs::Metadata, b: &std::fs::Metadata) -> bool {
 /// Whether `dest` exists and is the same kind as `src` (both folders, or
 /// both not, a link being none): only then can one replace the other.
 fn same_kind(src: &Path, dest: &Path) -> bool {
-    match (
-        std::fs::symlink_metadata(src),
-        std::fs::symlink_metadata(dest),
-    ) {
+    match (std::fs::symlink_metadata(src), std::fs::symlink_metadata(dest)) {
         (Ok(a), Ok(b)) => a.is_dir() == b.is_dir(),
         _ => false,
     }
@@ -526,27 +523,13 @@ pub(crate) fn rename2(a: &Path, b: &Path, flags: libc::c_uint) -> io::Result<()>
         std::ffi::CString::new(a.as_os_str().as_bytes()),
         std::ffi::CString::new(b.as_os_str().as_bytes()),
     ) else {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidInput,
-            "path holds a NUL",
-        ));
+        return Err(io::Error::new(io::ErrorKind::InvalidInput, "path holds a NUL"));
     };
     // SAFETY: both are valid NUL-terminated paths; AT_FDCWD resolves them
     // against the working directory, as `rename` would.
-    let rc = unsafe {
-        libc::renameat2(
-            libc::AT_FDCWD,
-            a.as_ptr(),
-            libc::AT_FDCWD,
-            b.as_ptr(),
-            flags,
-        )
-    };
-    if rc == 0 {
-        Ok(())
-    } else {
-        Err(io::Error::last_os_error())
-    }
+    let rc =
+        unsafe { libc::renameat2(libc::AT_FDCWD, a.as_ptr(), libc::AT_FDCWD, b.as_ptr(), flags) };
+    if rc == 0 { Ok(()) } else { Err(io::Error::last_os_error()) }
 }
 
 /// Whether an error says the file system has no `renameat2` flags.
@@ -561,9 +544,7 @@ fn id_at(path: &Path) -> Option<(u64, u64)> {
     if LOOKS_FAIL.get() {
         return None;
     }
-    std::fs::symlink_metadata(path)
-        .ok()
-        .map(|m| (m.dev(), m.ino()))
+    std::fs::symlink_metadata(path).ok().map(|m| (m.dev(), m.ino()))
 }
 
 /// How putting a file over another ended.
@@ -868,10 +849,9 @@ fn exchange(new: &Path, dest: &Path, moved: bool) -> io::Result<()> {
 /// and neither of the two is this user's.
 fn would_stick(new: &Path, dest: &Path) -> bool {
     use std::os::unix::fs::MetadataExt;
-    let (Some(Ok(dir)), Ok(old)) = (
-        new.parent().map(std::fs::metadata),
-        std::fs::symlink_metadata(dest),
-    ) else {
+    let (Some(Ok(dir)), Ok(old)) =
+        (new.parent().map(std::fs::metadata), std::fs::symlink_metadata(dest))
+    else {
         return false;
     };
     // SAFETY: geteuid has no failure mode.
@@ -1091,9 +1071,7 @@ fn looks_alike(a: &Path, b: &Path) -> bool {
 /// time `born` where the file system keeps one. Where it keeps none, a file made anew at `dest`
 /// that took the freed inode number of the one put passes too.
 fn still_placed(placed: Option<Placed>, born: Option<SystemTime>, dest: &Path) -> bool {
-    placed
-        .and_then(Placed::id)
-        .is_some_and(|id| id_at(dest) == Some(id))
+    placed.and_then(Placed::id).is_some_and(|id| id_at(dest) == Some(id))
         && born.is_none_or(|b| born_at(dest) == Some(b))
         && dest.parent().is_some_and(inodes_follow_files)
 }
@@ -1101,9 +1079,7 @@ fn still_placed(placed: Option<Placed>, born: Option<SystemTime>, dest: &Path) -
 /// When the entry at `path`, a link taken as a link, was made; None where its file system keeps no
 /// birth time.
 fn born_at(path: &Path) -> Option<SystemTime> {
-    std::fs::symlink_metadata(path)
-        .and_then(|m| m.created())
-        .ok()
+    std::fs::symlink_metadata(path).and_then(|m| m.created()).ok()
 }
 
 /// Whether the file system holding `dir` keeps an inode number with its file, so a save over a
@@ -1236,12 +1212,12 @@ pub(super) fn refuse_stuck_original(src: &Path) -> Result<(), PutError> {
 /// (`EXDEV`, also between two mounts of one file system), when the original could not be removed
 /// after the copy ([`refuse_stuck_original`], [`refuse_read_only_folders`]).
 pub(crate) fn refuse_stuck_move(src: &Path, stop: &AtomicBool) -> io::Result<()> {
-    refuse_stuck_original(src)
-        .and_then(|()| refuse_read_only_folders(src, stop))
-        .map_err(|e| match e {
+    refuse_stuck_original(src).and_then(|()| refuse_read_only_folders(src, stop)).map_err(|e| {
+        match e {
             PutError::Io(e) => e,
             other => io::Error::other(other),
-        })
+        }
+    })
 }
 
 /// Refuse a move to another drive of folder `src` when a folder in it, or `src` itself, could be
@@ -1264,12 +1240,7 @@ pub(super) fn refuse_read_only_folders(src: &Path, stop: &AtomicBool) -> Result<
         };
         for entry in entries.flatten() {
             if entry.file_type().is_ok_and(|k| k.is_dir()) {
-                walk(
-                    &entry.path(),
-                    &under.join(entry.file_name()),
-                    depth + 1,
-                    stop,
-                )?;
+                walk(&entry.path(), &under.join(entry.file_name()), depth + 1, stop)?;
             }
         }
         Ok(())
@@ -1294,12 +1265,7 @@ fn can_list(dir: &Path) -> bool {
     };
     // SAFETY: `c` is a NUL-terminated path that outlives the call.
     unsafe {
-        libc::faccessat(
-            libc::AT_FDCWD,
-            c.as_ptr(),
-            libc::R_OK | libc::X_OK,
-            libc::AT_EACCESS,
-        ) == 0
+        libc::faccessat(libc::AT_FDCWD, c.as_ptr(), libc::R_OK | libc::X_OK, libc::AT_EACCESS) == 0
     }
 }
 
@@ -1313,10 +1279,8 @@ fn read_only() -> PutError {
 /// ([`super::parts::staging`]).
 pub(crate) fn make_stage(dir: &Path) -> io::Result<Part> {
     use std::os::unix::fs::DirBuilderExt;
-    make_part(dir, |part| {
-        std::fs::DirBuilder::new().mode(0o700).create(part)
-    })
-    .inspect(super::parts::staging)
+    make_part(dir, |part| std::fs::DirBuilder::new().mode(0o700).create(part))
+        .inspect(super::parts::staging)
 }
 
 /// Make the temporary file beside the one being replaced with `make`,
@@ -1425,10 +1389,7 @@ pub(crate) fn land_part(
     match super::erase::erase_tree(to, None) {
         Ok(()) => Err(stopped),
         Err(e) => {
-            log::warn!(
-                "reprisefs: {} landed after its job stopped and stays: {e}",
-                to.display()
-            );
+            log::warn!("reprisefs: {} landed after its job stopped and stays: {e}", to.display());
             Ok(())
         }
     }
@@ -1444,11 +1405,7 @@ pub(crate) fn land_part(
 pub(super) fn landed_print(root: &Path, gadget: bool) -> Option<u64> {
     let meta = std::fs::symlink_metadata(root).ok()?;
     crate::progress::step();
-    let mut print = print_part(&(
-        0u8,
-        std::ffi::OsStr::new(""),
-        Placed::of_meta(&meta, gadget),
-    ));
+    let mut print = print_part(&(0u8, std::ffi::OsStr::new(""), Placed::of_meta(&meta, gadget)));
     // The folders still to list, by their paths under `root`.
     let mut todo = match meta.is_dir() {
         true => vec![PathBuf::new()],
@@ -1498,10 +1455,7 @@ fn under_root(root: &Path, rel: &Path) -> PathBuf {
 /// changed, so the look returning late moves and makes nothing.
 pub(crate) fn go_on(stop: &AtomicBool) -> io::Result<()> {
     match stop.load(Ordering::Relaxed) {
-        true => Err(io::Error::new(
-            io::ErrorKind::Interrupted,
-            reprisekit::tr!("copy-cancelled"),
-        )),
+        true => Err(io::Error::new(io::ErrorKind::Interrupted, reprisekit::tr!("copy-cancelled"))),
         false => Ok(()),
     }
 }
@@ -1636,9 +1590,7 @@ pub(super) fn preflight_merge(
         }
         let there = dest.map(|d| d.join(entry.file_name()));
         let under = rel.join(entry.file_name());
-        let there_meta = there
-            .as_deref()
-            .and_then(|t| std::fs::symlink_metadata(t).ok());
+        let there_meta = there.as_deref().and_then(|t| std::fs::symlink_metadata(t).ok());
         match (&there_meta, kind.is_dir()) {
             (Some(t), true) if t.is_dir() => {
                 let inner = (files, under.as_path());
@@ -1745,17 +1697,9 @@ fn merge_into(
         }
         _ => None,
     };
-    let from = Folder {
-        fd: src_fd.as_fd(),
-        shown: src,
-    };
-    let into = Folder {
-        fd: dest_fd.as_fd(),
-        shown: dest,
-    };
-    let gone = parent
-        .as_ref()
-        .map(|(dir, entry)| (dir.as_fd(), entry.as_c_str(), ids.0));
+    let from = Folder { fd: src_fd.as_fd(), shown: src };
+    let into = Folder { fd: dest_fd.as_fd(), shown: dest };
+    let gone = parent.as_ref().map(|(dir, entry)| (dir.as_fd(), entry.as_c_str(), ids.0));
     merge_held((from, gone), into, moving, at, stop, run)
 }
 
@@ -1828,10 +1772,7 @@ fn merge_held(
     }
     let mut kept = false;
     let mut left = LeftOut::default();
-    let mut names: Vec<_> = (super::entries_at(src.fd)?)
-        .into_iter()
-        .map(|(n, _)| n)
-        .collect();
+    let mut names: Vec<_> = (super::entries_at(src.fd)?).into_iter().map(|(n, _)| n).collect();
     names.sort();
     let os = |n: &CString| OsStr::from_bytes(n.as_bytes()).to_os_string();
     let rest = |from: usize| names[from..].iter().map(os);
@@ -1871,10 +1812,7 @@ fn merge_held(
                         kept = !left.is_empty();
                         if run.bin.is_some() {
                             let landed = crate::undo::landed(&to);
-                            let step = MergeStep::Came {
-                                landed,
-                                replaced: None,
-                            };
+                            let step = MergeStep::Came { landed, replaced: None };
                             run.restored.steps.push((under.clone(), step));
                         }
                         run.came(&shown_from, true, (&shown_to, &to), &left);
@@ -1901,14 +1839,8 @@ fn merge_held(
                     }
                     let inner_src = open_entry(src.fd, entry, libc::O_DIRECTORY, id_of(&meta))?;
                     let inner_dest = open_entry(dest.fd, entry, DEST_FOLDER, id_of(&there))?;
-                    let inner = Folder {
-                        fd: inner_src.as_fd(),
-                        shown: &shown_from,
-                    };
-                    let into = Folder {
-                        fd: inner_dest.as_fd(),
-                        shown: &shown_to,
-                    };
+                    let inner = Folder { fd: inner_src.as_fd(), shown: &shown_from };
+                    let into = Folder { fd: inner_dest.as_fd(), shown: &shown_to };
                     let gone = Some((src.fd, entry.as_c_str(), id_of(&meta)));
                     left = merge_held((inner, gone), into, moving, (files, &under), stop, run)?;
                     kept = moving && std::fs::symlink_metadata(&from).is_ok();
@@ -1970,18 +1902,13 @@ fn merge_held(
                             Ok(moved) => {
                                 let kept = !moved.is_empty();
                                 let landed = crate::undo::landed(&to);
-                                let step = MergeStep::Came {
-                                    landed,
-                                    replaced: Some(held),
-                                };
+                                let step = MergeStep::Came { landed, replaced: Some(held) };
                                 restored.steps.push((under.clone(), step));
                                 Ok((moved, kept))
                             }
                             // Taken again since it went to the bin: what came in stays.
                             Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
-                                restored
-                                    .steps
-                                    .push((under.clone(), MergeStep::Binned(held)));
+                                restored.steps.push((under.clone(), MergeStep::Binned(held)));
                                 left.add(PathBuf::new(), Why::Taken);
                                 Ok((left, true))
                             }
@@ -2088,10 +2015,9 @@ fn merge_held(
                 run.over.steps.push(step);
             }
             Ok(()) => {}
-            Err(why) => log::warn!(
-                "reprisefs: merged {}, but cannot remove it: {why}",
-                src.shown.display()
-            ),
+            Err(why) => {
+                log::warn!("reprisefs: merged {}, but cannot remove it: {why}", src.shown.display())
+            }
         }
     }
     Ok(left)
@@ -2153,14 +2079,9 @@ pub(crate) fn merge_restoring(
     drive: Option<(&Path, &Path)>,
     stop: &AtomicBool,
 ) -> Result<(Result<LeftOut, PutError>, Restored), PutError> {
-    let (to, bin) = (
-        std::fs::symlink_metadata(dest)?,
-        std::fs::symlink_metadata(src)?,
-    );
+    let (to, bin) = (std::fs::symlink_metadata(dest)?, std::fs::symlink_metadata(src)?);
     if !to.is_dir() || is_itself(src, &bin, &to) {
-        return Err(PutError::Occupied {
-            folder: to.is_dir(),
-        });
+        return Err(PutError::Occupied { folder: to.is_dir() });
     }
     refuse_mount_point(src)?;
     refuse_holding_mount(src)?;
@@ -2372,10 +2293,7 @@ fn stopped_part(
 /// would put a file onto a folder or the reverse, or an entry could not be removed from `from`
 /// after its copy ([`preflight_merge`]).
 pub(crate) fn merge_back(from: &Path, into: &Path, stop: &AtomicBool) -> io::Result<Unmerged> {
-    let ids = (
-        id_of(&std::fs::symlink_metadata(from)?),
-        id_of(&std::fs::symlink_metadata(into)?),
-    );
+    let ids = (id_of(&std::fs::symlink_metadata(from)?), id_of(&std::fs::symlink_metadata(into)?));
     let crossing = super::mounts::crosses_mounts(from, into)?;
     if crossing {
         refuse_stuck_original(from).map_err(PutError::into_io)?;
@@ -2403,10 +2321,7 @@ pub(crate) fn merge_back(from: &Path, into: &Path, stop: &AtomicBool) -> io::Res
     if e.kind() == io::ErrorKind::Interrupted || after.entries >= before {
         return Err(e);
     }
-    Ok(Unmerged {
-        stopped: Some(reprisekit::ioerr::why(&e)),
-        ..after
-    })
+    Ok(Unmerged { stopped: Some(reprisekit::ioerr::why(&e)), ..after })
 }
 
 /// What a [`merge_back`] left in the folder it merged from: the first [`LeftOut::NAMED`] files,
@@ -2580,10 +2495,7 @@ fn settled(src: &Path, read: Option<Ident>) -> io::Result<()> {
     let now = Ident::of(&std::fs::symlink_metadata(src)?);
     match read.is_some_and(|read| read.matches(&now)) {
         true => Ok(()),
-        false => Err(of_entry(
-            io::ErrorKind::Other,
-            reprisekit::tr!("copy-entry-changed"),
-        )),
+        false => Err(of_entry(io::ErrorKind::Other, reprisekit::tr!("copy-entry-changed"))),
     }
 }
 
@@ -2594,10 +2506,7 @@ pub(crate) fn remove_moved(src: &Path, read: Option<Ident>) -> LeftOut {
     if let Some(read) = read {
         match std::fs::symlink_metadata(src) {
             Ok(now) if !read.matches(&Ident::of(&now)) => {
-                log::warn!(
-                    "reprisefs: moved {}, but it changed since and stays",
-                    src.display()
-                );
+                log::warn!("reprisefs: moved {}, but it changed since and stays", src.display());
                 return LeftOut::whole(Why::Changed);
             }
             Ok(_) => {}
@@ -2613,10 +2522,7 @@ pub(crate) fn remove_moved(src: &Path, read: Option<Ident>) -> LeftOut {
 
 /// A move to another drive whose copy landed but whose original `src` stays for `e`.
 fn kept_whole(src: &Path, e: io::Error) -> LeftOut {
-    log::warn!(
-        "reprisefs: moved {}, but the original stays: {e}",
-        src.display()
-    );
+    log::warn!("reprisefs: moved {}, but the original stays: {e}", src.display());
     LeftOut::whole(Why::Stuck(reprisekit::ioerr::why(&e)))
 }
 
@@ -2696,9 +2602,7 @@ fn write_program(
         Some(tell) => crate::apps::with_tell(&text, tell),
         None => text,
     };
-    at_free_name(dir, file_name, false, |dest| {
-        crate::apps::write_launcher(dest, &text)
-    })
+    at_free_name(dir, file_name, false, |dest| crate::apps::write_launcher(dest, &text))
 }
 
 /// Where [`put_in_until`] put an item.
@@ -2748,10 +2652,9 @@ impl Landing {
         match gone.then(|| crate::hidden::carry(src, &dir.join(&self.name))) {
             None => {}
             Some(Ok(unlisted)) => self.unlisted = unlisted,
-            Some(Err(e)) => log::warn!(
-                "reprisefs: moved {}, but not its .hidden line: {e}",
-                src.display()
-            ),
+            Some(Err(e)) => {
+                log::warn!("reprisefs: moved {}, but not its .hidden line: {e}", src.display())
+            }
         }
     }
 }
@@ -2768,11 +2671,7 @@ pub(crate) struct Unlanded {
 
 impl From<PutError> for Unlanded {
     fn from(error: PutError) -> Unlanded {
-        Unlanded {
-            error,
-            merged: false,
-            over: Over::default(),
-        }
+        Unlanded { error, merged: false, over: Over::default() }
     }
 }
 
@@ -2855,14 +2754,8 @@ pub(crate) fn put_in_until(
         stop,
     );
     match put {
-        Ok(landing) => Ok(Landing {
-            over: did,
-            ..landing
-        }),
-        Err(unlanded) => Err(Unlanded {
-            over: did,
-            ..unlanded
-        }),
+        Ok(landing) => Ok(Landing { over: did, ..landing }),
+        Err(unlanded) => Err(Unlanded { over: did, ..unlanded }),
     }
 }
 
@@ -2885,10 +2778,7 @@ fn put_over(
     let over = |dest: &Path| replace.filter(|r| r.seen.still(dest) && same_kind(src, dest));
     let landing = |swap: Swap, name: OsString| match swap {
         Swap::Replaced => Landing::new((name, true)),
-        Swap::Overtaken => Landing {
-            overtaken: true,
-            ..Landing::new((name, false))
-        },
+        Swap::Overtaken => Landing { overtaken: true, ..Landing::new((name, false)) },
         Swap::Numbered(other) => {
             log::info!(
                 "reprisefs: {} changed after the prompt; {} landed as {} instead",
@@ -2907,10 +2797,7 @@ fn put_over(
             Landing::new((name, false))
         }
     };
-    let file_name = src
-        .file_name()
-        .map(OsStr::to_owned)
-        .unwrap_or_else(|| display_name.into());
+    let file_name = src.file_name().map(OsStr::to_owned).unwrap_or_else(|| display_name.into());
     let same_dir = same_folder(src, dir);
     if into_own_tree(src, dir, op, is_app) {
         return Err(PutError::Subfolder.into());
@@ -2928,10 +2815,7 @@ fn put_over(
             let mut landed = if let Some(r) = over(&dest) {
                 let (swap, left, elsewhere) =
                     replace_into(src, &dest, link.as_ref(), true, (r, bins), stop, did)?;
-                Landing {
-                    elsewhere,
-                    ..landing(swap, file_name).leaving(left)
-                }
+                Landing { elsewhere, ..landing(swap, file_name).leaving(left) }
             } else {
                 // Never `fs::rename` straight over the destination: that
                 // would delete whatever shares the name without a word. A
@@ -2946,11 +2830,8 @@ fn put_over(
             Ok(landed)
         }
         DropOp::Move | DropOp::Copy => {
-            let name = if is_app || !same_dir {
-                file_name
-            } else {
-                crate::names::copy_name(&file_name)
-            };
+            let name =
+                if is_app || !same_dir { file_name } else { crate::names::copy_name(&file_name) };
             // Told to replace, a copy takes the place of what holds its
             // name. Otherwise, and for a program's launcher or a copy
             // into its own folder, a taken name is numbered past.
@@ -2962,10 +2843,7 @@ fn put_over(
                 let link = Link::of(src, dir, with)?;
                 let (swap, left, elsewhere) =
                     replace_into(src, &dest, link.as_ref(), false, (r, bins), stop, did)?;
-                return Ok(Landing {
-                    elsewhere,
-                    ..landing(swap, name).leaving(left)
-                });
+                return Ok(Landing { elsewhere, ..landing(swap, name).leaving(left) });
             }
             if is_app {
                 go_on(stop)?;
@@ -2974,10 +2852,8 @@ fn put_over(
             }
             let link = Link::of(src, dir, with)?;
             let (dest, left) = copy_numbered(src, dir, &name, link.as_ref(), stop)?;
-            Ok(
-                Landing::new((dest.file_name().map(OsStr::to_owned).unwrap_or(name), false))
-                    .leaving(left),
-            )
+            Ok(Landing::new((dest.file_name().map(OsStr::to_owned).unwrap_or(name), false))
+                .leaving(left))
         }
         DropOp::Shortcut => {
             let name = crate::names::shortcut_name(display_name, existing);
@@ -2990,10 +2866,7 @@ fn put_over(
             go_on(stop)?;
             let dest = unique_path(dir, format!("{name}.desktop"));
             crate::apps::write_launcher(&dest, &text)?;
-            Ok(Landing::new((
-                dest.file_name().map(OsStr::to_owned).unwrap_or(name.into()),
-                false,
-            )))
+            Ok(Landing::new((dest.file_name().map(OsStr::to_owned).unwrap_or(name.into()), false)))
         }
     }
 }

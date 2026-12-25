@@ -56,10 +56,8 @@ pub fn interlaced_png(w: u32, h: u32, channels: usize, pixels: &[u8]) -> Vec<u8>
         png.extend(&body);
         png.extend(crc(&body).to_be_bytes());
     };
-    let ihdr: Vec<u8> = (w.to_be_bytes().into_iter())
-        .chain(h.to_be_bytes())
-        .chain([8, color, 0, 0, 1])
-        .collect();
+    let ihdr: Vec<u8> =
+        (w.to_be_bytes().into_iter()).chain(h.to_be_bytes()).chain([8, color, 0, 0, 1]).collect();
     chunk(b"IHDR", &ihdr);
     chunk(b"IDAT", &z);
     chunk(b"IEND", &[]);
@@ -71,11 +69,7 @@ fn crc(bytes: &[u8]) -> u32 {
     for &b in bytes {
         c ^= u32::from(b);
         for _ in 0..8 {
-            c = if c & 1 != 0 {
-                0xedb8_8320 ^ (c >> 1)
-            } else {
-                c >> 1
-            };
+            c = if c & 1 != 0 { 0xedb8_8320 ^ (c >> 1) } else { c >> 1 };
         }
     }
     !c

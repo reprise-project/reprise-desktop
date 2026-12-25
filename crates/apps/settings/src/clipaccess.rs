@@ -37,9 +37,7 @@ pub fn read_installed(installs: &[PathBuf], app_dirs: &[PathBuf]) -> Vec<Install
     let entries = if ids.is_empty() {
         Vec::new()
     } else {
-        let exports = installs
-            .iter()
-            .map(|i| i.join("exports/share/applications"));
+        let exports = installs.iter().map(|i| i.join("exports/share/applications"));
         let dirs: Vec<PathBuf> = app_dirs.iter().cloned().chain(exports).collect();
         reprisefs::apps::scan(&dirs)
     };
@@ -59,12 +57,7 @@ pub fn rows(installed: &[Installed], listed: &[String]) -> Vec<Row> {
         .iter()
         .filter_map(|a| {
             let (name, icon) = a.entry.clone()?;
-            Some(Row {
-                id: a.id.clone(),
-                name,
-                icon,
-                installed: true,
-            })
+            Some(Row { id: a.id.clone(), name, icon, installed: true })
         })
         .collect();
     out.sort_by_key(|r| r.name.to_lowercase());
@@ -114,11 +107,7 @@ pub fn fill(form: &mut Form, rows: Option<&[Row]>, trusted: &[String]) -> bool {
             (true, true) => String::new(),
         })
         .collect();
-    list.greyed = if rows.is_empty() && !list.items.is_empty() {
-        vec![true]
-    } else {
-        Vec::new()
-    };
+    list.greyed = if rows.is_empty() && !list.items.is_empty() { vec![true] } else { Vec::new() };
     renamed
 }
 
@@ -153,12 +142,8 @@ impl SettingsApp {
             self.clip_reading = Some(self.spawn(move || read_installed(&installs, &dirs)));
         }
         // An id unticked but not applied keeps its row, so it can be ticked again.
-        let listed = [&self.loaded, &self.want]
-            .map(|s| s.clipboard_trusted.clone())
-            .concat();
-        let rows = (self.clip_installed.as_deref())
-            .map(|i| rows(i, &listed))
-            .unwrap_or_default();
+        let listed = [&self.loaded, &self.want].map(|s| s.clipboard_trusted.clone()).concat();
+        let rows = (self.clip_installed.as_deref()).map(|i| rows(i, &listed)).unwrap_or_default();
         let page = &mut self.sheet.pages[Page::Privacy.index()];
         let shown = self.clip_installed.is_some().then_some(rows.as_slice());
         let renamed = fill(page, shown, &self.want.clipboard_trusted);
@@ -178,10 +163,7 @@ impl SettingsApp {
             self.sync_apply();
         }
         let page = &mut self.sheet.pages[Page::Privacy.index()];
-        let rows = self
-            .clip_installed
-            .is_some()
-            .then_some(self.clip_rows.as_slice());
+        let rows = self.clip_installed.is_some().then_some(self.clip_rows.as_slice());
         fill(page, rows, &self.want.clipboard_trusted);
         Reply::redraw()
     }
@@ -217,10 +199,7 @@ mod tests {
         };
         vec![
             named("org.example.Pass", "Pass"),
-            Installed {
-                id: "org.example.Tool".into(),
-                entry: None,
-            },
+            Installed { id: "org.example.Tool".into(), entry: None },
             named("org.example.Notes", "Notes"),
         ]
     }
@@ -236,10 +215,8 @@ mod tests {
     fn the_list_holds_the_named_installed_apps_then_the_trusted_ids_left() {
         let trusted =
             ["org.example.Gone", "org.example.Tool", "org.example.Pass"].map(String::from);
-        let got: Vec<(String, String, bool)> = rows(&installed(), &trusted)
-            .into_iter()
-            .map(|r| (r.id, r.name, r.installed))
-            .collect();
+        let got: Vec<(String, String, bool)> =
+            rows(&installed(), &trusted).into_iter().map(|r| (r.id, r.name, r.installed)).collect();
         let want = [
             ("org.example.Notes", "Notes", true),
             ("org.example.Pass", "Pass", true),

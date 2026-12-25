@@ -125,12 +125,7 @@ pub fn session_running() -> bool {
         if job == 0 {
             return Ok(true);
         }
-        let job = crate::wait(Proxy::new(
-            &conn,
-            DEST,
-            path,
-            "org.freedesktop.systemd1.Job",
-        ))?;
+        let job = crate::wait(Proxy::new(&conn, DEST, path, "org.freedesktop.systemd1.Job"))?;
         Ok(crate::wait(job.get_property::<String>("JobType"))? != "stop")
     };
     running().unwrap_or_else(|e| {
@@ -239,20 +234,18 @@ pub fn keep_graphical_session(mut publish: impl FnMut() -> bool + Send + 'static
     if FOLLOWING.swap(true, Ordering::SeqCst) {
         return;
     }
-    let spawned = std::thread::Builder::new()
-        .name("graphical-session".into())
-        .spawn(move || {
-            let mut back = Restore::default();
-            let mut pause = Duration::ZERO;
-            loop {
-                let began = Instant::now();
-                if let Err(e) = follow_jobs(&mut back, &mut publish) {
-                    log::info!("{GRAPHICAL_SESSION} watch: {e}");
-                }
-                pause = crate::reconnect_pause(pause, began.elapsed());
-                std::thread::sleep(pause);
+    let spawned = std::thread::Builder::new().name("graphical-session".into()).spawn(move || {
+        let mut back = Restore::default();
+        let mut pause = Duration::ZERO;
+        loop {
+            let began = Instant::now();
+            if let Err(e) = follow_jobs(&mut back, &mut publish) {
+                log::info!("{GRAPHICAL_SESSION} watch: {e}");
             }
-        });
+            pause = crate::reconnect_pause(pause, began.elapsed());
+            std::thread::sleep(pause);
+        }
+    });
     if let Err(e) = spawned {
         log::warn!("{GRAPHICAL_SESSION} watch: {e}");
     }
@@ -395,17 +388,9 @@ fn load(conn: &zbus::Connection, name: &str, deadline: Instant) -> zbus::Result<
         pulls.extend(crate::wait(unit.get_property::<Vec<String>>(p))?);
     }
     if !name.ends_with(".service") {
-        return Ok(Some(Unit {
-            pulls,
-            ..Unit::default()
-        }));
+        return Ok(Some(Unit { pulls, ..Unit::default() }));
     }
-    let service = crate::wait(Proxy::new(
-        conn,
-        DEST,
-        &path,
-        "org.freedesktop.systemd1.Service",
-    ))?;
+    let service = crate::wait(Proxy::new(conn, DEST, &path, "org.freedesktop.systemd1.Service"))?;
     let programs = crate::wait(service.get_property::<Vec<ExecCommand>>("ExecStart"))?
         .into_iter()
         .map(|c| PathBuf::from(c.0))
@@ -421,11 +406,7 @@ fn load(conn: &zbus::Connection, name: &str, deadline: Instant) -> zbus::Result<
             crate::wait(unit.get_property::<bool>(&format!("{kind}Result")))?,
         ))
     };
-    Ok(Some(Unit {
-        pulls,
-        programs,
-        skipped: skipped(checked("Condition")?, checked("Assert")?),
-    }))
+    Ok(Some(Unit { pulls, programs, skipped: skipped(checked("Condition")?, checked("Assert")?) }))
 }
 
 /// Whether a failed check kept the unit's programs from running, from each check's
@@ -445,11 +426,7 @@ mod tests {
             (
                 "s.target",
                 Unit {
-                    pulls: vec![
-                        "g.target".into(),
-                        "pre.target".into(),
-                        "masked.service".into(),
-                    ],
+                    pulls: vec!["g.target".into(), "pre.target".into(), "masked.service".into()],
                     programs: vec![],
                     skipped: false,
                 },
@@ -464,19 +441,11 @@ mod tests {
             ),
             (
                 "pre.target",
-                Unit {
-                    pulls: vec!["dirs.service".into()],
-                    programs: vec![],
-                    skipped: false,
-                },
+                Unit { pulls: vec!["dirs.service".into()], programs: vec![], skipped: false },
             ),
             (
                 "agent.service",
-                Unit {
-                    pulls: vec![],
-                    programs: vec!["/usr/bin/agent".into()],
-                    skipped: false,
-                },
+                Unit { pulls: vec![], programs: vec!["/usr/bin/agent".into()], skipped: false },
             ),
             (
                 "dirs.service",
@@ -488,11 +457,7 @@ mod tests {
             ),
             (
                 "other.service",
-                Unit {
-                    pulls: vec![],
-                    programs: vec!["/usr/bin/other".into()],
-                    skipped: false,
-                },
+                Unit { pulls: vec![], programs: vec!["/usr/bin/other".into()], skipped: false },
             ),
         ]);
         let mut asked = Vec::new();
@@ -500,16 +465,10 @@ mod tests {
             asked.push(n.to_string());
             units.get(n).cloned()
         });
-        let want: HashSet<PathBuf> = ["/usr/bin/agent", "/usr/bin/dirs-update"]
-            .into_iter()
-            .map(PathBuf::from)
-            .collect();
+        let want: HashSet<PathBuf> =
+            ["/usr/bin/agent", "/usr/bin/dirs-update"].into_iter().map(PathBuf::from).collect();
         assert_eq!(got, want, "a unit nothing pulls in is not the session's");
-        assert_eq!(
-            asked.len(),
-            6,
-            "each unit is asked once despite the cycle: {asked:?}"
-        );
+        assert_eq!(asked.len(), 6, "each unit is asked once despite the cycle: {asked:?}");
     }
 
     #[test]
@@ -518,22 +477,13 @@ mod tests {
         assert!(!skipped((5, true), (5, true)));
         assert!(skipped((5, false), (0, false)));
         assert!(skipped((5, true), (6, false)), "a failed assert");
-        assert!(
-            !skipped((5, true), (0, false)),
-            "the assert not checked yet"
-        );
+        assert!(!skipped((5, true), (0, false)), "the assert not checked yet");
     }
 
     #[test]
     fn a_unit_skipped_by_a_failed_condition_runs_no_program_but_still_pulls() {
         let units: HashMap<&str, Unit> = HashMap::from([
-            (
-                "s.target",
-                Unit {
-                    pulls: vec!["gated.service".into()],
-                    ..Unit::default()
-                },
-            ),
+            ("s.target", Unit { pulls: vec!["gated.service".into()], ..Unit::default() }),
             (
                 "gated.service",
                 Unit {
@@ -544,10 +494,7 @@ mod tests {
             ),
             (
                 "helper.service",
-                Unit {
-                    programs: vec!["/usr/bin/helper".into()],
-                    ..Unit::default()
-                },
+                Unit { programs: vec!["/usr/bin/helper".into()], ..Unit::default() },
             ),
         ]);
         let got = programs_from(&["s.target"], |n| units.get(n).cloned());
@@ -649,10 +596,7 @@ mod tests {
         });
         assert!(!started);
         assert_eq!(back.last_start, None, "the owner's start is not held up");
-        assert_eq!(
-            look_at(&mut back, t0, Started::Queued),
-            ["publish", "start"]
-        );
+        assert_eq!(look_at(&mut back, t0, Started::Queued), ["publish", "start"]);
     }
 
     #[test]
@@ -681,10 +625,6 @@ mod tests {
             Step::Leave,
             "a job still queued on it"
         );
-        assert_eq!(
-            back.step(Graphical::Down, false, now),
-            Step::Leave,
-            "this session is ending"
-        );
+        assert_eq!(back.step(Graphical::Down, false, now), Step::Leave, "this session is ending");
     }
 }

@@ -113,11 +113,7 @@ impl State {
             && self.snap_assist_open()
             && matches!(
                 self.scene_hit(pos),
-                Hit::Frame { .. }
-                    | Hit::Surface {
-                        window: Some(_),
-                        ..
-                    }
+                Hit::Frame { .. } | Hit::Surface { window: Some(_), .. }
             )
         {
             self.close_overview();
@@ -172,15 +168,7 @@ impl State {
                 self.seat_buttons.retain(|&b| b != button);
                 self.drag_refocus_before_drop(time);
             }
-            pointer.button(
-                self,
-                &ButtonEvent {
-                    button,
-                    state,
-                    serial,
-                    time,
-                },
-            );
+            pointer.button(self, &ButtonEvent { button, state, serial, time });
             pointer.frame(self);
             if state == ButtonState::Pressed {
                 let heard = (pointer.current_focus())
@@ -273,10 +261,9 @@ impl State {
         let press_at = PressAt {
             edit_menu: matches!(hit, Hit::Menu { .. }) && self.edit_menu_open(),
             displays_cell: match hit {
-                Hit::Taskbar {
-                    bar,
-                    hit: TaskbarHit::Tray(i),
-                } => crate::tray::is_displays_cell(self, bar, i),
+                Hit::Taskbar { bar, hit: TaskbarHit::Tray(i) } => {
+                    crate::tray::is_displays_cell(self, bar, i)
+                }
                 _ => false,
             },
         };
@@ -287,11 +274,7 @@ impl State {
         }
         // A task button brings its window up after the press takes its preview panel down: the
         // panel's pictures go once the taskbar is done with it.
-        if let Hit::Taskbar {
-            bar,
-            hit: TaskbarHit::Task(i),
-        } = hit
-        {
+        if let Hit::Taskbar { bar, hit: TaskbarHit::Task(i) } = hit {
             crate::taskpreview::hold(self);
             crate::taskpreview::pressed(self, bar, i);
         }
@@ -306,9 +289,7 @@ impl State {
             Hit::Frame { window, .. } if self.modal_target(window) != window => {
                 self.focus_window(window);
             }
-            Hit::Surface {
-                window, surface, ..
-            } => {
+            Hit::Surface { window, surface, .. } => {
                 let Some(window) = window else {
                     crate::layer::press(self, &surface);
                     return;
@@ -370,20 +351,14 @@ impl State {
                     FrameHit::Help | FrameHit::Client | FrameHit::Outside => {}
                 }
             }
-            Hit::Taskbar {
-                bar,
-                hit: TaskbarHit::Tray(i),
-            } => {
+            Hit::Taskbar { bar, hit: TaskbarHit::Tray(i) } => {
                 // A client popup mapping soon after holds the bar.
                 if let Some(o) = self.bar(bar).map(|b| b.output.clone()) {
                     crate::autohideview::tray_pressed(self, &o);
                 }
                 crate::tray::press(self, bar, i, button);
             }
-            Hit::Taskbar {
-                bar,
-                hit: TaskbarHit::Chevron,
-            } => {
+            Hit::Taskbar { bar, hit: TaskbarHit::Chevron } => {
                 // The arrow slides the hidden icons out in place on the release; the ^ cell opens
                 // them in the flyout on the press.
                 if !crate::trayreveal::slides(self, bar) {
@@ -392,10 +367,7 @@ impl State {
                     crate::trayreveal::press(self, bar);
                 }
             }
-            Hit::Taskbar {
-                bar,
-                hit: TaskbarHit::Clock,
-            } if button == BTN_LEFT => {
+            Hit::Taskbar { bar, hit: TaskbarHit::Clock } if button == BTN_LEFT => {
                 crate::calendarview::clock_press(self, bar, at, time.millis(), calendar_was_open)
             }
             // The panel keeps the press.
@@ -448,10 +420,7 @@ impl State {
             // A program row or a Start menu row of the file may be dragged, so it acts on the
             // release.
             Hit::Menu { depth, row } => self.menu_row_press(depth, row, button),
-            Hit::Dialog {
-                index,
-                button: dialog_button,
-            } => match button {
+            Hit::Dialog { index, button: dialog_button } => match button {
                 BTN_LEFT => self.dialog_press(index, dialog_button, time.millis()),
                 BTN_RIGHT => self.dialog_right_press(index, dialog_button, at),
                 BTN_MIDDLE => self.dialog_middle_press(index, dialog_button),
@@ -471,9 +440,8 @@ impl State {
                 // During a rename a press in its box moves the caret; anywhere else commits the
                 // name first.
                 if self.rename_press(pos.x, pos.y, time.millis()) {
-                    self.interaction = Interaction::FieldDrag {
-                        editor: crate::caret::Editor::Rename,
-                    };
+                    self.interaction =
+                        Interaction::FieldDrag { editor: crate::caret::Editor::Rename };
                     return;
                 }
                 match (button, index) {
@@ -521,37 +489,30 @@ impl State {
             // covers.
             Hit::Osd => self.hide_osd(),
             // A row starts it, the rest keeps it open.
-            Hit::Launcher {
-                hit: reprisekit::controls::launcher::Hit::Field,
-            }
-            | Hit::ClipView {
-                hit: reprisekit::controls::cliphistory::Hit::Field,
-            }
-            | Hit::EmojiView {
-                hit: reprisekit::controls::emojipicker::Hit::Field,
-            } if button == BTN_RIGHT => {
+            Hit::Launcher { hit: reprisekit::controls::launcher::Hit::Field }
+            | Hit::ClipView { hit: reprisekit::controls::cliphistory::Hit::Field }
+            | Hit::EmojiView { hit: reprisekit::controls::emojipicker::Hit::Field }
+                if button == BTN_RIGHT =>
+            {
                 self.restart_caret();
                 self.open_edit_menu(Some(at));
             }
             // These fields place no caret under the pointer.
-            Hit::Launcher {
-                hit: reprisekit::controls::launcher::Hit::Field,
-            } if button == BTN_MIDDLE => {
-                let target = self
-                    .launcher
-                    .as_ref()
-                    .map(|v| PasteTarget::Launcher(v.tree));
+            Hit::Launcher { hit: reprisekit::controls::launcher::Hit::Field }
+                if button == BTN_MIDDLE =>
+            {
+                let target = self.launcher.as_ref().map(|v| PasteTarget::Launcher(v.tree));
                 self.middle_paste(target);
             }
-            Hit::ClipView {
-                hit: reprisekit::controls::cliphistory::Hit::Field,
-            } if button == BTN_MIDDLE => {
+            Hit::ClipView { hit: reprisekit::controls::cliphistory::Hit::Field }
+                if button == BTN_MIDDLE =>
+            {
                 let target = (self.panels.clipview.as_ref()).map(|v| PasteTarget::ClipView(v.tree));
                 self.middle_paste(target);
             }
-            Hit::EmojiView {
-                hit: reprisekit::controls::emojipicker::Hit::Field,
-            } if button == BTN_MIDDLE => {
+            Hit::EmojiView { hit: reprisekit::controls::emojipicker::Hit::Field }
+                if button == BTN_MIDDLE =>
+            {
                 let target =
                     (self.panels.emojiview.as_ref()).map(|v| PasteTarget::EmojiView(v.tree));
                 self.middle_paste(target);

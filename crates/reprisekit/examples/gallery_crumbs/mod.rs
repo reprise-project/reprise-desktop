@@ -20,10 +20,7 @@ fn place() -> Breadcrumb {
         .scan(String::new(), |path, label| {
             path.push('/');
             path.push_str(label);
-            Some(Crumb {
-                label: label.to_string(),
-                target: path.clone(),
-            })
+            Some(Crumb { label: label.to_string(), target: path.clone() })
         })
         .collect();
     let mut icon = Canvas::new(16, 16);
@@ -48,11 +45,7 @@ fn states() -> Vec<(&'static str, Breadcrumb, i32)> {
             }),
             FIELD_W,
         ),
-        (
-            "segment pressed",
-            with(&|b| b.pressed = Some(Part::Segment(2))),
-            FIELD_W,
-        ),
+        ("segment pressed", with(&|b| b.pressed = Some(Part::Segment(2))), FIELD_W),
         (
             "chevron hot",
             with(&|b| {
@@ -60,11 +53,7 @@ fn states() -> Vec<(&'static str, Breadcrumb, i32)> {
             }),
             FIELD_W,
         ),
-        (
-            "chevron open",
-            with(&|b| b.open_menu = Some(Part::Chevron(2))),
-            FIELD_W,
-        ),
+        ("chevron open", with(&|b| b.open_menu = Some(Part::Chevron(2))), FIELD_W),
         ("overflow", place(), 190),
         (
             "overflow hot",
@@ -87,11 +76,7 @@ fn states() -> Vec<(&'static str, Breadcrumb, i32)> {
             }),
             FIELD_W,
         ),
-        (
-            "refresh pressed",
-            with(&|b| b.pressed = Some(Part::Refresh)),
-            FIELD_W,
-        ),
+        ("refresh pressed", with(&|b| b.pressed = Some(Part::Refresh)), FIELD_W),
         ("editing", with(&Breadcrumb::start_edit), FIELD_W),
     ]
 }
@@ -101,21 +86,14 @@ fn looks(style: reprisekit::glass::Style) -> Vec<(String, Theme)> {
         reprisekit::glass::Style::Glass => "Glass",
         reprisekit::glass::Style::Onyx => "Onyx",
     };
-    [
-        reprisekit::glass::Mode::Light,
-        reprisekit::glass::Mode::Dark,
-    ]
-    .into_iter()
-    .map(|mode| {
-        let g = reprisekit::glass::Settings {
-            mode,
-            style,
-            ..Default::default()
-        };
-        let t = interfaces::theme_with(Interface::Glass, Default::default(), false, &g);
-        (format!("{name} {mode:?}"), t)
-    })
-    .collect()
+    [reprisekit::glass::Mode::Light, reprisekit::glass::Mode::Dark]
+        .into_iter()
+        .map(|mode| {
+            let g = reprisekit::glass::Settings { mode, style, ..Default::default() };
+            let t = interfaces::theme_with(Interface::Glass, Default::default(), false, &g);
+            (format!("{name} {mode:?}"), t)
+        })
+        .collect()
 }
 
 pub fn render(s: i32) -> Canvas {
@@ -143,15 +121,7 @@ pub fn render_in(style: reprisekit::glass::Style, s: i32) -> Canvas {
         for (j, (state, b, width)) in states.iter().enumerate() {
             let y = 20 + j as i32 * ROW_H;
             let label = Rect::new(x0 + 4, y, LABEL_W - 8, field_h).scaled(s);
-            head.draw(
-                &mut c,
-                label,
-                state,
-                false,
-                white,
-                Align::Left,
-                11 * s as u32,
-            );
+            head.draw(&mut c, label, state, false, white, Align::Left, 11 * s as u32);
             let band = Rect::new(x0 + LABEL_W, y - 3, FIELD_W + 8, ROW_H);
             look::draw_client_glass(&mut c, &theme, band.scaled(s), band.height * s, false);
             let field = Rect::new(x0 + LABEL_W + 4, y, *width, field_h);

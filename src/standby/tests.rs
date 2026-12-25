@@ -42,20 +42,14 @@ fn the_standby_runs_as_the_last_monitor_else_the_configured_primary_else_1080p()
         primary,
         icc_profile: None,
     };
-    let outputs = [
-        out("DP-1", false, "2560x1440"),
-        out("HDMI-A-1", true, "3840x2160@30"),
-    ];
+    let outputs = [out("DP-1", false, "2560x1440"), out("HDMI-A-1", true, "3840x2160@30")];
     let configured = spec(None, &outputs);
     assert_eq!(configured.size, (3840, 2160));
     assert_eq!(configured.refresh, 30_000);
     assert_eq!(configured.scale, 1.5);
     assert_eq!(configured.position, (100, 0));
     assert_eq!(spec(None, &outputs[..1]).size, (2560, 1440));
-    let last = Spec {
-        size: (1280, 1024),
-        ..FALLBACK
-    };
+    let last = Spec { size: (1280, 1024), ..FALLBACK };
     assert_eq!(spec(Some(last), &outputs), last);
 }
 
@@ -105,10 +99,7 @@ fn the_last_monitor_leaving_hands_its_mode_and_place_to_the_standby_and_windows_
     unplug(&mut h, &dp);
     assert_eq!(names(&h), ["HEADLESS-1"]);
     let standby = h.state.scene.outputs()[0].clone();
-    assert_eq!(
-        standby.current_mode().map(|m| m.size),
-        Some((2560, 1440).into())
-    );
+    assert_eq!(standby.current_mode().map(|m| m.size), Some((2560, 1440).into()));
     let r = h.state.win(t.id).unwrap().frame_rect();
     assert_eq!((r.x, r.y), (700, 400), "the window keeps its place");
 }
@@ -123,20 +114,12 @@ fn a_monitor_coming_in_replaces_the_standby_and_windows_keep_their_place() {
     h.state.move_to(t.id, 640, 360);
     let before = h.state.win(t.id).unwrap().frame_rect();
     h.output("DP-1", 1920, 1080);
-    assert_eq!(
-        names(&h),
-        ["DP-1"],
-        "the monitor alone, no standby beside it"
-    );
+    assert_eq!(names(&h), ["DP-1"], "the monitor alone, no standby beside it");
     let after = h.state.win(t.id).unwrap().frame_rect();
     assert_eq!((after.x, after.y), (before.x, before.y));
     let dp = h.state.scene.outputs()[0].clone();
     unplug(&mut h, &dp);
-    assert_eq!(
-        names(&h),
-        ["HEADLESS-2"],
-        "the standby is back once the monitor goes"
-    );
+    assert_eq!(names(&h), ["HEADLESS-2"], "the standby is back once the monitor goes");
 }
 
 #[test]
@@ -182,10 +165,7 @@ fn reports(changes: usize, owned: bool, delivered: usize) -> (Vec<bool>, bool) {
 
 #[test]
 fn the_bus_watcher_turns_remote_desktop_off_when_it_stops_following() {
-    assert_eq!(
-        reports(1, true, usize::MAX),
-        (vec![true, true, false], true)
-    );
+    assert_eq!(reports(1, true, usize::MAX), (vec![true, true, false], true));
     assert_eq!(
         reports(0, true, usize::MAX),
         (vec![true, false], true),

@@ -112,14 +112,8 @@ pub fn form(faces: &[FaceNames], picked: usize, install: &Install) -> Form {
             34,
             &tr!("fontview-face"),
         ));
-        let mut combo = Item::combo(
-            FACE,
-            FACE_X,
-            MARGIN + 1,
-            CLIENT.0 - MARGIN - FACE_X,
-            &titles,
-            8,
-        );
+        let mut combo =
+            Item::combo(FACE, FACE_X, MARGIN + 1, CLIENT.0 - MARGIN - FACE_X, &titles, 8);
         if let crate::controls::form::Control::Combo(c) = &mut combo.control {
             c.selected = picked.min(faces.len() - 1);
         }
@@ -225,28 +219,13 @@ mod tests {
     fn install_reads_where_the_face_stands() {
         let all = faces();
         let one = &all[..1];
-        assert_eq!(
-            button(&form(one, 0, &Install::No)),
-            ("&Install".into(), true)
-        );
+        assert_eq!(button(&form(one, 0, &Install::No)), ("&Install".into(), true));
         assert!(!button(&form(one, 0, &Install::Running)).1);
-        assert_eq!(
-            button(&form(one, 0, &Install::User)),
-            ("&Remove".into(), true)
-        );
+        assert_eq!(button(&form(one, 0, &Install::User)), ("&Remove".into(), true));
         assert!(!button(&form(one, 0, &Install::Removing)).1);
-        assert_eq!(
-            button(&form(one, 0, &Install::Removed)),
-            ("Removed".into(), false)
-        );
-        assert_eq!(
-            button(&form(one, 0, &Install::System)),
-            ("Installed (system)".into(), false)
-        );
-        assert_eq!(
-            button(&form(one, 0, &Install::Linked)),
-            ("Installed (linked)".into(), false)
-        );
+        assert_eq!(button(&form(one, 0, &Install::Removed)), ("Removed".into(), false));
+        assert_eq!(button(&form(one, 0, &Install::System)), ("Installed (system)".into(), false));
+        assert_eq!(button(&form(one, 0, &Install::Linked)), ("Installed (linked)".into(), false));
         let failed = form(one, 0, &Install::Failed("disk full".into()));
         assert!(button(&failed).1);
         let note = |f: &Form| match &f.item(NOTE).expect("a note").control {
@@ -259,10 +238,7 @@ mod tests {
         assert!(note(&kept).ends_with("no Recycle Bin"));
         assert!(note(&form(one, 0, &Install::System)).contains("package"));
         assert!(note(&form(one, 0, &Install::Linked)).contains("links to"));
-        assert!(
-            !button(&form(&[], 0, &Install::No)).1,
-            "no font, no Install"
-        );
+        assert!(!button(&form(&[], 0, &Install::No)).1, "no font, no Install");
     }
 
     #[test]
@@ -317,9 +293,7 @@ mod tests {
                 Install::Removing,
                 Install::Removed,
             ];
-            (states.iter())
-                .map(|i| (format!("Font {i:?}"), form(&faces(), 0, i)))
-                .collect()
+            (states.iter()).map(|i| (format!("Font {i:?}"), form(&faces(), 0, i))).collect()
         });
         assert!(over.is_empty(), "{}", over.join("\n"));
     }
@@ -329,16 +303,10 @@ mod tests {
     fn looks() -> Vec<(String, Theme)> {
         let mut out = vec![
             ("Classic".to_string(), Theme::default()),
-            (
-                "Blue".to_string(),
-                interfaces::blue_theme(crate::blue::Variant::ALL[0]),
-            ),
+            ("Blue".to_string(), interfaces::blue_theme(crate::blue::Variant::ALL[0])),
         ];
         for mode in [crate::glass::Mode::Light, crate::glass::Mode::Dark] {
-            let g = crate::glass::Settings {
-                mode,
-                ..Default::default()
-            };
+            let g = crate::glass::Settings { mode, ..Default::default() };
             let t = interfaces::theme_with(Interface::Glass, Default::default(), false, &g);
             out.push((format!("Glass {mode:?}"), t));
         }
@@ -362,14 +330,7 @@ mod tests {
                     let theme = base.scaled(s);
                     let text = TextRenderer::load(&theme.fonts);
                     let mut c = Canvas::new((CLIENT.0 * s) as u32, (CLIENT.1 * s) as u32);
-                    draw(
-                        &mut c,
-                        &theme.paint(),
-                        &text,
-                        theme.fonts.size_px,
-                        f,
-                        Some(&sample),
-                    );
+                    draw(&mut c, &theme.paint(), &text, theme.fonts.size_px, f, Some(&sample));
                     got.push((format!("{name} {state} {s}"), fnv(&c)));
                 }
             }

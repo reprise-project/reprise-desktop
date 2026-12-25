@@ -173,16 +173,8 @@ impl Well {
         let mut inside = down.iter().filter(|(t, _)| span.contains(t));
         let tl = inside.next()?.1;
         let br = inside.next_back().map_or(tl, |s| s.1);
-        let stops: Vec<(f64, Px)> = down
-            .iter()
-            .map(|&(t, c)| (f64::from(t), solid(c)))
-            .collect();
-        Some(Well {
-            tl: solid(tl),
-            mid: Stops(&stops).at(0.5),
-            br: solid(br),
-            inset,
-        })
+        let stops: Vec<(f64, Px)> = down.iter().map(|&(t, c)| (f64::from(t), solid(c))).collect();
+        Some(Well { tl: solid(tl), mid: Stops(&stops).at(0.5), br: solid(br), inset })
     }
 
     pub(super) fn diagonal(&self, cx: f64, cy: f64, side: i32) -> Px {

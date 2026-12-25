@@ -14,11 +14,8 @@ use reprisexdg::worker::{Answer, Worker};
 use crate::compositor::State;
 
 /// As long as a program's file dialog waits for a listing. Tests wait as long as it takes.
-const WAIT: Duration = if cfg!(test) {
-    Duration::from_secs(60)
-} else {
-    Duration::from_millis(300)
-};
+const WAIT: Duration =
+    if cfg!(test) { Duration::from_secs(60) } else { Duration::from_millis(300) };
 
 pub struct MimeLists {
     worker: Worker,
@@ -134,16 +131,10 @@ mod tests {
         }
         let mut lists = MimeLists::default();
         let first = lists.get_from(answers);
-        assert!(
-            Arc::ptr_eq(&lists.get_from(broken), &first),
-            "a broken read keeps the last"
-        );
+        assert!(Arc::ptr_eq(&lists.get_from(broken), &first), "a broken read keeps the last");
 
         lists.get_from(fails);
-        assert!(
-            lists.late.is_none(),
-            "a read that failed at once is dropped"
-        );
+        assert!(lists.late.is_none(), "a read that failed at once is dropped");
         let read = lists.get_from(answers);
         assert!(!Arc::ptr_eq(&read, &first), "the next lookup reads again");
 
@@ -159,10 +150,7 @@ mod tests {
         let kept = lists.get_from(answers);
         assert!(lists.late.is_none(), "a read that failed late is dropped");
         assert!(Arc::ptr_eq(&kept, &read), "the last read stands");
-        assert!(
-            !Arc::ptr_eq(&lists.get_from(answers), &read),
-            "the next lookup reads again"
-        );
+        assert!(!Arc::ptr_eq(&lists.get_from(answers), &read), "the next lookup reads again");
     }
 
     /// Even while its worker is not stuck: the worker counts a job done before it sends the answer.
@@ -184,10 +172,7 @@ mod tests {
             lists.get_from(|| None);
             std::thread::sleep(Duration::from_millis(10));
         }
-        assert!(
-            !Arc::ptr_eq(&lists.get_from(|| None), &before),
-            "the late answer is taken"
-        );
+        assert!(!Arc::ptr_eq(&lists.get_from(|| None), &before), "the late answer is taken");
     }
 
     /// `mimeapps.list` turns into a FIFO, which blocks its reader as a file on a stopped network
@@ -237,11 +222,7 @@ mod tests {
                 "the {ask} Open With lists the programs that declare the type"
             );
         }
-        assert_eq!(
-            default(&mut h),
-            "Editor",
-            "the first that declares the type"
-        );
+        assert_eq!(default(&mut h), "Editor", "the first that declares the type");
 
         // Opening for writing waits for the read the worker has under way.
         std::fs::write(&list, "[Default Applications]\ntext/plain=writer.desktop\n")

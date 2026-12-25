@@ -77,9 +77,7 @@ pub(super) fn wallpaper_image(
         return Ok(None);
     }
     if s.starts_with("~/") {
-        return home_path(s, home)
-            .map(Some)
-            .map_err(|e| format!("wallpaper.image {e}"));
+        return home_path(s, home).map(Some).map_err(|e| format!("wallpaper.image {e}"));
     }
     Ok(Some(PathBuf::from(s)))
 }
@@ -105,10 +103,7 @@ fn builtin_path(
 /// A wallpaper key's picture: a built-in's resolved `reprise:` path, else the file; None for "".
 fn picture(s: &str, glass: &reprisekit::glass::Settings) -> Result<Option<PathBuf>, String> {
     match reprisekit::wallpapers::Builtin::from_uri(s) {
-        Some(b) => Ok(Some(builtin_path(
-            b.map_err(|e| format!("wallpaper.image {e}"))?,
-            glass,
-        ))),
+        Some(b) => Ok(Some(builtin_path(b.map_err(|e| format!("wallpaper.image {e}"))?, glass))),
         None => wallpaper_image(s, std::env::var_os("HOME").as_deref()),
     }
 }
@@ -274,20 +269,13 @@ pub fn lenient_over<T>(
                 .map(|(entry, entries)| entries.insert(i.min(entries.len()), entry.clone()))
                 .is_some()
         } else {
-            base.get(&key)
-                .map(|value| next.insert(key.clone(), value.clone()))
-                .is_some()
+            base.get(&key).map(|value| next.insert(key.clone(), value.clone())).is_some()
         };
         let kept = restored && from_table(next.clone()).is_ok();
         if kept {
             table = next;
         }
-        out.push(DroppedKey {
-            key,
-            error,
-            value,
-            kept,
-        });
+        out.push(DroppedKey { key, error, value, kept });
     }
     Ok((from_table(table.clone())?, out, table))
 }
@@ -339,11 +327,7 @@ fn mode_config(
     };
     let d = super::ModeConfig::default();
     let (from, to) = hours.or(old_hours).unwrap_or((d.from, d.to));
-    Ok(super::ModeConfig {
-        mode: mode.or(old_mode).unwrap_or_default(),
-        from,
-        to,
-    })
+    Ok(super::ModeConfig { mode: mode.or(old_mode).unwrap_or_default(), from, to })
 }
 
 /// Keys `Config::from_file` checks against each other, so a lenient read tries each with its
@@ -421,10 +405,7 @@ impl Config {
                 interface: Some(interface.as_str().into()),
                 ..FileAppearance::default()
             }),
-            glass: Some(FileGlass {
-                style: Some(style.as_str().into()),
-                ..FileGlass::default()
-            }),
+            glass: Some(FileGlass { style: Some(style.as_str().into()), ..FileGlass::default() }),
             ..FileConfig::default()
         })
         .expect("an interface alone is a valid file")
@@ -613,10 +594,7 @@ impl Config {
             if let Some(w) = t.side_width {
                 cfg.taskbar.side_width =
                     i32::try_from(w).ok().filter(|w| *w >= 0).ok_or_else(|| {
-                        format!(
-                            "[taskbar] side_width must be between 0 and {}, got {w}",
-                            i32::MAX
-                        )
+                        format!("[taskbar] side_width must be between 0 and {}, got {w}", i32::MAX)
                     })?;
             }
             if let Some(r) = t.rows {
@@ -650,11 +628,8 @@ impl Config {
         let glass_applies = cfg.interface == Interface::Glass;
         cfg.mode = mode_config(appearance_mode, glass_mode, glass_applies, &mut cfg.moved)?;
         cfg.dark = cfg.mode.mode == super::AppearanceMode::Dark;
-        cfg.glass.mode = if cfg.dark {
-            reprisekit::glass::Mode::Dark
-        } else {
-            reprisekit::glass::Mode::Light
-        };
+        cfg.glass.mode =
+            if cfg.dark { reprisekit::glass::Mode::Dark } else { reprisekit::glass::Mode::Light };
         // Glass wears a High Contrast scheme named here and ignores any other name.
         cfg.glass.contrast = (cfg.color_scheme.as_deref())
             .filter(|_| cfg.interface == Interface::Glass)
@@ -672,9 +647,8 @@ impl Config {
             reprisekit::interfaces::small_bar(&mut cfg.theme, &cfg.glass);
         }
         let dark_name = (cfg.dark_color_scheme.as_deref()).unwrap_or(super::CLASSIC_DARK_SCHEME);
-        let dark_colors = (reprisekit::schemes::scheme(dark_name))
-            .filter(|c| c.is_dark())
-            .ok_or_else(|| {
+        let dark_colors =
+            (reprisekit::schemes::scheme(dark_name)).filter(|c| c.is_dark()).ok_or_else(|| {
                 format!(
                     "[appearance] dark_color_scheme = {dark_name:?} is not a dark Classic scheme"
                 )
@@ -740,9 +714,7 @@ impl Config {
             if let Some(s) = f.size_px {
                 let (min, max) = (FontConfig::SIZE_PX_MIN, FontConfig::SIZE_PX_MAX);
                 if !(min..=max).contains(&s) {
-                    return Err(format!(
-                        "fonts.size_px must be between {min} and {max}, got {s}"
-                    ));
+                    return Err(format!("fonts.size_px must be between {min} and {max}, got {s}"));
                 }
                 cfg.theme.fonts.size_px = s;
             }
@@ -1009,9 +981,7 @@ impl Config {
         if let Some(gpu) = display.gpu {
             let path = std::path::PathBuf::from(&gpu);
             if !path.is_absolute() {
-                return Err(format!(
-                    "display.gpu {gpu:?} is not a path like \"/dev/dri/card1\""
-                ));
+                return Err(format!("display.gpu {gpu:?} is not a path like \"/dev/dri/card1\""));
             }
             cfg.gpu = Some(path);
         }
@@ -1320,10 +1290,8 @@ impl Config {
             }
             if let Some(ms) = o.delay_ms {
                 let range = ShortcutOverlay::DELAY_MS;
-                cfg.shortcut_overlay.delay_ms = u32::try_from(ms)
-                    .ok()
-                    .filter(|ms| range.contains(ms))
-                    .ok_or_else(|| {
+                cfg.shortcut_overlay.delay_ms =
+                    u32::try_from(ms).ok().filter(|ms| range.contains(ms)).ok_or_else(|| {
                         format!(
                             "shortcut_overlay: delay_ms must be between {} and {}, got {ms}",
                             range.start(),
@@ -1412,14 +1380,13 @@ impl Config {
         if let Some(e) = file.effects {
             let ms = |v: Option<i64>, key: &str, at: &mut u32| -> Result<(), String> {
                 if let Some(v) = v {
-                    *at = u32::try_from(v)
-                        .ok()
-                        .filter(|v| *v <= EFFECTS_MS_MAX)
-                        .ok_or_else(|| {
+                    *at = u32::try_from(v).ok().filter(|v| *v <= EFFECTS_MS_MAX).ok_or_else(
+                        || {
                             format!(
                                 "effects: {key} must be between 0 and {EFFECTS_MS_MAX}, got {v}"
                             )
-                        })?;
+                        },
+                    )?;
                 }
                 Ok(())
             };
@@ -1471,28 +1438,12 @@ impl Config {
                 })?;
             }
             ms(e.window_open_ms, "window_open_ms", &mut fx.window_open_ms)?;
-            ms(
-                e.window_close_ms,
-                "window_close_ms",
-                &mut fx.window_close_ms,
-            )?;
+            ms(e.window_close_ms, "window_close_ms", &mut fx.window_close_ms)?;
             ms(e.hover_in_ms, "hover_in_ms", &mut fx.hover_in_ms)?;
             ms(e.hover_out_ms, "hover_out_ms", &mut fx.hover_out_ms)?;
-            ms(
-                e.taskbar_hide_ms,
-                "taskbar_hide_ms",
-                &mut fx.taskbar_hide_ms,
-            )?;
-            ms(
-                e.session_fade_in_ms,
-                "session_fade_in_ms",
-                &mut fx.session_fade_in_ms,
-            )?;
-            ms(
-                e.session_fade_out_ms,
-                "session_fade_out_ms",
-                &mut fx.session_fade_out_ms,
-            )?;
+            ms(e.taskbar_hide_ms, "taskbar_hide_ms", &mut fx.taskbar_hide_ms)?;
+            ms(e.session_fade_in_ms, "session_fade_in_ms", &mut fx.session_fade_in_ms)?;
+            ms(e.session_fade_out_ms, "session_fade_out_ms", &mut fx.session_fade_out_ms)?;
             if let Some(s) = e.window_scale {
                 if !(0.8..=1.0).contains(&s) {
                     return Err(format!(
@@ -1516,9 +1467,7 @@ impl Config {
                 Some(AutoFlag::Flag(v)) => cfg.window_shake = v,
                 Some(AutoFlag::Word(w)) if w == "auto" => {}
                 Some(AutoFlag::Word(w)) => {
-                    return Err(format!(
-                        "[windows] shake = {w:?} is not true, false or \"auto\""
-                    ));
+                    return Err(format!("[windows] shake = {w:?} is not true, false or \"auto\""));
                 }
                 None => {}
             }
@@ -1558,9 +1507,8 @@ impl Config {
             }
         }
         if let Some(outs) = file.outputs {
-            cfg.wallpaper.outputs = (outs.iter())
-                .filter_map(|o| output_wallpaper(o, &cfg.glass))
-                .collect();
+            cfg.wallpaper.outputs =
+                (outs.iter()).filter_map(|o| output_wallpaper(o, &cfg.glass)).collect();
             cfg.outputs = outs
                 .into_iter()
                 .map(|o| {
@@ -1777,10 +1725,7 @@ impl Config {
                 cfg.power.locker = v;
             }
             if let Some(a) = action("critical_action", p.critical_action)? {
-                if matches!(
-                    a,
-                    PowerAction::Ask | PowerAction::ScreenOff | PowerAction::Lock
-                ) {
+                if matches!(a, PowerAction::Ask | PowerAction::ScreenOff | PowerAction::Lock) {
                     return Err(format!(
                         "power.critical_action cannot be {:?}: nothing, standby, hibernate or turnoff",
                         a.name()

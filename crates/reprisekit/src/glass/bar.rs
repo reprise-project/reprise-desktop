@@ -142,11 +142,7 @@ impl Bar {
 /// Share `k` of what glass of alpha `a` lets through, at most what takes
 /// it to [`DENSE_CEILING`].
 fn capped(a: f64, k: f64) -> f64 {
-    let room = if a < DENSE_CEILING {
-        (DENSE_CEILING - a) / (255.0 - a)
-    } else {
-        0.0
-    };
+    let room = if a < DENSE_CEILING { (DENSE_CEILING - a) / (255.0 - a) } else { 0.0 };
     k.clamp(0.0, room)
 }
 
@@ -321,23 +317,11 @@ struct Side {
     foot_row: f64,
 }
 
-const LIGHT_LEFT: Side = Side {
-    top: 0.41,
-    mid: 0.17,
-    foot: 0.24,
-    fall: (10.8, 21.9),
-    rise: 8.8,
-    foot_row: 3.0,
-};
+const LIGHT_LEFT: Side =
+    Side { top: 0.41, mid: 0.17, foot: 0.24, fall: (10.8, 21.9), rise: 8.8, foot_row: 3.0 };
 
-const LIGHT_RIGHT: Side = Side {
-    top: 0.31,
-    mid: 0.12,
-    foot: 0.365,
-    fall: (5.8, 15.4),
-    rise: -1.6,
-    foot_row: 4.0,
-};
+const LIGHT_RIGHT: Side =
+    Side { top: 0.31, mid: 0.12, foot: 0.365, fall: (5.8, 15.4), rise: -1.6, foot_row: 4.0 };
 
 impl Side {
     fn at(&self, y: f64, h: i32) -> f64 {
@@ -456,31 +440,11 @@ mod tests {
     fn shades_over_the_bar(s: &Settings) -> [(&'static str, f64, u32); 5] {
         let bar = taskbar(s, 40, 1).atlas.get(LEFT + 1, 20);
         [
-            (
-                "tray",
-                TRAY_SHADE,
-                stack(tray_area(s, 40, 1).atlas.get(TRAY_RAMP + 1, 20), bar),
-            ),
-            (
-                "veil",
-                VEIL_SHADE,
-                stack(label_row(s, 40, 1).atlas.get(VEIL_END, 20), bar),
-            ),
-            (
-                "band",
-                BAND_SHADE,
-                stack(slot_band(s, 40, 1).atlas.get(0, 19), bar),
-            ),
-            (
-                "under the orb",
-                ORB_SHADE,
-                taskbar(s, 40, 1).atlas.get(20, 20),
-            ),
-            (
-                "strip edge",
-                STRIP_EDGE[2],
-                show_desktop(s, 40, 1).atlas.get(0, 20),
-            ),
+            ("tray", TRAY_SHADE, stack(tray_area(s, 40, 1).atlas.get(TRAY_RAMP + 1, 20), bar)),
+            ("veil", VEIL_SHADE, stack(label_row(s, 40, 1).atlas.get(VEIL_END, 20), bar)),
+            ("band", BAND_SHADE, stack(slot_band(s, 40, 1).atlas.get(0, 19), bar)),
+            ("under the orb", ORB_SHADE, taskbar(s, 40, 1).atlas.get(20, 20)),
+            ("strip edge", STRIP_EDGE[2], show_desktop(s, 40, 1).atlas.get(0, 20)),
         ]
     }
 
@@ -523,17 +487,11 @@ mod tests {
     #[test]
     fn the_shades_follow_the_material_darker_over_smoked_lighter_over_molten() {
         let alpha = |material| {
-            let s = Settings {
-                material,
-                ..Settings::default()
-            };
+            let s = Settings { material, ..Settings::default() };
             shades_over_the_bar(&s)[0].2 >> 24
         };
-        let (frosted, smoked, molten) = (
-            alpha(Material::Frosted),
-            alpha(Material::Smoked),
-            alpha(Material::Molten),
-        );
+        let (frosted, smoked, molten) =
+            (alpha(Material::Frosted), alpha(Material::Smoked), alpha(Material::Molten));
         assert!(
             molten < frosted && frosted < smoked,
             "the tray over the bar, alpha {molten} < {frosted} < {smoked}"
@@ -543,11 +501,7 @@ mod tests {
     #[test]
     fn a_smoked_tray_stays_lighter_than_black() {
         for intensity in [42, 75] {
-            let s = Settings {
-                material: Material::Smoked,
-                intensity,
-                ..Settings::default()
-            };
+            let s = Settings { material: Material::Smoked, intensity, ..Settings::default() };
             let tray = shades_over_the_bar(&s)[0].2 >> 24;
             assert!(
                 tray < 240,
@@ -559,10 +513,7 @@ mod tests {
     #[test]
     fn with_transparency_off_the_bar_and_strip_are_opaque() {
         for s in settings() {
-            let s = Settings {
-                transparency: false,
-                ..s
-            };
+            let s = Settings { transparency: false, ..s };
             for h in [40, 30] {
                 for d in [1, 2] {
                     for img in [taskbar(&s, h, d), show_desktop(&s, h, d)] {
@@ -577,11 +528,7 @@ mod tests {
                 }
                 let bar = taskbar(&s, h, 1).atlas.get(LEFT + 1, 20);
                 let tray = tray_area(&s, h, 1).atlas.get(TRAY_RAMP + 1, 20);
-                assert_eq!(
-                    stack(tray, bar) >> 24,
-                    0xFF,
-                    "the tray over it stays opaque"
-                );
+                assert_eq!(stack(tray, bar) >> 24, 0xFF, "the tray over it stays opaque");
             }
         }
     }
@@ -612,34 +559,14 @@ mod tests {
         let size = |p: &PartImage| (p.atlas.width as i32, p.atlas.height as i32, p.states.len());
         for (h, button) in [(40, 60), (30, 44)] {
             assert_eq!(size(&taskbar(&s, h, 1)), (LEFT + 2, h, 1), "{h} px bar");
-            assert_eq!(
-                size(&tray_area(&s, h, 1)),
-                (TRAY_RAMP + 2, h, 1),
-                "{h} px tray"
-            );
-            assert_eq!(
-                size(&label_row(&s, h, 1)),
-                (2 * VEIL_END + 1, h, 1),
-                "{h} px veil"
-            );
+            assert_eq!(size(&tray_area(&s, h, 1)), (TRAY_RAMP + 2, h, 1), "{h} px tray");
+            assert_eq!(size(&label_row(&s, h, 1)), (2 * VEIL_END + 1, h, 1), "{h} px veil");
             assert_eq!(size(&slot_band(&s, h, 1)), (1, h, 1), "{h} px band");
             assert_eq!(size(&slot_edge(&s, h, 1)), (2, 2 * h, 2), "{h} px edges");
-            assert_eq!(
-                size(&slot_light(button, 1)),
-                (button, 2 * LIGHT_ROWS, 2),
-                "{h} px light"
-            );
-            assert_eq!(
-                size(&show_desktop(&s, h, 1)),
-                (STRIP_WIDTH, 2 * h, 2),
-                "{h} px strip"
-            );
+            assert_eq!(size(&slot_light(button, 1)), (button, 2 * LIGHT_ROWS, 2), "{h} px light");
+            assert_eq!(size(&show_desktop(&s, h, 1)), (STRIP_WIDTH, 2 * h, 2), "{h} px strip");
         }
-        assert_eq!(
-            size(&pager_light(1)),
-            (23, PAGER_LIGHT_ROWS + 1, 1),
-            "pager light"
-        );
+        assert_eq!(size(&pager_light(1)), (23, PAGER_LIGHT_ROWS + 1, 1), "pager light");
         // The top lines stay fixed at another height; the glass under them stretches.
         assert_eq!(taskbar(&s, 40, 1).sizing, Insets::new(LEFT, 2, 0, 0));
     }
@@ -656,10 +583,7 @@ mod tests {
         let (a, k) = (f64::from(BAR_PLAIN >> 24), ORB_SHADE);
         let want = (a + (255.0 - a) * k).round() as u32;
         assert_eq!(alpha(20), want, "denser glass under the orb, by {k}");
-        assert!(
-            (55..101).all(|x| alpha(x) >= alpha(x + 1)),
-            "it eases out from x 54 to 100"
-        );
+        assert!((55..101).all(|x| alpha(x) >= alpha(x + 1)), "it eases out from x 54 to 100");
         assert_eq!(alpha(100), alpha(LEFT + 1), "and is plain by x 100");
     }
 
@@ -684,11 +608,7 @@ mod tests {
         let peak = light.atlas.get(30, LIGHT_ROWS - 1) >> 24;
         assert!(peak > 230, "near whole at the middle of its foot: {peak}");
         assert!(light.atlas.get(30, 0) >> 24 < 40, "faint at its top");
-        assert_eq!(
-            light.atlas.get(0, LIGHT_ROWS - 1),
-            0,
-            "clear past its reach"
-        );
+        assert_eq!(light.atlas.get(0, LIGHT_ROWS - 1), 0, "clear past its reach");
     }
 
     #[test]
@@ -706,11 +626,7 @@ mod tests {
             );
             assert!(alpha(mid) > 230, "scale {d}: near whole at the middle");
             for x in 0..w {
-                assert_eq!(
-                    alpha(x),
-                    alpha(w - 1 - x),
-                    "scale {d}: symmetric at column {x}"
-                );
+                assert_eq!(alpha(x), alpha(w - 1 - x), "scale {d}: symmetric at column {x}");
                 for y in 0..line {
                     assert_eq!(
                         light.atlas.get(x, y),
@@ -747,10 +663,7 @@ mod tests {
     ];
 
     fn bar_styles(s: &Settings) -> [(i32, Arc<Style>); 2] {
-        [
-            (40, crate::glass::style(s)),
-            (30, crate::glass::small_bar_style(s)),
-        ]
+        [(40, crate::glass::style(s)), (30, crate::glass::small_bar_style(s))]
     }
 
     #[test]
@@ -777,11 +690,7 @@ mod tests {
         }
         let theme = crate::interfaces::theme_for(crate::interface::Interface::Glass).scaled(2);
         let scaled = theme.look.style().unwrap();
-        assert_eq!(
-            scaled.part(Part::Taskbar).unwrap().scale,
-            2,
-            "a scaled theme's"
-        );
+        assert_eq!(scaled.part(Part::Taskbar).unwrap().scale, 2, "a scaled theme's");
     }
 
     #[test]
@@ -833,16 +742,11 @@ mod tests {
     fn the_opaque_bar_and_strip_keep_their_pixels_light_and_dark() {
         let mut got = Vec::new();
         for mode in crate::glass::Mode::ALL {
-            let s = Settings {
-                mode,
-                transparency: false,
-                ..Settings::default()
-            };
+            let s = Settings { mode, transparency: false, ..Settings::default() };
             for d in [1, 2] {
-                for (name, img) in [
-                    ("taskbar", taskbar(&s, 40, d)),
-                    ("strip", show_desktop(&s, 40, d)),
-                ] {
+                for (name, img) in
+                    [("taskbar", taskbar(&s, 40, d)), ("strip", show_desktop(&s, 40, d))]
+                {
                     got.push((format!("{mode:?} {name} at {d}"), fnv(&img)));
                 }
             }

@@ -49,11 +49,7 @@ impl StartLit {
     fn at(at: &RowPath, label: String) -> Option<Self> {
         let ((index, _), folders) = at.split_last()?;
         let folders = folders.iter().map(|(_, l)| l.clone()).collect();
-        Some(StartLit {
-            folders,
-            label,
-            index: *index,
-        })
+        Some(StartLit { folders, label, index: *index })
     }
 }
 
@@ -114,17 +110,11 @@ impl State {
         let MenuKind::Entries(above) = &self.menus.get(depth.checked_sub(1)?)?.kind else {
             return None;
         };
-        let Some(MenuEntry::Item {
-            target: MenuTarget::Settings(Some(_)),
-            ..
-        }) = above.get(parent)
+        let Some(MenuEntry::Item { target: MenuTarget::Settings(Some(_)), .. }) = above.get(parent)
         else {
             return None;
         };
-        Some(RowEdit::Hide {
-            folder: self.start_row_path(depth - 1, parent)?,
-            row: id.to_string(),
-        })
+        Some(RowEdit::Hide { folder: self.start_row_path(depth - 1, parent)?, row: id.to_string() })
     }
 
     pub(crate) fn save_start_edit(&mut self, edit: RowEdit) {
@@ -138,10 +128,7 @@ impl State {
 
     /// The box holds the label as the file has it, access key marker and `{user}` included.
     pub(crate) fn begin_start_rename(&mut self, depth: usize, row: usize) {
-        let Some(label) = self
-            .start_row_path(depth, row)
-            .and_then(|p| p.last().cloned())
-        else {
+        let Some(label) = self.start_row_path(depth, row).and_then(|p| p.last().cloned()) else {
             return;
         };
         self.cancel_start_rename();
@@ -200,9 +187,7 @@ impl State {
         self.start_rename_edit(|e| {
             e.place(i, shift);
         });
-        self.interaction = Interaction::FieldDrag {
-            editor: crate::caret::Editor::StartRename,
-        };
+        self.interaction = Interaction::FieldDrag { editor: crate::caret::Editor::StartRename };
     }
 
     pub(crate) fn start_rename_drag(&mut self, pos: Point<f64, Logical>) {
@@ -288,9 +273,7 @@ impl State {
             _ => return,
         };
         self.close_menu();
-        self.open_dialog(crate::dialog::Dialog::confirm_delete_start_row(
-            &shown, edit,
-        ));
+        self.open_dialog(crate::dialog::Dialog::confirm_delete_start_row(&shown, edit));
     }
 
     /// For F2 or Delete. True when the key renamed the row, or asked to delete or hide it.
@@ -323,17 +306,8 @@ impl State {
             self.menu_activate(depth, row);
         }
         let pos = self.pointer_location();
-        self.start_drag = Some(StartDrag {
-            depth,
-            row,
-            from,
-            to: None,
-        });
-        self.interaction = Interaction::StartRowDrag {
-            x0: pos.x,
-            y0: pos.y,
-            started: false,
-        };
+        self.start_drag = Some(StartDrag { depth, row, from, to: None });
+        self.interaction = Interaction::StartRowDrag { x0: pos.x, y0: pos.y, started: false };
         true
     }
 
@@ -352,11 +326,7 @@ impl State {
             if (pos.x - x0).abs() < slop && (pos.y - y0).abs() < slop {
                 return;
             }
-            self.interaction = Interaction::StartRowDrag {
-                x0,
-                y0,
-                started: true,
-            };
+            self.interaction = Interaction::StartRowDrag { x0, y0, started: true };
         }
         if let Hit::Menu { depth, row } = self.scene_hit(pos) {
             self.menu_hover(depth, row);
@@ -381,11 +351,7 @@ impl State {
         from: &RowPath,
         pos: Point<f64, Logical>,
     ) -> Option<(usize, RowEdit, Option<(usize, usize)>)> {
-        let Hit::Menu {
-            depth,
-            row: Some(row),
-        } = self.scene_hit(pos)
-        else {
+        let Hit::Menu { depth, row: Some(row) } = self.scene_hit(pos) else {
             return None;
         };
         let mut into = self.start_folder_path(depth)?;
@@ -394,11 +360,9 @@ impl State {
             return None;
         };
         let folder = match entries.get(row) {
-            Some(MenuEntry::Item {
-                label,
-                target: MenuTarget::Submenu(items),
-                ..
-            }) => Some((label, items.len())),
+            Some(MenuEntry::Item { label, target: MenuTarget::Submenu(items), .. }) => {
+                Some((label, items.len()))
+            }
             _ => None,
         };
         let y = pos.y - f64::from(m.y + m.shift.1);
@@ -465,18 +429,13 @@ impl State {
             false => *slot,
         };
         let folders = into.iter().map(|(_, l)| l.clone()).collect();
-        Some(StartLit {
-            folders,
-            label: label.clone(),
-            index,
-        })
+        Some(StartLit { folders, label: label.clone(), index })
     }
 
     /// For [`State::reopen_start_menu`], lit on the top menu's lit row.
     pub(crate) fn open_start_folders(&self) -> Option<StartReopen> {
-        let (depth, path) = (0..self.menus.len())
-            .rev()
-            .find_map(|d| Some((d, self.start_folder_path(d)?)))?;
+        let (depth, path) =
+            (0..self.menus.len()).rev().find_map(|d| Some((d, self.start_folder_path(d)?)))?;
         let bar = self.bars.iter().find(|b| b.start_pressed)?.tree;
         let lit = (depth + 1 == self.menus.len())
             .then(|| self.menus[depth].hovered)
@@ -588,11 +547,7 @@ mod tests {
     const ESC: u32 = 1;
 
     fn key(syms: Vec<u32>, edit: Option<EditKey>) -> DialogKey {
-        DialogKey {
-            syms,
-            mods: 0,
-            edit,
-        }
+        DialogKey { syms, mods: 0, edit }
     }
 
     /// On the default rows, its config file in scratch folder `name`.
@@ -652,21 +607,12 @@ mod tests {
             matches!(&rows[1], Some(StartRow::DeleteRow(RowEdit::Delete { at })) if at[0].0 == help)
         );
         let mut h = crate::menuview::tests::accessories_cascade();
-        assert_eq!(
-            h.state.start_row_path(2, 0),
-            None,
-            "a program of All Programs"
-        );
+        assert_eq!(h.state.start_row_path(2, 0), None, "a program of All Programs");
         assert!(h.state.open_row_menu(2, 0, (300, 300)));
         let MenuKind::StartPanel { rows } = &h.state.menus[3].kind else {
             panic!("the program's menu");
         };
-        assert!(
-            !rows
-                .iter()
-                .flatten()
-                .any(|r| matches!(r, StartRow::RenameRow(..)))
-        );
+        assert!(!rows.iter().flatten().any(|r| matches!(r, StartRow::RenameRow(..))));
     }
 
     #[test]
@@ -682,9 +628,7 @@ mod tests {
         let MenuKind::Programs(apps) = &h.state.menus[2].kind else {
             panic!("Control Panel lists programs and pages");
         };
-        let mouse = (0..)
-            .find(|&r| apps.get(r).is_none_or(|a| a.name == "Mouse"))
-            .unwrap();
+        let mouse = (0..).find(|&r| apps.get(r).is_none_or(|a| a.name == "Mouse")).unwrap();
         let hide = RowEdit::Hide {
             folder: vec![(settings, "&Settings".into()), (0, "&Control Panel".into())],
             row: "control-panel-mouse".into(),
@@ -699,12 +643,8 @@ mod tests {
         h.state.close_menus_above(2);
         assert!(h.state.start_row_key(2, mouse, keys::KEY_Delete));
         let asks = h.state.dialogs.views.last().map(|v| &v.dialog.answers()[0]);
-        assert_eq!(
-            asks,
-            Some(&crate::dialog::Outcome::DeleteStartRow(hide.clone()))
-        );
-        h.state
-            .apply_dialog(crate::dialog::Outcome::DeleteStartRow(hide));
+        assert_eq!(asks, Some(&crate::dialog::Outcome::DeleteStartRow(hide.clone())));
+        h.state.apply_dialog(crate::dialog::Outcome::DeleteStartRow(hide));
         let menu = saved_with(&mut h, "control-panel-mouse");
         let cp = menu[settings].items().and_then(|v| v.first()).unwrap();
         assert_eq!(cp.fixed().map(Vec::len), Some(7));
@@ -726,11 +666,7 @@ mod tests {
         assert_eq!(h.state.start_renaming(), None, "Enter closes the box");
         let menu = saved_with(&mut h, "&Manuals");
         assert_eq!(menu[help].label(), Some("&Manuals"));
-        assert_eq!(
-            menu.len(),
-            h.state.config.startmenu.len(),
-            "one row changed"
-        );
+        assert_eq!(menu.len(), h.state.config.startmenu.len(), "one row changed");
     }
 
     #[test]
@@ -741,12 +677,7 @@ mod tests {
         h.state.menu_key(keys::KEY_F2);
         let m = &h.state.menus[0];
         let origin = (m.x + m.shift.0, m.y + m.shift.1);
-        let drawn = h
-            .state
-            .ime
-            .drawn
-            .as_ref()
-            .expect("the box reports its field");
+        let drawn = h.state.ime.drawn.as_ref().expect("the box reports its field");
         assert_eq!(drawn.editor, crate::caret::Editor::StartRename);
         assert_eq!(drawn.origin, origin);
         h.state.start_rename_key(&key(vec![keys::KEY_Escape], None));
@@ -759,16 +690,12 @@ mod tests {
         let settings = row_of(&h, 0, "&Settings");
         h.state.open_submenu(0, settings);
         h.state.begin_start_rename(1, 0);
-        h.state
-            .start_rename_key(&key(Vec::new(), Some(EditKey::Insert("Mine".into()))));
+        h.state.start_rename_key(&key(Vec::new(), Some(EditKey::Insert("Mine".into()))));
         to_row(&mut h, 0, 1, 0.5);
         h.run_for(800);
         assert_eq!(h.state.start_renaming(), Some(1), "the box stays open");
         h.click(1000.0, 20.0);
-        assert!(
-            h.state.menus.is_empty(),
-            "the press off the menus closes them"
-        );
+        assert!(h.state.menus.is_empty(), "the press off the menus closes them");
         let menu = saved_with(&mut h, "Mine");
         let folder = menu.iter().find(|e| e.label() == Some("&Settings"));
         let first = folder.and_then(|f| f.items()).and_then(|i| i.first());
@@ -832,25 +759,14 @@ mod tests {
         h.state.begin_start_rename(0, help);
         let typed = Some(EditKey::Insert("Mine".into()));
         h.state.start_rename_key(&key(Vec::new(), typed));
-        let edit = RowEdit::Rename {
-            at: vec![(0, "&Programs".to_string())],
-            to: "&Apps".into(),
-        };
+        let edit = RowEdit::Rename { at: vec![(0, "&Programs".to_string())], to: "&Apps".into() };
         let text = repriseconf::startmenu::edit_text(CLASSIC, &edit).unwrap();
         crate::configwatch::reload(&mut h.state, crate::config::Config::parse(&text).unwrap());
         assert_eq!(h.state.start_renaming(), Some(0), "the box stays open");
-        assert_eq!(
-            row_of(&h, 0, "&Programs"),
-            0,
-            "on the rows it was opened on"
-        );
+        assert_eq!(row_of(&h, 0, "&Programs"), 0, "on the rows it was opened on");
         h.state.start_rename_key(&key(vec![keys::KEY_Return], None));
         h.dispatch();
-        assert_eq!(
-            row_of(&h, 0, "&Apps"),
-            0,
-            "then the menu opens on the new rows"
-        );
+        assert_eq!(row_of(&h, 0, "&Apps"), 0, "then the menu opens on the new rows");
         let menu = saved_with(&mut h, "Mine");
         assert_eq!(menu[help].label(), Some("Mine"));
     }
@@ -863,11 +779,7 @@ mod tests {
         let inner = MenuEntry::item("Inner", "folder", MenuTarget::Submenu(programs));
         let mut rows: Vec<MenuEntry> = vec![inner];
         rows.extend((1..=60).map(|i| {
-            MenuEntry::spawn(
-                &format!("Test Tool Number {i:02} With A Long Name"),
-                "folder",
-                "true",
-            )
+            MenuEntry::spawn(&format!("Test Tool Number {i:02} With A Long Name"), "folder", "true")
         }));
         let config = crate::config::Config {
             startmenu: vec![MenuEntry::item("Long", "folder", MenuTarget::Submenu(rows))],
@@ -878,10 +790,7 @@ mod tests {
         let bar = h.state.bars[0].tree;
         h.state.open_start_menu(bar);
         h.state.open_submenu(0, 0);
-        assert!(
-            h.state.menus[1].layout.scroll.is_some(),
-            "the folder scrolls"
-        );
+        assert!(h.state.menus[1].layout.scroll.is_some(), "the folder scrolls");
         h.state.open_submenu(1, 0);
         h.state.begin_start_rename(2, 0);
         assert_eq!(h.state.start_renaming(), Some(2));
@@ -904,10 +813,7 @@ mod tests {
         h.finger_down(0, x, from);
         h.finger_to(0, x, to);
         assert!(
-            matches!(
-                h.state.interaction,
-                Interaction::StartRowDrag { started: true, .. }
-            ),
+            matches!(h.state.interaction, Interaction::StartRowDrag { started: true, .. }),
             "the finger drags the row"
         );
         h.finger_cancel(0);
@@ -939,34 +845,21 @@ mod tests {
         to_row(&mut h, 0, help, 0.5);
         h.button(LEFT, true);
         to_row(&mut h, 0, documents, 0.1);
-        assert_eq!(
-            h.state.menus[0].drop_mark,
-            Some(documents),
-            "above Documents"
-        );
+        assert_eq!(h.state.menus[0].drop_mark, Some(documents), "above Documents");
         h.button(LEFT, false);
         assert_eq!(h.state.menus[0].drop_mark, None);
         let menu = saved_with(&mut h, "[[startmenu_changes]]");
-        assert_eq!(
-            labels(&menu)[..3],
-            ["&Programs", "&Help and Support", "&Documents"]
-        );
+        assert_eq!(labels(&menu)[..3], ["&Programs", "&Help and Support", "&Documents"]);
 
         let mut h = start("startedit-into");
         let (run, settings) = (row_of(&h, 0, "&Run..."), row_of(&h, 0, "&Settings"));
         to_row(&mut h, 0, run, 0.5);
         h.button(LEFT, true);
         to_row(&mut h, 0, settings, 0.5);
-        assert_eq!(
-            h.state.menus[0].drop_mark, None,
-            "the folder lights instead"
-        );
+        assert_eq!(h.state.menus[0].drop_mark, None, "the folder lights instead");
         h.button(LEFT, false);
         let menu = saved_with(&mut h, "[[startmenu_changes]]");
-        let folder = menu
-            .iter()
-            .find(|e| e.label() == Some("&Settings"))
-            .unwrap();
+        let folder = menu.iter().find(|e| e.label() == Some("&Settings")).unwrap();
         assert_eq!(labels(folder.items().unwrap()).last(), Some(&"&Run..."));
         assert!(!labels(&menu).contains(&"&Run..."), "{:?}", labels(&menu));
     }
@@ -1040,16 +933,8 @@ mod tests {
         let moved = |p: &std::path::Path| std::fs::read_to_string(p).is_ok_and(|t| t != text);
         h.until("the move is saved", |_| moved(&path));
         reload_file(&mut h);
-        assert_eq!(
-            row_of(&h, 0, "&Documents"),
-            help - 1,
-            "the namesake moved up"
-        );
-        assert_eq!(
-            h.state.menus[0].hovered,
-            Some(run - 1),
-            "the moved row, just above Run..."
-        );
+        assert_eq!(row_of(&h, 0, "&Documents"), help - 1, "the namesake moved up");
+        assert_eq!(h.state.menus[0].hovered, Some(run - 1), "the moved row, just above Run...");
     }
 
     #[test]
@@ -1101,10 +986,7 @@ mod tests {
         let settings = row_of(&h, 0, "&Settings");
         h.state.open_submenu(0, settings);
         let at = vec![(0, "&Programs".to_string())];
-        let edit = RowEdit::Rename {
-            at,
-            to: "&Apps".into(),
-        };
+        let edit = RowEdit::Rename { at, to: "&Apps".into() };
         let text = repriseconf::startmenu::edit_text(CLASSIC, &edit).unwrap();
         crate::configwatch::reload(&mut h.state, crate::config::Config::parse(&text).unwrap());
         assert_eq!(row_of(&h, 0, "&Apps"), 0);
@@ -1114,9 +996,6 @@ mod tests {
             h.state.menus.iter().all(|m| m.opening.is_none()),
             "the menus stand where they stood"
         );
-        assert!(
-            h.state.popup_fades.leaving().is_empty(),
-            "the old menus do not fade"
-        );
+        assert!(h.state.popup_fades.leaving().is_empty(), "the old menus do not fade");
     }
 }

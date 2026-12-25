@@ -50,17 +50,12 @@ pub(crate) fn edit_font(s: &Settings) -> EditFont {
             ..FontConfig::default()
         }),
     };
-    EditFont {
-        text,
-        italic: s.italic,
-    }
+    EditFont { text, italic: s.italic }
 }
 
 /// The first installed of [`reprisekit::text::MONOSPACE`].
 pub(crate) fn default_family(families: &[String]) -> Option<&str> {
-    reprisekit::text::MONOSPACE
-        .into_iter()
-        .find(|f| families.iter().any(|g| g == f))
+    reprisekit::text::MONOSPACE.into_iter().find(|f| families.iter().any(|g| g == f))
 }
 
 /// The time as the LC_TIME locale writes it (12- or 24-hour), then its short date.
@@ -103,12 +98,7 @@ impl Notepad {
 
     pub(crate) fn bar_layout(&self, ctx: &Ctx) -> menubar::Layout {
         self.bar
-            .layout(
-                &ctx.text,
-                ctx.theme.fonts.size_px,
-                self.client(ctx),
-                &ctx.theme.controls(),
-            )
+            .layout(&ctx.text, ctx.theme.fonts.size_px, self.client(ctx), &ctx.theme.controls())
             .reaching(ctx.menu_within())
     }
 
@@ -131,12 +121,7 @@ impl Notepad {
     }
 
     pub(crate) fn bar_text(&self) -> String {
-        let line = self
-            .edit
-            .lines()
-            .get(self.edit.caret().line)
-            .map(String::as_str)
-            .unwrap_or("");
+        let line = self.edit.lines().get(self.edit.caret().line).map(String::as_str).unwrap_or("");
         // Col counts characters, not bytes and not tab stops.
         tr!(
             "status-position",
@@ -148,19 +133,12 @@ impl Notepad {
     }
 
     pub(crate) fn edit_layout(&self, ctx: &Ctx) -> multiedit::Layout {
-        multiedit::layout(
-            self.mono.get(),
-            &self.metrics,
-            &self.edit,
-            self.edit_rect(ctx),
-            1,
-        )
+        multiedit::layout(self.mono.get(), &self.metrics, &self.edit, self.edit_rect(ctx), 1)
     }
 
     pub(crate) fn scroll_to_caret(&mut self, ctx: &Ctx) {
         let lay = self.edit_layout(ctx);
-        self.view
-            .follow(self.mono.get(), &self.metrics, &self.edit, &lay, 1);
+        self.view.follow(self.mono.get(), &self.metrics, &self.edit, &lay, 1);
     }
 
     /// After the text area changes size, scrolls the caret's row back into view if it was in view
@@ -235,10 +213,7 @@ impl Notepad {
 
     pub(crate) fn draw_main(&self, c: &mut Canvas, ctx: &Ctx) {
         let cs = &ctx.theme.colors;
-        let paint = Paint {
-            s: 1,
-            ..ctx.theme.paint()
-        };
+        let paint = Paint { s: 1, ..ctx.theme.paint() };
         let el = self.edit_layout(ctx);
         for r in self.client(ctx).around(&el.frame) {
             c.fill_rect(r, cs.button_face);
@@ -320,12 +295,8 @@ impl Notepad {
         if !self.status_bar {
             return None;
         }
-        let panel = |text: String, width: i32| Panel {
-            text,
-            width,
-            pad: statusbar::TEXT_PAD,
-            icon: None,
-        };
+        let panel =
+            |text: String, width: i32| Panel { text, width, pad: statusbar::TEXT_PAD, icon: None };
         let encoding = shown_encoding(ENCODINGS[self.format.encoding_row()].0);
         let encoding_w = fit_panel_w(ctx, &encoding, ENCODING_PANEL_W);
         let widest = tr!("status-position", line = "99999999", column = "9999999");
@@ -346,10 +317,7 @@ impl Notepad {
                     icon: None,
                 },
                 panel(self.bar_text(), fit_panel_w(ctx, &widest, POSITION_PANEL_W)),
-                panel(
-                    tr!("status-line-end", end = self.format.line_end.key()),
-                    LINE_END_PANEL_W,
-                ),
+                panel(tr!("status-line-end", end = self.format.line_end.key()), LINE_END_PANEL_W),
                 panel(encoding, encoding_w),
                 panel(tr!("status-zoom", percent = self.zoom), ZOOM_PANEL_W),
             ],

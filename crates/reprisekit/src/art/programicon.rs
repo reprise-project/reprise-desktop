@@ -90,13 +90,7 @@ pub fn draw(px: i32) -> Canvas {
     let metal = [(0.0, solid(COG_LIGHT)), (1.0, solid(COG_DARK))];
     shape::draw(px, px, 1, |x, y| {
         let outer = rounded(x - wx, y - wy, ww, wh, wr);
-        let inner = rounded(
-            x - wx - rim,
-            y - wy - rim,
-            ww - 2.0 * rim,
-            wh - 2.0 * rim,
-            wr - rim,
-        );
+        let inner = rounded(x - wx - rim, y - wy - rim, ww - 2.0 * rim, wh - 2.0 * rim, wr - rim);
         let above = (title_to - y).clamp(0.0, 1.0);
         let t = |from: f64, to: f64| ((y + 0.5) - from) / (to - from);
         let mut p: Px = shares(&[
@@ -114,19 +108,9 @@ pub fn draw(px: i32) -> Canvas {
         let face = polygon(x, y, &cog_in);
         let hole = ellipse(x, y, cx, cy, COG_HOLE * k, COG_HOLE * k);
         let ring = ellipse(x, y, cx, cy, COG_HOLE * k + cog_rim, COG_HOLE * k + cog_rim);
-        let lit = radial(
-            x,
-            y,
-            cx - k,
-            cy - k,
-            COG_TIP * k * 1.6,
-            COG_TIP * k * 1.6,
-            &Stops(&metal),
-        );
-        let cog_px = shares(&[
-            (solid(COG_RIM), teeth - face + ring - hole),
-            (lit, face - ring),
-        ]);
+        let lit =
+            radial(x, y, cx - k, cy - k, COG_TIP * k * 1.6, COG_TIP * k * 1.6, &Stops(&metal));
+        let cog_px = shares(&[(solid(COG_RIM), teeth - face + ring - hole), (lit, face - ring)]);
         // The hole shows the window through it.
         over(cog_px, p)
     })
@@ -147,9 +131,8 @@ mod tests {
 
     #[test]
     fn the_program_icon_pins_at_every_size() {
-        let got: Vec<_> = (SIZES.iter())
-            .map(|&n| (format!("{n}"), crate::pins::fnv(&draw(n))))
-            .collect();
+        let got: Vec<_> =
+            (SIZES.iter()).map(|&n| (format!("{n}"), crate::pins::fnv(&draw(n)))).collect();
         crate::pins::check("art/programicon", &got);
     }
 
@@ -173,15 +156,9 @@ mod tests {
             let (r, g, b) = channels(at(5, 3));
             assert!(b > r + 60 && b > g, "{n}: blue title, got {r},{g},{b}");
             let (r, g, b) = channels(at(4, 11));
-            assert!(
-                r > 200 && g > 200 && b > 200,
-                "{n}: pale body, got {r},{g},{b}"
-            );
+            assert!(r > 200 && g > 200 && b > 200, "{n}: pale body, got {r},{g},{b}");
             let (r, g, b) = channels(at(10, 10));
-            assert!(
-                b.abs_diff(r) < 30 && r < 235,
-                "{n}: grey cog, got {r},{g},{b}"
-            );
+            assert!(b.abs_diff(r) < 30 && r < 235, "{n}: grey cog, got {r},{g},{b}");
         }
     }
 
@@ -216,10 +193,7 @@ mod tests {
             let corner = (0..n / 8)
                 .flat_map(|y| (0..n / 8).map(move |x| (x, n * 3 / 32 + y)))
                 .any(|(x, y)| (1..255).contains(&alpha(&c, x, y)));
-            assert!(
-                corner,
-                "{n}: partial alpha round the window's top left corner"
-            );
+            assert!(corner, "{n}: partial alpha round the window's top left corner");
             let teeth = (n * 13 / 16..n)
                 .flat_map(|y| (n * 13 / 16..n).map(move |x| (x, y)))
                 .any(|(x, y)| (1..255).contains(&alpha(&c, x, y)));

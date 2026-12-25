@@ -28,11 +28,7 @@ fn beside_panel(row: Rect, panel: Rect, y: i32, size: (i32, i32), usable: Rect) 
 /// The width for a flyout beside the panel, or over it when less than `least` is left beside it.
 fn room_beside(row: Rect, panel: Rect, usable: Rect, least: i32) -> i32 {
     let clear = (usable.right() - row.right()).max(panel.x - usable.x);
-    if clear >= least {
-        clear
-    } else {
-        clear.max(row.x - usable.x)
-    }
+    if clear >= least { clear } else { clear.max(row.x - usable.x) }
 }
 
 pub(super) fn shutdown_options_at(
@@ -43,11 +39,7 @@ pub(super) fn shutdown_options_at(
 ) -> (i32, i32) {
     let h = size.1;
     let drops = edge != Edge::Bottom;
-    let y = if drops && arrow.y + h <= usable.bottom() {
-        arrow.y
-    } else {
-        arrow.bottom() - h
-    };
+    let y = if drops && arrow.y + h <= usable.bottom() { arrow.y } else { arrow.bottom() - h };
     place_popup((arrow.right(), y), size, usable)
 }
 
@@ -159,10 +151,7 @@ impl State {
             !self.boot_targets.is_empty(),
             self.offline.known.prepared,
         );
-        let onyx = self
-            .start_panel
-            .as_ref()
-            .is_some_and(|v| v.model.shape == Shape::Onyx);
+        let onyx = self.start_panel.as_ref().is_some_and(|v| v.model.shape == Shape::Onyx);
         let (items, rows) = match self.config.startmenu_power {
             _ if onyx => crate::startmenu::with_shut_down_last(menu),
             PowerButton::ShutDown => menu,
@@ -182,10 +171,9 @@ impl State {
         if !self.config.recent_files {
             return;
         }
-        let (Some(row), Some(panel)) = (
-            self.start_spot_rect(Spot::Place(i)),
-            self.start_panel_rect(),
-        ) else {
+        let (Some(row), Some(panel)) =
+            (self.start_spot_rect(Spot::Place(i)), self.start_panel_rect())
+        else {
             return;
         };
         let Some(output) = self.start_panel.as_ref().map(|v| v.output.clone()) else {
@@ -247,10 +235,7 @@ impl State {
 
     /// The row is lit but not under the pointer when the keyboard opened its flyout.
     fn light_flyout_from_keys(&mut self, row: Spot) {
-        let keys = self
-            .start_panel
-            .as_ref()
-            .is_some_and(|v| v.model.hot() != Some(row));
+        let keys = self.start_panel.as_ref().is_some_and(|v| v.model.hot() != Some(row));
         if keys && !self.menus.is_empty() {
             self.set_menu_hover(0, Some(0));
         }
@@ -268,12 +253,9 @@ impl State {
         }
         match m.kind {
             MenuKind::Groups { .. } => Some(Spot::AllPrograms),
-            MenuKind::Documents { dirs: false, .. } => v
-                .model
-                .places
-                .iter()
-                .position(|p| p.submenu)
-                .map(Spot::Place),
+            MenuKind::Documents { dirs: false, .. } => {
+                v.model.places.iter().position(|p| p.submenu).map(Spot::Place)
+            }
             _ => None,
         }
     }
@@ -281,13 +263,7 @@ impl State {
     /// A flyout left of the panel stays open while the pointer crosses the program rows to it.
     pub(super) fn crossing_to_flyout(&self, spot: Option<Spot>) -> bool {
         let kind = self.menus.first().map(|m| &m.kind);
-        let left = matches!(
-            kind,
-            Some(MenuKind::Documents {
-                grows_left: true,
-                ..
-            })
-        );
+        let left = matches!(kind, Some(MenuKind::Documents { grows_left: true, .. }));
         left && matches!(spot, Some(Spot::Program(_)))
     }
 
@@ -413,10 +389,7 @@ impl State {
             StartRow::RemoveEntry(a) => {
                 let app = entry(self, a);
                 self.close_start_panel();
-                match app
-                    .as_ref()
-                    .map(|e| (reprisefs::appimage::of_entry(e), &e.id))
-                {
+                match app.as_ref().map(|e| (reprisefs::appimage::of_entry(e), &e.id)) {
                     Some((Some(file), _)) => self.remove_from_start(file),
                     Some((None, id)) => {
                         if let Some(file) = self.own_entry(id) {
@@ -459,14 +432,7 @@ impl State {
                 };
                 let dir = view.dir.clone();
                 let taken = view.entries.iter().map(|e| e.name.clone()).collect();
-                let app = vec![(
-                    DragSource::App {
-                        entry: entry.into(),
-                        file,
-                    },
-                    None,
-                    None,
-                )];
+                let app = vec![(DragSource::App { entry: entry.into(), file }, None, None)];
                 self.write_launchers(dir, DropOp::Copy, app, taken);
             }
             StartRow::Properties(a) => {

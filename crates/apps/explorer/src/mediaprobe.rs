@@ -365,10 +365,7 @@ impl Explorer {
             self.sorted_by(of)
                 || (self.sv.mode == Mode::Details && self.sv.fields.iter().any(|f| of.contains(f)))
         };
-        Columns {
-            songs: shown(&SONG_FIELDS),
-            pictures: shown(&PICTURE_FIELDS),
-        }
+        Columns { songs: shown(&SONG_FIELDS), pictures: shown(&PICTURE_FIELDS) }
     }
 
     fn sorted_by(&self, of: &[Field]) -> bool {
@@ -523,9 +520,8 @@ impl Explorer {
                     if wants.iter().all(|w| w.kind == As::Picture) {
                         return read_pictures(&wants, &halt);
                     }
-                    let files: Vec<(&Path, bool)> = (wants.iter())
-                        .map(|w| (w.path.as_path(), w.kind == As::Sound))
-                        .collect();
+                    let files: Vec<(&Path, bool)> =
+                        (wants.iter()).map(|w| (w.path.as_path(), w.kind == As::Sound)).collect();
                     let got = probe(&files, &halt);
                     if let Some(cache) = cache {
                         keep(cache, &wants, &got);
@@ -678,9 +674,8 @@ fn keep(cache: Arc<MediaCache>, wants: &[Want], got: &[Probe]) {
     }
     let root = cache.root().to_path_buf();
     let kept = named_read(&root, move || {
-        let answers: Vec<(&Path, Stamp, &Media)> = (read.iter())
-            .map(|(path, at, media)| (path.as_path(), *at, media))
-            .collect();
+        let answers: Vec<(&Path, Stamp, &Media)> =
+            (read.iter()).map(|(path, at, media)| (path.as_path(), *at, media)).collect();
         cache.keep(&answers)
     });
     if let Err(e) = kept {
@@ -699,11 +694,7 @@ fn want_of(it: &Item) -> Option<Want> {
 }
 
 fn picture_of(it: &Item) -> Option<Want> {
-    it.is_image().then(|| Want {
-        path: it.path.clone(),
-        kind: As::Picture,
-        stamp: stamp(it),
-    })
+    it.is_image().then(|| Want { path: it.path.clone(), kind: As::Picture, stamp: stamp(it) })
 }
 
 /// Each picture's facts, read without decoding it, up to the first asked for once `halt` is set or
@@ -732,18 +723,14 @@ pub(crate) fn song_cells(e: &mut Entry, media: Option<&Media>) {
     e.title = tag(media.and_then(|m| m.title.as_ref()));
     e.artist = tag(media.and_then(|m| m.artist.as_ref()));
     e.album = tag(media.and_then(|m| m.album.as_ref()));
-    e.length = (media.and_then(|m| m.length))
-        .map(reprisefs::media::clock)
-        .unwrap_or_default();
+    e.length = (media.and_then(|m| m.length)).map(reprisefs::media::clock).unwrap_or_default();
 }
 
 pub(crate) fn picture_cells(e: &mut Entry, media: Option<&Media>, is_12h: bool) {
     e.taken = (media.and_then(|m| m.taken))
         .map(|t| reprisefs::listing::date_text(t, is_12h))
         .unwrap_or_default();
-    e.dimensions = (media.and_then(|m| m.dimensions))
-        .map(dimensions_text)
-        .unwrap_or_default();
+    e.dimensions = (media.and_then(|m| m.dimensions)).map(dimensions_text).unwrap_or_default();
 }
 
 pub(crate) fn dimensions_text((w, h): (u32, u32)) -> String {
@@ -767,10 +754,9 @@ pub(crate) fn song_key(field: Field, media: Option<&Media>) -> Option<SongKey> {
         Field::Track => SongKey::Track(media.and_then(|m| m.track)),
         Field::Title => SongKey::Text(text(media.and_then(|m| m.title.as_ref()))),
         Field::Artist => SongKey::Text(text(media.and_then(|m| m.artist.as_ref()))),
-        Field::Album => SongKey::Album(
-            text(media.and_then(|m| m.album.as_ref())),
-            media.and_then(|m| m.track),
-        ),
+        Field::Album => {
+            SongKey::Album(text(media.and_then(|m| m.album.as_ref())), media.and_then(|m| m.track))
+        }
         Field::Length => SongKey::Length(media.and_then(|m| m.length)),
         _ => return None,
     })
@@ -824,11 +810,7 @@ mod tests {
         keep(cache.clone(), &[want(&gone)], &[Probe::Read(song())]);
         assert!(!cache.root().exists());
         let wants = [want(&gone), want(&here)];
-        keep(
-            cache.clone(),
-            &wants,
-            &[Probe::Read(song()), Probe::Read(song())],
-        );
+        keep(cache.clone(), &wants, &[Probe::Read(song()), Probe::Read(song())]);
         let kept = cache.load(dir.path());
         let names: Vec<_> = kept.keys().collect();
         assert_eq!(names, ["here.mp3"]);
@@ -908,19 +890,13 @@ mod tests {
         let asked = Arc::new(AtomicU64::new(0));
         let count = asked.clone();
         ex.media.retry = Duration::from_millis(100);
-        ex.media.probe = each(
-            move |_: &Path, _| match count.fetch_add(1, Ordering::Relaxed) {
-                0..3 => Probe::Later,
-                _ => Probe::Read(song()),
-            },
-        );
+        ex.media.probe = each(move |_: &Path, _| match count.fetch_add(1, Ordering::Relaxed) {
+            0..3 => Probe::Later,
+            _ => Probe::Read(song()),
+        });
         select(&mut ex, &mut ctx, "a.mp3");
         ex.finish_puts(&mut ctx);
-        assert_eq!(
-            asked.load(Ordering::Relaxed),
-            2,
-            "the first ask and one retry"
-        );
+        assert_eq!(asked.load(Ordering::Relaxed), 2, "the first ask and one retry");
         assert_eq!(details_of(&ex, "a.mp3"), None);
         ex.build_taskpane(&mut ctx);
         let _ = ex.event(repriseapp::MAIN, repriseapp::Event::Resized, &mut ctx);
@@ -1034,13 +1010,8 @@ mod tests {
         ex.run(Command::Sort(at), &mut ctx);
         assert_eq!(
             sizes(&ex),
-            [
-                ("c.bmp", ""),
-                ("song.mp3", ""),
-                ("b.bmp", "20 x 10"),
-                ("a.bmp", "100 x 90")
-            ]
-            .map(|(n, d)| (n.to_string(), d.to_string()))
+            [("c.bmp", ""), ("song.mp3", ""), ("b.bmp", "20 x 10"), ("a.bmp", "100 x 90")]
+                .map(|(n, d)| (n.to_string(), d.to_string()))
         );
         assert!(probed.lock().unwrap().is_empty(), "no song is probed");
     }
@@ -1141,11 +1112,7 @@ mod tests {
         assert_eq!(cells(&ex), by_track);
         let _ = ex.refresh_asked(&mut ctx);
         crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.reading.is_none());
-        assert_eq!(
-            cells(&ex),
-            by_track,
-            "the old answers show until the new land"
-        );
+        assert_eq!(cells(&ex), by_track, "the old answers show until the new land");
         ex.finish_puts(&mut ctx);
         assert_eq!(cells(&ex), by_track);
         assert_eq!(times(&probed, "a.mp3"), 2);
@@ -1164,11 +1131,7 @@ mod tests {
         ex.refresh(&mut ctx);
         crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.reading.is_none());
         ex.finish_puts(&mut ctx);
-        assert_eq!(
-            times(&probed, "a.mp3"),
-            3,
-            "one read, then the ask and its retry"
-        );
+        assert_eq!(times(&probed, "a.mp3"), 3, "one read, then the ask and its retry");
         for _ in 0..3 {
             let _ = ex.event(repriseapp::MAIN, repriseapp::Event::Resized, &mut ctx);
             ex.build_taskpane(&mut ctx);
@@ -1191,10 +1154,7 @@ mod tests {
             let names: Vec<String> = (files.iter())
                 .map(|(p, _)| p.file_name().expect("a name").to_string_lossy().into())
                 .collect();
-            if let Some(hold) = hold
-                .as_ref()
-                .filter(|_| first.swap(false, Ordering::Relaxed))
-            {
+            if let Some(hold) = hold.as_ref().filter(|_| first.swap(false, Ordering::Relaxed)) {
                 let started = Instant::now();
                 while !stop.load(Ordering::Relaxed)
                     && !hold.load(Ordering::Relaxed)
@@ -1229,12 +1189,7 @@ mod tests {
     }
 
     fn names_of(batches: &Batches) -> Vec<Vec<String>> {
-        batches
-            .lock()
-            .unwrap()
-            .iter()
-            .map(|(n, _)| n.clone())
-            .collect()
+        batches.lock().unwrap().iter().map(|(n, _)| n.clone()).collect()
     }
 
     #[test]
@@ -1296,13 +1251,7 @@ mod tests {
         release.store(true, Ordering::Relaxed);
         ex.finish_puts(&mut ctx);
         let batches = batches.lock().unwrap();
-        assert_eq!(
-            batches[0],
-            (
-                names[..BATCH].iter().map(|n| n.to_string()).collect(),
-                false
-            )
-        );
+        assert_eq!(batches[0], (names[..BATCH].iter().map(|n| n.to_string()).collect(), false));
         assert_eq!(batches.len(), 2, "{batches:?}");
         let songs = cells(&ex).into_iter().filter(|c| c.0.ends_with(".mp3"));
         assert!(songs.map(|c| c.3).all(|l| l == "0:03"), "every song read");
@@ -1318,19 +1267,14 @@ mod tests {
         select(&mut ex, &mut ctx, "s20.mp3");
         ex.finish_puts(&mut ctx);
         let batches = batches.lock().unwrap();
-        assert_eq!(
-            batches[0],
-            (names[..BATCH].iter().map(|n| n.to_string()).collect(), true)
-        );
+        assert_eq!(batches[0], (names[..BATCH].iter().map(|n| n.to_string()).collect(), true));
         assert_eq!(batches[1], (vec!["s20.mp3".to_string()], false));
         assert_eq!(batches[2].0, names[..BATCH], "the stopped batch again");
         assert!(cells(&ex).iter().all(|c| c.3 == "0:03"), "every song read");
     }
 
     fn cells(ex: &Explorer) -> Vec<(&str, &str, &str, &str)> {
-        (ex.sv.entries.iter())
-            .map(|e| (&*e.name, &*e.artist, &*e.album, &*e.length))
-            .collect()
+        (ex.sv.entries.iter()).map(|e| (&*e.name, &*e.artist, &*e.album, &*e.length)).collect()
     }
 
     #[test]
@@ -1350,10 +1294,7 @@ mod tests {
             ]
         );
         ex.finish_puts(&mut ctx);
-        assert!(
-            probed.lock().unwrap().is_empty(),
-            "Tiles shows no song column"
-        );
+        assert!(probed.lock().unwrap().is_empty(), "Tiles shows no song column");
         ex.run(Command::Mode(Mode::Details), &mut ctx);
         ex.finish_puts(&mut ctx);
         assert_eq!(*probed.lock().unwrap(), ["a.mp3", "b.mp3", "c.mp3"]);
@@ -1369,11 +1310,7 @@ mod tests {
         let album = (ex.sv.fields.iter().position(|&f| f == Field::Album)).expect("shown");
         ex.run(Command::Sort(album), &mut ctx);
         let names: Vec<&str> = cells(&ex).iter().map(|c| c.0).collect();
-        assert_eq!(
-            names,
-            ["c.mp3", "notes.txt", "b.mp3", "a.mp3"],
-            "blank first, then by track"
-        );
+        assert_eq!(names, ["c.mp3", "notes.txt", "b.mp3", "a.mp3"], "blank first, then by track");
         ex.run(Command::ToggleColumn(Field::Album), &mut ctx);
         ex.run(Command::ToggleColumn(Field::Artist), &mut ctx);
         ex.run(Command::ToggleColumn(Field::Length), &mut ctx);
@@ -1403,18 +1340,8 @@ mod tests {
         ex.run(Command::Mode(Mode::Details), &mut ctx);
         ex.finish_puts(&mut ctx);
         for (field, order) in [
-            (
-                Field::Track,
-                [("c.mp3", ""), ("b.mp3", "9"), ("a.mp3", "10")],
-            ),
-            (
-                Field::Title,
-                [
-                    ("c.mp3", "Another"),
-                    ("b.mp3", "Song 9"),
-                    ("a.mp3", "Song 10"),
-                ],
-            ),
+            (Field::Track, [("c.mp3", ""), ("b.mp3", "9"), ("a.mp3", "10")]),
+            (Field::Title, [("c.mp3", "Another"), ("b.mp3", "Song 9"), ("a.mp3", "Song 10")]),
         ] {
             assert!(!ex.sv.fields.contains(&field), "{field:?} shows unasked");
             ex.run(Command::ToggleColumn(field), &mut ctx);
@@ -1425,9 +1352,8 @@ mod tests {
                 Field::Track => e.track.clone(),
                 _ => e.title.clone(),
             };
-            let got: Vec<(String, String)> = (ex.sv.entries.iter())
-                .map(|e| (e.name.clone(), cell(e)))
-                .collect();
+            let got: Vec<(String, String)> =
+                (ex.sv.entries.iter()).map(|e| (e.name.clone(), cell(e))).collect();
             assert_eq!(got, order.map(|(n, c)| (n.to_string(), c.to_string())));
         }
     }
@@ -1443,20 +1369,12 @@ mod tests {
         ex.set_columns(&ex.place.clone());
         assert_eq!(
             ex.sv.fields,
-            [
-                Field::Name,
-                Field::Length,
-                Field::Size,
-                Field::Kind,
-                Field::Modified
-            ]
+            [Field::Name, Field::Length, Field::Size, Field::Kind, Field::Modified]
         );
         ex.run(Command::Mode(Mode::Details), &mut ctx);
         ex.finish_puts(&mut ctx);
         let lengths = |ex: &Explorer| -> Vec<_> {
-            (ex.sv.entries.iter())
-                .map(|e| (e.name.clone(), e.length.clone()))
-                .collect()
+            (ex.sv.entries.iter()).map(|e| (e.name.clone(), e.length.clone())).collect()
         };
         let [a, b] =
             [("a.mp3", "1:01"), ("b.mp3", "3:25")].map(|(n, l)| (n.to_string(), l.to_string()));
@@ -1488,11 +1406,7 @@ mod tests {
             let col = (ex.sv.fields.iter().position(|&f| f == field)).expect("shown");
             ex.run(Command::Sort(col), &mut ctx);
             let names: Vec<&str> = cells(&ex).iter().map(|c| c.0).collect();
-            assert_eq!(
-                names,
-                ["c.mp3", "b.mp3", "a.mp3"],
-                "{field:?}: 1, 2 or 9, then 10"
-            );
+            assert_eq!(names, ["c.mp3", "b.mp3", "a.mp3"], "{field:?}: 1, 2 or 9, then 10");
         }
     }
 
@@ -1559,9 +1473,7 @@ mod tests {
         reprisekit::pins::fonts();
         let (_dir, mut ex, mut ctx, _probed) = music_folder(&["a.mp3", "b.mp3", "notes.txt"]);
         // A sound type no MIME database describes, so the Type text is Reprise's own on any host.
-        ex.globs = Arc::new(reprisefs::apps::MimeDb::parse([
-            "50:audio/x-reprise-song:*.mp3\n",
-        ]));
+        ex.globs = Arc::new(reprisefs::apps::MimeDb::parse(["50:audio/x-reprise-song:*.mp3\n"]));
         ex.refresh(&mut ctx);
         crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.reading.is_none());
         // The date row's clock follows the local time zone; a song with no date shows none.
@@ -1588,10 +1500,7 @@ mod tests {
             &ctx.theme.controls(),
         );
         let details = tl.bodies.last().expect("a Details section");
-        assert!(
-            details.bottom() <= tl.frame.bottom(),
-            "the song's details rows show whole"
-        );
+        assert!(details.bottom() <= tl.frame.bottom(), "the song's details rows show whole");
         for s in [1, 2] {
             let mut c = reprisekit::raster::Canvas::with_scale(792, 573, s);
             ctx.at_scale(s, |ctx| crate::window::draw(&ex, &mut c, ctx));
@@ -1735,10 +1644,7 @@ mod tests {
         let names = numbered(BATCH + 8);
         let names: Vec<&str> = names.iter().map(String::as_str).collect();
         let (_dir, mut ex, mut ctx, _probed) = music_folder(&names);
-        let (asked, release) = (
-            Arc::new(AtomicU64::new(0)),
-            Arc::new(AtomicBool::new(false)),
-        );
+        let (asked, release) = (Arc::new(AtomicU64::new(0)), Arc::new(AtomicBool::new(false)));
         let (count, go) = (asked.clone(), release.clone());
         ex.media.probe = Arc::new(move |files: &[(&Path, bool)], _: &AtomicBool| {
             let nth = count.fetch_add(1, Ordering::Relaxed);

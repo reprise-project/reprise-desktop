@@ -30,12 +30,7 @@ pub const STATES: &[(&str, Label)] = &[
 ];
 
 fn list_rect(a: Area) -> Rect {
-    Rect::new(
-        X,
-        LIST_Y,
-        a.w - BUTTON_W - 8,
-        ROWS as i32 * listbox::ROW_H + 4 + a.dh,
-    )
+    Rect::new(X, LIST_Y, a.w - BUTTON_W - 8, ROWS as i32 * listbox::ROW_H + 4 + a.dh)
 }
 
 pub fn page(a: Area) -> Form {
@@ -46,15 +41,8 @@ pub fn page(a: Area) -> Form {
             Rect::new(X, 44, a.w, 2 * LINE_H),
             Control::Lines(vec![tr!("rulespage-a-window-takes-every-rule-matching")]),
         ),
-        Item::new(
-            LIST,
-            list,
-            Control::ListBox {
-                list: ListBox::default(),
-                icons: Vec::new(),
-            },
-        )
-        .named(tr!("rulespage-window-rules")),
+        Item::new(LIST, list, Control::ListBox { list: ListBox::default(), icons: Vec::new() })
+            .named(tr!("rulespage-window-rules")),
         Item::label_at(
             "window_rules_menu_note",
             X,
@@ -71,12 +59,8 @@ pub fn page(a: Area) -> Form {
         (DOWN, &tr!("rulespage-move-down")),
     ];
     for (i, (id, text)) in buttons.into_iter().enumerate() {
-        let r = Rect::new(
-            a.right() - BUTTON_W,
-            LIST_Y + i as i32 * BUTTON_STEP,
-            BUTTON_W,
-            BUTTON_H,
-        );
+        let r =
+            Rect::new(a.right() - BUTTON_W, LIST_Y + i as i32 * BUTTON_STEP, BUTTON_W, BUTTON_H);
         items.push(Item::button(id, r, text, true, false));
     }
     Form::new(items)
@@ -107,11 +91,7 @@ pub fn screen(output: &str) -> String {
         .collect::<Vec<_>>()
         .join(" ");
     match parts.next() {
-        Some(connector) => tr!(
-            "rulespage-name-on",
-            name = name.as_str(),
-            connector = connector
-        ),
+        Some(connector) => tr!("rulespage-name-on", name = name.as_str(), connector = connector),
         None => name,
     }
 }
@@ -120,43 +100,21 @@ pub fn screen(output: &str) -> String {
 pub fn sets(r: &Rule) -> String {
     let on = |v: Option<bool>, yes: &str, no: &str| v.map(|v| if v { yes } else { no }.to_string());
     let parts: Vec<String> = [
-        r.size
-            .map(|[w, h]| tr!("rulespage-size", w = w.to_string(), h = h.to_string())),
-        r.position
-            .map(|[x, y]| tr!("rulespage-at", x = x.to_string(), y = y.to_string())),
-        r.output
-            .as_ref()
-            .map(|o| tr!("rulespage-on", screen = screen(o))),
+        r.size.map(|[w, h]| tr!("rulespage-size", w = w.to_string(), h = h.to_string())),
+        r.position.map(|[x, y]| tr!("rulespage-at", x = x.to_string(), y = y.to_string())),
+        r.output.as_ref().map(|o| tr!("rulespage-on", screen = screen(o))),
         (r.state.as_deref()).map(|s| {
-            STATES
-                .iter()
-                .find(|(v, _)| *v == s)
-                .map_or_else(|| s.to_string(), |(_, l)| l())
+            STATES.iter().find(|(v, _)| *v == s).map_or_else(|| s.to_string(), |(_, l)| l())
         }),
-        r.desktop
-            .map(|d| tr!("rulespage-desktop", d = d.to_string())),
-        on(
-            r.always_on_top,
-            &tr!("rulespage-on-top"),
-            &tr!("rulespage-not-on-top"),
-        ),
-        on(
-            r.sticky,
-            &tr!("rulespage-every-desktop"),
-            &tr!("rulespage-one-desktop"),
-        ),
-        r.tab_group
-            .as_ref()
-            .map(|g| tr!("rulespage-tab-group", g = g.as_str())),
+        r.desktop.map(|d| tr!("rulespage-desktop", d = d.to_string())),
+        on(r.always_on_top, &tr!("rulespage-on-top"), &tr!("rulespage-not-on-top")),
+        on(r.sticky, &tr!("rulespage-every-desktop"), &tr!("rulespage-one-desktop")),
+        r.tab_group.as_ref().map(|g| tr!("rulespage-tab-group", g = g.as_str())),
     ]
     .into_iter()
     .flatten()
     .collect();
-    if parts.is_empty() {
-        tr!("rulespage-sets-nothing")
-    } else {
-        parts.join(", ")
-    }
+    if parts.is_empty() { tr!("rulespage-sets-nothing") } else { parts.join(", ") }
 }
 
 pub fn picked(form: &Form) -> Option<usize> {
@@ -226,17 +184,11 @@ mod tests {
     use super::*;
 
     fn rule(app_id: &str) -> Rule {
-        Rule {
-            app_id: app_id.into(),
-            ..Rule::default()
-        }
+        Rule { app_id: app_id.into(), ..Rule::default() }
     }
 
     fn lit(f: &Form, id: &str) -> bool {
-        matches!(
-            f.item(id).map(|i| &i.control),
-            Some(Control::Button { enabled: true, .. })
-        )
+        matches!(f.item(id).map(|i| &i.control), Some(Control::Button { enabled: true, .. }))
     }
 
     fn rows(f: &Form) -> Vec<String> {
@@ -277,10 +229,7 @@ mod tests {
     #[test]
     fn a_monitor_id_reads_as_the_monitor() {
         assert_eq!(screen("DP-1"), "DP-1");
-        assert_eq!(
-            screen("Dell Inc.|DELL U2723QE|ABC123"),
-            "Dell Inc. DELL U2723QE (ABC123)"
-        );
+        assert_eq!(screen("Dell Inc.|DELL U2723QE|ABC123"), "Dell Inc. DELL U2723QE (ABC123)");
         assert_eq!(screen("|U2720Q|"), "U2720Q");
         assert_eq!(screen("||ABC123"), "(ABC123)");
         assert_eq!(screen("Dell|U2720Q||DP-2"), "Dell U2720Q on DP-2");
@@ -305,10 +254,7 @@ mod tests {
         assert!(!shift(&mut f, &mut rules, 1), "the last row stays last");
         assert!(lit(&f, UP) && !lit(&f, DOWN));
         assert!(remove(&mut f, &mut rules));
-        assert_eq!(
-            (rows(&f), picked(&f)),
-            (vec!["b".into(), "c".into()], Some(1))
-        );
+        assert_eq!((rows(&f), picked(&f)), (vec!["b".into(), "c".into()], Some(1)));
         assert!(remove(&mut f, &mut rules) && remove(&mut f, &mut rules));
         assert!(rows(&f).is_empty() && picked(&f).is_none());
         assert!(!remove(&mut f, &mut rules));

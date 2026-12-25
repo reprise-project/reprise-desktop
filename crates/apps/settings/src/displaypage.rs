@@ -35,20 +35,14 @@ const PROFILE_ROWS: usize = 12;
 const ORIENTATIONS: [(Label, Transform); 4] = [
     (|| tr!("displaypage-landscape"), Transform::Normal),
     (|| tr!("displaypage-portrait"), Transform::Rotate90),
-    (
-        || tr!("displaypage-landscape-flipped"),
-        Transform::Rotate180,
-    ),
+    (|| tr!("displaypage-landscape-flipped"), Transform::Rotate180),
     (|| tr!("displaypage-portrait-flipped"), Transform::Rotate270),
 ];
 
 pub const VRR_ROWS: [(Label, VrrPolicy); 3] = [
     (|| tr!("displaypage-off"), VrrPolicy::Off),
     (|| tr!("displaypage-on"), VrrPolicy::On),
-    (
-        || tr!("displaypage-full-screen-windows-only"),
-        VrrPolicy::Fullscreen,
-    ),
+    (|| tr!("displaypage-full-screen-windows-only"), VrrPolicy::Fullscreen),
 ];
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -126,10 +120,7 @@ pub fn logical_size(mode: Option<HeadMode>, transform: Transform, scale: f64) ->
         _ => (m.width, m.height),
     };
     let s = if scale > 0.0 { scale } else { 1.0 };
-    (
-        (f64::from(w) / s).round() as i32,
-        (f64::from(h) / s).round() as i32,
-    )
+    ((f64::from(w) / s).round() as i32, (f64::from(h) / s).round() as i32)
 }
 
 impl Display {
@@ -222,15 +213,12 @@ impl Display {
     }
 
     fn profile_saved(&self, name: &str) -> Option<&PathBuf> {
-        (self.profiles_saved.iter())
-            .find(|(n, _)| n == name)
-            .map(|(_, p)| p)
+        (self.profiles_saved.iter()).find(|(n, _)| n == name).map(|(_, p)| p)
     }
 
     /// Saved but not in the list: the combo's row past it.
     fn profile_unlisted(&self, name: &str) -> Option<&PathBuf> {
-        self.profile_saved(name)
-            .filter(|p| !self.profiles.iter().any(|l| l.path == **p))
+        self.profile_saved(name).filter(|p| !self.profiles.iter().any(|l| l.path == **p))
     }
 
     /// As picked, else as the file has it.
@@ -353,10 +341,7 @@ impl Display {
     }
 
     fn moved(&self) -> bool {
-        self.heads
-            .iter()
-            .zip(&self.places)
-            .any(|(h, p)| h.position != *p)
+        self.heads.iter().zip(&self.places).any(|(h, p)| h.position != *p)
     }
 
     /// The outputs in the layout, as they run.
@@ -377,9 +362,7 @@ impl Display {
     /// As the "Multiple displays" rows and the display switcher count, off displays too, so it
     /// stays while another display is off.
     pub fn number(&self, name: &str) -> u32 {
-        (self.connected.iter())
-            .position(|h| h.name == name)
-            .map_or(0, |i| i as u32 + 1)
+        (self.connected.iter()).position(|h| h.name == name).map_or(0, |i| i as u32 + 1)
     }
 
     pub fn label(&self, name: &str) -> String {
@@ -410,10 +393,7 @@ impl Display {
     }
 
     pub fn dirty(&self) -> bool {
-        self.heads
-            .iter()
-            .zip(&self.picks)
-            .any(|(h, p)| *p != self.running(h))
+        self.heads.iter().zip(&self.picks).any(|(h, p)| *p != self.running(h))
             || self.moved()
             || self.primary != self.primary_saved
             || self.projection.is_some()
@@ -487,10 +467,7 @@ impl Display {
                     Some((_, c)) => c.position = Some(*at),
                     None => set.push((
                         o.name.clone(),
-                        HeadConfig {
-                            position: Some(*at),
-                            ..HeadConfig::default()
-                        },
+                        HeadConfig { position: Some(*at), ..HeadConfig::default() },
                     )),
                 }
             }
@@ -505,22 +482,13 @@ impl Display {
                 Some((n.clone(), o.state()))
             })
             .collect();
-        let primary = self
-            .primary
-            .clone()
-            .filter(|_| self.primary != self.primary_saved);
+        let primary = self.primary.clone().filter(|_| self.primary != self.primary_saved);
         let profiles = (self.profile_picks.iter())
             .filter(|(n, _)| self.head_named(n).is_some())
             .cloned()
             .collect::<Vec<_>>();
         let any = !vrr.is_empty() || !set.is_empty() || primary.is_some() || !profiles.is_empty();
-        any.then_some(Changes {
-            vrr,
-            set,
-            back,
-            primary,
-            profiles,
-        })
+        any.then_some(Changes { vrr, set, back, primary, profiles })
     }
 
     fn screens(&self) -> Vec<Screen> {
@@ -568,10 +536,7 @@ impl Display {
             rows.push(now);
         }
         let picked = self.projection.unwrap_or(now);
-        Some((
-            rows.clone(),
-            rows.iter().position(|p| *p == picked).unwrap_or(0),
-        ))
+        Some((rows.clone(), rows.iter().position(|p| *p == picked).unwrap_or(0)))
     }
 
     pub fn projection_rows(&self) -> Option<(Vec<String>, usize)> {
@@ -581,10 +546,7 @@ impl Display {
 
     /// Picking what the displays show drops the pick.
     pub fn pick_projection(&mut self, row: usize) {
-        let Some(p) = self
-            .projection_choices()
-            .and_then(|(rows, _)| rows.get(row).copied())
-        else {
+        let Some(p) = self.projection_choices().and_then(|(rows, _)| rows.get(row).copied()) else {
             return;
         };
         self.projection = (self.showing() != Some(p)).then_some(p);
@@ -638,10 +600,7 @@ impl Display {
         let Some(m) = self.pick().and_then(|p| p.mode) else {
             return 0;
         };
-        self.resolutions()
-            .iter()
-            .position(|s| *s == (m.width, m.height))
-            .unwrap_or(0)
+        self.resolutions().iter().position(|s| *s == (m.width, m.height)).unwrap_or(0)
     }
 
     /// The mode of tick `r`'s size whose refresh is nearest the picked one's.
@@ -653,10 +612,7 @@ impl Display {
             return;
         };
         let before = self.tiles();
-        let want = self
-            .pick()
-            .and_then(|p| p.mode)
-            .map_or(0, |m| m.refresh_mhz);
+        let want = self.pick().and_then(|p| p.mode).map_or(0, |m| m.refresh_mhz);
         let best = self
             .modes()
             .into_iter()
@@ -724,9 +680,7 @@ impl Display {
 
     /// An output without VRR keeps it off.
     pub fn set_vrr(&mut self, vrr: VrrPolicy) {
-        let can = self
-            .head()
-            .is_some_and(|h| h.adaptive_sync != AdaptiveSync::Unsupported);
+        let can = self.head().is_some_and(|h| h.adaptive_sync != AdaptiveSync::Unsupported);
         if let Some(p) = self.pick_mut() {
             p.vrr = if can { vrr } else { VrrPolicy::Off };
         }
@@ -747,13 +701,7 @@ impl Display {
 
 /// By area, then width, then refresh, each once.
 pub fn sort_modes(modes: &mut Vec<HeadMode>) {
-    modes.sort_by_key(|m| {
-        (
-            i64::from(m.width) * i64::from(m.height),
-            m.width,
-            m.refresh_mhz,
-        )
-    });
+    modes.sort_by_key(|m| (i64::from(m.width) * i64::from(m.height), m.width, m.refresh_mhz));
     modes.dedup_by(|a, b| a.same(b));
 }
 
@@ -796,11 +744,7 @@ fn scale_warning(pick: Pick) -> Option<String> {
 
 /// "1. DELL U2412M". Plain text: a Label escapes it ([`escape_mnemonic`]).
 pub fn head_label(number: usize, name: &str) -> String {
-    tr!(
-        "displaypage-head-name",
-        number = number.to_string(),
-        name = name
-    )
+    tr!("displaypage-head-name", number = number.to_string(), name = name)
 }
 
 /// As every list of screens shows them, the window menu's too.
@@ -892,21 +836,12 @@ pub fn page(d: &Display, a: Area) -> Form {
     let combo_w = a.combo(rw - a.dw());
     let mut items = Vec::new();
     let well = Arrange::new(d.tiles(), d.monitor());
-    items.push(Item::new(
-        ARRANGE,
-        self::well(a),
-        Control::Arrange(Box::new(well)),
-    ));
+    items.push(Item::new(ARRANGE, self::well(a), Control::Arrange(Box::new(well))));
     let primary = d.primary_index() == Some(d.monitor());
     items.push(
-        Item::check(
-            PRIMARY,
-            X,
-            153 + a.dh,
-            &tr!("displaypage-use-as-the-primary-display"),
-        )
-        .checked(primary)
-        .enabled(!primary),
+        Item::check(PRIMARY, X, 153 + a.dh, &tr!("displaypage-use-as-the-primary-display"))
+            .checked(primary)
+            .enabled(!primary),
     );
     items.push(Item::button(
         IDENTIFY,
@@ -915,32 +850,14 @@ pub fn page(d: &Display, a: Area) -> Form {
         true,
         false,
     ));
-    items.push(Item::label_at(
-        HEAD,
-        X,
-        180 + a.dh,
-        a.w,
-        &escape_mnemonic(&d.label(&head.name)),
-    ));
+    items.push(Item::label_at(HEAD, X, 180 + a.dh, a.w, &escape_mnemonic(&d.label(&head.name))));
     items.push(Item::group(
         "res_group",
         Rect::new(X, 100 + dy, lw, 64),
         &tr!("displaypage-screen-resolution"),
     ));
-    items.push(Item::label_at(
-        "less",
-        30,
-        111 + dy,
-        30,
-        &tr!("displaypage-less"),
-    ));
-    items.push(Item::label_at(
-        "more",
-        156 + half,
-        111 + dy,
-        30,
-        &tr!("displaypage-more"),
-    ));
+    items.push(Item::label_at("less", 30, 111 + dy, 30, &tr!("displaypage-less")));
+    items.push(Item::label_at("more", 156 + half, 111 + dy, 30, &tr!("displaypage-more")));
     let sizes = d.resolutions().len().max(1);
     let mut bar = TrackBar::new(d.resolution_index(), sizes);
     bar.enabled = !d.mode_locked();
@@ -981,23 +898,9 @@ pub fn page(d: &Display, a: Area) -> Form {
         &tr!("displaypage-orientation"),
     ));
     items.push(combo(ORIENTATION, (X, 189 + dy, lw), &turns, turn, true));
-    let scales: Vec<String> = (0..SCALE_ROWS)
-        .map(|i| scale_label(pick, row_scale(i)))
-        .collect();
-    items.push(Item::label_at(
-        "scale_label",
-        rx,
-        174 + dy,
-        rw,
-        &tr!("displaypage-scale"),
-    ));
-    items.push(combo(
-        SCALE,
-        (rx, 189 + dy, combo_w),
-        &scales,
-        scale_row(pick.scale),
-        true,
-    ));
+    let scales: Vec<String> = (0..SCALE_ROWS).map(|i| scale_label(pick, row_scale(i))).collect();
+    items.push(Item::label_at("scale_label", rx, 174 + dy, rw, &tr!("displaypage-scale")));
+    items.push(combo(SCALE, (rx, 189 + dy, combo_w), &scales, scale_row(pick.scale), true));
     items.push(Item::label_at(
         "vrr_label",
         X,
@@ -1008,13 +911,7 @@ pub fn page(d: &Display, a: Area) -> Form {
     let vrr_rows: Vec<String> = VRR_ROWS.iter().map(|(s, _)| s()).collect();
     let vrr_row = (VRR_ROWS.iter().position(|(_, p)| *p == pick.vrr)).unwrap_or(0);
     let vrr_on = head.adaptive_sync != AdaptiveSync::Unsupported;
-    items.push(combo(
-        VRR,
-        (rx, 222 + dy, combo_w),
-        &vrr_rows,
-        vrr_row,
-        vrr_on,
-    ));
+    items.push(combo(VRR, (rx, 222 + dy, combo_w), &vrr_rows, vrr_row, vrr_on));
     items.push(Item::button(
         FORGET,
         Rect::new(a.right() - 135, 252 + dy, 135, 23),
@@ -1025,13 +922,8 @@ pub fn page(d: &Display, a: Area) -> Form {
     let built_in = repriseconf::displays::is_built_in(&head.name);
     if built_in {
         items.push(
-            Item::check(
-                AUTO_ROTATE,
-                X,
-                257 + dy,
-                &tr!("displaypage-rotate-automatically"),
-            )
-            .enabled(d.sensor == Some(true)),
+            Item::check(AUTO_ROTATE, X, 257 + dy, &tr!("displaypage-rotate-automatically"))
+                .enabled(d.sensor == Some(true)),
         );
     }
     let mut row_y = 286 + dy;
@@ -1063,20 +955,10 @@ pub fn page(d: &Display, a: Area) -> Form {
         Control::Combo(profiles),
     ));
     let note_y = row_y + 30;
-    items.push(Item::link_at(
-        TEXT_SIZE_NOTE,
-        X,
-        note_y,
-        a.w,
-        &crate::pages::text_size_note(),
-    ));
+    items.push(Item::link_at(TEXT_SIZE_NOTE, X, note_y, a.w, &crate::pages::text_size_note()));
     let note = scale_warning(pick).map(|w| (SCALE_NOTE, w)).or_else(|| {
-        (built_in && d.sensor == Some(false)).then(|| {
-            (
-                SENSOR_NOTE,
-                tr!("displaypage-rotating-needs-iio-sensor-proxy-and"),
-            )
-        })
+        (built_in && d.sensor == Some(false))
+            .then(|| (SENSOR_NOTE, tr!("displaypage-rotating-needs-iio-sensor-proxy-and")))
     });
     if let Some((id, text)) = note {
         let r = Rect::new(X, note_y + 15, a.w, NOTE_LINES * LINE_H);
@@ -1095,22 +977,13 @@ pub fn read(d: &mut Display, form: &Form, id: &str) -> bool {
             }
             _ => None,
         },
-        PRIMARY => form
-            .checked(PRIMARY)
-            .filter(|on| *on)
-            .map(|_| d.make_primary()),
+        PRIMARY => form.checked(PRIMARY).filter(|on| *on).map(|_| d.make_primary()),
         MODE => form.track_pos(MODE).map(|r| d.pick_resolution(r)),
         REFRESH => form.combo_selected(REFRESH).map(|r| d.pick_refresh(r)),
-        ORIENTATION => form
-            .combo_selected(ORIENTATION)
-            .map(|r| d.pick_orientation(r)),
+        ORIENTATION => form.combo_selected(ORIENTATION).map(|r| d.pick_orientation(r)),
         SCALE => form.combo_selected(SCALE).map(|r| d.pick_scale(r)),
-        VRR => (form.combo_selected(VRR))
-            .and_then(|r| VRR_ROWS.get(r))
-            .map(|(_, p)| d.set_vrr(*p)),
-        PROJECTION => form
-            .combo_selected(PROJECTION)
-            .map(|r| d.pick_projection(r)),
+        VRR => (form.combo_selected(VRR)).and_then(|r| VRR_ROWS.get(r)).map(|(_, p)| d.set_vrr(*p)),
+        PROJECTION => form.combo_selected(PROJECTION).map(|r| d.pick_projection(r)),
         PROFILE => form.combo_selected(PROFILE).map(|r| d.pick_profile(r)),
         _ => return false,
     };
@@ -1136,12 +1009,8 @@ pub fn refresh(sheet: &mut PropSheet, d: &Display, s: &crate::model::Settings) {
 
 #[cfg(test)]
 pub(crate) fn test_head(name: &str) -> Head {
-    let m = |width, height, refresh_mhz, preferred| HeadMode {
-        width,
-        height,
-        refresh_mhz,
-        preferred,
-    };
+    let m =
+        |width, height, refresh_mhz, preferred| HeadMode { width, height, refresh_mhz, preferred };
     Head {
         name: name.into(),
         description: String::new(),
@@ -1170,12 +1039,7 @@ mod tests {
     use reprisekit::controls::pagelist;
 
     fn mode(width: i32, height: i32, refresh_mhz: i32) -> HeadMode {
-        HeadMode {
-            width,
-            height,
-            refresh_mhz,
-            preferred: false,
-        }
+        HeadMode { width, height, refresh_mhz, preferred: false }
     }
 
     #[test]
@@ -1204,10 +1068,7 @@ mod tests {
         let mut h = test_head("DP-1");
         h.current = Some(1);
         let mut d = Display::with_heads(vec![h]);
-        assert_eq!(
-            d.resolutions(),
-            vec![(1024, 768), (1280, 720), (1920, 1080)]
-        );
+        assert_eq!(d.resolutions(), vec![(1024, 768), (1280, 720), (1920, 1080)]);
         assert_eq!(d.resolution_index(), 2);
         let (rows, sel) = d.refresh_rows();
         assert_eq!((rows.len(), sel), (2, 1), "60 and 75 Hertz, 75 picked");
@@ -1235,10 +1096,7 @@ mod tests {
         let mut d = Display::with_heads(vec![h]);
         let (rows, sel) = d.orientation_rows();
         assert_eq!(rows.len(), 5);
-        assert_eq!(
-            (rows[4].0.as_str(), rows[4].1, sel),
-            ("flipped-90", Transform::Flipped90, 4)
-        );
+        assert_eq!((rows[4].0.as_str(), rows[4].1, sel), ("flipped-90", Transform::Flipped90, 4));
         d.pick_orientation(1);
         let (rows, sel) = d.orientation_rows();
         assert_eq!((rows.len(), rows[1].0.as_str(), sel), (4, "Portrait", 1));
@@ -1247,10 +1105,7 @@ mod tests {
     #[test]
     fn the_scale_rows_are_quarter_steps_from_100_to_400_percent() {
         assert_eq!(SCALE_ROWS, 13);
-        assert_eq!(
-            (scale_row(1.0), scale_row(1.25), scale_row(4.0)),
-            (0, 1, 12)
-        );
+        assert_eq!((scale_row(1.0), scale_row(1.25), scale_row(4.0)), (0, 1, 12));
         assert_eq!((scale_row(9.0), scale_row(0.5)), (12, 0), "clamped");
         assert_eq!((row_scale(2), row_scale(99)), (1.5, 4.0));
     }
@@ -1266,25 +1121,14 @@ mod tests {
         d.set_vrr_saved(saved_top(VrrPolicy::Fullscreen));
         assert_eq!(vrr(&d, &runs), VrrPolicy::Fullscreen);
         runs.adaptive_sync = AdaptiveSync::On;
-        assert_eq!(
-            vrr(&d, &runs),
-            VrrPolicy::Fullscreen,
-            "while a window is fullscreen"
-        );
+        assert_eq!(vrr(&d, &runs), VrrPolicy::Fullscreen, "while a window is fullscreen");
         assert_eq!(vrr(&d, &none), VrrPolicy::Off, "an output without VRR");
         d.vrr_written("DP-1", VrrPolicy::On);
-        assert_eq!(
-            vrr(&d, &runs),
-            VrrPolicy::On,
-            "its entry over the top-level key"
-        );
+        assert_eq!(vrr(&d, &runs), VrrPolicy::On, "its entry over the top-level key");
     }
 
     fn saved_top(top: VrrPolicy) -> SavedVrr {
-        SavedVrr {
-            top,
-            outputs: Vec::new(),
-        }
+        SavedVrr { top, outputs: Vec::new() }
     }
 
     #[test]
@@ -1302,10 +1146,7 @@ mod tests {
                 vrr: vec![("DP-1".into(), VrrPolicy::On)],
                 set: vec![(
                     "DP-1".into(),
-                    HeadConfig {
-                        mode: Some(mode(1280, 720, 60_000)),
-                        ..HeadConfig::default()
-                    }
+                    HeadConfig { mode: Some(mode(1280, 720, 60_000)), ..HeadConfig::default() }
                 )],
                 back: vec![("DP-1".into(), h.state())],
                 primary: None,
@@ -1334,19 +1175,11 @@ mod tests {
         d.set_heads(vec![test_head("DP-1"), moved]);
         assert!(!d.dirty(), "the head changed under it: the pick follows");
         d.set_heads(vec![test_head("DP-1")]);
-        assert_eq!(
-            d.head().unwrap().name,
-            "DP-1",
-            "a gone monitor falls back to the first"
-        );
+        assert_eq!(d.head().unwrap().name, "DP-1", "a gone monitor falls back to the first");
         let mut off = test_head("DP-2");
         off.enabled = false;
         d.set_heads(vec![off, test_head("DP-1")]);
-        assert_eq!(
-            d.names(),
-            vec!["DP-1".to_string()],
-            "a disabled head is not listed"
-        );
+        assert_eq!(d.names(), vec!["DP-1".to_string()], "a disabled head is not listed");
     }
 
     #[test]
@@ -1397,37 +1230,20 @@ mod tests {
     }
 
     fn listed(path: &str, name: &str) -> reprisefs::icc::Listed {
-        reprisefs::icc::Listed {
-            path: PathBuf::from(path),
-            name: name.into(),
-        }
+        reprisefs::icc::Listed { path: PathBuf::from(path), name: name.into() }
     }
 
     #[test]
     fn each_output_picks_its_own_profile_and_apply_asks_for_the_moved_ones() {
         let mut d = pair();
-        d.set_profiles(
-            vec![listed("/p/a.icc", "Alpha"), listed("/p/b.icc", "Bravo")],
-            Vec::new(),
-        );
+        d.set_profiles(vec![listed("/p/a.icc", "Alpha"), listed("/p/b.icc", "Bravo")], Vec::new());
         d.set_profiles_saved(vec![("HDMI-A-1".into(), PathBuf::from("/elsewhere/c.icc"))]);
-        assert_eq!(
-            d.profile_rows(),
-            (vec!["None".into(), "Alpha".into(), "Bravo".into()], 0)
-        );
+        assert_eq!(d.profile_rows(), (vec!["None".into(), "Alpha".into(), "Bravo".into()], 0));
         assert_eq!(d.changes(), None);
         d.pick_monitor(1);
         assert_eq!(
             d.profile_rows(),
-            (
-                vec![
-                    "None".into(),
-                    "Alpha".into(),
-                    "Bravo".into(),
-                    "c.icc".into()
-                ],
-                3
-            ),
+            (vec!["None".into(), "Alpha".into(), "Bravo".into(), "c.icc".into()], 3),
             "a saved profile the list lacks shows as its file name"
         );
         d.pick_profile(3);
@@ -1444,10 +1260,7 @@ mod tests {
         let ch = d.changes().unwrap();
         assert_eq!(
             ch.profiles,
-            [
-                ("HDMI-A-1".to_string(), None),
-                ("DP-1".to_string(), Some(PathBuf::from("/p/b.icc")))
-            ]
+            [("HDMI-A-1".to_string(), None), ("DP-1".to_string(), Some(PathBuf::from("/p/b.icc")))]
         );
         assert!(ch.set.is_empty() && ch.vrr.is_empty());
         d.profiles_written();
@@ -1467,10 +1280,7 @@ mod tests {
         d.set_profiles(vec![listed("/p/a.icc", "Alpha")], vec![gone]);
         assert_eq!(
             d.profile_rows(),
-            (
-                vec!["None".into(), "Alpha".into(), "old.icc (missing)".into()],
-                2
-            )
+            (vec!["None".into(), "Alpha".into(), "old.icc (missing)".into()], 2)
         );
         d.pick_profile(0);
         assert!(d.dirty());
@@ -1508,10 +1318,7 @@ mod tests {
         let mut d = pair();
         let tiles = d.tiles();
         assert_eq!(
-            tiles
-                .iter()
-                .map(|t| (t.number, t.pos, t.size))
-                .collect::<Vec<_>>(),
+            tiles.iter().map(|t| (t.number, t.pos, t.size)).collect::<Vec<_>>(),
             vec![(1, (0, 0), (1920, 1080)), (2, (1920, 0), (1920, 1080))]
         );
         let mut a = Arrange::new(tiles, 0);
@@ -1521,18 +1328,8 @@ mod tests {
         assert_eq!(d.monitor(), 1, "the dropped tile is shown");
         assert!(d.dirty());
         let ch = d.changes().expect("the places moved");
-        let at: Vec<_> = ch
-            .set
-            .iter()
-            .map(|(n, c)| (n.as_str(), c.position, c.mode))
-            .collect();
-        assert_eq!(
-            at,
-            vec![
-                ("DP-1", Some((0, 0)), None),
-                ("HDMI-A-1", Some((0, 1080)), None)
-            ]
-        );
+        let at: Vec<_> = ch.set.iter().map(|(n, c)| (n.as_str(), c.position, c.mode)).collect();
+        assert_eq!(at, vec![("DP-1", Some((0, 0)), None), ("HDMI-A-1", Some((0, 1080)), None)]);
         assert_eq!(ch.back[1].1.position, Some((1920, 0)));
         d.reset();
         assert!(!d.dirty(), "Cancel puts the places back");
@@ -1547,11 +1344,7 @@ mod tests {
         let ch = d.changes().unwrap();
         assert_eq!(
             ch.set[0].1,
-            HeadConfig {
-                scale: Some(2.0),
-                position: Some((0, 0)),
-                ..HeadConfig::default()
-            }
+            HeadConfig { scale: Some(2.0), position: Some((0, 0)), ..HeadConfig::default() }
         );
         assert_eq!(ch.set[1].1.position, Some((960, 0)));
         d.pick_monitor(1);
@@ -1576,10 +1369,7 @@ mod tests {
         let mut d = Display::with_heads(vec![a, b]);
         d.pick_scale(scale_row(1.0));
         let t = d.tiles();
-        assert_eq!(
-            (t[0].pos, t[0].size, t[1].pos),
-            ((0, 0), (1920, 1080), (1920, 0))
-        );
+        assert_eq!((t[0].pos, t[0].size, t[1].pos), ((0, 0), (1920, 1080), (1920, 0)));
         let ch = d.changes().unwrap();
         assert_eq!(ch.set[0].1.position, Some((0, 0)));
         assert_eq!(ch.set[1].1.position, Some((1920, 0)));
@@ -1606,25 +1396,17 @@ mod tests {
         assert_eq!(d.pick().unwrap().vrr, VrrPolicy::On);
         let ch = d.changes().unwrap();
         assert_eq!(ch.vrr, vec![("DP-1".to_string(), VrrPolicy::On)]);
-        let looks: Vec<_> = (ch.set.iter())
-            .map(|(n, c)| (n.as_str(), c.transform, c.scale))
-            .collect();
+        let looks: Vec<_> =
+            (ch.set.iter()).map(|(n, c)| (n.as_str(), c.transform, c.scale)).collect();
         assert_eq!(
             looks,
-            vec![
-                ("DP-1", Some(Transform::Rotate90), None),
-                ("HDMI-A-1", None, Some(2.0)),
-            ]
+            vec![("DP-1", Some(Transform::Rotate90), None), ("HDMI-A-1", None, Some(2.0)),]
         );
         assert_eq!(ch.back.len(), 2, "No puts both back");
         let mut b = test_head("HDMI-A-1");
         b.position = (1920, 0);
         d.set_heads(vec![test_head("DP-1"), b]);
-        assert_eq!(
-            d.changes().map(|c| c.set.len()),
-            Some(2),
-            "a relist keeps them"
-        );
+        assert_eq!(d.changes().map(|c| c.set.len()), Some(2), "a relist keeps them");
     }
 
     #[test]
@@ -1634,11 +1416,7 @@ mod tests {
         let f = page(&d, Area::MIN);
         assert!(matches!(
             f.item(PRIMARY).unwrap().control,
-            Control::Check {
-                checked: true,
-                enabled: false,
-                ..
-            }
+            Control::Check { checked: true, enabled: false, .. }
         ));
         d.pick_monitor(1);
         let mut f = page(&d, Area::MIN);
@@ -1647,18 +1425,11 @@ mod tests {
         assert!(read(&mut d, &f, PRIMARY));
         assert_eq!(d.primary_index(), Some(1));
         assert_eq!(d.changes().unwrap().primary.as_deref(), Some("HDMI-A-1"));
-        assert!(
-            d.changes().unwrap().set.is_empty(),
-            "nothing for the outputs"
-        );
+        assert!(d.changes().unwrap().set.is_empty(), "nothing for the outputs");
         d.primary_saved();
         assert!(!d.dirty());
         d.set_primary_saved(Some("HDMI-A-9".into()));
-        assert_eq!(
-            d.primary_index(),
-            Some(0),
-            "an output not connected: the first"
-        );
+        assert_eq!(d.primary_index(), Some(0), "an output not connected: the first");
     }
 
     #[test]
@@ -1676,11 +1447,7 @@ mod tests {
             d.pick_monitor(i);
             assert!(matches!(
                 page(&d, Area::MIN).item(PRIMARY).unwrap().control,
-                Control::Check {
-                    checked: false,
-                    enabled: true,
-                    ..
-                }
+                Control::Check { checked: false, enabled: true, .. }
             ));
         }
         let mut f = page(&d, Area::MIN);
@@ -1714,9 +1481,7 @@ mod tests {
     use reprisekit::trackbar::TrackBar;
 
     fn at(f: &Form, id: &str) -> Rect {
-        f.item(id)
-            .unwrap_or_else(|| panic!("{id} is on the page"))
-            .placed(&ControlMetrics::CLASSIC)
+        f.item(id).unwrap_or_else(|| panic!("{id} is on the page")).placed(&ControlMetrics::CLASSIC)
     }
 
     #[test]
@@ -1728,9 +1493,8 @@ mod tests {
         let text = TextRenderer::load(&theme.fonts);
         let mut tree = Tree::window("", (400, 400));
         f.access(&mut tree, ROOT, &text, theme.fonts.size_px);
-        let (_, slider) = (tree.nodes())
-            .find(|(_, n)| n.role() == Role::Slider)
-            .expect("the resolution slider");
+        let (_, slider) =
+            (tree.nodes()).find(|(_, n)| n.role() == Role::Slider).expect("the resolution slider");
         assert_eq!(slider.value(), Some(d.mode_label().as_str()));
     }
 
@@ -1763,22 +1527,12 @@ mod tests {
         }
         let one = page(&Display::with_heads(vec![test_head("DP-1")]), Area::MIN);
         assert_eq!(at(&one, HEAD), Rect::new(20, 180, 358, 13));
-        assert_eq!(
-            page(&Display::default(), Area::MIN).items.len(),
-            1,
-            "the note alone"
-        );
+        assert_eq!(page(&Display::default(), Area::MIN).items.len(), 1, "the note alone");
     }
 
     #[test]
     fn a_wider_page_gives_the_resolution_column_half_its_extra_width() {
-        let wide = page(
-            &pair(),
-            Area {
-                w: 558,
-                ..Area::MIN
-            },
-        );
+        let wide = page(&pair(), Area { w: 558, ..Area::MIN });
         assert_eq!(at(&wide, "res_group"), Rect::new(20, 200, 273, 64));
         assert_eq!(at(&wide, MODE), Rect::new(65, 213, 171, 26));
         assert_eq!(at(&wide, "more"), Rect::new(256, 211, 30, 13));
@@ -1789,15 +1543,8 @@ mod tests {
 
     #[test]
     fn past_the_widest_column_the_well_stretches_and_the_rows_keep_their_width() {
-        let widest = Area {
-            w: Area::W_MAX,
-            dh: 200,
-            ..Area::MIN
-        };
-        let wider = Area {
-            room: 400,
-            ..widest
-        };
+        let widest = Area { w: Area::W_MAX, dh: 200, ..Area::MIN };
+        let wider = Area { room: 400, ..widest };
         let (f, g) = (page(&pair(), widest), page(&pair(), wider));
         assert_eq!(at(&g, ARRANGE), Rect::new(20, 44, 1120, 298));
         for it in f.items.iter().filter(|it| it.id != ARRANGE) {
@@ -1808,14 +1555,7 @@ mod tests {
         let text = TextRenderer::load(&theme.fonts);
         let r = well(wider);
         let mut c = Canvas::new(r.right() as u32 + 20, r.bottom() as u32 + 20);
-        form::draw(
-            &mut c,
-            &text,
-            &theme.paint(),
-            &g,
-            false,
-            theme.fonts.size_px,
-        );
+        form::draw(&mut c, &text, &theme.paint(), &g, false, theme.fonts.size_px);
         let dir = reprisekit::crate_dir!().join("tests/pins");
         reprisekit::pins::check_file(
             &dir.join("display_wide_well.txt"),
@@ -1851,18 +1591,11 @@ mod tests {
         f.focus_id(PRIMARY);
         assert_eq!(f.shove(arrange::Dir::Right), None, "the well has no focus");
         f.focus_id(ARRANGE);
-        assert_eq!(
-            f.shove(arrange::Dir::Right),
-            Some(form::Event::Changed(ARRANGE))
-        );
+        assert_eq!(f.shove(arrange::Dir::Right), Some(form::Event::Changed(ARRANGE)));
         assert!(read(&mut d, &f, ARRANGE));
         let at: Vec<_> = d.tiles().iter().map(|t| t.pos).collect();
         assert_eq!(at, vec![(1920, 0), (0, 0)]);
-        assert_eq!(
-            f.shove(arrange::Dir::Right),
-            Some(form::Event::None),
-            "at the edge"
-        );
+        assert_eq!(f.shove(arrange::Dir::Right), Some(form::Event::None), "at the edge");
     }
 
     #[test]
@@ -1891,10 +1624,7 @@ mod tests {
         h.adaptive_sync = AdaptiveSync::Unsupported;
         h.scale = 1.5;
         let f = page(&Display::with_heads(vec![h]), Area::MIN);
-        assert_eq!(
-            f.item(MODE).unwrap().control,
-            Control::TrackBar(TrackBar::new(2, 3))
-        );
+        assert_eq!(f.item(MODE).unwrap().control, Control::TrackBar(TrackBar::new(2, 3)));
         assert_eq!(f.combo_selected(SCALE), Some(2));
         assert_eq!(f.combo_selected(ORIENTATION), Some(0));
         assert_eq!(f.combo_selected(REFRESH), Some(0));
@@ -1905,11 +1635,7 @@ mod tests {
     #[test]
     fn the_vrr_combo_shows_and_reads_the_three_policies() {
         let mut d = Display::with_heads(vec![test_head("DP-1")]);
-        for (row, p) in [
-            (2, VrrPolicy::Fullscreen),
-            (1, VrrPolicy::On),
-            (0, VrrPolicy::Off),
-        ] {
+        for (row, p) in [(2, VrrPolicy::Fullscreen), (1, VrrPolicy::On), (0, VrrPolicy::Off)] {
             let mut f = page(&d, Area::MIN);
             f.set_combo(VRR, row);
             assert!(read(&mut d, &f, VRR));
@@ -1928,10 +1654,7 @@ mod tests {
             panic!("a link: {:?}", note.control);
         };
         assert!(enabled);
-        assert_eq!(
-            label,
-            "Text size on the Text and Keys page enlarges all text."
-        );
+        assert_eq!(label, "Text size on the Text and Keys page enlarges all text.");
     }
 
     fn scale_rows(f: &Form) -> Vec<String> {
@@ -1971,11 +1694,7 @@ mod tests {
         let mut d = Display::with_heads(vec![test_head("DP-1")]);
         assert_eq!(label(&page(&d, Area::MIN), SCALE_NOTE), None);
         d.pick_scale(scale_row(1.75));
-        assert_eq!(
-            label(&page(&d, Area::MIN), SCALE_NOTE),
-            None,
-            "1097 x 617 is roomy enough"
-        );
+        assert_eq!(label(&page(&d, Area::MIN), SCALE_NOTE), None, "1097 x 617 is roomy enough");
         d.pick_scale(scale_row(2.0));
         let f = page(&d, Area::MIN);
         assert_eq!(
@@ -2014,11 +1733,7 @@ mod tests {
         for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
             let theme = reprisekit::interfaces::theme_for(i);
             let text = TextRenderer::load(&theme.fonts);
-            let (p, px, cm) = (
-                theme.paint(),
-                theme.fonts.size_px,
-                theme.look.controls_at_100(),
-            );
+            let (p, px, cm) = (theme.paint(), theme.fonts.size_px, theme.look.controls_at_100());
             let sheet =
                 PropSheet::with_list(groups, vec![page(&d, Area::MIN)], crate::pages::CLIENT);
             let (w, h) = (sheet.size.0 as u32, sheet.size.1 as u32);
@@ -2069,10 +1784,7 @@ mod tests {
     }
 
     fn enabled(f: &Form, id: &str) -> bool {
-        matches!(
-            f.item(id).map(|it| &it.control),
-            Some(Control::Check { enabled: true, .. })
-        )
+        matches!(f.item(id).map(|it| &it.control), Some(Control::Check { enabled: true, .. }))
     }
 
     #[test]
@@ -2099,10 +1811,7 @@ mod tests {
         assert_eq!(keys.iter().filter(|k| **k == 't').count(), 1);
         d.pick_monitor(1);
         let f = page(&d, Area::MIN);
-        assert!(
-            f.item(AUTO_ROTATE).is_none(),
-            "an external monitor does not turn"
-        );
+        assert!(f.item(AUTO_ROTATE).is_none(), "an external monitor does not turn");
         assert!(f.item(SENSOR_NOTE).is_none());
     }
 
@@ -2117,16 +1826,10 @@ mod tests {
         sheet.pages[0].focus_id(MODE);
         assert!(read(&mut d, &sheet.pages[0], MODE));
         assert_eq!(d.mode_label(), "1024 by 768 pixels");
-        assert!(
-            !read(&mut d, &sheet.pages[0], "snap_picker"),
-            "not the page's"
-        );
+        assert!(!read(&mut d, &sheet.pages[0], "snap_picker"), "not the page's");
         rebuild(&mut sheet, 0, &d);
         let f = &sheet.pages[0];
-        assert_eq!(
-            f.focus().and_then(|i| f.items.get(i)).map(|it| it.id),
-            Some(MODE)
-        );
+        assert_eq!(f.focus().and_then(|i| f.items.get(i)).map(|it| it.id), Some(MODE));
         assert_eq!(f.track_pos(MODE), Some(0));
     }
 
@@ -2150,21 +1853,14 @@ mod tests {
         let mut h = test_head("DP-1");
         h.scale = 1.33;
         let d = Display::with_heads(vec![h]);
-        assert_eq!(
-            scale_row(d.pick().unwrap().scale),
-            1,
-            "1.33 is the 125% row"
-        );
+        assert_eq!(scale_row(d.pick().unwrap().scale), 1, "1.33 is the 125% row");
         assert_eq!(d.changes(), None);
         assert!(!d.dirty());
     }
 
     #[test]
     fn two_displays_offer_the_multiple_displays_row_and_one_does_not() {
-        assert_eq!(
-            Display::with_heads(vec![test_head("DP-1")]).projection_rows(),
-            None
-        );
+        assert_eq!(Display::with_heads(vec![test_head("DP-1")]).projection_rows(), None);
         let d = pair();
         let (rows, sel) = d.projection_rows().unwrap();
         assert_eq!(rows.len(), 4);
@@ -2188,14 +1884,7 @@ mod tests {
         assert!(d.dirty());
         let ch = d.changes().unwrap();
         let at: Vec<_> = (ch.set.iter())
-            .map(|(n, c)| {
-                (
-                    n.as_str(),
-                    c.enabled,
-                    c.position,
-                    c.mode.map(|m| m.refresh_mhz),
-                )
-            })
+            .map(|(n, c)| (n.as_str(), c.enabled, c.position, c.mode.map(|m| m.refresh_mhz)))
             .collect();
         assert_eq!(
             at,
@@ -2225,10 +1914,7 @@ mod tests {
         assert_eq!(rows[sel], "Show only on 1");
         d.pick_projection(0);
         let ch = d.changes().unwrap();
-        assert_eq!(
-            (ch.set[1].1.enabled, ch.set[1].1.position),
-            (Some(true), Some((1920, 0)))
-        );
+        assert_eq!((ch.set[1].1.enabled, ch.set[1].1.position), (Some(true), Some((1920, 0))));
         assert_eq!(ch.back[1].1.enabled, Some(false), "No turns it off again");
     }
 
@@ -2247,11 +1933,7 @@ mod tests {
             panic!("the head's label");
         };
         assert_eq!(text, "2. DELL U2412M (HDMI-A-1)");
-        assert_eq!(
-            d.connected_names(),
-            ["DP-1", "HDMI-A-1"],
-            "Identify's count"
-        );
+        assert_eq!(d.connected_names(), ["DP-1", "HDMI-A-1"], "Identify's count");
     }
 
     #[test]

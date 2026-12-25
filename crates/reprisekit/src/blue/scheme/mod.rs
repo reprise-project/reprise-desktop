@@ -62,9 +62,7 @@ impl Variant {
 pub type Grad = &'static [(f32, Color)];
 
 pub(crate) fn stops(g: Grad) -> Vec<(f64, crate::shape::Px)> {
-    g.iter()
-        .map(|&(t, c)| (f64::from(t), crate::shape::premul(c, 255)))
-        .collect()
+    g.iter().map(|&(t, c)| (f64::from(t), crate::shape::premul(c, 255))).collect()
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -677,15 +675,9 @@ mod tests {
     fn ember_labels_and_links_are_not_blue() {
         for dark in [false, true] {
             let s = Tone::new(Variant::Ember, dark).scheme();
-            for (what, c) in [
-                ("group label", s.inks.group_label),
-                ("link", s.system.hot_light),
-            ] {
+            for (what, c) in [("group label", s.inks.group_label), ("link", s.system.hot_light)] {
                 let [_, _, b] = crate::oklab::lab_of(c);
-                assert!(
-                    b > -0.02,
-                    "dark {dark}: Ember's {what} is not blue, got {c:?}"
-                );
+                assert!(b > -0.02, "dark {dark}: Ember's {what} is not blue, got {c:?}");
             }
         }
     }
@@ -711,10 +703,7 @@ mod tests {
                 // The bare cross and a dark tray edge's outer column are black.
                 let black_rim =
                     (part, state) == ("explorer_bar_close", "normal") || part == "tray_area";
-                assert!(
-                    black_rim || f.rim != Color::rgb(0, 0, 0),
-                    "{v:?} {part}.{state} rim"
-                );
+                assert!(black_rim || f.rim != Color::rgb(0, 0, 0), "{v:?} {part}.{state} rim");
             }
         }
     }
@@ -746,10 +735,7 @@ mod tests {
             assert_eq!(caption.frame(State::Normal).height, m.caption_height);
             assert_eq!(st.metrics.caption_button_width, m.caption_button);
             assert_eq!(st.metrics.caption_button_gap, m.caption_button_gap);
-            assert_eq!(
-                st.metrics.caption_button_right_margin,
-                m.caption_button_right
-            );
+            assert_eq!(st.metrics.caption_button_right_margin, m.caption_button_right);
             assert_eq!(st.metrics.frame_width, m.frame);
             assert_eq!(st.metrics.dialog_frame_width, m.dialog_frame);
             assert_eq!(st.metrics.taskbar_height, m.taskbar_height);
@@ -768,10 +754,7 @@ mod tests {
 
     #[test]
     fn the_blue_schemes_start_band_is_the_standard_navy() {
-        let (blue, standard) = (
-            Variant::Blue.scheme().system.colors(),
-            ColorScheme::default(),
-        );
+        let (blue, standard) = (Variant::Blue.scheme().system.colors(), ColorScheme::default());
         assert_eq!(blue.menu_band, standard.menu_band);
         assert_eq!(blue.gradient_menu_band, standard.gradient_menu_band);
         assert_eq!(blue.menu_band_top, standard.menu_band_top);

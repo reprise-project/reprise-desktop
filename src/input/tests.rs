@@ -23,10 +23,7 @@ fn a_named_cursor_change_asks_only_the_outputs_showing_the_cursor() {
 
 #[test]
 fn caption_presses_pair_on_one_part_within_the_configured_time_and_slop() {
-    let m = reprisekit::theme::Metrics {
-        double_click_ms: 900,
-        ..Default::default()
-    };
+    let m = reprisekit::theme::Metrics { double_click_ms: 900, ..Default::default() };
     let w = WindowId::next();
     let mut clicks = DoubleClick::default();
     let mut press =
@@ -36,14 +33,8 @@ fn caption_presses_pair_on_one_part_within_the_configured_time_and_slop() {
     assert!(!press(FrameHit::Title, BTN_LEFT, 100, 3000));
     assert!(!press(FrameHit::Icon, BTN_LEFT, 100, 3100), "another part");
     assert!(!press(FrameHit::Icon, BTN_RIGHT, 100, 3200));
-    assert!(
-        !press(FrameHit::Icon, BTN_LEFT, 100, 3300),
-        "a right press between"
-    );
-    assert!(
-        press(FrameHit::Icon, BTN_LEFT, 100, 3400),
-        "the icon pairs too"
-    );
+    assert!(!press(FrameHit::Icon, BTN_LEFT, 100, 3300), "a right press between");
+    assert!(press(FrameHit::Icon, BTN_LEFT, 100, 3400), "the icon pairs too");
     assert!(!press(FrameHit::Title, BTN_LEFT, 100, 5000));
     assert!(!press(FrameHit::Title, BTN_LEFT, 105, 5100), "5 px off");
 }
@@ -53,40 +44,16 @@ fn a_cancel_on_another_window_keeps_the_caption_click_pairing() {
     let m = reprisekit::theme::Metrics::default();
     let (w, other) = (WindowId::next(), WindowId::next());
     let mut clicks = DoubleClick::default();
-    caption_double(
-        &mut clicks,
-        w,
-        FrameHit::Title,
-        BTN_LEFT,
-        m.click(100, 10, 1000),
-    );
+    caption_double(&mut clicks, w, FrameHit::Title, BTN_LEFT, m.click(100, 10, 1000));
     caption_cancelled(&mut clicks, other);
     assert!(
-        caption_double(
-            &mut clicks,
-            w,
-            FrameHit::Title,
-            BTN_LEFT,
-            m.click(100, 10, 1100)
-        ),
+        caption_double(&mut clicks, w, FrameHit::Title, BTN_LEFT, m.click(100, 10, 1100)),
         "another window's cancel leaves the first click"
     );
-    caption_double(
-        &mut clicks,
-        w,
-        FrameHit::Title,
-        BTN_LEFT,
-        m.click(100, 10, 3000),
-    );
+    caption_double(&mut clicks, w, FrameHit::Title, BTN_LEFT, m.click(100, 10, 3000));
     caption_cancelled(&mut clicks, w);
     assert!(
-        !caption_double(
-            &mut clicks,
-            w,
-            FrameHit::Title,
-            BTN_LEFT,
-            m.click(100, 10, 3100)
-        ),
+        !caption_double(&mut clicks, w, FrameHit::Title, BTN_LEFT, m.click(100, 10, 3100)),
         "its own window's cancel forgets it"
     );
 }
@@ -95,30 +62,17 @@ fn a_cancel_on_another_window_keeps_the_caption_click_pairing() {
 fn a_drop_restores_to_the_rect_from_before_the_drag() {
     // Dropped at the left edge, the frame starts at -700.
     let found = Rect::new(400, 300, 800, 600);
-    let free = MoveStart {
-        rect: found,
-        maximized: false,
-        restore: None,
-        free: true,
-    };
+    let free = MoveStart { rect: found, maximized: false, restore: None, free: true };
     assert_eq!(free.restore_rect(None), found, "the rect the drag found");
     let pre_snap = Rect::new(100, 120, 640, 480);
-    assert_eq!(
-        free.restore_rect(Some(pre_snap)),
-        pre_snap,
-        "the size from before the snap"
-    );
+    assert_eq!(free.restore_rect(Some(pre_snap)), pre_snap, "the size from before the snap");
     let maximized = MoveStart {
         rect: Rect::new(0, 0, 1920, 1032),
         maximized: true,
         restore: Some(pre_snap),
         free: false,
     };
-    assert_eq!(
-        maximized.restore_rect(None),
-        pre_snap,
-        "the rect a restore from maximized went to"
-    );
+    assert_eq!(maximized.restore_rect(None), pre_snap, "the rect a restore from maximized went to");
 }
 
 #[test]
@@ -127,13 +81,7 @@ fn a_second_press_ends_every_gesture_a_button_holds() {
     let bar = scene.root();
     let held = [
         Interaction::ArrowPress { bar },
-        Interaction::QuickPress {
-            bar,
-            index: 0,
-            p0: (0.0, 0.0),
-            grab: (0, 0),
-            dragging: false,
-        },
+        Interaction::QuickPress { bar, index: 0, p0: (0.0, 0.0), grab: (0, 0), dragging: false },
         Interaction::TaskPress {
             bar,
             key: crate::taskbar::TaskKey::Window(WindowId::next()),
@@ -142,11 +90,7 @@ fn a_second_press_ends_every_gesture_a_button_holds() {
             dragging: false,
             listed: false,
         },
-        Interaction::Band {
-            bar,
-            band: crate::taskbar::Band::Tasks,
-            dx: 0,
-        },
+        Interaction::Band { bar, band: crate::taskbar::Band::Tasks, dx: 0 },
         Interaction::NotifyPress,
         Interaction::PreviewPress,
         Interaction::DialogPress,
@@ -155,11 +99,7 @@ fn a_second_press_ends_every_gesture_a_button_holds() {
         Interaction::DisplaysSlide,
         Interaction::PanelBar,
         Interaction::BarSize { bar, grab: 0 },
-        Interaction::Drag {
-            x0: 0.0,
-            y0: 0.0,
-            started: false,
-        },
+        Interaction::Drag { x0: 0.0, y0: 0.0, started: false },
         Interaction::Resize {
             window: WindowId::next(),
             edges: Edges::LEFT,
@@ -182,10 +122,7 @@ fn a_second_press_ends_every_gesture_a_button_holds() {
         keyboard: Some(Rect::new(0, 0, 10, 10)),
         owed: None,
     };
-    assert!(
-        !keyboard.ends_on_press(),
-        "a window-menu size commits on a press"
-    );
+    assert!(!keyboard.ends_on_press(), "a window-menu size commits on a press");
     assert!(!Interaction::Idle.ends_on_press());
 }
 
@@ -216,19 +153,13 @@ fn a_press_where_no_fluid_takes_the_stir_marquees() {
 fn the_pointer_stays_on_the_outputs() {
     let area = Rectangle::new((0, 0).into(), (1920, 1080).into());
     assert_eq!(clamp_to((-5.0, 20.0).into(), area), (0.0, 20.0).into());
-    assert_eq!(
-        clamp_to((5000.0, 5000.0).into(), area),
-        (1919.0, 1079.0).into()
-    );
+    assert_eq!(clamp_to((5000.0, 5000.0).into(), area), (1919.0, 1079.0).into());
     assert_eq!(clamp_to((10.5, 7.25).into(), area), (10.5, 7.25).into());
 }
 
 #[test]
 fn a_press_on_a_popup_keeps_the_start_panel_and_one_on_neither_closes_it() {
-    assert!(!press_closes_start_panel(&Hit::Menu {
-        depth: 0,
-        row: Some(1)
-    }));
+    assert!(!press_closes_start_panel(&Hit::Menu { depth: 0, row: Some(1) }));
     assert!(!press_closes_start_panel(&Hit::StartPanel { spot: None }));
     assert!(press_closes_start_panel(&Hit::Nothing));
     assert!(press_closes_start_panel(&Hit::Desktop { index: None }));
@@ -244,10 +175,7 @@ fn frame_pad(m: &Metrics) -> (i32, i32) {
 fn resize_rect_left_edge_reanchors_at_max_width() {
     let m = Metrics::default();
     let start = Rect::new(100, 50, 208, 126);
-    let limits = SizeLimits {
-        min: (1, 1),
-        max: (Some(150), None),
-    };
+    let limits = SizeLimits { min: (1, 1), max: (Some(150), None) };
     let r = resize_rect(start, Edges::LEFT, -50, 0, limits, frame_pad(&m));
     assert_eq!(r.right(), start.right());
     assert_eq!(r.width, 150 + 2 * m.frame_width);
@@ -257,10 +185,7 @@ fn resize_rect_left_edge_reanchors_at_max_width() {
 fn resize_rect_top_edge_reanchors_at_max_height() {
     let m = Metrics::default();
     let start = Rect::new(100, 50, 208, 126);
-    let limits = SizeLimits {
-        min: (1, 1),
-        max: (None, Some(80)),
-    };
+    let limits = SizeLimits { min: (1, 1), max: (None, Some(80)) };
     let r = resize_rect(start, Edges::TOP, 0, -80, limits, frame_pad(&m));
     assert_eq!(r.bottom(), start.bottom());
     assert_eq!(r.height, 80 + 2 * m.frame_width + m.caption_height);
@@ -272,10 +197,7 @@ fn a_top_edge_drag_stops_at_a_top_bars_foot() {
     let out = Rect::new(0, 0, 800, 600);
     let top = crate::barplace::place(out, Edge::Top, 30);
     let r = Rect::new(100, 10, 200, 190);
-    assert_eq!(
-        top_below_top_bar(r, Edges::TOP | Edges::LEFT, &top),
-        Rect::new(100, 30, 200, 170)
-    );
+    assert_eq!(top_below_top_bar(r, Edges::TOP | Edges::LEFT, &top), Rect::new(100, 30, 200, 170));
     let low = Rect::new(100, 40, 200, 160);
     assert_eq!(top_below_top_bar(low, Edges::TOP, &top), low);
     assert_eq!(top_below_top_bar(r, Edges::BOTTOM, &top), r);
@@ -316,13 +238,7 @@ fn is_resize_of_only_matches_its_own_window() {
         }
         .is_resize_of(a)
     );
-    assert!(
-        !Interaction::PressButton {
-            window: a,
-            button: CaptionButton::Close
-        }
-        .is_resize_of(a)
-    );
+    assert!(!Interaction::PressButton { window: a, button: CaptionButton::Close }.is_resize_of(a));
 }
 
 #[test]
@@ -340,21 +256,14 @@ fn resize_rect_takes_client_limits_at_i32_max() {
 fn resize_rect_right_edge_min_width_keeps_x() {
     let m = Metrics::default();
     let start = Rect::new(100, 50, 208, 126);
-    let limits = SizeLimits {
-        min: (300, 1),
-        max: (None, None),
-    };
+    let limits = SizeLimits { min: (300, 1), max: (None, None) };
     let r = resize_rect(start, Edges::RIGHT, -100, 0, limits, frame_pad(&m));
     assert_eq!(r.x, start.x);
     assert_eq!(r.width, 300 + 2 * m.frame_width);
 }
 
 /// Classic on TEST-1 of two outputs, its close button held down; the asks so far are taken.
-fn held_close() -> (
-    crate::harness::Harness,
-    crate::harness::TestClient,
-    WindowId,
-) {
+fn held_close() -> (crate::harness::Harness, crate::harness::TestClient, WindowId) {
     let mut h = crate::harness::Harness::new();
     h.output("TEST-1", 1024, 768);
     h.output("TEST-2", 1024, 768);
@@ -367,10 +276,7 @@ fn held_close() -> (
     h.button(crate::harness::LEFT, true);
     assert!(matches!(
         h.state.interaction,
-        Interaction::PressButton {
-            button: CaptionButton::Close,
-            ..
-        }
+        Interaction::PressButton { button: CaptionButton::Close, .. }
     ));
     h.settle_animations();
     crate::backend::take_asks();
@@ -421,10 +327,7 @@ fn a_session_pause_or_the_lock_lets_go_of_the_mouse_keys_button_and_a_pause_stop
         h.pointer_to(500.0, 400.0);
         h.key(KP0, true);
         h.key(KP0, false);
-        assert!(
-            h.state.key_input.mouse_keys.model.held().is_some(),
-            "{name}"
-        );
+        assert!(h.state.key_input.mouse_keys.model.held().is_some(), "{name}");
         h.key(KP6, true);
         stop(&mut h.state);
         assert_eq!(h.state.key_input.mouse_keys.model.held(), None, "{name}");
@@ -449,10 +352,7 @@ fn letting_go_of_every_button_ends_the_held_move_and_tells_the_client() {
         let t = h.map_toplevel(&mut c, "test.app", 300, 200);
         let w = h.state.win(t.id).expect("the window");
         let (cap, x, y) = (w.geom.caption, w.x, w.y);
-        h.pointer_to(
-            f64::from(x + cap.x + cap.width / 2),
-            f64::from(y + cap.y + cap.height / 2),
-        );
+        h.pointer_to(f64::from(x + cap.x + cap.width / 2), f64::from(y + cap.y + cap.height / 2));
         h.button(BTN_LEFT, true);
         assert!(matches!(h.state.interaction, Interaction::Move { .. }));
         stop(&mut h.state);
@@ -568,16 +468,8 @@ fn a_focus_change_asks_the_outputs_of_the_shades_it_moves() {
         crate::backend::take_asks();
         h.state.focus_window(a.id);
         let win = h.state.win(d.id).expect("the dialog");
-        assert_eq!(
-            h.state.scene.enabled(win.dim),
-            dim > 0,
-            "b's dialog shades at once"
-        );
-        let want: &[&str] = if dim > 0 {
-            &["TEST-1", "TEST-2"]
-        } else {
-            &["TEST-1"]
-        };
+        assert_eq!(h.state.scene.enabled(win.dim), dim > 0, "b's dialog shades at once");
+        let want: &[&str] = if dim > 0 { &["TEST-1", "TEST-2"] } else { &["TEST-1"] };
         assert_eq!(asked_outputs(), want, "the dialog lies on TEST-2");
         h.state.focus_window(a.id);
         assert_eq!(asked_outputs(), Vec::<String>::new(), "a stays focused");
@@ -614,11 +506,7 @@ fn caption_drag_asks(two_scale: f64) -> (Vec<String>, Vec<String>) {
 #[test]
 fn a_caption_drag_under_fast_drag_glass_asks_an_output_at_scale_1_for_its_coarse_blur() {
     let (press, release) = caption_drag_asks(1.0);
-    assert_eq!(
-        press,
-        ["TEST-1", "TEST-2"],
-        "TEST-2 at scale 1 blurs coarse"
-    );
+    assert_eq!(press, ["TEST-1", "TEST-2"], "TEST-2 at scale 1 blurs coarse");
     assert_eq!(release, ["TEST-1", "TEST-2"], "and full again");
 }
 
@@ -644,11 +532,7 @@ fn an_arrow_in_a_keyboard_move_asks_only_the_output_the_window_moves_on() {
     h.state.interaction_key(crate::keys::KEY_Right);
     h.dispatch();
     h.state.settle_moves();
-    assert_ne!(
-        h.state.win(a.id).expect("a").frame_rect(),
-        before,
-        "a moves"
-    );
+    assert_ne!(h.state.win(a.id).expect("a").frame_rect(), before, "a moves");
     assert_eq!(asked_outputs(), ["TEST-1"], "a lies on TEST-1");
 }
 
@@ -667,11 +551,11 @@ fn the_window_menu_spells_a_rebound_close_as_the_key_sheet_does() {
     h.state.open_window_menu(a.id, (100, 100), false);
     h.dispatch();
     let close = (h.state.menus[0].items.iter()).find_map(|i| match i {
-        reprisekit::controls::menu::MenuItem::Entry {
-            label,
-            shortcut: Some(s),
-            ..
-        } if label.replace('&', "") == "Close" => Some(s.clone()),
+        reprisekit::controls::menu::MenuItem::Entry { label, shortcut: Some(s), .. }
+            if label.replace('&', "") == "Close" =>
+        {
+            Some(s.clone())
+        }
         _ => None,
     });
     assert_eq!(close.as_deref(), Some("Super+Shift+Page Up"));
@@ -698,11 +582,7 @@ fn click_window_menu_row(
         .unwrap_or_else(|| panic!("the window menu has {label}"));
     let (x, y) = (0..768)
         .step_by(2)
-        .flat_map(|y| {
-            (0..1024)
-                .step_by(2)
-                .map(move |x| (f64::from(x), f64::from(y)))
-        })
+        .flat_map(|y| (0..1024).step_by(2).map(move |x| (f64::from(x), f64::from(y))))
         .find(|&(x, y)| h.state.menu_row_at(0, x, y) == Some(row))
         .unwrap_or_else(|| panic!("{label} lies on TEST-1"));
     h.pointer_to(x, y);
@@ -720,13 +600,7 @@ fn a_move_picked_from_the_window_menu_follows_the_pointer_until_the_next_click()
     h.dispatch();
     click_window_menu_row(&mut h, a.id, (500, 500), "Move");
     assert!(
-        matches!(
-            h.state.interaction,
-            Interaction::Move {
-                origin: Some(_),
-                ..
-            }
-        ),
+        matches!(h.state.interaction, Interaction::Move { origin: Some(_), .. }),
         "the move outlives the release that picked it: {:?}",
         h.state.interaction
     );
@@ -735,20 +609,12 @@ fn a_move_picked_from_the_window_menu_follows_the_pointer_until_the_next_click()
     h.pointer_to(p.x + 80.0, p.y + 60.0);
     h.state.settle_moves();
     let moved = h.state.win(a.id).expect("a").frame_rect();
-    assert_eq!(
-        (moved.x - before.x, moved.y - before.y),
-        (80, 60),
-        "a follows the pointer"
-    );
+    assert_eq!((moved.x - before.x, moved.y - before.y), (80, 60), "a follows the pointer");
     h.button(BTN_LEFT, true);
     h.button(BTN_LEFT, false);
     h.state.settle_moves();
     assert_eq!(h.state.interaction, Interaction::Idle, "the click commits");
-    assert_eq!(
-        h.state.win(a.id).expect("a").frame_rect(),
-        moved,
-        "a stays where it was dropped"
-    );
+    assert_eq!(h.state.win(a.id).expect("a").frame_rect(), moved, "a stays where it was dropped");
     assert_eq!(h.state.buttons_down, 0, "no button is counted down");
     h.roundtrip(&mut c);
     assert_eq!(c.side.buttons, [], "no client hears a button");
@@ -791,16 +657,9 @@ fn a_motion_over_water_looks_under_the_pointer_once() {
         }
         super::pointer::SCENE_HITS.set(0);
         h.from(crate::inputproto::InputSource::Physical, |s| {
-            s.pointer_to(
-                Point::from((x, 400.0)),
-                smithay::backend::input::InputTime::now(),
-            )
+            s.pointer_to(Point::from((x, 400.0)), smithay::backend::input::InputTime::now())
         });
-        let held = if due {
-            "the hover is due"
-        } else {
-            "the hover just ran"
-        };
+        let held = if due { "the hover is due" } else { "the hover just ran" };
         assert_eq!(super::pointer::SCENE_HITS.get(), 1, "{held}");
     }
 }
@@ -824,19 +683,12 @@ fn a_button_held_on_a_client_keeps_its_cursor_off_the_window_until_released() {
     let crosshair = CursorImageStatus::Named(CursorIcon::Crosshair);
     h.state.cursor = crosshair.clone();
     for (px, py, over) in [
-        (
-            f64::from(x + 10),
-            f64::from(y + caption.y + 5),
-            "the caption",
-        ),
+        (f64::from(x + 10), f64::from(y + caption.y + 5), "the caption"),
         (f64::from(x - 3), f64::from(y + 100), "the frame's edge"),
         (900.0, 100.0, "the desktop"),
     ] {
         h.pointer_to(px, py);
-        assert_eq!(
-            h.state.cursor, crosshair,
-            "the client's crosshair stays over {over}"
-        );
+        assert_eq!(h.state.cursor, crosshair, "the client's crosshair stays over {over}");
     }
     h.button(BTN_LEFT, false);
     h.pointer_to(901.0, 100.0);
@@ -872,11 +724,7 @@ fn at_a_fractional_scale_a_client_is_sent_the_pixel_drawn_under_the_pointer() {
         }
         h.dispatch();
         let (sx, sy) = h.state.win(t.id).expect("the window").surface_origin();
-        assert_ne!(
-            (f64::from(sx) * scale).fract(),
-            0.0,
-            "x {sx} between device pixels"
-        );
+        assert_ne!((f64::from(sx) * scale).fract(), 0.0, "x {sx} between device pixels");
         let view = reprisescene::View::of(&o).expect("a mode");
         let elements = h.state.scene.render_elements_for(&mut renderer, &o);
         let geometry = |s: &WlSurface| {
@@ -897,9 +745,7 @@ fn at_a_fractional_scale_a_client_is_sent_the_pixel_drawn_under_the_pointer() {
                 .find(|e| e.geometry(view.scale).contains((k, j)))
                 .and_then(|e| {
                     let loc = e.geometry(view.scale).loc;
-                    let s = [&main, &sub]
-                        .into_iter()
-                        .find(|s| e.id() == &Id::from(*s))?;
+                    let s = [&main, &sub].into_iter().find(|s| e.id() == &Id::from(*s))?;
                     Some((s.clone(), (k - loc.x, j - loc.y)))
                 })
                 .or_else(|| {
@@ -944,10 +790,7 @@ fn at_a_fractional_scale_a_client_keeps_its_layout_box_and_its_confined_pointer(
             let t = h.map_toplevel(&mut c, "test.confine", 101, 103);
             let main = h.state.win(t.id).expect("the window").wl_surface().clone();
             let win = h.state.win(t.id).expect("the window");
-            let (dx, dy) = (
-                win.surface_origin().0 - win.x,
-                win.surface_origin().1 - win.y,
-            );
+            let (dx, dy) = (win.surface_origin().0 - win.x, win.surface_origin().1 - win.y);
             h.state.move_to(t.id, x - dx, x - dy);
             h.dispatch();
             let (sx, sy) = h.state.win(t.id).expect("the window").surface_origin();
@@ -955,10 +798,7 @@ fn at_a_fractional_scale_a_client_keeps_its_layout_box_and_its_confined_pointer(
             let view = reprisescene::View::of(&o).expect("a mode");
             let boxed = view.pixels(Rectangle::new((sx, sy).into(), (101, 103).into()));
             let centre = |k: i32| (f64::from(k) + 0.5) / scale;
-            let (right, bottom) = (
-                boxed.loc.x + boxed.size.w - 1,
-                boxed.loc.y + boxed.size.h - 1,
-            );
+            let (right, bottom) = (boxed.loc.x + boxed.size.w - 1, boxed.loc.y + boxed.size.h - 1);
             for (k, j) in [(right, boxed.loc.y + 50), (boxed.loc.x + 50, bottom)] {
                 let hit = h.state.scene_hit(Point::from((centre(k), centre(j))));
                 assert!(
@@ -969,11 +809,7 @@ fn at_a_fractional_scale_a_client_keeps_its_layout_box_and_its_confined_pointer(
             h.pointer_to(f64::from(sx + 50), f64::from(sy + 50));
             h.confine_pointer(&mut c, t);
             h.state.refresh_constraint();
-            assert_eq!(
-                h.state.pointers.constrained.as_ref(),
-                Some(&main),
-                "confined"
-            );
+            assert_eq!(h.state.pointers.constrained.as_ref(), Some(&main), "confined");
             for push in [(400.0, 0.0), (0.0, 400.0)] {
                 let push = Point::from(push);
                 let now = smithay::backend::input::InputTime::now();
@@ -1080,21 +916,14 @@ fn a_pointer_confined_from_a_window_s_extra_device_column_still_moves_up_and_dow
     h.confine_pointer(&mut c, t);
     h.state.refresh_constraint();
     let main = h.state.win(t.id).expect("the window").wl_surface().clone();
-    assert_eq!(
-        h.state.pointers.constrained.as_ref(),
-        Some(&main),
-        "confined"
-    );
+    assert_eq!(h.state.pointers.constrained.as_ref(), Some(&main), "confined");
     let now = smithay::backend::input::InputTime::now();
     let push = Point::from((0.0, 10.0));
     h.state.pointer_moved(push, (push, push), now);
     h.dispatch();
     let at = h.state.pointer_location();
     assert_eq!(at.y, y + 10.0, "the pointer moves down");
-    assert!(
-        at.x < f64::from(sx) + 101.0,
-        "onto the client's last column, at {at:?}"
-    );
+    assert!(at.x < f64::from(sx) + 101.0, "onto the client's last column, at {at:?}");
 }
 
 /// Presses `pressed`, moves `lag` px right, has `mover` ask to move from that press, moves 140 px
@@ -1108,32 +937,20 @@ fn client_move_after_lag(
 ) -> (i32, i32) {
     let w = h.state.win(pressed.id).expect("the pressed window");
     let (client, x, y) = (w.geom.client, w.x, w.y);
-    let (px, py) = (
-        f64::from(x + client.x + client.width / 2),
-        f64::from(y + client.y + client.height / 2),
-    );
-    let before = h
-        .state
-        .win(mover.id)
-        .expect("the moved window")
-        .frame_rect();
+    let (px, py) =
+        (f64::from(x + client.x + client.width / 2), f64::from(y + client.y + client.height / 2));
+    let before = h.state.win(mover.id).expect("the moved window").frame_rect();
     h.pointer_to(px, py);
     h.button(BTN_LEFT, true);
     h.pointer_to(px + lag, py);
     h.roundtrip(c);
     let seat = c.seat().clone();
-    c.side.shells[mover.shell]
-        .toplevel
-        ._move(&seat, c.side.button_serial);
+    c.side.shells[mover.shell].toplevel._move(&seat, c.side.button_serial);
     h.roundtrip(c);
     assert!(matches!(h.state.interaction, Interaction::Move { .. }));
     h.pointer_to(px + lag + 140.0, py);
     h.state.settle_moves();
-    let after = h
-        .state
-        .win(mover.id)
-        .expect("the moved window")
-        .frame_rect();
+    let after = h.state.win(mover.id).expect("the moved window").frame_rect();
     h.button(BTN_LEFT, false);
     (after.x - before.x, after.y - before.y)
 }
@@ -1184,9 +1001,7 @@ fn a_client_move_of_a_window_its_client_moved_since_the_press_grabs_where_the_po
     h.pointer_to(258.0, 200.0);
     h.roundtrip(&mut c);
     let seat = c.seat().clone();
-    c.side.shells[a.shell]
-        .toplevel
-        ._move(&seat, c.side.button_serial);
+    c.side.shells[a.shell].toplevel._move(&seat, c.side.button_serial);
     h.roundtrip(&mut c);
     h.pointer_to(398.0, 200.0);
     h.state.settle_moves();
@@ -1215,9 +1030,7 @@ fn a_client_move_of_a_maximized_window_restores_it_under_the_pointer_where_the_r
     h.pointer_to(press.0 + 8.0, press.1);
     h.roundtrip(&mut c);
     let seat = c.seat().clone();
-    c.side.shells[a.shell]
-        .toplevel
-        ._move(&seat, c.side.button_serial);
+    c.side.shells[a.shell].toplevel._move(&seat, c.side.button_serial);
     h.roundtrip(&mut c);
     h.pointer_to(press.0 + 148.0, press.1);
     h.state.settle_moves();
@@ -1249,11 +1062,7 @@ fn a_window_menu_opened_under_a_resting_pointer_takes_the_click_from_the_window_
         .expect("the window menu has Maximize");
     let (x, y) = (200..900)
         .step_by(2)
-        .flat_map(|y| {
-            (200..900)
-                .step_by(2)
-                .map(move |x| (f64::from(x), f64::from(y)))
-        })
+        .flat_map(|y| (200..900).step_by(2).map(move |x| (f64::from(x), f64::from(y))))
         .find(|&(x, y)| h.state.menu_row_at(0, x, y) == Some(row))
         .expect("Maximize lies on TEST-1");
     h.state.close_menu();
@@ -1269,19 +1078,9 @@ fn a_window_menu_opened_under_a_resting_pointer_takes_the_click_from_the_window_
     h.button(BTN_LEFT, true);
     h.button(BTN_LEFT, false);
     h.roundtrip(&mut c);
-    assert!(
-        h.state.menus.is_empty(),
-        "the press picks and closes the menu"
-    );
-    assert!(
-        h.state.win(a.id).expect("a").maximized,
-        "the press maximizes a"
-    );
-    assert_eq!(
-        c.side.buttons,
-        [],
-        "a hears neither the press nor the release"
-    );
+    assert!(h.state.menus.is_empty(), "the press picks and closes the menu");
+    assert!(h.state.win(a.id).expect("a").maximized, "the press maximizes a");
+    assert_eq!(c.side.buttons, [], "a hears neither the press nor the release");
 }
 
 /// A captured virtual screen drawn only by `tick_now`, with a window whose left or right edge a
@@ -1302,11 +1101,7 @@ fn sizing(
     crate::virtualout::tick_now(&mut h.state, &o);
     h.roundtrip(&mut c);
     let r = h.state.win(t.id).expect("window").frame_rect();
-    let x = if edge == Edges::LEFT {
-        r.x
-    } else {
-        r.right() - 1
-    };
+    let x = if edge == Edges::LEFT { r.x } else { r.right() - 1 };
     h.pointer_to(f64::from(x), 200.0);
     h.state.begin_resize(t.id, edge);
     h.roundtrip(&mut c);
@@ -1378,11 +1173,7 @@ fn a_resize_that_ends_between_frames_sends_its_last_size() {
         end(&mut h.state, t.id);
         assert_eq!(h.state.interaction, Interaction::Idle);
         h.roundtrip(&mut c);
-        assert_eq!(
-            c.side.shells[t.shell].asks.last(),
-            Some(&(340, 200)),
-            "{how}"
-        );
+        assert_eq!(c.side.shells[t.shell].asks.last(), Some(&(340, 200)), "{how}");
     }
 }
 
@@ -1406,10 +1197,7 @@ fn a_resize_sends_each_size_where_no_frame_will_come() {
         "a right edge moves nothing"
     );
     h.roundtrip(&mut c);
-    assert_eq!(
-        c.side.shells[t.shell].asks,
-        [(301, 200), (302, 200), (303, 200)]
-    );
+    assert_eq!(c.side.shells[t.shell].asks, [(301, 200), (302, 200), (303, 200)]);
 }
 
 #[test]
@@ -1450,8 +1238,5 @@ fn a_keyboard_size_sends_each_step_before_a_frame() {
     h.state.interaction_key(KEY_Right);
     h.roundtrip(&mut c);
     let step = crate::keyboard::KEY_STEP;
-    assert_eq!(
-        c.side.shells[t.shell].asks,
-        [(300 + step, 200), (300 + 2 * step, 200)]
-    );
+    assert_eq!(c.side.shells[t.shell].asks, [(300 + step, 200), (300 + 2 * step, 200)]);
 }

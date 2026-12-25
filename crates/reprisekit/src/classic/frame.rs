@@ -56,18 +56,9 @@ pub fn draw_frame(
     }
     let (left, right, ink) = caption_colors(cs, state.active);
     canvas.fill_rect(geom.caption, right);
-    canvas.hgradient_stepped(
-        window_caption_ramp(geom.caption, geom.buttons[0].x, s),
-        left,
-        right,
-    );
+    canvas.hgradient_stepped(window_caption_ramp(geom.caption, geom.buttons[0].x, s), left, right);
     canvas.fill_rect(
-        Rect::new(
-            geom.caption.x,
-            geom.caption.y,
-            CAPTION_RAMP_START * s,
-            geom.caption.height,
-        ),
+        Rect::new(geom.caption.x, geom.caption.y, CAPTION_RAMP_START * s, geom.caption.height),
         left,
     );
 
@@ -94,8 +85,7 @@ pub fn draw_frame(
 
     let room = title_rect(geom, s, theme.metrics.icon_grow);
     let title = text.ellipsize(state.title, room.width, true, size);
-    text.pinned(title.lang)
-        .draw(canvas, room, &title.text, true, ink, Align::Left, size);
+    text.pinned(title.lang).draw(canvas, room, &title.text, true, ink, Align::Left, size);
 
     draw_buttons(canvas, cs, geom, state, s);
     punch_client_hole(canvas, geom);
@@ -143,11 +133,7 @@ fn draw_dialog_caption(
     let buttons: Vec<(Rect, MenuGlyph)> = close
         .then_some((geom.buttons[2], MenuGlyph::Close))
         .into_iter()
-        .chain(
-            geom.chrome
-                .help
-                .then_some((geom.help_box(), MenuGlyph::Help)),
-        )
+        .chain(geom.chrome.help.then_some((geom.help_box(), MenuGlyph::Help)))
         .collect();
     draw_caption(
         canvas,
@@ -301,14 +287,8 @@ mod tests {
                 let (top, bottom) = (rows[0] - cap.y, cap.bottom() - 1 - rows[rows.len() - 1]);
                 assert_eq!(rows.len() as i32, px, "{pct}% @{s}");
                 assert_eq!(top, (cap.height - px) / 2, "{pct}% @{s}: gap above");
-                assert!(
-                    top >= s,
-                    "{pct}% @{s}: the icon keeps off the caption's edge"
-                );
-                assert!(
-                    bottom - top <= 1,
-                    "{pct}% @{s}: {top} above, {bottom} below"
-                );
+                assert!(top >= s, "{pct}% @{s}: the icon keeps off the caption's edge");
+                assert!(bottom - top <= 1, "{pct}% @{s}: {top} above, {bottom} below");
                 let icon_right = cap.x + 2 * s + px;
                 let room = title_rect(&g, s, theme.metrics.icon_grow);
                 assert_eq!(room.x, icon_right + 6 * s, "{pct}% @{s}: the title's gap");
@@ -373,11 +353,7 @@ mod tests {
             );
             for y in 0..g.total.1 {
                 for x in 0..g.total.0 {
-                    let want = if g.client.contains(x, y) {
-                        0
-                    } else {
-                        dlg.get(x, y)
-                    };
+                    let want = if g.client.contains(x, y) { 0 } else { dlg.get(x, y) };
                     assert_eq!(c.get(x, y), want, "({x}, {y}), active {active}");
                 }
             }
@@ -412,11 +388,7 @@ mod tests {
             );
             for y in 0..g.total.1 {
                 for x in 0..g.total.0 {
-                    let want = if g.client.contains(x, y) {
-                        0
-                    } else {
-                        dlg.get(x, y)
-                    };
+                    let want = if g.client.contains(x, y) { 0 } else { dlg.get(x, y) };
                     assert_eq!(c.get(x, y), want, "({x}, {y}), active {active}");
                 }
             }
@@ -465,10 +437,7 @@ mod tests {
                     }
                 }
             }
-            assert_eq!(
-                covered,
-                g.total.0 * g.total.1 - g.client.width * g.client.height
-            );
+            assert_eq!(covered, g.total.0 * g.total.1 - g.client.width * g.client.height);
         }
     }
 
@@ -640,11 +609,9 @@ mod tests {
         for name in ["High Contrast Black", "High Contrast White"] {
             for active in [true, false] {
                 for s in [1, 2] {
-                    let theme = Theme {
-                        colors: crate::schemes::scheme(name).unwrap(),
-                        ..Theme::default()
-                    }
-                    .scaled(s);
+                    let theme =
+                        Theme { colors: crate::schemes::scheme(name).unwrap(), ..Theme::default() }
+                            .scaled(s);
                     let text = TextRenderer::load(&theme.fonts);
                     let g = FrameGeometry::layout(&theme.metrics, 200, 100, false, Chrome::WINDOW);
                     let mut c = Canvas::new(g.total.0 as u32, g.total.1 as u32);

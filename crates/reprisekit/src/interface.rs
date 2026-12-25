@@ -49,14 +49,8 @@ mod tests {
     #[test]
     fn unknown_or_missing_env_value_is_classic() {
         assert_eq!(Interface::parse("frosted"), None);
-        assert_eq!(
-            Interface::from_env_value(Some("frosted")),
-            Interface::Classic
-        );
+        assert_eq!(Interface::from_env_value(Some("frosted")), Interface::Classic);
         assert_eq!(Interface::from_env_value(None), Interface::Classic);
-        assert_eq!(
-            Interface::from_env_value(Some("classic")),
-            Interface::Classic
-        );
+        assert_eq!(Interface::from_env_value(Some("classic")), Interface::Classic);
     }
 }

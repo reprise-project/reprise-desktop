@@ -41,11 +41,7 @@ impl Warner {
 fn warning(alias: &str, kind: Kind, percent: u8) -> Warning {
     Warning {
         summary: tr!("battery-low-summary"),
-        body: tr!(
-            "battery-low-body",
-            alias = alias,
-            percent = percent.to_string()
-        ),
+        body: tr!("battery-low-body", alias = alias, percent = percent.to_string()),
         icon: kind.icon_name(),
     }
 }

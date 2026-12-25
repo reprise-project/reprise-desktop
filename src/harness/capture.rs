@@ -42,13 +42,7 @@ use super::input_client::reprise_input_v1::{self, RepriseInputV1};
 use crate::compositor::ClientState;
 use framed_client::reprise_framed_source_manager_v1::RepriseFramedSourceManagerV1;
 
-#[allow(
-    dead_code,
-    non_camel_case_types,
-    non_upper_case_globals,
-    unused_imports,
-    clippy::all
-)]
+#[allow(dead_code, non_camel_case_types, non_upper_case_globals, unused_imports, clippy::all)]
 pub mod framed_client {
     pub mod __interfaces {
         use wayland_client::backend as wayland_backend;
@@ -130,10 +124,7 @@ impl Harness {
 
     /// The portal's connection for `app_id`'s ScreenCast session.
     pub fn connect_app_capture(&mut self, size: (i32, i32), app_id: &str) -> CaptureClient {
-        self.connect_capture_as(
-            size,
-            Some(&|i: &RepriseInputV1| i.app_capture(app_id.into())),
-        )
+        self.connect_capture_as(size, Some(&|i: &RepriseInputV1| i.app_capture(app_id.into())))
     }
 
     /// The global filter takes it for the installed reprise-portal.
@@ -152,10 +143,7 @@ impl Harness {
         if mark.is_some() {
             data.sandbox.pid = Some(crate::sandbox::TEST_PORTAL_PID);
         }
-        self.state
-            .dh
-            .insert_client(server, Arc::new(data))
-            .expect("client");
+        self.state.dh.insert_client(server, Arc::new(data)).expect("client");
         let conn = Connection::from_socket(client).expect("connection");
         let mut queue = conn.new_event_queue();
         let qh = queue.handle();
@@ -327,9 +315,7 @@ impl CaptureClient {
 
     /// Its damage; None while it is not ready.
     pub fn wlr_ready(&self, frame: &ZwlrScreencopyFrameV1) -> Option<&[Damage]> {
-        (self.side.wlr_ready.iter())
-            .find(|(f, _)| f == frame)
-            .map(|(_, d)| d.as_slice())
+        (self.side.wlr_ready.iter()).find(|(f, _)| f == frame).map(|(_, d)| d.as_slice())
     }
 
     /// The damage of its last frame; None while that is not ready.
@@ -375,10 +361,7 @@ impl CaptureClient {
         self.roundtrip(h);
         let qh = self.queue.handle();
         let toplevel = self.side.toplevels.last().expect("a listed window");
-        let manager = self
-            .framed_sources
-            .as_ref()
-            .expect("the framed source global");
+        let manager = self.framed_sources.as_ref().expect("the framed source global");
         let source = manager.create_source(toplevel, &qh, ());
         self.session_of(h, source, Options::empty())
     }
@@ -391,11 +374,7 @@ impl CaptureClient {
         let session = cursor.get_capture_session(&qh, ());
         source.destroy();
         self.roundtrip(h);
-        ExtSession {
-            session,
-            frame: None,
-            cursor: Some(cursor),
-        }
+        ExtSession { session, frame: None, cursor: Some(cursor) }
     }
 
     fn session_of(
@@ -408,11 +387,7 @@ impl CaptureClient {
         let session = self.ext.create_session(&source, options, &qh, ());
         source.destroy();
         self.roundtrip(h);
-        ExtSession {
-            session,
-            frame: None,
-            cursor: None,
-        }
+        ExtSession { session, frame: None, cursor: None }
     }
 
     /// Captures into a new buffer; the previous frame goes.
@@ -498,12 +473,7 @@ impl wc::Dispatch<wl_registry::WlRegistry, ()> for Side {
         _: &Connection,
         _: &wc::QueueHandle<Self>,
     ) {
-        if let wl_registry::Event::Global {
-            name,
-            interface,
-            version,
-        } = ev
-        {
+        if let wl_registry::Event::Global { name, interface, version } = ev {
             st.globals.push((name, interface, version));
         }
     }
@@ -549,16 +519,12 @@ impl wc::Dispatch<ZwlrScreencopyFrameV1, ()> for Side {
         _: &wc::QueueHandle<Self>,
     ) {
         match ev {
-            zwlr_screencopy_frame_v1::Event::Damage {
-                x,
-                y,
-                width,
-                height,
-            } => st.wlr_damage.push((frame.clone(), (x, y, width, height))),
+            zwlr_screencopy_frame_v1::Event::Damage { x, y, width, height } => {
+                st.wlr_damage.push((frame.clone(), (x, y, width, height)))
+            }
             zwlr_screencopy_frame_v1::Event::Ready { .. } => {
-                let (ours, rest) = std::mem::take(&mut st.wlr_damage)
-                    .into_iter()
-                    .partition(|(f, _)| f == frame);
+                let (ours, rest) =
+                    std::mem::take(&mut st.wlr_damage).into_iter().partition(|(f, _)| f == frame);
                 st.wlr_damage = rest;
                 let damage = ours.into_iter().map(|(_, d)| d).collect();
                 st.wlr_ready.push((frame.clone(), damage));
@@ -579,16 +545,12 @@ impl wc::Dispatch<ExtImageCopyCaptureFrameV1, ()> for Side {
         _: &wc::QueueHandle<Self>,
     ) {
         match ev {
-            ext_image_copy_capture_frame_v1::Event::Damage {
-                x,
-                y,
-                width,
-                height,
-            } => st.ext_damage.push((frame.clone(), (x, y, width, height))),
+            ext_image_copy_capture_frame_v1::Event::Damage { x, y, width, height } => {
+                st.ext_damage.push((frame.clone(), (x, y, width, height)))
+            }
             ext_image_copy_capture_frame_v1::Event::Ready => {
-                let (ours, rest) = std::mem::take(&mut st.ext_damage)
-                    .into_iter()
-                    .partition(|(f, _)| f == frame);
+                let (ours, rest) =
+                    std::mem::take(&mut st.ext_damage).into_iter().partition(|(f, _)| f == frame);
                 st.ext_damage = rest;
                 let damage = ours.into_iter().map(|(_, d)| d).collect();
                 st.ext_ready.push((frame.clone(), damage));

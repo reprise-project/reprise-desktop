@@ -35,10 +35,7 @@ pub fn judged_session<'a>(cgroup: &'a str, record: &'a str) -> Option<&'a str> {
 
 /// [`judged_session`] of this process.
 pub fn own_judged_session() -> Option<String> {
-    let (cgroup, record) = (
-        crate::logind::own_cgroup(),
-        crate::logind::own_user_record(),
-    );
+    let (cgroup, record) = (crate::logind::own_cgroup(), crate::logind::own_user_record());
     judged_session(&cgroup, &record).map(String::from)
 }
 
@@ -50,10 +47,7 @@ fn agent_name(cgroup: &str, record: &str) -> Option<String> {
 /// The first unique name in agent name `name`'s queue, its owner first, that runs outside a
 /// sandbox: Flatpak lets an app with that id own the name ahead of reprise-polkit.
 pub async fn host_owner(conn: &zbus::Connection, name: &str) -> Option<String> {
-    host_owner_by(conn, name, async |peer| {
-        crate::peer::sandboxed(conn, peer).await
-    })
-    .await
+    host_owner_by(conn, name, async |peer| crate::peer::sandboxed(conn, peer).await).await
 }
 
 async fn host_owner_by(
@@ -74,10 +68,7 @@ async fn host_owner_by(
 /// Calls `method`, which takes nothing, on the reprise-polkit that shows this process's prompts.
 /// Blocks for at most [`crate::METHOD_TIMEOUT`].
 fn ask_agent(method: &str) -> Result<zbus::Message, String> {
-    let (cgroup, record) = (
-        crate::logind::own_cgroup(),
-        crate::logind::own_user_record(),
-    );
+    let (cgroup, record) = (crate::logind::own_cgroup(), crate::logind::own_user_record());
     let agent = agent_name(&cgroup, &record)
         .ok_or("no logind session whose reprise-polkit shows this process's prompts")?;
     let conn = crate::session().map_err(|e| format!("{agent}: {e}"))?;
@@ -190,11 +181,7 @@ struct Limits {
 
 impl Limits {
     fn of(call: Duration) -> Limits {
-        Limits {
-            call,
-            last: LAST_ANSWER,
-            service: SERVICE_GAVE_UP,
-        }
+        Limits { call, last: LAST_ANSWER, service: SERVICE_GAVE_UP }
     }
 }
 
@@ -375,10 +362,7 @@ struct Ending<'a, W: Fn() -> Option<u32>> {
 impl<'a, W: Fn() -> Option<u32>> Ending<'a, W> {
     fn new(flight: &'a InFlight, withdraw: &'a W) -> Self {
         flight.begin();
-        Ending {
-            flight,
-            withdraw: Some(withdraw),
-        }
+        Ending { flight, withdraw: Some(withdraw) }
     }
 
     fn end(mut self, open: bool) {
@@ -430,13 +414,7 @@ pub fn refusal(
         return Some(Refusal::GaveUp);
     }
     let name = crate::error::name(e)?;
-    refused(&name).then(|| {
-        if dismissed() {
-            Refusal::Dismissed
-        } else {
-            Refusal::Denied
-        }
-    })
+    refused(&name).then(|| if dismissed() { Refusal::Dismissed } else { Refusal::Denied })
 }
 
 /// Whether polkit lets the owner of `conn` do `action` with no password prompt. A service that
@@ -449,9 +427,7 @@ pub async fn allowed_without_prompt(conn: &zbus::Connection, action: &str) -> bo
 /// Whether polkit lets the owner of `conn` do `action`, at once or after a password prompt. True
 /// when polkit does not answer, so the service itself says no.
 pub async fn may_ask(conn: &zbus::Connection, action: &str) -> bool {
-    check(conn, action)
-        .await
-        .is_none_or(|c| c.authorized || c.challenge)
+    check(conn, action).await.is_none_or(|c| c.authorized || c.challenge)
 }
 
 /// What polkit says to an action, asked without interaction.
@@ -482,9 +458,7 @@ fn judged(checked: Option<&Checked>) -> Verdict {
 /// [`allowed_without_prompt`] for good: a password typed for an earlier call, which polkit keeps
 /// a few minutes (`auth_admin_keep`), does not count.
 pub async fn allowed_without_password(conn: &zbus::Connection, action: &str) -> bool {
-    check(conn, action)
-        .await
-        .is_some_and(|c| lasting(c.authorized, &c.details))
+    check(conn, action).await.is_some_and(|c| lasting(c.authorized, &c.details))
 }
 
 fn lasting(authorized: bool, details: &HashMap<String, String>) -> bool {
@@ -549,10 +523,7 @@ pub fn is_admin() -> bool {
     gids.truncate(n);
     // SAFETY: getegid has no failure case.
     gids.push(unsafe { libc::getegid() });
-    ADMIN_GROUPS
-        .iter()
-        .filter_map(|name| group_id(name))
-        .any(|g| gids.contains(&g))
+    ADMIN_GROUPS.iter().filter_map(|name| group_id(name)).any(|g| gids.contains(&g))
 }
 
 fn group_id(name: &str) -> Option<libc::gid_t> {
@@ -563,13 +534,7 @@ fn group_id(name: &str) -> Option<libc::gid_t> {
     let mut found: *mut libc::group = std::ptr::null_mut();
     // SAFETY: getgrnam_r writes only through the pointers passed, which point at live locals.
     let rc = unsafe {
-        libc::getgrnam_r(
-            name.as_ptr(),
-            &mut grp,
-            buf.as_mut_ptr().cast(),
-            buf.len(),
-            &mut found,
-        )
+        libc::getgrnam_r(name.as_ptr(), &mut grp, buf.as_mut_ptr().cast(), buf.len(), &mut found)
     };
     (rc == 0 && !found.is_null()).then_some(grp.gr_gid)
 }
@@ -592,10 +557,7 @@ async fn check_within(limit: Duration, conn: &zbus::Connection, action: &str) ->
 
 async fn checked(conn: &zbus::Connection, action: &str, flags: u32) -> zbus::Result<Checked> {
     let name = (conn.unique_name()).ok_or_else(|| zbus::Error::Failure("no bus name".into()))?;
-    let subject = (
-        "system-bus-name",
-        HashMap::from([("name", Variant::from(name.as_str()))]),
-    );
+    let subject = ("system-bus-name", HashMap::from([("name", Variant::from(name.as_str()))]));
     let details: HashMap<&str, &str> = HashMap::new();
     let reply = conn
         .call_method(
@@ -606,14 +568,9 @@ async fn checked(conn: &zbus::Connection, action: &str, flags: u32) -> zbus::Res
             &(subject, action, details, flags, ""),
         )
         .await?;
-    let (authorized, challenge, details) = reply
-        .body()
-        .deserialize::<(bool, bool, HashMap<String, String>)>()?;
-    Ok(Checked {
-        authorized,
-        challenge,
-        details,
-    })
+    let (authorized, challenge, details) =
+        reply.body().deserialize::<(bool, bool, HashMap<String, String>)>()?;
+    Ok(Checked { authorized, challenge, details })
 }
 
 #[cfg(test)]
@@ -647,25 +604,13 @@ mod tests {
             agent.request_name_with_flags(name, queue).await.unwrap();
             host_owner_by(&caller, name, &judge).await
         });
-        assert_eq!(
-            owner.as_deref(),
-            Some(agent.unique_name().unwrap().as_str())
-        );
+        assert_eq!(owner.as_deref(), Some(agent.unique_name().unwrap().as_str()));
         let reply = call_agent(&caller, &owner.unwrap(), "Take").unwrap();
-        assert!(
-            reply.body().deserialize::<bool>().unwrap(),
-            "the queued agent"
-        );
+        assert!(reply.body().deserialize::<bool>().unwrap(), "the queued agent");
         let all_sandboxed = async |_: &str| true;
-        assert_eq!(
-            zbus::block_on(host_owner_by(&caller, name, all_sandboxed)),
-            None
-        );
+        assert_eq!(zbus::block_on(host_owner_by(&caller, name, all_sandboxed)), None);
         let unowned = "reprise.polkit.session8";
-        assert_eq!(
-            zbus::block_on(host_owner_by(&caller, unowned, &judge)),
-            None
-        );
+        assert_eq!(zbus::block_on(host_owner_by(&caller, unowned, &judge)), None);
     }
 
     fn error(name: &str) -> zbus::Error {
@@ -677,10 +622,7 @@ mod tests {
         let call = futures_lite::future::pending::<zbus::Result<()>>();
         let e = zbus::block_on(within(Duration::from_millis(20), call)).unwrap_err();
         assert!(crate::error::timed_out(&e), "{e}");
-        assert_eq!(
-            zbus::block_on(within(Duration::from_secs(60), async { Ok(7) })).unwrap(),
-            7
-        );
+        assert_eq!(zbus::block_on(within(Duration::from_secs(60), async { Ok(7) })).unwrap(), 7);
     }
 
     /// polkit holding every `CheckAuthorization` unanswered.
@@ -708,10 +650,7 @@ mod tests {
         let (polkit, caller) = zbus::block_on(async {
             let polkit = crate::testbus::connect(&bus.1).await;
             crate::testbus::serve(&polkit, "/org/freedesktop/PolicyKit1/Authority", Hung).await;
-            polkit
-                .request_name("org.freedesktop.PolicyKit1")
-                .await
-                .unwrap();
+            polkit.request_name("org.freedesktop.PolicyKit1").await.unwrap();
             (polkit, crate::testbus::connect(&bus.1).await)
         });
         let limit = Duration::from_millis(100);
@@ -725,11 +664,7 @@ mod tests {
     }
 
     const SHORT: Duration = Duration::from_millis(20);
-    const BRIEF: Limits = Limits {
-        call: SHORT,
-        last: SHORT,
-        service: SERVICE_GAVE_UP,
-    };
+    const BRIEF: Limits = Limits { call: SHORT, last: SHORT, service: SERVICE_GAVE_UP };
 
     /// A service's prompt: `call` ends as its test says once the prompt is withdrawn.
     #[derive(Default)]
@@ -741,10 +676,7 @@ mod tests {
 
     impl Prompted {
         fn up(open: Option<u32>) -> Prompted {
-            Prompted {
-                open,
-                ..Prompted::default()
-            }
+            Prompted { open, ..Prompted::default() }
         }
 
         fn withdraw(&self) -> Option<u32> {
@@ -762,10 +694,7 @@ mod tests {
         }
 
         fn asking(&self, call: impl Future<Output = zbus::Result<u8>>) -> zbus::Result<u8> {
-            let limits = Limits {
-                last: Duration::from_secs(20),
-                ..BRIEF
-            };
+            let limits = Limits { last: Duration::from_secs(20), ..BRIEF };
             zbus::block_on(asking_with(limits, call, &flight(), || self.withdraw()))
         }
     }
@@ -818,11 +747,7 @@ mod tests {
                 async_io::Timer::after(SHORT).await;
                 zbus::Result::<u8>::Err(error("org.freedesktop.DBus.Error.NoReply"))
             };
-            let limits = Limits {
-                call: Duration::from_secs(20),
-                service: SHORT,
-                ..BRIEF
-            };
+            let limits = Limits { call: Duration::from_secs(20), service: SHORT, ..BRIEF };
             let e = zbus::block_on(asking_with(limits, call, &f, || p.withdraw())).unwrap_err();
             assert!(gave_up(&e), "{open:?}");
             (refusal(&e, |_| true, || false), p.withdrawals.get() > 0)
@@ -859,11 +784,7 @@ mod tests {
     #[test]
     fn a_cancelled_call_takes_its_prompt_back_only_when_no_other_may_have_one_up() {
         let (f, p) = (flight(), Prompted::up(Some(1)));
-        assert_eq!(
-            withdraw_if_alone(&f, || p.withdraw()),
-            None,
-            "none is asked"
-        );
+        assert_eq!(withdraw_if_alone(&f, || p.withdraw()), None, "none is asked");
         f.begin();
         assert_eq!(withdraw_if_alone(&f, || p.withdraw()), Some(1));
         f.begin();
@@ -886,10 +807,7 @@ mod tests {
         assert_eq!(of(Err(timeout()), false), Some(Refusal::TimedOut));
         let quit = error("org.freedesktop.DBus.Error.NoReply");
         assert_eq!(of(Err(quit), true), Some(Refusal::TimedOut));
-        assert_eq!(
-            of(Ok(checked(false, true)), false),
-            Some(Refusal::Dismissed)
-        );
+        assert_eq!(of(Ok(checked(false, true)), false), Some(Refusal::Dismissed));
         assert_eq!(of(Ok(checked(false, false)), false), Some(Refusal::Denied));
     }
 
@@ -902,10 +820,8 @@ mod tests {
         assert!(
             crate::error::name(&early).is_some_and(|n| n == "org.freedesktop.DBus.Error.NoReply")
         );
-        let denied = classified(
-            error("org.freedesktop.DBus.Error.AccessDenied"),
-            Duration::from_secs(60),
-        );
+        let denied =
+            classified(error("org.freedesktop.DBus.Error.AccessDenied"), Duration::from_secs(60));
         assert!(!gave_up(&denied));
     }
 
@@ -1021,10 +937,7 @@ mod tests {
 
     #[test]
     fn the_callers_own_method_timeout_leaves_the_change_unknown() {
-        let io = zbus::Error::from(std::io::Error::new(
-            std::io::ErrorKind::TimedOut,
-            "timed out",
-        ));
+        let io = zbus::Error::from(std::io::Error::new(std::io::ErrorKind::TimedOut, "timed out"));
         let timed_out = refusal(
             &io,
             |_| true,

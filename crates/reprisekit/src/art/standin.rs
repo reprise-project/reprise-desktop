@@ -113,14 +113,8 @@ mod tests {
                         (px as u32, s, ((px * s) as u32, (px * s) as u32)),
                         "{name} {px} at {s}"
                     );
-                    assert!(
-                        c.pixels.iter().any(|p| p >> 24 == 0xFF),
-                        "{name} {px} at {s} has ink"
-                    );
-                    assert!(
-                        !c.pixels.contains(&magenta),
-                        "{name} {px} at {s} has no magenta"
-                    );
+                    assert!(c.pixels.iter().any(|p| p >> 24 == 0xFF), "{name} {px} at {s} has ink");
+                    assert!(!c.pixels.contains(&magenta), "{name} {px} at {s} has no magenta");
                 }
             }
         }
@@ -129,17 +123,11 @@ mod tests {
     #[test]
     fn the_first_name_with_a_picture_picks_it() {
         let trash = draw(&["user-trash"], 32, 1).pixels;
-        assert_eq!(
-            draw(&["no-such-name", "user-trash-full"], 32, 1).pixels,
-            trash
-        );
+        assert_eq!(draw(&["no-such-name", "user-trash-full"], 32, 1).pixels, trash);
         assert_ne!(
             draw(&["dialog-error", "dialog-warning"], 32, 1).pixels,
             draw(&["dialog-warning"], 32, 1).pixels
         );
-        assert_eq!(
-            draw(&["no-such-name"], 24, 1).pixels,
-            programicon::draw(24).pixels
-        );
+        assert_eq!(draw(&["no-such-name"], 24, 1).pixels, programicon::draw(24).pixels);
     }
 }

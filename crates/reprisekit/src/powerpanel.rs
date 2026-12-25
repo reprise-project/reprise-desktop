@@ -59,11 +59,7 @@ pub struct Big {
 
 impl Big {
     fn new(choice: Choice, enabled: bool) -> Big {
-        Big {
-            choice,
-            enabled,
-            shifted: None,
-        }
+        Big { choice, enabled, shifted: None }
     }
 
     pub fn shown(&self, shift: bool) -> (Choice, bool) {
@@ -165,11 +161,7 @@ impl Panel {
         };
         Panel {
             title: tr!("powerpanel-title-log-off"),
-            bigs: vec![
-                first,
-                Big::new(Choice::Lock, true),
-                Big::new(Choice::LogOff, true),
-            ],
+            bigs: vec![first, Big::new(Choice::Lock, true), Big::new(Choice::LogOff, true)],
             focus: Part::Big(2),
             shift: false,
             restart_into: false,
@@ -183,23 +175,13 @@ impl Panel {
             First::StandBy { live, hibernate } => {
                 let shifted = hibernate.then_some(Choice::Hibernate);
                 let stand_by = Big::new(Choice::StandBy, live);
-                (
-                    Big {
-                        shifted,
-                        ..stand_by
-                    },
-                    1,
-                )
+                (Big { shifted, ..stand_by }, 1)
             }
             First::Disconnect => (Big::new(Choice::Disconnect, true), 0),
         };
         Panel {
             title: tr!("powerpanel-title-turn-off"),
-            bigs: vec![
-                first,
-                Big::new(Choice::TurnOff, true),
-                Big::new(Choice::Restart, true),
-            ],
+            bigs: vec![first, Big::new(Choice::TurnOff, true), Big::new(Choice::Restart, true)],
             focus: Part::Big(focus),
             shift: false,
             restart_into: false,
@@ -239,10 +221,7 @@ impl Panel {
         if prepared == self.updates.is_some() {
             return Event::None;
         }
-        self.updates = prepared.then_some(UpdatesBox {
-            checked,
-            touched: false,
-        });
+        self.updates = prepared.then_some(UpdatesBox { checked, touched: false });
         if !self.live(self.focus) {
             self.focus = Part::Big(1.min(self.bigs.len().saturating_sub(1)));
         }
@@ -254,10 +233,7 @@ impl Panel {
         let Some(b) = self.updates else {
             return Event::None;
         };
-        self.updates = Some(UpdatesBox {
-            checked: !b.checked,
-            touched: true,
-        });
+        self.updates = Some(UpdatesBox { checked: !b.checked, touched: true });
         self.focus = Part::Updates;
         Event::Redraw
     }
@@ -270,10 +246,8 @@ impl Panel {
             Key::Right | Key::Down => self.step(true),
             Key::Enter | Key::Space if self.focus == Part::Updates => self.toggle_updates(),
             Key::Tab { back } => {
-                let mut stops: Vec<Part> = (0..self.bigs.len())
-                    .map(Part::Big)
-                    .filter(|&p| self.live(p))
-                    .collect();
+                let mut stops: Vec<Part> =
+                    (0..self.bigs.len()).map(Part::Big).filter(|&p| self.live(p)).collect();
                 stops.extend(
                     [Part::Updates, Part::RestartInto, Part::Cancel]
                         .into_iter()
@@ -337,18 +311,13 @@ impl Panel {
         if !self.live(self.focus) {
             self.focus = Part::Big(1.min(self.bigs.len().saturating_sub(1)));
         }
-        if self.bigs.iter().any(|b| b.shifted.is_some()) {
-            Event::Redraw
-        } else {
-            Event::None
-        }
+        if self.bigs.iter().any(|b| b.shifted.is_some()) { Event::Redraw } else { Event::None }
     }
 }
 
 fn access_key(label: &str) -> Option<char> {
     let (plain, at) = split_mnemonic(label);
-    at.and_then(|i| plain.chars().nth(i))
-        .and_then(|c| c.to_lowercase().next())
+    at.and_then(|i| plain.chars().nth(i)).and_then(|c| c.to_lowercase().next())
 }
 
 /// Logical px from the panel's top-left, grown with the text size.
@@ -381,12 +350,7 @@ const LABEL_Y: i32 = 44;
 const CANCEL: Rect = Rect::new(W - BORDER - 10 - 60, BORDER + 167, 60, 20);
 const RESTART_INTO: Rect = Rect::new(BORDER + 10, CANCEL.y, 90, CANCEL.height);
 /// As far in from the left as Cancel is from the right.
-const UPDATES: Rect = Rect::new(
-    BORDER + 10,
-    CANCEL.y,
-    CANCEL.x - 8 - (BORDER + 10),
-    CANCEL.height,
-);
+const UPDATES: Rect = Rect::new(BORDER + 10, CANCEL.y, CANCEL.x - 8 - (BORDER + 10), CANCEL.height);
 const UPDATES_PAST_RESTART_INTO: Rect = Rect::new(
     RESTART_INTO.x + RESTART_INTO.width + 8,
     CANCEL.y,
@@ -411,10 +375,7 @@ pub fn layout(p: &Panel, u: TextUnits) -> Layout {
             (THREE.0, (0..n as i32).map(|i| left + i * THREE.0).collect())
         }
     };
-    let cells = xs
-        .into_iter()
-        .map(|x| u.rect(Rect::new(x, BORDER + CELL_Y, w, CELL_H)))
-        .collect();
+    let cells = xs.into_iter().map(|x| u.rect(Rect::new(x, BORDER + CELL_Y, w, CELL_H))).collect();
     Layout {
         size: u.size((W, H)),
         title,
@@ -437,18 +398,8 @@ impl Layout {
         let u = self.units;
         let label_y = (cell.height - u.len(CELL_H - LABEL_Y)).max(LABEL_Y);
         let icon_y = ICON_Y + (label_y - LABEL_Y) / 2;
-        let icon = Rect::new(
-            cell.x + (cell.width - ICON) / 2,
-            cell.y + icon_y,
-            ICON,
-            ICON,
-        );
-        let label = Rect::new(
-            cell.x,
-            cell.y + label_y,
-            cell.width,
-            u.len(CELL_H - LABEL_Y),
-        );
+        let icon = Rect::new(cell.x + (cell.width - ICON) / 2, cell.y + icon_y, ICON, ICON);
+        let label = Rect::new(cell.x, cell.y + label_y, cell.width, u.len(CELL_H - LABEL_Y));
         (icon, label)
     }
 
@@ -480,10 +431,7 @@ pub fn hit(lay: &Layout, x: i32, y: i32) -> Option<Part> {
     if lay.updates.is_some_and(|r| r.contains(x, y)) {
         return Some(Part::Updates);
     }
-    lay.cells
-        .iter()
-        .position(|r| r.contains(x, y))
-        .map(Part::Big)
+    lay.cells.iter().position(|r| r.contains(x, y)).map(Part::Big)
 }
 
 /// Each button is described by its tip. Returns the focused one.
@@ -538,10 +486,7 @@ mod tests {
 
     #[test]
     fn turn_off_focuses_turn_off_and_the_arrows_skip_a_greyed_stand_by() {
-        let mut p = Panel::turn_off(First::StandBy {
-            live: false,
-            hibernate: false,
-        });
+        let mut p = Panel::turn_off(First::StandBy { live: false, hibernate: false });
         assert_eq!(p.focus, Part::Big(1));
         assert_eq!(p.key(Key::Left), Event::None, "Stand By is greyed");
         assert_eq!(p.key(Key::Right), Event::Redraw);
@@ -557,27 +502,16 @@ mod tests {
         assert_eq!(p.key(Key::Tab { back: false }), Event::Redraw);
         assert_eq!(p.focus, Part::Cancel);
         assert_eq!(p.key(Key::Tab { back: false }), Event::Redraw);
-        assert_eq!(
-            p.focus,
-            Part::Big(1),
-            "Tab wraps past the greyed Switch User to Lock"
-        );
+        assert_eq!(p.focus, Part::Big(1), "Tab wraps past the greyed Switch User to Lock");
         assert_eq!(p.key(Key::Tab { back: true }), Event::Redraw);
         assert_eq!(p.focus, Part::Cancel);
-        assert_eq!(
-            p.key(Key::Left),
-            Event::None,
-            "the arrows leave Cancel alone"
-        );
+        assert_eq!(p.key(Key::Left), Event::None, "the arrows leave Cancel alone");
         assert_eq!(p.key(Key::Space), Event::Press(Part::Cancel));
     }
 
     #[test]
     fn a_letter_presses_the_live_button_it_marks() {
-        let mut p = Panel::turn_off(First::StandBy {
-            live: true,
-            hibernate: false,
-        });
+        let mut p = Panel::turn_off(First::StandBy { live: true, hibernate: false });
         assert_eq!(p.key(Key::Char('S')), Event::Press(Part::Big(0)));
         assert_eq!(p.key(Key::Char('u')), Event::Press(Part::Big(1)));
         assert_eq!(p.key(Key::Char('r')), Event::Press(Part::Big(2)));
@@ -590,25 +524,15 @@ mod tests {
 
     #[test]
     fn shift_turns_stand_by_into_hibernate_when_there_is_one() {
-        let mut p = Panel::turn_off(First::StandBy {
-            live: false,
-            hibernate: true,
-        });
+        let mut p = Panel::turn_off(First::StandBy { live: false, hibernate: true });
         assert_eq!(p.shown(0), Some((Choice::StandBy, false)));
         assert_eq!(p.set_shift(true), Event::Redraw);
         assert_eq!(p.shown(0), Some((Choice::Hibernate, true)));
         assert_eq!(p.key(Key::Char('h')), Event::Press(Part::Big(0)));
         assert_eq!(p.key(Key::Left), Event::Redraw);
         assert_eq!(p.set_shift(false), Event::Redraw);
-        assert_eq!(
-            p.focus,
-            Part::Big(1),
-            "the greyed Stand By gives up the focus"
-        );
-        let mut none = Panel::turn_off(First::StandBy {
-            live: true,
-            hibernate: false,
-        });
+        assert_eq!(p.focus, Part::Big(1), "the greyed Stand By gives up the focus");
+        let mut none = Panel::turn_off(First::StandBy { live: true, hibernate: false });
         assert_eq!(none.set_shift(true), Event::None);
         assert_eq!(none.shown(0), Some((Choice::StandBy, true)));
     }
@@ -616,10 +540,7 @@ mod tests {
     #[test]
     fn the_panel_lays_out_its_cells_and_cancel() {
         let t = layout(
-            &Panel::turn_off(First::StandBy {
-                live: true,
-                hibernate: false,
-            }),
+            &Panel::turn_off(First::StandBy { live: true, hibernate: false }),
             TextUnits::ONE,
         );
         assert_eq!(t.size, (314, 200));
@@ -636,33 +557,20 @@ mod tests {
         assert_eq!(hit(&t, 156, 100), Some(Part::Big(1)));
         assert_eq!(hit(&t, 250, 175), Some(Part::Cancel));
         assert_eq!(hit(&t, 5, 100), None);
-        let l = layout(
-            &Panel::log_off(Leave::SwitchUser { live: false }),
-            TextUnits::ONE,
-        );
-        assert_eq!(
-            l.cells, t.cells,
-            "Switch User, Lock and Log Off sit as Turn Off's three"
-        );
+        let l = layout(&Panel::log_off(Leave::SwitchUser { live: false }), TextUnits::ONE);
+        assert_eq!(l.cells, t.cells, "Switch User, Lock and Log Off sit as Turn Off's three");
         assert_eq!(l.cancel, t.cancel);
     }
 
     #[test]
     fn the_panel_grows_with_the_text_but_its_icons_do_not() {
-        let p = Panel::turn_off(First::StandBy {
-            live: true,
-            hibernate: false,
-        });
+        let p = Panel::turn_off(First::StandBy { live: true, hibernate: false });
         let u = TextUnits::new(16, 11);
         let l = layout(&p, u);
         assert_eq!(l.size, (u.len(314), u.len(200)));
         let (icon, label) = l.cell_parts(l.cells[0]);
         assert_eq!((icon.width, icon.height), (32, 32));
-        assert_eq!(
-            label.bottom(),
-            l.cells[0].bottom(),
-            "the label keeps its gap"
-        );
+        assert_eq!(label.bottom(), l.cells[0].bottom(), "the label keeps its gap");
         assert!(icon.bottom() <= label.y, "the icon stays above its label");
     }
 
@@ -709,10 +617,7 @@ mod tests {
     #[test]
     fn restart_into_sits_left_of_cancel_and_takes_tab_and_its_key() {
         use crate::access::{ROOT, accesskit::Role};
-        let mut p = Panel::turn_off(First::StandBy {
-            live: true,
-            hibernate: false,
-        });
+        let mut p = Panel::turn_off(First::StandBy { live: true, hibernate: false });
         assert_eq!(p.key(Key::Char('i')), Event::None, "not offered");
         assert_eq!(layout(&p, TextUnits::ONE).restart_into, None);
         p.restart_into = true;
@@ -725,28 +630,18 @@ mod tests {
         p.focus = Part::Big(2);
         assert_eq!(p.key(Key::Tab { back: false }), Event::Redraw);
         assert_eq!(p.focus, Part::RestartInto);
-        assert_eq!(
-            p.key(Key::Right),
-            Event::None,
-            "the arrows walk the big buttons"
-        );
+        assert_eq!(p.key(Key::Right), Event::None, "the arrows walk the big buttons");
         assert_eq!(p.key(Key::Enter), Event::Press(Part::RestartInto));
         assert_eq!(p.key(Key::Tab { back: false }), Event::Redraw);
         assert_eq!(p.focus, Part::Cancel);
         let mut tree = Tree::new(ax::node(Role::Dialog, Rect::new(0, 0, 314, 200)));
         access(&p, &lay, (0, 0), &mut tree, ROOT);
-        let last = tree
-            .nodes()
-            .last()
-            .map(|(_, n)| n.label().map(str::to_owned));
+        let last = tree.nodes().last().map(|(_, n)| n.label().map(str::to_owned));
         assert_eq!(last, Some(Some("Restart Into...".into())));
     }
 
     fn standby() -> Panel {
-        Panel::turn_off(First::StandBy {
-            live: true,
-            hibernate: false,
-        })
+        Panel::turn_off(First::StandBy { live: true, hibernate: false })
     }
 
     #[test]
@@ -756,11 +651,7 @@ mod tests {
         assert_eq!(p.offer_updates(false, true), Event::None);
         assert_eq!(p.offer_updates(true, true), Event::Redraw);
         assert!(p.installs_updates(), "checked when it shows from the start");
-        assert_eq!(
-            p.offer_updates(true, false),
-            Event::None,
-            "a second answer keeps the choice"
-        );
+        assert_eq!(p.offer_updates(true, false), Event::None, "a second answer keeps the choice");
         assert_eq!(p.key(Key::Tab { back: false }), Event::Redraw);
         assert_eq!(p.key(Key::Tab { back: false }), Event::Redraw);
         assert_eq!(p.focus, Part::Updates, "after Restart, before Cancel");
@@ -792,11 +683,7 @@ mod tests {
         assert_eq!(p.updates(), Updates::Skip, "seen and unticked");
         p.offer_updates(false, false);
         p.offer_updates(true, true);
-        assert_eq!(
-            p.updates(),
-            Updates::Install,
-            "a box that comes back is new"
-        );
+        assert_eq!(p.updates(), Updates::Install, "a box that comes back is new");
     }
 
     #[test]
@@ -806,11 +693,7 @@ mod tests {
         p.focus = Part::RestartInto;
         p.offer_updates(true, true);
         assert!(!p.live(Part::RestartInto));
-        assert_eq!(
-            p.focus,
-            Part::Big(1),
-            "the greyed button gives up the focus"
-        );
+        assert_eq!(p.focus, Part::Big(1), "the greyed button gives up the focus");
         assert_eq!(p.key(Key::Char('i')), Event::None);
         let stops: Vec<Part> = (0..6)
             .map(|_| {
@@ -846,11 +729,7 @@ mod tests {
         assert_eq!(hit(&l, 15, 175), Some(Part::Updates));
         assert_eq!(hit(&l, 250, 175), Some(Part::Cancel));
         let big = layout(&p, TextUnits::new(16, 11));
-        assert_eq!(
-            big.updates.unwrap().bottom(),
-            big.cancel.bottom(),
-            "grows with Cancel"
-        );
+        assert_eq!(big.updates.unwrap().bottom(), big.cancel.bottom(), "grows with Cancel");
         p.restart_into = true;
         let l = layout(&p, TextUnits::ONE);
         let (into, row) = (l.restart_into.unwrap(), l.updates.unwrap());
@@ -881,18 +760,10 @@ mod tests {
         let shown: Vec<_> = (0..p.bigs.len()).filter_map(|i| p.shown(i)).collect();
         assert_eq!(
             shown,
-            [
-                (Choice::Disconnect, true),
-                (Choice::TurnOff, true),
-                (Choice::Restart, true)
-            ]
+            [(Choice::Disconnect, true), (Choice::TurnOff, true), (Choice::Restart, true)]
         );
         assert_eq!(p.focus, Part::Big(0), "Disconnect has the focus");
-        assert_eq!(
-            p.set_shift(true),
-            Event::None,
-            "nothing turns into Hibernate"
-        );
+        assert_eq!(p.set_shift(true), Event::None, "nothing turns into Hibernate");
         assert_eq!(p.shown(0), Some((Choice::Disconnect, true)));
         assert_eq!(p.key(Key::Char('d')), Event::Press(Part::Big(0)));
     }

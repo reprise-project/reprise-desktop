@@ -11,23 +11,10 @@ fn the_desktop_view_lists_what_its_tree_node_holds() {
     let mut ctx = test_ctx();
     let ex = test_explorer(Place::Desktop, &mut ctx);
     let rows: Vec<Place> = (0..ex.items.len()).map_while(|i| ex.shell_row(i)).collect();
-    assert_eq!(
-        rows,
-        place::desktop_places(),
-        "the rows lead, in the tree's order"
-    );
+    assert_eq!(rows, place::desktop_places(), "the rows lead, in the tree's order");
     let names: Vec<&str> = ex.sv.entries[..5].iter().map(|e| e.name.as_str()).collect();
     let home = reprisefs::places::home_label();
-    assert_eq!(
-        names,
-        [
-            "Documents",
-            home.as_str(),
-            "Computer",
-            "Network",
-            "Recycle Bin"
-        ]
-    );
+    assert_eq!(names, ["Documents", home.as_str(), "Computer", "Network", "Recycle Bin"]);
     for node in &ex.tree.roots[0].children {
         let place = &ex.tree_places[node.id as usize];
         assert!(
@@ -46,19 +33,11 @@ fn a_desktop_row_opens_its_place_and_up_selects_it_again() {
     for place in [Place::Computer, Place::RecycleBin] {
         ex.sv.selection.set_only(Some(row_of(&ex, &place)));
         ex.open_selected(&mut ctx);
-        wake_until(&mut ex, &mut ctx, |ex| {
-            ex.place == place && ex.reading.is_none()
-        });
+        wake_until(&mut ex, &mut ctx, |ex| ex.place == place && ex.reading.is_none());
         ex.run(Command::Up, &mut ctx);
-        wake_until(&mut ex, &mut ctx, |ex| {
-            ex.place == Place::Desktop && ex.reading.is_none()
-        });
+        wake_until(&mut ex, &mut ctx, |ex| ex.place == Place::Desktop && ex.reading.is_none());
         let selected = ex.sv.selection.single().and_then(|i| ex.shell_row(i));
-        assert_eq!(
-            selected,
-            Some(place.clone()),
-            "Up from {place:?} selects its row"
-        );
+        assert_eq!(selected, Some(place.clone()), "Up from {place:?} selects its row");
     }
 }
 
@@ -86,10 +65,7 @@ fn a_desktop_row_takes_no_file_operation() {
         ] {
             let reply = ex.run(cmd.clone(), &mut ctx);
             let what = format!("{cmd:?} on {place:?}");
-            assert!(
-                reply.copy_files.is_none() && reply.copy.is_none(),
-                "{what} copies"
-            );
+            assert!(reply.copy_files.is_none() && reply.copy.is_none(), "{what} copies");
             assert!(ex.dialog().is_none(), "{what} puts nothing up");
             assert!(ex.sv.edit.is_none(), "{what} opens no rename box");
             assert!(!ex.sv.entries[i].cut, "{what} greys no row");
@@ -101,10 +77,7 @@ fn a_desktop_row_takes_no_file_operation() {
     let computer = row_of(&ex, &Place::Computer);
     ex.sv.selection.set_only(Some(computer));
     ex.run(Command::Properties, &mut ctx);
-    assert!(
-        ex.dialog().is_none() && ex.props.is_none(),
-        "Computer has no sheet"
-    );
+    assert!(ex.dialog().is_none() && ex.props.is_none(), "Computer has no sheet");
     assert_eq!(std::fs::read_dir(dir.path()).expect("read").count(), 1);
 }
 
@@ -117,10 +90,7 @@ fn a_drop_on_a_desktop_row_lands_in_its_places_folder() {
         let want = (!place.read_only()).then(|| place.path()).flatten();
         assert_eq!(ex.entry_dir(row_of(&ex, &place)), want, "{place:?}");
     }
-    assert!(
-        ex.entry_dir(row_of(&ex, &Place::Home)).is_some(),
-        "Home takes drops"
-    );
+    assert!(ex.entry_dir(row_of(&ex, &Place::Home)).is_some(), "Home takes drops");
 }
 
 #[test]

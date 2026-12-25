@@ -102,9 +102,7 @@ impl Icon {
 }
 
 fn square(all: &Pixmaps) -> Vec<(i32, i32, Vec<u8>)> {
-    all.iter()
-        .map(|(size, argb)| (*size, *size, argb.clone()))
-        .collect()
+    all.iter().map(|(size, argb)| (*size, *size, argb.clone())).collect()
 }
 
 /// Square ARGB32 pixmaps (big-endian per pixel), each with its side.
@@ -155,20 +153,13 @@ impl Node {
     }
 
     pub fn inert(id: i32, label: impl Into<String>) -> Node {
-        Node {
-            enabled: false,
-            ..Node::row(id, label)
-        }
+        Node { enabled: false, ..Node::row(id, label) }
     }
 
     /// Reads the label's access key. For translated rows, never for names a row shows.
     pub fn marked(self) -> Node {
         let (label, mnemonic) = reprisekit::text::split_mnemonic(&self.label);
-        Node {
-            label,
-            mnemonic,
-            ..self
-        }
+        Node { label, mnemonic, ..self }
     }
 
     /// `_` marks the access key, so every literal `_` is doubled.
@@ -187,24 +178,15 @@ impl Node {
     }
 
     pub fn as_default(self) -> Node {
-        Node {
-            default: true,
-            ..self
-        }
+        Node { default: true, ..self }
     }
 
     pub fn toggle(id: i32, label: impl Into<String>, on: bool) -> Node {
-        Node {
-            toggle: Some(on),
-            ..Node::row(id, label)
-        }
+        Node { toggle: Some(on), ..Node::row(id, label) }
     }
 
     pub fn radio(id: i32, label: impl Into<String>, on: bool) -> Node {
-        Node {
-            radio: true,
-            ..Node::toggle(id, label, on)
-        }
+        Node { radio: true, ..Node::toggle(id, label, on) }
     }
 }
 
@@ -224,10 +206,7 @@ enum RowKey<'a, T> {
 
 impl<T> Default for Rows<T> {
     fn default() -> Self {
-        Rows {
-            nodes: Vec::new(),
-            rows: Vec::new(),
-        }
+        Rows { nodes: Vec::new(), rows: Vec::new() }
     }
 }
 
@@ -259,10 +238,7 @@ impl<T: Hash + PartialEq + Clone> Rows<T> {
         killed: &str,
     ) -> &mut Self {
         let held = mode == Mode::Killed;
-        self.add(row, |id| Node {
-            enabled: !held,
-            ..Node::toggle(id, label, mode.on()).marked()
-        });
+        self.add(row, |id| Node { enabled: !held, ..Node::toggle(id, label, mode.on()).marked() });
         if held {
             self.add(note, |id| Node::inert(id, killed));
         }
@@ -281,10 +257,7 @@ impl<T: Hash + PartialEq + Clone> Rows<T> {
         let Msg::Clicked(id) = msg else {
             return None;
         };
-        self.rows
-            .iter()
-            .find(|(i, _)| *i == id)
-            .map(|(_, row)| row.clone())
+        self.rows.iter().find(|(i, _)| *i == id).map(|(_, row)| row.clone())
     }
 
     pub fn nodes(&self) -> &[Node] {
@@ -364,10 +337,7 @@ pub fn node_value(node: &Node) -> OwnedVariant {
 }
 
 fn node_props(node: &Node) -> HashMap<String, OwnedVariant> {
-    props(node)
-        .into_iter()
-        .map(|(k, v)| (k.to_string(), owned(v)))
-        .collect()
+    props(node).into_iter().map(|(k, v)| (k.to_string(), owned(v))).collect()
 }
 
 type LayoutItem = (i32, HashMap<String, OwnedVariant>, Vec<OwnedVariant>);
@@ -572,10 +542,7 @@ impl TrayHandle {
     #[doc(hidden)]
     pub fn recording() -> (TrayHandle, Sent) {
         let (commands, rx) = async_channel::unbounded();
-        let handle = TrayHandle {
-            commands,
-            token: Token::default(),
-        };
+        let handle = TrayHandle { commands, token: Token::default() };
         (handle, Sent(rx))
     }
 }
@@ -600,11 +567,7 @@ impl Sent {
         std::iter::from_fn(|| self.0.try_recv().ok())
             .map(|c| match c {
                 Cmd::Set(shown) => Seen::State(shown.icon.art().to_string()),
-                Cmd::Notify {
-                    summary,
-                    resident: true,
-                    ..
-                } => Seen::Resident(summary),
+                Cmd::Notify { summary, resident: true, .. } => Seen::Resident(summary),
                 Cmd::Notify { summary, .. } => Seen::Balloon(summary),
                 Cmd::Withdraw(tag) => Seen::Withdrawn(tag),
             })
@@ -615,9 +578,7 @@ impl Sent {
     pub fn urgencies(&self) -> Vec<(String, bool)> {
         std::iter::from_fn(|| self.0.try_recv().ok())
             .filter_map(|c| match c {
-                Cmd::Notify {
-                    summary, urgent, ..
-                } => Some((summary, urgent)),
+                Cmd::Notify { summary, urgent, .. } => Some((summary, urgent)),
                 Cmd::Set(_) | Cmd::Withdraw(_) => None,
             })
             .collect()
@@ -627,9 +588,7 @@ impl Sent {
     pub fn balloons(&self) -> Vec<(String, Option<Duration>)> {
         std::iter::from_fn(|| self.0.try_recv().ok())
             .filter_map(|c| match c {
-                Cmd::Notify {
-                    summary, expire, ..
-                } => Some((summary, expire)),
+                Cmd::Notify { summary, expire, .. } => Some((summary, expire)),
                 Cmd::Set(_) | Cmd::Withdraw(_) => None,
             })
             .collect()
@@ -685,10 +644,7 @@ impl Shared {
 /// A token on its own (the tray host's `ProvideXdgActivationToken`, a balloon click) came from a
 /// pointer: it drops an earlier by-key mark.
 fn hand_token(handoff: &Token, token: String) {
-    *lock(handoff) = Some(Handoff {
-        token: Some(token),
-        by_key: false,
-    });
+    *lock(handoff) = Some(Handoff { token: Some(token), by_key: false });
 }
 
 /// What a Reprise host gets beside the SNI interface, which carries only a token: the whole
@@ -751,11 +707,7 @@ impl Item {
 
     #[zbus(property)]
     fn status(&self) -> &str {
-        if self.0.with(|s| s.shown.active) {
-            "Active"
-        } else {
-            "Passive"
-        }
+        if self.0.with(|s| s.shown.active) { "Active" } else { "Passive" }
     }
 
     #[zbus(property)]
@@ -780,12 +732,7 @@ impl Item {
 
     #[zbus(property)]
     fn tool_tip(&self) -> ToolTip {
-        (
-            String::new(),
-            Vec::new(),
-            self.0.with(|s| s.shown.tip.clone()),
-            String::new(),
-        )
+        (String::new(), Vec::new(), self.0.with(|s| s.shown.tip.clone()), String::new())
     }
 
     #[zbus(property)]
@@ -830,10 +777,7 @@ impl Menu {
                 return (s.revision, (parent_id, HashMap::new(), Vec::new()));
             }
             let mut root = HashMap::new();
-            root.insert(
-                "children-display".to_string(),
-                owned(Variant::from("submenu")),
-            );
+            root.insert("children-display".to_string(), owned(Variant::from("submenu")));
             let children = s.shown.nodes.iter().map(node_value).collect();
             (s.revision, (0, root, children))
         })
@@ -898,10 +842,7 @@ async fn register(conn: &Connection) {
     let Ok(proxy) = Proxy::new(conn, WATCHER_NAME, WATCHER_PATH, WATCHER_NAME).await else {
         return;
     };
-    if let Err(e) = proxy
-        .call_method("RegisterStatusNotifierItem", &(ITEM_PATH,))
-        .await
-    {
+    if let Err(e) = proxy.call_method("RegisterStatusNotifierItem", &(ITEM_PATH,)).await {
         log::debug!("tray: RegisterStatusNotifierItem failed: {e}");
     }
 }
@@ -917,9 +858,7 @@ async fn activate_existing(conn: &Connection, config: &Config) {
     let handoff = Handoff::from_env();
     if handoff != Handoff::default()
         && let Ok(proxy) = Proxy::new(conn, config.bus_name, ITEM_PATH, ITEM_INTERFACE).await
-        && let Err(e) = proxy
-            .call_method("ProvidePlatformData", &(handoff.platform_data(),))
-            .await
+        && let Err(e) = proxy.call_method("ProvidePlatformData", &(handoff.platform_data(),)).await
     {
         log::debug!("tray: ProvidePlatformData failed: {e}");
     }
@@ -932,9 +871,7 @@ async fn activate_existing(conn: &Connection, config: &Config) {
             match Proxy::new(conn, config.bus_name, MENU_PATH, MENU_IFACE).await {
                 Ok(proxy) => {
                     let data = Variant::from(0u32);
-                    proxy
-                        .call_method("Event", &(id, "clicked", data, 0u32))
-                        .await
+                    proxy.call_method("Event", &(id, "clicked", data, 0u32)).await
                 }
                 Err(e) => Err(e),
             }
@@ -990,22 +927,11 @@ async fn notify(
     hints: HashMap<&'static str, Variant<'static>>,
     expire: Option<Duration>,
 ) -> Option<u32> {
-    let proxy = Proxy::new(conn, NOTIFY_NAME, NOTIFY_PATH, NOTIFY_NAME)
-        .await
-        .ok()?;
+    let proxy = Proxy::new(conn, NOTIFY_NAME, NOTIFY_PATH, NOTIFY_NAME).await.ok()?;
     let reply = proxy
         .call_method(
             "Notify",
-            &(
-                config.id,
-                0u32,
-                icon,
-                summary,
-                body,
-                actions,
-                hints,
-                expire_ms(expire),
-            ),
+            &(config.id, 0u32, icon, summary, body, actions, hints, expire_ms(expire)),
         )
         .await;
     match reply.and_then(|m| m.body().deserialize::<u32>()) {
@@ -1133,10 +1059,8 @@ impl Open {
     }
 
     fn take(&mut self, tag: u32) -> Vec<u32> {
-        let ids: Vec<u32> = (self.0.iter())
-            .filter(|(_, (t, _))| *t == tag)
-            .map(|(id, _)| *id)
-            .collect();
+        let ids: Vec<u32> =
+            (self.0.iter()).filter(|(_, (t, _))| *t == tag).map(|(id, _)| *id).collect();
         for id in &ids {
             self.0.remove(id);
         }
@@ -1200,23 +1124,15 @@ async fn run(conn: Connection, shared: Shared, commands: async_channel::Receiver
     streams.push(
         commands
             .map(Wakeup::Cmd)
-            .chain(futures_util::stream::once(std::future::ready(
-                Wakeup::HandleDropped,
-            )))
+            .chain(futures_util::stream::once(std::future::ready(Wakeup::HandleDropped)))
             .boxed(),
     );
     if let Ok(dbus) = zbus::fdo::DBusProxy::new(&conn).await
-        && let Ok(s) = dbus
-            .receive_name_owner_changed_with_args(&[(0, WATCHER_NAME)])
-            .await
+        && let Ok(s) = dbus.receive_name_owner_changed_with_args(&[(0, WATCHER_NAME)]).await
     {
         streams.push(
             s.filter_map(|m| async move {
-                m.args()
-                    .ok()?
-                    .new_owner()
-                    .is_some()
-                    .then_some(Wakeup::WatcherUp)
+                m.args().ok()?.new_owner().is_some().then_some(Wakeup::WatcherUp)
             })
             .boxed(),
         );
@@ -1232,9 +1148,7 @@ async fn run(conn: Connection, shared: Shared, commands: async_channel::Receiver
     // Subscribing takes bus round trips, which must not hold up the commands or the loop's end.
     let bus = conn.clone();
     streams.push(
-        futures_util::stream::once(async move { balloon_signals(&bus).await })
-            .flatten()
-            .boxed(),
+        futures_util::stream::once(async move { balloon_signals(&bus).await }).flatten().boxed(),
     );
     while let Some(wake) = streams.next().await {
         match wake {
@@ -1262,10 +1176,8 @@ async fn run(conn: Connection, shared: Shared, commands: async_channel::Receiver
                 let shown = lock(&state).shown.icon.art().to_string();
                 let (icon, art) = balloon_look(&config, icon, art, &shown);
                 let hints = tray_hints(config.id, art, resident, urgent);
-                let id = notify(
-                    &conn, &config, &icon, &summary, &body, actions, hints, expire,
-                )
-                .await;
+                let id =
+                    notify(&conn, &config, &icon, &summary, &body, actions, hints, expire).await;
                 if let (Some(id), Some(tag)) = (id, tag) {
                     clickable.0.insert(id, (tag, resident));
                     open.0.insert(id, (tag, resident));
@@ -1294,16 +1206,10 @@ async fn run(conn: Connection, shared: Shared, commands: async_channel::Receiver
 async fn serve_item(conn: &Connection, shared: &Shared) -> zbus::Result<bool> {
     let server = conn.object_server();
     server.at(ITEM_PATH, Item(shared.clone())).await?;
-    server
-        .at(
-            ITEM_PATH,
-            Handoffs(shared.token.clone(), shared.state.clone()),
-        )
-        .await?;
+    server.at(ITEM_PATH, Handoffs(shared.token.clone(), shared.state.clone())).await?;
     server.at(MENU_PATH, Menu(shared.clone())).await?;
-    let owned = conn
-        .request_name_with_flags(shared.config.bus_name, RequestNameFlags::DO_NOT_QUEUE)
-        .await;
+    let owned =
+        conn.request_name_with_flags(shared.config.bus_name, RequestNameFlags::DO_NOT_QUEUE).await;
     Ok(matches!(owned, Ok(RequestNameReply::PrimaryOwner)))
 }
 
@@ -1322,10 +1228,7 @@ fn serve(conn: Connection, shared: Shared, commands: async_channel::Receiver<Cmd
     loop {
         let began = std::time::Instant::now();
         let id = shared.config.id;
-        match conn
-            .take()
-            .map_or_else(|| zbus::block_on(reconnect(&shared)), Ok)
-        {
+        match conn.take().map_or_else(|| zbus::block_on(reconnect(&shared)), Ok) {
             Ok(c) => {
                 let ended = zbus::block_on(async {
                     register(&c).await;
@@ -1381,9 +1284,8 @@ impl Started {
 /// Shows `initial` until the first `set_state`.
 pub fn start(config: Config, initial: Shown, wake: Wake) -> Started {
     let (ready_tx, ready_rx) = channel::<Started>();
-    let spawned = std::thread::Builder::new()
-        .name(format!("{}-dbus", config.id))
-        .spawn(move || {
+    let spawned =
+        std::thread::Builder::new().name(format!("{}-dbus", config.id)).spawn(move || {
             let up = zbus::block_on(async move {
                 let conn = match Connection::session().await {
                     Ok(c) => c,
@@ -1393,10 +1295,7 @@ pub fn start(config: Config, initial: Shown, wake: Wake) -> Started {
                         return None;
                     }
                 };
-                let state = Arc::new(Mutex::new(State {
-                    shown: initial,
-                    revision: 1,
-                }));
+                let state = Arc::new(Mutex::new(State { shown: initial, revision: 1 }));
                 let (msg_tx, msg_rx) = channel::<Msg>();
                 let token = Token::default();
                 let shared = Shared {
@@ -1422,10 +1321,7 @@ pub fn start(config: Config, initial: Shown, wake: Wake) -> Started {
                     }
                 }
                 let (cmd_tx, cmd_rx) = async_channel::unbounded::<Cmd>();
-                let handle = TrayHandle {
-                    commands: cmd_tx,
-                    token,
-                };
+                let handle = TrayHandle { commands: cmd_tx, token };
                 ready_tx
                     .send(Started::Running(handle, msg_rx))
                     .ok()
@@ -1499,15 +1395,8 @@ mod tests {
         };
         assert_eq!(id(&short, "Exit"), id(&long, "Exit"));
         assert_eq!(id(&long, "Exit"), Rows::id(&Row::Exit));
-        assert_eq!(
-            long.translate(Rows::clicked(&Row::Item(2))),
-            Some(Row::Item(2))
-        );
-        assert_eq!(
-            short.translate(Rows::clicked(&Row::Item(2))),
-            None,
-            "a row not shown"
-        );
+        assert_eq!(long.translate(Rows::clicked(&Row::Item(2))), Some(Row::Item(2)));
+        assert_eq!(short.translate(Rows::clicked(&Row::Item(2))), None, "a row not shown");
         assert_eq!(short.translate(Rows::clicked(&Row::Exit)), Some(Row::Exit));
         assert_eq!(long.translate(Msg::Activate(0, 0)), None);
     }
@@ -1546,20 +1435,12 @@ mod tests {
     /// A beacon can carry markup in its SSID; the daemon's body shows it as text.
     #[test]
     fn a_balloon_body_is_escaped_for_the_markup_subset() {
-        assert_eq!(
-            escape_markup("<b>x</b> & y"),
-            "&lt;b&gt;x&lt;/b&gt; &amp; y"
-        );
+        assert_eq!(escape_markup("<b>x</b> & y"), "&lt;b&gt;x&lt;/b&gt; &amp; y");
         let (tx, rx) = async_channel::unbounded::<Cmd>();
-        TrayHandle {
-            commands: tx,
-            token: Token::default(),
-        }
-        .notify("Wireless", "Connected to: <b>cafe</b>");
+        TrayHandle { commands: tx, token: Token::default() }
+            .notify("Wireless", "Connected to: <b>cafe</b>");
         match rx.try_recv().expect("the command") {
-            Cmd::Notify {
-                summary, body, tag, ..
-            } => {
+            Cmd::Notify { summary, body, tag, .. } => {
                 assert_eq!(summary, "Wireless");
                 assert_eq!(body, "Connected to: &lt;b&gt;cafe&lt;/b&gt;");
                 assert_eq!(tag, None);
@@ -1571,10 +1452,7 @@ mod tests {
     #[test]
     fn a_balloon_can_carry_its_own_icon_or_art() {
         let (tx, rx) = async_channel::unbounded::<Cmd>();
-        let tray = TrayHandle {
-            commands: tx,
-            token: Token::default(),
-        };
+        let tray = TrayHandle { commands: tx, token: Token::default() };
         tray.notify_with_icon("Low", "Cans", "audio-headphones");
         tray.notify("Plain", "");
         tray.notify_art("Connected", "", Some(3), "net-wired".into());
@@ -1601,9 +1479,8 @@ mod tests {
         tray.notify_ask("New drive", "", 1, &["Unlock"], Duration::from_secs(30));
         tray.notify_buttons("Received", "", 2, &["Open"]);
         tray.notify("Plain", "");
-        let timeouts: Vec<i32> = (sent.balloons().into_iter())
-            .map(|(_, expire)| expire_ms(expire))
-            .collect();
+        let timeouts: Vec<i32> =
+            (sent.balloons().into_iter()).map(|(_, expire)| expire_ms(expire)).collect();
         assert_eq!(timeouts, [30_000, -1, -1]);
     }
 
@@ -1616,32 +1493,15 @@ mod tests {
             notify_icon: "printer",
             raise: Raise::Activate,
         };
-        let error = Icon::Art(
-            "printer+error".into(),
-            Box::new(Icon::Name("printer".into())),
-        );
+        let error = Icon::Art("printer+error".into(), Box::new(Icon::Name("printer".into())));
         let look = |icon: Option<&str>, art: Option<&str>, shown: &Icon| {
-            balloon_look(
-                &config,
-                icon.map(Into::into),
-                art.map(Into::into),
-                shown.art(),
-            )
+            balloon_look(&config, icon.map(Into::into), art.map(Into::into), shown.art())
         };
-        assert_eq!(
-            look(None, None, &error),
-            ("printer".into(), Some("printer+error".into()))
-        );
+        assert_eq!(look(None, None, &error), ("printer".into(), Some("printer+error".into())));
         let plain = Icon::Name("printer".into());
         assert_eq!(look(None, None, &plain), ("printer".into(), None));
-        assert_eq!(
-            look(None, Some("printer"), &error),
-            ("printer".into(), Some("printer".into()))
-        );
-        assert_eq!(
-            look(Some("audio-headphones"), None, &error),
-            ("audio-headphones".into(), None)
-        );
+        assert_eq!(look(None, Some("printer"), &error), ("printer".into(), Some("printer".into())));
+        assert_eq!(look(Some("audio-headphones"), None, &error), ("audio-headphones".into(), None));
     }
 
     #[test]
@@ -1667,13 +1527,7 @@ mod tests {
             },
             revision: 1,
         }));
-        Shared {
-            state,
-            token: Token::default(),
-            msgs: channel().0,
-            wake: Arc::new(|| {}),
-            config,
-        }
+        Shared { state, token: Token::default(), msgs: channel().0, wake: Arc::new(|| {}), config }
     }
 
     /// How [`run`] ends on a p2p connection: with every handle dropped first, or once the
@@ -1726,14 +1580,8 @@ mod tests {
     #[test]
     fn a_second_instances_key_mark_waits_for_the_raise_and_a_pointer_token_drops_it() {
         let token = Token::default();
-        let handle = TrayHandle {
-            commands: async_channel::unbounded().0,
-            token: token.clone(),
-        };
-        let by_key = Handoff {
-            token: Some("t-key".into()),
-            by_key: true,
-        };
+        let handle = TrayHandle { commands: async_channel::unbounded().0, token: token.clone() };
+        let by_key = Handoff { token: Some("t-key".into()), by_key: true };
         Handoffs(token.clone(), test_shared().state).provide_platform_data(sent(&by_key));
         assert_eq!(handle.take_handoff(), Some(by_key.clone()));
         assert_eq!(handle.take_handoff(), None, "taken once");
@@ -1741,10 +1589,7 @@ mod tests {
         hand_token(&token, "t-click".into());
         assert_eq!(
             handle.take_handoff(),
-            Some(Handoff {
-                token: Some("t-click".into()),
-                by_key: false
-            })
+            Some(Handoff { token: Some("t-click".into()), by_key: false })
         );
     }
 
@@ -1754,30 +1599,11 @@ mod tests {
         let token = Token::default();
         let mut c = Clickable::default();
         c.0.insert(7, (42, false));
-        assert_eq!(
-            c.on(BalloonSignal::ActivationToken(7, "tok".into()), &token),
-            None
-        );
-        assert_eq!(
-            c.on(BalloonSignal::ActivationToken(8, "other".into()), &token),
-            None
-        );
-        assert_eq!(
-            token
-                .lock()
-                .unwrap()
-                .as_ref()
-                .and_then(|h| h.token.as_deref()),
-            Some("tok")
-        );
-        assert_eq!(
-            c.on(BalloonSignal::ActionInvoked(9, "default".into()), &token),
-            None
-        );
-        assert_eq!(
-            c.on(BalloonSignal::ActionInvoked(7, "open".into()), &token),
-            None
-        );
+        assert_eq!(c.on(BalloonSignal::ActivationToken(7, "tok".into()), &token), None);
+        assert_eq!(c.on(BalloonSignal::ActivationToken(8, "other".into()), &token), None);
+        assert_eq!(token.lock().unwrap().as_ref().and_then(|h| h.token.as_deref()), Some("tok"));
+        assert_eq!(c.on(BalloonSignal::ActionInvoked(9, "default".into()), &token), None);
+        assert_eq!(c.on(BalloonSignal::ActionInvoked(7, "open".into()), &token), None);
         assert_eq!(
             c.on(BalloonSignal::ActionInvoked(7, "default".into()), &token),
             Some(Msg::BalloonClicked(42))
@@ -1798,31 +1624,21 @@ mod tests {
         let mut c = Clickable::default();
         c.0.insert(4, (2, true));
         for _ in 0..2 {
-            assert_eq!(
-                c.on(BalloonSignal::ActivationToken(4, "tok".into()), &token),
-                None
-            );
+            assert_eq!(c.on(BalloonSignal::ActivationToken(4, "tok".into()), &token), None);
             assert_eq!(
                 c.on(BalloonSignal::ActionInvoked(4, "default".into()), &token),
                 Some(Msg::BalloonClicked(2))
             );
-            assert!(
-                token.lock().unwrap().take().is_some(),
-                "its token is handed on"
-            );
+            assert!(token.lock().unwrap().take().is_some(), "its token is handed on");
         }
         c.on(BalloonSignal::Closed(4), &token);
-        assert_eq!(
-            c.on(BalloonSignal::ActionInvoked(4, "default".into()), &token),
-            None
-        );
+        assert_eq!(c.on(BalloonSignal::ActionInvoked(4, "default".into()), &token), None);
     }
 
     #[test]
     fn a_withdraw_closes_the_open_balloons_of_its_tag() {
         let mut open = Open::default();
-        open.0
-            .extend([(4, 2), (5, 2), (6, 0), (7, 2)].map(|(id, tag)| (id, (tag, false))));
+        open.0.extend([(4, 2), (5, 2), (6, 0), (7, 2)].map(|(id, tag)| (id, (tag, false))));
         open.on(&BalloonSignal::Closed(7));
         open.on(&BalloonSignal::ActionInvoked(5, "default".into()));
         let mut ids = open.take(2);
@@ -1860,10 +1676,7 @@ mod tests {
         let token = Token::default();
         let mut c = Clickable::default();
         c.0.insert(5, (9, false));
-        assert_eq!(
-            c.on(BalloonSignal::ActionInvoked(5, "other".into()), &token),
-            None
-        );
+        assert_eq!(c.on(BalloonSignal::ActionInvoked(5, "other".into()), &token), None);
         assert_eq!(
             c.on(BalloonSignal::ActionInvoked(5, "button1".into()), &token),
             Some(Msg::BalloonButton(9, 1))
@@ -1908,14 +1721,8 @@ mod tests {
         };
         assert_eq!(s.fields().first(), Some(&Variant::I32(2)));
         assert_eq!(prop(&mute, "label"), Some(owned(Variant::from("Mute"))));
-        assert_eq!(
-            prop(&mute, "toggle-type"),
-            Some(owned(Variant::from("checkmark")))
-        );
-        assert_eq!(
-            prop(&mute, "toggle-state"),
-            Some(owned(Variant::from(1i32)))
-        );
+        assert_eq!(prop(&mute, "toggle-type"), Some(owned(Variant::from("checkmark"))));
+        assert_eq!(prop(&mute, "toggle-state"), Some(owned(Variant::from(1i32))));
         assert_eq!(prop(&mute, "enabled"), Some(owned(Variant::from(true))));
         assert_eq!(
             prop(&node_value(&Node::toggle(2, "Mute", false)), "toggle-state"),
@@ -1923,28 +1730,15 @@ mod tests {
         );
 
         let saver = node_value(&Node::radio(16, "Power saver", true));
-        assert_eq!(
-            prop(&saver, "toggle-type"),
-            Some(owned(Variant::from("radio")))
-        );
-        assert_eq!(
-            prop(&saver, "toggle-state"),
-            Some(owned(Variant::from(1i32)))
-        );
+        assert_eq!(prop(&saver, "toggle-type"), Some(owned(Variant::from("radio"))));
+        assert_eq!(prop(&saver, "toggle-state"), Some(owned(Variant::from(1i32))));
 
         let plain = node_value(&Node::row(1, "Exit"));
         assert_eq!(prop(&plain, "label"), Some(owned(Variant::from("Exit"))));
         assert_eq!(prop(&plain, "toggle-type"), None);
+        assert_eq!(prop(&plain, DEFAULT_PROP), None, "a plain row is no default");
         assert_eq!(
-            prop(&plain, DEFAULT_PROP),
-            None,
-            "a plain row is no default"
-        );
-        assert_eq!(
-            prop(
-                &node_value(&Node::row(5, "Open").as_default()),
-                DEFAULT_PROP
-            ),
+            prop(&node_value(&Node::row(5, "Open").as_default()), DEFAULT_PROP),
             Some(owned(Variant::from(true))),
             "the default row says so"
         );
@@ -1969,14 +1763,8 @@ mod tests {
             label(Node::row(1, "Tom && Jerry &Mode").marked()),
             Some(owned(Variant::from("Tom & Jerry _Mode")))
         );
-        assert_eq!(
-            label(Node::row(1, "HP_LaserJet")),
-            Some(owned(Variant::from("HP__LaserJet")))
-        );
-        assert_eq!(
-            label(Node::row(1, "my_&vpn").marked()),
-            Some(owned(Variant::from("my___vpn")))
-        );
+        assert_eq!(label(Node::row(1, "HP_LaserJet")), Some(owned(Variant::from("HP__LaserJet"))));
+        assert_eq!(label(Node::row(1, "my_&vpn").marked()), Some(owned(Variant::from("my___vpn"))));
         let marked = Node::row(1, "E&xit").marked();
         assert_eq!((marked.label.as_str(), marked.mnemonic), ("Exit", Some(1)));
     }

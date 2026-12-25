@@ -73,10 +73,9 @@ pub async fn keyboard(conn: &Connection) -> zbus::Result<Option<Keyboard>> {
         .deserialize()?;
     let read = |key: &str| match crate::prop::<String>(&props, key).unwrap_or_default() {
         v if xkb_names(&v) => Ok(v),
-        v => Err(zbus::Error::Failure(format!(
-            "{key} is no list of XKB names ({} bytes)",
-            v.len()
-        ))),
+        v => {
+            Err(zbus::Error::Failure(format!("{key} is no list of XKB names ({} bytes)", v.len())))
+        }
     };
     let keyboard = Keyboard {
         layout: read("X11Layout")?,
@@ -114,15 +113,9 @@ pub async fn set_system(
     interactive: bool,
 ) -> zbus::Result<()> {
     let list: Vec<String> = pairs.iter().map(|(k, v)| format!("{k}={v}")).collect();
-    conn.call_method(
-        Some(LOCALED),
-        LOCALED_PATH,
-        Some(LOCALED),
-        "SetLocale",
-        &(list, interactive),
-    )
-    .await
-    .map(|_| ())
+    conn.call_method(Some(LOCALED), LOCALED_PATH, Some(LOCALED), "SetLocale", &(list, interactive))
+        .await
+        .map(|_| ())
 }
 
 /// [`set_system`] under [`crate::polkit::asking`], then the locale as it reads after. Blocks on a
@@ -152,15 +145,9 @@ pub async fn set_own_language(conn: &Connection, language: &str) -> zbus::Result
         .await?
         .body()
         .deserialize()?;
-    conn.call_method(
-        Some(ACCOUNTS),
-        path.as_str(),
-        Some(USER_IFACE),
-        "SetLanguage",
-        &(language,),
-    )
-    .await
-    .map(|_| ())
+    conn.call_method(Some(ACCOUNTS), path.as_str(), Some(USER_IFACE), "SetLanguage", &(language,))
+        .await
+        .map(|_| ())
 }
 
 #[cfg(test)]
@@ -244,17 +231,10 @@ mod tests {
 
     #[test]
     fn localed_assignments_read_as_pairs() {
-        let list = [
-            "LANG=de_DE.UTF-8".to_string(),
-            "junk".into(),
-            "LC_TIME=C".into(),
-        ];
+        let list = ["LANG=de_DE.UTF-8".to_string(), "junk".into(), "LC_TIME=C".into()];
         assert_eq!(
             assignments(&list),
-            [
-                ("LANG".to_string(), "de_DE.UTF-8".to_string()),
-                ("LC_TIME".into(), "C".into())
-            ]
+            [("LANG".to_string(), "de_DE.UTF-8".to_string()), ("LC_TIME".into(), "C".into())]
         );
     }
 }

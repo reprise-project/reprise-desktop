@@ -14,27 +14,11 @@ pub struct Accel {
 
 impl Accel {
     pub const fn ctrl(sym: u32) -> Accel {
-        Accel {
-            mods: Mods {
-                logo: false,
-                ctrl: true,
-                alt: false,
-                shift: false,
-            },
-            sym: lower(sym),
-        }
+        Accel { mods: Mods { logo: false, ctrl: true, alt: false, shift: false }, sym: lower(sym) }
     }
 
     pub const fn ctrl_shift(sym: u32) -> Accel {
-        Accel {
-            mods: Mods {
-                logo: false,
-                ctrl: true,
-                alt: false,
-                shift: true,
-            },
-            sym: lower(sym),
-        }
+        Accel { mods: Mods { logo: false, ctrl: true, alt: false, shift: true }, sym: lower(sym) }
     }
 
     /// Shift and Caps Lock turn a letter's keysym uppercase, so a letter matches in either case;
@@ -58,10 +42,7 @@ const fn lower(sym: u32) -> u32 {
 
 /// The first match in `table` wins.
 pub fn find<R: Copy>(table: &[(Accel, R)], held: Mods, sym: u32) -> Option<R> {
-    table
-        .iter()
-        .find(|(a, _)| a.matches(held, sym))
-        .map(|&(_, r)| r)
+    table.iter().find(|(a, _)| a.matches(held, sym)).map(|&(_, r)| r)
 }
 
 pub fn item<R: PartialEq>(label: &str, table: &[(Accel, R)], row: R) -> MenuItem {
@@ -70,10 +51,7 @@ pub fn item<R: PartialEq>(label: &str, table: &[(Accel, R)], row: R) -> MenuItem
 
 /// The first key in `table` that runs `row`.
 pub fn shortcut<R: PartialEq>(table: &[(Accel, R)], row: R) -> Option<String> {
-    table
-        .iter()
-        .find(|(_, r)| *r == row)
-        .map(|(a, _)| a.spelling())
+    table.iter().find(|(_, r)| *r == row).map(|(a, _)| a.spelling())
 }
 
 #[cfg(test)]
@@ -84,12 +62,7 @@ mod tests {
     const TABLE: &[(Accel, u8)] = &[(Accel::ctrl(S), 1), (Accel::ctrl_shift(0x53), 2)];
 
     fn held(ctrl: bool, shift: bool, alt: bool) -> Mods {
-        Mods {
-            logo: false,
-            ctrl,
-            alt,
-            shift,
-        }
+        Mods { logo: false, ctrl, alt, shift }
     }
 
     #[test]

@@ -365,20 +365,14 @@ impl Notification {
     }
 
     pub fn app_icon(&self) -> NoticeIcon<'_> {
-        NoticeIcon {
-            sent: &self.app_icon,
-            art: self.art,
-        }
+        NoticeIcon { sent: &self.app_icon, art: self.art }
     }
 
     pub fn balloon_icon(&self) -> NoticeIcon<'_> {
         if self.image.is_empty() {
             self.app_icon()
         } else {
-            NoticeIcon {
-                sent: &self.image,
-                art: None,
-            }
+            NoticeIcon { sent: &self.image, art: None }
         }
     }
 
@@ -387,9 +381,7 @@ impl Notification {
     }
 
     pub fn button_actions(&self) -> impl Iterator<Item = &(String, String)> {
-        self.actions
-            .iter()
-            .filter(|(k, _)| k != notify::DEFAULT_ACTION)
+        self.actions.iter().filter(|(k, _)| k != notify::DEFAULT_ACTION)
     }
 }
 
@@ -550,17 +542,13 @@ impl Tray {
     pub fn item_at(&self, row: &Row, index: usize) -> Option<&TrayItem> {
         match row.at(index)? {
             Cell::Item(i) => self.items.get(i),
-            Cell::Hidden(i) => self
-                .hidden
-                .get(hidden_index(self.hidden.len(), row.revealed, i)?),
+            Cell::Hidden(i) => self.hidden.get(hidden_index(self.hidden.len(), row.revealed, i)?),
             Cell::Builtin(_) => None,
         }
     }
 
     pub(crate) fn calling(&self) -> Vec<bool> {
-        (self.shown().iter())
-            .map(|i| place::calls(i, behaviour_of(&self.choices, i)))
-            .collect()
+        (self.shown().iter()).map(|i| place::calls(i, behaviour_of(&self.choices, i))).collect()
     }
 
     /// The items a bar with `folded` of its own keeps behind its ^ cell or arrow.
@@ -647,9 +635,7 @@ impl Row {
 /// Where revealed cell `i` lies in `Tray::hidden`: the run shows its last items, nearest the shown
 /// icons. `None` when the run shrank under the draw.
 fn hidden_index(len: usize, revealed: usize, i: usize) -> Option<usize> {
-    (len + i)
-        .checked_sub(revealed)
-        .filter(|&k| k < len && i < revealed)
+    (len + i).checked_sub(revealed).filter(|&k| k < len && i < revealed)
 }
 
 pub fn keep_run<T>(icons: &mut Vec<T>, run: usize, kept: usize) {
@@ -680,9 +666,7 @@ pub fn item_pid(state: &State, bar: TreeId, index: usize) -> Option<i32> {
 }
 
 pub(crate) fn row(state: &State, bar: TreeId) -> Row {
-    state
-        .bar(bar)
-        .map_or_else(Row::default, |b| row_of(state, &b.layout))
+    state.bar(bar).map_or_else(Row::default, |b| row_of(state, &b.layout))
 }
 
 fn row_of(state: &State, layout: &reprisekit::taskbar::TaskbarLayout) -> Row {
@@ -698,9 +682,7 @@ fn row_of(state: &State, layout: &reprisekit::taskbar::TaskbarLayout) -> Row {
 pub(crate) fn behind(state: &State, output: &Output) -> Vec<TrayItem> {
     let bar = state.bars.iter().find(|b| b.output == *output);
     let folded = bar.map_or(0, |b| b.layout.tray_folded);
-    (state.tray.iter())
-        .flat_map(|t| t.behind(folded).cloned())
-        .collect()
+    (state.tray.iter()).flat_map(|t| t.behind(folded).cloned()).collect()
 }
 
 pub fn cell_at(state: &State, bar: TreeId, index: usize) -> Option<Cell> {
@@ -712,11 +694,7 @@ fn tray_readable(state: &mut State, fd: BorrowedFd) {
     // SAFETY: `fd` is the open eventfd and `counter` a live 8-byte local.
     // The result is ignored: EAGAIN only means another wake drained it.
     unsafe {
-        libc::read(
-            fd.as_raw_fd(),
-            &mut counter as *mut u64 as *mut libc::c_void,
-            8,
-        );
+        libc::read(fd.as_raw_fd(), &mut counter as *mut u64 as *mut libc::c_void, 8);
     }
     // Take the events out first: handling one may reach the tray again.
     let mut pending = Vec::new();
@@ -795,11 +773,7 @@ pub(crate) fn send_apps(state: &mut State) {
 #[cfg(test)]
 pub fn headless(
     state: &mut State,
-) -> (
-    std::sync::mpsc::Sender<TrayEvent>,
-    OwnedFd,
-    async_channel::Receiver<TrayCommand>,
-) {
+) -> (std::sync::mpsc::Sender<TrayEvent>, OwnedFd, async_channel::Receiver<TrayCommand>) {
     let eventfd = new_eventfd().expect("eventfd");
     let wake = eventfd.try_clone().expect("dup");
     let (tx, rx) = std::sync::mpsc::channel::<TrayEvent>();
@@ -826,10 +800,7 @@ fn install(
         Err(e) => {
             // Nothing would drain the event queue, so the thread must not
             // fill it.
-            log::warn!(
-                "tray: could not watch the eventfd ({}); tray disabled",
-                e.error
-            );
+            log::warn!("tray: could not watch the eventfd ({}); tray disabled", e.error);
             let _ = commands.try_send(TrayCommand::Shutdown);
             return;
         }
@@ -929,13 +900,7 @@ pub(crate) fn send(state: &mut State, cmd: TrayCommand) {
         && let Some(item) = tray.item(id)
     {
         let (pid, app) = (item.pid, item.app_id.clone().filter(|_| item.sandboxed));
-        let primary = matches!(
-            &cmd,
-            TrayCommand::Click {
-                kind: ClickKind::Activate,
-                ..
-            }
-        );
+        let primary = matches!(&cmd, TrayCommand::Click { kind: ClickKind::Activate, .. });
         let owner = primary.then(|| restore::owner(state, item)).flatten();
         if let Some(pid) = pid {
             crate::mapfocus::grant(pid, state.turns.at_act());
@@ -1130,11 +1095,7 @@ fn handle_event(state: &mut State, ev: TrayEvent) -> bool {
             let _ = reply.try_send(crate::inputdump::log(state));
             false
         }
-        TrayEvent::OnScreen {
-            act,
-            session,
-            reply,
-        } => {
+        TrayEvent::OnScreen { act, session, reply } => {
             let done = if !ours(state, &session, act.asked()) {
                 false
             } else if act != ScreenAct::Record && state.desktop_locked() {
@@ -1219,21 +1180,12 @@ fn handle_event(state: &mut State, ev: TrayEvent) -> bool {
             crate::idle::inhibition_changed(state);
             false
         }
-        TrayEvent::WindowsOf {
-            pids,
-            caller,
-            reply,
-        } => {
+        TrayEvent::WindowsOf { pids, caller, reply } => {
             let n = state.end_task_windows(&pids, caller.as_deref());
             let _ = reply.try_send(u32::try_from(n).unwrap_or(u32::MAX));
             false
         }
-        TrayEvent::OnWindow {
-            id,
-            act,
-            caller,
-            reply,
-        } => {
+        TrayEvent::OnWindow { id, act, caller, reply } => {
             let _ = reply.try_send(state.task_window(id, act, caller.as_deref()));
             false
         }
@@ -1245,30 +1197,17 @@ fn handle_event(state: &mut State, ev: TrayEvent) -> bool {
             let _ = reply.try_send(state.windows_by_app());
             false
         }
-        TrayEvent::ActivationFor {
-            lineage,
-            session,
-            reply,
-        } => {
+        TrayEvent::ActivationFor { lineage, session, reply } => {
             let token = state.token_for_focus_holder(&lineage, session);
             log::info!(
                 "activation for pid {:?}: {}",
                 lineage.first(),
-                if token.is_some() {
-                    "minted"
-                } else {
-                    "not the focus holder"
-                }
+                if token.is_some() { "minted" } else { "not the focus holder" }
             );
             let _ = reply.try_send(token.unwrap_or_default());
             false
         }
-        TrayEvent::Launch {
-            start,
-            lineage,
-            session,
-            reply,
-        } => {
+        TrayEvent::Launch { start, lineage, session, reply } => {
             state.start_asked(start, &lineage, session, move |started| {
                 let _ = reply.try_send(reprisebus::tray::started_wire(&started));
             });
@@ -1282,11 +1221,7 @@ fn handle_event(state: &mut State, ev: TrayEvent) -> bool {
             state.keyring_call(call, reply);
             false
         }
-        TrayEvent::WindowIcon {
-            lineages,
-            title,
-            reply,
-        } => {
+        TrayEvent::WindowIcon { lineages, title, reply } => {
             let found = crate::streamwindow::window_icon(state, &lineages, &title);
             let _ = reply.try_send(reprisebus::tray::WindowIcon::wire(found));
             false

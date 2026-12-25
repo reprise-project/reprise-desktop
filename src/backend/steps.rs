@@ -20,11 +20,7 @@ use super::{Backend, Flip, Head, Screen, commit, device_added, is_master, screen
 
 impl Backend {
     pub(super) fn quiet(&self) -> bool {
-        commit::quiet(
-            self.tracks(),
-            !self.retiring.is_empty(),
-            std::time::Instant::now(),
-        )
+        commit::quiet(self.tracks(), !self.retiring.is_empty(), std::time::Instant::now())
     }
 
     fn modes_settle(&self) -> bool {
@@ -142,11 +138,7 @@ pub(super) struct PendingMode<M> {
 
 impl<M> PendingMode<M> {
     pub fn new(mode: M) -> Self {
-        PendingMode {
-            mode,
-            tries: 0,
-            at: None,
-        }
+        PendingMode { mode, tries: 0, at: None }
     }
 
     pub fn due(&self, now: Instant) -> bool {
@@ -164,11 +156,7 @@ impl<M> PendingMode<M> {
             return None;
         }
         let wait = commit::backoff_after(self.tries);
-        let next = PendingMode {
-            tries,
-            at: Some(now + wait),
-            ..self
-        };
+        let next = PendingMode { tries, at: Some(now + wait), ..self };
         Some((next, wait))
     }
 }
@@ -180,9 +168,8 @@ impl Backend {
             return None;
         }
         let devices = || self.devices.iter().map(|(_, d)| d);
-        let unprobed = (devices().filter_map(|d| d.probe.as_ref()))
-            .map(|p| p.left.len())
-            .reduce(|a, b| a + b);
+        let unprobed =
+            (devices().filter_map(|d| d.probe.as_ref())).map(|p| p.left.len()).reduce(|a, b| a + b);
         let step = next_step(
             devices().any(|d| d.back.ready()),
             devices().any(|d| d.rescan),
@@ -208,10 +195,7 @@ impl Backend {
 
     /// The soonest of the backed-off tries.
     fn mode_waits_until(&self, now: Instant) -> Option<Instant> {
-        self.surfaces
-            .values()
-            .filter_map(|s| s.pending_mode?.waits_until(now))
-            .min()
+        self.surfaces.values().filter_map(|s| s.pending_mode?.waits_until(now)).min()
     }
 }
 
@@ -283,27 +267,20 @@ fn quiet_step(state: &mut State) {
             }
         }
         Step::Probe => {
-            let rescan = (b.devices.iter())
-                .find(|(_, d)| d.rescan && d.probe.is_none())
-                .map(|(n, _)| n);
+            let rescan =
+                (b.devices.iter()).find(|(_, d)| d.rescan && d.probe.is_none()).map(|(n, _)| n);
             if let Some(node) = rescan {
                 gated(b, "connector list");
                 let Some(d) = b.devices.get_mut(node) else {
                     return;
                 };
-                let left = d
-                    .drm
-                    .resource_handles()
-                    .map(|r| r.connectors().to_vec())
-                    .unwrap_or_else(|e| {
+                let left =
+                    d.drm.resource_handles().map(|r| r.connectors().to_vec()).unwrap_or_else(|e| {
                         log::warn!("connector scan: {e}");
                         Vec::new()
                     });
                 d.rescan = false;
-                d.probe = Some(Probe {
-                    left,
-                    infos: HashMap::new(),
-                });
+                d.probe = Some(Probe { left, infos: HashMap::new() });
             }
             gated(b, "connector probe");
             let probing = (b.devices.iter_mut())
@@ -369,11 +346,7 @@ fn quiet_step(state: &mut State) {
                 crate::outputmgmt::publish(state);
                 return;
             }
-            let Some(s) = state
-                .backend
-                .as_mut()
-                .and_then(|b| b.surfaces.get_mut(&head))
-            else {
+            let Some(s) = state.backend.as_mut().and_then(|b| b.surfaces.get_mut(&head)) else {
                 return;
             };
             match pending.refused(now) {
@@ -423,17 +396,15 @@ pub(super) fn watch(state: &mut State) {
     if b.watch.is_some() {
         return;
     }
-    let token = state
-        .handle
-        .insert_source(Timer::from_duration(WATCH_EVERY), |_, _, state| {
-            if watch_tick(state) {
-                return TimeoutAction::ToDuration(WATCH_EVERY);
-            }
-            if let Some(b) = state.backend.as_mut() {
-                b.watch = None;
-            }
-            TimeoutAction::Drop
-        });
+    let token = state.handle.insert_source(Timer::from_duration(WATCH_EVERY), |_, _, state| {
+        if watch_tick(state) {
+            return TimeoutAction::ToDuration(WATCH_EVERY);
+        }
+        if let Some(b) = state.backend.as_mut() {
+            b.watch = None;
+        }
+        TimeoutAction::Drop
+    });
     match token {
         Ok(t) => {
             if let Some(b) = state.backend.as_mut() {
@@ -479,13 +450,8 @@ fn watch_tick(state: &mut State) -> bool {
         .map(|(head, _)| *head)
         .collect();
     if newly {
-        let held: Vec<Output> = state
-            .scene
-            .outputs()
-            .iter()
-            .filter(|o| stalled(state, o))
-            .cloned()
-            .collect();
+        let held: Vec<Output> =
+            state.scene.outputs().iter().filter(|o| stalled(state, o)).cloned().collect();
         for output in &held {
             crate::sessionlock::stalled(state, output);
             crate::power::stalled(state, output);
@@ -501,8 +467,5 @@ fn watch_tick(state: &mut State) -> bool {
     if quiet(state) {
         render_waiting(state);
     }
-    state
-        .backend
-        .as_ref()
-        .is_some_and(|b| b.tracks().any(|t| !t.idle()))
+    state.backend.as_ref().is_some_and(|b| b.tracks().any(|t| !t.idle()))
 }

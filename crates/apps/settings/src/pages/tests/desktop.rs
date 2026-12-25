@@ -15,16 +15,8 @@ fn start_menu_holds_its_style_banner_and_quick_launch_check() {
         assert_moved(id, Page::Taskbar, Page::StartMenu);
     }
     let s = built();
-    assert!(
-        s.pages[Page::StartMenu.index()]
-            .item("startmenu_banner")
-            .is_some()
-    );
-    assert!(
-        s.pages[Page::Taskbar.index()]
-            .item("startmenu_banner")
-            .is_none()
-    );
+    assert!(s.pages[Page::StartMenu.index()].item("startmenu_banner").is_some());
+    assert!(s.pages[Page::Taskbar.index()].item("startmenu_banner").is_none());
     assert_eq!(
         keys_on(&s, Page::StartMenu),
         [".startmenu_banner", ".startmenu_style", "taskbar.pinned"]
@@ -32,16 +24,10 @@ fn start_menu_holds_its_style_banner_and_quick_launch_check() {
     let p = Page::StartMenu;
     assert_eq!(rect(&s, p, "startmenu_style"), Rect::new(134, 44, 244, 21));
     assert_eq!(rect(&s, p, "startmenu_banner"), Rect::new(134, 70, 244, 20));
-    assert_eq!(
-        crate::menupage::tree_rect(Area::MIN),
-        Rect::new(20, 100, 275, 168)
-    );
+    assert_eq!(crate::menupage::tree_rect(Area::MIN), Rect::new(20, 100, 275, 168));
     assert_eq!(rect(&s, p, "ql_group"), Rect::new(20, 284, 358, 156));
     assert_eq!(rect(&s, p, "taskbar_pinned"), Rect::new(32, 304, 13, 13));
-    assert_eq!(
-        crate::quickpage::list_rect(Area::MIN),
-        Rect::new(32, 326, 251, 106)
-    );
+    assert_eq!(crate::quickpage::list_rect(Area::MIN), Rect::new(32, 326, 251, 106));
     inside_page(&s, p);
 }
 
@@ -63,21 +49,11 @@ fn the_blue_and_glass_styles_show_their_menus_options_in_the_trees_place() {
         ]
     );
     assert_eq!(rect(&s, p, "sm_places"), Rect::new(20, 84, 358, 96));
-    let tops: Vec<(i32, i32)> = PLACES
-        .iter()
-        .map(|(id, _)| (rect(&s, p, id).x, rect(&s, p, id).y))
-        .collect();
+    let tops: Vec<(i32, i32)> =
+        PLACES.iter().map(|(id, _)| (rect(&s, p, id).x, rect(&s, p, id).y)).collect();
     assert_eq!(
         tops,
-        [
-            (32, 104),
-            (32, 122),
-            (32, 140),
-            (32, 158),
-            (199, 104),
-            (199, 122),
-            (199, 140)
-        ]
+        [(32, 104), (32, 122), (32, 140), (32, 158), (199, 104), (199, 122), (199, 140)]
     );
     assert_eq!(rect(&s, p, POWER), Rect::new(134, 188, 120, 21));
     assert_eq!(rect(&s, p, PROGRAMS).y, 214);
@@ -102,10 +78,7 @@ fn the_start_menu_page_swaps_with_the_style_and_keeps_quick_launch() {
     assert_eq!(want.startmenu_style, "glass");
     assert!(s.pages[p.index()].item(TREE).is_none());
     assert!(enabled_on(&s, p, POWER), "Glass has a power button");
-    assert!(
-        enabled_on(&s, p, crate::quickpage::REMOVE),
-        "the pick stays"
-    );
+    assert!(enabled_on(&s, p, crate::quickpage::REMOVE), "the pick stays");
     tick(&mut s, &mut want, p, PLACES[1].0, false);
     assert!(!want.startmenu_places.contains(&"pictures".to_string()));
     pick(&mut s, &mut want, p, POWER, 2);
@@ -158,14 +131,8 @@ fn search_and_switcher_notes_name_their_keys() {
     );
     assert_eq!(flip_note(&d), "Super+Tab shows them; Glass only.");
     assert_eq!(flip_note(&[]), "No key shows them; Glass only.");
-    assert_eq!(
-        overview_note(&d),
-        "Super+W shows this desktop's windows side by side."
-    );
-    assert_eq!(
-        overview_note(&[]),
-        "Every window of this desktop side by side."
-    );
+    assert_eq!(overview_note(&d), "Super+W shows this desktop's windows side by side.");
+    assert_eq!(overview_note(&[]), "Every window of this desktop side by side.");
 }
 
 #[test]
@@ -178,15 +145,10 @@ fn the_key_notes_follow_rebinding() {
     show_keys(&mut s, &binds);
     assert_eq!(
         lines(&s, Page::Search, SEARCH_NOTE),
-        [
-            "Ctrl+Alt+Space opens a search box, which finds installed programs as you type their \
-             names. The Start menu's search box follows these too."
-        ]
+        ["Ctrl+Alt+Space opens a search box, which finds installed programs as you type their \
+             names. The Start menu's search box follows these too."]
     );
-    assert_eq!(
-        lines(&s, Page::Switcher, FLIP_NOTE),
-        ["Super+Tab shows them; Glass only."]
-    );
+    assert_eq!(lines(&s, Page::Switcher, FLIP_NOTE), ["Super+Tab shows them; Glass only."]);
     assert_eq!(
         lines(&s, Page::Switcher, OVERVIEW_NOTE),
         ["Super+W shows this desktop's windows side by side."]
@@ -196,21 +158,13 @@ fn the_key_notes_follow_rebinding() {
         ["Keep a &clipboard history (Super+V opens it)"]
     );
     show_keys(&mut s, &[]);
-    assert_eq!(
-        lines(&s, Page::Privacy, "clipboard_history"),
-        ["Keep a &clipboard history"]
-    );
+    assert_eq!(lines(&s, Page::Privacy, "clipboard_history"), ["Keep a &clipboard history"]);
     assert_eq!(
         lines(&s, Page::Search, SEARCH_NOTE),
-        [
-            "The search box finds installed programs as you type their names. The Start menu's \
-             search box follows these too."
-        ]
+        ["The search box finds installed programs as you type their names. The Start menu's \
+             search box follows these too."]
     );
-    assert_eq!(
-        lines(&s, Page::Switcher, FLIP_NOTE),
-        ["No key shows them; Glass only."]
-    );
+    assert_eq!(lines(&s, Page::Switcher, FLIP_NOTE), ["No key shows them; Glass only."]);
     assert_eq!(
         lines(&s, Page::Switcher, OVERVIEW_NOTE),
         ["Every window of this desktop side by side."]
@@ -247,31 +201,16 @@ fn the_virtual_desktops_page_geometry() {
     assert_eq!(rect(&s, p, "use_desktops"), Rect::new(32, 64, 13, 13));
     assert_eq!(rect(&s, p, "desktops_label"), Rect::new(50, 88, 206, 13));
     assert_eq!(rect(&s, p, "desktops"), Rect::new(260, 84, 50, 20));
-    assert_eq!(
-        rect(&s, p, "desktop_animation"),
-        Rect::new(164, 110, 130, 21)
-    );
-    assert_eq!(
-        rect(&s, p, "desktop_animation_ms"),
-        Rect::new(164, 136, 50, 20)
-    );
+    assert_eq!(rect(&s, p, "desktop_animation"), Rect::new(164, 110, 130, 21));
+    assert_eq!(rect(&s, p, "desktop_animation_ms"), Rect::new(164, 136, 50, 20));
     assert_eq!(rect(&s, p, "duration_units"), Rect::new(220, 140, 60, 13));
     assert_eq!(rect(&s, p, "pager_mark_label"), Rect::new(50, 166, 190, 13));
     assert_eq!(rect(&s, p, "pager_mark"), Rect::new(50, 184, 134, 21));
     assert_eq!(rect(&s, p, "wheel_on_desktop"), Rect::new(50, 214, 13, 13));
-    assert_eq!(
-        rect(&s, p, "desktop_names_label"),
-        Rect::new(50, 242, 90, 13)
-    );
+    assert_eq!(rect(&s, p, "desktop_names_label"), Rect::new(50, 242, 90, 13));
     assert_eq!(rect(&s, p, DESKTOP_NAMES), Rect::new(144, 238, 222, 20));
-    assert_eq!(
-        rect(&s, p, "desktop_names_note"),
-        Rect::new(50, 264, 316, 13)
-    );
-    assert_eq!(
-        rect(&s, p, "desktop_animation_note"),
-        Rect::new(20, 296, 358, 13)
-    );
+    assert_eq!(rect(&s, p, "desktop_names_note"), Rect::new(50, 264, 316, 13));
+    assert_eq!(rect(&s, p, "desktop_animation_note"), Rect::new(20, 296, 358, 13));
     inside_page(&s, p);
 }
 
@@ -282,23 +221,16 @@ fn the_wheel_on_desktop_box_writes_its_key_and_greys_with_one_desktop() {
     let s = with(&got);
     assert_eq!(s.pages[p.index()].checked("wheel_on_desktop"), Some(false));
     assert!(enabled_on(&s, p, "wheel_on_desktop"));
-    let mut s = with(&Settings {
-        wheel_on_desktop: true,
-        ..Settings::default()
-    });
+    let mut s = with(&Settings { wheel_on_desktop: true, ..Settings::default() });
     assert_eq!(s.pages[p.index()].checked("wheel_on_desktop"), Some(true));
-    if let Some(Control::Check { checked, .. }) = s.pages[p.index()]
-        .item_mut("wheel_on_desktop")
-        .map(|i| &mut i.control)
+    if let Some(Control::Check { checked, .. }) =
+        s.pages[p.index()].item_mut("wheel_on_desktop").map(|i| &mut i.control)
     {
         *checked = true;
     }
     read_one(&s, "wheel_on_desktop", &mut got);
     assert!(got.wheel_on_desktop);
-    let one = with(&Settings {
-        desktops: 1,
-        ..Settings::default()
-    });
+    let one = with(&Settings { desktops: 1, ..Settings::default() });
     assert!(!enabled_on(&one, p, "wheel_on_desktop"));
 }
 
@@ -310,19 +242,15 @@ fn desktop_names_go_in_apart_by_commas_and_come_back_entry_for_entry() {
         ..Settings::default()
     });
     assert_eq!(s.pages[p.index()].edit_text(DESKTOP_NAMES), "Work, , Chat");
-    if let Some(Control::Edit { edit, .. }) = s.pages[p.index()]
-        .item_mut(DESKTOP_NAMES)
-        .map(|i| &mut i.control)
+    if let Some(Control::Edit { edit, .. }) =
+        s.pages[p.index()].item_mut(DESKTOP_NAMES).map(|i| &mut i.control)
     {
         *edit = reprisekit::textedit::TextEdit::new(" Mail ,,Music, , ".to_string(), false);
     }
     let mut got = Settings::default();
     read_one(&s, DESKTOP_NAMES, &mut got);
     assert_eq!(got.desktop_names, ["Mail", "", "Music"]);
-    let one = with(&Settings {
-        desktops: 1,
-        ..Settings::default()
-    });
+    let one = with(&Settings { desktops: 1, ..Settings::default() });
     assert!(!enabled_on(&one, p, DESKTOP_NAMES));
 }
 
@@ -360,29 +288,16 @@ fn the_wheel_on_desktop_row_pins_its_pixels_in_every_look() {
     let on = row_pins(&f, row);
     f.set_enabled("wheel_on_desktop", false);
     let greyed = row_pins(&f, row);
-    check_rows(
-        "wheel_on_desktop_row",
-        &["off", "ticked", "greyed"],
-        &[off, on, greyed],
-    );
+    check_rows("wheel_on_desktop_row", &["off", "ticked", "greyed"], &[off, on, greyed]);
 }
 
 #[test]
 fn use_virtual_desktops_sets_one_and_greys_the_rest() {
-    let one = Settings {
-        desktops: 1,
-        desktop_animation: "slide".into(),
-        ..Settings::default()
-    };
+    let one = Settings { desktops: 1, desktop_animation: "slide".into(), ..Settings::default() };
     let mut s = with(&one);
     let p = Page::VirtualDesktops;
     assert_eq!(s.pages[p.index()].checked("use_desktops"), Some(false));
-    for id in [
-        "desktops",
-        "desktops_label",
-        "desktop_animation",
-        "desktop_animation_ms",
-    ] {
+    for id in ["desktops", "desktops_label", "desktop_animation", "desktop_animation_ms"] {
         assert!(!enabled_on(&s, p, id), "{id} greys with one desktop");
     }
     match &s.pages[p.index()].item("desktops").unwrap().control {
@@ -391,9 +306,8 @@ fn use_virtual_desktops_sets_one_and_greys_the_rest() {
     }
 
     let mut got = one.clone();
-    if let Some(Control::Check { checked, .. }) = s.pages[p.index()]
-        .item_mut("use_desktops")
-        .map(|i| &mut i.control)
+    if let Some(Control::Check { checked, .. }) =
+        s.pages[p.index()].item_mut("use_desktops").map(|i| &mut i.control)
     {
         *checked = true;
     }
@@ -404,9 +318,8 @@ fn use_virtual_desktops_sets_one_and_greys_the_rest() {
         assert!(enabled_on(&s, p, id), "{id} comes back");
     }
 
-    if let Some(Control::Check { checked, .. }) = s.pages[p.index()]
-        .item_mut("use_desktops")
-        .map(|i| &mut i.control)
+    if let Some(Control::Check { checked, .. }) =
+        s.pages[p.index()].item_mut("use_desktops").map(|i| &mut i.control)
     {
         *checked = false;
     }
@@ -421,10 +334,7 @@ fn the_duration_follows_the_animation() {
     assert!(enabled_on(&s, p, "desktop_animation"));
     assert!(!enabled_on(&s, p, "desktop_animation_ms"), "no animation");
     assert!(!enabled_on(&s, p, "duration_units"));
-    let fade = Settings {
-        desktop_animation: "fade".into(),
-        ..Settings::default()
-    };
+    let fade = Settings { desktop_animation: "fade".into(), ..Settings::default() };
     follow(&mut s, &fade);
     assert!(enabled_on(&s, p, "desktop_animation_ms"));
 }
@@ -432,25 +342,15 @@ fn the_duration_follows_the_animation() {
 #[test]
 fn the_refresh_rate_follows_what_shows_a_live_picture() {
     let p = Page::Taskbar;
-    let still = Settings {
-        switcher_preview: false,
-        preview_taskbar: false,
-        ..Settings::default()
-    };
+    let still = Settings { switcher_preview: false, preview_taskbar: false, ..Settings::default() };
     let mut s = with(&still);
     for id in FPS_CONTROLS {
         assert!(!enabled_on(&s, p, id), "{id} greys with no live picture");
     }
-    let thumbs = Settings {
-        switcher_style: "thumbnails".into(),
-        ..still.clone()
-    };
+    let thumbs = Settings { switcher_style: "thumbnails".into(), ..still.clone() };
     follow(&mut s, &thumbs);
     assert!(enabled_on(&s, p, "previews_fps"), "thumbnails are live");
-    let taskbar = Settings {
-        preview_taskbar: true,
-        ..still
-    };
+    let taskbar = Settings { preview_taskbar: true, ..still };
     follow(&mut s, &taskbar);
     assert!(enabled_on(&s, p, "previews_fps"));
 }
@@ -468,18 +368,12 @@ fn named_combos_show_labels_and_carry_values() {
         _ => panic!("{id} is a combo"),
     };
     assert_eq!(shown(Page::Switcher, "switcher_style"), "Thumbnails");
-    assert_eq!(
-        shown(Page::VirtualDesktops, "desktop_animation"),
-        "Slide vertically"
-    );
+    assert_eq!(shown(Page::VirtualDesktops, "desktop_animation"), "Slide vertically");
     let mut got = Settings::default();
     read_all(&s, &mut got);
     assert_eq!(got, want);
 
-    let odd = Settings {
-        desktop_animation: "spin".into(),
-        ..Settings::default()
-    };
+    let odd = Settings { desktop_animation: "spin".into(), ..Settings::default() };
     let s = with(&odd);
     let mut got = Settings::default();
     read_all(&s, &mut got);
@@ -511,10 +405,7 @@ fn the_pager_mark_greys_outside_glass() {
 #[test]
 fn the_snap_bar_and_distance_grey_with_drag_snapping_off() {
     let p = Page::WindowBehavior;
-    let off = Settings {
-        snap_enabled: false,
-        ..Settings::default()
-    };
+    let off = Settings { snap_enabled: false, ..Settings::default() };
     let mut s = with(&off);
     for id in DRAG_SNAP_CONTROLS {
         assert!(!enabled_on(&s, p, id), "{id} greys: it needs drags");
@@ -532,18 +423,12 @@ fn a_key_note_shows_an_ampersand_key_as_typed() {
         .map(|action| Shortcut::new("Super+ampersand", action, ""));
     let mut s = built();
     show_keys(&mut s, &binds);
-    assert_eq!(
-        lines(&s, Page::Switcher, FLIP_NOTE),
-        ["Super+&& shows them; Glass only."]
-    );
+    assert_eq!(lines(&s, Page::Switcher, FLIP_NOTE), ["Super+&& shows them; Glass only."]);
     assert_eq!(
         lines(&s, Page::Switcher, OVERVIEW_NOTE),
         ["Super+&& shows this desktop's windows side by side."]
     );
-    assert_eq!(
-        lines(&s, Page::Keyboard, KB_SWITCH_NOTE),
-        ["Super+&& switches them."]
-    );
+    assert_eq!(lines(&s, Page::Keyboard, KB_SWITCH_NOTE), ["Super+&& switches them."]);
     assert_eq!(
         lines(&s, Page::Privacy, "clipboard_history"),
         ["Keep a &clipboard history (Super+&& opens it)"]
@@ -563,33 +448,20 @@ fn the_flip_check_greys_outside_glass() {
     assert_eq!(s.pages[p.index()].checked("switcher_flip"), Some(true));
     follow(&mut s, &on("blue"));
     assert!(!enabled_on(&s, p, "switcher_flip"), "greyed under Blue");
-    assert!(
-        enabled_on(&s, p, FLIP_NOTE),
-        "its note says why, so it stays lit"
-    );
+    assert!(enabled_on(&s, p, FLIP_NOTE), "its note says why, so it stays lit");
     follow(&mut s, &on("glass"));
     assert!(enabled_on(&s, p, "switcher_flip"), "enabled under Glass");
 }
 
 #[test]
 fn the_pager_mark_combo_carries_its_value() {
-    let want = Settings {
-        pager_mark: "tile".into(),
-        ..Settings::default()
-    };
+    let want = Settings { pager_mark: "tile".into(), ..Settings::default() };
     let s = with(&want);
-    match &s.pages[Page::VirtualDesktops.index()]
-        .item("pager_mark")
-        .unwrap()
-        .control
-    {
+    match &s.pages[Page::VirtualDesktops.index()].item("pager_mark").unwrap().control {
         Control::Combo(c) => assert_eq!(c.items[c.selected].text, "Glass tile"),
         _ => panic!("a combo"),
     }
-    let odd = Settings {
-        pager_mark: "box".into(),
-        ..Settings::default()
-    };
+    let odd = Settings { pager_mark: "box".into(), ..Settings::default() };
     let s = with(&odd);
     let mut got = Settings::default();
     read_all(&s, &mut got);
@@ -602,15 +474,9 @@ fn the_taskbar_page_geometry() {
     let p = Page::Taskbar;
     assert_eq!(rect(&s, p, "location_label"), Rect::new(20, 48, 100, 13));
     assert_eq!(rect(&s, p, "taskbar_position"), Rect::new(124, 44, 120, 21));
-    assert_eq!(
-        rect(&s, p, "taskbar_height_label"),
-        Rect::new(254, 48, 44, 13)
-    );
+    assert_eq!(rect(&s, p, "taskbar_height_label"), Rect::new(254, 48, 44, 13));
     assert_eq!(rect(&s, p, "taskbar_height"), Rect::new(302, 44, 50, 20));
-    assert_eq!(
-        rect(&s, p, "taskbar_height_units"),
-        Rect::new(358, 48, 20, 13)
-    );
+    assert_eq!(rect(&s, p, "taskbar_height_units"), Rect::new(358, 48, 20, 13));
     assert_eq!(rect(&s, p, "buttons_label"), Rect::new(20, 76, 100, 13));
     assert_eq!(rect(&s, p, "taskbar_buttons"), Rect::new(124, 72, 230, 21));
     for (i, id) in [
@@ -629,26 +495,13 @@ fn the_taskbar_page_geometry() {
     .enumerate()
     {
         let x = if id == "taskbar_per_monitor" { 38 } else { 20 };
-        assert_eq!(
-            rect(&s, p, id),
-            Rect::new(x, 129 + 18 * i as i32, 13, 13),
-            "{id} is row {i}"
-        );
+        assert_eq!(rect(&s, p, id), Rect::new(x, 129 + 18 * i as i32, 13, 13), "{id} is row {i}");
     }
     assert_eq!(rect(&s, p, "taskbar_note"), Rect::new(20, 100, 358, 13));
-    assert_eq!(
-        rect(&s, p, "taskbar_height_note"),
-        Rect::new(20, 113, 358, 13)
-    );
+    assert_eq!(rect(&s, p, "taskbar_height_note"), Rect::new(20, 113, 358, 13));
     assert_eq!(rect(&s, p, TRAY_CUSTOMIZE), Rect::new(294, 232, 84, 23));
-    assert_eq!(
-        rect(&s, p, "taskbar_slide_note"),
-        Rect::new(282, 273, 96, 13)
-    );
-    assert_eq!(
-        rect(&s, p, "taskbar_events_note"),
-        Rect::new(180, 291, 198, 13)
-    );
+    assert_eq!(rect(&s, p, "taskbar_slide_note"), Rect::new(282, 273, 96, 13));
+    assert_eq!(rect(&s, p, "taskbar_events_note"), Rect::new(180, 291, 198, 13));
     assert_eq!(rect(&s, p, "taskbar_auto_hide").y, 309);
     for (i, id) in REVEAL_CONTROLS.into_iter().enumerate() {
         assert_eq!(
@@ -698,27 +551,15 @@ fn the_taskbar_note_gives_the_height_the_text_size_grows_the_bar_to() {
         s.taskbar_height = taskbar_height.unwrap_or(s.taskbar_height);
         lines(&with(&s), Page::Taskbar, "taskbar_height_note")
     };
-    assert_eq!(
-        note("blue", 100, None),
-        ["At this text size the taskbar is 30 px tall."]
-    );
-    assert_eq!(
-        note("blue", 150, None),
-        ["At this text size the taskbar is 37 px tall."]
-    );
-    assert_eq!(
-        note("classic", 150, Some(40)),
-        ["At this text size the taskbar is 47 px tall."]
-    );
+    assert_eq!(note("blue", 100, None), ["At this text size the taskbar is 30 px tall."]);
+    assert_eq!(note("blue", 150, None), ["At this text size the taskbar is 37 px tall."]);
+    assert_eq!(note("classic", 150, Some(40)), ["At this text size the taskbar is 47 px tall."]);
 }
 
 #[test]
 fn a_side_taskbars_size_box_holds_its_width() {
     let p = Page::Taskbar;
-    let mut got = Settings {
-        taskbar_height: 40,
-        ..Settings::default()
-    };
+    let mut got = Settings { taskbar_height: 40, ..Settings::default() };
     let mut s = with(&got);
     let field = |s: &PropSheet, id: &str| match s.pages[p.index()].item(id).map(|i| &i.control) {
         Some(Control::UpDown(u)) => Some((u.value(), u.enabled)),
@@ -735,9 +576,8 @@ fn a_side_taskbars_size_box_holds_its_width() {
         lines(&s, p, "taskbar_height_note"),
         ["With 0, the interface decides how wide the taskbar is."]
     );
-    if let Some(Control::UpDown(u)) = s.pages[p.index()]
-        .item_mut("taskbar_side_width")
-        .map(|i| &mut i.control)
+    if let Some(Control::UpDown(u)) =
+        s.pages[p.index()].item_mut("taskbar_side_width").map(|i| &mut i.control)
     {
         u.set(120);
     }
@@ -762,24 +602,13 @@ fn glass_small_icons_grey_the_height_box_at_the_small_bars_height() {
     let mut got = Settings::for_interface("glass");
     got.interface = "glass".into();
     let mut s = with(&got);
-    let (label, units) = (
-        rect(&s, p, "taskbar_height_label"),
-        rect(&s, p, "taskbar_height_units"),
-    );
+    let (label, units) = (rect(&s, p, "taskbar_height_label"), rect(&s, p, "taskbar_height_units"));
     let row = Rect::new(label.x, 44, units.right() - label.x, 20);
     assert_eq!(height(&s), (40, true));
     let lit = sheet_row_pins(&s, p, row);
     tick(&mut s, &mut got, p, "taskbar_small_icons", true);
-    assert_eq!(
-        height(&s),
-        (30, false),
-        "the box shows the bar's height and greys"
-    );
-    check_rows(
-        "taskbar_height_box",
-        &["own", "small icons"],
-        &[lit, sheet_row_pins(&s, p, row)],
-    );
+    assert_eq!(height(&s), (30, false), "the box shows the bar's height and greys");
+    check_rows("taskbar_height_box", &["own", "small icons"], &[lit, sheet_row_pins(&s, p, row)]);
     for id in TASKBAR_HEIGHT_CONTROLS {
         assert!(!enabled_on(&s, p, id), "{id}");
     }
@@ -787,29 +616,19 @@ fn glass_small_icons_grey_the_height_box_at_the_small_bars_height() {
         lines(&s, p, "taskbar_height_note"),
         ["At this text size the taskbar is 30 px tall."]
     );
-    assert_eq!(
-        got.taskbar_height, 40,
-        "the stored Height stays the look's own"
-    );
+    assert_eq!(got.taskbar_height, 40, "the stored Height stays the look's own");
     tick(&mut s, &mut got, p, "taskbar_small_icons", false);
     assert_eq!(height(&s), (40, true));
     got.taskbar_height = 50;
     got.taskbar_small_icons = true;
-    assert_eq!(
-        height(&with(&got)),
-        (50, true),
-        "a Height of its own wins over small icons"
-    );
+    assert_eq!(height(&with(&got)), (50, true), "a Height of its own wins over small icons");
 }
 
 #[test]
 fn the_taskbar_height_line_pins_its_pixels_in_every_look() {
     let row = Rect::new(20, 100, 358, 42);
     let pins = [100, 150].map(|text_size| {
-        let s = Settings {
-            text_size,
-            ..Settings::default()
-        };
+        let s = Settings { text_size, ..Settings::default() };
         sheet_row_pins(&with(&s), Page::Taskbar, row)
     });
     check_rows("taskbar_height_line", &["100%", "150%"], &pins);
@@ -821,10 +640,7 @@ fn glass_only_taskbar_controls_grey_with_a_note_elsewhere() {
     for id in GLOW_CONTROLS {
         assert!(!enabled_on(&classic, Page::Taskbar, id), "{id}");
     }
-    assert_eq!(
-        lines(&classic, Page::Taskbar, "orb_glow_note"),
-        ["(Glass only)"]
-    );
+    assert_eq!(lines(&classic, Page::Taskbar, "orb_glow_note"), ["(Glass only)"]);
     assert!(
         enabled_on(&classic, Page::Taskbar, "orb_glow_note"),
         "the note says why, so it stays lit"
@@ -844,16 +660,10 @@ fn the_taskbar_customize_stays_beside_its_row_on_a_wide_page_and_the_note_takes_
     reprisekit::pins::fonts();
     let text = TextRenderer::load(&FontConfig::default());
     let px = Theme::default().fonts.size_px;
-    let wide = super::super::desktop::taskbar(Area {
-        w: 1100,
-        ..Area::MIN
-    });
+    let wide = super::super::desktop::taskbar(Area { w: 1100, ..Area::MIN });
     let at = |id: &str| wide.item(id).unwrap().rect;
     assert_eq!(at(TRAY_CUSTOMIZE), Rect::new(294, 232, 84, 23));
-    assert_eq!(
-        at("taskbar_tray_overflow").y + 18,
-        at("taskbar_network_meter").y
-    );
+    assert_eq!(at("taskbar_tray_overflow").y + 18, at("taskbar_network_meter").y);
     for line in [
         "Left unchanged, the settings on this page follow the interface.",
         "At this text size the taskbar is 256 px tall.",
@@ -887,19 +697,11 @@ fn taskbar_values_go_in_and_come_back_out() {
         ..Settings::default()
     };
     let s = with(&want);
-    match &s.pages[Page::Taskbar.index()]
-        .item("taskbar_buttons")
-        .unwrap()
-        .control
-    {
+    match &s.pages[Page::Taskbar.index()].item("taskbar_buttons").unwrap().control {
         Control::Combo(c) => assert_eq!(c.items[c.selected].text, "Combine, icons only"),
         _ => panic!("taskbar_buttons is a combo"),
     }
-    match &s.pages[Page::Taskbar.index()]
-        .item("taskbar_position")
-        .unwrap()
-        .control
-    {
+    match &s.pages[Page::Taskbar.index()].item("taskbar_position").unwrap().control {
         Control::Combo(c) => assert_eq!(c.items[c.selected].text, "Top"),
         _ => panic!("taskbar_position is a combo"),
     }
@@ -938,16 +740,9 @@ fn the_taskbar_slide_check_goes_in_and_comes_back_out() {
 
 #[test]
 fn the_location_combo_lists_bottom_top_left_and_right() {
-    let want = Settings {
-        taskbar_position: "right".into(),
-        ..Settings::default()
-    };
+    let want = Settings { taskbar_position: "right".into(), ..Settings::default() };
     let s = with(&want);
-    match &s.pages[Page::Taskbar.index()]
-        .item("taskbar_position")
-        .unwrap()
-        .control
-    {
+    match &s.pages[Page::Taskbar.index()].item("taskbar_position").unwrap().control {
         Control::Combo(c) => {
             let texts: Vec<&str> = c.items.iter().map(|i| i.text.as_str()).collect();
             assert_eq!(texts, ["Bottom", "Top", "Left", "Right"]);
@@ -957,10 +752,7 @@ fn the_location_combo_lists_bottom_top_left_and_right() {
     }
     let mut got = Settings::default();
     read_all(&s, &mut got);
-    assert_eq!(
-        got.taskbar_position, "right",
-        "read back as the config's name"
-    );
+    assert_eq!(got.taskbar_position, "right", "read back as the config's name");
 }
 
 #[test]
@@ -972,9 +764,8 @@ fn the_reveal_check_boxes_grey_while_auto_hide_is_off() {
     for id in REVEAL_CONTROLS {
         assert!(!enabled_on(&s, p, id), "{id} greys with auto-hide off");
     }
-    if let Some(Control::Check { checked, .. }) = s.pages[p.index()]
-        .item_mut("taskbar_auto_hide")
-        .map(|i| &mut i.control)
+    if let Some(Control::Check { checked, .. }) =
+        s.pages[p.index()].item_mut("taskbar_auto_hide").map(|i| &mut i.control)
     {
         *checked = true;
     }
@@ -991,14 +782,10 @@ fn the_per_monitor_buttons_box_greys_while_the_taskbar_is_on_one_display() {
     let mut got = Settings::default();
     let mut s = with(&got);
     let p = Page::Taskbar;
-    assert_eq!(
-        s.pages[p.index()].checked("taskbar_all_displays"),
-        Some(true)
-    );
+    assert_eq!(s.pages[p.index()].checked("taskbar_all_displays"), Some(true));
     assert!(enabled_on(&s, p, "taskbar_per_monitor"));
-    if let Some(Control::Check { checked, .. }) = s.pages[p.index()]
-        .item_mut("taskbar_all_displays")
-        .map(|i| &mut i.control)
+    if let Some(Control::Check { checked, .. }) =
+        s.pages[p.index()].item_mut("taskbar_all_displays").map(|i| &mut i.control)
     {
         *checked = false;
     }
@@ -1014,12 +801,7 @@ fn the_per_monitor_buttons_box_greys_while_the_taskbar_is_on_one_display() {
 #[test]
 fn the_display_rows_pin_their_pixels_in_every_look() {
     let rows = Rect::new(20, 199, 358, 35);
-    let sheet = |all: bool| {
-        with(&Settings {
-            taskbar_all_displays: all,
-            ..Settings::default()
-        })
-    };
+    let sheet = |all: bool| with(&Settings { taskbar_all_displays: all, ..Settings::default() });
     let all = sheet_row_pins(&sheet(true), Page::Taskbar, rows);
     let one = sheet_row_pins(&sheet(false), Page::Taskbar, rows);
     check_rows("taskbar_display_rows", &["all", "one"], &[all, one]);
@@ -1029,35 +811,17 @@ fn the_display_rows_pin_their_pixels_in_every_look() {
 fn the_search_page_geometry() {
     let s = built();
     let p = Page::Search;
-    assert_eq!(
-        rect(&s, p, "launcher_search_group"),
-        Rect::new(20, 44, 358, 174)
-    );
+    assert_eq!(rect(&s, p, "launcher_search_group"), Rect::new(20, 44, 358, 174));
     assert_eq!(rect(&s, p, SEARCH_NOTE), Rect::new(32, 66, 334, 39));
     assert_eq!(rect(&s, p, "launcher_files"), Rect::new(32, 117, 13, 13));
     assert_eq!(rect(&s, p, "launcher_windows"), Rect::new(32, 139, 13, 13));
     assert_eq!(rect(&s, p, CONTENTS), Rect::new(32, 161, 13, 13));
     assert_eq!(rect(&s, p, CONTENTS_NOTE), Rect::new(50, 179, 316, 26));
-    assert_eq!(
-        rect(&s, p, "search_providers_group"),
-        Rect::new(20, 228, 358, 168)
-    );
-    assert_eq!(
-        rect(&s, p, "search_providers_note"),
-        Rect::new(32, 250, 334, 26)
-    );
-    assert_eq!(
-        rect(&s, p, crate::providerpage::LIST),
-        Rect::new(32, 280, 253, 106)
-    );
-    assert_eq!(
-        rect(&s, p, crate::providerpage::UP),
-        Rect::new(291, 280, 75, 23)
-    );
-    assert_eq!(
-        rect(&s, p, crate::providerpage::DOWN),
-        Rect::new(291, 307, 75, 23)
-    );
+    assert_eq!(rect(&s, p, "search_providers_group"), Rect::new(20, 228, 358, 168));
+    assert_eq!(rect(&s, p, "search_providers_note"), Rect::new(32, 250, 334, 26));
+    assert_eq!(rect(&s, p, crate::providerpage::LIST), Rect::new(32, 280, 253, 106));
+    assert_eq!(rect(&s, p, crate::providerpage::UP), Rect::new(291, 280, 75, 23));
+    assert_eq!(rect(&s, p, crate::providerpage::DOWN), Rect::new(291, 307, 75, 23));
     inside_page(&s, p);
 }
 
@@ -1071,10 +835,7 @@ fn the_search_page_lines_fit() {
     let list_w = page.item(crate::providerpage::LIST).unwrap().rect.width;
     for it in &page.items {
         let (lines, width) = match &it.control {
-            Control::Lines(l) => (
-                wrapped(text.dialog(page.font), l, it.rect, px),
-                it.rect.width,
-            ),
+            Control::Lines(l) => (wrapped(text.dialog(page.font), l, it.rect, px), it.rect.width),
             Control::Label { text, .. } => (vec![text.clone()], it.rect.width),
             Control::ListBox { list, .. } => (list.items.clone(), list_w - 8),
             _ => continue,
@@ -1123,11 +884,7 @@ fn the_layouts_preview_draws_what_the_field_names_and_nothing_while_it_does_not_
     let size = |text: &str, scale: i32| {
         snap_preview(&theme, text, scale).map(|c| (c.width, c.height, c.device_size()))
     };
-    assert_eq!(
-        size("", 1),
-        Some((204, 25, (204, 25))),
-        "the picker's own six"
-    );
+    assert_eq!(size("", 1), Some((204, 25, (204, 25))), "the picker's own six");
     assert_eq!(size("1|1 2-1:2", 1), Some((68, 25, (68, 25))));
     assert_eq!(size("1|1 2-1:2", 2), Some((68, 25, (136, 50))));
     assert_eq!(size("1|1 2|x", 1), None);
@@ -1167,10 +924,7 @@ fn a_layout_that_does_not_parse_empties_the_preview_and_the_note_says_which_and_
     show_snap_preview(&mut f, &theme, "1|1 2|x", 1);
     assert!(!preview(&f), "nothing drawn while an entry does not parse");
     let (rect, lines) = note(&f);
-    assert_eq!(
-        lines,
-        [r#"Layout 2 (2|x): "x" is not a size. A band's size is a number above 0."#]
-    );
+    assert_eq!(lines, [r#"Layout 2 (2|x): "x" is not a size. A band's size is a number above 0."#]);
     let shown = f.item(SNAP_PREVIEW).unwrap().rect;
     assert_eq!(
         (rect.x, rect.right()),
@@ -1179,11 +933,7 @@ fn a_layout_that_does_not_parse_empties_the_preview_and_the_note_says_which_and_
     );
     show_snap_preview(&mut f, &theme, "1|1 2|1", 1);
     assert!(preview(&f));
-    assert_eq!(
-        note(&f),
-        (hint_rect, hint),
-        "a fixed entry brings the hint back"
-    );
+    assert_eq!(note(&f), (hint_rect, hint), "a fixed entry brings the hint back");
 }
 
 #[test]
@@ -1194,52 +944,25 @@ fn the_window_behavior_page_geometry() {
     assert_eq!(rect(&s, p, "snap_enabled"), Rect::new(32, 66, 13, 13));
     assert_eq!(rect(&s, p, "snap_picker"), Rect::new(32, 84, 13, 13));
     assert_eq!(rect(&s, p, "snap_bar"), Rect::new(32, 102, 13, 13));
-    assert_eq!(
-        rect(&s, p, "snap_distance_label"),
-        Rect::new(32, 126, 150, 13)
-    );
+    assert_eq!(rect(&s, p, "snap_distance_label"), Rect::new(32, 126, 150, 13));
     assert_eq!(rect(&s, p, "snap_distance").y, 122);
-    assert_eq!(
-        rect(&s, p, "snap_distance_units"),
-        Rect::new(242, 126, 30, 13)
-    );
+    assert_eq!(rect(&s, p, "snap_distance_units"), Rect::new(242, 126, 30, 13));
     assert_eq!(rect(&s, p, "snap_layouts"), Rect::new(120, 150, 246, 20));
     assert_eq!(rect(&s, p, SNAP_PREVIEW), Rect::new(32, 178, 204, 25));
-    assert_eq!(
-        rect(&s, p, "snap_layouts_note"),
-        Rect::new(244, 178, 122, 26)
-    );
+    assert_eq!(rect(&s, p, "snap_layouts_note"), Rect::new(244, 178, 122, 26));
     assert_eq!(rect(&s, p, "tabs_group"), Rect::new(20, 228, 358, 210));
     assert_eq!(rect(&s, p, "window_tabs"), Rect::new(32, 250, 13, 13));
     assert_eq!(rect(&s, p, "remember_windows"), Rect::new(32, 274, 13, 13));
     assert_eq!(rect(&s, p, FORGET_FRAMES), Rect::new(50, 296, 110, 23));
     assert_eq!(rect(&s, p, "window_shake"), Rect::new(32, 328, 13, 13));
-    assert_eq!(
-        rect(&s, p, "title_double_click_label"),
-        Rect::new(32, 356, 150, 13)
-    );
-    assert_eq!(
-        rect(&s, p, "title_double_click"),
-        Rect::new(186, 352, 120, 21)
-    );
-    assert_eq!(
-        rect(&s, p, "dim_inactive_label"),
-        Rect::new(32, 384, 230, 13)
-    );
+    assert_eq!(rect(&s, p, "title_double_click_label"), Rect::new(32, 356, 150, 13));
+    assert_eq!(rect(&s, p, "title_double_click"), Rect::new(186, 352, 120, 21));
+    assert_eq!(rect(&s, p, "dim_inactive_label"), Rect::new(32, 384, 230, 13));
     assert_eq!(rect(&s, p, "dim_inactive").y, 380);
-    assert_eq!(
-        rect(&s, p, "dim_inactive_units"),
-        Rect::new(322, 384, 20, 13)
-    );
-    assert_eq!(
-        rect(&s, p, "hidden_frame_rate_label"),
-        Rect::new(32, 412, 170, 13)
-    );
+    assert_eq!(rect(&s, p, "dim_inactive_units"), Rect::new(322, 384, 20, 13));
+    assert_eq!(rect(&s, p, "hidden_frame_rate_label"), Rect::new(32, 412, 170, 13));
     assert_eq!(rect(&s, p, "hidden_frame_rate").y, 408);
-    assert_eq!(
-        rect(&s, p, "hidden_frame_rate_units"),
-        Rect::new(262, 412, 104, 13)
-    );
+    assert_eq!(rect(&s, p, "hidden_frame_rate_units"), Rect::new(262, 412, 104, 13));
     inside_page(&s, p);
 }
 
@@ -1284,16 +1007,10 @@ fn the_switcher_preview_greys_with_thumbnails() {
         Control::Check { enabled, .. } => *enabled,
         _ => panic!("a check box"),
     };
-    let mut want = Settings {
-        switcher_style: "thumbnails".into(),
-        ..Settings::default()
-    };
+    let mut want = Settings { switcher_style: "thumbnails".into(), ..Settings::default() };
     let mut s = with(&want);
     assert!(!enabled(&s), "thumbnails grey the preview check box");
-    assert_eq!(
-        s.pages[Page::Switcher.index()].checked("switcher_preview"),
-        Some(true)
-    );
+    assert_eq!(s.pages[Page::Switcher.index()].checked("switcher_preview"), Some(true));
     want.switcher_style = "icons".into();
     follow(&mut s, &want);
     assert!(enabled(&s), "icons bring the preview check box back");
@@ -1309,11 +1026,8 @@ fn the_program_results_list_pins_its_pixels_in_every_look() {
         on,
         held,
     };
-    let rows = [
-        row("Calculator", true, false),
-        row("Characters", false, false),
-        row("Files", true, true),
-    ];
+    let rows =
+        [row("Calculator", true, false), row("Characters", false, false), row("Files", true, true)];
     let mut page = search(Area::MIN);
     let list = page.item(LIST).unwrap().rect;
     let mut pins = Vec::new();
@@ -1359,17 +1073,11 @@ fn the_window_rules_page_and_dialog_pin_their_pixels_in_every_look_at_both_scale
     rows.extend(both(&RuleDialog::new(None, Vec::new()).form, dialog));
     let mut d = RuleDialog::new(Some(&rules[1]), vec!["DP-1".into(), "HDMI-A-1".into()]);
     let w = |id: &str, title: &str| (id.to_string(), title.to_string());
-    d.offer_windows(vec![
-        w("foot", "~"),
-        w("reprise.notepad", "Untitled - Notepad"),
-    ]);
+    d.offer_windows(vec![w("foot", "~"), w("reprise.notepad", "Untitled - Notepad")]);
     rows.extend(both(&d.form, dialog));
     let x1: Vec<_> = rows.iter().step_by(2).collect();
     for (i, r) in x1.iter().enumerate() {
-        assert!(
-            !x1[..i].contains(r),
-            "state {i} draws apart from the ones before"
-        );
+        assert!(!x1[..i].contains(r), "state {i} draws apart from the ones before");
     }
     check_rows(
         "window_rules",

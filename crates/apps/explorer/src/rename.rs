@@ -59,11 +59,7 @@ impl Explorer {
         id: Option<FileId>,
         ctx: &mut Ctx,
     ) -> Option<Reply> {
-        let renamed = Undoable::Rename {
-            from: from.to_path_buf(),
-            to: to.to_path_buf(),
-            id,
-        };
+        let renamed = Undoable::Rename { from: from.to_path_buf(), to: to.to_path_buf(), id };
         self.record_undos(ctx, move |undos| undos.push(renamed));
         self.follow_rename(from, to, ctx)
     }
@@ -202,8 +198,7 @@ impl Explorer {
                 let on = view.contains(x, y)
                     && shellview::rename_rect(&self.sv, &sl, i, &ctx.text, px)
                         .is_some_and(|r| r.contains(x, y));
-                on.then(|| shellview::edit_index_at(&self.sv, &sl, x, y, &ctx.text, px))
-                    .flatten()
+                on.then(|| shellview::edit_index_at(&self.sv, &sl, x, y, &ctx.text, px)).flatten()
             }
         }
     }
@@ -265,11 +260,7 @@ impl Explorer {
         }
         let f = crate::window::search_field(self, ctx).filter(|&f| searchfield::hit(f, x, y))?;
         let at = self.navrow.search.caret_at(f, x, &ctx.text, px, 1);
-        self.navrow
-            .search
-            .edit
-            .press_middle(at)
-            .then_some(Focus::Search)
+        self.navrow.search.edit.press_middle(at).then_some(Focus::Search)
     }
 
     /// The clipboard's text into the field its Ctrl+V or middle press asked for, while that
@@ -286,10 +277,7 @@ impl Explorer {
             _ => None,
         };
         let Some((edit, refused)) = field else {
-            log::debug!(
-                "paste for {:?} dropped: its field is gone",
-                self.paste_field
-            );
+            log::debug!("paste for {:?} dropped: its field is gone", self.paste_field);
             return Reply::none();
         };
         let pasted = edit.paste_cut(text, refused);
@@ -300,11 +288,7 @@ impl Explorer {
                 return Reply::redraw();
             }
         }
-        if pasted.edited {
-            Reply::redraw()
-        } else {
-            Reply::none()
-        }
+        if pasted.edited { Reply::redraw() } else { Reply::none() }
     }
 
     /// Puts the place's own text back in the Address field, ending the edit a paste may wait for.
@@ -391,10 +375,9 @@ impl Explorer {
         ctx: &mut Ctx,
     ) -> Reply {
         self.open_rename_box(i, text, true, ctx);
-        if let (Some(limit), Some((_, ed))) = (
-            reprisefs::udisks::label_limit(&v.fs_type),
-            self.sv.edit.as_mut(),
-        ) {
+        if let (Some(limit), Some((_, ed))) =
+            (reprisefs::udisks::label_limit(&v.fs_type), self.sv.edit.as_mut())
+        {
             ed.set_limit(limit);
         }
         self.relabeling = Some(v);
@@ -412,10 +395,7 @@ impl Explorer {
         if !self.renaming() {
             return None;
         }
-        if matches!(
-            k.sym,
-            keysym::RETURN | keysym::KP_ENTER | keysym::TAB | keysym::ISO_LEFT_TAB
-        ) {
+        if matches!(k.sym, keysym::RETURN | keysym::KP_ENTER | keysym::TAB | keysym::ISO_LEFT_TAB) {
             return Some(self.commit_rename(ctx));
         }
         if k.sym == keysym::ESCAPE {
@@ -487,11 +467,7 @@ impl Explorer {
                 self.message_box(&tr!("rename-to-rename"), why, ctx)
             }
             (Verdict::Rename(name), loses) => {
-                let typed = Typed {
-                    tree: false,
-                    from: it.path,
-                    text: typed,
-                };
+                let typed = Typed { tree: false, from: it.path, text: typed };
                 match loses {
                     Some(old) => {
                         let text = names::new_ending_text(&name, &old);
@@ -670,11 +646,7 @@ impl Explorer {
             }
             Verdict::Rename(name) => {
                 let to = from.with_file_name(&name);
-                let typed = Typed {
-                    tree: true,
-                    from,
-                    text: text.to_string(),
-                };
+                let typed = Typed { tree: true, from, text: text.to_string() };
                 self.rename_path(typed, to, ctx)
             }
         }
@@ -693,23 +665,18 @@ impl Explorer {
         };
         let label = it.label().to_string();
         let path = it.path.clone();
-        self.act(
-            ctx,
-            Action::changes(tr!("rename-shortcut-rename")),
-            work,
-            move |ex, done, ctx| {
-                if let Err(e) = done {
-                    log::warn!("explorer: rename {} failed: {e}", path.display());
-                    return ex.message_box(
-                        &tr!("rename-shortcut-rename"),
-                        failed_text(&label, &e),
-                        ctx,
-                    );
-                }
-                ex.sync_undo();
-                ex.refresh(ctx)
-            },
-        )
+        self.act(ctx, Action::changes(tr!("rename-shortcut-rename")), work, move |ex, done, ctx| {
+            if let Err(e) = done {
+                log::warn!("explorer: rename {} failed: {e}", path.display());
+                return ex.message_box(
+                    &tr!("rename-shortcut-rename"),
+                    failed_text(&label, &e),
+                    ctx,
+                );
+            }
+            ex.sync_undo();
+            ex.refresh(ctx)
+        })
     }
 }
 
@@ -781,10 +748,9 @@ impl BatchRename {
         batchrename::Options {
             scheme: match f.scheme {
                 renamebox::Scheme::Front => batchrename::Scheme::Front(f.front),
-                renamebox::Scheme::Number => batchrename::Scheme::Number {
-                    base: f.base,
-                    zeros: f.zeros,
-                },
+                renamebox::Scheme::Number => {
+                    batchrename::Scheme::Number { base: f.base, zeros: f.zeros }
+                }
                 renamebox::Scheme::Replace => batchrename::Scheme::Replace {
                     find: f.find,
                     with: f.with,
@@ -876,8 +842,7 @@ impl BatchRename {
         let by_change = renamebox::fields(&self.form).scheme == renamebox::Scheme::Changed;
         if let Some(why) = self.waits() {
             renamebox::set_status(&mut self.form, "");
-            why.iter()
-                .for_each(|line| renamebox::add_note(&mut self.form, line));
+            why.iter().for_each(|line| renamebox::add_note(&mut self.form, line));
             return;
         }
         let (items, rows) = self.plan();
@@ -945,11 +910,8 @@ impl Explorer {
     /// F2 or Rename with several items picked. Launchers are left out: their shown name is the
     /// one inside them, not the file's.
     pub(crate) fn begin_batch_rename(&mut self, ctx: &mut Ctx) -> Reply {
-        let picked: Vec<&Item> = self
-            .picked()
-            .map(|(_, it)| it)
-            .filter(|it| it.shortcut.is_none())
-            .collect();
+        let picked: Vec<&Item> =
+            self.picked().map(|(_, it)| it).filter(|it| it.shortcut.is_none()).collect();
         let Some(first) = picked.first() else {
             return Reply::none();
         };
@@ -957,9 +919,7 @@ impl Explorer {
             true => first.name.clone(),
             false => names::stem(&first.name).to_string(),
         };
-        let others = (self.items.iter())
-            .map(|it| (it.path.clone(), it.is_dir))
-            .collect();
+        let others = (self.items.iter()).map(|it| (it.path.clone(), it.is_dir)).collect();
         let pictures: HashSet<PathBuf> = (picked.iter().filter(|it| crate::sortphotos::dated(it)))
             .map(|it| it.path.clone())
             .collect();
@@ -967,9 +927,7 @@ impl Explorer {
             .filter(|it| !it.is_dir)
             .filter_map(|it| it.path.parent().map(Path::to_path_buf))
             .collect();
-        let picked: Vec<_> = (picked.iter())
-            .map(|it| (it.path.clone(), it.is_dir))
-            .collect();
+        let picked: Vec<_> = (picked.iter()).map(|it| (it.path.clone(), it.is_dir)).collect();
         let mut on_view: BTreeMap<&Path, Vec<OsString>> = BTreeMap::new();
         for it in self.items.iter().filter(|it| !it.is_dir) {
             if let (Some(dir), Some(name)) = (it.path.parent(), it.path.file_name()) {
@@ -1150,11 +1108,9 @@ impl Explorer {
             return Reply::none();
         };
         *dates = match read {
-            Ok(photos) => Dates::Read(
-                (photos.into_iter())
-                    .filter_map(|p| Some((p.path, p.taken?)))
-                    .collect(),
-            ),
+            Ok(photos) => {
+                Dates::Read((photos.into_iter()).filter_map(|p| Some((p.path, p.taken?))).collect())
+            }
             Err(e) => Dates::Failed(reprisekit::ioerr::why(&e)),
         };
         b.replan();
@@ -1192,10 +1148,8 @@ impl Explorer {
                 let paths: Vec<PathBuf> = items.items.into_iter().map(|(p, _)| p).collect();
                 let tag = format!("reprise-rename-{}", std::process::id());
                 let steps = batchrename::steps(&paths, &rows, &tag);
-                let landed: Vec<PathBuf> = (paths.iter())
-                    .zip(&rows)
-                    .map(|(p, r)| p.with_file_name(&r.new))
-                    .collect();
+                let landed: Vec<PathBuf> =
+                    (paths.iter()).zip(&rows).map(|(p, r)| p.with_file_name(&r.new)).collect();
                 let at = self.place.path();
                 let work = move |gate: &Gate| {
                     if let Some(at) = &at
@@ -1218,10 +1172,7 @@ impl Explorer {
                     work,
                     move |ex, failed, ctx| ex.batch_renamed(failed, landed, dirs, ctx),
                 );
-                Reply {
-                    redraw_all: true,
-                    ..reply
-                }
+                Reply { redraw_all: true, ..reply }
             }
             form::Event::None => Reply::none(),
             _ => Reply::redraw(),
@@ -1278,12 +1229,7 @@ pub(crate) mod tests {
     fn names(dir: &std::path::Path) -> Vec<String> {
         let mut n: Vec<String> = std::fs::read_dir(dir)
             .expect("the folder")
-            .map(|e| {
-                e.expect("an entry")
-                    .file_name()
-                    .to_string_lossy()
-                    .into_owned()
-            })
+            .map(|e| e.expect("an entry").file_name().to_string_lossy().into_owned())
             .collect();
         n.sort();
         n
@@ -1312,11 +1258,7 @@ pub(crate) mod tests {
     }
 
     fn preview(ex: &mut Explorer) -> Vec<String> {
-        match &form_of(ex)
-            .item(renamebox::PREVIEW)
-            .expect("the list")
-            .control
-        {
+        match &form_of(ex).item(renamebox::PREVIEW).expect("the list").control {
             Control::ListBox { list, .. } => list.items.clone(),
             _ => unreachable!(),
         }
@@ -1328,10 +1270,7 @@ pub(crate) mod tests {
         std::fs::write(dir.path().join("a.txt"), "x").expect("write");
         let mut ctx = test_ctx();
         let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
-        let stick = reprisefs::udisks::Volume {
-            fs_type: "vfat".into(),
-            ..Default::default()
-        };
+        let stick = reprisefs::udisks::Volume { fs_type: "vfat".into(), ..Default::default() };
         ex.open_relabel_box(0, stick, "HOLIDAY 202", &mut ctx);
         let typed = |ex: &mut Explorer, ctx: &mut Ctx, s: &str| {
             let k = KeyInput {
@@ -1354,10 +1293,7 @@ pub(crate) mod tests {
         crate::window::access(&ex, &mut tree, &ctx);
         let said = "Name too long. This drive's name can be at most 11 characters long.";
         let role = reprisekit::access::accesskit::Role::Alert;
-        assert!(
-            tree.find(role, said).is_some(),
-            "a reader hears the balloon"
-        );
+        assert!(tree.find(role, said).is_some(), "a reader hears the balloon");
         let left = KeyInput {
             sym: keysym::LEFT,
             utf8: None,
@@ -1374,10 +1310,7 @@ pub(crate) mod tests {
         std::fs::write(dir.path().join("a.txt"), "x").expect("write");
         let mut ctx = test_ctx();
         let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
-        let stick = reprisefs::udisks::Volume {
-            fs_type: "vfat".into(),
-            ..Default::default()
-        };
+        let stick = reprisefs::udisks::Volume { fs_type: "vfat".into(), ..Default::default() };
         ex.open_relabel_box(0, stick, "HOLIDAY", &mut ctx);
         let (_, edit) = ex.sv.edit.as_mut().expect("the rename box");
         edit.key(EditKey::End { select: false });
@@ -1457,18 +1390,12 @@ pub(crate) mod tests {
         ex.run(Command::Undo, &mut ctx);
         ex.finish_puts(&mut ctx);
         assert_eq!(names(dir.path()), ["a.txt"]);
-        assert_eq!(
-            (ex.undo, ex.redo),
-            (None, Some(reprisefs::undo::Label::Rename))
-        );
+        assert_eq!((ex.undo, ex.redo), (None, Some(reprisefs::undo::Label::Rename)));
 
         ex.run(Command::Redo, &mut ctx);
         ex.finish_puts(&mut ctx);
         assert_eq!(names(dir.path()), ["b.txt"]);
-        assert_eq!(
-            (ex.undo, ex.redo),
-            (Some(reprisefs::undo::Label::Rename), None)
-        );
+        assert_eq!((ex.undo, ex.redo), (Some(reprisefs::undo::Label::Rename), None));
     }
 
     /// The label a shortcut's rename writes has no undo, so nothing older may be undone past it.
@@ -1538,10 +1465,7 @@ pub(crate) mod tests {
         ex.run(Command::Undo, &mut ctx);
         ex.finish_puts(&mut ctx);
         assert_eq!(names(dir.path()), ["b.txt", "c.txt"], "nothing renamed");
-        assert_eq!(
-            std::fs::read_to_string(&b).expect("read"),
-            "saved by another program"
-        );
+        assert_eq!(std::fs::read_to_string(&b).expect("read"), "saved by another program");
         assert_eq!(ex.undo, None, "the entry is dropped");
     }
 
@@ -1577,12 +1501,7 @@ pub(crate) mod tests {
         assert!(ex.dialog().is_none());
         assert_eq!(
             names(dir.path()),
-            [
-                "Photo (1).png",
-                "Photo (2).jpg",
-                "Photo (3).jpg",
-                "keep.txt"
-            ]
+            ["Photo (1).png", "Photo (2).jpg", "Photo (3).jpg", "keep.txt"]
         );
         assert_eq!(
             std::fs::read_to_string(dir.path().join("Photo (3).jpg")).expect("read"),
@@ -1617,13 +1536,9 @@ pub(crate) mod tests {
         };
         crate::tests::wake_until(&mut ex, &mut ctx, read);
         let shown = preview(&mut ex);
-        assert!(
-            shown[3].ends_with("2024-07-15 20.05.00 (2).jpg"),
-            "{shown:?}"
-        );
-        let Some(Control::ListBox { list, .. }) = form_of(&mut ex)
-            .item(renamebox::PREVIEW)
-            .map(|i| &i.control)
+        assert!(shown[3].ends_with("2024-07-15 20.05.00 (2).jpg"), "{shown:?}");
+        let Some(Control::ListBox { list, .. }) =
+            form_of(&mut ex).item(renamebox::PREVIEW).map(|i| &i.control)
         else {
             unreachable!()
         };
@@ -1695,9 +1610,8 @@ pub(crate) mod tests {
         let mut ctx = test_ctx();
         let mut ex = opened(dir.path(), &mut ctx);
         let pick = ["a.jpg", "b.xmp"];
-        ex.sv.selection.set = (0..ex.items.len())
-            .filter(|&i| pick.contains(&ex.items[i].name.as_str()))
-            .collect();
+        ex.sv.selection.set =
+            (0..ex.items.len()).filter(|&i| pick.contains(&ex.items[i].name.as_str())).collect();
         ex.run(Command::Rename, &mut ctx);
         let form = form_of(&mut ex);
         form.set_check(renamebox::REPLACE, false);
@@ -1715,11 +1629,7 @@ pub(crate) mod tests {
         check(&mut ex, renamebox::NUMBER, true, &mut ctx);
         check(&mut ex, renamebox::KEEP_EXT, false, &mut ctx);
         let alone = ["a.jpg  \u{2192}  a (1)", "b.xmp  \u{2192}  a (2)"];
-        assert_eq!(
-            preview(&mut ex),
-            alone,
-            "without extensions, only what is picked"
-        );
+        assert_eq!(preview(&mut ex), alone, "without extensions, only what is picked");
         let Control::Label { text, .. } =
             &form_of(&mut ex).item(renamebox::STATUS).unwrap().control
         else {
@@ -1766,9 +1676,7 @@ pub(crate) mod tests {
         for (height, scrolls) in [(full.1, false), (full.1 - 40, false), (300, true)] {
             ctx.size = (full.0, height);
             ex.event(win, repriseapp::Event::Blink, &mut ctx);
-            let Some(Dialog::BatchRename(b)) = ex.dialogs.up() else {
-                panic!("the dialog is up")
-            };
+            let Some(Dialog::BatchRename(b)) = ex.dialogs.up() else { panic!("the dialog is up") };
             assert_eq!(b.fit.scrolls(&b.form), scrolls, "{height}");
             for id in [renamebox::OK, renamebox::CANCEL] {
                 let r = b.form.item(id).expect("a button").rect;
@@ -1781,22 +1689,14 @@ pub(crate) mod tests {
     fn subtitles_take_their_films_number_a_download_keeps_its_name_and_one_undo_takes_all_back() {
         use crate::sortphotos::tests::{listed, opened};
         let dir = tempfile::tempdir().expect("a temp dir");
-        for n in [
-            "a.jpg",
-            "a.nef",
-            "a.nef.part",
-            "big.iso.part",
-            "film.mkv",
-            "film.srt",
-        ] {
+        for n in ["a.jpg", "a.nef", "a.nef.part", "big.iso.part", "film.mkv", "film.srt"] {
             std::fs::write(dir.path().join(n), n).expect("write");
         }
         let before = listed(dir.path());
         let mut ctx = test_ctx();
         let mut ex = opened(dir.path(), &mut ctx);
-        ex.sv.selection.set = (0..ex.items.len())
-            .filter(|&i| ex.items[i].name != "film.mkv")
-            .collect();
+        ex.sv.selection.set =
+            (0..ex.items.len()).filter(|&i| ex.items[i].name != "film.mkv").collect();
         ex.run(Command::Rename, &mut ctx);
         folders_read(&mut ex, &mut ctx);
         let form = form_of(&mut ex);
@@ -1834,9 +1734,8 @@ pub(crate) mod tests {
     }
 
     fn picks(ex: &mut Explorer, names: &[&str]) {
-        ex.sv.selection.set = (0..ex.items.len())
-            .filter(|&i| names.contains(&ex.items[i].name.as_str()))
-            .collect();
+        ex.sv.selection.set =
+            (0..ex.items.len()).filter(|&i| names.contains(&ex.items[i].name.as_str())).collect();
     }
 
     fn enabled(ex: &mut Explorer, id: &'static str) -> bool {
@@ -1870,11 +1769,7 @@ pub(crate) mod tests {
         ex.dialog_outcome(form::Event::Default, &mut ctx);
         crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.undo.is_some());
         let films = ["Holiday.mkv", "Holiday.srt"];
-        assert!(
-            films
-                .iter()
-                .all(|n| listed(dir.path()).contains(&n.to_string()))
-        );
+        assert!(films.iter().all(|n| listed(dir.path()).contains(&n.to_string())));
     }
 
     #[test]
@@ -1896,17 +1791,11 @@ pub(crate) mod tests {
         form_of(&mut ex).set_check(renamebox::KEEP_EXT, false);
         ex.dialog_outcome(form::Event::Changed(renamebox::KEEP_EXT), &mut ctx);
         assert_eq!(preview(&mut ex), ["a.txt  \u{2192}  P (1)"]);
-        assert!(says(
-            &mut ex,
-            "1 download is not finished and keeps its name."
-        ));
+        assert!(says(&mut ex, "1 download is not finished and keeps its name."));
         assert!(enabled(&mut ex, renamebox::OK));
         ex.dialog_outcome(form::Event::Default, &mut ctx);
         crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.undo.is_some());
-        assert_eq!(
-            listed(dir.path()),
-            ["P (1)", "b.iso", "b.iso.part", "c.txt"]
-        );
+        assert_eq!(listed(dir.path()), ["P (1)", "b.iso", "b.iso.part", "c.txt"]);
     }
 
     #[test]
@@ -2028,9 +1917,8 @@ pub(crate) mod tests {
         let before = listed(dir.path());
         let mut ctx = test_ctx();
         let mut ex = opened(dir.path(), &mut ctx);
-        ex.sv.selection.set = (0..ex.items.len())
-            .filter(|&i| ex.items[i].name != "a.jpg.xmp")
-            .collect();
+        ex.sv.selection.set =
+            (0..ex.items.len()).filter(|&i| ex.items[i].name != "a.jpg.xmp").collect();
         ex.run(Command::Rename, &mut ctx);
         let form = form_of(&mut ex);
         form.set_check(renamebox::REPLACE, false);
@@ -2047,12 +1935,7 @@ pub(crate) mod tests {
         else {
             unreachable!()
         };
-        let rows: Vec<_> = list
-            .items
-            .iter()
-            .map(String::as_str)
-            .zip(&list.detail)
-            .collect();
+        let rows: Vec<_> = list.items.iter().map(String::as_str).zip(&list.detail).collect();
         let row = |old: &str, new: &str| format!("{old}  \u{2192}  {new}");
         let want = [
             (row("old.pdf", "old.pdf"), "no date"),
@@ -2061,10 +1944,7 @@ pub(crate) mod tests {
             (row("a.jpg.xmp", &format!("{date}.jpg.xmp")), "goes along"),
             (row("bill.pdf", &format!("{date}.pdf")), ""),
         ];
-        let rows: Vec<_> = rows
-            .into_iter()
-            .map(|(r, d)| (r.to_string(), d.as_str()))
-            .collect();
+        let rows: Vec<_> = rows.into_iter().map(|(r, d)| (r.to_string(), d.as_str())).collect();
         assert_eq!(rows, want);
         ex.dialog_outcome(form::Event::Default, &mut ctx);
         crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.undo.is_some());
@@ -2093,10 +1973,7 @@ pub(crate) mod tests {
         };
         assert!(!enabled(&mut ex), "y1.txt is kept by the item not picked");
         ex.dialog_outcome(form::Event::Default, &mut ctx);
-        assert!(
-            ex.dialog().is_some(),
-            "Enter does nothing while a name clashes"
-        );
+        assert!(ex.dialog().is_some(), "Enter does nothing while a name clashes");
         assert_eq!(names(dir.path()), ["x1.txt", "x2.txt", "y1.txt"]);
         type_into(&mut ex, renamebox::WITH, "z", &mut ctx);
         assert!(enabled(&mut ex));
@@ -2116,11 +1993,7 @@ pub(crate) mod tests {
         ex.sv.edit = Some((1, TextEdit::new("typing", false)));
         let taken = std::io::Error::from(std::io::ErrorKind::AlreadyExists);
 
-        let typed = Typed {
-            tree: false,
-            from: it.path,
-            text: "b.txt".into(),
-        };
+        let typed = Typed { tree: false, from: it.path, text: "b.txt".into() };
         ex.rename_done(&typed, dir.path().join("b.txt"), Err(taken), &mut ctx);
 
         assert!(ex.dialog().is_some(), "the box says why");

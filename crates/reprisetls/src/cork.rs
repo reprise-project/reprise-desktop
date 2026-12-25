@@ -21,13 +21,7 @@ pub struct Cork<S> {
 
 impl<S> Cork<S> {
     pub fn new(inner: S) -> Cork<S> {
-        Cork {
-            inner,
-            header: [0; HEADER],
-            header_len: 0,
-            body_left: 0,
-            too_long: None,
-        }
+        Cork { inner, header: [0; HEADER], header_len: 0, body_left: 0, too_long: None }
     }
 
     /// Nothing of a partial record has been read, and no read failed.
@@ -52,11 +46,7 @@ impl<S: AsyncRead + Unpin> AsyncRead for Cork<S> {
             return Poll::Ready(Err(too_long(len)));
         }
         let in_header = this.body_left == 0;
-        let want = if in_header {
-            HEADER - this.header_len
-        } else {
-            this.body_left
-        };
+        let want = if in_header { HEADER - this.header_len } else { this.body_left };
         let dst = buf.initialize_unfilled_to(want.min(buf.remaining()));
         let mut part = ReadBuf::new(dst);
         ready!(Pin::new(&mut this.inner).poll_read(cx, &mut part))?;
@@ -137,9 +127,7 @@ mod tests {
         let mut buf = [0; 64];
         let mut buf = ReadBuf::new(&mut buf);
         let cx = &mut Context::from_waker(std::task::Waker::noop());
-        Pin::new(cork)
-            .poll_read(cx, &mut buf)
-            .map_ok(|()| buf.filled().len())
+        Pin::new(cork).poll_read(cx, &mut buf).map_ok(|()| buf.filled().len())
     }
 
     fn record(len: u16) -> Vec<u8> {

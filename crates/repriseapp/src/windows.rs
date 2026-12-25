@@ -84,13 +84,7 @@ impl Host {
         dir: Option<PathBuf>,
         app: Option<AppId>,
     ) {
-        let start = Starting {
-            win,
-            argv,
-            dir,
-            app,
-            by_key: self.key_last,
-        };
+        let start = Starting { win, argv, dir, app, by_key: self.key_last };
         if asks_token(self.activation.is_some(), self.seat.is_some(), self.exit) {
             self.request_token(win, TokenFor::Start(start));
         } else {
@@ -99,13 +93,7 @@ impl Host {
     }
 
     fn spawn_from(&self, start: Starting, token: Option<String>) {
-        let Starting {
-            win,
-            argv,
-            dir,
-            app,
-            by_key,
-        } = start;
+        let Starting { win, argv, dir, app, by_key } = start;
         let handoff = Handoff { token, by_key };
         // A quitting program's exit would end the thread before the child starts.
         if self.exit || dir.is_none() && !by_reprise() {
@@ -171,9 +159,8 @@ impl Host {
             return;
         };
         let slot = |w: WinId| self.slots.iter().find(|s| s.id == w);
-        let surface = (self.focus.and_then(slot))
-            .or_else(|| slot(id))
-            .map(|s| s.window.wl_surface().clone());
+        let surface =
+            (self.focus.and_then(slot)).or_else(|| slot(id)).map(|s| s.window.wl_surface().clone());
         activation.request_token(
             &self.qh,
             RequestData {
@@ -338,9 +325,7 @@ impl Host {
         let surface = self.compositor.create_surface(&self.qh);
         let scaling = self.scaling(&surface);
         let caption = self.app.caption(MAIN);
-        let window = self
-            .xdg_shell
-            .create_window(surface, decorations(caption), &self.qh);
+        let window = self.xdg_shell.create_window(surface, decorations(caption), &self.qh);
         let title = self.app.title();
         window.set_title(wire::text(&title));
         window.set_app_id(wire::text(&self.app.app_id()));
@@ -358,14 +343,8 @@ impl Host {
         }
         let bare = self.ask_bare_caption(&window, MAIN);
         window.commit();
-        let mut slot = self.new_slot(
-            MAIN,
-            Shell::Toplevel(window),
-            scaling,
-            title,
-            (w, h),
-            caption,
-        );
+        let mut slot =
+            self.new_slot(MAIN, Shell::Toplevel(window), scaling, title, (w, h), caption);
         slot.reopen = reopen;
         slot.bare = bare;
         self.slots.insert(0, slot);
@@ -455,11 +434,7 @@ impl Host {
 
     /// Child `c`'s client size: what a property sheet in it asked for, else its [`Child::size`].
     fn child_size(&self, c: &Child) -> (i32, i32) {
-        let sheet = self
-            .slots
-            .iter()
-            .find(|s| s.id == c.id)
-            .and_then(|s| s.sheet);
+        let sheet = self.slots.iter().find(|s| s.id == c.id).and_then(|s| s.sheet);
         sane_size(sheet.unwrap_or(c.size))
     }
 
@@ -528,11 +503,7 @@ impl Host {
     fn sync_child_windows(&mut self) {
         // `MAIN` is the host's: a `Child` claiming that id is dropped
         // here, so it can never retitle the main window or make it modal.
-        let want: Vec<Child> = self
-            .children()
-            .into_iter()
-            .filter(|c| c.id != MAIN)
-            .collect();
+        let want: Vec<Child> = self.children().into_iter().filter(|c| c.id != MAIN).collect();
         let have: Vec<WinId> = self
             .slots
             .iter()
@@ -576,9 +547,7 @@ impl Host {
                 Placement::Wait => continue,
                 Placement::Under(p) => (
                     Some(p),
-                    parent_slot
-                        .and_then(|s| s.window.toplevel())
-                        .map(|w| w.xdg_toplevel().clone()),
+                    parent_slot.and_then(|s| s.window.toplevel()).map(|w| w.xdg_toplevel().clone()),
                 ),
                 Placement::Alone => (None, None),
             };
@@ -586,9 +555,7 @@ impl Host {
             let surface = self.compositor.create_surface(&self.qh);
             let scaling = self.scaling(&surface);
             let caption = self.caption_of(c.id);
-            let window = self
-                .xdg_shell
-                .create_window(surface, decorations(caption), &self.qh);
+            let window = self.xdg_shell.create_window(surface, decorations(caption), &self.qh);
             window.set_title(wire::text(&c.title));
             window.set_app_id(wire::text(&app_id));
             let min = match c.fixed {
@@ -601,14 +568,7 @@ impl Host {
             }
             window.xdg_toplevel().set_parent(parent.as_ref());
             let mut dialog = None;
-            send_modal(
-                self.wm_dialog.as_ref(),
-                &self.qh,
-                &mut dialog,
-                &window,
-                false,
-                c.modal,
-            );
+            send_modal(self.wm_dialog.as_ref(), &self.qh, &mut dialog, &window, false, c.modal);
             if wanted.is_none() {
                 self.join_tabs(&window, c.id);
             }
@@ -778,10 +738,7 @@ impl Host {
     }
 
     pub(crate) fn sync_inhibitor(&mut self) {
-        let want = self
-            .app
-            .shortcuts_inhibited()
-            .filter(|w| self.slots.iter().any(|s| s.id == *w));
+        let want = self.app.shortcuts_inhibited().filter(|w| self.slots.iter().any(|s| s.id == *w));
         if self.inhibitor.as_ref().map(|(w, _)| *w) == want {
             return;
         }
@@ -816,11 +773,7 @@ impl Host {
     }
 
     pub(crate) fn sync_flyout(&mut self) {
-        let have = self
-            .slots
-            .iter()
-            .find(|s| s.window.toplevel().is_none())
-            .map(|s| s.id);
+        let have = self.slots.iter().find(|s| s.window.toplevel().is_none()).map(|s| s.id);
         let (drop, make) = flyout_wanted(self.app.flyout(), have);
         if let Some(id) = drop {
             if self.focus == Some(id) {
@@ -866,14 +819,8 @@ impl Host {
         layer.set_exclusive_zone(-1);
         layer.set_keyboard_interactivity(KeyboardInteractivity::Exclusive);
         layer.commit();
-        let mut slot = self.new_slot(
-            f.id,
-            Shell::Layer(layer),
-            scaling,
-            f.title,
-            (0, 0),
-            Caption::Window,
-        );
+        let mut slot =
+            self.new_slot(f.id, Shell::Layer(layer), scaling, f.title, (0, 0), Caption::Window);
         slot.flyout = Some(point);
         slot.cues = flyout_cues(self.key_last, f.by_key);
         self.slots.push(slot);
@@ -918,12 +865,7 @@ impl Host {
         let Some(seat) = &self.seat else {
             return;
         };
-        if let Some(w) = self
-            .slots
-            .iter()
-            .find(|s| s.id == win)
-            .and_then(|s| s.window.toplevel())
-        {
+        if let Some(w) = self.slots.iter().find(|s| s.id == win).and_then(|s| s.window.toplevel()) {
             w.resize(seat, self.press_serial, edge);
         }
     }
@@ -933,12 +875,7 @@ impl Host {
         let Some(seat) = &self.seat else {
             return;
         };
-        if let Some(w) = self
-            .slots
-            .iter()
-            .find(|s| s.id == win)
-            .and_then(|s| s.window.toplevel())
-        {
+        if let Some(w) = self.slots.iter().find(|s| s.id == win).and_then(|s| s.window.toplevel()) {
             w.move_(seat, self.press_serial);
         }
     }
@@ -1013,14 +950,9 @@ impl WindowHandler for Host {
         let stated = configure
             .state
             .intersects(WindowState::MAXIMIZED | WindowState::FULLSCREEN | WindowState::TILED);
-        let fit = s
-            .fit()
-            .configured(asked, bounds, configure.is_resizing(), stated);
+        let fit = s.fit().configured(asked, bounds, configure.is_resizing(), stated);
         let size = fit.size;
-        s.set_fit(Fit {
-            size: s.size,
-            ..fit
-        });
+        s.set_fit(Fit { size: s.size, ..fit });
         if s.mapped {
             s.activation.configured(configure.is_activated());
         }
@@ -1130,10 +1062,7 @@ fn send_bare(
 ) {
     use crate::caption::reprise_caption_v1::Style;
     if let Some(m) = manager {
-        m.set(
-            window.xdg_toplevel(),
-            if bare { Style::Bare } else { Style::Full },
-        );
+        m.set(window.xdg_toplevel(), if bare { Style::Bare } else { Style::Full });
     }
 }
 
@@ -1288,17 +1217,9 @@ impl Dispatch2<zwp_keyboard_shortcuts_inhibitor_v1::ZwpKeyboardShortcutsInhibito
 }
 
 pub(crate) fn reconcile(have: &[WinId], want: &[&Child]) -> (Vec<WinId>, Vec<usize>) {
-    let drop = have
-        .iter()
-        .filter(|id| !want.iter().any(|c| c.id == **id))
-        .copied()
-        .collect();
-    let make = want
-        .iter()
-        .enumerate()
-        .filter(|(_, c)| !have.contains(&c.id))
-        .map(|(i, _)| i)
-        .collect();
+    let drop = have.iter().filter(|id| !want.iter().any(|c| c.id == **id)).copied().collect();
+    let make =
+        want.iter().enumerate().filter(|(_, c)| !have.contains(&c.id)).map(|(i, _)| i).collect();
     (drop, make)
 }
 
@@ -1373,9 +1294,7 @@ pub(crate) fn failure_window(
         return Some(win);
     }
     let parent = |w: WinId| live.iter().find(|&&(id, _)| id == w).and_then(|&(_, p)| p);
-    let focused = last_focus
-        .filter(|&w| lives(w))
-        .map(|w| crate::deliver::root_of(w, parent));
+    let focused = last_focus.filter(|&w| lives(w)).map(|w| crate::deliver::root_of(w, parent));
     focused
         .filter(|&w| lives(w))
         .or_else(|| live.iter().find(|(_, p)| p.is_none()).map(|&(id, _)| id))

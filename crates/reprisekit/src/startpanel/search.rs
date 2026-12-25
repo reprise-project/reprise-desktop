@@ -77,10 +77,7 @@ pub struct Grow {
 
 impl Grow {
     pub fn at(s: i32) -> Grow {
-        Grow {
-            s,
-            u: TextUnits::default(),
-        }
+        Grow { s, u: TextUnits::default() }
     }
 
     pub fn len(self, v: i32) -> i32 {
@@ -145,10 +142,7 @@ pub(crate) fn forget_text() {
 
 /// For the search field's cue; loaded once per thread and kept while `font` stays the same.
 pub fn italic(font: &FontConfig) -> Rc<TextRenderer> {
-    let font = FontConfig {
-        italic: true,
-        ..font.clone()
-    };
+    let font = FontConfig { italic: true, ..font.clone() };
     LOADED.with_borrow_mut(|slot| match slot {
         Some((f, t)) if *f == font => t.clone(),
         _ => {
@@ -173,8 +167,7 @@ pub fn line(
 ) -> i32 {
     let room = clip.right() - x;
     let shown = face.ellipsize(line, room, false, size);
-    face.pinned(shown.lang)
-        .draw_run(canvas, x, y, clip, &shown.text, false, color, size);
+    face.pinned(shown.lang).draw_run(canvas, x, y, clip, &shown.text, false, color, size);
     face.pinned(shown.lang).measure(&shown.text, false, size)
 }
 
@@ -192,13 +185,7 @@ pub fn glyph(canvas: &mut Canvas, style: &Style, (x, y): (i32, i32), part: Part,
     };
     let f = img.frame(State::Normal);
     let (w, h) = (f.width / img.scale, f.height / img.scale);
-    style.draw(
-        canvas,
-        Rect::new(x, y, w * s, h * s),
-        part,
-        State::Normal,
-        s,
-    );
+    style.draw(canvas, Rect::new(x, y, w * s, h * s), part, State::Normal, s);
 }
 
 /// The cue (in the [`italic`] face) shows while `edit` is empty; the text scrolls by whole
@@ -222,19 +209,8 @@ pub fn field(
     let s = g.s;
     let size = g.px(TEXT_PX);
     let from_right = |x: i32| r.width - g.len(FIELD.0 - x);
-    style.draw(
-        canvas,
-        r.inset(-s),
-        Part::StartSearchField,
-        State::Normal,
-        s,
-    );
-    let clip = Rect::new(
-        r.x + s,
-        r.y + s,
-        from_right(at::TEXT_RIGHT),
-        r.height - 2 * s,
-    );
+    style.draw(canvas, r.inset(-s), Part::StartSearchField, State::Normal, s);
+    let clip = Rect::new(r.x + s, r.y + s, from_right(at::TEXT_RIGHT), r.height - 2 * s);
     let own = edit;
     let preedit = canvas.preedit().filter(|_| focused).cloned();
     let composed;
@@ -255,16 +231,7 @@ pub fn field(
     if query.is_empty() {
         let placed = (caret && focused).then(|| CaretBar::ground(canvas, bar, None, clip));
         let (x, y) = (r.x + g.len(at::CUE_PEN), r.y + g.len(at::CUE_BASE));
-        line(
-            canvas,
-            cue,
-            x,
-            y,
-            clip,
-            &search_cue(),
-            style.pane_inks.cue,
-            size,
-        );
+        line(canvas, cue, x, y, clip, &search_cue(), style.pane_inks.cue, size);
         if let Some(placed) = placed {
             placed.draw(canvas, lit);
         }
@@ -379,16 +346,7 @@ pub fn result(
     let end = x + line(canvas, text, x, y, clip, name, style.pane_inks.strong, size);
     if !detail.is_empty() {
         let x = end + g.len(DETAIL_GAP);
-        line(
-            canvas,
-            text,
-            x,
-            y,
-            clip,
-            detail,
-            style.pane_inks.greyed,
-            size,
-        );
+        line(canvas, text, x, y, clip, detail, style.pane_inks.greyed, size);
     }
 }
 
@@ -410,13 +368,7 @@ pub fn header(
     let x0 = x + w + g.len(at::HEAD_RULE_GAP);
     let x1 = r.right() + s;
     let ry = r.y + g.len(at::HEAD_RULE_Y);
-    style.draw(
-        canvas,
-        Rect::new(x0, ry, x1 - x0, s),
-        Part::StartSearchRule,
-        State::Normal,
-        s,
-    );
+    style.draw(canvas, Rect::new(x0, ry, x1 - x0, s), Part::StartSearchRule, State::Normal, s);
 }
 
 #[cfg(test)]
@@ -465,46 +417,22 @@ mod tests {
         let draw = |preedit: Option<Preedit>, focused: bool| {
             let mut c = Canvas::new(240, 32);
             c.set_preedit(preedit);
-            field(
-                &mut c,
-                &st,
-                &text,
-                &text,
-                r,
-                &edit,
-                focused,
-                true,
-                Grow::at(1),
-            );
+            field(&mut c, &st, &text, &text, r, &edit, focused, true, Grow::at(1));
             c
         };
         let mut plain = draw(None, true);
         let mut composing = draw(Preedit::new("ni".into(), 2, 2), true);
         let spot = composing.take_spot().expect("a focused field reports");
         let before = plain.take_spot().expect("a focused field reports");
-        assert_eq!(
-            spot.surrounding, before.surrounding,
-            "the preedit is no text yet"
-        );
-        let (ab, ni) = (
-            text.measure("ab", false, TEXT_PX),
-            text.measure("ni", false, TEXT_PX),
-        );
-        assert_eq!(
-            spot.caret.x,
-            before.caret.x + ni,
-            "the caret after the preedit"
-        );
+        assert_eq!(spot.surrounding, before.surrounding, "the preedit is no text yet");
+        let (ab, ni) = (text.measure("ab", false, TEXT_PX), text.measure("ni", false, TEXT_PX));
+        assert_eq!(spot.caret.x, before.caret.x + ni, "the caret after the preedit");
         let pen = r.x + at::TYPED_PEN + ab;
         let y = r.y + at::CUE_BASE + 1;
         for x in pen..pen + ni {
             assert_eq!(composing.get(x, y), 0xFF00_0000, "underline at ({x}, {y})");
         }
-        assert_ne!(
-            plain.get(pen + 2, y),
-            0xFF00_0000,
-            "no underline without a preedit"
-        );
+        assert_ne!(plain.get(pen + 2, y), 0xFF00_0000, "no underline without a preedit");
         let mut away = draw(Preedit::new("ni".into(), 2, 2), false);
         assert_eq!(away.take_spot(), None, "an unfocused field reports nothing");
         assert_eq!(away.pixels, draw(None, false).pixels, "nor shows a preedit");
@@ -520,23 +448,10 @@ mod tests {
         edit.set_selection(0, 0);
         let (pen, top) = (r.x + at::TYPED_PEN, r.y + at::CARET.1);
         for mode in Mode::ALL {
-            let st = crate::glass::style(&Settings {
-                mode,
-                ..Settings::default()
-            });
+            let st = crate::glass::style(&Settings { mode, ..Settings::default() });
             let draw = |caret| {
                 let mut c = Canvas::new(240, 32);
-                field(
-                    &mut c,
-                    &st,
-                    &text,
-                    &text,
-                    r,
-                    &edit,
-                    true,
-                    caret,
-                    Grow::at(1),
-                );
+                field(&mut c, &st, &text, &text, r, &edit, true, caret, Grow::at(1));
                 c
             };
             let (off, on) = (draw(false), draw(true));
@@ -546,11 +461,7 @@ mod tests {
                 "{mode:?}: the caret is the column left of the pen, off the A's foot"
             );
             for y in top..top + at::CARET.2 {
-                assert_eq!(
-                    off.get(pen - 1, y) >> 24,
-                    0xFF,
-                    "{mode:?}: opaque face at row {y}"
-                );
+                assert_eq!(off.get(pen - 1, y) >> 24, 0xFF, "{mode:?}: opaque face at row {y}");
             }
         }
     }
@@ -611,15 +522,9 @@ mod tests {
         for (part, x0, x1) in &boxes {
             let bare = |&x: &i32| x != spot.caret.x && !lit(x);
             let unlit: Vec<i32> = (pen + x0..pen + x1).filter(bare).collect();
-            assert!(
-                unlit.is_empty(),
-                "{part:?} is lit beside the caret: {unlit:?}"
-            );
+            assert!(unlit.is_empty(), "{part:?} is lit beside the caret: {unlit:?}");
         }
-        assert!(
-            !lit(pen + (boxes[0].2 + boxes[1].1) / 2),
-            "ا and م stay unlit"
-        );
+        assert!(!lit(pen + (boxes[0].2 + boxes[1].1) / 2), "ا and م stay unlit");
     }
 
     #[test]
@@ -644,16 +549,9 @@ mod tests {
                         if !inked(x, y) {
                             continue;
                         }
-                        for (dx, dy) in [
-                            (-1, -1),
-                            (0, -1),
-                            (1, -1),
-                            (-1, 0),
-                            (1, 0),
-                            (-1, 1),
-                            (0, 1),
-                            (1, 1),
-                        ] {
+                        for (dx, dy) in
+                            [(-1, -1), (0, -1), (1, -1), (-1, 0), (1, 0), (-1, 1), (0, 1), (1, 1)]
+                        {
                             let (nx, ny) = (x + dx, y + dy);
                             if !inked(nx, ny) && c.get(nx, ny) != hl {
                                 bare.push((nx, ny));
@@ -679,14 +577,11 @@ mod tests {
             for sel in [(0, 1), (1, 0), (2, 3), (3, 2)] {
                 let off = drawn(&st, &text, "8 6", sel, s, false);
                 let on = drawn(&st, &text, "8 6", sel, s, true);
-                let changed: Vec<usize> = (0..on.pixels.len())
-                    .filter(|&i| on.pixels[i] != off.pixels[i])
-                    .collect();
+                let changed: Vec<usize> =
+                    (0..on.pixels.len()).filter(|&i| on.pixels[i] != off.pixels[i]).collect();
                 assert!(!changed.is_empty(), "{sel:?} at grow {s}: the caret shows");
-                let lit: Vec<usize> = changed
-                    .into_iter()
-                    .filter(|&i| off.pixels[i] == hl)
-                    .collect();
+                let lit: Vec<usize> =
+                    changed.into_iter().filter(|&i| off.pixels[i] == hl).collect();
                 assert!(
                     lit.is_empty(),
                     "{sel:?} at grow {s}: the caret is on {} highlight px",

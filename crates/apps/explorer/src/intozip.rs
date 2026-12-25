@@ -90,10 +90,7 @@ impl Explorer {
         (zip, inner): (&Path, &Path),
         ctx: &mut Ctx,
     ) -> Reply {
-        if let Some(p) = paths
-            .iter()
-            .find(|p| p.as_path() != zip && zip.starts_with(p))
-        {
+        if let Some(p) = paths.iter().find(|p| p.as_path() != zip && zip.starts_with(p)) {
             let (title, text) = DropOp::Copy.failure(&file_label(p), &PutError::Subfolder);
             return self.message_box(&title, text, ctx);
         }
@@ -129,38 +126,28 @@ impl Explorer {
         };
         let (zip, inner) = (zip.to_path_buf(), inner.to_path_buf());
         let title = reprisefs::compress::failure_title();
-        self.act(
-            ctx,
-            Action::reads(title.clone()),
-            read,
-            move |ex, read, ctx| {
-                let checked = match read {
-                    Ok(c) => c,
-                    Err(why) => {
-                        let text = reprisefs::zipwrite::failure(&zip, &why);
-                        return ex.message_box(&title, text, ctx);
-                    }
-                };
-                if let Some((p, why)) = &checked.refused {
-                    let (title, text) = DropOp::Copy.failure(&file_label(p), why);
+        self.act(ctx, Action::reads(title.clone()), read, move |ex, read, ctx| {
+            let checked = match read {
+                Ok(c) => c,
+                Err(why) => {
+                    let text = reprisefs::zipwrite::failure(&zip, &why);
                     return ex.message_box(&title, text, ctx);
                 }
-                let into = IntoZip {
-                    entries: checked.entries,
-                    inner,
-                };
-                let gone = reprisefs::replace::every_file(&checked.clashes);
-                let pending = PendingPut::into_zip(&paths, &zip, checked.folders, into, taken);
-                ex.ask_replace(
-                    crate::fileops::Pending::Put(pending),
-                    // A put into a zip replaces whatever it lands on.
-                    Asker::new(checked.clashes)
-                        .losing(gone)
-                        .keeping(KeepBoth::Never),
-                    ctx,
-                )
-            },
-        )
+            };
+            if let Some((p, why)) = &checked.refused {
+                let (title, text) = DropOp::Copy.failure(&file_label(p), why);
+                return ex.message_box(&title, text, ctx);
+            }
+            let into = IntoZip { entries: checked.entries, inner };
+            let gone = reprisefs::replace::every_file(&checked.clashes);
+            let pending = PendingPut::into_zip(&paths, &zip, checked.folders, into, taken);
+            ex.ask_replace(
+                crate::fileops::Pending::Put(pending),
+                // A put into a zip replaces whatever it lands on.
+                Asker::new(checked.clashes).losing(gone).keeping(KeepBoth::Never),
+                ctx,
+            )
+        })
     }
 
     /// `kind` goes into the folder of the zip shown on a job, named past what it holds when the
@@ -174,11 +161,7 @@ impl Explorer {
             New::TextDocument => Made::TextDocument,
             New::CompressedFolder => Made::Zip,
         };
-        let batch = Batch::MakeInZip {
-            zip: zip.to_path_buf(),
-            under: inner.to_path_buf(),
-            made,
-        };
+        let batch = Batch::MakeInZip { zip: zip.to_path_buf(), under: inner.to_path_buf(), made };
         self.queue_archive_job(batch, ctx);
         Reply::none()
     }
@@ -191,11 +174,7 @@ impl Explorer {
         for_good: bool,
         ctx: &Ctx,
     ) -> Reply {
-        let batch = Batch::DeleteInZip {
-            zip,
-            roots,
-            for_good,
-        };
+        let batch = Batch::DeleteInZip { zip, roots, for_good };
         self.queue_archive_job(batch, ctx);
         Reply::redraw_all()
     }
@@ -246,12 +225,7 @@ impl Explorer {
             })
             .collect();
         self.queue_archive_job(
-            Batch::AddToZip {
-                zip: pending.dir,
-                adds,
-                shown: entries,
-                taken: pending.taken,
-            },
+            Batch::AddToZip { zip: pending.dir, adds, shown: entries, taken: pending.taken },
             ctx,
         );
         Reply::none()
@@ -275,9 +249,8 @@ pub(crate) fn zip_clashes(
     paths: &[PathBuf],
 ) -> Result<ZipChecked, String> {
     let top = archive::children(entries, inner);
-    let folders: Vec<bool> = (paths.iter())
-        .map(|p| std::fs::symlink_metadata(p).is_ok_and(|m| m.is_dir()))
-        .collect();
+    let folders: Vec<bool> =
+        (paths.iter()).map(|p| std::fs::symlink_metadata(p).is_ok_and(|m| m.is_dir())).collect();
     let mut refused = None;
     let clashes = (paths.iter().zip(&folders))
         .map(|(p, &folder)| {
@@ -300,12 +273,7 @@ pub(crate) fn zip_clashes(
             })
         })
         .collect();
-    Ok(ZipChecked {
-        entries: entries.clone(),
-        clashes,
-        folders,
-        refused,
-    })
+    Ok(ZipChecked { entries: entries.clone(), clashes, folders, refused })
 }
 
 impl PendingPut {

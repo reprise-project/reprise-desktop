@@ -43,12 +43,7 @@ struct Home<'a> {
 
 impl Home<'static> {
     fn session() -> Home<'static> {
-        Home {
-            cache: cache_path(),
-            reads: &READS,
-            wait: WAIT,
-            read: read_home,
-        }
+        Home { cache: cache_path(), reads: &READS, wait: WAIT, read: read_home }
     }
 }
 
@@ -259,9 +254,7 @@ const MAX_READ_BYTES: u64 = 128 << 20;
 /// [`WAIT`], or left by a read that ended past it.
 pub(crate) fn read_font(path: &Path) -> Result<FontBytes, Unread> {
     held_or_read(&HELD, path, file_id(path), |p| {
-        read_unmapped_on(&READS, WAIT, &LATE_FONTS, &WAKE, p, |p| {
-            read_or_map(p, MAX_READ_BYTES)
-        })
+        read_unmapped_on(&READS, WAIT, &LATE_FONTS, &WAKE, p, |p| read_or_map(p, MAX_READ_BYTES))
     })
 }
 
@@ -279,28 +272,19 @@ pub(crate) fn map_font(path: &Path) -> Result<FontBytes, Unread> {
 }
 
 /// Folders only package managers write, which replace a file by a rename.
-pub(crate) const PACKAGE_ROOTS: [&str; 5] = [
-    "/usr/share",
-    "/usr/lib",
-    "/nix/store",
-    "/var/lib/flatpak",
-    "/run/host/fonts",
-];
+pub(crate) const PACKAGE_ROOTS: [&str; 5] =
+    ["/usr/share", "/usr/lib", "/nix/store", "/var/lib/flatpak", "/run/host/fonts"];
 
 /// Whether the canonical path of `path` lies under [`PACKAGE_ROOTS`], so a file there may be
 /// mapped. A path under home is not resolved, as home may not answer.
 pub fn package_owned(path: &Path) -> bool {
     !under_home(path)
-        && path
-            .canonicalize()
-            .is_ok_and(|p| PACKAGE_ROOTS.iter().any(|root| p.starts_with(root)))
+        && path.canonicalize().is_ok_and(|p| PACKAGE_ROOTS.iter().any(|root| p.starts_with(root)))
 }
 
 #[cfg(test)]
 pub(crate) fn held(path: &Path) -> bool {
-    lock(&HELD)
-        .iter()
-        .any(|((p, _), bytes)| p == path && bytes.strong_count() > 0)
+    lock(&HELD).iter().any(|((p, _), bytes)| p == path && bytes.strong_count() > 0)
 }
 
 fn file_id(path: &Path) -> FileId {
@@ -478,20 +462,15 @@ fn read_home(cache: Option<&Path>, env: String) -> HomeRead {
             }
         })
         .collect();
-    HomeRead::Scan(Scan {
-        generic: generic(&config.aliases),
-        roots,
-        stamp,
-    })
+    HomeRead::Scan(Scan { generic: generic(&config.aliases), roots, stamp })
 }
 
 /// Each generic family, lowercase, with the family it prefers.
 fn generic(aliases: &[fontconfig_parser::Alias]) -> Vec<(String, String)> {
     (aliases.iter())
         .filter_map(|a| {
-            let name = (a.prefer.first())
-                .or_else(|| a.accept.first())
-                .or_else(|| a.default.first())?;
+            let name =
+                (a.prefer.first()).or_else(|| a.accept.first()).or_else(|| a.default.first())?;
             Some((a.alias.to_lowercase(), name.clone()))
         })
         .collect()
@@ -624,11 +603,9 @@ fn fontconfig() -> fontconfig_parser::FontConfig {
         let _ = config.merge_config(Path::new(&file));
         return config;
     }
-    if reprisexdg::config_home().is_none_or(|c| {
-        config
-            .merge_config(&c.join("fontconfig/fonts.conf"))
-            .is_err()
-    }) {
+    if reprisexdg::config_home()
+        .is_none_or(|c| config.merge_config(&c.join("fontconfig/fonts.conf")).is_err())
+    {
         let _ = config.merge_config(Path::new("/etc/fonts/local.conf"));
     }
     let _ = config.merge_config(Path::new("/etc/fonts/fonts.conf"));
@@ -649,19 +626,12 @@ fn watched(config: &fontconfig_parser::FontConfig) -> Watched {
         .collect();
     if roots.is_empty() {
         roots = SYSTEM_DIRS.map(PathBuf::from).into();
-        roots.extend(
-            home.iter()
-                .flat_map(|h| [h.join(".fonts"), h.join(".local/share/fonts")]),
-        );
+        roots.extend(home.iter().flat_map(|h| [h.join(".fonts"), h.join(".local/share/fonts")]));
     }
     let mut files: Vec<PathBuf> = config.config_files.iter().cloned().collect();
     files.sort();
-    let parents = files
-        .iter()
-        .filter_map(|f| f.parent().map(Path::to_path_buf));
-    let mut others: Vec<PathBuf> = ["/etc/fonts", "/etc/fonts/conf.d"]
-        .map(PathBuf::from)
-        .into();
+    let parents = files.iter().filter_map(|f| f.parent().map(Path::to_path_buf));
+    let mut others: Vec<PathBuf> = ["/etc/fonts", "/etc/fonts/conf.d"].map(PathBuf::from).into();
     others.extend(
         reprisexdg::config_home()
             .iter()
@@ -713,9 +683,7 @@ impl PartialEq for Fallback {
 
 impl std::fmt::Debug for Fallback {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        (f.debug_struct("Fallback"))
-            .field("retry", &self.retry)
-            .finish_non_exhaustive()
+        (f.debug_struct("Fallback")).field("retry", &self.retry).finish_non_exhaustive()
     }
 }
 
@@ -734,19 +702,11 @@ impl Stamp {
                 paths.push((p.clone(), mtime(p)));
             }
         }
-        Stamp {
-            env,
-            paths,
-            fallback: None,
-        }
+        Stamp { env, paths, fallback: None }
     }
 
     fn fallback(late: Late, retry: bool) -> Stamp {
-        Stamp {
-            env: String::new(),
-            paths: Vec::new(),
-            fallback: Some(Fallback { late, retry }),
-        }
+        Stamp { env: String::new(), paths: Vec::new(), fallback: Some(Fallback { late, retry }) }
     }
 
     fn holds(&self, env: &str) -> bool {
@@ -801,13 +761,8 @@ fn walk(dir: &Path, seen: &mut HashSet<PathBuf>, out: &mut Vec<(PathBuf, Mtime)>
     }
 }
 
-const GENERIC: [Family<'static>; 5] = [
-    Family::Serif,
-    Family::SansSerif,
-    Family::Cursive,
-    Family::Fantasy,
-    Family::Monospace,
-];
+const GENERIC: [Family<'static>; 5] =
+    [Family::Serif, Family::SansSerif, Family::Cursive, Family::Fantasy, Family::Monospace];
 
 /// None when the stamp no longer holds under `env`.
 fn load(path: &Path, env: &str) -> Option<(Database, Stamp)> {
@@ -826,11 +781,7 @@ fn load(path: &Path, env: &str) -> Option<(Database, Stamp)> {
         };
         paths.push((p, t));
     }
-    let stamp = Stamp {
-        env: env_was,
-        paths,
-        fallback: None,
-    };
+    let stamp = Stamp { env: env_was, paths, fallback: None };
     if !stamp.holds(env) {
         return None;
     }
@@ -1023,21 +974,10 @@ mod tests {
     fn rows(db: &Database) -> Vec<Row> {
         db.faces()
             .map(|f| {
-                let Source::File(p) = &f.source else {
-                    panic!("faces load as files")
-                };
+                let Source::File(p) = &f.source else { panic!("faces load as files") };
                 let names = f.families.iter().map(|(n, _)| n.clone()).collect();
                 let ps = f.post_script_name.clone();
-                (
-                    p.clone(),
-                    f.index,
-                    names,
-                    ps,
-                    f.style,
-                    f.weight.0,
-                    f.stretch,
-                    f.monospaced,
-                )
+                (p.clone(), f.index, names, ps, f.style, f.weight.0, f.stretch, f.monospaced)
             })
             .collect()
     }
@@ -1076,12 +1016,7 @@ mod tests {
     }
 
     fn home(cache: Option<PathBuf>, reads: &Worker, wait: Duration) -> Home<'_> {
-        Home {
-            cache,
-            reads,
-            wait,
-            read: read_home,
-        }
+        Home { cache, reads, wait, read: read_home }
     }
 
     #[test]
@@ -1102,22 +1037,12 @@ mod tests {
         let stamp = rx.recv_timeout(Duration::from_secs(30));
         let still_fifo = std::fs::symlink_metadata(&fifo).map(|m| m.file_type().is_fifo());
         let long = home(Some(fifo.clone()), &reads, LONG);
-        let stuck_kept = stamp
-            .as_ref()
-            .ok()
-            .map(|s| s.renewed_at(false, &long).is_none());
+        let stuck_kept = stamp.as_ref().ok().map(|s| s.renewed_at(false, &long).is_none());
         // An open for writing lets the read blocked on the FIFO end.
-        let _ = std::fs::OpenOptions::new()
-            .write(true)
-            .custom_flags(libc::O_NONBLOCK)
-            .open(&fifo);
+        let _ = std::fs::OpenOptions::new().write(true).custom_flags(libc::O_NONBLOCK).open(&fifo);
         let stamp = stamp.expect("the scan went on without the cache");
         assert!(still_fifo.unwrap(), "no cache is written back");
-        assert_eq!(
-            stuck_kept,
-            Some(true),
-            "a check while home is stuck keeps the fonts"
-        );
+        assert_eq!(stuck_kept, Some(true), "a check while home is stuck keeps the fonts");
         assert!(stamp.fallback.is_some());
         until_answered(&reads);
         let landed = stamp.renewed_at(false, &long).map(|(_, s)| s);
@@ -1162,22 +1087,12 @@ mod tests {
         let font = dir.join("fonts/a.ttf");
         fifo(&font);
         let reads = Worker::new("test");
-        let first = read_unmapped_on(
-            &reads,
-            Duration::from_millis(50),
-            &LATE,
-            &WAKE,
-            &font,
-            fs_read,
-        );
+        let first =
+            read_unmapped_on(&reads, Duration::from_millis(50), &LATE, &WAKE, &font, fs_read);
         assert_eq!(first, Err(Unread::Waiting));
         assert!(woken.try_recv().is_err(), "nothing landed yet");
         std::fs::write(&font, b"bytes").unwrap();
-        assert_eq!(
-            woken.recv_timeout(LONG),
-            Ok(()),
-            "the landing woke the loop"
-        );
+        assert_eq!(woken.recv_timeout(LONG), Ok(()), "the landing woke the loop");
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
@@ -1208,16 +1123,10 @@ mod tests {
         assert!(held(&left), "a redraw the reload asked for is put off");
         unclaimed.drawn_on(&LATE, false);
         unclaimed.drawn_on(&LATE, false);
-        assert!(
-            held(&left),
-            "a worker's open after the redraw still finds them"
-        );
+        assert!(held(&left), "a worker's open after the redraw still finds them");
         unclaimed.reloaded(landed());
         unclaimed.drawn_on(&LATE, false);
-        assert!(
-            !held(&left),
-            "no open took them by the next reload's redraw"
-        );
+        assert!(!held(&left), "no open took them by the next reload's redraw");
         let taken = read_unmapped_on(&reads, LONG, &LATE, &WAKE, &kept, fs_read);
         assert_eq!(
             taken.as_deref(),
@@ -1241,11 +1150,7 @@ mod tests {
         let again = read_unmapped_on(&reads, short, &LATE, &WAKE, &font, fs_read);
         assert!(started.elapsed() < LONG / 3, "it waits no longer");
         assert_eq!(first, Err(Unread::Waiting));
-        assert_eq!(
-            again,
-            Err(Unread::Waiting),
-            "a read on its way is not asked again"
-        );
+        assert_eq!(again, Err(Unread::Waiting), "a read on its way is not asked again");
         let before = landed();
         std::fs::write(&font, b"bytes").unwrap();
         until_answered(&reads);
@@ -1266,9 +1171,7 @@ mod tests {
         let read = held_or_read(&HELD, path, None, |_| Ok(bytes.clone()));
         assert_eq!(read.as_deref(), Ok(&b"bytes"[..]));
         let elsewhere = std::thread::spawn(|| {
-            held_or_read(&HELD, Path::new("/fonts/a.ttf"), None, |_| {
-                Err(Unread::Waiting)
-            })
+            held_or_read(&HELD, Path::new("/fonts/a.ttf"), None, |_| Err(Unread::Waiting))
         });
         let shared = elsewhere.join().unwrap().expect("the held bytes");
         assert!(std::ptr::eq(&*shared, &*bytes), "one copy, home not read");
@@ -1302,10 +1205,7 @@ mod tests {
         let new = held_or_read(&HELD, path, Some((1, 9, 4, 0)), |_| bytes(b"new")).unwrap();
         assert_eq!((&*old, &*new), (&b"old"[..], &b"new"[..]));
         let again = held_or_read(&HELD, path, Some((1, 9, 4, 0)), |_| Err(Unread::Failed));
-        assert!(
-            std::ptr::eq(&*again.unwrap(), &*new),
-            "the new file's bytes held"
-        );
+        assert!(std::ptr::eq(&*again.unwrap(), &*new), "the new file's bytes held");
     }
 
     #[test]
@@ -1320,10 +1220,7 @@ mod tests {
         })
         .unwrap();
         let first = first.expect("the racing read");
-        assert!(
-            std::ptr::eq(&*second, &*first),
-            "both get the first read's bytes"
-        );
+        assert!(std::ptr::eq(&*second, &*first), "both get the first read's bytes");
     }
 
     fn fs_read(path: &Path) -> std::io::Result<FontBytes> {
@@ -1376,10 +1273,7 @@ mod tests {
         assert_eq!(woken.recv_timeout(LONG), Ok(()), "the bytes land");
         let taken = read_unmapped_on(&reads, wait, &LATE, &WAKE, font, |_| not_connected());
         assert_eq!(taken.as_deref(), Ok(&b"bytes"[..]));
-        assert!(
-            !lock(&LATE).failed_late.contains(font),
-            "an answer clears the file"
-        );
+        assert!(!lock(&LATE).failed_late.contains(font), "an answer clears the file");
     }
 
     #[test]
@@ -1393,14 +1287,9 @@ mod tests {
         let font = Path::new("/srv/fonts/a.ttf");
         let reads = Worker::new("test");
         let go = hold(&reads);
-        let asked = read_unmapped_on(
-            &reads,
-            Duration::from_millis(50),
-            &LATE,
-            &WAKE,
-            font,
-            |_| not_connected(),
-        );
+        let asked = read_unmapped_on(&reads, Duration::from_millis(50), &LATE, &WAKE, font, |_| {
+            not_connected()
+        });
         assert_eq!(asked, Err(Unread::Waiting));
         drop(go);
         assert_eq!(
@@ -1408,10 +1297,7 @@ mod tests {
             Ok(()),
             "the caller was told to wait for it, so its failure lands"
         );
-        assert!(
-            lock(&LATE).failed_late.contains(font),
-            "and the next open asks without the wait"
-        );
+        assert!(lock(&LATE).failed_late.contains(font), "and the next open asks without the wait");
     }
 
     #[test]
@@ -1429,17 +1315,10 @@ mod tests {
         let dead = read_unmapped_on(&reads, wait, &LATE, &WAKE, font, |_| not_connected());
         assert!(dead.is_err());
         until_answered(&reads);
-        assert!(
-            woken.try_recv().is_err(),
-            "a dead mount that answers at once wakes no loop"
-        );
+        assert!(woken.try_recv().is_err(), "a dead mount that answers at once wakes no loop");
         assert!(!lock(&LATE).failed_late.contains(font));
         let next = read_unmapped_on(&reads, LONG, &LATE, &WAKE, font, fs_read);
-        assert_eq!(
-            next,
-            Err(Unread::Failed),
-            "the next open waits for it again"
-        );
+        assert_eq!(next, Err(Unread::Failed), "the next open waits for it again");
     }
 
     #[test]
@@ -1464,11 +1343,7 @@ mod tests {
     fn two_slow_home_reads_in_a_row_cost_one_wait() {
         let dir = scratch("slow-twice");
         let reads = Worker::new("test");
-        let short = home(
-            Some(dir.join("cache/fonts")),
-            &reads,
-            Duration::from_millis(50),
-        );
+        let short = home(Some(dir.join("cache/fonts")), &reads, Duration::from_millis(50));
         let go = hold(&reads);
         let (_, stamp) = system_database_at(&short, true);
         assert!(stamp.fallback.is_some(), "the first read ran past the wait");
@@ -1496,12 +1371,7 @@ mod tests {
     #[test]
     fn a_failing_home_read_is_tried_once_more_and_no_more() {
         let reads = Worker::new("test");
-        let failing = Home {
-            cache: None,
-            reads: &reads,
-            wait: LONG,
-            read: failing_read,
-        };
+        let failing = Home { cache: None, reads: &reads, wait: LONG, read: failing_read };
         let (_, first) = system_database_at(&failing, true);
         assert!(first.fallback.is_some());
         let (_, second) = (first.renewed_at(false, &failing)).expect("read once more");
@@ -1534,10 +1404,7 @@ mod tests {
         let (mut aliases, mut dirs) = (Vec::new(), Vec::new());
         merge_system(&conf, &mut aliases, &mut dirs, &mut HashSet::new());
         assert_eq!(dirs, [dir.join("fonts")]);
-        assert_eq!(
-            generic(&aliases),
-            [("sans-serif".to_string(), "Test Sans".to_string())]
-        );
+        assert_eq!(generic(&aliases), [("sans-serif".to_string(), "Test Sans".to_string())]);
         let home = reprisexdg::config_home().expect("a test config home");
         let mut aliases = Vec::new();
         merge_system(
@@ -1556,18 +1423,10 @@ mod tests {
         let conf_d = dir.join("conf.d");
         std::fs::create_dir_all(&conf_d).unwrap();
         let conf = dir.join("fonts.conf");
-        let text = format!(
-            "<fontconfig><include>{}</include></fontconfig>",
-            conf_d.display()
-        );
+        let text = format!("<fontconfig><include>{}</include></fontconfig>", conf_d.display());
         std::fs::write(&conf, text).unwrap();
         let dir_part = |name: &str| format!("<fontconfig><dir>/{name}</dir></fontconfig>");
-        for name in [
-            "10-a.conf",
-            "local.conf",
-            "20-b.conf.bak",
-            "30-c.conf.dpkg-old",
-        ] {
+        for name in ["10-a.conf", "local.conf", "20-b.conf.bak", "30-c.conf.dpkg-old"] {
             std::fs::write(conf_d.join(name), dir_part(name)).unwrap();
         }
         std::fs::write(conf_d.join("README"), "not xml").unwrap();
@@ -1581,10 +1440,7 @@ mod tests {
     fn a_face_in_two_folders_is_kept_once_in_the_folders_order() {
         let a = face("/srv/a.ttf", 0, &["Alpha"], Style::Normal, 400);
         let b = face("/srv/b.ttf", 0, &["Beta"], Style::Normal, 400);
-        let roots = [
-            Root::Home(vec![b.clone()]),
-            Root::Home(vec![a.clone(), b.clone()]),
-        ];
+        let roots = [Root::Home(vec![b.clone()]), Root::Home(vec![a.clone(), b.clone()])];
         let db = build(&[("monospace".into(), "Beta".into())], &roots);
         let names: Vec<&str> = db.faces().map(|f| f.families[0].0.as_str()).collect();
         assert_eq!(names, ["Beta", "Alpha"]);
@@ -1615,18 +1471,12 @@ mod tests {
             ("a font added in a subfolder", |d| {
                 std::fs::write(d.join("fonts/sub/c.ttf"), b"").unwrap()
             }),
-            ("a new subfolder", |d| {
-                std::fs::create_dir(d.join("fonts/new")).unwrap()
-            }),
-            ("a font folder that was missing", |d| {
-                std::fs::create_dir(d.join("missing")).unwrap()
-            }),
+            ("a new subfolder", |d| std::fs::create_dir(d.join("fonts/new")).unwrap()),
+            ("a font folder that was missing", |d| std::fs::create_dir(d.join("missing")).unwrap()),
             ("a config file written", |d| {
                 std::fs::write(d.join("fonts.conf"), b"<fontconfig/>").unwrap()
             }),
-            ("a subfolder removed", |d| {
-                std::fs::remove_dir(d.join("fonts/sub")).unwrap()
-            }),
+            ("a subfolder removed", |d| std::fs::remove_dir(d.join("fonts/sub")).unwrap()),
         ];
         for (what, change) in changes {
             let (path, _) = stored(&dir);
@@ -1637,10 +1487,7 @@ mod tests {
             std::fs::create_dir_all(dir.join("fonts/sub")).unwrap();
         }
         let (path, _) = stored(&dir);
-        assert!(
-            load(&path, "other env").is_none(),
-            "lapses under another environment"
-        );
+        assert!(load(&path, "other env").is_none(), "lapses under another environment");
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

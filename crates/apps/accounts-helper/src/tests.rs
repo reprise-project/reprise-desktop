@@ -14,23 +14,12 @@ fn an_order_round_trips_through_its_command_line() {
             home: Some("/srv/-sam".into()),
             login: Some("sam.b_1-x".into()),
         },
-        Order {
-            uid: 59999,
-            gid: None,
-            home: None,
-            login: None,
-        },
+        Order { uid: 59999, gid: None, home: None, login: None },
     ] {
         assert_eq!(Task::parse(&order.args()), Ok(Task::HandOver(order)));
     }
     assert_eq!(
-        Order {
-            uid: 1001,
-            gid: None,
-            home: None,
-            login: None,
-        }
-        .args(),
+        Order { uid: 1001, gid: None, home: None, login: None }.args(),
         args(&["--hand-over", "1001", "-", "-", "-"])[..]
     );
 }
@@ -78,26 +67,12 @@ fn ids_outside_people_s_accounts_and_odd_spellings_are_refused() {
     ] {
         assert!(Order::parse(&args(&bad)).is_err(), "{bad:?} is refused");
     }
-    assert!(
-        Order::parse(&args(&["1001", "-", "-"])).is_err(),
-        "three arguments"
-    );
+    assert!(Order::parse(&args(&["1001", "-", "-"])).is_err(), "three arguments");
     assert!(
         Order::parse(&args(&["1001", "-", "-", "-", "/tmp"])).is_err(),
         "the folders walked are the helper's own"
     );
-    for login in [
-        "",
-        "/",
-        "a/b",
-        ".",
-        "..",
-        "-sam",
-        "sam ",
-        "sam$",
-        "s\u{e9}",
-        &"a".repeat(33),
-    ] {
+    for login in ["", "/", "a/b", ".", "..", "-sam", "sam ", "sam$", "s\u{e9}", &"a".repeat(33)] {
         assert!(
             Order::parse(&args(&["1001", "-", "-", login])).is_err(),
             "login {login:?} is refused"
@@ -154,8 +129,7 @@ fn scratch() -> (tempfile::TempDir, u32, u32) {
 fn every_entry_of_the_uid_is_handed_over_and_a_link_is_removed_not_followed() {
     let (d, uid, _) = scratch();
     let mut w = walk(uid, None);
-    w.folder(&d.path().join("a"), Rule::Hand, FOLDER_LIMIT)
-        .unwrap();
+    w.folder(&d.path().join("a"), Rule::Hand, FOLDER_LIMIT).unwrap();
     assert_eq!(w.left, Vec::<String>::new());
     assert_eq!(
         (w.handed, w.removed),
@@ -165,8 +139,7 @@ fn every_entry_of_the_uid_is_handed_over_and_a_link_is_removed_not_followed() {
     assert!(!d.path().join("a/out").exists());
     assert!(d.path().join("b/three").exists());
     let mut w = walk(uid + 1, None);
-    w.folder(&d.path().join("a"), Rule::Hand, FOLDER_LIMIT)
-        .unwrap();
+    w.folder(&d.path().join("a"), Rule::Hand, FOLDER_LIMIT).unwrap();
     assert_eq!(w.handed, 0, "another uid's files are left");
 }
 
@@ -174,12 +147,10 @@ fn every_entry_of_the_uid_is_handed_over_and_a_link_is_removed_not_followed() {
 fn the_group_is_handed_over_only_when_given() {
     let (d, uid, gid) = scratch();
     let mut w = walk(uid + 1, Some(gid));
-    w.folder(&d.path().join("a"), Rule::Hand, FOLDER_LIMIT)
-        .unwrap();
+    w.folder(&d.path().join("a"), Rule::Hand, FOLDER_LIMIT).unwrap();
     assert_eq!(w.handed, 4);
     let mut w = walk(uid + 1, Some(gid + 1));
-    w.folder(&d.path().join("a"), Rule::Hand, FOLDER_LIMIT)
-        .unwrap();
+    w.folder(&d.path().join("a"), Rule::Hand, FOLDER_LIMIT).unwrap();
     assert_eq!(w.handed, 0);
 }
 
@@ -190,10 +161,8 @@ fn a_shared_folder_that_is_a_link_or_missing_is_skipped() {
     std::os::unix::fs::symlink(d.path().join("b"), &link).unwrap();
     let mut w = walk(uid, None);
     w.folder(&link, Rule::Hand, FOLDER_LIMIT).unwrap();
-    w.folder(&d.path().join("gone"), Rule::Hand, FOLDER_LIMIT)
-        .unwrap();
-    w.folder(&d.path().join("b/three"), Rule::Hand, FOLDER_LIMIT)
-        .unwrap();
+    w.folder(&d.path().join("gone"), Rule::Hand, FOLDER_LIMIT).unwrap();
+    w.folder(&d.path().join("b/three"), Rule::Hand, FOLDER_LIMIT).unwrap();
     assert_eq!((w.handed, w.left.len()), (0, 0));
 }
 
@@ -211,12 +180,7 @@ fn a_walk_out_of_time_is_told() {
 fn the_walk_stops_once_the_uid_is_given_out() {
     let (d, uid, _) = scratch();
     let me = (uid, 0);
-    let mut w = Walk::new(
-        uid,
-        None,
-        me,
-        Box::new(|| Err(Taken("uid 1001 is in use".into()))),
-    );
+    let mut w = Walk::new(uid, None, me, Box::new(|| Err(Taken("uid 1001 is in use".into()))));
     assert_eq!(
         w.folder(&d.path().join("a"), Rule::Hand, FOLDER_LIMIT),
         Err(Taken("uid 1001 is in use".into()))
@@ -236,15 +200,12 @@ fn a_folder_that_cannot_be_read_is_told_with_its_name_escaped() {
     std::fs::create_dir(&shut).unwrap();
     std::fs::set_permissions(&shut, std::fs::Permissions::from_mode(0o000)).unwrap();
     let mut w = walk(uid, None);
-    w.folder(&d.path().join("a"), Rule::Hand, FOLDER_LIMIT)
-        .unwrap();
+    w.folder(&d.path().join("a"), Rule::Hand, FOLDER_LIMIT).unwrap();
     std::fs::set_permissions(&shut, std::fs::Permissions::from_mode(0o700)).unwrap();
     let parent = d.path().join("a/sub").display().to_string();
     assert_eq!(
         w.left,
-        [format!(
-            "\"{parent}/\\u{{202e}}gpj.\\nsh\": Permission denied"
-        )],
+        [format!("\"{parent}/\\u{{202e}}gpj.\\nsh\": Permission denied")],
         "the name escaped, no os error number"
     );
 }
@@ -256,10 +217,7 @@ fn a_home_under_a_folder_others_can_write_is_not_locked() {
     std::fs::create_dir(&home).unwrap();
     let uid = std::fs::metadata(&home).unwrap().uid();
     let told = lock_home(&home, uid, (uid, 0)).unwrap_err();
-    assert!(
-        told.ends_with("a folder above it is not root's alone"),
-        "{told}"
-    );
+    assert!(told.ends_with("a folder above it is not root's alone"), "{told}");
 }
 
 fn mode(p: &Path) -> u32 {
@@ -289,11 +247,7 @@ fn a_handed_file_loses_write_for_others_and_a_fifo_and_socket_are_removed() {
     assert_eq!((w.handed, w.removed), (5, 3));
     assert_eq!(mode(&a.join("open")), 0o644);
     assert_eq!(mode(&a.join("setid")), 0o755);
-    assert_eq!(
-        mode(&a.join("sub")),
-        0o1777,
-        "a sticky folder keeps its bits"
-    );
+    assert_eq!(mode(&a.join("sub")), 0o1777, "a sticky folder keeps its bits");
     for gone in ["out", "fifo", "socket"] {
         assert!(std::fs::symlink_metadata(a.join(gone)).is_err(), "{gone}");
     }
@@ -306,8 +260,7 @@ fn another_owner_s_file_handed_by_its_group_keeps_its_mode() {
     let one = d.path().join("a/one");
     std::fs::set_permissions(&one, std::fs::Permissions::from_mode(0o666)).unwrap();
     let mut w = walk(uid + 1, Some(gid));
-    w.folder(&d.path().join("a"), Rule::Hand, FOLDER_LIMIT)
-        .unwrap();
+    w.folder(&d.path().join("a"), Rule::Hand, FOLDER_LIMIT).unwrap();
     assert_eq!((w.handed, w.removed), (4, 0), "the link too");
     assert_eq!(mode(&one), 0o666);
 }
@@ -319,8 +272,7 @@ fn a_mail_spool_file_is_handed_over_with_mode_600() {
     let one = d.path().join("a/one");
     std::fs::set_permissions(&one, std::fs::Permissions::from_mode(0o660)).unwrap();
     let mut w = walk(uid, None);
-    w.folder(&d.path().join("a"), Rule::Mail, FOLDER_LIMIT)
-        .unwrap();
+    w.folder(&d.path().join("a"), Rule::Mail, FOLDER_LIMIT).unwrap();
     assert_eq!(mode(&one), 0o600);
     assert_eq!(mode(&d.path().join("a/sub")), 0o755);
 }
@@ -332,11 +284,7 @@ fn a_cron_or_at_spool_loses_the_uid_s_files_and_keeps_its_folders() {
     let mut w = walk(uid, None);
     w.folder(&a, Rule::Remove, FOLDER_LIMIT).unwrap();
     assert_eq!(w.left, Vec::<String>::new());
-    assert_eq!(
-        (w.handed, w.removed),
-        (1, 3),
-        "sub handed; one, sub/two and out removed"
-    );
+    assert_eq!((w.handed, w.removed), (1, 3), "sub handed; one, sub/two and out removed");
     assert!(a.join("sub").is_dir());
     assert!(!a.join("one").exists() && !a.join("sub/two").exists());
     let mut w = walk(uid + 1, None);
@@ -353,9 +301,7 @@ fn give(uid: u32, gid: u32, home: &str, to: &str) -> Result<Task, String> {
 #[test]
 fn files_are_given_only_with_a_home_and_a_plain_receiver() {
     let task = give(1001, 1001, "/home/sam", "mia").unwrap();
-    let Task::Give(g) = &task else {
-        panic!("{task:?}")
-    };
+    let Task::Give(g) = &task else { panic!("{task:?}") };
     assert_eq!((g.to.as_str(), g.order.uid), ("mia", 1001));
     assert_eq!(Task::parse(&g.args()), Ok(task.clone()));
     for (home, to) in [
@@ -411,10 +357,7 @@ fn a_given_home_keeps_its_links_and_loses_set_id_bits_and_write_for_others() {
     assert!(walk.handed >= 4, "{}", walk.handed);
     assert_eq!(mode(&at("shared")), 0o1755);
     assert_eq!(mode(&at("shared/tool")), 0o755);
-    assert_eq!(
-        std::fs::read_link(at("link")).unwrap(),
-        Path::new("/etc/passwd")
-    );
+    assert_eq!(std::fs::read_link(at("link")).unwrap(), Path::new("/etc/passwd"));
     assert!(at("fifo").exists());
 }
 
@@ -438,10 +381,7 @@ fn a_home_that_is_root_s_or_under_a_folder_of_others_is_not_given() {
     let (dir, uid, _) = scratch();
     let mut w = walk(uid, None);
     let told = give_home(dir.path(), &mut w, root, FOLDER_LIMIT);
-    assert!(
-        told[0].ends_with("a folder above it is not root's alone"),
-        "{told:?}"
-    );
+    assert!(told[0].ends_with("a folder above it is not root's alone"), "{told:?}");
     assert_eq!((told.len(), w.handed), (1, 0));
 }
 
@@ -488,10 +428,7 @@ fn a_home_whose_walk_stops_goes_to_root_and_why_it_stopped_is_told_first() {
         }
     };
     let mut w = Walk::new(uid, None, receiver, Box::new(taken));
-    assert_eq!(
-        give_scratch(dir.path(), &mut w, (uid, gid), FOLDER_LIMIT),
-        ["uid 1001 is in use"]
-    );
+    assert_eq!(give_scratch(dir.path(), &mut w, (uid, gid), FOLDER_LIMIT), ["uid 1001 is in use"]);
     assert_eq!((w.handed, mode(dir.path())), (0, 0o700));
     let mut w = walk(uid, None);
     w.left.push("one of its files".into());
@@ -556,10 +493,7 @@ fn each_task_has_a_polkit_action_of_its_own_that_only_its_switch_picks() {
     let (hand_over, log_on) = (message(actions[0]), message(actions[1]));
     assert!(hand_over.contains("files") && !hand_over.contains("log on"));
     assert!(log_on.contains("log on") && !log_on.contains("files"));
-    assert!(
-        log_on.contains("$(command_line)"),
-        "names the account, on or off"
-    );
+    assert!(log_on.contains("$(command_line)"), "names the account, on or off");
     for a in actions {
         assert_eq!(a.matches(">auth_admin<").count(), 3, "asks each time: {a}");
     }
@@ -576,11 +510,7 @@ fn a_crontab_named_after_the_login_goes_whoever_owns_it() {
     assert_eq!(remove_crontabs(spool, "sam"), Vec::<String>::new());
     assert!(!spool.join("sam").exists() && !spool.join("crontabs/sam").exists());
     assert!(spool.join("ann").exists() && spool.join("crontabs/ann").exists());
-    assert_eq!(
-        remove_crontabs(spool, "sam"),
-        Vec::<String>::new(),
-        "none left is fine"
-    );
+    assert_eq!(remove_crontabs(spool, "sam"), Vec::<String>::new(), "none left is fine");
     assert_eq!(name_free("root").ok(), Some(false));
 }
 

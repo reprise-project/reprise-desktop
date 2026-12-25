@@ -35,10 +35,7 @@ use crate::theme::Color;
 pub(super) type Group = (&'static [Part], fn(Tone, i32) -> Vec<(Part, PartImage)>);
 
 pub(super) fn choices(v: Tone, side: i32, d: i32) -> Vec<(Part, PartImage)> {
-    vec![
-        (Part::CheckBox, checkbox::sided(v, side, d)),
-        (Part::Radio, radio::sided(v, side, d)),
-    ]
+    vec![(Part::CheckBox, checkbox::sided(v, side, d)), (Part::Radio, radio::sided(v, side, d))]
 }
 
 /// Each control module whose parts are painted at their first use, in file order.
@@ -66,30 +63,15 @@ pub(super) const GROUPS: [Group; 19] = [
     (&[Part::TabItem, Part::TabPane], tab::parts),
     (&[Part::ProgressBar, Part::ProgressChunk], progress::parts),
     (
-        &[
-            Part::TrackbarTrack,
-            Part::TrackbarThumb,
-            Part::TrackbarTrackV,
-            Part::TrackbarThumbV,
-        ],
+        &[Part::TrackbarTrack, Part::TrackbarThumb, Part::TrackbarTrackV, Part::TrackbarThumbV],
         trackbar::parts,
     ),
     (&[Part::SpinUp, Part::SpinDown], spin::parts),
     (&[Part::HelpButton], help::parts),
     (&[Part::SizeBox], sizebox::parts),
-    (
-        &[
-            Part::ToolbarButton,
-            Part::ToolbarDrop,
-            Part::ToolbarSeparator,
-        ],
-        toolbar::parts,
-    ),
+    (&[Part::ToolbarButton, Part::ToolbarDrop, Part::ToolbarSeparator], toolbar::parts),
     (&[Part::Rebar, Part::RebarBand], rebar::parts),
-    (
-        &[Part::HeaderItem, Part::HeaderFiller, Part::HeaderSortArrow],
-        header::parts,
-    ),
+    (&[Part::HeaderItem, Part::HeaderFiller, Part::HeaderSortArrow], header::parts),
     (&[Part::StatusBar, Part::StatusPane], statusbar::parts),
     (
         &[
@@ -103,10 +85,7 @@ pub(super) const GROUPS: [Group; 19] = [
         ],
         taskpane::parts,
     ),
-    (
-        &[Part::ExplorerBarHeader, Part::ExplorerBarClose],
-        explorerbar::parts,
-    ),
+    (&[Part::ExplorerBarHeader, Part::ExplorerBarClose], explorerbar::parts),
     (&[Part::PlacesBar, Part::PlacesTile], placesbar::parts),
 ];
 
@@ -153,32 +132,15 @@ pub(super) fn places_metrics() -> PlacesMetrics {
 }
 
 pub(super) fn address_metrics() -> AddressMetrics {
-    AddressMetrics {
-        go_w: 55,
-        go_frame_x: 2,
-    }
+    AddressMetrics { go_w: 55, go_frame_x: 2 }
 }
 
 /// A window's own bar is 19 px of titles from its left edge over a row of `window`. A bar in a
 /// rebar band (Explorer's) keeps Classic's first frame, 2 px in and a pixel down.
 pub(super) fn menubar_metrics() -> MenuBarMetrics {
     MenuBarMetrics {
-        plain: MenuTitles {
-            bar_h: 20,
-            first_x: 0,
-            frame_y: 0,
-            frame_h: 19,
-            pad: 6,
-            text_dy: 0,
-        },
-        banded: MenuTitles {
-            bar_h: 20,
-            first_x: 2,
-            frame_y: 1,
-            frame_h: 19,
-            pad: 8,
-            text_dy: 1,
-        },
+        plain: MenuTitles { bar_h: 20, first_x: 0, frame_y: 0, frame_h: 19, pad: 6, text_dy: 0 },
+        banded: MenuTitles { bar_h: 20, first_x: 2, frame_y: 1, frame_h: 19, pad: 8, text_dy: 1 },
         line: 1,
     }
 }

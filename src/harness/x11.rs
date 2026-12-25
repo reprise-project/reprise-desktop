@@ -82,10 +82,7 @@ impl X11Client {
 
     /// WM_HINTS on X window `xid` that refuse input.
     pub fn refuse_input(&self, xid: u32) {
-        let hints = WmHints {
-            input: Some(false),
-            ..WmHints::new()
-        };
+        let hints = WmHints { input: Some(false), ..WmHints::new() };
         hints.set(&self.conn, xid).expect("WM_HINTS");
         self.conn.flush().expect("X flush");
     }
@@ -105,9 +102,7 @@ impl X11Client {
             ("XdndPosition", [xid, 0, 0, x11rb::CURRENT_TIME, copy]),
         ] {
             let message = ClientMessageEvent::new(32, to, self.atom(kind), data);
-            (self.conn)
-                .send_event(false, to, EventMask::NO_EVENT, message)
-                .expect("the message");
+            (self.conn).send_event(false, to, EventMask::NO_EVENT, message).expect("the message");
         }
         self.conn.flush().expect("X flush");
     }
@@ -193,10 +188,8 @@ impl Harness {
         (w, h): (i32, i32),
         shadow: [u32; 4],
     ) -> WindowId {
-        let props: [(&str, &[u32]); 2] = [
-            ("_MOTIF_WM_HINTS", &[2, 0, 0, 0, 0]),
-            ("_GTK_FRAME_EXTENTS", &shadow),
-        ];
+        let props: [(&str, &[u32]); 2] =
+            [("_MOTIF_WM_HINTS", &[2, 0, 0, 0, 0]), ("_GTK_FRAME_EXTENTS", &shadow)];
         self.map_x11_with(x, class, (w, h), None, &props, None)
     }
 
@@ -337,9 +330,7 @@ impl Harness {
             x.say_started(xid, id);
             x.conn.flush().expect("X flush");
             // The helper hears it on a connection of its own, so it could come after the map.
-            self.until("the startup message is heard", |s| {
-                s.xwayland.startup_heard(xid)
-            });
+            self.until("the startup message is heard", |s| s.xwayland.startup_heard(xid));
         } else {
             let (name, utf8) = (x.atom("_NET_STARTUP_ID"), x.atom("UTF8_STRING"));
             x.conn
@@ -401,9 +392,8 @@ impl Harness {
     fn create_x11_override(x: &X11Client, w: u16, h: u16, kind: Option<&str>) -> u32 {
         let id = x.conn.generate_id().expect("an X id");
         let screen = &x.conn.setup().roots[0];
-        let aux = (CreateWindowAux::new())
-            .background_pixel(screen.white_pixel)
-            .override_redirect(1);
+        let aux =
+            (CreateWindowAux::new()).background_pixel(screen.white_pixel).override_redirect(1);
         x.conn
             .create_window(
                 x11rb::COPY_DEPTH_FROM_PARENT,
@@ -448,10 +438,7 @@ impl Harness {
         let fresh =
             |w: &Window| !before.contains(&w.id) && w.mapped && matches!(w.kind, Kind::X11(_));
         self.until("the X11 window maps", |s| s.windows.iter().any(fresh));
-        (self.state.windows.iter())
-            .find(|w| fresh(w))
-            .map(|w| w.id)
-            .expect("the X11 window")
+        (self.state.windows.iter()).find(|w| fresh(w)).map(|w| w.id).expect("the X11 window")
     }
 
     /// `x` unmaps `window`, as a program hiding it does; the window goes with it. Returns its X

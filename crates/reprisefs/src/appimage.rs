@@ -66,11 +66,9 @@ fn image_offset(file: &mut (impl Read + Seek)) -> io::Result<Option<u64>> {
     let u16_at = |at: usize| u64::from(u16::from_le_bytes([head[at], head[at + 1]]));
     let u32_at = |at: usize| u16_at(at) | u16_at(at + 2) << 16;
     let (start, size, count) = match head[..6] {
-        [0x7f, b'E', b'L', b'F', 2, 1] => (
-            u32_at(0x28) | u32_at(0x2c) << 32,
-            u16_at(0x3a),
-            u16_at(0x3c),
-        ),
+        [0x7f, b'E', b'L', b'F', 2, 1] => {
+            (u32_at(0x28) | u32_at(0x2c) << 32, u16_at(0x3a), u16_at(0x3c))
+        }
         [0x7f, b'E', b'L', b'F', 1, 1] => (u32_at(0x20), u16_at(0x2e), u16_at(0x30)),
         _ => return Ok(None),
     };
@@ -88,18 +86,16 @@ fn image_offset(file: &mut (impl Read + Seek)) -> io::Result<Option<u64>> {
 fn listed(listing: &[u8]) -> impl Iterator<Item = &[u8]> {
     const TOP: &[u8] = b" squashfs-root/";
     let find = |line: &[u8], what: &[u8]| line.windows(what.len()).position(|w| w == what);
-    listing
-        .split_inclusive(|&b| b == b'\n')
-        .filter_map(move |line| {
-            let line = line.strip_suffix(b"\n")?;
-            let name = &line[find(line, TOP)? + TOP.len()..];
-            let name = match line[0] {
-                b'-' => name,
-                b'l' => &name[..find(name, b" -> ")?],
-                _ => return None,
-            };
-            (!name.contains(&b'/')).then_some(name)
-        })
+    listing.split_inclusive(|&b| b == b'\n').filter_map(move |line| {
+        let line = line.strip_suffix(b"\n")?;
+        let name = &line[find(line, TOP)? + TOP.len()..];
+        let name = match line[0] {
+            b'-' => name,
+            b'l' => &name[..find(name, b" -> ")?],
+            _ => return None,
+        };
+        (!name.contains(&b'/')).then_some(name)
+    })
 }
 
 struct Image<'a> {
@@ -112,11 +108,7 @@ impl Image<'_> {
     fn open(file: &Path) -> io::Result<Image<'_>> {
         let offset = image_offset(&mut crate::ops::open_regular(file)?)?
             .ok_or_else(|| io::Error::other("no squashfs image after its program"))?;
-        Ok(Image {
-            file,
-            offset,
-            unsquashfs: Path::new("unsquashfs"),
-        })
+        Ok(Image { file, offset, unsquashfs: Path::new("unsquashfs") })
     }
 
     /// At most `max` bytes of what unsquashfs with `args` writes about `name`, and whether that is
@@ -126,9 +118,7 @@ impl Image<'_> {
         cmd.args(["-n", "-no-xattrs", "-p", "1", "-da", "16", "-fr", "16"]);
         cmd.args(args).arg("-o").arg(self.offset.to_string());
         cmd.arg(self.file).arg(name);
-        cmd.stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null());
+        cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null());
         crate::archive::limit(&mut cmd, READ_CPU_SECS, None);
         let mut child = cmd.spawn()?;
         let mut out = Vec::new();
@@ -155,9 +145,7 @@ impl Image<'_> {
 
     fn entry_text(&self) -> Option<String> {
         let (listing, _) = (self.read(&["-ll"], Path::new("*.desktop"), LISTING_MAX)).ok()?;
-        let name = listed(&listing)
-            .filter(|n| n.ends_with(b".desktop"))
-            .min()?;
+        let name = listed(&listing).filter(|n| n.ends_with(b".desktop")).min()?;
         String::from_utf8(self.file(Path::new(OsStr::from_bytes(name)), STDOUT_MAX)?).ok()
     }
 
@@ -173,9 +161,7 @@ impl Image<'_> {
             let text = self.entry_text()?;
             let kv = apps::desktop_entry_kv(&text);
             let name = kv.get("Icon").filter(|n| !n.contains('/'))?;
-            ["png", "svg"]
-                .iter()
-                .find_map(|ext| drawn(&format!("{name}.{ext}")))
+            ["png", "svg"].iter().find_map(|ext| drawn(&format!("{name}.{ext}")))
         })
     }
 }
@@ -221,10 +207,7 @@ fn look_inside(file: &Path) -> io::Result<Inside> {
     let entry = found(entry, file)?;
     let exec = format!("{program} {ICON_FLAG} %s %i %o");
     let icon = runner.run(&Thumbnailer::command("appimage", exec), file, ENTRY_ICON);
-    Ok(Inside {
-        entry: entry.unwrap_or_default(),
-        icon: found(icon, file)?,
-    })
+    Ok(Inside { entry: entry.unwrap_or_default(), icon: found(icon, file)? })
 }
 
 /// What a jailed run on `file` gave: None when the file holds no such thing, an error when it did
@@ -271,8 +254,7 @@ pub fn is_image(path: &Path) -> bool {
 
 /// Whether `path` has an AppImage's ending. Reads no file.
 pub fn has_ending(path: &Path) -> bool {
-    path.extension()
-        .is_some_and(|e| e.eq_ignore_ascii_case("appimage"))
+    path.extension().is_some_and(|e| e.eq_ignore_ascii_case("appimage"))
 }
 
 /// The AppImage that `entry` opens: its Start menu entry [`add`] wrote, or the one kept for a pick in
@@ -356,11 +338,7 @@ pub fn gone_question(file: &Path) -> (String, [String; 2]) {
 pub fn failed_box(file: &Path, e: &io::Error) -> (String, String) {
     (
         tr!("start-menu-failed-title"),
-        tr!(
-            "start-menu-failed",
-            name = shown_name(file),
-            why = e.to_string()
-        ),
+        tr!("start-menu-failed", name = shown_name(file), why = e.to_string()),
     )
 }
 
@@ -378,12 +356,7 @@ pub struct Added {
 /// Puts the AppImage `file` in the Start menu with the name and icon it holds, as a document
 /// shortcut ([`apps::LaunchPlan::opens`]), so it opens as the file's own icon does.
 pub fn add(file: &Path) -> io::Result<Added> {
-    add_in(
-        &data()?,
-        file,
-        &look_inside(file)?,
-        reprisekit::i18n::ui_locales(),
-    )
+    add_in(&data()?, file, &look_inside(file)?, reprisekit::i18n::ui_locales())
 }
 
 fn data() -> io::Result<PathBuf> {
@@ -420,10 +393,7 @@ fn add_in(data: &Path, file: &Path, inside: &Inside, locales: &[String]) -> io::
     }
     std::fs::create_dir_all(data.join("applications"))?;
     crate::ops::write_atomic(&entry, text.as_bytes())?;
-    Ok(Added {
-        name,
-        folder: apps::folder_for(&categories),
-    })
+    Ok(Added { name, folder: apps::folder_for(&categories) })
 }
 
 /// Takes the entry [`add`] made for `file` out of the Start menu. Its icon file stays: a desktop
@@ -447,11 +417,7 @@ mod tests {
     fn elf(class: u8, magic: &[u8; 4]) -> Vec<u8> {
         let mut b = vec![0u8; 64 + 3 * 40];
         b[..6].copy_from_slice(&[0x7f, b'E', b'L', b'F', class, 1]);
-        let (start, size) = if class == 2 {
-            (0x28, 0x3a)
-        } else {
-            (0x20, 0x2e)
-        };
+        let (start, size) = if class == 2 { (0x28, 0x3a) } else { (0x20, 0x2e) };
         b[start] = 64;
         b[size] = 40;
         b[size + 2] = 3;
@@ -513,12 +479,7 @@ mod tests {
         let path = dir.join("unsquashfs");
         let text = format!("#!/bin/sh\nfor name; do :; done\n{body}\n");
         let ok = Command::new("sh")
-            .args([
-                "-c",
-                r#"printf %s "$1" >"$2" && chmod 755 "$2""#,
-                "sh",
-                &text,
-            ])
+            .args(["-c", r#"printf %s "$1" >"$2" && chmod 755 "$2""#, "sh", &text])
             .arg(&path)
             .status()
             .is_ok_and(|s| s.success());
@@ -543,11 +504,7 @@ mod tests {
             *) exit 2 ;;
             esac"#,
         );
-        let image = Image {
-            file: Path::new("/a/app.AppImage"),
-            offset: 184,
-            unsquashfs: &program,
-        };
+        let image = Image { file: Path::new("/a/app.AppImage"), offset: 184, unsquashfs: &program };
         let text = image.entry_text().expect("the entry");
         assert!(text.contains("Name=App"), "{text}");
         let scratch = t.path().join("scratch");
@@ -575,11 +532,7 @@ mod tests {
         std::fs::write(&file, "one").unwrap();
         assert_eq!(icon_file(&file), None);
         let mut cache = Thumbnails::at(Thumbnails::default_dir().unwrap(), "reprise", 1 << 20);
-        let thumb = crate::thumbnails::Rgba {
-            width: 1,
-            height: 1,
-            pixels: &[1, 2, 3, 255],
-        };
+        let thumb = crate::thumbnails::Rgba { width: 1, height: 1, pixels: &[1, 2, 3, 255] };
         cache.put_made(&file, &file.metadata().unwrap(), 128, thumb, None);
         let icon = icon_file(&file).expect("the thumbnail");
         assert!(icon.is_file());
@@ -656,11 +609,7 @@ mod tests {
             other => panic!("it starts unasked: {other:?}"),
         };
         let q = asked(Confirm::Skip);
-        assert_eq!(
-            q.asked,
-            Asked::Allow,
-            "no execute bit asks whatever the setting"
-        );
+        assert_eq!(q.asked, Asked::Allow, "no execute bit asks whatever the setting");
         let run = |how| {
             let argv = vec![image.clone().into_os_string(), doc.clone().into_os_string()];
             OpenIn::Run(argv, how)
@@ -670,14 +619,8 @@ mod tests {
         };
         assert_eq!(open_in(&image, &docs, allowed).unwrap(), run(allowed));
         assert_eq!(asked(Confirm::Ask).asked, Asked::Binary);
-        assert_eq!(
-            open_in(&image, &docs, Confirm::Skip).unwrap(),
-            run(Confirm::Skip)
-        );
+        assert_eq!(open_in(&image, &docs, Confirm::Skip).unwrap(), run(Confirm::Skip));
         std::fs::write(&image, b"other").unwrap();
-        assert!(
-            open_in(&image, &docs, allowed).is_err(),
-            "the answer was about another file"
-        );
+        assert!(open_in(&image, &docs, allowed).is_err(), "the answer was about another file");
     }
 }

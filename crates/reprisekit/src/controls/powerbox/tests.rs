@@ -10,17 +10,11 @@ fn rend() -> (TextRenderer, u32) {
 }
 
 fn turn_off() -> Panel {
-    Panel::turn_off(First::StandBy {
-        live: true,
-        hibernate: true,
-    })
+    Panel::turn_off(First::StandBy { live: true, hibernate: true })
 }
 
 fn login() -> Panel {
-    Panel::turn_off(First::StandBy {
-        live: false,
-        hibernate: false,
-    })
+    Panel::turn_off(First::StandBy { live: false, hibernate: false })
 }
 
 fn log_off() -> Panel {
@@ -48,11 +42,7 @@ fn the_box_offers_what_the_panel_offers_with_its_focused_choice_picked() {
     assert!(!f.log_off);
     assert_eq!(f.title(), "Shut Down Reprise");
     let f = Fields::of(&login());
-    assert_eq!(
-        f.choices,
-        [TurnOff, Restart],
-        "a greyed Stand By is left out"
-    );
+    assert_eq!(f.choices, [TurnOff, Restart], "a greyed Stand By is left out");
     assert_eq!(f.choices[f.selected], TurnOff);
     let f = Fields::of(&Panel::turn_off(First::Disconnect));
     assert_eq!(f.choices, [Disconnect, TurnOff, Restart]);
@@ -64,10 +54,7 @@ fn the_box_offers_what_the_panel_offers_with_its_focused_choice_picked() {
     assert_eq!(f.title(), "Log Off Reprise");
     let mut p = turn_off();
     p.restart_into = true;
-    p.updates = Some(UpdatesBox {
-        checked: true,
-        touched: false,
-    });
+    p.updates = Some(UpdatesBox { checked: true, touched: false });
     let f = Fields::of(&p);
     assert_eq!(f.updates, Some(true));
     assert_eq!(f.restart_into, Some(false), "greyed while updates install");
@@ -80,24 +67,12 @@ fn ok_and_enter_go_with_the_picked_choice_and_help_answers_nothing() {
     let ch = &fields.choices;
     assert_eq!(f.focus().map(|i| f.items[i].id), Some(CHOICE));
     assert_eq!(f.default_button().map(|i| f.items[i].id), Some(OK));
-    assert_eq!(
-        answer(&f, ch, &Event::Default),
-        Some(Answer::Go(Choice::TurnOff))
-    );
+    assert_eq!(answer(&f, ch, &Event::Default), Some(Answer::Go(Choice::TurnOff)));
     assert_eq!(f.key(Key::Down), Event::Changed(CHOICE));
-    assert_eq!(
-        answer(&f, ch, &Event::Pressed(OK)),
-        Some(Answer::Go(Choice::Restart))
-    );
-    assert_eq!(
-        answer(&f, ch, &Event::Pressed(CANCEL)),
-        Some(Answer::Cancel)
-    );
+    assert_eq!(answer(&f, ch, &Event::Pressed(OK)), Some(Answer::Go(Choice::Restart)));
+    assert_eq!(answer(&f, ch, &Event::Pressed(CANCEL)), Some(Answer::Cancel));
     assert_eq!(answer(&f, ch, &Event::Cancel), Some(Answer::Cancel));
-    assert_eq!(
-        answer(&f, ch, &Event::Pressed(RESTART_INTO)),
-        Some(Answer::RestartInto)
-    );
+    assert_eq!(answer(&f, ch, &Event::Pressed(RESTART_INTO)), Some(Answer::RestartInto));
     let help = f.key(Key::Access('h'));
     assert_eq!(help, Event::Pressed(HELP));
     assert_eq!(answer(&f, ch, &help), None);
@@ -118,26 +93,15 @@ fn the_description_follows_the_picked_choice() {
 fn tab_walks_the_list_the_check_box_and_the_buttons_and_the_prompt_key_takes_the_list() {
     let mut p = turn_off();
     p.restart_into = true;
-    p.updates = Some(UpdatesBox {
-        checked: false,
-        touched: false,
-    });
+    p.updates = Some(UpdatesBox { checked: false, touched: false });
     let mut f = built(&Fields::of(&p));
     let mut order = Vec::new();
     for _ in 0..6 {
         order.push(f.focus().map(|i| f.items[i].id).unwrap());
         f.key(Key::Tab { back: false });
     }
-    assert_eq!(
-        order,
-        [CHOICE, UPDATES, RESTART_INTO, OK, CANCEL, HELP],
-        "reading order"
-    );
-    assert_eq!(
-        f.focus().map(|i| f.items[i].id),
-        Some(CHOICE),
-        "round again"
-    );
+    assert_eq!(order, [CHOICE, UPDATES, RESTART_INTO, OK, CANCEL, HELP], "reading order");
+    assert_eq!(f.focus().map(|i| f.items[i].id), Some(CHOICE), "round again");
     f.focus_id(OK);
     f.key(Key::Access('w'));
     assert_eq!(f.focus().map(|i| f.items[i].id), Some(CHOICE));
@@ -216,10 +180,7 @@ fn the_boxes_pin_in_each_scheme_family_at_scale_1_and_2() {
     crate::pins::fonts();
     let mut updates = turn_off();
     updates.restart_into = true;
-    updates.updates = Some(UpdatesBox {
-        checked: true,
-        touched: false,
-    });
+    updates.updates = Some(UpdatesBox { checked: true, touched: false });
     let boxes = [
         ("turn off", turn_off()),
         ("turn off, updates", updates),
@@ -253,10 +214,7 @@ fn the_boxes_pin_in_each_scheme_family_at_scale_1_and_2() {
 #[test]
 fn the_box_wears_the_schemes_colours() {
     for scheme in ["High Contrast Black", "Dracula"] {
-        let theme = Theme {
-            colors: crate::schemes::scheme(scheme).unwrap(),
-            ..Theme::default()
-        };
+        let theme = Theme { colors: crate::schemes::scheme(scheme).unwrap(), ..Theme::default() };
         let cs = &theme.colors;
         let fields = Fields::of(&turn_off());
         let (text, px) = rend();
@@ -266,11 +224,7 @@ fn the_box_wears_the_schemes_colours() {
         draw(&mut c, &text, &theme.paint(), &f, px);
         assert_eq!(c.get(2, h - 2), cs.button_face.argb(), "{scheme}: the face");
         let ok = f.item(OK).unwrap().rect;
-        assert_eq!(
-            c.get(ok.x, ok.y + 5),
-            cs.button_text.argb(),
-            "{scheme}: OK's ring"
-        );
+        assert_eq!(c.get(ok.x, ok.y + 5), cs.button_text.argb(), "{scheme}: OK's ring");
         let field = f.item(CHOICE).unwrap().rect;
         let mid = (field.x + 20, field.y + field.height / 2);
         let inked = (field.x + 2..field.right() - 20).any(|x| c.get(x, mid.1) == cs.hilight.argb());
@@ -282,36 +236,20 @@ fn the_box_wears_the_schemes_colours() {
 #[ignore = "preview for scripts/pixels-unchanged.sh"]
 fn render_powerbox() {
     let (text, px) = rend();
-    let theme = Theme {
-        access_keys: true,
-        ..Theme::default()
-    };
+    let theme = Theme { access_keys: true, ..Theme::default() };
     let mut updates = turn_off();
     updates.restart_into = true;
-    updates.updates = Some(UpdatesBox {
-        checked: false,
-        touched: false,
-    });
-    let boxes: Vec<Fields> = [updates, log_off(), login()]
-        .iter()
-        .map(Fields::of)
-        .collect();
-    let sizes: Vec<(i32, i32)> = (boxes.iter())
-        .map(|f| client(f, &text, px, TextUnits::ONE, 1))
-        .collect();
+    updates.updates = Some(UpdatesBox { checked: false, touched: false });
+    let boxes: Vec<Fields> = [updates, log_off(), login()].iter().map(Fields::of).collect();
+    let sizes: Vec<(i32, i32)> =
+        (boxes.iter()).map(|f| client(f, &text, px, TextUnits::ONE, 1)).collect();
     let w = sizes.iter().map(|s| s.0 + 10).sum::<i32>() + 10;
     let h = sizes.iter().map(|s| s.1).max().unwrap_or(0) + 20;
     let mut c = Canvas::new(w as u32, h as u32);
     let mut x = 10;
     for (f, (bw, bh)) in boxes.iter().zip(&sizes) {
         let mut b = Canvas::new(*bw as u32, *bh as u32);
-        draw(
-            &mut b,
-            &text,
-            &theme.paint(),
-            &form(f, &text, px, TextUnits::ONE, 1),
-            px,
-        );
+        draw(&mut b, &text, &theme.paint(), &form(f, &text, px, TextUnits::ONE, 1), px);
         c.blit_canvas(x, 10, &b);
         x += bw + 10;
     }

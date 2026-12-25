@@ -86,18 +86,9 @@ pub fn task_button(v: Tone, d: i32) -> PartImage {
     let m = s.metrics;
     let f = &s.task_button;
     let (w, h) = (m.task_left + 1 + m.task_right, m.task_height);
-    let faces = [
-        &f.normal,
-        &f.hot,
-        &f.checked,
-        &f.checked_hot,
-        &f.checked,
-        &TASK_ATTENTION,
-    ];
-    let frames: Vec<Vec<Px>> = faces
-        .iter()
-        .map(|face| frame(face, w, h, m.task_left, inset(v), d))
-        .collect();
+    let faces = [&f.normal, &f.hot, &f.checked, &f.checked_hot, &f.checked, &TASK_ATTENTION];
+    let frames: Vec<Vec<Px>> =
+        faces.iter().map(|face| frame(face, w, h, m.task_left, inset(v), d)).collect();
     let (dw, dh) = (w * d, h * d);
     let atlas = shape::draw(w, h * faces.len() as i32, d, |x, y| {
         let (x, y) = (x as i32, y as i32);
@@ -234,10 +225,7 @@ mod tests {
             let f = b.frame(State::Attention);
             let p = b.atlas.get(f.x + 13, f.y + 12);
             let (r, g, bl) = ((p >> 16) & 0xFF, (p >> 8) & 0xFF, p & 0xFF);
-            assert!(
-                r > 0xD0 && g > 0x60 && g < 0xB0 && bl < 0x50,
-                "{v:?} middle {p:08x}"
-            );
+            assert!(r > 0xD0 && g > 0x60 && g < 0xB0 && bl < 0x50, "{v:?} middle {p:08x}");
         }
     }
 
@@ -303,10 +291,7 @@ mod tests {
             let f = one.frame(State::Normal);
             let (w, h) = (f.width, f.height);
             for (x, y) in [(0, 0), (w - 1, 0)] {
-                assert!(
-                    alpha(&one, x, y) < 128,
-                    "{v:?} corner ({x}, {y}) is mostly clear"
-                );
+                assert!(alpha(&one, x, y) < 128, "{v:?} corner ({x}, {y}) is mostly clear");
             }
             assert_eq!(alpha(&one, 13, 12), 255, "{v:?} face is opaque");
             let two = task_button(v.into(), 2);

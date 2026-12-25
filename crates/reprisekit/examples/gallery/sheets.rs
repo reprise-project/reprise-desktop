@@ -37,31 +37,22 @@ pub fn render_glass_sheet(theme: &Theme) -> Canvas {
     .enumerate()
     {
         let r = Rect::new(10 + 85 * i as i32, 10, 75, 23);
-        draw_button(
-            &mut c, &text, &p, r, label, default, ptr, enabled, focus, px,
-        );
+        draw_button(&mut c, &text, &p, r, label, default, ptr, enabled, focus, px);
     }
     let inactive = Paint { active: false, ..p };
     let r = Rect::new(10 + 85 * 7, 10, 75, 23);
-    draw_button(
-        &mut c, &text, &inactive, r, "Inactive", true, idle, true, false, px,
-    );
+    draw_button(&mut c, &text, &inactive, r, "Inactive", true, idle, true, false, px);
     let icon = monitor_icon(1);
-    for (i, (ptr, enabled)) in [(idle, true), (hot, true), (held, true), (idle, false)]
-        .into_iter()
-        .enumerate()
+    for (i, (ptr, enabled)) in
+        [(idle, true), (hot, true), (held, true), (idle, false)].into_iter().enumerate()
     {
         let r = Rect::new(10 + 85 * 8 + 30 * i as i32, 10, ICON_BUTTON_W, 23);
         draw_icon_button(&mut c, &text, &p, r, &icon, enabled, ptr, false, px);
     }
     let wide = Rect::new(10, 45, 160, 23);
-    draw_button(
-        &mut c, &text, &p, wide, "Wide", false, idle, true, false, px,
-    );
+    draw_button(&mut c, &text, &p, wide, "Wide", false, idle, true, false, px);
     let tall = Rect::new(180, 45, 75, 50);
-    draw_button(
-        &mut c, &text, &p, tall, "Tall", false, idle, true, false, px,
-    );
+    draw_button(&mut c, &text, &p, tall, "Tall", false, idle, true, false, px);
     let g = Rect::new(270, 50, 180, 90);
     let lr = Rect::new(g.x + 10, g.y - 5, 60, 13);
     draw_group_box(&mut c, &text, &p, g, lr, "&Group box", true, px);
@@ -91,26 +82,14 @@ pub fn render_glass_sheet(theme: &Theme) -> Canvas {
     let pg = Rect::new(page.x + 10, page.y + 20, 180, 55);
     let lw = text.measure("On the page", false, px);
     let lr = Rect::new(pg.x + 10, pg.y - 5, lw, 13);
-    draw_group_box(
-        &mut c,
-        &text,
-        &p.on_page(page),
-        pg,
-        lr,
-        "On the page",
-        true,
-        px,
-    );
+    draw_group_box(&mut c, &text, &p.on_page(page), pg, lr, "On the page", true, px);
     c
 }
 
 pub fn render_list_sheets() -> Canvas {
     use pagelist::Item::Page;
     let groups: &[(&str, &[pagelist::Item])] = &[
-        (
-            "Personalize",
-            &[Page("Appearance"), Page("Fonts & Icons"), Page("Effects")],
-        ),
+        ("Personalize", &[Page("Appearance"), Page("Fonts & Icons"), Page("Effects")]),
         ("Taskbar & Windows", &[Page("Taskbar"), Page("Start Menu")]),
         ("Devices", &[Page("Keyboard"), Page("Mouse & Touchpad")]),
         ("System", &[Page("Power"), Page("Advanced")]),
@@ -143,23 +122,9 @@ pub fn render_long_list_sheets() -> Canvas {
                 Page("Window Behavior"),
             ],
         ),
-        (
-            "Display & Sound",
-            &[Page("Display"), Page("Night Light"), Page("Sound")],
-        ),
-        (
-            "Devices",
-            &[
-                Page("Keyboard"),
-                Page("Mouse & Touchpad"),
-                Page("Cursor"),
-                Page("Tablet"),
-            ],
-        ),
-        (
-            "Accessibility",
-            &[Page("Text & Keys"), Page("Magnifier & Filters")],
-        ),
+        ("Display & Sound", &[Page("Display"), Page("Night Light"), Page("Sound")]),
+        ("Devices", &[Page("Keyboard"), Page("Mouse & Touchpad"), Page("Cursor"), Page("Tablet")]),
+        ("Accessibility", &[Page("Text & Keys"), Page("Magnifier & Filters")]),
         ("Network", &[Page("Remote Desktop")]),
         (
             "System",
@@ -190,20 +155,9 @@ pub fn render_list_sheet_links() -> Canvas {
         ("Personalize", &[Page("Appearance"), Page("Effects")]),
         (
             "Devices",
-            &[
-                Page("Keyboard"),
-                Page("Mouse & Touchpad"),
-                link("Bluetooth"),
-                link("Printers"),
-            ],
+            &[Page("Keyboard"), Page("Mouse & Touchpad"), link("Bluetooth"), link("Printers")],
         ),
-        (
-            "Network",
-            &[
-                link_named("Connections", "Network Connections"),
-                Page("Remote Desktop"),
-            ],
-        ),
+        ("Network", &[link_named("Connections", "Network Connections"), Page("Remote Desktop")]),
     ];
     render_list_sheets_of(groups, 1, |sheet| {
         if let propsheet::Nav::List(list) = &mut sheet.nav {
@@ -216,14 +170,8 @@ pub fn render_list_sheet_links() -> Canvas {
 pub fn render_list_sheet_search(scale: i32) -> Canvas {
     use pagelist::Item::Page;
     let groups: &[(&str, &[pagelist::Item])] = &[
-        (
-            "Personalize",
-            &[Page("Appearance"), Page("Screen Saver & Lock")],
-        ),
-        (
-            "Devices",
-            &[Page("Keyboard"), link("Bluetooth"), link("Printers")],
-        ),
+        ("Personalize", &[Page("Appearance"), Page("Screen Saver & Lock")]),
+        ("Devices", &[Page("Keyboard"), link("Bluetooth"), link("Printers")]),
         ("System", &[link("Power Options"), Page("Advanced")]),
     ];
     render_list_sheets_at(groups, 1, scale, |sheet| {
@@ -247,10 +195,7 @@ pub fn render_list_sheet_no_match(scale: i32) -> Canvas {
     ];
     render_list_sheets_at(groups, 1, scale, |sheet| {
         let list = sheet.list_mut().expect("a list sheet");
-        list.set_filter(Some(&pagelist::Filter {
-            pages: vec![false; 3],
-            links: vec![false],
-        }));
+        list.set_filter(Some(&pagelist::Filter { pages: vec![false; 3], links: vec![false] }));
         sheet.click(Some(propsheet::Hit::Search(0)));
         sheet.key(form::Key::Edit(EditKey::Insert("qzx".into())), None);
     })
@@ -261,32 +206,14 @@ pub fn render_glass_settings_page(style: reprisekit::glass::Style, scale: i32) -
     use reprisekit::glass::{Mode, Settings};
     let text = TextRenderer::load(&FontConfig::default());
     let groups: &[(&str, &[pagelist::Item])] = &[
-        (
-            "Power Options",
-            &[
-                pagelist::Item::Page("Power Plans"),
-                pagelist::Item::Page("Alarms"),
-            ],
-        ),
-        (
-            "See also",
-            &[pagelist::Item::Link {
-                label: "User Accounts",
-                name: "User Accounts",
-            }],
-        ),
+        ("Power Options", &[pagelist::Item::Page("Power Plans"), pagelist::Item::Page("Alarms")]),
+        ("See also", &[pagelist::Item::Link { label: "User Accounts", name: "User Accounts" }]),
     ];
     let page = || {
         form::Form::new(vec![
             Item::group("plans", Rect::new(20, 48, 358, 112), "Preferred plans"),
             Item::radio("balanced", 32, 66, "Balanced", "plan").checked(true),
-            Item::label_at(
-                "balanced_note",
-                50,
-                81,
-                300,
-                "Balances speed against energy.",
-            ),
+            Item::label_at("balanced_note", 50, 81, 300, "Balances speed against energy."),
             Item::radio("saver", 32, 96, "Power saver", "plan"),
             Item::label_at("saver_note", 50, 111, 300, "Saves energy where it can."),
             Item::link_at("change", 32, 170, 200, "Change plan settings"),
@@ -299,11 +226,7 @@ pub fn render_glass_settings_page(style: reprisekit::glass::Style, scale: i32) -
     let mut c = Canvas::new((2 * w * scale) as u32, (h * scale) as u32);
     c.fill_rect(c.bounds(), Theme::default().colors.background);
     for (k, mode) in [Mode::Light, Mode::Dark].into_iter().enumerate() {
-        let g = Settings {
-            mode,
-            style,
-            ..Settings::default()
-        };
+        let g = Settings { mode, style, ..Settings::default() };
         let theme = cued(interfaces::theme_with(
             Interface::Glass,
             reprisekit::blue::Variant::default(),
@@ -323,9 +246,7 @@ pub fn render_glass_settings_page(style: reprisekit::glass::Style, scale: i32) -
             label: label.into(),
             target: label.into(),
         };
-        let crumbs = ["Control Panel", "System", "Power Options"]
-            .map(crumb)
-            .to_vec();
+        let crumbs = ["Control Panel", "System", "Power Options"].map(crumb).to_vec();
         let text_at = "Control Panel\\System\\Power Options";
         sheet.set_trail(crumbs, text_at, "Power Options", None);
         sheet.set_open(1);
@@ -400,14 +321,7 @@ fn render_list_sheets_at(
         let (w, h) = sheet.size;
         let mut sc = Canvas::new((w * scale) as u32, (h * scale) as u32);
         sc.fill_rect(sc.bounds(), theme.colors.button_face);
-        propsheet::draw(
-            &mut sc,
-            &text,
-            &theme.paint(),
-            &sheet,
-            true,
-            theme.fonts.size_px,
-        );
+        propsheet::draw(&mut sc, &text, &theme.paint(), &sheet, true, theme.fonts.size_px);
         c.blit_canvas(10 * scale, y * scale, &sc);
         y += h + 10;
     }
@@ -440,13 +354,7 @@ pub fn render_tray_customize() -> Canvas {
                 entry("nm-applet", "Network", 0xFF20_60C0, false, Behaviour::Auto),
                 entry("volume", "Volume", 0xFF40_A040, true, Behaviour::Hide),
             ],
-            vec![entry(
-                "sticky",
-                "Sticky Keys",
-                0xFF80_8080,
-                false,
-                Behaviour::Show,
-            )],
+            vec![entry("sticky", "Sticky Keys", 0xFF80_8080, false, Behaviour::Show)],
             (w == Wording::Glass).then_some(false),
             theme.controls(),
         );
@@ -497,22 +405,11 @@ fn tray_dialogs(
         let lay = t.layout(&text, px, (0, 0));
         let (cw, ch) = t.client();
         let mut sc = Canvas::new(cw as u32, ch as u32);
-        t.draw(
-            &mut sc,
-            &text,
-            &theme.paint(),
-            &lay,
-            reprisekit::cues::Cues::NONE,
-            px,
-        );
+        t.draw(&mut sc, &text, &theme.paint(), &lay, reprisekit::cues::Cues::NONE, px);
         pages.push(sc);
     }
     let top_w: i32 = pages[..2].iter().map(|p| p.width as i32 + 10).sum();
-    let top_h = pages[..2]
-        .iter()
-        .map(|p| p.height as i32)
-        .max()
-        .unwrap_or(0);
+    let top_h = pages[..2].iter().map(|p| p.height as i32).max().unwrap_or(0);
     let glass_y = (20 + top_h).max(411);
     let w = (10 + top_w).max(20 + pages[2].width as i32).max(1204);
     let h = (glass_y + pages[2].height as i32 + 10).max(1033);
@@ -535,17 +432,11 @@ pub fn render_customize_page(scale: i32) -> Canvas {
     use reprisekit::theme::Color;
     let looks = [Interface::Classic, Interface::Blue, Interface::Glass];
     let (cw, ch) = ((SHEET_W + 10) * scale, (FOLDER_SHEET_H + 10) * scale);
-    let mut c = Canvas::new(
-        (2 * cw + 10 * scale) as u32,
-        (looks.len() as i32 * ch) as u32,
-    );
+    let mut c = Canvas::new((2 * cw + 10 * scale) as u32, (looks.len() as i32 * ch) as u32);
     for (row, &look) in looks.iter().enumerate() {
         let theme = cued(interfaces::theme_for(look)).scaled(scale);
         let text = TextRenderer::load(&theme.fonts);
-        c.fill_rect(
-            Rect::new(0, row as i32 * ch, c.width as i32, ch),
-            theme.colors.background,
-        );
+        c.fill_rect(Rect::new(0, row as i32 * ch, c.width as i32, ch), theme.colors.background);
         for (col, picture) in [false, true].into_iter().enumerate() {
             let mut sheet = filesheet::sheet(
                 form::Form::new(Vec::new()),
@@ -569,14 +460,7 @@ pub fn render_customize_page(scale: i32) -> Canvas {
             let (w, h) = sheet.size;
             let mut sheet_c = Canvas::new((w * scale) as u32, (h * scale) as u32);
             sheet_c.fill_rect(sheet_c.bounds(), theme.colors.button_face);
-            propsheet::draw(
-                &mut sheet_c,
-                &text,
-                &theme.paint(),
-                &sheet,
-                true,
-                theme.fonts.size_px,
-            );
+            propsheet::draw(&mut sheet_c, &text, &theme.paint(), &sheet, true, theme.fonts.size_px);
             c.blit_canvas(
                 col as i32 * (cw + 10 * scale) + 5 * scale,
                 row as i32 * ch + 5 * scale,

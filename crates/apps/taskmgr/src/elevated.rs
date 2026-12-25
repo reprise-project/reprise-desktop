@@ -92,10 +92,7 @@ impl Helper {
         let mut hello = [0u8; GREETING.len()];
         (&conn).read_exact(&mut hello)?;
         if hello != GREETING {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidData,
-                "not the helper of this build",
-            ));
+            return Err(io::Error::new(io::ErrorKind::InvalidData, "not the helper of this build"));
         }
         conn.set_read_timeout(Some(REPLY_WAIT))?;
         conn.set_write_timeout(Some(REPLY_WAIT))?;
@@ -156,11 +153,7 @@ fn exits_within(child: &Child, wait: Duration) -> bool {
     }
     // SAFETY: the kernel just returned this descriptor, owned by nothing else.
     let pidfd = unsafe { <OwnedFd as std::os::fd::FromRawFd>::from_raw_fd(fd) };
-    let mut p = libc::pollfd {
-        fd: pidfd.as_raw_fd(),
-        events: libc::POLLIN,
-        revents: 0,
-    };
+    let mut p = libc::pollfd { fd: pidfd.as_raw_fd(), events: libc::POLLIN, revents: 0 };
     let ms = libc::c_int::try_from(wait.as_millis()).unwrap_or(libc::c_int::MAX);
     loop {
         // SAFETY: `p` is one live pollfd.
@@ -221,11 +214,8 @@ impl SocketAsk {
 
     fn take_answer(&mut self, wait: bool) {
         let Some(rx) = &self.out else { return };
-        let got = if wait {
-            rx.recv().map_err(|_| TryRecvError::Disconnected)
-        } else {
-            rx.try_recv()
-        };
+        let got =
+            if wait { rx.recv().map_err(|_| TryRecvError::Disconnected) } else { rx.try_recv() };
         match got {
             Ok(l) => {
                 self.owners = l.owners;
@@ -255,9 +245,7 @@ fn list_sockets(link: Arc<Link>, root: PathBuf, procs: Vec<Key>) -> io::Result<R
         let owners = holders(&root, owners, &procs);
         let _ = tx.send(Listed { owners, took });
     };
-    std::thread::Builder::new()
-        .name("helper sockets".into())
-        .spawn(ask)?;
+    std::thread::Builder::new().name("helper sockets".into()).spawn(ask)?;
     Ok(rx)
 }
 
@@ -409,8 +397,7 @@ impl<'a> Taken<'a> {
 impl Drop for Taken<'_> {
     fn drop(&mut self) {
         if let Some(h) = self.h.take() {
-            self.link
-                .fail(h, io::Error::other("the ask did not finish"));
+            self.link.fail(h, io::Error::other("the ask did not finish"));
         }
     }
 }
@@ -449,9 +436,7 @@ impl Reader {
             l.stop();
         }
         self.link = h.and_then(|h| {
-            Link::new(h)
-                .inspect_err(|e| log::warn!("the details helper's socket: {e}"))
-                .ok()
+            Link::new(h).inspect_err(|e| log::warn!("the details helper's socket: {e}")).ok()
         });
         self.forget();
     }
@@ -525,10 +510,7 @@ impl Reader {
     pub fn io(&mut self, pid: i32) -> Option<IoBytes> {
         procfs::read_io(&self.root, pid).or_else(|| {
             let io = self.facts(pid, Fields::IO)?.io?;
-            Some(IoBytes {
-                read: io.read_bytes,
-                write: io.write_bytes,
-            })
+            Some(IoBytes { read: io.read_bytes, write: io.write_bytes })
         })
     }
 
@@ -559,13 +541,7 @@ impl Reader {
             Some((was, path)) if Some(was) == id => path,
             _ => got.and_then(|e| procfs::program_file(PathBuf::from(OsString::from_vec(e.path)))),
         };
-        let exe = Exe {
-            comm: comm.to_string(),
-            arg_start,
-            id,
-            path: path.clone(),
-            at: now,
-        };
+        let exe = Exe { comm: comm.to_string(), arg_start, id, path: path.clone(), at: now };
         self.exes.insert(key, exe);
         path
     }
@@ -641,9 +617,8 @@ pub fn fill(link: &Link, root: &Path, key: Key, r: &mut Reading, sockets: Option
         (matches!(r.rollup, Got::Denied), Fields::MEMORY),
         (matches!(r.files, Got::Denied), Fields::FILES),
     ];
-    let Some(fields) = (denied.into_iter())
-        .filter_map(|(d, f)| d.then_some(f))
-        .reduce(Fields::with)
+    let Some(fields) =
+        (denied.into_iter()).filter_map(|(d, f)| d.then_some(f)).reduce(Fields::with)
     else {
         return;
     };
@@ -694,10 +669,7 @@ pub fn with_facts(r: &mut Reading, f: proto::Facts, sockets: Option<&Sockets>) {
         r.cwd = Got::Value(path(cwd));
     }
     if let (Got::Denied, Some(io)) = (&r.io, f.io) {
-        r.io = Got::Value(IoBytes {
-            read: io.read_bytes,
-            write: io.write_bytes,
-        });
+        r.io = Got::Value(IoBytes { read: io.read_bytes, write: io.write_bytes });
     }
     if let (Got::Denied, Some(m)) = (&r.rollup, f.memory) {
         r.rollup = Got::Value(Rollup {
@@ -737,15 +709,7 @@ pub fn end_all(
     told: Sender<Signalled>,
     wake: repriseapp::Waker,
 ) {
-    end_all_with(
-        PathBuf::from("/proc"),
-        call,
-        procs,
-        sig,
-        told,
-        wake,
-        end_set,
-    );
+    end_all_with(PathBuf::from("/proc"), call, procs, sig, told, wake, end_set);
 }
 
 /// `end_set` answers whether each was signalled, or None when its prompt was dismissed. A pid the
@@ -787,10 +751,7 @@ fn end_all_with(
             let ends = Ends {
                 signal,
                 targets: (set.iter())
-                    .map(|&(pid, start)| Target {
-                        pid: pid as u32,
-                        start,
-                    })
+                    .map(|&(pid, start)| Target { pid: pid as u32, start })
                     .collect(),
             };
             let Some(signalled) = end_set(&ends) else {
@@ -947,19 +908,8 @@ pub(crate) mod tests {
         fill((9, 77), &mut got);
         assert_eq!(got.exe, Got::Value(program));
         assert_eq!(got.cwd, Got::Value("/".into()));
-        assert_eq!(
-            got.io,
-            Got::Value(IoBytes {
-                read: 4096,
-                write: 8192
-            })
-        );
-        let split = Rollup {
-            rss: 300,
-            pss: 200,
-            private: 120,
-            shared: 15,
-        };
+        assert_eq!(got.io, Got::Value(IoBytes { read: 4096, write: 8192 }));
+        let split = Rollup { rss: 300, pss: 200, private: 120, shared: 15 };
         assert_eq!(got.rollup, Got::Value(split));
         let Got::Value(files) = &got.files else {
             panic!("the helper lists its files");
@@ -969,16 +919,9 @@ pub(crate) mod tests {
         let mut reused = denied();
         fill((9, 78), &mut reused);
         assert_eq!(reused, denied(), "pid 9 is another process now");
-        let mut own = Reading {
-            exe: Got::Value("/usr/bin/foot".into()),
-            ..Reading::default()
-        };
+        let mut own = Reading { exe: Got::Value("/usr/bin/foot".into()), ..Reading::default() };
         fill((9, 77), &mut own);
-        assert_eq!(
-            own.exe,
-            Got::Value("/usr/bin/foot".into()),
-            "what /proc gave stays"
-        );
+        assert_eq!(own.exe, Got::Value("/usr/bin/foot".into()), "what /proc gave stays");
         assert!(!r.take_lost());
     }
 
@@ -995,11 +938,7 @@ pub(crate) mod tests {
         r.set_helper(Some(served(roots.path())));
         r.begin();
         assert_eq!(r.exe((9, 77), "sshd", 1, now), Some(real.clone()));
-        assert_eq!(
-            r.exe((10, 80), "foot", 1, now),
-            None,
-            "the user reads its own"
-        );
+        assert_eq!(r.exe((10, 80), "foot", 1, now), None, "the user reads its own");
         let other = roots.path().join("other");
         std::fs::write(&other, "").unwrap();
         let other = std::fs::canonicalize(other).unwrap();
@@ -1010,11 +949,7 @@ pub(crate) mod tests {
             Some(real),
             "read once while it runs the same program"
         );
-        assert_eq!(
-            r.exe((9, 77), "sshd", 2, now),
-            Some(other),
-            "an exec reads it again"
-        );
+        assert_eq!(r.exe((9, 77), "sshd", 2, now), Some(other), "an exec reads it again");
         std::fs::remove_file(roots.path().join("9/exe")).unwrap();
         symlink("/nonexistent/sshd", roots.path().join("9/exe")).unwrap();
         assert_eq!(r.exe((9, 77), "sshd", 3, now), None, "no file gives none");
@@ -1067,11 +1002,7 @@ pub(crate) mod tests {
             "another name for the same file keeps the entry"
         );
         let next = later + Duration::from_secs(1);
-        assert_eq!(
-            exe(&mut r, 9, next),
-            Some(a.clone()),
-            "rechecked last sample"
-        );
+        assert_eq!(exe(&mut r, 9, next), Some(a.clone()), "rechecked last sample");
         assert_eq!(
             exe(&mut r, 10, next),
             Some(c),
@@ -1113,10 +1044,7 @@ pub(crate) mod tests {
         );
         symlink("socket:[558]", roots.path().join("12/fd/4")).unwrap();
         let t2 = t1 + r.sockets.every();
-        assert_eq!(
-            settled(&mut r, t2, &[555, 558], &procs).get(&558),
-            Some(&(12, 90))
-        );
+        assert_eq!(settled(&mut r, t2, &[555, 558], &procs).get(&558), Some(&(12, 90)));
         symlink("socket:[559]", roots.path().join("12/fd/5")).unwrap();
         let t3 = t2 + r.sockets.every();
         let mut owners = settled(&mut r, t3, &[559, 560], &procs);
@@ -1142,9 +1070,7 @@ pub(crate) mod tests {
         symlink("socket:[556]", roots.path().join("9/fd/4")).unwrap();
         symlink("socket:[556]", roots.path().join("12/fd/3")).unwrap();
         let stat = ours.path().join("9/stat");
-        let reused = std::fs::read_to_string(&stat)
-            .unwrap()
-            .replace(" 77 ", " 78 ");
+        let reused = std::fs::read_to_string(&stat).unwrap().replace(" 77 ", " 78 ");
         let h = served_with(roots.path(), move |asked| match asked {
             true => std::fs::write(&stat, &reused),
             false => Ok(()),
@@ -1203,10 +1129,7 @@ pub(crate) mod tests {
         let mut r = Reader::new(ours.path());
         r.set_helper(Some(h));
         let t0 = Instant::now();
-        assert_eq!(
-            settled(&mut r, t0, &[555], &procs),
-            HashMap::from([(555, (9, 77))])
-        );
+        assert_eq!(settled(&mut r, t0, &[555], &procs), HashMap::from([(555, (9, 77))]));
         symlink("socket:[557]", roots.path().join("9/fd/4")).unwrap();
         let t1 = t0 + r.sockets.every();
         assert_eq!(
@@ -1226,11 +1149,7 @@ pub(crate) mod tests {
         assert!(every >= SLOW * SOCKETS_SPACING, "{every:?}");
         symlink("socket:[558]", roots.path().join("9/fd/5")).unwrap();
         assert!(!settled(&mut r, t1 + SOCKETS_EVERY, &[555, 558], &procs).contains_key(&558));
-        assert_eq!(
-            asked(),
-            2,
-            "a slow list is not asked again after SOCKETS_EVERY"
-        );
+        assert_eq!(asked(), 2, "a slow list is not asked again after SOCKETS_EVERY");
         assert_eq!(
             settled(&mut r, t1 + every, &[555, 558], &procs).get(&558),
             Some(&(9, 77)),
@@ -1242,10 +1161,7 @@ pub(crate) mod tests {
     #[test]
     fn the_next_ask_waits_sockets_spacing_times_the_list_between_sockets_every_and_again() {
         let spaced = |ms| {
-            let ask = SocketAsk {
-                took: Duration::from_millis(ms),
-                ..SocketAsk::default()
-            };
+            let ask = SocketAsk { took: Duration::from_millis(ms), ..SocketAsk::default() };
             ask.every()
         };
         assert_eq!(spaced(0), SOCKETS_EVERY);
@@ -1283,25 +1199,16 @@ pub(crate) mod tests {
         let roots = proc_dirs(&[(9, 77)]);
         symlink(std::env::current_exe().unwrap(), roots.path().join("9/exe")).unwrap();
         let stat = ours.path().join("9/stat");
-        let reused = std::fs::read_to_string(&stat)
-            .unwrap()
-            .replace(" 77 ", " 78 ");
+        let reused = std::fs::read_to_string(&stat).unwrap().replace(" 77 ", " 78 ");
         let h = served_with(roots.path(), move |asked| match asked {
             true => std::fs::write(&stat, &reused),
             false => Ok(()),
         });
         let mut r = Reader::new(ours.path());
         r.set_helper(Some(h));
-        let mut got = Reading {
-            exe: Got::Denied,
-            ..Reading::default()
-        };
+        let mut got = Reading { exe: Got::Denied, ..Reading::default() };
         fill(&r.link().unwrap(), ours.path(), (9, 77), &mut got, None);
-        assert_eq!(
-            got.exe,
-            Got::Denied,
-            "pid 9 started again while it was read"
-        );
+        assert_eq!(got.exe, Got::Denied, "pid 9 started again while it was read");
     }
 
     /// A helper that greets and never answers, and its other end, which keeps it from ending.
@@ -1322,10 +1229,7 @@ pub(crate) mod tests {
         let sheet = {
             let link = Arc::clone(&link);
             std::thread::spawn(move || {
-                let mut got = Reading {
-                    io: Got::Denied,
-                    ..Reading::default()
-                };
+                let mut got = Reading { io: Got::Denied, ..Reading::default() };
                 fill(&link, &root, (9, 77), &mut got, None);
                 got.io
             })
@@ -1341,24 +1245,15 @@ pub(crate) mod tests {
         assert!(t.elapsed() < Duration::from_secs(1), "{:?}", t.elapsed());
         r.set_helper(None);
         assert_eq!(sheet.join().unwrap(), Got::Denied);
-        assert!(
-            t.elapsed() < REPLY_WAIT,
-            "turning the helper off ends the stuck ask"
-        );
+        assert!(t.elapsed() < REPLY_WAIT, "turning the helper off ends the stuck ask");
         assert!(!r.take_lost(), "a helper turned off is not lost");
         let (h, theirs) = silent();
         drop(theirs);
         r.set_helper(Some(h));
-        let mut got = Reading {
-            io: Got::Denied,
-            ..Reading::default()
-        };
+        let mut got = Reading { io: Got::Denied, ..Reading::default() };
         fill(&r.link().unwrap(), ours.path(), (9, 77), &mut got, None);
         r.begin();
-        assert!(
-            r.take_lost(),
-            "a helper that failed on a sheet's ask is lost"
-        );
+        assert!(r.take_lost(), "a helper that failed on a sheet's ask is lost");
         assert!(r.link().is_none());
     }
 
@@ -1371,9 +1266,8 @@ pub(crate) mod tests {
         let mut procs: Vec<Key> = (100..140).map(|pid| (pid, 7)).collect();
         procs.insert(3, (1, 10));
         procs.insert(5, (101, 8));
-        let running = (100..140)
-            .filter(|&pid| pid != 105)
-            .map(|pid| (pid, if pid == 104 { 9 } else { 7 }));
+        let running =
+            (100..140).filter(|&pid| pid != 105).map(|pid| (pid, if pid == 104 { 9 } else { 7 }));
         let root = proc_dirs(&running.chain([(1, 1)]).collect::<Vec<_>>());
         *ENDED_ROOT.lock().unwrap() = Some(root.path().to_owned());
         let end_set = |e: &Ends| {
@@ -1470,10 +1364,7 @@ pub(crate) mod tests {
             );
         }
         assert_eq!(exited(127, unsaid()), Some(vec![false; 3]), "not allowed");
-        assert_eq!(
-            came(Err(Failure::NoPkexec("pkexec: not found".into()))),
-            Some(vec![false; 3])
-        );
+        assert_eq!(came(Err(Failure::NoPkexec("pkexec: not found".into()))), Some(vec![false; 3]));
         assert_eq!(exited(126, unsaid()), None, "dismissed");
     }
 
@@ -1493,10 +1384,7 @@ pub(crate) mod tests {
         r.set_helper(Some(served(roots.path())));
         r.begin();
         assert_eq!(r.io(5), Some(IoBytes { read: 1, write: 2 }));
-        let root = Some(IoBytes {
-            read: 4096,
-            write: 8192,
-        });
+        let root = Some(IoBytes { read: 4096, write: 8192 });
         assert_eq!(r.io(9), root);
         assert!(!r.take_lost());
         let (ours_end, theirs) = UnixStream::pair().unwrap();
@@ -1518,12 +1406,8 @@ pub(crate) mod tests {
         assert_eq!(greeted.conn.write_timeout().unwrap(), Some(REPLY_WAIT));
         let (conn, child) = launch(asleep()).unwrap();
         let proc = PathBuf::from(format!("/proc/{}", child.id()));
-        conn.set_read_timeout(Some(Duration::from_millis(100)))
-            .unwrap();
-        let h = Helper {
-            conn,
-            child: Some(child),
-        };
+        conn.set_read_timeout(Some(Duration::from_millis(100))).unwrap();
+        let h = Helper { conn, child: Some(child) };
         let mut r = Reader::new(empty.path());
         r.set_helper(Some(h));
         r.begin();
@@ -1552,27 +1436,20 @@ pub(crate) mod tests {
         let why = String::from_utf8_lossy(&other.stderr);
         assert!(why.contains("No such device or address"), "{why}");
         for write in [false, true] {
-            let e = (std::fs::OpenOptions::new().read(!write).write(write))
-                .open(&ours)
-                .unwrap_err();
+            let e =
+                (std::fs::OpenOptions::new().read(!write).write(write)).open(&ours).unwrap_err();
             assert_eq!(e.raw_os_error(), Some(libc::ENXIO), "write {write}");
         }
         for fd in [0, 1] {
             let t = std::fs::read_link(format!("/proc/{}/fd/{fd}", child.id())).unwrap();
-            assert!(
-                t.to_string_lossy().starts_with("socket:["),
-                "fd {fd}: {t:?}"
-            );
+            assert!(t.to_string_lossy().starts_with("socket:["), "fd {fd}: {t:?}");
         }
         (&conn).write_all(b"ping").unwrap();
         let mut back = [0; 4];
         (&conn).read_exact(&mut back).unwrap();
         assert_eq!(&back, b"ping");
         conn.shutdown(std::net::Shutdown::Write).unwrap();
-        assert!(
-            exits_within(&child, Duration::from_secs(10)),
-            "its input ended"
-        );
+        assert!(exits_within(&child, Duration::from_secs(10)), "its input ended");
         assert!(child.wait().unwrap().success());
     }
 
@@ -1580,10 +1457,7 @@ pub(crate) mod tests {
     fn a_helper_that_does_not_exit_never_holds_up_its_stop() {
         let (conn, child) = launch(asleep()).unwrap();
         let proc = PathBuf::from(format!("/proc/{}", child.id()));
-        let mut h = Helper {
-            conn,
-            child: Some(child),
-        };
+        let mut h = Helper { conn, child: Some(child) };
         let t = Instant::now();
         h.stop(Duration::from_millis(100));
         assert!(t.elapsed() < Duration::from_secs(2), "{:?}", t.elapsed());

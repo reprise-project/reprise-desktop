@@ -45,15 +45,10 @@ pub fn seed(dir: &Path, entries: &[QuickLaunchEntry]) -> Option<Vec<String>> {
     let mut files = Vec::new();
     for e in entries {
         let file = unique_name(dir, &format!("{}.desktop", slug(&e.label)));
-        let text = e
-            .action
-            .launch()
-            .and_then(|l| apps::launcher_text(&e.label, e.icon.as_deref(), l));
+        let text =
+            e.action.launch().and_then(|l| apps::launcher_text(&e.label, e.icon.as_deref(), l));
         let Some(text) = text else {
-            log::warn!(
-                "quicklaunch: {:?} has a control character in its command",
-                e.label
-            );
+            log::warn!("quicklaunch: {:?} has a control character in its command", e.label);
             continue;
         };
         match std::fs::write(dir.join(&file), text) {
@@ -106,11 +101,7 @@ pub fn try_scan(dir: &Path, terminal: &str) -> std::io::Result<Scan> {
             };
             if let Some(why) = refused {
                 unkeyed |= trust == Trust::Unkeyed;
-                return lost(&text, &id, why).map(|entry| QuickItem {
-                    file,
-                    entry,
-                    app: None,
-                });
+                return lost(&text, &id, why).map(|entry| QuickItem { file, entry, app: None });
             }
             let entry = parse(&text, &id, terminal, trust == Trust::Launcher)?;
             let app = apps::parse_desktop(&text, &id);
@@ -189,16 +180,9 @@ fn read(path: &Path) -> Option<(String, Trust)> {
 /// saying so. Nothing of it runs, its actions included.
 fn lost(text: &str, id: &apps::DesktopId, why: apps::Refusal) -> Option<QuickLaunchEntry> {
     let entry = parse(text, id, "", false)?;
-    let refused = apps::ExecRefused {
-        name: entry.label.clone(),
-        why: Box::new(why),
-    };
+    let refused = apps::ExecRefused { name: entry.label.clone(), why: Box::new(why) };
     Some(QuickLaunchEntry {
-        action: Action::Exec {
-            argv: Err(refused),
-            app: id.clone(),
-            dir: None,
-        },
+        action: Action::Exec { argv: Err(refused), app: id.clone(), dir: None },
         ..entry
     })
 }
@@ -227,27 +211,16 @@ fn add_from(dir: &Path, src: &Path, app_dirs: &[PathBuf]) -> Option<String> {
         }
         (unique_name(dir, &name), text, launcher)
     } else {
-        let icon = if src.is_dir() {
-            "folder"
-        } else {
-            reprisefs::icons::icon_for_file(src)
-        };
+        let icon = if src.is_dir() { "folder" } else { reprisefs::icons::icon_for_file(src) };
         let Some(cmd) = apps::open_command_for(src) else {
             log::warn!("quicklaunch: {} is not a UTF-8 path", src.display());
             return None;
         };
         let Some(text) = apps::launcher_text(&name, Some(icon), apps::Launch::Exec(&cmd)) else {
-            log::warn!(
-                "quicklaunch: {name:?} or {} cannot go in a launcher",
-                src.display()
-            );
+            log::warn!("quicklaunch: {name:?} or {} cannot go in a launcher", src.display());
             return None;
         };
-        (
-            unique_name(dir, &format!("{}.desktop", slug(&name))),
-            text,
-            false,
-        )
+        (unique_name(dir, &format!("{}.desktop", slug(&name))), text, false)
     };
     let written = match launcher {
         true => apps::write_launcher(&dir.join(&file), &text),
@@ -325,11 +298,7 @@ pub fn parse(
         },
         Button::Action { name, icon, action } => {
             let action = Action::from_parts(&action, None).ok()?;
-            QuickLaunchEntry {
-                label: name,
-                icon,
-                action,
-            }
+            QuickLaunchEntry { label: name, icon, action }
         }
     })
 }
@@ -372,11 +341,7 @@ mod tests {
     }
 
     fn entry(label: &str, action: Action) -> QuickLaunchEntry {
-        QuickLaunchEntry {
-            label: label.into(),
-            icon: Some("x".into()),
-            action,
-        }
+        QuickLaunchEntry { label: label.into(), icon: Some("x".into()), action }
     }
 
     #[test]
@@ -385,29 +350,16 @@ mod tests {
             let text = "[Desktop Entry]\nType=Application\nName=Calculator\nExec=calc\n";
             apps::parse_desktop(text, &id.parse().unwrap()).unwrap()
         };
-        let index = [
-            calc("org.gnome.Calculator.desktop"),
-            calc("reprise-calc.desktop"),
-        ];
+        let index = [calc("org.gnome.Calculator.desktop"), calc("reprise-calc.desktop")];
         let item = |app: Option<apps::AppEntry>| QuickItem {
             file: "a.desktop".into(),
             entry: entry("Calculator", exec(&["calc"], "a.desktop")),
             app,
         };
-        assert_eq!(
-            item(Some(index[0].clone())).name(&index),
-            "Calculator (GNOME)"
-        );
-        assert_eq!(
-            item(Some(index[1].clone())).name(&index),
-            "Calculator (Reprise)"
-        );
+        assert_eq!(item(Some(index[0].clone())).name(&index), "Calculator (GNOME)");
+        assert_eq!(item(Some(index[1].clone())).name(&index), "Calculator (Reprise)");
         let launcher = Some(calc("calculator.desktop"));
-        assert_eq!(
-            item(launcher).name(&index),
-            "Calculator",
-            "not in the index"
-        );
+        assert_eq!(item(launcher).name(&index), "Calculator", "not in the index");
         assert_eq!(item(None).name(&index), "Calculator");
         let renamed = QuickItem {
             entry: entry("Sums", exec(&["calc"], "a.desktop")),
@@ -470,11 +422,7 @@ mod tests {
         )
         .unwrap();
         let p = parse(&mine, &"a.desktop".parse().unwrap(), "foot", false).unwrap();
-        assert_eq!(
-            p.icon.as_deref(),
-            Some("my-desk"),
-            "an icon the user picked stays"
-        );
+        assert_eq!(p.icon.as_deref(), Some("my-desk"), "an icon the user picked stays");
         let t = apps::launcher_text("Files", None, apps::Launch::Exec("nautilus 100%")).unwrap();
         let p = parse(&t, &"b.desktop".parse().unwrap(), "foot", false).unwrap();
         assert_eq!(p.action, exec(&["nautilus", "100%"], "b.desktop"));
@@ -483,13 +431,8 @@ mod tests {
         let p = parse(text, &"htop.desktop".parse().unwrap(), "foot", false).unwrap();
         assert_eq!(p.action, in_terminal(text, "foot"));
         assert!(
-            parse(
-                "[Desktop Entry]\nName=Nothing\n",
-                &"n.desktop".parse().unwrap(),
-                "foot",
-                false
-            )
-            .is_none()
+            parse("[Desktop Entry]\nName=Nothing\n", &"n.desktop".parse().unwrap(), "foot", false)
+                .is_none()
         );
     }
 
@@ -504,10 +447,8 @@ mod tests {
     fn seed_writes_once_then_scan_add_and_remove_manage_the_folder() {
         let dir = fixture("seed");
         let _c = Cleanup(dir.clone());
-        let entries = vec![
-            entry("Show Desktop", Action::ShowDesktop),
-            entry("Terminal", Action::Terminal),
-        ];
+        let entries =
+            vec![entry("Show Desktop", Action::ShowDesktop), entry("Terminal", Action::Terminal)];
         let files = seed(&dir, &entries).unwrap();
         assert_eq!(files, ["show-desktop.desktop", "terminal.desktop"]);
         assert_eq!(seed(&dir, &entries), None);
@@ -525,10 +466,7 @@ mod tests {
         let notes = items.iter().find(|i| i.file == added).unwrap();
         assert_eq!(notes.entry.label, "Notes.txt");
         assert_eq!(notes.entry.icon.as_deref(), Some("text-x-generic"));
-        assert_eq!(
-            notes.entry.action,
-            exec(&["xdg-open", &doc.to_string_lossy()], &added)
-        );
+        assert_eq!(notes.entry.action, exec(&["xdg-open", &doc.to_string_lossy()], &added));
         let sub = dir.join("Reports");
         std::fs::create_dir(&sub).unwrap();
         let added_dir = add(&dir, &sub).unwrap();
@@ -601,10 +539,7 @@ mod tests {
         crate::harness::trust_launcher(&invoice);
         let file = add_from(&dir, &invoice, &[apps_dir]).unwrap();
         assert_eq!(file, "Invoice.desktop", "an allowed launcher is copied");
-        assert!(
-            apps::read_trusted(&dir.join(&file)).is_some(),
-            "with its marker"
-        );
+        assert!(apps::read_trusted(&dir.join(&file)).is_some(), "with its marker");
         let copied = scan(&dir, "foot").items;
         let copied = copied.iter().find(|i| i.file == file).unwrap();
         let entry = copied.app.clone().expect("an application entry");
@@ -646,10 +581,7 @@ mod tests {
             *action("htop.desktop"),
             in_terminal(&std::fs::read_to_string(&top).unwrap(), "kitty")
         );
-        assert_eq!(
-            *action("tool.desktop"),
-            exec(&[&tool, "--go"], "tool.desktop")
-        );
+        assert_eq!(*action("tool.desktop"), exec(&[&tool, "--go"], "tool.desktop"));
     }
 
     #[test]
@@ -668,17 +600,10 @@ mod tests {
         let folder = apps_dir.join("wine/Programs/Test");
         std::fs::create_dir_all(&folder).unwrap();
         let app = folder.join("Test.desktop");
-        std::fs::write(
-            &app,
-            "[Desktop Entry]\nType=Application\nName=Test\nExec=true\n",
-        )
-        .unwrap();
+        std::fs::write(&app, "[Desktop Entry]\nType=Application\nName=Test\nExec=true\n").unwrap();
         let dir = fixture("nested-dst");
         let _c2 = Cleanup(dir.clone());
-        assert_eq!(
-            add_from(&dir, &app, &[apps_dir]).as_deref(),
-            Some("Test.desktop")
-        );
+        assert_eq!(add_from(&dir, &app, &[apps_dir]).as_deref(), Some("Test.desktop"));
     }
 
     #[test]
@@ -696,17 +621,9 @@ mod tests {
         std::os::unix::fs::symlink(&outside, drop.join("elsewhere")).unwrap();
         let dst = fixture("resolved-dst");
         let apps = std::slice::from_ref(&apps_dir);
-        let resolved = std::fs::canonicalize(&apps_dir)
-            .unwrap()
-            .join("real/x.desktop");
-        assert_eq!(
-            menu_entry_source(&drop.join("menu/x.desktop"), &dst, apps),
-            Some(resolved)
-        );
-        assert_eq!(
-            menu_entry_source(&drop.join("elsewhere/x.desktop"), &dst, apps),
-            None
-        );
+        let resolved = std::fs::canonicalize(&apps_dir).unwrap().join("real/x.desktop");
+        assert_eq!(menu_entry_source(&drop.join("menu/x.desktop"), &dst, apps), Some(resolved));
+        assert_eq!(menu_entry_source(&drop.join("elsewhere/x.desktop"), &dst, apps), None);
     }
 
     #[test]
@@ -715,11 +632,8 @@ mod tests {
         let _c = Cleanup(src.clone());
         std::fs::create_dir_all(&src).unwrap();
         let link = src.join("site.desktop");
-        std::fs::write(
-            &link,
-            "[Desktop Entry]\nType=Link\nName=Site\nURL=https://example.org\n",
-        )
-        .unwrap();
+        std::fs::write(&link, "[Desktop Entry]\nType=Link\nName=Site\nURL=https://example.org\n")
+            .unwrap();
         let dir = fixture("link-dst");
         let _c2 = Cleanup(dir.clone());
         assert_eq!(add_from(&dir, &link, std::slice::from_ref(&src)), None);

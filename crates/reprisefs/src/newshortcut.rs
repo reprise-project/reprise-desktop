@@ -39,16 +39,10 @@ fn read_typed_with(
     if let Some(path) = apps::typed_path(text, home)
         && let Ok(meta) = std::fs::metadata(&path)
     {
-        if let Some(program) = path
-            .to_str()
-            .filter(|_| crate::program::is_program(&path, &meta))
-        {
+        if let Some(program) = path.to_str().filter(|_| crate::program::is_program(&path, &meta)) {
             return Ok(Target::Command(apps::command_line(&[program])));
         }
-        return Ok(Target::Path {
-            is_dir: meta.is_dir(),
-            path,
-        });
+        return Ok(Target::Path { is_dir: meta.is_dir(), path });
     }
     let command = apps::typed_command(text);
     let argv = apps::exec_argv(&command);
@@ -75,10 +69,9 @@ impl Target {
             Target::App(app) => app.name.clone(),
             Target::Path { path, .. } => file_name(path),
             Target::Web(url) => web_host(url).unwrap_or(url).to_string(),
-            Target::Command(cmd) => apps::exec_argv(cmd)
-                .first()
-                .map(|p| file_name(Path::new(p)))
-                .unwrap_or_default(),
+            Target::Command(cmd) => {
+                apps::exec_argv(cmd).first().map(|p| file_name(Path::new(p))).unwrap_or_default()
+            }
         };
         name.replace('/', "-")
     }
@@ -99,10 +92,9 @@ impl Target {
                 }),
                 apps::open_command_as(path, *is_dir)?,
             ),
-            Target::Command(cmd) => (
-                Some(icon.unwrap_or("application-x-executable").into()),
-                cmd.clone(),
-            ),
+            Target::Command(cmd) => {
+                (Some(icon.unwrap_or("application-x-executable").into()), cmd.clone())
+            }
         };
         apps::launcher_text(name, icon.as_deref(), Launch::Exec(&command))
     }
@@ -138,9 +130,7 @@ pub fn command_icon(cmd: &str, apps: &[AppEntry]) -> Option<String> {
         (apps.iter()).filter(|a| a.icon.is_some() && program(&a.exec_line) == Some(want.clone()));
     let named = |a: &&AppEntry| a.id.stem().to_lowercase() == want;
     let app = runs.clone().find(named).or_else(|| runs.clone().next())?;
-    app.icon
-        .clone()
-        .filter(|icon| !icon.contains(char::is_control))
+    app.icon.clone().filter(|icon| !icon.contains(char::is_control))
 }
 
 pub fn is_http(url: &str) -> bool {
@@ -237,10 +227,7 @@ fn title_in(html: &[u8]) -> Option<String> {
 /// The zero-width joiner and non-joiner stay: scripts and emoji sequences spell with them.
 pub(crate) fn hidden(c: char) -> bool {
     c.is_control()
-        || matches!(
-            c,
-            '\u{061C}' | '\u{200B}' | '\u{200E}' | '\u{200F}' | '\u{202A}'..='\u{202E}'
-        )
+        || matches!(c, '\u{061C}' | '\u{200B}' | '\u{200E}' | '\u{200F}' | '\u{202A}'..='\u{202E}')
         || matches!(c, '\u{2060}'..='\u{2069}' | '\u{FEFF}')
 }
 
@@ -340,10 +327,7 @@ mod tests {
         ] {
             assert_eq!(
                 read_typed(&typed, Some(home.path())),
-                Ok(Target::Path {
-                    path: file.clone(),
-                    is_dir: false
-                }),
+                Ok(Target::Path { path: file.clone(), is_dir: false }),
                 "{typed}"
             );
         }
@@ -364,17 +348,11 @@ mod tests {
         std::fs::write(&file, "").unwrap();
         assert_eq!(
             read(&file.to_string_lossy()),
-            Ok(Target::Path {
-                path: file.clone(),
-                is_dir: false
-            })
+            Ok(Target::Path { path: file.clone(), is_dir: false })
         );
         assert_eq!(
             read(&tmp.path().to_string_lossy()),
-            Ok(Target::Path {
-                path: tmp.path().to_path_buf(),
-                is_dir: true
-            })
+            Ok(Target::Path { path: tmp.path().to_path_buf(), is_dir: true })
         );
         assert_eq!(read("htop -d 5"), Ok(Target::Command("htop -d 5".into())));
         let missing = read("htpo").unwrap_err();
@@ -394,11 +372,7 @@ mod tests {
             let target = read_typed_with(typed, None, |p| p == "wine").unwrap();
             let text = target.launcher("A", None).unwrap();
             let app = apps::parse_desktop_any(&text, &"a.desktop".parse().unwrap()).unwrap();
-            assert_eq!(
-                apps::exec_argv(&app.exec_line),
-                ["wine", path, "/s"],
-                "{text}"
-            );
+            assert_eq!(apps::exec_argv(&app.exec_line), ["wine", path, "/s"], "{text}");
         }
     }
 
@@ -429,10 +403,7 @@ mod tests {
         ] {
             assert_eq!(
                 read_typed(f.to_str().unwrap(), None),
-                Ok(Target::Path {
-                    path: f.clone(),
-                    is_dir: false
-                }),
+                Ok(Target::Path { path: f.clone(), is_dir: false }),
                 "{why}"
             );
         }
@@ -463,10 +434,7 @@ mod tests {
         )
         .unwrap();
         let text = Target::App(Box::new(plain)).launcher("N", None).unwrap();
-        assert!(
-            !text.contains("Terminal=") && !text.contains("Path="),
-            "{text}"
-        );
+        assert!(!text.contains("Terminal=") && !text.contains("Path="), "{text}");
     }
 
     #[test]
@@ -474,21 +442,12 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         std::fs::write(tmp.path().join("a.txt"), "").unwrap();
         let got = read_typed_with("~/a.txt", Some(tmp.path()), |_| false);
-        assert_eq!(
-            got,
-            Ok(Target::Path {
-                path: tmp.path().join("a.txt"),
-                is_dir: false
-            })
-        );
+        assert_eq!(got, Ok(Target::Path { path: tmp.path().join("a.txt"), is_dir: false }));
     }
 
     #[test]
     fn each_target_writes_the_launcher_the_desktop_opens() {
-        let folder = Target::Path {
-            path: "/home/u/Music".into(),
-            is_dir: true,
-        };
+        let folder = Target::Path { path: "/home/u/Music".into(), is_dir: true };
         assert_eq!(folder.default_name(), "Music");
         let text = folder.launcher("Music", None).unwrap();
         assert!(text.starts_with("[Desktop Entry]\nType=Application\nName=Music\n"));
@@ -496,30 +455,18 @@ mod tests {
             text.contains("Icon=folder\n")
                 && text.contains("Exec=reprise-explorer /home/u/Music\n")
         );
-        let file = Target::Path {
-            path: "/home/u/a b.txt".into(),
-            is_dir: false,
-        };
+        let file = Target::Path { path: "/home/u/a b.txt".into(), is_dir: false };
         let text = file.launcher("a", None).unwrap();
         assert!(text.contains("Exec=xdg-open \"/home/u/a b.txt\"\n"));
-        assert!(
-            text.contains("Icon=text-x-generic\n"),
-            "a name every theme carries"
-        );
+        assert!(text.contains("Icon=text-x-generic\n"), "a name every theme carries");
         let cmd = Target::Command("date +%s".into());
         assert_eq!(cmd.default_name(), "date");
         assert!(
-            cmd.launcher("Date", None)
-                .unwrap()
-                .contains("Exec=date +%%s\n"),
+            cmd.launcher("Date", None).unwrap().contains("Exec=date +%%s\n"),
             "a % is no field code"
         );
         let web = Target::Web("https://example.org".into());
-        assert!(
-            web.launcher("Example", None)
-                .unwrap()
-                .contains("Type=Link\n")
-        );
+        assert!(web.launcher("Example", None).unwrap().contains("Type=Link\n"));
         let app = apps::parse_desktop(
             "[Desktop Entry]\nType=Application\nName=Notepad\nIcon=notepad\nExec=reprise-notepad %F\n",
             &"notepad.desktop".parse().unwrap(),
@@ -641,27 +588,15 @@ mod tests {
             ),
         ];
         let icon = |cmd: &str| command_icon(cmd, &apps);
-        assert_eq!(
-            icon("foot -e htop").as_deref(),
-            Some("foot"),
-            "the entry named after it"
-        );
-        assert_eq!(
-            icon("/usr/bin/htop -t").as_deref(),
-            Some("htop"),
-            "by file name"
-        );
+        assert_eq!(icon("foot -e htop").as_deref(), Some("foot"), "the entry named after it");
+        assert_eq!(icon("/usr/bin/htop -t").as_deref(), Some("htop"), "by file name");
         assert_eq!(icon("date +%s"), None);
         assert_eq!(
             icon("env GDK_BACKEND=x11 htop").as_deref(),
             Some("htop"),
             "past env and its settings"
         );
-        assert_eq!(
-            icon("env FOO=1 gimp"),
-            None,
-            "not the icon of another env entry"
-        );
+        assert_eq!(icon("env FOO=1 gimp"), None, "not the icon of another env entry");
         assert_eq!(
             icon("flatpak run org.example.Editor").as_deref(),
             Some("org.example.Editor"),
@@ -669,18 +604,12 @@ mod tests {
         );
         assert_eq!(icon("flatpak run org.example.Other"), None);
         assert_eq!(icon("sh -c 'echo bye'"), None, "a shell names no program");
-        assert_eq!(
-            icon("wine other.exe"),
-            None,
-            "not the icon of another wine entry"
-        );
+        assert_eq!(icon("wine other.exe"), None, "not the icon of another wine entry");
         let text = Target::Command("foot -e htop".into())
             .launcher("foot", icon("foot -e htop").as_deref())
             .unwrap();
         assert!(text.contains("\nIcon=foot\n"), "{text}");
-        let text = Target::Command("date".into())
-            .launcher("date", None)
-            .unwrap();
+        let text = Target::Command("date".into()).launcher("date", None).unwrap();
         assert!(text.contains("\nIcon=application-x-executable\n"), "{text}");
     }
 
@@ -688,30 +617,18 @@ mod tests {
     fn a_web_address_offers_its_host_as_the_name() {
         let name = |url: &str| Target::Web(url.into()).default_name();
         assert_eq!(name("https://example.com"), "example.com");
-        assert_eq!(
-            name("https://www.example.com/a/b?q=1#top"),
-            "www.example.com"
-        );
+        assert_eq!(name("https://www.example.com/a/b?q=1#top"), "www.example.com");
         assert_eq!(name("http://u:pw@example.com:8080/"), "example.com");
         assert_eq!(name("http://[::1]:8080/x"), "[::1]");
-        assert_eq!(
-            name("ftp:///pub/x"),
-            "ftp:---pub-x",
-            "no host: the address, no /"
-        );
-        let root = Target::Path {
-            path: "/".into(),
-            is_dir: true,
-        };
+        assert_eq!(name("ftp:///pub/x"), "ftp:---pub-x", "no host: the address, no /");
+        let root = Target::Path { path: "/".into(), is_dir: true };
         assert_eq!(root.default_name(), "-");
     }
 
     #[test]
     fn a_shortcut_takes_a_free_name_and_is_trusted() {
         let tmp = tempfile::tempdir().unwrap();
-        let text = Target::Command("htop".into())
-            .launcher("htop", None)
-            .unwrap();
+        let text = Target::Command("htop".into()).launcher("htop", None).unwrap();
         let first = write(tmp.path(), "htop", &text).unwrap();
         let second = write(tmp.path(), "htop", &text).unwrap();
         assert_eq!(first, tmp.path().join("htop.desktop"));

@@ -8,10 +8,7 @@ use std::path::{Path, PathBuf};
 use toml::{Table, Value};
 
 pub fn path() -> PathBuf {
-    reprisexdg::state_home()
-        .unwrap_or_default()
-        .join("reprise")
-        .join("filedialog.toml")
+    reprisexdg::state_home().unwrap_or_default().join("reprise").join("filedialog.toml")
 }
 
 /// The most apps the file keeps; writing another drops the one written longest ago.
@@ -113,10 +110,7 @@ impl Geometry {
     pub fn with_size(self, size: (i32, i32), text_size: u32) -> Geometry {
         let ts = i64::from(text_size.max(1));
         let unscale = |v: i32| ((i64::from(v) * 100 + ts / 2) / ts) as i32;
-        Geometry {
-            size: Some((unscale(size.0), unscale(size.1))),
-            ..self
-        }
+        Geometry { size: Some((unscale(size.0), unscale(size.1))), ..self }
     }
 
     pub fn size_at(&self, text_size: u32) -> Option<(i32, i32)> {
@@ -128,9 +122,7 @@ impl Geometry {
     /// `left` and `top` when moved, `width` and `height` when sized, as TOML lines.
     pub fn text(&self) -> String {
         let pair = |names: [&str; 2], v: Option<(i32, i32)>| {
-            v.map_or(String::new(), |(a, b)| {
-                format!("{} = {a}\n{} = {b}\n", names[0], names[1])
-            })
+            v.map_or(String::new(), |(a, b)| format!("{} = {a}\n{} = {b}\n", names[0], names[1]))
         };
         pair(["left", "top"], self.at) + &pair(["width", "height"], self.size)
     }
@@ -168,10 +160,7 @@ mod tests {
         let path = dir.join("filedialog.toml");
         std::fs::write(&path, b"view = \"list\"\n\xff\xfe\n").unwrap();
         save_to(&path, "a", "sort = \"size\"\n").unwrap();
-        assert_eq!(
-            section(&load_from(&path), "a").lines().next(),
-            Some("sort = \"size\"")
-        );
+        assert_eq!(section(&load_from(&path), "a").lines().next(), Some("sort = \"size\""));
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
@@ -208,10 +197,7 @@ mod tests {
         let old = "[a]\nused = 1\nx = 20\ny = 30\nwidth = 640\nheight = 450\n";
         assert_eq!(
             Geometry::parse(&section(old, "a")),
-            Some(Geometry {
-                at: None,
-                size: Some((640, 450)),
-            })
+            Some(Geometry { at: None, size: Some((640, 450)) })
         );
         assert_eq!(
             merged(old, "a", "width = 700\n", 2),
@@ -246,10 +232,7 @@ mod tests {
 
     #[test]
     fn geometry_text_round_trips_and_a_partial_or_bad_entry_reads_as_none() {
-        let g = Geometry {
-            at: Some((-40, 120)),
-            size: Some((700, 520)),
-        };
+        let g = Geometry { at: Some((-40, 120)), size: Some((700, 520)) };
         assert_eq!(Geometry::parse(&g.text()), Some(g));
         let unmoved = Geometry { at: None, ..g };
         assert_eq!(Geometry::parse(&unmoved.text()), Some(unmoved));
@@ -257,20 +240,13 @@ mod tests {
         assert_eq!(Geometry::parse(&unsized_.text()), Some(unsized_));
         assert_eq!(
             Geometry::parse("left = 1\nwidth = 3\nheight = 4\n"),
-            Some(Geometry {
-                at: None,
-                size: Some((3, 4)),
-            }),
+            Some(Geometry { at: None, size: Some((3, 4)) }),
             "half a place is none"
         );
         let view = "view = \"details\"\nsort = \"size\"\nascending = false\n";
         assert_eq!(Geometry::parse(&format!("{view}{}", g.text())), Some(g));
         assert_eq!(Geometry::parse(view), None, "no geometry yet");
-        for half in [
-            "width = 3\n",
-            "width = big\nheight = 4\n",
-            "width = 0\nheight = 4\n",
-        ] {
+        for half in ["width = 3\n", "width = big\nheight = 4\n", "width = 0\nheight = 4\n"] {
             assert_eq!(Geometry::parse(half), None, "{half:?} is no size");
             let moved = Geometry::parse(&format!("left = 1\ntop = 2\n{half}"));
             assert_eq!(moved.map(|g| (g.at, g.size)), Some((Some((1, 2)), None)));

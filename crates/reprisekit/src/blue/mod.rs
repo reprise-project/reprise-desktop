@@ -143,10 +143,7 @@ impl Tone {
         let mut all = [Tone::new(Variant::Blue, false); 2 * Variant::ALL.len()];
         let mut i = 0;
         while i < all.len() {
-            all[i] = Tone::new(
-                Variant::ALL[i % Variant::ALL.len()],
-                i >= Variant::ALL.len(),
-            );
+            all[i] = Tone::new(Variant::ALL[i % Variant::ALL.len()], i >= Variant::ALL.len());
             i += 1;
         }
         all
@@ -181,11 +178,7 @@ impl Tone {
             "Blue Carbon Dark",
             "Blue Steel Dark",
         ];
-        if self.dark {
-            DARK[self.variant as usize]
-        } else {
-            self.variant.style_name()
-        }
+        if self.dark { DARK[self.variant as usize] } else { self.variant.style_name() }
     }
 
     fn index(self) -> usize {
@@ -245,12 +238,7 @@ fn sided_buttons(v: Tone, scale: i32, side: i32) -> Vec<(Part, PartImage)> {
         (Part::CloseButton, capbutton::Glyph::Close),
     ]
     .into_iter()
-    .map(|(part, g)| {
-        (
-            part,
-            capbutton::caption_button_sized(v.scheme(), g, scale, side),
-        )
-    })
+    .map(|(part, g)| (part, capbutton::caption_button_sized(v.scheme(), g, scale, side)))
     .collect();
     parts.extend(controls::help_sized(v, scale, side));
     parts
@@ -284,22 +272,13 @@ fn build(v: Tone, scale: i32) -> Style {
     .with_hung_veil(frame::HUNG_VEIL)
     .with_desktop_label_edge(DESKTOP_LABEL_EDGE)
     .with_workspace([inks.workspace; 2])
-    .with_painted_group(&[Part::MenuFrame, Part::MenuItem], move || {
-        menus::parts(v.scheme(), scale)
-    })
+    .with_painted_group(&[Part::MenuFrame, Part::MenuItem], move || menus::parts(v.scheme(), scale))
     .with_text_color(Part::MenuItem, State::Hot, v.scheme().system.hilight_text)
-    .with_track_marks(TrackMarks {
-        ink: inks.track_tick,
-        ..TrackMarks::LOW
-    })
+    .with_track_marks(TrackMarks { ink: inks.track_tick, ..TrackMarks::LOW })
     .with_text_color(Part::PushButton, State::Disabled, inks.greyed_label)
     .with_text_color(Part::CheckBox, State::Disabled, inks.greyed_label)
     .with_text_color(Part::Radio, State::Disabled, inks.greyed_label)
-    .with_text_color(
-        Part::EditBorder,
-        State::Disabled,
-        v.scheme().system.gray_text,
-    )
+    .with_text_color(Part::EditBorder, State::Disabled, v.scheme().system.gray_text)
     .with_text_color(Part::GroupBox, State::Normal, inks.group_label)
     .with_text_color(Part::CalendarBand, State::Normal, inks.calendar_letters)
     .with_text_color(Part::CalendarBand, State::Disabled, inks.calendar_letters)
@@ -308,24 +287,12 @@ fn build(v: Tone, scale: i32) -> Style {
     .with_text_color(Part::TaskButton, State::Checked, inks.task_checked)
     .with_text_color(Part::TaskButton, State::CheckedHot, inks.task_checked_hot)
     .with_text_color(Part::TaskButton, State::Pressed, inks.task_pressed)
-    .with_text_color(
-        Part::TaskButton,
-        State::Attention,
-        scheme::TASK_ATTENTION_INK,
-    )
+    .with_text_color(Part::TaskButton, State::Attention, scheme::TASK_ATTENTION_INK)
     .with_painted(Part::Caption, move || frame::caption(v.scheme(), scale))
-    .with_painted(Part::MaxCaption, move || {
-        frame::max_caption(v.scheme(), scale)
-    })
-    .with_painted(Part::FrameLeft, move || {
-        frame::frame_left(v.scheme(), scale)
-    })
-    .with_painted(Part::FrameRight, move || {
-        frame::frame_right(v.scheme(), scale)
-    })
-    .with_painted(Part::FrameBottom, move || {
-        frame::frame_bottom(v.scheme(), scale)
-    });
+    .with_painted(Part::MaxCaption, move || frame::max_caption(v.scheme(), scale))
+    .with_painted(Part::FrameLeft, move || frame::frame_left(v.scheme(), scale))
+    .with_painted(Part::FrameRight, move || frame::frame_right(v.scheme(), scale))
+    .with_painted(Part::FrameBottom, move || frame::frame_bottom(v.scheme(), scale));
     let style = [
         (Part::MinButton, capbutton::Glyph::Minimize),
         (Part::MaxButton, capbutton::Glyph::Maximize),
@@ -334,18 +301,14 @@ fn build(v: Tone, scale: i32) -> Style {
     ]
     .into_iter()
     .fold(style, |st, (part, glyph)| {
-        st.with_painted(part, move || {
-            capbutton::caption_button(v.scheme(), glyph, scale)
-        })
+        st.with_painted(part, move || capbutton::caption_button(v.scheme(), glyph, scale))
     })
     .with_button_side(move |side| sided_buttons(v, scale, side))
     .with_choice_side(move |side| controls::choices(v, side, scale))
     .with_task_marks(move |g| controls::taskpane::grown_marks(v, scale, g))
     .with_bar_close(move |w, h| controls::bar_close_sized(v, scale, w, h))
     .with_painted(Part::Taskbar, move || bar::taskbar(v.scheme(), scale))
-    .with_painted(Part::StartButton, move || {
-        start::start_button(v.scheme(), scale)
-    })
+    .with_painted(Part::StartButton, move || start::start_button(v.scheme(), scale))
     .with_start_pill(
         v.scheme().metrics.start_width() - crate::style::taskbar::START_LABEL_X,
         move |w, h| start::start_button_sized(v.scheme(), scale, w, h),
@@ -355,26 +318,19 @@ fn build(v: Tone, scale: i32) -> Style {
     .with_painted(Part::TrayArea, move || bar::tray_area(v.scheme(), scale));
     let style = controls::toolbar::inks(v)
         .into_iter()
-        .fold(style, |st, (part, state, ink)| {
-            st.with_text_color(part, state, ink)
-        });
-    let style = controls::eager(v)
-        .into_iter()
-        .fold(style, |st, (part, img)| st.with_part(part, img));
-    let style = controls::GROUPS
-        .into_iter()
-        .fold(style, |st, (parts, paint)| {
-            debug_assert!(
-                !parts.iter().any(|&p| st.has_parts(&[p])),
-                "blue control parts {parts:?} collide with a part already in the style"
-            );
-            st.with_painted_group(parts, move || paint(v, scale))
-        });
+        .fold(style, |st, (part, state, ink)| st.with_text_color(part, state, ink));
+    let style =
+        controls::eager(v).into_iter().fold(style, |st, (part, img)| st.with_part(part, img));
+    let style = controls::GROUPS.into_iter().fold(style, |st, (parts, paint)| {
+        debug_assert!(
+            !parts.iter().any(|&p| st.has_parts(&[p])),
+            "blue control parts {parts:?} collide with a part already in the style"
+        );
+        st.with_painted_group(parts, move || paint(v, scale))
+    });
     let style = controls::inks(v)
         .into_iter()
-        .fold(style, |st, (part, state, ink)| {
-            st.with_text_color(part, state, ink)
-        });
+        .fold(style, |st, (part, state, ink)| st.with_text_color(part, state, ink));
     let tabs = caption_tabs(&style.caption_text);
     style
         .with_caption_tabs(tabs)
@@ -387,11 +343,8 @@ fn caption_tabs(title: &crate::style::TextSpec) -> crate::style::CaptionTabLook 
     let black = Color::rgb(0, 0, 0);
     let c = title.color;
     let light = u32::from(c.r) + u32::from(c.g) + u32::from(c.b) > 3 * 0x80;
-    let (wash, a) = if light {
-        (white, [0x40, 0x24, 0x30, 0x48])
-    } else {
-        (black, [0x18, 0x10, 0x14, 0x20])
-    };
+    let (wash, a) =
+        if light { (white, [0x40, 0x24, 0x30, 0x48]) } else { (black, [0x18, 0x10, 0x14, 0x20]) };
     crate::style::CaptionTabLook {
         radius: 3,
         selected: (wash, a[0]),
@@ -482,12 +435,7 @@ fn caption_text(v: Tone) -> TextSpec {
         full_hinting: true,
         color: s.inks.title,
         inactive: s.inks.title_inactive,
-        shadow: Some(Shadow {
-            color: s.inks.title_shadow,
-            dx: 1,
-            dy: 1,
-            soft: None,
-        }),
+        shadow: Some(Shadow { color: s.inks.title_shadow, dx: 1, dy: 1, soft: None }),
         ink_gamma: 1.0,
     }
 }
@@ -497,11 +445,7 @@ fn caption_text(v: Tone) -> TextSpec {
 fn start_text(v: Tone) -> TextSpec {
     let inks = v.scheme().inks;
     TextSpec {
-        family: vec![
-            "Franklin Gothic Medium".into(),
-            "Trebuchet MS".into(),
-            "DejaVu Sans".into(),
-        ],
+        family: vec!["Franklin Gothic Medium".into(), "Trebuchet MS".into(), "DejaVu Sans".into()],
         size_px: 16,
         family_sizes: vec![("Franklin Gothic Medium".into(), 19)],
         bold: true,
@@ -514,10 +458,7 @@ fn start_text(v: Tone) -> TextSpec {
             color: inks.start_shadow,
             dx: 1,
             dy: 1,
-            soft: Some(SoftShadow {
-                size: 4,
-                gain: (3, 2),
-            }),
+            soft: Some(SoftShadow { size: 4, gain: (3, 2) }),
         }),
         ink_gamma: 0.5,
     }
@@ -545,11 +486,7 @@ fn taskbar_shape() -> TaskbarShape {
             side_lead: -8,
             side_inset: 3,
         }),
-        clock: ClockBox {
-            pad: 2,
-            min_width: 48,
-            right: 12,
-        },
+        clock: ClockBox { pad: 2, min_width: 48, right: 12 },
         start_icon: 18,
         task_icon: crate::icon::ICON_SIZE,
         icon_button: None,
@@ -718,11 +655,7 @@ mod tests {
                 Layout::Horizontal => Rect::new(i * (w / n), 0, w / n, h),
             };
             for (i, &state) in p.states.iter().enumerate() {
-                assert_eq!(
-                    p.frame(state),
-                    nth(i as i32),
-                    "{part:?} {state:?} is frame {i}"
-                );
+                assert_eq!(p.frame(state), nth(i as i32), "{part:?} {state:?} is frame {i}");
             }
             for state in [State::Default, State::Focused] {
                 assert_eq!(p.frame(state), nth(0), "{part:?} {state:?} is frame 0");
@@ -773,11 +706,7 @@ mod tests {
         let m = &style().metrics;
         assert_eq!((m.frame_width, m.frame_width + m.caption_height), (4, 30));
         assert_eq!(
-            (
-                m.caption_button_width,
-                m.caption_button_height,
-                m.caption_button_gap
-            ),
+            (m.caption_button_width, m.caption_button_height, m.caption_button_gap),
             (21, 21, 2)
         );
         assert_eq!(m.taskbar_height, 30);
@@ -836,10 +765,7 @@ mod tests {
             .filter(|&(x, y)| c.get(x, y) & 0xFF_FFFF != 0)
             .collect();
         let span = |v: Vec<i32>| v.iter().max().unwrap() - v.iter().min().unwrap() + 1;
-        Some((
-            span(ink.iter().map(|p| p.0).collect()),
-            span(ink.iter().map(|p| p.1).collect()),
-        ))
+        Some((span(ink.iter().map(|p| p.0).collect()), span(ink.iter().map(|p| p.1).collect())))
     }
 
     #[test]
@@ -884,10 +810,7 @@ mod tests {
             .flat_map(|y| (0..100).map(move |x| (x, y)))
             .filter(|&(x, y)| c.get(x, y) == spec.color.argb())
             .count();
-        assert!(
-            full >= 150,
-            "at least 150 fully inked title pixels, got {full}"
-        );
+        assert!(full >= 150, "at least 150 fully inked title pixels, got {full}");
     }
 
     #[test]

@@ -18,9 +18,7 @@ fn a_search_with_no_tool_says_what_it_needs_in_the_status_bar() {
     let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
     ex.search_run = |_, _| None;
     ex.run(Command::SearchFocus, &mut ctx);
-    ex.navrow
-        .search
-        .key(reprisekit::textedit::EditKey::Insert("report".into()));
+    ex.navrow.search.key(reprisekit::textedit::EditKey::Insert("report".into()));
     press(&mut ex, keysym::RETURN, &mut ctx);
     assert!(ex.items.is_empty());
     assert_eq!(ex.status.panels[0].text, "File search needs plocate or fd.");
@@ -75,9 +73,7 @@ fn a_search_lists_matches_below_the_folder_until_escape_or_a_navigation() {
 
     ex.run(Command::SearchFocus, &mut ctx);
     assert_eq!(ex.focus, Focus::Search);
-    ex.navrow
-        .search
-        .key(reprisekit::textedit::EditKey::Insert("report".into()));
+    ex.navrow.search.key(reprisekit::textedit::EditKey::Insert("report".into()));
     press(&mut ex, keysym::RETURN, &mut ctx);
     assert_eq!(names(&ex), ["Report-old.md", "report.txt"]);
     assert_eq!(ex.focus, Focus::Search, "the caret stays in the field");
@@ -99,9 +95,7 @@ fn a_search_lists_matches_below_the_folder_until_escape_or_a_navigation() {
     assert_eq!(ex.navrow.search.text(), "", "leaving the search clears it");
 
     ex.run(Command::SearchFocus, &mut ctx);
-    ex.navrow
-        .search
-        .key(reprisekit::textedit::EditKey::Insert("report".into()));
+    ex.navrow.search.key(reprisekit::textedit::EditKey::Insert("report".into()));
     press(&mut ex, keysym::RETURN, &mut ctx);
     assert_eq!(names(&ex).len(), 2);
     ex.run(Command::GoTo(Place::Folder(dir.path().join("a"))), &mut ctx);
@@ -128,20 +122,13 @@ fn a_selected_search_hit_names_its_folder_in_the_status_bar() {
     ex.refresh_chrome(&mut ctx);
     let want = format!("In Folder: {}", deep.display());
     assert_eq!(ex.status.panels[0].text, want);
-    assert_eq!(
-        ex.hit_folder(&ex.items[i]),
-        Some(want),
-        "the infotip's first line"
-    );
+    assert_eq!(ex.hit_folder(&ex.items[i]), Some(want), "the infotip's first line");
 
     press(&mut ex, keysym::ESCAPE, &mut ctx);
     let i = (ex.items.iter()).position(|it| it.name == "notes.txt");
     ex.sv.selection.set_only(i);
     ex.refresh_chrome(&mut ctx);
-    assert_eq!(
-        ex.status.panels[0].text, "1 object selected",
-        "a folder's own listing"
-    );
+    assert_eq!(ex.status.panels[0].text, "1 object selected", "a folder's own listing");
 }
 
 fn back_on(ex: &Explorer) -> bool {
@@ -161,9 +148,7 @@ fn one_escape_in_the_search_field_clears_the_query_and_the_search_and_leaves_the
     let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
     ex.search_run = find_search;
     ex.run(Command::SearchFocus, &mut ctx);
-    ex.navrow
-        .search
-        .key(reprisekit::textedit::EditKey::Insert("report".into()));
+    ex.navrow.search.key(reprisekit::textedit::EditKey::Insert("report".into()));
     press(&mut ex, keysym::RETURN, &mut ctx);
     ex.follow_search_text(std::time::Instant::now(), &mut ctx);
     assert_eq!(ex.items.len(), 1);
@@ -172,16 +157,8 @@ fn one_escape_in_the_search_field_clears_the_query_and_the_search_and_leaves_the
     press(&mut ex, keysym::ESCAPE, &mut ctx);
     ex.follow_search_text(std::time::Instant::now(), &mut ctx);
     assert_eq!(ex.navrow.search.text(), "");
-    assert_eq!(
-        ex.focus,
-        Focus::View,
-        "the keyboard is back on the file list"
-    );
-    assert_eq!(
-        ex.search.caption(&[]),
-        None,
-        "the emptied field ends the search"
-    );
+    assert_eq!(ex.focus, Focus::View, "the keyboard is back on the file list");
+    assert_eq!(ex.search.caption(&[]), None, "the emptied field ends the search");
     assert_eq!(ex.items.len(), 2, "the folder's listing is back");
 }
 
@@ -196,9 +173,7 @@ fn emptying_the_search_field_over_results_returns_to_the_folder_searched() {
     let mut ex = test_explorer(place.clone(), &mut ctx);
     ex.search_run = find_search;
     ex.run(Command::SearchFocus, &mut ctx);
-    ex.navrow
-        .search
-        .key(reprisekit::textedit::EditKey::Insert("report".into()));
+    ex.navrow.search.key(reprisekit::textedit::EditKey::Insert("report".into()));
     press(&mut ex, keysym::RETURN, &mut ctx);
     ex.follow_search_text(std::time::Instant::now(), &mut ctx);
     assert_eq!(ex.items.len(), 1, "the deep hit alone");
@@ -226,9 +201,7 @@ fn back_over_search_results_returns_to_the_folder_searched() {
     ex.search_run = find_search;
     assert!(!back_on(&ex));
     ex.run(Command::SearchFocus, &mut ctx);
-    ex.navrow
-        .search
-        .key(reprisekit::textedit::EditKey::Insert("report".into()));
+    ex.navrow.search.key(reprisekit::textedit::EditKey::Insert("report".into()));
     press(&mut ex, keysym::RETURN, &mut ctx);
     assert_eq!(ex.items.len(), 1);
     assert!(back_on(&ex), "Back leaves the results");
@@ -242,16 +215,10 @@ fn back_over_search_results_returns_to_the_folder_searched() {
 
     ex.run(Command::GoTo(Place::Folder(sub.clone())), &mut ctx);
     ex.run(Command::SearchFocus, &mut ctx);
-    ex.navrow
-        .search
-        .key(reprisekit::textedit::EditKey::Insert("report".into()));
+    ex.navrow.search.key(reprisekit::textedit::EditKey::Insert("report".into()));
     press(&mut ex, keysym::RETURN, &mut ctx);
     ex.run(Command::Back, &mut ctx);
-    assert_eq!(
-        ex.place,
-        Place::Folder(sub),
-        "the folder searched, not the one before"
-    );
+    assert_eq!(ex.place, Place::Folder(sub), "the folder searched, not the one before");
     assert_eq!(ex.items.len(), 2);
     assert!(back_on(&ex));
 }
@@ -267,9 +234,7 @@ fn backs_drop_over_search_results_with_no_history_offers_the_folder_searched() {
     ex.search_run = find_search;
     assert_eq!(ex.back_rows(), [], "no results and no history");
     ex.run(Command::SearchFocus, &mut ctx);
-    ex.navrow
-        .search
-        .key(reprisekit::textedit::EditKey::Insert("report".into()));
+    ex.navrow.search.key(reprisekit::textedit::EditKey::Insert("report".into()));
     press(&mut ex, keysym::RETURN, &mut ctx);
     assert_eq!(ex.items.len(), 1);
 
@@ -295,9 +260,7 @@ fn backs_drop_over_search_results_puts_the_folder_searched_above_the_history() {
     ex.run(Command::GoTo(places[1].clone()), &mut ctx);
     ex.run(Command::GoTo(places[2].clone()), &mut ctx);
     ex.run(Command::SearchFocus, &mut ctx);
-    ex.navrow
-        .search
-        .key(reprisekit::textedit::EditKey::Insert("report".into()));
+    ex.navrow.search.key(reprisekit::textedit::EditKey::Insert("report".into()));
     press(&mut ex, keysym::RETURN, &mut ctx);
     assert!(ex.search.caption(&[]).is_some());
 
@@ -318,9 +281,7 @@ fn backs_drop_over_search_results_puts_the_folder_searched_above_the_history() {
 fn search_for(ex: &mut Explorer, text: &str, ctx: &mut Ctx) {
     ex.run(Command::SearchFocus, ctx);
     ex.navrow.search.clear();
-    ex.navrow
-        .search
-        .key(reprisekit::textedit::EditKey::Insert(text.into()));
+    ex.navrow.search.key(reprisekit::textedit::EditKey::Insert(text.into()));
     press(ex, keysym::RETURN, ctx);
     assert!(ex.search.caption(&[]).is_some(), "results for {text} shown");
 }
@@ -364,10 +325,7 @@ fn show_in_groups_over_search_results_leaves_the_folder_searched_as_it_was_kept(
     let (dir, mut ex) = thumbnails_with_twins(&mut ctx);
     let key = dir.path().to_string_lossy().into_owned();
     let kept = ex.settings.sorts.get(&key).cloned();
-    assert!(
-        kept.as_ref().is_some_and(|f| !f.groups),
-        "its view, no groups"
-    );
+    assert!(kept.as_ref().is_some_and(|f| !f.groups), "its view, no groups");
     search_for(&mut ex, "f1", &mut ctx);
     ex.run(Command::ShowInGroups, &mut ctx);
     assert_eq!(ex.settings.sorts.get(&key), kept.as_ref());
@@ -381,10 +339,7 @@ fn a_navigation_or_a_tab_out_of_search_results_keeps_the_folders_view() {
     let a = Place::Folder(dir.path().join("a"));
     ex.run(Command::GoTo(a.clone()), &mut ctx);
     ex.run(Command::Mode(Mode::Icons), &mut ctx);
-    ex.run(
-        Command::GoTo(Place::Folder(dir.path().to_path_buf())),
-        &mut ctx,
-    );
+    ex.run(Command::GoTo(Place::Folder(dir.path().to_path_buf())), &mut ctx);
     assert_eq!(ex.sv.mode, Mode::Thumbnails);
     search_for(&mut ex, "f1", &mut ctx);
     assert_eq!(ex.sv.mode, Mode::Details);
@@ -429,11 +384,7 @@ fn new_folder_over_search_results_ends_the_search_and_renames_it_in_its_folder()
     let made = dir.path().join("New Folder (2)");
     assert!(made.is_dir(), "named past the folder's New Folder");
     let i = ex.index_of(&made).expect("the new folder is listed");
-    assert_eq!(
-        ex.sv.edit.as_ref().map(|(j, _)| *j),
-        Some(i),
-        "its rename field"
-    );
+    assert_eq!(ex.sv.edit.as_ref().map(|(j, _)| *j), Some(i), "its rename field");
     assert_eq!(ex.items.len(), 3, "the whole folder");
     ex.finish_puts(&mut ctx);
 }
@@ -442,11 +393,7 @@ fn new_folder_over_search_results_ends_the_search_and_renames_it_in_its_folder()
 /// listings then held on the gate returned while the test write-locks it.
 fn notes_results_then_held_reads(
     ctx: &mut Ctx,
-) -> (
-    tempfile::TempDir,
-    Explorer,
-    std::sync::Arc<std::sync::RwLock<()>>,
-) {
+) -> (tempfile::TempDir, Explorer, std::sync::Arc<std::sync::RwLock<()>>) {
     let dir = tempfile::tempdir().expect("a temp dir");
     std::fs::write(dir.path().join("notes.txt"), "x").expect("write");
     std::fs::create_dir(dir.path().join("New Folder")).expect("mkdir");
@@ -474,11 +421,7 @@ fn new_folder_over_search_results_waits_for_a_late_listing_of_its_folder() {
     wake_until(&mut ex, &mut ctx, |ex| ex.sv.edit.is_some());
     assert!(made.is_dir());
     let i = ex.index_of(&made).expect("the new folder is listed");
-    assert_eq!(
-        ex.sv.edit.as_ref().map(|(j, _)| *j),
-        Some(i),
-        "its rename field"
-    );
+    assert_eq!(ex.sv.edit.as_ref().map(|(j, _)| *j), Some(i), "its rename field");
     ex.finish_puts(&mut ctx);
 }
 
@@ -508,10 +451,7 @@ fn a_new_over_search_results_is_dropped_when_the_window_moves_on_before_its_list
     ex.held = None;
     wake_until(&mut ex, &mut ctx, |ex| ex.reading.is_none());
     ex.finish_puts(&mut ctx);
-    assert!(
-        !dir.path().join("New Folder (2)").exists(),
-        "nothing was made"
-    );
+    assert!(!dir.path().join("New Folder (2)").exists(), "nothing was made");
     assert!(ex.sv.edit.is_none(), "no rename field");
 }
 
@@ -534,9 +474,7 @@ fn a_new_waiting_on_a_listing_is_deferred_by_relists_at_most_once() {
     for _ in 0..2 {
         ex.refresh(&mut ctx);
         assert!(!made.exists(), "the New waits for a listing");
-        wake_until(&mut ex, &mut ctx, |ex| {
-            ex.reading.as_ref().is_none_or(|r| !r.again)
-        });
+        wake_until(&mut ex, &mut ctx, |ex| ex.reading.as_ref().is_none_or(|r| !r.again));
     }
     ex.finish_puts(&mut ctx);
     assert!(made.is_dir(), "the second listing ran the New");
@@ -580,11 +518,7 @@ fn every_navigation_from_search_results_empties_the_search_field() {
     let folder = ex.items.iter().position(|it| it.name == "reports");
     ex.sv.selection.set_only(folder);
     ex.open_selected(&mut ctx);
-    ended(
-        &ex,
-        &Place::Folder(b.join("reports")),
-        "opening a folder hit",
-    );
+    ended(&ex, &Place::Folder(b.join("reports")), "opening a folder hit");
 }
 
 #[test]
@@ -623,10 +557,7 @@ fn renaming_several_items_numbers_from_the_first_name_without_its_extension() {
     ex.run(Command::Rename, &mut ctx);
     crate::rename::tests::folders_read(&mut ex, &mut ctx);
     let form = batch_rename_form(&mut ex);
-    assert_eq!(
-        form.edit_text(reprisekit::controls::batchrename::BASE),
-        "s1"
-    );
+    assert_eq!(form.edit_text(reprisekit::controls::batchrename::BASE), "s1");
 }
 
 #[test]
@@ -643,10 +574,7 @@ fn a_row_picked_in_the_rename_preview_stays_picked() {
     ex.run(Command::Rename, &mut ctx);
     crate::rename::tests::folders_read(&mut ex, &mut ctx);
     for (id, text) in [(FIND, "a"), (WITH, "/")] {
-        match batch_rename_form(&mut ex)
-            .item_mut(id)
-            .map(|i| &mut i.control)
-        {
+        match batch_rename_form(&mut ex).item_mut(id).map(|i| &mut i.control) {
             Some(Control::Edit { edit, .. }) => {
                 *edit = reprisekit::textedit::TextEdit::new(text, false);
             }
@@ -658,11 +586,7 @@ fn a_row_picked_in_the_rename_preview_stays_picked() {
         Control::ListBox { list, .. } => list.selected,
         _ => unreachable!(),
     };
-    assert_eq!(
-        picked(&mut ex),
-        Some(0),
-        "the first name that cannot be used"
-    );
+    assert_eq!(picked(&mut ex), Some(0), "the first name that cannot be used");
     batch_rename_form(&mut ex).select_list_row(PREVIEW, 2);
     ex.dialog_outcome(Event::Changed(PREVIEW), &mut ctx);
     assert_eq!(picked(&mut ex), Some(2));
@@ -680,15 +604,9 @@ fn a_hit_renamed_to_another_folders_hits_name_is_not_refused() {
     let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
     ex.search_run = find_search;
     ex.run(Command::SearchFocus, &mut ctx);
-    ex.navrow
-        .search
-        .key(reprisekit::textedit::EditKey::Insert(".txt".into()));
+    ex.navrow.search.key(reprisekit::textedit::EditKey::Insert(".txt".into()));
     press(&mut ex, keysym::RETURN, &mut ctx);
-    let x = ex
-        .items
-        .iter()
-        .position(|it| it.name == "x.txt")
-        .expect("x.txt");
+    let x = ex.items.iter().position(|it| it.name == "x.txt").expect("x.txt");
 
     ex.sv.selection.set_only(Some(x));
     ex.run(Command::SelectAll, &mut ctx);
@@ -726,10 +644,7 @@ fn a_hit_renamed_to_another_folders_hits_name_is_not_refused() {
     ex.commit_rename(&mut ctx);
     ex.finish_puts(&mut ctx);
     assert!(ex.dialog().is_none(), "no clash box");
-    assert!(
-        dir.path().join("a/y.txt").exists(),
-        "the rename was written"
-    );
+    assert!(dir.path().join("a/y.txt").exists(), "the rename was written");
 }
 
 #[test]
@@ -753,23 +668,13 @@ fn extract_to_lands_a_zip_in_a_folder_named_after_it_and_selects_it() {
 
     ex.run(Command::Extract { here: false }, &mut ctx);
     ex.finish_extracts(reprisefs::progress::Decision::Abort, &mut ctx);
-    assert_eq!(
-        std::fs::read_to_string(d.join("pack/docs/a.txt")).expect("extracted"),
-        "a"
-    );
-    assert_eq!(
-        ex.selected_paths(),
-        [d.join("pack")],
-        "the new folder is selected"
-    );
+    assert_eq!(std::fs::read_to_string(d.join("pack/docs/a.txt")).expect("extracted"), "a");
+    assert_eq!(ex.selected_paths(), [d.join("pack")], "the new folder is selected");
 
     ex.select_paths(&[d.join("pack.zip")]);
     ex.run(Command::Extract { here: true }, &mut ctx);
     ex.finish_extracts(reprisefs::progress::Decision::Abort, &mut ctx);
-    assert!(
-        d.join("docs/a.txt").exists(),
-        "Extract Here lands beside the zip"
-    );
+    assert!(d.join("docs/a.txt").exists(), "Extract Here lands beside the zip");
 }
 
 #[test]
@@ -797,15 +702,9 @@ fn compress_to_names_the_zip_on_the_menu_and_selects_it() {
     ex.run(Command::Compress, &mut ctx);
     ex.finish_extracts(reprisefs::progress::Decision::Abort, &mut ctx);
     let zip = d.join("v1.2.zip");
-    let listed = std::process::Command::new("bsdtar")
-        .arg("-tf")
-        .arg(&zip)
-        .output()
-        .expect("bsdtar runs");
-    assert_eq!(
-        String::from_utf8_lossy(&listed.stdout),
-        "v1.2/\nv1.2/sub/\nv1.2/sub/a.txt\n"
-    );
+    let listed =
+        std::process::Command::new("bsdtar").arg("-tf").arg(&zip).output().expect("bsdtar runs");
+    assert_eq!(String::from_utf8_lossy(&listed.stdout), "v1.2/\nv1.2/sub/\nv1.2/sub/a.txt\n");
     assert_eq!(ex.selected_paths(), [zip], "the new zip is selected");
     assert_eq!(
         Explorer::compress_label(&test_explorer(Place::Computer, &mut ctx)),
@@ -835,10 +734,8 @@ fn a_zip_that_cannot_be_written_shows_an_error_box_and_leaves_nothing() {
         }
         _ => panic!("an error box is up"),
     }
-    let left: Vec<_> = std::fs::read_dir(&d)
-        .expect("ls")
-        .map(|e| e.expect("entry").file_name())
-        .collect();
+    let left: Vec<_> =
+        std::fs::read_dir(&d).expect("ls").map(|e| e.expect("entry").file_name()).collect();
     assert_eq!(left, ["a.txt"]);
 }
 
@@ -899,10 +796,7 @@ fn a_launcher_lists_runs_and_renames_by_its_name() {
     let names: Vec<&str> = ex.sv.entries.iter().map(|e| e.name.as_str()).collect();
     assert_eq!(names, ["notes.txt", "Terminal"], "sorted by the shown name");
     assert!(ex.sv.entries[1].link, "the shortcut arrow");
-    assert_eq!(
-        reprisefs::icons::item_icon(&ex.items[1], &[], &|_| true),
-        "utilities-terminal"
-    );
+    assert_eq!(reprisefs::icons::item_icon(&ex.items[1], &[], &|_| true), "utilities-terminal");
 
     ex.sv.selection.set_only(Some(1));
     let reply = ex.open_selected(&mut ctx);
@@ -935,10 +829,7 @@ fn terminal_token_in(folder: &Path) -> String {
     let marker = folder.join("opened-here");
     let end = std::time::Instant::now() + std::time::Duration::from_secs(5);
     while !marker.exists() {
-        assert!(
-            std::time::Instant::now() < end,
-            "the terminal opened in {folder:?}"
-        );
+        assert!(std::time::Instant::now() < end, "the terminal opened in {folder:?}");
         std::thread::sleep(std::time::Duration::from_millis(10));
     }
     std::fs::read_to_string(&marker).expect("read")
@@ -953,10 +844,7 @@ fn open_in_terminal_starts_the_terminal_in_the_folder_with_its_token() {
     ex.sv.selection.set_only(Some(0));
     assert_eq!(ex.run(Command::OpenTerminal, &mut ctx).handoffs, 1);
     std::thread::sleep(std::time::Duration::from_millis(100));
-    assert!(
-        !dir.path().join("sub/opened-here").exists(),
-        "nothing starts before the token"
-    );
+    assert!(!dir.path().join("sub/opened-here").exists(), "nothing starts before the token");
     hand(&mut ex, Some("first"), &mut ctx);
     assert_eq!(terminal_token_in(&dir.path().join("sub")), "first");
     assert_eq!(ex.run(Command::OpenTerminalHere, &mut ctx).handoffs, 1);
@@ -1063,9 +951,7 @@ fn the_tree_folder_menus_rows_take_the_node() {
     let here = Place::Folder(dir.path().to_path_buf());
     let mut ex = test_explorer(here, &mut ctx);
     ex.folders.show_hidden = true;
-    ex.sv
-        .selection
-        .set_only(ex.index_of(&dir.path().join("a.txt")));
+    ex.sv.selection.set_only(ex.index_of(&dir.path().join("a.txt")));
     ex.build_tree(&mut ctx);
     // A job's landing lists the view's folder again and the tree follows it, so each row is
     // picked from a menu opened on Reports anew.
@@ -1108,10 +994,7 @@ fn the_tree_folder_menus_rows_take_the_node() {
         let listed = String::from_utf8_lossy(&listed.stdout);
         assert_eq!(listed, "Reports/\nReports/q1.txt\n", "{zip} holds Reports");
     }
-    assert!(
-        !dir.path().join("a.zip").exists(),
-        "the view's a.txt is not zipped"
-    );
+    assert!(!dir.path().join("a.zip").exists(), "the view's a.txt is not zipped");
     menu_on_reports(&mut ex, &mut ctx);
     ex.run(Command::Node(Verb::CreateShortcut), &mut ctx);
     ex.finish_puts(&mut ctx);
@@ -1135,10 +1018,7 @@ fn the_tree_folder_menu_opens_a_terminal_and_sorts_photos() {
     ex.build_tree(&mut ctx);
     ex.tree_follow(&Place::Folder(sub.clone()), &mut ctx);
     for pictures in [false, true] {
-        ex.roots.pictures = pictures
-            .then(|| dir.path().to_path_buf())
-            .into_iter()
-            .collect();
+        ex.roots.pictures = pictures.then(|| dir.path().to_path_buf()).into_iter().collect();
         ex.open_node_menu((10, 10), false, &mut ctx);
         let m = ex.popup.as_ref().expect("the menu is up").menu();
         let offers = |v| (0..m.items().len()).any(|i| m.command(&[i]) == Command::Node(v));
@@ -1202,10 +1082,7 @@ fn the_tree_folder_menu_opens_at_once_and_names_its_zip_once_read() {
         let m = ex.popup.as_ref().expect("the menu is up").menu();
         (0..m.items().len()).any(|i| m.command(&[i]) == Command::Node(Verb::Compress))
     };
-    assert!(
-        !compress(&ex),
-        "no Compress to row while the zip's name is read"
-    );
+    assert!(!compress(&ex), "no Compress to row while the zip's name is read");
 
     drop(closed);
     ex.held = None;
@@ -1232,10 +1109,7 @@ fn a_folders_node_delete_on_a_mount_that_stopped_answering_gives_up() {
     ex.held = Some(gate.clone());
 
     ex.run(Command::NodeDelete { erase: false }, &mut ctx);
-    assert!(
-        ex.dialog().is_none(),
-        "nothing is asked while the read is out"
-    );
+    assert!(ex.dialog().is_none(), "nothing is asked while the read is out");
     crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.dialog().is_some());
     let given_up = match ex.dialog() {
         Some(Dialog::Message { title, .. }) => title.clone(),
@@ -1270,22 +1144,10 @@ fn the_tree_menu_takes_a_mount_point_from_the_nodes_read() {
     ex.tree_follow(&Place::Folder(sub.clone()), &mut ctx);
     let parent = ex.tree_path_of(&here).expect("the folder's node");
     let read_as = |ex: &mut Explorer, ctx: &mut Ctx, own: Own| {
-        let kids = vec![(
-            "Reports".into(),
-            Place::Folder(sub.clone()),
-            Some(false),
-            own,
-        )];
+        let kids = vec![("Reports".into(), Place::Folder(sub.clone()), Some(false), own)];
         let world = ex.tree_world();
         let (tree, places) = (&mut ex.tree, &mut ex.tree_places);
-        foldertree::fill_with(
-            tree,
-            places,
-            parent.clone(),
-            kids,
-            &world.inputs(),
-            &mut ctx.icons,
-        );
+        foldertree::fill_with(tree, places, parent.clone(), kids, &world.inputs(), &mut ctx.icons);
         ex.tree.selected = ex.tree_path_of(&Place::Folder(sub.clone()));
         ex.focus = Focus::Tree;
         ex.open_node_menu((10, 10), false, ctx);
@@ -1298,11 +1160,7 @@ fn the_tree_menu_takes_a_mount_point_from_the_nodes_read() {
     };
 
     assert_eq!(read_as(&mut ex, &mut ctx, Own::Mount), (false, false));
-    assert_eq!(
-        read_as(&mut ex, &mut ctx, Own::None),
-        (true, true),
-        "read again as a plain folder"
-    );
+    assert_eq!(read_as(&mut ex, &mut ctx, Own::None), (true, true), "read again as a plain folder");
 }
 
 #[test]
@@ -1387,9 +1245,8 @@ fn a_tree_menu_row_acts_on_its_node_once_the_selection_moved_to_its_parent() {
         assert!(std::time::Instant::now() < end, "the pin is written");
         std::thread::sleep(std::time::Duration::from_millis(5));
     }
-    let marks: Vec<PathBuf> = (reprisefs::pins::load(&file).folders())
-        .map(|(p, _)| p.to_path_buf())
-        .collect();
+    let marks: Vec<PathBuf> =
+        (reprisefs::pins::load(&file).folders()).map(|(p, _)| p.to_path_buf()).collect();
     assert_eq!(marks, [sub], "Reports is pinned, not its parent");
 }
 
@@ -1441,10 +1298,7 @@ fn the_tree_menu_pins_and_unpins_a_nodes_folder() {
     let written = |ex: &Explorer| {
         let end = std::time::Instant::now() + std::time::Duration::from_secs(10);
         while ex.favorites_busy() {
-            assert!(
-                std::time::Instant::now() < end,
-                "the pins thread writes the pin"
-            );
+            assert!(std::time::Instant::now() < end, "the pins thread writes the pin");
             std::thread::sleep(std::time::Duration::from_millis(5));
         }
     };
@@ -1457,20 +1311,13 @@ fn the_tree_menu_pins_and_unpins_a_nodes_folder() {
             continue;
         };
         select(&mut ex, &place);
-        assert_eq!(
-            pin_row(&mut ex, &mut ctx),
-            Some(true),
-            "{place:?}: Pin to Places"
-        );
+        assert_eq!(pin_row(&mut ex, &mut ctx), Some(true), "{place:?}: Pin to Places");
         ex.run(Command::NodePin(true), &mut ctx);
         written(&ex);
         assert_eq!(marks(), std::slice::from_ref(&folder), "{place:?} pinned");
         let end = std::time::Instant::now() + std::time::Duration::from_secs(10);
         while pin_row(&mut ex, &mut ctx) != Some(false) {
-            assert!(
-                std::time::Instant::now() < end,
-                "{place:?}: Unpin from Places"
-            );
+            assert!(std::time::Instant::now() < end, "{place:?}: Unpin from Places");
             std::thread::sleep(std::time::Duration::from_millis(10));
         }
         ex.run(Command::NodePin(false), &mut ctx);

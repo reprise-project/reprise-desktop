@@ -38,12 +38,7 @@ const LIST_H: i32 = BTN_Y - 8 - LIST_Y;
 
 /// `client` is at 100%.
 const fn button_rect(client: (i32, i32)) -> Rect {
-    Rect::new(
-        client.0 - (CLIENT.0 - BTN_X),
-        client.1 - (CLIENT.1 - BTN_Y),
-        BTN_W,
-        BUTTON_H,
-    )
+    Rect::new(client.0 - (CLIENT.0 - BTN_X), client.1 - (CLIENT.1 - BTN_Y), BTN_W, BUTTON_H)
 }
 
 const fn body_w(client: (i32, i32)) -> i32 {
@@ -56,12 +51,7 @@ const fn list_rect(client: (i32, i32), intro_rows: i32) -> Rect {
     let y = LIST_Y + (intro_rows - INTRO_ROWS) * LINE_H;
     let h = b.y - (BTN_Y - LIST_H) - (y - LIST_Y);
     let least = ROW_H + 4;
-    Rect::new(
-        BODY_X,
-        y,
-        b.x + BTN_W - BODY_X,
-        if h > least { h } else { least },
-    )
+    Rect::new(BODY_X, y, b.x + BTN_W - BODY_X, if h > least { h } else { least })
 }
 
 const TEXT_X: i32 = 9;
@@ -80,9 +70,8 @@ const PADLOCK: [&str; 9] = [
     "..###..", ".#...#.", ".#...#.", "#######", "#######", "##...##", "##...##", "#######",
     "#######",
 ];
-const STAR: [&str; 7] = [
-    "...#...", "...#...", "#######", ".#####.", "..###..", ".##.##.", "##...##",
-];
+const STAR: [&str; 7] =
+    ["...#...", "...#...", "#######", ".#####.", "..###..", ".##.##.", "##...##"];
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Outcome {
@@ -266,10 +255,7 @@ impl Chooser {
         let mut c = Chooser {
             device_path: d.path.clone(),
             name: d.shell_name.clone(),
-            pane: TaskPane {
-                sections: pane_sections(),
-                ..Default::default()
-            },
+            pane: TaskPane { sections: pane_sections(), ..Default::default() },
             rows: Vec::new(),
             list: TileList::new(ROW_H),
             connecting: None,
@@ -277,11 +263,7 @@ impl Chooser {
             button: Form::new(vec![Item::new(
                 "connect",
                 Rect::new(BTN_X, BTN_Y, BTN_W, BUTTON_H),
-                Control::Button {
-                    label: tr!("chooser-connect"),
-                    enabled: false,
-                    default: true,
-                },
+                Control::Button { label: tr!("chooser-connect"), enabled: false, default: true },
             )]),
             intro: Form::new(vec![Item::lines_at(
                 "intro",
@@ -325,8 +307,7 @@ impl Chooser {
             }
             _ => Vec::new(),
         };
-        self.kept_since
-            .retain(|ssid, _| kept.iter().any(|r| r.ssid == *ssid));
+        self.kept_since.retain(|ssid, _| kept.iter().any(|r| r.ssid == *ssid));
         if !kept.is_empty() {
             rows.extend(kept);
             sort_rows(&mut rows);
@@ -348,21 +329,13 @@ impl Chooser {
         now: Instant,
     ) -> Vec<NetRow> {
         let mut out = Vec::new();
-        for row in self
-            .rows
-            .iter()
-            .filter(|o| !rows.iter().any(|r| r.ssid == o.ssid))
-        {
+        for row in self.rows.iter().filter(|o| !rows.iter().any(|r| r.ssid == o.ssid)) {
             let since = *self.kept_since.entry(row.ssid.clone()).or_insert(now);
             let saved = w.saved.get(&row.ssid);
             if now.duration_since(since) > KEEP_MAX || (row.known && saved.is_none()) {
                 continue;
             }
-            let mut row = NetRow {
-                ap: "/".into(),
-                active: false,
-                ..row.clone()
-            };
+            let mut row = NetRow { ap: "/".into(), active: false, ..row.clone() };
             if let Some(s) = saved {
                 row.known = true;
                 row.keyless = !s.has_key;
@@ -412,14 +385,9 @@ impl Chooser {
     /// width, so Connect stays inside it.
     pub fn fit(&mut self, ctx: &Ctx) {
         let u = self.units;
-        let client = (
-            u.within(ctx.size.0).min(CLIENT.0),
-            u.within(ctx.size.1).min(CLIENT.1),
-        );
+        let client = (u.within(ctx.size.0).min(CLIENT.0), u.within(ctx.size.1).min(CLIENT.1));
         let px = ctx.theme.fonts.size_px;
-        let width = u
-            .rect(Rect::new(BODY_X, INTRO_Y, body_w(client), LINE_H))
-            .width;
+        let width = u.rect(Rect::new(BODY_X, INTRO_Y, body_w(client), LINE_H)).width;
         let rows = (self.intro.note_rows("intro", &ctx.text, width, px))
             .map_or(INTRO_ROWS, |n| n as i32)
             .max(INTRO_ROWS);
@@ -487,11 +455,7 @@ impl Chooser {
         match self.list.press(list_r, at, cm) {
             Press::None => Outcome::None,
             Press::Redraw => Outcome::Redraw,
-            Press::Row {
-                row,
-                changed,
-                activate,
-            } => {
+            Press::Row { row, changed, activate } => {
                 self.sync_button();
                 let on = Some(self.rows.get(row).map(|r| r.ssid.clone()));
                 let same = std::mem::replace(&mut self.pressed, on.clone()) == on;
@@ -531,12 +495,7 @@ impl Chooser {
         }
         let i = self.list.selected_row().filter(|&i| i < self.rows.len())?;
         let lay = tilelist::layout(&self.list, self.list_r(), &ctx.theme.controls());
-        let r = lay
-            .slots
-            .iter()
-            .find(|s| s.entry == i)?
-            .rect
-            .intersect(&lay.inner);
+        let r = lay.slots.iter().find(|s| s.entry == i)?.rect.intersect(&lay.inner);
         let u = self.units;
         let y = (r.y + u.len(CAPTION_Y)).min(r.bottom() - 1);
         self.open_menu(r.x + u.len(TEXT_X), y, ctx, true);
@@ -555,9 +514,7 @@ impl Chooser {
     /// opened. A closed menu holds the rows only while the pointer is over the list.
     fn popup_step(&mut self, step: Step<RowAct>) -> Outcome {
         if matches!(step, Step::Chosen(_) | Step::Closed) {
-            let over = self
-                .pointer
-                .is_some_and(|(x, y)| self.list_r().contains(x, y));
+            let over = self.pointer.is_some_and(|(x, y)| self.list_r().contains(x, y));
             self.hold(over);
         }
         match step {
@@ -620,11 +577,7 @@ impl Chooser {
     pub fn motion(&mut self, x: i32, y: i32, ctx: &Ctx) -> Outcome {
         self.pointer = Some((x, y));
         if let Some(p) = self.popup.as_mut() {
-            return if p.motion(x, y, ctx) {
-                Outcome::Redraw
-            } else {
-                Outcome::None
-            };
+            return if p.motion(x, y, ctx) { Outcome::Redraw } else { Outcome::None };
         }
         let (cm, list_r) = (ctx.theme.controls(), self.list_r());
         let sorted = self.hold(list_r.contains(x, y));
@@ -637,11 +590,7 @@ impl Chooser {
     }
 
     pub fn release(&mut self, ctx: &Ctx) -> Outcome {
-        if self.list.release() && ctx.styled() {
-            Outcome::Redraw
-        } else {
-            Outcome::None
-        }
+        if self.list.release() && ctx.styled() { Outcome::Redraw } else { Outcome::None }
     }
 
     /// True when letting go moved the rows.
@@ -666,11 +615,7 @@ impl Chooser {
     pub fn leave(&mut self, ctx: &Ctx) -> Outcome {
         self.pointer = None;
         let sorted = self.popup.is_none() && self.hold(false);
-        if sorted | (self.list.leave() && ctx.styled()) {
-            Outcome::Redraw
-        } else {
-            Outcome::None
-        }
+        if sorted | (self.list.leave() && ctx.styled()) { Outcome::Redraw } else { Outcome::None }
     }
 
     pub fn scroll(&mut self, rows: i32) -> Outcome {
@@ -733,21 +678,13 @@ impl Chooser {
         let (pane_r, list_r) = self.layout(ctx);
         c.fill_rect(c.bounds(), cs.window);
         let pl = taskpane::layout(&self.pane, &ctx.text, px, pane_r, &ctx.theme.controls());
-        let paint = Paint {
-            s: 1,
-            ..ctx.theme.paint()
-        };
+        let paint = Paint { s: 1, ..ctx.theme.paint() };
         taskpane::draw(c, &ctx.text, &paint, &self.pane, &pl, px);
         taskpane::draw_gap(
             c,
             &paint,
             &pl,
-            Rect::new(
-                pane_r.right(),
-                pane_r.y,
-                list_r.x - pane_r.right(),
-                pane_r.height,
-            ),
+            Rect::new(pane_r.right(), pane_r.y, list_r.x - pane_r.right(), pane_r.height),
         );
         let u = self.units;
         ctx.text.draw(
@@ -761,33 +698,14 @@ impl Chooser {
         );
         form::draw(c, &ctx.text, &paint, &self.intro, false, px);
         let lay = tilelist::layout(&self.list, list_r, &ctx.theme.controls());
-        let paint = Paint {
-            s: 1,
-            ..ctx.theme.paint()
-        };
-        tilelist::draw(
-            c,
-            &ctx.text,
-            &paint,
-            &self.list,
-            &lay,
-            px,
-            |c, r, i, sel| match self.rows.get(i) {
+        let paint = Paint { s: 1, ..ctx.theme.paint() };
+        tilelist::draw(c, &ctx.text, &paint, &self.list, &lay, px, |c, r, i, sel| {
+            match self.rows.get(i) {
                 Some(row) => draw_row(c, ctx, &paint, r, row, sel),
                 None => draw_hidden_row(c, ctx, &paint, r, sel),
-            },
-        );
-        form::draw(
-            c,
-            &ctx.text,
-            &Paint {
-                s: 1,
-                ..ctx.theme.paint()
-            },
-            &self.button,
-            false,
-            px,
-        );
+            }
+        });
+        form::draw(c, &ctx.text, &Paint { s: 1, ..ctx.theme.paint() }, &self.button, false, px);
         if let Some(p) = &self.popup {
             p.draw(c, ctx);
         }
@@ -841,18 +759,11 @@ pub enum RowAct {
 }
 
 fn row_menu(row: &NetRow, live: bool) -> Vec<(MenuItem, Option<RowAct>)> {
-    let word = if row.active {
-        tr!("chooser-disconnect")
-    } else {
-        tr!("chooser-connect")
-    };
+    let word = if row.active { tr!("chooser-disconnect") } else { tr!("chooser-connect") };
     vec![
         (ctxmenu::item(&word, live), live.then_some(RowAct::Button)),
         (MenuItem::Separator, None),
-        (
-            ctxmenu::item(&tr!("chooser-forget"), row.known),
-            row.known.then_some(RowAct::Forget),
-        ),
+        (ctxmenu::item(&tr!("chooser-forget"), row.known), row.known.then_some(RowAct::Forget)),
         (
             ctxmenu::item(&tr!("chooser-properties"), row.known),
             row.known.then_some(RowAct::Properties),
@@ -888,8 +799,7 @@ pub fn draw_row(c: &mut Canvas, ctx: &Ctx, p: &Paint, r: Rect, row: &NetRow, sel
         name_end = tag_x - k * (STAR_W + TAG_GAP);
         ctx.text.draw_tall(
             c,
-            ctx.text
-                .line_box(Rect::new(tag_x, name_y, w, line_h), false, px),
+            ctx.text.line_box(Rect::new(tag_x, name_y, w, line_h), false, px),
             r,
             &row.tag,
             false,
@@ -903,9 +813,7 @@ pub fn draw_row(c: &mut Canvas, ctx: &Ctx, p: &Paint, r: Rect, row: &NetRow, sel
     let name_w = (name_end - name_x).max(0);
     let name = row.ssid.to_string();
     let name = ctx.text.ellipsize(&name, name_w, true, px);
-    let name_r = ctx
-        .text
-        .line_box(Rect::new(name_x, name_y, name_w, line_h), true, px);
+    let name_r = ctx.text.line_box(Rect::new(name_x, name_y, name_w, line_h), true, px);
     (ctx.text).draw_tall(c, name_r, r, &name.text, true, ink, Align::Left, px);
     let lock = row.security != nm::Security::Open;
     if lock {
@@ -916,8 +824,7 @@ pub fn draw_row(c: &mut Canvas, ctx: &Ctx, p: &Paint, r: Rect, row: &NetRow, sel
     let cap = caption(row.security, row.joinable());
     ctx.text.draw_tall(
         c,
-        ctx.text
-            .line_box(Rect::new(cap_x, caption_y, cap_w, line_h), false, px),
+        ctx.text.line_box(Rect::new(cap_x, caption_y, cap_w, line_h), false, px),
         r,
         &ctx.text.ellipsize(&cap, cap_w, false, px).text,
         false,
@@ -964,10 +871,7 @@ fn pane_sections() -> Vec<Section> {
     vec![
         Section::links(
             tr!("chooser-tasks"),
-            vec![
-                link(&tr!("chooser-refresh"), true),
-                link(&tr!("chooser-set-up"), false),
-            ],
+            vec![link(&tr!("chooser-refresh"), true), link(&tr!("chooser-set-up"), false)],
         ),
         Section::links(
             tr!("chooser-related"),
@@ -985,22 +889,12 @@ mod tests {
     use super::*;
 
     fn one(x: i32, y: i32) -> Click {
-        Click {
-            x,
-            y,
-            time: 0,
-            double_ms: 0,
-        }
+        Click { x, y, time: 0, double_ms: 0 }
     }
 
     /// A press that completes a double click after a press on the same row.
     fn two(x: i32, y: i32) -> Click {
-        Click {
-            x,
-            y,
-            time: 1,
-            double_ms: 500,
-        }
+        Click { x, y, time: 1, double_ms: 500 }
     }
 
     fn ctx() -> Ctx {
@@ -1022,10 +916,7 @@ mod tests {
     }
 
     fn profile(key_mgmt: &str) -> nm::SavedProfile {
-        nm::SavedProfile {
-            key_mgmt: key_mgmt.into(),
-            ..Default::default()
-        }
+        nm::SavedProfile { key_mgmt: key_mgmt.into(), ..Default::default() }
     }
 
     fn wep_profile() -> nm::SavedProfile {
@@ -1043,10 +934,7 @@ mod tests {
                     active: true,
                     ..ap("/ap/2", "Home", 40, nm::Security::Psk)
                 },
-                nm::AccessPoint {
-                    known: true,
-                    ..ap("/ap/3", "Home", 70, nm::Security::Psk)
-                },
+                nm::AccessPoint { known: true, ..ap("/ap/3", "Home", 70, nm::Security::Psk) },
                 nm::AccessPoint {
                     known: true,
                     profiles: vec![wep_profile()],
@@ -1057,13 +945,7 @@ mod tests {
             last_scan: 1000,
             saved: [
                 ("Home".into(), nm::Saved::default()),
-                (
-                    "Work".into(),
-                    nm::Saved {
-                        profiles: vec![wep_profile()],
-                        ..Default::default()
-                    },
-                ),
+                ("Work".into(), nm::Saved { profiles: vec![wep_profile()], ..Default::default() }),
             ]
             .into(),
         }
@@ -1099,12 +981,7 @@ mod tests {
     }
 
     fn key(sym: u32) -> KeyInput {
-        KeyInput {
-            sym,
-            utf8: None,
-            mods: repriseapp::Mods::default(),
-            edit: None,
-        }
+        KeyInput { sym, utf8: None, mods: repriseapp::Mods::default(), edit: None }
     }
 
     #[test]
@@ -1151,10 +1028,7 @@ mod tests {
             "the right press picks the row"
         );
         assert!(c.popup.is_some(), "the row's menu is open");
-        assert_eq!(
-            c.menu_key(&key(keysym::ESCAPE), &ctx),
-            Some(Outcome::Redraw)
-        );
+        assert_eq!(c.menu_key(&key(keysym::ESCAPE), &ctx), Some(Outcome::Redraw));
         assert!(c.popup.is_none(), "Escape closes the menu");
         assert_eq!(c.menu_key(&key(keysym::MENU), &ctx), Some(Outcome::Redraw));
         assert!(c.popup.is_some(), "the Menu key opens it");
@@ -1168,10 +1042,7 @@ mod tests {
         assert!(c.popup.is_none(), "choosing closes the menu");
         c.menu_key(&key(keysym::MENU), &ctx);
         c.menu_key(&key(keysym::DOWN), &ctx);
-        assert_eq!(
-            c.menu_key(&key(keysym::RETURN), &ctx),
-            Some(Outcome::Forget("Work".into()))
-        );
+        assert_eq!(c.menu_key(&key(keysym::RETURN), &ctx), Some(Outcome::Forget("Work".into())));
         c.menu_key(&key(keysym::MENU), &ctx);
         c.menu_key(&key(keysym::DOWN), &ctx);
         c.menu_key(&key(keysym::DOWN), &ctx);
@@ -1193,10 +1064,7 @@ mod tests {
             ssid: nm::Ssid(vec![b'C', b'a', b'f', last]),
             ..ap("/ap/x", "", 50, nm::Security::Psk)
         };
-        let w = nm::Wifi {
-            aps: vec![latin1(0xE9), latin1(0xE8)],
-            ..nm::Wifi::default()
-        };
+        let w = nm::Wifi { aps: vec![latin1(0xE9), latin1(0xE8)], ..nm::Wifi::default() };
         let rows = rows_for(&w, nm::State::Disconnected, &None);
         assert_eq!(
             rows.iter().map(|r| r.ssid.0.clone()).collect::<Vec<_>>(),
@@ -1213,18 +1081,11 @@ mod tests {
         assert_eq!(ssids(&c), ["Home", "Work", "Cafe", "Neighbour"]);
         let home = &c.rows[0];
         assert!(!home.active);
-        assert_eq!(
-            home.ap, "/",
-            "a join lets NetworkManager pick the access point"
-        );
+        assert_eq!(home.ap, "/", "a join lets NetworkManager pick the access point");
         assert_eq!(home.tag, "Automatic");
         d.wifi.as_mut().unwrap().last_scan = 2000;
         c.refresh(&d);
-        assert_eq!(
-            ssids(&c),
-            ["Work", "Neighbour"],
-            "a scan ended without them"
-        );
+        assert_eq!(ssids(&c), ["Work", "Neighbour"], "a scan ended without them");
     }
 
     /// The device after Disconnect with Home and Cafe dropped and no scan since.
@@ -1233,8 +1094,7 @@ mod tests {
         d.state = nm::State::Disconnected;
         let w = d.wifi.as_mut().unwrap();
         w.active_ssid = None;
-        w.aps
-            .retain(|a| a.ssid != "Home".into() && a.ssid != "Cafe".into());
+        w.aps.retain(|a| a.ssid != "Home".into() && a.ssid != "Cafe".into());
         d
     }
 
@@ -1286,30 +1146,15 @@ mod tests {
 
     #[test]
     fn caption_per_security() {
-        assert_eq!(
-            caption(nm::Security::Open, false),
-            "Unsecured wireless network"
-        );
-        assert_eq!(
-            caption(nm::Security::Psk, false),
-            "Security-enabled wireless network (WPA2)"
-        );
-        assert_eq!(
-            caption(nm::Security::Sae, false),
-            "Security-enabled wireless network (WPA3)"
-        );
+        assert_eq!(caption(nm::Security::Open, false), "Unsecured wireless network");
+        assert_eq!(caption(nm::Security::Psk, false), "Security-enabled wireless network (WPA2)");
+        assert_eq!(caption(nm::Security::Sae, false), "Security-enabled wireless network (WPA3)");
         assert_eq!(
             caption(nm::Security::Enterprise, false),
             "Security-enabled wireless network (802.1X)"
         );
-        assert_eq!(
-            caption(nm::Security::Wep, false),
-            "This network requires configuration"
-        );
-        assert_eq!(
-            caption(nm::Security::Wep, true),
-            "Security-enabled wireless network (WEP)"
-        );
+        assert_eq!(caption(nm::Security::Wep, false), "This network requires configuration");
+        assert_eq!(caption(nm::Security::Wep, true), "Security-enabled wireless network (WEP)");
     }
 
     #[test]
@@ -1373,10 +1218,7 @@ mod tests {
     #[test]
     fn a_wep_network_joins_only_through_a_saved_wep_profile() {
         let ctx = ctx();
-        let d = nm::Device {
-            wifi: Some(wep_wifi()),
-            ..device()
-        };
+        let d = nm::Device { wifi: Some(wep_wifi()), ..device() };
         let mut c = Chooser::new(&d, TextUnits::ONE);
         assert_eq!(ssids(&c), ["Work", "Lab", "Attic"]);
         let (x, y) = slot_point(&ctx, &c, 0);
@@ -1391,11 +1233,7 @@ mod tests {
         assert_eq!(c.press(two(x, y), BTN_LEFT, &ctx), join(false));
         c.refused.insert("Work".into());
         c.press(one(x, y), BTN_LEFT, &ctx);
-        assert_eq!(
-            c.press(two(x, y), BTN_LEFT, &ctx),
-            join(true),
-            "a refused key is asked again"
-        );
+        assert_eq!(c.press(two(x, y), BTN_LEFT, &ctx), join(true), "a refused key is asked again");
         for (slot, why) in [(1, "with a WPA2 profile"), (2, "with no profile")] {
             let (x, y) = slot_point(&ctx, &c, slot);
             c.press(one(x, y), BTN_LEFT, &ctx);
@@ -1410,10 +1248,7 @@ mod tests {
         let ctx = ctx();
         let mut w = wep_wifi();
         w.aps[0].profiles = vec![profile("ieee8021x")];
-        let d = nm::Device {
-            wifi: Some(w),
-            ..device()
-        };
+        let d = nm::Device { wifi: Some(w), ..device() };
         let mut c = Chooser::new(&d, TextUnits::ONE);
         c.refused.insert("Work".into());
         let (x, y) = slot_point(&ctx, &c, 0);
@@ -1434,20 +1269,14 @@ mod tests {
         let ctx = ctx();
         let mut w = wep_wifi();
         w.aps[1].active = true;
-        let d = nm::Device {
-            wifi: Some(w),
-            ..device()
-        };
+        let d = nm::Device { wifi: Some(w), ..device() };
         let mut c = Chooser::new(&d, TextUnits::ONE);
         let attic = c.rows.iter().position(|r| r.ssid == "Attic".into());
         c.list.select_row(attic);
         c.sync_button();
         assert!(button_live(&c), "Disconnect is live");
         let btn = c.button.item("connect").unwrap().rect;
-        assert_eq!(
-            c.press(one(btn.x + 4, btn.y + 4), BTN_LEFT, &ctx),
-            Outcome::Disconnect
-        );
+        assert_eq!(c.press(one(btn.x + 4, btn.y + 4), BTN_LEFT, &ctx), Outcome::Disconnect);
     }
 
     #[test]
@@ -1462,10 +1291,7 @@ mod tests {
             for d in [1, 2] {
                 let mut canvas = Canvas::with_scale(r.width as u32, r.height as u32, d);
                 ctx.at_scale(d, |ctx| {
-                    let paint = Paint {
-                        s: 1,
-                        ..ctx.theme.paint()
-                    };
+                    let paint = Paint { s: 1, ..ctx.theme.paint() };
                     draw_row(&mut canvas, ctx, &paint, r, row, false);
                 });
                 got.push((format!("{saved} @{d}"), reprisekit::pins::fnv(&canvas)));
@@ -1501,35 +1327,19 @@ mod tests {
         let dialling = Some("Neighbour".into());
         let rows = rows_for(&wifi(), nm::State::Connecting, &dialling);
         let row = |s: &str| {
-            rows.iter()
-                .find(|r| r.ssid == s.into())
-                .unwrap_or_else(|| panic!("no {s}"))
-                .tag
-                .clone()
+            rows.iter().find(|r| r.ssid == s.into()).unwrap_or_else(|| panic!("no {s}")).tag.clone()
         };
         assert_eq!(row("Neighbour"), "Connecting");
         assert_eq!(row("Home"), "Connected");
         let rows = rows_for(&wifi(), nm::State::Connected, &dialling);
-        assert_eq!(
-            rows.iter()
-                .find(|r| r.ssid == "Neighbour".into())
-                .unwrap()
-                .tag,
-            ""
-        );
+        assert_eq!(rows.iter().find(|r| r.ssid == "Neighbour".into()).unwrap().tag, "");
         let mut c = chooser();
         c.connecting = Some("Neighbour".into());
-        c.refresh(&nm::Device {
-            state: nm::State::Connecting,
-            ..device()
-        });
+        c.refresh(&nm::Device { state: nm::State::Connecting, ..device() });
         assert_eq!(c.connecting, Some("Neighbour".into()));
         c.refresh(&device());
         assert_eq!(c.connecting, None);
-        let failed = nm::Device {
-            state: nm::State::Failed,
-            ..device()
-        };
+        let failed = nm::Device { state: nm::State::Failed, ..device() };
         c.connecting = Some("Neighbour".into());
         c.refresh(&failed);
         assert_eq!(c.connecting, None);
@@ -1608,10 +1418,7 @@ mod tests {
         assert_eq!(c.page(), (list_r.height - 4) / (2 * ROW_H));
         let mut canvas = Canvas::new(ctx.size.0 as u32, ctx.size.1 as u32);
         c.draw(&mut canvas, &ctx);
-        let btn = c
-            .button
-            .units()
-            .rect(c.button.item("connect").unwrap().rect);
+        let btn = c.button.units().rect(c.button.item("connect").unwrap().rect);
         assert!(btn.right() <= ctx.size.0 && btn.bottom() <= ctx.size.1);
         assert!(btn.y > list_r.bottom(), "the button clears the grown list");
         let (x, y) = slot_point(&ctx, &c, 2);
@@ -1635,15 +1442,8 @@ mod tests {
         c.draw(&mut canvas, &ctx);
         let (_, list_r) = c.layout(&ctx);
         let btn = c.button.rect("connect").unwrap();
-        assert!(
-            btn.bottom() <= ctx.size.1,
-            "{btn:?} shows in {:?}",
-            ctx.size
-        );
-        assert!(
-            btn.y > list_r.bottom(),
-            "{btn:?} clears the list at {list_r:?}"
-        );
+        assert!(btn.bottom() <= ctx.size.1, "{btn:?} shows in {:?}", ctx.size);
+        assert!(btn.y > list_r.bottom(), "{btn:?} clears the list at {list_r:?}");
         assert_eq!(list_r.right(), btn.right(), "both end on one column");
         assert!(c.page() < tall, "the list gives up rows");
         ctx.size = full;
@@ -1675,10 +1475,7 @@ mod tests {
                     "{at}: the intro {intro:?} ends inside {:?}",
                     ctx.size
                 );
-                let rows = c
-                    .intro
-                    .note_rows("intro", &ctx.text, intro.width, px)
-                    .unwrap();
+                let rows = c.intro.note_rows("intro", &ctx.text, intro.width, px).unwrap();
                 let bottom = intro.y + rows as i32 * ctx.theme.text.len(LINE_H);
                 let (_, list_r) = c.layout(&ctx);
                 assert!(
@@ -1696,19 +1493,12 @@ mod tests {
         reprisekit::pins::fonts();
         let (ctx, _) = themed(reprisekit::interface::Interface::Glass, 200, "Tahoma");
         let base = chooser().rows[0].clone();
-        let row = |security| NetRow {
-            security,
-            tag: String::new(),
-            ..base.clone()
-        };
+        let row = |security| NetRow { security, tag: String::new(), ..base.clone() };
         let u = ctx.theme.text;
         let k = u.small();
         let r = Rect::new(0, 0, u.len(240), u.len(ROW_H));
         let column = r.right() - k * (BARS_RIGHT + signalbars::WIDTH + TAG_GAP);
-        let paint = Paint {
-            s: 1,
-            ..ctx.theme.paint()
-        };
+        let paint = Paint { s: 1, ..ctx.theme.paint() };
         let draw = |row: &NetRow| {
             let mut canvas = Canvas::new(r.width as u32, r.height as u32);
             draw_row(&mut canvas, &ctx, &paint, r, row, false);
@@ -1784,11 +1574,7 @@ mod tests {
                 }
             }
         }
-        assert_eq!(
-            cut,
-            Vec::<String>::new(),
-            "(interface, size, scale: line, ink rows cut)"
-        );
+        assert_eq!(cut, Vec::<String>::new(), "(interface, size, scale: line, ink rows cut)");
     }
 
     #[test]
@@ -1818,10 +1604,7 @@ mod tests {
         use reprisekit::interface::Interface;
         let mut d = device();
         let wifi = d.wifi.as_mut().unwrap();
-        for (a, ssid) in wifi
-            .aps
-            .iter_mut()
-            .zip(["Ünnepi", "Őszi Ária", "Őszi Ária", "Éva"])
+        for (a, ssid) in wifi.aps.iter_mut().zip(["Ünnepi", "Őszi Ária", "Őszi Ária", "Éva"])
         {
             a.ssid = ssid.into();
         }
@@ -1943,10 +1726,7 @@ mod tests {
         assert_eq!(c.list.selected_row(), Some(0));
         assert_eq!(label(&c), ("&Disconnect".into(), true));
         let btn = c.button.item("connect").unwrap().rect;
-        assert_eq!(
-            c.press(one(btn.x + 4, btn.y + 4), BTN_LEFT, &ctx),
-            Outcome::Disconnect
-        );
+        assert_eq!(c.press(one(btn.x + 4, btn.y + 4), BTN_LEFT, &ctx), Outcome::Disconnect);
         let (x, y) = slot_point(&ctx, &c, 3);
         c.press(one(x, y), BTN_LEFT, &ctx);
         assert_eq!(c.press(two(x, y), BTN_LEFT, &ctx), {
@@ -1995,69 +1775,32 @@ mod tests {
             &ctx.theme.controls(),
         );
         let row = lay.rows[0][0];
-        assert_eq!(
-            c.press(one(row.x + 2, row.y + 2), BTN_LEFT, &ctx),
-            Outcome::Rescan
-        );
+        assert_eq!(c.press(one(row.x + 2, row.y + 2), BTN_LEFT, &ctx), Outcome::Rescan);
         let row = lay.rows[0][1];
-        assert_eq!(
-            c.press(one(row.x + 2, row.y + 2), BTN_LEFT, &ctx),
-            Outcome::None
-        );
+        assert_eq!(c.press(one(row.x + 2, row.y + 2), BTN_LEFT, &ctx), Outcome::None);
     }
 
     #[test]
     fn keys_walk_the_list_and_work_the_button() {
         let mut c = chooser();
-        assert_eq!(
-            c.key(&key(keysym::DOWN), &ControlMetrics::CLASSIC),
-            Outcome::Redraw
-        );
-        assert_eq!(
-            c.list.selected_row(),
-            Some(0),
-            "the first key picks the first row"
-        );
-        assert_eq!(
-            c.key(&key(keysym::DOWN), &ControlMetrics::CLASSIC),
-            Outcome::Redraw
-        );
+        assert_eq!(c.key(&key(keysym::DOWN), &ControlMetrics::CLASSIC), Outcome::Redraw);
+        assert_eq!(c.list.selected_row(), Some(0), "the first key picks the first row");
+        assert_eq!(c.key(&key(keysym::DOWN), &ControlMetrics::CLASSIC), Outcome::Redraw);
         assert_eq!(c.list.selected_row(), Some(1));
-        assert_eq!(
-            c.key(&key(keysym::END), &ControlMetrics::CLASSIC),
-            Outcome::Redraw
-        );
+        assert_eq!(c.key(&key(keysym::END), &ControlMetrics::CLASSIC), Outcome::Redraw);
         assert_eq!(c.list.selected_row(), Some(4), "the hidden-network row");
         assert_eq!(
             c.key(&key(keysym::DOWN), &ControlMetrics::CLASSIC),
             Outcome::None,
             "already last"
         );
-        assert_eq!(
-            c.key(&key(keysym::RETURN), &ControlMetrics::CLASSIC),
-            Outcome::Hidden
-        );
-        assert_eq!(
-            c.key(&key(keysym::HOME), &ControlMetrics::CLASSIC),
-            Outcome::Redraw
-        );
+        assert_eq!(c.key(&key(keysym::RETURN), &ControlMetrics::CLASSIC), Outcome::Hidden);
+        assert_eq!(c.key(&key(keysym::HOME), &ControlMetrics::CLASSIC), Outcome::Redraw);
         assert_eq!(c.list.selected_row(), Some(0));
-        assert_eq!(
-            c.key(&key(keysym::RETURN), &ControlMetrics::CLASSIC),
-            Outcome::Disconnect
-        );
-        assert_eq!(
-            c.key(&key(SPACE), &ControlMetrics::CLASSIC),
-            Outcome::Disconnect
-        );
-        assert_eq!(
-            c.key(&key(keysym::ESCAPE), &ControlMetrics::CLASSIC),
-            Outcome::Close
-        );
-        assert_eq!(
-            c.key(&key(keysym::DELETE), &ControlMetrics::CLASSIC),
-            Outcome::None
-        );
+        assert_eq!(c.key(&key(keysym::RETURN), &ControlMetrics::CLASSIC), Outcome::Disconnect);
+        assert_eq!(c.key(&key(SPACE), &ControlMetrics::CLASSIC), Outcome::Disconnect);
+        assert_eq!(c.key(&key(keysym::ESCAPE), &ControlMetrics::CLASSIC), Outcome::Close);
+        assert_eq!(c.key(&key(keysym::DELETE), &ControlMetrics::CLASSIC), Outcome::None);
     }
 
     #[test]
@@ -2076,17 +1819,9 @@ mod tests {
         assert_eq!(c.scroll(1), Outcome::None);
         let mut w = wifi();
         for i in 0..6 {
-            w.aps.push(ap(
-                &format!("/ap/x{i}"),
-                &format!("Net {i}"),
-                30,
-                nm::Security::Open,
-            ));
+            w.aps.push(ap(&format!("/ap/x{i}"), &format!("Net {i}"), 30, nm::Security::Open));
         }
-        c.refresh(&nm::Device {
-            wifi: Some(w),
-            ..device()
-        });
+        c.refresh(&nm::Device { wifi: Some(w), ..device() });
         assert_eq!(c.rows.len(), 10);
         assert_eq!(c.list.entries.len(), 11);
         let sb = tilelist::layout(&c.list, list_r, &ctx.theme.look.controls_at_100())
@@ -2099,15 +1834,9 @@ mod tests {
         assert_eq!(c.scroll(1), Outcome::None);
         assert_eq!(c.scroll(-99), Outcome::Redraw);
         assert_eq!(c.list.top, 0);
-        assert_eq!(
-            c.press(one(sb.x + 2, sb.bottom() - 3), BTN_LEFT, &ctx),
-            Outcome::Redraw
-        );
+        assert_eq!(c.press(one(sb.x + 2, sb.bottom() - 3), BTN_LEFT, &ctx), Outcome::Redraw);
         assert_eq!(c.list.top, 1);
-        assert_eq!(
-            c.press(one(sb.x + 2, sb.y + 2), BTN_LEFT, &ctx),
-            Outcome::Redraw
-        );
+        assert_eq!(c.press(one(sb.x + 2, sb.y + 2), BTN_LEFT, &ctx), Outcome::Redraw);
         assert_eq!(c.list.top, 0);
         let parts = scrollbar_parts(
             sb,
@@ -2119,26 +1848,14 @@ mod tests {
             ctx.theme.look.controls_at_100().thumb_min,
         );
         let thumb = parts.thumb.expect("a thumb");
-        assert_eq!(
-            c.press(one(thumb.x + 2, thumb.y + 3), BTN_LEFT, &ctx),
-            Outcome::None
-        );
+        assert_eq!(c.press(one(thumb.x + 2, thumb.y + 3), BTN_LEFT, &ctx), Outcome::None);
         assert_eq!(c.list.top, 0, "a press on the thumb does not page");
-        assert_eq!(
-            c.motion(thumb.x + 2, parts.track.bottom(), &ctx),
-            Outcome::Redraw
-        );
+        assert_eq!(c.motion(thumb.x + 2, parts.track.bottom(), &ctx), Outcome::Redraw);
         assert_eq!(c.list.top, 5);
-        assert_eq!(
-            c.motion(thumb.x + 2, parts.track.y + 3, &ctx),
-            Outcome::Redraw
-        );
+        assert_eq!(c.motion(thumb.x + 2, parts.track.y + 3, &ctx), Outcome::Redraw);
         assert_eq!(c.list.top, 0);
         c.release(&ctx);
-        assert_eq!(
-            c.motion(thumb.x + 2, parts.track.bottom(), &ctx),
-            Outcome::None
-        );
+        assert_eq!(c.motion(thumb.x + 2, parts.track.bottom(), &ctx), Outcome::None);
         assert_eq!(c.list.top, 0, "released: motion no longer scrolls");
         for _ in 0..7 {
             c.key(&key(keysym::DOWN), &ControlMetrics::CLASSIC);
@@ -2161,24 +1878,14 @@ mod tests {
         assert_eq!(c.press(two(x, y), BTN_LEFT, &ctx), Outcome::Hidden);
         let mut w = wifi();
         w.aps.push(ap("/ap/9", "Annex", 20, nm::Security::Open));
-        c.refresh(&nm::Device {
-            wifi: Some(w),
-            ..device()
-        });
+        c.refresh(&nm::Device { wifi: Some(w), ..device() });
         assert_eq!(
             c.list.selected_row(),
             Some(5),
             "the pick stays on the last row as the list grows"
         );
-        c.refresh(&nm::Device {
-            wifi: None,
-            ..device()
-        });
-        assert_eq!(
-            c.list.entries.len(),
-            1,
-            "a radio with no scan still offers it"
-        );
+        c.refresh(&nm::Device { wifi: None, ..device() });
+        assert_eq!(c.list.entries.len(), 1, "a radio with no scan still offers it");
         assert_eq!(c.list.selected_row(), Some(0));
     }
 
@@ -2209,11 +1916,7 @@ mod tests {
         left.aps[2].strength = 5;
         left.aps[3].security = nm::Security::Psk;
         left.aps[3].strength = 60;
-        let left = nm::Device {
-            state: nm::State::Disconnected,
-            wifi: Some(left),
-            ..device()
-        };
+        let left = nm::Device { state: nm::State::Disconnected, wifi: Some(left), ..device() };
         c.refresh(&left);
         assert_eq!(ssids(&c), ["Home", "Work", "Cafe", "Neighbour"]);
         assert!(
@@ -2237,10 +1940,7 @@ mod tests {
         let mut gone = wifi();
         gone.aps.remove(0);
         gone.last_scan += 1;
-        c.refresh(&nm::Device {
-            wifi: Some(gone),
-            ..device()
-        });
+        c.refresh(&nm::Device { wifi: Some(gone), ..device() });
         assert_eq!(ssids(&c), ["Home", "Work", "Neighbour"]);
         assert!(
             !matches!(c.press(two(x, y), BTN_LEFT, &ctx), Outcome::Connect { .. }),
@@ -2258,11 +1958,7 @@ mod tests {
             }
             w.aps[2].strength = 5;
             w.aps[3].strength = 60;
-            nm::Device {
-                state: nm::State::Disconnected,
-                wifi: Some(w),
-                ..device()
-            }
+            nm::Device { state: nm::State::Disconnected, wifi: Some(w), ..device() }
         };
         let mut c = chooser();
         let (x, y) = slot_point(&ctx, &c, 0);
@@ -2281,11 +1977,7 @@ mod tests {
         let (_, list_r) = c.layout(&ctx);
         c.press(one(list_r.x - 20, list_r.y), BTN_LEFT, &ctx);
         assert!(c.popup.is_none());
-        assert_eq!(
-            ssids(&c)[..2],
-            ["Work", "Home"],
-            "the menu closed off the list"
-        );
+        assert_eq!(ssids(&c)[..2], ["Work", "Home"], "the menu closed off the list");
 
         for keys in [&[keysym::ESCAPE][..], &[keysym::DOWN, keysym::RETURN]] {
             let mut c = chooser();
@@ -2325,28 +2017,19 @@ mod tests {
         let mut w = wifi();
         w.aps[0].strength = 70;
         w.aps[4].strength = 99;
-        c.refresh(&nm::Device {
-            wifi: Some(w),
-            ..device()
-        });
+        c.refresh(&nm::Device { wifi: Some(w), ..device() });
         assert_eq!(ssids(&c), ["Home", "Work", "Neighbour", "Cafe"]);
         assert_eq!(c.list.selected_row(), Some(2));
         let mut w = wifi();
         w.aps.remove(4);
         w.last_scan += 1;
-        c.refresh(&nm::Device {
-            wifi: Some(w),
-            ..device()
-        });
+        c.refresh(&nm::Device { wifi: Some(w), ..device() });
         assert_eq!(c.list.selected_row(), None);
         assert!(matches!(
             c.button.item("connect").unwrap().control,
             Control::Button { enabled: false, .. }
         ));
-        c.refresh(&nm::Device {
-            wifi: None,
-            ..device()
-        });
+        c.refresh(&nm::Device { wifi: None, ..device() });
         assert!(c.rows.is_empty());
         assert_eq!(c.device_path, "/dev/2");
     }

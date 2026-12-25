@@ -31,10 +31,7 @@ pub struct SavedZone {
 
 impl SavedSnap {
     pub fn layout(&self) -> ZoneLayout {
-        ZoneLayout {
-            columns: self.columns,
-            bands: self.bands.clone(),
-        }
+        ZoneLayout { columns: self.columns, bands: self.bands.clone() }
     }
 }
 
@@ -43,10 +40,7 @@ pub fn pick_snaps(groups: &[SavedSnap], saved: &[SavedApp]) -> Vec<SavedSnap> {
     let keep = |a: &str| saved.iter().any(|s| s.app_id == a);
     (groups.iter())
         .map(|g| SavedSnap {
-            members: (g.members.iter())
-                .filter(|m| keep(&m.app))
-                .cloned()
-                .collect(),
+            members: (g.members.iter()).filter(|m| keep(&m.app)).cloned().collect(),
             ..g.clone()
         })
         .filter(|g| !g.members.is_empty())
@@ -101,11 +95,7 @@ pub struct PendingSnaps<T> {
 
 impl<T> Default for PendingSnaps<T> {
     fn default() -> Self {
-        PendingSnaps {
-            groups: Vec::new(),
-            loose: Vec::new(),
-            until: None,
-        }
+        PendingSnaps { groups: Vec::new(), loose: Vec::new(), until: None }
     }
 }
 
@@ -135,11 +125,7 @@ impl<T: Copy + Eq> PendingSnaps<T> {
             .flat_map(|a| a.loose().map(|m| (a.app_id.clone(), m)))
             .filter(|(a, m)| !m.is_empty() && !snapped(a, *m))
             .collect();
-        PendingSnaps {
-            groups,
-            loose,
-            until: Some(now + crate::session::DESKTOP_WINDOW),
-        }
+        PendingSnaps { groups, loose, until: Some(now + crate::session::DESKTOP_WINDOW) }
     }
 
     fn open(&self, now: Instant) -> bool {
@@ -203,9 +189,7 @@ impl<T: Copy + Eq> PendingSnaps<T> {
     pub fn placing(&self, w: T) -> Option<Resnap<T>> {
         let (g, i) = self.holding(w)?;
         let group = &self.groups[g];
-        let with = (group.slots.iter())
-            .enumerate()
-            .find_map(|(j, s)| s.window.filter(|_| j != i));
+        let with = (group.slots.iter()).enumerate().find_map(|(j, s)| s.window.filter(|_| j != i));
         let slot = &group.slots[i];
         Some(Resnap {
             monitor: group.monitor.clone(),
@@ -299,11 +283,7 @@ impl<T: Copy + Eq> PendingSnaps<T> {
                     columns: g.layout.columns,
                     bands: g.layout.bands.clone(),
                     members: (slots())
-                        .map(|s| SavedZone {
-                            zone: s.zone,
-                            app: s.app.clone(),
-                            mark: s.mark,
-                        })
+                        .map(|s| SavedZone { zone: s.zone, app: s.app.clone(), mark: s.mark })
                         .collect(),
                 };
                 (saved, slots().map(|s| s.window).collect())
@@ -331,11 +311,7 @@ mod tests {
     }
 
     fn zone(zone: usize, app: &str, title: &str) -> SavedZone {
-        SavedZone {
-            zone,
-            app: app.into(),
-            mark: mark(title),
-        }
+        SavedZone { zone, app: app.into(), mark: mark(title) }
     }
 
     fn pair(members: Vec<SavedZone>) -> SavedSnap {
@@ -354,10 +330,7 @@ mod tests {
             entry: format!("{id}.desktop"),
             desktop: 0,
             windows: (loose.iter())
-                .map(|t| crate::session::SavedWindow {
-                    mark: mark(t),
-                    ..Default::default()
-                })
+                .map(|t| crate::session::SavedWindow { mark: mark(t), ..Default::default() })
                 .collect(),
         }
     }
@@ -369,28 +342,18 @@ mod tests {
             pair(vec![zone(0, "foot", "a"), zone(1, "gimp", "b")]),
             pair(vec![zone(0, "gimp", "c")]),
         ];
-        assert_eq!(
-            pick_snaps(&groups, &saved),
-            [pair(vec![zone(0, "foot", "a")])]
-        );
+        assert_eq!(pick_snaps(&groups, &saved), [pair(vec![zone(0, "foot", "a")])]);
     }
 
     #[test]
     fn a_window_takes_the_slot_saved_with_its_title_first() {
         let t = Instant::now();
-        let saved = [pair(vec![
-            zone(0, "foot", "left"),
-            zone(1, "foot", "right"),
-        ])];
+        let saved = [pair(vec![zone(0, "foot", "left"), zone(1, "foot", "right")])];
         let mut p = PendingSnaps::new(&saved, &[app("foot", &["left", "right"])], t);
-        let r = p
-            .claim("foot", mark("right"), 1, t)
-            .expect("the right slot");
+        let r = p.claim("foot", mark("right"), 1, t).expect("the right slot");
         assert_eq!((r.zone, r.with, r.matched), (1, None, Matched::Title));
         assert_eq!((r.desktop, r.monitor.0.as_str()), (1, "Dell|U2720Q|1"));
-        let l = p
-            .claim("foot", mark(""), 2, t)
-            .expect("the left slot by order");
+        let l = p.claim("foot", mark(""), 2, t).expect("the left slot by order");
         assert_eq!((l.zone, l.with, l.matched), (0, Some(1), Matched::Order));
         assert_eq!(p.claim("foot", mark(""), 3, t), None, "both slots are full");
     }
@@ -398,10 +361,7 @@ mod tests {
     #[test]
     fn a_window_guessed_into_a_slot_moves_to_the_one_its_title_names() {
         let t = Instant::now();
-        let saved = [pair(vec![
-            zone(0, "foot", "left"),
-            zone(1, "foot", "right"),
-        ])];
+        let saved = [pair(vec![zone(0, "foot", "left"), zone(1, "foot", "right")])];
         let apps = [app("foot", &["left", "right", "notes"])];
         let zone_of = |p: &PendingSnaps<u32>, w| p.placing(w).map(|r| r.zone);
         let guess = || {
@@ -436,10 +396,7 @@ mod tests {
         p.stays(2);
         assert_eq!(p.retitle("foot", mark("right"), 1, false, t), [0; 0]);
         let late = t + std::time::Duration::from_secs(11);
-        assert_eq!(
-            guess().retitle("foot", mark("right"), 1, false, late),
-            [0; 0]
-        );
+        assert_eq!(guess().retitle("foot", mark("right"), 1, false, late), [0; 0]);
     }
 
     #[test]
@@ -449,11 +406,7 @@ mod tests {
         let mut p = PendingSnaps::new(&saved, &[app("ed", &["a.txt", "notes.txt"])], t);
         assert_eq!(p.place("ed", mark("notes.txt"), t), None);
         assert_eq!(p.claim("ed", mark("notes.txt"), 1, t), None);
-        assert_eq!(
-            p.claim("other", mark(""), 2, t),
-            None,
-            "an app with no slot"
-        );
+        assert_eq!(p.claim("other", mark(""), 2, t), None, "an app with no slot");
         assert!(p.claim("ed", mark("untitled"), 3, t).is_some());
     }
 

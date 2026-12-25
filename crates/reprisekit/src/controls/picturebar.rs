@@ -120,10 +120,7 @@ impl PictureBar {
 
     /// The shown live buttons, left to right.
     pub fn stops(&self, l: &Layout) -> Vec<Button> {
-        (l.buttons.iter())
-            .map(|&(b, _)| b)
-            .filter(|&b| self.is_live(b))
-            .collect()
+        (l.buttons.iter()).map(|&(b, _)| b).filter(|&b| self.is_live(b)).collect()
     }
 
     /// Moves the keyboard by `k`, or answers Enter and Space with the button to run. `None` when
@@ -169,15 +166,10 @@ pub fn layout(r: Rect) -> Layout {
     let step = Rect::new(x, strip.y + (HEIGHT - STEP_H) / 2, STEP_W, STEP_H);
     let mid = step.x + STEP_W / 2;
     let orb = Rect::new(mid - ORB / 2, strip.y + ORB_TOP, ORB, ORB);
-    buttons.push((
-        Button::Previous,
-        Rect::new(step.x, step.y, orb.x - step.x, STEP_H),
-    ));
+    buttons.push((Button::Previous, Rect::new(step.x, step.y, orb.x - step.x, STEP_H)));
     buttons.push((Button::SlideShow, orb));
-    buttons.push((
-        Button::Next,
-        Rect::new(orb.right(), step.y, step.right() - orb.right(), STEP_H),
-    ));
+    buttons
+        .push((Button::Next, Rect::new(orb.right(), step.y, step.right() - orb.right(), STEP_H)));
     if wide {
         x = step.right() + GROUP_GAP;
         for b in [Button::RotateLeft, Button::RotateRight] {
@@ -186,22 +178,15 @@ pub fn layout(r: Rect) -> Layout {
         }
         buttons.push((Button::Delete, slot(x - SLOT_GAP + DELETE_GAP)));
     }
-    Layout {
-        strip,
-        pill,
-        step,
-        buttons,
-    }
+    Layout { strip, pill, step, buttons }
 }
 
 /// The button at (`x`, `y`): the round one by its disc, which wins over the halves it overlaps.
 pub fn hit(l: &Layout, x: i32, y: i32) -> Option<Button> {
     let orb = l.rect(Button::SlideShow)?;
     let r = f64::from(orb.width) / 2.0;
-    let (dx, dy) = (
-        f64::from(x) + 0.5 - (f64::from(orb.x) + r),
-        f64::from(y) + 0.5 - (f64::from(orb.y) + r),
-    );
+    let (dx, dy) =
+        (f64::from(x) + 0.5 - (f64::from(orb.x) + r), f64::from(y) + 0.5 - (f64::from(orb.y) + r));
     if dx.hypot(dy) <= r {
         return Some(Button::SlideShow);
     }
@@ -274,12 +259,7 @@ pub fn draw(c: &mut Canvas, p: &Paint, bar: &PictureBar, l: &Layout) {
             true => State::Normal,
             false => State::Disabled,
         };
-        let at = Rect::new(
-            r.x + (r.width - GLYPH) / 2,
-            r.y + (r.height - GLYPH) / 2,
-            GLYPH,
-            GLYPH,
-        );
+        let at = Rect::new(r.x + (r.width - GLYPH) / 2, r.y + (r.height - GLYPH) / 2, GLYPH, GLYPH);
         st.draw_nth(c, at.scaled(s), Part::PictureGlyph, state, g, s);
     };
     for &(b, r) in &l.buttons {
@@ -336,18 +316,11 @@ mod tests {
     use crate::interfaces::{theme_for, theme_with};
 
     fn all_live() -> PictureBar {
-        PictureBar {
-            live: [true; 9],
-            fitted: true,
-            ..PictureBar::default()
-        }
+        PictureBar { live: [true; 9], fitted: true, ..PictureBar::default() }
     }
 
     fn glass(mode: Mode) -> crate::theme::Theme {
-        let g = crate::glass::Settings {
-            mode,
-            ..Default::default()
-        };
+        let g = crate::glass::Settings { mode, ..Default::default() };
         theme_with(Interface::Glass, crate::blue::Variant::Blue, false, &g)
     }
 
@@ -383,23 +356,12 @@ mod tests {
         assert_eq!(l.strip, Rect::new(0, 400 - HEIGHT, W, HEIGHT));
         let order: Vec<Button> = l.buttons.iter().map(|&(b, _)| b).collect();
         assert_eq!(order, Button::ALL, "every button, left to right");
-        assert_eq!(
-            l.pill.x - l.strip.x,
-            l.strip.right() - l.pill.right(),
-            "the pill is centred"
-        );
+        assert_eq!(l.pill.x - l.strip.x, l.strip.right() - l.pill.right(), "the pill is centred");
         assert_eq!(l.pill.height, PILL_H);
         let orb = l.rect(Button::SlideShow).unwrap();
         assert_eq!(orb.width, ORB);
-        assert_eq!(
-            orb.x + ORB / 2,
-            l.step.x + STEP_W / 2,
-            "centred on the halves"
-        );
-        let (prev, next) = (
-            l.rect(Button::Previous).unwrap(),
-            l.rect(Button::Next).unwrap(),
-        );
+        assert_eq!(orb.x + ORB / 2, l.step.x + STEP_W / 2, "centred on the halves");
+        let (prev, next) = (l.rect(Button::Previous).unwrap(), l.rect(Button::Next).unwrap());
         assert_eq!((prev.x, prev.right()), (l.step.x, orb.x));
         assert_eq!((next.x, next.right()), (orb.right(), l.step.right()));
         for (b, r) in &l.buttons {
@@ -427,11 +389,7 @@ mod tests {
         let (cx, cy) = (orb.x + ORB / 2, orb.y + ORB / 2);
         assert_eq!(hit(&l, cx, cy), Some(Button::SlideShow));
         assert_eq!(hit(&l, cx, orb.y), Some(Button::SlideShow), "its top");
-        assert_eq!(
-            hit(&l, orb.x, orb.y),
-            None,
-            "its box's corner is not the disc"
-        );
+        assert_eq!(hit(&l, orb.x, orb.y), None, "its box's corner is not the disc");
         assert_eq!(hit(&l, l.step.x + 4, cy), Some(Button::Previous));
         assert_eq!(hit(&l, l.step.right() - 4, cy), Some(Button::Next));
         let zoom = l.rect(Button::ZoomIn).unwrap();
@@ -445,11 +403,7 @@ mod tests {
         let mut bar = all_live();
         bar.set_live(Button::ZoomOut, false);
         assert_eq!(bar.key(Key::Next, &l), None);
-        assert_eq!(
-            bar.focus,
-            Some(Button::ZoomIn),
-            "Next from nowhere starts left"
-        );
+        assert_eq!(bar.focus, Some(Button::ZoomIn), "Next from nowhere starts left");
         bar.key(Key::Next, &l);
         assert_eq!(bar.focus, Some(Button::Size), "a greyed button is passed");
         bar.key(Key::Last, &l);
@@ -469,14 +423,7 @@ mod tests {
         let mut bar = all_live();
         bar.set_live(Button::Delete, false);
         let mut tree = Tree::new(access::node(Role::Window, Rect::new(0, 0, W, 200)));
-        let bar_id = access(
-            &bar,
-            &l,
-            |b| format!("{b:?}"),
-            &mut tree,
-            access::ROOT,
-            "strip",
-        );
+        let bar_id = access(&bar, &l, |b| format!("{b:?}"), &mut tree, access::ROOT, "strip");
         assert_eq!(tree.get(bar_id).map(|n| n.role()), Some(Role::Toolbar));
         for b in Button::ALL {
             let n = tree.find(Role::Button, &format!("{b:?}")).expect("named");
@@ -507,14 +454,8 @@ mod tests {
             ("previous hot", with(&|b| b.hot = Some(Button::Previous))),
             ("next held", with(&|b| b.pressed = Some(Button::Next))),
             ("slide show hot", with(&|b| b.hot = Some(Button::SlideShow))),
-            (
-                "slide show held",
-                with(&|b| b.pressed = Some(Button::SlideShow)),
-            ),
-            (
-                "keyboard on delete",
-                with(&|b| b.focus = Some(Button::Delete)),
-            ),
+            ("slide show held", with(&|b| b.pressed = Some(Button::SlideShow))),
+            ("keyboard on delete", with(&|b| b.focus = Some(Button::Delete))),
             ("zoomed", with(&|b| b.fitted = false)),
             (
                 "one picture",
@@ -551,11 +492,9 @@ mod tests {
 
     #[test]
     fn only_glass_draws_the_strip() {
-        for (i, want) in [
-            (Interface::Classic, false),
-            (Interface::Blue, false),
-            (Interface::Glass, true),
-        ] {
+        for (i, want) in
+            [(Interface::Classic, false), (Interface::Blue, false), (Interface::Glass, true)]
+        {
             let t = theme_for(i);
             assert_eq!(shown(&t.paint()), want, "{i:?}");
             assert_eq!(ground(&t.paint()).is_some(), want, "{i:?}");

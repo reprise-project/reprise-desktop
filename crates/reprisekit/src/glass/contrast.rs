@@ -29,12 +29,7 @@ pub enum Contrast {
 }
 
 impl Contrast {
-    pub const ALL: [Contrast; 4] = [
-        Contrast::One,
-        Contrast::Two,
-        Contrast::Black,
-        Contrast::White,
-    ];
+    pub const ALL: [Contrast; 4] = [Contrast::One, Contrast::Two, Contrast::Black, Contrast::White];
 
     /// As `[appearance] color_scheme` holds it.
     pub fn name(self) -> &'static str {
@@ -145,43 +140,25 @@ pub(super) fn inks(cs: &ColorScheme, part: Part, state: State) -> Inks {
         Role::Face | Role::Task | Role::Bar | Role::Glow => (cs.button_face, cs.button_text),
     };
     match state {
-        Disabled => Inks {
-            ground,
-            ink: cs.gray_text,
-            fill: Fill::Art,
-        },
-        Pressed | Checked | CheckedHot | Attention if role(part) == Role::Task => Inks {
-            ground: cs.hilight,
-            ink: cs.hilight_text,
-            fill: Fill::Ground,
-        },
-        Pressed if held_fills(part) => Inks {
-            ground: cs.hilight,
-            ink: cs.hilight_text,
-            fill: Fill::Art,
-        },
+        Disabled => Inks { ground, ink: cs.gray_text, fill: Fill::Art },
+        Pressed | Checked | CheckedHot | Attention if role(part) == Role::Task => {
+            Inks { ground: cs.hilight, ink: cs.hilight_text, fill: Fill::Ground }
+        }
+        Pressed if held_fills(part) => {
+            Inks { ground: cs.hilight, ink: cs.hilight_text, fill: Fill::Art }
+        }
         // The open tab joins its page, so it keeps the rest inks and a hovered tab stands apart.
         // A falling sort arrow's Checked is its direction.
-        Checked if matches!(part, Part::TabItem | Part::HeaderSortArrow) => Inks {
-            ground,
-            ink,
-            fill: Fill::Art,
-        },
+        Checked if matches!(part, Part::TabItem | Part::HeaderSortArrow) => {
+            Inks { ground, ink, fill: Fill::Art }
+        }
         Hot | BarHot | Focused | Default | Pulse | InactiveHot | Pressed | Checked | CheckedHot
         | Attention
             if role(part) != Role::Caption =>
         {
-            Inks {
-                ground,
-                ink: cs.hilight,
-                fill: Fill::Art,
-            }
+            Inks { ground, ink: cs.hilight, fill: Fill::Art }
         }
-        _ => Inks {
-            ground,
-            ink,
-            fill: Fill::Art,
-        },
+        _ => Inks { ground, ink, fill: Fill::Art },
     }
 }
 
@@ -353,9 +330,7 @@ fn copy_frame(mut img: PartImage, from: usize, to: usize) -> PartImage {
     let ((fx, fy, w, h), (tx, ty, ..)) = (frame_px(&img, from), frame_px(&img, to));
     for y in 0..h {
         let at = (fy + y) * stride + fx;
-        img.atlas
-            .pixels
-            .copy_within(at..at + w, (ty + y) * stride + tx);
+        img.atlas.pixels.copy_within(at..at + w, (ty + y) * stride + tx);
     }
     img
 }
@@ -448,31 +423,13 @@ struct Outline {
     radius: f64,
 }
 
-const BUTTON_OUTLINE: Outline = Outline {
-    inset: [1.0; 4],
-    radius: super::sheet::BUTTON_RADIUS,
-};
-const SPIN_OUTLINE: Outline = Outline {
-    inset: [0.0; 4],
-    radius: 0.0,
-};
-const KEY_OUTLINE: Outline = Outline {
-    inset: [0.0; 4],
-    radius: super::calc::KEY_RADIUS,
-};
+const BUTTON_OUTLINE: Outline = Outline { inset: [1.0; 4], radius: super::sheet::BUTTON_RADIUS };
+const SPIN_OUTLINE: Outline = Outline { inset: [0.0; 4], radius: 0.0 };
+const KEY_OUTLINE: Outline = Outline { inset: [0.0; 4], radius: super::calc::KEY_RADIUS };
 /// A tab is open at its foot, so its outline runs on past the frame's bottom.
-const TAB_OUTLINE: Outline = Outline {
-    inset: [0.0, 0.0, 0.0, -FLAT_HOT_RING],
-    radius: 0.0,
-};
-const COMMAND_OUTLINE: Outline = Outline {
-    inset: [0.0; 4],
-    radius: super::commandbar::BOX_RADIUS,
-};
-const HEADER_OUTLINE: Outline = Outline {
-    inset: [0.0; 4],
-    radius: 0.0,
-};
+const TAB_OUTLINE: Outline = Outline { inset: [0.0, 0.0, 0.0, -FLAT_HOT_RING], radius: 0.0 };
+const COMMAND_OUTLINE: Outline = Outline { inset: [0.0; 4], radius: super::commandbar::BOX_RADIUS };
+const HEADER_OUTLINE: Outline = Outline { inset: [0.0; 4], radius: 0.0 };
 
 /// The outline of a part whose lit art, flattened, keeps its rest shape.
 fn outline(part: Part) -> Option<Outline> {
@@ -501,11 +458,9 @@ fn cue_bands(state: State, Inks { ground, ink, .. }: Inks, plain: bool) -> Vec<B
         State::Hot | State::BarHot | State::InactiveHot if plain => {
             vec![(0.0, FLAT_HOT_RING, ink)]
         }
-        State::Default | State::Pulse => vec![
-            (0.0, 1.0, ink),
-            (1.0, ring, ground),
-            (ring, ring + DEFAULT_RING, ink),
-        ],
+        State::Default | State::Pulse => {
+            vec![(0.0, 1.0, ink), (1.0, ring, ground), (ring, ring + DEFAULT_RING, ink)]
+        }
         _ => Vec::new(),
     }
 }
@@ -533,22 +488,12 @@ fn cued(mut img: PartImage, o: Outline, inks: impl Fn(State) -> Inks) -> PartIma
 }
 
 /// 1 px inside its frame, rounded as a lit left-column row is.
-const RIGHT_ROW_OUTLINE: Outline = Outline {
-    inset: [1.0; 4],
-    radius: 3.0,
-};
+const RIGHT_ROW_OUTLINE: Outline = Outline { inset: [1.0; 4], radius: 3.0 };
 
 /// The Start panel's lit left-column rows, whose boxes fill their frames.
-const LEFT_ROWS: [Part; 4] = [
-    Part::StartHotLeft,
-    Part::StartHotAll,
-    Part::StartHotJump,
-    Part::StartLitResult,
-];
-const LEFT_ROW_OUTLINE: Outline = Outline {
-    inset: [0.0; 4],
-    radius: 3.0,
-};
+const LEFT_ROWS: [Part; 4] =
+    [Part::StartHotLeft, Part::StartHotAll, Part::StartHotJump, Part::StartLitResult];
+const LEFT_ROW_OUTLINE: Outline = Outline { inset: [0.0; 4], radius: 3.0 };
 
 /// From geometry: the ground in a 1 px ring of the ink along `o`.
 fn ringed_row(mut img: PartImage, inks: Inks, o: Outline) -> PartImage {
@@ -638,10 +583,7 @@ fn flat_choice(mut img: PartImage, part: Part, inks: impl Fn(State) -> Inks) -> 
 /// From geometry: the face in a line of its text colour, the `chosen` one with a wide band of the
 /// highlight inside it, as the highlight alone is too dark on some schemes' face.
 fn choice_box(mut img: PartImage, chosen: bool, cs: &ColorScheme) -> PartImage {
-    let o = Outline {
-        inset: [0.0; 4],
-        radius: super::switcher::SELECT.radius,
-    };
+    let o = Outline { inset: [0.0; 4], radius: super::switcher::SELECT.radius };
     let band = 1.0 + if chosen { CHOICE_BAND } else { 0.0 };
     let bands = [
         (0.0, 1.0, cs.button_text),
@@ -689,10 +631,7 @@ fn flat_box(mut img: PartImage, part: Part, cs: &ColorScheme) -> PartImage {
         let frame = frame_px(&img, i);
         clear_frame(&mut img, frame);
         let face = cs.button_face;
-        let divider = Outline {
-            inset: [frame.2 as f64 / k - 1.0, 0.0, 0.0, 0.0],
-            radius: 0.0,
-        };
+        let divider = Outline { inset: [frame.2 as f64 / k - 1.0, 0.0, 0.0, 0.0], radius: 0.0 };
         let layers = match (part, img.states[i]) {
             (_, State::Pressed) => vec![(o, vec![fill(cs.hilight)])],
             (_, State::Hot) => vec![(o, vec![(0.0, hot, lit.ink), (hot, f64::INFINITY, face)])],
@@ -815,12 +754,7 @@ pub(super) fn restyle(st: crate::style::Style, c: Contrast) -> crate::style::Sty
     for (part, state) in st.text_color_keys() {
         st = st.with_text_color(part, state, inks(&cs, part, state).ink);
     }
-    for state in [
-        State::Pressed,
-        State::Checked,
-        State::CheckedHot,
-        State::Attention,
-    ] {
+    for state in [State::Pressed, State::Checked, State::CheckedHot, State::Attention] {
         st = st.with_text_color(Part::TaskButton, state, cs.hilight_text);
     }
     for (part, state) in [
@@ -899,10 +833,7 @@ pub(super) fn restyle(st: crate::style::Style, c: Contrast) -> crate::style::Sty
         bottom_corners: text,
         shadow: None,
     });
-    st.flyout = st.flyout.map(|f| crate::style::FlyoutLook {
-        opaque_under: cs.button_face,
-        ..f
-    });
+    st.flyout = st.flyout.map(|f| crate::style::FlyoutLook { opaque_under: cs.button_face, ..f });
     st.dialog_band = st.dialog_band.map(|_| cs.button_text);
     st.notify = None;
     st.balloon = st.balloon.map(|b| crate::style::BalloonLook {
@@ -1005,10 +936,7 @@ mod tests {
             );
             assert!(st.caption_title.glow.is_none() && st.label_glow.is_none());
             assert!(st.task_spot().is_none() && st.task_glow.is_none());
-            assert_eq!(
-                st.text_color(Part::TaskButton, State::Checked),
-                Some(cs.hilight_text)
-            );
+            assert_eq!(st.text_color(Part::TaskButton, State::Checked), Some(cs.hilight_text));
         }
     }
 
@@ -1019,10 +947,9 @@ mod tests {
                 let cs = c.colors();
                 let st = style(look, c, 1);
                 let what = format!("{look:?} {}", c.name());
-                for (state, want) in [
-                    (State::Normal, cs.active_title),
-                    (State::Inactive, cs.inactive_title),
-                ] {
+                for (state, want) in
+                    [(State::Normal, cs.active_title), (State::Inactive, cs.inactive_title)]
+                {
                     let px = at(&st, Part::Caption, state, (0.5, 0.5));
                     assert_eq!(px, want.argb(), "{what} {state:?}");
                 }
@@ -1113,16 +1040,10 @@ mod tests {
                         let what = format!("{look:?} {} {part:?} @{d}", c.name());
                         let lit = (cs.hilight, cs.button_text, cs.hilight_text);
                         for (state, (ground, ring, arrow)) in [
-                            (
-                                State::Normal,
-                                (cs.button_face, cs.button_text, cs.button_text),
-                            ),
+                            (State::Normal, (cs.button_face, cs.button_text, cs.button_text)),
                             (State::Hot, lit),
                             (State::Pressed, lit),
-                            (
-                                State::Disabled,
-                                (cs.button_face, cs.gray_text, cs.gray_text),
-                            ),
+                            (State::Disabled, (cs.button_face, cs.gray_text, cs.gray_text)),
                         ] {
                             let px = |f| at(&st, part, state, f);
                             assert_eq!(px((0.5, 0.5)), arrow.argb(), "{what} {state:?}: arrow");
@@ -1223,11 +1144,8 @@ mod tests {
     /// (design px), between the top and bottom outlines.
     fn ink_box(rows: &[Vec<u32>], k: i32, (x0, x1): (i32, i32), ink: u32) -> (i32, i32, i32, i32) {
         let mut b = (i32::MAX, i32::MAX, -1, -1);
-        for (y, row) in rows
-            .iter()
-            .enumerate()
-            .skip(2 * k as usize)
-            .take(rows.len() - 5 * k as usize)
+        for (y, row) in
+            rows.iter().enumerate().skip(2 * k as usize).take(rows.len() - 5 * k as usize)
         {
             for x in x0 * k..x1 * k {
                 if row[x as usize] == ink {
@@ -1270,10 +1188,7 @@ mod tests {
                             "{what} {state:?}: the close cell's ink is the X alone, {close:?}"
                         );
                         let (cx, cy) = ((close.0 + close.2) / 2, (close.1 + close.3) / 2);
-                        assert_eq!(
-                            rows[cy as usize][cx as usize], text,
-                            "{what}: the X crosses"
-                        );
+                        assert_eq!(rows[cy as usize][cx as usize], text, "{what}: the X crosses");
                         glyphs.push(
                             [(2, MIN_W - 2), (MIN_W + 2, 2 * MIN_W - 2), close_cells]
                                 .map(|cells| ink_box(&rows, k, cells, text)),
@@ -1288,11 +1203,7 @@ mod tests {
                         glyphs[0], glyphs[1],
                         "{what}: an inactive frame's glyphs are whole"
                     );
-                    for part in [
-                        Part::CaptionGroup,
-                        Part::MaxCaptionGroup,
-                        Part::MinCloseGroup,
-                    ] {
+                    for part in [Part::CaptionGroup, Part::MaxCaptionGroup, Part::MinCloseGroup] {
                         assert_eq!(
                             rows(&st, part, State::Normal, 0),
                             rows(&st, part, State::Inactive, 0),
@@ -1309,11 +1220,7 @@ mod tests {
                     let (hot, k) = rows(&st, Part::CaptionGroup, State::Hot, 2);
                     let (held, _) = rows(&st, Part::CaptionGroup, State::Pressed, 2);
                     let at = |x: i32, y: i32| hot[(y * k) as usize][(x * k) as usize];
-                    assert_eq!(
-                        at(2 * MIN_W + 4, FILL_H - 3),
-                        cs.hilight.argb(),
-                        "{what}: lit"
-                    );
+                    assert_eq!(at(2 * MIN_W + 4, FILL_H - 3), cs.hilight.argb(), "{what}: lit");
                     let x = ink_box(&hot, k, close_cells, cs.hilight_text.argb());
                     assert!(
                         x.2 > x.0 && x.2 - x.0 < 12 * k,
@@ -1350,11 +1257,7 @@ mod tests {
                             Part::HelpButton,
                         ] {
                             let img = st.part(part).expect("the part is drawn");
-                            let square = if frame == Frame::Square {
-                                " Square"
-                            } else {
-                                ""
-                            };
+                            let square = if frame == Frame::Square { " Square" } else { "" };
                             let key = format!("{look:?}{square} {}{at} {part:?} @{d}", c.name());
                             got.push((key, crate::pins::fnv(&img.atlas)));
                         }
@@ -1382,10 +1285,7 @@ mod tests {
                             "{what} {state:?}: the close cell's ink is the X alone, {close:?}"
                         );
                         let (cx, cy) = ((close.0 + close.2) / 2, (close.1 + close.3) / 2);
-                        assert_eq!(
-                            rows[cy as usize][cx as usize], text,
-                            "{what}: the X crosses"
-                        );
+                        assert_eq!(rows[cy as usize][cx as usize], text, "{what}: the X crosses");
                         let low = rows[(14 * k) as usize][(62 * k) as usize];
                         assert_eq!(low, face, "{what} {state:?}: the close cell's lower half");
                         let max = ink_box(&rows, k, (32, 54), text);
@@ -1452,16 +1352,8 @@ mod tests {
     #[test]
     fn the_orb_is_the_face_in_an_outline_lit_with_a_ring_and_held_in_the_highlight() {
         for (look, width, diameter) in [
-            (
-                Style::Glass,
-                super::super::orb::WIDTH,
-                2 * super::super::orb::RADIUS as i32,
-            ),
-            (
-                Style::Onyx,
-                super::super::onyxorb::WIDTH,
-                super::super::onyxorb::DIAMETER,
-            ),
+            (Style::Glass, super::super::orb::WIDTH, 2 * super::super::orb::RADIUS as i32),
+            (Style::Onyx, super::super::onyxorb::WIDTH, super::super::onyxorb::DIAMETER),
         ] {
             for c in Contrast::ALL {
                 the_orb_is_flat(look, c, (width, diameter));
@@ -1479,26 +1371,10 @@ mod tests {
             };
             let (cx, cy) = (width / 2 * k, diameter / 2 * k);
             let what = format!("{look:?} {} @{d}", c.name());
-            assert_eq!(
-                px(State::Normal, cx, cy),
-                cs.button_face.argb(),
-                "{what}: the face"
-            );
-            assert_eq!(
-                px(State::Normal, cx, k - 1),
-                cs.button_text.argb(),
-                "{what}: the outline"
-            );
-            assert_eq!(
-                px(State::Hot, cx, k),
-                cs.hilight.argb(),
-                "{what}: lit, the ring"
-            );
-            assert_eq!(
-                px(State::Pressed, cx, cy),
-                cs.hilight.argb(),
-                "{what}: held"
-            );
+            assert_eq!(px(State::Normal, cx, cy), cs.button_face.argb(), "{what}: the face");
+            assert_eq!(px(State::Normal, cx, k - 1), cs.button_text.argb(), "{what}: the outline");
+            assert_eq!(px(State::Hot, cx, k), cs.hilight.argb(), "{what}: lit, the ring");
+            assert_eq!(px(State::Pressed, cx, cy), cs.hilight.argb(), "{what}: held");
             assert_eq!(
                 st.text_color(Part::StartButton, State::Pressed),
                 Some(cs.hilight_text),
@@ -1507,10 +1383,7 @@ mod tests {
             if d == 2 {
                 let orb = st.part(Part::StartButton).unwrap();
                 let partial = (orb.atlas.pixels.iter()).filter(|p| (1..0xFF).contains(&(*p >> 24)));
-                assert!(
-                    partial.count() > 0,
-                    "{what}: the orb's curve keeps its edge"
-                );
+                assert!(partial.count() > 0, "{what}: the orb's curve keeps its edge");
             }
         }
     }
@@ -1518,10 +1391,7 @@ mod tests {
     fn frame(st: &crate::style::Style, part: Part, state: State) -> Vec<u32> {
         let img = st.part(part).expect("the part is drawn");
         let f = img.frame(state);
-        let (k, w) = (
-            img.atlas.scale(),
-            img.atlas.width as i32 * img.atlas.scale(),
-        );
+        let (k, w) = (img.atlas.scale(), img.atlas.width as i32 * img.atlas.scale());
         (f.y * k..(f.y + f.height) * k)
             .flat_map(|y| (f.x * k..(f.x + f.width) * k).map(move |x| (y * w + x) as usize))
             .map(|i| img.atlas.pixels[i])
@@ -1565,19 +1435,12 @@ mod tests {
                         let share = |ink: Color| {
                             held.iter().filter(|&&p| p == ink.argb()).count() as f32 / drawn as f32
                         };
-                        assert!(
-                            share(cs.hilight) > 0.4,
-                            "{what}: held fills with the highlight"
-                        );
+                        assert!(share(cs.hilight) > 0.4, "{what}: held fills with the highlight");
                         assert!(
                             BARE_FILLS.contains(&part) || share(cs.hilight_text) > 0.0,
                             "{what}: its ink is the highlight text"
                         );
-                        assert_ne!(
-                            held,
-                            frame(&st, part, State::Hot),
-                            "{what}: held is not hot"
-                        );
+                        assert_ne!(held, frame(&st, part, State::Hot), "{what}: held is not hot");
                     }
                 }
             }
@@ -1618,9 +1481,8 @@ mod tests {
                         let img = st.part(part).expect("the part is drawn");
                         let f = img.frame(State::Normal);
                         let line = (f.width.min(f.height) * img.atlas.scale()) as usize;
-                        let states: Vec<State> = (LIT_STATES.into_iter())
-                            .filter(|s| img.states.contains(s))
-                            .collect();
+                        let states: Vec<State> =
+                            (LIT_STATES.into_iter()).filter(|s| img.states.contains(s)).collect();
                         for (i, &a) in states.iter().enumerate() {
                             for &b in &states[i + 1..] {
                                 let (fa, fb) = (frame(&st, part, a), frame(&st, part, b));
@@ -1635,11 +1497,7 @@ mod tests {
                 }
             }
         }
-        assert!(
-            same.is_empty(),
-            "these frames differ by less than a line:\n{}",
-            same.join("\n")
-        );
+        assert!(same.is_empty(), "these frames differ by less than a line:\n{}", same.join("\n"));
     }
 
     fn middle_row(look: Style, c: Contrast, part: Part, state: State, d: i32) -> (Vec<u32>, usize) {
@@ -1671,11 +1529,7 @@ mod tests {
                     );
                     let end = row.len() - 1;
                     let back: Vec<u32> = (1..5).map(|x| row[end - x * k]).collect();
-                    assert_eq!(
-                        back,
-                        [ink, face, ink, face],
-                        "{what} {state:?}: on the right too"
-                    );
+                    assert_eq!(back, [ink, face, ink, face], "{what} {state:?}: on the right too");
                 }
                 for (part, at) in [(Part::SpinUp, 0), (Part::CalcDigit, 0), (Part::TabItem, 0)] {
                     let (hot, _) = middle_row(look, Contrast::White, part, State::Hot, d);
@@ -1765,11 +1619,7 @@ mod tests {
     fn a_hovered_header_item_and_tab_keep_their_outline_width_at_any_height() {
         // A tab is open at its foot, so only its top row is checked.
         let parts = [
-            (
-                Part::HeaderItem,
-                [crate::controls::listview::HEADER_H, 24, 48],
-                true,
-            ),
+            (Part::HeaderItem, [crate::controls::listview::HEADER_H, 24, 48], true),
             (Part::TabItem, [18, 27, 36], false),
         ];
         for look in [Style::Glass, Style::Onyx] {
@@ -1907,9 +1757,7 @@ mod tests {
                         );
                         let y = inset * d + d / 2;
                         let row = |c: &Canvas| -> Vec<u32> {
-                            (inset * d..r.width - inset * d)
-                                .map(|x| c.get(x, y))
-                                .collect()
+                            (inset * d..r.width - inset * d).map(|x| c.get(x, y)).collect()
                         };
                         let (under, dots) = (row(&plain), row(&focused));
                         assert!(
@@ -1944,9 +1792,8 @@ mod tests {
             return true;
         }
         let (got, a, b) = (crate::oklab::unpremultiply(px), rgb(a), rgb(b));
-        let k = (0..3)
-            .max_by(|&i, &j| (b[i] - a[i]).abs().total_cmp(&(b[j] - a[j]).abs()))
-            .unwrap();
+        let k =
+            (0..3).max_by(|&i, &j| (b[i] - a[i]).abs().total_cmp(&(b[j] - a[j]).abs())).unwrap();
         let t = match b[k] - a[k] {
             0.0 => 0.0,
             span => ((got[k] - a[k]) / span).clamp(0.0, 1.0),
@@ -2192,11 +2039,7 @@ mod tests {
             for c in Contrast::ALL {
                 let cs = c.colors();
                 let what = format!("{look:?} {}", c.name());
-                let s = Settings {
-                    style: look,
-                    contrast: Some(c),
-                    ..Settings::default()
-                };
+                let s = Settings { style: look, contrast: Some(c), ..Settings::default() };
                 let theme = theme_with(Interface::Glass, Default::default(), false, &s);
                 let mut canvas = Canvas::new(40, 16);
                 let ink = crate::controls::tilelist::draw_ground(
@@ -2206,10 +2049,7 @@ mod tests {
                     true,
                     false,
                 );
-                assert_eq!(
-                    ink, cs.hilight_text,
-                    "{what}: the text is the highlight text"
-                );
+                assert_eq!(ink, cs.hilight_text, "{what}: the text is the highlight text");
                 assert_eq!(
                     canvas.get(20, 8),
                     cs.hilight.argb(),
@@ -2454,10 +2294,7 @@ mod tests {
         let st = style(Style::Glass, Contrast::Black, 2);
         let img = st.part(Part::Caption).unwrap();
         let partial = (img.atlas.pixels.iter()).filter(|p| (1..0xFF).contains(&(*p >> 24)));
-        assert!(
-            partial.count() > 0,
-            "the caption's rounded corners keep their edge"
-        );
+        assert!(partial.count() > 0, "the caption's rounded corners keep their edge");
     }
 
     #[test]
@@ -2562,16 +2399,8 @@ mod tests {
                     cs.button_text.argb(),
                     "{what}: the outline"
                 );
-                assert_eq!(
-                    px(State::Hot, top + k),
-                    cs.hilight.argb(),
-                    "{what}: lit, the ring"
-                );
-                assert_eq!(
-                    px(State::Pressed, 12 * k),
-                    cs.hilight.argb(),
-                    "{what}: held"
-                );
+                assert_eq!(px(State::Hot, top + k), cs.hilight.argb(), "{what}: lit, the ring");
+                assert_eq!(px(State::Pressed, 12 * k), cs.hilight.argb(), "{what}: held");
                 assert_eq!(px(State::Normal, top - 1), 0, "{what}: clear over the disc");
             }
         }
@@ -2620,18 +2449,12 @@ mod tests {
                     }
                     if contrast.is_some() && look == Style::Glass {
                         let img = st.part(Part::CheckBox).expect("the part is drawn");
-                        got.push((
-                            format!("{look:?} {name} @{d}"),
-                            crate::pins::fnv(&img.atlas),
-                        ));
+                        got.push((format!("{look:?} {name} @{d}"), crate::pins::fnv(&img.atlas)));
                     }
                 }
             }
         }
-        assert!(
-            faint.is_empty(),
-            "a greyed tick reads at 3:1 on its well: {faint:#?}"
-        );
+        assert!(faint.is_empty(), "a greyed tick reads at 3:1 on its well: {faint:#?}");
         crate::pins::check("glass/contrast_check_box", &got);
     }
 
@@ -2727,10 +2550,7 @@ mod tests {
                 }
             }
         }
-        assert!(
-            faint.is_empty(),
-            "a greyed dot reads at 3:1 on its well: {faint:#?}"
-        );
+        assert!(faint.is_empty(), "a greyed dot reads at 3:1 on its well: {faint:#?}");
     }
 
     #[test]
@@ -2755,11 +2575,8 @@ mod tests {
                             .map(|x| cv.pixels[row + x])
                             .collect::<Vec<_>>()
                     };
-                    let (text, lit, face) = (
-                        cs.button_text.argb(),
-                        cs.hilight.argb(),
-                        cs.button_face.argb(),
-                    );
+                    let (text, lit, face) =
+                        (cs.button_text.argb(), cs.hilight.argb(), cs.button_face.argb());
                     assert_eq!(
                         across(Part::SwitcherSelect),
                         [text, lit, lit, lit, face, face],
@@ -2821,10 +2638,7 @@ mod tests {
         let mut lost = Vec::new();
         for look in [Style::Glass, Style::Onyx] {
             for c in Contrast::ALL {
-                for (d, side) in [1, 2]
-                    .iter()
-                    .flat_map(|&d| [13, 16, 20, 26].map(|s| (d, s)))
-                {
+                for (d, side) in [1, 2].iter().flat_map(|&d| [13, 16, 20, 26].map(|s| (d, s))) {
                     let st = style(look, c, d);
                     let grown = st.at_choice_side(side).unwrap_or(st);
                     for state in crate::style::CHECK_STATES {

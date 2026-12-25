@@ -70,11 +70,7 @@ impl DropList {
     /// Closes the list: no rows, nothing lit, and a list opened again hangs under its field.
     pub fn clear(&mut self) {
         let (hosted, min_width) = (self.hosted, self.min_width);
-        *self = DropList {
-            hosted,
-            min_width,
-            ..DropList::default()
-        };
+        *self = DropList { hosted, min_width, ..DropList::default() };
     }
 
     /// New rows, nothing lit; a popup's place stays while rows show.
@@ -182,20 +178,9 @@ pub fn layout(dl: &DropList, field: Rect, room: Option<Rect>, cm: &ControlMetric
     let width = field.width.max(dl.min_width);
     let x = dl.list_at.map_or(field.right() - width, |(x, _)| x);
     let list = Rect::new(x, y, width, rows as i32 * row_h + 2);
-    let scrollbar = (rows < n).then(|| {
-        Rect::new(
-            list.right() - 1 - cm.scroll,
-            list.y + 1,
-            cm.scroll,
-            list.height - 2,
-        )
-    });
-    Layout {
-        list,
-        rows,
-        row_h,
-        scrollbar,
-    }
+    let scrollbar = (rows < n)
+        .then(|| Rect::new(list.right() - 1 - cm.scroll, list.y + 1, cm.scroll, list.height - 2));
+    Layout { list, rows, row_h, scrollbar }
 }
 
 /// The list's place under `field` ([`layout`]) while it shows.
@@ -276,10 +261,7 @@ pub fn access(dl: &DropList, lay: &Layout, tree: &mut Tree, parent: NodeId) {
         o.set_label(label.as_str());
         o.set_position_in_set(i);
         let y = rows.y + (i as i32 - dl.top(lay.rows) as i32) * lay.row_h;
-        o.set_bounds(access::row_bounds(
-            rows,
-            Rect::new(rows.x, y, rows.width, lay.row_h),
-        ));
+        o.set_bounds(access::row_bounds(rows, Rect::new(rows.x, y, rows.width, lay.row_h)));
         o.set_selected(dl.hot == Some(i));
         tree.push(list, i, o);
     }
@@ -310,10 +292,7 @@ impl<T: Drops> Hosted for Popped<'_, T> {
         }
         let list = layout(self.owner.list(), self.field, None, &self.cm).list;
         let (f, x) = (self.field, list.x.min(self.field.x));
-        vec![Spot {
-            rect: list,
-            anchor: Anchor::Below(Rect::new(x, f.y, f.right() - x, f.height)),
-        }]
+        vec![Spot { rect: list, anchor: Anchor::Below(Rect::new(x, f.y, f.right() - x, f.height)) }]
     }
 
     fn place(&mut self, level: usize, origin: (i32, i32)) {
@@ -339,16 +318,8 @@ impl<T: Drops> Hosted for Popped<'_, T> {
         }
         let dl = self.owner.list();
         let mut lay = layout(dl, self.field, None, &self.cm);
-        lay.list = Rect::new(
-            lay.list.x + by.0,
-            lay.list.y + by.1,
-            lay.list.width,
-            lay.list.height,
-        );
-        let p = Paint {
-            s: 1,
-            ..theme.paint()
-        };
+        lay.list = Rect::new(lay.list.x + by.0, lay.list.y + by.1, lay.list.width, lay.list.height);
+        let p = Paint { s: 1, ..theme.paint() };
         draw(dl, c, text, &p, &lay, self.px);
     }
 

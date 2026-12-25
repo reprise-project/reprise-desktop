@@ -446,10 +446,7 @@ impl Explorer {
     fn view_key(&mut self, k: KeyInput, ctx: &mut Ctx) -> Reply {
         let frame = self.layout(ctx).view;
         let sl = self.view_layout(frame, ctx);
-        let mods = Mods {
-            ctrl: k.mods.ctrl,
-            shift: k.mods.shift,
-        };
+        let mods = Mods { ctrl: k.mods.ctrl, shift: k.mods.shift };
         let dir = match k.sym {
             keysym::UP | keysym::KP_UP => Some(IconMove::Up),
             keysym::DOWN | keysym::KP_DOWN => Some(IconMove::Down),
@@ -507,13 +504,7 @@ impl Explorer {
             && let Some(i) = self.sv.selection.focus
             && (k.mods.ctrl || !self.sv.selection.is(i))
         {
-            self.sv.selection.click(
-                i,
-                Mods {
-                    ctrl: k.mods.ctrl,
-                    shift: k.mods.shift,
-                },
-            );
+            self.sv.selection.click(i, Mods { ctrl: k.mods.ctrl, shift: k.mods.shift });
             self.refresh_chrome(ctx);
             return Reply::redraw();
         }
@@ -668,15 +659,7 @@ mod tests {
         std::fs::write(dir.path().join("a.txt"), "x").expect("write");
         let mut ctx = test_ctx();
         let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
-        let alt = |c: &str| {
-            key(
-                c.chars().next().unwrap() as u32,
-                Some(c),
-                false,
-                false,
-                true,
-            )
-        };
+        let alt = |c: &str| key(c.chars().next().unwrap() as u32, Some(c), false, false, true);
 
         ex.key_inner(alt("f"), &mut ctx);
         assert_eq!(ex.bar.open, Some(0));
@@ -686,19 +669,13 @@ mod tests {
 
         ex.sv.selection.set_only(Some(0));
         ex.key_inner(alt("d"), &mut ctx);
-        assert!(
-            ex.bar_state.is_none(),
-            "a key that opens no menu reads no rows"
-        );
+        assert!(ex.bar_state.is_none(), "a key that opens no menu reads no rows");
         ex.focus = Focus::View;
 
         ex.key_inner(alt("f"), &mut ctx);
         assert_eq!(ex.bar.open, Some(0));
         let state = ex.bar_state.clone().expect("the selection's rows");
-        assert_eq!(
-            state.item.as_ref().map(|i| i.kind),
-            Some(crate::menus::ItemKind::File)
-        );
+        assert_eq!(state.item.as_ref().map(|i| i.kind), Some(crate::menus::ItemKind::File));
         assert_eq!(ex.bar_command(0, &[0]), crate::commands::Command::Open);
         assert_eq!(
             ex.bar.menus[0],
@@ -710,10 +687,7 @@ mod tests {
         ex.key_inner(key(keysym::ESCAPE, None, false, false, false), &mut ctx);
         ex.key_inner(key(0x0062, Some("b"), false, false, false), &mut ctx);
         assert!(ex.bar_state.is_none(), "closed, the next key lets it go");
-        assert_eq!(
-            ex.bar_command(0, &[0]),
-            menus::command_for(0, &[0], &ex.menu_state())
-        );
+        assert_eq!(ex.bar_command(0, &[0]), menus::command_for(0, &[0], &ex.menu_state()));
     }
 
     #[test]
@@ -741,13 +715,7 @@ mod tests {
         assert!(ex.sv.edit.is_some(), "the box is open");
         for ch in ["b", "b"] {
             ex.key_inner(
-                key(
-                    ch.bytes().next().unwrap() as u32,
-                    Some(ch),
-                    false,
-                    false,
-                    false,
-                ),
+                key(ch.bytes().next().unwrap() as u32, Some(ch), false, false, false),
                 &mut ctx,
             );
         }
@@ -760,10 +728,7 @@ mod tests {
 
         // The next key is the view's again, not the vanished box's.
         ex.key_inner(key(0x0062, Some("b"), false, false, false), &mut ctx);
-        assert!(
-            ex.sv.edit.is_none(),
-            "a letter type-aheads, it does not edit"
-        );
+        assert!(ex.sv.edit.is_none(), "a letter type-aheads, it does not edit");
 
         // Shift+Tab commits too.
         ex.sv.selection.set_only(Some(0));
@@ -783,11 +748,7 @@ mod tests {
         ex.refresh_chrome(&mut ctx);
         let tab = |ex: &mut Explorer, ctx: &mut Ctx, back: bool| {
             let sym = if back { ISO_LEFT_TAB } else { keysym::TAB };
-            ex.event(
-                crate::MAIN,
-                repriseapp::Event::Key(key(sym, None, false, back, false)),
-                ctx,
-            );
+            ex.event(crate::MAIN, repriseapp::Event::Key(key(sym, None, false, back, false)), ctx);
         };
         ex.focus = Focus::Address;
         let search = crate::window::search_field(&ex, &ctx).is_some();
@@ -798,24 +759,13 @@ mod tests {
         }
         assert_eq!(ex.focus, Focus::Tasks);
         let first = ex.taskpane.stops()[0];
-        assert_eq!(
-            ex.taskpane.focus,
-            Some(first),
-            "the first stop takes the keyboard"
-        );
+        assert_eq!(ex.taskpane.focus, Some(first), "the first stop takes the keyboard");
         let stops = ex.taskpane.stops().len();
         for _ in 0..stops {
             tab(&mut ex, &mut ctx, false);
         }
-        assert_eq!(
-            ex.focus,
-            Focus::View,
-            "past the last stop Tab goes on to the view"
-        );
-        assert_eq!(
-            ex.taskpane.focus, None,
-            "the pane lets go of its focus rectangle"
-        );
+        assert_eq!(ex.focus, Focus::View, "past the last stop Tab goes on to the view");
+        assert_eq!(ex.taskpane.focus, None, "the pane lets go of its focus rectangle");
         tab(&mut ex, &mut ctx, true);
         assert_eq!(ex.focus, Focus::Tasks);
         assert_eq!(ex.taskpane.focus, ex.taskpane.stops().last().copied());
@@ -828,10 +778,7 @@ mod tests {
         let ret = key(keysym::RETURN, None, false, false, false);
         ex.event(crate::MAIN, repriseapp::Event::Key(ret), &mut ctx);
         ex.finish_puts(&mut ctx);
-        assert!(
-            dir.path().join("New Folder").is_dir(),
-            "Enter on Make a new folder made one"
-        );
+        assert!(dir.path().join("New Folder").is_dir(), "Enter on Make a new folder made one");
     }
 
     #[test]
@@ -855,9 +802,7 @@ mod tests {
         };
         assert_eq!(ring[..want.len()], want[..]);
         ex.focus = Focus::View;
-        let back: Vec<Focus> = (0..want.len())
-            .map(|_| f6(&mut ex, &mut ctx, true))
-            .collect();
+        let back: Vec<Focus> = (0..want.len()).map(|_| f6(&mut ex, &mut ctx, true)).collect();
         let mut rev = want.clone();
         rev.reverse();
         rev.rotate_left(1);
@@ -919,16 +864,8 @@ mod tests {
             ex.sv.selection.clear();
             ex.sv.selection.enter(ex.sv.entries.len());
             let reply = ex.key_inner(key(keysym::RETURN, None, false, false, false), &mut ctx);
-            assert_eq!(
-                reply.spawn.len(),
-                1,
-                "{mode:?}: Enter opens the focused file"
-            );
-            assert_eq!(
-                ex.sv.selection.single(),
-                Some(0),
-                "{mode:?}: the opened entry is selected"
-            );
+            assert_eq!(reply.spawn.len(), 1, "{mode:?}: Enter opens the focused file");
+            assert_eq!(ex.sv.selection.single(), Some(0), "{mode:?}: the opened entry is selected");
         }
     }
 
@@ -945,10 +882,7 @@ mod tests {
         let reply = ex.key_inner(key('C' as u32, Some("C"), true, true, false), &mut ctx);
         let d = dir.path().display();
         assert_eq!(reply.copy, Some(format!("'{d}/a b.txt' {d}/c.txt")));
-        assert!(
-            reply.copy_files.is_none(),
-            "the files themselves are not copied"
-        );
+        assert!(reply.copy_files.is_none(), "the files themselves are not copied");
 
         ex.sv.selection.clear();
         let reply = ex.key_inner(key('C' as u32, Some("C"), true, true, false), &mut ctx);
@@ -968,10 +902,7 @@ mod tests {
         let lay = ex.layout(&ctx);
         let sl = ex.view_layout(lay.view, &ctx);
         let cell = sl.cells[1];
-        ex.key_inner(
-            key(reprisekit::textedit::keysym::F10, None, false, true, false),
-            &mut ctx,
-        );
+        ex.key_inner(key(reprisekit::textedit::keysym::F10, None, false, true, false), &mut ctx);
         let popup = ex.popup.as_ref().expect("the menu is up");
         assert_eq!(popup.origin(), (cell.x + 8, cell.bottom()));
 

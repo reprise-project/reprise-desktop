@@ -119,12 +119,7 @@ pub(crate) fn desk_of(desks: &[Desk], screen: Option<&MonitorId>) -> Option<(usi
 /// rename box stays in. None for a cell past the end of the last desk's grid.
 pub(crate) fn rename_room(desks: &[Desk], cell: Rect) -> Option<Rect> {
     let area = desks.iter().find(|d| d.area.contains(cell.x, cell.y))?.area;
-    Some(Rect::new(
-        area.x - cell.x,
-        area.y - cell.y,
-        area.width,
-        area.height,
-    ))
+    Some(Rect::new(area.x - cell.x, area.y - cell.y, area.width, area.height))
 }
 
 /// Whether saved ids `a` and `b` name the same desk among `desks`, so an id saved before ids
@@ -146,12 +141,8 @@ impl State {
         let remote = crate::console::remote_side(self);
         let primary = self.first_output();
         let monitors = self.saved_monitors();
-        let console = (remote.then(|| self.console_primary()).flatten()).and_then(|c| {
-            monitors
-                .iter()
-                .find(|(o, _)| *o == c)
-                .map(|(_, id)| id.clone())
-        });
+        let console = (remote.then(|| self.console_primary()).flatten())
+            .and_then(|c| monitors.iter().find(|(o, _)| *o == c).map(|(_, id)| id.clone()));
         let mut desks: Vec<Desk> = (monitors.into_iter())
             .filter(|(o, _)| {
                 crate::virtualout::is_remote(o) == remote && self.copy_source(o).is_none()
@@ -202,9 +193,7 @@ impl State {
 
     /// The icon sizes in device px the desks draw at, one per scale, smallest first.
     pub(crate) fn desk_icon_sizes(&self) -> Vec<i32> {
-        let mut pxs: Vec<i32> = (self.desks().iter())
-            .map(|d| desktop::ICON_PX * d.scale)
-            .collect();
+        let mut pxs: Vec<i32> = (self.desks().iter()).map(|d| desktop::ICON_PX * d.scale).collect();
         pxs.sort_unstable();
         pxs.dedup();
         pxs

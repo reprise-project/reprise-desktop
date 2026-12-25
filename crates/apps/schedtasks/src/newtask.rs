@@ -85,10 +85,7 @@ impl Kind {
     }
 
     fn timed(self) -> bool {
-        matches!(
-            self,
-            Kind::Daily | Kind::Weekdays | Kind::Weekly | Kind::Monthly | Kind::Once
-        )
+        matches!(self, Kind::Daily | Kind::Weekdays | Kind::Weekly | Kind::Monthly | Kind::Once)
     }
 }
 
@@ -133,20 +130,14 @@ fn label(id: &'static str, y: i32, text: &str) -> Item {
 }
 
 fn weekdays() -> Vec<String> {
-    WEEKDAYS
-        .iter()
-        .map(|d| model::day_name(d).unwrap_or_else(|| d.to_string()))
-        .collect()
+    WEEKDAYS.iter().map(|d| model::day_name(d).unwrap_or_else(|| d.to_string())).collect()
 }
 
 /// The Day row after 31.
 const LAST_DAY: usize = 31;
 
 fn month_days() -> Vec<String> {
-    (1..=31)
-        .map(|d| d.to_string())
-        .chain([tr!("new-last-day")])
-        .collect()
+    (1..=31).map(|d| d.to_string()).chain([tr!("new-last-day")]).collect()
 }
 
 fn next_day((y, mo, d, ..): Local) -> (i32, u32, u32) {
@@ -206,11 +197,7 @@ impl NewTaskBox {
             label("args_label", row(2), &tr!("new-args")),
             field(ARGS, row(2), FIELD_W),
             Item::button_at(COPY, FIELD_X, row(3), 140, &tr!("new-copy"), true),
-            Item::new(
-                "sep",
-                Rect::new(X, sy - 6, CLIENT.0 - 2 * X, 2),
-                Control::Separator,
-            ),
+            Item::new("sep", Rect::new(X, sy - 6, CLIENT.0 - 2 * X, 2), Control::Separator),
             label("kind_label", sy, &tr!("new-kind")),
             Item::combo(KIND, FIELD_X, sy, 140, &kinds, KINDS.len()),
             label("day_label", sy + PITCH, &tr!("new-day")),
@@ -291,8 +278,7 @@ impl NewTaskBox {
     pub fn filled(mut self, task: &NewTask) -> NewTaskBox {
         let b = &mut self;
         b.form.show_edit_text(NAME, &task.name);
-        b.form
-            .show_edit_text(PROGRAM, &task.program.to_string_lossy());
+        b.form.show_edit_text(PROGRAM, &task.program.to_string_lossy());
         b.form.show_edit_text(ARGS, &units::join_args(&task.args));
         let (kind, at) = match task.schedule {
             Schedule::Minutes { every } => (Kind::Minutes(every), None),
@@ -363,10 +349,7 @@ impl NewTaskBox {
             Kind::Weekdays => Schedule::Weekdays { at },
             Kind::Weekly => Schedule::Weekly { day, at },
             Kind::Monthly if day == LAST_DAY => Schedule::MonthEnd { at },
-            Kind::Monthly => Schedule::Monthly {
-                day: day as u32 + 1,
-                at,
-            },
+            Kind::Monthly => Schedule::Monthly { day: day as u32 + 1, at },
             Kind::Once => {
                 let date =
                     parse_date(self.form.edit_text(DATE)).ok_or_else(|| tr!("new-bad-date"))?;
@@ -418,9 +401,7 @@ impl NewTaskBox {
     }
 
     fn copy_of(&self, program: &Path, args: &[String]) -> Option<Job> {
-        (self.helper.as_deref() == Some(program))
-            .then(|| Job::wanted(args))
-            .flatten()
+        (self.helper.as_deref() == Some(program)).then(|| Job::wanted(args)).flatten()
     }
 
     fn sync(&mut self) {
@@ -433,9 +414,7 @@ impl NewTaskBox {
             }
             match kind {
                 Kind::Weekly => self.form.set_combo_rows(DAY, &weekdays(), self.weekday, 7),
-                Kind::Monthly => self
-                    .form
-                    .set_combo_rows(DAY, &month_days(), self.month_day, 8),
+                Kind::Monthly => self.form.set_combo_rows(DAY, &month_days(), self.month_day, 8),
                 _ => self.form.set_combo_rows(DAY, &[], 0, 8),
             }
             self.shown = kind;
@@ -459,10 +438,9 @@ impl NewTaskBox {
         let hint = match &task {
             Err(why) => why.clone(),
             Ok(_) if at_log_on && self.editing.is_none() => tr!("new-logon-now"),
-            Ok(NewTask {
-                schedule: Schedule::Monthly { day, .. },
-                ..
-            }) if *day > 28 => tr!("new-short-months", day = *day as i64),
+            Ok(NewTask { schedule: Schedule::Monthly { day, .. }, .. }) if *day > 28 => {
+                tr!("new-short-months", day = *day as i64)
+            }
             Ok(t) if self.copy_of(&t.program, &t.args).is_some() => tr!("new-copy-hint"),
             Ok(_) => String::new(),
         };
@@ -620,10 +598,7 @@ mod tests {
         for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
             for pct in [100u32, 150, 200] {
                 let forms = reprisekit::interfaces::theme_for(i).with_form_text(pct);
-                let p = Paint {
-                    s: 1,
-                    ..forms.paint()
-                };
+                let p = Paint { s: 1, ..forms.paint() };
                 for s in [1, 2] {
                     for kind in KINDS {
                         let mut b = NewTaskBox::new(|| NOW, false);
@@ -667,11 +642,7 @@ mod tests {
                 }
             }
         }
-        assert_eq!(
-            cut,
-            Vec::new(),
-            "(look, text size, scale, row cut or shortened)"
-        );
+        assert_eq!(cut, Vec::new(), "(look, text size, scale, row cut or shortened)");
     }
 
     fn label(b: &NewTaskBox, id: &str) -> String {
@@ -712,10 +683,7 @@ mod tests {
             let copy = |into: &str| {
                 let mut b = filled();
                 b.helper = Some("/bin/sh".into());
-                b.copies(&Job::new(
-                    Path::new("/home/ann/Old/Letters"),
-                    Path::new(into),
-                ));
+                b.copies(&Job::new(Path::new("/home/ann/Old/Letters"), Path::new(into)));
                 b
             };
             let (copies, inside) = (copy("/run/media/ann/STICK"), copy("/home/ann/Old"));
@@ -774,18 +742,12 @@ mod tests {
         assert!(!enabled(&b, CREATE));
         assert_eq!(label(&b, HINT), "Type a name for the task.");
         typed(&mut b, NAME, "Back up");
-        assert_eq!(
-            label(&b, HINT),
-            "Type the program to run, or Browse for it."
-        );
+        assert_eq!(label(&b, HINT), "Type the program to run, or Browse for it.");
         typed(&mut b, PROGRAM, "/no/such/program");
         assert_eq!(label(&b, HINT), "Cannot find the program /no/such/program.");
         typed(&mut b, PROGRAM, "sh");
         typed(&mut b, ARGS, "\"open");
-        assert_eq!(
-            label(&b, HINT),
-            "An argument opens a quote it never closes, or ends in \\."
-        );
+        assert_eq!(label(&b, HINT), "An argument opens a quote it never closes, or ends in \\.");
         typed(&mut b, ARGS, "-c true");
         assert_eq!(label(&b, HINT), "");
         assert!(enabled(&b, CREATE));
@@ -812,10 +774,7 @@ mod tests {
             label(&b, HINT)
         };
         assert_eq!(hint_of(27), "", "every month has day 28");
-        assert_eq!(
-            hint_of(28),
-            "Months with no day 29 are skipped. Last day runs every month."
-        );
+        assert_eq!(hint_of(28), "Months with no day 29 are skipped. Last day runs every month.");
         assert_eq!(hint_of(LAST_DAY), "");
         assert_eq!(b.schedule(), Ok(Schedule::MonthEnd { at: (9, 0) }));
         assert_eq!(label(&b, SETTING), "Last day of every month at 09:00");
@@ -858,11 +817,7 @@ mod tests {
         assert!(enabled(&b, DATE) && !enabled(&b, DAY));
         assert!(enabled(&b, MISSED) && b.task().unwrap().run_missed);
         assert_eq!(why(&b), None);
-        assert_eq!(
-            b.schedule().unwrap().setting(),
-            "OnCalendar=2026-11-27 09:00:00",
-            "tomorrow"
-        );
+        assert_eq!(b.schedule().unwrap().setting(), "OnCalendar=2026-11-27 09:00:00", "tomorrow");
         pick(&mut b, Kind::Hourly);
         assert!(!enabled(&b, TIME) && !enabled(&b, DAY) && !enabled(&b, DATE));
         assert_eq!(label(&b, SETTING), "Every hour");
@@ -877,10 +832,7 @@ mod tests {
         let at_log_on = "Tasks that run at log on are not run later.";
         assert_eq!(why(&b).as_deref(), Some(at_log_on));
         assert_eq!(label(&b, SETTING), "30 s after logging on");
-        assert_eq!(
-            label(&b, HINT),
-            "The task also runs once now, when it is made."
-        );
+        assert_eq!(label(&b, HINT), "The task also runs once now, when it is made.");
         assert_eq!(
             b.event(form::Event::Pressed(CREATE)),
             Outcome::Create(NewTask {
@@ -893,14 +845,8 @@ mod tests {
         );
         pick(&mut b, Kind::AtStartup);
         assert!(!enabled(&b, TIME) && !enabled(&b, DATE) && !enabled(&b, MISSED));
-        assert_eq!(
-            label(&b, SETTING),
-            "Once per startup, 30 s after logging on"
-        );
-        assert_eq!(
-            label(&b, HINT),
-            "The task also runs once now, when it is made."
-        );
+        assert_eq!(label(&b, SETTING), "Once per startup, 30 s after logging on");
+        assert_eq!(label(&b, HINT), "The task also runs once now, when it is made.");
         assert_eq!(b.schedule(), Ok(Schedule::AtStartup));
     }
 
@@ -959,15 +905,9 @@ mod tests {
             Schedule::Daily { at: (7, 45) },
             Schedule::Weekdays { at: (7, 45) },
             Schedule::Weekly { day: 4, at: (9, 5) },
-            Schedule::Monthly {
-                day: 28,
-                at: (23, 0),
-            },
+            Schedule::Monthly { day: 28, at: (23, 0) },
             Schedule::MonthEnd { at: (23, 0) },
-            Schedule::Once {
-                date: (2027, 3, 1),
-                at: (6, 0),
-            },
+            Schedule::Once { date: (2027, 3, 1), at: (6, 0) },
             Schedule::AtLogOn,
             Schedule::AtStartup,
         ];
@@ -1025,10 +965,7 @@ mod tests {
         assert_eq!(task.program, helper.path());
         assert_eq!(Job::wanted(&task.args), Some(job("/run/media/ann/STICK")));
         assert!(task.run_missed, "a day the computer was off is made up");
-        assert_eq!(
-            label(&b, HINT),
-            "Copies new and changed files, and deletes none there."
-        );
+        assert_eq!(label(&b, HINT), "Copies new and changed files, and deletes none there.");
         let name = |b: &NewTaskBox| b.form.edit_text(NAME).to_string();
         for (into, named) in [
             ("/home/ann/My Letters/Old", "Copy My Letters to Old"),

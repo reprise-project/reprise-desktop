@@ -19,9 +19,8 @@ const RETRY: Duration = Duration::from_secs(2);
 
 /// Follow logind's shutdowns on a thread of its own for the process's life.
 pub fn follow(requests: UnboundedSender<Request>) {
-    let spawned = std::thread::Builder::new()
-        .name("reprise-rdp-shutdown".into())
-        .spawn(move || {
+    let spawned =
+        std::thread::Builder::new().name("reprise-rdp-shutdown".into()).spawn(move || {
             loop {
                 let why = match zbus::block_on(follow_on_system(&requests)) {
                     Ok(()) => return,
@@ -86,9 +85,7 @@ async fn take_delay(conn: &Connection) -> Option<OwnedFd> {
         "Telling remote clients the computer is turning off",
         "delay",
     );
-    let reply = conn
-        .call_method(Some(LOGIN1), LOGIN1_PATH, Some(MANAGER), "Inhibit", &what)
-        .await;
+    let reply = conn.call_method(Some(LOGIN1), LOGIN1_PATH, Some(MANAGER), "Inhibit", &what).await;
     match reply.and_then(|m| m.body().deserialize::<ZOwnedFd>()) {
         Ok(fd) => Some(fd.into()),
         Err(e) => {
@@ -137,10 +134,7 @@ mod tests {
         };
         let kept = Arc::new(Mutex::new(Vec::new()));
         let (taken, mut takes) = mpsc::unbounded_channel();
-        let logind = Logind {
-            kept: kept.clone(),
-            taken,
-        };
+        let logind = Logind { kept: kept.clone(), taken };
         zbus::block_on(async {
             let server = Builder::address(bus.1.as_str())
                 .name(LOGIN1)
@@ -151,13 +145,9 @@ mod tests {
             let conn = reprisebus::testbus::connect(bus.1.as_str()).await;
             let (requests, mut got) = mpsc::unbounded_channel();
             let emit = async |start| {
-                let iface = (server.object_server())
-                    .interface::<_, Logind>(LOGIN1_PATH)
-                    .await
-                    .unwrap();
-                Logind::prepare_for_shutdown(iface.signal_emitter(), start)
-                    .await
-                    .unwrap();
+                let iface =
+                    (server.object_server()).interface::<_, Logind>(LOGIN1_PATH).await.unwrap();
+                Logind::prepare_for_shutdown(iface.signal_emitter(), start).await.unwrap();
             };
             let driving = async {
                 takes.recv().await.unwrap();
@@ -178,10 +168,7 @@ mod tests {
                 emit(true).await;
             };
             let (watched, ()) = futures_util::future::join(watch(&conn, &requests), driving).await;
-            assert!(
-                watched.is_ok(),
-                "the follow ends once the accept loop is gone"
-            );
+            assert!(watched.is_ok(), "the follow ends once the accept loop is gone");
         });
     }
 }

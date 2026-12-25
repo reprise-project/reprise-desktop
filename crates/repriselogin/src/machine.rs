@@ -46,9 +46,9 @@ pub fn file_tag(bytes: Option<&[u8]>) -> String {
     let Some(bytes) = bytes else {
         return "none".into();
     };
-    let hash = bytes.iter().fold(0xcbf2_9ce4_8422_2325_u64, |h, b| {
-        (h ^ u64::from(*b)).wrapping_mul(0x0100_0000_01b3)
-    });
+    let hash = bytes
+        .iter()
+        .fold(0xcbf2_9ce4_8422_2325_u64, |h, b| (h ^ u64::from(*b)).wrapping_mul(0x0100_0000_01b3));
     format!("{hash:016x}")
 }
 
@@ -131,9 +131,9 @@ impl Background {
         });
         match builtin {
             true => Ok(Background::Builtin(s.into())),
-            false => Err(format!(
-                "\"{s}\" is neither a built-in wallpaper nor {BACKGROUND_PICTURE}"
-            )),
+            false => {
+                Err(format!("\"{s}\" is neither a built-in wallpaper nor {BACKGROUND_PICTURE}"))
+            }
         }
     }
 
@@ -231,25 +231,12 @@ impl MachineConfig {
     ) -> Result<(MachineConfig, Vec<String>), String> {
         let mut config = MachineConfig::default();
         let mut warnings = Vec::new();
-        let table = text
-            .parse::<toml::Table>()
-            .map_err(|e| one_line(&e.to_string()))?;
+        let table = text.parse::<toml::Table>().map_err(|e| one_line(&e.to_string()))?;
         // `to_toml` writes every value that isn't its default, so a key it leaves out was at its
         // default in `last`.
-        let base: toml::Table = last
-            .and_then(|l| l.to_toml().parse().ok())
-            .unwrap_or_default();
-        let mut read = Section {
-            table: &table,
-            base: &base,
-            warnings: &mut warnings,
-        };
-        read.apply(
-            "login",
-            &mut config.login,
-            last.map(|l| &l.login),
-            LoginConfig::set,
-        );
+        let base: toml::Table = last.and_then(|l| l.to_toml().parse().ok()).unwrap_or_default();
+        let mut read = Section { table: &table, base: &base, warnings: &mut warnings };
+        read.apply("login", &mut config.login, last.map(|l| &l.login), LoginConfig::set);
         read.apply(
             "remote_desktop",
             &mut config.remote,
@@ -327,14 +314,8 @@ impl Section<'_> {
             let Err(w) = set(into, key, value) else {
                 continue;
             };
-            let kept = base
-                .and_then(|b| b.get(key))
-                .is_some_and(|v| set(into, key, v).is_ok());
-            let keeps = if kept {
-                "; it keeps its last value"
-            } else {
-                ""
-            };
+            let kept = base.and_then(|b| b.get(key)).is_some_and(|v| set(into, key, v).is_ok());
+            let keeps = if kept { "; it keeps its last value" } else { "" };
             self.warnings.push(format!("{name}.{key}: {w}{keeps}"));
         }
     }
@@ -357,9 +338,7 @@ fn section<'a>(
 /// Its heading and message, without the source snippet.
 fn one_line(error: &str) -> String {
     let snippet = |l: &str| {
-        let l = l
-            .trim_start_matches(|c: char| c.is_ascii_digit())
-            .trim_start();
+        let l = l.trim_start_matches(|c: char| c.is_ascii_digit()).trim_start();
         l.is_empty() || l.starts_with('|')
     };
     let lines: Vec<_> = error.lines().filter(|l| !snippet(l)).collect();
@@ -375,19 +354,13 @@ fn int<T: TryFrom<i64>>(value: &toml::Value, range: RangeInclusive<i64>) -> Resu
         return Err("expected a number".into());
     };
     if !range.contains(&n) {
-        return Err(format!(
-            "{n} is not between {} and {}",
-            range.start(),
-            range.end()
-        ));
+        return Err(format!("{n} is not between {} and {}", range.start(), range.end()));
     }
     T::try_from(n).map_err(|_| format!("{n} is out of range"))
 }
 
 fn boolean(value: &toml::Value) -> Result<bool, String> {
-    value
-        .as_bool()
-        .ok_or_else(|| "expected true or false".into())
+    value.as_bool().ok_or_else(|| "expected true or false".into())
 }
 
 fn string(value: &toml::Value) -> Result<&str, String> {
@@ -527,24 +500,13 @@ mod tests {
         assert_eq!(config.remote.max_sessions, 3);
         assert_eq!(config.login.interface, Some(Interface::Blue));
         assert_eq!(warnings.len(), 3, "{warnings:?}");
-        assert!(
-            warnings
-                .iter()
-                .all(|w| w.ends_with("; it keeps its last value")),
-            "{warnings:?}"
-        );
+        assert!(warnings.iter().all(|w| w.ends_with("; it keeps its last value")), "{warnings:?}");
 
         let (config, _) =
             MachineConfig::parse_over("[remote_desktop]\nport = 3391\n", &last).unwrap();
-        assert!(
-            !config.remote.enabled,
-            "a key taken out reads at its default"
-        );
+        assert!(!config.remote.enabled, "a key taken out reads at its default");
         let (config, _) = MachineConfig::parse_over("remote_desktop = 1\n", &last).unwrap();
-        assert_eq!(
-            config.remote, last.remote,
-            "a table that is no table keeps the last"
-        );
+        assert_eq!(config.remote, last.remote, "a table that is no table keeps the last");
     }
 
     #[test]
@@ -602,10 +564,7 @@ mod tests {
             "[remote_desktop]\nport = 65535\nmax_sessions = 50\nend_disconnected_after = 10080\n",
         );
         assert!(warnings.is_empty(), "{warnings:?}");
-        assert_eq!(
-            (config.remote.port, config.remote.max_sessions),
-            (65535, 50)
-        );
+        assert_eq!((config.remote.port, config.remote.max_sessions), (65535, 50));
         assert_eq!(config.remote.end_disconnected_after_min, Some(10080));
     }
 
@@ -659,9 +618,7 @@ mod tests {
     fn to_toml_writes_login_then_remote_desktop_without_unset_values() {
         let text = MachineConfig::default().to_toml();
         let login = text.find("[login]").expect("a [login] table");
-        let remote = text
-            .find("[remote_desktop]")
-            .expect("a [remote_desktop] table");
+        let remote = text.find("[remote_desktop]").expect("a [remote_desktop] table");
         assert!(login < remote, "{text}");
         for unset in [
             "interface",
@@ -682,29 +639,19 @@ mod tests {
         let (config, errors) = MachineConfig::parse("[login]\nanimation = false\n");
         assert_eq!((config.login.animation, errors), (false, vec![]));
         assert!(config.to_toml().contains("animation = false"));
-        assert!(
-            !MachineConfig::default().to_toml().contains("animation"),
-            "on is left out"
-        );
+        assert!(!MachineConfig::default().to_toml().contains("animation"), "on is left out");
     }
 
     #[test]
     fn the_color_scheme_is_a_scheme_name() {
-        for name in [
-            "High Contrast Black",
-            "High Contrast #1",
-            "Olive Green",
-            "Red, White, and Blue",
-        ] {
+        for name in
+            ["High Contrast Black", "High Contrast #1", "Olive Green", "Red, White, and Blue"]
+        {
             let (config, warnings) =
                 MachineConfig::parse(&format!("[login]\ncolor_scheme = \"{name}\"\n"));
             assert!(warnings.is_empty(), "{warnings:?}");
             assert_eq!(config.login.color_scheme.as_deref(), Some(name));
-            assert!(
-                config
-                    .to_toml()
-                    .contains(&format!("color_scheme = \"{name}\"\n"))
-            );
+            assert!(config.to_toml().contains(&format!("color_scheme = \"{name}\"\n")));
         }
     }
 
@@ -731,10 +678,7 @@ mod tests {
                 MachineConfig::parse(&format!("[login]\ncolor_scheme = {value}\n"));
             assert_eq!(config.login.color_scheme, None, "{value}");
             assert_eq!(warnings.len(), 1, "{value}: {warnings:?}");
-            assert!(
-                warnings[0].starts_with("login.color_scheme: "),
-                "{warnings:?}"
-            );
+            assert!(warnings[0].starts_with("login.color_scheme: "), "{warnings:?}");
             assert!(warnings[0].len() < 200, "{warnings:?}");
         }
         assert_eq!(
@@ -748,14 +692,8 @@ mod tests {
         let (last, _) = MachineConfig::parse("[login]\ncolor_scheme = \"High Contrast White\"\n");
         let (config, warnings) =
             MachineConfig::parse_over("[login]\ncolor_scheme = 7\n", &last).unwrap();
-        assert_eq!(
-            config.login.color_scheme.as_deref(),
-            Some("High Contrast White")
-        );
-        assert_eq!(
-            warnings,
-            ["login.color_scheme: expected a string; it keeps its last value"]
-        );
+        assert_eq!(config.login.color_scheme.as_deref(), Some("High Contrast White"));
+        assert_eq!(warnings, ["login.color_scheme: expected a string; it keeps its last value"]);
     }
 
     #[test]
@@ -806,10 +744,7 @@ mod tests {
     fn a_save_request_cut_short_or_without_its_tag_is_refused() {
         let req = save_request("00ff", "[login]\n", Some(b"0123456789"));
         let cut = &req[..req.len() - "[login]\n".len() - 3];
-        assert_eq!(
-            parse_save_request(cut),
-            Err("the picture is cut short".into())
-        );
+        assert_eq!(parse_save_request(cut), Err("the picture is cut short".into()));
         assert_eq!(
             parse_save_request(b"[login]\nshow_users = false\n"),
             Err("the settings do not say which file they replace".into())

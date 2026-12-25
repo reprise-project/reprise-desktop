@@ -58,10 +58,7 @@ impl MonitorDialog {
         ];
         let mut form = Form::new(items);
         form.focus_id(NO);
-        MonitorDialog {
-            form,
-            left: seconds,
-        }
+        MonitorDialog { form, left: seconds }
     }
 
     pub fn set_left(&mut self, left: u32) -> bool {
@@ -127,14 +124,7 @@ mod tests {
         let d = MonitorDialog::new(15, Some(icon));
         let mut c = Canvas::new(CLIENT.0 as u32, CLIENT.1 as u32);
         c.fill_rect(c.bounds(), theme.colors.button_face);
-        form::draw(
-            &mut c,
-            &text,
-            &theme.paint(),
-            &d.form,
-            false,
-            theme.fonts.size_px,
-        );
+        form::draw(&mut c, &text, &theme.paint(), &d.form, false, theme.fonts.size_px);
         let ink = theme.colors.button_text.argb();
         assert_eq!(c.get(263, 64), ink, "No's default ring");
         assert_ne!(c.get(182, 64), ink, "Yes has none");

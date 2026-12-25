@@ -45,11 +45,7 @@ impl Cast {
         })?;
         let session = created.session_handle.ok_or("CreateSession: no session")?;
         let session = OwnedObjectPath::try_from(session).map_err(|e| e.to_string())?;
-        let mut cast = Cast {
-            conn,
-            session,
-            screens: Vec::new(),
-        };
+        let mut cast = Cast { conn, session, screens: Vec::new() };
         let _: Ignored = request(&cast.conn, "SelectSources", |mut options| {
             options.insert("types", Variant::from(MONITOR));
             options.insert("multiple", Variant::from(true));
@@ -63,9 +59,7 @@ impl Cast {
     }
 
     pub fn screen(&self, name: &str) -> Option<&Screen> {
-        self.screens
-            .iter()
-            .find(|s| s.output.as_deref() == Some(name))
+        self.screens.iter().find(|s| s.output.as_deref() == Some(name))
     }
 
     pub fn pipewire(&self) -> Result<OwnedFd, String> {
@@ -96,11 +90,7 @@ impl Drop for Cast {
 
 fn screens(streams: Vec<(u32, StreamProps)>) -> Vec<Screen> {
     (streams.into_iter())
-        .map(|(node, s)| Screen {
-            node,
-            output: s.mapping_id,
-            size: s.size.unwrap_or_default(),
-        })
+        .map(|(node, s)| Screen { node, output: s.mapping_id, size: s.size.unwrap_or_default() })
         .collect()
 }
 

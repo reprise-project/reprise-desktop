@@ -20,10 +20,7 @@ pub(crate) fn glass(theme: &reprisekit::theme::Theme) -> bool {
 
 fn spawn(argv: Option<Vec<OsString>>) -> Reply {
     match argv {
-        Some(argv) => Reply {
-            spawn: vec![argv],
-            ..Reply::redraw()
-        },
+        Some(argv) => Reply { spawn: vec![argv], ..Reply::redraw() },
         None => Reply::redraw(),
     }
 }
@@ -64,11 +61,7 @@ impl AccountsApp {
                     Some(menu.press(*x, *y, ctx))
                 }
                 Event::Pointer(repriseapp::PointerInput::Motion { x, y }) => {
-                    Some(if menu.motion(*x, *y, ctx) {
-                        Step::Redraw
-                    } else {
-                        Step::None
-                    })
+                    Some(if menu.motion(*x, *y, ctx) { Step::Redraw } else { Step::None })
                 }
                 _ => None,
             };
@@ -110,10 +103,7 @@ impl AccountsApp {
             self.users.form.set_focus(None);
             self.users.list_focus = false;
         }
-        (
-            Some(self.nav_out(out, &lay, ctx).with_clipboard(clip)),
-            false,
-        )
+        (Some(self.nav_out(out, &lay, ctx).with_clipboard(clip)), false)
     }
 
     pub(crate) fn nav_out(&mut self, out: nav::Out, lay: &navrow::Layout, ctx: &Ctx) -> Reply {
@@ -176,9 +166,6 @@ mod tests {
     fn a_typed_program_target_starts_nothing_and_a_typed_name_starts_it() {
         assert!(row_go("program:reprise-network.desktop").spawn.is_empty());
         assert!(!row_go("heading:system").spawn.is_empty());
-        assert_eq!(
-            row_go("Printers").spawn,
-            [vec![OsString::from("reprise-printers")]]
-        );
+        assert_eq!(row_go("Printers").spawn, [vec![OsString::from("reprise-printers")]]);
     }
 }

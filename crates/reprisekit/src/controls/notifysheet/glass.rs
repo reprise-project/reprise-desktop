@@ -33,11 +33,7 @@ impl GlassKey {
         s: i32,
         dark: bool,
     ) -> GlassKey {
-        GlassKey {
-            spec: sheet_spec(lay, tint, lit, s),
-            scale: s,
-            dark,
-        }
+        GlassKey { spec: sheet_spec(lay, tint, lit, s), scale: s, dark }
     }
 
     pub(super) fn lit(&self) -> bool {
@@ -45,13 +41,7 @@ impl GlassKey {
     }
 
     fn under_either_rim(&self, other: &GlassKey) -> bool {
-        let lit = |k: &GlassKey| GlassKey {
-            spec: SheetSpec {
-                hot_close: true,
-                ..k.spec
-            },
-            ..*k
-        };
+        let lit = |k: &GlassKey| GlassKey { spec: SheetSpec { hot_close: true, ..k.spec }, ..*k };
         lit(self) == lit(other)
     }
 }
@@ -82,9 +72,7 @@ impl SheetGlass {
 
     pub(super) fn get(&mut self, look: &NotifyLook, key: GlassKey) -> Canvas {
         self.ensure(look, key);
-        self.find(&key)
-            .cloned()
-            .unwrap_or_else(|| unreachable!("painted above"))
+        self.find(&key).cloned().unwrap_or_else(|| unreachable!("painted above"))
     }
 
     pub(super) fn ensure(&mut self, look: &NotifyLook, key: GlassKey) {
@@ -125,11 +113,5 @@ pub(super) fn sheet_spec(lay: &SheetLayout, tint: Option<Color>, lit: bool, s: i
         let i = design(lay.icon);
         Rect::new(i.x - sh.x, i.y - sh.y, i.width, i.height)
     });
-    SheetSpec {
-        shape: lay.shape,
-        size: (sh.width, sh.height),
-        tint,
-        hot_close: lit,
-        breakout,
-    }
+    SheetSpec { shape: lay.shape, size: (sh.width, sh.height), tint, hot_close: lit, breakout }
 }

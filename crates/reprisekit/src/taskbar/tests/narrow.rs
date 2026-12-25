@@ -27,24 +27,14 @@ fn bar(
 ) -> TaskbarLayout {
     let shape = theme.taskbar_shape();
     let px = theme.fonts.size_px as i32;
-    let clock = ClockText {
-        time: 5 * px,
-        date: 6 * px,
-    };
+    let clock = ClockText { time: 5 * px, date: 6 * px };
     let thickness = if edge.is_side() {
         shape.side_width(&theme.metrics, 0, length, clock.time)
     } else {
         rows * theme.metrics.taskbar_height
     };
-    let span = BarSpan {
-        edge,
-        length,
-        thickness,
-    };
-    let bands = Bands {
-        tasks_first,
-        first_width: None,
-    };
+    let span = BarSpan { edge, length, thickness };
+    let bands = Bands { tasks_first, first_width: None };
     TaskbarLayout::compute_on(&theme.metrics, &shape, span, locked, c, clock, bands)
 }
 
@@ -75,10 +65,7 @@ fn assert_clear(l: &TaskbarLayout, what: &str) {
     for (i, (hit, r)) in all.iter().enumerate() {
         assert_eq!(r.intersect(&whole), *r, "{what}: {hit:?} stays on the bar");
         for (other, o) in &all[..i] {
-            assert!(
-                r.intersect(o).is_empty(),
-                "{what}: {hit:?} {r:?} is clear of {other:?} {o:?}"
-            );
+            assert!(r.intersect(o).is_empty(), "{what}: {hit:?} {r:?} is clear of {other:?} {o:?}");
         }
     }
 }
@@ -148,10 +135,7 @@ fn a_bar_short_of_room_folds_its_tray_before_quick_launch_the_pager_and_the_cloc
                 assert!(!tools, "{name} {length} px: Quick Launch goes first");
             }
             if l.clock.is_empty() {
-                assert!(
-                    l.pager.is_empty(),
-                    "{name} {length} px: the pager goes first"
-                );
+                assert!(l.pager.is_empty(), "{name} {length} px: the pager goes first");
             }
             assert!(
                 l.chevron.is_some() || l.tray_folded == 0,
@@ -163,11 +147,7 @@ fn a_bar_short_of_room_folds_its_tray_before_quick_launch_the_pager_and_the_cloc
 
 #[test]
 fn a_bar_with_room_for_everything_gives_up_nothing() {
-    let c = TaskbarCounts {
-        live: 1,
-        tray: 9,
-        ..full()
-    };
+    let c = TaskbarCounts { live: 1, tray: 9, ..full() };
     for (name, theme) in every_bar() {
         for place in PLACES {
             let l = bar(&theme, place, 1600, false, c, false);
@@ -187,12 +167,7 @@ fn a_bar_with_room_for_everything_gives_up_nothing() {
 
 #[test]
 fn a_short_bar_drops_its_ordinary_cells_one_by_one_then_the_clock_then_live_cells() {
-    let c = TaskbarCounts {
-        tray: 7,
-        items: 0,
-        live: 2,
-        ..TaskbarCounts::default()
-    };
+    let c = TaskbarCounts { tray: 7, items: 0, live: 2, ..TaskbarCounts::default() };
     for (name, theme) in every_bar() {
         for edge in [Edge::Bottom, Edge::Left] {
             let mut seen = Vec::new();
@@ -215,10 +190,7 @@ fn a_short_bar_drops_its_ordinary_cells_one_by_one_then_the_clock_then_live_cell
                 (5, true, 0),
             ];
             let mut rest = order.iter();
-            assert!(
-                seen.iter().all(|s| rest.any(|o| o == s)),
-                "{name} {edge:?}: {seen:?}"
-            );
+            assert!(seen.iter().all(|s| rest.any(|o| o == s)), "{name} {edge:?}: {seen:?}");
             assert_eq!(seen[0], order[0], "{name} {edge:?}");
         }
     }
@@ -230,17 +202,11 @@ fn a_200_px_bar_and_a_360_px_one_at_200_percent_text_show_every_live_cell() {
         for (length, pct) in [(200, 100), (360, 200)] {
             let theme = theme.with_text_size(pct);
             for place in PLACES {
-                for (locked, live) in [true, false]
-                    .into_iter()
-                    .flat_map(|l| (1..=5).map(move |n| (l, n)))
+                for (locked, live) in
+                    [true, false].into_iter().flat_map(|l| (1..=5).map(move |n| (l, n)))
                 {
-                    let c = TaskbarCounts {
-                        live,
-                        tray: 8 + live,
-                        chevron: true,
-                        hidden: 2,
-                        ..full()
-                    };
+                    let c =
+                        TaskbarCounts { live, tray: 8 + live, chevron: true, hidden: 2, ..full() };
                     let l = bar(&theme, place, length, locked, c, false);
                     let what =
                         format!("{name} {place:?} {length} px, locked {locked}, {live} live");
@@ -287,9 +253,8 @@ fn a_part_left_off_a_short_bar_takes_no_press_and_has_no_node() {
                 .count();
             assert_eq!(nodes, parts(&l).len(), "{name} {place:?}: a node per part");
             if l.tray_folded > 0
-                && let Some((_, n)) = tree
-                    .nodes()
-                    .find(|(_, n)| n.label() == Some("Show hidden icons"))
+                && let Some((_, n)) =
+                    tree.nodes().find(|(_, n)| n.label() == Some("Show hidden icons"))
             {
                 assert_eq!(n.has_popup(), Some(HasPopup::Dialog), "{name} {place:?}");
             }
@@ -350,11 +315,7 @@ fn side_start(theme: &Theme, width: i32) -> (crate::raster::Canvas, TaskbarLayou
     let start = crate::text::TextRenderer::load(
         &(theme.look.style()).map_or(theme.fonts.clone(), |s| s.start_text.font()),
     );
-    let span = BarSpan {
-        edge: Edge::Left,
-        length: 600,
-        thickness: width,
-    };
+    let span = BarSpan { edge: Edge::Left, length: 600, thickness: width };
     let l = TaskbarLayout::compute_on(
         &theme.metrics,
         &theme.taskbar_shape(),
@@ -430,10 +391,7 @@ fn a_side_bar_too_narrow_for_its_clock_shows_it_whole_in_smaller_text() {
         let (_, l) = side_start(&theme, 66);
         let w = l.width - 7;
         let px = super::super::clock_px(&text, clock, w, size);
-        assert!(
-            px < size && !text.cuts(clock, w, false, px),
-            "{name}: {px} px"
-        );
+        assert!(px < size && !text.cuts(clock, w, false, px), "{name}: {px} px");
         let whole = text.measure(clock, false, size);
         assert_eq!(super::super::clock_px(&text, clock, whole, size), size);
     }

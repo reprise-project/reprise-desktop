@@ -35,11 +35,7 @@ fn glass_cm() -> ControlMetrics {
 fn facts_flow_down_columns_with_names_right_aligned() {
     let lay = layout(&pane(file()), &text(), 12, PANE, &glass_cm());
     assert_eq!((lay.icon.width, lay.icon.height), (ICON, ICON));
-    assert_eq!(
-        lay.icon.y,
-        (HEIGHT - ICON) / 2,
-        "the icon centred down the pane"
-    );
+    assert_eq!(lay.icon.y, (HEIGHT - ICON) / 2, "the icon centred down the pane");
     assert_eq!(lay.rows.len(), 4);
     let (a, b, d) = (lay.rows[0], lay.rows[1], lay.rows[3]);
     assert_eq!(a.name.right(), b.name.right(), "names end together");
@@ -76,10 +72,7 @@ fn a_long_value_is_cut_so_the_columns_after_it_show() {
 
 #[test]
 fn nothing_but_a_title_lays_no_subtitle_or_facts() {
-    let f = Facts {
-        title: "11 items".into(),
-        ..Facts::default()
-    };
+    let f = Facts { title: "11 items".into(), ..Facts::default() };
     let lay = layout(&pane(f), &text(), 12, PANE, &glass_cm());
     assert_eq!(lay.subtitle, None);
     assert!(lay.rows.is_empty());
@@ -129,10 +122,7 @@ fn access_names_the_pane_and_reads_each_fact() {
 fn looks() -> Vec<(String, Theme)> {
     let mut out = vec![("Classic".to_string(), Theme::default())];
     for mode in crate::glass::Mode::ALL {
-        let g = crate::glass::Settings {
-            mode,
-            ..Default::default()
-        };
+        let g = crate::glass::Settings { mode, ..Default::default() };
         let t = theme_with(Interface::Glass, Default::default(), false, &g);
         out.push((format!("Glass {mode:?}"), t));
     }
@@ -142,10 +132,7 @@ fn looks() -> Vec<(String, Theme)> {
 /// A blue square inset 8 px.
 fn icon(s: i32) -> Canvas {
     let mut c = Canvas::new((ICON * s) as u32, (ICON * s) as u32);
-    c.fill_rect(
-        Rect::new(8 * s, 8 * s, 32 * s, 32 * s),
-        Color::rgb(0x40, 0x80, 0xC0),
-    );
+    c.fill_rect(Rect::new(8 * s, 8 * s, 32 * s, 32 * s), Color::rgb(0x40, 0x80, 0xC0));
     c
 }
 
@@ -160,14 +147,7 @@ fn render(theme: &Theme, facts: Facts, s: i32) -> Canvas {
     let theme = theme.scaled(s);
     let text = TextRenderer::load(&theme.fonts);
     let mut c = Canvas::new((PANE.width * s) as u32, (PANE.height * s) as u32);
-    draw(
-        &mut c,
-        &text,
-        &theme.paint(),
-        &dp,
-        &lay,
-        theme.fonts.size_px,
-    );
+    draw(&mut c, &text, &theme.paint(), &dp, &lay, theme.fonts.size_px);
     c
 }
 
@@ -182,13 +162,7 @@ fn scenes() -> Vec<(&'static str, Facts)> {
                 rows: vec![("Space free:".into(), "120 GB".into())],
             },
         ),
-        (
-            "file",
-            Facts {
-                icon: Some(icon(1)),
-                ..file()
-            },
-        ),
+        ("file", Facts { icon: Some(icon(1)), ..file() }),
         (
             "several",
             Facts {
@@ -225,26 +199,12 @@ fn the_glass_backdrop_opens_with_a_line_and_shades_into_its_face() {
         let x = 600 * s;
         let row = |c: &Canvas, y: i32| c.get(x, y) & 0xFF_FFFF;
         assert_eq!(row(&light, 0), 0xCC_D9EA, "scale {s}: the line");
-        assert_eq!(
-            row(&light, s - 1),
-            0xCC_D9EA,
-            "scale {s}: the line is a design px"
-        );
-        assert_eq!(
-            row(&light, (HEIGHT - 1) * s),
-            0xF1_F5FB,
-            "scale {s}: the face"
-        );
+        assert_eq!(row(&light, s - 1), 0xCC_D9EA, "scale {s}: the line is a design px");
+        assert_eq!(row(&light, (HEIGHT - 1) * s), 0xF1_F5FB, "scale {s}: the face");
         let lum = |v: u32| (v >> 16 & 0xFF) + (v >> 8 & 0xFF) + (v & 0xFF);
-        assert!(
-            lum(row(&light, s)) < lum(row(&light, 3 * s)),
-            "scale {s}: shading lighter"
-        );
+        assert!(lum(row(&light, s)) < lum(row(&light, 3 * s)), "scale {s}: shading lighter");
         for y in [0, 2 * s, (HEIGHT - 1) * s] {
-            assert!(
-                lum(row(&dark, y)) < lum(row(&light, y)),
-                "scale {s}: dark at {y}"
-            );
+            assert!(lum(row(&dark, y)) < lum(row(&light, y)), "scale {s}: dark at {y}");
         }
     }
 }
@@ -265,11 +225,7 @@ fn a_picture_is_fitted_inside_the_icon_box_and_never_grown() {
     assert_eq!((big.width, big.height, big.scale()), (48, 31, 2));
     assert_eq!(big.device_size(), (96, 62));
     let small = picture(20, 12, 2, blue);
-    assert_eq!(
-        fit_picture(&small, u),
-        small,
-        "a small picture keeps its size"
-    );
+    assert_eq!(fit_picture(&small, u), small, "a small picture keeps its size");
     let wide = fit_picture(&picture(94, 60, 1, blue), TextUnits::new(24, 12));
     assert_eq!((wide.width, wide.height), (94, 60), "the box is 96 at 200%");
 }
@@ -288,17 +244,9 @@ fn an_icon_at_the_canvas_scale_is_centred_in_its_box() {
     let (x0, y0) = (lay.icon.x * 2, lay.icon.y * 2);
     let (x1, y1) = (lay.icon.right() * 2 - 1, lay.icon.bottom() * 2 - 1);
     for (x, y) in [(x0, y0), (x1, y0), (x0, y1), (x1, y1)] {
-        assert_eq!(
-            px(x, y),
-            0xFF_00FF,
-            "the icon fills its box's corner {x},{y}"
-        );
+        assert_eq!(px(x, y), 0xFF_00FF, "the icon fills its box's corner {x},{y}");
     }
-    assert_ne!(
-        px(x1 + 1, y0),
-        0xFF_00FF,
-        "nothing past the box's right edge"
-    );
+    assert_ne!(px(x1 + 1, y0), 0xFF_00FF, "nothing past the box's right edge");
 }
 
 #[test]
@@ -312,21 +260,10 @@ fn a_dark_symbolic_icon_takes_window_text_on_dark_glass() {
         let scaled = theme.scaled(s);
         let text = TextRenderer::load(&scaled.fonts);
         let drawn = |icon: Canvas| {
-            let dp = pane(Facts {
-                icon: Some(icon),
-                title: "VPN".into(),
-                ..Facts::default()
-            });
+            let dp = pane(Facts { icon: Some(icon), title: "VPN".into(), ..Facts::default() });
             let lay = layout(&dp, &one, theme.fonts.size_px, PANE, &theme.controls());
             let mut c = Canvas::new((PANE.width * s) as u32, (PANE.height * s) as u32);
-            draw(
-                &mut c,
-                &text,
-                &scaled.paint(),
-                &dp,
-                &lay,
-                scaled.fonts.size_px,
-            );
+            draw(&mut c, &text, &scaled.paint(), &dp, &lay, scaled.fonts.size_px);
             c
         };
         let side = (ICON * s) as u32;
@@ -345,9 +282,7 @@ fn a_haloed_icon_on_a_scale_2_canvas_matches_paint_scale_2() {
     use crate::icon::testing::{dark_knob, haloed_pixels};
     let theme = looks().swap_remove(2).1;
     let knob = dark_knob();
-    let px: Vec<u32> = (0..32 * 32)
-        .map(|i| knob.get(i % 32 / 2, i / 32 / 2))
-        .collect();
+    let px: Vec<u32> = (0..32 * 32).map(|i| knob.get(i % 32 / 2, i / 32 / 2)).collect();
     let knob = Canvas::from_pixels(32, 32, px);
     let haloed = |cs: i32, ps: i32, icon: Canvas| {
         let paint = theme.scaled(ps);
@@ -358,14 +293,7 @@ fn a_haloed_icon_on_a_scale_2_canvas_matches_paint_scale_2() {
             let k = (cs * ps) as u32;
             let mut c = Canvas::new(PANE.width as u32 * k, PANE.height as u32 * k).at_scale(cs);
             let dp = pane(Facts { icon, ..file() });
-            draw(
-                &mut c,
-                &text,
-                &paint.paint(),
-                &dp,
-                &lay,
-                paint.fonts.size_px,
-            );
+            draw(&mut c, &text, &paint.paint(), &dp, &lay, paint.fonts.size_px);
             c
         };
         haloed_pixels(&drawn(None), &drawn(Some(icon)))

@@ -117,10 +117,7 @@ struct AccountsApp {
     job: Option<(Receiver<Answer>, After)>,
     steps: Option<Receiver<acct::Step>>,
     /// A read of the open sheet's password mode, and the Apply or OK waiting on it.
-    mode_read: Option<(
-        Receiver<zbus::Result<acct::PasswordMode>>,
-        Option<propsheet::Event>,
-    )>,
+    mode_read: Option<(Receiver<zbus::Result<acct::PasswordMode>>, Option<propsheet::Event>)>,
     told: Option<Receiver<acct::Told>>,
     /// An account was added or deleted while a job was out: read the list again after it.
     reread: bool,
@@ -313,10 +310,7 @@ impl AccountsApp {
             changed = true;
             // A queued start owns the dialog: the earlier add's last steps are not its own.
             let queued = self.fingers.queued.is_some();
-            let dialog = self
-                .add_finger
-                .as_mut()
-                .filter(|d| d.generation == from && !queued);
+            let dialog = self.add_finger.as_mut().filter(|d| d.generation == from && !queued);
             if let Some(d) = dialog {
                 for step in steps {
                     match step {
@@ -331,10 +325,7 @@ impl AccountsApp {
             reread |= ended.is_some();
             if ended.is_some()
                 && let Some((from, finger)) = self.fingers.queued.take()
-                && self
-                    .add_finger
-                    .as_ref()
-                    .is_some_and(|d| d.generation == from)
+                && self.add_finger.as_ref().is_some_and(|d| d.generation == from)
             {
                 self.start_add(finger);
             }
@@ -358,12 +349,8 @@ impl AccountsApp {
                 let (scan, stages) = self.fingers.scan();
                 self.fingers.opened += 1;
                 let from = self.fingers.opened;
-                self.add_finger = Some(AddFinger::new(
-                    added.unwrap_or_default(),
-                    scan,
-                    stages,
-                    from,
-                ));
+                self.add_finger =
+                    Some(AddFinger::new(added.unwrap_or_default(), scan, stages, from));
             }
             fingerprints::Action::Delete(f) => self.delete_fingers(Some(f)),
             fingerprints::Action::DeleteAll => {
@@ -537,11 +524,7 @@ impl AccountsApp {
                     w.wake();
                 }
             };
-            let done = if ops.is_empty() {
-                Ok(())
-            } else {
-                (src.apply)(&ops, &said)
-            };
+            let done = if ops.is_empty() { Ok(()) } else { (src.apply)(&ops, &said) };
             let mut read = (src.read)();
             if let (Ok(()), Ok(rows)) = (&done, &mut read) {
                 for u in rows {
@@ -589,13 +572,8 @@ impl AccountsApp {
     }
 
     fn last_admin(&self, uid: u32) -> bool {
-        let admins: Vec<u32> = self
-            .users
-            .rows
-            .iter()
-            .filter(|u| u.admin && !u.off)
-            .map(|u| u.uid)
-            .collect();
+        let admins: Vec<u32> =
+            self.users.rows.iter().filter(|u| u.admin && !u.off).map(|u| u.uid).collect();
         admins == [uid]
     }
 
@@ -647,10 +625,7 @@ impl AccountsApp {
             self.reread = false;
             self.run(Vec::new(), After::Read);
         }
-        let ours = self
-            .props
-            .as_ref()
-            .is_some_and(|p| moved.contains(&p.user.path));
+        let ours = self.props.as_ref().is_some_and(|p| moved.contains(&p.user.path));
         if ours {
             let then = self.mode_read.take().and_then(|(_, then)| then);
             self.read_mode(then);
@@ -823,9 +798,7 @@ impl AccountsApp {
 
     fn row_pictures(&self, rows: &[User]) -> Vec<Canvas> {
         let px = self.forms.text.px(ROW_PX);
-        rows.iter()
-            .map(|u| picture::of_user(u, self.interface(), px))
-            .collect()
+        rows.iter().map(|u| picture::of_user(u, self.interface(), px)).collect()
     }
 
     fn interface(&self) -> Interface {
@@ -914,11 +887,7 @@ impl AccountsApp {
         let Some(u) = self.user(uid) else {
             return false;
         };
-        let mut text = tr!(
-            "accounts-delete-text",
-            name = u.named(),
-            home = u.home.as_str()
-        );
+        let mut text = tr!("accounts-delete-text", name = u.named(), home = u.home.as_str());
         if let Some(more) = others_text(&others) {
             text.push('\n');
             text.push_str(&more);
@@ -1002,22 +971,16 @@ impl AccountsApp {
             let changed = match &ev {
                 Event::Pointer(PointerInput::Motion { x, y }) => list.hover(list_r, *x, *y, &cm),
                 Event::Pointer(PointerInput::Leave) => list.leave(),
-                Event::Pointer(PointerInput::Release {
-                    button: BTN_LEFT, ..
-                }) => list.release(),
+                Event::Pointer(PointerInput::Release { button: BTN_LEFT, .. }) => list.release(),
                 _ => false,
             };
             changed && ctx.styled()
         };
         let out = match ev {
             Event::CloseRequest => users::Outcome::Close,
-            Event::Pointer(PointerInput::Press {
-                x,
-                y,
-                button: BTN_LEFT,
-                time,
-                ..
-            }) if list_r.contains(x, y) => {
+            Event::Pointer(PointerInput::Press { x, y, button: BTN_LEFT, time, .. })
+                if list_r.contains(x, y) =>
+            {
                 let at = ctx.theme.metrics.click(x, y, time);
                 self.users.list_press(at, &cm)
             }
@@ -1068,10 +1031,7 @@ impl AccountsApp {
                 self.close_add();
                 Reply::redraw_all()
             }
-            users::Outcome::Close => Reply {
-                quit: true,
-                ..Reply::none()
-            },
+            users::Outcome::Close => Reply { quit: true, ..Reply::none() },
             users::Outcome::Add => {
                 self.open_add();
                 Reply::redraw_all()
@@ -1231,13 +1191,7 @@ impl AccountsApp {
         };
         let out = match ev {
             Event::CloseRequest => keepfiles::Outcome::Cancel,
-            Event::Pointer(PointerInput::Press {
-                x,
-                y,
-                button: BTN_LEFT,
-                time,
-                ..
-            }) => {
+            Event::Pointer(PointerInput::Press { x, y, button: BTN_LEFT, time, .. }) => {
                 let px = d.form.units().px(ctx.base_px());
                 let hit = d.form.hit(x, y, &ctx.text, px);
                 d.press(hit, ctx.theme.metrics.click(x, y, time))
@@ -1332,10 +1286,7 @@ impl AccountsApp {
     }
 
     fn picture_picked(&mut self, path: &Path) {
-        let px = self
-            .props
-            .as_ref()
-            .map_or(props::PREVIEW_PX, |p| p.preview_px());
+        let px = self.props.as_ref().map_or(props::PREVIEW_PX, |p| p.preview_px());
         match picture::load_file(path, px) {
             Some(c) => {
                 if let Some(p) = &mut self.props {
@@ -1343,10 +1294,7 @@ impl AccountsApp {
                 }
             }
             None => {
-                let name = path
-                    .file_name()
-                    .unwrap_or(path.as_os_str())
-                    .to_string_lossy();
+                let name = path.file_name().unwrap_or(path.as_os_str()).to_string_lossy();
                 self.fail_over(PROPS, tr!("accounts-not-a-picture", name = name.as_ref()));
             }
         }
@@ -1477,8 +1425,7 @@ impl App for AccountsApp {
         {
             self.regrow();
         }
-        self.users
-            .restyle(page::inks(&self.forms.paint()).is_some());
+        self.users.restyle(page::inks(&self.forms.paint()).is_some());
         self.sync_row(ctx);
         let mut reply = self.dispatch(win, ev, ctx);
         let handing = (self.asking.iter()).any(|(_, a)| matches!(a, Ask::HandOver { .. }));
@@ -1497,10 +1444,7 @@ impl App for AccountsApp {
         let cs = &ctx.theme.colors;
         let forms = ctx.forms();
         let px = forms.fonts.size_px;
-        let paint = Paint {
-            s: 1,
-            ..forms.paint()
-        };
+        let paint = Paint { s: 1, ..forms.paint() };
         match win {
             PROPS => {
                 c.fill_rect(c.bounds(), cs.button_face);
@@ -1536,13 +1480,7 @@ impl App for AccountsApp {
             }
             BROWSE => {
                 if let Some(d) = &self.browse {
-                    d.draw(
-                        c,
-                        &ctx.text,
-                        &paint,
-                        Rect::new(0, 0, d.client().0, d.client().1),
-                        px,
-                    );
+                    d.draw(c, &ctx.text, &paint, Rect::new(0, 0, d.client().0, d.client().1), px);
                 }
             }
             w if self.asking.owns(w) => self.asking.draw(c, &forms, &ctx.text),
@@ -1685,10 +1623,8 @@ impl repriseapp::Extended for AccountsApp {
     }
 
     fn drop_file_dialog(&mut self, win: WinId) -> Option<FileDrop<'_>> {
-        (win == BROWSE).then_some(FileDrop {
-            dlg: self.browse.as_mut()?,
-            host: &mut self.browse_host,
-        })
+        (win == BROWSE)
+            .then_some(FileDrop { dlg: self.browse.as_mut()?, host: &mut self.browse_host })
     }
 }
 
@@ -1753,10 +1689,8 @@ mod tests {
 
     #[test]
     fn an_apply_dropped_behind_a_job_deletes_its_picture() {
-        let file = std::env::temp_dir().join(format!(
-            "reprise-accounts-dropped-{}.png",
-            std::process::id()
-        ));
+        let file = std::env::temp_dir()
+            .join(format!("reprise-accounts-dropped-{}.png", std::process::id()));
         std::fs::write(&file, "png").expect("write");
         let mut app = AccountsApp::new();
         let (_tx, rx) = channel();
@@ -1767,14 +1701,7 @@ mod tests {
             you: false,
         }];
         assert!(
-            !app.run(
-                ops,
-                After::Props {
-                    close: false,
-                    sheet: 0,
-                    uid: 1000
-                }
-            ),
+            !app.run(ops, After::Props { close: false, sheet: 0, uid: 1000 }),
             "a second job is dropped"
         );
         assert!(!file.exists(), "the dropped Apply's picture is gone");
@@ -1798,10 +1725,7 @@ mod tests {
     #[test]
     fn a_resize_after_an_interface_change_makes_the_pictures_layout_and_size_anew() {
         use reprisekit::art::userpic;
-        let shown = User {
-            stock: 3,
-            ..user(1001, "user", false, false)
-        };
+        let shown = User { stock: 3, ..user(1001, "user", false, false) };
         let mut app = stub_accounts(vec![shown], acct::PasswordMode::Regular);
         let stock = userpic::draw(userpic::ALL[3], ROW_PX);
         let silhouette = userpic::silhouette(ROW_PX);
@@ -1814,10 +1738,7 @@ mod tests {
         ] {
             ctx.theme = reprisekit::interfaces::theme_for(i);
             app.event(MAIN, Event::Resized, &mut ctx);
-            assert!(
-                app.users.pictures[0] == *want,
-                "{i:?} shows its own picture"
-            );
+            assert!(app.users.pictures[0] == *want, "{i:?} shows its own picture");
             assert_eq!(app.users.client(), client, "{i:?} lays the list out");
             let (w, h) = ctx.forms().text.size(client);
             assert_eq!(
@@ -1864,10 +1785,8 @@ mod tests {
                 &ctx,
             );
             assert_eq!(tree.unnamed(), Vec::<String>::new(), "pane {pane}");
-            let list = tree.find(
-                reprisekit::access::accesskit::Role::ListBox,
-                &tr!("accounts-list"),
-            );
+            let list =
+                tree.find(reprisekit::access::accesskit::Role::ListBox, &tr!("accounts-list"));
             assert!(list.is_some(), "the list is named");
         }
     }
@@ -1875,10 +1794,8 @@ mod tests {
     #[test]
     fn tab_in_the_window_passes_through_the_account_list() {
         let mut app = AccountsApp::new();
-        app.users.refresh(
-            vec![user(1000, "jo", true, true), user(1001, "al", false, false)],
-            faces(2),
-        );
+        app.users
+            .refresh(vec![user(1000, "jo", true, true), user(1001, "al", false, false)], faces(2));
         let mut ctx = test_ctx();
         ctx.size = app.users.client();
         let key = |sym| {
@@ -1937,11 +1854,7 @@ mod tests {
             Some("Cannot find 'zzz'. Check the spelling and try again.")
         );
         let edit = app.users.nav.row.crumbs.edit.combo.edit.as_ref();
-        assert_eq!(
-            edit.map(|e| e.selected_text()),
-            Some("zzz"),
-            "the address edits it again"
-        );
+        assert_eq!(edit.map(|e| e.selected_text()), Some("zzz"), "the address edits it again");
     }
 
     #[test]
@@ -1956,26 +1869,16 @@ mod tests {
         let input = |sym, shift, text: Option<&str>| repriseapp::KeyInput {
             sym,
             utf8: text.map(str::to_string),
-            mods: repriseapp::Mods {
-                shift,
-                ..Default::default()
-            },
+            mods: repriseapp::Mods { shift, ..Default::default() },
             edit: reprisekit::textedit::key_for(sym, false, shift, text),
         };
         for ch in ["j", "o"] {
-            app.nav_event(
-                &Event::Key(input(ch.as_bytes()[0].into(), false, Some(ch))),
-                &ctx,
-            );
+            app.nav_event(&Event::Key(input(ch.as_bytes()[0].into(), false, Some(ch))), &ctx);
         }
         app.nav_event(&Event::Key(input(keysym::HOME, true, None)), &ctx);
         app.nav_event(&Event::KeyUp(input(keysym::SHIFT_L, false, None)), &ctx);
         let offered = repriseapp::keys::take_clipboard_for_tests().copy_primary;
-        assert_eq!(
-            offered.as_deref(),
-            Some("jo"),
-            "letting Shift go offers the pick"
-        );
+        assert_eq!(offered.as_deref(), Some("jo"), "letting Shift go offers the pick");
 
         app.users.nav.set_focus(None);
         let search = app.users.nav.layout(&ctx).search;
@@ -1998,20 +1901,14 @@ mod tests {
         let mut app = AccountsApp::new();
         app.users.refresh(rows.clone(), faces(2));
         app.open_props(1000);
-        let after = After::Props {
-            close: true,
-            sheet: app.sheets,
-            uid: 1000,
-        };
+        let after = After::Props { close: true, sheet: app.sheets, uid: 1000 };
         app.props = None;
         app.open_props(1001);
         let p = app.props.as_mut().unwrap();
         let page = &mut p.sheet.pages[props::TAB_GENERAL];
         page.focus_id("name");
         let ev = page.key(form::Key::Char('x'));
-        p.event(propsheet::Event::Page(props::TAB_GENERAL, ev), |_| {
-            Err(String::new())
-        });
+        p.event(propsheet::Event::Page(props::TAB_GENERAL, ev), |_| Err(String::new()));
         let (tx, rx) = channel();
         let failed = Err(acct::Failure::Text("Not authorized.".into()));
         tx.send((failed, Ok(rows))).unwrap();
@@ -2020,10 +1917,7 @@ mod tests {
         let p = app.props.as_ref().expect("al's sheet stays open");
         assert_eq!(p.user.uid, 1001);
         assert!(p.dirty(), "al's edit stays");
-        assert_eq!(
-            error_text(&app).as_deref(),
-            Some("The account jo:\n\nNot authorized.")
-        );
+        assert_eq!(error_text(&app).as_deref(), Some("The account jo:\n\nNot authorized."));
     }
 
     #[test]
@@ -2036,21 +1930,14 @@ mod tests {
             app.users.refresh(rows.clone(), faces(2));
             app.open_props(1000);
             let (tx, rx) = channel();
-            let after = After::Props {
-                close: true,
-                sheet: app.sheets,
-                uid: 1000,
-            };
+            let after = After::Props { close: true, sheet: app.sheets, uid: 1000 };
             app.job = Some((rx, after));
             let mut ctx = test_ctx();
             assert!(
                 !app.event(MAIN, Event::CloseRequest, &mut ctx).quit,
                 "failed {failed}: the close waits for passwd"
             );
-            assert!(
-                app.hidden(),
-                "failed {failed}: the window is gone meanwhile"
-            );
+            assert!(app.hidden(), "failed {failed}: the window is gone meanwhile");
             let done = match failed {
                 true => Err(acct::Failure::Text(WRONG.into())),
                 false => Ok(()),
@@ -2079,8 +1966,7 @@ mod tests {
         let mut al = user(1001, "mallory", false, false);
         al.real_name = "Jo Doe".into();
         let mut app = AccountsApp::new();
-        app.users
-            .refresh(vec![user(1000, "jo", true, true), al], faces(2));
+        app.users.refresh(vec![user(1000, "jo", true, true), al], faces(2));
         app.ask_remove(1001, &mut test_ctx());
         let text = app.asking.up().map(|(b, _)| b.fields.text.clone());
         assert!(
@@ -2145,10 +2031,7 @@ mod tests {
         app.job = Some((rx, After::Remove));
         assert!(app.accounts_done());
         assert!(app.props.is_none());
-        assert!(
-            app.rd_password.is_none(),
-            "no dialog is left without its sheet"
-        );
+        assert!(app.rd_password.is_none(), "no dialog is left without its sheet");
     }
 
     #[test]
@@ -2186,22 +2069,11 @@ mod tests {
         let row = |app: &AccountsApp, i: i32| {
             let form = &app.keep_files.as_ref().unwrap().form;
             let list = form.item("who").unwrap().rect;
-            (
-                list.x + 20,
-                list.y + 2 + ctx.theme.controls().list_row * i + 4,
-            )
+            (list.x + 20, list.y + 2 + ctx.theme.controls().list_row * i + 4)
         };
 
         let mut app = opened();
-        let ok = centre(
-            app.keep_files
-                .as_ref()
-                .unwrap()
-                .form
-                .item("ok")
-                .unwrap()
-                .rect,
-        );
+        let ok = centre(app.keep_files.as_ref().unwrap().form.item("ok").unwrap().rect);
         app.keep_files_event(press(ok, 1000), &ctx);
         app.keep_files_event(release(ok), &ctx);
         assert!(app.keep_files.is_none(), "OK closes the box");
@@ -2219,11 +2091,7 @@ mod tests {
 
     #[test]
     fn an_account_says_switched_off_once_this_window_did_it_and_password_locked_before() {
-        let row = |off| User {
-            path: "/al".into(),
-            off,
-            ..user(1001, "al", false, false)
-        };
+        let row = |off| User { path: "/al".into(), off, ..user(1001, "al", false, false) };
         let rows = |off| vec![user(1000, "jo", true, true), row(off)];
         let mut app = stub_accounts(rows(true), acct::PasswordMode::Regular);
         let mut run = |ops: Vec<Op>, off| {
@@ -2232,10 +2100,7 @@ mod tests {
             assert!(app.accounts_done());
             users::caption(app.user(1001).unwrap()).replace("Standard user - al", "")
         };
-        let switch_off = || Op::SwitchOff {
-            path: "/al".into(),
-            login: "al".into(),
-        };
+        let switch_off = || Op::SwitchOff { path: "/al".into(), login: "al".into() };
         assert_eq!(run(vec![], true), " - Password locked");
         assert_eq!(run(vec![], false), "");
         assert_eq!(run(vec![switch_off()], true), " - Switched off");
@@ -2284,11 +2149,7 @@ mod tests {
         assert_eq!(app.parent(ADD_FINGER), Some(PROPS));
         app.fingers_action(fingerprints::Action::DeleteAll, &mut test_ctx());
         let question = app.asking.win().expect("Delete All is up");
-        assert_eq!(
-            app.parent(question),
-            Some(PROPS),
-            "Delete All covers the sheet"
-        );
+        assert_eq!(app.parent(question), Some(PROPS), "Delete All covers the sheet");
         app.close_props();
         assert!(app.asking.is_empty(), "Delete All leaves with the sheet");
         app.ask_remove(1001, &mut test_ctx());
@@ -2316,36 +2177,20 @@ mod tests {
         app.users.refresh(rows.clone(), faces(2));
         app.open_props(1000);
         app.submitted(props::Outcome::Refuse("refused".into()));
-        assert_eq!(
-            error_over(&app),
-            Some(PROPS),
-            "the refusal covers the sheet"
-        );
-        let after = After::Props {
-            close: true,
-            sheet: app.sheets,
-            uid: 1000,
-        };
+        assert_eq!(error_over(&app), Some(PROPS), "the refusal covers the sheet");
+        let after = After::Props { close: true, sheet: app.sheets, uid: 1000 };
         job_fails(&mut app, after, rows.clone());
         assert!(app.props.is_some(), "a failed OK keeps the sheet");
         app.error.close();
         assert_eq!(error_text(&app).as_deref(), Some("Not authorized."));
-        assert_eq!(
-            error_over(&app),
-            Some(PROPS),
-            "Apply's failure covers the sheet"
-        );
+        assert_eq!(error_over(&app), Some(PROPS), "Apply's failure covers the sheet");
         app.ask_remove(1001, &mut test_ctx());
         app.fail("about the list".into());
 
         app.props_event(Event::CloseRequest, &mut test_ctx());
         assert!(app.props.is_none());
         assert_eq!(error_text(&app).as_deref(), Some("about the list"));
-        assert_eq!(
-            app.error.boxes().count(),
-            1,
-            "the sheet's error left with it"
-        );
+        assert_eq!(app.error.boxes().count(), 1, "the sheet's error left with it");
         assert_eq!(error_over(&app), Some(MAIN));
     }
 
@@ -2363,33 +2208,18 @@ mod tests {
         page.set_check("standard", false);
         page.set_check("admin", true);
         page.set_check("remote", true);
-        let after = After::Props {
-            close: true,
-            sheet: app.sheets,
-            uid: 1001,
-        };
+        let after = After::Props { close: true, sheet: app.sheets, uid: 1001 };
         let said = "The other changes to the account were made.";
-        let failed = acct::Failure::Partly {
-            text: said.into(),
-            picture: true,
-        };
+        let failed = acct::Failure::Partly { text: said.into(), picture: true };
         // The full name is another program's change meanwhile.
-        let fresh = User {
-            admin: true,
-            real_name: "Al Bo".into(),
-            ..al
-        };
+        let fresh = User { admin: true, real_name: "Al Bo".into(), ..al };
         let (tx, rx) = channel();
-        tx.send((Err(failed), Ok(vec![rows[0].clone(), fresh])))
-            .unwrap();
+        tx.send((Err(failed), Ok(vec![rows[0].clone(), fresh]))).unwrap();
         app.job = Some((rx, after));
         assert!(app.accounts_done());
         assert_eq!(error_text(&app).as_deref(), Some(said));
         let p = app.props.as_ref().expect("the sheet stays");
-        let remote = Op::RemoteLogOn {
-            login: "al".into(),
-            on: true,
-        };
+        let remote = Op::RemoteLogOn { login: "al".into(), on: true };
         assert_eq!(p.ops(|_| Err("a picture".into())), Ok(vec![remote]));
     }
 
@@ -2422,11 +2252,7 @@ mod tests {
         assert!(app.add.is_none());
         assert!(!app.error.is_shown(), "the error left with the dialog");
         job_fails(&mut app, after, rows);
-        assert_eq!(
-            error_over(&app),
-            Some(MAIN),
-            "with no dialog the main window"
-        );
+        assert_eq!(error_over(&app), Some(MAIN), "with no dialog the main window");
     }
 
     fn create_op(login: &str) -> Op {
@@ -2442,8 +2268,7 @@ mod tests {
     #[test]
     fn a_create_failing_after_add_account_was_opened_again_covers_the_main_window() {
         let mut app = AccountsApp::new();
-        app.users
-            .refresh(vec![user(1000, "jo", true, true)], faces(1));
+        app.users.refresh(vec![user(1000, "jo", true, true)], faces(1));
         app.open_add();
         app.create(create_op("al"));
         app.add_event(Event::CloseRequest, &test_ctx());
@@ -2459,15 +2284,10 @@ mod tests {
     #[test]
     fn a_create_landing_after_add_account_was_opened_again_lists_the_account_and_leaves_the_new_dialog()
      {
-        let mut app = stub_accounts(
-            vec![user(1000, "jo", true, true)],
-            acct::PasswordMode::Regular,
-        );
+        let mut app =
+            stub_accounts(vec![user(1000, "jo", true, true)], acct::PasswordMode::Regular);
         app.open_add();
-        ROWS.set(vec![
-            user(1000, "jo", true, true),
-            user(1001, "al", false, false),
-        ]);
+        ROWS.set(vec![user(1000, "jo", true, true), user(1001, "al", false, false)]);
         app.create(create_op("al"));
         app.add_event(Event::CloseRequest, &test_ctx());
         app.open_add();
@@ -2533,18 +2353,12 @@ mod tests {
             Some(form::Control::Label { text, .. }) => text.clone(),
             _ => String::new(),
         };
-        let delete = Op::Delete {
-            uid: 1001,
-            files: acct::Files::Keep,
-        };
+        let delete = Op::Delete { uid: 1001, files: acct::Files::Keep };
         assert!(app.run(vec![delete], After::Remove));
         assert!(app.stepped());
         assert_eq!(intro(&app), "Handing over the account's files...");
         assert!(app.accounts_done());
-        assert_eq!(
-            intro(&app),
-            "Pick an account to change, or add one for someone new."
-        );
+        assert_eq!(intro(&app), "Pick an account to change, or add one for someone new.");
     }
 
     #[test]
@@ -2583,10 +2397,7 @@ mod tests {
             [Op::HandOver(left)] if left.uid == 1001 => Ok(()),
             ops => panic!("{ops:?}"),
         };
-        app.delete(Op::Delete {
-            uid: 1001,
-            files: acct::Files::Keep,
-        });
+        app.delete(Op::Delete { uid: 1001, files: acct::Files::Keep });
         app.closing = true;
         let r = app.event(MAIN, Event::Wake, &mut test_ctx());
         assert!(!r.quit, "a closed window waits for the answer");
@@ -2615,10 +2426,9 @@ mod tests {
 
     #[test]
     fn a_list_that_cannot_be_read_asks_for_the_package_only_when_the_service_is_missing() {
-        for (name, says) in [
-            ("ServiceUnknown", tr!("accounts-unreadable")),
-            ("NoReply", tr!("accounts-unread")),
-        ] {
+        for (name, says) in
+            [("ServiceUnknown", tr!("accounts-unreadable")), ("NoReply", tr!("accounts-unread"))]
+        {
             let mut app = AccountsApp::new();
             let name = format!("org.freedesktop.DBus.Error.{name}");
             let (tx, rx) = channel();
@@ -2635,18 +2445,10 @@ mod tests {
         let mut al = user(1001, "al", false, false);
         al.real_name = "Al Bo".into();
         (al.logged_on, al.online) = (true, true);
-        let logged_off = User {
-            logged_on: false,
-            online: false,
-            ..al.clone()
-        };
+        let logged_off = User { logged_on: false, online: false, ..al.clone() };
         let mut app = stub_accounts(vec![user(1000, "jo", true, true), al], Default::default());
         app.ask_remove(1001, &mut test_ctx());
-        let (text, ask) = app
-            .asking
-            .up()
-            .map(|(b, a)| (b.fields.text.clone(), a))
-            .unwrap();
+        let (text, ask) = app.asking.up().map(|(b, a)| (b.fields.text.clone(), a)).unwrap();
         assert_eq!(
             text,
             "Al Bo (al) is logged on. To delete the account, log them off first. This ends every \
@@ -2673,14 +2475,8 @@ mod tests {
         al.online = true;
         let mut app = stub_accounts(vec![user(1000, "jo", true, true), al], Default::default());
         app.ask_remove(1001, &mut test_ctx());
-        let (text, ask) = (app.asking.up())
-            .map(|(b, a)| (b.fields.text.clone(), a))
-            .unwrap();
-        assert_eq!(
-            ask,
-            &Ask::LogOff(1001),
-            "a lingering user manager or a cron job"
-        );
+        let (text, ask) = (app.asking.up()).map(|(b, a)| (b.fields.text.clone(), a)).unwrap();
+        assert_eq!(ask, &Ask::LogOff(1001), "a lingering user manager or a cron job");
         assert_eq!(
             text,
             "al still has programs running, such as services or scheduled tasks. To delete the \
@@ -2732,10 +2528,8 @@ mod tests {
             delete: |_| Err(reprisebus::fprint::Refusal::NotAuthorized),
             add: |_, _, _| Ok(()),
         };
-        app.users.refresh(
-            vec![user(1000, "jo", true, true), user(1001, "al", false, false)],
-            faces(2),
-        );
+        app.users
+            .refresh(vec![user(1000, "jo", true, true), user(1001, "al", false, false)], faces(2));
         app
     }
 
@@ -2747,10 +2541,7 @@ mod tests {
         app.props = None;
         app.open_props(1000);
         assert!(app.fingers_done());
-        assert_eq!(
-            app.props.unwrap().fingers(),
-            [fingerprints::Finger::RightIndex]
-        );
+        assert_eq!(app.props.unwrap().fingers(), [fingerprints::Finger::RightIndex]);
     }
 
     #[test]
@@ -2765,11 +2556,7 @@ mod tests {
             error_text(&app).as_deref(),
             Some("You weren't allowed to delete the fingerprint.")
         );
-        assert_eq!(
-            error_over(&app),
-            Some(PROPS),
-            "the refusal covers the sheet"
-        );
+        assert_eq!(error_over(&app), Some(PROPS), "the refusal covers the sheet");
         assert_eq!(app.fingers.found, Some(virtual_reader()));
         assert!(!app.fingers.facts(true).busy);
     }
@@ -2782,11 +2569,7 @@ mod tests {
         app.fingers_done();
         app.fingers_action(fingerprints::Action::Add, &mut test_ctx());
         let d = app.add_finger.as_mut().unwrap();
-        assert_eq!(
-            d.picked(),
-            Some(fingerprints::Finger::LeftThumb),
-            "right index is added"
-        );
+        assert_eq!(d.picked(), Some(fingerprints::Finger::LeftThumb), "right index is added");
         d.event(form::Event::Default);
         let send = |app: &mut AccountsApp, from| {
             let (tx, rx) = channel();
@@ -2798,19 +2581,11 @@ mod tests {
         };
         send(&mut app, 0);
         let d = app.add_finger.as_ref().unwrap();
-        assert!(
-            matches!(d.step, addfinger::Step::Waiting(_)),
-            "{:?}",
-            d.step
-        );
+        assert!(matches!(d.step, addfinger::Step::Waiting(_)), "{:?}", d.step);
         let from = d.generation;
         send(&mut app, from);
         let d = app.add_finger.as_ref().unwrap();
-        assert!(
-            matches!(d.step, addfinger::Step::Scanning { .. }),
-            "{:?}",
-            d.step
-        );
+        assert!(matches!(d.step, addfinger::Step::Scanning { .. }), "{:?}", d.step);
     }
 
     #[test]
@@ -2834,22 +2609,12 @@ mod tests {
             "waits instead of refusing: {:?}",
             d.step
         );
-        assert_eq!(
-            app.fingers.queued,
-            Some((from, fingerprints::Finger::LeftThumb))
-        );
+        assert_eq!(app.fingers.queued, Some((from, fingerprints::Finger::LeftThumb)));
         tx.send(fingers::Msg::Step(Adding::Started)).unwrap();
-        tx.send(fingers::Msg::Ended(Err(
-            reprisebus::fprint::Refusal::Failed,
-        )))
-        .unwrap();
+        tx.send(fingers::Msg::Ended(Err(reprisebus::fprint::Refusal::Failed))).unwrap();
         app.fingers_done();
         assert_eq!(app.fingers.queued, None);
-        assert_eq!(
-            app.fingers.add.as_ref().map(|a| a.from),
-            Some(from),
-            "the queued add starts"
-        );
+        assert_eq!(app.fingers.add.as_ref().map(|a| a.from), Some(from), "the queued add starts");
         let d = app.add_finger.as_ref().unwrap();
         assert!(
             matches!(d.step, addfinger::Step::Waiting(_)),
@@ -2890,10 +2655,7 @@ mod tests {
             let page = &mut app.props.as_mut().unwrap().sheet.pages[props::TAB_PASSWORD];
             page.focus_id(id);
             let ev = page.key(form::Key::Char(ch));
-            app.sheet_event(
-                propsheet::Event::Page(props::TAB_PASSWORD, ev),
-                &mut test_ctx(),
-            );
+            app.sheet_event(propsheet::Event::Page(props::TAB_PASSWORD, ev), &mut test_ctx());
         }
     }
 
@@ -2904,10 +2666,7 @@ mod tests {
     }
 
     fn you_with(mode: acct::PasswordMode) -> User {
-        User {
-            password_mode: mode,
-            ..user(1000, "jo", true, true)
-        }
+        User { password_mode: mode, ..user(1000, "jo", true, true) }
     }
 
     #[test]
@@ -2935,10 +2694,7 @@ mod tests {
         let mut app = password_alone(vec![you_with(Regular)], &mut ctx);
         let p = app.props.as_ref().expect("your sheet opens");
         assert_eq!(p.sheet.tabs.open, props::TAB_PASSWORD);
-        assert!(
-            repriseapp::Extended::hidden(&app),
-            "the list window stays hidden"
-        );
+        assert!(repriseapp::Extended::hidden(&app), "the list window stays hidden");
         assert!(
             app.event(PROPS, Event::CloseRequest, &mut ctx).quit,
             "closing the sheet ends Accounts"
@@ -2957,21 +2713,14 @@ mod tests {
     #[test]
     fn a_sheet_reads_its_password_mode_as_your_own_only_on_your_account() {
         use acct::PasswordMode::{AtLogin, Empty};
-        let sam = User {
-            password_mode: AtLogin,
-            ..user(1001, "sam", false, false)
-        };
+        let sam = User { password_mode: AtLogin, ..user(1001, "sam", false, false) };
         let mut app = stub_accounts(vec![you_with(AtLogin), sam], AtLogin);
         app.accounts.password_mode = |_, you| Ok(if you { Empty } else { AtLogin });
         let mut ctx = test_ctx();
         for (uid, mode) in [(1000, Empty), (1001, AtLogin)] {
             app.open_props(uid);
             app.event(MAIN, Event::Wake, &mut ctx);
-            assert_eq!(
-                app.props.as_ref().unwrap().user.password_mode,
-                mode,
-                "{uid}"
-            );
+            assert_eq!(app.props.as_ref().unwrap().user.password_mode, mode, "{uid}");
             app.close_props();
         }
     }
@@ -2988,10 +2737,7 @@ mod tests {
         MODE.set(Empty);
         assert!(apply_lit(&app));
         app.sheet_event(propsheet::Event::Apply, &mut ctx);
-        assert!(
-            APPLIED.with_borrow(Vec::is_empty),
-            "Apply waits for the mode"
-        );
+        assert!(APPLIED.with_borrow(Vec::is_empty), "Apply waits for the mode");
         assert!(!apply_lit(&app), "Apply greys while the mode is read");
         app.event(MAIN, Event::Wake, &mut ctx);
         app.event(MAIN, Event::Wake, &mut ctx);
@@ -3021,10 +2767,7 @@ mod tests {
         MODE.set(Regular);
         app.sheet_event(propsheet::Event::Ok, &mut ctx);
         app.event(MAIN, Event::Wake, &mut ctx);
-        assert_eq!(
-            error_text(&app).as_deref(),
-            Some("Type your current password first.")
-        );
+        assert_eq!(error_text(&app).as_deref(), Some("Type your current password first."));
         assert!(APPLIED.with_borrow(Vec::is_empty));
         let p = app.props.as_ref().expect("the sheet stays open");
         assert_eq!(
@@ -3055,10 +2798,7 @@ mod tests {
         job_tx.send((Ok(()), Ok(vec![jo, al]))).unwrap();
         app.event(MAIN, Event::Wake, &mut ctx);
         app.event(MAIN, Event::Wake, &mut ctx);
-        assert!(
-            app.user(1001).is_none(),
-            "a delete told while a job was out is read after it"
-        );
+        assert!(app.user(1001).is_none(), "a delete told while a job was out is read after it");
     }
 
     #[test]

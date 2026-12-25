@@ -28,10 +28,7 @@ pub struct Asker {
 impl Asker {
     /// The app `app_id` as the maker of `session`; None when the handle names no connection.
     pub fn of(app_id: &str, session: &str) -> Option<Asker> {
-        Some(Asker {
-            app: app_id.to_string(),
-            sender: crate::trusted::session_sender(session)?,
-        })
+        Some(Asker { app: app_id.to_string(), sender: crate::trusted::session_sender(session)? })
     }
 }
 
@@ -82,20 +79,9 @@ impl Shares {
         let now = Instant::now();
         let mut map = lock(&self.0);
         map.retain(|_, a| a.pending > 0 || !a.lapsed(now));
-        let allowed = Allowed {
-            to,
-            picture: picture.clone(),
-            live: 1,
-            pending: 0,
-            until: now,
-        };
+        let allowed = Allowed { to, picture: picture.clone(), live: 1, pending: 0, until: now };
         map.insert(id.clone(), allowed);
-        Some(Held {
-            shares: self.clone(),
-            id,
-            picture,
-            live: true,
-        })
+        Some(Held { shares: self.clone(), id, picture, live: true })
     }
 
     /// The share `id` for a restore by `by` with `cursor_mode`, until it is dropped or
@@ -125,9 +111,7 @@ impl Shares {
     /// End every share allowed for `app`; their ids.
     pub fn end_app(&self, app: &str) -> Vec<String> {
         let mut map = lock(&self.0);
-        map.extract_if(|_, a| a.to.app == app)
-            .map(|(id, _)| id)
-            .collect()
+        map.extract_if(|_, a| a.to.app == app).map(|(id, _)| id).collect()
     }
 
     pub fn end_all(&self) {
@@ -156,10 +140,7 @@ impl Held {
     /// share ended since the claim or shows another output: the session must not start.
     pub fn begin(&mut self, output: Option<u32>) -> bool {
         let mut map = lock(&self.shares.0);
-        let Some(a) = map
-            .get_mut(&self.id)
-            .filter(|_| output == self.picture.output)
-        else {
+        let Some(a) = map.get_mut(&self.id).filter(|_| output == self.picture.output) else {
             return false;
         };
         a.pending -= 1;
@@ -211,18 +192,11 @@ mod tests {
     const METADATA: u32 = 4;
 
     fn asker(app: &str, sender: &str) -> Asker {
-        Asker {
-            app: app.into(),
-            sender: sender.into(),
-        }
+        Asker { app: app.into(), sender: sender.into() }
     }
 
     fn screen() -> Picture {
-        Picture {
-            target: Target::Output("DP-1".into()),
-            output: Some(41),
-            cursor_mode: EMBEDDED,
-        }
+        Picture { target: Target::Output("DP-1".into()), output: Some(41), cursor_mode: EMBEDDED }
     }
 
     #[test]
@@ -325,24 +299,15 @@ mod tests {
 
     #[test]
     fn another_monitor_on_the_same_connector_is_not_the_shares_source() {
-        let output = |name: &str, global| OutputInfo {
-            name: name.into(),
-            global,
-            ..Default::default()
-        };
-        let window = |id: &str| ToplevelInfo {
-            identifier: id.into(),
-            ..Default::default()
-        };
+        let output =
+            |name: &str, global| OutputInfo { name: name.into(), global, ..Default::default() };
+        let window = |id: &str| ToplevelInfo { identifier: id.into(), ..Default::default() };
         let listed = |p: &Picture, o, w| p.is_listed(&(vec![o], vec![w]));
         assert!(listed(&screen(), output("DP-1", 41), window("w1")));
         assert!(!listed(&screen(), output("DP-1", 77), window("w1")));
         assert!(!listed(&screen(), output("DP-2", 41), window("w1")));
-        let w1 = Picture {
-            target: Target::Toplevel("w1".into()),
-            output: None,
-            cursor_mode: EMBEDDED,
-        };
+        let w1 =
+            Picture { target: Target::Toplevel("w1".into()), output: None, cursor_mode: EMBEDDED };
         assert!(listed(&w1, output("DP-1", 41), window("w1")));
         assert!(!listed(&w1, output("DP-1", 41), window("w2")));
     }

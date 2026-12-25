@@ -82,13 +82,7 @@ fn level(from: f32, since: Instant, now: Instant, ms: f32, toward: f32) -> f32 {
 pub fn leave(state: &mut State, tree: TreeId, key: PopupKey, backdrop: Option<(Backdrop, TreeId)>) {
     state.popup_fades.arriving.retain(|a| a.tree != tree);
     let from = state.scene.opacity(tree).unwrap_or(1.0);
-    let l = Leaving {
-        tree,
-        key,
-        from,
-        since: crate::animclock::now(),
-        backdrop,
-    };
+    let l = Leaving { tree, key, from, since: crate::animclock::now(), backdrop };
     if !fades(state) || from <= 0.0 {
         finish(state, l);
         return;
@@ -109,11 +103,7 @@ pub fn unrolled_so_far(state: &mut State, tree: TreeId, opened: Instant) {
 /// The opacity popup `key`'s fading tree had reached, which goes now for the popup opening again
 /// in its place; None when none fades.
 pub fn reclaim(state: &mut State, key: &PopupKey) -> Option<f32> {
-    let i = state
-        .popup_fades
-        .leaving
-        .iter()
-        .position(|l| l.key == *key)?;
+    let i = state.popup_fades.leaving.iter().position(|l| l.key == *key)?;
     let l = state.popup_fades.leaving.remove(i);
     let at = state.scene.opacity(l.tree).unwrap_or(0.0);
     finish(state, l);
@@ -145,17 +135,15 @@ pub fn output_gone(state: &mut State, output: &Output) {
         | PopupKey::TrayFlyout(o)
         | PopupKey::Osd(o) => o == output,
     };
-    let (gone, kept) = std::mem::take(&mut state.popup_fades.leaving)
-        .into_iter()
-        .partition(|l| on(&l.key));
+    let (gone, kept) =
+        std::mem::take(&mut state.popup_fades.leaving).into_iter().partition(|l| on(&l.key));
     state.popup_fades.leaving = kept;
     for l in gone {
         finish(state, l);
     }
     let fades = &mut state.popup_fades;
-    let (shown, kept) = std::mem::take(&mut fades.arriving)
-        .into_iter()
-        .partition(|a| a.output == *output);
+    let (shown, kept) =
+        std::mem::take(&mut fades.arriving).into_iter().partition(|a| a.output == *output);
     fades.arriving = kept;
     for a in shown {
         state.scene.set_opacity(a.tree, 1.0);

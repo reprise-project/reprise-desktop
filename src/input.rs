@@ -132,9 +132,7 @@ impl Hit {
     /// The client surface it lies on, with its origin.
     pub(crate) fn client(&self) -> Option<(WlSurface, Point<f64, Logical>)> {
         match self {
-            Hit::Surface {
-                surface, origin, ..
-            } => Some((surface.clone(), *origin)),
+            Hit::Surface { surface, origin, .. } => Some((surface.clone(), *origin)),
             _ => None,
         }
     }
@@ -260,7 +258,9 @@ pub enum Interaction {
     },
     /// A tray arrow held down (`trayreveal`): it opens or shuts its run on
     /// the release over it, and draws held while the pointer is on it.
-    ArrowPress { bar: TreeId },
+    ArrowPress {
+        bar: TreeId,
+    },
     /// A tray icon held by the left button (`tray::drag`): the release activates it, unless the
     /// pointer went `desktop::DRAG_PX` from `p0` and so is `dragging` it along the row.
     TrayPress {
@@ -286,15 +286,26 @@ pub enum Interaction {
     /// An unlocked bar's inner edge held down: the bars take the width
     /// or rows the pointer gives them, `grab` px past its depth into the
     /// output, and the release keeps them (`bardrag`).
-    BarSize { bar: TreeId, grab: i32 },
+    BarSize {
+        bar: TreeId,
+        grab: i32,
+    },
     /// A button held on desktop icons or a Start menu program
     /// (`dragview`): past `desktop::DRAG_PX` from the press at (`x0`, `y0`)
     /// the drag has `started`; a right press that stays put opens the
     /// icon's menu on the release.
-    Drag { x0: f64, y0: f64, started: bool },
+    Drag {
+        x0: f64,
+        y0: f64,
+        started: bool,
+    },
     /// A Start menu row held by the left button (`State::start_drag`): it moves once the drag
     /// has `started`, past the drag distance from (`x0`, `y0`); a release before that picks it.
-    StartRowDrag { x0: f64, y0: f64, started: bool },
+    StartRowDrag {
+        x0: f64,
+        y0: f64,
+        started: bool,
+    },
     /// A left press on empty desktop: the marquee (`desktopview`).
     Marquee,
     /// A desktop widget held by the left button (`deskwidgets`).
@@ -303,9 +314,15 @@ pub enum Interaction {
     Stir,
     /// The pointer drags a selection in an edit field (a dialog's, the
     /// desktop rename), or a form's thumb.
-    FieldDrag { editor: crate::caret::Editor },
+    FieldDrag {
+        editor: crate::caret::Editor,
+    },
     /// A dialog held by its caption; `dx`/`dy` are the grab offset from its origin.
-    DialogMove { index: usize, dx: f64, dy: f64 },
+    DialogMove {
+        index: usize,
+        dx: f64,
+        dy: f64,
+    },
     /// A dialog's push button held down: it draws pushed while the
     /// pointer is on it and acts on the release over it.
     DialogPress,
@@ -401,13 +418,8 @@ impl Interaction {
     pub fn is_keyboard(self) -> bool {
         matches!(
             self,
-            Interaction::Move {
-                origin: Some(_),
-                ..
-            } | Interaction::Resize {
-                keyboard: Some(_),
-                ..
-            }
+            Interaction::Move { origin: Some(_), .. }
+                | Interaction::Resize { keyboard: Some(_), .. }
         )
     }
 }
@@ -417,11 +429,7 @@ impl Interaction {
 pub fn clamp_to(pos: Point<f64, Logical>, area: Rectangle<i32, Logical>) -> Point<f64, Logical> {
     let max_x = (f64::from(area.loc.x) + f64::from(area.size.w) - 1.0).max(f64::from(area.loc.x));
     let max_y = (f64::from(area.loc.y) + f64::from(area.size.h) - 1.0).max(f64::from(area.loc.y));
-    (
-        pos.x.clamp(f64::from(area.loc.x), max_x),
-        pos.y.clamp(f64::from(area.loc.y), max_y),
-    )
-        .into()
+    (pos.x.clamp(f64::from(area.loc.x), max_x), pos.y.clamp(f64::from(area.loc.y), max_y)).into()
 }
 
 impl State {

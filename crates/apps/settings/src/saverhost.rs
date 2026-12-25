@@ -72,10 +72,7 @@ impl SettingsApp {
             0 => reprisekit::saver::Kind::Blank,
             _ => saverpage::kind(&self.want),
         };
-        let stale = self
-            .saver_preview
-            .as_ref()
-            .is_none_or(|(p, _)| !p.runs(kind, &self.want));
+        let stale = self.saver_preview.as_ref().is_none_or(|(p, _)| !p.runs(kind, &self.want));
         if stale {
             let options = saverpage::options(&self.want);
             let p = saverpage::Preview::new(kind, options, &self.want.saver_folder, &ctx.text);
@@ -120,9 +117,7 @@ impl SettingsApp {
         if p.wants_photo() {
             let (files, order, current) = (p.files.clone(), p.order.clone(), p.current.clone());
             let decode = |f: &std::path::Path| {
-                Decoders::viewer_set()
-                    .decode_file(f, (304, 224))
-                    .map(|d| d.canvas)
+                Decoders::viewer_set().decode_file(f, (304, 224)).map(|d| d.canvas)
             };
             self.saver_photo = Some(self.spawn(move || {
                 let roll = reprisefs::pictures::roll;
@@ -185,10 +180,7 @@ impl SettingsApp {
             return;
         };
         let folder = self.want.saver_folder.clone();
-        let have = self
-            .saver_photos
-            .as_ref()
-            .is_some_and(|(f, _)| *f == folder);
+        let have = self.saver_photos.as_ref().is_some_and(|(f, _)| *f == folder);
         if p.kind != reprisekit::saver::Kind::Photos || have {
             return;
         }

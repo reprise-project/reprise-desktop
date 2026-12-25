@@ -63,9 +63,7 @@ impl PutItem {
 
     /// The folder it goes into in a put into `dir`.
     pub fn folder(&self, dir: &Path) -> PathBuf {
-        self.sub
-            .as_ref()
-            .map_or_else(|| dir.into(), |s| dir.join(s))
+        self.sub.as_ref().map_or_else(|| dir.into(), |s| dir.join(s))
     }
 }
 
@@ -84,12 +82,7 @@ pub struct Batch {
 
 impl From<Vec<PutItem>> for Batch {
     fn from(items: Vec<PutItem>) -> Batch {
-        Batch {
-            items,
-            same: Vec::new(),
-            bins: None,
-            history: None,
-        }
+        Batch { items, same: Vec::new(), bins: None, history: None }
     }
 }
 
@@ -253,10 +246,7 @@ pub(crate) fn flush_at_end(
         Ok(d) => flushes_at_end(d),
         Err(_) => {
             use std::os::unix::fs::OpenOptionsExt;
-            let path = std::fs::OpenOptions::new()
-                .read(true)
-                .custom_flags(libc::O_PATH)
-                .open(dir);
+            let path = std::fs::OpenOptions::new().read(true).custom_flags(libc::O_PATH).open(dir);
             path.is_ok_and(|p| flushes_at_end(&p))
         }
     };
@@ -337,22 +327,14 @@ impl PutJob {
         clock: Clock,
         wake: impl Fn() + Send + Sync + 'static,
     ) -> PutJob {
-        let Batch {
-            items,
-            same,
-            bins,
-            history,
-        } = batch.into();
+        let Batch { items, same, bins, history } = batch.into();
         let order = Arc::new(OnceLock::new());
         let turn_order = order.clone();
         let (tx, events) = mpsc::channel();
         let wake = Arc::new(wake);
         let ended = Arc::new(AtomicBool::new(false));
-        let failures = Arc::new(Failures {
-            tx: tx.clone(),
-            ended: ended.clone(),
-            give_up: Arc::default(),
-        });
+        let failures =
+            Arc::new(Failures { tx: tx.clone(), ended: ended.clone(), give_up: Arc::default() });
         let (watch_tx, watch_wake, give_up) = (tx.clone(), wake.clone(), failures.give_up.clone());
         // Whether what runs is the closing look at `same`.
         let checking = Arc::new(AtomicBool::new(false));
@@ -366,12 +348,9 @@ impl PutJob {
             let _ = watch_tx.send(match m.phase() {
                 _ if watch_checking.load(Ordering::Acquire) => PutEvent::Unchecked,
                 Phase::Finishing => PutEvent::Unflushed { error },
-                _ => PutEvent::Failed {
-                    index: m.at(),
-                    error,
-                    merged: give_up.merged,
-                    inside: false,
-                },
+                _ => {
+                    PutEvent::Failed { index: m.at(), error, merged: give_up.merged, inside: false }
+                }
             });
             for index in taken_out(&watch_following) {
                 if index != m.at() {
@@ -386,10 +365,7 @@ impl PutJob {
         let filled: Arc<Mutex<Option<Filled>>> = Arc::default();
         let fills = filled.clone();
         let settled = Arc::new(AtomicBool::new(false));
-        let settle = Settle {
-            settled: settled.clone(),
-            wake: wake.clone(),
-        };
+        let settle = Settle { settled: settled.clone(), wake: wake.clone() };
         #[cfg(test)]
         let cross_mounts = crate::trash::CROSS_MOUNTS.get();
         #[cfg(test)]
@@ -400,469 +376,435 @@ impl PutJob {
         let (after_swap, no_exchange) = (ops::AFTER_SWAP.get(), ops::NO_EXCHANGE.get());
         #[cfg(test)]
         let flush_fault = progress::FLUSH_FAULT.get();
-        let spawned = std::thread::Builder::new()
-            .name("reprisefs-put".into())
-            .spawn(move || {
-                #[cfg(test)]
-                crate::trash::CROSS_MOUNTS.set(cross_mounts);
-                #[cfg(test)]
-                ONTO_A_DRIVE.set(onto_a_drive);
-                #[cfg(test)]
-                ops::LOST.set(lost);
-                #[cfg(test)]
-                ops::TIMES_FAIL.set(times_fail);
-                #[cfg(test)]
-                ops::AFTER_SWAP.set(after_swap);
-                #[cfg(test)]
-                ops::NO_EXCHANGE.set(no_exchange);
-                #[cfg(test)]
-                progress::FLUSH_FAULT.set(flush_fault);
-                let _settle = settle;
-                let stop = &m.cancel;
-                ops::collect_left();
-                let finish = || {
-                    if ops::take_undated() && !m.cancelled() {
-                        let _ = tx.send(PutEvent::Undated);
-                    }
-                    let paths = progress::metered(&m, || ops::settle_left(stop));
-                    if !paths.is_empty() {
-                        let _ = tx.send(PutEvent::Unfinished { paths });
-                    }
-                    if !ended.swap(true, Ordering::AcqRel) {
-                        let _ = tx.send(PutEvent::Finished);
-                        (*wake)();
-                    }
-                };
-                // Another hard link of a file moved by this job gives it a new ctime: only the
-                // bytes tell.
-                let is_same = |s: &Same| {
-                    let read = |_: &Path, read: crate::replace::PartRead| {
-                        m.stir();
-                        read()
-                    };
+        let spawned = std::thread::Builder::new().name("reprisefs-put".into()).spawn(move || {
+            #[cfg(test)]
+            crate::trash::CROSS_MOUNTS.set(cross_mounts);
+            #[cfg(test)]
+            ONTO_A_DRIVE.set(onto_a_drive);
+            #[cfg(test)]
+            ops::LOST.set(lost);
+            #[cfg(test)]
+            ops::TIMES_FAIL.set(times_fail);
+            #[cfg(test)]
+            ops::AFTER_SWAP.set(after_swap);
+            #[cfg(test)]
+            ops::NO_EXCHANGE.set(no_exchange);
+            #[cfg(test)]
+            progress::FLUSH_FAULT.set(flush_fault);
+            let _settle = settle;
+            let stop = &m.cancel;
+            ops::collect_left();
+            let finish = || {
+                if ops::take_undated() && !m.cancelled() {
+                    let _ = tx.send(PutEvent::Undated);
+                }
+                let paths = progress::metered(&m, || ops::settle_left(stop));
+                if !paths.is_empty() {
+                    let _ = tx.send(PutEvent::Unfinished { paths });
+                }
+                if !ended.swap(true, Ordering::AcqRel) {
+                    let _ = tx.send(PutEvent::Finished);
+                    (*wake)();
+                }
+            };
+            // Another hard link of a file moved by this job gives it a new ctime: only the
+            // bytes tell.
+            let is_same = |s: &Same| {
+                let read = |_: &Path, read: crate::replace::PartRead| {
                     m.stir();
-                    s.still() || Same::of(&s.src, &s.dest, stop, read).is_some()
+                    read()
                 };
-                let tell_changed = || {
-                    if same.is_empty() || m.cancelled() {
-                        return;
-                    }
-                    // A hang here is no item's.
-                    m.set_phase(Phase::Finishing);
-                    checking.store(true, Ordering::Release);
-                    for s in &same {
-                        m.stir();
-                        #[cfg(test)]
-                        crate::testfs::dead::at("same", &s.src);
-                        let is_same = is_same(s);
-                        if m.cancelled() {
-                            break;
-                        }
-                        if !is_same {
-                            let src = s.src.clone();
-                            let _ = tx.send(PutEvent::Differs { src });
-                        }
-                    }
-                    checking.store(false, Ordering::Release);
-                };
-                if items.is_empty() {
-                    tell_changed();
-                    finish();
+                m.stir();
+                s.still() || Same::of(&s.src, &s.dest, stop, read).is_some()
+            };
+            let tell_changed = || {
+                if same.is_empty() || m.cancelled() {
                     return;
                 }
-                let Some(sizes) = items
-                    .iter()
-                    .enumerate()
-                    .map(|(index, it)| {
-                        m.set_at(index);
-                        let t = item_totals(it, &dir, &m);
-                        m.add_totals(t.unwrap_or_default());
-                        t
-                    })
-                    .collect::<Option<Vec<Totals>>>()
-                else {
-                    finish();
-                    return;
-                };
-                m.set_phase(Phase::Copying);
-                let flush_dir = open_for_flush(&dir);
-                let drive = drive_of(&dir);
-                let mut folders: std::collections::HashMap<Option<&str>, Folder> =
-                    Default::default();
-                let mut done = Totals::default();
-                let mut wrote = false;
-                let turns = ops::links::turns(&items);
-                let _ = turn_order.set(turns.iter().map(|t| t.index).collect());
-                let mut landed_as: std::collections::HashMap<usize, (OsString, _)> =
-                    Default::default();
-                let same_by: std::collections::HashMap<&Path, &Same> =
-                    same.iter().map(|s| (s.src.as_path(), s)).collect();
-                // The photo that landed, while its files follow.
-                let mut photo: Option<Photo> = None;
-                let needs_bins = |it: &PutItem| {
-                    bins.is_some() && it.replace.is_some() || crate::trash::names_bin_entry(&it.src)
-                };
-                if items.iter().any(needs_bins) {
-                    *lock(&fills) = history.as_ref().map(SharedUndo::hold_bins);
-                }
-                // The item to try again whose replaced file came back from the bin, with that file as
-                // it is since.
-                let mut retaken: Option<(usize, Replacing)> = None;
-                let stays = |photo: &mut Photo, index: usize, why: String| {
-                    (following.lock().unwrap_or_else(PoisonError::into_inner))
-                        .retain(|&i| i != index);
-                    photo.stayed.push((items[index].src.clone(), why.clone()));
-                    let how = Apart::Stays(why);
-                    let _ = tx.send(PutEvent::Apart { index, how });
-                };
-                let mut at = 0;
-                while let Some(turn) = turns.get(at) {
-                    if let Some(whole) = photo.take_if(|p| at == p.end) {
-                        m.put_off_cancel(false);
-                        if whole.cancelled {
-                            break;
-                        }
-                    }
-                    if m.hold().is_err() {
+                // A hang here is no item's.
+                m.set_phase(Phase::Finishing);
+                checking.store(true, Ordering::Release);
+                for s in &same {
+                    m.stir();
+                    #[cfg(test)]
+                    crate::testfs::dead::at("same", &s.src);
+                    let is_same = is_same(s);
+                    if m.cancelled() {
                         break;
                     }
-                    let index = turn.index;
-                    let it = &items[index];
-                    if let Some(p) = &mut photo
-                        && let Some(why) = p.keeps(it)
+                    if !is_same {
+                        let src = s.src.clone();
+                        let _ = tx.send(PutEvent::Differs { src });
+                    }
+                }
+                checking.store(false, Ordering::Release);
+            };
+            if items.is_empty() {
+                tell_changed();
+                finish();
+                return;
+            }
+            let Some(sizes) = items
+                .iter()
+                .enumerate()
+                .map(|(index, it)| {
+                    m.set_at(index);
+                    let t = item_totals(it, &dir, &m);
+                    m.add_totals(t.unwrap_or_default());
+                    t
+                })
+                .collect::<Option<Vec<Totals>>>()
+            else {
+                finish();
+                return;
+            };
+            m.set_phase(Phase::Copying);
+            let flush_dir = open_for_flush(&dir);
+            let drive = drive_of(&dir);
+            let mut folders: std::collections::HashMap<Option<&str>, Folder> = Default::default();
+            let mut done = Totals::default();
+            let mut wrote = false;
+            let turns = ops::links::turns(&items);
+            let _ = turn_order.set(turns.iter().map(|t| t.index).collect());
+            let mut landed_as: std::collections::HashMap<usize, (OsString, _)> = Default::default();
+            let same_by: std::collections::HashMap<&Path, &Same> =
+                same.iter().map(|s| (s.src.as_path(), s)).collect();
+            // The photo that landed, while its files follow.
+            let mut photo: Option<Photo> = None;
+            let needs_bins = |it: &PutItem| {
+                bins.is_some() && it.replace.is_some() || crate::trash::names_bin_entry(&it.src)
+            };
+            if items.iter().any(needs_bins) {
+                *lock(&fills) = history.as_ref().map(SharedUndo::hold_bins);
+            }
+            // The item to try again whose replaced file came back from the bin, with that file as
+            // it is since.
+            let mut retaken: Option<(usize, Replacing)> = None;
+            let stays = |photo: &mut Photo, index: usize, why: String| {
+                (following.lock().unwrap_or_else(PoisonError::into_inner)).retain(|&i| i != index);
+                photo.stayed.push((items[index].src.clone(), why.clone()));
+                let how = Apart::Stays(why);
+                let _ = tx.send(PutEvent::Apart { index, how });
+            };
+            let mut at = 0;
+            while let Some(turn) = turns.get(at) {
+                if let Some(whole) = photo.take_if(|p| at == p.end) {
+                    m.put_off_cancel(false);
+                    if whole.cancelled {
+                        break;
+                    }
+                }
+                if m.hold().is_err() {
+                    break;
+                }
+                let index = turn.index;
+                let it = &items[index];
+                if let Some(p) = &mut photo
+                    && let Some(why) = p.keeps(it)
+                {
+                    stays(p, index, why);
+                    done = done + sizes[index];
+                    m.settle(done);
+                    at += 1;
+                    continue;
+                }
+                // The files that go with `it`, when it is a photo that has some.
+                let files: Vec<usize> = match photo {
+                    Some(_) => Vec::new(),
+                    None => (turns[at + 1..].iter().map(|t| t.index))
+                        .take_while(|&i| items[i].goes_along())
+                        .collect(),
+                };
+                // Set for the first of a photo's files that go beside the photo there.
+                let there = match (&photo, &it.with) {
+                    (None, Some(With::There(there))) => Some(there),
+                    _ => None,
+                };
+                let own = it.src.file_name().unwrap_or_default();
+                m.set_at(index);
+                m.set_current(it.src.file_name().unwrap_or(it.display_name.as_ref()));
+                if let Some(there) = there {
+                    let mut same = there.iter().filter_map(|src| same_by.get(src.as_path()));
+                    let changed = same.any(|s| !is_same(s));
+                    if m.cancelled() {
+                        break;
+                    }
+                    if changed {
+                        for index in std::iter::once(index).chain(files.iter().copied()) {
+                            let how = Apart::Stays(reprisekit::tr!("photo-file-changed"));
+                            let _ = tx.send(PutEvent::Apart { index, how });
+                            done = done + sizes[index];
+                        }
+                        m.settle(done);
+                        at += 1 + files.len();
+                        continue;
+                    }
+                }
+                let into = it.folder(&dir);
+                let made = progress::metered(&m, || make_folder(it, &into));
+                wrote |= writes(it, &into);
+                let folder = folders.entry(it.sub.as_deref()).or_default();
+                if it.op == DropOp::Shortcut && folder.existing.is_none() {
+                    let names = progress::metered(&m, || existing_names(&into));
+                    folder.existing = Some(names);
+                }
+                let retook = retaken.take();
+                let yes = |i: usize| {
+                    let name = items[i].src.file_name().map(OsString::from);
+                    let seen = retook.as_ref().filter(|(at, _)| *at == i).map(|(_, r)| r);
+                    seen.or(items[i].replace.as_ref()).filter(|_| !folder.ours.contains(&name))
+                };
+                let over = yes(index);
+                let unit: Vec<_> = (std::iter::once(index).chain(files.iter().copied()))
+                    .map(|i| (items[i].src.as_path(), yes(i)))
+                    .collect();
+                let declined = std::rc::Rc::new(std::cell::Cell::new(false));
+                let ask = entry_ask(it, index, (&into, drive), &m, &failures, &wake, &declined);
+                let mut r = progress::asking_entries(ask, || {
+                    progress::metered(&m, || {
+                        made.as_ref().map_err(again)?;
+                        let put = || {
+                            ops::put_in_until(
+                                &it.src,
+                                &it.display_name,
+                                it.is_app,
+                                it.tell.as_deref(),
+                                &into,
+                                it.op,
+                                folder.existing.as_deref().unwrap_or_default(),
+                                &*it.shortcut,
+                                over,
+                                bins.as_ref(),
+                                turn.target(&into, &landed_as).as_deref(),
+                                stop,
+                            )
+                        };
+                        match &photo {
+                            Some(p) if p.name(it) != own => {
+                                ops::move_as(&it.src, &into, &p.name(it), stop)
+                            }
+                            None if !files.is_empty() && there.is_none() => {
+                                put_photo(&unit, &into, &m, put)
+                            }
+                            _ => put(),
+                        }
+                    })
+                });
+                let did = match &r {
+                    Ok(landing) => &landing.over,
+                    Err(unlanded) => &unlanded.over,
+                };
+                if let Some(filled) = &mut *lock(&fills) {
+                    filled.add(did.steps.iter().filter_map(Undoable::replaced).cloned());
+                }
+                for (path, name) in did.kept.clone() {
+                    let _ = tx.send(PutEvent::OldBeside { path, name });
+                }
+                let mut stays_binned = false;
+                if let Err(ops::Unlanded { over: did, .. }) = &mut r {
+                    let did = std::mem::take(did);
+                    if let (Some(seen), Some(over)) = (did.back.as_deref(), over) {
+                        let over = over.clone();
+                        retaken = Some((index, Replacing { seen: *seen, ..over }));
+                    }
+                    if did.did() {
+                        stays_binned = !did.merge;
+                        let _ = tx.send(PutEvent::Did(did));
+                    }
+                }
+                let why = match &r {
+                    Err(ops::Unlanded { error, .. }) => cause(error, &it.src, &into, drive),
+                    Ok(_) => Cause::Item,
+                };
+                // Counting what the bin of a full drive holds can take long.
+                let met = |error| progress::metered(&m, || met(error, &into, &it.src, &it.src));
+                let r = match (&mut photo, r) {
+                    (Some(p), Err(ops::Unlanded { error, .. }))
+                        if !stop.load(Ordering::Relaxed) =>
                     {
-                        stays(p, index, why);
+                        let error = met(error);
+                        let reason = error.to_string();
+                        if !m.skips(why) && !m.cancelled() && !p.cancelled {
+                            let failed =
+                                PutEvent::Failed { index, error, merged: false, inside: true };
+                            let sent = failures.send(failed, why, &m);
+                            (*wake)();
+                            match sent.then(|| m.decision()) {
+                                Some(Decision::Retry) => continue,
+                                Some(Decision::Skip) => {}
+                                // The photo's other files go on after it first.
+                                _ => p.cancelled = true,
+                            }
+                        }
+                        stays(p, index, reason);
                         done = done + sizes[index];
                         m.settle(done);
                         at += 1;
                         continue;
                     }
-                    // The files that go with `it`, when it is a photo that has some.
-                    let files: Vec<usize> = match photo {
-                        Some(_) => Vec::new(),
-                        None => (turns[at + 1..].iter().map(|t| t.index))
-                            .take_while(|&i| items[i].goes_along())
-                            .collect(),
-                    };
-                    // Set for the first of a photo's files that go beside the photo there.
-                    let there = match (&photo, &it.with) {
-                        (None, Some(With::There(there))) => Some(there),
-                        _ => None,
-                    };
-                    let own = it.src.file_name().unwrap_or_default();
-                    m.set_at(index);
-                    m.set_current(it.src.file_name().unwrap_or(it.display_name.as_ref()));
-                    if let Some(there) = there {
-                        let mut same = there.iter().filter_map(|src| same_by.get(src.as_path()));
-                        let changed = same.any(|s| !is_same(s));
-                        if m.cancelled() {
-                            break;
-                        }
-                        if changed {
-                            for index in std::iter::once(index).chain(files.iter().copied()) {
-                                let how = Apart::Stays(reprisekit::tr!("photo-file-changed"));
-                                let _ = tx.send(PutEvent::Apart { index, how });
-                                done = done + sizes[index];
-                            }
-                            m.settle(done);
-                            at += 1 + files.len();
-                            continue;
-                        }
+                    (_, r) => r,
+                };
+                let beside = match (&r, over) {
+                    (Ok(landing), Some(over)) => numbered_past(over, &it.src, landing),
+                    _ => Vec::new(),
+                };
+                let renamed = match (&r, &photo) {
+                    (Ok(l), Some(p)) => beside.is_empty() && l.name != p.beside(own),
+                    (Ok(l), None) => there.is_some() && l.name != own,
+                    _ => false,
+                };
+                if let Ok(landing) = &r {
+                    if let Some(p) = &mut photo {
+                        p.landed.push((it.src.clone(), landing.name.clone()));
+                        (following.lock().unwrap_or_else(PoisonError::into_inner))
+                            .retain(|&i| i != index);
+                    } else if !files.is_empty() {
+                        photo = Some(Photo {
+                            there: there.is_some(),
+                            landed: vec![(it.src.clone(), landing.name.clone())],
+                            end: at + 1 + files.len(),
+                            stayed: Vec::new(),
+                            cancelled: false,
+                        });
+                        *following.lock().unwrap_or_else(PoisonError::into_inner) = files.clone();
+                        m.put_off_cancel(true);
                     }
-                    let into = it.folder(&dir);
-                    let made = progress::metered(&m, || make_folder(it, &into));
-                    wrote |= writes(it, &into);
-                    let folder = folders.entry(it.sub.as_deref()).or_default();
-                    if it.op == DropOp::Shortcut && folder.existing.is_none() {
-                        let names = progress::metered(&m, || existing_names(&into));
-                        folder.existing = Some(names);
-                    }
-                    let retook = retaken.take();
-                    let yes = |i: usize| {
-                        let name = items[i].src.file_name().map(OsString::from);
-                        let seen = retook.as_ref().filter(|(at, _)| *at == i).map(|(_, r)| r);
-                        seen.or(items[i].replace.as_ref())
-                            .filter(|_| !folder.ours.contains(&name))
-                    };
-                    let over = yes(index);
-                    let unit: Vec<_> = (std::iter::once(index).chain(files.iter().copied()))
-                        .map(|i| (items[i].src.as_path(), yes(i)))
-                        .collect();
-                    let declined = std::rc::Rc::new(std::cell::Cell::new(false));
-                    let ask = entry_ask(it, index, (&into, drive), &m, &failures, &wake, &declined);
-                    let mut r = progress::asking_entries(ask, || {
-                        progress::metered(&m, || {
-                            made.as_ref().map_err(again)?;
-                            let put = || {
-                                ops::put_in_until(
-                                    &it.src,
-                                    &it.display_name,
-                                    it.is_app,
-                                    it.tell.as_deref(),
-                                    &into,
-                                    it.op,
-                                    folder.existing.as_deref().unwrap_or_default(),
-                                    &*it.shortcut,
-                                    over,
-                                    bins.as_ref(),
-                                    turn.target(&into, &landed_as).as_deref(),
-                                    stop,
-                                )
-                            };
-                            match &photo {
-                                Some(p) if p.name(it) != own => {
-                                    ops::move_as(&it.src, &into, &p.name(it), stop)
-                                }
-                                None if !files.is_empty() && there.is_none() => {
-                                    put_photo(&unit, &into, &m, put)
-                                }
-                                _ => put(),
-                            }
-                        })
-                    });
-                    let did = match &r {
-                        Ok(landing) => &landing.over,
-                        Err(unlanded) => &unlanded.over,
-                    };
-                    if let Some(filled) = &mut *lock(&fills) {
-                        filled.add(did.steps.iter().filter_map(Undoable::replaced).cloned());
-                    }
-                    for (path, name) in did.kept.clone() {
-                        let _ = tx.send(PutEvent::OldBeside { path, name });
-                    }
-                    let mut stays_binned = false;
-                    if let Err(ops::Unlanded { over: did, .. }) = &mut r {
-                        let did = std::mem::take(did);
-                        if let (Some(seen), Some(over)) = (did.back.as_deref(), over) {
-                            let over = over.clone();
-                            retaken = Some((
-                                index,
-                                Replacing {
-                                    seen: *seen,
-                                    ..over
-                                },
-                            ));
+                }
+                let ev = match r {
+                    Ok(ops::Landing {
+                        name: landed,
+                        replaced,
+                        overtaken,
+                        unlisted,
+                        left,
+                        relinked,
+                        elsewhere,
+                        over,
+                    }) => {
+                        done = done + sizes[index];
+                        m.settle(done);
+                        if let Some(existing) = &mut folder.existing {
+                            existing.push(landed.to_string_lossy().into_owned());
                         }
-                        if did.did() {
-                            stays_binned = !did.merge;
-                            let _ = tx.send(PutEvent::Did(did));
-                        }
-                    }
-                    let why = match &r {
-                        Err(ops::Unlanded { error, .. }) => cause(error, &it.src, &into, drive),
-                        Ok(_) => Cause::Item,
-                    };
-                    // Counting what the bin of a full drive holds can take long.
-                    let met = |error| progress::metered(&m, || met(error, &into, &it.src, &it.src));
-                    let r = match (&mut photo, r) {
-                        (Some(p), Err(ops::Unlanded { error, .. }))
-                            if !stop.load(Ordering::Relaxed) =>
-                        {
-                            let error = met(error);
-                            let reason = error.to_string();
-                            if !m.skips(why) && !m.cancelled() && !p.cancelled {
-                                let failed = PutEvent::Failed {
-                                    index,
-                                    error,
-                                    merged: false,
-                                    inside: true,
-                                };
-                                let sent = failures.send(failed, why, &m);
-                                (*wake)();
-                                match sent.then(|| m.decision()) {
-                                    Some(Decision::Retry) => continue,
-                                    Some(Decision::Skip) => {}
-                                    // The photo's other files go on after it first.
-                                    _ => p.cancelled = true,
-                                }
-                            }
-                            stays(p, index, reason);
-                            done = done + sizes[index];
-                            m.settle(done);
-                            at += 1;
-                            continue;
-                        }
-                        (_, r) => r,
-                    };
-                    let beside = match (&r, over) {
-                        (Ok(landing), Some(over)) => numbered_past(over, &it.src, landing),
-                        _ => Vec::new(),
-                    };
-                    let renamed = match (&r, &photo) {
-                        (Ok(l), Some(p)) => beside.is_empty() && l.name != p.beside(own),
-                        (Ok(l), None) => there.is_some() && l.name != own,
-                        _ => false,
-                    };
-                    if let Ok(landing) = &r {
-                        if let Some(p) = &mut photo {
-                            p.landed.push((it.src.clone(), landing.name.clone()));
-                            (following.lock().unwrap_or_else(PoisonError::into_inner))
-                                .retain(|&i| i != index);
-                        } else if !files.is_empty() {
-                            photo = Some(Photo {
-                                there: there.is_some(),
-                                landed: vec![(it.src.clone(), landing.name.clone())],
-                                end: at + 1 + files.len(),
-                                stayed: Vec::new(),
-                                cancelled: false,
-                            });
-                            *following.lock().unwrap_or_else(PoisonError::into_inner) =
-                                files.clone();
-                            m.put_off_cancel(true);
-                        }
-                    }
-                    let ev = match r {
-                        Ok(ops::Landing {
-                            name: landed,
+                        folder.ours.insert(Some(landed.clone()));
+                        landed_as.insert(index, (landed.clone(), elsewhere));
+                        let at = into.join(&landed);
+                        #[cfg(test)]
+                        crate::testfs::dead::at("landed", &at);
+                        let landed = PutEvent::Landed {
+                            index,
+                            id: crate::undo::file_id(&at),
+                            copied: (it.op != DropOp::Move || left.stayed == ops::Stayed::Whole)
+                                .then(|| progress::metered(&m, || crate::undo::landed(&at)))
+                                .flatten(),
+                            landed: match &it.sub {
+                                Some(sub) => Path::new(sub).join(landed).into(),
+                                None => landed,
+                            },
                             replaced,
                             overtaken,
                             unlisted,
                             left,
-                            relinked,
-                            elsewhere,
                             over,
-                        }) => {
-                            done = done + sizes[index];
-                            m.settle(done);
-                            if let Some(existing) = &mut folder.existing {
-                                existing.push(landed.to_string_lossy().into_owned());
-                            }
-                            folder.ours.insert(Some(landed.clone()));
-                            landed_as.insert(index, (landed.clone(), elsewhere));
-                            let at = into.join(&landed);
-                            #[cfg(test)]
-                            crate::testfs::dead::at("landed", &at);
-                            let landed = PutEvent::Landed {
-                                index,
-                                id: crate::undo::file_id(&at),
-                                copied: (it.op != DropOp::Move
-                                    || left.stayed == ops::Stayed::Whole)
-                                    .then(|| progress::metered(&m, || crate::undo::landed(&at)))
-                                    .flatten(),
-                                landed: match &it.sub {
-                                    Some(sub) => Path::new(sub).join(landed).into(),
-                                    None => landed,
-                                },
-                                replaced,
-                                overtaken,
-                                unlisted,
-                                left,
-                                over,
-                                relinked,
-                            };
-                            if let (Some(sub), Ok(Some(id))) = (&it.sub, &made) {
-                                let sub = sub.clone();
-                                let _ = tx.send(PutEvent::Made { sub, id: *id });
-                            }
-                            landed
+                            relinked,
+                        };
+                        if let (Some(sub), Ok(Some(id))) = (&it.sub, &made) {
+                            let sub = sub.clone();
+                            let _ = tx.send(PutEvent::Made { sub, id: *id });
                         }
-                        Err(ops::Unlanded { error, .. }) if stop.load(Ordering::Relaxed) => {
-                            unmake(&into, &made);
-                            if stays_binned {
-                                let _ = tx.send(PutEvent::Failed {
-                                    index,
-                                    error: met(error),
-                                    merged: false,
-                                    inside: false,
-                                });
-                            }
-                            break;
-                        }
-                        Err(ops::Unlanded {
-                            error: ops::PutError::Io(e),
-                            ..
-                        }) if ops::Declined::of(&e) => break,
-                        Err(ops::Unlanded { error, merged, .. }) => {
-                            unmake(&into, &made);
-                            PutEvent::Failed {
+                        landed
+                    }
+                    Err(ops::Unlanded { error, .. }) if stop.load(Ordering::Relaxed) => {
+                        unmake(&into, &made);
+                        if stays_binned {
+                            let _ = tx.send(PutEvent::Failed {
                                 index,
                                 error: met(error),
-                                merged,
+                                merged: false,
                                 inside: false,
-                            }
+                            });
                         }
-                    };
-                    let failed = matches!(ev, PutEvent::Failed { .. });
-                    let apart = match &ev {
-                        PutEvent::Landed { landed, .. } if renamed => Some(landed.clone()),
-                        _ => None,
-                    };
-                    let sent = match failed {
-                        true => failures.send(ev, why, &m),
-                        false => tx.send(ev).is_ok(),
-                    };
-                    for (under, name) in beside {
-                        let path = into.join(under);
-                        // In a photo's unit one that changed has the others stay too.
-                        let alone = files.is_empty() && photo.is_none();
-                        let changed = alone || !over.is_some_and(|r| r.seen.still(&path));
-                        let _ = tx.send(PutEvent::Beside {
-                            path,
-                            name,
-                            changed,
-                        });
-                    }
-                    if let Some(landed) = apart {
-                        let how = Apart::Renamed(landed);
-                        let _ = tx.send(PutEvent::Apart { index, how });
-                    }
-                    for src in there.into_iter().flatten().filter(|_| !failed) {
-                        let src = src.clone();
-                        let _ = tx.send(PutEvent::StaysSame { src });
-                    }
-                    // The files of a photo that landed follow it also when no one hears of it.
-                    if !sent && photo.as_ref().is_none_or(|p| at + 1 == p.end) {
-                        finish();
-                        return;
-                    }
-                    (*wake)();
-                    // A merge Cancelled about an entry inside lands what it merged, and ends the job.
-                    if declined.get() {
                         break;
                     }
-                    if failed {
-                        match m.decision() {
-                            Decision::Retry => continue,
-                            Decision::Skip => {
-                                done = (files.iter().map(|&i| sizes[i]))
-                                    .fold(done + sizes[index], |done, t| done + t);
-                                m.settle(done);
-                                at += files.len();
-                            }
-                            Decision::Pending | Decision::Abort => break,
-                        }
+                    Err(ops::Unlanded { error: ops::PutError::Io(e), .. })
+                        if ops::Declined::of(&e) =>
+                    {
+                        break;
                     }
-                    at += 1;
+                    Err(ops::Unlanded { error, merged, .. }) => {
+                        unmake(&into, &made);
+                        PutEvent::Failed { index, error: met(error), merged, inside: false }
+                    }
+                };
+                let failed = matches!(ev, PutEvent::Failed { .. });
+                let apart = match &ev {
+                    PutEvent::Landed { landed, .. } if renamed => Some(landed.clone()),
+                    _ => None,
+                };
+                let sent = match failed {
+                    true => failures.send(ev, why, &m),
+                    false => tx.send(ev).is_ok(),
+                };
+                for (under, name) in beside {
+                    let path = into.join(under);
+                    // In a photo's unit one that changed has the others stay too.
+                    let alone = files.is_empty() && photo.is_none();
+                    let changed = alone || !over.is_some_and(|r| r.seen.still(&path));
+                    let _ = tx.send(PutEvent::Beside { path, name, changed });
                 }
-                // Only a photo that landed after the job gave up leaves some here.
-                for index in taken_out(&following) {
-                    let _ = tx.send(stays_unanswered(index));
+                if let Some(landed) = apart {
+                    let how = Apart::Renamed(landed);
+                    let _ = tx.send(PutEvent::Apart { index, how });
                 }
-                m.put_off_cancel(false);
-                // Before the look at the skipped files, which a Cancel or a hung drive may end.
-                let unflushed = (wrote && !m.cancelled())
-                    .then(|| flush_at_end(&m, &dir, flush_dir, &*wake))
-                    .flatten();
-                if let Some(error) = unflushed
-                    && !ended.load(Ordering::Acquire)
-                {
-                    let _ = tx.send(PutEvent::Unflushed { error });
+                for src in there.into_iter().flatten().filter(|_| !failed) {
+                    let src = src.clone();
+                    let _ = tx.send(PutEvent::StaysSame { src });
                 }
-                tell_changed();
-                finish();
-            });
+                // The files of a photo that landed follow it also when no one hears of it.
+                if !sent && photo.as_ref().is_none_or(|p| at + 1 == p.end) {
+                    finish();
+                    return;
+                }
+                (*wake)();
+                // A merge Cancelled about an entry inside lands what it merged, and ends the job.
+                if declined.get() {
+                    break;
+                }
+                if failed {
+                    match m.decision() {
+                        Decision::Retry => continue,
+                        Decision::Skip => {
+                            done = (files.iter().map(|&i| sizes[i]))
+                                .fold(done + sizes[index], |done, t| done + t);
+                            m.settle(done);
+                            at += files.len();
+                        }
+                        Decision::Pending | Decision::Abort => break,
+                    }
+                }
+                at += 1;
+            }
+            // Only a photo that landed after the job gave up leaves some here.
+            for index in taken_out(&following) {
+                let _ = tx.send(stays_unanswered(index));
+            }
+            m.put_off_cancel(false);
+            // Before the look at the skipped files, which a Cancel or a hung drive may end.
+            let unflushed = (wrote && !m.cancelled())
+                .then(|| flush_at_end(&m, &dir, flush_dir, &*wake))
+                .flatten();
+            if let Some(error) = unflushed
+                && !ended.load(Ordering::Acquire)
+            {
+                let _ = tx.send(PutEvent::Unflushed { error });
+            }
+            tell_changed();
+            finish();
+        });
         if let Err(e) = spawned {
             log::error!("reprisefs: cannot spawn the put thread: {e}");
         }
-        PutJob {
-            events,
-            meter,
-            finished: false,
-            settled,
-            landed: Vec::new(),
-            order,
-            filled,
-        }
+        PutJob { events, meter, finished: false, settled, landed: Vec::new(), order, filled }
     }
 
     /// Stops the put between two chunks of a file; what that file had written is removed.
@@ -897,11 +839,9 @@ impl PutJob {
                     self.finished = true;
                     out.push(PutEvent::Finished);
                 }
-                Ok(PutEvent::Failed {
-                    index,
-                    error: ops::PutError::NotResponding,
-                    ..
-                }) if self.landed.contains(&index) => {
+                Ok(PutEvent::Failed { index, error: ops::PutError::NotResponding, .. })
+                    if self.landed.contains(&index) =>
+                {
                     let mut order = self.order.get().into_iter().flatten().copied();
                     order.find(|&i| i == index);
                     if let Some(index) = order.next() {
@@ -1044,12 +984,7 @@ fn entry_ask<W: Fn() + Send + Sync + 'static>(
         }
         let under = from.strip_prefix(&src).unwrap_or(from);
         let error = error.in_tree(under);
-        let failed = PutEvent::Failed {
-            index,
-            error,
-            merged: false,
-            inside: true,
-        };
+        let failed = PutEvent::Failed { index, error, merged: false, inside: true };
         let d = match failures.send(failed, cause, &m) {
             true => {
                 (*wake)();
@@ -1254,9 +1189,7 @@ fn free_stem(
 ) -> std::io::Result<Option<Vec<u8>>> {
     let own = stem_of(unit[0].0);
     let name = |src: &Path| src.file_name().unwrap_or_default().to_owned();
-    let ends = unit
-        .iter()
-        .map(|(src, _)| name(src).len().saturating_sub(own.len()));
+    let ends = unit.iter().map(|(src, _)| name(src).len().saturating_sub(own.len()));
     let names = crate::trash::Names::of(into);
     for stem in crate::names::numbered_stem(own, ends.max().unwrap_or(0)).take(1000) {
         let stem = stem.into_vec();
@@ -1290,11 +1223,7 @@ fn again(e: &std::io::Error) -> ops::Unlanded {
         Some(code) => std::io::Error::from_raw_os_error(code),
         None => std::io::Error::new(e.kind(), e.to_string()),
     };
-    ops::Unlanded {
-        error: ops::PutError::Io(e),
-        merged: false,
-        over: ops::Over::default(),
-    }
+    ops::Unlanded { error: ops::PutError::Io(e), merged: false, over: ops::Over::default() }
 }
 
 /// What `it` adds to the totals of a put into `dir`: a move within one drive is a rename, one item
@@ -1355,10 +1284,8 @@ mod tests {
         let [a, b] = ["a.jpg", "b.jpg"].map(|n| t.path().join(n));
         std::fs::write(&a, "a").unwrap();
         std::fs::write(&b, "b").unwrap();
-        let into = |src: PathBuf, sub: &str| PutItem {
-            sub: Some(sub.into()),
-            ..item(src, DropOp::Move)
-        };
+        let into =
+            |src: PathBuf, sub: &str| PutItem { sub: Some(sub.into()), ..item(src, DropOp::Move) };
         let items = vec![
             into(a.clone(), "2024"),
             into(b.clone(), "2024"),
@@ -1376,14 +1303,8 @@ mod tests {
         );
         let landed =
             |ev: &PutEvent, at: &str| matches!(ev, PutEvent::Landed { landed, .. } if landed == at);
-        assert!(
-            landed(&got[1], "2024/a.jpg") && landed(&got[2], "2024/b.jpg"),
-            "{got:?}"
-        );
-        assert!(
-            matches!(got[3], PutEvent::Failed { index: 2, .. }),
-            "{got:?}"
-        );
+        assert!(landed(&got[1], "2024/a.jpg") && landed(&got[2], "2024/b.jpg"), "{got:?}");
+        assert!(matches!(got[3], PutEvent::Failed { index: 2, .. }), "{got:?}");
         assert!(!a.exists() && t.path().join("2024/b.jpg").exists());
         assert!(!t.path().join("2023").exists(), "nothing landed there");
     }
@@ -1399,14 +1320,7 @@ mod tests {
             with: with.map(at).map(With::Photo),
             ..item(at(n), DropOp::Move)
         };
-        let names = [
-            "a.jpg",
-            "a.NEF",
-            "a.NEF.xmp",
-            "a.jpg.xmp",
-            "b.NEF",
-            "b.NEF.xmp",
-        ];
+        let names = ["a.jpg", "a.NEF", "a.NEF.xmp", "a.jpg.xmp", "b.NEF", "b.NEF.xmp"];
         for n in names {
             std::fs::write(at(n), n).unwrap();
         }
@@ -1440,10 +1354,7 @@ mod tests {
             ]
         );
         assert_eq!(std::fs::read(at("2024/a.jpg")).unwrap(), b"other");
-        assert!(
-            matches!(got[4], PutEvent::Failed { index: 4, .. }),
-            "b.jpg is gone: {got:?}"
-        );
+        assert!(matches!(got[4], PutEvent::Failed { index: 4, .. }), "b.jpg is gone: {got:?}");
         assert!(matches!(got[5..], [PutEvent::Finished]), "{got:?}");
         assert!(at("b.NEF").exists() && at("b.NEF.xmp").exists());
     }
@@ -1512,20 +1423,16 @@ mod tests {
     /// and those where they were after it, each of which holds its own.
     fn undone(t: &Path, moved: &[&str], got: &[PutEvent]) -> (Vec<String>, Vec<String>) {
         let step = |ev: &PutEvent| match ev {
-            PutEvent::Landed {
-                index,
-                landed,
-                id,
-                unlisted,
-                ..
-            } => Some(crate::undo::Undoable::Move {
-                from: t.join(moved[*index]),
-                to: t.join(landed),
-                listed: *unlisted,
-                id: *id,
-                left: None,
-                link: None,
-            }),
+            PutEvent::Landed { index, landed, id, unlisted, .. } => {
+                Some(crate::undo::Undoable::Move {
+                    from: t.join(moved[*index]),
+                    to: t.join(landed),
+                    listed: *unlisted,
+                    id: *id,
+                    left: None,
+                    link: None,
+                })
+            }
             _ => None,
         };
         let mut stack = crate::undo::UndoStack::default();
@@ -1543,11 +1450,9 @@ mod tests {
     fn besides(got: &[PutEvent]) -> Vec<(&str, &str, bool)> {
         (got.iter())
             .filter_map(|ev| match ev {
-                PutEvent::Beside {
-                    path,
-                    name,
-                    changed,
-                } => Some((path.file_name()?.to_str()?, name.to_str()?, *changed)),
+                PutEvent::Beside { path, name, changed } => {
+                    Some((path.file_name()?.to_str()?, name.to_str()?, *changed))
+                }
                 _ => None,
             })
             .collect()
@@ -1585,22 +1490,14 @@ mod tests {
         );
         assert!(left.is_empty() && apart(&got).is_empty(), "{got:?}");
         let held = |n: &str| std::fs::read_to_string(t.path().join("2024").join(n)).unwrap();
-        assert_eq!(
-            ["a (4).nef", "a (2).nef", "b (2).xmp"].map(held),
-            ["a.nef", "other", "b.xmp"]
-        );
+        assert_eq!(["a (4).nef", "a (2).nef", "b (2).xmp"].map(held), ["a.nef", "other", "b.xmp"]);
     }
 
     #[test]
     fn a_pixels_photo_and_its_raw_file_take_one_number_and_stay_a_pair() {
         let names = ["01.COVER.jpg", "02.ORIGINAL.dng", "02.ORIGINAL.dng.xmp"]
             .map(|n| format!("PXL_20250101_120000000.RAW-{n}"));
-        for there in [
-            vec![],
-            vec![&names[0]],
-            vec![&names[1]],
-            vec![&names[0], &names[1]],
-        ] {
+        for there in [vec![], vec![&names[0]], vec![&names[1]], vec![&names[0], &names[1]]] {
             let t = tempfile::tempdir().unwrap();
             let into = t.path().join("2024");
             std::fs::create_dir(&into).unwrap();
@@ -1650,9 +1547,7 @@ mod tests {
         let (job, woke) = sort(t.path(), items, Arc::default());
         let got = run(job, woke);
         let cut = format!("{} (2)", "n".repeat(243));
-        let mut want = ["jpg", "nef", "nef.xmp"]
-            .map(|end| name(&cut, end))
-            .to_vec();
+        let mut want = ["jpg", "nef", "nef.xmp"].map(|end| name(&cut, end)).to_vec();
         want.push(name(&stem, "jpg"));
         assert_eq!(after(t.path()).0, want, "{got:?}");
     }
@@ -1681,10 +1576,7 @@ mod tests {
                 assert_eq!(sorted.len(), 6);
                 continue;
             }
-            assert_eq!(
-                beside,
-                [("a.jpg", "a (2).jpg", false), ("a.nef", "a (2).nef", true)]
-            );
+            assert_eq!(beside, [("a.jpg", "a (2).jpg", false), ("a.nef", "a (2).nef", true)]);
             assert_eq!(["a.jpg", "a.nef"].map(held), ["other", "saved since"]);
             assert_eq!(
                 ["a (2).jpg", "a (2).nef", "a (2).nef.xmp", "a (2).xmp"].map(held),
@@ -1720,21 +1612,10 @@ mod tests {
         assert_eq!(apart(&got), told);
         assert_eq!(
             after(t.path()).0,
-            [
-                "a (2).nef",
-                "a (2).nef.xmp",
-                "a.jpg",
-                "a.nef",
-                "a.xmp",
-                "b.jpg",
-                "b.xmp"
-            ]
+            ["a (2).nef", "a (2).nef.xmp", "a.jpg", "a.nef", "a.xmp", "b.jpg", "b.xmp"]
         );
         let (there, back) = undone(t.path(), &FILES, &got);
-        assert_eq!(
-            (&there[..], &back[..]),
-            (&["a.nef".into()][..], &FILES.map(String::from)[..])
-        );
+        assert_eq!((&there[..], &back[..]), (&["a.nef".into()][..], &FILES.map(String::from)[..]));
         assert_eq!(std::fs::read(&raw).unwrap(), b"other");
     }
 
@@ -1747,10 +1628,7 @@ mod tests {
         let got = sort_and(t.path(), items, save, Decision::Skip);
         assert_eq!(
             besides(&got),
-            [
-                ("a.nef", "a (2).nef", true),
-                ("a.nef.xmp", "a (2).nef.xmp", false)
-            ]
+            [("a.nef", "a (2).nef", true), ("a.nef.xmp", "a (2).nef.xmp", false)]
         );
         assert!(apart(&got).is_empty(), "{got:?}");
         let held = |n: &str| std::fs::read_to_string(at(n)).unwrap();
@@ -1771,16 +1649,8 @@ mod tests {
             let photo = items.remove(0).src;
             items[0].with = Some(With::There(vec![photo.clone()]));
             std::fs::write(t.path().join(saved), "saved since").unwrap();
-            let (job, woke) = sort(
-                t.path(),
-                Batch {
-                    items,
-                    same,
-                    bins: None,
-                    history: None,
-                },
-                Arc::default(),
-            );
+            let (job, woke) =
+                sort(t.path(), Batch { items, same, bins: None, history: None }, Arc::default());
             let got = run(job, woke);
             let why = "A file of the photo has changed since it was compared";
             let stay = [0, 1, 2].map(|i| (i, Apart::Stays(why.into())));
@@ -1882,11 +1752,9 @@ mod tests {
     #[test]
     fn a_file_that_cannot_follow_its_photo_is_told_with_the_edits_it_keeps() {
         let gone = "The file or folder no longer exists";
-        for (pick, cancelled) in [
-            (Decision::Skip, false),
-            (Decision::Abort, false),
-            (Decision::Abort, true),
-        ] {
+        for (pick, cancelled) in
+            [(Decision::Skip, false), (Decision::Abort, false), (Decision::Abort, true)]
+        {
             let (t, items) = photos(&[]);
             let raw = t.path().join("a.nef");
             let lose = |job: &PutJob| {
@@ -1896,16 +1764,8 @@ mod tests {
                 }
             };
             let got = sort_and(t.path(), items, lose, pick);
-            let asked = got.iter().any(|ev| {
-                matches!(
-                    ev,
-                    PutEvent::Failed {
-                        index: 1,
-                        inside: true,
-                        ..
-                    }
-                )
-            });
+            let asked =
+                got.iter().any(|ev| matches!(ev, PutEvent::Failed { index: 1, inside: true, .. }));
             assert_eq!(asked, !cancelled, "{got:?}");
             let told = apart(&got);
             assert_eq!(told.iter().map(|t| t.0).collect::<Vec<_>>(), [1, 2]);
@@ -1970,10 +1830,7 @@ mod tests {
         let until = std::time::Instant::now() + Duration::from_secs(60);
         let mut all = Vec::new();
         while !job.is_finished() {
-            assert!(
-                std::time::Instant::now() < until,
-                "the job finishes: {all:?}"
-            );
+            assert!(std::time::Instant::now() < until, "the job finishes: {all:?}");
             if stuck(job.meter(), &all) {
                 clock.advance(Duration::from_secs(3600));
             }
@@ -1993,10 +1850,7 @@ mod tests {
         assert_eq!(cause(&missing(), &src, &dir, drive), Cause::Gone);
         std::fs::create_dir(t.path().join("from")).unwrap();
         assert_eq!(cause(&missing(), &src, &dir, drive), Cause::Item);
-        assert_eq!(
-            cause(&ops::PutError::SameFile, &src, &dir, drive),
-            Cause::Item
-        );
+        assert_eq!(cause(&ops::PutError::SameFile, &src, &dir, drive), Cause::Item);
         std::fs::remove_dir(&dir).unwrap();
         assert_eq!(cause(&missing(), &src, &dir, drive), Cause::Gone);
     }
@@ -2011,10 +1865,7 @@ mod tests {
         std::fs::write(src.join("b.txt"), "b").unwrap();
         let (wtx, woke) = channel();
         let job = PutJob::start(
-            vec![
-                item(src.join("a.txt"), DropOp::Copy),
-                item(src.join("b.txt"), DropOp::Move),
-            ],
+            vec![item(src.join("a.txt"), DropOp::Copy), item(src.join("b.txt"), DropOp::Move)],
             dest.clone(),
             move || {
                 let _ = wtx.send(());
@@ -2048,34 +1899,20 @@ mod tests {
         }
         crate::testfs::slow::set(&dest, Duration::ZERO);
         let (wtx, woke) = channel();
-        let job = PutJob::start(
-            vec![item(src.join("copy"), DropOp::Copy)],
-            dest.clone(),
-            move || {
+        let job =
+            PutJob::start(vec![item(src.join("copy"), DropOp::Copy)], dest.clone(), move || {
                 let _ = wtx.send(());
-            },
-        );
+            });
         let got = run(job, woke);
         let stirs = crate::testfs::slow::clear(&dest);
         assert!(
             matches!(
                 got.as_slice(),
-                [
-                    PutEvent::Landed {
-                        index: 0,
-                        copied: Some(_),
-                        ..
-                    },
-                    PutEvent::Finished,
-                ]
+                [PutEvent::Landed { index: 0, copied: Some(_), .. }, PutEvent::Finished,]
             ),
             "the copy lands: {got:?}"
         );
-        assert_eq!(
-            stirs.len(),
-            501,
-            "the walk reads the 500 files and their folder"
-        );
+        assert_eq!(stirs.len(), 501, "the walk reads the 500 files and their folder");
         assert!(
             crate::testfs::slow::each_stirred(&stirs),
             "each entry the walk reads moves the job's step count: {stirs:?}"
@@ -2085,11 +1922,7 @@ mod tests {
     #[test]
     fn a_batch_never_replaces_its_own_item() {
         let t = tempfile::tempdir().unwrap();
-        let (one, two, dest) = (
-            t.path().join("one"),
-            t.path().join("two"),
-            t.path().join("dest"),
-        );
+        let (one, two, dest) = (t.path().join("one"), t.path().join("two"), t.path().join("dest"));
         for d in [&one, &two, &dest] {
             std::fs::create_dir_all(d).unwrap();
         }
@@ -2130,10 +1963,7 @@ mod tests {
             "the second lands numbered: {got:?}"
         );
         assert_eq!(std::fs::read_to_string(dest.join("x.txt")).unwrap(), "one");
-        assert_eq!(
-            std::fs::read_to_string(dest.join("x (2).txt")).unwrap(),
-            "two"
-        );
+        assert_eq!(std::fs::read_to_string(dest.join("x (2).txt")).unwrap(), "two");
     }
 
     #[test]
@@ -2320,18 +2150,13 @@ mod tests {
         let got = run(job, woke);
         let told: Vec<_> = (got.iter())
             .filter_map(|ev| match ev {
-                PutEvent::Beside {
-                    path,
-                    name,
-                    changed: true,
-                } => Some((path.clone(), name.to_str().unwrap())),
+                PutEvent::Beside { path, name, changed: true } => {
+                    Some((path.clone(), name.to_str().unwrap()))
+                }
                 _ => None,
             })
             .collect();
-        let expected = [
-            (dest.join("a.txt"), "a (2).txt"),
-            (dest.join("2024/b.jpg"), "b (2).jpg"),
-        ];
+        let expected = [(dest.join("a.txt"), "a (2).txt"), (dest.join("2024/b.jpg"), "b (2).jpg")];
         assert_eq!(told, expected, "{got:?}");
         let read = |p: &str| std::fs::read_to_string(dest.join(p)).unwrap();
         assert_eq!(read("2024/b.jpg"), "changed");
@@ -2349,12 +2174,7 @@ mod tests {
             std::fs::write(d.join("a.txt"), "one").unwrap();
         }
         let same = compared(&src, &dest, "a.txt");
-        let batch = Batch {
-            items: Vec::new(),
-            same: vec![same],
-            bins: None,
-            history: None,
-        };
+        let batch = Batch { items: Vec::new(), same: vec![same], bins: None, history: None };
         dead::hold("same", &src.join("a.txt"));
         let (wtx, woke) = channel();
         let clock = Clock::held();
@@ -2371,10 +2191,7 @@ mod tests {
         dead::reached("same", &src.join("a.txt"));
         let got = run_held(job, woke, &clock, |_, _| true);
         dead::let_go("same", &src.join("a.txt"));
-        assert!(
-            matches!(got.as_slice(), [PutEvent::Unchecked, PutEvent::Finished]),
-            "{got:?}"
-        );
+        assert!(matches!(got.as_slice(), [PutEvent::Unchecked, PutEvent::Finished]), "{got:?}");
     }
 
     /// What landed is flushed before the skipped files are looked at, so a Cancel meanwhile keeps
@@ -2396,12 +2213,7 @@ mod tests {
         let items = vec![item(src.join("new.txt"), DropOp::Copy)];
         dead::hold("same", &src.join("a.txt"));
         let (wtx, woke) = channel();
-        let batch = Batch {
-            items,
-            same,
-            bins: None,
-            history: None,
-        };
+        let batch = Batch { items, same, bins: None, history: None };
         let job = PutJob::start_asking(batch, dest, ACTION_DEADLINE, move || {
             let _ = wtx.send(());
         });
@@ -2412,11 +2224,7 @@ mod tests {
         assert!(
             matches!(
                 got.as_slice(),
-                [
-                    PutEvent::Landed { .. },
-                    PutEvent::Unflushed { .. },
-                    PutEvent::Finished
-                ]
+                [PutEvent::Landed { .. }, PutEvent::Unflushed { .. }, PutEvent::Finished]
             ),
             "{got:?}"
         );
@@ -2466,9 +2274,8 @@ mod tests {
             // The replaced files still in the bin, by the refresh that wrote them.
             let held = || -> Vec<u64> {
                 let files = std::fs::read_dir(p("Trash/files")).unwrap();
-                let mut all: Vec<_> = files
-                    .map(|e| e.unwrap().metadata().unwrap().len() - limit * 2 / 5)
-                    .collect();
+                let mut all: Vec<_> =
+                    files.map(|e| e.unwrap().metadata().unwrap().len() - limit * 2 / 5).collect();
                 all.sort();
                 all
             };
@@ -2528,10 +2335,7 @@ mod tests {
         let file = t.path().join("old");
         std::fs::write(&file, [0; 2048]).unwrap();
         bins.trash_only(&file, None).unwrap();
-        assert_eq!(
-            said(libc::ENOSPC),
-            "The drive is full. Its Recycle Bin holds 2.00 KB"
-        );
+        assert_eq!(said(libc::ENOSPC), "The drive is full. Its Recycle Bin holds 2.00 KB");
         assert_eq!(said(libc::EACCES), "Access is denied");
     }
 
@@ -2551,9 +2355,7 @@ mod tests {
         for i in 0..4 {
             std::fs::write(files.join(i.to_string()), [0; 1024]).unwrap();
         }
-        ops::AFTER_SWAP.set(Some(|_, _| {
-            Err(std::io::Error::from_raw_os_error(libc::ENOSPC))
-        }));
+        ops::AFTER_SWAP.set(Some(|_, _| Err(std::io::Error::from_raw_os_error(libc::ENOSPC))));
         let it = PutItem {
             replace: Some(Replacing {
                 seen: crate::replace::Seen::of(&p("dest/a.txt")).unwrap(),
@@ -2561,12 +2363,7 @@ mod tests {
             }),
             ..item(p("src/a.txt"), DropOp::Copy)
         };
-        let batch = Batch {
-            items: vec![it],
-            same: Vec::new(),
-            bins: Some(bins),
-            history: None,
-        };
+        let batch = Batch { items: vec![it], same: Vec::new(), bins: Some(bins), history: None };
         crate::testfs::slow::set(&files, Duration::ZERO);
         let (wtx, woke) = channel();
         let wake = move || {
@@ -2580,10 +2377,7 @@ mod tests {
         let [PutEvent::Failed { error, .. }, PutEvent::Finished] = got.as_slice() else {
             panic!("{got:?}");
         };
-        assert_eq!(
-            error.to_string(),
-            "The drive is full. Its Recycle Bin holds 4.00 KB"
-        );
+        assert_eq!(error.to_string(), "The drive is full. Its Recycle Bin holds 4.00 KB");
         assert_eq!(stirs.len(), 1 + 4);
         assert!(crate::testfs::slow::each_stirred(&stirs), "{stirs:?}");
     }
@@ -2607,10 +2401,7 @@ mod tests {
             let stirs = crate::testfs::slow::clear(&dest);
             assert!(matches!(got[0], PutEvent::Landed { .. }), "{got:?}");
             assert_eq!(stirs.len(), 5 + 1, "{op:?}: the entries, then what landed");
-            assert!(
-                crate::testfs::slow::each_stirred(&stirs),
-                "{op:?}: {stirs:?}"
-            );
+            assert!(crate::testfs::slow::each_stirred(&stirs), "{op:?}: {stirs:?}");
             let cancelled = Arc::new(Meter::default());
             cancelled.cancel();
             let names = progress::metered(&cancelled, || existing_names(&dest));
@@ -2705,10 +2496,7 @@ mod tests {
     /// A file alone, and the second one that a merge replaces.
     #[test]
     fn a_retry_replaces_the_file_that_its_bin_refused_before() {
-        for (name, files) in [
-            ("a.txt", &["a.txt"][..]),
-            ("R", &["R/a.txt", "R/last.txt"][..]),
-        ] {
+        for (name, files) in [("a.txt", &["a.txt"][..]), ("R", &["R/a.txt", "R/last.txt"][..])] {
             let t = tempfile::tempdir().unwrap();
             let p = |n: &str| t.path().join(n);
             for (dir, text) in [("src", "new"), ("dest", "old")] {
@@ -2893,10 +2681,7 @@ mod tests {
             ),
             "{got:?}"
         );
-        assert_eq!(
-            std::fs::read_to_string(dest.join("late.txt")).unwrap(),
-            "now"
-        );
+        assert_eq!(std::fs::read_to_string(dest.join("late.txt")).unwrap(), "now");
     }
 
     /// A folder holding `a.txt`, `sub/b.txt` (mode 000) and `sub/c.txt`, copied into `dest` on a
@@ -2916,14 +2701,10 @@ mod tests {
             return None;
         }
         let (wtx, woke) = channel();
-        let job = PutJob::start_asking(
-            vec![item(src, DropOp::Copy)],
-            dest,
-            ACTION_DEADLINE,
-            move || {
+        let job =
+            PutJob::start_asking(vec![item(src, DropOp::Copy)], dest, ACTION_DEADLINE, move || {
                 let _ = wtx.send(());
-            },
-        );
+            });
         let got = run_deciding(job, woke, pick);
         mode(0o644).unwrap();
         Some(got)
@@ -2936,9 +2717,7 @@ mod tests {
             return;
         };
         let [
-            PutEvent::Failed {
-                index: 0, error, ..
-            },
+            PutEvent::Failed { index: 0, error, .. },
             PutEvent::Landed { index: 0, .. },
             PutEvent::Finished,
         ] = got.as_slice()
@@ -2947,14 +2726,8 @@ mod tests {
         };
         assert_eq!(error.to_string(), "sub/b.txt: Access is denied");
         let copy = t.path().join("dest/src");
-        assert_eq!(
-            std::fs::read_to_string(copy.join("a.txt")).unwrap(),
-            "a.txt"
-        );
-        assert_eq!(
-            std::fs::read_to_string(copy.join("sub/c.txt")).unwrap(),
-            "sub/c.txt"
-        );
+        assert_eq!(std::fs::read_to_string(copy.join("a.txt")).unwrap(), "a.txt");
+        assert_eq!(std::fs::read_to_string(copy.join("sub/c.txt")).unwrap(), "sub/c.txt");
         assert!(!copy.join("sub/b.txt").exists());
     }
 
@@ -2965,10 +2738,7 @@ mod tests {
             return;
         };
         assert!(
-            matches!(
-                got.as_slice(),
-                [PutEvent::Failed { index: 0, .. }, PutEvent::Finished]
-            ),
+            matches!(got.as_slice(), [PutEvent::Failed { index: 0, .. }, PutEvent::Finished]),
             "{got:?}"
         );
         let left = std::fs::read_dir(t.path().join("dest")).unwrap().count();
@@ -2994,11 +2764,8 @@ mod tests {
         );
         ops::LOST.set(false);
         let got = run_deciding(job, woke, Decision::Abort);
-        let [
-            PutEvent::Failed { index: 0, .. },
-            PutEvent::Unfinished { paths },
-            PutEvent::Finished,
-        ] = got.as_slice()
+        let [PutEvent::Failed { index: 0, .. }, PutEvent::Unfinished { paths }, PutEvent::Finished] =
+            got.as_slice()
         else {
             panic!("{got:?}");
         };
@@ -3008,11 +2775,7 @@ mod tests {
 
     #[test]
     fn a_put_whose_copies_are_refused_their_dates_says_so_once() {
-        for (errno, said) in [
-            (Some(libc::EACCES), 1),
-            (Some(libc::EOPNOTSUPP), 0),
-            (None, 0),
-        ] {
+        for (errno, said) in [(Some(libc::EACCES), 1), (Some(libc::EOPNOTSUPP), 0), (None, 0)] {
             let t = tempfile::tempdir().unwrap();
             let (src, dest) = (t.path().join("src"), t.path().join("dest"));
             std::fs::create_dir(&src).unwrap();
@@ -3038,11 +2801,7 @@ mod tests {
     fn a_copy_or_a_move_asks_about_a_file_inside_and_a_shortcut_does_not() {
         let src = PathBuf::from("/src");
         let (tx, _rx) = channel();
-        let tx = Arc::new(Failures {
-            tx,
-            ended: Arc::default(),
-            give_up: Arc::default(),
-        });
+        let tx = Arc::new(Failures { tx, ended: Arc::default(), give_up: Arc::default() });
         let m = Arc::new(Meter::default());
         m.ask_on_failure();
         let wake = Arc::new(|| {});
@@ -3058,11 +2817,7 @@ mod tests {
         const FAT: u64 = 0x4d44;
         let (tx, _rx) = channel();
         // An ended job hears Cancel at once.
-        let tx = Arc::new(Failures {
-            tx,
-            ended: Arc::new(true.into()),
-            give_up: Arc::default(),
-        });
+        let tx = Arc::new(Failures { tx, ended: Arc::new(true.into()), give_up: Arc::default() });
         let m = Arc::new(Meter::default());
         m.ask_on_failure();
         let (wake, declined) = (Arc::new(|| {}), std::rc::Rc::default());
@@ -3188,12 +2943,7 @@ mod tests {
         };
         let [
             PutEvent::Failed { index: 0, .. },
-            PutEvent::Landed {
-                index: 0,
-                replaced: true,
-                left,
-                ..
-            },
+            PutEvent::Landed { index: 0, replaced: true, left, .. },
             PutEvent::Finished,
         ] = got.as_slice()
         else {
@@ -3304,10 +3054,7 @@ mod tests {
             .collect();
         assert_eq!(
             named,
-            [
-                ("new".to_string(), ops::Why::Stopped),
-                ("sub".to_string(), ops::Why::Stopped)
-            ]
+            [("new".to_string(), ops::Why::Stopped), ("sub".to_string(), ops::Why::Stopped)]
         );
         assert_eq!(tree(&merged), ["a.txt", "sub", "sub/old.txt"]);
     }
@@ -3322,10 +3069,7 @@ mod tests {
             return;
         };
         assert!(
-            matches!(
-                got.as_slice(),
-                [PutEvent::Failed { index: 0, .. }, PutEvent::Finished]
-            ),
+            matches!(got.as_slice(), [PutEvent::Failed { index: 0, .. }, PutEvent::Finished]),
             "one question, then the job ends: {got:?}"
         );
         assert_eq!(tree(&merged), ["sub", "sub/old.txt"]);
@@ -3364,21 +3108,10 @@ mod tests {
             let got = run(job, woke);
             std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o644)).unwrap();
             let merged = match got.as_slice() {
-                [
-                    PutEvent::Failed {
-                        index: 0,
-                        merged: false,
-                        ..
-                    },
-                    PutEvent::Finished,
-                ] => false,
+                [PutEvent::Failed { index: 0, merged: false, .. }, PutEvent::Finished] => false,
                 [
                     PutEvent::Did(over),
-                    PutEvent::Failed {
-                        index: 0,
-                        merged: true,
-                        ..
-                    },
+                    PutEvent::Failed { index: 0, merged: true, .. },
                     PutEvent::Finished,
                 ] => over.merge && over.steps.len() == 1,
                 _ => panic!("the merge fails: {got:?}"),
@@ -3436,8 +3169,7 @@ mod tests {
         let until = std::time::Instant::now() + Duration::from_secs(60);
         while !job.settled() {
             let left = until.saturating_duration_since(std::time::Instant::now());
-            woke.recv_timeout(left)
-                .expect("a wake as the thread returns");
+            woke.recv_timeout(left).expect("a wake as the thread returns");
         }
         crate::testfs::dead::let_go("give up", &give_up);
         let mut got = Vec::new();
@@ -3483,10 +3215,7 @@ mod tests {
 
     #[test]
     fn a_skip_on_a_move_to_another_drive_keeps_the_file_and_its_folders_at_the_source() {
-        let (shm, t) = (
-            tempfile::tempdir_in("/dev/shm").unwrap(),
-            tempfile::tempdir().unwrap(),
-        );
+        let (shm, t) = (tempfile::tempdir_in("/dev/shm").unwrap(), tempfile::tempdir().unwrap());
         let decide = |job: &PutJob| job.meter().decide(Decision::Skip);
         let Some((got, src, dest)) = move_with_a_locked_file(shm.path(), t.path(), decide) else {
             return;
@@ -3510,15 +3239,8 @@ mod tests {
             .collect();
         assert_eq!(named, [("sub/b.txt".to_string(), ops::Why::Skipped)]);
         assert!(matches!(left.stayed, ops::Stayed::Part(_)), "{left:?}");
-        assert!(
-            copied.is_none(),
-            "a move that left part of its folder is still a move"
-        );
-        assert_eq!(
-            tree(&src),
-            ["sub", "sub/b.txt"],
-            "only the skipped file stays"
-        );
+        assert!(copied.is_none(), "a move that left part of its folder is still a move");
+        assert_eq!(tree(&src), ["sub", "sub/b.txt"], "only the skipped file stays");
         assert_eq!(
             std::fs::read_to_string(shm.path().join(".hidden")).unwrap(),
             "src\n",
@@ -3526,10 +3248,7 @@ mod tests {
         );
         let moved = dest.join("src");
         assert_eq!(tree(&moved), ["a.txt", "ln", "sub", "sub/c.txt"]);
-        assert_eq!(
-            std::fs::read_to_string(moved.join("sub/c.txt")).unwrap(),
-            "sub/c.txt"
-        );
+        assert_eq!(std::fs::read_to_string(moved.join("sub/c.txt")).unwrap(), "sub/c.txt");
         assert_eq!(
             std::fs::read_link(moved.join("ln")).unwrap(),
             Path::new("a.txt"),
@@ -3539,14 +3258,12 @@ mod tests {
 
     #[test]
     fn a_cancel_on_a_move_to_another_drive_keeps_the_source_whole_and_leaves_no_part() {
-        let (shm, t) = (
-            tempfile::tempdir_in("/dev/shm").unwrap(),
-            tempfile::tempdir().unwrap(),
-        );
-        for answer in [
-            (|job: &PutJob| job.meter().decide(Decision::Abort)) as fn(&PutJob),
-            |job: &PutJob| job.cancel(),
-        ] {
+        let (shm, t) = (tempfile::tempdir_in("/dev/shm").unwrap(), tempfile::tempdir().unwrap());
+        for answer in
+            [(|job: &PutJob| job.meter().decide(Decision::Abort)) as fn(&PutJob), |job: &PutJob| {
+                job.cancel()
+            }]
+        {
             let (shm, t) = (shm.path().join("run"), t.path().join("run"));
             let _ = std::fs::remove_dir_all(&t);
             std::fs::create_dir_all(&shm).unwrap();
@@ -3555,18 +3272,11 @@ mod tests {
                 return;
             };
             assert!(
-                matches!(
-                    got.as_slice(),
-                    [PutEvent::Failed { index: 0, .. }, PutEvent::Finished]
-                ),
+                matches!(got.as_slice(), [PutEvent::Failed { index: 0, .. }, PutEvent::Finished]),
                 "the answer ends the wait and the put: {got:?}"
             );
             assert_eq!(tree(&src), ["a.txt", "ln", "sub", "sub/b.txt", "sub/c.txt"]);
-            assert_eq!(
-                tree(&dest),
-                Vec::<String>::new(),
-                "the part copied so far is removed"
-            );
+            assert_eq!(tree(&dest), Vec::<String>::new(), "the part copied so far is removed");
             use std::os::unix::fs::PermissionsExt;
             let locked = src.join("sub/b.txt");
             std::fs::set_permissions(locked, std::fs::Permissions::from_mode(0o644)).unwrap();
@@ -3586,10 +3296,7 @@ mod tests {
         std::fs::write(t.path().join("c"), vec![3; 2_500_000]).unwrap();
         let (wtx, woke) = channel();
         let job = PutJob::start(
-            vec![
-                item(src.clone(), DropOp::Copy),
-                item(t.path().join("c"), DropOp::Copy),
-            ],
+            vec![item(src.clone(), DropOp::Copy), item(t.path().join("c"), DropOp::Copy)],
             dest.clone(),
             move || {
                 let _ = wtx.send(());
@@ -3613,13 +3320,9 @@ mod tests {
         std::fs::create_dir_all(&dest).unwrap();
         std::fs::write(t.path().join("a"), "a").unwrap();
         let (wtx, woke) = channel();
-        let job = PutJob::start(
-            vec![item(t.path().join("a"), DropOp::Copy)],
-            dest,
-            move || {
-                let _ = wtx.send(());
-            },
-        );
+        let job = PutJob::start(vec![item(t.path().join("a"), DropOp::Copy)], dest, move || {
+            let _ = wtx.send(());
+        });
         let got = run(job, woke);
         assert!(
             matches!(
@@ -3655,18 +3358,14 @@ mod tests {
                 let _ = wtx.send(());
             },
         );
-        let got = run_held(job, woke, &clock, |m, _| {
-            m.stirring().1 == progress::Rest::Flushing
-        });
+        let got = run_held(job, woke, &clock, |m, _| m.stirring().1 == progress::Rest::Flushing);
         release.wait();
         assert!(
             matches!(
                 got.as_slice(),
                 [
                     PutEvent::Landed { index: 0, .. },
-                    PutEvent::Unflushed {
-                        error: ops::PutError::NotResponding
-                    },
+                    PutEvent::Unflushed { error: ops::PutError::NotResponding },
                     PutEvent::Finished,
                 ]
             ),
@@ -3684,20 +3383,14 @@ mod tests {
         std::fs::write(t.path().join("a"), "a").unwrap();
         std::fs::set_permissions(&dest, std::fs::Permissions::from_mode(0o300)).unwrap();
         let (wtx, woke) = channel();
-        let job = PutJob::start(
-            vec![item(t.path().join("a"), DropOp::Copy)],
-            dest.clone(),
-            move || {
+        let job =
+            PutJob::start(vec![item(t.path().join("a"), DropOp::Copy)], dest.clone(), move || {
                 let _ = wtx.send(());
-            },
-        );
+            });
         let got = run(job, woke);
         std::fs::set_permissions(&dest, std::fs::Permissions::from_mode(0o700)).unwrap();
         assert!(
-            matches!(
-                got.as_slice(),
-                [PutEvent::Landed { index: 0, .. }, PutEvent::Finished]
-            ),
+            matches!(got.as_slice(), [PutEvent::Landed { index: 0, .. }, PutEvent::Finished]),
             "the item lands and the flush passes: {got:?}"
         );
     }
@@ -3710,13 +3403,10 @@ mod tests {
         std::fs::create_dir_all(&dest).unwrap();
         std::fs::write(t.path().join("a"), "a").unwrap();
         let (wtx, woke) = channel();
-        let job = PutJob::start(
-            vec![item(t.path().join("a"), DropOp::Copy)],
-            dest.clone(),
-            move || {
+        let job =
+            PutJob::start(vec![item(t.path().join("a"), DropOp::Copy)], dest.clone(), move || {
                 let _ = wtx.send(());
-            },
-        );
+            });
         let meter = job.meter.clone();
         run(job, woke);
         assert_eq!(meter.snapshot().phase, Phase::Copying);
@@ -3764,16 +3454,10 @@ mod tests {
             std::thread::sleep(Duration::from_millis(5));
         }
         std::thread::sleep(Duration::from_millis(100));
-        assert_eq!(
-            meter.snapshot().bytes,
-            1 << 20,
-            "held after the first chunk"
-        );
+        assert_eq!(meter.snapshot().bytes, 1 << 20, "held after the first chunk");
         let names = || -> Vec<String> {
             let entries = std::fs::read_dir(&dest).unwrap().flatten();
-            entries
-                .map(|e| e.file_name().to_string_lossy().into_owned())
-                .collect()
+            entries.map(|e| e.file_name().to_string_lossy().into_owned()).collect()
         };
         let held = names();
         assert!(
@@ -3827,10 +3511,7 @@ mod tests {
         let clock = Clock::held();
         let (wtx, woke) = channel();
         let job = PutJob::start_until(
-            vec![
-                item(t.path().join("a.txt"), DropOp::Copy),
-                stuck(t.path().join("a.txt"), gate),
-            ],
+            vec![item(t.path().join("a.txt"), DropOp::Copy), stuck(t.path().join("a.txt"), gate)],
             dest,
             Arc::default(),
             Duration::from_millis(300),
@@ -3848,20 +3529,13 @@ mod tests {
                 got.as_slice(),
                 [
                     PutEvent::Landed { index: 0, .. },
-                    PutEvent::Failed {
-                        index: 1,
-                        error: ops::PutError::NotResponding,
-                        ..
-                    },
+                    PutEvent::Failed { index: 1, error: ops::PutError::NotResponding, .. },
                     PutEvent::Finished,
                 ]
             ),
             "a.txt lands, the stuck shortcut fails as not responding, then Finished: {got:?}"
         );
-        assert!(
-            meter.cancelled(),
-            "the stuck call stops the put once it returns"
-        );
+        assert!(meter.cancelled(), "the stuck call stops the put once it returns");
         release.send(()).unwrap();
     }
 
@@ -3959,11 +3633,7 @@ mod tests {
                 matches!(
                     got.as_slice(),
                     [
-                        PutEvent::Failed {
-                            index: 0,
-                            error: ops::PutError::NotResponding,
-                            ..
-                        },
+                        PutEvent::Failed { index: 0, error: ops::PutError::NotResponding, .. },
                         PutEvent::Finished,
                     ]
                 ),
@@ -3976,10 +3646,7 @@ mod tests {
                     .expect("a wake as the thread returns");
             }
             let left: Vec<_> = std::fs::read_dir(&dest).unwrap().flatten().collect();
-            assert!(
-                left.is_empty(),
-                "neither {name} nor its part stays: {left:?}"
-            );
+            assert!(left.is_empty(), "neither {name} nor its part stays: {left:?}");
         }
     }
 
@@ -4019,11 +3686,7 @@ mod tests {
             matches!(
                 got.as_slice(),
                 [
-                    PutEvent::Failed {
-                        index: 0,
-                        error: ops::PutError::NotResponding,
-                        ..
-                    },
+                    PutEvent::Failed { index: 0, error: ops::PutError::NotResponding, .. },
                     PutEvent::Finished,
                 ]
             ),
@@ -4034,16 +3697,14 @@ mod tests {
         let deadline = std::time::Instant::now() + Duration::from_secs(60);
         while !job.settled() {
             let left = deadline.saturating_duration_since(std::time::Instant::now());
-            woke.recv_timeout(left)
-                .expect("a wake as the thread returns");
+            woke.recv_timeout(left).expect("a wake as the thread returns");
         }
         job
     }
 
     fn names(dir: &Path) -> Vec<OsString> {
-        let mut names: Vec<_> = (std::fs::read_dir(dir).unwrap().flatten())
-            .map(|e| e.file_name())
-            .collect();
+        let mut names: Vec<_> =
+            (std::fs::read_dir(dir).unwrap().flatten()).map(|e| e.file_name()).collect();
         names.sort();
         names
     }
@@ -4070,17 +3731,9 @@ mod tests {
             };
             let mut job = gave_up_at(vec![replacing], &dest, "exchange", &dest.join("x.txt"));
             assert!(job.late().is_empty(), "{op:?}: nothing landed late");
-            assert_eq!(
-                std::fs::read_to_string(dest.join("x.txt")).unwrap(),
-                "old",
-                "{op:?}"
-            );
+            assert_eq!(std::fs::read_to_string(dest.join("x.txt")).unwrap(), "old", "{op:?}");
             assert_eq!(names(&dest), ["x.txt"], "{op:?}: no part stays");
-            assert_eq!(
-                std::fs::read_to_string(src.join("x.txt")).unwrap(),
-                "new",
-                "{op:?}"
-            );
+            assert_eq!(std::fs::read_to_string(src.join("x.txt")).unwrap(), "new", "{op:?}");
         }
     }
 
@@ -4126,11 +3779,7 @@ mod tests {
                 got.as_slice(),
                 [
                     PutEvent::Landed { index: 0, .. },
-                    PutEvent::Failed {
-                        index: 1,
-                        error: ops::PutError::NotResponding,
-                        ..
-                    },
+                    PutEvent::Failed { index: 1, error: ops::PutError::NotResponding, .. },
                     PutEvent::Finished
                 ]
             ),
@@ -4138,10 +3787,7 @@ mod tests {
         );
         let got = polled(&[0]);
         assert!(
-            matches!(
-                got.as_slice(),
-                [PutEvent::Landed { index: 0, .. }, PutEvent::Finished]
-            ),
+            matches!(got.as_slice(), [PutEvent::Landed { index: 0, .. }, PutEvent::Finished]),
             "a batch of one landed whole: {got:?}"
         );
         let got = polled(&[2, 0, 1]);
@@ -4185,11 +3831,7 @@ mod tests {
                 "saved",
                 "{op:?}: the save is kept beside"
             );
-            assert_eq!(
-                names(&dest),
-                ["x (2).txt", "x.txt"],
-                "{op:?}: no part stays"
-            );
+            assert_eq!(names(&dest), ["x (2).txt", "x.txt"], "{op:?}: no part stays");
         }
     }
 
@@ -4236,11 +3878,7 @@ mod tests {
             matches!(late.as_slice(), [PutEvent::Landed { index: 0, landed, .. }] if landed == "Photos"),
             "{late:?}"
         );
-        assert_eq!(
-            names(&at.join("2024")),
-            ["a.jpg", "theirs.jpg"],
-            "their file stays"
-        );
+        assert_eq!(names(&at.join("2024")), ["a.jpg", "theirs.jpg"], "their file stays");
     }
 
     #[test]
@@ -4289,10 +3927,7 @@ mod tests {
                 let time = std::fs::metadata(&folder).unwrap().modified().unwrap();
                 std::fs::write(folder.join("theirs.jpg"), "theirs").unwrap();
                 let times = std::fs::FileTimes::new().set_modified(time);
-                std::fs::File::open(&folder)
-                    .unwrap()
-                    .set_times(times)
-                    .unwrap();
+                std::fs::File::open(&folder).unwrap().set_times(times).unwrap();
             },
         );
         let late = job.late();
@@ -4300,11 +3935,7 @@ mod tests {
             matches!(late.as_slice(), [PutEvent::Landed { index: 0, landed, .. }] if landed == "Photos"),
             "{late:?}"
         );
-        assert_eq!(
-            names(&at.join("2024")),
-            ["a.jpg", "theirs.jpg"],
-            "their file stays"
-        );
+        assert_eq!(names(&at.join("2024")), ["a.jpg", "theirs.jpg"], "their file stays");
     }
 
     #[test]
@@ -4346,17 +3977,12 @@ mod tests {
             std::fs::create_dir_all(&dest).unwrap();
             std::fs::write(src.join("x.txt"), "ours").unwrap();
             let at = dest.join("x.txt");
-            let mut job = gave_up_at_then(
-                vec![item(src.join("x.txt"), op)],
-                &dest,
-                "rename",
-                &at,
-                || {
+            let mut job =
+                gave_up_at_then(vec![item(src.join("x.txt"), op)], &dest, "rename", &at, || {
                     let theirs = dest.join("theirs.tmp");
                     std::fs::write(&theirs, "theirs").unwrap();
                     std::fs::rename(&theirs, &at).unwrap();
-                },
-            );
+                });
             let late = job.late();
             assert!(
                 matches!(late.as_slice(), [PutEvent::Landed { index: 0, landed, .. }] if landed == "x.txt"),
@@ -4364,11 +3990,7 @@ mod tests {
             );
             assert_eq!(std::fs::read_to_string(&at).unwrap(), "theirs", "{op:?}");
             let left: &[&str] = if op == DropOp::Copy { &["x.txt"] } else { &[] };
-            assert_eq!(
-                names(&src),
-                left,
-                "{op:?}: their file is not taken into the source"
-            );
+            assert_eq!(names(&src), left, "{op:?}: their file is not taken into the source");
         }
     }
 
@@ -4395,23 +4017,12 @@ mod tests {
             };
             let mut job = gave_up_at(vec![merging], &dest, "rename", &dest.join("F/b.txt"));
             let late = job.late();
-            let [
-                PutEvent::Landed {
-                    index: 0,
-                    landed,
-                    left,
-                    ..
-                },
-            ] = late.as_slice()
-            else {
+            let [PutEvent::Landed { index: 0, landed, left, .. }] = late.as_slice() else {
                 panic!("{op:?}: {late:?}");
             };
             assert_eq!(landed, "F", "{op:?}");
-            let named: Vec<_> = left
-                .named
-                .iter()
-                .map(|l| (l.path.clone(), l.why.clone()))
-                .collect();
+            let named: Vec<_> =
+                left.named.iter().map(|l| (l.path.clone(), l.why.clone())).collect();
             assert_eq!(
                 named,
                 [
@@ -4420,11 +4031,7 @@ mod tests {
                 ],
                 "{op:?}"
             );
-            assert_eq!(
-                names(&dest.join("F")),
-                ["a.txt"],
-                "{op:?}: what merged stays"
-            );
+            assert_eq!(names(&dest.join("F")), ["a.txt"], "{op:?}: what merged stays");
             let stays: &[&str] = match op {
                 DropOp::Move => &["b.txt", "c.txt"],
                 _ => &["a.txt", "b.txt", "c.txt"],
@@ -4442,13 +4049,10 @@ mod tests {
         crate::testfs::dead::hold("rename", &at);
         let (wtx, woke) = channel();
         crate::trash::CROSS_MOUNTS.set(true);
-        let job = PutJob::start(
-            vec![item(src.clone(), DropOp::Move)],
-            other.path().into(),
-            move || {
+        let job =
+            PutJob::start(vec![item(src.clone(), DropOp::Move)], other.path().into(), move || {
                 let _ = wtx.send(());
-            },
-        );
+            });
         crate::trash::CROSS_MOUNTS.set(false);
         crate::testfs::dead::reached_soon("rename", &at);
         std::fs::write(&src, "newer and longer").unwrap();
@@ -4458,10 +4062,7 @@ mod tests {
             panic!("{events:?}");
         };
         assert_eq!(left.stayed, ops::Stayed::Whole);
-        assert!(
-            copied.is_some(),
-            "its Undo removes the copy as a copy's does"
-        );
+        assert!(copied.is_some(), "its Undo removes the copy as a copy's does");
         assert_eq!(std::fs::read_to_string(&src).unwrap(), "newer and longer");
     }
 
@@ -4540,10 +4141,7 @@ mod tests {
         let got = run(job, woke);
         dead::resume(&mount);
         assert!(
-            matches!(
-                got.as_slice(),
-                [PutEvent::Landed { .. }, PutEvent::Finished]
-            ),
+            matches!(got.as_slice(), [PutEvent::Landed { .. }, PutEvent::Finished]),
             "the link lands: {got:?}"
         );
         assert!(std::fs::symlink_metadata(dest.join("Sub")).is_ok_and(|m| m.is_symlink()));
@@ -4563,10 +4161,7 @@ mod tests {
         let clock = Clock::held();
         let deadline = Duration::from_millis(500);
         let job = PutJob::start_until(
-            vec![
-                stuck(t.path().join("a.txt"), gate),
-                item(t.path().join("a.txt"), DropOp::Copy),
-            ],
+            vec![stuck(t.path().join("a.txt"), gate), item(t.path().join("a.txt"), DropOp::Copy)],
             dest.clone(),
             meter,
             deadline,
@@ -4578,10 +4173,7 @@ mod tests {
         release.send(()).unwrap();
         let until = std::time::Instant::now() + Duration::from_secs(60);
         while !job.meter().parked() {
-            assert!(
-                std::time::Instant::now() < until,
-                "the job parks in the pause"
-            );
+            assert!(std::time::Instant::now() < until, "the job parks in the pause");
             std::thread::sleep(Duration::from_millis(1));
         }
         clock.advance(deadline * 3);

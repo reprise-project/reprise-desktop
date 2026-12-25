@@ -57,9 +57,9 @@ impl PhoneApp {
     fn act(&mut self, m: TrayMsg) {
         match m {
             TrayMsg::Settings => self.open_settings(),
-            TrayMsg::Ring(id) => on_bus("ring", move |conn| {
-                reprisebus::wait(kdeconnect::ring(conn, &id))
-            }),
+            TrayMsg::Ring(id) => {
+                on_bus("ring", move |conn| reprisebus::wait(kdeconnect::ring(conn, &id)))
+            }
             TrayMsg::Send(id) => {
                 let name = (self.devices().iter())
                     .find(|d| d.id == id)
@@ -80,15 +80,10 @@ impl PhoneApp {
     /// runs on a thread.
     fn open_settings(&self) {
         let token = self.tray.as_ref().and_then(|t| t.take_activation_token());
-        let spawned = std::thread::Builder::new()
-            .name("reprise-phone-settings".into())
-            .spawn(move || {
+        let spawned =
+            std::thread::Builder::new().name("reprise-phone-settings".into()).spawn(move || {
                 let mut cmd = std::process::Command::new(SETTINGS_ARGV);
-                reprisebus::instance::Handoff {
-                    token,
-                    by_key: false,
-                }
-                .apply(&mut cmd);
+                reprisebus::instance::Handoff { token, by_key: false }.apply(&mut cmd);
                 if let Err(e) = reprisefs::scope::hold(&mut cmd, &SETTINGS_APP) {
                     log::warn!("{SETTINGS_ARGV} runs unscoped: {e}");
                 }
@@ -162,9 +157,7 @@ fn on_bus(
 }
 
 fn on_thread(what: &'static str, job: impl FnOnce() + Send + 'static) {
-    let spawned = std::thread::Builder::new()
-        .name(format!("reprise-phone-{what}"))
-        .spawn(job);
+    let spawned = std::thread::Builder::new().name(format!("reprise-phone-{what}")).spawn(job);
     if let Err(e) = spawned {
         log::warn!("could not start {what}: {e}");
     }
@@ -245,8 +238,7 @@ mod tests {
             let uris = vec!["file:///home/u/cat.jpg".to_string()];
             let body = (self.0, HashMap::from([("uris", Variant::from(uris))]));
             let to = None::<&str>;
-            conn.emit_signal(to, path.as_str(), portal::REQUEST, "Response", &body)
-                .await?;
+            conn.emit_signal(to, path.as_str(), portal::REQUEST, "Response", &body).await?;
             Ok(OwnedObjectPath::try_from(path).unwrap())
         }
     }
@@ -263,11 +255,9 @@ mod tests {
         };
         let conn = || reprisebus::wait(testbus::connect(&bus.1));
         assert_eq!(said(Ok(conn())).as_deref(), Some(no_dialog), "no portal");
-        for (code, want) in [
-            (0, Some("Could not send to Pixel|cat.jpg")),
-            (1, None),
-            (2, Some(no_dialog)),
-        ] {
+        for (code, want) in
+            [(0, Some("Could not send to Pixel|cat.jpg")), (1, None), (2, Some(no_dialog))]
+        {
             let desktop = conn();
             reprisebus::wait(async {
                 testbus::serve(&desktop, portal::PORTAL_PATH, FakeChooser(code)).await;

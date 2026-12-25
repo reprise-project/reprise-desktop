@@ -125,10 +125,7 @@ impl Grabs {
         let i = match self.clients.iter().position(|c| c.name == name) {
             Some(i) => i,
             None => {
-                self.clients.push(Client {
-                    name: name.to_string(),
-                    ..Client::default()
-                });
+                self.clients.push(Client { name: name.to_string(), ..Client::default() });
                 self.clients.len() - 1
             }
         };
@@ -265,10 +262,7 @@ impl KeyMonitor {
             serve(address.as_deref(), &grabs, reports, host_only);
             lock(&grabs).clear();
         };
-        if let Err(e) = std::thread::Builder::new()
-            .name("a11y monitor".into())
-            .spawn(run)
-        {
+        if let Err(e) = std::thread::Builder::new().name("a11y monitor".into()).spawn(run) {
             log::warn!("keyboard monitor thread: {e}");
         }
         monitor
@@ -348,10 +342,7 @@ fn serve(
             return;
         }
     };
-    let iface = Monitor {
-        grabs: grabs.clone(),
-        host_only,
-    };
+    let iface = Monitor { grabs: grabs.clone(), host_only };
     if let Err(e) = crate::wait(conn.object_server().at(PATH, iface)) {
         log::warn!("keyboard monitor: {e}");
         return;
@@ -384,10 +375,7 @@ fn serve(
             }
         }
     };
-    if let Err(e) = std::thread::Builder::new()
-        .name("a11y key reports".into())
-        .spawn(send)
-    {
+    if let Err(e) = std::thread::Builder::new().name("a11y key reports".into()).spawn(send) {
         log::warn!("keyboard monitor reports thread: {e}");
         return;
     }
@@ -545,8 +533,7 @@ impl Monitor {
         #[zbus(header)] hdr: Header<'_>,
         #[zbus(connection)] conn: &Connection,
     ) -> zbus::fdo::Result<()> {
-        self.update(&hdr, conn, |g, s| g.set_key_grabs(s, modifiers, keystrokes))
-            .await
+        self.update(&hdr, conn, |g, s| g.set_key_grabs(s, modifiers, keystrokes)).await
     }
 }
 
@@ -567,22 +554,14 @@ mod tests {
 
     /// A key whose keycode stands for its keysym's key.
     fn key(pressed: bool, keysym: u32, mods: u32, time_ms: u32) -> Key {
-        Key {
-            pressed,
-            keysym,
-            mods,
-            keycode: keysym & 0xff,
-            unichar: 0,
-            time_ms,
-        }
+        Key { pressed, keysym, mods, keycode: keysym & 0xff, unichar: 0, time_ms }
     }
 
     /// Watches every key and grabs Insert and Ctrl+S.
     fn reader() -> Grabs {
         let mut g = Grabs::default();
         g.watch(":1.7", true);
-        g.set_key_grabs(":1.7", vec![INSERT, KP_INSERT], vec![(S, CTRL)])
-            .unwrap();
+        g.set_key_grabs(":1.7", vec![INSERT, KP_INSERT], vec![(S, CTRL)]).unwrap();
         g
     }
 
@@ -596,16 +575,8 @@ mod tests {
         let (v, tell) = g.key(&key(true, S, CTRL, 0), DELAY);
         assert_eq!(v, Verdict::Grabbed, "Ctrl+S is grabbed");
         assert_eq!(tell, [":1.7"]);
-        assert_eq!(
-            g.key(&key(false, S, 0, 10), DELAY).0,
-            Verdict::Grabbed,
-            "its release too"
-        );
-        assert_eq!(
-            g.key(&key(true, S, 0, 20), DELAY).0,
-            Verdict::Pass,
-            "a plain s"
-        );
+        assert_eq!(g.key(&key(false, S, 0, 10), DELAY).0, Verdict::Grabbed, "its release too");
+        assert_eq!(g.key(&key(true, S, 0, 20), DELAY).0, Verdict::Pass, "a plain s");
         assert_eq!(
             g.key(&key(true, S, CTRL | 1, 30), DELAY).0,
             Verdict::Pass,
@@ -629,19 +600,14 @@ mod tests {
             ],
         );
         use Verdict::*;
-        assert_eq!(
-            v,
-            [Tapped, Grabbed, Grabbed, Grabbed, Grabbed, Tapped, Pass]
-        );
+        assert_eq!(v, [Tapped, Grabbed, Grabbed, Grabbed, Grabbed, Tapped, Pass]);
     }
 
     #[test]
     fn a_held_key_is_paired_with_its_release_by_keycode() {
         let mut g = reader();
-        let keypad = |pressed, keysym, mods, t| Key {
-            keycode: 90,
-            ..key(pressed, keysym, mods, t)
-        };
+        let keypad =
+            |pressed, keysym, mods, t| Key { keycode: 90, ..key(pressed, keysym, mods, t) };
         let v = verdicts(
             &mut g,
             &[
@@ -703,10 +669,7 @@ mod tests {
         use Verdict::*;
         assert_eq!(v, [Tapped, Tapped, Pass, Pass, Tapped]);
         let mut g = reader();
-        let slow = verdicts(
-            &mut g,
-            &[key(true, INSERT, 0, 0), key(false, INSERT, 0, 100)],
-        );
+        let slow = verdicts(&mut g, &[key(true, INSERT, 0, 0), key(false, INSERT, 0, 100)]);
         assert_eq!(slow, [Tapped, Tapped]);
         assert_eq!(
             g.key(&key(true, INSERT, 0, 100 + DELAY), DELAY).0,
@@ -718,8 +681,7 @@ mod tests {
     #[test]
     fn only_the_reader_keys_can_be_grabbed_modifiers() {
         let mut g = Grabs::default();
-        g.set_key_grabs(":1.7", vec![SHIFT_L, CTRL_L, CAPS], vec![])
-            .unwrap();
+        g.set_key_grabs(":1.7", vec![SHIFT_L, CTRL_L, CAPS], vec![]).unwrap();
         assert_eq!(g.key(&key(true, SHIFT_L, 0, 0), DELAY).0, Verdict::Pass);
         assert_eq!(
             g.key(&key(true, S, SHIFT, 10), DELAY).0,
@@ -746,10 +708,7 @@ mod tests {
         let mut g = reader();
         assert!(g.forget(":1.7"));
         assert!(!g.listening());
-        assert_eq!(
-            g.key(&key(true, S, CTRL, 0), DELAY),
-            (Verdict::Pass, vec![])
-        );
+        assert_eq!(g.key(&key(true, S, CTRL, 0), DELAY), (Verdict::Pass, vec![]));
         let mut g = reader();
         g.key(&key(true, INSERT, 0, 0), DELAY);
         g.forget(":1.7");
@@ -764,20 +723,12 @@ mod tests {
     fn caps_lock_as_the_readers_key_is_tapped_and_a_full_queue_drops_presses() {
         let (monitor, grabs, reports) = KeyMonitor::detached();
         lock(&grabs).watch(":1.7", true);
-        lock(&grabs)
-            .set_key_grabs(":1.7", vec![CAPS], vec![])
-            .unwrap();
+        lock(&grabs).set_key_grabs(":1.7", vec![CAPS], vec![]).unwrap();
         assert_eq!(monitor.key(key(true, CAPS, 0, 0), DELAY), Verdict::Tapped);
-        assert_eq!(
-            monitor.key(key(false, CAPS, 0, 2000), DELAY),
-            Verdict::Tapped
-        );
+        assert_eq!(monitor.key(key(false, CAPS, 0, 2000), DELAY), Verdict::Tapped);
         monitor.key(key(true, INSERT, 0, 2500), DELAY);
         for t in 0..QUEUE as u32 * 2 {
-            assert_eq!(
-                monitor.key(key(t % 2 == 0, S, 0, 3000 + t), DELAY),
-                Verdict::Pass
-            );
+            assert_eq!(monitor.key(key(t % 2 == 0, S, 0, 3000 + t), DELAY), Verdict::Pass);
         }
         monitor.key(key(false, INSERT, 0, 4000), DELAY);
         let told: Vec<_> = reports.try_iter().map(|r| r.key).collect();
@@ -801,10 +752,7 @@ mod tests {
     fn grabs_are_capped() {
         let mut g = Grabs::default();
         let many = vec![(S, 0); MAX_KEYSTROKES + 1];
-        assert_eq!(
-            g.set_key_grabs(":1.1", vec![], many),
-            Err(Refused::TooManyGrabs)
-        );
+        assert_eq!(g.set_key_grabs(":1.1", vec![], many), Err(Refused::TooManyGrabs));
     }
 
     mod bus {
@@ -841,10 +789,7 @@ mod tests {
             };
             let monitor = KeyMonitor::spawn(Some(bus.1.clone()));
             let (reader, stranger) = zbus::block_on(async {
-                (
-                    testbus::connect(&bus.1).await,
-                    testbus::connect(&bus.1).await,
-                )
+                (testbus::connect(&bus.1).await, testbus::connect(&bus.1).await)
             });
             until("the monitor owns its name", || {
                 zbus::block_on(crate::name_owner(&stranger, NAME)).is_some()
@@ -870,11 +815,7 @@ mod tests {
         }
 
         fn chord(pressed: bool, t: u32) -> Key {
-            Key {
-                keycode: 39,
-                unichar: u32::from('s'),
-                ..key(pressed, S, CTRL, t)
-            }
+            Key { keycode: 39, unichar: u32::from('s'), ..key(pressed, S, CTRL, t) }
         }
 
         #[test]
@@ -883,10 +824,7 @@ mod tests {
                 return;
             };
             let refused = call(&stranger, "WatchKeyboard", &()).unwrap_err();
-            assert!(
-                denied(&refused),
-                "a caller without the reader's name is refused: {refused:?}"
-            );
+            assert!(denied(&refused), "a caller without the reader's name is refused: {refused:?}");
             assert_eq!(monitor.key(chord(true, 0), DELAY), Verdict::Grabbed);
             assert_eq!(
                 events.recv_timeout(CEILING).unwrap(),
@@ -966,9 +904,7 @@ mod tests {
             assert_eq!(monitor.key(chord(true, 0), DELAY), Verdict::Pass);
             assert_eq!(monitor.key(chord(false, 10), DELAY), Verdict::Pass);
             assert!(
-                events
-                    .recv_timeout(std::time::Duration::from_millis(200))
-                    .is_err(),
+                events.recv_timeout(std::time::Duration::from_millis(200)).is_err(),
                 "the connection is still up but hears nothing"
             );
         }

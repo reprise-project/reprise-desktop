@@ -1,11 +1,7 @@
 use super::*;
 
 fn forget_enabled(app: &SettingsApp) -> bool {
-    match &app.sheet.pages[Page::Privacy.index()]
-        .item(pages::FORGET)
-        .unwrap()
-        .control
-    {
+    match &app.sheet.pages[Page::Privacy.index()].item(pages::FORGET).unwrap().control {
         form::Control::Button { enabled, .. } => *enabled,
         _ => panic!("Forget is a button"),
     }
@@ -42,10 +38,7 @@ fn permission_answers_list_the_prompts_then_each_tables_and_skip_the_ones_still_
             ],
         ),
         stored(Kind::Screenshot, &[("org.example.Shot", &["yes"])]),
-        stored(
-            Kind::Wallpaper,
-            &[("org.example.Paint", &["no"]), ("org.example.Blank", &[])],
-        ),
+        stored(Kind::Wallpaper, &[("org.example.Paint", &["no"]), ("org.example.Blank", &[])]),
         stored(
             Kind::InputCapture,
             &[
@@ -126,10 +119,7 @@ fn a_token_table_lists_each_program_once_with_every_token_that_holds_it() {
         .collect();
     assert_eq!(
         got,
-        [
-            ("org.example.Cast", vec!["t1", "t3", "t4"]),
-            ("org.example.Meet", vec!["t1", "t2"]),
-        ]
+        [("org.example.Cast", vec!["t1", "t3", "t4"]), ("org.example.Meet", vec!["t1", "t2"]),]
     );
     let rows: Vec<(String, Kind, bool)> =
         permission_answers(Default::default(), vec![(Kind::ScreenCast, held)])
@@ -156,21 +146,12 @@ fn a_row_names_its_program_by_desktop_entry_then_app_id() {
 fn read_permissions_on_privacy(app: &mut SettingsApp) {
     app.sheet.tabs.open = Page::Privacy.index();
     app.ensure_permissions();
-    let found = app
-        .reading_permissions
-        .take()
-        .expect("a read under way")
-        .recv()
-        .unwrap();
+    let found = app.reading_permissions.take().expect("a read under way").recv().unwrap();
     app.show_permissions(found);
 }
 
 fn cells(app: &SettingsApp) -> Vec<Vec<String>> {
-    app.permissions
-        .rows
-        .iter()
-        .map(|r| r.cells.clone())
-        .collect()
+    app.permissions.rows.iter().map(|r| r.cells.clone()).collect()
 }
 
 #[test]
@@ -182,17 +163,11 @@ fn the_permission_list_is_read_off_the_loop_once_the_privacy_page_shows() {
     app.location_file = file;
     assert!(app.permissions.rows.is_empty(), "opening reads no answers");
     app.ensure_permissions();
-    assert!(
-        app.reading_permissions.is_none(),
-        "no read while another page shows"
-    );
+    assert!(app.reading_permissions.is_none(), "no read while another page shows");
 
     app.sheet.tabs.open = Page::Privacy.index();
     app.ensure_permissions();
-    assert!(
-        app.reading_permissions.is_some(),
-        "the Privacy page starts the read"
-    );
+    assert!(app.reading_permissions.is_some(), "the Privacy page starts the read");
     assert_eq!(cells(&app), [["Loading...", "", ""].map(String::from)]);
     app.permissions.selection.set_only(Some(0));
     app.sync_apply();
@@ -200,14 +175,8 @@ fn the_permission_list_is_read_off_the_loop_once_the_privacy_page_shows() {
 
     let found = app.reading_permissions.take().unwrap().recv().unwrap();
     app.show_permissions(found);
-    assert_eq!(
-        cells(&app),
-        [["org.example.NoSuchMaps", "Location", "Allowed"].map(String::from)]
-    );
-    assert_eq!(
-        app.permissions.selection.focus, None,
-        "the loading row's pick is dropped"
-    );
+    assert_eq!(cells(&app), [["org.example.NoSuchMaps", "Location", "Allowed"].map(String::from)]);
+    assert_eq!(app.permissions.selection.focus, None, "the loading row's pick is dropped");
     app.ensure_permissions();
     assert!(app.reading_permissions.is_none(), "the list is read once");
 }
@@ -244,14 +213,8 @@ fn forget_drops_a_location_answer_from_the_file() {
     );
     assert!(app.forget_done());
     assert_eq!(app.permissions.rows.len(), 1);
-    assert_eq!(
-        app.permissions.rows[0].cells[0],
-        "org.example.NoSuchWeather"
-    );
-    assert!(
-        crate::permissions::FORGOTTEN.take().is_empty(),
-        "the store is left alone"
-    );
+    assert_eq!(app.permissions.rows[0].cells[0], "org.example.NoSuchWeather");
+    assert!(crate::permissions::FORGOTTEN.take().is_empty(), "the store is left alone");
     assert!(!app.dirty(), "Forget leaves nothing for Apply");
 }
 
@@ -269,8 +232,7 @@ fn f5_and_a_change_in_the_store_read_the_list_again_and_keep_the_picked_row() {
     for (n, name, ev) in [(1, "org.example.A", f5), (2, "org.example.B", Event::Wake)] {
         remember(&app, name);
         let touched = matches!(ev, Event::Wake);
-        app.permissions_touched
-            .store(touched, std::sync::atomic::Ordering::Release);
+        app.permissions_touched.store(touched, std::sync::atomic::Ordering::Release);
         app.event(MAIN, ev, &mut ctx);
         assert!(forget_enabled(&app), "the rows stay usable meanwhile");
         assert_eq!(app.permissions.rows.len(), n);
@@ -332,23 +294,13 @@ fn forget_deletes_the_picked_answer_from_its_table_in_the_store() {
         crate::permissions::FORGOTTEN.take(),
         [["input-capture", "input-capture", "org.example.Share"].map(String::from)]
     );
-    assert_eq!(
-        app.permissions.rows.len(),
-        2,
-        "the row stays until the job answers"
-    );
+    assert_eq!(app.permissions.rows.len(), 2, "the row stays until the job answers");
     assert!(!forget_enabled(&app), "Forget greys while the job runs");
     app.forget_permission();
-    assert!(
-        crate::permissions::FORGOTTEN.take().is_empty(),
-        "a second Forget waits for the first"
-    );
+    assert!(crate::permissions::FORGOTTEN.take().is_empty(), "a second Forget waits for the first");
     assert!(app.forget_done());
     assert!(!app.forget_done(), "the reply is taken once");
-    assert_eq!(
-        cells(&app),
-        [["Shot", "Screenshots", "Allowed"].map(String::from)]
-    );
+    assert_eq!(cells(&app), [["Shot", "Screenshots", "Allowed"].map(String::from)]);
     assert!(!forget_enabled(&app), "nothing is picked after a Forget");
 }
 
@@ -390,11 +342,8 @@ fn forget_has_the_portal_forget_the_programs_tokens_and_says_when_it_shares_on()
     assert_eq!(shown(&app), None, "it does not control the computer now");
     assert_eq!(
         cells(&app),
-        [
-            ["Cast", "Share the screen", "Allowed"],
-            ["Meet", "Remote control", "Allowed"],
-        ]
-        .map(|r| r.map(String::from))
+        [["Cast", "Share the screen", "Allowed"], ["Meet", "Remote control", "Allowed"],]
+            .map(|r| r.map(String::from))
     );
     crate::permissions::GOES_ON.set(true);
     for (left, name, what) in [(1, "Cast", "sharing"), (0, "Meet", "controlling")] {
@@ -419,11 +368,7 @@ fn forget_saved_layouts_drops_the_file_and_greys_the_button() {
     let mut ctx = test_ctx();
     app.display.layouts = tmp("forget-layouts").join("displays.toml");
     std::fs::write(&app.display.layouts, "outputs_seen = \"0\"\n").unwrap();
-    app.event(
-        MAIN,
-        Event::Heads(vec![displaypage::test_head("DP-1")]),
-        &mut ctx,
-    );
+    app.event(MAIN, Event::Heads(vec![displaypage::test_head("DP-1")]), &mut ctx);
     let forget = |app: &SettingsApp| match app.sheet.pages[Page::Display.index()]
         .item(displaypage::FORGET)
         .map(|it| &it.control)
@@ -456,11 +401,7 @@ fn the_clipboard_access_list_reads_the_installed_apps_and_ticks_into_trusted_app
     )
     .unwrap();
     let config = dir.join("config.toml");
-    std::fs::write(
-        &config,
-        "[clipboard]\ntrusted_apps = [\"org.example.Gone\"]\n",
-    )
-    .unwrap();
+    std::fs::write(&config, "[clipboard]\ntrusted_apps = [\"org.example.Gone\"]\n").unwrap();
     let mut app = SettingsApp::open(config, "us".into());
     app.flatpak_installs = vec![install];
     let list = |app: &SettingsApp| match app.sheet.pages[Page::Privacy.index()]
@@ -471,28 +412,17 @@ fn the_clipboard_access_list_reads_the_installed_apps_and_ticks_into_trusted_app
         _ => panic!("the list is on the Privacy page"),
     };
     app.ensure_clip_apps();
-    assert!(
-        app.clip_reading.is_none(),
-        "no read while another page shows"
-    );
+    assert!(app.clip_reading.is_none(), "no read while another page shows");
 
     app.sheet.tabs.open = Page::Privacy.index();
     app.ensure_clip_apps();
     assert_eq!(list(&app).0, ["Loading..."]);
-    let found = app
-        .clip_reading
-        .take()
-        .expect("a read under way")
-        .recv()
-        .unwrap();
+    let found = app.clip_reading.take().expect("a read under way").recv().unwrap();
     app.show_clip_apps(found);
     app.ensure_clip_apps();
     assert_eq!(
         list(&app),
-        (
-            vec!["Pass".to_string(), "org.example.Gone".to_string()],
-            vec![false, true]
-        )
+        (vec!["Pass".to_string(), "org.example.Gone".to_string()], vec![false, true])
     );
 
     if let Some(form::Control::ListBox { list, .. }) = app.sheet.pages[Page::Privacy.index()]
@@ -509,10 +439,7 @@ fn the_clipboard_access_list_reads_the_installed_apps_and_ticks_into_trusted_app
     app.ensure_clip_apps();
     assert_eq!(
         list(&app),
-        (
-            vec!["Pass".to_string(), "org.example.Gone".to_string()],
-            vec![true, false]
-        ),
+        (vec!["Pass".to_string(), "org.example.Gone".to_string()], vec![true, false]),
         "an unticked id that isn't installed stays until Apply"
     );
 }

@@ -24,10 +24,7 @@ pub fn when_bus_ready(ready: impl FnOnce() + Send + 'static) {
         Ok(session) => wait_for_bus(&session, ready),
         Err(e) => log::warn!("session bus: {e}; screen readers get no trees"),
     };
-    if let Err(e) = std::thread::Builder::new()
-        .name("a11y bus wait".into())
-        .spawn(run)
-    {
+    if let Err(e) = std::thread::Builder::new().name("a11y bus wait".into()).spawn(run) {
         log::warn!("a11y bus wait thread: {e}");
     }
 }
@@ -144,10 +141,7 @@ pub fn on_bus_restart(restarted: impl Fn() + Send + 'static) {
             log::info!("accessibility bus watch: {e}; a restarted bus is not rejoined");
         }
     };
-    if let Err(e) = std::thread::Builder::new()
-        .name("a11y bus watch".into())
-        .spawn(run)
-    {
+    if let Err(e) = std::thread::Builder::new().name("a11y bus watch".into()).spawn(run) {
         log::warn!("a11y bus watch thread: {e}");
     }
 }
@@ -167,10 +161,7 @@ fn follow_launcher(restarted: &impl Fn()) -> zbus::Result<()> {
         .build()?;
     let signals = crate::wait(zbus::MessageStream::for_match_rule(rule, &conn, None))?;
     let owner = crate::wait(async {
-        zbus::fdo::DBusProxy::new(&conn)
-            .await?
-            .get_name_owner("org.a11y.Bus".try_into()?)
-            .await
+        zbus::fdo::DBusProxy::new(&conn).await?.get_name_owner("org.a11y.Bus".try_into()?).await
     })
     .ok()
     .map(|o| o.to_string());
@@ -188,9 +179,7 @@ fn follow_launcher(restarted: &impl Fn()) -> zbus::Result<()> {
         )>() else {
             continue;
         };
-        let enabled = changed
-            .get("IsEnabled")
-            .and_then(|v| bool::try_from(v).ok());
+        let enabled = changed.get("IsEnabled").and_then(|v| bool::try_from(v).ok());
         if launcher.heard(sender.as_str(), enabled) {
             log::info!("accessibility bus restarted; making the adapters again");
             std::thread::sleep(REJOIN_AFTER);
@@ -211,10 +200,7 @@ struct Launcher {
 
 impl Launcher {
     fn new(owner: Option<String>) -> Launcher {
-        Launcher {
-            owner,
-            stale: false,
-        }
+        Launcher { owner, stale: false }
     }
 
     /// For a PropertiesChanged on `org.a11y.Status`, `enabled` being a changed IsEnabled. True when
@@ -341,10 +327,7 @@ impl KeyEcho {
                 }
             }
         };
-        if let Err(e) = std::thread::Builder::new()
-            .name("a11y keys".into())
-            .spawn(run)
-        {
+        if let Err(e) = std::thread::Builder::new().name("a11y keys".into()).spawn(run) {
             log::warn!("a11y keys thread: {e}");
         }
         KeyEcho { waiting, wake }
@@ -403,13 +386,7 @@ async fn a11y_bus(session: &zbus::Connection) -> zbus::Result<zbus::Connection> 
 /// From `org.a11y.Bus` on `session`.
 pub async fn address(session: &zbus::Connection) -> zbus::Result<String> {
     let reply = session
-        .call_method(
-            Some("org.a11y.Bus"),
-            "/org/a11y/bus",
-            Some("org.a11y.Bus"),
-            "GetAddress",
-            &(),
-        )
+        .call_method(Some("org.a11y.Bus"), "/org/a11y/bus", Some("org.a11y.Bus"), "GetAddress", &())
         .await?;
     reply.body().deserialize()
 }
@@ -490,10 +467,7 @@ mod tests {
             });
             let _ = tx.send("ended");
         });
-        Waiting {
-            tid: tid.recv().unwrap(),
-            heard,
-        }
+        Waiting { tid: tid.recv().unwrap(), heard }
     }
 
     /// How often the thread has gone to sleep.
@@ -512,8 +486,7 @@ mod tests {
     fn start_wait_past_first_read(session: &str) -> Waiting {
         let told = crate::testbus::told_no_owner(session);
         let wait = start_wait(session);
-        told.recv_timeout(CEILING)
-            .expect("the wait's first read finds no launcher");
+        told.recv_timeout(CEILING).expect("the wait's first read finds no launcher");
         wait
     }
 
@@ -571,14 +544,9 @@ mod tests {
         let wait = start_wait_past_first_read(&session.1);
         let (asked_tx, asked) = channel();
         let first = launcher(&session.1, &a11y.1, Some(asked_tx));
-        asked
-            .recv_timeout(CEILING)
-            .expect("the first launcher is asked");
+        asked.recv_timeout(CEILING).expect("the first launcher is asked");
         zbus::block_on(first.close()).unwrap();
-        assert!(
-            wait.heard.recv_timeout(SETTLE).is_err(),
-            "nothing joined on a gone launcher"
-        );
+        assert!(wait.heard.recv_timeout(SETTLE).is_err(), "nothing joined on a gone launcher");
         let _second = launcher(&session.1, &a11y.1, None);
         assert_eq!(wait.heard.recv_timeout(CEILING), Ok("ready"));
     }
@@ -599,28 +567,16 @@ mod tests {
         const A: u32 = 38;
         const FILL: u32 = 1000;
         for (steps, left) in [
-            (
-                &[Down(INSERT), Told, Down(A), Up(A), Up(INSERT), Late][..],
-                &[(INSERT, false)][..],
-            ),
+            (&[Down(INSERT), Told, Down(A), Up(A), Up(INSERT), Late][..], &[(INSERT, false)][..]),
             // A repeat.
-            (
-                &[Down(INSERT), Told, Down(INSERT), Up(INSERT), Late],
-                &[(INSERT, false)],
-            ),
+            (&[Down(INSERT), Told, Down(INSERT), Up(INSERT), Late], &[(INSERT, false)]),
             (&[Down(A), Told, Up(A), Down(A), Up(A), Late], &[(A, false)]),
             // Pressed in another program.
             (&[Down(A), Up(INSERT), Late], &[(INSERT, false)]),
             (&[Full, Up(INSERT)], &[(INSERT, false)]),
             (&[Down(A), Late, Up(A)], &[]),
-            (
-                &[Down(A), Told, Up(A), Full, Down(A), Late, Up(A)],
-                &[(A, false)],
-            ),
-            (
-                &[Full, Down(A), Told, Up(A), Down(A), Up(A)],
-                &[(A, true), (A, false)],
-            ),
+            (&[Down(A), Told, Up(A), Full, Down(A), Late, Up(A)], &[(A, false)]),
+            (&[Full, Down(A), Told, Up(A), Down(A), Up(A)], &[(A, true), (A, false)]),
         ] {
             let mut queue = KeyQueue::default();
             let key = |queue: &mut KeyQueue, keycode, pressed| {
@@ -699,10 +655,7 @@ mod tests {
         };
         let (tx, heard) = channel();
         let registry = registry(&a11y);
-        let keys = HungOnce {
-            heard: tx,
-            hung: Default::default(),
-        };
+        let keys = HungOnce { heard: tx, hung: Default::default() };
         let path = "/org/a11y/atspi/registry/deviceeventcontroller";
         zbus::block_on(serve(&registry, path, keys));
         let _launcher = launcher(&session.1, &a11y.1, None);
@@ -759,9 +712,7 @@ mod tests {
 
     #[test]
     fn timed_retries_double_from_a_quarter_second_to_four_seconds() {
-        let ms: Vec<u128> = (0..7)
-            .map(|a| retry_after(a).unwrap().as_millis())
-            .collect();
+        let ms: Vec<u128> = (0..7).map(|a| retry_after(a).unwrap().as_millis()).collect();
         assert_eq!(ms, [250, 500, 1000, 2000, 4000, 4000, 4000]);
     }
 

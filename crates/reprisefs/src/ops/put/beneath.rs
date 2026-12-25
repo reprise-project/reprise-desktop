@@ -44,25 +44,10 @@ pub(super) fn merge(
     let name = c_name(src.file_name().unwrap_or_default())?;
     let src_fd = open_dir(files_fd, &name, false)?;
     let dev = stat_fd(dest_fd.as_fd())?.st_dev;
-    let walk = Walk {
-        root,
-        bins,
-        dev,
-        files,
-        stop,
-    };
+    let walk = Walk { root, bins, dev, files, stop };
     let merged = walk.merge(
-        (
-            Dir {
-                fd: src_fd.as_fd(),
-                path: src,
-            },
-            (files_fd, &name),
-        ),
-        Dir {
-            fd: dest_fd.as_fd(),
-            path: dest,
-        },
+        (Dir { fd: src_fd.as_fd(), path: src }, (files_fd, &name)),
+        Dir { fd: dest_fd.as_fd(), path: dest },
         Path::new(""),
         run,
     );
@@ -130,10 +115,7 @@ impl Walk<'_> {
             }
         }
         if !kept && let Err(e) = unlink_at(src_at.0, src_at.1, libc::AT_REMOVEDIR) {
-            log::warn!(
-                "reprisefs: merged {}, but cannot remove it: {e}",
-                src.path.display()
-            );
+            log::warn!("reprisefs: merged {}, but cannot remove it: {e}", src.path.display());
         }
         Ok(left)
     }
@@ -155,19 +137,14 @@ impl Walk<'_> {
             Err(e) if e.kind() == io::ErrorKind::NotFound => {
                 move_in(src.fd, dest.fd, name, &to)?;
                 let landed = landed_at(dest.fd, name, &to);
-                let step = MergeStep::Came {
-                    landed,
-                    replaced: None,
-                };
+                let step = MergeStep::Came { landed, replaced: None };
                 run.restored.steps.push((under.to_path_buf(), step));
                 return Ok((LeftOut::default(), false));
             }
             there => there?,
         };
         if is_dir(&meta) && is_dir(&there) {
-            run.restored
-                .modes
-                .push((under.to_path_buf(), meta.st_mode & 0o7777));
+            run.restored.modes.push((under.to_path_buf(), meta.st_mode & 0o7777));
             let inner_src = open_dir(src.fd, name, false)?;
             let inner_dest = open_dir(dest.fd, name, false)?;
             if stat_fd(inner_dest.as_fd())?.st_dev != self.dev {
@@ -175,26 +152,15 @@ impl Walk<'_> {
             }
             let from = src.path.join(OsStr::from_bytes(name.to_bytes()));
             let left = self.merge(
-                (
-                    Dir {
-                        fd: inner_src.as_fd(),
-                        path: &from,
-                    },
-                    (src.fd, name),
-                ),
-                Dir {
-                    fd: inner_dest.as_fd(),
-                    path: &to,
-                },
+                (Dir { fd: inner_src.as_fd(), path: &from }, (src.fd, name)),
+                Dir { fd: inner_dest.as_fd(), path: &to },
                 under,
                 run,
             )?;
             return Ok((left, stat_at(src.fd, name).is_ok()));
         }
         if is_dir(&meta) || is_dir(&there) {
-            return Err(PutError::Occupied {
-                folder: is_dir(&there),
-            });
+            return Err(PutError::Occupied { folder: is_dir(&there) });
         }
         let seen = Seen::of_stat(&there);
         let answered = run.put_back.get(under).or(self.files.get(under));
@@ -220,10 +186,8 @@ impl Walk<'_> {
                 Ok((LeftOut::default(), false))
             }
             Ok(()) => {
-                let step = MergeStep::Came {
-                    landed: landed_at(dest.fd, name, &to),
-                    replaced: Some(held),
-                };
+                let step =
+                    MergeStep::Came { landed: landed_at(dest.fd, name, &to), replaced: Some(held) };
                 steps.push((under.to_path_buf(), step));
                 Ok((LeftOut::default(), false))
             }

@@ -49,12 +49,7 @@ impl Default for SearchField {
     fn default() -> SearchField {
         let mut edit = TextEdit::new("", false);
         edit.set_cue(cue());
-        SearchField {
-            edit,
-            folder_cue: None,
-            hot: None,
-            clearing: false,
-        }
+        SearchField { edit, folder_cue: None, hot: None, clearing: false }
     }
 }
 
@@ -161,12 +156,7 @@ pub fn clear_rect(field: Rect, u: TextUnits) -> Rect {
 pub(crate) fn nav_text(field: Rect, u: TextUnits) -> Rect {
     let b = clear_rect(field, u);
     let x = u.len(NAV_TEXT_X);
-    Rect::new(
-        field.x + x,
-        field.y + 2,
-        b.x - field.x - x,
-        field.height - 4,
-    )
+    Rect::new(field.x + x, field.y + 2, b.x - field.x - x, field.height - 4)
 }
 
 /// The clear button only while the field holds text; the rest of it is the field.
@@ -247,15 +237,7 @@ pub fn draw_nav(
     if sf.text().is_empty() && !focused {
         let (it, cue) = (text.italic(), sf.cue_label());
         let shown = it.ellipsize(&cue, inner.width, false, px);
-        it.pinned(shown.lang).draw(
-            c,
-            inner,
-            &shown.text,
-            false,
-            p.cs.gray_text,
-            Align::Left,
-            px,
-        );
+        it.pinned(shown.lang).draw(c, inner, &shown.text, false, p.cs.gray_text, Align::Left, px);
     } else {
         let mut edit = sf.edit.clone();
         edit.set_cue("");
@@ -389,23 +371,13 @@ mod tests {
         let cs = &theme.colors;
         assert_eq!(c.get(f.x, f.y), cs.button_shadow.argb());
         assert_eq!(c.get(f.x + 1, f.y + 1), cs.button_dk_shadow.argb());
-        assert_eq!(
-            c.get(f.right() - 1, f.bottom() - 1),
-            cs.button_hilight.argb()
-        );
+        assert_eq!(c.get(f.right() - 1, f.bottom() - 1), cs.button_hilight.argb());
         assert_eq!(c.get(f.x + 2, f.y + 2), cs.window.argb());
-        assert_eq!(
-            c.get(f.x - 1, f.y),
-            cs.button_face.argb(),
-            "nothing left of it"
-        );
+        assert_eq!(c.get(f.x - 1, f.y), cs.button_face.argb(), "nothing left of it");
         let body = f.inset(2);
         let cue = inks(&c, body, cs.window);
         assert!(!cue.is_empty(), "the cue is drawn");
-        assert!(
-            !cue.contains(&cs.button_text.argb()),
-            "the cue is grey, never the text's ink"
-        );
+        assert!(!cue.contains(&cs.button_text.argb()), "the cue is grey, never the text's ink");
         crate::pins::fonts();
         assert!(cue.contains(&cs.gray_text.argb()));
 

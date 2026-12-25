@@ -22,14 +22,8 @@ pub enum Colour {
 
 impl Colour {
     /// In the order the colour menu lists them.
-    pub const ALL: [Colour; 6] = [
-        Colour::Yellow,
-        Colour::Green,
-        Colour::Pink,
-        Colour::Purple,
-        Colour::Blue,
-        Colour::White,
-    ];
+    pub const ALL: [Colour; 6] =
+        [Colour::Yellow, Colour::Green, Colour::Pink, Colour::Purple, Colour::Blue, Colour::White];
 
     /// The name a note's file keeps it under.
     pub fn slug(self) -> &'static str {
@@ -197,12 +191,7 @@ fn button(lay: &Layout, x: i32, y: i32) -> Option<Part> {
 
 /// `cs` with the note's colours: the edit's box in the body colour, its text in [`INK`].
 pub fn scheme(cs: &ColorScheme, colour: Colour) -> ColorScheme {
-    ColorScheme {
-        window: colour.body(),
-        window_text: INK,
-        button_text: INK,
-        ..cs.clone()
-    }
+    ColorScheme { window: colour.body(), window_text: INK, button_text: INK, ..cs.clone() }
 }
 
 fn shade(c: Color, k: f64) -> Color {
@@ -216,10 +205,9 @@ pub fn draw(c: &mut Canvas, p: &Paint, r: Rect, colour: Colour, strip: Strip) {
     let grow = p.text.small();
     c.fill_rect(r, colour.body());
     c.fill_rect(lay.strip, colour.strip());
-    for (part, b, g) in [
-        (Part::New, lay.new, Glyph::Plus),
-        (Part::Delete, lay.delete, Glyph::Cross),
-    ] {
+    for (part, b, g) in
+        [(Part::New, lay.new, Glyph::Plus), (Part::Delete, lay.delete, Glyph::Cross)]
+    {
         let k = match (strip.held, strip.hot) {
             (Some(h), Some(o)) if h == part && o == part => HELD_SHADE,
             (None, Some(o)) if o == part => HOT_SHADE,
@@ -244,16 +232,8 @@ pub fn draw(c: &mut Canvas, p: &Paint, r: Rect, colour: Colour, strip: Strip) {
 
 /// The strip's two buttons under `parent`; the host adds the edit's node.
 pub fn access(lay: &Layout, tree: &mut Tree, parent: NodeId) {
-    tree.push(
-        parent,
-        "new",
-        access::button(lay.new, &tr!("note-new"), true, false),
-    );
-    tree.push(
-        parent,
-        "delete",
-        access::button(lay.delete, &tr!("note-delete"), true, false),
-    );
+    tree.push(parent, "new", access::button(lay.new, &tr!("note-new"), true, false));
+    tree.push(parent, "delete", access::button(lay.delete, &tr!("note-delete"), true, false));
 }
 
 #[cfg(test)]
@@ -268,16 +248,7 @@ mod tests {
     fn drawn_at(colour: Colour, strip: Strip, scale: i32, text_size: u32) -> Canvas {
         let theme = Theme::default().with_text_size(text_size);
         let mut c = Canvas::with_scale(120, 60, scale);
-        draw(
-            &mut c,
-            &Paint {
-                s: 1,
-                ..theme.paint()
-            },
-            Rect::new(0, 0, 120, 60),
-            colour,
-            strip,
-        );
+        draw(&mut c, &Paint { s: 1, ..theme.paint() }, Rect::new(0, 0, 120, 60), colour, strip);
         c
     }
 
@@ -301,22 +272,14 @@ mod tests {
     fn the_strip_moves_the_note_and_the_band_along_its_edges_resizes_it() {
         let lay = layout(Rect::new(0, 0, 200, 150), TextUnits::ONE);
         let at = |x, y| grip(&lay, x, y);
-        assert_eq!(
-            at(100, 10),
-            Some(Grip::Move),
-            "the strip between the buttons"
-        );
+        assert_eq!(at(100, 10), Some(Grip::Move), "the strip between the buttons");
         assert_eq!(at(8, 10), None, "New");
         assert_eq!(at(190, 10), None, "Delete");
         assert_eq!(at(100, 80), None, "the text");
         assert_eq!(at(100, 2), Some(Grip::Resize(Edges::TOP)), "over the strip");
         assert_eq!(at(100, 148), Some(Grip::Resize(Edges::BOTTOM)));
         assert_eq!(at(1, 80), Some(Grip::Resize(Edges::LEFT)));
-        assert_eq!(
-            at(198, 80),
-            Some(Grip::Resize(Edges::RIGHT)),
-            "over the text"
-        );
+        assert_eq!(at(198, 80), Some(Grip::Resize(Edges::RIGHT)), "over the text");
         for (x, y, e) in [
             (2, 2, Edges::TOP | Edges::LEFT),
             (197, 2, Edges::TOP | Edges::RIGHT),
@@ -326,11 +289,7 @@ mod tests {
             assert_eq!(at(x, y), Some(Grip::Resize(e)), "({x}, {y})");
             assert_eq!(hit(&lay, x, y), None, "({x}, {y}) is no button");
         }
-        assert_eq!(
-            at(2, 10),
-            Some(Grip::Resize(Edges::TOP | Edges::LEFT)),
-            "over New"
-        );
+        assert_eq!(at(2, 10), Some(Grip::Resize(Edges::TOP | Edges::LEFT)), "over New");
     }
 
     #[test]
@@ -343,9 +302,8 @@ mod tests {
         assert_eq!(lay.text.y, 44, "the text starts under the taller strip");
         let c = drawn_at(Colour::Yellow, Strip::default(), 1, 200);
         let ink = INK.argb();
-        let rows: Vec<i32> = (0..40)
-            .filter(|&y| (0..44).any(|x| device(&c, x, y) == ink))
-            .collect();
+        let rows: Vec<i32> =
+            (0..40).filter(|&y| (0..44).any(|x| device(&c, x, y) == ink)).collect();
         assert_eq!(rows, (12..28).collect::<Vec<_>>(), "a 16 px plus, centred");
         let stroke = (0..44).filter(|&x| device(&c, x, 12) == ink).count();
         assert_eq!(stroke, 2, "its strokes are 2 px wide");
@@ -366,11 +324,7 @@ mod tests {
         for colour in Colour::ALL {
             let c = drawn(colour, Strip::default(), 1);
             assert_eq!(device(&c, 60, 40), colour.body().argb(), "{colour:?} body");
-            assert_eq!(
-                device(&c, 60, 10),
-                colour.strip().argb(),
-                "{colour:?} strip"
-            );
+            assert_eq!(device(&c, 60, 10), colour.strip().argb(), "{colour:?} strip");
             for b in [Rect::new(0, 0, 22, 20), Rect::new(98, 0, 22, 20)] {
                 let inked = (b.y..b.bottom())
                     .flat_map(|y| (b.x..b.right()).map(move |x| (x, y)))
@@ -403,17 +357,9 @@ mod tests {
                     }
                 }
                 for (side, x, y) in sides(s) {
-                    let want = if side == "top" {
-                        colour.strip()
-                    } else {
-                        colour.body()
-                    };
+                    let want = if side == "top" { colour.strip() } else { colour.body() };
                     assert_ne!(want.argb(), edge, "{colour:?} {side}");
-                    assert_eq!(
-                        device(&c, x, y),
-                        want.argb(),
-                        "{colour:?}@{s} inside the {side}"
-                    );
+                    assert_eq!(device(&c, x, y), want.argb(), "{colour:?}@{s} inside the {side}");
                 }
             }
         }
@@ -423,14 +369,8 @@ mod tests {
     fn a_lit_button_darkens_and_a_held_one_darkens_more() {
         let at = |s: Strip| device(&drawn(Colour::Yellow, s, 1), 2, 2);
         let plain = at(Strip::default());
-        let hot = at(Strip {
-            hot: Some(Part::New),
-            held: None,
-        });
-        let held = at(Strip {
-            hot: Some(Part::New),
-            held: Some(Part::New),
-        });
+        let hot = at(Strip { hot: Some(Part::New), held: None });
+        let held = at(Strip { hot: Some(Part::New), held: Some(Part::New) });
         assert_eq!(plain, Colour::Yellow.strip().argb());
         assert!(plain != hot && hot != held && held != plain, "three states");
         assert_eq!(hot, shade(Colour::Yellow.strip(), HOT_SHADE).argb());
@@ -452,22 +392,13 @@ mod tests {
 
     #[test]
     fn the_strip_pins_at_scale_1_and_2() {
-        let hot = Strip {
-            hot: Some(Part::Delete),
-            held: None,
-        };
+        let hot = Strip { hot: Some(Part::Delete), held: None };
         let got: Vec<_> = [1, 2]
             .into_iter()
             .flat_map(|s| {
                 [
-                    (
-                        format!("yellow {s}"),
-                        fnv(&drawn(Colour::Yellow, Strip::default(), s)),
-                    ),
-                    (
-                        format!("blue, delete hot {s}"),
-                        fnv(&drawn(Colour::Blue, hot, s)),
-                    ),
+                    (format!("yellow {s}"), fnv(&drawn(Colour::Yellow, Strip::default(), s))),
+                    (format!("blue, delete hot {s}"), fnv(&drawn(Colour::Blue, hot, s))),
                     (
                         format!("yellow, text 200 {s}"),
                         fnv(&drawn_at(Colour::Yellow, Strip::default(), s, 200)),

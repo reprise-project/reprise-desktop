@@ -48,10 +48,7 @@ pub enum DragSource {
 
 impl DragSource {
     pub fn file(path: PathBuf) -> DragSource {
-        let name = path
-            .file_name()
-            .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_default();
+        let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         DragSource::File { path, name }
     }
 
@@ -71,13 +68,7 @@ impl DragSource {
 
     /// A system icon (the Recycle Bin, a place): moves about the desktop or becomes a shortcut, never copied.
     pub fn is_system(&self) -> bool {
-        matches!(
-            self,
-            DragSource::Icon {
-                id: desktop::IconId::System(_),
-                ..
-            }
-        )
+        matches!(self, DragSource::Icon { id: desktop::IconId::System(_), .. })
     }
 }
 
@@ -149,10 +140,7 @@ pub struct Allowed {
 }
 
 impl Allowed {
-    pub const ALL: Allowed = Allowed {
-        copy: true,
-        moves: true,
-    };
+    pub const ALL: Allowed = Allowed { copy: true, moves: true };
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -256,21 +244,12 @@ pub(crate) fn in_folder(files: Vec<PathBuf>, dir: &Path) -> Found {
         .filter(|p| std::fs::symlink_metadata(p).is_ok_and(|m| m.is_dir()))
         .cloned()
         .collect();
-    let here = files
-        .into_iter()
-        .filter(|p| reprisefs::ops::same_folder(p, dir))
-        .collect();
-    Found {
-        here,
-        binned,
-        folders,
-    }
+    let here = files.into_iter().filter(|p| reprisefs::ops::same_folder(p, dir)).collect();
+    Found { here, binned, folders }
 }
 
 fn desktop_entry_named(entries: &[desktop::DesktopEntry], name: &str) -> Option<usize> {
-    entries
-        .iter()
-        .position(|e| e.kind == desktop::Kind::File && e.name == name)
+    entries.iter().position(|e| e.kind == desktop::Kind::File && e.name == name)
 }
 
 /// One source of a batch: its desktop cell (None in a folder) and the place a shortcut to a system
@@ -339,11 +318,9 @@ impl State {
     /// A program row dragged out of a menu that [`State::hand_over`] did not pass to the seat, or a
     /// Start menu row dragged within the menus: it takes the keys a seat drag would.
     pub fn own_menu_drag(&self) -> bool {
-        matches!(
-            self.interaction,
-            Interaction::StartRowDrag { started: true, .. }
-        ) || matches!(self.interaction, Interaction::Drag { started: true, .. })
-            && (self.drags.armed.as_ref()).is_some_and(|d| !d.seat && d.out_of_menu())
+        matches!(self.interaction, Interaction::StartRowDrag { started: true, .. })
+            || matches!(self.interaction, Interaction::Drag { started: true, .. })
+                && (self.drags.armed.as_ref()).is_some_and(|d| !d.seat && d.out_of_menu())
     }
 
     /// Arm a drag of `sources` (the grabbed one first) with `button` held; nothing shows until the pointer travels `desktop::DRAG_PX`.
@@ -368,9 +345,8 @@ impl State {
             && let Some(row) = row
             && let Some(MenuKind::QuickOverflow { files, .. }) =
                 self.menus.get(depth).map(|m| &m.kind)
-            && let Some(index) = files
-                .get(row)
-                .and_then(|f| self.quicklaunch.iter().position(|q| &q.file == f))
+            && let Some(index) =
+                files.get(row).and_then(|f| self.quicklaunch.iter().position(|q| &q.file == f))
         {
             let p = self.pointer_location();
             self.open_quick_menu(index, (p.x as i32, p.y as i32));
@@ -408,10 +384,7 @@ impl State {
         let file = app.as_ref().and_then(|a| self.app_file(&a.id));
         match (app, file) {
             (Some(entry), Some(file)) => self.arm_drag(
-                vec![DragSource::App {
-                    entry: entry.into(),
-                    file,
-                }],
+                vec![DragSource::App { entry: entry.into(), file }],
                 BTN_LEFT,
                 Some(ProgramPress::Menu { depth, row }),
             ),
@@ -427,10 +400,7 @@ impl State {
         file: PathBuf,
     ) {
         self.arm_drag(
-            vec![DragSource::App {
-                entry: entry.into(),
-                file,
-            }],
+            vec![DragSource::App { entry: entry.into(), file }],
             BTN_LEFT,
             Some(ProgramPress::StartPanel(spot)),
         );
@@ -452,11 +422,7 @@ impl State {
             seat: false,
             water_last: None,
         });
-        self.interaction = Interaction::Drag {
-            x0: pos.x,
-            y0: pos.y,
-            started: false,
-        };
+        self.interaction = Interaction::Drag { x0: pos.x, y0: pos.y, started: false };
     }
 
     /// The pointer moved to `pos` with a drag armed: start past `desktop::DRAG_PX`, then keep the image under it.
@@ -476,11 +442,7 @@ impl State {
                 self.cancel_interaction();
                 return;
             }
-            self.interaction = Interaction::Drag {
-                x0,
-                y0,
-                started: true,
-            };
+            self.interaction = Interaction::Drag { x0, y0, started: true };
             // A program leaves the Glass Start menu behind; a menu stays up until the drop.
             if let Some(ProgramPress::StartPanel(_)) = self.drags.armed.as_ref().and_then(|d| d.row)
             {
@@ -501,9 +463,7 @@ impl State {
     }
 
     pub fn place_drag_image(&mut self, pos: Point<f64, Logical>) {
-        let here = self
-            .output_at(pos.x, pos.y)
-            .map(|o| self.draw_scale_at(Some(&o)));
+        let here = self.output_at(pos.x, pos.y).map(|o| self.draw_scale_at(Some(&o)));
         let redraw = self.drags.armed.as_ref().and_then(|d| {
             d.image?;
             redraw_scale(d.image_scale, here).map(|scale| (d.grab, scale))
@@ -516,11 +476,8 @@ impl State {
             }
             self.draw_drag_image(grab, scale);
         }
-        let Some((image, (ox, oy))) = self
-            .drags
-            .armed
-            .as_ref()
-            .and_then(|d| Some((d.image?, d.offset)))
+        let Some((image, (ox, oy))) =
+            self.drags.armed.as_ref().and_then(|d| Some((d.image?, d.offset)))
         else {
             crate::backend::schedule_on(self, &was, crate::backend::Ask::Content);
             return;
@@ -534,11 +491,7 @@ impl State {
             .drags
             .armed
             .as_mut()
-            .filter(|d| {
-                d.sources
-                    .iter()
-                    .any(|s| matches!(s, DragSource::Icon { .. }))
-            })
+            .filter(|d| d.sources.iter().any(|s| matches!(s, DragSource::Icon { .. })))
             .map(|d| d.water_last.replace(pos));
         if let Some(last) = last {
             self.water_icon_drag(last, pos);
@@ -564,9 +517,7 @@ impl State {
         let Some(grab) = self.drags.armed.as_ref().map(|d| d.grab) else {
             return;
         };
-        let scale = self
-            .draw_scale_at(self.output_at(pos.x, pos.y).as_ref())
-            .max(1);
+        let scale = self.draw_scale_at(self.output_at(pos.x, pos.y).as_ref()).max(1);
         self.draw_drag_image(grab, scale);
         self.place_drag_image(pos);
     }
@@ -630,25 +581,19 @@ impl State {
                 DragSource::Icon { id, name, .. } => {
                     let index = view.and_then(|v| desktop::find(&v.entries, id));
                     let entry = index.and_then(|i| view?.entries.get(i));
-                    let icon = entry
-                        .map(|e| e.icon.clone())
-                        .unwrap_or_else(|| "text-x-generic".into());
+                    let icon =
+                        entry.map(|e| e.icon.clone()).unwrap_or_else(|| "text-x-generic".into());
                     let shortcut = entry.is_some_and(|e| e.shortcut);
                     let cell = view
                         .zip(index)
                         .and_then(|(v, i)| v.cells.get(i).copied())
                         .unwrap_or(around);
-                    let label = entry
-                        .map(|e| e.label.clone())
-                        .unwrap_or_else(|| name.clone());
+                    let label = entry.map(|e| e.label.clone()).unwrap_or_else(|| name.clone());
                     cells.push((label, icon, shortcut, cell));
                 }
                 DragSource::App { entry, .. } => cells.push((
                     entry.name.clone(),
-                    entry
-                        .icon
-                        .clone()
-                        .unwrap_or_else(|| "application-x-executable".into()),
+                    entry.icon.clone().unwrap_or_else(|| "application-x-executable".into()),
                     true,
                     around,
                 )),
@@ -661,11 +606,7 @@ impl State {
         let bounds = cells.iter().skip(1).fold(first, |b, c| b.union(&c.3));
         // Desktop icons show only round the pointer: a big set is cut to a square there.
         let icons = matches!(d.sources.first(), Some(DragSource::Icon { .. }));
-        let shown = if icons {
-            desktop::desktop_drag_window(bounds, (x, y))
-        } else {
-            bounds
-        };
+        let shown = if icons { desktop::desktop_drag_window(bounds, (x, y)) } else { bounds };
         if icons {
             offset = (x - shown.x, y - shown.y);
         }
@@ -748,10 +689,7 @@ impl State {
         self.settle_click(started);
         if !started {
             if let (BTN_RIGHT, DragSource::Icon { id, .. }) = (d.button, &grabbed) {
-                let index = self
-                    .desktop
-                    .as_ref()
-                    .and_then(|v| desktop::find(&v.entries, id));
+                let index = self.desktop.as_ref().and_then(|v| desktop::find(&v.entries, id));
                 if let Some(index) = index {
                     self.open_icon_menu(index, at);
                 }
@@ -806,14 +744,12 @@ impl State {
             return;
         };
         let index = match target {
-            Some(DropTarget::Folder(dir) | DropTarget::Zip(dir)) => view
-                .entries
-                .iter()
-                .position(|e| matches!(&e.target, Target::Open(p) if p == dir)),
-            Some(DropTarget::Trash) => view
-                .entries
-                .iter()
-                .position(|e| e.kind == desktop::Kind::RecycleBin),
+            Some(DropTarget::Folder(dir) | DropTarget::Zip(dir)) => {
+                view.entries.iter().position(|e| matches!(&e.target, Target::Open(p) if p == dir))
+            }
+            Some(DropTarget::Trash) => {
+                view.entries.iter().position(|e| e.kind == desktop::Kind::RecycleBin)
+            }
             Some(DropTarget::Launch { path, .. }) => {
                 view.entries.iter().position(|e| e.path == *path)
             }
@@ -986,10 +922,7 @@ impl State {
             // The same questions as Delete: Confirm File Delete, and whether to take a place off the desktop.
             DropTarget::Trash => match bin_drop(sources) {
                 Some(BinDrop::Icons(id)) => {
-                    let index = self
-                        .desktop
-                        .as_ref()
-                        .and_then(|v| desktop::find(&v.entries, &id));
+                    let index = self.desktop.as_ref().and_then(|v| desktop::find(&v.entries, &id));
                     if let Some(index) = index {
                         self.trash_selection(index);
                     }
@@ -1055,10 +988,7 @@ impl State {
                     .map(|(_, r)| grid_of(r))
                     .collect();
                 taken.extend(blocked);
-                let grabbed = sources
-                    .first()
-                    .and_then(index_of)
-                    .and_then(|i| view.cells.get(i));
+                let grabbed = sources.first().and_then(index_of).and_then(|i| view.cells.get(i));
                 // Keep Both lands an item from elsewhere next to the icon that holds its name.
                 let old = |s: &DragSource| match s {
                     DragSource::File { path, name }
@@ -1090,10 +1020,7 @@ impl State {
                     let cell = desktop::free_cell_near(grid, area, &taken, wanted);
                     // With no cell free it is one that an icon holds, which a new one does not push out.
                     let free = taken.insert(cell);
-                    let cell = DeskCell {
-                        screen: screen.clone(),
-                        cell,
-                    };
+                    let cell = DeskCell { screen: screen.clone(), cell };
                     match (source, op) {
                         (DragSource::Icon { .. }, DropOp::Move) => {
                             let key = index_of(source)
@@ -1158,10 +1085,8 @@ impl State {
             } else {
                 Vec::new()
             };
-            let sources: Vec<PathBuf> = files
-                .into_iter()
-                .map(|(s, ..)| s.path().to_path_buf())
-                .collect();
+            let sources: Vec<PathBuf> =
+                files.into_iter().map(|(s, ..)| s.path().to_path_buf()).collect();
             self.put_files(&dir, op, sources, landings);
         }
         if !launchers.is_empty() {
@@ -1253,10 +1178,7 @@ impl State {
                     .map(|_| {
                         let c = desktop::free_cell_near(grid, area, &taken, at.cell);
                         taken.insert(c);
-                        Some(DeskCell {
-                            screen: Some(desks[k].screen.clone()),
-                            cell: c,
-                        })
+                        Some(DeskCell { screen: Some(desks[k].screen.clone()), cell: c })
                     })
                     .collect();
                 (view.dir.clone(), cells)
@@ -1396,11 +1318,7 @@ mod tests {
         let mut put = Vec::new();
         for _ in 0..2 {
             std::fs::write(desk.join("a.txt"), "a").unwrap();
-            put.push(
-                reprisefs::trash::trash_in(&bin, &desk.join("a.txt"))
-                    .unwrap()
-                    .files,
-            );
+            put.push(reprisefs::trash::trash_in(&bin, &desk.join("a.txt")).unwrap().files);
         }
         std::fs::remove_file(bin.join("info/a.txt.trashinfo")).unwrap();
         let plain = desk.join("b.txt");
@@ -1409,10 +1327,7 @@ mod tests {
         assert_ne!(put[1].file_name(), Some("a.txt".as_ref()));
         assert_eq!(
             found.binned,
-            HashMap::from([
-                (put[0].clone(), None),
-                (put[1].clone(), Some("a.txt".into()))
-            ]),
+            HashMap::from([(put[0].clone(), None), (put[1].clone(), Some("a.txt".into()))]),
             "the second a.txt sits in the bin numbered; the first lost its record"
         );
         assert_eq!(found.here, HashSet::from([plain]));
@@ -1422,20 +1337,9 @@ mod tests {
     fn a_drop_on_the_quick_launch_more_cell_adds_past_the_shown_buttons() {
         use reprisekit::taskbar::{Bands, BarSpan, ClockText, Edge, TaskbarCounts, TaskbarShape};
         let m = crate::theme::Metrics::default();
-        let span = BarSpan {
-            edge: Edge::Bottom,
-            length: 800,
-            thickness: m.taskbar_height,
-        };
-        let counts = TaskbarCounts {
-            quick: 5,
-            tasks: 1,
-            ..TaskbarCounts::default()
-        };
-        let bands = Bands {
-            tasks_first: false,
-            first_width: Some(0),
-        };
+        let span = BarSpan { edge: Edge::Bottom, length: 800, thickness: m.taskbar_height };
+        let counts = TaskbarCounts { quick: 5, tasks: 1, ..TaskbarCounts::default() };
+        let bands = Bands { tasks_first: false, first_width: Some(0) };
         let clock = ClockText { time: 30, date: 30 };
         let layout = TaskbarLayout::compute_on(
             &m,
@@ -1475,8 +1379,7 @@ mod tests {
             added_from: None,
         };
         let spot = reprisekit::startpanel::Spot::Program(0);
-        h.state
-            .start_panel_row_press(spot, entry, PathBuf::from("/srv/test.desktop"));
+        h.state.start_panel_row_press(spot, entry, PathBuf::from("/srv/test.desktop"));
         let pos = h.state.pointer_location();
         let waits = h.state.icons.waits();
         h.state.start_drag_image(pos);
@@ -1487,22 +1390,11 @@ mod tests {
         crate::icon::land(&mut h);
         let landed = image(&h).expect("the drag image");
         assert_ne!(landed, cold, "drawn again on landing");
-        let icon = h
-            .state
-            .icons
-            .get_unread("test-app", desktop::ICON_PX)
-            .flatten();
-        assert!(
-            icon.is_some_and(|c| crate::icon::red(&c)),
-            "the icon landed"
-        );
+        let icon = h.state.icons.get_unread("test-app", desktop::ICON_PX).flatten();
+        assert!(icon.is_some_and(|c| crate::icon::red(&c)), "the icon landed");
         let waits = h.state.icons.waits();
         h.state.drag_icons_landed();
-        assert_eq!(
-            h.state.icons.waits(),
-            waits,
-            "the icon drew without waiting"
-        );
+        assert_eq!(h.state.icons.waits(), waits, "the icon drew without waiting");
         std::fs::remove_dir_all(&root).unwrap();
     }
 
@@ -1529,8 +1421,7 @@ mod tests {
             added_from: None,
         };
         let spot = reprisekit::startpanel::Spot::Program(0);
-        h.state
-            .start_panel_row_press(spot, entry, PathBuf::from("/srv/test.desktop"));
+        h.state.start_panel_row_press(spot, entry, PathBuf::from("/srv/test.desktop"));
         take_asked_outputs();
         h.state.start_drag_image((300.0, 300.0).into());
         assert_eq!(take_asked_outputs(), ["TEST-1"], "it shows on TEST-1");
@@ -1560,14 +1451,7 @@ mod tests {
             let file = PathBuf::from("/usr/share/applications/reprise-notepad.desktop");
             h.pointer_to(x, y);
             let row = Some(ProgramPress::Menu { depth: 2, row: 0 });
-            h.state.arm_drag(
-                vec![DragSource::App {
-                    entry: entry.into(),
-                    file,
-                }],
-                BTN_LEFT,
-                row,
-            );
+            h.state.arm_drag(vec![DragSource::App { entry: entry.into(), file }], BTN_LEFT, row);
         };
         arm(&mut h);
         h.pointer_to(x + 30.0, y);
@@ -1596,14 +1480,7 @@ mod tests {
         let file = PathBuf::from("/usr/share/applications/reprise-notepad.desktop");
         h.pointer_to(x, y);
         let row = Some(ProgramPress::Menu { depth: 2, row: 0 });
-        h.state.arm_drag(
-            vec![DragSource::App {
-                entry: entry.into(),
-                file,
-            }],
-            BTN_LEFT,
-            row,
-        );
+        h.state.arm_drag(vec![DragSource::App { entry: entry.into(), file }], BTN_LEFT, row);
         h.pointer_to(x + 30.0, y);
         assert!(h.state.own_menu_drag(), "the drag stayed Reprise's own");
         h.key(KEY_ENTER, true);
@@ -1655,11 +1532,7 @@ mod tests {
         h.button(BTN_LEFT, false);
         assert!(!h.state.drag_running());
         assert_eq!(h.state.menus.len(), 3, "let go on a menu, they stay");
-        assert_eq!(
-            h.state.menus[1].hovered,
-            Some(0),
-            "the row under the pointer lights"
-        );
+        assert_eq!(h.state.menus[1].hovered, Some(0), "the row under the pointer lights");
         assert_eq!(h.state.menus[2].hovered, None, "the dragged row goes dark");
 
         drag(&mut h);
@@ -1682,18 +1555,10 @@ mod tests {
 
     #[test]
     fn a_drag_image_is_drawn_again_over_an_output_of_another_scale() {
-        assert_eq!(
-            redraw_scale(1, Some(2)),
-            Some(2),
-            "scale 1 to a scale-2 output"
-        );
+        assert_eq!(redraw_scale(1, Some(2)), Some(2), "scale 1 to a scale-2 output");
         assert_eq!(redraw_scale(2, Some(1)), Some(1), "and back");
         assert_eq!(redraw_scale(2, Some(2)), None, "same scale");
-        assert_eq!(
-            redraw_scale(2, None),
-            None,
-            "off every output it keeps its drawing"
-        );
+        assert_eq!(redraw_scale(2, None), None, "off every output it keeps its drawing");
     }
 
     fn fixture(name: &str) -> PathBuf {
@@ -1712,16 +1577,11 @@ mod tests {
 
     #[test]
     fn with_the_files_off_only_system_icons_land_on_a_desktop_cell() {
-        let icon = |id| DragSource::Icon {
-            id,
-            path: PathBuf::from("/home/u/Desktop"),
-            name: "x".into(),
-        };
+        let icon =
+            |id| DragSource::Icon { id, path: PathBuf::from("/home/u/Desktop"), name: "x".into() };
         let bin = icon(desktop::IconId::System(desktop::Kind::RecycleBin));
         let file = DragSource::file(PathBuf::from("/home/u/a.txt"));
-        let desk = icon(desktop::IconId::File(PathBuf::from(
-            "/home/u/Desktop/b.txt",
-        )));
+        let desk = icon(desktop::IconId::File(PathBuf::from("/home/u/Desktop/b.txt")));
         let (bin, file, desk) = (&[bin][..], &[file][..], &[desk][..]);
         let mixed = [bin, file].concat();
         for sources in [&[][..], file, desk, bin, &mixed] {
@@ -1751,20 +1611,13 @@ mod tests {
             file: PathBuf::from("/usr/share/applications/vim.desktop"),
         };
         let folder = DropTarget::Folder(PathBuf::from("/d/Reports"));
-        for target in [
-            DropTarget::Desktop((1, 2).into()),
-            folder.clone(),
-            DropTarget::Trash,
-        ] {
+        for target in [DropTarget::Desktop((1, 2).into()), folder.clone(), DropTarget::Trash] {
             assert_eq!(left_drop_op(&icon, &target), DropOp::Move);
         }
         assert_eq!(left_drop_op(&icon, &DropTarget::Quick(0)), DropOp::Shortcut);
         assert_eq!(left_drop_op(&app, &folder), DropOp::Copy);
         let file = DragSource::file(PathBuf::from("/x/b.txt"));
-        assert_eq!(
-            left_drop_op(&file, &DropTarget::Desktop((0, 0).into())),
-            DropOp::Shortcut
-        );
+        assert_eq!(left_drop_op(&file, &DropTarget::Desktop((0, 0).into())), DropOp::Shortcut);
     }
 
     #[test]
@@ -1782,10 +1635,7 @@ mod tests {
         ];
         assert_eq!(
             bin_drop(&files),
-            Some(BinDrop::Files(vec![
-                PathBuf::from("/x/b.txt"),
-                PathBuf::from("/x/c.txt")
-            ]))
+            Some(BinDrop::Files(vec![PathBuf::from("/x/b.txt"), PathBuf::from("/x/c.txt")]))
         );
         assert_eq!(bin_drop(&[]), None);
         // SAFETY: getuid has no failure mode.
@@ -1847,10 +1697,7 @@ mod tests {
             .into(),
             file: app_file.clone(),
         };
-        assert_eq!(
-            put_in(&app, None, &desk, DropOp::Move, &[], None).unwrap(),
-            "firefox.desktop"
-        );
+        assert_eq!(put_in(&app, None, &desk, DropOp::Move, &[], None).unwrap(), "firefox.desktop");
         assert!(app_file.exists() && desk.join("firefox.desktop").exists());
         assert_eq!(
             put_in(&app, None, &desk, DropOp::Copy, &[], None).unwrap(),
@@ -1884,15 +1731,10 @@ mod tests {
         let name = put_in(&source, None, &desk, DropOp::Shortcut, &[], Some(&link)).unwrap();
         assert_eq!(name, "Shortcut to Recycle Bin.desktop");
         let text = std::fs::read_to_string(desk.join("Shortcut to Recycle Bin.desktop")).unwrap();
-        assert!(
-            text.contains("Exec=reprise-explorer \"Recycle Bin\"\n"),
-            "{text}"
-        );
+        assert!(text.contains("Exec=reprise-explorer \"Recycle Bin\"\n"), "{text}");
         assert!(text.contains("Icon=user-trash-full"));
-        let landed: Vec<_> = std::fs::read_dir(&desk)
-            .unwrap()
-            .map(|e| e.unwrap().file_name())
-            .collect();
+        let landed: Vec<_> =
+            std::fs::read_dir(&desk).unwrap().map(|e| e.unwrap().file_name()).collect();
         assert_eq!(landed, ["Shortcut to Recycle Bin.desktop"]);
     }
 
@@ -1972,12 +1814,7 @@ mod tests {
         };
         let open = |p: &str| Target::Open(PathBuf::from(p));
         let entries = [
-            desktop_entry(
-                "/d/tool",
-                Target::Run("/d/tool".into(), Program::Binary),
-                false,
-                false,
-            ),
+            desktop_entry("/d/tool", Target::Run("/d/tool".into(), Program::Binary), false, false),
             desktop_entry("/d/new.desktop", open("/d/new.desktop"), false, true),
             desktop_entry("/d/notes.txt", open("/d/notes.txt"), false, false),
             desktop_entry(
@@ -1993,14 +1830,8 @@ mod tests {
             pins_on_row(&icon("/d/new.desktop"), &entries),
             "an untrusted launcher, asked about when it runs"
         );
-        assert!(
-            !pins_on_row(&icon("/d/notes.txt"), &entries),
-            "a plain file"
-        );
-        assert!(
-            !pins_on_row(&icon("/d/web.desktop"), &entries),
-            "a web link"
-        );
+        assert!(!pins_on_row(&icon("/d/notes.txt"), &entries), "a plain file");
+        assert!(!pins_on_row(&icon("/d/web.desktop"), &entries), "a web link");
         assert!(!pins_on_row(&icon("/d/apps.desktop"), &entries), "a folder");
         let system = DragSource::Icon {
             id: desktop::IconId::System(desktop::Kind::RecycleBin),
@@ -2042,19 +1873,13 @@ mod tests {
         let at = |h: &crate::harness::Harness, i: usize, right: bool| {
             let r = h.state.bars[0].layout.tasks[i];
             let x = if right { r.right() - 2 } else { r.x + 2 };
-            Point::from((
-                f64::from(origin.x + x),
-                f64::from(origin.y + r.y + r.height / 2),
-            ))
+            Point::from((f64::from(origin.x + x), f64::from(origin.y + r.y + r.height / 2)))
         };
         let launcher = [DragSource::file("/x/app.desktop".into())];
         let target = |h: &crate::harness::Harness, i, right| {
             h.state.drop_target_at(&launcher, at(h, i, right))
         };
-        assert_eq!(
-            target(&h, 0, false),
-            Some(DropTarget::Pin { bar: tree, gap: 0 })
-        );
+        assert_eq!(target(&h, 0, false), Some(DropTarget::Pin { bar: tree, gap: 0 }));
         assert_eq!(
             target(&h, 1, true),
             Some(DropTarget::Pin { bar: tree, gap: 2 }),
@@ -2070,10 +1895,7 @@ mod tests {
             (2, vec![(vec![w.id], None, usize::MAX)]),
             "the window stays past the new pin"
         );
-        assert_eq!(
-            target(&h, 2, true),
-            Some(DropTarget::Pin { bar: tree, gap: 3 })
-        );
+        assert_eq!(target(&h, 2, true), Some(DropTarget::Pin { bar: tree, gap: 3 }));
         let (slot, anchored) = h.state.row_insert(tree, 3, 1);
         assert_eq!(slot, 2);
         h.state.anchor_units(anchored);
@@ -2088,11 +1910,7 @@ mod tests {
 
         let text = [DragSource::file("/x/notes.txt".into())];
         assert_eq!(h.state.drop_target_at(&text, at(&h, 0, false)), None);
-        assert_eq!(
-            h.state.drop_target_at(&[], at(&h, 0, false)),
-            None,
-            "another program's drag"
-        );
+        assert_eq!(h.state.drop_target_at(&[], at(&h, 0, false)), None, "another program's drag");
         h.state.config.taskbar.pinned = false;
         h.state.redraw_taskbars();
         h.dispatch();

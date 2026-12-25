@@ -68,12 +68,7 @@ impl Frame {
     pub(crate) fn in_view(&self, i: usize, size: (f32, f32)) -> [f32; 4] {
         let (v, p) = (self.lay.device_view(), self.page(i));
         let at = |a: i32, o: i32| (f64::from(a - o) / self.scale) as f32;
-        let shown = [
-            at(v.x, p.x),
-            at(v.y, p.y),
-            at(v.right(), p.x),
-            at(v.bottom(), p.y),
-        ];
+        let shown = [at(v.x, p.x), at(v.y, p.y), at(v.right(), p.x), at(v.bottom(), p.y)];
         self.turn.boxed_back(size, shown)
     }
 
@@ -105,12 +100,7 @@ pub(crate) fn need(f: &Frame, i: usize, size: (f32, f32)) -> Option<[u32; 4]> {
     let seen =
         (r.intersect(&f.lay.device_view())).intersect(&Rect::new(r.x, r.y, pw as i32, ph as i32));
     (!seen.is_empty()).then(|| {
-        [
-            (seen.x - r.x) as u32,
-            (seen.y - r.y) as u32,
-            seen.width as u32,
-            seen.height as u32,
-        ]
+        [(seen.x - r.x) as u32, (seen.y - r.y) as u32, seen.width as u32, seen.height as u32]
     })
 }
 
@@ -178,10 +168,7 @@ fn origin_in(view: Rect, size: (i32, i32), (left, top): (i32, i32)) -> (i32, i32
         true => start + (room - len) / 2,
         false => start - pan.clamp(0, len - room),
     };
-    (
-        at(view.x, view.width, size.0, left),
-        at(view.y, view.height, size.1, top),
-    )
+    (at(view.x, view.width, size.0, left), at(view.y, view.height, size.1, top))
 }
 
 /// Where column point `(x, y)` of `before` lies in `after`: the same place on the same page.
@@ -193,10 +180,7 @@ fn moved_point(before: &Column, after: &Column, (x, y): (i32, i32)) -> (i32, i32
     let along = |v: i32, a: i32, len: i32, b: i32, blen: i32| {
         b + (f64::from(v - a) * f64::from(blen) / f64::from(len.max(1))).round() as i32
     };
-    (
-        along(x, r.x, r.width, to.x, to.width),
-        along(y, r.y, r.height, to.y, to.height),
-    )
+    (along(x, r.x, r.width, to.x, to.width), along(y, r.y, r.height, to.y, to.height))
 }
 
 impl Viewer {
@@ -205,8 +189,7 @@ impl Viewer {
     }
 
     fn chrome_s(&self) -> i32 {
-        self.fraction
-            .map_or(self.scale, |d| (d.round() as i32).max(1))
+        self.fraction.map_or(self.scale, |d| (d.round() as i32).max(1))
     }
 
     /// When the scale changed since the last layout, the page under the anchor stays where it was.
@@ -218,10 +201,7 @@ impl Viewer {
         let area = self.page_area(ctx);
         let d = self.d();
         let cm = ctx.theme.controls();
-        let paint = Paint {
-            s: self.chrome_s(),
-            ..ctx.theme.paint()
-        };
+        let paint = Paint { s: self.chrome_s(), ..ctx.theme.paint() };
         let reach = pagecolumn::reach(&paint);
         let space = imageview::device(SPACE, d);
         let gap = space + reach.top + reach.bottom;
@@ -248,23 +228,8 @@ impl Viewer {
         self.anchor = None;
         self.pages.pan(0, 0, &lay);
         let origin = self.pages.origin(&lay);
-        self.laid = Some(Laid {
-            scale,
-            d,
-            gap,
-            margin,
-            view: lay.device_view(),
-            size: col.size,
-        });
-        Some(Frame {
-            lay,
-            col,
-            scale,
-            origin,
-            gap,
-            turn,
-            only: None,
-        })
+        self.laid = Some(Laid { scale, d, gap, margin, view: lay.device_view(), size: col.size });
+        Some(Frame { lay, col, scale, origin, gap, turn, only: None })
     }
 
     /// The zoom as a ratio to 100%, for the status bar.
@@ -305,10 +270,7 @@ impl Viewer {
             (_, None) => return (true, true),
         };
         const EPS: f64 = 1e-6;
-        (
-            step(ratio, true, max) > ratio + EPS,
-            step(ratio, false, max) < ratio - EPS,
-        )
+        (step(ratio, true, max) > ratio + EPS, step(ratio, false, max) < ratio - EPS)
     }
 
     /// The current page goes to the view's top. Pictures drawn at the old turn are dropped.
@@ -411,10 +373,7 @@ impl Viewer {
         if self.full {
             return;
         }
-        let paint = Paint {
-            s: 1,
-            ..ctx.theme.paint()
-        };
+        let paint = Paint { s: 1, ..ctx.theme.paint() };
         imageview::draw_bars(c, &paint, &self.pages, &f.lay);
     }
 
@@ -491,12 +450,7 @@ impl Viewer {
             }
             let rect = piece(sizes[i], f.scale, need, view, area(need) + share);
             in_view += bytes(rect);
-            wants.push(Ask {
-                page: i as u32,
-                scale: sc,
-                rect,
-                turn: f.turn,
-            });
+            wants.push(Ask { page: i as u32, scale: sc, rect, turn: f.turn });
         }
         let next = shown.end;
         if next < sizes.len() && !self.failed.contains(&(next as u32)) {
@@ -505,22 +459,14 @@ impl Viewer {
             let rect = piece(sizes[next], f.scale, need, view, proto::MAX_AREA);
             // A next page that cannot sit in the cache beside the pages in view would evict them.
             if self.cache.find(next as u32, sc, need).is_none() && in_view + bytes(rect) <= budget {
-                wants.push(Ask {
-                    page: next as u32,
-                    scale: sc,
-                    rect,
-                    turn: f.turn,
-                });
+                wants.push(Ask { page: next as u32, scale: sc, rect, turn: f.turn });
             }
         }
     }
 
     /// Moves `f`'s device px back by the shift: 0 on the canvas, the view's top-left in the layer.
     fn draw_column(&mut self, c: &mut Canvas, ctx: &Ctx, f: &Frame, (sx, sy): (i32, i32)) {
-        let paint = Paint {
-            s: self.chrome_s(),
-            ..ctx.theme.paint()
-        };
+        let paint = Paint { s: self.chrome_s(), ..ctx.theme.paint() };
         let back = |r: Rect| Rect::new(r.x - sx, r.y - sy, r.width, r.height);
         let device_px = imageview::device(ctx.theme.fonts.size_px as i32, self.d()) as u32;
         let message = tr!("page-failed");
@@ -552,17 +498,14 @@ impl Viewer {
             let size = self.doc.as_ref().expect("a document").pages[i];
             let hits = self.hit_boxes(i as u32);
             if !hits.is_empty() {
-                let boxes: Vec<Rect> = (hits.iter())
-                    .map(|b| back(f.on_page(i, size, *b)))
-                    .collect();
+                let boxes: Vec<Rect> =
+                    (hits.iter()).map(|b| back(f.on_page(i, size, *b))).collect();
                 pagecolumn::draw_hits(c, &paint, back(r), &boxes);
             }
             let picked = self.picked_boxes(i as u32);
             if !picked.is_empty() {
-                let boxes: Vec<Rect> = picked
-                    .iter()
-                    .map(|b| back(f.on_page(i, size, *b)))
-                    .collect();
+                let boxes: Vec<Rect> =
+                    picked.iter().map(|b| back(f.on_page(i, size, *b))).collect();
                 pagecolumn::draw_highlight(c, back(r), &boxes);
             }
         }
@@ -603,9 +546,8 @@ impl Viewer {
             let (x, y) = (down(r.x), down(r.y));
             Rect::new(x, y, up(r.right()) - x, up(r.bottom()) - y)
         };
-        let shown: Vec<(usize, Rect)> = (f.shown())
-            .map(|i| (i, logical(f.page(i)).intersect(&f.lay.view)))
-            .collect();
+        let shown: Vec<(usize, Rect)> =
+            (f.shown()).map(|i| (i, logical(f.page(i)).intersect(&f.lay.view))).collect();
         let doc = pagecolumn::access(tree, ROOT, f.lay.view, &name, &shown, |i| {
             tr!("page-name", number = (i + 1).to_string())
         });
@@ -634,15 +576,9 @@ mod tests {
         let one = [(100.0, 50.0)];
         let area = Rect::new(0, 0, 220, 400);
         let wide = scale_for(Zoom::Width, Spread::One, &one, area, 1.0, (10, 10), 16);
-        assert!(
-            (wide - 2.0).abs() < 1e-9,
-            "200 px of page across 220 less the margins"
-        );
+        assert!((wide - 2.0).abs() < 1e-9, "200 px of page across 220 less the margins");
         let many = [(100.0, 50.0); 20];
         let narrow = scale_for(Zoom::Width, Spread::One, &many, area, 1.0, (10, 10), 16);
-        assert!(
-            (narrow - 1.84).abs() < 1e-9,
-            "the scrollbar's 16 px taken off"
-        );
+        assert!((narrow - 1.84).abs() < 1e-9, "the scrollbar's 16 px taken off");
     }
 }

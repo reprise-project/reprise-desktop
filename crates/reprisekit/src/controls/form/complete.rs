@@ -30,9 +30,7 @@ impl Form {
     /// Closed until the next edit, so a listing that lands later opens nothing. True when a list
     /// showed.
     pub fn close_completion(&mut self) -> bool {
-        self.completed()
-            .and_then(|i| self.combo_mut(i))
-            .is_some_and(Combo::close_completion)
+        self.completed().and_then(|i| self.combo_mut(i)).is_some_and(Combo::close_completion)
     }
 
     fn completed(&self) -> Option<usize> {
@@ -73,9 +71,7 @@ impl Form {
 
     /// True when the completion took `key`, which it may while its combo's own list is closed.
     pub(super) fn completion_key(&mut self, key: &Key) -> bool {
-        self.focus
-            .and_then(|i| self.combo_mut(i))
-            .is_some_and(|c| c.completion_key(key))
+        self.focus.and_then(|i| self.combo_mut(i)).is_some_and(|c| c.completion_key(key))
     }
 
     /// The completed combo and its list while it shows, kept inside the client of a form with a
@@ -94,11 +90,7 @@ impl Form {
     pub(super) fn completion_hit(&self, x: i32, y: i32) -> Option<Hit> {
         let (item, c, lay) = self.completion_layout()?;
         let row = combo::completion_hit(c, &lay, x, y)?;
-        Some(Hit {
-            item,
-            part: Part::Completion(row),
-            x,
-        })
+        Some(Hit { item, part: Part::Completion(row), x })
     }
 
     /// A row replaces the name being typed; the frame and the scrollbar close the list.
@@ -117,22 +109,16 @@ impl Form {
         let Some((i, _, lay)) = self.completion_layout() else {
             return false;
         };
-        self.combo_mut(i)
-            .is_some_and(|c| c.wheel_completion(lay.rows, rows))
+        self.combo_mut(i).is_some_and(|c| c.wheel_completion(lay.rows, rows))
     }
 
     /// Off the rows, a highlight the pointer put there goes out. True when the highlight moved.
     pub(super) fn hover_completion(&mut self, over: Option<Hit>) -> bool {
         let row = match over {
-            Some(Hit {
-                part: Part::Completion(row),
-                ..
-            }) => row,
+            Some(Hit { part: Part::Completion(row), .. }) => row,
             _ => None,
         };
-        self.completed()
-            .and_then(|i| self.combo_mut(i))
-            .is_some_and(|c| c.hover_completion(row))
+        self.completed().and_then(|i| self.combo_mut(i)).is_some_and(|c| c.hover_completion(row))
     }
 
     pub(super) fn draw_completion(&self, c: &mut Canvas, text: &TextRenderer, p: &Paint, px: u32) {

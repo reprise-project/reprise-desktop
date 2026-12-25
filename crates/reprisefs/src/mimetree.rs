@@ -35,11 +35,8 @@ impl MimeTree {
         let read = |d: &PathBuf, f: &str| std::fs::read_to_string(d.join(f)).unwrap_or_default();
         let [aliases, subclasses, generic] =
             FILES.map(|f| dirs.iter().map(|d| read(d, f)).collect::<Vec<String>>());
-        MimeTree::parse(
-            aliases.iter().map(String::as_str),
-            subclasses.iter().map(String::as_str),
-        )
-        .with_generic_icons(generic.iter().map(String::as_str))
+        MimeTree::parse(aliases.iter().map(String::as_str), subclasses.iter().map(String::as_str))
+            .with_generic_icons(generic.iter().map(String::as_str))
     }
 
     /// Each text is lines of two types; the first text to name an alias wins.
@@ -366,32 +363,16 @@ mod tests {
         );
         assert_eq!(
             t.lineage("text/x-python3"),
-            [
-                "text/x-python3",
-                "text/x-python",
-                "application/x-executable",
-                "text/plain"
-            ]
+            ["text/x-python3", "text/x-python", "application/x-executable", "text/plain"]
         );
         assert_eq!(
             t.lineage("text/x-py"),
-            [
-                "text/x-py",
-                "text/x-python",
-                "application/x-executable",
-                "text/plain"
-            ],
+            ["text/x-py", "text/x-python", "application/x-executable", "text/plain"],
             "an alias walks the type it names"
         );
-        assert_eq!(
-            t.lineage("image/svg+xml"),
-            ["image/svg+xml", "application/xml", "text/plain"]
-        );
+        assert_eq!(t.lineage("image/svg+xml"), ["image/svg+xml", "application/xml", "text/plain"]);
         assert_eq!(t.lineage("image/png"), ["image/png"]);
-        assert_eq!(
-            MimeTree::parse([], ["a/x b/y\nb/y a/x\n"]).lineage("a/x"),
-            ["a/x", "b/y"]
-        );
+        assert_eq!(MimeTree::parse([], ["a/x b/y\nb/y a/x\n"]).lineage("a/x"), ["a/x", "b/y"]);
     }
 
     #[test]
@@ -400,19 +381,11 @@ mod tests {
             ["application/x-pdf application/pdf\napplication/acrobat application/pdf\n"],
             [],
         );
-        let all = [
-            "application/pdf",
-            "application/acrobat",
-            "application/x-pdf",
-        ];
+        let all = ["application/pdf", "application/acrobat", "application/x-pdf"];
         assert_eq!(t.names("application/pdf"), all);
         assert_eq!(
             t.names("Application/X-PDF"),
-            [
-                "application/x-pdf",
-                "application/pdf",
-                "application/acrobat"
-            ]
+            ["application/x-pdf", "application/pdf", "application/acrobat"]
         );
         assert_eq!(t.names("image/png"), ["image/png"]);
     }
@@ -421,14 +394,12 @@ mod tests {
     fn a_generic_icon_is_the_types_own_or_the_package_or_document_its_parent_is() {
         let t = MimeTree::parse(
             ["application/x-rar application/vnd.rar\n"],
-            [
-                "application/x-raw-disk-image-xz-compressed application/x-xz\n\
+            ["application/x-raw-disk-image-xz-compressed application/x-xz\n\
               application/x-zip-compressed-fb2 application/zip\n\
               application/epub+zip application/zip\n\
               application/gpx+xml application/xml\n\
               audio/ogg application/ogg\n\
-              image/openraster application/zip\n",
-            ],
+              image/openraster application/zip\n"],
         )
         .with_generic_icons([
             "application/zip:x-office-drawing\n",
@@ -442,19 +413,13 @@ mod tests {
         let package = Some("package-x-generic");
         assert_eq!(t.generic_icon("application/x-rar"), package, "an alias");
         assert_eq!(t.generic_icon("application/VND.rar"), package);
-        assert_eq!(
-            t.generic_icon("application/x-raw-disk-image-xz-compressed"),
-            package
-        );
+        assert_eq!(t.generic_icon("application/x-raw-disk-image-xz-compressed"), package);
         assert_eq!(
             t.generic_icon("application/x-zip-compressed-fb2"),
             Some("x-office-drawing"),
             "the first file's line wins"
         );
-        assert_eq!(
-            t.generic_icon("application/epub+zip"),
-            Some("x-office-document")
-        );
+        assert_eq!(t.generic_icon("application/epub+zip"), Some("x-office-document"));
         for lone in ["application/gpx+xml", "audio/ogg", "image/openraster"] {
             assert_eq!(t.generic_icon(lone), None, "{lone}");
         }
@@ -499,11 +464,8 @@ mod tests {
         };
         assert_eq!(added(due), (false, false));
         assert_eq!(added(later), (false, false));
-        std::fs::write(
-            &subclasses,
-            "text/x-a text/plain\napplication/x-new application/zip\n",
-        )
-        .unwrap();
+        std::fs::write(&subclasses, "text/x-a text/plain\napplication/x-new application/zip\n")
+            .unwrap();
         assert_eq!(added(due), (false, true), "read again after the look");
         assert_eq!(added(later), (false, false), "no look before it is due");
     }

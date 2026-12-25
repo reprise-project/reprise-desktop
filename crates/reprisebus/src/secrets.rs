@@ -43,11 +43,7 @@ pub struct Arming {
 
 impl Arming {
     pub fn new(view: String, compositor: u32) -> Arming {
-        Arming {
-            view,
-            compositor,
-            turn: Default::default(),
-        }
+        Arming { view, compositor, turn: Default::default() }
     }
 }
 
@@ -159,10 +155,7 @@ pub async fn default_unlocked(conn: &Connection) -> bool {
         let locked: OwnedVariant = crate::within(CALL, call).await?.body().deserialize()?;
         Ok::<_, zbus::Error>(bool::try_from(locked).is_ok_and(|l| !l))
     };
-    alias
-        .await
-        .inspect_err(|e| log::info!("no unlocked keyring ({e})"))
-        .unwrap_or(false)
+    alias.await.inspect_err(|e| log::info!("no unlocked keyring ({e})")).unwrap_or(false)
 }
 
 /// The service refused a call on a locked collection instead of offering its prompt.
@@ -186,27 +179,17 @@ impl Secrets {
         let call = conn.call_method(Some(NAME), PATH, Some(SERVICE), "OpenSession", &body);
         let reply = crate::within(CALL, call).await?;
         let (_, session): (OwnedVariant, OwnedObjectPath) = reply.body().deserialize()?;
-        Ok(Secrets {
-            conn,
-            session,
-            arm: None,
-        })
+        Ok(Secrets { conn, session, arm: None })
     }
 
     /// Asks the compositor `arming` names to give each prompt's window the keyboard while that
     /// prompt is up ([`crate::view::arm_keyring_prompt`]).
     pub fn arming(self, arming: Arming) -> Secrets {
-        Secrets {
-            arm: Some(arming),
-            ..self
-        }
+        Secrets { arm: Some(arming), ..self }
     }
 
     pub async fn close(self) {
-        if let Err(e) = self
-            .call(self.session.as_str(), SESSION, "Close", &())
-            .await
-        {
+        if let Err(e) = self.call(self.session.as_str(), SESSION, "Close", &()).await {
             log::debug!("cannot close the Secret Service session: {e}");
         }
     }
@@ -221,9 +204,7 @@ impl Secrets {
     where
         B: serde::ser::Serialize + zbus::DynamicType,
     {
-        let call = self
-            .conn
-            .call_method(Some(NAME), path, Some(iface), method, body);
+        let call = self.conn.call_method(Some(NAME), path, Some(iface), method, body);
         crate::within(CALL, call).await
     }
 
@@ -256,10 +237,7 @@ impl Secrets {
                 }
                 if let Some((_, item)) = newest {
                     let secret = self.secret(&item).await.ok()?;
-                    return Some(Found {
-                        attributes: item.attributes,
-                        secret,
-                    });
+                    return Some(Found { attributes: item.attributes, secret });
                 }
                 // The next query would ask again.
                 if dismissed {
@@ -344,18 +322,11 @@ impl Secrets {
                     HashMap::new()
                 }
                 Err(e) => {
-                    log::info!(
-                        "skipping {}: cannot read its attributes ({e})",
-                        path.as_str()
-                    );
+                    log::info!("skipping {}: cannot read its attributes ({e})", path.as_str());
                     continue;
                 }
             };
-            items.push(Item {
-                path,
-                attributes,
-                locked,
-            });
+            items.push(Item { path, attributes, locked });
         }
         Ok(items)
     }
@@ -373,9 +344,7 @@ impl Secrets {
         for (path, (_, _, value, _)) in secrets {
             let value = Zeroizing::new(value);
             if path == *item {
-                text = std::str::from_utf8(&value)
-                    .ok()
-                    .map(|t| Zeroizing::new(t.to_owned()));
+                text = std::str::from_utf8(&value).ok().map(|t| Zeroizing::new(t.to_owned()));
             }
         }
         text.ok_or_else(|| Error::Bus(zbus::Error::Failure("no text secret".into())))
@@ -425,18 +394,10 @@ impl Secrets {
         };
         let props: HashMap<&str, Variant> = HashMap::from([
             ("org.freedesktop.Secret.Item.Label", Variant::from(label)),
-            (
-                "org.freedesktop.Secret.Item.Attributes",
-                Variant::from(attributes.clone()),
-            ),
+            ("org.freedesktop.Secret.Item.Attributes", Variant::from(attributes.clone())),
         ]);
         let value = Zeroizing::new(secret.as_bytes().to_vec());
-        let secret = (
-            &self.session,
-            Vec::<u8>::new(),
-            value.as_slice(),
-            "text/plain",
-        );
+        let secret = (&self.session, Vec::<u8>::new(), value.as_slice(), "text/plain");
         let body = (props, secret, replace);
         let create = || self.call(collection.as_str(), COLLECTION, "CreateItem", &body);
         let reply = match create().await {
@@ -444,8 +405,7 @@ impl Secrets {
                 let Some(until) = prompt.as_mut() else {
                     return Err(Error::Locked);
                 };
-                self.unlock(std::slice::from_ref(&collection), until)
-                    .await?;
+                self.unlock(std::slice::from_ref(&collection), until).await?;
                 create().await?
             }
             r => r?,
@@ -554,36 +514,22 @@ impl Secrets {
         &self,
         attributes: &HashMap<&str, &str>,
     ) -> Result<(Vec<OwnedObjectPath>, Vec<OwnedObjectPath>), Error> {
-        let reply = self
-            .call(PATH, SERVICE, "SearchItems", &(attributes,))
-            .await?;
+        let reply = self.call(PATH, SERVICE, "SearchItems", &(attributes,)).await?;
         Ok(reply.body().deserialize()?)
     }
 
     async fn modified(&self, item: &OwnedObjectPath) -> Result<u64, Error> {
         let body = (ITEM, "Modified");
-        let reply = self
-            .call(
-                item.as_str(),
-                "org.freedesktop.DBus.Properties",
-                "Get",
-                &body,
-            )
-            .await?;
+        let reply =
+            self.call(item.as_str(), "org.freedesktop.DBus.Properties", "Get", &body).await?;
         let at: OwnedVariant = reply.body().deserialize()?;
         Ok(u64::try_from(at)?)
     }
 
     async fn attributes(&self, item: &OwnedObjectPath) -> Result<HashMap<String, String>, Error> {
         let body = (ITEM, "Attributes");
-        let reply = self
-            .call(
-                item.as_str(),
-                "org.freedesktop.DBus.Properties",
-                "Get",
-                &body,
-            )
-            .await?;
+        let reply =
+            self.call(item.as_str(), "org.freedesktop.DBus.Properties", "Get", &body).await?;
         let attrs: OwnedVariant = reply.body().deserialize()?;
         Ok(HashMap::<String, String>::try_from(attrs)?)
     }
@@ -607,9 +553,7 @@ impl Secrets {
             "org.freedesktop.Secret.Collection.Label",
             Variant::from("Default keyring"),
         )]);
-        let reply = self
-            .call(PATH, SERVICE, "CreateCollection", &(props, "default"))
-            .await?;
+        let reply = self.call(PATH, SERVICE, "CreateCollection", &(props, "default")).await?;
         let (made, shown): (OwnedObjectPath, OwnedObjectPath) = reply.body().deserialize()?;
         if made.as_str() != "/" {
             return Ok(made);
@@ -669,9 +613,7 @@ impl Secrets {
         let Some(armed) = futures_lite::future::or(armed, ended).await else {
             return Err(Error::Dismissed);
         };
-        let armed = armed
-            .as_ref()
-            .map(|(owner, serial)| (owner.as_str(), *serial));
+        let armed = armed.as_ref().map(|(owner, serial)| (owner.as_str(), *serial));
         let answer = self.answer(shown, stream, until, armed).await;
         if let Some((owner, serial)) = armed
             && let Err(e) = crate::view::disarm_keyring_prompt(&self.conn, owner, serial).await
@@ -712,10 +654,7 @@ impl Secrets {
         until: &mut Until<'_>,
         armed: Option<(&str, u64)>,
     ) -> Result<OwnedVariant, Error> {
-        if futures_lite::future::poll_once(until.as_mut())
-            .await
-            .is_some()
-        {
+        if futures_lite::future::poll_once(until.as_mut()).await.is_some() {
             return Err(Error::Dismissed);
         }
         if let Err(e) = self.call(shown.as_str(), PROMPT, "Prompt", &("",)).await {
@@ -730,11 +669,7 @@ impl Secrets {
         match futures_lite::future::or(completed, ended).await {
             Some(Some(crate::Signal::Message(msg))) => {
                 let (dismissed, result): (bool, OwnedVariant) = msg.body().deserialize()?;
-                if dismissed {
-                    Err(Error::Dismissed)
-                } else {
-                    Ok(result)
-                }
+                if dismissed { Err(Error::Dismissed) } else { Ok(result) }
             }
             Some(_) => {
                 log::info!("the Secret Service left the bus during its prompt");
@@ -797,11 +732,7 @@ mod tests {
     }
 
     impl Seen {
-        fn new() -> (
-            Seen,
-            mpsc::Receiver<&'static str>,
-            async_channel::Receiver<&'static str>,
-        ) {
+        fn new() -> (Seen, mpsc::Receiver<&'static str>, async_channel::Receiver<&'static str>) {
             let (log, logged) = mpsc::channel();
             let (tell, told) = async_channel::unbounded();
             (Seen { log, tell }, logged, told)
@@ -928,13 +859,7 @@ mod tests {
 
     impl Search {
         fn new(from: Option<u32>, locked: bool, secret: Option<&'static str>) -> Search {
-            Search {
-                calls: Default::default(),
-                from,
-                locked,
-                secret,
-                reads: Default::default(),
-            }
+            Search { calls: Default::default(), from, locked, secret, reads: Default::default() }
         }
     }
 
@@ -1008,14 +933,7 @@ mod tests {
         for (from, locked, modified, secret, want, what) in [
             (Some(1), false, SINCE, None, true, "stored at once, unread"),
             (Some(4), false, OLD, new, true, "found by the fourth search"),
-            (
-                Some(1),
-                false,
-                OLD,
-                new,
-                true,
-                "an equal secret, not stamped",
-            ),
+            (Some(1), false, OLD, new, true, "an equal secret, not stamped"),
             (Some(1), false, OLD, other, false, "another secret"),
             (Some(1), false, OLD, Some("new"), false, "its beginning"),
             (Some(1), false, OLD, None, false, "an old secret not given"),
@@ -1027,11 +945,7 @@ mod tests {
             };
             let search = Search::new(from, locked, secret);
             let reads = search.reads.clone();
-            let item = Stored {
-                modified,
-                prompt: "/",
-                deletes: mpsc::channel().0,
-            };
+            let item = Stored { modified, prompt: "/", deletes: mpsc::channel().0 };
             let (_service, secrets) = holding(&bus, search, item);
             let attributes = HashMap::from([("connection-uuid", "u-1")]);
             // A miss waits out its whole wait; a find returns at once, however slow the searches.
@@ -1057,14 +971,7 @@ mod tests {
             (Some(1), false, Some("new key"), "/", false, Left::Same),
             (Some(1), true, Some("old key"), "/", false, Left::Other),
             (Some(1), false, None, "/", false, Left::Other),
-            (
-                Some(1),
-                false,
-                Some("old key"),
-                PROMPT_PATH,
-                true,
-                Left::Other,
-            ),
+            (Some(1), false, Some("old key"), PROMPT_PATH, true, Left::Other),
         ] {
             let what = format!("{secret:?}, locked {locked}, {prompt}");
             let Some(bus) = crate::testbus::bus_with_no_services() else {
@@ -1072,18 +979,10 @@ mod tests {
             };
             let search = Search::new(from, locked, secret);
             let (deletes, seen) = mpsc::channel();
-            let item = Stored {
-                modified: 0,
-                prompt,
-                deletes,
-            };
+            let item = Stored { modified: 0, prompt, deletes };
             let (_service, secrets) = holding(&bus, search, item);
             let attributes = HashMap::from([("connection-uuid", "u-1")]);
-            assert_eq!(
-                crate::wait(secrets.drop_others(&attributes, "new key")),
-                left,
-                "{what}"
-            );
+            assert_eq!(crate::wait(secrets.drop_others(&attributes, "new key")), left, "{what}");
             assert_eq!(seen.try_recv().is_ok(), deleted, "{what}");
         }
     }
@@ -1091,11 +990,9 @@ mod tests {
     #[test]
     fn only_an_unlocked_default_collection_takes_a_store_without_a_prompt() {
         const LOGIN: &str = "/org/freedesktop/secrets/collection/login";
-        for (alias, locked, want) in [
-            (LOGIN, false, true),
-            (LOGIN, true, false),
-            ("/", false, false),
-        ] {
+        for (alias, locked, want) in
+            [(LOGIN, false, true), (LOGIN, true, false), ("/", false, false)]
+        {
             let Some(bus) = crate::testbus::bus_with_no_services() else {
                 return;
             };
@@ -1105,11 +1002,7 @@ mod tests {
             crate::wait(crate::testbus::serve(&service, LOGIN, Collection(locked)));
             crate::wait(service.request_name(NAME)).unwrap();
             let me = connect(&bus.1);
-            assert_eq!(
-                crate::wait(default_unlocked(&me)),
-                want,
-                "{alias} locked {locked}"
-            );
+            assert_eq!(crate::wait(default_unlocked(&me)), want, "{alias} locked {locked}");
         }
         let Some(bus) = crate::testbus::bus_with_no_services() else {
             return;
@@ -1133,9 +1026,7 @@ mod tests {
         let (tx, answered) = mpsc::channel();
         std::thread::spawn(move || {
             let mut forever: Until<'_> = pin!(std::future::pending());
-            let _ = tx.send(crate::wait(
-                secrets.prompt(&prompt_path(), Some(&mut forever)),
-            ));
+            let _ = tx.send(crate::wait(secrets.prompt(&prompt_path(), Some(&mut forever))));
         });
         assert_eq!(seen.recv_timeout(WAIT), Ok("shown"), "the prompt is up");
         crate::wait(service.release_name(NAME)).unwrap();
@@ -1245,20 +1136,12 @@ mod tests {
 
         fn disarm_keyring_prompt(&self, serial: u64) {
             let last = self.1.load(Ordering::SeqCst) == serial;
-            self.0.saw(if last {
-                "disarmed"
-            } else {
-                "another grant disarmed"
-            });
+            self.0.saw(if last { "disarmed" } else { "another grant disarmed" });
         }
 
         fn close_keyring_prompt(&self, serial: u64) {
             let last = self.1.load(Ordering::SeqCst) == serial;
-            self.0.saw(if last {
-                "closed"
-            } else {
-                "another grant closed"
-            });
+            self.0.saw(if last { "closed" } else { "another grant closed" });
         }
     }
 
@@ -1297,13 +1180,7 @@ mod tests {
         let arming = ArmingView(shown, AtomicU64::new(0), hold, leaves);
         crate::wait(crate::testbus::serve(&view, crate::view::PATH, arming));
         crate::wait(view.request_name(VIEW)).unwrap();
-        (
-            service,
-            view,
-            secrets.arming(super::Arming::new(VIEW.into(), compositor)),
-            seen,
-            tell,
-        )
+        (service, view, secrets.arming(super::Arming::new(VIEW.into(), compositor)), seen, tell)
     }
 
     #[test]
@@ -1332,12 +1209,7 @@ mod tests {
         let (_service, _view, secrets, seen, tell) = arming_by(&bus, false, hold, true, id);
         let (squatted, squatter_seen, _) = Seen::new();
         let squatter = crate::wait(crate::testbus::connect(&bus.1));
-        let view = ArmingView(
-            squatted,
-            AtomicU64::new(0),
-            Hold::For(Duration::ZERO),
-            false,
-        );
+        let view = ArmingView(squatted, AtomicU64::new(0), Hold::For(Duration::ZERO), false);
         crate::wait(crate::testbus::serve(&squatter, crate::view::PATH, view));
         let queued = zbus::fdo::RequestNameFlags::empty();
         crate::wait(squatter.request_name_with_flags(VIEW, queued)).unwrap();
@@ -1442,9 +1314,7 @@ mod tests {
     #[test]
     fn a_prompt_call_that_timed_out_may_still_show_its_window() {
         let late = std::io::Error::from(std::io::ErrorKind::TimedOut);
-        assert!(may_show(&zbus::Error::InputOutput(std::sync::Arc::new(
-            late
-        ))));
+        assert!(may_show(&zbus::Error::InputOutput(std::sync::Arc::new(late))));
     }
 
     #[test]

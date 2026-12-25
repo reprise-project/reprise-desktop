@@ -23,10 +23,7 @@ pub struct Desktops {
 
 impl Desktops {
     pub fn new(count: usize) -> Desktops {
-        Desktops {
-            count: count.max(1),
-            current: 0,
-        }
+        Desktops { count: count.max(1), current: 0 }
     }
 
     /// With more than one: the pager, the window menu's rows and the ext-workspace global exist.
@@ -37,10 +34,7 @@ impl Desktops {
     /// `count` desktops (at least one), keeping the current one or the last when it is gone.
     pub fn resized(self, count: usize) -> Desktops {
         let count = count.max(1);
-        Desktops {
-            count,
-            current: self.current.min(count - 1),
-        }
+        Desktops { count, current: self.current.min(count - 1) }
     }
 
     /// None past either end, which do not wrap, for a desktop past the count and for the current
@@ -122,8 +116,7 @@ impl State {
     }
 
     pub fn on_current_desktop(&self, w: WindowId) -> bool {
-        self.desktop_of(w)
-            .is_none_or(|d| d == self.desktops.current)
+        self.desktop_of(w).is_none_or(|d| d == self.desktops.current)
     }
 
     /// Counts a tab its group hides as minimized: an owned window hides with its owner.
@@ -170,16 +163,10 @@ impl State {
         self.session.owe();
         self.toplevels.dirty = true;
         self.wm.snap.desktop = self.desktops.current;
-        let desktops: Vec<(WindowId, Option<usize>)> = (self.windows.iter())
-            .map(|w| (w.id, self.desktop_of(w.id)))
-            .collect();
+        let desktops: Vec<(WindowId, Option<usize>)> =
+            (self.windows.iter()).map(|w| (w.id, self.desktop_of(w.id))).collect();
         (self.wm.snap).settle_desktops(|w| desktops.iter().find(|d| d.0 == w)?.1);
-        let all: Vec<WindowId> = self
-            .windows
-            .iter()
-            .filter(|w| w.mapped)
-            .map(|w| w.id)
-            .collect();
+        let all: Vec<WindowId> = self.windows.iter().filter(|w| w.mapped).map(|w| w.id).collect();
         for w in all {
             let here = self.on_current_desktop(w);
             if !here {
@@ -277,10 +264,7 @@ impl State {
         use reprisekit::taskbar::TaskbarHit;
         self.desktops.enabled()
             && match hit {
-                Hit::Taskbar {
-                    hit: TaskbarHit::Pager(_),
-                    ..
-                } => true,
+                Hit::Taskbar { hit: TaskbarHit::Pager(_), .. } => true,
                 Hit::Desktop { .. } => self.config.wheel_on_desktop,
                 _ => false,
             }
@@ -417,13 +401,11 @@ impl State {
             .into_iter()
             .zip(occupied)
             .enumerate()
-            .map(
-                |(i, (attention, occupied))| reprisekit::taskbar::PagerButton {
-                    current: i == d.current,
-                    attention,
-                    occupied,
-                },
-            )
+            .map(|(i, (attention, occupied))| reprisekit::taskbar::PagerButton {
+                current: i == d.current,
+                attention,
+                occupied,
+            })
             .collect()
     }
 
@@ -450,31 +432,10 @@ mod tests {
 
     #[test]
     fn a_resize_keeps_the_current_desktop_or_takes_the_last() {
-        let d = Desktops {
-            count: 4,
-            current: 2,
-        };
-        assert_eq!(
-            d.resized(6),
-            Desktops {
-                count: 6,
-                current: 2
-            }
-        );
-        assert_eq!(
-            d.resized(2),
-            Desktops {
-                count: 2,
-                current: 1
-            }
-        );
-        assert_eq!(
-            d.resized(0),
-            Desktops {
-                count: 1,
-                current: 0
-            }
-        );
+        let d = Desktops { count: 4, current: 2 };
+        assert_eq!(d.resized(6), Desktops { count: 6, current: 2 });
+        assert_eq!(d.resized(2), Desktops { count: 2, current: 1 });
+        assert_eq!(d.resized(0), Desktops { count: 1, current: 0 });
         assert!(!d.resized(1).enabled());
     }
 
@@ -488,11 +449,7 @@ mod tests {
         assert_eq!(h.state.desktop_name(0), "Desktop 1");
         h.state.rename_desktop(0, "Work".into());
         h.state.rename_desktop(1, String::new());
-        assert_eq!(
-            h.state.config.workspace_names,
-            ["Work"],
-            "trailing empty names go"
-        );
+        assert_eq!(h.state.config.workspace_names, ["Work"], "trailing empty names go");
         h.output("A-1", 800, 600);
         let bar = h.state.bars[0].tree;
         let tip =
@@ -503,10 +460,7 @@ mod tests {
     #[test]
     fn a_carried_window_takes_its_tabs_to_the_next_desktop() {
         let config = crate::config::Config {
-            base: repriseconf::config::Config {
-                workspaces: 2,
-                ..Default::default()
-            },
+            base: repriseconf::config::Config { workspaces: 2, ..Default::default() },
             ..Default::default()
         };
         let mut h = crate::harness::Harness::with_config(config);
@@ -520,11 +474,7 @@ mod tests {
         h.state.step_desktop(Step::Next, true);
         assert_eq!(h.state.desktops.current, 1, "the view follows");
         for t in [a, b] {
-            assert_eq!(
-                h.state.win(t.id).expect("window").desktop,
-                1,
-                "{t:?} is carried"
-            );
+            assert_eq!(h.state.win(t.id).expect("window").desktop, 1, "{t:?} is carried");
         }
         let shown = h.state.task_windows();
         assert!(
@@ -545,10 +495,7 @@ mod tests {
 
     #[test]
     fn a_numbered_desktop_is_reached_only_when_it_exists_and_is_not_shown() {
-        let d = Desktops {
-            count: 4,
-            current: 1,
-        };
+        let d = Desktops { count: 4, current: 1 };
         assert_eq!(d.step(Step::To(3)), Some(3));
         assert_eq!(d.step(Step::To(0)), Some(0));
         assert_eq!(d.step(Step::To(1)), None, "already shown");
@@ -567,10 +514,7 @@ mod tests {
 
     #[test]
     fn the_wheel_steps_up_to_the_previous_and_down_to_the_next_without_wrapping() {
-        let d = Desktops {
-            count: 4,
-            current: 1,
-        };
+        let d = Desktops { count: 4, current: 1 };
         let mut carried = reprisekit::pointer::WheelCarry::default();
         let mut step =
             |discrete, continuous| wheel_target(d, -carried.notches(discrete, continuous));
@@ -579,10 +523,7 @@ mod tests {
         assert_eq!(step(360, 45.0), Some(3), "three notches stop at the last");
         assert_eq!(step(-360, -45.0), Some(0), "and at the first");
         assert_eq!(wheel_target(d, 0), None);
-        let last = Desktops {
-            count: 4,
-            current: 3,
-        };
+        let last = Desktops { count: 4, current: 3 };
         assert_eq!(wheel_target(last, -1), None, "no wrap past the last");
     }
 
@@ -625,11 +566,7 @@ mod tests {
                 .value(Axis::Vertical, 15.0)
                 .v120(Axis::Vertical, 120);
             h.state.handle_axis(notch_down);
-            assert_eq!(
-                h.state.desktops.current,
-                usize::from(on),
-                "wheel_on_desktop {on}"
-            );
+            assert_eq!(h.state.desktops.current, usize::from(on), "wheel_on_desktop {on}");
         }
     }
 
@@ -671,15 +608,9 @@ mod tests {
         assert_eq!(h.state.desktop_of(dialog.id), Some(2));
         assert_eq!(h.state.win(asking.id).unwrap().attention, None);
         assert_eq!(h.state.win(dialog.id).unwrap().attention, None);
-        assert!(
-            !h.state.pager_buttons()[2].attention,
-            "desktop 3 is not marked"
-        );
+        assert!(!h.state.pager_buttons()[2].attention, "desktop 3 is not marked");
         h.state.ask_attention(asking.id);
-        assert!(
-            h.state.pager_buttons()[2].attention,
-            "an ask after the move marks desktop 3"
-        );
+        assert!(h.state.pager_buttons()[2].attention, "an ask after the move marks desktop 3");
     }
 
     #[test]
@@ -705,11 +636,7 @@ mod tests {
                 None => h.state.set_all_desktops(owner.id, true),
             }
             let d = h.map_dialog(&mut c, "test.desk", Some(owner), "", (200, 100));
-            assert_eq!(
-                h.state.desktop_of(d.id),
-                owner_on,
-                "{owner_on:?}: with its owner"
-            );
+            assert_eq!(h.state.desktop_of(d.id), owner_on, "{owner_on:?}: with its owner");
             c.destroy(owner);
             h.roundtrip(&mut c);
             assert!(h.state.win(owner.id).is_none());
@@ -792,18 +719,10 @@ mod tests {
             let toplevel = c.side.shells[owner.shell].toplevel.clone();
             c.side.shells[d.shell].toplevel.set_parent(Some(&toplevel));
             h.roundtrip(&mut c);
-            assert_eq!(
-                h.state.desktop_of(d.id),
-                Some(2),
-                "{opened_with:?}: with its owner"
-            );
+            assert_eq!(h.state.desktop_of(d.id), Some(2), "{opened_with:?}: with its owner");
             c.destroy(owner);
             h.roundtrip(&mut c);
-            assert_eq!(
-                h.state.desktop_of(d.id),
-                Some(2),
-                "{opened_with:?}: owner gone"
-            );
+            assert_eq!(h.state.desktop_of(d.id), Some(2), "{opened_with:?}: owner gone");
             c.destroy(d);
             h.roundtrip(&mut c);
         }

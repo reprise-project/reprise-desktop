@@ -38,9 +38,7 @@ fn watch(path: &Path) -> io::Result<Option<(Inotify, OsString)>> {
     std::fs::create_dir_all(dir)?;
     let inotify = Inotify::init()?;
     // Writers replace the file by renaming a temporary over it, so the folder is watched.
-    inotify
-        .watches()
-        .add(dir, WatchMask::CLOSE_WRITE | WatchMask::MOVED_TO)?;
+    inotify.watches().add(dir, WatchMask::CLOSE_WRITE | WatchMask::MOVED_TO)?;
     Ok(Some((inotify, name.to_owned())))
 }
 
@@ -79,34 +77,26 @@ impl FolderWatch {
         let watches = inotify.watches();
         let wake = Arc::new(wake);
         let (seen, woken) = (changed.clone(), wake.clone());
-        std::thread::Builder::new()
-            .name("reprise-settings-folder".into())
-            .spawn(move || {
-                let mut buf = [0u8; 4096];
-                loop {
-                    let events = match inotify.read_events_blocking(&mut buf) {
-                        Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
-                        Err(e) => return log::warn!("folder watch: {e}"),
-                        Ok(events) => events,
-                    };
-                    // A watch dropped by `follow` reports IGNORED; nothing in a folder changed.
-                    if events
-                        .into_iter()
-                        .any(|e| !e.mask.contains(EventMask::IGNORED))
-                    {
-                        seen.store(true, Ordering::Release);
-                        woken();
-                    }
+        std::thread::Builder::new().name("reprise-settings-folder".into()).spawn(move || {
+            let mut buf = [0u8; 4096];
+            loop {
+                let events = match inotify.read_events_blocking(&mut buf) {
+                    Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+                    Err(e) => return log::warn!("folder watch: {e}"),
+                    Ok(events) => events,
+                };
+                // A watch dropped by `follow` reports IGNORED; nothing in a folder changed.
+                if events.into_iter().any(|e| !e.mask.contains(EventMask::IGNORED)) {
+                    seen.store(true, Ordering::Release);
+                    woken();
                 }
-            })?;
+            }
+        })?;
         let (folders, asked) = channel::<PathBuf>();
         std::thread::Builder::new()
             .name("reprise-settings-follow".into())
             .spawn(move || follow_folders(watches, &asked, &changed, &*wake))?;
-        Ok(Self {
-            folders,
-            asked: None,
-        })
+        Ok(Self { folders, asked: None })
     }
 
     pub fn follow(&mut self, folder: &Path) {
@@ -202,10 +192,7 @@ mod tests {
         std::fs::write(a.join("two.png"), b"x").unwrap();
         assert!(!settles(&changed), "a write in the folder left");
         std::fs::rename(a.join("two.png"), b.join("two.png")).unwrap();
-        assert!(
-            settles(&changed),
-            "a picture moved into the followed folder"
-        );
+        assert!(settles(&changed), "a picture moved into the followed folder");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -59,12 +59,7 @@ pub(crate) struct Kept {
 
 impl Default for Kept {
     fn default() -> Kept {
-        Kept {
-            slide_titles: true,
-            pace: Pace::Medium,
-            shuffle: false,
-            looping: true,
-        }
+        Kept { slide_titles: true, pace: Pace::Medium, shuffle: false, looping: true }
     }
 }
 
@@ -168,45 +163,18 @@ impl Viewer {
         };
         let pace = |p: Pace| s.kept.pace == p;
         let rows = [
-            Some((
-                MenuItem::item(&play).shortcut(Some("Space".into())),
-                row::PLAY,
-            )),
-            Some((
-                mi(&tr!("slides-next"), "Right").enabled(can(false)),
-                row::NEXT,
-            )),
-            Some((
-                mi(&tr!("slides-back"), "Left").enabled(can(true)),
-                row::BACK,
-            )),
+            Some((MenuItem::item(&play).shortcut(Some("Space".into())), row::PLAY)),
+            Some((mi(&tr!("slides-next"), "Right").enabled(can(false)), row::NEXT)),
+            Some((mi(&tr!("slides-back"), "Left").enabled(can(true)), row::BACK)),
             None,
-            Some((
-                MenuItem::item(&tr!("slides-shuffle")).checked(s.kept.shuffle),
-                row::SHUFFLE,
-            )),
-            Some((
-                MenuItem::item(&tr!("slides-loop")).checked(s.kept.looping),
-                row::LOOP,
-            )),
-            Some((
-                mi(&tr!("slides-titles"), "T").checked(s.kept.slide_titles),
-                row::TITLES,
-            )),
+            Some((MenuItem::item(&tr!("slides-shuffle")).checked(s.kept.shuffle), row::SHUFFLE)),
+            Some((MenuItem::item(&tr!("slides-loop")).checked(s.kept.looping), row::LOOP)),
+            Some((mi(&tr!("slides-titles"), "T").checked(s.kept.slide_titles), row::TITLES)),
             None,
-            Some((
-                radio(&tr!("slides-slowest"), pace(Pace::Slowest)),
-                row::SLOWEST,
-            )),
-            Some((
-                radio(&tr!("slides-slower"), pace(Pace::Slower)),
-                row::SLOWER,
-            )),
+            Some((radio(&tr!("slides-slowest"), pace(Pace::Slowest)), row::SLOWEST)),
+            Some((radio(&tr!("slides-slower"), pace(Pace::Slower)), row::SLOWER)),
             Some((radio(&tr!("slides-slow"), pace(Pace::Slow)), row::SLOW)),
-            Some((
-                radio(&tr!("slides-medium"), pace(Pace::Medium)),
-                row::MEDIUM,
-            )),
+            Some((radio(&tr!("slides-medium"), pace(Pace::Medium)), row::MEDIUM)),
             Some((radio(&tr!("slides-fast"), pace(Pace::Fast)), row::FAST)),
             None,
             Some((mi(&tr!("slides-exit"), "Esc"), row::EXIT)),

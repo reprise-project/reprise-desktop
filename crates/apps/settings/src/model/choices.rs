@@ -52,10 +52,8 @@ pub const CLICK_METHODS: &Choices = &[
     ("clickfinger", || tr!("choices-click-methods-clickfinger")),
 ];
 
-pub const GESTURE_FINGERS: &[(i64, Label)] = &[
-    (3, || tr!("choices-gesture-fingers-3")),
-    (4, || tr!("choices-gesture-fingers-4")),
-];
+pub const GESTURE_FINGERS: &[(i64, Label)] =
+    &[(3, || tr!("choices-gesture-fingers-3")), (4, || tr!("choices-gesture-fingers-4"))];
 
 /// A drop-down that edits part of `[keyboard] options`: each row an xkb option id ("" for none),
 /// and an id prefix whose other ids it shows as themselves and replaces when a row is picked.
@@ -72,9 +70,7 @@ impl XkbPick {
     }
 
     pub fn get<'a>(&self, options: &'a str) -> &'a str {
-        (options.split(',').map(str::trim))
-            .find(|id| self.owns(id))
-            .unwrap_or("")
+        (options.split(',').map(str::trim)).find(|id| self.owns(id)).unwrap_or("")
     }
 
     /// `options` holding `id` in place of this drop-down's ids; every other id stays as it was.
@@ -152,9 +148,7 @@ pub const HOT_CORNERS: &Choices = &[
 pub const SWITCH_ANIMATIONS: &Choices = &[
     ("none", || tr!("choices-switch-animations-none")),
     ("slide", || tr!("choices-switch-animations-slide")),
-    ("slide-vertical", || {
-        tr!("choices-switch-animations-slide-vertical")
-    }),
+    ("slide-vertical", || tr!("choices-switch-animations-slide-vertical")),
     ("fade", || tr!("choices-switch-animations-fade")),
     ("zoom", || tr!("choices-switch-animations-zoom")),
     ("wipe", || tr!("choices-switch-animations-wipe")),
@@ -175,10 +169,8 @@ pub const MENU_ANIMATIONS: &Choices = &[
 ];
 
 /// Mirrors `PagerMark::name` in `reprisekit::taskbar`.
-pub const PAGER_MARKS: &Choices = &[
-    ("light", || tr!("choices-pager-marks-light")),
-    ("tile", || tr!("choices-pager-marks-tile")),
-];
+pub const PAGER_MARKS: &Choices =
+    &[("light", || tr!("choices-pager-marks-light")), ("tile", || tr!("choices-pager-marks-tile"))];
 
 /// Mirrors `TEXT_SIZE` in `repriseconf::config`.
 pub const TEXT_SIZES: &[(i64, Label)] = &[
@@ -206,13 +198,9 @@ pub fn reprise_toolkit_row() -> String {
 
 /// The Qt platform theme plugins a desktop Linux ships; any other name shows as itself.
 pub const QT_PLATFORM_THEMES: &Choices = &[
-    (TOOLKIT_AUTO, || {
-        tr!("choices-qt-platform-themes-toolkit-auto")
-    }),
+    (TOOLKIT_AUTO, || tr!("choices-qt-platform-themes-toolkit-auto")),
     (TOOLKIT_REPRISE, reprise_toolkit_row),
-    ("xdgdesktopportal", || {
-        tr!("choices-qt-platform-themes-xdgdesktopportal")
-    }),
+    ("xdgdesktopportal", || tr!("choices-qt-platform-themes-xdgdesktopportal")),
     ("qt6ct", || tr!("choices-qt-platform-themes-qt6ct")),
     ("qt5ct", || tr!("choices-qt-platform-themes-qt5ct")),
     ("kde", || tr!("choices-qt-platform-themes-kde")),
@@ -413,10 +401,8 @@ pub const WATER_STYLES: &Choices = &[
 
 /// The row order is the contract: the second row is `[folders] hide_extensions` on, and the values
 /// go unread.
-pub const EXTENSION_CHOICES: &Choices = &[
-    ("show", || tr!("choices-extensions-show")),
-    ("hide", || tr!("choices-extensions-hide")),
-];
+pub const EXTENSION_CHOICES: &Choices =
+    &[("show", || tr!("choices-extensions-show")), ("hide", || tr!("choices-extensions-hide"))];
 
 /// Default Programs' plugged-in drive combo. Mirrors `OnInsert::parse` in reprise-drives.
 pub const DRIVE_INSERTS: &Choices = &[
@@ -433,10 +419,8 @@ pub const SCRIPT_OPENS: &Choices = &[
 ];
 
 /// Default Programs' script combo. Mirrors `ScriptEnd::parse` in `reprisefs::program`.
-pub const SCRIPT_ENDS: &Choices = &[
-    ("stay", || tr!("choices-script-ends-stay")),
-    ("close", || tr!("choices-script-ends-close")),
-];
+pub const SCRIPT_ENDS: &Choices =
+    &[("stay", || tr!("choices-script-ends-stay")), ("close", || tr!("choices-script-ends-close"))];
 
 pub const RECYCLE_BIN: &str = "recycle-bin";
 

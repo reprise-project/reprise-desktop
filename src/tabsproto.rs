@@ -13,13 +13,7 @@ use crate::window::WindowId;
 
 use proto::reprise_tabs_v1::{self, RepriseTabsV1};
 
-#[allow(
-    dead_code,
-    non_camel_case_types,
-    non_upper_case_globals,
-    unused_imports,
-    clippy::all
-)]
+#[allow(dead_code, non_camel_case_types, non_upper_case_globals, unused_imports, clippy::all)]
 pub mod proto {
     // The scanner macros open the XML with File::open, which leaves cargo no
     // dependency edge; this keeps an edit to the protocol rebuilding us.
@@ -115,10 +109,7 @@ fn joinable<C: PartialEq, W: PartialEq>(
 
 impl State {
     fn window_of(&self, t: &XdgToplevel) -> Option<WindowId> {
-        self.windows
-            .iter()
-            .find(|w| w.xdg().is_some_and(|x| x.xdg_toplevel() == t))
-            .map(|w| w.id)
+        self.windows.iter().find(|w| w.xdg().is_some_and(|x| x.xdg_toplevel() == t)).map(|w| w.id)
     }
 }
 
@@ -131,39 +122,18 @@ mod tests {
     fn the_global_is_there_only_while_window_tabs_are_on() {
         let display: Display<crate::compositor::State> = Display::new().expect("display");
         let dh = display.handle();
-        assert_eq!(
-            advertise(&dh, false, None),
-            None,
-            "no tab groups, no global"
-        );
+        assert_eq!(advertise(&dh, false, None), None, "no tab groups, no global");
         let g = advertise(&dh, true, None).expect("tab groups on make the global");
-        assert_eq!(
-            advertise(&dh, true, Some(g.clone())),
-            Some(g.clone()),
-            "kept"
-        );
-        assert_eq!(
-            advertise(&dh, false, Some(g)),
-            None,
-            "turned off removes it"
-        );
+        assert_eq!(advertise(&dh, true, Some(g.clone())), Some(g.clone()), "kept");
+        assert_eq!(advertise(&dh, false, Some(g)), None, "turned off removes it");
     }
 
     #[test]
     fn only_two_windows_of_the_asking_client_join() {
         assert!(joinable(1, Some(1), Some(1), 10, 11));
-        assert!(
-            !joinable(1, Some(1), Some(1), 10, 10),
-            "a window joins no group of its own"
-        );
-        assert!(
-            !joinable(1, Some(2), Some(1), 10, 11),
-            "the toplevel is another client's"
-        );
-        assert!(
-            !joinable(1, Some(1), Some(2), 10, 11),
-            "the leader is another client's"
-        );
+        assert!(!joinable(1, Some(1), Some(1), 10, 10), "a window joins no group of its own");
+        assert!(!joinable(1, Some(2), Some(1), 10, 11), "the toplevel is another client's");
+        assert!(!joinable(1, Some(1), Some(2), 10, 11), "the leader is another client's");
         assert!(!joinable(1, None, Some(1), 10, 11), "the toplevel is gone");
     }
 }

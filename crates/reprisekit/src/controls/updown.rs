@@ -42,15 +42,8 @@ pub struct UpDown {
 impl UpDown {
     pub fn new(value: i32, min: i32, max: i32) -> UpDown {
         debug_assert!(min <= max, "UpDown range {min}..={max} is empty");
-        let mut ud = UpDown {
-            value,
-            min,
-            max,
-            enabled: true,
-            edit: None,
-            buddy: false,
-            blank: false,
-        };
+        let mut ud =
+            UpDown { value, min, max, enabled: true, edit: None, buddy: false, blank: false };
         ud.value = ud.bound(value);
         ud
     }
@@ -131,8 +124,7 @@ impl UpDown {
     /// Opened on the value first if the focus arrived without `enter`.
     fn edit_mut(&mut self) -> &mut TextEdit {
         let value = self.value;
-        self.edit
-            .get_or_insert_with(|| TextEdit::new(value.to_string(), true))
+        self.edit.get_or_insert_with(|| TextEdit::new(value.to_string(), true))
     }
 
     /// Digits go in at the caret and the value follows, clamped. They drop the leading zeros (a
@@ -154,11 +146,7 @@ impl UpDown {
                     return None;
                 }
                 let sel = edit.selection();
-                let typed = format!(
-                    "{}{s}{}",
-                    &edit.text()[..sel.start],
-                    &edit.text()[sel.end..]
-                );
+                let typed = format!("{}{s}{}", &edit.text()[..sel.start], &edit.text()[sel.end..]);
                 let zeros = typed.bytes().take_while(|&b| b == b'0').count();
                 let zeros = zeros.min(typed.len() - 1);
                 if typed.len() - zeros > digits {
@@ -193,10 +181,7 @@ impl UpDown {
 
     /// Take the edited digits' value, clamped, or `min` for an empty field. Whether it changed.
     fn follow(&mut self) -> bool {
-        let typed = self
-            .edit
-            .as_ref()
-            .and_then(|e| e.text().parse::<i32>().ok());
+        let typed = self.edit.as_ref().and_then(|e| e.text().parse::<i32>().ok());
         let next = self.bound(typed.unwrap_or(self.min));
         let changed = next != self.value;
         self.value = next;
@@ -274,12 +259,7 @@ fn layout_in(r: Rect, field_h: i32, button_w: i32) -> Layout {
     let inner = field.inset(2);
     let bx = inner.right() - button_w;
     let (up, down) = split_buttons(Rect::new(bx, inner.y, button_w, inner.height));
-    Layout {
-        field,
-        edit: Rect::new(inner.x, inner.y, bx - inner.x, inner.height),
-        up,
-        down,
-    }
+    Layout { field, edit: Rect::new(inner.x, inner.y, bx - inner.x, inner.height), up, down }
 }
 
 /// Filling `r`. The buttons' column stands beside the field, a pixel shorter, or inside its 2 px
@@ -287,12 +267,7 @@ fn layout_in(r: Rect, field_h: i32, button_w: i32) -> Layout {
 pub fn buddy_layout(r: Rect, cm: &ControlMetrics) -> Layout {
     if cm.buddy_spin_inside {
         let inner = r.inset(2);
-        let col = Rect::new(
-            inner.right() - cm.buddy_spin,
-            inner.y,
-            cm.buddy_spin,
-            inner.height,
-        );
+        let col = Rect::new(inner.right() - cm.buddy_spin, inner.y, cm.buddy_spin, inner.height);
         let (up, down) = split_gapped(col);
         return Layout {
             field: r,
@@ -304,21 +279,12 @@ pub fn buddy_layout(r: Rect, cm: &ControlMetrics) -> Layout {
     let field = Rect::new(r.x, r.y, r.width - cm.buddy_spin, r.height);
     let col = Rect::new(field.right(), r.y, cm.buddy_spin, r.height - 1);
     let (up, down) = split_buttons(col);
-    Layout {
-        field,
-        edit: field.inset(2),
-        up,
-        down,
-    }
+    Layout { field, edit: field.inset(2), up, down }
 }
 
 /// A plain spinner's 20 px field grows by `u`, its button column by [`TextUnits::small`].
 pub fn layout_for(ud: &UpDown, r: Rect, cm: &ControlMetrics, u: TextUnits) -> Layout {
-    if ud.buddy {
-        buddy_layout(r, cm)
-    } else {
-        layout_in(r, u.len(HEIGHT), u.small() * BUTTON_W)
-    }
+    if ud.buddy { buddy_layout(r, cm) } else { layout_in(r, u.len(HEIGHT), u.small() * BUTTON_W) }
 }
 
 /// An odd pixel goes to the down button.
@@ -358,12 +324,7 @@ pub fn hit(ud: &UpDown, lay: &Layout, x: i32, y: i32, text: &TextRenderer, px: u
         let shown = ud.shown();
         let caret = ud.edit.as_ref().map(TextEdit::caret);
         let x0 = text_x(text, &shown, tr, align, caret, px);
-        Some(Hit::Edit(crate::textedit::index_at(
-            text,
-            &shown,
-            x - x0,
-            px,
-        )))
+        Some(Hit::Edit(crate::textedit::index_at(text, &shown, x - x0, px)))
     } else {
         None
     }
@@ -427,14 +388,7 @@ fn draw_with(
 ) {
     let Paint { cs, s, .. } = *p;
     let field = lay.field.scaled(s);
-    draw_spin_field(
-        c,
-        p,
-        field,
-        lay.up.scaled(s),
-        lay.down.scaled(s),
-        ud.enabled,
-    );
+    draw_spin_field(c, p, field, lay.up.scaled(s), lay.down.scaled(s), ud.enabled);
     let room = lay.edit.scaled(s);
     let (tr, align) = text_rect(ud, room, s);
     let shown = ud.shown();
@@ -444,16 +398,13 @@ fn draw_with(
         let pen = Rect::new(x0, tr.y, tr.width, tr.height);
         let at = |i: usize| x0 + text.pen_at(&shown, i, false, px);
         let sel = edit.map(TextEdit::selection).filter(|sel| !sel.is_empty());
-        let boxes = sel.map_or(Vec::new(), |sel| {
-            text.selection_boxes(&shown, sel, false, px)
-        });
+        let boxes = sel.map_or(Vec::new(), |sel| text.selection_boxes(&shown, sel, false, px));
         let hls: Vec<_> = (boxes.into_iter())
             .map(|(sel, a, b)| {
                 // One text line tall, as the time field's current part.
                 let lh = p.text.len(LINE_H) * s;
                 let hl = Rect::new(x0 + a, tr.y + (tr.height - lh) / 2, b - a, lh);
-                text.highlight(hl, &shown, sel, x0, tr, false, px, c.scale())
-                    .clear_of_ink(room)
+                text.highlight(hl, &shown, sel, x0, tr, false, px, c.scale()).clear_of_ink(room)
             })
             .collect();
         // Filled under the text too, so a neighbour's ink past the highlight keeps its colour.
@@ -463,9 +414,8 @@ fn draw_with(
         let ci = ud.edit.as_ref().map_or(shown.len(), TextEdit::caret);
         let bar = Rect::new(at(ci), tr.y + 2 * s, s, tr.height - 4 * s);
         let x = text.caret_x(&shown, ci, x0, false, px, c.scale());
-        let shown_bar = caret
-            .shown()
-            .then(|| CaretBar::ground_at(c, bar, x, highlight_by(&hls, bar), room));
+        let shown_bar =
+            caret.shown().then(|| CaretBar::ground_at(c, bar, x, highlight_by(&hls, bar), room));
         text.draw_in(c, pen, tr, tr, &shown, false, cs.button_text, px);
         if caret.focused() {
             for hl in &hls {
@@ -479,10 +429,7 @@ fn draw_with(
             if let Some(e) = &ud.edit {
                 let hl = highlight_by(&hls, bar);
                 c.report_caret(CaretBar::ground_at(c, bar, x, hl, room).reach());
-                c.report_spot(TextSpot {
-                    digits: true,
-                    ..e.spot(lay.edit.scaled(s), bar)
-                });
+                c.report_spot(TextSpot { digits: true, ..e.spot(lay.edit.scaled(s), bar) });
             }
         }
     } else {
@@ -529,18 +476,8 @@ pub fn access(
     let id = tree.push(parent, key, n);
     let shown = ud.shown();
     let (tr, align) = text_rect(ud, lay.edit, 1);
-    let x = text_x(
-        text,
-        &shown,
-        tr,
-        align,
-        ud.edit.as_ref().map(TextEdit::caret),
-        px,
-    );
-    let sel = ud
-        .edit
-        .as_ref()
-        .map_or(shown.len()..shown.len(), TextEdit::selection);
+    let x = text_x(text, &shown, tr, align, ud.edit.as_ref().map(TextEdit::caret), px);
+    let sel = ud.edit.as_ref().map_or(shown.len()..shown.len(), TextEdit::selection);
     let run = Rect::new(x, tr.y, tr.right() - x, tr.height);
     access::value_run(tree, id, run, &shown, sel, text, px);
     id
@@ -560,10 +497,8 @@ mod tests {
         let ud = UpDown::new(12, 1, 999);
         let id = access(&ud, &lay, &text, 11, &mut tree, access::ROOT, "copies");
         assert_eq!(tree.get(id).unwrap().numeric_value(), Some(12.0));
-        let runs: Vec<_> = (tree.nodes())
-            .filter(|(_, n)| n.role() == Role::TextRun)
-            .map(|(_, n)| n)
-            .collect();
+        let runs: Vec<_> =
+            (tree.nodes()).filter(|(_, n)| n.role() == Role::TextRun).map(|(_, n)| n).collect();
         assert_eq!(runs.len(), 1);
         assert_eq!(runs[0].value(), Some("12"));
         let r = runs[0].bounds().unwrap();
@@ -591,46 +526,20 @@ mod tests {
             &theme.look.controls_at_100(),
             TextUnits::ONE,
         );
-        let gap = Rect::new(
-            l.up.x - 1,
-            l.up.bottom(),
-            l.up.width + 2,
-            l.down.y - l.up.bottom(),
-        );
+        let gap = Rect::new(l.up.x - 1, l.up.bottom(), l.up.width + 2, l.down.y - l.up.bottom());
         assert_eq!(gap, Rect::new(173, 68, 17, 1));
         let mut bare = Canvas::new(398, 317);
         bare.fill_rect(bare.bounds(), face);
         crate::look::widgets::draw_page(&mut bare, &p, page);
         let mut on_page = bare.clone();
-        draw(
-            &mut on_page,
-            &text,
-            &p.on_page(page),
-            &ud,
-            &l,
-            false,
-            None,
-            11,
-        );
+        draw(&mut on_page, &text, &p.on_page(page), &ud, &l, false, None, 11);
         let mut on_dialog = Canvas::new(398, 317);
         on_dialog.fill_rect(on_dialog.bounds(), face);
         draw(&mut on_dialog, &text, &p, &ud, &l, false, None, 11);
         for x in gap.x..gap.right() {
-            assert_eq!(
-                on_page.get(x, 68),
-                0xFFFA_FBFA,
-                "the page's row 68 at x {x}"
-            );
-            assert_eq!(
-                on_page.get(x, 68),
-                bare.get(x, 68),
-                "the gap is the page at x {x}"
-            );
-            assert_eq!(
-                on_dialog.get(x, 68),
-                face.argb(),
-                "the gap is face at x {x}"
-            );
+            assert_eq!(on_page.get(x, 68), 0xFFFA_FBFA, "the page's row 68 at x {x}");
+            assert_eq!(on_page.get(x, 68), bare.get(x, 68), "the gap is the page at x {x}");
+            assert_eq!(on_dialog.get(x, 68), face.argb(), "the gap is face at x {x}");
         }
     }
 
@@ -690,15 +599,8 @@ mod tests {
         assert!(ud.digit('5'));
         assert_eq!((ud.value(), ud.shown().as_str()), (350, "350"));
         assert!(ud.key(&EditKey::Home { select: false }) == Some(false));
-        assert!(
-            ud.digit('1') && ud.value() == 999,
-            "1350 is four digits, clamped"
-        );
-        assert_eq!(
-            ud.key(&EditKey::Insert("a".into())),
-            None,
-            "a letter is not taken"
-        );
+        assert!(ud.digit('1') && ud.value() == 999, "1350 is four digits, clamped");
+        assert_eq!(ud.key(&EditKey::Insert("a".into())), None, "a letter is not taken");
     }
 
     #[test]
@@ -750,11 +652,7 @@ mod tests {
         ud.place(1, false);
         assert!(ud.digit('3'));
         assert_eq!((ud.value(), ud.shown().as_str()), (347, "347"));
-        assert_eq!(
-            ud.edit().map(TextEdit::caret),
-            Some(1),
-            "the caret follows the 3"
-        );
+        assert_eq!(ud.edit().map(TextEdit::caret), Some(1), "the caret follows the 3");
     }
 
     #[test]
@@ -809,16 +707,7 @@ mod tests {
         let render_with = |ud: &UpDown, caret| {
             let mut c = Canvas::new(130, 320);
             c.fill_rect(c.bounds(), cs.button_face);
-            draw(
-                &mut c,
-                &text,
-                &classic_paint(cs, 1),
-                ud,
-                &l,
-                caret,
-                None,
-                11,
-            );
+            draw(&mut c, &text, &classic_paint(cs, 1), ud, &l, caret, None, 11);
             c
         };
         let render = |ud: &UpDown| render_with(ud, true);
@@ -831,11 +720,7 @@ mod tests {
         assert_eq!(c.get(91, 297), cs.hilight.argb());
         assert_eq!(c.get(x0, 284), cs.window.argb(), "white above it");
         assert_eq!(c.get(x0, 298), cs.window.argb(), "white under it");
-        assert_eq!(
-            c.get(x0 - 1, 290),
-            cs.window.argb(),
-            "white before the number"
-        );
+        assert_eq!(c.get(x0 - 1, 290), cs.window.argb(), "white before the number");
         assert_eq!(c.get(92, 290), cs.button_text.argb(), "caret after it");
         let ink = (x0..92).any(|x| (284..300).any(|y| c.get(x, y) == cs.hilight_text.argb()));
         assert!(ink, "the digits are drawn in the highlight text colour");
@@ -845,10 +730,7 @@ mod tests {
         assert_eq!(c.get(x0, 285), cs.window.argb());
         let cx = x0 + text.measure("1", false, 11);
         let (bar, _) = crate::paint::inverted_bar(&render_with(&ud, false), &c, cs.window.argb());
-        assert!(
-            (cx - 1..=cx).contains(&bar.x),
-            "caret after the 1 at {bar:?}"
-        );
+        assert!((cx - 1..=cx).contains(&bar.x), "caret after the 1 at {bar:?}");
         assert_eq!(c.get(92, 290), cs.window.argb(), "no caret at the end");
     }
 
@@ -879,11 +761,7 @@ mod tests {
             let Some(Hit::Edit(hit)) = hit(&ud, &l, bar.x, bar.y + 2, &text, 11) else {
                 panic!("a click in the field at byte {at}'s caret hits the edit");
             };
-            assert_eq!(
-                text.pen_at(t, hit, false, 11),
-                bar.x - x0,
-                "a click at byte {at}"
-            );
+            assert_eq!(text.pen_at(t, hit, false, 11), bar.x - x0, "a click at byte {at}");
         }
         ud.edit.as_mut().unwrap().set_selection(0, 4);
         let c = render(&ud);
@@ -992,16 +870,7 @@ mod tests {
         let ud = UpDown::new(10, 1, 9999);
         let mut c = Canvas::new(130, 320);
         c.fill_rect(c.bounds(), cs.button_face);
-        draw(
-            &mut c,
-            &text,
-            &classic_paint(cs, 1),
-            &ud,
-            &l,
-            false,
-            None,
-            11,
-        );
+        draw(&mut c, &text, &classic_paint(cs, 1), &ud, &l, false, None, 11);
         assert_eq!(c.get(61, 282), cs.button_shadow.argb());
         assert_eq!(c.get(110, 282), cs.button_hilight.argb());
         assert_eq!(c.get(70, 290), cs.window.argb());
@@ -1027,27 +896,14 @@ mod tests {
         let text = TextRenderer::load(&FontConfig::default());
         let cs = &theme.colors;
         let ud = UpDown::new(2026, 1970, 2099).with_buddy();
-        let l = layout_for(
-            &ud,
-            Rect::new(112, 55, 79, 21),
-            &ControlMetrics::CLASSIC,
-            TextUnits::ONE,
-        );
+        let l =
+            layout_for(&ud, Rect::new(112, 55, 79, 21), &ControlMetrics::CLASSIC, TextUnits::ONE);
         assert_eq!(l.field, Rect::new(112, 55, 63, 21));
         assert_eq!(l.up, Rect::new(175, 55, 16, 10));
         assert_eq!(l.down, Rect::new(175, 65, 16, 10));
         let mut c = Canvas::new(200, 80);
         c.fill_rect(c.bounds(), cs.button_face);
-        draw(
-            &mut c,
-            &text,
-            &classic_paint(cs, 1),
-            &ud,
-            &l,
-            false,
-            None,
-            11,
-        );
+        draw(&mut c, &text, &classic_paint(cs, 1), &ud, &l, false, None, 11);
         // The field's edge, then the buttons' inner hilight and dark right edge.
         assert_eq!(c.get(174, 60), cs.button_hilight.argb());
         assert_eq!(c.get(176, 60), cs.button_hilight.argb());
@@ -1061,10 +917,7 @@ mod tests {
         assert_eq!(c.get(181, 70), cs.button_face.argb());
         // The year is left-aligned: its ink starts inside the first 8 px.
         let ink = (114..130).find(|&x| (57..73).any(|y| c.get(x, y) == cs.button_text.argb()));
-        assert!(
-            ink.is_some_and(|x| x <= 119),
-            "the year starts at the left, got {ink:?}"
-        );
+        assert!(ink.is_some_and(|x| x <= 119), "the year starts at the left, got {ink:?}");
     }
 
     #[test]
@@ -1082,15 +935,8 @@ mod tests {
         c.fill_rect(c.bounds(), pane);
         let p = theme.paint();
         draw(&mut c, &text, &p, &ud, &l, false, None, 11);
-        let (line, white) = (
-            crate::blue::Variant::Blue
-                .scheme()
-                .edit_border
-                .normal
-                .rim
-                .argb(),
-            cs.window.argb(),
-        );
+        let (line, white) =
+            (crate::blue::Variant::Blue.scheme().edit_border.normal.rim.argb(), cs.window.argb());
         for x in 3..53 {
             assert_eq!(c.get(x, 4), line, "top line at x {x}");
             assert_eq!(c.get(x, 23), line, "bottom line at x {x}");
@@ -1102,14 +948,9 @@ mod tests {
         for (x, y) in [(4, 5), (4, 22), (6, 8), (34, 5), (34, 22)] {
             assert_eq!(c.get(x, y), pane.argb(), "the page shows at ({x}, {y})");
         }
-        let digits: Vec<u32> = (6..22)
-            .flat_map(|y| (4..35).map(move |x| (x, y)))
-            .map(|(x, y)| c.get(x, y))
-            .collect();
-        assert!(
-            digits.contains(&cs.gray_text.argb()),
-            "the number inks #ACA899"
-        );
+        let digits: Vec<u32> =
+            (6..22).flat_map(|y| (4..35).map(move |x| (x, y))).map(|(x, y)| c.get(x, y)).collect();
+        assert!(digits.contains(&cs.gray_text.argb()), "the number inks #ACA899");
         assert!(!digits.contains(&white), "with no white copy under it");
         for y in 5..23 {
             assert_eq!(c.get(35, y), white, "the well's left side at y {y}");
@@ -1147,12 +988,7 @@ mod tests {
         c.fill_rect(c.bounds(), cs.button_face);
         let p = theme.paint();
         draw(&mut c, &text, &p, &ud, &l, false, None, 11);
-        let line = crate::blue::Variant::Blue
-            .scheme()
-            .edit_border
-            .normal
-            .rim
-            .argb();
+        let line = crate::blue::Variant::Blue.scheme().edit_border.normal.rim.argb();
         let (white, face) = (cs.window.argb(), cs.button_face.argb());
         for y in 58..79 {
             assert_eq!(c.get(190, y), line, "the field's right line at y {y}");
@@ -1187,16 +1023,7 @@ mod tests {
         ud.enabled = false;
         let mut c = Canvas::new(130, 320);
         c.fill_rect(c.bounds(), cs.button_face);
-        draw(
-            &mut c,
-            &text,
-            &classic_paint(cs, 1),
-            &ud,
-            &l,
-            false,
-            None,
-            11,
-        );
+        draw(&mut c, &text, &classic_paint(cs, 1), &ud, &l, false, None, 11);
         // The up arrow, over a hilight copy one pixel down and right.
         assert_eq!(c.get(101, 287), cs.button_shadow.argb());
         assert_eq!(c.get(100, 288), cs.button_shadow.argb());
@@ -1259,12 +1086,7 @@ mod tests {
                 faults.extend(found.into_iter().map(|f| format!("{family} {px} px: {f}")));
             }
         }
-        assert!(
-            faults.is_empty(),
-            "{} faults\n{}",
-            faults.len(),
-            faults.join("\n")
-        );
+        assert!(faults.is_empty(), "{} faults\n{}", faults.len(), faults.join("\n"));
     }
 
     #[test]
@@ -1344,16 +1166,7 @@ mod tests {
                         ud.edit = Some(e);
                         let mut c = Canvas::with_scale(w as u32, h as u32, s);
                         c.fill_rect(c.bounds(), cs.button_face);
-                        draw(
-                            &mut c,
-                            &text,
-                            &classic_paint(cs, 1),
-                            &ud,
-                            &l,
-                            true,
-                            None,
-                            px,
-                        );
+                        draw(&mut c, &text, &classic_paint(cs, 1), &ud, &l, true, None, px);
                         c.pixels
                     };
                     let (tr, align) = text_rect(&UpDown::new(0, 0, 99999), l.edit, 1);
@@ -1491,11 +1304,7 @@ mod tests {
             assert_eq!(ud.shown(), "21047");
             let (tr, _) = text_rect(&ud, l.edit, 1);
             let wide = text.measure("21047", false, 11);
-            assert!(
-                wide > tr.width,
-                "{family}: \"21047\" is {wide} px, the field {} px",
-                tr.width
-            );
+            assert!(wide > tr.width, "{family}: \"21047\" is {wide} px, the field {} px", tr.width);
             // Each end: the key, the digit that shows whole there and its pen.
             let seven = tr.right() - text.measure("7", false, 11);
             let ends = [

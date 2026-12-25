@@ -7,12 +7,7 @@ use crate::text::TextRenderer;
 use crate::theme::Theme;
 
 fn facts(manager: Manager) -> Facts {
-    Facts {
-        manager,
-        yours: true,
-        access: Access::Allowed,
-        busy: false,
-    }
+    Facts { manager, yours: true, access: Access::Allowed, busy: false }
 }
 
 fn running(has: bool) -> Facts {
@@ -31,18 +26,10 @@ fn outside(group: &str) -> Access {
 }
 
 fn switches(f: &Facts) -> Vec<Facts> {
-    [
-        Access::Allowed,
-        Access::RemoteLoginsOff,
-        outside("reprise-remote"),
-        Access::Root,
-    ]
-    .into_iter()
-    .map(|access| Facts {
-        access,
-        ..f.clone()
-    })
-    .collect()
+    [Access::Allowed, Access::RemoteLoginsOff, outside("reprise-remote"), Access::Root]
+        .into_iter()
+        .map(|access| Facts { access, ..f.clone() })
+        .collect()
 }
 
 fn shown(f: &Facts) -> Section {
@@ -132,10 +119,7 @@ fn a_password_set_under_a_lower_minimum_warns_and_asks_to_change_it() {
             note_greyed: false,
         }
     );
-    let off = Facts {
-        access: Access::RemoteLoginsOff,
-        ..short
-    };
+    let off = Facts { access: Access::RemoteLoginsOff, ..short };
     assert_eq!(
         shown(&off).note,
         Some(remote_off()),
@@ -146,10 +130,7 @@ fn a_password_set_under_a_lower_minimum_warns_and_asks_to_change_it() {
 #[test]
 fn with_remote_logins_off_create_and_change_grey_and_say_so() {
     for has in [false, true] {
-        let f = Facts {
-            access: Access::RemoteLoginsOff,
-            ..running(has)
-        };
+        let f = Facts { access: Access::RemoteLoginsOff, ..running(has) };
         let s = shown(&f);
         assert_eq!(s.note.as_deref(), Some(remote_off().as_str()), "{f:?}");
         let set = if has { Action::Change } else { Action::Create };
@@ -161,10 +142,7 @@ fn with_remote_logins_off_create_and_change_grey_and_say_so() {
 fn while_you_cannot_set_one_the_status_claims_no_logon() {
     for access in [Access::RemoteLoginsOff, outside("staff-rdp")] {
         for (has, status) in [(false, has_none_short()), (true, has_one_short())] {
-            let f = Facts {
-                access: access.clone(),
-                ..running(has)
-            };
+            let f = Facts { access: access.clone(), ..running(has) };
             assert_eq!(shown(&f).status, Some(status), "{f:?}");
         }
     }
@@ -173,10 +151,7 @@ fn while_you_cannot_set_one_the_status_claims_no_logon() {
 #[test]
 fn roots_own_entry_is_unavailable_and_says_why() {
     for has in [false, true] {
-        let s = shown(&Facts {
-            access: Access::Root,
-            ..running(has)
-        });
+        let s = shown(&Facts { access: Access::Root, ..running(has) });
         assert_eq!(s.status, None);
         assert_eq!(s.actions, [(Action::Create, false)]);
         assert_eq!(s.note.as_deref(), Some(root().as_str()));
@@ -186,30 +161,17 @@ fn roots_own_entry_is_unavailable_and_says_why() {
 #[test]
 fn a_group_name_past_the_longest_allowed_is_cut_short() {
     let long = "a".repeat(GROUP_CHARS + 8);
-    let note = shown(&Facts {
-        access: outside(&long),
-        ..running(false)
-    })
-    .note
-    .expect("a note");
+    let note = shown(&Facts { access: outside(&long), ..running(false) }).note.expect("a note");
     let cut = format!("{}...", "a".repeat(GROUP_CHARS - 3));
     assert!(note.contains(&format!(" the {cut} group.")), "{note}");
     let exact = "b".repeat(GROUP_CHARS);
-    let note = shown(&Facts {
-        access: outside(&exact),
-        ..running(false)
-    })
-    .note
-    .expect("a note");
+    let note = shown(&Facts { access: outside(&exact), ..running(false) }).note.expect("a note");
     assert!(note.contains(&format!(" the {exact} group.")), "{note}");
 }
 
 #[test]
 fn outside_the_group_create_and_change_grey_and_name_the_group() {
-    let f = Facts {
-        access: outside("staff-rdp"),
-        ..running(false)
-    };
+    let f = Facts { access: outside("staff-rdp"), ..running(false) };
     let s = shown(&f);
     assert_eq!(s.actions, [(Action::Create, false)]);
     assert_eq!(
@@ -219,10 +181,7 @@ fn outside_the_group_create_and_change_grey_and_name_the_group() {
              An administrator can add you."
         )
     );
-    let s = shown(&Facts {
-        access: outside("staff-rdp"),
-        ..running(true)
-    });
+    let s = shown(&Facts { access: outside("staff-rdp"), ..running(true) });
     assert_eq!(s.actions, [(Action::Change, false), (Action::Remove, true)]);
 }
 
@@ -239,10 +198,7 @@ fn removing_your_own_password_stays_lit_whatever_the_switch_and_group() {
 #[test]
 fn a_change_under_way_greys_every_action() {
     for has in [false, true] {
-        let s = shown(&Facts {
-            busy: true,
-            ..running(has)
-        });
+        let s = shown(&Facts { busy: true, ..running(has) });
         assert!(s.actions.iter().all(|(_, lit)| !lit), "{s:?}");
         assert_eq!(s.note, None);
     }
@@ -265,46 +221,13 @@ fn states() -> Vec<(&'static str, Facts)> {
         ("none set", running(false)),
         ("set", running(true)),
         ("set too short", facts(Manager::Running(Answer::TooShort))),
-        (
-            "outside the group",
-            Facts {
-                access: outside("reprise-remote"),
-                ..running(false)
-            },
-        ),
-        (
-            "set outside the group",
-            Facts {
-                access: outside("reprise-remote"),
-                ..running(true)
-            },
-        ),
-        (
-            "remote logins off",
-            Facts {
-                access: Access::RemoteLoginsOff,
-                ..running(false)
-            },
-        ),
+        ("outside the group", Facts { access: outside("reprise-remote"), ..running(false) }),
+        ("set outside the group", Facts { access: outside("reprise-remote"), ..running(true) }),
+        ("remote logins off", Facts { access: Access::RemoteLoginsOff, ..running(false) }),
         ("login manager stopped", facts(Manager::Stopped)),
-        (
-            "login manager silent",
-            facts(Manager::Running(Answer::Silent)),
-        ),
-        (
-            "root",
-            Facts {
-                access: Access::Root,
-                ..running(false)
-            },
-        ),
-        (
-            "another user",
-            Facts {
-                yours: false,
-                ..running(true)
-            },
-        ),
+        ("login manager silent", facts(Manager::Running(Answer::Silent))),
+        ("root", Facts { access: Access::Root, ..running(false) }),
+        ("another user", Facts { yours: false, ..running(true) }),
     ]
 }
 
@@ -343,16 +266,10 @@ fn every_item_sits_inside_the_group_box() {
 fn another_users_note_is_greyed_and_yours_is_not() {
     let note = |f: &Facts| form_of(f).0.item(NOTE).map(|i| i.control.clone());
     assert!(matches!(
-        note(&Facts {
-            yours: false,
-            ..running(true)
-        }),
+        note(&Facts { yours: false, ..running(true) }),
         Some(Control::GreyedLines(_))
     ));
-    assert!(matches!(
-        note(&facts(Manager::Stopped)),
-        Some(Control::Lines(_))
-    ));
+    assert!(matches!(note(&facts(Manager::Stopped)), Some(Control::Lines(_))));
 }
 
 /// The longest group name the note shows whole, and a directory's name past it.
@@ -361,20 +278,8 @@ fn long_groups() -> Vec<(&'static str, Facts)> {
     assert_eq!(spaced.len(), GROUP_CHARS);
     let word = "x".repeat(70);
     vec![
-        (
-            "outside a long-named group",
-            Facts {
-                access: outside(spaced),
-                ..running(true)
-            },
-        ),
-        (
-            "outside a group named past the cut",
-            Facts {
-                access: outside(&word),
-                ..running(true)
-            },
-        ),
+        ("outside a long-named group", Facts { access: outside(spaced), ..running(true) }),
+        ("outside a group named past the cut", Facts { access: outside(&word), ..running(true) }),
     ]
 }
 
@@ -410,16 +315,10 @@ use crate::pins::fnv;
 fn looks() -> Vec<(String, Theme)> {
     let mut out = vec![
         ("Classic".to_string(), Theme::default()),
-        (
-            "Blue".to_string(),
-            interfaces::blue_theme(crate::blue::Variant::ALL[0]),
-        ),
+        ("Blue".to_string(), interfaces::blue_theme(crate::blue::Variant::ALL[0])),
     ];
     for mode in [crate::glass::Mode::Light, crate::glass::Mode::Dark] {
-        let g = crate::glass::Settings {
-            mode,
-            ..Default::default()
-        };
+        let g = crate::glass::Settings { mode, ..Default::default() };
         let t = interfaces::theme_with(Interface::Glass, Default::default(), false, &g);
         out.push((format!("Glass {mode:?}"), t));
     }

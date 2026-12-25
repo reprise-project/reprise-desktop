@@ -57,12 +57,7 @@ pub(super) struct Orb {
 const ORB_REST: Orb = Orb {
     ring: [0x4B6280, 0x073788],
     upper: [(1.0, 0xDCE8F5), (5.0, 0xBDD4EC), (10.5, 0x5282C2)],
-    lower: [
-        (11.5, 0x2F62AB),
-        (12.5, 0x011B5B),
-        (18.0, 0x0153A0),
-        (23.0, 0x0A68B8),
-    ],
+    lower: [(11.5, 0x2F62AB), (12.5, 0x011B5B), (18.0, 0x0153A0), (23.0, 0x0A68B8)],
     rim: Some(0x44A8EE),
     arrow: (0xFFFFFF, 0xFF),
     shadow: ARROW_SHADOW,
@@ -72,12 +67,7 @@ const ORB_REST: Orb = Orb {
 const ORB_HOT: Orb = Orb {
     ring: [0x4B6280, 0x0A3F94],
     upper: [(1.0, 0xE2F0FB), (5.0, 0xD0E7F7), (10.5, 0x68A6E3)],
-    lower: [
-        (11.5, 0x2C6FC0),
-        (12.5, 0x013888),
-        (18.0, 0x0178E2),
-        (23.0, 0x2A95F0),
-    ],
+    lower: [(11.5, 0x2C6FC0), (12.5, 0x013888), (18.0, 0x0178E2), (23.0, 0x2A95F0)],
     rim: Some(0x54C6FC),
     arrow: (0xFFFFFF, 0xFF),
     shadow: ARROW_SHADOW,
@@ -87,12 +77,7 @@ const ORB_HOT: Orb = Orb {
 const ORB_PRESSED: Orb = Orb {
     ring: [0x3E5270, 0x062C6E],
     upper: [(1.0, 0xB5C4D4), (5.0, 0x98ACC1), (10.5, 0x4C688F)],
-    lower: [
-        (11.5, 0x20406E),
-        (12.5, 0x01072E),
-        (18.0, 0x015392),
-        (23.0, 0x0A5E9E),
-    ],
+    lower: [(11.5, 0x20406E), (12.5, 0x01072E), (18.0, 0x015392), (23.0, 0x0A5E9E)],
     rim: None,
     arrow: (0xFFFFFF, 0xFF),
     shadow: ARROW_SHADOW,
@@ -102,12 +87,7 @@ const ORB_PRESSED: Orb = Orb {
 const ORB_GREYED: Orb = Orb {
     ring: [0x506A8C, 0x3E5878],
     upper: [(1.0, 0xDCE5EE), (4.0, 0xC7D6E3), (10.5, 0x8FA4BD)],
-    lower: [
-        (11.5, 0x7D92AE),
-        (13.0, 0x627C9E),
-        (18.0, 0x6F87A7),
-        (23.0, 0x8296B1),
-    ],
+    lower: [(11.5, 0x7D92AE), (13.0, 0x627C9E), (18.0, 0x6F87A7), (23.0, 0x8296B1)],
     rim: None,
     arrow: (0xE8EDF2, 0xA0),
     shadow: ARROW_SHADOW,
@@ -180,11 +160,7 @@ impl Tint {
         };
         let (y, base_y) = (ycc(s.color)[0], ycc(base.color)[0]);
         let lighter = ((y - base_y) / (255.0 - base_y)).clamp(0.0, MAX_LIFT);
-        Tint {
-            turn: angle(s.color) - angle(base.color),
-            gain,
-            lift: lighter * gain.min(1.0),
-        }
+        Tint { turn: angle(s.color) - angle(base.color), gain, lift: lighter * gain.min(1.0) }
     }
 
     /// A glass with no colour has no hue to turn to and keeps the inks' own.
@@ -219,11 +195,7 @@ impl Tint {
 /// To luma and the two colour differences.
 fn ycc([r, g, b]: [f64; 3]) -> [f64; 3] {
     let y = LUMA[0] * r + LUMA[1] * g + LUMA[2] * b;
-    [
-        y,
-        (b - y) / (2.0 * (1.0 - LUMA[2])),
-        (r - y) / (2.0 * (1.0 - LUMA[0])),
-    ]
+    [y, (b - y) / (2.0 * (1.0 - LUMA[2])), (r - y) / (2.0 * (1.0 - LUMA[0]))]
 }
 
 fn from_ycc([y, cb, cr]: [f64; 3]) -> [f64; 3] {
@@ -254,12 +226,8 @@ pub(super) struct FieldInks {
     pub lens: u8,
 }
 
-const FIELD: FieldInks = FieldInks {
-    edge: FIELD_EDGE,
-    alpha: FIELD_ALPHA,
-    magnifier: GLASS_INK,
-    lens: GLASS_LENS,
-};
+const FIELD: FieldInks =
+    FieldInks { edge: FIELD_EDGE, alpha: FIELD_ALPHA, magnifier: GLASS_INK, lens: GLASS_LENS };
 
 const FIELD_EDGE: [(f64, u32); 2] = [(0.0, 0x414952), (21.0, 0x8091A5)];
 /// Edge, inner line and face for Normal, Hot and Focused.
@@ -274,16 +242,10 @@ pub(super) struct ClearInks {
     pub boxes: [[u32; 3]; 2],
 }
 
-const CLEAR_INKS: ClearInks = ClearInks {
-    cross: CROSS_INK,
-    boxes: CLEAR_BOX,
-};
+const CLEAR_INKS: ClearInks = ClearInks { cross: CROSS_INK, boxes: CLEAR_BOX };
 
 const CROSS_INK: u32 = 0x3A5F8F;
-const CLEAR_BOX: [[u32; 3]; 2] = [
-    [0x8EC5EA, 0xEAF6FD, 0xD3EEFC],
-    [0x6E9DC0, 0xC2E4F6, 0xA9D9F2],
-];
+const CLEAR_BOX: [[u32; 3]; 2] = [[0x8EC5EA, 0xEAF6FD, 0xD3EEFC], [0x6E9DC0, 0xC2E4F6, 0xA9D9F2]];
 
 /// The parts over the frame's glass, which keep their light art in dark Glass.
 pub(super) fn glass_painters() -> [(Part, TintedPainter); 4] {
@@ -367,10 +329,7 @@ fn orb(o: &Orb, forward: bool, d: i32) -> Canvas {
     let k = f64::from(d);
     let r = f64::from(ORB) / 2.0;
     let (upper, lower) = (stops(&o.upper), stops(&o.lower));
-    let ring = [
-        (0.0, solid(o.ring[0])),
-        (f64::from(ORB - 1), solid(o.ring[1])),
-    ];
+    let ring = [(0.0, solid(o.ring[0])), (f64::from(ORB - 1), solid(o.ring[1]))];
     let flip = |pts: &[(f64, f64)], dy: f64| -> Vec<(f64, f64)> {
         pts.iter()
             .map(|&(x, y)| {
@@ -387,11 +346,7 @@ fn orb(o: &Orb, forward: bool, d: i32) -> Canvas {
         }
         let inner = ellipse(x, y, r * k, r * k, (r - 1.0) * k, (r - 1.0) * k);
         let (cx, cy) = (centre(x as i32, d), centre(y as i32, d));
-        let mut body = if cy < 11.0 {
-            Stops(&upper).at(cy)
-        } else {
-            Stops(&lower).at(cy)
-        };
+        let mut body = if cy < 11.0 { Stops(&upper).at(cy) } else { Stops(&lower).at(cy) };
         if let Some(rim) = o.rim {
             let from_edge = r - 0.5 - (cx - (r - 0.5)).hypot(cy - (r - 0.5));
             let low = ((cy - 13.0) / 8.0).clamp(0.0, 1.0);
@@ -423,13 +378,7 @@ fn pill(line: Px, face: [Px; 2], d: i32) -> PartImage {
     let (w, h) = (f64::from(PILL_W), f64::from(PILL_H));
     let atlas = draw(PILL_W, PILL_H, d, |x, y| {
         let outer = rounded(x, y, w * k, h * k, h / 2.0 * k);
-        let inner = rounded(
-            x - k,
-            y - k,
-            (w - 2.0) * k,
-            (h - 2.0) * k,
-            (h / 2.0 - 1.0) * k,
-        );
+        let inner = rounded(x - k, y - k, (w - 2.0) * k, (h - 2.0) * k, (h / 2.0 - 1.0) * k);
         let t = centre(y as i32, d) / (h - 1.0);
         let fill = Stops(&[(0.0, face[0]), (1.0, face[1])]).at(t);
         shares(&[(line, outer - inner), (fill, inner)])
@@ -455,11 +404,8 @@ pub(super) struct RecentInks {
     pub greyed: [u32; 2],
 }
 
-const RECENT: RecentInks = RecentInks {
-    fill: RECENT_FILL,
-    line: RECENT_LINE,
-    greyed: RECENT_GREYED,
-};
+const RECENT: RecentInks =
+    RecentInks { fill: RECENT_FILL, line: RECENT_LINE, greyed: RECENT_GREYED };
 
 pub(super) fn recent(inks: &RecentInks, d: i32) -> PartImage {
     let d = d.max(1);
@@ -467,9 +413,7 @@ pub(super) fn recent(inks: &RecentInks, d: i32) -> PartImage {
     let mid = f64::from(RECENT_H) / 2.0;
     let tri = |grow: f64| -> Vec<(f64, f64)> {
         let (l, r, top) = (4.0 - grow, 11.0 + grow, mid - 2.0 - grow * 0.5);
-        [(l, top), (r, top), (7.5, mid + 2.0 + grow)]
-            .map(|(a, b)| (a * k, b * k))
-            .to_vec()
+        [(l, top), (r, top), (7.5, mid + 2.0 + grow)].map(|(a, b)| (a * k, b * k)).to_vec()
     };
     let (outline, fill) = (tri(1.0), tri(0.0));
     let frames = BUTTON_STATES.map(|state| {
@@ -507,23 +451,19 @@ pub(super) fn recent(inks: &RecentInks, d: i32) -> PartImage {
 pub(super) fn field_part(inks: &FieldInks, d: i32) -> PartImage {
     let d = d.max(1);
     let edge = stops(&inks.edge);
-    let frames = FIELD_STATES
-        .iter()
-        .zip(inks.alpha)
-        .map(|(_, [e, line, face])| {
-            draw(FIELD_W, FIELD_H, d, |x, y| {
-                let (col, row) = (x as i32 / d, y as i32 / d);
-                let ring = col.min(row).min(FIELD_W - 1 - col).min(FIELD_H - 1 - row);
-                match ring {
-                    0 => crate::shape::scale(
-                        Stops(&edge).at(centre(y as i32, d)),
-                        f64::from(e) / 255.0,
-                    ),
-                    1 => premul(WHITE, line),
-                    _ => premul(WHITE, face),
+    let frames = FIELD_STATES.iter().zip(inks.alpha).map(|(_, [e, line, face])| {
+        draw(FIELD_W, FIELD_H, d, |x, y| {
+            let (col, row) = (x as i32 / d, y as i32 / d);
+            let ring = col.min(row).min(FIELD_W - 1 - col).min(FIELD_H - 1 - row);
+            match ring {
+                0 => {
+                    crate::shape::scale(Stops(&edge).at(centre(y as i32, d)), f64::from(e) / 255.0)
                 }
-            })
-        });
+                1 => premul(WHITE, line),
+                _ => premul(WHITE, face),
+            }
+        })
+    });
     PartImage::new(stack(frames), &FIELD_STATES, Layout::Vertical)
         .sizing(Insets::new(2, 2, 2, 2))
         .at_scale(d)
@@ -647,10 +587,7 @@ mod tests {
     use crate::raster::Rect;
 
     fn frame(mode: Mode, part: Part, state: State, d: i32) -> Canvas {
-        let s = Settings {
-            mode,
-            ..Settings::default()
-        };
+        let s = Settings { mode, ..Settings::default() };
         frame_in(&s, part, state, d)
     }
 
@@ -693,20 +630,11 @@ mod tests {
         crate::pins::check("glass/navrow", &got);
     }
 
-    const TINTED: [Part; 5] = [
-        Part::NavPill,
-        Part::NavBack,
-        Part::NavForward,
-        Part::NavRecent,
-        Part::SlideShow,
-    ];
+    const TINTED: [Part; 5] =
+        [Part::NavPill, Part::NavBack, Part::NavForward, Part::NavRecent, Part::SlideShow];
 
     fn glass(rgb: [u8; 3], intensity: u8) -> Settings {
-        Settings {
-            color: Color::rgb(rgb[0], rgb[1], rgb[2]),
-            intensity,
-            ..Settings::default()
-        }
+        Settings { color: Color::rgb(rgb[0], rgb[1], rgb[2]), intensity, ..Settings::default() }
     }
 
     fn states(part: Part) -> &'static [State] {
@@ -749,22 +677,12 @@ mod tests {
                 .chain(o.rim)
                 .chain([o.arrow.0])
         });
-        let other = [
-            PILL_RING.0,
-            PILL_FACE[0].0,
-            PILL_FACE[1].0,
-            RECENT_FILL,
-            RECENT_LINE,
-        ];
+        let other = [PILL_RING.0, PILL_FACE[0].0, PILL_FACE[1].0, RECENT_FILL, RECENT_LINE];
         for v in inks.clone().chain(other).chain(RECENT_GREYED) {
             assert_eq!(t.ink(v), v, "{v:06X} in the default glass colour");
         }
         for v in inks {
-            assert_eq!(
-                t.orb_ink(v),
-                v,
-                "orb ink {v:06X} in the default glass colour"
-            );
+            assert_eq!(t.orb_ink(v), v, "orb ink {v:06X} in the default glass colour");
         }
     }
 
@@ -799,11 +717,7 @@ mod tests {
             );
         }
         let back = frame_in(&s, Part::NavBack, State::Normal, 1);
-        assert_eq!(
-            back.get(15, 12) & 0xFF_FFFF,
-            0xFF_FFFF,
-            "the arrow stays white"
-        );
+        assert_eq!(back.get(15, 12) & 0xFF_FFFF, 0xFF_FFFF, "the arrow stays white");
     }
 
     fn yellow() -> Settings {
@@ -835,11 +749,7 @@ mod tests {
                 beside < 190.0,
                 "{name}: the body beside the white arrow stays darker than it, luma {beside:.0}"
             );
-            assert_eq!(
-                back.get(15, 12) & 0xFF_FFFF,
-                0xFF_FFFF,
-                "{name}: the arrow stays white"
-            );
+            assert_eq!(back.get(15, 12) & 0xFF_FFFF, 0xFF_FFFF, "{name}: the arrow stays white");
         }
     }
 
@@ -858,24 +768,15 @@ mod tests {
         let shown = |i: u8| 1.0 - balance(i)[2];
         let (violet, base) = (glass([112, 58, 157], 50), Settings::default());
         let straight = sat(violet) / sat(base) * shown(50) / shown(base.intensity);
-        assert!(
-            straight > 1.0 && straight < KNEE,
-            "violet at 50: {straight}"
-        );
-        assert_eq!(
-            Tint::new(&violet).gain,
-            straight,
-            "violet at 50 keeps its gain"
-        );
+        assert!(straight > 1.0 && straight < KNEE, "violet at 50: {straight}");
+        assert_eq!(Tint::new(&violet).gain, straight, "violet at 50 keeps its gain");
     }
 
     #[test]
     fn each_button_state_draws_differently() {
         for part in [Part::NavBack, Part::NavForward, Part::NavRecent] {
-            let drawn: Vec<u64> = BUTTON_STATES
-                .iter()
-                .map(|&s| fnv(&frame(Mode::Light, part, s, 1)))
-                .collect();
+            let drawn: Vec<u64> =
+                BUTTON_STATES.iter().map(|&s| fnv(&frame(Mode::Light, part, s, 1))).collect();
             for i in 0..drawn.len() {
                 assert!(
                     !drawn[i + 1..].contains(&drawn[i]),
@@ -936,38 +837,20 @@ mod tests {
             frame(Mode::Dark, Part::SearchField, State::Focused, 1),
         );
         let lum = |p: u32| ((p >> 16) & 0xFF) + ((p >> 8) & 0xFF) + (p & 0xFF);
-        assert!(
-            lum(dark.get(3, 11)) < lum(light.get(3, 11)) / 2,
-            "a dark face"
-        );
+        assert!(lum(dark.get(3, 11)) < lum(light.get(3, 11)) / 2, "a dark face");
     }
 
     #[test]
     fn the_search_frame_doubles_its_insets_at_scale_2() {
         let one = style(&Settings::default());
         let two = one.at_scale(2);
-        let (a, b) = (
-            one.part(Part::SearchField).unwrap(),
-            two.part(Part::SearchField).unwrap(),
-        );
+        let (a, b) = (one.part(Part::SearchField).unwrap(), two.part(Part::SearchField).unwrap());
         assert_eq!(a.sizing, b.sizing, "design insets");
         assert_eq!(b.scale, 2);
-        assert_eq!(
-            (b.atlas.width, b.atlas.height),
-            (2 * a.atlas.width, 2 * a.atlas.height)
-        );
+        assert_eq!((b.atlas.width, b.atlas.height), (2 * a.atlas.width, 2 * a.atlas.height));
         let mut c = Canvas::new(110, 22);
-        one.draw(
-            &mut c,
-            Rect::new(0, 0, 109, 22),
-            Part::SearchField,
-            State::Focused,
-            1,
-        );
+        one.draw(&mut c, Rect::new(0, 0, 109, 22), Part::SearchField, State::Focused, 1);
         assert_eq!(c.get(50, 11), 0xFFFF_FFFF, "a focused field is white");
-        assert!(
-            c.get(108, 11) >> 24 > 0xC0,
-            "its right edge lands at the rect's"
-        );
+        assert!(c.get(108, 11) >> 24 > 0xC0, "its right edge lands at the rect's");
     }
 }

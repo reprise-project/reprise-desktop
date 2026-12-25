@@ -73,27 +73,17 @@ fn fold(
     props: &HashMap<String, OwnedVariant>,
     limit: Option<&ChargeLimit>,
 ) -> Power {
-    let present = props
-        .get("IsPresent")
-        .and_then(|v| bool::try_from(v.clone()).ok())
-        .unwrap_or(false);
-    let kind = props
-        .get("Type")
-        .and_then(|v| u32::try_from(v.clone()).ok())
-        .unwrap_or(0);
+    let present =
+        props.get("IsPresent").and_then(|v| bool::try_from(v.clone()).ok()).unwrap_or(false);
+    let kind = props.get("Type").and_then(|v| u32::try_from(v.clone()).ok()).unwrap_or(0);
     // 2 is UPower's battery type; the display device reports 2 when it
     // stands for one.
     if !present || kind != 2 {
-        return Power {
-            on_battery,
-            ..Power::default()
-        };
+        return Power { on_battery, ..Power::default() };
     }
     let num = |k: &str| props.get(k).and_then(|v| f64::try_from(v.clone()).ok());
     let int = |k: &str| props.get(k).and_then(|v| i64::try_from(v.clone()).ok());
-    let code = props
-        .get("State")
-        .and_then(|v| u32::try_from(v.clone()).ok());
+    let code = props.get("State").and_then(|v| u32::try_from(v.clone()).ok());
     let on = limit.filter(|l| l.enabled);
     Power {
         on_battery,
@@ -125,13 +115,7 @@ async fn proxy(
 }
 
 async fn all_props(props: &Proxy<'_>) -> Option<HashMap<String, OwnedVariant>> {
-    props
-        .call_method("GetAll", &(DEVICE_IFACE,))
-        .await
-        .ok()?
-        .body()
-        .deserialize()
-        .ok()
+    props.call_method("GetAll", &(DEVICE_IFACE,)).await.ok()?.body().deserialize().ok()
 }
 
 type Changed = (String, HashMap<String, OwnedVariant>, Vec<String>);
@@ -177,9 +161,7 @@ impl Store {
         if let Some(b) = flag("LidIsPresent") {
             self.lid = b;
         }
-        invalidated
-            .iter()
-            .any(|k| k == "OnBattery" || k == "LidIsPresent")
+        invalidated.iter().any(|k| k == "OnBattery" || k == "LidIsPresent")
     }
 
     async fn read_daemon(&mut self, upower: &Proxy<'_>) {
@@ -229,10 +211,7 @@ async fn run(feed: &mut Feed<Power>) -> Run {
     let battery = limit.as_ref().map(|l| l.device.clone());
     // Only UPower's own broadcasts get through (see `reprisebus::signals`).
     let mut rules = Vec::new();
-    for path in [Some(device.as_str()), Some(PATH), battery.as_deref()]
-        .into_iter()
-        .flatten()
-    {
+    for path in [Some(device.as_str()), Some(PATH), battery.as_deref()].into_iter().flatten() {
         match zbus::MatchRule::builder()
             .msg_type(zbus::message::Type::Signal)
             .sender(NAME)
@@ -316,12 +295,7 @@ async fn run(feed: &mut Feed<Power>) -> Run {
 
 pub fn watch(waker: repriseapp::Waker) -> Receiver<Power> {
     let (tx, rx) = channel();
-    follow(
-        "reprise-power-upower",
-        tx,
-        move || waker.wake(),
-        |feed| zbus::block_on(run(feed)),
-    );
+    follow("reprise-power-upower", tx, move || waker.wake(), |feed| zbus::block_on(run(feed)));
     rx
 }
 
@@ -331,19 +305,13 @@ mod tests {
     use zbus::Variant;
 
     fn props(entries: Vec<(&str, Variant<'static>)>) -> HashMap<String, OwnedVariant> {
-        entries
-            .into_iter()
-            .map(|(k, v)| (k.to_string(), v.try_to_owned().unwrap()))
-            .collect()
+        entries.into_iter().map(|(k, v)| (k.to_string(), v.try_to_owned().unwrap())).collect()
     }
 
     #[test]
     fn a_failed_lid_read_with_upower_up_counts_as_a_lid_and_keeps_the_battery() {
         let mut store = Store {
-            device: props(vec![
-                ("IsPresent", Variant::from(true)),
-                ("Type", Variant::from(2u32)),
-            ]),
+            device: props(vec![("IsPresent", Variant::from(true)), ("Type", Variant::from(2u32))]),
             ..Store::default()
         };
         store.read_lid(None);
@@ -411,10 +379,7 @@ mod tests {
         };
         store.device_changed(props(vec![("Percentage", Variant::from(41.0f64))]));
         let b = store.power().battery.expect("still a battery");
-        assert_eq!(
-            (b.percent, b.state, b.time_to_full),
-            (41, State::Charging, 600)
-        );
+        assert_eq!((b.percent, b.state, b.time_to_full), (41, State::Charging, 600));
         let daemon = |changed, invalidated: &[&str]| {
             (
                 String::from(NAME),
@@ -439,32 +404,19 @@ mod tests {
         assert!(store.daemon_changed(None), "unparsed body");
         let invalidated = (String::from(NAME), HashMap::new(), vec!["OnBattery".into()]);
         assert!(store.daemon_changed(Some(&invalidated)));
-        let other = (
-            String::from(NAME),
-            HashMap::new(),
-            vec!["LidIsClosed".into()],
-        );
-        assert!(
-            !store.daemon_changed(Some(&other)),
-            "another key invalidated"
-        );
+        let other = (String::from(NAME), HashMap::new(), vec!["LidIsClosed".into()]);
+        assert!(!store.daemon_changed(Some(&other)), "another key invalidated");
     }
 
     #[test]
     fn the_feed_sends_a_power_only_when_it_changed() {
         let (tx, rx) = channel();
         let mut feed = Feed::new(tx, || {});
-        let on_battery = Power {
-            on_battery: true,
-            ..Power::default()
-        };
+        let on_battery = Power { on_battery: true, ..Power::default() };
         assert!(feed.send(Power::default()));
         assert!(feed.send(Power::default()));
         assert!(feed.send(on_battery.clone()));
-        assert_eq!(
-            rx.try_iter().collect::<Vec<_>>(),
-            [Power::default(), on_battery]
-        );
+        assert_eq!(rx.try_iter().collect::<Vec<_>>(), [Power::default(), on_battery]);
         drop(rx);
         assert!(!feed.send(Power::default()), "the receiver is gone");
     }
@@ -489,16 +441,8 @@ mod tests {
             (b.held, b.stops_at)
         };
         assert_eq!(battery(5, Some(limit(true))), (true, Some(80)));
-        assert_eq!(
-            battery(1, Some(limit(true))),
-            (false, Some(80)),
-            "charging up to it"
-        );
-        assert_eq!(
-            battery(5, Some(limit(false))),
-            (false, None),
-            "the limit is off"
-        );
+        assert_eq!(battery(1, Some(limit(true))), (false, Some(80)), "charging up to it");
+        assert_eq!(battery(5, Some(limit(false))), (false, None), "the limit is off");
         assert_eq!(battery(5, None), (false, None), "no limit to hold it");
         assert_eq!(
             fold(false, &device(5), Some(&limit(false))).limit,
@@ -511,10 +455,7 @@ mod tests {
     fn an_absent_display_device_is_no_battery() {
         let p = fold(
             false,
-            &props(vec![
-                ("IsPresent", Variant::from(false)),
-                ("Type", Variant::from(0u32)),
-            ]),
+            &props(vec![("IsPresent", Variant::from(false)), ("Type", Variant::from(0u32))]),
             None,
         );
         assert_eq!(p.battery, None);

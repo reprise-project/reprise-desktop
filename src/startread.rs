@@ -67,10 +67,8 @@ impl Saved {
     fn read(paths: &Paths) -> io::Result<Saved> {
         let persisted = or_lasting(&paths.state, crate::state::try_load_from(&paths.state))?;
         let kept = or_lasting(&paths.kept, crate::state::text_of(&paths.kept))?;
-        let file_dialog = or_lasting(
-            &paths.file_dialog,
-            crate::state::text_of(&paths.file_dialog),
-        )?;
+        let file_dialog =
+            or_lasting(&paths.file_dialog, crate::state::text_of(&paths.file_dialog))?;
         let widgets = crate::deskwidgets::store::Store::load_from(&paths.widgets);
         let widgets = or_lasting(&paths.widgets, widgets)?;
         Ok(Saved {
@@ -253,10 +251,7 @@ impl Late for QuickChanged {
 /// Landing it opens the order's saves.
 pub fn reread_quick(state: &mut State) {
     state.quick_reads += 1;
-    let (mine, answer) = (
-        state.quick_reads,
-        QUICK.send(QuickChanged::read(&state.config)),
-    );
+    let (mine, answer) = (state.quick_reads, QUICK.send(QuickChanged::read(&state.config)));
     state.spawn_fs_job(move || {
         let read = answer.recv();
         Box::new(move |state: &mut State| {
@@ -296,12 +291,7 @@ fn legacy_order(state: &Path) -> Option<Vec<String>> {
     let text = std::fs::read_to_string(state).ok()?;
     let table: toml::Table = toml::from_str(&text).ok()?;
     let order = table.get("quicklaunch")?.as_array()?;
-    Some(
-        order
-            .iter()
-            .filter_map(|v| Some(v.as_str()?.to_string()))
-            .collect(),
-    )
+    Some(order.iter().filter_map(|v| Some(v.as_str()?.to_string())).collect())
 }
 
 /// Until someone fixes the file or folder.
@@ -362,11 +352,7 @@ pub struct Start {
 
 impl Start {
     pub fn empty(paths: &Paths) -> Start {
-        Start {
-            saved: Saved::empty(paths),
-            quicklaunch: Some(Vec::new()),
-            owed: Owed::default(),
-        }
+        Start { saved: Saved::empty(paths), quicklaunch: Some(Vec::new()), owed: Owed::default() }
     }
 }
 
@@ -399,11 +385,7 @@ pub fn at_start(config: &Config) -> Start {
     Start {
         saved,
         quicklaunch: quick.map(|q| q.items),
-        owed: Owed {
-            saved: saved_owed,
-            quick: quick_owed,
-            quick_key,
-        },
+        owed: Owed { saved: saved_owed, quick: quick_owed, quick_key },
     }
 }
 
@@ -426,10 +408,7 @@ fn settle<T: Late>(
             Err(Due(None))
         }
         None => {
-            log::warn!(
-                "{}: home does not answer; the session starts with the defaults",
-                T::WHAT
-            );
+            log::warn!("{}: home does not answer; the session starts with the defaults", T::WHAT);
             Err(Due(Some(answer)))
         }
     }
@@ -490,28 +469,20 @@ fn took<T: Late>(state: &mut State, read: Option<io::Result<T>>, after: Duration
             retry::<T>(state, after);
         }
         None => {
-            log::warn!(
-                "{}: its read failed; reading it again in {after:?}",
-                T::WHAT
-            );
+            log::warn!("{}: its read failed; reading it again in {after:?}", T::WHAT);
             retry::<T>(state, after);
         }
     }
 }
 
 fn retry<T: Late>(state: &mut State, after: Duration) {
-    let armed = state
-        .handle
-        .insert_source(Timer::from_duration(after), move |_, _, state| {
-            let answer = T::worker().send(T::read(&state.config));
-            wait_on(state, answer, (after * 2).min(RETRY_MOST));
-            TimeoutAction::Drop
-        });
+    let armed = state.handle.insert_source(Timer::from_duration(after), move |_, _, state| {
+        let answer = T::worker().send(T::read(&state.config));
+        wait_on(state, answer, (after * 2).min(RETRY_MOST));
+        TimeoutAction::Drop
+    });
     if let Err(e) = armed {
-        log::warn!(
-            "{}: no timer to read it again: {e}; its saves stay off",
-            T::WHAT
-        );
+        log::warn!("{}: no timer to read it again: {e}; its saves stay off", T::WHAT);
     }
 }
 
@@ -569,10 +540,7 @@ mod tests {
         h.state.save_taskbar_state();
         assert_eq!(crate::state::QUEUED.get(), queued, "no save goes out");
         crate::session::restore(&mut h.state, &[]);
-        assert!(
-            h.state.session.held.is_some(),
-            "the restore waits for the state file"
-        );
+        assert!(h.state.session.held.is_some(), "the restore waits for the state file");
         drop(stopped);
     }
 
@@ -628,9 +596,7 @@ mod tests {
             return;
         }
         fill_quick_launch();
-        let folder = reprisexdg::state_home()
-            .expect("a state home")
-            .join("reprise");
+        let folder = reprisexdg::state_home().expect("a state home").join("reprise");
         std::fs::create_dir_all(&folder).expect("mkdir");
         let stopped = StoppedMount::over(&folder);
         let h = Harness::with_host(crate::config::Config::default(), Host::Session);
@@ -638,9 +604,8 @@ mod tests {
         assert_eq!(files(&h.state), ["a.desktop", "b.desktop"]);
         let owed = h.state.start_owed.as_ref().expect("the start's reads");
         assert!(owed.quick_key, "the bar is read again once the key is");
-        let crate::config::Action::Exec {
-            argv: Err(refused), ..
-        } = &h.state.quicklaunch[1].entry.action
+        let crate::config::Action::Exec { argv: Err(refused), .. } =
+            &h.state.quicklaunch[1].entry.action
         else {
             panic!("the launcher is refused until the key is read");
         };
@@ -668,10 +633,7 @@ mod tests {
         }
         let mut h = Harness::new();
         crate::fsjobs::setup(&mut h.state);
-        let unkeyed = crate::quicklaunch::Scan {
-            items: Vec::new(),
-            unkeyed: true,
-        };
+        let unkeyed = crate::quicklaunch::Scan { items: Vec::new(), unkeyed: true };
         h.state.quick_scanned(unkeyed);
         h.until("the folder is read again", |s| s.quicklaunch.len() == 2);
         assert!(matches!(
@@ -727,10 +689,7 @@ mod tests {
     #[test]
     fn a_state_file_that_does_not_read_is_an_error_not_the_defaults() {
         own_state("state-unreadable", None);
-        assert!(
-            Saved::read(&Paths::now()).is_err(),
-            "a read error lands nothing"
-        );
+        assert!(Saved::read(&Paths::now()).is_err(), "a read error lands nothing");
     }
 
     #[test]
@@ -742,10 +701,7 @@ mod tests {
         assert!(saved.persisted.run_history.is_empty());
         let file = own_state("state-under-file", Some(""));
         crate::state::OWN_PATH.set(Some(file.join("state.toml")));
-        assert!(
-            Saved::read(&Paths::now()).is_ok(),
-            "a file in the folder's place"
-        );
+        assert!(Saved::read(&Paths::now()).is_ok(), "a file in the folder's place");
     }
 
     #[test]
@@ -756,10 +712,7 @@ mod tests {
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o000)).expect("chmod");
         if std::fs::read(&path).is_ok() {
             use std::io::Write;
-            let _ = writeln!(
-                std::io::stderr(),
-                "skipped: a file of mode 000 reads (root)"
-            );
+            let _ = writeln!(std::io::stderr(), "skipped: a file of mode 000 reads (root)");
             return;
         }
         let older = path.with_extension("toml.bad");
@@ -767,10 +720,7 @@ mod tests {
         let saved = Saved::read(&Paths::now()).expect("the defaults");
         assert!(saved.persisted.run_history.is_empty());
         assert!(!path.exists(), "the file is out of the saves' way");
-        assert_eq!(
-            std::fs::read_to_string(&older).expect("the older .bad"),
-            "older"
-        );
+        assert_eq!(std::fs::read_to_string(&older).expect("the older .bad"), "older");
         let bad = path.with_extension("toml.bad.1");
         std::fs::set_permissions(&bad, std::fs::Permissions::from_mode(0o600)).expect("chmod");
         assert_eq!(std::fs::read_to_string(&bad).expect("the .bad copy"), text);
@@ -787,10 +737,7 @@ mod tests {
         if std::fs::read(&path).is_ok() {
             mode(&dir, 0o700).expect("chmod");
             use std::io::Write;
-            let _ = writeln!(
-                std::io::stderr(),
-                "skipped: a file of mode 000 reads (root)"
-            );
+            let _ = writeln!(std::io::stderr(), "skipped: a file of mode 000 reads (root)");
             return;
         }
         let saved = Saved::read(&Paths::now());
@@ -802,10 +749,7 @@ mod tests {
         assert!(!path.with_extension("toml.bad").exists());
         let again = Saved::read(&Paths::now()).expect("the file once it reads");
         assert_eq!(again.persisted.run_history, ["calc"]);
-        assert!(
-            !crate::state::held(&path),
-            "saves go to the file once it reads"
-        );
+        assert!(!crate::state::held(&path), "saves go to the file once it reads");
     }
 
     #[test]
@@ -830,14 +774,9 @@ mod tests {
 
     #[test]
     fn the_older_quick_launch_order_comes_only_from_a_state_file_read() {
-        let path = own_state(
-            "state-legacy",
-            Some("quicklaunch = [\"b.desktop\", \"a.desktop\"]\n"),
-        );
-        assert_eq!(
-            legacy_order(&path).expect("the order"),
-            ["b.desktop", "a.desktop"]
-        );
+        let path =
+            own_state("state-legacy", Some("quicklaunch = [\"b.desktop\", \"a.desktop\"]\n"));
+        assert_eq!(legacy_order(&path).expect("the order"), ["b.desktop", "a.desktop"]);
         std::fs::write(&path, "run_history = []\n").expect("write");
         assert_eq!(legacy_order(&path), None, "a file without the key");
         let missing = own_state("state-legacy-unread", None);
@@ -848,11 +787,7 @@ mod tests {
     fn a_saved_file_that_does_not_read_is_left_out_as_unread() {
         let dir = crate::harness::scratch().join("within-folder");
         std::fs::create_dir_all(&dir).expect("mkdir");
-        assert_eq!(
-            file_within(dir.clone()),
-            None,
-            "a folder in the file's place"
-        );
+        assert_eq!(file_within(dir.clone()), None, "a folder in the file's place");
         assert_eq!(file_within(dir.join("absent")).as_deref(), Some(""));
     }
 
@@ -931,18 +866,9 @@ mod tests {
         };
         kept.store("DP-1", "org.example.A", frame);
         let queued = crate::state::QUEUED.get();
-        landed(
-            &mut h.state,
-            Saved {
-                kept,
-                ..Saved::empty(&Paths::now())
-            },
-        );
+        landed(&mut h.state, Saved { kept, ..Saved::empty(&Paths::now()) });
         assert_eq!(h.state.wm.kept.get("DP-1", "org.example.A"), None);
-        assert!(
-            crate::state::QUEUED.get() > queued,
-            "the empty file is written"
-        );
+        assert!(crate::state::QUEUED.get() > queued, "the empty file is written");
     }
 
     #[test]
@@ -953,10 +879,7 @@ mod tests {
         crate::session::hold_ran_out(&mut h.state);
         let persisted = crate::state::load_from(&path);
         assert!(persisted.session_restoring);
-        let saved = Saved {
-            persisted,
-            ..Saved::empty(&Paths::now())
-        };
+        let saved = Saved { persisted, ..Saved::empty(&Paths::now()) };
         landed(&mut h.state, saved);
         assert!(!h.state.session.restore_unfinished);
         crate::state::flush();
@@ -974,10 +897,7 @@ mod tests {
             run_history: vec!["calc".into()],
             ..Persisted::default()
         };
-        let saved = Saved {
-            persisted,
-            ..Saved::empty(&Paths::now())
-        };
+        let saved = Saved { persisted, ..Saved::empty(&Paths::now()) };
         landed(&mut h.state, saved);
         assert!(h.state.state_read().is_some());
         assert!(!h.state.bar_shared.locked, "the bar takes the saved lock");

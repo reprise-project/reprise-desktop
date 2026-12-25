@@ -14,10 +14,7 @@ pub struct Refusals {
 
 impl Refusals {
     pub const fn new() -> Refusals {
-        Refusals {
-            held_back: false,
-            counts: BTreeMap::new(),
-        }
+        Refusals { held_back: false, counts: BTreeMap::new() }
     }
 
     pub fn log_in_full(&mut self, kind: &'static str) -> bool {
@@ -34,9 +31,8 @@ impl Refusals {
         if self.counts.is_empty() {
             return None;
         }
-        let kinds: Vec<String> = (self.counts.iter())
-            .map(|(kind, n)| format!("{n} {kind}"))
-            .collect();
+        let kinds: Vec<String> =
+            (self.counts.iter()).map(|(kind, n)| format!("{n} {kind}")).collect();
         self.counts.clear();
         Some(format!("refused more connections: {}", kinds.join(", ")))
     }
@@ -57,19 +53,10 @@ mod tests {
             refusals.report().as_deref(),
             Some("refused more connections: 1 TLS, 2 backed off, 1 full")
         );
-        assert!(
-            refusals.log_in_full("TLS"),
-            "the first after each report is in full"
-        );
+        assert!(refusals.log_in_full("TLS"), "the first after each report is in full");
         assert!(!refusals.log_in_full("TLS"), "the rest are counted");
-        assert_eq!(
-            refusals.report().as_deref(),
-            Some("refused more connections: 1 TLS")
-        );
+        assert_eq!(refusals.report().as_deref(), Some("refused more connections: 1 TLS"));
         assert_eq!(refusals.report(), None, "a quiet minute has no line");
-        assert!(
-            refusals.log_in_full("TLS"),
-            "the first after a quiet minute is in full"
-        );
+        assert!(refusals.log_in_full("TLS"), "the first after a quiet minute is in full");
     }
 }

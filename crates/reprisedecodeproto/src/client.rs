@@ -64,18 +64,14 @@ pub fn decode(
         _ if ran.stopped => Err(NoPicture::Unreadable(
             "reprise-decode was stopped: its picture is no longer wanted".into(),
         )),
-        _ if ran.late => Err(NoPicture::Unreadable(
-            "reprise-decode ran past its deadline and was killed".into(),
-        )),
-        _ if ran.past_cap => Err(broken(&format!(
-            "reprise-decode replied past {} bytes",
-            cap.max
-        ))),
+        _ if ran.late => {
+            Err(NoPicture::Unreadable("reprise-decode ran past its deadline and was killed".into()))
+        }
+        _ if ran.past_cap => Err(broken(&format!("reprise-decode replied past {} bytes", cap.max))),
         Ok(Reply::Picture(p)) if ok => Ok(p),
-        Ok(Reply::TooLarge) => Err(NoPicture::TooLarge(format!(
-            "past {} bytes of pixels",
-            limits.pixels
-        ))),
+        Ok(Reply::TooLarge) => {
+            Err(NoPicture::TooLarge(format!("past {} bytes of pixels", limits.pixels)))
+        }
         Ok(Reply::NoDecoder) => Err(NoPicture::NoDecoder),
         Ok(Reply::Unreadable(why)) => Err(NoPicture::Unreadable(why)),
         Ok(Reply::Failed(why)) => Err(broken(&why)),
@@ -86,10 +82,9 @@ pub fn decode(
                 Some(libc::SIGSYS) => Err(broken(
                     "reprise-decode was killed by SIGSYS: a system call outside its seccomp filter",
                 )),
-                Some(signal @ (libc::SIGSEGV | libc::SIGBUS)) => Err(broken(&format!(
-                    "the decoder crashed ({})",
-                    signal_name(signal)
-                ))),
+                Some(signal @ (libc::SIGSEGV | libc::SIGBUS)) => {
+                    Err(broken(&format!("the decoder crashed ({})", signal_name(signal))))
+                }
                 // rav1d's API is extern "C", so a panic inside it aborts, after the panic message.
                 Some(libc::SIGABRT) if said.contains("panicked") => {
                     Err(broken("the decoder panicked"))
@@ -104,9 +99,7 @@ pub fn decode(
                     "reprise-decode was killed by {}",
                     signal_name(signal)
                 ))),
-                None => Err(broken(&format!(
-                    "reprise-decode stopped ({s}) without a reply"
-                ))),
+                None => Err(broken(&format!("reprise-decode stopped ({s}) without a reply"))),
             },
             Err(e) => Err(broken(&format!("reprise-decode was lost: {e}"))),
         },

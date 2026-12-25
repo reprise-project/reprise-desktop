@@ -147,11 +147,8 @@ impl Host {
         let (Some(manager), Some(device)) = (&self.data_device_manager, &self.data_device) else {
             return;
         };
-        let Some(origin) = self
-            .slots
-            .iter()
-            .find(|s| s.id == win)
-            .map(|s| s.window.wl_surface().clone())
+        let Some(origin) =
+            self.slots.iter().find(|s| s.id == win).map(|s| s.window.wl_surface().clone())
         else {
             return;
         };
@@ -169,12 +166,7 @@ impl Host {
         let offered = mimes.iter().map(|m| m.to_string()).collect();
         let source = manager.create_drag_and_drop_source(&self.qh, mimes, actions);
         let icon = self.drag_icon(&out.image, out.grab);
-        source.start_drag(
-            device,
-            &origin,
-            icon.as_ref().map(|i| &i.surface),
-            self.press_serial,
-        );
+        source.start_drag(device, &origin, icon.as_ref().map(|i| &i.surface), self.press_serial);
         if let Some(i) = &icon {
             i.show();
         }
@@ -265,9 +257,7 @@ impl Host {
     }
 
     fn drag_of(&mut self, source: &WlDataSource) -> Option<&mut Outgoing> {
-        self.drag_out
-            .as_mut()
-            .filter(|o| o.source.inner() == source)
+        self.drag_out.as_mut().filter(|o| o.source.inner() == source)
     }
 
     /// An answer that changes nothing is not resent: `set_actions` makes the compositor pick the
@@ -280,9 +270,7 @@ impl Host {
         let answer = accept.and_then(|a| {
             let mime = dnd::drop_mime(&inc.mimes, a.kind, files, inc.portal)?;
             let a = Accept {
-                actions: a
-                    .actions
-                    .read_as(mime == dnd::FILE_TRANSFER || inc.mark.sandboxed()),
+                actions: a.actions.read_as(mime == dnd::FILE_TRANSFER || inc.mark.sandboxed()),
                 ..a
             }
             .answering(&inc.mimes);
@@ -306,36 +294,22 @@ impl Host {
     /// failed, or that the window cannot take (closed, or behind a modal
     /// child) is cancelled, and the window hears a `DragLeave` naming it instead.
     fn land(&mut self, d: Landing, data: Option<Dropped>) {
-        let Landing {
-            win,
-            drop,
-            offer,
-            pos: (x, y),
-            source,
+        let Landing { win, drop, offer, pos: (x, y), source, action, .. } = d;
+        let ev = data.filter(|_| offer.is_alive()).map(|data| Event::DragDrop {
+            x,
+            y,
+            data,
             action,
-            ..
-        } = d;
-        let ev = data
-            .filter(|_| offer.is_alive())
-            .map(|data| Event::DragDrop {
-                x,
-                y,
-                data,
-                action,
-                source,
-                drop,
-            });
+            source,
+            drop,
+        });
         let Some(ev) = ev.filter(|ev| self.slot_of_id(win) && !self.gated(win, ev)) else {
             offer.destroy();
             self.send(win, Event::DragLeave { landed: Some(drop) });
             return;
         };
         if action == DragAction::Ask {
-            let asked = Asked {
-                win,
-                offer: offer.clone(),
-                source,
-            };
+            let asked = Asked { win, offer: offer.clone(), source };
             if let Some(old) = self.asked_drop.replace(asked) {
                 self.cancel_asked(old);
             }
@@ -473,13 +447,11 @@ impl Host {
         }
         // The job crosses a channel once the thread runs, so a failed spawn still holds `done`.
         let (job_tx, job) = std::sync::mpsc::channel::<Box<dyn FnOnce() + Send>>();
-        let spawned = std::thread::Builder::new()
-            .name("drop check".into())
-            .spawn(move || {
-                if let Ok(run) = job.recv() {
-                    run();
-                }
-            });
+        let spawned = std::thread::Builder::new().name("drop check".into()).spawn(move || {
+            if let Ok(run) = job.recv() {
+                run();
+            }
+        });
         if let Err(e) = spawned {
             log::warn!("drop check thread: {e}");
             return done(self, T::default());
@@ -564,30 +536,25 @@ impl Host {
             true => reprisefs::dropdata::STAGED_WAIT,
             false => reprisefs::pipe::PASTE_TIMEOUT,
         };
-        read_capped(
-            &self.loop_handle,
-            pipe,
-            wait,
-            move |host: &mut Host, buf| match buf {
-                Some(b) if mime == dnd::FILE_TRANSFER => {
-                    host.retrieve(b.bytes(), move |host, paths| match paths {
-                        Some(p) => {
-                            let data = dnd::portal_drop(p, d.kind);
-                            host.land(d, Some(data));
-                        }
-                        None if d.uris && d.offer.is_alive() => host.read_drop(d, URI_LIST),
-                        None => host.land(d, None),
-                    });
-                }
-                buf => {
-                    let data = buf.map(|b| dnd::decode_drop(b.bytes(), d.kind, mime));
-                    match (d.picture.take(), data) {
-                        (Some(picture), Some(link)) => host.read_picture(d, picture, link),
-                        (_, data) => host.hold_drop(d, data),
+        read_capped(&self.loop_handle, pipe, wait, move |host: &mut Host, buf| match buf {
+            Some(b) if mime == dnd::FILE_TRANSFER => {
+                host.retrieve(b.bytes(), move |host, paths| match paths {
+                    Some(p) => {
+                        let data = dnd::portal_drop(p, d.kind);
+                        host.land(d, Some(data));
                     }
+                    None if d.uris && d.offer.is_alive() => host.read_drop(d, URI_LIST),
+                    None => host.land(d, None),
+                });
+            }
+            buf => {
+                let data = buf.map(|b| dnd::decode_drop(b.bytes(), d.kind, mime));
+                match (d.picture.take(), data) {
+                    (Some(picture), Some(link)) => host.read_picture(d, picture, link),
+                    (_, data) => host.hold_drop(d, data),
                 }
-            },
-        );
+            }
+        });
     }
 }
 
@@ -601,11 +568,7 @@ impl DataDeviceHandler for Host {
         y: f64,
         surface: &wl_surface::WlSurface,
     ) {
-        let Some(offer) = self
-            .data_device
-            .as_ref()
-            .and_then(|d| d.data().drag_offer())
-        else {
+        let Some(offer) = self.data_device.as_ref().and_then(|d| d.data().drag_offer()) else {
             return;
         };
         offer.accept_mime_type(offer.serial, None);
@@ -641,17 +604,7 @@ impl DataDeviceHandler for Host {
             portal,
             mark,
         });
-        self.send(
-            win,
-            Event::DragEnter {
-                x,
-                y,
-                offered,
-                source,
-                action,
-                own,
-            },
-        );
+        self.send(win, Event::DragEnter { x, y, offered, source, action, own });
         if let Some(mime) = peek.filter(|_| !own) {
             self.peek_files(offer.inner().clone(), mime);
         }
@@ -795,10 +748,7 @@ impl DataSourceHandler for Host {
         mime: String,
         fd: WritePipe,
     ) {
-        let clipboard = self
-            .copy_source
-            .as_ref()
-            .is_some_and(|s| s.inner() == source);
+        let clipboard = self.copy_source.as_ref().is_some_and(|s| s.inner() == source);
         // A drag source that is no longer ours sends nothing, never the clipboard.
         let bytes: Arc<[u8]> = if clipboard {
             if let Some(offers) = &self.copy_clip {
@@ -849,11 +799,7 @@ impl DataSourceHandler for Host {
             if let Some(out) = self.drag_out.take() {
                 self.drag_ended(out, false);
             }
-        } else if self
-            .copy_source
-            .as_ref()
-            .is_some_and(|s| s.inner() == source)
-        {
+        } else if self.copy_source.as_ref().is_some_and(|s| s.inner() == source) {
             self.copy_source = None;
         }
     }

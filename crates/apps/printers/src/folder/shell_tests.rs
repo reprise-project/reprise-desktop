@@ -9,10 +9,7 @@ use reprisekit::pins::fnv;
 use reprisekit::textedit::TextEdit;
 
 fn theme(mode: Mode) -> reprisekit::theme::Theme {
-    let g = reprisekit::glass::Settings {
-        mode,
-        ..Default::default()
-    };
+    let g = reprisekit::glass::Settings { mode, ..Default::default() };
     let i = reprisekit::interface::Interface::Glass;
     reprisekit::interfaces::theme_with(i, reprisekit::blue::Variant::Blue, false, &g)
 }
@@ -34,11 +31,8 @@ fn snapshot() -> Snapshot {
     let mut paused = printer("Laser");
     paused.state = PrinterState::Stopped;
     paused.reasons = vec!["paused".into()];
-    let label = Printer {
-        location: String::new(),
-        make_model: String::new(),
-        ..printer("Label Maker")
-    };
+    let label =
+        Printer { location: String::new(), make_model: String::new(), ..printer("Label Maker") };
     Snapshot {
         running: true,
         printers: vec![printer("Inkjet"), paused, label],
@@ -67,9 +61,7 @@ fn folder(ctx: &Ctx) -> Folder {
 }
 
 fn labels(f: &Folder) -> Vec<(String, bool)> {
-    (f.shell.cmdbar.bar.left.iter())
-        .map(|i| (i.label.clone(), i.enabled))
-        .collect()
+    (f.shell.cmdbar.bar.left.iter()).map(|i| (i.label.clone(), i.enabled)).collect()
 }
 
 fn shown(f: &Folder) -> Vec<String> {
@@ -86,22 +78,11 @@ fn mid(r: Rect) -> (i32, i32) {
 }
 
 fn press(x: i32, y: i32) -> PointerInput {
-    PointerInput::Press {
-        x,
-        y,
-        button: BTN_LEFT,
-        time: 0,
-        mods: Mods::default(),
-    }
+    PointerInput::Press { x, y, button: BTN_LEFT, time: 0, mods: Mods::default() }
 }
 
 fn release(x: i32, y: i32) -> PointerInput {
-    PointerInput::Release {
-        x,
-        y,
-        button: BTN_LEFT,
-        mods: Mods::default(),
-    }
+    PointerInput::Release { x, y, button: BTN_LEFT, mods: Mods::default() }
 }
 
 fn click(f: &mut Folder, r: Rect, s: &Snapshot, ctx: &Ctx) -> Option<Outcome> {
@@ -124,10 +105,7 @@ fn plain(sym: u32) -> KeyInput {
 }
 
 fn ctrl(ch: char) -> KeyInput {
-    let mods = Mods {
-        ctrl: true,
-        ..Mods::default()
-    };
+    let mods = Mods { ctrl: true, ..Mods::default() };
     key(ch as u32, mods, None)
 }
 
@@ -148,24 +126,17 @@ fn glass_stacks_the_nav_row_the_command_bar_the_list_and_the_details_pane() {
     let f = folder(&ctx);
     let sl = f.shell_layout(&ctx).expect("Glass takes the shell layout");
     assert_eq!(sl.nav.row.y, 0);
-    assert!(
-        sl.command.y > sl.nav.row.bottom(),
-        "the closing line between"
-    );
+    assert!(sl.command.y > sl.nav.row.bottom(), "the closing line between");
     assert_eq!(sl.list.y, sl.command.bottom());
     assert_eq!(sl.details.bottom(), CLIENT.1);
     assert_eq!(sl.list.bottom(), sl.details.y);
     let (pane, list) = f.layout(&ctx);
     assert_eq!((pane.width, list), (0, sl.list), "no task pane");
     assert!(Folder::bare_caption(&ctx.theme));
-    let names: Vec<&str> = (f.shell.nav.row.crumbs.crumbs.iter())
-        .map(|c| c.label.as_str())
-        .collect();
+    let names: Vec<&str> =
+        (f.shell.nav.row.crumbs.crumbs.iter()).map(|c| c.label.as_str()).collect();
     assert_eq!(names, ["Control Panel", "Devices", "Printers"]);
-    assert!(
-        f.shell_layout(&blue()).is_none(),
-        "Blue keeps the task pane"
-    );
+    assert!(f.shell_layout(&blue()).is_none(), "Blue keeps the task pane");
     assert!(!Folder::bare_caption(&blue().theme));
 }
 
@@ -188,10 +159,7 @@ fn the_commands_follow_the_selection() {
         ]
     );
     let d = &f.shell.details.facts;
-    assert_eq!(
-        (d.title.as_str(), d.subtitle.as_str()),
-        ("Inkjet", "Default printer")
-    );
+    assert_eq!((d.title.as_str(), d.subtitle.as_str()), ("Inkjet", "Default printer"));
     select(&mut f, Some(1));
     assert_eq!(
         shown(&f)[2..],
@@ -205,9 +173,7 @@ fn the_commands_follow_the_selection() {
     );
     let d = &f.shell.details.facts;
     assert_eq!((d.title.as_str(), d.subtitle.as_str()), ("Laser", "Paused"));
-    let rows: Vec<(&str, &str)> = (d.rows.iter())
-        .map(|(n, v)| (n.as_str(), v.as_str()))
-        .collect();
+    let rows: Vec<(&str, &str)> = (d.rows.iter()).map(|(n, v)| (n.as_str(), v.as_str())).collect();
     assert_eq!(
         rows,
         [
@@ -218,14 +184,8 @@ fn the_commands_follow_the_selection() {
         ]
     );
     select(&mut f, Some(2));
-    let names: Vec<&str> = (f.shell.details.facts.rows.iter())
-        .map(|(n, _)| n.as_str())
-        .collect();
-    assert_eq!(
-        names,
-        ["Status:", "Documents:"],
-        "no empty model or location"
-    );
+    let names: Vec<&str> = (f.shell.details.facts.rows.iter()).map(|(n, _)| n.as_str()).collect();
+    assert_eq!(names, ["Status:", "Documents:"], "no empty model or location");
 }
 
 #[test]
@@ -241,19 +201,14 @@ fn a_selected_scanner_fills_the_details_pane_and_the_summary_counts_the_scanners
     f.set_scanners(vec![tester(0), tester(1)], &snapshot());
     select(&mut f, None);
     let d = &f.shell.details.facts;
-    assert_eq!(
-        (d.title.as_str(), d.subtitle.as_str()),
-        ("Printers", "5 items")
-    );
+    assert_eq!((d.title.as_str(), d.subtitle.as_str()), ("Printers", "5 items"));
     select(&mut f, Some(4));
     let d = &f.shell.details.facts;
     assert_eq!(
         (d.title.as_str(), d.subtitle.as_str()),
         ("frontend-tester (test:1)", "virtual device")
     );
-    let rows: Vec<(&str, &str)> = (d.rows.iter())
-        .map(|(n, v)| (n.as_str(), v.as_str()))
-        .collect();
+    let rows: Vec<(&str, &str)> = (d.rows.iter()).map(|(n, v)| (n.as_str(), v.as_str())).collect();
     assert_eq!(rows, [("Model:", "frontend-tester"), ("Device:", "test:1")]);
 }
 
@@ -265,25 +220,17 @@ fn a_command_runs_on_its_printer_and_organize_renames_it_in_place() {
     select(&mut f, Some(1));
     let sl = f.shell_layout(&ctx).unwrap();
     let cl = f.cmdbar_layout(sl.command, &ctx);
-    assert_eq!(
-        click(&mut f, cl.items[2].main, &s, &ctx),
-        Some(Outcome::Open("Laser".into()))
-    );
+    assert_eq!(click(&mut f, cl.items[2].main, &s, &ctx), Some(Outcome::Open("Laser".into())));
     let (x, y) = mid(cl.items[0].main);
     f.shell_pointer(&press(x, y), &s, &ctx);
     assert!(f.popup.is_some(), "Organize opens on the press");
     let step = (f.popup.as_mut().unwrap()).press(x, sl.command.bottom() + 8, &ctx);
     assert_eq!(f.popup_step(step), Outcome::Redraw);
-    assert_eq!(
-        f.list.view.edit.as_ref().map(|(i, e)| (*i, e.text())),
-        Some((1, "Laser"))
-    );
+    assert_eq!(f.list.view.edit.as_ref().map(|(i, e)| (*i, e.text())), Some((1, "Laser")));
     assert_eq!(f.shell.cmdbar.bar.pressed, None, "Organize lets go");
     assert_eq!(f.shell.focus, Part::List);
-    let acts: Vec<bool> = organize(None, Default::default())
-        .iter()
-        .map(|(_, a)| a.is_some())
-        .collect();
+    let acts: Vec<bool> =
+        organize(None, Default::default()).iter().map(|(_, a)| a.is_some()).collect();
     assert_eq!(acts, [false; 3], "with nothing selected Organize is greyed");
 }
 
@@ -292,29 +239,18 @@ fn commands_and_organize_rows_that_ask_for_an_administrator_wear_the_shield() {
     let ctx = glass(Mode::Light);
     let mut f = folder(&ctx);
     let s = snapshot();
-    let pkexec = cups::Prompts {
-        any: true,
-        set_default: false,
-        cancel_all: true,
-    };
+    let pkexec = cups::Prompts { any: true, set_default: false, cancel_all: true };
     f.shield(pkexec, &s);
     select(&mut f, Some(1));
     let shielded = |f: &Folder| -> Vec<String> {
-        (f.shell.cmdbar.bar.left.iter())
-            .filter(|i| i.shield)
-            .map(|i| i.label.clone())
-            .collect()
+        (f.shell.cmdbar.bar.left.iter()).filter(|i| i.shield).map(|i| i.label.clone()).collect()
     };
     assert_eq!(
         shielded(&f),
         ["Add a printer", "Resume printing", "Cancel all documents"],
         "the account sets its own default"
     );
-    let helper = cups::Prompts {
-        any: true,
-        set_default: true,
-        cancel_all: false,
-    };
+    let helper = cups::Prompts { any: true, set_default: true, cancel_all: false };
     let cancel_all = "Cancel all documents".to_string();
     f.shield(helper, &s);
     assert!(!shielded(&f).contains(&cancel_all), "the account's own");
@@ -328,10 +264,7 @@ fn commands_and_organize_rows_that_ask_for_an_administrator_wear_the_shield() {
         })
         .collect();
     let organize: Vec<(&str, bool)> = (organize.iter()).map(|(l, s)| (l.as_str(), *s)).collect();
-    assert_eq!(
-        organize,
-        [("Rename", true), ("Delete", true), ("Properties", false)]
-    );
+    assert_eq!(organize, [("Rename", true), ("Delete", true), ("Properties", false)]);
     f.shield(cups::Prompts::default(), &s);
     assert!(!f.shell.cmdbar.bar.left.iter().any(|i| i.shield));
 }
@@ -343,10 +276,7 @@ fn control_panel_opens_settings_and_the_crumbs_refresh_refreshes() {
     let s = snapshot();
     let bl = crumbs(&f, &ctx);
     let settings: Vec<OsString> = vec!["reprise-settings".into()];
-    assert_eq!(
-        click(&mut f, bl.segments[0].button, &s, &ctx),
-        Some(Outcome::Spawn(settings))
-    );
+    assert_eq!(click(&mut f, bl.segments[0].button, &s, &ctx), Some(Outcome::Spawn(settings)));
     let heading = click(&mut f, bl.segments[1].button, &s, &ctx);
     assert!(
         matches!(&heading, Some(Outcome::Spawn(a)) if a[0] == "reprise-settings"),
@@ -375,21 +305,13 @@ fn the_search_keeps_the_printers_named_by_its_text_and_esc_brings_them_back() {
         f.key(&typed(ch), &s, &ctx);
     }
     assert_eq!(f.names, ["Laser"]);
-    assert_eq!(
-        f.list.selected(),
-        Some(0),
-        "the selection keeps its printer"
-    );
+    assert_eq!(f.list.selected(), Some(0), "the selection keeps its printer");
     assert_eq!(f.shell.details.facts.title, "Laser");
     f.key(&plain(keysym::ESCAPE), &s, &ctx);
     assert_eq!(f.names.len(), 3);
     assert_eq!(f.list.selected(), Some(1));
     f.key(&plain(keysym::ESCAPE), &s, &ctx);
-    assert_eq!(
-        f.shell.focus,
-        Part::List,
-        "the list takes the keyboard back"
-    );
+    assert_eq!(f.shell.focus, Part::List, "the list takes the keyboard back");
 }
 
 #[test]
@@ -484,13 +406,9 @@ fn a_name_with_a_newline_and_a_direction_override_stays_in_its_row_and_pane() {
     f.list.view.selection.set_only(Some(3));
     f.set_pane(&s);
     assert_eq!(f.shell.details.facts.title, odd);
-    let crumbs: Vec<&str> = (f.shell.nav.row.crumbs.crumbs.iter())
-        .map(|c| c.label.as_str())
-        .collect();
-    assert!(
-        crumbs.iter().all(|c| !c.contains("Work")),
-        "crumbs never show it"
-    );
+    let crumbs: Vec<&str> =
+        (f.shell.nav.row.crumbs.crumbs.iter()).map(|c| c.label.as_str()).collect();
+    assert!(crumbs.iter().all(|c| !c.contains("Work")), "crumbs never show it");
     let mut c = Canvas::new(CLIENT.0 as u32, CLIENT.1 as u32);
     f.draw(&mut c, &ctx);
     f.shell.nav.row.search.edit = TextEdit::new("work", false);
@@ -515,20 +433,14 @@ fn with_cups_down_the_list_says_why_and_only_add_a_printer_shows_greyed() {
         })
         .collect();
     assert_eq!(lines.first().map(String::as_str), Some(title));
-    assert!(
-        lines.iter().any(|l| l.starts_with("Install cups")),
-        "{lines:?}"
-    );
+    assert!(lines.iter().any(|l| l.starts_with("Install cups")), "{lines:?}");
     let mut tree = Tree::window("Printers", CLIENT);
     f.access(&mut tree, &ctx);
     assert!(format!("{tree:?}").contains("Install cups"));
 }
 
 fn alt(ch: char) -> KeyInput {
-    let mods = Mods {
-        alt: true,
-        ..Mods::default()
-    };
+    let mods = Mods { alt: true, ..Mods::default() };
     key(ch as u32, mods, Some(&ch.to_string()))
 }
 
@@ -544,11 +456,7 @@ fn after_enter_in_the_address_the_arrows_move_the_selection() {
         f.key(&typed(ch), &s, &ctx);
     }
     let enter = f.key(&plain(keysym::RETURN), &s, &ctx);
-    assert_eq!(
-        enter,
-        Outcome::NotFound("nowhere".into()),
-        "an unknown name opens nothing"
-    );
+    assert_eq!(enter, Outcome::NotFound("nowhere".into()), "an unknown name opens nothing");
     assert_eq!(f.part(), Part::List);
     f.key(&plain(keysym::DOWN), &s, &ctx);
     assert_eq!(f.list.selected(), Some(1));
@@ -573,15 +481,9 @@ fn alt_o_opens_organize() {
     select(&mut f, Some(0));
     f.key(&alt('o'), &s, &ctx);
     assert!(f.popup.is_some());
-    assert!(
-        f.shell.cmdbar.menu_open(),
-        "Alt+O holds Organize as a click does"
-    );
+    assert!(f.shell.cmdbar.menu_open(), "Alt+O holds Organize as a click does");
     f.draw(&mut Canvas::new(CLIENT.0 as u32, CLIENT.1 as u32), &ctx);
-    assert!(
-        f.list.view.inactive,
-        "the selection greys while Organize's menu is open"
-    );
+    assert!(f.list.view.inactive, "the selection greys while Organize's menu is open");
 }
 
 #[test]
@@ -628,9 +530,7 @@ fn states() -> Vec<(String, Canvas)> {
             f.shell.nav.row.search.edit = TextEdit::new("las", false);
             f.filter(s);
         }),
-        ("cups down", false, |f, _| {
-            f.refresh(&Snapshot::default(), None)
-        }),
+        ("cups down", false, |f, _| f.refresh(&Snapshot::default(), None)),
     ];
     let s = snapshot();
     let mut out = Vec::new();
@@ -736,10 +636,7 @@ fn a_search_pick_is_offered_on_shift_up_and_a_middle_click_pastes_and_filters() 
     for ch in "las".chars() {
         f.key(&typed(ch), &s, &ctx);
     }
-    let shift = Mods {
-        shift: true,
-        ..Mods::default()
-    };
+    let shift = Mods { shift: true, ..Mods::default() };
     f.key(&key(keysym::HOME, shift, None), &s, &ctx);
     f.key_up(&plain(keysym::SHIFT_L));
     let offered = repriseapp::keys::take_clipboard_for_tests().copy_primary;
@@ -771,10 +668,7 @@ fn a_name_edit_ask_nobody_answered_does_not_take_the_next_search_paste() {
     f.begin_rename();
     let mut paste = ctrl('v');
     paste.edit = Some(reprisekit::textedit::EditKey::Paste);
-    assert!(
-        f.clipboard(&paste, &ctx).paste,
-        "the box asks, and nothing answers"
-    );
+    assert!(f.clipboard(&paste, &ctx).paste, "the box asks, and nothing answers");
     f.key(&plain(keysym::RETURN), &s, &ctx);
     assert!(!f.editing());
     let search = f.shell_layout(&ctx).unwrap().nav.search;
@@ -800,9 +694,5 @@ fn a_task_pane_held_under_blue_lets_go_when_the_look_turns_glass() {
     assert!(f.follow_look(&s, &ctx));
     assert_eq!(f.pane.focus, None);
     f.key(&plain(keysym::DOWN), &s, &ctx);
-    assert_ne!(
-        f.list.selected(),
-        Some(0),
-        "Down under Glass moves the list off its first row"
-    );
+    assert_ne!(f.list.selected(), Some(0), "Down under Glass moves the list off its first row");
 }

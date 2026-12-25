@@ -40,19 +40,9 @@ struct SoftEdge {
     drop: i32,
 }
 
-const BLUE_EDGE: SoftEdge = SoftEdge {
-    frame: 0x70,
-    edge: 0.30,
-    reach: 3,
-    drop: 1,
-};
+const BLUE_EDGE: SoftEdge = SoftEdge { frame: 0x70, edge: 0.30, reach: 3, drop: 1 };
 
-const GLASS_EDGE: SoftEdge = SoftEdge {
-    frame: 0x48,
-    edge: 0.24,
-    reach: 6,
-    drop: 2,
-};
+const GLASS_EDGE: SoftEdge = SoftEdge { frame: 0x48, edge: 0.24, reach: 6, drop: 2 };
 
 /// Each page's place in a column, device px, and the column's size. The rects run in rows of
 /// `across` pages (0 counts as 1), left to right and top to bottom.
@@ -147,10 +137,7 @@ pub fn pages(sizes: &[(f32, f32)], spread: Spread, scale: f64, gap: f32, margin:
     };
     Column {
         rects,
-        size: (
-            round((margin * 2.0 + wide) * scale),
-            round((bottom + margin) * scale),
-        ),
+        size: (round((margin * 2.0 + wide) * scale), round((bottom + margin) * scale)),
         across: spread.across(),
     }
 }
@@ -162,11 +149,7 @@ fn fitted((w, h): (f32, f32), side: i32) -> (i32, i32) {
         return (side, side);
     }
     let short = |a: f32, b: f32| round(f64::from(side) * f64::from(a) / f64::from(b)).max(1);
-    if w >= h {
-        (side, short(h, w))
-    } else {
-        (short(w, h), side)
-    }
+    if w >= h { (side, short(h, w)) } else { (short(w, h), side) }
 }
 
 /// Pages fitted into `side` x `side` boxes with a label row `label_h` tall under each and `gap`
@@ -182,11 +165,7 @@ pub fn thumbs(sizes: &[(f32, f32)], width: i32, side: i32, label_h: i32, gap: i3
             Rect::new((width - w) / 2, foot - h, w, h)
         })
         .collect();
-    Column {
-        rects,
-        size: (width, gap + sizes.len() as i32 * pitch),
-        across: 1,
-    }
+    Column { rects, size: (width, gap + sizes.len() as i32 * pitch), across: 1 }
 }
 
 /// The pages of the rows that show in `top..top + height`.
@@ -223,11 +202,7 @@ pub fn fit_width(sizes: &[(f32, f32)], spread: Spread, width: i32, gap: f32, mar
     if widest <= 0.0 {
         return 1.0;
     }
-    ratio(
-        width,
-        row_width(widest, spread, gap) + 2.0 * f64::from(margin),
-    )
-    .unwrap_or(1.0)
+    ratio(width, row_width(widest, spread, gap) + 2.0 * f64::from(margin)).unwrap_or(1.0)
 }
 
 /// The scale at which any row fits whole into `room`, as in [`fit_width`].
@@ -270,24 +245,17 @@ pub fn ground(p: &Paint) -> Color {
 
 fn soft_edge(p: &Paint) -> Option<SoftEdge> {
     let st = p.look.style()?;
-    Some(if st.glass.is_some() {
-        GLASS_EDGE
-    } else {
-        BLUE_EDGE
-    })
+    Some(if st.glass.is_some() { GLASS_EDGE } else { BLUE_EDGE })
 }
 
 /// Device px the frame and shadow [`draw_page`] draws reach past a page's rect on each side.
 pub fn reach(p: &Paint) -> Insets {
     let s = p.s.max(1);
     match soft_edge(p) {
-        Some(e) => Insets::new(
-            1 + e.reach,
-            1 + e.reach - e.drop,
-            1 + e.reach,
-            1 + e.reach + e.drop,
-        )
-        .scaled(s),
+        Some(e) => {
+            Insets::new(1 + e.reach, 1 + e.reach - e.drop, 1 + e.reach, 1 + e.reach + e.drop)
+                .scaled(s)
+        }
         None => Insets::new(1, 1, 1 + CLASSIC_SHADOW, 1 + CLASSIC_SHADOW).scaled(s),
     }
 }
@@ -348,13 +316,7 @@ fn soft_page_edge(c: &mut Canvas, p: &Paint, r: Rect, e: SoftEdge) {
 /// The frame `f` grown by the shadow's reach, shifted down by its drop.
 fn reach_box(f: Rect, e: SoftEdge, s: i32) -> Rect {
     let n = e.reach * s;
-    Rect::new(
-        f.x - n,
-        f.y - n + e.drop * s,
-        f.width + 2 * n,
-        f.height + 2 * n,
-    )
-    .union(&f)
+    Rect::new(f.x - n, f.y - n + e.drop * s, f.width + 2 * n, f.height + 2 * n).union(&f)
 }
 
 /// One page at `r` (device px on `c`, at scale 1 or 2) with its edge outside `r` ([`reach`]).
@@ -387,20 +349,14 @@ pub fn draw_sheet(
         c.fill_rect(r, PAPER);
         if let Some((text, message, px)) = message {
             let lead = LABEL_LEADING * p.s.max(1);
-            let line = Rect::new(
-                r.x,
-                r.y + (r.height - px as i32) / 2,
-                r.width,
-                px as i32 + lead,
-            );
+            let line = Rect::new(r.x, r.y + (r.height - px as i32) / 2, r.width, px as i32 + lead);
             let shown = text.ellipsize(message, r.width, false, px);
             let ink = match p.cs.window_text.contrast(PAPER) >= 3.0 {
                 true => p.cs.window_text,
                 false => PAPER_INK,
             };
             c.with_clip(r, |c| {
-                text.pinned(shown.lang)
-                    .draw(c, line, &shown.text, false, ink, Align::Center, px)
+                text.pinned(shown.lang).draw(c, line, &shown.text, false, ink, Align::Center, px)
             });
             return;
         }
@@ -446,10 +402,8 @@ pub fn draw_hits(c: &mut Canvas, p: &Paint, r: Rect, boxes: &[Rect]) {
 /// The union of `boxes` inside `area` as rects that do not overlap, handed to `f`. The rows
 /// between two box edges cover the same spans, so each such band is swept once.
 fn covered(area: Rect, boxes: &[Rect], mut f: impl FnMut(Rect)) {
-    let mut boxes: Vec<Rect> = (boxes.iter())
-        .map(|b| b.intersect(&area))
-        .filter(|b| !b.is_empty())
-        .collect();
+    let mut boxes: Vec<Rect> =
+        (boxes.iter()).map(|b| b.intersect(&area)).filter(|b| !b.is_empty()).collect();
     boxes.sort_unstable_by_key(|b| b.y);
     let mut edges: Vec<i32> = boxes.iter().flat_map(|b| [b.y, b.bottom()]).collect();
     edges.sort_unstable();
@@ -516,12 +470,7 @@ pub fn draw_thumb(
         );
         let pad = SELECTION_PAD * s;
         let around = r.inset(-pad).union(&line.inset(-s));
-        let mark = Mark {
-            selected,
-            lead: focused,
-            ring: focused,
-            ..Mark::default()
-        };
+        let mark = Mark { selected, lead: focused, ring: focused, ..Mark::default() };
         let boxed = item::draw_item(c, p, around, mark);
         draw_page(c, p, r, picture, None);
         let lit = selected && !boxed;
@@ -555,11 +504,7 @@ pub fn access(
     shown: &[(usize, Rect)],
     page_name: impl Fn(usize) -> String,
 ) -> NodeId {
-    let doc = tree.push(
-        parent,
-        "pages",
-        access::titled(Role::Document, bounds, name),
-    );
+    let doc = tree.push(parent, "pages", access::titled(Role::Document, bounds, name));
     for &(i, r) in shown {
         tree.push(doc, i, access::titled(Role::Image, r, &page_name(i)));
     }

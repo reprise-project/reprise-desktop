@@ -7,16 +7,9 @@ use reprisekit::textedit::keysym;
 
 fn tab(back: bool) -> repriseapp::Event {
     repriseapp::Event::Key(repriseapp::KeyInput {
-        sym: if back {
-            keysym::ISO_LEFT_TAB
-        } else {
-            keysym::TAB
-        },
+        sym: if back { keysym::ISO_LEFT_TAB } else { keysym::TAB },
         utf8: None,
-        mods: repriseapp::Mods {
-            shift: back,
-            ..repriseapp::Mods::default()
-        },
+        mods: repriseapp::Mods { shift: back, ..repriseapp::Mods::default() },
         edit: None,
     })
 }
@@ -34,10 +27,7 @@ pub(super) fn space() -> repriseapp::Event {
 fn left() -> repriseapp::Event {
     key_event_plain(
         keysym::LEFT,
-        Some(reprisekit::textedit::EditKey::Left {
-            select: false,
-            word: false,
-        }),
+        Some(reprisekit::textedit::EditKey::Left { select: false, word: false }),
     )
 }
 
@@ -50,9 +40,7 @@ fn win(ex: &Explorer) -> repriseapp::WinId {
 
 /// The button the box up has the focus on, as it is drawn.
 fn focused(ex: &Explorer) -> Option<&'static str> {
-    let f = ex
-        .box_form(test_ctx().size)
-        .expect("a message or question box is up");
+    let f = ex.box_form(test_ctx().size).expect("a message or question box is up");
     f.focus().map(|i| f.items[i].id)
 }
 
@@ -73,20 +61,11 @@ fn tab_to_log_in_anyway_and_space_or_enter_presses_it() {
     for press in [space(), enter()] {
         let mut ctx = test_ctx();
         let (mut ex, tx) = crate::shares::tests::connecting("sftp://box/", &mut ctx);
-        tx.send(host_key_question(&["Log In Anyway", "Cancel Login"]))
-            .expect("the step");
+        tx.send(host_key_question(&["Log In Anyway", "Cancel Login"])).expect("the step");
         ex.poll_connection(&mut ctx);
-        assert_eq!(
-            focused(&ex),
-            Some(msgbox::button_id(1)),
-            "opens on Cancel Login"
-        );
+        assert_eq!(focused(&ex), Some(msgbox::button_id(1)), "opens on Cancel Login");
         key(&mut ex, tab(false), &mut ctx);
-        assert_eq!(
-            focused(&ex),
-            Some(msgbox::button_id(0)),
-            "Tab moves to Log In Anyway"
-        );
+        assert_eq!(focused(&ex), Some(msgbox::button_id(0)), "Tab moves to Log In Anyway");
         key(&mut ex, press, &mut ctx);
         assert!(
             ex.connecting_up(),
@@ -99,8 +78,7 @@ fn tab_to_log_in_anyway_and_space_or_enter_presses_it() {
 fn a_three_button_question_keeps_the_focus_its_keys_move_and_escape_cancels() {
     let mut ctx = test_ctx();
     let (mut ex, tx) = crate::shares::tests::connecting("sftp://box/", &mut ctx);
-    tx.send(host_key_question(&["Yes", "No", "Cancel"]))
-        .expect("the step");
+    tx.send(host_key_question(&["Yes", "No", "Cancel"])).expect("the step");
     ex.poll_connection(&mut ctx);
     assert_eq!(focused(&ex), Some(msgbox::button_id(2)), "opens on Cancel");
     key(&mut ex, tab(true), &mut ctx);
@@ -110,10 +88,7 @@ fn a_three_button_question_keeps_the_focus_its_keys_move_and_escape_cancels() {
     key(&mut ex, right(), &mut ctx);
     assert_eq!(focused(&ex), Some(msgbox::button_id(1)), "Right: No");
     key(&mut ex, key_event_escape(), &mut ctx);
-    assert!(
-        ex.dialog().is_none() && ex.connection.is_none(),
-        "Escape cancels the connection"
-    );
+    assert!(ex.dialog().is_none() && ex.connection.is_none(), "Escape cancels the connection");
 }
 
 #[test]
@@ -139,11 +114,7 @@ fn a_new_question_opens_on_its_default_whatever_the_last_was_left_on() {
     assert!(ex.connecting_up(), "answered");
     tx.send(host_key_question(&two)).expect("the step");
     ex.poll_connection(&mut ctx);
-    assert_eq!(
-        focused(&ex),
-        Some(msgbox::button_id(1)),
-        "the next question opens on Cancel Login"
-    );
+    assert_eq!(focused(&ex), Some(msgbox::button_id(1)), "the next question opens on Cancel Login");
 }
 
 #[test]
@@ -174,10 +145,7 @@ fn the_replace_prompt_keeps_the_focus_and_the_next_clash_opens_on_yes() {
     }
     assert_eq!(focused(&ex), Some(replacebox::NO), "Tab twice: Skip");
     key(&mut ex, space(), &mut ctx);
-    assert_eq!(
-        asked(&ex),
-        Some(("Confirm File Replace".to_string(), "b.txt".to_string()))
-    );
+    assert_eq!(asked(&ex), Some(("Confirm File Replace".to_string(), "b.txt".to_string())));
     assert_eq!(focused(&ex), yes, "the next clash opens on Yes");
     for _ in 0..2 {
         key(&mut ex, right(), &mut ctx);
@@ -211,11 +179,7 @@ fn a_failed_items_box_keeps_the_focus_its_arrows_move() {
     for _ in 0..3 {
         key(&mut ex, right(), &mut ctx);
     }
-    assert_eq!(
-        focused(&ex),
-        Some(BUTTON_IDS[3]),
-        "Right three times: Cancel"
-    );
+    assert_eq!(focused(&ex), Some(BUTTON_IDS[3]), "Right three times: Cancel");
     key(&mut ex, space(), &mut ctx);
     assert!(!ex.holds_a_job(), "Cancel answers the box");
 }
@@ -237,18 +201,10 @@ fn a_button_held_in_a_box_that_closes_does_not_answer_the_next() {
         Some(Dialog::Message { title, .. }) => Some(title.clone()),
         _ => None,
     };
-    assert_eq!(
-        title(&ex).as_deref(),
-        Some("Second"),
-        "Escape closes the first box"
-    );
+    assert_eq!(title(&ex).as_deref(), Some("Second"), "Escape closes the first box");
     let second = win(&ex);
     ex.event(second, pointer_release(ok), &mut ctx);
-    assert_eq!(
-        title(&ex).as_deref(),
-        Some("Second"),
-        "the release answers nothing"
-    );
+    assert_eq!(title(&ex).as_deref(), Some("Second"), "the release answers nothing");
 }
 
 #[test]
@@ -286,11 +242,7 @@ fn the_box_at_a_jobs_end_fits_the_room_with_every_reason_and_ctrl_c_copies_every
     for n in 0..100 {
         let (op, name) = (reprisefs::ops::DropOp::Copy, format!("file {n}"));
         let reason = reprisefs::ops::Reason::Put(op, why(n).into());
-        told.failed(
-            op.failure(&name, &std::io::Error::other(why(n)).into()),
-            &name,
-            reason,
-        );
+        told.failed(op.failure(&name, &std::io::Error::other(why(n)).into()), &name, reason);
     }
     let (title, text) = told.into_box().expect("a box");
     ex.warning_over(None, &title, text, &mut ctx);
@@ -305,10 +257,8 @@ fn the_box_at_a_jobs_end_fits_the_room_with_every_reason_and_ctrl_c_copies_every
         panic!("lines");
     };
     let at = |line: &str| lines.iter().position(|l| l == line).expect(line);
-    let (denied, gone) = (
-        at("Cannot copy 90 items: Access is denied."),
-        at("Cannot copy 10 items: It is gone."),
-    );
+    let (denied, gone) =
+        (at("Cannot copy 90 items: Access is denied."), at("Cannot copy 10 items: It is gone."));
     let (count, names) = lines[denied + 1..gone - 1].split_last().unwrap();
     assert!(names.iter().all(|n| n.starts_with("file ")), "{lines:?}");
     assert_eq!(count, &format!("and {} more items", 90 - names.len()));
@@ -318,10 +268,7 @@ fn the_box_at_a_jobs_end_fits_the_room_with_every_reason_and_ctrl_c_copies_every
     let ctrl_c = repriseapp::Event::Key(repriseapp::KeyInput {
         sym: u32::from(b'c'),
         utf8: None,
-        mods: repriseapp::Mods {
-            ctrl: true,
-            ..repriseapp::Mods::default()
-        },
+        mods: repriseapp::Mods { ctrl: true, ..repriseapp::Mods::default() },
         edit: reprisekit::textedit::key_for(u32::from(b'c'), true, false, None),
     });
     let reply = ex.event(ex.dialog_win(), ctrl_c, &mut ctx);

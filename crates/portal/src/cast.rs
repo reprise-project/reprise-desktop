@@ -292,9 +292,7 @@ impl Buffer {
     fn sizes(&self) -> Vec<u32> {
         match self {
             Buffer::Shm(b) => vec![b.size as u32],
-            Buffer::Dma(b) => (b.planes.iter())
-                .map(|p| (p.stride * b.height).min(p.len))
-                .collect(),
+            Buffer::Dma(b) => (b.planes.iter()).map(|p| (p.stride * b.height).min(p.len)).collect(),
         }
     }
 }
@@ -330,21 +328,11 @@ fn cursor_plane(
         return Err("the cursor session has no image (software cursor?)".into());
     }
     let (w, h) = (c.width.min(MAX_CURSOR_PX), c.height.min(MAX_CURSOR_PX));
-    let format = c
-        .pick_format()
-        .ok_or("the cursor session offered no shm format")?;
+    let format = c.pick_format().ok_or("the cursor session offered no shm format")?;
     log::info!("cursor session: {w}x{h} {format:?}");
     let buf = wl.shm_buffer(w, h, format)?;
     let map = buf.map()?;
-    Ok(CursorPlane {
-        buf,
-        map,
-        format,
-        id: 0,
-        asked: None,
-        image: None,
-        sent: None,
-    })
+    Ok(CursorPlane { buf, map, format, id: 0, asked: None, image: None, sent: None })
 }
 
 fn run(
@@ -370,9 +358,7 @@ fn run(
     } else {
         None
     };
-    let format = constraints
-        .pick_format()
-        .ok_or("the compositor offered no shm format")?;
+    let format = constraints.pick_format().ok_or("the compositor offered no shm format")?;
     let refresh = match wl.refresh(&target) {
         0 => FALLBACK_REFRESH_MHZ,
         r => r,
@@ -610,11 +596,7 @@ struct Flush {
 
 impl Flush {
     fn start(&mut self, now: Instant) {
-        *self = Flush {
-            from: Some(now),
-            next: Some(0),
-            framed: false,
-        };
+        *self = Flush { from: Some(now), next: Some(0), framed: false };
     }
 
     /// A frame went out at `now`; a running series starts over from its first one.
@@ -659,12 +641,7 @@ struct Relink {
 
 impl Relink {
     fn start(&mut self, now: Instant) {
-        *self = Relink {
-            from: Some(now),
-            next: Some(0),
-            sent: false,
-            own: false,
-        };
+        *self = Relink { from: Some(now), next: Some(0), sent: false, own: false };
     }
 
     fn asked_whole(&mut self) {
@@ -709,31 +686,20 @@ impl Timer {
     fn new() -> Result<Timer, String> {
         // SAFETY: a plain syscall; a non-negative result is a new fd nothing else owns.
         let fd = unsafe {
-            libc::timerfd_create(
-                libc::CLOCK_MONOTONIC,
-                libc::TFD_NONBLOCK | libc::TFD_CLOEXEC,
-            )
+            libc::timerfd_create(libc::CLOCK_MONOTONIC, libc::TFD_NONBLOCK | libc::TFD_CLOEXEC)
         };
         if fd < 0 {
-            return Err(format!(
-                "timerfd_create: {}",
-                std::io::Error::last_os_error()
-            ));
+            return Err(format!("timerfd_create: {}", std::io::Error::last_os_error()));
         }
         // SAFETY: as above.
-        Ok(Timer(unsafe {
-            <std::os::fd::OwnedFd as std::os::fd::FromRawFd>::from_raw_fd(fd)
-        }))
+        Ok(Timer(unsafe { <std::os::fd::OwnedFd as std::os::fd::FromRawFd>::from_raw_fd(fd) }))
     }
 
     /// Fire once after `after`, at least 1 ns: a zero value disarms.
     fn arm(&self, after: Duration) {
         let after = after.max(Duration::from_nanos(1));
         let spec = libc::itimerspec {
-            it_interval: libc::timespec {
-                tv_sec: 0,
-                tv_nsec: 0,
-            },
+            it_interval: libc::timespec { tv_sec: 0, tv_nsec: 0 },
             it_value: libc::timespec {
                 tv_sec: after.as_secs() as libc::time_t,
                 tv_nsec: after.subsec_nanos() as libc::c_long,
@@ -804,11 +770,7 @@ fn ends_cast(reported: bool, new: &StreamState) -> bool {
 /// PipeWire's `object.serial` for the stream's node, read from its
 /// properties once connected (the frontend prefers it over the id).
 fn stream_serial(stream: &pipewire::stream::Stream) -> u64 {
-    stream
-        .properties()
-        .get("object.serial")
-        .and_then(|s| s.parse().ok())
-        .unwrap_or(0)
+    stream.properties().get("object.serial").and_then(|s| s.parse().ok()).unwrap_or(0)
 }
 
 fn on_param(stream: &pipewire::stream::Stream, d: &mut Data, id: u32, pod: Option<&Pod>) {
@@ -866,13 +828,8 @@ fn on_param(stream: &pipewire::stream::Stream, d: &mut Data, id: u32, pod: Optio
                     None
                 }
             };
-            let params = format_params(
-                &d.constraints,
-                d.format,
-                d.gbm.is_some(),
-                fixated,
-                d.refresh,
-            );
+            let params =
+                format_params(&d.constraints, d.format, d.gbm.is_some(), fixated, d.refresh);
             let mut refs: Vec<&Pod> = params.iter().map(|p| &**p).collect();
             if let Err(e) = stream.update_params(&mut refs) {
                 log::warn!("update_params: {e}");
@@ -880,11 +837,7 @@ fn on_param(stream: &pipewire::stream::Stream, d: &mut Data, id: u32, pod: Optio
             return;
         }
         Some(ModifierProp::Fixed(m)) => {
-            match d
-                .gbm
-                .as_ref()
-                .map(|g| g.plane_count(size.width, size.height, fourcc, m))
-            {
+            match d.gbm.as_ref().map(|g| g.plane_count(size.width, size.height, fourcc, m)) {
                 Some(Ok(planes)) => d.modifier = Some((m, planes)),
                 Some(Err(e)) => log::warn!("modifier {m:#x} negotiated: {e}"),
                 None => log::warn!("modifier {m:#x} negotiated without a device"),
@@ -900,16 +853,8 @@ fn on_param(stream: &pipewire::stream::Stream, d: &mut Data, id: u32, pod: Optio
             None => "MemFd".to_string(),
         }
     );
-    let cursor_meta = d
-        .cursor
-        .as_ref()
-        .map(|c| cursor_meta_size(c.buf.width, c.buf.height));
-    let params = buffer_params(
-        size.width,
-        size.height,
-        d.modifier.map(|(_, p)| p),
-        cursor_meta,
-    );
+    let cursor_meta = d.cursor.as_ref().map(|c| cursor_meta_size(c.buf.width, c.buf.height));
+    let params = buffer_params(size.width, size.height, d.modifier.map(|(_, p)| p), cursor_meta);
     let mut refs: Vec<&Pod> = params.iter().map(|p| &**p).collect();
     if let Err(e) = stream.update_params(&mut refs) {
         log::warn!("update_params: {e}");
@@ -952,20 +897,16 @@ enum ModifierProp {
 }
 
 fn modifier_prop(pod: &Pod) -> Option<ModifierProp> {
-    let prop = pod
-        .as_object()
-        .ok()?
-        .find_prop(Id(spa_sys::SPA_FORMAT_VIDEO_modifier))?;
+    let prop = pod.as_object().ok()?.find_prop(Id(spa_sys::SPA_FORMAT_VIDEO_modifier))?;
     let (_, value) = PodDeserializer::deserialize_from::<pod::Value>(prop.value().as_bytes())
         .map_err(|e| log::warn!("modifier prop: {e:?}"))
         .ok()?;
     match value {
         pod::Value::Long(m) => Some(ModifierProp::Fixed(m as u64)),
         pod::Value::Choice(pod::ChoiceValue::Long(Choice(_, choice))) => match choice {
-            ChoiceEnum::Enum {
-                default,
-                alternatives,
-            } if prop.flags().contains(pod::PodPropFlags::DONT_FIXATE) => {
+            ChoiceEnum::Enum { default, alternatives }
+                if prop.flags().contains(pod::PodPropFlags::DONT_FIXATE) =>
+            {
                 let mut mods = vec![default as u64];
                 mods.extend(alternatives.iter().map(|m| *m as u64));
                 mods.dedup();
@@ -1040,9 +981,7 @@ fn on_add_buffer(d: &mut Data, buf: *mut pw_sys::pw_buffer) -> Result<(), String
         }
     }
     if allowed & (1 << spa_sys::SPA_DATA_MemFd) == 0 {
-        return Err(format!(
-            "the buffer allows neither dma-buf nor memfd ({allowed:#x})"
-        ));
+        return Err(format!("the buffer allows neither dma-buf nor memfd ({allowed:#x})"));
     }
     let shm = d.wl.shm_buffer(w, h, d.format)?;
     if d.buffers.is_empty() {
@@ -1261,8 +1200,7 @@ fn ask_again_whole(stream: &pipewire::stream::Stream, d: &mut Data) {
 fn ask(d: &mut Data, i: usize, buf: usize) {
     let size = (d.constraints.width, d.constraints.height);
     let stale = d.stale.of(buf, size);
-    let asked =
-        d.wl.ask(&d.session, d.buffers[i].1.capture_buffer(), &stale);
+    let asked = d.wl.ask(&d.session, d.buffers[i].1.capture_buffer(), &stale);
     d.asked = Some((buf, asked));
     d.pace.asked = Some(Instant::now());
 }
@@ -1286,10 +1224,7 @@ fn trigger(stream: &pipewire::stream::Stream, clock: &Clock) {
     }
     let clock = clock.get();
     if !clock.is_null() {
-        let mut ts = libc::timespec {
-            tv_sec: 0,
-            tv_nsec: 0,
-        };
+        let mut ts = libc::timespec { tv_sec: 0, tv_nsec: 0 };
         // SAFETY: `clock` is the node's live clock io (`video_clock`); `ts` is a valid timespec.
         unsafe {
             libc::clock_gettime(libc::CLOCK_MONOTONIC, &mut ts);
@@ -1595,12 +1530,7 @@ fn cursor_changed(sent: Option<CursorInfo>, now: CursorInfo, image_in: bool) -> 
 }
 
 fn full_rect((w, h): (u32, u32)) -> Rect {
-    Rect {
-        x: 0,
-        y: 0,
-        width: w.min(i32::MAX as u32) as i32,
-        height: h.min(i32::MAX as u32) as i32,
-    }
+    Rect { x: 0, y: 0, width: w.min(i32::MAX as u32) as i32, height: h.min(i32::MAX as u32) as i32 }
 }
 
 /// `rects` clamped to a frame of `size`, without the empty ones; their
@@ -1611,12 +1541,7 @@ fn damage_regions(rects: &[Rect], size: (u32, u32), max: usize) -> Vec<Rect> {
         .iter()
         .map(|r| {
             let (x, y) = (i64::from(r.x), i64::from(r.y));
-            (
-                x.max(0),
-                y.max(0),
-                (x + i64::from(r.width)).min(w),
-                (y + i64::from(r.height)).min(h),
-            )
+            (x.max(0), y.max(0), (x + i64::from(r.width)).min(w), (y + i64::from(r.height)).min(h))
         })
         .filter(|(x0, y0, x1, y1)| x1 > x0 && y1 > y0)
         .collect();
@@ -1672,11 +1597,7 @@ unsafe fn stamp_cursor(sb: *mut spa_sys::spa_buffer, d: &mut Data) {
     };
     let info = d.wl.cursor_info();
     plane.sent = Some(info);
-    let answer = if plane.asked.is_some() {
-        d.wl.cursor_answer()
-    } else {
-        None
-    };
+    let answer = if plane.asked.is_some() { d.wl.cursor_answer() } else { None };
     if answer.is_some() || !info.entered {
         plane.asked = None;
     }
@@ -1780,14 +1701,8 @@ fn write_cursor_meta(out: &mut [u8], id: u32, info: CursorInfo, bitmap: Option<B
     let mut cur = spa_sys::spa_meta_cursor {
         id,
         flags: 0,
-        position: spa_sys::spa_point {
-            x: info.x,
-            y: info.y,
-        },
-        hotspot: spa_sys::spa_point {
-            x: info.hotspot.0,
-            y: info.hotspot.1,
-        },
+        position: spa_sys::spa_point { x: info.x, y: info.y },
+        hotspot: spa_sys::spa_point { x: info.hotspot.0, y: info.hotspot.1 },
         bitmap_offset: 0,
     };
     if let Some(b) = bitmap {
@@ -1796,10 +1711,7 @@ fn write_cursor_meta(out: &mut [u8], id: u32, info: CursorInfo, bitmap: Option<B
             cur.bitmap_offset = cur_len as u32;
             let bm = spa_sys::spa_meta_bitmap {
                 format: b.format,
-                size: spa_sys::spa_rectangle {
-                    width: b.width,
-                    height: b.height,
-                },
+                size: spa_sys::spa_rectangle { width: b.width, height: b.height },
                 stride: b.stride as i32,
                 offset: bm_len as u32,
             };
@@ -1834,10 +1746,7 @@ unsafe fn stamp_header(sb: *mut spa_sys::spa_buffer, seq: u64, flags: u32) {
                 && (*m).size as usize >= std::mem::size_of::<spa_sys::spa_meta_header>()
             {
                 let h = (*m).data as *mut spa_sys::spa_meta_header;
-                let mut ts = libc::timespec {
-                    tv_sec: 0,
-                    tv_nsec: 0,
-                };
+                let mut ts = libc::timespec { tv_sec: 0, tv_nsec: 0 };
                 libc::clock_gettime(libc::CLOCK_MONOTONIC, &mut ts);
                 (*h).flags = flags;
                 (*h).offset = 0;
@@ -1872,10 +1781,7 @@ fn rate_fraction(mhz: u32) -> Fraction {
     while b != 0 {
         (a, b) = (b, a % b);
     }
-    Fraction {
-        num: mhz.max(1) / a,
-        denom: 1000 / a,
-    }
+    Fraction { num: mhz.max(1) / a, denom: 1000 / a }
 }
 
 fn spa_format(f: wl_shm::Format) -> Option<u32> {
@@ -1889,11 +1795,7 @@ fn spa_format(f: wl_shm::Format) -> Option<u32> {
 }
 
 fn prop(key: u32, value: pod::Value) -> pod::Property {
-    pod::Property {
-        key,
-        flags: pod::PropertyFlags::empty(),
-        value,
-    }
+    pod::Property { key, flags: pod::PropertyFlags::empty(), value }
 }
 
 enum Modifiers<'a> {
@@ -1925,12 +1827,7 @@ fn format_params(
     }
     if dmabuf {
         for df in &c.dmabuf_formats {
-            let mods: Vec<u64> = df
-                .modifiers
-                .iter()
-                .copied()
-                .filter(|m| *m != invalid)
-                .collect();
+            let mods: Vec<u64> = df.modifiers.iter().copied().filter(|m| *m != invalid).collect();
             let Some(f) = shm_format_of_fourcc(df.fourcc) else {
                 continue;
             };
@@ -1942,11 +1839,7 @@ fn format_params(
     }
     let mut formats: Vec<wl_shm::Format> = vec![preferred];
     formats.extend(c.shm_formats.iter().copied().filter(|f| *f != preferred));
-    pods.extend(
-        formats
-            .into_iter()
-            .filter_map(|f| format_pod(c, f, None, rate)),
-    );
+    pods.extend(formats.into_iter().filter_map(|f| format_pod(c, f, None, rate)));
     pods
 }
 
@@ -1960,14 +1853,8 @@ fn format_pod(
 ) -> Option<OwnedPod> {
     let id = spa_format(f)?;
     let mut properties = vec![
-        prop(
-            spa_sys::SPA_FORMAT_mediaType,
-            pod::Value::Id(Id(spa_sys::SPA_MEDIA_TYPE_video)),
-        ),
-        prop(
-            spa_sys::SPA_FORMAT_mediaSubtype,
-            pod::Value::Id(Id(spa_sys::SPA_MEDIA_SUBTYPE_raw)),
-        ),
+        prop(spa_sys::SPA_FORMAT_mediaType, pod::Value::Id(Id(spa_sys::SPA_MEDIA_TYPE_video))),
+        prop(spa_sys::SPA_FORMAT_mediaSubtype, pod::Value::Id(Id(spa_sys::SPA_MEDIA_SUBTYPE_raw))),
         prop(spa_sys::SPA_FORMAT_VIDEO_format, pod::Value::Id(Id(id))),
     ];
     match modifiers {
@@ -1985,10 +1872,7 @@ fn format_pod(
                 flags: pod::PropertyFlags::MANDATORY | pod::PropertyFlags::DONT_FIXATE,
                 value: pod::Value::Choice(pod::ChoiceValue::Long(Choice(
                     ChoiceFlags::empty(),
-                    ChoiceEnum::Enum {
-                        default: *first as i64,
-                        alternatives,
-                    },
+                    ChoiceEnum::Enum { default: *first as i64, alternatives },
                 ))),
             })
         }
@@ -1997,10 +1881,7 @@ fn format_pod(
     properties.extend([
         prop(
             spa_sys::SPA_FORMAT_VIDEO_size,
-            pod::Value::Rectangle(Rectangle {
-                width: c.width,
-                height: c.height,
-            }),
+            pod::Value::Rectangle(Rectangle { width: c.width, height: c.height }),
         ),
         prop(
             spa_sys::SPA_FORMAT_VIDEO_framerate,
@@ -2048,31 +1929,18 @@ fn buffer_params(
                 spa_sys::SPA_PARAM_BUFFERS_buffers,
                 pod::Value::Choice(pod::ChoiceValue::Int(Choice(
                     ChoiceFlags::empty(),
-                    ChoiceEnum::Range {
-                        default: 4,
-                        min: 2,
-                        max: 8,
-                    },
+                    ChoiceEnum::Range { default: 4, min: 2, max: 8 },
                 ))),
             ),
             prop(spa_sys::SPA_PARAM_BUFFERS_blocks, pod::Value::Int(blocks)),
-            prop(
-                spa_sys::SPA_PARAM_BUFFERS_size,
-                pod::Value::Int((width * height * 4) as i32),
-            ),
-            prop(
-                spa_sys::SPA_PARAM_BUFFERS_stride,
-                pod::Value::Int((width * 4) as i32),
-            ),
+            prop(spa_sys::SPA_PARAM_BUFFERS_size, pod::Value::Int((width * height * 4) as i32)),
+            prop(spa_sys::SPA_PARAM_BUFFERS_stride, pod::Value::Int((width * 4) as i32)),
             prop(spa_sys::SPA_PARAM_BUFFERS_align, pod::Value::Int(16)),
             prop(
                 spa_sys::SPA_PARAM_BUFFERS_dataType,
                 pod::Value::Choice(pod::ChoiceValue::Int(Choice(
                     ChoiceFlags::empty(),
-                    ChoiceEnum::Flags {
-                        default: data_types[0],
-                        flags: data_types,
-                    },
+                    ChoiceEnum::Flags { default: data_types[0], flags: data_types },
                 ))),
             ),
         ],
@@ -2081,10 +1949,7 @@ fn buffer_params(
         type_: spa_sys::SPA_TYPE_OBJECT_ParamMeta,
         id: spa_sys::SPA_PARAM_Meta,
         properties: vec![
-            prop(
-                spa_sys::SPA_PARAM_META_type,
-                pod::Value::Id(Id(spa_sys::SPA_META_Header)),
-            ),
+            prop(spa_sys::SPA_PARAM_META_type, pod::Value::Id(Id(spa_sys::SPA_META_Header))),
             prop(
                 spa_sys::SPA_PARAM_META_size,
                 pod::Value::Int(std::mem::size_of::<spa_sys::spa_meta_header>() as i32),
@@ -2096,10 +1961,7 @@ fn buffer_params(
         type_: spa_sys::SPA_TYPE_OBJECT_ParamMeta,
         id: spa_sys::SPA_PARAM_Meta,
         properties: vec![
-            prop(
-                spa_sys::SPA_PARAM_META_type,
-                pod::Value::Id(Id(spa_sys::SPA_META_VideoDamage)),
-            ),
+            prop(spa_sys::SPA_PARAM_META_type, pod::Value::Id(Id(spa_sys::SPA_META_VideoDamage))),
             prop(
                 spa_sys::SPA_PARAM_META_size,
                 pod::Value::Choice(pod::ChoiceValue::Int(Choice(
@@ -2119,10 +1981,7 @@ fn buffer_params(
             type_: spa_sys::SPA_TYPE_OBJECT_ParamMeta,
             id: spa_sys::SPA_PARAM_Meta,
             properties: vec![
-                prop(
-                    spa_sys::SPA_PARAM_META_type,
-                    pod::Value::Id(Id(spa_sys::SPA_META_Cursor)),
-                ),
+                prop(spa_sys::SPA_PARAM_META_type, pod::Value::Id(Id(spa_sys::SPA_META_Cursor))),
                 prop(spa_sys::SPA_PARAM_META_size, pod::Value::Int(size as i32)),
             ],
         })));
@@ -2139,22 +1998,14 @@ mod tests {
     }
 
     fn readable(fd: std::os::fd::RawFd) -> bool {
-        let mut pfd = libc::pollfd {
-            fd,
-            events: libc::POLLIN,
-            revents: 0,
-        };
+        let mut pfd = libc::pollfd { fd, events: libc::POLLIN, revents: 0 };
         // SAFETY: one valid pollfd, no wait.
         unsafe { libc::poll(&mut pfd, 1, 0) == 1 }
     }
 
     #[test]
     fn only_a_buffer_of_the_announced_size_is_asked_into() {
-        let c = Constraints {
-            width: 800,
-            height: 600,
-            ..Default::default()
-        };
+        let c = Constraints { width: 800, height: 600, ..Default::default() };
         assert!(fits((800, 600), &c));
         assert!(!fits((1024, 600), &c), "a wider buffer waits");
         assert!(!fits((800, 480), &c), "a shorter buffer waits");
@@ -2162,48 +2013,24 @@ mod tests {
 
     #[test]
     fn a_repeated_constraints_failure_announces_once() {
-        let mut announced = Constraints {
-            width: 800,
-            height: 600,
-            ..Default::default()
-        };
-        let resized = Constraints {
-            width: 1024,
-            height: 768,
-            ..Default::default()
-        };
-        assert!(
-            adopt(&mut announced, resized.clone()),
-            "the new size is announced"
-        );
+        let mut announced = Constraints { width: 800, height: 600, ..Default::default() };
+        let resized = Constraints { width: 1024, height: 768, ..Default::default() };
+        assert!(adopt(&mut announced, resized.clone()), "the new size is announced");
         assert_eq!((announced.width, announced.height), (1024, 768));
-        assert!(
-            !adopt(&mut announced, resized),
-            "the same size again is not"
-        );
+        assert!(!adopt(&mut announced, resized), "the same size again is not");
     }
 
     #[test]
     fn an_error_or_a_disconnect_after_the_report_ends_the_cast() {
         let error = StreamState::Error("connection error".into());
         assert!(ends_cast(true, &error), "an error after the report ends it");
-        assert!(
-            ends_cast(false, &error),
-            "an error before the report ends it"
-        );
-        assert!(
-            ends_cast(true, &StreamState::Unconnected),
-            "a disconnect ends it"
-        );
+        assert!(ends_cast(false, &error), "an error before the report ends it");
+        assert!(ends_cast(true, &StreamState::Unconnected), "a disconnect ends it");
         assert!(
             !ends_cast(false, &StreamState::Unconnected),
             "the unconnected start does not end it"
         );
-        for live in [
-            StreamState::Connecting,
-            StreamState::Paused,
-            StreamState::Streaming,
-        ] {
+        for live in [StreamState::Connecting, StreamState::Paused, StreamState::Streaming] {
             assert!(!ends_cast(true, &live), "{live:?} keeps the cast");
         }
     }
@@ -2213,9 +2040,7 @@ mod tests {
         use std::io::Write;
         let (ours, mut theirs) = std::os::unix::net::UnixStream::pair().expect("socketpair");
         let mut wl = Wayland::over(ours);
-        theirs
-            .write_all(&crate::wayland::sync_done())
-            .expect("write");
+        theirs.write_all(&crate::wayland::sync_done()).expect("write");
         assert!(readable(wl.fd()));
         assert_eq!(wake(&mut wl, false), Wake::Nothing);
         assert!(!readable(wl.fd()), "the socket is read empty");
@@ -2297,12 +2122,7 @@ mod tests {
 
     #[test]
     fn cursor_meta_carries_position_and_a_bitmap_when_it_fits() {
-        let info = CursorInfo {
-            entered: true,
-            x: 100,
-            y: 200,
-            hotspot: (3, 4),
-        };
+        let info = CursorInfo { entered: true, x: 100, y: 200, hotspot: (3, 4) };
         let px = vec![0xAAu8; 2 * 2 * 4];
         let bm = Bitmap {
             format: spa_sys::SPA_VIDEO_FORMAT_BGRA,
@@ -2353,23 +2173,12 @@ mod tests {
 
     #[test]
     fn a_left_pointer_or_a_small_meta_has_no_bitmap() {
-        let info = CursorInfo {
-            entered: false,
-            x: 1,
-            y: 2,
-            hotspot: (0, 0),
-        };
+        let info = CursorInfo { entered: false, x: 1, y: 2, hotspot: (0, 0) };
         let mut out = vec![0xFFu8; cursor_meta_size(2, 2) as usize];
         write_cursor_meta(&mut out, 1, info, None);
         assert_eq!(read_u32(&out, 24), 0);
         let px = vec![0u8; 16];
-        let bm = Bitmap {
-            format: 12,
-            width: 2,
-            height: 2,
-            stride: 8,
-            pixels: &px,
-        };
+        let bm = Bitmap { format: 12, width: 2, height: 2, stride: 8, pixels: &px };
         let mut small = vec![0u8; std::mem::size_of::<spa_sys::spa_meta_cursor>() + 4];
         write_cursor_meta(&mut small, 2, info, Some(bm));
         assert_eq!(read_u32(&small, 0), 2);
@@ -2377,12 +2186,7 @@ mod tests {
     }
 
     fn rect(x: i32, y: i32, width: i32, height: i32) -> Rect {
-        Rect {
-            x,
-            y,
-            width,
-            height,
-        }
+        Rect { x, y, width, height }
     }
 
     #[test]
@@ -2396,12 +2200,7 @@ mod tests {
     #[test]
     fn empty_damage_is_dropped() {
         let got = damage_regions(
-            &[
-                rect(10, 10, 0, 5),
-                rect(10, 10, 5, 0),
-                rect(2000, 10, 50, 50),
-                rect(5, 5, 10, 10),
-            ],
+            &[rect(10, 10, 0, 5), rect(10, 10, 5, 0), rect(2000, 10, 50, 50), rect(5, 5, 10, 10)],
             (1920, 1080),
             16,
         );
@@ -2425,11 +2224,7 @@ mod tests {
         let mut d = DamageState::new();
         assert_eq!(d.answered(Some(&small), FHD), full);
         assert_eq!(d.answered(Some(&small), FHD), Some(small.to_vec()));
-        assert_eq!(
-            d.answered(None, FHD),
-            full,
-            "a source without damage reports is fully damaged"
-        );
+        assert_eq!(d.answered(None, FHD), full, "a source without damage reports is fully damaged");
     }
 
     #[test]
@@ -2481,11 +2276,7 @@ mod tests {
         let mut d = BufferDamage::default();
         assert_eq!(d.of(1, FHD), vec![rect(0, 0, 1920, 1080)]);
         d.filled(1, &[rect(0, 0, 1920, 1080)], FHD);
-        assert_eq!(
-            d.of(2, FHD),
-            vec![rect(0, 0, 1920, 1080)],
-            "nor does buffer 2"
-        );
+        assert_eq!(d.of(2, FHD), vec![rect(0, 0, 1920, 1080)], "nor does buffer 2");
         assert_eq!(d.of(1, FHD), Vec::new(), "buffer 1 holds the latest frame");
     }
 
@@ -2495,26 +2286,14 @@ mod tests {
         for buf in [1, 2, 3] {
             d.filled(buf, &[], FHD);
         }
-        let (a, b, c) = (
-            rect(10, 10, 2, 16),
-            rect(400, 300, 8, 8),
-            rect(1000, 50, 30, 20),
-        );
+        let (a, b, c) = (rect(10, 10, 2, 16), rect(400, 300, 8, 8), rect(1000, 50, 30, 20));
         d.filled(1, &[a], FHD);
         d.filled(2, &[b], FHD);
-        assert_eq!(
-            d.of(3, FHD),
-            vec![a, b],
-            "both frames since buffer 3 was filled"
-        );
+        assert_eq!(d.of(3, FHD), vec![a, b], "both frames since buffer 3 was filled");
         d.filled(3, &[c], FHD);
         assert_eq!(d.of(1, FHD), vec![b, c], "buffer 1 already holds a");
         d.filled(1, &[], FHD);
-        assert_eq!(
-            d.of(1, FHD),
-            Vec::new(),
-            "an unchanged frame leaves it current"
-        );
+        assert_eq!(d.of(1, FHD), Vec::new(), "an unchanged frame leaves it current");
         assert_eq!(d.of(2, FHD), vec![c]);
     }
 
@@ -2524,11 +2303,7 @@ mod tests {
         d.filled(1, &[], FHD);
         d.filled(2, &[], FHD);
         d.lost(1);
-        assert_eq!(
-            d.of(1, FHD),
-            vec![rect(0, 0, 1920, 1080)],
-            "a failed capture"
-        );
+        assert_eq!(d.of(1, FHD), vec![rect(0, 0, 1920, 1080)], "a failed capture");
         d.filled(1, &[], FHD);
         assert_eq!(d.of(1, FHD), Vec::new());
         assert_eq!(d.of(2, FHD), Vec::new(), "the others keep what they had");
@@ -2557,20 +2332,12 @@ mod tests {
 
     #[test]
     fn a_cursor_move_on_an_unchanged_screen_is_sent() {
-        let at = |x| CursorInfo {
-            entered: true,
-            x,
-            y: 10,
-            hotspot: (0, 0),
-        };
+        let at = |x| CursorInfo { entered: true, x, y: 10, hotspot: (0, 0) };
         assert!(cursor_changed(None, at(5), false), "nothing stamped yet");
         assert!(!cursor_changed(Some(at(5)), at(5), false));
         assert!(cursor_changed(Some(at(5)), at(6), false));
         assert!(cursor_changed(Some(at(5)), at(5), true), "a new image");
-        let left = CursorInfo {
-            entered: false,
-            ..at(5)
-        };
+        let left = CursorInfo { entered: false, ..at(5) };
         assert!(cursor_changed(Some(at(5)), left, false));
     }
 
@@ -2627,10 +2394,7 @@ mod tests {
     #[test]
     fn frames_that_go_out_are_asked_one_period_apart() {
         let t = Instant::now();
-        let mut pace = Pace {
-            period: period(30, 1),
-            ..Pace::default()
-        };
+        let mut pace = Pace { period: period(30, 1), ..Pace::default() };
         assert_eq!(pace.due(), None, "the first ask goes at once");
         pace.asked = Some(t);
         pace.went_out();
@@ -2756,10 +2520,7 @@ mod tests {
 
     #[test]
     fn a_rate_of_zero_leaves_asks_unpaced() {
-        let mut pace = Pace {
-            period: period(0, 1),
-            ..Pace::default()
-        };
+        let mut pace = Pace { period: period(0, 1), ..Pace::default() };
         pace.asked = Some(Instant::now());
         pace.went_out();
         assert_eq!(pace.due(), None);

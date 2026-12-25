@@ -284,11 +284,7 @@ pub fn glance_among(
     };
     let launcher = Launcher::at_typed(path, db, &mut outside_home);
     let is_shortcut = symlink || launcher.is_some();
-    let mime = if is_shortcut {
-        None
-    } else {
-        apps::mime_of_in(db, path)
-    };
+    let mime = if is_shortcut { None } else { apps::mime_of_in(db, path) };
     let type_name = match &launcher {
         Some(l) if l.kind == Kind::Web => crate::listing::web_shortcut_text(),
         _ if broken => crate::listing::broken_shortcut_text(),
@@ -296,9 +292,9 @@ pub fn glance_among(
         _ => outside_home(path, is_dir, mime.as_deref()),
     };
     let target_mime = match &launcher {
-        Some(l) if l.kind == Kind::Symlink && meta.is_file() => std::fs::canonicalize(path)
-            .ok()
-            .and_then(|to| apps::mime_of_in(db, &to)),
+        Some(l) if l.kind == Kind::Symlink && meta.is_file() => {
+            std::fs::canonicalize(path).ok().and_then(|to| apps::mime_of_in(db, &to))
+        }
         _ => None,
     };
     // A program runs when opened, so it opens with nothing; its sheet names it instead.
@@ -310,9 +306,7 @@ pub fn glance_among(
     let opens_with_entry = match defaults {
         Some(d) if !is_dir && !program => {
             let mime = mime.or(target_mime);
-            (mime.is_some() || typed)
-                .then(|| d.opener(path, mime.as_deref(), apps))
-                .flatten()
+            (mime.is_some() || typed).then(|| d.opener(path, mime.as_deref(), apps)).flatten()
         }
         _ => None,
     };
@@ -326,10 +320,7 @@ pub fn glance_among(
         Some(l) if opens_with.is_none() => Some(match l.kind {
             Kind::Symlink => {
                 let to = std::fs::read_link(path).unwrap_or_default();
-                to.file_name()
-                    .unwrap_or(to.as_os_str())
-                    .to_string_lossy()
-                    .into_owned()
+                to.file_name().unwrap_or(to.as_os_str()).to_string_lossy().into_owned()
             }
             _ => name.to_string(),
         }),
@@ -338,23 +329,13 @@ pub fn glance_among(
     };
     let own = if symlink { &link } else { &meta };
     let (mount, listed) = (Mount::by_statfs(path), crate::hidden::is_listed(path));
-    let (size, on_disk) = if is_dir {
-        (0, 0)
-    } else {
-        (own.len(), own.blocks() * 512)
-    };
+    let (size, on_disk) = if is_dir { (0, 0) } else { (own.len(), own.blocks() * 512) };
     let secs = |t: std::io::Result<std::time::SystemTime>| {
         (t.ok().map(crate::listing::unix_secs)).filter(|&s| s != 0)
     };
-    let file_name = path
-        .file_name()
-        .map(|n| n.to_string_lossy())
-        .unwrap_or_default();
-    let hidden_ext = file_name
-        .strip_prefix(name)
-        .filter(|ext| ext.starts_with('.'))
-        .unwrap_or("")
-        .to_string();
+    let file_name = path.file_name().map(|n| n.to_string_lossy()).unwrap_or_default();
+    let hidden_ext =
+        file_name.strip_prefix(name).filter(|ext| ext.starts_with('.')).unwrap_or("").to_string();
     let (own_icon, own_picture) = match is_dir {
         true => crate::meta::folder_look(path),
         false => (None, None),
@@ -391,9 +372,7 @@ pub fn glance_among(
         robots: crate::meta::robots(path, crate::meta::BACKUP)
             .zip(crate::meta::robots(path, crate::meta::INDEX))
             .map(|(b, i)| [b, i]),
-        summary: (!is_dir && !is_shortcut)
-            .then(|| crate::meta::summary(path))
-            .flatten(),
+        summary: (!is_dir && !is_shortcut).then(|| crate::meta::summary(path)).flatten(),
         own_icon,
         own_picture,
         taken: None,
@@ -408,10 +387,7 @@ pub fn glance_among(
 /// Writes the Read-only attribute of what `path` leads to ([`crate::readonly::set`]).
 pub fn set_read_only(path: &Path, on: bool) -> std::io::Result<()> {
     use std::os::unix::fs::OpenOptionsExt;
-    let held = std::fs::OpenOptions::new()
-        .read(true)
-        .custom_flags(libc::O_PATH)
-        .open(path)?;
+    let held = std::fs::OpenOptions::new().read(true).custom_flags(libc::O_PATH).open(path)?;
     crate::readonly::set(&held, on)
 }
 
@@ -433,11 +409,7 @@ pub fn set_executable(path: &Path, on: bool) -> std::io::Result<()> {
 }
 
 fn executable_mode(mode: u32, on: bool) -> u32 {
-    if on {
-        mode | 0o100 | ((mode & 0o044) >> 2)
-    } else {
-        mode & !0o111
-    }
+    if on { mode | 0o100 | ((mode & 0o044) >> 2) } else { mode & !0o111 }
 }
 
 /// `statfs` types whose modes are fixed by the mount options.
@@ -467,10 +439,7 @@ pub struct Mount {
 impl Mount {
     pub fn of(path: &Path) -> Mount {
         let mount = Mount::by_statfs(path);
-        Mount {
-            fixed_modes: mount.fixed_modes || mount.fuse && fuseblk_fixed_modes(path),
-            ..mount
-        }
+        Mount { fixed_modes: mount.fixed_modes || mount.fuse && fuseblk_fixed_modes(path), ..mount }
     }
 
     /// Everything allowed where it cannot be read; a write then reports what went wrong.
@@ -528,10 +497,8 @@ fn fuseblk_fixed_modes(path: &Path) -> bool {
     };
     !procs.flatten().any(|e| {
         std::fs::read(e.path().join("cmdline")).is_ok_and(|cmd| {
-            let args: Vec<&str> = cmd
-                .split(|&b| b == 0)
-                .filter_map(|a| std::str::from_utf8(a).ok())
-                .collect();
+            let args: Vec<&str> =
+                cmd.split(|&b| b == 0).filter_map(|a| std::str::from_utf8(a).ok()).collect();
             keeps_modes(&args, &source, &target)
         })
     })
@@ -576,9 +543,7 @@ fn keeps_modes(args: &[&str], source: &str, target: &str) -> bool {
             opts.push(o);
         }
     }
-    opts.iter()
-        .flat_map(|o| o.split(','))
-        .any(|o| o == "permissions" || o == "acl")
+    opts.iter().flat_map(|o| o.split(',')).any(|o| o == "permissions" || o == "acl")
 }
 
 /// The user may change the file's mode, and the mount runs programs and keeps modes.
@@ -661,11 +626,7 @@ impl Unchanged {
         let own = self.items.contains(Path::new(""));
         let text = tr!(
             "attr-items-unchanged",
-            own = if rel.as_os_str().is_empty() {
-                "yes"
-            } else {
-                "no"
-            },
+            own = if rel.as_os_str().is_empty() { "yes" } else { "no" },
             count = self.items.len() - usize::from(own),
             path = crate::ops::on_a_line(&rel.to_string_lossy()),
             why = reprisekit::ioerr::why(&e)
@@ -897,13 +858,8 @@ fn attrs_to(path: &Path, moves: &AttrMoves, tree: bool, left: &mut Unchanged) {
     if let Some(picked) = moves.alone(path) {
         left.note(own, crate::rights::allow(path, picked));
     }
-    let robots = [
-        (crate::meta::BACKUP, moves.backup),
-        (crate::meta::INDEX, moves.index),
-    ];
-    let robots: Vec<_> = (robots.iter())
-        .filter_map(|&(name, on)| Some((name, on?)))
-        .collect();
+    let robots = [(crate::meta::BACKUP, moves.backup), (crate::meta::INDEX, moves.index)];
+    let robots: Vec<_> = (robots.iter()).filter_map(|&(name, on)| Some((name, on?))).collect();
     for &(name, on) in &robots {
         left.note(own, crate::meta::set_robots(path, name, on));
     }
@@ -967,8 +923,7 @@ pub fn write_set(
         if let Some(why) = several.and_then(|picked| picked.leaves(&path)) {
             // Picking "Can open and change" moved Read-only for the whole set.
             (moves.allow, moves.read_only) = (None, None);
-            out.kept
-                .push((path.file_name().unwrap_or_default().into(), why));
+            out.kept.push((path.file_name().unwrap_or_default().into(), why));
         }
         let whole = moves.whole(&path);
         let before = moves.before(&path);
@@ -1028,20 +983,14 @@ pub fn write_item(
 ) -> std::io::Result<()> {
     let tree = tree && is_real_dir(path);
     let lock = moves.read_only == Some(true);
-    let before = AttrMoves {
-        read_only: moves.read_only.filter(|_| !lock),
-        ..moves.clone()
-    };
+    let before = AttrMoves { read_only: moves.read_only.filter(|_| !lock), ..moves.clone() };
     let mut left = Unchanged::default();
     attrs_to(path, &before, tree, &mut left);
     if let Some(hide) = hidden {
         hidden_to(path, hide, tree, &mut left);
     }
     if lock {
-        let last = AttrMoves {
-            read_only: Some(true),
-            ..Default::default()
-        };
+        let last = AttrMoves { read_only: Some(true), ..Default::default() };
         attrs_to(path, &last, tree, &mut left);
     }
     left.told()
@@ -1065,11 +1014,7 @@ pub fn rename_for(
     let dot = crate::hidden::wants_dot(hidden, dotted, listed);
     let old = name.to_string_lossy();
     let stem = old.strip_suffix(ext).unwrap_or(&old);
-    let shown = if dotted {
-        stem.strip_prefix('.').unwrap_or(stem)
-    } else {
-        stem
-    };
+    let shown = if dotted { stem.strip_prefix('.').unwrap_or(stem) } else { stem };
     if typed == shown {
         let new = hidden_name(name, dot);
         return Ok((new != name).then_some(new));
@@ -1113,10 +1058,7 @@ pub fn folder_totals_unless(dir: &Path, stop: &AtomicBool) -> Option<FolderTotal
         let entries = match std::fs::read_dir(&d) {
             Ok(entries) => entries,
             Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied && d == dir => {
-                return Some(FolderTotals {
-                    denied: true,
-                    ..Default::default()
-                });
+                return Some(FolderTotals { denied: true, ..Default::default() });
             }
             Err(e) => {
                 shut |= e.kind() == std::io::ErrorKind::PermissionDenied;
@@ -1155,14 +1097,7 @@ pub fn folder_totals_unless(dir: &Path, stop: &AtomicBool) -> Option<FolderTotal
             }
         }
     }
-    Some(FolderTotals {
-        files,
-        folders,
-        size,
-        on_disk,
-        partial: shut,
-        denied: false,
-    })
+    Some(FolderTotals { files, folders, size, on_disk, partial: shut, denied: false })
 }
 
 /// The folders among `paths` together, a floor where one may not be opened; None once stopped.
@@ -1276,11 +1211,7 @@ pub struct Opening {
 impl Opening {
     /// `argv` built from desktop entry `app`, run as it and in its folder.
     pub fn of(app: &AppEntry, argv: Vec<std::ffi::OsString>) -> Opening {
-        Opening {
-            argv,
-            app: Some(app.id.clone()),
-            dir: app.path.clone(),
-        }
+        Opening { argv, app: Some(app.id.clone()), dir: app.path.clone() }
     }
 }
 
@@ -1294,16 +1225,10 @@ pub fn open_in(
     terminal: &str,
 ) -> Result<Option<Opening>, apps::ExecRefused> {
     if path.is_dir() {
-        return Ok(Some(Opening {
-            argv: apps::open_folder_argv(path),
-            app: None,
-            dir: None,
-        }));
+        return Ok(Some(Opening { argv: apps::open_folder_argv(path), app: None, dir: None }));
     }
     let mime = apps::mime_of_in(globs, path);
-    opener(path, mime.as_deref(), apps)
-        .map(|app| open_file(path, app, terminal))
-        .transpose()
+    opener(path, mime.as_deref(), apps).map(|app| open_file(path, app, terminal)).transpose()
 }
 
 /// What a file's Open runs: the program `found`, else Explorer with the file selected, for a type
@@ -1321,11 +1246,7 @@ pub fn open_command(path: &Path, found: Result<Option<Opening>, apps::ExecRefuse
 
 /// Explorer on the folder `path` sits in, with `path` selected.
 pub fn shown_in_folder(path: &Path) -> Opening {
-    Opening {
-        argv: apps::open_location_argv(path),
-        app: None,
-        dir: None,
-    }
+    Opening { argv: apps::open_location_argv(path), app: None, dir: None }
 }
 
 pub fn default_app(mime: &str, apps: &[AppEntry]) -> Option<usize> {
@@ -1455,17 +1376,10 @@ pub fn mimeapps_paths() -> Vec<PathBuf> {
         .map(|d| format!("{}-mimeapps.list", d.to_lowercase()))
         .chain(std::iter::once("mimeapps.list".to_string()))
         .collect();
-    let dirs: Vec<PathBuf> = reprisexdg::config_home()
-        .into_iter()
-        .chain(apps::default_dirs())
-        .collect();
-    let caches = apps::default_dirs()
-        .into_iter()
-        .map(|d| d.join("mimeinfo.cache"));
-    (dirs.iter())
-        .flat_map(|d| names.iter().map(move |n| d.join(n)))
-        .chain(caches)
-        .collect()
+    let dirs: Vec<PathBuf> =
+        reprisexdg::config_home().into_iter().chain(apps::default_dirs()).collect();
+    let caches = apps::default_dirs().into_iter().map(|d| d.join("mimeinfo.cache"));
+    (dirs.iter()).flat_map(|d| names.iter().map(move |n| d.join(n))).chain(caches).collect()
 }
 
 /// Each of `paths` that `read` reads, with its text; None when one fails as a broken network mount
@@ -1531,10 +1445,7 @@ impl MimeList {
             let key = (g.clone(), k.trim().to_ascii_lowercase());
             ids.entry(key).or_insert_with(|| apps::split_list(Some(v)));
         }
-        MimeList {
-            ids,
-            shipped: false,
-        }
+        MimeList { ids, shipped: false }
     }
 
     pub fn ids(&self, group: &str, mime: &str) -> &[String] {
@@ -1642,9 +1553,7 @@ fn default_of_names(
                 a.offered()
                     && takes(a)
                     && !removed(a.id.as_str())
-                    && a.mime_types
-                        .iter()
-                        .any(|m| names.contains(&m.to_ascii_lowercase()))
+                    && a.mime_types.iter().any(|m| names.contains(&m.to_ascii_lowercase()))
             })
             .min_by_key(|(_, a)| a.name.to_lowercase())
             .map(|(i, _)| i)
@@ -1658,11 +1567,8 @@ fn default_of_names(
 /// Whether a list takes `id` off one of `names` with none at or above it naming it back. A removal
 /// reaches every program, whichever data dir holds it: simpler than the spec's per-directory one.
 fn removed_in(lists: &[&MimeList], names: &[String], id: &str) -> bool {
-    let names_it = |l: &MimeList, group| {
-        names
-            .iter()
-            .any(|m| l.ids(group, m).iter().any(|i| i == id))
-    };
+    let names_it =
+        |l: &MimeList, group| names.iter().any(|m| l.ids(group, m).iter().any(|i| i == id));
     (lists.iter().enumerate()).any(|(at, l)| {
         names_it(l, "Removed Associations")
             && !lists[..=at]
@@ -1775,12 +1681,10 @@ fn edit_defaults_in(path: &Path, edits: &[(String, Option<String>)]) -> std::io:
 
 /// `Some(id)` sets the type's default ([`with_default`]), None drops it ([`without_default`]).
 pub fn with_edits(text: &str, edits: &[(String, Option<String>)]) -> String {
-    edits
-        .iter()
-        .fold(text.to_string(), |t, (mime, id)| match id {
-            Some(id) => with_default(&t, mime, id),
-            None => without_default(&t, mime),
-        })
+    edits.iter().fold(text.to_string(), |t, (mime, id)| match id {
+        Some(id) => with_default(&t, mime, id),
+        None => without_default(&t, mime),
+    })
 }
 
 pub fn without_default(text: &str, mime: &str) -> String {
@@ -1862,11 +1766,7 @@ pub fn format_size_floor(bytes: u64) -> String {
     if bytes < 1024 {
         return short_size_floor(bytes);
     }
-    tr!(
-        "size-with-bytes",
-        size = short_size_floor(bytes),
-        bytes = bytes
-    )
+    tr!("size-with-bytes", size = short_size_floor(bytes), bytes = bytes)
 }
 
 /// `n` with its digits grouped as the locale groups them: "13,207,024,435".
@@ -1877,20 +1777,11 @@ pub fn thousands(n: u64) -> String {
 /// "3 Files, 1 Folder"; "At least ..." when `partial` ([`FolderTotals::partial`]).
 pub fn format_contains(files: u64, folders: u64, partial: bool) -> String {
     let partial = if partial { "yes" } else { "no" };
-    tr!(
-        "props-contains",
-        files = files,
-        folders = folders,
-        partial = partial
-    )
+    tr!("props-contains", files = files, folders = folders, partial = partial)
 }
 
 pub fn at_least_size(size: String, partial: bool) -> String {
-    if partial {
-        tr!("props-size-at-least", size = size)
-    } else {
-        size
-    }
+    if partial { tr!("props-size-at-least", size = size) } else { size }
 }
 
 /// The Properties sheet's date: "Today, September 10, 2026, 9:32:37 PM" (24-hour when `is_12h` is false).
@@ -1905,11 +1796,7 @@ pub fn format_pane_time(secs: i64, is_12h: bool) -> String {
 
 /// Days from 1970-01-01, so subtracting two gives the days between.
 fn civil_day(t: &libc::tm) -> i64 {
-    let (y, m, d) = (
-        t.tm_year as i64 + 1900,
-        t.tm_mon as i64 + 1,
-        t.tm_mday as i64,
-    );
+    let (y, m, d) = (t.tm_year as i64 + 1900, t.tm_mon as i64 + 1, t.tm_mday as i64);
     // March-based years, so a leap day falls at the end.
     let y = y - i64::from(m <= 2);
     let era = if y >= 0 { y } else { y - 399 } / 400;
@@ -1948,9 +1835,7 @@ fn long_date_in(secs: i64, now: i64, is_12h: bool, seconds: bool, locale: &str) 
 }
 
 fn now_secs() -> i64 {
-    std::time::SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs() as i64)
+    std::time::SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64)
 }
 
 #[cfg(test)]

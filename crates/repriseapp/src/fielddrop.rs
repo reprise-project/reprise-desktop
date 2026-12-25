@@ -203,11 +203,7 @@ fn accept(h: &Hover) -> Option<Accept> {
 pub fn accept_as(kind: DropKind, source: Actions) -> Accept {
     Accept {
         kind,
-        actions: Actions {
-            copy: true,
-            move_: kind == DropKind::Text && source.move_,
-            ask: true,
-        },
+        actions: Actions { copy: true, move_: kind == DropKind::Text && source.move_, ask: true },
         preferred: Some(DragAction::Copy),
         in_place: false,
     }
@@ -248,13 +244,7 @@ pub(crate) fn event(
     px: u32,
 ) -> Option<(Reply, form::Event)> {
     let reply = match ev {
-        Event::DragEnter {
-            x,
-            y,
-            offered,
-            source,
-            ..
-        } => {
+        Event::DragEnter { x, y, offered, source, .. } => {
             let h = Hover {
                 kind: kind_for(*offered),
                 copies: false,
@@ -290,10 +280,7 @@ pub(crate) fn event(
                 return None;
             }
             let h = (*hover)?;
-            Reply {
-                tick: form.scrolls(text, px),
-                ..over(form, &h, text, px)
-            }
+            Reply { tick: form.scrolls(text, px), ..over(form, &h, text, px) }
         }
         Event::DragLeave { landed: Some(drop) } => {
             landed.remove(drop);
@@ -301,10 +288,7 @@ pub(crate) fn event(
         }
         Event::DragLeave { landed: None } => {
             *hover = None;
-            Reply {
-                redraw: form.drag_leave(),
-                ..Reply::none()
-            }
+            Reply { redraw: form.drag_leave(), ..Reply::none() }
         }
         Event::DragLanded { drop, .. } => {
             *hover = None;
@@ -313,9 +297,7 @@ pub(crate) fn event(
             }
             Reply::redraw()
         }
-        Event::DragDrop {
-            data, action, drop, ..
-        } => {
+        Event::DragDrop { data, action, drop, .. } => {
             let changed = (landed.remove(drop)).map_or(form::Event::None, |at| form.drop(at, data));
             let mut reply = Reply::redraw();
             if *action == DragAction::Ask {
@@ -337,10 +319,9 @@ pub(crate) fn orphan(
 ) -> Option<(Reply, form::Event)> {
     let reply = match ev {
         Event::DragLeave { landed: Some(drop) } if landed.remove(drop).is_some() => Reply::none(),
-        Event::DragDrop { action, drop, .. } if landed.remove(drop).is_some() => Reply {
-            answer_drop: (*action == DragAction::Ask).then_some(None),
-            ..Reply::none()
-        },
+        Event::DragDrop { action, drop, .. } if landed.remove(drop).is_some() => {
+            Reply { answer_drop: (*action == DragAction::Ask).then_some(None), ..Reply::none() }
+        }
         _ => return None,
     };
     Some((reply, form::Event::None))
@@ -357,16 +338,8 @@ mod tests {
     use std::path::PathBuf;
 
     const PX: u32 = 11;
-    const TEXT: Offered = Offered {
-        files: false,
-        link: false,
-        text: true,
-    };
-    const FILES: Offered = Offered {
-        files: true,
-        link: false,
-        text: true,
-    };
+    const TEXT: Offered = Offered { files: false, link: false, text: true };
+    const FILES: Offered = Offered { files: true, link: false, text: true };
 
     fn tr() -> TextRenderer {
         TextRenderer::load(&reprisekit::theme::FontConfig::default())
@@ -390,25 +363,11 @@ mod tests {
     }
 
     fn enter(x: i32, offered: Offered) -> Event {
-        Event::DragEnter {
-            x,
-            y: 15,
-            offered,
-            source: Actions::ALL,
-            action: None,
-            own: false,
-        }
+        Event::DragEnter { x, y: 15, offered, source: Actions::ALL, action: None, own: false }
     }
 
     fn drop(data: Dropped, action: DragAction) -> Event {
-        Event::DragDrop {
-            x: 0,
-            y: 0,
-            data,
-            action,
-            source: Actions::ALL,
-            drop: crate::DropId(0),
-        }
+        Event::DragDrop { x: 0, y: 0, data, action, source: Actions::ALL, drop: crate::DropId(0) }
     }
 
     /// `ev` is a drop's data.
@@ -420,11 +379,7 @@ mod tests {
         t: &TextRenderer,
         px: u32,
     ) -> Option<(Reply, form::Event)> {
-        let landed = Event::DragLanded {
-            x: 0,
-            y: 0,
-            drop: crate::DropId(0),
-        };
+        let landed = Event::DragLanded { x: 0, y: 0, drop: crate::DropId(0) };
         event(form, h, l, &landed, t, px);
         event(form, h, l, ev, t, px)
     }
@@ -442,10 +397,7 @@ mod tests {
         let x = 83 + t.measure("a", false, PX);
         let (r, _) = event(&mut f, &mut h, &mut l, &enter(x, TEXT), &t, PX).unwrap();
         let a = r.drag_accept.flatten().expect("the field takes text");
-        assert_eq!(
-            (a.kind, a.preferred),
-            (DropKind::Text, Some(DragAction::Copy))
-        );
+        assert_eq!((a.kind, a.preferred), (DropKind::Text, Some(DragAction::Copy)));
         assert!(a.actions.move_, "Shift moves text");
         assert!(r.redraw, "the drop caret shows");
         let (_, changed) = landed_event(
@@ -471,20 +423,12 @@ mod tests {
         f.items.push(Item::new(
             "arg",
             Rect::new(80, 40, 100, 20),
-            Control::Edit {
-                edit: TextEdit::new("cd", false),
-                first: Cell::new(0),
-                enabled: true,
-            },
+            Control::Edit { edit: TextEdit::new("cd", false), first: Cell::new(0), enabled: true },
         ));
         let (mut h, mut l) = (None, HashMap::new());
         let x = 83 + t.measure("a", false, PX);
         event(&mut f, &mut h, &mut l, &enter(x, TEXT), &t, PX);
-        let first = Event::DragLanded {
-            x,
-            y: 15,
-            drop: crate::DropId(1),
-        };
+        let first = Event::DragLanded { x, y: 15, drop: crate::DropId(1) };
         event(&mut f, &mut h, &mut l, &first, &t, PX);
         assert!(h.is_none(), "the landing ends the drag");
         let second = Event::DragEnter {
@@ -496,10 +440,7 @@ mod tests {
             own: false,
         };
         let (r, _) = event(&mut f, &mut h, &mut l, &second, &t, PX).unwrap();
-        assert!(
-            r.drag_accept.flatten().is_some(),
-            "the second field takes the drag"
-        );
+        assert!(r.drag_accept.flatten().is_some(), "the second field takes the drag");
         let data = Event::DragDrop {
             x: 0,
             y: 0,
@@ -524,11 +465,7 @@ mod tests {
         let (t, mut f, mut h, mut l) = (tr(), field_form("ab"), None, HashMap::new());
         event(&mut f, &mut h, &mut l, &enter(120, TEXT), &t, PX);
         let id = crate::DropId(3);
-        let landed = Event::DragLanded {
-            x: 120,
-            y: 15,
-            drop: id,
-        };
+        let landed = Event::DragLanded { x: 120, y: 15, drop: id };
         event(&mut f, &mut h, &mut l, &landed, &t, PX);
         let gone = Event::DragLeave { landed: Some(id) };
         event(&mut f, &mut h, &mut l, &gone, &t, PX);
@@ -555,11 +492,7 @@ mod tests {
             &mut f,
             &mut h,
             &mut l,
-            &Event::DragLanded {
-                x: 120,
-                y: 15,
-                drop: crate::DropId(0),
-            },
+            &Event::DragLanded { x: 120, y: 15, drop: crate::DropId(0) },
             &t,
             PX,
         );
@@ -569,10 +502,7 @@ mod tests {
         assert_eq!(r.answer_drop, Some(None));
         assert_eq!(changed, form::Event::None);
         assert!(l.is_empty(), "the landing is let go");
-        assert!(
-            orphan(&mut l, &data).is_none(),
-            "another drop goes to the program"
-        );
+        assert!(orphan(&mut l, &data).is_none(), "another drop goes to the program");
     }
 
     #[test]
@@ -582,10 +512,7 @@ mod tests {
         let a = r.drag_accept.flatten().unwrap();
         assert_eq!(a.kind, DropKind::Files);
         assert!(!a.actions.move_, "a path never moves its file");
-        let paths = vec![
-            PathBuf::from("/usr/bin/foot"),
-            PathBuf::from("/tmp/my notes.txt"),
-        ];
+        let paths = vec![PathBuf::from("/usr/bin/foot"), PathBuf::from("/tmp/my notes.txt")];
         let (r, _) = landed_event(
             &mut f,
             &mut h,
@@ -596,11 +523,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(field(&f).text(), "/usr/bin/foot '/tmp/my notes.txt'");
-        assert_eq!(
-            r.answer_drop,
-            Some(Some(DragAction::Copy)),
-            "an asked drop is a copy"
-        );
+        assert_eq!(r.answer_drop, Some(Some(DragAction::Copy)), "an asked drop is a copy");
     }
 
     #[test]
@@ -609,14 +532,8 @@ mod tests {
         event(&mut f, &mut h, &mut l, &enter(120, FILES), &t, PX);
         let files = Event::DragFiles { paths: vec![] };
         let (r, _) = event(&mut f, &mut h, &mut l, &files, &t, PX).unwrap();
-        assert_eq!(
-            r.drag_accept.flatten().map(|a| a.kind),
-            Some(DropKind::Text)
-        );
-        let uris_only = Offered {
-            text: false,
-            ..FILES
-        };
+        assert_eq!(r.drag_accept.flatten().map(|a| a.kind), Some(DropKind::Text));
+        let uris_only = Offered { text: false, ..FILES };
         event(&mut f, &mut h, &mut l, &enter(120, uris_only), &t, PX);
         let (r, _) = event(&mut f, &mut h, &mut l, &files, &t, PX).unwrap();
         assert_eq!(r.drag_accept, Some(None));
@@ -637,63 +554,36 @@ mod tests {
         )
         .unwrap();
         assert_eq!(changed, form::Event::None);
-        assert_eq!(
-            r.answer_drop,
-            Some(None),
-            "an asked drop with nowhere to land is cancelled"
-        );
+        assert_eq!(r.answer_drop, Some(None), "an asked drop with nowhere to land is cancelled");
         assert_eq!(field(&f).text(), "ab");
     }
 
     #[test]
     fn a_drag_resting_at_a_fields_edge_ticks_until_it_leaves() {
-        let (t, mut f, mut h, mut l) = (
-            tr(),
-            field_form("abcdefghijklmnopqrstuvwxyz0123456789"),
-            None,
-            HashMap::new(),
-        );
+        let (t, mut f, mut h, mut l) =
+            (tr(), field_form("abcdefghijklmnopqrstuvwxyz0123456789"), None, HashMap::new());
         let (r, _) = event(&mut f, &mut h, &mut l, &enter(178, TEXT), &t, PX).unwrap();
         assert!(r.tick, "the right band asks for a tick");
         let (r, _) = event(&mut f, &mut h, &mut l, &Event::Tick, &t, PX).unwrap();
         assert!(r.redraw && r.tick);
-        let mid = Event::DragMotion {
-            x: 130,
-            y: 15,
-            action: None,
-        };
+        let mid = Event::DragMotion { x: 130, y: 15, action: None };
         let (r, _) = event(&mut f, &mut h, &mut l, &mid, &t, PX).unwrap();
         assert!(!r.tick, "the middle rests still");
         assert!(
             event(&mut f, &mut h, &mut l, &Event::Tick, &t, PX).is_none(),
             "a tick with nothing to scroll goes to the program"
         );
-        event(
-            &mut f,
-            &mut h,
-            &mut l,
-            &Event::DragLeave { landed: None },
-            &t,
-            PX,
-        );
+        event(&mut f, &mut h, &mut l, &Event::DragLeave { landed: None }, &t, PX);
         assert!(event(&mut f, &mut h, &mut l, &Event::Tick, &t, PX).is_none());
     }
 
     #[test]
     fn a_dropped_file_is_named_in_the_open_folder_and_given_by_path_from_another() {
         let dir = Path::new("/home/u/Documents");
-        let paths = vec![
-            PathBuf::from("/home/u/Documents/my notes.txt"),
-            PathBuf::from("/etc/hosts"),
-        ];
-        assert_eq!(
-            file_names(&paths, Some(dir)),
-            ["my notes.txt", "/etc/hosts"]
-        );
-        assert_eq!(
-            file_names(&paths, None),
-            ["/home/u/Documents/my notes.txt", "/etc/hosts"]
-        );
+        let paths =
+            vec![PathBuf::from("/home/u/Documents/my notes.txt"), PathBuf::from("/etc/hosts")];
+        assert_eq!(file_names(&paths, Some(dir)), ["my notes.txt", "/etc/hosts"]);
+        assert_eq!(file_names(&paths, None), ["/home/u/Documents/my notes.txt", "/etc/hosts"]);
     }
 
     #[test]
@@ -717,13 +607,9 @@ mod tests {
         dlg.set_file_name("old.txt");
         let r_all = Rect::new(0, 0, CLIENT.0, CLIENT.1);
         let x = FIELD_X + 20;
-        let y = (0..CLIENT.1)
-            .find(|&y| dlg.hit(&t, px, r_all, x, y) == Some(Hit::FileName))
-            .unwrap();
-        let mut file = FileDrop {
-            dlg: &mut dlg,
-            host: &mut host,
-        };
+        let y =
+            (0..CLIENT.1).find(|&y| dlg.hit(&t, px, r_all, x, y) == Some(Hit::FileName)).unwrap();
+        let mut file = FileDrop { dlg: &mut dlg, host: &mut host };
         let (mut h, mut l) = (None, HashMap::new());
         let enter = Event::DragEnter {
             x,
@@ -734,39 +620,20 @@ mod tests {
             own: false,
         };
         let (r, _) = event(&mut file, &mut h, &mut l, &enter, &t, px).unwrap();
-        assert_eq!(
-            r.drag_accept.flatten().map(|a| a.kind),
-            Some(DropKind::Files)
-        );
+        assert_eq!(r.drag_accept.flatten().map(|a| a.kind), Some(DropKind::Files));
         let data = Dropped::Files(vec![tmp.join("new.txt")]);
-        let (_, changed) = landed_event(
-            &mut file,
-            &mut h,
-            &mut l,
-            &drop(data, DragAction::Copy),
-            &t,
-            px,
-        )
-        .unwrap();
+        let (_, changed) =
+            landed_event(&mut file, &mut h, &mut l, &drop(data, DragAction::Copy), &t, px).unwrap();
         assert_eq!(changed, form::Event::Changed(FILE_NAME));
         assert_eq!(dlg.file_name(), "new.txt");
 
         let y = (0..CLIENT.1)
             .find(|&y| matches!(dlg.hit(&t, px, r_all, x, y), Some(Hit::Shell(_))))
             .expect("the file list");
-        let mut file = FileDrop {
-            dlg: &mut dlg,
-            host: &mut host,
-        };
+        let mut file = FileDrop { dlg: &mut dlg, host: &mut host };
         for (offered, taken) in [(TEXT, None), (FILES, Some(DropKind::Files))] {
-            let enter = Event::DragEnter {
-                x,
-                y,
-                offered,
-                source: Actions::ALL,
-                action: None,
-                own: false,
-            };
+            let enter =
+                Event::DragEnter { x, y, offered, source: Actions::ALL, action: None, own: false };
             let (r, _) = event(&mut file, &mut h, &mut l, &enter, &t, px).unwrap();
             assert_eq!(r.drag_accept.flatten().map(|a| a.kind), taken);
         }
@@ -823,10 +690,7 @@ mod tests {
             assert_eq!(named_over(&mut f, at, copy.clone(), &t, PX), [taken; 2]);
             assert_eq!(f.drag_leave(), taken.is_some(), "the drop caret");
             let other = vec![PathBuf::from("/a/setup.sh")];
-            assert_eq!(
-                named_over(&mut f, at, other, &t, PX),
-                [Some(DropKind::Files); 2]
-            );
+            assert_eq!(named_over(&mut f, at, other, &t, PX), [Some(DropKind::Files); 2]);
             // Dropped before its files were named.
             let (mut h, mut l) = (None, HashMap::new());
             event(&mut f, &mut h, &mut l, &enter(90, FILES), &t, PX).unwrap();
@@ -863,20 +727,11 @@ mod tests {
         let y = (0..CLIENT.1)
             .find(|&y| dlg.hit(&t, px, all, x, y) == Some(Hit::FileName))
             .expect("File name");
-        let mut file = FileDrop {
-            dlg: &mut dlg,
-            host: &mut host,
-        };
+        let mut file = FileDrop { dlg: &mut dlg, host: &mut host };
         let copy = vec![zip_copy()];
         assert_eq!(named_over(&mut file, at, copy.clone(), &t, px), [None; 2]);
-        file.drop(
-            Landing::Name(NameLanding::List),
-            &Dropped::Files(copy.clone()),
-        );
-        assert_eq!(
-            named_over(&mut file, (x, y), copy.clone(), &t, px),
-            [None; 2]
-        );
+        file.drop(Landing::Name(NameLanding::List), &Dropped::Files(copy.clone()));
+        assert_eq!(named_over(&mut file, (x, y), copy.clone(), &t, px), [None; 2]);
         assert!(!Target::drag_leave(&mut file), "no drop caret is left");
         let (mut h, mut l) = (None, HashMap::new());
         let over = Event::DragEnter {
@@ -897,21 +752,12 @@ mod tests {
 
     #[test]
     fn a_field_that_names_a_file_takes_the_first_file_in_place_of_its_text() {
-        let (t, mut f) = (
-            tr(),
-            Form::new(vec![Item::edit(
-                "path",
-                Rect::new(0, 0, 200, 30),
-                "old text",
-                true,
-            )]),
-        );
+        let (t, mut f) =
+            (tr(), Form::new(vec![Item::edit("path", Rect::new(0, 0, 200, 30), "old text", true)]));
         f.names_a_file("path");
         let (mut h, mut l) = (None, HashMap::new());
         event(&mut f, &mut h, &mut l, &enter(20, FILES), &t, PX).unwrap();
-        let files = ["/a/one two.txt", "/a/three.txt"]
-            .map(PathBuf::from)
-            .to_vec();
+        let files = ["/a/one two.txt", "/a/three.txt"].map(PathBuf::from).to_vec();
         let ev = drop(Dropped::Files(files), DragAction::Copy);
         let (_, changed) = landed_event(&mut f, &mut h, &mut l, &ev, &t, PX).unwrap();
         assert_eq!(changed, form::Event::Changed("path"));

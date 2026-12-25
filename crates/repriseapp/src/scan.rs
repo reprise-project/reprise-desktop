@@ -61,11 +61,7 @@ pub fn labels(devices: &[Device]) -> Vec<String> {
     (devices.iter().zip(&plain))
         .map(|(d, l)| match plain.iter().filter(|o| *o == l).count() {
             1 => l.clone(),
-            _ => tr!(
-                "scan-device-repeated",
-                label = l.as_str(),
-                device = d.name.as_str()
-            ),
+            _ => tr!("scan-device-repeated", label = l.as_str(), device = d.name.as_str()),
         })
         .collect()
 }
@@ -137,10 +133,9 @@ impl Resolutions {
                 let common: Vec<u32> = COMMON_DPI.into_iter().filter(|d| l.contains(d)).collect();
                 if common.is_empty() { l.clone() } else { common }
             }
-            Resolutions::Range(lo, hi) => COMMON_DPI
-                .into_iter()
-                .filter(|d| (lo..=hi).contains(&d))
-                .collect(),
+            Resolutions::Range(lo, hi) => {
+                COMMON_DPI.into_iter().filter(|d| (lo..=hi).contains(&d)).collect()
+            }
         }
     }
 
@@ -178,10 +173,8 @@ pub struct Caps {
 pub fn parse_caps(out: &str) -> Caps {
     let mut caps = Caps::default();
     for line in out.lines() {
-        let Some((name, rest)) = line
-            .trim_start()
-            .strip_prefix("--")
-            .and_then(|l| l.split_once(' '))
+        let Some((name, rest)) =
+            line.trim_start().strip_prefix("--").and_then(|l| l.split_once(' '))
         else {
             continue;
         };
@@ -224,12 +217,7 @@ pub fn parse_caps(out: &str) -> Caps {
 
 fn parse_resolutions(values: &str) -> Resolutions {
     let values = values.trim_end_matches("dpi");
-    let num = |s: &str| {
-        s.trim()
-            .parse::<f64>()
-            .ok()
-            .filter(|v| *v >= 1.0 && *v < 1e6)
-    };
+    let num = |s: &str| s.trim().parse::<f64>().ok().filter(|v| *v >= 1.0 && *v < 1e6);
     if let Some((lo, hi)) = values.split_once("..") {
         return match (num(lo), num(hi)) {
             (Some(lo), Some(hi)) if lo.ceil() <= hi.floor() => {
@@ -238,18 +226,10 @@ fn parse_resolutions(values: &str) -> Resolutions {
             _ => Resolutions::Unknown,
         };
     }
-    let mut list: Vec<u32> = values
-        .split('|')
-        .filter_map(num)
-        .map(|v| v as u32)
-        .collect();
+    let mut list: Vec<u32> = values.split('|').filter_map(num).map(|v| v as u32).collect();
     list.sort_unstable();
     list.dedup();
-    if list.is_empty() {
-        Resolutions::Unknown
-    } else {
-        Resolutions::List(list)
-    }
+    if list.is_empty() { Resolutions::Unknown } else { Resolutions::List(list) }
 }
 
 /// `source` and `mode` are the backend's words.
@@ -264,10 +244,7 @@ pub struct Request {
 impl Request {
     /// Each option and its value is one argument.
     pub fn args(&self) -> Vec<String> {
-        let mut a = vec![
-            format!("--device-name={}", self.device),
-            "--format=png".to_string(),
-        ];
+        let mut a = vec![format!("--device-name={}", self.device), "--format=png".to_string()];
         if let Some(s) = &self.source {
             a.push(format!("--source={s}"));
         }
@@ -303,10 +280,7 @@ pub fn caps(device: &str) -> Result<Caps, Error> {
 
 fn ask(args: &[&str]) -> Result<String, Error> {
     let mut cmd = Command::new(PROGRAM);
-    cmd.args(args)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
+    cmd.args(args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
     match subprocess::run(&mut cmd, ASK_WITHIN) {
         Ok(ran) if ran.status.success() => Ok(ran.stdout),
         Ok(ran) => Err(Error::Failed(last_line(&ran.stderr))),
@@ -334,10 +308,7 @@ fn run_capped(
     cancel: &AtomicBool,
 ) -> Result<Vec<u8>, Error> {
     let end = Instant::now() + within;
-    cmd.stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .process_group(0);
+    cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).process_group(0);
     subprocess::die_with_thread(&mut cmd);
     let mut child = cmd.spawn().map_err(spawn_error)?;
     let group = child.id() as libc::pid_t;
@@ -406,11 +377,7 @@ fn read_out(
         if Instant::now() >= end {
             return Err(Error::Timeout);
         }
-        let mut pfd = libc::pollfd {
-            fd: out.as_raw_fd(),
-            events: libc::POLLIN,
-            revents: 0,
-        };
+        let mut pfd = libc::pollfd { fd: out.as_raw_fd(), events: libc::POLLIN, revents: 0 };
         // SAFETY: `pfd` is one live `pollfd`, matching the count of 1.
         let n = unsafe { libc::poll(&mut pfd, 1, POLL.as_millis() as i32) };
         if n <= 0 {
@@ -436,10 +403,7 @@ fn spawn_error(e: std::io::Error) -> Error {
 /// The last non-empty line of `text`, cut to [`MAX_ERROR_CHARS`].
 fn last_line(text: &str) -> String {
     let line = text.lines().rev().map(str::trim).find(|l| !l.is_empty());
-    line.unwrap_or_default()
-        .chars()
-        .take(MAX_ERROR_CHARS)
-        .collect()
+    line.unwrap_or_default().chars().take(MAX_ERROR_CHARS).collect()
 }
 
 #[cfg(test)]
@@ -491,11 +455,7 @@ mod tests {
                    airscan:e0:Office MFP\teSCL\tOffice MFP\teSCL network scanner\n";
         assert_eq!(
             labels(&parse_devices(out)),
-            [
-                "frontend-tester (test:0)",
-                "frontend-tester (test:1)",
-                "eSCL Office MFP"
-            ]
+            ["frontend-tester (test:0)", "frontend-tester (test:1)", "eSCL Office MFP"]
         );
         assert!(labels(&[]).is_empty());
     }
@@ -506,10 +466,7 @@ mod tests {
         assert_eq!(caps.sources, ["Flatbed", "Automatic Document Feeder"]);
         assert_eq!(
             caps.modes,
-            [
-                (Mode::Grey, "Gray".to_string()),
-                (Mode::Colour, "Color".to_string())
-            ]
+            [(Mode::Grey, "Gray".to_string()), (Mode::Colour, "Color".to_string())]
         );
         assert_eq!(caps.resolutions, Resolutions::Range(1, 1200));
         assert_eq!(caps.resolutions.offered(), COMMON_DPI);
@@ -529,18 +486,10 @@ mod tests {
         assert_eq!(caps.resolutions.offered(), [75, 150, 300, 600]);
         assert_eq!(caps.resolutions.preview(), Some(75));
         let odd = parse_caps("--resolution 90|180dpi [90]\n");
-        assert_eq!(
-            odd.resolutions.offered(),
-            [90, 180],
-            "no common value: its own"
-        );
+        assert_eq!(odd.resolutions.offered(), [90, 180], "no common value: its own");
         assert_eq!(parse_caps("").resolutions.preview(), None);
         let between = parse_caps("--resolution 1.5..1.9dpi [1.7]\n");
-        assert_eq!(
-            between.resolutions,
-            Resolutions::Unknown,
-            "no whole dpi in the range"
-        );
+        assert_eq!(between.resolutions, Resolutions::Unknown, "no whole dpi in the range");
         assert_eq!(between.resolutions.preview(), None);
     }
 
@@ -562,12 +511,7 @@ mod tests {
                 "--resolution=300",
             ]
         );
-        let bare = Request {
-            device: "test:0".into(),
-            source: None,
-            mode: None,
-            dpi: None,
-        };
+        let bare = Request { device: "test:0".into(), source: None, mode: None, dpi: None };
         assert_eq!(bare.args(), ["--device-name=test:0", "--format=png"]);
     }
 
@@ -597,10 +541,7 @@ mod tests {
     fn what_a_scan_leaves_running_is_killed_when_it_ends() {
         let dir = tempfile::tempdir().unwrap();
         let left = dir.path().join("left");
-        let script = format!(
-            "printf png; sleep 60 >/dev/null & echo $! >{}",
-            left.display()
-        );
+        let script = format!("printf png; sleep 60 >/dev/null & echo $! >{}", left.display());
         let out = run_capped(sh(&script), 16, SCAN_WITHIN, &AtomicBool::new(false));
         assert_eq!(out, Ok(b"png".to_vec()));
         let pid = std::fs::read_to_string(&left).unwrap();
@@ -608,9 +549,7 @@ mod tests {
         let alive = || {
             let stat = std::fs::read_to_string(format!("/proc/{}/stat", pid.trim()));
             let stat = stat.unwrap_or_default();
-            let state = stat
-                .rsplit_once(')')
-                .and_then(|(_, r)| r.trim_start().chars().next());
+            let state = stat.rsplit_once(')').and_then(|(_, r)| r.trim_start().chars().next());
             !matches!(state, None | Some('Z' | 'X'))
         };
         while alive() {
@@ -628,9 +567,6 @@ mod tests {
         let never = AtomicBool::new(false);
         let out = run_capped(sh("sleep 30"), 16, Duration::from_millis(200), &never);
         assert_eq!(out, Err(Error::Timeout));
-        assert!(
-            started.elapsed() < Duration::from_secs(10),
-            "neither waits it out"
-        );
+        assert!(started.elapsed() < Duration::from_secs(10), "neither waits it out");
     }
 }

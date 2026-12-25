@@ -175,13 +175,7 @@ fn a_sessions_click_counts_right_after_its_own_moves_and_waits_after_anothers() 
         let other = portal.session(&mut h, MAPS, false);
         let (x, y) = middle(&h, &prompt);
         advance(CONSENT_ARM);
-        moves(
-            &mut h,
-            &mut portal,
-            &own,
-            &other,
-            (f64::from(x), f64::from(y)),
-        );
+        moves(&mut h, &mut portal, &own, &other, (f64::from(x), f64::from(y)));
         for want in [at_once, true] {
             p.side.buttons.clear();
             for state in [KeyState::Pressed, KeyState::Released] {
@@ -228,18 +222,10 @@ fn with_the_right_only_the_person_answers_prompts_that_are_not_another_apps_perm
     use PromptKind::{Control, Permission};
     let told = [
         ("another app's permission", Some((Permission, CHAT)), true),
-        (
-            "remote control or input capture",
-            Some((Control, CHAT)),
-            false,
-        ),
+        ("remote control or input capture", Some((Control, CHAT)), false),
         ("its own remote control", Some((Control, DESK)), false),
         ("its own permission", Some((Permission, DESK)), false),
-        (
-            "its own, in other letters",
-            Some((Permission, "org.example.desk")),
-            false,
-        ),
+        ("its own, in other letters", Some((Permission, "org.example.desk")), false),
         ("an app nobody knows", Some((Permission, "")), false),
         ("nothing told of it", None, false),
     ];
@@ -273,10 +259,7 @@ fn a_prompt_told_of_twice_or_no_more_is_the_persons_alone() {
     second.destroy();
     assert!(answers(&mut h, &mut portal, &keys, (&mut p, &prompt)));
     first.destroy();
-    assert!(
-        !answers(&mut h, &mut portal, &keys, (&mut p, &prompt)),
-        "its description went"
-    );
+    assert!(!answers(&mut h, &mut portal, &keys, (&mut p, &prompt)), "its description went");
 }
 
 #[test]
@@ -330,10 +313,7 @@ fn a_libei_sender_answers_and_types_text_only_with_the_right() {
         sender.answer_prompts(allowed);
         device.device().start_emulating(0, 0);
         let text = device.interface::<reis::ei::Text>().expect("text");
-        for state in [
-            reis::ei::keyboard::KeyState::Press,
-            reis::ei::keyboard::KeyState::Released,
-        ] {
+        for state in [reis::ei::keyboard::KeyState::Press, reis::ei::keyboard::KeyState::Released] {
             text.keysym('\u{416}' as u32 | 0x0100_0000, state);
             device.device().frame(0, 0);
         }
@@ -344,10 +324,7 @@ fn a_libei_sender_answers_and_types_text_only_with_the_right() {
         assert_eq!(crate::promptnotice::is_up(&h.state), !allowed);
         p.side.keys.clear();
         let keyboard = device.interface::<reis::ei::Keyboard>().expect("keys");
-        for state in [
-            reis::ei::keyboard::KeyState::Press,
-            reis::ei::keyboard::KeyState::Released,
-        ] {
+        for state in [reis::ei::keyboard::KeyState::Press, reis::ei::keyboard::KeyState::Released] {
             keyboard.key(KEY_A, state);
             device.device().frame(0, 0);
         }
@@ -448,12 +425,8 @@ fn the_right_never_reaches_the_session_end_box() {
 
 #[test]
 fn the_right_picks_an_area_for_another_app() {
-    for (asker, may) in [
-        (Some(CHAT), true),
-        (Some(DESK), false),
-        (Some(""), false),
-        (None, false),
-    ] {
+    for (asker, may) in [(Some(CHAT), true), (Some(DESK), false), (Some(""), false), (None, false)]
+    {
         let mut h = Harness::new();
         h.output("o", 800, 600);
         let mut portal = Portal::new(&mut h);
@@ -468,10 +441,8 @@ fn the_right_picks_an_area_for_another_app() {
         h.roundtrip(&mut portal.c);
         let v = h.state.panels.region.as_mut().expect("the overlay is open");
         v.arm();
-        for (x, y, state) in [
-            (100.0, 100.0, KeyState::Pressed),
-            (300.0, 200.0, KeyState::Released),
-        ] {
+        for (x, y, state) in [(100.0, 100.0, KeyState::Pressed), (300.0, 200.0, KeyState::Released)]
+        {
             keys.pointer_motion_absolute("o".into(), x, y);
             keys.pointer_button(LEFT, state);
             h.roundtrip(&mut portal.c);
@@ -530,11 +501,7 @@ fn an_input_methods_keys_for_two_sessions_have_the_right_only_when_it_is_the_key
     for (first, second) in [(true, false), (false, true)] {
         let what = format!("{first} {second}");
         let turn = |codes, echo| mixed_turn(first, second, codes, echo);
-        assert_eq!(
-            turn([KEY_A, KEY_B], KEY_A),
-            first,
-            "{what}: the first's key"
-        );
+        assert_eq!(turn([KEY_A, KEY_B], KEY_A), first, "{what}: the first's key");
         assert_eq!(turn([KEY_A, KEY_B], KEY_B), second, "{what}: the second's");
         assert!(!turn([KEY_A, KEY_A], KEY_A), "{what}: a key both pressed");
         assert!(!turn([KEY_A, KEY_B], NEW), "{what}: a key neither pressed");

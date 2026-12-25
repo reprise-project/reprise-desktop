@@ -43,10 +43,9 @@ impl fmt::Debug for AccountRequest {
                 .field("login_password", &redacted)
                 .field("remote_password", &redacted)
                 .finish(),
-            AccountRequest::ClearRemotePassword { .. } => f
-                .debug_struct("ClearRemotePassword")
-                .field("login_password", &redacted)
-                .finish(),
+            AccountRequest::ClearRemotePassword { .. } => {
+                f.debug_struct("ClearRemotePassword").field("login_password", &redacted).finish()
+            }
         }
     }
 }
@@ -54,14 +53,9 @@ impl fmt::Debug for AccountRequest {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum AccountReply {
-    Status {
-        remote_password: RemotePassword,
-        access: RemoteAccess,
-    },
+    Status { remote_password: RemotePassword, access: RemoteAccess },
     Done,
-    Refused {
-        reason: AccountRefusal,
-    },
+    Refused { reason: AccountRefusal },
 }
 
 /// As the login manager decides it.
@@ -166,10 +160,7 @@ mod tests {
 
     #[test]
     fn a_remote_password_is_refused_below_twelve_characters() {
-        assert_eq!(
-            refusal("login", "tr0ub4dor&3"),
-            Some(AccountRefusal::TooShort)
-        );
+        assert_eq!(refusal("login", "tr0ub4dor&3"), Some(AccountRefusal::TooShort));
         assert_eq!(refusal("login", "tr0ub4dor&3x"), None);
         assert_eq!(
             refusal("login", "ééééééééééé"),
@@ -180,25 +171,13 @@ mod tests {
 
     #[test]
     fn a_remote_password_equal_to_the_login_password_is_refused() {
-        assert_eq!(
-            refusal("correct horse", "correct horse"),
-            Some(AccountRefusal::SameAsLogin)
-        );
+        assert_eq!(refusal("correct horse", "correct horse"), Some(AccountRefusal::SameAsLogin));
     }
 
     #[test]
     fn a_common_remote_password_is_refused_in_any_case() {
-        for common in [
-            "password1234",
-            "Password1234",
-            "1QAZ2WSX3EDC",
-            "qwertyuiop123",
-        ] {
-            assert_eq!(
-                refusal("login", common),
-                Some(AccountRefusal::TooCommon),
-                "{common}"
-            );
+        for common in ["password1234", "Password1234", "1QAZ2WSX3EDC", "qwertyuiop123"] {
+            assert_eq!(refusal("login", common), Some(AccountRefusal::TooCommon), "{common}");
         }
         assert_eq!(refusal("login", "password1234!"), None);
     }
@@ -206,11 +185,7 @@ mod tests {
     #[test]
     fn a_remote_password_of_one_character_repeated_is_refused_as_common() {
         for repeated in ["zzzzzzzzzzzz", "éééééééééééé", "            "] {
-            assert_eq!(
-                refusal("login", repeated),
-                Some(AccountRefusal::TooCommon),
-                "{repeated:?}"
-            );
+            assert_eq!(refusal("login", repeated), Some(AccountRefusal::TooCommon), "{repeated:?}");
         }
         assert_eq!(refusal("login", "zzzzzzzzzzzy"), None);
     }
@@ -232,18 +207,14 @@ mod tests {
     #[test]
     fn wire_shapes_are_pinned() {
         assert_eq!(
-            body(&AccountReply::Refused {
-                reason: AccountRefusal::SameAsLogin
-            }),
+            body(&AccountReply::Refused { reason: AccountRefusal::SameAsLogin }),
             r#"{"refused":{"reason":"same_as_login"}}"#
         );
         assert_eq!(body(&AccountRequest::Status), r#""status""#);
         assert_eq!(
             body(&AccountReply::Status {
                 remote_password: RemotePassword::TooShort,
-                access: RemoteAccess::NotInGroup {
-                    group: "rdp users".into()
-                },
+                access: RemoteAccess::NotInGroup { group: "rdp users".into() },
             }),
             r#"{"status":{"remote_password":"too_short","access":{"not_in_group":{"group":"rdp users"}}}}"#
         );
@@ -265,14 +236,10 @@ mod tests {
 
     #[test]
     fn a_clear_remote_password_round_trips_with_its_password_in_hex() {
-        let sent = AccountRequest::ClearRemotePassword {
-            login_password: Zeroizing::new("é𝄞".into()),
-        };
+        let sent =
+            AccountRequest::ClearRemotePassword { login_password: Zeroizing::new("é𝄞".into()) };
         let json = body(&sent);
-        assert_eq!(
-            json,
-            r#"{"clear_remote_password":{"login_password":"c3a9f09d849e"}}"#
-        );
+        assert_eq!(json, r#"{"clear_remote_password":{"login_password":"c3a9f09d849e"}}"#);
         assert_eq!(decode::<AccountRequest>(json.as_bytes()).unwrap(), sent);
     }
 
@@ -289,9 +256,6 @@ mod tests {
             assert!(!shown.contains("hunter2"), "{shown}");
             assert!(!shown.contains("swordfish"), "{shown}");
         }
-        assert_eq!(
-            format!("{clear:?}"),
-            "ClearRemotePassword { login_password: <redacted> }"
-        );
+        assert_eq!(format!("{clear:?}"), "ClearRemotePassword { login_password: <redacted> }");
     }
 }

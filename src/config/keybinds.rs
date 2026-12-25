@@ -140,9 +140,7 @@ impl Action {
 
     pub fn from_parts(action: &str, command: Option<&str>) -> Result<Action, String> {
         if action == "spawn" {
-            return Ok(Action::Spawn(
-                command.ok_or("spawn needs a command")?.to_string(),
-            ));
+            return Ok(Action::Spawn(command.ok_or("spawn needs a command")?.to_string()));
         }
         let action = repriseconf::keybind::current_name(action);
         if let Some((_, a)) = NAMED_ACTIONS.iter().find(|(n, _)| *n == action) {
@@ -180,10 +178,7 @@ pub(crate) const NAMED_ACTIONS: &[(&str, Action)] = &[
     ("logoff", Action::LogOff),
     ("turnoff", Action::TurnOff),
     ("windowmenu", Action::WindowMenu),
-    (
-        reprisefs::quicklaunch::SHOW_DESKTOP_ACTION,
-        Action::ShowDesktop,
-    ),
+    (reprisefs::quicklaunch::SHOW_DESKTOP_ACTION, Action::ShowDesktop),
     ("minimize-others", Action::MinimizeOthers),
     ("minimize-all", Action::MinimizeAll),
     ("restore-minimized", Action::RestoreMinimized),
@@ -196,14 +191,8 @@ pub(crate) const NAMED_ACTIONS: &[(&str, Action)] = &[
     ("tab-prev", Action::Tab(true)),
     ("desktop-prev", Action::Desktop(crate::desktops::Step::Prev)),
     ("desktop-next", Action::Desktop(crate::desktops::Step::Next)),
-    (
-        "desktop-carry-prev",
-        Action::CarryToDesktop(crate::desktops::Step::Prev),
-    ),
-    (
-        "desktop-carry-next",
-        Action::CarryToDesktop(crate::desktops::Step::Next),
-    ),
+    ("desktop-carry-prev", Action::CarryToDesktop(crate::desktops::Step::Prev)),
+    ("desktop-carry-next", Action::CarryToDesktop(crate::desktops::Step::Next)),
     ("all-desktops", Action::AllDesktops),
     ("do-not-disturb", Action::DoNotDisturb),
     ("notifications", Action::Notifications),
@@ -213,26 +202,14 @@ pub(crate) const NAMED_ACTIONS: &[(&str, Action)] = &[
     ("snap-up", Action::Snap(crate::snap::Dir::Up)),
     ("snap-down", Action::Snap(crate::snap::Dir::Down)),
     ("snap-layouts", Action::SnapLayouts),
-    (
-        "move-output-left",
-        Action::MoveToOutput(crate::snap::Dir::Left),
-    ),
-    (
-        "move-output-right",
-        Action::MoveToOutput(crate::snap::Dir::Right),
-    ),
+    ("move-output-left", Action::MoveToOutput(crate::snap::Dir::Left)),
+    ("move-output-right", Action::MoveToOutput(crate::snap::Dir::Right)),
     ("move-output-up", Action::MoveToOutput(crate::snap::Dir::Up)),
-    (
-        "move-output-down",
-        Action::MoveToOutput(crate::snap::Dir::Down),
-    ),
+    ("move-output-down", Action::MoveToOutput(crate::snap::Dir::Down)),
     ("display-switcher", Action::DisplaySwitcher),
     ("zoom-in", Action::Zoom(crate::magnifier::ZoomStep::In)),
     ("zoom-out", Action::Zoom(crate::magnifier::ZoomStep::Out)),
-    (
-        "zoom-reset",
-        Action::Zoom(crate::magnifier::ZoomStep::Reset),
-    ),
+    ("zoom-reset", Action::Zoom(crate::magnifier::ZoomStep::Reset)),
     ("color-filter", Action::ColorFilter),
     ("screen-reader", Action::ScreenReader),
     ("launcher", Action::Launcher),
@@ -310,8 +287,7 @@ impl Keybind {
 
     /// A modifier-only chord ("Shift+Alt_L") fires on release via `keyroute::ChordState`.
     pub fn is_chord(&self) -> bool {
-        self.key()
-            .is_some_and(|sym| crate::keyroute::modifier_key(sym).is_some())
+        self.key().is_some_and(|sym| crate::keyroute::modifier_key(sym).is_some())
     }
 }
 
@@ -321,22 +297,13 @@ pub(super) fn global_shortcuts(list: Vec<FileGlobalShortcut>) -> Vec<GlobalShort
     let mut out: Vec<GlobalShortcut> = Vec::new();
     for e in list {
         if out.iter().any(|o| o.app == e.app && o.id == e.id) {
-            log::warn!(
-                "global_shortcuts: {} {} is listed twice; the first counts",
-                e.app,
-                e.id
-            );
+            log::warn!("global_shortcuts: {} {} is listed twice; the first counts", e.app, e.id);
             continue;
         }
         let chord = if e.keys.is_empty() {
             None
         } else if repriseconf::keybind::modifier_only(&e.keys) {
-            log::warn!(
-                "global_shortcuts: {} {}: {:?} is modifier-only",
-                e.app,
-                e.id,
-                e.keys
-            );
+            log::warn!("global_shortcuts: {} {}: {:?} is modifier-only", e.app, e.id, e.keys);
             None
         } else if repriseconf::keybind::types_text(&e.keys) {
             log::warn!(
@@ -403,9 +370,5 @@ pub fn parse_chord(s: &str) -> Result<(u32, Trigger), String> {
 
 pub(super) fn bind(keys: &str, action: Action) -> Keybind {
     let (mods, trigger) = parse_chord(keys).expect("default keybind");
-    Keybind {
-        mods,
-        trigger,
-        action,
-    }
+    Keybind { mods, trigger, action }
 }

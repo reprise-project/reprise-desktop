@@ -9,14 +9,8 @@ fn entries(names: &[&str]) -> Vec<Entry> {
     names
         .iter()
         .map(|n| match n.strip_suffix('/') {
-            Some(d) => Entry {
-                name: d.into(),
-                dir: true,
-            },
-            None => Entry {
-                name: n.to_string(),
-                dir: false,
-            },
+            Some(d) => Entry { name: d.into(), dir: true },
+            None => Entry { name: n.to_string(), dir: false },
         })
         .collect()
 }
@@ -31,26 +25,13 @@ fn typed(pc: &mut PathComplete, edit: &mut TextEdit, s: &str) {
 /// none.
 fn serve(pc: &mut PathComplete, edit: &mut TextEdit, fs: &[(&str, &[&str])]) {
     while let Some(w) = pc.take_want() {
-        let names = fs
-            .iter()
-            .find(|(d, _)| *d == w.dir)
-            .map_or(&[][..], |f| f.1);
+        let names = fs.iter().find(|(d, _)| *d == w.dir).map_or(&[][..], |f| f.1);
         pc.set_listing(edit, &w, entries(names));
     }
 }
 
-const HOME: (&str, &[&str]) = (
-    "~/",
-    &[
-        "Documents/",
-        "Downloads/",
-        "Desktop/",
-        "Docs.txt",
-        ".config/",
-        ".bashrc",
-        "notes",
-    ],
-);
+const HOME: (&str, &[&str]) =
+    ("~/", &["Documents/", "Downloads/", "Desktop/", "Docs.txt", ".config/", ".bashrc", "notes"]);
 
 fn shown(edit: &TextEdit) -> (&str, &str) {
     let sel = edit.selection();
@@ -63,11 +44,7 @@ fn split_finds_the_folder_part_and_the_name_being_typed() {
     assert_eq!(split("/usr/sh", Scope::Rooted), Some((0, 5)));
     assert_eq!(split("gimp ~/Pic", Scope::Rooted), Some((5, 7)));
     assert_eq!(split("/home/u/My Doc", Scope::Rooted), Some((0, 8)));
-    assert_eq!(
-        split("firefox", Scope::Rooted),
-        None,
-        "a command is no path"
-    );
+    assert_eq!(split("firefox", Scope::Rooted), None, "a command is no path");
     assert_eq!(split("rep", Scope::Relative), Some((0, 0)));
     assert_eq!(split("sub/x", Scope::Relative), Some((0, 4)));
     assert_eq!(split("~", Scope::Rooted), None, "a bare tilde");
@@ -88,11 +65,7 @@ fn split_rooted_after_a_multibyte_space() {
 fn a_shell_line_completes_its_last_word_with_escaped_spaces() {
     assert_eq!(split("~/My\\ Al", Scope::Shell), Some((0, 2)));
     assert_eq!(split("mpv ~/My\\ Music/Al", Scope::Shell), Some((4, 16)));
-    assert_eq!(
-        split("mpv ~/My Al", Scope::Shell),
-        None,
-        "Al is a word of its own"
-    );
+    assert_eq!(split("mpv ~/My Al", Scope::Shell), None, "Al is a word of its own");
     assert_eq!(split("~/a\\", Scope::Shell), None, "a trailing backslash");
     assert_eq!(split("~/$HOME", Scope::Shell), None, "an expansion");
     assert_eq!(split("~/'a b'", Scope::Shell), None, "quoted names");
@@ -100,10 +73,8 @@ fn a_shell_line_completes_its_last_word_with_escaped_spaces() {
 
 #[test]
 fn a_shell_line_lists_its_folder_unescaped_and_writes_names_escaped() {
-    let fs: &[(&str, &[&str])] = &[
-        ("~/", &["My Music/", "Docs/"]),
-        ("~/My Music/", &["A;b $(x)", "Album/", "line\nbreak"]),
-    ];
+    let fs: &[(&str, &[&str])] =
+        &[("~/", &["My Music/", "Docs/"]), ("~/My Music/", &["A;b $(x)", "Album/", "line\nbreak"])];
     let mut pc = PathComplete::new(Scope::Shell);
     let mut edit = TextEdit::new("", false);
     typed(&mut pc, &mut edit, "~/My");
@@ -120,10 +91,7 @@ fn a_shell_line_lists_its_folder_unescaped_and_writes_names_escaped() {
     assert!(pc.nav(&mut edit, Key::Down));
     assert!(pc.nav(&mut edit, Key::Enter));
     assert_eq!(edit.text(), "~/My\\ Music/A\\;b\\ \\$\\(x\\)");
-    assert_eq!(
-        shell_word(edit.text()).as_deref(),
-        Some("~/My Music/A;b $(x)")
-    );
+    assert_eq!(shell_word(edit.text()).as_deref(), Some("~/My Music/A;b $(x)"));
 
     let mut pc = PathComplete::new(Scope::Shell);
     let mut edit = TextEdit::new("", false);
@@ -139,14 +107,7 @@ fn typing_asks_for_the_folder_once_and_completes_the_common_prefix_selected() {
     typed(&mut pc, &mut edit, "~/");
     assert_eq!(pc.take_want().map(|w| w.dir), Some("~/".into()));
     assert_eq!(pc.take_want(), None, "asked once");
-    pc.set_listing(
-        &mut edit,
-        &Want {
-            dir: "~/".into(),
-            era: 0,
-        },
-        entries(HOME.1),
-    );
+    pc.set_listing(&mut edit, &Want { dir: "~/".into(), era: 0 }, entries(HOME.1));
     typed(&mut pc, &mut edit, "Do");
     assert_eq!(pc.take_want(), None, "the same folder is not listed again");
     assert_eq!(pc.rows(), ["Documents/", "Downloads/", "Docs.txt"]);
@@ -173,10 +134,7 @@ fn folders_come_first_then_files_and_hidden_names_only_after_a_dot() {
     let mut edit = TextEdit::new("", false);
     typed(&mut pc, &mut edit, "~/");
     serve(&mut pc, &mut edit, &[HOME]);
-    assert_eq!(
-        pc.rows(),
-        ["Desktop/", "Documents/", "Downloads/", "Docs.txt", "notes"]
-    );
+    assert_eq!(pc.rows(), ["Desktop/", "Documents/", "Downloads/", "Docs.txt", "notes"]);
     typed(&mut pc, &mut edit, ".");
     assert_eq!(pc.rows(), [".config/", ".bashrc"]);
 }
@@ -226,55 +184,31 @@ fn down_and_enter_take_a_row_and_a_folder_lists_its_contents_next() {
     assert!(pc.nav(&mut edit, Key::Enter));
     assert_eq!(edit.text(), "~/Desktop/");
     assert_eq!((edit.caret(), edit.has_selection()), (10, false));
-    serve(
-        &mut pc,
-        &mut edit,
-        &[HOME, ("~/Desktop/", &["a.txt", "b/"])],
-    );
+    serve(&mut pc, &mut edit, &[HOME, ("~/Desktop/", &["a.txt", "b/"])]);
     assert_eq!(pc.rows(), ["b/", "a.txt"]);
-    assert_eq!(
-        edit.text(),
-        "~/Desktop/",
-        "nothing completes inline on its own"
-    );
+    assert_eq!(edit.text(), "~/Desktop/", "nothing completes inline on its own");
 }
 
 #[test]
 fn a_shell_line_with_no_path_lists_program_names_without_case_and_completes_none_inline() {
     let mut pc = PathComplete::new(Scope::Shell);
-    pc.set_names(
-        ["Paint", "Task Manager", "Terminal"]
-            .map(String::from)
-            .to_vec(),
-    );
+    pc.set_names(["Paint", "Task Manager", "Terminal"].map(String::from).to_vec());
     let mut edit = TextEdit::new("", false);
     typed(&mut pc, &mut edit, "t");
     assert_eq!(pc.rows(), ["Task Manager", "Terminal"]);
     assert_eq!(shown(&edit), ("t", ""), "names complete in the list only");
     assert_eq!(pc.take_want(), None, "no folder is listed");
     typed(&mut pc, &mut edit, "ask  m");
-    assert_eq!(
-        pc.rows(),
-        ["Task Manager"],
-        "spaces fold as Run's lookup folds them"
-    );
+    assert_eq!(pc.rows(), ["Task Manager"], "spaces fold as Run's lookup folds them");
     assert!(pc.nav(&mut edit, Key::Down));
     assert!(pc.nav(&mut edit, Key::Enter));
-    assert_eq!(
-        edit.text(),
-        "Task Manager",
-        "the row replaces the whole line"
-    );
+    assert_eq!(edit.text(), "Task Manager", "the row replaces the whole line");
     assert!(!pc.is_open(), "a whole name lists nothing");
     let mut edit = TextEdit::new("", false);
     typed(&mut pc, &mut edit, "paint");
     assert!(!pc.is_open(), "a whole name lists nothing");
     typed(&mut pc, &mut edit, " ~/D");
-    assert_eq!(
-        pc.take_want().map(|w| w.dir),
-        Some("~/".into()),
-        "a path still completes"
-    );
+    assert_eq!(pc.take_want().map(|w| w.dir), Some("~/".into()), "a path still completes");
 }
 
 #[test]
@@ -285,11 +219,7 @@ fn enter_with_nothing_highlighted_closes_and_goes_on_to_the_owner() {
     serve(&mut pc, &mut edit, &[HOME]);
     assert!(!pc.nav(&mut edit, Key::Enter));
     assert!(!pc.is_open());
-    assert_eq!(
-        edit.text(),
-        "~/Downloads/",
-        "the shown completion is what runs"
-    );
+    assert_eq!(edit.text(), "~/Downloads/", "the shown completion is what runs");
 }
 
 #[test]
@@ -308,22 +238,13 @@ fn tab_takes_the_tail_and_escape_drops_it() {
     serve(&mut pc, &mut edit, &[HOME]);
     assert!(pc.nav(&mut edit, Key::Escape));
     assert_eq!((edit.text(), pc.is_open()), ("~/Dow", false));
-    assert!(
-        !pc.nav(&mut edit, Key::Escape),
-        "a second Escape is the owner's"
-    );
-    assert!(
-        !pc.nav(&mut edit, Key::Tab),
-        "nothing to take: Tab moves on"
-    );
+    assert!(!pc.nav(&mut edit, Key::Escape), "a second Escape is the owner's");
+    assert!(!pc.nav(&mut edit, Key::Tab), "nothing to take: Tab moves on");
 }
 
 #[test]
 fn tab_or_shift_tab_with_nothing_to_take_closes_the_list_and_moves_on() {
-    for key in [
-        form::Key::Tab { back: false },
-        form::Key::Tab { back: true },
-    ] {
+    for key in [form::Key::Tab { back: false }, form::Key::Tab { back: true }] {
         let mut pc = PathComplete::new(Scope::Rooted);
         let mut edit = TextEdit::new("", false);
         typed(&mut pc, &mut edit, "~/Do");
@@ -340,21 +261,9 @@ fn tab_or_shift_tab_with_nothing_to_take_closes_the_list_and_moves_on() {
 fn a_move_over_the_tail_keeps_it_as_typed_text() {
     for (ek, caret) in [
         (EditKey::End { select: false }, 12),
-        (
-            EditKey::Right {
-                select: false,
-                word: false,
-            },
-            12,
-        ),
+        (EditKey::Right { select: false, word: false }, 12),
         (EditKey::Home { select: false }, 0),
-        (
-            EditKey::Left {
-                select: false,
-                word: false,
-            },
-            5,
-        ),
+        (EditKey::Left { select: false, word: false }, 5),
     ] {
         let mut pc = PathComplete::new(Scope::Rooted);
         let mut edit = TextEdit::new("", false);
@@ -362,11 +271,7 @@ fn a_move_over_the_tail_keeps_it_as_typed_text() {
         serve(&mut pc, &mut edit, &[HOME]);
         pc.edit(&mut edit, ek.clone());
         assert_eq!(edit.text(), "~/Downloads/", "{ek:?} keeps the tail");
-        assert_eq!(
-            (edit.caret(), edit.has_selection()),
-            (caret, false),
-            "{ek:?}"
-        );
+        assert_eq!((edit.caret(), edit.has_selection()), (caret, false), "{ek:?}");
         assert_eq!(pc.inline.tail(), None, "{ek:?} leaves nothing shown");
     }
 }
@@ -385,26 +290,15 @@ fn a_press_settles_the_completed_tail() {
     };
     let (mut pc, mut edit) = pressed(12);
     pc.edit(&mut edit, EditKey::Insert("x".into()));
-    assert_eq!(
-        edit.text(),
-        "~/Downloads/x",
-        "the key lands after the kept tail"
-    );
-    let left = EditKey::Left {
-        select: false,
-        word: false,
-    };
+    assert_eq!(edit.text(), "~/Downloads/x", "the key lands after the kept tail");
+    let left = EditKey::Left { select: false, word: false };
     let (mut pc, mut edit) = pressed(8);
     pc.edit(&mut edit, left);
     assert_eq!(edit.text(), "~/Downloads/");
     assert_eq!((edit.caret(), edit.has_selection()), (7, false));
     let (mut pc, mut edit) = pressed(12);
     pc.paste(&mut edit, "x");
-    assert_eq!(
-        edit.text(),
-        "~/Downloads/x",
-        "a paste lands at the pressed caret"
-    );
+    assert_eq!(edit.text(), "~/Downloads/x", "a paste lands at the pressed caret");
     pc.edit(&mut edit, EditKey::Undo);
     pc.edit(&mut edit, EditKey::Undo);
     assert_eq!(edit.text(), "~/Dow", "the kept tail is one undo step");
@@ -417,11 +311,7 @@ fn copy_and_select_all_over_the_tail_keep_the_field_and_undo_takes_the_tail_off(
     typed(&mut pc, &mut edit, "~/Dow");
     serve(&mut pc, &mut edit, &[HOME]);
     pc.edit(&mut edit, EditKey::Copy);
-    assert_eq!(
-        shown(&edit),
-        ("~/Dow", "nloads/"),
-        "the copied tail stays selected"
-    );
+    assert_eq!(shown(&edit), ("~/Dow", "nloads/"), "the copied tail stays selected");
     assert_eq!(pc.inline.tail(), None);
     pc.edit(&mut edit, EditKey::SelectAll);
     assert_eq!(edit.selection(), 0..12);
@@ -435,13 +325,7 @@ fn a_caret_off_the_end_closes_the_list() {
     let mut edit = TextEdit::new("", false);
     typed(&mut pc, &mut edit, "~/D");
     serve(&mut pc, &mut edit, &[HOME]);
-    pc.edit(
-        &mut edit,
-        EditKey::Left {
-            select: false,
-            word: false,
-        },
-    );
+    pc.edit(&mut edit, EditKey::Left { select: false, word: false });
     assert!(!pc.is_open());
 }
 
@@ -616,24 +500,11 @@ fn the_wheel_scrolls_a_list_with_more_matches_than_rows_and_keys_bring_the_highl
     assert_eq!(pc.top(4), 6, "no further than the last row");
     let cm = Theme::default().controls();
     let field = Rect::new(0, 0, 200, 21);
-    let lay = layout(
-        &pc,
-        field,
-        Some(Rect::new(0, 0, 200, 21 + 4 * cm.combo_row + 2)),
-        &cm,
-    );
+    let lay = layout(&pc, field, Some(Rect::new(0, 0, 200, 21 + 4 * cm.combo_row + 2)), &cm);
     assert_eq!(lay.rows, 4);
-    assert_eq!(
-        hit(&pc, &lay, 20, lay.list.y + 1),
-        Some(6),
-        "the top row in view"
-    );
+    assert_eq!(hit(&pc, &lay, 20, lay.list.y + 1), Some(6), "the top row in view");
     pc.nav(&mut edit, Key::Down);
-    assert_eq!(
-        (pc.hot(), pc.top(4)),
-        (Some(0), 0),
-        "Down brings row 0 back in view"
-    );
+    assert_eq!((pc.hot(), pc.top(4)), (Some(0), 0), "Down brings row 0 back in view");
     assert!(pc.wheel(4, -3), "up at the top still takes the wheel");
     assert_eq!(pc.top(4), 0);
     pc.close();
@@ -700,18 +571,11 @@ fn the_list_reads_as_a_list_box_with_the_highlight_selected() {
     access(&pc, &lay, &mut tree, crate::access::ROOT);
     let list = crate::access::Tree::id_of(crate::access::ROOT, "completions");
     assert_eq!(tree.get(list).map(|n| n.role()), Some(Role::ListBox));
-    let second = tree
-        .find(Role::ListBoxOption, "Documents/")
-        .expect("an option");
+    let second = tree.find(Role::ListBoxOption, "Documents/").expect("an option");
     assert_eq!(tree.get(second).unwrap().is_selected(), Some(true));
-    let first = tree
-        .find(Role::ListBoxOption, "Desktop/")
-        .expect("an option");
+    let first = tree.find(Role::ListBoxOption, "Desktop/").expect("an option");
     assert_eq!(tree.get(first).unwrap().is_selected(), Some(false));
-    assert_eq!(
-        crate::access::heard_place(&tree, second),
-        (Some(2), Some(pc.rows().len()))
-    );
+    assert_eq!(crate::access::heard_place(&tree, second), (Some(2), Some(pc.rows().len())));
 }
 
 #[test]
@@ -727,12 +591,7 @@ fn the_file_dialogs_file_name_completes_from_its_folder_on_a_popup() {
             mode: DlgMode::Open,
             multiple: false,
         },
-        vec![Place {
-            label: "My Computer".into(),
-            icon: None,
-            enabled: true,
-            pinned: false,
-        }],
+        vec![Place { label: "My Computer".into(), icon: None, enabled: true, pinned: false }],
     );
     let (w, h) = d.client();
     let r = Rect::new(0, 0, w, h);
@@ -752,11 +611,7 @@ fn the_file_dialogs_file_name_completes_from_its_folder_on_a_popup() {
         tree.find(Role::ListBoxOption, "notes/").is_some(),
         "File name's matches read as a list"
     );
-    let mut p = filedlg::Popped {
-        dlg: &mut d,
-        text: std::rc::Rc::new(text),
-        px,
-    };
+    let mut p = filedlg::Popped { dlg: &mut d, text: std::rc::Rc::new(text), px };
     p.host();
     let spots = p.spots();
     assert_eq!(spots.len(), 1, "the list goes on a popup");
@@ -766,19 +621,9 @@ fn the_file_dialogs_file_name_completes_from_its_folder_on_a_popup() {
     assert!(left.set_keyboard(false) && !left.completion().0.is_open());
     assert!(!left.set_keyboard(true), "and stays closed");
 
-    assert!(matches!(
-        key(&mut d, form::Key::Down),
-        filedlg::Event::Redraw
-    ));
-    assert!(matches!(
-        key(&mut d, form::Key::Enter),
-        filedlg::Event::Redraw
-    ));
-    assert_eq!(
-        d.file_name(),
-        "notes/",
-        "Enter takes the row and opens nothing"
-    );
+    assert!(matches!(key(&mut d, form::Key::Down), filedlg::Event::Redraw));
+    assert!(matches!(key(&mut d, form::Key::Enter), filedlg::Event::Redraw));
+    assert_eq!(d.file_name(), "notes/", "Enter takes the row and opens nothing");
 }
 
 /// Every row, lit or not, keeps its ink at every text size under every interface, at scale 2
@@ -798,10 +643,7 @@ fn the_rows_keep_their_ink_at_every_text_size_and_scale() {
                 let w = ((lay.list.right() + 8) * ps) as u32;
                 let h = ((lay.list.bottom() + 8) * ps) as u32;
                 let mut c = Canvas::with_scale(w, h, cs);
-                let p = Paint {
-                    s: ps,
-                    ..theme.paint()
-                };
+                let p = Paint { s: ps, ..theme.paint() };
                 let px = theme.fonts.size_px * ps as u32;
                 let ((), cuts) =
                     crate::pins::clipped_ink(|| draw(&pc, &mut c, &text, &p, &lay, px));
@@ -812,11 +654,7 @@ fn the_rows_keep_their_ink_at_every_text_size_and_scale() {
             }
         }
     }
-    assert_eq!(
-        cut,
-        Vec::new(),
-        "(look, text size, scale, by the canvas, row, ink rows cut)"
-    );
+    assert_eq!(cut, Vec::new(), "(look, text size, scale, by the canvas, row, ink rows cut)");
 }
 
 #[test]
@@ -828,10 +666,7 @@ fn hover_reports_only_a_move_to_another_row_and_leaves_a_keyed_highlight_lit() {
     assert!(pc.hover(Some(1)), "a new row lights");
     assert_eq!(pc.hot(), Some(1));
     assert!(!pc.hover(Some(1)), "the same row again moves nothing");
-    assert!(
-        pc.hover(None),
-        "off the rows the pointer's highlight goes out"
-    );
+    assert!(pc.hover(None), "off the rows the pointer's highlight goes out");
     assert_eq!(pc.hot(), None);
     assert!(!pc.hover(None));
 

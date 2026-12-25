@@ -60,15 +60,7 @@ fn line(level: Contrast, ground: Color, ink: Color) -> Canvas {
     let mut c = Canvas::new(W, H);
     c.pixels.fill(ground.argb());
     let rect = Rect::new(2, 0, W as i32 - 4, H as i32);
-    t.draw(
-        &mut c,
-        rect,
-        "Reprise text contrast",
-        false,
-        ink,
-        Align::Left,
-        12,
-    );
+    t.draw(&mut c, rect, "Reprise text contrast", false, ink, Align::Left, 12);
     c
 }
 

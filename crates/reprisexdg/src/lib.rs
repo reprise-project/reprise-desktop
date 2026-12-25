@@ -29,10 +29,7 @@ pub fn state_home() -> Option<PathBuf> {
 
 /// `$XDG_DATA_DIRS`, most important first, else `/usr/local/share` and `/usr/share`.
 pub fn data_dirs() -> Vec<PathBuf> {
-    dirs_from(
-        std::env::var_os("XDG_DATA_DIRS"),
-        &["/usr/local/share", "/usr/share"],
-    )
+    dirs_from(std::env::var_os("XDG_DATA_DIRS"), &["/usr/local/share", "/usr/share"])
 }
 
 /// `$XDG_CONFIG_DIRS`, most important first, else `/etc/xdg`.
@@ -56,22 +53,13 @@ fn home(var: &str, fallback: &str) -> Option<PathBuf> {
 
 fn home_from(value: Option<OsString>, home: Option<OsString>, fallback: &str) -> Option<PathBuf> {
     let absolute = |v: OsString| Some(PathBuf::from(v)).filter(|p| p.is_absolute());
-    value
-        .and_then(absolute)
-        .or_else(|| home.and_then(absolute).map(|h| h.join(fallback)))
+    value.and_then(absolute).or_else(|| home.and_then(absolute).map(|h| h.join(fallback)))
 }
 
 fn dirs_from(value: Option<OsString>, default: &[&str]) -> Vec<PathBuf> {
-    let dirs: Vec<PathBuf> = value
-        .iter()
-        .flat_map(std::env::split_paths)
-        .filter(|p| p.is_absolute())
-        .collect();
-    if dirs.is_empty() {
-        default.iter().map(PathBuf::from).collect()
-    } else {
-        dirs
-    }
+    let dirs: Vec<PathBuf> =
+        value.iter().flat_map(std::env::split_paths).filter(|p| p.is_absolute()).collect();
+    if dirs.is_empty() { default.iter().map(PathBuf::from).collect() } else { dirs }
 }
 
 #[cfg(test)]
@@ -88,11 +76,7 @@ mod tests {
             (Some("/x/data"), Some("/home/u"), at("/x/data")),
             (None, Some("/home/u"), at("/home/u/.local/share")),
             (Some(""), Some("/home/u"), at("/home/u/.local/share")),
-            (
-                Some("rel/data"),
-                Some("/home/u"),
-                at("/home/u/.local/share"),
-            ),
+            (Some("rel/data"), Some("/home/u"), at("/home/u/.local/share")),
             (Some("/x/data"), None, at("/x/data")),
             (Some(""), None, None),
             (None, Some(""), None),

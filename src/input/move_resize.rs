@@ -40,22 +40,13 @@ impl State {
         }
         let pos = self.pointer_location();
         let (cx, cy) = (pos.x, pos.y);
-        let press = if self.buttons_down > 0 {
-            self.press_at
-        } else {
-            (cx, cy)
-        };
+        let press = if self.buttons_down > 0 { self.press_at } else { (cx, cy) };
         let caption = title && self.buttons_down > 0;
         let bar = caption && free;
         let grabbed = self.band_drop(press.0, press.1);
         let below_top = (self.output_exactly_at(press.0, press.1))
             .is_none_or(|o| press.1.floor() as i32 > self.usable_area(Some(&o)).y);
-        let start = MoveStart {
-            rect,
-            maximized,
-            restore,
-            free: free && below_top,
-        };
+        let start = MoveStart { rect, maximized, restore, free: free && below_top };
         log::debug!(
             target: "reprise::snapbarview",
             "begin_move {w:?}: bar={bar} (title={title} free={free} buttons_down={})",
@@ -109,11 +100,7 @@ impl State {
         pos: Point<f64, Logical>,
     ) -> Option<(WindowId, (i32, i32))> {
         let w = match self.scene_hit(pos) {
-            Hit::Frame { window, .. }
-            | Hit::Surface {
-                window: Some(window),
-                ..
-            } => window,
+            Hit::Frame { window, .. } | Hit::Surface { window: Some(window), .. } => window,
             _ => return None,
         };
         self.win(w).map(|win| (w, (win.x, win.y)))
@@ -133,8 +120,7 @@ impl State {
 
     /// A drag of `w` leaves its rect: a snap zone, the usable area or the output.
     pub(super) fn fitted(&self, w: WindowId) -> bool {
-        self.win(w)
-            .is_some_and(|w| w.snapped.is_some() || w.maximized || w.fullscreen)
+        self.win(w).is_some_and(|w| w.snapped.is_some() || w.maximized || w.fullscreen)
     }
 
     /// Gives a fitted `w` its earlier size back once a move has really started, held where the
@@ -156,11 +142,7 @@ impl State {
             false => win.shown_frame(cur),
         };
         let r = if win.maximized || win.fullscreen {
-            let saved = if win.maximized {
-                win.saved
-            } else {
-                win.saved_fullscreen
-            };
+            let saved = if win.maximized { win.saved } else { win.saved_fullscreen };
             // Leaving either state cancels the move; it goes on from the new offset.
             let mv = self.interaction;
             self.set_fullscreen(w, false);
@@ -192,9 +174,8 @@ impl State {
             return x;
         };
         let (px, py) = (p.0.floor() as i32, p.1.floor() as i32);
-        let outputs: Vec<Rect> = (self.scene.outputs().iter())
-            .map(|o| self.layout_box(Some(o)))
-            .collect();
+        let outputs: Vec<Rect> =
+            (self.scene.outputs().iter()).map(|o| self.layout_box(Some(o))).collect();
         let open = crate::snap::outer_sides(self.layout_box(Some(&out)), &outputs, px, py);
         let work = self.usable_area(Some(&out));
         crate::snap::drawn_out_x(x, width, work, open, px)
@@ -244,11 +225,7 @@ impl State {
         }
         self.clear_pointer_focus();
         // A keyboard size has no side until an arrow picks one.
-        self.set_cursor(if keyboard {
-            "move"
-        } else {
-            edges.cursor_name()
-        });
+        self.set_cursor(if keyboard { "move" } else { edges.cursor_name() });
     }
 
     pub fn end_interaction(&mut self) {
@@ -276,15 +253,7 @@ impl State {
             return;
         }
         match self.interaction {
-            Interaction::Move {
-                window,
-                snap,
-                start,
-                was_snapped,
-                press,
-                caption,
-                ..
-            } => {
+            Interaction::Move { window, snap, start, was_snapped, press, caption, .. } => {
                 let pos = self.pointer_location();
                 let slop = f64::from(crate::desktop::DRAG_PX);
                 let moved = (pos.x - press.0).abs() >= slop || (pos.y - press.1).abs() >= slop;
@@ -307,9 +276,8 @@ impl State {
                 self.redraw_frame(window);
                 self.redraw_window(window);
                 let pos = self.pointer_location();
-                let hit = self
-                    .win(window)
-                    .map(|w| w.hit_at(pos.x, pos.y, &self.config.theme.metrics));
+                let hit =
+                    self.win(window).map(|w| w.hit_at(pos.x, pos.y, &self.config.theme.metrics));
                 if hit.is_some_and(|h| reprisekit::frame::held_button(h, button).is_some()) {
                     self.caption_action(window, button);
                 }
@@ -336,9 +304,9 @@ impl State {
                 self.end_marquee();
                 self.stir_up(Source::Pointer);
             }
-            Interaction::FieldDrag {
-                editor: crate::caret::Editor::Dialog,
-            } => self.dialog_release(),
+            Interaction::FieldDrag { editor: crate::caret::Editor::Dialog } => {
+                self.dialog_release()
+            }
             Interaction::FieldDrag {
                 editor:
                     crate::caret::Editor::Launcher
@@ -397,9 +365,7 @@ impl State {
                 crate::snapbarview::end(self);
             }
             Interaction::TabPress { window, .. } => self.tab_press_cancelled(window),
-            Interaction::Resize {
-                window, keyboard, ..
-            } => {
+            Interaction::Resize { window, keyboard, .. } => {
                 self.set_resizing(window, false);
                 if keyboard.is_some() {
                     self.cancel_group_resize();
@@ -430,9 +396,7 @@ impl State {
             }
             // A dragged dialog stays where it is.
             Interaction::DialogMove { .. } => {}
-            Interaction::FieldDrag {
-                editor: crate::caret::Editor::Dialog,
-            }
+            Interaction::FieldDrag { editor: crate::caret::Editor::Dialog }
             | Interaction::DialogPress => self.dialog_cancel_press(),
             Interaction::NotifyPress => {
                 crate::notifyview::cancel_press(self);
@@ -460,13 +424,7 @@ impl State {
     /// Escape during a pointer move: the window goes back to its rect, state, pre-snap size, snap
     /// group and zone, and a torn-off tab to its tab.
     pub fn cancel_move(&mut self) {
-        let Interaction::Move {
-            window,
-            start,
-            origin: None,
-            ..
-        } = self.interaction
-        else {
+        let Interaction::Move { window, start, origin: None, .. } = self.interaction else {
             return;
         };
         // For `restore_keyboard`, as Escape on a keyboard move uses it.
@@ -518,15 +476,7 @@ impl State {
 
     /// If one is still owed.
     pub(crate) fn settle_resize(&mut self) {
-        let Interaction::Resize {
-            window,
-            edges,
-            start,
-            cx,
-            cy,
-            owed,
-            ..
-        } = &mut self.interaction
+        let Interaction::Resize { window, edges, start, cx, cy, owed, .. } = &mut self.interaction
         else {
             return;
         };
@@ -551,10 +501,8 @@ impl State {
             return;
         };
         let limits = win.size_limits();
-        let pad = (
-            win.geom.total.0 - win.geom.client.width,
-            win.geom.total.1 - win.geom.client.height,
-        );
+        let pad =
+            (win.geom.total.0 - win.geom.client.width, win.geom.total.1 - win.geom.client.height);
         let mut r = resize_rect(start, edges, dx, dy, limits, pad);
         if let Some(o) = self.output_at(to.0, to.1) {
             r = top_below_top_bar(r, edges, &self.bar_placement(&o));

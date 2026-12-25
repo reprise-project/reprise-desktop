@@ -8,10 +8,7 @@ fn the_window_resizes_and_its_size_is_kept() {
     assert_eq!(min, (556, 528));
     assert_eq!(app.sheet.size, min, "built at its smallest");
     let (w, h) = winstate::DEFAULT;
-    assert!(
-        w * 10 >= min.0 * 13 && h * 10 >= min.1 * 12,
-        "opens noticeably larger"
-    );
+    assert!(w * 10 >= min.0 * 13 && h * 10 >= min.1 * 12, "opens noticeably larger");
     let state = tmp("resize-state").join("settings.toml");
     app.state_path = Some(state.clone());
     let startup = Page::Startup.index();
@@ -42,11 +39,7 @@ fn the_window_resizes_and_its_size_is_kept() {
     assert_eq!(app.sheet.size, (1900, 1000));
     app.event(MAIN, Event::Focus(false), &mut ctx);
     writes_landed(&mut app);
-    assert_eq!(
-        winstate::load(&state, min, 100),
-        (900, 700),
-        "not the screen's"
-    );
+    assert_eq!(winstate::load(&state, min, 100), (900, 700), "not the screen's");
 
     ctx.size = (300, 200);
     ctx.maximized = false;
@@ -64,11 +57,7 @@ fn a_window_shorter_than_the_sheet_keeps_the_open_page_in_the_list() {
     let min = app.min_size(MAIN).unwrap();
     ctx.size = (min.0, 300);
     app.event(MAIN, Event::Resized, &mut ctx);
-    let lay = app
-        .sheet
-        .layout(&ctx.text, ctx.theme.fonts.size_px)
-        .list
-        .expect("list mode");
+    let lay = app.sheet.layout(&ctx.text, ctx.theme.fonts.size_px).list.expect("list mode");
     assert!(lay.scrollbar.is_some(), "the list overflows");
     let propsheet::Nav::List(list) = &app.sheet.nav else {
         panic!("list mode");
@@ -123,13 +112,7 @@ fn a_held_opening_size_is_not_kept() {
     app.event(MAIN, Event::Resized, &mut ctx);
     app.event(MAIN, Event::Focus(false), &mut ctx);
     writes_landed(&mut app);
-    assert_eq!(
-        winstate::kept(&state),
-        winstate::Kept {
-            size: (1200, 1000),
-            text_size: Some(200)
-        }
-    );
+    assert_eq!(winstate::kept(&state), winstate::Kept { size: (1200, 1000), text_size: Some(200) });
 }
 
 #[test]
@@ -144,14 +127,8 @@ fn at_150_percent_the_window_holds_the_grown_sheet() {
     assert_eq!(app.min_size(MAIN), Some(u.size((556, 528))));
     let (w, h) = app.sheet.size;
     assert_eq!(app.sheet.client(), u.size((w, h)));
-    assert!(
-        u.len(w) <= 1000 && u.len(w + 1) > 1000,
-        "{w} is the widest that fits"
-    );
-    assert!(
-        u.len(h) <= 900 && u.len(h + 1) > 900,
-        "{h} is the tallest that fits"
-    );
+    assert!(u.len(w) <= 1000 && u.len(w + 1) > 1000, "{w} is the widest that fits");
+    assert!(u.len(h) <= 900 && u.len(h + 1) > 900, "{h} is the tallest that fits");
 
     ctx.size = (300, 200);
     app.event(MAIN, Event::Resized, &mut ctx);
@@ -180,10 +157,7 @@ fn a_page_opened_at_start_is_in_view_at_150_percent() {
 #[test]
 fn the_opening_size_follows_the_text_size() {
     let mut app = app("opening-size");
-    app.kept = winstate::Kept {
-        size: winstate::DEFAULT,
-        text_size: None,
-    };
+    app.kept = winstate::Kept { size: winstate::DEFAULT, text_size: None };
     let mut ctx = test_ctx();
     ctx.text_size = 200;
     ctx.size = (1112, 1026);
@@ -196,9 +170,7 @@ fn the_opening_size_follows_the_text_size() {
 
 /// On a 1920x1080 output: the work area less the frame and caption.
 fn client_at_200(i: Interface) -> (i32, i32) {
-    let m = reprisekit::interfaces::theme_for(i)
-        .with_text_size(200)
-        .metrics;
+    let m = reprisekit::interfaces::theme_for(i).with_text_size(200).metrics;
     FrameGeometry::client_size_for_total(&m, 1920, 1080 - m.taskbar_height, false, Chrome::WINDOW)
 }
 
@@ -207,11 +179,7 @@ fn client_at_200(i: Interface) -> (i32, i32) {
 #[test]
 fn at_200_percent_a_window_shorter_than_the_sheet_keeps_its_buttons_in_it() {
     let all = [Interface::Classic, Interface::Blue, Interface::Glass];
-    assert_eq!(
-        all.map(|i| client_at_200(i).1),
-        [1000, 990, 974],
-        "Classic, Blue, Glass"
-    );
+    assert_eq!(all.map(|i| client_at_200(i).1), [1000, 990, 974], "Classic, Blue, Glass");
     for i in all {
         let dir = tmp(&format!("resize-200-{}", i.as_str()));
         let path = dir.join("config.toml");
@@ -223,10 +191,7 @@ fn at_200_percent_a_window_shorter_than_the_sheet_keeps_its_buttons_in_it() {
         ctx.text_size = 200;
         let u = ctx.forms().text;
         let (w, h) = client_at_200(i);
-        assert!(
-            u.len(528) > h,
-            "the smallest sheet is taller than the work area"
-        );
+        assert!(u.len(528) > h, "the smallest sheet is taller than the work area");
         ctx.size = (w, h);
         app.event(MAIN, Event::Resized, &mut ctx);
         // Glass's 12 px text widens the page list by 3 px for its longest page name.
@@ -236,10 +201,7 @@ fn at_200_percent_a_window_shorter_than_the_sheet_keeps_its_buttons_in_it() {
         };
         let (sw, sh) = u.size(smallest);
         assert_eq!(app.min_size(MAIN), Some((sw, sh + app.sheet.row_height())));
-        assert_eq!(
-            app.sheet.size.1, 528,
-            "the pages keep their smallest height"
-        );
+        assert_eq!(app.sheet.size.1, 528, "the pages keep their smallest height");
         let client = app.sheet.client();
         assert!(client.1 <= h, "{i:?}: {client:?} fits the window");
         let mut c = Canvas::new(w as u32, h as u32);
@@ -279,14 +241,9 @@ fn at_200_percent_a_window_shorter_than_the_sheet_keeps_its_buttons_in_it() {
         for pg in Page::all() {
             fits(&mut app, pg, false);
         }
-        let managed = remotehost::Remote {
-            manager: true,
-            ..remotehost::Remote::default()
-        };
+        let managed = remotehost::Remote { manager: true, ..remotehost::Remote::default() };
         remote_read(&mut app, managed, None);
-        assert!(pages::managed(
-            &app.sheet.pages[Page::RemoteDesktop.index()]
-        ));
+        assert!(pages::managed(&app.sheet.pages[Page::RemoteDesktop.index()]));
         fits(&mut app, Page::RemoteDesktop, true);
         if i == Interface::Glass {
             // Given back the row's height, only the pages below still run past the window's bottom.
@@ -316,10 +273,7 @@ fn at_200_percent_a_window_shorter_than_the_sheet_keeps_its_buttons_in_it() {
                     );
                     continue;
                 }
-                assert_eq!(
-                    l.bar, None,
-                    "{pg:?} runs past the window by the row at most"
-                );
+                assert_eq!(l.bar, None, "{pg:?} runs past the window by the row at most");
             }
         }
     }
@@ -330,11 +284,7 @@ fn at_200_percent_a_short_window_keeps_three_file_type_rows() {
     for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
         let dir = tmp(&format!("types-200-{}", i.as_str()));
         let path = dir.join("config.toml");
-        std::fs::write(
-            &path,
-            format!("[appearance]\ninterface = \"{}\"\n", i.as_str()),
-        )
-        .unwrap();
+        std::fs::write(&path, format!("[appearance]\ninterface = \"{}\"\n", i.as_str())).unwrap();
         let mut app = SettingsApp::open(path, "us".into());
         app.defaults = Some(defaultspage::tests::defaults());
         app.refill_defaults();
@@ -350,13 +300,9 @@ fn at_200_percent_a_short_window_keeps_three_file_type_rows() {
         let lay = listview::layout(&app.types, app.types_rect(), &ctx.forms().controls());
         assert!(lay.rows >= 3, "{i:?}: {} rows show", lay.rows);
         let bar = lay.scrollbar.expect("more types than rows scroll");
-        assert!(
-            bar.height >= 2 * bar.width,
-            "{i:?}: {bar:?} keeps its arrows apart"
-        );
+        assert!(bar.height >= 2 * bar.width, "{i:?}: {bar:?} keeps its arrows apart");
         let page = app.sheet.layout(&ctx.text, ctx.forms().fonts.size_px).page;
-        app.sheet
-            .wheel(Some(propsheet::Hit::PageBar(BarHit::Track)), 100);
+        app.sheet.wheel(Some(propsheet::Hit::PageBar(BarHit::Track)), 100);
         app.draw(MAIN, &mut c, &ctx);
         let change = app.sheet.open().rect(defaultspage::CHANGE).unwrap();
         let types = app.types_rect();
@@ -377,9 +323,7 @@ fn at_200_percent_a_page_cut_short_leaves_its_scrollbar_room() {
         .flat_map(|s| looks.map(|i| (s, i)))
         .flat_map(|si| [(si, true), (si, false)])
     {
-        let m = reprisekit::interfaces::theme_for(i)
-            .with_text_size(200)
-            .metrics;
+        let m = reprisekit::interfaces::theme_for(i).with_text_size(200).metrics;
         let (w, h) = FrameGeometry::client_size_for_total(
             &m,
             sw,
@@ -421,9 +365,7 @@ fn at_200_percent_a_page_cut_short_leaves_its_scrollbar_room() {
 #[test]
 fn at_200_percent_a_window_narrower_than_the_sheet_keeps_restore_defaults_clear_of_ok() {
     for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
-        let m = reprisekit::interfaces::theme_for(i)
-            .with_text_size(200)
-            .metrics;
+        let m = reprisekit::interfaces::theme_for(i).with_text_size(200).metrics;
         let (w, h) = FrameGeometry::client_size_for_total(
             &m,
             960,
@@ -433,19 +375,12 @@ fn at_200_percent_a_window_narrower_than_the_sheet_keeps_restore_defaults_clear_
         );
         let dir = tmp(&format!("narrow-200-{}", i.as_str()));
         let path = dir.join("config.toml");
-        std::fs::write(
-            &path,
-            format!("[appearance]\ninterface = \"{}\"\n", i.as_str()),
-        )
-        .unwrap();
+        std::fs::write(&path, format!("[appearance]\ninterface = \"{}\"\n", i.as_str())).unwrap();
         let mut app = SettingsApp::open(path, "us".into());
         let mut ctx = test_ctx();
         ctx.theme = reprisekit::interfaces::theme_for(i);
         ctx.text_size = 200;
-        assert!(
-            ctx.forms().text.len(556) > w,
-            "{i:?}: the sheet is wider than {w}"
-        );
+        assert!(ctx.forms().text.len(556) > w, "{i:?}: the sheet is wider than {w}");
         ctx.size = (w, h);
         app.event(MAIN, Event::Resized, &mut ctx);
         let mut c = Canvas::new(w as u32, h as u32);
@@ -460,10 +395,7 @@ fn at_200_percent_a_window_narrower_than_the_sheet_keeps_restore_defaults_clear_
             seen += 1;
             let [ok, cancel, apply] = [propsheet::OK, propsheet::CANCEL, propsheet::APPLY]
                 .map(|id| page.rect(id).unwrap());
-            assert!(
-                restore.right() < ok.x,
-                "{i:?} {pg:?}: {restore:?} clear of OK at {ok:?}"
-            );
+            assert!(restore.right() < ok.x, "{i:?} {pg:?}: {restore:?} clear of OK at {ok:?}");
             assert!(
                 restore.x >= 0 && apply.right() <= w && cancel.x > ok.right(),
                 "{i:?} {pg:?}: the row {restore:?} .. {apply:?} shows in {w}"
@@ -487,11 +419,7 @@ fn a_named_control_shows_once_a_short_window_cuts_its_page() {
     assert!(l.bar.is_some(), "the page scrolls");
     assert_eq!(focused_id(&app), Some(pages::EDIT_FILE));
     let r = app.sheet.open().rect(pages::EDIT_FILE).unwrap();
-    assert!(
-        r.y >= l.page.y && r.bottom() <= l.page.bottom(),
-        "{r:?} shows inside {:?}",
-        l.page
-    );
+    assert!(r.y >= l.page.y && r.bottom() <= l.page.bottom(), "{r:?} shows inside {:?}", l.page);
 }
 
 /// The window first holds the whole sheet and is then maximized shorter. A turn of the wheel after
@@ -515,26 +443,14 @@ fn a_named_control_shows_when_the_window_turns_shorter_than_its_page() {
     assert!(l.bar.is_some(), "the page scrolls");
     assert_eq!(focused_id(&app), Some(ID));
     let r = app.sheet.open().rect(ID).unwrap();
-    assert!(
-        r.y >= l.page.y && r.bottom() <= l.page.bottom(),
-        "{r:?} shows inside {:?}",
-        l.page
-    );
-    let wheel = PointerInput::Scroll {
-        x: l.page.x + 10,
-        y: l.page.y + 10,
-        rows: -100,
-    };
+    assert!(r.y >= l.page.y && r.bottom() <= l.page.bottom(), "{r:?} shows inside {:?}", l.page);
+    let wheel = PointerInput::Scroll { x: l.page.x + 10, y: l.page.y + 10, rows: -100 };
     app.event(MAIN, Event::Pointer(wheel), &mut ctx);
     let top = app.sheet.page_offset();
     ctx.size = (1440, 860);
     app.event(MAIN, Event::Resized, &mut ctx);
     app.draw(MAIN, &mut Canvas::new(1440, 860), &ctx);
-    assert_eq!(
-        app.sheet.page_offset(),
-        top,
-        "the page stays where the wheel left it"
-    );
+    assert_eq!(app.sheet.page_offset(), top, "the page stays where the wheel left it");
 }
 
 /// On a screen 1000 px wide.
@@ -554,12 +470,8 @@ fn at_200_percent_a_window_narrower_than_the_sheet_scrolls_its_page_sideways() {
     assert!(l.apply.right() <= 1000, "Apply at {:?} shows", l.apply);
     let hbar = l.hbar.expect("the page scrolls sideways");
     let browse = app.sheet.open().rect(backgroundpage::BROWSE).unwrap();
-    assert!(
-        browse.right() > hbar.right(),
-        "Browse... starts past the page's edge"
-    );
-    app.sheet
-        .wheel(Some(propsheet::Hit::PageHBar(BarHit::Track)), 100);
+    assert!(browse.right() > hbar.right(), "Browse... starts past the page's edge");
+    app.sheet.wheel(Some(propsheet::Hit::PageHBar(BarHit::Track)), 100);
     let browse = app.sheet.open().rect(backgroundpage::BROWSE).unwrap();
     let bar = l.bar.map_or(hbar.right(), |b| b.x);
     assert!(browse.right() <= bar, "{browse:?} shows");
@@ -580,18 +492,10 @@ fn the_page_scrollbar_over_the_side_list_scrolls_the_page() {
     let bar = bar.expect("the page scrolls");
     let list = app.on_page(pages::shortcuts(app.area()));
     let y = bar.bottom() - 4;
-    assert!(
-        list.contains(bar.x + 2, y),
-        "{list:?} runs under the down arrow of {bar:?}"
-    );
+    assert!(list.contains(bar.x + 2, y), "{list:?} runs under the down arrow of {bar:?}");
     let selected = app.shortcuts.selection.focus;
-    let press = PointerInput::Press {
-        x: bar.x + 2,
-        y,
-        button: BTN_LEFT,
-        time: 0,
-        mods: Mods::default(),
-    };
+    let press =
+        PointerInput::Press { x: bar.x + 2, y, button: BTN_LEFT, time: 0, mods: Mods::default() };
     app.event(MAIN, Event::Pointer(press), &mut ctx);
     assert!(app.sheet.page_offset().1 < 0, "the page scrolled down");
     assert_eq!(app.shortcuts.selection.focus, selected);
@@ -632,11 +536,7 @@ fn the_quick_launch_rows_icons_load_at_the_text_size_and_again_when_it_changes()
     assert_eq!(side(&a), Some((32, 32)), "32 px at 200% text");
     ctx.text_size = 100;
     a.prime_icons(&mut ctx);
-    assert_eq!(
-        side(&a),
-        Some((16, 16)),
-        "16 px once the text is back at 100%"
-    );
+    assert_eq!(side(&a), Some((16, 16)), "16 px once the text is back at 100%");
 }
 
 #[test]
@@ -675,17 +575,9 @@ fn the_mouse_test_folder_is_the_theme_folder_at_the_text_size_open_or_closed() {
     a.prime_icons(&mut ctx);
     let closed = folder(&a);
     assert_eq!(closed.get(32, 60), 0xFFFF_0000, "the theme's folder");
-    let click = |time| reprisekit::pointer::Click {
-        x: 0,
-        y: 0,
-        time,
-        double_ms: 500,
-    };
+    let click = |time| reprisekit::pointer::Click { x: 0, y: 0, time, double_ms: 500 };
     a.click_test.press(true, click(1000));
-    assert!(
-        a.click_test.press(true, click(1100)),
-        "a double click opens it"
-    );
+    assert!(a.click_test.press(true, click(1100)), "a double click opens it");
     a.prime_icons(&mut ctx);
     let open = folder(&a);
     assert_eq!(
@@ -693,11 +585,7 @@ fn the_mouse_test_folder_is_the_theme_folder_at_the_text_size_open_or_closed() {
         (0xFFFF_0000, 0xFFFF_0000),
         "open without an open folder in the theme, the theme's folder below its page"
     );
-    assert_ne!(
-        open.get(32, 8),
-        0xFFFF_0000,
-        "a page stands in the open folder"
-    );
+    assert_ne!(open.get(32, 8), 0xFFFF_0000, "a page stands in the open folder");
     svg("folder-open", "red");
     svg("folder-drag-accept", "blue");
     ctx.icons = reprisekit::icontheme::IconCache::new(IconTheme::load(
@@ -743,10 +631,7 @@ fn the_start_menu_tree_permission_rows_and_chooser_rows_load_their_icons_at_the_
     }
     let mut ctx = test_ctx();
     ctx.icons = reprisekit::icontheme::IconCache::new(IconTheme::load("hicolor", &[root]));
-    pages::fill_permissions(
-        &mut a.permissions,
-        &[("Notes".into(), "Screenshot".into(), true)],
-    );
+    pages::fill_permissions(&mut a.permissions, &[("Notes".into(), "Screenshot".into(), true)]);
     a.permission_icons = vec![None];
     a.permission_icons_due = true;
     let program = reprisekit::controls::openwith::Program {
@@ -767,31 +652,18 @@ fn the_start_menu_tree_permission_rows_and_chooser_rows_load_their_icons_at_the_
     a.menu_icons_due = true;
     let sides = |a: &SettingsApp| {
         let side = |c: Option<&Canvas>| c.map(|c| c.width);
-        let tree = match &a.sheet.pages[Page::StartMenu.index()]
-            .item(menupage::TREE)
-            .unwrap()
-            .control
-        {
-            form::Control::Tree(tv) => side(tv.roots[0].icon.as_ref()),
-            _ => None,
-        };
+        let tree =
+            match &a.sheet.pages[Page::StartMenu.index()].item(menupage::TREE).unwrap().control {
+                form::Control::Tree(tv) => side(tv.roots[0].icon.as_ref()),
+                _ => None,
+            };
         let permission = side(a.permissions.rows[0].icon.as_deref());
-        let chooser = a
-            .chooser
-            .as_ref()
-            .unwrap()
-            .row_icons
-            .iter()
-            .map(|c| side(c.as_ref()));
+        let chooser = a.chooser.as_ref().unwrap().row_icons.iter().map(|c| side(c.as_ref()));
         (tree, permission, chooser.collect::<Vec<_>>())
     };
     ctx.text_size = 200;
     a.prime_icons(&mut ctx);
-    assert_eq!(
-        sides(&a),
-        (Some(32), Some(32), vec![Some(32), Some(32)]),
-        "32 px at 200% text"
-    );
+    assert_eq!(sides(&a), (Some(32), Some(32), vec![Some(32), Some(32)]), "32 px at 200% text");
     ctx.text_size = 100;
     a.prime_icons(&mut ctx);
     assert_eq!(
@@ -866,23 +738,14 @@ fn a_sheet_cut_short_at_the_smallest_width_scrolls_its_pages_down_only() {
             app.event(MAIN, Event::Resized, &mut ctx);
             for pg in Page::all() {
                 let l = shown(&mut app, &mut ctx, pg);
-                assert_eq!(
-                    l.hbar, None,
-                    "{i:?}: {pg:?} at {w}x{h} keeps to the page's width"
-                );
+                assert_eq!(l.hbar, None, "{i:?}: {pg:?} at {w}x{h} keeps to the page's width");
             }
         }
-        let heads = vec![
-            displaypage::test_head("DP-1"),
-            displaypage::test_head("HDMI-A-1"),
-        ];
+        let heads = vec![displaypage::test_head("DP-1"), displaypage::test_head("HDMI-A-1")];
         app.event(MAIN, Event::Heads(heads), &mut ctx);
         let l = shown(&mut app, &mut ctx, Page::Display);
         assert!(l.bar.is_some(), "{i:?}: the Display page scrolls down");
-        assert_eq!(
-            l.hbar, None,
-            "{i:?}: the rebuilt Display page keeps to the page's width"
-        );
+        assert_eq!(l.hbar, None, "{i:?}: the rebuilt Display page keeps to the page's width");
     }
 }
 
@@ -923,10 +786,7 @@ fn at_200_percent_tab_reaches_the_file_types_list_last_and_scrolls_it_into_view(
     }
     assert!(stops > 1, "the page's controls come before the list");
     let px = ctx.forms().fonts.size_px;
-    let clip = app
-        .sheet
-        .page_clip(&ctx.text, px)
-        .expect("the page scrolls");
+    let clip = app.sheet.page_clip(&ctx.text, px).expect("the page scrolls");
     let list = app.types_rect();
     assert!(
         list.y >= clip.y && list.y < clip.bottom(),
@@ -938,11 +798,7 @@ fn at_200_percent_tab_reaches_the_file_types_list_last_and_scrolls_it_into_view(
         r.filter(|r| clip.intersect(r) == *r)
     };
     tab(&mut app, &ctx, true);
-    assert_eq!(
-        focused_id(&app),
-        Some(defaultspage::FILTER),
-        "the filter is the stop before"
-    );
+    assert_eq!(focused_id(&app), Some(defaultspage::FILTER), "the filter is the stop before");
     assert!(shows(&app).is_some(), "the filter shows in {clip:?}");
     tab(&mut app, &ctx, false);
     assert!(app.types_focus, "Tab comes back into the list");
@@ -968,10 +824,7 @@ fn at_200_percent_a_press_on_a_partly_shown_file_types_list_picks_the_row_under_
     let px = ctx.forms().fonts.size_px;
     let clip = (app.sheet.page_clip(&ctx.text, px)).expect("the page scrolls");
     while app.types_rect().y > clip.bottom() - clip.height / 4 {
-        assert!(
-            app.sheet.wheel_page(1) != propsheet::Event::None,
-            "the page scrolls on"
-        );
+        assert!(app.sheet.wheel_page(1) != propsheet::Event::None, "the page scrolls on");
     }
     app.draw(MAIN, &mut Canvas::new(w as u32, h as u32), &ctx);
     let list = app.types_rect();
@@ -992,13 +845,7 @@ fn at_200_percent_a_press_on_a_partly_shown_file_types_list_picks_the_row_under_
             })
             .expect("a row shows")
     };
-    let press = PointerInput::Press {
-        x,
-        y,
-        button: BTN_LEFT,
-        time: 0,
-        mods: Mods::default(),
-    };
+    let press = PointerInput::Press { x, y, button: BTN_LEFT, time: 0, mods: Mods::default() };
     app.event(MAIN, Event::Pointer(press), &mut ctx);
     assert_eq!(app.types.selection.picked(), Some(row), "the row pressed");
     assert_eq!(app.types_rect(), list, "the page keeps its scroll");
@@ -1030,27 +877,15 @@ fn at_200_percent_a_search_hit_on_a_file_types_row_scrolls_the_page_to_it() {
     assert_eq!(registry::open(&app.sheet), Page::DefaultPrograms);
     assert!(app.types_focus, "the File types list holds the keyboard");
     let last = app.types.rows.len() - 1;
-    assert_eq!(
-        app.types.selection.picked(),
-        Some(last),
-        "the row holding pdf"
-    );
+    assert_eq!(app.types.selection.picked(), Some(last), "the row holding pdf");
     let px = ctx.forms().fonts.size_px;
     let clip = (app.sheet.page_clip(&ctx.text, px)).expect("the page scrolls");
     let cm = ctx.forms().controls();
     let (list, rect, _) = app.side_list().expect("the File types list");
     let lay = listview::layout(list, rect, &cm);
-    assert_eq!(
-        list.top,
-        last + 1 - lay.rows,
-        "the picked row is the list's last shown"
-    );
+    assert_eq!(list.top, last + 1 - lay.rows, "the picked row is the list's last shown");
     let row = list.row_rect(&lay, last);
-    assert_eq!(
-        clip.intersect(&row),
-        row,
-        "the picked row shows whole in {clip:?}"
-    );
+    assert_eq!(clip.intersect(&row), row, "the picked row shows whole in {clip:?}");
 }
 
 #[test]
@@ -1067,17 +902,9 @@ fn at_200_percent_a_long_program_name_keeps_its_combo_in_the_column() {
     let bar = bar.expect("the page scrolls down");
     let page = &app.sheet.pages[pg];
     let list = page.rect(defaultspage::TYPES).unwrap();
-    for id in defaultspage::KINDS
-        .iter()
-        .map(|k| k.id)
-        .chain([defaultspage::TERMINAL])
-    {
+    for id in defaultspage::KINDS.iter().map(|k| k.id).chain([defaultspage::TERMINAL]) {
         let r = page.rect(id).unwrap();
-        assert_eq!(
-            r.right(),
-            list.right(),
-            "{id} ends where the File types list does"
-        );
+        assert_eq!(r.right(), list.right(), "{id} ends where the File types list does");
         assert!(r.right() < bar.x, "{id} ends left of the page scrollbar");
     }
 }
@@ -1120,12 +947,7 @@ fn at_200_percent_the_region_note_holds_its_rows_above_the_system_group() {
     let page = &app.sheet.pages[Page::RegionLanguage.index()];
     let note = page.rect("region_add_locale_note").unwrap();
     let forms = ctx.forms();
-    let rows = page.note_rows(
-        "region_add_locale_note",
-        &ctx.text,
-        note.width,
-        forms.fonts.size_px,
-    );
+    let rows = page.note_rows("region_add_locale_note", &ctx.text, note.width, forms.fonts.size_px);
     let rows = rows.unwrap() as i32;
     let tall = forms.text.len(rows * reprisekit::classic::widgets::LINE_H);
     assert!(note.height >= tall, "{note:?} holds {rows} rows, {tall} px");

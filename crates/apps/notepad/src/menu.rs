@@ -4,9 +4,7 @@ use super::*;
 use reprisekit::controls::accel::{self, Accel};
 
 fn mi(label: &str, shortcut: Option<&str>, enabled: bool) -> MenuItem {
-    MenuItem::item(label)
-        .enabled(enabled)
-        .shortcut(shortcut.map(str::to_string))
+    MenuItem::item(label).enabled(enabled).shortcut(shortcut.map(str::to_string))
 }
 
 /// The Ctrl keys that run a row without the menu, and those rows' shortcut text.
@@ -147,10 +145,7 @@ fn mark_encoding(rows: &mut [MenuItem], encoding: Encoding) {
 impl Notepad {
     /// An accelerator reaches here without the menu, so a greyed row refuses it too.
     pub(crate) fn command(&mut self, title: usize, row: usize, ctx: &Ctx) -> Reply {
-        if !matches!(
-            self.bar.menus[title][row],
-            MenuItem::Entry { enabled: true, .. }
-        ) {
+        if !matches!(self.bar.menus[title][row], MenuItem::Entry { enabled: true, .. }) {
             return Reply::none();
         }
         if title == title::FILE
@@ -290,12 +285,7 @@ impl Notepad {
             secret: false,
             read_only: self.edit.is_read_only(),
         };
-        self.context = Some(editmenu::Menu::open(
-            live,
-            at,
-            &self.menu_ctx(ctx),
-            by_keyboard,
-        ));
+        self.context = Some(editmenu::Menu::open(live, at, &self.menu_ctx(ctx), by_keyboard));
     }
 
     /// Opens Read Again As off the status bar's panel `part`.
@@ -345,10 +335,7 @@ impl Notepad {
             editmenu::Command::Delete => row::DELETE,
             editmenu::Command::SelectAll => row::SELECT_ALL,
         };
-        Reply {
-            redraw: true,
-            ..self.command(title::EDIT, row, ctx)
-        }
+        Reply { redraw: true, ..self.command(title::EDIT, row, ctx) }
     }
 
     /// A press anywhere picks a row or closes the menu.
@@ -379,8 +366,7 @@ impl Notepad {
 
     /// A file shown a page at a time takes no edits, no Save and no printing.
     pub(crate) fn sync_menus(&mut self) {
-        self.menu_files
-            .show(&mut self.bar.menus[title::FILE], self.recent.files());
+        self.menu_files.show(&mut self.bar.menus[title::FILE], self.recent.files());
         let has_text = self.paged.is_some() || self.edit.lines().iter().any(|l| !l.is_empty());
         let selected = self.edit.has_selection();
         let editable = self.paged.is_none();
@@ -392,11 +378,7 @@ impl Notepad {
             (title::EDIT, row::REDO, self.edit.can_redo()),
             (title::EDIT, row::CUT, selected && editable),
             (title::EDIT, row::COPY, selected),
-            (
-                title::EDIT,
-                row::PASTE,
-                editable && repriseapp::clipboard_has_text(),
-            ),
+            (title::EDIT, row::PASTE, editable && repriseapp::clipboard_has_text()),
             (title::EDIT, row::DELETE, selected && editable),
             (title::EDIT, row::FIND, has_text),
             (title::EDIT, row::FIND_NEXT, has_text),

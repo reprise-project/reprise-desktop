@@ -18,12 +18,7 @@ impl SettingsApp {
     pub(crate) fn fit_columns(&mut self, forms: &Theme, text: &TextRenderer) {
         let cm = &forms.controls();
         let (p, px) = (forms.paint(), forms.fonts.size_px);
-        for lv in [
-            &mut self.shortcuts,
-            &mut self.types,
-            &mut self.permissions,
-            &mut self.list,
-        ] {
+        for lv in [&mut self.shortcuts, &mut self.types, &mut self.permissions, &mut self.list] {
             lv.fit_titles(text, &p, px, cm.text);
         }
         let a = self.area();
@@ -56,31 +51,23 @@ impl SettingsApp {
         }
         let cs = &ctx.theme.colors;
         if self.error.owns(win) {
-            self.error
-                .draw(c, &self.dialog_theme(&ctx.theme), &self.dialog_text);
+            self.error.draw(c, &self.dialog_theme(&ctx.theme), &self.dialog_text);
             return;
         }
         if self.asking.owns(win) {
-            self.asking
-                .draw(c, &self.dialog_theme(&ctx.theme), &self.dialog_text);
+            self.asking.draw(c, &self.dialog_theme(&ctx.theme), &self.dialog_text);
             return;
         }
         if win == COLOR_WIN {
             if let Some((d, ..)) = &self.color_dlg {
-                let p = Paint {
-                    s: 1,
-                    ..forms.paint()
-                };
+                let p = Paint { s: 1, ..forms.paint() };
                 d.draw(c, &ctx.text, &p, form_px);
             }
             return;
         }
         if win == FONT_WIN {
             if let Some(d) = &self.font_dlg {
-                let p = Paint {
-                    s: 1,
-                    ..forms.paint()
-                };
+                let p = Paint { s: 1, ..forms.paint() };
                 d.draw(c, &ctx.text, &p, form_px, ctx);
             }
             return;
@@ -88,17 +75,7 @@ impl SettingsApp {
         if win == SHORTCUT_WIN {
             c.fill_rect(c.bounds(), cs.button_face);
             if let Some(d) = &self.shortcut {
-                form::draw(
-                    c,
-                    &ctx.text,
-                    &Paint {
-                        s: 1,
-                        ..forms.paint()
-                    },
-                    &d.form,
-                    true,
-                    form_px,
-                );
+                form::draw(c, &ctx.text, &Paint { s: 1, ..forms.paint() }, &d.form, true, form_px);
             }
             return;
         }
@@ -116,10 +93,7 @@ impl SettingsApp {
                 _ => self.rename.as_ref().map(|d| &d.form),
             };
             if let Some(f) = dialog {
-                let p = Paint {
-                    s: 1,
-                    ..forms.paint()
-                };
+                let p = Paint { s: 1, ..forms.paint() };
                 form::draw(c, &ctx.text, &p, f, true, form_px);
             }
             return;
@@ -127,10 +101,7 @@ impl SettingsApp {
         if win == displayhost::MONITOR_WIN {
             c.fill_rect(c.bounds(), cs.button_face);
             if let Some(q) = &self.display.flow.question {
-                let p = Paint {
-                    s: 1,
-                    ..forms.paint()
-                };
+                let p = Paint { s: 1, ..forms.paint() };
                 form::draw(c, &ctx.text, &p, &q.dialog.form, true, form_px);
             }
             return;
@@ -139,9 +110,7 @@ impl SettingsApp {
             self.fit_chooser(ctx);
             if let Some(ch) = &self.chooser {
                 let dt = self.dialog_theme(&ctx.theme);
-                let lay = ch
-                    .ow
-                    .layout(&self.dialog_text, dt.fonts.size_px, (0, 0), &dt.controls());
+                let lay = ch.ow.layout(&self.dialog_text, dt.fonts.size_px, (0, 0), &dt.controls());
                 let rows: Vec<Option<&Canvas>> = ch.row_icons.iter().map(Option::as_ref).collect();
                 ch.ow.draw(
                     c,
@@ -161,10 +130,7 @@ impl SettingsApp {
                 d.draw(
                     c,
                     &ctx.text,
-                    &Paint {
-                        s: 1,
-                        ..forms.paint()
-                    },
+                    &Paint { s: 1, ..forms.paint() },
                     Rect::new(0, 0, d.client().0, d.client().1),
                     form_px,
                 );
@@ -180,17 +146,7 @@ impl SettingsApp {
         }
         self.sync_trail();
         c.fill_rect(c.bounds(), cs.button_face);
-        propsheet::draw(
-            c,
-            &ctx.text,
-            &Paint {
-                s: 1,
-                ..forms.paint()
-            },
-            &self.sheet,
-            true,
-            form_px,
-        );
+        propsheet::draw(c, &ctx.text, &Paint { s: 1, ..forms.paint() }, &self.sheet, true, form_px);
         let open = self.sheet.tabs.open;
         let cleared = self.sheet.resting_link().is_some();
         if !cleared {
@@ -216,10 +172,7 @@ impl SettingsApp {
         }
         if (open == Page::DefaultPrograms.index() && !cleared) || self.sheet.editing_address() {
             // A combo dropped over the list covers it.
-            let p = Paint {
-                s: 1,
-                ..forms.paint()
-            };
+            let p = Paint { s: 1, ..forms.paint() };
             propsheet::draw_popups(c, &ctx.text, &p, &self.sheet, form_px);
         }
     }
@@ -232,8 +185,7 @@ impl SettingsApp {
         let drawn = |f: &form::Form| f.units().px(px);
         match win {
             w if self.error.owns(w) => {
-                self.error
-                    .access(tree, &self.dialog_text, &self.dialog_theme(&ctx.theme))
+                self.error.access(tree, &self.dialog_text, &self.dialog_theme(&ctx.theme))
             }
             w if self.asking.owns(w) => {
                 (self.asking).access(tree, &self.dialog_text, &self.dialog_theme(&ctx.theme))
@@ -294,8 +246,7 @@ impl SettingsApp {
                 if let Some(ch) = &self.chooser {
                     let dt = self.dialog_theme(&ctx.theme);
                     let lay =
-                        ch.ow
-                            .layout(&self.dialog_text, dt.fonts.size_px, (0, 0), &dt.controls());
+                        ch.ow.layout(&self.dialog_text, dt.fonts.size_px, (0, 0), &dt.controls());
                     ch.ow.access(tree, &lay);
                 }
             }
@@ -307,8 +258,7 @@ impl SettingsApp {
             }
             _ => {
                 let (panel, mut focus) =
-                    self.sheet
-                        .access(tree, ROOT, &ctx.text, drawn(self.sheet.open()));
+                    self.sheet.access(tree, ROOT, &ctx.text, drawn(self.sheet.open()));
                 let name = self.side_list_name();
                 if let Some((list, rect, focused)) = self.side_list_shown() {
                     let lay = listview::layout(list, rect, &ctx.forms().controls());

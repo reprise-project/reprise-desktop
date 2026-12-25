@@ -42,10 +42,7 @@ pub struct Late {
 impl Late {
     /// `wake` runs on the thread that asked the home folder, so it only wakes the host's loop.
     pub fn new(wake: impl Fn() + Send + Sync + 'static) -> Arc<Late> {
-        Arc::new(Late {
-            came: AtomicBool::new(false),
-            wake: Box::new(wake),
-        })
+        Arc::new(Late { came: AtomicBool::new(false), wake: Box::new(wake) })
     }
 
     pub fn tell(&self) {
@@ -193,9 +190,7 @@ fn of(passwd: &str, me: u32, read: impl FnOnce(&[PathBuf]) -> Vec<Home>) -> Vec<
             _ => p.login.clone(),
         }
     };
-    let others: Vec<&Person> = (people.iter().filter(|p| p.uid != me))
-        .take(HOMES)
-        .collect();
+    let others: Vec<&Person> = (people.iter().filter(|p| p.uid != me)).take(HOMES).collect();
     let homes: Vec<PathBuf> = others.iter().map(|p| p.home.clone()).collect();
     let read = read(&homes);
     let mut out = Vec::new();
@@ -211,11 +206,7 @@ fn of(passwd: &str, me: u32, read: impl FnOnce(&[PathBuf]) -> Vec<Home>) -> Vec<
         out.extend(folders.into_iter().map(|path| {
             let folder = path.file_name().unwrap_or_default().to_string_lossy();
             Opened {
-                name: tr!(
-                    "places-folder-of",
-                    folder = folder.as_ref(),
-                    user = user.as_str()
-                ),
+                name: tr!("places-folder-of", folder = folder.as_ref(), user = user.as_str()),
                 path,
             }
         }));
@@ -284,10 +275,7 @@ mod tests {
         std::fs::write(at("max/list"), "").unwrap();
         std::os::unix::fs::symlink(at("max/Flat"), at("max/link")).unwrap();
         let line = |login: &str, uid: u32, name: &str, home: &str| {
-            format!(
-                "{login}:x:{uid}:100:{name}:{}:/bin/bash\n",
-                at(home).display()
-            )
+            format!("{login}:x:{uid}:100:{name}:{}:/bin/bash\n", at(home).display())
         };
         let read = |homes: &[PathBuf]| homes.iter().map(|h| open_home(h)).collect::<Vec<_>>();
         let list = |passwd: &str| -> Vec<(String, PathBuf)> {
@@ -310,11 +298,7 @@ mod tests {
         assert_eq!(of(&max, 0, read), [], "root can open all");
 
         let twin = max.clone() + &line("mallory", ME, "Max Weber", "none");
-        assert_eq!(
-            list(&twin)[0].0,
-            "max's Home",
-            "a full name two accounts have"
-        );
+        assert_eq!(list(&twin)[0].0, "max's Home", "a full name two accounts have");
 
         std::fs::set_permissions(at("max"), std::fs::Permissions::from_mode(0o311)).unwrap();
         assert_eq!(list(&max), [], "a home folder that cannot be listed");
@@ -344,10 +328,7 @@ mod tests {
         for _ in 0..20 {
             assert_eq!(ask(Duration::from_secs(60)), [None, flat("/live")]);
         }
-        assert!(
-            start.elapsed() < Duration::from_secs(60),
-            "no wait for it again"
-        );
+        assert!(start.elapsed() < Duration::from_secs(60), "no wait for it again");
         assert_eq!(ASKED.load(Ordering::Relaxed), 1, "one thread for it");
         assert!(!late.take());
 
@@ -379,9 +360,7 @@ mod tests {
             for known in HOMES.lock().values_mut() {
                 known.came = None;
             }
-            let shown = HOMES
-                .ask(&homes, read, Duration::from_millis(50), &late)
-                .remove(0);
+            let shown = HOMES.ask(&homes, read, Duration::from_millis(50), &late).remove(0);
             drop(hung);
             let start = Instant::now();
             while HOMES.lock()[&homes[0]].out.is_some() && start.elapsed() < long {

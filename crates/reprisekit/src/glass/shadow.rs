@@ -37,15 +37,11 @@ pub struct Design {
     pub edge: [f64; 4],
 }
 
-pub const ACTIVE_DESIGN: Design = Design {
-    margins: Insets::new(13, 12, 18, 19),
-    edge: [0.49, 0.45, 0.62, 0.64],
-};
+pub const ACTIVE_DESIGN: Design =
+    Design { margins: Insets::new(13, 12, 18, 19), edge: [0.49, 0.45, 0.62, 0.64] };
 
-pub const INACTIVE_DESIGN: Design = Design {
-    margins: Insets::new(7, 7, 9, 9),
-    edge: [0.22, 0.22, 0.29, 0.29],
-};
+pub const INACTIVE_DESIGN: Design =
+    Design { margins: Insets::new(7, 7, 9, 9), edge: [0.22, 0.22, 0.29, 0.29] };
 
 const FALLOFF: f64 = 2.0;
 
@@ -84,11 +80,7 @@ pub fn shadow(active: bool) -> &'static Shadow {
 }
 
 pub(super) fn design(active: bool) -> &'static Design {
-    if active {
-        &ACTIVE_DESIGN
-    } else {
-        &INACTIVE_DESIGN
-    }
+    if active { &ACTIVE_DESIGN } else { &INACTIVE_DESIGN }
 }
 
 fn size(d: &Design, i: usize) -> (i32, i32) {
@@ -141,23 +133,15 @@ pub fn place(frame: Rect, active: bool, maximized: bool) -> [Placed; 8] {
 
     let tl = corner(near(x0, p[TOP_LEFT].w, mx), near(y0, p[TOP_LEFT].h, my));
     let tr = corner(far(x1, p[TOP_RIGHT].w, mx), near(y0, p[TOP_RIGHT].h, my));
-    let bl = corner(
-        near(x0, p[BOTTOM_LEFT].w, mx),
-        far(y1, p[BOTTOM_LEFT].h, my),
-    );
-    let br = corner(
-        far(x1, p[BOTTOM_RIGHT].w, mx),
-        far(y1, p[BOTTOM_RIGHT].h, my),
-    );
+    let bl = corner(near(x0, p[BOTTOM_LEFT].w, mx), far(y1, p[BOTTOM_LEFT].h, my));
+    let br = corner(far(x1, p[BOTTOM_RIGHT].w, mx), far(y1, p[BOTTOM_RIGHT].h, my));
     out[TOP_LEFT] = tl;
     out[TOP_RIGHT] = tr;
     out[BOTTOM_LEFT] = bl;
     out[BOTTOM_RIGHT] = br;
     let top_x = tl.dest.x + tl.dest.width;
-    out[TOP] = Placed {
-        dest: Rect::new(top_x, y0, span(top_x, tr.dest.x), m.top),
-        src: whole(&p[TOP]),
-    };
+    out[TOP] =
+        Placed { dest: Rect::new(top_x, y0, span(top_x, tr.dest.x), m.top), src: whole(&p[TOP]) };
     let bottom_x = bl.dest.x + bl.dest.width;
     out[BOTTOM] = Placed {
         dest: Rect::new(bottom_x, y1 - m.bottom, span(bottom_x, br.dest.x), m.bottom),
@@ -202,16 +186,8 @@ fn draw(d: &Design, i: usize, scale: i32) -> Canvas {
                 _ => {
                     // Turned to the top-left corner's way round, in device px from the frame's
                     // corner pixel.
-                    let fx = if left {
-                        x - m.left * s
-                    } else {
-                        (w - m.right) * s - 1 - x
-                    };
-                    let fy = if top {
-                        y - m.top * s
-                    } else {
-                        (h - m.bottom) * s - 1 - y
-                    };
+                    let fx = if left { x - m.left * s } else { (w - m.right) * s - 1 - x };
+                    let fy = if top { y - m.top * s } else { (h - m.bottom) * s - 1 - y };
                     if under_frame(fx, fy, s, r) {
                         0.0
                     } else {
@@ -314,11 +290,7 @@ mod tests {
             ],
             "corners at the frame's corners, edges between them"
         );
-        let whole: Vec<Rect> = ACTIVE
-            .pieces
-            .iter()
-            .map(|a| Rect::new(0, 0, a.w, a.h))
-            .collect();
+        let whole: Vec<Rect> = ACTIVE.pieces.iter().map(|a| Rect::new(0, 0, a.w, a.h)).collect();
         let src: Vec<Rect> = p.iter().map(|p| p.src).collect();
         assert_eq!(src, whole, "every piece shows whole");
         let inactive = place(frame, false, false);
@@ -346,10 +318,8 @@ mod tests {
     fn the_shadow_at_the_frame_edge_is_as_dark_as_designed() {
         let frame = Rect::new(400, 200, 800, 500);
         let sides = [(800, 199), (800, 700), (399, 450), (1200, 450)];
-        for (active, want) in [
-            (true, [0.45, 0.64, 0.49, 0.62]),
-            (false, [0.22, 0.29, 0.22, 0.29]),
-        ] {
+        for (active, want) in [(true, [0.45, 0.64, 0.49, 0.62]), (false, [0.22, 0.29, 0.22, 0.29])]
+        {
             for ((x, y), w) in sides.into_iter().zip(want) {
                 let a = at(frame, active, x, y).expect("the edge is covered");
                 let got = f64::from(a) / 255.0;
@@ -382,10 +352,7 @@ mod tests {
                     run.windows(2).all(|w| w[0] > w[1] || w[1] == 0),
                     "active {active} {what}: falls off, {run:?}"
                 );
-                assert!(
-                    run[run.len() - 1] <= 1,
-                    "active {active} {what}: all but gone"
-                );
+                assert!(run[run.len() - 1] <= 1, "active {active} {what}: all but gone");
             }
         }
     }
@@ -395,9 +362,7 @@ mod tests {
         let outside = |fx: i32, fy: i32, w: i32, h: i32| {
             let row = fy.min(h - 1 - fy);
             let col = fx.min(w - 1 - fx);
-            [5, 3, 2, 1, 1, 1]
-                .get(row as usize)
-                .is_some_and(|&n| col < n)
+            [5, 3, 2, 1, 1, 1].get(row as usize).is_some_and(|&n| col < n)
         };
         for active in [true, false] {
             let frame = Rect::new(0, 0, 800, 500);
@@ -433,19 +398,11 @@ mod tests {
             ] {
                 let c = &p[i];
                 let (top, left) = (i < BOTTOM_LEFT, i == TOP_LEFT || i == BOTTOM_LEFT);
-                let (edge, y0) = if top {
-                    (&p[TOP], 0)
-                } else {
-                    (&p[BOTTOM], c.h - m.bottom)
-                };
+                let (edge, y0) = if top { (&p[TOP], 0) } else { (&p[BOTTOM], c.h - m.bottom) };
                 for y in 0..edge.h {
                     assert_eq!(c.get(col, y0 + y), edge.get(0, y), "{i} column, row {y}");
                 }
-                let (side, x0) = if left {
-                    (&p[LEFT], 0)
-                } else {
-                    (&p[RIGHT], c.w - m.right)
-                };
+                let (side, x0) = if left { (&p[LEFT], 0) } else { (&p[RIGHT], c.w - m.right) };
                 for x in 0..side.w {
                     assert_eq!(c.get(x0 + x, row), side.get(x, 0), "{i} row, column {x}");
                 }
@@ -466,16 +423,8 @@ mod tests {
                 let (left, top) = (i == TOP_LEFT || i == BOTTOM_LEFT, i < BOTTOM_LEFT);
                 for y in 0..2 * a.h {
                     for x in 0..2 * a.w {
-                        let fx = if left {
-                            x - 2 * m.left
-                        } else {
-                            2 * (a.w - m.right) - 1 - x
-                        };
-                        let fy = if top {
-                            y - 2 * m.top
-                        } else {
-                            2 * (a.h - m.bottom) - 1 - y
-                        };
+                        let fx = if left { x - 2 * m.left } else { 2 * (a.w - m.right) - 1 - x };
+                        let fy = if top { y - 2 * m.top } else { 2 * (a.h - m.bottom) - 1 - y };
                         if !(0..14).contains(&fx) || !(0..14).contains(&fy) {
                             continue;
                         }
@@ -510,10 +459,7 @@ mod tests {
                         block.iter().any(|&p| p != block[0])
                     })
                     .count();
-                assert!(
-                    steps > 0,
-                    "active {active} piece {i}: shaded within a pixel"
-                );
+                assert!(steps > 0, "active {active} piece {i}: shaded within a pixel");
             }
         }
         let top = piece(true, TOP, 2);

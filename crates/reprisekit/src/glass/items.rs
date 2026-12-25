@@ -73,59 +73,19 @@ struct DeskBoxes {
 
 /// `selected` reads as [`SELECTED`] over white.
 const DESK: DeskBoxes = DeskBoxes {
-    hot: glassy(
-        (0x9DBEF0, 200),
-        (0xF6FAFF, 0xE8F1FF, 150),
-        (0xF2F7FF, 0xDDEAFF, 110),
-    ),
-    selected: glassy(
-        (0x739CD8, 230),
-        (0xEEF6FF, 0xD8E8FF, 212),
-        (0xE5F0FF, 0xBED8FF, 191),
-    ),
-    selected_hot: glassy(
-        (0x5E88C8, 240),
-        (0xE6F0FF, 0xCCE0FF, 220),
-        (0xD9E9FF, 0xAECDFF, 205),
-    ),
-    selected_dim: glassy(
-        (0xB9B9B9, 210),
-        (0xF7F7F7, 0xE6E6E6, 190),
-        (0xF0F0F0, 0xD6D6D6, 160),
-    ),
-    focus: glassy(
-        (0x739CD8, 230),
-        (0xFFFFFF, 0xFFFFFF, 110),
-        (0xFFFFFF, 0xFFFFFF, 0),
-    ),
+    hot: glassy((0x9DBEF0, 200), (0xF6FAFF, 0xE8F1FF, 150), (0xF2F7FF, 0xDDEAFF, 110)),
+    selected: glassy((0x739CD8, 230), (0xEEF6FF, 0xD8E8FF, 212), (0xE5F0FF, 0xBED8FF, 191)),
+    selected_hot: glassy((0x5E88C8, 240), (0xE6F0FF, 0xCCE0FF, 220), (0xD9E9FF, 0xAECDFF, 205)),
+    selected_dim: glassy((0xB9B9B9, 210), (0xF7F7F7, 0xE6E6E6, 190), (0xF0F0F0, 0xD6D6D6, 160)),
+    focus: glassy((0x739CD8, 230), (0xFFFFFF, 0xFFFFFF, 110), (0xFFFFFF, 0xFFFFFF, 0)),
 };
 
 const DARK_DESK: DeskBoxes = DeskBoxes {
-    hot: glassy(
-        (0x6F8DB3, 200),
-        (0x4E5866, 0x454F5C, 150),
-        (0x46505D, 0x3D4653, 120),
-    ),
-    selected: glassy(
-        (0x4F8CD6, 230),
-        (0x325A88, 0x2A4E78, 212),
-        (0x2D5180, 0x244470, 191),
-    ),
-    selected_hot: glassy(
-        (0x6FA8EE, 240),
-        (0x3D6A9E, 0x345E90, 220),
-        (0x376394, 0x2D5584, 205),
-    ),
-    selected_dim: glassy(
-        (0x7C8188, 210),
-        (0x60656C, 0x585D64, 190),
-        (0x5A5F66, 0x51565D, 160),
-    ),
-    focus: glassy(
-        (0x5E9DE8, 230),
-        (0xFFFFFF, 0xFFFFFF, 60),
-        (0xFFFFFF, 0xFFFFFF, 0),
-    ),
+    hot: glassy((0x6F8DB3, 200), (0x4E5866, 0x454F5C, 150), (0x46505D, 0x3D4653, 120)),
+    selected: glassy((0x4F8CD6, 230), (0x325A88, 0x2A4E78, 212), (0x2D5180, 0x244470, 191)),
+    selected_hot: glassy((0x6FA8EE, 240), (0x3D6A9E, 0x345E90, 220), (0x376394, 0x2D5584, 205)),
+    selected_dim: glassy((0x7C8188, 210), (0x60656C, 0x585D64, 190), (0x5A5F66, 0x51565D, 160)),
+    focus: glassy((0x5E9DE8, 230), (0xFFFFFF, 0xFFFFFF, 60), (0xFFFFFF, 0xFFFFFF, 0)),
 };
 
 impl DeskBoxes {
@@ -227,10 +187,7 @@ impl Boxes {
 
 fn boxes(boxes: &[(&LightBox, State)], d: i32) -> PartImage {
     stack(
-        boxes
-            .iter()
-            .map(|&(b, state)| (panel::light_box(b, BOX_W, BOX_H, d), state))
-            .collect(),
+        boxes.iter().map(|&(b, state)| (panel::light_box(b, BOX_W, BOX_H, d), state)).collect(),
         d,
     )
 }
@@ -241,9 +198,7 @@ fn stack(boxes: Vec<(Canvas, State)>, d: i32) -> PartImage {
         a.blit_over(0, i as i32 * BOX_H * d, b);
     }
     let states: Vec<State> = boxes.iter().map(|b| b.1).collect();
-    PartImage::new(a, &states, Layout::Vertical)
-        .at_scale(d)
-        .sizing(BOX_GRID)
+    PartImage::new(a, &states, Layout::Vertical).at_scale(d).sizing(BOX_GRID)
 }
 
 /// The triangle's middle sits on pixel (7, 8).
@@ -254,11 +209,7 @@ type Paint = fn(i32) -> PartImage;
 /// Dark Glass remaps these with the other control art, except the items and tiles ([`dark_items`],
 /// [`dark_places`]).
 pub fn painters() -> [(Part, Paint); 3] {
-    [
-        (Part::ListItem, list_items),
-        (Part::TreeExpander, expanders),
-        (Part::PlacesTile, places),
-    ]
+    [(Part::ListItem, list_items), (Part::TreeExpander, expanders), (Part::PlacesTile, places)]
 }
 
 #[cfg(test)]
@@ -329,11 +280,7 @@ const COLLAPSED: Mark = Mark {
 const EXPANDED: Mark = Mark {
     w: EXPANDER,
     h: EXPANDER,
-    pieces: Cow::Borrowed(&[Piece::Poly(Cow::Borrowed(&[
-        (11.0, 4.6),
-        (11.0, 11.0),
-        (4.6, 11.0),
-    ]))]),
+    pieces: Cow::Borrowed(&[Piece::Poly(Cow::Borrowed(&[(11.0, 4.6), (11.0, 11.0), (4.6, 11.0)]))]),
 };
 const COLLAPSED_INK: Color = Color::rgb(0x7C, 0x7D, 0x7D);
 const EXPANDED_INK: Color = Color::rgb(0x24, 0x25, 0x25);
@@ -351,10 +298,7 @@ fn expander(m: &Mark, ink: Color, hot: bool, d: i32) -> Canvas {
             return top;
         }
         let out = m.dist(centre(x, d) + 0.5, centre(y, d) + 0.5).max(0.0);
-        over(
-            top,
-            scale(ink, GLOW_PEAK * (1.0 - smooth(out / GLOW_REACH))),
-        )
+        over(top, scale(ink, GLOW_PEAK * (1.0 - smooth(out / GLOW_REACH))))
     })
 }
 
@@ -394,21 +338,14 @@ mod tests {
         let mut lv = ListView {
             columns: vec![Column::new("Name", 120), Column::new("Size", 60)],
             rows: (0..6)
-                .map(|i| Row {
-                    icon: None,
-                    cells: vec![format!("Item {i}"), format!("{i} KB")],
-                })
+                .map(|i| Row { icon: None, cells: vec![format!("Item {i}"), format!("{i} KB")] })
                 .collect(),
             ..ListView::default()
         };
         set(&mut lv);
         let mut c = Canvas::new(280, 170);
         c.fill_rect(c.bounds(), Color::rgb(0xFF, 0xFF, 0xFF));
-        let lay = listview::layout(
-            &lv,
-            Rect::new(10, 10, 260, 150),
-            &theme.look.controls_at_100(),
-        );
+        let lay = listview::layout(&lv, Rect::new(10, 10, 260, 150), &theme.look.controls_at_100());
         let px = theme.fonts.size_px;
         listview::draw(&mut c, &text, &theme.paint(), &lv, &lay, lv.bars.lit(), px);
         (c, lay.body.y, lay.body.x)
@@ -465,33 +402,21 @@ mod tests {
         assert_eq!(c.get(x, row_y(top, 0)), rgb(0x81A5DC), "selected outline");
         near("selected line", c.get(x, row_y(top, 0) + 1), 0xF0F6FE, 2);
         near("selected fill", c.get(x, row_y(top, 0) + 2), 0xEAF3FE, 2);
-        near(
-            "selected fill foot",
-            c.get(x, row_y(top, 0) + 15),
-            0xCDE1FE,
-            2,
-        );
+        near("selected fill foot", c.get(x, row_y(top, 0) + 15), 0xCDE1FE, 2);
         // Row 1: hot; its outline takes the row it shares with row 0.
         assert_eq!(c.get(x, row_y(top, 1)), rgb(0xB6D1FB), "hot outline");
         near("hot fill", c.get(x, row_y(top, 1) + 2), 0xFAFBFD, 2);
         // Row 3: the selected lead.
         assert_eq!(c.get(x, row_y(top, 3)), rgb(0x7A9BCD), "lead outline");
         near("lead fill", c.get(x, row_y(top, 3) + 2), 0xDBE9FC, 2);
-        assert_eq!(
-            c.get(x, row_y(top, 4)),
-            rgb(0x7A9BCD),
-            "a row past its foot"
-        );
+        assert_eq!(c.get(x, row_y(top, 4)), rgb(0x7A9BCD), "a row past its foot");
         // Row 5: nothing.
         assert_eq!(c.get(x, row_y(top, 5) + 2), rgb(0xFFFFFF), "a plain row");
         assert_eq!(c.get(left, row_y(top, 3) + 8), rgb(0x7A9BCD), "left edge");
         assert_ne!(c.get(left, row_y(top, 3)), rgb(0x7A9BCD), "rounded corner");
         for i in [0, 1, 3] {
             assert!(inked(&c, top, i, left, 0x000000), "row {i}'s name is black");
-            assert!(
-                !inked(&c, top, i, left, 0xFFFFFF),
-                "row {i}'s name is not white"
-            );
+            assert!(!inked(&c, top, i, left, 0xFFFFFF), "row {i}'s name is not white");
         }
     }
 
@@ -505,11 +430,7 @@ mod tests {
             lv.inactive = true;
         });
         let x = left + 150;
-        assert_eq!(
-            c.get(x, row_y(top, 0)),
-            rgb(0xD8D7D8),
-            "unfocused selection"
-        );
+        assert_eq!(c.get(x, row_y(top, 0)), rgb(0xD8D7D8), "unfocused selection");
         near("unfocused fill", c.get(x, row_y(top, 0) + 2), 0xF7F8F8, 2);
         assert_eq!(c.get(x, row_y(top, 2)), rgb(0x7A9BCD), "focus outline");
         // In a wider font the row's size text would reach the point.
@@ -538,35 +459,17 @@ mod tests {
             r == g && g == b && r < 0xC0
         };
         let (c, lay) = tree(&theme, |tv, _| tv.inactive = true);
-        assert_eq!(
-            c.get(lay.body.x + 120, row(&lay, 2)),
-            rgb(0xD8D7D8),
-            "unfocused"
-        );
+        assert_eq!(c.get(lay.body.x + 120, row(&lay, 2)), rgb(0xD8D7D8), "unfocused");
         assert!(!tri(&c, &lay, 1).iter().any(|&v| grey(v)), "no expander");
         let (c, lay) = tree(&theme, |_, _| {});
-        assert_eq!(
-            c.get(lay.body.x + 120, row(&lay, 2)),
-            rgb(0x81A5DC),
-            "selection"
-        );
-        assert!(
-            tri(&c, &lay, 1).iter().any(|&v| grey(v)),
-            "the focus shows them"
-        );
+        assert_eq!(c.get(lay.body.x + 120, row(&lay, 2)), rgb(0x81A5DC), "selection");
+        assert!(tri(&c, &lay, 1).iter().any(|&v| grey(v)), "the focus shows them");
         let (c, lay) = tree(&theme, |tv, lay| {
             tv.inactive = true;
             tv.track(lay, lay.body.x + 120, lay.body.y + 2 * 17 + 8);
         });
-        assert_eq!(
-            c.get(lay.body.x + 120, row(&lay, 2)),
-            rgb(0x7A9BCD),
-            "selected, hot"
-        );
-        assert!(
-            tri(&c, &lay, 1).iter().any(|&v| grey(v)),
-            "Documents' triangle"
-        );
+        assert_eq!(c.get(lay.body.x + 120, row(&lay, 2)), rgb(0x7A9BCD), "selected, hot");
+        assert!(tri(&c, &lay, 1).iter().any(|&v| grey(v)), "Documents' triangle");
         let (c, lay) = tree(&theme, |tv, lay| {
             let mid = lay.body.y + 17 + 8;
             let x = (lay.body.x..lay.body.x + 40)
@@ -574,11 +477,7 @@ mod tests {
                 .expect("Documents has an expander");
             tv.track(lay, x, mid);
         });
-        assert_eq!(
-            c.get(lay.body.x + 120, row(&lay, 1)),
-            rgb(0xB6D1FB),
-            "hot row"
-        );
+        assert_eq!(c.get(lay.body.x + 120, row(&lay, 1)), rgb(0xB6D1FB), "hot row");
         let cyan = tri(&c, &lay, 1).iter().any(|&v| {
             let (r, g, b) = ((v >> 16) & 0xFF, (v >> 8) & 0xFF, v & 0xFF);
             r < 0x60 && g > 0xB0 && b > 0xE0
@@ -597,11 +496,8 @@ mod tests {
             let mut sv = shellview::sample(mode, false);
             sv.hot = Some(3);
             let mut c = Canvas::new(460, 220);
-            let lay = shellview::layout(
-                &sv,
-                Rect::new(5, 5, 450, 210),
-                &theme.look.controls_at_100(),
-            );
+            let lay =
+                shellview::layout(&sv, Rect::new(5, 5, 450, 210), &theme.look.controls_at_100());
             shellview::draw(&mut c, &text, &theme.paint(), &sv, &lay, sv.bars.lit(), px);
             for (i, outline) in [(2, 0x7A9BCD), (3, 0xB6D1FB)] {
                 let cell = lay.cells[i];
@@ -619,10 +515,7 @@ mod tests {
         thread_local!(static TEXT: TextRenderer = text());
         let theme = theme.scaled(d);
         let mut c = Canvas::new(80 * d as u32, 80 * d as u32);
-        c.fill_rect(
-            c.bounds(),
-            Color::rgb((bg >> 16) as u8, (bg >> 8) as u8, bg as u8),
-        );
+        c.fill_rect(c.bounds(), Color::rgb((bg >> 16) as u8, (bg >> 8) as u8, bg as u8));
         TEXT.with(|text| {
             iconview::draw_cell_at(
                 &mut c,
@@ -633,10 +526,7 @@ mod tests {
                 "Computer",
                 None,
                 false,
-                CellMark {
-                    mark,
-                    origin: (0, 0),
-                },
+                CellMark { mark, origin: (0, 0) },
                 None,
                 iconview::Ground::Wallpaper,
             )
@@ -644,13 +534,7 @@ mod tests {
         c
     }
 
-    const PICKED: Mark = Mark {
-        selected: true,
-        hot: false,
-        lead: false,
-        dim: false,
-        ring: false,
-    };
+    const PICKED: Mark = Mark { selected: true, hot: false, lead: false, dim: false, ring: false };
 
     #[test]
     fn a_selected_desktop_icon_stands_in_a_see_through_box() {
@@ -665,73 +549,22 @@ mod tests {
     }
 
     const DESK_MARKS: [(&str, Mark); 8] = [
-        (
-            "hot",
-            Mark {
-                selected: false,
-                hot: true,
-                ..PICKED
-            },
-        ),
+        ("hot", Mark { selected: false, hot: true, ..PICKED }),
         ("selected", PICKED),
-        (
-            "selected hot",
-            Mark {
-                hot: true,
-                ..PICKED
-            },
-        ),
-        (
-            "selected focused",
-            Mark {
-                ring: true,
-                ..PICKED
-            },
-        ),
-        (
-            "selected away",
-            Mark {
-                dim: true,
-                ..PICKED
-            },
-        ),
-        (
-            "focused",
-            Mark {
-                selected: false,
-                ring: true,
-                ..PICKED
-            },
-        ),
-        (
-            "hot focused",
-            Mark {
-                selected: false,
-                hot: true,
-                ring: true,
-                ..PICKED
-            },
-        ),
-        (
-            "selected hot away",
-            Mark {
-                hot: true,
-                dim: true,
-                ..PICKED
-            },
-        ),
+        ("selected hot", Mark { hot: true, ..PICKED }),
+        ("selected focused", Mark { ring: true, ..PICKED }),
+        ("selected away", Mark { dim: true, ..PICKED }),
+        ("focused", Mark { selected: false, ring: true, ..PICKED }),
+        ("hot focused", Mark { selected: false, hot: true, ring: true, ..PICKED }),
+        ("selected hot away", Mark { hot: true, dim: true, ..PICKED }),
     ];
 
     #[test]
     fn desktop_marks_each_draw_a_see_through_box() {
         let bare = desk_cell(&theme_for(Interface::Glass), 0x3A6EA5, Mark::default(), 1);
-        for (look, theme) in [
-            ("light", theme_for(Interface::Glass)),
-            ("dark", dark_glass()),
-        ] {
-            let drawn: Vec<Canvas> = (DESK_MARKS.iter())
-                .map(|&(_, m)| desk_cell(&theme, 0x3A6EA5, m, 1))
-                .collect();
+        for (look, theme) in [("light", theme_for(Interface::Glass)), ("dark", dark_glass())] {
+            let drawn: Vec<Canvas> =
+                (DESK_MARKS.iter()).map(|&(_, m)| desk_cell(&theme, 0x3A6EA5, m, 1)).collect();
             for (i, (a, c)) in DESK_MARKS.iter().zip(&drawn).enumerate() {
                 assert_ne!(c.pixels, bare.pixels, "{look} {}: a box is drawn", a.0);
                 for (b, other) in DESK_MARKS.iter().zip(&drawn).skip(i + 1) {
@@ -753,11 +586,9 @@ mod tests {
                     desk_cell(&theme, 0xFFFFFF, a.1, 1).get(3, 30),
                 );
                 match a.0 {
-                    "focused" => assert_eq!(
-                        c.get(3, 30),
-                        bare.get(3, 30),
-                        "{look}: no fill inside the ring"
-                    ),
+                    "focused" => {
+                        assert_eq!(c.get(3, 30), bare.get(3, 30), "{look}: no fill inside the ring")
+                    }
                     _ => assert_ne!(
                         over_black, over_white,
                         "{look} {}: the wallpaper shows through",
@@ -773,39 +604,13 @@ mod tests {
         let theme = theme_for(Interface::Glass);
         let cell = |m: Mark| desk_cell(&theme, 0x3A6EA5, m, 1);
         let bare = cell(Mark::default());
-        let focused = Mark {
-            selected: false,
-            ring: true,
-            ..PICKED
-        };
-        assert_eq!(
-            cell(Mark {
-                dim: true,
-                ..focused
-            })
-            .pixels,
-            bare.pixels,
-            "no focus box away"
-        );
-        let away = cell(Mark {
-            dim: true,
-            ..PICKED
-        });
-        assert_eq!(
-            cell(Mark {
-                dim: true,
-                ring: true,
-                ..PICKED
-            })
-            .pixels,
-            away.pixels
-        );
+        let focused = Mark { selected: false, ring: true, ..PICKED };
+        assert_eq!(cell(Mark { dim: true, ..focused }).pixels, bare.pixels, "no focus box away");
+        let away = cell(Mark { dim: true, ..PICKED });
+        assert_eq!(cell(Mark { dim: true, ring: true, ..PICKED }).pixels, away.pixels);
         let fill = away.get(3, 30);
         let (r, b) = ((fill >> 16) & 0xFF, fill & 0xFF);
-        assert!(
-            r.abs_diff(b) < 0x30,
-            "the away box is grey over blue: {fill:08X}"
-        );
+        assert!(r.abs_diff(b) < 0x30, "the away box is grey over blue: {fill:08X}");
     }
 
     #[test]
@@ -814,31 +619,22 @@ mod tests {
         for (name, m) in DESK_MARKS.iter().filter(|(n, _)| *n != "focused") {
             let light = desk_cell(&theme_for(Interface::Glass), 0x808080, *m, 1).get(3, 30);
             let dark = desk_cell(&dark_glass(), 0x808080, *m, 1).get(3, 30);
-            assert!(
-                lum(dark) + 150 < lum(light),
-                "{name}: {dark:08X} under {light:08X}"
-            );
+            assert!(lum(dark) + 150 < lum(light), "{name}: {dark:08X} under {light:08X}");
         }
     }
 
     #[test]
     fn desktop_marks_pin_at_scale_1_and_2() {
-        let got: Vec<_> = [
-            ("light", theme_for(Interface::Glass)),
-            ("dark", dark_glass()),
-        ]
-        .iter()
-        .flat_map(|(look, theme)| {
-            [1, 2].into_iter().flat_map(move |d| {
-                DESK_MARKS.iter().map(move |(name, m)| {
-                    (
-                        format!("{look} {name} {d}"),
-                        fnv(&desk_cell(theme, 0x3A6EA5, *m, d)),
-                    )
+        let got: Vec<_> = [("light", theme_for(Interface::Glass)), ("dark", dark_glass())]
+            .iter()
+            .flat_map(|(look, theme)| {
+                [1, 2].into_iter().flat_map(move |d| {
+                    DESK_MARKS.iter().map(move |(name, m)| {
+                        (format!("{look} {name} {d}"), fnv(&desk_cell(theme, 0x3A6EA5, *m, d)))
+                    })
                 })
             })
-        })
-        .collect();
+            .collect();
         crate::pins::check("glass/desktop_marks", &got);
     }
 
@@ -852,10 +648,8 @@ mod tests {
             let [_, (p, img), _] = super::parts(d);
             assert_eq!(p, Part::TreeExpander);
             assert_eq!(img.scale, d);
-            let frames: Vec<Canvas> = states
-                .iter()
-                .map(|&s| img.atlas.copy_rect(img.frame(s)))
-                .collect();
+            let frames: Vec<Canvas> =
+                states.iter().map(|&s| img.atlas.copy_rect(img.frame(s))).collect();
             for f in &frames {
                 assert_eq!((f.width, f.height), (16 * d as u32, 16 * d as u32));
             }
@@ -873,11 +667,7 @@ mod tests {
             let (x, y) = (5 * d, 8 * d);
             assert_eq!(frames[0].get(x, y), rgb(0x7C7D7D), "the collapsed back");
             assert_eq!(frames[0].get(7 * d, 8 * d), 0, "hollow");
-            assert_eq!(
-                frames[2].get(10 * d, 8 * d),
-                rgb(0x242525),
-                "the expanded side"
-            );
+            assert_eq!(frames[2].get(10 * d, 8 * d), rgb(0x242525), "the expanded side");
             assert_eq!(frames[1].get(x, y), rgb(0x17B8F7), "hot cyan");
             let glow = frames[1].get(2 * d, 8 * d) >> 24;
             assert!(glow > 0 && glow < 0x40, "the glow beside it: {glow:#x}");
@@ -894,22 +684,12 @@ mod tests {
     }
 
     const TILE_STATES: [&str; 5] = ["plain", "hot", "selected", "selected hot", "held"];
-    const ROW_STATES: [&str; 6] = [
-        "bare",
-        "hot",
-        "selected",
-        "selected hot",
-        "inactive",
-        "focused",
-    ];
+    const ROW_STATES: [&str; 6] =
+        ["bare", "hot", "selected", "selected hot", "inactive", "focused"];
 
     fn keyed(states: &[&str], d: i32, drawn: Vec<Canvas>) -> Vec<(String, u64)> {
         assert_eq!(states.len(), drawn.len());
-        states
-            .iter()
-            .zip(drawn)
-            .map(|(s, c)| (format!("{s} {d}"), fnv(&c)))
-            .collect()
+        states.iter().zip(drawn).map(|(s, c)| (format!("{s} {d}"), fnv(&c))).collect()
     }
 
     #[test]
@@ -965,10 +745,7 @@ mod tests {
             let tiles = places_tiles(d);
             for i in 0..tiles.len() {
                 for j in i + 1..tiles.len() {
-                    assert_ne!(
-                        tiles[i].pixels, tiles[j].pixels,
-                        "states {i} and {j} at {d}"
-                    );
+                    assert_ne!(tiles[i].pixels, tiles[j].pixels, "states {i} and {j} at {d}");
                 }
             }
             let panel = tiles[0].get(40 * d, 30 * d);
@@ -980,11 +757,7 @@ mod tests {
             ] {
                 assert_eq!(t.get(40 * d, 0), rgb(outline), "the outline's top at {d}");
                 assert_eq!(t.get(d, 30 * d), rgb(outline), "its left side at {d}");
-                assert_eq!(
-                    t.get(86 * d - 1, 30 * d),
-                    rgb(outline),
-                    "its right side at {d}"
-                );
+                assert_eq!(t.get(86 * d - 1, 30 * d), rgb(outline), "its right side at {d}");
                 assert_eq!(t.get(40 * d, 59 * d - 1), rgb(outline), "its foot at {d}");
                 assert_eq!(t.get(d - 1, 30 * d), panel, "the bar beside it at {d}");
                 assert_eq!(t.get(87 * d - 1, 30 * d), panel, "and on its right at {d}");
@@ -1003,10 +776,8 @@ mod tests {
 
     #[test]
     fn places_tiles_pin_at_scale_1_and_2() {
-        let got: Vec<_> = [1, 2]
-            .into_iter()
-            .flat_map(|d| keyed(&TILE_STATES, d, places_tiles(d)))
-            .collect();
+        let got: Vec<_> =
+            [1, 2].into_iter().flat_map(|d| keyed(&TILE_STATES, d, places_tiles(d))).collect();
         crate::pins::check("glass/places_tiles", &got);
     }
 
@@ -1019,10 +790,7 @@ mod tests {
             let tiles = tiles_in(&dark_glass(), d);
             let fill = |i: usize| tiles[i].get(40 * d, 30 * d);
             let (panel, lit, picked, both) = (fill(0), fill(1), fill(2), fill(3));
-            assert!(
-                lum(lit) > lum(panel) + 30,
-                "lit {lit:08X} over the panel {panel:08X} at {d}"
-            );
+            assert!(lum(lit) > lum(panel) + 30, "lit {lit:08X} over the panel {panel:08X} at {d}");
             assert!(
                 blue(picked) > blue(lit) + 40,
                 "selected {picked:08X} bluer than lit {lit:08X} at {d}"
@@ -1082,10 +850,7 @@ mod tests {
             let rows = rows_in(&dark_glass(), d);
             let fill = |i: usize| rows[i].get(60 * d, 10 * d);
             let (list, lit, picked, both) = (fill(0), fill(1), fill(2), fill(3));
-            assert!(
-                lum(lit) > lum(list) + 30,
-                "lit {lit:08X} over the list {list:08X} at {d}"
-            );
+            assert!(lum(lit) > lum(list) + 30, "lit {lit:08X} over the list {list:08X} at {d}");
             assert!(
                 blue(picked) > blue(lit) + 40,
                 "selected {picked:08X} bluer than lit {lit:08X} at {d}"
@@ -1125,14 +890,8 @@ mod tests {
             let rows = rows_in(&dark_glass(), d);
             let fill = |i: usize| rows[i].get(60 * d, 10 * d);
             let (list, lit, dim) = (fill(0), fill(1), fill(4));
-            assert!(
-                lum(dim) > lum(list) + 60,
-                "dimmed {dim:08X} over the list {list:08X} at {d}"
-            );
-            assert!(
-                lum(dim) > lum(lit) + 30,
-                "dimmed {dim:08X} over lit {lit:08X} at {d}"
-            );
+            assert!(lum(dim) > lum(list) + 60, "dimmed {dim:08X} over the list {list:08X} at {d}");
+            assert!(lum(dim) > lum(lit) + 30, "dimmed {dim:08X} over lit {lit:08X} at {d}");
             let (r, b) = ((dim >> 16) & 0xFF, dim & 0xFF);
             assert!(b.abs_diff(r) <= 0x0C, "dimmed {dim:08X} is grey at {d}");
         }
@@ -1185,10 +944,7 @@ mod tests {
         out.blit_over(0, 175, &t);
         for (i, bg) in [0x000000u32, 0xFFFFFF].iter().enumerate() {
             let mut d = Canvas::new(90, 90);
-            d.fill_rect(
-                d.bounds(),
-                Color::rgb((bg >> 16) as u8, (bg >> 8) as u8, *bg as u8),
-            );
+            d.fill_rect(d.bounds(), Color::rgb((bg >> 16) as u8, (bg >> 8) as u8, *bg as u8));
             let pick = CellMark::selected(false, (0, 0));
             iconview::draw_cell_at(
                 &mut d,

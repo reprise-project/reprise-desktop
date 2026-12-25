@@ -28,12 +28,7 @@ fn read_glass_optics(doc: &DocumentMut, s: &mut Settings) {
     let int = |v: &Value| v.as_integer().and_then(|i| u8::try_from(i).ok());
     if let Some(t) = get(doc, &k("glass", "transmission"))
         .and_then(Item::as_array)
-        .map(|a| {
-            a.iter()
-                .filter_map(int)
-                .filter(|&c| c <= 100)
-                .collect::<Vec<u8>>()
-        })
+        .map(|a| a.iter().filter_map(int).filter(|&c| c <= 100).collect::<Vec<u8>>())
         .and_then(|t| <[u8; 3]>::try_from(t).ok())
     {
         s.glass_transmission = t;
@@ -81,10 +76,8 @@ pub fn load(text: &str) -> Settings {
             |b| (&b.keys, if b.action == NONE { "" } else { &b.action }),
             |k, a| Shortcut::new(k, a, ""),
         );
-        let bound: Vec<String> = (binds.iter())
-            .filter(|b| b.action != NONE)
-            .map(|b| b.keys.clone())
-            .collect();
+        let bound: Vec<String> =
+            (binds.iter()).filter(|b| b.action != NONE).map(|b| b.keys.clone()).collect();
         binds.retain(|b| {
             b.action != NONE || default_chord(&b.keys) && !bound.iter().any(|k| same(k, &b.keys))
         });
@@ -95,11 +88,7 @@ pub fn load(text: &str) -> Settings {
         s.programs = read_programs(list);
     }
     if let Some(arr) = get(&doc, &DENIED).and_then(Item::as_array) {
-        s.denied = arr
-            .iter()
-            .filter_map(|v| v.as_str())
-            .map(str::to_string)
-            .collect();
+        s.denied = arr.iter().filter_map(|v| v.as_str()).map(str::to_string).collect();
     }
     if let Some(menu) = crate::startmenu::read(&doc) {
         s.startmenu = menu;
@@ -127,9 +116,7 @@ pub fn load(text: &str) -> Settings {
 fn settle_mode_keys(doc: &mut DocumentMut) {
     let glass = get(doc, &INTERFACE).and_then(Item::as_str) == Some("glass");
     let has = |doc: &DocumentMut, names: &[&'static str]| {
-        names
-            .iter()
-            .any(|n| get(doc, &k("appearance", n)).is_some())
+        names.iter().any(|n| get(doc, &k("appearance", n)).is_some())
     };
     // The hours move as a pair: `[appearance]` setting either time keeps both of `[glass]`'s out.
     for names in [&["mode"][..], &["dark_from", "dark_to"]] {
@@ -221,12 +208,7 @@ pub fn save(text: &str, want: &Settings, base: &Settings) -> Result<String, Stri
     }
     crate::startmenu::write(&mut doc, &want.startmenu, &base.startmenu, &have.startmenu);
     crate::tabletpage::write(&mut doc, &want.tablet_pads, &base.tablet_pads);
-    crate::windowrules::write(
-        &mut doc,
-        &want.window_rules,
-        &base.window_rules,
-        &have.window_rules,
-    );
+    crate::windowrules::write(&mut doc, &want.window_rules, &base.window_rules, &have.window_rules);
     crate::outputwrite::write_wallpapers(
         &mut doc,
         &want.output_wallpapers,
@@ -249,46 +231,28 @@ pub fn rebase(want: &mut Settings, base: &Settings, fresh: &Settings) {
             f.copy(want, &mut out);
         }
     }
-    keep(
-        &mut out.glass_custom,
-        &want.glass_custom,
-        &base.glass_custom,
-    );
+    keep(&mut out.glass_custom, &want.glass_custom, &base.glass_custom);
     keep(&mut out.shortcuts, &want.shortcuts, &base.shortcuts);
     keep(&mut out.programs, &want.programs, &base.programs);
     keep(&mut out.denied, &want.denied, &base.denied);
     keep(&mut out.startmenu, &want.startmenu, &base.startmenu);
     keep(&mut out.tablet_pads, &want.tablet_pads, &base.tablet_pads);
-    keep(
-        &mut out.output_wallpapers,
-        &want.output_wallpapers,
-        &base.output_wallpapers,
-    );
+    keep(&mut out.output_wallpapers, &want.output_wallpapers, &base.output_wallpapers);
     out.window_rules =
         crate::windowrules::merge(&want.window_rules, &base.window_rules, &fresh.window_rules);
     *want = out;
 }
 
 pub fn keys_apart(a: &Settings, b: &Settings) -> Vec<Key> {
-    (fields().iter())
-        .filter(|f| !f.same(a, b))
-        .map(|f| *f.key())
-        .collect()
+    (fields().iter()).filter(|f| !f.same(a, b)).map(|f| *f.key()).collect()
 }
 
 pub fn keys_in(text: &str) -> Vec<Key> {
     let Ok(doc) = text.parse::<DocumentMut>() else {
         return Vec::new();
     };
-    let lists = [
-        crate::startmenu::STARTMENU,
-        crate::startmenu::CHANGES,
-        KEYBINDS,
-    ];
-    (fields().iter().map(|f| *f.key()))
-        .chain(lists)
-        .filter(|k| get(&doc, k).is_some())
-        .collect()
+    let lists = [crate::startmenu::STARTMENU, crate::startmenu::CHANGES, KEYBINDS];
+    (fields().iter().map(|f| *f.key())).chain(lists).filter(|k| get(&doc, k).is_some()).collect()
 }
 
 /// Tables left empty go too.
@@ -342,9 +306,7 @@ pub fn switch_style(s: &mut Settings, from: &str, text: &str) {
 }
 
 fn follow_defaults(s: &mut Settings, old: &Settings, text: &str) {
-    let doc = text
-        .parse::<DocumentMut>()
-        .unwrap_or_else(|_| DocumentMut::new());
+    let doc = text.parse::<DocumentMut>().unwrap_or_else(|_| DocumentMut::new());
     let new = Settings::for_look(&s.interface, &s.glass_style);
     for f in fields() {
         if get(&doc, f.key()).is_none() && f.same(s, old) {
@@ -419,26 +381,15 @@ pub fn validate(s: &Settings, base: &Settings) -> Result<(), String> {
     if s.window_rules != base.window_rules
         && let Some(i) = (s.window_rules.iter()).position(|r| r.app_id.trim().is_empty())
     {
-        return Err(tr!(
-            "model-io-window-rule-needs-app-id",
-            n = (i + 1).to_string()
-        ));
+        return Err(tr!("model-io-window-rule-needs-app-id", n = (i + 1).to_string()));
     }
     let as_loaded = |p: &ProgramShortcut| {
         (base.programs.iter()).any(|b| b.app == p.app && b.id == p.id && b.keys == p.keys)
     };
     for p in s.programs.iter().filter(|p| !as_loaded(p)) {
         if let Err(why) = check_program_keys(&p.keys, &p.keys) {
-            let name = if p.description.is_empty() {
-                &p.id
-            } else {
-                &p.description
-            };
-            return Err(tr!(
-                "model-io-program-keys-refused",
-                name = name.to_string(),
-                why = why
-            ));
+            let name = if p.description.is_empty() { &p.id } else { &p.description };
+            return Err(tr!("model-io-program-keys-refused", name = name.to_string(), why = why));
         }
     }
     Ok(())

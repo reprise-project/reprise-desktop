@@ -35,9 +35,8 @@ fn picking_a_terminal_keeps_its_arguments_and_typed_arguments_follow_the_program
     a.sheet.pages[page].set_combo(defaultspage::TERMINAL, 1);
     a.defaults_changed(defaultspage::TERMINAL);
     assert_eq!(a.want.terminal, "/usr/bin/kitty -e tmux");
-    if let Some(form::Control::Edit { edit, .. }) = a.sheet.pages[page]
-        .item_mut(defaultspage::TERMINAL_ARGS)
-        .map(|i| &mut i.control)
+    if let Some(form::Control::Edit { edit, .. }) =
+        a.sheet.pages[page].item_mut(defaultspage::TERMINAL_ARGS).map(|i| &mut i.control)
     {
         *edit = reprisekit::textedit::TextEdit::new("--hold", false);
     }
@@ -60,13 +59,7 @@ fn ok_on_the_twin_of_a_hidden_default_keeps_or_restores_the_default() {
     hidden.shown = false;
     let apps = vec![
         hidden,
-        entry(
-            "notepad_notepad.desktop",
-            "Notepad",
-            "snap %f",
-            &["text/plain"],
-            &[],
-        ),
+        entry("notepad_notepad.desktop", "Notepad", "snap %f", &["text/plain"], &[]),
         entry("zed.desktop", "Zed", "zed %F", &["text/plain"], &[]),
     ];
     let desktop = "[Default Applications]\ntext/plain=notepad.desktop\n";
@@ -80,9 +73,8 @@ fn ok_on_the_twin_of_a_hidden_default_keeps_or_restores_the_default() {
     ));
     a.refill_defaults();
     let d = a.defaults.as_ref().expect("the defaults");
-    let row = (d.shown.iter())
-        .position(|&i| d.types[i].mime == "text/plain")
-        .expect("the text row");
+    let row =
+        (d.shown.iter()).position(|&i| d.types[i].mime == "text/plain").expect("the text row");
     press_side_row(&mut a, &mut ctx, row, 1000);
     plain_key(&mut a, &ctx, keysym::RETURN);
     let chosen = (a.chooser.as_ref()).and_then(|c| c.ow.chosen().map(|p| p.id.clone()));
@@ -115,18 +107,10 @@ fn the_add_dialog_opens_at_the_text_size() {
     ctx.text_size = 200;
     a.follow_text(&ctx);
     a.open_add(Pick::Autostart);
-    let client = a
-        .add
-        .as_ref()
-        .map(|d| d.client())
-        .expect("the dialog is open");
+    let client = a.add.as_ref().map(|d| d.client()).expect("the dialog is open");
     assert_ne!(client, filedlg::CLIENT, "the dialog grows at 200%");
     let kid = a.children().into_iter().find(|k| k.id == ADD_WIN);
-    assert_eq!(
-        kid.map(|k| k.size),
-        Some(client),
-        "its window opens at the grown size"
-    );
+    assert_eq!(kid.map(|k| k.size), Some(client), "its window opens at the grown size");
 }
 
 #[test]
@@ -139,28 +123,15 @@ fn browse_in_the_chooser_picks_a_program_file_into_its_list() {
     press_side_row(&mut a, &mut ctx, 1, 1000);
     plain_key(&mut a, &ctx, keysym::RETURN);
     assert!(a.chooser.is_some());
-    let alt = Mods {
-        alt: true,
-        ..Mods::default()
-    };
+    let alt = Mods { alt: true, ..Mods::default() };
     let alt_b = Event::Key(key_input('b' as u32, alt, Some("b")));
     a.event(CHOOSER_WIN, alt_b, &mut ctx);
-    assert!(
-        a.add.is_some() && a.add_for == Pick::Program,
-        "Browse... opens the file dialog"
-    );
+    assert!(a.add.is_some() && a.add_for == Pick::Program, "Browse... opens the file dialog");
     let kids = a.children();
     assert!(kids.iter().any(|k| k.id == ADD_WIN && k.modal));
-    assert!(
-        kids.iter().any(|k| k.id == CHOOSER_WIN),
-        "the chooser stays up under it"
-    );
+    assert!(kids.iter().any(|k| k.id == CHOOSER_WIN), "the chooser stays up under it");
     a.browsed_program(std::path::Path::new("/opt/view"));
-    let picked = a
-        .chooser
-        .as_ref()
-        .and_then(|c| c.ow.chosen())
-        .map(|p| p.id.clone());
+    let picked = a.chooser.as_ref().and_then(|c| c.ow.chosen()).map(|p| p.id.clone());
     assert_eq!(picked.as_deref(), Some("/opt/view"));
 }
 
@@ -179,11 +150,7 @@ fn a_chooser_held_short_by_the_work_area_keeps_ok_and_cancel_inside() {
     a.event(CHOOSER_WIN, Event::Resized, &mut ctx);
     let ow = &a.chooser.as_ref().expect("the chooser is up").ow;
     let lay = ow.layout(&a.dialog_text, dt.fonts.size_px, (0, 0), &dt.controls());
-    for (r, what) in [
-        (lay.ok, "OK"),
-        (lay.cancel, "Cancel"),
-        (lay.check, "the box"),
-    ] {
+    for (r, what) in [(lay.ok, "OK"), (lay.cancel, "Cancel"), (lay.check, "the box")] {
         assert!(r.bottom() <= h - 41, "{what} ends inside the client: {r:?}");
     }
 }
@@ -195,15 +162,8 @@ fn browsing_from_the_chooser(tag: &str, ctx: &mut Ctx) -> SettingsApp {
     a.refill_defaults();
     press_side_row(&mut a, ctx, 1, 1000);
     plain_key(&mut a, ctx, keysym::RETURN);
-    let alt = Mods {
-        alt: true,
-        ..Mods::default()
-    };
-    a.event(
-        CHOOSER_WIN,
-        Event::Key(key_input('b' as u32, alt, Some("b"))),
-        ctx,
-    );
+    let alt = Mods { alt: true, ..Mods::default() };
+    a.event(CHOOSER_WIN, Event::Key(key_input('b' as u32, alt, Some("b"))), ctx);
     assert!(a.chooser.is_some() && a.add.is_some());
     a
 }
@@ -212,18 +172,10 @@ fn browsing_from_the_chooser(tag: &str, ctx: &mut Ctx) -> SettingsApp {
 fn a_box_raised_from_the_chooser_names_the_chooser_as_its_parent() {
     let mut ctx = test_ctx();
     let mut a = browsing_from_the_chooser("browse-parent", &mut ctx);
-    assert_eq!(
-        a.parent(ADD_WIN),
-        Some(CHOOSER_WIN),
-        "Browse... covers the chooser"
-    );
+    assert_eq!(a.parent(ADD_WIN), Some(CHOOSER_WIN), "Browse... covers the chooser");
     a.fail("The folder cannot be read.");
     let error = a.error.win().expect("the error is up");
-    assert_eq!(
-        a.parent(error),
-        Some(ADD_WIN),
-        "an error covers the file dialog that was up"
-    );
+    assert_eq!(a.parent(error), Some(ADD_WIN), "an error covers the file dialog that was up");
     a.add = None;
     assert_eq!(a.parent(error), Some(CHOOSER_WIN));
     a.chooser = None;
@@ -245,41 +197,25 @@ fn the_chooser_closing_takes_its_browse_dialog_with_it() {
     let mut a = browsing_from_the_chooser("browse-chooser-closes", &mut ctx);
     a.event(CHOOSER_WIN, Event::CloseRequest, &mut ctx);
     assert!(a.chooser.is_none());
-    assert!(
-        a.add.is_none(),
-        "no file dialog is left to pick a program for a chooser that is gone"
-    );
+    assert!(a.add.is_none(), "no file dialog is left to pick a program for a chooser that is gone");
 }
 
 #[test]
 fn a_bind_on_a_none_rows_keys_takes_that_row() {
     let mut a = app("shortcut-none-row");
-    let q = (a.want.shortcuts.iter())
-        .position(|b| b.keys == "Super+q")
-        .unwrap();
+    let q = (a.want.shortcuts.iter()).position(|b| b.keys == "Super+q").unwrap();
     model::forget(&mut a.want, model::Row::Bind(q));
     let n = a.want.shortcuts.len();
     a.open_shortcut(None);
-    assert_eq!(
-        a.accept_shortcut(model::Shortcut::new("Super+q", "lock", "")),
-        q
-    );
+    assert_eq!(a.accept_shortcut(model::Shortcut::new("Super+q", "lock", "")), q);
     assert_eq!(a.want.shortcuts.len(), n);
-    assert_eq!(
-        a.want.shortcuts[q],
-        model::Shortcut::new("Super+q", "lock", "")
-    );
+    assert_eq!(a.want.shortcuts[q], model::Shortcut::new("Super+q", "lock", ""));
 
     model::forget(&mut a.want, model::Row::Bind(q));
     model::forget(&mut a.want, model::Row::Bind(q));
-    a.want
-        .shortcuts
-        .push(model::Shortcut::new("Super+F9", "close", ""));
+    a.want.shortcuts.push(model::Shortcut::new("Super+F9", "close", ""));
     a.open_shortcut(Some(n));
-    assert_eq!(
-        a.accept_shortcut(model::Shortcut::new("Super+q", "close", "")),
-        n - 1
-    );
+    assert_eq!(a.accept_shortcut(model::Shortcut::new("Super+q", "close", "")), n - 1);
     assert_eq!(a.want.shortcuts.len(), n);
     assert!(!a.want.shortcuts.iter().any(|b| b.action == "none"));
 }
@@ -312,10 +248,7 @@ fn a_program_row_edits_its_keys_and_delete_forgets_it() {
     .unwrap();
     let mut app = SettingsApp::open(dir.join("config.toml"), "us".into());
     let n = app.want.shortcuts.len();
-    assert_eq!(
-        app.shortcuts.rows[n].cells,
-        ["Pause", "org.example.NoSuchApp: Hold to talk"]
-    );
+    assert_eq!(app.shortcuts.rows[n].cells, ["Pause", "org.example.NoSuchApp: Hold to talk"]);
     app.shortcuts.selection.set_only(Some(n + 1));
     app.edit_shortcut();
     assert!(app.shortcut.is_none(), "a refusal has nothing to edit");
@@ -361,11 +294,7 @@ fn a_rebound_zoom_key_rewrites_the_magnifier_note() {
         .expect("zoom-in is bound by default");
     app.shortcut_target = Some(model::Row::Bind(i));
     app.accept_shortcut(model::Shortcut::new("Ctrl+Alt+plus", "zoom-in", ""));
-    assert!(
-        note(&app).starts_with("Ctrl+Alt++ zooms in"),
-        "{}",
-        note(&app)
-    );
+    assert!(note(&app).starts_with("Ctrl+Alt++ zooms in"), "{}", note(&app));
 }
 
 #[test]
@@ -382,11 +311,7 @@ fn a_programs_taken_keys_name_the_program() {
     let taken = app.taken_keys(None);
     let n = app.want.shortcuts.len();
     assert_eq!(taken[n].action, "org.example.NoSuchApp: Hold to talk");
-    assert_eq!(
-        taken[n + 1].action,
-        "org.example.NoSuchApp: mute",
-        "no description: the id"
-    );
+    assert_eq!(taken[n + 1].action, "org.example.NoSuchApp: mute", "no description: the id");
 }
 
 #[test]
@@ -440,12 +365,8 @@ fn a_link_row_starts_its_program_in_its_app_scope_and_settings_stays() {
     use repriseconf::pages::links;
     use std::ffi::OsString;
     let mut a = app("links");
-    let net = links()
-        .position(|p| p.id == "reprise-network.desktop")
-        .unwrap();
-    let bt = links()
-        .position(|p| p.id == "reprise-bluetooth.desktop")
-        .unwrap();
+    let net = links().position(|p| p.id == "reprise-network.desktop").unwrap();
+    let bt = links().position(|p| p.id == "reprise-bluetooth.desktop").unwrap();
     a.links.rows = links()
         .map(|p| {
             (p.id == "reprise-network.desktop").then(|| {
@@ -460,22 +381,12 @@ fn a_link_row_starts_its_program_in_its_app_scope_and_settings_stays() {
     a.show_links();
     let r = a.sheet_event(propsheet::Event::Link(net));
     assert_eq!(r.spawn, [vec![OsString::from("reprise-network")]]);
-    assert_eq!(
-        r.spawn_app.as_ref().map(|a| a.as_str()),
-        Some("reprise-network")
-    );
-    assert_eq!(
-        registry::open(&a.sheet),
-        Page::Appearance,
-        "Settings stays on its page"
-    );
+    assert_eq!(r.spawn_app.as_ref().map(|a| a.as_str()), Some("reprise-network"));
+    assert_eq!(registry::open(&a.sheet), Page::Appearance, "Settings stays on its page");
     let list = a.sheet.list_mut().unwrap();
     assert!(list.links[net].enabled);
     assert_eq!(
-        (
-            list.links[net].label.as_str(),
-            list.links[net].name.as_str()
-        ),
+        (list.links[net].label.as_str(), list.links[net].name.as_str()),
         ("Connections", "Network Connections"),
         "a screen reader hears the program's whole name"
     );
@@ -525,23 +436,13 @@ fn open_program_starts_a_shown_entry_and_nothing_for_a_missing_one() {
     a.find_links();
     let r = a.open_program("reprise-sound.desktop", &[]);
     assert_eq!(r.spawn, [vec![OsString::from("reprise-sound")]]);
-    assert_eq!(
-        r.spawn_app.as_ref().map(|a| a.as_str()),
-        Some("reprise-sound")
-    );
+    assert_eq!(r.spawn_app.as_ref().map(|a| a.as_str()), Some("reprise-sound"));
     let r = a.open_program("reprise-accounts.desktop", &["--remote-password"]);
     assert_eq!(
         r.spawn,
-        [vec![
-            OsString::from("reprise-accounts"),
-            OsString::from("--remote-password")
-        ]]
+        [vec![OsString::from("reprise-accounts"), OsString::from("--remote-password")]]
     );
-    assert!(
-        a.open_program("reprise-updates.desktop", &[])
-            .spawn
-            .is_empty()
-    );
+    assert!(a.open_program("reprise-updates.desktop", &[]).spawn.is_empty());
 }
 
 #[test]

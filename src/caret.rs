@@ -72,18 +72,11 @@ impl State {
             return Some(Editor::NotifyReply);
         }
         if self.dialog_has_keyboard()
-            && self
-                .dialogs
-                .views
-                .last()
-                .is_some_and(|v| v.dialog.focused_edit().is_some())
+            && self.dialogs.views.last().is_some_and(|v| v.dialog.focused_edit().is_some())
         {
             return Some(Editor::Dialog);
         }
-        self.desktop
-            .as_ref()
-            .is_some_and(|d| d.rename.is_some())
-            .then_some(Editor::Rename)
+        self.desktop.as_ref().is_some_and(|d| d.rename.is_some()).then_some(Editor::Rename)
     }
 
     /// Where a plain letter would go, as an edit field reads it to light: its own edit menu and
@@ -224,10 +217,7 @@ impl State {
         if !(keyboard.current_focus()).is_some_and(|f| crate::layer::takes_no_keys(self, &f)) {
             return;
         }
-        let window = self
-            .focused
-            .and_then(|w| self.win(w))
-            .map(|w| w.wl_surface().clone());
+        let window = self.focused.and_then(|w| self.win(w)).map(|w| w.wl_surface().clone());
         if let Some(window) = window {
             keyboard.set_focus(self, Some(window), SERIAL_COUNTER.next_serial());
         }
@@ -239,9 +229,8 @@ impl State {
         if let Some(t) = self.caret.timer.take() {
             self.handle.remove(t);
         }
-        let token = self
-            .handle
-            .insert_source(Timer::from_duration(BLINK), |_, _, state| state.blink());
+        let token =
+            self.handle.insert_source(Timer::from_duration(BLINK), |_, _, state| state.blink());
         match token {
             Ok(t) => self.caret.timer = Some(t),
             Err(e) => log::warn!("caret timer: {}", e.error),

@@ -115,11 +115,7 @@ pub fn answer(
         return None;
     }
     let first = |wanted: &[DndAction]| wanted.iter().copied().find(|a| allows(allowed, *a));
-    let forced = if left {
-        reprisefs::ops::modifier_op(ctrl, shift, alt)
-    } else {
-        None
-    };
+    let forced = if left { reprisefs::ops::modifier_op(ctrl, shift, alt) } else { None };
     let (plan, wanted): (Plan, &[DndAction]) = match (spot, links) {
         (Spot::Place, true) => (Plan::Link, &[COPY]),
         (_, true) => return None,
@@ -147,10 +143,7 @@ pub fn answer(
 /// as [`State::drop_received`] settles it.
 fn to_browser(answer: Answer, allowed: WlDndAction) -> Answer {
     match answer.plan {
-        Plan::Put(None) if allows(allowed, COPY) => Answer {
-            action: COPY,
-            ..answer
-        },
+        Plan::Put(None) if allows(allowed, COPY) => Answer { action: COPY, ..answer },
         _ => answer,
     }
 }
@@ -182,10 +175,7 @@ pub fn report(op: DropOp, in_place: bool, allowed: WlDndAction) -> Option<DndAct
 }
 
 pub fn menu_rows(allowed: WlDndAction) -> dragview::Allowed {
-    dragview::Allowed {
-        copy: allows(allowed, COPY),
-        moves: allows(allowed, MOVE),
-    }
+    dragview::Allowed { copy: allows(allowed, COPY), moves: allows(allowed, MOVE) }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -215,14 +205,8 @@ pub fn settle(plan: Plan, same_device: bool, allowed: WlDndAction) -> Settle {
 
 /// A source that names none (never called `set_actions`) allows a copy.
 pub fn source_actions(actions: &[DndAction]) -> WlDndAction {
-    let mask = actions
-        .iter()
-        .fold(WlDndAction::empty(), |m, a| m | WlDndAction::from(*a));
-    if mask.is_empty() {
-        WlDndAction::Copy
-    } else {
-        mask
-    }
+    let mask = actions.iter().fold(WlDndAction::empty(), |m, a| m | WlDndAction::from(*a));
+    if mask.is_empty() { WlDndAction::Copy } else { mask }
 }
 
 /// Files through the portal, or named by a `sandboxed` program, are never moved, since the
@@ -347,23 +331,15 @@ struct Sorted {
 fn sort(items: Vec<Dropped>, target: &DropTarget, dir: Option<&std::path::Path>) -> Sorted {
     let nothing = items.is_empty();
     let (files, links) = split(items, target);
-    let same = files
-        .first()
-        .is_none_or(|f| dir.is_none_or(|d| reprisefs::ops::same_device(f.path(), d)));
+    let same =
+        files.first().is_none_or(|f| dir.is_none_or(|d| reprisefs::ops::same_device(f.path(), d)));
     let paths: Vec<std::path::PathBuf> = files.iter().map(|f| f.path().to_path_buf()).collect();
     let found = match dir {
         Some(d) => crate::dragview::in_folder(paths.clone(), d),
         None => Default::default(),
     };
     let in_place = !paths.is_empty() && paths.iter().all(|p| found.here.contains(p));
-    Sorted {
-        nothing,
-        files,
-        links,
-        same,
-        in_place,
-        found,
-    }
+    Sorted { nothing, files, links, same, in_place, found }
 }
 
 /// Whether `source` writes its files after the drag starts ([`dropdata::STAGED`]); it tells itself
@@ -458,10 +434,7 @@ fn items(mime: &str, bytes: &[u8], mark: &dropdata::Mark) -> std::io::Result<Vec
         }
         return Ok(items);
     }
-    Ok(portal_files(bytes)?
-        .into_iter()
-        .map(Dropped::File)
-        .collect())
+    Ok(portal_files(bytes)?.into_iter().map(Dropped::File).collect())
 }
 
 /// The files a document portal key in `bytes` stands for; blocks on the bus.
@@ -475,9 +448,7 @@ pub(crate) fn portal_files(bytes: &[u8]) -> std::io::Result<Vec<std::path::PathB
         .retrieve(&key)
         .map_err(|e| std::io::Error::other(format!("file transfer {key}: {e}")))?;
     if files.is_empty() {
-        return Err(std::io::Error::other(format!(
-            "file transfer {key}: no files"
-        )));
+        return Err(std::io::Error::other(format!("file transfer {key}: no files")));
     }
     Ok(files)
 }
@@ -565,12 +536,7 @@ impl State {
             source.choose_action(now.1);
         }
         self.drop_hilite(answer.is_some().then_some(&target));
-        self.dnd.drops.over = Some(Over {
-            target,
-            mime,
-            answer,
-            allowed,
-        });
+        self.dnd.drops.over = Some(Over { target, mime, answer, allowed });
         answer.map(|a| a.cursor())
     }
 
@@ -600,11 +566,7 @@ impl State {
     fn peek_files(&mut self, source: &SeatSource) {
         let alive = std::sync::Arc::new(());
         let wanted = std::sync::Arc::downgrade(&alive);
-        self.dnd.drops.peek = Some(Peek {
-            source: source.clone(),
-            list: None,
-            _alive: alive,
-        });
+        self.dnd.drops.peek = Some(Peek { source: source.clone(), list: None, _alive: alive });
         let (read, write) = match std::io::pipe() {
             Ok((r, w)) => (OwnedFd::from(r), OwnedFd::from(w)),
             Err(e) => {
@@ -676,8 +638,7 @@ impl State {
         self.drop_hilite(None);
         if dropped {
             let source = source.clone();
-            self.handle
-                .insert_idle(move |state| state.drop_released(source, over, peeked));
+            self.handle.insert_idle(move |state| state.drop_released(source, over, peeked));
         }
     }
 
@@ -751,11 +712,7 @@ impl State {
         // A copy out of a compressed folder writes its files while the drop waits for them.
         let staged = is_staged(source);
         let dir = self.drop_dir(&target);
-        let wait = if staged {
-            dropdata::STAGED_WAIT
-        } else {
-            READ_TIMEOUT
-        };
+        let wait = if staged { dropdata::STAGED_WAIT } else { READ_TIMEOUT };
         let work = move || -> crate::fsjobs::OnLoop {
             let bytes = match read {
                 Reading::Pipe(read) => reprisefs::pipe::read_bounded(&read, MAX_BYTES, wait),
@@ -809,15 +766,11 @@ impl State {
         let (source, target) = (r.source.clone(), r.target.clone());
         let alive = std::sync::Arc::downgrade(&r.alive);
         let offered = source.metadata().map(|m| m.mime_types);
-        let picture = (offered.as_deref())
-            .and_then(dragpicture::mime)
-            .and_then(|mime| {
-                let (r, w) = std::io::pipe()
-                    .inspect_err(|e| log::warn!("drop: pipe: {e}"))
-                    .ok()?;
-                source.send(mime, OwnedFd::from(w));
-                Some((mime.to_string(), OwnedFd::from(r)))
-            });
+        let picture = (offered.as_deref()).and_then(dragpicture::mime).and_then(|mime| {
+            let (r, w) = std::io::pipe().inspect_err(|e| log::warn!("drop: pipe: {e}")).ok()?;
+            source.send(mime, OwnedFd::from(w));
+            Some((mime.to_string(), OwnedFd::from(r)))
+        });
         let dir = self.drop_dir(&target);
         let work = move || -> crate::fsjobs::OnLoop {
             let got = Ok(sort(with_picture(items, picture), &target, dir.as_deref()));
@@ -834,10 +787,7 @@ impl State {
             return;
         };
         let r = drops.remove(i);
-        log::warn!(
-            "drop: gave up on drop {id} after {:?}",
-            self.fsjobs.deadline()
-        );
+        log::warn!("drop: gave up on drop {id} after {:?}", self.fsjobs.deadline());
         let title = give_up_title(r.answer.plan);
         end(r, None);
         self.fsjobs.drop_unwanted();
@@ -868,20 +818,9 @@ impl State {
             }
         };
         let target = r.target.clone();
-        let Sorted {
-            nothing,
-            files,
-            links,
-            same,
-            in_place,
-            found,
-        } = sorted;
+        let Sorted { nothing, files, links, same, in_place, found } = sorted;
         let allowed = r.allowed;
-        let plan = if files.is_empty() {
-            Plan::Link
-        } else {
-            r.answer.plan
-        };
+        let plan = if files.is_empty() { Plan::Link } else { r.answer.plan };
         let settled = if files.is_empty() && links.is_empty() {
             Settle::Refuse
         } else {
@@ -945,9 +884,8 @@ impl State {
         let Some(mut r) = self.take_waiting_drop() else {
             return op.is_some();
         };
-        let action = op
-            .filter(|_| r.source.alive())
-            .and_then(|op| report(op, r.in_place, r.allowed));
+        let action =
+            op.filter(|_| r.source.alive()).and_then(|op| report(op, r.in_place, r.allowed));
         let (links, target) = (std::mem::take(&mut r.links), r.target.clone());
         end(r, action);
         if action.is_some() {
@@ -960,13 +898,7 @@ impl State {
     /// dismissed.
     pub fn drop_menu_closed(&mut self) {
         let mut any = false;
-        for r in self
-            .dnd
-            .drops
-            .receiving
-            .iter_mut()
-            .filter(|r| r.waiting.is_some())
-        {
+        for r in self.dnd.drops.receiving.iter_mut().filter(|r| r.waiting.is_some()) {
             r.waiting = Some(true);
             any = true;
         }
@@ -994,9 +926,7 @@ mod tests {
     use super::*;
     use dropdata::{BIN_FILES, MOZ_URL, URI_LIST};
 
-    const ALL: WlDndAction = WlDndAction::Copy
-        .union(WlDndAction::Move)
-        .union(WlDndAction::Ask);
+    const ALL: WlDndAction = WlDndAction::Copy.union(WlDndAction::Move).union(WlDndAction::Ask);
     const W_COPY: WlDndAction = WlDndAction::Copy;
     const W_MOVE: WlDndAction = WlDndAction::Move;
     const W_ASK: WlDndAction = WlDndAction::Ask;
@@ -1024,24 +954,15 @@ mod tests {
 
     #[test]
     fn a_drop_given_up_is_titled_by_the_op_it_planned() {
-        assert_eq!(
-            give_up_title(Plan::Put(Some(DropOp::Move))),
-            "Error Moving File or Folder"
-        );
+        assert_eq!(give_up_title(Plan::Put(Some(DropOp::Move))), "Error Moving File or Folder");
         assert_eq!(give_up_title(Plan::Link), "Error Creating Shortcut");
-        assert_eq!(
-            give_up_title(Plan::Ask(None)),
-            "Error Copying File or Folder"
-        );
+        assert_eq!(give_up_title(Plan::Ask(None)), "Error Copying File or Folder");
     }
 
     #[test]
     fn a_shortcut_answer_shows_the_link_cursor_and_a_menu_the_ask() {
         let at = |action, plan| Answer { action, plan }.cursor()[0];
-        assert_eq!(
-            at(DndAction::Ask, Plan::Put(Some(DropOp::Shortcut))),
-            "dnd-link"
-        );
+        assert_eq!(at(DndAction::Ask, Plan::Put(Some(DropOp::Shortcut))), "dnd-link");
         assert_eq!(at(DndAction::Ask, Plan::Ask(Some(DropOp::Move))), "dnd-ask");
         assert_eq!(at(DndAction::Copy, Plan::Put(None)), "dnd-copy");
         assert_eq!(at(DndAction::Copy, Plan::Link), "dnd-link");
@@ -1051,14 +972,8 @@ mod tests {
     fn modifiers_pick_what_a_drop_on_the_desktop_does() {
         let left = |mods| plan(answer(URI_LIST, Spot::Place, true, mods, ALL));
         assert_eq!(left(NO_MODS), Some((MOVE, Plan::Put(None))));
-        assert_eq!(
-            left((true, false, false)),
-            Some((COPY, Plan::Put(Some(DropOp::Copy))))
-        );
-        assert_eq!(
-            left((false, true, false)),
-            Some((MOVE, Plan::Put(Some(DropOp::Move))))
-        );
+        assert_eq!(left((true, false, false)), Some((COPY, Plan::Put(Some(DropOp::Copy)))));
+        assert_eq!(left((false, true, false)), Some((MOVE, Plan::Put(Some(DropOp::Move)))));
         let shortcut = Some((ASK, Plan::Ask(Some(DropOp::Shortcut))));
         assert_eq!(left((false, false, true)), shortcut);
         assert_eq!(left((true, true, false)), shortcut);
@@ -1066,21 +981,14 @@ mod tests {
 
     #[test]
     fn a_zip_takes_a_copy_of_files_whatever_is_held_and_no_link() {
-        for (left, mods) in [
-            (true, NO_MODS),
-            (true, (false, true, false)),
-            (false, NO_MODS),
-        ] {
+        for (left, mods) in [(true, NO_MODS), (true, (false, true, false)), (false, NO_MODS)] {
             assert_eq!(
                 plan(answer(URI_LIST, Spot::Zip, left, mods, ALL)),
                 Some((COPY, Plan::Put(Some(DropOp::Copy)))),
                 "left {left}, {mods:?}"
             );
         }
-        assert_eq!(
-            plan(answer(URI_LIST, Spot::Zip, true, NO_MODS, W_MOVE)),
-            None
-        );
+        assert_eq!(plan(answer(URI_LIST, Spot::Zip, true, NO_MODS, W_MOVE)), None);
         assert_eq!(plan(answer(MOZ_URL, Spot::Zip, true, NO_MODS, ALL)), None);
         assert_eq!(Spot::of(&DropTarget::Zip("/d/a.zip".into())), Spot::Zip);
     }
@@ -1094,9 +1002,7 @@ mod tests {
         let zip = sub.join("a.zip");
         std::fs::write(&zip, reprisefs::zipwrite::EMPTY_ZIP).unwrap();
         std::fs::write(&other, "b").unwrap();
-        let items = [&zip, &sub, &other]
-            .map(|p| Dropped::File(p.clone()))
-            .to_vec();
+        let items = [&zip, &sub, &other].map(|p| Dropped::File(p.clone())).to_vec();
         let (files, _) = split(items, &DropTarget::Zip(zip));
         assert_eq!(files, [DragSource::file(other)]);
     }
@@ -1117,14 +1023,8 @@ mod tests {
 
     #[test]
     fn a_drop_the_source_does_not_allow_is_refused() {
-        assert_eq!(
-            answer(URI_LIST, Spot::Place, true, (false, true, false), W_COPY),
-            None
-        );
-        assert_eq!(
-            answer(URI_LIST, Spot::Place, true, (true, false, false), W_MOVE),
-            None
-        );
+        assert_eq!(answer(URI_LIST, Spot::Place, true, (false, true, false), W_COPY), None);
+        assert_eq!(answer(URI_LIST, Spot::Place, true, (true, false, false), W_MOVE), None);
         assert_eq!(answer(URI_LIST, Spot::Place, true, NO_MODS, W_NONE), None);
         assert_eq!(
             plan(answer(URI_LIST, Spot::Place, true, NO_MODS, W_COPY)),
@@ -1134,11 +1034,7 @@ mod tests {
 
     #[test]
     fn a_web_link_always_makes_a_link_file() {
-        for (left, mods) in [
-            (true, NO_MODS),
-            (true, (false, true, false)),
-            (false, NO_MODS),
-        ] {
+        for (left, mods) in [(true, NO_MODS), (true, (false, true, false)), (false, NO_MODS)] {
             assert_eq!(
                 plan(answer(MOZ_URL, Spot::Place, left, mods, ALL)),
                 Some((COPY, Plan::Link))
@@ -1181,22 +1077,10 @@ mod tests {
     fn a_drop_settles_only_on_an_op_the_source_allows() {
         assert_eq!(settle(Plan::Link, true, ALL), Settle::Put(DropOp::Copy));
         assert_eq!(settle(Plan::Link, true, W_MOVE), Settle::Refuse);
-        assert_eq!(
-            settle(Plan::Put(None), true, ALL),
-            Settle::Put(DropOp::Move)
-        );
-        assert_eq!(
-            settle(Plan::Put(None), false, ALL),
-            Settle::Put(DropOp::Copy)
-        );
-        assert_eq!(
-            settle(Plan::Put(None), false, W_MOVE),
-            Settle::Put(DropOp::Move)
-        );
-        assert_eq!(
-            settle(Plan::Put(Some(DropOp::Move)), false, ALL),
-            Settle::Put(DropOp::Move)
-        );
+        assert_eq!(settle(Plan::Put(None), true, ALL), Settle::Put(DropOp::Move));
+        assert_eq!(settle(Plan::Put(None), false, ALL), Settle::Put(DropOp::Copy));
+        assert_eq!(settle(Plan::Put(None), false, W_MOVE), Settle::Put(DropOp::Move));
+        assert_eq!(settle(Plan::Put(Some(DropOp::Move)), false, ALL), Settle::Put(DropOp::Move));
         assert_eq!(
             settle(Plan::Ask(Some(DropOp::Shortcut)), true, ALL),
             Settle::Ask(DropOp::Shortcut)
@@ -1205,10 +1089,7 @@ mod tests {
             settle(Plan::Ask(Some(DropOp::Shortcut)), true, W_MOVE | W_ASK),
             Settle::Ask(DropOp::Move)
         );
-        assert_eq!(
-            settle(Plan::Ask(None), false, ALL),
-            Settle::Ask(DropOp::Copy)
-        );
+        assert_eq!(settle(Plan::Ask(None), false, ALL), Settle::Ask(DropOp::Copy));
         assert_eq!(settle(Plan::Put(None), true, W_NONE), Settle::Refuse);
         assert_eq!(reported(DropOp::Shortcut), COPY);
         assert_eq!(reported(DropOp::Move), MOVE);
@@ -1221,10 +1102,7 @@ mod tests {
             vec![
                 Dropped::File(dir.clone()),
                 Dropped::File("/home/u/a.txt".into()),
-                Dropped::Url {
-                    url: "https://a.test/".into(),
-                    title: None,
-                },
+                Dropped::Url { url: "https://a.test/".into(), title: None },
             ]
         };
         let (files, links) = split(items(), &DropTarget::Folder(dir.clone()));
@@ -1286,15 +1164,9 @@ mod tests {
         let dir = t.join("real");
         let one = sort(vec![Dropped::File(inside.clone())], &target, Some(&dir));
         assert!(one.in_place && one.same);
-        assert_eq!(
-            one.found.here.into_iter().collect::<Vec<_>>(),
-            std::slice::from_ref(&inside)
-        );
-        let two = sort(
-            vec![Dropped::File(inside.clone()), Dropped::File(outside)],
-            &target,
-            Some(&dir),
-        );
+        assert_eq!(one.found.here.into_iter().collect::<Vec<_>>(), std::slice::from_ref(&inside));
+        let two =
+            sort(vec![Dropped::File(inside.clone()), Dropped::File(outside)], &target, Some(&dir));
         assert!(!two.in_place);
         assert_eq!(two.found.here.into_iter().collect::<Vec<_>>(), [inside]);
         std::fs::remove_dir_all(&t).unwrap();
@@ -1309,14 +1181,8 @@ mod tests {
             plan(answer(URI_LIST, Spot::Place, true, NO_MODS, portal)),
             Some((COPY, Plan::Put(None)))
         );
-        assert_eq!(
-            settle(Plan::Put(None), true, portal),
-            Settle::Put(DropOp::Copy)
-        );
-        assert_eq!(
-            answer(URI_LIST, Spot::Place, true, (false, true, false), portal),
-            None
-        );
+        assert_eq!(settle(Plan::Put(None), true, portal), Settle::Put(DropOp::Copy));
+        assert_eq!(answer(URI_LIST, Spot::Place, true, (false, true, false), portal), None);
         assert_eq!(answer(URI_LIST, Spot::Trash, true, NO_MODS, portal), None);
         assert!(!menu_rows(portal).moves);
     }
@@ -1335,23 +1201,14 @@ mod tests {
         assert_eq!(allowed, W_COPY);
         assert_eq!(answer(URI_LIST, Spot::Place, true, shift, allowed), None);
         assert_eq!(answer(URI_LIST, Spot::Trash, true, NO_MODS, allowed), None);
-        assert_eq!(
-            settle(Plan::Put(None), true, allowed),
-            Settle::Put(DropOp::Copy)
-        );
+        assert_eq!(settle(Plan::Put(None), true, allowed), Settle::Put(DropOp::Copy));
         assert!(!menu_rows(allowed).moves);
     }
 
     #[test]
     fn menu_rows_follow_the_source() {
         assert_eq!(menu_rows(ALL), dragview::Allowed::ALL);
-        assert_eq!(
-            menu_rows(W_COPY),
-            dragview::Allowed {
-                copy: true,
-                moves: false
-            }
-        );
+        assert_eq!(menu_rows(W_COPY), dragview::Allowed { copy: true, moves: false });
     }
 
     #[test]
@@ -1365,15 +1222,9 @@ mod tests {
     #[test]
     fn the_cursor_names_what_the_drop_does() {
         let cursor = |links, left, mods| {
-            answer(
-                if links { MOZ_URL } else { URI_LIST },
-                Spot::Place,
-                left,
-                mods,
-                ALL,
-            )
-            .unwrap()
-            .cursor()[0]
+            answer(if links { MOZ_URL } else { URI_LIST }, Spot::Place, left, mods, ALL)
+                .unwrap()
+                .cursor()[0]
         };
         assert_eq!(cursor(false, true, NO_MODS), "dnd-move");
         assert_eq!(cursor(false, true, (true, false, false)), "dnd-copy");
@@ -1392,22 +1243,11 @@ mod tests {
 
     #[test]
     fn the_source_hears_again_only_when_the_mime_or_action_changes() {
-        let a = |action| {
-            Some(Answer {
-                action,
-                plan: Plan::Put(None),
-            })
-        };
+        let a = |action| Some(Answer { action, plan: Plan::Put(None) });
         let uris = Some(dropdata::URI_LIST);
         assert_eq!(heard(uris, a(MOVE)), (uris, MOVE));
         assert_eq!(
-            heard(
-                uris,
-                Some(Answer {
-                    action: MOVE,
-                    plan: Plan::Put(Some(DropOp::Move))
-                })
-            ),
+            heard(uris, Some(Answer { action: MOVE, plan: Plan::Put(Some(DropOp::Move)) })),
             heard(uris, a(MOVE))
         );
         assert_eq!(heard(uris, None), (None, NONE));
@@ -1468,19 +1308,10 @@ mod tests {
             let targets = c.side.source_targets.clone();
             assert!(!over.allowed.contains(WlDndAction::Move), "{mimes:?}");
             if mimes == [dropdata::URI_LIST] {
-                let copy = Some(Answer {
-                    action: DndAction::Copy,
-                    plan: Plan::Put(Some(DropOp::Copy)),
-                });
+                let copy =
+                    Some(Answer { action: DndAction::Copy, plan: Plan::Put(Some(DropOp::Copy)) });
                 assert!(over.answer.is_some(), "the desktop takes the list");
-                h.state.drop_released(
-                    source,
-                    Over {
-                        answer: copy,
-                        ..over
-                    },
-                    None,
-                );
+                h.state.drop_released(source, Over { answer: copy, ..over }, None);
                 let end = std::time::Instant::now() + Duration::from_secs(3);
                 while c.side.source_ends.is_empty() {
                     assert!(std::time::Instant::now() < end, "the drop never ended");
@@ -1501,10 +1332,7 @@ mod tests {
             "a document lent to it is taken"
         );
         assert_eq!(
-            drop(
-                &[dropdata::URI_LIST],
-                &format!("file://{}/def/x.png", root.display())
-            ),
+            drop(&[dropdata::URI_LIST], &format!("file://{}/def/x.png", root.display())),
             (vec![uris.clone()], vec![false]),
             "a document lent to another app is refused"
         );
@@ -1514,10 +1342,7 @@ mod tests {
             "a path in the sandbox is refused"
         );
         assert_eq!(
-            drop(
-                &[dropdata::URI_LIST],
-                &format!("{exported}\r\nfile:///home/u/.ssh/id_ed25519")
-            ),
+            drop(&[dropdata::URI_LIST], &format!("{exported}\r\nfile:///home/u/.ssh/id_ed25519")),
             (vec![uris], vec![false]),
             "one path outside the document portal refuses the drop"
         );
@@ -1533,9 +1358,8 @@ mod tests {
         let [job] = &h.state.filejobs.jobs[..] else {
             panic!("one put: {:?}", h.state.filejobs.jobs.len());
         };
-        let args: Vec<String> = (job.args.iter())
-            .map(|a| a.to_string_lossy().into_owned())
-            .collect();
+        let args: Vec<String> =
+            (job.args.iter()).map(|a| a.to_string_lossy().into_owned()).collect();
         let (desk, file) = (dir.display().to_string(), &exported["file://".len()..]);
         assert_eq!(args, ["--put", "copy", &desk, "--", file]);
     }
@@ -1582,11 +1406,7 @@ mod tests {
             (false, 1),
             "a link naming a file is refused, and a box says so"
         );
-        assert_eq!(
-            drop(link, b"https://a.test/\nA page"),
-            (true, 0),
-            "a web link is taken"
-        );
+        assert_eq!(drop(link, b"https://a.test/\nA page"), (true, 0), "a web link is taken");
         let gif = b"GIF89a\x01\0\x01\0\0\0\0,\0\0\0\0\x01\0\x01\0\0\x02\x02D\x01\0;";
         let named = "application/octet-stream;name=\"../cat.png\"";
         let picture = &[MOZ_URL, named][..];
@@ -1687,9 +1507,7 @@ mod tests {
             h.run_for(50);
             let puts = std::mem::take(&mut h.state.filejobs.jobs);
             let args = |j: &crate::filejobs::Job| -> Vec<String> {
-                (j.args.iter().take(2))
-                    .map(|a| a.to_string_lossy().into_owned())
-                    .collect()
+                (j.args.iter().take(2)).map(|a| a.to_string_lossy().into_owned()).collect()
             };
             puts.iter().map(args).collect::<Vec<_>>()
         };
@@ -1725,26 +1543,12 @@ mod tests {
             let census = answering_census();
             let source = SeatSource::x11(list.clone(), mark, Some(census));
             let marked = source.metadata().unwrap().mime_types;
-            assert_eq!(
-                marked.iter().any(|m| m == dropdata::SANDBOXED),
-                sandboxed,
-                "{marked:?}"
-            );
+            assert_eq!(marked.iter().any(|m| m == dropdata::SANDBOXED), sandboxed, "{marked:?}");
             over(&mut h.state, &source, (600.0, 400.0).into());
             let over = h.state.dnd.drops.over.take().expect("over the desktop");
             assert!(over.answer.is_some(), "the desktop takes a URI list");
-            let plain = Some(Answer {
-                action: MOVE,
-                plan: Plan::Put(None),
-            });
-            h.state.drop_released(
-                source,
-                Over {
-                    answer: plain,
-                    ..over
-                },
-                None,
-            );
+            let plain = Some(Answer { action: MOVE, plan: Plan::Put(None) });
+            h.state.drop_released(source, Over { answer: plain, ..over }, None);
             h.until("the drop ends", |_| !list.heard.lock().unwrap().is_empty());
             if sandboxed {
                 assert_eq!(*list.heard.lock().unwrap(), ["cancel"]);
@@ -1878,9 +1682,7 @@ mod tests {
             "Explorer says itself why a copy out of a zip brought nothing"
         );
         assert_eq!(drop(host, &[(dropdata::URI_LIST, b"")]), (false, 1));
-        h.until("the local file goes to Explorer", |s| {
-            !s.filejobs.jobs.is_empty()
-        });
+        h.until("the local file goes to Explorer", |s| !s.filejobs.jobs.is_empty());
         let args = &h.state.filejobs.jobs[0].args;
         assert_eq!(args.last().unwrap(), "/home/u/dog.gif");
         assert!(!dir.join("dog.gif").exists(), "no picture written anew");
@@ -1926,19 +1728,10 @@ mod tests {
         let source = SeatSource::new(crate::dnd::Origin::Client(ours));
         let v = &h.state.dialogs.views[0];
         let r = v.dialog.field_rect().expect("the Run field");
-        let at = (
-            (v.x + r.x + r.width / 2) as f64,
-            (v.y + r.y + r.height / 2) as f64,
-        );
-        assert!(
-            over(&mut h.state, &source, at.into()).is_some(),
-            "the field takes it"
-        );
+        let at = ((v.x + r.x + r.width / 2) as f64, (v.y + r.y + r.height / 2) as f64);
+        assert!(over(&mut h.state, &source, at.into()).is_some(), "the field takes it");
         h.roundtrip(&mut c);
-        assert_eq!(
-            c.side.source_targets,
-            [Some(dropdata::URI_LIST.to_string())]
-        );
+        assert_eq!(c.side.source_targets, [Some(dropdata::URI_LIST.to_string())]);
         assert!(h.state.field_drag_ended(&source, true));
         let text = |h: &crate::harness::Harness| {
             let d = &h.state.dialogs.views[0].dialog;
@@ -1975,10 +1768,7 @@ mod tests {
         let source = SeatSource::new(crate::dnd::Origin::Client(ours));
         let v = &h.state.dialogs.views[0];
         let r = v.dialog.field_rect().expect("the Run field");
-        let at = (
-            (v.x + r.x + r.width / 2) as f64,
-            (v.y + r.y + r.height / 2) as f64,
-        );
+        let at = ((v.x + r.x + r.width / 2) as f64, (v.y + r.y + r.height / 2) as f64);
         assert!(over(&mut h.state, &source, at.into()).is_some());
         h.roundtrip(&mut c);
         assert!(h.state.field_drag_ended(&source, true));
@@ -2044,24 +1834,16 @@ mod tests {
         let over = Over {
             target: DropTarget::Folder("/srv/share".into()),
             mime: Some(dropdata::URI_LIST),
-            answer: Some(Answer {
-                action: DndAction::Move,
-                plan: Plan::Put(Some(DropOp::Move)),
-            }),
+            answer: Some(Answer { action: DndAction::Move, plan: Plan::Put(Some(DropOp::Move)) }),
             allowed: W_MOVE,
         };
         h.state.drop_released(source, over, None);
         let titles = |h: &crate::harness::Harness| -> Vec<String> {
-            (h.state.dialogs.views.iter())
-                .map(|v| v.dialog.title.clone())
-                .collect()
+            (h.state.dialogs.views.iter()).map(|v| v.dialog.title.clone()).collect()
         };
         let end = std::time::Instant::now() + Duration::from_secs(3);
         while titles(&h).is_empty() {
-            assert!(
-                std::time::Instant::now() < end,
-                "timed out waiting for the give-up"
-            );
+            assert!(std::time::Instant::now() < end, "timed out waiting for the give-up");
             h.run_for(5);
         }
         assert_eq!(titles(&h), ["Error Moving File or Folder"]);
@@ -2097,10 +1879,7 @@ mod tests {
         let source = SeatSource::new(crate::dnd::Origin::Client(ours));
         let v = &h.state.dialogs.views[0];
         let r = v.dialog.field_rect().expect("the Run field");
-        let at = (
-            (v.x + r.x + r.width / 2) as f64,
-            (v.y + r.y + r.height / 2) as f64,
-        );
+        let at = ((v.x + r.x + r.width / 2) as f64, (v.y + r.y + r.height / 2) as f64);
         assert!(over(&mut h.state, &source, at.into()).is_some());
         h.roundtrip(&mut c);
         assert!(h.state.field_drag_ended(&source, true));
@@ -2118,18 +1897,12 @@ mod tests {
         h.output("TEST-1", 1024, 768);
         crate::fsjobs::setup(&mut h.state);
         h.state.fsjobs.hold_drop_threads(true);
-        let stall = std::sync::Arc::new(Stall {
-            staged: true,
-            ..Default::default()
-        });
+        let stall = std::sync::Arc::new(Stall { staged: true, ..Default::default() });
         let source = SeatSource::new(crate::dnd::Origin::Own(stall.clone()));
         let over = Over {
             target: DropTarget::Folder("/srv/share".into()),
             mime: Some(dropdata::URI_LIST),
-            answer: Some(Answer {
-                action: DndAction::Move,
-                plan: Plan::Put(Some(DropOp::Move)),
-            }),
+            answer: Some(Answer { action: DndAction::Move, plan: Plan::Put(Some(DropOp::Move)) }),
             allowed: W_MOVE,
         };
         h.state.drop_released(source, over, None);
@@ -2158,18 +1931,12 @@ mod tests {
         h.output("TEST-1", 1024, 768);
         crate::fsjobs::setup(&mut h.state);
         h.state.fsjobs.hold_drop_threads(true);
-        let stall = std::sync::Arc::new(Stall {
-            staged: true,
-            ..Default::default()
-        });
+        let stall = std::sync::Arc::new(Stall { staged: true, ..Default::default() });
         let source = SeatSource::new(crate::dnd::Origin::Own(stall.clone()));
         let over = Over {
             target: DropTarget::Folder("/srv/share".into()),
             mime: Some(dropdata::URI_LIST),
-            answer: Some(Answer {
-                action: DndAction::Move,
-                plan: Plan::Put(Some(DropOp::Move)),
-            }),
+            answer: Some(Answer { action: DndAction::Move, plan: Plan::Put(Some(DropOp::Move)) }),
             allowed: W_MOVE,
         };
         h.state.drop_released(source, over, None);

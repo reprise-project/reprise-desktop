@@ -86,11 +86,7 @@ fn the_lock_offers_restart_and_turn_off_only_while_the_session_is_alone() {
     let (mut h, _daemon) = locked(|| false);
     press(&mut h, Part::Power);
     assert_eq!(menu_rows(&mut h), [StandBy], "another session or autologin");
-    assert_eq!(
-        message(&h.state),
-        Some(logon::text::unlock_to_power()),
-        "the lock says why"
-    );
+    assert_eq!(message(&h.state), Some(logon::text::unlock_to_power()), "the lock says why");
 }
 
 #[test]
@@ -310,17 +306,10 @@ fn a_power_menu_with_no_rows_draws_no_power_button() {
         assert!(power(&h).is_some(), "{interface}: Stand By alone");
         h.state.config.power.standby = " ".into();
         lockview::redraw(&mut h.state);
-        assert_eq!(
-            power(&h),
-            None,
-            "{interface}: no Stand By, no reprise-login"
-        );
+        assert_eq!(power(&h), None, "{interface}: no Stand By, no reprise-login");
         let (mut h, _daemon) = locked_in(interface, || false);
         h.state.config.power.standby = String::new();
         lockview::redraw(&mut h.state);
-        assert!(
-            power(&h).is_some(),
-            "{interface}: Restart and Turn Off may be offered"
-        );
+        assert!(power(&h).is_some(), "{interface}: Restart and Turn Off may be offered");
     }
 }

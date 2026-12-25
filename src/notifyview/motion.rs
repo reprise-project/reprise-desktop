@@ -41,19 +41,12 @@ pub(super) fn open_target(hovered: bool, replying: bool) -> f64 {
 impl Motion {
     pub(super) fn arrive(e: &EffectsConfig, now: Instant) -> Motion {
         let ms = if e.opens() { e.window_open_ms } else { 0 };
-        Motion {
-            k: Tween::new(0.0, 1.0, now, ms, Ease::OutCubic),
-            ..Motion::settled_at(now)
-        }
+        Motion { k: Tween::new(0.0, 1.0, now, ms, Ease::OutCubic), ..Motion::settled_at(now) }
     }
 
     /// The overshoot lives in `drip_pose`, so `k` runs linear.
     pub(super) fn drip(e: &EffectsConfig, now: Instant) -> Motion {
-        let ms = if e.opens() {
-            drip_ms(e.window_open_ms)
-        } else {
-            0
-        };
+        let ms = if e.opens() { drip_ms(e.window_open_ms) } else { 0 };
         Motion {
             k: Tween::new(0.0, 1.0, now, ms, Ease::Linear),
             drip: true,
@@ -133,11 +126,7 @@ pub(super) fn aim_open(state: &mut State) -> bool {
     if !droplets(state) {
         return false;
     }
-    aim_stack(
-        &mut state.notify.stack,
-        &state.config.effects,
-        Instant::now(),
-    )
+    aim_stack(&mut state.notify.stack, &state.config.effects, Instant::now())
 }
 
 pub(super) fn aim_stack(stack: &mut [Balloon], e: &EffectsConfig, now: Instant) -> bool {
@@ -176,12 +165,8 @@ pub(super) fn pose_balloon(
         let (p, alpha) = drip_pose(k, fp, tray_right);
         let (kx, ky) = (ratio(p.width, fp.width), ratio(p.height, fp.height));
         let inset = (times(ox, kx), times(oy, ky));
-        let r = Rect::new(
-            p.x - inset.0,
-            p.y - inset.1,
-            times(rest.width, kx),
-            times(rest.height, ky),
-        );
+        let r =
+            Rect::new(p.x - inset.0, p.y - inset.1, times(rest.width, kx), times(rest.height, ky));
         let pane = b
             .pane
             .as_ref()
@@ -191,14 +176,9 @@ pub(super) fn pose_balloon(
     } else {
         let toward_tray = if edge == Some(Edge::Top) { -1 } else { 1 };
         let (r, alpha) = pose(k, rest, RISE, toward_tray, scale_from);
-        let inset = (
-            times(ox, ratio(r.width, rest.width)),
-            times(oy, ratio(r.height, rest.height)),
-        );
-        let pane = b
-            .pane
-            .as_ref()
-            .map(|pane| crate::windowanim::scale_pane(pane, rest, r));
+        let inset =
+            (times(ox, ratio(r.width, rest.width)), times(oy, ratio(r.height, rest.height)));
+        let pane = b.pane.as_ref().map(|pane| crate::windowanim::scale_pane(pane, rest, r));
         (r, inset, alpha, pane, None)
     };
     let at = (r.x + inset.0, r.y + inset.1);
@@ -234,10 +214,7 @@ pub(super) fn pose_balloon(
 }
 
 pub(super) fn still(v: &NotifyView, now: Instant) -> bool {
-    v.stack
-        .iter()
-        .chain(&v.leaving)
-        .all(|b| b.motion.settled(now))
+    v.stack.iter().chain(&v.leaving).all(|b| b.motion.settled(now))
 }
 
 /// A step not `settled` at its start runs once more, so the next one sees the rest and re-checks
@@ -256,36 +233,22 @@ pub(super) fn animate(state: &mut State) {
 /// True while any sheet still moves. Once all rest, the still pointer is re-checked as on a move.
 pub(crate) fn step(state: &mut State, now: Instant) -> bool {
     let v = &state.notify;
-    if v.stack
-        .iter()
-        .any(|b| b.motion.open.value(now) != b.open_drawn)
-    {
+    if v.stack.iter().any(|b| b.motion.open.value(now) != b.open_drawn) {
         if lay_stack(state, true) {
             rehold(state, now);
         }
-        if state
-            .notify
-            .stack
-            .iter()
-            .all(|b| b.motion.open.settled(now))
-        {
+        if state.notify.stack.iter().all(|b| b.motion.open.settled(now)) {
             crate::access::touch(state);
         }
     }
     let (edge, scale_from) = (state.notify.edge, state.config.effects.window_scale);
-    let State {
-        notify,
-        scene,
-        glass,
-        ..
-    } = state;
+    let State { notify, scene, glass, .. } = state;
     let output = notify.output.clone();
     for b in notify.stack.iter_mut().chain(notify.leaving.iter_mut()) {
         pose_balloon(scene, glass, b, now, edge, scale_from, output.as_ref());
     }
-    let (gone, kept): (Vec<Balloon>, Vec<Balloon>) = std::mem::take(&mut notify.leaving)
-        .into_iter()
-        .partition(|b| b.motion.settled(now));
+    let (gone, kept): (Vec<Balloon>, Vec<Balloon>) =
+        std::mem::take(&mut notify.leaving).into_iter().partition(|b| b.motion.settled(now));
     notify.leaving = kept;
     restack(scene, &notify.stack, &notify.leaving, now);
     for b in gone {
@@ -349,10 +312,7 @@ pub(super) fn restack(scene: &mut DeskScene, stack: &[Balloon], leaving: &[Ballo
         .map(|b| (band(&b.motion, false, now), b.tree))
         .chain(leaving.iter().map(|b| (Band::Leaving, b.tree)))
         .filter_map(|(band, tree)| {
-            let at = scene
-                .children(scene.parent(tree)?)
-                .iter()
-                .position(|c| *c == tree.into())?;
+            let at = scene.children(scene.parent(tree)?).iter().position(|c| *c == tree.into())?;
             Some((band, at, tree.into()))
         })
         .collect();

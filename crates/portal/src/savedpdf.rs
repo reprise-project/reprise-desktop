@@ -70,9 +70,7 @@ pub fn run() {
 
 async fn hand(conn: &zbus::Connection, portal: &str, saved: &Saved) -> zbus::Result<()> {
     let body = (&saved.app, &saved.name, &saved.path);
-    conn.call_method(Some(portal), crate::PATH, Some(INTERFACE), "Show", &body)
-        .await
-        .map(drop)
+    conn.call_method(Some(portal), crate::PATH, Some(INTERFACE), "Show", &body).await.map(drop)
 }
 
 #[cfg(test)]
@@ -91,17 +89,13 @@ mod tests {
         };
         let (tx, followed) = mpsc::channel();
         *FOLLOWED.lock().unwrap() = Some(tx);
-        let saved = Saved {
-            app: "Notepad".into(),
-            name: "List".into(),
-            path: b"/tmp/\xff.pdf".to_vec(),
-        };
+        let saved =
+            Saved { app: "Notepad".into(), name: "List".into(), path: b"/tmp/\xff.pdf".to_vec() };
         let proc = tempfile::tempdir().unwrap();
         // A caller the empty proc shows nothing of counts as sandboxed.
-        for (host_only, refused) in [
-            (HostOnly::under(proc.path()), true),
-            (HostOnly::default(), false),
-        ] {
+        for (host_only, refused) in
+            [(HostOnly::under(proc.path()), true), (HostOnly::default(), false)]
+        {
             let handed = zbus::block_on(async {
                 let (client, portal) = crate::tests::portal_with(&bus, |_| SavedPdf {
                     host_only,

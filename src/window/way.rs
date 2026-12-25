@@ -191,31 +191,19 @@ pub fn title_end(r: Rect, buttons: (i32, i32)) -> (i32, i32) {
 /// (`shows`): all of it, else all but the left edge's, else all but the top's, else neither.
 pub fn title_over(over: [i32; 4], mut shows: impl FnMut([i32; 4]) -> bool) -> [i32; 4] {
     let [l, t, r, b] = over;
-    ([over, [0, t, r, b], [l, 0, r, b]].into_iter())
-        .find(|&o| shows(o))
-        .unwrap_or([0, 0, r, b])
+    ([over, [0, t, r, b], [l, 0, r, b]].into_iter()).find(|&o| shows(o)).unwrap_or([0, 0, r, b])
 }
 
 /// How far `r` sticks out of `area` past its left, top, right and bottom edges, 0 where inside.
 pub fn overhang(r: Rect, area: Rect) -> [i32; 4] {
-    [
-        area.x - r.x,
-        area.y - r.y,
-        r.right() - area.right(),
-        r.bottom() - area.bottom(),
-    ]
-    .map(|d| d.max(0))
+    [area.x - r.x, area.y - r.y, r.right() - area.right(), r.bottom() - area.bottom()]
+        .map(|d| d.max(0))
 }
 
 /// The room a frame may take in `area` sticking out by `over`: (x, y, right, bottom) limits.
 pub fn room(area: Rect, over: [i32; 4]) -> Rect {
     let [l, t, r, b] = over;
-    Rect::new(
-        area.x - l,
-        area.y - t,
-        area.width + l + r,
-        area.height + t + b,
-    )
+    Rect::new(area.x - l, area.y - t, area.width + l + r, area.height + t + b)
 }
 
 /// A `size` frame wanted at `at` held inside `room` on each axis; on an axis where it is
@@ -229,18 +217,12 @@ pub fn held(at: (i32, i32), size: (i32, i32), room: Rect, grown: bool) -> (i32, 
             v.clamp(lo, lo + span - len)
         }
     };
-    (
-        axis(at.0, size.0, room.x, room.width, !grown),
-        axis(at.1, size.1, room.y, room.height, false),
-    )
+    (axis(at.0, size.0, room.x, room.width, !grown), axis(at.1, size.1, room.y, room.height, false))
 }
 
 pub fn fitted(size: (i32, i32), room: Rect, cut: bool) -> (i32, i32) {
     match cut {
-        true => (
-            size.0.min(room.width).max(1),
-            size.1.min(room.height).max(1),
-        ),
+        true => (size.0.min(room.width).max(1), size.1.min(room.height).max(1)),
         false => size,
     }
 }
@@ -263,10 +245,7 @@ pub struct Bounds {
 
 /// The boxes of the outputs in `laid` but `on` that start left of `x`.
 pub fn left_of(laid: &[Laid], on: &Screen, x: i32) -> Vec<Rect> {
-    (laid.iter())
-        .filter(|l| l.screen != *on && l.b.x < x)
-        .map(|l| l.b)
-        .collect()
+    (laid.iter()).filter(|l| l.screen != *on && l.b.x < x).map(|l| l.b).collect()
 }
 
 impl Bounds {
@@ -315,8 +294,7 @@ pub fn spaced(
 ) -> Rect {
     let free = |r: Rect| {
         let (bx, by) = buttons(r);
-        held.iter()
-            .all(|&(x, y)| (x - bx).abs() >= step || (y - by).abs() >= step)
+        held.iter().all(|&(x, y)| (x - bx).abs() >= step || (y - by).abs() >= step)
     };
     if step <= 0 || axes == (false, false) || free(frame) {
         return frame;
@@ -373,9 +351,5 @@ fn step_x(x: i32, w: i32, room: Rect, d: i32) -> i32 {
 /// The span `y..y + h` moved `d`: down while it stays in the room, else up while it does, else
 /// down.
 fn step_y(y: i32, h: i32, room: Rect, d: i32) -> i32 {
-    if y + h + d > room.bottom() && y - d >= room.y {
-        y - d
-    } else {
-        y + d
-    }
+    if y + h + d > room.bottom() && y - d >= room.y { y - d } else { y + d }
 }

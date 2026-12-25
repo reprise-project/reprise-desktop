@@ -92,10 +92,8 @@ pub fn own(u: &User, interface: Interface, px: u32) -> (Canvas, Option<Picture>)
 }
 
 fn file_of(u: &User) -> Option<Canvas> {
-    let face = u
-        .you
-        .then(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".face")))
-        .flatten();
+    let face =
+        u.you.then(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".face"))).flatten();
     face.iter()
         .map(PathBuf::as_path)
         .chain((!u.icon.is_empty()).then(|| Path::new(&u.icon)))
@@ -115,10 +113,7 @@ mod tests {
 
     #[test]
     fn an_account_without_a_picture_shows_its_blue_stock_picture_in_blue_only() {
-        let u = User {
-            stock: 3,
-            ..User::default()
-        };
+        let u = User { stock: 3, ..User::default() };
         let stock = userpic::draw(userpic::ALL[3], 48);
         assert!(of_user(&u, Interface::Blue, 48) == stock);
         for i in [Interface::Classic, Interface::Glass] {
@@ -159,9 +154,7 @@ mod tests {
             std::fs::write(dir.join(format!("u{i}")), &png).unwrap();
             files.push(format!("{:016x}", stock::fnv(&png)));
         }
-        let known: Vec<_> = (0..stock::COUNT)
-            .map(|i| stock::own(&dir, &format!("u{i}")))
-            .collect();
+        let known: Vec<_> = (0..stock::COUNT).map(|i| stock::own(&dir, &format!("u{i}"))).collect();
         let want: Vec<_> = (0..stock::COUNT).map(Own::Stock).collect();
         let line = files.join(" ");
         assert_eq!(known, want, "add a line to stock-files.txt: {line}");
@@ -182,10 +175,7 @@ mod tests {
         unsafe { std::env::set_var("XDG_RUNTIME_DIR", &dir) };
         let path = save(&Source::Stock(Picture::Planet)).unwrap();
         assert!(path.starts_with(&dir));
-        let u = User {
-            icon: path.to_string_lossy().into_owned(),
-            ..User::default()
-        };
+        let u = User { icon: path.to_string_lossy().into_owned(), ..User::default() };
         assert_eq!(own(&u, Interface::Glass, 48).1, Some(Picture::Planet));
         let back = load_file(&path, 48).unwrap();
         assert_eq!((back.width, back.height), (48, 48));

@@ -154,10 +154,7 @@ mod tests {
     }
 
     fn prompt(text: &str) -> GreeterReply {
-        GreeterReply::AuthMessage {
-            kind: AuthKind::Secret,
-            text: text.into(),
-        }
+        GreeterReply::AuthMessage { kind: AuthKind::Secret, text: text.into() }
     }
 
     #[test]
@@ -177,18 +174,13 @@ mod tests {
     fn replies_arrive_in_order_through_the_loop() {
         let mut h = Harness::new();
         let (ours, mut daemon) = UnixStream::pair().unwrap();
-        GreeterLink::from_stream(ours)
-            .register(&h.state.handle)
-            .unwrap();
+        GreeterLink::from_stream(ours).register(&h.state.handle).unwrap();
         frame::write_msg(&mut daemon, &prompt("Password:")).unwrap();
         frame::write_msg(&mut daemon, &GreeterReply::Success).unwrap();
         h.run_for(50);
         assert_eq!(
             h.state.greeter.heard,
-            vec![
-                Heard::Reply(prompt("Password:")),
-                Heard::Reply(GreeterReply::Success)
-            ]
+            vec![Heard::Reply(prompt("Password:")), Heard::Reply(GreeterReply::Success)]
         );
         assert!(!h.state.greeter.lost);
     }
@@ -197,9 +189,7 @@ mod tests {
     fn a_closed_socket_reports_lost() {
         let mut h = Harness::new();
         let (ours, daemon) = UnixStream::pair().unwrap();
-        GreeterLink::from_stream(ours)
-            .register(&h.state.handle)
-            .unwrap();
+        GreeterLink::from_stream(ours).register(&h.state.handle).unwrap();
         daemon.shutdown(std::net::Shutdown::Both).unwrap();
         h.run_for(50);
         assert!(h.state.greeter.lost);
@@ -233,17 +223,11 @@ mod tests {
         tx.set_nonblocking(false).unwrap();
         send(&mut h.state, &GreeterRequest::StartSession);
         assert!(h.state.greeter.lost);
-        assert!(
-            h.state.greeter_link.is_none(),
-            "no retry after a part frame"
-        );
+        assert!(h.state.greeter_link.is_none(), "no retry after a part frame");
         daemon.set_nonblocking(true).unwrap();
         while daemon.read(&mut [0; 65536]).is_ok_and(|n| n > 0) {}
         send(&mut h.state, &GreeterRequest::CancelSession);
-        assert!(
-            !daemon.read(&mut [0; 16]).is_ok_and(|n| n > 0),
-            "the lost link sends nothing"
-        );
+        assert!(!daemon.read(&mut [0; 16]).is_ok_and(|n| n > 0), "the lost link sends nothing");
     }
 
     #[test]

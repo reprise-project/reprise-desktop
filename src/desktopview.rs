@@ -219,9 +219,7 @@ impl DesktopView {
             self.area_changed = Some(now);
         }
         let since = now.saturating_duration_since(self.area_changed?);
-        AREA_SETTLE
-            .checked_sub(since)
-            .filter(|left| !left.is_zero())
+        AREA_SETTLE.checked_sub(since).filter(|left| !left.is_zero())
     }
 
     /// The icon the desktop's keys act on: the focused icon when it is selected, else the
@@ -346,11 +344,7 @@ impl DesktopCommand {
 /// answering: the outputs and the desk widgets may come first.
 pub fn setup(state: &mut State) {
     state.spawn_fs_job(|| {
-        let read = (
-            desktop::desktop_dir(),
-            apps::mime_globs(),
-            crate::state::load(),
-        );
+        let read = (desktop::desktop_dir(), apps::mime_globs(), crate::state::load());
         Box::new(move |state: &mut State| {
             let (dir, mime, persisted) = read;
             set_up(state, dir, mime, persisted);
@@ -409,12 +403,8 @@ fn create_with(
     let (positions, unconverted) = persisted.desktop_cells_or_old();
     let tree = state.scene.tree_create(state.layers.background);
     state.scene.set_data(tree, Some(SceneOwner::Desktop));
-    let widget = (state
-        .scene
-        .children(state.layers.background)
-        .iter()
-        .copied())
-    .find(|&n| matches!(state.scene.data(n), Some(SceneOwner::DeskWidget(_))));
+    let widget = (state.scene.children(state.layers.background).iter().copied())
+        .find(|&n| matches!(state.scene.data(n), Some(SceneOwner::DeskWidget(_))));
     if let Some(widget) = widget {
         state.scene.place_below(tree, widget);
     }
@@ -527,9 +517,8 @@ fn gvfs_on_loop(state: &mut State) {
     };
     let changes = reprisefs::gvfsmeta::Changes::new(move || ping.ping());
     let added = state.handle.insert_source(source, move |_, _, state| {
-        let folders: BTreeSet<PathBuf> = (changes.take().iter())
-            .filter_map(|f| f.parent().map(Path::to_path_buf))
-            .collect();
+        let folders: BTreeSet<PathBuf> =
+            (changes.take().iter()).filter_map(|f| f.parent().map(Path::to_path_buf)).collect();
         if (state.desktop.as_ref()).is_some_and(|v| folders.contains(&v.dir)) {
             state.settle_rescan();
         }
@@ -639,16 +628,10 @@ impl State {
         let caret = crate::textedit::Caret::new(self.rename_has_keyboard(), true);
         let shown = (view.rename.as_ref())
             .map(|(i, edit)| (*i, desktop::rename_shown(edit, preedit.as_ref(), caret).0));
-        let rename = (shown.as_ref())
-            .zip(self.rename_box())
-            .map(|((i, edit), b)| {
-                let r = b.rect();
-                (
-                    *i,
-                    &**edit,
-                    Rect::new(r.x - area.x, r.y - area.y, r.width, r.height),
-                )
-            });
+        let rename = (shown.as_ref()).zip(self.rename_box()).map(|((i, edit), b)| {
+            let r = b.rect();
+            (*i, &**edit, Rect::new(r.x - area.x, r.y - area.y, r.width, r.height))
+        });
         let focus = desktop::access(
             &mut tree,
             reprisekit::access::ROOT,

@@ -17,9 +17,7 @@ const TOOL_DIRS: [&str; 2] = ["/usr/sbin", "/usr/bin"];
 const MAX_PPD: u64 = 16 << 20;
 
 fn tool(name: &str) -> Option<PathBuf> {
-    (TOOL_DIRS.iter())
-        .map(|d| Path::new(d).join(name))
-        .find(|p| p.is_file())
+    (TOOL_DIRS.iter()).map(|d| Path::new(d).join(name)).find(|p| p.is_file())
 }
 
 fn refuse(why: &str) -> ExitCode {
@@ -28,10 +26,8 @@ fn refuse(why: &str) -> ExitCode {
 }
 
 fn main() -> ExitCode {
-    let Some(args) = std::env::args_os()
-        .skip(1)
-        .map(|a| a.into_string().ok())
-        .collect::<Option<Vec<String>>>()
+    let Some(args) =
+        std::env::args_os().skip(1).map(|a| a.into_string().ok()).collect::<Option<Vec<String>>>()
     else {
         return refuse("an argument is not UTF-8");
     };
@@ -78,11 +74,8 @@ fn main() -> ExitCode {
             },
             _ => Stdio::null(),
         };
-        let stdout = if matches!(verb, Verb::Devices { .. }) {
-            Stdio::inherit()
-        } else {
-            Stdio::null()
-        };
+        let stdout =
+            if matches!(verb, Verb::Devices { .. }) { Stdio::inherit() } else { Stdio::null() };
         let out = Command::new(&path)
             .args(["-h", SOCKET])
             .args(&args)

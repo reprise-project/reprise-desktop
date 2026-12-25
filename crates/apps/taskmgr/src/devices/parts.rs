@@ -34,9 +34,7 @@ fn unescape(s: &str) -> String {
     let mut rest = s;
     while let Some(i) = rest.find('\\') {
         out.push_str(&rest[..i]);
-        let oct = rest
-            .get(i + 1..i + 4)
-            .and_then(|o| u8::from_str_radix(o, 8).ok());
+        let oct = rest.get(i + 1..i + 4).and_then(|o| u8::from_str_radix(o, 8).ok());
         match oct {
             Some(b) => {
                 out.push(b as char);
@@ -57,9 +55,7 @@ fn dev_text(dev: u64) -> String {
 }
 
 fn dev_of(p: &Path) -> Option<u64> {
-    Some(std::os::unix::fs::MetadataExt::dev(
-        &std::fs::metadata(p).ok()?,
-    ))
+    Some(std::os::unix::fs::MetadataExt::dev(&std::fs::metadata(p).ok()?))
 }
 
 fn block_of_dev(root: &Path, dev: &str) -> Option<String> {
@@ -73,11 +69,7 @@ fn block_of_dev(root: &Path, dev: &str) -> Option<String> {
 pub fn parse_mounts(root: &Path, s: &str) -> Vec<Mount> {
     let fields = |l: &str| {
         let mut f = l.split_whitespace();
-        Some((
-            f.next()?.to_string(),
-            unescape(f.next()?),
-            f.next()?.to_string(),
-        ))
+        Some((f.next()?.to_string(), unescape(f.next()?), f.next()?.to_string()))
     };
     let autofs: Vec<String> = (s.lines().filter_map(fields))
         .filter(|(_, _, fs)| fs == "autofs")
@@ -102,16 +94,8 @@ pub fn parse_mounts(root: &Path, s: &str) -> Vec<Mount> {
                     block = b;
                 }
             }
-            let dev = (!btrfs)
-                .then(|| read_trim(&class.join(&block).join("dev")))
-                .flatten();
-            Some(Mount {
-                block,
-                target,
-                fs: fs.to_string(),
-                dev,
-                automount,
-            })
+            let dev = (!btrfs).then(|| read_trim(&class.join(&block).join("dev"))).flatten();
+            Some(Mount { block, target, fs: fs.to_string(), dev, automount })
         })
         .collect()
 }
@@ -171,10 +155,7 @@ fn partitions(at: &Path) -> Vec<(String, PathBuf)> {
 fn mounts_of(root: &Path, at: &Path, name: &str, mounts: &[Mount]) -> Vec<Mount> {
     let mut names = Vec::new();
     stack(root, at, name, &mut names);
-    (mounts.iter())
-        .filter(|m| names.contains(&m.block))
-        .cloned()
-        .collect()
+    (mounts.iter()).filter(|m| names.contains(&m.block)).cloned().collect()
 }
 
 /// By name, each with its mounts. A disk with a file system and no partition table is its own one
@@ -189,9 +170,7 @@ pub fn scan(root: &Path, disk: &str, mounts: &[Mount]) -> Vec<(Partition, Vec<Mo
         .into_iter()
         .map(|(name, p)| {
             let on = mounts_of(root, &p, &name, mounts);
-            let sectors: u64 = read_trim(&p.join("size"))
-                .and_then(|s| s.parse().ok())
-                .unwrap_or(0);
+            let sectors: u64 = read_trim(&p.join("size")).and_then(|s| s.parse().ok()).unwrap_or(0);
             let part = Partition {
                 fs: (on.first().map(|m| m.fs.clone()))
                     .or_else(|| udev_prop(root, &p, "ID_FS_TYPE")),

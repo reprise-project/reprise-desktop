@@ -225,9 +225,7 @@ impl Caller {
         let sandboxed = sandboxed && !app_id.is_empty();
         let held_off = sandboxed && ledger.held_off(app_id, now);
         let open = &ledger.open;
-        let of_app = (open.iter())
-            .filter(|o| o.app_id == app_id && !o.left)
-            .count();
+        let of_app = (open.iter()).filter(|o| o.app_id == app_id && !o.left).count();
         let full = open.len() >= REQUESTS || !app_id.is_empty() && of_app >= REQUESTS_PER_APP;
         if full || held_off {
             log::warn!(
@@ -249,10 +247,7 @@ impl Caller {
         if !self.frontend.owns(&self.name) {
             cancel.store(true, Ordering::SeqCst);
         }
-        Ok(Held {
-            requests: self.frontend.requests.clone(),
-            cancel: cancel.clone(),
-        })
+        Ok(Held { requests: self.frontend.requests.clone(), cancel: cancel.clone() })
     }
 }
 
@@ -360,10 +355,9 @@ impl Frontend {
             _ => reprisebus::peer::AppIdentity::Unknown,
         };
         match identity {
-            reprisebus::peer::AppIdentity::Host { .. } => Ok(Caller {
-                frontend: self.clone(),
-                name: sender.unwrap_or_default().to_string(),
-            }),
+            reprisebus::peer::AppIdentity::Host { .. } => {
+                Ok(Caller { frontend: self.clone(), name: sender.unwrap_or_default().to_string() })
+            }
             _ => Err(zbus::fdo::Error::AccessDenied(format!(
                 "{} owns {FRONTEND} but runs in a sandbox, or can't be told apart from one",
                 sender.unwrap_or("a peer without a name")
@@ -440,10 +434,7 @@ fn take_owned_by(
 }
 
 async fn owner_changes(conn: &zbus::Connection) -> zbus::Result<zbus::fdo::NameOwnerChangedStream> {
-    zbus::fdo::DBusProxy::new(conn)
-        .await?
-        .receive_name_owner_changed()
-        .await
+    zbus::fdo::DBusProxy::new(conn).await?.receive_name_owner_changed().await
 }
 
 /// Follow `FRONTEND` to its owner, and cancel every dialog and end every session and inhibition
@@ -482,9 +473,7 @@ async fn watch_frontends(
 pub(crate) fn check_handle(path: &ObjectPath<'_>, prefix: &str) -> zbus::fdo::Result<()> {
     match path.as_str().strip_prefix(prefix) {
         Some(rest) if !rest.is_empty() => Ok(()),
-        _ => Err(zbus::fdo::Error::InvalidArgs(format!(
-            "{path} is not under {prefix}"
-        ))),
+        _ => Err(zbus::fdo::Error::InvalidArgs(format!("{path} is not under {prefix}"))),
     }
 }
 
@@ -665,9 +654,7 @@ pub(crate) async fn with_owned_request<T: Default + Send + 'static>(
         dialog::Parent::resolve(&asker.frontend, link, request.handle(), parent_window).await;
     let parent = owner.handle.clone();
     let from = request.asker(app_id).await;
-    let out = request
-        .ask(None, move |cancel| dialog(parent, from, cancel))
-        .await;
+    let out = request.ask(None, move |cancel| dialog(parent, from, cancel)).await;
     request.end().await;
     Ok(out.unwrap_or_default())
 }
@@ -785,11 +772,7 @@ enum SessionKind {
 
 impl SessionData {
     fn new(owner: String, kind: SessionKind) -> Self {
-        SessionData {
-            owner,
-            picking: Vec::new(),
-            kind,
-        }
+        SessionData { owner, picking: Vec::new(), kind }
     }
 
     fn screencast(&self) -> Option<&CastState> {
@@ -921,10 +904,7 @@ impl ScreenCast {
         server
             .at(
                 session_handle.clone(),
-                Session {
-                    path: session_handle.clone().into(),
-                    sessions: self.sessions.clone(),
-                },
+                Session { path: session_handle.clone().into(), sessions: self.sessions.clone() },
             )
             .await?;
         let (owner, key) = (sender(&hdr), session_handle.as_str());
@@ -957,9 +937,8 @@ impl ScreenCast {
             }),
         };
         let mut sessions = self.sessions.lock().unwrap();
-        let Some(s) = sessions
-            .get_mut(session_handle.as_str())
-            .and_then(SessionData::screencast_mut)
+        let Some(s) =
+            sessions.get_mut(session_handle.as_str()).and_then(SessionData::screencast_mut)
         else {
             return Ok((RESPONSE_OTHER, Results::new()));
         };
@@ -1016,9 +995,7 @@ impl ScreenCast {
             owner.insert(resolved.await).handle.clone()
         };
         // A share is only allowed on while the compositor can say that the user stopped it.
-        let going_on = (self.link.as_ref())
-            .filter(|l| l.tells_stops())
-            .map(|_| &*self.lock);
+        let going_on = (self.link.as_ref()).filter(|l| l.tells_stops()).map(|_| &*self.lock);
         let started = pick_and_cast(
             &self.sessions,
             &request,
@@ -1274,16 +1251,9 @@ pub(crate) async fn pick_and_cast(
     let app_name = named.await;
     let picking = screens.clone();
     let kept = kept.or_else(|| grant_target(&stops_link?.stops().held(kind, app_id)?));
-    let offer = Offer {
-        app: app_name.clone(),
-        kind,
-        remember: persist_mode > 0,
-        kept,
-    };
+    let offer = Offer { app: app_name.clone(), kind, remember: persist_mode > 0, kept };
     let chosen = request.ask(session, move |cancel| {
-        choose(
-            &*picking, types, restore, &app, offer, parent, cancel, pick, desk, listed,
-        )
+        choose(&*picking, types, restore, &app, offer, parent, cancel, pick, desk, listed)
     });
     let chosen = match chosen.await {
         Some(Ok(Some(c))) => c,
@@ -1356,14 +1326,7 @@ pub(crate) async fn pick_and_cast(
         .map(|(c, (t, info))| {
             log::info!("Start: node {} for {t:?}", c.node_id);
             let size = (c.width, c.height);
-            stream_for(
-                c.node_id,
-                c.serial,
-                t,
-                info.as_ref(),
-                size,
-                chosen.virtual_screens,
-            )
+            stream_for(c.node_id, c.serial, t, info.as_ref(), size, chosen.virtual_screens)
         })
         .collect();
     let picture = (casts.first()).map(|c| shares::Picture {
@@ -1371,9 +1334,8 @@ pub(crate) async fn pick_and_cast(
         output: c.output,
         cursor_mode,
     });
-    let ended: Vec<_> = (casts.iter_mut())
-        .filter_map(|c| Some((c.node_id, c.take_ended()?)))
-        .collect();
+    let ended: Vec<_> =
+        (casts.iter_mut()).filter_map(|c| Some((c.node_id, c.take_ended()?))).collect();
     if let Some(l) = stops_link {
         l.stops_heard().await;
     }
@@ -1465,12 +1427,7 @@ pub(crate) async fn pick_and_cast(
         ))
         .detach();
     }
-    Ok(Started {
-        streams,
-        remembered,
-        persist_mode,
-        restore_data,
-    })
+    Ok(Started { streams, remembered, persist_mode, restore_data })
 }
 
 /// Start a cast for each target in turn, or none: when one fails, the ones started before it stop.
@@ -1503,31 +1460,15 @@ fn stream_for(
     virtual_screen: bool,
 ) -> (u32, StreamProps) {
     let pixels = (cast_size.0 as i32, cast_size.1 as i32);
-    let screen = if virtual_screen {
-        SOURCE_VIRTUAL
-    } else {
-        SOURCE_MONITOR
-    };
+    let screen = if virtual_screen { SOURCE_VIRTUAL } else { SOURCE_MONITOR };
     let (source_type, position, mapping_id, size) = match (target, output) {
-        (Target::Output(name), Some(o)) => (
-            screen,
-            Some((o.x, o.y)),
-            Some(name.clone()),
-            (o.width, o.height),
-        ),
+        (Target::Output(name), Some(o)) => {
+            (screen, Some((o.x, o.y)), Some(name.clone()), (o.width, o.height))
+        }
         (Target::Output(name), None) => (screen, None, Some(name.clone()), pixels),
         (Target::Toplevel(_), _) => (SOURCE_WINDOW, None, None, pixels),
     };
-    (
-        node,
-        StreamProps {
-            position,
-            size,
-            source_type,
-            mapping_id,
-            pipewire_serial: serial,
-        },
-    )
+    (node, StreamProps { position, size, source_type, mapping_id, pipewire_serial: serial })
 }
 
 /// Wait for cast `node_id` under `key` to end and, if the session still holds
@@ -1626,11 +1567,7 @@ fn cursor_mode_for(requested: u32, target: &Target) -> cast::CursorMode {
 }
 
 fn empty_start() -> StartResults {
-    StartResults {
-        streams: Vec::new(),
-        persist_mode: 0,
-        restore_data: None,
-    }
+    StartResults { streams: Vec::new(), persist_mode: 0, restore_data: None }
 }
 
 /// What a restore token names, for `app_id` only.
@@ -1653,9 +1590,7 @@ pub(crate) fn restore_data(app_id: &str, grant: &str) -> (String, u32, OwnedVari
     (
         RESTORE_VENDOR.to_string(),
         RESTORE_VERSION,
-        Variant::from(format!("{app_id}:{grant}"))
-            .try_to_owned()
-            .expect("string"),
+        Variant::from(format!("{app_id}:{grant}")).try_to_owned().expect("string"),
     )
 }
 
@@ -1682,9 +1617,7 @@ pub(crate) fn kept_grant<'a>(
     data: &'a (String, u32, OwnedVariant),
     app_id: &str,
 ) -> Option<(&'a str, &'a str)> {
-    restored_grant(data, app_id)?
-        .strip_prefix(KEPT)?
-        .split_once(':')
+    restored_grant(data, app_id)?.strip_prefix(KEPT)?.split_once(':')
 }
 
 /// The vendor, version and text of a token as the permission store holds it.
@@ -1783,12 +1716,7 @@ fn choose(
         (outputs, toplevels) = screens.list(desk.as_deref())?;
     }
     choose_from(pick, types, &outputs, &toplevels, restore, |mut entries| {
-        set_window_icons(
-            &mut entries,
-            &toplevels,
-            &screens.windows(),
-            dialog::has_icon(),
-        );
+        set_window_icons(&mut entries, &toplevels, &screens.windows(), dialog::has_icon());
         let Some(turn) = turn else {
             log::error!("Start: the share dialog came up without its turn, answering Cancel");
             return None;
@@ -1819,9 +1747,8 @@ fn choose_from(
         if screens.is_empty() {
             return Err("no output to share".into());
         }
-        let targets = (screens.into_iter())
-            .map(|o| (Target::Output(o.name.clone()), Some(o)))
-            .collect();
+        let targets =
+            (screens.into_iter()).map(|o| (Target::Output(o.name.clone()), Some(o))).collect();
         return Ok(Some(Chosen {
             targets,
             remembered: None,
@@ -1889,9 +1816,7 @@ pub(crate) fn on_desk(
     lock_screens: Option<&[String]>,
 ) -> Vec<wayland::OutputInfo> {
     match lock_screens {
-        Some(names) => (outputs.into_iter())
-            .filter(|o| names.contains(&o.name))
-            .collect(),
+        Some(names) => (outputs.into_iter()).filter(|o| names.contains(&o.name)).collect(),
         None => outputs,
     }
 }
@@ -1921,15 +1846,8 @@ fn named_screens(
 /// The outputs a trusted session shares, [`origin_output`] first, then top to bottom and left to
 /// right. One at a negative position has no EIS region and is left out, unless that leaves none.
 fn every_screen(outputs: &[wayland::OutputInfo]) -> Vec<wayland::OutputInfo> {
-    let placed: Vec<_> = (outputs.iter())
-        .filter(|o| o.x >= 0 && o.y >= 0)
-        .cloned()
-        .collect();
-    let mut shared = if placed.is_empty() {
-        outputs.to_vec()
-    } else {
-        placed
-    };
+    let placed: Vec<_> = (outputs.iter()).filter(|o| o.x >= 0 && o.y >= 0).cloned().collect();
+    let mut shared = if placed.is_empty() { outputs.to_vec() } else { placed };
     let primary = origin_output(&shared).map(|o| o.name.clone());
     shared.sort_by_key(|o| (Some(&o.name) != primary.as_ref(), o.y, o.x));
     shared
@@ -2053,11 +1971,8 @@ pub(crate) fn set_window_icons(
         let Target::Toplevel(id) = &e.target else {
             continue;
         };
-        let shown = (toplevels.iter().find(|t| t.identifier == *id)).and_then(|t| {
-            windows
-                .iter()
-                .find(|w| w.app_id == t.app_id && w.title == t.title)
-        });
+        let shown = (toplevels.iter().find(|t| t.identifier == *id))
+            .and_then(|t| windows.iter().find(|w| w.app_id == t.app_id && w.title == t.title));
         // A path would be read as an icon file of the client's choosing.
         let named = shown.filter(|w| !w.icon.is_empty() && !w.icon.contains('/'));
         if let Some(w) = named.filter(|w| has(&w.icon)) {
@@ -2130,11 +2045,7 @@ fn probe_dmabuf(mut wl: Wayland) -> Result<(), String> {
     );
     for f in &c.dmabuf_formats {
         let mods: Vec<String> = f.modifiers.iter().map(|m| format!("{m:#x}")).collect();
-        println!(
-            "dmabuf format {:#x} modifiers [{}]",
-            f.fourcc,
-            mods.join(", ")
-        );
+        println!("dmabuf format {:#x} modifiers [{}]", f.fourcc, mods.join(", "));
     }
     let gbm = wl.open_gbm()?;
     println!("gbm device {}", gbm.path.display());
@@ -2220,10 +2131,7 @@ async fn serve(
         .serve_at(PATH, forget)
         .serve_at(
             PATH,
-            savedpdf::SavedPdf {
-                host_only: Default::default(),
-                follow: savedpdf::follow,
-            },
+            savedpdf::SavedPdf { host_only: Default::default(), follow: savedpdf::follow },
         )
         .serve_at(
             PATH,
@@ -2251,35 +2159,11 @@ async fn serve(
                 stored: permit::stored,
             },
         )
-        .serve_at(
-            PATH,
-            access::Access {
-                frontend: frontend(),
-                link: link.clone(),
-            },
-        )
-        .serve_at(
-            PATH,
-            filechooser::FileChooser {
-                frontend: frontend(),
-                link: link.clone(),
-            },
-        )
+        .serve_at(PATH, access::Access { frontend: frontend(), link: link.clone() })
+        .serve_at(PATH, filechooser::FileChooser { frontend: frontend(), link: link.clone() })
         .serve_at(PATH, appchooser::AppChooser::new(frontend(), link.clone()))
-        .serve_at(
-            PATH,
-            notification::Notification {
-                book: notes,
-                frontend: frontend(),
-            },
-        )
-        .serve_at(
-            PATH,
-            inhibit::Inhibit {
-                shared: inhibits.clone(),
-                frontend: frontend(),
-            },
-        )
+        .serve_at(PATH, notification::Notification { book: notes, frontend: frontend() })
+        .serve_at(PATH, inhibit::Inhibit { shared: inhibits.clone(), frontend: frontend() })
         .serve_at(
             PATH,
             background::Background {
@@ -2297,36 +2181,18 @@ async fn serve(
                 open: Default::default(),
             },
         )
+        .serve_at(PATH, email::Email { frontend: frontend(), balloons: Default::default() })
         .serve_at(
             PATH,
-            email::Email {
-                frontend: frontend(),
-                balloons: Default::default(),
-            },
+            account::Account { frontend: frontend(), link: link.clone(), whoami: account::whoami },
         )
         .serve_at(
             PATH,
-            account::Account {
-                frontend: frontend(),
-                link: link.clone(),
-                whoami: account::whoami,
-            },
+            dynamiclauncher::DynamicLauncher { frontend: frontend(), link: link.clone() },
         )
         .serve_at(
             PATH,
-            dynamiclauncher::DynamicLauncher {
-                frontend: frontend(),
-                link: link.clone(),
-            },
-        )
-        .serve_at(
-            PATH,
-            usb::Usb {
-                frontend: frontend(),
-                link,
-                ask: usb::permit,
-                stored: permit::stored,
-            },
+            usb::Usb { frontend: frontend(), link, ask: usb::permit, stored: permit::stored },
         )
         .build()
         .await
@@ -2476,23 +2342,16 @@ fn main() {
         )
         .await
         .unwrap_or_else(|e| fail(e));
-        let session_end = inhibit::SessionEnd {
-            shared: inhibits.clone(),
-            compositor: compositor.pid(),
-        };
-        conn.object_server()
-            .at(PATH, session_end)
-            .await
-            .unwrap_or_else(|e| fail(e));
+        let session_end =
+            inhibit::SessionEnd { shared: inhibits.clone(), compositor: compositor.pid() };
+        conn.object_server().at(PATH, session_end).await.unwrap_or_else(|e| fail(e));
         zruntime::spawn(keeper.run(conn.clone(), sessions.clone())).detach();
         let changes = owner_changes(&conn).await.unwrap_or_else(|e| fail(e));
         let _ = frontend.conn.set(conn.clone());
         let owner = reprisebus::name_owner(&conn, FRONTEND).await;
         inhibits.frontend_owner(owner.as_deref());
         frontend.set(owner);
-        conn.request_name(BUS_NAME)
-            .await
-            .unwrap_or_else(|e| fail(e));
+        conn.request_name(BUS_NAME).await.unwrap_or_else(|e| fail(e));
         inhibits.restarted();
         zruntime::spawn(notification::watch(conn.clone(), notes)).detach();
         zruntime::spawn(remotenotice::watch(conn.clone(), forget, notices)).detach();
@@ -2556,36 +2415,19 @@ mod tests {
             height: 720,
             ..at(name, 0, 0)
         };
-        let outputs = [
-            screen(1, "Virtual-1", "QEMU Monitor"),
-            screen(2, "Virtual-2", "Virtual-2"),
-        ];
-        let labels: Vec<String> = (share_entries(SOURCE_MONITOR, &outputs, &[]).into_iter())
-            .map(|e| e.label)
-            .collect();
-        assert_eq!(
-            labels,
-            ["1. QEMU Monitor (1920x1080)", "2. Virtual-2 (1920x1080)"]
-        );
+        let outputs = [screen(1, "Virtual-1", "QEMU Monitor"), screen(2, "Virtual-2", "Virtual-2")];
+        let labels: Vec<String> =
+            (share_entries(SOURCE_MONITOR, &outputs, &[]).into_iter()).map(|e| e.label).collect();
+        assert_eq!(labels, ["1. QEMU Monitor (1920x1080)", "2. Virtual-2 (1920x1080)"]);
     }
 
     #[test]
     fn in_lock_mode_a_picker_offers_only_the_remote_screens() {
-        let outputs = vec![
-            at("eDP-1", 0, 0),
-            at("REMOTE-1", 1920, 0),
-            at("REMOTE-2", 3840, 0),
-        ];
+        let outputs = vec![at("eDP-1", 0, 0), at("REMOTE-1", 1920, 0), at("REMOTE-2", 3840, 0)];
         let names = |o: Vec<wayland::OutputInfo>| o.into_iter().map(|o| o.name).collect::<Vec<_>>();
-        assert_eq!(
-            names(on_desk(outputs.clone(), None)),
-            ["eDP-1", "REMOTE-1", "REMOTE-2"]
-        );
+        assert_eq!(names(on_desk(outputs.clone(), None)), ["eDP-1", "REMOTE-1", "REMOTE-2"]);
         let lock = ["REMOTE-2".to_string(), "REMOTE-1".to_string()];
-        assert_eq!(
-            names(on_desk(outputs, Some(&lock))),
-            ["REMOTE-1", "REMOTE-2"]
-        );
+        assert_eq!(names(on_desk(outputs, Some(&lock))), ["REMOTE-1", "REMOTE-2"]);
     }
 
     fn app_window(app_id: &str, pid: u32, title: &str, icon: &str) -> AppWindow {
@@ -2638,10 +2480,7 @@ mod tests {
             window_app_name(&windows, 41, apps)
         };
         let (web, other) = ("brave-abc-Default", "brave-xyz-Default");
-        assert_eq!(
-            name(&[web, "brave-browser", "Brave-browser"]).as_deref(),
-            Some("Brave")
-        );
+        assert_eq!(name(&[web, "brave-browser", "Brave-browser"]).as_deref(), Some("Brave"));
         assert_eq!(name(&[web, web]).as_deref(), Some("Your Bank"), "alone");
         assert_eq!(name(&[web, other]), None, "either may ask");
         assert_eq!(name(&[web, "brave-nightly"]), None, "a window of no entry");
@@ -2736,24 +2575,15 @@ mod tests {
             assert_eq!(s.source_type, SOURCE_MONITOR);
         }
         let staggered = [at("DP-3", 0, 1080), at("DP-2", 1920, 0), at("DP-1", 0, 0)];
-        assert_eq!(
-            shared(&staggered),
-            ["DP-1", "DP-2", "DP-3"],
-            "top, then left"
-        );
+        assert_eq!(shared(&staggered), ["DP-1", "DP-2", "DP-3"], "top, then left");
     }
 
     #[test]
     fn remote_screens_are_cast_as_virtual_and_the_standby_as_a_monitor() {
-        let outputs = [
-            at("eDP-1", 0, 0),
-            at("REMOTE-1", 0, 0),
-            at("REMOTE-2", 1920, 0),
-        ];
+        let outputs = [at("eDP-1", 0, 0), at("REMOTE-1", 0, 0), at("REMOTE-2", 1920, 0)];
         let source_types = |pick: Pick, outputs: &[wayland::OutputInfo]| -> Vec<u32> {
-            let chosen = choose_from(pick, SOURCE_MONITOR, outputs, &[], None, no_dialog)
-                .unwrap()
-                .unwrap();
+            let chosen =
+                choose_from(pick, SOURCE_MONITOR, outputs, &[], None, no_dialog).unwrap().unwrap();
             let virtual_screens = chosen.virtual_screens;
             (chosen.targets.iter())
                 .map(|(t, info)| stream_for(1, 1, t, info.as_ref(), (2, 2), virtual_screens))
@@ -2874,32 +2704,21 @@ mod tests {
         assert_eq!(offered, both, "the dialog offers every screen");
         assert_eq!(chosen.targets.len(), 1);
         assert_eq!(chosen.targets[0].0, Target::Output("DP-2".into()));
-        assert_eq!(
-            chosen.targets[0].1.as_ref().map(|o| (o.x, o.y)),
-            Some((1920, 0))
-        );
+        assert_eq!(chosen.targets[0].1.as_ref().map(|o| (o.x, o.y)), Some((1920, 0)));
         assert_eq!(chosen.remembered, None, "Remember was not ticked");
 
         let restore = Some(Target::Output("DP-1".into()));
         let chosen = choose_from(Pick::Ask, SOURCE_MONITOR, &outputs, &[], restore, no_dialog)
             .unwrap()
             .unwrap();
-        assert_eq!(
-            chosen.targets.len(),
-            1,
-            "a restored grant is one stream too"
-        );
+        assert_eq!(chosen.targets.len(), 1, "a restored grant is one stream too");
         assert_eq!(chosen.remembered, Some(Target::Output("DP-1".into())));
     }
 
     #[test]
     fn outputs_at_negative_positions_are_left_out() {
-        let outputs = [
-            at("DP-3", -1920, 0),
-            at("DP-2", 1920, 0),
-            at("DP-4", 0, -1080),
-            at("DP-1", 0, 0),
-        ];
+        let outputs =
+            [at("DP-3", -1920, 0), at("DP-2", 1920, 0), at("DP-4", 0, -1080), at("DP-1", 0, 0)];
         assert_eq!(shared(&outputs), ["DP-1", "DP-2"]);
     }
 
@@ -2913,9 +2732,7 @@ mod tests {
 
     #[test]
     fn a_cast_that_fails_to_start_stops_the_ones_started_before_it() {
-        let targets: Vec<_> = ["DP-1", "DP-2", "DP-3"]
-            .map(|n| Target::Output(n.into()))
-            .into();
+        let targets: Vec<_> = ["DP-1", "DP-2", "DP-3"].map(|n| Target::Output(n.into())).into();
         let mut started = Vec::new();
         let mut stopped = Vec::new();
         let result = start_each(
@@ -2948,11 +2765,7 @@ mod tests {
             "the only output, away from the origin"
         );
         let staggered = [at("DP-1", 0, 200), at("DP-2", 1920, 0), at("DP-3", 3840, 0)];
-        assert_eq!(
-            name(&staggered).as_deref(),
-            Some("DP-2"),
-            "the topmost, then the leftmost"
-        );
+        assert_eq!(name(&staggered).as_deref(), Some("DP-2"), "the topmost, then the leftmost");
         let left = [at("DP-1", 0, 0), at("DP-2", -1920, 0)];
         assert_eq!(
             name(&left).as_deref(),
@@ -2991,22 +2804,12 @@ mod tests {
         let target = Target::Output("DP-1".into());
         let token = kept_data("org.example.A", "5e1f", &lastpick::encode(&target));
         let screen = Restore::Remembered(target, "5e1f".into());
-        assert_eq!(
-            restored_share(&token, "org.example.A"),
-            Some(screen.clone())
-        );
+        assert_eq!(restored_share(&token, "org.example.A"), Some(screen.clone()));
         assert_eq!(restored_share(&token, "org.example.B"), None);
         assert_eq!(restored_share(&token, ""), None);
-        let unbound = (
-            RESTORE_VENDOR.to_string(),
-            2,
-            Variant::from("output:DP-1").try_to_owned().unwrap(),
-        );
-        assert_eq!(
-            restored_share(&unbound, "output"),
-            None,
-            "an older token re-asks"
-        );
+        let unbound =
+            (RESTORE_VENDOR.to_string(), 2, Variant::from("output:DP-1").try_to_owned().unwrap());
+        assert_eq!(restored_share(&unbound, "output"), None, "an older token re-asks");
         let unnamed = restore_data("org.example.A", "output:DP-1");
         assert_eq!(restored_share(&unnamed, "org.example.A"), None);
         let remote = kept_data("org.example.A", "5e1f", "remote-desktop:3;output:DP-1");
@@ -3029,26 +2832,17 @@ mod tests {
                 async move { owner.map(String::from) }
             }
         };
-        let (owner, verdict) = block_on(check_refreshing(
-            Some(":1.42"),
-            None,
-            refresh(Some(":1.42")),
-        ));
+        let (owner, verdict) =
+            block_on(check_refreshing(Some(":1.42"), None, refresh(Some(":1.42"))));
         assert!(verdict.is_ok(), "the owner arrived after the cache");
         assert_eq!(owner.as_deref(), Some(":1.42"));
         assert_eq!(asked.get(), 1);
-        let (_, verdict) = block_on(check_refreshing(
-            Some(":1.42"),
-            Some(":1.42".into()),
-            refresh(None),
-        ));
+        let (_, verdict) =
+            block_on(check_refreshing(Some(":1.42"), Some(":1.42".into()), refresh(None)));
         assert!(verdict.is_ok());
         assert_eq!(asked.get(), 1, "a known owner asks the bus nothing");
-        let (owner, verdict) = block_on(check_refreshing(
-            Some(":1.7"),
-            Some(":1.42".into()),
-            refresh(Some(":1.42")),
-        ));
+        let (owner, verdict) =
+            block_on(check_refreshing(Some(":1.7"), Some(":1.42".into()), refresh(Some(":1.42"))));
         assert!(verdict.is_err(), "another peer is still refused");
         assert_eq!(owner.as_deref(), Some(":1.42"));
         assert_eq!(asked.get(), 2);
@@ -3137,14 +2931,7 @@ mod tests {
     {
         let dest = portal.unique_name().unwrap().to_string();
         let iface = format!("org.freedesktop.impl.portal.{iface}");
-        (client.call_method(
-            Some(dest.as_str()),
-            PATH,
-            Some(iface.as_str()),
-            method,
-            body,
-        ))
-        .await
+        (client.call_method(Some(dest.as_str()), PATH, Some(iface.as_str()), method, body)).await
     }
 
     /// Close request `handle` on `portal` as the frontend `client` does.
@@ -3197,10 +2984,7 @@ mod tests {
                 inhibits,
             );
             zruntime::spawn(watch).detach();
-            let asker = Caller {
-                frontend: frontend.clone(),
-                name,
-            };
+            let asker = Caller { frontend: frontend.clone(), name };
             let handle = ObjectPath::try_from(format!("{REQUEST_PREFIX}1_1/t")).unwrap();
             let shown = Arc::new(AtomicBool::new(false));
             let up = shown.clone();
@@ -3220,10 +3004,7 @@ mod tests {
             };
             let (cancelled, ()) = futures_lite::future::zip(dialog, leave).await;
             assert!(cancelled.unwrap(), "the dialog is cancelled");
-            let served = portal
-                .object_server()
-                .interface::<_, Request>(&handle)
-                .await;
+            let served = portal.object_server().interface::<_, Request>(&handle).await;
             assert!(served.is_err(), "no Request object stays behind");
             assert!(lock(&frontend.requests).open.is_empty());
         });
@@ -3278,13 +3059,9 @@ mod tests {
                 while trusted::pid_of(&client, &name).await.is_some() {}
             }
             close_request(&client, &portal, &handle).await.unwrap();
-            let closed = lock(&frontend.requests).open[0]
-                .cancel
-                .load(Ordering::SeqCst);
+            let closed = lock(&frontend.requests).open[0].cancel.load(Ordering::SeqCst);
             frontend.cancel_requests_of(client.unique_name().unwrap());
-            let gone = lock(&frontend.requests).open[0]
-                .cancel
-                .load(Ordering::SeqCst);
+            let gone = lock(&frontend.requests).open[0].cancel.load(Ordering::SeqCst);
             assert!(gone, "a frontend that leaves takes every box with it");
             closed
         };
@@ -3324,16 +3101,7 @@ mod tests {
             let call = ("FileChooser", "OpenFile");
             assert!(zbus::block_on(close_cancels(&bus, call, serve, body, left)));
             let serve = |frontend, link| dynamiclauncher::DynamicLauncher { frontend, link };
-            let body = |handle| {
-                (
-                    handle,
-                    APP,
-                    PARENT,
-                    "Maps",
-                    Variant::from("x"),
-                    Options::new(),
-                )
-            };
+            let body = |handle| (handle, APP, PARENT, "Maps", Variant::from("x"), Options::new());
             let call = ("DynamicLauncher", "PrepareInstall");
             assert!(zbus::block_on(close_cancels(&bus, call, serve, body, left)));
         }
@@ -3379,10 +3147,7 @@ mod tests {
     fn an_app_leaves_one_box_behind_the_one_asked_last() {
         let frontend = Frontend::default();
         frontend.set(Some(":1.5".into()));
-        let asker = Caller {
-            frontend: frontend.clone(),
-            name: ":1.5".into(),
-        };
+        let asker = Caller { frontend: frontend.clone(), name: ":1.5".into() };
         let ask = |app: &str| {
             let cancel = Arc::new(AtomicBool::new(false));
             let held = asker.hold(&cancel, app, true).unwrap();
@@ -3391,17 +3156,9 @@ mod tests {
         let closed = |b: &(Arc<AtomicBool>, Held)| b.0.load(Ordering::SeqCst);
         let other = ask("org.example.Other");
         frontend.leave(&other.0);
-        for (app, in_order) in [
-            ("org.example.App", true),
-            ("org.example.App", false),
-            ("", true),
-        ] {
+        for (app, in_order) in [("org.example.App", true), ("org.example.App", false), ("", true)] {
             let (first, second) = (ask(app), ask(app));
-            let (one, two) = if in_order {
-                (&first, &second)
-            } else {
-                (&second, &first)
-            };
+            let (one, two) = if in_order { (&first, &second) } else { (&second, &first) };
             frontend.leave(&one.0);
             assert!(!closed(&first) && !closed(&second), "one left, one asked");
             frontend.leave(&two.0);
@@ -3420,10 +3177,7 @@ mod tests {
     fn a_box_an_app_left_takes_none_of_its_two_requests() {
         let frontend = Frontend::default();
         frontend.set(Some(":1.5".into()));
-        let asker = Caller {
-            frontend: frontend.clone(),
-            name: ":1.5".into(),
-        };
+        let asker = Caller { frontend: frontend.clone(), name: ":1.5".into() };
         let left = Arc::new(AtomicBool::new(false));
         let hold = |cancel: &Arc<AtomicBool>| asker.hold(cancel, "org.example.App", true);
         let _box = hold(&left).unwrap();
@@ -3437,10 +3191,7 @@ mod tests {
     fn a_dialog_for_a_frontend_that_left_before_it_opened_is_cancelled_at_once() {
         let frontend = Frontend::default();
         frontend.set(Some(":1.9".into()));
-        let asker = Caller {
-            frontend: frontend.clone(),
-            name: ":1.5".into(),
-        };
+        let asker = Caller { frontend: frontend.clone(), name: ":1.5".into() };
         let cancel = Arc::new(AtomicBool::new(false));
         let held = asker.hold(&cancel, "org.example.App", true).unwrap();
         assert!(cancel.load(Ordering::SeqCst));
@@ -3452,17 +3203,11 @@ mod tests {
     fn requests_past_an_app_s_two_or_eight_in_all_are_refused_until_one_ends() {
         let frontend = Frontend::default();
         frontend.set(Some(":1.5".into()));
-        let asker = Caller {
-            frontend,
-            name: ":1.5".into(),
-        };
+        let asker = Caller { frontend, name: ":1.5".into() };
         let hold = |app: &str| asker.hold(&Arc::new(AtomicBool::new(false)), app, true);
         let first = hold("org.example.Flood").unwrap();
         let _second = hold("org.example.Flood").unwrap();
-        assert!(matches!(
-            hold("org.example.Flood"),
-            Err(zbus::fdo::Error::LimitsExceeded(_))
-        ));
+        assert!(matches!(hold("org.example.Flood"), Err(zbus::fdo::Error::LimitsExceeded(_))));
         drop(first);
         let _third = hold("org.example.Flood").expect("a slot came free");
         let no_id: Vec<_> = (0..REQUESTS - 2).map(|_| hold("").unwrap()).collect();
@@ -3475,10 +3220,7 @@ mod tests {
     fn a_sandboxed_app_whose_requests_were_closed_three_times_in_ten_seconds_waits_for_the_next() {
         let frontend = Frontend::default();
         frontend.set(Some(":1.5".into()));
-        let asker = Caller {
-            frontend,
-            name: ":1.5".into(),
-        };
+        let asker = Caller { frontend, name: ":1.5".into() };
         let now = Instant::now();
         let close = |app: &str, sandboxed: bool| {
             let cancel = Arc::new(AtomicBool::new(false));
@@ -3497,19 +3239,12 @@ mod tests {
             close("org.example.Churn", false).is_ok(),
             "a host program with the id is not held"
         );
-        assert!(
-            close("org.example.Other", true).is_ok(),
-            "nor are other apps"
-        );
+        assert!(close("org.example.Other", true).is_ok(), "nor are other apps");
         for _ in 0..CLOSED_PER_APP + 1 {
             drop(close("org.example.Host", false).expect("a host program's closes"));
         }
-        let answered = asker.hold_at(
-            &Arc::new(AtomicBool::new(false)),
-            "org.example.Calm",
-            true,
-            now,
-        );
+        let answered =
+            asker.hold_at(&Arc::new(AtomicBool::new(false)), "org.example.Calm", true, now);
         drop(answered.unwrap());
         assert!(
             (lock(&asker.frontend.requests).closed.iter())
@@ -3519,10 +3254,7 @@ mod tests {
         let later = Instant::now() + CLOSED_WINDOW;
         let cancel = Arc::new(AtomicBool::new(false));
         let reopened = asker.hold_at(&cancel, "org.example.Churn", true, later);
-        assert!(
-            reopened.is_ok(),
-            "the hold-off and the closes are ten seconds old"
-        );
+        assert!(reopened.is_ok(), "the hold-off and the closes are ten seconds old");
     }
 
     #[test]
@@ -3550,10 +3282,7 @@ mod tests {
         assert_eq!(l.held_off["c"].1, HOLD_OFF_MAX);
         let quiet = at + QUIET;
         churn(&mut l, quiet);
-        assert_eq!(
-            l.held_off["c"].1, CLOSED_WINDOW,
-            "a quiet minute starts it over"
-        );
+        assert_eq!(l.held_off["c"].1, CLOSED_WINDOW, "a quiet minute starts it over");
     }
 
     #[test]
@@ -3566,10 +3295,7 @@ mod tests {
             let portal = crate::lockmode::tests::connect(&bus).await;
             let frontend = Frontend::default();
             frontend.set(Some(":1.5".into()));
-            let asker = Caller {
-                frontend,
-                name: ":1.5".into(),
-            };
+            let asker = Caller { frontend, name: ":1.5".into() };
             let key = format!("{SESSION_PREFIX}1_1/s");
             let sessions: Sessions = Arc::default();
             let session =
@@ -3646,10 +3372,7 @@ mod tests {
         let data = to_bytes(Context::new(LE, 0), &props).unwrap();
         let (dict, _): (HashMap<String, OwnedVariant>, _) = data.deserialize().unwrap();
         let since = [("mapping_id", 5), ("pipewire-serial", 6)];
-        let newest = (since.iter())
-            .filter(|(k, _)| dict.contains_key(*k))
-            .map(|(_, v)| *v)
-            .max();
+        let newest = (since.iter()).filter(|(k, _)| dict.contains_key(*k)).map(|(_, v)| *v).max();
         assert_eq!(newest, Some(SCREENCAST_VERSION));
     }
 
@@ -3664,10 +3387,7 @@ mod tests {
             caller.request_name(FRONTEND).await.unwrap();
             let identities =
                 proc.map_or_else(Default::default, reprisebus::peer::Identities::under);
-            let frontend = Frontend {
-                identities: Arc::new(identities),
-                ..Frontend::default()
-            };
+            let frontend = Frontend { identities: Arc::new(identities), ..Frontend::default() };
             frontend.set(caller.unique_name().map(|n| n.to_string()));
             let portal = zbus::connection::Builder::address(bus.1.as_str())
                 .serve_at(PATH, Checked(frontend.clone()))
@@ -3689,21 +3409,12 @@ mod tests {
 
     #[test]
     fn a_sandboxed_app_owning_the_frontends_name_may_not_call() {
-        assert!(
-            frontend_passes(None),
-            "xdg-desktop-portal runs outside a sandbox"
-        );
+        assert!(frontend_passes(None), "xdg-desktop-portal runs outside a sandbox");
         let proc = tempfile::tempdir().unwrap();
-        let root = proc
-            .path()
-            .join(std::process::id().to_string())
-            .join("root");
+        let root = proc.path().join(std::process::id().to_string()).join("root");
         std::fs::create_dir_all(&root).unwrap();
-        std::fs::write(
-            root.join(".flatpak-info"),
-            "[Application]\nname=org.example.Squat\n",
-        )
-        .unwrap();
+        std::fs::write(root.join(".flatpak-info"), "[Application]\nname=org.example.Squat\n")
+            .unwrap();
         std::fs::write(root.with_file_name("stat"), "42 (squat) S 1 42\n").unwrap();
         assert!(!frontend_passes(Some(proc.path())));
     }
@@ -3711,11 +3422,9 @@ mod tests {
     #[test]
     fn only_the_frontends_unique_name_may_call() {
         assert!(check_frontend(Some(":1.42"), Some(":1.42")).is_ok());
-        for (sender, owner) in [
-            (Some(":1.43"), Some(":1.42")),
-            (Some(":1.42"), None),
-            (None, Some(":1.42")),
-        ] {
+        for (sender, owner) in
+            [(Some(":1.43"), Some(":1.42")), (Some(":1.42"), None), (None, Some(":1.42"))]
+        {
             assert!(matches!(
                 check_frontend(sender, owner),
                 Err(zbus::fdo::Error::AccessDenied(_))
@@ -3760,10 +3469,8 @@ mod tests {
             let data = SessionData::new(owner.into(), kind);
             map.insert(key.to_string(), data);
         }
-        let mut gone: Vec<String> = take_owned_by(&mut map, ":1.5")
-            .into_iter()
-            .map(|(k, _)| k)
-            .collect();
+        let mut gone: Vec<String> =
+            take_owned_by(&mut map, ":1.5").into_iter().map(|(k, _)| k).collect();
         gone.sort();
         assert_eq!(gone, ["a", "c"]);
         assert_eq!(map.keys().collect::<Vec<_>>(), ["b"]);
@@ -3773,18 +3480,14 @@ mod tests {
     #[test]
     fn the_default_filter_keeps_zbus_to_warnings() {
         use log::Log as _;
-        let logger = reprisebus::journal::Builder::new()
-            .parse_filters(super::DEFAULT_FILTER)
-            .build();
+        let logger =
+            reprisebus::journal::Builder::new().parse_filters(super::DEFAULT_FILTER).build();
         let enabled = |target, level| {
             logger.enabled(&log::Metadata::builder().target(target).level(level).build())
         };
         assert!(enabled("reprise_portal::screencast", log::Level::Info));
         for dep in ["zbus::object_server", "tracing::span"] {
-            assert!(
-                !enabled(dep, log::Level::Info),
-                "{dep} does not log at info"
-            );
+            assert!(!enabled(dep, log::Level::Info), "{dep} does not log at info");
             assert!(enabled(dep, log::Level::Warn), "{dep} logs warnings");
         }
     }

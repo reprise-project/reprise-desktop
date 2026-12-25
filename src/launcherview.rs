@@ -89,9 +89,7 @@ impl State {
             self.close_launcher();
             return;
         }
-        let out = self
-            .input_output()
-            .or_else(|| self.scene.outputs().first().cloned());
+        let out = self.input_output().or_else(|| self.scene.outputs().first().cloned());
         let area = self.usable_area(out.as_ref());
         if area.width <= 0 {
             return;
@@ -132,8 +130,7 @@ impl State {
             return;
         };
         v.search.stop(&self.handle);
-        v.backdrop
-            .set(&mut self.scene, &self.glass, v.glass_tree, None);
+        v.backdrop.set(&mut self.scene, &self.glass, v.glass_tree, None);
         self.destroy_redrawn(v.tree);
         // A dialog's field under it gets the blink back.
         if self.editor().is_some() {
@@ -370,10 +367,8 @@ impl State {
         let Some(area) = self.launcher.as_ref().map(|v| v.area) else {
             return 1;
         };
-        let out = self.output_at(
-            (area.x + area.width / 2) as f64,
-            (area.y + area.height / 2) as f64,
-        );
+        let out =
+            self.output_at((area.x + area.width / 2) as f64, (area.y + area.height / 2) as f64);
         self.draw_scale_at(out.as_ref()).max(1)
     }
 
@@ -395,14 +390,7 @@ impl State {
             Vec::new()
         };
         let live = crate::loginlink::desk_offers(self);
-        let State {
-            launcher,
-            app_index,
-            app_files,
-            icons,
-            windows,
-            ..
-        } = self;
+        let State { launcher, app_index, app_files, icons, windows, .. } = self;
         let Some(v) = launcher.as_mut() else {
             return;
         };
@@ -414,24 +402,18 @@ impl State {
                 let app = reprisefs::apps::AppId::new(&app_id)
                     .and_then(|a| reprisefs::apps::entry_for_app_id(app_index, &a, |_| true))
                     .map_or(app_id.clone(), |e| e.name.clone());
-                WindowName {
-                    title: w.shown_title(),
-                    app,
-                }
+                WindowName { title: w.shown_title(), app }
             })
             .collect();
         let found = rank_windows(&query, &names, launcher::MAX_WINDOWS);
         let calc = calc_row(&query);
-        v.model.set_calc(calc.as_ref().map(|(name, _)| Row {
-            name: name.clone(),
-            icon: calc_icon(icons, px),
-        }));
+        v.model.set_calc(
+            calc.as_ref().map(|(name, _)| Row { name: name.clone(), icon: calc_icon(icons, px) }),
+        );
         v.answer = calc.map(|(_, answer)| answer);
         let matches = rank_apps(&query, app_index, app_files, launcher::MAX_ROWS);
         let best_app = (matches.first()).and_then(|&i| {
-            (app_index[i].search_names())
-                .filter_map(|n| name_tier(&query, n))
-                .max()
+            (app_index[i].search_names()).filter_map(|n| name_tier(&query, n)).max()
         });
         let first = windows_first(found.first().map(|h| h.1), best_app);
         v.windows = found.iter().map(|&(i, _)| candidates[i]).collect();
@@ -476,14 +458,7 @@ impl State {
     /// Also when names turned out to decode at no size: a file row then picks its name again.
     pub(crate) fn launcher_icons_landed(&mut self) {
         let px = self.launcher_row_icon_px();
-        let State {
-            launcher,
-            app_index,
-            icons,
-            windows,
-            desktop,
-            ..
-        } = self;
+        let State { launcher, app_index, icons, windows, desktop, .. } = self;
         let Some(v) = launcher.as_mut() else {
             return;
         };
@@ -513,9 +488,7 @@ impl State {
         };
         let found = (v.search.sections())
             .map(|(source, rows)| {
-                (rows.iter())
-                    .map(|f| v.search.icon(source, f, mime, icons, px))
-                    .collect()
+                (rows.iter()).map(|f| v.search.icon(source, f, mime, icons, px)).collect()
             })
             .collect();
         let refill = launcher::Refill {
@@ -541,13 +514,7 @@ impl State {
 
     pub(crate) fn show_launcher_found(&mut self) {
         let px = self.launcher_row_icon_px();
-        let State {
-            launcher,
-            icons,
-            desktop,
-            recent,
-            ..
-        } = self;
+        let State { launcher, icons, desktop, recent, .. } = self;
         let Some(v) = launcher.as_mut() else {
             return;
         };
@@ -579,10 +546,7 @@ impl State {
         let was = self.scene.outputs_of(tree);
         let lay = launcher::layout(&v.model, &self.config.theme);
         let at = panel_origin(v.area, lay.width);
-        let out = self.output_at(
-            (at.0 + lay.width / 2) as f64,
-            (at.1 + lay.height / 2) as f64,
-        );
+        let out = self.output_at((at.0 + lay.width / 2) as f64, (at.1 + lay.height / 2) as f64);
         let target = self.target_at(out.as_ref());
         let scale = target.scale();
         let theme = self.config.theme.scaled(scale);
@@ -604,16 +568,7 @@ impl State {
         };
         let preedit = self.ime_field_preedit(crate::caret::Editor::Launcher);
         let State {
-            launcher,
-            icons,
-            desktop,
-            app_index,
-            scene,
-            glass,
-            text,
-            caret,
-            windows,
-            ..
+            launcher, icons, desktop, app_index, scene, glass, text, caret, windows, ..
         } = self;
         let Some(v) = launcher.as_mut() else {
             return;
@@ -623,10 +578,7 @@ impl State {
         scene.set_position(v.buffer, -m.left, -m.top);
         scene.set_input(
             v.buffer,
-            Input::Rect(Rectangle::new(
-                (m.left, m.top).into(),
-                (lay.width, lay.height).into(),
-            )),
+            Input::Rect(Rectangle::new((m.left, m.top).into(), (lay.width, lay.height).into())),
         );
         v.backdrop.set(scene, glass, v.glass_tree, pane);
         let empty;
@@ -746,36 +698,20 @@ mod tests {
             edit: Some(EditKey::Insert("x".into())),
         };
         assert_eq!(key_of(&press(keys::KEY_Return, 0)), Some(Key::Enter));
-        assert_eq!(
-            key_of(&press(keys::KEY_KP_Enter, keys::MOD_CTRL)),
-            Some(Key::CtrlEnter)
-        );
+        assert_eq!(key_of(&press(keys::KEY_KP_Enter, keys::MOD_CTRL)), Some(Key::CtrlEnter));
         assert_eq!(key_of(&press(keys::KEY_Escape, 0)), Some(Key::Escape));
         assert_eq!(key_of(&press(keys::KEY_KP_Up, 0)), Some(Key::Up));
         assert_eq!(key_of(&press(keys::KEY_Down, 0)), Some(Key::Down));
         assert_eq!(key_of(&press(keys::KEY_Menu, 0)), Some(Key::Menu));
+        assert_eq!(key_of(&press(keys::KEY_F10, keys::MOD_SHIFT)), Some(Key::Menu));
         assert_eq!(
-            key_of(&press(keys::KEY_F10, keys::MOD_SHIFT)),
-            Some(Key::Menu)
-        );
-        assert_eq!(
-            key_of(&press(
-                keys::KEY_F10,
-                keys::MOD_SHIFT | keys::MOD_MOD2 | keys::MOD_CAPS
-            )),
+            key_of(&press(keys::KEY_F10, keys::MOD_SHIFT | keys::MOD_MOD2 | keys::MOD_CAPS)),
             Some(Key::Menu),
             "the lock keys make no difference"
         );
         assert_ne!(key_of(&press(keys::KEY_F10, 0)), Some(Key::Menu));
-        assert_eq!(
-            key_of(&press(keys::KEY_x, 0)),
-            Some(Key::Char(EditKey::Insert("x".into())))
-        );
-        let shift = DialogKey {
-            syms: vec![keys::KEY_Shift_L],
-            mods: keys::MOD_SHIFT,
-            edit: None,
-        };
+        assert_eq!(key_of(&press(keys::KEY_x, 0)), Some(Key::Char(EditKey::Insert("x".into()))));
+        let shift = DialogKey { syms: vec![keys::KEY_Shift_L], mods: keys::MOD_SHIFT, edit: None };
         assert_eq!(key_of(&shift), None, "a modifier alone does nothing");
     }
 
@@ -801,9 +737,7 @@ mod tests {
         h.output("TEST-1", 1024, 768);
         let mut c = h.connect();
         let editor = h.map_toplevel(&mut c, "org.example.Editor", 300, 200);
-        c.side.shells[editor.shell]
-            .toplevel
-            .set_title("notes.txt - Editor".into());
+        c.side.shells[editor.shell].toplevel.set_title("notes.txt - Editor".into());
         c.side.shells[editor.shell].surface.commit();
         let term = h.map_toplevel(&mut c, "org.example.Term", 300, 200);
         h.roundtrip(&mut c);
@@ -848,10 +782,7 @@ mod tests {
     #[test]
     fn with_windows_turned_off_the_launcher_lists_none() {
         let mut h = crate::harness::Harness::with_config(crate::config::Config {
-            base: repriseconf::config::Config {
-                launcher_windows: false,
-                ..Default::default()
-            },
+            base: repriseconf::config::Config { launcher_windows: false, ..Default::default() },
             ..Default::default()
         });
         let _c = two_windows(&mut h);
@@ -859,13 +790,7 @@ mod tests {
         typed(&mut h, "notes");
         let v = h.state.launcher.as_ref().unwrap();
         assert!(v.windows.is_empty());
-        assert!(
-            !v.model
-                .list
-                .items
-                .iter()
-                .any(|i| i == &launcher::windows_heading())
-        );
+        assert!(!v.model.list.items.iter().any(|i| i == &launcher::windows_heading()));
     }
 
     #[test]
@@ -874,10 +799,7 @@ mod tests {
         h.output("TEST-1", 1024, 768);
         let heads = |h: &crate::harness::Harness| -> Vec<String> {
             let v = h.state.launcher.as_ref().expect("the launcher is open");
-            v.search
-                .sections()
-                .map(|(s, _)| s.heading().into())
-                .collect()
+            v.search.sections().map(|(s, _)| s.heading().into()).collect()
         };
         h.state.toggle_launcher();
         typed(&mut h, "notes");
@@ -928,10 +850,7 @@ mod tests {
             let icons: Vec<_> = m.icons.iter().flatten().collect();
             assert_eq!(icons.len(), 1, "{interface}: the Chess row's icon");
             assert_eq!((icons[0].width, icons[0].height), (32, 32), "{interface}");
-            assert!(
-                crate::icon::red(icons[0]),
-                "{interface}: the theme's icon landed"
-            );
+            assert!(crate::icon::red(icons[0]), "{interface}: the theme's icon landed");
         }
         std::fs::remove_dir_all(&root).unwrap();
     }
@@ -980,10 +899,7 @@ mod tests {
             typed(&mut h, " 3");
             let (at, one) = panel(&h);
             assert_eq!(at, opened, "{interface}: with one row");
-            assert!(
-                empty < one && one < eight,
-                "{interface}: {empty} {one} {eight}"
-            );
+            assert!(empty < one && one < eight, "{interface}: {empty} {one} {eight}");
         }
     }
 
@@ -1083,10 +999,7 @@ mod tests {
                     })
                     .collect();
                 let v = h.state.launcher.as_mut().unwrap();
-                v.model.set_found(vec![Section {
-                    heading: "Files".into(),
-                    rows,
-                }]);
+                v.model.set_found(vec![Section { heading: "Files".into(), rows }]);
                 h.state.redraw_launcher();
                 let theme = h.state.config.theme.clone();
                 let v = h.state.launcher.as_ref().unwrap();
@@ -1141,15 +1054,9 @@ mod tests {
         let mut h = crate::icon::two_outputs("classic", &root);
         h.state.toggle_launcher();
         typed(&mut h, "2+3");
-        assert!(
-            calc_row_icon(&h).pixels.iter().all(|&p| p == 0),
-            "the stand-in is blank"
-        );
+        assert!(calc_row_icon(&h).pixels.iter().all(|&p| p == 0), "the stand-in is blank");
         crate::icon::land(&mut h);
-        assert!(
-            crate::icon::red(&calc_row_icon(&h)),
-            "the row took the icon"
-        );
+        assert!(crate::icon::red(&calc_row_icon(&h)), "the row took the icon");
         std::fs::remove_dir_all(&root).unwrap();
     }
 

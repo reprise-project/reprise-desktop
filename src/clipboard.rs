@@ -35,12 +35,7 @@ use reprisescene::TreeId;
 
 use crate::compositor::State;
 
-pub const TEXT_MIMES: [&str; 4] = [
-    "text/plain;charset=utf-8",
-    "text/plain",
-    "UTF8_STRING",
-    "TEXT",
-];
+pub const TEXT_MIMES: [&str; 4] = ["text/plain;charset=utf-8", "text/plain", "UTF8_STRING", "TEXT"];
 
 pub type Offer = (String, Arc<[u8]>);
 
@@ -118,12 +113,7 @@ pub enum PasteTarget {
 
 pub fn file_offers(clip: &FileClip) -> Option<Vec<Offer>> {
     let offers = fileclip::offers(clip)?;
-    Some(
-        offers
-            .into_iter()
-            .map(|(m, b)| (m.to_string(), Arc::from(b)))
-            .collect(),
-    )
+    Some(offers.into_iter().map(|(m, b)| (m.to_string(), Arc::from(b))).collect())
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -149,11 +139,7 @@ fn owner_sandboxed(
 /// A sandboxed program's files come through its document portal key when it offers one;
 /// its file list is held to [`fileclip::sandboxed_list_taken`] once read.
 fn files_from(offered: &[String], sandboxed: bool) -> Option<Files> {
-    if sandboxed
-        && offered
-            .iter()
-            .any(|m| m == reprisefs::dropdata::FILE_TRANSFER)
-    {
+    if sandboxed && offered.iter().any(|m| m == reprisefs::dropdata::FILE_TRANSFER) {
         return Some(Files::Portal);
     }
     fileclip::source(offered).map(Files::List)
@@ -184,16 +170,11 @@ struct Paste {
 }
 
 pub fn text_mime(offered: &[String]) -> Option<&'static str> {
-    TEXT_MIMES
-        .into_iter()
-        .find(|m| offered.iter().any(|o| o == m))
+    TEXT_MIMES.into_iter().find(|m| offered.iter().any(|o| o == m))
 }
 
 pub fn text_offers(text: &Arc<[u8]>) -> Vec<Offer> {
-    TEXT_MIMES
-        .iter()
-        .map(|m| (m.to_string(), text.clone()))
-        .collect()
+    TEXT_MIMES.iter().map(|m| (m.to_string(), text.clone())).collect()
 }
 
 pub fn answer<'a>(offers: &'a [Offer], mime: &str) -> Option<&'a Arc<[u8]>> {
@@ -292,10 +273,7 @@ impl State {
     }
 
     pub fn clip_offer(&mut self, mimes: &[&str], bytes: Arc<[u8]>) {
-        let offers = mimes
-            .iter()
-            .map(|m| (m.to_string(), bytes.clone()))
-            .collect();
+        let offers = mimes.iter().map(|m| (m.to_string(), bytes.clone())).collect();
         self.clip_offer_each(offers, Mark::Host);
     }
 
@@ -320,9 +298,7 @@ impl State {
             return;
         }
         let bytes: Arc<[u8]> = Arc::from(text.as_bytes());
-        let offers: Offers = (TEXT_MIMES.iter())
-            .map(|m| (m.to_string(), bytes.clone()))
-            .collect();
+        let offers: Offers = (TEXT_MIMES.iter()).map(|m| (m.to_string(), bytes.clone())).collect();
         let mimes: Vec<String> = TEXT_MIMES.iter().map(|m| m.to_string()).collect();
         self.clip.primary_offered.clear();
         self.wayland_selection_to_x11(SelectionTarget::Primary, Some(mimes.clone()));
@@ -358,11 +334,7 @@ impl State {
     /// Smithay drops a destroyed source (its client gone) without a `new_selection`, so a source no
     /// longer held offers nothing.
     pub(crate) fn clip_offered(&self) -> &[String] {
-        if data_device_selection_alive(&self.seat) {
-            &self.clip.offered
-        } else {
-            &[]
-        }
+        if data_device_selection_alive(&self.seat) { &self.clip.offered } else { &[] }
     }
 
     /// Whether the focused window's program is sandboxed: the focus rule for an X11 selection, and
@@ -519,9 +491,7 @@ impl State {
             let root = crate::dnddrop::document_root();
             let got = match fileclip::sandboxed_list_taken(&root, app.as_deref(), &clip) {
                 true => Ok(clip.paths),
-                false => Err(std::io::Error::other(
-                    "a sandboxed program's file list is refused",
-                )),
+                false => Err(std::io::Error::other("a sandboxed program's file list is refused")),
             };
             Box::new(move |state| state.portal_answered(serial, got))
         });
@@ -658,14 +628,13 @@ impl State {
             },
         );
         let timer =
-            self.handle
-                .insert_source(Timer::from_duration(PASTE_TIMEOUT), move |_, _, state| {
-                    log::warn!("paste: the {ty:?} selection's owner did not finish in time");
-                    if let Some(p) = state.clip.paste.take() {
-                        state.handle.remove(p.pipe);
-                    }
-                    TimeoutAction::Drop
-                });
+            self.handle.insert_source(Timer::from_duration(PASTE_TIMEOUT), move |_, _, state| {
+                log::warn!("paste: the {ty:?} selection's owner did not finish in time");
+                if let Some(p) = state.clip.paste.take() {
+                    state.handle.remove(p.pipe);
+                }
+                TimeoutAction::Drop
+            });
         match (pipe, timer) {
             (Ok(pipe), Ok(timer)) => self.clip.paste = Some(Paste { pipe, timer }),
             (pipe, timer) => {
@@ -723,9 +692,9 @@ impl State {
                 .as_ref()
                 .filter(|d| d.rename.is_some())
                 .map(|d| PasteTarget::Rename(d.rename_serial)),
-            Editor::StartRename => Some(PasteTarget::StartRename(
-                self.menus.get(self.start_renaming()?)?.tree,
-            )),
+            Editor::StartRename => {
+                Some(PasteTarget::StartRename(self.menus.get(self.start_renaming()?)?.tree))
+            }
             Editor::Launcher => Some(PasteTarget::Launcher(self.launcher.as_ref()?.tree)),
             Editor::StartPanel => Some(PasteTarget::StartPanel(self.start_panel.as_ref()?.tree)),
             Editor::ClipView => Some(PasteTarget::ClipView(self.panels.clipview.as_ref()?.tree)),
@@ -753,24 +722,18 @@ impl State {
             Some(Editor::StartRename) => (self.menus.iter())
                 .find_map(|m| m.rename.as_ref())
                 .map(|(_, edit)| edit.selected_text().to_string()),
-            Some(Editor::Launcher) => self
-                .launcher
-                .as_ref()
-                .map(|v| v.model.edit().selected_text().to_string()),
-            Some(Editor::StartPanel) => self
-                .start_panel
-                .as_ref()
-                .map(|v| v.model.edit().selected_text().to_string()),
-            Some(Editor::ClipView) => self
-                .panels
-                .clipview
-                .as_ref()
-                .map(|v| v.model.edit().selected_text().to_string()),
-            Some(Editor::EmojiView) => self
-                .panels
-                .emojiview
-                .as_ref()
-                .map(|v| v.model.edit().selected_text().to_string()),
+            Some(Editor::Launcher) => {
+                self.launcher.as_ref().map(|v| v.model.edit().selected_text().to_string())
+            }
+            Some(Editor::StartPanel) => {
+                self.start_panel.as_ref().map(|v| v.model.edit().selected_text().to_string())
+            }
+            Some(Editor::ClipView) => {
+                self.panels.clipview.as_ref().map(|v| v.model.edit().selected_text().to_string())
+            }
+            Some(Editor::EmojiView) => {
+                self.panels.emojiview.as_ref().map(|v| v.model.edit().selected_text().to_string())
+            }
             Some(Editor::NotifyReply) => {
                 crate::notifyview::reply_edit(self).map(|e| e.selected_text().to_string())
             }
@@ -823,39 +786,31 @@ impl State {
     /// None once the field closed.
     fn take_pick(&mut self, target: PasteTarget) -> Option<String> {
         match target {
-            PasteTarget::Dialog(id) => (self.dialogs.views.iter_mut())
-                .find(|v| v.id == id)?
-                .dialog
-                .settle_pick(),
+            PasteTarget::Dialog(id) => {
+                (self.dialogs.views.iter_mut()).find(|v| v.id == id)?.dialog.settle_pick()
+            }
             PasteTarget::Rename(serial) => (self.desktop.as_mut())
                 .filter(|d| d.rename_serial == serial)?
                 .rename
                 .as_mut()?
                 .1
                 .settle_pick(),
-            PasteTarget::Launcher(tree) => (self.launcher.as_mut())
-                .filter(|v| v.tree == tree)?
-                .model
-                .settle_pick(),
-            PasteTarget::StartPanel(tree) => (self.start_panel.as_mut())
-                .filter(|v| v.tree == tree)?
-                .model
-                .settle_pick(),
-            PasteTarget::ClipView(tree) => (self.panels.clipview.as_mut())
-                .filter(|v| v.tree == tree)?
-                .model
-                .settle_pick(),
-            PasteTarget::EmojiView(tree) => (self.panels.emojiview.as_mut())
-                .filter(|v| v.tree == tree)?
-                .model
-                .settle_pick(),
+            PasteTarget::Launcher(tree) => {
+                (self.launcher.as_mut()).filter(|v| v.tree == tree)?.model.settle_pick()
+            }
+            PasteTarget::StartPanel(tree) => {
+                (self.start_panel.as_mut()).filter(|v| v.tree == tree)?.model.settle_pick()
+            }
+            PasteTarget::ClipView(tree) => {
+                (self.panels.clipview.as_mut()).filter(|v| v.tree == tree)?.model.settle_pick()
+            }
+            PasteTarget::EmojiView(tree) => {
+                (self.panels.emojiview.as_mut()).filter(|v| v.tree == tree)?.model.settle_pick()
+            }
             PasteTarget::NotifyReply(serial) => crate::notifyview::take_pick(self, serial),
-            PasteTarget::StartRename(tree) => (self.menus.iter_mut())
-                .find(|m| m.tree == tree)?
-                .rename
-                .as_mut()?
-                .1
-                .settle_pick(),
+            PasteTarget::StartRename(tree) => {
+                (self.menus.iter_mut()).find(|m| m.tree == tree)?.rename.as_mut()?.1.settle_pick()
+            }
         }
     }
 
@@ -902,17 +857,13 @@ mod tests {
     fn a_failed_portal_answer_ends_its_paste() {
         let mut h = crate::harness::Harness::new();
         h.state.clip.portal_paste = Some((3, Box::new(|_, _| panic!("no files were lent"))));
-        h.state
-            .portal_answered(3, Err(std::io::Error::other("no file transfer key")));
+        h.state.portal_answered(3, Err(std::io::Error::other("no file transfer key")));
         assert!(h.state.clip.portal_paste.is_none());
     }
 
     #[test]
     fn a_paste_asks_for_the_best_text_type_offered() {
-        assert_eq!(
-            text_mime(&strs(&["TEXT", "text/plain", "image/png"])),
-            Some("text/plain")
-        );
+        assert_eq!(text_mime(&strs(&["TEXT", "text/plain", "image/png"])), Some("text/plain"));
         assert_eq!(
             text_mime(&strs(&["UTF8_STRING", "text/plain;charset=utf-8"])),
             Some("text/plain;charset=utf-8")
@@ -936,10 +887,7 @@ mod tests {
 
     #[test]
     fn desktop_files_are_offered_in_every_form_and_read_back_as_cut() {
-        let clip = FileClip {
-            paths: vec!["/d/a b.txt".into()],
-            cut: true,
-        };
+        let clip = FileClip { paths: vec!["/d/a b.txt".into()], cut: true };
         let offers = file_offers(&clip).expect("one path");
         assert_eq!(answer(&offers, KDE_CUT).map(|b| &b[..]), Some(&b"1"[..]));
         assert_eq!(own_files(&offers), Some(clip));
@@ -967,10 +915,7 @@ mod tests {
         h.roundtrip(&mut c);
         assert!(h.state.clip_has_text(), "the recorded copy stays pastable");
         let own = h.state.own_offers().expect("Reprise holds the clipboard");
-        assert_eq!(
-            answer(&own, "text/plain").map(|b| &b[..]),
-            Some(&b"kept"[..])
-        );
+        assert_eq!(answer(&own, "text/plain").map(|b| &b[..]), Some(&b"kept"[..]));
 
         let source = c.copy(&["text/plain"], b"");
         h.roundtrip(&mut c);
@@ -1024,9 +969,8 @@ mod tests {
         h.map_toplevel(&mut c, "test.app", 300, 200);
         h.run_for(20);
         let before = h.state.clip.relayouts;
-        let _sources: Vec<_> = (0..1000)
-            .map(|i| c.copy(&["text/plain"], format!("copy {i}").as_bytes()))
-            .collect();
+        let _sources: Vec<_> =
+            (0..1000).map(|i| c.copy(&["text/plain"], format!("copy {i}").as_bytes())).collect();
         h.roundtrip(&mut c);
         recorded(&mut h, 1);
         h.run_for(50);
@@ -1079,19 +1023,13 @@ mod tests {
         h.map_toplevel(&mut host_client, "host.app", 300, 200);
         host_client.copy(&[URI_LIST], uri.as_bytes());
         h.roundtrip(&mut host_client);
-        assert!(
-            h.state.clip_has_files(),
-            "a host program's list is pastable"
-        );
+        assert!(h.state.clip_has_files(), "a host program's list is pastable");
     }
 
     #[test]
     fn a_gone_source_is_sandboxed_by_the_focused_x11_windows_app_whatever_the_wayland_focus() {
         let flatpak = Some(Ok(Some("org.example.App".to_string())));
-        assert!(
-            owner_sandboxed(flatpak.clone(), || false),
-            "Flatpak X11 window"
-        );
+        assert!(owner_sandboxed(flatpak.clone(), || false), "Flatpak X11 window");
         assert!(owner_sandboxed(flatpak, || true));
         assert!(!owner_sandboxed(Some(Ok(None)), || true), "host X11 window");
         assert!(!owner_sandboxed(Some(Ok(None)), || false));
@@ -1116,12 +1054,7 @@ mod tests {
         let exported = root.join("abc/x.png");
         let exported_uri = format!("file://{}", exported.display());
         let cases = [
-            (
-                vec![URI_LIST],
-                format!("{exported_uri}\r\n"),
-                true,
-                "lent to it",
-            ),
+            (vec![URI_LIST], format!("{exported_uri}\r\n"), true, "lent to it"),
             (
                 vec![URI_LIST],
                 format!("file://{}\r\n", root.join("def/x.png").display()),
@@ -1134,12 +1067,7 @@ mod tests {
                 false,
                 "a path outside the document portal",
             ),
-            (
-                vec![GNOME_FILES],
-                format!("cut\n{exported_uri}"),
-                false,
-                "a cut",
-            ),
+            (vec![GNOME_FILES], format!("cut\n{exported_uri}"), false, "a cut"),
         ];
         for (mimes, body, taken, what) in cases {
             c.copy(&mimes, body.as_bytes());
@@ -1156,8 +1084,7 @@ mod tests {
     ) -> Option<Vec<std::path::PathBuf>> {
         let got = std::rc::Rc::new(std::cell::RefCell::new(None));
         let sink = got.clone();
-        h.state
-            .clip_files(move |_, clip| *sink.borrow_mut() = Some(clip.paths));
+        h.state.clip_files(move |_, clip| *sink.borrow_mut() = Some(clip.paths));
         // A refused list never calls back: wait for the reads to end instead.
         let end = std::time::Instant::now() + std::time::Duration::from_secs(10);
         loop {
@@ -1166,10 +1093,7 @@ mod tests {
             if got.borrow().is_some() || !reading {
                 break;
             }
-            assert!(
-                std::time::Instant::now() < end,
-                "the paste ends within 10 s"
-            );
+            assert!(std::time::Instant::now() < end, "the paste ends within 10 s");
             h.run_for(5);
         }
         got.take()
@@ -1187,10 +1111,7 @@ mod tests {
         h.map_toplevel(&mut host, "host.app", 300, 200);
         manager.control_copy(&[GNOME_FILES], CUT_THESIS);
         h.roundtrip(&mut manager);
-        assert!(
-            h.state.clip.mark.sandboxed(),
-            "the selection is the sandboxed manager's"
-        );
+        assert!(h.state.clip.mark.sandboxed(), "the selection is the sandboxed manager's");
         assert_eq!(clip_paths(&mut h, &mut manager), None);
     }
 
@@ -1203,10 +1124,7 @@ mod tests {
         h.map_toplevel(&mut app, "test.app", 300, 200);
         manager.control_copy(&[GNOME_FILES], CUT_THESIS);
         h.roundtrip(&mut manager);
-        assert!(
-            !h.state.clip.mark.sandboxed(),
-            "the selection is the host manager's"
-        );
+        assert!(!h.state.clip.mark.sandboxed(), "the selection is the host manager's");
         assert_eq!(
             clip_paths(&mut h, &mut manager),
             Some(vec![std::path::PathBuf::from("/home/u/thesis.odt")])
@@ -1222,40 +1140,27 @@ mod tests {
         for sandboxed in [true, false] {
             let mut h = crate::harness::Harness::new();
             h.output("TEST-1", 1024, 768);
-            let mut c = if sandboxed {
-                h.connect_sandboxed()
-            } else {
-                h.connect()
-            };
+            let mut c = if sandboxed { h.connect_sandboxed() } else { h.connect() };
             h.map_toplevel(&mut c, "test.app", 300, 200);
             let source = c.copy(&["text/plain", GNOME_FILES], CUT_TWO);
             h.roundtrip(&mut c);
             recorded(&mut h, 1);
             let entry = h.state.panels.history.history.entries().next().unwrap();
             assert_eq!(entry.mark.sandboxed(), sandboxed);
-            assert!(
-                answer(&entry.offers, GNOME_FILES).is_some(),
-                "the list is recorded"
-            );
+            assert!(answer(&entry.offers, GNOME_FILES).is_some(), "the list is recorded");
             source.destroy();
             h.roundtrip(&mut c);
             assert!(h.state.own_offers().is_some(), "Reprise offers the entry");
             assert_eq!(h.state.clip.mark.sandboxed(), sandboxed);
             let expected = (!sandboxed).then(|| vec![PathBuf::from(THESIS), PathBuf::from(NOTES)]);
             assert_eq!(h.state.clip_has_files(), !sandboxed);
-            assert_eq!(
-                clip_paths(&mut h, &mut c),
-                expected,
-                "sandboxed: {sandboxed}"
-            );
+            assert_eq!(clip_paths(&mut h, &mut c), expected, "sandboxed: {sandboxed}");
 
             h.state.cut_moved(&[PathBuf::from(THESIS)]);
             assert_eq!(h.state.clip.mark.sandboxed(), sandboxed);
             assert_eq!(h.state.clip_has_files(), !sandboxed);
-            let left = (!sandboxed).then(|| FileClip {
-                cut: true,
-                paths: vec![PathBuf::from(NOTES)],
-            });
+            let left =
+                (!sandboxed).then(|| FileClip { cut: true, paths: vec![PathBuf::from(NOTES)] });
             assert_eq!(h.state.own_file_clip(), left, "sandboxed: {sandboxed}");
         }
     }
@@ -1264,11 +1169,7 @@ mod tests {
     fn a_copy_outlives_the_program_that_made_it_unless_history_is_off() {
         const UTF8: &str = "text/plain;charset=utf-8";
         for history in [true, false] {
-            let text = if history {
-                ""
-            } else {
-                "[clipboard]\nhistory = false\n"
-            };
+            let text = if history { "" } else { "[clipboard]\nhistory = false\n" };
             let config = crate::config::Config::parse(text).unwrap();
             let mut h = crate::harness::Harness::with_config(config);
             h.output("TEST-1", 1024, 768);
@@ -1296,10 +1197,7 @@ mod tests {
                 );
                 assert_eq!(h.paste(&mut b, UTF8), b"from a");
             } else {
-                assert_eq!(
-                    b.side.selection, None,
-                    "nothing is offered with history off"
-                );
+                assert_eq!(b.side.selection, None, "nothing is offered with history off");
             }
         }
     }
@@ -1343,11 +1241,7 @@ mod tests {
         h.roundtrip(&mut other);
         let mimes = other.selection_mimes();
         assert!(mimes.iter().any(|m| m == URI_LIST), "{mimes:?}");
-        assert_eq!(
-            Mark::of(&mimes),
-            Mark::Host,
-            "a host program's forged marks are taken off"
-        );
+        assert_eq!(Mark::of(&mimes), Mark::Host, "a host program's forged marks are taken off");
     }
 
     #[test]
@@ -1412,11 +1306,7 @@ mod tests {
                     s.close_launcher();
                     s.toggle_launcher();
                 },
-                |s| {
-                    s.launcher
-                        .as_ref()
-                        .map(|v| v.model.edit().text().to_string())
-                },
+                |s| s.launcher.as_ref().map(|v| v.model.edit().text().to_string()),
             ),
             (
                 "Start search",
@@ -1425,11 +1315,7 @@ mod tests {
                     s.close_start_panel();
                     s.toggle_start_panel_from_keys();
                 },
-                |s| {
-                    s.start_panel
-                        .as_ref()
-                        .map(|v| v.model.edit().text().to_string())
-                },
+                |s| s.start_panel.as_ref().map(|v| v.model.edit().text().to_string()),
             ),
             (
                 "clipboard history",
@@ -1526,10 +1412,7 @@ mod tests {
                     edit: None,
                 };
                 crate::notifyview::key(s, &enter);
-                assert!(
-                    s.notify.log.get(1).is_some_and(|e| e.replied),
-                    "reply 1 sent"
-                );
+                assert!(s.notify.log.get(1).is_some_and(|e| e.replied), "reply 1 sent");
                 crate::notifyview::invoke(s, 2, INLINE_REPLY);
             },
         );
@@ -1556,18 +1439,14 @@ mod tests {
     fn in_run_field(h: &crate::harness::Harness, dx: i32) -> (f64, f64) {
         let v = &h.state.dialogs.views[0];
         let field = v.dialog.field_rect().expect("a field");
-        (
-            f64::from(v.x + field.x + dx),
-            f64::from(v.y + field.y + field.height / 2),
-        )
+        (f64::from(v.x + field.x + dx), f64::from(v.y + field.y + field.height / 2))
     }
 
     #[test]
     fn a_pick_in_runs_field_becomes_the_primary_selection_clients_read() {
         let mut h = crate::harness::Harness::new();
         h.output("TEST-1", 1024, 768);
-        h.state
-            .open_dialog(crate::dialog::Dialog::run(&["hello world".into()]));
+        h.state.open_dialog(crate::dialog::Dialog::run(&["hello world".into()]));
         let mut c = h.connect();
         c.control_device();
         h.roundtrip(&mut c);
@@ -1577,16 +1456,10 @@ mod tests {
             tap(&mut h, KEY_LEFT);
         }
         h.roundtrip(&mut c);
-        assert!(
-            c.side.primary.is_none(),
-            "nothing offered while Shift is held"
-        );
+        assert!(c.side.primary.is_none(), "nothing offered while Shift is held");
         h.key(KEY_LEFTSHIFT, false);
         h.roundtrip(&mut c);
-        assert_eq!(
-            h.paste_primary(&mut c, "text/plain;charset=utf-8"),
-            b"world"
-        );
+        assert_eq!(h.paste_primary(&mut c, "text/plain;charset=utf-8"), b"world");
         let (x, y) = in_run_field(&h, 6);
         h.click(x, y);
         h.click(x, y);
@@ -1598,8 +1471,7 @@ mod tests {
     fn a_middle_click_in_runs_field_pastes_a_clients_primary_selection() {
         let mut h = crate::harness::Harness::new();
         h.output("TEST-1", 1024, 768);
-        h.state
-            .open_dialog(crate::dialog::Dialog::run(&["ab".into()]));
+        h.state.open_dialog(crate::dialog::Dialog::run(&["ab".into()]));
         let mut c = h.connect();
         let _source = c.control_primary(&["text/plain;charset=utf-8"], b"cd");
         h.roundtrip(&mut c);
@@ -1616,8 +1488,7 @@ mod tests {
     fn run_with_a_held_pick() -> crate::harness::Harness {
         let mut h = crate::harness::Harness::new();
         h.output("TEST-1", 1024, 768);
-        h.state
-            .open_dialog(crate::dialog::Dialog::run(&["hello world".into()]));
+        h.state.open_dialog(crate::dialog::Dialog::run(&["hello world".into()]));
         tap(&mut h, KEY_END);
         h.key(KEY_LEFTSHIFT, true);
         for _ in 0..5 {
@@ -1633,10 +1504,7 @@ mod tests {
         h.key(KEY_LEFTSHIFT, false);
         h.button(crate::input::BTN_LEFT, true);
         h.button(crate::input::BTN_LEFT, false);
-        assert_eq!(
-            h.state.own_answer(SelectionTarget::Primary, TEXT_MIMES[0]),
-            None
-        );
+        assert_eq!(h.state.own_answer(SelectionTarget::Primary, TEXT_MIMES[0]), None);
         let run = &mut h.state.dialogs.views[0].dialog;
         assert_eq!(run.settle_pick(), None, "the pick was dropped");
     }
@@ -1648,27 +1516,14 @@ mod tests {
         let window = h.map_toplevel(&mut c, "test.app", 200, 150).id;
         let r = h.state.win(window).expect("the window").frame_rect();
         h.click(f64::from(r.x + r.width / 2), f64::from(r.y + r.height / 2));
-        assert_eq!(
-            h.state.focused,
-            Some(window),
-            "the click focuses the window"
-        );
+        assert_eq!(h.state.focused, Some(window), "the click focuses the window");
         h.key(KEY_LEFTSHIFT, false);
         let v = &h.state.dialogs.views[0];
         let (id, caption) = (v.id, v.layout.caption);
-        let at = (
-            v.x + caption.x + caption.width / 3,
-            v.y + caption.y + caption.height / 2,
-        );
+        let at = (v.x + caption.x + caption.width / 3, v.y + caption.y + caption.height / 2);
         h.click(f64::from(at.0), f64::from(at.1));
-        assert_eq!(
-            h.state.focused_paste_target(),
-            Some(PasteTarget::Dialog(id))
-        );
-        assert_eq!(
-            h.state.own_answer(SelectionTarget::Primary, TEXT_MIMES[0]),
-            None
-        );
+        assert_eq!(h.state.focused_paste_target(), Some(PasteTarget::Dialog(id)));
+        assert_eq!(h.state.own_answer(SelectionTarget::Primary, TEXT_MIMES[0]), None);
     }
 
     #[test]
@@ -1702,9 +1557,7 @@ mod tests {
         h.state.open_dialog(crate::dialog::Dialog::run(&[]));
         h.state.toggle_start_panel_from_keys();
         assert_eq!(
-            h.state
-                .focused_paste_target()
-                .map(|t| matches!(t, PasteTarget::StartPanel(_))),
+            h.state.focused_paste_target().map(|t| matches!(t, PasteTarget::StartPanel(_))),
             Some(true),
             "the Start menu's search has the keys",
         );
@@ -1718,21 +1571,14 @@ mod tests {
             part: reprisekit::controls::form::Part::Edit(0),
             x: 0,
         };
-        h.state
-            .dialog_middle_press(0, Some(crate::dialog::DialogHit::Control(hit)));
+        h.state.dialog_middle_press(0, Some(crate::dialog::DialogHit::Control(hit)));
         h.dispatch();
-        let search = h
-            .state
-            .start_panel
-            .as_ref()
-            .map(|v| v.model.edit().text().to_string());
+        let search = h.state.start_panel.as_ref().map(|v| v.model.edit().text().to_string());
         assert_eq!(search.as_deref(), Some(""));
     }
 
     fn connected(h: &crate::harness::Harness, c: &crate::harness::TestClient) -> bool {
-        (h.state.dh.backend_handle())
-            .get_client_data(c.server.id())
-            .is_ok()
+        (h.state.dh.backend_handle()).get_client_data(c.server.id()).is_ok()
     }
 
     #[test]
@@ -1758,10 +1604,7 @@ mod tests {
         h.state.focus_window(next_window.id);
         h.roundtrip(&mut next);
         h.roundtrip(&mut next);
-        assert!(
-            connected(&h, &next),
-            "the program given the keyboard stays connected"
-        );
+        assert!(connected(&h, &next), "the program given the keyboard stays connected");
         let heard = next.selection_mimes();
         assert!(
             heard.len() <= smithay::wayland::selection::MAX_MIME_TYPES,
@@ -1820,10 +1663,7 @@ mod tests {
         let centre = |h: &crate::harness::Harness, id| {
             let w = h.state.win(id).expect("the window");
             let c = w.geom.client;
-            (
-                f64::from(w.x + c.x + c.width / 2),
-                f64::from(w.y + c.y + c.height / 2),
-            )
+            (f64::from(w.x + c.x + c.width / 2), f64::from(w.y + c.y + c.height / 2))
         };
         let (sx, sy) = centre(&h, origin.id);
         h.pointer_to(sx, sy);
@@ -1836,8 +1676,7 @@ mod tests {
         source.set_actions(wayland_client::protocol::wl_data_device_manager::DndAction::Copy);
         let surface = a.side.shells[origin.shell].surface.clone();
         let serial = a.side.button_serial;
-        a.data_device()
-            .start_drag(Some(&source), &surface, None, serial);
+        a.data_device().start_drag(Some(&source), &surface, None, serial);
         source.offer("application/x-later".into());
         h.roundtrip(&mut a);
         assert!(h.state.drag_running(), "the drag started");

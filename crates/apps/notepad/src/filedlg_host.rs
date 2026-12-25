@@ -13,17 +13,10 @@ const ENCODING_LABEL_DY: i32 = 3;
 
 /// The label sits under Files of type's, the combo of `names` under that field.
 fn encoding_row(names: &[&str], selected: usize) -> Form {
-    let field = Rect::new(
-        filedlg::FIELD_X,
-        filedlg::EXTRA_Y,
-        filedlg::field_w(CLIENT.0),
-        combo::COMBO_H,
-    );
-    let combo = Item::new(
-        ENCODING,
-        field,
-        Control::Combo(Combo::new(names, selected, names.len())),
-    );
+    let field =
+        Rect::new(filedlg::FIELD_X, filedlg::EXTRA_Y, filedlg::field_w(CLIENT.0), combo::COMBO_H);
+    let combo =
+        Item::new(ENCODING, field, Control::Combo(Combo::new(names, selected, names.len())));
     Form::new(vec![
         Item::label_at(
             "encoding-label",

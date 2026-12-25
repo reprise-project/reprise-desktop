@@ -36,17 +36,7 @@ impl fmt::Display for HandOffError {
 /// Takes the socket out of `pending`, with the record its server replays and the TLS keys to
 /// install on it.
 pub fn prepare(pending: Pending) -> Result<(TcpStream, HandOver), HandOffError> {
-    let Pending {
-        conn,
-        peer,
-        security,
-        steps,
-        user,
-        tls,
-        leftover,
-        key_log,
-        ..
-    } = pending;
+    let Pending { conn, peer, security, steps, user, tls, leftover, key_log, .. } = pending;
     if !leftover.is_empty() {
         return Err(HandOffError::Leftover(leftover.len()));
     }
@@ -59,14 +49,7 @@ pub fn prepare(pending: Pending) -> Result<(TcpStream, HandOver), HandOffError> 
         _ => None,
     };
     let tls = ktls::hand_over(&cork, server, secrets).map_err(HandOffError::Tls)?;
-    let handover = HandOver {
-        conn,
-        user,
-        peer,
-        security: security.bits(),
-        steps,
-        tls,
-    };
+    let handover = HandOver { conn, user, peer, security: security.bits(), steps, tls };
     Ok((cork.into_inner().into_inner(), handover))
 }
 
@@ -75,10 +58,7 @@ pub fn prepare(pending: Pending) -> Result<(TcpStream, HandOver), HandOffError> 
 pub fn send(link: &LinkSender, tcp: TcpStream, handover: HandOver) -> io::Result<Written> {
     let conn = handover.conn;
     let sent = ktls::install(tcp.as_fd(), &handover.tls).and_then(|()| {
-        let ready = FrontRequest::Ready {
-            conn,
-            handover: Box::new(handover),
-        };
+        let ready = FrontRequest::Ready { conn, handover: Box::new(handover) };
         link.send_tracked(&ready, Some(tcp.as_fd()))
     });
     if sent.is_err() {
@@ -143,10 +123,7 @@ mod tests {
         ironrdp_tokio::mark_as_upgraded(upgrade, &mut connector);
         let mut framed = TokioFramed::new(tls);
         let mut buf = WriteBuf::new();
-        while !matches!(
-            connector.state,
-            ClientConnectorState::SecureSettingsExchange { .. }
-        ) {
+        while !matches!(connector.state, ClientConnectorState::SecureSettingsExchange { .. }) {
             ironrdp_tokio::single_sequence_step(&mut framed, &mut connector, &mut buf)
                 .await
                 .unwrap();
@@ -162,10 +139,7 @@ mod tests {
     async fn prepared(
         tls: TlsConnector,
         extra: &'static [u8],
-    ) -> (
-        SupportedCipherSuite,
-        Result<(TcpStream, HandOver), HandOffError>,
-    ) {
+    ) -> (SupportedCipherSuite, Result<(TcpStream, HandOver), HandOffError>) {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let client = tokio::spawn(client(listener.local_addr().unwrap(), tls, extra));
         let (tcp, _) = listener.accept().await.unwrap();
@@ -189,21 +163,9 @@ mod tests {
     #[tokio::test]
     async fn the_hand_over_record_carries_the_suite_the_secrets_and_the_steps() {
         let suites = [
-            (
-                aws_lc_rs::cipher_suite::TLS13_AES_128_GCM_SHA256,
-                Cipher::Aes128Gcm,
-                32,
-            ),
-            (
-                aws_lc_rs::cipher_suite::TLS13_AES_256_GCM_SHA384,
-                Cipher::Aes256Gcm,
-                48,
-            ),
-            (
-                aws_lc_rs::cipher_suite::TLS13_CHACHA20_POLY1305_SHA256,
-                Cipher::Chacha20Poly1305,
-                32,
-            ),
+            (aws_lc_rs::cipher_suite::TLS13_AES_128_GCM_SHA256, Cipher::Aes128Gcm, 32),
+            (aws_lc_rs::cipher_suite::TLS13_AES_256_GCM_SHA384, Cipher::Aes256Gcm, 48),
+            (aws_lc_rs::cipher_suite::TLS13_CHACHA20_POLY1305_SHA256, Cipher::Chacha20Poly1305, 32),
         ];
         for (offered, cipher, secret_len) in suites {
             let tls = connector(&[&version::TLS13], Some(offered));
@@ -217,16 +179,10 @@ mod tests {
             assert_eq!(tls.version, TlsVersion::Tls13);
             assert_eq!(tls.cipher, cipher, "{offered:?}");
             for keys in [&tls.tx, &tls.rx] {
-                let secret = keys
-                    .secret
-                    .as_ref()
-                    .expect("TLS 1.3 carries its traffic secret");
+                let secret = keys.secret.as_ref().expect("TLS 1.3 carries its traffic secret");
                 assert_eq!(secret.len(), secret_len, "{offered:?}");
             }
-            assert_ne!(
-                tls.tx.secret, tls.rx.secret,
-                "each direction has its own secret"
-            );
+            assert_ne!(tls.tx.secret, tls.rx.secret, "each direction has its own secret");
             assert_eq!(tls.record_limit, confidentiality_limit(suite));
             let Some(Step::Pdu { input, .. }) = handover.steps.last() else {
                 panic!("the last step is the Client Info PDU: {:?}", handover.steps);
@@ -267,9 +223,7 @@ mod tests {
                 output: worst(crate::limits::MAX_RECORDING / 2),
             },
             Step::SecurityUpgradeDone,
-            Step::CredsspDone {
-                user: "u".repeat(crate::limits::MAX_USER),
-            },
+            Step::CredsspDone { user: "u".repeat(crate::limits::MAX_USER) },
         ];
         assert_eq!(accept::check_recording(&steps), Ok(()));
         let keys = || DirectionKeys {
@@ -281,9 +235,7 @@ mod tests {
         let handover = HandOver {
             conn: u64::MAX,
             user: "u".repeat(crate::limits::MAX_USER),
-            peer: "[ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff]:65535"
-                .parse()
-                .unwrap(),
+            peer: "[ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff]:65535".parse().unwrap(),
             security: u32::MAX,
             steps,
             tls: TlsState {
@@ -294,10 +246,7 @@ mod tests {
                 record_limit: u64::MAX,
             },
         };
-        let ready = FrontRequest::Ready {
-            conn: u64::MAX,
-            handover: Box::new(handover),
-        };
+        let ready = FrontRequest::Ready { conn: u64::MAX, handover: Box::new(handover) };
         assert!(repriselogin::frame::encode(&ready).is_ok());
     }
 
@@ -337,15 +286,8 @@ mod tests {
         };
         let e = send(&sender, tcp, handover).unwrap_err();
         assert_eq!(e.kind(), io::ErrorKind::InvalidInput, "{e}");
-        assert_eq!(
-            request(&daemon, &mut reader).await,
-            FrontRequest::Gone { conn: 4 }
-        );
+        assert_eq!(request(&daemon, &mut reader).await, FrontRequest::Gone { conn: 4 });
         let mut byte = [0; 1];
-        assert_eq!(
-            client.read(&mut byte).await.unwrap(),
-            0,
-            "the client is closed"
-        );
+        assert_eq!(client.read(&mut byte).await.unwrap(), 0, "the client is closed");
     }
 }

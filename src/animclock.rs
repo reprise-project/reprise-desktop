@@ -191,23 +191,21 @@ fn arm_fallback(state: &mut State) {
     if state.anim_clock.fallback.is_some() {
         return;
     }
-    let token = state
-        .handle
-        .insert_source(Timer::from_duration(FALLBACK), |_, _, state| {
-            let now = now();
-            let quiet =
-                (state.anim_clock.stepped).map_or(FALLBACK, |t| now.saturating_duration_since(t));
-            if quiet < FALLBACK && !state.anim_clock.running.is_empty() {
-                return TimeoutAction::ToDuration(FALLBACK - quiet);
-            }
-            step(state, now);
-            if state.anim_clock.running.is_empty() {
-                state.anim_clock.fallback = None;
-                TimeoutAction::Drop
-            } else {
-                TimeoutAction::ToDuration(FALLBACK)
-            }
-        });
+    let token = state.handle.insert_source(Timer::from_duration(FALLBACK), |_, _, state| {
+        let now = now();
+        let quiet =
+            (state.anim_clock.stepped).map_or(FALLBACK, |t| now.saturating_duration_since(t));
+        if quiet < FALLBACK && !state.anim_clock.running.is_empty() {
+            return TimeoutAction::ToDuration(FALLBACK - quiet);
+        }
+        step(state, now);
+        if state.anim_clock.running.is_empty() {
+            state.anim_clock.fallback = None;
+            TimeoutAction::Drop
+        } else {
+            TimeoutAction::ToDuration(FALLBACK)
+        }
+    });
     match token {
         Ok(t) => state.anim_clock.fallback = Some(t),
         Err(e) => log::warn!("animation fallback timer: {}", e.error),
@@ -221,24 +219,13 @@ pub fn assert_steps_until(state: &mut State, a: Anim, on: &[&str], from: Instant
     assert!(state.anim_clock.running(a), "{a:?} runs");
     crate::backend::take_asks();
     step_one(state, a, from);
-    assert_eq!(
-        crate::backend::take_asked_outputs(),
-        on,
-        "{a:?} asks the next frame"
-    );
-    assert!(
-        state.anim_clock.running(a),
-        "{a:?} still runs before its end"
-    );
+    assert_eq!(crate::backend::take_asked_outputs(), on, "{a:?} asks the next frame");
+    assert!(state.anim_clock.running(a), "{a:?} still runs before its end");
     step_one(state, a, end);
     assert!(!state.anim_clock.running(a), "{a:?} settles at its end");
     crate::backend::take_asks();
     step_one(state, a, end + Duration::from_millis(1));
-    assert_eq!(
-        crate::backend::take_asks(),
-        [],
-        "a frame after its end asks none"
-    );
+    assert_eq!(crate::backend::take_asks(), [], "a frame after its end asks none");
 }
 
 #[cfg(test)]
@@ -285,9 +272,7 @@ mod tests {
         h.state.win_mut(t.id).unwrap().hot = Some(reprisekit::frame::CaptionButton::Close);
         h.state.glow_to_hot(t.id);
         assert!(h.state.anim_clock.running(Anim::Hover));
-        h.until("the fade settles with no frame drawn", |s| {
-            !s.anim_clock.running(Anim::Hover)
-        });
+        h.until("the fade settles with no frame drawn", |s| !s.anim_clock.running(Anim::Hover));
         assert_eq!(
             h.state.win(t.id).unwrap().glow[2].level(Instant::now()),
             1.0,

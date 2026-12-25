@@ -60,11 +60,7 @@ enum In {
     /// last modeset.
     Drawn(u32),
     /// `shown` of the fade was on screen by the frame presented at `last`.
-    Fading {
-        ms: u32,
-        shown: Duration,
-        last: Instant,
-    },
+    Fading { ms: u32, shown: Duration, last: Instant },
 }
 
 impl In {
@@ -89,20 +85,12 @@ impl std::fmt::Display for Timeline {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let ms = |t: Instant| t.saturating_duration_since(self.armed).as_millis();
         let at = |t: Option<Instant>| t.map_or("-".to_string(), |t| format!("{} ms", ms(t)));
-        let modesets: Vec<String> = self
-            .modesets
-            .iter()
-            .map(|t| format!("{}", ms(*t)))
-            .collect();
+        let modesets: Vec<String> = self.modesets.iter().map(|t| format!("{}", ms(*t))).collect();
         write!(
             f,
             "wallpaper {}{}, modesets at [{}] ms, first flip {}, fade {} to {}",
             at(self.ready.map(|(t, _)| t)),
-            if self.ready.is_some_and(|(_, capped)| capped) {
-                " (gave up waiting)"
-            } else {
-                ""
-            },
+            if self.ready.is_some_and(|(_, capped)| capped) { " (gave up waiting)" } else { "" },
             modesets.join(", "),
             at(self.first_flip),
             at(self.started),
@@ -190,11 +178,7 @@ impl<K: PartialEq + Clone, T> Fade<K, T> {
             }
             match e.state {
                 In::Waiting(..) | In::Drawn(_) => shown = 1.0,
-                In::Fading {
-                    ms,
-                    shown: by,
-                    last,
-                } => {
+                In::Fading { ms, shown: by, last } => {
                     let t = In::shown(by, last, now).as_secs_f64() * 1000.0 / f64::from(ms);
                     if t >= 1.0 {
                         let mut e = self.ins.remove(i);
@@ -247,21 +231,13 @@ impl<K: PartialEq + Clone, T> Fade<K, T> {
             In::Drawn(ms) => match e.settled.filter(|t| *t > now) {
                 Some(t) => Next::After(t - now),
                 None => {
-                    e.state = In::Fading {
-                        ms,
-                        shown: Duration::ZERO,
-                        last: now,
-                    };
+                    e.state = In::Fading { ms, shown: Duration::ZERO, last: now };
                     e.log.started = Some(now);
                     Next::Frame
                 }
             },
             In::Fading { ms, shown, last } => {
-                e.state = In::Fading {
-                    ms,
-                    shown: In::shown(shown, last, now),
-                    last: now,
-                };
+                e.state = In::Fading { ms, shown: In::shown(shown, last, now), last: now };
                 Next::Idle
             }
             In::Waiting(..) => Next::Idle,
@@ -328,10 +304,7 @@ pub struct SessionFade {
 
 impl SessionFade {
     pub fn new(in_ms: u32) -> SessionFade {
-        SessionFade {
-            fade: Fade::new(in_ms),
-            drawn: Vec::new(),
-        }
+        SessionFade { fade: Fade::new(in_ms), drawn: Vec::new() }
     }
 
     /// Also while the screen stays black after a fade out: a password prompt would not show.
@@ -372,8 +345,7 @@ pub fn element(state: &mut State, output: &Output) -> (Option<SolidColorRenderEl
         return (None, next);
     }
     let i = at.unwrap_or_else(|| {
-        f.drawn
-            .push((output.clone(), Id::new(), CommitCounter::default(), 0.0));
+        f.drawn.push((output.clone(), Id::new(), CommitCounter::default(), 0.0));
         f.drawn.len() - 1
     });
     let (_, id, commit, last) = &mut f.drawn[i];
@@ -384,10 +356,8 @@ pub fn element(state: &mut State, output: &Output) -> (Option<SolidColorRenderEl
     let Some(geo) = reprisescene::output_rect(output) else {
         return (None, next);
     };
-    let size = geo
-        .size
-        .to_f64()
-        .to_physical_precise_ceil(output.current_scale().fractional_scale());
+    let size =
+        geo.size.to_f64().to_physical_precise_ceil(output.current_scale().fractional_scale());
     let e = SolidColorRenderElement::new(
         id.clone(),
         Rectangle::from_size(size),
@@ -400,12 +370,10 @@ pub fn element(state: &mut State, output: &Output) -> (Option<SolidColorRenderEl
 
 fn redraw_after(state: &mut State, output: &Output, wait: Duration) {
     let o = output.clone();
-    let armed = state
-        .handle
-        .insert_source(Timer::from_duration(wait), move |_, _, state| {
-            crate::backend::schedule(state, &o);
-            TimeoutAction::Drop
-        });
+    let armed = state.handle.insert_source(Timer::from_duration(wait), move |_, _, state| {
+        crate::backend::schedule(state, &o);
+        TimeoutAction::Drop
+    });
     if let Err(e) = armed {
         log::warn!("session fade: no timer: {}", e.error);
     }
@@ -460,21 +428,15 @@ pub fn out(state: &mut State, then: Then) {
     }
     log::debug!("session fade: out over {ms} ms");
     let wait = state.session_fade.fade.out_left(now).unwrap_or_default();
-    let armed = state
-        .handle
-        .insert_source(Timer::from_duration(wait), |_, _, state| {
-            let now = Instant::now();
-            if let Some(then) = state.session_fade.fade.ended(now) {
-                log::debug!("session fade: out done");
-                then(state);
-                return TimeoutAction::Drop;
-            }
-            state
-                .session_fade
-                .fade
-                .out_left(now)
-                .map_or(TimeoutAction::Drop, TimeoutAction::ToDuration)
-        });
+    let armed = state.handle.insert_source(Timer::from_duration(wait), |_, _, state| {
+        let now = Instant::now();
+        if let Some(then) = state.session_fade.fade.ended(now) {
+            log::debug!("session fade: out done");
+            then(state);
+            return TimeoutAction::Drop;
+        }
+        state.session_fade.fade.out_left(now).map_or(TimeoutAction::Drop, TimeoutAction::ToDuration)
+    });
     if let Err(e) = armed {
         log::warn!("session fade: no timer: {}", e.error);
         if let Some((_, Some(then))) = state.session_fade.fade.out.take() {
@@ -554,10 +516,7 @@ mod tests {
         f.frame(&1, false, t0);
         assert_eq!(f.frame(&1, false, t0 + WAIT_CAP), (1.0, Next::Idle));
         assert_eq!(f.presented(&1, t0 + WAIT_CAP), Next::Frame);
-        assert_eq!(
-            frames(&mut f, 1, t0 + WAIT_CAP, t0 + WAIT_CAP + ms(608)),
-            0.0
-        );
+        assert_eq!(frames(&mut f, 1, t0 + WAIT_CAP, t0 + WAIT_CAP + ms(608)), 0.0);
     }
 
     #[test]
@@ -689,10 +648,7 @@ mod tests {
         let flip = t0 + ms(700);
         assert_eq!(f.presented(&1, flip), Next::After(SETTLE));
         assert_eq!(f.frame(&1, true, flip + ms(500)), (1.0, Next::Idle));
-        assert_eq!(
-            f.presented(&1, flip + ms(500)),
-            Next::After(SETTLE - ms(500))
-        );
+        assert_eq!(f.presented(&1, flip + ms(500)), Next::After(SETTLE - ms(500)));
         assert_eq!(f.presented(&1, flip + SETTLE), Next::Frame);
         let half = frames(&mut f, 1, flip + SETTLE, flip + SETTLE + ms(300));
         assert!((half - 0.5).abs() < 1e-3, "{half}");
@@ -720,11 +676,7 @@ mod tests {
         let mut f: Fade<u8, ()> = Fade::new(600);
         f.frame(&1, false, t0);
         f.modeset(&1, t0);
-        assert_eq!(
-            f.presented(&1, t0 + ms(100)),
-            Next::Idle,
-            "no wallpaper yet"
-        );
+        assert_eq!(f.presented(&1, t0 + ms(100)), Next::Idle, "no wallpaper yet");
         assert_eq!(f.frame(&1, true, t0 + ms(400)), (1.0, Next::Idle));
         assert_eq!(f.presented(&1, t0 + ms(400)), Next::After(ms(700)));
         assert_eq!(f.presented(&1, t0 + ms(100) + SETTLE), Next::Frame);

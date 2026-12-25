@@ -38,11 +38,7 @@ impl Palette {
         let Some(&(c, _)) = self.swatches.get(k) else {
             return false;
         };
-        let slot = if secondary {
-            &mut self.secondary
-        } else {
-            &mut self.primary
-        };
+        let slot = if secondary { &mut self.secondary } else { &mut self.primary };
         std::mem::replace(slot, c) != c
     }
 
@@ -145,11 +141,7 @@ pub fn access(pal: &Palette, lay: &Layout, tree: &mut Tree, parent: NodeId) -> N
         primary = pal.name_of(pal.primary),
         secondary = pal.name_of(pal.secondary)
     );
-    tree.push(
-        group,
-        "current",
-        access::titled(Role::ColorWell, lay.current, &label),
-    );
+    tree.push(group, "current", access::titled(Role::ColorWell, lay.current, &label));
     let mut focus = group;
     for (k, ((_, name), &r)) in pal.swatches.iter().zip(&lay.swatches).enumerate() {
         let id = tree.push(group, ("swatch", k), access::button(r, name, true, false));
@@ -185,10 +177,7 @@ mod tests {
             (Color::rgb(0, 0xFF, 0), "Lime"),
         ];
         Palette {
-            swatches: swatches
-                .into_iter()
-                .map(|(c, n)| (c, n.to_string()))
-                .collect(),
+            swatches: swatches.into_iter().map(|(c, n)| (c, n.to_string())).collect(),
             rows: 2,
             primary: BLACK,
             secondary: WHITE,
@@ -230,23 +219,11 @@ mod tests {
         for (name, theme) in themes() {
             for s in [1, 2] {
                 let theme = theme.scaled(s);
-                let swapped = Palette {
-                    primary: RED,
-                    secondary: Color::rgb(0x12, 0x34, 0x56),
-                    ..sample()
-                };
-                let grown = Palette {
-                    unit: 2,
-                    ..sample()
-                };
-                let on_black = Palette {
-                    focus: Some(0),
-                    ..sample()
-                };
-                let on_white = Palette {
-                    focus: Some(1),
-                    ..sample()
-                };
+                let swapped =
+                    Palette { primary: RED, secondary: Color::rgb(0x12, 0x34, 0x56), ..sample() };
+                let grown = Palette { unit: 2, ..sample() };
+                let on_black = Palette { focus: Some(0), ..sample() };
+                let on_white = Palette { focus: Some(1), ..sample() };
                 for (state, pal) in [
                     ("rest", sample()),
                     ("custom", swapped),
@@ -263,10 +240,7 @@ mod tests {
 
     #[test]
     fn the_primary_lies_over_the_secondary_and_swatches_hold_their_colours() {
-        let pal = Palette {
-            primary: RED,
-            ..sample()
-        };
+        let pal = Palette { primary: RED, ..sample() };
         for (name, theme) in themes() {
             for s in [1, 2] {
                 let theme = theme.scaled(s);
@@ -291,13 +265,7 @@ mod tests {
                 let theme = theme.scaled(s);
                 let (plain, lay) = drawn(&theme, &sample());
                 for (k, ink) in [(0, WHITE), (1, BLACK), (5, BLACK)] {
-                    let (c, _) = drawn(
-                        &theme,
-                        &Palette {
-                            focus: Some(k),
-                            ..sample()
-                        },
-                    );
+                    let (c, _) = drawn(&theme, &Palette { focus: Some(k), ..sample() });
                     let ring = lay.swatches[k].scaled(s).inset(FOCUS_INSET * s);
                     assert_eq!(c.get(ring.x, ring.y), ink.argb(), "{name} {s}: swatch {k}");
                     let mut got = c.clone();
@@ -324,13 +292,7 @@ mod tests {
 
     #[test]
     fn at_unit_2_the_current_box_chips_and_swatches_double() {
-        let (one, two) = (
-            sample(),
-            Palette {
-                unit: 2,
-                ..sample()
-            },
-        );
+        let (one, two) = (sample(), Palette { unit: 2, ..sample() });
         assert_eq!(height(2), 2 * height(1));
         let l1 = layout(&one, Rect::new(0, 0, 200, height(1)));
         let l2 = layout(&two, Rect::new(0, 0, 400, height(2)));
@@ -340,9 +302,8 @@ mod tests {
             let swatches = l.swatches.iter().map(|r| from(&l.swatches[0], r));
             chips.into_iter().chain(swatches).collect::<Vec<_>>()
         };
-        let doubled: Vec<_> = (rects(&l1).into_iter())
-            .map(|(x, y, w, h)| (2 * x, 2 * y, 2 * w, 2 * h))
-            .collect();
+        let doubled: Vec<_> =
+            (rects(&l1).into_iter()).map(|(x, y, w, h)| (2 * x, 2 * y, 2 * w, 2 * h)).collect();
         assert_eq!(rects(&l2), doubled);
         assert_eq!(l2.current.x, 2 * l1.current.x);
         let gap = |l: &Layout| l.swatches[0].x - l.current.right();
@@ -373,17 +334,11 @@ mod tests {
 
     #[test]
     fn access_reads_the_current_colours_by_name_or_hex() {
-        let pal = Palette {
-            secondary: Color::rgb(0x12, 0x34, 0x56),
-            ..sample()
-        };
+        let pal = Palette { secondary: Color::rgb(0x12, 0x34, 0x56), ..sample() };
         let lay = layout(&pal, Rect::new(0, 0, 120, height(1)));
         let mut tree = Tree::new(access::node(Role::Window, lay.bounds));
         access(&pal, &lay, &mut tree, access::ROOT);
-        assert!(
-            tree.find(Role::ColorWell, "Primary Black, secondary #123456")
-                .is_some()
-        );
+        assert!(tree.find(Role::ColorWell, "Primary Black, secondary #123456").is_some());
         assert!(tree.find(Role::Button, "Lime").is_some());
     }
 

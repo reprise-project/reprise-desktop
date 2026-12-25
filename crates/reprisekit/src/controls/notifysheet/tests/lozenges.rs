@@ -4,29 +4,19 @@ use super::*;
 fn a_lozenge_is_360_wide_with_a_46_px_icon_slot() {
     let lay = lozenge(&content("Mail", "New message", "Hi"), false);
     assert_eq!((lay.sheet.width, lay.footprint), (360, lay.sheet));
-    assert_eq!(
-        lay.icon,
-        Rect::new(lay.sheet.x + 14, lay.sheet.y + 14, 46, 46)
-    );
+    assert_eq!(lay.icon, Rect::new(lay.sheet.x + 14, lay.sheet.y + 14, 46, 46));
     assert_eq!(lay.well, Well::Squircle);
 }
 
 #[test]
 fn a_picture_puts_the_app_icon_in_an_18_px_badge() {
     let both = lozenge(
-        &SheetContent {
-            has_picture: true,
-            has_app_icon: true,
-            ..content("Chat", "Ana", "Lunch?")
-        },
+        &SheetContent { has_picture: true, has_app_icon: true, ..content("Chat", "Ana", "Lunch?") },
         false,
     );
     let b = both.badge.unwrap();
     assert_eq!((b.width, b.height), (18, 18));
-    assert_eq!(
-        (b.x + 9, b.y + 9),
-        (both.icon.right() - 4, both.icon.bottom() - 4)
-    );
+    assert_eq!((b.x + 9, b.y + 9), (both.icon.right() - 4, both.icon.bottom() - 4));
     assert_eq!(both.picture, Some(both.icon));
     let only = lozenge(
         &SheetContent {
@@ -45,10 +35,7 @@ fn a_picture_puts_the_app_icon_in_an_18_px_badge() {
 fn the_close_spot_takes_a_tap_before_hover_shows_it() {
     let lay = lozenge(&content("Mail", "New", "Hi"), false);
     let c = lay.parts.close;
-    assert_eq!(
-        c,
-        Rect::new(lay.sheet.right() - 34, lay.sheet.y + 12, 20, 20)
-    );
+    assert_eq!(c, Rect::new(lay.sheet.right() - 34, lay.sheet.y + 12, 20, 20));
     assert_eq!(sheet_hit(&lay, c.x + 2, c.y + 2), Some(NotifyHit::Close));
 }
 
@@ -56,32 +43,16 @@ fn the_close_spot_takes_a_tap_before_hover_shows_it() {
 fn the_shadow_margin_takes_no_pointer() {
     let lay = lozenge(&content("Mail", "New", "Hi"), false);
     assert_eq!(sheet_hit(&lay, 0, 0), None);
-    assert_eq!(
-        sheet_hit(&lay, lay.sheet.x + 100, lay.sheet.y + 40),
-        Some(NotifyHit::Body)
-    );
+    assert_eq!(sheet_hit(&lay, lay.sheet.x + 100, lay.sheet.y + 40), Some(NotifyHit::Body));
 }
 
 #[test]
 fn a_title_that_repeats_the_app_name_is_left_out() {
-    let named = lozenge(
-        &content("Network Connections", "Could not connect", "VPN failed"),
-        false,
-    );
-    let same = lozenge(
-        &content("Network Connections", "Network Connections", "VPN failed"),
-        false,
-    );
-    assert!(
-        same.title.is_empty(),
-        "no title lines, got {:?}",
-        same.title
-    );
+    let named = lozenge(&content("Network Connections", "Could not connect", "VPN failed"), false);
+    let same = lozenge(&content("Network Connections", "Network Connections", "VPN failed"), false);
+    assert!(same.title.is_empty(), "no title lines, got {:?}", same.title);
     assert_eq!(same.parts.title.height, 0);
-    assert_eq!(
-        same.parts.body.y, named.parts.title.y,
-        "the body moves up into the title's row"
-    );
+    assert_eq!(same.parts.body.y, named.parts.title.y, "the body moves up into the title's row");
     assert_eq!(named.title, vec!["Could not connect".to_string()]);
 }
 
@@ -94,10 +65,7 @@ fn title_is_bold_16_body_14_and_app_12() {
 #[test]
 fn the_body_wraps_to_the_line_cap() {
     let long = "word ".repeat(400);
-    assert_eq!(
-        lozenge(&content("Mail", "t", &long), false).lines.len(),
-        NOTIFY_BODY_LINES
-    );
+    assert_eq!(lozenge(&content("Mail", "t", &long), false).lines.len(), NOTIFY_BODY_LINES);
 }
 
 #[test]
@@ -112,32 +80,15 @@ fn a_short_sheet_is_as_tall_as_its_icon_slot_and_padding() {
 #[test]
 fn pills_sit_right_aligned_under_the_body_and_a_fourth_brings_more() {
     let acts = ["Open", "Later"];
-    let lay = lozenge(
-        &SheetContent {
-            actions: &acts,
-            ..content("Mail", "New", "Hi")
-        },
-        false,
-    );
-    let [a, b] = lay.parts.buttons[..] else {
-        panic!("two pills: {:?}", lay.parts.buttons)
-    };
+    let lay = lozenge(&SheetContent { actions: &acts, ..content("Mail", "New", "Hi") }, false);
+    let [a, b] = lay.parts.buttons[..] else { panic!("two pills: {:?}", lay.parts.buttons) };
     assert_eq!((a.height, b.height), (26, 26));
     assert_eq!((b.right(), a.right() + 6), (lay.sheet.right() - 14, b.x));
     assert!(a.y > lay.parts.body.bottom());
     assert_eq!(lay.sheet.bottom(), a.bottom() + 14);
-    assert_eq!(
-        sheet_hit(&lay, b.x + 3, b.y + 3),
-        Some(NotifyHit::Button(1))
-    );
+    assert_eq!(sheet_hit(&lay, b.x + 3, b.y + 3), Some(NotifyHit::Button(1)));
     let four = ["A", "B", "C", "D"];
-    let more = lozenge(
-        &SheetContent {
-            actions: &four,
-            ..content("Mail", "New", "Hi")
-        },
-        false,
-    );
+    let more = lozenge(&SheetContent { actions: &four, ..content("Mail", "New", "Hi") }, false);
     assert_eq!(more.parts.buttons.len(), 3);
     let m = more.parts.more.unwrap();
     assert_eq!(m.right(), more.sheet.right() - 14);
@@ -163,25 +114,16 @@ fn an_icon_pill_is_sized_by_its_icon_and_draws_it() {
             panic!("two pills: {:?}", lay.parts.buttons)
         };
         assert_eq!(play.width, (16 + 2 * 14) * s, "the icon pill at {s}");
-        assert_eq!(
-            later.width, plain.parts.buttons[1].width,
-            "the labelled one at {s}"
-        );
+        assert_eq!(later.width, plain.parts.buttons[1].width, "the labelled one at {s}");
         assert_eq!(later.right(), lay.sheet.right() - 14 * s);
 
         let side = 16 * s;
         let mut icon = Canvas::new(side as u32, side as u32);
         icon.fill_rect(icon.bounds(), red);
         let actions = [Some(icon)];
-        let icons = SheetIcons {
-            actions: &actions,
-            ..SheetIcons::default()
-        };
+        let icons = SheetIcons { actions: &actions, ..SheetIcons::default() };
         let drawn = draw_sheet(&theme, &t, &lay, icons, None, None, None, None);
-        let (x, y) = (
-            play.x + (play.width - side) / 2,
-            play.y + (play.height - side) / 2,
-        );
+        let (x, y) = (play.x + (play.width - side) / 2, play.y + (play.height - side) / 2);
         assert_eq!(drawn.get(x, y), red.argb(), "the icon's top-left at {s}");
         let end = drawn.get(x + side - 1, y + side - 1);
         assert_eq!(end, red.argb(), "its bottom-right at {s}");
@@ -192,11 +134,7 @@ fn an_icon_pill_is_sized_by_its_icon_and_draws_it() {
 #[test]
 fn expanded_the_reply_row_replaces_the_pills() {
     let acts = ["Reply"];
-    let c = SheetContent {
-        actions: &acts,
-        reply: Some(REPLY),
-        ..content("Chat", "Ana", "Lunch?")
-    };
+    let c = SheetContent { actions: &acts, reply: Some(REPLY), ..content("Chat", "Ana", "Lunch?") };
     let shut = lozenge(&c, false);
     assert_eq!((shut.parts.buttons.len(), shut.parts.field), (1, None));
     let open = lozenge(&c, true);
@@ -217,11 +155,7 @@ fn picture_sheet(pic: &Canvas, app: Option<&Canvas>, with_pic: bool) -> (SheetLa
         ..content("Chat", "Ana", "Lunch?")
     };
     let lay = sheet_layout(&theme, &t, SheetShape::Lozenge, &c, false).unwrap();
-    let icons = SheetIcons {
-        app,
-        picture: with_pic.then_some(pic),
-        actions: &[],
-    };
+    let icons = SheetIcons { app, picture: with_pic.then_some(pic), actions: &[] };
     let drawn = draw_sheet(&theme, &t, &lay, icons, None, None, None, None);
     (lay, drawn)
 }
@@ -236,11 +170,7 @@ fn a_wide_picture_shows_whole_in_the_slot_between_bands_of_the_well() {
     let i = lay.icon;
     let mid = i.y + i.height / 2;
     assert_eq!(c.get(i.x + 3, mid), 0xFFE0_6A2E, "its left end shows");
-    assert_eq!(
-        c.get(i.right() - 4, mid),
-        0xFF2E_7DE0,
-        "so does its right end"
-    );
+    assert_eq!(c.get(i.right() - 4, mid), 0xFF2E_7DE0, "so does its right end");
     for y in [i.y + 2, i.bottom() - 3] {
         let x = i.x + i.width / 2;
         assert_eq!(c.get(x, y), well.get(x, y), "the well shows at y {y}");
@@ -261,17 +191,10 @@ fn without_its_picture_the_app_icon_fills_the_slot_unbadged() {
 fn a_click_in_the_reply_field_places_the_caret() {
     let (theme, t) = (theme_for(Interface::Glass), text());
     let acts = ["Reply"];
-    let c = SheetContent {
-        actions: &acts,
-        reply: Some(REPLY),
-        ..content("Chat", "Ana", "Lunch?")
-    };
+    let c = SheetContent { actions: &acts, reply: Some(REPLY), ..content("Chat", "Ana", "Lunch?") };
     let lay = lozenge(&c, true);
     let f = lay.parts.field.unwrap();
-    let mut reply = ReplyField {
-        edit: TextEdit::new("Sure thing", false),
-        focused: false,
-    };
+    let mut reply = ReplyField { edit: TextEdit::new("Sure thing", false), focused: false };
     sheet_click(&lay, &theme, &t, &mut reply, f.x + 2);
     assert!(reply.focused);
     assert_eq!(reply.edit.caret(), 0);
@@ -279,43 +202,22 @@ fn a_click_in_the_reply_field_places_the_caret() {
     assert_eq!(reply.edit.caret(), "Sure thing".len());
     let sure = t.measure("Sure", false, lay.body_px);
     sheet_click(&lay, &theme, &t, &mut reply, f.x + 13 + sure);
-    assert_eq!(
-        reply.edit.caret(),
-        4,
-        "14 px text from inside the rounded end"
-    );
+    assert_eq!(reply.edit.caret(), 4, "14 px text from inside the rounded end");
 }
 
 #[test]
 fn a_balloons_parts_are_its_rects() {
-    let lay = notify_layout(
-        &Theme::default(),
-        &text(),
-        "t",
-        "b",
-        &["Open", "Later"],
-        &[],
-        None,
-        false,
-    );
+    let lay =
+        notify_layout(&Theme::default(), &text(), "t", "b", &["Open", "Later"], &[], None, false);
     let p = lay.parts();
-    assert_eq!(
-        (p.close, &p.buttons, p.more),
-        (lay.close, &lay.buttons, lay.more)
-    );
+    assert_eq!((p.close, &p.buttons, p.more), (lay.close, &lay.buttons, lay.more));
 }
 
 #[test]
 fn every_sheet_is_a_live_alert_naming_its_parts() {
     let t = text();
     let acts = ["Reply", "Later"];
-    let lay = lozenge(
-        &SheetContent {
-            actions: &acts,
-            ..content("Chat", "Ana", "Lunch?")
-        },
-        false,
-    );
+    let lay = lozenge(&SheetContent { actions: &acts, ..content("Chat", "Ana", "Lunch?") }, false);
     let says = NotifySays {
         app: "Chat",
         title: "Ana",
@@ -337,10 +239,7 @@ fn every_sheet_is_a_live_alert_naming_its_parts() {
         .iter()
         .map(|&k| {
             let k = tree.get(k).unwrap();
-            (
-                k.role(),
-                k.label().or(k.value()).unwrap_or_default().to_string(),
-            )
+            (k.role(), k.label().or(k.value()).unwrap_or_default().to_string())
         })
         .collect();
     let named = |r: Role, s: &str| (r, s.to_string());
@@ -355,40 +254,17 @@ fn every_sheet_is_a_live_alert_naming_its_parts() {
         ]
     );
     let named_twice = lozenge(&content("Network", "Network", "VPN failed"), false);
-    let says_twice = NotifySays {
-        app: "Network",
-        title: "Network",
-        body: "VPN failed",
-        actions: &[],
-        ..says
-    };
+    let says_twice =
+        NotifySays { app: "Network", title: "Network", body: "VPN failed", actions: &[], ..says };
     let mut tree = Tree::window("", (lay.width, lay.height));
-    let alert = access_sheet(
-        1,
-        &named_twice,
-        (0, 0),
-        &says_twice,
-        None,
-        &t,
-        12,
-        &mut tree,
-        ROOT,
-    );
+    let alert = access_sheet(1, &named_twice, (0, 0), &says_twice, None, &t, 12, &mut tree, ROOT);
     let n = tree.get(alert).unwrap();
-    assert_eq!(
-        n.label(),
-        Some("Network: VPN failed"),
-        "a title repeating the app is not said"
-    );
+    assert_eq!(n.label(), Some("Network: VPN failed"), "a title repeating the app is not said");
     let said: Vec<String> = (n.children().iter())
         .filter_map(|&k| tree.get(k))
         .filter_map(|k| k.label().or(k.value()).map(str::to_string))
         .collect();
-    assert_eq!(
-        said,
-        ["VPN failed", "Close"],
-        "no node for the left-out title"
-    );
+    assert_eq!(said, ["VPN failed", "Close"], "no node for the left-out title");
     let mut tree = Tree::window("", (800, 600));
     let alert = access_sheet(1, &lay, (300, 200), &says, None, &t, 12, &mut tree, ROOT);
     let moved = Rect::new(lay.sheet.x + 300, lay.sheet.y + 200, 360, lay.sheet.height);
@@ -399,12 +275,7 @@ fn every_sheet_is_a_live_alert_naming_its_parts() {
     );
 }
 
-const CASES: [&str; 4] = [
-    "resting",
-    "hot close",
-    "two actions, picture with badge",
-    "reply row",
-];
+const CASES: [&str; 4] = ["resting", "hot close", "two actions, picture with badge", "reply row"];
 
 #[test]
 fn lozenge_pins() {
@@ -427,32 +298,13 @@ fn the_sheet_canvas_is_the_layout_and_its_corners_are_clear() {
     for s in [1, 2] {
         let theme = glass(false, s);
         let t = text();
-        let lay = sheet_layout(
-            &theme,
-            &t,
-            SheetShape::Lozenge,
-            &content("a", "b", "c"),
-            false,
-        )
-        .unwrap();
-        let c = draw_sheet(
-            &theme,
-            &t,
-            &lay,
-            SheetIcons::default(),
-            None,
-            None,
-            None,
-            None,
-        );
+        let lay =
+            sheet_layout(&theme, &t, SheetShape::Lozenge, &content("a", "b", "c"), false).unwrap();
+        let c = draw_sheet(&theme, &t, &lay, SheetIcons::default(), None, None, None, None);
         assert_eq!((c.width as i32, c.height as i32), (lay.width, lay.height));
         assert_eq!(lay.sheet.width, 360 * s);
         let corner = c.get(lay.sheet.x, lay.sheet.y);
-        assert_eq!(
-            corner & 0xFF_FFFF,
-            0,
-            "x{s}: only shadow outside the corner"
-        );
+        assert_eq!(corner & 0xFF_FFFF, 0, "x{s}: only shadow outside the corner");
         let close = lay.parts.close;
         let hot = draw_sheet(
             &theme,

@@ -41,11 +41,7 @@ fn a_blink_back_to_the_canvas_before_compares_only_the_box_they_differ_in() {
 }
 
 fn press(sym: u32, mods: u32) -> DialogKey {
-    DialogKey {
-        syms: vec![sym],
-        mods,
-        edit: Some(EditKey::Insert("x".into())),
-    }
+    DialogKey { syms: vec![sym], mods, edit: Some(EditKey::Insert("x".into())) }
 }
 
 fn app(name: &str, category: &str) -> AppEntry {
@@ -71,20 +67,10 @@ fn app(name: &str, category: &str) -> AppEntry {
 #[test]
 fn a_tree_refill_gives_only_app_rows_their_icons() {
     let mut rows = vec![
-        TreeRow::Folder {
-            name: "Games".into(),
-            open: true,
-            icon: None,
-        },
-        TreeRow::App {
-            name: "Chess".into(),
-            icon: None,
-            depth: 1,
-        },
+        TreeRow::Folder { name: "Games".into(), open: true, icon: None },
+        TreeRow::App { name: "Chess".into(), icon: None, depth: 1 },
     ];
-    refill_tree(&mut rows, &[None, Some(3)], |i| {
-        Some(Canvas::new(i as _, 1))
-    });
+    refill_tree(&mut rows, &[None, Some(3)], |i| Some(Canvas::new(i as _, 1)));
     let widths: Vec<Option<usize>> = (rows.iter())
         .map(|r| match r {
             TreeRow::Folder { icon, .. } | TreeRow::App { icon, .. } => {
@@ -125,35 +111,19 @@ fn a_caret_blink_reuses_the_canvas_drawn_for_that_phase_until_the_panel_changes(
     assert!(found(&r, &key(false, &model)).is_some_and(|c| Rc::ptr_eq(&c, &off)));
     let mut typed = model.clone();
     typed.paste("a");
-    assert!(
-        found(&r, &key(true, &typed)).is_none(),
-        "a changed panel draws again"
-    );
-    let pressed = RasterKey {
-        pressed: Some(Spot::Search),
-        ..key(true, &model)
-    };
+    assert!(found(&r, &key(true, &typed)).is_none(), "a changed panel draws again");
+    let pressed = RasterKey { pressed: Some(Spot::Search), ..key(true, &model) };
     assert!(found(&r, &pressed).is_none(), "a press draws again");
     r.keep(key(true, &typed), on.clone(), None);
-    assert!(
-        found(&r, &key(true, &model)).is_none(),
-        "two canvases are kept"
-    );
+    assert!(found(&r, &key(true, &model)).is_none(), "two canvases are kept");
     assert!(found(&r, &key(false, &model)).is_some());
 }
 
 #[test]
 fn the_frequent_list_tops_up_with_the_starters_not_shown() {
-    assert_eq!(
-        frequent_rows(vec![7], &[1, 7, 2, 3], &[2], 10),
-        (vec![7, 1, 3], 1)
-    );
+    assert_eq!(frequent_rows(vec![7], &[1, 7, 2, 3], &[2], 10), (vec![7, 1, 3], 1));
     let full: Vec<usize> = (10..20).collect();
-    assert_eq!(
-        frequent_rows(full.clone(), &[1], &[], 10),
-        (full, 10),
-        "ten rows are full"
-    );
+    assert_eq!(frequent_rows(full.clone(), &[1], &[], 10), (full, 10), "ten rows are full");
     assert_eq!(
         frequent_rows(vec![7], &[1, 3], &[], 2),
         (vec![7, 1], 1),
@@ -165,15 +135,7 @@ fn the_frequent_list_tops_up_with_the_starters_not_shown() {
 #[test]
 fn a_starter_row_offers_no_remove_from_this_list() {
     let programs = [5, 7, 1, 3];
-    let at = |s| {
-        spot_app(
-            s,
-            &programs,
-            (1, 1),
-            &[None, Some(9)],
-            (&[4], &[ResultKind::Programs]),
-        )
-    };
+    let at = |s| spot_app(s, &programs, (1, 1), &[None, Some(9)], (&[4], &[ResultKind::Programs]));
     assert_eq!(at(Spot::Program(0)), Some((5, false)), "pinned");
     assert_eq!(at(Spot::Program(1)), Some((7, true)), "launched");
     assert_eq!(at(Spot::Program(2)), Some((1, false)), "starter");
@@ -217,17 +179,9 @@ fn search_groups_the_answer_programs_settings_then_each_found_section_with_count
     let (groups, kinds) = result_groups(
         Some("= 14"),
         &["Notepad".into()],
-        &[
-            ("Advanced".into(), "low disk space".into()),
-            ("Mouse".into(), String::new()),
-        ],
+        &[("Advanced".into(), "low disk space".into()), ("Mouse".into(), String::new())],
         false,
-        [
-            ("Files", &notes[..]),
-            ("Contents", &minutes[..]),
-            ("Calculator", &sum[..]),
-        ]
-        .into_iter(),
+        [("Files", &notes[..]), ("Contents", &minutes[..]), ("Calculator", &sum[..])].into_iter(),
         &dirs,
     );
     let titles: Vec<&str> = groups.iter().map(|g| g.title.as_str()).collect();
@@ -254,33 +208,22 @@ fn search_groups_the_answer_programs_settings_then_each_found_section_with_count
         ]
     );
     assert_eq!(groups[0].rows[0].name, "= 14");
-    assert_eq!(
-        groups[5].rows[0].name, "14",
-        "a program's result by its name"
-    );
-    assert_eq!(
-        groups[5].rows[0].detail, "2 + 3 * 4",
-        "with its description"
-    );
-    let files: Vec<(&str, &str)> = (groups[3].rows.iter())
-        .map(|r| (r.name.as_str(), r.detail.as_str()))
-        .collect();
+    assert_eq!(groups[5].rows[0].name, "14", "a program's result by its name");
+    assert_eq!(groups[5].rows[0].detail, "2 + 3 * 4", "with its description");
+    let files: Vec<(&str, &str)> =
+        (groups[3].rows.iter()).map(|r| (r.name.as_str(), r.detail.as_str())).collect();
     assert_eq!(
         files,
         [
             ("notes.txt", "Documents"),
-            (
-                "notes.txt",
-                &documents.join("Letters").display().to_string()
-            ),
+            ("notes.txt", &documents.join("Letters").display().to_string()),
             ("notes.txt", "/srv")
         ],
         "same-named files say their folders"
     );
     assert_eq!(groups[4].rows[0].name, "minutes.pdf");
-    let settings: Vec<(&str, &str)> = (groups[2].rows.iter())
-        .map(|r| (r.name.as_str(), r.detail.as_str()))
-        .collect();
+    let settings: Vec<(&str, &str)> =
+        (groups[2].rows.iter()).map(|r| (r.name.as_str(), r.detail.as_str())).collect();
     assert_eq!(
         settings,
         [("Advanced", "low disk space"), ("Mouse", "")],
@@ -301,35 +244,21 @@ fn search_groups_the_answer_programs_settings_then_each_found_section_with_count
         &dirs,
     );
     assert_eq!((groups.len(), kinds), (1, vec![ResultKind::Settings]));
-    assert!(
-        result_groups(None, &[], &[], false, std::iter::empty(), &dirs)
-            .0
-            .is_empty()
-    );
+    assert!(result_groups(None, &[], &[], false, std::iter::empty(), &dirs).0.is_empty());
 }
 
 #[test]
 fn a_group_shows_at_most_eight_rows_and_counts_them() {
     let names: Vec<String> = (0..12).map(|i| format!("App {i}")).collect();
-    let (groups, _) = result_groups(
-        None,
-        &names,
-        &[],
-        false,
-        std::iter::empty(),
-        &UserDirs::default(),
-    );
+    let (groups, _) =
+        result_groups(None, &names, &[], false, std::iter::empty(), &UserDirs::default());
     assert_eq!(groups[0].title, "Programs (8)");
     assert_eq!(groups[0].rows.len(), 8);
 }
 
 #[test]
 fn the_tree_lists_folders_with_their_apps_under_them() {
-    let apps = [
-        app("Paint", "Graphics"),
-        app("Calculator", "Utility"),
-        app("Gimp", "Graphics"),
-    ];
+    let apps = [app("Paint", "Graphics"), app("Calculator", "Utility"), app("Gimp", "Graphics")];
     let (rows, map) = tree_rows(&reprisefs::apps::group(&apps));
     let names: Vec<&str> = rows
         .iter()
@@ -337,15 +266,9 @@ fn the_tree_lists_folders_with_their_apps_under_them() {
             TreeRow::Folder { name, .. } | TreeRow::App { name, .. } => name.as_str(),
         })
         .collect();
-    assert_eq!(
-        names,
-        ["Accessories", "Calculator", "Graphics", "Paint", "Gimp"]
-    );
+    assert_eq!(names, ["Accessories", "Calculator", "Graphics", "Paint", "Gimp"]);
     assert_eq!(map, [None, Some(1), None, Some(0), Some(2)]);
-    assert!(
-        rows.iter()
-            .all(|r| !matches!(r, TreeRow::Folder { open: true, .. }))
-    );
+    assert!(rows.iter().all(|r| !matches!(r, TreeRow::Folder { open: true, .. })));
 }
 
 #[test]
@@ -367,16 +290,7 @@ fn two_entries_of_one_name_both_list_in_the_tree_with_their_ids_and_in_search() 
             TreeRow::Folder { name, .. } | TreeRow::App { name, .. } => name.as_str(),
         })
         .collect();
-    assert_eq!(
-        names,
-        [
-            "Accessories",
-            "Notepad",
-            "Paint (a-paint)",
-            "Graphics",
-            "Paint (z-paint)"
-        ]
-    );
+    assert_eq!(names, ["Accessories", "Notepad", "Paint (a-paint)", "Graphics", "Paint (z-paint)"]);
     assert_eq!(map, [None, Some(1), Some(2), None, Some(0)]);
     let mut found = panel_matches("pa", &apps, &HashMap::new(), 8);
     found.sort_unstable();
@@ -392,11 +306,7 @@ fn the_program_search_lists_names_with_a_word_starting_with_the_text() {
         app("Sticky Notes", "Utility"),
     ];
     assert_eq!(panel_matches("no", &apps, &HashMap::new(), 8), [1, 3]);
-    assert_eq!(
-        panel_matches("no", &apps, &HashMap::new(), 1),
-        [1],
-        "capped"
-    );
+    assert_eq!(panel_matches("no", &apps, &HashMap::new(), 1), [1], "capped");
 }
 
 #[test]
@@ -456,14 +366,9 @@ fn a_short_query_or_an_id_prefix_finds_no_program_by_its_id() {
     apps[3].id = "io.github.someone.Tasks.desktop".parse().unwrap();
     apps[4].id = "python3.12.desktop".parse().unwrap();
     let files = HashMap::new();
-    let queries = [
-        "o", "or", "org", "co", "com", "re", "rep", "reprise", "io", "git", "github",
-    ];
+    let queries = ["o", "or", "org", "co", "com", "re", "rep", "reprise", "io", "git", "github"];
     for query in queries.into_iter().chain(["someone"]) {
-        assert!(
-            panel_matches(query, &apps, &files, 8).is_empty(),
-            "{query:?} finds nothing"
-        );
+        assert!(panel_matches(query, &apps, &files, 8).is_empty(), "{query:?} finds nothing");
     }
     assert_eq!(panel_matches("no", &apps, &files, 8), Vec::<usize>::new());
     assert_eq!(panel_matches("notes", &apps, &files, 8), [2]);
@@ -474,9 +379,7 @@ fn a_short_query_or_an_id_prefix_finds_no_program_by_its_id() {
 
 #[test]
 fn a_rebuilt_tree_drops_the_scroll_and_the_lit_row() {
-    let apps: Vec<AppEntry> = (0..30)
-        .map(|k| app(&format!("App {k}"), "Utility"))
-        .collect();
+    let apps: Vec<AppEntry> = (0..30).map(|k| app(&format!("App {k}"), "Utility")).collect();
     let (rows, _) = tree_rows(&reprisefs::apps::group(&apps));
     let mut p = StartPanel::new();
     replace_tree(&mut p, rows.clone());
@@ -503,14 +406,7 @@ fn panel_origin_follows_the_dock() {
     let (bottom, area) = bar_on(screen, Edge::Bottom);
     let h = layout::layout(&StartPanel::new()).panel.height;
     assert_eq!(
-        panel_origin(
-            StartMenuDock::OnTop,
-            &bottom,
-            (0, 0),
-            area,
-            (layout::W, h),
-            layout::OVERHANG
-        ),
+        panel_origin(StartMenuDock::OnTop, &bottom, (0, 0), area, (layout::W, h), layout::OVERHANG),
         (0, 1040 - h)
     );
     let mut p = StartPanel::new();
@@ -564,15 +460,8 @@ fn panel_origin_follows_the_dock() {
         assert_eq!(y - layout::OVERHANG, 14, "the picture is on the screen");
     }
     assert_eq!(
-        panel_origin(
-            StartMenuDock::Into(4),
-            &top,
-            (0, 0),
-            area,
-            (layout::W, h),
-            layout::OVERHANG
-        )
-        .1,
+        panel_origin(StartMenuDock::Into(4), &top, (0, 0), area, (layout::W, h), layout::OVERHANG)
+            .1,
         36,
         "a dock into the bar reaches up into it"
     );
@@ -601,10 +490,7 @@ fn a_panel_of_its_room_stands_whole_with_its_picture_on_the_screen() {
         for dock in [StartMenuDock::OnTop, StartMenuDock::Into(4)] {
             let h = panel_room(dock, &p, area, layout::OVERHANG);
             let (_, y) = panel_origin(dock, &p, start, area, (layout::W, h), layout::OVERHANG);
-            assert!(
-                y - layout::OVERHANG >= 0,
-                "{edge:?} {dock:?}: picture at {y}"
-            );
+            assert!(y - layout::OVERHANG >= 0, "{edge:?} {dock:?}: picture at {y}");
             assert!(y + h <= screen.bottom(), "{edge:?} {dock:?}");
         }
     }
@@ -614,10 +500,7 @@ fn a_panel_of_its_room_stands_whole_with_its_picture_on_the_screen() {
         728 - layout::OVERHANG
     );
     let (top, area) = bar_on(screen, Edge::Top);
-    assert_eq!(
-        panel_room(StartMenuDock::OnTop, &top, area, layout::OVERHANG),
-        768 - 40
-    );
+    assert_eq!(panel_room(StartMenuDock::OnTop, &top, area, layout::OVERHANG), 768 - 40);
 }
 
 #[test]
@@ -686,10 +569,7 @@ fn the_panel_stays_inside_the_usable_area() {
             layout::OVERHANG,
         );
         assert_eq!(x, 1920, "{edge:?}");
-        assert!(
-            y >= area.y && y + h <= area.bottom(),
-            "{edge:?}: {y} in {area:?}"
-        );
+        assert!(y >= area.y && y + h <= area.bottom(), "{edge:?}: {y} in {area:?}");
     }
 }
 
@@ -697,29 +577,16 @@ fn the_panel_stays_inside_the_usable_area() {
 fn a_jump_rows_tip_is_its_files_path_and_the_rows_past_the_files_are_tasks() {
     let jumps = vec![
         (Vec::new(), 0),
-        (
-            vec![
-                PathBuf::from("/home/u/Docs/notes.txt"),
-                PathBuf::from("/srv/share/plan.odt"),
-            ],
-            1,
-        ),
+        (vec![PathBuf::from("/home/u/Docs/notes.txt"), PathBuf::from("/srv/share/plan.odt")], 1),
     ];
     let tip = |mode, k| jump_file(&jumps, mode, k);
     let notes = Path::new("/home/u/Docs/notes.txt");
     assert_eq!(tip(Mode::Jump(1), 0), Some(notes));
-    assert_eq!(
-        tip(Mode::Jump(1), 1),
-        Some(Path::new("/srv/share/plan.odt"))
-    );
+    assert_eq!(tip(Mode::Jump(1), 1), Some(Path::new("/srv/share/plan.odt")));
     assert_eq!(tip(Mode::Jump(1), 2), None, "past the rows");
     assert_eq!(tip(Mode::Jump(0), 0), None);
     assert_eq!(tip(Mode::Programs, 0), None, "no jump list shown");
-    assert_eq!(
-        jump_task(&jumps, Mode::Jump(1), 2),
-        Some(0),
-        "the rows past the files"
-    );
+    assert_eq!(jump_task(&jumps, Mode::Jump(1), 2), Some(0), "the rows past the files");
     assert_eq!(jump_task(&jumps, Mode::Jump(1), 1), None);
     assert_eq!(jump_task(&jumps, Mode::Jump(0), 0), Some(0));
     assert_eq!(jump_task(&jumps, Mode::Search, 3), None);
@@ -730,15 +597,7 @@ fn a_short_area_keeps_the_panels_bottom_inside() {
     let h = layout::layout(&StartPanel::new()).panel.height;
     let at = |screen: Rect, edge| {
         let (p, area) = bar_on(screen, edge);
-        panel_origin(
-            StartMenuDock::OnTop,
-            &p,
-            (0, 0),
-            area,
-            (layout::W, h),
-            layout::OVERHANG,
-        )
-        .1
+        panel_origin(StartMenuDock::OnTop, &p, (0, 0), area, (layout::W, h), layout::OVERHANG).1
     };
     // 493 tall over a 40 px bottom bar: the panel ends on the area's bottom
     // and the picture rises 9 px past its top.
@@ -768,15 +627,7 @@ fn a_short_area_keeps_the_panels_bottom_inside() {
     let (top, _) = bar_on(screen, Edge::Top);
     let below = Rect::new(0, 80, 1920, 1000);
     assert_eq!(
-        panel_origin(
-            StartMenuDock::OnTop,
-            &top,
-            (0, 0),
-            below,
-            (layout::W, h),
-            layout::OVERHANG
-        )
-        .1,
+        panel_origin(StartMenuDock::OnTop, &top, (0, 0), below, (layout::W, h), layout::OVERHANG).1,
         80
     );
 }
@@ -797,10 +648,7 @@ fn the_shutdown_options_open_on_the_screen_side_of_the_bar() {
         "under a top bar: level with the arrow's top"
     );
     let low = Rect::new(339, 1000, 22, 22);
-    assert_eq!(
-        shutdown_options_at(Edge::Top, low, size, usable),
-        (361, 1022 - 130)
-    );
+    assert_eq!(shutdown_options_at(Edge::Top, low, size, usable), (361, 1022 - 130));
     for edge in [Edge::Left, Edge::Right] {
         assert_eq!(
             shutdown_options_at(edge, arrow, size, usable),
@@ -823,14 +671,8 @@ fn the_walking_keys_win_over_the_fields_edit_key() {
     );
     assert_eq!(key_of(&press(keys::KEY_Tab, 0)), Some(Key::Tab));
     assert_eq!(key_of(&press(keys::KEY_Menu, 0)), Some(Key::Menu));
-    assert_eq!(
-        key_of(&press(keys::KEY_F10, keys::MOD_SHIFT)),
-        Some(Key::Menu)
-    );
-    assert_eq!(
-        key_of(&press(keys::KEY_x, 0)),
-        Some(Key::Char(EditKey::Insert("x".into())))
-    );
+    assert_eq!(key_of(&press(keys::KEY_F10, keys::MOD_SHIFT)), Some(Key::Menu));
+    assert_eq!(key_of(&press(keys::KEY_x, 0)), Some(Key::Char(EditKey::Insert("x".into()))));
 }
 
 #[test]
@@ -838,27 +680,11 @@ fn a_chorded_caret_key_edits_the_field_and_shift_tab_does_nothing() {
     let shift_left = DialogKey {
         syms: vec![keys::KEY_Left],
         mods: keys::MOD_SHIFT,
-        edit: Some(EditKey::Left {
-            select: true,
-            word: false,
-        }),
+        edit: Some(EditKey::Left { select: true, word: false }),
     };
-    assert_eq!(
-        key_of(&shift_left),
-        Some(Key::Char(EditKey::Left {
-            select: true,
-            word: false
-        }))
-    );
-    assert_eq!(
-        key_of(&press(keys::KEY_ISO_Left_Tab, keys::MOD_SHIFT)),
-        None
-    );
-    let shift = DialogKey {
-        syms: vec![keys::KEY_Shift_L],
-        mods: keys::MOD_SHIFT,
-        edit: None,
-    };
+    assert_eq!(key_of(&shift_left), Some(Key::Char(EditKey::Left { select: true, word: false })));
+    assert_eq!(key_of(&press(keys::KEY_ISO_Left_Tab, keys::MOD_SHIFT)), None);
+    let shift = DialogKey { syms: vec![keys::KEY_Shift_L], mods: keys::MOD_SHIFT, edit: None };
     assert_eq!(key_of(&shift), None, "a modifier alone does nothing");
 }
 
@@ -866,16 +692,9 @@ fn a_chorded_caret_key_edits_the_field_and_shift_tab_does_nothing() {
 fn the_user_picture_is_looked_for_in_face_then_accounts_service() {
     assert_eq!(
         picture_paths(Some(Path::new("/home/jan")), "jan"),
-        [
-            PathBuf::from("/home/jan/.face"),
-            PathBuf::from("/var/lib/AccountsService/icons/jan")
-        ]
+        [PathBuf::from("/home/jan/.face"), PathBuf::from("/var/lib/AccountsService/icons/jan")]
     );
-    assert_eq!(
-        picture_paths(None, "../x"),
-        Vec::<PathBuf>::new(),
-        "a user name is never a path"
-    );
+    assert_eq!(picture_paths(None, "../x"), Vec::<PathBuf>::new(), "a user name is never a path");
 }
 
 #[test]
@@ -889,9 +708,8 @@ fn the_user_picture_is_the_first_path_that_decodes_at_each_size() {
     std::fs::write(dir.join("broken"), "not a png").unwrap();
     let paths = [dir.join("gone"), dir.join("broken"), dir.join("face.png")];
     let found = read_pictures(&paths, &[48, 96]);
-    let sizes: Vec<_> = (found.iter())
-        .map(|(px, c)| (*px, c.as_ref().map(|c| (c.width, c.height))))
-        .collect();
+    let sizes: Vec<_> =
+        (found.iter()).map(|(px, c)| (*px, c.as_ref().map(|c| (c.width, c.height)))).collect();
     assert_eq!(sizes, [(48, Some((48, 48))), (96, Some((96, 96)))]);
     assert_eq!(read_pictures(&paths[..2], &[48]), [(48, None)]);
     let _ = std::fs::remove_dir_all(&dir);
@@ -911,10 +729,7 @@ fn the_user_picture_at_a_size_is_the_whole_picture_resampled_to_it() {
     ];
     for (w, h, out_w, out_h) in cases {
         let mut c = Canvas::new(w, h);
-        c.fill_rect(
-            Rect::new(0, 0, w as i32, h as i32),
-            crate::theme::Color::rgb(0, 128, 255),
-        );
+        c.fill_rect(Rect::new(0, 0, w as i32, h as i32), crate::theme::Color::rgb(0, 128, 255));
         c.fill_rect(
             Rect::new(0, 0, w as i32 / 3, h as i32 * 2 / 3),
             crate::theme::Color::rgb(250, 20, 0),
@@ -922,9 +737,7 @@ fn the_user_picture_at_a_size_is_the_whole_picture_resampled_to_it() {
         let png = reprisekit::raster::to_png(&c);
         let at = format!("{w}x{h} at {out_w}x{out_h}");
         let got = picture_at(&png, out_w, out_h).unwrap();
-        let whole = png_to_canvas(&png, 4096)
-            .unwrap()
-            .resample_box(out_w, out_h);
+        let whole = png_to_canvas(&png, 4096).unwrap().resample_box(out_w, out_h);
         assert_eq!((got.width, got.height), (out_w, out_h), "{at}");
         assert!(got.pixels == whole.pixels, "{at} equals the whole decode");
         let rows = png_to_canvas_resampled(&png, 4096, |_, _| (out_w, out_h)).unwrap();
@@ -975,11 +788,7 @@ fn interlaced_grey_png(side: u32, v: u8) -> Vec<u8> {
         for &b in bytes {
             c ^= u32::from(b);
             for _ in 0..8 {
-                c = if c & 1 != 0 {
-                    0xedb8_8320 ^ (c >> 1)
-                } else {
-                    c >> 1
-                };
+                c = if c & 1 != 0 { 0xedb8_8320 ^ (c >> 1) } else { c >> 1 };
             }
         }
         !c
@@ -991,10 +800,8 @@ fn interlaced_grey_png(side: u32, v: u8) -> Vec<u8> {
         png.extend(&body);
         png.extend(crc(&body).to_be_bytes());
     };
-    let ihdr: Vec<u8> = (side.to_be_bytes().into_iter())
-        .chain(side.to_be_bytes())
-        .chain([8, 0, 0, 0, 1])
-        .collect();
+    let ihdr: Vec<u8> =
+        (side.to_be_bytes().into_iter()).chain(side.to_be_bytes()).chain([8, 0, 0, 0, 1]).collect();
     chunk(b"IHDR", &ihdr);
     chunk(b"IDAT", &z);
     chunk(b"IEND", &[]);
@@ -1039,11 +846,7 @@ fn a_size_not_read_yet_shows_the_largest_picture_read_resampled() {
     assert!(shown.pixels.iter().all(|&px| px == 0xFF20_4060));
     let (b, _) = p.start(vec![48], Instant::now()).unwrap();
     assert!(p.land(b, vec![(48, None)]));
-    assert_eq!(
-        p.shown(48),
-        None,
-        "a read that found no picture shows avatar-default"
-    );
+    assert_eq!(p.shown(48), None, "a read that found no picture shows avatar-default");
 }
 
 #[test]
@@ -1052,18 +855,11 @@ fn a_user_picture_read_stuck_on_a_dead_home_lets_a_later_open_read_again() {
     let t0 = Instant::now();
     let mut p = UserPictures::default();
     let (held, _) = p.start(vec![48], t0).unwrap();
-    assert_eq!(
-        p.start(vec![48], t0 + stuck / 2),
-        None,
-        "the held read is young"
-    );
+    assert_eq!(p.start(vec![48], t0 + stuck / 2), None, "the held read is young");
     let (b, _) = (p.start(vec![48], t0 + stuck))
         .expect("an open after the held read turned stuck reads again");
     assert!(p.land(b, vec![(48, Some(Canvas::new(48, 48)))]));
-    assert!(
-        !p.land(held, vec![(48, None)]),
-        "the held read landing late is stale"
-    );
+    assert!(!p.land(held, vec![(48, None)]), "the held read landing late is stale");
     assert_eq!(p.at(48).map(|c| c.map(|c| c.width)), Some(Some(48)));
 }
 
@@ -1127,12 +923,7 @@ fn the_glass_lies_under_every_pixel_the_panel_draws_and_no_other() {
             true,
         );
         let pane = panel_pane(&l);
-        assert_eq!(
-            pane.holes,
-            [l.pane],
-            "{:?}: the white pane is clear",
-            p.mode()
-        );
+        assert_eq!(pane.holes, [l.pane], "{:?}: the white pane is clear", p.mode());
         let shapes = crate::glass::drawn_shapes(&pane, Material::Frosted, 1.0);
         let alpha = |x: i32, y: i32| c.get(x - l.canvas.x, y - l.canvas.y) >> 24;
         let r = l.panel;
@@ -1184,27 +975,13 @@ fn beside_a_side_bar_the_panel_hangs_level_with_start_its_picture_on_the_screen(
     let h = layout::layout(&StartPanel::new()).panel.height;
     let (left, area) = bar_on(screen, Edge::Left);
     assert_eq!(
-        panel_origin(
-            StartMenuDock::OnTop,
-            &left,
-            (3, 0),
-            area,
-            (layout::W, h),
-            layout::OVERHANG
-        ),
+        panel_origin(StartMenuDock::OnTop, &left, (3, 0), area, (layout::W, h), layout::OVERHANG),
         (40, layout::OVERHANG),
         "on the bar's right edge, the picture's top the output's"
     );
     assert_eq!(
-        panel_origin(
-            StartMenuDock::Into(4),
-            &left,
-            (3, 0),
-            area,
-            (layout::W, h),
-            layout::OVERHANG
-        )
-        .0,
+        panel_origin(StartMenuDock::Into(4), &left, (3, 0), area, (layout::W, h), layout::OVERHANG)
+            .0,
         36
     );
     assert_eq!(
@@ -1266,15 +1043,7 @@ fn beside_a_side_bar_the_panel_hangs_level_with_start_its_picture_on_the_screen(
     let wide = Rect::new(0, 0, 440, 1080);
     let (left, area) = bar_on(wide, Edge::Left);
     assert_eq!(
-        panel_origin(
-            StartMenuDock::OnTop,
-            &left,
-            (3, 0),
-            area,
-            (layout::W, h),
-            layout::OVERHANG
-        )
-        .0,
+        panel_origin(StartMenuDock::OnTop, &left, (3, 0), area, (layout::W, h), layout::OVERHANG).0,
         440 - layout::W,
         "a left bar's panel stops at the output's right edge"
     );
@@ -1304,10 +1073,7 @@ fn opening_and_closing_start_redraws_only_its_own_bar() {
     h.output("TEST-2", 1024, 768);
     let (own, other) = (h.state.bars[0].tree, h.state.bars[1].tree);
     let draws = |h: &crate::harness::Harness| {
-        (
-            h.state.bar(own).unwrap().draws,
-            h.state.bar(other).unwrap().draws,
-        )
+        (h.state.bar(own).unwrap().draws, h.state.bar(other).unwrap().draws)
     };
     let (own_before, other_before) = draws(&h);
     h.state.toggle_start(own);
@@ -1317,15 +1083,8 @@ fn opening_and_closing_start_redraws_only_its_own_bar() {
     assert!(h.state.start_panel.is_none());
     assert!(!h.state.bar(own).unwrap().start_pressed);
     let (own_after, other_after) = draws(&h);
-    assert_eq!(
-        own_after - own_before,
-        2,
-        "Start's bar is drawn on open and on close"
-    );
-    assert_eq!(
-        other_after, other_before,
-        "the other output's bar is not drawn"
-    );
+    assert_eq!(own_after - own_before, 2, "Start's bar is drawn on open and on close");
+    assert_eq!(other_after, other_before, "the other output's bar is not drawn");
 }
 
 #[test]
@@ -1440,10 +1199,7 @@ fn in_blue_a_click_on_a_folder_the_hover_opened_keeps_it_open() {
     let bar = h.state.bars[0].tree;
     h.state.toggle_start(bar);
     let row = h.state.start_spot_rect(Spot::AllPrograms).unwrap();
-    let (x, y) = (
-        f64::from(row.x + row.width / 2),
-        f64::from(row.y + row.height / 2),
-    );
+    let (x, y) = (f64::from(row.x + row.width / 2), f64::from(row.y + row.height / 2));
     h.pointer_to(x, y);
     h.until("the hover opens All Programs", |s| !s.menus.is_empty());
     // The All Programs row reopens its menu on a press; this half guards that path.
@@ -1453,10 +1209,7 @@ fn in_blue_a_click_on_a_folder_the_hover_opened_keeps_it_open() {
 
     let m = &h.state.menus[0];
     let r = m.layout.rows[0];
-    let (x, y) = (
-        f64::from(m.x + r.x + r.width / 2),
-        f64::from(m.y + r.y + r.height / 2),
-    );
+    let (x, y) = (f64::from(m.x + r.x + r.width / 2), f64::from(m.y + r.y + r.height / 2));
     h.pointer_to(x, y);
     h.until("the hover opens the folder", |s| s.menus.len() == 2);
     h.click(x, y);
@@ -1497,10 +1250,7 @@ fn a_reader_hears_the_all_programs_cascade_and_the_classic_start_menu_by_name() 
     h.output("TEST-1", 1920, 1080);
     h.state.toggle_start(h.state.bars[0].tree);
     h.state.open_shutdown_options();
-    let tree = h
-        .state
-        .menus_access()
-        .expect("the Shut down options are open");
+    let tree = h.state.menus_access().expect("the Shut down options are open");
     assert_eq!(tree.get(ROOT).unwrap().label(), Some("Shut down options"));
 }
 
@@ -1551,11 +1301,7 @@ fn the_blue_menus_menus_and_their_folders_wear_its_look_and_other_menus_keep_the
     h.state.close_menu();
     h.state.close_start_panel();
     h.state.open_taskbar_menu((10, 760), None);
-    assert_eq!(
-        h.state.menus[0].skin,
-        Skin::Theme,
-        "the taskbar's menu keeps the theme"
-    );
+    assert_eq!(h.state.menus[0].skin, Skin::Theme, "the taskbar's menu keeps the theme");
 }
 
 #[test]
@@ -1578,9 +1324,7 @@ fn the_remote_sides_shutdown_options_list_disconnect_first() {
     let bar = (h.state.bars.iter().find(|b| b.output == remote))
         .expect("the remote screen has a bar")
         .tree;
-    h.from(crate::inputproto::InputSource::Remote, |s| {
-        s.toggle_start(bar)
-    });
+    h.from(crate::inputproto::InputSource::Remote, |s| s.toggle_start(bar));
     assert!(h.state.start_panel.is_some());
     h.state.open_shutdown_options();
     let rows = match &h.state.menus.last().expect("the options opened").kind {
@@ -1604,10 +1348,7 @@ fn the_remote_sides_shutdown_options_list_disconnect_first() {
     h.from(crate::inputproto::InputSource::Remote, |s| {
         s.start_row(crate::startmenu::StartRow::Disconnect)
     });
-    assert_eq!(
-        h.state.ended_clients,
-        [crate::console::ClientsEnd::Disconnect]
-    );
+    assert_eq!(h.state.ended_clients, [crate::console::ClientsEnd::Disconnect]);
 }
 
 #[test]
@@ -1615,10 +1356,7 @@ fn pinned_programs_of_a_shared_name_show_their_makers_together_and_alone() {
     let config = crate::config::Config::parse("[appearance]\ninterface = \"blue\"\n").unwrap();
     let mut h = crate::harness::Harness::with_config(config);
     h.output("TEST-1", 1024, 768);
-    let mut apps = vec![
-        app("Image Viewer", "Graphics"),
-        app("Image Viewer", "Graphics"),
-    ];
+    let mut apps = vec![app("Image Viewer", "Graphics"), app("Image Viewer", "Graphics")];
     apps[0].id = "reprise-imageviewer.desktop".parse().unwrap();
     apps[1].id = "org.gnome.Loupe.desktop".parse().unwrap();
     h.state.app_index = apps;
@@ -1630,10 +1368,7 @@ fn pinned_programs_of_a_shared_name_show_their_makers_together_and_alone() {
         let m = &h.state.start_panel.as_ref().expect("the menu opened").model;
         m.pinned.iter().map(|r| r.name.clone()).collect()
     };
-    assert_eq!(
-        names(&h),
-        ["Image Viewer (GNOME)", "Image Viewer (Reprise)"]
-    );
+    assert_eq!(names(&h), ["Image Viewer (GNOME)", "Image Viewer (Reprise)"]);
     let own = h.state.app_index[0].id.clone();
     h.state.launches.unpin(&own);
     h.state.list_start_programs();
@@ -1659,11 +1394,7 @@ fn a_program_menu_acts_on_its_program_after_a_rescan_moves_it() {
         !h.state.launches.is_pinned(&"Zoom.desktop".parse().unwrap()),
         "a program gone since the menu opened is left alone"
     );
-    assert!(
-        !h.state
-            .launches
-            .is_pinned(&"Audacity.desktop".parse().unwrap())
-    );
+    assert!(!h.state.launches.is_pinned(&"Audacity.desktop".parse().unwrap()));
 }
 
 #[test]
@@ -1676,11 +1407,7 @@ fn the_panels_fade_in_steps_on_its_outputs_frames_over_its_time() {
     h.output("TEST-2", 1024, 768);
     h.pointer_to(512.0, 400.0);
     h.state.toggle_start_from_keys();
-    let v = h
-        .state
-        .start_panel
-        .as_ref()
-        .expect("the Start panel is open");
+    let v = h.state.start_panel.as_ref().expect("the Start panel is open");
     let (tree, opened) = (v.tree, v.opened);
     let ms = std::time::Duration::from_millis(h.state.config.theme.metrics.menu_fade_ms as u64);
     crate::animclock::step(&mut h.state, opened + ms / 2);
@@ -1693,11 +1420,7 @@ fn the_panels_fade_in_steps_on_its_outputs_frames_over_its_time() {
         opened + ms / 2,
         opened + ms,
     );
-    assert_eq!(
-        h.state.scene.opacity(tree),
-        Some(1.0),
-        "shown whole at its end"
-    );
+    assert_eq!(h.state.scene.opacity(tree), Some(1.0), "shown whole at its end");
 }
 
 /// At 200% text the Blue menu asks for its program icons at the text size it stands at: the full
@@ -1722,12 +1445,7 @@ fn the_blue_menus_icons_load_at_the_text_size_it_fits_at() {
         h.state.toggle_start(bar);
         let m = &h.state.start_panel.as_ref().expect("the menu opened").model;
         assert_eq!(m.pinned.len(), 1);
-        assert_eq!(
-            m.text == h.state.config.theme.text,
-            full,
-            "{height} px: {:?}",
-            m.text
-        );
+        assert_eq!(m.text == h.state.config.theme.text, full, "{height} px: {:?}", m.text);
         let px = m.icon_px(PROGRAM_ICON, 1);
         let asked: Vec<i32> = (h.state.icons.take_wanted().into_iter())
             .filter(|(name, _)| name == file)
@@ -1759,12 +1477,7 @@ fn an_output_scale_change_under_the_open_panel_asks_its_icons_at_the_new_scale()
     h.state.icons.take_wanted();
     out.change_current_state(None, None, Some(Scale::Integer(2)), None);
     h.state.update_layout();
-    let m = &h
-        .state
-        .start_panel
-        .as_ref()
-        .expect("the panel stays open")
-        .model;
+    let m = &h.state.start_panel.as_ref().expect("the panel stays open").model;
     let px = m.icon_px(PROGRAM_ICON, 2);
     let asked: Vec<i32> = (h.state.icons.take_wanted().into_iter())
         .filter(|(name, _)| name == file)
@@ -1791,9 +1504,7 @@ fn the_glass_menu_on_a_short_screen_shows_every_place() {
     let l = layout::layout(m);
     let (_, room) = m.room.expect("fitted to its room");
     assert!(l.panel.height <= room, "{:?} in {room}", l.panel);
-    let shown = (0..m.places.len())
-        .filter(|&i| l.rect(Spot::Place(i)).is_some())
-        .count();
+    let shown = (0..m.places.len()).filter(|&i| l.rect(Spot::Place(i)).is_some()).count();
     assert_eq!(shown, m.places.len(), "every place shows at {:?}", m.text);
 }
 
@@ -1839,19 +1550,13 @@ fn recent_items_narrows_to_the_room_beside_its_row() {
         let bar = h.state.bars[0].tree;
         h.state.toggle_start(bar);
         let v = h.state.start_panel.as_ref().expect("the menu opened");
-        let i = (v.model.places.iter())
-            .position(|p| p.submenu)
-            .expect("a Recent Items row");
+        let i = (v.model.places.iter()).position(|p| p.submenu).expect("a Recent Items row");
         h.state.open_recent_items(i);
         let row = h.state.start_spot_rect(Spot::Place(i)).unwrap();
         let usable = h.state.usable_area(None);
         let at = format!("{sw}x{sh}");
         let least = h.state.config.theme.text.len(crate::menuview::RECENT_LEAST);
-        assert_eq!(
-            usable.right() - row.right() >= least,
-            beside,
-            "{at}: {row:?}"
-        );
+        assert_eq!(usable.right() - row.right() >= least, beside, "{at}: {row:?}");
         let menu = |h: &crate::harness::Harness| {
             let m = h.state.menus.first().expect("Recent Items is open");
             let labels: Vec<String> = (m.items.iter())
@@ -1912,9 +1617,7 @@ fn clear_recent_items_runs_from_enter_not_its_letter_and_empties_the_xbel() {
             h.state.toggle_start(bar);
         }
         let v = h.state.start_panel.as_ref().expect("the menu opened");
-        let i = (v.model.places.iter())
-            .position(|p| p.submenu)
-            .expect("a Recent Items row");
+        let i = (v.model.places.iter()).position(|p| p.submenu).expect("a Recent Items row");
         h.state.open_recent_items(i);
         let m = h.state.menus.first().expect("Recent Items is open");
         (m.items.iter())
@@ -1936,26 +1639,16 @@ fn clear_recent_items_runs_from_enter_not_its_letter_and_empties_the_xbel() {
         ]
     );
     let last = h.state.menus[0].items.len() - 1;
-    h.state
-        .menu_key(u32::from(smithay::input::keyboard::Keysym::c));
-    assert_eq!(
-        h.state.menus[0].hovered,
-        Some(last),
-        "c lights Clear Recent Items"
-    );
+    h.state.menu_key(u32::from(smithay::input::keyboard::Keysym::c));
+    assert_eq!(h.state.menus[0].hovered, Some(last), "c lights Clear Recent Items");
     assert!(
-        std::fs::read_to_string(&xbel)
-            .unwrap()
-            .contains("<bookmark "),
+        std::fs::read_to_string(&xbel).unwrap().contains("<bookmark "),
         "c alone clears nothing"
     );
     h.state.menu_key(crate::keys::KEY_Return);
     assert!(h.state.menus.is_empty(), "Enter runs it");
     let text = std::fs::read_to_string(&xbel).unwrap();
-    assert!(
-        !text.contains("<bookmark "),
-        "the xbel holds no bookmark: {text}"
-    );
+    assert!(!text.contains("<bookmark "), "the xbel holds no bookmark: {text}");
     assert_eq!(labels(&mut h), [("(Empty)".to_string(), false)]);
 }
 
@@ -1970,9 +1663,7 @@ fn recent_items_open(xbel: &Path) -> crate::harness::Harness {
     h.state.recent = crate::recentdocs::RecentDocs::reading(xbel.to_path_buf());
     h.state.toggle_start(h.state.bars[0].tree);
     let v = h.state.start_panel.as_ref().expect("the menu opened");
-    let i = (v.model.places.iter())
-        .position(|p| p.submenu)
-        .expect("a Recent Items row");
+    let i = (v.model.places.iter()).position(|p| p.submenu).expect("a Recent Items row");
     h.state.open_recent_items(i);
     h
 }
@@ -1990,19 +1681,11 @@ fn the_glass_start_popups_share_one_look_with_22_px_rows() {
             .map(|(_, r)| r.height)
             .collect()
     };
-    assert!(
-        rows(&h).iter().all(|&r| r == 22),
-        "Recent Items: {:?}",
-        rows(&h)
-    );
+    assert!(rows(&h).iter().all(|&r| r == 22), "Recent Items: {:?}", rows(&h));
     h.state.close_menu();
     h.state.open_shutdown_options();
     opened.push(("Shut down options", h.state.menus[0].skin));
-    assert!(
-        rows(&h).iter().all(|&r| r == 22),
-        "Shut down options: {:?}",
-        rows(&h)
-    );
+    assert!(rows(&h).iter().all(|&r| r == 22), "Shut down options: {:?}", rows(&h));
     h.state.close_menu();
     let places = h.state.start_panel.as_ref().unwrap().model.places.len();
     let i = (0..places)
@@ -2013,11 +1696,7 @@ fn the_glass_start_popups_share_one_look_with_22_px_rows() {
         })
         .expect("a place opens its menu");
     opened.push(("a place's menu", h.state.menus[0].skin));
-    assert!(
-        rows(&h).iter().all(|&r| r == 22),
-        "place {i}: {:?}",
-        rows(&h)
-    );
+    assert!(rows(&h).iter().all(|&r| r == 22), "place {i}: {:?}", rows(&h));
     assert_eq!(
         opened,
         [
@@ -2026,19 +1705,9 @@ fn the_glass_start_popups_share_one_look_with_22_px_rows() {
             ("a place's menu", Skin::StartPopup),
         ]
     );
-    let look = |skin| {
-        h.state
-            .menu_theme(skin, 1)
-            .look
-            .style()
-            .and_then(|s| s.menu)
-    };
+    let look = |skin| h.state.menu_theme(skin, 1).look.style().and_then(|s| s.menu);
     assert_eq!(look(Skin::StartPopup), look(Skin::Options), "one look");
-    assert_ne!(
-        look(Skin::StartPopup),
-        look(Skin::Theme),
-        "not the shared menu's"
-    );
+    assert_ne!(look(Skin::StartPopup), look(Skin::Theme), "not the shared menu's");
 }
 
 /// The labels and details of menu `depth`'s entries.
@@ -2067,11 +1736,7 @@ fn recent_items_name_the_folder_only_of_files_sharing_a_name() {
     for d in [&one, &two] {
         std::fs::create_dir_all(d).unwrap();
     }
-    let [a, b, c] = [
-        one.join("notes.txt"),
-        two.join("notes.txt"),
-        one.join("todo.txt"),
-    ];
+    let [a, b, c] = [one.join("notes.txt"), two.join("notes.txt"), one.join("todo.txt")];
     for f in [&a, &b, &c] {
         std::fs::write(f, "").unwrap();
     }
@@ -2101,11 +1766,7 @@ fn recent_items_name_the_folder_only_of_files_sharing_a_name() {
             _ => None,
         })
         .collect();
-    assert_eq!(
-        got[got.len() - want.len()..],
-        want,
-        "Documents, past its folders"
-    );
+    assert_eq!(got[got.len() - want.len()..], want, "Documents, past its folders");
     std::fs::write(&xbel, xbel_of(&[&a, &c])).unwrap();
     h.state.refresh_recent();
     assert_eq!(
@@ -2135,21 +1796,11 @@ fn remove_from_this_list_takes_one_file_off_and_leaves_recent_items_open() {
     h.pointer_to(f64::from(x), f64::from(y));
     h.button(BTN_RIGHT, true);
     h.button(BTN_RIGHT, false);
-    assert_eq!(
-        h.state.menus.len(),
-        2,
-        "the file's menu opens over Recent Items"
-    );
+    assert_eq!(h.state.menus.len(), 2, "the file's menu opens over Recent Items");
     let names: Vec<String> = labels_at(&h, 1).into_iter().map(|(l, _)| l).collect();
-    assert_eq!(
-        names,
-        ["Open", "Open file location", "Remove from this list"]
-    );
+    assert_eq!(names, ["Open", "Open file location", "Remove from this list"]);
     h.state.menu_hover(0, Some(0));
-    assert_eq!(
-        h.state.menu_pending, None,
-        "resting on its row keeps the menu"
-    );
+    assert_eq!(h.state.menu_pending, None, "resting on its row keeps the menu");
     let remove = h.state.menus[1].items.len() - 1;
     h.state.menu_activate(1, remove);
     let text = std::fs::read_to_string(&xbel).unwrap();
@@ -2159,19 +1810,11 @@ fn remove_from_this_list_takes_one_file_off_and_leaves_recent_items_open() {
     );
     assert_eq!(h.state.menus.len(), 1, "Recent Items stays open");
     let names: Vec<String> = labels_at(&h, 0).into_iter().map(|(l, _)| l).collect();
-    assert_eq!(
-        names,
-        ["b.txt", "Clear Recent Items"],
-        "relisted without it"
-    );
+    assert_eq!(names, ["b.txt", "Clear Recent Items"], "relisted without it");
 
     h.state.set_menu_hover(0, Some(0));
     h.state.menu_key(keys::KEY_Menu);
-    assert_eq!(
-        h.state.menus.len(),
-        2,
-        "the Menu key opens the lit file's menu"
-    );
+    assert_eq!(h.state.menus.len(), 2, "the Menu key opens the lit file's menu");
     assert_eq!(h.state.menus[1].hovered, Some(0), "Open is lit");
     h.state.menu_key(keys::KEY_Escape);
     assert_eq!(h.state.menus.len(), 1, "Escape goes back to Recent Items");
@@ -2236,24 +1879,16 @@ fn by_a_right_edge_taskbar_recent_items_stands_left_of_the_panel() {
             let bar = h.state.bars[0].tree;
             h.state.toggle_start(bar);
             let v = h.state.start_panel.as_ref().expect("the menu opened");
-            let i = (v.model.places.iter())
-                .position(|p| p.submenu)
-                .expect("a Recent Items row");
+            let i = (v.model.places.iter()).position(|p| p.submenu).expect("a Recent Items row");
             h.state.open_recent_items(i);
             let row = h.state.start_spot_rect(Spot::Place(i)).unwrap();
             let panel = h.state.start_panel_rect().unwrap();
             let usable = h.state.usable_area(None);
             let least = h.state.config.theme.text.len(crate::menuview::RECENT_LEAST);
-            assert!(
-                usable.right() - row.right() < least,
-                "{at}: {row:?} by the edge"
-            );
+            assert!(usable.right() - row.right() < least, "{at}: {row:?} by the edge");
             let menu = |h: &crate::harness::Harness| {
                 let m = h.state.menus.first().expect("Recent Items is open");
-                (
-                    Rect::new(m.x, m.y, m.layout.width, m.layout.height),
-                    m.items.len(),
-                )
+                (Rect::new(m.x, m.y, m.layout.width, m.layout.height), m.items.len())
             };
             let (r, n) = menu(&h);
             assert_eq!(n, 4, "{at}");
@@ -2266,12 +1901,8 @@ fn by_a_right_edge_taskbar_recent_items_stands_left_of_the_panel() {
             assert_eq!(r2.right(), panel.x, "{at}: {r2:?} still left of the panel");
             assert!(r2.x >= usable.x, "{at}: {r2:?} on the screen");
             h.state.start_panel_pointer(Some(Spot::Program(0)));
-            assert!(
-                !h.state.menus.is_empty(),
-                "{at}: crossing the programs keeps it"
-            );
-            h.state
-                .start_panel_pointer(Some(Spot::Place(usize::from(i == 0))));
+            assert!(!h.state.menus.is_empty(), "{at}: crossing the programs keeps it");
+            h.state.start_panel_pointer(Some(Spot::Place(usize::from(i == 0))));
             if interface == "blue" {
                 assert!(h.state.menus.is_empty(), "{at}: another place closes it");
             }
@@ -2308,9 +1939,8 @@ fn on_short_screens_blues_all_programs_stands_right_of_its_row() {
             .unwrap();
             let mut h = crate::harness::Harness::with_config(config);
             h.output("TEST-1", sw, sh);
-            h.state.app_index = (categories.iter().enumerate())
-                .map(|(i, c)| app(&format!("App {i}"), c))
-                .collect();
+            h.state.app_index =
+                (categories.iter().enumerate()).map(|(i, c)| app(&format!("App {i}"), c)).collect();
             let bar = h.state.bars[0].tree;
             h.state.toggle_start(bar);
             h.state.start_panel_click(Spot::AllPrograms);
@@ -2388,10 +2018,7 @@ fn keys_cross_columns(h: &mut crate::harness::Harness, depth: usize, at: &str) {
     h.state.menu_key(KEY_Left);
     assert_eq!(h.state.menus.len(), depth + 1, "{at}: Left keeps the menu");
     assert_eq!(h.state.menus[depth].hovered, Some(0), "{at}: Left");
-    let plain = matches!(
-        h.state.menus[depth].items[0],
-        MenuItem::Entry { submenu: false, .. }
-    );
+    let plain = matches!(h.state.menus[depth].items[0], MenuItem::Entry { submenu: false, .. });
     if plain {
         h.state.menu_key(KEY_Right);
         assert_eq!(h.state.menus[depth].hovered, Some(per), "{at}: Right");
@@ -2423,10 +2050,7 @@ fn on_short_screens_blues_all_programs_and_its_folders_wrap_into_columns() {
             h.state.set_menu_hover(0, Some(utility));
             h.state.menu_key(KEY_Right);
             assert_eq!(h.state.menus.len(), 2, "{at}: Right opens the folder");
-            assert!(
-                menu_in_work_area(&h, 1, &at) > 1,
-                "{at}: thirty programs wrap"
-            );
+            assert!(menu_in_work_area(&h, 1, &at) > 1, "{at}: thirty programs wrap");
             keys_cross_columns(&mut h, 1, &at);
         }
     }
@@ -2460,10 +2084,7 @@ fn on_short_screens_classics_programs_cascades_wrap_into_columns() {
             h.state.set_menu_hover(1, Some(utility));
             h.state.menu_key(KEY_Right);
             assert_eq!(h.state.menus.len(), 3, "{at}: Right opens the folder");
-            assert!(
-                menu_in_work_area(&h, 2, &at) > 1,
-                "{at}: thirty programs wrap"
-            );
+            assert!(menu_in_work_area(&h, 2, &at) > 1, "{at}: thirty programs wrap");
             keys_cross_columns(&mut h, 2, &at);
         }
     }
@@ -2527,9 +2148,7 @@ fn on_short_screens_glass_recent_items_stays_in_the_work_area() {
             let bar = h.state.bars[0].tree;
             h.state.toggle_start(bar);
             let v = h.state.start_panel.as_ref().expect("the menu opened");
-            let i = (v.model.places.iter())
-                .position(|p| p.submenu)
-                .expect("a Recent Items row");
+            let i = (v.model.places.iter()).position(|p| p.submenu).expect("a Recent Items row");
             h.state.open_recent_items(i);
             assert_eq!(h.state.menus[0].items.len(), 17, "{at}");
             assert_eq!(menu_in_work_area(&h, 0, &at), 1, "{at}: one column");
@@ -2559,9 +2178,7 @@ fn left_in_a_flyout_closes_it_back_to_its_row() {
         let bar = h.state.bars[0].tree;
         h.state.toggle_start(bar);
         let v = h.state.start_panel.as_ref().expect("the menu opened");
-        let i = (v.model.places.iter())
-            .position(|p| p.submenu)
-            .expect("a Recent Items row");
+        let i = (v.model.places.iter()).position(|p| p.submenu).expect("a Recent Items row");
         let lit = |h: &crate::harness::Harness| h.state.start_panel.as_ref().unwrap().model.lit();
         h.state.start_panel_focus(Spot::Place(i));
         h.state.start_panel_key(&press(KEY_Right, 0));
@@ -2569,27 +2186,12 @@ fn left_in_a_flyout_closes_it_back_to_its_row() {
         let m = &h.state.menus[0];
         assert_eq!(m.hovered, Some(0), "{interface}: on its first row");
         h.state.menu_key(KEY_Left);
-        assert!(
-            h.state.menus.is_empty(),
-            "{interface}: Left in column 1 closes it"
-        );
-        assert!(
-            h.state.start_panel.is_some(),
-            "{interface}: the panel stays"
-        );
-        assert_eq!(
-            lit(&h),
-            Some(Spot::Place(i)),
-            "{interface}: back on its row"
-        );
+        assert!(h.state.menus.is_empty(), "{interface}: Left in column 1 closes it");
+        assert!(h.state.start_panel.is_some(), "{interface}: the panel stays");
+        assert_eq!(lit(&h), Some(Spot::Place(i)), "{interface}: back on its row");
         h.state.start_panel_click(Spot::Place(i));
-        assert_eq!(
-            h.state.start_flyout(),
-            Some(Spot::Place(i)),
-            "{interface}: clicked"
-        );
-        h.state
-            .start_panel_pointer(Some(Spot::Place(usize::from(i == 0))));
+        assert_eq!(h.state.start_flyout(), Some(Spot::Place(i)), "{interface}: clicked");
+        h.state.start_panel_pointer(Some(Spot::Place(usize::from(i == 0))));
         assert_eq!(
             h.state.menus.is_empty(),
             interface == "blue",
@@ -2600,11 +2202,7 @@ fn left_in_a_flyout_closes_it_back_to_its_row() {
             h.state.start_panel_focus(Spot::ShutdownArrow);
             h.state.start_panel_key(&press(KEY_Right, 0));
             assert_eq!(h.state.start_flyout(), Some(Spot::ShutdownArrow));
-            assert_eq!(
-                h.state.menus[0].hovered,
-                Some(0),
-                "options on their first row"
-            );
+            assert_eq!(h.state.menus[0].hovered, Some(0), "options on their first row");
             h.state.menu_key(KEY_Left);
             assert!(h.state.menus.is_empty(), "Left closes the options");
             assert_eq!(lit(&h), Some(Spot::ShutdownArrow), "back on the arrow");
@@ -2638,20 +2236,11 @@ fn a_programs_tasks_list_in_its_start_jump_list_and_enter_runs_one() {
     assert_eq!(m.mode(), Mode::Jump(0));
     assert_eq!(m.lit(), Some(Spot::Jump(0)));
     let tasks: Vec<(&str, Vec<&str>)> = (m.jump.iter())
-        .map(|g| {
-            (
-                g.title.as_str(),
-                g.rows.iter().map(|r| r.name.as_str()).collect(),
-            )
-        })
+        .map(|g| (g.title.as_str(), g.rows.iter().map(|r| r.name.as_str()).collect()))
         .collect();
     assert_eq!(
         tasks,
-        [
-            ("Pinned", vec![]),
-            ("Recent", vec![]),
-            ("Tasks", vec!["Write Message", "Address Book"])
-        ]
+        [("Pinned", vec![]), ("Recent", vec![]), ("Tasks", vec!["Write Message", "Address Book"])]
     );
     crate::spawn::record();
     for sym in [keys::KEY_Down, keys::KEY_Return] {
@@ -2682,9 +2271,7 @@ fn a_right_click_on_a_folder_place_or_computer_opens_its_menu_and_on_run_none() 
     let bar = h.state.bars[0].tree;
     let right_click = |h: &mut crate::harness::Harness, label: &str| {
         let v = h.state.start_panel.as_ref().expect("the menu is open");
-        let i = (v.model.places.iter())
-            .position(|p| p.label.as_str() == label)
-            .expect(label);
+        let i = (v.model.places.iter()).position(|p| p.label.as_str() == label).expect(label);
         let r = h.state.start_spot_rect(Spot::Place(i)).unwrap();
         h.pointer_to(f64::from(r.x + r.width / 2), f64::from(r.y + r.height / 2));
         h.button(BTN_RIGHT, true);
@@ -2703,46 +2290,25 @@ fn a_right_click_on_a_folder_place_or_computer_opens_its_menu_and_on_run_none() 
     let (x, y) = {
         let m = &h.state.menus[0];
         let r = *m.layout.rows.last().expect("Properties");
-        (
-            f64::from(m.x + r.x + r.width / 2),
-            f64::from(m.y + r.y + r.height / 2),
-        )
+        (f64::from(m.x + r.x + r.width / 2), f64::from(m.y + r.y + r.height / 2))
     };
     h.pointer_to(x, y);
     h.button(BTN_LEFT, true);
     h.button(BTN_LEFT, false);
     assert_eq!(crate::spawn::recorded(), ["reprise-about"]);
-    assert!(
-        h.state.start_panel.is_none(),
-        "Properties closes the Start menu"
-    );
+    assert!(h.state.start_panel.is_none(), "Properties closes the Start menu");
 
     h.state.toggle_start(bar);
-    let home = std::env::var_os("HOME")
-        .map(std::path::PathBuf::from)
-        .unwrap();
-    let user = h.state.start_panel.as_ref().unwrap().model.places[0]
-        .label
-        .clone();
+    let home = std::env::var_os("HOME").map(std::path::PathBuf::from).unwrap();
+    let user = h.state.start_panel.as_ref().unwrap().model.places[0].label.clone();
     let (i, rows) = right_click(&mut h, &user);
     assert_eq!(menu_labels(&h), ["Open", "Explore", "Properties"]);
     let entry = h.state.start_panel.as_ref().unwrap().places[i].clone();
     let open = Some(StartRow::OpenPlace(entry));
-    assert_eq!(
-        rows,
-        [
-            open.clone(),
-            open,
-            None,
-            Some(StartRow::FolderProperties(home))
-        ]
-    );
+    assert_eq!(rows, [open.clone(), open, None, Some(StartRow::FolderProperties(home))]);
     h.state.close_menu();
     let (_, rows) = right_click(&mut h, "Run...");
-    assert!(
-        rows.is_empty() && h.state.menus.is_empty(),
-        "Run has no menu"
-    );
+    assert!(rows.is_empty() && h.state.menus.is_empty(), "Run has no menu");
     assert!(h.state.start_panel.is_some());
 }
 
@@ -2767,11 +2333,7 @@ fn a_super_bind_over_the_open_panel_closes_it_and_runs_while_plain_keys_search()
     assert_eq!(v.model.query(), "e");
     h.key(META, true);
     tap(&mut h, K);
-    let v = h
-        .state
-        .start_panel
-        .as_ref()
-        .expect("an unbound Super chord leaves it open");
+    let v = h.state.start_panel.as_ref().expect("an unbound Super chord leaves it open");
     assert_eq!(v.model.query(), "e", "and types nothing");
     tap(&mut h, R);
     h.key(META, false);
@@ -2786,10 +2348,7 @@ fn the_blue_menu_opened_from_the_keyboard_underlines_its_letters() {
     use crate::config::StartMenuStyle;
     const ENTER: u32 = 28;
     let keys = |h: &crate::harness::Harness| h.state.start_panel.as_ref().map(|v| v.model.keys);
-    for (style, name) in [
-        (StartMenuStyle::Blue, "blue"),
-        (StartMenuStyle::Glass, "glass"),
-    ] {
+    for (style, name) in [(StartMenuStyle::Blue, "blue"), (StartMenuStyle::Glass, "glass")] {
         let blue = style == StartMenuStyle::Blue;
         let config = format!("startmenu_style = \"{name}\"\n");
         let mut h =
@@ -2802,8 +2361,7 @@ fn the_blue_menu_opened_from_the_keyboard_underlines_its_letters() {
         h.state.toggle_start_from_keys();
         assert_eq!(keys(&h), Some(blue), "{style:?}: the Start key");
         h.state.close_start_panel();
-        h.state
-            .focus_bar_item(bar, reprisekit::taskbar::TaskbarHit::Start);
+        h.state.focus_bar_item(bar, reprisekit::taskbar::TaskbarHit::Start);
         h.key(ENTER, true);
         h.key(ENTER, false);
         assert_eq!(keys(&h), Some(blue), "{style:?}: Enter on Start");
@@ -2874,9 +2432,7 @@ fn a_start_jump_list_file_pins_unpins_and_leaves_the_list_from_its_menu() {
     h.state.launches.pin(&mail.id);
     h.state.recent = crate::recentdocs::RecentDocs::reading(xbel.clone());
     h.state.refresh_recent();
-    h.until("the recent files read", |s| {
-        !s.recent.current(10).is_empty()
-    });
+    h.until("the recent files read", |s| !s.recent.current(10).is_empty());
     let bar = h.state.bars[0].tree;
     h.state.toggle_start(bar);
     for sym in [keys::KEY_Down, keys::KEY_Right] {
@@ -2885,19 +2441,11 @@ fn a_start_jump_list_file_pins_unpins_and_leaves_the_list_from_its_menu() {
     let groups = |h: &crate::harness::Harness| -> Vec<(String, Vec<String>)> {
         let m = &h.state.start_panel.as_ref().expect("the menu open").model;
         (m.jump.iter())
-            .map(|g| {
-                (
-                    g.title.clone(),
-                    g.rows.iter().map(|r| r.name.clone()).collect(),
-                )
-            })
+            .map(|g| (g.title.clone(), g.rows.iter().map(|r| r.name.clone()).collect()))
             .collect()
     };
     let files = |h: &crate::harness::Harness, title: &str| {
-        (groups(h).into_iter())
-            .find(|(t, _)| t == title)
-            .map(|(_, rows)| rows)
-            .unwrap_or_default()
+        (groups(h).into_iter()).find(|(t, _)| t == title).map(|(_, rows)| rows).unwrap_or_default()
     };
     assert_eq!(files(&h, "Recent"), ["notes.txt"]);
     let pick = |h: &mut crate::harness::Harness, label: &str| {
@@ -2909,23 +2457,16 @@ fn a_start_jump_list_file_pins_unpins_and_leaves_the_list_from_its_menu() {
         h.state.menu_activate(0, at);
     };
     pick(&mut h, "Pin to this list");
-    assert_eq!(
-        h.state.jump_pins.of("mail.desktop"),
-        std::slice::from_ref(&notes)
-    );
+    assert_eq!(h.state.jump_pins.of("mail.desktop"), std::slice::from_ref(&notes));
     assert_eq!(files(&h, "Pinned"), ["notes.txt"]);
     assert!(files(&h, "Recent").is_empty(), "listed once, as pinned");
     pick(&mut h, "Unpin from this list");
     assert!(h.state.jump_pins.of("mail.desktop").is_empty());
     assert_eq!(files(&h, "Recent"), ["notes.txt"]);
     pick(&mut h, "Remove from this list");
-    h.until("the file left the recent files", |s| {
-        s.recent.for_app(10, &mail).is_empty()
-    });
+    h.until("the file left the recent files", |s| s.recent.for_app(10, &mail).is_empty());
     assert!(
-        !std::fs::read_to_string(&xbel)
-            .unwrap()
-            .contains("notes.txt"),
+        !std::fs::read_to_string(&xbel).unwrap().contains("notes.txt"),
         "the bookmark Mail alone used is gone"
     );
     assert!(notes.exists(), "the file itself stays");
@@ -2943,10 +2484,7 @@ fn onyx_opens_under_glass_in_the_onyx_style_only() {
         c.base = repriseconf::config::Config {
             interface,
             startmenu_style,
-            glass: reprisekit::glass::Settings {
-                style,
-                ..c.base.glass
-            },
+            glass: reprisekit::glass::Settings { style, ..c.base.glass },
             ..c.base
         };
         start_shape(&c)
@@ -2982,11 +2520,7 @@ fn enter_on_see_more_results_opens_explorer_and_closes_the_panel() {
         tap(&mut h, DOWN);
     }
     let v = h.state.start_panel.as_ref().expect("the panel is open");
-    assert_eq!(
-        v.model.lit(),
-        Some(Spot::SeeMore),
-        "Down ends on See more results"
-    );
+    assert_eq!(v.model.lit(), Some(Spot::SeeMore), "Down ends on See more results");
     crate::spawn::record();
     tap(&mut h, ENTER);
     assert_eq!(crate::spawn::recorded(), ["reprise-explorer"]);
@@ -2995,10 +2529,7 @@ fn enter_on_see_more_results_opens_explorer_and_closes_the_panel() {
 
 #[test]
 fn see_more_results_hands_explorer_the_query_without_control_characters_and_capped() {
-    assert_eq!(
-        see_more_argv("a\0b\nc"),
-        ["reprise-explorer", "--search", "--for", "abc"]
-    );
+    assert_eq!(see_more_argv("a\0b\nc"), ["reprise-explorer", "--search", "--for", "abc"]);
     let long = "x".repeat(5000);
     assert_eq!(see_more_argv(&long)[3].len(), 1024);
 }
@@ -3017,19 +2548,13 @@ fn a_settings_page_found_by_its_name_goes_above_programs_found_only_by_a_keyword
         h.state.toggle_start(h.state.bars[0].tree);
         h.state.start_panel_paste(query);
         let v = h.state.start_panel.as_ref().expect("Start opened");
-        let first = (
-            v.result_kinds.first().copied(),
-            v.result_settings.first().copied(),
-        );
+        let first = (v.result_kinds.first().copied(), v.result_settings.first().copied());
         h.state.close_start_panel();
         first
     };
     assert_eq!(
         first(&mut h, "display"),
-        (
-            Some(ResultKind::Settings),
-            Some(Setting::Page(repriseconf::pages::Page::Display))
-        ),
+        (Some(ResultKind::Settings), Some(Setting::Page(repriseconf::pages::Page::Display))),
         "the Display page leads a program with Display only as a keyword"
     );
     assert_eq!(
@@ -3081,20 +2606,12 @@ fn the_lit_result_stays_lit_while_later_answers_move_it() {
     let v = h.state.start_panel.as_mut().expect("Start is open");
     v.model.pointer(pointed);
     h.state.refill_start_icons(1, true);
-    assert_eq!(
-        hot(&h),
-        pointed,
-        "icon files change no row under the pointer"
-    );
+    assert_eq!(hot(&h), pointed, "icon files change no row under the pointer");
     answer(&mut h, 1, vec![file("c.txt"), file("a.txt"), file("b.txt")]);
     assert_eq!(hot(&h), None, "other rows wait for a motion");
     assert_eq!(lit(&h), "b.txt", "its own section came in another order");
     answer(&mut h, 1, vec![file("c.txt")]);
-    assert_eq!(
-        lit(&h),
-        "zqx.txt",
-        "a row that is gone gives way to the first"
-    );
+    assert_eq!(lit(&h), "zqx.txt", "a row that is gone gives way to the first");
 }
 
 #[test]
@@ -3114,11 +2631,8 @@ fn a_found_files_row_opens_the_file_menu() {
         .position(|k| *k == ResultKind::Found(0))
         .expect("the file is listed");
     h.state.open_start_context(Spot::Result(g, 0));
-    let Some(crate::menuview::MenuKind::File {
-        path: menu_path,
-        commands,
-        ..
-    }) = h.state.menus.first().map(|m| &m.kind)
+    let Some(crate::menuview::MenuKind::File { path: menu_path, commands, .. }) =
+        h.state.menus.first().map(|m| &m.kind)
     else {
         panic!("a found file's row opens the file menu");
     };
@@ -3164,10 +2678,7 @@ fn add_to_desktop_never_waits_on_a_stopped_applications_folder() {
     };
     let until = std::time::Instant::now() + crate::harness::HANG / 2;
     while !landed() {
-        assert!(
-            std::time::Instant::now() < until,
-            "the launcher never landed"
-        );
+        assert!(std::time::Instant::now() < until, "the launcher never landed");
         h.dispatch();
         std::thread::sleep(std::time::Duration::from_millis(10));
     }
@@ -3198,12 +2709,9 @@ fn add_to_desktop_names_two_programs_of_one_name_as_the_menus_show_them() {
 
     let mut shown = Vec::new();
     for id in ["org.videolan.VLC.desktop", "vlc_vlc.desktop"] {
-        let entry = (h.state.app_index.iter())
-            .find(|a| a.id.as_str() == id)
-            .expect("indexed");
+        let entry = (h.state.app_index.iter()).find(|a| a.id.as_str() == id).expect("indexed");
         shown.push(reprisefs::apps::shown_name(&h.state.app_index, entry));
-        h.state
-            .start_row(crate::startmenu::StartRow::AddToDesktop(id.into()));
+        h.state.start_row(crate::startmenu::StartRow::AddToDesktop(id.into()));
         let name = format!("\nName={}\n", shown.last().expect("a name"));
         let read = || std::fs::read_to_string(desk.join(id)).unwrap_or_default();
         let until = std::time::Instant::now() + crate::harness::HANG / 2;
@@ -3266,23 +2774,13 @@ fn program_rows_never_wait_on_a_stopped_applications_folder() {
         Some("Word Processor"),
         "the pinned row's second line"
     );
-    assert_eq!(
-        h.state.start_panel_tip(Spot::Program(0)).as_deref(),
-        Some("Write letters")
-    );
+    assert_eq!(h.state.start_panel_tip(Spot::Program(0)).as_deref(), Some("Write letters"));
     assert!(h.state.program_menu_of(0, false).is_some());
     crate::spawn::record();
-    h.state
-        .start_row(crate::startmenu::StartRow::Properties(row()));
-    h.state
-        .start_row(crate::startmenu::StartRow::OpenFileLocation(row()));
-    h.state
-        .start_row(crate::startmenu::StartRow::Uninstall(row()));
-    assert_eq!(
-        crate::spawn::recorded().len(),
-        3,
-        "each row found the program's file"
-    );
+    h.state.start_row(crate::startmenu::StartRow::Properties(row()));
+    h.state.start_row(crate::startmenu::StartRow::OpenFileLocation(row()));
+    h.state.start_row(crate::startmenu::StartRow::Uninstall(row()));
+    assert_eq!(crate::spawn::recorded().len(), 3, "each row found the program's file");
     drop(stopped);
 }
 
@@ -3341,9 +2839,7 @@ fn lists_name_folders_without_waiting_on_a_stopped_home() {
     });
 
     std::fs::remove_file(&user_dirs).expect("remove");
-    let made = std::process::Command::new("mkfifo")
-        .arg(&user_dirs)
-        .status();
+    let made = std::process::Command::new("mkfifo").arg(&user_dirs).status();
     assert!(made.is_ok_and(|s| s.success()), "mkfifo");
 
     h.state.toggle_start(h.state.bars[0].tree);
@@ -3386,10 +2882,7 @@ fn lists_name_folders_without_waiting_on_a_stopped_home() {
     let v = h.state.launcher.as_ref().expect("the launcher opened");
     let model = format!("{:?}", v.model);
     for folder in &named {
-        assert!(
-            model.contains(&format!("detail: {folder:?}")),
-            "the launcher"
-        );
+        assert!(model.contains(&format!("detail: {folder:?}")), "the launcher");
     }
     h.state.toggle_launcher();
 
@@ -3422,15 +2915,13 @@ fn unpin_from_taskbar_never_waits_on_a_stopped_quick_launch_folder() {
         reprisefs::apps::scan_files(std::slice::from_ref(&apps));
     let id: reprisefs::apps::DesktopId = "writer.desktop".parse().expect("an id");
     let row = || "writer.desktop".to_string();
-    h.state
-        .start_row(crate::startmenu::StartRow::PinTaskbar(row()));
+    h.state.start_row(crate::startmenu::StartRow::PinTaskbar(row()));
     assert!(h.state.quick_file_of(&id).is_some(), "pinned");
     let quick = reprisefs::quicklaunch::dir().expect("a config home");
 
     crate::fsjobs::setup(&mut h.state);
     let stopped = crate::harness::StoppedMount::over(&quick);
-    h.state
-        .start_row(crate::startmenu::StartRow::UnpinTaskbar(row()));
+    h.state.start_row(crate::startmenu::StartRow::UnpinTaskbar(row()));
     drop(stopped);
 }
 
@@ -3447,21 +2938,12 @@ fn a_closed_start_panel_fades_out_keeping_its_glass_then_hands_the_glass_back() 
     let v = h.state.start_panel.as_ref().expect("Start opened");
     let (tree, at) = (v.tree, v.at);
     let inside = ((at.0 + 20) as f64, (at.1 + 20) as f64);
-    assert!(matches!(
-        h.state.scene_hit(inside.into()),
-        crate::input::Hit::StartPanel { .. }
-    ));
+    assert!(matches!(h.state.scene_hit(inside.into()), crate::input::Hit::StartPanel { .. }));
     h.state.close_start_panel();
     assert_eq!(h.state.popup_fades.leaving(), [tree]);
+    assert!(h.state.start_backdrop.is_none(), "its glass stays while it fades");
     assert!(
-        h.state.start_backdrop.is_none(),
-        "its glass stays while it fades"
-    );
-    assert!(
-        !matches!(
-            h.state.scene_hit(inside.into()),
-            crate::input::Hit::StartPanel { .. }
-        ),
+        !matches!(h.state.scene_hit(inside.into()), crate::input::Hit::StartPanel { .. }),
         "a click on it goes to what is under it"
     );
     crate::animclock::step(
@@ -3471,24 +2953,14 @@ fn a_closed_start_panel_fades_out_keeping_its_glass_then_hands_the_glass_back() 
     let half = h.state.scene.opacity(tree).unwrap();
     h.state.toggle_start(bar);
     let v = h.state.start_panel.as_ref().expect("Start opened again");
-    assert_eq!(
-        h.state.scene.opacity(tree),
-        None,
-        "the fading panel gave way"
-    );
+    assert_eq!(h.state.scene.opacity(tree), None, "the fading panel gave way");
     let now = h.state.scene.opacity(v.tree).unwrap();
-    assert!(
-        (now - half).abs() < 0.02,
-        "it fades back in from {half}, got {now}"
-    );
+    assert!((now - half).abs() < 0.02, "it fades back in from {half}, got {now}");
     let tree = v.tree;
     assert!(!h.state.start_backing.is_empty(), "kept while it is open");
     h.state.close_start_panel();
     assert!(h.state.start_backing.is_empty(), "and dropped as it closes");
     crate::animclock::step(&mut h.state, late());
     assert_eq!(h.state.scene.opacity(tree), None, "gone at its end");
-    assert!(
-        h.state.start_backdrop.is_some(),
-        "its glass is kept for the next open"
-    );
+    assert!(h.state.start_backdrop.is_some(), "its glass is kept for the next open");
 }

@@ -19,9 +19,7 @@ pub fn blur(cov: &[f64], w: usize, h: usize, sigma: f64) -> Vec<f64> {
         for i in 0..len {
             let lo = i.saturating_sub(r);
             let hi = (i + r).min(len - 1);
-            dst[at + i * step] = (lo..=hi)
-                .map(|j| src[at + j * step] * weights[j + r - i])
-                .sum();
+            dst[at + i * step] = (lo..=hi).map(|j| src[at + j * step] * weights[j + r - i]).sum();
         }
     };
     let mut across = vec![0.0; w * h];
@@ -57,15 +55,10 @@ mod tests {
     #[test]
     fn a_blurred_edge_is_half_shaded_on_its_line() {
         let (w, h) = (40, 15);
-        let cov: Vec<f64> = (0..w * h)
-            .map(|i| if i % w < 20 { 1.0 } else { 0.0 })
-            .collect();
+        let cov: Vec<f64> = (0..w * h).map(|i| if i % w < 20 { 1.0 } else { 0.0 }).collect();
         let out = blur(&cov, w, h, 2.0);
         let row = |x: usize| out[7 * w + x];
-        assert!(
-            (row(19) + row(20) - 1.0).abs() < 1e-9,
-            "the pixels astride the edge share it"
-        );
+        assert!((row(19) + row(20) - 1.0).abs() < 1e-9, "the pixels astride the edge share it");
         assert!(row(10) > 0.999 && row(30) < 0.001, "flat far from it");
         assert_eq!(blur(&cov, w, h, 0.0), cov, "no softening");
         for odd in [f64::INFINITY, f64::NAN, -1.0] {

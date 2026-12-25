@@ -47,9 +47,7 @@ impl Replies {
 /// Accepts on `listener` in a task of the current `LocalSet`. Each request goes to `input` as
 /// `Input::Account`; the reply comes back through the returned [`Replies`].
 pub fn serve(listener: StdListener, input: mpsc::Sender<Input>) -> io::Result<Replies> {
-    serve_with(listener, input, |uid| {
-        users::by_uid(uid).map(|a| a.map(|a| a.name))
-    })
+    serve_with(listener, input, |uid| users::by_uid(uid).map(|a| a.map(|a| a.name)))
 }
 
 /// [`serve`], naming peers with `lookup`.
@@ -100,9 +98,7 @@ async fn accept(
         tokio::task::spawn_local(async move {
             let _in_flight = in_flight;
             let Some(user) = name_of(uid, lookup, &threads, WAIT).await else {
-                let refused = AccountReply::Refused {
-                    reason: AccountRefusal::Failed,
-                };
+                let refused = AccountReply::Refused { reason: AccountRefusal::Failed };
                 if let Err(why) = reply(stream, &refused).await {
                     log::info!("account socket: uid {uid}: {why}");
                 }
@@ -127,25 +123,17 @@ async fn answer(
     replies: &Replies,
 ) -> Result<(), String> {
     let read = tokio::time::timeout(WAIT, Frames::new(&mut stream).next()).await;
-    let body = read
-        .map_err(|_| "no request in time".to_string())?
-        .map_err(|e| ipc::error_kind(&e))?;
+    let body =
+        read.map_err(|_| "no request in time".to_string())?.map_err(|e| ipc::error_kind(&e))?;
     let request: AccountRequest = frame::decode(&body).map_err(|e| ipc::error_kind(&e))?;
     let (tx, rx) = oneshot::channel();
     replies.0.borrow_mut().insert(link, tx);
-    let account = Input::Account {
-        link,
-        uid,
-        user,
-        request,
-    };
+    let account = Input::Account { link, uid, user, request };
     if input.send(account).await.is_err() {
         replies.0.borrow_mut().remove(&link);
         return Ok(());
     }
-    let answered = rx
-        .await
-        .map_err(|_| "the daemon dropped the request".to_string())?;
+    let answered = rx.await.map_err(|_| "the daemon dropped the request".to_string())?;
     reply(stream, &answered).await
 }
 
@@ -218,10 +206,7 @@ mod tests {
 
     async fn closed(stream: &mut UnixStream) -> bool {
         let mut buf = [0u8; 64];
-        matches!(
-            tokio::time::timeout(TEST_WAIT, stream.read(&mut buf)).await,
-            Ok(Ok(0) | Err(_))
-        )
+        matches!(tokio::time::timeout(TEST_WAIT, stream.read(&mut buf)).await, Ok(Ok(0) | Err(_)))
     }
 
     #[tokio::test]
@@ -237,22 +222,13 @@ mod tests {
                 let request = AccountRequest::ClearRemotePassword {
                     login_password: zeroize::Zeroizing::new("hunter2".into()),
                 };
-                stream
-                    .write_all(&frame::encode(&request).unwrap())
-                    .await
-                    .unwrap();
+                stream.write_all(&frame::encode(&request).unwrap()).await.unwrap();
                 let got = tokio::time::timeout(TEST_WAIT, rx.recv())
                     .await
                     .expect("an input in time")
                     .expect("the channel is open");
                 let me = users::by_uid(own_uid()).unwrap().unwrap().name;
-                let Input::Account {
-                    link,
-                    uid,
-                    user,
-                    request: got,
-                } = got
-                else {
+                let Input::Account { link, uid, user, request: got } = got else {
                     panic!("an account request, got {got:?}");
                 };
                 assert_eq!((uid, user, got), (own_uid(), me, request));
@@ -280,10 +256,7 @@ mod tests {
                 let mut fifth = UnixStream::connect(&path).await.unwrap();
                 assert!(closed(&mut fifth).await, "the fifth connection is closed");
                 let mut first = open.remove(0);
-                first
-                    .write_all(&frame::encode(&AccountRequest::Status).unwrap())
-                    .await
-                    .unwrap();
+                first.write_all(&frame::encode(&AccountRequest::Status).unwrap()).await.unwrap();
                 let got = tokio::time::timeout(TEST_WAIT, rx.recv()).await;
                 assert!(
                     matches!(got, Ok(Some(Input::Account { .. }))),
@@ -312,9 +285,7 @@ mod tests {
                 let reply = tokio::time::timeout(WAIT / 5, reply_of(&mut silent)).await;
                 assert_eq!(
                     reply.ok(),
-                    Some(AccountReply::Refused {
-                        reason: AccountRefusal::Failed
-                    }),
+                    Some(AccountReply::Refused { reason: AccountRefusal::Failed }),
                     "answered before the request's wait"
                 );
                 assert!(closed(&mut silent).await);
@@ -350,9 +321,6 @@ mod tests {
         while threads.load(Ordering::SeqCst) > 0 && std::time::Instant::now() < deadline {
             tokio::time::sleep(Duration::from_millis(5)).await;
         }
-        assert_eq!(
-            name_of(1, stuck, &threads, TEST_WAIT).await,
-            Some("anna".into())
-        );
+        assert_eq!(name_of(1, stuck, &threads, TEST_WAIT).await, Some("anna".into()));
     }
 }

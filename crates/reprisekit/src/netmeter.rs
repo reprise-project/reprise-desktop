@@ -26,17 +26,12 @@ pub fn font_px(text: &TextRenderer, size_px: u32, row_h: i32, s: i32) -> u32 {
 
 /// (width, height) of the text block.
 pub fn size(text: &TextRenderer, font_px: u32) -> (i32, i32) {
-    let w = WIDEST
-        .iter()
-        .map(|t| text.measure(t, false, font_px))
-        .max()
-        .unwrap_or(0);
+    let w = WIDEST.iter().map(|t| text.measure(t, false, font_px)).max().unwrap_or(0);
     (w, 2 * line_height(text, font_px))
 }
 
 fn line_height(text: &TextRenderer, font_px: u32) -> i32 {
-    text.line(Rect::new(0, 0, 0, 0), false, font_px)
-        .map_or(font_px as i32, |(_, h)| h)
+    text.line(Rect::new(0, 0, 0, 0), false, font_px).map_or(font_px as i32, |(_, h)| h)
 }
 
 /// `lines` are (download, upload), centred in `r` as a block, each right-aligned.
@@ -85,9 +80,7 @@ mod tests {
         let right_edge = |lines: [&str; 2]| {
             let mut c = Canvas::new(r.width as u32, r.height as u32);
             draw(&mut c, &text, r, &lines.map(String::from), ink, px);
-            (0..r.width)
-                .rev()
-                .find(|&x| (0..r.height).any(|y| c.get(x, y) >> 24 != 0))
+            (0..r.width).rev().find(|&x| (0..r.height).any(|y| c.get(x, y) >> 24 != 0))
         };
         let a = right_edge(["\u{2193} 2.4 MB/s", "\u{2191} 12 KB/s"]);
         let b = right_edge(["\u{2193} 999 B/s", "\u{2191} 0 B/s"]);
@@ -114,21 +107,11 @@ mod tests {
         let text = TextRenderer::load(&base.fonts);
         let row = base.taskbar_shape().button_row(&base.metrics);
         let meter = size(&text, font_px(&text, base.fonts.size_px, row, 1));
-        let counts = TaskbarCounts {
-            tray: 2,
-            meter: Some(meter),
-            ..TaskbarCounts::default()
-        };
+        let counts = TaskbarCounts { tray: 2, meter: Some(meter), ..TaskbarCounts::default() };
         let clock = text.measure("12:00", false, base.fonts.size_px);
-        let layout = TaskbarLayout::compute(
-            &base.metrics,
-            &base.taskbar_shape(),
-            400,
-            true,
-            counts,
-            clock,
-        )
-        .scaled(scale);
+        let layout =
+            TaskbarLayout::compute(&base.metrics, &base.taskbar_shape(), 400, true, counts, clock)
+                .scaled(scale);
         let state = TaskbarState {
             clock: "12:00".into(),
             tray_icons: vec![None, None],
@@ -161,16 +144,8 @@ mod tests {
     fn a_side_bar_stacks_the_meter_over_its_clock() {
         use crate::taskbar::{Bands, BarSpan, ClockText, Edge, TaskbarCounts, TaskbarLayout};
         let base = crate::interfaces::theme_for(crate::interface::Interface::Classic);
-        let span = BarSpan {
-            edge: Edge::Left,
-            length: 700,
-            thickness: 100,
-        };
-        let counts = TaskbarCounts {
-            tray: 3,
-            meter: Some((60, 22)),
-            ..TaskbarCounts::default()
-        };
+        let span = BarSpan { edge: Edge::Left, length: 700, thickness: 100 };
+        let counts = TaskbarCounts { tray: 3, meter: Some((60, 22)), ..TaskbarCounts::default() };
         let clock = ClockText { time: 30, date: 0 };
         let l = TaskbarLayout::compute_on(
             &base.metrics,
@@ -194,9 +169,7 @@ mod tests {
             for pct in [100, 125, 150, 200] {
                 for scale in [1, 2] {
                     let (_, l) = bar_at(i, pct, scale, ["", ""]);
-                    let theme = crate::interfaces::theme_for(i)
-                        .with_text_size(pct)
-                        .scaled(scale);
+                    let theme = crate::interfaces::theme_for(i).with_text_size(pct).scaled(scale);
                     let text = TextRenderer::load(&theme.fonts);
                     let text = text.for_output(scale);
                     let r = l.meter.unwrap();

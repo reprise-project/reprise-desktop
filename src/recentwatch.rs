@@ -63,11 +63,7 @@ pub fn setup(state: &mut State) {
     };
     let source = Generic::new(fd, Interest::READ, Mode::Level);
     let added = state.handle.insert_source(source, |_, _, state| {
-        let changed = state
-            .recent
-            .folder_watch
-            .as_mut()
-            .is_some_and(|w| w.drain());
+        let changed = state.recent.folder_watch.as_mut().is_some_and(|w| w.drain());
         follow_recent(state);
         if changed {
             state.check_recent();
@@ -84,10 +80,8 @@ pub fn setup(state: &mut State) {
 /// Watches `user-dirs.dirs`, the document folders the last recent check read from it and the
 /// files the open lists show, each folder added on a file job of its own.
 pub fn follow_recent(state: &mut State) {
-    let mut want = document_wants(
-        &reprisefs::places::user_dirs_file(),
-        &state.recent.document_dir_paths(),
-    );
+    let mut want =
+        document_wants(&reprisefs::places::user_dirs_file(), &state.recent.document_dir_paths());
     want.extend(file_wants(&listed_files(state)));
     let Some(w) = state.recent.folder_watch.as_mut() else {
         return;
@@ -120,11 +114,7 @@ pub fn lists_closed(state: &mut State) {
 
 /// The files the open Documents menus and jump lists show, the Start panel's included.
 fn listed_files(state: &State) -> Vec<PathBuf> {
-    let mut files: Vec<PathBuf> = state
-        .menus
-        .iter()
-        .flat_map(|m| listed_in(&m.kind))
-        .collect();
+    let mut files: Vec<PathBuf> = state.menus.iter().flat_map(|m| listed_in(&m.kind)).collect();
     if let Some(v) = state.start_panel.as_ref() {
         files.extend(v.jump_files().cloned());
     }
@@ -284,11 +274,7 @@ mod tests {
             clears: false,
         };
         let jump = MenuKind::JumpList {
-            rows: vec![
-                Some(JumpRow::Recent(b.clone())),
-                None,
-                Some(JumpRow::Launch),
-            ],
+            rows: vec![Some(JumpRow::Recent(b.clone())), None, Some(JumpRow::Launch)],
             target: Box::new(crate::menuview::JumpTarget {
                 name: "Notepad".into(),
                 launch: None,
@@ -317,9 +303,7 @@ mod tests {
     /// Plans `want` on `w` and runs each add sent out, as the file jobs do, for landing later.
     fn sent(w: &mut DirWatch, want: &[Want]) -> Vec<(PathBuf, crate::dirwatch::Added)> {
         let adds = w.plan(want);
-        (w.send(adds.each()).into_iter())
-            .map(|(dir, add)| (dir, add.run()))
-            .collect()
+        (w.send(adds.each()).into_iter()).map(|(dir, add)| (dir, add.run())).collect()
     }
 
     #[test]
@@ -368,10 +352,7 @@ mod tests {
         let landed = w.land(&folder, added);
         assert_eq!(
             landed,
-            Landed {
-                grew: true,
-                hit: false
-            },
+            Landed { grew: true, hit: false },
             "no event reports a.txt gone, only its folder newly watched"
         );
         assert!(checks(landed), "a folder newly watched checks");

@@ -107,18 +107,7 @@ fn lit_parts(theme: &Theme, n: i32) -> Canvas {
     let mut x = 6;
     for (default, ptr, focus) in buttons {
         let px = theme.fonts.size_px;
-        draw_button(
-            &mut row,
-            &text,
-            &p,
-            at(x, 60),
-            "",
-            default,
-            ptr,
-            true,
-            focus,
-            px,
-        );
+        draw_button(&mut row, &text, &p, at(x, 60), "", default, ptr, true, focus, px);
         x += 66;
     }
     let parts = [
@@ -143,17 +132,8 @@ fn lit_parts(theme: &Theme, n: i32) -> Canvas {
 }
 
 fn theme(style: Style, c: Contrast) -> Theme {
-    let g = Settings {
-        style,
-        contrast: Some(c),
-        ..Settings::default()
-    };
-    cued(interfaces::theme_with(
-        Interface::Glass,
-        reprisekit::blue::Variant::default(),
-        false,
-        &g,
-    ))
+    let g = Settings { style, contrast: Some(c), ..Settings::default() };
+    cued(interfaces::theme_with(Interface::Glass, reprisekit::blue::Variant::default(), false, &g))
 }
 
 fn contrast_row(style: Style, c: Contrast, n: i32) -> Canvas {
@@ -200,11 +180,7 @@ fn contrast_row(style: Style, c: Contrast, n: i32) -> Canvas {
         clock: "3:45 PM".into(),
         ..TaskbarState::default()
     };
-    let counts = TaskbarCounts {
-        tasks: state.tasks.len(),
-        tray: 1,
-        ..TaskbarCounts::default()
-    };
+    let counts = TaskbarCounts { tasks: state.tasks.len(), tray: 1, ..TaskbarCounts::default() };
     let unscaled = theme.scaled(1);
     let layout = TaskbarLayout::compute(
         &unscaled.metrics,
@@ -215,14 +191,7 @@ fn contrast_row(style: Style, c: Contrast, n: i32) -> Canvas {
         text.measure("3:45 PM", false, unscaled.fonts.size_px),
     );
     let mut bar = Canvas::new((W * n) as u32, (layout.height * n) as u32);
-    look::draw_taskbar(
-        &mut bar,
-        &theme,
-        &text,
-        &start_text,
-        &layout.scaled(n),
-        &state,
-    );
+    look::draw_taskbar(&mut bar, &theme, &text, &start_text, &layout.scaled(n), &state);
     let y = (200 - layout.height) * n;
     row.in_device_px(|d| d.blit_canvas(0, y, &bar));
     row

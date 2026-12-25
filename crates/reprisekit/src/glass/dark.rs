@@ -124,10 +124,7 @@ mod tests {
             lightness(outline) > lightness(face) + 0.1,
             "707070 outline {outline:?} stands out of {face:?}"
         );
-        assert!(
-            ink.r > 0xD0 && ink.g > 0xD0 && ink.b > 0xD0,
-            "black ink turns light, got {ink:?}"
-        );
+        assert!(ink.r > 0xD0 && ink.g > 0xD0 && ink.b > 0xD0, "black ink turns light, got {ink:?}");
     }
 
     #[test]
@@ -138,10 +135,7 @@ mod tests {
             assert!(a.abs_diff(b) <= 1, "3399FF keeps, got {kept:?}");
         }
         let pale = remap_color(Color::rgb(0xE5, 0xF1, 0xFB));
-        assert!(
-            pale.b > pale.r,
-            "a pale blue face stays blue when dark, got {pale:?}"
-        );
+        assert!(pale.b > pale.r, "a pale blue face stays blue when dark, got {pale:?}");
     }
 
     #[test]
@@ -173,11 +167,7 @@ mod tests {
     fn alpha_is_untouched_and_shadows_and_clear_pixels_keep() {
         assert_eq!(remap_px(0), 0, "a clear pixel stays clear");
         let shadow = 0x4000_0000;
-        assert_eq!(
-            remap_px(shadow),
-            shadow,
-            "a translucent black shadow stays dark"
-        );
+        assert_eq!(remap_px(shadow), shadow, "a translucent black shadow stays dark");
         let half_white = 0x8080_8080;
         assert_eq!(remap_px(half_white) >> 24, 0x80, "alpha is kept");
     }

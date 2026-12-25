@@ -32,12 +32,7 @@ struct Seen {
 
 impl Seen {
     fn of(m: &std::fs::Metadata) -> Seen {
-        Seen {
-            dev: m.dev(),
-            ino: m.ino(),
-            len: m.len(),
-            mtime: (m.mtime(), m.mtime_nsec()),
-        }
+        Seen { dev: m.dev(), ino: m.ino(), len: m.len(), mtime: (m.mtime(), m.mtime_nsec()) }
     }
 }
 
@@ -90,12 +85,7 @@ impl Paged {
         read_as: Option<Encoding>,
         page_bytes: u64,
     ) -> io::Result<Paged> {
-        Paged::from_file(
-            reprisefs::ops::open_regular(path)?,
-            path,
-            read_as,
-            page_bytes,
-        )
+        Paged::from_file(reprisefs::ops::open_regular(path)?, path, read_as, page_bytes)
     }
 
     /// [`Paged::open`] of `file`, opened by the name `path`.
@@ -203,11 +193,7 @@ impl Paged {
 
     /// For Save As.
     pub(crate) fn format(&self) -> Format {
-        Format {
-            encoding: self.encoding,
-            bom: self.start > 0,
-            line_end: self.line_end,
-        }
+        Format { encoding: self.encoding, bom: self.start > 0, line_end: self.line_end }
     }
 
     pub(crate) fn encoding(&self) -> Encoding {
@@ -322,11 +308,7 @@ impl Paged {
         let got = read_full_at(&self.file, &mut head, at)?;
         let head = &head[..got];
         let skip = match self.encoding {
-            Encoding::Utf8 => head
-                .iter()
-                .take(3)
-                .take_while(|&&b| b & 0xC0 == 0x80)
-                .count(),
+            Encoding::Utf8 => head.iter().take(3).take_while(|&&b| b & 0xC0 == 0x80).count(),
             Encoding::Utf16Le | Encoding::Utf16Be if head.len() >= 2 => {
                 match (0xDC00..=0xDFFF).contains(&self.unit_value(head)) {
                     true => 2,
@@ -378,8 +360,7 @@ impl Paged {
                 None => self.cols_before[k] + self.chars_in(&bytes),
             };
             self.starts.push(to);
-            self.breaks_before
-                .push(self.breaks_before[k] + self.breaks_in(&bytes));
+            self.breaks_before.push(self.breaks_before[k] + self.breaks_in(&bytes));
             self.cols_before.push(tail);
         }
         Ok(bytes)
@@ -406,9 +387,7 @@ impl Paged {
 
     /// The page that may hold 0-based line `line`; None while that takes another page counted.
     pub(crate) fn counted_page_of(&self, line: u64) -> Option<usize> {
-        let k = (self.breaks_before)
-            .partition_point(|&b| b <= line)
-            .saturating_sub(1);
+        let k = (self.breaks_before).partition_point(|&b| b <= line).saturating_sub(1);
         (k + 1 >= self.count || k + 1 < self.starts.len()).then_some(k)
     }
 

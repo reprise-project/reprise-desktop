@@ -190,13 +190,7 @@ impl Nav {
                 (None, self.row.hover(l, editing, text, px, &cm, x, y))
             }
             PointerInput::Leave => (None, self.row.leave()),
-            PointerInput::Press {
-                x,
-                y,
-                button: BTN_LEFT,
-                mods,
-                ..
-            } => {
+            PointerInput::Press { x, y, button: BTN_LEFT, mods, .. } => {
                 let Some(hit) = navrow::hit(&self.row, l, self.field(), text, px, &cm, x, y) else {
                     let had = self.focus.is_some();
                     self.blur();
@@ -204,21 +198,11 @@ impl Nav {
                 };
                 (Some(self.press(hit, x, mods.shift, l, ctx)), false)
             }
-            PointerInput::Press {
-                x,
-                y,
-                button: BTN_MIDDLE,
-                ..
-            } => {
+            PointerInput::Press { x, y, button: BTN_MIDDLE, .. } => {
                 let hit = navrow::hit(&self.row, l, self.field(), text, px, &cm, x, y);
                 (hit.and_then(|h| self.middle_press(h, x, l, ctx)), false)
             }
-            PointerInput::Release {
-                x,
-                y,
-                button: BTN_LEFT,
-                ..
-            } => {
+            PointerInput::Release { x, y, button: BTN_LEFT, .. } => {
                 let out = self.row.release(l, text, px, &cm, x, y);
                 crate::keys::note_pick(self.focused_edit_mut().and_then(TextEdit::settle_pick));
                 match out {
@@ -238,16 +222,8 @@ impl Nav {
             self.set_focus(Some(Focus::Search));
         }
         let row = &mut self.row;
-        let to = navrow::press_middle(
-            &mut row.search,
-            &mut row.crumbs.edit,
-            hit,
-            x,
-            l,
-            text,
-            px,
-            &cm,
-        )?;
+        let to =
+            navrow::press_middle(&mut row.search, &mut row.crumbs.edit, hit, x, l, text, px, &cm)?;
         self.focus = Some(to);
         self.paste_to = Some(to);
         crate::keys::note_paste_primary();
@@ -504,26 +480,18 @@ impl Nav {
 
     /// The row; the address's open lists are [`Nav::draw_lists`], drawn last.
     pub fn draw(&self, c: &mut Canvas, l: &Layout, ctx: &Ctx) {
-        let p = Paint {
-            s: 1,
-            ..ctx.theme.paint()
-        };
+        let p = Paint { s: 1, ..ctx.theme.paint() };
         let (px, cm) = (ctx.theme.fonts.size_px, ctx.theme.controls());
         let caret = Caret::new(self.keyboard, ctx.caret_on);
         let field = self.field();
-        navrow::draw(
-            c, &ctx.text, &p, &self.row, l, field, self.focus, caret, px, &cm,
-        );
+        navrow::draw(c, &ctx.text, &p, &self.row, l, field, self.focus, caret, px, &cm);
     }
 
     pub fn draw_lists(&self, c: &mut Canvas, l: &Layout, ctx: &Ctx) {
         let Some(edit) = self.field() else {
             return;
         };
-        let p = Paint {
-            s: 1,
-            ..ctx.theme.paint()
-        };
+        let p = Paint { s: 1, ..ctx.theme.paint() };
         let al = addressbar::field_layout(edit, l.address, &ctx.theme.controls());
         addressbar::draw_list(c, &ctx.text, &p, edit, &al, ctx.theme.fonts.size_px);
     }

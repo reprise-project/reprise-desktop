@@ -23,11 +23,7 @@ fn section<'a>(unit: &'a str, name: &str) -> Vec<&'a str> {
 }
 
 fn assert_is(unit: &str, name: &str, wanted: &[&str]) {
-    assert_eq!(
-        section(unit, name),
-        wanted,
-        "[{name}] holds exactly these lines"
-    );
+    assert_eq!(section(unit, name), wanted, "[{name}] holds exactly these lines");
 }
 
 fn assert_has(unit: &str, name: &str, wanted: &[&str]) {
@@ -108,18 +104,11 @@ fn the_front_port_is_held_by_its_socket_from_boot() {
     assert_is(
         &socket,
         "Socket",
-        &[
-            "ListenStream=3389",
-            "BindIPv6Only=both",
-            "Backlog=1024",
-            "Accept=no",
-        ],
+        &["ListenStream=3389", "BindIPv6Only=both", "Backlog=1024", "Accept=no"],
     );
     assert_is(&socket, "Install", &["WantedBy=sockets.target"]);
     assert!(
-        !section(&socket, "Unit")
-            .iter()
-            .any(|l| l.starts_with("PartOf=")),
+        !section(&socket, "Unit").iter().any(|l| l.starts_with("PartOf=")),
         "the port stays held while reprise-login or the front restarts"
     );
 }
@@ -130,11 +119,7 @@ fn the_handover_socket_is_owner_only() {
     assert_has(
         &socket,
         "Socket",
-        &[
-            "ListenStream=%t/reprise-rdp/handover.sock",
-            "SocketMode=0600",
-            "DirectoryMode=0700",
-        ],
+        &["ListenStream=%t/reprise-rdp/handover.sock", "SocketMode=0600", "DirectoryMode=0700"],
     );
     assert_has(&socket, "Install", &["WantedBy=sockets.target"]);
 }
@@ -209,10 +194,7 @@ fn the_login_settings_action_asks_an_administrator_every_time() {
     ] {
         assert!(policy.contains(want), "the policy has `{want}`: {policy}");
     }
-    assert!(
-        !policy.contains("_keep"),
-        "no authorization is kept: {policy}"
-    );
+    assert!(!policy.contains("_keep"), "no authorization is kept: {policy}");
 }
 
 #[test]

@@ -26,11 +26,8 @@ const SAMPLE: &str = "sample";
 /// The Appearance page's sample at its smallest.
 const SAMPLE_RECT: Rect = Rect::new(73, 66, 350, 188);
 const ROW_Y: i32 = 268;
-const INTERFACES: [(&str, Interface); 3] = [
-    ("classic", Interface::Classic),
-    ("blue", Interface::Blue),
-    ("glass", Interface::Glass),
-];
+const INTERFACES: [(&str, Interface); 3] =
+    [("classic", Interface::Classic), ("blue", Interface::Blue), ("glass", Interface::Glass)];
 
 fn interface_label(i: Interface) -> String {
     match i {
@@ -71,14 +68,8 @@ pub enum Page {
 }
 
 impl Page {
-    pub const ALL: [Page; 6] = [
-        Page::Import,
-        Page::Interface,
-        Page::Look,
-        Page::Picture,
-        Page::Background,
-        Page::Ready,
-    ];
+    pub const ALL: [Page; 6] =
+        [Page::Import, Page::Interface, Page::Look, Page::Picture, Page::Background, Page::Ready];
 
     fn at(self, step: isize) -> Page {
         let i = Page::ALL.iter().position(|p| *p == self).unwrap_or(0) as isize + step;
@@ -332,9 +323,8 @@ impl Welcome {
                 let face = self.face.draw(u.px(userpicture::PREVIEW_PX));
                 let mut items = userpicture::items(x, PICKER_Y, face, u);
                 // Back holds the B.
-                if let Some(Control::Button { label, .. }) = (items.iter_mut())
-                    .find(|i| i.id == BROWSE)
-                    .map(|i| &mut i.control)
+                if let Some(Control::Button { label, .. }) =
+                    (items.iter_mut()).find(|i| i.id == BROWSE).map(|i| &mut i.control)
                 {
                     *label = tr!("welcome-browse");
                 }
@@ -346,9 +336,8 @@ impl Welcome {
                 if let Some(grid) = items.iter_mut().find(|i| i.id == userpicture::STOCK) {
                     grid.name = Some(tr!("welcome-picture-pictures"));
                     if let Control::IconList(l) = &mut grid.control {
-                        l.selected = self
-                            .stock
-                            .and_then(|p| userpic::ALL.iter().position(|q| *q == p));
+                        l.selected =
+                            self.stock.and_then(|p| userpic::ALL.iter().position(|q| *q == p));
                         // Each pick is the account's at once, so the arrows only move the focus.
                         l.keyed = Some(l.selected.unwrap_or(0));
                     }
@@ -412,10 +401,7 @@ impl Welcome {
             Item::new(
                 WALLPAPER,
                 Rect::new(lx, BACKGROUND_Y, list_w, list_h),
-                Control::ListBox {
-                    list: w.list.clone(),
-                    icons: w.icons.clone(),
-                },
+                Control::ListBox { list: w.list.clone(), icons: w.icons.clone() },
             )
             .named(tr!("welcome-background-pictures")),
             Item::button_at(
@@ -446,11 +432,7 @@ impl Welcome {
                 )
             }),
             (k.launcher.as_ref()).map(|c| {
-                tr!(
-                    "welcome-ready-launcher",
-                    keys = shown_chord(c),
-                    enter = shown_chord("Enter")
-                )
+                tr!("welcome-ready-launcher", keys = shown_chord(c), enter = shown_chord("Enter"))
             }),
             (k.clipboard.as_ref()).map(|c| tr!("welcome-ready-clipboard", keys = shown_chord(c))),
             Some(tr!("welcome-ready-settings")),
@@ -465,10 +447,8 @@ impl Welcome {
         let Some((link, desktop)) = &self.import else {
             return Vec::new();
         };
-        let paragraphs = [
-            tr!("welcome-import-found", desktop = desktop.as_str()),
-            tr!("welcome-import-how"),
-        ];
+        let paragraphs =
+            [tr!("welcome-import-found", desktop = desktop.as_str()), tr!("welcome-import-how")];
         text_and_links(IMPORT_TEXT, &paragraphs, [link], text, forms)
     }
 
@@ -542,11 +522,9 @@ impl Welcome {
     /// Those of the background list's rows in view, laid out with `cm`; none off that page.
     pub fn wallpapers_in_view(&self, cm: &crate::metrics::ControlMetrics) -> &[String] {
         let form = &self.wizard.form;
-        let (Page::Background, Some(rect), Some(Control::ListBox { list, .. })) = (
-            self.page,
-            form.rect(WALLPAPER),
-            form.item(WALLPAPER).map(|i| &i.control),
-        ) else {
+        let (Page::Background, Some(rect), Some(Control::ListBox { list, .. })) =
+            (self.page, form.rect(WALLPAPER), form.item(WALLPAPER).map(|i| &i.control))
+        else {
             return &[];
         };
         let values = &self.wallpapers.values;
@@ -557,10 +535,7 @@ impl Welcome {
 
     pub fn picked_wallpaper(&self) -> Option<&str> {
         let l = &self.wallpapers;
-        l.list
-            .selected
-            .and_then(|i| l.values.get(i))
-            .map(String::as_str)
+        l.list.selected.and_then(|i| l.values.get(i)).map(String::as_str)
     }
 
     pub fn set_screen(&mut self, screen: Screen) {
@@ -717,12 +692,7 @@ mod tests {
     use crate::theme::FontConfig;
 
     fn picks() -> Picks {
-        Picks {
-            interface: Interface::Classic,
-            dark: false,
-            text_size: 100,
-            wallpaper: None,
-        }
+        Picks { interface: Interface::Classic, dark: false, text_size: 100, wallpaper: None }
     }
 
     fn wallpapers() -> Wallpapers {
@@ -730,24 +700,14 @@ mod tests {
         Wallpapers {
             list: ListBox::new(rows.iter().map(|r| r.to_string()).collect(), Some(1)),
             icons: vec![None; 3],
-            values: vec![
-                String::new(),
-                "reprise:tarn/blue".into(),
-                "reprise:flow".into(),
-            ],
+            values: vec![String::new(), "reprise:tarn/blue".into(), "reprise:flow".into()],
         }
     }
 
     fn links() -> Vec<Link> {
         vec![
-            Link {
-                id: "settings",
-                label: "Open &Settings".into(),
-            },
-            Link {
-                id: "import",
-                label: "&Import from Another Desktop".into(),
-            },
+            Link { id: "settings", label: "Open &Settings".into() },
+            Link { id: "import", label: "&Import from Another Desktop".into() },
         ]
     }
 
@@ -812,11 +772,7 @@ mod tests {
         let (mut late, text) = welcome(&theme);
         late.go(Page::Look, &text, &theme);
         late.offer_import(links().remove(1), "GNOME".into(), false, &text, &theme);
-        assert_eq!(
-            late.page,
-            Page::Look,
-            "found late, it leaves the page shown"
-        );
+        assert_eq!(late.page, Page::Look, "found late, it leaves the page shown");
     }
 
     #[test]
@@ -834,11 +790,7 @@ mod tests {
                 _ => None,
             };
         assert_eq!(preview(&w), Some(userpic::draw(p, userpicture::PREVIEW_PX)));
-        assert_eq!(
-            w.event(changed, &text, &theme),
-            Outcome::Redraw,
-            "picked already"
-        );
+        assert_eq!(w.event(changed, &text, &theme), Outcome::Redraw, "picked already");
         let browsed = userpic::draw(userpic::ALL[0], userpicture::PREVIEW_PX);
         w.browsed(browsed.clone(), &theme);
         assert_eq!(userpicture::picked(&w.wizard.form), None);
@@ -855,11 +807,7 @@ mod tests {
         let filled = |n: usize| {
             let mut list = ListBox::new((0..n).map(|i| format!("row {i}")).collect(), None);
             list.select(2, 7);
-            Wallpapers {
-                icons: vec![None; n],
-                values: vec![String::new(); n],
-                list,
-            }
+            Wallpapers { icons: vec![None; n], values: vec![String::new(); n], list }
         };
         w.set_wallpapers(filled(30));
         let list = |w: &mut Welcome| match w.wizard.form.item_mut(WALLPAPER).map(|i| &mut i.control)
@@ -908,11 +856,7 @@ mod tests {
         assert!((2..40).contains(&shown), "a page of rows, not {shown}");
         assert_eq!(w.wallpapers_in_view(&cm), &values[20..20 + shown]);
         scroll(&mut w, 60 - shown);
-        assert_eq!(
-            w.wallpapers_in_view(&cm),
-            &values[60 - shown..],
-            "the last page"
-        );
+        assert_eq!(w.wallpapers_in_view(&cm), &values[60 - shown..], "the last page");
     }
 
     #[test]
@@ -927,11 +871,7 @@ mod tests {
             let ev = w.wizard.form.key(Key::Right);
             assert_eq!(w.event(ev, &text, &theme), Outcome::Redraw);
         }
-        assert_eq!(
-            userpicture::picked(&w.wizard.form),
-            None,
-            "the arrows pick nothing"
-        );
+        assert_eq!(userpicture::picked(&w.wizard.form), None, "the arrows pick nothing");
         let mut tree = Tree::window("", CLIENT);
         w.access(&mut tree, &text, theme.fonts.size_px);
         let third = userpic::ALL[2];
@@ -940,10 +880,7 @@ mod tests {
             Some(tree.focus()),
             "a reader is on the third picture"
         );
-        assert!(
-            tree.find(Role::ListBox, "Pictures").is_some(),
-            "the grid is named"
-        );
+        assert!(tree.find(Role::ListBox, "Pictures").is_some(), "the grid is named");
         let ev = w.wizard.form.key(Key::Space);
         assert_eq!(w.event(ev, &text, &theme), Outcome::Picture(third));
     }
@@ -972,11 +909,7 @@ mod tests {
         let rows: Vec<String> = (0..30).map(|i| format!("row {i}")).collect();
         let mut list = ListBox::new(rows, None);
         list.select(25, 7);
-        let filled = Wallpapers {
-            icons: vec![None; 30],
-            values: vec![String::new(); 30],
-            list,
-        };
+        let filled = Wallpapers { icons: vec![None; 30], values: vec![String::new(); 30], list };
         w.set_wallpapers(filled.clone());
         let top = |w: &Welcome| match w.wizard.form.item(WALLPAPER).map(|i| &i.control) {
             Some(Control::ListBox { list, .. }) => list.top,
@@ -1074,11 +1007,7 @@ mod tests {
     fn the_last_page_names_the_bound_keys_and_drops_an_unbound_one() {
         let theme = Theme::default();
         let (mut w, text) = welcome(&theme);
-        w.keys = ReadyKeys {
-            launcher: Some("Ctrl+Alt+L".into()),
-            clipboard: None,
-            overlay: false,
-        };
+        w.keys = ReadyKeys { launcher: Some("Ctrl+Alt+L".into()), clipboard: None, overlay: false };
         w.go(Page::Ready, &text, &theme);
         let Some(Control::Lines(lines)) = w.wizard.form.item(KEYS).map(|i| &i.control) else {
             panic!("the keys paragraphs");
@@ -1112,10 +1041,7 @@ mod tests {
     fn skip_closes_and_is_greyed_on_the_last_page() {
         let theme = Theme::default();
         let (mut w, text) = welcome(&theme);
-        assert_eq!(
-            w.event(form::Event::Pressed(wizard::CANCEL), &text, &theme),
-            Outcome::Close
-        );
+        assert_eq!(w.event(form::Event::Pressed(wizard::CANCEL), &text, &theme), Outcome::Close);
         w.go(Page::Ready, &text, &theme);
         assert!(matches!(
             w.wizard.form.item(wizard::CANCEL).unwrap().control,
@@ -1135,10 +1061,7 @@ mod tests {
         w.go(Page::Look, &text, &theme);
         w.wizard.form.set_check(LIGHT, false);
         w.wizard.form.set_check(DARK, true);
-        assert_eq!(
-            w.event(form::Event::Changed(DARK), &text, &theme),
-            Outcome::Picked
-        );
+        assert_eq!(w.event(form::Event::Changed(DARK), &text, &theme), Outcome::Picked);
         assert!(w.picks.dark);
         w.wizard.form.set_combo(TEXT_SIZE, 2);
         w.event(form::Event::Changed(TEXT_SIZE), &text, &theme);
@@ -1150,17 +1073,10 @@ mod tests {
         let theme = Theme::default();
         let text = TextRenderer::load(&theme.fonts);
         for (size, shown, rows) in [(110, 1, 6), (140, 2, 6), (300, 4, 5), (0, 0, 5)] {
-            let at = Picks {
-                text_size: size,
-                ..picks()
-            };
+            let at = Picks { text_size: size, ..picks() };
             let mut w = Welcome::new(at, theme.clone(), links(), &text, &theme);
             w.go(Page::Look, &text, &theme);
-            assert_eq!(
-                w.wizard.form.combo_selected(TEXT_SIZE),
-                Some(shown),
-                "{size}%"
-            );
+            assert_eq!(w.wizard.form.combo_selected(TEXT_SIZE), Some(shown), "{size}%");
             assert_eq!(w.sizes.len(), rows, "{size}%");
             w.wizard.form.set_check(LIGHT, false);
             w.wizard.form.set_check(DARK, true);
@@ -1214,10 +1130,7 @@ mod tests {
             draw(&mut c, &text, &theme.paint(), &w, true, theme.fonts.size_px);
             window.push(c.get(8, 200));
         }
-        assert_eq!(
-            window[4], window[0],
-            "the left of the body is the window colour"
-        );
+        assert_eq!(window[4], window[0], "the left of the body is the window colour");
     }
 
     #[test]
@@ -1249,10 +1162,7 @@ mod tests {
             for s in [1, 2] {
                 let theme = interfaces::theme_for(i).scaled(s);
                 let text = TextRenderer::load(&theme.fonts);
-                let picks = Picks {
-                    interface: i,
-                    ..picks()
-                };
+                let picks = Picks { interface: i, ..picks() };
                 let mut w = Welcome::new(picks, interfaces::theme_for(i), links(), &text, &theme);
                 w.set_wallpapers(wallpapers());
                 w.set_face(Face::Stock(userpic::ALL[1]), &theme);
@@ -1276,10 +1186,7 @@ mod tests {
                 for s in [1, 2] {
                     let theme = interfaces::theme_for(i).with_form_text(pct).scaled(s);
                     let text = TextRenderer::load(&theme.fonts);
-                    let picks = Picks {
-                        interface: i,
-                        ..picks()
-                    };
+                    let picks = Picks { interface: i, ..picks() };
                     let sample = interfaces::theme_for(i);
                     let mut w = Welcome::new(picks, sample, links(), &text, &theme);
                     w.set_wallpapers(wallpapers());
@@ -1295,11 +1202,7 @@ mod tests {
                 }
             }
         }
-        assert_eq!(
-            cut,
-            Vec::new(),
-            "(interface, text size, scale, page, line, ink rows cut)"
-        );
+        assert_eq!(cut, Vec::new(), "(interface, text size, scale, page, line, ink rows cut)");
     }
 
     #[test]

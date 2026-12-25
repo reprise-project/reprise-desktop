@@ -49,22 +49,13 @@ fn locked_with(
 }
 
 fn over_picture(h: &Harness) -> bool {
-    h.state
-        .lock
-        .console
-        .as_ref()
-        .unwrap()
-        .view
-        .model
-        .over_picture
+    h.state.lock.console.as_ref().unwrap().view.model.over_picture
 }
 
 /// Whether each cover's wall holds pixels, None without one.
 fn walls(h: &Harness) -> Vec<Option<bool>> {
     let l = h.state.lock.console.as_ref().unwrap();
-    (l.view.covers.iter())
-        .map(|c| c.wall.map(|w| h.state.scene.buffer_has_pixels(w)))
-        .collect()
+    (l.view.covers.iter()).map(|c| c.wall.map(|w| h.state.scene.buffer_has_pixels(w))).collect()
 }
 
 #[test]
@@ -73,26 +64,10 @@ fn the_lock_shows_the_login_background_login_toml_names() {
     let dir = scratch("named", &toml);
     for interface in ["classic", "blue", "glass"] {
         let (h, _daemon) = locked(interface, &dir, true);
-        assert!(
-            over_picture(&h),
-            "{interface}: the screen lies over the picture"
-        );
-        assert_eq!(
-            walls(&h),
-            [Some(true)],
-            "{interface}: the picture fills the cover"
-        );
-        let shown = h
-            .state
-            .lock
-            .back
-            .get((64, 48))
-            .expect("composed at the output's size");
-        assert_eq!(
-            shown.get(10, 10),
-            0xFFFF_0000,
-            "{interface}: the named picture, stretched"
-        );
+        assert!(over_picture(&h), "{interface}: the screen lies over the picture");
+        assert_eq!(walls(&h), [Some(true)], "{interface}: the picture fills the cover");
+        let shown = h.state.lock.back.get((64, 48)).expect("composed at the output's size");
+        assert_eq!(shown.get(10, 10), 0xFFFF_0000, "{interface}: the named picture, stretched");
         let cover = &h.state.lock.console.as_ref().unwrap().view.covers[0];
         assert!(
             (h.state.scene.outputs_drawing(&[cover.rect.into()])).is_empty(),
@@ -108,14 +83,8 @@ fn under_high_contrast_the_lock_keeps_its_backdrop_over_a_named_background() {
     let scheme = "color_scheme = \"High Contrast White\"\n";
     for interface in ["classic", "glass"] {
         let (h, _daemon) = locked_with(interface, scheme, &dir, true);
-        assert!(
-            h.state.lock.back.shows(),
-            "{interface}: the picture is read"
-        );
-        assert!(
-            !over_picture(&h),
-            "{interface}: the screen lies over its backdrop"
-        );
+        assert!(h.state.lock.back.shows(), "{interface}: the picture is read");
+        assert!(!over_picture(&h), "{interface}: the screen lies over its backdrop");
         assert_eq!(walls(&h), [None], "{interface}: no picture on the cover");
         let backdrop = (crate::logonview::backdrop(&h.state))
             .unwrap_or_else(|| h.state.config.theme.colors.background.as_f32());
@@ -141,10 +110,7 @@ fn a_high_contrast_login_scheme_leaves_the_picture_off_the_lock() {
     let blue = format!("[login]\ninterface = \"blue\"\n{picture}{scheme}");
     let blue = scratch("login-contrast-blue", &blue);
     let (h, _daemon) = locked("classic", &blue, true);
-    assert!(
-        h.state.lock.back.shows(),
-        "Blue has no High Contrast scheme"
-    );
+    assert!(h.state.lock.back.shows(), "Blue has no High Contrast scheme");
 }
 
 #[test]
@@ -157,28 +123,11 @@ fn the_login_screens_high_contrast_switch_outranks_its_scheme_for_the_picture() 
         let want = [((4, 4), 1)];
         let session = reprisekit::interface::Interface::Classic;
         let config = dir.join("login.toml");
-        compose(
-            &config,
-            &dir.join("background"),
-            session,
-            switched,
-            None,
-            &[],
-            &want,
-        )
+        compose(&config, &dir.join("background"), session, switched, None, &[], &want)
     };
-    assert!(
-        matches!(compose(&plain, Some(true)), Read::Unset),
-        "switched on"
-    );
-    assert!(
-        matches!(compose(&plain, Some(false)), Read::New(..)),
-        "switched off"
-    );
-    assert!(
-        matches!(compose(&plain, None), Read::New(..)),
-        "never switched"
-    );
+    assert!(matches!(compose(&plain, Some(true)), Read::Unset), "switched on");
+    assert!(matches!(compose(&plain, Some(false)), Read::New(..)), "switched off");
+    assert!(matches!(compose(&plain, None), Read::New(..)), "never switched");
     assert!(
         matches!(compose(&contrast, Some(false)), Read::New(..)),
         "switched off over a High Contrast scheme"
@@ -223,25 +172,16 @@ fn without_a_named_background_or_reprise_login_the_lock_keeps_its_backdrop() {
     let unset = scratch("unset", "[login]\nshow_users = true\n");
     let toml = format!("[login]\nbackground = \"{BACKGROUND_PICTURE}\"\n");
     let named = scratch("elsewhere", &toml);
-    for (dir, linked, why) in [
-        (&unset, true, "unset"),
-        (&named, false, "another display manager"),
-    ] {
+    for (dir, linked, why) in [(&unset, true, "unset"), (&named, false, "another display manager")]
+    {
         for interface in ["classic", "blue"] {
             let (h, _daemon) = locked(interface, dir, linked);
             assert!(!over_picture(&h), "{interface}, {why}");
-            assert_eq!(
-                walls(&h),
-                [None],
-                "{interface}, {why}: the backdrop colour alone"
-            );
+            assert_eq!(walls(&h), [None], "{interface}, {why}: the backdrop colour alone");
         }
         let (h, _daemon) = locked("glass", dir, linked);
         assert!(!over_picture(&h), "glass, {why}");
-        assert!(
-            !h.state.lock.back.shows(),
-            "glass, {why}: the user's own wallpaper"
-        );
+        assert!(!h.state.lock.back.shows(), "glass, {why}: the user's own wallpaper");
     }
 }
 
@@ -278,9 +218,6 @@ fn an_output_plugged_in_while_a_read_runs_gets_its_picture() {
         assert!(std::time::Instant::now() < end, "the background reads land");
         h.run_for(5);
     }
-    assert!(
-        h.state.lock.back.get((80, 60)).is_some(),
-        "composed for TEST-2"
-    );
+    assert!(h.state.lock.back.get((80, 60)).is_some(), "composed for TEST-2");
     assert_eq!(walls(&h), [Some(true), Some(true)]);
 }

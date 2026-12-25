@@ -38,11 +38,7 @@ fn the_moved_check_boxes_live_on_screen_capture() {
     assert_moved(cap::RECORD_SOUND, Page::Sound, Page::ScreenCapture);
     let s = built();
     assert!(s.pages[Page::Advanced.index()].item(cap::SAVE).is_none());
-    assert!(
-        s.pages[Page::Sound.index()]
-            .item(cap::RECORD_SOUND)
-            .is_none()
-    );
+    assert!(s.pages[Page::Sound.index()].item(cap::RECORD_SOUND).is_none());
     assert_eq!(Page::ScreenCapture.slug(), "screen-capture");
     let mut keys = keys_on(&s, Page::ScreenCapture);
     keys.sort();
@@ -121,10 +117,7 @@ fn the_format_rate_and_audio_rows_swap_their_controls() {
     assert_eq!(got.recording_rate, "constant");
     let f = capture(&sheet);
     assert!(f.item(cap::BITRATE).is_some() && f.item(cap::QUALITY).is_none());
-    assert_eq!(
-        rows(&sheet, p, cap::FRAME_RATE).0[0],
-        "Screen rate (60 at most)"
-    );
+    assert_eq!(rows(&sheet, p, cap::FRAME_RATE).0[0], "Screen rate (60 at most)");
     pick(&mut sheet, &mut got, p, cap::RATE, 0);
     assert_eq!(rows(&sheet, p, cap::FRAME_RATE).0[0], "Screen rate");
 
@@ -154,28 +147,17 @@ fn the_sound_rows_grey_with_record_off_and_vbr_needs_opus() {
     let mut got = Settings::default();
     let p = Page::ScreenCapture;
     assert!(!got.screenshot_record_sound);
-    for id in [
-        cap::RECORD_MICROPHONE,
-        cap::AUDIO_CODEC,
-        cap::AUDIO_BITRATE,
-        cap::AUDIO_VBR,
-    ] {
+    for id in [cap::RECORD_MICROPHONE, cap::AUDIO_CODEC, cap::AUDIO_BITRATE, cap::AUDIO_VBR] {
         assert!(!enabled(capture(&sheet), id), "{id} greys with no sound");
     }
     tick(&mut sheet, &mut got, p, cap::RECORD_SOUND, true);
     assert!(enabled(capture(&sheet), cap::AUDIO_BITRATE));
     assert!(enabled(capture(&sheet), cap::RECORD_MICROPHONE));
-    assert!(
-        !got.screenshot_record_microphone,
-        "the microphone stays off"
-    );
+    assert!(!got.screenshot_record_microphone, "the microphone stays off");
     tick(&mut sheet, &mut got, p, cap::RECORD_MICROPHONE, true);
     assert!(got.screenshot_record_microphone && got.screenshot_record_sound);
     tick(&mut sheet, &mut got, p, cap::RECORD_SOUND, false);
-    assert!(
-        !enabled(capture(&sheet), cap::RECORD_MICROPHONE),
-        "greys again, still ticked"
-    );
+    assert!(!enabled(capture(&sheet), cap::RECORD_MICROPHONE), "greys again, still ticked");
     assert_eq!(capture(&sheet).checked(cap::RECORD_MICROPHONE), Some(true));
     tick(&mut sheet, &mut got, p, cap::RECORD_SOUND, true);
     assert!(!enabled(capture(&sheet), cap::AUDIO_VBR), "AAC has no VBR");
@@ -203,10 +185,7 @@ fn the_software_row_names_the_codecs_cpu_encoder() {
 #[test]
 fn the_probe_greys_what_does_not_work_for_the_codec_shown() {
     let mut sheet = built();
-    let s = Settings {
-        recording_codec: "h265".into(),
-        ..Settings::default()
-    };
+    let s = Settings { recording_codec: "h265".into(), ..Settings::default() };
     write(&mut sheet, &s, &[], &system_layout(None, None));
     let page = &mut sheet.pages[Page::ScreenCapture.index()];
     cap::grey(page, &s, Some(&probed()));
@@ -219,10 +198,7 @@ fn the_probe_greys_what_does_not_work_for_the_codec_shown() {
     assert_eq!(greyed(page, cap::AUDIO_CODEC), [false, false, true]);
     let h264 = Settings::default();
     cap::grey(page, &h264, Some(&probed()));
-    assert_eq!(
-        greyed(page, cap::ENCODER),
-        [false, false, true, true, false]
-    );
+    assert_eq!(greyed(page, cap::ENCODER), [false, false, true, true, false]);
     cap::grey(page, &h264, None);
     for id in [cap::CODEC, cap::ENCODER, cap::AUDIO_CODEC] {
         assert!(greyed(page, id).iter().all(|g| !g), "{id}: nothing known");
@@ -232,30 +208,20 @@ fn the_probe_greys_what_does_not_work_for_the_codec_shown() {
 #[test]
 fn the_status_line_follows_the_probe() {
     let mut sheet = built();
-    let av1 = Settings {
-        recording_codec: "av1".into(),
-        ..Settings::default()
-    };
+    let av1 = Settings { recording_codec: "av1".into(), ..Settings::default() };
     let page = &mut sheet.pages[Page::ScreenCapture.index()];
     for (state, s, want) in [
         (ProbeState::Unknown, &av1, ""),
         (ProbeState::Checking, &av1, "Checking encoders..."),
         (ProbeState::Failed, &av1, "Encoders could not be checked."),
-        (
-            ProbeState::Done(probed()),
-            &av1,
-            "No AV1 encoder works here.",
-        ),
+        (ProbeState::Done(probed()), &av1, "No AV1 encoder works here."),
         (ProbeState::Done(probed()), &Settings::default(), ""),
     ] {
         cap::show_probe(page, s, &state);
         assert_eq!(status_line(page), want, "{state:?}");
     }
     cap::show_probe(page, &av1, &ProbeState::Failed);
-    assert!(
-        greyed(page, cap::ENCODER).iter().all(|g| !g),
-        "a failed probe greys nothing"
-    );
+    assert!(greyed(page, cap::ENCODER).iter().all(|g| !g), "a failed probe greys nothing");
 }
 
 #[test]
@@ -266,27 +232,9 @@ fn the_status_line_names_sound_that_cannot_be_recorded_and_a_stand_in_encoder() 
         ("h264", "auto", "flac", true, "FLAC can't be recorded here."),
         ("h264", "auto", "flac", false, ""),
         ("av1", "auto", "flac", true, "No AV1 encoder works here."),
-        (
-            "h265",
-            "nvenc",
-            "flac",
-            true,
-            "FLAC can't be recorded here.",
-        ),
-        (
-            "h265",
-            "nvenc",
-            "aac",
-            true,
-            "Software H.265 (NVENC unavailable)",
-        ),
-        (
-            "h264",
-            "vulkan",
-            "aac",
-            false,
-            "VA-API H.264 (Vulkan unavailable)",
-        ),
+        ("h265", "nvenc", "flac", true, "FLAC can't be recorded here."),
+        ("h265", "nvenc", "aac", true, "Software H.265 (NVENC unavailable)"),
+        ("h264", "vulkan", "aac", false, "VA-API H.264 (Vulkan unavailable)"),
         ("h264", "vaapi", "opus", true, ""),
         ("h265", "software", "aac", false, ""),
     ] {
@@ -319,26 +267,16 @@ fn the_screen_capture_page_pins_its_pixels_in_every_look() {
         ..Settings::default()
     };
     let mut set = with(&s);
-    cap::show_probe(
-        &mut set.pages[Page::ScreenCapture.index()],
-        &s,
-        &ProbeState::Done(probed()),
-    );
+    cap::show_probe(&mut set.pages[Page::ScreenCapture.index()], &s, &ProbeState::Done(probed()));
     let failed = capture_probed(&capture_other(), &ProbeState::Failed);
-    let lossless = Settings {
-        screenshot_format: "jxl".into(),
-        ..Settings::default()
-    };
+    let lossless = Settings { screenshot_format: "jxl".into(), ..Settings::default() };
     let checking = capture_probed(&lossless, &ProbeState::Checking);
     let pins = |sheet: &PropSheet| {
         let row = on_sheet(sheet, row);
         let f = capture(sheet);
         [row_pins_at(f, row, 1), row_pins_at(f, row, 2)]
     };
-    let rows: Vec<_> = [&default, &set, &failed, &checking]
-        .into_iter()
-        .flat_map(pins)
-        .collect();
+    let rows: Vec<_> = [&default, &set, &failed, &checking].into_iter().flat_map(pins).collect();
     check_rows(
         "capture_rows",
         &[
@@ -380,10 +318,7 @@ fn the_record_note_names_the_record_keys_and_the_screen_recorder() {
 #[test]
 fn a_resize_drops_the_record_note_with_the_foot_and_brings_it_back() {
     let full = cap::page(&Settings::default(), Area::MIN);
-    let short = Area {
-        foot: 20,
-        ..Area::MIN
-    };
+    let short = Area { foot: 20, ..Area::MIN };
     let short = cap::page(&Settings::default(), short);
     let mut page = full.clone();
     cap::follow_foot(&mut page, &short);

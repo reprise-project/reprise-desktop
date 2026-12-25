@@ -6,10 +6,7 @@ use reprisekit::glass::Mode;
 use reprisekit::pins::fnv;
 
 fn theme(mode: Mode) -> reprisekit::theme::Theme {
-    let g = reprisekit::glass::Settings {
-        mode,
-        ..Default::default()
-    };
+    let g = reprisekit::glass::Settings { mode, ..Default::default() };
     let i = reprisekit::interface::Interface::Glass;
     reprisekit::interfaces::theme_with(i, reprisekit::blue::Variant::Blue, false, &g)
 }
@@ -85,9 +82,7 @@ fn folder(ctx: &Ctx) -> Folder {
 }
 
 fn labels(f: &Folder) -> Vec<String> {
-    (f.shell.cmdbar.bar.left.iter())
-        .map(|i| i.label.clone())
-        .collect()
+    (f.shell.cmdbar.bar.left.iter()).map(|i| i.label.clone()).collect()
 }
 
 fn select(f: &mut Folder, i: Option<usize>) {
@@ -100,22 +95,11 @@ fn mid(r: Rect) -> (i32, i32) {
 }
 
 fn press(x: i32, y: i32) -> PointerInput {
-    PointerInput::Press {
-        x,
-        y,
-        button: BTN_LEFT,
-        time: 0,
-        mods: Mods::default(),
-    }
+    PointerInput::Press { x, y, button: BTN_LEFT, time: 0, mods: Mods::default() }
 }
 
 fn release(x: i32, y: i32) -> PointerInput {
-    PointerInput::Release {
-        x,
-        y,
-        button: BTN_LEFT,
-        mods: Mods::default(),
-    }
+    PointerInput::Release { x, y, button: BTN_LEFT, mods: Mods::default() }
 }
 
 fn key(sym: u32, mods: Mods, utf8: Option<&str>) -> KeyInput {
@@ -132,10 +116,7 @@ fn plain(sym: u32) -> KeyInput {
 }
 
 fn ctrl(ch: char) -> KeyInput {
-    let mods = Mods {
-        ctrl: true,
-        ..Mods::default()
-    };
+    let mods = Mods { ctrl: true, ..Mods::default() };
     key(ch as u32, mods, None)
 }
 
@@ -150,20 +131,14 @@ fn glass_stacks_the_nav_row_the_command_bar_the_list_and_the_details_pane() {
     let f = folder(&ctx);
     let sl = f.shell_layout(&ctx).expect("Glass takes the shell layout");
     assert_eq!(sl.nav.row.y, 0);
-    assert!(
-        sl.command.y > sl.nav.row.bottom(),
-        "the closing line between"
-    );
+    assert!(sl.command.y > sl.nav.row.bottom(), "the closing line between");
     assert_eq!(sl.list.y, sl.command.bottom());
     assert_eq!(sl.details.bottom(), CLIENT.1);
     assert_eq!(sl.list.bottom(), sl.details.y);
     let (pane, list) = f.layout(&ctx);
     assert_eq!((pane.width, list), (0, sl.list), "no task pane");
     assert!(Folder::bare_caption(&ctx.theme));
-    assert!(
-        f.shell_layout(&blue()).is_none(),
-        "Blue keeps the task pane"
-    );
+    assert!(f.shell_layout(&blue()).is_none(), "Blue keeps the task pane");
     assert!(!Folder::bare_caption(&blue().theme));
 }
 
@@ -217,10 +192,7 @@ fn a_command_runs_its_row_and_organize_lists_delete_and_properties() {
     assert!(f.popup.is_some(), "Organize opens on the press");
     let d = key('d' as u32, Mods::default(), Some("d"));
     let step = f.popup.as_mut().unwrap().key(&d, &ctx);
-    assert_eq!(
-        f.popup_step(step, &s),
-        Outcome::VpnDelete("/settings/7".into())
-    );
+    assert_eq!(f.popup_step(step, &s), Outcome::VpnDelete("/settings/7".into()));
     assert_eq!(f.shell.cmdbar.bar.pressed, None, "Organize lets go");
 }
 
@@ -228,11 +200,7 @@ fn a_command_runs_its_row_and_organize_lists_delete_and_properties() {
 fn organize_properties_on_a_managed_device_opens_its_status() {
     let mut s = snapshot();
     let outs = |row: &Row, s: &nm::Snapshot| -> Vec<Option<Outcome>> {
-        organize(Some(row), s)
-            .into_iter()
-            .take(3)
-            .map(|(_, o)| o)
-            .collect()
+        organize(Some(row), s).into_iter().take(3).map(|(_, o)| o).collect()
     };
     let lan = Row::Device("/dev/1".into());
     assert_eq!(
@@ -240,16 +208,9 @@ fn organize_properties_on_a_managed_device_opens_its_status() {
         Some(Some(Outcome::SavedKeys)),
         "Saved Network Keys is the last row"
     );
-    assert_eq!(
-        outs(&lan, &s),
-        [None, None, Some(Outcome::OpenStatus("/dev/1".into()))]
-    );
+    assert_eq!(outs(&lan, &s), [None, None, Some(Outcome::OpenStatus("/dev/1".into()))]);
     s.devices[0].managed = false;
-    assert_eq!(
-        outs(&lan, &s),
-        [None, None, None],
-        "an unmanaged device greys it"
-    );
+    assert_eq!(outs(&lan, &s), [None, None, None], "an unmanaged device greys it");
 }
 
 #[test]
@@ -270,13 +231,7 @@ fn organize_renames_a_device_that_has_a_profile() {
         .collect();
     assert_eq!(
         labels,
-        [
-            "Rename true",
-            "Delete false",
-            "Properties true",
-            "-",
-            "Saved Network Keys... true"
-        ]
+        ["Rename true", "Delete false", "Properties true", "-", "Saved Network Keys... true"]
     );
     let ctx = glass(Mode::Light);
     let mut f = folder(&ctx);
@@ -311,11 +266,8 @@ fn control_panel_opens_settings_and_its_chevron_lists_the_headings() {
     let (x, y) = mid(bl.segments[1].button);
     f.shell_pointer(&press(x, y), &s, &ctx);
     let (out, _) = f.shell_pointer(&release(x, y), &s, &ctx);
-    let page: Vec<OsString> = vec![
-        "reprise-settings".into(),
-        "--page".into(),
-        "airplane-and-proxy".into(),
-    ];
+    let page: Vec<OsString> =
+        vec!["reprise-settings".into(), "--page".into(), "airplane-and-proxy".into()];
     assert_eq!(out, Some(Outcome::Spawn(page)));
     let (x, y) = mid(bl.segments[2].button);
     f.shell_pointer(&press(x, y), &s, &ctx);
@@ -346,11 +298,7 @@ fn the_search_keeps_the_rows_named_by_its_text_and_esc_brings_them_back() {
     assert_eq!(f.rows.len(), 3);
     assert_eq!(f.list.selected(), Some(1));
     f.key(&plain(keysym::ESCAPE), &s, &ctx);
-    assert_eq!(
-        f.shell.focus,
-        Part::List,
-        "the list takes the keyboard back"
-    );
+    assert_eq!(f.shell.focus, Part::List, "the list takes the keyboard back");
 }
 
 #[test]
@@ -367,16 +315,10 @@ fn a_search_with_no_hits_says_so_until_it_finds_one() {
     assert_eq!(note, Some("No items match your search."));
     f.key(&plain(keysym::ESCAPE), &s, &ctx);
     assert_eq!(f.list.view.note, None);
-    let down = nm::Snapshot {
-        nm_running: false,
-        ..snapshot()
-    };
+    let down = nm::Snapshot { nm_running: false, ..snapshot() };
     f.key(&ctrl('e'), &down, &ctx);
     f.key(&typed('Z'), &down, &ctx);
-    assert_eq!(
-        f.list.view.note, None,
-        "no note while NetworkManager is down"
-    );
+    assert_eq!(f.list.view.note, None, "no note while NetworkManager is down");
 }
 
 #[test]
@@ -455,13 +397,9 @@ fn a_name_with_a_newline_and_a_direction_override_stays_in_its_row_and_pane() {
     f.list.view.selection.set_only(Some(2));
     f.set_details(&s);
     assert_eq!(f.shell.details.facts.title, "Work\nVPN \u{202E}nip");
-    let crumbs: Vec<&str> = (f.shell.nav.row.crumbs.crumbs.iter())
-        .map(|c| c.label.as_str())
-        .collect();
-    assert!(
-        crumbs.iter().all(|c| !c.contains("Work")),
-        "crumbs never show it"
-    );
+    let crumbs: Vec<&str> =
+        (f.shell.nav.row.crumbs.crumbs.iter()).map(|c| c.label.as_str()).collect();
+    assert!(crumbs.iter().all(|c| !c.contains("Work")), "crumbs never show it");
     let mut c = Canvas::new(CLIENT.0 as u32, CLIENT.1 as u32);
     f.draw(&mut c, &ctx);
     f.shell.nav.row.search.edit = reprisekit::textedit::TextEdit::new("vpn", false);
@@ -470,10 +408,7 @@ fn a_name_with_a_newline_and_a_direction_override_stays_in_its_row_and_pane() {
 }
 
 fn alt(ch: char) -> KeyInput {
-    let mods = Mods {
-        alt: true,
-        ..Mods::default()
-    };
+    let mods = Mods { alt: true, ..Mods::default() };
     key(ch as u32, mods, Some(&ch.to_string()))
 }
 
@@ -489,11 +424,7 @@ fn after_enter_in_the_address_the_arrows_move_the_selection() {
         f.key(&typed(ch), &s, &ctx);
     }
     let enter = f.key(&plain(keysym::RETURN), &s, &ctx);
-    assert_eq!(
-        enter,
-        Outcome::NotFound("nowhere".into()),
-        "an unknown name opens nothing"
-    );
+    assert_eq!(enter, Outcome::NotFound("nowhere".into()), "an unknown name opens nothing");
     assert_eq!(f.part(), Part::List);
     f.key(&plain(keysym::DOWN), &s, &ctx);
     assert_eq!(f.list.selected(), Some(1));
@@ -709,20 +640,10 @@ fn the_selection_greys_while_a_commands_menu_or_the_bar_has_the_keyboard() {
     assert!(f.popup.is_none(), "Esc closes the menu");
     assert!(!drawn(&mut f, &ctx), "the list has the keyboard back");
     f.key(&alt('o'), &s, &ctx);
-    assert_eq!(
-        f.shell.cmdbar.bar.pressed,
-        Some(BarHit::Item(0)),
-        "Alt+O holds Organize"
-    );
-    assert!(
-        drawn(&mut f, &ctx),
-        "Organize's menu from Alt+O has the keyboard"
-    );
+    assert_eq!(f.shell.cmdbar.bar.pressed, Some(BarHit::Item(0)), "Alt+O holds Organize");
+    assert!(drawn(&mut f, &ctx), "Organize's menu from Alt+O has the keyboard");
     f.key(&plain(keysym::ESCAPE), &s, &ctx);
-    assert!(
-        !drawn(&mut f, &ctx),
-        "the list has the keyboard back after Alt+O"
-    );
+    assert!(!drawn(&mut f, &ctx), "the list has the keyboard back after Alt+O");
     f.shell.focus = Part::Commands;
     assert!(drawn(&mut f, &ctx), "the command bar has the keyboard");
     let blue = blue();
@@ -772,19 +693,11 @@ fn a_typed_address_that_names_nothing_asks_for_the_cannot_find_box() {
 fn a_vpn_coming_up_reads_connecting_and_its_command_disconnects() {
     let mut v = vpn("Work");
     v.state = nm::VpnState::Connecting;
-    let s = nm::Snapshot {
-        vpns: vec![v],
-        nm_running: true,
-        ..Default::default()
-    };
+    let s = nm::Snapshot { vpns: vec![v], nm_running: true, ..Default::default() };
     let row = Row::Vpn("/settings/7".into());
     assert_eq!(
         commands(Some(&row), &s)[0],
-        (
-            "Dis&connect this VPN".to_string(),
-            true,
-            Some(Outcome::VpnDown("/settings/7".into()))
-        )
+        ("Dis&connect this VPN".to_string(), true, Some(Outcome::VpnDown("/settings/7".into())))
     );
     let status = facts(Some(&row), &s, 1, None).rows[0].1.clone();
     assert_eq!(status, "Connecting");
@@ -799,10 +712,7 @@ fn a_search_pick_is_offered_on_shift_up_and_a_middle_click_pastes_and_filters() 
     for ch in "vp".chars() {
         f.key(&typed(ch), &s, &ctx);
     }
-    let shift = Mods {
-        shift: true,
-        ..Mods::default()
-    };
+    let shift = Mods { shift: true, ..Mods::default() };
     f.key(&key(keysym::HOME, shift, None), &s, &ctx);
     f.key_up(&plain(keysym::SHIFT_L));
     let offered = repriseapp::keys::take_clipboard_for_tests().copy_primary;
@@ -836,9 +746,5 @@ fn a_task_pane_held_under_blue_lets_go_when_the_look_turns_glass() {
     assert!(f.follow_look(&s, &ctx));
     assert_eq!(f.pane.focus, None);
     f.key(&plain(keysym::DOWN), &s, &ctx);
-    assert_ne!(
-        f.list.selected(),
-        Some(0),
-        "Down under Glass moves the list off its first row"
-    );
+    assert_ne!(f.list.selected(), Some(0), "Down under Glass moves the list off its first row");
 }

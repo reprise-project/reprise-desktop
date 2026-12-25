@@ -69,10 +69,7 @@ impl Band {
             [0.0; 3]
         };
         let row = Stops(&self.down).at((y + 0.5) / f64::from(self.h));
-        (
-            255.0,
-            [0, 1, 2].map(|i| (row.1[i] + shift[i]).clamp(0.0, 255.0)),
-        )
+        (255.0, [0, 1, 2].map(|i| (row.1[i] + shift[i]).clamp(0.0, 255.0)))
     }
 }
 
@@ -117,28 +114,16 @@ pub fn caption(s: &Scheme, d: i32) -> PartImage {
     let m = s.metrics;
     let h = m.caption_height;
     let (top, bottom) = dropping(m.dialog_drop.caption, h);
-    band(
-        s,
-        [&s.caption.normal, &s.caption.inactive],
-        h,
-        Some(f64::from(m.radii.caption)),
-        d,
-    )
-    .sizing_at_height(
-        m.dialog_caption_height,
-        Insets::new(m.caption_left, top, m.caption_right, bottom),
-    )
+    band(s, [&s.caption.normal, &s.caption.inactive], h, Some(f64::from(m.radii.caption)), d)
+        .sizing_at_height(
+            m.dialog_caption_height,
+            Insets::new(m.caption_left, top, m.caption_right, bottom),
+        )
 }
 
 /// Square to the screen's edges: the band's rows and shaded ends, no rim.
 pub fn max_caption(s: &Scheme, d: i32) -> PartImage {
-    band(
-        s,
-        [&s.max_caption.normal, &s.max_caption.inactive],
-        s.metrics.max_caption_height,
-        None,
-        d,
-    )
+    band(s, [&s.max_caption.normal, &s.max_caption.inactive], s.metrics.max_caption_height, None, d)
 }
 
 fn side_column(f: &Face, col: i32, n: i32, inward: bool) -> Px {
@@ -166,25 +151,13 @@ fn side(faces: [&Face; 2], n: i32, inward: bool, drop: usize, d: i32) -> PartIma
 pub fn frame_left(s: &Scheme, d: i32) -> PartImage {
     let f = &s.frame_left;
     let m = s.metrics;
-    side(
-        [&f.normal, &f.inactive],
-        m.frame,
-        true,
-        m.dialog_drop.left,
-        d,
-    )
+    side([&f.normal, &f.inactive], m.frame, true, m.dialog_drop.left, d)
 }
 
 pub fn frame_right(s: &Scheme, d: i32) -> PartImage {
     let f = &s.frame_right;
     let m = s.metrics;
-    side(
-        [&f.normal, &f.inactive],
-        m.frame,
-        false,
-        m.dialog_drop.right,
-        d,
-    )
+    side([&f.normal, &f.inactive], m.frame, false, m.dialog_drop.right, d)
 }
 
 /// The side borders' columns turn into the bottom rows, mitred on the diagonal from the outer
@@ -195,16 +168,8 @@ pub fn frame_bottom(s: &Scheme, d: i32) -> PartImage {
     let w = corner + BOTTOM_MIDDLE + corner;
     let mut a = Canvas::new((w * d) as u32, (2 * n * d) as u32);
     let states = [
-        (
-            &s.frame_bottom.normal,
-            &s.frame_left.normal,
-            &s.frame_right.normal,
-        ),
-        (
-            &s.frame_bottom.inactive,
-            &s.frame_left.inactive,
-            &s.frame_right.inactive,
-        ),
+        (&s.frame_bottom.normal, &s.frame_left.normal, &s.frame_right.normal),
+        (&s.frame_bottom.inactive, &s.frame_left.inactive, &s.frame_right.inactive),
     ];
     for (i, (bottom, left, right)) in states.into_iter().enumerate() {
         let rows = stops(bottom.down);
@@ -273,10 +238,7 @@ mod tests {
         for v in crate::blue::Tone::ALL {
             for d in [1, 2] {
                 for (name, paint) in PARTS {
-                    got.push((
-                        format!("{v:?} {name} {d}"),
-                        fnv(&paint(v.scheme(), d).atlas),
-                    ));
+                    got.push((format!("{v:?} {name} {d}"), fnv(&paint(v.scheme(), d).atlas)));
                 }
             }
         }
@@ -406,17 +368,9 @@ mod tests {
             let w = b.width as i32;
             let mid = w / 2;
             assert_eq!(b.get(0, 0), left.get(0, 0), "{v:?} left outer column");
-            assert_eq!(
-                b.get(w - 1, 0),
-                right.get(n - 1, 0),
-                "{v:?} right outer column"
-            );
+            assert_eq!(b.get(w - 1, 0), right.get(n - 1, 0), "{v:?} right outer column");
             assert_eq!(b.get(0, n - 1), b.get(mid, n - 1), "{v:?} left outer row");
-            assert_eq!(
-                b.get(w - 1, n - 1),
-                b.get(mid, n - 1),
-                "{v:?} right outer row"
-            );
+            assert_eq!(b.get(w - 1, n - 1), b.get(mid, n - 1), "{v:?} right outer row");
         }
     }
 }

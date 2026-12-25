@@ -24,17 +24,9 @@ fn wants(file: &Path) -> Vec<Want> {
     let Some(dir) = file.parent() else {
         return Vec::new();
     };
-    let mut out = vec![Want {
-        dir: dir.to_path_buf(),
-        mask,
-        only: named(file),
-    }];
+    let mut out = vec![Want { dir: dir.to_path_buf(), mask, only: named(file) }];
     if let Some(parent) = dir.parent() {
-        out.push(Want {
-            dir: parent.to_path_buf(),
-            mask,
-            only: named(dir),
-        });
+        out.push(Want { dir: parent.to_path_buf(), mask, only: named(dir) });
     }
     out
 }
@@ -127,29 +119,19 @@ mod tests {
         let stopped = StoppedMount::over(&dir);
         let config = crate::config::Config::default();
         let mut h = Harness::with_host(config, crate::compositor::Host::Session);
-        assert!(
-            h.state.env.proxy.is_empty(),
-            "the session starts without it"
-        );
+        assert!(h.state.env.proxy.is_empty(), "the session starts without it");
         crate::fsjobs::setup(&mut h.state);
         setup(&mut h.state);
         h.dispatch();
         drop(stopped);
-        h.until("the stopped folder's sync lands", |s| {
-            !s.proxy_watch.syncing()
-        });
+        h.until("the stopped folder's sync lands", |s| !s.proxy_watch.syncing());
         let fresh = dir.with_extension("new");
         std::fs::create_dir_all(&fresh).expect("mkdir");
         let http = ("http_proxy", "http://a:1".to_string());
-        reprisefs::proxy::write(
-            &fresh.join(reprisefs::proxy::FILE),
-            std::slice::from_ref(&http),
-        )
-        .expect("write");
+        reprisefs::proxy::write(&fresh.join(reprisefs::proxy::FILE), std::slice::from_ref(&http))
+            .expect("write");
         std::fs::rename(&fresh, &dir).expect("the folder answers with the file");
-        h.until("the proxy lands", |s| {
-            s.env.proxy == [(http.0.to_string(), http.1.clone())]
-        });
+        h.until("the proxy lands", |s| s.env.proxy == [(http.0.to_string(), http.1.clone())]);
     }
 
     #[test]
@@ -165,10 +147,7 @@ mod tests {
         let http = ("http_proxy", "http://a:1".to_string());
         reprisefs::proxy::write(&file, std::slice::from_ref(&http)).expect("write");
         read_owed(&mut env);
-        assert!(
-            env.proxy.is_empty(),
-            "a start that read the file reads it no more"
-        );
+        assert!(env.proxy.is_empty(), "a start that read the file reads it no more");
         env.proxy_owed = true;
         read_owed(&mut env);
         assert_eq!(env.proxy, [(http.0.to_string(), http.1)]);

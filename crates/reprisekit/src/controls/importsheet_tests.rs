@@ -5,20 +5,11 @@ use crate::interfaces;
 use crate::theme::FontConfig;
 
 fn line(what: &str, now: &str, new: &str) -> Line {
-    Line {
-        what: what.into(),
-        now: now.into(),
-        new: new.into(),
-        greyed: false,
-        shortcut: false,
-    }
+    Line { what: what.into(), now: now.into(), new: new.into(), greyed: false, shortcut: false }
 }
 
 fn greyed(what: &str, why: &str, found: &str) -> Line {
-    Line {
-        greyed: true,
-        ..line(what, why, found)
-    }
+    Line { greyed: true, ..line(what, why, found) }
 }
 
 fn gnome() -> Source {
@@ -35,10 +26,7 @@ fn gnome() -> Source {
 }
 
 fn plasma() -> Source {
-    Source {
-        name: "Plasma".into(),
-        lines: vec![line("Tap to click", "On", "Off")],
-    }
+    Source { name: "Plasma".into(), lines: vec![line("Tap to click", "On", "Off")] }
 }
 
 fn env() -> (TextRenderer, Theme) {
@@ -47,9 +35,7 @@ fn env() -> (TextRenderer, Theme) {
 
 fn button(s: &Sheet, id: &str) -> Option<(bool, bool)> {
     match s.form.item(id).map(|i| &i.control) {
-        Some(Control::Button {
-            enabled, default, ..
-        }) => Some((*enabled, *default)),
+        Some(Control::Button { enabled, default, .. }) => Some((*enabled, *default)),
         _ => None,
     }
 }
@@ -99,10 +85,7 @@ fn with_nothing_checked_import_greys_and_enter_cancels() {
     assert_eq!(button(&s, CANCEL), Some((true, true)));
     assert_eq!(s.event(form::Event::Default, &text, &theme), Outcome::Close);
     key(&mut s, Key::Space, &text, &theme);
-    assert_eq!(
-        s.event(form::Event::Default, &text, &theme),
-        Outcome::Import
-    );
+    assert_eq!(s.event(form::Event::Default, &text, &theme), Outcome::Import);
 }
 
 #[test]
@@ -146,10 +129,7 @@ fn a_list_divider_shows_the_column_arrow_and_esc_ends_its_drag() {
     s.list_pointer(listview::Input::Press(edge, y), &text, &theme);
     s.list_pointer(listview::Input::Motion(edge + 30, y), &text, &theme);
     assert_eq!(s.list_shape(edge + 30, y + 40, &theme), Shape::ColResize);
-    assert_eq!(
-        key(&mut s, Key::Escape, &text, &theme),
-        Some(Outcome::Redraw)
-    );
+    assert_eq!(key(&mut s, Key::Escape, &text, &theme), Some(Outcome::Redraw));
     assert_eq!(s.list.columns[0].width, width, "the width from the press");
     assert_eq!(s.list_shape(edge + 30, y + 40, &theme), Shape::Default);
 }
@@ -179,15 +159,10 @@ fn a_release_over_the_open_source_box_ends_the_divider_drag() {
 fn shortcuts_stand_under_a_heading_that_names_their_page() {
     let (text, theme) = env();
     let mut source = gnome();
-    let shortcut = Line {
-        shortcut: true,
-        ..greyed("Shortcut", "why", "Lock: Super+Escape")
-    };
+    let shortcut = Line { shortcut: true, ..greyed("Shortcut", "why", "Lock: Super+Escape") };
     source.lines.insert(4, shortcut);
     let s = Sheet::new(vec![source], &text, &theme);
-    let groups: Vec<_> = (s.list.groups.iter())
-        .map(|g| (g.first, g.title.as_str()))
-        .collect();
+    let groups: Vec<_> = (s.list.groups.iter()).map(|g| (g.first, g.title.as_str())).collect();
     assert_eq!(
         groups,
         [
@@ -201,10 +176,8 @@ fn shortcuts_stand_under_a_heading_that_names_their_page() {
 #[test]
 fn the_line_under_the_list_shows_an_ampersand_once() {
     let (text, theme) = env();
-    let source = Source {
-        name: "GNOME".into(),
-        lines: vec![line("Wallpaper", "", "night & stars.png")],
-    };
+    let source =
+        Source { name: "GNOME".into(), lines: vec![line("Wallpaper", "", "night & stars.png")] };
     let s = Sheet::new(vec![source], &text, &theme);
     assert!(lines(&s, ABOUT).contains("night & stars.png"));
 }
@@ -218,33 +191,14 @@ fn done_says_what_changed_and_leaves_close() {
     assert_eq!(button(&s, IMPORT), None);
     assert_eq!(button(&s, CLOSE), Some((true, true)));
     assert!(s.form.item(SOURCE).is_none());
-    assert_eq!(
-        key(&mut s, Key::Tab { back: false }, &text, &theme),
-        Some(Outcome::Redraw)
-    );
-    let written: Vec<Line> = (gnome().lines[..4].iter())
-        .map(|l| Line {
-            now: l.new.clone(),
-            ..l.clone()
-        })
-        .collect();
-    assert_eq!(
-        s.list.rows, written,
-        "the rows written stay, and are so now"
-    );
+    assert_eq!(key(&mut s, Key::Tab { back: false }, &text, &theme), Some(Outcome::Redraw));
+    let written: Vec<Line> =
+        (gnome().lines[..4].iter()).map(|l| Line { now: l.new.clone(), ..l.clone() }).collect();
+    assert_eq!(s.list.rows, written, "the rows written stay, and are so now");
     assert_eq!(s.list.checks, None);
     let mut failed = Sheet::new(vec![gnome()], &text, &theme);
-    failed.done(
-        "Reprise couldn't import the settings.".into(),
-        false,
-        &text,
-        &theme,
-    );
-    assert_eq!(
-        failed.list.rows,
-        gnome().lines,
-        "a failed write keeps the list"
-    );
+    failed.done("Reprise couldn't import the settings.".into(), false, &text, &theme);
+    assert_eq!(failed.list.rows, gnome().lines, "a failed write keeps the list");
     let none = Sheet::new(Vec::new(), &text, &theme);
     assert!(lines(&none, HEAD).contains("found no GNOME or Plasma settings"));
     assert_eq!(button(&none, CLOSE), Some((true, true)));
@@ -304,16 +258,10 @@ fn the_pinned_states_are_the_ones_named() {
     let mut unchecked = Sheet::new(vec![plasma()], &text, &theme);
     key(&mut unchecked, Key::Space, &text, &theme);
     assert_eq!(button(&unchecked, IMPORT), Some((false, false)));
-    assert_eq!(
-        button(&unchecked, CANCEL),
-        Some((true, true)),
-        "Cancel is the default"
-    );
+    assert_eq!(button(&unchecked, CANCEL), Some((true, true)), "Cancel is the default");
     let long = Source {
         name: "GNOME".into(),
-        lines: (1..=14)
-            .map(|i| line(&format!("Setting {i}"), "Off", "On"))
-            .collect(),
+        lines: (1..=14).map(|i| line(&format!("Setting {i}"), "Off", "On")).collect(),
     };
     let mut scrolled = Sheet::new(vec![long], &text, &theme);
     key(&mut scrolled, Key::End, &text, &theme);
@@ -327,11 +275,9 @@ fn the_pinned_states_are_the_ones_named() {
 fn the_sheet_pins_its_pixels_in_every_look() {
     crate::pins::fonts();
     let mut got = Vec::new();
-    for (look, i) in [
-        ("Classic", Interface::Classic),
-        ("Blue", Interface::Blue),
-        ("Glass", Interface::Glass),
-    ] {
+    for (look, i) in
+        [("Classic", Interface::Classic), ("Blue", Interface::Blue), ("Glass", Interface::Glass)]
+    {
         for scale in [1, 2] {
             let theme = interfaces::theme_for(i).scaled(scale);
             let text = TextRenderer::load(&theme.fonts);
@@ -346,9 +292,7 @@ fn the_sheet_pins_its_pixels_in_every_look() {
             key(&mut unchecked, Key::Space, &text, &theme);
             let long = Source {
                 name: "GNOME".into(),
-                lines: (1..=14)
-                    .map(|i| line(&format!("Setting {i}"), "Off", "On"))
-                    .collect(),
+                lines: (1..=14).map(|i| line(&format!("Setting {i}"), "Off", "On")).collect(),
             };
             let mut scrolled = Sheet::new(vec![long], &text, &theme);
             key(&mut scrolled, Key::End, &text, &theme);

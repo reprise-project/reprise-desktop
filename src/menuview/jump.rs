@@ -24,9 +24,7 @@ impl State {
         let live = self.task_windows();
         let mut windows = bar.slots.get(i)?.windows.clone();
         windows.retain(|w| live.contains(w));
-        let pin = (bar.slots.get(i))
-            .and_then(|s| s.pin)
-            .and_then(|k| self.quicklaunch.get(k));
+        let pin = (bar.slots.get(i)).and_then(|s| s.pin).and_then(|k| self.quicklaunch.get(k));
         let app_id = (!windows.is_empty()).then(|| {
             let windows = windows.iter().filter_map(|&w| self.win(w));
             crate::taskbar::group_app(&self.app_index, windows)
@@ -143,10 +141,8 @@ impl State {
         output: &Output,
     ) -> (Vec<MenuItem>, Vec<Option<JumpRow>>, RowIcons) {
         let (files, pinned) = self.jump_files(target);
-        let titles: Vec<String> = (target.windows.iter())
-            .filter_map(|&w| self.win(w))
-            .map(|w| w.shown_title())
-            .collect();
+        let titles: Vec<String> =
+            (target.windows.iter()).filter_map(|&w| self.win(w)).map(|w| w.shown_title()).collect();
         let entry = target.entry.as_ref();
         let tasks = entry.map_or(&[][..], crate::taskbar::jump_tasks);
         let (items, rows) = crate::taskbar::jump_list(
@@ -184,18 +180,10 @@ impl State {
         self.refresh_recent();
         let (items, rows, waits) = self.jump_menu(&target, &output);
         self.close_menu();
-        let kind = MenuKind::JumpList {
-            rows,
-            target: Box::new(target),
-            button: i,
-        };
+        let kind = MenuKind::JumpList { rows, target: Box::new(target), button: i };
         self.push_context_menu(at, items, kind, MenuFrom::Bar);
         self.set_row_icons(0, waits);
-        self.jump_list_at = Some(JumpListAt {
-            tree,
-            button: i,
-            at,
-        });
+        self.jump_list_at = Some(JumpListAt { tree, button: i, at });
     }
 
     /// For a right press on file `path` of program `app`: the jump list gives way to the file's
@@ -212,12 +200,8 @@ impl State {
 
     pub(super) fn jump_activate(&mut self, row: JumpRow, target: &JumpTarget) {
         let live = self.task_windows();
-        let windows: Vec<WindowId> = target
-            .windows
-            .iter()
-            .copied()
-            .filter(|w| live.contains(w))
-            .collect();
+        let windows: Vec<WindowId> =
+            target.windows.iter().copied().filter(|w| live.contains(w)).collect();
         match row {
             JumpRow::Recent(path) => self.open_recent_with(target.entry.as_ref(), &path),
             JumpRow::Task(k) => {
@@ -303,9 +287,7 @@ mod tests {
         h.state.app_index = vec![entry("Mail", "mail"), entry("Paint", "paint")];
         h.state.recent = crate::recentdocs::RecentDocs::reading(xbel);
         h.state.refresh_recent();
-        h.until("the recent files read", |s| {
-            !s.recent.current(10).is_empty()
-        });
+        h.until("the recent files read", |s| !s.recent.current(10).is_empty());
         let mut c = h.connect();
         let mail = h.map_toplevel(&mut c, "mail", 400, 300);
         let paint = h.map_toplevel(&mut c, "paint", 400, 300);
@@ -324,14 +306,8 @@ mod tests {
             "a program with no recent files"
         );
         h.state.open_window_menu(mail.id, (100, 700), true);
-        assert_eq!(
-            labels(&h.state.menus[0])[..3],
-            ["Recent Files", "-", "Restore"]
-        );
-        assert!(matches!(
-            h.state.menus[0].items[0],
-            MenuItem::Entry { submenu: true, .. }
-        ));
+        assert_eq!(labels(&h.state.menus[0])[..3], ["Recent Files", "-", "Restore"]);
+        assert!(matches!(h.state.menus[0].items[0], MenuItem::Entry { submenu: true, .. }));
         h.state.open_submenu(0, 0);
         assert_eq!(labels(&h.state.menus[1]), ["notes.txt"]);
         assert!(matches!(
@@ -344,16 +320,9 @@ mod tests {
         h.state.jump_pins.pin("paint.desktop", &plan);
         h.state.open_window_menu(mail.id, (100, 700), true);
         h.state.open_submenu(0, 0);
-        assert_eq!(
-            labels(&h.state.menus[1]),
-            ["Pinned", "plan.txt", "Recent", "notes.txt"]
-        );
+        assert_eq!(labels(&h.state.menus[1]), ["Pinned", "plan.txt", "Recent", "notes.txt"]);
         h.state.open_window_menu(paint.id, (100, 700), true);
-        assert_eq!(
-            labels(&h.state.menus[0])[0],
-            "Recent Files",
-            "a pinned file alone"
-        );
+        assert_eq!(labels(&h.state.menus[0])[0], "Recent Files", "a pinned file alone");
         h.state.open_submenu(0, 0);
         assert_eq!(labels(&h.state.menus[1]), ["Pinned", "plan.txt"]);
         let _ = std::fs::remove_dir_all(&dir);
@@ -383,9 +352,7 @@ mod tests {
             vec![reprisefs::apps::parse_desktop(text, &"mail.desktop".parse().unwrap()).unwrap()];
         h.state.recent = crate::recentdocs::RecentDocs::reading(xbel);
         h.state.refresh_recent();
-        h.until("the recent files read", |s| {
-            !s.recent.current(10).is_empty()
-        });
+        h.until("the recent files read", |s| !s.recent.current(10).is_empty());
         let mut c = h.connect();
         let w = h.map_toplevel(&mut c, "mail", 400, 300);
         let bar = &h.state.bars[0];
@@ -407,13 +374,7 @@ mod tests {
         h.state.menu_row_press(0, Some(1), crate::input::BTN_RIGHT);
         assert_eq!(
             labels(&h),
-            [
-                "Open",
-                "Open file location",
-                "-",
-                "Pin to this list",
-                "Remove from this list"
-            ]
+            ["Open", "Open file location", "-", "Pin to this list", "Remove from this list"]
         );
         let listed = |h: &crate::harness::Harness| {
             assert_eq!(h.state.menus.len(), 1, "only the jump list is open");

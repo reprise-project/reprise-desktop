@@ -87,10 +87,7 @@ pub fn draw_thin_item(c: &mut Canvas, p: &Paint, r: Rect, ptr: Interaction) -> R
 }
 
 pub fn sort_arrow_width(p: &Paint) -> i32 {
-    p.look
-        .style()
-        .and_then(styled::header::sort_arrow_width)
-        .unwrap_or(ARROW_W)
+    p.look.style().and_then(styled::header::sort_arrow_width).unwrap_or(ARROW_W)
 }
 
 pub fn draw_sort_arrow(
@@ -112,10 +109,7 @@ pub fn draw_sort_arrow(
         let w = 1 + 2 * row;
         let inset = (ARROW_H - 1 - row) * s;
         let ry = if asc { row } else { ARROW_H - 1 - row };
-        c.fill_rect(
-            Rect::new(x + inset, y + ry * s, w * s, s),
-            p.cs.button_shadow,
-        );
+        c.fill_rect(Rect::new(x + inset, y + ry * s, w * s, s), p.cs.button_shadow);
     }
 }
 
@@ -178,10 +172,7 @@ mod tests {
                 }
             }
             let (at_100, at_200) = tops.split_at(tops.len() / 2);
-            assert_eq!(
-                at_100, at_200,
-                "{interface:?}: over the title, the same rows at 200%"
-            );
+            assert_eq!(at_100, at_200, "{interface:?}: over the title, the same rows at 200%");
         }
     }
 }

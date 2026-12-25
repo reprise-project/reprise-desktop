@@ -56,10 +56,7 @@ impl Host {
     }
 
     pub(crate) fn boxes(&self) -> Vec<WinId> {
-        (self.slots.iter())
-            .filter(|s| s.modal)
-            .map(|s| s.id)
-            .collect()
+        (self.slots.iter()).filter(|s| s.modal).map(|s| s.id).collect()
     }
 
     /// A modal child mapped over `win`: the host's menu on it and the program's popup close, and
@@ -78,10 +75,7 @@ impl Host {
     }
 
     pub(crate) fn gated(&self, win: WinId, ev: &Event) -> bool {
-        let flyout = self
-            .slots
-            .iter()
-            .any(|s| s.id == win && s.window.toplevel().is_none());
+        let flyout = self.slots.iter().any(|s| s.id == win && s.window.toplevel().is_none());
         input_blocked(ev, self.modal(win), win, flyout)
     }
 
@@ -122,8 +116,7 @@ impl Host {
         {
             let fine = self.fine_pointer.take();
             let at = fine.filter(|f| (f.0 as i32, f.1 as i32) == (x, y));
-            self.app
-                .pointer_at(win, at.unwrap_or((f64::from(x), f64::from(y))));
+            self.app.pointer_at(win, at.unwrap_or((f64::from(x), f64::from(y))));
         }
         if matches!(ev, Event::Focus(_)) {
             for s in &mut self.slots {
@@ -155,20 +148,12 @@ impl Host {
         filedlg::thumbs_on(&mut *self.app, win, &self.ctx.wake);
         if ev == Event::Tick && filedlg::marquee_tick(&mut *self.app, win, &self.ctx) {
             let tick = filedlg::marquee_scrolls(&mut *self.app, win);
-            let reply = Reply {
-                redraw: true,
-                tick,
-                ..Reply::default()
-            };
+            let reply = Reply { redraw: true, tick, ..Reply::default() };
             return self.apply(win, reply);
         }
         // Read off the live offer: sctk calls `selection` for a new offer but not for a cleared one.
         let offer = self.selection_offer();
-        CLIPBOARD_TEXT.set(
-            offer
-                .as_ref()
-                .is_some_and(|o| o.with_mime_types(text_mime).is_some()),
-        );
+        CLIPBOARD_TEXT.set(offer.as_ref().is_some_and(|o| o.with_mime_types(text_mime).is_some()));
         CLIPBOARD_FILES.set(
             offer
                 .as_ref()
@@ -177,10 +162,8 @@ impl Host {
         CLIPBOARD_OWN_FILES.set(offer.as_ref().is_some_and(offered_here));
         CLIPBOARD_IMAGE.set(offer.is_some_and(|o| o.with_mime_types(image_mime).is_some()));
         FOCUS_CUES.set(self.slots.iter().any(|s| s.id == win && s.cues.focus));
-        let mut reply = self
-            .app
-            .event(win, ev, &mut self.ctx)
-            .with_clipboard(keys::take_clipboard());
+        let mut reply =
+            self.app.event(win, ev, &mut self.ctx).with_clipboard(keys::take_clipboard());
         reply.tick |= self.ctx.want_tick.take() || filedlg::marquee_scrolls(&mut *self.app, win);
         if self.ctx.want_export.take() {
             self.export_main();
@@ -239,9 +222,7 @@ impl Host {
             within,
         };
         let paste = self.clipboard_text();
-        let out = self
-            .edit_menu
-            .event(win, ev, self.slots[i].spot.as_ref(), paste, &cx);
+        let out = self.edit_menu.event(win, ev, self.slots[i].spot.as_ref(), paste, &cx);
         self.slots[i].dirty |= self.edit_menu.is_pending(win);
         match out {
             editmenu::Outcome::Pass => false,
@@ -368,11 +349,7 @@ impl Host {
         // (Open, Save As) often retitles the main window.
         let title = self.app.title();
         let caption = self.app.caption(MAIN);
-        let tag = match self
-            .slots
-            .iter()
-            .any(|s| s.id == MAIN && s.caption != caption)
-        {
+        let tag = match self.slots.iter().any(|s| s.id == MAIN && s.caption != caption) {
             true => self.tag_of(MAIN, caption),
             false => "",
         };
@@ -451,11 +428,8 @@ impl Host {
             self.start_drag(win, *out);
         }
         if reply.redraw_drag
-            && let Some(scale) = self
-                .drag_out
-                .as_ref()
-                .and_then(|o| o.icon.as_ref())
-                .map(|i| i.scale)
+            && let Some(scale) =
+                self.drag_out.as_ref().and_then(|o| o.icon.as_ref()).map(|i| i.scale)
         {
             self.draw_drag_icon(scale);
         }
@@ -570,10 +544,7 @@ pub(crate) fn root_of(win: WinId, parent: impl Fn(WinId) -> Option<WinId>) -> Wi
 
 /// Whether an answer to `ev` that asks for nothing is believed to have changed nothing.
 pub(crate) fn quiet(ev: &Event) -> bool {
-    matches!(
-        ev,
-        Event::Tick | Event::Pointer(crate::PointerInput::Motion { .. })
-    )
+    matches!(ev, Event::Tick | Event::Pointer(crate::PointerInput::Motion { .. }))
 }
 
 pub(crate) fn redraws(reply: &Reply, win: WinId, id: WinId) -> bool {
@@ -625,11 +596,7 @@ pub(crate) fn newly_covered(
     after: &[(WinId, Option<WinId>)],
 ) -> Vec<WinId> {
     let was_free = |id: WinId| before.iter().any(|&(b, m)| b == id && m.is_none());
-    after
-        .iter()
-        .filter(|&&(id, m)| m.is_some() && was_free(id))
-        .map(|&(id, _)| id)
-        .collect()
+    after.iter().filter(|&&(id, m)| m.is_some() && was_free(id)).map(|&(id, _)| id).collect()
 }
 
 /// The windows whose parent was open in `before` and is not now. The main window going hidden
@@ -673,12 +640,7 @@ pub fn reaches(app: &impl crate::App, win: WinId, ev: &Event) -> bool {
     let beside =
         (kids.iter()).any(|c| c.id == win && stands_beside(app.caption(win), c.modal, prompt));
     let slots = kids.iter().map(|c| (c.id, c.modal));
-    !input_blocked(
-        ev,
-        modal_over(win, beside, slots, |w| app.parent(w)),
-        win,
-        false,
-    )
+    !input_blocked(ev, modal_over(win, beside, slots, |w| app.parent(w)), win, false)
 }
 
 /// The pointer's window counts because a hover tip ticks on the blink.
@@ -687,10 +649,7 @@ pub(crate) fn blink_target(
     pointer_in: Option<WinId>,
     blinks: impl Fn(WinId) -> bool,
 ) -> Option<WinId> {
-    [focus, pointer_in]
-        .into_iter()
-        .flatten()
-        .find(|&w| blinks(w))
+    [focus, pointer_in].into_iter().flatten().find(|&w| blinks(w))
 }
 
 /// `caret` is what the caret of a focused field in its last frame has turned; a label tip may wait

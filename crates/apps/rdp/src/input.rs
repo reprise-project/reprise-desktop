@@ -107,10 +107,7 @@ pub struct Moves(VecDeque<(Instant, (u16, u16))>);
 impl Moves {
     pub fn moved(&mut self, to: (u16, u16), now: Instant) {
         while self.0.len() > 1
-            && self
-                .0
-                .front()
-                .is_some_and(|&(at, _)| now.duration_since(at) > RECENT)
+            && self.0.front().is_some_and(|&(at, _)| now.duration_since(at) > RECENT)
         {
             self.0.pop_front();
         }
@@ -136,11 +133,7 @@ impl Moves {
             return None;
         }
         let lately = self.0.iter().filter(|&&(_, q)| near(p, q));
-        Some(
-            lately
-                .map(|&(at, _)| at + RECENT)
-                .fold(last_at + ONE_FRAME, Instant::max),
-        )
+        Some(lately.map(|&(at, _)| at + RECENT).fold(last_at + ONE_FRAME, Instant::max))
     }
 
     /// The client was sent the pointer's position: its own moves no longer say where it is.
@@ -181,10 +174,7 @@ static NEXT_ID: AtomicU64 = AtomicU64::new(1);
 impl SyncOwner {
     /// Whether `id` owns sync, claiming it when nobody does.
     fn claim(&self, id: u64) -> bool {
-        match self
-            .0
-            .compare_exchange(0, id, Ordering::AcqRel, Ordering::Acquire)
-        {
+        match self.0.compare_exchange(0, id, Ordering::AcqRel, Ordering::Acquire) {
             Ok(_) => true,
             Err(owner) => owner == id,
         }
@@ -294,19 +284,13 @@ impl Drop for Input {
 impl RdpServerInputHandler for Input {
     fn keyboard(&mut self, event: KeyboardEvent) {
         match event {
-            KeyboardEvent::Pressed {
-                code,
-                extended,
-                extended1,
-            } => match self.scancodes.key(code, extended, extended1) {
-                Some(key) => self.press(Release::Key(key)),
-                None => log::debug!("scancode {code:#x} (extended {extended}) sends no key"),
-            },
-            KeyboardEvent::Released {
-                code,
-                extended,
-                extended1,
-            } => {
+            KeyboardEvent::Pressed { code, extended, extended1 } => {
+                match self.scancodes.key(code, extended, extended1) {
+                    Some(key) => self.press(Release::Key(key)),
+                    None => log::debug!("scancode {code:#x} (extended {extended}) sends no key"),
+                }
+            }
+            KeyboardEvent::Released { code, extended, extended1 } => {
                 if let Some(key) = self.scancodes.key(code, extended, extended1) {
                     self.release(Release::Key(key));
                 }
@@ -337,12 +321,7 @@ impl RdpServerInputHandler for Input {
     fn mouse(&mut self, event: MouseEvent) {
         match event {
             MouseEvent::Move { x, y } => self.move_to(x, y),
-            MouseEvent::Button {
-                x,
-                y,
-                button,
-                pressed,
-            } => match evdev_button(button) {
+            MouseEvent::Button { x, y, button, pressed } => match evdev_button(button) {
                 Some(code) => {
                     if self.last_move != Some((x, y)) {
                         self.move_to(x, y);
@@ -351,9 +330,7 @@ impl RdpServerInputHandler for Input {
                 }
                 None => log::debug!("{button:?} is not sent"),
             },
-            MouseEvent::ButtonRel {
-                button, pressed, ..
-            } => match evdev_button(button) {
+            MouseEvent::ButtonRel { button, pressed, .. } => match evdev_button(button) {
                 Some(code) => self.button(code, pressed),
                 None => log::debug!("{button:?} is not sent"),
             },
@@ -454,12 +431,7 @@ impl Queue {
     /// presses of what is; after an overflow the session first lets go of all it holds.
     fn drain(&mut self, ready: &mut Vec<Event>) {
         if std::mem::take(&mut self.overflowed) {
-            ready.extend(
-                self.held
-                    .release_all()
-                    .into_iter()
-                    .map(|w| as_event(w, false)),
-            );
+            ready.extend(self.held.release_all().into_iter().map(|w| as_event(w, false)));
         }
         for event in self.events.drain(..) {
             let kept = match as_release(&event) {
@@ -482,10 +454,7 @@ struct Waiting {
 
 impl Waiting {
     fn new(keyboard: bool, pointer: bool) -> Waiting {
-        Waiting {
-            keyboard: keyboard.then(Queue::default),
-            pointer: pointer.then(Queue::default),
-        }
+        Waiting { keyboard: keyboard.then(Queue::default), pointer: pointer.then(Queue::default) }
     }
 
     fn push(&mut self, event: Event) {
@@ -636,9 +605,7 @@ impl<'a> Sender<'a> {
                     if !keyboard && !pointer {
                         continue;
                     }
-                    device
-                        .device()
-                        .start_emulating(resumed.serial, self.sequence);
+                    device.device().start_emulating(resumed.serial, self.sequence);
                     self.sequence = self.sequence.wrapping_add(1);
                     if keyboard {
                         self.keyboard = Some(device.clone());
@@ -701,10 +668,9 @@ impl<'a> Sender<'a> {
                         .map(|p| p.motion_absolute(x as f32, y as f32))
                 });
             }
-            Event::Wheel(dx, dy) => self.on_pointer(|d| {
-                d.interface::<ei::Scroll>()
-                    .map(|s| s.scroll_discrete(dx, dy))
-            }),
+            Event::Wheel(dx, dy) => {
+                self.on_pointer(|d| d.interface::<ei::Scroll>().map(|s| s.scroll_discrete(dx, dy)))
+            }
             Event::Sync(wanted) => self.sync(wanted),
         }
     }
@@ -737,10 +703,7 @@ impl<'a> Sender<'a> {
             self.wanted = Some(wanted);
             return;
         };
-        let current = Locks {
-            scroll: wanted.scroll,
-            ..current
-        };
+        let current = Locks { scroll: wanted.scroll, ..current };
         for key in keymap::sync_toggles(current, wanted) {
             self.key(key, true);
             self.key(key, false);
@@ -769,12 +732,7 @@ impl<'a> Sender<'a> {
             .iter()
             .find(|r| r.mapping_id.is_some() && r.mapping_id == screen.mapping_id);
         match shared {
-            Some(r) => Region {
-                x: r.x as i32,
-                y: r.y as i32,
-                width: r.width,
-                height: r.height,
-            },
+            Some(r) => Region { x: r.x as i32, y: r.y as i32, width: r.width, height: r.height },
             None => Region {
                 x: screen.position.0,
                 y: screen.position.1,
@@ -793,11 +751,7 @@ fn to_logical(
     region: impl Fn(usize) -> Region,
 ) -> Option<(f64, f64)> {
     let (screen, at) = layout.to_screen(p)?;
-    Some(geometry::to_logical(
-        at,
-        layout.pixels(screen)?,
-        region(screen),
-    ))
+    Some(geometry::to_logical(at, layout.pixels(screen)?, region(screen)))
 }
 
 fn key_state(pressed: bool) -> ei::keyboard::KeyState {
@@ -809,10 +763,7 @@ fn key_state(pressed: bool) -> ei::keyboard::KeyState {
 
 /// CLOCK_MONOTONIC in microseconds, libei's event time.
 fn now_us() -> u64 {
-    let mut ts = libc::timespec {
-        tv_sec: 0,
-        tv_nsec: 0,
-    };
+    let mut ts = libc::timespec { tv_sec: 0, tv_nsec: 0 };
     // SAFETY: `ts` is a valid timespec for clock_gettime to fill.
     unsafe { libc::clock_gettime(libc::CLOCK_MONOTONIC, &mut ts) };
     (ts.tv_sec as u64) * 1_000_000 + (ts.tv_nsec as u64) / 1_000
@@ -835,10 +786,7 @@ mod tests {
     #[test]
     fn an_advanced_input_notch_down_is_120_down() {
         let (mut input, mut feed) = Input::new(SyncOwner::default());
-        input.mouse(MouseEvent::Scroll {
-            x: 0,
-            y: -120 << 16,
-        });
+        input.mouse(MouseEvent::Scroll { x: 0, y: -120 << 16 });
         input.mouse(MouseEvent::Scroll { x: 120 << 16, y: 0 });
         assert_eq!(feed.events.try_recv(), Ok(Event::Wheel(0, 120)));
         assert_eq!(feed.events.try_recv(), Ok(Event::Wheel(120, 0)), "right");
@@ -925,11 +873,7 @@ mod tests {
         input.mouse(left(A::empty()));
         assert_eq!(
             sent(&mut feed),
-            [
-                Event::Move(10, 10),
-                Event::Button(BTN_LEFT, true),
-                Event::Button(BTN_LEFT, false)
-            ]
+            [Event::Move(10, 10), Event::Button(BTN_LEFT, true), Event::Button(BTN_LEFT, false)]
         );
     }
 
@@ -941,36 +885,20 @@ mod tests {
         input.mouse(pointer_pdu(middle, 0));
         assert_eq!(
             sent(&mut feed),
-            [
-                Event::Move(5, 6),
-                Event::Button(BTN_MIDDLE, true),
-                Event::Button(BTN_MIDDLE, false)
-            ]
+            [Event::Move(5, 6), Event::Button(BTN_MIDDLE, true), Event::Button(BTN_MIDDLE, false)]
         );
     }
 
     #[test]
     fn side_buttons_are_back_and_forward() {
         let (mut input, mut feed) = Input::new(SyncOwner::default());
-        let extended = |flags| {
-            MouseEvent::from(MouseXPdu {
-                flags,
-                x_position: 5,
-                y_position: 6,
-            })
-        };
+        let extended = |flags| MouseEvent::from(MouseXPdu { flags, x_position: 5, y_position: 6 });
         input.mouse(extended(PointerXFlags::BUTTON1 | PointerXFlags::DOWN));
         input.mouse(extended(PointerXFlags::BUTTON1));
         input.mouse(extended(PointerXFlags::BUTTON2 | PointerXFlags::DOWN));
         input.mouse(extended(PointerXFlags::BUTTON2));
-        let advanced = |flags| {
-            MouseEvent::from(ironrdp_ainput::MousePdu {
-                time: 0,
-                flags,
-                x: 5,
-                y: 6,
-            })
-        };
+        let advanced =
+            |flags| MouseEvent::from(ironrdp_ainput::MousePdu { time: 0, flags, x: 5, y: 6 });
         use ironrdp_ainput::MouseEventFlags as A;
         input.mouse(advanced(A::XBUTTON1 | A::DOWN));
         input.mouse(advanced(A::XBUTTON1));
@@ -1014,18 +942,12 @@ mod tests {
         let (mut input, mut feed) = Input::new(SyncOwner::default());
         let e1 = KeyboardFlags::EXTENDED1;
         let up = KeyboardFlags::RELEASE;
-        for (code, flags) in [
-            (0x1D_u8, e1),
-            (0x45, KeyboardFlags::empty()),
-            (0x1D, e1 | up),
-            (0x45, up),
-        ] {
+        for (code, flags) in
+            [(0x1D_u8, e1), (0x45, KeyboardFlags::empty()), (0x1D, e1 | up), (0x45, up)]
+        {
             input.keyboard(KeyboardEvent::from((code, flags)));
         }
-        assert_eq!(
-            sent(&mut feed),
-            [Event::Key(119, true), Event::Key(119, false)]
-        );
+        assert_eq!(sent(&mut feed), [Event::Key(119, true), Event::Key(119, false)]);
         input.keyboard(KeyboardEvent::from((0x45_u8, KeyboardFlags::empty())));
         assert_eq!(sent(&mut feed), [Event::Key(69, true)], "Num Lock alone");
     }
@@ -1127,11 +1049,7 @@ mod tests {
         old.push(Event::Key(31, true));
         assert_eq!(
             old.let_go(),
-            [
-                Event::Key(29, false),
-                Event::Key(30, false),
-                Event::Button(BTN_LEFT, false)
-            ],
+            [Event::Key(29, false), Event::Key(30, false), Event::Button(BTN_LEFT, false)],
             "what the session holds; what waits is dropped"
         );
         assert_eq!(old.let_go(), [], "let go of once");
@@ -1164,18 +1082,9 @@ mod tests {
     #[test]
     fn advanced_input_wheel_fractions_add_up() {
         let (mut input, mut feed) = Input::new(SyncOwner::default());
-        input.mouse(MouseEvent::Scroll {
-            x: 0,
-            y: -(1 << 15),
-        });
-        assert!(
-            feed.events.try_recv().is_err(),
-            "half a 120th sends nothing"
-        );
-        input.mouse(MouseEvent::Scroll {
-            x: 0,
-            y: -(1 << 15),
-        });
+        input.mouse(MouseEvent::Scroll { x: 0, y: -(1 << 15) });
+        assert!(feed.events.try_recv().is_err(), "half a 120th sends nothing");
+        input.mouse(MouseEvent::Scroll { x: 0, y: -(1 << 15) });
         assert_eq!(feed.events.try_recv(), Ok(Event::Wheel(0, 1)));
     }
 
@@ -1186,10 +1095,7 @@ mod tests {
         held.press(Release::Key(15));
         held.press(Release::Button(BTN_LEFT));
         held.release(Release::Key(15));
-        assert_eq!(
-            held.release_all(),
-            vec![Release::Key(56), Release::Button(BTN_LEFT)]
-        );
+        assert_eq!(held.release_all(), vec![Release::Key(56), Release::Button(BTN_LEFT)]);
         assert_eq!(held.release_all(), vec![], "nothing is held twice");
     }
 
@@ -1200,11 +1106,7 @@ mod tests {
     }
 
     fn caps_sync(on: bool) -> Event {
-        Event::Sync(Locks {
-            caps: on,
-            num: false,
-            scroll: false,
-        })
+        Event::Sync(Locks { caps: on, num: false, scroll: false })
     }
 
     #[test]
@@ -1215,15 +1117,8 @@ mod tests {
         first.keyboard(caps(true));
         second.keyboard(caps(false));
         first.keyboard(caps(false));
-        assert_eq!(
-            sent(&mut first_feed),
-            vec![caps_sync(true), caps_sync(false)]
-        );
-        assert_eq!(
-            sent(&mut second_feed),
-            vec![],
-            "the second viewer taps no lock keys"
-        );
+        assert_eq!(sent(&mut first_feed), vec![caps_sync(true), caps_sync(false)]);
+        assert_eq!(sent(&mut second_feed), vec![], "the second viewer taps no lock keys");
     }
 
     #[test]
@@ -1247,41 +1142,17 @@ mod tests {
         drop(bystander);
         third.keyboard(caps(false));
         first.keyboard(caps(false));
-        assert_eq!(
-            sent(&mut third_feed),
-            vec![],
-            "the first viewer still owns sync"
-        );
-        assert_eq!(
-            sent(&mut first_feed),
-            vec![caps_sync(true), caps_sync(false)]
-        );
+        assert_eq!(sent(&mut third_feed), vec![], "the first viewer still owns sync");
+        assert_eq!(sent(&mut first_feed), vec![caps_sync(true), caps_sync(false)]);
     }
 
     #[test]
     fn dropping_the_handler_sends_releases_for_what_the_client_held() {
         let (mut input, mut feed) = Input::new(SyncOwner::default());
-        input.keyboard(KeyboardEvent::Pressed {
-            code: 0x38,
-            extended: false,
-            extended1: false,
-        });
-        input.keyboard(KeyboardEvent::Pressed {
-            code: 0x0F,
-            extended: false,
-            extended1: false,
-        });
-        input.keyboard(KeyboardEvent::Released {
-            code: 0x0F,
-            extended: false,
-            extended1: false,
-        });
-        input.mouse(MouseEvent::Button {
-            x: 0,
-            y: 0,
-            button: MouseButton::Left,
-            pressed: true,
-        });
+        input.keyboard(KeyboardEvent::Pressed { code: 0x38, extended: false, extended1: false });
+        input.keyboard(KeyboardEvent::Pressed { code: 0x0F, extended: false, extended1: false });
+        input.keyboard(KeyboardEvent::Released { code: 0x0F, extended: false, extended1: false });
+        input.mouse(MouseEvent::Button { x: 0, y: 0, button: MouseButton::Left, pressed: true });
         input.keyboard(KeyboardEvent::UnicodePressed(0xE9));
         drop(input);
         let mut sent = Vec::new();
@@ -1326,10 +1197,7 @@ mod tests {
         input.keyboard(KeyboardEvent::UnicodePressed(0xDE00));
         input.keyboard(KeyboardEvent::UnicodeReleased(0xDE00));
         assert_eq!(feed.events.try_recv(), Ok(Event::Keysym(0x0101_F600, true)));
-        assert_eq!(
-            feed.events.try_recv(),
-            Ok(Event::Keysym(0x0101_F600, false))
-        );
+        assert_eq!(feed.events.try_recv(), Ok(Event::Keysym(0x0101_F600, false)));
     }
 
     #[test]
@@ -1338,10 +1206,7 @@ mod tests {
         let mut moves = Moves::default();
         moves.moved((100, 100), t);
         assert!(moves.is_echo((100, 100), t + Duration::from_secs(5)));
-        assert!(
-            moves.is_echo((101, 99), t + Duration::from_secs(5)),
-            "a pixel of rounding"
-        );
+        assert!(moves.is_echo((101, 99), t + Duration::from_secs(5)), "a pixel of rounding");
     }
 
     #[test]
@@ -1380,18 +1245,8 @@ mod tests {
     fn input_on_the_second_monitor_lands_on_the_second_screen() {
         use crate::layout::ScreenRect;
         use ironrdp_pdu::gcc::{Monitor, MonitorFlags};
-        let screen = |x, w, h| ScreenRect {
-            position: (x, 0),
-            logical: (w, h),
-            pixels: (w, h),
-        };
-        let monitor = |left, right, bottom, flags| Monitor {
-            left,
-            top: 0,
-            right,
-            bottom,
-            flags,
-        };
+        let screen = |x, w, h| ScreenRect { position: (x, 0), logical: (w, h), pixels: (w, h) };
+        let monitor = |left, right, bottom, flags| Monitor { left, top: 0, right, bottom, flags };
         let layout = Layout::new(
             &[screen(0, 1920, 1200), screen(1920, 1920, 1080)],
             &[
@@ -1400,38 +1255,17 @@ mod tests {
             ],
         );
         let regions = [
-            Region {
-                x: 0,
-                y: 0,
-                width: 1920,
-                height: 1200,
-            },
-            Region {
-                x: 1920,
-                y: 0,
-                width: 1920,
-                height: 1080,
-            },
+            Region { x: 0, y: 0, width: 1920, height: 1200 },
+            Region { x: 1920, y: 0, width: 1920, height: 1080 },
         ];
         let region = |screen: usize| regions[screen];
-        assert_eq!(
-            to_logical(&layout, (2560 + 960, 540), region),
-            Some((2880.0, 540.0))
-        );
+        assert_eq!(to_logical(&layout, (2560 + 960, 540), region), Some((2880.0, 540.0)));
         assert_eq!(
             to_logical(&layout, (128 + 1152, 720), region),
             Some((960.0, 600.0)),
             "the primary monitor shows the first screen, scaled"
         );
-        assert_eq!(
-            to_logical(&layout, (10, 10), region),
-            None,
-            "a letterbox bar"
-        );
-        assert_eq!(
-            to_logical(&layout, (3000, 1200), region),
-            None,
-            "below the second monitor"
-        );
+        assert_eq!(to_logical(&layout, (10, 10), region), None, "a letterbox bar");
+        assert_eq!(to_logical(&layout, (3000, 1200), region), None, "below the second monitor");
     }
 }

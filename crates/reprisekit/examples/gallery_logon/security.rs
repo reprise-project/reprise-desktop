@@ -16,14 +16,8 @@ const OUTPUT: Rect = Rect::new(0, 0, 800, 600);
 const GAP: i32 = 10;
 
 pub fn render(scale: i32) -> Canvas {
-    let onyx = Settings {
-        style: Style::Onyx,
-        ..Default::default()
-    };
-    let contrast = Settings {
-        contrast: Some(Contrast::Black),
-        ..Default::default()
-    };
+    let onyx = Settings { style: Style::Onyx, ..Default::default() };
+    let contrast = Settings { contrast: Some(Contrast::Black), ..Default::default() };
     let looks = [
         (Interface::Classic, Settings::default()),
         (Interface::Blue, Settings::default()),
@@ -45,20 +39,13 @@ pub fn render(scale: i32) -> Canvas {
         lit.underlined = true;
         for (row, m) in [rest, lit].iter().enumerate() {
             let l = security_layout(m, &theme, &text, OUTPUT);
-            let (w, h) = (
-                (OUTPUT.width * scale) as u32,
-                (OUTPUT.height * scale) as u32,
-            );
+            let (w, h) = ((OUTPUT.width * scale) as u32, (OUTPUT.height * scale) as u32);
             let mut screen = match default_wallpaper(*i) {
                 Some(b) if *i == Interface::Glass => wallpapers::render(b, w, h, 0),
                 _ => Canvas::new(w, h),
             };
             draw_security(&mut screen, m, &l, &theme, text.for_output(scale), scale);
-            c.blit_canvas(
-                at(col as i32, OUTPUT.width),
-                at(row as i32, OUTPUT.height),
-                &screen,
-            );
+            c.blit_canvas(at(col as i32, OUTPUT.width), at(row as i32, OUTPUT.height), &screen);
         }
     }
     c

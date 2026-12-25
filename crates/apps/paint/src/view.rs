@@ -56,10 +56,7 @@ const SAMPLES: i32 = 3;
 
 /// The step of [`ZOOMS`] at `zoom` or the first past it.
 pub(crate) fn zoom_step(zoom: Zoom) -> usize {
-    ZOOMS
-        .iter()
-        .position(|&z| z >= zoom)
-        .unwrap_or(ZOOMS.len() - 1)
+    ZOOMS.iter().position(|&z| z >= zoom).unwrap_or(ZOOMS.len() - 1)
 }
 
 pub const MAGNIFY: [i32; 5] = [1, 2, 4, 6, 8];
@@ -156,24 +153,12 @@ fn tool_hint(t: Tool) -> String {
         Tool::Brush => tr!("hint-brush"),
         Tool::Airbrush => tr!("hint-airbrush"),
         Tool::Text => tr!("hint-text"),
-        Tool::Line => tr!(
-            "hint-line",
-            shift = reprisekit::keycap::shown_chord("Shift")
-        ),
+        Tool::Line => tr!("hint-line", shift = reprisekit::keycap::shown_chord("Shift")),
         Tool::Curve => tr!("hint-curve"),
-        Tool::Rect => tr!(
-            "hint-rect",
-            shift = reprisekit::keycap::shown_chord("Shift")
-        ),
+        Tool::Rect => tr!("hint-rect", shift = reprisekit::keycap::shown_chord("Shift")),
         Tool::Polygon => tr!("hint-polygon"),
-        Tool::Ellipse => tr!(
-            "hint-ellipse",
-            shift = reprisekit::keycap::shown_chord("Shift")
-        ),
-        Tool::RoundRect => tr!(
-            "hint-round-rect",
-            shift = reprisekit::keycap::shown_chord("Shift")
-        ),
+        Tool::Ellipse => tr!("hint-ellipse", shift = reprisekit::keycap::shown_chord("Shift")),
+        Tool::RoundRect => tr!("hint-round-rect", shift = reprisekit::keycap::shown_chord("Shift")),
     }
 }
 
@@ -224,11 +209,7 @@ impl Paint {
         let ribbon = crate::ribbon::shown(&ctx.theme)
             .then(|| self.ribbon_layout(Rect::new(0, 0, w, 0), ctx).bounds);
         let top = ribbon.map_or_else(|| menubar::bar_h(&cm), |r| r.bottom());
-        let status_h = if self.status_bar {
-            statusbar::height(&cm)
-        } else {
-            0
-        };
+        let status_h = if self.status_bar { statusbar::height(&cm) } else { 0 };
         let (boxes_w, palette_h) = match ribbon {
             Some(_) => (0, 0),
             None => {
@@ -262,11 +243,7 @@ impl Paint {
             colors,
             status: (status_h > 0).then(|| Rect::new(0, h - status_h, w, status_h)),
             origin: (view.x + MARGIN - left, view.y + MARGIN - up),
-            map: Map::new(
-                self.d(),
-                self.zoom,
-                (view.x + MARGIN - left, view.y + MARGIN - up),
-            ),
+            map: Map::new(self.d(), self.zoom, (view.x + MARGIN - left, view.y + MARGIN - up)),
         }
     }
 
@@ -330,14 +307,12 @@ impl Paint {
 
     pub(crate) fn hbar_parts(&self, bar: Rect, l: &Lay, ctx: &Ctx) -> ScrollParts {
         let cm = ctx.theme.controls();
-        self.hscroll
-            .parts(bar, l.view.width, self.extent().0, cm.thumb_min)
+        self.hscroll.parts(bar, l.view.width, self.extent().0, cm.thumb_min)
     }
 
     pub(crate) fn vbar_parts(&self, bar: Rect, l: &Lay, ctx: &Ctx) -> ScrollParts {
         let cm = ctx.theme.controls();
-        self.vscroll
-            .parts(bar, l.view.height, self.extent().1, cm.thumb_min)
+        self.vscroll.parts(bar, l.view.height, self.extent().1, cm.thumb_min)
     }
 
     /// True for the horizontal bar.
@@ -382,11 +357,7 @@ impl Paint {
     /// narrow for every swatch at it.
     pub(crate) fn box_unit(&self, ctx: &Ctx) -> i32 {
         let cm = ctx.theme.controls();
-        let status_h = if self.status_bar {
-            statusbar::height(&cm)
-        } else {
-            0
-        };
+        let status_h = if self.status_bar { statusbar::height(&cm) } else { 0 };
         let room = ctx.size.1 - menubar::bar_h(&cm) - status_h;
         (1..=ctx.theme.text.small())
             .rev()
@@ -404,10 +375,7 @@ impl Paint {
         let tools = TOOLS
             .iter()
             .zip(tools)
-            .map(|(&t, g)| toolbox::Tool {
-                name: tool_name(t),
-                glyph: Some(g),
-            })
+            .map(|(&t, g)| toolbox::Tool { name: tool_name(t), glyph: Some(g) })
             .collect();
         let (options, option, option_cols) = self.choices(s * unit, ctx);
         ToolBox {
@@ -426,10 +394,7 @@ impl Paint {
     /// The current tool's choices, the picked one, and the columns.
     pub(crate) fn choices(&self, s: i32, ctx: &Ctx) -> (Vec<Choice>, Option<usize>, usize) {
         let o = &self.doc.opts;
-        let ch = |name: String, glyph: Canvas| Choice {
-            name,
-            glyph: Some(glyph),
-        };
+        let ch = |name: String, glyph: Canvas| Choice { name, glyph: Some(glyph) };
         match options_of(self.tool) {
             Options::None => (Vec::new(), None, 1),
             back @ (Options::Opaque | Options::TextOpaque) => {
@@ -478,8 +443,7 @@ impl Paint {
                         ch(name, art::tip_glyph(tip, n, s))
                     })
                     .collect(),
-                TIPS.iter()
-                    .position(|&(tip, size)| Brush { tip, size } == o.brush),
+                TIPS.iter().position(|&(tip, size)| Brush { tip, size } == o.brush),
                 3,
             ),
             Options::Spray => (
@@ -550,19 +514,9 @@ impl Paint {
             .or(self.doc.sel.as_ref().map(|s| s.rect))
             .or(self.doc.dragged_box())
             .or(self.doc.text_box.map(|b| self.text.fit(b)))
-            .map(|r| {
-                tr!(
-                    "status-size",
-                    w = r.width.to_string(),
-                    h = r.height.to_string()
-                )
-            });
-        let panel = |text: String, width: i32| Panel {
-            text,
-            width,
-            pad: statusbar::TEXT_PAD,
-            icon: None,
-        };
+            .map(|r| tr!("status-size", w = r.width.to_string(), h = r.height.to_string()));
+        let panel =
+            |text: String, width: i32| Panel { text, width, pad: statusbar::TEXT_PAD, icon: None };
         let hint = match (&self.saving, self.fx.applying) {
             (Some(_), _) => tr!("status-saving"),
             (None, true) if self.fx.stretching() => tr!("status-resizing"),
@@ -592,15 +546,9 @@ impl Paint {
     pub(crate) fn draw_main(&self, c: &mut Canvas, ctx: &Ctx) {
         let cs = &ctx.theme.colors;
         let l = self.lay(ctx);
-        let paint = Look {
-            s: 1,
-            ..ctx.theme.paint()
-        };
+        let paint = Look { s: 1, ..ctx.theme.paint() };
         let s = c.scale();
-        let dev = Look {
-            s,
-            ..ctx.theme.paint()
-        };
+        let dev = Look { s, ..ctx.theme.paint() };
         c.fill_rect(c.bounds(), cs.button_face);
         match self.fraction {
             Some(_) => c.clear_rect(l.view),
@@ -608,9 +556,7 @@ impl Paint {
                 let m = Map::new(f64::from(s), self.zoom, l.origin);
                 c.in_device_px(|d| draw_workspace(d, &dev, l.view.scaled(s)));
                 let dv = l.view.scaled(s);
-                c.with_clip(l.view, |c| {
-                    c.in_device_px(|d| self.draw_picture(d, &m, dv, ctx))
-                });
+                c.with_clip(l.view, |c| c.in_device_px(|d| self.draw_picture(d, &m, dv, ctx)));
             }
         }
         c.with_clip(l.view, |c| self.draw_handles(c, &l, ctx));
@@ -654,9 +600,7 @@ impl Paint {
                 let px = ctx.theme.fonts.size_px;
                 reprisekit::controls::ribbon::draw(c, &ctx.text, &paint, &self.ribbon, &rl, px);
             }
-            None => self
-                .bar
-                .draw(c, &ctx.text, &ctx.theme, &self.bar_layout(ctx)),
+            None => self.bar.draw(c, &ctx.text, &ctx.theme, &self.bar_layout(ctx)),
         }
     }
 
@@ -725,13 +669,7 @@ impl Paint {
         let l = self.lay(ctx);
         let (v, m) = (l.view, l.map);
         let mut h = std::hash::DefaultHasher::new();
-        (
-            self.touched,
-            self.zoom,
-            self.grid,
-            self.sizing.map(|d| d.size),
-        )
-            .hash(&mut h);
+        (self.touched, self.zoom, self.grid, self.sizing.map(|d| d.size)).hash(&mut h);
         (v.x, v.y, v.width, v.height, m.origin, m.d.to_bits()).hash(&mut h);
         (self.doc.text_box.is_some() && ctx.caret_on).hash(&mut h);
         h.finish()
@@ -744,14 +682,8 @@ impl Paint {
         };
         let l = self.lay(ctx);
         let dv = l.view.scaled_by(d);
-        let m = Map {
-            origin: (l.map.origin.0 - dv.x, l.map.origin.1 - dv.y),
-            ..l.map
-        };
-        let ground = Look {
-            s: mapping::chrome_scale(d),
-            ..ctx.theme.paint()
-        };
+        let m = Map { origin: (l.map.origin.0 - dv.x, l.map.origin.1 - dv.y), ..l.map };
+        let ground = Look { s: mapping::chrome_scale(d), ..ctx.theme.paint() };
         draw_workspace(c, &ground, c.bounds());
         let view = Rect::new(0, 0, dv.width, dv.height);
         self.draw_picture(c, &m, view, ctx);
@@ -777,10 +709,7 @@ impl Paint {
             1 => self.draw_px(c, m, inked, ctx),
             _ => self.draw_px_smaller(c, m, inked, ctx),
         }
-        let paint = Look {
-            s: k,
-            ..ctx.theme.paint()
-        };
+        let paint = Look { s: k, ..ctx.theme.paint() };
         let mut rings: Vec<Rect> = Vec::new();
         rings.extend(self.doc.sel.as_ref().map(|s| s.rect));
         rings.extend(self.doc.dragged_box());
@@ -793,9 +722,8 @@ impl Paint {
             // alternation, and a slow drag's one-pixel segments would all end black.
             let dashes = [Color::rgb(0, 0, 0), Color::rgb(0xFF, 0xFF, 0xFF)];
             let pts = crate::shapes::polyline(path);
-            let mut dots: Vec<Rect> = (pts.iter())
-                .map(|&(x, y)| m.device_rect(Rect::new(x, y, 1, 1)))
-                .collect();
+            let mut dots: Vec<Rect> =
+                (pts.iter()).map(|&(x, y)| m.device_rect(Rect::new(x, y, 1, 1))).collect();
             dots.dedup();
             for (i, &dot) in dots.iter().enumerate() {
                 c.fill_rect(dot, dashes[i % 2]);
@@ -873,10 +801,7 @@ impl Paint {
         }
         let m = Map::new(f64::from(c.scale()), self.zoom, l.origin);
         let (lay, k) = self.device_handles(&m);
-        let one = Look {
-            s: 1,
-            ..ctx.theme.paint()
-        };
+        let one = Look { s: 1, ..ctx.theme.paint() };
         c.in_device_px(|d| sizehandles::draw(d, &one, &lay));
         if let Some(drag) = self.sizing {
             let to = m.device_rect(Rect::new(0, 0, drag.size.0, drag.size.1));
@@ -917,10 +842,7 @@ impl Paint {
 /// Under a clear picture px at device px `(dx, dy)`.
 fn check(m: &Map, dx: i32, dy: i32) -> u32 {
     let cell = CHECK_CELL * mapping::chrome_scale(m.d);
-    let (cx, cy) = (
-        (dx - m.origin.0).div_euclid(cell),
-        (dy - m.origin.1).div_euclid(cell),
-    );
+    let (cx, cy) = ((dx - m.origin.0).div_euclid(cell), (dy - m.origin.1).div_euclid(cell));
     CHECK[(cx + cy).rem_euclid(2) as usize]
 }
 

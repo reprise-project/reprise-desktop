@@ -328,25 +328,16 @@ impl Daemon {
     }
 
     pub fn set_remote_passwords(&mut self, passwords: Vec<StoredPassword>) -> Vec<Effect> {
-        self.remote
-            .listed
-            .retain(|&uid| passwords.iter().any(|p| p.uid == uid));
+        self.remote.listed.retain(|&uid| passwords.iter().any(|p| p.uid == uid));
         self.remote.passwords = passwords;
-        if self.remote.front {
-            vec![self.passwords_event()]
-        } else {
-            Vec::new()
-        }
+        if self.remote.front { vec![self.passwords_event()] } else { Vec::new() }
     }
 
     /// The stored passwords of the users in the group, never root's.
     pub(super) fn passwords_event(&self) -> Effect {
         let users = (self.remote.passwords.iter())
             .filter(|p| p.uid != 0 && self.remote.listed.contains(&p.uid))
-            .map(|p| NlaUser {
-                user: p.user.clone(),
-                nt_hash: p.nt_hash.clone(),
-            })
+            .map(|p| NlaUser { user: p.user.clone(), nt_hash: p.nt_hash.clone() })
             .collect();
         Effect::ToFront(FrontEvent::Passwords { users })
     }
@@ -365,15 +356,11 @@ impl Daemon {
         l.failed = false;
         l.missed.clear();
         let passwords = &self.remote.passwords;
-        l.missing
-            .retain(|uid, _| passwords.iter().any(|p| p.uid == *uid));
+        l.missing.retain(|uid, _| passwords.iter().any(|p| p.uid == *uid));
         for p in self.remote.passwords.iter().filter(|p| p.uid != 0) {
             l.awaiting.insert(p.uid);
             out.push(Effect::LookUp {
-                key: LookUpKey::Listed {
-                    uid: p.uid,
-                    generation: l.generation,
-                },
+                key: LookUpKey::Listed { uid: p.uid, generation: l.generation },
                 user: p.user.clone(),
                 groups: vec![self.config.remote.group.clone()],
             });
@@ -446,9 +433,7 @@ impl Daemon {
         if !l.failed {
             let gone: HashSet<u32> = (l.missed.iter().copied())
                 .filter(|uid| {
-                    l.missing
-                        .get(uid)
-                        .is_some_and(|&t| now.duration_since(t) >= GONE_CHECK)
+                    l.missing.get(uid).is_some_and(|&t| now.duration_since(t) >= GONE_CHECK)
                 })
                 .collect();
             if !gone.is_empty() {
@@ -459,10 +444,7 @@ impl Daemon {
         let l = &mut self.remote.listing;
         if !l.missing.is_empty() && !l.gone_check_armed {
             l.gone_check_armed = true;
-            out.push(Effect::Arm {
-                timer: Timer::GoneCheck,
-                after: GONE_CHECK,
-            });
+            out.push(Effect::Arm { timer: Timer::GoneCheck, after: GONE_CHECK });
         }
     }
 
@@ -481,10 +463,7 @@ impl Daemon {
         let after = l.backoff.max(RELIST_RETRY);
         l.backoff = (after * 2).min(RELIST_RETRY_MOST);
         l.retrying = true;
-        out.push(Effect::Arm {
-            timer: Timer::Relist,
-            after,
-        });
+        out.push(Effect::Arm { timer: Timer::Relist, after });
     }
 
     pub(super) fn gone_check(&mut self, out: &mut Vec<Effect>) {
@@ -583,9 +562,7 @@ impl Daemon {
 
     pub(super) fn front_unit(&self) -> Effect {
         Effect::Front(match self.config.remote.enabled {
-            true => FrontUnit::Start {
-                port: self.config.remote.port,
-            },
+            true => FrontUnit::Start { port: self.config.remote.port },
             false => FrontUnit::Stop,
         })
     }
@@ -619,9 +596,7 @@ impl Daemon {
     }
 
     fn starting_uid(&self, worker: WorkerId) -> Option<u32> {
-        (self.remote.starting.iter())
-            .find(|(_, s)| s.worker == worker)
-            .map(|(&uid, _)| uid)
+        (self.remote.starting.iter()).find(|(_, s)| s.worker == worker).map(|(&uid, _)| uid)
     }
 
     /// Every VT a session holds, a start is about to take, or a timed-out start may still take.
@@ -630,11 +605,7 @@ impl Daemon {
         taken.extend(self.remote.starting.values().map(|s| s.vt));
         taken.extend(self.remote.stalled.values());
         taken.extend((self.stalled.iter().map(|s| s.vt)).filter(|&vt| vt != GREETER_VT));
-        if let Some(Conversation {
-            phase: Phase::Starting { vt },
-            ..
-        }) = &self.conversation
-        {
+        if let Some(Conversation { phase: Phase::Starting { vt }, .. }) = &self.conversation {
             taken.insert(*vt);
         }
         taken.extend(self.autologin.as_ref().map(|a| a.vt));
@@ -642,10 +613,8 @@ impl Daemon {
     }
 
     pub(super) fn notes(&self) -> HashMap<String, Note> {
-        self.sessions.notes(
-            |uid| self.remote.viewers.contains_key(&uid),
-            |id| self.locked.contains(id),
-        )
+        self.sessions
+            .notes(|uid| self.remote.viewers.contains_key(&uid), |id| self.locked.contains(id))
     }
 
     pub(super) fn front_request(
@@ -681,13 +650,7 @@ impl Daemon {
     }
 
     fn authenticate(&mut self, now: Instant, request: FrontRequest, out: &mut Vec<Effect>) {
-        let FrontRequest::Authenticate {
-            conn,
-            peer,
-            user,
-            secret,
-        } = request
-        else {
+        let FrontRequest::Authenticate { conn, peer, user, secret } = request else {
             return;
         };
         // A login given up on takes the new one's place, and its timers, which re-arm for the
@@ -717,16 +680,10 @@ impl Daemon {
         }
         // The given-up login's Refuse timer has fired once its delay is over.
         if gone.is_none_or(|(at, ..)| now.saturating_duration_since(at) >= REFUSE_DELAY) {
-            out.push(Effect::Arm {
-                timer: Timer::Refuse(conn),
-                after: REFUSE_DELAY,
-            });
+            out.push(Effect::Arm { timer: Timer::Refuse(conn), after: REFUSE_DELAY });
         }
         if gone.is_none() {
-            out.push(Effect::Arm {
-                timer: Timer::Handover(conn),
-                after: HANDOVER_DEADLINE,
-            });
+            out.push(Effect::Arm { timer: Timer::Handover(conn), after: HANDOVER_DEADLINE });
         }
         let checks: usize = (self.remote.logins.values())
             .map(|l| l.lookups as usize + usize::from(matches!(l.step, Step::Checking { .. })))
@@ -774,10 +731,7 @@ impl Daemon {
         };
         l.lookups += 1;
         out.push(Effect::LookUp {
-            key: LookUpKey::Conn {
-                conn,
-                generation: l.generation,
-            },
+            key: LookUpKey::Conn { conn, generation: l.generation },
             user,
             groups: vec![self.config.remote.group.clone()],
         });
@@ -925,24 +879,14 @@ impl Daemon {
             return;
         };
         match msg {
-            FromWorker::Prompt {
-                kind: AuthKind::Info | AuthKind::Error,
-                ..
-            } => out.push(Effect::ToWorker {
-                worker,
-                msg: ToWorker::Answer(None),
-            }),
-            FromWorker::Prompt {
-                kind: AuthKind::Secret,
-                ..
-            } if matches!(l.secret, Some(Secret::Password(_))) => {
-                let Some(Secret::Password(password)) = l.secret.take() else {
-                    unreachable!()
-                };
-                out.push(Effect::ToWorker {
-                    worker,
-                    msg: ToWorker::Answer(Some(password)),
-                });
+            FromWorker::Prompt { kind: AuthKind::Info | AuthKind::Error, .. } => {
+                out.push(Effect::ToWorker { worker, msg: ToWorker::Answer(None) })
+            }
+            FromWorker::Prompt { kind: AuthKind::Secret, .. }
+                if matches!(l.secret, Some(Secret::Password(_))) =>
+            {
+                let Some(Secret::Password(password)) = l.secret.take() else { unreachable!() };
+                out.push(Effect::ToWorker { worker, msg: ToWorker::Answer(Some(password)) });
             }
             FromWorker::Prompt { .. } => {
                 out.push(Effect::Kill(worker));
@@ -1000,10 +944,7 @@ impl Daemon {
             throttle.succeeded(place(l.peer), attempt, now);
             l.backoff_s = 0;
         }
-        let cancel = Effect::ToWorker {
-            worker,
-            msg: ToWorker::Cancel,
-        };
+        let cancel = Effect::ToWorker { worker, msg: ToWorker::Cancel };
         if let Some(e) = self.sessions.by_uid(uid) {
             out.push(cancel);
             if e.background && !self.remote.viewers.contains_key(&uid) {
@@ -1033,16 +974,9 @@ impl Daemon {
         };
         out.push(Effect::ToWorker {
             worker,
-            msg: ToWorker::Start {
-                vt,
-                background: true,
-                interface: None,
-            },
+            msg: ToWorker::Start { vt, background: true, interface: None },
         });
-        out.push(Effect::Arm {
-            timer: Timer::Start(worker),
-            after: START_WAIT,
-        });
+        out.push(Effect::Arm { timer: Timer::Start(worker), after: START_WAIT });
         (self.remote.starting).insert(uid, Starting { worker, vt, user });
         self.set_step(conn, Step::Starting { uid });
     }
@@ -1056,24 +990,19 @@ impl Daemon {
         out: &mut Vec<Effect>,
     ) {
         match msg {
-            FromWorker::Prompt { .. } => out.push(Effect::ToWorker {
-                worker,
-                msg: ToWorker::Answer(None),
-            }),
+            FromWorker::Prompt { .. } => {
+                out.push(Effect::ToWorker { worker, msg: ToWorker::Answer(None) })
+            }
             FromWorker::Authenticated { .. } | FromWorker::Changing => {}
             FromWorker::Failed { text, .. } => self.start_failed(now, uid, &text, out),
             FromWorker::Started { session_id, .. } => {
                 let s = self.remote.starting.remove(&uid).expect("start");
-                self.session_workers
-                    .push(SessionWorker { worker, vt: s.vt });
+                self.session_workers.push(SessionWorker { worker, vt: s.vt });
                 if let Some(at) = (self.removed_early.iter()).position(|(r, _)| *r == session_id) {
                     self.removed_early.remove(at);
                     out.push(Effect::Log(
                         Level::Warn,
-                        format!(
-                            "{}'s background session {session_id} ended as it started",
-                            s.user
-                        ),
+                        format!("{}'s background session {session_id} ended as it started", s.user),
                     ));
                     for conn in self.conns(Step::Starting { uid }) {
                         self.refuse(now, conn, SESSION_ENDED, out);
@@ -1185,10 +1114,7 @@ impl Daemon {
     }
 
     fn conns(&self, step: Step) -> Vec<u64> {
-        (self.remote.logins.iter())
-            .filter(|(_, l)| l.step == step)
-            .map(|(&conn, _)| conn)
-            .collect()
+        (self.remote.logins.iter()).filter(|(_, l)| l.step == step).map(|(&conn, _)| conn).collect()
     }
 
     /// `Denied` waits until `REFUSE_DELAY` after the `Authenticate`, so a refusal takes as long as
@@ -1239,12 +1165,7 @@ impl Daemon {
     }
 
     fn deny(&mut self, conn: u64, out: &mut Vec<Effect>) {
-        if let Some(Login {
-            step: Step::Refused,
-            backoff_s,
-            ..
-        }) = self.remote.logins.get(&conn)
-        {
+        if let Some(Login { step: Step::Refused, backoff_s, .. }) = self.remote.logins.get(&conn) {
             let backoff_s = *backoff_s;
             self.retire(conn);
             out.push(Effect::ToFront(FrontEvent::Denied { conn, backoff_s }));
@@ -1270,18 +1191,12 @@ impl Daemon {
         let Some(l) = self.remote.logins.get(&conn) else {
             return;
         };
-        if !matches!(
-            l.step,
-            Step::Refused | Step::LookingUp | Step::Checking { .. }
-        ) {
+        if !matches!(l.step, Step::Refused | Step::LookingUp | Step::Checking { .. }) {
             return;
         }
         let left = REFUSE_DELAY.saturating_sub(now.saturating_duration_since(l.at));
         if !left.is_zero() {
-            return out.push(Effect::Arm {
-                timer: Timer::Refuse(conn),
-                after: left,
-            });
+            return out.push(Effect::Arm { timer: Timer::Refuse(conn), after: left });
         }
         if l.step == Step::Refused {
             self.deny(conn, out);
@@ -1296,10 +1211,7 @@ impl Daemon {
         };
         let left = l.deadline.saturating_duration_since(now);
         if !left.is_zero() {
-            return out.push(Effect::Arm {
-                timer: Timer::Handover(conn),
-                after: left,
-            });
+            return out.push(Effect::Arm { timer: Timer::Handover(conn), after: left });
         }
         if let Step::Gone = l.step {
             self.remote.logins.remove(&conn);
@@ -1371,17 +1283,12 @@ impl Daemon {
                 if peer != Some(l.peer) {
                     out.push(Effect::Log(
                         Level::Warn,
-                        format!(
-                            "dropping conn {conn}: its socket is not connected to {}",
-                            l.peer
-                        ),
+                        format!("dropping conn {conn}: its socket is not connected to {}", l.peer),
                     ));
                     self.forget(conn, out);
                     return out.push(Effect::DropConn { conn });
                 }
-                let Step::Accepted { uid } = l.step else {
-                    unreachable!()
-                };
+                let Step::Accepted { uid } = l.step else { unreachable!() };
                 if self.sessions.by_uid(uid).is_none() {
                     out.push(Effect::Log(
                         Level::Info,
@@ -1418,10 +1325,7 @@ impl Daemon {
         ok: bool,
         out: &mut Vec<Effect>,
     ) {
-        let Some(&Login {
-            step: Step::Forwarding { uid },
-            ..
-        }) = self.remote.logins.get(&conn)
+        let Some(&Login { step: Step::Forwarding { uid }, .. }) = self.remote.logins.get(&conn)
         else {
             return;
         };
@@ -1584,10 +1488,7 @@ impl Daemon {
     /// Called when the session starts, is reached remotely, loses its last viewer, or is first
     /// counted with none.
     pub(super) fn arm_disconnected(&mut self, now: Instant, id: String, out: &mut Vec<Effect>) {
-        let unviewed = Unviewed {
-            since: now,
-            generation: None,
-        };
+        let unviewed = Unviewed { since: now, generation: None };
         self.remote.disconnects.insert(id.clone(), unviewed);
         self.arm_unviewed(now, &id, out);
     }
@@ -1614,13 +1515,7 @@ impl Daemon {
         self.remote.generations += 1;
         let generation = self.remote.generations;
         u.generation = Some(generation);
-        out.push(Effect::Arm {
-            timer: Timer::Disconnected {
-                id: id.into(),
-                generation,
-            },
-            after,
-        });
+        out.push(Effect::Arm { timer: Timer::Disconnected { id: id.into(), generation }, after });
     }
 
     /// `active_vt` is read fresh: a session the console shows is the console's even when the
@@ -1673,10 +1568,7 @@ impl Daemon {
         after: Duration,
         out: &mut Vec<Effect>,
     ) {
-        let unviewed = Unviewed {
-            since: now,
-            generation: None,
-        };
+        let unviewed = Unviewed { since: now, generation: None };
         self.remote.disconnects.insert(id.into(), unviewed);
         self.arm_after(id, after, out);
     }
@@ -1723,8 +1615,6 @@ fn held_back(held: u32) -> String {
 fn valid_user_name(name: &str) -> bool {
     let mut bytes = name.bytes();
     name.len() <= MAX_USER_NAME
-        && bytes
-            .next()
-            .is_some_and(|b| b.is_ascii_lowercase() || b == b'_')
+        && bytes.next().is_some_and(|b| b.is_ascii_lowercase() || b == b'_')
         && bytes.all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b"_.-".contains(&b))
 }

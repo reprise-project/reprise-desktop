@@ -33,11 +33,7 @@ impl State {
         let Some((tree, items)) = self.keys_bar() else {
             return;
         };
-        let at = if tray {
-            taskbarfocus::tray_entry(&items)
-        } else {
-            Some(TaskbarHit::Start)
-        };
+        let at = if tray { taskbarfocus::tray_entry(&items) } else { Some(TaskbarHit::Start) };
         let Some(at) = at else {
             return;
         };
@@ -81,11 +77,7 @@ impl State {
         let was = self.bar_shared.keys.map(|k| k.bar);
         crate::autohideview::keys(self, &output, true);
         // Set before the focus drops, so its restack keeps `back`'s fullscreen window lifted.
-        self.bar_shared.keys = Some(BarKeys {
-            bar: tree,
-            at,
-            back,
-        });
+        self.bar_shared.keys = Some(BarKeys { bar: tree, at, back });
         self.deactivate_dialogs();
         self.drop_window_focus();
         if let Some(t) = was.filter(|&t| t != tree) {
@@ -216,9 +208,7 @@ impl State {
     }
 
     pub(crate) fn bar_returns_to(&self, w: WindowId) -> bool {
-        self.bar_shared
-            .keys
-            .is_some_and(|k| k.back == Back::Window(w))
+        self.bar_shared.keys.is_some_and(|k| k.back == Back::Window(w))
     }
 
     /// The window the bar hands the keyboard back to left. The dialog `over` that it stood over
@@ -306,10 +296,8 @@ impl State {
         } else if enter_toggles_run(crate::trayreveal::slides(self, tree), at, button) {
             crate::trayreveal::toggle(self, tree);
         } else {
-            let mid = (
-                f64::from(shown.x + r.x + r.width / 2),
-                f64::from(shown.y + r.y + r.height / 2),
-            );
+            let mid =
+                (f64::from(shown.x + r.x + r.width / 2), f64::from(shown.y + r.y + r.height / 2));
             crate::access::click(self, mid, button);
             if button == BTN_LEFT && at == TaskbarHit::Chevron {
                 crate::trayflyout::take_keys(self);
@@ -335,10 +323,8 @@ impl State {
             return None;
         }
         let live = self.task_windows();
-        let wins: Vec<WindowId> = (slot.windows.iter())
-            .copied()
-            .filter(|w| live.contains(w))
-            .collect();
+        let wins: Vec<WindowId> =
+            (slot.windows.iter()).copied().filter(|w| live.contains(w)).collect();
         (wins.len() > 1).then_some(wins)
     }
 }
@@ -375,10 +361,7 @@ mod tests {
             !enter_toggles_run(false, TaskbarHit::Chevron, BTN_LEFT),
             "the ^ flyout's cell clicks"
         );
-        assert!(
-            !enter_toggles_run(true, TaskbarHit::Chevron, BTN_RIGHT),
-            "the Menu key clicks"
-        );
+        assert!(!enter_toggles_run(true, TaskbarHit::Chevron, BTN_RIGHT), "the Menu key clicks");
         assert!(!enter_toggles_run(true, TaskbarHit::Clock, BTN_LEFT));
     }
 
@@ -398,11 +381,7 @@ mod tests {
         let (w, other) = (WindowId::next(), WindowId::next());
         assert_eq!(returns_to(Back::Window(w), &[w]), Some(w));
         assert_eq!(returns_to(Back::Window(w), &[other]), None);
-        assert_eq!(
-            returns_to(Back::Window(w), &[w, other]),
-            None,
-            "a group opens its list"
-        );
+        assert_eq!(returns_to(Back::Window(w), &[w, other]), None, "a group opens its list");
         assert_eq!(returns_to(Back::Dialog(1), &[w]), None);
         assert_eq!(returns_to(Back::Nobody, &[w]), None);
     }
@@ -419,11 +398,7 @@ mod tests {
         h.output("TEST-1", 1024, 768);
         let pin = |file: &str, action| crate::quicklaunch::QuickItem {
             file: file.into(),
-            entry: QuickLaunchEntry {
-                label: file.into(),
-                icon: None,
-                action,
-            },
+            entry: QuickLaunchEntry { label: file.into(), icon: None, action },
             app: None,
         };
         h.state.quicklaunch = vec![
@@ -445,19 +420,13 @@ mod tests {
         chord(&mut h, KEY_2);
         assert_eq!(h.state.focused, Some(app.id), "the pinned app's window");
         chord(&mut h, KEY_2);
-        assert!(
-            h.state.win(app.id).is_some_and(|w| w.minimized),
-            "pressed again, it goes down"
-        );
+        assert!(h.state.win(app.id).is_some_and(|w| w.minimized), "pressed again, it goes down");
         chord(&mut h, KEY_2);
         assert!(h.state.win(app.id).is_some_and(|w| !w.minimized));
         assert_eq!(h.state.focused, Some(app.id), "and comes back up");
         assert!(h.state.launcher.is_none());
         chord(&mut h, KEY_1);
-        assert!(
-            h.state.launcher.is_some(),
-            "the pin without a window starts"
-        );
+        assert!(h.state.launcher.is_some(), "the pin without a window starts");
     }
 
     #[test]
@@ -480,16 +449,9 @@ mod tests {
         let focused = h.state.focused;
         h.key(KEY_ENTER, true);
         h.key(KEY_ENTER, false);
-        assert_eq!(
-            h.state.menu_root(),
-            Some(crate::menuview::MenuRoot::WindowList(i))
-        );
+        assert_eq!(h.state.menu_root(), Some(crate::menuview::MenuRoot::WindowList(i)));
         assert_eq!(h.state.focused, focused, "no window is brought up yet");
-        assert!(
-            [a, b]
-                .iter()
-                .all(|t| h.state.win(t.id).is_some_and(|w| !w.minimized))
-        );
+        assert!([a, b].iter().all(|t| h.state.win(t.id).is_some_and(|w| !w.minimized)));
     }
 
     const KEY_LEFTMETA: u32 = 125;
@@ -568,17 +530,9 @@ mod tests {
         assert_eq!(press(&mut h, false), Some(TaskbarHit::Task(0)));
         assert_eq!(press(&mut h, false), Some(TaskbarHit::Task(1)));
         let bar = h.state.bars[0].tree;
-        assert_eq!(
-            crate::taskpreview::armed_for(&h.state),
-            Some((bar, 1)),
-            "the preview follows"
-        );
+        assert_eq!(crate::taskpreview::armed_for(&h.state), Some((bar, 1)), "the preview follows");
         assert_eq!(press(&mut h, true), Some(TaskbarHit::Task(0)));
-        assert_eq!(
-            press(&mut h, true),
-            Some(TaskbarHit::Task(2)),
-            "wraps to the last"
-        );
+        assert_eq!(press(&mut h, true), Some(TaskbarHit::Task(2)), "wraps to the last");
         assert_eq!(h.state.focused, None, "the bar keeps the keyboard");
     }
 
@@ -632,18 +586,12 @@ mod tests {
         tap(&mut h, KEY_ENTER);
         tap(&mut h, KEY_DOWN);
         tap(&mut h, KEY_UP);
-        assert_eq!(
-            at(&h),
-            Some(TaskbarHit::Chevron),
-            "the arrows stay in the flyout"
-        );
+        assert_eq!(at(&h), Some(TaskbarHit::Chevron), "the arrows stay in the flyout");
         tap(&mut h, KEY_ENTER);
         assert!(crate::trayflyout::open_on(&h.state).is_none());
         let clicks: Vec<_> = std::iter::from_fn(|| heard.try_recv().ok())
             .filter_map(|c| match c {
-                TrayCommand::Click {
-                    id, kind, by_key, ..
-                } => Some((id, kind, by_key)),
+                TrayCommand::Click { id, kind, by_key, .. } => Some((id, kind, by_key)),
                 _ => None,
             })
             .collect();
@@ -672,10 +620,7 @@ mod tests {
             ["test.a", "test.b", "test.c"].map(|app| h.map_toplevel(&mut c, app, 300, 200));
         h.roundtrip(&mut c);
         let question = h.map_dialog(&mut c, "test.a", Some(a), "", (200, 100));
-        for (last, has) in [
-            (a, "the closing window"),
-            (question, "the question it has up"),
-        ] {
+        for (last, has) in [(a, "the closing window"), (question, "the question it has up")] {
             h.state.focus_window(last.id);
             h.state.focus_window(top.id);
             let tree = h.state.bars[0].tree;
@@ -691,8 +636,7 @@ mod tests {
                 }
                 _ => None,
             };
-            h.state
-                .menu_activate(0, close.expect("the window menu's Close"));
+            h.state.menu_activate(0, close.expect("the window menu's Close"));
             assert!(h.state.bar_shared.keys.is_none(), "the bar lets go");
             assert_eq!(h.state.focused, Some(last.id), "{has} has the keys");
         }
@@ -727,8 +671,7 @@ mod tests {
             }
             _ => None,
         };
-        h.state
-            .menu_activate(0, close.expect("the window list's Close Group"));
+        h.state.menu_activate(0, close.expect("the window list's Close Group"));
         assert!(h.state.bar_shared.keys.is_none(), "the bar lets go");
         assert!(
             [a.id, b.id].map(Some).contains(&h.state.focused),
@@ -763,14 +706,9 @@ mod tests {
             MenuKind::JumpList { rows, .. } => rows.iter().position(|r| *r == Some(JumpRow::Close)),
             _ => None,
         };
-        h.state
-            .menu_activate(0, close.expect("the jump list's Close"));
+        h.state.menu_activate(0, close.expect("the jump list's Close"));
         assert!(h.state.bar_shared.keys.is_none(), "the bar lets go");
-        assert_eq!(
-            h.state.focused,
-            Some(a.id),
-            "the closing window has the keys"
-        );
+        assert_eq!(h.state.focused, Some(a.id), "the closing window has the keys");
     }
 
     fn shift_f10(h: &mut crate::harness::Harness) {
@@ -844,12 +782,7 @@ mod tests {
             default,
         };
         let items = vec![node(1, "Disable", false), node(2, "Status", true)];
-        tx.send(TrayEvent::MenuLayout {
-            id: "net".into(),
-            parent: 0,
-            items,
-        })
-        .expect("send");
+        tx.send(TrayEvent::MenuLayout { id: "net".into(), parent: 0, items }).expect("send");
         poke(&mut h);
         let lit = (h.state.menus.first()).and_then(|m| m.hovered.map(|i| m.items[i].clone()));
         assert!(
@@ -905,19 +838,13 @@ mod tests {
             if !is_menu {
                 assert!(matches!(
                     heard()[..],
-                    [TrayCommand::Click {
-                        kind: ClickKind::Activate,
-                        ..
-                    }]
+                    [TrayCommand::Click { kind: ClickKind::Activate, .. }]
                 ));
                 tell(&mut h, TrayEvent::NoActivate("other".into()));
                 assert!(heard().is_empty(), "another item's answer opens nothing");
                 tell(&mut h, TrayEvent::NoActivate("send".into()));
             }
-            assert!(matches!(
-                heard()[..],
-                [TrayCommand::GetLayout { parent: 0, .. }]
-            ));
+            assert!(matches!(heard()[..], [TrayCommand::GetLayout { parent: 0, .. }]));
             tell(&mut h, TrayEvent::NoActivate("send".into()));
             assert!(heard().is_empty(), "one click opens one menu");
         };
@@ -932,10 +859,7 @@ mod tests {
         let mut h = crate::harness::Harness::new();
         let one = h.output("TEST-1", 1024, 768);
         let two = h.output("TEST-2", 1024, 768);
-        let (a, b) = (
-            h.state.layout_box(Some(&one)),
-            h.state.layout_box(Some(&two)),
-        );
+        let (a, b) = (h.state.layout_box(Some(&one)), h.state.layout_box(Some(&two)));
         h.pointer_to(f64::from(a.x + 500), 400.0);
         let mut c = h.connect();
         let t = h.map_toplevel(&mut c, "test.app", 300, 200);
@@ -974,12 +898,7 @@ mod tests {
         h.state.focus_window(t.id);
         tap(&mut h, Some(KEY_B));
         let bar = h.state.bar_shared.keys.map(|k| k.bar);
-        let want = h
-            .state
-            .bars
-            .iter()
-            .find(|x| x.output == one)
-            .map(|x| x.tree);
+        let want = h.state.bars.iter().find(|x| x.output == one).map(|x| x.tree);
         assert_eq!(bar, want, "Super+B: the window's screen's tray");
         h.click(f64::from(b.x + 400), 300.0);
         assert_eq!(
@@ -1026,53 +945,33 @@ mod tests {
         let mut h = crate::harness::Harness::new();
         let one = h.output("TEST-1", 1024, 768);
         let two = h.output("TEST-2", 1024, 768);
-        let (a, b) = (
-            h.state.layout_box(Some(&one)),
-            h.state.layout_box(Some(&two)),
-        );
+        let (a, b) = (h.state.layout_box(Some(&one)), h.state.layout_box(Some(&two)));
         h.pointer_to(f64::from(a.x + 500), 400.0);
         let mut c = h.connect();
         let window = h.map_toplevel(&mut c, "test.app", 300, 200);
         h.roundtrip(&mut c);
         assert_eq!(h.state.focused, Some(window.id));
         h.pointer_to(f64::from(b.x + 500), 400.0);
-        let bar = (h.state.bars.iter())
-            .find(|x| x.output == two)
-            .map(|x| x.tree)
-            .expect("TEST-2's bar");
+        let bar =
+            (h.state.bars.iter()).find(|x| x.output == two).map(|x| x.tree).expect("TEST-2's bar");
         h.state.toggle_start(bar);
-        assert_eq!(
-            h.state.menus.first().map(|m| m.output.clone()),
-            Some(two.clone())
-        );
+        assert_eq!(h.state.menus.first().map(|m| m.output.clone()), Some(two.clone()));
         h.key(KEY_ESC, true);
         h.key(KEY_ESC, false);
         h.dispatch();
         assert!(h.state.menus.is_empty(), "the key closed the menu");
         crate::spawn::record_as(PID);
         let launch = h.state.new_launch();
-        assert_eq!(
-            launch.output,
-            Some(two.name()),
-            "a start from the menu's key"
-        );
+        assert_eq!(launch.output, Some(two.name()), "a start from the menu's key");
         assert!(crate::spawn::spawn("true", &h.state.env, Some(&launch)));
         h.key(KEY_A, true);
         h.key(KEY_A, false);
         h.dispatch();
-        assert_eq!(
-            h.state.input_output(),
-            Some(one),
-            "typing went on in the window on TEST-1"
-        );
+        assert_eq!(h.state.input_output(), Some(one), "typing went on in the window on TEST-1");
         let mut started = h.connect_as(PID);
         let t = h.map_toplevel(&mut started, "test.started", 300, 200);
         h.roundtrip(&mut started);
-        assert_eq!(
-            h.state.fit_output(t.id),
-            Some(two),
-            "the started window opens on TEST-2"
-        );
+        assert_eq!(h.state.fit_output(t.id), Some(two), "the started window opens on TEST-2");
     }
 
     #[test]
@@ -1082,10 +981,8 @@ mod tests {
         let two = h.output("TEST-2", 1024, 768);
         let a = h.state.layout_box(Some(&one));
         h.pointer_to(f64::from(a.x + 500), 400.0);
-        let bar = (h.state.bars.iter())
-            .find(|b| b.output == two)
-            .map(|b| b.tree)
-            .expect("TEST-2's bar");
+        let bar =
+            (h.state.bars.iter()).find(|b| b.output == two).map(|b| b.tree).expect("TEST-2's bar");
         h.state.focus_bar_item(bar, TaskbarHit::Start);
         assert_eq!(h.state.bar_shared.keys.map(|k| k.bar), Some(bar));
         assert_eq!(h.state.keys_output(), Some(two.clone()));

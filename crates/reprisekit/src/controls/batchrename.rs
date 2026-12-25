@@ -100,23 +100,11 @@ fn field(label_id: &'static str, label: &str, id: &'static str, y: i32, text: &s
 pub fn form(f: &Fields) -> Form {
     let right = CLIENT.0 - MARGIN;
     let mut items = vec![
-        Item::radio(
-            REPLACE,
-            MARGIN,
-            11,
-            &tr!("batchrename-replace-text"),
-            "scheme",
-        )
-        .checked(f.scheme == Scheme::Replace),
+        Item::radio(REPLACE, MARGIN, 11, &tr!("batchrename-replace-text"), "scheme")
+            .checked(f.scheme == Scheme::Replace),
     ];
     items.extend(field("findlabel", "Fi&nd:", FIND, 29, &f.find));
-    items.extend(field(
-        "withlabel",
-        &tr!("batchrename-replace-with"),
-        WITH,
-        54,
-        &f.with,
-    ));
+    items.extend(field("withlabel", &tr!("batchrename-replace-with"), WITH, 54, &f.with));
     items.push(
         Item::check(IGNORE_CASE, FIELD_X, 80, &tr!("batchrename-ignore-case"))
             .checked(f.ignore_case),
@@ -130,42 +118,16 @@ pub fn form(f: &Fields) -> Form {
         radio(FRONT, FRONT_Y, &front, Scheme::Front),
         Item::edit(FRONT_TEXT, front_text, &f.front, true)
             .named(crate::text::split_mnemonic(&front).0),
-        radio(
-            NUMBER,
-            NUMBER_Y,
-            &tr!("batchrename-number-the-names"),
-            Scheme::Number,
-        ),
+        radio(NUMBER, NUMBER_Y, &tr!("batchrename-number-the-names"), Scheme::Number),
     ]);
-    items.extend(field(
-        "baselabel",
-        &tr!("batchrename-base-name"),
-        BASE,
-        NUMBER_Y + 18,
-        &f.base,
-    ));
+    items.extend(field("baselabel", &tr!("batchrename-base-name"), BASE, NUMBER_Y + 18, &f.base));
     let zeros = Item::check(ZEROS, FIELD_X, NUMBER_Y + 44, &tr!("batchrename-zeros"));
     items.push(zeros.checked(f.zeros));
-    items.push(radio(
-        DATE,
-        DATE_Y,
-        &tr!("batchrename-date-taken"),
-        Scheme::Date,
-    ));
-    items.push(radio(
-        CHANGED,
-        DATE_Y + 22,
-        &tr!("batchrename-date-modified"),
-        Scheme::Changed,
-    ));
+    items.push(radio(DATE, DATE_Y, &tr!("batchrename-date-taken"), Scheme::Date));
+    items.push(radio(CHANGED, DATE_Y + 22, &tr!("batchrename-date-modified"), Scheme::Changed));
     items.push(
-        Item::check(
-            KEEP_EXT,
-            MARGIN,
-            LIST_Y - 40,
-            &tr!("batchrename-keep-extensions"),
-        )
-        .checked(f.keep_ext),
+        Item::check(KEEP_EXT, MARGIN, LIST_Y - 40, &tr!("batchrename-keep-extensions"))
+            .checked(f.keep_ext),
     );
     items.push(Item::label_at(
         "previewlabel",
@@ -178,11 +140,7 @@ pub fn form(f: &Fields) -> Form {
         PREVIEW,
         Rect::new(MARGIN, LIST_Y, right - MARGIN, LIST_H),
         Control::ListBox {
-            list: ListBox {
-                detail_right: true,
-                names_mark: Some(ARROW),
-                ..ListBox::default()
-            },
+            list: ListBox { detail_right: true, names_mark: Some(ARROW), ..ListBox::default() },
             icons: Vec::new(),
         },
     ));
@@ -192,13 +150,7 @@ pub fn form(f: &Fields) -> Form {
     }
     let cancel_x = right - BUTTON_W;
     let ok_x = cancel_x - BUTTON_GAP - BUTTON_W;
-    items.push(Item::button(
-        OK,
-        Rect::new(ok_x, BUTTONS_Y, BUTTON_W, BUTTON_H),
-        "OK",
-        false,
-        true,
-    ));
+    items.push(Item::button(OK, Rect::new(ok_x, BUTTONS_Y, BUTTON_W, BUTTON_H), "OK", false, true));
     items.push(Item::button(
         CANCEL,
         Rect::new(cancel_x, BUTTONS_Y, BUTTON_W, BUTTON_H),
@@ -281,20 +233,15 @@ pub fn follow(form: &mut Form) {
 /// whole names and what the column says.
 pub fn set_preview(form: &mut Form, rows: &[Row], ok: bool) {
     if let Some(Control::ListBox { list, .. }) = form.item_mut(PREVIEW).map(|i| &mut i.control) {
-        list.items = rows
-            .iter()
-            .map(|r| [&r.old, ARROW, &r.new].concat())
-            .collect();
+        list.items = rows.iter().map(|r| [&r.old, ARROW, &r.new].concat()).collect();
         list.tips = (rows.iter().zip(&list.items))
             .map(|(r, names)| match r.problem.as_ref().or(r.note.as_ref()) {
                 Some(why) => format!("{names}\n{why}"),
                 None => String::new(),
             })
             .collect();
-        list.detail = rows
-            .iter()
-            .map(|r| r.problem.clone().or(r.note.clone()).unwrap_or_default())
-            .collect();
+        list.detail =
+            rows.iter().map(|r| r.problem.clone().or(r.note.clone()).unwrap_or_default()).collect();
         list.greyed = rows.iter().map(|r| r.problem.is_some()).collect();
         list.selected = None;
         list.top = list.top.min(rows.len().saturating_sub(1));
@@ -450,11 +397,7 @@ mod tests {
         let f = form(&sample());
         assert_eq!(fields(&f), sample());
         for scheme in [Scheme::Front, Scheme::Number, Scheme::Date, Scheme::Changed] {
-            let other = Fields {
-                scheme,
-                zeros: false,
-                ..sample()
-            };
+            let other = Fields { scheme, zeros: false, ..sample() };
             assert_eq!(fields(&form(&other)), other);
         }
     }
@@ -542,11 +485,7 @@ mod tests {
         assert!(b.starts_with("Let") && b.ends_with("44.txt"), "{b}");
         assert!(text.measure(&cut.text, false, 11) <= 240);
         let cut = text.ellipsize_names(("a.txt", ARROW, new), 240, false, 11);
-        assert!(
-            cut.text.starts_with(&format!("a.txt{ARROW}Letter to the")),
-            "{}",
-            cut.text
-        );
+        assert!(cut.text.starts_with(&format!("a.txt{ARROW}Letter to the")), "{}", cut.text);
     }
 
     #[test]
@@ -554,20 +493,13 @@ mod tests {
         crate::pins::fonts();
         let mut f = form(&sample());
         let name = "2024-07-15 20.05.00 (12).jpg";
-        let again = Row {
-            old: name.into(),
-            new: name.into(),
-            problem: None,
-            note: None,
-            undated: false,
-        };
+        let again =
+            Row { old: name.into(), new: name.into(), problem: None, note: None, undated: false };
         let mut rows = vec![again; 20];
         rows.extend(dated_rows());
         set_preview(&mut f, &rows, true);
         let item = f.item(PREVIEW).expect("the list");
-        let Control::ListBox { list, icons } = &item.control else {
-            unreachable!()
-        };
+        let Control::ListBox { list, icons } = &item.control else { unreachable!() };
         for (look, theme) in looks() {
             let text = TextRenderer::load(&theme.fonts);
             let lay = listbox::layout(list, item.rect, &theme.controls());
@@ -591,9 +523,7 @@ mod tests {
         };
         let shown = |f: &Form| {
             let it = f.item(PREVIEW).expect("the list");
-            let Control::ListBox { list, .. } = &it.control else {
-                unreachable!()
-            };
+            let Control::ListBox { list, .. } = &it.control else { unreachable!() };
             let cm = Theme::default().controls();
             let visible = crate::controls::listbox::layout(list, it.rect, &cm).visible;
             (list.selected, list.top, list.top..list.top + visible)
@@ -624,15 +554,9 @@ mod tests {
             let r = |id| f.item(id).expect("the item").rect;
             assert_eq!((r(PREVIEW).height, fit.scrolls(&f)), (list, scrolls));
             assert_eq!((fit.bar(&f).is_some(), fit.hbar(&f)), (scrolls, None));
-            assert_eq!(
-                height - r(OK).bottom(),
-                CLIENT.1 - whole[whole.len() - 2].bottom()
-            );
+            assert_eq!(height - r(OK).bottom(), CLIENT.1 - whole[whole.len() - 2].bottom());
             assert_eq!(r(OK).y, r(CANCEL).y);
-            assert_eq!(
-                r(STATUS).y - r(PREVIEW).bottom(),
-                STATUS_Y - LIST_Y - LIST_H
-            );
+            assert_eq!(r(STATUS).y - r(PREVIEW).bottom(), STATUS_Y - LIST_Y - LIST_H);
         }
         assert!(f.items.iter().map(|it| it.rect).eq(whole), "all given back");
     }
@@ -673,15 +597,9 @@ mod tests {
 
     fn looks() -> Vec<(String, Theme)> {
         let mut out = vec![("Classic".to_string(), Theme::default())];
-        out.push((
-            "Blue".to_string(),
-            interfaces::blue_theme(crate::blue::Variant::ALL[0]),
-        ));
+        out.push(("Blue".to_string(), interfaces::blue_theme(crate::blue::Variant::ALL[0])));
         for mode in [crate::glass::Mode::Light, crate::glass::Mode::Dark] {
-            let g = crate::glass::Settings {
-                mode,
-                ..Default::default()
-            };
+            let g = crate::glass::Settings { mode, ..Default::default() };
             let t = interfaces::theme_with(Interface::Glass, Default::default(), false, &g);
             out.push((format!("Glass {mode:?}"), t));
         }
@@ -703,25 +621,13 @@ mod tests {
         crate::pins::fonts();
         let mut replace = form(&sample());
         set_preview(&mut replace, &rows(), false);
-        let mut number = form(&Fields {
-            scheme: Scheme::Number,
-            ..sample()
-        });
-        let mut front = form(&Fields {
-            scheme: Scheme::Front,
-            ..sample()
-        });
+        let mut number = form(&Fields { scheme: Scheme::Number, ..sample() });
+        let mut front = form(&Fields { scheme: Scheme::Front, ..sample() });
         set_preview(&mut front, &rows()[..1], true);
-        let mut date = form(&Fields {
-            scheme: Scheme::Date,
-            ..sample()
-        });
+        let mut date = form(&Fields { scheme: Scheme::Date, ..sample() });
         set_preview(&mut date, &dated_rows(), true);
         set_files(&mut date, 2, 1, 1);
-        let ok = vec![Row {
-            problem: None,
-            ..rows()[1].clone()
-        }];
+        let ok = vec![Row { problem: None, ..rows()[1].clone() }];
         set_preview(&mut number, &ok, true);
         let mut long = form(&sample());
         let clash = |n: u32| Row {

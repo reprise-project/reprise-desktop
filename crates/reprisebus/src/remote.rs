@@ -127,11 +127,7 @@ impl Refusal {
 /// `LastRefused`'s `(sts)`: an address that is not an IP address reads as no refusal.
 fn refused_from((address, at, why): (String, u64, String)) -> Option<Refused> {
     let ip = address.parse::<std::net::IpAddr>().ok()?;
-    Some(Refused {
-        address: ip.to_canonical().to_string(),
-        at,
-        why: Refusal::from_name(&why),
-    })
+    Some(Refused { address: ip.to_canonical().to_string(), at, why: Refusal::from_name(&why) })
 }
 
 /// The status a `GetAll` of [`INTERFACE`] describes; a missing or mistyped property reads empty.
@@ -141,11 +137,7 @@ pub fn from_props(props: &Props) -> Status {
     let clients = prop::<Vec<(String, String, u64)>>(props, "Clients")
         .unwrap_or_default()
         .into_iter()
-        .map(|(address, user, since)| Client {
-            address,
-            user,
-            since,
-        })
+        .map(|(address, user, since)| Client { address, user, since })
         .collect();
     Status {
         listening: text("Listening"),
@@ -179,16 +171,13 @@ impl Ended {
     pub fn from_monitor(var: impl Fn(&str) -> Option<String>) -> Ended {
         let status = var("MONITOR_EXIT_STATUS");
         let exit = match var("MONITOR_EXIT_CODE").as_deref() {
-            Some("exited") => status
-                .and_then(|s| s.parse().ok())
-                .map_or(Exit::Unknown, Exit::Status),
+            Some("exited") => {
+                status.and_then(|s| s.parse().ok()).map_or(Exit::Unknown, Exit::Status)
+            }
             Some("killed" | "dumped") => Exit::Signal,
             _ => Exit::Unknown,
         };
-        Ended {
-            result: var("MONITOR_SERVICE_RESULT").unwrap_or_default(),
-            exit,
-        }
+        Ended { result: var("MONITOR_SERVICE_RESULT").unwrap_or_default(), exit }
     }
 
     /// From the service's `Result`, `ExecMainCode` (a `CLD_*` code, 0 before any run) and
@@ -276,9 +265,7 @@ async fn server_under(conn: &Connection, proc: &std::path::Path) -> Result<Strin
         return Err("the Remote Desktop server is not running".into());
     };
     if crate::peer::sandboxed_under(conn, &owner, proc).await {
-        return Err(format!(
-            "{NAME} is held by a sandboxed program, not the server"
-        ));
+        return Err(format!("{NAME} is held by a sandboxed program, not the server"));
     }
     Ok(owner)
 }
@@ -342,10 +329,7 @@ async fn changes(conn: &Connection, changed: &mut impl FnMut() -> bool) -> bool 
         .add_arg(INTERFACE)
         .build()
         .map(Into::into);
-    let rules = rule
-        .inspect_err(|e| log::warn!("no match rule: {e}"))
-        .into_iter()
-        .collect();
+    let rules = rule.inspect_err(|e| log::warn!("no match rule: {e}")).into_iter().collect();
     let mut signals = crate::signals(conn, NAME, rules).await;
     if !changed() {
         return true;
@@ -456,47 +440,20 @@ async fn set_enabled_on(conn: &Connection, on: bool) -> Result<(), String> {
     let manager = Some(MANAGER);
     let files = if on {
         let body = &(&units[..], false, false);
-        conn.call_method(
-            Some(SYSTEMD),
-            SYSTEMD_PATH,
-            manager,
-            "EnableUnitFiles",
-            body,
-        )
-        .await
+        conn.call_method(Some(SYSTEMD), SYSTEMD_PATH, manager, "EnableUnitFiles", body).await
     } else {
         let body = &(&units[..], false);
-        conn.call_method(
-            Some(SYSTEMD),
-            SYSTEMD_PATH,
-            manager,
-            "DisableUnitFiles",
-            body,
-        )
-        .await
+        conn.call_method(Some(SYSTEMD), SYSTEMD_PATH, manager, "DisableUnitFiles", body).await
     };
     told("the unit file", files)?;
     let reload = conn.call_method(Some(SYSTEMD), SYSTEMD_PATH, manager, "Reload", &());
     told("Reload", reload.await)?;
-    let job = |method| {
-        conn.call_method(
-            Some(SYSTEMD),
-            SYSTEMD_PATH,
-            manager,
-            method,
-            &(UNIT, "replace"),
-        )
-    };
+    let job =
+        |method| conn.call_method(Some(SYSTEMD), SYSTEMD_PATH, manager, method, &(UNIT, "replace"));
     if !on {
         return told("StopUnit", job("StopUnit").await);
     }
-    let reset = conn.call_method(
-        Some(SYSTEMD),
-        SYSTEMD_PATH,
-        manager,
-        "ResetFailedUnit",
-        &(UNIT,),
-    );
+    let reset = conn.call_method(Some(SYSTEMD), SYSTEMD_PATH, manager, "ResetFailedUnit", &(UNIT,));
     match reset.await {
         Err(e) if crate::error::name(&e).is_none_or(|n| n != NO_SUCH_UNIT) => {
             log::warn!("remote desktop, ResetFailedUnit: {e}");
@@ -567,14 +524,8 @@ mod tests {
     #[test]
     fn a_signal_or_a_start_limit_without_an_exit_reads_as_crashing() {
         let crashing = Some("It kept crashing. The journal has the details.");
-        assert_eq!(
-            notice(&monitor("start-limit-hit", "dumped", "SEGV")).as_deref(),
-            crashing
-        );
-        assert_eq!(
-            notice(&monitor("signal", "killed", "KILL")).as_deref(),
-            crashing
-        );
+        assert_eq!(notice(&monitor("start-limit-hit", "dumped", "SEGV")).as_deref(), crashing);
+        assert_eq!(notice(&monitor("signal", "killed", "KILL")).as_deref(), crashing);
         let limit = Ended::from_monitor(|k| {
             (k == "MONITOR_SERVICE_RESULT").then(|| "start-limit-hit".to_string())
         });
@@ -597,18 +548,11 @@ mod tests {
 
     #[test]
     fn clients_parse_from_the_bus_signature() {
-        let wire = vec![(
-            "192.168.1.30:51234".to_string(),
-            "user".to_string(),
-            1_762_000_000u64,
-        )];
+        let wire = vec![("192.168.1.30:51234".to_string(), "user".to_string(), 1_762_000_000u64)];
         let clients = owned(Variant::from(wire));
         assert_eq!(clients.value_signature(), "a(sst)");
         let props = HashMap::from([
-            (
-                "Listening".to_string(),
-                owned(Variant::from("0.0.0.0:3389")),
-            ),
+            ("Listening".to_string(), owned(Variant::from("0.0.0.0:3389"))),
             ("Clients".to_string(), clients),
             ("Encoder".to_string(), owned(Variant::from("VA-API H.264"))),
             ("Fingerprint".to_string(), owned(Variant::from("AB:CD"))),
@@ -648,11 +592,7 @@ mod tests {
         };
         assert_eq!(
             read("192.0.2.7", "nla"),
-            Some(Refused {
-                address: "192.0.2.7".into(),
-                at: 1_762_000_000,
-                why: Refusal::Nla,
-            })
+            Some(Refused { address: "192.0.2.7".into(), at: 1_762_000_000, why: Refusal::Nla })
         );
         assert_eq!(
             read("2001:db8::1", "a-reason-from-a-newer-server").map(|r| r.why),
@@ -752,24 +692,16 @@ mod tests {
     fn a_client_that_already_left_counts_as_disconnected() {
         let gone = Error::NoClient("no client at 192.0.2.8:1".into());
         assert_eq!(zbus::DBusError::name(&gone).as_str(), NO_CLIENT);
-        assert_eq!(
-            disconnected(Err(crate::error::reply(NO_CLIENT, "gone"))),
-            Ok(())
-        );
+        assert_eq!(disconnected(Err(crate::error::reply(NO_CLIENT, "gone"))), Ok(()));
         let e = crate::error::reply("org.freedesktop.DBus.Error.Failed", "the server is busy");
         assert_eq!(disconnected(Err(e)), Err("the server is busy".into()));
     }
 
     #[test]
     fn a_failed_call_tells_the_servers_message() {
-        let e = crate::error::reply(
-            "org.freedesktop.DBus.Error.Failed",
-            "no client at 192.0.2.8:1",
-        );
-        assert_eq!(
-            told("DisconnectClient", Err(e)),
-            Err("no client at 192.0.2.8:1".into())
-        );
+        let e =
+            crate::error::reply("org.freedesktop.DBus.Error.Failed", "no client at 192.0.2.8:1");
+        assert_eq!(told("DisconnectClient", Err(e)), Err("no client at 192.0.2.8:1".into()));
     }
 
     /// systemd's manager as `set_enabled` calls it: notes each method, and has not loaded the

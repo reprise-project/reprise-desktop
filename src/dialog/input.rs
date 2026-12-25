@@ -62,8 +62,7 @@ impl Dialog {
 
     /// A host tick at `now`: a held page arrow steps once it repeats. True when the page moved.
     pub fn tick(&mut self, now: std::time::Instant) -> bool {
-        self.tray_mut()
-            .is_some_and(|t| t.tick(now) != traycustomize::Event::None)
+        self.tray_mut().is_some_and(|t| t.tick(now) != traycustomize::Event::None)
     }
 
     /// A left press other than on a Welcome panel's button: a form or the tray's page takes it.
@@ -120,9 +119,9 @@ impl Dialog {
     /// for the primary selection's text ([`Dialog::paste`]). `false` when no such field is there.
     pub fn middle_press(&mut self, hit: Option<DialogHit>) -> bool {
         match hit {
-            Some(DialogHit::Control(h)) => self
-                .form_mut()
-                .is_some_and(|f| f.form.middle_press(Some(h))),
+            Some(DialogHit::Control(h)) => {
+                self.form_mut().is_some_and(|f| f.form.middle_press(Some(h)))
+            }
             _ => false,
         }
     }
@@ -204,8 +203,7 @@ impl Dialog {
     /// A drag at dialog point (`x`, `y`): a form's edit field shows a drop caret there and takes
     /// the drag (`true`); anywhere else the drop caret goes.
     pub fn drag_over(&mut self, x: i32, y: i32, text: &TextRenderer, px: u32) -> bool {
-        self.form_mut()
-            .is_some_and(|f| f.form.drag_over(x, y, text, px))
+        self.form_mut().is_some_and(|f| f.form.drag_over(x, y, text, px))
     }
 
     /// The drag left or ended: `true` when a drop caret was showing.
@@ -413,11 +411,9 @@ pub(super) fn outcome_of(action: &DialogAction) -> Outcome {
         DialogAction::StandBy(cmd) => Outcome::StandBy(cmd.clone()),
         DialogAction::Hibernate(cmd) => Outcome::Hibernate(cmd.clone()),
         DialogAction::EndSession(goal, cmd) => Outcome::EndSession(*goal, cmd.clone()),
-        DialogAction::EndSessionUpdates { goal, cmd, updates } => Outcome::EndSessionUpdates {
-            goal: *goal,
-            cmd: cmd.clone(),
-            updates: *updates,
-        },
+        DialogAction::EndSessionUpdates { goal, cmd, updates } => {
+            Outcome::EndSessionUpdates { goal: *goal, cmd: cmd.clone(), updates: *updates }
+        }
         DialogAction::ToggleUpdates => Outcome::Nothing,
         DialogAction::SwitchUser => Outcome::SwitchUser,
         DialogAction::Disconnect => Outcome::Disconnect,
@@ -435,9 +431,5 @@ pub(crate) fn tray_part(over: Option<DialogHit>) -> Option<traycustomize::Hit> {
 }
 
 pub(super) fn redraw_if(changed: bool) -> Outcome {
-    if changed {
-        Outcome::Redraw
-    } else {
-        Outcome::Nothing
-    }
+    if changed { Outcome::Redraw } else { Outcome::Nothing }
 }

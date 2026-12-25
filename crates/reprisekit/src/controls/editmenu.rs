@@ -125,10 +125,7 @@ pub fn opens(sym: u32, shift: bool) -> bool {
 /// Under the caret, kept inside the field.
 pub fn under_caret(spot: &TextSpot) -> (i32, i32) {
     let f = spot.field;
-    (
-        spot.caret.x.clamp(f.x, f.right()),
-        spot.caret.bottom().clamp(f.y, f.bottom()),
-    )
+    (spot.caret.x.clamp(f.x, f.right()), spot.caret.bottom().clamp(f.y, f.bottom()))
 }
 
 /// (keysym, Ctrl held): a host runs a pick through the field's own handling of that shortcut.
@@ -184,11 +181,7 @@ impl Menu {
         rows.extend(extra);
         let tree = MenuTree::flat(rows);
         let chain = PopupMenu::open(&tree, at, cx, by_keyboard);
-        Menu {
-            tree,
-            chain,
-            first_extra,
-        }
+        Menu { tree, chain, first_extra }
     }
 
     /// A menu of the host's `rows` alone, for a part of its window that opens one on a press:
@@ -197,11 +190,7 @@ impl Menu {
         let tree = MenuTree::flat(rows);
         let mut chain = PopupMenu::open(&tree, (part.x, part.bottom()), cx, false);
         chain.set_anchor(Anchor::Below(part));
-        Menu {
-            tree,
-            chain,
-            first_extra: Some(0),
-        }
+        Menu { tree, chain, first_extra: Some(0) }
     }
 
     pub fn tree(&self) -> &MenuTree {
@@ -320,15 +309,8 @@ mod tests {
             read_only: false,
         });
         assert!(enabled(&all).iter().flatten().all(|on| *on));
-        let paste = tree(Live {
-            paste: true,
-            ..Live::default()
-        });
-        assert_eq!(
-            enabled(&paste)[5],
-            Some(true),
-            "Paste follows the clipboard"
-        );
+        let paste = tree(Live { paste: true, ..Live::default() });
+        assert_eq!(enabled(&paste)[5], Some(true), "Paste follows the clipboard");
         assert_eq!(enabled(&paste)[4], Some(false), "Copy needs a selection");
     }
 
@@ -342,18 +324,7 @@ mod tests {
                 MenuItem::Separator | MenuItem::Heading(_) => None,
             })
             .collect();
-        assert_eq!(
-            labels,
-            [
-                "Undo",
-                "Redo",
-                "Cut",
-                "Copy",
-                "Paste",
-                "Delete",
-                "Select All"
-            ]
-        );
+        assert_eq!(labels, ["Undo", "Redo", "Cut", "Copy", "Paste", "Delete", "Select All"]);
         assert_eq!(command(&[0]), Some(Command::Undo));
         assert_eq!(command(&[1]), Some(Command::Redo));
         assert_eq!(command(&[2]), None);
@@ -407,11 +378,7 @@ mod tests {
         pw.select_all();
         let r = Rect::new(10, 10, 100, 20);
         let live = Live::of(&pw.spot(r, r), true);
-        assert_eq!(
-            live,
-            Live::of_edit(&pw, true),
-            "the spot says what the edit does"
-        );
+        assert_eq!(live, Live::of_edit(&pw, true), "the spot says what the edit does");
         assert_eq!(
             enabled(&tree(live)),
             [

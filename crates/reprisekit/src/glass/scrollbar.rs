@@ -10,13 +10,8 @@ use crate::shape::{Px, Stops, centre, draw, mix, over, polygon, premul, ringed, 
 use crate::style::{Layout, Part, PartImage, State};
 use crate::theme::Color;
 
-const ARROW_STATES: [State; 5] = [
-    State::Normal,
-    State::Hot,
-    State::Pressed,
-    State::Disabled,
-    State::BarHot,
-];
+const ARROW_STATES: [State; 5] =
+    [State::Normal, State::Hot, State::Pressed, State::Disabled, State::BarHot];
 
 const LIT_STATES: [State; 4] = [State::Normal, State::Hot, State::Pressed, State::BarHot];
 
@@ -47,23 +42,13 @@ struct Groove {
 const GROOVE: Groove = Groove {
     lead: grey(0xF9),
     trail: grey(0xE8),
-    face: [
-        (1.0, grey(0xE1)),
-        (4.0, grey(0xEE)),
-        (13.0, grey(0xEF)),
-        (15.0, grey(0xF3)),
-    ],
+    face: [(1.0, grey(0xE1)), (4.0, grey(0xEE)), (13.0, grey(0xEF)), (15.0, grey(0xF3))],
 };
 
 const GROOVE_HELD: Groove = Groove {
     lead: grey(0xF2),
     trail: grey(0xD5),
-    face: [
-        (1.0, grey(0xC7)),
-        (4.0, grey(0xDE)),
-        (13.0, grey(0xE1)),
-        (15.0, grey(0xE6)),
-    ],
+    face: [(1.0, grey(0xC7)), (4.0, grey(0xDE)), (13.0, grey(0xE1)), (15.0, grey(0xE6))],
 };
 
 /// `lead` and `lit` are top and left, `trail` and `shade` right and bottom; each half of the face
@@ -82,11 +67,7 @@ const GREY: Face = Face {
     trail: grey(0x94),
     lit: grey(0xF7),
     shade: Color::rgb(0xD0, 0xCF, 0xD2),
-    light: (
-        grey(0xF6),
-        Color::rgb(0xF1, 0xF0, 0xF2),
-        Color::rgb(0xEB, 0xEA, 0xEC),
-    ),
+    light: (grey(0xF6), Color::rgb(0xF1, 0xF0, 0xF2), Color::rgb(0xEB, 0xEA, 0xEC)),
     deep: (
         Color::rgb(0xE2, 0xE1, 0xE4),
         Color::rgb(0xD8, 0xD9, 0xDB),
@@ -95,10 +76,7 @@ const GREY: Face = Face {
 };
 
 /// The thumb while the pointer is elsewhere on the bar.
-const GREY_NEAR: Face = Face {
-    trail: grey(0x80),
-    ..GREY
-};
+const GREY_NEAR: Face = Face { trail: grey(0x80), ..GREY };
 
 const HOT: Face = Face {
     lead: Color::rgb(0x3B, 0x77, 0xAD),
@@ -134,11 +112,7 @@ const HELD: Face = Face {
     ),
 };
 
-const HELD_THUMB: Face = Face {
-    lead: HELD.lead,
-    trail: HELD.trail,
-    ..HOT
-};
+const HELD_THUMB: Face = Face { lead: HELD.lead, trail: HELD.trail, ..HOT };
 
 /// `dark` at the glyph's top left through `mid` to `light` at its bottom right, and its halo.
 struct Ink {
@@ -150,12 +124,7 @@ struct Ink {
 
 const WHITE: Color = grey(0xFF);
 
-const INK: Ink = Ink {
-    dark: grey(0x1B),
-    mid: grey(0x73),
-    light: grey(0xC0),
-    halo: (WHITE, 0x66),
-};
+const INK: Ink = Ink { dark: grey(0x1B), mid: grey(0x73), light: grey(0xC0), halo: (WHITE, 0x66) };
 const INK_HOT: Ink = Ink {
     dark: Color::rgb(0x0E, 0x2E, 0x43),
     mid: Color::rgb(0x2D, 0x89, 0xC7),
@@ -168,18 +137,10 @@ const INK_HELD: Ink = Ink {
     light: Color::rgb(0x99, 0xBB, 0xD2),
     halo: (WHITE, 0x66),
 };
-const INK_NEAR: Ink = Ink {
-    dark: grey(0x2E),
-    mid: grey(0x8B),
-    light: grey(0xCC),
-    halo: (WHITE, 0x4D),
-};
-const INK_GREYED: Ink = Ink {
-    dark: grey(0x6E),
-    mid: grey(0x9C),
-    light: grey(0xC4),
-    halo: (grey(0), 0x06),
-};
+const INK_NEAR: Ink =
+    Ink { dark: grey(0x2E), mid: grey(0x8B), light: grey(0xCC), halo: (WHITE, 0x4D) };
+const INK_GREYED: Ink =
+    Ink { dark: grey(0x6E), mid: grey(0x9C), light: grey(0xC4), halo: (grey(0), 0x06) };
 
 /// Rows from apex to base, px either side of the middle at the base, and the halo's width.
 const GLYPH_TALL: f64 = 4.0;
@@ -254,11 +215,7 @@ struct Laid {
 
 impl Laid {
     fn new(f: &Face, (bx, by): (i32, i32), (w, h): (i32, i32), d: i32) -> Laid {
-        Laid {
-            px: button(f, w, h, d),
-            at: (bx * d, by * d),
-            size: (w * d, h * d),
-        }
+        Laid { px: button(f, w, h, d), at: (bx * d, by * d), size: (w * d, h * d) }
     }
 
     fn get(&self, x: i32, y: i32) -> Option<Px> {
@@ -300,11 +257,7 @@ fn arrow(way: Way, state: State, d: i32) -> Canvas {
         ]
     };
     let (glyph, halo) = (tri(0.0), tri(HALO));
-    let stops = [
-        (INK_FROM, solid(ink.dark)),
-        (INK_MID, solid(ink.mid)),
-        (1.0, solid(ink.light)),
-    ];
+    let stops = [(INK_FROM, solid(ink.dark)), (INK_MID, solid(ink.mid)), (1.0, solid(ink.light))];
     let wash = premul(ink.halo.0, ink.halo.1);
     let top = apex.min(base);
     let end = way == Way::Down;
@@ -334,9 +287,7 @@ fn arrow(way: Way, state: State, d: i32) -> Canvas {
 
 fn thumb(f: &Face, d: i32) -> Canvas {
     let laid = Laid::new(f, (1, 1), (BUTTON.0, THUMB - 2), d);
-    draw(BAR, THUMB, d, |x, y| {
-        laid.get(x as i32, y as i32).unwrap_or(crate::shape::CLEAR)
-    })
+    draw(BAR, THUMB, d, |x, y| laid.get(x as i32, y as i32).unwrap_or(crate::shape::CLEAR))
 }
 
 /// The thumb's middle row under three ridges in whole design px.
@@ -399,12 +350,7 @@ pub fn parts(d: i32) -> [(Part, PartImage); 10] {
             .at_scale(d)
     };
     let thumb_faces = [&GREY, &HOT, &HELD_THUMB, &GREY_NEAR];
-    let grip_looks = [
-        (&GREY, RIDGE),
-        (&HOT, RIDGE_LIT),
-        (&HOT, RIDGE_LIT),
-        (&GREY, RIDGE),
-    ];
+    let grip_looks = [(&GREY, RIDGE), (&HOT, RIDGE_LIT), (&HOT, RIDGE_LIT), (&GREY, RIDGE)];
     let thumbs: Vec<Canvas> = thumb_faces.iter().map(|f| thumb(f, d)).collect();
     let grips: Vec<Canvas> = grip_looks.iter().map(|&(f, r)| grip(f, r, d)).collect();
     let tracks = [track(&GROOVE, d), track(&GROOVE_HELD, d), track(&GROOVE, d)];
@@ -423,26 +369,16 @@ pub fn parts(d: i32) -> [(Part, PartImage); 10] {
         // bar.
         (
             Part::ScrollThumbV,
-            thumb_part(false)
-                .sizing(Insets::new(8, 5, 8, 5))
-                .content(Insets::new(0, 5, 0, 5)),
+            thumb_part(false).sizing(Insets::new(8, 5, 8, 5)).content(Insets::new(0, 5, 0, 5)),
         ),
         (
             Part::ScrollThumbH,
-            thumb_part(true)
-                .sizing(Insets::new(5, 8, 5, 8))
-                .content(Insets::new(5, 0, 5, 0)),
+            thumb_part(true).sizing(Insets::new(5, 8, 5, 8)).content(Insets::new(5, 0, 5, 0)),
         ),
         (Part::ScrollGripV, grip_part(false)),
         (Part::ScrollGripH, grip_part(true)),
-        (
-            Part::ScrollTrackV,
-            track_part(false).sizing(Insets::new(8, 0, 8, 0)),
-        ),
-        (
-            Part::ScrollTrackH,
-            track_part(true).sizing(Insets::new(0, 8, 0, 8)),
-        ),
+        (Part::ScrollTrackV, track_part(false).sizing(Insets::new(8, 0, 8, 0))),
+        (Part::ScrollTrackH, track_part(true).sizing(Insets::new(0, 8, 0, 8))),
     ]
 }
 
@@ -458,11 +394,7 @@ mod tests {
     use crate::style::{Part, PartImage, State};
 
     fn part(p: Part, d: i32) -> PartImage {
-        parts(d)
-            .into_iter()
-            .find(|(q, _)| *q == p)
-            .map(|(_, img)| img)
-            .expect("a scroll part")
+        parts(d).into_iter().find(|(q, _)| *q == p).map(|(_, img)| img).expect("a scroll part")
     }
 
     fn art(p: Part, state: State, x: i32, y: i32) -> u32 {
@@ -512,15 +444,7 @@ mod tests {
     fn vbar(top: usize, visible: usize, total: usize, lit: Lit<ScrollHit>) -> Canvas {
         let theme = theme_for(Interface::Glass);
         let mut c = Canvas::new(17, 421);
-        draw_scrollbar(
-            &mut c,
-            &theme.paint(),
-            Rect::new(0, 0, 17, 421),
-            top,
-            visible,
-            total,
-            lit,
-        );
+        draw_scrollbar(&mut c, &theme.paint(), Rect::new(0, 0, 17, 421), top, visible, total, lit);
         c
     }
 
@@ -528,15 +452,7 @@ mod tests {
     fn hbar(lit: Lit<ScrollHit>) -> Canvas {
         let theme = theme_for(Interface::Glass);
         let mut c = Canvas::new(763, 17);
-        draw_hscrollbar(
-            &mut c,
-            &theme.paint(),
-            Rect::new(0, 0, 763, 17),
-            0,
-            387,
-            729,
-            lit,
-        );
+        draw_hscrollbar(&mut c, &theme.paint(), Rect::new(0, 0, 763, 17), 0, 387, 729, lit);
         c
     }
 
@@ -582,10 +498,7 @@ mod tests {
         }
         let thumb = part(Part::ScrollThumbV, 1);
         assert_eq!(thumb.sizing, Insets::new(8, 5, 8, 5));
-        assert_eq!(
-            part(Part::ScrollArrowUp, 1).sizing,
-            Insets::new(3, 3, 13, 13)
-        );
+        assert_eq!(part(Part::ScrollArrowUp, 1).sizing, Insets::new(3, 3, 13, 13));
     }
 
     /// The grip's held frame is its hot one and its bar-lit frame its rest one; the greyed track
@@ -658,19 +571,13 @@ mod tests {
                     assert_eq!(f.get(17 * d - 1, y) >> 24, 0, "the trailing column");
                 }
                 let corner = f.get(d, d) >> 24;
-                assert!(
-                    corner < 0xFF,
-                    "{s:?} at {d}: the corner is cut, {corner:#x}"
-                );
+                assert!(corner < 0xFF, "{s:?} at {d}: the corner is cut, {corner:#x}");
                 if d == 2 {
                     let partial = (0..3 * d)
                         .flat_map(|y| (0..3 * d).map(move |x| (x, y)))
                         .filter(|&(x, y)| (1..0xFF).contains(&(f.get(x, y) >> 24)))
                         .count();
-                    assert!(
-                        partial > 2,
-                        "{s:?}: the corner curve has partial alpha at 2"
-                    );
+                    assert!(partial > 2, "{s:?}: the corner curve has partial alpha at 2");
                 }
             }
         }
@@ -708,18 +615,9 @@ mod tests {
         let hot = |hit, how| Some((hit, how));
         for (c, state) in [
             (vbar(0, 31, 60, None), State::Normal),
-            (
-                vbar(0, 31, 60, hot(ScrollHit::Back, Interaction::Hot)),
-                State::Hot,
-            ),
-            (
-                vbar(1, 31, 60, hot(ScrollHit::Back, Interaction::Pressed)),
-                State::Pressed,
-            ),
-            (
-                vbar(0, 31, 60, hot(ScrollHit::Thumb, Interaction::Hot)),
-                State::BarHot,
-            ),
+            (vbar(0, 31, 60, hot(ScrollHit::Back, Interaction::Hot)), State::Hot),
+            (vbar(1, 31, 60, hot(ScrollHit::Back, Interaction::Pressed)), State::Pressed),
+            (vbar(0, 31, 60, hot(ScrollHit::Thumb, Interaction::Hot)), State::BarHot),
             (vbar(0, 31, 31, None), State::Disabled),
         ] {
             shows(&c, (0, 0), Part::ScrollArrowUp, state, "the up arrow");
@@ -745,18 +643,9 @@ mod tests {
             }
         }
         let rest = vbar(0, 31, 60, None);
-        shows(
-            &rest,
-            (0, 404),
-            Part::ScrollArrowDown,
-            State::Normal,
-            "at rest",
-        );
+        shows(&rest, (0, 404), Part::ScrollArrowDown, State::Normal, "at rest");
         let greyed = vbar(0, 31, 31, Some((ScrollHit::Back, Interaction::Hot)));
-        assert!(
-            greyed == vbar(0, 31, 31, None),
-            "a greyed bar ignores the pointer"
-        );
+        assert!(greyed == vbar(0, 31, 31, None), "a greyed bar ignores the pointer");
     }
 
     #[test]
@@ -765,10 +654,7 @@ mod tests {
         for (lit, state) in [
             (None, State::Normal),
             (Some((ScrollHit::Thumb, Interaction::Hot)), State::Hot),
-            (
-                Some((ScrollHit::Thumb, Interaction::Pressed)),
-                State::Pressed,
-            ),
+            (Some((ScrollHit::Thumb, Interaction::Pressed)), State::Pressed),
             (Some((ScrollHit::Back, Interaction::Hot)), State::BarHot),
         ] {
             let c = vbar(0, 31, 60, lit);
@@ -795,32 +681,11 @@ mod tests {
         let (x, y) = (17 + 193, 15);
         assert_eq!(rest.get(x, y), art(Part::ScrollThumbH, State::Normal, 5, y));
         assert_eq!(near.get(x, y), art(Part::ScrollThumbH, State::BarHot, 5, y));
-        assert!(
-            near.get(x, y) & 0xFF < rest.get(x, y) & 0xFF,
-            "the trailing outline darkens"
-        );
+        assert!(near.get(x, y) & 0xFF < rest.get(x, y) & 0xFF, "the trailing outline darkens");
         assert_eq!(hot.get(x, y), art(Part::ScrollThumbH, State::Hot, 5, y));
-        shows(
-            &near,
-            (0, 0),
-            Part::ScrollArrowLeft,
-            State::Hot,
-            "the left arrow",
-        );
-        shows(
-            &near,
-            (746, 0),
-            Part::ScrollArrowRight,
-            State::BarHot,
-            "the grey right arrow",
-        );
-        shows(
-            &hot,
-            (17 + 5 + 183, 4),
-            Part::ScrollGripH,
-            State::Hot,
-            "the grip",
-        );
+        shows(&near, (0, 0), Part::ScrollArrowLeft, State::Hot, "the left arrow");
+        shows(&near, (746, 0), Part::ScrollArrowRight, State::BarHot, "the grey right arrow");
+        shows(&hot, (17 + 5 + 183, 4), Part::ScrollGripH, State::Hot, "the grip");
     }
 
     /// The clear line at each end shows the track.
@@ -842,15 +707,7 @@ mod tests {
         assert_eq!(up.get(8, 26), track, "the clear row below");
         let theme = theme_for(Interface::Glass);
         let mut c = Canvas::new(763, 17);
-        draw_hscrollbar(
-            &mut c,
-            &theme.paint(),
-            Rect::new(0, 0, 763, 17),
-            0,
-            1,
-            1000,
-            None,
-        );
+        draw_hscrollbar(&mut c, &theme.paint(), Rect::new(0, 0, 763, 17), 0, 1, 1000, None);
         for x in 0..10 {
             for y in 0..17 {
                 let want = art(Part::ScrollThumbH, State::Normal, src(x), y);
@@ -867,15 +724,8 @@ mod tests {
     #[test]
     fn a_held_page_darkens_the_track_up_to_the_thumb() {
         let rest = vbar(50, 31, 361, None);
-        let thumb = (17..404)
-            .find(|&y| rest.get(8, y) != rest.get(8, 17))
-            .expect("the thumb");
-        let held = vbar(
-            50,
-            31,
-            361,
-            Some((ScrollHit::PageForward, Interaction::Pressed)),
-        );
+        let thumb = (17..404).find(|&y| rest.get(8, y) != rest.get(8, 17)).expect("the thumb");
+        let held = vbar(50, 31, 361, Some((ScrollHit::PageForward, Interaction::Pressed)));
         for y in [thumb + 40, 300, 403] {
             for x in 0..17 {
                 let want = art(Part::ScrollTrackV, State::Pressed, x, 0);
@@ -886,12 +736,7 @@ mod tests {
         assert!(at_rest & 0xFF > art(Part::ScrollTrackV, State::Pressed, 8, 0) & 0xFF);
         assert_eq!(held.get(8, 17), at_rest, "the page above stays at rest");
         assert_eq!(rest.get(8, 300), at_rest, "the track at rest");
-        let hot = vbar(
-            50,
-            31,
-            361,
-            Some((ScrollHit::PageForward, Interaction::Hot)),
-        );
+        let hot = vbar(50, 31, 361, Some((ScrollHit::PageForward, Interaction::Hot)));
         assert_eq!(hot.get(8, 300), rest.get(8, 300), "no hot track");
     }
 

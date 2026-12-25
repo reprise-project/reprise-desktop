@@ -116,11 +116,7 @@ pub struct Node {
 
 impl Node {
     pub fn new(label: &str, has_children: bool) -> Node {
-        Node {
-            label: label.into(),
-            has_children,
-            ..Default::default()
-        }
+        Node { label: label.into(), has_children, ..Default::default() }
     }
 
     pub fn shown_icon(&self) -> Option<&Canvas> {
@@ -275,11 +271,7 @@ fn box_x(icon: i32, k: i32) -> i32 {
 
 impl TreeView {
     pub fn new(roots: Vec<Node>, style: Style) -> TreeView {
-        TreeView {
-            roots,
-            style,
-            ..Default::default()
-        }
+        TreeView { roots, style, ..Default::default() }
     }
 
     pub fn node(&self, path: &[usize]) -> Option<&Node> {
@@ -345,18 +337,10 @@ impl TreeView {
             let n = nodes.len();
             for (i, node) in nodes.iter().enumerate() {
                 if gaps && i > 0 {
-                    out.push(VisibleRow {
-                        path: Vec::new(),
-                        depth: 0,
-                        last: false,
-                    });
+                    out.push(VisibleRow { path: Vec::new(), depth: 0, last: false });
                 }
                 path.push(i);
-                out.push(VisibleRow {
-                    path: path.clone(),
-                    depth,
-                    last: i + 1 == n,
-                });
+                out.push(VisibleRow { path: path.clone(), depth, last: i + 1 == n });
                 if node.expanded {
                     walk(&node.children, path, depth + 1, false, out);
                 }
@@ -384,9 +368,7 @@ impl TreeView {
     }
 
     fn pickable_in(&self, rows: &[VisibleRow], i: usize) -> bool {
-        rows.get(i)
-            .and_then(|r| self.node(&r.path))
-            .is_some_and(|n| !n.greyed)
+        rows.get(i).and_then(|r| self.node(&r.path)).is_some_and(|n| !n.greyed)
     }
 
     pub fn selected_row(&self, rows: &[VisibleRow]) -> Option<usize> {
@@ -428,10 +410,7 @@ impl TreeView {
         let moved = self.show_row(i, lay);
         let left = self.left_in(lay);
         // A layout built without text knows no width to scroll through: `left` stays as it is.
-        let Some(e) = self
-            .expander(lay, &self.visible(), i)
-            .filter(|_| lay.content_w > 0)
-        else {
+        let Some(e) = self.expander(lay, &self.visible(), i).filter(|_| lay.content_w > 0) else {
             return moved;
         };
         let from = e.x - lay.body.x + left;
@@ -493,10 +472,7 @@ impl TreeView {
             return Hit::Nothing;
         };
         let ix = lay.body.x - self.left_in(lay) + self.icon_x(row.depth, lay.icon);
-        if self
-            .expander(lay, &rows, i)
-            .is_some_and(|e| e.contains(x, y))
-        {
+        if self.expander(lay, &rows, i).is_some_and(|e| e.contains(x, y)) {
             return Hit::Expander(i);
         }
         // A boxing look's row box spans the body 1 px in from either side, as `draw` lays it.
@@ -521,12 +497,7 @@ impl TreeView {
                 let (back, w) = EXPANDER_CELL;
                 Rect::new(ix - (NAV_EXPANDER_BACK + back) * k, row_y, w * k, lay.row_h)
             }
-            _ => Rect::new(
-                ix - indent(lay.icon) + box_x(lay.icon, k),
-                row_y,
-                k * BOX,
-                lay.row_h,
-            ),
+            _ => Rect::new(ix - indent(lay.icon) + box_x(lay.icon, k), row_y, k * BOX, lay.row_h),
         })
     }
 
@@ -601,10 +572,7 @@ impl TreeView {
     /// As the shell's trees do: hot labels, and but for `Nav` a click that opens the row
     /// ([`TreeView::click_row`]).
     pub fn tracks(&self) -> bool {
-        matches!(
-            self.style,
-            Style::Explorer | Style::Outline | Style::Picker | Style::Nav
-        )
+        matches!(self.style, Style::Explorer | Style::Outline | Style::Picker | Style::Nav)
     }
 
     /// Fades `Style::Nav`'s expanders in while `shown`, out after. Gives the time to redraw at
@@ -720,10 +688,7 @@ impl TreeView {
         let opened = node.expanded;
         let fill = (opened && node.children.is_empty()).then(|| path.clone());
         let picked = !opened
-            && self
-                .selected
-                .as_ref()
-                .is_some_and(|s| s.len() > path.len() && s.starts_with(&path));
+            && self.selected.as_ref().is_some_and(|s| s.len() > path.len() && s.starts_with(&path));
         self.rows_moved();
         if picked {
             self.selected = Some(path);
@@ -768,12 +733,7 @@ impl TreeView {
         let x = lay.body.x - self.left_in(lay) + self.label_x(rows[i].depth, lay.icon, lay.bare)
             - EDIT_BACK;
         let w = listview::EDIT_PAD_L + text.measure(ed.text(), false, px) + listview::EDIT_PAD_R;
-        Some(Rect::new(
-            x,
-            lay.body.y + (i - self.top) as i32 * row_h,
-            w,
-            row_h,
-        ))
+        Some(Rect::new(x, lay.body.y + (i - self.top) as i32 * row_h, w, row_h))
     }
 
     /// The rename box cut to the body: a long name runs under the scrollbar, which keeps its
@@ -794,15 +754,8 @@ impl TreeView {
         px: u32,
     ) -> Option<usize> {
         let (_, ed) = self.edit.as_ref()?;
-        let r = self
-            .edit_bounds(lay, text, px)
-            .filter(|r| r.contains(x, y))?;
-        Some(crate::textedit::index_at(
-            text,
-            ed.text(),
-            x - r.x - listview::EDIT_PAD_L,
-            px,
-        ))
+        let r = self.edit_bounds(lay, text, px).filter(|r| r.contains(x, y))?;
+        Some(crate::textedit::index_at(text, ed.text(), x - r.x - listview::EDIT_PAD_L, px))
     }
 
     /// Home / End pass a big step. Turns the focus ring on.
@@ -814,13 +767,8 @@ impl TreeView {
         // Gap and greyed rows are never picked: step on past them, or back from the end.
         let pick = |&i: &usize| self.pickable_in(&rows, i);
         let to = match step < 0 {
-            true => (0..=to)
-                .rev()
-                .find(pick)
-                .or_else(|| (to..rows.len()).find(pick)),
-            false => (to..rows.len())
-                .find(pick)
-                .or_else(|| (0..to).rev().find(pick)),
+            true => (0..=to).rev().find(pick).or_else(|| (to..rows.len()).find(pick)),
+            false => (to..rows.len()).find(pick).or_else(|| (0..to).rev().find(pick)),
         };
         let Some(to) = to else {
             return false;
@@ -910,25 +858,11 @@ impl TreeView {
     }
 
     fn vparts(&self, lay: &Layout, sb: Rect) -> ScrollParts {
-        scrollbar_parts(
-            sb,
-            1,
-            self.top,
-            lay.rows,
-            self.visible().len(),
-            false,
-            lay.thumb_min,
-        )
+        scrollbar_parts(sb, 1, self.top, lay.rows, self.visible().len(), false, lay.thumb_min)
     }
 
     fn hparts(&self, lay: &Layout, hb: Rect) -> ScrollParts {
-        scrollbar::hparts(
-            hb,
-            self.left_in(lay),
-            lay.body.width,
-            lay.content_w,
-            lay.thumb_min,
-        )
+        scrollbar::hparts(hb, self.left_in(lay), lay.body.width, lay.content_w, lay.thumb_min)
     }
 
     /// For a thumb grabbed `grab` px below its own top, the pointer at `y`.
@@ -978,11 +912,7 @@ pub fn layout(tv: &TreeView, text: &TextRenderer, px: u32, r: Rect, cm: &Control
     let content_w = match tv.content_w.get() {
         Some((at, w)) if at == key => w,
         _ => {
-            let w = visible
-                .iter()
-                .map(|row| row_width(tv, row, icon, text, px))
-                .max()
-                .unwrap_or(0);
+            let w = visible.iter().map(|row| row_width(tv, row, icon, text, px)).max().unwrap_or(0);
             tv.content_w.set(Some((key, w)));
             w
         }
@@ -1084,11 +1014,7 @@ pub fn draw_focused(
         None => (0..rows.len()).find(|&i| tv.pickable_in(&rows, i)),
     };
     // A canvas of its own clips a `left` past 0 instead of drawing over the frame or scrollbar.
-    let mut bc = Canvas::with_scale(
-        body.width.max(0) as u32,
-        body.height.max(0) as u32,
-        c.scale(),
-    );
+    let mut bc = Canvas::with_scale(body.width.max(0) as u32, body.height.max(0) as u32, c.scale());
     bc.clip_as_part(c, body);
     let all = Rect::new(0, 0, body.width, body.height);
     bc.fill_rect(all, cs.window);
@@ -1203,8 +1129,7 @@ pub fn draw_focused(
                 (true, false) => cs.gray_text,
                 (false, _) => cs.button_text,
             };
-            text.pinned(shown.lang)
-                .draw(&mut bc, tr, &shown.text, false, ink, Align::Left, px);
+            text.pinned(shown.lang).draw(&mut bc, tr, &shown.text, false, ink, Align::Left, px);
             continue;
         }
         // In the label's own ink, `hot_light` off the band, a px below the baseline.
@@ -1230,8 +1155,7 @@ pub fn draw_focused(
             let (fill, ink) = crate::controls::listview::sel_colors(cs, unfocused);
             let hl = band();
             bc.fill_rect(hl, fill);
-            text.pinned(shown.lang)
-                .draw(&mut bc, tr, &shown.text, false, ink, Align::Left, px);
+            text.pinned(shown.lang).draw(&mut bc, tr, &shown.text, false, ink, Align::Left, px);
             if hot {
                 underline(&mut bc, ink);
             }
@@ -1254,8 +1178,7 @@ pub fn draw_focused(
                 true => cs.gray_text,
                 false => cs.button_text,
             };
-            text.pinned(shown.lang)
-                .draw(&mut bc, tr, &shown.text, false, ink, Align::Left, px);
+            text.pinned(shown.lang).draw(&mut bc, tr, &shown.text, false, ink, Align::Left, px);
         }
         if ringed && !selected {
             draw_focus_ring(&mut bc, band(), s, cs.button_text);
@@ -1346,10 +1269,7 @@ fn push_access(
     let mut focus = id;
     let shown = tv.top.min(count)..(tv.top + lay.rows + 1).min(count);
     let mut picked: Vec<usize> = shown.clone().collect();
-    for i in [Some(shown.start), tv.selected_row(&rows)]
-        .into_iter()
-        .flatten()
-    {
+    for i in [Some(shown.start), tv.selected_row(&rows)].into_iter().flatten() {
         picked.extend(ancestors(&rows, i));
         picked.push(i);
     }
@@ -1390,12 +1310,7 @@ fn push_access(
         let x = lay.body.x - tv.left_in(lay) + tv.label_x(row.depth, lay.icon, lay.bare);
         let r = Rect::new(x, y, (lay.body.right() - x).max(0), rh);
         item.set_bounds(access::row_bounds(lay.body, r));
-        let up = row
-            .depth
-            .checked_sub(1)
-            .and_then(|d| at_depth.get(d))
-            .copied()
-            .unwrap_or(id);
+        let up = row.depth.checked_sub(1).and_then(|d| at_depth.get(d)).copied().unwrap_or(id);
         let item_id = tree.push(up, &row.path, item);
         if let Some(t) = expander {
             tree.push(item_id, "expander", t);

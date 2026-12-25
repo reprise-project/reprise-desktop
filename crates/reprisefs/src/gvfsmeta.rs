@@ -43,21 +43,16 @@ pub const PICTURE_KEY: &str = "reprise-folder-picture";
 /// Clears `keys` of `dir` through gvfsd-metadata. Nothing is asked of the bus when none is set.
 pub fn unset(dir: &Path, keys: &[&'static str]) -> zbus::Result<()> {
     let (at, asked_keys) = (dir.to_path_buf(), keys.to_vec());
-    let found = looked_up(dir, move || {
-        with_places(|p| set_keys_in(&at, &asked_keys, p)).flatten()
-    });
+    let found = looked_up(dir, move || with_places(|p| set_keys_in(&at, &asked_keys, p)).flatten());
     let Some(found) = found else {
-        return Err(zbus::Error::Failure(
-            "the gvfs metadata database did not answer".into(),
-        ));
+        return Err(zbus::Error::Failure("the gvfs metadata database did not answer".into()));
     };
     let Some((tree, path, set)) = found else {
         return Ok(());
     };
     // An unset is a byte 0, as GIO sends `gio set -t unset`; both paths are NUL-terminated.
-    let data: HashMap<&str, zbus::Variant> = (set.into_iter())
-        .map(|k| (k, zbus::Variant::U8(0)))
-        .collect();
+    let data: HashMap<&str, zbus::Variant> =
+        (set.into_iter()).map(|k| (k, zbus::Variant::U8(0))).collect();
     let mut tree_bytes = tree.as_os_str().as_bytes().to_vec();
     tree_bytes.push(0);
     let mut path_bytes = path;
@@ -116,10 +111,8 @@ fn changed(files: BTreeSet<PathBuf>) {
     if files.is_empty() {
         return;
     }
-    let live: Vec<Arc<Listener>> = (lock(&LISTENERS))
-        .iter()
-        .filter_map(std::sync::Weak::upgrade)
-        .collect();
+    let live: Vec<Arc<Listener>> =
+        (lock(&LISTENERS)).iter().filter_map(std::sync::Weak::upgrade).collect();
     for l in live {
         lock(&l.changed).extend(files.iter().cloned());
         (l.wake)();
@@ -155,13 +148,7 @@ impl<'d> Places<'d> {
             let dev = std::fs::metadata(&h).ok()?.dev();
             Some((h, dev))
         });
-        Places {
-            has_db: db_dir.is_dir(),
-            db_dir,
-            home,
-            drive,
-            drives: HashMap::new(),
-        }
+        Places { has_db: db_dir.is_dir(), db_dir, home, drive, drives: HashMap::new() }
     }
 }
 
@@ -208,10 +195,7 @@ fn look_in(dir: &Path, places: &mut Places) -> (Option<String>, Option<PathBuf>)
             None => (db.lookup(&path, ICON_KEYS[1])).filter(|n| !n.is_empty()),
         };
         let picture = db.lookup(&path, PICTURE_KEY);
-        Some((
-            icon,
-            picture.as_deref().and_then(file_path).map(PathBuf::from),
-        ))
+        Some((icon, picture.as_deref().and_then(file_path).map(PathBuf::from)))
     };
     found().unwrap_or_default()
 }
@@ -225,9 +209,7 @@ fn set_keys_in<'k>(
     let (tree, path) = tree_of(dir, places)?;
     let db = load(&tree)?;
     let db = Db::parse(&db.0, db.1.as_deref())?;
-    let set: Vec<&str> = (keys.iter().copied())
-        .filter(|k| db.lookup(&path, k).is_some())
-        .collect();
+    let set: Vec<&str> = (keys.iter().copied()).filter(|k| db.lookup(&path, k).is_some()).collect();
     (!set.is_empty()).then_some((tree, path, set))
 }
 
@@ -246,22 +228,17 @@ impl Changes {
     /// `wake` runs on the bus thread, so it only wakes the host's loop.
     pub fn new(wake: impl Fn() + Send + Sync + 'static) -> Changes {
         static STARTED: std::sync::Once = std::sync::Once::new();
-        let l = Arc::new(Listener {
-            changed: Mutex::default(),
-            wake: Box::new(wake),
-        });
+        let l = Arc::new(Listener { changed: Mutex::default(), wake: Box::new(wake) });
         let mut all = lock(&LISTENERS);
         all.retain(|w| w.strong_count() > 0);
         all.push(Arc::downgrade(&l));
         drop(all);
         STARTED.call_once(|| {
-            let spawned = std::thread::Builder::new()
-                .name("gvfs-metadata".into())
-                .spawn(|| {
-                    if let Err(e) = listen() {
-                        log::info!("gvfs metadata changes: {e}");
-                    }
-                });
+            let spawned = std::thread::Builder::new().name("gvfs-metadata".into()).spawn(|| {
+                if let Err(e) = listen() {
+                    log::info!("gvfs metadata changes: {e}");
+                }
+            });
             if let Err(e) = spawned {
                 log::warn!("gvfs metadata changes: {e}");
             }
@@ -348,10 +325,7 @@ fn tree_of(file: &Path, places: &mut Places) -> Option<(PathBuf, Vec<u8>)> {
     {
         return Some((places.db_dir.join(name), rooted(rel)));
     }
-    Some((
-        places.db_dir.join("root"),
-        file.as_os_str().as_bytes().to_vec(),
-    ))
+    Some((places.db_dir.join("root"), file.as_os_str().as_bytes().to_vec()))
 }
 
 /// Device `dev`'s tree name (`uuid-` or `label-`, then udev's name for the file system) and its
@@ -360,11 +334,10 @@ fn drive_tree(dev: u64) -> Option<(String, Vec<PathBuf>)> {
     if libc::major(dev) == 0 {
         return None;
     }
-    let name = disk_name(Path::new("/dev/disk/by-uuid"), dev)
-        .map(|n| format!("uuid-{n}"))
-        .or_else(|| {
-            disk_name(Path::new("/dev/disk/by-label"), dev).map(|n| format!("label-{n}"))
-        })?;
+    let name =
+        disk_name(Path::new("/dev/disk/by-uuid"), dev).map(|n| format!("uuid-{n}")).or_else(
+            || disk_name(Path::new("/dev/disk/by-label"), dev).map(|n| format!("label-{n}")),
+        )?;
     let mountinfo = std::fs::read("/proc/self/mountinfo").ok()?;
     Some((name, mount_points(&mountinfo, dev).collect()))
 }
@@ -446,22 +419,10 @@ fn cstr_at(b: &[u8], at: usize) -> Option<&[u8]> {
 /// One journal write, newest last.
 #[derive(Debug, PartialEq)]
 enum Op<'a> {
-    Set {
-        path: &'a [u8],
-        key: &'a [u8],
-        value: Option<&'a [u8]>,
-    },
-    Unset {
-        path: &'a [u8],
-        key: &'a [u8],
-    },
-    Copy {
-        path: &'a [u8],
-        from: &'a [u8],
-    },
-    Remove {
-        path: &'a [u8],
-    },
+    Set { path: &'a [u8], key: &'a [u8], value: Option<&'a [u8]> },
+    Unset { path: &'a [u8], key: &'a [u8] },
+    Copy { path: &'a [u8], from: &'a [u8] },
+    Remove { path: &'a [u8] },
 }
 
 struct Db<'a> {
@@ -490,11 +451,7 @@ impl<'a> Db<'a> {
         let mut path = path.to_vec();
         for op in self.journal.iter().rev() {
             match *op {
-                Op::Set {
-                    path: p,
-                    key: k,
-                    value,
-                } if p == path && k == key => {
+                Op::Set { path: p, key: k, value } if p == path && k == key => {
                     return value.and_then(|v| String::from_utf8(v.to_vec()).ok());
                 }
                 Op::Unset { path: p, key: k } if p == path && k == key => return None,
@@ -560,9 +517,7 @@ fn ops(j: &[u8]) -> Vec<Op<'_>> {
         let Some(size) = u32_at(j, at).map(|s| s as usize).filter(|&s| s >= 24) else {
             break;
         };
-        let Some(entry) = j
-            .get(at..at + size)
-            .filter(|e| u32_at(e, size - 4) == Some(size as u32))
+        let Some(entry) = j.get(at..at + size).filter(|e| u32_at(e, size - 4) == Some(size as u32))
         else {
             break;
         };
@@ -570,16 +525,8 @@ fn ops(j: &[u8]) -> Vec<Op<'_>> {
         let mut strings = body.split(|&c| c == 0);
         let path = strings.next().unwrap_or_default();
         let op = match entry[16] {
-            0 => strings.next().map(|key| Op::Set {
-                path,
-                key,
-                value: strings.next(),
-            }),
-            1 => strings.next().map(|key| Op::Set {
-                path,
-                key,
-                value: None,
-            }),
+            0 => strings.next().map(|key| Op::Set { path, key, value: strings.next() }),
+            1 => strings.next().map(|key| Op::Set { path, key, value: None }),
             2 => strings.next().map(|key| Op::Unset { path, key }),
             3 => strings.next().map(|from| Op::Copy { path, from }),
             4 => Some(Op::Remove { path }),
@@ -597,17 +544,13 @@ mod tests {
 
     fn hex(s: &str) -> Vec<u8> {
         let s: String = s.split_whitespace().collect();
-        (0..s.len())
-            .step_by(2)
-            .map(|i| u8::from_str_radix(&s[i..i + 2], 16).unwrap())
-            .collect()
+        (0..s.len()).step_by(2).map(|i| u8::from_str_radix(&s[i..i + 2], 16).unwrap()).collect()
     }
 
     /// A home tree gvfsd-metadata 1.62 wrote after `gio set` on `~/gvfs-probe/a`
     /// (custom-icon), `~/gvfs-probe` (emblems, a list) and `~/Desktop/calc.desktop` (trusted).
     fn tree() -> Vec<u8> {
-        hex(
-            "da1a6d657461010000000000256f33610000004c00000020000000006acf
+        hex("da1a6d657461010000000000256f33610000004c00000020000000006acf
              f4de00000003000000300000003c00000044637573746f6d2d69636f6e00
              656d626c656d730074727573746564000000005c00000060000000dc0000
              00002f000000000000020000008f00000098000000e00000000000000084
@@ -617,8 +560,7 @@ mod tests {
              0000000000000000000000000000000000000000000180000001000000f0
              00000002000000fe000000fc6200610000000001000000020000010c7472
              75650000000000000001000000000000012066696c653a2f2f2f7573722f
-             73686172652f7069786d6170732f78253230792e706e6700",
-        )
+             73686172652f7069786d6170732f78253230792e706e6700")
     }
 
     /// A journal for `tree()`: its first two entries as gvfsd-metadata wrote them for `gio set`
@@ -658,16 +600,9 @@ mod tests {
             db.lookup(b"/gvfs-probe/a", "custom-icon").as_deref(),
             Some("file:///usr/share/pixmaps/x%20y.png")
         );
-        assert_eq!(
-            db.lookup(b"/Desktop/calc.desktop", "trusted").as_deref(),
-            Some("true")
-        );
+        assert_eq!(db.lookup(b"/Desktop/calc.desktop", "trusted").as_deref(), Some("true"));
         assert_eq!(db.lookup(b"/gvfs-probe/a", "custom-icon-name"), None);
-        assert_eq!(
-            db.lookup(b"/gvfs-probe", "emblems"),
-            None,
-            "a list is no string"
-        );
+        assert_eq!(db.lookup(b"/gvfs-probe", "emblems"), None, "a list is no string");
         assert_eq!(db.lookup(b"/gvfs-probe", "custom-icon"), None);
         assert_eq!(db.lookup(b"/nowhere/a", "custom-icon"), None);
     }
@@ -720,11 +655,7 @@ mod tests {
         let t = tree();
         let j = journal(&[(4, &["/gvfs-probe"])]);
         let db = Db::parse(&t, Some(&j)).expect("a tree");
-        assert_eq!(
-            db.lookup(b"/gvfs-probe/a", "custom-icon"),
-            None,
-            "removed with its parent"
-        );
+        assert_eq!(db.lookup(b"/gvfs-probe/a", "custom-icon"), None, "removed with its parent");
 
         let j = journal(&[(3, &["/moved", "/gvfs-probe"]), (4, &["/gvfs-probe"])]);
         let db = Db::parse(&t, Some(&j)).expect("a tree");
@@ -742,11 +673,7 @@ mod tests {
         let mut j = journal(&[]);
         j[8..12].copy_from_slice(&[0, 0, 0, 1]);
         let db = Db::parse(&t, Some(&j)).expect("a tree");
-        assert_eq!(
-            db.lookup(b"/gvfs-probe/a", "custom-icon-name"),
-            None,
-            "another tag"
-        );
+        assert_eq!(db.lookup(b"/gvfs-probe/a", "custom-icon-name"), None, "another tag");
 
         let mut j = journal(&[(0, &["/gvfs-probe/a", "custom-icon-name", "folder-red"])]);
         let end = j.len();
@@ -785,11 +712,7 @@ mod tests {
             Some("folder-music"),
             "the journal unset the file and set the name"
         );
-        assert_eq!(
-            icon_in(&dir, other.path(), None, &no_drive),
-            None,
-            "not on the root tree"
-        );
+        assert_eq!(icon_in(&dir, other.path(), None, &no_drive), None, "not on the root tree");
     }
 
     #[test]
@@ -800,10 +723,7 @@ mod tests {
         std::fs::create_dir_all(&dir).expect("mkdir");
         std::fs::write(db.path().join("home"), tree()).expect("tree");
         let log = db.path().join("home-256f3361.log");
-        let set = journal(&[(
-            0,
-            &["/gvfs-probe/a", PICTURE_KEY, "file:///srv/cover%20art.png"],
-        )]);
+        let set = journal(&[(0, &["/gvfs-probe/a", PICTURE_KEY, "file:///srv/cover%20art.png"])]);
         std::fs::write(&log, set).expect("journal");
         let places = || Places::new(db.path().to_path_buf(), Some(home.path()), &no_drive);
         let picture = || look_in(&dir, &mut places()).1;
@@ -845,11 +765,7 @@ mod tests {
         assert_eq!((tree, path), (db.join("home"), b"/".to_vec()));
         let mut places = Places::new(db.to_path_buf(), Some(Path::new("/")), &no_drive);
         let (tree, path) = tree_of(Path::new("/proc/self"), &mut places).expect("a tree");
-        assert_eq!(
-            tree,
-            db.join("root"),
-            "/proc is its own file system under a home of /"
-        );
+        assert_eq!(tree, db.join("root"), "/proc is its own file system under a home of /");
         assert!(path.starts_with(b"/proc/"), "by its full path");
     }
 
@@ -888,19 +804,14 @@ mod tests {
         for i in 0..100 {
             let dir = drive.path().join(format!("f{i}"));
             std::fs::create_dir(&dir).expect("mkdir");
-            let found = places_in(&mut cached, db.path().to_path_buf(), None, &named, |p| {
-                look_in(&dir, p)
-            });
+            let found =
+                places_in(&mut cached, db.path().to_path_buf(), None, &named, |p| look_in(&dir, p));
             assert_eq!(found, (None, None));
         }
         let gone = db.path().join("gone");
         let found = places_in(&mut None, gone, None, &named, |p| look_in(drive.path(), p));
         assert_eq!(found, (None, None));
-        assert_eq!(
-            asked.get(),
-            1,
-            "one drive lookup for the device, none without a database"
-        );
+        assert_eq!(asked.get(), 1, "one drive lookup for the device, none without a database");
     }
 
     #[test]
@@ -953,23 +864,14 @@ mod tests {
         };
         assert_eq!(at("home", "/gvhome"), Some(PathBuf::from("/home/u/gvhome")));
         assert_eq!(at("root", "/srv/gvf"), Some(PathBuf::from("/srv/gvf")));
-        assert_eq!(
-            at("uuid-0EE3-8076", "/fold"),
-            Some(PathBuf::from("/run/media/u/CARD/fold"))
-        );
+        assert_eq!(at("uuid-0EE3-8076", "/fold"), Some(PathBuf::from("/run/media/u/CARD/fold")));
         assert_eq!(at("uuid-gone", "/fold"), None, "a drive no longer mounted");
     }
 
     #[test]
     fn a_custom_icon_uri_names_a_local_path() {
-        assert_eq!(
-            file_path("file:///usr/share/x%20y.png").as_deref(),
-            Some("/usr/share/x y.png")
-        );
-        assert_eq!(
-            file_path("file://localhost/srv/a.png").as_deref(),
-            Some("/srv/a.png")
-        );
+        assert_eq!(file_path("file:///usr/share/x%20y.png").as_deref(), Some("/usr/share/x y.png"));
+        assert_eq!(file_path("file://localhost/srv/a.png").as_deref(), Some("/srv/a.png"));
         assert_eq!(file_path("https://example.org/a.png"), None);
         assert_eq!(file_path("file:///%ff.png"), None, "not UTF-8");
     }
@@ -1005,10 +907,7 @@ mod tests {
         let until = Instant::now() + Duration::from_secs(10);
         while !changes.take().contains(&folder) {
             let left = until.saturating_duration_since(Instant::now());
-            assert!(
-                wakes.recv_timeout(left).is_ok(),
-                "the folder is handed back"
-            );
+            assert!(wakes.recv_timeout(left).is_ok(), "the folder is handed back");
         }
     }
 }

@@ -9,11 +9,7 @@ use reprisekit::controls::commandbar::{self, Drop, Item, RightItem};
 use reprisekit::textedit::keysym;
 
 /// A command: its label, the row its press runs (none for a menu) and the rows of its menu.
-type Command = (
-    fn() -> String,
-    Option<(usize, usize)>,
-    &'static [Option<(usize, usize)>],
-);
+type Command = (fn() -> String, Option<(usize, usize)>, &'static [Option<(usize, usize)>]);
 
 fn file() -> String {
     tr!("command-file")
@@ -63,10 +59,7 @@ const COMMANDS: [Command; 6] = [
     (
         print,
         Some((title::FILE, row::PRINT)),
-        &[
-            Some((title::FILE, row::PREVIEW)),
-            Some((title::FILE, row::PAGE_SETUP)),
-        ],
+        &[Some((title::FILE, row::PREVIEW)), Some((title::FILE, row::PAGE_SETUP))],
     ),
     (previous, Some((title::VIEW, row::PREVIOUS)), &[]),
     (next, Some((title::VIEW, row::NEXT)), &[]),
@@ -182,10 +175,7 @@ impl Viewer {
             Out::Redraw => return Reply::redraw(),
             Out::Run(i) => {
                 return match COMMANDS.get(i as usize).and_then(|c| c.1) {
-                    Some((t, r)) => Reply {
-                        redraw: true,
-                        ..self.command(t, r, ctx)
-                    },
+                    Some((t, r)) => Reply { redraw: true, ..self.command(t, r, ctx) },
                     None => Reply::redraw(),
                 };
             }
@@ -261,10 +251,7 @@ impl Viewer {
         self.command_menu = None;
         self.commands.menu_closed();
         Some(match chosen {
-            Some((t, r)) => Reply {
-                redraw: true,
-                ..self.command(t, r, ctx)
-            },
+            Some((t, r)) => Reply { redraw: true, ..self.command(t, r, ctx) },
             None => Reply::redraw(),
         })
     }

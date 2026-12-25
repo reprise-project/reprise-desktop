@@ -25,11 +25,8 @@ const BAR_STOPS: [Color; 2] = [Color::rgb(0xF0, 0xF5, 0xFB), Color::rgb(0xDC, 0x
 const PANEL_H: i32 = 94;
 const PANEL_LINE: Color = Color::rgb(0xA7, 0xBC, 0xD6);
 const PANEL_TOP: Color = Color::rgb(0xFB, 0xFD, 0xFF);
-const PANEL_STOPS: [(f64, Color); 3] = [
-    (1.0, PANEL_TOP),
-    (70.0, Color::rgb(0xEA, 0xF1, 0xFA)),
-    (91.0, Color::rgb(0xDB, 0xE6, 0xF5)),
-];
+const PANEL_STOPS: [(f64, Color); 3] =
+    [(1.0, PANEL_TOP), (70.0, Color::rgb(0xEA, 0xF1, 0xFA)), (91.0, Color::rgb(0xDB, 0xE6, 0xF5))];
 const PANEL_FOOT: Color = Color::rgb(0xC6, 0xD6, 0xEB);
 
 /// A group's height, its separator's columns, the rows the separator fades in over at each end, and
@@ -51,13 +48,8 @@ const BOX_TOP: i32 = 11;
 const BOX_BOTTOM: i32 = 3;
 const BOX_RADIUS: f64 = 2.5;
 const BOX_STEP: f64 = 11.0;
-pub const BOX_STATES: [State; 5] = [
-    State::Normal,
-    State::Hot,
-    State::Pressed,
-    State::Checked,
-    State::CheckedHot,
-];
+pub const BOX_STATES: [State; 5] =
+    [State::Normal, State::Hot, State::Pressed, State::Checked, State::CheckedHot];
 
 /// Pairs are top and bottom; without `inner` the face runs to the outline.
 struct BoxInks {
@@ -187,9 +179,8 @@ pub(super) fn inks(mode: Mode) -> Vec<(Part, State, Color)> {
 }
 
 fn bar(d: i32) -> PartImage {
-    let atlas = draw(1, BAR_H, d, |_, y| {
-        between(BAR_STOPS, centre(y as i32, d) / f64::from(BAR_H - 1))
-    });
+    let atlas =
+        draw(1, BAR_H, d, |_, y| between(BAR_STOPS, centre(y as i32, d) / f64::from(BAR_H - 1)));
     PartImage::new(atlas, &[State::Normal], Layout::Vertical)
         .sizing(Insets::new(0, BAR_H - 1, 0, 0))
         .at_scale(d)
@@ -223,12 +214,7 @@ fn tab_inks(state: State) -> doctab::Inks {
             top: c(Color::rgb(0xFD, 0xFE, 0xFF)),
             bottom: c(PANEL_TOP),
         },
-        _ => doctab::Inks {
-            rim: CLEAR,
-            inner: CLEAR,
-            top: CLEAR,
-            bottom: CLEAR,
-        },
+        _ => doctab::Inks { rim: CLEAR, inner: CLEAR, top: CLEAR, bottom: CLEAR },
     }
 }
 
@@ -257,13 +243,7 @@ fn group(d: i32) -> PartImage {
             return line;
         }
         let outer = rounded(x, y, w - 2.0 * k, h, GROUP_RADIUS * k);
-        let inner = rounded(
-            x - k,
-            y - k,
-            w - 4.0 * k,
-            h - 2.0 * k,
-            (GROUP_RADIUS - 1.0) * k,
-        );
+        let inner = rounded(x - k, y - k, w - 4.0 * k, h - 2.0 * k, (GROUP_RADIUS - 1.0) * k);
         let wash = shares(&[
             (premul(SEPARATOR_LIGHT, GROUP_RIM_ALPHA), outer - inner),
             (premul(SEPARATOR_LIGHT, GROUP_LIT_ALPHA), inner),
@@ -299,21 +279,12 @@ fn boxes(d: i32) -> PartImage {
         let row = centre(y as i32, d);
         let t = row / f64::from(BOX_H - 1);
         let outer = rounded(x, y, w, h, BOX_RADIUS * k);
-        let inner = rounded(
-            x - k,
-            y - k,
-            w - 2.0 * k,
-            h - 2.0 * k,
-            (BOX_RADIUS - 1.0) * k,
-        );
+        let inner = rounded(x - k, y - k, w - 2.0 * k, h - 2.0 * k, (BOX_RADIUS - 1.0) * k);
         let body = rounded(x - 2.0 * k, y - 2.0 * k, w - 4.0 * k, h - 4.0 * k, 0.0);
         let face = if row < BOX_STEP - 0.5 {
             between(ink.upper, (row - 2.0) / (BOX_STEP - 3.0))
         } else {
-            between(
-                ink.lower,
-                (row - BOX_STEP) / (f64::from(BOX_H) - 3.0 - BOX_STEP),
-            )
+            between(ink.lower, (row - BOX_STEP) / (f64::from(BOX_H) - 3.0 - BOX_STEP))
         };
         let shaded = (row.round() as i32 - 1).try_into().ok();
         let face = match shaded.and_then(|i: usize| ink.shade.get(i)) {
@@ -321,11 +292,7 @@ fn boxes(d: i32) -> PartImage {
             None => face,
         };
         let inner_ink = ink.inner.map_or(face, |pair| between(pair, t));
-        shares(&[
-            (between(ink.outline, t), outer - inner),
-            (inner_ink, inner - body),
-            (face, body),
-        ])
+        shares(&[(between(ink.outline, t), outer - inner), (inner_ink, inner - body), (face, body)])
     });
     PartImage::new(atlas, &BOX_STATES, Layout::Vertical)
         .sizing(Insets::new(BOX_END, BOX_TOP, BOX_END, BOX_BOTTOM))
@@ -348,10 +315,7 @@ fn app(d: i32) -> PartImage {
         let fill = if row < APP_STEP - 0.5 {
             between([face[0], face[1]], (row - 1.0) / (APP_STEP - 2.0))
         } else {
-            between(
-                [face[2], face[3]],
-                (row - APP_STEP) / (f64::from(APP_H) - 1.0 - APP_STEP),
-            )
+            between([face[2], face[3]], (row - APP_STEP) / (f64::from(APP_H) - 1.0 - APP_STEP))
         };
         shares(&[(c(APP_OUTLINE), outer - body), (fill, body)])
     });
@@ -370,13 +334,7 @@ fn tip(d: i32) -> PartImage {
         let y = if greyed { y - f64::from(fh) } else { y };
         let t = centre(y as i32, d) / f64::from(TIP_H - 1);
         let outer = rounded(x, y, w, h, TIP_RADIUS * k);
-        let body = rounded(
-            x - k,
-            y - k,
-            w - 2.0 * k,
-            h - 2.0 * k,
-            (TIP_RADIUS - 1.0) * k,
-        );
+        let body = rounded(x - k, y - k, w - 2.0 * k, h - 2.0 * k, (TIP_RADIUS - 1.0) * k);
         let px = shares(&[(c(TIP_OUTLINE), outer - body), (between(TIP_FACE, t), body)]);
         match greyed {
             true => crate::shape::scale(px, f64::from(TIP_GREYED_ALPHA) / 255.0),
@@ -396,12 +354,7 @@ mod tests {
     use crate::raster::Canvas;
 
     fn frame(style_: Style, mode: Mode, part: Part, state: State, d: i32) -> Option<Canvas> {
-        let st = style(&Settings {
-            mode,
-            style: style_,
-            ..Settings::default()
-        })
-        .at_scale(d);
+        let st = style(&Settings { mode, style: style_, ..Settings::default() }).at_scale(d);
         let img = st.part(part)?;
         Some(img.atlas.copy_rect(img.frame(state)))
     }
@@ -451,10 +404,8 @@ mod tests {
     fn each_part_doubles_exactly_at_scale_2() {
         for part in PARTS {
             for &state in states(part) {
-                let (one, two) = (
-                    glass(Mode::Light, part, state, 1),
-                    glass(Mode::Light, part, state, 2),
-                );
+                let (one, two) =
+                    (glass(Mode::Light, part, state, 1), glass(Mode::Light, part, state, 2));
                 assert_eq!(
                     (two.width, two.height),
                     (one.width * 2, one.height * 2),
@@ -479,10 +430,8 @@ mod tests {
                 Part::RibbonKeyTip,
                 Part::RibbonGroup,
             ] {
-                let frames: Vec<Canvas> = states(part)
-                    .iter()
-                    .map(|&s| glass(Mode::Light, part, s, d))
-                    .collect();
+                let frames: Vec<Canvas> =
+                    states(part).iter().map(|&s| glass(Mode::Light, part, s, d)).collect();
                 for (i, a) in frames.iter().enumerate() {
                     for b in &frames[i + 1..] {
                         assert_ne!(a, b, "{part:?} at {d}: two states alike");
@@ -491,10 +440,7 @@ mod tests {
             }
             for part in [Part::RibbonTab, Part::RibbonButton] {
                 let rest = glass(Mode::Light, part, State::Normal, d);
-                assert!(
-                    rest.pixels.iter().all(|&p| p >> 24 == 0),
-                    "{part:?} at rest is clear"
-                );
+                assert!(rest.pixels.iter().all(|&p| p >> 24 == 0), "{part:?} at rest is clear");
             }
         }
     }
@@ -519,16 +465,8 @@ mod tests {
         let tab = glass(Mode::Light, Part::RibbonTab, State::Checked, 1);
         let panel = glass(Mode::Light, Part::RibbonPanel, State::Normal, 1);
         let foot = tab.get(tab.width as i32 / 2, tab.height as i32 - 1);
-        assert_eq!(
-            foot,
-            panel.get(0, 1),
-            "the open tab's foot is the panel's top face"
-        );
-        assert_eq!(
-            panel.get(0, 0),
-            0xFF00_0000 | 0xA7BCD6,
-            "the panel's top line"
-        );
+        assert_eq!(foot, panel.get(0, 1), "the open tab's foot is the panel's top face");
+        assert_eq!(panel.get(0, 0), 0xFF00_0000 | 0xA7BCD6, "the panel's top line");
         let (light, dark) = (
             glass(Mode::Light, Part::RibbonApp, State::Normal, 1),
             glass(Mode::Dark, Part::RibbonApp, State::Normal, 1),
@@ -539,9 +477,6 @@ mod tests {
             glass(Mode::Dark, Part::RibbonPanel, State::Normal, 1),
         );
         let luma = |p: u32| (p >> 16 & 0xFF) + (p >> 8 & 0xFF) + (p & 0xFF);
-        assert!(
-            luma(dark.get(0, 20)) < luma(light.get(0, 20)) / 2,
-            "dark mode darkens the panel"
-        );
+        assert!(luma(dark.get(0, 20)) < luma(light.get(0, 20)) / 2, "dark mode darkens the panel");
     }
 }

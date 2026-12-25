@@ -3,10 +3,7 @@ use crate::mimetree::MimeTree;
 use std::path::{Path, PathBuf};
 
 pub fn icon_for_file(path: &Path) -> &'static str {
-    let ext = path
-        .extension()
-        .map(|e| e.to_string_lossy().to_lowercase())
-        .unwrap_or_default();
+    let ext = path.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
     match ext.as_str() {
         "png" | "jpg" | "jpeg" | "gif" | "bmp" | "svg" | "webp" | "tif" | "tiff" | "jxl"
         | "avif" => "image-x-generic",
@@ -24,11 +21,7 @@ pub fn icon_for_file(path: &Path) -> &'static str {
 /// carries.
 pub fn drawn_icon_for_file(path: &Path) -> &'static str {
     match icon_for_file(path) {
-        "text-x-generic"
-            if path
-                .extension()
-                .is_some_and(|e| e.eq_ignore_ascii_case("txt")) =>
-        {
+        "text-x-generic" if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("txt")) => {
             "text-plain"
         }
         name => name,
@@ -56,11 +49,7 @@ pub fn icons_for_mime_in(tree: &MimeTree, mime: Option<&str>) -> Vec<String> {
     let media = mime.split('/').next().unwrap_or("text");
     let mut chain = vec![given.to_string()];
     if media == "text" {
-        chain.extend(
-            tree.lineage(&mime)
-                .into_iter()
-                .filter(|m| m.starts_with("text/")),
-        );
+        chain.extend(tree.lineage(&mime).into_iter().filter(|m| m.starts_with("text/")));
     } else if given != mime {
         chain.push(mime.clone());
     }
@@ -105,10 +94,8 @@ pub fn pick_icon(mime: Option<&str>, has: &dyn Fn(&str) -> bool) -> String {
 }
 
 /// Best first.
-const PROGRAM_ICONS: [&str; 2] = [
-    "application-x-executable",
-    "gnome-mime-application-x-executable",
-];
+const PROGRAM_ICONS: [&str; 2] =
+    ["application-x-executable", "gnome-mime-application-x-executable"];
 
 /// The first of [`PROGRAM_ICONS`] the theme carries, else [`pick_icon`]'s.
 pub fn pick_program_icon(mime: Option<&str>, has: &dyn Fn(&str) -> bool) -> String {
@@ -136,9 +123,7 @@ pub fn own_icon(it: &Item) -> Option<String> {
     if crate::appimage::is(it) {
         return appimage_icon(it);
     }
-    reads_own_look(it)
-        .then(|| crate::meta::folder_icon(&it.path))
-        .flatten()
+    reads_own_look(it).then(|| crate::meta::folder_icon(&it.path)).flatten()
 }
 
 fn appimage_icon(it: &Item) -> Option<String> {
@@ -202,10 +187,7 @@ pub fn can_wear(name: &str, has: &dyn Fn(&str) -> bool) -> bool {
 /// `id`. None for a theme that lists no icon folders, such as a cursor theme.
 pub fn icon_theme_name(index: &str, id: &str, locales: &[String]) -> Option<String> {
     let kv = reprisexdg::keyfile::group(index, "[Icon Theme]");
-    let lists = |k: &str| {
-        kv.get(k)
-            .is_some_and(|v| v.split(',').any(|d| !d.trim().is_empty()))
-    };
+    let lists = |k: &str| kv.get(k).is_some_and(|v| v.split(',').any(|d| !d.trim().is_empty()));
     if !lists("Directories") && !lists("ScaledDirectories") {
         return None;
     }
@@ -224,22 +206,14 @@ mod tests {
         let index =
             "[Icon Theme]\nName=First\nName[de]=Gletscher\nName=Glacier\nDirectories=16x16/apps\n";
         let name = |text: &str, locales: &[String]| icon_theme_name(text, "glacier", locales);
-        assert_eq!(
-            name(index, &[]).as_deref(),
-            Some("Glacier"),
-            "the last Name wins"
-        );
+        assert_eq!(name(index, &[]).as_deref(), Some("Glacier"), "the last Name wins");
         assert_eq!(name(index, &de).as_deref(), Some("Gletscher"));
         assert_eq!(
             name("[Icon Theme]\nScaledDirectories=16x16@2/apps\n", &[]).as_deref(),
             Some("glacier"),
             "scaled folders alone hold icons; no Name shows the folder"
         );
-        assert_eq!(
-            name("[Icon Theme]\nInherits=Adwaita\n", &[]),
-            None,
-            "a cursor theme"
-        );
+        assert_eq!(name("[Icon Theme]\nInherits=Adwaita\n", &[]), None, "a cursor theme");
         assert_eq!(name("[Icon Theme]\nDirectories=\n", &[]), None);
     }
 
@@ -284,19 +258,13 @@ mod tests {
     fn only_a_text_subtype_falls_back_to_its_text_parents_before_the_generic() {
         let tree = MimeTree::parse(
             [""],
-            [
-                "text/x-todo-txt text/plain\nimage/svg+xml application/xml\n\
+            ["text/x-todo-txt text/plain\nimage/svg+xml application/xml\n\
               application/x-perl application/x-executable\napplication/x-perl text/plain\n\
-              application/vnd.oasis.opendocument.text application/zip\n",
-            ],
+              application/vnd.oasis.opendocument.text application/zip\n"],
         );
         assert_eq!(
             icons_for_mime_in(&tree, Some("application/x-perl")),
-            [
-                "application-x-perl",
-                "gnome-mime-application-x-perl",
-                "text-x-generic"
-            ]
+            ["application-x-perl", "gnome-mime-application-x-perl", "text-x-generic"]
         );
         assert_eq!(
             icons_for_mime_in(&tree, Some("application/vnd.oasis.opendocument.text")),
@@ -318,11 +286,7 @@ mod tests {
         );
         assert_eq!(
             icons_for_mime_in(&tree, Some("image/svg+xml")),
-            [
-                "image-svg+xml",
-                "gnome-mime-image-svg+xml",
-                "image-x-generic"
-            ]
+            ["image-svg+xml", "gnome-mime-image-svg+xml", "image-x-generic"]
         );
     }
 
@@ -357,10 +321,7 @@ mod tests {
         assert_eq!(icon_for_file(Path::new("/a/b")), "text-x-generic");
         assert_eq!(icon_for_file(Path::new("/a/b.TXT")), "text-x-generic");
         assert_eq!(drawn_icon_for_file(Path::new("/a/b.TXT")), "text-plain");
-        assert_eq!(
-            drawn_icon_for_file(Path::new("/a/b.pdf")),
-            "application-pdf"
-        );
+        assert_eq!(drawn_icon_for_file(Path::new("/a/b.pdf")), "application-pdf");
     }
 
     #[test]
@@ -412,14 +373,8 @@ mod tests {
         let all = |_: &str| true;
         let icon = |it: &Item| item_icon(it, &[], &all);
         assert_eq!(icon(&item(true, None, None)), "folder");
-        assert_eq!(
-            icon(&item(true, Some(DriveKind::Local), None)),
-            "drive-harddisk"
-        );
-        assert_eq!(
-            icon(&item(true, Some(DriveKind::Optical), None)),
-            "media-optical"
-        );
+        assert_eq!(icon(&item(true, Some(DriveKind::Local), None)), "drive-harddisk");
+        assert_eq!(icon(&item(true, Some(DriveKind::Optical), None)), "media-optical");
         assert_eq!(icon(&item(false, None, Some("text/plain"))), "text-plain");
         assert_eq!(icon(&item(false, None, None)), "text-x-generic");
         let program = Item {
@@ -427,16 +382,11 @@ mod tests {
             ..item(false, None, Some("application/x-shellscript"))
         };
         assert_eq!(icon(&program), "application-x-executable");
-        let unlaunched = Item {
-            allow_launching: true,
-            ..item(false, None, Some("application/x-desktop"))
-        };
+        let unlaunched =
+            Item { allow_launching: true, ..item(false, None, Some("application/x-desktop")) };
         assert_eq!(icon(&unlaunched), "application-x-executable");
         let lacks = |n: &str| n != "application-x-executable";
-        assert_eq!(
-            item_icon(&program, &[], &lacks),
-            "gnome-mime-application-x-executable"
-        );
+        assert_eq!(item_icon(&program, &[], &lacks), "gnome-mime-application-x-executable");
     }
 
     #[test]
@@ -548,11 +498,7 @@ mod tests {
             trashed: None,
             shortcut: None,
         };
-        assert_eq!(
-            own_icon(&it),
-            None,
-            "a mount point's .directory is not read"
-        );
+        assert_eq!(own_icon(&it), None, "a mount point's .directory is not read");
         let has = |n: &str| n == "folder-music";
         assert_eq!(item_icon(&it, &[], &has), "folder");
     }

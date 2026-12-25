@@ -47,13 +47,7 @@ pub fn render(scale: i32) -> Canvas {
             let m = panel::margin(&theme);
             samples()
                 .iter()
-                .map(|c| {
-                    (
-                        deskwidget::draw(&theme, &text, c),
-                        m.left * scale,
-                        m.top * scale,
-                    )
-                })
+                .map(|c| (deskwidget::draw(&theme, &text, c), m.left * scale, m.top * scale))
                 .collect()
         })
         .collect();

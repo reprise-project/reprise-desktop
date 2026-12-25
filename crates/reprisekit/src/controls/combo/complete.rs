@@ -76,9 +76,7 @@ impl Combo {
     /// `rows` is how many of the list's rows show. True when the list scrolled
     /// ([`PathComplete::wheel`]).
     pub fn wheel_completion(&mut self, rows: usize, lines: i32) -> bool {
-        self.complete
-            .as_mut()
-            .is_some_and(|pc| pc.wheel(rows, lines))
+        self.complete.as_mut().is_some_and(|pc| pc.wheel(rows, lines))
     }
 
     /// Closed until the next edit, so a listing that lands later opens nothing. True when a list

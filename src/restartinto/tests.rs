@@ -103,11 +103,7 @@ pub(crate) struct Fake {
 impl Fake {
     /// As another program would, past the call log.
     pub(crate) fn hold(&self, entry: &str, firmware: bool) {
-        *self.held.lock().unwrap() = Held {
-            entry: entry.into(),
-            firmware,
-            unreadable: false,
-        };
+        *self.held.lock().unwrap() = Held { entry: entry.into(), firmware, unreadable: false };
     }
 
     pub(crate) fn unreadable(&self) {
@@ -155,21 +151,11 @@ fn serve(
             .expect("the fake logind");
         (server, connect(&address).await)
     });
-    Some(Fake {
-        _bus: bus,
-        _server: server,
-        client,
-        set,
-        held,
-    })
+    Some(Fake { _bus: bus, _server: server, client, set, held })
 }
 
 fn entry(id: &str, title: &str) -> BootTarget {
-    BootTarget {
-        entry: Some(id.into()),
-        title: title.into(),
-        password: false,
-    }
+    BootTarget { entry: Some(id.into()), title: title.into(), password: false }
 }
 
 #[test]
@@ -186,22 +172,12 @@ fn titles_come_from_the_entry_files_and_shared_ones_carry_the_id() {
     let root = std::env::temp_dir().join(format!("reprise-restartinto-{}", std::process::id()));
     let dir = root.join("loader/entries");
     std::fs::create_dir_all(&dir).unwrap();
-    std::fs::write(
-        dir.join("a.conf"),
-        "# a\ntitle   Arch Linux \nlinux /vmlinuz\n",
-    )
-    .unwrap();
+    std::fs::write(dir.join("a.conf"), "# a\ntitle   Arch Linux \nlinux /vmlinuz\n").unwrap();
     std::fs::write(dir.join("b.conf"), "title Arch Linux\n").unwrap();
     std::fs::write(dir.join("c.conf"), "linux /vmlinuz\n").unwrap();
-    let ids: Vec<String> = [
-        "a.conf",
-        "b.conf",
-        "c.conf",
-        "auto-reboot-to-firmware-setup",
-        "x.efi",
-    ]
-    .map(String::from)
-    .to_vec();
+    let ids: Vec<String> = ["a.conf", "b.conf", "c.conf", "auto-reboot-to-firmware-setup", "x.efi"]
+        .map(String::from)
+        .to_vec();
     let got = entries(&ids, true, &[PathBuf::from("/nonexistent"), root.clone()]);
     let titles: Vec<&str> = got.iter().map(|t| t.title.as_str()).collect();
     assert_eq!(
@@ -224,11 +200,7 @@ fn a_title_is_read_from_a_regular_file_and_its_first_64_kib_only() {
         std::ffi::CString::new(dir.join("pipe.conf").as_os_str().as_encoded_bytes()).unwrap();
     // SAFETY: `pipe` is a valid NUL-terminated path for the call's duration.
     assert_eq!(unsafe { libc::mkfifo(pipe.as_ptr(), 0o600) }, 0);
-    assert_eq!(
-        title_under(roots, "pipe.conf"),
-        None,
-        "no reader blocks on it"
-    );
+    assert_eq!(title_under(roots, "pipe.conf"), None, "no reader blocks on it");
     let late = format!("{}\ntitle Late\n", "#".repeat(64 * 1024));
     std::fs::write(dir.join("late.conf"), late).unwrap();
     assert_eq!(title_under(roots, "late.conf"), None);
@@ -239,11 +211,7 @@ fn a_title_is_read_from_a_regular_file_and_its_first_64_kib_only() {
 
 #[test]
 fn firmware_setup_sits_under_a_separator_and_rows_map_past_it() {
-    let targets = vec![
-        entry("a.conf", "A"),
-        entry("b.conf", "B"),
-        BootTarget::firmware(false),
-    ];
+    let targets = vec![entry("a.conf", "A"), entry("b.conf", "B"), BootTarget::firmware(false)];
     let items = menu_items(&targets);
     assert_eq!(items.len(), 4);
     assert!(matches!(items[2], MenuItem::Separator));
@@ -251,11 +219,7 @@ fn firmware_setup_sits_under_a_separator_and_rows_map_past_it() {
     assert_eq!(target_at(&targets, 2), None, "the separator");
     assert_eq!(target_at(&targets, 3), Some(targets[2].clone()));
     let firmware_only = vec![BootTarget::firmware(false)];
-    assert_eq!(
-        menu_items(&firmware_only).len(),
-        1,
-        "no separator above the first row"
-    );
+    assert_eq!(menu_items(&firmware_only).len(), 1, "no separator above the first row");
     assert_eq!(target_at(&firmware_only, 0), Some(firmware_only[0].clone()));
 }
 
@@ -265,10 +229,7 @@ fn logind_offers_its_entries_then_firmware_setup() {
         return;
     };
     let got = zbus::block_on(offer(&f.client)).unwrap();
-    assert_eq!(
-        got,
-        vec![entry("linux.conf", "Linux"), BootTarget::firmware(true)]
-    );
+    assert_eq!(got, vec![entry("linux.conf", "Linux"), BootTarget::firmware(true)]);
 }
 
 #[test]
@@ -277,10 +238,7 @@ fn an_unanswered_ask_offers_no_answer_and_the_panel_keeps_its_targets() {
         return;
     };
     let client = zbus::block_on(connect(&bus.1));
-    assert!(
-        zbus::block_on(offer(&client)).is_err(),
-        "no logind on the bus"
-    );
+    assert!(zbus::block_on(offer(&client)).is_err(), "no logind on the bus");
     let mut h = crate::harness::Harness::new();
     h.output("TEST-1", 1024, 768);
     answered(&mut h.state, vec![entry("a.conf", "A")]);
@@ -341,12 +299,7 @@ fn aiming_sets_the_entry_or_firmware_setup_and_clears_it() {
     });
     assert_eq!(
         *f.set.lock().unwrap(),
-        [
-            "entry \"linux.conf\"",
-            "entry \"\"",
-            "firmware true",
-            "firmware false"
-        ]
+        ["entry \"linux.conf\"", "entry \"\"", "firmware true", "firmware false"]
     );
 }
 
@@ -368,15 +321,9 @@ fn the_turn_off_panel_offers_restart_into_only_with_somewhere_to_go() {
     answered(&mut h.state, Vec::new());
     assert!(!top_offers(&h));
     let mut log_off = crate::dialog::Dialog::log_off(reprisekit::powerpanel::Leave::Disconnect);
-    assert!(
-        !log_off.offer_restart_into(true),
-        "Log Off restarts nothing"
-    );
+    assert!(!log_off.offer_restart_into(true), "Log Off restarts nothing");
     let mut greeter = crate::dialog::Dialog::greeter_turn_off();
-    assert!(
-        !greeter.offer_restart_into(true),
-        "the login screen's restart is reprise-login's"
-    );
+    assert!(!greeter.offer_restart_into(true), "the login screen's restart is reprise-login's");
 }
 
 #[test]
@@ -415,10 +362,7 @@ fn restart_into_lists_the_targets_and_a_pick_restarts_into_one() {
     h.output("TEST-1", 1024, 768);
     let d = h.state.turn_off_dialog();
     h.state.open_dialog(d);
-    answered(
-        &mut h.state,
-        vec![entry("a.conf", "A"), BootTarget::firmware(false)],
-    );
+    answered(&mut h.state, vec![entry("a.conf", "A"), BootTarget::firmware(false)]);
     let top = &mut h.state.dialogs.views.last_mut().unwrap().dialog;
     let out = top.key(reprisekit::controls::form::Key::Access('i'));
     assert_eq!(out, crate::dialog::Outcome::RestartInto { keys: true });
@@ -451,10 +395,6 @@ fn the_shut_down_options_open_restart_into_as_a_submenu() {
     let at = (rows.iter())
         .position(|r| *r == Some(crate::startmenu::StartRow::RestartInto))
         .expect("Restart into");
-    assert_eq!(
-        rows[at - 1],
-        Some(crate::startmenu::StartRow::Restart),
-        "under Restart"
-    );
+    assert_eq!(rows[at - 1], Some(crate::startmenu::StartRow::Restart), "under Restart");
     assert!(matches!(items[at], MenuItem::Entry { submenu: true, .. }));
 }

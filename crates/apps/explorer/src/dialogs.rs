@@ -373,9 +373,7 @@ impl Dialog {
             Dialog::Advanced { .. } => tr!("dialogs-title-advanced-attributes"),
             // A launcher's box has no Restore Defaults.
             Dialog::ChangeIcon { form, .. }
-                if form
-                    .item(reprisekit::controls::filesheet::CHANGE_ICON_RESTORE)
-                    .is_none() =>
+                if form.item(reprisekit::controls::filesheet::CHANGE_ICON_RESTORE).is_none() =>
             {
                 tr!("dialogs-title-change-icon")
             }
@@ -515,10 +513,7 @@ impl Explorer {
         let shows = self.dialog().is_some();
         let alone = shows && self.box_stands_alone();
         let dropped = shows && (self.dropped_at.take()).is_some_and(|t| t.elapsed() < DROP_RAISE);
-        Reply {
-            raise: (alone || dropped).then(|| self.dialog_win()),
-            ..Reply::redraw_all()
-        }
+        Reply { raise: (alone || dropped).then(|| self.dialog_win()), ..Reply::redraw_all() }
     }
 
     /// Connect to Server going busy, taken by its handler ([`Explorer::take_up`]): with a held
@@ -622,10 +617,7 @@ impl Explorer {
 
     #[cfg(test)]
     pub(crate) fn pastes_waiting(&self) -> usize {
-        self.dialogs
-            .iter()
-            .filter(|d| matches!(d, Dialog::Paste(_)))
-            .count()
+        self.dialogs.iter().filter(|d| matches!(d, Dialog::Paste(_))).count()
     }
 
     #[cfg(test)]
@@ -768,12 +760,7 @@ impl Explorer {
             self.forms.text,
         );
         let live = robots.is_some();
-        self.raise(Dialog::Advanced {
-            form,
-            subject,
-            live,
-            icon,
-        })
+        self.raise(Dialog::Advanced { form, subject, live, icon })
     }
 
     pub fn about_box(&mut self, ctx: &mut Ctx) -> Reply {
@@ -985,11 +972,7 @@ impl Explorer {
             form::Event::None => return Reply::none(),
             _ => return Reply::redraw(),
         };
-        let Some(Dialog::Confirm(Confirm {
-            launcher: Some(ask),
-            mut paths,
-            ..
-        })) = self.take_up()
+        let Some(Dialog::Confirm(Confirm { launcher: Some(ask), mut paths, .. })) = self.take_up()
         else {
             return Reply::none();
         };
@@ -1006,10 +989,7 @@ impl Explorer {
             },
             _ => Reply::none(),
         };
-        Reply {
-            redraw_all: true,
-            ..reply
-        }
+        Reply { redraw_all: true, ..reply }
     }
 
     /// Asks whether to run the file at `path`, a script as `open` says. One that lacks the execute
@@ -1070,11 +1050,8 @@ impl Explorer {
             form::Event::None => return Reply::none(),
             _ => return Reply::redraw(),
         };
-        let Some(Dialog::Confirm(Confirm {
-            script: Some((open, question)),
-            mut paths,
-            ..
-        })) = self.take_up()
+        let Some(Dialog::Confirm(Confirm { script: Some((open, question)), mut paths, .. })) =
+            self.take_up()
         else {
             return Reply::none();
         };
@@ -1090,14 +1067,9 @@ impl Explorer {
                 self.open_in_image(path, paths, question.answered(), ctx)
             }
             Some(RunButton::Allow) => self.allow_and_run(path, open, question.shown(), ctx),
-            Some(RunButton::Run(open)) => self.open_file(
-                &path,
-                true,
-                *open,
-                question.answered(),
-                crate::Follow::Here,
-                ctx,
-            ),
+            Some(RunButton::Run(open)) => {
+                self.open_file(&path, true, *open, question.answered(), crate::Follow::Here, ctx)
+            }
             Some(RunButton::Notepad) => Reply {
                 spawn: vec![reprisefs::program::notepad_argv(&path)],
                 spawn_app: Some(reprisefs::apps::AppId::from_static("reprise-notepad")),
@@ -1105,20 +1077,12 @@ impl Explorer {
             },
             _ => Reply::none(),
         };
-        Reply {
-            redraw_all: true,
-            ..reply
-        }
+        Reply { redraw_all: true, ..reply }
     }
 
     fn box_fields(&self) -> Option<msgbox::Fields> {
         match self.dialogs.up()? {
-            Dialog::Message {
-                title,
-                text,
-                warning,
-                ..
-            } => Some(msgbox::Fields {
+            Dialog::Message { title, text, warning, .. } => Some(msgbox::Fields {
                 text: text.text.clone(),
                 lists: text.lists.clone(),
                 icon: match warning {
@@ -1132,13 +1096,7 @@ impl Explorer {
                 max_h: repriseapp::dialog_max_h(),
                 ..Default::default()
             }),
-            Dialog::Question {
-                title,
-                text,
-                choices,
-                about,
-                ..
-            } => Some(msgbox::Fields {
+            Dialog::Question { title, text, choices, about, .. } => Some(msgbox::Fields {
                 text: text.clone(),
                 icon: match about {
                     crate::shares::Asking::NewEnding(..) | crate::shares::Asking::OpenMany(..) => {
@@ -1224,10 +1182,9 @@ impl Explorer {
             (crate::props_picture::PICTURE_BROWSE, _) => {
                 self.picture_browse().map(|b| b.dlg.min_client())
             }
-            (repriseapp::MAIN, _) if self.shell_on => Some((
-                self.shell_min_w.max(self.panes_min_w()),
-                repriseapp::MIN_SIZE.1,
-            )),
+            (repriseapp::MAIN, _) if self.shell_on => {
+                Some((self.shell_min_w.max(self.panes_min_w()), repriseapp::MIN_SIZE.1))
+            }
             (repriseapp::MAIN, _) => Some((
                 crate::window::rebar_min_w(
                     &self.settings,
@@ -1306,9 +1263,7 @@ impl Explorer {
                         u.size(reprisekit::controls::netconnect::connect_client(&b.form))
                     }
                     Dialog::Login(b) => u.size(reprisekit::controls::netconnect::login_client(
-                        b.form
-                            .item(reprisekit::controls::netconnect::DOMAIN)
-                            .is_some(),
+                        b.form.item(reprisekit::controls::netconnect::DOMAIN).is_some(),
                     )),
                     Dialog::Confirm(_) => {
                         u.size(self.confirm_layout().expect("a delete prompt is up").size)
@@ -1370,18 +1325,12 @@ impl Explorer {
             return;
         }
         if let Some(Dialog::Browse(b)) = self.dialogs.up() {
-            let lay = b.bf.layout(
-                &self.dialog_text,
-                self.forms.fonts.size_px,
-                &self.forms.controls(),
-            );
+            let lay =
+                b.bf.layout(&self.dialog_text, self.forms.fonts.size_px, &self.forms.controls());
             b.bf.draw(
                 c,
                 &self.dialog_text,
-                &Paint {
-                    s: 1,
-                    ..self.forms.paint()
-                },
+                &Paint { s: 1, ..self.forms.paint() },
                 &lay,
                 self.forms.fonts.size_px,
             );
@@ -1398,10 +1347,7 @@ impl Explorer {
             cp.ow.draw(
                 c,
                 &self.dialog_text,
-                &Paint {
-                    s: 1,
-                    ..self.forms.paint()
-                },
+                &Paint { s: 1, ..self.forms.paint() },
                 &lay,
                 cp.icon.as_ref(),
                 &rows,
@@ -1414,10 +1360,7 @@ impl Explorer {
             reprisekit::controls::newshortcut::draw(
                 c,
                 &self.dialog_text,
-                &Paint {
-                    s: 1,
-                    ..self.forms.paint()
-                },
+                &Paint { s: 1, ..self.forms.paint() },
                 &w.wizard,
                 true,
                 self.forms.fonts.size_px,
@@ -1448,19 +1391,13 @@ impl Explorer {
         };
         self.draw_form(c, form);
         if let Some(Dialog::BatchRename(b)) = self.dialogs.up() {
-            let p = Paint {
-                s: 1,
-                ..self.forms.paint()
-            };
+            let p = Paint { s: 1, ..self.forms.paint() };
             b.fit.draw(c, &p, &b.form);
         }
     }
 
     pub(crate) fn draw_form(&self, c: &mut Canvas, f: &Form) {
-        let p = Paint {
-            s: 1,
-            ..self.forms.paint()
-        };
+        let p = Paint { s: 1, ..self.forms.paint() };
         form::draw(c, &self.dialog_text, &p, f, true, self.forms.fonts.size_px);
     }
 
@@ -1500,8 +1437,7 @@ impl Explorer {
             return;
         }
         if let Some(Dialog::NewShortcut(w)) = self.dialogs.up() {
-            w.wizard
-                .access(tree, &self.dialog_text, self.forms.fonts.size_px);
+            w.wizard.access(tree, &self.dialog_text, self.forms.fonts.size_px);
             return;
         }
         let px = self.forms.fonts.size_px;
@@ -1570,26 +1506,20 @@ impl Explorer {
 
     /// A reader's Focus or ScrollIntoView in the box up, which scrolls to the node.
     pub(crate) fn tall_box_reader(&mut self, act: repriseapp::Reader, ctx: &Ctx) -> bool {
-        self.tall_box(ctx)
-            .is_some_and(|(fit, form)| formscroll::reader(Some(fit), form, act, ctx))
+        self.tall_box(ctx).is_some_and(|(fit, form)| formscroll::reader(Some(fit), form, act, ctx))
     }
 
     pub(crate) fn dialog_input(&mut self, ev: Event, ctx: &mut Ctx) -> Reply {
         if matches!(ev, Event::CloseRequest) {
             return self.dismiss_up(ctx);
         }
-        if let Some(Dialog::Confirm(Confirm {
-            consent: Some(arm), ..
-        })) = self.dialogs.up_mut()
+        if let Some(Dialog::Confirm(Confirm { consent: Some(arm), .. })) = self.dialogs.up_mut()
             && (!repriseapp::keys::armed(arm, &ev, std::time::Instant::now())
                 || matches!(ev, Event::Focus(true)))
         {
             return Reply::none();
         }
-        if matches!(
-            self.dialogs.up(),
-            Some(Dialog::Connect(_) | Dialog::Login(_))
-        ) {
+        if matches!(self.dialogs.up(), Some(Dialog::Connect(_) | Dialog::Login(_))) {
             return self.connect_event(ev, ctx);
         }
         if self.dialog().is_none() {
@@ -1597,16 +1527,10 @@ impl Explorer {
         }
         if let (
             Some(Dialog::Message { text, .. }),
-            Event::Key(KeyInput {
-                edit: Some(reprisekit::textedit::EditKey::Copy),
-                ..
-            }),
+            Event::Key(KeyInput { edit: Some(reprisekit::textedit::EditKey::Copy), .. }),
         ) = (self.dialogs.up(), &ev)
         {
-            return Reply {
-                copy: Some(text.whole.clone()),
-                ..Reply::none()
-            };
+            return Reply { copy: Some(text.whole.clone()), ..Reply::none() };
         }
         if matches!(self.dialogs.up(), Some(Dialog::Browse(_))) {
             return self.browse_event(ev, ctx);
@@ -1614,10 +1538,7 @@ impl Explorer {
         if matches!(self.dialogs.up(), Some(Dialog::ChooseProgram(_))) {
             return self.chooser_event(ev, ctx);
         }
-        if matches!(
-            self.dialogs.up(),
-            Some(Dialog::Unlock(_, Unlocks::Drive(_)))
-        ) {
+        if matches!(self.dialogs.up(), Some(Dialog::Unlock(_, Unlocks::Drive(_)))) {
             return self.unlock_event(ev, ctx);
         }
         if matches!(self.dialogs.up(), Some(Dialog::Unlock(..))) {
@@ -1640,13 +1561,7 @@ impl Explorer {
         };
         let out = if let Some(form) = kept {
             match ev {
-                Event::Pointer(PointerInput::Press {
-                    x,
-                    y,
-                    button: BTN_LEFT,
-                    time,
-                    mods,
-                }) => {
+                Event::Pointer(PointerInput::Press { x, y, button: BTN_LEFT, time, mods }) => {
                     let hit = form.hit(x, y, &self.dialog_text, self.forms.fonts.size_px);
                     let at = ctx.theme.metrics.click(x, y, time);
                     let double = self.dialog_clicks.press(hit.map(|h| h.item), at);
@@ -1785,10 +1700,7 @@ impl Explorer {
                     let mut asker = c.too_big.expect("a question about an item too big");
                     asker.answer(a);
                     let reply = self.too_big_step(asker, ctx);
-                    Reply {
-                        redraw_all: true,
-                        ..reply
-                    }
+                    Reply { redraw_all: true, ..reply }
                 }
                 None if out == form::Event::None => Reply::none(),
                 None => Reply::redraw(),
@@ -1876,32 +1788,26 @@ impl Explorer {
             Answer::Stay => Reply::redraw(),
             Answer::Close => self.dismiss_up(ctx),
             Answer::Accept => match self.take_up() {
-                Some(Dialog::Confirm(Confirm {
-                    empty_bin: Some(counted),
-                    ..
-                })) => self.empty_bin_now(&counted, ctx),
+                Some(Dialog::Confirm(Confirm { empty_bin: Some(counted), .. })) => {
+                    self.empty_bin_now(&counted, ctx)
+                }
                 Some(Dialog::Confirm(c)) if c.mount => match c.paths.first() {
                     Some(path) => self.mount_image_at(path.clone(), ctx),
                     None => Reply::redraw_all(),
                 },
-                Some(Dialog::Confirm(Confirm {
-                    no_undo: Some(job), ..
-                })) => {
+                Some(Dialog::Confirm(Confirm { no_undo: Some(job), .. })) => {
                     self.remove(*job, ctx);
                     Reply::redraw_all()
                 }
-                Some(Dialog::Confirm(Confirm {
-                    undo: Some((entry, erase)),
-                    ..
-                })) => self.undo_with(entry, erase, ctx),
-                Some(Dialog::Confirm(Confirm {
-                    bin: Some(items), ..
-                })) => self.erase_from_bin(items, ctx),
-                Some(Dialog::Confirm(Confirm {
-                    in_zip: Some((zip, for_good)),
-                    paths,
-                    ..
-                })) => self.delete_in_zip(zip, paths, for_good, ctx),
+                Some(Dialog::Confirm(Confirm { undo: Some((entry, erase)), .. })) => {
+                    self.undo_with(entry, erase, ctx)
+                }
+                Some(Dialog::Confirm(Confirm { bin: Some(items), .. })) => {
+                    self.erase_from_bin(items, ctx)
+                }
+                Some(Dialog::Confirm(Confirm { in_zip: Some((zip, for_good)), paths, .. })) => {
+                    self.delete_in_zip(zip, paths, for_good, ctx)
+                }
                 Some(Dialog::Confirm(c)) => {
                     // The folder shown goes, from its Folders node: the keyboard leaves the tree
                     // for a view with nothing selected, so a held Delete finds nothing more to
@@ -1984,17 +1890,13 @@ impl Explorer {
             }
             Dialog::Connect(_)
             | Dialog::Login(_)
-            | Dialog::Question {
-                about: crate::shares::Asking::Connection,
-                ..
-            } => self.cancel_connection(),
-            Dialog::Message {
-                next: Some(next), ..
-            } => self.start_next(next, ctx),
-            Dialog::Question {
-                about: crate::shares::Asking::NewEnding(typed, name),
-                ..
-            } => self.new_ending_answered(false, typed, name, ctx),
+            | Dialog::Question { about: crate::shares::Asking::Connection, .. } => {
+                self.cancel_connection()
+            }
+            Dialog::Message { next: Some(next), .. } => self.start_next(next, ctx),
+            Dialog::Question { about: crate::shares::Asking::NewEnding(typed, name), .. } => {
+                self.new_ending_answered(false, typed, name, ctx)
+            }
             Dialog::Unlock(_, Unlocks::Drive(Some(cancelled))) => {
                 cancelled.store(true, std::sync::atomic::Ordering::Relaxed);
                 std::thread::spawn(reprisebus::polkit::withdraw_alone);
@@ -2020,10 +1922,7 @@ impl Explorer {
                 ..
             } => Reply::none(),
         };
-        Reply {
-            redraw_all: true,
-            ..reply
-        }
+        Reply { redraw_all: true, ..reply }
     }
 
     /// A paste whose prompt left unanswered is cancelled; on a closed window, where nothing can be
@@ -2082,12 +1981,7 @@ impl Explorer {
             return Reply::none();
         };
         self.end_look();
-        let ReplaceAsk {
-            mut asker,
-            pending,
-            fields,
-            ..
-        } = *r;
+        let ReplaceAsk { mut asker, pending, fields, .. } = *r;
         let answer = match c {
             replacebox::Choice::Yes => Answer::Yes,
             replacebox::Choice::KeepBoth => Answer::KeepBoth,
@@ -2102,10 +1996,7 @@ impl Explorer {
             _ => asker.answer(answer),
         };
         let reply = self.ask_replace(pending, asker, ctx);
-        Reply {
-            redraw_all: true,
-            ..reply
-        }
+        Reply { redraw_all: true, ..reply }
     }
 
     /// After every event: a paste whose turn came asks its clash.

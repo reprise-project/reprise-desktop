@@ -113,11 +113,7 @@ pub fn render_blue_dark_surfaces() -> Canvas {
     let rows = reprisekit::blue::Variant::ALL.map(|v| {
         [false, true].map(|dark| {
             let theme = cued(interfaces::blue_theme_in(v, dark));
-            [
-                render_glass_sheet(&theme),
-                render_glass_menus(&theme),
-                render_glass_balloons(&theme),
-            ]
+            [render_glass_sheet(&theme), render_glass_menus(&theme), render_glass_balloons(&theme)]
         })
     });
     let height = |parts: &[Canvas; 3]| parts.iter().map(|p| p.height).sum::<u32>();
@@ -141,10 +137,7 @@ pub fn render_glass_scale2() -> Canvas {
     use reprisekit::glass::{self, Frame, Material, Settings};
     let rows = [
         Settings::default(),
-        Settings {
-            frame: Frame::Square,
-            ..Settings::default()
-        },
+        Settings { frame: Frame::Square, ..Settings::default() },
         Settings {
             color: glass::swatch("frost").expect("frost is a swatch"),
             intensity: 100,
@@ -217,12 +210,10 @@ fn render_glass_scale2_buttons(rows: &[reprisekit::glass::Settings]) -> Canvas {
             tabbed: false,
         };
         let y = 12 + 120 * row as i32;
-        for (i, st) in [
-            state(Some(CaptionButton::Maximize), None),
-            state(None, Some(CaptionButton::Close)),
-        ]
-        .iter()
-        .enumerate()
+        for (i, st) in
+            [state(Some(CaptionButton::Maximize), None), state(None, Some(CaptionButton::Close))]
+                .iter()
+                .enumerate()
         {
             let g = FrameGeometry::layout(&theme.metrics, 180, 10, false, Chrome::WINDOW).scaled(2);
             let mut f = Canvas::new(g.total.0 as u32, g.total.1 as u32);
@@ -233,14 +224,7 @@ fn render_glass_scale2_buttons(rows: &[reprisekit::glass::Settings]) -> Canvas {
         let g =
             FrameGeometry::layout(&theme.metrics, 180, 10, false, Chrome::HELP_DIALOG).scaled(2);
         let mut f = Canvas::new(g.total.0 as u32, g.total.1 as u32);
-        look::draw_dialog_frame(
-            &mut f,
-            &two,
-            &text,
-            &g,
-            &state(None, None),
-            Interaction::Hot,
-        );
+        look::draw_dialog_frame(&mut f, &two, &text, &g, &state(None, None), Interaction::Hot);
         f.fill_rect(g.client, Color::rgb(0xFF, 0xFF, 0xFF));
         c.blit_over(860, y, &f);
     }
@@ -288,9 +272,7 @@ fn glass_popups_at_2(c: &mut Canvas, y0: i32, text: &TextRenderer) {
     let search = |keys: &[sp::Key]| {
         let mut p = start(Spot::Program(0), false);
         p.pointer(None);
-        p.key(sp::Key::Char(reprisekit::textedit::EditKey::Insert(
-            "zz".into(),
-        )));
+        p.key(sp::Key::Char(reprisekit::textedit::EditKey::Insert("zz".into())));
         for k in keys {
             p.key(k.clone());
         }
@@ -315,22 +297,14 @@ fn glass_popups_at_2(c: &mut Canvas, y0: i32, text: &TextRenderer) {
             let o = l.canvas;
             let b = l.rect(Spot::Shutdown).expect("Shut down");
             let a = l.rect(Spot::ShutdownArrow).expect("its arrow half");
-            let both = Rect::new(
-                b.x - o.x - 20,
-                b.y - o.y - 20,
-                a.right() - b.x + 40,
-                b.height + 40,
-            );
+            let both =
+                Rect::new(b.x - o.x - 20, b.y - o.y - 20, a.right() - b.x + 40, b.height + 40);
             c.blit_over(900, y0 + 20 + (k as i32 - 1) * 150, &panel.copy_rect(both));
         }
     }
     let grid = interfaces::switcher_grid(&theme);
     let l = switcher::SwitcherLayout::thumbnails(3, 1, Rect::new(0, 0, 640, 300), grid).scaled(2);
-    let pictures: Vec<Rect> = l
-        .wells
-        .iter()
-        .map(|&w| taskpreview::fit(400, 300, w, 2))
-        .collect();
+    let pictures: Vec<Rect> = l.wells.iter().map(|&w| taskpreview::fit(400, 300, w, 2)).collect();
     let stills: Vec<Canvas> = pictures
         .iter()
         .map(|r| {
@@ -343,11 +317,7 @@ fn glass_popups_at_2(c: &mut Canvas, y0: i32, text: &TextRenderer) {
     let cells: Vec<switcher::ThumbCell> = pictures
         .iter()
         .zip(&stills)
-        .map(|(&r, s)| switcher::ThumbCell {
-            icon: None,
-            picture: Some(r),
-            still: Some(s),
-        })
+        .map(|(&r, s)| switcher::ThumbCell { icon: None, picture: Some(r), still: Some(s) })
         .collect();
     let a = l.canvas();
     let mut panel = Canvas::new(a.width as u32, a.height as u32);
@@ -373,22 +343,14 @@ fn glass_popups_at_2(c: &mut Canvas, y0: i32, text: &TextRenderer) {
     .scaled(2);
     let cells: Vec<taskpreview::Cell> = ["Untitled - Notepad", "notes.txt - Notepad"]
         .iter()
-        .map(|&title| taskpreview::Cell {
-            title,
-            icon: None,
-            active: false,
-            picture: None,
-        })
+        .map(|&title| taskpreview::Cell { title, icon: None, active: false, picture: None })
         .collect();
     let a = l.canvas();
     let mut panel = Canvas::new(a.width as u32, a.height as u32);
     let players = [None, Some(super::popups::sample_now_playing())];
     let media = taskpreview::Media {
         players: &players,
-        lit: Some((
-            (1, reprisekit::controls::volumepopup::Transport::PlayPause),
-            Interaction::Hot,
-        )),
+        lit: Some(((1, reprisekit::controls::volumepopup::Transport::PlayPause), Interaction::Hot)),
         focus: None,
     };
     interfaces::draw_task_preview(
@@ -428,11 +390,7 @@ fn glass_scale2_bars(c: &mut Canvas, rows: &[reprisekit::glass::Settings], top: 
             show_desktop: true,
             ..TaskbarCounts::default()
         };
-        let span = BarSpan {
-            edge,
-            length,
-            thickness: t,
-        };
+        let span = BarSpan { edge, length, thickness: t };
         let mut l = TaskbarLayout::compute_on(
             &theme.metrics,
             &shape,
@@ -467,11 +425,7 @@ fn glass_scale2_bars(c: &mut Canvas, rows: &[reprisekit::glass::Settings], top: 
             quick_more: Default::default(),
             pager: vec![
                 PagerButton::default(),
-                PagerButton {
-                    current: true,
-                    attention: false,
-                    occupied: true,
-                },
+                PagerButton { current: true, attention: false, occupied: true },
             ],
             pager_hot: None,
             pager_drop: None,
@@ -490,11 +444,7 @@ fn glass_scale2_bars(c: &mut Canvas, rows: &[reprisekit::glass::Settings], top: 
             more: Default::default(),
             chevron: Default::default(),
             tasks: vec![
-                task(
-                    "",
-                    false,
-                    crate::interfaces::tray_cell(theme, TrayArt::Sharing, px),
-                ),
+                task("", false, crate::interfaces::tray_cell(theme, TrayArt::Sharing, px)),
                 task(
                     "Command Prompt (2)",
                     false,
@@ -535,14 +485,7 @@ fn glass_scale2_bars(c: &mut Canvas, rows: &[reprisekit::glass::Settings], top: 
         })
         .collect();
     for (i, theme) in themes.iter().enumerate() {
-        bar(
-            c,
-            theme,
-            Edge::Bottom,
-            40,
-            640,
-            (10, top + 10 + 92 * i as i32),
-        );
+        bar(c, theme, Edge::Bottom, 40, 640, (10, top + 10 + 92 * i as i32));
     }
     let mut small = themes[0].clone();
     interfaces::small_bar(&mut small, &rows[0]);
@@ -550,21 +493,10 @@ fn glass_scale2_bars(c: &mut Canvas, rows: &[reprisekit::glass::Settings], top: 
     bar(c, &small, Edge::Bottom, 30, 640, (10, below));
     let side = below + 80;
     let clock = text.measure("3:45 PM", false, small.fonts.size_px);
-    let wide = |t: &Theme| {
-        t.taskbar_shape()
-            .side_width(&t.metrics, 0, 1920, clock)
-            .max(70)
-    };
+    let wide = |t: &Theme| t.taskbar_shape().side_width(&t.metrics, 0, 1920, clock).max(70);
     let w = wide(&themes[0]);
     bar(c, &themes[0], Edge::Left, w, 280, (10, side));
-    bar(
-        c,
-        &small,
-        Edge::Left,
-        wide(&small),
-        280,
-        (10 + 2 * w + 20, side),
-    );
+    bar(c, &small, Edge::Left, wide(&small), 280, (10 + 2 * w + 20, side));
 }
 
 /// Two windows lacking icons: each shows the light window glyph.
@@ -578,10 +510,7 @@ fn render_glass_dark_bar(theme: &Theme) -> Canvas {
         &style.taskbar,
         930,
         true,
-        TaskbarCounts {
-            tasks: 2,
-            ..TaskbarCounts::default()
-        },
+        TaskbarCounts { tasks: 2, ..TaskbarCounts::default() },
         text.measure("3:45 PM", false, theme.fonts.size_px),
     );
     let entry = |title: &str, active: bool| TaskEntry {
@@ -676,19 +605,10 @@ fn render_glass_client_glass(theme: &Theme) -> Canvas {
     ]);
     for (i, active) in [true, false].into_iter().enumerate() {
         let g = FrameGeometry::layout(&theme.metrics, 424, 50, false, Chrome::WINDOW);
-        let themed = Theme {
-            active,
-            access_keys: false,
-            ..theme.clone()
-        };
+        let themed = Theme { active, access_keys: false, ..theme.clone() };
         let mut client = Canvas::new(g.client.width as u32, g.client.height as u32);
         client.fill_rect(client.bounds(), theme.colors.button_face);
-        let lay = bar.layout(
-            &text,
-            theme.fonts.size_px,
-            client.bounds(),
-            &theme.controls(),
-        );
+        let lay = bar.layout(&text, theme.fonts.size_px, client.bounds(), &theme.controls());
         client.clear_rect(lay.bar);
         bar.draw_titles_on_glass(&mut client, &text, &themed, &lay);
         look::glow_on_glass(&mut client, &themed, lay.bar);
@@ -721,45 +641,21 @@ fn render_glass_menu_bands(theme: &Theme, n: i32) -> Canvas {
     let style = theme.look.style().unwrap();
     let caption_text = TextRenderer::load(&style.caption_text.font());
     let mut c = blurred_stripes(950 * n, 110 * n);
-    c.fill_rect(
-        Rect::new(475 * n, 0, 475 * n, 110 * n),
-        Color::rgb(0xFF, 0xFF, 0xFF),
-    );
-    let titles: Vec<Title> = ["&File", "&Edit", "&View", "&Help"]
-        .into_iter()
-        .map(Title::new)
-        .collect();
-    let states = [
-        (true, None, None),
-        (true, None, Some(1)),
-        (true, Some(2), None),
-        (false, None, None),
-    ];
+    c.fill_rect(Rect::new(475 * n, 0, 475 * n, 110 * n), Color::rgb(0xFF, 0xFF, 0xFF));
+    let titles: Vec<Title> =
+        ["&File", "&Edit", "&View", "&Help"].into_iter().map(Title::new).collect();
+    let states =
+        [(true, None, None), (true, None, Some(1)), (true, Some(2), None), (false, None, None)];
     for (i, (active, open, hot)) in states.into_iter().enumerate() {
         let g = FrameGeometry::layout(&theme.metrics, 220 * n, 50 * n, false, Chrome::WINDOW);
-        let themed = Theme {
-            active,
-            access_keys: false,
-            ..theme.clone()
-        };
+        let themed = Theme { active, access_keys: false, ..theme.clone() };
         let mut client = Canvas::new(g.client.width as u32, g.client.height as u32);
         client.fill_rect(client.bounds(), theme.colors.window);
         let cm = theme.controls();
         let px = theme.fonts.size_px;
         let lay = menubar::Layout::compute(&text, px, client.bounds(), &titles, &cm.menubar.plain);
         let p = themed.paint();
-        menubar::draw(
-            &mut client,
-            &text,
-            &p,
-            &lay,
-            &titles,
-            open,
-            hot,
-            false,
-            false,
-            px,
-        );
+        menubar::draw(&mut client, &text, &p, &lay, &titles, open, hot, false, false, px);
         let st = FrameState {
             title: "Notes",
             active,
@@ -819,12 +715,7 @@ fn render_glass_toolbar_on_glass(theme: &Theme) -> Canvas {
                 label: Some(String::new()),
                 enabled: false,
             },
-            Item::Button {
-                id: toolbar::UP,
-                icon: icon(),
-                label: None,
-                enabled: true,
-            },
+            Item::Button { id: toolbar::UP, icon: icon(), label: None, enabled: true },
             Item::Separator,
             Item::Button {
                 id: toolbar::FOLDERS,
@@ -846,16 +737,7 @@ fn render_glass_toolbar_on_glass(theme: &Theme) -> Canvas {
         let r = Rect::new(0, 0, 440, 40);
         let rects = toolbar::layout(&tb, &text, theme.fonts.size_px, r, &theme.controls());
         let mut strip = Canvas::new(r.width as u32, r.height as u32);
-        toolbar::draw_over_glass(
-            &mut strip,
-            &text,
-            &p,
-            &tb,
-            r,
-            &rects,
-            ink,
-            theme.fonts.size_px,
-        );
+        toolbar::draw_over_glass(&mut strip, &text, &p, &tb, r, &rects, ink, theme.fonts.size_px);
         look::glow_on_glass(&mut strip, theme, r);
         toolbar::draw_glass_separators(&mut strip, &p, &tb, &rects);
         c.blit_over(x, 5, &strip);
@@ -890,45 +772,13 @@ pub fn render_navrow(style: reprisekit::glass::Style, n: i32) -> Canvas {
     rest.set_cue("Documents");
     let rows: [(NavButtons, SearchField, bool); 5] = [
         (nav(false, false), rest.clone(), false),
-        (
-            NavButtons {
-                hot: Some(Hit::Back),
-                ..nav(true, false)
-            },
-            cued,
-            false,
-        ),
-        (
-            NavButtons {
-                pressed: Some(Hit::Back),
-                ..nav(true, true)
-            },
-            rest.clone(),
-            true,
-        ),
-        (
-            NavButtons {
-                hot: Some(Hit::Recent),
-                ..nav(true, true)
-            },
-            typed,
-            false,
-        ),
-        (
-            NavButtons {
-                open: true,
-                ..nav(true, false)
-            },
-            held,
-            true,
-        ),
+        (NavButtons { hot: Some(Hit::Back), ..nav(true, false) }, cued, false),
+        (NavButtons { pressed: Some(Hit::Back), ..nav(true, true) }, rest.clone(), true),
+        (NavButtons { hot: Some(Hit::Recent), ..nav(true, true) }, typed, false),
+        (NavButtons { open: true, ..nav(true, false) }, held, true),
     ];
     use reprisekit::glass::{Mode, Settings};
-    let plain = |mode| Settings {
-        mode,
-        style,
-        ..Settings::default()
-    };
+    let plain = |mode| Settings { mode, style, ..Settings::default() };
     let coloured = |rgb: [u8; 3], intensity| Settings {
         color: Color::rgb(rgb[0], rgb[1], rgb[2]),
         intensity,
@@ -999,11 +849,7 @@ fn render_glass_materials(mode: reprisekit::glass::Mode) -> Canvas {
             Interface::Glass,
             reprisekit::blue::Variant::default(),
             false,
-            &Settings {
-                mode,
-                material,
-                ..Settings::default()
-            },
+            &Settings { mode, material, ..Settings::default() },
         ));
         let style = theme.look.style().unwrap();
         let caption_text = TextRenderer::load(&style.caption_text.font());
@@ -1030,11 +876,8 @@ fn render_glass_materials(mode: reprisekit::glass::Mode) -> Canvas {
 /// `[glass] frame = "square"`.
 fn render_glass_square_frames() -> Canvas {
     use reprisekit::glass::{self, square};
-    let square_settings = |mode| glass::Settings {
-        frame: glass::Frame::Square,
-        mode,
-        ..glass::Settings::default()
-    };
+    let square_settings =
+        |mode| glass::Settings { frame: glass::Frame::Square, mode, ..glass::Settings::default() };
     let themes = [glass::Mode::Light, glass::Mode::Dark].map(|m| {
         cued(interfaces::theme_with(
             Interface::Glass,
@@ -1090,30 +933,9 @@ fn render_glass_square_frames() -> Canvas {
     let [light, dark] = &themes;
     let win = Chrome::WINDOW;
     use CaptionButton::{Close, Maximize, Minimize};
-    frame(
-        light,
-        (15, 15),
-        (424, 100),
-        win,
-        None,
-        &st("Notes", true, false, None, None),
-    );
-    frame(
-        light,
-        (485, 15),
-        (424, 100),
-        win,
-        None,
-        &st("Notes", false, false, None, None),
-    );
-    frame(
-        light,
-        (15, 190),
-        (910, 60),
-        win,
-        None,
-        &st("Notes", true, true, None, None),
-    );
+    frame(light, (15, 15), (424, 100), win, None, &st("Notes", true, false, None, None));
+    frame(light, (485, 15), (424, 100), win, None, &st("Notes", false, false, None, None));
+    frame(light, (15, 190), (910, 60), win, None, &st("Notes", true, true, None, None));
     for (i, b) in [Minimize, Maximize, Close].into_iter().enumerate() {
         let x = 15 + 310 * i as i32;
         let lit = st("Notes", true, false, Some(b), None);
@@ -1126,14 +948,7 @@ fn render_glass_square_frames() -> Canvas {
     let dialog = Chrome::DIALOG;
     for (i, active) in [true, false].into_iter().enumerate() {
         let x = 325 + 310 * i as i32;
-        frame(
-            light,
-            (x, 495),
-            (284, 32),
-            dialog,
-            None,
-            &st("Run", active, false, None, None),
-        );
+        frame(light, (x, 495), (284, 32), dialog, None, &st("Run", active, false, None, None));
     }
     let (idle, hot, held) = (Interaction::Idle, Interaction::Hot, Interaction::Pressed);
     for (i, (active, ptr, close_lit)) in [
@@ -1154,31 +969,10 @@ fn render_glass_square_frames() -> Canvas {
     frame(light, (15, 670), (450, 40), win, None, &restore_lit);
     let close_held = st("Notes", true, true, None, Some(Close));
     frame(light, (485, 670), (450, 40), win, None, &close_held);
-    frame(
-        dark,
-        (15, 750),
-        (424, 60),
-        win,
-        None,
-        &st("Notes", true, false, None, None),
-    );
-    frame(
-        dark,
-        (485, 750),
-        (424, 60),
-        win,
-        None,
-        &st("Notes", false, false, None, None),
-    );
+    frame(dark, (15, 750), (424, 60), win, None, &st("Notes", true, false, None, None));
+    frame(dark, (485, 750), (424, 60), win, None, &st("Notes", false, false, None, None));
     let long = "A title too long to sit centred in so narrow a window";
-    frame(
-        light,
-        (15, 890),
-        (220, 20),
-        win,
-        None,
-        &st(long, true, false, None, None),
-    );
+    frame(light, (15, 890), (220, 20), win, None, &st(long, true, false, None, None));
     c
 }
 
@@ -1204,12 +998,8 @@ fn render_glass_opaque_max() -> Canvas {
         opaque_when_maximized: true,
         ..glass::Settings::default()
     };
-    let mut theme = interfaces::theme_with(
-        Interface::Glass,
-        reprisekit::blue::Variant::default(),
-        false,
-        &g,
-    );
+    let mut theme =
+        interfaces::theme_with(Interface::Glass, reprisekit::blue::Variant::default(), false, &g);
     interfaces::small_bar(&mut theme, &g);
     let theme = cued(theme);
     let text = TextRenderer::load(&FontConfig::default());
@@ -1250,10 +1040,7 @@ pub fn render_glass_dialogs(n: i32) -> Canvas {
     let row_h = 390;
     let mut all = Canvas::with_scale(1290, 2 * row_h as u32, n);
     for (k, mode) in [Mode::Light, Mode::Dark].into_iter().enumerate() {
-        let g = Settings {
-            mode,
-            ..Settings::default()
-        };
+        let g = Settings { mode, ..Settings::default() };
         let base = cued(interfaces::theme_with(
             Interface::Glass,
             reprisekit::blue::Variant::default(),
@@ -1261,14 +1048,7 @@ pub fn render_glass_dialogs(n: i32) -> Canvas {
             &g,
         ));
         let theme = base.scaled(n);
-        let (p, px, cs) = (
-            Paint {
-                s: 1,
-                ..theme.paint()
-            },
-            theme.fonts.size_px,
-            &theme.colors,
-        );
+        let (p, px, cs) = (Paint { s: 1, ..theme.paint() }, theme.fonts.size_px, &theme.colors);
         let y0 = k as i32 * row_h;
         all.fill_rect(Rect::new(0, y0, 1290, row_h), cs.background);
 
@@ -1303,32 +1083,18 @@ pub fn render_glass_dialogs(n: i32) -> Canvas {
         all.blit_canvas(520, y0 + 10, &c);
 
         let mut list = TileList::new(TILE_H);
-        list.entries = vec![
-            Entry::Header("Paired".into()),
-            Entry::Row(0),
-            Entry::Row(1),
-            Entry::Row(2),
-        ];
+        list.entries =
+            vec![Entry::Header("Paired".into()), Entry::Row(0), Entry::Row(1), Entry::Row(2)];
         list.select_row(Some(1));
-        let rows = [
-            ("Headphones", "Connected"),
-            ("Keyboard", "Paired"),
-            ("Phone", "Not connected"),
-        ];
+        let rows =
+            [("Headphones", "Connected"), ("Keyboard", "Paired"), ("Phone", "Not connected")];
         let r = Rect::new(4, 4, 300, 3 * TILE_H + 31 + 4);
         let mut c = Canvas::with_scale(308, r.height as u32 + 8, n);
         c.fill_rect(c.bounds(), cs.button_face);
         let lay = tilelist::layout(&list, r, &theme.look.controls_at_100());
         tilelist::draw(&mut c, &text, &p, &list, &lay, px, |c, rr, i, sel| {
             let (title, caption) = rows[i];
-            let tile = Tile {
-                icon: None,
-                title,
-                tag: "",
-                detail: "",
-                caption,
-                greyed: i == 2,
-            };
+            let tile = Tile { icon: None, title, tag: "", detail: "", caption, greyed: i == 2 };
             tilelist::draw_tile(c, &text, &p, rr, &tile, sel, px, lay.text);
         });
         all.blit_canvas(520, y0 + 140, &c);

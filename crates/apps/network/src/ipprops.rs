@@ -71,36 +71,18 @@ impl IpProps {
             Item::lines_at("intro", MARGIN, MARGIN, W - 2 * MARGIN, &intro),
             Item::radio("auto_ip", MARGIN, AUTO_IP_Y, &tr!("ipprops-auto-ip"), "ip")
                 .checked(!ip4.manual),
-            Item::radio(
-                "manual_ip",
-                MARGIN,
-                MANUAL_IP_Y,
-                &tr!("ipprops-manual-ip"),
-                "ip",
-            )
-            .checked(ip4.manual),
+            Item::radio("manual_ip", MARGIN, MANUAL_IP_Y, &tr!("ipprops-manual-ip"), "ip")
+                .checked(ip4.manual),
             label("addr_l", IP_Y, &tr!("ipprops-address")),
             field("addr", IP_Y, &ip4.addr),
             label("mask_l", IP_Y + row(1), &tr!("ipprops-mask")),
             field("mask", IP_Y + row(1), &mask),
             label("gateway_l", IP_Y + row(2), &tr!("ipprops-gateway")),
             field("gateway", IP_Y + row(2), &ip4.gateway),
-            Item::radio(
-                "auto_dns",
-                MARGIN,
-                AUTO_DNS_Y,
-                &tr!("ipprops-auto-dns"),
-                "dns",
-            )
-            .checked(!ip4.own_dns),
-            Item::radio(
-                "manual_dns",
-                MARGIN,
-                MANUAL_DNS_Y,
-                &tr!("ipprops-manual-dns"),
-                "dns",
-            )
-            .checked(ip4.own_dns),
+            Item::radio("auto_dns", MARGIN, AUTO_DNS_Y, &tr!("ipprops-auto-dns"), "dns")
+                .checked(!ip4.own_dns),
+            Item::radio("manual_dns", MARGIN, MANUAL_DNS_Y, &tr!("ipprops-manual-dns"), "dns")
+                .checked(ip4.own_dns),
             label("dns1_l", DNS_Y, &tr!("ipprops-dns1")),
             field("dns1", DNS_Y, dns(0)),
             label("dns2_l", DNS_Y + row(1), &tr!("ipprops-dns2")),
@@ -112,14 +94,7 @@ impl IpProps {
                 true,
                 true,
             ),
-            Item::button_at(
-                "cancel",
-                CANCEL_X,
-                BTN_Y,
-                BUTTON_W,
-                &kit_tr!("cancel"),
-                true,
-            ),
+            Item::button_at("cancel", CANCEL_X, BTN_Y, BUTTON_W, &kit_tr!("cancel"), true),
         ];
         let mut form = Form::new(items);
         let top = BTN_Y - form::BAND_ABOVE;
@@ -133,8 +108,7 @@ impl IpProps {
             client: (W, BTN_Y + BUTTON_H + MARGIN),
         };
         p.sync();
-        p.form
-            .focus_id(if ip4.manual { "manual_ip" } else { "auto_ip" });
+        p.form.focus_id(if ip4.manual { "manual_ip" } else { "auto_ip" });
         p
     }
 
@@ -178,10 +152,7 @@ impl IpProps {
             false => (String::new(), 0, String::new()),
         };
         let typed: Vec<String> = match self.own_dns() {
-            true => [field("dns1"), field("dns2")]
-                .into_iter()
-                .filter(|d| !d.is_empty())
-                .collect(),
+            true => [field("dns1"), field("dns2")].into_iter().filter(|d| !d.is_empty()).collect(),
             false => vec![],
         };
         // A server the profile already names passes as it is, such as one with a DoT server name.
@@ -199,14 +170,7 @@ impl IpProps {
             false if !self.opened.own_dns => self.opened.dns.clone(),
             false => vec![],
         };
-        Some(ProfileIp4 {
-            manual,
-            addr,
-            prefix,
-            gateway,
-            dns,
-            own_dns,
-        })
+        Some(ProfileIp4 { manual, addr, prefix, gateway, dns, own_dns })
     }
 
     fn sync(&mut self) {
@@ -310,10 +274,7 @@ mod tests {
 
     #[test]
     fn ok_with_nothing_changed_cancels() {
-        let dot = ProfileIp4 {
-            dns: vec!["1.1.1.1#dns.example".into()],
-            ..fixed()
-        };
+        let dot = ProfileIp4 { dns: vec!["1.1.1.1#dns.example".into()], ..fixed() };
         for ip4 in [dhcp(), fixed(), dot] {
             let mut p = IpProps::new("/dev/2", "/settings/1", &ip4);
             assert_eq!(p.event(form::Event::Default), Outcome::Cancel, "{ip4:?}");
@@ -333,10 +294,7 @@ mod tests {
     fn a_typed_address_saves_a_manual_profile_with_its_name_servers() {
         let mut p = IpProps::new("/dev/2", "/settings/1", &dhcp());
         pick(&mut p, "manual_ip");
-        assert!(
-            !enabled(&p, "auto_dns"),
-            "a typed address takes typed name servers"
-        );
+        assert!(!enabled(&p, "auto_dns"), "a typed address takes typed name servers");
         assert!(!enabled(&p, "ok"), "OK greys with no address");
         type_into(&mut p, "addr", "10.0.0.5");
         type_into(&mut p, "mask", "255.255.255.0");
@@ -398,11 +356,7 @@ mod tests {
         assert!(enabled(&p, "auto_dns"));
         assert_eq!(
             p.event(form::Event::Default),
-            Outcome::Save(ProfileIp4 {
-                dns: ip4.dns.clone(),
-                own_dns: true,
-                ..dhcp()
-            }),
+            Outcome::Save(ProfileIp4 { dns: ip4.dns.clone(), own_dns: true, ..dhcp() }),
             "the name servers stay typed until Obtain DNS automatically is picked"
         );
         pick(&mut p, "auto_dns");
@@ -411,10 +365,7 @@ mod tests {
 
     #[test]
     fn dhcp_with_no_typed_name_servers_takes_dhcps() {
-        let none = ProfileIp4 {
-            dns: vec![],
-            ..fixed()
-        };
+        let none = ProfileIp4 { dns: vec![], ..fixed() };
         let mut p = IpProps::new("/dev/2", "/settings/1", &none);
         pick(&mut p, "auto_ip");
         assert_eq!(p.event(form::Event::Default), Outcome::Save(dhcp()));
@@ -456,10 +407,7 @@ mod tests {
     #[test]
     fn the_tcp_ip_sheet_fits_its_text() {
         let over = reprisekit::interfaces::form_overflows(|_, _, _| {
-            vec![(
-                "ipprops".to_string(),
-                IpProps::new("/dev/2", "/settings/1", &fixed()).form,
-            )]
+            vec![("ipprops".to_string(), IpProps::new("/dev/2", "/settings/1", &fixed()).form)]
         });
         assert!(over.is_empty(), "{}", over.join("\n"));
     }

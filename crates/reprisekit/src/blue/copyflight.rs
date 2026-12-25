@@ -20,10 +20,7 @@ fn palette(cs: &ColorScheme) -> Palette {
         shadow: 50,
         trail: Some(cs.hilight),
         gloss: true,
-        bin: [
-            BIN_LIT.toward(cs.hilight, BIN_TINT.0),
-            BIN_SHADE.toward(cs.hilight, BIN_TINT.1),
-        ],
+        bin: [BIN_LIT.toward(cs.hilight, BIN_TINT.0), BIN_SHADE.toward(cs.hilight, BIN_TINT.1)],
         bin_rim: Color::rgb(0x5E, 0x6A, 0x7E).toward(cs.hilight, BIN_TINT.1),
         bin_inside: Color::rgb(0x34, 0x3C, 0x4A),
         bin_rib: Color::rgb(0x84, 0x90, 0xA4).toward(cs.hilight, BIN_TINT.1),

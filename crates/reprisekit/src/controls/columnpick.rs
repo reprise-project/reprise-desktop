@@ -101,9 +101,7 @@ impl<T: Copy + PartialEq> ColumnPick<T> {
             Some(Control::Lines(lines)) => lines.join(" "),
             _ => String::new(),
         };
-        let lines = crate::text::wrap(text, &intro, u.len(w - 2 * EDGE), px)
-            .len()
-            .max(1) as i32;
+        let lines = crate::text::wrap(text, &intro, u.len(w - 2 * EDGE), px).len().max(1) as i32;
         let (dx, dy) = (w - self.size.0, base.1 + (lines - 1) * LINE_H - self.size.1);
         self.size = (self.size.0 + dx, self.size.1 + dy);
         for it in &mut self.form.items {
@@ -159,8 +157,7 @@ impl<T: Copy + PartialEq> ColumnPick<T> {
         }
         let pick = list.selected;
         self.form.set_enabled(UP, pick.is_some_and(|i| i > 1));
-        self.form
-            .set_enabled(DOWN, pick.is_some_and(|i| i > 0 && i + 1 < n));
+        self.form.set_enabled(DOWN, pick.is_some_and(|i| i > 0 && i + 1 < n));
         let Some(typed) = self.width_field().map(|u| u.value()) else {
             return;
         };
@@ -199,9 +196,7 @@ impl<T: Copy + PartialEq> ColumnPick<T> {
         self.sizing = j;
         self.follow();
         let lit = matches!(
-            self.form
-                .item(if up { UP } else { DOWN })
-                .map(|i| &i.control),
+            self.form.item(if up { UP } else { DOWN }).map(|i| &i.control),
             Some(Control::Button { enabled: true, .. })
         );
         if !lit {
@@ -261,10 +256,7 @@ fn form(intro: &str, list: ListBox, width: Option<i32>) -> Form {
         Item::new(
             LIST,
             Rect::new(EDGE, LIST_Y, LIST_W, LIST_H),
-            Control::ListBox {
-                list,
-                icons: Vec::new(),
-            },
+            Control::ListBox { list, icons: Vec::new() },
         )
         .named(intro),
         Item::button(
@@ -284,22 +276,11 @@ fn form(intro: &str, list: ListBox, width: Option<i32>) -> Form {
     ];
     if let Some(width) = width {
         let label = tr!("columnpick-width");
-        items.push(Item::label_at(
-            "width_l",
-            EDGE,
-            WIDTH_Y + 3,
-            WIDTH_LABEL_W,
-            &label,
-        ));
+        items.push(Item::label_at("width_l", EDGE, WIDTH_Y + 3, WIDTH_LABEL_W, &label));
         items.push(
             Item::new(
                 WIDTH,
-                Rect::new(
-                    EDGE + WIDTH_LABEL_W + 5,
-                    WIDTH_Y,
-                    updown::WIDTH,
-                    updown::HEIGHT,
-                ),
+                Rect::new(EDGE + WIDTH_LABEL_W + 5, WIDTH_Y, updown::WIDTH, updown::HEIGHT),
                 Control::UpDown(UpDown::new(width, MIN_COL_W, MAX_W)),
             )
             .named(crate::text::split_mnemonic(&label).0),
@@ -349,10 +330,7 @@ mod tests {
     }
 
     fn lit(p: &ColumnPick<usize>, id: &str) -> bool {
-        matches!(
-            p.form.item(id).map(|i| &i.control),
-            Some(Control::Button { enabled: true, .. })
-        )
+        matches!(p.form.item(id).map(|i| &i.control), Some(Control::Button { enabled: true, .. }))
     }
 
     #[test]
@@ -363,11 +341,7 @@ mod tests {
             let ok = p.form.rect(OK).unwrap();
             for i in &p.form.items {
                 let r = i.rect;
-                assert!(
-                    r.x >= 0 && r.y >= 0 && r.right() <= w && r.bottom() <= h,
-                    "{}",
-                    i.id
-                );
+                assert!(r.x >= 0 && r.y >= 0 && r.right() <= w && r.bottom() <= h, "{}", i.id);
                 if ![OK, CANCEL].contains(&i.id) {
                     assert!(r.bottom() < ok.y, "{}: {r:?} above {ok:?}", i.id);
                 }
@@ -387,11 +361,7 @@ mod tests {
     #[test]
     fn move_up_and_down_reorder_the_picked_row_and_never_pass_the_first() {
         let mut p = ColumnPick::new("x", rows(false));
-        assert_eq!(
-            p.list().selected,
-            Some(0),
-            "the list opens on the first row"
-        );
+        assert_eq!(p.list().selected, Some(0), "the list opens on the first row");
         assert!(!lit(&p, UP) && !lit(&p, DOWN), "the first row stays first");
         assert!(!p.move_picked(false));
         p.select(1);
@@ -414,15 +384,7 @@ mod tests {
         p.tick(2, true);
         p.tick(1, false);
         assert_eq!(p.picked(), [0, 2, 3]);
-        assert_eq!(
-            p.rows(),
-            [
-                (0, true, None),
-                (1, false, None),
-                (2, true, None),
-                (3, true, None)
-            ]
-        );
+        assert_eq!(p.rows(), [(0, true, None), (1, false, None), (2, true, None), (3, true, None)]);
     }
 
     #[test]
@@ -461,20 +423,14 @@ mod tests {
         let text = TextRenderer::load(&Theme::default().fonts);
         p.form.access(&mut tree, crate::access::ROOT, &text, 11);
         p.access(&mut tree);
-        let row = |label| {
-            tree.get(tree.find(Role::ListBoxOption, label).unwrap())
-                .unwrap()
-        };
+        let row = |label| tree.get(tree.find(Role::ListBoxOption, label).unwrap()).unwrap();
         assert!(row("Name").is_disabled());
         assert!(!row("Size").is_disabled());
         let p = ColumnPick::new("x", rows(true));
         let mut tree = Tree::window("Pick", client(true));
         p.form.access(&mut tree, crate::access::ROOT, &text, 11);
         let spin = tree.find(Role::SpinButton, "Width of selected column (in pixels):");
-        assert!(
-            spin.is_some(),
-            "the width field is named without its access key mark"
-        );
+        assert!(spin.is_some(), "the width field is named without its access key mark");
     }
 
     #[test]
@@ -547,11 +503,7 @@ mod tests {
         let mut sized = ColumnPick::new("Pick the details this folder shows.", rows(true));
         sized.select(3);
         let states = [
-            (
-                "plain",
-                ColumnPick::new("Pick the columns.", rows(false)),
-                false,
-            ),
+            ("plain", ColumnPick::new("Pick the columns.", rows(false)), false),
             ("with widths, the last row picked", sized, true),
         ];
         let mut looks = vec![("Classic", Theme::default())];

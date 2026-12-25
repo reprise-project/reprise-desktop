@@ -115,11 +115,7 @@ fn draw(w: usize, h: usize, v: &str, seed: u32) -> Vec<C> {
         let tpos = clamp01(0.55 + 0.35 * (x / aspect) - 0.3 * y + lift);
         let base = field_r.at(clamp01(tpos + 0.22 * (hv - 0.5)));
         let lw = if major { 1.4 } else { 0.7 } * uw;
-        let la = if major {
-            (pal.line_a * 1.7).min(1.0)
-        } else {
-            pal.line_a
-        };
+        let la = if major { (pal.line_a * 1.7).min(1.0) } else { pal.line_a };
         let cov = clamp01(lw * 0.5 + 0.5 - dl) * la;
         mix(base, lr.at(clamp01((hv - 0.1) * 1.1)), cov)
     };

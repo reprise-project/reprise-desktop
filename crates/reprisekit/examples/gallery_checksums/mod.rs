@@ -11,19 +11,10 @@ use reprisekit::theme::{Color, FontConfig, Theme};
 fn looks() -> Vec<(String, Theme)> {
     let mut out = vec![
         ("Classic".to_string(), interfaces::classic()),
-        (
-            "Blue".to_string(),
-            interfaces::blue_theme(reprisekit::blue::Variant::ALL[0]),
-        ),
+        ("Blue".to_string(), interfaces::blue_theme(reprisekit::blue::Variant::ALL[0])),
     ];
-    for mode in [
-        reprisekit::glass::Mode::Light,
-        reprisekit::glass::Mode::Dark,
-    ] {
-        let g = reprisekit::glass::Settings {
-            mode,
-            ..Default::default()
-        };
+    for mode in [reprisekit::glass::Mode::Light, reprisekit::glass::Mode::Dark] {
+        let g = reprisekit::glass::Settings { mode, ..Default::default() };
         let t = interfaces::theme_with(Interface::Glass, Default::default(), false, &g);
         out.push((format!("Glass {mode:?}"), t));
     }
@@ -50,10 +41,7 @@ pub fn render(s: i32) -> Canvas {
     let looks = looks();
     let forms = forms();
     let label_w = 90;
-    let (w, h) = (
-        label_w + forms.len() as i32 * (cw + 10),
-        looks.len() as i32 * (ch + 10),
-    );
+    let (w, h) = (label_w + forms.len() as i32 * (cw + 10), looks.len() as i32 * (ch + 10));
     let mut c = super::blurred_stripes(w * s, h * s);
     let head = TextRenderer::load(&FontConfig::default());
     for (i, (name, base)) in looks.iter().enumerate() {

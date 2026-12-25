@@ -158,10 +158,7 @@ pub struct Cache<T, C> {
 
 impl<T: Clone, C> Cache<T, C> {
     pub fn new() -> Self {
-        Cache {
-            surfaces: HashMap::new(),
-            refused: HashMap::new(),
-        }
+        Cache { surfaces: HashMap::new(), refused: HashMap::new() }
     }
 
     /// `filled` when the renderer already has a texture for `current`. Held buffers the commit
@@ -198,10 +195,7 @@ impl<T: Clone, C> Cache<T, C> {
                 return None;
             }
             match import(current) {
-                Ok(texture) => Some(Kept {
-                    buffer: current.downgrade(),
-                    texture,
-                }),
+                Ok(texture) => Some(Kept { buffer: current.downgrade(), texture }),
                 Err(Refusal::Budget) => None,
                 Err(_) => {
                     refused.insert(current.id(), current.downgrade());
@@ -320,10 +314,7 @@ struct Pins<K> {
 
 impl<K: Hash + Eq> Pins<K> {
     fn new() -> Self {
-        Pins {
-            total: 0,
-            by: HashMap::new(),
-        }
+        Pins { total: 0, by: HashMap::new() }
     }
 
     fn fits(&self, client: &K, len: u64) -> bool {
@@ -401,21 +392,13 @@ impl Wrapper {
             let dmabuf = wrap(self.device.as_fd(), fd, &span).ok_or(Refusal::Wrap)?;
             Ok((span, dmabuf))
         });
-        let made = made
-            .map_err(|_| Refusal::NotShm)
-            .and_then(|made| made)
-            .and_then(|(span, fd)| {
-                let mut builder = Dmabuf::builder(
-                    span.size,
-                    span.fourcc,
-                    Modifier::Linear,
-                    DmabufFlags::empty(),
-                );
+        let made =
+            made.map_err(|_| Refusal::NotShm).and_then(|made| made).and_then(|(span, fd)| {
+                let mut builder =
+                    Dmabuf::builder(span.size, span.fourcc, Modifier::Linear, DmabufFlags::empty());
                 builder.add_plane(fd, span.offset, span.stride);
                 let dmabuf = builder.build().ok_or(Refusal::Import)?;
-                let texture = renderer
-                    .import_dmabuf(&dmabuf, None)
-                    .map_err(|_| Refusal::Import)?;
+                let texture = renderer.import_dmabuf(&dmabuf, None).map_err(|_| Refusal::Import)?;
                 Ok((span, dmabuf, texture))
             });
         match made {
@@ -517,11 +500,7 @@ impl ZeroCopy {
             }
             Err(Blocker::NoDevice) | Ok(()) => {}
         }
-        let device = match std::fs::File::options()
-            .read(true)
-            .write(true)
-            .open(gpucopy::DEVICE)
-        {
+        let device = match std::fs::File::options().read(true).write(true).open(gpucopy::DEVICE) {
             Ok(f) => OwnedFd::from(f),
             Err(e) => {
                 log::info!("shm GPU copy off: /dev/udmabuf: {e}");
@@ -731,13 +710,7 @@ mod tests {
     const SEALED: Option<i32> = Some(libc::F_SEAL_SHRINK | libc::F_SEAL_GROW);
 
     fn data(offset: i32, w: i32, h: i32, stride: i32, format: wl_shm::Format) -> BufferData {
-        BufferData {
-            offset,
-            width: w,
-            height: h,
-            stride,
-            format,
-        }
+        BufferData { offset, width: w, height: h, stride, format }
     }
 
     fn argb(offset: i32, w: i32, h: i32) -> BufferData {
@@ -754,20 +727,13 @@ mod tests {
         assert_eq!(span.size, (10, 3));
         assert_eq!(span.fourcc, Fourcc::Argb8888);
         let span = plan(SEALED, 1 << 20, 1 << 20, argb(4000, 100, 2), PAGE).unwrap();
-        assert_eq!(
-            (span.start, span.len),
-            (0, 8192),
-            "4000 + 800 crosses into page 1"
-        );
+        assert_eq!((span.start, span.len), (0, 8192), "4000 + 800 crosses into page 1");
     }
 
     #[test]
     fn an_opaque_buffer_keeps_its_opaque_format() {
         let d = data(0, 8, 8, 32, wl_shm::Format::Xrgb8888);
-        assert_eq!(
-            plan(SEALED, PAGE, 4096, d, PAGE).unwrap().fourcc,
-            Fourcc::Xrgb8888
-        );
+        assert_eq!(plan(SEALED, PAGE, 4096, d, PAGE).unwrap().fourcc, Fourcc::Xrgb8888);
     }
 
     #[test]
@@ -796,20 +762,9 @@ mod tests {
     #[test]
     fn a_layout_outside_the_pool_or_its_file_is_copied() {
         let fits = argb(0, 32, 32);
-        assert!(
-            plan(SEALED, 4096, 4096, fits, PAGE).is_ok(),
-            "32 * 32 * 4 fills one page"
-        );
-        assert_eq!(
-            plan(SEALED, 4095, 4096, fits, PAGE),
-            Err(Refusal::Layout),
-            "file short"
-        );
-        assert_eq!(
-            plan(SEALED, 4096, 4095, fits, PAGE),
-            Err(Refusal::Layout),
-            "pool short"
-        );
+        assert!(plan(SEALED, 4096, 4096, fits, PAGE).is_ok(), "32 * 32 * 4 fills one page");
+        assert_eq!(plan(SEALED, 4095, 4096, fits, PAGE), Err(Refusal::Layout), "file short");
+        assert_eq!(plan(SEALED, 4096, 4095, fits, PAGE), Err(Refusal::Layout), "pool short");
         for bad in [
             argb(-4, 4, 4),
             argb(0, 0, 4),
@@ -840,10 +795,7 @@ mod tests {
         let d = argb(0, 100, 100);
         assert_eq!(plan(SEALED, 40000, 40000, d, PAGE), Err(Refusal::FileEnd));
         let span = plan(SEALED, 40960, 40000, d, PAGE).unwrap();
-        assert_eq!(
-            span.len, 40960,
-            "a file that holds the whole page is wrapped"
-        );
+        assert_eq!(span.len, 40960, "a file that holds the whole page is wrapped");
     }
 
     #[test]
@@ -861,22 +813,17 @@ mod tests {
         use smithay::backend::renderer::ExportMem;
         let size = texture.size();
         let fb = renderer.bind(texture).unwrap();
-        let mapping = renderer
-            .copy_framebuffer(&fb, Rectangle::from_size(size), Fourcc::Argb8888)
-            .unwrap();
+        let mapping =
+            renderer.copy_framebuffer(&fb, Rectangle::from_size(size), Fourcc::Argb8888).unwrap();
         drop(fb);
         let bytes = renderer.map_texture(&mapping).unwrap();
-        (bytes.as_chunks::<4>().0.iter())
-            .map(|b| u32::from_le_bytes(*b))
-            .collect()
+        (bytes.as_chunks::<4>().0.iter()).map(|b| u32::from_le_bytes(*b)).collect()
     }
 
     fn upload(renderer: &mut GlesRenderer, pixels: &[u32], (w, h): (i32, i32)) -> GlesTexture {
         use smithay::backend::renderer::ImportMem;
         let bytes: Vec<u8> = pixels.iter().flat_map(|p| p.to_le_bytes()).collect();
-        renderer
-            .import_memory(&bytes, Fourcc::Argb8888, (w, h).into(), false)
-            .unwrap()
+        renderer.import_memory(&bytes, Fourcc::Argb8888, (w, h).into(), false).unwrap()
     }
 
     #[test]
@@ -901,19 +848,9 @@ mod tests {
         );
 
         let damage = [Rectangle::new((1, 0).into(), (1, 1).into())];
-        let mut again = copy_into(
-            &mut renderer,
-            &b,
-            Fourcc::Argb8888,
-            Some(own.clone()),
-            &damage,
-        )
-        .unwrap();
-        assert_eq!(
-            again.tex_id(),
-            own.tex_id(),
-            "the same texture is drawn into"
-        );
+        let mut again =
+            copy_into(&mut renderer, &b, Fourcc::Argb8888, Some(own.clone()), &damage).unwrap();
+        assert_eq!(again.tex_id(), own.tex_id(), "the same texture is drawn into");
         let mut want = first.clone();
         want[1] = 0xff00_ff00;
         assert_eq!(
@@ -925,11 +862,7 @@ mod tests {
         let c = upload(&mut renderer, &[0x4000_0040; 2 * 2], (2, 2));
         let mut resized =
             copy_into(&mut renderer, &c, Fourcc::Argb8888, Some(again), &damage).unwrap();
-        assert_ne!(
-            resized.tex_id(),
-            own.tex_id(),
-            "another size makes a new texture"
-        );
+        assert_ne!(resized.tex_id(), own.tex_id(), "another size makes a new texture");
         assert_eq!(
             read_back(&mut renderer, &mut resized),
             vec![0x4000_0040; 4],
@@ -988,13 +921,7 @@ mod tests {
                 (b, server)
             })
             .collect();
-        Scene {
-            h,
-            c,
-            surface,
-            client_surface,
-            buffers,
-        }
+        Scene { h, c, surface, client_surface, buffers }
     }
 
     /// Kept textures and copies whose drops a test can see.
@@ -1016,13 +943,9 @@ mod tests {
         let [a, b] = [0, 1].map(|i| Buffer::with_implicit(s.buffers[i].1.clone()));
         for (buffer, want) in [(&a, 0), (&b, 1), (&a, 0), (&b, 1)] {
             let t = cache
-                .commit(
-                    &s.surface,
-                    Some(buffer),
-                    false,
-                    |_| Ok(texture(&mut made)),
-                    &mut |b| released.push(b),
-                )
+                .commit(&s.surface, Some(buffer), false, |_| Ok(texture(&mut made)), &mut |b| {
+                    released.push(b)
+                })
                 .expect("a texture");
             assert_eq!(*t, want, "each buffer keeps the texture made for it");
         }
@@ -1038,20 +961,13 @@ mod tests {
         let mut released: Vec<Buffer> = Vec::new();
         let [a, b] = [0, 1].map(|i| Buffer::with_implicit(s.buffers[i].1.clone()));
         let mut commit = |buffer: &Buffer, filled: bool, released: &mut Vec<Buffer>| {
-            cache.commit(
-                &s.surface,
-                Some(buffer),
-                filled,
-                |_| Ok(texture(&mut made)),
-                &mut |b| released.push(b),
-            )
+            cache.commit(&s.surface, Some(buffer), filled, |_| Ok(texture(&mut made)), &mut |b| {
+                released.push(b)
+            })
         };
         commit(&a, false, &mut released);
         commit(&a, true, &mut released);
-        assert!(
-            released.is_empty(),
-            "a commit without a new buffer keeps a held"
-        );
+        assert!(released.is_empty(), "a commit without a new buffer keeps a held");
         commit(&b, false, &mut released);
         assert_eq!(released.len(), 1, "a is released once b replaces it");
         assert!(*released[0] == s.buffers[0].1);
@@ -1063,16 +979,9 @@ mod tests {
         let mut cache = TestCache::new();
         let mut released = Vec::new();
         let [a, b] = [0, 1].map(|i| Buffer::with_implicit(s.buffers[i].1.clone()));
-        cache.commit(&s.surface, Some(&a), false, |_| Ok(Rc::new(0)), &mut |b| {
-            released.push(b)
-        });
-        let t = cache.commit(
-            &s.surface,
-            Some(&b),
-            false,
-            |_| Err(Refusal::Wrap),
-            &mut |b| released.push(b),
-        );
+        cache.commit(&s.surface, Some(&a), false, |_| Ok(Rc::new(0)), &mut |b| released.push(b));
+        let t = cache
+            .commit(&s.surface, Some(&b), false, |_| Err(Refusal::Wrap), &mut |b| released.push(b));
         assert!(t.is_none());
         assert_eq!(released.len(), 1, "a goes even though b is copied");
         assert!(!cache.shows(&s.surface.id()), "the copy path shows b");
@@ -1085,13 +994,7 @@ mod tests {
         let mut made = Vec::new();
         for (_, server) in &s.buffers {
             let buffer = Buffer::with_implicit(server.clone());
-            cache.commit(
-                &s.surface,
-                Some(&buffer),
-                false,
-                |_| Ok(texture(&mut made)),
-                &mut drop,
-            );
+            cache.commit(&s.surface, Some(&buffer), false, |_| Ok(texture(&mut made)), &mut drop);
         }
         let alive = made.iter().filter(|t| t.upgrade().is_some()).count();
         assert_eq!(alive, MAX_KEPT, "the oldest textures are dropped");
@@ -1104,29 +1007,11 @@ mod tests {
         let mut cache = TestCache::new();
         let mut made = Vec::new();
         let [a, b] = [0, 1].map(|i| Buffer::with_implicit(s.buffers[i].1.clone()));
-        cache.commit(
-            &s.surface,
-            Some(&a),
-            false,
-            |_| Ok(texture(&mut made)),
-            &mut drop,
-        );
-        cache.commit(
-            &s.surface,
-            Some(&b),
-            false,
-            |_| Ok(texture(&mut made)),
-            &mut drop,
-        );
+        cache.commit(&s.surface, Some(&a), false, |_| Ok(texture(&mut made)), &mut drop);
+        cache.commit(&s.surface, Some(&b), false, |_| Ok(texture(&mut made)), &mut drop);
         s.buffers[0].0.destroy();
         s.h.roundtrip(&mut s.c);
-        cache.commit(
-            &s.surface,
-            Some(&b),
-            false,
-            |_| Ok(texture(&mut made)),
-            &mut drop,
-        );
+        cache.commit(&s.surface, Some(&b), false, |_| Ok(texture(&mut made)), &mut drop);
         assert!(made[0].upgrade().is_none(), "a's texture goes with a");
         assert!(made[1].upgrade().is_some(), "b's stays");
     }
@@ -1138,13 +1023,7 @@ mod tests {
         let mut made = Vec::new();
         let mut released = Vec::new();
         let a = Buffer::with_implicit(s.buffers[0].1.clone());
-        cache.commit(
-            &s.surface,
-            Some(&a),
-            false,
-            |_| Ok(texture(&mut made)),
-            &mut drop,
-        );
+        cache.commit(&s.surface, Some(&a), false, |_| Ok(texture(&mut made)), &mut drop);
         cache.gone(&s.surface.id(), &mut |b| released.push(b));
         assert_eq!(released.len(), 1, "the held buffer is released");
         assert!(made[0].upgrade().is_none(), "no texture stays");
@@ -1153,24 +1032,12 @@ mod tests {
 
     #[test]
     fn a_client_that_hangs_up_leaves_nothing() {
-        let Scene {
-            mut h,
-            c,
-            surface,
-            client_surface: _client_surface,
-            buffers,
-        } = scene(2);
+        let Scene { mut h, c, surface, client_surface: _client_surface, buffers } = scene(2);
         let mut cache = TestCache::new();
         let mut made = Vec::new();
         let mut released = Vec::new();
         let a = Buffer::with_implicit(buffers[0].1.clone());
-        cache.commit(
-            &surface,
-            Some(&a),
-            false,
-            |_| Ok(texture(&mut made)),
-            &mut drop,
-        );
+        cache.commit(&surface, Some(&a), false, |_| Ok(texture(&mut made)), &mut drop);
         drop(a);
         let id = surface.id();
         drop(surface);
@@ -1188,13 +1055,7 @@ mod tests {
         let mut cache = TestCache::new();
         let (mut made, mut copies, mut released) = (Vec::new(), Vec::new(), Vec::new());
         let a = Buffer::with_implicit(s.buffers[0].1.clone());
-        cache.commit(
-            &s.surface,
-            Some(&a),
-            false,
-            |_| Ok(texture(&mut made)),
-            &mut drop,
-        );
+        cache.commit(&s.surface, Some(&a), false, |_| Ok(texture(&mut made)), &mut drop);
         cache.set_copy(&s.surface.id(), texture(&mut copies));
         cache.clear(&mut |b| released.push(b));
         assert_eq!(released.len(), 1, "the held buffer is released");
@@ -1209,13 +1070,7 @@ mod tests {
         let mut cache = TestCache::new();
         let mut made = Vec::new();
         let a = Buffer::with_implicit(s.buffers[0].1.clone());
-        cache.commit(
-            &s.surface,
-            Some(&a),
-            false,
-            |_| Ok(texture(&mut made)),
-            &mut drop,
-        );
+        cache.commit(&s.surface, Some(&a), false, |_| Ok(texture(&mut made)), &mut drop);
         cache.commit(&s.surface, None, false, |_| unreachable!(), &mut drop);
         drop(a);
         s.buffers[0].0.destroy();
@@ -1286,11 +1141,7 @@ mod tests {
                 assert!(shown.is_none());
             }
         }
-        assert_eq!(
-            tries,
-            [1, 3],
-            "a wrap failure is final, a full budget is not"
-        );
+        assert_eq!(tries, [1, 3], "a wrap failure is final, a full budget is not");
     }
 
     #[test]
@@ -1302,22 +1153,11 @@ mod tests {
         let first = Buffer::with_implicit(s.buffers[0].1.clone());
         let slot = pending.park(first);
         let again = Buffer::with_implicit(s.buffers[0].1.clone());
-        cache.commit(
-            &s.surface,
-            Some(&again),
-            false,
-            |_| Ok(Rc::new(0)),
-            &mut drop,
-        );
+        cache.commit(&s.surface, Some(&again), false, |_| Ok(Rc::new(0)), &mut drop);
         cache.hold(&s.surface.id(), pending.reclaim(&again));
-        assert!(
-            slot.borrow().is_none(),
-            "the fence finds nothing to release"
-        );
+        assert!(slot.borrow().is_none(), "the fence finds nothing to release");
         let b = Buffer::with_implicit(s.buffers[1].1.clone());
-        cache.commit(&s.surface, Some(&b), false, |_| Ok(Rc::new(1)), &mut |r| {
-            released.push(r)
-        });
+        cache.commit(&s.surface, Some(&b), false, |_| Ok(Rc::new(1)), &mut |r| released.push(r));
         assert_eq!(released.len(), 2, "both attaches go when b replaces them");
         pending.prune();
         assert!(pending.waiting.is_empty());
@@ -1337,10 +1177,7 @@ mod tests {
         assert!(!pins.fits(&5, 11), "past the total");
         pins.sub(&1, CLIENT_BUDGET - 10);
         assert!(pins.fits(&5, CLIENT_BUDGET));
-        assert!(
-            !pins.by.contains_key(&1),
-            "an unpinned client leaves no entry"
-        );
+        assert!(!pins.by.contains_key(&1), "an unpinned client leaves no entry");
     }
 
     #[test]

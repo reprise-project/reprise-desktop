@@ -32,11 +32,7 @@ pub fn draw_at(
     let cs = &theme.colors;
     let px = theme.fonts.size_px;
     let dots = cues.focus && active;
-    let paint = Paint {
-        active,
-        access_keys: cues.keys,
-        ..theme.paint()
-    };
+    let paint = Paint { active, access_keys: cues.keys, ..theme.paint() };
     let (w, h) = (layout.size.0 * s, layout.size.1 * s);
     let mut c = Canvas::new(w.max(1) as u32, h.max(1) as u32);
     c.set_preedit(preedit.cloned());
@@ -81,17 +77,11 @@ pub fn draw_at(
         c.blit_over(r.x + (r.width - w) / 2, r.y + (r.height - h) / 2, &pic);
     } else if let (Some(r), Some(ic)) = (layout.icon, icon) {
         let r = r.scaled(s);
-        let at = (
-            r.x + (r.width - ic.width as i32) / 2,
-            r.y + (r.height - ic.height as i32) / 2,
-        );
+        let at = (r.x + (r.width - ic.width as i32) / 2, r.y + (r.height - ic.height as i32) / 2);
         let ic = reprisekit::icon::on_canvas(ic, &c, at, cs.button_text, s);
         c.blit_over(at.0, at.1, &ic);
     }
-    if let Some(r) = layout
-        .icon
-        .filter(|_| d.form().is_some_and(FormDialog::badge))
-    {
+    if let Some(r) = layout.icon.filter(|_| d.form().is_some_and(FormDialog::badge)) {
         let r = r.scaled(s);
         draw_delete_badge(&mut c, r.x, r.y, s);
     }
@@ -108,11 +98,7 @@ pub fn draw_at(
             continue;
         }
         if b.choice.is_some() {
-            let look = IconButton {
-                default: ring && active,
-                ptr: lit_of(lit, i),
-                focus,
-            };
+            let look = IconButton { default: ring && active, ptr: lit_of(lit, i), focus };
             draw_icon_button(&mut c, theme, text, &paint, r.scaled(s), b, look, cues);
             continue;
         }

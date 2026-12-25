@@ -36,11 +36,7 @@ impl Rates {
 impl Bitrates {
     /// The thread starts at the first [`ask`](Bitrates::ask).
     pub fn new(read: impl Fn(&str) -> Option<u32> + Send + 'static) -> Bitrates {
-        Bitrates {
-            read: Some(Box::new(read)),
-            asks: None,
-            rates: Arc::default(),
-        }
+        Bitrates { read: Some(Box::new(read)), asks: None, rates: Arc::default() }
     }
 
     pub fn from_network_manager() -> Bitrates {
@@ -145,11 +141,7 @@ mod tests {
         release.send(()).unwrap();
         b.ask(vec!["wlan1".into()]);
         assert_eq!(called.recv().unwrap(), "wlan1");
-        assert_eq!(
-            b.get("wlan0"),
-            None,
-            "answered after the rates were forgotten"
-        );
+        assert_eq!(b.get("wlan0"), None, "answered after the rates were forgotten");
         release.send(()).unwrap();
         reprisebus::testbus::until("the second answer", || b.get("wlan1").is_some());
         assert_eq!(b.get("wlan1"), Some(54));

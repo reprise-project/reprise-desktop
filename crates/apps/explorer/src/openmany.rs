@@ -79,11 +79,7 @@ impl Explorer {
         let Some(first) = unmounted.first() else {
             return reply;
         };
-        let text = tr!(
-            "open-many-unmounted",
-            count = unmounted.len(),
-            name = first.label()
-        );
+        let text = tr!("open-many-unmounted", count = unmounted.len(), name = first.label());
         reply.and(self.message_box(&tr!("open-many-title"), text, ctx))
     }
 
@@ -97,15 +93,12 @@ impl Explorer {
         let start = |pick: &mut Pick| {
             let reads = opening.iter().any(|(at, _)| pick.paths.contains(at));
             let reads = reads
-                && !(pick.reads_end)
-                    .get_or_insert_with(|| Deadline::start(wait, ctx))
-                    .passed(now);
+                && !(pick.reads_end).get_or_insert_with(|| Deadline::start(wait, ctx)).passed(now);
             closing || !reads && !asks
         };
         let ready: Vec<Pick> = self.picks.extract_if(.., |p| start(p)).collect();
-        (ready.into_iter().flat_map(|p| p.ready)).fold(Reply::none(), |reply, (path, opened)| {
-            reply.and(self.go_on(&path, opened, ctx))
-        })
+        (ready.into_iter().flat_map(|p| p.ready))
+            .fold(Reply::none(), |reply, (path, opened)| reply.and(self.go_on(&path, opened, ctx)))
     }
 
     /// A Desktop row with no folder, such as Computer, gets its tab or window too.
@@ -181,9 +174,8 @@ mod tests {
         std::os::unix::fs::symlink(dir.path().join("folder 1"), dir.path().join("link"))
             .expect("link");
         ex.run(Command::Refresh, &mut ctx);
-        ex.sv.selection.set = (0..ex.items.len())
-            .filter(|&i| ex.items[i].name != "notes.txt")
-            .collect();
+        ex.sv.selection.set =
+            (0..ex.items.len()).filter(|&i| ex.items[i].name != "notes.txt").collect();
         ex.folders.new_window = false;
         ex.open_selected(&mut ctx);
         let at = |name: &str| dir.path().join(name);

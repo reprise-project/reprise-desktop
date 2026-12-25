@@ -174,9 +174,7 @@ fn input_for_char(c: char) -> Option<Input> {
 const F9: u32 = 0xffc6;
 
 fn letter(sym: u32) -> Option<char> {
-    char::from_u32(sym)
-        .filter(char::is_ascii_alphabetic)
-        .map(|c| c.to_ascii_lowercase())
+    char::from_u32(sym).filter(char::is_ascii_alphabetic).map(|c| c.to_ascii_lowercase())
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -255,10 +253,7 @@ pub fn op_symbol(op: char) -> char {
 
 impl Calc {
     pub fn new(mode: Mode) -> Calc {
-        Calc {
-            mode,
-            ..Calc::default()
-        }
+        Calc { mode, ..Calc::default() }
     }
 
     pub fn value(&self) -> f64 {
@@ -293,9 +288,7 @@ impl Calc {
     }
 
     fn copy_text_in(&self, seps: &Separators) -> Option<String> {
-        self.error
-            .is_none()
-            .then(|| with_decimal(&self.display(), seps))
+        self.error.is_none().then(|| with_decimal(&self.display(), seps))
     }
 
     /// The operation in progress, or the last `=`'s question, its points as `.`.
@@ -327,12 +320,7 @@ impl Calc {
         }
         let v = self.value();
         let (memory, history, angle) = (self.memory, std::mem::take(&mut self.history), self.angle);
-        *self = Calc {
-            memory,
-            history,
-            angle,
-            ..Calc::new(mode)
-        };
+        *self = Calc { memory, history, angle, ..Calc::new(mode) };
         if self.error.is_none() && v != 0.0 {
             self.entry = Some(Entry::Value(v));
         }
@@ -387,9 +375,8 @@ impl Calc {
         if too_long {
             return false;
         }
-        let inputs: Option<Vec<Input>> = (text.chars())
-            .map(|c| input_for_char(c).filter(|i| !i.scientific()))
-            .collect();
+        let inputs: Option<Vec<Input>> =
+            (text.chars()).map(|c| input_for_char(c).filter(|i| !i.scientific())).collect();
         let Some(inputs) = inputs.filter(|i| !i.is_empty()) else {
             return false;
         };
@@ -589,11 +576,7 @@ impl Calc {
             Func::Ln => v.ln(),
             Func::Log => v.log10(),
         };
-        if r.is_finite() {
-            Ok(r)
-        } else {
-            Err(Error::Overflow)
-        }
+        if r.is_finite() { Ok(r) } else { Err(Error::Overflow) }
     }
 
     fn trig(&self, f: Func, v: f64) -> Result<f64, Error> {
@@ -611,11 +594,7 @@ impl Calc {
         let r = self.angle.to_radians(v);
         // sin π is 1.2e-16 in f64: a zero that far below the angle's own precision is noise.
         let noise = |y: f64| {
-            if r.abs() >= 1.0 && y.abs() < 1e-15 * r.abs() {
-                0.0
-            } else {
-                y
-            }
+            if r.abs() >= 1.0 && y.abs() < 1e-15 * r.abs() { 0.0 } else { y }
         };
         Ok(match f {
             Func::Sin => noise(r.sin()),
@@ -787,10 +766,7 @@ impl Calc {
     }
 
     fn answer(&mut self, asked: String, r: f64) {
-        self.history.push(Line {
-            expr: asked.clone(),
-            result: r,
-        });
+        self.history.push(Line { expr: asked.clone(), result: r });
         if self.history.len() > HISTORY {
             self.history.remove(0);
         }

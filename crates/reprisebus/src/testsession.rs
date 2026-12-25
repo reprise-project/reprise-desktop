@@ -182,14 +182,8 @@ mod tests {
     fn a_test_binary_runs_in_empty_folders_of_its_own_with_no_system_folder_bus_or_display() {
         let home = dir().join("home");
         assert_eq!(std::env::var_os("HOME"), Some(home.clone().into()));
-        assert_eq!(
-            std::env::var_os("XDG_CONFIG_HOME"),
-            Some(home.join(".config").into())
-        );
-        assert_eq!(
-            std::env::var_os("XDG_RUNTIME_DIR"),
-            Some(dir().join("runtime").into())
-        );
+        assert_eq!(std::env::var_os("XDG_CONFIG_HOME"), Some(home.join(".config").into()));
+        assert_eq!(std::env::var_os("XDG_RUNTIME_DIR"), Some(dir().join("runtime").into()));
         assert_eq!(std::env::temp_dir(), dir().join("tmp"));
         assert_eq!(reprisexdg::config_dirs(), [dir().join("etc-xdg")]);
         assert_eq!(reprisexdg::data_dirs(), [dir().join("share")]);
@@ -202,10 +196,7 @@ mod tests {
             "the system data folder holds the mime database and the fixture icons alone: {shared:?}"
         );
         let fixture = dir().join("share/icons").join(ICONS);
-        assert!(
-            fixture.join("index.theme").is_file(),
-            "the fixture theme is there"
-        );
+        assert!(fixture.join("index.theme").is_file(), "the fixture theme is there");
         assert!(
             fixture.join("32x32/apps/system-run.png").is_file(),
             "the fixture icons reach reprisekit's art"
@@ -225,14 +216,8 @@ mod tests {
         for var in DROPPED {
             assert_eq!(std::env::var_os(var), None, "{var} is unset");
         }
-        assert!(
-            zbus::block_on(zbus::Connection::system()).is_err(),
-            "no system bus"
-        );
-        assert!(
-            zbus::block_on(zbus::Connection::session()).is_err(),
-            "no session bus"
-        );
+        assert!(zbus::block_on(zbus::Connection::system()).is_err(), "no system bus");
+        assert!(zbus::block_on(zbus::Connection::session()).is_err(), "no session bus");
     }
 
     #[test]
@@ -240,24 +225,13 @@ mod tests {
         let parent = tempfile::tempdir().unwrap();
         let mut exited = std::process::Command::new("true").spawn().unwrap();
         exited.wait().unwrap();
-        let names = [
-            exited.id().to_string(),
-            std::process::id().to_string(),
-            "x".into(),
-        ];
+        let names = [exited.id().to_string(), std::process::id().to_string(), "x".into()];
         for name in &names {
             std::fs::create_dir(parent.path().join(name)).unwrap();
         }
         sweep(parent.path());
-        let kept: Vec<bool> = names
-            .iter()
-            .map(|n| parent.path().join(n).exists())
-            .collect();
-        assert_eq!(
-            kept,
-            [false, true, true],
-            "only the exited process's folder goes"
-        );
+        let kept: Vec<bool> = names.iter().map(|n| parent.path().join(n).exists()).collect();
+        assert_eq!(kept, [false, true, true], "only the exited process's folder goes");
     }
 
     #[test]

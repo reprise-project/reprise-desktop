@@ -12,9 +12,7 @@ use super::WindowId;
 
 impl State {
     pub(super) fn scene_surface_origin(&self, w: WindowId) -> (i32, i32) {
-        self.win(w)
-            .and_then(|x| self.scene.coords(x.surface))
-            .map_or((0, 0), |(p, _)| (p.x, p.y))
+        self.win(w).and_then(|x| self.scene.coords(x.surface)).map_or((0, 0), |(p, _)| (p.x, p.y))
     }
 
     pub fn sync_popups(&mut self, w: WindowId) {
@@ -58,9 +56,8 @@ impl State {
         let kind = PopupKind::Xdg(popup.clone());
         let parent = get_popup_toplevel_coords(&kind);
         let anchor = popup.with_pending_state(|s| s.positioner.get_anchor_point()) + parent;
-        let bounds = find_popup_root_surface(&kind)
-            .ok()
-            .and_then(|root| self.popup_bounds(&root, anchor));
+        let bounds =
+            find_popup_root_surface(&kind).ok().and_then(|root| self.popup_bounds(&root, anchor));
         popup.with_pending_state(|s| {
             s.geometry = match bounds {
                 Some((area, (ox, oy))) => {
@@ -85,12 +82,9 @@ impl State {
         if let Some(w) = self.window_for_surface(root) {
             let origin = self.win(w)?.client_origin();
             let at = (origin.0 + anchor.x, origin.1 + anchor.y);
-            let area = Some(
-                self.anchor_area(w, at)
-                    .unwrap_or_else(|| self.fit_target(w)),
-            )
-            .filter(|r| r.width > 0 && r.height > 0)
-            .unwrap_or_else(|| self.output_box_for_window(w));
+            let area = Some(self.anchor_area(w, at).unwrap_or_else(|| self.fit_target(w)))
+                .filter(|r| r.width > 0 && r.height > 0)
+                .unwrap_or_else(|| self.output_box_for_window(w));
             return Some((area, origin));
         }
         self.layer_popup_bounds(root)

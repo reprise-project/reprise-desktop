@@ -114,11 +114,7 @@ impl Finger {
     }
 
     pub fn hand(self) -> Hand {
-        if self.index() < 5 {
-            Hand::Left
-        } else {
-            Hand::Right
-        }
+        if self.index() < 5 { Hand::Left } else { Hand::Right }
     }
 
     /// "Index finger".
@@ -197,34 +193,19 @@ pub fn section(f: &Facts) -> Section {
     }
     let (name, fingers) = match &f.reader {
         Reader::Looking => {
-            return Section {
-                note: Some(looking()),
-                ..s
-            };
+            return Section { note: Some(looking()), ..s };
         }
         Reader::NoService => {
-            return Section {
-                note: Some(no_service()),
-                ..s
-            };
+            return Section { note: Some(no_service()), ..s };
         }
         Reader::NoReader => {
-            return Section {
-                note: Some(no_reader()),
-                ..s
-            };
+            return Section { note: Some(no_reader()), ..s };
         }
         Reader::NotAuthorized => {
-            return Section {
-                note: Some(not_authorized()),
-                ..s
-            };
+            return Section { note: Some(not_authorized()), ..s };
         }
         Reader::Silent => {
-            return Section {
-                note: Some(silent()),
-                ..s
-            };
+            return Section { note: Some(silent()), ..s };
         }
         Reader::Found { name, fingers } => (name, fingers),
     };
@@ -290,16 +271,9 @@ pub fn items(s: &Section, x: i32, y: i32, w: i32) -> (Vec<Item>, i32) {
     if !s.yours {
         let note = s.note.clone().unwrap_or_else(not_yours);
         let r = Rect::new(x, y, w, NOTE_LINES * LINE_H);
-        return (
-            vec![Item::lines(NOTE, r, &[&note]).enabled(false)],
-            r.bottom(),
-        );
+        return (vec![Item::lines(NOTE, r, &[&note]).enabled(false)], r.bottom());
     }
-    let mut out = vec![Item::lines(
-        INTRO,
-        Rect::new(x, y, w, ABOUT_LINES * LINE_H),
-        &[&about()],
-    )];
+    let mut out = vec![Item::lines(INTRO, Rect::new(x, y, w, ABOUT_LINES * LINE_H), &[&about()])];
     let mut cy = y + ABOUT_LINES * LINE_H + GAP;
     let reader = match &s.reader {
         Some(name) => tr!("fingerprints-reader", name = cut_short(name)),
@@ -321,23 +295,13 @@ pub fn items(s: &Section, x: i32, y: i32, w: i32) -> (Vec<Item>, i32) {
     out.push(Item::new(
         LIST,
         Rect::new(x, cy, list_w, list_h),
-        Control::ListBox {
-            list: ListBox::new(rows, None),
-            icons: Vec::new(),
-        },
+        Control::ListBox { list: ListBox::new(rows, None), icons: Vec::new() },
     ));
     let bx = x + w - SIDE_W;
     let step = BUTTON_H + BUTTON_GAP;
     out.extend([
         Item::button_at(ADD, bx, cy, SIDE_W, &tr!("fingerprints-add"), s.add),
-        Item::button_at(
-            DELETE,
-            bx,
-            cy + step,
-            SIDE_W,
-            &tr!("fingerprints-delete"),
-            false,
-        ),
+        Item::button_at(DELETE, bx, cy + step, SIDE_W, &tr!("fingerprints-delete"), false),
         Item::button_at(
             CLEAR,
             bx,
@@ -350,11 +314,7 @@ pub fn items(s: &Section, x: i32, y: i32, w: i32) -> (Vec<Item>, i32) {
     cy += list_h;
     if let Some(note) = &s.note {
         cy += GAP;
-        out.push(Item::lines(
-            NOTE,
-            Rect::new(x, cy, w, NOTE_LINES * LINE_H),
-            &[note],
-        ));
+        out.push(Item::lines(NOTE, Rect::new(x, cy, w, NOTE_LINES * LINE_H), &[note]));
         cy += NOTE_LINES * LINE_H;
     }
     (out, cy)

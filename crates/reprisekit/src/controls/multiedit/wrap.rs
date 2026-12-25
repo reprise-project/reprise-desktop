@@ -30,11 +30,7 @@ impl Row {
     /// Where End and a click past the text leave the caret: before a soft-wrapped row's last
     /// cluster, as its end is where the next row starts.
     pub(super) fn end_col(self, line: &str) -> usize {
-        if self.last {
-            self.end
-        } else {
-            words::prev_cluster(line, self.end).max(self.start)
-        }
+        if self.last { self.end } else { words::prev_cluster(line, self.end).max(self.start) }
     }
 }
 
@@ -155,8 +151,7 @@ impl Wraps {
     pub(super) fn forget(&mut self, at: usize, old: usize, new: usize) {
         for s in &mut self.slots {
             if at + old <= s.breaks.len() {
-                s.breaks
-                    .splice(at..at + old, std::iter::repeat_n(None, new));
+                s.breaks.splice(at..at + old, std::iter::repeat_n(None, new));
                 s.first = None;
             } else {
                 *s = Slot::default();
@@ -188,11 +183,7 @@ impl MultiEdit {
         let found = (w.slots.iter()).position(|s| s.key == key && s.breaks.len() == n);
         let i = found.unwrap_or_else(|| {
             let i = 1 - w.recent;
-            w.slots[i] = Slot {
-                key,
-                breaks: vec![None; n],
-                first: None,
-            };
+            w.slots[i] = Slot { key, breaks: vec![None; n], first: None };
             i
         });
         w.recent = i;
@@ -231,12 +222,7 @@ impl MultiEdit {
 
     /// Row `i`, or the last row past the end. The rows are kept until an edit, so this is cheap.
     pub fn row(&self, text: &TextRenderer, m: &Metrics, wrap: Option<i32>, i: usize) -> Row {
-        let whole = |line: usize| Row {
-            line,
-            start: 0,
-            end: self.lines[line].len(),
-            last: true,
-        };
+        let whole = |line: usize| Row { line, start: 0, end: self.lines[line].len(), last: true };
         let Some(w) = wrap else {
             return whole(i.min(self.lines.len() - 1));
         };

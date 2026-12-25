@@ -43,10 +43,7 @@ pub(crate) fn parents_first(
 ) -> Vec<Child> {
     let mut out = Vec::with_capacity(kids.len());
     while !kids.is_empty() {
-        let waits = |c: &Child| {
-            kids.iter()
-                .any(|k| parent(c.id) == Some(k.id) && k.id != c.id)
-        };
+        let waits = |c: &Child| kids.iter().any(|k| parent(c.id) == Some(k.id) && k.id != c.id);
         let next = kids.iter().position(|c| !waits(c)).unwrap_or(0);
         out.push(kids.remove(next));
     }

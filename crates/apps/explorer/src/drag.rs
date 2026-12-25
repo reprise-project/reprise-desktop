@@ -92,10 +92,7 @@ pub enum LandedOn {
     /// The Recycle Bin, which takes the files as Delete sends them.
     Bin,
     /// A launcher, its `.desktop` file at `path`, whose program opens the files.
-    App {
-        path: PathBuf,
-        app: Box<reprisefs::apps::AppEntry>,
-    },
+    App { path: PathBuf, app: Box<reprisefs::apps::AppEntry> },
 }
 
 /// How long a drop menu waits for the keyboard (the raise it asked for, or its grab) before the
@@ -120,11 +117,7 @@ pub fn drop_kind(offered: Offered) -> Option<DropKind> {
 
 /// A drop on the Recycle Bin moves files into it; a browser's link has no file to delete.
 pub fn bin_accept(offered: Offered) -> Option<Accept> {
-    let move_ = Actions {
-        copy: false,
-        move_: true,
-        ask: false,
-    };
+    let move_ = Actions { copy: false, move_: true, ask: false };
     (offered.files && !offered.link).then_some(Accept {
         kind: DropKind::Uris,
         actions: move_,
@@ -135,11 +128,7 @@ pub fn bin_accept(offered: Offered) -> Option<Accept> {
 
 /// A launcher opens copies of files, and takes no web link.
 pub fn launcher_accept(offered: Offered) -> Option<Accept> {
-    let copy = Actions {
-        copy: true,
-        move_: false,
-        ask: false,
-    };
+    let copy = Actions { copy: true, move_: false, ask: false };
     (offered.files && !offered.link).then_some(Accept {
         kind: DropKind::Uris,
         actions: copy,
@@ -149,11 +138,7 @@ pub fn launcher_accept(offered: Offered) -> Option<Accept> {
 }
 
 pub fn accept_for(offered: Offered, paths: Option<&[PathBuf]>, facts: Facts) -> Accept {
-    let copy = Actions {
-        copy: true,
-        move_: false,
-        ask: false,
-    };
+    let copy = Actions { copy: true, move_: false, ask: false };
     let actions = match paths {
         _ if offered.link => copy,
         Some([]) => copy,
@@ -164,11 +149,7 @@ pub fn accept_for(offered: Offered, paths: Option<&[PathBuf]>, facts: Facts) -> 
     Accept {
         kind: DropKind::Web,
         actions,
-        preferred: Some(if moves {
-            DragAction::Move
-        } else {
-            DragAction::Copy
-        }),
+        preferred: Some(if moves { DragAction::Move } else { DragAction::Copy }),
         in_place: facts.in_place,
     }
 }
@@ -294,11 +275,9 @@ pub fn write_links(links: &[Uri], dir: &Path) -> Written {
             Err(e) => {
                 failed.get_or_insert(match link {
                     Uri::Picture { .. } => DropOp::Copy.failure(&name, &e.into()).1,
-                    _ => tr!(
-                        "drag-write-links-cannot-create-name-e",
-                        name = name,
-                        e = e.to_string()
-                    ),
+                    _ => {
+                        tr!("drag-write-links-cannot-create-name-e", name = name, e = e.to_string())
+                    }
                 });
             }
         }
@@ -381,10 +360,7 @@ impl Explorer {
         ctx: &mut Ctx,
     ) -> Reply {
         let (x, y) = at;
-        let click = Mods {
-            ctrl: mods.ctrl,
-            shift: mods.shift,
-        };
+        let click = Mods { ctrl: mods.ctrl, shift: mods.shift };
         let Some(path) = self.items.get(i).map(|it| it.path.clone()) else {
             return Reply::none();
         };
@@ -424,13 +400,10 @@ impl Explorer {
         }
         let items: Vec<usize> = self.sv.selection.set.iter().copied().collect();
         let items = if items.contains(&i) { items } else { vec![i] };
-        let items: Vec<usize> = (items.into_iter())
-            .filter(|&i| self.shell_row(i).is_none())
-            .collect();
-        let paths: Vec<PathBuf> = items
-            .iter()
-            .filter_map(|&i| self.items.get(i).map(|it| it.path.clone()))
-            .collect();
+        let items: Vec<usize> =
+            (items.into_iter()).filter(|&i| self.shell_row(i).is_none()).collect();
+        let paths: Vec<PathBuf> =
+            items.iter().filter_map(|&i| self.items.get(i).map(|it| it.path.clone())).collect();
         if paths.is_empty() {
             return None;
         }
@@ -467,9 +440,8 @@ impl Explorer {
             },
             _ => (paths, None),
         };
-        let (image, grab) = self
-            .drag_image(ctx, self.drawn_scale)
-            .unwrap_or_else(|| (Canvas::new(0, 0), (0, 0)));
+        let (image, grab) =
+            self.drag_image(ctx, self.drawn_scale).unwrap_or_else(|| (Canvas::new(0, 0), (0, 0)));
         self.click_open = None;
         let d = self.drag.as_mut().expect("still armed");
         d.started = true;
@@ -496,11 +468,7 @@ impl Explorer {
         let scratch = match reprisefs::archive::Scratch::new(&self.archives.store(&picks.archive)) {
             Ok(s) => s,
             Err(e) => {
-                return Err(Box::new(self.copy_out_failed(
-                    &picks.archive,
-                    e.to_string(),
-                    ctx,
-                )));
+                return Err(Box::new(self.copy_out_failed(&picks.archive, e.to_string(), ctx)));
             }
         };
         let paths = (picks.picked.iter())
@@ -509,13 +477,7 @@ impl Explorer {
         let wake = ctx.wake.clone();
         let staged = Staged::new(move || wake.wake());
         let wake = ctx.wake.clone();
-        let crate::extracting::Picks {
-            archive,
-            key,
-            entries,
-            picked,
-            links,
-        } = picks;
+        let crate::extracting::Picks { archive, key, entries, picked, links } = picks;
         let to = (scratch.clone(), None);
         let most = Some(self.drag_most);
         let wake = move || wake.wake();
@@ -653,10 +615,7 @@ impl Explorer {
             let rows: Vec<shellview::DragRow> = shown
                 .iter()
                 .zip(&icons)
-                .map(|(&(index, _), icon)| shellview::DragRow {
-                    index,
-                    icon: icon.as_ref(),
-                })
+                .map(|(&(index, _), icon)| shellview::DragRow { index, icon: icon.as_ref() })
                 .collect();
             let (image, grab) =
                 shellview::drag_image(&theme, &ctx.text, &self.sv, &sl, &rows, d.origin)?;
@@ -667,12 +626,7 @@ impl Explorer {
             .zip(&icons)
             .filter_map(|(&(i, at), icon)| {
                 let e = self.sv.entries.get(i)?;
-                Some(Ghost {
-                    at,
-                    name: &e.name,
-                    icon: icon.as_ref(),
-                    shortcut: e.link,
-                })
+                Some(Ghost { at, name: &e.name, icon: icon.as_ref(), shortcut: e.link })
             })
             .collect();
         let cell = iconview::Cell::folder(ctx.theme.text);
@@ -770,37 +724,29 @@ impl Explorer {
         use crate::fileops::PasteTo;
         use crate::menus::ItemKind;
         use reprisefs::program::Program;
-        if self
-            .items
-            .get(i)
-            .is_some_and(|it| it.mime.as_deref() == Some("application/zip"))
-        {
+        if self.items.get(i).is_some_and(|it| it.mime.as_deref() == Some("application/zip")) {
             self.defaults(ctx);
         }
         let item = self.items.get(i);
         self.menu_paste = item.and_then(|it| match it.shortcut.as_deref() {
             _ if it.is_dir => Some(PasteTo::Folder(it.path.clone())),
             _ if self.takes_into_zip(it) => Some(PasteTo::Zip(it.path.clone())),
-            Some(reprisefs::apps::Shortcut::App(app)) => Some(PasteTo::App {
-                app: Box::new(app.clone()),
-                launcher: it.path.clone(),
-            }),
+            Some(reprisefs::apps::Shortcut::App(app)) => {
+                Some(PasteTo::App { app: Box::new(app.clone()), launcher: it.path.clone() })
+            }
             _ => None,
         });
         let has_password = item.is_some_and(|it| it.has_password);
         let kind = match (&self.menu_paste, item.and_then(|it| it.program)) {
             (Some(PasteTo::Folder(_)), _) => ItemKind::Folder,
-            (Some(PasteTo::App { app, .. }), _) => ItemKind::Launcher {
-                takes_files: app.opens_files(),
-            },
+            (Some(PasteTo::App { app, .. }), _) => {
+                ItemKind::Launcher { takes_files: app.opens_files() }
+            }
             (_, Some(Program::Script)) => ItemKind::Script(repriseconf::current().script_open),
             _ => ItemKind::File,
         };
-        let open_with = if kind.is_file() {
-            self.build_open_with(i, waits, ctx)
-        } else {
-            Vec::new()
-        };
+        let open_with =
+            if kind.is_file() { self.build_open_with(i, waits, ctx) } else { Vec::new() };
         let send_to = self.build_send_to(waits, ctx);
         let pinned =
             (self.selected_target()).map(|t| reprisefs::pins::is_pinned(&self.pinned(), t));
@@ -822,19 +768,13 @@ impl Explorer {
             sort_photos: !plays && self.offers_sort_photos(),
             background: !plays && self.offers_background(i),
             allow_launching: self.offers_allow_launching(i),
-            start_menu: self
-                .lone_startable()
-                .map(|p| reprisefs::startentry::present(&p)),
+            start_menu: self.lone_startable().map(|p| reprisefs::startentry::present(&p)),
             paste_into_zip: matches!(self.menu_paste, Some(PasteTo::Zip(_))),
             zip_password: (self.sv.selection.set.len() == 1
                 && matches!(self.menu_paste, Some(PasteTo::Zip(_))))
             .then_some(has_password),
             pinned,
-            item: Some(crate::menus::ItemRows {
-                kind,
-                open_with,
-                send_to,
-            }),
+            item: Some(crate::menus::ItemRows { kind, open_with, send_to }),
             ..self.menu_state()
         }
     }
@@ -856,25 +796,12 @@ impl Explorer {
         ctx: &Ctx,
     ) -> Reply {
         // For a zip under the pointer ([`Explorer::takes_into_zip`]).
-        if self
-            .items
-            .iter()
-            .any(|it| it.mime.as_deref() == Some("application/zip"))
-        {
+        if self.items.iter().any(|it| it.mime.as_deref() == Some("application/zip")) {
             self.defaults(ctx);
         }
-        let paths = self
-            .drag
-            .as_ref()
-            .filter(|d| own && d.started)
-            .map(|d| d.paths.clone());
+        let paths = self.drag.as_ref().filter(|d| own && d.started).map(|d| d.paths.clone());
         self.drop_facts.clear();
-        self.incoming = Some(Incoming {
-            offered,
-            own,
-            paths,
-            at: (x, y),
-        });
+        self.incoming = Some(Incoming { offered, own, paths, at: (x, y) });
         self.drag_answer(x, y, ctx)
     }
 
@@ -932,9 +859,10 @@ impl Explorer {
     /// since the view and the next drag can change it before the data arrives.
     pub(crate) fn drag_landed(&mut self, x: i32, y: i32, drop: DropId, ctx: &Ctx) -> Reply {
         let on = self.landing(x, y, ctx);
-        let (link, own) = self.incoming.as_ref().map_or((false, false), |i| {
-            (i.offered.link, i.own || i.out_of_a_zip())
-        });
+        let (link, own) = self
+            .incoming
+            .as_ref()
+            .map_or((false, false), |i| (i.offered.link, i.own || i.out_of_a_zip()));
         if let Some(on) = on {
             self.landed.insert(drop, Landed { on, link, own });
         }
@@ -946,10 +874,7 @@ impl Explorer {
     fn landing(&self, x: i32, y: i32, ctx: &Ctx) -> Option<LandedOn> {
         if let (Some(caret), Some(al)) = (self.address.combo.drop_x, self.address_layout(ctx)) {
             let px = ctx.theme.fonts.size_px;
-            let at = self
-                .address
-                .combo
-                .edit_index(&ctx.text, px, caret - al.combo.text.x);
+            let at = self.address.combo.edit_index(&ctx.text, px, caret - al.combo.text.x);
             return Some(LandedOn::Address(at));
         }
         let paths = self.incoming.as_ref().and_then(|i| i.paths.clone());
@@ -960,10 +885,7 @@ impl Explorer {
         if let Target::Launcher(i) = over {
             let app = self.file_launcher(i)?;
             let path = self.items.get(i)?.path.clone();
-            return Some(LandedOn::App {
-                path,
-                app: Box::new(app.clone()),
-            });
+            return Some(LandedOn::App { path, app: Box::new(app.clone()) });
         }
         let closed_tab = matches!(over, Target::Tab(i) if i != self.tabs.strip.open);
         let dir = self.target_dir(&over)?;
@@ -1002,10 +924,7 @@ impl Explorer {
             return Reply::none();
         };
         if now.saturating_duration_since(since) < TAB_OPENS_AFTER {
-            return Reply {
-                tick: true,
-                ..Reply::none()
-            };
+            return Reply { tick: true, ..Reply::none() };
         }
         self.drop_tab = None;
         let Some(tab) = self.tabs.list.iter().position(|t| t.id == tab) else {
@@ -1040,10 +959,7 @@ impl Explorer {
             return Reply::none();
         };
         if now.saturating_duration_since(since) < TAB_OPENS_AFTER {
-            return Reply {
-                tick: true,
-                ..Reply::none()
-            };
+            return Reply { tick: true, ..Reply::none() };
         }
         self.drop_node = None;
         let Some(i) = self.tree.visible().iter().position(|r| r.path == path) else {
@@ -1101,9 +1017,7 @@ impl Explorer {
         let no_files = paths.as_deref().is_some_and(<[_]>::is_empty);
         let accept = match over {
             Some(Target::TreeBin(_))
-                if paths
-                    .as_deref()
-                    .is_some_and(crate::fileops::all_bin_entries) =>
+                if paths.as_deref().is_some_and(crate::fileops::all_bin_entries) =>
             {
                 None
             }
@@ -1122,11 +1036,7 @@ impl Explorer {
         let redraw = self.light_crumb(crumb) || redraw || tab_lit;
         self.sv.drop_target = entry;
         self.tree.drop_hilight = row;
-        Reply {
-            redraw,
-            tick: tab_waits || node_waits,
-            ..Reply::drag_accept(accept)
-        }
+        Reply { redraw, tick: tab_waits || node_waits, ..Reply::drag_accept(accept) }
     }
 
     /// What a drop on folder target `over` is answered with, None where it lands in no folder.
@@ -1171,10 +1081,7 @@ impl Explorer {
                     DragAction::Move => DragAction::Copy,
                     a => a,
                 },
-                Actions {
-                    move_: false,
-                    ..source
-                },
+                Actions { move_: false, ..source },
             ),
             false => (action, source),
         };
@@ -1199,10 +1106,7 @@ impl Explorer {
             }
             let reply = self.drop_links(links, &dir, ctx);
             return match asks {
-                true => Reply {
-                    answer_drop: Some(Some(DragAction::Copy)),
-                    ..reply
-                },
+                true => Reply { answer_drop: Some(Some(DragAction::Copy)), ..reply },
                 false => reply,
             };
         }
@@ -1216,21 +1120,13 @@ impl Explorer {
                 let on_device = self.facts(&paths, &dir, ctx).unwrap_or_default().on_device;
                 let default = ask_default(shortcut, source.move_ && on_device);
                 let menu = crate::menus::drop_menu(default, source);
-                self.pending_drop = Some(PendingDrop {
-                    paths,
-                    links,
-                    dir,
-                    source,
-                });
+                self.pending_drop = Some(PendingDrop { paths, links, dir, source });
                 self.popup = Some(Popup::new((x, y), menu, ctx, false));
                 self.drop_asked = Some(std::time::Instant::now());
                 self.drop_left = false;
                 // A drop from another program left the keyboard there: the window comes
                 // forward so the menu's grab takes it.
-                return Reply {
-                    raise: Some(crate::MAIN),
-                    ..Reply::redraw()
-                };
+                return Reply { raise: Some(crate::MAIN), ..Reply::redraw() };
             }
         };
         self.land(paths, links, &dir, op, ctx)
@@ -1245,10 +1141,7 @@ impl Explorer {
         }
         let reply = self.confirm_delete_paths(paths, false, ctx);
         match asks {
-            true => Reply {
-                answer_drop: Some(Some(DragAction::Move)),
-                ..reply
-            },
+            true => Reply { answer_drop: Some(Some(DragAction::Move)), ..reply },
             false => reply,
         }
     }
@@ -1270,10 +1163,7 @@ impl Explorer {
         }
         let reply = self.open_in_app(app, &paths, ctx);
         match asks {
-            true => Reply {
-                answer_drop: Some(Some(DragAction::Copy)),
-                ..reply
-            },
+            true => Reply { answer_drop: Some(Some(DragAction::Copy)), ..reply },
             false => reply,
         }
     }
@@ -1299,10 +1189,7 @@ impl Explorer {
             self.dragged = paths.clone();
         }
         let put = self.drop_into(&paths, dir, op, ctx);
-        Reply {
-            redraw: reply.redraw || put.redraw,
-            ..put
-        }
+        Reply { redraw: reply.redraw || put.redraw, ..put }
     }
 
     pub(crate) fn drop_pending(&mut self, op: DropOp, ctx: &mut Ctx) -> Reply {
@@ -1310,18 +1197,12 @@ impl Explorer {
             return Reply::none();
         };
         let in_place = op == DropOp::Move && self.in_place(&p.paths, &p.dir, ctx);
-        let answer = if in_place {
-            answer_for(DropOp::Copy, p.source)
-        } else {
-            answer_for(op, p.source)
-        };
+        let answer =
+            if in_place { answer_for(DropOp::Copy, p.source) } else { answer_for(op, p.source) };
         let Some(answer) = answer else {
             return Reply::answer_drop(None);
         };
-        Reply {
-            answer_drop: Some(Some(answer)),
-            ..self.land(p.paths, p.links, &p.dir, op, ctx)
-        }
+        Reply { answer_drop: Some(Some(answer)), ..self.land(p.paths, p.links, &p.dir, op, ctx) }
     }
 
     pub(crate) fn cancel_pending_drop(&mut self) -> Reply {
@@ -1381,9 +1262,7 @@ impl Explorer {
     }
 
     fn drop_menu_up(&self) -> bool {
-        self.popup
-            .as_ref()
-            .is_some_and(|p| matches!(p.command(&[0]), Command::Drop(_)))
+        self.popup.as_ref().is_some_and(|p| matches!(p.command(&[0]), Command::Drop(_)))
     }
 
     pub(crate) fn settle_drop(&mut self, reply: Reply) -> Reply {
@@ -1391,10 +1270,7 @@ impl Explorer {
             return reply;
         }
         self.pending_drop = None;
-        Reply {
-            answer_drop: Some(None),
-            ..reply
-        }
+        Reply { answer_drop: Some(None), ..reply }
     }
 
     /// `paths` put into `dir` by `op`; Recycle Bin items move out only, as a Restore there.
@@ -1485,10 +1361,7 @@ impl Explorer {
         if !self.address.combo.drag_tick(&al.combo, &ctx.text, px) {
             return Reply::none();
         }
-        Reply {
-            tick: self.address_scroll(ctx).is_some(),
-            ..Reply::redraw()
-        }
+        Reply { tick: self.address_scroll(ctx).is_some(), ..Reply::redraw() }
     }
 
     /// A drop on the address field: its text, or the files' paths, go in at byte `at`, where the
@@ -1510,8 +1383,7 @@ impl Explorer {
     /// Whether a move of `paths` into `dir` leaves them where they are; by their names while the
     /// [`Facts`] are unknown.
     fn in_place(&mut self, paths: &[PathBuf], dir: &Path, ctx: &Ctx) -> bool {
-        self.facts(paths, dir, ctx)
-            .map_or_else(|| named_in_place(paths, dir), |f| f.in_place)
+        self.facts(paths, dir, ctx).map_or_else(|| named_in_place(paths, dir), |f| f.in_place)
     }
 
     /// [`Facts`] of `paths` against `dir`, read once per folder a drag rests on: the first ask waits
@@ -1528,11 +1400,7 @@ impl Explorer {
                 f.read = Ok(read);
             }
         }
-        if let Some(f) = self
-            .drop_facts
-            .iter()
-            .find(|f| f.dir == dir && f.paths == paths)
-        {
+        if let Some(f) = self.drop_facts.iter().find(|f| f.dir == dir && f.paths == paths) {
             return f.read.as_ref().ok().copied();
         }
         if self.drop_facts.iter().filter(|f| f.read.is_err()).count() >= FACTS_OUT {
@@ -1545,11 +1413,7 @@ impl Explorer {
             gone: !d.exists(),
         });
         let facts = read.as_ref().ok().copied();
-        self.drop_facts.push(FactsRead {
-            paths: paths.to_vec(),
-            dir: dir.to_path_buf(),
-            read,
-        });
+        self.drop_facts.push(FactsRead { paths: paths.to_vec(), dir: dir.to_path_buf(), read });
         facts
     }
 
@@ -1627,11 +1491,7 @@ impl Explorer {
         let treeview::Hit::Row(i) = self.tree.hit(&tl, x, y) else {
             return None;
         };
-        let place = self
-            .tree
-            .visible()
-            .get(i)
-            .and_then(|r| self.place_of(&r.path))?;
+        let place = self.tree.visible().get(i).and_then(|r| self.place_of(&r.path))?;
         if place == Place::RecycleBin {
             return Some(Target::TreeBin(i));
         }
@@ -1697,9 +1557,7 @@ impl Explorer {
 
     /// The breadcrumb segment at (`x`, `y`) while the crumbs show, by its crumb's index.
     fn crumb_at(&self, x: i32, y: i32, ctx: &Ctx) -> Option<usize> {
-        let sl = self
-            .shell_layout(ctx)
-            .filter(|_| self.focus != crate::Focus::Address)?;
+        let sl = self.shell_layout(ctx).filter(|_| self.focus != crate::Focus::Address)?;
         if !sl.address.contains(x, y) {
             return None;
         }
@@ -1742,28 +1600,21 @@ impl Explorer {
     /// The folder a drop on the view's background lands in: the place's when it takes writes, or
     /// the compressed folder shown of a zip that takes files ([`Explorer::zip_view`]).
     pub(crate) fn drop_dir(&self) -> Option<PathBuf> {
-        let zip = self
-            .zip_view()
-            .map(|(zip, inner)| crate::place::in_archive(zip, inner));
+        let zip = self.zip_view().map(|(zip, inner)| crate::place::in_archive(zip, inner));
         writable_dir(&self.place).or(zip)
     }
 
     /// Whether `paths` may drop into `dir`: not into one of them or what they hold, and none of a
     /// zip's own entries back into it.
     pub(crate) fn takes_drop(&self, paths: &[PathBuf], dir: &Path) -> bool {
-        let own = self
-            .zip_into(dir)
-            .is_some_and(|(zip, _)| paths.iter().any(|p| p.starts_with(&zip)));
+        let own =
+            self.zip_into(dir).is_some_and(|(zip, _)| paths.iter().any(|p| p.starts_with(&zip)));
         !covers(paths, dir) && !own
     }
 }
 
 fn nothing(asks: bool) -> Reply {
-    if asks {
-        Reply::answer_drop(None)
-    } else {
-        Reply::redraw()
-    }
+    if asks { Reply::answer_drop(None) } else { Reply::redraw() }
 }
 
 fn covers(paths: &[PathBuf], path: &Path) -> bool {

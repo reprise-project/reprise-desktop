@@ -28,13 +28,7 @@ struct Unit {
 }
 
 const fn u(symbol: &'static str, names: &'static [&'static str], kind: Kind, factor: f64) -> Unit {
-    Unit {
-        symbol,
-        names,
-        kind,
-        factor,
-        offset: 0.0,
-    }
+    Unit { symbol, names, kind, factor, offset: 0.0 }
 }
 
 const INCH: f64 = 0.0254;
@@ -175,10 +169,7 @@ pub fn answer(text: &str) -> Option<(String, String)> {
         let shown: Vec<String> = (from.iter())
             .map(|(v, u)| format!("{} {}", crate::calc::format(*v), u.symbol))
             .collect();
-        Some((
-            format!("{} = {number} {}", shown.join(" "), to.symbol),
-            number,
-        ))
+        Some((format!("{} = {number} {}", shown.join(" "), to.symbol), number))
     })
 }
 
@@ -260,11 +251,7 @@ mod tests {
             ("98.6 f in c", "37"),
             ("20 c in k", "293.15"),
         ] {
-            assert_eq!(
-                answer(text).map(|a| a.1).as_deref(),
-                Some(copied),
-                "{text:?}"
-            );
+            assert_eq!(answer(text).map(|a| a.1).as_deref(), Some(copied), "{text:?}");
         }
         assert_eq!(answer("30 c in f").unwrap().0, "30 °C = 86 °F");
         assert_eq!(answer("1 c 2 c in f"), None, "temperatures do not add");
@@ -282,11 +269,7 @@ mod tests {
             ("8 bits in bytes", "1"),
             ("1 TB in GiB", "931.323"),
         ] {
-            assert_eq!(
-                answer(text).map(|a| a.1).as_deref(),
-                Some(copied),
-                "{text:?}"
-            );
+            assert_eq!(answer(text).map(|a| a.1).as_deref(), Some(copied), "{text:?}");
         }
     }
 
@@ -305,10 +288,7 @@ mod tests {
         assert_eq!(answer("2*3 km in m").unwrap().0, "6 km = 6000 m");
         assert_eq!(answer("(1+1) h in min").unwrap().1, "120");
         assert_eq!(answer("sqrt(16) ft in in").unwrap().1, "48");
-        assert_eq!(
-            answer("1/3 mi in yd").unwrap().0,
-            "0.333333333333 mi = 586.667 yd"
-        );
+        assert_eq!(answer("1/3 mi in yd").unwrap().0, "0.333333333333 mi = 586.667 yd");
     }
 
     #[test]

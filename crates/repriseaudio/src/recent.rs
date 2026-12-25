@@ -20,17 +20,13 @@ impl<K, V> Default for Recent<K, V> {
 impl<K: PartialEq, V: Copy> Recent<K, V> {
     /// Replaces the key's last write and drops writes that have settled.
     pub fn note(&mut self, key: K, value: V, at: Instant) {
-        self.0
-            .retain(|(k, _, t)| *k != key && at.saturating_duration_since(*t) < SETTLE);
+        self.0.retain(|(k, _, t)| *k != key && at.saturating_duration_since(*t) < SETTLE);
         self.0.push((key, value, at));
     }
 
     /// `None` once the write has settled.
     pub fn get(&self, key: &K) -> Option<V> {
-        self.0
-            .iter()
-            .find(|(k, _, t)| k == key && t.elapsed() < SETTLE)
-            .map(|(_, v, _)| *v)
+        self.0.iter().find(|(k, _, t)| k == key && t.elapsed() < SETTLE).map(|(_, v, _)| *v)
     }
 }
 

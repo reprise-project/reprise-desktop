@@ -23,8 +23,7 @@ pub(crate) struct Cluster {
 /// A character of a right-to-left script or an Arabic digit.
 pub(crate) fn has_rtl(text: &str) -> bool {
     use BidiClass::{AL, AN, R};
-    text.chars()
-        .any(|c| c >= '\u{0590}' && matches!(bidi_class(c), R | AL | AN))
+    text.chars().any(|c| c >= '\u{0590}' && matches!(bidi_class(c), R | AL | AN))
 }
 
 /// By its first strong character, if any.
@@ -43,9 +42,7 @@ fn neutral(text: &str) -> Cow<'_, str> {
     if !text.chars().any(explicit) {
         return Cow::Borrowed(text);
     }
-    text.chars()
-        .map(|c| if explicit(c) { '\u{200b}' } else { c })
-        .collect()
+    text.chars().map(|c| if explicit(c) { '\u{200b}' } else { c }).collect()
 }
 
 /// A slot (a line's paragraph direction, a run's shaping face), the length and a 128-bit hash under
@@ -114,10 +111,9 @@ fn order(text: &str, rtl: Option<bool>) -> Vec<Cluster> {
         for run in runs {
             let rtl = levels[run.start].is_rtl();
             let at = run.start;
-            let clusters = text[run].grapheme_indices(true).map(|(i, g)| Cluster {
-                bytes: at + i..at + i + g.len(),
-                rtl,
-            });
+            let clusters = text[run]
+                .grapheme_indices(true)
+                .map(|(i, g)| Cluster { bytes: at + i..at + i + g.len(), rtl });
             if rtl {
                 out.extend(clusters.rev());
             } else {
@@ -200,33 +196,20 @@ mod tests {
 
     #[test]
     fn a_hebrew_paragraph_draws_its_latin_run_on_the_left() {
-        assert_eq!(
-            runs("שלום Reprise", None),
-            want(&[("Reprise", false), (" םולש", true)])
-        );
+        assert_eq!(runs("שלום Reprise", None), want(&[("Reprise", false), (" םולש", true)]));
     }
 
     #[test]
     fn a_line_set_right_to_left_draws_a_latin_start_on_the_right() {
-        assert_eq!(
-            runs("world עולם", Some(true)),
-            want(&[("םלוע ", true), ("world", false)])
-        );
-        assert_eq!(
-            runs("world עולם", None),
-            want(&[("world ", false), ("םלוע", true)])
-        );
+        assert_eq!(runs("world עולם", Some(true)), want(&[("םלוע ", true), ("world", false)]));
+        assert_eq!(runs("world עולם", None), want(&[("world ", false), ("םלוע", true)]));
         assert!(rtl_paragraph("שלום world"));
         assert!(!rtl_paragraph("\u{202e}world"));
     }
 
     #[test]
     fn an_override_or_isolate_reorders_nothing() {
-        for text in [
-            "invoice\u{202e}fdp.exe",
-            "a\u{2067}b c\u{2069}d",
-            "x\u{202b}y z\u{202c}",
-        ] {
+        for text in ["invoice\u{202e}fdp.exe", "a\u{2067}b c\u{2069}d", "x\u{202b}y z\u{202c}"] {
             assert_eq!(runs(text, None), want(&[(text, false)]), "{text:?}");
         }
     }
@@ -249,10 +232,6 @@ mod tests {
         let text = "שָׁלוֹם";
         let laid = clusters(text, None);
         assert_eq!(laid.len(), 4);
-        assert_eq!(
-            &text[laid[3].bytes.clone()],
-            "שָׁ",
-            "the first letter draws rightmost"
-        );
+        assert_eq!(&text[laid[3].bytes.clone()], "שָׁ", "the first letter draws rightmost");
     }
 }

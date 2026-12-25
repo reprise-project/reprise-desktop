@@ -39,10 +39,7 @@ pub(crate) fn lacks(need: Need) -> bool {
     let thread = std::thread::current();
     let test = thread.name().unwrap_or("a GPU test");
     // Straight to stderr: libtest hides a passing test's eprintln! output.
-    let _ = writeln!(
-        std::io::stderr(),
-        "{test} skipped: no {what} on {RENDER_NODE} ({why})"
-    );
+    let _ = writeln!(std::io::stderr(), "{test} skipped: no {what} on {RENDER_NODE} ({why})");
     true
 }
 
@@ -51,11 +48,9 @@ fn check(need: Need) -> Result<(), String> {
     let vaapi = || {
         Devices::open(Gpu::Vaapi, node).map_err(|e| e.0)?;
         let (_, found) = probe::probe(None, &[Codec::H264], probe::live_test);
-        (found
-            .iter()
-            .any(|(_, b, _)| matches!(b, Backend::Vaapi { .. })))
-        .then_some(())
-        .ok_or_else(|| "no VA-API encoder passed the probe".to_string())
+        (found.iter().any(|(_, b, _)| matches!(b, Backend::Vaapi { .. })))
+            .then_some(())
+            .ok_or_else(|| "no VA-API encoder passed the probe".to_string())
     };
     match need {
         Need::Gl => {
@@ -73,9 +68,7 @@ fn check(need: Need) -> Result<(), String> {
                 .map(drop)
                 .map_err(|e| format!("a GBM buffer: {e}"))
         }
-        Need::Device(gpu) => probe::quietly(|| Devices::open(gpu, node))
-            .map(drop)
-            .map_err(|e| e.0),
+        Need::Device(gpu) => probe::quietly(|| Devices::open(gpu, node)).map(drop).map_err(|e| e.0),
         Need::VaapiH264 => probe::quietly(vaapi),
         Need::Nvenc => {
             probe::quietly(|| probe::live_test(Codec::H264, Backend::Nvenc, node)).map_err(|e| e.0)

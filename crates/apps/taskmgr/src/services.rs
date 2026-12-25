@@ -72,12 +72,8 @@ pub enum Startup {
 }
 
 impl Startup {
-    pub const ALL: [Startup; 4] = [
-        Startup::Automatic,
-        Startup::Manual,
-        Startup::Disabled,
-        Startup::OnDemand,
-    ];
+    pub const ALL: [Startup; 4] =
+        [Startup::Automatic, Startup::Manual, Startup::Disabled, Startup::OnDemand];
 
     pub fn of(state: &str) -> Startup {
         match state {
@@ -173,9 +169,8 @@ pub fn rows(
     mut describe: impl FnMut(&str) -> String,
 ) -> Vec<Service> {
     let file_name = |f: &UnitFile| Path::new(&f.path).file_name()?.to_str().map(String::from);
-    let states: HashMap<String, &str> = (files.iter())
-        .filter_map(|f| Some((file_name(f)?, f.state.as_str())))
-        .collect();
+    let states: HashMap<String, &str> =
+        (files.iter()).filter_map(|f| Some((file_name(f)?, f.state.as_str()))).collect();
     let mut seen = HashSet::new();
     let mut out: Vec<Service> = (loaded.iter())
         .filter(|u| matches!(u.load.as_str(), "loaded" | "masked") && is_service_name(&u.name))
@@ -308,22 +303,16 @@ fn reader(rx: &Receiver<Read>, post: &Post) {
     let mut described: HashMap<String, String> = HashMap::new();
     let mut manage_system = true;
     while let Ok(first) = rx.recv() {
-        let ask = rx.try_iter().fold(first, |a, b| Read {
-            system: b.system,
-            files: a.files || b.files,
-        });
-        let managers = [Manager::User]
-            .into_iter()
-            .chain(ask.system.then_some(Manager::System));
+        let ask =
+            rx.try_iter().fold(first, |a, b| Read { system: b.system, files: a.files || b.files });
+        let managers = [Manager::User].into_iter().chain(ask.system.then_some(Manager::System));
         if ask.files {
             described.clear();
         }
         let mut rows = Vec::new();
         for m in managers {
             let mut describe = |p: &str| {
-                (described.entry(p.to_string()))
-                    .or_insert_with(|| describe_file(p))
-                    .clone()
+                (described.entry(p.to_string())).or_insert_with(|| describe_file(p)).clone()
             };
             match read(m, ask.files, &mut files, &mut describe) {
                 Ok(r) => rows.extend(r),
@@ -333,11 +322,7 @@ fn reader(rx: &Receiver<Read>, post: &Post) {
         if ask.system && ask.files {
             manage_system = reprisebus::services::may_manage_system();
         }
-        post.send(Msg::Listed {
-            rows,
-            system: ask.system,
-            manage_system,
-        });
+        post.send(Msg::Listed { rows, system: ask.system, manage_system });
     }
 }
 
@@ -374,11 +359,7 @@ pub fn run(job: Job, post: Post) {
 pub fn read_log(manager: Manager, name: String, post: Post) {
     std::thread::spawn(move || {
         let read = journal(manager, &name);
-        post.send(Msg::Log {
-            manager,
-            name,
-            read,
-        });
+        post.send(Msg::Log { manager, name, read });
     });
 }
 
@@ -450,10 +431,7 @@ fn capped(mut cmd: Command, cap: u64, deadline: Duration) -> Result<Vec<u8>, Log
         let _ = child.wait();
         break Err(late);
     };
-    let (out, err) = (
-        out.join().unwrap_or_default(),
-        err.join().unwrap_or_default(),
-    );
+    let (out, err) = (out.join().unwrap_or_default(), err.join().unwrap_or_default());
     let status = status?;
     let err = String::from_utf8_lossy(&err).trim().to_string();
     match status.code() {
@@ -486,10 +464,7 @@ fn tail(mut pipe: impl std::io::Read, cap: usize) -> Vec<u8> {
         cut = true;
     }
     if cut {
-        let line = buf
-            .iter()
-            .position(|&b| b == b'\n')
-            .map_or(buf.len(), |i| i + 1);
+        let line = buf.iter().position(|&b| b == b'\n').map_or(buf.len(), |i| i + 1);
         buf.drain(..line);
     }
     buf

@@ -17,11 +17,7 @@ const STEPS: [ClearingStep; 5] = [
 ];
 
 /// The test's folder, the file the other process deletes, and the step its clearing stops at.
-const OTHER: [&str; 3] = [
-    "REPRISE_TEST_BIN",
-    "REPRISE_TEST_DELETES",
-    "REPRISE_TEST_STOPS",
-];
+const OTHER: [&str; 3] = ["REPRISE_TEST_BIN", "REPRISE_TEST_DELETES", "REPRISE_TEST_STOPS"];
 
 /// What one process sees of the bin in `dir`.
 struct Seen {
@@ -55,11 +51,7 @@ impl Seen {
         let old = seen.bins.trash_only(&dir.join("old"), None).unwrap();
         let text = std::fs::read_to_string(&old.info).unwrap();
         let (head, _) = text.split_once("DeletionDate=").unwrap();
-        std::fs::write(
-            &old.info,
-            format!("{head}DeletionDate=2001-01-01T00:00:00\n"),
-        )
-        .unwrap();
+        std::fs::write(&old.info, format!("{head}DeletionDate=2001-01-01T00:00:00\n")).unwrap();
         let old = trash::trashed(&old.files).unwrap();
         seen.history.push(Undoable::Trash(old.clone()));
         (seen, old)
@@ -85,10 +77,7 @@ impl Seen {
 
     fn names(&self, of: &str) -> Vec<String> {
         let mut all: Vec<_> = (std::fs::read_dir(self.dir.join("Trash").join(of)))
-            .map(|kids| {
-                kids.map(|e| e.unwrap().file_name().into_string().unwrap())
-                    .collect()
-            })
+            .map(|kids| kids.map(|e| e.unwrap().file_name().into_string().unwrap()).collect())
             .unwrap_or_default();
         all.sort();
         all
@@ -98,10 +87,7 @@ impl Seen {
     fn left_aside(&self) -> usize {
         let aside = self.dir.join("Trash/expunged");
         let folders = std::fs::read_dir(aside).into_iter().flatten().flatten();
-        folders
-            .flat_map(|e| std::fs::read_dir(e.path()))
-            .flatten()
-            .count()
+        folders.flat_map(|e| std::fs::read_dir(e.path())).flatten().count()
     }
 
     /// Whether the job of `item` alone fails.
@@ -137,10 +123,8 @@ impl Other {
         child.args(["--exact", test, "--nocapture"]);
         child.env(OTHER[0], dir).env(OTHER[1], name);
         child.env(OTHER[2], format!("{step:?}"));
-        let mut other = Other {
-            child: child.stdout(Stdio::null()).spawn().unwrap(),
-            dir: dir.into(),
-        };
+        let mut other =
+            Other { child: child.stdout(Stdio::null()).spawn().unwrap(), dir: dir.into() };
         other.wait_for("stands");
         other
     }
@@ -337,9 +321,7 @@ fn a_delete_of_many_files_outside_explorer_makes_their_room_once() {
     let start = Instant::now();
     let mut trashing = trash::Trashing::into(Some(seen.bins.clone()));
     for n in 0..30 {
-        trashing
-            .trash(&seen.file(&format!("{n}"), 0), None)
-            .unwrap();
+        trashing.trash(&seen.file(&format!("{n}"), 0), None).unwrap();
     }
     drop(trashing);
     assert!(start.elapsed() < PATIENCE * 15, "{:?}", start.elapsed());
@@ -402,10 +384,7 @@ fn nothing_beside_a_bin_is_erased_when_the_folder_that_holds_the_bin_is_named_fi
         }
         let beside = [folder.join("beside"), t.path().join("expunged/theirs")];
         let left = beside.map(|path| path.exists());
-        assert_eq!(
-            left, [true; 2],
-            "on the stick: {on_stick}, killed: {killed}"
-        );
+        assert_eq!(left, [true; 2], "on the stick: {on_stick}, killed: {killed}");
         assert!(root.join("files/one").exists());
         assert!(!old.files.exists(), "the oldest goes");
     }
@@ -415,11 +394,7 @@ fn nothing_beside_a_bin_is_erased_when_the_folder_that_holds_the_bin_is_named_fi
 fn the_list_of_the_bins_that_wait_reads_back_whatever_the_names_in_it() {
     let t = tempfile::tempdir().unwrap();
     let path = t.path().join("putting");
-    let roots = [
-        "/home/u/files/Trash",
-        "/media/a\nb/.Trash/1000",
-        "/media/files/.Trash-1000",
-    ];
+    let roots = ["/home/u/files/Trash", "/media/a\nb/.Trash/1000", "/media/files/.Trash-1000"];
     for keep in [None, Some("files"), Some("a\nb"), Some("Trash")] {
         std::fs::write(&path, "neither\0\0").unwrap();
         let bins = roots.map(|root| (Path::new(root), keep.map(OsStr::new)));
@@ -490,9 +465,7 @@ fn a_bin_whose_drive_stopped_answering_holds_up_no_other_bin() {
         }
     };
     let first = in_explorer("two", 6);
-    until("the home trash is cut back", &|| {
-        seen.names("files") == ["two"]
-    });
+    until("the home trash is cut back", &|| seen.names("files") == ["two"]);
     let second = in_explorer("three", 5);
     until("the next job ends", &|| second.is_finished());
     assert_eq!(seen.names("files"), ["three"]);
@@ -518,8 +491,7 @@ fn the_items_that_one_look_takes_leave_the_history_together_before_the_first_is_
     CLEARING.set(Some(Box::new(move |step| {
         if step == ClearingStep::Erasing {
             let left = Seen::new(&at).names("files");
-            told.borrow_mut()
-                .push((left, history.read(|s| s.entries.len())));
+            told.borrow_mut().push((left, history.read(|s| s.entries.len())));
         }
     })));
     seen.delete("new");

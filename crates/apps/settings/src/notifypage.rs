@@ -11,12 +11,7 @@ pub const BALLOONS: &str = "notify_balloons";
 pub const SOUNDS: &str = "notify_sounds";
 pub const AUTO_DND: &str = "auto_dnd";
 pub const QUIET: &str = "quiet_hours";
-pub const QUIET_TIMES: [&str; 4] = [
-    "quiet_from_label",
-    "quiet_from",
-    "quiet_to_label",
-    "quiet_to",
-];
+pub const QUIET_TIMES: [&str; 4] = ["quiet_from_label", "quiet_from", "quiet_to_label", "quiet_to"];
 /// The times shown while `[notifications] quiet_hours` is empty.
 pub const QUIET_DEFAULT: [&str; 2] = ["22:00", "07:00"];
 pub const STYLE_NOTE: &str = "notify_style_note";
@@ -45,10 +40,8 @@ pub fn programs(
         {
             continue;
         }
-        let name = name
-            .filter(|n| !n.is_empty())
-            .or_else(|| name_of(&key))
-            .unwrap_or_else(|| key.clone());
+        let name =
+            name.filter(|n| !n.is_empty()).or_else(|| name_of(&key)).unwrap_or_else(|| key.clone());
         out.push(Program { key, name });
     }
     out
@@ -124,17 +117,11 @@ mod tests {
     use crate::pages::{Area, notifications};
 
     fn seen() -> Vec<(String, String)> {
-        vec![
-            ("mail".into(), "Mail".into()),
-            ("chat".into(), "Chat".into()),
-        ]
+        vec![("mail".into(), "Mail".into()), ("chat".into(), "Chat".into())]
     }
 
     fn lit(form: &Form, id: &str) -> bool {
-        matches!(
-            form.item(id).map(|i| &i.control),
-            Some(Control::Check { enabled: true, .. })
-        )
+        matches!(form.item(id).map(|i| &i.control), Some(Control::Check { enabled: true, .. }))
     }
 
     fn pick(form: &mut Form, i: usize) {
@@ -152,10 +139,8 @@ mod tests {
             ..Settings::default()
         };
         let named = |k: &str| (k == "org.example.Mail").then(|| "Example Mail".to_string());
-        let got: Vec<(String, String)> = programs(&seen(), &s, named)
-            .into_iter()
-            .map(|p| (p.key, p.name))
-            .collect();
+        let got: Vec<(String, String)> =
+            programs(&seen(), &s, named).into_iter().map(|p| (p.key, p.name)).collect();
         let want = [
             ("mail", "Mail"),
             ("chat", "Chat"),
@@ -168,10 +153,7 @@ mod tests {
 
     #[test]
     fn a_key_listed_without_its_desktop_suffix_joins_its_programs_row() {
-        let s = Settings {
-            notify_no_balloons: vec!["org.telegram".into()],
-            ..Settings::default()
-        };
+        let s = Settings { notify_no_balloons: vec!["org.telegram".into()], ..Settings::default() };
         let seen = [("org.telegram.desktop".to_string(), "Telegram".to_string())];
         let list = programs(&seen, &s, |_| None);
         assert_eq!(list.len(), 1);
@@ -180,17 +162,11 @@ mod tests {
 
     #[test]
     fn the_check_boxes_follow_the_picked_program_and_write_its_switches() {
-        let mut s = Settings {
-            notify_no_sounds: vec!["chat".into()],
-            ..Settings::default()
-        };
+        let mut s = Settings { notify_no_sounds: vec!["chat".into()], ..Settings::default() };
         let mut f = notifications(Area::MIN);
         let list = programs(&seen(), &s, |_| None);
         fill(&mut f, &list, &s);
-        assert!(
-            !lit(&f, BALLOONS) && !lit(&f, SOUNDS),
-            "greyed with nothing picked"
-        );
+        assert!(!lit(&f, BALLOONS) && !lit(&f, SOUNDS), "greyed with nothing picked");
         let Some(Control::ListBox { list: lb, .. }) = f.item(PROGRAMS).map(|i| &i.control) else {
             panic!("the list is on the page");
         };
@@ -200,10 +176,7 @@ mod tests {
         pick(&mut f, 1);
         fill(&mut f, &list, &s);
         assert!(lit(&f, BALLOONS) && lit(&f, SOUNDS));
-        assert_eq!(
-            (f.checked(BALLOONS), f.checked(SOUNDS)),
-            (Some(true), Some(false))
-        );
+        assert_eq!((f.checked(BALLOONS), f.checked(SOUNDS)), (Some(true), Some(false)));
 
         f.set_check(BALLOONS, false);
         assert!(read(&f, &list, BALLOONS, &mut s));

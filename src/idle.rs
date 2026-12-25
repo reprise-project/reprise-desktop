@@ -46,9 +46,7 @@ pub fn dim_after_ms(cfg: &IdleConfig) -> u64 {
     if cfg.lock_after == 0 || cfg.lock_fade == 0 {
         return 0;
     }
-    (cfg.lock_after as u64 * 1000)
-        .saturating_sub(cfg.lock_fade as u64 * 1000)
-        .max(1)
+    (cfg.lock_after as u64 * 1000).saturating_sub(cfg.lock_fade as u64 * 1000).max(1)
 }
 
 /// Indices into `outputs` the idle timer should act on. Each entry is
@@ -92,11 +90,7 @@ impl Steps {
             return None;
         }
         let pending = |after_ms: u64, done: bool| -> Option<u64> {
-            if after_ms == 0 || done {
-                None
-            } else {
-                Some(after_ms.saturating_sub(elapsed_ms))
-            }
+            if after_ms == 0 || done { None } else { Some(after_ms.saturating_sub(elapsed_ms)) }
         };
         let s = |after_s: u32| after_s as u64 * 1000;
         [
@@ -335,14 +329,7 @@ pub fn inhibition_changed(state: &mut State) {
     crate::capture::locks_changed(state);
     let held = saver_held(state);
     if held != state.idle.was_saver_held {
-        log::info!(
-            "idle: saver {}",
-            if held {
-                "held by a fullscreen window"
-            } else {
-                "released"
-            }
-        );
+        log::info!("idle: saver {}", if held { "held by a fullscreen window" } else { "released" });
         state.idle.was_saver_held = held;
         if !held {
             state.idle.saver_since = Instant::now();
@@ -353,14 +340,7 @@ pub fn inhibition_changed(state: &mut State) {
     if inhibited == state.idle.was_inhibited {
         return;
     }
-    log::info!(
-        "idle: {}",
-        if inhibited {
-            "inhibited"
-        } else {
-            "no longer inhibited"
-        }
-    );
+    log::info!("idle: {}", if inhibited { "inhibited" } else { "no longer inhibited" });
     state.idle.was_inhibited = inhibited;
     state.idle.notifier.set_is_inhibited(inhibited);
     if !inhibited {
@@ -374,10 +354,7 @@ pub fn inhibition_changed(state: &mut State) {
 /// one scan instead of one per request. Run from `State::turn_end`.
 pub fn inhibitors_settle(state: &mut State) {
     if std::mem::take(&mut state.idle.inhibitors_changed) {
-        log::debug!(
-            "idle inhibitors on {} surface(s)",
-            state.idle.inhibitors.len()
-        );
+        log::debug!("idle inhibitors on {} surface(s)", state.idle.inhibitors.len());
         inhibition_changed(state);
     }
 }
@@ -533,10 +510,7 @@ fn arm_console(state: &mut State) {
     if let Some(t) = state.idle.console.timer.take() {
         state.handle.remove(t);
     }
-    let after = state
-        .config
-        .idle_for(state.power.on_battery)
-        .screen_off_after;
+    let after = state.config.idle_for(state.power.on_battery).screen_off_after;
     let Some(since) = state.idle.console.since else {
         return;
     };
@@ -668,14 +642,13 @@ pub fn arm(state: &mut State) {
     let elapsed = state.idle.since_activity.elapsed().as_millis() as u64;
     let held = inhibited(state);
     lift_early_dim(state, elapsed, held);
-    let next = state
-        .idle
-        .steps
-        .next_deadline_ms(&config(state), elapsed, saver_ms(state), held)
-        .or_else(|| {
-            let left = recording_hold(state).filter(|_| held)?;
-            Some(left.as_millis() as u64)
-        });
+    let next =
+        state.idle.steps.next_deadline_ms(&config(state), elapsed, saver_ms(state), held).or_else(
+            || {
+                let left = recording_hold(state).filter(|_| held)?;
+                Some(left.as_millis() as u64)
+            },
+        );
     if let Some(t) = state.idle.timer.take() {
         state.handle.remove(t);
     }
@@ -839,9 +812,7 @@ fn cover_outputs(state: &mut State, color: [f32; 4]) -> Vec<RectId> {
         if b.width <= 0 {
             continue;
         }
-        let r = state
-            .scene
-            .rect_create(state.layers.lock, (b.width, b.height), color);
+        let r = state.scene.rect_create(state.layers.lock, (b.width, b.height), color);
         state.scene.set_position(r, b.x, b.y);
         rects.push(r);
     }
@@ -850,9 +821,7 @@ fn cover_outputs(state: &mut State, color: [f32; 4]) -> Vec<RectId> {
 
 fn dim_progress(state: &State, now: Instant) -> f32 {
     let fade_ms = config(state).lock_fade as f32 * 1000.0;
-    let elapsed = now
-        .saturating_duration_since(state.idle.dim_since)
-        .as_millis() as f32;
+    let elapsed = now.saturating_duration_since(state.idle.dim_since).as_millis() as f32;
     (elapsed / fade_ms.max(1.0)).min(1.0)
 }
 
@@ -891,22 +860,13 @@ fn set_output_powered(state: &mut State, output: &Output, on: bool) {
         crate::wake::output_off(state, output);
     }
     if !crate::backend::set_output_power(state, output, on) {
-        log::warn!(
-            "could not set {} power {}",
-            output.name(),
-            if on { "on" } else { "off" }
-        );
+        log::warn!("could not set {} power {}", output.name(), if on { "on" } else { "off" });
         return;
     }
     if on {
         crate::netspeed::sync(state);
         crate::nightlight::output_on(state, output);
-        if state
-            .dialogs
-            .views
-            .last()
-            .is_some_and(|v| &v.output == output)
-        {
+        if state.dialogs.views.last().is_some_and(|v| &v.output == output) {
             state.redraw_top_dialog();
         }
     }
@@ -933,10 +893,8 @@ fn power_outputs(state: &mut State, outputs: Vec<Output>, on: bool) {
             )
         })
         .collect();
-    let targets: Vec<Output> = power_targets(&pairs, on)
-        .into_iter()
-        .map(|i| outputs[i].clone())
-        .collect();
+    let targets: Vec<Output> =
+        power_targets(&pairs, on).into_iter().map(|i| outputs[i].clone()).collect();
     if on {
         state.idle.powered_off.retain(|o| !outputs.contains(o));
     } else {
@@ -1044,22 +1002,13 @@ mod tests {
             notify_step(Some(Duration::from_millis(20)), false),
             Notify::After(Duration::from_millis(30))
         );
-        assert_eq!(
-            notify_step(Some(Duration::from_millis(80)), false),
-            Notify::Now
-        );
+        assert_eq!(notify_step(Some(Duration::from_millis(80)), false), Notify::Now);
     }
 
     #[test]
     fn activity_with_a_timer_armed_leaves_it_to_the_timer_even_once_due() {
-        assert_eq!(
-            notify_step(Some(Duration::from_millis(20)), true),
-            Notify::Armed
-        );
-        assert_eq!(
-            notify_step(Some(Duration::from_millis(80)), true),
-            Notify::Armed
-        );
+        assert_eq!(notify_step(Some(Duration::from_millis(20)), true), Notify::Armed);
+        assert_eq!(notify_step(Some(Duration::from_millis(80)), true), Notify::Armed);
     }
 
     fn cfg(lock: u32, off: u32) -> IdleConfig {
@@ -1074,27 +1023,18 @@ mod tests {
 
     #[test]
     fn suspend_step_is_pending_like_the_others() {
-        let c = IdleConfig {
-            suspend_after: 30,
-            ..cfg(0, 0)
-        };
+        let c = IdleConfig { suspend_after: 30, ..cfg(0, 0) };
+        assert_eq!(Steps::default().next_deadline_ms(&c, 1000, Some(1000), false), Some(29_000));
         assert_eq!(
-            Steps::default().next_deadline_ms(&c, 1000, Some(1000), false),
-            Some(29_000)
-        );
-        assert_eq!(
-            Steps {
-                suspended: true,
-                ..Steps::default()
-            }
-            .next_deadline_ms(&c, 1000, Some(1000), false),
+            Steps { suspended: true, ..Steps::default() }.next_deadline_ms(
+                &c,
+                1000,
+                Some(1000),
+                false
+            ),
             None
         );
-        let mut woke = Steps {
-            suspended: true,
-            locked_fired: true,
-            ..Steps::default()
-        };
+        let mut woke = Steps { suspended: true, locked_fired: true, ..Steps::default() };
         woke.resumed();
         assert_eq!(
             woke.next_deadline_ms(&c, 0, Some(0), false),
@@ -1106,37 +1046,20 @@ mod tests {
 
     #[test]
     fn dim_step_precedes_the_lock_by_lock_fade() {
-        let c = IdleConfig {
-            lock_fade: 5,
-            ..cfg(60, 0)
-        };
+        let c = IdleConfig { lock_fade: 5, ..cfg(60, 0) };
         assert_eq!(dim_after_ms(&c), 55_000);
+        assert_eq!(Steps::default().next_deadline_ms(&c, 1000, Some(1000), false), Some(54_000));
         assert_eq!(
-            Steps::default().next_deadline_ms(&c, 1000, Some(1000), false),
-            Some(54_000)
-        );
-        assert_eq!(
-            Steps {
-                dimming: true,
-                ..Steps::default()
-            }
-            .next_deadline_ms(&c, 56_000, Some(56_000), false),
+            Steps { dimming: true, ..Steps::default() }.next_deadline_ms(
+                &c,
+                56_000,
+                Some(56_000),
+                false
+            ),
             Some(4_000)
         );
-        assert_eq!(
-            dim_after_ms(&IdleConfig {
-                lock_fade: 5,
-                ..cfg(0, 0)
-            }),
-            0
-        );
-        assert_eq!(
-            dim_after_ms(&IdleConfig {
-                lock_fade: 90,
-                ..cfg(60, 0)
-            }),
-            1
-        );
+        assert_eq!(dim_after_ms(&IdleConfig { lock_fade: 5, ..cfg(0, 0) }), 0);
+        assert_eq!(dim_after_ms(&IdleConfig { lock_fade: 90, ..cfg(60, 0) }), 1);
     }
 
     #[test]
@@ -1158,20 +1081,21 @@ mod tests {
     #[test]
     fn fired_deadlines_drop_out() {
         assert_eq!(
-            Steps {
-                locked_fired: true,
-                ..Steps::default()
-            }
-            .next_deadline_ms(&cfg(600, 900), 600_000, Some(600_000), false),
+            Steps { locked_fired: true, ..Steps::default() }.next_deadline_ms(
+                &cfg(600, 900),
+                600_000,
+                Some(600_000),
+                false
+            ),
             Some(300_000)
         );
         assert_eq!(
-            Steps {
-                locked_fired: true,
-                screen_off: true,
-                ..Steps::default()
-            }
-            .next_deadline_ms(&cfg(600, 900), 900_000, Some(900_000), false),
+            Steps { locked_fired: true, screen_off: true, ..Steps::default() }.next_deadline_ms(
+                &cfg(600, 900),
+                900_000,
+                Some(900_000),
+                false
+            ),
             None
         );
         assert_eq!(
@@ -1183,11 +1107,12 @@ mod tests {
             Some(0)
         );
         assert_eq!(
-            Steps {
-                screen_off: true,
-                ..Steps::default()
-            }
-            .next_deadline_ms(&cfg(600, 30), 30_000, Some(30_000), false),
+            Steps { screen_off: true, ..Steps::default() }.next_deadline_ms(
+                &cfg(600, 30),
+                30_000,
+                Some(30_000),
+                false
+            ),
             Some(570_000)
         );
     }
@@ -1217,26 +1142,14 @@ mod tests {
 
     #[test]
     fn a_held_saver_leaves_the_lock_and_screen_off_on_their_timeouts() {
-        let c = IdleConfig {
-            blank_after: 60,
-            ..cfg(600, 900)
-        };
-        assert_eq!(
-            Steps::default().next_deadline_ms(&c, 100_000, None, false),
-            Some(500_000)
-        );
-        assert_eq!(
-            Steps::default().next_deadline_ms(&c, 100_000, Some(100_000), false),
-            Some(0)
-        );
+        let c = IdleConfig { blank_after: 60, ..cfg(600, 900) };
+        assert_eq!(Steps::default().next_deadline_ms(&c, 100_000, None, false), Some(500_000));
+        assert_eq!(Steps::default().next_deadline_ms(&c, 100_000, Some(100_000), false), Some(0));
     }
 
     #[test]
     fn the_saver_counts_from_the_end_of_its_hold() {
-        let c = IdleConfig {
-            blank_after: 60,
-            ..cfg(600, 900)
-        };
+        let c = IdleConfig { blank_after: 60, ..cfg(600, 900) };
         assert_eq!(
             Steps::default().next_deadline_ms(&c, 300_000, Some(10_000), false),
             Some(50_000)
@@ -1253,14 +1166,8 @@ mod tests {
             Steps::default().next_deadline_ms(&cfg(600, 0), 0, Some(0), false),
             Some(600_000)
         );
-        assert_eq!(
-            Steps::default().next_deadline_ms(&cfg(0, 0), 0, Some(0), false),
-            None
-        );
-        assert_eq!(
-            Steps::default().next_deadline_ms(&cfg(600, 900), 0, Some(0), true),
-            None
-        );
+        assert_eq!(Steps::default().next_deadline_ms(&cfg(0, 0), 0, Some(0), false), None);
+        assert_eq!(Steps::default().next_deadline_ms(&cfg(600, 900), 0, Some(0), true), None);
     }
 
     #[test]
@@ -1270,10 +1177,7 @@ mod tests {
         h.output("TEST-1", 1024, 768);
         let mut c = h.connect();
         let bare = h.bare_surface_drawn(&mut c, 10, 10);
-        assert!(
-            !shows(&h.state, &bare),
-            "a surface with no role shows nowhere"
-        );
+        assert!(!shows(&h.state, &bare), "a surface with no role shows nowhere");
         let flyout = h.map_flyout(&mut c);
         let flyout = c
             .server
@@ -1345,10 +1249,7 @@ mod tests {
             "10000 inhibitors on one surface look at it at most once a turn, not {calls} times"
         );
         assert_eq!(h.state.idle.inhibitors.len(), 1, "one entry per surface");
-        assert!(
-            !h.state.idle.was_inhibited,
-            "inhibitors on a surface with no role hold nothing"
-        );
+        assert!(!h.state.idle.was_inhibited, "inhibitors on a surface with no role hold nothing");
 
         for chunk in inhibitors.chunks(500) {
             for i in chunk {
@@ -1361,10 +1262,7 @@ mod tests {
             calls <= TURNS,
             "destroying 10000 inhibitors looks at the surface at most once a turn, not {calls} times"
         );
-        assert!(
-            h.state.idle.inhibitors.is_empty(),
-            "the last one removes the entry"
-        );
+        assert!(h.state.idle.inhibitors.is_empty(), "the last one removes the entry");
 
         let flyout = h.map_flyout(&mut c);
         let held = manager.create_inhibitor(&flyout, &c.qh(), ());
@@ -1375,10 +1273,7 @@ mod tests {
         );
         held.destroy();
         h.roundtrip(&mut c);
-        assert!(
-            !h.state.idle.was_inhibited,
-            "the idle timer runs again once its inhibitor goes"
-        );
+        assert!(!h.state.idle.was_inhibited, "the idle timer runs again once its inhibitor goes");
     }
 
     #[test]
@@ -1389,17 +1284,12 @@ mod tests {
         let mut c = h.connect();
         let bare = h.bare_client_surface(&mut c);
         let manager: ZwpIdleInhibitManagerV1 = c.bind("zwp_idle_inhibit_manager_v1", 1);
-        let _held: Vec<_> = (0..3)
-            .map(|_| manager.create_inhibitor(&bare, &c.qh(), ()))
-            .collect();
+        let _held: Vec<_> = (0..3).map(|_| manager.create_inhibitor(&bare, &c.qh(), ())).collect();
         h.roundtrip(&mut c);
         assert_eq!(h.state.idle.inhibitors.len(), 1);
         bare.destroy();
         h.roundtrip(&mut c);
-        assert!(
-            h.state.idle.inhibitors.is_empty(),
-            "the surface's entry goes with it"
-        );
+        assert!(h.state.idle.inhibitors.is_empty(), "the surface's entry goes with it");
         assert!(!h.state.idle.inhibitors_changed, "the turn applied it");
         assert!(!h.state.idle.was_inhibited);
     }
@@ -1418,10 +1308,7 @@ mod tests {
             .expect("the flyout on the compositor's side");
         IdleInhibitHandler::inhibit(&mut h.state, flyout);
         idle_for(&mut h.state, Duration::from_secs(61));
-        assert!(
-            !h.state.idle.steps.screen_off,
-            "the inhibitor holds the outputs on"
-        );
+        assert!(!h.state.idle.steps.screen_off, "the inhibitor holds the outputs on");
         assert!(h.state.idle.was_inhibited);
     }
 
@@ -1511,10 +1398,7 @@ mod tests {
             h.state.idle.notifier.notify_activity(&seat);
             h.run_for(150);
             h.roundtrip(&mut c);
-            assert!(
-                c.side.idle.is_empty(),
-                "150 ms after the input, still active"
-            );
+            assert!(c.side.idle.is_empty(), "150 ms after the input, still active");
             h.run_for(100);
             h.roundtrip(&mut c);
             assert_eq!(c.side.idle, [true], "idle 200 ms after the input");
@@ -1565,22 +1449,13 @@ mod tests {
             crate::lockview::lock(&mut h.state);
             crate::idle::notify_activity(&mut h.state);
             idle(&mut h, 5000);
-            assert!(
-                !h.state.idle.steps.screen_off,
-                "locked, the outputs stay powered"
-            );
+            assert!(!h.state.idle.steps.screen_off, "locked, the outputs stay powered");
             assert!(!h.state.idle.steps.suspended, "locked, no standby");
 
             h.ei_close(peer);
             h.run_for(100);
-            assert!(
-                h.state.idle.steps.screen_off,
-                "the outputs go off once the sender is gone"
-            );
-            assert!(
-                h.state.idle.steps.suspended,
-                "standby once the sender is gone"
-            );
+            assert!(h.state.idle.steps.screen_off, "the outputs go off once the sender is gone");
+            assert!(h.state.idle.steps.suspended, "standby once the sender is gone");
         }
 
         #[test]
@@ -1601,10 +1476,7 @@ mod tests {
             crate::backend::activate_session(&mut h.state);
             crate::idle::config_changed(&mut h.state);
             h.run_for(100);
-            assert!(
-                !h.state.idle.steps.suspended,
-                "no standby right after the return"
-            );
+            assert!(!h.state.idle.steps.suspended, "no standby right after the return");
             idle(&mut h, 3000);
             assert!(h.state.idle.steps.suspended, "standby 3 s after the return");
         }
@@ -1615,18 +1487,12 @@ mod tests {
             crate::power::remote_elsewhere_changed(&mut h.state, true);
             crate::idle::setup(&mut h.state);
             idle(&mut h, 3500);
-            assert!(
-                h.state.idle.steps.screen_off,
-                "this console's outputs go off"
-            );
+            assert!(h.state.idle.steps.screen_off, "this console's outputs go off");
             assert!(!h.state.idle.steps.suspended, "no standby");
 
             crate::power::remote_elsewhere_changed(&mut h.state, false);
             h.run_for(100);
-            assert!(
-                h.state.idle.steps.suspended,
-                "standby once the client is gone"
-            );
+            assert!(h.state.idle.steps.suspended, "standby once the client is gone");
         }
 
         #[test]
@@ -1704,22 +1570,18 @@ mod tests {
             crate::lockview::unlock(&mut h.state);
             assert!(!h.state.console_locked());
             idle(&mut h, 30);
-            assert!(
-                !h.state.console_locked(),
-                "the clock restarts at the unlock"
-            );
+            assert!(!h.state.console_locked(), "the clock restarts at the unlock");
             idle(&mut h, 31);
-            assert!(
-                h.state.console_locked(),
-                "locked again 61 s after the unlock"
-            );
+            assert!(h.state.console_locked(), "locked again 61 s after the unlock");
         }
 
         fn record(h: &mut Harness) {
             let output = h.state.scene.outputs()[0].clone();
-            h.state.recording = Some(crate::screenrecord::Recording::running(
-                crate::screenrecord::Target { output, area: None },
-            ));
+            h.state.recording =
+                Some(crate::screenrecord::Recording::running(crate::screenrecord::Target {
+                    output,
+                    area: None,
+                }));
             crate::idle::inhibition_changed(&mut h.state);
         }
 

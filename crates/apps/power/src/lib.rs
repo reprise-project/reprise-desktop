@@ -126,9 +126,7 @@ struct Charged {
 
 fn toggle(device: &str, on: bool) -> Charged {
     Charged {
-        failed: charge::set(device, on)
-            .err()
-            .map(|e| e.map(|told| reprisebus::told_text!(told))),
+        failed: charge::set(device, on).err().map(|e| e.map(|told| reprisebus::told_text!(told))),
         // Tests leave the system bus alone.
         limit: if cfg!(test) { None } else { charge::read() },
     }
@@ -158,11 +156,7 @@ fn low_balloon(pct: u8, saving: bool) -> News {
     } else {
         tr!("low-battery-text", pct = pct)
     };
-    News {
-        title: tr!("low-battery-title"),
-        body,
-        alarm: true,
-    }
+    News { title: tr!("low-battery-title"), body, alarm: true }
 }
 
 /// For the tray and the Power Meter alike; an alarm at 0 is off, never "low".
@@ -233,15 +227,10 @@ impl PowerApp {
                 self.waiting = None;
                 self.notify(News {
                     title: tr!("critical-battery-title"),
-                    body: tr!(
-                        "critical-battery-text",
-                        pct = pct.to_string(),
-                        action = action
-                    ),
+                    body: tr!("critical-battery-text", pct = pct.to_string(), action = action),
                     alarm: true,
                 });
-                self.commands
-                    .critical(action, reprisebus::tray::critical_turn_off)
+                self.commands.critical(action, reprisebus::tray::critical_turn_off)
             }
         }
     }
@@ -286,14 +275,10 @@ impl PowerApp {
     }
 
     fn wait_for_hold(&mut self, low: Option<u8>) {
-        self.waiting = Some(Waiting {
-            low,
-            until: Instant::now() + HOLD_WAIT,
-        });
+        self.waiting = Some(Waiting { low, until: Instant::now() + HOLD_WAIT });
         if let Some(w) = self.waker.clone() {
-            let spawned = std::thread::Builder::new()
-                .name("reprise-power-wait".into())
-                .spawn(move || {
+            let spawned =
+                std::thread::Builder::new().name("reprise-power-wait".into()).spawn(move || {
                     std::thread::sleep(HOLD_WAIT);
                     w.wake();
                 });
@@ -352,10 +337,7 @@ impl PowerApp {
 
     fn ensure(&mut self, ctx: &mut Ctx) {
         self.follow_nav_icon(ctx);
-        let icon = ctx
-            .icons
-            .get(NAV_ICON, 32)
-            .or_else(|| ctx.icons.get("battery", 32));
+        let icon = ctx.icons.get(NAV_ICON, 32).or_else(|| ctx.icons.get("battery", 32));
         self.build(Some(icon));
     }
 
@@ -375,10 +357,7 @@ impl PowerApp {
             return;
         };
         let forms = ctx.forms();
-        let p = Paint {
-            s: 1,
-            ..forms.paint()
-        };
+        let p = Paint { s: 1, ..forms.paint() };
         s.restyle(page::inks(&p).is_some());
         s.follow_interface(reprisekit::interfaces::interface_of(&ctx.theme));
         s.sheet.drawn_with(&p);
@@ -398,9 +377,7 @@ impl PowerApp {
             return Vec::new();
         };
         let go = |rows: Vec<(MenuItem, Option<String>)>| -> Vec<(MenuItem, Option<Pick>)> {
-            (rows.into_iter())
-                .map(|(m, t)| (m, t.map(Pick::Go)))
-                .collect()
+            (rows.into_iter()).map(|(m, t)| (m, t.map(Pick::Go))).collect()
         };
         match m {
             propsheet::RowMenu::Recent => (s.sheet.recent().into_iter())
@@ -424,10 +401,7 @@ impl PowerApp {
             false => panel::Target::parse(text),
         };
         match target.and_then(|t| t.argv(ME)) {
-            Some(argv) => Reply {
-                spawn: vec![argv],
-                ..Reply::redraw()
-            },
+            Some(argv) => Reply { spawn: vec![argv], ..Reply::redraw() },
             None => Reply::redraw(),
         }
     }
@@ -465,10 +439,7 @@ impl PowerApp {
                 return;
             }
             None => {
-                log::warn!(
-                    "{} does not answer; the last settings stay",
-                    self.path.display()
-                );
+                log::warn!("{} does not answer; the last settings stay", self.path.display());
                 self.no_guess();
                 return;
             }
@@ -620,10 +591,9 @@ impl PowerApp {
         let done = match self.charging.as_ref().map(Receiver::try_recv) {
             None | Some(Err(TryRecvError::Empty)) => return,
             Some(Ok(c)) => c,
-            Some(Err(TryRecvError::Disconnected)) => Charged {
-                limit: self.power.limit.clone(),
-                failed: None,
-            },
+            Some(Err(TryRecvError::Disconnected)) => {
+                Charged { limit: self.power.limit.clone(), failed: None }
+            }
         };
         self.charging = None;
         self.power.limit = done.limit;
@@ -685,8 +655,7 @@ impl PowerApp {
             }
             sheet::Outcome::Go(t) if panel::unknown(&t) => {
                 let icon = self.error_icon.icon().cloned();
-                self.error
-                    .show(&tr!("error-title"), panel::not_found(&t), icon);
+                self.error.show(&tr!("error-title"), panel::not_found(&t), icon);
                 if let Some(s) = &mut self.sheet {
                     s.sheet.retype(&t);
                 }
@@ -704,12 +673,7 @@ impl PowerApp {
     fn wake(&mut self) -> Reply {
         self.charged();
         self.take_sleeps();
-        for held in self
-            .hold
-            .as_ref()
-            .map(profiles::Hold::answers)
-            .unwrap_or_default()
-        {
+        for held in self.hold.as_ref().map(profiles::Hold::answers).unwrap_or_default() {
             if let Some(balloon) = self.hold_answered(held) {
                 self.notify(balloon);
             }
@@ -721,10 +685,7 @@ impl PowerApp {
         for why in refused.unwrap_or_default() {
             self.fail(tr!("profile-failed", error = why));
         }
-        let fresh_profiles = self
-            .profile_snapshots
-            .as_ref()
-            .and_then(|rx| rx.try_iter().last());
+        let fresh_profiles = self.profile_snapshots.as_ref().and_then(|rx| rx.try_iter().last());
         let profiles_moved = fresh_profiles.is_some();
         if let Some(p) = fresh_profiles {
             if p.owner != self.profiles.owner {
@@ -761,21 +722,14 @@ impl PowerApp {
         let msgs: Vec<tray::TrayMsg> = self
             .msgs
             .as_ref()
-            .map(|rx| {
-                rx.try_iter()
-                    .filter_map(|m| tray::translate(m, &self.profiles))
-                    .collect()
-            })
+            .map(|rx| rx.try_iter().filter_map(|m| tray::translate(m, &self.profiles)).collect())
             .unwrap_or_default();
         let raised = !msgs.is_empty();
         let mut shown = None;
         for msg in msgs {
             match msg {
                 tray::TrayMsg::Exit => {
-                    return Reply {
-                        quit: true,
-                        ..Reply::none()
-                    };
+                    return Reply { quit: true, ..Reply::none() };
                 }
                 tray::TrayMsg::KeepAwake => self.set_awake(self.awake.is_none()),
                 tray::TrayMsg::Profile(name) => self.set_profile(name),
@@ -797,10 +751,8 @@ impl PowerApp {
                 }
             }
         }
-        let spawn: Vec<Vec<std::ffi::OsString>> = spawn
-            .map(|cmd| vec!["sh".into(), "-c".into(), cmd.into()])
-            .into_iter()
-            .collect();
+        let spawn: Vec<Vec<std::ffi::OsString>> =
+            spawn.map(|cmd| vec!["sh".into(), "-c".into(), cmd.into()]).into_iter().collect();
         Reply {
             redraw: true,
             spawn,
@@ -872,10 +824,7 @@ impl App for PowerApp {
         // A wake (the tray opening the window, a look change) returns before the sheet is
         // laid out for the look; the size asked below is the restyled sheet's.
         self.restyle(ctx);
-        let client = self
-            .sheet
-            .as_ref()
-            .map_or(sheet::CLIENT, sheet::Sheet::size);
+        let client = self.sheet.as_ref().map_or(sheet::CLIENT, sheet::Sheet::size);
         let (w, h) = self.forms.text.size(client);
         let row = self.sheet.as_ref().map_or(0, |s| s.sheet.row_height());
         let size = (w, h + row);
@@ -897,10 +846,7 @@ impl App for PowerApp {
             propsheet::draw(
                 c,
                 &ctx.text,
-                &Paint {
-                    s: 1,
-                    ..forms.paint()
-                },
+                &Paint { s: 1, ..forms.paint() },
                 &s.sheet,
                 true,
                 forms.fonts.size_px,
@@ -973,11 +919,7 @@ impl PowerApp {
                 Event::Key(k) => Some(menu.key(k, ctx)),
                 Event::Pointer(PointerInput::Press { x, y, .. }) => Some(menu.press(*x, *y, ctx)),
                 Event::Pointer(PointerInput::Motion { x, y }) => {
-                    Some(if menu.motion(*x, *y, ctx) {
-                        Step::Redraw
-                    } else {
-                        Step::None
-                    })
+                    Some(if menu.motion(*x, *y, ctx) { Step::Redraw } else { Step::None })
                 }
                 _ => None,
             };
@@ -1090,11 +1032,8 @@ mod tests {
         tx.send(told.clone()).unwrap();
         let waker = repriseapp::Waker::noop();
         let setter = profiles::Setter::start(move || Ok(me.clone()), tx, waker);
-        let mut app = PowerApp {
-            profile_snapshots: Some(rx),
-            setter: Some(setter),
-            ..PowerApp::default()
-        };
+        let mut app =
+            PowerApp { profile_snapshots: Some(rx), setter: Some(setter), ..PowerApp::default() };
         app.wake();
         app.set_profile("power-saver".into());
         assert_eq!(app.profiles.active, "power-saver");
@@ -1112,27 +1051,20 @@ mod tests {
         reprisekit::pins::fonts();
         let mut got = Vec::new();
         for mode in [Mode::Light, Mode::Dark] {
-            let g = Settings {
-                mode,
-                ..Settings::default()
-            };
+            let g = Settings { mode, ..Settings::default() };
             let theme =
                 reprisekit::interfaces::theme_with(Interface::Glass, Default::default(), false, &g);
             let mut ctx = ctx(theme);
             let mut app = PowerApp {
-                power: Power {
-                    battery: Some(Battery::default()),
-                    ..Power::default()
-                },
+                power: Power { battery: Some(Battery::default()), ..Power::default() },
                 ..PowerApp::default()
             };
             app.build(None);
             app.event(repriseapp::MAIN, Event::Resized, &mut ctx);
             let s = &app.sheet.as_ref().unwrap().sheet;
             assert_eq!(s.tabs.open, sheet::TAB_SCHEMES);
-            let labels: Vec<&str> = (s.row.crumbs.crumbs.iter())
-                .map(|c| c.label.as_str())
-                .collect();
+            let labels: Vec<&str> =
+                (s.row.crumbs.crumbs.iter()).map(|c| c.label.as_str()).collect();
             assert_eq!(labels, ["Control Panel", "System", "Power Options"]);
             let row_h = s.row_height();
             assert!(row_h > 0, "the row is on");
@@ -1155,22 +1087,14 @@ mod tests {
         let path = std::env::temp_dir().join(format!("reprise-power-{}.toml", std::process::id()));
         std::fs::write(&path, "[power]\nbattery_low = 10\n").unwrap();
         let (tx, rx) = std::sync::mpsc::channel();
-        let mut app = PowerApp {
-            path: path.clone(),
-            snapshots: Some(rx),
-            ..PowerApp::default()
-        };
+        let mut app = PowerApp { path: path.clone(), snapshots: Some(rx), ..PowerApp::default() };
         app.reload_settings();
         std::fs::write(&path, "[power]\nbattery_low = 50\n").unwrap();
         tx.send(Power {
             lid: false,
             available: true,
             on_battery: true,
-            battery: Some(Battery {
-                state: State::Discharging,
-                percent: 40,
-                ..Battery::default()
-            }),
+            battery: Some(Battery { state: State::Discharging, percent: 40, ..Battery::default() }),
             limit: None,
         })
         .unwrap();
@@ -1186,11 +1110,7 @@ mod tests {
             lid: false,
             available: true,
             on_battery: true,
-            battery: Some(Battery {
-                state: State::Discharging,
-                percent: 8,
-                ..Battery::default()
-            }),
+            battery: Some(Battery { state: State::Discharging, percent: 8, ..Battery::default() }),
             limit: None,
         };
         let offered = |active: &str| profiles::Profiles {
@@ -1198,10 +1118,7 @@ mod tests {
             active: active.into(),
             ..profiles::Profiles::default()
         };
-        let mut app = PowerApp {
-            power: low.clone(),
-            ..PowerApp::default()
-        };
+        let mut app = PowerApp { power: low.clone(), ..PowerApp::default() };
         assert!(!app.check_saver(), "no daemon yet");
         app.profiles = offered("balanced");
         assert!(app.check_saver());
@@ -1213,11 +1130,7 @@ mod tests {
         };
         assert!(!app.check_saver(), "already on power saver");
         assert_ne!(app.saver, alarms::Saver::default(), "but held");
-        let mut app = PowerApp {
-            power: low,
-            profiles: offered("balanced"),
-            ..PowerApp::default()
-        };
+        let mut app = PowerApp { power: low, profiles: offered("balanced"), ..PowerApp::default() };
         app.settings.low_battery_saver = false;
         assert!(!app.check_saver());
         assert_eq!(app.saver, alarms::Saver::default());
@@ -1248,15 +1161,8 @@ mod tests {
         let saving = app.check_saver();
         assert_eq!(app.check_alarms(saving), None);
         let asked = Instant::now();
-        assert_eq!(
-            app.hold_overdue(asked),
-            None,
-            "the balloon waits for the answer"
-        );
-        assert_eq!(
-            app.hold_overdue(asked + HOLD_WAIT),
-            Some(low_balloon(8, false))
-        );
+        assert_eq!(app.hold_overdue(asked), None, "the balloon waits for the answer");
+        assert_eq!(app.hold_overdue(asked + HOLD_WAIT), Some(low_balloon(8, false)));
         assert_eq!(app.hold_answered(true), None, "a late hold shows nothing");
         assert_ne!(app.saver, alarms::Saver::default(), "and keeps power saver");
     }
@@ -1321,10 +1227,7 @@ mod tests {
         assert!(made.is_ok_and(|s| s.success()), "mkfifo");
         let half = dir.join("half.toml");
         std::fs::write(&half, "[power]\ncritical_action = \"stan").unwrap();
-        for (path, known) in [&hangs, &dir, &half]
-            .iter()
-            .flat_map(|&p| [(p, true), (p, false)])
-        {
+        for (path, known) in [&hangs, &dir, &half].iter().flat_map(|&p| [(p, true), (p, false)]) {
             let (mut app, sent) = low_on_battery();
             app.path = path.clone();
             app.known = known;
@@ -1348,21 +1251,13 @@ mod tests {
     #[test]
     fn a_sheet_opened_from_the_tray_shows_what_logind_says_it_cannot_do() {
         let (tx, rx) = std::sync::mpsc::channel();
-        let mut app = PowerApp {
-            msgs: Some(rx),
-            ..PowerApp::default()
-        };
-        tx.send(reprisetray::Rows::clicked(&tray::TrayMsg::OpenProperties))
-            .unwrap();
+        let mut app = PowerApp { msgs: Some(rx), ..PowerApp::default() };
+        tx.send(reprisetray::Rows::clicked(&tray::TrayMsg::OpenProperties)).unwrap();
         app.wake();
         let asked = app.asked_sleeps.as_ref().expect("logind is asked");
         asked.recv_timeout(reprisebus::testbus::CEILING).unwrap();
         let (tx, rx) = std::sync::mpsc::channel();
-        tx.send(sheet::Sleeps {
-            no_hibernation: true,
-            ..sheet::Sleeps::default()
-        })
-        .unwrap();
+        tx.send(sheet::Sleeps { no_hibernation: true, ..sheet::Sleeps::default() }).unwrap();
         app.asked_sleeps = Some(rx);
         let rows = |app: &PowerApp| {
             let s = app.sheet.as_ref().unwrap();
@@ -1432,11 +1327,7 @@ mod tests {
         let saving = app.check_saver();
         assert!(saving);
         assert_eq!(app.check_alarms(saving), None);
-        assert_eq!(
-            app.waiting.as_ref().map(|w| w.low),
-            Some(Some(8)),
-            "the low balloon waits"
-        );
+        assert_eq!(app.waiting.as_ref().map(|w| w.low), Some(Some(8)), "the low balloon waits");
         assert_eq!(
             app.hold_answered(false),
             Some(low_balloon(8, false)),
@@ -1487,10 +1378,7 @@ mod tests {
 
     #[test]
     fn the_handoff_waits_for_the_wake_that_shows_the_window() {
-        let handoff = reprisebus::instance::Handoff {
-            token: Some("t".into()),
-            by_key: true,
-        };
+        let handoff = reprisebus::instance::Handoff { token: Some("t".into()), by_key: true };
         let (tx, rx) = std::sync::mpsc::channel();
         let mut app = PowerApp {
             tray: Some(reprisetray::TrayHandle::holding(handoff.clone())),
@@ -1499,8 +1387,7 @@ mod tests {
             ..PowerApp::default()
         };
         assert_eq!(app.wake().activate, None);
-        tx.send(reprisetray::Rows::clicked(&tray::TrayMsg::OpenProperties))
-            .unwrap();
+        tx.send(reprisetray::Rows::clicked(&tray::TrayMsg::OpenProperties)).unwrap();
         assert_eq!(app.wake().activate, Some((repriseapp::MAIN, handoff)));
     }
 
@@ -1542,9 +1429,7 @@ mod tests {
             .unwrap()
             .control
         {
-            form::Control::Check {
-                checked, enabled, ..
-            } => (*checked, *enabled),
+            form::Control::Check { checked, enabled, .. } => (*checked, *enabled),
             c => panic!("a check box, not {c:?}"),
         }
     }
@@ -1560,11 +1445,7 @@ mod tests {
         ] {
             let (mut app, tx) = toggled();
             assert_eq!(check(&app), (true, false));
-            tx.send(Charged {
-                limit: Some(bat(false)),
-                failed,
-            })
-            .unwrap();
+            tx.send(Charged { limit: Some(bat(false)), failed }).unwrap();
             app.wake();
             assert!(app.charging.is_none());
             assert_eq!(app.error.shown().map(|b| b.fields.text.as_str()), said);
@@ -1614,11 +1495,7 @@ mod tests {
         app.awake = Some(7);
         app.sheet = None;
         app.build(None);
-        assert_eq!(
-            awake_checks(&app).0,
-            Some(true),
-            "a new sheet shows the held cookie"
-        );
+        assert_eq!(awake_checks(&app).0, Some(true), "a new sheet shows the held cookie");
     }
 
     #[test]
@@ -1627,10 +1504,7 @@ mod tests {
         let reply = app.outcome(sheet::Outcome::Go("zzz".into()));
         assert!(reply.spawn.is_empty());
         let said = app.error.shown().map(|b| b.fields.text.clone());
-        assert_eq!(
-            said.as_deref(),
-            Some("Cannot find 'zzz'. Check the spelling and try again.")
-        );
+        assert_eq!(said.as_deref(), Some("Cannot find 'zzz'. Check the spelling and try again."));
     }
 
     #[test]
@@ -1638,16 +1512,9 @@ mod tests {
         let target = "program:reprise-network.desktop";
         assert!(super::PowerApp::nav_go(target, true).spawn.is_empty());
         let printers = super::PowerApp::nav_go("Printers", true).spawn;
-        assert_eq!(
-            printers,
-            [vec![std::ffi::OsString::from("reprise-printers")]]
-        );
+        assert_eq!(printers, [vec![std::ffi::OsString::from("reprise-printers")]]);
         assert!(!super::PowerApp::nav_go(target, false).spawn.is_empty());
-        assert!(
-            !super::PowerApp::nav_go("heading:system", true)
-                .spawn
-                .is_empty()
-        );
+        assert!(!super::PowerApp::nav_go("heading:system", true).spawn.is_empty());
     }
 
     #[test]

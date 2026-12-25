@@ -24,10 +24,7 @@ pub fn decode_with(decoders: &Decoders, bytes: &[u8]) -> Result<Bitmap, String> 
 }
 
 pub fn decode_canvas(decoders: &Decoders, bytes: &[u8]) -> Result<Canvas, String> {
-    decoders
-        .decode(bytes, (u32::MAX, u32::MAX), Budget::viewer())
-        .map(|d| d.canvas)
-        .map_err(unread)
+    decoders.decode(bytes, (u32::MAX, u32::MAX), Budget::viewer()).map(|d| d.canvas).map_err(unread)
 }
 
 fn unread(why: Unread) -> String {
@@ -48,9 +45,7 @@ pub fn open(path: &Path) -> Result<(Doc, Option<Stamp>), String> {
 pub fn open_with(decoders: &Decoders, path: &Path) -> Result<(Doc, Option<Stamp>), String> {
     let stamp = Stamp::of(path);
     let bytes = read(path)?;
-    let d = decoders
-        .decode_to_save(&bytes, Budget::viewer())
-        .map_err(unread)?;
+    let d = decoders.decode_to_save(&bytes, Budget::viewer()).map_err(unread)?;
     let mut doc = Doc::new(Bitmap::from_canvas(&d.canvas));
     doc.profile = d.profile;
     doc.exif = exif::tiff_of(&bytes).and_then(|tiff| orient::without_pictures(&tiff));
@@ -108,11 +103,7 @@ pub struct Said {
 
 impl Said {
     pub fn of(doc: &Doc) -> Said {
-        Said {
-            exif: doc.exif.clone(),
-            text: doc.text.clone(),
-            profile: doc.profile.clone(),
-        }
+        Said { exif: doc.exif.clone(), text: doc.text.clone(), profile: doc.profile.clone() }
     }
 }
 
@@ -125,12 +116,7 @@ pub fn encode_with(
 ) -> Result<Coded, String> {
     let size = (img.w as u32, img.h as u32);
     encode(img, how, said.profile.rgb()).map(|coded| Coded {
-        bytes: exif::carried(
-            said.text.carried(coded.bytes, how),
-            how,
-            said.exif.as_deref(),
-            size,
-        ),
+        bytes: exif::carried(said.text.carried(coded.bytes, how), how, said.exif.as_deref(), size),
         ..coded
     })
 }
@@ -222,11 +208,7 @@ mod tests {
         assert_eq!(load(&path).unwrap(), sample());
         let mode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
         assert_eq!(mode, 0o640);
-        assert_eq!(
-            std::fs::read_dir(dir.path()).unwrap().count(),
-            1,
-            "no temporary file left"
-        );
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1, "no temporary file left");
     }
 
     #[test]
@@ -269,8 +251,7 @@ mod tests {
         let mut bytes = Vec::new();
         let mut enc = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut bytes, 100);
         enc.set_exif_metadata(exif.to_vec()).unwrap();
-        enc.write_image(img.as_raw(), 8, 4, image::ExtendedColorType::Rgb8)
-            .unwrap();
+        enc.write_image(img.as_raw(), 8, 4, image::ExtendedColorType::Rgb8).unwrap();
         let b = decode(&bytes).unwrap();
         assert_eq!((b.w, b.h), (4, 8));
         let [_, r, _, bl] = b.get(1, 1).unwrap().to_be_bytes();

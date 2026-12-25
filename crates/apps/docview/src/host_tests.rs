@@ -26,10 +26,7 @@ fn test_ctx() -> Ctx {
     .with_size((560, 400))
 }
 
-const LIMITS: Limits = Limits {
-    file: 1 << 20,
-    cpu_seconds: 60,
-};
+const LIMITS: Limits = Limits { file: 1 << 20, cpu_seconds: 60 };
 
 /// The renderer's replies to opening `file` and to `jobs`, from one run of [`render::serve`].
 fn serve(file: &[u8], jobs: &[Job]) -> Vec<u8> {
@@ -57,11 +54,7 @@ fn open_in(mut v: Viewer, file: Vec<u8>) -> Viewer {
     let doc = proto::read_opened(&mut out.as_slice())
         .unwrap()
         .map_err(|_| OpenError::Unreadable("fixture".into()));
-    v.handle(Msg::Opened {
-        generation: v.generation,
-        doc,
-        bytes: Some(Arc::new(file)),
-    });
+    v.handle(Msg::Opened { generation: v.generation, doc, bytes: Some(Arc::new(file)) });
     v
 }
 
@@ -130,10 +123,7 @@ fn wake(v: &mut Viewer, ctx: &mut Ctx) -> Reply {
 }
 
 fn key(v: &mut Viewer, sym: u32, ctrl: bool, ctx: &mut Ctx) -> Reply {
-    let mods = Mods {
-        ctrl,
-        ..Mods::default()
-    };
+    let mods = Mods { ctrl, ..Mods::default() };
     let ev = Event::Key(KeyInput {
         sym,
         utf8: None,
@@ -209,19 +199,13 @@ fn previous_and_next_draw_reprise_s_page_glyphs_and_grey_apart_from_live() {
     let b = v.chrome(&ctx).unwrap().fit.rects;
     let live_next = tinted(&c, b[3]);
     assert_eq!(tinted(&c, b[2]), 0, "a greyed Previous draws in greys");
-    assert!(
-        live_next > 20,
-        "a live Next draws its blue arrow: {live_next}"
-    );
+    assert!(live_next > 20, "a live Next draws its blue arrow: {live_next}");
     v.go_to(2, &ctx);
     v.sync_menus();
     let c = settle(&mut v, &mut ctx, 1);
     assert_eq!(v.current, 2, "the last page is current");
     assert_eq!(tinted(&c, b[3]), 0, "a greyed Next draws in greys");
-    assert!(
-        tinted(&c, b[2]) > 20,
-        "a live Previous draws its blue arrow"
-    );
+    assert!(tinted(&c, b[2]) > 20, "a live Previous draws its blue arrow");
 }
 
 #[test]
@@ -237,20 +221,11 @@ fn a_narrow_window_folds_the_toolbar_into_a_more_menu_and_halves_the_sidebar() {
             settle(&mut v, &mut ctx, s);
             let ch = v.chrome(&ctx).unwrap();
             let more = ch.fit.more.expect("the buttons past the room fold");
-            assert!(
-                ch.fit.rects.len() < v.tools.bar.items.len(),
-                "{i:?}: some fold"
-            );
-            assert!(
-                ch.fit.rects.last().unwrap().right() <= more.x,
-                "{i:?}: none under »"
-            );
+            assert!(ch.fit.rects.len() < v.tools.bar.items.len(), "{i:?}: some fold");
+            assert!(ch.fit.rects.last().unwrap().right() <= more.x, "{i:?}: none under »");
             assert!(more.right() <= 300, "{i:?}: » in the window");
             let side = v.side_layout(&ctx).unwrap();
-            assert!(
-                side.header.width <= 150,
-                "{i:?}: the sidebar takes half the window at most"
-            );
+            assert!(side.header.width <= 150, "{i:?}: the sidebar takes half the window at most");
             let (x, y) = (more.x + more.width / 2, more.y + more.height / 2);
             pointer(&mut v, PointerInput::Motion { x, y }, &mut ctx);
             let c = settle(&mut v, &mut ctx, s);
@@ -269,15 +244,8 @@ fn a_narrow_window_folds_the_toolbar_into_a_more_menu_and_halves_the_sidebar() {
                 }),
                 &mut ctx,
             );
-            assert!(
-                v.popup(MAIN, &ctx).is_none(),
-                "{i:?}: a row closes the menu"
-            );
-            assert_eq!(
-                v.zoom,
-                Zoom::Ratio(1.0),
-                "{i:?}: Actual Size from the » menu"
-            );
+            assert!(v.popup(MAIN, &ctx).is_none(), "{i:?}: a row closes the menu");
+            assert_eq!(v.zoom, Zoom::Ratio(1.0), "{i:?}: Actual Size from the » menu");
         }
     }
     let file = reprisekit::crate_dir!().join("tests/pins/narrow_window.txt");
@@ -317,22 +285,14 @@ fn the_more_menu_greys_and_checks_its_rows_as_the_menu_bar_does() {
     let mut ctx = test_ctx();
     v.toggle_side(Side::Thumbnails, &ctx);
     settle(&mut v, &mut ctx, 1);
-    let rows: Vec<_> = (v
-        .more_rows(&reprisekit::controls::toolbar::Fit::default())
-        .into_iter())
-    .map(|(item, act)| match item {
-        MenuItem::Entry {
-            enabled, checked, ..
-        } => (enabled, checked, act.is_some()),
-        _ => panic!("a separator in the » menu"),
-    })
-    .collect();
+    let rows: Vec<_> = (v.more_rows(&reprisekit::controls::toolbar::Fit::default()).into_iter())
+        .map(|(item, act)| match item {
+            MenuItem::Entry { enabled, checked, .. } => (enabled, checked, act.is_some()),
+            _ => panic!("a separator in the » menu"),
+        })
+        .collect();
     assert_eq!(rows.len(), 10, "every button folds into the » menu");
-    assert_eq!(
-        rows[0],
-        (true, true, true),
-        "Thumbnails is checked while its pane is open"
-    );
+    assert_eq!(rows[0], (true, true, true), "Thumbnails is checked while its pane is open");
     assert_eq!(
         rows[1],
         (false, false, false),
@@ -359,16 +319,8 @@ fn the_main_window_is_pinned_per_interface_and_scale() {
             got.push((format!("{i:?}@{s} found"), fnv(&c)));
             v.toggle_side(Side::Bookmarks, &ctx);
             v.doc.as_mut().unwrap().outline = vec![
-                Entry {
-                    depth: 0,
-                    title: "Cover".into(),
-                    page: Some(0),
-                },
-                Entry {
-                    depth: 1,
-                    title: "Back".into(),
-                    page: Some(2),
-                },
+                Entry { depth: 0, title: "Cover".into(), page: Some(0) },
+                Entry { depth: 1, title: "Back".into(), page: Some(2) },
             ];
             v.outline = sidebar::outline_tree(&v.doc.as_ref().unwrap().outline);
             v.failed.insert(1);
@@ -406,26 +358,14 @@ fn find_next_picks_each_match_down_the_pages_round_to_the_first_then_says_none_i
     let at = |p: u32| Some(((p, 0), (p, 4)));
     assert_eq!(picked[0].0, at(0));
     assert_eq!(picked[1].0, at(1));
-    assert_eq!(
-        (picked[2].0, picked[2].1),
-        (at(2), 2),
-        "the match on page 3 scrolled to"
-    );
+    assert_eq!((picked[2].0, picked[2].1), (at(2), 2), "the match on page 3 scrolled to");
     assert!(picked[0].2, "the first search waited for the page's text");
     assert!(!picked[3].2, "page 1's text is kept");
     assert_eq!(picked[3].0, at(0), "round to the first");
     v.last_find.up = true;
     key(&mut v, keysym::F3, false, &mut ctx);
-    assert_eq!(
-        v.picked(),
-        at(2),
-        "up from the first goes round to the last"
-    );
-    v.last_find = Query {
-        text: "page".into(),
-        match_case: true,
-        up: false,
-    };
+    assert_eq!(v.picked(), at(2), "up from the first goes round to the last");
+    v.last_find = Query { text: "page".into(), match_case: true, up: false };
     key(&mut v, keysym::F3, false, &mut ctx);
     assert!(v.error.is_shown(), "no lower-case match says so");
     assert_eq!(v.picked(), at(2), "and leaves the selection");
@@ -446,11 +386,7 @@ fn find_lights_every_hit_in_view_but_the_current_one_until_the_pick_changes() {
     assert_eq!(lit(&v), [0, 1, 1], "the hits in view but the current one");
     key(&mut v, keysym::F3, false, &mut ctx);
     settle(&mut v, &mut ctx, 1);
-    assert_eq!(
-        lit(&v),
-        [1, 0, 1],
-        "the last hit is lit once the next is current"
-    );
+    assert_eq!(lit(&v), [1, 0, 1], "the last hit is lit once the next is current");
     key(&mut v, 0x61, true, &mut ctx);
     settle(&mut v, &mut ctx, 1);
     assert_eq!(lit(&v), [0, 0, 0], "another pick puts them out");
@@ -466,11 +402,7 @@ fn a_match_under_the_find_dialogs_corner_scrolls_clear_of_it() {
     v.open_find();
     v.last_find.text = "Page 3".into();
     ctx.output_size = Some((1920, 1080));
-    assert_eq!(
-        v.find_cover(&ctx),
-        None,
-        "room beside the viewer wherever it sits"
-    );
+    assert_eq!(v.find_cover(&ctx), None, "room beside the viewer wherever it sits");
     ctx.maximized = true;
     let cover = v.find_cover(&ctx).unwrap();
     let under = |v: &mut Viewer, ctx: &Ctx| {
@@ -478,10 +410,7 @@ fn a_match_under_the_find_dialogs_corner_scrolls_clear_of_it() {
         cover.contains(x, y)
     };
     settle(&mut v, &mut ctx, 1);
-    assert!(
-        under(&mut v, &ctx),
-        "the match's top starts under the corner"
-    );
+    assert!(under(&mut v, &ctx), "the match's top starts under the corner");
     v.find_next();
     settle(&mut v, &mut ctx, 1);
     assert_eq!(v.picked().map(|(a, _)| a.0), Some(2));
@@ -592,42 +521,20 @@ fn a_drag_over_a_page_picks_its_text_and_ctrl_c_copies_it() {
     let (x0, y) = on_page(&mut v, &ctx, 0, (20.0, 50.0));
     let (x1, _) = on_page(&mut v, &ctx, 0, (56.0, 50.0));
     let mods = Mods::default();
-    let press = PointerInput::Press {
-        x: x0,
-        y,
-        button: repriseapp::BTN_LEFT,
-        time: 0,
-        mods,
-    };
+    let press = PointerInput::Press { x: x0, y, button: repriseapp::BTN_LEFT, time: 0, mods };
     pointer(&mut v, press, &mut ctx);
     pointer(&mut v, PointerInput::Motion { x: x1, y }, &mut ctx);
-    let release = PointerInput::Release {
-        x: x1,
-        y,
-        button: repriseapp::BTN_LEFT,
-        mods,
-    };
+    let release = PointerInput::Release { x: x1, y, button: repriseapp::BTN_LEFT, mods };
     pointer(&mut v, release, &mut ctx);
     assert_eq!(v.pages.top, 0, "a drag on a page does not pan it");
     let lit = settle(&mut v, &mut ctx, 1);
     assert_ne!(fnv(&lit), fnv(&before), "the picked text draws");
     assert!(v.row_live(title::EDIT, row::COPY));
-    assert_eq!(
-        key(&mut v, 0x63, true, &mut ctx).copy.as_deref(),
-        Some("Pa")
-    );
-    let shift = Mods {
-        shift: true,
-        ..mods
-    };
+    assert_eq!(key(&mut v, 0x63, true, &mut ctx).copy.as_deref(), Some("Pa"));
+    let shift = Mods { shift: true, ..mods };
     let (x2, _) = on_page(&mut v, &ctx, 0, (190.0, 50.0));
-    let extend = PointerInput::Press {
-        x: x2,
-        y,
-        button: repriseapp::BTN_LEFT,
-        time: 1,
-        mods: shift,
-    };
+    let extend =
+        PointerInput::Press { x: x2, y, button: repriseapp::BTN_LEFT, time: 1, mods: shift };
     pointer(&mut v, extend, &mut ctx);
     assert_eq!(
         key(&mut v, 0x63, true, &mut ctx).copy.as_deref(),
@@ -635,18 +542,9 @@ fn a_drag_over_a_page_picks_its_text_and_ctrl_c_copies_it() {
         "Shift+click moves the end"
     );
     let ground = on_page(&mut v, &ctx, 0, (-2.0, 50.0));
-    let press = PointerInput::Press {
-        x: ground.0,
-        y,
-        button: repriseapp::BTN_LEFT,
-        time: 2,
-        mods,
-    };
+    let press = PointerInput::Press { x: ground.0, y, button: repriseapp::BTN_LEFT, time: 2, mods };
     pointer(&mut v, press, &mut ctx);
-    assert!(
-        v.selection.is_none(),
-        "a press beside the pages drops the selection"
-    );
+    assert!(v.selection.is_none(), "a press beside the pages drops the selection");
     assert!(!v.row_live(title::EDIT, row::COPY));
 }
 
@@ -672,13 +570,8 @@ fn a_waiting_copy_is_dropped_when_the_selection_changes_or_find_runs() {
     key(&mut v, 0x61, true, &mut ctx);
     key(&mut v, 0x63, true, &mut ctx);
     let (x, y) = on_page(&mut v, &ctx, 0, (20.0, 50.0));
-    let press = PointerInput::Press {
-        x,
-        y,
-        button: repriseapp::BTN_LEFT,
-        time: 0,
-        mods: Mods::default(),
-    };
+    let press =
+        PointerInput::Press { x, y, button: repriseapp::BTN_LEFT, time: 0, mods: Mods::default() };
     pointer(&mut v, press, &mut ctx);
     assert_eq!(wake(&mut v, &mut ctx).copy, None, "a drag drops the copy");
     key(&mut v, 0x61, true, &mut ctx);
@@ -737,27 +630,15 @@ fn a_find_miss_names_the_pages_it_could_not_read_after_reading_each_once_more() 
     v.last_find.text = "nowhere".into();
     key(&mut v, keysym::F3, false, &mut ctx);
     settle(&mut v, &mut ctx, 1);
-    assert!(
-        v.texts.get(1).is_some_and(|t| !t.lost),
-        "the page read again"
-    );
+    assert!(v.texts.get(1).is_some_and(|t| !t.lost), "the page read again");
     let said = |v: &Viewer| v.error.shown().map(|b| b.fields.text.clone());
-    assert_eq!(
-        said(&v),
-        Some(reprisekit::kit_tr!("find-not-found", text = "nowhere"))
-    );
+    assert_eq!(said(&v), Some(reprisekit::kit_tr!("find-not-found", text = "nowhere")));
     v.error.close();
     lose(&mut v);
     key(&mut v, keysym::F3, false, &mut ctx);
     settle(&mut v, &mut ctx, 1);
-    assert!(
-        v.texts.get(1).is_some_and(|t| t.lost),
-        "read again only once"
-    );
-    assert_eq!(
-        said(&v),
-        Some(tr!("find-not-found-lost", text = "nowhere", count = 1))
-    );
+    assert!(v.texts.get(1).is_some_and(|t| t.lost), "read again only once");
+    assert_eq!(said(&v), Some(tr!("find-not-found-lost", text = "nowhere", count = 1)));
 }
 
 #[test]
@@ -781,24 +662,14 @@ fn the_pages_node_holds_their_read_text_and_the_selection() {
         .map(|id| (id, tree.get(id).unwrap().value().unwrap().to_string()))
         .collect();
     let texts: Vec<&str> = runs.iter().map(|(_, t)| t.as_str()).collect();
-    assert_eq!(
-        texts,
-        ["Page 1\n", "Page 2\n"],
-        "a run per line under its page"
-    );
+    assert_eq!(texts, ["Page 1\n", "Page 2\n"], "a run per line under its page");
     let sel = tree.get(doc).unwrap().text_selection().unwrap();
-    assert_eq!(
-        (sel.anchor.node, sel.anchor.character_index),
-        (runs[0].0, 1)
-    );
+    assert_eq!((sel.anchor.node, sel.anchor.character_index), (runs[0].0, 1));
     assert_eq!((sel.focus.node, sel.focus.character_index), (runs[1].0, 3));
     let page = tree.get(Tree::id_of(doc, 0usize)).unwrap();
     assert_eq!(page.role(), Role::Group, "a page holding text");
     let run = tree.get(runs[0].0).unwrap();
-    let (at, wide) = (
-        run.character_positions().unwrap(),
-        run.character_widths().unwrap(),
-    );
+    let (at, wide) = (run.character_positions().unwrap(), run.character_widths().unwrap());
     let right = run.bounds().unwrap().width() as f32;
     for k in 0..6 {
         assert!(wide[k] > 0.0, "character {k} has a width");
@@ -829,10 +700,7 @@ fn turned_places(rotate: usize) -> Vec<((f32, f32), Rect)> {
     assert_eq!(run.text_direction(), Some(TextDirection::TopToBottom));
     let b = run.bounds().unwrap();
     assert!(b.height() > b.width(), "the line stands on the page: {b:?}");
-    let (at, wide) = (
-        run.character_positions().unwrap(),
-        run.character_widths().unwrap(),
-    );
+    let (at, wide) = (run.character_positions().unwrap(), run.character_widths().unwrap());
     let f = v.frame(&ctx).unwrap();
     let t = v.texts.get(0).unwrap();
     (0..6)
@@ -887,11 +755,7 @@ fn the_text_in_view_reaches_the_access_tree_up_to_its_cap() {
     v.access(MAIN, &mut tree, &ctx);
     let doc = tree.find(Role::Document, "manual.pdf").unwrap();
     let runs = tree.get(Tree::id_of(doc, 0usize)).unwrap().children().len();
-    assert_eq!(
-        runs,
-        select::ACCESS_RUNS,
-        "a run per line in view, up to the cap"
-    );
+    assert_eq!(runs, select::ACCESS_RUNS, "a run per line in view, up to the cap");
 }
 
 #[test]
@@ -900,10 +764,7 @@ fn a_reader_gets_the_text_of_the_pages_scrolled_into_view_without_a_selection() 
     let mut ctx = test_ctx();
     settle(&mut v, &mut ctx, 1);
     let first = v.shown.clone();
-    assert!(
-        first.clone().all(|p| !v.texts.contains(p)),
-        "no text read without a reader"
-    );
+    assert!(first.clone().all(|p| !v.texts.contains(p)), "no text read without a reader");
     ctx.reader = true;
     settle(&mut v, &mut ctx, 1);
     assert!(first.clone().all(|p| v.texts.contains(p)));
@@ -945,8 +806,7 @@ fn a_reader_reads_no_more_pages_in_view_than_the_access_tree_holds() {
             vertical: false,
         })
         .collect();
-    v.texts
-        .insert(shown.start, text::PageText::new(glyphs), &[]);
+    v.texts.insert(shown.start, text::PageText::new(glyphs), &[]);
     v.reader = true;
     assert_eq!(v.text_pages(), [shown.start]);
 }
@@ -965,20 +825,12 @@ fn a_reader_reads_the_page_below_a_full_page_scrolled_mostly_away() {
     let glyphs = (0..160 * 103)
         .map(|k| {
             let (x, y) = ((k % 103) as f32 * 1.6, (k / 103) as f32 * 2.5);
-            proto::Glyph {
-                text: "x".into(),
-                rect: [x, y, x + 1.5, y + 2.0],
-                vertical: false,
-            }
+            proto::Glyph { text: "x".into(), rect: [x, y, x + 1.5, y + 2.0], vertical: false }
         })
         .collect();
     v.texts.insert(0, text::PageText::new(glyphs), &[]);
     v.reader = true;
-    assert_eq!(
-        v.text_pages()[..2],
-        [0, 1],
-        "the lines in view leave room for page 2"
-    );
+    assert_eq!(v.text_pages()[..2], [0, 1], "the lines in view leave room for page 2");
 }
 
 #[test]
@@ -995,12 +847,7 @@ fn the_access_trees_run_cap_counts_a_run_per_way_a_line_reads() {
     let glyphs = (0..2000)
         .flat_map(|k| {
             let y = k as f32 * 0.03;
-            [
-                g('\u{5e9}', 0.10, y),
-                g('\u{5dc}', 0.08, y),
-                g('1', 0.02, y),
-                g('2', 0.04, y),
-            ]
+            [g('\u{5e9}', 0.10, y), g('\u{5dc}', 0.08, y), g('1', 0.02, y), g('2', 0.04, y)]
         })
         .collect();
     v.texts.insert(0, text::PageText::new(glyphs), &[]);
@@ -1010,11 +857,7 @@ fn the_access_trees_run_cap_counts_a_run_per_way_a_line_reads() {
     let page = tree.get(Tree::id_of(doc, 0usize)).unwrap();
     let runs = page.children();
     let value = |k: usize| tree.get(runs[k]).unwrap().value().unwrap().to_string();
-    assert_eq!(
-        value(0) + &value(1),
-        "\u{5e9}\u{5dc} 12\n",
-        "the first line in two runs"
-    );
+    assert_eq!(value(0) + &value(1), "\u{5e9}\u{5dc} 12\n", "the first line in two runs");
     assert_eq!(runs.len(), select::ACCESS_RUNS);
 }
 
@@ -1024,25 +867,14 @@ fn an_empty_pick_leaves_the_clipboard_alone() {
     let mut ctx = test_ctx();
     settle(&mut v, &mut ctx, 1);
     let (x, y) = on_page(&mut v, &ctx, 0, (20.0, 50.0));
-    let press = PointerInput::Press {
-        x,
-        y,
-        button: repriseapp::BTN_LEFT,
-        time: 0,
-        mods: Mods::default(),
-    };
+    let press =
+        PointerInput::Press { x, y, button: repriseapp::BTN_LEFT, time: 0, mods: Mods::default() };
     pointer(&mut v, press, &mut ctx);
     pointer(&mut v, PointerInput::Motion { x: x + 2, y }, &mut ctx);
-    assert!(
-        v.row_live(title::EDIT, row::COPY),
-        "live while the page's text is not read"
-    );
+    assert!(v.row_live(title::EDIT, row::COPY), "live while the page's text is not read");
     settle(&mut v, &mut ctx, 1);
     assert_eq!(key(&mut v, 0x63, true, &mut ctx).copy, None);
-    assert!(
-        !v.row_live(title::EDIT, row::COPY),
-        "greyed once the pick is known to hold nothing"
-    );
+    assert!(!v.row_live(title::EDIT, row::COPY), "greyed once the pick is known to hold nothing");
 }
 
 #[test]
@@ -1054,10 +886,7 @@ fn f3_that_only_opens_find_keeps_a_waiting_copy() {
     key(&mut v, 0x63, true, &mut ctx);
     key(&mut v, keysym::F3, false, &mut ctx);
     assert!(v.find.is_some());
-    assert_eq!(
-        wake(&mut v, &mut ctx).copy.as_deref(),
-        Some("Page 1\nPage 2\nPage 3")
-    );
+    assert_eq!(wake(&mut v, &mut ctx).copy.as_deref(), Some("Page 1\nPage 2\nPage 3"));
 }
 
 #[test]
@@ -1106,13 +935,8 @@ fn a_drag_held_past_the_view_keeps_scrolling_on_ticks() {
     let mut ctx = test_ctx();
     settle(&mut v, &mut ctx, 1);
     let (x, y) = on_page(&mut v, &ctx, 0, (20.0, 50.0));
-    let press = PointerInput::Press {
-        x,
-        y,
-        button: repriseapp::BTN_LEFT,
-        time: 0,
-        mods: Mods::default(),
-    };
+    let press =
+        PointerInput::Press { x, y, button: repriseapp::BTN_LEFT, time: 0, mods: Mods::default() };
     pointer(&mut v, press, &mut ctx);
     let below = v.frame(&ctx).unwrap().lay.view.bottom() + 10;
     let r = pointer(&mut v, PointerInput::Motion { x, y: below }, &mut ctx);
@@ -1127,12 +951,8 @@ fn a_drag_held_past_the_view_keeps_scrolling_on_ticks() {
     assert!(r.tick);
     v.event(MAIN, Event::Tick, &mut ctx);
     assert_eq!(v.pages.top, 50, "farther out, faster");
-    let release = PointerInput::Release {
-        x,
-        y: below,
-        button: repriseapp::BTN_LEFT,
-        mods: Mods::default(),
-    };
+    let release =
+        PointerInput::Release { x, y: below, button: repriseapp::BTN_LEFT, mods: Mods::default() };
     pointer(&mut v, release, &mut ctx);
     v.event(MAIN, Event::Tick, &mut ctx);
     assert_eq!(v.pages.top, 50, "the release stops it");
@@ -1141,23 +961,13 @@ fn a_drag_held_past_the_view_keeps_scrolling_on_ticks() {
 /// A left press and release at `(x, y)`, the press at event time `time` ms.
 fn click(v: &mut Viewer, (x, y): (i32, i32), time: u32, ctx: &mut Ctx) -> Reply {
     let (button, mods) = (repriseapp::BTN_LEFT, Mods::default());
-    let press = PointerInput::Press {
-        x,
-        y,
-        button,
-        time,
-        mods,
-    };
+    let press = PointerInput::Press { x, y, button, time, mods };
     pointer(v, press, ctx);
     pointer(v, PointerInput::Release { x, y, button, mods }, ctx)
 }
 
 fn shift_key(v: &mut Viewer, sym: u32, ctrl: bool, ctx: &mut Ctx) -> Reply {
-    let mods = Mods {
-        ctrl,
-        shift: true,
-        ..Mods::default()
-    };
+    let mods = Mods { ctrl, shift: true, ..Mods::default() };
     let ev = Event::Key(KeyInput {
         sym,
         utf8: None,
@@ -1177,15 +987,9 @@ fn a_double_click_picks_the_word_under_it_and_a_triple_click_its_line() {
     click(&mut v, two, 1000, &mut ctx);
     click(&mut v, two, 1200, &mut ctx);
     settle(&mut v, &mut ctx, 1);
-    assert_eq!(
-        key(&mut v, 0x63, true, &mut ctx).copy.as_deref(),
-        Some("two")
-    );
+    assert_eq!(key(&mut v, 0x63, true, &mut ctx).copy.as_deref(), Some("two"));
     click(&mut v, two, 1400, &mut ctx);
-    assert_eq!(
-        key(&mut v, 0x63, true, &mut ctx).copy.as_deref(),
-        Some("one two three")
-    );
+    assert_eq!(key(&mut v, 0x63, true, &mut ctx).copy.as_deref(), Some("one two three"));
     click(&mut v, two, 1600, &mut ctx);
     assert!(v.picks_nothing(), "a fourth click starts over");
 }
@@ -1212,10 +1016,7 @@ fn shift_and_the_arrows_move_the_selections_end_from_page_to_page() {
         if sym == keysym::DOWN {
             assert_eq!(v.pages.top, top, "the third page's text is not read yet");
             wake(&mut v, &mut ctx);
-            assert!(
-                v.pages.top > top,
-                "the wake that reads it scrolls to the end"
-            );
+            assert!(v.pages.top > top, "the wake that reads it scrolls to the end");
         }
         settle(&mut v, &mut ctx, 1);
         let copied = key(&mut v, 0x63, true, &mut ctx).copy;
@@ -1266,10 +1067,7 @@ fn a_scroll_before_the_ends_page_is_read_keeps_the_view_where_it_went() {
     }
     let top = v.pages.top;
     wake(&mut v, &mut ctx);
-    assert_eq!(
-        v.pages.top, top,
-        "the late text does not pull the view back"
-    );
+    assert_eq!(v.pages.top, top, "the late text does not pull the view back");
     settle(&mut v, &mut ctx, 1);
     let copied = key(&mut v, 0x63, true, &mut ctx).copy;
     assert_eq!(copied.as_deref(), Some("Page 1\nPage 2\nPage"));
@@ -1283,26 +1081,12 @@ fn a_pick_by_the_pointer_or_the_keys_is_offered_as_the_primary_selection() {
     let (x0, y) = on_page(&mut v, &ctx, 0, (20.0, 50.0));
     let (x1, _) = on_page(&mut v, &ctx, 0, (56.0, 50.0));
     let (button, mods) = (repriseapp::BTN_LEFT, Mods::default());
-    let press = PointerInput::Press {
-        x: x0,
-        y,
-        button,
-        time: 0,
-        mods,
-    };
+    let press = PointerInput::Press { x: x0, y, button, time: 0, mods };
     pointer(&mut v, press, &mut ctx);
     pointer(&mut v, PointerInput::Motion { x: x1, y }, &mut ctx);
-    let release = PointerInput::Release {
-        x: x1,
-        y,
-        button,
-        mods,
-    };
+    let release = PointerInput::Release { x: x1, y, button, mods };
     let waiting = pointer(&mut v, release, &mut ctx);
-    assert_eq!(
-        waiting.copy_primary, None,
-        "the page's text is not read yet"
-    );
+    assert_eq!(waiting.copy_primary, None, "the page's text is not read yet");
     settle(&mut v, &mut ctx, 1);
     let r = v.copied();
     assert_eq!(
@@ -1319,11 +1103,7 @@ fn a_pick_by_the_pointer_or_the_keys_is_offered_as_the_primary_selection() {
         edit: None,
     });
     let r = v.event(MAIN, shift_up, &mut ctx);
-    assert_eq!(
-        r.copy_primary.as_deref(),
-        Some("Pag"),
-        "letting Shift go offers it"
-    );
+    assert_eq!(r.copy_primary.as_deref(), Some("Pag"), "letting Shift go offers it");
 }
 
 #[test]
@@ -1360,13 +1140,8 @@ fn a_new_selection_stops_a_running_find() {
     key(&mut v, keysym::F3, false, &mut ctx);
     assert!(v.seek.is_some());
     let (x, y) = on_page(&mut v, &ctx, 0, (20.0, 50.0));
-    let press = PointerInput::Press {
-        x,
-        y,
-        button: repriseapp::BTN_LEFT,
-        time: 0,
-        mods: Mods::default(),
-    };
+    let press =
+        PointerInput::Press { x, y, button: repriseapp::BTN_LEFT, time: 0, mods: Mods::default() };
     pointer(&mut v, press, &mut ctx);
     assert!(v.seek.is_none());
 }
@@ -1448,10 +1223,7 @@ fn full_screen_shows_the_page_alone_on_black_and_goes_from_page_to_page() {
         }
         assert_eq!(v.current, 0);
         key(&mut v, u32::from(b'f'), true, &mut ctx);
-        assert!(
-            v.find.is_none(),
-            "the rows with no place on the screen rest"
-        );
+        assert!(v.find.is_none(), "the rows with no place on the screen rest");
         pointer(
             &mut v,
             PointerInput::Press {
@@ -1607,28 +1379,17 @@ fn the_keys_and_the_page_field_go_from_page_to_page() {
     assert_eq!(v.current, 0, "typing alone goes nowhere");
     key(&mut v, keysym::HOME, true, &mut ctx);
     assert_eq!(v.current, 0, "Ctrl+Home in the field stays on the page");
-    assert_eq!(
-        v.field.edit().map(|e| e.caret()),
-        Some(0),
-        "and moves the caret"
-    );
+    assert_eq!(v.field.edit().map(|e| e.caret()), Some(0), "and moves the caret");
     key(&mut v, keysym::END, true, &mut ctx);
     assert_eq!(v.current, 0, "Ctrl+End in the field stays on the page");
-    assert_eq!(
-        v.field.edit().map(|e| e.caret()),
-        Some(1),
-        "and moves the caret"
-    );
+    assert_eq!(v.field.edit().map(|e| e.caret()), Some(1), "and moves the caret");
     let r = v.page_field(&ctx).unwrap().0.field;
     let press = PointerInput::Press {
         x: r.x + 2,
         y: r.y + r.height / 2,
         button: repriseapp::BTN_LEFT,
         time: 0,
-        mods: Mods {
-            shift: true,
-            ..Mods::default()
-        },
+        mods: Mods { shift: true, ..Mods::default() },
     };
     pointer(&mut v, press, &mut ctx);
     assert_eq!(
@@ -1731,17 +1492,11 @@ fn the_zoom_steps_fits_and_keeps_the_page_in_view() {
     assert_eq!(v.zoom, Zoom::Page);
     let f = v.frame(&ctx).unwrap();
     let (b, page) = (f.lay.device_view(), f.page(0));
-    assert!(
-        page.height <= b.height && page.y >= b.y,
-        "a page fits whole"
-    );
+    assert!(page.height <= b.height && page.y >= b.y, "a page fits whole");
     key(&mut v, keysym::END, false, &mut ctx);
     key(&mut v, u32::from(b'2'), true, &mut ctx);
     let f = v.frame(&ctx).unwrap();
-    assert!(
-        f.shown().contains(&2),
-        "fitting the width kept the last page in view"
-    );
+    assert!(f.shown().contains(&2), "fitting the width kept the last page in view");
 }
 
 /// Whether View row `r` is live, checking toolbar button `id` agrees with it.
@@ -1770,36 +1525,18 @@ fn zoom_in_and_zoom_out_grey_at_the_top_and_bottom_steps() {
         zoom(&mut v, &mut ctx, b'=');
     }
     assert_eq!(status(&mut v, &ctx)[1], "3200%");
-    assert!(
-        !zoom_live(&v, row::ZOOM_IN, "zoomin"),
-        "Zoom In greys at 3200%"
-    );
-    assert!(
-        zoom_live(&v, row::ZOOM_OUT, "zoomout"),
-        "Zoom Out is live at 3200%"
-    );
+    assert!(!zoom_live(&v, row::ZOOM_IN, "zoomin"), "Zoom In greys at 3200%");
+    assert!(zoom_live(&v, row::ZOOM_OUT, "zoomout"), "Zoom Out is live at 3200%");
     zoom(&mut v, &mut ctx, b'-');
-    assert!(
-        zoom_live(&v, row::ZOOM_IN, "zoomin"),
-        "Zoom In is live a step under 3200%"
-    );
+    assert!(zoom_live(&v, row::ZOOM_IN, "zoomin"), "Zoom In is live a step under 3200%");
     for _ in ZOOMS {
         zoom(&mut v, &mut ctx, b'-');
     }
     assert_eq!(status(&mut v, &ctx)[1], "1%");
-    assert!(
-        !zoom_live(&v, row::ZOOM_OUT, "zoomout"),
-        "Zoom Out greys at 1%"
-    );
-    assert!(
-        zoom_live(&v, row::ZOOM_IN, "zoomin"),
-        "Zoom In is live at 1%"
-    );
+    assert!(!zoom_live(&v, row::ZOOM_OUT, "zoomout"), "Zoom Out greys at 1%");
+    assert!(zoom_live(&v, row::ZOOM_IN, "zoomin"), "Zoom In is live at 1%");
     zoom(&mut v, &mut ctx, b'=');
-    assert!(
-        zoom_live(&v, row::ZOOM_OUT, "zoomout"),
-        "Zoom Out is live a step over 1%"
-    );
+    assert!(zoom_live(&v, row::ZOOM_OUT, "zoomout"), "Zoom Out is live a step over 1%");
 }
 
 #[test]
@@ -1812,30 +1549,13 @@ fn zoom_in_greys_at_the_top_ratio_a_large_page_allows() {
         key(&mut v, u32::from(b'='), true, &mut ctx);
         settle(&mut v, &mut ctx, 1);
     }
-    assert_eq!(
-        status(&mut v, &ctx)[1],
-        "341%",
-        "a 14400 pt page stops at 341%"
-    );
-    assert!(
-        !zoom_live(&v, row::ZOOM_IN, "zoomin"),
-        "Zoom In greys at 341%"
-    );
-    assert!(
-        zoom_live(&v, row::ZOOM_OUT, "zoomout"),
-        "Zoom Out is live at 341%"
-    );
+    assert_eq!(status(&mut v, &ctx)[1], "341%", "a 14400 pt page stops at 341%");
+    assert!(!zoom_live(&v, row::ZOOM_IN, "zoomin"), "Zoom In greys at 341%");
+    assert!(zoom_live(&v, row::ZOOM_OUT, "zoomout"), "Zoom Out is live at 341%");
     key(&mut v, u32::from(b'-'), true, &mut ctx);
     settle(&mut v, &mut ctx, 1);
-    assert_eq!(
-        status(&mut v, &ctx)[1],
-        "300%",
-        "a step out from 341% is 300%"
-    );
-    assert!(
-        zoom_live(&v, row::ZOOM_IN, "zoomin"),
-        "Zoom In is live at 300%"
-    );
+    assert_eq!(status(&mut v, &ctx)[1], "300%", "a step out from 341% is 300%");
+    assert!(zoom_live(&v, row::ZOOM_IN, "zoomin"), "Zoom In is live at 300%");
 }
 
 #[test]
@@ -1847,25 +1567,15 @@ fn fit_page_greys_zoom_out_in_the_draw_after_a_resize_holds_it_at_1_percent() {
     key(&mut v, u32::from(b'1'), true, &mut ctx);
     settle(&mut v, &mut ctx, 1);
     assert_eq!(v.zoom, Zoom::Page);
-    assert!(
-        zoom_live(&v, row::ZOOM_OUT, "zoomout"),
-        "Zoom Out is live over 1%"
-    );
+    assert!(zoom_live(&v, row::ZOOM_OUT, "zoomout"), "Zoom Out is live over 1%");
     let resize = |v: &mut Viewer, ctx: &mut Ctx, size| {
         ctx.size = size;
         v.event(MAIN, Event::Resized, ctx);
         settle(v, ctx, 1);
     };
     resize(&mut v, &mut ctx, (560, 200));
-    assert_eq!(
-        status(&mut v, &ctx)[1],
-        "1%",
-        "the fitted page is held at 1%"
-    );
-    assert!(
-        !zoom_live(&v, row::ZOOM_OUT, "zoomout"),
-        "Zoom Out greys in the first draw at 1%"
-    );
+    assert_eq!(status(&mut v, &ctx)[1], "1%", "the fitted page is held at 1%");
+    assert!(!zoom_live(&v, row::ZOOM_OUT, "zoomout"), "Zoom Out greys in the first draw at 1%");
     resize(&mut v, &mut ctx, (560, 1000));
     assert!(
         zoom_live(&v, row::ZOOM_OUT, "zoomout"),
@@ -1892,11 +1602,7 @@ fn fit_page_zoom_out_follows_a_resize_before_the_next_draw() {
     ctx.size = (560, 1000);
     v.event(MAIN, Event::Resized, &mut ctx);
     key(&mut v, u32::from(b'-'), true, &mut ctx);
-    assert_ne!(
-        v.zoom,
-        Zoom::Page,
-        "Zoom Out acts as soon as the page has room"
-    );
+    assert_ne!(v.zoom, Zoom::Page, "Zoom Out acts as soon as the page has room");
 }
 
 #[test]
@@ -1926,23 +1632,11 @@ fn a_zoom_draws_the_last_zooms_picture_until_the_new_one_arrives() {
         let drawn = settle(&mut v, &mut ctx, s);
         let blue = drawn.get(bx, by);
         assert_ne!(blue, drawn.get(px, py), "@{s}: the box against the paper");
-        assert_eq!(
-            stand_in.get(bx, by),
-            blue,
-            "@{s}: the stand-in shows the box"
-        );
-        assert_eq!(
-            stand_in.get(px, py),
-            drawn.get(px, py),
-            "@{s}: and paper round it"
-        );
+        assert_eq!(stand_in.get(bx, by), blue, "@{s}: the stand-in shows the box");
+        assert_eq!(stand_in.get(px, py), drawn.get(px, py), "@{s}: and paper round it");
         v.cache.clear();
         let blank = once(&mut v, &mut ctx);
-        assert_eq!(
-            blank.get(bx, by),
-            drawn.get(px, py),
-            "@{s}: no stand-in, paper"
-        );
+        assert_eq!(blank.get(bx, by), drawn.get(px, py), "@{s}: no stand-in, paper");
     }
 }
 
@@ -1978,17 +1672,11 @@ fn the_page_field_is_empty_with_no_document() {
     let mut v = unopened();
     let mut ctx = test_ctx();
     settle(&mut v, &mut ctx, 1);
-    assert_eq!(
-        (v.field.shown(), v.count_text()),
-        (String::new(), String::new())
-    );
+    assert_eq!((v.field.shown(), v.count_text()), (String::new(), String::new()));
     assert!(!v.field.enabled);
     let mut v = opened(fixture::pages(&[(612, 792); 3]));
     settle(&mut v, &mut ctx, 1);
-    assert_eq!(
-        (v.field.shown(), v.count_text()),
-        ("1".into(), tr!("page-count", count = "3"))
-    );
+    assert_eq!((v.field.shown(), v.count_text()), ("1".into(), tr!("page-count", count = "3")));
 }
 
 #[test]
@@ -1998,10 +1686,7 @@ fn a_reader_hears_the_page_field_by_name() {
     settle(&mut v, &mut ctx, 1);
     let mut tree = Tree::window("T", ctx.size);
     v.access(MAIN, &mut tree, &ctx);
-    assert!(
-        tree.find(Role::SpinButton, "Page").is_some(),
-        "the page field is named Page"
-    );
+    assert!(tree.find(Role::SpinButton, "Page").is_some(), "the page field is named Page");
 }
 
 #[test]
@@ -2031,10 +1716,7 @@ fn a_file_that_fails_to_open_leaves_the_document_shown() {
         doc: Err(OpenError::Unreadable("cut short".into())),
         bytes: None,
     });
-    assert_eq!(
-        v.error.shown().map(|b| b.fields.text.clone()),
-        Some(tr!("unreadable"))
-    );
+    assert_eq!(v.error.shown().map(|b| b.fields.text.clone()), Some(tr!("unreadable")));
     assert_eq!(v.title(), tr!("window-title", name = "manual.pdf"));
     assert_eq!(v.page_count(), 3);
     assert_eq!(v.current, 2, "on the page it was on");
@@ -2159,32 +1841,16 @@ fn at_scale_1_5_the_pages_draw_in_the_layer_at_device_px_and_keep_their_100_perc
     assert_eq!(at, f.lay.view);
     let r = f.page(0);
     let mid = (at.x + at.width / 2, at.y + at.height / 2);
-    assert_eq!(
-        c.get(mid.0, mid.1) >> 24,
-        0,
-        "the canvas leaves the pages clear"
-    );
+    assert_eq!(c.get(mid.0, mid.1) >> 24, 0, "the canvas leaves the pages clear");
     let device = at.scaled_by(1.5);
     let mut layer = Canvas::new(device.width as u32, device.height as u32);
     v.draw_layer(MAIN, &mut layer, &ctx);
     let px = |x: i32, y: i32| layer.get(x - device.x, y - device.y) & 0xFF_FFFF;
     // The fixture's blue box spans points 20 to 120 across and 30 to 80 down.
     let (left, row) = (r.x + 40, r.y + 110);
-    assert_eq!(
-        px(left, row),
-        0x00_00FF,
-        "the box's first device column is blue"
-    );
-    assert_eq!(
-        px(left - 1, row),
-        0xFF_FFFF,
-        "the column before it is paper"
-    );
-    assert_eq!(
-        px(r.x + 239, row),
-        0x00_00FF,
-        "the box's last device column"
-    );
+    assert_eq!(px(left, row), 0x00_00FF, "the box's first device column is blue");
+    assert_eq!(px(left - 1, row), 0xFF_FFFF, "the column before it is paper");
+    assert_eq!(px(r.x + 239, row), 0x00_00FF, "the box's last device column");
     assert_eq!(px(r.x + 240, row), 0xFF_FFFF, "and paper after it");
 }
 
@@ -2197,18 +1863,13 @@ fn the_layer_key_holds_over_a_redraw_and_moves_with_a_landed_picture_a_pick_and_
     let drawn = |v: &mut Viewer, ctx: &mut Ctx| {
         let mut c = Canvas::with_scale(ctx.size.0 as u32, ctx.size.1 as u32, 2);
         ctx.at_scale(2, |ctx| v.draw(MAIN, &mut c, ctx));
-        v.layer_key(MAIN, ctx)
-            .expect("the main window keys its layer")
+        v.layer_key(MAIN, ctx).expect("the main window keys its layer")
     };
     let bare = drawn(&mut v, &mut ctx);
     settle(&mut v, &mut ctx, 2);
     let landed = drawn(&mut v, &mut ctx);
     assert_ne!(landed, bare, "the pages' pictures landed");
-    assert_eq!(
-        drawn(&mut v, &mut ctx),
-        landed,
-        "nothing in the layer changed"
-    );
+    assert_eq!(drawn(&mut v, &mut ctx), landed, "nothing in the layer changed");
     key(&mut v, 0x61, true, &mut ctx);
     settle(&mut v, &mut ctx, 2);
     let picked = drawn(&mut v, &mut ctx);
@@ -2229,12 +1890,7 @@ fn each_key_row_runs_its_row_on_its_exact_chord() {
             false => a.sym,
         };
         let mods = held(a.mods.ctrl, a.mods.shift, a.mods.alt);
-        assert_eq!(
-            input::accel(sym, mods),
-            Some(at),
-            "{} runs {at:?}",
-            a.spelling()
-        );
+        assert_eq!(input::accel(sym, mods), Some(at), "{} runs {at:?}", a.spelling());
     }
 }
 
@@ -2242,9 +1898,7 @@ fn each_key_row_runs_its_row_on_its_exact_chord() {
 fn a_ctrl_shift_or_ctrl_alt_letter_without_a_row_runs_nothing() {
     for c in b'a'..=b'z' {
         let (lower, upper) = (u32::from(c), u32::from(c.to_ascii_uppercase()));
-        let shifted = menu::KEYS
-            .iter()
-            .any(|(a, _)| a.mods.shift && a.sym == lower);
+        let shifted = menu::KEYS.iter().any(|(a, _)| a.mods.shift && a.sym == lower);
         if !shifted {
             assert_eq!(
                 input::accel(upper, held(true, true, false)),
@@ -2253,12 +1907,7 @@ fn a_ctrl_shift_or_ctrl_alt_letter_without_a_row_runs_nothing() {
                 c as char
             );
         }
-        assert_eq!(
-            input::accel(lower, held(true, false, true)),
-            None,
-            "Ctrl+Alt+{}",
-            c as char
-        );
+        assert_eq!(input::accel(lower, held(true, false, true)), None, "Ctrl+Alt+{}", c as char);
     }
 }
 
@@ -2272,16 +1921,8 @@ fn zoom_and_digit_keys_run_with_shift_held_or_not() {
     assert_eq!(input::accel(0x3d, ctrl), zoom_in, "Ctrl+=");
     assert_eq!(input::accel(keysym::KP_ADD, ctrl), zoom_in, "Ctrl+keypad +");
     assert_eq!(input::accel(0x2d, ctrl), zoom_out, "Ctrl+-");
-    assert_eq!(
-        input::accel(keysym::KP_SUBTRACT, ctrl),
-        zoom_out,
-        "Ctrl+keypad -"
-    );
-    assert_eq!(
-        input::accel(0x31, shifted),
-        Some((title::VIEW, row::FIT_PAGE)),
-        "a shifted Ctrl+1"
-    );
+    assert_eq!(input::accel(keysym::KP_SUBTRACT, ctrl), zoom_out, "Ctrl+keypad -");
+    assert_eq!(input::accel(0x31, shifted), Some((title::VIEW, row::FIT_PAGE)), "a shifted Ctrl+1");
 }
 
 #[test]
@@ -2415,10 +2056,7 @@ fn help_about_opens_the_about_box_and_esc_closes_it() {
     let alt_h = Event::Key(KeyInput {
         sym: u32::from(b'h'),
         utf8: Some("h".into()),
-        mods: Mods {
-            alt: true,
-            ..Mods::default()
-        },
+        mods: Mods { alt: true, ..Mods::default() },
         edit: None,
     });
     v.event(MAIN, alt_h, &mut ctx);
@@ -2437,37 +2075,23 @@ fn help_about_opens_the_about_box_and_esc_closes_it() {
         Some("About Document Viewer"),
         "Help > About opens the About box"
     );
-    let esc = Event::Key(KeyInput {
-        sym: keysym::ESCAPE,
-        utf8: None,
-        mods: Mods::default(),
-        edit: None,
-    });
+    let esc =
+        Event::Key(KeyInput { sym: keysym::ESCAPE, utf8: None, mods: Mods::default(), edit: None });
     v.event(about, esc, &mut ctx);
-    assert!(
-        v.children().iter().all(|k| k.id != about),
-        "Esc closes the About box"
-    );
+    assert!(v.children().iter().all(|k| k.id != about), "Esc closes the About box");
 }
 
 fn drop_file(v: &mut Viewer, path: &str, ctx: &mut Ctx) -> Reply {
     let enter = Event::DragEnter {
         x: 50,
         y: 50,
-        offered: repriseapp::Offered {
-            files: true,
-            link: false,
-            text: true,
-        },
+        offered: repriseapp::Offered { files: true, link: false, text: true },
         source: repriseapp::Actions::ALL,
         action: None,
         own: false,
     };
     let reply = v.event(MAIN, enter, ctx);
-    assert!(
-        matches!(reply.drag_accept, Some(Some(_))),
-        "the drag is taken"
-    );
+    assert!(matches!(reply.drag_accept, Some(Some(_))), "the drag is taken");
     let drop = Event::DragDrop {
         x: 50,
         y: 50,
@@ -2509,10 +2133,7 @@ fn a_dropped_file_that_is_not_a_document_says_why_in_a_box() {
         doc: Err(OpenError::Unreadable("not a PDF".into())),
         bytes: None,
     });
-    assert_eq!(
-        v.error.shown().map(|b| b.fields.text.clone()),
-        Some(tr!("unreadable"))
-    );
+    assert_eq!(v.error.shown().map(|b| b.fields.text.clone()), Some(tr!("unreadable")));
     assert_eq!(v.blank_text(), tr!("unreadable"));
 }
 
@@ -2523,10 +2144,7 @@ mod glass {
 
     fn glass_ctx(style: Style) -> Ctx {
         let mut ctx = test_ctx();
-        let g = reprisekit::glass::Settings {
-            style,
-            ..Default::default()
-        };
+        let g = reprisekit::glass::Settings { style, ..Default::default() };
         ctx.theme =
             reprisekit::interfaces::theme_with(Interface::Glass, Default::default(), false, &g);
         ctx.size = (640, 480);
@@ -2542,25 +2160,12 @@ mod glass {
     }
 
     fn letter(ch: char, alt: bool) -> Event {
-        let mods = Mods {
-            alt,
-            ..Mods::default()
-        };
-        Event::Key(KeyInput {
-            sym: u32::from(ch),
-            utf8: Some(ch.to_string()),
-            mods,
-            edit: None,
-        })
+        let mods = Mods { alt, ..Mods::default() };
+        Event::Key(KeyInput { sym: u32::from(ch), utf8: Some(ch.to_string()), mods, edit: None })
     }
 
     fn alt_tap(v: &mut Viewer, ctx: &mut Ctx) {
-        let alt = KeyInput {
-            sym: keysym::ALT_L,
-            utf8: None,
-            mods: Mods::default(),
-            edit: None,
-        };
+        let alt = KeyInput { sym: keysym::ALT_L, utf8: None, mods: Mods::default(), edit: None };
         v.event(MAIN, Event::Key(alt.clone()), ctx);
         v.event(MAIN, Event::KeyUp(alt), ctx);
     }
@@ -2640,13 +2245,9 @@ mod glass {
             let l = v.cmdbar_layout(&ctx).expect("a command bar");
             assert_eq!(l.bar.y, 0, "the command bar tops the window");
             assert_eq!(v.middle(&ctx).y, l.bar.bottom(), "the pages start under it");
-            let labels: Vec<&str> = (v.commands.bar.left.iter())
-                .map(|c| c.label.as_str())
-                .collect();
-            assert_eq!(
-                labels,
-                ["File", "Print", "Previous", "Next", "Zoom", "View"]
-            );
+            let labels: Vec<&str> =
+                (v.commands.bar.left.iter()).map(|c| c.label.as_str()).collect();
+            assert_eq!(labels, ["File", "Print", "Previous", "Next", "Zoom", "View"]);
             assert_eq!(l.items.len(), 6, "every command shows at 640 px");
             let (field, count) = v.page_field(&ctx).expect("the page field");
             let room = l.room.expect("room for the page field");
@@ -2691,9 +2292,7 @@ mod glass {
         click(&mut v, at, 1500, &mut ctx);
         v.event(MAIN, letter('g', false), &mut ctx);
         assert_eq!(v.focus, Focus::Field, "View > Go to Page");
-        let drop = v.cmdbar_layout(&ctx).unwrap().items[1]
-            .drop
-            .expect("Print splits");
+        let drop = v.cmdbar_layout(&ctx).unwrap().items[1].drop.expect("Print splits");
         click(&mut v, middle(drop), 2000, &mut ctx);
         assert!(v.popup(MAIN, &ctx).is_some(), "Print's drop opens its menu");
         assert_eq!(v.commands.bar.pressed, Some(Hit::ItemDrop(1)));
@@ -2735,11 +2334,7 @@ mod glass {
         assert_eq!(v.commands.bar.focus, Some(Hit::Item(0)));
         assert_eq!(focused(&mut v, &ctx).as_deref(), Some("File"));
         key(&mut v, keysym::RIGHT, false, &mut ctx);
-        assert_eq!(
-            v.commands.bar.focus,
-            Some(Hit::Item(1)),
-            "Right walks the bar"
-        );
+        assert_eq!(v.commands.bar.focus, Some(Hit::Item(1)), "Right walks the bar");
         assert_eq!(v.current, 0, "and leaves the pages be");
         key(&mut v, keysym::TAB, false, &mut ctx);
         assert_eq!((v.focus, v.commands.bar.focus), (Focus::Field, None));
@@ -2764,10 +2359,7 @@ mod glass {
         settle(&mut v, &mut ctx, 1);
         let l = v.cmdbar_layout(&ctx).expect("a command bar");
         let more = l.more.expect("the commands fold into »");
-        assert!(
-            more.x >= 0 && more.right() <= l.help.unwrap().x,
-            "» {more:?} shows"
-        );
+        assert!(more.x >= 0 && more.right() <= l.help.unwrap().x, "» {more:?} shows");
         assert_eq!((l.room, v.page_field(&ctx)), (None, None), "no page field");
         key(&mut v, keysym::TAB, false, &mut ctx);
         key(&mut v, keysym::TAB, false, &mut ctx);
@@ -2785,10 +2377,7 @@ mod glass {
         assert_eq!(v.focus, Focus::Pages, "Ctrl+G leaves the keyboard be");
         ctx.size = (800, 480);
         settle(&mut v, &mut ctx, 1);
-        assert!(
-            v.row_live(title::VIEW, row::GO_TO),
-            "live once the field shows"
-        );
+        assert!(v.row_live(title::VIEW, row::GO_TO), "live once the field shows");
         key(&mut v, 0x67, true, &mut ctx);
         assert_eq!(v.focus, Focus::Field, "Ctrl+G reaches the field");
     }
@@ -2808,11 +2397,7 @@ mod glass {
         ctx.size = (800, 480);
         settle(&mut v, &mut ctx, 1);
         key(&mut v, keysym::RETURN, false, &mut ctx);
-        assert_eq!(
-            (v.focus, v.current),
-            (Focus::Pages, 0),
-            "Enter goes nowhere"
-        );
+        assert_eq!((v.focus, v.current), (Focus::Pages, 0), "Enter goes nowhere");
         assert_eq!(v.field.value(), 1, "the field shows the current page");
     }
 
@@ -2836,11 +2421,7 @@ mod glass {
         let mut v = unopened();
         v.sync_menus();
         let live: Vec<bool> = v.commands.bar.left.iter().map(|c| c.enabled).collect();
-        assert_eq!(
-            live,
-            [true, false, false, false, true, true],
-            "menus always open"
-        );
+        assert_eq!(live, [true, false, false, false, true, true], "menus always open");
     }
 
     #[test]
@@ -2886,32 +2467,15 @@ fn rotate_turns_every_page_and_its_pictures_and_four_turns_come_back() {
     settle(&mut v, &mut ctx, 1);
     let upright = v.frame(&ctx).unwrap().col.rects[0];
     key(&mut v, u32::from(b'r'), true, &mut ctx);
-    assert_eq!(
-        v.doc.as_ref().unwrap().shown,
-        [(100.0, 200.0), (300.0, 100.0)]
-    );
-    assert!(
-        v.cache.find(0, 1.0, [0, 0, 1, 1]).is_none(),
-        "the upright pictures went"
-    );
+    assert_eq!(v.doc.as_ref().unwrap().shown, [(100.0, 200.0), (300.0, 100.0)]);
+    assert!(v.cache.find(0, 1.0, [0, 0, 1, 1]).is_none(), "the upright pictures went");
     settle(&mut v, &mut ctx, 1);
     let turned = v.frame(&ctx).unwrap().col.rects[0];
     assert_eq!(upright.width, 2 * upright.height);
-    assert!(
-        (turned.height - 2 * turned.width).abs() <= 1,
-        "page 1 stands on its side: {turned:?}"
-    );
-    let old = Ask {
-        page: 0,
-        scale: 1.0,
-        rect: [0, 0, 1, 1],
-        turn: Turn::UP,
-    };
+    assert!((turned.height - 2 * turned.width).abs() <= 1, "page 1 stands on its side: {turned:?}");
+    let old = Ask { page: 0, scale: 1.0, rect: [0, 0, 1, 1], turn: Turn::UP };
     v.drawn(old, Ok(vec![0]));
-    assert!(
-        v.cache.find(0, 1.0, [0, 0, 1, 1]).is_none(),
-        "a picture of the old turn is dropped"
-    );
+    assert!(v.cache.find(0, 1.0, [0, 0, 1, 1]).is_none(), "a picture of the old turn is dropped");
     key(&mut v, u32::from(b'r'), true, &mut ctx);
     key(&mut v, u32::from(b'l'), true, &mut ctx);
     key(&mut v, u32::from(b'r'), true, &mut ctx);
@@ -2922,11 +2486,7 @@ fn rotate_turns_every_page_and_its_pictures_and_four_turns_come_back() {
     assert_eq!(v.frame(&ctx).unwrap().col.rects[0], upright);
     let mut v = open_in(v, fixture::pages(&[(200, 100)]));
     settle(&mut v, &mut ctx, 1);
-    assert_eq!(
-        v.doc.as_ref().unwrap().turn,
-        Turn::UP,
-        "each document opens upright"
-    );
+    assert_eq!(v.doc.as_ref().unwrap().turn, Turn::UP, "each document opens upright");
 }
 
 /// Copies a drag along page 0's first line: the press, the release and the rect the pick lights.
@@ -2941,27 +2501,13 @@ fn drag_turned(rotate: usize) -> ((i32, i32), (i32, i32), Rect) {
     let (x1, y1) = on_page(&mut v, &ctx, 0, (56.0, 50.0));
     assert_eq!(x0, x1, "the line stands on the turned page");
     let mods = Mods::default();
-    let press = PointerInput::Press {
-        x: x0,
-        y: y0,
-        button: repriseapp::BTN_LEFT,
-        time: 0,
-        mods,
-    };
+    let press = PointerInput::Press { x: x0, y: y0, button: repriseapp::BTN_LEFT, time: 0, mods };
     pointer(&mut v, press, &mut ctx);
     pointer(&mut v, PointerInput::Motion { x: x1, y: y1 }, &mut ctx);
-    let release = PointerInput::Release {
-        x: x1,
-        y: y1,
-        button: repriseapp::BTN_LEFT,
-        mods,
-    };
+    let release = PointerInput::Release { x: x1, y: y1, button: repriseapp::BTN_LEFT, mods };
     pointer(&mut v, release, &mut ctx);
     settle(&mut v, &mut ctx, 1);
-    assert_eq!(
-        key(&mut v, 0x63, true, &mut ctx).copy.as_deref(),
-        Some("Pa")
-    );
+    assert_eq!(key(&mut v, 0x63, true, &mut ctx).copy.as_deref(), Some("Pa"));
     let f = v.frame(&ctx).unwrap();
     let b = v.picked_boxes(0)[0];
     ((x0, y0), (x1, y1), f.on_page(0, v.upright(0), b))
@@ -3013,10 +2559,7 @@ fn two_pages_sit_side_by_side_and_next_and_previous_go_a_row_at_a_time() {
     v.command(title::VIEW, row::TWO_PAGES, &ctx);
     settle(&mut v, &mut ctx, 1);
     let f = v.frame(&ctx).unwrap();
-    assert!(
-        f.col.rects[1].y > f.col.rects[0].bottom(),
-        "one to a row again"
-    );
+    assert!(f.col.rects[1].y > f.col.rects[0].bottom(), "one to a row again");
     assert_eq!(v.current, 2, "the page stays");
 }
 
@@ -3148,10 +2691,7 @@ fn cancel_leaves_the_document_that_was_showing() {
     let trying = v.generation;
     v.event(PASSWORD, Event::CloseRequest, &mut ctx);
     assert!(!asks_password(&v));
-    assert!(
-        v.error.shown().is_none(),
-        "no box says what Cancel already did"
-    );
+    assert!(v.error.shown().is_none(), "no box says what Cancel already did");
     assert_ne!(v.generation, trying, "a late answer is not taken");
     assert_eq!(v.page_count(), 2);
     assert_eq!(v.path.as_deref(), Some(Path::new("/docs/manual.pdf")));
@@ -3184,9 +2724,7 @@ fn cancel_after_the_password_opened_the_document_shows_it() {
 
     v.worker = Some(Worker::spawn(program, DEADLINES, post));
     type_password(&mut v, fixture::PASSWORD, &mut ctx);
-    let late = rx
-        .recv_timeout(std::time::Duration::from_secs(10))
-        .expect("an answer");
+    let late = rx.recv_timeout(std::time::Duration::from_secs(10)).expect("an answer");
     press_in(&mut v, PASSWORD, keysym::ESCAPE, &mut ctx);
     assert!(!asks_password(&v));
     assert!(v.handle(late), "the document the renderer draws is taken");
@@ -3221,11 +2759,7 @@ fn a_restored_viewer_opens_its_file_at_the_page_it_showed() {
     let arg = v.reopen(MAIN).unwrap();
     assert_eq!(arg, format!("--page=4:{path}"));
     let v = start(&arg);
-    assert_eq!(
-        v.reopen(MAIN).as_ref(),
-        Some(&arg),
-        "logged off again before the file opened"
-    );
+    assert_eq!(v.reopen(MAIN).as_ref(), Some(&arg), "logged off again before the file opened");
     let mut v = open_in(v, file.clone());
     settle(&mut v, &mut ctx, 1);
     assert_eq!(status(&mut v, &ctx)[0], "Page 4 of 6");

@@ -146,10 +146,7 @@ fn top(roots: &[PathBuf]) -> Result<Vec<PathBuf>, String> {
 }
 
 fn name_of(path: &Path) -> String {
-    path.file_name()
-        .unwrap_or(path.as_os_str())
-        .to_string_lossy()
-        .into_owned()
+    path.file_name().unwrap_or(path.as_os_str()).to_string_lossy().into_owned()
 }
 
 /// Refuses `roots` unless each is an entry, or a folder above one, of `held`, and none is or
@@ -191,18 +188,9 @@ pub(super) fn deleting(
     let taken = archive::zip_stored(zip).map(|stored| {
         let (under, digest) = fingerprint(&stored, &roots);
         taking.extend(under.iter().map(|p| p.to_path_buf()));
-        Entries {
-            count: under.len() as u64,
-            digest,
-            roots,
-        }
+        Entries { count: under.len() as u64, digest, roots }
     });
-    Ok(Edit {
-        out,
-        taking,
-        taken,
-        ..Edit::default()
-    })
+    Ok(Edit { out, taking, taken, ..Edit::default() })
 }
 
 /// An entry by its path below the root it was fingerprinted under, kind, CRC-32 and size.
@@ -244,10 +232,7 @@ pub(super) fn renaming(
         return Err(tr!("archive-rename-taken", name = name_of(to)));
     }
     let before = relative(&stored, from);
-    Ok(Edit {
-        renaming: Some((from.to_path_buf(), to.to_path_buf(), before)),
-        ..Edit::default()
-    })
+    Ok(Edit { renaming: Some((from.to_path_buf(), to.to_path_buf(), before)), ..Edit::default() })
 }
 
 /// An Undo of the Delete that left `kept`, on the zip `zip` (by device and inode) listed as
@@ -298,11 +283,7 @@ pub(super) fn putting_back(
         return Err(changed());
     }
     Ok(Edit {
-        back: Some((
-            kept.copy.clone(),
-            listing.iter().map(listed).collect(),
-            lock,
-        )),
+        back: Some((kept.copy.clone(), listing.iter().map(listed).collect(), lock)),
         ..Edit::default()
     })
 }
@@ -406,10 +387,7 @@ fn rule(pattern: &[u8], with: &[u8]) -> Option<OsString> {
 /// `-s` and each rule, for bsdtar's argument list.
 fn rules(rules: Option<Vec<OsString>>) -> Result<Vec<OsString>, String> {
     let rules = rules.ok_or_else(|| tr!("archive-unread"))?;
-    Ok(rules
-        .into_iter()
-        .flat_map(|r| [OsString::from("-s"), r])
-        .collect())
+    Ok(rules.into_iter().flat_map(|r| [OsString::from("-s"), r]).collect())
 }
 
 /// What a rule's pattern starts with: the `./` run libarchive leaves on a raw name and
@@ -431,11 +409,7 @@ fn rename_rules_for(from: &Path, to: &Path, drops: bool) -> Result<Vec<OsString>
     let to = [b"\\1", &replacement(to)[..]].concat();
     let below_to = [&to[..], b"/"].concat();
     let (to, below_to) = (spelled(&to, drops), spelled(&below_to, drops));
-    rules(
-        [rule(&whole, &to), rule(&below, &below_to)]
-            .into_iter()
-            .collect(),
-    )
+    rules([rule(&whole, &to), rule(&below, &below_to)].into_iter().collect())
 }
 
 /// The rule putting `under` in place of the folder `from` and the number below it that a name
@@ -453,10 +427,7 @@ pub(super) fn put_under(from: &str, under: &Path) -> Result<Vec<OsString>, Strin
 /// The replacement `with` as a bsdtar that `drops` escapes reads it back: each `\` doubled.
 fn spelled(with: &[u8], drops: bool) -> Vec<u8> {
     match drops {
-        true => with
-            .iter()
-            .flat_map(|&b| [b].repeat(1 + usize::from(b == b'\\')))
-            .collect(),
+        true => with.iter().flat_map(|&b| [b].repeat(1 + usize::from(b == b'\\'))).collect(),
         false => with.to_vec(),
     }
 }
@@ -510,10 +481,7 @@ impl KeptFile {
             }
         };
         let out = file.try_clone();
-        let kept = KeptFile {
-            path,
-            file: Some(file),
-        };
+        let kept = KeptFile { path, file: Some(file) };
         Ok((kept, out?))
     }
 
@@ -537,9 +505,8 @@ impl Drop for KeptFile {
 /// below it too.
 pub(super) fn keep_argv(roots: &[PathBuf]) -> Vec<OsString> {
     let os = |s: &str| OsString::from(s);
-    let mut argv: Vec<OsString> = ["bsdtar", "-c", "-v", "-f", "/proc/self/fd/1", "--format"]
-        .map(os)
-        .into();
+    let mut argv: Vec<OsString> =
+        ["bsdtar", "-c", "-v", "-f", "/proc/self/fd/1", "--format"].map(os).into();
     argv.push(os("zip"));
     for root in roots {
         let below = archive::escaped(root.as_os_str().as_bytes());

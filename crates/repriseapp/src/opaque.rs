@@ -201,11 +201,7 @@ mod tests {
         px[40] = 0;
         o.update(&px, (64, 32), &[(40, 0, 1, 1)]);
         assert_eq!(o.changed((64, 32)), Some(&[(0, 0, 32, 32)][..]));
-        assert_eq!(
-            o.changed((32, 16)),
-            Some(&[(0, 0, 16, 16)][..]),
-            "a new size"
-        );
+        assert_eq!(o.changed((32, 16)), Some(&[(0, 0, 16, 16)][..]), "a new size");
     }
 
     #[test]

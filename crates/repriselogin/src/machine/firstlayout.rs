@@ -29,9 +29,7 @@ pub fn parse(text: &str) -> Option<Vec<FirstOutput>> {
     let mut monitors = Vec::new();
     for t in &mut tables {
         let monitor = t.as_table_mut()?.remove("monitor")?;
-        let monitor = monitor
-            .as_str()
-            .filter(|m| !m.is_empty() && monitor_ok(m))?;
+        let monitor = monitor.as_str().filter(|m| !m.is_empty() && monitor_ok(m))?;
         monitors.push(monitor.to_string());
     }
     let mut warnings = Vec::new();
@@ -64,11 +62,7 @@ mod tests {
             FirstOutput {
                 monitor: "Dell|U2720Q|A1B2".into(),
                 output: LoginOutput {
-                    mode: Some(LoginMode {
-                        width: 2560,
-                        height: 1440,
-                        refresh_mhz: Some(59_951),
-                    }),
+                    mode: Some(LoginMode { width: 2560, height: 1440, refresh_mhz: Some(59_951) }),
                     quarters: 5,
                     transform: Transform::Rotate90,
                     position: Some((-1440, 0)),
@@ -76,10 +70,7 @@ mod tests {
                     ..LoginOutput::named("DP-1")
                 },
             },
-            FirstOutput {
-                monitor: "eDP-1".into(),
-                output: LoginOutput::named("eDP-1"),
-            },
+            FirstOutput { monitor: "eDP-1".into(), output: LoginOutput::named("eDP-1") },
         ]
     }
 

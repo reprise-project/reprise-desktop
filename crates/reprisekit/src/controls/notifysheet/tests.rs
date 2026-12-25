@@ -45,23 +45,12 @@ fn content<'a>(app: &'a str, title: &'a str, body: &'a str) -> SheetContent<'a> 
 }
 
 fn lozenge(c: &SheetContent, expanded: bool) -> SheetLayout {
-    sheet_layout(
-        &theme_for(Interface::Glass),
-        &text(),
-        SheetShape::Lozenge,
-        c,
-        expanded,
-    )
-    .unwrap()
+    sheet_layout(&theme_for(Interface::Glass), &text(), SheetShape::Lozenge, c, expanded).unwrap()
 }
 
 fn glass(dark: bool, scale: i32) -> Theme {
     let g = glass::Settings {
-        mode: if dark {
-            glass::Mode::Dark
-        } else {
-            glass::Mode::Light
-        },
+        mode: if dark { glass::Mode::Dark } else { glass::Mode::Light },
         ..glass::Settings::default()
     };
     theme_with(Interface::Glass, blue::Variant::Blue, false, &g).scaled(scale)
@@ -69,10 +58,7 @@ fn glass(dark: bool, scale: i32) -> Theme {
 
 use crate::pins::fnv;
 
-const REPLY: NotifyReply = NotifyReply {
-    placeholder: "Write a reply",
-    send: "Send",
-};
+const REPLY: NotifyReply = NotifyReply { placeholder: "Write a reply", send: "Send" };
 
 fn swatch(c: Color, side: i32) -> Canvas {
     let mut k = Canvas::new(side as u32, side as u32);
@@ -88,20 +74,12 @@ fn pin_case(case: usize, theme: &Theme, t: &TextRenderer) -> Canvas {
         0 => (base, false, None),
         1 => (base, false, Some(NotifyHit::Close)),
         2 => (
-            SheetContent {
-                actions: &acts,
-                has_picture: true,
-                ..base
-            },
+            SheetContent { actions: &acts, has_picture: true, ..base },
             false,
             Some(NotifyHit::Button(0)),
         ),
         _ => (
-            SheetContent {
-                actions: &acts,
-                reply: Some(REPLY),
-                ..base
-            },
+            SheetContent { actions: &acts, reply: Some(REPLY), ..base },
             true,
             Some(NotifyHit::Field),
         ),
@@ -109,38 +87,22 @@ fn pin_case(case: usize, theme: &Theme, t: &TextRenderer) -> Canvas {
     let lay = sheet_layout(theme, t, SheetShape::Lozenge, &c, expanded).unwrap();
     let app = swatch(Color::rgb(0x2E, 0x7D, 0xE0), 46 * s);
     let picture = swatch(Color::rgb(0xE0, 0x6A, 0x2E), 46 * s);
-    let icons = SheetIcons {
-        app: Some(&app),
-        picture: c.has_picture.then_some(&picture),
-        actions: &[],
-    };
+    let icons =
+        SheetIcons { app: Some(&app), picture: c.has_picture.then_some(&picture), actions: &[] };
     let typed = TextEdit::new("Sounds good", false);
     let reply = (case == 3).then_some((&typed, Caret::Shown, None));
     draw_sheet(theme, t, &lay, icons, None, None, hot, reply)
 }
 
 fn halo(c: &SheetContent) -> SheetLayout {
-    sheet_layout(
-        &theme_for(Interface::Glass),
-        &text(),
-        SheetShape::Halo,
-        c,
-        false,
-    )
-    .unwrap()
+    sheet_layout(&theme_for(Interface::Glass), &text(), SheetShape::Halo, c, false).unwrap()
 }
 
 fn on_backdrop(c: &Canvas) -> Canvas {
     let mut bg = Canvas::new(c.width, c.height);
     let w = c.width as i32;
-    bg.fill_rect(
-        Rect::new(0, 0, w / 2, c.height as i32),
-        Color::rgb(0x3A, 0x6E, 0xA5),
-    );
-    bg.fill_rect(
-        Rect::new(w / 2, 0, w - w / 2, c.height as i32),
-        Color::rgb(0xC8, 0xD4, 0xE0),
-    );
+    bg.fill_rect(Rect::new(0, 0, w / 2, c.height as i32), Color::rgb(0x3A, 0x6E, 0xA5));
+    bg.fill_rect(Rect::new(w / 2, 0, w - w / 2, c.height as i32), Color::rgb(0xC8, 0xD4, 0xE0));
     bg.blit_canvas(0, 0, c);
     bg
 }
@@ -150,19 +112,11 @@ const LONG_ACTS: [&str; 2] = ["Reply", "Later"];
 fn long() -> SheetContent<'static> {
     SheetContent {
         actions: &LONG_ACTS,
-        ..content(
-            "Chat",
-            "Ana",
-            "Lunch at noon?\nThe usual place by the river.\nBring the photos.",
-        )
+        ..content("Chat", "Ana", "Lunch at noon?\nThe usual place by the river.\nBring the photos.")
     }
 }
 
-const LONG_PILLS: [&str; 4] = [
-    "Open the disk",
-    "Show Disk Usage",
-    "Empty Recycle Bin",
-    "Remind me tomorrow",
-];
+const LONG_PILLS: [&str; 4] =
+    ["Open the disk", "Show Disk Usage", "Empty Recycle Bin", "Remind me tomorrow"];
 
 const SHAPES: [SheetShape; 3] = [SheetShape::Lozenge, SheetShape::Halo, SheetShape::Droplet];

@@ -15,24 +15,16 @@ const DOT: f64 = 2.0;
 const LIFT: f64 = 1.0;
 
 pub(super) fn parts(v: Tone, d: i32) -> Vec<(Part, PartImage)> {
-    let mut img = PartImage::new(
-        grip(&v.scheme().size_box.normal, d),
-        &[State::Normal],
-        Layout::Vertical,
-    )
-    .at_scale(d);
+    let mut img =
+        PartImage::new(grip(&v.scheme().size_box.normal, d), &[State::Normal], Layout::Vertical)
+            .at_scale(d);
     img.true_size = true;
     vec![(Part::SizeBox, img)]
 }
 
 fn light(f: &Face) -> Color {
     let luma = |c: Color| u32::from(c.r) + u32::from(c.g) + u32::from(c.b);
-    f.down
-        .iter()
-        .map(|&(_, c)| c)
-        .chain([f.rim])
-        .max_by_key(|&c| luma(c))
-        .unwrap_or(f.rim)
+    f.down.iter().map(|&(_, c)| c).chain([f.rim]).max_by_key(|&c| luma(c)).unwrap_or(f.rim)
 }
 
 fn grip(f: &Face, d: i32) -> Canvas {

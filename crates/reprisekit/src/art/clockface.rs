@@ -45,22 +45,14 @@ pub struct Face {
 }
 
 fn geometry(r: Rect) -> (i32, i32, i32, i32) {
-    (
-        r.x + r.width / 2,
-        r.y + r.height / 2,
-        r.width / 2 - INSET,
-        r.height / 2 - INSET,
-    )
+    (r.x + r.width / 2, r.y + r.height / 2, r.width / 2 - INSET, r.height / 2 - INSET)
 }
 
 /// The pixel hour dot `k` (0 at twelve, clockwise) starts from on the ellipse.
 pub fn dot(r: Rect, k: u32) -> (i32, i32) {
     let (cx, cy, rx, ry) = geometry(r);
     let a = f64::from(k) * std::f64::consts::PI / 6.0;
-    (
-        cx + (f64::from(rx) * a.sin()).round() as i32,
-        cy - (f64::from(ry) * a.cos()).round() as i32,
-    )
+    (cx + (f64::from(rx) * a.sin()).round() as i32, cy - (f64::from(ry) * a.cos()).round() as i32)
 }
 
 /// The middle of hour dot `k`, `d` px across: on whole pixels, so an odd dot covers whole pixels at
@@ -104,22 +96,13 @@ pub fn draw(c: &mut Canvas, p: &Paint, r: Rect, face: Face) {
     let dots: Vec<(f64, f64)> = (0..12).map(|i| dev(dot_centre(r, i, dot_d))).collect();
     let half = |w: i32| f64::from(p.text.len(w)) / 2.0;
     let mut kites: Vec<([(f64, f64); 3], Color)> = Vec::new();
-    for (angle, len, half) in [
-        (ha, HOUR_LEN, half(HOUR_W)),
-        (ma, MINUTE_LEN, half(MINUTE_W)),
-    ] {
+    for (angle, len, half) in [(ha, HOUR_LEN, half(HOUR_W)), (ma, MINUTE_LEN, half(MINUTE_W))] {
         let tip = reach(r, angle, len);
         let (dx, dy) = (angle.cos() * half, angle.sin() * half);
-        let kite = [
-            (centre.0 - dx, centre.1 - dy),
-            tip,
-            (centre.0 + dx, centre.1 + dy),
-        ];
-        for (off, ink) in [
-            (LIT, p.cs.button_hilight),
-            (SHADOW, p.cs.button_shadow),
-            (0.0, hand_ink),
-        ] {
+        let kite = [(centre.0 - dx, centre.1 - dy), tip, (centre.0 + dx, centre.1 + dy)];
+        for (off, ink) in
+            [(LIT, p.cs.button_hilight), (SHADOW, p.cs.button_shadow), (0.0, hand_ink)]
+        {
             kites.push((kite.map(|(x, y)| dev((x + off, y + off))), ink));
         }
     }
@@ -147,17 +130,11 @@ pub fn draw(c: &mut Canvas, p: &Paint, r: Rect, face: Face) {
             });
         }
         for (pts, ink) in &kites {
-            buf.paint(bounds(pts, 0.0), |fx, fy, px| {
-                over(solid(*ink, polygon(fx, fy, pts)), px)
-            });
+            buf.paint(bounds(pts, 0.0), |fx, fy, px| over(solid(*ink, polygon(fx, fy, pts)), px));
         }
         buf.paint(bounds(&sweep, sweep_w / 2.0), |fx, fy, px| {
             let across = stroke(fx, fy, &sweep, sweep_w);
-            if across > 0.0 {
-                inverted(px, across)
-            } else {
-                px
-            }
+            if across > 0.0 { inverted(px, across) } else { px }
         });
         buf.write(c);
     });
@@ -182,10 +159,7 @@ impl Layer {
     fn read(c: &Canvas, area: Rect) -> Layer {
         let rows = area.y..area.bottom();
         let px = rows.flat_map(|y| (area.x..area.right()).map(move |x| unpack(c.get(x, y))));
-        Layer {
-            area,
-            px: px.collect(),
-        }
+        Layer { area, px: px.collect() }
     }
 
     /// `f(x, y, px)` on each pixel the box (x, y, width, height) touches, a px of margin round it.
@@ -225,12 +199,7 @@ mod tests {
     use crate::pins::fnv;
     use crate::theme::Theme;
 
-    const R: Rect = Rect {
-        x: 225,
-        y: 68,
-        width: 132,
-        height: 100,
-    };
+    const R: Rect = Rect { x: 225, y: 68, width: 132, height: 100 };
 
     fn drawn(p: &Paint, face: Face, scale: i32) -> Canvas {
         let mut c = Canvas::with_scale(400, 200, scale);
@@ -259,32 +228,17 @@ mod tests {
         let p = classic_paint(&cs, 1);
         let c = drawn(&p, Face { h: 3, m: 0, s: 0 }, 1);
         for (x, y) in [(291, 71), (290, 72), (291, 72), (292, 72), (291, 73)] {
-            assert_eq!(
-                c.get(x, y),
-                DOT.argb(),
-                "the dot at twelve covers ({x}, {y})"
-            );
+            assert_eq!(c.get(x, y), DOT.argb(), "the dot at twelve covers ({x}, {y})");
         }
         assert_ne!(c.get(290, 71), DOT.argb(), "its corners round off");
-        assert_eq!(
-            c.get(292, 74),
-            DOT_SHADE.argb(),
-            "its shade, down and right"
-        );
+        assert_eq!(c.get(292, 74), DOT_SHADE.argb(), "its shade, down and right");
         assert_eq!(c.get(310, 118), HAND.argb());
         assert_eq!(c.get(290, 100), HAND.argb());
         let lit = c.get(288, 100);
-        assert!(
-            lit >> 16 & 0xFF > 0xE0,
-            "the highlight left of the minute hand: {lit:08X}"
-        );
+        assert!(lit >> 16 & 0xFF > 0xE0, "the highlight left of the minute hand: {lit:08X}");
         let c = drawn(&p, Face { h: 3, m: 0, s: 30 }, 1);
         assert_eq!(c.get(291, 150), cs.button_face.inverted().argb());
-        assert_eq!(
-            c.get(R.x, R.y),
-            cs.button_face.argb(),
-            "a corner keeps the face"
-        );
+        assert_eq!(c.get(R.x, R.y), cs.button_face.argb(), "a corner keeps the face");
     }
 
     #[test]
@@ -301,28 +255,17 @@ mod tests {
             assert_eq!(row, [face, face, inverted, face, face], "text {text:?}");
             let c = drawn(&p, Face { h: 3, m: 0, s: 30 }, 2);
             let row: Vec<u32> = (580..586).map(|x| at(&c, x, 300)).collect();
-            assert_eq!(
-                row,
-                [face, face, inverted, inverted, face, face],
-                "text {text:?} @2"
-            );
+            assert_eq!(row, [face, face, inverted, inverted, face, face], "text {text:?} @2");
         }
     }
 
     #[test]
     fn the_dots_grow_with_the_text() {
         let cs = Theme::default().colors;
-        let p = Paint {
-            text: crate::theme::TextUnits::new(3, 2),
-            ..classic_paint(&cs, 1)
-        };
+        let p = Paint { text: crate::theme::TextUnits::new(3, 2), ..classic_paint(&cs, 1) };
         let c = drawn(&p, Face::default(), 1);
         let row: Vec<bool> = (286..297).map(|x| c.get(x, 72) == DOT.argb()).collect();
-        assert_eq!(
-            row.iter().filter(|&&on| on).count(),
-            5,
-            "5 px across at 150%: {row:?}"
-        );
+        assert_eq!(row.iter().filter(|&&on| on).count(), 5, "5 px across at 150%: {row:?}");
     }
 
     /// The same device pixels whether the canvas or the paint carries the scale.
@@ -341,15 +284,8 @@ mod tests {
             doubled.put_raw(x, y, one.get(x, y));
         }
         assert_ne!(doubled.pixels, two.pixels, "not scale 1 doubled");
-        let solid = [
-            cs.button_face,
-            cs.button_hilight,
-            cs.button_shadow,
-            DOT,
-            DOT_SHADE,
-            HAND,
-        ]
-        .map(Color::argb);
+        let solid = [cs.button_face, cs.button_hilight, cs.button_shadow, DOT, DOT_SHADE, HAND]
+            .map(Color::argb);
         let soft = |x0: i32, y0: i32, w: i32, h: i32| {
             (x0..x0 + w)
                 .flat_map(|x| (y0..y0 + h).map(move |y| (x, y)))
@@ -360,15 +296,9 @@ mod tests {
                 .count()
         };
         let (dx, dy) = dot(R, 0);
-        assert!(
-            soft(2 * dx - 4, 2 * dy - 4, 10, 10) >= 4,
-            "the dot's rim is soft"
-        );
+        assert!(soft(2 * dx - 4, 2 * dy - 4, 10, 10) >= 4, "the dot's rim is soft");
         let (cx, cy, _, _) = geometry(R);
-        assert!(
-            soft(2 * cx - 60, 2 * cy - 40, 60, 40) >= 20,
-            "the hour hand's edges are soft"
-        );
+        assert!(soft(2 * cx - 60, 2 * cy - 40, 60, 40) >= 20, "the hour hand's edges are soft");
     }
 
     #[test]
@@ -378,32 +308,14 @@ mod tests {
             let cs = p.cs;
             for d in [1, 2] {
                 let c = drawn(&p, Face { h: 10, m: 9, s: 30 }, d);
-                let odd = c
-                    .pixels
-                    .iter()
-                    .find(|&&v| !crate::schemes::in_scheme(cs, v));
+                let odd = c.pixels.iter().find(|&&v| !crate::schemes::in_scheme(cs, v));
                 assert_eq!(odd, None, "{name} @{d}: only the scheme's colours");
-                let inked = c
-                    .pixels
-                    .iter()
-                    .filter(|&&v| v == cs.button_text.argb())
-                    .count();
-                assert!(
-                    inked > 100 * (d * d) as usize,
-                    "{name} @{d}: {inked} px of button text"
-                );
+                let inked = c.pixels.iter().filter(|&&v| v == cs.button_text.argb()).count();
+                assert!(inked > 100 * (d * d) as usize, "{name} @{d}: {inked} px of button text");
             }
             let c = drawn(&p, Face { h: 3, m: 0, s: 0 }, 1);
-            assert_eq!(
-                c.get(291, 72),
-                cs.button_text.argb(),
-                "{name}: the dot at twelve"
-            );
-            assert_eq!(
-                c.get(310, 118),
-                cs.button_text.argb(),
-                "{name}: the hour hand"
-            );
+            assert_eq!(c.get(291, 72), cs.button_text.argb(), "{name}: the dot at twelve");
+            assert_eq!(c.get(310, 118), cs.button_text.argb(), "{name}: the hour hand");
         }
     }
 
@@ -423,11 +335,7 @@ mod tests {
             }
         }
         let distinct: std::collections::HashSet<u64> = got.iter().map(|(_, h)| *h).collect();
-        assert_eq!(
-            distinct.len(),
-            got.len(),
-            "every look, time and scale draws its own"
-        );
+        assert_eq!(distinct.len(), got.len(), "every look, time and scale draws its own");
         crate::pins::check("art/clockface", &got);
     }
 }

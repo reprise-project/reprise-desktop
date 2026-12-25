@@ -85,11 +85,7 @@ pub(crate) fn menus() -> Vec<(String, Vec<MenuItem>)> {
             tr!("menu-edit"),
             vec![
                 accel::item(&tr!("menu-copy"), KEYS, (title::EDIT, row::COPY)),
-                accel::item(
-                    &tr!("menu-select-all"),
-                    KEYS,
-                    (title::EDIT, row::SELECT_ALL),
-                ),
+                accel::item(&tr!("menu-select-all"), KEYS, (title::EDIT, row::SELECT_ALL)),
                 MenuItem::Separator,
                 accel::item(&tr!("menu-find"), KEYS, (title::EDIT, row::FIND)),
                 mi(&tr!("menu-find-next"), Some("F3")),
@@ -116,16 +112,8 @@ pub(crate) fn menus() -> Vec<(String, Vec<MenuItem>)> {
                     .checked(true),
                 MenuItem::Separator,
                 mi(&tr!("menu-two-pages"), None).checked(false),
-                accel::item(
-                    &tr!("menu-rotate-left"),
-                    KEYS,
-                    (title::VIEW, row::ROTATE_LEFT),
-                ),
-                accel::item(
-                    &tr!("menu-rotate-right"),
-                    KEYS,
-                    (title::VIEW, row::ROTATE_RIGHT),
-                ),
+                accel::item(&tr!("menu-rotate-left"), KEYS, (title::VIEW, row::ROTATE_LEFT)),
+                accel::item(&tr!("menu-rotate-right"), KEYS, (title::VIEW, row::ROTATE_RIGHT)),
                 MenuItem::Separator,
                 mi(&tr!("menu-full-screen"), Some("F11")),
                 mi(&tr!("menu-status-bar"), None).checked(true),
@@ -162,10 +150,7 @@ impl Viewer {
             (title::FILE, row::PREVIEW) => self.open_preview(ctx),
             (title::FILE, row::PRINT) => self.open_print(ctx),
             (title::FILE, row::EXIT) => {
-                return Reply {
-                    quit: true,
-                    ..Reply::none()
-                };
+                return Reply { quit: true, ..Reply::none() };
             }
             (title::EDIT, row::COPY) => return self.copy(),
             (title::EDIT, row::SELECT_ALL) => self.select_all(),
@@ -218,10 +203,8 @@ impl Viewer {
         let picked = shown && !self.picks_nothing();
         let (first, last) = (self.current == 0, self.current + 1 >= n);
         let across = self.spread.across();
-        let (first_row, last_row) = (
-            self.current < across,
-            (self.current / across + 1) * across >= n,
-        );
+        let (first_row, last_row) =
+            (self.current < across, (self.current / across + 1) * across >= n);
         let (zoom_in, zoom_out) = self.zoom_room();
         let live = [
             (title::FILE, row::PREVIEW, shown),

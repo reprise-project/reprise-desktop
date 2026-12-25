@@ -17,21 +17,12 @@ fn a_disabled_place_refuses_selection_and_activation() {
             pinned: false,
         }],
     );
-    assert!(matches!(
-        d.click(R, Some(Hit::Places(0)), Mods::default()),
-        Event::None
-    ));
-    assert!(
-        d.places.selected.is_none(),
-        "a greyed tile does not take the selection"
-    );
+    assert!(matches!(d.click(R, Some(Hit::Places(0)), Mods::default()), Event::None));
+    assert!(d.places.selected.is_none(), "a greyed tile does not take the selection");
     d.focus = Focus::Places;
     d.places.selected = Some(0);
     assert!(
-        matches!(
-            d.key(R, form::Key::Enter, None, Mods::default()),
-            Event::None
-        ),
+        matches!(d.key(R, form::Key::Enter, None, Mods::default()), Event::None),
         "and refuses activation even if something selected it"
     );
 }
@@ -48,11 +39,8 @@ fn a_places_tile_asks_for_its_place() {
 #[test]
 fn a_place_lights_under_the_pointer_and_shows_held() {
     use crate::interface::Interface;
-    for (i, lit) in [
-        (Interface::Glass, true),
-        (Interface::Blue, true),
-        (Interface::Classic, false),
-    ] {
+    for (i, lit) in [(Interface::Glass, true), (Interface::Blue, true), (Interface::Classic, false)]
+    {
         let mut d = sample();
         d.drawn_with(&crate::interfaces::theme_for(i).paint());
         let redraw = |e: Event| matches!(e, Event::Redraw);
@@ -70,12 +58,7 @@ fn a_place_lights_under_the_pointer_and_shows_held() {
 
 #[test]
 fn arrow_keys_skip_a_disabled_place() {
-    let place = |enabled| Place {
-        label: "Place".into(),
-        icon: None,
-        enabled,
-        pinned: false,
-    };
+    let place = |enabled| Place { label: "Place".into(), icon: None, enabled, pinned: false };
     let mut d = FileDlg::new(
         Fields {
             title: "Open".into(),
@@ -91,11 +74,7 @@ fn arrow_keys_skip_a_disabled_place() {
         d.key(R, k, None, Mods::default());
         d.places.keyed()
     };
-    assert_eq!(
-        d.places.keyed(),
-        Some(1),
-        "the mark starts on the first live place"
-    );
+    assert_eq!(d.places.keyed(), Some(1), "the mark starts on the first live place");
     assert_eq!(key(&mut d, form::Key::Down), Some(3));
     assert_eq!(key(&mut d, form::Key::Down), Some(3));
     assert_eq!(key(&mut d, form::Key::Up), Some(1));
@@ -128,12 +107,8 @@ fn the_places_bar_lights_the_tile_of_the_folder_shown() {
     const RECENT: FolderId = 10;
     const DESKTOP: FolderId = 11;
     const OTHER: FolderId = 12;
-    let place = |label: &str| Place {
-        label: label.into(),
-        icon: None,
-        enabled: true,
-        pinned: false,
-    };
+    let place =
+        |label: &str| Place { label: label.into(), icon: None, enabled: true, pinned: false };
     let mut d = FileDlg::new(
         Fields {
             title: "Open".into(),
@@ -148,10 +123,7 @@ fn the_places_bar_lights_the_tile_of_the_folder_shown() {
     d.set_place_folders(vec![Some(RECENT), Some(DESKTOP)]);
     assert_eq!(d.places.selected, Some(1), "opening on Desktop lights it");
 
-    assert!(matches!(
-        d.click(R, Some(Hit::Places(0)), Mods::default()),
-        Event::NeedPlace(0)
-    ));
+    assert!(matches!(d.click(R, Some(Hit::Places(0)), Mods::default()), Event::NeedPlace(0)));
     d.set_listing(folder(RECENT, None, vec![]));
     assert_eq!(d.places.selected, Some(0));
 
@@ -160,10 +132,7 @@ fn the_places_bar_lights_the_tile_of_the_folder_shown() {
     assert_eq!(d.places.selected, Some(1), "Back to Desktop lights Desktop");
 
     d.set_listing(folder(OTHER, None, vec![]));
-    assert_eq!(
-        d.places.selected, None,
-        "a folder no tile names lights none"
-    );
+    assert_eq!(d.places.selected, None, "a folder no tile names lights none");
 }
 
 #[test]
@@ -192,14 +161,7 @@ fn bookmarked() -> FileDlg {
         ..Place::default()
     };
     let mut d = multi(DlgMode::Open, false);
-    let built_in = [
-        "Recent",
-        "Home",
-        "Desktop",
-        "Documents",
-        "Downloads",
-        "Computer",
-    ];
+    let built_in = ["Recent", "Home", "Desktop", "Documents", "Downloads", "Computer"];
     let mut places: Vec<Place> = (built_in.iter()).map(|l| tile(l, true, false)).collect();
     places.extend([tile("Work", true, true), tile("Stick", false, true)]);
     let mut folders: Vec<Option<FolderId>> = (10..16).map(Some).collect();
@@ -209,54 +171,33 @@ fn bookmarked() -> FileDlg {
 }
 
 fn lookin_rows(d: &FileDlg) -> Vec<(&str, bool)> {
-    (d.lookin.items.iter())
-        .map(|it| (it.text.as_str(), it.greyed))
-        .collect()
+    (d.lookin.items.iter()).map(|it| (it.text.as_str(), it.greyed)).collect()
 }
 
 #[test]
 fn look_in_lists_the_pinned_folders_under_the_shown_one() {
     let mut d = bookmarked();
-    assert_eq!(
-        lookin_rows(&d),
-        [("Folder", false), ("Work", false), ("Stick", true)]
-    );
+    assert_eq!(lookin_rows(&d), [("Folder", false), ("Work", false), ("Stick", true)]);
     assert_eq!(d.lookin.selected, 0, "the shown folder stays picked");
     d.click(R, Some(Hit::LookIn(combo::Hit::Drop)), Mods::default());
     let ev = d.click(R, Some(Hit::LookIn(combo::Hit::Row(1))), Mods::default());
     assert!(matches!(ev, Event::NeedListing(20)), "got {ev:?}");
 
     d.set_listing(folder(20, None, vec![]));
-    assert_eq!(
-        lookin_rows(&d).len(),
-        3,
-        "a new listing keeps the pinned rows"
-    );
+    assert_eq!(lookin_rows(&d).len(), 3, "a new listing keeps the pinned rows");
     d.click(R, Some(Hit::LookIn(combo::Hit::Drop)), Mods::default());
     let ev = d.click(R, Some(Hit::LookIn(combo::Hit::Row(2))), Mods::default());
-    assert!(
-        !matches!(ev, Event::NeedListing(_)),
-        "a missing folder lists nothing, got {ev:?}"
-    );
+    assert!(!matches!(ev, Event::NeedListing(_)), "a missing folder lists nothing, got {ev:?}");
 
     d.set_places(vec![], vec![]);
-    assert_eq!(
-        lookin_rows(&d),
-        [("Folder", false)],
-        "unpinned, the rows go"
-    );
+    assert_eq!(lookin_rows(&d), [("Folder", false)], "unpinned, the rows go");
 }
 
 #[test]
 fn look_in_picks_the_shown_folders_crumb_and_crumbs_without_an_icon_wear_the_folders() {
     let mut d = bookmarked();
     let icon = |w: u32| Some(Canvas::new(w, w));
-    let crumb = |id, label: &str, depth, icon| Crumb {
-        id,
-        label: label.into(),
-        depth,
-        icon,
-    };
+    let crumb = |id, label: &str, depth, icon| Crumb { id, label: label.into(), depth, icon };
     let mut f = folder(31, Some(30), vec![]);
     f.crumbs = vec![
         crumb(30, "Home", 0, icon(3)),
@@ -266,13 +207,7 @@ fn look_in_picks_the_shown_folders_crumb_and_crumbs_without_an_icon_wear_the_fol
     d.set_listing(f);
     d.set_folder_icon(icon(2));
     let rows: Vec<_> = (d.lookin.items.iter())
-        .map(|it| {
-            (
-                it.text.as_str(),
-                it.indent,
-                it.icon.as_ref().map(|c| c.width),
-            )
-        })
+        .map(|it| (it.text.as_str(), it.indent, it.icon.as_ref().map(|c| c.width)))
         .collect();
     assert_eq!(
         rows,
@@ -287,9 +222,8 @@ fn look_in_picks_the_shown_folders_crumb_and_crumbs_without_an_icon_wear_the_fol
     assert_eq!(d.lookin.selected, 1, "the shown folder is picked");
 
     d.set_crumb_icons(vec![icon(5), None, icon(6)]);
-    let widths: Vec<_> = (d.lookin.items.iter().take(3))
-        .map(|it| it.icon.as_ref().map(|c| c.width))
-        .collect();
+    let widths: Vec<_> =
+        (d.lookin.items.iter().take(3)).map(|it| it.icon.as_ref().map(|c| c.width)).collect();
     assert_eq!(widths, [Some(5), Some(2), Some(6)]);
 
     d.click(R, Some(Hit::LookIn(combo::Hit::Drop)), Mods::default());
@@ -312,48 +246,29 @@ fn look_in_picks_the_shown_folders_crumb_and_crumbs_without_an_icon_wear_the_fol
 #[test]
 fn a_renamed_crumb_relabels_look_in_the_address_and_the_search_cue() {
     let mut d = bookmarked();
-    let crumb = |id, label: &str, depth| Crumb {
-        id,
-        label: label.into(),
-        depth,
-        icon: None,
-    };
+    let crumb = |id, label: &str, depth| Crumb { id, label: label.into(), depth, icon: None };
     let mut f = folder(31, Some(30), vec![]);
     f.crumbs = vec![crumb(30, "Computer", 0), crumb(31, "usb 001 005", 1)];
     d.set_listing(f);
     d.lookin.selected = 1;
 
-    assert!(
-        d.rename_crumb(31, "Test Camera"),
-        "a new name for a listed crumb changes it"
-    );
+    assert!(d.rename_crumb(31, "Test Camera"), "a new name for a listed crumb changes it");
     assert_eq!(d.lookin.items[1].text, "Test Camera");
     assert_eq!(d.lookin.selected, 1, "the pick stays on the renamed row");
-    let address: Vec<_> = (d.chrome.nav.crumbs.crumbs.iter())
-        .map(|c| c.label.as_str())
-        .collect();
+    let address: Vec<_> = (d.chrome.nav.crumbs.crumbs.iter()).map(|c| c.label.as_str()).collect();
     assert_eq!(address, ["Computer", "Test Camera"]);
     assert!(
         d.chrome.nav.search.cue_label().contains("Test Camera"),
         "the search cue names the shown folder, got {}",
         d.chrome.nav.search.cue_label()
     );
-    assert!(
-        !d.rename_crumb(31, "Test Camera"),
-        "the same name changes nothing"
-    );
-    assert!(
-        !d.rename_crumb(99, "Other"),
-        "a folder with no crumb changes nothing"
-    );
+    assert!(!d.rename_crumb(31, "Test Camera"), "the same name changes nothing");
+    assert!(!d.rename_crumb(99, "Other"), "a folder with no crumb changes nothing");
 
     let mut f = folder(30, None, vec![]);
     f.crumbs = vec![crumb(30, "Computer", 0)];
     d.set_listing(f);
-    assert!(
-        d.rename_crumb(31, "Camera"),
-        "a folder shown before is renamed among the places seen"
-    );
+    assert!(d.rename_crumb(31, "Camera"), "a folder shown before is renamed among the places seen");
 }
 
 #[test]

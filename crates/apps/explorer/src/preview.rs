@@ -92,8 +92,7 @@ fn read_head(path: &Path, route: Route) -> std::io::Result<Option<Vec<u8>>> {
     if !filepreview::looks_text(&head) || (route == Route::Other && head.is_empty()) {
         return Ok(None);
     }
-    f.take((TEXT_BYTES - head.len()) as u64)
-        .read_to_end(&mut head)?;
+    f.take((TEXT_BYTES - head.len()) as u64).read_to_end(&mut head)?;
     Ok(Some(head))
 }
 
@@ -166,14 +165,7 @@ fn font_sample(path: &Path, max: (u32, u32), scale: i32) -> Option<Canvas> {
     let ui = TextRenderer::load(&theme.fonts);
     let cs = &theme.colors;
     let ink = (cs.window_text, cs.window, cs.button_shadow);
-    Some(fontsample::picture(
-        &ui,
-        theme.fonts.size_px,
-        &sample,
-        ink,
-        max,
-        scale,
-    ))
+    Some(fontsample::picture(&ui, theme.fonts.size_px, &sample, ink, max, scale))
 }
 
 pub(crate) fn cached(
@@ -193,23 +185,13 @@ pub(crate) fn cached(
 
 pub(crate) fn read_file(path: &Path, route: Route, (max, scale): ((u32, u32), i32)) -> Loaded {
     let cache = repriseapp::thumbs::cache_for(repriseconf::current().thumbnail_cache);
-    read(
-        path,
-        route,
-        cache.as_ref(),
-        &Jailed::installed(),
-        max,
-        scale,
-    )
+    read(path, route, cache.as_ref(), &Jailed::installed(), max, scale)
 }
 
 fn text_box(ctx: &Ctx) -> (TextRenderer, Metrics) {
     let px = ctx.theme.text.px(MONO_PX);
     let mono = TextRenderer::monospace(px);
-    let mut metrics = Metrics {
-        bars_always: false,
-        ..Metrics::for_font(&mono, px)
-    };
+    let mut metrics = Metrics { bars_always: false, ..Metrics::for_font(&mono, px) };
     metrics.follow_look(&ctx.theme.controls());
     (mono, metrics)
 }
@@ -303,10 +285,7 @@ impl Explorer {
         }
         p.size = p.qv.size(&p.mono, &p.metrics, within);
         self.preview = Some(p);
-        Reply {
-            redraw_wins: vec![PREVIEW],
-            ..Reply::redraw()
-        }
+        Reply { redraw_wins: vec![PREVIEW], ..Reply::redraw() }
     }
 
     /// A read that landed after the wait.
@@ -316,10 +295,7 @@ impl Explorer {
         p.job = None;
         p.land(landed);
         p.size = p.qv.size(&p.mono, &p.metrics, p.within);
-        Some(Reply {
-            redraw_wins: vec![PREVIEW],
-            ..Reply::none()
-        })
+        Some(Reply { redraw_wins: vec![PREVIEW], ..Reply::none() })
     }
 
     pub(crate) fn land_preview_icon(&mut self, ctx: &mut Ctx) -> bool {
@@ -359,27 +335,19 @@ impl Explorer {
                         true => self.as_main(ctx, |ex, ctx| ex.open_selected(ctx)),
                         false => Reply::none(),
                     };
-                    Reply {
-                        redraw_wins: vec![MAIN],
-                        ..opened
-                    }
+                    Reply { redraw_wins: vec![MAIN], ..opened }
                 }
                 Action::Step(dir) => self.as_main(ctx, |ex, ctx| ex.step_preview(dir, ctx)),
                 Action::Page(n) => self.with_preview(|p| p.qv.page(n, &p.mono, &p.metrics, r)),
-                Action::Copy => Reply {
-                    copy: self.preview.as_ref().and_then(|p| p.qv.copy()),
-                    ..Reply::none()
-                },
+                Action::Copy => {
+                    Reply { copy: self.preview.as_ref().and_then(|p| p.qv.copy()), ..Reply::none() }
+                }
                 Action::SelectAll => self.with_preview(|p| p.qv.select_all()),
                 Action::None => Reply::none(),
             },
-            Event::Pointer(PointerInput::Press {
-                x,
-                y,
-                button: BTN_LEFT,
-                mods,
-                ..
-            }) => self.with_preview(|p| p.qv.press((x, y), mods.shift, &p.mono, &p.metrics, r)),
+            Event::Pointer(PointerInput::Press { x, y, button: BTN_LEFT, mods, .. }) => {
+                self.with_preview(|p| p.qv.press((x, y), mods.shift, &p.mono, &p.metrics, r))
+            }
             Event::Pointer(PointerInput::Motion { x, y }) => {
                 self.with_preview(|p| p.qv.motion((x, y), &p.mono, &p.metrics, r))
             }
@@ -437,12 +405,7 @@ impl Explorer {
         if self.preview_index().is_some() {
             return Reply::none();
         }
-        if let Some(i) = self
-            .sv
-            .selection
-            .single()
-            .filter(|_| p.shown.0 == self.place)
-        {
+        if let Some(i) = self.sv.selection.single().filter(|_| p.shown.0 == self.place) {
             let shown = self.preview_entry(i, Duration::ZERO, ctx);
             if self.preview_index() == Some(i) {
                 return shown;
@@ -465,10 +428,7 @@ impl Explorer {
         shellview::follow(&mut self.sv, &sl);
         self.refresh_chrome(ctx);
         let shown = self.preview_entry(i, self.list_wait(), ctx);
-        Reply {
-            redraw_wins: vec![MAIN, PREVIEW],
-            ..shown
-        }
+        Reply { redraw_wins: vec![MAIN, PREVIEW], ..shown }
     }
 
     /// Run `f` with `ctx` sized as the main window, for an event of the preview's that lays the

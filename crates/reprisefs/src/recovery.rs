@@ -56,17 +56,12 @@ pub fn keep(
         // The folder is private where a drive keeps no modes.
         let _ = f.set_permissions(std::fs::Permissions::from_mode(0o600));
         let locked = f.try_clone();
-        lock = locked
-            .and_then(|f| crate::flock::Locked::try_new(f, libc::LOCK_EX))
-            .ok();
+        lock = locked.and_then(|f| crate::flock::Locked::try_new(f, libc::LOCK_EX)).ok();
         note_origin(f, origin);
         f.write_all(bytes)
     })?;
     Ok(match (lock, held) {
-        (Some(lock), _) => Claim {
-            path,
-            lock: Some(std::sync::Arc::new(lock)),
-        },
+        (Some(lock), _) => Claim { path, lock: Some(std::sync::Arc::new(lock)) },
         // Rewritten in place, the file is still under the lock it was held by.
         (None, Some(held)) => held.clone(),
         (None, None) => Claim::unlocked(&path),
@@ -79,13 +74,7 @@ fn note_origin(f: &std::fs::File, origin: Option<&[u8]>) {
     let name = std::ffi::CString::new(ORIGIN).expect("no NUL in it");
     // SAFETY: the fd is open, `name` is NUL-terminated and `value` is valid for its length.
     let set = |value: &[u8]| unsafe {
-        libc::fsetxattr(
-            f.as_raw_fd(),
-            name.as_ptr(),
-            value.as_ptr().cast(),
-            value.len(),
-            0,
-        )
+        libc::fsetxattr(f.as_raw_fd(), name.as_ptr(), value.as_ptr().cast(), value.len(), 0)
     };
     let Some(origin) = origin else {
         // SAFETY: the fd is open and `name` is NUL-terminated.
@@ -119,10 +108,7 @@ fn put(
     fill: impl FnOnce(&std::fs::File) -> std::io::Result<()>,
 ) -> std::io::Result<()> {
     use std::os::unix::fs::DirBuilderExt;
-    std::fs::DirBuilder::new()
-        .recursive(true)
-        .mode(0o700)
-        .create(dir)?;
+    std::fs::DirBuilder::new().recursive(true).mode(0o700).create(dir)?;
     // A name left beside a Recycle Bin copy shares its inode, which a write in place would change.
     if std::fs::symlink_metadata(path).is_ok_and(|m| std::os::unix::fs::MetadataExt::nlink(&m) > 1)
     {
@@ -166,10 +152,8 @@ pub fn claim_found(dir: &Path, ext: &str) -> Vec<Claim> {
 fn drop_temps(dir: &Path) {
     let start = format!(".{PREFIX}");
     for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
-        let temp = e
-            .file_name()
-            .to_str()
-            .is_some_and(|n| n.starts_with(&start) && n.ends_with(".tmp"));
+        let temp =
+            e.file_name().to_str().is_some_and(|n| n.starts_with(&start) && n.ends_with(".tmp"));
         let left = || {
             let written = e.metadata().and_then(|m| m.modified()).ok()?;
             Some(written.elapsed().ok()? > TEMP_LEFT)
@@ -213,10 +197,7 @@ pub struct Claim {
 impl Claim {
     /// A claim on `file` that holds no lock, for a file this instance was handed by name.
     pub fn unlocked(file: &Path) -> Claim {
-        Claim {
-            path: file.to_path_buf(),
-            lock: None,
-        }
+        Claim { path: file.to_path_buf(), lock: None }
     }
 
     pub fn path(&self) -> &Path {
@@ -258,10 +239,8 @@ pub fn claim(file: &Path) -> Option<Claim> {
     // an inode the name no longer holds.
     let held = lock.metadata().ok()?;
     let named = file.symlink_metadata().ok()?;
-    ((held.dev(), held.ino()) == (named.dev(), named.ino())).then(|| Claim {
-        path: file.to_path_buf(),
-        lock: Some(std::sync::Arc::new(lock)),
-    })
+    ((held.dev(), held.ino()) == (named.dev(), named.ino()))
+        .then(|| Claim { path: file.to_path_buf(), lock: Some(std::sync::Arc::new(lock)) })
 }
 
 /// Removes hard links to `file` in `dir` that are no recovery files: only [`trash_named`] makes
@@ -279,10 +258,7 @@ fn drop_strays(dir: &Path, file: &Path) {
         return;
     };
     for e in entries.flatten() {
-        let recovery = e
-            .file_name()
-            .to_str()
-            .is_some_and(|n| n.starts_with(PREFIX));
+        let recovery = e.file_name().to_str().is_some_and(|n| n.starts_with(PREFIX));
         let linked = (e.metadata().ok())
             .is_some_and(|m| m.is_file() && (m.dev(), m.ino()) == (meta.dev(), meta.ino()));
         if !recovery && linked {
@@ -356,10 +332,7 @@ fn trash_named(bins: &crate::trash::Bins, file: &Path, name: &str) -> std::io::R
     match bins.trash(&named) {
         Ok(_) => {
             if let Err(e) = std::fs::remove_file(file) {
-                log::warn!(
-                    "{} is in the Recycle Bin but stays here: {e}",
-                    file.display()
-                );
+                log::warn!("{} is in the Recycle Bin but stays here: {e}", file.display());
             }
             Ok(())
         }
@@ -448,11 +421,7 @@ mod tests {
         assert_eq!(found(&dir, "png"), std::slice::from_ref(&file));
         assert!(!stray.exists(), "found removes the stray link");
         assert_eq!(std::fs::read(&file).unwrap(), b"picture");
-        assert_eq!(
-            std::fs::read(&other).unwrap(),
-            b"other",
-            "an unlinked file stays"
-        );
+        assert_eq!(std::fs::read(&other).unwrap(), b"other", "an unlinked file stays");
 
         std::fs::hard_link(&file, &stray).unwrap();
         write(&dir, 42, "cat", "png", b"newer").unwrap();
@@ -486,10 +455,7 @@ mod tests {
         assert!(claim_found(&dir, "txt").is_empty(), "the new file is held");
         assert_eq!(stem(again.path()), Some("notes"));
         assert_eq!(std::fs::read(again.path()).unwrap(), b"two");
-        let mode = std::fs::metadata(again.path())
-            .unwrap()
-            .permissions()
-            .mode();
+        let mode = std::fs::metadata(again.path()).unwrap().permissions().mode();
         assert_eq!(mode & 0o777, 0o600);
         drop(again);
         assert_eq!(claim_found(&dir, "txt").len(), 1);
@@ -500,10 +466,7 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let write = |origin, held| keep(tmp.path(), 42, "a", "txt", b"a", origin, held).unwrap();
         let kept = write(Some(b"/\xFF one".as_slice()), None);
-        assert_eq!(
-            origin(kept.path()).as_deref(),
-            Some(b"/\xFF one".as_slice())
-        );
+        assert_eq!(origin(kept.path()).as_deref(), Some(b"/\xFF one".as_slice()));
         let kept = write(Some(b"two".as_slice()), Some(&kept));
         assert_eq!(origin(kept.path()).as_deref(), Some(b"two".as_slice()));
         let kept = write(None, Some(&kept));
@@ -558,22 +521,14 @@ mod tests {
         let lock = std::fs::File::open(&file).unwrap();
         lock.try_lock().unwrap();
         // The command, and with it this process's copy of the file, drops with the statement.
-        let holder = Killed(
-            std::process::Command::new("sleep")
-                .arg("600")
-                .stdin(lock)
-                .spawn()
-                .unwrap(),
-        );
+        let holder =
+            Killed(std::process::Command::new("sleep").arg("600").stdin(lock).spawn().unwrap());
         assert!(claim(&file).is_none(), "the holder's process still runs");
         drop(holder);
         // A test forked meanwhile can share the holder's file for a few milliseconds.
         let until = std::time::Instant::now() + std::time::Duration::from_secs(10);
         while claim(&file).is_none() {
-            assert!(
-                std::time::Instant::now() < until,
-                "the claim was never free"
-            );
+            assert!(std::time::Instant::now() < until, "the claim was never free");
             std::thread::sleep(std::time::Duration::from_millis(10));
         }
     }
@@ -618,15 +573,8 @@ mod tests {
         let dir = tmp.path().join("paint");
         let file = write(&dir, 42, "cat", "png", b"picture").unwrap();
         assert!(recycle(&file, "cat (recovered)").is_err());
-        let left: Vec<_> = std::fs::read_dir(&dir)
-            .unwrap()
-            .map(|e| e.unwrap().path())
-            .collect();
-        assert_eq!(
-            left,
-            std::slice::from_ref(&file),
-            "nothing but the recovery file"
-        );
+        let left: Vec<_> = std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().path()).collect();
+        assert_eq!(left, std::slice::from_ref(&file), "nothing but the recovery file");
         assert_eq!(std::fs::read(&file).unwrap(), b"picture");
     }
 
@@ -635,10 +583,7 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let file = write(tmp.path(), 42, "Untitled", "png", b"picture").unwrap();
         let named = write(tmp.path(), 43, "cat", "png", b"picture").unwrap();
-        assert_eq!(
-            binned_name(&file, "Untitled"),
-            format!("Untitled {}", kept_at(&file))
-        );
+        assert_eq!(binned_name(&file, "Untitled"), format!("Untitled {}", kept_at(&file)));
         assert_eq!(kept_at(&file).len(), "2026-11-26 14.05".len());
         assert_eq!(binned_name(&named, "Untitled"), "cat");
     }
@@ -647,14 +592,8 @@ mod tests {
     fn a_recovery_file_gives_back_its_stem() {
         let stem =
             |name: &str| stem(Path::new("/state/notepad").join(name).as_path()).map(String::from);
-        assert_eq!(
-            stem("recovery-42-my-notes.v2.txt").as_deref(),
-            Some("my-notes.v2")
-        );
-        assert_eq!(
-            stem("recovery-42-Untitled.png").as_deref(),
-            Some("Untitled")
-        );
+        assert_eq!(stem("recovery-42-my-notes.v2.txt").as_deref(), Some("my-notes.v2"));
+        assert_eq!(stem("recovery-42-Untitled.png").as_deref(), Some("Untitled"));
         assert_eq!(stem("recovery-x-notes.txt"), None);
         assert_eq!(stem("notes.txt"), None);
     }

@@ -122,14 +122,8 @@ impl FormScroll {
             (false, false) => Rect::new(0, 0, room.0, room.1),
             _ => f.clip(),
         };
-        form.view = Some(View {
-            rect,
-            keep: self.keep,
-        });
-        let by = (
-            self.scroll.scroll_across(&f, left),
-            self.scroll.scroll_to(&f, top),
-        );
+        form.view = Some(View { rect, keep: self.keep });
+        let by = (self.scroll.scroll_across(&f, left), self.scroll.scroll_to(&f, top));
         self.moved(form, by);
         self.reveal_under_head(form);
         if !self.part_shows(form) && form.lift_focus_part() {
@@ -161,10 +155,7 @@ impl FormScroll {
     fn part_shows(&self, form: &Form) -> bool {
         let clip = self.clip(form);
         let below = form.focus().map_or(0, |i| form.ink_below(i));
-        let part = (form.focus_part_px()).map(|r| Rect {
-            height: r.height + below,
-            ..r
-        });
+        let part = (form.focus_part_px()).map(|r| Rect { height: r.height + below, ..r });
         let u = form.units();
         let mut parts = (part.into_iter()).chain(self.focus_notes(form).map(|r| u.rect(r)));
         parts.all(|r| clip.intersect(&r) == r)
@@ -205,10 +196,7 @@ impl FormScroll {
 
     /// Rewraps the notes, under a view so that they grow, and notes [`Form::ink_below`].
     fn flow(&self, form: &mut Form, text: &TextRenderer, px: u32) {
-        form.view = Some(View {
-            rect: self.frame(form).inside,
-            keep: self.keep,
-        });
+        form.view = Some(View { rect: self.frame(form).inside, keep: self.keep });
         form.lay_out_notes(text, 1, px);
     }
 
@@ -253,10 +241,7 @@ impl FormScroll {
     /// moved.
     pub fn scroll_to(&mut self, form: &mut Form, (left, top): (i32, i32)) -> bool {
         let f = self.frame(form);
-        let by = (
-            self.scroll.scroll_across(&f, left),
-            self.scroll.scroll_to(&f, top),
-        );
+        let by = (self.scroll.scroll_across(&f, left), self.scroll.scroll_to(&f, top));
         self.moved(form, by)
     }
 

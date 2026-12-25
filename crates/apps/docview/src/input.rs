@@ -175,11 +175,7 @@ impl Viewer {
     }
 
     fn lit(&self, changed: bool, ctx: &Ctx) -> Reply {
-        if changed && ctx.styled() {
-            Reply::redraw()
-        } else {
-            Reply::none()
-        }
+        if changed && ctx.styled() { Reply::redraw() } else { Reply::none() }
     }
 
     /// A toolbar or page arrow press hands the command bar's keyboard to the pages.
@@ -191,10 +187,7 @@ impl Viewer {
             Action::Chosen { title, row, .. } => return self.command(title, row, ctx),
             Action::Redraw => return Reply::redraw(),
             Action::Passed => {
-                return Reply {
-                    redraw: true,
-                    ..self.pointer(p, ctx)
-                };
+                return Reply { redraw: true, ..self.pointer(p, ctx) };
             }
             Action::Ignored => {}
         }
@@ -256,12 +249,7 @@ impl Viewer {
             self.alt_arm.interrupt();
         }
         match p {
-            PointerInput::Press {
-                x,
-                y,
-                button: BTN_LEFT,
-                ..
-            } => self.press(p, x, y, ctx),
+            PointerInput::Press { x, y, button: BTN_LEFT, .. } => self.press(p, x, y, ctx),
             PointerInput::Press { button, .. } => match nav_button(button) {
                 Some(Nav::Back) => self.command(title::VIEW, row::PREVIOUS, ctx),
                 Some(Nav::Forward) => self.command(title::VIEW, row::NEXT, ctx),
@@ -313,10 +301,7 @@ impl Viewer {
         }
         if self.selecting.is_some() {
             let tick = self.drag_text(x, y, ctx);
-            return Reply {
-                tick,
-                ..Reply::redraw()
-            };
+            return Reply { tick, ..Reply::redraw() };
         }
         let title = menus && self.bar.hover(x, y, &blay);
         if self.side_motion(x, y, ctx) {
@@ -406,10 +391,7 @@ impl Viewer {
             Event::Key(k) => {
                 let tip = self.hide_tip();
                 let r = self.key(k, ctx);
-                Reply {
-                    redraw: r.redraw || tip,
-                    ..r
-                }
+                Reply { redraw: r.redraw || tip, ..r }
             }
             Event::KeyUp(k) => self.key_up(k, ctx),
             Event::Pointer(p) => self.pointer(p, ctx),
@@ -420,18 +402,11 @@ impl Viewer {
                     }
                     let found = self.go_on_seeking();
                     let r = self.copied();
-                    Reply {
-                        redraw: true,
-                        redraw_all: found || r.redraw_all,
-                        ..r
-                    }
+                    Reply { redraw: true, redraw_all: found || r.redraw_all, ..r }
                 }
                 false => Reply::none(),
             },
-            Event::CloseRequest => Reply {
-                quit: true,
-                ..Reply::none()
-            },
+            Event::CloseRequest => Reply { quit: true, ..Reply::none() },
             Event::Focus(false) => {
                 self.alt_arm.interrupt();
                 self.bar.close();
@@ -443,10 +418,9 @@ impl Viewer {
             }
             Event::Tick if self.selecting.is_some() => self.autoscroll(ctx),
             Event::Tick => self.toolbar_tick(),
-            Event::Fullscreen(on) if self.full != on => Reply {
-                fullscreen: None,
-                ..self.full_screen(on)
-            },
+            Event::Fullscreen(on) if self.full != on => {
+                Reply { fullscreen: None, ..self.full_screen(on) }
+            }
             Event::Resized => Reply::redraw(),
             _ => Reply::none(),
         }

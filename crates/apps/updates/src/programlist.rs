@@ -53,10 +53,7 @@ fn kind_name(k: Kind) -> String {
 
 fn row(p: &Program, icon: Option<Rc<Canvas>>) -> Row {
     let size = p.size.map(reprisefs::props::short_size).unwrap_or_default();
-    Row {
-        icon,
-        cells: vec![p.name.clone(), kind_name(p.kind), size],
-    }
+    Row { icon, cells: vec![p.name.clone(), kind_name(p.kind), size] }
 }
 
 fn sort(all: &mut [Program], (column, ascending): (usize, bool)) {
@@ -115,19 +112,13 @@ struct ProgramList {
 
 impl ProgramList {
     fn new() -> ProgramList {
-        let titles = [
-            tr!("programs-name"),
-            tr!("programs-kind"),
-            tr!("programs-size"),
-        ];
+        let titles = [tr!("programs-name"), tr!("programs-kind"), tr!("programs-size")];
         let mut form = Form::new(items(false));
         form.set_focus(None);
         ProgramList {
             form,
             list: ListView {
-                columns: (titles.iter().zip(COLUMN_W))
-                    .map(|(t, w)| Column::new(t, w))
-                    .collect(),
+                columns: (titles.iter().zip(COLUMN_W)).map(|(t, w)| Column::new(t, w)).collect(),
                 focus_ring: true,
                 sorts: true,
                 sort: Some((NAME, true)),
@@ -221,19 +212,13 @@ impl ProgramList {
         let cm = ctx.theme.controls();
         let input = match *ev {
             Event::Key(ref k) => return self.list_key(&dialog_key(k)?, &cm),
-            Event::Pointer(PointerInput::Press {
-                x,
-                y,
-                button: BTN_LEFT,
-                ..
-            }) => Input::Press(x, y),
+            Event::Pointer(PointerInput::Press { x, y, button: BTN_LEFT, .. }) => {
+                Input::Press(x, y)
+            }
             Event::Pointer(PointerInput::Motion { x, y }) => Input::Motion(x, y),
-            Event::Pointer(PointerInput::Release {
-                x,
-                y,
-                button: BTN_LEFT,
-                ..
-            }) => Input::Release(x, y),
+            Event::Pointer(PointerInput::Release { x, y, button: BTN_LEFT, .. }) => {
+                Input::Release(x, y)
+            }
             Event::Pointer(PointerInput::Scroll { x, y, rows }) => Input::Scroll(x, y, rows),
             _ => return None,
         };
@@ -261,11 +246,7 @@ impl ProgramList {
         let mut argv: Vec<OsString> = vec!["reprise-updates".into(), "--uninstall".into()];
         argv.extend(p.target.iter().map(OsString::from));
         self.opened = true;
-        Reply {
-            spawn: vec![argv],
-            spawn_app: AppId::new("reprise-install"),
-            ..Reply::redraw()
-        }
+        Reply { spawn: vec![argv], spawn_app: AppId::new("reprise-install"), ..Reply::redraw() }
     }
 
     fn dispatch(&mut self, ev: Event, ctx: &mut Ctx) -> Reply {
@@ -336,10 +317,7 @@ impl ProgramList {
 }
 
 fn quit() -> Reply {
-    Reply {
-        quit: true,
-        ..Reply::none()
-    }
+    Reply { quit: true, ..Reply::none() }
 }
 
 impl App for ProgramList {
@@ -468,21 +446,13 @@ mod tests {
     }
 
     fn came(app: &mut ProgramList, all: Vec<Program>, ctx: &mut Ctx) {
-        app.found = Some(posted(Listed {
-            programs: all,
-            unread: BTreeSet::new(),
-        }));
+        app.found = Some(posted(Listed { programs: all, unread: BTreeSet::new() }));
         app.event(repriseapp::MAIN, Event::Wake, ctx);
     }
 
     fn press(app: &mut ProgramList, (x, y): (i32, i32), ctx: &mut Ctx) {
-        let press = PointerInput::Press {
-            x,
-            y,
-            button: BTN_LEFT,
-            time: 0,
-            mods: Default::default(),
-        };
+        let press =
+            PointerInput::Press { x, y, button: BTN_LEFT, time: 0, mods: Default::default() };
         app.event(repriseapp::MAIN, Event::Pointer(press), ctx);
     }
 
@@ -555,10 +525,7 @@ mod tests {
         assert!(app.form.can_focus(ACT));
         app.list.selection.set_only(Some(1));
         let reply = app.uninstall();
-        assert_eq!(
-            reply.spawn,
-            [["reprise-updates", "--uninstall", "--package", "hexyl"]]
-        );
+        assert_eq!(reply.spawn, [["reprise-updates", "--uninstall", "--package", "hexyl"]]);
         assert!(app.opened && !reply.quit);
         app.fill(vec![program("hexyl", Kind::Command, None)], &mut ctx);
         assert_eq!(app.selected().unwrap().name, "hexyl");
@@ -583,10 +550,7 @@ mod tests {
             app.found = Some(posted(Listed { programs, unread }));
             app.event(repriseapp::MAIN, Event::Wake, &mut ctx);
             let label = &app.form.item("more").unwrap().control;
-            assert!(
-                matches!(label, Control::Label { text, .. } if text == line),
-                "{label:?}"
-            );
+            assert!(matches!(label, Control::Label { text, .. } if text == line), "{label:?}");
             assert_eq!(app.list.note.as_deref(), note);
         }
     }
@@ -626,10 +590,7 @@ mod tests {
                 assert_eq!(chosen(&app), Some(name), "by {:?}", app.order);
             }
             let spawn = app.uninstall().spawn;
-            assert_eq!(
-                spawn,
-                [["reprise-updates", "--uninstall", "--package", name]]
-            );
+            assert_eq!(spawn, [["reprise-updates", "--uninstall", "--package", name]]);
         }
     }
 
@@ -666,9 +627,8 @@ mod tests {
 
     #[test]
     fn the_columns_fit_beside_the_scroll_bar_in_every_look() {
-        let many: Vec<Program> = (0..60)
-            .map(|i| program(&format!("tool-{i}"), Kind::Command, None))
-            .collect();
+        let many: Vec<Program> =
+            (0..60).map(|i| program(&format!("tool-{i}"), Kind::Command, None)).collect();
         let mut unfit = Vec::new();
         for look in [Interface::Classic, Interface::Blue, Interface::Glass] {
             for pct in [100, 150] {
@@ -695,19 +655,15 @@ mod tests {
     fn every_target_the_list_hands_over_is_one_the_sheet_takes() {
         use crate::installer::{Target, target};
         let sheet = |words: &[&str]| {
-            let args: Vec<_> = (std::iter::once(&"--uninstall").chain(words))
-                .map(OsString::from)
-                .collect();
+            let args: Vec<_> =
+                (std::iter::once(&"--uninstall").chain(words)).map(OsString::from).collect();
             target(&args)
         };
         let reference = "org.example.App/x86_64/stable";
         for (words, want) in [
             (&["--package", "hexyl"][..], Target::Package("hexyl".into())),
             (&["--snap", "k"], Target::Snap("k".into())),
-            (
-                &["--flatpak=user", reference],
-                Target::Flatpak(Installation::User, reference.into()),
-            ),
+            (&["--flatpak=user", reference], Target::Flatpak(Installation::User, reference.into())),
             (
                 &["--flatpak=system", reference],
                 Target::Flatpak(Installation::System, reference.into()),

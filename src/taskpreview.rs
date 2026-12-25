@@ -174,9 +174,7 @@ struct Panel {
 
 impl Panel {
     fn now_playing(&self) -> Vec<Option<NowPlaying>> {
-        (self.players.iter())
-            .map(|p| p.as_ref().map(|(_, np)| np.clone()))
-            .collect()
+        (self.players.iter()).map(|p| p.as_ref().map(|(_, np)| np.clone())).collect()
     }
 
     /// `at` is in layout coordinates.
@@ -219,10 +217,7 @@ pub(crate) fn cell_centre(state: &State, w: WindowId) -> Option<(f64, f64)> {
     let p = state.task_preview.shown.as_ref()?;
     let k = p.windows.iter().position(|&x| x == w)?;
     let (r, c) = (p.layout.rect, p.layout.cells[k]);
-    Some((
-        f64::from(r.x + c.x + c.width / 2),
-        f64::from(r.y + c.y + c.height / 2),
-    ))
+    Some((f64::from(r.x + c.x + c.width / 2), f64::from(r.y + c.y + c.height / 2)))
 }
 
 /// The taskbar lost the keyboard: a panel its focus armed goes.
@@ -257,10 +252,7 @@ fn arm(state: &mut State, bar: TreeId, hit: TaskbarHit, keys: bool) {
         }
     };
     let pressed = state.task_preview.pressed.filter(|&(b, _)| b == bar);
-    let slots = state
-        .bar(bar)
-        .map(|b| b.slots.as_slice())
-        .unwrap_or_default();
+    let slots = state.bar(bar).map(|b| b.slots.as_slice()).unwrap_or_default();
     if pressed.is_some_and(|(_, key)| crate::taskbar::find_task(slots, &key) == Some(target.1)) {
         return;
     }
@@ -277,13 +269,10 @@ fn arm(state: &mut State, bar: TreeId, hit: TaskbarHit, keys: bool) {
         return;
     }
     let slot = state.bar(target.0).and_then(|b| b.slots.get(target.1));
-    let awake = (slot
-        .map(|s| s.windows.as_slice())
-        .unwrap_or_default()
-        .iter())
-    .copied()
-    .filter(|&w| state.live_previews.shows(w))
-    .collect();
+    let awake = (slot.map(|s| s.windows.as_slice()).unwrap_or_default().iter())
+        .copied()
+        .filter(|&w| state.live_previews.shows(w))
+        .collect();
     let was = std::mem::replace(&mut state.task_preview.awake, awake);
     state.task_preview.pending = Some(target);
     disarm(state);
@@ -318,8 +307,7 @@ fn open_along(state: &State, bar: TreeId) -> Option<AlongTasks> {
     v.shown.as_ref().filter(|p| p.bar == bar && !v.keyed)?;
     let b = state.bar(bar)?;
     let (at, o) = (state.drag_point(), state.bar_drawn(&b.output).shown);
-    b.layout
-        .along_tasks(at.x.floor() as i32 - o.x, at.y.floor() as i32 - o.y)
+    b.layout.along_tasks(at.x.floor() as i32 - o.x, at.y.floor() as i32 - o.y)
 }
 
 /// Whether the pointer is between the shown panel's button and the panel it opened.
@@ -393,12 +381,7 @@ fn draw_title_tip(state: &mut State) {
     let Some(p) = state.task_preview.shown.as_ref() else {
         return;
     };
-    let Some(title) = p
-        .windows
-        .first()
-        .and_then(|&w| state.win(w))
-        .map(|w| w.shown_title())
-    else {
+    let Some(title) = p.windows.first().and_then(|&w| state.win(w)).map(|w| w.shown_title()) else {
         return;
     };
     let target = state.target_at(Some(&p.output));
@@ -406,10 +389,8 @@ fn draw_title_tip(state: &mut State) {
     let theme = state.config.theme.scaled(scale);
     let canvas =
         reprisekit::controls::tooltip::draw_tip(&theme, state.text.for_target(target), &title);
-    let (w, h) = (
-        (canvas.width as i32 + scale - 1) / scale,
-        (canvas.height as i32 + scale - 1) / scale,
-    );
+    let (w, h) =
+        ((canvas.width as i32 + scale - 1) / scale, (canvas.height as i32 + scale - 1) / scale);
     let r = p.layout.rect;
     let y = match p.layout.edge {
         Edge::Top => r.height + TITLE_TIP_GAP,
@@ -525,10 +506,7 @@ pub fn players_changed(state: &mut State) {
     }
     p.players = players;
     let hot_player = p.hot.and_then(|i| p.players.get(i)?.as_ref());
-    let focus_kept = p
-        .media_focus
-        .zip(hot_player)
-        .is_some_and(|(t, (_, np))| np.can(t));
+    let focus_kept = p.media_focus.zip(hot_player).is_some_and(|(t, (_, np))| np.can(t));
     if !focus_kept {
         p.media_focus = None;
     }
@@ -622,18 +600,10 @@ pub fn window_gone(state: &mut State, w: WindowId) {
 /// one button does.
 pub fn bars_redrawn(state: &mut State) {
     let gone = std::mem::take(&mut state.task_preview.gone);
-    let Some(p) = state
-        .task_preview
-        .shown
-        .as_ref()
-        .filter(|_| !gone.is_empty())
-    else {
+    let Some(p) = state.task_preview.shown.as_ref().filter(|_| !gone.is_empty()) else {
         return;
     };
-    let rest: Vec<WindowId> = (p.windows.iter())
-        .filter(|x| !gone.contains(x))
-        .copied()
-        .collect();
+    let rest: Vec<WindowId> = (p.windows.iter()).filter(|x| !gone.contains(x)).copied().collect();
     let (bar, hot) = (p.bar, p.hot.map(|h| (h, p.windows.get(h).copied())));
     let button = (state.bar(bar))
         .and_then(|b| (b.slots.iter()).position(|s| rest.iter().all(|x| s.windows.contains(x))));
@@ -841,9 +811,7 @@ fn resuspend(state: &mut State, windows: Vec<WindowId>) {
 /// Its panel stays down until the pointer has left the button, so one resting where it clicked
 /// brings none back.
 pub fn pressed(state: &mut State, bar: TreeId, i: usize) {
-    let key = state
-        .bar(bar)
-        .and_then(|b| crate::taskbar::task_key(&b.slots, i));
+    let key = state.bar(bar).and_then(|b| crate::taskbar::task_key(&b.slots, i));
     state.task_preview.pressed = key.map(|k| (bar, k));
 }
 
@@ -939,11 +907,7 @@ fn take_down(state: &mut State, down: Down) {
 
 /// (in, out); both 0 with `preview_fade` off.
 fn fade_ms(state: &State) -> (u32, u32) {
-    if state.config.effects.preview_fade {
-        (FADE_IN_MS, FADE_OUT_MS)
-    } else {
-        (0, 0)
-    }
+    if state.config.effects.preview_fade { (FADE_IN_MS, FADE_OUT_MS) } else { (0, 0) }
 }
 
 fn drop_leaving(state: &mut State, l: Leaving) {
@@ -1061,10 +1025,7 @@ fn pose_frame(state: &mut State, now: Instant) -> Option<f32> {
     let leaving = (v.leaving.iter()).map(|l| (l.framed, l.inner, l.rect));
     let framed: Vec<_> = shown.chain(leaving).filter(|c| c.0).collect();
     for (_, inner, own) in framed {
-        let at = (
-            r.x + (r.width - own.width) / 2,
-            r.y + (r.height - own.height) / 2,
-        );
+        let at = (r.x + (r.width - own.width) / 2, r.y + (r.height - own.height) / 2);
         let scene = &mut state.scene;
         scene.set_position(inner, at.0 - own.x, at.1 - own.y);
         let clip = Rectangle::new((r.x - at.0, r.y - at.1).into(), (r.width, r.height).into());
@@ -1095,8 +1056,7 @@ fn draw_frame(state: &mut State, f: &mut GlideFrame, r: Rect, scale: i32) {
     state.scene.set_position(f.buffer, area.x, area.y);
     upload_scaled(&mut state.scene, f.buffer, &canvas, scale);
     let pane = glass::wanted(&state.config).then(|| panel_pane(r.width, r.height, f.grid.corner));
-    f.glass
-        .set(&mut state.scene, &state.glass, f.glass_tree, pane);
+    f.glass.set(&mut state.scene, &state.glass, f.glass_tree, pane);
 }
 
 /// With every panel whose cells ride in it.
@@ -1189,12 +1149,7 @@ pub fn retitled(state: &mut State, w: WindowId) {
 
 /// `w` is leaving the screen (another desktop, a minimized owner).
 pub fn forget_window(state: &mut State, w: WindowId) {
-    if state
-        .task_preview
-        .shown
-        .as_ref()
-        .is_some_and(|p| p.windows.contains(&w))
-    {
+    if state.task_preview.shown.as_ref().is_some_and(|p| p.windows.contains(&w)) {
         hide(state);
     }
 }
@@ -1259,11 +1214,7 @@ fn open(state: &mut State, bar: TreeId, i: usize, how: Opening) {
     }
     let live = state.task_windows();
     let Some((output, mut windows, btn)) = state.bar(bar).and_then(|b| {
-        Some((
-            b.output.clone(),
-            b.slots.get(i)?.windows.clone(),
-            *b.layout.tasks.get(i)?,
-        ))
+        Some((b.output.clone(), b.slots.get(i)?.windows.clone(), *b.layout.tasks.get(i)?))
     }) else {
         return;
     };
@@ -1276,18 +1227,11 @@ fn open(state: &mut State, bar: TreeId, i: usize, how: Opening) {
     let bounds = preview_bounds(state.layout_box(Some(&output)), &p);
     let players = crate::previewmedia::players_of(state, &windows);
     let picture = match windows[..] {
-        [w] => state
-            .win(w)
-            .map(|x| x.frame_rect())
-            .map(|r| (r.width, r.height)),
+        [w] => state.win(w).map(|x| x.frame_rect()).map(|r| (r.width, r.height)),
         _ => None,
     };
     let grid = interfaces::task_preview_grid(&state.config.theme, &state.config.glass, picture);
-    let grid = if players.iter().any(Option::is_some) {
-        grid.with_media()
-    } else {
-        grid
-    };
+    let grid = if players.iter().any(Option::is_some) { grid.with_media() } else { grid };
     let layout = TaskPreviewLayout::compute(grid, windows.len(), button, bounds, p.edge);
     let framed = matches!(how, Opening::Framed);
     let (fade, old) = match how {
@@ -1310,10 +1254,7 @@ fn open(state: &mut State, bar: TreeId, i: usize, how: Opening) {
     let area = layout.canvas();
     scene.set_position(buffer, area.x, area.y);
     let input = layout.input_area();
-    let input_rect = Rectangle::new(
-        (input.x, input.y).into(),
-        (input.width, input.height).into(),
-    );
+    let input_rect = Rectangle::new((input.x, input.y).into(), (input.width, input.height).into());
     scene.set_input(buffer, Input::Rect(input_rect));
     let input = if framed {
         scene.set_input(inner, Input::Passthrough);
@@ -1403,20 +1344,12 @@ fn redraw(state: &mut State) {
         titles.push(win.shown_title());
         active.push(live == Some(w));
     }
-    let icons: Vec<Option<Canvas>> = windows
-        .iter()
-        .map(|&w| state.window_icon(w, SMALL_ICON * scale))
-        .collect();
+    let icons: Vec<Option<Canvas>> =
+        windows.iter().map(|&w| state.window_icon(w, SMALL_ICON * scale)).collect();
     let pictures: Vec<Option<Canvas>> = windows
         .iter()
         .zip(&has_thumb)
-        .map(|(&w, &thumb)| {
-            if thumb {
-                None
-            } else {
-                state.window_icon(w, WELL_ICON * scale)
-            }
-        })
+        .map(|(&w, &thumb)| if thumb { None } else { state.window_icon(w, WELL_ICON * scale) })
         .collect();
     let cells: Vec<Cell> = (0..windows.len())
         .map(|k| Cell {
@@ -1428,16 +1361,9 @@ fn redraw(state: &mut State) {
         .collect();
     let area = layout.canvas();
     let mut canvas = Canvas::new(area.width.max(1) as u32, area.height.max(1) as u32);
-    let media = Media {
-        players: &now_playing,
-        lit,
-        focus,
-    };
-    let draw = if framed {
-        interfaces::draw_task_preview_cells
-    } else {
-        interfaces::draw_task_preview
-    };
+    let media = Media { players: &now_playing, lit, focus };
+    let draw =
+        if framed { interfaces::draw_task_preview_cells } else { interfaces::draw_task_preview };
     draw(
         &mut canvas,
         &theme,
@@ -1483,11 +1409,8 @@ impl TaskPreviewView {
 pub fn access(state: &State) -> Option<reprisekit::access::Tree> {
     use reprisekit::access::{ROOT, accesskit::Role};
     let p = state.task_preview.shown.as_ref()?;
-    let mut tree = crate::access::root(
-        Role::Window,
-        &reprisekit::tr!("bar-previews-name"),
-        p.layout.rect,
-    );
+    let mut tree =
+        crate::access::root(Role::Window, &reprisekit::tr!("bar-previews-name"), p.layout.rect);
     let titles: Vec<String> = (p.windows.iter())
         .map(|&w| state.win(w).map(|x| x.shown_title()).unwrap_or_default())
         .collect();
@@ -1612,16 +1535,10 @@ mod tests {
             );
             h.button(crate::input::BTN_LEFT, true);
             h.roundtrip(&mut c);
-            assert!(
-                !h.state.task_preview.is_shown(),
-                "the press takes the panel down"
-            );
+            assert!(!h.state.task_preview.is_shown(), "the press takes the panel down");
             h.button(crate::input::BTN_LEFT, false);
             h.roundtrip(&mut c);
-            assert!(
-                !h.state.win(a.id).unwrap().minimized,
-                "it came up, pinned {pinned}"
-            );
+            assert!(!h.state.win(a.id).unwrap().minimized, "it came up, pinned {pinned}");
             assert!(
                 !c.side.shells[a.shell].suspended[heard..].contains(&true),
                 "never suspended between the pictures and the restore, pinned {pinned}"
@@ -1630,11 +1547,7 @@ mod tests {
             h.until("the panel faded", |s| !s.task_preview.fading());
             h.roundtrip(&mut c);
             let heard = c.side.shells[a.shell].suspended.last();
-            assert_eq!(
-                heard,
-                Some(&true),
-                "no picture outlives the panel, pinned {pinned}"
-            );
+            assert_eq!(heard, Some(&true), "no picture outlives the panel, pinned {pinned}");
         }
     }
 
@@ -1758,17 +1671,9 @@ mod tests {
             "the pointer crosses the one-window button"
         );
         h.pointer_to(x, y);
-        assert_eq!(
-            armed_for(&h.state),
-            Some((tree, gi)),
-            "the group's panel stays"
-        );
+        assert_eq!(armed_for(&h.state), Some((tree, gi)), "the group's panel stays");
         h.run_for(2 * SHOW_MS);
-        assert_eq!(
-            armed_for(&h.state),
-            Some((tree, gi)),
-            "a rest on the crossed button keeps it"
-        );
+        assert_eq!(armed_for(&h.state), Some((tree, gi)), "a rest on the crossed button keeps it");
         let w = cell_window(&h.state, 1).expect("the group's second window");
         let (cx, cy) = cell_centre(&h.state, w).expect("its thumbnail");
         h.pointer_to(cx, cy);
@@ -1777,9 +1682,7 @@ mod tests {
         h.pointer_to(512.0, 300.0);
         assert!(no_panel_coming(&mut h), "the panel goes off the bar");
         h.pointer_to(x, y);
-        rest(&mut h, "the crossed button's own panel on a rest", |s| {
-            on(s, si)
-        });
+        rest(&mut h, "the crossed button's own panel on a rest", |s| on(s, si));
     }
 
     #[test]
@@ -1810,16 +1713,8 @@ mod tests {
         );
         assert!(p.tip.is_none(), "no title tip as the panel opens");
         h.run_for(TITLE_TIP_MS + 100);
-        let p = h
-            .state
-            .task_preview
-            .shown
-            .as_ref()
-            .expect("the panel stays");
-        assert!(
-            p.tip.is_some(),
-            "the title tip once the panel has stayed up"
-        );
+        let p = h.state.task_preview.shown.as_ref().expect("the panel stays");
+        assert!(p.tip.is_some(), "the title tip once the panel has stayed up");
     }
 
     #[test]
@@ -1842,16 +1737,11 @@ mod tests {
             assert_eq!((ib, id), (0, 1), "the row closed up");
             if next {
                 h.pointer_to(dx, dy);
-                rest(&mut h, "the panel of the button that took its slot", |s| {
-                    on(s, id)
-                });
+                rest(&mut h, "the panel of the button that took its slot", |s| on(s, id));
                 continue;
             }
             h.pointer_to(bx, by);
-            assert!(
-                no_panel_coming(&mut h),
-                "no panel for the pressed button in its new slot"
-            );
+            assert!(no_panel_coming(&mut h), "no panel for the pressed button in its new slot");
             h.pointer_to(512.0, 300.0);
             h.pointer_to(bx, by);
             rest(&mut h, "its panel once the pointer is back", |s| on(s, ib));
@@ -1900,9 +1790,7 @@ mod tests {
                 "no panel while the pointer rests where it dropped it, pins {pins}"
             );
             h.pointer_to(bx, by);
-            rest(&mut h, "the panel of the button in its old slot", |s| {
-                on(s, nb)
-            });
+            rest(&mut h, "the panel of the button in its old slot", |s| on(s, nb));
             h.pointer_to(512.0, 300.0);
             h.pointer_to(ax, ay);
             rest(&mut h, "its panel once the pointer is back", |s| on(s, na));
@@ -1913,12 +1801,8 @@ mod tests {
     /// resting on its task button. With the count of configures it heard before the close.
     fn closed_over_its_button(
         view: &str,
-    ) -> (
-        crate::harness::Harness,
-        crate::harness::TestClient,
-        crate::harness::Toplevel,
-        usize,
-    ) {
+    ) -> (crate::harness::Harness, crate::harness::TestClient, crate::harness::Toplevel, usize)
+    {
         let config = crate::config::Config::parse(
             "[appearance]\ninterface = \"glass\"\n[effects]\nreduce_motion = true\n",
         )
@@ -1935,9 +1819,7 @@ mod tests {
             h.state.open_overview();
         } else {
             h.state.open_flip(crate::keys::MOD_LOGO);
-            h.until("the stack", |s| {
-                (s.switcher.stack.as_ref()).is_some_and(|st| st.revealed())
-            });
+            h.until("the stack", |s| (s.switcher.stack.as_ref()).is_some_and(|st| st.revealed()));
         }
         h.roundtrip(&mut c);
         let heard = &c.side.shells[a.shell].suspended;
@@ -1953,10 +1835,7 @@ mod tests {
             assert!(h.state.switcher.leaving.is_none(), "the cards landed");
         }
         h.roundtrip(&mut c);
-        assert!(
-            !h.state.live_previews.shows(a.id),
-            "the {view} took its picture"
-        );
+        assert!(!h.state.live_previews.shows(a.id), "the {view} took its picture");
         (h, c, a, heard)
     }
 
@@ -2057,10 +1936,7 @@ mod tests {
             f64::from(rect.y + rect.height / 2),
         ));
         assert!(
-            !matches!(
-                h.state.scene_hit(mid),
-                crate::input::Hit::TaskPreview { .. }
-            ),
+            !matches!(h.state.scene_hit(mid), crate::input::Hit::TaskPreview { .. }),
             "and takes no input"
         );
         assert!(h.state.live_previews.shows(a.id), "its picture stays live");
@@ -2076,11 +1952,7 @@ mod tests {
         look: &str,
         fade: bool,
         scale: i32,
-    ) -> (
-        crate::harness::Harness,
-        crate::harness::TestClient,
-        [usize; 3],
-    ) {
+    ) -> (crate::harness::Harness, crate::harness::TestClient, [usize; 3]) {
         let (interface, style) = match look {
             "onyx" => ("glass", "onyx"),
             l => (l, "glass"),
@@ -2092,12 +1964,7 @@ mod tests {
         let mut h =
             crate::harness::Harness::with_config(crate::config::Config::parse(&text).unwrap());
         let out = h.output("TEST-1", 1024, 768);
-        out.change_current_state(
-            None,
-            None,
-            Some(smithay::output::Scale::Integer(scale)),
-            None,
-        );
+        out.change_current_state(None, None, Some(smithay::output::Scale::Integer(scale)), None);
         let mut c = h.connect();
         h.map_titled(&mut c, "test.app", "Alpha", (300, 200));
         h.map_titled(&mut c, "test.app", "Beta", (300, 200));
@@ -2166,21 +2033,12 @@ mod tests {
         // Eased out: half the time takes each edge 7/8 of the way.
         let mix = |a: i32, b: i32| a + ((b - a) as f32 * 0.875).round() as i32;
         let (l, t) = (mix(from.x, to.x), mix(from.y, to.y));
-        let (r, b) = (
-            mix(from.right(), to.right()),
-            mix(from.bottom(), to.bottom()),
-        );
+        let (r, b) = (mix(from.right(), to.right()), mix(from.bottom(), to.bottom()));
         let mid = Rect::new(l, t, r - l, b - t);
         assert_eq!(drawn(&h), mid, "midway");
-        assert_eq!(
-            h.state.scene.position(frame(&h).tree),
-            Some((mid.x, mid.y).into())
-        );
+        assert_eq!(h.state.scene.position(frame(&h).tree), Some((mid.x, mid.y).into()));
         let edge = (to.x + 4, to.y + to.height / 2);
-        assert!(
-            !mid.contains(edge.0, edge.1),
-            "the drawn frame has not reached it yet"
-        );
+        assert!(!mid.contains(edge.0, edge.1), "the drawn frame has not reached it yet");
         let at = smithay::utils::Point::from((f64::from(edge.0), f64::from(edge.1)));
         assert!(
             matches!(h.state.scene_hit(at), crate::input::Hit::TaskPreview { .. }),
@@ -2193,10 +2051,7 @@ mod tests {
             start + ms(GLIDE_MS / 2),
             start + ms(GLIDE_MS),
         );
-        assert!(
-            h.state.task_preview.frame.is_none(),
-            "the frame goes once it lands"
-        );
+        assert!(h.state.task_preview.frame.is_none(), "the frame goes once it lands");
         let p = h.state.task_preview.shown.as_ref().unwrap();
         assert!(!p.framed, "the panel draws its own frame again");
         assert_eq!(h.state.scene.position(p.tree), Some((to.x, to.y).into()));
@@ -2214,15 +2069,9 @@ mod tests {
         assert!(p.thumbs[0].is_some(), "a live picture");
         let (own, well) = (p.layout.rect, p.layout.well(0).unwrap());
         let off = h.state.scene.position(p.inner).unwrap();
-        let point = (
-            own.x + off.x + well.x + 2,
-            own.y + off.y + well.y + well.height / 2,
-        );
+        let point = (own.x + off.x + well.x + 2, own.y + off.y + well.y + well.height / 2);
         assert!(!own.contains(point.0, point.1), "outside the new panel");
-        assert!(
-            drawn(&h).contains(point.0, point.1),
-            "on the picture drawn in the frame"
-        );
+        assert!(drawn(&h).contains(point.0, point.1), "on the picture drawn in the frame");
         let at = smithay::utils::Point::from((f64::from(point.0), f64::from(point.1)));
         assert!(
             !matches!(h.state.scene_hit(at), crate::input::Hit::TaskPreview { .. }),
@@ -2248,19 +2097,12 @@ mod tests {
         assert_eq!(opacity(&h, new_tree), 0.0, "the new ones unseen");
         step(&mut h.state, start + ms(GLIDE_MS / 2));
         assert_eq!(opacity(&h, old_tree), 0.5, "half way out");
-        assert_eq!(
-            opacity(&h, new_tree),
-            0.5,
-            "as the new ones are half way in"
-        );
+        assert_eq!(opacity(&h, new_tree), 0.5, "as the new ones are half way in");
         assert!(h.state.live_previews.shows(o), "the old picture stays live");
         let r = drawn(&h);
         for (inner, own) in [(old_inner, old_rect), (new_inner, new_rect)] {
             let off = h.state.scene.position(inner).unwrap();
-            let centre = (
-                own.x + off.x + own.width / 2,
-                own.y + off.y + own.height / 2,
-            );
+            let centre = (own.x + off.x + own.width / 2, own.y + off.y + own.height / 2);
             assert!(
                 (centre.0 - (r.x + r.width / 2)).abs() <= 1
                     && (centre.1 - (r.y + r.height / 2)).abs() <= 1,
@@ -2268,10 +2110,7 @@ mod tests {
             );
         }
         step(&mut h.state, start + ms(GLIDE_MS));
-        assert!(
-            h.state.scene.extents(old_tree).is_none(),
-            "the old cells go"
-        );
+        assert!(h.state.scene.extents(old_tree).is_none(), "the old cells go");
         assert!(!h.state.live_previews.shows(o), "with their picture");
     }
 
@@ -2294,27 +2133,11 @@ mod tests {
         let now = Instant::now();
         show(&mut h.state, bar, other);
         step(&mut h.state, now);
-        assert_eq!(
-            aim(frame(&h), now),
-            (mid, home),
-            "the frame turns back from where it is drawn"
-        );
+        assert_eq!(aim(frame(&h), now), (mid, home), "the frame turns back from where it is drawn");
         let back = h.state.task_preview.shown.as_ref().unwrap().tree;
-        assert_eq!(
-            opacity(&h, back),
-            0.5,
-            "the first cells come back from half way"
-        );
-        assert_eq!(
-            opacity(&h, group_tree),
-            0.5,
-            "as the second go from half way"
-        );
-        assert_eq!(
-            h.state.task_preview.leaving.len(),
-            1,
-            "one panel's cells leave"
-        );
+        assert_eq!(opacity(&h, back), 0.5, "the first cells come back from half way");
+        assert_eq!(opacity(&h, group_tree), 0.5, "as the second go from half way");
+        assert_eq!(h.state.task_preview.leaving.len(), 1, "one panel's cells leave");
         reaim(&mut h, now);
         step(&mut h.state, now + ms(GLIDE_MS));
         assert!(!h.state.task_preview.fading(), "the glide ended");
@@ -2346,11 +2169,7 @@ mod tests {
         let to = shown_rect(&h);
         assert_eq!(aim(frame(&h), now), (mid, to));
         let framed = h.state.task_preview.leaving.iter().filter(|l| l.framed);
-        assert_eq!(
-            framed.count(),
-            2,
-            "both earlier panels' cells fade out in the frame"
-        );
+        assert_eq!(framed.count(), 2, "both earlier panels' cells fade out in the frame");
         h.state.task_preview.shown.as_mut().unwrap().fade =
             crate::animclock::fading_in(now, GLIDE_MS, GLIDE_MS);
         reaim(&mut h, now);
@@ -2372,12 +2191,7 @@ mod tests {
         step(&mut h.state, t);
         let new = h.state.task_preview.shown.as_ref().unwrap().tree;
         hide(&mut h.state);
-        let f = h
-            .state
-            .task_preview
-            .frame
-            .as_mut()
-            .expect("the frame stays");
+        let f = h.state.task_preview.frame.as_mut().expect("the frame stays");
         let mut out = fading_in(t, 0, 0);
         out.set(false, t, FADE_IN_MS, FADE_OUT_MS);
         f.fade = out;
@@ -2392,9 +2206,7 @@ mod tests {
             let want = l.fade.level(later) * whole;
             assert_eq!(opacity(&h, l.tree), want, "cells under the frame's fade");
         }
-        let trees: Vec<_> = (v.leaving.iter().map(|l| l.tree))
-            .chain([frame(&h).tree])
-            .collect();
+        let trees: Vec<_> = (v.leaving.iter().map(|l| l.tree)).chain([frame(&h).tree]).collect();
         assert!(trees.contains(&new));
         assert_steps_until(
             &mut h.state,
@@ -2456,10 +2268,7 @@ mod tests {
                     )
                 };
                 let (glided, shown) = (drawn(true), drawn(false));
-                assert!(
-                    glided.8,
-                    "{look} at {scale}: the landed panel takes the pointer"
-                );
+                assert!(glided.8, "{look} at {scale}: the landed panel takes the pointer");
                 assert!(glided == shown, "{look} at {scale}");
             }
         }
@@ -2480,9 +2289,7 @@ mod tests {
         let tree = h.state.task_preview.shown.as_ref().unwrap().tree;
         assert_eq!(opacity(&h, tree), 1.0, "shown whole");
         let running = |h: &crate::harness::Harness| {
-            h.state
-                .anim_clock
-                .running(crate::animclock::Anim::PreviewFade)
+            h.state.anim_clock.running(crate::animclock::Anim::PreviewFade)
         };
         assert!(!running(&h), "nothing fades");
         let b = h.map_titled(&mut c, "viewer", "Beta", (300, 200));
@@ -2490,14 +2297,8 @@ mod tests {
         let (ib, _, _) = centre(&h, b.id);
         show(&mut h.state, bar, ib);
         let v = &h.state.task_preview;
-        assert!(
-            v.frame.is_none() && v.leaving.is_empty(),
-            "the next panel shows at once"
-        );
-        assert!(
-            h.state.scene.extents(tree).is_none(),
-            "in place of the first"
-        );
+        assert!(v.frame.is_none() && v.leaving.is_empty(), "the next panel shows at once");
+        assert!(h.state.scene.extents(tree).is_none(), "in place of the first");
         assert!(!running(&h), "nothing glides");
         let tree = v.shown.as_ref().unwrap().tree;
         hide(&mut h.state);
@@ -2522,9 +2323,7 @@ mod tests {
         show(&mut h.state, tree, i);
         let before = drawn(&h);
         h.until("the titles drawn", |s| s.title_draws_at_once(a.id));
-        c.side.shells[a.shell]
-            .toplevel
-            .set_title("Evening Mist".into());
+        c.side.shells[a.shell].toplevel.set_title("Evening Mist".into());
         c.side.shells[a.shell].surface.commit();
         h.roundtrip(&mut c);
         h.dispatch();
@@ -2618,12 +2417,8 @@ mod tests {
     /// the bar's keyboard on the group.
     fn group_with_keys(
         previews: bool,
-    ) -> (
-        crate::harness::Harness,
-        crate::harness::TestClient,
-        [crate::harness::Toplevel; 3],
-        usize,
-    ) {
+    ) -> (crate::harness::Harness, crate::harness::TestClient, [crate::harness::Toplevel; 3], usize)
+    {
         group_with_keys_as(previews, None)
     }
 
@@ -2631,12 +2426,8 @@ mod tests {
     fn group_with_keys_as(
         previews: bool,
         pid: Option<i32>,
-    ) -> (
-        crate::harness::Harness,
-        crate::harness::TestClient,
-        [crate::harness::Toplevel; 3],
-        usize,
-    ) {
+    ) -> (crate::harness::Harness, crate::harness::TestClient, [crate::harness::Toplevel; 3], usize)
+    {
         let mut config = crate::config::Config::default();
         config.taskbar.pinned = true;
         config.taskbar.buttons = crate::config::TaskbarButtons::Combine;
@@ -2677,10 +2468,7 @@ mod tests {
         assert!(on(&h.state, i + 1), "the next button's panel at once");
         tap(&mut h, KEY_LEFT);
         tap(&mut h, KEY_LEFT);
-        assert!(
-            !h.state.task_preview.is_shown(),
-            "off the task buttons it goes"
-        );
+        assert!(!h.state.task_preview.is_shown(), "off the task buttons it goes");
         tap(&mut h, KEY_RIGHT);
         h.until("the panel once back on the button", |s| on(s, i));
         tap(&mut h, KEY_ESC);
@@ -2703,18 +2491,11 @@ mod tests {
         tap(&mut h, KEY_RIGHT);
         assert_eq!(hot_window(&h.state), Some(a.id));
         h.pointer_to(600.0, 200.0);
-        assert_eq!(
-            hot_window(&h.state),
-            Some(a.id),
-            "the pointer takes nothing"
-        );
+        assert_eq!(hot_window(&h.state), Some(a.id), "the pointer takes nothing");
         tap(&mut h, KEY_ENTER);
         assert_eq!(h.state.focused, Some(a.id));
         assert!(!h.state.task_preview.is_shown());
-        assert!(
-            h.state.bar_shared.keys.is_none(),
-            "the window has the keyboard"
-        );
+        assert!(h.state.bar_shared.keys.is_none(), "the window has the keyboard");
     }
 
     #[test]
@@ -2728,27 +2509,14 @@ mod tests {
         assert!(has_keys(&h.state), "the panel stays while the window goes");
         c.destroy(b);
         h.roundtrip(&mut c);
-        let shown = h
-            .state
-            .task_preview
-            .shown
-            .as_ref()
-            .map(|p| p.windows.clone());
+        let shown = h.state.task_preview.shown.as_ref().map(|p| p.windows.clone());
         assert_eq!(shown, Some(vec![a.id]), "the rest of the group shows");
-        assert_eq!(
-            hot_window(&h.state),
-            Some(a.id),
-            "the hot cell is the one left"
-        );
+        assert_eq!(hot_window(&h.state), Some(a.id), "the hot cell is the one left");
         assert!(has_keys(&h.state));
         tap(&mut h, KEY_ESC);
         assert!(!h.state.task_preview.is_shown());
         let at = h.state.bar_shared.keys.map(|k| k.at);
-        assert_eq!(
-            at,
-            Some(TaskbarHit::Task(i)),
-            "Escape goes back to the button"
-        );
+        assert_eq!(at, Some(TaskbarHit::Task(i)), "Escape goes back to the button");
         assert_eq!(h.state.focused, None);
     }
 
@@ -2761,11 +2529,7 @@ mod tests {
         c.destroy(b);
         h.roundtrip(&mut c);
         assert!(h.state.win(b.id).is_none(), "the window is gone");
-        assert_eq!(
-            hot_window(&h.state),
-            Some(a.id),
-            "the panel keeps the keyboard"
-        );
+        assert_eq!(hot_window(&h.state), Some(a.id), "the panel keeps the keyboard");
         tap(&mut h, KEY_ESC);
         assert!(!h.state.task_preview.is_shown());
         assert_eq!(h.state.focused, None);
@@ -2801,10 +2565,7 @@ mod tests {
         h.roundtrip(&mut c);
         assert!(h.state.task_preview.is_shown());
         h.map_dialog(&mut c, "test.app", Some(b), "prompt", (200, 100));
-        assert!(
-            !h.state.task_preview.is_shown(),
-            "the window's save prompt takes the panel down"
-        );
+        assert!(!h.state.task_preview.is_shown(), "the window's save prompt takes the panel down");
     }
 
     #[test]
@@ -2818,28 +2579,15 @@ mod tests {
         tap(&mut h, KEY_DELETE);
         h.roundtrip(&mut c);
         assert_eq!(c.side.closes, [b.shell], "asked to close");
-        assert!(
-            h.state.win(b.id).expect("the window").minimized,
-            "down until it answers"
-        );
-        assert!(
-            h.state.task_preview.is_shown(),
-            "the panel waits on the close"
-        );
+        assert!(h.state.win(b.id).expect("the window").minimized, "down until it answers");
+        assert!(h.state.task_preview.is_shown(), "the panel waits on the close");
         let prompt = h.map_dialog(&mut c, "test.app", Some(b), "prompt", (200, 100));
-        assert!(
-            !h.state.win(b.id).expect("the window").minimized,
-            "restored"
-        );
+        assert!(!h.state.win(b.id).expect("the window").minimized, "restored");
         assert!(!h.state.task_preview.is_shown());
         let tree = h.state.win(prompt.id).expect("the prompt").tree;
         assert!(h.state.scene.enabled(tree), "the save prompt shows");
         let at = h.state.bar_shared.keys.map(|k| k.at);
-        assert_eq!(
-            at,
-            Some(TaskbarHit::Task(i)),
-            "the button keeps the keys, as with any window"
-        );
+        assert_eq!(at, Some(TaskbarHit::Task(i)), "the button keeps the keys, as with any window");
     }
 
     #[test]
@@ -2855,15 +2603,9 @@ mod tests {
             window_mapped(&mut h.state, o.id);
         };
         popup(&mut h, true);
-        assert!(
-            h.state.task_preview.is_shown(),
-            "an override-redirect popup leaves the panel up"
-        );
+        assert!(h.state.task_preview.is_shown(), "an override-redirect popup leaves the panel up");
         popup(&mut h, false);
-        assert!(
-            !h.state.task_preview.is_shown(),
-            "a managed window takes it down"
-        );
+        assert!(!h.state.task_preview.is_shown(), "a managed window takes it down");
     }
 
     #[test]
@@ -2874,15 +2616,9 @@ mod tests {
         h.roundtrip(&mut c);
         let mut other = h.connect_as(4_000_001);
         h.map_titled(&mut other, "test.chat", "Chat", (300, 200));
-        assert!(
-            on(&h.state, i),
-            "another program's window leaves the panel up"
-        );
+        assert!(on(&h.state, i), "another program's window leaves the panel up");
         h.map_titled(&mut c, "test.app", "Save changes?", (200, 100));
-        assert!(
-            !h.state.task_preview.is_shown(),
-            "a window of the closing program takes it down"
-        );
+        assert!(!h.state.task_preview.is_shown(), "a window of the closing program takes it down");
         assert!(h.state.win(b.id).is_some());
     }
 
@@ -2930,10 +2666,7 @@ mod tests {
         show(&mut h.state, tree, i);
         assert!(on(&h.state, i));
         h.map_titled(&mut c, "test.third", "Third", (300, 200));
-        assert!(
-            on(&h.state, i),
-            "a window of another program leaves the panel up"
-        );
+        assert!(on(&h.state, i), "a window of another program leaves the panel up");
     }
 
     /// Three `test.app` windows on one button with the panel shown on it, and `others` more
@@ -2942,12 +2675,8 @@ mod tests {
         buttons: crate::config::TaskbarButtons,
         rows: Option<i32>,
         others: usize,
-    ) -> (
-        crate::harness::Harness,
-        crate::harness::TestClient,
-        [crate::harness::Toplevel; 3],
-        usize,
-    ) {
+    ) -> (crate::harness::Harness, crate::harness::TestClient, [crate::harness::Toplevel; 3], usize)
+    {
         let mut config = crate::config::Config::default();
         config.taskbar.buttons = buttons;
         config.previews.taskbar = true;
@@ -3040,20 +2769,14 @@ mod tests {
         let at =
             |s: &State, w: WindowId| (s.bars[0].slots.iter()).position(|s| s.windows.contains(&w));
         let i = at(&h.state, a.id).expect("the group's button");
-        assert!(
-            i < at(&h.state, o.id).unwrap(),
-            "the group leads with its first window"
-        );
+        assert!(i < at(&h.state, o.id).unwrap(), "the group leads with its first window");
         show(&mut h.state, tree, i);
         pick(&mut h.state, a.id, true);
         h.roundtrip(&mut c);
         c.destroy(a);
         h.roundtrip(&mut c);
         let moved = at(&h.state, b.id).expect("the group's button");
-        assert!(
-            moved > at(&h.state, o.id).unwrap(),
-            "the group moved past the other button"
-        );
+        assert!(moved > at(&h.state, o.id).unwrap(), "the group moved past the other button");
         assert!(on(&h.state, moved), "the panel is over the group's button");
         let p = h.state.task_preview.shown.as_ref().unwrap();
         assert_eq!(p.windows.len(), 2);
@@ -3083,19 +2806,12 @@ mod tests {
         c.destroy(a);
         h.roundtrip(&mut c);
         let moved = at(&h.state, b.id).expect("the group's button");
-        assert!(
-            moved > at(&h.state, o.id).unwrap(),
-            "the group moved past the other button"
-        );
+        assert!(moved > at(&h.state, o.id).unwrap(), "the group moved past the other button");
         assert!(on(&h.state, moved), "the panel is over the group's button");
         let p = h.state.task_preview.shown.as_ref().unwrap();
         assert!(p.windows.contains(&b.id) && p.windows.contains(&g.id));
         let keys_at = h.state.bar_shared.keys.map(|k| k.at);
-        assert_eq!(
-            keys_at,
-            Some(TaskbarHit::Task(moved)),
-            "the focus ring follows"
-        );
+        assert_eq!(keys_at, Some(TaskbarHit::Task(moved)), "the focus ring follows");
     }
 
     #[test]
@@ -3121,17 +2837,9 @@ mod tests {
         assert!(on(&h.state, i), "the panel stays while the window goes");
         c.destroy(b);
         h.roundtrip(&mut c);
-        let p = h
-            .state
-            .task_preview
-            .shown
-            .as_ref()
-            .expect("the panel stays");
+        let p = h.state.task_preview.shown.as_ref().expect("the panel stays");
         assert_eq!(p.windows.len(), 2);
-        assert!(
-            p.windows.contains(&a.id) && p.windows.contains(&g.id),
-            "the other two show"
-        );
+        assert!(p.windows.contains(&a.id) && p.windows.contains(&g.id), "the other two show");
         assert!(!p.keys, "the pointer gave it no keys");
         let at = h.state.pointer_location();
         let under = hit(&h.state, at.x, at.y);
@@ -3171,19 +2879,12 @@ mod tests {
     /// `previous` is whether Previous is live.
     fn player(about: reprisebus::mpris::About, status: &str, previous: bool) -> Players {
         let mut p = Players::default();
-        p.add(
-            PLAYER,
-            &crate::previewmedia::tests::status(status, previous),
-            about,
-        );
+        p.add(PLAYER, &crate::previewmedia::tests::status(status, previous), about);
         p
     }
 
     fn by_pid(pid: i32) -> reprisebus::mpris::About {
-        reprisebus::mpris::About {
-            pid: Some(pid as u32),
-            ..Default::default()
-        }
+        reprisebus::mpris::About { pid: Some(pid as u32), ..Default::default() }
     }
 
     fn media_point(h: &crate::harness::Harness, i: usize, t: Transport) -> (f64, f64) {
@@ -3213,9 +2914,7 @@ mod tests {
         show(&mut h.state, tree, i);
         let p = h.state.task_preview.shown.as_ref().unwrap();
         assert!(p.layout.media(0).is_some(), "a media row");
-        let np = p.players[0]
-            .as_ref()
-            .map(|(bus, np)| (bus.as_str(), np.playing));
+        let np = p.players[0].as_ref().map(|(bus, np)| (bus.as_str(), np.playing));
         assert_eq!(np, Some((PLAYER, true)));
         let (x, y) = media_point(&h, 0, Transport::PlayPause);
         h.pointer_to(x, y);
@@ -3264,10 +2963,7 @@ mod tests {
         show(&mut h.state, tree, i);
         let height = |h: &crate::harness::Harness| {
             let p = h.state.task_preview.shown.as_ref().expect("the panel");
-            (
-                p.layout.rect.height,
-                p.players[0].as_ref().map(|(_, np)| np.playing),
-            )
+            (p.layout.rect.height, p.players[0].as_ref().map(|(_, np)| np.playing))
         };
         let (plain, none) = height(&h);
         assert_eq!(none, None);
@@ -3316,9 +3012,7 @@ mod tests {
         tap(&mut h, KEY_TAB);
         assert_eq!(focus(&h), Some(Transport::Next));
         let tree = access(&h.state).expect("the panel's tree");
-        let focused = tree
-            .get(tree.focus())
-            .and_then(|n| n.label().map(str::to_string));
+        let focused = tree.get(tree.focus()).and_then(|n| n.label().map(str::to_string));
         assert_eq!(focused.as_deref(), Some("Next"), "a reader follows");
         tap(&mut h, KEY_TAB);
         assert_eq!(focus(&h), None);
@@ -3355,23 +3049,14 @@ mod tests {
         tap(&mut h, KEY_ENTER);
         assert_eq!(sent(&h).last(), Some(&(PLAYER.to_string(), "Next")));
         let tree = access(&h.state).expect("the panel's tree");
-        let focused = tree
-            .get(tree.focus())
-            .and_then(|n| n.label().map(str::to_string));
-        assert_eq!(
-            focused.as_deref(),
-            Some("Next"),
-            "a reader follows the button"
-        );
+        let focused = tree.get(tree.focus()).and_then(|n| n.label().map(str::to_string));
+        assert_eq!(focused.as_deref(), Some("Next"), "a reader follows the button");
         tap(&mut h, KEY_TAB);
         assert_eq!(focus(&h), None, "past the last, back on the cell");
         tap(&mut h, KEY_TAB);
         tap(&mut h, KEY_ESC);
         assert_eq!(focus(&h), None);
-        assert!(
-            h.state.task_preview.is_shown(),
-            "Escape went back to the cell"
-        );
+        assert!(h.state.task_preview.is_shown(), "Escape went back to the cell");
         tap(&mut h, KEY_ESC);
         assert!(!h.state.task_preview.is_shown());
         assert_eq!(h.state.focused, None, "no window came up");
@@ -3382,10 +3067,7 @@ mod tests {
         let (mut h, _c, _, i) = group_with_keys(false);
         tap(&mut h, KEY_ENTER);
         assert!(!h.state.task_preview.is_shown());
-        assert_eq!(
-            h.state.menu_root(),
-            Some(crate::menuview::MenuRoot::WindowList(i))
-        );
+        assert_eq!(h.state.menu_root(), Some(crate::menuview::MenuRoot::WindowList(i)));
         assert_eq!(h.state.focused, None);
     }
 
@@ -3395,12 +3077,7 @@ mod tests {
         look: &str,
         text: u32,
         scale: i32,
-    ) -> (
-        crate::harness::Harness,
-        crate::harness::TestClient,
-        [Rect; 2],
-        Rect,
-    ) {
+    ) -> (crate::harness::Harness, crate::harness::TestClient, [Rect; 2], Rect) {
         resting_on_the_first_button_at(look, text, scale, Edge::Bottom)
     }
 
@@ -3410,12 +3087,7 @@ mod tests {
         text: u32,
         scale: i32,
         edge: Edge,
-    ) -> (
-        crate::harness::Harness,
-        crate::harness::TestClient,
-        [Rect; 2],
-        Rect,
-    ) {
+    ) -> (crate::harness::Harness, crate::harness::TestClient, [Rect; 2], Rect) {
         let toml =
             format!("[appearance]\ninterface = \"{look}\"\n[accessibility]\ntext_size = {text}\n");
         let mut config = crate::config::Config::parse(&toml).unwrap();
@@ -3484,19 +3156,12 @@ mod tests {
                     };
                     let (mut h, _c, [a, b], _) = resting_on_the_first_button(look, text, scale);
                     let row = f64::from(a.y + a.height / 2);
-                    walk(
-                        &mut h,
-                        (f64::from(a.x + a.width / 2), row),
-                        f64::from(b.x + 2),
-                    );
+                    walk(&mut h, (f64::from(a.x + a.width / 2), row), f64::from(b.x + 2));
                     rest(&mut h, "the next button's panel", |s| on(s, 1));
                     let panel = h.state.task_preview.shown.as_ref().unwrap().layout.rect;
                     let past = f64::from(b.right().max(panel.right()) + 2);
                     walk(&mut h, (f64::from(b.x + b.width / 2), row), past);
-                    assert!(
-                        !h.state.task_preview.is_shown(),
-                        "{what:?}: closed on the empty bar"
-                    );
+                    assert!(!h.state.task_preview.is_shown(), "{what:?}: closed on the empty bar");
 
                     let (mut h, _c, [a, b], panel) = resting_on_the_first_button(look, text, scale);
                     let x = f64::from(a.x + a.width / 2);
@@ -3524,11 +3189,7 @@ mod tests {
     fn walk_to(h: &mut crate::harness::Harness, from: (f64, f64), to: (f64, f64), step: f64) {
         let (mut x, mut y) = from;
         let toward = |v: f64, end: f64| {
-            if (end - v).abs() <= step {
-                end
-            } else {
-                v + step.copysign(end - v)
-            }
+            if (end - v).abs() <= step { end } else { v + step.copysign(end - v) }
         };
         while x != to.0 {
             x = toward(x, to.0);

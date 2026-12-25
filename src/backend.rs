@@ -258,14 +258,8 @@ fn lock(c: &Mutex<Scanout>) -> MutexGuard<'_, Scanout> {
 
 enum Work {
     None,
-    Gamma {
-        gamma: Gamma,
-        wanted: Lut,
-    },
-    Retrain {
-        conn: connector::Handle,
-        prop: smithay::reexports::drm::control::property::Handle,
-    },
+    Gamma { gamma: Gamma, wanted: Lut },
+    Retrain { conn: connector::Handle, prop: smithay::reexports::drm::control::property::Handle },
 }
 
 /// A ramp the CRTC took, and the GAMMA_LUT blob now holding it.
@@ -287,11 +281,7 @@ impl commit::Committer for Kms {
 
     fn commit(&mut self, kind: commit::Kind, work: Work) -> Result<Out, String> {
         use smithay::reexports::drm::control::Device as _;
-        let c = || {
-            self.compositor
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-        };
+        let c = || self.compositor.lock().unwrap_or_else(PoisonError::into_inner);
         let gamma = match (kind, work) {
             (commit::Kind::Flip { .. }, _) => {
                 c().queue_frame()?;
@@ -306,9 +296,7 @@ impl commit::Committer for Kms {
                 Some((wanted, blob))
             }
             (commit::Kind::Retrain, Work::Retrain { conn, prop }) => {
-                self.fd
-                    .set_property(conn, prop, LINK_GOOD)
-                    .map_err(|e| e.to_string())?;
+                self.fd.set_property(conn, prop, LINK_GOOD).map_err(|e| e.to_string())?;
                 None
             }
             (kind, _) => return Err(format!("{kind:?} without its work")),
@@ -323,9 +311,7 @@ impl commit::Frames for Compositor {
     }
 
     fn submitted(&mut self) -> Result<(), String> {
-        self.frame_submitted()
-            .map(drop)
-            .map_err(|e| format!("{e:?}"))
+        self.frame_submitted().map(drop).map_err(|e| format!("{e:?}"))
     }
 
     fn clear(&mut self) -> Result<(), String> {
@@ -360,9 +346,7 @@ fn screen_of(output: &Output) -> Option<Screen> {
 
 /// The backend leaves `output` to `virtualout`.
 pub(crate) fn mark_virtual(output: &Output) {
-    output
-        .user_data()
-        .insert_if_missing(|| OutputScreen(Screen::Virtual));
+    output.user_data().insert_if_missing(|| OutputScreen(Screen::Virtual));
 }
 
 pub fn is_virtual(output: &Output) -> bool {
@@ -370,9 +354,10 @@ pub fn is_virtual(output: &Output) -> bool {
 }
 
 pub fn parked_outputs(state: &State) -> Vec<Output> {
-    state.backend.as_ref().map_or_else(Vec::new, |b| {
-        b.parked.values().map(|p| p.output.clone()).collect()
-    })
+    state
+        .backend
+        .as_ref()
+        .map_or_else(Vec::new, |b| b.parked.values().map(|p| p.output.clone()).collect())
 }
 
 /// Whether a connector scan or an output enable is due, so a monitor may still come.
@@ -422,11 +407,7 @@ pub(crate) struct StartPlan {
 }
 
 pub(crate) fn start_plan(active: bool) -> StartPlan {
-    StartPlan {
-        reset: active,
-        scan_now: active,
-        suspend_input: !active,
-    }
+    StartPlan { reset: active, scan_now: active, suspend_input: !active }
 }
 
 /// Off closes the device and unpins the wrapped pages; each surface's copy stays drawn until its
@@ -467,18 +448,13 @@ pub fn init(state: &mut State) -> Result<(), Box<dyn std::error::Error>> {
     if let Some(gpu) = &state.config.gpu
         && Some(node) != wanted
     {
-        log::warn!(
-            "[display] gpu = {:?} is not a GPU of seat {seat}; using {node}",
-            gpu.display()
-        );
+        log::warn!("[display] gpu = {:?} is not a GPU of seat {seat}; using {node}", gpu.display());
     }
     let path = node.dev_path().ok_or("no device file for the GPU")?;
     log::info!("GPU {}", path.display());
 
-    let fd = session.open(
-        &path,
-        OFlags::RDWR | OFlags::CLOEXEC | OFlags::NOCTTY | OFlags::NONBLOCK,
-    )?;
+    let fd =
+        session.open(&path, OFlags::RDWR | OFlags::CLOEXEC | OFlags::NOCTTY | OFlags::NONBLOCK)?;
     let fd = DrmDeviceFd::new(DeviceFd::from(fd));
     let (mut drm, drm_notifier) = DrmDevice::new(fd.clone(), false)?;
     let inherited = plan.reset.then(|| inherit::read(&drm)).flatten();
@@ -526,21 +502,12 @@ pub fn init(state: &mut State) -> Result<(), Box<dyn std::error::Error>> {
         .flatten();
     let shm_textures =
         crate::shmtex::ShmTextures::new(gbm.clone(), &mut renderer, zero, &state.env.gl_renderer);
-    let render_formats = renderer
-        .egl_context()
-        .dmabuf_render_formats()
-        .iter()
-        .copied()
-        .collect();
-    let allocator = GbmAllocator::new(
-        gbm.clone(),
-        GbmBufferFlags::RENDERING | GbmBufferFlags::SCANOUT,
-    );
+    let render_formats = renderer.egl_context().dmabuf_render_formats().iter().copied().collect();
+    let allocator =
+        GbmAllocator::new(gbm.clone(), GbmBufferFlags::RENDERING | GbmBufferFlags::SCANOUT);
     let exporter = GbmFramebufferExporter::new(gbm.clone(), Some(render_node).into());
 
-    state
-        .surface_protos
-        .init_syncobj(&state.dh, drm.device_fd().clone());
+    state.surface_protos.init_syncobj(&state.dh, drm.device_fd().clone());
     state.shm_state.update_formats(renderer.shm_formats());
     let feedback =
         DmabufFeedbackBuilder::new(render_node.dev_id(), feedback::render_formats(&renderer))
@@ -574,12 +541,10 @@ pub fn init(state: &mut State) -> Result<(), Box<dyn std::error::Error>> {
         .map_err(|e| e.error)?;
     crate::inputqueue::take_queued(state, libinput.clone());
 
-    state
-        .handle
-        .insert_source(notifier, |event, _, state| match event {
-            SessionEvent::PauseSession => pause(state),
-            SessionEvent::ActivateSession => activate(state),
-        })?;
+    state.handle.insert_source(notifier, |event, _, state| match event {
+        SessionEvent::PauseSession => pause(state),
+        SessionEvent::ActivateSession => activate(state),
+    })?;
     let drm_events = watch_device(state, node, drm_notifier)?;
     let (replies, done) = channel::<(Head, commit::Reply<Out>)>();
     state
@@ -713,10 +678,7 @@ fn reset_thread(
     node: DrmNode,
     replies: Sender<(DrmNode, commit::Reply<()>)>,
 ) -> std::io::Result<DeviceThread> {
-    let reset = reset::Device {
-        fd: drm.device_fd().clone(),
-        atomic: drm.is_atomic(),
-    };
+    let reset = reset::Device { fd: drm.device_fd().clone(), atomic: drm.is_atomic() };
     Ok(DeviceThread {
         thread: commit::Thread::spawn("device", node, reset, None, replies)?,
         track: commit::Track::default(),
@@ -731,37 +693,31 @@ fn watch_device(
     notifier: DrmDeviceNotifier,
 ) -> Result<RegistrationToken, Box<dyn std::error::Error>> {
     let errors = std::cell::Cell::new(0);
-    let token = state
-        .handle
-        .insert_source(notifier, move |event, meta, state| match event {
-            DrmEvent::VBlank(crtc) => {
-                errors.set(0);
-                vblank(state, Head { node, crtc }, meta.as_ref());
+    let token = state.handle.insert_source(notifier, move |event, meta, state| match event {
+        DrmEvent::VBlank(crtc) => {
+            errors.set(0);
+            vblank(state, Head { node, crtc }, meta.as_ref());
+        }
+        DrmEvent::Error(e) => {
+            let b = state.backend.as_ref();
+            if b.is_none_or(|b| b.devices.is_primary(node)) {
+                let token = b.and_then(|b| b.devices.primary().events);
+                drm_error(state, &errors, token, &e);
+            } else if count_error(&errors, &e) {
+                log::error!(
+                    "drm {node}: {e}; {DRM_ERRORS_GONE} errors in a row, the device is gone"
+                );
+                device_removed(state, node);
             }
-            DrmEvent::Error(e) => {
-                let b = state.backend.as_ref();
-                if b.is_none_or(|b| b.devices.is_primary(node)) {
-                    let token = b.and_then(|b| b.devices.primary().events);
-                    drm_error(state, &errors, token, &e);
-                } else if count_error(&errors, &e) {
-                    log::error!(
-                        "drm {node}: {e}; {DRM_ERRORS_GONE} errors in a row, the device is gone"
-                    );
-                    device_removed(state, node);
-                }
-            }
-        })?;
+        }
+    })?;
     Ok(token)
 }
 
 /// Opens `node` beside the primary (`[display] all_gpus`). Only the primary draws, so its
 /// connectors are scanned and parked.
 fn device_added(state: &mut State, node: DrmNode) {
-    if state
-        .backend
-        .as_ref()
-        .is_none_or(|b| b.devices.contains(node))
-    {
+    if state.backend.as_ref().is_none_or(|b| b.devices.contains(node)) {
         return;
     }
     let device = match open_secondary(state, node) {
@@ -781,10 +737,9 @@ fn device_added(state: &mut State, node: DrmNode) {
 fn open_secondary(state: &mut State, node: DrmNode) -> Result<Device, Box<dyn std::error::Error>> {
     let b = state.backend.as_mut().ok_or("no backend")?;
     let path = node.dev_path().ok_or("no device file")?;
-    let seat_fd = b.session.open(
-        &path,
-        OFlags::RDWR | OFlags::CLOEXEC | OFlags::NOCTTY | OFlags::NONBLOCK,
-    )?;
+    let seat_fd = b
+        .session
+        .open(&path, OFlags::RDWR | OFlags::CLOEXEC | OFlags::NOCTTY | OFlags::NONBLOCK)?;
     let made = (seat_fd.try_clone().map_err(Into::into))
         .and_then(|fd| secondary_device(state, node, &path, fd));
     let Some(b) = state.backend.as_mut() else {
@@ -813,13 +768,9 @@ fn secondary_device(
     let (drm, notifier) = DrmDevice::new(fd.clone(), true)?;
     let gbm = GbmDevice::new(fd)?;
     let reset = reset_thread(&drm, node, b.device_replies.clone())?;
-    let render = (node.node_with_type(NodeType::Render))
-        .and_then(Result::ok)
-        .unwrap_or(node);
-    let allocator = GbmAllocator::new(
-        gbm.clone(),
-        GbmBufferFlags::RENDERING | GbmBufferFlags::SCANOUT,
-    );
+    let render = (node.node_with_type(NodeType::Render)).and_then(Result::ok).unwrap_or(node);
+    let allocator =
+        GbmAllocator::new(gbm.clone(), GbmBufferFlags::RENDERING | GbmBufferFlags::SCANOUT);
     let exporter = GbmFramebufferExporter::new(gbm.clone(), Some(render).into());
     let events = watch_device(state, node, notifier)?;
     log::info!(
@@ -921,11 +872,7 @@ impl Drop for Backend {
     fn drop(&mut self) {
         let mut threads: Vec<_> = self.retiring.drain().map(|(_, h)| h).collect();
         for (_, s) in self.surfaces.drain() {
-            let Surface {
-                mut thread,
-                compositor,
-                ..
-            } = s;
+            let Surface { mut thread, compositor, .. } = s;
             drop(compositor);
             threads.extend(thread.exit());
         }
@@ -950,9 +897,7 @@ fn name_gpu<N>(named: Option<N>, gpu: N, imported: bool, linear: bool, gpus: usi
 /// Those that can draw, on any seat, with screens or without.
 fn count_gpus() -> usize {
     std::fs::read_dir("/sys/class/drm").map_or(0, |dir| {
-        dir.flatten()
-            .filter(|e| e.file_name().to_string_lossy().starts_with("renderD"))
-            .count()
+        dir.flatten().filter(|e| e.file_name().to_string_lossy().starts_with("renderD")).count()
     })
 }
 
@@ -1011,12 +956,7 @@ struct CrtcNow {
 
 impl CrtcNow {
     fn of(active: bool, s: &Surface) -> CrtcNow {
-        CrtcNow {
-            active,
-            off: s.hw.off,
-            unlit: s.hw.unlit,
-            flipping: !s.track.idle(),
-        }
+        CrtcNow { active, off: s.hw.off, unlit: s.hw.unlit, flipping: !s.track.idle() }
     }
 
     /// Free for a blocking commit.

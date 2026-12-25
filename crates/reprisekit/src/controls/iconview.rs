@@ -51,12 +51,7 @@ const FOLDER_CUT_GAP: i32 = 8;
 
 impl Cell {
     pub const fn square(n: i32) -> Cell {
-        Cell {
-            w: n,
-            h: n,
-            icon: ICON_PX,
-            cut_gap: LABEL_GAP,
-        }
+        Cell { w: n, h: n, icon: ICON_PX, cut_gap: LABEL_GAP }
     }
 
     /// The desktop's cell with the label's room grown by `u`; the icon keeps its size and place.
@@ -129,19 +124,13 @@ fn has_cell(cell: Cell, area: Rect, (c, r): (i32, i32)) -> bool {
 /// when the grid grows with the text size. Icons save their column and row instead
 /// ([`convert_saved`] reads the 100% cells older builds saved for them).
 pub fn from_saved(cell: Cell, (c, r): (i32, i32)) -> (i32, i32) {
-    (
-        (c * CELL + CELL / 2).div_euclid(cell.w),
-        (r * CELL + CELL / 2).div_euclid(cell.h),
-    )
+    ((c * CELL + CELL / 2).div_euclid(cell.w), (r * CELL + CELL / 2).div_euclid(cell.h))
 }
 
 /// The 100% cell to save for a desktop widget at `at` in a grid of `cell`s: the one holding its
 /// centre, which [`from_saved`] maps back to `at`.
 pub fn to_saved(cell: Cell, (c, r): (i32, i32)) -> (i32, i32) {
-    (
-        (c * cell.w + cell.w / 2).div_euclid(CELL),
-        (r * cell.h + cell.h / 2).div_euclid(CELL),
-    )
+    ((c * cell.w + cell.w / 2).div_euclid(CELL), (r * cell.h + cell.h / 2).div_euclid(CELL))
 }
 
 /// The icons `names` in a grid of `cell`s over `area`: each at its saved column and row, whatever
@@ -258,10 +247,7 @@ pub fn free_cell_near(
     taken: &std::collections::HashSet<(i32, i32)>,
     want: (i32, i32),
 ) -> (i32, i32) {
-    let (cols, rows) = (
-        columns(cell, area) as i32,
-        rows_per_column(cell, area) as i32,
-    );
+    let (cols, rows) = (columns(cell, area) as i32, rows_per_column(cell, area) as i32);
     let total = cols * rows;
     let start = want.0.clamp(0, cols - 1) * rows + want.1.clamp(0, rows - 1);
     (0..total)
@@ -296,13 +282,7 @@ pub fn move_selection(current: Option<usize>, cells: &[Rect], dir: IconMove) -> 
         return None;
     }
     if let IconMove::PageUp | IconMove::PageDown = dir {
-        return move_page(
-            current,
-            cells,
-            dir == IconMove::PageDown,
-            i32::MAX,
-            Axis::Vertical,
-        );
+        return move_page(current, cells, dir == IconMove::PageDown, i32::MAX, Axis::Vertical);
     }
     let Some((i, &from)) = current.and_then(|i| Some((i, cells.get(i)?))) else {
         return Some(match dir {
@@ -374,38 +354,20 @@ pub fn move_page(
     }
     let rows: Vec<(i64, i64)> = rows.into_iter().collect();
     let k = rows.partition_point(|r| r.0 < span(&from).0);
-    let row_of = |start: i64| {
-        cells
-            .iter()
-            .enumerate()
-            .filter(move |(_, c)| span(c).0 == start)
-    };
+    let row_of = |start: i64| cells.iter().enumerate().filter(move |(_, c)| span(c).0 == start);
     let page = page as i64;
     let far = if forward {
         let ahead = &rows[k + 1..];
         let Some(&(first, _)) = ahead.first() else {
-            return row_of(rows[k].0)
-                .max_by_key(|(j, c)| (across(c), *j))
-                .map(|(j, _)| j);
+            return row_of(rows[k].0).max_by_key(|(j, c)| (across(c), *j)).map(|(j, _)| j);
         };
-        k + ahead
-            .iter()
-            .take_while(|r| r.1 - first <= page)
-            .count()
-            .max(1)
+        k + ahead.iter().take_while(|r| r.1 - first <= page).count().max(1)
     } else {
         let behind = &rows[..k];
         let Some(&(_, end)) = behind.last() else {
-            return row_of(rows[k].0)
-                .min_by_key(|(j, c)| (across(c), *j))
-                .map(|(j, _)| j);
+            return row_of(rows[k].0).min_by_key(|(j, c)| (across(c), *j)).map(|(j, _)| j);
         };
-        k - behind
-            .iter()
-            .rev()
-            .take_while(|r| end - r.0 <= page)
-            .count()
-            .max(1)
+        k - behind.iter().rev().take_while(|r| end - r.0 <= page).count().max(1)
     };
     let (lo, hi) = (rows[far.min(k)].0, rows[far.max(k)].0);
     let column = cells
@@ -461,9 +423,7 @@ pub fn with_shortcut_arrow(mut icon: Canvas) -> Canvas {
 
 pub fn layout(cell: Cell, area: Rect, count: usize) -> Vec<Rect> {
     let rows = rows_per_column(cell, area);
-    (0..count)
-        .map(|i| cell_rect(cell, area, (i / rows) as i32, (i % rows) as i32))
-        .collect()
+    (0..count).map(|i| cell_rect(cell, area, (i / rows) as i32, (i % rows) as i32)).collect()
 }
 
 /// [`layout`] down the columns, stepping over the `blocked` cells.
@@ -526,11 +486,7 @@ fn wrap_label_within(
         None => (first, rest),
     };
     let fit = |s: &str, last: bool| {
-        let w = if text.cuts(s, max_w, false, size_px) {
-            cut_w
-        } else {
-            max_w
-        };
+        let w = if text.cuts(s, max_w, false, size_px) { cut_w } else { max_w };
         match file && last {
             true => String::from(text.ellipsize_name(s, w, false, size_px)),
             false => String::from(text.ellipsize(s, w, false, size_px)),
@@ -544,9 +500,7 @@ fn wrap_label_within(
 /// Where a `word` wider than `max_w` breaks: after its last "-", "." or "_" that fits, else
 /// after its last character that fits. None when not even its first character fits.
 fn word_break(text: &TextRenderer, word: &str, max_w: i32, size_px: u32) -> Option<usize> {
-    let ends: Vec<usize> = (word.grapheme_indices(true))
-        .map(|(i, g)| i + g.len())
-        .collect();
+    let ends: Vec<usize> = (word.grapheme_indices(true)).map(|(i, g)| i + g.len()).collect();
     let fits = ends.partition_point(|&e| text.measure(&word[..e], false, size_px) <= max_w);
     let ends = &ends[..fits];
     let mark = (ends.iter().rev()).find(|&&e| e > 1 && word[..e].ends_with(['-', '.', '_']));
@@ -555,9 +509,7 @@ fn word_break(text: &TextRenderer, word: &str, max_w: i32, size_px: u32) -> Opti
 
 /// `name` as [`wrap_label`] draws it whole: a control character shows as U+FFFD.
 fn label_text(name: &str) -> String {
-    (name.chars())
-        .map(|c| if c.is_control() { '\u{fffd}' } else { c })
-        .collect()
+    (name.chars()).map(|c| if c.is_control() { '\u{fffd}' } else { c }).collect()
 }
 
 /// Whether [`wrap_label`]'s `lines` for `name` cut it short. A control character it marks or a
@@ -631,8 +583,7 @@ impl EditLine {
             s * (self.x + self.run)
         } else {
             let i = self.text.floor_char_boundary(b - self.start);
-            self.laid(text)
-                .caret_x(&self.text, i, self.x, false, font, s)
+            self.laid(text).caret_x(&self.text, i, self.x, false, font, s)
         }
     }
 }
@@ -673,10 +624,8 @@ pub fn edit_layout_at(
     let size = cell.w * s;
     let step = (font as i32 + 2 * s).max(edit_ink_bottom(s, font, u, text, edit.text()));
     let ranges = wrap_edit(text, edit.text(), size - EDIT_WRAP_INSET * s, font);
-    let widths: Vec<i32> = ranges
-        .iter()
-        .map(|r| text.measure(&edit.text()[r.clone()], false, font))
-        .collect();
+    let widths: Vec<i32> =
+        ranges.iter().map(|r| text.measure(&edit.text()[r.clone()], false, font)).collect();
     let widest = widths.iter().copied().max().unwrap_or(0);
     let rect_x = (size + 2 * s - widest) / 2 - 2 * s;
     // The box reaches up past the first line's top until an accented capital's mark stays
@@ -735,11 +684,7 @@ impl EditLayout {
     }
 
     pub fn index_at(&self, text: &TextRenderer, font: u32, x: i32, y: i32) -> usize {
-        let Some(line) = self
-            .lines
-            .iter()
-            .find(|l| y < l.y + self.step)
-            .or(self.lines.last())
+        let Some(line) = self.lines.iter().find(|l| y < l.y + self.step).or(self.lines.last())
         else {
             return 0;
         };
@@ -863,24 +808,13 @@ pub(crate) fn draw_edit(
         });
         lt.draw_in(c, pen, ink_r, ink_r, &l.text, false, black, font);
         for hl in &line_hls {
-            lt.draw_in(
-                c,
-                pen,
-                ink_r,
-                hl.rect,
-                &l.text,
-                false,
-                cs.hilight_text,
-                font,
-            );
+            lt.draw_in(c, pen, ink_r, hl.rect, &l.text, false, cs.hilight_text, font);
             lt.draw_overhang(c, hl, ink_r, cs.hilight_text);
         }
         if let Some(run) = &run {
             let (a, b) = (run.start.max(l.start), run.end.min(end));
             if a < b {
-                let base = text
-                    .baseline(pen, false, font)
-                    .unwrap_or(ly + line_h - 3 * s);
+                let base = text.baseline(pen, false, font).unwrap_or(ly + line_h - 3 * s);
                 for (_, x0, x1) in boxes(a - l.start..b - l.start) {
                     c.fill_rect(Rect::new(l.x + x0, base + s, x1 - x0, s), black);
                 }
@@ -900,10 +834,7 @@ pub(crate) fn draw_edit(
         }
     }
     if caret_state.focused() {
-        c.report_spot(TextSpot {
-            home,
-            ..own.spot(r, bar)
-        });
+        c.report_spot(TextSpot { home, ..own.spot(r, bar) });
         c.report_caret(reach);
     }
 }
@@ -980,10 +911,7 @@ pub fn draw_cell_in(
     let shift = (kept.x - edit_box.x, kept.y - edit_box.y);
     let all = Rect::new(0, 0, cell.w * s, cell.h * s).union(&kept);
     let (x0, y0) = (all.x.div_euclid(s), all.y.div_euclid(s));
-    let (x1, y1) = (
-        (all.right() + s - 1).div_euclid(s),
-        (all.bottom() + s - 1).div_euclid(s),
-    );
+    let (x1, y1) = ((all.right() + s - 1).div_euclid(s), (all.bottom() + s - 1).div_euclid(s));
     let mut c = Canvas::new(((x1 - x0) * s) as u32, ((y1 - y0) * s) as u32);
     c.set_preedit(preedit.cloned());
     draw_cell_with(
@@ -1018,20 +946,7 @@ pub fn draw_cell_at(
     rename: Option<(&TextEdit, Caret)>,
     ground: Ground,
 ) {
-    draw_cell_with(
-        c,
-        pos,
-        cell,
-        theme,
-        text,
-        name,
-        icon,
-        shortcut,
-        mark,
-        rename,
-        ground,
-        (0, 0),
-    );
+    draw_cell_with(c, pos, cell, theme, text, name, icon, shortcut, mark, rename, ground, (0, 0));
 }
 
 /// [`draw_cell_at`] with the rename box moved by `shift` device px.
@@ -1128,12 +1043,7 @@ fn draw_cell_with(
         (None, Ground::Window) => (cs.window_text, None),
     };
     for (i, line) in label.lines.iter().enumerate() {
-        let r = Rect::new(
-            x0 + line.x,
-            rect.y + i as i32 * label.step,
-            line.width,
-            line_h,
-        );
+        let r = Rect::new(x0 + line.x, rect.y + i as i32 * label.step, line.width, line_h);
         let r = text.ink_box(r, &line.text, false, font, c.scale());
         if let Some(ink) = shadow {
             let off = LABEL_SHADOW * s;
@@ -1144,11 +1054,7 @@ fn draw_cell_with(
         }
         text.draw(c, r, &line.text, false, fg, Align::Left, font);
     }
-    if let Some(CellMark {
-        mark: item::Mark { ring: true, .. },
-        origin: (ox, oy),
-    }) = selected
-    {
+    if let Some(CellMark { mark: item::Mark { ring: true, .. }, origin: (ox, oy) }) = selected {
         let dot = fill.inverted();
         let origin = (ox - x0 / s, oy - y0 / s);
         crate::classic::widgets::draw_focus_ring_screen(c, rect, s, dot, origin);
@@ -1167,12 +1073,7 @@ pub fn hit_rects(
     at: Rect,
 ) -> [Rect; 2] {
     let ix = (cell.w - cell.icon + 1) / 2;
-    let icon = Rect::new(
-        at.x + ix,
-        at.y + ICON_TOP,
-        cell.icon,
-        cell.label_top() - ICON_TOP,
-    );
+    let icon = Rect::new(at.x + ix, at.y + ICON_TOP, cell.icon, cell.label_top() - ICON_TOP);
     let l = label_layout(text, name, px, 1, cell, u).rect;
     [icon, Rect::new(at.x + l.x, at.y + l.y, l.width, l.height)]
 }
@@ -1180,11 +1081,7 @@ pub fn hit_rects(
 /// Black under a light label, white under a dark one.
 fn label_shadow(ink: Color) -> Color {
     let (black, white) = (Color::rgb(0, 0, 0), Color::rgb(0xFF, 0xFF, 0xFF));
-    if ink.contrast(black) >= ink.contrast(white) {
-        black
-    } else {
-        white
-    }
+    if ink.contrast(black) >= ink.contrast(white) { black } else { white }
 }
 
 /// A `w` px wide cell's label at scale `s` and text size `u`, in the cell's coordinates: `name` wrapped to two
@@ -1218,19 +1115,11 @@ pub fn label_layout(
             .into_iter()
             .map(|l| {
                 let width = text.measure(&l, false, px);
-                LabelLine {
-                    x: (size + 2 * s - width) / 2,
-                    width,
-                    text: l,
-                }
+                LabelLine { x: (size + 2 * s - width) / 2, width, text: l }
             })
             .collect();
     let x0 = lines.iter().map(|l| l.x).min().unwrap_or(size / 2);
-    let x1 = lines
-        .iter()
-        .map(|l| l.x + l.width)
-        .max()
-        .unwrap_or(size / 2);
+    let x1 = lines.iter().map(|l| l.x + l.width).max().unwrap_or(size / 2);
     let rect = Rect::new(
         x0 - 2 * s,
         cell.label_top() * s,
@@ -1251,11 +1140,7 @@ pub struct CellMark {
 impl CellMark {
     /// A selected cell, with the dotted focus ring when `ring`.
     pub fn selected(ring: bool, origin: (i32, i32)) -> Self {
-        let mark = item::Mark {
-            selected: true,
-            ring,
-            ..Default::default()
-        };
+        let mark = item::Mark { selected: true, ring, ..Default::default() };
         CellMark { mark, origin }
     }
 
@@ -1343,15 +1228,12 @@ pub fn drag_cut(u: TextUnits, cells: &[Rect], pointer: (i32, i32)) -> Option<(Ve
     let side = u.len(DRAG_IMAGE_MAX);
     let half = side / 2;
     let window = Rect::new(pointer.0 - half, pointer.1 - half, side, side);
-    let whole: Vec<usize> = (0..cells.len())
-        .filter(|&i| window.intersect(&cells[i]) == cells[i])
-        .collect();
+    let whole: Vec<usize> =
+        (0..cells.len()).filter(|&i| window.intersect(&cells[i]) == cells[i]).collect();
     let (shown, r) = if u.is_one() || whole.is_empty() {
         let bounds = cells.iter().copied().reduce(|a, b| a.union(&b))?;
         let r = bounds.intersect(&window);
-        let shown = (0..cells.len())
-            .filter(|&i| !cells[i].intersect(&r).is_empty())
-            .collect();
+        let shown = (0..cells.len()).filter(|&i| !cells[i].intersect(&r).is_empty()).collect();
         (shown, r)
     } else {
         let r = whole.iter().map(|&i| cells[i]).reduce(|a, b| a.union(&b))?;
@@ -1372,9 +1254,8 @@ pub fn drag_image(
     ground: Ground,
 ) -> Option<(Canvas, (i32, i32))> {
     let s = theme.scale.max(1);
-    let cells: Vec<Rect> = (ghosts.iter())
-        .map(|g| Rect::new(g.at.0, g.at.1, cell.w, cell.h))
-        .collect();
+    let cells: Vec<Rect> =
+        (ghosts.iter()).map(|g| Rect::new(g.at.0, g.at.1, cell.w, cell.h)).collect();
     let (shown, r) = drag_cut(theme.text, &cells, pointer)?;
     let mut c = Canvas::new((r.width * s) as u32, (r.height * s) as u32);
     for g in shown.into_iter().map(|i| &ghosts[i]) {
@@ -1471,13 +1352,7 @@ mod tests {
         pos.insert("b".to_string(), (2, 1));
         pos.insert("c".to_string(), (2, 1)); // taken by b: the next free cell down
         pos.insert("d".to_string(), (9, 0)); // off the grid: flows
-        let cells = layout_free(
-            square,
-            area,
-            &["a", "b", "c", "d", "e"],
-            &pos,
-            &HashSet::new(),
-        );
+        let cells = layout_free(square, area, &["a", "b", "c", "d", "e"], &pos, &HashSet::new());
         assert_eq!(cells[1], cell_rect(square, area, 2, 1));
         assert_eq!(cells[2], cell_rect(square, area, 2, 2));
         assert_eq!(cells[0], cell_rect(square, area, 0, 0));
@@ -1501,28 +1376,16 @@ mod tests {
         let grid = Cell::grown(u);
         let at = Rect::new(0, 150, grid.w, grid.h);
         let [icon, label] = hit_rects(&t, "Recycle Bin", 11, grid, u, at);
-        assert_eq!(
-            icon,
-            Rect::new(22, 152, ICON_PX, grid.label_top() - ICON_TOP)
-        );
+        assert_eq!(icon, Rect::new(22, 152, ICON_PX, grid.label_top() - ICON_TOP));
         assert_eq!(label.y, at.y + grid.label_top());
         assert!(label.right() <= at.right() && label.bottom() < at.bottom());
         let hits = |band: Rect| [icon, label].iter().any(|r| !r.intersect(&band).is_empty());
         let below = Rect::new(5, label.bottom(), 95, at.bottom() + 100 - label.bottom());
-        assert!(
-            !below.intersect(&at).is_empty(),
-            "the band crosses the cell"
-        );
+        assert!(!below.intersect(&at).is_empty(), "the band crosses the cell");
         assert!(!hits(below), "but neither the icon nor the label");
-        assert!(
-            hits(Rect::new(5, label.bottom() - 1, 95, 100)),
-            "a band on the label"
-        );
+        assert!(hits(Rect::new(5, label.bottom() - 1, 95, 100)), "a band on the label");
         assert!(hits(Rect::new(30, 100, 4, 53)), "a band on the icon");
-        assert!(
-            !hits(Rect::new(0, 150, 10, 30)),
-            "a band in the cell's corner"
-        );
+        assert!(!hits(Rect::new(0, 150, 10, 30)), "a band in the cell's corner");
     }
 
     #[test]
@@ -1542,22 +1405,14 @@ mod tests {
         let after = layout_free(grid, area, &names, &positions, &blocked);
         assert_eq!(&after[0], &cells[0]);
         assert_eq!(&after[2..], &cells[1..], "later and todo stay put");
-        assert_eq!(
-            after[1],
-            cell_rect(grid, area, 1, 0),
-            "fresh takes the next free cell"
-        );
+        assert_eq!(after[1], cell_rect(grid, area, 1, 0), "fresh takes the next free cell");
 
         let full: Vec<String> = (0..14).map(|i| format!("f{i:02}")).collect();
         let names: Vec<&str> = full.iter().map(String::as_str).collect();
         let mut positions = BTreeMap::new();
         let cells = layout_free(grid, area, &names, &positions, &blocked);
         assert!(pin_flowed(grid, area, &names, &cells, &mut positions));
-        assert_eq!(
-            positions.len(),
-            12,
-            "the 12 cells of the grid, not the two past its end"
-        );
+        assert_eq!(positions.len(), 12, "the 12 cells of the grid, not the two past its end");
         let again = layout_free(grid, area, &names, &positions, &blocked);
         let held: HashSet<(i32, i32)> = again[..12].iter().map(|r| (r.x, r.y)).collect();
         assert_eq!(held.len(), 12, "no two icons share a cell");
@@ -1609,17 +1464,10 @@ mod tests {
         let area = Rect::new(0, 0, 4 * CELL, 3 * CELL);
         let names: Vec<String> = (0..13).map(|i| format!("f{i:02}")).collect();
         let at = |i: i32| (i / 3, i % 3);
-        let mut saved: BTreeMap<String, (i32, i32)> = (names.iter().zip(0..))
-            .map(|(n, i)| (n.clone(), at((i - 1).max(0))))
-            .collect();
+        let mut saved: BTreeMap<String, (i32, i32)> =
+            (names.iter().zip(0..)).map(|(n, i)| (n.clone(), at((i - 1).max(0)))).collect();
         let names: Vec<&str> = names.iter().map(String::as_str).collect();
-        convert_saved(
-            Cell::square(CELL),
-            area,
-            &names,
-            &mut saved,
-            &HashSet::new(),
-        );
+        convert_saved(Cell::square(CELL), area, &names, &mut saved, &HashSet::new());
         let cells: Vec<(i32, i32)> = names.iter().map(|n| saved[*n]).collect();
         let showed: Vec<(i32, i32)> = (0..12).chain([11]).map(at).collect();
         assert_eq!(cells, showed);
@@ -1670,14 +1518,8 @@ mod tests {
         let square = Cell::square(CELL);
         let blocked = HashSet::from([(0, 1), (0, 2), (1, 0)]);
         let at = |c, r| cell_rect(square, area, c, r);
-        assert_eq!(
-            layout_around(square, area, 3, &blocked),
-            vec![at(0, 0), at(1, 1), at(1, 2)]
-        );
-        assert_eq!(
-            layout_around(square, area, 2, &HashSet::new()),
-            layout(square, area, 2)
-        );
+        assert_eq!(layout_around(square, area, 3, &blocked), vec![at(0, 0), at(1, 1), at(1, 2)]);
+        assert_eq!(layout_around(square, area, 2, &HashSet::new()), layout(square, area, 2));
         let pos = BTreeMap::from([("a".to_string(), (0, 2))]);
         let cells = layout_free(square, area, &["a", "b"], &pos, &blocked);
         assert_eq!(
@@ -1690,18 +1532,9 @@ mod tests {
     #[test]
     fn the_desktop_drag_window_is_a_square_round_the_pointer_inside_the_cells() {
         let big = Rect::new(0, 0, 760, 1013);
-        assert_eq!(
-            desktop_drag_window(big, (341, 497)),
-            Rect::new(191, 347, 300, 300)
-        );
-        assert_eq!(
-            desktop_drag_window(big, (38, 17)),
-            Rect::new(0, 0, 300, 300)
-        );
-        assert_eq!(
-            desktop_drag_window(big, (569, 897)),
-            Rect::new(419, 713, 300, 300)
-        );
+        assert_eq!(desktop_drag_window(big, (341, 497)), Rect::new(191, 347, 300, 300));
+        assert_eq!(desktop_drag_window(big, (38, 17)), Rect::new(0, 0, 300, 300));
+        assert_eq!(desktop_drag_window(big, (569, 897)), Rect::new(419, 713, 300, 300));
         assert_eq!(
             desktop_drag_window(Rect::new(0, 0, 150, 900), (37, 800)),
             Rect::new(0, 600, 150, 300)
@@ -1718,10 +1551,7 @@ mod tests {
         assert_eq!(desktop_drag_strength((150, 75), hot, size, true), 64);
         assert_eq!(desktop_drag_strength((0, 150), hot, size, true), 0);
         assert_eq!(desktop_drag_strength((299, 299), hot, size, true), 0);
-        assert_eq!(
-            desktop_drag_strength((38 + 131, 17), (38, 17), size, true),
-            64
-        );
+        assert_eq!(desktop_drag_strength((38 + 131, 17), (38, 17), size, true), 64);
         assert_eq!(desktop_drag_strength((0, 0), hot, size, false), 128);
     }
 
@@ -1729,33 +1559,18 @@ mod tests {
     fn cell_at_clamps_into_the_grid_and_free_cell_near_skips_taken_ones() {
         let area = Rect::new(0, 100, 400, 300);
         assert_eq!(cell_at(Cell::square(CELL), area, 10, 110), (0, 0));
-        assert_eq!(
-            cell_at(Cell::square(CELL), area, CELL * 2 + 1, 100 + CELL + 1),
-            (2, 1)
-        );
+        assert_eq!(cell_at(Cell::square(CELL), area, CELL * 2 + 1, 100 + CELL + 1), (2, 1));
         assert_eq!(cell_at(Cell::square(CELL), area, 9999, -50), (4, 0));
         let taken = std::collections::HashSet::from([(1, 0), (1, 1)]);
-        assert_eq!(
-            free_cell_near(Cell::square(CELL), area, &taken, (0, 0)),
-            (0, 0)
-        );
-        assert_eq!(
-            free_cell_near(Cell::square(CELL), area, &taken, (1, 0)),
-            (1, 2)
-        );
-        assert_eq!(
-            free_cell_near(Cell::square(CELL), area, &taken, (4, 2)),
-            (4, 2)
-        );
+        assert_eq!(free_cell_near(Cell::square(CELL), area, &taken, (0, 0)), (0, 0));
+        assert_eq!(free_cell_near(Cell::square(CELL), area, &taken, (1, 0)), (1, 2));
+        assert_eq!(free_cell_near(Cell::square(CELL), area, &taken, (4, 2)), (4, 2));
         assert_eq!(
             free_cell_near(Cell::square(CELL), area, &taken, (-1, 1)),
             (0, 1),
             "a cell off the grid starts from the nearest one on it"
         );
-        assert_eq!(
-            free_cell_near(Cell::square(CELL), area, &taken, (9, 1)),
-            (4, 1)
-        );
+        assert_eq!(free_cell_near(Cell::square(CELL), area, &taken, (9, 1)), (4, 1));
     }
 
     #[test]
@@ -1781,17 +1596,12 @@ mod tests {
     fn page_moves_keep_the_column_and_end_on_the_first_and_last_icons() {
         // Four 50x40 cells a row, 38 icons: the last row holds 36 and 37. A 130 px page shows
         // three whole rows.
-        let cells: Vec<Rect> = (0..38)
-            .map(|i| Rect::new((i % 4) * 50, (i / 4) * 40, 50, 40))
-            .collect();
+        let cells: Vec<Rect> =
+            (0..38).map(|i| Rect::new((i % 4) * 50, (i / 4) * 40, 50, 40)).collect();
         let pg = |cur, forward| move_page(cur, &cells, forward, 130, Axis::Vertical);
         assert_eq!(pg(Some(1), true), Some(13), "three rows down, same column");
         assert_eq!(pg(Some(13), false), Some(1), "three rows up");
-        assert_eq!(
-            pg(Some(29), true),
-            Some(37),
-            "the column's end within the page"
-        );
+        assert_eq!(pg(Some(29), true), Some(37), "the column's end within the page");
         assert_eq!(pg(Some(35), true), Some(37), "the last row's nearest cell");
         assert_eq!(pg(Some(36), true), Some(37), "the last row's last icon");
         assert_eq!(pg(Some(37), true), Some(37));
@@ -1826,11 +1636,7 @@ mod tests {
             .collect();
         let pg = |cur, forward, page| move_page(Some(cur), &cells, forward, page, Axis::Horizontal);
         assert_eq!(pg(2, true, 150), Some(12), "60 + 80 px fit in 150");
-        assert_eq!(
-            pg(2, true, 130),
-            Some(7),
-            "the 80 px column does not fit after 60"
-        );
+        assert_eq!(pg(2, true, 130), Some(7), "the 80 px column does not fit after 60");
         assert_eq!(pg(12, false, 130), Some(2), "both 60 px columns fit");
         assert_eq!(pg(12, true, 130), Some(14), "the last column's last icon");
     }
@@ -1869,11 +1675,7 @@ mod tests {
         let at = |c, r| cell_rect(Cell::square(CELL), area, c, r);
         let cells = [at(0, 1), at(0, 0), at(5, 0), at(0, 2), at(3, 4)];
         let mv = |cur, dir| move_free_selection(cur, &cells, dir);
-        assert_eq!(
-            mv(Some(3), End),
-            Some(2),
-            "the icon in the rightmost column"
-        );
+        assert_eq!(mv(Some(3), End), Some(2), "the icon in the rightmost column");
         assert_eq!(mv(Some(3), Home), Some(1), "the top of the first column");
         assert_eq!(mv(None, End), Some(2));
         assert_eq!(mv(Some(1), Down), Some(0));
@@ -1915,10 +1717,7 @@ mod tests {
         let size = 11;
         let max_w = t.measure("Photos Etc", false, size) + 2;
         assert_eq!(wrap_label(&t, "Photos", max_w, size), vec!["Photos"]);
-        assert_eq!(
-            wrap_label(&t, "Photos Etc More", max_w, size),
-            vec!["Photos Etc", "More"]
-        );
+        assert_eq!(wrap_label(&t, "Photos Etc More", max_w, size), vec!["Photos Etc", "More"]);
         let lines = wrap_label(&t, "Photos Etc More Words That Never End", max_w, size);
         assert_eq!(lines.len(), 2);
         assert!(lines[1].ends_with("..."), "second line was {:?}", lines[1]);
@@ -1947,11 +1746,7 @@ mod tests {
         let lines = wrap_label(&t, name, max_w, size);
         assert_eq!(lines.len(), 2);
         let n = lines[0].len();
-        assert!(
-            n > 0 && name.starts_with(&lines[0]),
-            "line 1 was {:?}",
-            lines[0]
-        );
+        assert!(n > 0 && name.starts_with(&lines[0]), "line 1 was {:?}", lines[0]);
         assert!(t.measure(&lines[0], false, size) <= max_w);
         assert!(t.measure(&name[..=n], false, size) > max_w);
         assert_eq!(lines[1], t.ellipsize(&name[n..], max_w, false, size).text);
@@ -1961,10 +1756,7 @@ mod tests {
     fn a_file_name_past_two_lines_keeps_its_end_after_the_dots() {
         let t = text();
         let size = 11;
-        let shots = [
-            "Screenshot 2026-12-20 03-04-05.png",
-            "Screenshot 2026-12-20 03-04-17.png",
-        ];
+        let shots = ["Screenshot 2026-12-20 03-04-05.png", "Screenshot 2026-12-20 03-04-17.png"];
         let max_w = t.measure("Screenshot 2026", false, size);
         let [a, b] = shots.map(|n| wrap_file_name(&t, n, max_w, size));
         assert_ne!(a, b, "the seconds tell the names apart");
@@ -1974,10 +1766,7 @@ mod tests {
         assert!(label_cut(shots[0], &a));
         let max_w = t.measure("budget-20", false, size);
         let lines = wrap_file_name(&t, "imemods-menuentry-and-many-more-words.py", max_w, size);
-        assert!(
-            lines[1].ends_with("s.py"),
-            "no dot runs into the dots: {lines:?}"
-        );
+        assert!(lines[1].ends_with("s.py"), "no dot runs into the dots: {lines:?}");
     }
 
     #[test]
@@ -1999,10 +1788,7 @@ mod tests {
         let t = text();
         let size = 11;
         let max_w = t.measure("budget-2026.txt", false, size);
-        assert_eq!(
-            wrap_label(&t, "budget-2026.txt", max_w, size),
-            ["budget-2026.txt"]
-        );
+        assert_eq!(wrap_label(&t, "budget-2026.txt", max_w, size), ["budget-2026.txt"]);
     }
 
     #[test]
@@ -2032,16 +1818,7 @@ mod tests {
     fn draw_cell_unselected_uses_desktop_text_over_black_and_fallback_icon() {
         let theme = Theme::default();
         let t = text();
-        let c = draw_cell(
-            &theme,
-            &t,
-            "Notes",
-            None,
-            false,
-            CellMark::default(),
-            None,
-            None,
-        );
+        let c = draw_cell(&theme, &t, "Notes", None, false, CellMark::default(), None, None);
         assert_eq!(c.width, CELL as u32);
         assert_eq!(c.height, CELL as u32);
         let ix = (CELL - ICON_PX + 1) / 2;
@@ -2223,30 +2000,15 @@ mod tests {
 
     #[test]
     fn a_dark_wallpaper_label_takes_a_white_shadow() {
-        assert_eq!(
-            label_shadow(Color::rgb(0, 0, 0)),
-            Color::rgb(0xFF, 0xFF, 0xFF)
-        );
-        assert_eq!(
-            label_shadow(Color::rgb(0xFF, 0xFF, 0xFF)),
-            Color::rgb(0, 0, 0)
-        );
+        assert_eq!(label_shadow(Color::rgb(0, 0, 0)), Color::rgb(0xFF, 0xFF, 0xFF));
+        assert_eq!(label_shadow(Color::rgb(0xFF, 0xFF, 0xFF)), Color::rgb(0, 0, 0));
     }
 
     #[test]
     fn draw_cell_shortcut_puts_the_arrow_box_at_the_icons_bottom_left() {
         let theme = Theme::default();
         let t = text();
-        let c = draw_cell(
-            &theme,
-            &t,
-            "Vim",
-            None,
-            true,
-            CellMark::default(),
-            None,
-            None,
-        );
+        let c = draw_cell(&theme, &t, "Vim", None, true, CellMark::default(), None, None);
         let ix = (CELL - ICON_PX + 1) / 2;
         let top = ICON_TOP + ICON_PX - 11;
         let grey = Color::rgb(128, 128, 128).argb();
@@ -2260,16 +2022,7 @@ mod tests {
         assert_eq!(c.get(ix + 4, top + 2), black);
         assert_eq!(c.get(ix + 4, top + 8), black);
         assert_eq!(c.get(ix + 3, top + 8), white);
-        let plain = draw_cell(
-            &theme,
-            &t,
-            "Vim",
-            None,
-            false,
-            CellMark::default(),
-            None,
-            None,
-        );
+        let plain = draw_cell(&theme, &t, "Vim", None, false, CellMark::default(), None, None);
         assert_ne!(plain.get(ix + 1, top + 1), white);
     }
 
@@ -2314,11 +2067,7 @@ mod tests {
         for x in x0..x1 {
             let want = if (x + 75 + y0) % 2 != 0 { dot } else { hil };
             assert_eq!(c.get(x, y0), want, "top row x {x}");
-            let want = if (x + 75 + y0 + 14) % 2 != 0 {
-                dot
-            } else {
-                hil
-            };
+            let want = if (x + 75 + y0 + 14) % 2 != 0 { dot } else { hil };
             assert_eq!(c.get(x, y0 + 14), want, "bottom row x {x}");
         }
         for y in y0 + 1..y0 + 14 {
@@ -2350,11 +2099,7 @@ mod tests {
         let c = draw_cell(&theme, &t, name, None, false, sel, None, None);
         let y0 = ICON_TOP + ICON_PX + 4;
         let hil = cs.hilight.argb();
-        let wide = lines
-            .iter()
-            .map(|l| t.measure(l, false, font))
-            .max()
-            .unwrap();
+        let wide = lines.iter().map(|l| t.measure(l, false, font)).max().unwrap();
         let x0 = (CELL + 2 - wide) / 2 - 2;
         assert_eq!(c.get(x0, y0), hil);
         assert_eq!(c.get(x0, y0 + 27), hil);
@@ -2366,9 +2111,8 @@ mod tests {
             Rect::new(x0, y0, wide + 4, 28)
         );
         let ink = cs.hilight_text.argb();
-        let rows: Vec<i32> = (y0..y0 + 28)
-            .filter(|&y| (0..CELL).any(|x| c.get(x, y) == ink))
-            .collect();
+        let rows: Vec<i32> =
+            (y0..y0 + 28).filter(|&y| (0..CELL).any(|x| c.get(x, y) == ink)).collect();
         let r0 = rows[0];
         assert!(r0 >= y0 + 2 && r0 <= y0 + 4, "first ink row {r0} from {y0}");
         assert!(rows.contains(&(r0 + 13)));
@@ -2404,21 +2148,9 @@ mod tests {
         let t = text();
         let ring = CellMark::selected(true, (7, 12));
         let long = TextEdit::new("Supercalifragilisticexpialidocious", false);
-        let cases = [
-            (ring, None),
-            (CellMark::default(), Some((&long, Caret::Shown))),
-        ];
+        let cases = [(ring, None), (CellMark::default(), Some((&long, Caret::Shown)))];
         for (sel, rename) in cases {
-            let cell = draw_cell(
-                &theme,
-                &t,
-                "My Network Places",
-                None,
-                true,
-                sel,
-                rename,
-                None,
-            );
+            let cell = draw_cell(&theme, &t, "My Network Places", None, true, sel, rename, None);
             let pad = (cell.width as i32 - CELL) / 2;
             let mut want = Canvas::new(300, 120);
             want.blit_over(41 - pad, 30, &cell);
@@ -2461,15 +2193,8 @@ mod tests {
                 None,
             );
             let extra = (c.width as i32 - CELL * s) / 2;
-            let (x, y) = (
-                extra + lay.rect.x + lay.rect.width / 2,
-                lay.rect.bottom() - 1,
-            );
-            assert_eq!(
-                c.get(x, y),
-                0xFF000000,
-                "scale {s}: border under the last line"
-            );
+            let (x, y) = (extra + lay.rect.x + lay.rect.width / 2, lay.rect.bottom() - 1);
+            assert_eq!(c.get(x, y), 0xFF000000, "scale {s}: border under the last line");
         }
     }
 
@@ -2488,16 +2213,7 @@ mod tests {
                 let r = lay.rect;
                 let extra = (-r.x).max(r.right() - cell.w * s).max(0);
                 let rename = Some((edit, Caret::Hidden));
-                let c = draw_cell(
-                    &theme,
-                    &t,
-                    name,
-                    None,
-                    false,
-                    CellMark::default(),
-                    rename,
-                    None,
-                );
+                let c = draw_cell(&theme, &t, name, None, false, CellMark::default(), rename, None);
                 (lay, extra, c)
             };
             let all = TextEdit::new(name, true);
@@ -2509,10 +2225,7 @@ mod tests {
             let window = theme.colors.window.argb();
             let inside = alone.rect.inset(s);
             let inked = |y: i32| (inside.x..inside.right()).any(|x| c1.get(x + ax, y) != window);
-            let last = (first.y..inside.bottom())
-                .rev()
-                .find(|&y| inked(y))
-                .unwrap();
+            let last = (first.y..inside.bottom()).rev().find(|&y| inked(y)).unwrap();
             let lit = theme.colors.hilight.argb();
             let x = first.x + extra..first.x + extra + first.width;
             assert!(
@@ -2597,10 +2310,7 @@ mod tests {
         let by = ICON_TOP + ICON_PX + 3;
         let mut edit = TextEdit::new(name, false);
         for _ in 0..4 {
-            edit.key(EditKey::Left {
-                select: true,
-                word: false,
-            });
+            edit.key(EditKey::Left { select: true, word: false });
         }
         let c = draw_cell(
             &theme,
@@ -2618,11 +2328,7 @@ mod tests {
         let bx = (CELL + 2 - widest) / 2 - 2 - 3;
         let x2 = bx + 1 + (bw - 2 - widest) / 2;
         let docu = t.measure("Docu", false, font);
-        assert_eq!(
-            c.get(x2 + docu - 1, by + 15),
-            black,
-            "the caret stands before the selection"
-        );
+        assert_eq!(c.get(x2 + docu - 1, by + 15), black, "the caret stands before the selection");
         assert_eq!(c.get(x2 + docu - 1, by + 27), black);
         assert_eq!(c.get(x2 + docu, by + 15), hl);
         assert_eq!(c.get(x2 + docu + 1, by + 15), hl);
@@ -2653,9 +2359,8 @@ mod tests {
     fn a_rename_lines_first_glyph_at_scale_2_draws_where_its_pen_puts_it() {
         crate::pins::fonts();
         let mut moved = Vec::new();
-        for (family, antialias) in ["Tahoma", "DejaVu Sans"]
-            .into_iter()
-            .flat_map(|f| [(f, false), (f, true)])
+        for (family, antialias) in
+            ["Tahoma", "DejaVu Sans"].into_iter().flat_map(|f| [(f, false), (f, true)])
         {
             for px in [11, 13] {
                 let fonts = FontConfig {
@@ -2665,10 +2370,7 @@ mod tests {
                     ..FontConfig::default()
                 };
                 let t = TextRenderer::load(&fonts);
-                let theme = Theme {
-                    fonts,
-                    ..Theme::default()
-                };
+                let theme = Theme { fonts, ..Theme::default() };
                 let cell = Cell::grown(theme.text);
                 let white = theme.colors.window;
                 for ch in ('!'..='~').filter(char::is_ascii_graphic) {
@@ -2693,9 +2395,7 @@ mod tests {
                     lay.shift(20);
                     let (l, r) = (&lay.lines[0], lay.rect.inset(1));
                     let line_h = px as i32 + theme.text.len(3);
-                    let baseline = t
-                        .baseline(Rect::new(l.x, l.y, 1, line_h), false, px)
-                        .unwrap();
+                    let baseline = t.baseline(Rect::new(l.x, l.y, 1, line_h), false, px).unwrap();
                     let mut want = Canvas::with_scale(120, 120, 2);
                     want.fill_rect(r, white);
                     let ink = theme.colors.window_text;
@@ -2725,16 +2425,7 @@ mod tests {
         edit.key(EditKey::Home { select: false });
         let draw = |caret| {
             let rename = Some((&edit, caret));
-            draw_cell(
-                &theme,
-                &t,
-                "AVA",
-                None,
-                false,
-                CellMark::default(),
-                rename,
-                None,
-            )
+            draw_cell(&theme, &t, "AVA", None, false, CellMark::default(), rename, None)
         };
         let (off, on) = (draw(Caret::Hidden), draw(Caret::Shown));
         let lay = edit_layout(&theme, &t, &edit, Cell::grown(theme.text));
@@ -2800,9 +2491,7 @@ mod tests {
         let (first, second) = ("سلامسلام", "abc سلام");
         let name = format!("{first} {second}");
         let edit = TextEdit::new(&name, false);
-        let wrap = t
-            .measure(first, false, font)
-            .max(t.measure(second, false, font));
+        let wrap = t.measure(first, false, font).max(t.measure(second, false, font));
         let lay = edit_layout(&theme, &t, &edit, Cell::square(wrap + EDIT_WRAP_INSET));
         assert_eq!(lay.lines.len(), 2);
         assert!(lay.lines.iter().all(|l| l.rtl == Some(true)));
@@ -2874,10 +2563,7 @@ mod tests {
         let lit = |x: i32| rows.clone().any(|y| c.get(x, y) == hl);
         let space = l.x + t.measure("ab", false, font) + t.measure(" ", false, font) / 2;
         assert!(!lit(space), "the space before the Arabic word stays unlit");
-        assert!(
-            lit(l.x + (l.width + l.run) / 2),
-            "the break lights right of the line"
-        );
+        assert!(lit(l.x + (l.width + l.run) / 2), "the break lights right of the line");
     }
 
     #[test]
@@ -2971,11 +2657,7 @@ mod tests {
             Some((&TextEdit::new("Re", false), Caret::Hidden)),
             None,
         );
-        let blacks = |c: &Canvas| {
-            (0..CELL)
-                .filter(|&x| c.get(x, by + 8) == 0xFF000000)
-                .count()
-        };
+        let blacks = |c: &Canvas| (0..CELL).filter(|&x| c.get(x, by + 8) == 0xFF000000).count();
         assert_eq!(blacks(&on), blacks(&off) + 1);
     }
 
@@ -2991,10 +2673,7 @@ mod tests {
             let cell = Cell::grown(theme.text);
             let size = cell.w * s;
             let free = edit_layout(&theme, &t, &edit, cell).rect;
-            assert!(
-                free.x < 0 && free.right() > size,
-                "@{s}: the box overflows both sides"
-            );
+            assert!(free.x < 0 && free.right() > size, "@{s}: the box overflows both sides");
             let centred = draw_cell(
                 &theme,
                 &t,
@@ -3032,11 +2711,7 @@ mod tests {
                     "@{s} {edge}: the canvas ends on the logical px past the box or the cell"
                 );
                 let by = kept.y + kept.height / 2;
-                assert_eq!(
-                    c.get(ox + kept.x, by),
-                    0xFF000000,
-                    "@{s} {edge}: left border"
-                );
+                assert_eq!(c.get(ox + kept.x, by), 0xFF000000, "@{s} {edge}: left border");
                 assert_eq!(
                     c.get(ox + kept.right() - 1, by),
                     0xFF000000,
@@ -3082,10 +2757,7 @@ mod tests {
             );
             let rooms = [
                 ("first column", Rect::new(0, 0, 400 * s, 300 * s)),
-                (
-                    "last column",
-                    Rect::new(size - 400 * s, 0, 400 * s, 300 * s),
-                ),
+                ("last column", Rect::new(size - 400 * s, 0, 400 * s, 300 * s)),
             ];
             for (edge, room) in rooms {
                 let (c, (x0, _)) = draw_cell_in(
@@ -3132,10 +2804,7 @@ mod tests {
         let t = text();
         let font = Theme::default().fonts.size_px;
         let wrap = |name| -> Vec<&str> {
-            wrap_edit(&t, name, 67, font)
-                .into_iter()
-                .map(|r| &name[r])
-                .collect()
+            wrap_edit(&t, name, 67, font).into_iter().map(|r| &name[r]).collect()
         };
         assert_eq!(wrap(""), [""]);
         assert_eq!(wrap("Reports"), ["Reports"]);
@@ -3153,16 +2822,7 @@ mod tests {
         let t = text();
         let mut icon = Canvas::new(64, 64);
         icon.fill_rect(Rect::new(0, 0, 64, 64), crate::theme::Color::rgb(1, 2, 3));
-        let c = draw_cell(
-            &theme,
-            &t,
-            "Notes",
-            Some(&icon),
-            false,
-            CellMark::default(),
-            None,
-            None,
-        );
+        let c = draw_cell(&theme, &t, "Notes", Some(&icon), false, CellMark::default(), None, None);
         assert_eq!(c.width, 150);
         assert_eq!(c.get(CELL, ICON_TOP * 2 + 1), 0xFF010203);
         assert!(!label_pixels(&c, 2).is_empty());
@@ -3174,27 +2834,14 @@ mod tests {
         let t = text();
         let mut icon = Canvas::new(ICON_PX as u32, ICON_PX as u32);
         icon.pixels.fill(0x8080_8080);
-        let c = draw_cell(
-            &theme,
-            &t,
-            "Notes",
-            Some(&icon),
-            false,
-            CellMark::default(),
-            None,
-            None,
-        );
+        let c = draw_cell(&theme, &t, "Notes", Some(&icon), false, CellMark::default(), None, None);
         let ix = (CELL - ICON_PX + 1) / 2;
         assert_eq!(c.get(ix, ICON_TOP), 0x8080_8080);
     }
 
     #[test]
     fn layout_flows_a_non_square_cell() {
-        let cell = Cell {
-            w: 150,
-            h: 17,
-            ..Cell::square(0)
-        };
+        let cell = Cell { w: 150, h: 17, ..Cell::square(0) };
         let area = Rect::new(0, 0, 450, 51); // 3 rows per column, 3 columns
         assert_eq!(rows_per_column(cell, area), 3);
         assert_eq!(columns(cell, area), 3);
@@ -3219,14 +2866,7 @@ mod tests {
     #[test]
     fn a_widgets_saved_cell_maps_to_the_grown_cell_holding_its_centre() {
         let big = Cell::grown(TextUnits::new(22, 11));
-        assert_eq!(
-            big,
-            Cell {
-                w: 150,
-                h: 112,
-                ..Cell::square(0)
-            }
-        );
+        assert_eq!(big, Cell { w: 150, h: 112, ..Cell::square(0) });
         assert_eq!(Cell::grown(TextUnits::default()), Cell::square(CELL));
         for c in 0..12 {
             for r in 0..9 {
@@ -3265,20 +2905,13 @@ mod tests {
         let mut far = names.clone();
         far.push("far");
         pos.insert("far".into(), (20, 3));
-        assert_eq!(
-            at(small, &layout_free(small, area, &far, &pos, &none))[11],
-            (20, 3)
-        );
+        assert_eq!(at(small, &layout_free(small, area, &far, &pos, &none))[11], (20, 3));
         assert_eq!(
             at(big, &layout_free(big, area, &far, &pos, &none))[11],
             (1, 2),
             "a cell past the twelve columns flows into the first free one"
         );
-        assert_eq!(
-            pos["far"],
-            (20, 3),
-            "and comes back when the grid has it again"
-        );
+        assert_eq!(pos["far"], (20, 3), "and comes back when the grid has it again");
     }
 
     /// At 150% text the cells are 116x95. Six icons an older build saved down the 100% column map
@@ -3291,30 +2924,18 @@ mod tests {
         assert_eq!((mid.w, mid.h), (116, 95));
         let area = Rect::new(0, 0, 1920, 1040);
         let names = ["a", "b", "c", "d", "e", "f", "far", "under", "x"];
-        let mut pos: BTreeMap<String, (i32, i32)> = (0..6)
-            .map(|r| (names[r].to_string(), (0, r as i32)))
-            .collect();
+        let mut pos: BTreeMap<String, (i32, i32)> =
+            (0..6).map(|r| (names[r].to_string(), (0, r as i32))).collect();
         pos.insert("far".into(), (30, 2));
         pos.insert("under".into(), (8, 6));
         pos.insert("x".into(), (3, 0));
         let blocked = HashSet::from([(5, 5)]);
         convert_saved(mid, area, &names, &mut pos, &blocked);
         let column: Vec<(i32, i32)> = (0..6).map(|r| (0, r)).collect();
-        assert_eq!(
-            names[..6].iter().map(|n| pos[*n]).collect::<Vec<_>>(),
-            column
-        );
+        assert_eq!(names[..6].iter().map(|n| pos[*n]).collect::<Vec<_>>(), column);
         assert_eq!(pos["x"], (2, 0));
-        assert_eq!(
-            pos["far"],
-            (19, 1),
-            "past the grid's end it comes back with a larger grid"
-        );
-        assert_eq!(
-            pos["under"],
-            (5, 5),
-            "under a widget it comes back when the widget goes"
-        );
+        assert_eq!(pos["far"], (19, 1), "past the grid's end it comes back with a larger grid");
+        assert_eq!(pos["under"], (5, 5), "under a widget it comes back when the widget goes");
         let laid = layout_free(mid, area, &names, &pos, &blocked);
         let at = |i: usize| cell_at(mid, area, laid[i].x, laid[i].y);
         assert_eq!((0..6).map(at).collect::<Vec<_>>(), column);
@@ -3331,27 +2952,10 @@ mod tests {
                 .filter(|&y| (0..c.width as i32).any(|x| c.get(x, y) >> 24 > 0x80))
                 .collect::<Vec<_>>()
         };
-        let small = draw_cell(
-            &Theme::default(),
-            &t,
-            "Notes",
-            None,
-            false,
-            CellMark::default(),
-            None,
-            None,
-        );
+        let small =
+            draw_cell(&Theme::default(), &t, "Notes", None, false, CellMark::default(), None, None);
         let theme = Theme::default().with_form_text(200);
-        let c = draw_cell(
-            &theme,
-            &t,
-            "Notes",
-            None,
-            false,
-            CellMark::default(),
-            None,
-            None,
-        );
+        let c = draw_cell(&theme, &t, "Notes", None, false, CellMark::default(), None, None);
         assert_eq!((c.width, c.height), (150, 112));
         let label = |c: &Canvas| {
             let rows = ink_rows(c);
@@ -3373,23 +2977,12 @@ mod tests {
     fn a_folder_cell_grows_its_icon_and_moves_its_label_under_it() {
         assert_eq!(
             Cell::folder(TextUnits::ONE),
-            Cell {
-                cut_gap: FOLDER_CUT_GAP,
-                ..Cell::square(CELL)
-            }
+            Cell { cut_gap: FOLDER_CUT_GAP, ..Cell::square(CELL) }
         );
         let u = TextUnits::new(22, 11);
         assert_eq!(grid_icon_px(u), 64);
         let (desk, folder) = (Cell::grown(u), Cell::folder(u));
-        assert_eq!(
-            folder,
-            Cell {
-                h: desk.h + 32,
-                icon: 64,
-                cut_gap: FOLDER_CUT_GAP,
-                ..desk
-            }
-        );
+        assert_eq!(folder, Cell { h: desk.h + 32, icon: 64, cut_gap: FOLDER_CUT_GAP, ..desk });
         let t = text();
         let theme = Theme::default().with_text_size(200);
         let font = theme.fonts.size_px;
@@ -3397,10 +2990,8 @@ mod tests {
         let desk_label = label_layout(&t, "Notes", font, 1, desk, u).rect;
         assert_eq!(label.y, desk_label.y + 32);
         let edit = TextEdit::new("Notes", false);
-        let (moved, kept) = (
-            edit_layout(&theme, &t, &edit, folder),
-            edit_layout(&theme, &t, &edit, desk),
-        );
+        let (moved, kept) =
+            (edit_layout(&theme, &t, &edit, folder), edit_layout(&theme, &t, &edit, desk));
         assert_eq!(moved.rect.y, kept.rect.y + 32);
         let mut icon = Canvas::new(64, 64);
         icon.fill_rect(icon.bounds(), Color::rgb(0, 0, 255));
@@ -3419,16 +3010,12 @@ mod tests {
             Ground::Window,
         );
         let blue = Color::rgb(0, 0, 255).argb();
-        let rows: Vec<i32> = (0..folder.h)
-            .filter(|&y| (0..folder.w).any(|x| c.get(x, y) == blue))
-            .collect();
+        let rows: Vec<i32> =
+            (0..folder.h).filter(|&y| (0..folder.w).any(|x| c.get(x, y) == blue)).collect();
         assert_eq!((rows[0], rows.len()), (ICON_TOP, 64), "the icon's rows");
         let ink = theme.colors.window_text.argb();
         let first_ink = (0..folder.h).find(|&y| (0..folder.w).any(|x| c.get(x, y) == ink));
-        assert!(
-            first_ink.is_some_and(|y| y >= label.y),
-            "the label inks under the icon"
-        );
+        assert!(first_ink.is_some_and(|y| y >= label.y), "the label inks under the icon");
     }
 
     /// A label's lines keep their ink in every interface at every text size, at scale 2 drawn by
@@ -3506,18 +3093,8 @@ mod tests {
     fn a_drag_image_stacks_two_icons_as_they_sit() {
         let (theme, t) = (Theme::default(), text());
         let ghosts = [
-            Ghost {
-                at: (100, 40),
-                name: "a.txt",
-                icon: None,
-                shortcut: false,
-            },
-            Ghost {
-                at: (175, 40),
-                name: "Box",
-                icon: None,
-                shortcut: false,
-            },
+            Ghost { at: (100, 40), name: "a.txt", icon: None, shortcut: false },
+            Ghost { at: (175, 40), name: "Box", icon: None, shortcut: false },
         ];
         let (img, grab) = drag_image(&theme, &t, &ghosts, DESKTOP, (150, 50), Ground::Wallpaper)
             .expect("an image");
@@ -3545,11 +3122,7 @@ mod tests {
         assert_eq!((img.width, img.height), (75, 235));
         assert_eq!(grab, (32, 112));
         for (i, name) in ["one", "two", "three"].iter().enumerate() {
-            assert!(holds(
-                &img,
-                &ghost_cell(&theme, &t, name),
-                (0, 80 * i as i32)
-            ));
+            assert!(holds(&img, &ghost_cell(&theme, &t, name), (0, 80 * i as i32)));
         }
         assert!((0..75).all(|x| img.get(x, 77) == 0));
     }
@@ -3565,18 +3138,8 @@ mod tests {
             let cell = Cell::grown(theme.text);
             assert_eq!((cell.w, cell.h), size, "{pct}%");
             let ghosts = [
-                Ghost {
-                    at: (0, 0),
-                    name,
-                    icon: None,
-                    shortcut: false,
-                },
-                Ghost {
-                    at: (0, cell.h),
-                    name: "Box",
-                    icon: None,
-                    shortcut: true,
-                },
+                Ghost { at: (0, 0), name, icon: None, shortcut: false },
+                Ghost { at: (0, cell.h), name: "Box", icon: None, shortcut: true },
             ];
             let pointer = (cell.w / 2, cell.h);
             let (img, grab) = drag_image(&theme, &t, &ghosts, cell, pointer, Ground::Wallpaper)
@@ -3606,10 +3169,7 @@ mod tests {
                 label.lines.iter().all(|l| l.width <= cell.w - 4),
                 "{pct}%: wrapped in the grown width"
             );
-            assert!(
-                label.rect.width > CELL,
-                "{pct}%: wider than a desktop cell's label"
-            );
+            assert!(label.rect.width > CELL, "{pct}%: wider than a desktop cell's label");
         }
     }
 
@@ -3674,21 +3234,10 @@ mod tests {
         let theme = Theme::default().with_text_size(200);
         let t = TextRenderer::load(&theme.fonts);
         let cell = Cell::grown(theme.text);
-        let ghosts = [Ghost {
-            at: (0, 0),
-            name: "a.txt",
-            icon: None,
-            shortcut: false,
-        }];
-        let (img, grab) = drag_image(
-            &theme,
-            &t,
-            &ghosts,
-            cell,
-            (cell.w + 200, 10),
-            Ground::Wallpaper,
-        )
-        .expect("an image");
+        let ghosts = [Ghost { at: (0, 0), name: "a.txt", icon: None, shortcut: false }];
+        let (img, grab) =
+            drag_image(&theme, &t, &ghosts, cell, (cell.w + 200, 10), Ground::Wallpaper)
+                .expect("an image");
         assert_eq!((img.width as i32, img.height as i32), (cell.w - 94, cell.h));
         assert_eq!(grab, (256, 10));
     }
@@ -3697,12 +3246,7 @@ mod tests {
     fn a_drag_image_is_cut_to_256_px_around_the_pointer() {
         let (theme, t) = (Theme::default(), text());
         let ghosts: Vec<Ghost> = (0..8)
-            .map(|i| Ghost {
-                at: (75 * i, 0),
-                name: "x",
-                icon: None,
-                shortcut: false,
-            })
+            .map(|i| Ghost { at: (75 * i, 0), name: "x", icon: None, shortcut: false })
             .collect();
         let (img, grab) = drag_image(&theme, &t, &ghosts, DESKTOP, (40, 40), Ground::Wallpaper)
             .expect("an image");
@@ -3713,15 +3257,8 @@ mod tests {
         assert_eq!((img.width, img.height), (256, 75));
         assert_eq!(grab, (128, 40));
         assert!(
-            drag_image(
-                &theme,
-                &t,
-                &ghosts[..1],
-                DESKTOP,
-                (1000, 1000),
-                Ground::Wallpaper
-            )
-            .is_none()
+            drag_image(&theme, &t, &ghosts[..1], DESKTOP, (1000, 1000), Ground::Wallpaper)
+                .is_none()
         );
         assert!(drag_image(&theme, &t, &[], DESKTOP, (0, 0), Ground::Wallpaper).is_none());
     }
@@ -3777,12 +3314,7 @@ mod tests {
             );
             faults.extend(found.into_iter().map(|f| format!("{family}: {f}")));
         }
-        assert!(
-            faults.is_empty(),
-            "{} faults\n{}",
-            faults.len(),
-            faults.join("\n")
-        );
+        assert!(faults.is_empty(), "{} faults\n{}", faults.len(), faults.join("\n"));
     }
 
     /// A rename box's selection keeps every selected glyph's edge on the highlight, left, right,
@@ -3866,12 +3398,7 @@ mod tests {
                 }
             }
         }
-        assert!(
-            faults.is_empty(),
-            "{} faults\n{}",
-            faults.len(),
-            faults.join("\n")
-        );
+        assert!(faults.is_empty(), "{} faults\n{}", faults.len(), faults.join("\n"));
     }
 
     /// Without the focus the rename box draws as its caret alone: the selection hides until the
@@ -3885,22 +3412,10 @@ mod tests {
         edit.set_selection(0, 5);
         let draw = |edit: &TextEdit, caret| {
             let rename = Some((edit, caret));
-            draw_cell(
-                &theme,
-                &t,
-                "Notes",
-                None,
-                false,
-                CellMark::default(),
-                rename,
-                None,
-            )
+            draw_cell(&theme, &t, "Notes", None, false, CellMark::default(), rename, None)
         };
         let away = draw(&edit, Caret::Unfocused);
-        assert!(
-            away.pixels != draw(&edit, Caret::Hidden).pixels,
-            "focused, the selection shows"
-        );
+        assert!(away.pixels != draw(&edit, Caret::Hidden).pixels, "focused, the selection shows");
         let mut collapsed = edit.clone();
         collapsed.set_selection(edit.caret(), edit.caret());
         assert!(
@@ -3932,9 +3447,7 @@ mod tests {
         };
         let t = text();
         let area = Rect::new(0, 0, 800, 570);
-        let focus = access(
-            &mut tree, ROOT, area, "Desktop", &icons, &selection, None, &t, 11,
-        );
+        let focus = access(&mut tree, ROOT, area, "Desktop", &icons, &selection, None, &t, 11);
         let list = tree.find(Role::ListBox, "Desktop").expect("the list");
         assert!(tree.get(list).is_some_and(|n| n.is_multiselectable()));
         let options: Vec<_> = (tree.get(list).expect("list").children().iter())
@@ -3982,10 +3495,6 @@ mod tests {
         );
         let field = tree.get(focus).expect("the rename field");
         assert_eq!(field.role(), Role::TextInput);
-        assert_eq!(
-            field.bounds(),
-            Some(access::bounds(r)),
-            "the field covers the box it is given"
-        );
+        assert_eq!(field.bounds(), Some(access::bounds(r)), "the field covers the box it is given");
     }
 }

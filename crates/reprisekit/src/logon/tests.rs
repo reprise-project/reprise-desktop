@@ -4,11 +4,8 @@ use crate::text::TextRenderer;
 use crate::theme::Theme;
 
 /// The longest IPv6 address, and two more.
-pub(crate) const LONGEST_CLIENTS: [&str; 3] = [
-    "fd12:3456:789a:bcde:f012:3456:789a:bcde",
-    "192.0.2.7",
-    "192.0.2.8",
-];
+pub(crate) const LONGEST_CLIENTS: [&str; 3] =
+    ["fd12:3456:789a:bcde:f012:3456:789a:bcde", "192.0.2.7", "192.0.2.8"];
 
 /// Notices a message area must hold whole: (dated, under Caps Lock, clients).
 pub(crate) fn remote_notices() -> Vec<(bool, bool, &'static [&'static str])> {
@@ -35,10 +32,7 @@ pub(crate) fn asked_for_a_new_password(m: &Logon) -> Vec<(String, Logon)> {
                 "You are required to change your password immediately (administrator enforced).\n\
                  Changing password for {user}."
             ));
-            m.ask(Prompt {
-                text: "Current password:".into(),
-                echo: false,
-            });
+            m.ask(Prompt { text: "Current password:".into(), echo: false });
             all.push((format!("{user} caps {caps} badge {badge}"), m));
         }
     }
@@ -116,10 +110,7 @@ fn show_users_off_offers_no_switch_user_but_the_lock_still_does() {
     for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
         let mut m = Logon::new(i, users(3), false, None);
         assert!(!m.offers_switch_user(), "{i:?}");
-        assert!(
-            !m.stops().contains(&Part::SwitchUser),
-            "{i:?}: Tab skips it"
-        );
+        assert!(!m.stops().contains(&Part::SwitchUser), "{i:?}: Tab skips it");
         let l = crate::interfaces::logon::logon_layout(&m, &theme, &text, output);
         assert_eq!(l.rect(Part::SwitchUser), None, "{i:?}: not drawn");
         m.click(Part::SwitchUser);
@@ -127,24 +118,15 @@ fn show_users_off_offers_no_switch_user_but_the_lock_still_does() {
         assert_eq!(m.screen, Screen::Typed, "{i:?}: the typed form stays");
         let mut lock = Logon::locked(i, users(1).remove(0), true, true);
         let l = crate::interfaces::logon::logon_layout(&lock, &theme, &text, output);
-        assert!(
-            l.rect(Part::SwitchUser).is_some(),
-            "{i:?}: the lock shows it"
-        );
+        assert!(l.rect(Part::SwitchUser).is_some(), "{i:?}: the lock shows it");
         assert_eq!(lock.click(Part::SwitchUser), Some(LogonAction::SwitchUser));
     }
 }
 
 #[test]
 fn left_and_right_step_through_the_tiles_as_up_and_down_do() {
-    let left = LogonKey::Edit(EditKey::Left {
-        select: false,
-        word: false,
-    });
-    let right = LogonKey::Edit(EditKey::Right {
-        select: false,
-        word: false,
-    });
+    let left = LogonKey::Edit(EditKey::Left { select: false, word: false });
+    let right = LogonKey::Edit(EditKey::Right { select: false, word: false });
     let mut g = Logon::new(Interface::Glass, users(2), true, None);
     g.key(LogonKey::Escape);
     let mut seen = vec![g.focus];
@@ -153,15 +135,7 @@ fn left_and_right_step_through_the_tiles_as_up_and_down_do() {
         seen.push(g.focus);
     }
     use Part::{OtherUser, Tile};
-    let row = [
-        Tile(0),
-        Tile(1),
-        OtherUser,
-        OtherUser,
-        Tile(1),
-        Tile(0),
-        Tile(0),
-    ];
+    let row = [Tile(0), Tile(1), OtherUser, OtherUser, Tile(1), Tile(0), Tile(0)];
     assert_eq!(seen, row, "Glass's row ends at Other user");
     g.key(LogonKey::Down);
     g.key(LogonKey::Down);
@@ -196,9 +170,7 @@ fn enter_with_a_password_submits_the_shown_user() {
     assert_eq!(m.focus, Part::Password);
     typed(&mut m, "hunter2");
     assert_eq!(m.password.text(), "hunter2");
-    let submit = Some(LogonAction::Submit {
-        user: "alice".into(),
-    });
+    let submit = Some(LogonAction::Submit { user: "alice".into() });
     assert_eq!(m.key(LogonKey::Enter), submit);
     assert_eq!(m.click(Part::Submit), submit);
 
@@ -206,9 +178,7 @@ fn enter_with_a_password_submits_the_shown_user() {
     typed(&mut g, "pw");
     assert_eq!(
         g.key(LogonKey::Enter),
-        Some(LogonAction::Submit {
-            user: "user1".into()
-        }),
+        Some(LogonAction::Submit { user: "user1".into() }),
         "a tile submits its own user"
     );
 
@@ -239,19 +209,12 @@ fn escape_on_a_glass_tile_goes_to_the_tiles() {
     assert!(g.password.text().is_empty(), "the password is wiped");
     assert_eq!(g.click(Part::OtherUser), None);
     assert_eq!((g.screen, g.focus), (Screen::Typed, Part::Name));
-    assert_eq!(
-        g.key(LogonKey::Escape),
-        None,
-        "typed goes back to the tiles"
-    );
+    assert_eq!(g.key(LogonKey::Escape), None, "typed goes back to the tiles");
     assert_eq!(g.screen, Screen::Tiles);
 
     let mut b = Logon::new(Interface::Blue, users(3), true, None);
     b.click(Part::Tile(2));
-    b.ask(Prompt {
-        text: "Code:".into(),
-        echo: true,
-    });
+    b.ask(Prompt { text: "Code:".into(), echo: true });
     assert_eq!(
         b.key(LogonKey::Escape),
         Some(LogonAction::Cancel),
@@ -293,20 +256,14 @@ fn a_new_user_list_keeps_the_screen_on_its_user() {
 fn a_shown_user_who_is_gone_goes_back_to_the_tiles() {
     let fewer: Vec<LogonUser> = users(3).into_iter().skip(1).collect();
     let mut g = Logon::new(Interface::Glass, users(3), true, Some("user0"));
-    g.ask(Prompt {
-        text: "Code:".into(),
-        echo: true,
-    });
+    g.ask(Prompt { text: "Code:".into(), echo: true });
     assert_eq!(g.set_users(fewer.clone()), Some(LogonAction::Cancel));
     assert_eq!((g.screen, g.focus), (Screen::Tiles, Part::Tile(0)));
 
     let mut busy = Logon::new(Interface::Glass, users(3), true, Some("user0"));
     busy.set_busy(true);
     assert!(!busy.takes_users(&["user1", "user2"]));
-    assert!(
-        busy.takes_users(&["user0", "user2"]),
-        "the shown user stays"
-    );
+    assert!(busy.takes_users(&["user0", "user2"]), "the shown user stays");
     assert_eq!(busy.set_users(fewer), None);
     assert_eq!(
         (busy.users.len(), busy.screen),
@@ -338,11 +295,7 @@ fn down_past_the_column_scrolls_the_first_tile() {
     }
     assert_eq!((b.focus, b.first_tile), (Part::Tile(0), 0));
     let last = Logon::new(Interface::Blue, users(8), true, Some("user7"));
-    assert_eq!(
-        last.first_tile,
-        8 - COLUMN,
-        "the start keeps the last user in view"
-    );
+    assert_eq!(last.first_tile, 8 - COLUMN, "the start keeps the last user in view");
 }
 
 #[test]
@@ -355,22 +308,13 @@ fn fail_clears_the_password_and_keeps_the_name() {
     assert!(m.password.is_secret());
     assert_eq!(m.name.text(), "alice");
     assert_eq!(m.message.as_deref(), Some(text::incorrect().as_str()));
-    assert_eq!(
-        (m.screen, m.focus, m.busy),
-        (Screen::Typed, Part::Password, false)
-    );
+    assert_eq!((m.screen, m.focus, m.busy), (Screen::Typed, Part::Password, false));
 
     let mut g = Logon::new(Interface::Glass, users(2), true, Some("user1"));
-    g.ask(Prompt {
-        text: "Code:".into(),
-        echo: true,
-    });
+    g.ask(Prompt { text: "Code:".into(), echo: true });
     typed(&mut g, "123");
     g.fail(text::incorrect());
-    assert!(
-        g.password.is_secret(),
-        "an echoed answer goes back to a secret field"
-    );
+    assert!(g.password.is_secret(), "an echoed answer goes back to a secret field");
     assert_eq!((g.screen, g.focus), (Screen::Message, Part::MessageOk));
     assert_eq!(g.key(LogonKey::Enter), None);
     assert_eq!((g.screen, g.focus), (Screen::Tile(1), Part::Password));
@@ -396,10 +340,7 @@ fn fail_and_its_ok_focus_the_screens_home_when_it_has_no_password_field() {
     let mut glass = Logon::new(Interface::Glass, users(3), true, None);
     glass.key(LogonKey::Escape);
     glass.fail(text::power_refused());
-    assert_eq!(
-        (glass.screen, glass.focus),
-        (Screen::Message, Part::MessageOk)
-    );
+    assert_eq!((glass.screen, glass.focus), (Screen::Message, Part::MessageOk));
     glass.key(LogonKey::Enter);
     assert_eq!((glass.screen, glass.focus), (Screen::Tiles, Part::Tile(0)));
 }
@@ -427,11 +368,7 @@ fn alt_u_and_alt_p_move_to_the_labelled_fields_and_type_nothing() {
     let mut glass = Logon::new(Interface::Glass, Vec::new(), true, None);
     glass.focus = Part::Password;
     glass.key(LogonKey::Access('u'));
-    assert_eq!(
-        glass.focus,
-        Part::Password,
-        "Glass's fields carry cues, not labels"
-    );
+    assert_eq!(glass.focus, Part::Password, "Glass's fields carry cues, not labels");
 }
 
 #[test]
@@ -462,10 +399,7 @@ fn a_logon_keys_debug_hides_the_typed_text() {
     assert_eq!(insert, "Edit(Insert(<redacted>))");
     let backspace = LogonKey::Edit(EditKey::Backspace { word: true });
     assert_eq!(format!("{backspace:?}"), "Edit(Backspace { word: true })");
-    assert_eq!(
-        format!("{:?}", LogonKey::Tab { back: true }),
-        "Tab { back: true }"
-    );
+    assert_eq!(format!("{:?}", LogonKey::Tab { back: true }), "Tab { back: true }");
 }
 
 #[test]
@@ -522,17 +456,8 @@ fn space_presses_the_focused_button_and_types_into_a_field() {
     lock.key(LogonKey::Tab { back: false });
     lock.key(LogonKey::Tab { back: false });
     assert_eq!(lock.focus, Part::Submit);
-    assert_eq!(
-        lock.key(LogonKey::Text(" ")),
-        Some(LogonAction::Submit {
-            user: "user0".into()
-        })
-    );
-    assert_eq!(
-        lock.password.text(),
-        "abc",
-        "the space went to OK, not the password"
-    );
+    assert_eq!(lock.key(LogonKey::Text(" ")), Some(LogonAction::Submit { user: "user0".into() }));
+    assert_eq!(lock.password.text(), "abc", "the space went to OK, not the password");
     lock.key(LogonKey::Tab { back: true });
     assert_eq!(lock.focus, Part::SwitchUser);
     assert_eq!(lock.key(LogonKey::Text(" ")), Some(LogonAction::SwitchUser));
@@ -541,11 +466,7 @@ fn space_presses_the_focused_button_and_types_into_a_field() {
     busy.set_busy(true);
     busy.key(LogonKey::Tab { back: false });
     assert_eq!(busy.focus, Part::Submit);
-    assert_eq!(
-        busy.key(LogonKey::Text(" ")),
-        None,
-        "the greyed OK takes no Space"
-    );
+    assert_eq!(busy.key(LogonKey::Text(" ")), None, "the greyed OK takes no Space");
     for _ in 0..3 {
         busy.key(LogonKey::Tab { back: true });
     }
@@ -605,22 +526,13 @@ fn access_names_every_field_and_button() {
     let find = |role: Role| {
         tree.nodes()
             .filter(|(_, n)| n.role() == role)
-            .map(|(id, n)| {
-                (
-                    id,
-                    n.label().map(str::to_owned),
-                    n.value().map(str::to_owned),
-                )
-            })
+            .map(|(id, n)| (id, n.label().map(str::to_owned), n.value().map(str::to_owned)))
             .collect::<Vec<_>>()
     };
     let dialog = find(Role::Dialog);
     assert_eq!(dialog[0].1.as_deref(), Some("Log On to Reprise"));
     let name = &find(Role::TextInput)[0];
-    assert_eq!(
-        (name.1.as_deref(), name.2.as_deref()),
-        (Some("User name:"), Some("alice"))
-    );
+    assert_eq!((name.1.as_deref(), name.2.as_deref()), (Some("User name:"), Some("alice")));
     let pw = &find(Role::PasswordInput)[0];
     assert_eq!(pw.1.as_deref(), Some("Password:"));
     assert_eq!(tree.focus(), pw.0, "the password has the focus");
@@ -629,10 +541,7 @@ fn access_names_every_field_and_button() {
     let buttons: Vec<_> = find(Role::Button).into_iter().filter_map(|b| b.1).collect();
     assert_eq!(buttons, ["Cancel", "Shut Down..."]);
     let msg = &find(Role::Label)[0];
-    assert_eq!(
-        msg.2.as_deref(),
-        Some("The user name or password is incorrect.")
-    );
+    assert_eq!(msg.2.as_deref(), Some("The user name or password is incorrect."));
     assert_eq!(
         tree.get(msg.0).and_then(|n| n.live()),
         Some(crate::access::accesskit::Live::Polite),
@@ -646,11 +555,7 @@ fn access_names_every_field_and_button() {
         .nodes()
         .find(|(_, n)| n.role() == Role::PasswordInput)
         .and_then(|(_, n)| n.value().map(str::to_owned));
-    assert_eq!(
-        value.as_deref(),
-        Some("\u{25cf}\u{25cf}\u{25cf}"),
-        "bullets, never the value"
-    );
+    assert_eq!(value.as_deref(), Some("\u{25cf}\u{25cf}\u{25cf}"), "bullets, never the value");
 }
 
 #[test]
@@ -702,19 +607,12 @@ fn a_failure_repeating_the_last_message_is_a_new_live_node() {
     m.fail(text::incorrect());
     let first = message(&m);
     typed(&mut m, "pw2");
-    assert_eq!(
-        message(&m),
-        first,
-        "typing leaves the message node as it was"
-    );
+    assert_eq!(message(&m), first, "typing leaves the message node as it was");
     m.set_busy(true);
     m.fail(text::incorrect());
     let second = message(&m);
     assert_eq!(second.1, first.1);
-    assert_ne!(
-        second.0, first.0,
-        "the repeated failure is announced as a new node"
-    );
+    assert_ne!(second.0, first.0, "the repeated failure is announced as a new node");
 }
 
 #[test]
@@ -758,10 +656,7 @@ fn the_admin_heading_differs_from_the_login_heading() {
         assert_eq!(l0, l1, "{i:?}: the form keeps the login form's parts");
         assert_eq!(l1, l2, "{i:?}: either action, the same parts");
         assert_ne!(c0, c1, "{i:?}: the administrator's heading is drawn");
-        assert_ne!(
-            c1, c2,
-            "{i:?}: shutting down and restarting read differently"
-        );
+        assert_ne!(c1, c2, "{i:?}: shutting down and restarting read differently");
     }
 }
 
@@ -809,11 +704,7 @@ fn leaving_the_admin_form_gives_the_focus_back_to_what_had_it() {
     let mut g = Logon::new(Interface::Glass, users(3), true, Some("user2"));
     g.admin(PowerAction::Reboot);
     g.key(LogonKey::Escape);
-    assert_eq!(
-        (g.screen, g.focus),
-        (Screen::Tiles, Part::Tile(2)),
-        "an open tile's user"
-    );
+    assert_eq!((g.screen, g.focus), (Screen::Tiles, Part::Tile(2)), "an open tile's user");
 
     let mut other = Logon::new(Interface::Glass, users(3), true, None);
     other.click(Part::OtherUser);
@@ -854,11 +745,7 @@ fn a_failure_after_going_down_gives_the_form_back() {
         assert!(!m.busy, "{i:?}");
         assert_eq!(m.message, Some(text::power_failed()), "{i:?}");
         m.set_busy(true);
-        assert_eq!(
-            m.busy_text(),
-            text::verifying(),
-            "{i:?}: the next try verifies"
-        );
+        assert_eq!(m.busy_text(), text::verifying(), "{i:?}: the next try verifies");
     }
 }
 
@@ -887,10 +774,7 @@ fn a_remote_note_reads_connected_remotely() {
         .filter(|(_, n)| n.role() == Role::ListItem)
         .map(|(_, n)| n.description().map(str::to_owned))
         .collect();
-    assert_eq!(
-        notes,
-        [Some("Logged on".into()), Some("Connected remotely".into())]
-    );
+    assert_eq!(notes, [Some("Logged on".into()), Some("Connected remotely".into())]);
 }
 
 #[test]
@@ -936,10 +820,7 @@ fn the_lock_shows_both_names_and_unlocks_the_user_name() {
         assert_eq!(m.name.text(), "mia", "{i:?}: no full name");
     }
     let mut login = Logon::new(Interface::Classic, vec![mia], true, None);
-    assert!(
-        !login.rename("Mia Short"),
-        "a login screen reads its users again"
-    );
+    assert!(!login.rename("Mia Short"), "a login screen reads its users again");
 }
 
 #[test]
@@ -988,23 +869,13 @@ fn the_lock_offers_switch_user_only_when_the_host_says_so() {
         assert!(on.stops().contains(&Part::SwitchUser), "{i:?}");
         assert_eq!(on.click(Part::SwitchUser), Some(LogonAction::SwitchUser));
         assert_eq!(on.users.len(), 1, "{i:?}: the lock still lists one user");
-        assert_ne!(
-            on.screen,
-            Screen::Tiles,
-            "{i:?}: the tiles are the greeter's"
-        );
+        assert_ne!(on.screen, Screen::Tiles, "{i:?}: the tiles are the greeter's");
         let off = locked(i, false);
         assert!(!off.stops().contains(&Part::SwitchUser), "{i:?}");
         for p in off.stops() {
-            assert!(
-                !matches!(p, Part::OtherUser | Part::Tile(_)),
-                "{i:?}: {p:?}"
-            );
+            assert!(!matches!(p, Part::OtherUser | Part::Tile(_)), "{i:?}: {p:?}");
         }
-        assert!(
-            off.stops().contains(&Part::Power),
-            "{i:?}: the power button stays"
-        );
+        assert!(off.stops().contains(&Part::Power), "{i:?}: the power button stays");
     }
 }
 
@@ -1014,13 +885,7 @@ fn a_failed_unlock_keeps_the_user_fixed() {
         let mut m = locked(i, true);
         typed(&mut m, "wrong");
         let sent = m.key(LogonKey::Enter);
-        assert_eq!(
-            sent,
-            Some(LogonAction::Submit {
-                user: "user0".into()
-            }),
-            "{i:?}"
-        );
+        assert_eq!(sent, Some(LogonAction::Submit { user: "user0".into() }), "{i:?}");
         m.set_busy(true);
         m.fail(text::incorrect());
         assert!(m.password.text().is_empty(), "{i:?}");
@@ -1043,10 +908,7 @@ fn the_classic_lock_says_it_is_locked_and_names_its_dialog() {
     let mut tree = Tree::new(ax::node(Role::Window, l.output));
     access(&m, &l, &mut tree);
     let dialog = tree.nodes().find(|(_, n)| n.role() == Role::Dialog);
-    assert_eq!(
-        dialog.and_then(|(_, n)| n.label().map(str::to_owned)),
-        Some(text::unlock_title())
-    );
+    assert_eq!(dialog.and_then(|(_, n)| n.label().map(str::to_owned)), Some(text::unlock_title()));
     for i in [Interface::Blue, Interface::Glass] {
         assert_eq!(locked(i, false).said(), None, "{i:?}: the tile says Locked");
     }
@@ -1056,11 +918,8 @@ fn the_classic_lock_says_it_is_locked_and_names_its_dialog() {
 fn a_lock_a_remote_client_holds_says_unlocking_disconnects_it() {
     for i in ALL {
         let mut m = locked(i, false);
-        m.remote_since = Some(RemoteSince {
-            time: "18:27".into(),
-            date: None,
-            clients: Vec::new(),
-        });
+        m.remote_since =
+            Some(RemoteSince { time: "18:27".into(), date: None, clients: Vec::new() });
         assert_eq!(
             m.said().as_deref(),
             Some(
@@ -1167,11 +1026,7 @@ fn switch_users_tiles_start_on_the_account_that_switched_away() {
         m.pick_user(Some("user2"));
         assert_eq!((m.screen, m.focus), (Screen::Tiles, Part::Tile(2)), "{i:?}");
         m.pick_user(Some("gone"));
-        assert_eq!(
-            m.focus,
-            Part::Tile(0),
-            "{i:?}: an unlisted account picks no tile"
-        );
+        assert_eq!(m.focus, Part::Tile(0), "{i:?}: an unlisted account picks no tile");
     }
 }
 
@@ -1185,10 +1040,7 @@ fn switch_users_screen_opens_on_the_tiles_or_with_an_empty_name_where_none_are_l
         assert_eq!(m.screen, Screen::Tiles, "{i:?}");
         assert!(m.password.text().is_empty(), "{i:?}: the password is wiped");
         m.click(Part::Tile(2));
-        m.ask(Prompt {
-            text: "Code:".into(),
-            echo: true,
-        });
+        m.ask(Prompt { text: "Code:".into(), echo: true });
         assert_eq!(m.pick_user(None), Some(LogonAction::Cancel), "{i:?}");
         assert_eq!((m.screen, m.prompt.clone()), (Screen::Tiles, None), "{i:?}");
     }
@@ -1209,11 +1061,7 @@ fn switch_users_screen_opens_on_the_tiles_or_with_an_empty_name_where_none_are_l
     assert_eq!(busy.screen, Screen::Tile(1), "a check in progress stays");
     let mut lock = Logon::locked(Interface::Glass, users(1).remove(0), true, true);
     lock.pick_user(None);
-    assert_eq!(
-        lock.screen,
-        Screen::Tile(0),
-        "the lock lists no one to pick"
-    );
+    assert_eq!(lock.screen, Screen::Tile(0), "the lock lists no one to pick");
 }
 
 #[test]
@@ -1227,27 +1075,16 @@ fn a_locks_field_holds_512_bytes_under_a_prompt_and_after_a_failure_too() {
         m.fail(text::incorrect());
         m.click(Part::MessageOk);
         typed(&mut m, &long);
-        assert_eq!(
-            m.password.text().len(),
-            UNLOCK_MAX,
-            "{i:?}: after a failure"
-        );
+        assert_eq!(m.password.text().len(), UNLOCK_MAX, "{i:?}: after a failure");
         for echo in [false, true] {
-            m.ask(Prompt {
-                text: "Code:".into(),
-                echo,
-            });
+            m.ask(Prompt { text: "Code:".into(), echo });
             typed(&mut m, &long);
             assert_eq!(m.password.text().len(), UNLOCK_MAX, "{i:?}: echo {echo}");
         }
     }
     let mut login = Logon::new(Interface::Classic, Vec::new(), false, Some("alice"));
     typed(&mut login, &long);
-    assert_eq!(
-        login.password.text().len(),
-        600,
-        "the login screen's is not capped"
-    );
+    assert_eq!(login.password.text().len(), 600, "the login screen's is not capped");
 }
 
 #[test]
@@ -1288,19 +1125,12 @@ fn the_blue_and_glass_locks_read_out_the_locked_tile_and_their_buttons() {
             let tile = tree.nodes().find(|(_, n)| n.role() == Role::ListItem);
             let tile = tile.map(|(_, n)| (n.label().map(str::to_owned), n.description()));
             let tile = tile.map(|(l, d)| (l, d.map(str::to_owned)));
-            assert_eq!(
-                tile,
-                Some((Some("User Zero".into()), Some("Locked".into()))),
-                "{i:?}"
-            );
+            assert_eq!(tile, Some((Some("User Zero".into()), Some("Locked".into()))), "{i:?}");
             let buttons: Vec<String> = (tree.nodes())
                 .filter(|(_, n)| n.role() == Role::Button)
                 .filter_map(|(_, n)| n.label().map(str::to_owned))
                 .collect();
-            assert!(
-                buttons.iter().any(|b| b == "Switch User"),
-                "{i:?}: {buttons:?}"
-            );
+            assert!(buttons.iter().any(|b| b == "Switch User"), "{i:?}: {buttons:?}");
             let powers = [text::turn_off(), text::power_off(), text::power_options()];
             let named = buttons.iter().any(|b| powers.contains(b));
             assert_eq!(named, power, "{i:?} power {power}: {buttons:?}");
@@ -1330,10 +1160,7 @@ fn the_caps_lock_notice_is_read_out_only_on_screens_with_a_password_field() {
         assert!(!read_out(&tiles), "{i:?}: the tiles draw no notice");
         let mut tile = tiles.clone();
         tile.click(Part::Tile(1));
-        assert!(
-            read_out(&tile),
-            "{i:?}: an open tile draws it under its field"
-        );
+        assert!(read_out(&tile), "{i:?}: an open tile draws it under its field");
     }
 }
 
@@ -1343,24 +1170,15 @@ fn glass_tabs_through_the_badge_and_both_power_halves_on_every_screen() {
     let mut tiles = Logon::new(Interface::Glass, users(2), true, None);
     tiles.pick_user(None);
     tiles.layout = Some("EN".into());
-    assert_eq!(
-        tiles.stops(),
-        [Tile(0), Tile(1), OtherUser, Layout, Power, PowerMenu]
-    );
+    assert_eq!(tiles.stops(), [Tile(0), Tile(1), OtherUser, Layout, Power, PowerMenu]);
     let mut tile = tiles.clone();
     tile.click(Tile(1));
-    assert_eq!(
-        tile.stops(),
-        [Password, Submit, SwitchUser, Layout, Power, PowerMenu]
-    );
+    assert_eq!(tile.stops(), [Password, Submit, SwitchUser, Layout, Power, PowerMenu]);
     tile.focus = Layout;
     assert_eq!(tile.key(LogonKey::Text(" ")), Some(LogonAction::NextLayout));
     let mut bare = tiles.clone();
     bare.layout = None;
-    assert_eq!(
-        bare.stops(),
-        [Tile(0), Tile(1), OtherUser, Power, PowerMenu]
-    );
+    assert_eq!(bare.stops(), [Tile(0), Tile(1), OtherUser, Power, PowerMenu]);
 }
 
 #[test]
@@ -1368,17 +1186,10 @@ fn classic_and_blue_tab_to_the_badge_beside_the_password_field() {
     use Part::*;
     let mut classic = Logon::new(Interface::Classic, Vec::new(), false, None);
     classic.layout = Some("EN".into());
-    assert_eq!(
-        classic.stops(),
-        [Name, Password, Layout, Submit, Cancel, Power]
-    );
+    assert_eq!(classic.stops(), [Name, Password, Layout, Submit, Cancel, Power]);
     let mut blue = Logon::new(Interface::Blue, users(2), true, None);
     blue.layout = Some("EN".into());
-    assert_eq!(
-        blue.stops(),
-        [Tile(0), Tile(1), Power],
-        "no badge on the tiles"
-    );
+    assert_eq!(blue.stops(), [Tile(0), Tile(1), Power], "no badge on the tiles");
     blue.click(Tile(1));
     assert_eq!(blue.stops(), [Password, Submit, Layout, Power]);
     let mut typed = Logon::new(Interface::Blue, Vec::new(), true, None);
@@ -1386,10 +1197,7 @@ fn classic_and_blue_tab_to_the_badge_beside_the_password_field() {
     assert_eq!(typed.stops(), [Name, Password, Submit, Layout, Power]);
     let mut lock = locked(Interface::Classic, true);
     lock.layout = Some("EN".into());
-    assert_eq!(
-        lock.stops(),
-        [Password, Layout, SwitchUser, Submit, Cancel, Power]
-    );
+    assert_eq!(lock.stops(), [Password, Layout, SwitchUser, Submit, Cancel, Power]);
     let mut lock = locked(Interface::Blue, true);
     lock.layout = Some("EN".into());
     assert_eq!(lock.stops(), [Password, Submit, Layout, Power, SwitchUser]);
@@ -1409,12 +1217,7 @@ fn enter_on_the_classic_badge_presses_ok_and_space_switches_the_layout() {
     assert_eq!(m.key(LogonKey::Tab { back: false }), None);
     assert_eq!(m.focus, Part::Layout);
     assert_eq!(m.key(LogonKey::Text(" ")), Some(LogonAction::NextLayout));
-    assert_eq!(
-        m.key(LogonKey::Enter),
-        Some(LogonAction::Submit {
-            user: "alice".into()
-        })
-    );
+    assert_eq!(m.key(LogonKey::Enter), Some(LogonAction::Submit { user: "alice".into() }));
 }
 
 #[test]
@@ -1425,17 +1228,9 @@ fn ease_of_access_is_a_stop_and_asks_only_where_the_host_offers_it() {
         assert_eq!(m.click(Part::EaseOfAccess), None, "{interface:?}");
         m.ease_of_access = true;
         assert!(m.stops().contains(&Part::EaseOfAccess), "{interface:?}");
-        assert_eq!(
-            m.click(Part::EaseOfAccess),
-            Some(LogonAction::EaseOfAccess),
-            "{interface:?}"
-        );
+        assert_eq!(m.click(Part::EaseOfAccess), Some(LogonAction::EaseOfAccess), "{interface:?}");
         m.focus = Part::EaseOfAccess;
-        assert_eq!(
-            m.key(LogonKey::Enter),
-            Some(LogonAction::EaseOfAccess),
-            "{interface:?}"
-        );
+        assert_eq!(m.key(LogonKey::Enter), Some(LogonAction::EaseOfAccess), "{interface:?}");
         let mut lock = Logon::locked(interface, users(1).remove(0), true, true);
         lock.ease_of_access = true;
         assert!(!lock.offers_ease_of_access(), "{interface:?}");
@@ -1455,10 +1250,7 @@ fn ease_of_access_sits_in_reading_order() {
         offered(Interface::Classic, 0),
         [Name, Password, EaseOfAccess, Submit, Cancel, Power]
     );
-    assert_eq!(
-        offered(Interface::Blue, 0),
-        [Name, Password, Submit, Power, EaseOfAccess]
-    );
+    assert_eq!(offered(Interface::Blue, 0), [Name, Password, Submit, Power, EaseOfAccess]);
     assert_eq!(
         offered(Interface::Glass, 0),
         [Name, Password, Submit, EaseOfAccess, Power, PowerMenu]
@@ -1477,9 +1269,7 @@ fn the_ease_of_access_mark_fills_its_right_half_with_soft_edges_at_2() {
         assert_eq!(a(cx - 3 * s, cy), 0, "@{s}: the left half is open");
         assert!(a(cx - 6 * s, cy) > 200, "@{s}: the ring closes it");
         if s == 2 {
-            let soft = (c.pixels.iter())
-                .filter(|&&p| (1..255).contains(&(p >> 24)))
-                .count();
+            let soft = (c.pixels.iter()).filter(|&&p| (1..255).contains(&(p >> 24))).count();
             assert!(soft >= 8, "the ring is anti-aliased at 2 ({soft})");
         }
     }
@@ -1495,9 +1285,6 @@ fn a_label_is_cut_on_its_words_without_the_access_key_marker() {
     assert!(text.cuts("&Password:", width, false, px));
     assert_eq!(fitted_label(&text, "&Password:", width, px).1, "&Password:");
     let cut = fitted_label(&text, "&Password:", width - 1, px).1;
-    assert!(
-        cut.starts_with("&P") && cut.ends_with("..."),
-        "a cut label keeps its key: {cut:?}"
-    );
+    assert!(cut.starts_with("&P") && cut.ends_with("..."), "a cut label keeps its key: {cut:?}");
     assert_eq!(fitted_label(&text, "A&&&B", 1000, px).1, "A&&&B");
 }

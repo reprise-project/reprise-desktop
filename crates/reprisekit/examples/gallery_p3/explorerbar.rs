@@ -15,9 +15,8 @@ pub fn draw(c: &mut Canvas, theme: &Theme, text: &TextRenderer, r: Rect) {
     let p = theme.paint();
     let cm = theme.look.controls_at_100();
     let eb = ExplorerBar::new("Folders");
-    for (i, ptr) in [Interaction::Idle, Interaction::Hot, Interaction::Pressed]
-        .into_iter()
-        .enumerate()
+    for (i, ptr) in
+        [Interaction::Idle, Interaction::Hot, Interaction::Pressed].into_iter().enumerate()
     {
         let frame = Rect::new(r.x + 10, r.y + 8 + i as i32 * 46, 204, 40);
         let lay = explorerbar::layout(&eb, frame, &cm);
@@ -28,12 +27,7 @@ pub fn draw(c: &mut Canvas, theme: &Theme, text: &TextRenderer, r: Rect) {
     let pb = PlacesBar {
         places: ["Desktop", "Documents"]
             .into_iter()
-            .map(|l| Place {
-                label: l.into(),
-                icon: None,
-                enabled: true,
-                pinned: false,
-            })
+            .map(|l| Place { label: l.into(), icon: None, enabled: true, pinned: false })
             .collect(),
         ..PlacesBar::default()
     };

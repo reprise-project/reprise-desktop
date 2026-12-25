@@ -37,11 +37,7 @@ fn a_bare_letter_presses_an_access_key_on_a_plain_form() {
 #[test]
 fn a_consent_form_takes_its_access_keys_with_alt_only() {
     let mut f = consent();
-    assert_eq!(
-        f.key(Key::Char('a')),
-        Event::None,
-        "a bare a presses nothing"
-    );
+    assert_eq!(f.key(Key::Char('a')), Event::None, "a bare a presses nothing");
     assert_eq!(f.key(Key::Char('r')), Event::None, "a bare r ticks nothing");
     assert_eq!(f.checked("remember"), Some(false));
     assert_eq!(f.key(Key::Access('r')), Event::Changed("remember"));
@@ -63,14 +59,8 @@ fn a_consent_forms_reader_tree_keeps_the_refusing_default_with_the_focus_on_allo
     assert_eq!(f.focus().map(|i| f.items[i].id), Some("allow"));
     let mut t = Tree::window("", (800, 100));
     f.access(&mut t, ROOT, &tr(), PX);
-    assert!(
-        t.find(Role::DefaultButton, "Deny").is_some(),
-        "Deny is the default button"
-    );
-    assert!(
-        t.find(Role::Button, "Allow").is_some(),
-        "Allow is a plain button"
-    );
+    assert!(t.find(Role::DefaultButton, "Deny").is_some(), "Deny is the default button");
+    assert!(t.find(Role::Button, "Allow").is_some(), "Allow is a plain button");
     assert_eq!(f.key(Key::Enter), Event::Pressed("deny"));
 }
 
@@ -186,10 +176,7 @@ fn a_key_first_down_while_the_form_was_shut_counts_only_after_it_comes_up() {
     f.consent_focused(t);
     assert!(!f.consent_key(RETURN, t + Duration::from_millis(100)));
     let later = t + Duration::from_secs(2);
-    assert!(
-        !f.consent_key(RETURN, later),
-        "its repeat still counts for nothing"
-    );
+    assert!(!f.consent_key(RETURN, later), "its repeat still counts for nothing");
     assert!(f.consent_key(0x61, later), "another key counts");
     f.consent_key_up(RETURN);
     assert!(f.consent_key(RETURN, later), "a fresh press counts");
@@ -215,10 +202,7 @@ fn a_consent_form_built_again_keeps_its_wait() {
     let mut new = consent();
     new.carry(&old);
     assert!(!new.consent_press(t + Duration::from_millis(100)));
-    assert!(
-        new.consent_press(t + CONSENT_ARM),
-        "it arms when the old one would"
-    );
+    assert!(new.consent_press(t + CONSENT_ARM), "it arms when the old one would");
 }
 
 #[test]
@@ -250,10 +234,7 @@ fn the_click_that_gives_the_keyboard_counts_only_once_the_prompt_has_been_up_for
     let new = t + Duration::from_millis(100);
     arm.focused(new);
     arm.clicked_in(new);
-    assert!(
-        !arm.press(new),
-        "a click landing on the prompt as it appears waits"
-    );
+    assert!(!arm.press(new), "a click landing on the prompt as it appears waits");
     let up = t + CONSENT_ARM;
     arm.focused(up);
     arm.clicked_in(up);
@@ -283,10 +264,7 @@ fn an_input_method_commit_refused_while_shut_counts_once_armed() {
     let t = Instant::now();
     a.focused(t);
     assert!(!a.key(0, t));
-    assert!(
-        a.key(0, t + CONSENT_ARM),
-        "a commit has no key-up to wait for"
-    );
+    assert!(a.key(0, t + CONSENT_ARM), "a commit has no key-up to wait for");
 }
 
 #[test]
@@ -301,11 +279,7 @@ fn enter_after_keys_an_armed_form_dropped_is_not_taken_and_asks_for_the_text_aga
     assert_eq!(f.key(Key::Enter), Event::Redraw, "Deny is not pressed");
     assert!(f.take_retype());
     assert!(!f.take_retype(), "asking clears it");
-    assert_eq!(
-        f.key(Key::Enter),
-        Event::Pressed("deny"),
-        "the next Enter counts"
-    );
+    assert_eq!(f.key(Key::Enter), Event::Pressed("deny"), "the next Enter counts");
 }
 
 #[test]
@@ -353,10 +327,7 @@ fn an_armed_form_draws_its_wait_until_a_settle_finds_it_passed() {
     f.consent_focused(t);
     assert!(!f.consent_settle(t + Duration::from_millis(100)));
     assert!(f.arm_waits());
-    assert!(
-        f.consent_settle(t + CONSENT_ARM),
-        "the wait passing redraws"
-    );
+    assert!(f.consent_settle(t + CONSENT_ARM), "the wait passing redraws");
     assert!(!f.arm_waits());
     f.consent_focused(t + CONSENT_ARM);
     assert!(f.arm_waits(), "getting the keyboard again starts it over");
@@ -371,10 +342,7 @@ fn a_key_held_through_a_new_focus_counts_once_that_wait_passes() {
     a.focused(t);
     assert!(!a.key(0x61, t));
     a.focused(t + CONSENT_ARM);
-    assert!(
-        a.key(0x61, t + CONSENT_ARM * 2),
-        "its release went to another window"
-    );
+    assert!(a.key(0x61, t + CONSENT_ARM * 2), "its release went to another window");
 }
 
 #[test]
@@ -416,10 +384,7 @@ fn a_tree_published_between_a_move_and_its_draw_routes_a_readers_click_to_the_na
         p
     };
     let deny = (tree(&f).find(Role::DefaultButton, "Deny")).unwrap();
-    let click = |p: &Published| match p.route(Request {
-        node: deny,
-        act: Act::Click,
-    }) {
+    let click = |p: &Published| match p.route(Request { node: deny, act: Act::Click }) {
         Route::Act(t) => match gesture(Act::Click, t) {
             Some(Gesture::Click((x, y))) => (x as i32, y as i32),
             g => panic!("a click on a button clicks, not {g:?}"),

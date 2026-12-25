@@ -9,11 +9,8 @@ fn new_folder_creates_the_folder_and_starts_a_rename() {
     ex.run(Command::NewFolder, &mut ctx);
 
     assert!(dir.path().join("New Folder").is_dir());
-    let i = ex
-        .items
-        .iter()
-        .position(|it| it.name == "New Folder")
-        .expect("the new folder is listed");
+    let i =
+        ex.items.iter().position(|it| it.name == "New Folder").expect("the new folder is listed");
     assert_eq!(ex.sv.edit.as_ref().map(|(j, _)| *j), Some(i));
     ex.finish_puts(&mut ctx);
     assert_eq!(ex.undo, Some(reprisefs::undo::Label::New));
@@ -50,10 +47,7 @@ fn new_text_document_never_truncates_an_unlisted_file() {
     ex.new_item(crate::fileops::New::TextDocument, &mut ctx);
 
     assert_eq!(std::fs::read_to_string(&taken).expect("read"), "keep me");
-    assert!(
-        matches!(ex.dialog(), Some(Dialog::Message { .. })),
-        "the clash is reported"
-    );
+    assert!(matches!(ex.dialog(), Some(Dialog::Message { .. })), "the clash is reported");
     assert_eq!(ex.undo, None);
 }
 
@@ -129,11 +123,7 @@ fn undo_reverses_a_rename() {
     assert!(!dir.path().join("b.txt").exists());
     let a = ex.index_of(&dir.path().join("a.txt"));
     assert_eq!(ex.sv.selection.focus, a, "a.txt has the focus");
-    assert_eq!(
-        ex.sv.selection.set,
-        a.into_iter().collect(),
-        "a.txt is the selection"
-    );
+    assert_eq!(ex.sv.selection.set, a.into_iter().collect(), "a.txt is the selection");
 }
 
 #[test]
@@ -161,10 +151,7 @@ fn a_pasted_picture_saves_as_a_new_file_and_starts_a_rename() {
     repriseapp::fake_clipboard_image(true);
 
     let reply = ex.begin_paste(false);
-    assert!(
-        reply.paste_image && !reply.paste_files,
-        "the picture is read"
-    );
+    assert!(reply.paste_image && !reply.paste_files, "the picture is read");
     let png =
         reprisefs::stillfile::encode(Pixels::Rgb(&[255, 0, 0]), 1, 1, &Still::Png(PngLevel::Fast))
             .expect("a PNG");
@@ -179,13 +166,8 @@ fn a_pasted_picture_saves_as_a_new_file_and_starts_a_rename() {
         .expect("list")
         .map(|e| e.expect("entry").file_name().to_string_lossy().into_owned())
         .collect();
-    let [name] = &names[..] else {
-        panic!("one file: {names:?}")
-    };
-    assert!(
-        name.starts_with("Pasted image ") && name.ends_with(".png"),
-        "{name}"
-    );
+    let [name] = &names[..] else { panic!("one file: {names:?}") };
+    assert!(name.starts_with("Pasted image ") && name.ends_with(".png"), "{name}");
     let i = ex.index_of(&dir.path().join(name)).expect("listed");
     assert_eq!(ex.sv.edit.as_ref().map(|(j, _)| *j), Some(i));
     ex.finish_puts(&mut ctx);
@@ -203,32 +185,22 @@ fn new_shortcut_writes_a_launcher_for_the_location_selected_out_of_rename() {
     let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
 
     ex.run(Command::NewShortcut, &mut ctx);
-    let Some(Dialog::NewShortcut(w)) = ex.dialogs.up_mut() else {
-        panic!("the wizard is up")
-    };
+    let Some(Dialog::NewShortcut(w)) = ex.dialogs.up_mut() else { panic!("the wizard is up") };
     w.wizard.set_location(&music.to_string_lossy());
     let next = form::Event::Pressed(wizard::NEXT);
     ex.new_shortcut_answered(next, &mut ctx);
-    let Some(Dialog::NewShortcut(w)) = ex.dialogs.up() else {
-        panic!("the wizard stays up")
-    };
+    let Some(Dialog::NewShortcut(w)) = ex.dialogs.up() else { panic!("the wizard stays up") };
     assert_eq!(w.wizard.name(), "Music", "the folder's name is offered");
     ex.new_shortcut_answered(next, &mut ctx);
 
     let made = dir.path().join("Music.desktop");
     let text = std::fs::read_to_string(&made).expect("the launcher");
     let exec = reprisefs::apps::exec_arg(&music.to_string_lossy());
-    assert!(
-        text.contains(&format!("Exec=reprise-explorer {exec}\n")),
-        "{text}"
-    );
+    assert!(text.contains(&format!("Exec=reprise-explorer {exec}\n")), "{text}");
     assert!(reprisefs::apps::read_trusted(&made).is_some());
     assert!(ex.dialog().is_none(), "Finish closes the wizard");
     assert_eq!(ex.selected_paths(), std::slice::from_ref(&made));
-    assert!(
-        ex.sv.edit.is_none(),
-        "the wizard named it, so no rename begins"
-    );
+    assert!(ex.sv.edit.is_none(), "the wizard named it, so no rename begins");
     ex.finish_puts(&mut ctx);
     assert_eq!(ex.undo, Some(reprisefs::undo::Label::New));
 }
@@ -241,19 +213,12 @@ fn new_shortcut_to_a_command_that_is_not_there_says_so_and_stays_on_its_page() {
     let mut ctx = test_ctx();
     let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
     ex.run(Command::NewShortcut, &mut ctx);
-    let Some(Dialog::NewShortcut(w)) = ex.dialogs.up_mut() else {
-        panic!("the wizard is up")
-    };
+    let Some(Dialog::NewShortcut(w)) = ex.dialogs.up_mut() else { panic!("the wizard is up") };
     w.wizard.set_location("reprise-no-such-program --flag");
     ex.new_shortcut_answered(form::Event::Pressed(wizard::NEXT), &mut ctx);
-    let Some(Dialog::NewShortcut(w)) = ex.dialogs.up() else {
-        panic!("the wizard stays up")
-    };
+    let Some(Dialog::NewShortcut(w)) = ex.dialogs.up() else { panic!("the wizard stays up") };
     assert_eq!(w.wizard.page, Page::Target);
-    assert!(
-        !dir.path().read_dir().expect("list").any(|_| true),
-        "nothing written"
-    );
+    assert!(!dir.path().read_dir().expect("list").any(|_| true), "nothing written");
 }
 
 #[test]
@@ -283,9 +248,7 @@ fn a_file_dropped_on_new_shortcuts_location_takes_the_place_of_its_text() {
         let out = drops.form.drop_file(landed, file).expect("it names a file");
         let ex = app.inner.as_mut().expect("the window");
         ex.new_shortcut_answered(out, &mut ctx);
-        let Some(Dialog::NewShortcut(w)) = ex.dialogs.up() else {
-            panic!("the wizard is up")
-        };
+        let Some(Dialog::NewShortcut(w)) = ex.dialogs.up() else { panic!("the wizard is up") };
         let typed = match w.wizard.picked() {
             Some(Picked::Typed(text)) => text.to_string(),
             other => panic!("{other:?}"),
@@ -347,23 +310,13 @@ fn new_shortcut_cut_short_keeps_its_buttons_in_it_and_tabs_through_its_scrolled_
         if ![wizard::BACK, wizard::NEXT, wizard::CANCEL].contains(&p.form.items[i].id) {
             let r = p.form.focus_part_px().unwrap();
             let clip = p.fit.clip(&p.form);
-            assert_eq!(
-                clip.intersect(&r),
-                r,
-                "{} shows in the view",
-                p.form.items[i].id
-            );
+            assert_eq!(clip.intersect(&r), r, "{} shows in the view", p.form.items[i].id);
         }
     }
-    assert!(
-        scrolled,
-        "the programs list below the fold scrolled the body"
-    );
+    assert!(scrolled, "the programs list below the fold scrolled the body");
     let mut c = reprisekit::raster::Canvas::new(cw as u32, 464);
     ex.draw_dialog(&mut c, &ctx);
-    let Some((fit, form)) = ex.tall_box(&ctx) else {
-        panic!("the wizard is up")
-    };
+    let Some((fit, form)) = ex.tall_box(&ctx) else { panic!("the wizard is up") };
     let again = repriseapp::formscroll::follow(fit, form, &ctx);
     assert!(!again, "a draw leaves the fit as it was");
 }

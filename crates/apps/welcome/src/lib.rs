@@ -47,11 +47,8 @@ use std::time::Duration;
 
 /// How long the loop waits on a file under home before it goes on without it. Tests wait as long
 /// as it takes.
-const HOME_WAIT: Duration = if cfg!(test) {
-    Duration::from_secs(60)
-} else {
-    reprisexdg::worker::WAIT
-};
+const HOME_WAIT: Duration =
+    if cfg!(test) { Duration::from_secs(60) } else { reprisexdg::worker::WAIT };
 
 const BROWSE: WinId = WinId::named("browse");
 /// The account's picture and a browsed one are read at twice the preview's size, the largest the
@@ -126,19 +123,10 @@ const IMPORT: &str = "import";
 fn links() -> [(Link, &'static str); 2] {
     [
         (
-            Link {
-                id: "settings",
-                label: reprisekit::tr!("link-settings"),
-            },
+            Link { id: "settings", label: reprisekit::tr!("link-settings") },
             "reprise-settings.desktop",
         ),
-        (
-            Link {
-                id: IMPORT,
-                label: reprisekit::tr!("link-import"),
-            },
-            "reprise-import.desktop",
-        ),
+        (Link { id: IMPORT, label: reprisekit::tr!("link-import") }, "reprise-import.desktop"),
     ]
 }
 
@@ -360,13 +348,9 @@ impl WelcomeApp {
     }
 
     fn find_entries(&mut self, find: fn(&str) -> Option<AppEntry>) {
-        let ids: Vec<_> = (links().into_iter())
-            .map(|(link, desktop)| (link.id, desktop))
-            .collect();
+        let ids: Vec<_> = (links().into_iter()).map(|(link, desktop)| (link.id, desktop)).collect();
         let read = move || -> Entries {
-            (ids.into_iter())
-                .filter_map(|(id, desktop)| Some((id, find(desktop)?)))
-                .collect()
+            (ids.into_iter()).filter_map(|(id, desktop)| Some((id, find(desktop)?))).collect()
         };
         let late = self.late.clone();
         let land = move |found| lock(&late).entries = Some(found);
@@ -381,17 +365,14 @@ impl WelcomeApp {
         let config = self.config.clone();
         let late = self.late.clone();
         let land = move |found| lock(&late).import = Some(found);
-        self.import = (self.finder)
-            .ask_or_leave("import", HOME_WAIT, move || find(&config), land)
-            .flatten();
+        self.import =
+            (self.finder).ask_or_leave("import", HOME_WAIT, move || find(&config), land).flatten();
     }
 
     /// Puts the import page first in `w` when there are settings to import and the entry that
     /// does; it shows at once while the user has not turned a page or picked anything.
     fn offer_import(&mut self, w: &mut Welcome, ctx: &Ctx) {
-        let link = (links().into_iter())
-            .map(|(link, _)| link)
-            .find(|l| l.id == IMPORT);
+        let link = (links().into_iter()).map(|(link, _)| link).find(|l| l.id == IMPORT);
         let known = (self.entries.iter().flatten()).any(|(id, _)| *id == IMPORT);
         if let (true, Some(link)) = (known, link)
             && let Some(desktop) = self.import.take()
@@ -406,10 +387,7 @@ impl WelcomeApp {
         let has = |id: &str| {
             (self.entries.as_ref()).is_none_or(|e| e.iter().any(|(found, _)| *found == id))
         };
-        (links().into_iter())
-            .map(|(link, _)| link)
-            .filter(|link| has(link.id))
-            .collect()
+        (links().into_iter()).map(|(link, _)| link).filter(|link| has(link.id)).collect()
     }
 
     fn woke(&mut self, ctx: &Ctx) -> Reply {
@@ -422,20 +400,14 @@ impl WelcomeApp {
             let failed = (landed.pick.as_ref())
                 .is_some_and(|(n, written)| *n > self.applied && written.is_err());
             if !failed {
-                return Reply {
-                    quit: idle,
-                    ..Reply::none()
-                };
+                return Reply { quit: idle, ..Reply::none() };
             }
             self.closing = false;
         }
         let shown = match self.login.as_ref().map(|flag| lock(flag).take()) {
             Some(Some(true)) => self.login.take().is_some(),
             Some(Some(false)) => {
-                return Reply {
-                    quit: true,
-                    ..Reply::none()
-                };
+                return Reply { quit: true, ..Reply::none() };
             }
             Some(None) | None => false,
         };
@@ -505,10 +477,7 @@ impl WelcomeApp {
     fn close(&mut self) -> Reply {
         self.browse = None;
         if self.home.idle() {
-            return Reply {
-                quit: true,
-                ..Reply::none()
-            };
+            return Reply { quit: true, ..Reply::none() };
         }
         if !std::mem::replace(&mut self.closing, true) {
             log::warn!("home does not answer; Welcome ends once it does");
@@ -693,15 +662,13 @@ impl WelcomeApp {
         land: impl FnOnce(&mut Landed, T) + Send + 'static,
     ) {
         let (late, wake) = (self.late.clone(), self.home_wake.clone());
-        let spawned = std::thread::Builder::new()
-            .name("welcome-draw".into())
-            .spawn(move || {
-                let got = job();
-                land(&mut lock(&late), got);
-                if let Some(w) = wake.get() {
-                    w.wake();
-                }
-            });
+        let spawned = std::thread::Builder::new().name("welcome-draw".into()).spawn(move || {
+            let got = job();
+            land(&mut lock(&late), got);
+            if let Some(w) = wake.get() {
+                w.wake();
+            }
+        });
         if let Err(e) = spawned {
             log::warn!("no thread to draw on: {e}");
         }
@@ -735,11 +702,7 @@ impl WelcomeApp {
                 &self.thumbs,
                 &self.picture_icons,
             );
-            w.set_wallpapers(Wallpapers {
-                list,
-                icons,
-                values,
-            });
+            w.set_wallpapers(Wallpapers { list, icons, values });
             self.listed = true;
         }
         let want = settings::monitor_file(&self.text, &picks, on.as_deref());
@@ -905,11 +868,7 @@ impl WelcomeApp {
         let gate = self.pick_gate.take();
         // A held write is past the wait at once.
         #[cfg(test)]
-        let wait = if gate.is_some() {
-            Duration::ZERO
-        } else {
-            HOME_WAIT
-        };
+        let wait = if gate.is_some() { Duration::ZERO } else { HOME_WAIT };
         #[cfg(not(test))]
         let wait = HOME_WAIT;
         let written = picks.clone();
@@ -1086,10 +1045,7 @@ impl App for WelcomeApp {
             }
             return;
         }
-        let p = Paint {
-            s: 1,
-            ..forms.paint()
-        };
+        let p = Paint { s: 1, ..forms.paint() };
         self.ask_picture_thumbs(ctx);
         let w = self.welcome(ctx);
         welcome::draw(c, &ctx.text, &p, w, true, forms.fonts.size_px);
@@ -1127,18 +1083,12 @@ impl repriseapp::Extended for WelcomeApp {
 
     fn drop_file_dialog(&mut self, win: WinId) -> Option<FileDrop<'_>> {
         let (_, dlg) = self.browse.as_mut().filter(|_| win == BROWSE)?;
-        Some(FileDrop {
-            dlg,
-            host: &mut self.browse_host,
-        })
+        Some(FileDrop { dlg, host: &mut self.browse_host })
     }
 
     fn reader_form(&mut self, win: WinId) -> Option<repriseapp::ReaderForm<'_>> {
         let w = (self.welcome.as_mut()).filter(|_| !self.error.owns(win) && win != BROWSE)?;
-        let form = repriseapp::DropForm {
-            form: &mut w.wizard.form,
-            px: None,
-        };
+        let form = repriseapp::DropForm { form: &mut w.wizard.form, px: None };
         Some(repriseapp::ReaderForm::Form(form))
     }
 
@@ -1155,8 +1105,7 @@ impl repriseapp::Extended for WelcomeApp {
             }
             return;
         }
-        self.welcome(ctx)
-            .access(tree, &ctx.text, forms.fonts.size_px);
+        self.welcome(ctx).access(tree, &ctx.text, forms.fonts.size_px);
     }
 
     fn reader(&mut self, win: WinId, act: repriseapp::Reader, ctx: &Ctx) -> bool {
@@ -1218,9 +1167,7 @@ pub fn main(args: Vec<OsString>) {
         Login::Waiting(flag) => Some(flag),
     };
     let mut app = WelcomeApp::new(repriseconf::config_path(), home, login_look);
-    app.late_look = waiting
-        .is_some()
-        .then_some(settings::first_login_interface as fn() -> _);
+    app.late_look = waiting.is_some().then_some(settings::first_login_interface as fn() -> _);
     app.login = waiting;
     app.find_entries(settings::entry);
     app.find_import(settings::importable);
@@ -1270,11 +1217,7 @@ mod tests {
 
         std::fs::write(&config, "[appearance]\ninterface = \"blue\"\n").unwrap();
         let mut app = WelcomeApp::new(config.clone(), home(), Some(Interface::Glass));
-        assert_eq!(
-            app.welcome(&ctx).picks.interface,
-            Interface::Blue,
-            "a named one stays"
-        );
+        assert_eq!(app.welcome(&ctx).picks.interface, Interface::Blue, "a named one stays");
     }
 
     fn key(ch: char) -> Event {
@@ -1306,10 +1249,7 @@ mod tests {
             panic!("the list");
         };
         let row = &list.items[list.selected.unwrap()];
-        assert!(
-            row.starts_with("Fold"),
-            "'fo' lands on a Fold row, not {row}"
-        );
+        assert!(row.starts_with("Fold"), "'fo' lands on a Fold row, not {row}");
     }
 
     #[test]
@@ -1329,11 +1269,7 @@ mod tests {
             panic!("the list");
         };
         let row = (list.items.iter()).position(|r| r.starts_with("Night sky"));
-        assert!(
-            row.is_some(),
-            "the scanned picture is listed: {:?}",
-            list.items
-        );
+        assert!(row.is_some(), "the scanned picture is listed: {:?}", list.items);
         assert_eq!(icons[row.unwrap()], Some(Rc::new(picture)));
     }
 
@@ -1354,12 +1290,7 @@ mod tests {
             ctx: &Ctx,
         ) -> (&'a mut ListBox, &'a mut Vec<Option<Rc<Canvas>>>, usize) {
             let w = app.welcome(ctx);
-            match w
-                .wizard
-                .form
-                .item_mut(welcome::WALLPAPER)
-                .map(|i| &mut i.control)
-            {
+            match w.wizard.form.item_mut(welcome::WALLPAPER).map(|i| &mut i.control) {
                 Some(Control::ListBox { list, icons }) => {
                     let at = (list.items.iter()).position(|r| r.starts_with("Night sky"));
                     (list, icons, at.expect("the picture is listed"))
@@ -1369,12 +1300,7 @@ mod tests {
         }
         let (list, _, at) = row(&mut app, &ctx);
         list.top = at;
-        let worker = Thumbs::new(
-            Arc::new(Decoders::default_set()),
-            None,
-            false,
-            Waker::noop(),
-        );
+        let worker = Thumbs::new(Arc::new(Decoders::default_set()), None, false, Waker::noop());
         app.picture_thumbs = Some(worker);
         app.ask_picture_thumbs(&ctx);
         let t = app.picture_thumbs.as_ref().unwrap();
@@ -1391,21 +1317,13 @@ mod tests {
         });
         app.woke(&ctx);
         let (_, icons, at) = row(&mut app, &ctx);
-        assert_eq!(
-            icons[at],
-            Some(Rc::new(settings::picture_icon(&thumb, 16, 1)))
-        );
+        assert_eq!(icons[at], Some(Rc::new(settings::picture_icon(&thumb, 16, 1))));
     }
 
     #[test]
     fn a_pick_of_a_listed_row_leaves_the_background_rows_alone_until_they_move() {
         fn first_icon(w: &mut Welcome) -> &mut Option<Rc<Canvas>> {
-            match w
-                .wizard
-                .form
-                .item_mut(welcome::WALLPAPER)
-                .map(|i| &mut i.control)
-            {
+            match w.wizard.form.item_mut(welcome::WALLPAPER).map(|i| &mut i.control) {
                 Some(reprisekit::controls::form::Control::ListBox { icons, .. }) => &mut icons[0],
                 _ => panic!("the list"),
             }
@@ -1418,29 +1336,18 @@ mod tests {
         let mark = Some(Rc::new(Canvas::new(3, 3)));
         *first_icon(app.welcome(&ctx)) = mark.clone();
         let w = app.welcome(&ctx);
-        if let Some(reprisekit::controls::form::Control::ListBox { list, .. }) = w
-            .wizard
-            .form
-            .item_mut(welcome::WALLPAPER)
-            .map(|i| &mut i.control)
+        if let Some(reprisekit::controls::form::Control::ListBox { list, .. }) =
+            w.wizard.form.item_mut(welcome::WALLPAPER).map(|i| &mut i.control)
         {
             list.selected = Some(2);
         }
         let changed = reprisekit::controls::form::Event::Changed(welcome::WALLPAPER);
         assert_eq!(w.event(changed, &ctx.text, &forms), Outcome::Picked);
         app.follow_background(&ctx);
-        assert_eq!(
-            *first_icon(app.welcome(&ctx)),
-            mark,
-            "the rows are not built again"
-        );
+        assert_eq!(*first_icon(app.welcome(&ctx)), mark, "the rows are not built again");
         lock(&app.late).scanned = Some(vec![PathBuf::from("/pictures/Night sky.jpg")]);
         app.woke(&ctx);
-        assert_eq!(
-            *first_icon(app.welcome(&ctx)),
-            None,
-            "new pictures build the rows"
-        );
+        assert_eq!(*first_icon(app.welcome(&ctx)), None, "new pictures build the rows");
     }
 
     #[test]
@@ -1481,11 +1388,7 @@ mod tests {
         ctx.text_size = 200;
         assert_ne!(px(&ctx), small);
         app.welcome(&ctx);
-        assert_eq!(
-            keyed(&app),
-            Some(px(&ctx)),
-            "the icons are drawn again at 200%"
-        );
+        assert_eq!(keyed(&app), Some(px(&ctx)), "the icons are drawn again at 200%");
     }
 
     #[test]
@@ -1524,10 +1427,7 @@ mod tests {
         let written = std::fs::read_to_string(&config).unwrap();
         assert!(!written.contains("/on.png"), "{written}");
         assert!(!written.contains("/off.png"), "{written}");
-        assert!(
-            written.contains("/away.png"),
-            "a screen not connected keeps its own: {written}"
-        );
+        assert!(written.contains("/away.png"), "a screen not connected keeps its own: {written}");
     }
 
     /// A schedule turns with no event Welcome hears, so the pages follow the session at the next
@@ -1535,11 +1435,7 @@ mod tests {
     #[test]
     fn a_schedule_turning_dark_ticks_dark_and_darkens_the_sample() {
         let config = scratch("schedule").join("config.toml");
-        std::fs::write(
-            &config,
-            "[appearance]\ninterface = \"blue\"\nmode = \"hours\"\n",
-        )
-        .unwrap();
+        std::fs::write(&config, "[appearance]\ninterface = \"blue\"\nmode = \"hours\"\n").unwrap();
         repriseapp::set_session_dark(false);
         let mut app = WelcomeApp::new(config, home(), None);
         let ctx = test_ctx(100);
@@ -1639,10 +1535,7 @@ mod tests {
         assert_ne!(grown, welcome::CLIENT);
         assert_eq!(reply.size, Some(grown), "150% grows it");
         let reply = app.event(repriseapp::MAIN, Event::Resized, &mut ctx);
-        assert_eq!(
-            reply.size, None,
-            "a window held at its old size is not asked again"
-        );
+        assert_eq!(reply.size, None, "a window held at its old size is not asked again");
     }
 
     #[test]
@@ -1661,10 +1554,7 @@ mod tests {
                 let form = &w.wizard.form;
                 for id in [wizard::NEXT, wizard::CANCEL] {
                     let r = form.units().rect(form.item(id).unwrap().rect);
-                    assert!(
-                        r.bottom() <= ctx.size.1,
-                        "{look:?} {page:?}: {id} {r:?} inside"
-                    );
+                    assert!(r.bottom() <= ctx.size.1, "{look:?} {page:?}: {id} {r:?} inside");
                 }
                 let next = reprisekit::controls::form::Event::Pressed(wizard::NEXT);
                 let forms = ctx.forms();
@@ -1722,12 +1612,7 @@ mod tests {
     fn first_login_held(
         tag: &str,
         set: bool,
-    ) -> (
-        WelcomeApp,
-        PathBuf,
-        std::sync::mpsc::Sender<()>,
-        Receiver<()>,
-    ) {
+    ) -> (WelcomeApp, PathBuf, std::sync::mpsc::Sender<()>, Receiver<()>) {
         let dir = scratch(tag);
         let state = dir.join("state.toml");
         repriseconf::welcome::set(&state, set).unwrap();
@@ -1751,10 +1636,7 @@ mod tests {
             assert!(!reply.quit, "a first login does not end");
             !repriseapp::Extended::hidden(app)
         });
-        assert!(
-            !repriseconf::welcome::pending(&state).unwrap(),
-            "the flag is cleared"
-        );
+        assert!(!repriseconf::welcome::pending(&state).unwrap(), "the flag is cleared");
     }
 
     #[test]
@@ -1776,8 +1658,7 @@ mod tests {
         *lock(&flag) = Some(true);
         app.login = Some(flag);
         go.send(()).unwrap();
-        woke.recv_timeout(Duration::from_secs(30))
-            .expect("the stuck job ends");
+        woke.recv_timeout(Duration::from_secs(30)).expect("the stuck job ends");
         let mut ctx = test_ctx(100);
         app.event(repriseapp::MAIN, Event::Wake, &mut ctx);
         assert!(!repriseapp::Extended::hidden(&app), "it shows");
@@ -1825,18 +1706,11 @@ mod tests {
         app.welcome(&ctx).picks.dark = true;
         app.picked(&ctx);
         go.send(()).unwrap();
-        wake_until(
-            &mut app,
-            &woke,
-            "the read and the pick never landed",
-            |app, _| app.applied == 1 && app.wanted.interface == Interface::Glass,
-        );
-        let shown = Picks {
-            interface: Interface::Glass,
-            dark: true,
-            text_size: 125,
-            wallpaper: None,
-        };
+        wake_until(&mut app, &woke, "the read and the pick never landed", |app, _| {
+            app.applied == 1 && app.wanted.interface == Interface::Glass
+        });
+        let shown =
+            Picks { interface: Interface::Glass, dark: true, text_size: 125, wallpaper: None };
         assert_eq!(app.welcome(&ctx).picks, shown, "the pages");
         let text = std::fs::read_to_string(&config).unwrap();
         assert_eq!(settings::read(&text), shown, "{text}");
@@ -1855,9 +1729,7 @@ mod tests {
         app.picked(&ctx);
         assert!(!config.exists(), "not written yet");
         go.send(()).unwrap();
-        wake_until(&mut app, &woke, "the write never landed", |app, _| {
-            app.applied == 2
-        });
+        wake_until(&mut app, &woke, "the write never landed", |app, _| app.applied == 2);
         let text = std::fs::read_to_string(&config).unwrap();
         assert!(text.contains("interface = \"glass\""), "{text}");
         assert!(text.contains("text_size = 150"), "{text}");
@@ -1878,15 +1750,9 @@ mod tests {
         app.welcome(&ctx).picks.interface = Interface::Classic;
         app.picked(&ctx);
         go.send(()).unwrap();
-        wake_until(&mut app, &woke, "the writes never landed", |app, _| {
-            app.applied == 2
-        });
+        wake_until(&mut app, &woke, "the writes never landed", |app, _| app.applied == 2);
         let text = std::fs::read_to_string(&config).unwrap();
-        assert_eq!(
-            settings::read(&text).interface,
-            Interface::Classic,
-            "{text}"
-        );
+        assert_eq!(settings::read(&text).interface, Interface::Classic, "{text}");
         assert_eq!(app.welcome(&ctx).picks.interface, Interface::Classic);
     }
 
@@ -1940,11 +1806,7 @@ mod tests {
     #[test]
     fn a_schedule_turning_while_a_dark_pick_is_out_keeps_the_pick() {
         let config = scratch("turn-under-pick").join("config.toml");
-        std::fs::write(
-            &config,
-            "[appearance]\ninterface = \"blue\"\nmode = \"hours\"\n",
-        )
-        .unwrap();
+        std::fs::write(&config, "[appearance]\ninterface = \"blue\"\nmode = \"hours\"\n").unwrap();
         repriseapp::set_session_dark(false);
         let (home, woke) = signalled();
         let mut app = WelcomeApp::new(config, home, None);
@@ -1958,20 +1820,14 @@ mod tests {
         repriseapp::set_session_dark(false);
         assert!(app.welcome(&ctx).picks.dark, "Dark stays ticked");
         go.send(()).unwrap();
-        wake_until(&mut app, &woke, "the write never landed", |app, _| {
-            app.applied == 1
-        });
+        wake_until(&mut app, &woke, "the write never landed", |app, _| app.applied == 1);
         assert!(app.welcome(&ctx).picks.dark);
     }
 
     #[test]
     fn an_untick_after_a_schedule_turned_dark_drops_the_schedule() {
         let config = scratch("untick-after-turn").join("config.toml");
-        std::fs::write(
-            &config,
-            "[appearance]\ninterface = \"blue\"\nmode = \"hours\"\n",
-        )
-        .unwrap();
+        std::fs::write(&config, "[appearance]\ninterface = \"blue\"\nmode = \"hours\"\n").unwrap();
         repriseapp::set_session_dark(false);
         let mut app = WelcomeApp::new(config.clone(), home(), None);
         let ctx = test_ctx(100);
@@ -2005,24 +1861,12 @@ mod tests {
         let go = stop(&app.home);
         app.find_entries(settings_entry);
         let ids = |app: &WelcomeApp| app.shown_links().iter().map(|l| l.id).collect::<Vec<_>>();
-        assert_eq!(
-            ids(&app),
-            ["settings", "import"],
-            "every link until they land"
-        );
-        assert!(
-            app.open("settings").spawn.is_empty(),
-            "inert until it lands"
-        );
+        assert_eq!(ids(&app), ["settings", "import"], "every link until they land");
+        assert!(app.open("settings").spawn.is_empty(), "inert until it lands");
         go.send(()).unwrap();
-        wake_until(&mut app, &woke, "the entries never landed", |app, _| {
-            app.entries.is_some()
-        });
+        wake_until(&mut app, &woke, "the entries never landed", |app, _| app.entries.is_some());
         assert_eq!(ids(&app), ["settings"]);
-        assert_eq!(
-            app.open("settings").spawn,
-            [vec![OsString::from("reprise-settings")]]
-        );
+        assert_eq!(app.open("settings").spawn, [vec![OsString::from("reprise-settings")]]);
     }
 
     fn import_entry(desktop: &str) -> Option<AppEntry> {
@@ -2089,10 +1933,7 @@ mod tests {
             app.welcome(&ctx).page
         };
         assert_eq!(page("none", import_entry, |_| None), Page::Interface);
-        assert_eq!(
-            page("no-entry", settings_entry, |_| Some("GNOME")),
-            Page::Interface
-        );
+        assert_eq!(page("no-entry", settings_entry, |_| Some("GNOME")), Page::Interface);
     }
 
     /// A copy in the person's folder that hands a file to `xdg-open`, which would run it unasked.
@@ -2106,9 +1947,7 @@ mod tests {
             Some(entry)
         });
         if app.entries.is_none() {
-            wake_until(&mut app, &woke, "the entries never landed", |app, _| {
-                app.entries.is_some()
-            });
+            wake_until(&mut app, &woke, "the entries never landed", |app, _| app.entries.is_some());
         }
         assert_eq!(app.shown_links().len(), 1);
         assert!(app.open("settings").spawn.is_empty());

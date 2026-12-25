@@ -18,17 +18,14 @@ pub(crate) fn find(query: &str, absent: &[Page]) -> Option<(Filter, Vec<Option<H
     if query.trim().is_empty() {
         return None;
     }
-    let mut hits: Vec<Option<Hit>> = Page::all()
-        .map(|p| p.find(query).filter(|_| !absent.contains(&p)))
-        .collect();
+    let mut hits: Vec<Option<Hit>> =
+        Page::all().map(|p| p.find(query).filter(|_| !absent.contains(&p))).collect();
     if hits.iter().all(Option::is_none) && names_an_action(query) {
         hits[Page::Shortcuts.index()] = Some(Hit::Keyword(None));
     }
     let filter = Filter {
         pages: hits.iter().map(Option::is_some).collect(),
-        links: links()
-            .map(|p| p.find(query, &p.label()).is_some())
-            .collect(),
+        links: links().map(|p| p.find(query, &p.label()).is_some()).collect(),
     };
     Some((filter, hits))
 }
@@ -105,9 +102,7 @@ impl SettingsApp {
             self.sheet.search_ended();
         }
         let live = |k: usize| matches!(self.links.rows.get(k), Some(Some(_)));
-        let row = found
-            .as_ref()
-            .and_then(|(_, hits)| best_row(query, hits, live));
+        let row = found.as_ref().and_then(|(_, hits)| best_row(query, hits, live));
         self.sheet.set_best_found(row);
         self.search_hits = found.map(|(_, hits)| hits).unwrap_or_default();
         Reply::redraw()
@@ -117,12 +112,7 @@ impl SettingsApp {
     /// manager moved it; while it is missing or greyed the list keeps it. A query naming no control
     /// picks the first side list row holding every word of it ("volume": Volume up).
     pub(crate) fn search_opened(&mut self, cm: &ControlMetrics) {
-        let Some(hit) = self
-            .search_hits
-            .get(self.sheet.tabs.open)
-            .copied()
-            .flatten()
-        else {
+        let Some(hit) = self.search_hits.get(self.sheet.tabs.open).copied().flatten() else {
             return;
         };
         let page = registry::open(&self.sheet);
@@ -146,9 +136,7 @@ impl SettingsApp {
             return;
         };
         let holds = |i: usize| {
-            let cells: Vec<_> = (0..list.columns.len())
-                .map(|c| list.rows.cell(i, c))
-                .collect();
+            let cells: Vec<_> = (0..list.columns.len()).map(|c| list.rows.cell(i, c)).collect();
             let cells: Vec<&str> = cells.iter().map(|c| c.as_ref()).collect();
             all_words(&query, &cells)
         };
@@ -209,10 +197,7 @@ mod tests {
             Some(Hit::Keyword(None))
         );
         let (f, hits) = find("night", &[]).unwrap();
-        assert_eq!(
-            (f.pages.len(), hits.len()),
-            (Page::all().count(), Page::all().count())
-        );
+        assert_eq!((f.pages.len(), hits.len()), (Page::all().count(), Page::all().count()));
         assert_eq!(f.links.len(), links().count());
         assert_eq!(hits[Page::NightLight.index()], Some(Hit::Label));
         let link = |q: &str, id: &str| {
@@ -231,15 +216,10 @@ mod tests {
             Page::all().filter(|p| f.pages[p.index()]).collect()
         };
         assert_eq!(shown("brightness"), [Page::Shortcuts]);
-        assert_eq!(
-            shown("text size"),
-            [Page::FontsAndIcons, Page::Display, Page::TextKeys]
-        );
+        assert_eq!(shown("text size"), [Page::FontsAndIcons, Page::Display, Page::TextKeys]);
         assert_eq!(shown("shutdown"), [Page::StartMenu, Page::Advanced]);
         let (f, _) = find("shutdown", &[]).unwrap();
-        let power = links()
-            .position(|p| p.id == "reprise-power.desktop")
-            .unwrap();
+        let power = links().position(|p| p.id == "reprise-power.desktop").unwrap();
         assert!(f.links[power], "Power Options");
         assert_eq!(shown("qzx"), []);
     }
@@ -248,9 +228,7 @@ mod tests {
     fn enter_lands_on_the_row_whose_hit_ranks_best() {
         let row = |q: &str| best_row(q, &find(q, &[]).unwrap().1, |_| true);
         assert_eq!(row("mouse"), Some(Pick::Page(Page::Mouse.index())));
-        let datetime = links()
-            .position(|p| p.id == "reprise-datetime.desktop")
-            .unwrap();
+        let datetime = links().position(|p| p.id == "reprise-datetime.desktop").unwrap();
         assert_eq!(
             row("date"),
             Some(Pick::Link(datetime)),

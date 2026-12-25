@@ -40,18 +40,12 @@ mod tests {
             assert_eq!(c.get(0, 100), rim, "{v:?} left line");
             assert_eq!(c.get(1, 100), 0xFFFF_FFFF, "{v:?} white inside it");
             assert!(lum(c.get(40, 150)) < lum(0xFFFF_FFFF), "{v:?} fill");
-            assert!(
-                lum(c.get(40, 150)) > lum(rim),
-                "{v:?} fill lighter than the rim"
-            );
+            assert!(lum(c.get(40, 150)) > lum(rim), "{v:?} fill lighter than the rim");
             for y in 4..334 {
                 assert_eq!(c.get(86, y), c.get(86, 100), "{v:?} right edge at {y}");
             }
             assert!(lum(c.get(86, 100)) < lum(rim), "{v:?} right edge darker");
-            assert!(
-                lum(c.get(86, 337)) > lum(c.get(86, 100)),
-                "{v:?} bottom-right corner"
-            );
+            assert!(lum(c.get(86, 337)) > lum(c.get(86, 100)), "{v:?} bottom-right corner");
             assert!(lum(c.get(0, 0)) > lum(rim), "{v:?} top-left corner");
         }
     }

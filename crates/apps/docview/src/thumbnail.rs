@@ -41,10 +41,7 @@ fn run(args: &[OsString]) -> Result<(), String> {
     let most = repriseapp::decode::Budget::THUMBNAIL.file;
     let bytes = repriseapp::decode::read_capped_from(file, most).map_err(|e| e.to_string())?;
     let args = Args {
-        limits: Limits {
-            file: bytes.len() as u64,
-            cpu_seconds: CPU_SECONDS,
-        },
+        limits: Limits { file: bytes.len() as u64, cpu_seconds: CPU_SECONDS },
         faces: crate::fonts::system().to_vec(),
     };
     let page = first_page(&Program::this(), &args, &bytes, edge)?;
@@ -64,12 +61,7 @@ pub fn first_page(
     let scale = edge as f32 / w.max(h);
     let (pw, ph) = proto::page_px((w, h), scale);
     let (pw, ph) = (pw.min(edge), ph.min(edge));
-    let ask = Ask {
-        page: 0,
-        scale,
-        rect: [0, 0, pw, ph],
-        turn: Turn::UP,
-    };
+    let ask = Ask { page: 0, scale, rect: [0, 0, pw, ph], turn: Turn::UP };
     let px = s.render(&ask).map_err(|e| format!("{e:?}"))?;
     Ok(Canvas::from_pixels(pw, ph, px))
 }

@@ -113,10 +113,7 @@ impl MenuItem {
         self
     }
     pub fn set_checked(&mut self, on: bool) {
-        if let MenuItem::Entry {
-            checked, toggle, ..
-        } = self
-        {
+        if let MenuItem::Entry { checked, toggle, .. } = self {
             (*checked, *toggle) = (on, true);
         }
     }
@@ -145,12 +142,7 @@ impl MenuItem {
         self
     }
     pub fn detail(mut self, text: Option<String>) -> MenuItem {
-        if let MenuItem::Entry {
-            detail,
-            detail_unseen,
-            ..
-        } = &mut self
-        {
+        if let MenuItem::Entry { detail, detail_unseen, .. } = &mut self {
             *detail_unseen = false;
             *detail = text;
         }
@@ -182,12 +174,7 @@ impl MenuItem {
     }
     /// A detail read to a screen reader only.
     pub fn note(mut self, text: Option<String>) -> MenuItem {
-        if let MenuItem::Entry {
-            detail,
-            detail_unseen,
-            ..
-        } = &mut self
-        {
+        if let MenuItem::Entry { detail, detail_unseen, .. } = &mut self {
             *detail_unseen = text.is_some();
             *detail = text;
         }
@@ -201,14 +188,7 @@ impl MenuItem {
     }
 
     pub fn access_key(&self) -> Option<char> {
-        let MenuItem::Entry {
-            label,
-            enabled: true,
-            mnemonic,
-            keyless: false,
-            ..
-        } = self
-        else {
+        let MenuItem::Entry { label, enabled: true, mnemonic, keyless: false, .. } = self else {
             return None;
         };
         let ch = match mnemonic {
@@ -269,22 +249,11 @@ pub fn step_selection(
         None if step > 0 => -1,
         None => n,
     };
-    (1..=n)
-        .map(|k| (start + k * step).rem_euclid(n) as usize)
-        .find(|&i| stops.stops_on(&items[i]))
+    (1..=n).map(|k| (start + k * step).rem_euclid(n) as usize).find(|&i| stops.stops_on(&items[i]))
 }
 
 pub fn default_row(items: &[MenuItem]) -> Option<usize> {
-    items.iter().position(|it| {
-        matches!(
-            it,
-            MenuItem::Entry {
-                bold: true,
-                enabled: true,
-                ..
-            }
-        )
-    })
+    items.iter().position(|it| matches!(it, MenuItem::Entry { bold: true, enabled: true, .. }))
 }
 
 pub fn enter_row(items: &[MenuItem], current: Option<usize>) -> Option<usize> {
@@ -293,11 +262,7 @@ pub fn enter_row(items: &[MenuItem], current: Option<usize>) -> Option<usize> {
 
 pub fn rows_for_key(items: &[MenuItem], key: char) -> impl Iterator<Item = usize> + '_ {
     let key = key.to_lowercase().next().unwrap_or(key);
-    items
-        .iter()
-        .enumerate()
-        .filter(move |(_, it)| it.access_key() == Some(key))
-        .map(|(i, _)| i)
+    items.iter().enumerate().filter(move |(_, it)| it.access_key() == Some(key)).map(|(i, _)| i)
 }
 
 #[cfg(test)]

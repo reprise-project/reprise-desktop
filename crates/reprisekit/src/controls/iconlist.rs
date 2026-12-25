@@ -113,14 +113,7 @@ impl IconList {
         icons: Vec<Option<Canvas>>,
         selected: Option<usize>,
     ) -> IconList {
-        IconList {
-            names,
-            icons,
-            selected,
-            left: 0,
-            flow: Flow::Columns,
-            keyed: None,
-        }
+        IconList { names, icons, selected, left: 0, flow: Flow::Columns, keyed: None }
     }
 
     pub fn columns(&self) -> usize {
@@ -128,9 +121,7 @@ impl IconList {
     }
 
     pub fn picked(&self) -> Option<&str> {
-        self.selected
-            .and_then(|i| self.names.get(i))
-            .map(String::as_str)
+        self.selected.and_then(|i| self.names.get(i)).map(String::as_str)
     }
 
     pub fn pick(&mut self, name: &str) -> bool {
@@ -148,9 +139,8 @@ impl IconList {
         let shown = self.selected.is_some_and(|i| self.in_view(i, lay));
         let picked = self.picked().map(str::to_string);
         let keep = |n: &String| !gone.contains(n) || picked.as_ref() == Some(n);
-        let (names, icons) = (self.names.drain(..).zip(self.icons.drain(..)))
-            .filter(|(n, _)| keep(n))
-            .unzip();
+        let (names, icons) =
+            (self.names.drain(..).zip(self.icons.drain(..))).filter(|(n, _)| keep(n)).unzip();
         (self.names, self.icons) = (names, icons);
         self.selected = picked.and_then(|p| self.names.iter().position(|n| *n == p));
         self.left = self.left.min(self.columns().saturating_sub(lay.cols));
@@ -370,26 +360,14 @@ pub fn draw(
             c.blit_over_clipped(r.x + lay.icon.0 * s, r.y + lay.icon.1 * s, icon, clip);
         }
         if cue && ringed == Some(k) {
-            let ink = if picked {
-                cs.hilight_text
-            } else {
-                cs.window_text
-            };
+            let ink = if picked { cs.hilight_text } else { cs.window_text };
             crate::classic::widgets::draw_focus_ring(c, r.intersect(&clip), s, ink);
         }
     }
     if list.flow != Flow::Columns {
         return;
     }
-    draw_hscrollbar(
-        c,
-        p,
-        lay.bar.scaled(s),
-        list.left,
-        lay.cols,
-        list.columns(),
-        lit,
-    );
+    draw_hscrollbar(c, p, lay.bar.scaled(s), list.left, lay.cols, list.columns(), lit);
 }
 
 /// The list's node and the one that takes the focus: the [`IconList::keyed`] cell's, else the
@@ -409,9 +387,7 @@ pub fn access(
     let id = tree.push(parent, (key, "list"), n);
     let mut focus = id;
     for (k, name) in list.names.iter().enumerate() {
-        let file = name
-            .starts_with('/')
-            .then(|| tr!("iconlist-picture-from-a-file"));
+        let file = name.starts_with('/').then(|| tr!("iconlist-picture-from-a-file"));
         let name = file.as_ref().unwrap_or(name);
         let mut o = access::titled(Role::ListBoxOption, list.cell_at(lay, k), name);
         o.set_selected(list.selected == Some(k));
@@ -431,11 +407,7 @@ mod tests {
     use super::*;
 
     fn list(n: usize) -> IconList {
-        IconList::new(
-            (0..n).map(|i| format!("i{i}")).collect(),
-            vec![None; n],
-            Some(0),
-        )
+        IconList::new((0..n).map(|i| format!("i{i}")).collect(), vec![None; n], Some(0))
     }
 
     #[test]
@@ -518,10 +490,7 @@ mod tests {
                     ..IconList::new((0..5).map(|i| format!("i{i}")).collect(), icons, Some(1))
                 };
                 let lay = layout_grown(flow, r, &theme.controls(), TextUnits::ONE);
-                let keyed = IconList {
-                    keyed: Some(3),
-                    ..l.clone()
-                };
+                let keyed = IconList { keyed: Some(3), ..l.clone() };
                 for (case, l) in [("", &l), (" keyed", &keyed)] {
                     let mut c = Canvas::new((r.width * s) as u32, (r.height * s) as u32);
                     draw(&mut c, &Paint { s, ..theme.paint() }, l, &lay, true, None);
@@ -537,12 +506,7 @@ mod tests {
         let flow = Flow::Grid { icon: 48 };
         let r = Rect::new(0, 0, 228, 116);
         let lay = layout_grown(flow, r, &ControlMetrics::CLASSIC, TextUnits::ONE);
-        let mut l = IconList {
-            flow,
-            keyed: Some(0),
-            selected: None,
-            ..list(8)
-        };
+        let mut l = IconList { flow, keyed: Some(0), selected: None, ..list(8) };
         assert!(l.step(Step::Right, &lay));
         assert!(l.step(Step::Down, &lay));
         assert_eq!((l.keyed, l.selected), (Some(5), None));
@@ -562,10 +526,7 @@ mod tests {
         let gone: Vec<String> = (0..32).map(|i| format!("i{i}")).collect();
         l.drop_names(&gone, &lay);
         let names: Vec<&str> = l.names.iter().map(String::as_str).collect();
-        assert_eq!(
-            names,
-            ["i7", "i32", "i33", "i34", "i35", "i36", "i37", "i38", "i39"]
-        );
+        assert_eq!(names, ["i7", "i32", "i33", "i34", "i35", "i36", "i37", "i38", "i39"]);
         assert_eq!(l.icons.len(), 9);
         assert_eq!(l.picked(), Some("i7"));
         assert_eq!(l.left, 0, "the view stays on the list");
@@ -581,10 +542,7 @@ mod tests {
         l.drop_names(&gone, &lay);
         assert_eq!(l.columns(), 13);
         assert_eq!(l.left, 6, "the last 7 columns fill the view");
-        assert!(
-            l.cell_rect(&lay, l.selected.unwrap()).is_some(),
-            "the pick is in view"
-        );
+        assert!(l.cell_rect(&lay, l.selected.unwrap()).is_some(), "the pick is in view");
     }
 
     #[test]

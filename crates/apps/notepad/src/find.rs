@@ -21,13 +21,7 @@ fn checked(f: &Form, id: &str) -> bool {
 fn replace_query(f: &Form) -> (String, multiedit::FindOpts) {
     let match_case = checked(f, finddlg::MATCH_CASE);
     let query = Notepad::field(f, finddlg::QUERY);
-    (
-        query,
-        multiedit::FindOpts {
-            match_case,
-            down: true,
-        },
-    )
+    (query, multiedit::FindOpts { match_case, down: true })
 }
 
 impl Notepad {
@@ -95,11 +89,7 @@ impl Notepad {
             return Some(REPLACE_WIN);
         }
         self.find = None;
-        let query = self
-            .last_query
-            .as_ref()
-            .map(|(q, _)| q.clone())
-            .unwrap_or_default();
+        let query = self.last_query.as_ref().map(|(q, _)| q.clone()).unwrap_or_default();
         let match_case = self.last_query.as_ref().is_some_and(|(_, o)| o.match_case);
         self.replace = Some(finddlg::replace_form(&finddlg::ReplaceFields {
             query,
@@ -117,30 +107,15 @@ impl Notepad {
             return Some(FIND);
         }
         self.replace = None;
-        let query = self
-            .last_query
-            .as_ref()
-            .map(|(q, _)| q.clone())
-            .unwrap_or_default();
-        let down = self
-            .last_query
-            .as_ref()
-            .map(|(_, o)| o.down)
-            .unwrap_or(true);
+        let query = self.last_query.as_ref().map(|(q, _)| q.clone()).unwrap_or_default();
+        let down = self.last_query.as_ref().map(|(_, o)| o.down).unwrap_or(true);
         let match_case = self.last_query.as_ref().is_some_and(|(_, o)| o.match_case);
-        self.find = Some(finddlg::find_form(&finddlg::FindFields {
-            query,
-            match_case,
-            down,
-        }));
+        self.find = Some(finddlg::find_form(&finddlg::FindFields { query, match_case, down }));
         None
     }
 
     pub(crate) fn notfound_box(&self, query: &str) -> MsgBox {
-        ok_box(
-            reprisekit::kit_tr!("find-not-found", text = query),
-            self.info_icon.clone(),
-        )
+        ok_box(reprisekit::kit_tr!("find-not-found", text = query), self.info_icon.clone())
     }
 
     pub(crate) fn find_event(&mut self, ev: Event, ctx: &mut Ctx) -> Reply {

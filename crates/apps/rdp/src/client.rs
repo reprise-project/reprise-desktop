@@ -28,17 +28,12 @@ impl ClientLayout {
     /// The desktop the client's monitors span when they give Paired or Scaled.
     pub fn desktop(&self) -> Option<(u16, u16)> {
         let client = self.0.lock().unwrap();
-        client
-            .as_ref()
-            .and_then(|c| layout::client_desktop(&c.monitors))
+        client.as_ref().and_then(|c| layout::client_desktop(&c.monitors))
     }
 
     pub fn monitors(&self) -> Vec<Monitor> {
         let client = self.0.lock().unwrap();
-        client
-            .as_ref()
-            .map(|c| c.monitors.clone())
-            .unwrap_or_default()
+        client.as_ref().map(|c| c.monitors.clone()).unwrap_or_default()
     }
 
     /// The scale of a monitor that gives none of its own: the client's desktop scale factor, else
@@ -53,9 +48,8 @@ impl ClientLayout {
     pub fn console_layout(&self, size: DesktopSize) -> Vec<console::Monitor> {
         let scale = self.scale();
         let client = self.0.lock().unwrap();
-        let (mut monitors, monitors_ex) = client.as_ref().map_or((&[][..], &[][..]), |c| {
-            (&c.monitors[..], &c.monitors_ex[..])
-        });
+        let (mut monitors, monitors_ex) =
+            client.as_ref().map_or((&[][..], &[][..]), |c| (&c.monitors[..], &c.monitors_ex[..]));
         if !monitors.is_empty()
             && let Err(why) = layout::usable(monitors)
         {
@@ -89,10 +83,7 @@ fn monitor_scale(ex: &ExtendedMonitorInfo) -> Option<u32> {
 }
 
 /// The largest desktop a client may ask for, the acceptor's own bound.
-pub const LARGEST: DesktopSize = DesktopSize {
-    width: 8192,
-    height: 8192,
-};
+pub const LARGEST: DesktopSize = DesktopSize { width: 8192, height: 8192 };
 
 /// Offers a client the desktop its monitors span, else what `whole` makes of the size it asked
 /// for; keeps its monitors in its [`ClientLayout`] and logs its RDP version and build.
@@ -105,10 +96,7 @@ impl Handler {
     /// A handler offering a client whose monitors span no desktop the size it asked for.
     #[cfg(test)]
     pub fn asked(layout: ClientLayout) -> Handler {
-        Handler {
-            layout,
-            whole: Box::new(|asked| asked),
-        }
+        Handler { layout, whole: Box::new(|asked| asked) }
     }
 }
 
@@ -151,11 +139,8 @@ pub fn scaled(
     scale: Option<u32>,
 ) -> ClientLayout {
     let layout = ClientLayout::default();
-    let mut info = ConnectionInfo::new(
-        0x409,
-        ironrdp_pdu::gcc::KeyboardType::IBM_ENHANCED,
-        String::new(),
-    );
+    let mut info =
+        ConnectionInfo::new(0x409, ironrdp_pdu::gcc::KeyboardType::IBM_ENHANCED, String::new());
     info.client_monitors = monitors;
     info.client_monitors_ex = monitors_ex;
     info.desktop_scale_factor = scale;
@@ -179,20 +164,8 @@ pub fn at_scale(scale: u32) -> ExtendedMonitorInfo {
 pub fn two_monitors() -> Vec<Monitor> {
     use ironrdp_pdu::gcc::MonitorFlags;
     vec![
-        Monitor {
-            left: 0,
-            top: 0,
-            right: 2559,
-            bottom: 1439,
-            flags: MonitorFlags::PRIMARY,
-        },
-        Monitor {
-            left: 2560,
-            top: 0,
-            right: 4479,
-            bottom: 1079,
-            flags: MonitorFlags::empty(),
-        },
+        Monitor { left: 0, top: 0, right: 2559, bottom: 1439, flags: MonitorFlags::PRIMARY },
+        Monitor { left: 2560, top: 0, right: 4479, bottom: 1079, flags: MonitorFlags::empty() },
     ]
 }
 
@@ -201,10 +174,7 @@ mod tests {
     use super::*;
     use ironrdp_pdu::gcc::MonitorFlags;
 
-    const OFFERED: DesktopSize = DesktopSize {
-        width: 1920,
-        height: 1200,
-    };
+    const OFFERED: DesktopSize = DesktopSize { width: 1920, height: 1200 };
 
     #[test]
     fn the_handler_keeps_the_client_monitors() {
@@ -214,10 +184,7 @@ mod tests {
 
     #[test]
     fn each_monitor_is_published_at_its_own_scale_else_the_desktops_else_100() {
-        let size = DesktopSize {
-            width: 1280,
-            height: 800,
-        };
+        let size = DesktopSize { width: 1280, height: 800 };
         let mut second_first = two_monitors();
         second_first.reverse();
         let own = scaled(second_first, vec![at_scale(125), at_scale(150)], Some(200));
@@ -247,17 +214,8 @@ mod tests {
 
     #[test]
     fn out_of_range_client_monitors_publish_the_single_desktop() {
-        let size = DesktopSize {
-            width: 1280,
-            height: 800,
-        };
-        let monitor = |left, right, bottom, flags| Monitor {
-            left,
-            top: 0,
-            right,
-            bottom,
-            flags,
-        };
+        let size = DesktopSize { width: 1280, height: 800 };
+        let monitor = |left, right, bottom, flags| Monitor { left, top: 0, right, bottom, flags };
         let primary = MonitorFlags::PRIMARY;
         for monitors in [
             vec![monitor(0, i32::MAX, 1079, primary)],
@@ -267,14 +225,8 @@ mod tests {
                 monitor(i32::MIN, -1, 1079, MonitorFlags::empty()),
             ],
             vec![monitor(10, 1929, 1079, primary)],
-            vec![
-                monitor(0, 1919, 1079, primary),
-                monitor(1920, 2019, 1079, MonitorFlags::empty()),
-            ],
-            vec![
-                monitor(0, 1919, 1079, primary),
-                monitor(1920, 3839, 149, MonitorFlags::empty()),
-            ],
+            vec![monitor(0, 1919, 1079, primary), monitor(1920, 2019, 1079, MonitorFlags::empty())],
+            vec![monitor(0, 1919, 1079, primary), monitor(1920, 3839, 149, MonitorFlags::empty())],
         ] {
             assert_eq!(
                 scaled(monitors.clone(), vec![], Some(150)).console_layout(size),
@@ -288,13 +240,7 @@ mod tests {
     fn two_client_monitors_are_offered_the_desktop_they_span() {
         let mut handler = Handler::asked(ClientLayout::default());
         let offered = handler.choose_desktop_size(&two_monitors(), OFFERED);
-        assert_eq!(
-            offered,
-            DesktopSize {
-                width: 4480,
-                height: 1440
-            }
-        );
+        assert_eq!(offered, DesktopSize { width: 4480, height: 1440 });
     }
 
     #[test]
@@ -302,25 +248,16 @@ mod tests {
         let one = two_monitors()[..1].to_vec();
         let two_primaries = two_monitors()
             .into_iter()
-            .map(|m| Monitor {
-                flags: MonitorFlags::PRIMARY,
-                ..m
-            })
+            .map(|m| Monitor { flags: MonitorFlags::PRIMARY, ..m })
             .collect::<Vec<_>>();
         let mut short_second = two_monitors();
         short_second[1].bottom = 149;
-        let kept = DesktopSize {
-            width: 1024,
-            height: 768,
-        };
+        let kept = DesktopSize { width: 1024, height: 768 };
         for monitors in [vec![], one, two_primaries, short_second] {
             let mut handler = Handler {
                 layout: ClientLayout::default(),
                 whole: Box::new(move |asked| {
-                    assert_eq!(
-                        asked, OFFERED,
-                        "whole is given the size the client asked for"
-                    );
+                    assert_eq!(asked, OFFERED, "whole is given the size the client asked for");
                     kept
                 }),
             };

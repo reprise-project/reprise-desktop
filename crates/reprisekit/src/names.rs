@@ -116,10 +116,7 @@ pub fn fold_char(c: char) -> impl Iterator<Item = char> {
 /// whole.
 fn compatible(c: char) -> Compatible {
     if c.is_ascii()
-        || !matches!(
-            CanonicalDecompositionBorrowed::new().decompose(c),
-            Decomposed::Default
-        )
+        || !matches!(CanonicalDecompositionBorrowed::new().decompose(c), Decomposed::Default)
     {
         return Compatible::Kept(Some(c));
     }
@@ -285,31 +282,12 @@ mod tests {
 
     #[test]
     fn accented_letters_sort_with_their_bare_letter_and_after_it() {
-        let mut names = vec![
-            "Zebra",
-            "café",
-            "Ünïcödé",
-            "apple",
-            "Øl",
-            "cafg",
-            "Ärger",
-            "b",
-            "cafe",
-        ];
+        let mut names =
+            vec!["Zebra", "café", "Ünïcödé", "apple", "Øl", "cafg", "Ärger", "b", "cafe"];
         names.sort_by_cached_key(|n| natural_key(n));
         assert_eq!(
             names,
-            [
-                "apple",
-                "Ärger",
-                "b",
-                "cafe",
-                "café",
-                "cafg",
-                "Øl",
-                "Ünïcödé",
-                "Zebra"
-            ]
+            ["apple", "Ärger", "b", "cafe", "café", "cafg", "Øl", "Ünïcödé", "Zebra"]
         );
     }
 
@@ -324,10 +302,7 @@ mod tests {
     fn accented_names_keep_numbers_by_value_and_other_scripts_after_latin() {
         let mut names = vec!["日本語.txt", "Étape 10", "zz", "étape 9", "Etape 2"];
         names.sort_by_cached_key(|n| natural_key(n));
-        assert_eq!(
-            names,
-            ["Etape 2", "étape 9", "Étape 10", "zz", "日本語.txt"]
-        );
+        assert_eq!(names, ["Etape 2", "étape 9", "Étape 10", "zz", "日本語.txt"]);
     }
 
     #[test]
@@ -395,11 +370,7 @@ mod tests {
     fn kana_with_a_separate_voicing_mark_folds_and_sorts_as_the_voiced_letter() {
         assert_eq!(fold("ｶﾞｲﾄﾞ"), "ガイド", "half-width with a half-width mark");
         assert_eq!(fold("ﾊﾟﾝ"), "パン", "a half-width handakuten");
-        assert_eq!(
-            fold("カ\u{3099}イト\u{3099}"),
-            "ガイド",
-            "a combining dakuten"
-        );
+        assert_eq!(fold("カ\u{3099}イト\u{3099}"), "ガイド", "a combining dakuten");
         assert_eq!(fold("ﾊ\u{309a}ﾝ"), "パン");
         assert_eq!(fold("か\u{3099}"), "が", "hiragana");
         assert_eq!(fold("ｳﾞ"), "ヴ");

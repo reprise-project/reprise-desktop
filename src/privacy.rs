@@ -85,10 +85,7 @@ impl Drop for MicMonitor {
 impl Privacy {
     pub fn start(handle: &LoopHandle<'static, State>) -> Privacy {
         start_camera_devices(handle);
-        Privacy {
-            _mic: start_mic_monitor(handle),
-            ..Privacy::default()
-        }
+        Privacy { _mic: start_mic_monitor(handle), ..Privacy::default() }
     }
 
     /// The dot shows, and balloons wait.
@@ -145,10 +142,7 @@ pub fn camera_tip(state: &State) -> String {
     let mut names = p.camera_apps.clone();
     for h in &p.camera_holders {
         let window = h.chain.iter().find_map(|pid| {
-            state
-                .windows
-                .iter()
-                .find(|w| w.mapped && state.client_pid(w.id) == Some(*pid))
+            state.windows.iter().find(|w| w.mapped && state.client_pid(w.id) == Some(*pid))
         });
         let name = window
             .map(|w| {
@@ -233,8 +227,7 @@ pub fn frame_taken(state: &mut State, client: Option<&Client>, window: bool) {
     };
     let now = Instant::now();
     let p = &mut state.privacy;
-    p.takers
-        .retain(|(_, at)| now.duration_since(*at) < STILL_HOLD);
+    p.takers.retain(|(_, at)| now.duration_since(*at) < STILL_HOLD);
     let again = p.takers.iter().any(|(t, _)| *t == taker);
     p.takers.retain(|(t, _)| *t != taker);
     p.takers.push((taker, now));
@@ -247,10 +240,7 @@ pub fn frame_taken(state: &mut State, client: Option<&Client>, window: bool) {
     p.still_until = Some(Instant::now() + STILL_HOLD);
     if p.still_timer.is_none() {
         let timer = Timer::from_duration(STILL_HOLD);
-        match state
-            .handle
-            .insert_source(timer, |_, _, state| still_fired(state))
-        {
+        match state.handle.insert_source(timer, |_, _, state| still_fired(state)) {
             Ok(t) => state.privacy.still_timer = Some(t),
             Err(e) => log::warn!("privacy: still timer: {e}"),
         }
@@ -309,13 +299,7 @@ pub(crate) fn unnamed_app(state: &State, shares: &[Share]) -> Option<String> {
 
 fn control_label(apps: &[String]) -> String {
     let who = Who::of(apps);
-    tr!(
-        "privacy-controlling",
-        count = who.count,
-        one = who.one,
-        rest = who.rest,
-        last = who.last
-    )
+    tr!("privacy-controlling", count = who.count, one = who.one, rest = who.rest, last = who.last)
 }
 
 /// The ends of a list of app names for a message that picks its wording by `count`: `one` is
@@ -333,12 +317,7 @@ impl Who {
             [rest @ .., last] => (rest.join(", "), last.clone()),
             [] => Default::default(),
         };
-        Who {
-            count: apps.len(),
-            one: apps.first().cloned().unwrap_or_default(),
-            rest,
-            last,
-        }
+        Who { count: apps.len(), one: apps.first().cloned().unwrap_or_default(), rest, last }
     }
 }
 
@@ -419,11 +398,7 @@ pub fn captures_changed(state: &mut State) {
         return;
     }
     p.ongoing = ongoing;
-    log::info!(
-        "ongoing captures: screen {}, window {}",
-        ongoing.0,
-        ongoing.1
-    );
+    log::info!("ongoing captures: screen {}, window {}", ongoing.0, ongoing.1);
     let from = if live {
         at
     } else if p.sharing {
@@ -576,9 +551,8 @@ fn arm_hold(state: &mut State, from: Instant) {
     }
     match state
         .handle
-        .insert_source(Timer::from_deadline(from + HOLD), |_, _, state| {
-            hold_fired(state)
-        }) {
+        .insert_source(Timer::from_deadline(from + HOLD), |_, _, state| hold_fired(state))
+    {
         Ok(t) => state.privacy.hold = Some(t),
         Err(e) => log::warn!("privacy: hold timer: {e}"),
     }
@@ -611,10 +585,7 @@ fn hold_fired(state: &mut State) -> TimeoutAction {
 /// (a screen or an area of one, a window).
 fn kinds<O, W>(targets: &[Captured<O, W>]) -> (bool, bool) {
     let window = |t: &Captured<O, W>| matches!(t, Captured::Window(_));
-    (
-        targets.iter().any(|t| !window(t)),
-        targets.iter().any(window),
-    )
+    (targets.iter().any(|t| !window(t)), targets.iter().any(window))
 }
 
 /// `apps` are the consumers of the portal's casts, named with what the captures `through` it show;
@@ -675,14 +646,8 @@ fn start_mic_monitor(handle: &LoopHandle<'static, State>) -> Option<MicMonitor> 
             let run = std::cell::Cell::new(0);
             let session = || {
                 run.set(run.get() + 1);
-                let quit = quit_rx
-                    .take()
-                    .expect("each session hands the receiver back");
-                let reports = Reports {
-                    apps: &tx,
-                    sound: sound.as_ref(),
-                    run: run.get(),
-                };
+                let quit = quit_rx.take().expect("each session hands the receiver back");
+                let reports = Reports { apps: &tx, sound: sound.as_ref(), run: run.get() };
                 let (quit, ended) = mic_session(&reports, quit);
                 quit_rx = Some(quit);
                 ended
@@ -703,18 +668,13 @@ fn start_mic_monitor(handle: &LoopHandle<'static, State>) -> Option<MicMonitor> 
     if let Err(e) = inserted {
         log::warn!("privacy: microphone channel: {e}");
     }
-    Some(MicMonitor {
-        stop,
-        quit,
-        thread: Some(thread),
-    })
+    Some(MicMonitor { stop, quit, thread: Some(thread) })
 }
 
 fn apps_changed(state: &mut State, latest: Apps) {
     let shown = |consumers: &[Consumer]| {
-        let mut names: Vec<String> = (consumers.iter())
-            .map(|c| c.shown(&state.app_index))
-            .collect();
+        let mut names: Vec<String> =
+            (consumers.iter()).map(|c| c.shown(&state.app_index)).collect();
         names.sort();
         names.dedup();
         names
@@ -772,11 +732,7 @@ struct Graph {
     /// The sound nodes waiting for the sync after their `Props` subscription, by its seq.
     syncs: std::collections::HashMap<i32, u32>,
     /// The bound `default` metadata, by id.
-    defaults: Option<(
-        u32,
-        pipewire::metadata::Metadata,
-        pipewire::metadata::MetadataListener,
-    )>,
+    defaults: Option<(u32, pipewire::metadata::Metadata, pipewire::metadata::MetadataListener)>,
 }
 
 /// Where one connection's thread reports: the apps to the indicators, the sound devices (as
@@ -823,19 +779,15 @@ impl Consumer {
     /// match wins (for the binary, only a shown entry: a loader's hidden one names no program);
     /// else its `application.name`, or "An application".
     fn shown(&self, entries: &[reprisefs::apps::AppEntry]) -> String {
-        [
-            (&self.app_id, false),
-            (&self.name, false),
-            (&self.binary, true),
-        ]
-        .into_iter()
-        .filter_map(|(id, shown)| Some((reprisefs::apps::AppId::new(id)?, shown)))
-        .find_map(|(id, shown)| {
-            reprisefs::apps::entry_for_app_id(entries, &id, |e| e.shown || !shown)
-        })
-        .map(|e| e.name.clone())
-        .or_else(|| (!self.name.is_empty()).then(|| self.name.clone()))
-        .unwrap_or_else(|| tr!("privacy-app-unnamed"))
+        [(&self.app_id, false), (&self.name, false), (&self.binary, true)]
+            .into_iter()
+            .filter_map(|(id, shown)| Some((reprisefs::apps::AppId::new(id)?, shown)))
+            .find_map(|(id, shown)| {
+                reprisefs::apps::entry_for_app_id(entries, &id, |e| e.shown || !shown)
+            })
+            .map(|e| e.name.clone())
+            .or_else(|| (!self.name.is_empty()).then(|| self.name.clone()))
+            .unwrap_or_else(|| tr!("privacy-app-unnamed"))
     }
 }
 
@@ -864,9 +816,7 @@ impl Graph {
     }
 
     fn recording(&self) -> Vec<String> {
-        self.consumers("Stream/Input/Audio", true, |o| {
-            Self::is_mic_source(&o.class)
-        })
+        self.consumers("Stream/Input/Audio", true, |o| Self::is_mic_source(&o.class))
     }
 
     /// The apps a Reprise screencast is shared with, by the cast node's `application.name` (only
@@ -876,10 +826,7 @@ impl Graph {
             .filter_map(|(out, inp)| Some((self.nodes.get(out)?, self.nodes.get(inp)?)))
             .filter(|(o, i)| o.is_cast() && i.class.starts_with("Stream/Input/Video"))
             .map(|(o, i)| match o.app.is_empty() {
-                false => Consumer {
-                    name: o.app.clone(),
-                    ..Consumer::default()
-                },
+                false => Consumer { name: o.app.clone(), ..Consumer::default() },
                 true => self.consumer(i),
             })
             .collect();
@@ -892,10 +839,7 @@ impl Graph {
     fn casting(&self) -> Vec<Consumer> {
         let mut apps: Vec<Consumer> = (self.nodes.values())
             .filter(|n| n.name == SCREENCAST_NODE)
-            .map(|n| Consumer {
-                name: n.app.clone(),
-                ..Consumer::default()
-            })
+            .map(|n| Consumer { name: n.app.clone(), ..Consumer::default() })
             .collect();
         apps.sort();
         apps.dedup();
@@ -904,9 +848,7 @@ impl Graph {
 
     /// Running video capture streams fed by a video source that is not a Reprise screencast.
     fn filming(&self) -> Vec<String> {
-        self.consumers("Stream/Input/Video", true, |o| {
-            o.class == "Video/Source" && !o.is_cast()
-        })
+        self.consumers("Stream/Input/Video", true, |o| o.class == "Video/Source" && !o.is_cast())
     }
 
     /// Names of the `class` stream nodes (Running if `running`) fed by a
@@ -1008,10 +950,7 @@ fn supervise<E: std::fmt::Display>(
         }
         ended();
         let wait = backoff.after(began.elapsed());
-        if !matches!(
-            stop.recv_timeout(wait),
-            Err(std::sync::mpsc::RecvTimeoutError::Timeout)
-        ) {
+        if !matches!(stop.recv_timeout(wait), Err(std::sync::mpsc::RecvTimeoutError::Timeout)) {
             return;
         }
     }
@@ -1124,10 +1063,7 @@ fn watch_graph(
                         if !directions.is_empty()
                             && let Some(registry) = registry_weak.upgrade()
                         {
-                            graph
-                                .borrow_mut()
-                                .sound
-                                .node(obj.id, directions, |k| props.get(k));
+                            graph.borrow_mut().sound.node(obj.id, directions, |k| props.get(k));
                             bind_sound_node(
                                 &graph,
                                 &registry,
@@ -1251,15 +1187,10 @@ fn bind_sound_node(
         .add_listener_local()
         .info(move |info| {
             // An info event carries the props only when they changed.
-            if info
-                .change_mask()
-                .contains(pipewire::node::NodeChangeMask::PROPS)
+            if info.change_mask().contains(pipewire::node::NodeChangeMask::PROPS)
                 && let Some(p) = info.props()
             {
-                graph_info
-                    .borrow_mut()
-                    .sound
-                    .node(id, directions, |k| p.get(k));
+                graph_info.borrow_mut().sound.node(id, directions, |k| p.get(k));
                 report_info();
             }
         })
@@ -1312,13 +1243,7 @@ mod tests {
     use super::*;
 
     fn node(class: &str, app: &str, running: bool) -> NodeInfo {
-        NodeInfo {
-            class: class.into(),
-            name: String::new(),
-            app: app.into(),
-            client: 0,
-            running,
-        }
+        NodeInfo { class: class.into(), name: String::new(), app: app.into(), client: 0, running }
     }
 
     type Keys = &'static [(&'static str, &'static str)];
@@ -1367,10 +1292,7 @@ mod tests {
     fn an_ended_connection_clears_the_indicators_and_connects_again_until_stopped() {
         let (stop_tx, stop) = std::sync::mpsc::channel();
         let (tx, rx) = std::sync::mpsc::channel();
-        let recording = Apps {
-            mic: vec!["pw-record".into()],
-            ..Apps::default()
-        };
+        let recording = Apps { mic: vec!["pw-record".into()], ..Apps::default() };
         let mut sessions = 0;
         supervise(
             &stop,
@@ -1428,8 +1350,7 @@ mod tests {
         let mut g = Graph::default();
         g.nodes.insert(1, node("Audio/Source", "", false));
         g.nodes.insert(2, node("Audio/Sink", "", false));
-        g.nodes
-            .insert(10, node("Stream/Input/Audio", "Chromium", true));
+        g.nodes.insert(10, node("Stream/Input/Audio", "Chromium", true));
         g.nodes.insert(11, node("Stream/Input/Audio", "OBS", true));
         g.links.insert(100, (1, 10));
         g.links.insert(101, (2, 11));
@@ -1440,8 +1361,7 @@ mod tests {
     fn a_stream_fed_by_one_link_per_channel_is_named_once() {
         let mut g = Graph::default();
         g.nodes.insert(1, node("Audio/Source", "", false));
-        g.nodes
-            .insert(10, node("Stream/Input/Audio", "Chromium", true));
+        g.nodes.insert(10, node("Stream/Input/Audio", "Chromium", true));
         g.links.insert(100, (1, 10));
         g.links.insert(101, (1, 10));
         assert_eq!(g.recording(), vec!["Chromium".to_string()]);
@@ -1451,8 +1371,7 @@ mod tests {
     fn an_idle_stream_is_skipped() {
         let mut g = Graph::default();
         g.nodes.insert(1, node("Audio/Source/Virtual", "", false));
-        g.nodes
-            .insert(10, node("Stream/Input/Audio", "Zoom", false));
+        g.nodes.insert(10, node("Stream/Input/Audio", "Zoom", false));
         g.links.insert(100, (1, 10));
         assert!(g.recording().is_empty());
         g.nodes.get_mut(&10).unwrap().running = true;
@@ -1468,16 +1387,9 @@ mod tests {
         g.nodes.insert(2, node("Video/Source", "", true));
         let mut obs = node("Stream/Input/Video", "", false);
         obs.client = 57;
-        g.clients.insert(
-            57,
-            Consumer {
-                name: "obs".into(),
-                ..Consumer::default()
-            },
-        );
+        g.clients.insert(57, Consumer { name: "obs".into(), ..Consumer::default() });
         g.nodes.insert(10, obs);
-        g.nodes
-            .insert(11, node("Stream/Input/Video", "Cheese", true));
+        g.nodes.insert(11, node("Stream/Input/Video", "Cheese", true));
         g.links.insert(100, (1, 10));
         g.links.insert(101, (2, 11));
         assert_eq!(names(g.sharing()), ["obs"]);
@@ -1490,8 +1402,7 @@ mod tests {
         let mut cast = node("Video/Source", "Chromium", true);
         cast.name = SCREENCAST_NODE.into();
         g.nodes.insert(1, cast);
-        g.nodes
-            .insert(10, node("Stream/Input/Video", "Volume Control", false));
+        g.nodes.insert(10, node("Stream/Input/Video", "Volume Control", false));
         g.links.insert(100, (1, 10));
         assert_eq!(names(g.sharing()), ["Chromium"]);
     }
@@ -1507,8 +1418,7 @@ mod tests {
             let mut cast = node("Video/Source", app, true);
             cast.name = name.into();
             g.nodes.insert(id, cast);
-            g.nodes
-                .insert(10 + id, node("Stream/Input/Video", consumer, true));
+            g.nodes.insert(10 + id, node("Stream/Input/Video", consumer, true));
             g.links.insert(100 + id, (id, 10 + id));
         }
         assert!(g.filming().is_empty(), "no cast is a camera");
@@ -1575,12 +1485,8 @@ mod tests {
             entry("org.example.Paint", "Paint"),
         ];
         let shown = |name: &str, binary: &str, app_id: &str| {
-            Consumer {
-                name: name.into(),
-                binary: binary.into(),
-                app_id: app_id.into(),
-            }
-            .shown(&entries)
+            Consumer { name: name.into(), binary: binary.into(), app_id: app_id.into() }
+                .shown(&entries)
         };
         assert_eq!(shown("firefox", "firefox", ""), "Firefox");
         assert_eq!(shown("Chromium input", "chromium", ""), "Chromium");
@@ -1590,12 +1496,8 @@ mod tests {
         hidden.shown = false;
         let entries = [hidden];
         let shown_by = |name: &str, binary: &str| {
-            Consumer {
-                name: name.into(),
-                binary: binary.into(),
-                ..Consumer::default()
-            }
-            .shown(&entries)
+            Consumer { name: name.into(), binary: binary.into(), ..Consumer::default() }
+                .shown(&entries)
         };
         assert_eq!(
             shown_by("Game", "wine-preloader"),
@@ -1614,14 +1516,10 @@ mod tests {
         g.nodes.insert(1, cast);
         g.nodes.insert(2, node("Video/Source", "", true));
         g.nodes.insert(10, node("Stream/Input/Video", "OBS", true));
-        g.nodes
-            .insert(11, node("Stream/Input/Video", "Cheese", false));
+        g.nodes.insert(11, node("Stream/Input/Video", "Cheese", false));
         g.links.insert(100, (1, 10));
         g.links.insert(101, (2, 11));
-        assert!(
-            g.filming().is_empty(),
-            "a paused camera stream does not film"
-        );
+        assert!(g.filming().is_empty(), "a paused camera stream does not film");
         g.nodes.get_mut(&11).unwrap().running = true;
         assert_eq!(g.filming(), vec!["Cheese".to_string()]);
     }
@@ -1629,14 +1527,8 @@ mod tests {
     #[test]
     fn using_labels() {
         let none: [String; 0] = [];
-        assert_eq!(
-            using_label(&none, true),
-            "An application is using your camera"
-        );
-        assert_eq!(
-            using_label(&["Cheese".into()], true),
-            "Cheese is using your camera"
-        );
+        assert_eq!(using_label(&none, true), "An application is using your camera");
+        assert_eq!(using_label(&["Cheese".into()], true), "Cheese is using your camera");
         assert_eq!(
             using_label(&["Cheese".into(), "Firefox".into(), "obs".into()], false),
             "Cheese, Firefox and obs are using your microphone"
@@ -1646,18 +1538,9 @@ mod tests {
     #[test]
     fn share_labels() {
         let none: [String; 0] = [];
-        assert_eq!(
-            share_label(&none, true, false),
-            "Your screen is being shared"
-        );
-        assert_eq!(
-            share_label(&none, true, true),
-            "Your screen and a window are being shared"
-        );
-        assert_eq!(
-            share_label(&["Chromium".into()], false, true),
-            "Chromium is sharing a window"
-        );
+        assert_eq!(share_label(&none, true, false), "Your screen is being shared");
+        assert_eq!(share_label(&none, true, true), "Your screen and a window are being shared");
+        assert_eq!(share_label(&["Chromium".into()], false, true), "Chromium is sharing a window");
         assert_eq!(
             share_label(&["Chromium".into(), "obs".into()], true, true),
             "Chromium and obs are sharing your screen and a window"
@@ -1673,10 +1556,7 @@ mod tests {
         let mut brave = h.connect_app_capture(SIZE, "");
         let cast = brave.window_session(&mut h);
         let brave_only = Apps {
-            share: vec![Consumer {
-                name: "Brave".into(),
-                ..Consumer::default()
-            }],
+            share: vec![Consumer { name: "Brave".into(), ..Consumer::default() }],
             ..Apps::default()
         };
         apps_changed(&mut h.state, brave_only);
@@ -1724,10 +1604,7 @@ mod tests {
             c.ext_end(&mut h, s);
         }
         assert!(!h.state.privacy.sharing_shown(), "no sharing");
-        assert!(
-            h.state.privacy.dot_shown(),
-            "each one shows the dot for a moment"
-        );
+        assert!(h.state.privacy.dot_shown(), "each one shows the dot for a moment");
         assert!(crate::captureborder::ongoing(&h.state).is_empty());
         crate::notifyview::show(&mut h.state, note(1));
         assert!(crate::notifyview::balloon_up(&h.state), "the balloon shows");
@@ -1739,18 +1616,12 @@ mod tests {
         let mut c = h.connect_capture(SIZE);
         let mut s = c.ext_session(&mut h);
         c.ext_frame(&mut h, &mut s);
-        assert!(
-            !h.state.privacy.sharing_shown(),
-            "one frame is a screenshot"
-        );
+        assert!(!h.state.privacy.sharing_shown(), "one frame is a screenshot");
         c.ext_frame(&mut h, &mut s);
         assert!(h.state.privacy.sharing_shown(), "the second frame shares");
         assert_eq!(sharing_tip(&h.state), "Your screen is being shared");
         crate::notifyview::show(&mut h.state, note(1));
-        assert!(
-            !crate::notifyview::balloon_up(&h.state),
-            "held while shared"
-        );
+        assert!(!crate::notifyview::balloon_up(&h.state), "held while shared");
         let before = std::time::Instant::now();
         c.ext_end(&mut h, s);
         let after = std::time::Instant::now();
@@ -1771,10 +1642,7 @@ mod tests {
         assert!(h.state.privacy.sharing_shown(), "a recording");
         assert_eq!(crate::captureborder::ongoing(&h.state).len(), 1);
         crate::notifyview::show(&mut h.state, note(1));
-        assert!(
-            !crate::notifyview::balloon_up(&h.state),
-            "held while recorded"
-        );
+        assert!(!crate::notifyview::balloon_up(&h.state), "held while recorded");
         assert_eq!(h.state.notify.log.held.len(), 1);
     }
 
@@ -1788,10 +1656,7 @@ mod tests {
         c.ext_frame(h, &mut s);
         c.ext_frame(h, &mut s);
         crate::notifyview::show(&mut h.state, note(1));
-        assert!(
-            !crate::notifyview::balloon_up(&h.state),
-            "held while shared"
-        );
+        assert!(!crate::notifyview::balloon_up(&h.state), "held while shared");
         let before = std::time::Instant::now();
         c.ext_end(h, s);
         (before, std::time::Instant::now())
@@ -1830,10 +1695,7 @@ mod tests {
             gone
         });
         let from = h.state.privacy.live_at.expect("a live capture was seen");
-        assert!(
-            (before..=after).contains(&from),
-            "the dot goes HOLD after the capture ends"
-        );
+        assert!((before..=after).contains(&from), "the dot goes HOLD after the capture ends");
     }
 
     #[test]
@@ -1845,10 +1707,7 @@ mod tests {
             c.ext_frame(&mut h, &mut s);
         }
         assert!(h.state.privacy.sharing_shown());
-        assert_eq!(
-            h.state.privacy.still, None,
-            "the cast lights only the sharing dot"
-        );
+        assert_eq!(h.state.privacy.still, None, "the cast lights only the sharing dot");
         assert_eq!(h.state.privacy.takers.len(), 1);
         c.ext_end(&mut h, s);
     }
@@ -1925,9 +1784,7 @@ mod tests {
         // spawn can return before /proc/<pid>/exe names the new image; the echo means it does.
         c.stdin.as_mut().unwrap().write_all(b"up\n").unwrap();
         let mut echo = String::new();
-        std::io::BufReader::new(c.stdout.as_mut().unwrap())
-            .read_line(&mut echo)
-            .unwrap();
+        std::io::BufReader::new(c.stdout.as_mut().unwrap()).read_line(&mut echo).unwrap();
         assert_eq!(echo, "up\n");
         c
     }
@@ -1946,21 +1803,13 @@ mod tests {
         let (mut a, mut b) = (running_cat(), running_cat());
         let (sa, sb) = (sandbox_of(a.id()), sandbox_of(b.id()));
         let me = std::process::id();
-        assert_eq!(
-            Taker::of(&sa),
-            Taker::of(&sb),
-            "a shell loop of one-shot tools"
-        );
+        assert_eq!(Taker::of(&sa), Taker::of(&sb), "a shell loop of one-shot tools");
         assert_ne!(Taker::of(&sa), Taker::of(&sandbox_of(me)));
         for c in [&mut a, &mut b] {
             let _ = c.kill();
             let _ = c.wait();
         }
-        assert_eq!(
-            Taker::of(&sa),
-            Some(Taker::Pid(a.id() as i32)),
-            "a process gone"
-        );
+        assert_eq!(Taker::of(&sa), Some(Taker::Pid(a.id() as i32)), "a process gone");
     }
 
     #[test]
@@ -1995,10 +1844,7 @@ mod tests {
                 "each still after the first, from one process"
             );
         }
-        assert!(
-            !h.state.privacy.sharing_shown(),
-            "balloons don't wait for it"
-        );
+        assert!(!h.state.privacy.sharing_shown(), "balloons don't wait for it");
         let last = std::time::Instant::now();
         let left =
             (last + STILL_HOLD.mul_f32(1.3)).saturating_duration_since(std::time::Instant::now());
@@ -2016,14 +1862,8 @@ mod tests {
             DEVICE_KEYBOARD,
             "org.example.Remote",
         );
-        assert_eq!(
-            dot(&h).as_deref(),
-            Some("org.example.Remote is controlling this computer")
-        );
-        assert!(
-            !h.state.privacy.sharing_shown(),
-            "balloons don't wait for it"
-        );
+        assert_eq!(dot(&h).as_deref(), Some("org.example.Remote is controlling this computer"));
+        assert!(!h.state.privacy.sharing_shown(), "balloons don't wait for it");
         h.ei_close(peer);
         assert!(dot(&h).is_some(), "it lingers as a share's does");
         h.run_for(HOLD.mul_f32(1.5).as_millis() as u64);
@@ -2034,10 +1874,7 @@ mod tests {
     fn an_apps_keys_object_shows_the_dot_while_it_lives() {
         let mut h = capturing();
         let keys = h.state.keys_create(Some(String::new()));
-        assert_eq!(
-            dot(&h).as_deref(),
-            Some("An application is controlling this computer")
-        );
+        assert_eq!(dot(&h).as_deref(), Some("An application is controlling this computer"));
         h.state.keys_destroy(keys);
         h.run_for(HOLD.mul_f32(1.5).as_millis() as u64);
         assert_eq!(dot(&h), None);
@@ -2060,10 +1897,7 @@ mod tests {
         assert_eq!(dot(&h), None, "a v10 create_keys is the server's");
         let old = portal.create_keys(9);
         h.roundtrip(&mut portal);
-        assert_eq!(
-            dot(&h).as_deref(),
-            Some("An application is controlling this computer")
-        );
+        assert_eq!(dot(&h).as_deref(), Some("An application is controlling this computer"));
         let app = portal.create_app_keys("org.example.Remote");
         h.roundtrip(&mut portal);
         assert_eq!(

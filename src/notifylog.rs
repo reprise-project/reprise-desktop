@@ -93,9 +93,7 @@ impl Log {
     /// Those still open in the history, oldest first.
     pub fn release(&mut self) -> Vec<Notification> {
         let held = std::mem::take(&mut self.held);
-        held.into_iter()
-            .filter(|n| self.get(n.id).is_some_and(|e| e.open))
-            .collect()
+        held.into_iter().filter(|n| self.get(n.id).is_some_and(|e| e.open)).collect()
     }
 
     /// Puts `n` at the top in place of one with its id. `looking`: the history is on screen, so
@@ -152,11 +150,7 @@ impl Log {
             dropped.push(self.entries.remove(i));
         }
         self.unseen = self.unseen.min(self.entries.len());
-        dropped
-            .into_iter()
-            .filter(|e| e.open)
-            .map(|e| e.n.id)
-            .collect()
+        dropped.into_iter().filter(|e| e.open).map(|e| e.n.id).collect()
     }
 
     /// Of `among` (indices, newest first), the oldest older than the new entry that isn't open and
@@ -173,9 +167,7 @@ impl Log {
     /// The newest notification with an action that can still run, else the newest of all.
     pub fn newest_to_answer(&self) -> Option<u32> {
         let answerable = |e: &&Entry| e.n.actions.iter().any(|(k, _)| e.can_invoke(k));
-        (self.entries.iter().find(answerable))
-            .or(self.entries.first())
-            .map(|e| e.n.id)
+        (self.entries.iter().find(answerable)).or(self.entries.first()).map(|e| e.n.id)
     }
 
     pub fn get(&self, id: u32) -> Option<&Entry> {
@@ -207,11 +199,7 @@ impl Log {
     /// Returns the ids still open, which the user dismissed.
     pub fn clear(&mut self) -> Vec<u32> {
         self.unseen = 0;
-        self.entries
-            .drain(..)
-            .filter(|e| e.open)
-            .map(|e| e.n.id)
-            .collect()
+        self.entries.drain(..).filter(|e| e.open).map(|e| e.n.id).collect()
     }
 
     /// Returns the ids still open, which the user dismissed.
@@ -221,10 +209,7 @@ impl Log {
             .partition::<Vec<Entry>, _>(|e| e.n.key == key);
         self.entries = kept;
         self.unseen = self.unseen.min(self.entries.len());
-        gone.into_iter()
-            .filter(|e| e.open)
-            .map(|e| e.n.id)
-            .collect()
+        gone.into_iter().filter(|e| e.open).map(|e| e.n.id).collect()
     }
 
     pub fn sender_gone(&mut self, sender: &str) {
@@ -259,21 +244,14 @@ mod tests {
         log.record(&note(3), 3, false, &[16]);
         assert_eq!(log.newest_to_answer(), Some(2));
         log.close(2);
-        assert_eq!(
-            log.newest_to_answer(),
-            Some(1),
-            "a closed one has none left"
-        );
+        assert_eq!(log.newest_to_answer(), Some(1), "a closed one has none left");
         log.close(1);
         assert_eq!(log.newest_to_answer(), Some(3));
     }
 
     #[test]
     fn one_program_keeps_at_most_its_share_of_the_history() {
-        let from = |id: u32, key: &str| Notification {
-            key: key.into(),
-            ..note(id)
-        };
+        let from = |id: u32, key: &str| Notification { key: key.into(), ..note(id) };
         let mut log = Log::default();
         log.record(&from(1, "mail"), 1, false, &[16]);
         let mut dropped = Vec::new();
@@ -288,10 +266,7 @@ mod tests {
 
     #[test]
     fn an_open_critical_entry_outlasts_both_caps() {
-        let from = |id: u32, key: &str| Notification {
-            key: key.into(),
-            ..note(id)
-        };
+        let from = |id: u32, key: &str| Notification { key: key.into(), ..note(id) };
         let mut log = Log::default();
         let mut grant = from(1, "Reprise");
         grant.urgency = Urgency::Critical;
@@ -327,10 +302,7 @@ mod tests {
 
     #[test]
     fn past_fifty_the_oldest_falls_off_and_expires_if_open() {
-        let own = |id: u32| Notification {
-            key: format!("p{id}"),
-            ..note(id)
-        };
+        let own = |id: u32| Notification { key: format!("p{id}"), ..note(id) };
         let mut log = Log::default();
         for id in 1..=MAX_ENTRIES as u32 {
             assert!(log.record(&own(id), 0, false, &[16]).is_empty());
@@ -403,10 +375,7 @@ mod tests {
             action_icons: [("open".to_string(), icons)].into(),
             ..note(1)
         };
-        let without = Notification {
-            image: Vec::new(),
-            ..with_image.clone()
-        };
+        let without = Notification { image: Vec::new(), ..with_image.clone() };
         let mut log = Log::default();
         let widths = |icons: &[reprisekit::icon::IconSource]| -> Vec<u32> {
             icons.iter().map(|s| s.width).collect()
@@ -417,10 +386,7 @@ mod tests {
                 let stored = &log.entries[0].n;
                 assert_eq!(widths(&stored.app_icon), app, "app icon at {sizes:?}");
                 assert_eq!(widths(&stored.image), image, "image at {sizes:?}");
-                assert!(
-                    stored.action_icons.is_empty(),
-                    "a row draws no buttons' icons"
-                );
+                assert!(stored.action_icons.is_empty(), "a row draws no buttons' icons");
             }
         }
     }
@@ -436,10 +402,7 @@ mod tests {
         assert!(e.replied && !e.open);
         assert!(!log.get(2).unwrap().replied);
         log.record(&note(1), 1, false, &[16]);
-        assert!(
-            !log.get(1).unwrap().replied,
-            "a new message under the same id"
-        );
+        assert!(!log.get(1).unwrap().replied, "a new message under the same id");
     }
 
     #[test]
@@ -450,32 +413,14 @@ mod tests {
         let none = Suppress::default();
         assert!(shows_balloon(&note(2), none, true));
         let each = [
-            Suppress {
-                manual: true,
-                ..none
-            },
-            Suppress {
-                fullscreen: true,
-                ..none
-            },
-            Suppress {
-                sharing: true,
-                ..none
-            },
-            Suppress {
-                scheduled: true,
-                ..none
-            },
+            Suppress { manual: true, ..none },
+            Suppress { fullscreen: true, ..none },
+            Suppress { sharing: true, ..none },
+            Suppress { scheduled: true, ..none },
         ];
         for s in each {
-            assert!(
-                !shows_balloon(&note(2), s, true),
-                "{s:?} holds a normal balloon back"
-            );
-            assert!(
-                shows_balloon(&crit, s, true),
-                "{s:?} lets a critical one through"
-            );
+            assert!(!shows_balloon(&note(2), s, true), "{s:?} holds a normal balloon back");
+            assert!(shows_balloon(&crit, s, true), "{s:?} lets a critical one through");
         }
         log.dnd = true;
         assert!(log.bell_shown(), "the bell shows for DND alone");
@@ -484,20 +429,10 @@ mod tests {
     #[test]
     fn only_the_automatic_conditions_hold_a_balloon_for_later() {
         let none = Suppress::default();
-        let full = Suppress {
-            fullscreen: true,
-            ..none
-        };
+        let full = Suppress { fullscreen: true, ..none };
         assert!(full.holds(&note(1), true));
         assert!(!none.holds(&note(1), true), "nothing to wait for");
-        assert!(
-            !Suppress {
-                manual: true,
-                ..full
-            }
-            .holds(&note(1), true),
-            "by hand: history only"
-        );
+        assert!(!Suppress { manual: true, ..full }.holds(&note(1), true), "by hand: history only");
         let mut transient = note(2);
         transient.transient = true;
         assert!(!full.holds(&transient, true));
@@ -511,10 +446,7 @@ mod tests {
         let mut crit = note(1);
         crit.urgency = Urgency::Critical;
         let none = Suppress::default();
-        let full = Suppress {
-            fullscreen: true,
-            ..none
-        };
+        let full = Suppress { fullscreen: true, ..none };
         for s in [none, full] {
             assert!(!shows_balloon(&note(2), s, false), "{s:?}");
             assert!(shows_balloon(&crit, s, false), "{s:?} critical still shows");
@@ -530,11 +462,7 @@ mod tests {
             log.hold(note(id));
         }
         let ids = |log: &Log| log.held.iter().map(|n| n.id).collect::<Vec<_>>();
-        assert_eq!(
-            ids(&log),
-            (3..=MAX_HELD as u32 + 2).collect::<Vec<_>>(),
-            "oldest went"
-        );
+        assert_eq!(ids(&log), (3..=MAX_HELD as u32 + 2).collect::<Vec<_>>(), "oldest went");
         let mut again = note(5);
         again.summary = "again".into();
         log.hold(again);
@@ -558,10 +486,7 @@ mod tests {
         let ids: Vec<u32> = log.held.iter().map(|n| n.id).collect();
         let mut want = vec![2, 12];
         want.extend(newer.filter(|&id| id != 12));
-        assert_eq!(
-            ids, want,
-            "1 went first; the newer 12 takes the older one's place"
-        );
+        assert_eq!(ids, want, "1 went first; the newer 12 takes the older one's place");
     }
 
     #[test]
@@ -569,10 +494,7 @@ mod tests {
         let mut log = Log::default();
         let mut n = note(1);
         n.sender = ":1.7".into();
-        n.actions = vec![
-            ("default".into(), String::new()),
-            ("open".into(), "Open".into()),
-        ];
+        n.actions = vec![("default".into(), String::new()), ("open".into(), "Open".into())];
         log.record(&n, 0, false, &[16]);
         assert!(log.get(1).unwrap().can_invoke("open"));
         assert!(!log.get(1).unwrap().can_invoke("reply"));

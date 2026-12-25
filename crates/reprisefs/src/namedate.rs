@@ -74,9 +74,7 @@ enum Half {
 
 /// With or without a space before it.
 fn half(rest: &str) -> Option<Half> {
-    let rest = rest
-        .strip_prefix([' ', '\u{a0}', '\u{202f}'])
-        .unwrap_or(rest);
+    let rest = rest.strip_prefix([' ', '\u{a0}', '\u{202f}']).unwrap_or(rest);
     let (half, rest) = match (rest.strip_prefix("am"), rest.strip_prefix("pm")) {
         (Some(rest), _) => (Half::Am, rest),
         (_, Some(rest)) => (Half::Pm, rest),
@@ -90,9 +88,7 @@ fn by_halves([hour, minute, second]: [i32; 3], half: Half) -> Option<[i32; 3]> {
         Half::Am => 0,
         Half::Pm => 12,
     };
-    (1..=12)
-        .contains(&hour)
-        .then_some([hour % 12 + after, minute, second])
+    (1..=12).contains(&hour).then_some([hour % 12 + after, minute, second])
 }
 
 /// Whether a name of `kind` with `rest` after the date gives a day and no time on purpose: a file
@@ -156,10 +152,7 @@ mod tests {
             "2023-05-01 12.00.10.jpg",
             "2023-05-01 12.00.10 (3).jpg",
         ] {
-            let want = Date {
-                at: at([2023, 5, 1], [12, 0, 10]),
-                said: Said::InName,
-            };
+            let want = Date { at: at([2023, 5, 1], [12, 0, 10]), said: Said::InName };
             assert_eq!(read(name, now), Some(want), "{name}");
         }
         let utc = at([2023, 5, 1], [12, 0, 10]).as_utc();
@@ -193,15 +186,8 @@ mod tests {
     #[test]
     fn a_name_with_a_day_alone_says_no_time() {
         let now = at([2026, 12, 23], [12, 0, 0]);
-        for name in [
-            "IMG-20230501-WA0001.jpg",
-            "VID-20230501-WA0012.mp4",
-            "2023-05-01 (2).jpg",
-        ] {
-            let want = Date {
-                at: at([2023, 5, 1], [0; 3]),
-                said: Said::DayInName,
-            };
+        for name in ["IMG-20230501-WA0001.jpg", "VID-20230501-WA0012.mp4", "2023-05-01 (2).jpg"] {
+            let want = Date { at: at([2023, 5, 1], [0; 3]), said: Said::DayInName };
             assert_eq!(read(name, now), Some(want), "{name}");
         }
     }

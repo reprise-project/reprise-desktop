@@ -66,11 +66,7 @@ pub enum Wording {
 
 impl Wording {
     pub fn of(theme: &Theme) -> Wording {
-        if theme.glass().is_some() {
-            Wording::Glass
-        } else {
-            Wording::Classic
-        }
+        if theme.glass().is_some() { Wording::Glass } else { Wording::Classic }
     }
 
     fn geometry(self) -> &'static Geometry {
@@ -99,12 +95,9 @@ impl Words {
     pub fn choices(self) -> &'static [Behaviour] {
         match (self.list, self.wording) {
             (List::System, _) => &[Behaviour::Show, Behaviour::Hide],
-            (List::Items, Wording::Classic) => &[
-                Behaviour::Auto,
-                Behaviour::Hide,
-                Behaviour::Show,
-                Behaviour::Mute,
-            ],
+            (List::Items, Wording::Classic) => {
+                &[Behaviour::Auto, Behaviour::Hide, Behaviour::Show, Behaviour::Mute]
+            }
             (List::Items, Wording::Glass) => &[Behaviour::Show, Behaviour::Mute, Behaviour::Hide],
         }
     }
@@ -373,10 +366,7 @@ impl TrayCustomize {
     }
 
     pub fn words(&self) -> Words {
-        Words {
-            wording: self.wording,
-            list: self.list,
-        }
+        Words { wording: self.wording, list: self.list }
     }
 
     /// For a look change under the open dialog: the list goes back to its top, the combo closes and
@@ -391,11 +381,7 @@ impl TrayCustomize {
         self.intro.clear();
         self.heading.clear();
         self.hot_row = None;
-        self.focus = if self.is_page() {
-            Focus::Combo
-        } else {
-            Focus::List
-        };
+        self.focus = if self.is_page() { Focus::Combo } else { Focus::List };
         match self.selected {
             Some(i) => self.select(i),
             None if self.is_page() => self.select(0),
@@ -479,11 +465,7 @@ impl TrayCustomize {
         };
         let w = self.words();
         let labels: Vec<String> = w.choices().iter().map(|&b| w.label(b)).collect();
-        self.combo = Combo::new(
-            &refs(&labels),
-            w.index(e.behaviour, e.passive),
-            labels.len(),
-        );
+        self.combo = Combo::new(&refs(&labels), w.index(e.behaviour, e.passive), labels.len());
     }
 
     /// Scrolls the entry into view.
@@ -546,11 +528,7 @@ impl TrayCustomize {
         let Some(k) = slots.iter().position(|&s| s == Slot::Row(i)) else {
             return;
         };
-        let want = if k > 0 && matches!(slots[k - 1], Slot::Header(_)) {
-            k - 1
-        } else {
-            k
-        };
+        let want = if k > 0 && matches!(slots[k - 1], Slot::Header(_)) { k - 1 } else { k };
         if want < self.top {
             self.top = want;
         }
@@ -597,11 +575,7 @@ impl TrayCustomize {
     pub fn choices(&self) -> Choices {
         Choices {
             list: self.list,
-            behaviours: self
-                .entries
-                .iter()
-                .map(|e| (e.key.clone(), e.behaviour))
-                .collect(),
+            behaviours: self.entries.iter().map(|e| (e.key.clone(), e.behaviour)).collect(),
             all_icons: self.all_icons,
         }
     }

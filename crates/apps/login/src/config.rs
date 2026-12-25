@@ -49,10 +49,7 @@ fn read_with(
     if config.login.background == Some(Background::Picture)
         && let Err(why) = shown(picture)
     {
-        log::warn!(
-            "{}: {why}; the login screen shows its default",
-            picture.display()
-        );
+        log::warn!("{}: {why}; the login screen shows its default", picture.display());
         config.login.background = None;
     }
     Ok(config)
@@ -94,11 +91,7 @@ mod tests {
     fn a_reload_of_a_broken_file_keeps_the_last_settings() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("login.toml");
-        std::fs::write(
-            &path,
-            "[remote_desktop]\nenabled = true\nmax_sessions = \"3\n",
-        )
-        .unwrap();
+        std::fs::write(&path, "[remote_desktop]\nenabled = true\nmax_sessions = \"3\n").unwrap();
         let none = MachineConfig::default();
         assert_eq!(reload(&path, &none), None, "not TOML");
         assert_eq!(load(&path), none, "start-up takes the defaults");
@@ -107,11 +100,7 @@ mod tests {
         let on = reload(&path, &none).expect("TOML");
         assert!(on.remote.enabled);
         std::fs::write(&path, "[remote_desktop]\nenabled = 1\n").unwrap();
-        assert_eq!(
-            reload(&path, &on),
-            Some(on.clone()),
-            "a bad value keeps its last"
-        );
+        assert_eq!(reload(&path, &on), Some(on.clone()), "a bad value keeps its last");
         assert_eq!(load(&path), none, "start-up gives a bad value its default");
         std::fs::remove_file(&path).unwrap();
         assert_eq!(reload(&path, &on), Some(none), "missing");
@@ -121,11 +110,7 @@ mod tests {
     fn a_picture_the_login_screen_cannot_show_is_left_out() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("login.toml");
-        std::fs::write(
-            &path,
-            format!("[login]\nbackground = \"{BACKGROUND_PICTURE}\"\n"),
-        )
-        .unwrap();
+        std::fs::write(&path, format!("[login]\nbackground = \"{BACKGROUND_PICTURE}\"\n")).unwrap();
         let picture = dir.path().join("background");
         let background = || load_with(&path, &picture).login.background;
         assert_eq!(background(), None, "missing");
@@ -149,28 +134,16 @@ mod tests {
     fn a_stored_picture_is_shown_by_its_header_alone_up_to_the_stored_size() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("login.toml");
-        std::fs::write(
-            &path,
-            format!("[login]\nbackground = \"{BACKGROUND_PICTURE}\"\n"),
-        )
-        .unwrap();
+        std::fs::write(&path, format!("[login]\nbackground = \"{BACKGROUND_PICTURE}\"\n")).unwrap();
         let picture = dir.path().join("background");
         let background = || load_with(&path, &picture).login.background;
         let png_header = crate::machinewrite::tests::png_header;
         let mut big = png_header(3000, 3000);
         big.resize(repriselogin::machine::MAX_PICTURE + 1, 0);
         std::fs::write(&picture, &big).unwrap();
-        assert_eq!(
-            background(),
-            Some(Background::Picture),
-            "past the upload cap"
-        );
+        assert_eq!(background(), Some(Background::Picture), "past the upload cap");
         std::fs::write(&picture, &big[..big.len() / 2]).unwrap();
-        assert_eq!(
-            background(),
-            Some(Background::Picture),
-            "the body is the greeter's to decode"
-        );
+        assert_eq!(background(), Some(Background::Picture), "the body is the greeter's to decode");
         std::fs::write(&picture, png_header(16000, 2000)).unwrap();
         assert_eq!(background(), Some(Background::Picture), "a panorama");
         std::fs::write(&picture, png_header(7681, 4320)).unwrap();
@@ -187,10 +160,7 @@ mod tests {
         let config = load(&dir.path().join("login.toml"));
         assert_eq!(config, MachineConfig::default());
         assert!(config.login.show_users);
-        assert!(
-            !config.login.greeter_socket,
-            "the login screen has no socket"
-        );
+        assert!(!config.login.greeter_socket, "the login screen has no socket");
         assert!(!config.remote.enabled, "remote logins ship off");
     }
 }

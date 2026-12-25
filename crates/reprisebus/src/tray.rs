@@ -85,10 +85,7 @@ fn this_session_call(method: &str, refused: &str) -> Result<(), String> {
     let done: bool = reply.body().deserialize().map_err(|e| e.to_string())?;
     match done {
         true => Ok(()),
-        false => Err(format!(
-            "{refused}, or session {:?} is not the compositor's",
-            to.session
-        )),
+        false => Err(format!("{refused}, or session {:?} is not the compositor's", to.session)),
     }
 }
 
@@ -166,9 +163,7 @@ impl Compositor {
         })?;
         match crate::peer::on_host(conn, &owner, &self.proc).await {
             true => Ok(owner),
-            false => Err(format!(
-                "{owner}, holding the compositor's name, runs in a sandbox"
-            )),
+            false => Err(format!("{owner}, holding the compositor's name, runs in a sandbox")),
         }
     }
 }
@@ -181,17 +176,13 @@ async fn compositor_name(
     session: &str,
     pid: u32,
 ) -> Result<String, String> {
-    let names = crate::view::name(session)
-        .into_iter()
-        .chain([NAME.to_string()]);
+    let names = crate::view::name(session).into_iter().chain([NAME.to_string()]);
     for name in names {
         if let Ok(owner) = crate::view::owner(conn, &name, pid).await {
             return Ok(owner);
         }
     }
-    Err(format!(
-        "the compositor (pid {pid}) is not on the session bus"
-    ))
+    Err(format!("the compositor (pid {pid}) is not on the session bus"))
 }
 
 /// The pid of the compositor serving `WAYLAND_DISPLAY`, read off a connection to its socket. A
@@ -225,25 +216,11 @@ pub type PadWire = (String, u32, u32, u32, u32, Vec<String>);
 
 impl Pad {
     pub fn wire(&self) -> PadWire {
-        (
-            self.name.clone(),
-            self.buttons,
-            self.rings,
-            self.strips,
-            self.dials,
-            self.keys.clone(),
-        )
+        (self.name.clone(), self.buttons, self.rings, self.strips, self.dials, self.keys.clone())
     }
 
     pub fn from_wire((name, buttons, rings, strips, dials, keys): PadWire) -> Pad {
-        Pad {
-            name,
-            buttons,
-            rings,
-            strips,
-            dials,
-            keys,
-        }
+        Pad { name, buttons, rings, strips, dials, keys }
     }
 }
 
@@ -375,11 +352,7 @@ pub enum WindowIcon {
     /// A theme icon name, or an icon file's absolute path.
     Named(String),
     /// The window's own icon at its native size, rows of premultiplied ARGB.
-    Pixels {
-        width: u32,
-        height: u32,
-        pixels: Vec<u32>,
-    },
+    Pixels { width: u32, height: u32, pixels: Vec<u32> },
 }
 
 /// What `WindowIcon` answers: (name, width, height, pixels), a name for [`WindowIcon::Named`],
@@ -391,11 +364,9 @@ impl WindowIcon {
         match found {
             None => (String::new(), 0, 0, Vec::new()),
             Some(WindowIcon::Named(n)) => (n, 0, 0, Vec::new()),
-            Some(WindowIcon::Pixels {
-                width,
-                height,
-                pixels,
-            }) => (String::new(), width, height, pixels),
+            Some(WindowIcon::Pixels { width, height, pixels }) => {
+                (String::new(), width, height, pixels)
+            }
         }
     }
 
@@ -405,20 +376,14 @@ impl WindowIcon {
         }
         let fits =
             width > 0 && height > 0 && pixels.len() as u64 == u64::from(width) * u64::from(height);
-        fits.then_some(WindowIcon::Pixels {
-            width,
-            height,
-            pixels,
-        })
+        fits.then_some(WindowIcon::Pixels { width, height, pixels })
     }
 }
 
 /// The icon of the window whose process is one of `pids` (host pids, best first) or an ancestor
 /// of one, else of the window titled `title`.
 pub fn window_icon(pids: &[u32], title: &str) -> zbus::Result<Option<WindowIcon>> {
-    Ok(WindowIcon::from_wire(
-        call("WindowIcon", &(pids, title))?.body().deserialize()?,
-    ))
+    Ok(WindowIcon::from_wire(call("WindowIcon", &(pids, title))?.body().deserialize()?))
 }
 
 /// The saver `PreviewScreenSaver` shows: `[screensaver]`'s keys as Settings holds them, Apply or
@@ -487,10 +452,7 @@ pub fn watch_responding(mut changed: impl FnMut(Vec<Hung>) + Send + 'static) {
             std::thread::sleep(pause);
         }
     };
-    if let Err(e) = std::thread::Builder::new()
-        .name("responding".into())
-        .spawn(run)
-    {
+    if let Err(e) = std::thread::Builder::new().name("responding".into()).spawn(run) {
         log::warn!("not responding thread: {e}");
     }
 }
@@ -548,9 +510,7 @@ impl Start {
         let bytes = |s: &std::ffi::OsStr| s.as_bytes().to_vec();
         (
             self.argv.iter().map(|a| bytes(a)).collect(),
-            self.dir
-                .as_deref()
-                .map_or_else(Vec::new, |d| bytes(d.as_os_str())),
+            self.dir.as_deref().map_or_else(Vec::new, |d| bytes(d.as_os_str())),
             self.app.clone().unwrap_or_default(),
             self.entry,
             self.by_key,
@@ -648,10 +608,8 @@ async fn tray_proxy(conn: &zbus::Connection, owner: String) -> zbus::Result<zbus
 
 /// Whether error reply `e` proves Reprise made no start: no Reprise on the bus, or a refusal.
 fn not_taken(e: &zbus::Error) -> bool {
-    const REFUSED: [&str; 2] = [
-        "org.freedesktop.DBus.Error.AccessDenied",
-        "org.freedesktop.DBus.Error.InvalidArgs",
-    ];
+    const REFUSED: [&str; 2] =
+        ["org.freedesktop.DBus.Error.AccessDenied", "org.freedesktop.DBus.Error.InvalidArgs"];
     crate::error::name(e).is_some_and(|n| REFUSED.contains(&n.as_str()))
         || crate::application::nothing_took(e)
 }
@@ -720,13 +678,7 @@ mod tests {
         assert_eq!(task_windows(&new).unwrap(), std::slice::from_ref(&window));
         let old = (3u64, "org.kde.ark", 41u32, "notes.zip - Ark", true, 7u64);
         let old = call().build(&(vec![old],)).unwrap();
-        assert_eq!(
-            task_windows(&old).unwrap(),
-            [AppWindow {
-                icon: String::new(),
-                ..window
-            }]
-        );
+        assert_eq!(task_windows(&old).unwrap(), [AppWindow { icon: String::new(), ..window }]);
         let other = call().build(&(vec![1u32],)).unwrap();
         assert!(task_windows(&other).is_err());
     }
@@ -735,20 +687,14 @@ mod tests {
     fn a_start_crosses_the_bus_with_its_bytes_and_its_errno() {
         use std::os::unix::ffi::OsStringExt;
         let start = Start {
-            argv: vec![
-                "reprise-notepad".into(),
-                OsString::from_vec(b"/tmp/a\xff.txt".to_vec()),
-            ],
+            argv: vec!["reprise-notepad".into(), OsString::from_vec(b"/tmp/a\xff.txt".to_vec())],
             dir: Some(PathBuf::from("/srv/share")),
             app: Some("reprise-notepad".into()),
             entry: true,
             by_key: true,
         };
         assert_eq!(Start::from_wire(start.wire()), start);
-        let bare = Start {
-            argv: vec!["true".into()],
-            ..Start::default()
-        };
+        let bare = Start { argv: vec!["true".into()], ..Start::default() };
         assert_eq!(Start::from_wire(bare.wire()), bare, "no folder, no app");
         let missing = std::io::Error::from_raw_os_error(libc::ENOENT);
         let back = started_from_wire(started_wire(&Err(missing)));
@@ -799,31 +745,19 @@ mod tests {
         let Some(bus) = crate::testbus::bus_with_no_services() else {
             return;
         };
-        let start = Start {
-            argv: vec!["true".into()],
-            ..Start::default()
-        };
+        let start = Start { argv: vec!["true".into()], ..Start::default() };
         let cgroup = ("cgroup", "0::/user.slice/user-1000.slice/session-2.scope\n");
         let status = ("status", "NSpid:\t4242\n");
         let flatpak = crate::peer::tests::proc_showing(&[
-            (
-                "root/.flatpak-info",
-                "[Application]\nname=org.example.Tray\n",
-            ),
+            ("root/.flatpak-info", "[Application]\nname=org.example.Tray\n"),
             cgroup,
             status,
         ]);
         let hidden_root = crate::peer::tests::proc_showing(&[cgroup, status]);
-        std::fs::remove_dir(
-            hidden_root
-                .path()
-                .join(format!("{}/root", std::process::id())),
-        )
-        .unwrap();
-        let under = |proc: &tempfile::TempDir| Compositor {
-            proc: proc.path().to_path_buf(),
-            ..here()
-        };
+        std::fs::remove_dir(hidden_root.path().join(format!("{}/root", std::process::id())))
+            .unwrap();
+        let under =
+            |proc: &tempfile::TempDir| Compositor { proc: proc.path().to_path_buf(), ..here() };
         let other = Compositor { pid: 1, ..here() };
         zbus::block_on(async {
             let caller = crate::testbus::connect(&bus.1).await;
@@ -836,10 +770,7 @@ mod tests {
                 (under(&hidden_root), "a compositor whose root is hidden"),
             ] {
                 assert!(
-                    matches!(
-                        launch_on(&caller, &to, &start, LAUNCH_WAIT).await,
-                        Some(Ok(()))
-                    ),
+                    matches!(launch_on(&caller, &to, &start, LAUNCH_WAIT).await, Some(Ok(()))),
                     "{why} takes the start"
                 );
                 let windows = call_on(&caller, &to, "TaskWindows", &()).await;
@@ -921,10 +852,7 @@ mod tests {
         let Some(bus) = crate::testbus::bus_with_no_services() else {
             return;
         };
-        let start = Start {
-            argv: vec!["true".into()],
-            ..Start::default()
-        };
+        let start = Start { argv: vec!["true".into()], ..Start::default() };
         let got = zbus::block_on(async {
             let caller = crate::testbus::connect(&bus.1).await;
             let tray = crate::testbus::connect(&bus.1).await;
@@ -948,10 +876,7 @@ mod tests {
     /// no bus daemon runs here.
     fn launched(answer: Option<fn() -> zbus::fdo::Result<StartedWire>>) -> Option<Got> {
         let bus = crate::testbus::bus_with_no_services()?;
-        let start = Start {
-            argv: vec!["true".into()],
-            ..Start::default()
-        };
+        let start = Start { argv: vec!["true".into()], ..Start::default() };
         let got = zbus::block_on(async {
             let caller = crate::testbus::connect(&bus.1).await;
             let _tray = match answer {
@@ -987,26 +912,18 @@ mod tests {
         let Some(bus) = crate::testbus::bus_with_no_services() else {
             return;
         };
-        let start = Start {
-            argv: vec!["true".into()],
-            ..Start::default()
-        };
+        let start = Start { argv: vec!["true".into()], ..Start::default() };
         zbus::block_on(async {
             let caller = crate::testbus::connect(&bus.1).await;
             assert!(
-                launch_on(&caller, &here(), &start, LAUNCH_WAIT)
-                    .await
-                    .is_none(),
+                launch_on(&caller, &here(), &start, LAUNCH_WAIT).await.is_none(),
                 "no owner yet"
             );
             let tray = crate::testbus::connect(&bus.1).await;
             let answer = || Ok((0, String::new()));
             crate::testbus::serve(&tray, PATH, FakeTray { answer }).await;
             tray.request_name(NAME).await.unwrap();
-            assert!(matches!(
-                launch_on(&caller, &here(), &start, LAUNCH_WAIT).await,
-                Some(Ok(()))
-            ));
+            assert!(matches!(launch_on(&caller, &here(), &start, LAUNCH_WAIT).await, Some(Ok(()))));
         });
     }
 
@@ -1015,20 +932,13 @@ mod tests {
         let Some(bus) = crate::testbus::bus_with_no_services() else {
             return;
         };
-        let start = Start {
-            argv: vec!["true".into()],
-            ..Start::default()
-        };
+        let start = Start { argv: vec!["true".into()], ..Start::default() };
         zbus::block_on(async {
             let caller = crate::testbus::connect(&bus.1).await;
             let tray = crate::testbus::connect(&bus.1).await;
             crate::testbus::serve(&tray, PATH, OlderTray).await;
             tray.request_name(NAME).await.unwrap();
-            assert!(
-                launch_on(&caller, &here(), &start, LAUNCH_WAIT)
-                    .await
-                    .is_none()
-            );
+            assert!(launch_on(&caller, &here(), &start, LAUNCH_WAIT).await.is_none());
         });
     }
 

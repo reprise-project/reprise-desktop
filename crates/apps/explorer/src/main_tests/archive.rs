@@ -35,10 +35,7 @@ fn a_zip_opens_as_a_read_only_folder_that_up_leaves() {
     assert_eq!(names(&ex), ["docs", "top.txt"]);
 
     ex.select_paths(&[zip.join("top.txt")]);
-    assert!(
-        ex.selected_paths().is_empty(),
-        "no entry is a file to copy, cut or delete"
-    );
+    assert!(ex.selected_paths().is_empty(), "no entry is a file to copy, cut or delete");
     ex.select_paths(&[zip.join("docs")]);
     ex.open_selected(&mut ctx);
     assert_eq!(ex.place, Place::Archive(zip.clone(), "docs".into()));
@@ -48,11 +45,7 @@ fn a_zip_opens_as_a_read_only_folder_that_up_leaves() {
     assert_eq!(ex.place, Place::Archive(zip.clone(), PathBuf::new()));
     ex.run(Command::Up, &mut ctx);
     assert_eq!(ex.place, Place::Folder(dir.path().to_path_buf()));
-    assert_eq!(
-        ex.selected_paths(),
-        [zip],
-        "the archive is selected on the way out"
-    );
+    assert_eq!(ex.selected_paths(), [zip], "the archive is selected on the way out");
 }
 
 /// `outer.zip` in a fresh folder, holding `docs/pack.zip` ([`pack`]).
@@ -102,11 +95,7 @@ fn a_zip_opened_from_inside_a_zip_shows_its_place_in_it_and_up_goes_back_there()
     assert_eq!(ex.place, docs);
     let inner = ex.index_of(&outer.join("docs/pack.zip"));
     assert!(inner.is_some(), "the inner zip is listed");
-    assert_eq!(
-        ex.sv.selection.single(),
-        inner,
-        "the inner zip is selected on the way out"
-    );
+    assert_eq!(ex.sv.selection.single(), inner, "the inner zip is selected on the way out");
 }
 
 #[test]
@@ -141,8 +130,7 @@ fn thumbnails_are_asked_for_a_zips_pictures_but_not_a_tars_nor_a_huge_ones() {
     std::fs::write(dir.path().join("a.png"), "a").expect("write");
     std::fs::write(dir.path().join("notes.txt"), "a").expect("write");
     let huge = std::fs::File::create(dir.path().join("huge.png")).expect("create");
-    huge.set_len(repriseapp::thumbs::HELD_MAX + 1)
-        .expect("a sparse file");
+    huge.set_len(repriseapp::thumbs::HELD_MAX + 1).expect("a sparse file");
     for (name, asked) in [("album.zip", true), ("album.tar", false)] {
         let archive = dir.path().join(name);
         let made = std::process::Command::new("bsdtar")
@@ -156,9 +144,8 @@ fn thumbnails_are_asked_for_a_zips_pictures_but_not_a_tars_nor_a_huge_ones() {
         let mut ctx = test_ctx();
         let mut ex = test_explorer(Place::Archive(archive.clone(), PathBuf::new()), &mut ctx);
         wake_until(&mut ex, &mut ctx, |ex| ex.items.len() == 3);
-        ex.globs = std::sync::Arc::new(reprisefs::apps::MimeDb::parse([
-            "50:application/zip:*.zip\n",
-        ]));
+        ex.globs =
+            std::sync::Arc::new(reprisefs::apps::MimeDb::parse(["50:application/zip:*.zip\n"]));
         for it in ex.items.iter_mut().filter(|it| it.name.ends_with(".png")) {
             it.mime = Some("image/png".into());
         }
@@ -179,11 +166,7 @@ fn enter_opens_the_focused_unselected_first_entry_of_a_zip() {
     ex.select_paths(std::slice::from_ref(&zip));
     ex.event(crate::MAIN, Event::Key(key_in(keysym::RETURN)), &mut ctx);
     assert_eq!(names(&ex), ["docs", "top.txt"]);
-    assert_eq!(
-        ex.sv.selection.focus,
-        Some(0),
-        "the first entry has the focus"
-    );
+    assert_eq!(ex.sv.selection.focus, Some(0), "the first entry has the focus");
     assert!(ex.sv.selection.is_empty(), "nothing is selected");
     ex.event(crate::MAIN, Event::Key(key_in(keysym::RETURN)), &mut ctx);
     assert_eq!(ex.place, Place::Archive(zip, "docs".into()));
@@ -203,23 +186,15 @@ fn inside_a_compressed_folder_the_tree_picks_its_node() {
     let picked = |ex: &Explorer| (ex.tree.selected.as_ref()).and_then(|p| ex.place_of(p));
     let kids = |ex: &Explorer| -> Vec<String> {
         let node = (ex.tree.selected.as_ref()).and_then(|p| ex.tree.node(p));
-        node.map_or_else(Vec::new, |n| {
-            n.children.iter().map(|c| c.label.clone()).collect()
-        })
+        node.map_or_else(Vec::new, |n| n.children.iter().map(|c| c.label.clone()).collect())
     };
     wake_until(&mut ex, &mut ctx, |ex| ex.filling.is_empty());
-    assert_eq!(
-        kids(&ex),
-        ["pack.zip"],
-        "the folder holds the compressed folder's node"
-    );
+    assert_eq!(kids(&ex), ["pack.zip"], "the folder holds the compressed folder's node");
 
     ex.select_paths(std::slice::from_ref(&zip));
     ex.open_selected(&mut ctx);
     let inside = Place::Archive(zip.clone(), PathBuf::new());
-    wake_until(&mut ex, &mut ctx, |ex| {
-        ex.place == inside && ex.filling.is_empty()
-    });
+    wake_until(&mut ex, &mut ctx, |ex| ex.place == inside && ex.filling.is_empty());
     assert_eq!(picked(&ex), Some(inside.clone()));
     assert_eq!(kids(&ex), ["docs"], "the folders the archive lists");
     ex.run(Command::OpenNode, &mut ctx);
@@ -228,9 +203,7 @@ fn inside_a_compressed_folder_the_tree_picks_its_node() {
     ex.select_paths(&[zip.join("docs")]);
     ex.open_selected(&mut ctx);
     let docs = Place::Archive(zip, "docs".into());
-    wake_until(&mut ex, &mut ctx, |ex| {
-        ex.place == docs && ex.filling.is_empty()
-    });
+    wake_until(&mut ex, &mut ctx, |ex| ex.place == docs && ex.filling.is_empty());
     assert_eq!(picked(&ex), Some(docs));
 }
 
@@ -259,9 +232,7 @@ fn a_folder_inside_a_compressed_folder_has_a_plus_box_only_when_it_holds_a_folde
     ex.select_paths(std::slice::from_ref(&zip));
     ex.open_selected(&mut ctx);
     let inside = Place::Archive(zip, PathBuf::new());
-    wake_until(&mut ex, &mut ctx, |ex| {
-        ex.place == inside && ex.filling.is_empty()
-    });
+    wake_until(&mut ex, &mut ctx, |ex| ex.place == inside && ex.filling.is_empty());
     let node = (ex.tree.selected.as_ref()).and_then(|p| ex.tree.node(p));
     let kids: Vec<(&str, bool)> = (node.expect("the zip's node").children.iter())
         .map(|c| (c.label.as_str(), c.has_children))
@@ -275,10 +246,7 @@ fn a_compressed_folders_status_bar_totals_its_files() {
     let mut ctx = test_ctx();
     let ex = test_explorer(Place::Archive(zip.clone(), PathBuf::new()), &mut ctx);
     assert_eq!(names(&ex), ["docs", "top.txt"]);
-    assert_eq!(
-        ex.status.panels[1].text, "3 bytes",
-        "top.txt alone, the folder not counted"
-    );
+    assert_eq!(ex.status.panels[1].text, "3 bytes", "top.txt alone, the folder not counted");
 }
 
 #[test]
@@ -380,10 +348,7 @@ fn extract_all_picks_a_folder_and_shows_the_archives_folder_made_in_it() {
     );
     ex.extract_into(vec![zip], to.clone(), &ctx);
     ex.finish_extracts(reprisefs::progress::Decision::Abort, &mut ctx);
-    assert_eq!(
-        std::fs::read_to_string(to.join("pack/docs/a.txt")).expect("extracted"),
-        "inside"
-    );
+    assert_eq!(std::fs::read_to_string(to.join("pack/docs/a.txt")).expect("extracted"), "inside");
     assert_eq!(ex.place, Place::Folder(to.join("pack")));
 }
 
@@ -402,10 +367,7 @@ fn skip_all_in_an_extract_asks_no_more_and_names_the_archives_it_passed_over() {
     ex.extract_into(all, to.clone(), &ctx);
     wake_until(&mut ex, &mut ctx, |ex| ex.holds_a_job());
     let skip_all = reprisekit::controls::dlgtemplate::BUTTON_IDS[1];
-    ex.dialog_outcome(
-        reprisekit::controls::form::Event::Pressed(skip_all),
-        &mut ctx,
-    );
+    ex.dialog_outcome(reprisekit::controls::form::Event::Pressed(skip_all), &mut ctx);
     wake_until(&mut ex, &mut ctx, |ex| ex.extracting.is_none());
     assert!(to.join("pack/docs/a.txt").is_file());
     let Some(crate::dialogs::Dialog::Message { text, .. }) = ex.dialog() else {
@@ -437,16 +399,9 @@ fn a_zip_asks_about_what_cannot_be_read_and_names_what_it_left_out() {
     let Some(crate::dialogs::Dialog::Confirm(asked)) = ex.dialog() else {
         panic!("a question");
     };
-    assert!(
-        asked.text.starts_with("Cannot compress 'Docs/shut"),
-        "{}",
-        asked.text
-    );
+    assert!(asked.text.starts_with("Cannot compress 'Docs/shut"), "{}", asked.text);
     let skip_all = reprisekit::controls::dlgtemplate::BUTTON_IDS[1];
-    ex.dialog_outcome(
-        reprisekit::controls::form::Event::Pressed(skip_all),
-        &mut ctx,
-    );
+    ex.dialog_outcome(reprisekit::controls::form::Event::Pressed(skip_all), &mut ctx);
     wake_until(&mut ex, &mut ctx, |ex| ex.extracting.is_none());
     assert!(dir.path().join("Docs.zip").is_file());
     let Some(crate::dialogs::Dialog::Message { text, .. }) = ex.dialog() else {
@@ -454,9 +409,7 @@ fn a_zip_asks_about_what_cannot_be_read_and_names_what_it_left_out() {
     };
     assert!(
         text.starts_with("These items were not compressed:")
-            && ["shut1.txt", "shut2.txt"]
-                .iter()
-                .all(|n| text.contains(&format!("Docs/{n}"))),
+            && ["shut1.txt", "shut2.txt"].iter().all(|n| text.contains(&format!("Docs/{n}"))),
         "{text}"
     );
 
@@ -527,14 +480,8 @@ fn undo_after_extract_all_asks_then_takes_back_the_folder_it_made_and_nothing_el
     assert!(to.join("pack").exists(), "nothing goes before the answer");
     ex.dialog_outcome(reprisekit::controls::form::Event::Default, &mut ctx);
     ex.finish_puts(&mut ctx);
-    assert!(
-        !to.join("pack").exists(),
-        "Undo takes the extracted folder back"
-    );
-    assert_eq!(
-        std::fs::read_to_string(to.join("kept.txt")).expect("kept"),
-        "kept"
-    );
+    assert!(!to.join("pack").exists(), "Undo takes the extracted folder back");
+    assert_eq!(std::fs::read_to_string(to.join("kept.txt")).expect("kept"), "kept");
     assert!(zip.is_file(), "the archive stays");
 }
 
@@ -547,25 +494,17 @@ fn a_merged_extract_here_leaves_undo_nothing_from_before_it_to_reach() {
     let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
     let entry = reprisefs::undo::Undoable::New(made.clone(), reprisefs::undo::file_id(&made));
     ex.record_undos(&ctx, move |u| u.push(entry));
-    wake_until(&mut ex, &mut ctx, |ex| {
-        ex.undo == Some(reprisefs::undo::Label::New)
-    });
+    wake_until(&mut ex, &mut ctx, |ex| ex.undo == Some(reprisefs::undo::Label::New));
 
     ex.select_paths(std::slice::from_ref(&zip));
     ex.extract(true, &mut ctx);
     ex.finish_extracts(reprisefs::progress::Decision::Abort, &mut ctx);
-    assert!(
-        dir.path().join("top.txt").is_file(),
-        "merged into the folder"
-    );
+    assert!(dir.path().join("top.txt").is_file(), "merged into the folder");
     wake_until(&mut ex, &mut ctx, |ex| ex.undo_edits_pending == 0);
     assert_eq!(ex.undo, None);
     ex.undo_last(&mut ctx);
     ex.finish_puts(&mut ctx);
-    assert!(
-        made.is_dir(),
-        "the entry from before the extraction is gone"
-    );
+    assert!(made.is_dir(), "the entry from before the extraction is gone");
 }
 
 #[test]
@@ -664,10 +603,7 @@ fn a_script_in_a_compressed_folder_opens_only_to_be_read_in_notepad() {
         assert_eq!(argv[0], "reprise-notepad", "{name}");
         let copy = Path::new(&argv[1]);
         assert!(reprisefs::archive::is_copy(copy) && copy.ends_with(name));
-        let mode = std::fs::metadata(copy)
-            .expect("copied")
-            .permissions()
-            .mode();
+        let mode = std::fs::metadata(copy).expect("copied").permissions().mode();
         assert_eq!(mode & 0o777, 0o400, "{name} runs for nobody");
 
         ex.open_selected(&mut ctx);
@@ -698,16 +634,10 @@ fn a_compressed_folder_says_how_many_links_it_leaves_out() {
     assert_eq!(names(&ex), ["a.txt"]);
     ex.refresh_chrome(&mut ctx);
     let said = |ex: &Explorer| ex.status.panels[0].text.clone();
-    assert_eq!(
-        said(&ex),
-        "1 object (1 link not shown; Extract All brings it out)"
-    );
+    assert_eq!(said(&ex), "1 object (1 link not shown; Extract All brings it out)");
     ex.folders.show_hidden = true;
     ex.refresh_chrome(&mut ctx);
-    assert_eq!(
-        said(&ex),
-        "1 object (2 links not shown; Extract All brings them out)"
-    );
+    assert_eq!(said(&ex), "1 object (2 links not shown; Extract All brings them out)");
     ex.select_paths(&[zip.join("a.txt")]);
     ex.refresh_chrome(&mut ctx);
     assert_eq!(said(&ex), "1 object selected");
@@ -719,11 +649,7 @@ fn a_typed_address_inside_an_archive_opens_that_folder() {
     let mut ctx = test_ctx();
     let here = Place::Folder(dir.path().to_path_buf());
     let mut ex = test_explorer(here.clone(), &mut ctx);
-    ex.navigate(
-        &format!("{}/docs/", zip.display()),
-        |d| d.is_dir(),
-        &mut ctx,
-    );
+    ex.navigate(&format!("{}/docs/", zip.display()), |d| d.is_dir(), &mut ctx);
     wake_until(&mut ex, &mut ctx, |ex| ex.place != here);
     assert_eq!(ex.place, Place::Archive(zip.clone(), "docs".into()));
     assert_eq!(names(&ex), ["a.txt"]);
@@ -757,9 +683,7 @@ fn a_start_address_inside_an_archive_opens_that_folder() {
     let mut ctx = test_ctx();
     let start = parse_args([zip.join("docs").into_os_string()]);
     let mut ex = Explorer::open(start, |d| d.is_dir(), test_explorer, &mut ctx);
-    wake_until(&mut ex, &mut ctx, |ex| {
-        matches!(ex.place, Place::Archive(..))
-    });
+    wake_until(&mut ex, &mut ctx, |ex| matches!(ex.place, Place::Archive(..)));
     assert_eq!(ex.place, Place::Archive(zip, "docs".into()));
     assert_eq!(names(&ex), ["a.txt"]);
     assert!(!ex.history.can_back());
@@ -773,10 +697,7 @@ fn a_start_address_of_no_folder_in_an_archive_opens_home_and_says_it_cannot_be_f
     let start = parse_args([missing.clone().into_os_string()]);
     let mut ex = Explorer::open(start, |d| d.is_dir(), test_explorer, &mut ctx);
     wake_until(&mut ex, &mut ctx, |ex| ex.dialog().is_some());
-    let text = format!(
-        "Cannot find '{}'. Check the spelling and try again.",
-        missing.display()
-    );
+    let text = format!("Cannot find '{}'. Check the spelling and try again.", missing.display());
     assert!(
         matches!(ex.dialog(), Some(Dialog::Message { text: t, .. }) if *t == text),
         "a box says {text}"
@@ -805,15 +726,10 @@ fn copy_in_a_compressed_folder_puts_copies_of_the_picked_entries_on_the_clipboar
     let mut ex = test_explorer(Place::Archive(zip.clone(), PathBuf::new()), &mut ctx);
     ex.select_paths(&[zip.join("docs"), zip.join("top.txt")]);
     let cut = ex.run(Command::Cut, &mut ctx);
-    assert!(
-        cut.copy_files.is_none(),
-        "nothing is cut from a read-only place"
-    );
+    assert!(cut.copy_files.is_none(), "nothing is cut from a read-only place");
     assert!(ex.extracting.is_none());
     ex.run(Command::Copy, &mut ctx);
-    let clip = finish_copies(&mut ex, &mut ctx)
-        .copy_files
-        .expect("the copies go on the clipboard");
+    let clip = finish_copies(&mut ex, &mut ctx).copy_files.expect("the copies go on the clipboard");
     assert!(!clip.cut);
     let [docs, top] = &clip.paths[..] else {
         panic!("one copy per picked entry: {:?}", clip.paths);
@@ -823,10 +739,7 @@ fn copy_in_a_compressed_folder_puts_copies_of_the_picked_entries_on_the_clipboar
         (docs.file_name(), top.file_name()),
         (Some("docs".as_ref()), Some("top.txt".as_ref()))
     );
-    assert_eq!(
-        std::fs::read_to_string(docs.join("a.txt")).expect("copied"),
-        "inside"
-    );
+    assert_eq!(std::fs::read_to_string(docs.join("a.txt")).expect("copied"), "inside");
     assert_eq!(std::fs::read_to_string(top).expect("copied"), "top");
 }
 
@@ -853,9 +766,7 @@ fn what_comes_out_of_a_zip_off_an_encrypted_drive_stays_out_of_the_cache_folder(
     ex.run(Command::Copy, &mut ctx);
     let clip = finish_copies(&mut ex, &mut ctx).copy_files;
     let copied = clip.expect("the copy goes on the clipboard").paths;
-    let top = (copied.iter())
-        .find(|p| p.ends_with("top.txt"))
-        .expect("copied");
+    let top = (copied.iter()).find(|p| p.ends_with("top.txt")).expect("copied");
     for copy in [&opened, top] {
         assert!(copy.starts_with(&memory), "{}", copy.display());
         assert!(reprisefs::archive::is_copy(copy));
@@ -888,11 +799,7 @@ fn what_comes_out_of_a_zip_off_an_encrypted_drive_stays_out_of_the_cache_folder(
     wake_until(&mut ex, &mut ctx, |ex| {
         ex.undo.is_some() && dest.join("top.txt").exists() && !staged.exists()
     });
-    assert_eq!(
-        ex.undo,
-        Some(reprisefs::undo::Label::Copy),
-        "Undo takes it away, not back"
-    );
+    assert_eq!(ex.undo, Some(reprisefs::undo::Label::Copy), "Undo takes it away, not back");
     assert_eq!(std::fs::read_dir(&dest).expect("list").count(), 1);
 }
 
@@ -903,21 +810,14 @@ fn a_window_lets_go_of_the_copies_on_the_clipboard_once_their_drive_went() {
     let mut ex = test_explorer(Place::Computer, &mut ctx);
     for (store, held) in [
         (Store::Memory(None), true),
-        (
-            Store::Memory(Some(b"1 0 /run/media/u/VAULT".to_vec())),
-            false,
-        ),
+        (Store::Memory(Some(b"1 0 /run/media/u/VAULT".to_vec())), false),
     ] {
         // A sweep on a thread can take a gone drive's folder before it is held.
         let scratch = (0..100).find_map(|_| Scratch::new(&store).ok());
         ex.clip_scratch.0 = Some(scratch.expect("a scratch folder"));
         ex.wake(&mut ctx);
-        assert!(
-            ex.clip_scratch.0.is_some(),
-            "the mount table did not change"
-        );
-        ex.mounts_moved
-            .store(true, std::sync::atomic::Ordering::Release);
+        assert!(ex.clip_scratch.0.is_some(), "the mount table did not change");
+        ex.mounts_moved.store(true, std::sync::atomic::Ordering::Release);
         ex.wake(&mut ctx);
         assert_eq!(ex.clip_scratch.0.is_some(), held, "{store:?}");
     }
@@ -954,10 +854,7 @@ fn copy_to_folder_out_of_a_compressed_folder_asks_before_replacing_as_a_copy_doe
         matches!(ex.dialog(), Some(Dialog::Replace(_))),
         "top.txt asks before it replaces what is there"
     );
-    assert_eq!(
-        std::fs::read_to_string(to.join("top.txt")).expect("kept"),
-        "old"
-    );
+    assert_eq!(std::fs::read_to_string(to.join("top.txt")).expect("kept"), "old");
 }
 
 /// The scratch folder the copy out running fills.
@@ -1008,22 +905,14 @@ fn a_copy_onto_the_clipboard_during_a_paste_of_the_last_ones_leaves_the_paste_it
     ex.select_paths(&[zip.join("docs")]);
     ex.run(Command::Copy, &mut ctx);
     let first = copying_into(&ex);
-    let clip = finish_copies(&mut ex, &mut ctx)
-        .copy_files
-        .expect("the copies go on the clipboard");
+    let clip = finish_copies(&mut ex, &mut ctx).copy_files.expect("the copies go on the clipboard");
     ex.put_all(&clip.paths, &to, &|_| Some(DropOp::Copy), true, &mut ctx);
     ex.select_paths(&[zip.join("top.txt")]);
     ex.run(Command::Copy, &mut ctx);
     finish_copies(&mut ex, &mut ctx);
-    assert!(
-        first.join("docs/a.txt").exists(),
-        "the paste still holds what it reads"
-    );
+    assert!(first.join("docs/a.txt").exists(), "the paste still holds what it reads");
     wake_until(&mut ex, &mut ctx, |ex| ex.puts_idle() && !first.exists());
-    assert_eq!(
-        std::fs::read_to_string(to.join("docs/a.txt")).expect("pasted"),
-        "inside"
-    );
+    assert_eq!(std::fs::read_to_string(to.join("docs/a.txt")).expect("pasted"), "inside");
 }
 
 #[test]
@@ -1038,13 +927,8 @@ fn copy_to_folder_out_of_a_compressed_folder_lets_go_of_its_copies_once_put() {
     let scratch = copying_into(&ex);
     finish_copies(&mut ex, &mut ctx);
     assert!(scratch.exists(), "the put holds the copies");
-    wake_until(&mut ex, &mut ctx, |_| {
-        to.join("docs/a.txt").exists() && !scratch.exists()
-    });
-    assert_eq!(
-        std::fs::read_to_string(to.join("docs/a.txt")).expect("put"),
-        "inside"
-    );
+    wake_until(&mut ex, &mut ctx, |_| to.join("docs/a.txt").exists() && !scratch.exists());
+    assert_eq!(std::fs::read_to_string(to.join("docs/a.txt")).expect("put"), "inside");
 }
 
 /// The text of the box about links that a copy out left out, once one is up.
@@ -1105,11 +989,7 @@ fn extract_in_a_compressed_folder_puts_the_selection_beside_the_zip_with_its_dat
     let mut ex = test_explorer(Place::Archive(zip.clone(), PathBuf::from("docs")), &mut ctx);
     assert_eq!(ex.extract_folder().as_deref(), Some(dir.path()));
     let name = dir.path().file_name().and_then(|n| n.to_str());
-    assert_eq!(
-        ex.menu_state().extract_entries.as_deref(),
-        name,
-        "the item menu says where to"
-    );
+    assert_eq!(ex.menu_state().extract_entries.as_deref(), name, "the item menu says where to");
     ex.select_paths(&[zip.join("docs/a.txt")]);
     ex.run(Command::ExtractEntries, &mut ctx);
     finish_copies(&mut ex, &mut ctx);
@@ -1147,14 +1027,8 @@ fn closing_explorer_hands_the_copies_on_its_clipboard_to_the_day_old_sweep() {
     let copies = copying_into(&ex);
     finish_copies(&mut ex, &mut ctx);
     drop(ex);
-    assert!(
-        copies.join("top.txt").exists(),
-        "the clipboard history may still paste them"
-    );
-    let mode = std::fs::metadata(&copies)
-        .expect("kept")
-        .permissions()
-        .mode();
+    assert!(copies.join("top.txt").exists(), "the clipboard history may still paste them");
+    let mode = std::fs::metadata(&copies).expect("kept").permissions().mode();
     assert_eq!(mode & 0o7777, 0o1700, "marked handed over");
 }
 
@@ -1165,8 +1039,7 @@ fn a_compressed_tars_seconds_land_in_the_folder_shown() {
     let old = (now.expect("a clock").as_secs() - 400 * 24 * 60 * 60) | 1;
     let f = std::fs::File::create(dir.path().join("old.txt")).expect("write");
     let at = std::time::UNIX_EPOCH + std::time::Duration::from_secs(old);
-    f.set_times(std::fs::FileTimes::new().set_modified(at))
-        .expect("date it");
+    f.set_times(std::fs::FileTimes::new().set_modified(at)).expect("date it");
     let made = std::process::Command::new("bsdtar")
         .current_dir(dir.path())
         .args(["-czf", "old.tar.gz", "old.txt"])
@@ -1176,11 +1049,7 @@ fn a_compressed_tars_seconds_land_in_the_folder_shown() {
     let tgz = dir.path().join("old.tar.gz");
     let mut ctx = test_ctx();
     let mut ex = test_explorer(Place::Archive(tgz, PathBuf::new()), &mut ctx);
-    let dated = |ex: &Explorer| {
-        ex.items
-            .first()
-            .is_some_and(|i| i.modified == Some(old as i64))
-    };
+    let dated = |ex: &Explorer| ex.items.first().is_some_and(|i| i.modified == Some(old as i64));
     wake_until(&mut ex, &mut ctx, dated);
 }
 
@@ -1266,10 +1135,7 @@ fn an_encrypted_zip_asks_its_password_until_one_opens_it_then_not_again_in_the_w
     give_password(&mut ex, "pw", &mut ctx);
     wake_until(&mut ex, &mut ctx, |ex| names(ex) == ["a.txt"]);
     assert!(ex.dialog().is_none(), "the box went");
-    assert!(
-        !ex.menu_state().into_zip,
-        "an opened password zip takes no pastes"
-    );
+    assert!(!ex.menu_state().into_zip, "an opened password zip takes no pastes");
 
     ex.app_index = opener_index();
     ex.select_paths(&[zip.join("a.txt")]);
@@ -1308,11 +1174,7 @@ fn delete_in_an_opened_password_zip_says_it_is_password_protected() {
         }
         ex.dismiss_up(&mut ctx);
     }
-    assert_eq!(
-        std::fs::read(&zip).expect("read"),
-        before,
-        "the zip as it was"
-    );
+    assert_eq!(std::fs::read(&zip).expect("read"), before, "the zip as it was");
 }
 
 #[test]
@@ -1321,15 +1183,9 @@ fn the_password_box_waits_for_the_window_to_first_hold_the_keyboard() {
     let mut ctx = test_ctx();
     let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
     ex.go(Place::Archive(zip, PathBuf::new()), &mut ctx);
-    assert!(
-        ex.dialog().is_none(),
-        "no box while another window has the keyboard"
-    );
+    assert!(ex.dialog().is_none(), "no box while another window has the keyboard");
     ex.event(crate::MAIN, Event::Focus(true), &mut ctx);
-    assert!(
-        password_box(&ex).is_some(),
-        "the box comes up with the keyboard"
-    );
+    assert!(password_box(&ex).is_some(), "the box comes up with the keyboard");
 }
 
 #[test]
@@ -1358,9 +1214,7 @@ fn a_narrowing_miss_over_a_locked_zip_searches_again_from_the_root() {
     ex.go(Place::Archive(zip, PathBuf::new()), &mut ctx);
     ex.dialog_event(Event::Key(key_in(keysym::ESCAPE)), &mut ctx);
     ex.search_focus();
-    ex.navrow
-        .search
-        .key(reprisekit::textedit::EditKey::Insert("abc".into()));
+    ex.navrow.search.key(reprisekit::textedit::EditKey::Insert("abc".into()));
     let t0 = std::time::Instant::now();
     ex.follow_search_text(t0, &mut ctx);
     ex.follow_search_text(t0 + crate::search::NARROW_AFTER, &mut ctx);
@@ -1397,10 +1251,7 @@ fn a_cancelled_password_box_leaves_a_note_whose_button_asks_again() {
     let b = node.bounds().unwrap();
     let (x, y) = (((b.x0 + b.x1) / 2.0) as i32, ((b.y0 + b.y1) / 2.0) as i32);
     ex.event(crate::MAIN, press_at(x, y, 5000), &mut ctx);
-    assert!(
-        password_box(&ex).is_none(),
-        "the button acts on its release"
-    );
+    assert!(password_box(&ex).is_none(), "the button acts on its release");
     ex.event(crate::MAIN, release_at(x, y), &mut ctx);
     assert!(password_box(&ex).is_some(), "the button asks again");
     ex.dialog_event(Event::Key(key_in(keysym::ESCAPE)), &mut ctx);
@@ -1412,10 +1263,7 @@ fn a_cancelled_password_box_leaves_a_note_whose_button_asks_again() {
     assert!(password_box(&ex).is_none(), "Alt+E is the Edit menu's");
     ex.event(crate::MAIN, Event::Key(key_in(keysym::ESCAPE)), &mut ctx);
     ex.event(crate::MAIN, alt('p'), &mut ctx);
-    assert!(
-        password_box(&ex).is_some(),
-        "Alt+P is the button's access key"
-    );
+    assert!(password_box(&ex).is_some(), "Alt+P is the button's access key");
 }
 
 #[test]
@@ -1434,10 +1282,7 @@ fn extract_all_of_an_encrypted_zip_asks_its_password_until_one_opens_it() {
     wake_until_seen(&mut ex, &mut ctx, wrong, up);
     give_password(&mut ex, "pw", &mut ctx);
     ex.finish_extracts(reprisefs::progress::Decision::Abort, &mut ctx);
-    assert_eq!(
-        std::fs::read_to_string(to.join("locked/a.txt")).expect("extracted"),
-        "secret"
-    );
+    assert_eq!(std::fs::read_to_string(to.join("locked/a.txt")).expect("extracted"), "secret");
 }
 
 /// Types `first` and `again` into Add a Password's two fields and presses Enter.
@@ -1536,20 +1381,14 @@ fn a_cancelled_add_a_password_writes_nothing_and_a_zip_with_one_says_so() {
     let mut ex = adding_password(&zip, &mut ctx);
     type_in(&mut ex, "pw", &mut ctx);
     ex.dialog_event(Event::Key(key_in(keysym::ESCAPE)), &mut ctx);
-    assert!(
-        ex.dialog().is_none() && ex.extracting.is_none(),
-        "Cancel starts no job"
-    );
+    assert!(ex.dialog().is_none() && ex.extracting.is_none(), "Cancel starts no job");
     assert_eq!(std::fs::read(&zip).expect("read"), before);
 
     let (_dir, locked) = locked();
     let mut ex = rekeying(&locked, Rekey::Add, &mut ctx);
     wake_until(&mut ex, &mut ctx, |ex| {
         message(ex).is_some_and(|m| {
-            m == (
-                "Add Password",
-                "Cannot add a password to locked.zip: it already has a password.",
-            )
+            m == ("Add Password", "Cannot add a password to locked.zip: it already has a password.")
         })
     });
 }
@@ -1622,10 +1461,7 @@ fn a_password_added_or_removed_leaves_undo_nothing_from_before_it_to_reach() {
     assert_eq!(ex.undo, None, "Remove Password... clears the history");
     ex.undo_last(&mut ctx);
     ex.finish_puts(&mut ctx);
-    assert!(
-        made.is_dir(),
-        "the entry from before the password job is gone"
-    );
+    assert!(made.is_dir(), "the entry from before the password job is gone");
 }
 
 #[test]
@@ -1637,10 +1473,7 @@ fn change_password_asks_the_old_one_then_the_new_one_twice() {
     old_key_box(&mut ex, &zip, "", &mut ctx);
     give_password(&mut ex, "pw", &mut ctx);
     wake_until(&mut ex, &mut ctx, |ex| {
-        matches!(
-            password_box(ex),
-            Some((_, Unlocks::NewKey { old: Some(_), .. }))
-        )
+        matches!(password_box(ex), Some((_, Unlocks::NewKey { old: Some(_), .. })))
     });
     give_twice(&mut ex, "new", "new", &mut ctx);
     assert!(ex.dialog().is_none(), "the box went");
@@ -1666,10 +1499,7 @@ fn a_change_password_job_that_fails_says_so_in_a_box_titled_for_changing_it() {
     wake_until(&mut ex, &mut ctx, |ex| message(ex).is_some());
     assert_eq!(
         message(&ex),
-        Some((
-            "Change Password",
-            "Cannot change the password of locked.zip: it has no password."
-        ))
+        Some(("Change Password", "Cannot change the password of locked.zip: it has no password."))
     );
 }
 

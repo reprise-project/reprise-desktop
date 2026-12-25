@@ -82,10 +82,7 @@ thread_local! {
     static BELOW: RefCell<Option<Below>> = const { RefCell::new(None) };
 }
 static ENDED: Condvar = Condvar::new();
-static HOOKS: Mutex<Hooks> = Mutex::new(Hooks {
-    hooks: Vec::new(),
-    unheard: None,
-});
+static HOOKS: Mutex<Hooks> = Mutex::new(Hooks { hooks: Vec::new(), unheard: None });
 
 #[derive(Default)]
 struct Hooks {
@@ -115,9 +112,8 @@ impl Hooks {
 pub fn when_linked_folder_answers(hook: impl Fn(&Path) + Send + Sync + 'static) {
     let hook: Hook = Arc::new(hook);
     if let Some(path) = lock(&HOOKS).add(hook.clone()) {
-        let spawned = std::thread::Builder::new()
-            .name("linked-apps".into())
-            .spawn(move || hook(&path));
+        let spawned =
+            std::thread::Builder::new().name("linked-apps".into()).spawn(move || hook(&path));
         if let Err(e) = spawned {
             log::warn!("apps: no thread to call a new hook: {e}");
         }
@@ -215,10 +211,7 @@ where
 
 /// Runs `job` as a listing, whose links below spend a [`Below`] of their own.
 fn below_links<T>(job: impl FnOnce() -> T) -> T {
-    BELOW.set(Some(Below {
-        left: BELOW_WAIT,
-        running: Arc::new(AtomicUsize::new(0)),
-    }));
+    BELOW.set(Some(Below { left: BELOW_WAIT, running: Arc::new(AtomicUsize::new(0)) }));
     let found = job();
     BELOW.set(None);
     found
@@ -235,9 +228,7 @@ fn wait_ended<'a>(
     busy: impl FnMut(&mut BTreeMap<Key, Held>) -> bool,
 ) -> MutexGuard<'a, BTreeMap<Key, Held>> {
     let started = Instant::now();
-    let held = (ENDED.wait_timeout_while(held, wait, busy))
-        .unwrap_or_else(|e| e.into_inner())
-        .0;
+    let held = (ENDED.wait_timeout_while(held, wait, busy)).unwrap_or_else(|e| e.into_inner()).0;
     BELOW.with_borrow_mut(|b| {
         if let Some(b) = b {
             b.left = b.left.saturating_sub(started.elapsed());
@@ -277,18 +268,16 @@ fn start(key: &Key, entry: &mut Held) -> Option<u64> {
     if let Some(r) = &running {
         r.fetch_add(1, Ordering::SeqCst);
     }
-    let spawned = std::thread::Builder::new()
-        .name("linked-apps".into())
-        .spawn(move || {
-            relist(n);
-            if let Some(r) = counted {
-                // Under the lock, so a listing waiting for a free thread sees it.
-                let held = lock(&HELD);
-                r.fetch_sub(1, Ordering::SeqCst);
-                drop(held);
-                ENDED.notify_all();
-            }
-        });
+    let spawned = std::thread::Builder::new().name("linked-apps".into()).spawn(move || {
+        relist(n);
+        if let Some(r) = counted {
+            // Under the lock, so a listing waiting for a free thread sees it.
+            let held = lock(&HELD);
+            r.fetch_sub(1, Ordering::SeqCst);
+            drop(held);
+            ENDED.notify_all();
+        }
+    });
     if let Err(e) = spawned {
         log::warn!("apps: no thread to list {}: {e}", key.0.display());
         if let Some(r) = running {
@@ -358,18 +347,16 @@ fn poll_while_any(held: &BTreeMap<Key, Held>) {
     if cfg!(test) || !starts(held, !lock(&HOOKS).hooks.is_empty(), &POLLING) {
         return;
     }
-    let spawned = std::thread::Builder::new()
-        .name("linked-apps-poll".into())
-        .spawn(|| {
-            loop {
-                std::thread::sleep(POLL);
-                let mut held = lock(&HELD);
-                if ends(&held, &POLLING) {
-                    return;
-                }
-                poll(&mut held, |_| true);
+    let spawned = std::thread::Builder::new().name("linked-apps-poll".into()).spawn(|| {
+        loop {
+            std::thread::sleep(POLL);
+            let mut held = lock(&HELD);
+            if ends(&held, &POLLING) {
+                return;
             }
-        });
+            poll(&mut held, |_| true);
+        }
+    });
     if let Err(e) = spawned {
         POLLING.store(false, Ordering::SeqCst);
         log::warn!("apps: linked folders are not listed again: {e}");
@@ -438,10 +425,7 @@ mod tests {
     #[test]
     fn the_poll_thread_runs_only_while_a_folder_is_polled_and_a_hook_hears() {
         let entry = |path: &str, polled| {
-            let held = Held {
-                polled,
-                ..Held::default()
-            };
+            let held = Held { polled, ..Held::default() };
             ((PathBuf::from(path), None), held)
         };
         let polling = AtomicBool::new(false);
@@ -476,21 +460,11 @@ mod tests {
 
         let started = Instant::now();
         assert_eq!(list(path, held), None);
-        assert!(
-            started.elapsed() >= WAIT,
-            "the first listing waits {WAIT:?}"
-        );
+        assert!(started.elapsed() >= WAIT, "the first listing waits {WAIT:?}");
         let again = Instant::now();
         assert_eq!(list(path, held), None);
-        assert!(
-            again.elapsed() < WAIT / 2,
-            "a held folder is skipped at once"
-        );
-        assert_eq!(
-            CALLS.load(Ordering::SeqCst),
-            1,
-            "a held folder is listed once"
-        );
+        assert!(again.elapsed() < WAIT / 2, "a held folder is skipped at once");
+        assert_eq!(CALLS.load(Ordering::SeqCst), 1, "a held folder is listed once");
 
         OPEN.store(true, Ordering::SeqCst);
         settled(path);
@@ -502,11 +476,7 @@ mod tests {
     fn a_folder_answering_past_the_wait_every_time_gives_one_rescan_and_stays_listed() {
         let path = Path::new("/reprise-test/linked-slow");
         let hooks = hooked(path);
-        assert_eq!(
-            list(path, || past_the_wait(9)),
-            None,
-            "the first walk goes on without it"
-        );
+        assert_eq!(list(path, || past_the_wait(9)), None, "the first walk goes on without it");
         settled(path);
         assert_eq!(calls(&hooks, 1), 1, "its first answer rescans");
         for _ in 0..2 {
@@ -518,11 +488,7 @@ mod tests {
             settled(path);
         }
         std::thread::sleep(Duration::from_millis(200));
-        assert_eq!(
-            hooks.load(Ordering::SeqCst),
-            1,
-            "the same answer rescans no more"
-        );
+        assert_eq!(hooks.load(Ordering::SeqCst), 1, "the same answer rescans no more");
     }
 
     #[test]
@@ -533,11 +499,7 @@ mod tests {
         assert_eq!(list(path, || past_the_wait(4)), Some(4));
         settled(path);
         assert_eq!(list(path, || 4), Some(4));
-        assert_eq!(
-            hooks.load(Ordering::SeqCst),
-            0,
-            "an unchanged answer rescans nothing"
-        );
+        assert_eq!(hooks.load(Ordering::SeqCst), 0, "an unchanged answer rescans nothing");
     }
 
     #[test]
@@ -712,9 +674,7 @@ mod tests {
         let dir = Path::new("/reprise-test/linked-many");
         let started = Instant::now();
         let found = below_links(|| {
-            (0..20)
-                .filter_map(|i| read_file(&dir.join(i.to_string()), hung))
-                .count()
+            (0..20).filter_map(|i| read_file(&dir.join(i.to_string()), hung)).count()
         });
         let waited = started.elapsed();
         let out = (lock(&HELD).iter())

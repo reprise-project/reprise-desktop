@@ -21,14 +21,9 @@ fn word_cut(s: &str, cut: usize, room: usize) -> Option<usize> {
     if s[cut..].starts_with(char::is_whitespace) {
         return Some(cut);
     }
-    let start = s[..cut]
-        .char_indices()
-        .rfind(|(_, c)| c.is_whitespace())
-        .map(|(j, c)| j + c.len_utf8())?;
-    let word = s[start..]
-        .split(char::is_whitespace)
-        .next()
-        .unwrap_or_default();
+    let start =
+        s[..cut].char_indices().rfind(|(_, c)| c.is_whitespace()).map(|(j, c)| j + c.len_utf8())?;
+    let word = s[start..].split(char::is_whitespace).next().unwrap_or_default();
     (!s[..start].trim_end().is_empty() && word.chars().count() <= room).then_some(start)
 }
 
@@ -47,11 +42,7 @@ mod tests {
         assert_eq!(shorten("short".into(), 5), "short");
         assert_eq!(shorten("abcdefgh".into(), 6), "abc...");
         assert_eq!(shorten("héllo wörld".into(), 8), "héllo...");
-        assert_eq!(
-            shorten("ab cdefgh".into(), 6),
-            "ab...",
-            "no space before the dots"
-        );
+        assert_eq!(shorten("ab cdefgh".into(), 6), "ab...", "no space before the dots");
         assert_eq!(shorten("日本語のテキストです".into(), 7), "日本語の...");
         assert_eq!(
             shorten("a long wörds here".into(), 12),
@@ -59,10 +50,7 @@ mod tests {
             "cuts before the word it would split"
         );
         assert_eq!(shorten("aaa bbb ccc".into(), 10), "aaa bbb...");
-        assert_eq!(
-            shorten("x https://example.org/a".into(), 12),
-            "x https:/..."
-        );
+        assert_eq!(shorten("x https://example.org/a".into(), 12), "x https:/...");
         assert_eq!(shorten("  abcdefgh".into(), 8), "  abc...");
         assert_eq!(shorten("日本語 のテキストです".into(), 8), "日本語 の...");
         let long = shorten("é".repeat(1000), 255);

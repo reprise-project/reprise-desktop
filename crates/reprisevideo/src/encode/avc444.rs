@@ -71,10 +71,7 @@ impl Planes444 {
             height,
         };
         for row in 0..height as usize {
-            for &[a, g, c, _] in data[row * stride..][..width as usize * 4]
-                .as_chunks::<4>()
-                .0
-            {
+            for &[a, g, c, _] in data[row * stride..][..width as usize * 4].as_chunks::<4>().0 {
                 let (r, b) = if rgb_first { (a, c) } else { (c, a) };
                 let [y, u, v] = colour::yuv(r, g, b);
                 p.y.push(y);
@@ -127,10 +124,7 @@ struct Taken<'a>(usize, &'a Budget);
 
 impl Budget {
     fn new(total: usize) -> Budget {
-        Budget {
-            total,
-            busy: AtomicUsize::new(0),
-        }
+        Budget { total, busy: AtomicUsize::new(0) }
     }
 
     /// Up to `want` of the threads no one else holds.
@@ -221,12 +215,7 @@ struct Band<'a> {
 
 impl Band<'_> {
     fn convert(self, src: Rgb, read: Rect, layout: AuxLayout, w: usize) {
-        let Band {
-            top,
-            main,
-            mut aux,
-            blocks,
-        } = self;
+        let Band { top, main, mut aux, blocks } = self;
         let mb = MACROBLOCK as usize;
         let rows = blocks.len() / (w / mb) * mb;
         let last = src.size.1 as usize - 1;
@@ -297,10 +286,7 @@ impl Band<'_> {
         }
         for c in 0..rows / 2 {
             let (lo, hi) = match rows_in(top + 2 * c) {
-                true => (
-                    left.next_multiple_of(2).min(w),
-                    right.next_multiple_of(2).min(w),
-                ),
+                true => (left.next_multiple_of(2).min(w), right.next_multiple_of(2).min(w)),
                 false => (w, w),
             };
             keep_outside(&main.uv, &mut aux.uv, c, lo, hi, w);
@@ -310,10 +296,7 @@ impl Band<'_> {
 
 /// Row `r` of `aux` takes `main`'s bytes outside `lo..hi`.
 fn keep_outside(main: &PlaneMut, aux: &mut PlaneMut, r: usize, lo: usize, hi: usize, w: usize) {
-    let (m, a) = (
-        &main.data[r * main.stride..][..w],
-        &mut aux.data[r * aux.stride..][..w],
-    );
+    let (m, a) = (&main.data[r * main.stride..][..w], &mut aux.data[r * aux.stride..][..w]);
     a[..lo].copy_from_slice(&m[..lo]);
     a[hi..].copy_from_slice(&m[hi..]);
 }
@@ -336,10 +319,7 @@ fn yuv_row(src: Rgb, row: usize, y: &mut [u8], u: &mut [u8], v: &mut [u8]) {
 
 /// Rounded up to whole macroblocks.
 pub fn view_size((width, height): (u32, u32)) -> (u32, u32) {
-    (
-        width.next_multiple_of(MACROBLOCK),
-        height.next_multiple_of(MACROBLOCK),
-    )
+    (width.next_multiple_of(MACROBLOCK), height.next_multiple_of(MACROBLOCK))
 }
 
 /// The padding to [`view_size`] repeats the last column and row.
@@ -359,12 +339,7 @@ pub fn split_v1(src: &Planes444) -> (Nv12, Nv12) {
         let plane = if is_v { &v } else { &u };
         aux_y.extend_from_slice(&plane[from * w..][..w]);
     }
-    let aux = Nv12 {
-        y: aux_y,
-        uv: aux_uv,
-        width: main.width,
-        height: main.height,
-    };
+    let aux = Nv12 { y: aux_y, uv: aux_uv, width: main.width, height: main.height };
     (main, aux)
 }
 
@@ -387,12 +362,7 @@ pub fn split_v2(src: &Planes444) -> (Nv12, Nv12) {
             aux_uv.extend(line.as_chunks::<4>().0.iter().flat_map(|c| [c[0], c[2]]));
         }
     }
-    let aux = Nv12 {
-        y: aux_y,
-        uv: aux_uv,
-        width: main.width,
-        height: main.height,
-    };
+    let aux = Nv12 { y: aux_y, uv: aux_uv, width: main.width, height: main.height };
     (main, aux)
 }
 
@@ -400,11 +370,7 @@ pub fn split_v2(src: &Planes444) -> (Nv12, Nv12) {
 #[cfg(test)]
 fn main_view(src: &Planes444) -> (Nv12, [Vec<u8>; 2]) {
     let (w, h) = view_size((src.width, src.height));
-    let (y, u, v) = (
-        pad(&src.y, src, w, h),
-        pad(&src.u, src, w, h),
-        pad(&src.v, src, w, h),
-    );
+    let (y, u, v) = (pad(&src.y, src, w, h), pad(&src.u, src, w, h), pad(&src.v, src, w, h));
     let (width, height) = (w, h);
     let (w, h) = (w as usize, h as usize);
     let at = |x: usize, y: usize| y * w + x;
@@ -421,12 +387,7 @@ fn main_view(src: &Planes444) -> (Nv12, [Vec<u8>; 2]) {
             uv.extend([average(&u, x, y), average(&v, x, y)]);
         }
     }
-    let main = Nv12 {
-        y,
-        uv,
-        width,
-        height,
-    };
+    let main = Nv12 { y, uv, width, height };
     (main, [u, v])
 }
 
@@ -523,21 +484,12 @@ fn reverse_filter(main: &Nv12, mut u: Vec<u8>, mut v: Vec<u8>) -> Planes444 {
             let c = y / 2 * w + x;
             let (at, right, below) = (y * w + x, y * w + x + 1, (y + 1) * w + x);
             for (plane, average) in [(&mut u, main.uv[c]), (&mut v, main.uv[c + 1])] {
-                let rest: i32 = [right, below, below + 1]
-                    .map(|i| i32::from(plane[i]))
-                    .iter()
-                    .sum();
+                let rest: i32 = [right, below, below + 1].map(|i| i32::from(plane[i])).iter().sum();
                 plane[at] = (4 * i32::from(average) - rest).clamp(0, 255) as u8;
             }
         }
     }
-    Planes444 {
-        y: main.y.clone(),
-        u,
-        v,
-        width: main.width,
-        height: main.height,
-    }
+    Planes444 { y: main.y.clone(), u, v, width: main.width, height: main.height }
 }
 
 /// Per macroblock, whether each 2x2 block in it has one colour, so that the main view's chroma
@@ -561,9 +513,7 @@ impl Flat {
         let chroma = |x, y| src.u.get(at(x, y)).zip(src.v.get(at(x, y)));
         let block_flat = |x, y| {
             let c = chroma(x, y);
-            [(x + 1, y), (x, y + 1), (x + 1, y + 1)]
-                .iter()
-                .all(|&(x, y)| chroma(x, y) == c)
+            [(x + 1, y), (x, y + 1), (x + 1, y + 1)].iter().all(|&(x, y)| chroma(x, y) == c)
         };
         let mut blocks = Vec::with_capacity((columns * rows) as usize);
         for my in 0..rows {
@@ -583,10 +533,7 @@ impl Flat {
         let rows = self.blocks.len() as u32 / self.columns.max(1);
         regions.iter().all(|r| {
             let (x0, y0) = (r.x / MACROBLOCK, r.y / MACROBLOCK);
-            let x1 =
-                r.x.saturating_add(r.width)
-                    .div_ceil(MACROBLOCK)
-                    .min(self.columns);
+            let x1 = r.x.saturating_add(r.width).div_ceil(MACROBLOCK).min(self.columns);
             let y1 = r.y.saturating_add(r.height).div_ceil(MACROBLOCK).min(rows);
             (y0..y1).all(|y| (x0..x1).all(|x| self.blocks[(y * self.columns + x) as usize]))
         })
@@ -655,12 +602,7 @@ pub fn regions(size: (u32, u32), n: u32, damage: &[Rect]) -> Vec<Rect> {
             let (x, y) = (r.x / MACROBLOCK * MACROBLOCK, r.y / MACROBLOCK * MACROBLOCK);
             let right = right.min(w).next_multiple_of(MACROBLOCK).min(w);
             let bottom = bottom.min(h).next_multiple_of(MACROBLOCK).min(h);
-            Some(Rect {
-                x,
-                y,
-                width: right - x,
-                height: bottom - y,
-            })
+            Some(Rect { x, y, width: right - x, height: bottom - y })
         })
         .collect()
 }
@@ -689,13 +631,7 @@ pub(crate) mod tests {
     fn random((width, height): (u32, u32), seed: u64) -> Planes444 {
         let mut rng = Rng(seed);
         let len = (width * height) as usize;
-        Planes444 {
-            y: rng.plane(len),
-            u: rng.plane(len),
-            v: rng.plane(len),
-            width,
-            height,
-        }
+        Planes444 { y: rng.plane(len), u: rng.plane(len), v: rng.plane(len), width, height }
     }
 
     pub(crate) fn rgb(size: (u32, u32), pixel: impl Fn(u32, u32) -> (u8, u8, u8)) -> Planes444 {
@@ -717,13 +653,7 @@ pub(crate) mod tests {
                 .copied()
                 .collect()
         };
-        Planes444 {
-            y: rows(&p.y),
-            u: rows(&p.u),
-            v: rows(&p.v),
-            width,
-            height,
-        }
+        Planes444 { y: rows(&p.y), u: rows(&p.u), v: rows(&p.v), width, height }
     }
 
     fn row(plane: &[u8], width: u32, y: u32) -> &[u8] {
@@ -766,35 +696,20 @@ pub(crate) mod tests {
         let n = |x: u32, y: u32| (y * 16 + x) as u8;
         let src = Planes444 {
             y: (0..256).map(|i| (i % 16 * 16 + i / 16) as u8).collect(),
-            u: (0..16)
-                .flat_map(|y| (0..16).map(move |x| n(x, y)))
-                .collect(),
-            v: (0..16)
-                .flat_map(|y| (0..16).map(move |x| 255 - n(x, y)))
-                .collect(),
+            u: (0..16).flat_map(|y| (0..16).map(move |x| n(x, y))).collect(),
+            v: (0..16).flat_map(|y| (0..16).map(move |x| 255 - n(x, y))).collect(),
             width: 16,
             height: 16,
         };
         let (main, aux) = split_v1(&src);
-        assert_eq!(
-            (main.width, main.height, aux.width, aux.height),
-            (16, 16, 16, 16)
-        );
+        assert_eq!((main.width, main.height, aux.width, aux.height), (16, 16, 16, 16));
         assert_eq!(main.y, src.y, "B1 is the luma");
         // The block at (2..4, 4..6): U 66, 67, 82, 83 and V 189, 188, 173, 172.
         let block = 2 * 16 + 2;
-        assert_eq!(
-            main.uv[block..block + 2],
-            [75, 181],
-            "B2 and B3: the 2x2 average, rounded"
-        );
+        assert_eq!(main.uv[block..block + 2], [75, 181], "B2 and B3: the 2x2 average, rounded");
         for (i, want) in [(0, 1), (3, 7), (7, 15)] {
             let u: Vec<u8> = (0..16).map(|x| n(x, want)).collect();
-            assert_eq!(
-                row(&aux.y, 16, i),
-                u,
-                "B4: auxiliary luma row {i} is U row {want}"
-            );
+            assert_eq!(row(&aux.y, 16, i), u, "B4: auxiliary luma row {i} is U row {want}");
             let v: Vec<u8> = u.iter().map(|u| 255 - u).collect();
             assert_eq!(
                 row(&aux.y, 16, 8 + i),
@@ -805,9 +720,7 @@ pub(crate) mod tests {
         }
         assert_eq!(
             row(&aux.uv, 16, 2),
-            [
-                65, 190, 67, 188, 69, 186, 71, 184, 73, 182, 75, 180, 77, 178, 79, 176
-            ],
+            [65, 190, 67, 188, 69, 186, 71, 184, 73, 182, 75, 180, 77, 178, 79, 176],
             "B6 and B7: auxiliary chroma row 2 is U and V of row 4, odd columns"
         );
         for r in 0..8 {
@@ -838,26 +751,10 @@ pub(crate) mod tests {
             let line = row(plane, 13, y.min(20));
             line.iter().chain([line[12]; 3].iter()).copied().collect()
         };
-        assert_eq!(
-            row(&main.y, 16, 25),
-            padded(&src.y, 25),
-            "the last row and column repeat"
-        );
-        assert_eq!(
-            row(&aux.y, 16, 16),
-            padded(&src.u, 17),
-            "B4 of the second macroblock row"
-        );
-        assert_eq!(
-            row(&aux.y, 16, 18),
-            padded(&src.u, 21),
-            "U rows past the picture repeat"
-        );
-        assert_eq!(
-            row(&aux.y, 16, 24),
-            padded(&src.v, 17),
-            "B5 of the second macroblock row"
-        );
+        assert_eq!(row(&main.y, 16, 25), padded(&src.y, 25), "the last row and column repeat");
+        assert_eq!(row(&aux.y, 16, 16), padded(&src.u, 17), "B4 of the second macroblock row");
+        assert_eq!(row(&aux.y, 16, 18), padded(&src.u, 21), "U rows past the picture repeat");
+        assert_eq!(row(&aux.y, 16, 24), padded(&src.v, 17), "B5 of the second macroblock row");
         assert_returns(&crop(&combine_v1(&main, &aux), size), &src);
     }
 
@@ -865,10 +762,7 @@ pub(crate) mod tests {
     fn the_v2_split_matches_the_spec() {
         let n = |x: u32, y: u32| (y * 7 + x) as u8;
         let plane = |f: &dyn Fn(u32, u32) -> u8| -> Vec<u8> {
-            (0..16)
-                .flat_map(|y| (0..32).map(move |x| (x, y)))
-                .map(|(x, y)| f(x, y))
-                .collect()
+            (0..16).flat_map(|y| (0..32).map(move |x| (x, y))).map(|(x, y)| f(x, y)).collect()
         };
         let src = Planes444 {
             y: plane(&|x, y| (x * 5 + y) as u8),
@@ -907,11 +801,7 @@ pub(crate) mod tests {
         ] {
             let src = random(size, 5);
             let (main, aux) = split_v2(&src);
-            assert_eq!(
-                (main.width, main.height),
-                view,
-                "{size:?}: whole macroblocks"
-            );
+            assert_eq!((main.width, main.height), view, "{size:?}: whole macroblocks");
             assert_returns(&crop(&combine_v2(&main, &aux), size), &src);
         }
     }
@@ -952,29 +842,15 @@ pub(crate) mod tests {
 
     fn read_view(planes: &[(Vec<u8>, usize); 2], (w, h): (u32, u32)) -> Nv12 {
         let rows = |(data, stride): &(Vec<u8>, usize), n: u32| -> Vec<u8> {
-            (0..n as usize)
-                .flat_map(|r| &data[r * stride..][..w as usize])
-                .copied()
-                .collect()
+            (0..n as usize).flat_map(|r| &data[r * stride..][..w as usize]).copied().collect()
         };
-        Nv12 {
-            y: rows(&planes[0], h),
-            uv: rows(&planes[1], h / 2),
-            width: w,
-            height: h,
-        }
+        Nv12 { y: rows(&planes[0], h), uv: rows(&planes[1], h / 2), width: w, height: h }
     }
 
     fn nv12([y, uv]: &mut [(Vec<u8>, usize); 2]) -> Nv12Mut<'_> {
         Nv12Mut {
-            y: PlaneMut {
-                data: &mut y.0,
-                stride: y.1,
-            },
-            uv: PlaneMut {
-                data: &mut uv.0,
-                stride: uv.1,
-            },
+            y: PlaneMut { data: &mut y.0, stride: y.1 },
+            uv: PlaneMut { data: &mut uv.0, stride: uv.1 },
         }
     }
 
@@ -1010,12 +886,7 @@ pub(crate) mod tests {
                 let view = view_size(size);
                 for &n in helpers {
                     let (mut m, mut a) = (padded_view(view), padded_view(view));
-                    let src = Rgb {
-                        data: &data,
-                        stride,
-                        size,
-                        fourcc,
-                    };
+                    let src = Rgb { data: &data, stride, size, fourcc };
                     let (main_out, aux_out) = (nv12(&mut m), nv12(&mut a));
                     let got = views_in(src, main_out, aux_out, read, layout, n, thread);
                     let at =
@@ -1029,12 +900,7 @@ pub(crate) mod tests {
     }
 
     fn rect(x: u32, y: u32, width: u32, height: u32) -> Rect {
-        Rect {
-            x,
-            y,
-            width,
-            height,
-        }
+        Rect { x, y, width, height }
     }
 
     #[test]
@@ -1049,12 +915,7 @@ pub(crate) mod tests {
             ((33, 18), rect(32, 16, 32, 32)),
             ((250, 171), rect(240, 160, 32, 32)),
         ];
-        check_bands(
-            &cases,
-            AuxLayout::V1,
-            &[0, 1, 2, 3, 8],
-            std::thread::Builder::new,
-        );
+        check_bands(&cases, AuxLayout::V1, &[0, 1, 2, 3, 8], std::thread::Builder::new);
     }
 
     #[test]
@@ -1066,12 +927,7 @@ pub(crate) mod tests {
             ((250, 171), rect(32, 48, 96, 64)),
             ((1, 1), rect(0, 0, 16, 16)),
         ];
-        check_bands(
-            &cases,
-            AuxLayout::V2,
-            &[0, 1, 3, 8],
-            std::thread::Builder::new,
-        );
+        check_bands(&cases, AuxLayout::V2, &[0, 1, 3, 8], std::thread::Builder::new);
     }
 
     #[test]
@@ -1096,13 +952,7 @@ pub(crate) mod tests {
 
     #[test]
     fn an_empty_picture_splits_into_black_views() {
-        let empty = Planes444 {
-            y: Vec::new(),
-            u: Vec::new(),
-            v: Vec::new(),
-            width: 0,
-            height: 0,
-        };
+        let empty = Planes444 { y: Vec::new(), u: Vec::new(), v: Vec::new(), width: 0, height: 0 };
         let (main, aux) = split_v1(&empty);
         assert_eq!((main.width, main.height, aux.y.len()), (0, 0, 0));
     }
@@ -1119,12 +969,7 @@ pub(crate) mod tests {
         let flat = Flat::of(&picture);
         assert_eq!(flat.columns, 3);
         assert_eq!(flat.blocks, [true, false, true, true, false, true]);
-        let rect = |x, y, width, height| Rect {
-            x,
-            y,
-            width,
-            height,
-        };
+        let rect = |x, y, width, height| Rect { x, y, width, height };
         assert!(flat.covers(&[rect(0, 0, 16, 32)]));
         assert!(flat.covers(&[rect(32, 0, 16, 32), rect(0, 16, 16, 16)]));
         assert!(!flat.covers(&[rect(0, 0, 16, 16), rect(16, 16, 2, 2)]));
@@ -1141,29 +986,11 @@ pub(crate) mod tests {
         let src = random((40, 40), 3);
         let (main, aux) = split_v1(&src);
         let regions = [
-            Rect {
-                x: 16,
-                y: 0,
-                width: 4,
-                height: 2,
-            },
-            Rect {
-                x: 20,
-                y: 20,
-                width: 10,
-                height: 4,
-            },
+            Rect { x: 16, y: 0, width: 4, height: 2 },
+            Rect { x: 20, y: 20, width: 10, height: 4 },
         ];
         let read = read_rect(&regions);
-        assert_eq!(
-            read,
-            Rect {
-                x: 16,
-                y: 0,
-                width: 16,
-                height: 32
-            }
-        );
+        assert_eq!(read, Rect { x: 16, y: 0, width: 16, height: 32 });
         let mut kept = aux.clone();
         keep_main_outside(&main, &mut kept, read);
         for y in 0..48 {
@@ -1182,12 +1009,7 @@ pub(crate) mod tests {
 
     #[test]
     fn regions_are_whole_macroblocks_inside_the_even_picture() {
-        let rect = |x, y, width, height| Rect {
-            x,
-            y,
-            width,
-            height,
-        };
+        let rect = |x, y, width, height| Rect { x, y, width, height };
         assert_eq!(
             regions((101, 51), 0, &[]),
             [rect(0, 0, 100, 50)],
@@ -1199,11 +1021,7 @@ pub(crate) mod tests {
         );
         assert_eq!(regions((101, 51), 3, &[rect(100, 0, 1, 51)]), []);
         assert_eq!(
-            regions(
-                (64, 64),
-                1,
-                &[rect(u32::MAX - 1, 0, 2, 2), rect(8, 8, u32::MAX, 1)]
-            ),
+            regions((64, 64), 1, &[rect(u32::MAX - 1, 0, 2, 2), rect(8, 8, u32::MAX, 1)]),
             [rect(0, 0, 64, 16)],
             "edges past u32 saturate"
         );

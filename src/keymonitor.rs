@@ -137,9 +137,7 @@ mod tests {
     }
 
     fn heard(reports: &Receiver<Report>) -> Vec<(u32, bool)> {
-        (reports.try_iter())
-            .map(|r| (r.key.keycode - 8, r.key.pressed))
-            .collect()
+        (reports.try_iter()).map(|r| (r.key.keycode - 8, r.key.pressed)).collect()
     }
 
     #[test]
@@ -157,12 +155,7 @@ mod tests {
         h.roundtrip(&mut c);
         assert_eq!(
             c.side.keys,
-            [
-                (KEY_LEFTCTRL, true),
-                (KEY_LEFTCTRL, false),
-                (KEY_S, true),
-                (KEY_S, false)
-            ],
+            [(KEY_LEFTCTRL, true), (KEY_LEFTCTRL, false), (KEY_S, true), (KEY_S, false)],
             "Ctrl reaches the window, Ctrl+S does not, a plain s does"
         );
         assert_eq!(heard(&reports), typed, "the reader hears every key");
@@ -171,29 +164,12 @@ mod tests {
     #[test]
     fn the_readers_key_reaches_a_program_only_pressed_twice() {
         let (mut h, mut c, _grabs, _reports) = reader_over("notepad");
-        keys(
-            &mut h,
-            &[
-                (KEY_INSERT, true),
-                (KEY_S, true),
-                (KEY_S, false),
-                (KEY_INSERT, false),
-            ],
-        );
+        keys(&mut h, &[(KEY_INSERT, true), (KEY_S, true), (KEY_S, false), (KEY_INSERT, false)]);
         h.roundtrip(&mut c);
-        assert!(
-            c.side.keys.is_empty(),
-            "Insert+S reaches nothing: {:?}",
-            c.side.keys
-        );
+        assert!(c.side.keys.is_empty(), "Insert+S reaches nothing: {:?}", c.side.keys);
         keys(
             &mut h,
-            &[
-                (KEY_INSERT, true),
-                (KEY_INSERT, false),
-                (KEY_INSERT, true),
-                (KEY_INSERT, false),
-            ],
+            &[(KEY_INSERT, true), (KEY_INSERT, false), (KEY_INSERT, true), (KEY_INSERT, false)],
         );
         h.roundtrip(&mut c);
         assert_eq!(c.side.keys, [(KEY_INSERT, true), (KEY_INSERT, false)]);
@@ -209,10 +185,7 @@ mod tests {
         crate::lockview::lock(&mut h.state);
         assert_eq!(key(&h.state, code, &chord, CTRL, 10), Verdict::Pass);
         keys(&mut h, &[(KEY_S, true), (KEY_S, false)]);
-        assert!(
-            reports.try_recv().is_err(),
-            "a key typed into the lock is not reported"
-        );
+        assert!(reports.try_recv().is_err(), "a key typed into the lock is not reported");
     }
 
     #[test]
@@ -223,11 +196,7 @@ mod tests {
         crate::lockview::unlock(&mut h.state);
         assert!(!h.state.desktop_locked());
         keys(&mut h, &[(KEY_S, false), (KEY_ENTER, false)]);
-        assert_eq!(
-            heard(&reports),
-            [],
-            "no release of a key typed into the lock"
-        );
+        assert_eq!(heard(&reports), [], "no release of a key typed into the lock");
         keys(&mut h, &[(KEY_S, true), (KEY_S, false)]);
         assert_eq!(heard(&reports), [(KEY_S, true), (KEY_S, false)]);
     }
@@ -245,11 +214,7 @@ mod tests {
         h.roundtrip(&mut c);
         assert!(!secret_prompt(&h.state), "the keyboard is back in notepad");
         keys(&mut h, &[(KEY_S, false), (KEY_ENTER, false)]);
-        assert_eq!(
-            heard(&reports),
-            [],
-            "no release of a key typed into the prompt"
-        );
+        assert_eq!(heard(&reports), [], "no release of a key typed into the prompt");
         keys(&mut h, &[(KEY_S, true), (KEY_S, false)]);
         assert_eq!(heard(&reports), [(KEY_S, true), (KEY_S, false)]);
     }
@@ -262,8 +227,7 @@ mod tests {
                 let mut g = lock(&grabs);
                 let printable =
                     (0x20..0x7f).flat_map(|sym| [(sym, 0), (sym, 1), (sym, 16), (sym, 17)]);
-                g.set_key_grabs(":1.7", vec![0xffe1, XK_INSERT], printable.collect())
-                    .unwrap();
+                g.set_key_grabs(":1.7", vec![0xffe1, XK_INSERT], printable.collect()).unwrap();
                 g.grab_all(":1.7", true);
             }
             let typed = [
@@ -279,10 +243,7 @@ mod tests {
             keys(&mut h, &typed);
             h.roundtrip(&mut c);
             assert_eq!(c.side.keys, typed, "{prompt} gets every key");
-            assert!(
-                reports.try_recv().is_err(),
-                "the reader hears none in {prompt}"
-            );
+            assert!(reports.try_recv().is_err(), "the reader hears none in {prompt}");
         }
     }
 
@@ -293,10 +254,7 @@ mod tests {
         let mut kiod = h.connect_as(crate::mapfocus::TEST_LISTED_PROMPT_PID);
         h.map_toplevel(&mut kiod, "org.kde.kiod6", 300, 200);
         h.roundtrip(&mut kiod);
-        assert!(
-            secret_prompt(&h.state),
-            "kiod6 is in [focus] prompts by default"
-        );
+        assert!(secret_prompt(&h.state), "kiod6 is in [focus] prompts by default");
     }
 
     #[test]

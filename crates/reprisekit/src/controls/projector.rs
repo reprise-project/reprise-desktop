@@ -59,9 +59,7 @@ impl Projector {
             Key::Next => 1,
             Key::Prev => n - 1,
         };
-        let next = (1..=n)
-            .map(|k| (self.lit + k * step) % n)
-            .find(|&i| self.enabled[i]);
+        let next = (1..=n).map(|k| (self.lit + k * step) % n).find(|&i| self.enabled[i]);
         match next {
             Some(i) if i != self.lit => {
                 self.lit = i;
@@ -99,18 +97,10 @@ pub fn draw(theme: &Theme, text: &TextRenderer, layout: &ProjectorLayout, p: &Pr
     flyout::draw_panel(theme, &mut c, all, cs.button_face, flyout::Backdrop::None);
     for (i, choice) in Projection::ALL.into_iter().enumerate() {
         let (ink, caption_ink) = if p.enabled[i] {
-            let ink = Ink {
-                frame: cs.button_text,
-                screen: Some(cs.background),
-                mark: cs.window,
-            };
+            let ink = Ink { frame: cs.button_text, screen: Some(cs.background), mark: cs.window };
             (ink, cs.button_text)
         } else {
-            let ink = Ink {
-                frame: cs.gray_text,
-                screen: None,
-                mark: cs.gray_text,
-            };
+            let ink = Ink { frame: cs.gray_text, screen: None, mark: cs.gray_text };
             (ink, cs.gray_text)
         };
         let digit = layout.units.base_px(size);
@@ -147,13 +137,8 @@ pub fn access(layout: &ProjectorLayout, p: &Projector, tree: &mut Tree, parent: 
     for (i, (choice, tile)) in Projection::ALL.into_iter().zip(layout.tiles).enumerate() {
         let on = i == p.lit;
         let label = choice.label();
-        let mut node = access::toggle(
-            Role::RadioButton,
-            tile,
-            &label,
-            Toggled::from(on),
-            p.enabled[i],
-        );
+        let mut node =
+            access::toggle(Role::RadioButton, tile, &label, Toggled::from(on), p.enabled[i]);
         node.set_selected(on);
         let id = tree.push(parent, i, node);
         if on {
@@ -192,11 +177,7 @@ mod tests {
 
     #[test]
     fn next_and_prev_skip_greyed_tiles_and_wrap() {
-        let mut p = Projector {
-            lit: 2,
-            hot: None,
-            enabled: [true, false, true, false],
-        };
+        let mut p = Projector { lit: 2, hot: None, enabled: [true, false, true, false] };
         assert_eq!(p.key(Key::Next), Event::Redraw);
         assert_eq!(p.lit, 0, "past the greyed Only 2, round to Extend");
         p.key(Key::Next);
@@ -214,11 +195,7 @@ mod tests {
         let mut p = Projector::new(Projection::Duplicate, 2);
         assert_eq!(p.key(Key::Enter), Event::Pick(Projection::Duplicate));
         let mut stale = Projector::new(Projection::Extend, 1);
-        assert_eq!(
-            stale.key(Key::Enter),
-            Event::None,
-            "Extend with one display"
-        );
+        assert_eq!(stale.key(Key::Enter), Event::None, "Extend with one display");
         stale.key(Key::Next);
         assert_eq!(stale.key(Key::Enter), Event::Pick(Projection::Only(0)));
         assert_eq!(stale.key(Key::Escape), Event::Close);
@@ -243,10 +220,7 @@ mod tests {
         let t = Theme::default();
         let cs = &t.colors;
         let l = ProjectorLayout::compute(TextUnits::ONE);
-        let p = Projector {
-            hot: Some(2),
-            ..Projector::new(Projection::Extend, 2)
-        };
+        let p = Projector { hot: Some(2), ..Projector::new(Projection::Extend, 2) };
         let c = draw(&t, &text(), &l, &p);
         assert_eq!((c.width as i32, c.height as i32), (432, 102));
         assert_eq!(c.get(1, 1), cs.button_hilight.argb(), "the raised edge");
@@ -268,16 +242,9 @@ mod tests {
         let low = |r: Rect| c.get(r.x + 3, r.bottom() - 3);
         assert_eq!(low(one), cs.background.argb());
         assert_eq!(low(two), cs.button_face.argb());
-        assert_eq!(
-            c.get(two.x, two.y + 5),
-            cs.button_text.argb(),
-            "its outline"
-        );
+        assert_eq!(c.get(two.x, two.y + 5), cs.button_text.argb(), "its outline");
         let [one, two] = screens(l.picture(3), 1);
-        assert_eq!(
-            (low(one), low(two)),
-            (cs.button_face.argb(), cs.background.argb())
-        );
+        assert_eq!((low(one), low(two)), (cs.button_face.argb(), cs.background.argb()));
     }
 
     #[test]
@@ -340,10 +307,7 @@ mod tests {
         let t = theme_for(Interface::Glass);
         let l = ProjectorLayout::compute(TextUnits::ONE);
         let text = text();
-        let p = Projector {
-            hot: Some(1),
-            ..Projector::new(Projection::Only(1), 2)
-        };
+        let p = Projector { hot: Some(1), ..Projector::new(Projection::Only(1), 2) };
         let c = draw_projector(&t, &l, &text, &p);
         let corner = |i: usize| c.get(l.tiles[i].x + 3, l.tiles[i].y + 3);
         let (lit, hot, plain) = (corner(3), corner(1), corner(0));
@@ -373,13 +337,7 @@ mod tests {
         let text = text();
         let states = [
             ("lit", Projector::new(Projection::Extend, 2)),
-            (
-                "hot",
-                Projector {
-                    hot: Some(2),
-                    ..Projector::new(Projection::Duplicate, 2)
-                },
-            ),
+            ("hot", Projector { hot: Some(2), ..Projector::new(Projection::Duplicate, 2) }),
             ("greyed", Projector::new(Projection::Only(0), 1)),
         ];
         let mut got = Vec::new();
@@ -422,15 +380,8 @@ mod tests {
                 let l = ProjectorLayout::compute(TextUnits::ONE).scaled(s);
                 let c = draw_projector(&t, &l, &text, &Projector::new(Projection::Extend, 2));
                 let count = |k: Color| c.pixels.iter().filter(|&&p| p == k.argb()).count();
-                assert!(
-                    count(accent) > 100,
-                    "{mode:?} {s}: screens lit in the accent"
-                );
-                assert_eq!(
-                    count(blue),
-                    0,
-                    "{mode:?} {s}: no screen in the selection blue"
-                );
+                assert!(count(accent) > 100, "{mode:?} {s}: screens lit in the accent");
+                assert_eq!(count(blue), 0, "{mode:?} {s}: no screen in the selection blue");
                 got.push((format!("Glass ruby 100 {mode:?} {s} lit"), fnv(&c)));
             }
         }

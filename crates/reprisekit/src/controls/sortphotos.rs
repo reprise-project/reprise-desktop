@@ -73,21 +73,12 @@ pub fn form(c: Choice, photos: bool) -> Form {
         by(YEAR, YEAR_Y, tr!("sortphotos-by-year")).checked(!c.by_month),
         by(MONTH, YEAR_Y + 22, tr!("sortphotos-by-month")).checked(c.by_month),
         Item::check(ALONG, MARGIN, ALONG_Y, &tr!("sortphotos-along")).checked(c.along),
-        Item::label_at(
-            FOLDERS_LABEL,
-            MARGIN,
-            LIST_Y - 18,
-            width,
-            &tr!("sortphotos-folders"),
-        ),
+        Item::label_at(FOLDERS_LABEL, MARGIN, LIST_Y - 18, width, &tr!("sortphotos-folders")),
         Item::new(
             FOLDERS,
             list,
             Control::ListBox {
-                list: ListBox {
-                    detail_right: true,
-                    ..ListBox::default()
-                },
+                list: ListBox { detail_right: true, ..ListBox::default() },
                 icons: Vec::new(),
             },
         ),
@@ -109,11 +100,7 @@ pub fn form(c: Choice, photos: bool) -> Form {
 
 pub fn choice(form: &Form) -> Choice {
     let checked = |id| form.checked(id) == Some(true);
-    Choice {
-        changed: checked(CHANGED),
-        by_month: checked(MONTH),
-        along: checked(ALONG),
-    }
+    Choice { changed: checked(CHANGED), by_month: checked(MONTH), along: checked(ALONG) }
 }
 
 /// Says over the list that the sort is for the whole folder, for the date chosen.
@@ -135,11 +122,7 @@ pub fn set_reading(form: &mut Form) {
 pub fn set_plan(form: &mut Form, plan: &Plan) {
     if let Some(Control::ListBox { list, .. }) = form.item_mut(FOLDERS).map(|i| &mut i.control) {
         let rows = || plan.folders.iter().chain(&plan.blocked);
-        list.items = rows()
-            .map(|(name, _)| name)
-            .chain(&plan.undated)
-            .cloned()
-            .collect();
+        list.items = rows().map(|(name, _)| name).chain(&plan.undated).cloned().collect();
         let goes = (plan.folders.iter()).map(|(_, n)| tr!("sortphotos-photos", count = *n as i64));
         let stays =
             (plan.blocked.iter()).map(|(_, n)| tr!("sortphotos-blocked", count = *n as i64));
@@ -154,16 +137,11 @@ pub fn set_plan(form: &mut Form, plan: &Plan) {
             let line = tr!("sortphotos-by-name-tip", names = shown, more = more);
             Some(format!("{folder}\n{line}"))
         };
-        list.tips = (plan
-            .folders
-            .iter()
-            .map(|(f, _)| named(f).unwrap_or_default()))
-        .chain(tips)
-        .chain(plan.undated.iter().map(|_| String::new()))
-        .collect();
-        list.greyed = (0..list.items.len())
-            .map(|i| i >= plan.folders.len())
+        list.tips = (plan.folders.iter().map(|(f, _)| named(f).unwrap_or_default()))
+            .chain(tips)
+            .chain(plan.undated.iter().map(|_| String::new()))
             .collect();
+        list.greyed = (0..list.items.len()).map(|i| i >= plan.folders.len()).collect();
         list.selected = None;
         list.top = 0;
     }
@@ -212,9 +190,7 @@ mod tests {
             blocked: vec![("2022".into(), 12)],
             by_name: vec![(
                 "2024".into(),
-                (1..=12)
-                    .map(|n| format!("IMG-20240101-WA{n:04}.jpg"))
-                    .collect(),
+                (1..=12).map(|n| format!("IMG-20240101-WA{n:04}.jpg")).collect(),
             )],
             along: 256,
             companions: 4,
@@ -225,11 +201,7 @@ mod tests {
     }
 
     fn sorts(by_month: bool, along: bool) -> Form {
-        let by = Choice {
-            changed: false,
-            by_month,
-            along,
-        };
+        let by = Choice { changed: false, by_month, along };
         form(by, true)
     }
 
@@ -248,11 +220,7 @@ mod tests {
     #[test]
     fn the_date_of_change_is_the_only_choice_without_photos_and_the_form_keeps_each_choice() {
         for changed in [false, true] {
-            let by = Choice {
-                changed,
-                by_month: !changed,
-                along: changed,
-            };
+            let by = Choice { changed, by_month: !changed, along: changed };
             assert_eq!(choice(&form(by, true)), by);
             for photos in [true, false] {
                 let f = form(by, photos);
@@ -288,10 +256,7 @@ mod tests {
         assert!(!enabled(&f), "the dates are being read");
         set_plan(&mut f, &plan());
         assert!(enabled(&f));
-        let still = Plan {
-            folders: Vec::new(),
-            ..plan()
-        };
+        let still = Plan { folders: Vec::new(), ..plan() };
         set_plan(&mut f, &still);
         assert!(!enabled(&f), "every photo stays");
     }
@@ -336,19 +301,12 @@ mod tests {
     fn a_folder_without_photos_says_so_and_the_notes_leave_no_gap() {
         let mut f = sorts(false, true);
         set_plan(&mut f, &Plan::default());
-        assert_eq!(
-            notes(&f),
-            ["This folder holds no photos or films.", "", "", "", ""]
-        );
+        assert_eq!(notes(&f), ["This folder holds no photos or films.", "", "", "", ""]);
         f.set_check(TAKEN, false);
         f.set_check(CHANGED, true);
         set_plan(&mut f, &Plan::default());
         assert_eq!(notes(&f)[0], "This folder holds no files to sort.");
-        let one = Plan {
-            folders: vec![("2024".into(), 1)],
-            companions: 1,
-            ..Plan::default()
-        };
+        let one = Plan { folders: vec![("2024".into(), 1)], companions: 1, ..Plan::default() };
         set_plan(&mut f, &one);
         assert_eq!(notes(&f)[0], "1 file named after another one stays.");
         set_plan(&mut f, &by_change());
@@ -357,11 +315,7 @@ mod tests {
 
     /// The plan of a sort by the date of change with every note it can have.
     fn by_change() -> Plan {
-        Plan {
-            by_name: Vec::new(),
-            loading: 2,
-            ..plan()
-        }
+        Plan { by_name: Vec::new(), loading: 2, ..plan() }
     }
 
     #[test]
@@ -403,23 +357,14 @@ mod tests {
         let mut got = Vec::new();
         let mut planned = sorts(true, false);
         set_plan(&mut planned, &plan());
-        let by_change = Choice {
-            changed: true,
-            by_month: true,
-            along: true,
-        };
+        let by_change = Choice { changed: true, by_month: true, along: true };
         let mut no_photos = form(by_change, false);
-        let bills = Plan {
-            folders: vec![("2024-07".into(), 3), ("2024-08".into(), 1)],
-            ..Plan::default()
-        };
+        let bills =
+            Plan { folders: vec![("2024-07".into(), 3), ("2024-08".into(), 1)], ..Plan::default() };
         set_plan(&mut no_photos, &bills);
         set_whole(&mut no_photos);
-        let states = [
-            ("reading", &sorts(false, true)),
-            ("planned", &planned),
-            ("no photos", &no_photos),
-        ];
+        let states =
+            [("reading", &sorts(false, true)), ("planned", &planned), ("no photos", &no_photos)];
         for (state, f) in states {
             for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
                 for s in [1, 2] {

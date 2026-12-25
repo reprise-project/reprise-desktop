@@ -115,11 +115,7 @@ pub fn draw_well(canvas: &mut Canvas, theme: &Theme, well: Rect, picture: Option
     canvas.edge_t(well, EdgeStyle::ButtonSunken, cs, s);
     if let Some(p) = picture {
         let (w, h) = (p.width as i32, p.height as i32);
-        canvas.blit_canvas(
-            well.x + (well.width - w) / 2,
-            well.y + (well.height - h) / 2,
-            p,
-        );
+        canvas.blit_canvas(well.x + (well.width - w) / 2, well.y + (well.height - h) / 2, p);
     }
 }
 
@@ -139,12 +135,7 @@ pub fn draw(
 pub fn draw_frame(canvas: &mut Canvas, theme: &Theme, layout: &TaskPreviewLayout) {
     let all = Rect::new(0, 0, layout.rect.width, layout.rect.height);
     canvas.fill_rect(all, theme.colors.button_face);
-    canvas.edge_t(
-        all,
-        EdgeStyle::WindowRaised,
-        &theme.colors,
-        theme.scale.max(1),
-    );
+    canvas.edge_t(all, EdgeStyle::WindowRaised, &theme.colors, theme.scale.max(1));
 }
 
 pub fn draw_cells(
@@ -209,11 +200,7 @@ pub fn access(
             tree.set_focus(id);
         }
         if let Some(close) = layout.close(i).filter(|_| hot == Some(i)) {
-            tree.push(
-                id,
-                "close",
-                access::named(Role::Button, close, &tr!("close")),
-            );
+            tree.push(id, "close", access::named(Role::Button, close, &tr!("close")));
         }
         let Some(Some(np)) = media.players.get(i) else {
             continue;
@@ -223,11 +210,8 @@ pub fn access(
                 break;
             };
             let (_, name) = np.glyph(t);
-            let b = tree.push(
-                id,
-                ("media", t as usize),
-                access::button(r, &name, np.can(t), false),
-            );
+            let b =
+                tree.push(id, ("media", t as usize), access::button(r, &name, np.can(t), false));
             if keys && media.focus == Some((i, t)) {
                 tree.set_focus(b);
             }
@@ -264,25 +248,14 @@ mod tests {
             let id = tree.find(Role::Button, label).expect(label);
             tree.get(id).unwrap().bounds().unwrap()
         };
-        assert_eq!(
-            bounds("Notes"),
-            access::bounds(l.cells[0]),
-            "cell 0 is a button"
-        );
-        assert_eq!(
-            bounds("Mail"),
-            access::bounds(l.cells[1]),
-            "cell 1 is a button"
-        );
+        assert_eq!(bounds("Notes"), access::bounds(l.cells[0]), "cell 0 is a button");
+        assert_eq!(bounds("Mail"), access::bounds(l.cells[1]), "cell 1 is a button");
         assert_eq!(
             bounds("Close"),
             access::bounds(l.close(1).unwrap()),
             "the hot cell's close button"
         );
-        let closes = tree
-            .nodes()
-            .filter(|(_, n)| n.label() == Some("Close"))
-            .count();
+        let closes = tree.nodes().filter(|(_, n)| n.label() == Some("Close")).count();
         assert_eq!(closes, 1, "only the hot cell has a close button");
     }
 
@@ -297,31 +270,11 @@ mod tests {
         );
         let titles = ["Notes", "Mail"];
         let mut tree = Tree::window("Previews", (l.rect.width, l.rect.height));
-        access(
-            &l,
-            &titles,
-            Some(1),
-            true,
-            &Media::default(),
-            &mut tree,
-            crate::access::ROOT,
-        );
+        access(&l, &titles, Some(1), true, &Media::default(), &mut tree, crate::access::ROOT);
         assert_eq!(tree.find(Role::Button, "Mail"), Some(tree.focus()));
         let mut tree = Tree::window("Previews", (l.rect.width, l.rect.height));
-        access(
-            &l,
-            &titles,
-            Some(1),
-            false,
-            &Media::default(),
-            &mut tree,
-            crate::access::ROOT,
-        );
-        assert_eq!(
-            tree.focus(),
-            crate::access::ROOT,
-            "a hovered cell takes no focus"
-        );
+        access(&l, &titles, Some(1), false, &Media::default(), &mut tree, crate::access::ROOT);
+        assert_eq!(tree.focus(), crate::access::ROOT, "a hovered cell takes no focus");
     }
 
     const SCREEN: Rect = Rect::new(0, 0, 1920, 1052);
@@ -346,19 +299,11 @@ mod tests {
     fn the_media_row_puts_three_30_px_buttons_4_px_under_the_well() {
         let l = with_media(1);
         assert_eq!(l.cells[0].height, 132 + 28, "the cell is 28 px taller");
-        assert_eq!(
-            l.well(0),
-            Some(Rect::new(6, 28, 176, 110)),
-            "the well stays"
-        );
+        assert_eq!(l.well(0), Some(Rect::new(6, 28, 176, 110)), "the well stays");
         assert_eq!(l.media(0), Some(Rect::new(6, 142, 176, 24)));
         assert_eq!(
             Transport::ALL.map(|t| media_button(&l, 0, t).unwrap()),
-            [
-                Rect::new(45, 142, 30, 24),
-                Rect::new(79, 142, 30, 24),
-                Rect::new(113, 142, 30, 24),
-            ],
+            [Rect::new(45, 142, 30, 24), Rect::new(79, 142, 30, 24), Rect::new(113, 142, 30, 24),],
             "98 px of buttons centred in the 176 px row"
         );
         assert_eq!(
@@ -380,15 +325,8 @@ mod tests {
         let l = with_media(2);
         let players = [None, Some(playing())];
         let next = media_button(&l, 1, Transport::Next).unwrap();
-        assert_eq!(
-            media_hit(&l, &players, next.x, next.y),
-            Some((1, Transport::Next))
-        );
-        assert_eq!(
-            media_hit(&l, &players, next.right(), next.y),
-            None,
-            "the gap after it"
-        );
+        assert_eq!(media_hit(&l, &players, next.x, next.y), Some((1, Transport::Next)));
+        assert_eq!(media_hit(&l, &players, next.right(), next.y), None, "the gap after it");
         let first = media_button(&l, 0, Transport::Next).unwrap();
         assert_eq!(
             media_hit(&l, &players, first.x, first.y),
@@ -399,10 +337,7 @@ mod tests {
 
     #[test]
     fn tab_steps_through_the_buttons_the_player_can_press_and_back_to_the_cell() {
-        let np = NowPlaying {
-            can_previous: false,
-            ..playing()
-        };
+        let np = NowPlaying { can_previous: false, ..playing() };
         use Transport::*;
         assert_eq!(media_step(&np, None, false), Some(PlayPause));
         assert_eq!(media_step(&np, Some(PlayPause), false), Some(Next));
@@ -415,37 +350,17 @@ mod tests {
     #[test]
     fn access_names_the_media_buttons_by_what_they_do() {
         let l = with_media(2);
-        let paused = NowPlaying {
-            playing: false,
-            can_next: false,
-            ..playing()
-        };
+        let paused = NowPlaying { playing: false, can_next: false, ..playing() };
         let players = [Some(paused), None];
-        let media = Media {
-            players: &players,
-            lit: None,
-            focus: Some((0, Transport::PlayPause)),
-        };
+        let media = Media { players: &players, lit: None, focus: Some((0, Transport::PlayPause)) };
         let mut tree = Tree::window("Previews", (l.rect.width, l.rect.height));
-        access(
-            &l,
-            &["Player", "Notes"],
-            Some(0),
-            true,
-            &media,
-            &mut tree,
-            crate::access::ROOT,
-        );
-        let play = tree
-            .find(Role::Button, "Play")
-            .expect("Play, as it is paused");
+        access(&l, &["Player", "Notes"], Some(0), true, &media, &mut tree, crate::access::ROOT);
+        let play = tree.find(Role::Button, "Play").expect("Play, as it is paused");
         assert_eq!(tree.focus(), play, "the keyboard's button has the focus");
         let next = tree.find(Role::Button, "Next").unwrap();
         assert!(tree.get(next).unwrap().is_disabled(), "Next greys");
         assert_eq!(
-            tree.nodes()
-                .filter(|(_, n)| n.label() == Some("Previous"))
-                .count(),
+            tree.nodes().filter(|(_, n)| n.label() == Some("Previous")).count(),
             1,
             "only the cell with a player has buttons"
         );
@@ -457,23 +372,14 @@ mod tests {
         use crate::interface::Interface;
         use crate::pointer::Interaction;
         crate::pins::fonts();
-        let paused = NowPlaying {
-            playing: false,
-            can_previous: false,
-            ..playing()
-        };
+        let paused = NowPlaying { playing: false, can_previous: false, ..playing() };
         let players = [Some(playing()), Some(paused)];
         let media = Media {
             players: &players,
             lit: Some(((0, Transport::Next), Interaction::Hot)),
             focus: Some((1, Transport::PlayPause)),
         };
-        let blank = || Cell {
-            title: "",
-            icon: None,
-            active: false,
-            picture: None,
-        };
+        let blank = || Cell { title: "", icon: None, active: false, picture: None };
         let cells = [blank(), blank()];
         let mut got = Vec::new();
         for look in [Interface::Classic, Interface::Blue, Interface::Glass] {
@@ -596,18 +502,8 @@ mod tests {
         let mut icon = Canvas::new(32, 32);
         icon.fill_rect(icon.bounds(), red);
         let cells = [
-            Cell {
-                title: "one",
-                icon: None,
-                active: true,
-                picture: None,
-            },
-            Cell {
-                title: "two",
-                icon: None,
-                active: false,
-                picture: Some(&icon),
-            },
+            Cell { title: "one", icon: None, active: true, picture: None },
+            Cell { title: "two", icon: None, active: false, picture: Some(&icon) },
         ];
         draw(&mut c, &theme, &text, &l, &cells, Some(1));
         let cs = &theme.colors;
@@ -669,20 +565,14 @@ mod tests {
                 SCREEN,
                 Edge::Bottom,
             );
-            let (row, well, close) = (
-                l.title_row(0).unwrap(),
-                l.well(0).unwrap(),
-                l.close(0).unwrap(),
-            );
+            let (row, well, close) =
+                (l.title_row(0).unwrap(), l.well(0).unwrap(), l.close(0).unwrap());
             assert_eq!(row.height, TITLE_H + g, "{look:?}");
             assert_eq!(well.y, row.bottom() + TITLE_GAP, "{look:?}");
             assert_eq!(well.height, WELL_H, "{look:?}");
             assert_eq!(l.cells[0].height, CELL_H + g, "{look:?}");
             let (above, below) = (close.y - row.y, row.bottom() - close.bottom());
-            assert!(
-                (above - below).abs() <= 1,
-                "{look:?}: the close box centred in the row"
-            );
+            assert!((above - below).abs() <= 1, "{look:?}: the close box centred in the row");
             let base = theme_for(look);
             assert_eq!(
                 task_preview_grid(&base, &Default::default(), None),
@@ -733,26 +623,16 @@ mod tests {
             None,
             "another cell hot: this cell's close box is not drawn"
         );
-        assert_eq!(
-            close_hit(&l, hot, x.x - 1, x.y + 5),
-            None,
-            "the title left of it"
-        );
-        assert_eq!(
-            close_hit(&l, hot, x.x + 5, x.bottom()),
-            None,
-            "the well under it"
-        );
+        assert_eq!(close_hit(&l, hot, x.x - 1, x.y + 5), None, "the title left of it");
+        assert_eq!(close_hit(&l, hot, x.x + 5, x.bottom()), None, "the well under it");
     }
 
     /// The icon's half-clear edges must survive, in the hot cell's lit row and in the other's.
     #[test]
     fn the_cells_drawn_clear_over_the_frame_draw_the_whole_panel_in_each_look() {
         use crate::interface::Interface;
-        let onyx = crate::glass::Settings {
-            style: crate::glass::Style::Onyx,
-            ..Default::default()
-        };
+        let onyx =
+            crate::glass::Settings { style: crate::glass::Style::Onyx, ..Default::default() };
         let looks = [
             (Interface::Classic, Default::default()),
             (Interface::Blue, Default::default()),
@@ -769,18 +649,10 @@ mod tests {
                 icon.put_raw(x, y, 0x8080_8080);
             }
         }
-        let cell = |title, icon| Cell {
-            title,
-            icon,
-            active: false,
-            picture: None,
-        };
+        let cell = |title, icon| Cell { title, icon, active: false, picture: None };
         let cells = [cell("Notes", Some(&icon)), cell("", Some(&icon))];
         let players = [Some(playing()), None];
-        let media = Media {
-            players: &players,
-            ..Media::default()
-        };
+        let media = Media { players: &players, ..Media::default() };
         for (look, glass) in looks {
             let theme = crate::interfaces::theme_for(look).scaled(2);
             let text = TextRenderer::load(&theme.fonts);
@@ -791,28 +663,10 @@ mod tests {
             let clear = || Canvas::new(a.width as u32, a.height as u32);
             let (mut whole, mut parts, mut over) = (clear(), clear(), clear());
             let draw = crate::interfaces::draw_task_preview;
-            draw(
-                &mut whole,
-                &theme,
-                &glass,
-                &text,
-                &l,
-                &cells,
-                Some(0),
-                &media,
-            );
+            draw(&mut whole, &theme, &glass, &text, &l, &cells, Some(0), &media);
             crate::interfaces::draw_task_preview_frame(&mut parts, &theme, &glass, &l);
             let cells_only = crate::interfaces::draw_task_preview_cells;
-            cells_only(
-                &mut over,
-                &theme,
-                &glass,
-                &text,
-                &l,
-                &cells,
-                Some(0),
-                &media,
-            );
+            cells_only(&mut over, &theme, &glass, &text, &l, &cells, Some(0), &media);
             parts.blit_over(0, 0, &over);
             // Laying translucent cells over the translucent frames of Glass and Onyx rounds a channel
             // apart by one; over Classic's and Blue's opaque face they land exactly.
@@ -822,11 +676,7 @@ mod tests {
                 .flat_map(|(&a, &b)| channels(a).into_iter().zip(channels(b)))
                 .map(|(a, b)| a.abs_diff(b))
                 .max();
-            assert!(
-                worst <= Some(allowed),
-                "{look:?} {:?}: off by {worst:?}",
-                glass.style
-            );
+            assert!(worst <= Some(allowed), "{look:?} {:?}: off by {worst:?}", glass.style);
         }
     }
 }

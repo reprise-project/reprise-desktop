@@ -136,10 +136,7 @@ struct Out {
 /// Start `kind` with `[screensaver]`'s options on every output of the desktop's (`console::on_desk`),
 /// replacing any saver running.
 pub fn start(state: &mut State, kind: Kind) {
-    let saver = ScreensaverConfig {
-        kind,
-        ..state.config.screensaver.clone()
-    };
+    let saver = ScreensaverConfig { kind, ..state.config.screensaver.clone() };
     begin(state, saver, false);
 }
 
@@ -157,11 +154,7 @@ fn begin(state: &mut State, saver: ScreensaverConfig, preview: bool) {
     stop(state);
     state.saver.generation += 1;
     let generation = state.saver.generation;
-    log::info!(
-        "screen saver: {}{}",
-        kind.name(),
-        if preview { " (preview)" } else { "" }
-    );
+    log::info!("screen saver: {}{}", kind.name(), if preview { " (preview)" } else { "" });
     let outputs: Vec<Output> = (state.scene.outputs().iter())
         .filter(|o| crate::console::on_desk(state, o))
         .cloned()
@@ -174,20 +167,12 @@ fn begin(state: &mut State, saver: ScreensaverConfig, preview: bool) {
         }
         let tree = state.scene.tree_create(state.layers.saver);
         state.scene.set_position(tree, b.x, b.y);
-        let black = state
-            .scene
-            .rect_create(tree, (b.width, b.height), [0.0, 0.0, 0.0, 1.0]);
+        let black = state.scene.rect_create(tree, (b.width, b.height), [0.0, 0.0, 0.0, 1.0]);
         let seed = generation as u32 ^ (i as u32 + 1).wrapping_mul(0x9E37_79B9);
         let scale = state.draw_scale_at(Some(&o)).max(1);
-        let saver = Saver::new(
-            kind,
-            &saver.options,
-            b.width as u32,
-            b.height as u32,
-            seed,
-            &state.text,
-        )
-        .at_scale(&state.text, scale);
+        let saver =
+            Saver::new(kind, &saver.options, b.width as u32, b.height as u32, seed, &state.text)
+                .at_scale(&state.text, scale);
         let marks = matches!(kind, Kind::Starfield | Kind::Mystify).then(|| {
             let marks = Rc::new(RefCell::new(Vec::new()));
             let strokes = Rc::new(Strokes::default());
@@ -236,12 +221,7 @@ fn begin(state: &mut State, saver: ScreensaverConfig, preview: bool) {
 
 /// Running Photos turns Blank.
 pub fn locked(state: &mut State) {
-    if state
-        .saver
-        .run
-        .as_ref()
-        .is_some_and(|r| r.kind == Kind::Photos)
-    {
+    if state.saver.run.as_ref().is_some_and(|r| r.kind == Kind::Photos) {
         restart(state);
     }
 }
@@ -257,10 +237,7 @@ fn restart(state: &mut State) {
         true => run.saver.clone(),
         false => state.config.screensaver.clone(),
     };
-    let saver = ScreensaverConfig {
-        kind: run.kind,
-        ..options
-    };
+    let saver = ScreensaverConfig { kind: run.kind, ..options };
     begin(state, saver, preview);
 }
 
@@ -340,11 +317,7 @@ fn tick(state: &mut State) {
     };
     let wait = match run.kind {
         Kind::Blank => None,
-        Kind::Photos => run
-            .outs
-            .iter()
-            .filter_map(|o| o.saver.photo_wait_ms())
-            .min(),
+        Kind::Photos => run.outs.iter().filter_map(|o| o.saver.photo_wait_ms()).min(),
         _ => Some(STEP_MS),
     };
     let Some(wait) = wait else {
@@ -438,14 +411,8 @@ impl CustomNode<GlesRenderer> for MarksNode {
             location.to_i32_round(),
             self.extent.to_f64().to_physical(scale).to_i32_round(),
         );
-        let strokes = to_physical(
-            &self.marks.borrow(),
-            scale,
-            location - geometry.loc.to_f64(),
-        );
-        vec![CustomElement::new(
-            self.strokes.element(&fx, geometry, &strokes, alpha),
-        )]
+        let strokes = to_physical(&self.marks.borrow(), scale, location - geometry.loc.to_f64());
+        vec![CustomElement::new(self.strokes.element(&fx, geometry, &strokes, alpha))]
     }
 }
 
@@ -463,12 +430,7 @@ fn to_physical(marks: &[Mark], scale: Scale<f64>, shift: Point<f64, Physical>) -
             if m.from == m.to {
                 return Stroke::dot(at(m.from), m.width * sx, color);
             }
-            Stroke {
-                from: at(m.from),
-                to: at(m.to),
-                width: m.width * sx,
-                color,
-            }
+            Stroke { from: at(m.from), to: at(m.to), width: m.width * sx, color }
         })
         .collect()
 }
@@ -573,16 +535,10 @@ fn request_photos(state: &mut State) {
         let current = o.current.clone();
         let (tx, folder, generation) = (tx.clone(), folder.clone(), run.generation);
         let album = run.album.0.clone();
-        let spawned = std::thread::Builder::new()
-            .name("saver-photo".into())
-            .spawn(move || {
-                let round = decode_next(&album, folder.as_deref(), current.as_deref(), w, h);
-                let _ = tx.send(Decoded {
-                    generation,
-                    out: i,
-                    round,
-                });
-            });
+        let spawned = std::thread::Builder::new().name("saver-photo".into()).spawn(move || {
+            let round = decode_next(&album, folder.as_deref(), current.as_deref(), w, h);
+            let _ = tx.send(Decoded { generation, out: i, round });
+        });
         if let Err(e) = spawned {
             log::warn!("screen saver photos: no decode thread: {e}");
         }
@@ -602,10 +558,7 @@ fn decode_next(
     let folder = folder
         .map(Path::to_path_buf)
         .or_else(|| reprisefs::places::user_dir("PICTURES", "Pictures"));
-    let mut list = folder
-        .as_deref()
-        .map(|f| album.under(f))
-        .unwrap_or_default();
+    let mut list = folder.as_deref().map(|f| album.under(f)).unwrap_or_default();
     let (path, picture) = pick_fitted(
         &mut list,
         album,
@@ -647,10 +600,7 @@ fn pick_fitted(
         let Some(path) = picked else {
             break;
         };
-        let wanted = Wanted {
-            deadline: left,
-            stop: &ended,
-        };
+        let wanted = Wanted { deadline: left, stop: &ended };
         match load(&path, wanted) {
             Ok(picture) => return (Some(path), Some(picture)),
             Err(Missed::NoHeicDecoder) => *list = album.without_heic(),
@@ -673,11 +623,7 @@ mod tests {
         std::fs::create_dir_all(&folder).unwrap();
         let a = folder.join("a.png");
         std::fs::write(&a, b"").unwrap();
-        assert_eq!(
-            *album.0.under(&folder),
-            std::slice::from_ref(&a),
-            "asked again"
-        );
+        assert_eq!(*album.0.under(&folder), std::slice::from_ref(&a), "asked again");
         std::fs::write(folder.join("b.png"), b"").unwrap();
         assert_eq!(*album.0.under(&folder), [a], "the first pictures stay");
 
@@ -804,9 +750,8 @@ mod tests {
         let album = Listed::default();
         let mut list = album.under(&folder);
         let budget = Duration::from_secs(60);
-        let picked = pick_fitted(&mut list, &album, None, budget, |_, _| {
-            Err(Missed::NoHeicDecoder)
-        });
+        let picked =
+            pick_fitted(&mut list, &album, None, budget, |_, _| Err(Missed::NoHeicDecoder));
         assert_eq!(picked, (None, None));
         assert!(list.is_empty());
         std::fs::write(folder.join("b.jpg"), b"").unwrap();
@@ -827,18 +772,9 @@ mod tests {
         let want = says.note().map(|n| n.pixels.clone());
         assert_ne!(note(&h.state), want);
         let run = h.state.saver.run.as_ref().unwrap();
-        let round = Round {
-            folder: None,
-            empty: true,
-            heic_left_out: true,
-            path: None,
-            picture: None,
-        };
-        let decoded = Decoded {
-            generation: run.generation,
-            out: 0,
-            round,
-        };
+        let round =
+            Round { folder: None, empty: true, heic_left_out: true, path: None, picture: None };
+        let decoded = Decoded { generation: run.generation, out: 0, round };
         run.photo_tx.as_ref().unwrap().send(decoded).unwrap();
         h.until("the line on HEICs", |s| note(s) == want);
     }
@@ -861,17 +797,8 @@ mod tests {
         let mut h = photos_harness();
         start(&mut h.state, Kind::Photos);
         let noted = |h: &crate::harness::Harness| {
-            let outs = h
-                .state
-                .saver
-                .run
-                .as_ref()
-                .map(|r| &r.outs[..])
-                .unwrap_or(&[]);
-            !outs.is_empty()
-                && outs
-                    .iter()
-                    .all(|o| o.saver.note().is_some() && o.shown.is_some())
+            let outs = h.state.saver.run.as_ref().map(|r| &r.outs[..]).unwrap_or(&[]);
+            !outs.is_empty() && outs.iter().all(|o| o.saver.note().is_some() && o.shown.is_some())
         };
         for _ in 0..250 {
             if noted(&h) {
@@ -879,10 +806,7 @@ mod tests {
             }
             h.run_for(20);
         }
-        assert!(
-            noted(&h),
-            "each output shows the line instead of plain black"
-        );
+        assert!(noted(&h), "each output shows the line instead of plain black");
     }
 
     #[test]
@@ -895,14 +819,7 @@ mod tests {
         start(&mut h.state, Kind::Photos);
         let run = h.state.saver.run.as_ref().unwrap();
         let (tx, generation) = (run.photo_tx.clone().unwrap(), run.generation);
-        let send = |round| {
-            tx.send(Decoded {
-                generation,
-                out: 0,
-                round,
-            })
-            .unwrap()
-        };
+        let send = |round| tx.send(Decoded { generation, out: 0, round }).unwrap();
         let shown = folder.join("shown.jpg");
         send(Round {
             folder: Some(folder.clone()),
@@ -911,19 +828,10 @@ mod tests {
             path: Some(shown.clone()),
             picture: Some(Canvas::new(800, 600)),
         });
-        h.until("the photo", |s| {
-            s.saver
-                .run
-                .as_ref()
-                .is_some_and(|r| r.outs[0].current.is_some())
-        });
+        h.until("the photo", |s| s.saver.run.as_ref().is_some_and(|r| r.outs[0].current.is_some()));
         let out = |h: &crate::harness::Harness| {
             let o = &h.state.saver.run.as_ref().unwrap().outs[0];
-            (
-                [o.shown, o.incoming],
-                o.current.clone(),
-                o.saver.note().is_some(),
-            )
+            ([o.shown, o.incoming], o.current.clone(), o.saver.note().is_some())
         };
         let (before, _, _) = out(&h);
         for empty in [false, true] {
@@ -937,11 +845,7 @@ mod tests {
             h.wait_out(60);
             let (after, current, noted) = out(&h);
             assert!(!noted, "empty {empty}: no line over a photo");
-            assert_eq!(
-                current,
-                Some(shown.clone()),
-                "empty {empty}: the photo stays"
-            );
+            assert_eq!(current, Some(shown.clone()), "empty {empty}: the photo stays");
             assert!(
                 after.iter().flatten().all(|b| before.contains(&Some(*b))),
                 "empty {empty}: no buffer replaces the photo's"
@@ -957,14 +861,9 @@ mod tests {
         let run = h.state.saver.run.as_mut().unwrap();
         run.last -= Duration::from_secs(15);
         h.until("the empty folder's round", |s| {
-            s.saver
-                .run
-                .as_ref()
-                .is_some_and(|r| r.outs[0].saver.note().is_some())
+            s.saver.run.as_ref().is_some_and(|r| r.outs[0].saver.note().is_some())
         });
-        let wait = h.state.saver.run.as_ref().unwrap().outs[0]
-            .saver
-            .photo_wait_ms();
+        let wait = h.state.saver.run.as_ref().unwrap().outs[0].saver.photo_wait_ms();
         assert!(
             wait.is_some_and(|ms| ms > 2000),
             "the next round is one 3 s hold away, not asked at once: {wait:?}"
@@ -977,9 +876,7 @@ mod tests {
         let pending = crate::harness::scratch().join("saver-preview-pending");
         std::fs::create_dir_all(&pending).unwrap();
         let picture = pending.join("one.png");
-        image::RgbaImage::from_pixel(8, 8, image::Rgba([200, 40, 40, 255]))
-            .save(&picture)
-            .unwrap();
+        image::RgbaImage::from_pixel(8, 8, image::Rgba([200, 40, 40, 255])).save(&picture).unwrap();
         let saver = ScreensaverConfig {
             kind: Kind::Photos,
             folder: Some(pending),
@@ -987,10 +884,7 @@ mod tests {
         };
         preview(&mut h.state, saver);
         h.until("the given folder's photo", |s| {
-            s.saver
-                .run
-                .as_ref()
-                .is_some_and(|r| r.outs[0].current.as_ref() == Some(&picture))
+            s.saver.run.as_ref().is_some_and(|r| r.outs[0].current.as_ref() == Some(&picture))
         });
     }
 
@@ -1006,11 +900,7 @@ mod tests {
         h.state.config.screensaver.folder = Some(moved.clone());
         outputs_changed(&mut h.state);
         assert_eq!(kind(&h), Some(Kind::Starfield));
-        assert_eq!(
-            folder(&h),
-            Some(moved),
-            "the idle saver reads the folder set now"
-        );
+        assert_eq!(folder(&h), Some(moved), "the idle saver reads the folder set now");
         let page = crate::harness::scratch().join("saver-photos-page");
         let saver = ScreensaverConfig {
             kind: Kind::Starfield,
@@ -1019,11 +909,7 @@ mod tests {
         };
         preview(&mut h.state, saver);
         outputs_changed(&mut h.state);
-        assert_eq!(
-            folder(&h),
-            Some(page),
-            "the Preview keeps its page's folder"
-        );
+        assert_eq!(folder(&h), Some(page), "the Preview keeps its page's folder");
     }
 
     #[test]
@@ -1040,17 +926,9 @@ mod tests {
         start(&mut h.state, Kind::Photos);
         assert_eq!(kind(&h), Some(Kind::Photos));
         crate::lockview::lock(&mut h.state);
-        assert_eq!(
-            kind(&h),
-            Some(Kind::Blank),
-            "no picture shows above the lock"
-        );
+        assert_eq!(kind(&h), Some(Kind::Blank), "no picture shows above the lock");
         start(&mut h.state, Kind::Starfield);
-        assert_eq!(
-            kind(&h),
-            Some(Kind::Starfield),
-            "the other savers show no files"
-        );
+        assert_eq!(kind(&h), Some(Kind::Starfield), "the other savers show no files");
     }
 
     #[test]
@@ -1104,10 +982,7 @@ mod tests {
     #[test]
     fn a_running_saver_hides_the_pointer_and_its_end_shows_it() {
         let arrow = CursorImageStatus::Named(CursorIcon::Default);
-        assert!(matches!(
-            cursor(&running(Kind::Starfield), &arrow),
-            CursorImageStatus::Hidden
-        ));
+        assert!(matches!(cursor(&running(Kind::Starfield), &arrow), CursorImageStatus::Hidden));
         assert!(matches!(
             cursor(&SaverState::default(), &arrow),
             CursorImageStatus::Named(CursorIcon::Default)
@@ -1120,22 +995,10 @@ mod tests {
         let mut preview = running(Kind::Logo);
         preview.run.as_mut().unwrap().grace_until = Some(now + PREVIEW_GRACE);
         let run = preview.run.as_ref();
-        assert_eq!(
-            meets(run, now),
-            (false, true),
-            "in the grace: kept up, keys held"
-        );
-        assert_eq!(
-            meets(run, now + PREVIEW_GRACE),
-            (true, true),
-            "after it: ended, keys held"
-        );
+        assert_eq!(meets(run, now), (false, true), "in the grace: kept up, keys held");
+        assert_eq!(meets(run, now + PREVIEW_GRACE), (true, true), "after it: ended, keys held");
         let idle = running(Kind::Logo);
-        assert_eq!(
-            meets(idle.run.as_ref(), now),
-            (true, false),
-            "an idle saver passes its keys"
-        );
+        assert_eq!(meets(idle.run.as_ref(), now), (true, false), "an idle saver passes its keys");
         assert_eq!(meets(None, now), (false, false));
     }
 }

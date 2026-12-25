@@ -94,9 +94,8 @@ pub(crate) fn met(e: io::Error, name: &OsStr, dir: &Path) -> io::Error {
             false => e,
         };
     };
-    let quoted: Vec<String> = (unfit.word().split(' '))
-        .map(|c| tr!("copy-unfit-char", char = c))
-        .collect();
+    let quoted: Vec<String> =
+        (unfit.word().split(' ')).map(|c| tr!("copy-unfit-char", char = c)).collect();
     match picky(dir).is_some() {
         true => of_entry(
             io::ErrorKind::InvalidFilename,
@@ -121,11 +120,7 @@ mod tests {
 
     fn said(name: impl AsRef<OsStr>, errno: i32, fs: u64) -> String {
         FS_TYPE.set(Some(fs));
-        let e = met(
-            io::Error::from_raw_os_error(errno),
-            name.as_ref(),
-            Path::new("/"),
-        );
+        let e = met(io::Error::from_raw_os_error(errno), name.as_ref(), Path::new("/"));
         FS_TYPE.set(None);
         reprisekit::ioerr::why(&e)
     }
@@ -145,32 +140,15 @@ mod tests {
             fat("a\nb"),
             "This drive cannot hold a name with a line break or another control character."
         );
-        assert_eq!(
-            fat("a "),
-            "This drive cannot hold a name that ends with a space."
-        );
-        assert_eq!(
-            fat("a."),
-            "This drive cannot hold a name that ends with a dot."
-        );
+        assert_eq!(fat("a "), "This drive cannot hold a name that ends with a space.");
+        assert_eq!(fat("a."), "This drive cannot hold a name that ends with a dot.");
         assert_eq!(fat("plain.txt"), "Invalid argument", "another cause");
         let latin = <OsStr as std::os::unix::ffi::OsStrExt>::from_bytes(b"Caf\xe9.txt");
         assert_eq!(said(latin, libc::EINVAL, FAT), tr!("copy-unread-name"));
-        assert_eq!(
-            said(latin, libc::EILSEQ, 0x2011_bab0),
-            tr!("copy-unread-name")
-        );
+        assert_eq!(said(latin, libc::EILSEQ, 0x2011_bab0), tr!("copy-unread-name"));
         assert_eq!(said(latin, libc::EINVAL, 0xef53), "Invalid argument");
-        assert_eq!(
-            said("a:b", libc::EINVAL, 0xef53),
-            "Invalid argument",
-            "ext4"
-        );
-        assert_eq!(
-            said("a:b", libc::EINVAL, FUSE as u64),
-            "Invalid argument",
-            "sshfs"
-        );
+        assert_eq!(said("a:b", libc::EINVAL, 0xef53), "Invalid argument", "ext4");
+        assert_eq!(said("a:b", libc::EINVAL, FUSE as u64), "Invalid argument", "sshfs");
         assert_eq!(said("a:b", libc::EACCES, FAT), "Access is denied");
     }
 

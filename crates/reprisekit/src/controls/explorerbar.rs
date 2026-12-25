@@ -32,12 +32,7 @@ pub struct ExplorerBar {
 
 impl ExplorerBar {
     pub fn new(title: impl Into<String>) -> Self {
-        Self {
-            title: title.into(),
-            width: DEFAULT_W,
-            hot_close: false,
-            greyed: false,
-        }
+        Self { title: title.into(), width: DEFAULT_W, hot_close: false, greyed: false }
     }
 }
 
@@ -91,12 +86,7 @@ pub fn layout(eb: &ExplorerBar, r: Rect, cm: &ControlMetrics) -> Layout {
     Layout {
         frame: r,
         header,
-        close: Rect::new(
-            header.right() - close_right,
-            header.y + close_top,
-            close_w,
-            close_h,
-        ),
+        close: Rect::new(header.right() - close_right, header.y + close_top, close_w, close_h),
         body: Rect::new(
             r.x + ring,
             header.bottom() + line,
@@ -150,30 +140,17 @@ pub fn grip(lay: &Layout) -> Rect {
         return Rect::new(s.x, s.y, s.width + NAV_GRAB, s.height);
     }
     let x = lay.body.right().min(lay.splitter.x);
-    Rect::new(
-        x,
-        lay.splitter.y,
-        lay.splitter.right() - x,
-        lay.splitter.height,
-    )
+    Rect::new(x, lay.splitter.y, lay.splitter.right() - x, lay.splitter.height)
 }
 
 /// The host adds the body's nodes under the pane it returns.
 pub fn access(eb: &ExplorerBar, lay: &Layout, tree: &mut Tree, parent: NodeId) -> NodeId {
-    let pane = tree.push(
-        parent,
-        "left bar",
-        access::named(Role::Pane, lay.frame, &eb.title),
-    );
+    let pane = tree.push(parent, "left bar", access::named(Role::Pane, lay.frame, &eb.title));
     if lay.nav {
         return pane;
     }
     let close = lay.close.intersect(&lay.frame);
-    tree.push(
-        pane,
-        "close",
-        access::named(Role::Button, close, &tr!("close")),
-    );
+    tree.push(pane, "close", access::named(Role::Button, close, &tr!("close")));
     pane
 }
 
@@ -201,19 +178,10 @@ pub fn draw(
             (lay.close.x - lay.header.x - lay.title_x) * s,
             head.height,
         );
-        let ink = if eb.greyed {
-            cs.gray_text
-        } else {
-            cs.button_text
-        };
+        let ink = if eb.greyed { cs.gray_text } else { cs.button_text };
         let shown = text.ellipsize(&eb.title, title.width, false, px);
-        text.pinned(shown.lang)
-            .draw(c, title, &shown.text, false, ink, Align::Left, px);
-        let ptr = if eb.hot_close {
-            Interaction::Hot
-        } else {
-            Interaction::Idle
-        };
+        text.pinned(shown.lang).draw(c, title, &shown.text, false, ink, Align::Left, px);
+        let ptr = if eb.hot_close { Interaction::Hot } else { Interaction::Idle };
         look::draw_close(c, p, lay.close.scaled(s), ptr);
     });
 }
@@ -297,14 +265,7 @@ mod tests {
             let lay = layout(&eb, r, &CM);
             let mut c = Canvas::new(160, 60);
             c.fill_rect(c.bounds(), sentinel);
-            draw(
-                &mut c,
-                &text,
-                &classic_paint(cs, 1),
-                &eb,
-                &lay,
-                theme.fonts.size_px,
-            );
+            draw(&mut c, &text, &classic_paint(cs, 1), &eb, &lay, theme.fonts.size_px);
             for y in 0..60 {
                 for x in (0..40).chain(r.right()..160) {
                     assert_eq!(
@@ -414,14 +375,7 @@ mod tests {
         let sentinel = crate::theme::Color::rgb(1, 2, 3);
         let mut c = Canvas::new(204, 383);
         c.fill_rect(c.bounds(), sentinel);
-        draw(
-            &mut c,
-            &text,
-            &classic_paint(cs, 1),
-            &bar(),
-            &lay,
-            theme.fonts.size_px,
-        );
+        draw(&mut c, &text, &classic_paint(cs, 1), &bar(), &lay, theme.fonts.size_px);
         let (sh, hi) = (cs.button_shadow.argb(), cs.button_hilight.argb());
         for y in [HEADER_ROW, 200] {
             assert_eq!(c.get(LEFT[0], y), sh, "left shadow at y {y}");
@@ -440,10 +394,7 @@ mod tests {
         assert_eq!(lay.body.x, 2);
         assert_eq!(lay.body.y, LINE_Y + 2);
         assert_eq!(c.get(lay.body.x, lay.body.y), sentinel.argb());
-        assert_eq!(
-            c.get(lay.body.right() - 1, lay.body.bottom() - 1),
-            sentinel.argb()
-        );
+        assert_eq!(c.get(lay.body.right() - 1, lay.body.bottom() - 1), sentinel.argb());
     }
 
     #[test]
@@ -471,20 +422,14 @@ mod tests {
             let one = theme_for(i);
             let two = one.with_text_size(200);
             let r = Rect::new(0, 0, 204, 120);
-            let (a, b) = (
-                layout(&bar(), r, &one.controls()),
-                layout(&bar(), r, &two.controls()),
-            );
+            let (a, b) = (layout(&bar(), r, &one.controls()), layout(&bar(), r, &two.controls()));
             let at = format!("{i:?}");
             assert_eq!(
                 (b.close.width, b.close.height),
                 (2 * a.close.width, 2 * a.close.height),
                 "{at}"
             );
-            assert!(
-                b.close.y >= b.header.y && b.close.bottom() <= b.header.bottom(),
-                "{at}"
-            );
+            assert!(b.close.y >= b.header.y && b.close.bottom() <= b.header.bottom(), "{at}");
             let p = two.paint();
             for ptr in [Interaction::Idle, Interaction::Hot] {
                 let mut c = Canvas::new(b.close.width as u32, b.close.height as u32);
@@ -504,10 +449,7 @@ mod tests {
                 Rect::new(0, 0, 16 * k, 14 * k),
                 Interaction::Idle,
             );
-            c.pixels
-                .iter()
-                .filter(|&&px| px == cs.button_text.argb())
-                .count()
+            c.pixels.iter().filter(|&&px| px == cs.button_text.argb()).count()
         };
         assert_eq!(ink(2), 4 * ink(1), "the Classic mark's every pixel doubles");
         crate::pins::check("explorerbar/close_text_200", &got);
@@ -524,15 +466,8 @@ mod tests {
                 let at = format!("{i:?} at {pct}%");
                 let lay = layout(&bar(), BAR, &theme.controls());
                 let (r, u) = (lay.close, theme.text);
-                assert_eq!(
-                    (r.width, r.height),
-                    u.size((at_100.width, at_100.height)),
-                    "{at}"
-                );
-                assert!(
-                    r.y >= lay.header.y && r.bottom() <= lay.header.bottom(),
-                    "{at}"
-                );
+                assert_eq!((r.width, r.height), u.size((at_100.width, at_100.height)), "{at}");
+                assert!(r.y >= lay.header.y && r.bottom() <= lay.header.bottom(), "{at}");
                 assert!(r.right() <= lay.header.right(), "{at}");
                 for (x, y) in [(r.x, r.y), (r.right() - 1, r.bottom() - 1)] {
                     assert_eq!(hit(&lay, x, y), Hit::Close, "{at}: ({x}, {y})");
@@ -551,10 +486,7 @@ mod tests {
                     (lo + hi - side).abs() <= 3
                 };
                 assert!(middle(r.width, inked.iter().map(|p| p.0).collect()), "{at}");
-                assert!(
-                    middle(r.height, inked.iter().map(|p| p.1).collect()),
-                    "{at}"
-                );
+                assert!(middle(r.height, inked.iter().map(|p| p.1).collect()), "{at}");
             }
         }
     }
@@ -562,18 +494,10 @@ mod tests {
     #[test]
     fn the_nav_pane_has_no_strip_or_close_box() {
         let lay = nav_layout(&bar(), BAR);
-        assert_eq!(
-            lay.body,
-            Rect::new(0, 83, 200, 300),
-            "the body the bar's whole height"
-        );
+        assert_eq!(lay.body, Rect::new(0, 83, 200, 300), "the body the bar's whole height");
         assert_eq!(lay.splitter, Rect::new(SPLITTER_X, 83, 1, 300));
         assert_eq!(hit(&lay, 10, 84), Hit::Body);
-        assert_eq!(
-            hit(&lay, SPLITTER_X - 1, 200),
-            Hit::Body,
-            "the pane's scrollbar keeps it"
-        );
+        assert_eq!(hit(&lay, SPLITTER_X - 1, 200), Hit::Body, "the pane's scrollbar keeps it");
         for x in SPLITTER_X..=SPLITTER_X + NAV_GRAB {
             assert_eq!(hit(&lay, x, 200), Hit::Splitter, "x {x}");
         }
@@ -584,11 +508,7 @@ mod tests {
         );
         let mut t = Tree::window("Explorer", (400, 400));
         let pane = access(&bar(), &lay, &mut t, access::ROOT);
-        assert_eq!(
-            t.get(pane).map(|n| n.children().len()),
-            Some(0),
-            "no close box"
-        );
+        assert_eq!(t.get(pane).map(|n| n.children().len()), Some(0), "no close box");
     }
 
     #[test]
@@ -596,41 +516,23 @@ mod tests {
         use crate::interface::Interface;
         let text = TextRenderer::load(&FontConfig::default());
         for mode in crate::glass::Mode::ALL {
-            let g = crate::glass::Settings {
-                mode,
-                ..Default::default()
-            };
+            let g = crate::glass::Settings { mode, ..Default::default() };
             let theme =
                 crate::interfaces::theme_with(Interface::Glass, Default::default(), false, &g);
             let lay = nav_layout(&bar(), BAR);
             let mut c = Canvas::new(204, 383);
             draw(&mut c, &text, &theme.paint(), &bar(), &lay, 12);
-            let edge = theme
-                .look
-                .style()
-                .and_then(|st| st.panes)
-                .map(|p| p.nav_edge);
+            let edge = theme.look.style().and_then(|st| st.panes).map(|p| p.nav_edge);
             let (x, y) = (lay.splitter.x, 200);
             assert_eq!(c.get(x - 1, y), theme.colors.window.argb(), "{mode:?}");
             assert_eq!(Some(c.get(x, y)), edge.map(|e| e.argb()), "{mode:?}");
             assert_eq!(c.get(x + 1, y), 0, "{mode:?}: nothing past the divider");
-            assert_eq!(
-                c.get(10, 90),
-                theme.colors.window.argb(),
-                "{mode:?}: no strip"
-            );
+            assert_eq!(c.get(10, 90), theme.colors.window.argb(), "{mode:?}: no strip");
         }
         let theme = Theme::default();
         let mut c = Canvas::new(204, 383);
         let lay = nav_layout(&bar(), BAR);
-        draw(
-            &mut c,
-            &text,
-            &classic_paint(&theme.colors, 1),
-            &bar(),
-            &lay,
-            12,
-        );
+        draw(&mut c, &text, &classic_paint(&theme.colors, 1), &bar(), &lay, 12);
         assert_eq!(c.get(lay.splitter.x, 200), theme.colors.button_face.argb());
     }
 
@@ -642,9 +544,8 @@ mod tests {
             let text = TextRenderer::load(&theme.fonts);
             let p = theme.paint();
             let mut c = Canvas::new(204, 120);
-            for (i, ptr) in [Interaction::Idle, Interaction::Hot, Interaction::Pressed]
-                .into_iter()
-                .enumerate()
+            for (i, ptr) in
+                [Interaction::Idle, Interaction::Hot, Interaction::Pressed].into_iter().enumerate()
             {
                 let lay = layout(
                     &bar(),
@@ -671,14 +572,7 @@ mod tests {
         let lay = layout(&eb, Rect::new(0, 0, 210, 30), &CM);
         let mut c = Canvas::new(210, 30);
         c.fill_rect(c.bounds(), theme.colors.window);
-        draw(
-            &mut c,
-            &text,
-            &classic_paint(&theme.colors, 1),
-            &eb,
-            &lay,
-            theme.fonts.size_px,
-        );
+        draw(&mut c, &text, &classic_paint(&theme.colors, 1), &eb, &lay, theme.fonts.size_px);
         crate::raster::write_preview(&c, "explorerbar-preview.png");
     }
 }

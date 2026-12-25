@@ -149,12 +149,7 @@ impl FileDlg {
             Some(NameLanding::List)
         } else if let Some((x, first)) = self.name_drop {
             let inner = self.name_inner(text, px, r);
-            Some(NameLanding::Name(self.name_index_at(
-                text,
-                px,
-                first,
-                x - inner.x,
-            )))
+            Some(NameLanding::Name(self.name_index_at(text, px, first, x - inner.x)))
         } else {
             None
         };

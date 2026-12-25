@@ -14,10 +14,7 @@ use crate::places::Gadget;
 use crate::udisks::own_name;
 
 /// Of gvfs-mtp and gvfs-gphoto2. A missing one answers with an error and lists nothing.
-const MONITORS: [&str; 2] = [
-    "org.gtk.vfs.MTPVolumeMonitor",
-    "org.gtk.vfs.GPhoto2VolumeMonitor",
-];
+const MONITORS: [&str; 2] = ["org.gtk.vfs.MTPVolumeMonitor", "org.gtk.vfs.GPhoto2VolumeMonitor"];
 const MONITOR_PATH: &str = "/org/gtk/Private/RemoteVolumeMonitor";
 const MONITOR: &str = "org.gtk.Private.RemoteVolumeMonitor";
 /// The URI schemes, and gvfs backends, of the devices listed here.
@@ -61,9 +58,7 @@ pub fn dress(shares: &mut [Share], devices: &[Device]) {
         match devices.iter().find(|d| d.is_mounted_as(s)) {
             Some(d) => {
                 s.name = d.name.clone();
-                s.icon = crate::places::DriveKind::Portable(d.kind)
-                    .icon()
-                    .to_string();
+                s.icon = crate::places::DriveKind::Portable(d.kind).icon().to_string();
             }
             None => s.name = mount_name(s),
         }
@@ -85,9 +80,7 @@ pub fn with_mounts(devices: &[Device], shares: &[Share]) -> Vec<Device> {
     let mut out: Vec<Device> = devices
         .iter()
         .map(|d| Device {
-            mount: (shares.iter())
-                .find(|s| d.is_mounted_as(s))
-                .map(|s| s.path.clone()),
+            mount: (shares.iter()).find(|s| d.is_mounted_as(s)).map(|s| s.path.clone()),
             ..d.clone()
         })
         .collect();
@@ -160,10 +153,7 @@ fn plugged() -> Vec<Device> {
     let Ok(conn) = reprisebus::session() else {
         return Vec::new();
     };
-    (MONITORS.iter())
-        .filter_map(|m| zbus::block_on(read(&conn, m)).ok())
-        .flatten()
-        .collect()
+    (MONITORS.iter()).filter_map(|m| zbus::block_on(read(&conn, m)).ok()).flatten().collect()
 }
 
 /// Mounts the device at `uri` and gives its FUSE folder. Runs `gio` and waits on it.
@@ -450,12 +440,7 @@ mod tests {
                 "b",
             ),
             volume("\u{200f}", "phone", "mtp://Nameless/", "d"),
-            volume(
-                "Canon EOS 250D",
-                "camera-photo",
-                "gphoto2://%5Busb%3A001%2C005%5D/",
-                "a",
-            ),
+            volume("Canon EOS 250D", "camera-photo", "gphoto2://%5Busb%3A001%2C005%5D/", "a"),
             volume("Some Disk", "drive-harddisk", "file:///run/media/u/X", "c"),
         ]);
         assert_eq!(
@@ -487,18 +472,8 @@ mod tests {
     #[test]
     fn a_mounted_device_gets_its_fuse_folder_from_the_mount_with_its_host() {
         let plugged = devices(vec![
-            volume(
-                "Pixel 7",
-                "multimedia-player",
-                "mtp://Google_Pixel_7_2A0F/",
-                "a",
-            ),
-            volume(
-                "EOS",
-                "camera-photo",
-                "gphoto2://%5Busb%3A001%2C005%5D/",
-                "b",
-            ),
+            volume("Pixel 7", "multimedia-player", "mtp://Google_Pixel_7_2A0F/", "a"),
+            volume("EOS", "camera-photo", "gphoto2://%5Busb%3A001%2C005%5D/", "b"),
         ]);
         let shares = [
             share(
@@ -517,9 +492,7 @@ mod tests {
         let got = with_mounts(&plugged, &shares);
         assert_eq!(
             got[0].mount.as_deref(),
-            Some(std::path::Path::new(
-                "/run/user/1000/gvfs/mtp:host=Google_Pixel_7_2A0F"
-            ))
+            Some(std::path::Path::new("/run/user/1000/gvfs/mtp:host=Google_Pixel_7_2A0F"))
         );
         assert_eq!(got[0].kind, Gadget::Player);
         assert_eq!(got[1].mount, None, "the camera is not mounted");
@@ -548,32 +521,16 @@ mod tests {
                 "Reprise_Test_Test_Phone_RPT0001",
                 "/run/user/1000/gvfs/mtp:host=Reprise_Test_Test_Phone_RPT0001",
             ),
-            share(
-                "mtp",
-                "mtp",
-                "Other_Phone\u{202e}",
-                "/run/user/1000/gvfs/mtp:host=Other_Phone",
-            ),
-            share(
-                "public on nas",
-                "smb-share",
-                "nas",
-                "/run/user/1000/gvfs/smb",
-            ),
+            share("mtp", "mtp", "Other_Phone\u{202e}", "/run/user/1000/gvfs/mtp:host=Other_Phone"),
+            share("public on nas", "smb-share", "nas", "/run/user/1000/gvfs/smb"),
         ];
         dress(&mut shares, &plugged);
-        assert_eq!(
-            (shares[0].name.as_str(), shares[0].icon.as_str()),
-            ("Test Phone", "phone")
-        );
+        assert_eq!((shares[0].name.as_str(), shares[0].icon.as_str()), ("Test Phone", "phone"));
         assert_eq!(shares[1].name, "Other Phone");
         assert_eq!(shares[2].name, "public on nas");
         let once = shares.clone();
         dress(&mut shares, &[]);
-        assert_eq!(
-            shares, once,
-            "a dressed mount keeps its name when the device list changes"
-        );
+        assert_eq!(shares, once, "a dressed mount keeps its name when the device list changes");
     }
 
     #[test]
@@ -604,20 +561,14 @@ mod tests {
             "no monitor lists it, so no name stands in for the monitor's"
         );
         assert_eq!(
-            named(
-                "/run/user/1000/gvfs/mtp:host=Google_Pixel_7_2A0F/Music",
-                &[]
-            ),
+            named("/run/user/1000/gvfs/mtp:host=Google_Pixel_7_2A0F/Music", &[]),
             Some((
                 "/run/user/1000/gvfs/mtp:host=Google_Pixel_7_2A0F".to_string(),
                 "Google Pixel 7 2A0F".to_string()
             )),
             "a phone no monitor lists is named after its host"
         );
-        assert_eq!(
-            named("/run/user/1000/gvfs/smb-share:server=nas,share=public", &[]),
-            None
-        );
+        assert_eq!(named("/run/user/1000/gvfs/smb-share:server=nas,share=public", &[]), None);
         assert_eq!(named("/home/u/mtp:host=Pixel", &[]), None);
     }
 

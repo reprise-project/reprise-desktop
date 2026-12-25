@@ -24,12 +24,8 @@ const DOING: &str = "doing";
 const BAR: &str = "bar";
 /// The bar's steps: a fraction of the run in thousandths.
 const BAR_OF: u32 = 1000;
-const FACT_IDS: [(&str, &str); 4] = [
-    ("fact0", "value0"),
-    ("fact1", "value1"),
-    ("fact2", "value2"),
-    ("fact3", "value3"),
-];
+const FACT_IDS: [(&str, &str); 4] =
+    [("fact0", "value0"), ("fact1", "value1"), ("fact2", "value2"), ("fact3", "value3")];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Verb {
@@ -141,11 +137,9 @@ impl Sheet {
             (Stage::Reading, _) => tr!("installsheet-reading", name = n.as_str()),
             (Stage::Asking { .. }, Verb::Install) => match &self.installed {
                 Installed::No => tr!("installsheet-ask-install", name = n.as_str()),
-                Installed::Same(version) => tr!(
-                    "installsheet-ask-reinstall",
-                    name = n.as_str(),
-                    version = version.as_str()
-                ),
+                Installed::Same(version) => {
+                    tr!("installsheet-ask-reinstall", name = n.as_str(), version = version.as_str())
+                }
                 Installed::Update { from, to } => tr!(
                     "installsheet-ask-update",
                     name = n.as_str(),
@@ -299,29 +293,15 @@ pub fn form(s: &Sheet, text: &TextRenderer, px: u32, u: TextUnits) -> Form {
     for (i, ((label, value), (lid, vid))) in s.facts.iter().zip(FACT_IDS).enumerate() {
         let y = FACTS_Y + i as i32 * FACT_H;
         let value = text.ellipsize(value, u.len(value_w), false, px);
-        items.push(Item::label_at(
-            lid,
-            TEXT_X,
-            y,
-            LABEL_W,
-            &escape_mnemonic(label),
-        ));
+        items.push(Item::label_at(lid, TEXT_X, y, LABEL_W, &escape_mnemonic(label)));
         items.push(
-            Item::label_at(
-                vid,
-                TEXT_X + LABEL_W,
-                y,
-                value_w,
-                &escape_mnemonic(&value.text),
-            )
-            .lang(value.lang),
+            Item::label_at(vid, TEXT_X + LABEL_W, y, value_w, &escape_mnemonic(&value.text))
+                .lang(value.lang),
         );
     }
     let y = note_y(s);
     match &s.stage {
-        Stage::Running {
-            doing, fraction, ..
-        } => {
+        Stage::Running { doing, fraction, .. } => {
             let doing = text.ellipsize(doing, u.len(COL_W), false, px);
             items.push(
                 Item::label_at(DOING, TEXT_X, y, COL_W, &escape_mnemonic(&doing.text))
@@ -392,13 +372,7 @@ pub fn form(s: &Sheet, text: &TextRenderer, px: u32, u: TextUnits) -> Form {
             let check = Item::check(SETTINGS, MARGIN, y, &tr!("installsheet-settings"));
             items.push(check.checked(on).enabled(s.open.is_none()));
         }
-        items.push(Item::button(
-            CANCEL,
-            right,
-            &tr!("cancel"),
-            cancellable,
-            true,
-        ));
+        items.push(Item::button(CANCEL, right, &tr!("cancel"), cancellable, true));
         CANCEL
     };
     let mut f = Form::new(items);

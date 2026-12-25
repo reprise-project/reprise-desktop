@@ -62,11 +62,7 @@ pub fn dialog_key(k: &KeyInput) -> Option<form::Key> {
 /// Ctrl+Enter breaks a line in a memo, Ctrl+Home and Ctrl+End move its caret.
 fn form_key(k: &KeyInput) -> Option<form::Key> {
     let key = dialog_key(k)?;
-    Some(if k.mods.ctrl {
-        form::ctrl_key(key)
-    } else {
-        key
-    })
+    Some(if k.mods.ctrl { form::ctrl_key(key) } else { key })
 }
 
 /// The clipboard half of an event for a window of forms, given its focused edit field. Read before
@@ -78,15 +74,10 @@ pub fn form_clipboard(focused: Option<form::FocusedEdit>, ev: &Event) -> Reply {
     };
     match k {
         EditKey::Copy | EditKey::Cut => Reply {
-            copy: focused
-                .and_then(|e| e.copy_text())
-                .filter(|s| !s.is_empty()),
+            copy: focused.and_then(|e| e.copy_text()).filter(|s| !s.is_empty()),
             ..Reply::none()
         },
-        EditKey::Paste if focused.is_some() => Reply {
-            paste: true,
-            ..Reply::none()
-        },
+        EditKey::Paste if focused.is_some() => Reply { paste: true, ..Reply::none() },
         _ => Reply::none(),
     }
 }
@@ -190,20 +181,14 @@ fn note_clip(clip: Reply) {
 /// feeds its form without [`form_input`] or [`sheet_input`].
 pub fn note_pick(text: Option<String>) {
     if text.is_some() {
-        note_clip(Reply {
-            copy_primary: text,
-            ..Reply::none()
-        });
+        note_clip(Reply { copy_primary: text, ..Reply::none() });
     }
 }
 
 /// Asks for the primary selection's text (`Event::PastedPrimary`) after a field took a middle
 /// press ([`Form::middle_press`]), for a program that feeds its form itself.
 pub fn note_paste_primary() {
-    note_clip(Reply {
-        paste_primary: true,
-        ..Reply::none()
-    });
+    note_clip(Reply { paste_primary: true, ..Reply::none() });
 }
 
 /// True when a field of the sheet or its nav row took the press: the primary selection's text is
@@ -254,10 +239,7 @@ fn sheet_event(sheet: &mut PropSheet, ev: &Event, ctx: &Ctx) -> Option<propsheet
     sheet.fit_tabs(&ctx.text, px);
     Some(match ev {
         Event::Tick if sheet.ticking() => sheet.tick(std::time::Instant::now()),
-        Event::Blink => sheet
-            .open_mut()
-            .tip_tick()
-            .then_some(propsheet::Event::Redraw)?,
+        Event::Blink => sheet.open_mut().tip_tick().then_some(propsheet::Event::Redraw)?,
         Event::Key(k) => {
             if let Some(ev) = sheet.row_key(k.sym, k.mods.ctrl, k.mods.alt, k.mods.shift) {
                 return Some(ev);
@@ -271,19 +253,10 @@ fn sheet_event(sheet: &mut PropSheet, ev: &Event, ctx: &Ctx) -> Option<propsheet
             return None;
         }
         Event::Pasted(text) | Event::PastedPrimary(text) => sheet.paste(text.clone()),
-        Event::Pointer(PointerInput::Press {
-            x,
-            y,
-            button: BTN_MIDDLE,
-            ..
-        }) => sheet_middle_press(sheet, *x, *y, ctx, px).then_some(propsheet::Event::Redraw)?,
-        Event::Pointer(PointerInput::Press {
-            x,
-            y,
-            button: BTN_LEFT,
-            time,
-            mods,
-        }) => {
+        Event::Pointer(PointerInput::Press { x, y, button: BTN_MIDDLE, .. }) => {
+            sheet_middle_press(sheet, *x, *y, ctx, px).then_some(propsheet::Event::Redraw)?
+        }
+        Event::Pointer(PointerInput::Press { x, y, button: BTN_LEFT, time, mods }) => {
             let row = sheet.row_pointer(RowPointer::Press(*x, *y, mods.shift), &ctx.text, px);
             if let (Some(ev), _) = row {
                 return Some(ev);
@@ -292,16 +265,10 @@ fn sheet_event(sheet: &mut PropSheet, ev: &Event, ctx: &Ctx) -> Option<propsheet
             let at = ctx.theme.metrics.click(*x, *y, *time);
             sheet.press(hit, at, mods.shift)
         }
-        Event::Pointer(PointerInput::Press {
-            button: button @ (BTN_SIDE | BTN_EXTRA),
-            ..
-        }) => sheet.history_step(if *button == BTN_SIDE { -1 } else { 1 }),
-        Event::Pointer(PointerInput::Press {
-            x,
-            y,
-            button: BTN_RIGHT,
-            ..
-        }) => {
+        Event::Pointer(PointerInput::Press { button: button @ (BTN_SIDE | BTN_EXTRA), .. }) => {
+            sheet.history_step(if *button == BTN_SIDE { -1 } else { 1 })
+        }
+        Event::Pointer(PointerInput::Press { x, y, button: BTN_RIGHT, .. }) => {
             let hit = sheet.hit(*x, *y, &ctx.text, px);
             match sheet.right_press(hit) {
                 propsheet::Event::None => return None,
@@ -319,19 +286,16 @@ fn sheet_event(sheet: &mut PropSheet, ev: &Event, ctx: &Ctx) -> Option<propsheet
             let hit = sheet.hit(*x, *y, &ctx.text, px);
             sheet.wheel(hit, *rows)
         }
-        Event::Pointer(PointerInput::Release {
-            x,
-            y,
-            button: BTN_LEFT,
-            ..
-        }) => match sheet.row_pointer(RowPointer::Release(*x, *y), &ctx.text, px) {
-            (Some(ev), _) => ev,
-            _ => {
-                let ev = sheet.release();
-                note_pick(sheet.settle_pick());
-                ev
+        Event::Pointer(PointerInput::Release { x, y, button: BTN_LEFT, .. }) => {
+            match sheet.row_pointer(RowPointer::Release(*x, *y), &ctx.text, px) {
+                (Some(ev), _) => ev,
+                _ => {
+                    let ev = sheet.release();
+                    note_pick(sheet.settle_pick());
+                    ev
+                }
             }
-        },
+        }
         Event::Pointer(PointerInput::Leave) => {
             let (_, lit) = sheet.row_pointer(RowPointer::Leave, &ctx.text, px);
             relit(sheet.leave(), lit)
@@ -367,12 +331,7 @@ fn hotkey_input(
         _ => k.sym,
     };
     let name = repriseconf::keybind::key_name(sym).unwrap_or_default();
-    let held = hotkey::Mods {
-        logo,
-        ctrl: k.mods.ctrl,
-        alt: k.mods.alt,
-        shift: k.mods.shift,
-    };
+    let held = hotkey::Mods { logo, ctrl: k.mods.ctrl, alt: k.mods.alt, shift: k.mods.shift };
     form.hotkey_key(sym, &name, held, down)
 }
 
@@ -380,20 +339,15 @@ fn hotkey_input(
 /// when no field has the focus or it passes the event on. `logo` is [`Ctx::logo_held`].
 pub fn hotkey_pointer(form: &mut Form, ev: &Event, logo: bool) -> Option<form::Event> {
     let (input, mods, at) = match ev {
-        Event::Pointer(PointerInput::Wheel {
-            x, y, v120, mods, ..
-        }) => (hotkey::MouseInput::Wheel(v120.0, v120.1), mods, (*x, *y)),
-        Event::Pointer(PointerInput::Press {
-            x, y, button, mods, ..
-        }) => (hotkey::MouseInput::Press(*button), mods, (*x, *y)),
+        Event::Pointer(PointerInput::Wheel { x, y, v120, mods, .. }) => {
+            (hotkey::MouseInput::Wheel(v120.0, v120.1), mods, (*x, *y))
+        }
+        Event::Pointer(PointerInput::Press { x, y, button, mods, .. }) => {
+            (hotkey::MouseInput::Press(*button), mods, (*x, *y))
+        }
         _ => return None,
     };
-    let held = hotkey::Mods {
-        logo,
-        ctrl: mods.ctrl,
-        alt: mods.alt,
-        shift: mods.shift,
-    };
+    let held = hotkey::Mods { logo, ctrl: mods.ctrl, alt: mods.alt, shift: mods.shift };
     form.hotkey_mouse(input, held, at)
 }
 
@@ -529,23 +483,12 @@ fn form_event(form: &mut Form, ev: &Event, ctx: &Ctx) -> Option<form::Event> {
             hotkey_input(form, k, ctx.logo_held, false, ctx)?
         }
         Event::Blink => form.tip_tick().then_some(form::Event::Redraw)?,
-        Event::Pointer(PointerInput::Press {
-            x,
-            y,
-            button: BTN_LEFT,
-            time,
-            mods,
-        }) => {
+        Event::Pointer(PointerInput::Press { x, y, button: BTN_LEFT, time, mods }) => {
             let hit = form.hit(*x, *y, &ctx.text, px);
             let at = ctx.theme.metrics.click(*x, *y, *time);
             form.press(hit, at, mods.shift)
         }
-        Event::Pointer(PointerInput::Press {
-            x,
-            y,
-            button: BTN_MIDDLE,
-            ..
-        }) => {
+        Event::Pointer(PointerInput::Press { x, y, button: BTN_MIDDLE, .. }) => {
             let hit = form.hit(*x, *y, &ctx.text, px);
             if !form.middle_press(hit) {
                 return None;
@@ -553,12 +496,7 @@ fn form_event(form: &mut Form, ev: &Event, ctx: &Ctx) -> Option<form::Event> {
             note_paste_primary();
             form::Event::Redraw
         }
-        Event::Pointer(PointerInput::Press {
-            x,
-            y,
-            button: BTN_RIGHT,
-            ..
-        }) => {
+        Event::Pointer(PointerInput::Press { x, y, button: BTN_RIGHT, .. }) => {
             // Off a field the press stays the program's.
             let hit = form.hit(*x, *y, &ctx.text, px);
             match form.right_press(hit) {
@@ -575,9 +513,7 @@ fn form_event(form: &mut Form, ev: &Event, ctx: &Ctx) -> Option<form::Event> {
             let hit = form.hit(*x, *y, &ctx.text, px);
             form.wheel(hit, *rows)
         }
-        Event::Pointer(PointerInput::Release {
-            button: BTN_LEFT, ..
-        }) => {
+        Event::Pointer(PointerInput::Release { button: BTN_LEFT, .. }) => {
             let ev = form.release();
             note_pick(form.settle_pick());
             ev
@@ -609,16 +545,9 @@ mod tests {
 
     #[test]
     fn alt_pressed_under_shift_or_ctrl_arms_nothing() {
-        for mods in [
-            Mods {
-                shift: true,
-                ..Mods::default()
-            },
-            Mods {
-                ctrl: true,
-                ..Mods::default()
-            },
-        ] {
+        for mods in
+            [Mods { shift: true, ..Mods::default() }, Mods { ctrl: true, ..Mods::default() }]
+        {
             let mut a = AltArm::default();
             a.press_alt(Mods::default());
             a.press_alt(mods);
@@ -659,28 +588,15 @@ mod tests {
             time: 0,
             mods: crate::Mods::default(),
         });
-        let _ = sheet_input(
-            &mut sheet,
-            &Event::Pointer(PointerInput::Motion { x, y }),
-            &ctx,
-        );
-        assert_eq!(
-            sheet_input(&mut sheet, &press, &ctx),
-            Some(propsheet::Event::Redraw)
-        );
+        let _ = sheet_input(&mut sheet, &Event::Pointer(PointerInput::Motion { x, y }), &ctx);
+        assert_eq!(sheet_input(&mut sheet, &press, &ctx), Some(propsheet::Event::Redraw));
         assert!(ctx.want_tick.take(), "the press asks for a tick");
         let stepped = sheet.page_offset().1;
         let _ = sheet_input(&mut sheet, &Event::Tick, &ctx);
         assert!(ctx.want_tick.take(), "and each tick for the next");
         std::thread::sleep(reprisekit::controls::scrollbar::REPEAT_AFTER);
-        assert_eq!(
-            sheet_input(&mut sheet, &Event::Tick, &ctx),
-            Some(propsheet::Event::Redraw)
-        );
-        assert!(
-            sheet.page_offset().1 < stepped,
-            "the held arrow stepped again"
-        );
+        assert_eq!(sheet_input(&mut sheet, &Event::Tick, &ctx), Some(propsheet::Event::Redraw));
+        assert!(sheet.page_offset().1 < stepped, "the held arrow stepped again");
         assert!(ctx.want_tick.take());
         let release = Event::Pointer(PointerInput::Release {
             x,
@@ -745,26 +661,14 @@ mod tests {
         let alt_left = Event::Key(KeyInput {
             sym: keysym::LEFT,
             utf8: None,
-            mods: crate::Mods {
-                alt: true,
-                ..Default::default()
-            },
-            edit: Some(EditKey::Left {
-                select: false,
-                word: false,
-            }),
+            mods: crate::Mods { alt: true, ..Default::default() },
+            edit: Some(EditKey::Left { select: false, word: false }),
         });
         let back = || Item::button("back", Rect::new(6, 5, 25, 25), "< &Back", true, false);
         let mut plain = Form::new(vec![back()]);
         assert_eq!(form_input(&mut plain, &alt_left, &ctx), None);
-        let mut orb = Form::new(vec![Item {
-            nav_back: true,
-            ..back()
-        }]);
-        assert_eq!(
-            form_input(&mut orb, &alt_left, &ctx),
-            Some(form::Event::Pressed("back"))
-        );
+        let mut orb = Form::new(vec![Item { nav_back: true, ..back() }]);
+        assert_eq!(form_input(&mut orb, &alt_left, &ctx), Some(form::Event::Pressed("back")));
     }
 
     /// The modifier held when it went is forgotten, since its release goes elsewhere.
@@ -783,10 +687,7 @@ mod tests {
         let key = |sym, ctrl| KeyInput {
             sym,
             utf8: None,
-            mods: crate::Mods {
-                ctrl,
-                ..Default::default()
-            },
+            mods: crate::Mods { ctrl, ..Default::default() },
             edit: None,
         };
         const CONTROL_L: u32 = 0xffe3;
@@ -796,10 +697,7 @@ mod tests {
             _ => unreachable!(),
         };
         assert_eq!(shown(&form), "Ctrl+");
-        assert_eq!(
-            form_input(&mut form, &Event::Focus(false), &ctx),
-            Some(form::Event::Redraw)
-        );
+        assert_eq!(form_input(&mut form, &Event::Focus(false), &ctx), Some(form::Event::Redraw));
         assert_eq!(shown(&form), "None");
         let _ = form_input(&mut form, &Event::Key(key(u32::from(b't'), false)), &ctx);
         // A bare letter records with Super, as the field reads one.
@@ -820,12 +718,7 @@ mod tests {
             Control::HotKey(HotKey::from_keys("Ctrl+t")),
         )]);
         form.focus_id("keys");
-        let key = |sym| KeyInput {
-            sym,
-            utf8: None,
-            mods: crate::Mods::default(),
-            edit: None,
-        };
+        let key = |sym| KeyInput { sym, utf8: None, mods: crate::Mods::default(), edit: None };
         const SUPER_L: u32 = 0xffeb;
         const SHIFT_L: u32 = 0xffe1;
         for sym in [SUPER_L, SHIFT_L] {
@@ -838,9 +731,7 @@ mod tests {
         for sym in [SHIFT_L, SUPER_L] {
             let _ = form_input(&mut form, &Event::KeyUp(key(sym)), &ctx);
         }
-        let Control::HotKey(h) = &form.items[0].control else {
-            unreachable!()
-        };
+        let Control::HotKey(h) = &form.items[0].control else { unreachable!() };
         assert_eq!(h.keys(), "Ctrl+t");
     }
 
@@ -849,18 +740,10 @@ mod tests {
         let mut arm = form::Arm::default();
         let t0 = std::time::Instant::now();
         assert!(armed(&mut arm, &Event::Focus(true), t0));
-        let f = KeyInput {
-            sym: 'f' as u32,
-            utf8: None,
-            mods: crate::Mods::default(),
-            edit: None,
-        };
+        let f = KeyInput { sym: 'f' as u32, utf8: None, mods: crate::Mods::default(), edit: None };
         let open = t0 + form::CONSENT_ARM;
         assert!(!armed(&mut arm, &Event::SuperKey(f.clone()), t0));
-        assert!(
-            !armed(&mut arm, &Event::SuperKey(f.clone()), open),
-            "its repeat"
-        );
+        assert!(!armed(&mut arm, &Event::SuperKey(f.clone()), open), "its repeat");
         assert!(armed(&mut arm, &Event::KeyUp(f.clone()), open));
         assert!(armed(&mut arm, &Event::SuperKey(f), open));
     }
@@ -879,10 +762,7 @@ mod tests {
         let up = t0 + form::CONSENT_ARM;
         assert!(armed(&mut arm, &Event::Focus(true), up));
         assert!(armed(&mut arm, &Event::FocusClick, up));
-        assert!(
-            armed(&mut arm, &press, up),
-            "the click that gave it the keyboard"
-        );
+        assert!(armed(&mut arm, &press, up), "the click that gave it the keyboard");
         let again = up + form::CONSENT_ARM * 4;
         assert!(armed(&mut arm, &Event::Focus(false), again));
         assert!(armed(&mut arm, &Event::Focus(true), again));
@@ -909,12 +789,7 @@ mod tests {
             _ => unreachable!(),
         };
         const F5: u32 = 0xffc2;
-        let f5 = KeyInput {
-            sym: F5,
-            utf8: None,
-            mods: crate::Mods::default(),
-            edit: None,
-        };
+        let f5 = KeyInput { sym: F5, utf8: None, mods: crate::Mods::default(), edit: None };
         let _ = form_input(&mut form, &Event::SuperKey(f5), &ctx);
         assert_eq!(keys(&form), "Super+F5");
         let wheel = PointerInput::Wheel {
@@ -963,13 +838,8 @@ mod tests {
         use reprisekit::raster::{Canvas, Rect};
         let ctx = blue_ctx();
         let px = ctx.theme.fonts.size_px;
-        let mut form = Form::new(vec![Item::button(
-            "ok",
-            Rect::new(10, 10, 75, 23),
-            "OK",
-            true,
-            true,
-        )]);
+        let mut form =
+            Form::new(vec![Item::button("ok", Rect::new(10, 10, 75, 23), "OK", true, true)]);
         let mut c = Canvas::new(200, 100);
         form::draw(&mut c, &ctx.text, &ctx.theme.paint(), &form, false, px);
         let motion = |x, y| Event::Pointer(PointerInput::Motion { x, y });
@@ -977,10 +847,7 @@ mod tests {
         assert_eq!(ev, Some(form::Event::Redraw));
         assert_eq!(form.lit(0, Light::Body), Interaction::Hot);
         let leave = Event::Pointer(PointerInput::Leave);
-        assert_eq!(
-            form_input(&mut form, &leave, &ctx),
-            Some(form::Event::Redraw)
-        );
+        assert_eq!(form_input(&mut form, &leave, &ctx), Some(form::Event::Redraw));
         assert_eq!(form.lit(0, Light::Body), Interaction::Idle);
         let press = Event::Pointer(PointerInput::Press {
             x: 20,
@@ -1007,26 +874,14 @@ mod tests {
         );
         let ev = sheet_input(&mut sheet, &motion(25, 55), &ctx);
         assert_eq!(ev, Some(propsheet::Event::Redraw));
-        assert_eq!(
-            sheet_input(&mut sheet, &leave, &ctx),
-            Some(propsheet::Event::Redraw)
-        );
+        assert_eq!(sheet_input(&mut sheet, &leave, &ctx), Some(propsheet::Event::Redraw));
         assert_eq!(sheet.open().lit(0, Light::Body), Interaction::Idle);
     }
 
     fn press(sym: u32, utf8: &str, alt: bool) -> KeyInput {
         let utf8 = (!utf8.is_empty()).then(|| utf8.to_string());
         let edit = reprisekit::textedit::key_for(sym, false, false, utf8.as_deref());
-        KeyInput {
-            sym,
-            utf8,
-            mods: crate::Mods {
-                ctrl: false,
-                shift: false,
-                alt,
-            },
-            edit,
-        }
+        KeyInput { sym, utf8, mods: crate::Mods { ctrl: false, shift: false, alt }, edit }
     }
 
     #[test]
@@ -1035,10 +890,7 @@ mod tests {
             dialog_key(&press(0x62, "b", false)),
             Some(form::Key::Edit(EditKey::Insert("b".into())))
         );
-        assert_eq!(
-            dialog_key(&press(0x62, "b", true)),
-            Some(form::Key::Access('b'))
-        );
+        assert_eq!(dialog_key(&press(0x62, "b", true)), Some(form::Key::Access('b')));
         // Alt+Down still drops a combo; a bare Alt is nothing.
         assert_eq!(
             dialog_key(&press(reprisekit::textedit::keysym::DOWN, "", true)),
@@ -1055,24 +907,15 @@ mod tests {
             Event::Key(KeyInput {
                 sym: u32::from(ch),
                 utf8: None,
-                mods: crate::Mods {
-                    ctrl: true,
-                    ..Default::default()
-                },
+                mods: crate::Mods { ctrl: true, ..Default::default() },
                 edit: reprisekit::textedit::key_for(u32::from(ch), true, false, None),
             })
         };
         let mut e = TextEdit::new("abc", false);
         e.key(EditKey::SelectAll);
         let field = Some(form::FocusedEdit::Line(&e));
-        assert_eq!(
-            form_clipboard(field, &ctrl(b'c')).copy.as_deref(),
-            Some("abc")
-        );
-        assert_eq!(
-            form_clipboard(field, &ctrl(b'x')).copy.as_deref(),
-            Some("abc")
-        );
+        assert_eq!(form_clipboard(field, &ctrl(b'c')).copy.as_deref(), Some("abc"));
+        assert_eq!(form_clipboard(field, &ctrl(b'x')).copy.as_deref(), Some("abc"));
         assert!(form_clipboard(field, &ctrl(b'v')).paste);
         assert_eq!(form_clipboard(field, &ctrl(b'a')), Reply::none());
         assert!(!form_clipboard(None, &ctrl(b'v')).paste, "no field");
@@ -1143,11 +986,7 @@ mod tests {
             }
         };
         assert_eq!(typed_after(100), 2, "a double click selects the number");
-        assert_ne!(
-            typed_after(2000),
-            2,
-            "two slow presses only place the caret"
-        );
+        assert_ne!(typed_after(2000), 2, "two slow presses only place the caret");
     }
 
     #[test]
@@ -1163,10 +1002,7 @@ mod tests {
                 y: 60,
                 button: BTN_LEFT,
                 time,
-                mods: Mods {
-                    shift,
-                    ..Mods::default()
-                },
+                mods: Mods { shift, ..Mods::default() },
             })
         };
         let picked = |f: &Form| match f.focused_edit() {
@@ -1202,10 +1038,7 @@ mod tests {
             Event::Key(KeyInput {
                 sym: u32::from(ch),
                 utf8: None,
-                mods: crate::Mods {
-                    ctrl: true,
-                    ..Default::default()
-                },
+                mods: crate::Mods { ctrl: true, ..Default::default() },
                 edit: reprisekit::textedit::key_for(u32::from(ch), true, false, None),
             })
         };
@@ -1222,15 +1055,8 @@ mod tests {
 
         form_input(&mut form, &ctrl(b'c'), &ctx);
         assert_eq!(take_clipboard().copy.as_deref(), Some("15"));
-        assert_eq!(
-            form_input(&mut form, &ctrl(b'x'), &ctx),
-            Some(form::Event::Changed("spin"))
-        );
-        assert_eq!(
-            take_clipboard().copy.as_deref(),
-            Some("15"),
-            "read before the cut"
-        );
+        assert_eq!(form_input(&mut form, &ctrl(b'x'), &ctx), Some(form::Event::Changed("spin")));
+        assert_eq!(take_clipboard().copy.as_deref(), Some("15"), "read before the cut");
         assert_eq!(value(&form), 0);
         form_input(&mut form, &ctrl(b'v'), &ctx);
         assert!(take_clipboard().paste);
@@ -1253,13 +1079,7 @@ mod tests {
         ]);
         let (from, to) = (form.rect("from").unwrap(), form.rect("to").unwrap());
         let press = |x, y, button, time| {
-            Event::Pointer(PointerInput::Press {
-                x,
-                y,
-                button,
-                time,
-                mods: Default::default(),
-            })
+            Event::Pointer(PointerInput::Press { x, y, button, time, mods: Default::default() })
         };
         let at = (from.x + 4, from.y + from.height / 2);
         let release = Event::Pointer(PointerInput::Release {
@@ -1302,10 +1122,7 @@ mod tests {
             Event::Key(KeyInput {
                 sym: u32::from(ch),
                 utf8: None,
-                mods: crate::Mods {
-                    ctrl: true,
-                    ..Default::default()
-                },
+                mods: crate::Mods { ctrl: true, ..Default::default() },
                 edit: reprisekit::textedit::key_for(u32::from(ch), true, false, None),
             })
         };
@@ -1317,15 +1134,8 @@ mod tests {
 
         sheet_input(&mut sheet, &ctrl(b'c'), &ctx);
         assert_eq!(take_clipboard().copy.as_deref(), Some("power"));
-        assert_eq!(
-            sheet_input(&mut sheet, &ctrl(b'x'), &ctx),
-            Some(propsheet::Event::Search)
-        );
-        assert_eq!(
-            take_clipboard().copy.as_deref(),
-            Some("power"),
-            "read before the cut"
-        );
+        assert_eq!(sheet_input(&mut sheet, &ctrl(b'x'), &ctx), Some(propsheet::Event::Search));
+        assert_eq!(take_clipboard().copy.as_deref(), Some("power"), "read before the cut");
         assert_eq!(sheet.row.search.text(), "");
         sheet_input(&mut sheet, &ctrl(b'v'), &ctx);
         assert!(take_clipboard().paste);
@@ -1365,10 +1175,7 @@ mod tests {
             Event::Key(KeyInput {
                 sym,
                 utf8: None,
-                mods: crate::Mods {
-                    ctrl: true,
-                    ..Default::default()
-                },
+                mods: crate::Mods { ctrl: true, ..Default::default() },
                 edit: reprisekit::textedit::key_for(sym, true, false, None),
             })
         };
@@ -1409,17 +1216,12 @@ mod tests {
         });
         let mut plain = build(false);
         form_input(&mut plain, &Event::Focus(true), &ctx);
-        assert_eq!(
-            form_input(&mut plain, &enter, &ctx),
-            Some(form::Event::Pressed("deny"))
-        );
+        assert_eq!(form_input(&mut plain, &enter, &ctx), Some(form::Event::Pressed("deny")));
         let mut f = build(true);
         assert_eq!(form_input(&mut f, &Event::Focus(true), &ctx), None);
         assert_eq!(form_input(&mut f, &enter, &ctx), None, "Enter is ignored");
         assert_eq!(form_input(&mut f, &press, &ctx), None, "a press is ignored");
-        let Event::Key(k) = &enter else {
-            unreachable!()
-        };
+        let Event::Key(k) = &enter else { unreachable!() };
         form_input(&mut f, &Event::KeyUp(k.clone()), &ctx);
         f.consent_focused(std::time::Instant::now() - form::CONSENT_ARM);
         assert_eq!(

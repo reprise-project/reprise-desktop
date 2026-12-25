@@ -8,10 +8,7 @@ use reprisekit::tr;
 
 pub const CLIENT: (i32, i32) = (320, 104);
 
-const ROWS: Rows = Rows {
-    client: CLIENT,
-    label_w: 64,
-};
+const ROWS: Rows = Rows { client: CLIENT, label_w: 64 };
 const ROW_Y: [i32; 2] = [MARGIN, MARGIN + 28];
 const DROP_ROWS: usize = 12;
 
@@ -48,9 +45,7 @@ fn combo(id: &'static str, y: i32, items: Vec<ListItem>, selected: usize) -> Ite
 fn variant_items(l: Option<&Layout>) -> Vec<ListItem> {
     std::iter::once(ListItem::new(tr!("layoutdlg-none")))
         .chain(
-            l.into_iter()
-                .flat_map(|l| &l.variants)
-                .map(|v| ListItem::new(v.description.as_str())),
+            l.into_iter().flat_map(|l| &l.variants).map(|v| ListItem::new(v.description.as_str())),
         )
         .collect()
 }
@@ -60,10 +55,7 @@ impl LayoutDialog {
         let mut layouts = reg.to_vec();
         layouts.sort_by(|a, b| a.description.cmp(&b.description));
         let first = layouts.iter().position(|l| l.name == FIRST).unwrap_or(0);
-        let names = layouts
-            .iter()
-            .map(|l| ListItem::new(l.description.as_str()))
-            .collect();
+        let names = layouts.iter().map(|l| ListItem::new(l.description.as_str())).collect();
         let mut items = vec![
             ROWS.label("layout_l", ROW_Y[0], &tr!("layoutdlg-layout")),
             combo(LAYOUT, ROW_Y[0], names, first),

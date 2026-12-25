@@ -177,10 +177,7 @@ mod tests {
         ListView {
             columns: vec![Column::new("Name", 120), Column::new("Size", 60)],
             rows: (0..n)
-                .map(|i| Row {
-                    icon: None,
-                    cells: vec![format!("file{i}.txt"), format!("{i} KB")],
-                })
+                .map(|i| Row { icon: None, cells: vec![format!("file{i}.txt"), format!("{i} KB")] })
                 .collect(),
             checks: Some(vec![true; n]),
             ..Default::default()
@@ -227,11 +224,7 @@ mod tests {
             lv.key(&form::Key::Char(c), &lay, true);
         }
         let took = lv.key(&form::Key::Char('5'), &lay, true);
-        assert_eq!(
-            (took, lv.selection.focus),
-            (Some(Took::Moved), Some(35)),
-            "\"file35\""
-        );
+        assert_eq!((took, lv.selection.focus), (Some(Took::Moved), Some(35)), "\"file35\"");
         assert!(lv.top > 0, "scrolled to it");
         assert!(lv.checks.as_ref().unwrap()[35], "a letter flips no check");
     }
@@ -244,10 +237,7 @@ mod tests {
         let p = scrollbar_parts(sb, 1, lv.top, lay.rows, lv.slots(), false, lay.thumb_min);
         let thumb = p.thumb.expect("a thumb");
         let (x, y) = (thumb.x + 2, thumb.y + 3);
-        assert_eq!(
-            lv.pointer(Input::Press(x, y), &lay, R, true),
-            Some(Took::Moved)
-        );
+        assert_eq!(lv.pointer(Input::Press(x, y), &lay, R, true), Some(Took::Moved));
         assert_eq!(
             lv.pointer(Input::Motion(x + 40, sb.bottom()), &lay, R, true),
             Some(Took::Moved),
@@ -255,15 +245,8 @@ mod tests {
         );
         let end = lv.max_top(&lay);
         assert_eq!(lv.top, end);
-        assert_eq!(
-            lv.pointer(Input::Release(x, sb.bottom()), &lay, R, true),
-            Some(Took::Same)
-        );
-        assert_eq!(
-            lv.pointer(Input::Motion(x, sb.y), &lay, R, true),
-            None,
-            "let go"
-        );
+        assert_eq!(lv.pointer(Input::Release(x, sb.bottom()), &lay, R, true), Some(Took::Same));
+        assert_eq!(lv.pointer(Input::Motion(x, sb.y), &lay, R, true), None, "let go");
         assert_eq!(lv.top, end);
         let back = sb.y + ControlMetrics::CLASSIC.scroll + 2;
         lv.pointer(Input::Press(x, back), &lay, R, true);
@@ -284,25 +267,15 @@ mod tests {
         let thumb = p.thumb.expect("a thumb");
         lv.pointer(Input::Press(thumb.x + 2, thumb.y + 3), &lay, R, true);
         lv.cancel_pointer();
-        assert_eq!(
-            lv.pointer(Input::Motion(thumb.x + 2, sb.bottom()), &lay, R, true),
-            None
-        );
+        assert_eq!(lv.pointer(Input::Motion(thumb.x + 2, sb.bottom()), &lay, R, true), None);
         assert_eq!(lv.top, 0, "the rows stay put");
 
         let b = lv.check_rect(&lay, 1);
         lv.pointer(Input::Press(b.x + 2, b.y + 2), &lay, R, true);
         lv.cancel_pointer();
         assert!(!lv.held_check.holding());
-        assert_eq!(
-            lv.pointer(Input::Release(b.x + 2, b.y + 2), &lay, R, true),
-            None
-        );
-        assert_eq!(
-            lv.checks.as_ref().map(|c| c[1]),
-            Some(true),
-            "the box keeps its tick"
-        );
+        assert_eq!(lv.pointer(Input::Release(b.x + 2, b.y + 2), &lay, R, true), None);
+        assert_eq!(lv.checks.as_ref().map(|c| c[1]), Some(true), "the box keeps its tick");
     }
 
     #[test]
@@ -348,17 +321,10 @@ mod tests {
         );
         assert_eq!(lv.left, lay.total_w - lay.body.width);
         assert_eq!(lv.top, 0, "a horizontal drag leaves the rows");
-        assert_eq!(
-            lv.pointer(Input::Release(x, y), &lay, R, true),
-            Some(Took::Same)
-        );
+        assert_eq!(lv.pointer(Input::Release(x, y), &lay, R, true), Some(Took::Same));
         let back = hb.x + ControlMetrics::CLASSIC.scroll + 2;
         lv.pointer(Input::Press(back, y), &lay, R, true);
-        assert_eq!(
-            lv.left,
-            lay.total_w - 2 * lay.body.width,
-            "the track pages back"
-        );
+        assert_eq!(lv.left, lay.total_w - 2 * lay.body.width, "the track pages back");
     }
 
     #[test]
@@ -367,10 +333,7 @@ mod tests {
         let lay = layout(&lv, R, &ControlMetrics::CLASSIC);
         lv.selection.enter(lv.rows.len());
         assert_eq!((lv.selection.focus, lv.selection.picked()), (Some(0), None));
-        assert_eq!(
-            lv.key(&form::Key::Space, &lay, true),
-            Some(Took::Toggled(0))
-        );
+        assert_eq!(lv.key(&form::Key::Space, &lay, true), Some(Took::Toggled(0)));
         assert_eq!(lv.key(&form::Key::Down, &lay, false), Some(Took::Moved));
         assert_eq!(lv.selection.picked(), Some(1), "Down leaves the first row");
         let mut lv = checked(3);
@@ -394,11 +357,7 @@ mod tests {
         let mut lv = checked(3);
         lv.selection.enter(lv.rows.len());
         lv.key(&form::Key::Char('f'), &lay, false);
-        assert_eq!(
-            lv.selection.picked(),
-            Some(0),
-            "a letter finds the first row"
-        );
+        assert_eq!(lv.selection.picked(), Some(0), "a letter finds the first row");
     }
 
     #[test]
@@ -407,20 +366,11 @@ mod tests {
         let lay = layout(&lv, R, &ControlMetrics::CLASSIC);
         let b = lv.check_rect(&lay, 1);
         let (x, y) = (b.x + 2, b.y + 2);
-        assert_eq!(
-            lv.pointer(Input::Press(x, y), &lay, R, true),
-            Some(Took::Moved)
-        );
+        assert_eq!(lv.pointer(Input::Press(x, y), &lay, R, true), Some(Took::Moved));
         assert_eq!(lv.selection.focus, Some(1));
-        assert_eq!(
-            lv.pointer(Input::Release(x, y), &lay, R, true),
-            Some(Took::Toggled(1))
-        );
+        assert_eq!(lv.pointer(Input::Release(x, y), &lay, R, true), Some(Took::Toggled(1)));
         assert_eq!(lv.checks.as_deref(), Some(&[true, false, true][..]));
-        assert_eq!(
-            lv.key(&form::Key::Space, &lay, true),
-            Some(Took::Toggled(1))
-        );
+        assert_eq!(lv.key(&form::Key::Space, &lay, true), Some(Took::Toggled(1)));
         assert_eq!(lv.key(&form::Key::Space, &lay, false), None);
         assert_eq!(lv.key(&form::Key::Down, &lay, false), Some(Took::Moved));
         lv.pointer(Input::Press(x, y), &lay, R, false);
@@ -429,9 +379,6 @@ mod tests {
             None,
             "no box is held while checks may not flip"
         );
-        assert_eq!(
-            lv.pointer(Input::Press(R.right() + 5, 5), &lay, R, true),
-            None
-        );
+        assert_eq!(lv.pointer(Input::Press(R.right() + 5, 5), &lay, R, true), None);
     }
 }

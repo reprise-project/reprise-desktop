@@ -47,11 +47,7 @@ fn stored_pin(value: &str, sim: Option<&str>) -> Stored {
     if let Some(sim) = sim {
         attributes.insert("sim-id".to_owned(), sim.to_owned());
     }
-    Stored {
-        label: "Network secret for Dial/gsm/pin".into(),
-        attributes,
-        secret: value.to_owned(),
-    }
+    Stored { label: "Network secret for Dial/gsm/pin".into(), attributes, secret: value.to_owned() }
 }
 
 fn kept_pin(value: &str) -> Option<World> {
@@ -105,10 +101,7 @@ fn a_pppoe_request_gets_the_password_typed_in_the_box() {
     let profile = dial(
         PPPOE,
         PPPOE,
-        vec![
-            ("username", text("ann")),
-            ("password-flags", OwnedVariant::from(2u32)),
-        ],
+        vec![("username", text("ann")), ("password-flags", OwnedVariant::from(2u32))],
     );
     let rx = get_setting(&w, &w.nm, profile, PPPOE, &["password"], USER_ASKS);
     let Ok(Msg::Get { ask, done }) = w.msgs.recv_timeout(Duration::from_secs(10)) else {
@@ -123,11 +116,7 @@ fn a_pppoe_request_gets_the_password_typed_in_the_box() {
     })
     .unwrap();
     let want = HashMap::from([("password".to_owned(), "hunter22".to_owned())]);
-    assert_eq!(
-        texts(reply(&rx), PPPOE),
-        want,
-        "only the password goes back"
-    );
+    assert_eq!(texts(reply(&rx), PPPOE), want, "only the password goes back");
 }
 
 #[test]
@@ -140,11 +129,7 @@ fn a_kept_sim_pin_answers_from_the_keyring_with_the_profiles_password_carried_ba
         ("pin".to_owned(), "1111".to_owned()),
         ("password".to_owned(), "pw".to_owned()),
     ]);
-    assert_eq!(
-        texts(reply(&rx), GSM),
-        want,
-        "the PIN and the profile's password"
-    );
+    assert_eq!(texts(reply(&rx), GSM), want, "the PIN and the profile's password");
     assert!(w.msgs.try_recv().is_err(), "no box");
 }
 
@@ -187,10 +172,7 @@ fn a_kept_pin_refused_then_cancelled_three_times_is_never_read_again() {
     let Some(w) = kept_pin("1111") else {
         return;
     };
-    assert_eq!(
-        texts(reply(&ask_pin(&w, sim_kept(), USER_ASKS)), GSM)["pin"],
-        "1111"
-    );
+    assert_eq!(texts(reply(&ask_pin(&w, sim_kept(), USER_ASKS)), GSM)["pin"], "1111");
     for round in 0..3 {
         let rx = ask_pin(&w, sim_kept(), USER_ASKS);
         assert!(cancel_pin(&w).again, "round {round}: not accepted");
@@ -205,10 +187,7 @@ fn a_kept_pin_whose_activation_fails_is_deleted_for_every_later_connect() {
         return;
     };
     let nm = saved(&w, sim_kept(), Fake::default());
-    assert_eq!(
-        texts(reply(&ask_pin(&w, sim_kept(), USER_ASKS)), GSM)["pin"],
-        "1111"
-    );
+    assert_eq!(texts(reply(&ask_pin(&w, sim_kept(), USER_ASKS)), GSM)["pin"], "1111");
     nm.set(DEACTIVATED);
     reprisebus::testbus::until("the PIN is deleted", || items(&w) == 0);
     // The deleted item, not the repeat window, keeps a connect days later from replaying it.
@@ -221,19 +200,12 @@ fn a_kept_pin_that_activated_is_answered_again_after_the_modem_relocks() {
         return;
     };
     let nm = saved(&w, sim_kept(), Fake::default());
-    assert_eq!(
-        texts(reply(&ask_pin(&w, sim_kept(), USER_ASKS)), GSM)["pin"],
-        "1111"
-    );
+    assert_eq!(texts(reply(&ask_pin(&w, sim_kept(), USER_ASKS)), GSM)["pin"], "1111");
     nm.set(ACTIVATED);
     // The follow reads the activation every 250 ms; an ask before it saw ACTIVATED would count.
     std::thread::sleep(Duration::from_secs(1));
     let rx = ask_pin(&w, sim_kept(), USER_ASKS);
-    assert_eq!(
-        texts(reply(&rx), GSM)["pin"],
-        "1111",
-        "from the keyring, no box"
-    );
+    assert_eq!(texts(reply(&rx), GSM)["pin"], "1111", "from the keyring, no box");
     assert_eq!(items(&w), 1);
 }
 
@@ -243,10 +215,7 @@ fn an_autoconnect_after_a_kept_pins_answer_is_refused_and_the_pin_deleted() {
         return;
     };
     let auto = rules::ALLOW_INTERACTION;
-    assert_eq!(
-        texts(reply(&ask_pin(&w, sim_kept(), auto)), GSM)["pin"],
-        "1111"
-    );
+    assert_eq!(texts(reply(&ask_pin(&w, sim_kept(), auto)), GSM)["pin"], "1111");
     assert_eq!(reply(&ask_pin(&w, sim_kept(), auto)), error("NoSecrets"));
     reprisebus::testbus::until("the refused PIN is deleted", || items(&w) == 0);
 }
@@ -278,10 +247,7 @@ fn a_pin_kept_for_another_sim_or_a_profile_naming_none_is_never_read() {
     let rx = ask_pin(&w, no_sim, USER_ASKS);
     let ask = cancel_pin(&w);
     assert_eq!(searches(&w), before, "no keyring read");
-    let greyed = Row {
-        checked: false,
-        greyed: Some(crate::remember::Greyed::NoSim),
-    };
+    let greyed = Row { checked: false, greyed: Some(crate::remember::Greyed::NoSim) };
     assert_eq!(ask.remember, greyed);
     assert_eq!(reply(&rx), error("UserCanceled"));
 }

@@ -21,11 +21,7 @@ pub fn render_glass_tray(n: i32) -> Canvas {
         (Color::rgb(60, 64, 72), Mode::Light),
     ];
     let themes = looks.map(|(color, mode)| {
-        let glass = Settings {
-            color,
-            mode,
-            ..Settings::default()
-        };
+        let glass = Settings { color, mode, ..Settings::default() };
         interfaces::theme_with(Interface::Glass, Variant::Blue, mode == Mode::Dark, &glass)
     });
     render(Interface::Glass, &themes, n)
@@ -78,10 +74,7 @@ fn render(i: Interface, themes: &[Theme], n: i32) -> Canvas {
             &trayflyout::draw(&theme, &text, &fl.scaled(n), &flyout, false, None),
         );
         for arts in &rows {
-            let counts = TaskbarCounts {
-                tray: arts.len(),
-                ..TaskbarCounts::default()
-            };
+            let counts = TaskbarCounts { tray: arts.len(), ..TaskbarCounts::default() };
             let clock_w = text.measure("3:45 PM", false, one.fonts.size_px);
             let l =
                 TaskbarLayout::compute(&one.metrics, &shape, w, true, counts, clock_w).scaled(n);
@@ -145,16 +138,10 @@ fn bare_state() -> TaskbarState {
 fn rows() -> Vec<Vec<TrayArt>> {
     let net = |icon, vpn, limited| TrayArt::Net { icon, vpn, limited };
     let battery = |percent, charging, low, critical| {
-        TrayArt::Power(Source::Battery {
-            percent,
-            charging,
-            low,
-            critical,
-        })
+        TrayArt::Power(Source::Battery { percent, charging, low, critical })
     };
-    let mut network: Vec<TrayArt> = (0..=4)
-        .map(|n| net(NetIcon::Wireless(n), false, false))
-        .collect();
+    let mut network: Vec<TrayArt> =
+        (0..=4).map(|n| net(NetIcon::Wireless(n), false, false)).collect();
     network.extend([
         net(NetIcon::WirelessOff, false, false),
         net(NetIcon::Wireless(3), true, false),
@@ -192,53 +179,24 @@ fn rows() -> Vec<Vec<TrayArt>> {
         TrayArt::Updates(Updates::Urgent),
         TrayArt::Updates(Updates::Restart),
         TrayArt::Updates(Updates::LogOff),
-        TrayArt::StickyKeys {
-            held: 0,
-            locked: false,
-        },
-        TrayArt::StickyKeys {
-            held: 1 | 64,
-            locked: false,
-        },
-        TrayArt::StickyKeys {
-            held: 1 | 4,
-            locked: true,
-        },
+        TrayArt::StickyKeys { held: 0, locked: false },
+        TrayArt::StickyKeys { held: 1 | 64, locked: false },
+        TrayArt::StickyKeys { held: 1 | 4, locked: true },
     ];
     for pick in [MouseButton::Left, MouseButton::Middle, MouseButton::Right] {
-        own.push(TrayArt::MouseKeys {
-            pick,
-            held: false,
-            paused: false,
-        });
+        own.push(TrayArt::MouseKeys { pick, held: false, paused: false });
     }
     for (held, paused) in [(true, false), (false, true)] {
-        own.push(TrayArt::MouseKeys {
-            pick: MouseButton::Left,
-            held,
-            paused,
-        });
+        own.push(TrayArt::MouseKeys { pick: MouseButton::Left, held, paused });
     }
     own.extend([
         TrayArt::KeyDelay,
         TrayArt::Displays { warm: false },
         TrayArt::Displays { warm: true },
-        TrayArt::Bell {
-            unseen: 0,
-            dnd: false,
-        },
-        TrayArt::Bell {
-            unseen: 3,
-            dnd: false,
-        },
-        TrayArt::Bell {
-            unseen: 14,
-            dnd: true,
-        },
-        TrayArt::Bell {
-            unseen: 0,
-            dnd: true,
-        },
+        TrayArt::Bell { unseen: 0, dnd: false },
+        TrayArt::Bell { unseen: 3, dnd: false },
+        TrayArt::Bell { unseen: 14, dnd: true },
+        TrayArt::Bell { unseen: 0, dnd: true },
         TrayArt::Recording,
         TrayArt::Sharing,
         TrayArt::Microphone,

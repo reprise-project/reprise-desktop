@@ -100,10 +100,7 @@ impl Item {
     /// This edit's Up, Down, Page Up and Page Down step list `list`, which reports `Changed`, while
     /// the edit keeps the keyboard.
     pub fn steers(self, list: &'static str) -> Item {
-        Item {
-            steers: Some(list),
-            ..self
-        }
+        Item { steers: Some(list), ..self }
     }
 
     /// The language the CJK chars of a cut text draw in, the whole text's
@@ -121,10 +118,7 @@ impl Item {
     /// For a note sized for its longest text: in a form with a [`View`](super::View) it takes only
     /// the rows it draws.
     pub fn shrinks(self) -> Item {
-        Item {
-            shrinks: true,
-            ..self
-        }
+        Item { shrinks: true, ..self }
     }
 
     /// At least `h` px tall at 100% in a form with a [`View`](super::View), moving the items under
@@ -136,10 +130,7 @@ impl Item {
     /// On a label its host cut short, `whole` is tipped and read out. On a check box it says why
     /// the box is greyed. Other controls ignore it.
     pub fn tip(self, whole: impl Into<String>) -> Item {
-        Item {
-            tip: Some(whole.into()),
-            ..self
-        }
+        Item { tip: Some(whole.into()), ..self }
     }
 
     /// A label without an access key whose last `n` bytes stay whole when it is cut to fit: its
@@ -149,52 +140,34 @@ impl Item {
     }
 
     pub fn named(self, name: impl Into<String>) -> Item {
-        Item {
-            name: Some(name.into()),
-            ..self
-        }
+        Item { name: Some(name.into()), ..self }
     }
 
     /// A picture or icon list that grows with the text: its host hands it canvases at the grown
     /// size.
     pub fn grows(self) -> Item {
-        Item {
-            grows: true,
-            ..self
-        }
+        Item { grows: true, ..self }
     }
 
     /// Fills a framed picture with the window colour under its bitmap, or draws a label in the
     /// window text colour.
     pub fn on_window(self) -> Item {
-        Item {
-            on_window: true,
-            ..self
-        }
+        Item { on_window: true, ..self }
     }
 
     /// A push button or link with the administrator shield before its label.
     pub fn shielded(self) -> Item {
-        Item {
-            shield: true,
-            ..self
-        }
+        Item { shield: true, ..self }
     }
 
     /// A push button drawn as a calculator key of `key`'s tint.
     pub fn calc_key(self, key: CalcKey) -> Item {
-        Item {
-            calc_key: Some(key),
-            ..self
-        }
+        Item { calc_key: Some(key), ..self }
     }
 
     /// A reader hears label `label`'s text ("55%") as this control's value.
     pub fn valued_by(self, label: &'static str) -> Item {
-        Item {
-            value: Some(label),
-            ..self
-        }
+        Item { value: Some(label), ..self }
     }
 
     /// A status or error line, read out each time its text changes.
@@ -203,17 +176,11 @@ impl Item {
     }
 
     pub fn under_check(self) -> Item {
-        Item {
-            indent: Indent::UnderCheck,
-            ..self
-        }
+        Item { indent: Indent::UnderCheck, ..self }
     }
 
     pub fn indent_px(self, n: i32) -> Item {
-        Item {
-            indent: Indent::Px(n),
-            ..self
-        }
+        Item { indent: Indent::Px(n), ..self }
     }
 
     /// Where the item draws and takes the pointer.
@@ -223,12 +190,7 @@ impl Item {
             Indent::UnderCheck => (cm.check_label, 0, 0),
             Indent::Px(n) => (n, 0, -n),
         };
-        Rect {
-            x: self.rect.x + dx,
-            y: self.rect.y + dy,
-            width: self.rect.width + dw,
-            ..self.rect
-        }
+        Rect { x: self.rect.x + dx, y: self.rect.y + dy, width: self.rect.width + dw, ..self.rect }
     }
 
     pub fn label(id: &'static str, rect: Rect, text: &str) -> Item {
@@ -241,21 +203,13 @@ impl Item {
 
     /// The label shows as written: an `&` in it is no access key.
     pub fn link_at(id: &'static str, x: i32, y: i32, w: i32, label: &str) -> Item {
-        let link = Control::Link {
-            label: label.into(),
-            enabled: true,
-            task: false,
-        };
+        let link = Control::Link { label: label.into(), enabled: true, task: false };
         Item::new(id, Rect::new(x, y, w, LINE_H), link)
     }
 
     /// For a page's side pane ([`crate::look::widgets::page::draw_pane`]).
     pub fn task_at(id: &'static str, x: i32, y: i32, w: i32, label: &str) -> Item {
-        let link = Control::Link {
-            label: label.into(),
-            enabled: true,
-            task: true,
-        };
+        let link = Control::Link { label: label.into(), enabled: true, task: true };
         Item::new(id, Rect::new(x, y, w, LINE_H), link)
     }
 
@@ -264,31 +218,16 @@ impl Item {
     }
 
     pub fn aligned(id: &'static str, rect: Rect, text: &str, align: Align) -> Item {
-        Item::new(
-            id,
-            rect,
-            Control::Label {
-                text: text.into(),
-                enabled: true,
-                align,
-            },
-        )
+        Item::new(id, rect, Control::Label { text: text.into(), enabled: true, align })
     }
 
     pub fn lines(id: &'static str, rect: Rect, text: &[&str]) -> Item {
-        Item::new(
-            id,
-            rect,
-            Control::Lines(text.iter().map(|s| s.to_string()).collect()),
-        )
+        Item::new(id, rect, Control::Lines(text.iter().map(|s| s.to_string()).collect()))
     }
 
     /// Line `k` sits `tops[k]` px under the rect's top at 100%. The lines are not rewrapped.
     pub fn tops(self, tops: Vec<i32>) -> Item {
-        Item {
-            tops: Some(tops),
-            ..self
-        }
+        Item { tops: Some(tops), ..self }
     }
 
     pub fn lines_at(id: &'static str, x: i32, y: i32, w: i32, text: &[&str]) -> Item {
@@ -296,34 +235,15 @@ impl Item {
     }
 
     pub fn group(id: &'static str, rect: Rect, title: &str) -> Item {
-        Item::new(
-            id,
-            rect,
-            Control::Group {
-                title: title.into(),
-                enabled: true,
-            },
-        )
+        Item::new(id, rect, Control::Group { title: title.into(), enabled: true })
     }
 
     pub fn group_title(id: &'static str, x: i32, y: i32, w: i32, title: &str) -> Item {
-        Item::new(
-            id,
-            Rect::new(x, y, w, LINE_H),
-            Control::GroupTitle(title.into()),
-        )
+        Item::new(id, Rect::new(x, y, w, LINE_H), Control::GroupTitle(title.into()))
     }
 
     pub fn progress(id: &'static str, rect: Rect, done: u32, of: u32) -> Item {
-        Item::new(
-            id,
-            rect,
-            Control::Progress {
-                done,
-                of,
-                running: false,
-            },
-        )
+        Item::new(id, rect, Control::Progress { done, of, running: false })
     }
 
     /// Marks a progress bar's work as under way.
@@ -340,21 +260,13 @@ impl Item {
 
     /// A bitmap with no frame; `None` draws the magenta placeholder.
     pub fn picture(id: &'static str, rect: Rect, canvas: Option<Canvas>) -> Item {
-        let control = Control::Picture {
-            canvas,
-            frame: 0,
-            sharp: None,
-        };
+        let control = Control::Picture { canvas, frame: 0, sharp: None };
         Item::new(id, rect, control)
     }
 
     /// `sharp` is the drawing at twice the size, for scale 2.
     pub fn sharp_picture(id: &'static str, rect: Rect, canvas: Canvas, sharp: Canvas) -> Item {
-        let control = Control::Picture {
-            canvas: Some(canvas),
-            frame: 0,
-            sharp: Some(sharp),
-        };
+        let control = Control::Picture { canvas: Some(canvas), frame: 0, sharp: Some(sharp) };
         Item::new(id, rect, control)
     }
 
@@ -370,15 +282,7 @@ impl Item {
     }
 
     pub fn button(id: &'static str, rect: Rect, text: &str, enabled: bool, default: bool) -> Item {
-        Item::new(
-            id,
-            rect,
-            Control::Button {
-                label: text.into(),
-                enabled,
-                default,
-            },
-        )
+        Item::new(id, rect, Control::Button { label: text.into(), enabled, default })
     }
 
     /// Never the default button: the dialog around it owns that.
@@ -392,12 +296,7 @@ impl Item {
         Item::new(
             id,
             Rect::new(x, y, CHECK, CHECK),
-            Control::Check {
-                label: text.into(),
-                checked: false,
-                enabled: true,
-                mixed: None,
-            },
+            Control::Check { label: text.into(), checked: false, enabled: true, mixed: None },
         )
     }
 
@@ -405,12 +304,7 @@ impl Item {
         Item::new(
             id,
             Rect::new(x, y, RADIO_ROW, RADIO_ROW),
-            Control::Radio {
-                label: text.into(),
-                group,
-                checked: false,
-                enabled: true,
-            },
+            Control::Radio { label: text.into(), group, checked: false, enabled: true },
         )
     }
 
@@ -430,11 +324,7 @@ impl Item {
         Item::new(
             id,
             rect,
-            Control::Edit {
-                edit: TextEdit::new(text, false),
-                first: Cell::new(0),
-                enabled,
-            },
+            Control::Edit { edit: TextEdit::new(text, false), first: Cell::new(0), enabled },
         )
     }
 
@@ -479,11 +369,7 @@ impl Item {
             Control::ListBox { list, .. } => list.enabled = on,
             Control::Lines(l) | Control::GreyedLines(l) => {
                 let l = std::mem::take(l);
-                self.control = if on {
-                    Control::Lines(l)
-                } else {
-                    Control::GreyedLines(l)
-                };
+                self.control = if on { Control::Lines(l) } else { Control::GreyedLines(l) };
             }
             _ => {}
         }

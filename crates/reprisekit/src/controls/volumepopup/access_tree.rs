@@ -30,16 +30,7 @@ impl VolumePopup {
             (Dir::Output, &tr!("volumepopup-access_tree-output")),
             (Dir::Input, &tr!("volumepopup-access_tree-input")),
         ] {
-            let f = combo::access(
-                self.combo(dir),
-                lay.combo(dir),
-                text,
-                px,
-                tree,
-                win,
-                name,
-                name,
-            );
+            let f = combo::access(self.combo(dir), lay.combo(dir), text, px, tree, win, name, name);
             if self.focus == combo_focus(Pick::Device(dir)) {
                 focus = f;
             }
@@ -99,11 +90,8 @@ impl VolumePopup {
             }
         }
         if let (Some(np), Some(st)) = (&self.playing, &lay.strip) {
-            let g = tree.push(
-                win,
-                "now-playing",
-                access::named(Role::Group, st.rect, &now_playing()),
-            );
+            let g =
+                tree.push(win, "now-playing", access::named(Role::Group, st.rect, &now_playing()));
             // A track's names are plain text: an `&` in them is no access key.
             let lines = [("title", st.title, &np.title)]
                 .into_iter()

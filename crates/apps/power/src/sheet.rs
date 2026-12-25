@@ -25,12 +25,7 @@ use reprisebus::charge::ChargeLimit;
 pub const CLIENT: (i32, i32) = (398, 424);
 
 pub fn tabs() -> [String; 4] {
-    [
-        tr!("tab-schemes"),
-        tr!("tab-alarms"),
-        tr!("tab-meter"),
-        tr!("tab-advanced"),
-    ]
+    [tr!("tab-schemes"), tr!("tab-alarms"), tr!("tab-meter"), tr!("tab-advanced")]
 }
 
 pub const TAB_SCHEMES: usize = 0;
@@ -38,9 +33,7 @@ pub const TAB_ALARMS: usize = 1;
 pub const TAB_METER: usize = 2;
 pub const TAB_ADVANCED: usize = 3;
 
-pub const MINUTES: [u32; 16] = [
-    1, 2, 3, 5, 10, 15, 20, 25, 30, 45, 60, 120, 180, 240, 300, 0,
-];
+pub const MINUTES: [u32; 16] = [1, 2, 3, 5, 10, 15, 20, 25, 30, 45, 60, 120, 180, 240, 300, 0];
 
 const ALARM_STEP: i64 = 5;
 const ALARM_STEPS: usize = 21;
@@ -86,25 +79,14 @@ pub fn minutes_index(seconds: i64) -> usize {
     MINUTES[..MINUTES.len() - 1]
         .iter()
         .enumerate()
-        .min_by(|a, b| {
-            (f64::from(*a.1) - m)
-                .abs()
-                .total_cmp(&(f64::from(*b.1) - m).abs())
-        })
+        .min_by(|a, b| (f64::from(*a.1) - m).abs().total_cmp(&(f64::from(*b.1) - m).abs()))
         .map(|(i, _)| i)
         .unwrap_or(0)
 }
 
 /// The compositor's whole set, for the lid and both buttons.
-pub const ACTIONS: [&str; 7] = [
-    "nothing",
-    "ask",
-    "screen_off",
-    "lock",
-    "standby",
-    "hibernate",
-    "turnoff",
-];
+pub const ACTIONS: [&str; 7] =
+    ["nothing", "ask", "screen_off", "lock", "standby", "hibernate", "turnoff"];
 
 pub const CRITICAL_ACTIONS: [&str; 4] = ["nothing", "standby", "hibernate", "turnoff"];
 
@@ -197,10 +179,7 @@ impl Parts {
     fn of(power: &Power, last: Option<Parts>) -> Parts {
         match (power.available, last) {
             (false, Some(last)) => last,
-            _ => Parts {
-                battery: power.battery.is_some(),
-                lid: power.lid || !power.available,
-            },
+            _ => Parts { battery: power.battery.is_some(), lid: power.lid || !power.available },
         }
     }
 }
@@ -271,12 +250,7 @@ impl Sheet {
         let parts = Parts::of(&self.power, Some(self.parts));
         let moved = parts != self.parts;
         self.parts = parts;
-        self.sheet = sheet_for(
-            self.pane,
-            self.icon.clone(),
-            self.power.limit.as_ref(),
-            parts,
-        );
+        self.sheet = sheet_for(self.pane, self.icon.clone(), self.power.limit.as_ref(), parts);
         self.open_tab(open);
         (self.sheet.row, self.sheet.history) = (row, history);
         if moved {
@@ -379,8 +353,7 @@ impl Sheet {
         let meter = self.at(TAB_METER);
         let old = &self.sheet.pages[meter];
         let focus = old.focus().map(|f| old.items[f].id);
-        self.sheet
-            .set_page(meter, meter_page(self.power.limit.as_ref()));
+        self.sheet.set_page(meter, meter_page(self.power.limit.as_ref()));
         if let Some(id) =
             focus.filter(|_| !self.sheet.tabs.focused || self.sheet.tabs.open != meter)
         {
@@ -432,16 +405,12 @@ impl Sheet {
 
     fn filter_pages(&mut self) {
         let query = self.sheet.row.search.text().trim().to_lowercase();
-        let shown: Vec<bool> = (self.sheet.tabs.labels.iter())
-            .map(|l| l.to_lowercase().contains(&query))
-            .collect();
+        let shown: Vec<bool> =
+            (self.sheet.tabs.labels.iter()).map(|l| l.to_lowercase().contains(&query)).collect();
         let Some(list) = self.sheet.list_mut() else {
             return;
         };
-        let filter = pagelist::Filter {
-            pages: shown,
-            links: vec![true; list.links.len()],
-        };
+        let filter = pagelist::Filter { pages: shown, links: vec![true; list.links.len()] };
         list.set_filter((!query.is_empty()).then_some(&filter));
     }
 
@@ -505,10 +474,7 @@ impl Sheet {
         };
         page.set_enabled(CHARGE_LIMIT, false);
         self.charging = true;
-        Outcome::Charge {
-            device: limit.device.clone(),
-            on,
-        }
+        Outcome::Charge { device: limit.device.clone(), on }
     }
 
     /// The picked profile, if any, is taken as on and handed back for the host to switch to.
@@ -700,12 +666,8 @@ impl Sheet {
 
     fn write_profiles(&mut self) {
         let page = &mut self.sheet.pages[TAB_SCHEMES];
-        let labels: Vec<String> = self
-            .profiles
-            .available
-            .iter()
-            .map(|p| profiles::label(p))
-            .collect();
+        let labels: Vec<String> =
+            self.profiles.available.iter().map(|p| profiles::label(p)).collect();
         if let Some(Control::Combo(c)) = page.item_mut("profile").map(|i| &mut i.control)
             && !c.items.iter().map(|i| &i.text).eq(labels.iter())
         {
@@ -731,11 +693,8 @@ impl Sheet {
 
     fn write_saver(&mut self) {
         let offered = self.profiles.available.iter().any(|p| p == profiles::SAVER);
-        let note = if self.profiles.available.is_empty() {
-            tr!("saver-note")
-        } else {
-            String::new()
-        };
+        let note =
+            if self.profiles.available.is_empty() { tr!("saver-note") } else { String::new() };
         let pending = self.pending.clone();
         let Some(page) = self.alarms() else {
             return;
@@ -749,11 +708,7 @@ impl Sheet {
         let power = self.power.clone();
         let meter = self.at(TAB_METER);
         let page = &mut self.sheet.pages[meter];
-        let source = if power.on_battery {
-            tr!("source-batteries")
-        } else {
-            tr!("source-ac")
-        };
+        let source = if power.on_battery { tr!("source-batteries") } else { tr!("source-ac") };
         set_text(page, "source_value", &source, true);
         let (status, charge, remaining) = match &power.battery {
             None => (tr!("status-no-battery"), "-".to_string(), "-".to_string()),
@@ -809,16 +764,9 @@ fn set_action(page: &mut Form, id: &str, list: &[&str], pending: &str, applied: 
         }
     }
     if let Some(Control::Combo(c)) = page.item_mut(id).map(|i| &mut i.control)
-        && !c
-            .items
-            .iter()
-            .map(|i| i.text.as_str())
-            .eq(rows.iter().map(String::as_str))
+        && !c.items.iter().map(|i| i.text.as_str()).eq(rows.iter().map(String::as_str))
     {
-        c.items = rows
-            .iter()
-            .map(|r| combo::ListItem::new(r.as_str()))
-            .collect();
+        c.items = rows.iter().map(|r| combo::ListItem::new(r.as_str())).collect();
     }
     page.set_combo(id, names.iter().position(|n| *n == pending).unwrap_or(0));
 }
@@ -852,11 +800,7 @@ fn set_text(page: &mut Form, id: &str, value: &str, on: bool) {
 }
 
 fn lines(id: &'static str, x: i32, y: i32, text: &[&str]) -> Item {
-    Item::lines(
-        id,
-        Rect::new(x, y, W - (x - X), LINE_H * text.len() as i32),
-        text,
-    )
+    Item::lines(id, Rect::new(x, y, W - (x - X), LINE_H * text.len() as i32), text)
 }
 
 fn group(id: &'static str, y: i32, h: i32, title: &str) -> Item {
@@ -914,10 +858,7 @@ fn sheet_for(
     if !pane {
         return PropSheet::new(&labels, pages, CLIENT);
     }
-    let rows: Vec<_> = labels
-        .iter()
-        .map(|l| pagelist::Item::Page(l.as_str()))
-        .collect();
+    let rows: Vec<_> = labels.iter().map(|l| pagelist::Item::Page(l.as_str())).collect();
     let heading = tr!("pane-heading");
     PropSheet::with_list(&[(heading.as_str(), &rows[..])], pages, CLIENT)
 }
@@ -950,33 +891,20 @@ fn timeouts(battery: bool, top: i32) -> Vec<Item> {
         minutes_combo("ac_standby", COL_AC, top + 56),
         minutes_combo("bat_standby", COL_BAT, top + 56),
     ];
-    (items.into_iter())
-        .filter(|it| battery || it.rect.x != COL_BAT)
-        .collect()
+    (items.into_iter()).filter(|it| battery || it.rect.x != COL_BAT).collect()
 }
 
 fn plans_page(battery: bool) -> Form {
     let intro = intro(battery);
     let mut items = vec![
-        lines(
-            "intro",
-            X,
-            48,
-            &intro.iter().map(String::as_str).collect::<Vec<_>>(),
-        ),
+        lines("intro", X, 48, &intro.iter().map(String::as_str).collect::<Vec<_>>()),
         group("schemes_g", 102, 112, &tr!("schemes-group")),
     ];
     for (k, (name, id, note)) in PLANS.into_iter().enumerate() {
         let y = 120 + 30 * k as i32;
         items.push(Item::radio(id, GX, y, &profiles::label(name), "plan"));
         let x = GX + PLAN_NOTE_X;
-        items.push(Item::label_at(
-            note,
-            x,
-            y + 15,
-            GW - PLAN_NOTE_X,
-            &plan_note(name),
-        ));
+        items.push(Item::label_at(note, x, y + 15, GW - PLAN_NOTE_X, &plan_note(name)));
     }
     items.extend([group("settings_g", 226, 102, &tr!("settings-group"))]);
     items.extend(timeouts(battery, 242));
@@ -994,25 +922,14 @@ fn schemes_page(icon: Option<Canvas>, battery: bool) -> Form {
     let intro = intro(battery);
     let mut items = vec![
         picture("intro_icon", X, 48, ICON_PX, icon),
-        lines(
-            "intro",
-            X + 46,
-            50,
-            &intro.iter().map(String::as_str).collect::<Vec<_>>(),
-        ),
+        lines("intro", X + 46, 50, &intro.iter().map(String::as_str).collect::<Vec<_>>()),
         group("schemes_g", 106, 52, &tr!("schemes-group")),
         combo("profile", GX, 126, GW, &[]).named(tr!("scheme-name")),
         group("settings_g", 170, 130, &tr!("settings-group")),
     ];
     items.extend(timeouts(battery, 190));
     items.push(Item::check(KEEP_AWAKE, X, 314, &tr!("keep-awake")));
-    items.push(Item::label_at(
-        "schemes_note",
-        X,
-        340,
-        W,
-        &tr!("schemes-note"),
-    ));
+    items.push(Item::label_at("schemes_note", X, 340, W, &tr!("schemes-note")));
     items.push(Item::label_at(PROFILES_NOTE, X, 358, W, ""));
     Form::new(items)
 }
@@ -1117,19 +1034,11 @@ mod tests {
     use crate::upower::Battery;
 
     fn laptop() -> Power {
-        Power {
-            battery: Some(Battery::default()),
-            lid: true,
-            available: true,
-            ..Power::default()
-        }
+        Power { battery: Some(Battery::default()), lid: true, available: true, ..Power::default() }
     }
 
     fn desktop() -> Power {
-        Power {
-            available: true,
-            ..Power::default()
-        }
+        Power { available: true, ..Power::default() }
     }
 
     fn sheet() -> Sheet {
@@ -1141,10 +1050,7 @@ mod tests {
         let mut s = sheet();
         let theme = reprisekit::theme::Theme::default();
         let text = reprisekit::text::TextRenderer::load(&theme.fonts);
-        assert_eq!(
-            s.sheet.unnamed(&text, theme.fonts.size_px),
-            Vec::<String>::new()
-        );
+        assert_eq!(s.sheet.unnamed(&text, theme.fonts.size_px), Vec::<String>::new());
     }
 
     #[test]
@@ -1160,13 +1066,7 @@ mod tests {
         let classic = battery(&s);
         let src = crate::icon_for(&laptop(), &Settings::default());
         let at = |i, px| interfaces::tray_art(i, TrayArt::Power(src), px);
-        assert_eq!(
-            classic,
-            (
-                Some(at(Interface::Classic, 32)),
-                Some(at(Interface::Classic, 64))
-            )
-        );
+        assert_eq!(classic, (Some(at(Interface::Classic, 32)), Some(at(Interface::Classic, 64))));
         s.follow_interface(Interface::Glass);
         let art = |px| Some(at(Interface::Glass, px));
         assert_eq!(battery(&s), (art(32), art(64)), "at 32 px and for scale 2");
@@ -1180,10 +1080,7 @@ mod tests {
     fn without_the_themes_power_icon_the_intro_wears_the_mains_plug() {
         let s = sheet();
         let item = s.sheet.pages.iter().find_map(|p| p.item("intro_icon"));
-        let Some(Control::Picture {
-            canvas: Some(c), ..
-        }) = item.map(|i| &i.control)
-        else {
+        let Some(Control::Picture { canvas: Some(c), .. }) = item.map(|i| &i.control) else {
             panic!("the intro icon is a picture with a canvas");
         };
         let plug = icons::sized(icons::PLUG, 32);
@@ -1193,22 +1090,13 @@ mod tests {
     #[test]
     fn the_mains_plug_fills_its_rect_with_its_64_px_art_at_scale_2_and_3() {
         let mut s = sheet();
-        let page = (s.sheet.pages.iter_mut())
-            .find(|p| p.item("intro_icon").is_some())
-            .unwrap();
+        let page = (s.sheet.pages.iter_mut()).find(|p| p.item("intro_icon").is_some()).unwrap();
         let r = page.item("intro_icon").unwrap().rect;
         let theme = reprisekit::theme::Theme::default();
         let text = reprisekit::text::TextRenderer::load(&theme.fonts);
-        let p = reprisekit::look::Paint {
-            s: 1,
-            ..theme.paint()
-        };
+        let p = reprisekit::look::Paint { s: 1, ..theme.paint() };
         let plug = icons::sized(icons::PLUG, 64);
-        assert_eq!(
-            plug.pixels[2 * 64 + 20] >> 24,
-            0,
-            "a rounded prong tip the 32 px art lacks"
-        );
+        assert_eq!(plug.pixels[2 * 64 + 20] >> 24, 0, "a rounded prong tip the 32 px art lacks");
         for k in [2, 3] {
             let mut c = Canvas::with_scale(r.right() as u32 + 8, r.bottom() as u32 + 8, k);
             reprisekit::controls::form::draw(&mut c, &text, &p, page, false, theme.fonts.size_px);
@@ -1219,10 +1107,7 @@ mod tests {
                     let want = plug.pixels[(dy * 2 / k) * 64 + dx * 2 / k];
                     if want >> 24 == 0xff {
                         let got = c.pixels[(y0 + dy) * dw + x0 + dx];
-                        assert_eq!(
-                            got, want,
-                            "scale {k}: device ({dx}, {dy}) of the 32 px rect"
-                        );
+                        assert_eq!(got, want, "scale {k}: device ({dx}, {dy}) of the 32 px rect");
                     }
                 }
             }
@@ -1235,10 +1120,7 @@ mod tests {
             let s = sheet().sheet;
             let limited = Sheet::new(
                 &Settings::default(),
-                &with(Some(ChargeLimit {
-                    end: Some(100),
-                    ..limit(true)
-                })),
+                &with(Some(ChargeLimit { end: Some(100), ..limit(true) })),
                 &Profiles::default(),
                 None,
             )
@@ -1258,10 +1140,7 @@ mod tests {
     }
 
     fn changed(s: &mut Sheet, id: &'static str) -> Outcome {
-        s.event(propsheet::Event::Page(
-            s.sheet.tabs.open,
-            form::Event::Changed(id),
-        ))
+        s.event(propsheet::Event::Page(s.sheet.tabs.open, form::Event::Changed(id)))
     }
 
     fn apply_on(s: &Sheet) -> bool {
@@ -1309,10 +1188,7 @@ mod tests {
 
     #[test]
     fn an_unknown_action_name_is_an_extra_row() {
-        let settings = Settings {
-            lid_close: "hybrid_sleep".into(),
-            ..Settings::default()
-        };
+        let settings = Settings { lid_close: "hybrid_sleep".into(), ..Settings::default() };
         let mut s = Sheet::new(&settings, &laptop(), &Profiles::default(), None);
         s.open_tab(TAB_ADVANCED);
         let page = &s.sheet.pages[TAB_ADVANCED];
@@ -1328,11 +1204,7 @@ mod tests {
 
     fn profiles(active: &str) -> Profiles {
         Profiles {
-            available: vec![
-                "power-saver".into(),
-                "balanced".into(),
-                "performance".into(),
-            ],
+            available: vec!["power-saver".into(), "balanced".into(), "performance".into()],
             active: active.into(),
             ..Profiles::default()
         }
@@ -1346,11 +1218,7 @@ mod tests {
     }
 
     fn schemes_group_enabled(s: &Sheet) -> bool {
-        match &s.sheet.pages[TAB_SCHEMES]
-            .item("schemes_g")
-            .unwrap()
-            .control
-        {
+        match &s.sheet.pages[TAB_SCHEMES].item("schemes_g").unwrap().control {
             Control::Group { enabled, .. } => *enabled,
             _ => panic!("the schemes group is a group box"),
         }
@@ -1375,11 +1243,7 @@ mod tests {
     }
 
     fn profiles_note(s: &Sheet) -> String {
-        match &s.sheet.pages[TAB_SCHEMES]
-            .item(PROFILES_NOTE)
-            .unwrap()
-            .control
-        {
+        match &s.sheet.pages[TAB_SCHEMES].item(PROFILES_NOTE).unwrap().control {
             Control::Label { text, .. } => text.clone(),
             c => panic!("a label, not {c:?}"),
         }
@@ -1447,28 +1311,14 @@ mod tests {
                     continue;
                 }
                 let r = item.rect;
-                assert!(
-                    r.x >= 6 && r.right() <= CLIENT.0 - 6,
-                    "{t}/{}: {r:?}",
-                    item.id
-                );
-                assert!(
-                    r.y >= 28 && r.bottom() <= page_bottom,
-                    "{t}/{}: {r:?}",
-                    item.id
-                );
+                assert!(r.x >= 6 && r.right() <= CLIENT.0 - 6, "{t}/{}: {r:?}", item.id);
+                assert!(r.y >= 28 && r.bottom() <= page_bottom, "{t}/{}: {r:?}", item.id);
             }
         }
         let p = &s.sheet.pages[TAB_SCHEMES];
         assert_eq!(p.item("profile").unwrap().rect, Rect::new(32, 126, 334, 21));
-        assert_eq!(
-            p.item("ac_monitor").unwrap().rect,
-            Rect::new(146, 214, 108, 21)
-        );
-        assert_eq!(
-            p.item("bat_standby").unwrap().rect,
-            Rect::new(262, 246, 108, 21)
-        );
+        assert_eq!(p.item("ac_monitor").unwrap().rect, Rect::new(146, 214, 108, 21));
+        assert_eq!(p.item("bat_standby").unwrap().rect, Rect::new(262, 246, 108, 21));
     }
 
     #[test]
@@ -1479,8 +1329,7 @@ mod tests {
         s.restyle(false);
         s.restyle(true);
         // The host lays the row out again for the look, as Glass's restyle does.
-        s.sheet
-            .set_row(true, &reprisekit::theme::Theme::default().controls());
+        s.sheet.set_row(true, &reprisekit::theme::Theme::default().controls());
         assert_eq!(s.sheet.tabs.open, TAB_ALARMS);
         assert_eq!(s.sheet.row.search.text(), "lid");
         assert_eq!(s.sheet.history_step(-1), propsheet::Event::Row);
@@ -1495,12 +1344,7 @@ mod tests {
         s.event(propsheet::Event::Search);
         s.restyle(false);
         s.restyle(true);
-        let shown = s
-            .sheet
-            .list_mut()
-            .unwrap()
-            .filter()
-            .map(|f| f.pages.clone());
+        let shown = s.sheet.list_mut().unwrap().filter().map(|f| f.pages.clone());
         let mut want = vec![false; 4];
         want[TAB_ALARMS] = true;
         assert_eq!(shown, Some(want));
@@ -1510,8 +1354,7 @@ mod tests {
     fn row_sheet() -> Sheet {
         let mut s = sheet();
         s.restyle(true);
-        s.sheet
-            .set_row(true, &reprisekit::theme::Theme::default().controls());
+        s.sheet.set_row(true, &reprisekit::theme::Theme::default().controls());
         s.sheet.forget_history();
         s
     }
@@ -1531,13 +1374,7 @@ mod tests {
         let alarms = s.sheet.tabs.labels[TAB_ALARMS].to_lowercase();
         s.sheet.set_search(&alarms);
         assert_eq!(s.event(propsheet::Event::Search), Outcome::Redraw);
-        let shown = |s: &mut Sheet| {
-            s.sheet
-                .list_mut()
-                .unwrap()
-                .filter()
-                .map(|f| f.pages.clone())
-        };
+        let shown = |s: &mut Sheet| s.sheet.list_mut().unwrap().filter().map(|f| f.pages.clone());
         let mut want = vec![false; 4];
         want[TAB_ALARMS] = true;
         assert_eq!(shown(&mut s), Some(want));
@@ -1554,16 +1391,10 @@ mod tests {
         s.sheet.set_search(&alarms);
         s.event(propsheet::Event::Search);
         s.sheet.key(form::Key::Down, None);
-        assert_eq!(
-            (s.sheet.tabs.open, s.sheet.tabs.focused),
-            (TAB_ALARMS, true)
-        );
+        assert_eq!((s.sheet.tabs.open, s.sheet.tabs.focused), (TAB_ALARMS, true));
         assert_ne!(s.sheet.key(form::Key::Enter, None), propsheet::Event::Ok);
         assert!(!s.sheet.tabs.focused);
-        assert!(
-            s.sheet.open().focus().is_some(),
-            "the page holds the keyboard"
-        );
+        assert!(s.sheet.open().focus().is_some(), "the page holds the keyboard");
     }
 
     #[test]
@@ -1597,8 +1428,7 @@ mod tests {
 
         let mut s = fresh();
         s.restyle(true);
-        s.sheet
-            .set_row(true, &reprisekit::theme::Theme::default().controls());
+        s.sheet.set_row(true, &reprisekit::theme::Theme::default().controls());
         let first = s.sheet.open().focus();
         s.sheet.focus_search();
         s.show_again(TAB_SCHEMES);
@@ -1623,21 +1453,10 @@ mod tests {
         let bottom = page.item(propsheet::OK).expect("the OK button").rect.y - 6;
         for item in page.items.iter().filter(|it| !buttons.contains(&it.id)) {
             let r = item.rect;
-            assert!(
-                r.x >= 6 + dx && r.right() <= CLIENT.0 - 6 + dx,
-                "{}: {r:?}",
-                item.id
-            );
-            assert!(
-                r.y >= 28 && r.bottom() <= bottom,
-                "{}: {r:?} ends by y {bottom}",
-                item.id
-            );
+            assert!(r.x >= 6 + dx && r.right() <= CLIENT.0 - 6 + dx, "{}: {r:?}", item.id);
+            assert!(r.y >= 28 && r.bottom() <= bottom, "{}: {r:?} ends by y {bottom}", item.id);
         }
-        assert!(
-            page.item("profile").is_none(),
-            "the plans replace the combo"
-        );
+        assert!(page.item("profile").is_none(), "the plans replace the combo");
     }
 
     #[test]
@@ -1694,11 +1513,7 @@ mod tests {
         changed(&mut s, "ac_monitor");
         assert_eq!(s.pending.screen_off_after, 300);
         assert_eq!(s.pending.battery_screen_off_after, None);
-        match &s.sheet.pages[TAB_SCHEMES]
-            .item("bat_monitor")
-            .unwrap()
-            .control
-        {
+        match &s.sheet.pages[TAB_SCHEMES].item("bat_monitor").unwrap().control {
             Control::Combo(c) => assert_eq!(MINUTES[c.selected], 5),
             _ => panic!(),
         }
@@ -1757,11 +1572,7 @@ mod tests {
         let mut s = sheet();
         assert_eq!(
             saver_row(&s),
-            (
-                true,
-                false,
-                "Install power-profiles-daemon to switch to power saver.".into()
-            )
+            (true, false, "Install power-profiles-daemon to switch to power saver.".into())
         );
         s.refresh_profiles(&profiles("balanced"));
         assert_eq!(saver_row(&s), (true, true, String::new()));
@@ -1776,13 +1587,7 @@ mod tests {
         assert!(!s.pending.low_battery_saver);
         assert!(matches!(
             s.event(propsheet::Event::Apply),
-            Outcome::Apply(
-                Settings {
-                    low_battery_saver: false,
-                    ..
-                },
-                None
-            )
+            Outcome::Apply(Settings { low_battery_saver: false, .. }, None)
         ));
     }
 
@@ -1815,10 +1620,7 @@ mod tests {
         s.sheet.pages[TAB_ADVANCED].set_check("show_icon", true);
         changed(&mut s, "show_icon");
         let before = s.applied.clone();
-        assert!(matches!(
-            s.event(propsheet::Event::Apply),
-            Outcome::Apply(..)
-        ));
+        assert!(matches!(s.event(propsheet::Event::Apply), Outcome::Apply(..)));
         assert!(!s.dirty());
         assert!(!apply_on(&s));
         s.unapplied(&before);
@@ -1830,23 +1632,12 @@ mod tests {
 
     #[test]
     fn a_computer_that_cannot_sleep_says_what_a_critical_battery_does_instead() {
-        let no = Sleeps {
-            no_standby: true,
-            no_hibernation: true,
-        };
+        let no = Sleeps { no_standby: true, no_hibernation: true };
         let mut s = sheet();
         s.open_tab(TAB_ALARMS);
         for (action, sleeps, says) in [
-            (
-                "hibernate",
-                no,
-                "This computer cannot hibernate, so it shuts down instead.",
-            ),
-            (
-                "standby",
-                no,
-                "This computer cannot stand by, so it shuts down instead.",
-            ),
+            ("hibernate", no, "This computer cannot hibernate, so it shuts down instead."),
+            ("standby", no, "This computer cannot stand by, so it shuts down instead."),
             ("turnoff", no, ""),
             ("nothing", no, ""),
             ("hibernate", Sleeps::default(), ""),
@@ -1856,11 +1647,7 @@ mod tests {
             s.sheet.pages[TAB_ALARMS].set_combo("crit_action", i);
             changed(&mut s, "crit_action");
             assert_eq!(s.pending.critical_action, action, "always a choice");
-            match &s.sheet.pages[TAB_ALARMS]
-                .item(CRITICAL_NOTE)
-                .unwrap()
-                .control
-            {
+            match &s.sheet.pages[TAB_ALARMS].item(CRITICAL_NOTE).unwrap().control {
                 Control::Label { text, .. } => assert_eq!(text, says, "{action}"),
                 c => panic!("{c:?}"),
             }
@@ -1869,10 +1656,7 @@ mod tests {
 
     #[test]
     fn hibernate_is_a_choice_for_the_buttons_where_it_works_or_the_file_names_it() {
-        let no = Sleeps {
-            no_hibernation: true,
-            ..Sleeps::default()
-        };
+        let no = Sleeps { no_hibernation: true, ..Sleeps::default() };
         let mut s = sheet();
         s.open_tab(TAB_ADVANCED);
         let rows = |s: &Sheet| match &s.sheet.pages[TAB_ADVANCED].item("lid").unwrap().control {
@@ -1883,9 +1667,7 @@ mod tests {
         s.set_sleeps(no, true);
         assert_eq!(rows(&s), all, "another program's command");
         s.set_sleeps(no, false);
-        let less: Vec<_> = (all.iter().filter(|r| *r != "Hibernate"))
-            .cloned()
-            .collect();
+        let less: Vec<_> = (all.iter().filter(|r| *r != "Hibernate")).cloned().collect();
         assert_eq!(rows(&s), less);
         let pick = |s: &mut Sheet, row: &str| {
             let i = rows(s).iter().position(|r| r == row).unwrap();
@@ -1894,10 +1676,7 @@ mod tests {
         };
         pick(&mut s, "Shut down");
         assert_eq!(s.pending.lid_close, "turnoff");
-        s.refresh_settings(&Settings {
-            lid_close: "hibernate".into(),
-            ..Settings::default()
-        });
+        s.refresh_settings(&Settings { lid_close: "hibernate".into(), ..Settings::default() });
         s.event(propsheet::Event::Cancel);
         assert_eq!(rows(&s), all);
         assert_eq!(s.sheet.pages[TAB_ADVANCED].combo_selected("lid"), Some(5));
@@ -1968,10 +1747,7 @@ mod tests {
     }
 
     fn with(l: Option<ChargeLimit>) -> Power {
-        Power {
-            limit: l,
-            ..laptop()
-        }
+        Power { limit: l, ..laptop() }
     }
 
     #[test]
@@ -1987,10 +1763,7 @@ mod tests {
             "Limit charging to protect the &battery (stops at 80%)"
         );
         s.refresh_power(&laptop());
-        assert!(
-            s.sheet.pages[TAB_METER].item(CHARGE_LIMIT).is_none(),
-            "the battery went away"
-        );
+        assert!(s.sheet.pages[TAB_METER].item(CHARGE_LIMIT).is_none(), "the battery went away");
     }
 
     fn ids(page: &Form) -> Vec<&'static str> {
@@ -2000,10 +1773,7 @@ mod tests {
     #[test]
     fn without_a_battery_or_lid_the_sheet_leaves_out_what_needs_them() {
         let mut s = Sheet::new(&Settings::default(), &desktop(), &Profiles::default(), None);
-        assert_eq!(
-            s.sheet.tabs.labels,
-            ["Power Schemes", "Power Meter", "Advanced"]
-        );
+        assert_eq!(s.sheet.tabs.labels, ["Power Schemes", "Power Meter", "Advanced"]);
         let schemes = ids(&s.sheet.pages[TAB_SCHEMES]);
         for id in ["col_bat", "bat_monitor", "bat_standby"] {
             assert!(!schemes.contains(&id), "{id} is on Power Schemes");
@@ -2040,11 +1810,7 @@ mod tests {
         let mut s = sheet();
         s.open_tab(TAB_ALARMS);
         s.refresh_power(&Power::default());
-        assert_eq!(
-            s.sheet.tabs.labels.len(),
-            4,
-            "Alarms stays while UPower is away"
-        );
+        assert_eq!(s.sheet.tabs.labels.len(), 4, "Alarms stays while UPower is away");
         assert_eq!(s.open(), TAB_ALARMS);
         assert!(ids(&s.sheet.pages[TAB_ADVANCED]).contains(&"lid"));
         s.restyle(true);
@@ -2055,22 +1821,13 @@ mod tests {
 
     #[test]
     fn without_upower_the_lid_keeps_its_action_and_alarms_opens_once_a_battery_comes() {
-        let mut s = Sheet::new(
-            &Settings::default(),
-            &Power::default(),
-            &Profiles::default(),
-            None,
-        );
+        let mut s = Sheet::new(&Settings::default(), &Power::default(), &Profiles::default(), None);
         assert_eq!(s.sheet.tabs.labels.len(), 3, "no battery known, no Alarms");
         assert!(ids(&s.sheet.pages[s.at(TAB_ADVANCED)]).contains(&"lid"));
         s.open_tab(TAB_ALARMS);
         assert_eq!(s.open(), TAB_SCHEMES);
         s.refresh_power(&laptop());
-        assert_eq!(
-            s.open(),
-            TAB_ALARMS,
-            "the tab asked for opens with the battery"
-        );
+        assert_eq!(s.open(), TAB_ALARMS, "the tab asked for opens with the battery");
     }
 
     #[test]
@@ -2079,21 +1836,13 @@ mod tests {
         s.open_tab(TAB_ALARMS);
         assert_eq!(s.wanted(), TAB_ALARMS);
         s.follow_tab();
-        assert_eq!(
-            s.wanted(),
-            TAB_ALARMS,
-            "still on the Power Schemes it fell back to"
-        );
+        assert_eq!(s.wanted(), TAB_ALARMS, "still on the Power Schemes it fell back to");
         for page in [s.at(TAB_METER), s.at(TAB_SCHEMES)] {
             s.sheet.set_open(page);
             s.follow_tab();
         }
         s.refresh_power(&laptop());
-        assert_eq!(
-            s.open(),
-            TAB_SCHEMES,
-            "the battery leaves the user's tab open"
-        );
+        assert_eq!(s.open(), TAB_SCHEMES, "the battery leaves the user's tab open");
     }
 
     #[test]
@@ -2107,9 +1856,7 @@ mod tests {
         );
         let enabled = |s: &Sheet| {
             matches!(
-                s.sheet.pages[TAB_METER]
-                    .item(CHARGE_LIMIT)
-                    .map(|i| &i.control),
+                s.sheet.pages[TAB_METER].item(CHARGE_LIMIT).map(|i| &i.control),
                 Some(Control::Check { enabled: true, .. })
             )
         };

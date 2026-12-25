@@ -54,10 +54,7 @@ mod tests {
     fn only_a_person_s_account_is_asked_for_a_new_password() {
         let ran = std::cell::RefCell::new(Vec::new());
         let ask = |login: &str| {
-            let args = Expire {
-                login: login.into(),
-            }
-            .args();
+            let args = Expire { login: login.into() }.args();
             let Ok(Task::Expire(e)) = Task::parse(&args) else {
                 return Err(format!("{login:?} is refused"));
             };
@@ -69,16 +66,11 @@ mod tests {
                         _ => return Ok(None),
                     };
                     let name = name.to_lowercase();
-                    Ok(Some(Account {
-                        name,
-                        uid,
-                        gid: uid,
-                    }))
+                    Ok(Some(Account { name, uid, gid: uid }))
                 },
                 &|program, args, stdin| {
                     assert_eq!(stdin, None);
-                    ran.borrow_mut()
-                        .push(format!("{program} {}", args.join(" ")));
+                    ran.borrow_mut().push(format!("{program} {}", args.join(" ")));
                     Ok(())
                 },
             )

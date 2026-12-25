@@ -83,23 +83,8 @@ fn render_desktop_menu() {
     }
     write_preview(&all, "placemenus-preview.png");
     for (name, items) in [
-        (
-            "folder-icon-menu",
-            icon_menu(IconMenu {
-                is_dir: true,
-                ..Default::default()
-            })
-            .0,
-        ),
-        (
-            "file-icon-menu",
-            icon_menu(IconMenu {
-                print: true,
-                edit: true,
-                ..Default::default()
-            })
-            .0,
-        ),
+        ("folder-icon-menu", icon_menu(IconMenu { is_dir: true, ..Default::default() }).0),
+        ("file-icon-menu", icon_menu(IconMenu { print: true, edit: true, ..Default::default() }).0),
     ] {
         write_preview(&draw(&items, false), &format!("{name}-preview.png"));
     }
@@ -136,15 +121,11 @@ fn mail_recipient_with_a_browser_for_mail_shows_why_in_a_box() {
     let id = "firefox.desktop".parse().expect("an id");
     h.state.app_index = vec![reprisefs::apps::parse_desktop(entry, &id).expect("Firefox")];
     h.state.mail(&[PathBuf::from("/d/a.png")]);
-    let texts: Vec<&str> = (h.state.dialogs.views.iter())
-        .map(|v| v.dialog.text.as_str())
-        .collect();
+    let texts: Vec<&str> = (h.state.dialogs.views.iter()).map(|v| v.dialog.text.as_str()).collect();
     assert_eq!(
         texts,
-        [
-            "The default mail program, Firefox, is a web browser, which cannot attach files. \
-             Choose a mail program in Default Programs, then try again."
-        ]
+        ["The default mail program, Firefox, is a web browser, which cannot attach files. \
+             Choose a mail program in Default Programs, then try again."]
     );
 }
 
@@ -176,9 +157,7 @@ fn a_desktop_read_marks_folders_and_decodes_their_icon_files() {
     std::fs::write(dir.join("notes.txt"), "").unwrap();
     std::os::unix::fs::symlink(dir.join("Art"), dir.join("Art link")).unwrap();
     let pic = dir.join(".cover.png");
-    image::RgbaImage::from_pixel(64, 64, image::Rgba([0x20, 0xa0, 0x40, 0xff]))
-        .save(&pic)
-        .unwrap();
+    image::RgbaImage::from_pixel(64, 64, image::Rgba([0x20, 0xa0, 0x40, 0xff])).save(&pic).unwrap();
     reprisefs::meta::set_folder_icon(&dir.join("Art"), pic.to_str()).unwrap();
     let entries = read_icons(
         &dir,
@@ -189,14 +168,8 @@ fn a_desktop_read_marks_folders_and_decodes_their_icon_files() {
         (reprisefs::names::Extensions::Hide, false),
         false,
     );
-    let dirs: Vec<(&str, bool)> = entries
-        .iter()
-        .map(|e| (e.name.as_str(), e.is_dir))
-        .collect();
-    assert_eq!(
-        dirs,
-        [("Art", true), ("Art link", true), ("notes.txt", false)]
-    );
+    let dirs: Vec<(&str, bool)> = entries.iter().map(|e| (e.name.as_str(), e.is_dir)).collect();
+    assert_eq!(dirs, [("Art", true), ("Art link", true), ("notes.txt", false)]);
     let art = std::sync::Arc::new(iconfiles::IconReads::default()).read(&entries, &[32], None);
     assert_eq!(art.len(), 1, "one file for the folder and its link");
     assert_eq!(art[0].0, pic.to_str().unwrap());
@@ -224,10 +197,7 @@ fn the_system_icons_list_with_the_desktop_files_off() {
 
     let dir = Path::new("/home/u/Desktop");
     let watched = |files: bool| -> Vec<PathBuf> {
-        watch_wants(dir, files, &[])
-            .into_iter()
-            .map(|w| w.dir)
-            .collect()
+        watch_wants(dir, files, &[]).into_iter().map(|w| w.dir).collect()
     };
     assert_eq!(watched(false), Vec::<PathBuf>::new(), "nothing to watch");
     assert_eq!(
@@ -247,18 +217,10 @@ fn a_stamped_picture_is_watched_for_its_file_alone() {
         }),
         ..file(name)
     };
-    let entries = [
-        pictured("Trip", true),
-        pictured("Away", false),
-        file("a.txt"),
-    ];
-    let watched: Vec<(PathBuf, Vec<std::ffi::OsString>)> = (picture_wants(&entries).into_iter())
-        .map(|w| (w.dir, w.only))
-        .collect();
-    assert_eq!(
-        watched,
-        [(PathBuf::from("/d/Trip"), vec!["cover.png".into()])]
-    );
+    let entries = [pictured("Trip", true), pictured("Away", false), file("a.txt")];
+    let watched: Vec<(PathBuf, Vec<std::ffi::OsString>)> =
+        (picture_wants(&entries).into_iter()).map(|w| (w.dir, w.only)).collect();
+    assert_eq!(watched, [(PathBuf::from("/d/Trip"), vec!["cover.png".into()])]);
 }
 
 #[test]
@@ -304,9 +266,7 @@ fn a_file_trashed_between_the_drive_bin_read_and_its_watch_reads_the_bins_again(
     let adds = w.plan(&wants);
     let sent = w.send(adds.each());
     std::fs::write(bin.join("files/a.txt"), "").unwrap();
-    let landed: Vec<_> = (sent.into_iter())
-        .map(|(dir, add)| w.land(&dir, add.run()))
-        .collect();
+    let landed: Vec<_> = (sent.into_iter()).map(|(dir, add)| w.land(&dir, add.run())).collect();
     assert!(
         landed.iter().all(|l| l.grew && !l.hit),
         "no event reports a.txt, only its folders newly watched"
@@ -316,10 +276,7 @@ fn a_file_trashed_between_the_drive_bin_read_and_its_watch_reads_the_bins_again(
     let id = drives.start(now).unwrap();
     drives.land(id, vec![stick.clone()]);
     let (wants, full) = read_drive_bin(&bins, &stick);
-    assert!(
-        drives.land_drive(stick, id, wants, full),
-        "the read again changes the bins"
-    );
+    assert!(drives.land_drive(stick, id, wants, full), "the read again changes the bins");
     assert!(drives.full, "a.txt is in STICK's bin");
     let _ = std::fs::remove_dir_all(&t);
 }
@@ -341,11 +298,7 @@ fn one_drive_list_read_runs_at_a_time_and_one_asked_for_meanwhile_reads_again() 
 
 #[test]
 fn a_drive_that_never_answers_keeps_its_one_read_and_the_others_still_land() {
-    let want = |d: &str| Want {
-        dir: PathBuf::from(d),
-        mask: TRASH_MASK,
-        only: Vec::new(),
-    };
+    let want = |d: &str| Want { dir: PathBuf::from(d), mask: TRASH_MASK, only: Vec::new() };
     let (a, b) = (PathBuf::from("/media/A"), PathBuf::from("/media/B"));
     let now = std::time::Instant::now();
     let mut bins = DriveBins::default();
@@ -364,27 +317,17 @@ fn a_drive_that_never_answers_keeps_its_one_read_and_the_others_still_land() {
     let last = bins.start(now).unwrap();
     let (changed, _, _) = bins.land(last, vec![a.clone()]);
     assert!(changed && !bins.full, "B was ejected");
-    assert!(
-        !bins.land_drive(b, id, Vec::new(), true),
-        "an answer from B is dropped"
-    );
+    assert!(!bins.land_drive(b, id, Vec::new(), true), "an answer from B is dropped");
 }
 
 #[test]
 fn a_drive_mounted_again_where_a_stuck_one_left_is_read_afresh() {
-    let want = |d: &str| Want {
-        dir: PathBuf::from(d),
-        mask: TRASH_MASK,
-        only: Vec::new(),
-    };
+    let want = |d: &str| Want { dir: PathBuf::from(d), mask: TRASH_MASK, only: Vec::new() };
     let a = PathBuf::from("/media/A");
     let now = std::time::Instant::now();
     let mut bins = DriveBins::default();
     let stuck = bins.start(now).unwrap();
-    assert_eq!(
-        bins.land(stuck, vec![a.clone()]).2,
-        std::slice::from_ref(&a)
-    );
+    assert_eq!(bins.land(stuck, vec![a.clone()]).2, std::slice::from_ref(&a));
     let gone = bins.start(now).unwrap();
     assert_eq!(bins.land(gone, Vec::new()).2, Vec::<PathBuf>::new());
     let back = bins.start(now).unwrap();
@@ -430,10 +373,7 @@ fn a_set_command_takes_the_clicked_icon_first_then_the_rest() {
     let docs = desktop::place("documents").unwrap();
     let bin = desktop::recycle_bin(PathBuf::from("/t/files"), true);
     let entries = vec![docs, file("a.txt"), file("b.txt"), bin];
-    assert_eq!(
-        aimed_in(&entries, &[0, 1, 2, 3], 2, false),
-        vec![2, 0, 1, 3]
-    );
+    assert_eq!(aimed_in(&entries, &[0, 1, 2, 3], 2, false), vec![2, 0, 1, 3]);
     // Cut, Copy and Send To leave the places and the bin out of the rest.
     assert_eq!(aimed_in(&entries, &[0, 1, 2, 3], 2, true), vec![2, 1]);
     // A place clicked in the set still takes itself.
@@ -453,10 +393,7 @@ fn cell_key_owned_copy_matches_its_borrowed_key_until_the_caret_blinks() {
         broken: false,
         cell: Rect::default(),
         target: crate::raster::Target::plain(1),
-        mark: reprisekit::look::widgets::item::Mark {
-            selected: true,
-            ..Default::default()
-        },
+        mark: reprisekit::look::widgets::item::Mark { selected: true, ..Default::default() },
         cut: false,
         editing: Some((
             Cow::Borrowed(text.as_str()),
@@ -471,10 +408,8 @@ fn cell_key_owned_copy_matches_its_borrowed_key_until_the_caret_blinks() {
     assert!(matches!(stored.label, Cow::Owned(_)));
     assert!(stored == key(true));
     assert!(stored != key(false));
-    let composing = CellKey {
-        preedit: reprisekit::textedit::Preedit::new("ni".into(), 2, 2),
-        ..key(true)
-    };
+    let composing =
+        CellKey { preedit: reprisekit::textedit::Preedit::new("ni".into(), 2, 2), ..key(true) };
     assert!(stored != composing, "a preedit redraws the box");
 }
 
@@ -495,10 +430,7 @@ fn remap_follows_the_file_and_drops_a_gone_entry() {
         zip: None,
         facts: Default::default(),
     };
-    let bin = DesktopEntry {
-        kind: desktop::Kind::RecycleBin,
-        ..entry("Recycle Bin")
-    };
+    let bin = DesktopEntry { kind: desktop::Kind::RecycleBin, ..entry("Recycle Bin") };
     let old = [entry("b.txt"), entry("c.txt"), bin.clone()];
     let new = [bin, entry("a.txt"), entry("b.txt")];
     assert_eq!(
@@ -531,71 +463,26 @@ fn a_late_answer_never_takes_a_cell_an_icon_landed_in_meanwhile() {
     let entries = [plain("New Folder")];
     let cells = [at((2, 1))];
     assert_eq!(
-        landing_cell(
-            square,
-            area,
-            &entries,
-            &cells,
-            &[],
-            &HashSet::new(),
-            "report.pdf",
-            (2, 1)
-        ),
+        landing_cell(square, area, &entries, &cells, &[], &HashSet::new(), "report.pdf", (2, 1)),
         (2, 2),
         "the paste goes to the next free cell"
     );
     assert_eq!(
-        landing_cell(
-            square,
-            area,
-            &entries,
-            &cells,
-            &[],
-            &HashSet::new(),
-            "New Folder",
-            (2, 1)
-        ),
+        landing_cell(square, area, &entries, &cells, &[], &HashSet::new(), "New Folder", (2, 1)),
         (2, 1),
         "an icon is not in its own way"
     );
     assert_eq!(
-        landing_cell(
-            square,
-            area,
-            &[],
-            &[],
-            &[(2, 1)],
-            &HashSet::new(),
-            "report.pdf",
-            (2, 1)
-        ),
+        landing_cell(square, area, &[], &[], &[(2, 1)], &HashSet::new(), "report.pdf", (2, 1)),
         (2, 2),
         "a cell landed in before the read shows it is taken"
     );
     assert_eq!(
-        landing_cell(
-            square,
-            area,
-            &entries,
-            &cells,
-            &[],
-            &HashSet::new(),
-            "report.pdf",
-            (4, 0)
-        ),
+        landing_cell(square, area, &entries, &cells, &[], &HashSet::new(), "report.pdf", (4, 0)),
         (4, 0)
     );
     assert_eq!(
-        landing_cell(
-            square,
-            area,
-            &[],
-            &[],
-            &[],
-            &HashSet::from([(4, 0)]),
-            "report.pdf",
-            (4, 0)
-        ),
+        landing_cell(square, area, &[], &[], &[], &HashSet::from([(4, 0)]), "report.pdf", (4, 0)),
         (4, 1),
         "a widget's cell is taken"
     );
@@ -642,12 +529,7 @@ fn old_saved_cells_at_150_percent_text_convert_to_the_cells_they_showed_in() {
     h.output("TEST-1", 1024, 768);
     let grid = h.state.desktop_grid();
     assert_eq!((grid.w, grid.h), (116, 95));
-    create(
-        &mut h.state,
-        dir.join("Desktop"),
-        crate::state::load(),
-        None,
-    );
+    create(&mut h.state, dir.join("Desktop"), crate::state::load(), None);
     h.state.rescan_desktop();
     let column: Vec<(i32, i32)> = (0..6).map(|r| (0, r)).collect();
     let view = h.state.desktop.as_ref().unwrap();
@@ -656,22 +538,13 @@ fn old_saved_cells_at_150_percent_text_convert_to_the_cells_they_showed_in() {
         .map(|n| view.cells[icon(&h, n)])
         .map(|r| desktop::cell_at(grid, area, r.x, r.y))
         .collect();
-    assert_eq!(
-        laid, column,
-        "the icons stay where the older build drew them"
-    );
+    assert_eq!(laid, column, "the icons stay where the older build drew them");
     crate::state::flush();
     let back = crate::state::load_from(&state);
-    let saved: Vec<(i32, i32)> = names
-        .iter()
-        .map(|n| back.desktop_cells.as_ref().unwrap()[*n])
-        .collect();
+    let saved: Vec<(i32, i32)> =
+        names.iter().map(|n| back.desktop_cells.as_ref().unwrap()[*n]).collect();
     assert_eq!(saved, column, "saved as the cells they stand in");
-    assert_eq!(
-        back.desktop_positions["f.txt"],
-        (0, 5),
-        "the old key is left for an older build"
-    );
+    assert_eq!(back.desktop_positions["f.txt"], (0, 5), "the old key is left for an older build");
     assert_eq!(
         back.desktop_cells_from,
         Some(crate::state::positions_stamp(&back.desktop_positions))
@@ -692,12 +565,7 @@ fn icons_past_the_edge_are_told_once_until_all_fit() {
     }
     let mut h = crate::harness::Harness::new();
     let only = h.output("TEST-1", 400, 300);
-    create(
-        &mut h.state,
-        dir.join("Desktop"),
-        crate::state::load(),
-        None,
-    );
+    create(&mut h.state, dir.join("Desktop"), crate::state::load(), None);
     h.state.toggle_auto_arrange();
     assert!(h.state.desktop_auto_arrange());
     h.state.rescan_desktop();
@@ -707,15 +575,10 @@ fn icons_past_the_edge_are_told_once_until_all_fit() {
     };
     let view = h.state.desktop.as_ref().unwrap();
     let (grid, area) = (h.state.desktop_grid(), h.state.desktop_area());
-    let past = (view.cells.iter())
-        .filter(|r| !desktop::in_grid(grid, area, **r))
-        .count();
+    let past = (view.cells.iter()).filter(|r| !desktop::in_grid(grid, area, **r)).count();
     assert!(past > 1, "{past} of 60 icons lie past the edge");
     let (_, body) = told(&h).expect("the notice shows");
-    assert_eq!(
-        body,
-        format!("{past} icons do not fit on the desktop. Its folder shows them all.")
-    );
+    assert_eq!(body, format!("{past} icons do not fit on the desktop. Its folder shows them all."));
     let first = crate::notifyview::last_own(&h.state);
     crate::notifyview::notice(&mut h.state, crate::notifyview::Own::Config, "other", "");
     h.state.rescan_desktop();
@@ -733,10 +596,7 @@ fn icons_past_the_edge_are_told_once_until_all_fit() {
     }
     h.state.rescan_desktop();
     h.run_for(10);
-    assert!(
-        h.state.notify.log.get(first).is_none(),
-        "the notice goes once all fit"
-    );
+    assert!(h.state.notify.log.get(first).is_none(), "the notice goes once all fit");
     for i in 1..60 {
         std::fs::write(file(i), "").unwrap();
     }
@@ -829,10 +689,8 @@ fn a_launchers_name_key_moves_to_its_file_name_once() {
         launcher("notes.desktop", "notes.txt"),
         plain("notes.txt"),
     ];
-    let mut positions = BTreeMap::from([
-        ("Firefox".to_string(), (3, 1)),
-        ("notes.txt".to_string(), (0, 5)),
-    ]);
+    let mut positions =
+        BTreeMap::from([("Firefox".to_string(), (3, 1)), ("notes.txt".to_string(), (0, 5))]);
     assert!(migrate_launcher_keys(&entries, &mut positions));
     assert_eq!(
         positions,
@@ -882,10 +740,7 @@ fn recycle_bin_menu_greys_empty_and_entry_cannot_be_trashed() {
         Some(IconProperties),
     ];
     assert_eq!(commands, folder_rows);
-    assert_eq!(
-        place_menu(desktop::Place::Home, true, None),
-        (items, commands)
-    );
+    assert_eq!(place_menu(desktop::Place::Home, true, None), (items, commands));
     let (items, commands) = place_menu(desktop::Place::Computer, false, None);
     assert_eq!(
         commands,
@@ -903,12 +758,9 @@ fn recycle_bin_menu_greys_empty_and_entry_cannot_be_trashed() {
     let rows: Vec<(String, Option<usize>, bool)> = items
         .iter()
         .filter_map(|i| match i {
-            MenuItem::Entry {
-                label,
-                mnemonic,
-                bold,
-                ..
-            } => Some((label.clone(), *mnemonic, *bold)),
+            MenuItem::Entry { label, mnemonic, bold, .. } => {
+                Some((label.clone(), *mnemonic, *bold))
+            }
             _ => None,
         })
         .collect();
@@ -929,28 +781,16 @@ fn recycle_bin_menu_greys_empty_and_entry_cannot_be_trashed() {
         .collect();
     assert_eq!(keys.len(), rows.len(), "no two rows share an access key");
     let pc = desktop::place("computer").unwrap();
-    assert_eq!(
-        (pc.name.as_str(), pc.icon.as_str()),
-        ("Computer", "computer")
-    );
+    assert_eq!((pc.name.as_str(), pc.icon.as_str()), ("Computer", "computer"));
     assert!(matches!(&pc.target, Target::Uri(u) if u == "computer:///"));
     assert_eq!(pc.kind, desktop::Kind::Place(desktop::Place::Computer));
     assert!(desktop::place("my-music").is_none());
     let cmd = desktop::place_command(&pc);
     assert_eq!(cmd.as_deref(), Some("reprise-explorer Computer"));
     let bin = desktop::recycle_bin(PathBuf::from("/t/files"), false);
-    assert_eq!(
-        desktop::place_command(&bin).as_deref(),
-        Some("reprise-explorer \"Recycle Bin\"")
-    );
-    assert_eq!(
-        (bin.name.as_str(), bin.icon.as_str()),
-        ("Recycle Bin", "user-trash-full")
-    );
-    assert_eq!(
-        desktop::recycle_bin(PathBuf::from("/t/files"), true).icon,
-        "user-trash"
-    );
+    assert_eq!(desktop::place_command(&bin).as_deref(), Some("reprise-explorer \"Recycle Bin\""));
+    assert_eq!((bin.name.as_str(), bin.icon.as_str()), ("Recycle Bin", "user-trash-full"));
+    assert_eq!(desktop::recycle_bin(PathBuf::from("/t/files"), true).icon, "user-trash");
     assert_eq!(bin.kind, desktop::Kind::RecycleBin);
 }
 
@@ -967,10 +807,7 @@ fn a_slideshow_adds_next_desktop_background_after_refresh() {
             if label == "Next Desktop Background"
     ));
     assert!(matches!(items[5], MenuItem::Separator));
-    assert_eq!(
-        desktop_menu(Pastable::Nothing, true, None, false).0.len(),
-        15
-    );
+    assert_eq!(desktop_menu(Pastable::Nothing, true, None, false).0.len(), 15);
 }
 
 #[test]
@@ -1024,13 +861,8 @@ fn the_desktop_menu_s_undo_row_names_each_kind_of_action() {
 fn the_desktop_and_computer_menus_give_each_live_row_its_own_access_key() {
     let entry = "1:1".parse().unwrap();
     let menus = [
-        desktop_menu(
-            Pastable::Files,
-            true,
-            Some((entry, reprisefs::undo::Label::New, true)),
-            true,
-        )
-        .0,
+        desktop_menu(Pastable::Files, true, Some((entry, reprisefs::undo::Label::New, true)), true)
+            .0,
         place_menu(desktop::Place::Computer, true, None).0,
     ];
     for items in menus {
@@ -1112,16 +944,7 @@ fn desktop_menu_lists_its_commands_with_separators() {
         ]
     );
     let radios: Vec<bool> = (items[..4].iter())
-        .map(|i| {
-            matches!(
-                i,
-                MenuItem::Entry {
-                    radio: true,
-                    checked: true,
-                    ..
-                }
-            )
-        })
+        .map(|i| matches!(i, MenuItem::Entry { radio: true, checked: true, .. }))
         .collect();
     assert_eq!(radios, [false, false, true, false], "the sort in force");
     assert!(matches!(items[5], MenuItem::Entry { checked: true, .. }));
@@ -1129,17 +952,12 @@ fn desktop_menu_lists_its_commands_with_separators() {
         &items[6],
         MenuItem::Entry { label, checked: true, enabled: false, .. } if label == "Align to Grid"
     ));
-    assert!(matches!(
-        arrange_menu(false, Name).0[5],
-        MenuItem::Entry { checked: false, .. }
-    ));
+    assert!(matches!(arrange_menu(false, Name).0[5], MenuItem::Entry { checked: false, .. }));
     let mut keys: Vec<char> = (items.iter())
         .filter_map(|i| match i {
-            MenuItem::Entry {
-                label,
-                mnemonic: Some(at),
-                ..
-            } => label.chars().nth(*at)?.to_lowercase().next(),
+            MenuItem::Entry { label, mnemonic: Some(at), .. } => {
+                label.chars().nth(*at)?.to_lowercase().next()
+            }
             _ => None,
         })
         .collect();
@@ -1153,13 +971,7 @@ fn desktop_menu_lists_its_commands_with_separators() {
     assert_eq!(commands[6], Some(DesktopCommand::PasteShortcut));
     let (items, _) = desktop_menu(Pastable::Nothing, true, None, false);
     for i in [0, 1, 2, 3, 5, 6, 7, 9, 11, 12, 14] {
-        assert!(matches!(
-            items[i],
-            MenuItem::Entry {
-                mnemonic: Some(_),
-                ..
-            }
-        ));
+        assert!(matches!(items[i], MenuItem::Entry { mnemonic: Some(_), .. }));
     }
 }
 
@@ -1190,12 +1002,8 @@ fn icon_menu_has_its_rows_with_open_bold() {
     assert!(matches!(items[2], MenuItem::Separator));
     assert!(matches!(items[3], MenuItem::Entry { submenu: true, .. }));
     assert!(matches!(items[8], MenuItem::Separator));
-    let (items, commands) = icon_menu(IconMenu {
-        is_dir: true,
-        print: true,
-        edit: true,
-        ..Default::default()
-    });
+    let (items, commands) =
+        icon_menu(IconMenu { is_dir: true, print: true, edit: true, ..Default::default() });
     assert_eq!(commands[1], Some(Explore));
     assert!(matches!(&items[1], MenuItem::Entry { label, .. } if label == "Explore"));
     assert_eq!(commands[2], Some(OpenTerminal));
@@ -1212,24 +1020,12 @@ fn icon_menu_has_its_rows_with_open_bold() {
     let (items, commands) = icon_menu(IconMenu::default());
     assert_eq!(commands[1], Some(OpenWith));
     assert!(matches!(&items[1], MenuItem::Entry { submenu: true, .. }));
-    let (_, commands) = icon_menu(IconMenu {
-        print: true,
-        edit: true,
-        ..Default::default()
-    });
-    assert_eq!(
-        &commands[..4],
-        &[Some(Open), Some(Print), Some(Edit), Some(OpenWith)]
-    );
-    let (_, commands) = icon_menu(IconMenu {
-        edit: true,
-        ..Default::default()
-    });
+    let (_, commands) = icon_menu(IconMenu { print: true, edit: true, ..Default::default() });
+    assert_eq!(&commands[..4], &[Some(Open), Some(Print), Some(Edit), Some(OpenWith)]);
+    let (_, commands) = icon_menu(IconMenu { edit: true, ..Default::default() });
     assert_eq!(&commands[..3], &[Some(Open), Some(Edit), Some(OpenWith)]);
-    let (items, commands) = icon_menu(IconMenu {
-        extract: Some("R&D/".into()),
-        ..Default::default()
-    });
+    let (items, commands) =
+        icon_menu(IconMenu { extract: Some("R&D/".into()), ..Default::default() });
     use reprisefs::extract::ExtractAt as At;
     assert_eq!(
         &commands[1..5],
@@ -1246,26 +1042,14 @@ fn icon_menu_has_its_rows_with_open_bold() {
             _ => None,
         })
         .collect();
-    assert_eq!(
-        labels,
-        ["Extract All...", "Extract Here", "Extract to R&D/"]
-    );
-    let (items, commands) = icon_menu(IconMenu {
-        rotate: true,
-        ..Default::default()
-    });
-    for (label, cw) in [
-        ("Rotate Clockwise", true),
-        ("Rotate Counterclockwise", false),
-    ] {
+    assert_eq!(labels, ["Extract All...", "Extract Here", "Extract to R&D/"]);
+    let (items, commands) = icon_menu(IconMenu { rotate: true, ..Default::default() });
+    for (label, cw) in [("Rotate Clockwise", true), ("Rotate Counterclockwise", false)] {
         let at = (commands.iter().position(|c| *c == Some(Rotate(cw)))).expect("a Rotate row");
         assert!(matches!(&items[at], MenuItem::Entry { label: l, .. } if l == label));
     }
-    let (items, commands) = icon_menu(IconMenu {
-        edit: true,
-        allow_launching: true,
-        ..Default::default()
-    });
+    let (items, commands) =
+        icon_menu(IconMenu { edit: true, allow_launching: true, ..Default::default() });
     assert_eq!(commands[3], Some(AllowLaunching));
     assert!(matches!(
         &items[3],
@@ -1299,35 +1083,15 @@ fn paste_on_an_icon_greys_when_the_clipboard_holds_nothing_it_takes() {
         let (items, commands) = icon_menu(m);
         let at = commands
             .iter()
-            .position(|c| {
-                matches!(
-                    c,
-                    Some(DesktopCommand::PasteInto | DesktopCommand::PasteOpen)
-                )
-            })
+            .position(|c| matches!(c, Some(DesktopCommand::PasteInto | DesktopCommand::PasteOpen)))
             .expect("a Paste row");
         matches!(&items[at], MenuItem::Entry { label, enabled, .. } if label == "Paste" && *enabled)
     };
-    let folder = |paste| IconMenu {
-        is_dir: true,
-        paste,
-        ..Default::default()
-    };
-    let zip = |paste| IconMenu {
-        zip: Some(true),
-        paste,
-        ..Default::default()
-    };
-    let launcher = |paste| IconMenu {
-        launcher: true,
-        takes_files: true,
-        paste,
-        ..Default::default()
-    };
-    let no_files = IconMenu {
-        takes_files: false,
-        ..launcher(Pastable::Files)
-    };
+    let folder = |paste| IconMenu { is_dir: true, paste, ..Default::default() };
+    let zip = |paste| IconMenu { zip: Some(true), paste, ..Default::default() };
+    let launcher =
+        |paste| IconMenu { launcher: true, takes_files: true, paste, ..Default::default() };
+    let no_files = IconMenu { takes_files: false, ..launcher(Pastable::Files) };
     for (what, m, live) in [
         ("folder", folder(Pastable::Nothing), false),
         ("folder", folder(Pastable::Picture), true),
@@ -1341,11 +1105,7 @@ fn paste_on_an_icon_greys_when_the_clipboard_holds_nothing_it_takes() {
         ("file-less launcher", no_files, false),
     ] {
         let clip = format!("{:?}", m.paste);
-        assert_eq!(
-            paste(m),
-            live,
-            "a {what}'s Paste with {clip} on the clipboard"
-        );
+        assert_eq!(paste(m), live, "a {what}'s Paste with {clip} on the clipboard");
     }
 }
 
@@ -1366,57 +1126,30 @@ fn a_folder_offers_paste_and_a_launcher_a_greyed_run_as() {
         let copy = commands.iter().position(|c| *c == Some(Copy)).unwrap();
         assert_eq!(label(&items, copy + 1), ("Paste".into(), true));
         assert_eq!(commands[copy + 1], Some(PasteInto));
-        assert!(matches!(
-            &items[copy + 1],
-            MenuItem::Entry {
-                mnemonic: Some(0),
-                ..
-            }
-        ));
+        assert!(matches!(&items[copy + 1], MenuItem::Entry { mnemonic: Some(0), .. }));
         assert_eq!(commands[copy + 2], Some(CopyAsPath));
         assert!(matches!(items[copy + 3], MenuItem::Separator));
     }
     let (_, commands) = icon_menu(IconMenu::default());
     assert!(!commands.contains(&Some(PasteInto)));
     for open in [ScriptOpen::Run, ScriptOpen::Terminal] {
-        let (items, commands) = icon_menu(IconMenu {
-            script: Some(open),
-            ..Default::default()
-        });
+        let (items, commands) = icon_menu(IconMenu { script: Some(open), ..Default::default() });
         assert_eq!(label(&items, 0), ("Run".into(), true));
         assert_eq!(label(&items, 1), ("Run in Terminal".into(), true));
         assert_eq!(
             &commands[..3],
-            &[
-                Some(Run(ScriptOpen::Run)),
-                Some(Run(ScriptOpen::Terminal)),
-                Some(OpenWith)
-            ]
+            &[Some(Run(ScriptOpen::Run)), Some(Run(ScriptOpen::Terminal)), Some(OpenWith)]
         );
         let bold = |i: usize| matches!(&items[i], MenuItem::Entry { bold: true, .. });
-        assert_eq!(
-            (bold(0), bold(1)),
-            (open == ScriptOpen::Run, open == ScriptOpen::Terminal)
-        );
+        assert_eq!((bold(0), bold(1)), (open == ScriptOpen::Run, open == ScriptOpen::Terminal));
     }
-    let (items, commands) = icon_menu(IconMenu {
-        launcher: true,
-        ..Default::default()
-    });
+    let (items, commands) = icon_menu(IconMenu { launcher: true, ..Default::default() });
     assert_eq!(label(&items, 1), ("Run as...".into(), false));
-    assert!(matches!(
-        &items[1],
-        MenuItem::Entry {
-            mnemonic: Some(4),
-            ..
-        }
-    ));
+    assert!(matches!(&items[1], MenuItem::Entry { mnemonic: Some(4), .. }));
     assert_eq!(&commands[..3], &[Some(Open), None, Some(EditText)]);
     let (items, _) = icon_menu(IconMenu::default());
     assert!(
-        items
-            .iter()
-            .all(|i| !matches!(i, MenuItem::Entry { label, .. } if label == "Run as..."))
+        items.iter().all(|i| !matches!(i, MenuItem::Entry { label, .. } if label == "Run as..."))
     );
 }
 
@@ -1461,11 +1194,8 @@ fn a_launcher_has_paste_under_copy_and_no_open_with() {
 #[test]
 fn an_icon_in_a_set_keeps_its_own_menu_less_sharing() {
     use DesktopCommand::*;
-    let (items, commands) = icon_menu(IconMenu {
-        is_dir: true,
-        in_set: true,
-        ..Default::default()
-    });
+    let (items, commands) =
+        icon_menu(IconMenu { is_dir: true, in_set: true, ..Default::default() });
     assert_eq!(
         commands,
         vec![
@@ -1502,22 +1232,9 @@ fn an_icon_in_a_set_keeps_its_own_menu_less_sharing() {
     .1;
     assert_eq!(
         set,
-        icon_menu(IconMenu {
-            print: true,
-            allow_launching: true,
-            ..Default::default()
-        })
-        .1
+        icon_menu(IconMenu { print: true, allow_launching: true, ..Default::default() }).1
     );
-    assert_eq!(
-        &set[..4],
-        &[
-            Some(Open),
-            Some(Print),
-            Some(OpenWith),
-            Some(AllowLaunching)
-        ]
-    );
+    assert_eq!(&set[..4], &[Some(Open), Some(Print), Some(OpenWith), Some(AllowLaunching)]);
 }
 
 #[test]
@@ -1557,10 +1274,7 @@ fn a_band_edge_cropped_from_its_strip_matches_one_drawn_in_place() {
 fn the_drop_menu_bolds_the_natural_row_and_greys_what_the_drag_disallows() {
     use crate::dragview::{Allowed, DropOp};
     let bold = |items: &[MenuItem]| -> Vec<bool> {
-        items
-            .iter()
-            .map(|i| matches!(i, MenuItem::Entry { bold: true, .. }))
-            .collect()
+        items.iter().map(|i| matches!(i, MenuItem::Entry { bold: true, .. })).collect()
     };
     let (drop, drop_cmds) = drop_menu(false, DropOp::Move, Allowed::ALL);
     assert_eq!(drop_cmds[1], Some(DesktopCommand::DropMove));
@@ -1575,10 +1289,7 @@ fn the_drop_menu_bolds_the_natural_row_and_greys_what_the_drag_disallows() {
     };
     let only = |copy, moves| Allowed { copy, moves };
     assert_eq!(enabled(only(true, false)), [true, false, true, false, true]);
-    assert_eq!(
-        enabled(only(false, true)),
-        [false, true, false, false, true]
-    );
+    assert_eq!(enabled(only(false, true)), [false, true, false, false, true]);
     assert_eq!(
         bold(&drop_menu(false, DropOp::Copy, Allowed::ALL).0),
         [true, false, false, false, false]
@@ -1642,9 +1353,7 @@ fn a_band_below_an_icons_label_leaves_it_and_selects_the_icons_it_crosses() {
         h.state.config.theme.text,
         h.state.config.theme.fonts.size_px,
     );
-    let label = h.state.desktop.as_ref().unwrap().entries[first]
-        .label
-        .clone();
+    let label = h.state.desktop.as_ref().unwrap().entries[first].label.clone();
     let [_, under] = desktop::hit_rects(
         h.state.text.for_output(1),
         &label,
@@ -1654,25 +1363,18 @@ fn a_band_below_an_icons_label_leaves_it_and_selects_the_icons_it_crosses() {
         cells[first],
     );
     let top = under.bottom() + 1;
-    assert!(
-        top < cells[first].bottom(),
-        "room below the label in its cell"
-    );
+    assert!(top < cells[first].bottom(), "room below the label in its cell");
     let x = cells[second].x + 40;
     let mid = |r: Rect| (f64::from(r.x + r.width / 2), f64::from(r.y + r.height / 2));
     let on_label = mid(under);
     assert_eq!(h.state.desktop_hit(on_label.0, on_label.1), Some(first));
     let hit = h.state.desktop_hit(f64::from(x), f64::from(top));
     assert_eq!(hit, None, "under the label is bare desktop to a press too");
-    h.state
-        .desktop_press(hit, (x, top), 0, reprisekit::selection::Mods::default());
+    h.state.desktop_press(hit, (x, top), 0, reprisekit::selection::Mods::default());
     let to = cells[second].bottom() + 2;
     h.state.drag_marquee(f64::from(x - 10), f64::from(to));
     let set = &h.state.desktop.as_ref().unwrap().selection.set;
-    assert!(
-        !set.contains(&first),
-        "the band misses diary's icon and label"
-    );
+    assert!(!set.contains(&first), "the band misses diary's icon and label");
     assert!(set.contains(&second), "it crosses fresh");
     h.state.end_marquee();
 }
@@ -1687,10 +1389,7 @@ fn keys_on_a_selection_whose_focused_icon_was_ctrl_clicked_off_act_on_the_select
         let c = h.state.desktop.as_ref().unwrap().cells[i];
         (c.x + c.width / 2, c.y + c.height / 4)
     };
-    let ctrl = Mods {
-        ctrl: true,
-        shift: false,
-    };
+    let ctrl = Mods { ctrl: true, shift: false };
     let at = centre(&h, a);
     h.state.desktop_press(Some(a), at, 0, Mods::default());
     let at = centre(&h, b);
@@ -1721,10 +1420,7 @@ fn a_band_over_an_icon_and_back_off_leaves_no_icon_for_the_keys() {
     let notes = icon(&h, "notes.txt");
     let cell = h.state.desktop.as_ref().unwrap().cells[notes];
     let bare = (cell.right() + 200, cell.y + cell.height * 3 / 4);
-    assert_eq!(
-        h.state.desktop_hit(f64::from(bare.0), f64::from(bare.1)),
-        None
-    );
+    assert_eq!(h.state.desktop_hit(f64::from(bare.0), f64::from(bare.1)), None);
     let delete = |h: &crate::harness::Harness| {
         let press = KeyPress {
             syms: vec![crate::keys::KEY_Delete],
@@ -1735,25 +1431,14 @@ fn a_band_over_an_icon_and_back_off_leaves_no_icon_for_the_keys() {
             latin: None,
         };
         let globals = h.state.global_binds();
-        crate::keyroute::route(
-            &h.state.key_modes(),
-            &press,
-            &h.state.config.keybinds,
-            &globals,
-        )
-        .route
+        crate::keyroute::route(&h.state.key_modes(), &press, &h.state.config.keybinds, &globals)
+            .route
     };
     (h.state).desktop_press(None, bare, 0, reprisekit::selection::Mods::default());
     let picture = (cell.x + cell.width / 2, cell.y + cell.height / 4);
-    h.state
-        .drag_marquee(f64::from(picture.0), f64::from(picture.1));
-    assert_eq!(
-        delete(&h),
-        KeyRoute::IconTrash(notes),
-        "the band picked notes"
-    );
-    h.state
-        .drag_marquee(f64::from(bare.0 + 20), f64::from(bare.1 + 6));
+    h.state.drag_marquee(f64::from(picture.0), f64::from(picture.1));
+    assert_eq!(delete(&h), KeyRoute::IconTrash(notes), "the band picked notes");
+    h.state.drag_marquee(f64::from(bare.0 + 20), f64::from(bare.1 + 6));
     h.state.end_marquee();
     let view = h.state.desktop.as_ref().unwrap();
     assert!(view.selection.set.is_empty(), "the band let go of notes");
@@ -1772,44 +1457,25 @@ fn a_marquee_asks_for_frames_only_on_the_outputs_its_band_covers_or_covered() {
             crate::harness::Harness::with_config(crate::config::Config::parse(&text).unwrap());
         h.output("TEST-1", 1024, 768);
         h.output("TEST-2", 1024, 768);
-        create(
-            &mut h.state,
-            "/home/u/Desktop".into(),
-            Default::default(),
-            None,
-        );
-        h.state
-            .desktop_press(None, (500, 400), 0, reprisekit::selection::Mods::default());
+        create(&mut h.state, "/home/u/Desktop".into(), Default::default(), None);
+        h.state.desktop_press(None, (500, 400), 0, reprisekit::selection::Mods::default());
         let mut drag = |to: (f64, f64)| {
             crate::backend::take_asks();
             h.state.drag_marquee(to.0, to.1);
-            let mut asked: Vec<String> = crate::backend::take_asks()
-                .into_iter()
-                .map(|(o, _)| o)
-                .collect();
+            let mut asked: Vec<String> =
+                crate::backend::take_asks().into_iter().map(|(o, _)| o).collect();
             asked.dedup();
             asked
         };
         assert_eq!(drag((600.0, 500.0)), ["TEST-1"], "{look}: a band on TEST-1");
-        assert_eq!(
-            drag((1100.0, 500.0)),
-            ["TEST-1", "TEST-2"],
-            "{look}: a band reaching TEST-2"
-        );
-        assert_eq!(
-            drag((700.0, 450.0)),
-            ["TEST-1", "TEST-2"],
-            "{look}: TEST-2 loses the band"
-        );
+        assert_eq!(drag((1100.0, 500.0)), ["TEST-1", "TEST-2"], "{look}: a band reaching TEST-2");
+        assert_eq!(drag((700.0, 450.0)), ["TEST-1", "TEST-2"], "{look}: TEST-2 loses the band");
         assert_eq!(drag((650.0, 450.0)), ["TEST-1"], "{look}: back on TEST-1");
         crate::backend::take_asks();
         h.state.end_marquee();
         let asked = crate::backend::take_asks();
         assert!(!asked.is_empty(), "{look}: the band's end asks for a frame");
-        assert!(
-            asked.iter().all(|(o, _)| o == "TEST-1"),
-            "{look}: only TEST-1: {asked:?}"
-        );
+        assert!(asked.iter().all(|(o, _)| o == "TEST-1"), "{look}: only TEST-1: {asked:?}");
     }
 }
 
@@ -1836,17 +1502,12 @@ fn open_in_terminal_starts_the_terminal_in_the_folder_icon_or_the_desktop() {
         let marker = dir.join("opened-here");
         let end = std::time::Instant::now() + std::time::Duration::from_secs(5);
         while !marker.exists() {
-            assert!(
-                std::time::Instant::now() < end,
-                "the terminal opened in {dir:?}"
-            );
+            assert!(std::time::Instant::now() < end, "the terminal opened in {dir:?}");
             std::thread::sleep(std::time::Duration::from_millis(10));
         }
     };
-    h.state.desktop_command(
-        DesktopCommand::OpenTerminal,
-        Some(desktop::IconId::File(folder.clone())),
-    );
+    h.state
+        .desktop_command(DesktopCommand::OpenTerminal, Some(desktop::IconId::File(folder.clone())));
     opened(&folder);
     h.state.desktop_command(DesktopCommand::OpenTerminal, None);
     opened(&desk);
@@ -1856,22 +1517,15 @@ fn open_in_terminal_starts_the_terminal_in_the_folder_icon_or_the_desktop() {
 #[test]
 fn a_lone_folder_pins_or_unpins_from_its_menu() {
     use DesktopCommand::*;
-    for (pinned, label, cmd) in [
-        (false, "Pin to Places", Pin(true)),
-        (true, "Unpin from Places", Pin(false)),
-    ] {
-        let (items, commands) = icon_menu(IconMenu {
-            is_dir: true,
-            pinned: Some(pinned),
-            ..Default::default()
-        });
+    for (pinned, label, cmd) in
+        [(false, "Pin to Places", Pin(true)), (true, "Unpin from Places", Pin(false))]
+    {
+        let (items, commands) =
+            icon_menu(IconMenu { is_dir: true, pinned: Some(pinned), ..Default::default() });
         assert_eq!(commands[3], Some(cmd));
         assert!(matches!(&items[3], MenuItem::Entry { label: l, .. } if l == label));
     }
-    let (_, commands) = icon_menu(IconMenu {
-        is_dir: true,
-        ..Default::default()
-    });
+    let (_, commands) = icon_menu(IconMenu { is_dir: true, ..Default::default() });
     assert!(!commands.iter().any(|c| matches!(c, Some(Pin(_)))));
 }
 
@@ -1910,11 +1564,7 @@ fn documents_and_home_pin_and_unpin_from_their_menus() {
         Some((label.clone(), commands[at].clone().unwrap()))
     };
     assert_eq!(pin_row(&mut h.state, 2), None, "Computer is not a folder");
-    assert_eq!(
-        pin_row(&mut h.state, 3),
-        None,
-        "the Recycle Bin is not a folder"
-    );
+    assert_eq!(pin_row(&mut h.state, 3), None, "the Recycle Bin is not a folder");
     let wait_for = |state: &mut crate::compositor::State, i: usize, label: &str| {
         let end = std::time::Instant::now() + std::time::Duration::from_secs(10);
         while pin_row(state, i).is_none_or(|(l, _)| l != label) {
@@ -1923,15 +1573,11 @@ fn documents_and_home_pin_and_unpin_from_their_menus() {
         }
     };
     let bookmarks = || std::fs::read_to_string(&marks).unwrap_or_default();
-    for (i, id, dir) in [
-        (0, desktop::Place::Documents, "/home/u/Documents"),
-        (1, desktop::Place::Home, "/home/u"),
-    ] {
+    for (i, id, dir) in
+        [(0, desktop::Place::Documents, "/home/u/Documents"), (1, desktop::Place::Home, "/home/u")]
+    {
         let aim = || Some(desktop::IconId::System(desktop::Kind::Place(id)));
-        assert_eq!(
-            pin_row(&mut h.state, i),
-            Some(("Pin to Places".to_string(), Pin(true)))
-        );
+        assert_eq!(pin_row(&mut h.state, i), Some(("Pin to Places".to_string(), Pin(true))));
         h.state.desktop_command(Pin(true), aim());
         crate::state::flush();
         assert_eq!(bookmarks(), format!("file://{dir}\n"));
@@ -1962,10 +1608,7 @@ fn opening_a_disk_image_asks_before_mounting_it_and_starts_nothing() {
     let img = dir.join("stick.img");
     std::fs::write(&img, [0u8; 4096]).unwrap();
     h.state.open_document(&img, None, Confirm::Ask, true);
-    assert_eq!(
-        asked(&h),
-        [Outcome::MountImage(img.clone()), Outcome::Close]
-    );
+    assert_eq!(asked(&h), [Outcome::MountImage(img.clone()), Outcome::Close]);
     let d = &h.state.dialogs.views.last().unwrap().dialog;
     assert_eq!(d.title, reprisefs::udisks::mount_title());
     assert!(d.message_buttons()[1].2, "Enter cancels");
@@ -1983,22 +1626,13 @@ fn opening_a_file_no_program_takes_starts_explorers_open_with() {
     let data = dir.join("data.qqz");
     std::fs::write(&data, [0u8, 0xff, 7, 0x80]).unwrap();
     h.state.open_document(&data, None, Confirm::Ask, true);
-    assert!(
-        h.state.dialogs.views.is_empty(),
-        "no dialog of the desktop's own"
-    );
+    assert!(h.state.dialogs.views.is_empty(), "no dialog of the desktop's own");
     assert_eq!(crate::spawn::recorded(), ["reprise-explorer"]);
 }
 
 /// The question `open_document` raised, as the actions of its buttons.
 fn asked(h: &crate::harness::Harness) -> Vec<crate::dialog::Outcome> {
-    let d = &h
-        .state
-        .dialogs
-        .views
-        .last()
-        .expect("the run question")
-        .dialog;
+    let d = &h.state.dialogs.views.last().expect("the run question").dialog;
     d.answers().to_vec()
 }
 
@@ -2074,8 +1708,7 @@ fn opening_a_program_or_a_runnable_type_asks_and_records_only_on_run() {
     );
     h.state.close_dialog_at(h.state.dialogs.views.len() - 1);
     std::fs::write(&elf, "#!/bin/sh\n").unwrap();
-    h.state
-        .run_program(&elf, Program::Binary, ScriptOpen::Run, how);
+    h.state.run_program(&elf, Program::Binary, ScriptOpen::Run, how);
     assert!(last_box(&h).contains("changed"), "{}", last_box(&h));
     h.state.close_dialog_at(0);
 
@@ -2182,25 +1815,12 @@ fn opening_a_launcher_not_allowed_yet_asks_and_allow_launching_launches_what_it_
 
     h.state.open_document(&path, None, Confirm::Ask, false);
     let (shown, enter, allow, as_text) = up(&mut h);
-    assert!(
-        shown.contains("Name: I22 Calc") && shown.contains("Command line: /"),
-        "{shown}"
-    );
-    assert!(
-        shown.ends_with("Allow &Launching|Open as &Text|Cancel"),
-        "{shown}"
-    );
+    assert!(shown.contains("Name: I22 Calc") && shown.contains("Command line: /"), "{shown}");
+    assert!(shown.ends_with("Allow &Launching|Open as &Text|Cancel"), "{shown}");
     assert_eq!(enter, Outcome::Close, "Enter presses Cancel");
-    assert!(
-        crate::spawn::recorded().is_empty(),
-        "nothing opens before the answer"
-    );
+    assert!(crate::spawn::recorded().is_empty(), "nothing opens before the answer");
     h.state.apply_dialog(as_text);
-    assert_eq!(
-        crate::spawn::recorded(),
-        ["reprise-notepad"],
-        "Open as Text"
-    );
+    assert_eq!(crate::spawn::recorded(), ["reprise-notepad"], "Open as Text");
 
     h.state.open_document(&path, None, Confirm::Ask, false);
     let (.., allow_shown, _) = up(&mut h);
@@ -2208,24 +1828,14 @@ fn opening_a_launcher_not_allowed_yet_asks_and_allow_launching_launches_what_it_
     std::fs::write(&path, entry("ruin")).unwrap();
     h.state.apply_dialog(allow_shown.clone());
     let (shown, .., allow_new, _) = up(&mut h);
-    assert!(
-        shown.contains("ruin"),
-        "asked again about what it holds now: {shown}"
-    );
+    assert!(shown.contains("ruin"), "asked again about what it holds now: {shown}");
     assert!(
         shown.starts_with("This file changed after Reprise showed it."),
         "the second box says the file changed: {shown}"
     );
     assert_ne!(allow_new, allow_shown);
-    assert_eq!(
-        crate::spawn::recorded(),
-        ["reprise-notepad"],
-        "nothing launched"
-    );
-    assert!(
-        reprisefs::apps::read_trusted(&path).is_none(),
-        "nothing marked"
-    );
+    assert_eq!(crate::spawn::recorded(), ["reprise-notepad"], "nothing launched");
+    assert!(reprisefs::apps::read_trusted(&path).is_none(), "nothing marked");
     assert_eq!(mode(), 0o644, "the mode is kept");
 
     std::fs::write(&path, entry("true")).unwrap();
@@ -2270,16 +1880,12 @@ fn allow_launching_from_the_menu_asks_with_the_launcher_box() {
             "the box offering Allow Launching for {}",
             path.display()
         );
-        assert!(
-            reprisefs::apps::read_trusted(&path).is_none(),
-            "nothing marked"
-        );
+        assert!(reprisefs::apps::read_trusted(&path).is_none(), "nothing marked");
         assert!(crate::spawn::recorded().is_empty(), "nothing launched");
         h.state.close_dialog_at(h.state.dialogs.views.len() - 1);
     };
 
-    h.state
-        .file_command(DesktopCommand::AllowLaunching, path.clone(), &facts);
+    h.state.file_command(DesktopCommand::AllowLaunching, path.clone(), &facts);
     asked(&mut h);
 
     create(&mut h.state, dir.clone(), Default::default(), None);
@@ -2288,10 +1894,8 @@ fn allow_launching_from_the_menu_asks_with_the_launcher_box() {
     icon.target = Target::Open(path.clone());
     icon.allow_launching = true;
     h.state.desktop.as_mut().unwrap().entries.push(icon);
-    h.state.desktop_command(
-        DesktopCommand::AllowLaunching,
-        Some(desktop::IconId::File(path.clone())),
-    );
+    h.state
+        .desktop_command(DesktopCommand::AllowLaunching, Some(desktop::IconId::File(path.clone())));
     asked(&mut h);
 }
 
@@ -2313,10 +1917,7 @@ fn a_text_files_menu_compresses_it_past_a_taken_zip_and_copies_its_path() {
         .position(|e| e.name == "notes.txt")
         .unwrap();
     let (items, commands) = h.state.icon_menu_rows(txt).unwrap();
-    let at = commands
-        .iter()
-        .position(|c| *c == Some(Compress))
-        .expect("Compress to");
+    let at = commands.iter().position(|c| *c == Some(Compress)).expect("Compress to");
     assert!(
         matches!(&items[at], MenuItem::Entry { label, .. } if label == "Compress to 'notes (2).zip'")
     );
@@ -2326,14 +1927,10 @@ fn a_text_files_menu_compresses_it_past_a_taken_zip_and_copies_its_path() {
         .position(|e| e.name == "notes.zip")
         .unwrap();
     let (_, commands) = h.state.icon_menu_rows(zip).unwrap();
-    assert!(
-        !commands.contains(&Some(Compress)),
-        "a zip is not compressed again"
-    );
+    assert!(!commands.contains(&Some(Compress)), "a zip is not compressed again");
 
     let path = dir.join("notes.txt");
-    h.state
-        .desktop_command(CopyAsPath, Some(desktop::IconId::File(path.clone())));
+    h.state.desktop_command(CopyAsPath, Some(desktop::IconId::File(path.clone())));
     h.run_for(20);
     let copied: Vec<String> = (h.state.panels.history.history.labelled(|_| true))
         .into_iter()
@@ -2349,12 +1946,7 @@ fn a_picture_that_turns_in_its_file_has_the_rotate_rows_and_a_text_file_has_none
     let dir = crate::harness::scratch().join("menu-rotate");
     std::fs::create_dir_all(&dir).unwrap();
     create(&mut h.state, dir.clone(), Default::default(), None);
-    for (name, rotates) in [
-        ("a.jpg", true),
-        ("b.png", true),
-        ("c.svg", false),
-        ("d.txt", false),
-    ] {
+    for (name, rotates) in [("a.jpg", true), ("b.png", true), ("c.svg", false), ("d.txt", false)] {
         let mut icon = file(name);
         icon.path = dir.join(name);
         icon.target = Target::Open(icon.path.clone());
@@ -2414,10 +2006,7 @@ fn songs_alone_or_videos_alone_play_and_go_on_the_playlist_through_explorer() {
     let mut rows = |picked: &[&str]| {
         let set: Vec<usize> = picked.iter().map(|n| icon(&h, n)).collect();
         h.state.desktop.as_mut().unwrap().selection.set = set.iter().copied().collect();
-        let (_, commands) = h
-            .state
-            .icon_menu_rows(*set.last().expect("an icon"))
-            .unwrap();
+        let (_, commands) = h.state.icon_menu_rows(*set.last().expect("an icon")).unwrap();
         [Play, Enqueue].map(|c| commands.contains(&Some(c)))
     };
     assert_eq!(rows(&["a.mp3"]), [true, true]);
@@ -2432,13 +2021,9 @@ fn songs_alone_or_videos_alone_play_and_go_on_the_playlist_through_explorer() {
     assert_eq!(paths, [desk.join("a.mp3"), desk.join("b.mp3")]);
     assert_eq!(mime, "audio/mpeg");
     for cmd in [Play, Enqueue] {
-        h.state
-            .desktop_command(cmd, Some(desktop::IconId::File(desk.join("a.mp3"))));
+        h.state.desktop_command(cmd, Some(desktop::IconId::File(desk.join("a.mp3"))));
     }
-    assert_eq!(
-        crate::spawn::recorded(),
-        ["reprise-explorer", "reprise-explorer"]
-    );
+    assert_eq!(crate::spawn::recorded(), ["reprise-explorer", "reprise-explorer"]);
 
     let at = icon(&h, "a.mp3");
     h.state.desktop.as_mut().unwrap().entries[at].broken = true;
@@ -2486,10 +2071,7 @@ fn a_trusted_launcher_that_breaks_a_rule_says_why_and_runs_nothing() {
     let link = bin.join("tool");
     std::os::unix::fs::symlink(&real, &link).unwrap();
     let path = dir.join("tool.desktop");
-    let text = format!(
-        "[Desktop Entry]\nType=Application\nName=Tool\nExec={}\n",
-        link.display()
-    );
+    let text = format!("[Desktop Entry]\nType=Application\nName=Tool\nExec={}\n", link.display());
     std::fs::write(&path, text).unwrap();
     crate::harness::trust_launcher(&path);
     let facts = crate::desktop::file_facts(&path);
@@ -2499,8 +2081,7 @@ fn a_trusted_launcher_that_breaks_a_rule_says_why_and_runs_nothing() {
     let said = |h: &mut crate::harness::Harness| {
         let d = &h.state.dialogs.views.last().expect("the error box").dialog;
         assert!(
-            d.text
-                .contains("Reprise cannot run 'Tool' safely: its program is behind a link"),
+            d.text.contains("Reprise cannot run 'Tool' safely: its program is behind a link"),
             "{}",
             d.text
         );
@@ -2512,8 +2093,7 @@ fn a_trusted_launcher_that_breaks_a_rule_says_why_and_runs_nothing() {
     h.state.open_found(&facts);
     said(&mut h);
 
-    h.state
-        .run_action(&crate::config::Action::LaunchFile(entry), 0);
+    h.state.run_action(&crate::config::Action::LaunchFile(entry), 0);
     said(&mut h);
 }
 
@@ -2549,16 +2129,11 @@ fn a_menu_entry_of_an_appimage_that_is_gone_offers_to_go_from_the_menu() {
     let entry = reprisefs::appimage::entry_path(&file).expect("a data home");
     std::fs::create_dir_all(entry.parent().unwrap()).unwrap();
     std::fs::write(&entry, "").unwrap();
-    let text = format!(
-        "[Desktop Entry]\nType=Application\nName=Tool\nExec=xdg-open {}\n",
-        file.display()
-    );
+    let text =
+        format!("[Desktop Entry]\nType=Application\nName=Tool\nExec=xdg-open {}\n", file.display());
     let app = reprisefs::apps::parse_desktop(&text, &"tool.desktop".parse().unwrap()).unwrap();
     h.state.launch_entry(&app);
-    assert_eq!(
-        asked(&h),
-        [Outcome::RemoveFromStart(file.clone()), Outcome::Close]
-    );
+    assert_eq!(asked(&h), [Outcome::RemoveFromStart(file.clone()), Outcome::Close]);
     let d = &h.state.dialogs.views.last().unwrap().dialog;
     assert!(d.text.contains("gone-tool.AppImage"), "{}", d.text);
     assert!(d.message_buttons()[1].2, "Enter cancels");
@@ -2587,9 +2162,7 @@ fn appimage_for_text(name: &str) -> (PathBuf, apps::AppEntry) {
 fn asked_to_open_in(h: &crate::harness::Harness) -> (PathBuf, Vec<PathBuf>) {
     match &asked(h)[..] {
         [
-            crate::dialog::Outcome::OpenIn {
-                open, allow: None, ..
-            },
+            crate::dialog::Outcome::OpenIn { open, allow: None, .. },
             crate::dialog::Outcome::Close,
         ] => (open.image.clone(), open.docs.clone()),
         other => panic!("the AppImage's question: {other:?}"),
@@ -2620,19 +2193,11 @@ fn a_file_opened_in_an_appimage_of_the_menu_waits_for_the_appimages_question() {
 
     h.state.close_all_dialogs();
     h.state.open_document(&docs[0], None, Confirm::Ask, false);
-    assert_eq!(
-        asked_to_open_in(&h),
-        (image.clone(), docs[..1].to_vec()),
-        "as the default program"
-    );
+    assert_eq!(asked_to_open_in(&h), (image.clone(), docs[..1].to_vec()), "as the default program");
 
     h.state.close_all_dialogs();
     h.state.print_or_edit(docs.to_vec(), false);
-    assert_eq!(
-        asked_to_open_in(&h),
-        (image, docs.to_vec()),
-        "Edit asks once for all"
-    );
+    assert_eq!(asked_to_open_in(&h), (image, docs.to_vec()), "Edit asks once for all");
     assert_eq!(crate::spawn::recorded(), Vec::<String>::new());
 }
 
@@ -2714,9 +2279,7 @@ fn a_wine_programs_entry_offers_to_go_once_its_folder_is_gone() {
         let folder = folder.display();
         format!("[Desktop Entry]\nType=Application\nName={name}\nExec=sh C:x.lnk\nPath={folder}\n")
     };
-    let apps = reprisexdg::data_home()
-        .expect("a data home")
-        .join("applications");
+    let apps = reprisexdg::data_home().expect("a data home").join("applications");
     std::fs::create_dir_all(apps.join("wine/Programs")).unwrap();
     let file = apps.join("wine/Programs/Npp.desktop");
     std::fs::write(&file, text("Npp")).unwrap();
@@ -2737,18 +2300,10 @@ fn a_wine_programs_entry_offers_to_go_once_its_folder_is_gone() {
     assert_eq!(offers[&own.id], Uninstall::Entry, "written by hand");
     assert_eq!(offers[&shared.id], Uninstall::Absent, "below a link");
     let changed = named("My Tool").id;
-    assert_eq!(
-        offers[&changed],
-        Uninstall::Absent,
-        "the packaged one would come back"
-    );
+    assert_eq!(offers[&changed], Uninstall::Absent, "the packaged one would come back");
     h.state.app_files = files;
     assert_eq!(h.state.own_entry(&npp.id), Some(file.clone()));
-    assert_eq!(
-        h.state.own_entry(&shared.id),
-        None,
-        "Remove bins no shared file"
-    );
+    assert_eq!(h.state.own_entry(&shared.id), None, "Remove bins no shared file");
 
     h.state.launch_app(&npp);
     assert!(h.state.dialogs.views.is_empty());
@@ -2783,9 +2338,7 @@ fn the_entries_a_wine_program_left_go_in_one_step_and_no_other_does() {
     std::os::unix::fs::symlink("../drive_c", prefix.join("dosdevices/c:")).unwrap();
     std::fs::write(menu.join("Kept.lnk"), "").unwrap();
     std::fs::write(menu.join("Pageant.lnk"), "").unwrap();
-    let apps = reprisexdg::data_home()
-        .expect("a data home")
-        .join("applications");
+    let apps = reprisexdg::data_home().expect("a data home").join("applications");
     let folder = apps.join("wine/Programs/PuTTY");
     std::fs::create_dir_all(&folder).unwrap();
     std::fs::create_dir_all(apps.join("wine/Programs/Other")).unwrap();
@@ -2869,10 +2422,7 @@ fn a_button_whose_program_is_gone_offers_to_go_and_stays_once_it_is_back() {
     std::fs::write(quick.join("b.desktop"), tool).unwrap();
     h.state.quicklaunch = crate::quicklaunch::scan(&quick, "foot").items;
 
-    for (button, name, says) in [
-        (0, "a", "the program is not there"),
-        (1, "b", "Tool.AppImage"),
-    ] {
+    for (button, name, says) in [(0, "a", "the program is not there"), (1, "b", "Tool.AppImage")] {
         h.state.run_quick(button);
         assert!(last_box(&h).contains(says), "{}", last_box(&h));
         assert!(last_box(&h).ends_with("remove this button?"));
@@ -2918,36 +2468,20 @@ fn a_launcher_that_is_a_symlink_is_refused_and_its_target_left_alone() {
     let dir = crate::harness::scratch().join("open-launcher-link");
     std::fs::create_dir_all(&dir).unwrap();
     let target = dir.join("target.txt");
-    std::fs::write(
-        &target,
-        "[Desktop Entry]\nType=Application\nName=Calc\nExec=true\n",
-    )
-    .unwrap();
+    std::fs::write(&target, "[Desktop Entry]\nType=Application\nName=Calc\nExec=true\n").unwrap();
     std::fs::set_permissions(&target, std::fs::Permissions::from_mode(0o600)).unwrap();
     let link = dir.join("calc.desktop");
     std::os::unix::fs::symlink(&target, &link).unwrap();
-    assert_eq!(
-        reprisefs::apps::launchable(&link),
-        reprisefs::apps::Launchable::Refused
-    );
+    assert_eq!(reprisefs::apps::launchable(&link), reprisefs::apps::Launchable::Refused);
     h.state.open_document(&link, None, Confirm::Ask, false);
-    let d = &h
-        .state
-        .dialogs
-        .views
-        .last()
-        .expect("a box saying why")
-        .dialog;
+    let d = &h.state.dialogs.views.last().expect("a box saying why").dialog;
     assert!(d.text.contains("can't allow"), "{}", d.text);
     assert!(crate::spawn::recorded().is_empty(), "no Notepad");
     let digest = [0; 32];
     assert!(reprisefs::apps::allow_shown(&link, &digest).is_err());
     let mode = std::fs::metadata(&target).unwrap().permissions().mode() & 0o7777;
     assert_eq!(mode, 0o600, "the target's mode is kept");
-    assert!(
-        reprisefs::apps::read_trusted(&target).is_none(),
-        "and it is not marked"
-    );
+    assert!(reprisefs::apps::read_trusted(&target).is_none(), "and it is not marked");
 }
 
 #[test]
@@ -2981,13 +2515,7 @@ fn a_launcher_too_long_to_show_whole_offers_open_as_text_and_no_allow_launching(
     assert!(shown.contains("too long to show"), "{shown}");
     assert!(shown.ends_with("|Open as &Text|Cancel"), "{shown}");
     let as_text = f.event(form::Event::Pressed(msgbox::button_id(0)));
-    assert_eq!(
-        as_text,
-        Outcome::Launcher {
-            path: path.clone(),
-            allow: None
-        }
-    );
+    assert_eq!(as_text, Outcome::Launcher { path: path.clone(), allow: None });
     h.state.apply_dialog(as_text);
     assert_eq!(crate::spawn::recorded(), ["reprise-notepad"]);
     assert!(reprisefs::apps::read_trusted(&path).is_none(), "not marked");
@@ -3018,11 +2546,7 @@ fn a_file_whose_icon_name_never_decodes_wears_the_next_name() {
     let want = "image-x-generic".to_string();
     let end = std::time::Instant::now() + std::time::Duration::from_secs(10);
     while worn(&h) != Some((want.clone(), Some(want.clone()))) {
-        assert!(
-            std::time::Instant::now() < end,
-            "the file wears and draws {want}: {:?}",
-            worn(&h)
-        );
+        assert!(std::time::Instant::now() < end, "the file wears and draws {want}: {:?}", worn(&h));
         h.run_for(5);
     }
     let _ = std::fs::remove_dir_all(&root);
@@ -3040,19 +2564,12 @@ fn a_new_item_the_desktop_refuses_says_why_in_an_error_box() {
     for (cmd, title) in [
         (DesktopCommand::NewFolder, "New Folder"),
         (DesktopCommand::NewTextDocument, "New Text Document"),
-        (
-            DesktopCommand::NewCompressedFolder,
-            "New Compressed (zipped) Folder",
-        ),
+        (DesktopCommand::NewCompressedFolder, "New Compressed (zipped) Folder"),
     ] {
         h.state.desktop_command(cmd, None);
         let shown = &h.state.dialogs.views.last().expect("an error box").dialog;
         assert_eq!(shown.title, title);
-        assert!(
-            shown.text.starts_with(&format!("Cannot create {title}: ")),
-            "{}",
-            shown.text
-        );
+        assert!(shown.text.starts_with(&format!("Cannot create {title}: ")), "{}", shown.text);
         h.state.apply_dialog(crate::dialog::Outcome::Close);
     }
     std::fs::set_permissions(&desk, std::fs::Permissions::from_mode(0o755)).unwrap();
@@ -3063,13 +2580,9 @@ fn a_new_item_the_desktop_refuses_says_why_in_an_error_box() {
 fn new_compressed_folder_makes_an_empty_zip_past_a_taken_name_and_begins_its_rename() {
     let taken = "New Compressed (zipped) Folder.zip";
     let (mut h, desk) = desktop_in("desktop-new-zip", &[taken]);
-    h.state
-        .desktop_command(DesktopCommand::NewCompressedFolder, None);
+    h.state.desktop_command(DesktopCommand::NewCompressedFolder, None);
     let made = desk.join("New Compressed (zipped) Folder (2).zip");
-    assert_eq!(
-        std::fs::read(&made).unwrap(),
-        reprisefs::zipwrite::EMPTY_ZIP
-    );
+    assert_eq!(std::fs::read(&made).unwrap(), reprisefs::zipwrite::EMPTY_ZIP);
     let view = h.state.desktop.as_ref().unwrap();
     let (i, _) = view.rename.as_ref().expect("the new zip's rename begins");
     assert_eq!(view.entries[*i].path, made);
@@ -3100,27 +2613,15 @@ fn a_new_folder_is_selected_in_rename_and_ctrl_z_undoes_the_rename_then_the_fold
     h.state.desktop_command(DesktopCommand::NewFolder, None);
 
     let view = h.state.desktop.as_mut().unwrap();
-    let (i, edit) = view
-        .rename
-        .as_mut()
-        .expect("the new folder's rename begins");
+    let (i, edit) = view.rename.as_mut().expect("the new folder's rename begins");
     let i = *i;
     assert_eq!(view.entries[i].name, "New Folder");
-    assert_eq!(
-        view.selection.set,
-        BTreeSet::from([i]),
-        "the new folder alone selected"
-    );
+    assert_eq!(view.selection.set, BTreeSet::from([i]), "the new folder alone selected");
     edit.set_text("Plans");
     h.state.commit_rename();
     assert!(desk.join("Plans").is_dir());
     let head = h.state.desktop.as_ref().unwrap().undos.head();
-    let menu = desktop_menu(
-        Pastable::Nothing,
-        true,
-        head.map(|(id, l)| (id, l, true)),
-        false,
-    );
+    let menu = desktop_menu(Pastable::Nothing, true, head.map(|(id, l)| (id, l, true)), false);
     assert_eq!(menu.1[7], head.map(|(id, _)| DesktopCommand::Undo(id)));
     assert!(matches!(
         &menu.0[7],
@@ -3167,11 +2668,7 @@ fn chord(h: &mut crate::harness::Harness, mods: &[u32], code: u32) {
 
 fn selected_names(h: &crate::harness::Harness) -> Vec<&str> {
     let v = h.state.desktop.as_ref().unwrap();
-    v.selection
-        .set
-        .iter()
-        .map(|&i| v.entries[i].name.as_str())
-        .collect()
+    v.selection.set.iter().map(|&i| v.entries[i].name.as_str()).collect()
 }
 
 #[test]
@@ -3190,11 +2687,7 @@ fn shift_down_extends_the_desktop_selection_and_ctrl_space_flips_the_focused_ico
     );
 
     chord(&mut h, &[CTRL], DOWN);
-    assert_eq!(
-        selected_names(&h),
-        ["a.txt", "c.txt", "d.txt"],
-        "Ctrl+Down moves the focus alone"
-    );
+    assert_eq!(selected_names(&h), ["a.txt", "c.txt", "d.txt"], "Ctrl+Down moves the focus alone");
     let focus = h.state.desktop.as_ref().unwrap().selection.focus;
     assert_eq!(focus, Some(icon(&h, "b.txt")));
     chord(&mut h, &[CTRL], SPACE);
@@ -3203,28 +2696,17 @@ fn shift_down_extends_the_desktop_selection_and_ctrl_space_flips_the_focused_ico
     assert_eq!(selected_names(&h), ["a.txt", "c.txt", "d.txt"]);
 
     chord(&mut h, &[], DOWN);
-    assert_eq!(
-        selected_names(&h).len(),
-        1,
-        "a plain arrow selects one icon"
-    );
+    assert_eq!(selected_names(&h).len(), 1, "a plain arrow selects one icon");
 }
 
 #[test]
 fn ctrl_space_with_no_focus_flips_the_first_icon_down_the_columns() {
     let cells = [("b.txt", (0, 0)), ("a.txt", (3, 3))].map(|(n, at)| (n.to_string(), at));
-    let (mut h, _desk) = desktop_saved(
-        "desktop-ctrl-space-first",
-        &["a.txt", "b.txt"],
-        cells.into(),
-    );
+    let (mut h, _desk) =
+        desktop_saved("desktop-ctrl-space-first", &["a.txt", "b.txt"], cells.into());
     h.state.select_icon(None);
     assert_eq!(h.state.desktop.as_ref().unwrap().selection.focus, None);
-    assert_ne!(
-        icon(&h, "b.txt"),
-        0,
-        "the first on screen is not the first entry"
-    );
+    assert_ne!(icon(&h, "b.txt"), 0, "the first on screen is not the first entry");
     chord(&mut h, &[CTRL], SPACE);
     assert_eq!(selected_names(&h), ["b.txt"]);
 }
@@ -3235,11 +2717,7 @@ fn typing_on_the_desktop_selects_the_next_icon_whose_label_starts_with_it() {
     let (mut h, _desk) = desktop_in("desktop-type-ahead", &files);
     h.state.select_icon(Some(icon(&h, "zebra.txt")));
     chord(&mut h, &[SHIFT], T);
-    assert_eq!(
-        selected_names(&h),
-        ["tea.txt"],
-        "the search wraps and ignores case"
-    );
+    assert_eq!(selected_names(&h), ["tea.txt"], "the search wraps and ignores case");
     chord(&mut h, &[], O);
     assert_eq!(selected_names(&h), ["todo.txt"], "a prefix narrows it");
     chord(&mut h, &[CTRL], T);
@@ -3321,11 +2799,7 @@ fn a_file_arriving_from_outside_takes_the_next_free_cell_and_moves_no_icon() {
     assert_eq!(cell(&h, "todo.txt"), todo);
     let view = h.state.desktop.as_ref().unwrap();
     let taken: HashSet<_> = view.cells.iter().map(|r| (r.x, r.y)).collect();
-    assert_eq!(
-        taken.len(),
-        view.entries.len(),
-        "every icon has a cell of its own"
-    );
+    assert_eq!(taken.len(), view.entries.len(), "every icon has a cell of its own");
     let next = |r: Rect| r.y > todo.y || r.x > todo.x;
     assert!(next(cell(&h, "fresh.txt")) && next(cell(&h, "Shortcut to plans.txt")));
 
@@ -3335,10 +2809,7 @@ fn a_file_arriving_from_outside_takes_the_next_free_cell_and_moves_no_icon() {
     by_cell.sort_by_key(|(_, r)| (r.x, r.y));
     let shown: Vec<_> = by_cell.into_iter().map(|(e, _)| &e.name).collect();
     let listed: Vec<_> = v.entries.iter().map(|e| &e.name).collect();
-    assert_eq!(
-        shown, listed,
-        "Arrange Icons By Name lays them out in name order"
-    );
+    assert_eq!(shown, listed, "Arrange Icons By Name lays them out in name order");
 }
 
 /// The file names of the icons down the columns, left to right.
@@ -3356,16 +2827,12 @@ fn shown_order(h: &crate::harness::Harness) -> Vec<String> {
 fn arrange_by_size_type_and_modified_lays_the_files_out_in_that_order_and_saves_their_cells() {
     let (mut h, desk) = desktop_in("desktop-arrange-by", &[]);
     let old = std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_000_000);
-    for (name, bytes, age) in [
-        ("a.zip", 30, 2),
-        ("b.txt", 10, 0),
-        ("c.txt", 20, 3),
-        ("d.png", 5, 1),
-    ] {
+    for (name, bytes, age) in
+        [("a.zip", 30, 2), ("b.txt", 10, 0), ("c.txt", 20, 3), ("d.png", 5, 1)]
+    {
         let f = std::fs::File::create(desk.join(name)).unwrap();
         f.set_len(bytes).unwrap();
-        f.set_modified(old + std::time::Duration::from_secs(age * 100))
-            .unwrap();
+        f.set_modified(old + std::time::Duration::from_secs(age * 100)).unwrap();
     }
     std::fs::create_dir(desk.join("e")).unwrap();
     h.state.rescan_desktop();
@@ -3440,10 +2907,7 @@ fn pin_menus(menus: &[(&str, Vec<MenuItem>)], pins: &str) {
                 let mut c = reprisekit::raster::Canvas::new(l.width as u32, l.height as u32);
                 let (theme, text) = (base.scaled(s), text.for_output(s));
                 draw_menu(&mut c, &theme, text, &l, items, Some(1), "", true);
-                got.push((
-                    format!("{interface:?} {name} {s}"),
-                    reprisekit::pins::fnv(&c),
-                ));
+                got.push((format!("{interface:?} {name} {s}"), reprisekit::pins::fnv(&c)));
             }
         }
     }
@@ -3455,26 +2919,16 @@ fn a_place_and_a_file_of_its_name_each_keep_a_saved_cell_of_their_own() {
     let documents = desktop::place("documents").unwrap();
     let folder = file("Documents");
     let bin = desktop::recycle_bin(PathBuf::from("/t/files"), true);
-    assert_eq!(
-        documents.name, folder.name,
-        "the place's name is the folder's"
-    );
+    assert_eq!(documents.name, folder.name, "the place's name is the folder's");
     let entries = [documents.clone(), bin, folder.clone(), file("Recycle Bin")];
-    let old = || {
-        BTreeMap::from([
-            ("Documents".to_string(), (2, 2)),
-            ("Recycle Bin".to_string(), (3, 3)),
-        ])
-    };
+    let old =
+        || BTreeMap::from([("Documents".to_string(), (2, 2)), ("Recycle Bin".to_string(), (3, 3))]);
     let none = |_: &str| false;
     let mut positions = old();
     assert!(migrate_system_keys(none, &mut positions));
     assert_eq!(
         positions,
-        BTreeMap::from([
-            ("/documents".to_string(), (2, 2)),
-            ("/recycle-bin".to_string(), (3, 3)),
-        ]),
+        BTreeMap::from([("/documents".to_string(), (2, 2)), ("/recycle-bin".to_string(), (3, 3)),]),
         "the places keep the cells they held"
     );
     positions.insert("Documents".into(), (1, 1));
@@ -3489,10 +2943,7 @@ fn a_place_and_a_file_of_its_name_each_keep_a_saved_cell_of_their_own() {
     assert!(migrate_system_keys(|n| n == "Documents", &mut held));
     assert_eq!(
         held,
-        BTreeMap::from([
-            ("Documents".to_string(), (2, 2)),
-            ("/recycle-bin".to_string(), (3, 3)),
-        ]),
+        BTreeMap::from([("Documents".to_string(), (2, 2)), ("/recycle-bin".to_string(), (3, 3)),]),
         "a file in the folder keeps the cell of its name"
     );
     let mut unlisted = BTreeMap::from([
@@ -3502,10 +2953,7 @@ fn a_place_and_a_file_of_its_name_each_keep_a_saved_cell_of_their_own() {
     assert!(migrate_system_keys(none, &mut unlisted));
     assert_eq!(
         unlisted,
-        BTreeMap::from([
-            ("/computer".to_string(), (1, 1)),
-            ("/home".to_string(), (2, 2))
-        ]),
+        BTreeMap::from([("/computer".to_string(), (1, 1)), ("/home".to_string(), (2, 2))]),
         "system icons turned off move too"
     );
 
@@ -3532,10 +2980,7 @@ fn cell_of(h: &crate::harness::Harness, name: &str) -> Rect {
 
 #[test]
 fn a_file_named_like_a_system_icon_deleted_with_none_shown_parks_its_cell() {
-    let saved = BTreeMap::from([
-        ("Documents".to_string(), (3, 3)),
-        ("a.txt".to_string(), (0, 0)),
-    ]);
+    let saved = BTreeMap::from([("Documents".to_string(), (3, 3)), ("a.txt".to_string(), (0, 0))]);
     let files = ["Documents", "a.txt"];
     let (mut h, desk) = desktop_saved_with("desktop-system-name", &files, saved, |h| {
         h.state.config.system_icons.clear()
@@ -3545,10 +2990,7 @@ fn a_file_named_like_a_system_icon_deleted_with_none_shown_parks_its_cell() {
     h.state.rescan_desktop();
     h.until("Documents gone", |s| !listed_on(s, "Documents"));
     let view = h.state.desktop.as_ref().unwrap();
-    assert!(
-        !view.positions.keys().any(|k| k.starts_with('/')),
-        "no system key takes the cell"
-    );
+    assert!(!view.positions.keys().any(|k| k.starts_with('/')), "no system key takes the cell");
     assert_eq!(view.parked.get("Documents"), Some(&(3, 3)));
     std::fs::write(desk.join("Documents"), "").unwrap();
     h.state.rescan_desktop();
@@ -3564,9 +3006,7 @@ fn a_new_full_name_renames_the_home_icon_where_it_stands() {
     });
     let home = reprisefs::places::home_label();
     let shown = |s: &State| s.desktop.as_ref().unwrap().entries[0].label.clone();
-    h.until("the home icon", |s| {
-        !s.desktop.as_ref().unwrap().entries.is_empty()
-    });
+    h.until("the home icon", |s| !s.desktop.as_ref().unwrap().entries.is_empty());
     assert_eq!(shown(&h.state), home);
     let placed = h.state.desktop.as_ref().unwrap().cells[0];
     let was = &mut h.state.desktop.as_mut().unwrap().entries[0];
@@ -3585,27 +3025,13 @@ fn a_placed_icon_deleted_and_brought_back_returns_to_its_cell() {
     h.state.rescan_desktop();
     h.until("b.txt gone", |s| !listed_on(s, "b.txt"));
     let view = h.state.desktop.as_ref().unwrap();
-    assert!(
-        !view.positions.contains_key("b.txt"),
-        "not saved while gone"
-    );
+    assert!(!view.positions.contains_key("b.txt"), "not saved while gone");
     assert!(view.parked.contains_key("b.txt"));
     std::fs::write(desk.join("b.txt"), "").unwrap();
     h.state.rescan_desktop();
     h.until("b.txt back", |s| listed_on(s, "b.txt"));
-    assert_eq!(
-        cell_of(&h, "b.txt"),
-        placed,
-        "Undo puts it back where it was"
-    );
-    assert!(
-        h.state
-            .desktop
-            .as_ref()
-            .unwrap()
-            .positions
-            .contains_key("b.txt")
-    );
+    assert_eq!(cell_of(&h, "b.txt"), placed, "Undo puts it back where it was");
+    assert!(h.state.desktop.as_ref().unwrap().positions.contains_key("b.txt"));
 }
 
 #[test]
@@ -3645,16 +3071,9 @@ fn a_file_missing_at_the_first_scan_parks_its_cell_and_the_next_session_drops_it
     ]);
     let (mut h, desk) = desktop_saved("desktop-gone-session", &["a.txt"], positions);
     let view = h.state.desktop.as_ref().unwrap();
-    assert!(
-        !view.positions.contains_key("gone.txt"),
-        "not saved while gone"
-    );
+    assert!(!view.positions.contains_key("gone.txt"), "not saved while gone");
     assert_eq!(view.positions.get("a.txt"), Some(&(2, 2)));
-    assert_eq!(
-        view.positions.get("/computer"),
-        Some(&(4, 4)),
-        "system keys stay"
-    );
+    assert_eq!(view.positions.get("/computer"), Some(&(4, 4)), "system keys stay");
     let gone = desktop::cell_rect(h.state.desktop_grid(), h.state.desktop_area(), 3, 3);
     std::fs::write(desk.join("gone.txt"), "").unwrap();
     h.state.rescan_desktop();
@@ -3670,11 +3089,7 @@ fn a_file_missing_at_the_first_scan_parks_its_cell_and_the_next_session_drops_it
     std::fs::write(desk.join("gone.txt"), "").unwrap();
     h.state.rescan_desktop();
     h.until("gone.txt listed", |s| listed_on(s, "gone.txt"));
-    assert_ne!(
-        cell_of(&h, "gone.txt"),
-        gone,
-        "the next session gives it the next free cell"
-    );
+    assert_ne!(cell_of(&h, "gone.txt"), gone, "the next session gives it the next free cell");
 }
 
 #[test]
@@ -3682,11 +3097,7 @@ fn a_listing_holding_none_of_the_saved_files_keeps_their_cells() {
     let positions = BTreeMap::from([("a.txt".to_string(), (2, 2))]);
     let (mut h, desk) = desktop_saved("desktop-late-mount", &[], positions);
     let view = h.state.desktop.as_ref().unwrap();
-    assert_eq!(
-        view.positions.get("a.txt"),
-        Some(&(2, 2)),
-        "an empty mountpoint"
-    );
+    assert_eq!(view.positions.get("a.txt"), Some(&(2, 2)), "an empty mountpoint");
     let placed = desktop::cell_rect(h.state.desktop_grid(), h.state.desktop_area(), 2, 2);
     std::fs::write(desk.join("a.txt"), "").unwrap();
     h.state.rescan_desktop();
@@ -3715,10 +3126,8 @@ fn desktop_unread(
 
 #[test]
 fn a_listing_that_fails_drops_no_saved_cell() {
-    let positions = BTreeMap::from([
-        ("a.txt".to_string(), (2, 2)),
-        ("gone.txt".to_string(), (3, 3)),
-    ]);
+    let positions =
+        BTreeMap::from([("a.txt".to_string(), (2, 2)), ("gone.txt".to_string(), (3, 3))]);
     let (mut h, desk) = desktop_unread("desktop-unlisted", positions);
     let saved = |h: &crate::harness::Harness, n: &str| {
         (h.state.desktop.as_ref().unwrap().positions).contains_key(n)
@@ -3770,11 +3179,7 @@ fn a_parked_cell_another_icon_took_on_its_output_is_not_given_back() {
     positions.insert("e".into(), (3, 3));
     keep(&["a", "b", "c", "d", "e"], &mut positions);
     assert_eq!(positions.get("b"), None, "b flows to the next free cell");
-    assert_eq!(
-        positions.get("d"),
-        Some(&(3, 3)),
-        "e holds (3, 3) on the primary, d's is TEST-2's"
-    );
+    assert_eq!(positions.get("d"), Some(&(3, 3)), "e holds (3, 3) on the primary, d's is TEST-2's");
     assert!(parked.is_empty());
     assert_eq!(screens.get("d"), Some(&two));
 }
@@ -3783,25 +3188,18 @@ fn a_parked_cell_another_icon_took_on_its_output_is_not_given_back() {
 fn a_delete_leaves_its_undo_entry_to_the_explorer_job_that_runs_it() {
     crate::spawn::record();
     let (mut h, _) = desktop_in("desktop-undo-delete", &["report.pdf"]);
-    h.state
-        .desktop_command(DesktopCommand::NewTextDocument, None);
+    h.state.desktop_command(DesktopCommand::NewTextDocument, None);
     h.state.cancel_rename();
     h.state.trash_selection(icon(&h, "report.pdf"));
-    assert_eq!(
-        h.state.desktop.as_ref().unwrap().undos.label(),
-        Some(reprisefs::undo::Label::New)
-    );
+    assert_eq!(h.state.desktop.as_ref().unwrap().undos.label(), Some(reprisefs::undo::Label::New));
 }
 
 #[test]
 fn ctrl_z_does_not_reach_past_a_launcher_rename() {
     let (mut h, desk) = desktop_in("desktop-undo-barrier", &[]);
     let link = desk.join("site.desktop");
-    std::fs::write(
-        &link,
-        "[Desktop Entry]\nType=Link\nName=Site\nURL=https://example.com/\n",
-    )
-    .unwrap();
+    std::fs::write(&link, "[Desktop Entry]\nType=Link\nName=Site\nURL=https://example.com/\n")
+        .unwrap();
     h.state.rescan_desktop();
     h.state.desktop_command(DesktopCommand::NewFolder, None);
     h.state.cancel_rename();
@@ -3810,26 +3208,19 @@ fn ctrl_z_does_not_reach_past_a_launcher_rename() {
     view.rename.as_mut().unwrap().1.set_text("Tool");
     h.state.commit_rename();
     ctrl_z(&mut h);
-    assert!(
-        desk.join("New Folder").is_dir(),
-        "nor past a launcher's rename"
-    );
+    assert!(desk.join("New Folder").is_dir(), "nor past a launcher's rename");
 }
 
 #[test]
 fn ctrl_z_refuses_a_different_file_that_took_the_new_ones_name() {
     let (mut h, desk) = desktop_in("desktop-undo-identity", &[]);
     let new = desk.join("New Text Document.txt");
-    h.state
-        .desktop_command(DesktopCommand::NewTextDocument, None);
+    h.state.desktop_command(DesktopCommand::NewTextDocument, None);
     h.state.cancel_rename();
     std::fs::rename(&new, desk.join("notes.txt")).unwrap();
     std::fs::write(&new, "saved by another program").unwrap();
     ctrl_z(&mut h);
-    assert_eq!(
-        std::fs::read_to_string(&new).unwrap(),
-        "saved by another program"
-    );
+    assert_eq!(std::fs::read_to_string(&new).unwrap(), "saved by another program");
     assert_eq!(h.state.dialogs.views.len(), 1, "an error box says why");
     assert_eq!(h.state.desktop.as_ref().unwrap().undos.label(), None);
 }
@@ -3847,10 +3238,7 @@ fn ctrl_z_leaves_a_different_file_that_took_the_renamed_ones_name() {
     std::fs::write(&b, "saved by another program").unwrap();
     ctrl_z(&mut h);
     assert!(!desk.join("a.txt").exists(), "nothing took the old name");
-    assert_eq!(
-        std::fs::read_to_string(&b).unwrap(),
-        "saved by another program"
-    );
+    assert_eq!(std::fs::read_to_string(&b).unwrap(), "saved by another program");
     assert_eq!(h.state.dialogs.views.len(), 1, "an error box says why");
     assert_eq!(h.state.desktop.as_ref().unwrap().undos.label(), None);
 }
@@ -3863,9 +3251,7 @@ fn plans_renamed_unlanded(name: &str) -> (crate::harness::Harness, std::path::Pa
     let view = h.state.desktop.as_mut().unwrap();
     view.auto_arrange = false;
     h.state.desktop_command(DesktopCommand::NewFolder, None);
-    h.until("the new folder's rename", |s| {
-        s.desktop.as_ref().is_some_and(|v| v.rename.is_some())
-    });
+    h.until("the new folder's rename", |s| s.desktop.as_ref().is_some_and(|v| v.rename.is_some()));
     let view = h.state.desktop.as_mut().unwrap();
     view.positions.insert("New Folder".into(), (300, 200));
     view.rename.as_mut().unwrap().1.set_text("Plans");
@@ -3936,9 +3322,7 @@ fn the_undo_rows_click_takes_only_the_entry_it_named() {
     let (mut h, desk) = desktop_in("desktop-undo-named", &[]);
     crate::fsjobs::setup(&mut h.state);
     h.state.desktop_command(DesktopCommand::NewFolder, None);
-    h.until("the new folder's rename", |s| {
-        s.desktop.as_ref().is_some_and(|v| v.rename.is_some())
-    });
+    h.until("the new folder's rename", |s| s.desktop.as_ref().is_some_and(|v| v.rename.is_some()));
     h.state.cancel_rename();
     let later = desk.join("later.txt");
     std::fs::write(&later, "1").unwrap();
@@ -3949,10 +3333,7 @@ fn the_undo_rows_click_takes_only_the_entry_it_named() {
 
     h.state.desktop_command(DesktopCommand::Undo(named), None);
     h.until("the undo", undone);
-    assert!(
-        desk.join("New Folder").is_dir() && later.exists(),
-        "no longer on top"
-    );
+    assert!(desk.join("New Folder").is_dir() && later.exists(), "no longer on top");
     let (top, _) = h.state.desktop.as_ref().unwrap().undos.head().unwrap();
     h.state.desktop_command(DesktopCommand::Undo(top), None);
     h.until("the undo", undone);
@@ -3973,11 +3354,9 @@ fn undo_is_greyed_with_nothing_to_undo() {
 #[test]
 fn the_desktop_menu_pins_in_every_look_at_scale_1_and_2() {
     let entry = "1:1".parse().unwrap();
-    let menus = [
-        ("nothing to undo", None),
-        ("undo new", Some((entry, reprisefs::undo::Label::New, true))),
-    ]
-    .map(|(name, undo)| (name, desktop_menu(Pastable::Nothing, true, undo, false).0));
+    let menus =
+        [("nothing to undo", None), ("undo new", Some((entry, reprisefs::undo::Label::New, true)))]
+            .map(|(name, undo)| (name, desktop_menu(Pastable::Nothing, true, undo, false).0));
     pin_menus(&menus, "tests/pins/desktop_menu.txt");
 }
 
@@ -3996,16 +3375,12 @@ fn undo_is_greyed_and_ctrl_z_inert_while_the_files_are_off_or_an_undo_runs() {
     h.state.config.desktop_icons = false;
     ctrl_z(&mut h);
     assert!(desk.join("New Folder").is_dir());
-    assert_eq!(
-        h.state.desktop.as_ref().unwrap().undos.label(),
-        Some(reprisefs::undo::Label::New)
-    );
+    assert_eq!(h.state.desktop.as_ref().unwrap().undos.label(), Some(reprisefs::undo::Label::New));
 }
 
 /// A New Text Document grown past the whole drive's size, so its Recycle Bin refuses it.
 fn new_document_too_big_for_its_bin(h: &mut crate::harness::Harness, desk: &Path) -> PathBuf {
-    h.state
-        .desktop_command(DesktopCommand::NewTextDocument, None);
+    h.state.desktop_command(DesktopCommand::NewTextDocument, None);
     h.state.cancel_rename();
     let doc = desk.join("New Text Document.txt");
     let size = reprisefs::bincap::drive_size(desk);
@@ -4033,14 +3408,10 @@ fn ctrl_z_asks_before_erasing_what_the_bin_refuses_and_yes_erases_only_that_item
     ctrl_z(&mut h);
     assert!(doc.exists(), "nothing erased unasked");
     let entry = erase_question(&h);
-    h.state
-        .apply_dialog(crate::dialog::Outcome::UndoErase(entry));
+    h.state.apply_dialog(crate::dialog::Outcome::UndoErase(entry));
     assert!(!doc.exists());
     assert!(desk.join("New Folder").is_dir());
-    assert_eq!(
-        h.state.desktop.as_ref().unwrap().undos.label(),
-        Some(reprisefs::undo::Label::New)
-    );
+    assert_eq!(h.state.desktop.as_ref().unwrap().undos.label(), Some(reprisefs::undo::Label::New));
 }
 
 #[test]
@@ -4050,17 +3421,12 @@ fn the_erase_answer_leaves_a_new_item_made_at_the_same_name_while_it_was_open() 
     ctrl_z(&mut h);
     let entry = erase_question(&h);
     std::fs::remove_file(&doc).unwrap();
-    h.state
-        .desktop_command(DesktopCommand::NewTextDocument, None);
+    h.state.desktop_command(DesktopCommand::NewTextDocument, None);
     h.state.cancel_rename();
     std::fs::write(&doc, "typed since").unwrap();
-    h.state
-        .apply_dialog(crate::dialog::Outcome::UndoErase(entry));
+    h.state.apply_dialog(crate::dialog::Outcome::UndoErase(entry));
     assert_eq!(std::fs::read_to_string(&doc).unwrap(), "typed since");
-    assert_eq!(
-        h.state.desktop.as_ref().unwrap().undos.label(),
-        Some(reprisefs::undo::Label::New)
-    );
+    assert_eq!(h.state.desktop.as_ref().unwrap().undos.label(), Some(reprisefs::undo::Label::New));
 }
 
 #[test]
@@ -4120,14 +3486,8 @@ fn undo_stays_greyed_until_an_undo_that_gave_up_while_changing_lands() {
     h.until("the work lands", |s| !undoing(s));
     drop(lock);
 
-    assert!(
-        desk.join("New Folder").is_dir(),
-        "the lock kept the undo out"
-    );
-    assert_eq!(
-        h.state.desktop.as_ref().unwrap().undos.label(),
-        Some(reprisefs::undo::Label::New)
-    );
+    assert!(desk.join("New Folder").is_dir(), "the lock kept the undo out");
+    assert_eq!(h.state.desktop.as_ref().unwrap().undos.label(), Some(reprisefs::undo::Label::New));
 }
 
 #[test]
@@ -4201,10 +3561,7 @@ fn hiding_a_system_icon_or_renaming_a_place_leaves_the_undo_history() {
     h.state.commit_rename();
     let shown = h.state.config.system_icons.clone();
     h.state.hide_system_icons(&shown[..1]);
-    assert_eq!(
-        h.state.desktop.as_ref().unwrap().undos.label(),
-        Some(reprisefs::undo::Label::New)
-    );
+    assert_eq!(h.state.desktop.as_ref().unwrap().undos.label(), Some(reprisefs::undo::Label::New));
 }
 
 #[test]
@@ -4218,10 +3575,7 @@ fn the_new_items_scan_leaves_a_rename_the_user_is_typing() {
     h.state.rescan_desktop();
     let view = h.state.desktop.as_ref().unwrap();
     let (i, edit) = view.rename.as_ref().unwrap();
-    assert_eq!(
-        (view.entries[*i].name.as_str(), edit.text()),
-        ("a.txt", "typed")
-    );
+    assert_eq!((view.entries[*i].name.as_str(), edit.text()), ("a.txt", "typed"));
 }
 
 #[test]
@@ -4258,12 +3612,8 @@ fn new_lists_the_templates_under_text_document_above_the_zip_and_one_makes_a_cop
     let report = folder.join("Report.odt");
     assert_eq!(commands[5], Some(DesktopCommand::NewFrom(report.clone())));
 
-    h.state
-        .desktop_command(DesktopCommand::NewFrom(report), None);
-    assert_eq!(
-        std::fs::read_to_string(desk.join("Report.odt")).unwrap(),
-        "body"
-    );
+    h.state.desktop_command(DesktopCommand::NewFrom(report), None);
+    assert_eq!(std::fs::read_to_string(desk.join("Report.odt")).unwrap(), "body");
     let view = h.state.desktop.as_ref().unwrap();
     let (i, _) = view.rename.as_ref().expect("the copy's rename begins");
     assert_eq!(view.entries[*i].name, "Report.odt");
@@ -4276,21 +3626,14 @@ fn recycle_bin_properties_start_explorer_and_open_no_dialog() {
     let mut h = crate::harness::Harness::new();
     h.output("TEST-1", 1024, 768);
     h.state.desktop_command(DesktopCommand::BinProperties, None);
-    assert!(
-        h.state.dialogs.views.is_empty(),
-        "no dialog of the desktop's own"
-    );
+    assert!(h.state.dialogs.views.is_empty(), "no dialog of the desktop's own");
     assert_eq!(crate::spawn::recorded(), ["reprise-explorer"]);
 }
 
 /// The command line after the program's name of each file job started.
 fn job_args(h: &crate::harness::Harness) -> Vec<Vec<String>> {
     (h.state.filejobs.jobs.iter())
-        .map(|j| {
-            (j.args.iter())
-                .map(|a| a.to_string_lossy().into_owned())
-                .collect()
-        })
+        .map(|j| (j.args.iter()).map(|a| a.to_string_lossy().into_owned()).collect())
         .collect()
 }
 
@@ -4308,12 +3651,7 @@ fn a_drop_of_files_runs_in_explorer_and_an_icon_put_on_a_cell_lands_there() {
     let file = [DragSource::file(report.clone())];
     let folder = DropTarget::Folder(PathBuf::from("/srv/Reports"));
     h.state.put_all(&file, &folder, DropOp::Move, &none);
-    h.state.put_all(
-        &file,
-        &DropTarget::Desktop((3, 2).into()),
-        DropOp::Copy,
-        &none,
-    );
+    h.state.put_all(&file, &DropTarget::Desktop((3, 2).into()), DropOp::Copy, &none);
     let d = desk.display().to_string();
     assert_eq!(
         job_args(&h),
@@ -4322,21 +3660,14 @@ fn a_drop_of_files_runs_in_explorer_and_an_icon_put_on_a_cell_lands_there() {
             vec!["--put", "copy", &d, "--", "/srv/report.txt"],
         ]
     );
-    assert!(
-        h.state.dialogs.views.is_empty(),
-        "Explorer asks, not the desktop"
-    );
+    assert!(h.state.dialogs.views.is_empty(), "Explorer asks, not the desktop");
     h.state.land_job_icons(&["other.txt".into()]);
     let pinned = |h: &crate::harness::Harness, name: &str| {
         (h.state.desktop.as_ref()).and_then(|v| v.positions.get(name).copied())
     };
     assert_eq!(pinned(&h, "other.txt"), None, "only the job's own icon");
     h.state.land_job_icons(&["report.txt".into()]);
-    assert_eq!(
-        pinned(&h, "report.txt"),
-        Some((3, 2)),
-        "the copy takes the drop cell"
-    );
+    assert_eq!(pinned(&h, "report.txt"), Some((3, 2)), "the copy takes the drop cell");
 }
 
 #[test]
@@ -4347,18 +3678,11 @@ fn files_dropped_on_a_zip_icon_go_into_it_in_explorer_and_a_read_only_zip_takes_
     h.output("TEST-1", 1024, 768);
     create(&mut h.state, "/d".into(), Default::default(), None);
     let zip = |name: &str, writes: bool| DesktopEntry {
-        zip: Some(crate::desktop::Zip {
-            writes,
-            locked: false,
-        }),
+        zip: Some(crate::desktop::Zip { writes, locked: false }),
         ..file(name)
     };
-    h.state.desktop.as_mut().unwrap().entries = vec![
-        zip("box.zip", true),
-        zip("shut.zip", false),
-        file("a.txt"),
-        file("b.txt"),
-    ];
+    h.state.desktop.as_mut().unwrap().entries =
+        vec![zip("box.zip", true), zip("shut.zip", false), file("a.txt"), file("b.txt")];
     h.state.relayout_desktop();
     let on = |h: &crate::harness::Harness, i: usize| {
         let c = h.state.desktop.as_ref().unwrap().cells[i];
@@ -4366,18 +3690,11 @@ fn files_dropped_on_a_zip_icon_go_into_it_in_explorer_and_a_read_only_zip_takes_
     };
     let dragged = |name: &str| {
         let path = PathBuf::from("/d").join(name);
-        DragSource::Icon {
-            id: desktop::IconId::File(path.clone()),
-            path,
-            name: name.into(),
-        }
+        DragSource::Icon { id: desktop::IconId::File(path.clone()), path, name: name.into() }
     };
     let files = [dragged("a.txt"), dragged("b.txt")];
     let boxed = DropTarget::Zip("/d/box.zip".into());
-    assert_eq!(
-        h.state.drop_target_at(&files, on(&h, 0)),
-        Some(boxed.clone())
-    );
+    assert_eq!(h.state.drop_target_at(&files, on(&h, 0)), Some(boxed.clone()));
     assert_eq!(
         h.state.drop_target_at(&[], on(&h, 0)),
         Some(boxed.clone()),
@@ -4386,10 +3703,7 @@ fn files_dropped_on_a_zip_icon_go_into_it_in_explorer_and_a_read_only_zip_takes_
     assert_eq!(h.state.drop_target_at(&files, on(&h, 1)), None, "no drop");
     let with_zip = [dragged("a.txt"), dragged("box.zip")];
     assert!(
-        !matches!(
-            h.state.drop_target_at(&with_zip, on(&h, 0)),
-            Some(DropTarget::Zip(_))
-        ),
+        !matches!(h.state.drop_target_at(&with_zip, on(&h, 0)), Some(DropTarget::Zip(_))),
         "the zip never takes itself"
     );
 
@@ -4398,8 +3712,7 @@ fn files_dropped_on_a_zip_icon_go_into_it_in_explorer_and_a_read_only_zip_takes_
     h.state.drop_hilite(None);
 
     h.state.perform_all(&with_zip, &boxed, DropOp::Move);
-    h.state
-        .perform_all(&[dragged("box.zip")], &boxed, DropOp::Copy);
+    h.state.perform_all(&[dragged("box.zip")], &boxed, DropOp::Copy);
     assert_eq!(
         job_args(&h),
         [vec!["--add-to-zip", "/d/box.zip", "--", "/d/a.txt"]],
@@ -4422,10 +3735,8 @@ fn a_launcher_unlights_under_a_drag_of_web_addresses_once_its_list_is_read() {
     h.output("TEST-1", 1024, 768);
     crate::fsjobs::setup(&mut h.state);
     create(&mut h.state, "/d".into(), Default::default(), None);
-    let text = format!(
-        "[Desktop Entry]\nType=Application\nName=editor\nExec={} %f\n",
-        editor.display()
-    );
+    let text =
+        format!("[Desktop Entry]\nType=Application\nName=editor\nExec={} %f\n", editor.display());
     let app = apps::parse_desktop(&text, &"editor.desktop".parse().unwrap()).unwrap();
     h.state.desktop.as_mut().unwrap().entries = vec![DesktopEntry {
         target: Target::Launch(app.into()),
@@ -4434,10 +3745,7 @@ fn a_launcher_unlights_under_a_drag_of_web_addresses_once_its_list_is_read() {
     }];
     h.state.relayout_desktop();
     let cell = h.state.desktop.as_ref().unwrap().cells[0];
-    let at = (
-        f64::from(cell.x + cell.width / 2),
-        f64::from(cell.y + cell.height / 2),
-    );
+    let at = (f64::from(cell.x + cell.width / 2), f64::from(cell.y + cell.height / 2));
     let lit = |h: &crate::harness::Harness| h.state.desktop.as_ref().unwrap().drop_hilite;
     let mut c = h.connect();
     let from = h.map_toplevel(&mut c, "test.links", 300, 200);
@@ -4515,10 +3823,7 @@ fn files_dropped_on_a_launcher_icon_open_in_its_program() {
     h.state.desktop.as_mut().unwrap().entries = vec![
         launcher("editor", format!("{} %f", editor.display())),
         launcher("clock", "clock".into()),
-        DesktopEntry {
-            allow_launching: true,
-            ..file("paint.desktop")
-        },
+        DesktopEntry { allow_launching: true, ..file("paint.desktop") },
         file("a.txt"),
     ];
     h.state.relayout_desktop();
@@ -4527,11 +3832,8 @@ fn files_dropped_on_a_launcher_icon_open_in_its_program() {
         smithay::utils::Point::from((f64::from(c.x + c.width / 2), f64::from(c.y + c.height / 2)))
     };
     let path = PathBuf::from("/d/a.txt");
-    let files = [DragSource::Icon {
-        id: desktop::IconId::File(path.clone()),
-        path,
-        name: "a.txt".into(),
-    }];
+    let files =
+        [DragSource::Icon { id: desktop::IconId::File(path.clone()), path, name: "a.txt".into() }];
 
     let target = h.state.drop_target_at(&files, on(&h, 0));
     let Some(DropTarget::Launch { path, app }) = &target else {
@@ -4541,16 +3843,8 @@ fn files_dropped_on_a_launcher_icon_open_in_its_program() {
         (app.name.as_str(), path.as_path()),
         ("editor", std::path::Path::new("/d/editor.desktop"))
     );
-    assert_eq!(
-        h.state.drop_target_at(&[], on(&h, 0)),
-        target,
-        "another program's drag"
-    );
-    assert_eq!(
-        h.state.drop_target_at(&files, on(&h, 1)),
-        None,
-        "a launcher that takes no files"
-    );
+    assert_eq!(h.state.drop_target_at(&[], on(&h, 0)), target, "another program's drag");
+    assert_eq!(h.state.drop_target_at(&files, on(&h, 1)), None, "a launcher that takes no files");
     assert_eq!(
         h.state.drop_target_at(&[], on(&h, 2)),
         None,
@@ -4574,39 +3868,24 @@ fn paste_on_a_zip_icon_puts_the_clipboard_files_into_it_and_greys_on_a_read_only
     let (mut h, desk) = desktop_in("desktop-paste-zip", &["a.txt", "box.zip", "shut.zip"]);
     for (name, writes) in [("box.zip", true), ("shut.zip", false)] {
         let i = icon(&h, name);
-        h.state.desktop.as_mut().unwrap().entries[i].zip = Some(crate::desktop::Zip {
-            writes,
-            locked: false,
-        });
+        h.state.desktop.as_mut().unwrap().entries[i].zip =
+            Some(crate::desktop::Zip { writes, locked: false });
     }
     let paste = |h: &mut crate::harness::Harness, name: &str| {
         let at = icon(h, name);
         let (items, commands) = h.state.icon_menu_rows(at).unwrap();
-        let at = commands
-            .iter()
-            .position(|c| *c == Some(DesktopCommand::PasteInto));
+        let at = commands.iter().position(|c| *c == Some(DesktopCommand::PasteInto));
         at.map(|at| matches!(&items[at], MenuItem::Entry { label, enabled, .. } if label == "Paste" && *enabled))
     };
-    assert_eq!(
-        paste(&mut h, "box.zip"),
-        Some(false),
-        "greyed with nothing copied"
-    );
+    assert_eq!(paste(&mut h, "box.zip"), Some(false), "greyed with nothing copied");
 
-    let clip = crate::clipboard::FileClip {
-        paths: vec![desk.join("a.txt")],
-        cut: false,
-    };
-    h.state
-        .clip_offer_each(crate::clipboard::file_offers(&clip).unwrap(), Mark::Host);
+    let clip = crate::clipboard::FileClip { paths: vec![desk.join("a.txt")], cut: false };
+    h.state.clip_offer_each(crate::clipboard::file_offers(&clip).unwrap(), Mark::Host);
     assert_eq!(paste(&mut h, "box.zip"), Some(true));
     assert_eq!(paste(&mut h, "shut.zip"), Some(false), "greyed");
     assert_eq!(paste(&mut h, "a.txt"), None);
     let zip = desk.join("box.zip");
-    h.state.desktop_command(
-        DesktopCommand::PasteInto,
-        Some(desktop::IconId::File(zip.clone())),
-    );
+    h.state.desktop_command(DesktopCommand::PasteInto, Some(desktop::IconId::File(zip.clone())));
     let a = desk.join("a.txt");
     assert_eq!(
         job_args(&h),
@@ -4624,11 +3903,9 @@ fn a_lone_zip_that_takes_files_offers_its_password_rows_and_runs_them_in_explore
     use reprisefs::zipwrite::Rekey;
     crate::spawn::record();
     let (mut h, desk) = desktop_in("desktop-zip-password", &["box.zip", "lock.zip", "shut.zip"]);
-    for (name, writes, locked) in [
-        ("box.zip", true, false),
-        ("lock.zip", true, true),
-        ("shut.zip", false, false),
-    ] {
+    for (name, writes, locked) in
+        [("box.zip", true, false), ("lock.zip", true, true), ("shut.zip", false, false)]
+    {
         let i = icon(&h, name);
         h.state.desktop.as_mut().unwrap().entries[i].zip =
             Some(crate::desktop::Zip { writes, locked });
@@ -4645,10 +3922,7 @@ fn a_lone_zip_that_takes_files_offers_its_password_rows_and_runs_them_in_explore
             })
             .collect::<Vec<_>>()
     };
-    assert_eq!(
-        rows(&mut h, "box.zip"),
-        [("Add a Password...".into(), Rekey::Add)]
-    );
+    assert_eq!(rows(&mut h, "box.zip"), [("Add a Password...".into(), Rekey::Add)]);
     assert_eq!(
         rows(&mut h, "lock.zip"),
         [
@@ -4656,11 +3930,7 @@ fn a_lone_zip_that_takes_files_offers_its_password_rows_and_runs_them_in_explore
             ("Change Password...".into(), Rekey::Change),
         ]
     );
-    assert_eq!(
-        rows(&mut h, "shut.zip"),
-        [],
-        "a read-only zip takes no password"
-    );
+    assert_eq!(rows(&mut h, "shut.zip"), [], "a read-only zip takes no password");
 
     let zip = desk.join("box.zip");
     h.state.desktop_command(
@@ -4669,11 +3939,7 @@ fn a_lone_zip_that_takes_files_offers_its_password_rows_and_runs_them_in_explore
     );
     assert_eq!(
         job_args(&h),
-        [vec![
-            "--zip-password".to_string(),
-            "add".into(),
-            zip.display().to_string(),
-        ]]
+        [vec!["--zip-password".to_string(), "add".into(), zip.display().to_string(),]]
     );
 }
 
@@ -4695,25 +3961,12 @@ fn a_paste_beside_its_source_selects_the_copy_once_the_desktop_lists_it() {
         view.entries.iter().position(|e| e.name == name).unwrap()
     };
     let i = index(&h, "a.txt");
-    h.state
-        .desktop
-        .as_mut()
-        .unwrap()
-        .selection
-        .set_only(Some(i));
+    h.state.desktop.as_mut().unwrap().selection.set_only(Some(i));
 
     let view = h.state.desktop.as_ref().unwrap();
     let sources = crate::iconedit::clip_sources(&view.entries, std::slice::from_ref(&a));
-    let here = crate::dragview::Found {
-        here: HashSet::from([a.clone()]),
-        ..Default::default()
-    };
-    h.state.put_all(
-        &sources,
-        &DropTarget::Desktop((0, 3).into()),
-        DropOp::Copy,
-        &here,
-    );
+    let here = crate::dragview::Found { here: HashSet::from([a.clone()]), ..Default::default() };
+    h.state.put_all(&sources, &DropTarget::Desktop((0, 3).into()), DropOp::Copy, &here);
     std::fs::write(desk.join("Copy of a (2).txt"), "").unwrap();
     h.state.rescan_desktop();
 
@@ -4731,16 +3984,10 @@ fn a_pasted_file_that_keep_both_numbers_lands_beside_the_old_one_and_is_selected
     crate::spawn::record();
     let (mut h, desk) = desktop_in("desktop-paste-beside", &["a.txt", "z.txt"]);
     let old = icon(&h, "a.txt");
-    h.state
-        .desktop
-        .as_mut()
-        .unwrap()
-        .selection
-        .set_only(Some(old));
+    h.state.desktop.as_mut().unwrap().selection.set_only(Some(old));
     let files = ["a.txt", "b.txt"].map(|n| DragSource::file(desk.join("../elsewhere").join(n)));
     let target = DropTarget::Desktop((3, 1).into());
-    h.state
-        .put_all(&files, &target, DropOp::Copy, &Default::default());
+    h.state.put_all(&files, &target, DropOp::Copy, &Default::default());
     for landed in ["a (2).txt", "b.txt"] {
         std::fs::write(desk.join(landed), "").unwrap();
     }
@@ -4796,10 +4043,7 @@ fn a_pasted_folder_or_a_name_two_files_want_lands_beside_the_old_icon_and_is_sel
     assert_eq!(at("a (3).txt"), (col, row + 3), "{next}");
     assert_eq!(at("a (2).txt"), (3, 1), "where it was pasted");
     let view = h.state.desktop.as_ref().unwrap();
-    assert_eq!(
-        view.selection.set,
-        BTreeSet::from(landed.map(|n| icon(&h, n)))
-    );
+    assert_eq!(view.selection.set, BTreeSet::from(landed.map(|n| icon(&h, n))));
 }
 
 #[test]
@@ -4816,8 +4060,7 @@ fn keep_both_on_a_full_desktop_leaves_the_old_icon_on_its_cell() {
     let old = cell_of(&h, "a.txt");
     let file = DragSource::file(desk.join("../elsewhere/a.txt"));
     let target = DropTarget::Desktop((3, 1).into());
-    h.state
-        .put_all(&[file], &target, DropOp::Copy, &Default::default());
+    h.state.put_all(&[file], &target, DropOp::Copy, &Default::default());
     std::fs::write(desk.join("a (2).txt"), "").unwrap();
     h.state.rescan_desktop();
     assert_eq!(cell_of(&h, "a.txt"), old);
@@ -4833,22 +4076,12 @@ fn two_pastes_landing_in_one_scan_select_both_and_a_changed_selection_stays() {
         let src = desk.join(name);
         let view = h.state.desktop.as_ref().unwrap();
         let sources = crate::iconedit::clip_sources(&view.entries, std::slice::from_ref(&src));
-        let here = crate::dragview::Found {
-            here: HashSet::from([src]),
-            ..Default::default()
-        };
-        h.state.put_all(
-            &sources,
-            &DropTarget::Desktop((0, 3).into()),
-            DropOp::Copy,
-            &here,
-        );
+        let here = crate::dragview::Found { here: HashSet::from([src]), ..Default::default() };
+        h.state.put_all(&sources, &DropTarget::Desktop((0, 3).into()), DropOp::Copy, &here);
     };
     let selected = |h: &crate::harness::Harness| -> Vec<String> {
         let view = h.state.desktop.as_ref().unwrap();
-        (view.selection.set.iter())
-            .map(|&i| view.entries[i].name.clone())
-            .collect()
+        (view.selection.set.iter()).map(|&i| view.entries[i].name.clone()).collect()
     };
     paste(&mut h, "a.txt");
     paste(&mut h, "b.txt");
@@ -4859,19 +4092,10 @@ fn two_pastes_landing_in_one_scan_select_both_and_a_changed_selection_stays() {
 
     paste(&mut h, "c.txt");
     let c = icon(&h, "c.txt");
-    h.state
-        .desktop
-        .as_mut()
-        .unwrap()
-        .selection
-        .set_only(Some(c));
+    h.state.desktop.as_mut().unwrap().selection.set_only(Some(c));
     std::fs::write(desk.join("Copy of c.txt"), "").unwrap();
     h.state.rescan_desktop();
-    assert_eq!(
-        selected(&h),
-        ["c.txt"],
-        "the user's pick since the paste stays"
-    );
+    assert_eq!(selected(&h), ["c.txt"], "the user's pick since the paste stays");
 }
 
 #[test]
@@ -4880,31 +4104,15 @@ fn a_pasted_launcher_beside_its_source_is_selected_once_the_desktop_lists_it() {
     crate::spawn::record();
     let (mut h, desk) = desktop_in("desktop-paste-launcher", &[]);
     let src = desk.join("editor.desktop");
-    std::fs::write(
-        &src,
-        "[Desktop Entry]\nType=Application\nName=Text Editor\nExec=true\n",
-    )
-    .unwrap();
+    std::fs::write(&src, "[Desktop Entry]\nType=Application\nName=Text Editor\nExec=true\n")
+        .unwrap();
     h.state.rescan_desktop();
     let i = icon(&h, "editor.desktop");
-    h.state
-        .desktop
-        .as_mut()
-        .unwrap()
-        .selection
-        .set_only(Some(i));
+    h.state.desktop.as_mut().unwrap().selection.set_only(Some(i));
     let view = h.state.desktop.as_ref().unwrap();
     let sources = crate::iconedit::clip_sources(&view.entries, std::slice::from_ref(&src));
-    let here = crate::dragview::Found {
-        here: HashSet::from([src.clone()]),
-        ..Default::default()
-    };
-    h.state.put_all(
-        &sources,
-        &DropTarget::Desktop((0, 3).into()),
-        DropOp::Copy,
-        &here,
-    );
+    let here = crate::dragview::Found { here: HashSet::from([src.clone()]), ..Default::default() };
+    h.state.put_all(&sources, &DropTarget::Desktop((0, 3).into()), DropOp::Copy, &here);
     std::fs::copy(&src, desk.join("Copy of editor.desktop")).unwrap();
     h.state.rescan_desktop();
     let copy = icon(&h, "Copy of editor.desktop");
@@ -4928,19 +4136,11 @@ fn a_cut_file_leaves_the_clipboard_once_its_move_has_ended_and_only_if_it_moved(
     let (moved, kept) = (root.join("a.txt"), root.join("b.txt"));
     std::fs::write(&moved, "a").unwrap();
     std::fs::write(&kept, "b").unwrap();
-    let cut = FileClip {
-        cut: true,
-        paths: vec![moved.clone(), kept.clone()],
-    };
-    h.state
-        .clip_offer_each(file_offers(&cut).unwrap(), Mark::Host);
-    let files = [
-        DragSource::file(moved.clone()),
-        DragSource::file(kept.clone()),
-    ];
+    let cut = FileClip { cut: true, paths: vec![moved.clone(), kept.clone()] };
+    h.state.clip_offer_each(file_offers(&cut).unwrap(), Mark::Host);
+    let files = [DragSource::file(moved.clone()), DragSource::file(kept.clone())];
     let folder = DropTarget::Folder(root.join("dest"));
-    h.state
-        .put_all(&files, &folder, DropOp::Move, &Default::default());
+    h.state.put_all(&files, &folder, DropOp::Move, &Default::default());
     assert_eq!(job_args(&h).len(), 1, "one move in Explorer");
     assert_eq!(
         h.state.own_file_clip(),
@@ -4951,10 +4151,7 @@ fn a_cut_file_leaves_the_clipboard_once_its_move_has_ended_and_only_if_it_moved(
     h.state.file_jobs_ended();
     assert_eq!(
         h.state.own_file_clip(),
-        Some(FileClip {
-            cut: true,
-            paths: vec![kept],
-        }),
+        Some(FileClip { cut: true, paths: vec![kept] }),
         "the file the move left in place stays cut"
     );
 }
@@ -4980,8 +4177,7 @@ fn a_start_menu_program_dropped_on_the_desktop_is_copied_there_without_explorer(
         file,
     };
     let target = DropTarget::Desktop((0, 0).into());
-    h.state
-        .put_all(&[app], &target, DropOp::Copy, &Default::default());
+    h.state.put_all(&[app], &target, DropOp::Copy, &Default::default());
     h.until("the launcher lands", |_| desk.join("vim.desktop").exists());
     assert!(h.state.filejobs.jobs.is_empty(), "no Explorer job");
 }
@@ -4991,36 +4187,20 @@ fn single_click_opens_an_icon_on_a_release_without_a_drag() {
     use reprisekit::selection::Mods;
     let mut h = crate::harness::Harness::new();
     h.output("TEST-1", 1024, 768);
-    create(
-        &mut h.state,
-        "/home/u/Desktop".into(),
-        Default::default(),
-        None,
-    );
+    create(&mut h.state, "/home/u/Desktop".into(), Default::default(), None);
     h.state.desktop.as_mut().unwrap().entries = vec![file("a.txt"), file("b.txt")];
     let pending = |h: &crate::harness::Harness| h.state.desktop.as_ref().unwrap().click_open;
 
     h.state.desktop_press(Some(1), (10, 10), 0, Mods::default());
-    assert_eq!(
-        pending(&h),
-        None,
-        "a double-click desktop opens on the second press"
-    );
+    assert_eq!(pending(&h), None, "a double-click desktop opens on the second press");
 
     h.state.config.folders.single_click = true;
-    h.state
-        .desktop_press(Some(0), (10, 10), 5000, Mods::default());
+    h.state.desktop_press(Some(0), (10, 10), 5000, Mods::default());
     assert_eq!(pending(&h), Some(0));
-    assert!(
-        h.state.desktop.as_ref().unwrap().selection.is(0),
-        "the press selects"
-    );
+    assert!(h.state.desktop.as_ref().unwrap().selection.is(0), "the press selects");
     h.state.settle_click(true);
     assert_eq!(pending(&h), None, "a drag opens nothing");
-    let ctrl = Mods {
-        ctrl: true,
-        ..Mods::default()
-    };
+    let ctrl = Mods { ctrl: true, ..Mods::default() };
     h.state.desktop_press(Some(1), (10, 10), 10000, ctrl);
     assert_eq!(pending(&h), None, "a Ctrl click only selects");
 }
@@ -5041,9 +4221,7 @@ fn take_away(h: &mut crate::harness::Harness, desk: &Path, name: &str) {
 /// The names of the selected icons.
 fn picked_names(h: &crate::harness::Harness) -> Vec<String> {
     let view = h.state.desktop.as_ref().unwrap();
-    (view.selection.set.iter())
-        .map(|&i| view.entries[i].name.clone())
-        .collect()
+    (view.selection.set.iter()).map(|&i| view.entries[i].name.clone()).collect()
 }
 
 #[test]
@@ -5078,8 +4256,7 @@ fn a_held_back_click_selects_the_icon_pressed_after_a_file_lands_before_it() {
 
     both(&mut h);
     let b = icon(&h, "b.txt");
-    h.state
-        .desktop_press(Some(b), (10, 10), 5000, Mods::default());
+    h.state.desktop_press(Some(b), (10, 10), 5000, Mods::default());
     take_away(&mut h, &desk, "b.txt");
     h.state.settle_click(false);
     assert_eq!(picked_names(&h), ["c.txt"], "a gone icon gets no click");
@@ -5091,10 +4268,7 @@ fn a_ctrl_marquee_keeps_the_icons_the_press_found_after_a_file_lands_before_them
     let (mut h, desk) = desktop_in("desktop-press-marquee", &["b.txt", "c.txt"]);
     let b = icon(&h, "b.txt");
     h.state.select_icon(Some(b));
-    let ctrl = Mods {
-        ctrl: true,
-        ..Mods::default()
-    };
+    let ctrl = Mods { ctrl: true, ..Mods::default() };
     h.state.desktop_press(None, (900, 600), 0, ctrl);
     land_first(&mut h, &desk, "a.txt");
     h.state.drag_marquee(940.0, 640.0);
@@ -5105,12 +4279,7 @@ fn a_ctrl_marquee_keeps_the_icons_the_press_found_after_a_file_lands_before_them
 fn single_click_selects_the_icon_the_pointer_rests_on() {
     let mut h = crate::harness::Harness::new();
     h.output("TEST-1", 1024, 768);
-    create(
-        &mut h.state,
-        "/home/u/Desktop".into(),
-        Default::default(),
-        None,
-    );
+    create(&mut h.state, "/home/u/Desktop".into(), Default::default(), None);
     h.state.desktop.as_mut().unwrap().entries = vec![file("a.txt"), file("b.txt")];
     h.state.relayout_desktop();
     let centre = |h: &crate::harness::Harness, i: usize| {
@@ -5123,11 +4292,7 @@ fn single_click_selects_the_icon_the_pointer_rests_on() {
     let (x, y) = centre(&h, 1);
     h.pointer_to(x, y);
     h.run_for(rest + 200);
-    assert_eq!(
-        picked(&h),
-        None,
-        "a double-click desktop selects on a click"
-    );
+    assert_eq!(picked(&h), None, "a double-click desktop selects on a click");
 
     h.state.config.folders.single_click = true;
     let (x, y) = centre(&h, 0);
@@ -5150,23 +4315,14 @@ fn a_boxing_look_marks_the_icon_under_the_pointer_and_the_keyboard_on_the_deskto
         let config = crate::config::Config::parse(config).unwrap();
         let mut h = crate::harness::Harness::with_config(config);
         h.output("TEST-1", 1024, 768);
-        create(
-            &mut h.state,
-            "/home/u/Desktop".into(),
-            Default::default(),
-            None,
-        );
+        create(&mut h.state, "/home/u/Desktop".into(), Default::default(), None);
         h.state.desktop.as_mut().unwrap().entries = vec![file("a.txt"), file("b.txt")];
         h.state.relayout_desktop();
         let c = h.state.desktop.as_ref().unwrap().cells[1];
         h.pointer_to(f64::from(c.x + c.width / 2), f64::from(c.y + c.height / 2));
         let view = h.state.desktop.as_ref().unwrap();
         let mark = |i: usize| view.drawn[i].as_ref().unwrap().mark;
-        assert_eq!(
-            mark(1).hot,
-            boxed,
-            "boxed {boxed}: the icon under the pointer"
-        );
+        assert_eq!(mark(1).hot, boxed, "boxed {boxed}: the icon under the pointer");
         assert!(!mark(0).hot, "boxed {boxed}: the other icon");
         assert!(!mark(1).dim, "boxed {boxed}: the desktop has the keyboard");
         assert_eq!(view.keyed, boxed.then_some(true));
@@ -5181,14 +4337,10 @@ fn a_read_running_when_a_rename_begins_is_dropped_so_the_renamed_icon_stays_sele
     h.state.rename_paste("b");
     h.state.desktop.as_mut().unwrap().scanning = true;
     h.state.commit_rename();
-    h.state
-        .desktop_scanned(before, Vec::new(), vec![crate::desktop::ICON_PX], None);
+    h.state.desktop_scanned(before, Vec::new(), vec![crate::desktop::ICON_PX], None);
     let i = icon(&h, "b.txt");
     let view = h.state.desktop.as_ref().unwrap();
-    assert!(
-        !view.entries.iter().any(|e| e.name == "a.txt"),
-        "a.txt is gone"
-    );
+    assert!(!view.entries.iter().any(|e| e.name == "a.txt"), "a.txt is gone");
     assert_eq!(view.selection.set, [i].into(), "b.txt is the selection");
     assert_eq!(view.selection.focus, Some(i), "b.txt has the focus");
 }
@@ -5214,9 +4366,7 @@ fn an_icons_new_name_of_another_type_waits_for_the_yes_to_the_question() {
     h.state.commit_rename();
     h.until("the question again", |s| !s.dialogs.views.is_empty());
     let yes = crate::dialog::Outcome::RenameFile {
-        path: h.state.desktop.as_ref().unwrap().entries[icon(&h, "a.txt")]
-            .path
-            .clone(),
+        path: h.state.desktop.as_ref().unwrap().entries[icon(&h, "a.txt")].path.clone(),
         name: "b.png".into(),
     };
     h.state.apply_dialog(yes);
@@ -5236,10 +4386,7 @@ fn a_read_asked_for_during_a_rename_runs_once_the_rename_gives_up() {
     h.state.commit_rename();
     std::fs::write(desk.join("c.txt"), "").unwrap();
     h.state.rescan_desktop();
-    assert!(
-        !h.state.desktop.as_ref().unwrap().scanning,
-        "no read starts while the rename runs"
-    );
+    assert!(!h.state.desktop.as_ref().unwrap().scanning, "no read starts while the rename runs");
     h.until("the give-up", |s| !s.dialogs.views.is_empty());
     h.until("c.txt listed", |s| {
         (s.desktop.as_ref().unwrap().entries.iter()).any(|e| e.name == "c.txt")
@@ -5251,13 +4398,7 @@ fn f2(h: &mut crate::harness::Harness) -> Option<usize> {
     const F2: u32 = 60;
     h.key(F2, true);
     h.key(F2, false);
-    h.state
-        .desktop
-        .as_ref()
-        .unwrap()
-        .rename
-        .as_ref()
-        .map(|r| r.0)
+    h.state.desktop.as_ref().unwrap().rename.as_ref().map(|r| r.0)
 }
 
 #[test]
@@ -5272,14 +4413,10 @@ fn an_undone_rename_keeps_the_icon_selected_past_an_overlapping_read_and_f2_rena
     h.state.desktop.as_mut().unwrap().scanning = true;
     ctrl_z(&mut h);
     assert!(desk.join("a.txt").exists(), "the rename undone");
-    h.state
-        .desktop_scanned(before, Vec::new(), vec![crate::desktop::ICON_PX], None);
+    h.state.desktop_scanned(before, Vec::new(), vec![crate::desktop::ICON_PX], None);
     let i = icon(&h, "a.txt");
     let view = h.state.desktop.as_ref().unwrap();
-    assert!(
-        !view.entries.iter().any(|e| e.name == "b.txt"),
-        "b.txt is gone"
-    );
+    assert!(!view.entries.iter().any(|e| e.name == "b.txt"), "b.txt is gone");
     assert_eq!(view.selection.set, [i].into(), "a.txt is the selection");
     assert_eq!(view.selection.focus, Some(i), "a.txt has the focus");
     assert_eq!(f2(&mut h), Some(i), "F2 renames a.txt");
@@ -5288,10 +4425,9 @@ fn an_undone_rename_keeps_the_icon_selected_past_an_overlapping_read_and_f2_rena
 #[test]
 fn an_undone_move_or_delete_selects_the_icon_explorer_puts_back_and_f2_renames_it() {
     use reprisefs::undo::Undoable;
-    for (name, deleted) in [
-        ("desktop-undo-move-select", false),
-        ("desktop-undo-delete-select", true),
-    ] {
+    for (name, deleted) in
+        [("desktop-undo-move-select", false), ("desktop-undo-delete-select", true)]
+    {
         let (mut h, desk) = desktop_in(name, &["y.txt"]);
         h.state.focus_desktop();
         let away = desk.parent().unwrap().join(format!("{name}-x.txt"));
@@ -5324,11 +4460,7 @@ fn an_undone_move_or_delete_selects_the_icon_explorer_puts_back_and_f2_renames_i
         h.state.rescan_desktop();
         let i = icon(&h, "x.txt");
         let view = h.state.desktop.as_ref().unwrap();
-        assert_eq!(
-            view.selection.set,
-            [i].into(),
-            "{name}: x.txt is the selection"
-        );
+        assert_eq!(view.selection.set, [i].into(), "{name}: x.txt is the selection");
         assert_eq!(view.selection.focus, Some(i), "{name}: x.txt has the focus");
         assert_eq!(f2(&mut h), Some(i), "{name}: F2 renames x.txt");
     }
@@ -5363,8 +4495,7 @@ fn a_pasted_picture_lands_as_a_new_file_in_its_rename() {
         &Still::Png(PngLevel::Fast),
     );
     let png: std::sync::Arc<[u8]> = png.unwrap().into();
-    h.state
-        .clip_offer_each(vec![("image/png".to_string(), png)], Mark::Host);
+    h.state.clip_offer_each(vec![("image/png".to_string(), png)], Mark::Host);
     assert!(h.state.clip_has_image() && !h.state.clip_has_files());
 
     h.state.desktop_command(DesktopCommand::Paste, None);
@@ -5373,13 +4504,8 @@ fn a_pasted_picture_lands_as_a_new_file_in_its_rename() {
         .unwrap()
         .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
         .collect();
-    let [name] = &names[..] else {
-        panic!("one file: {names:?}")
-    };
-    assert!(
-        name.starts_with("Pasted image ") && name.ends_with(".jpg"),
-        "{name}"
-    );
+    let [name] = &names[..] else { panic!("one file: {names:?}") };
+    assert!(name.starts_with("Pasted image ") && name.ends_with(".jpg"), "{name}");
     let view = h.state.desktop.as_ref().unwrap();
     let (i, _) = view.rename.as_ref().expect("its rename begins");
     assert_eq!(&view.entries[*i].name, name);
@@ -5407,10 +4533,7 @@ fn new_shortcut_runs_the_wizard_in_explorer_and_its_launcher_lands_selected_out_
     .unwrap();
     h.state.rescan_desktop();
     let view = h.state.desktop.as_ref().unwrap();
-    assert!(
-        view.rename.is_none(),
-        "the wizard named it, so no rename begins"
-    );
+    assert!(view.rename.is_none(), "the wizard named it, so no rename begins");
     let i = (view.entries.iter())
         .position(|e| e.name == "htop.desktop")
         .expect("the launcher is shown");
@@ -5436,11 +4559,7 @@ fn a_rename_typed_across_an_extensions_flip_keeps_the_files_extension() {
             .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
             .collect();
         left.sort();
-        assert_eq!(
-            left,
-            ["summary.txt"],
-            "typed {typed:?} with hide_extensions {hide}"
-        );
+        assert_eq!(left, ["summary.txt"], "typed {typed:?} with hide_extensions {hide}");
     }
 }
 
@@ -5483,11 +4602,7 @@ fn a_document_shortcut_opens_its_file_as_the_files_icon_does_and_a_folder_with_x
     let dir = crate::harness::scratch().join("doc-shortcut");
     std::fs::create_dir_all(&dir).unwrap();
     let notes = dir.join("Notes.desktop");
-    std::fs::write(
-        &notes,
-        "[Desktop Entry]\nType=Application\nName=Notes\nExec=true\n",
-    )
-    .unwrap();
+    std::fs::write(&notes, "[Desktop Entry]\nType=Application\nName=Notes\nExec=true\n").unwrap();
     let quick = dir.join("quick");
     let Some(open_notes) =
         quick_launcher(&quick, "Open", &format!("xdg-open {}", notes.display()), "")
@@ -5495,20 +4610,13 @@ fn a_document_shortcut_opens_its_file_as_the_files_icon_does_and_a_folder_with_x
         return;
     };
     let crate::config::Action::LaunchFile(app) = &open_notes.action else {
-        panic!(
-            "a launcher copy plans at each launch: {:?}",
-            open_notes.action
-        );
+        panic!("a launcher copy plans at each launch: {:?}", open_notes.action);
     };
     h.state.run_action(&open_notes.action, 0);
     assert_eq!(h.state.dialogs.views.len(), 1, "the launcher box asks");
     h.state.close_dialog_at(0);
     h.state.launch_launcher((**app).clone());
-    assert_eq!(
-        h.state.dialogs.views.len(),
-        1,
-        "so does the desktop's double click"
-    );
+    assert_eq!(h.state.dialogs.views.len(), 1, "so does the desktop's double click");
     h.state.close_dialog_at(0);
     assert!(crate::spawn::recorded().is_empty(), "nothing ran");
     let plan = reprisefs::apps::launch_plan(app, "foot").unwrap();
@@ -5598,12 +4706,10 @@ fn a_menu_entry_or_action_that_opens_a_program_asks_as_the_files_icon_does() {
     };
     h.state.launch_app(&entry(&format!("Exec={exec}\n")));
     asks(&mut h, "the entry");
-    h.state
-        .launch_app(&entry(&format!("Terminal=true\nExec={exec}\n")));
+    h.state.launch_app(&entry(&format!("Terminal=true\nExec={exec}\n")));
     asks(&mut h, "an entry for a terminal");
     let with_action = entry(&format!("Exec=true\n{action}"));
-    h.state
-        .launch_action(&with_action, &with_action.actions[0].clone());
+    h.state.launch_action(&with_action, &with_action.actions[0].clone());
     asks(&mut h, "its action");
     h.state.launch_launcher_action(with_action, "go".into());
     asks(&mut h, "a launcher copy's action");
@@ -5623,15 +4729,12 @@ fn a_shortcut_to_a_folder_opens_explorer_and_one_to_another_computer_is_refused(
         ("menu entry", |s, e| s.launch_app(&e)),
         ("its action", |s, e| s.launch_action(&e, &e.actions[0])),
         ("launcher", |s, e| s.launch_launcher(e)),
-        ("its action", |s, e| {
-            s.launch_launcher_action(e, "go".into())
-        }),
+        ("its action", |s, e| s.launch_launcher_action(e, "go".into())),
     ];
     for (what, start) in starts {
-        for (exec, opens) in [
-            (format!("xdg-open {}", dir.display()), true),
-            ("xdg-open file://x/usr".into(), false),
-        ] {
+        for (exec, opens) in
+            [(format!("xdg-open {}", dir.display()), true), ("xdg-open file://x/usr".into(), false)]
+        {
             let text = format!(
                 "[Desktop Entry]\nType=Application\nName=Tool\nPath={}\nExec={exec}\n\
                  Actions=go;\n\n[Desktop Action go]\nName=Go\nExec={exec}\n",
@@ -5639,10 +4742,7 @@ fn a_shortcut_to_a_folder_opens_explorer_and_one_to_another_computer_is_refused(
             );
             let id = "tool.desktop".parse().unwrap();
             crate::spawn::record();
-            start(
-                &mut h.state,
-                reprisefs::apps::parse_desktop_any(&text, &id).unwrap(),
-            );
+            start(&mut h.state, reprisefs::apps::parse_desktop_any(&text, &id).unwrap());
             let recorded = crate::spawn::recorded();
             let boxes = h.state.dialogs.views.len();
             (0..boxes).for_each(|_| h.state.close_dialog_at(0));
@@ -5686,18 +4786,12 @@ fn a_quick_launch_copy_that_lost_its_marker_is_refused_and_says_why() {
         return;
     }
     let edited = quick.join("Edited.desktop");
-    let mut f = std::fs::OpenOptions::new()
-        .append(true)
-        .open(&edited)
-        .unwrap();
+    let mut f = std::fs::OpenOptions::new().append(true).open(&edited).unwrap();
     f.write_all(b"# changed\n").unwrap();
     drop(f);
     let restored = quick.join("Restored.desktop");
-    std::fs::write(
-        &restored,
-        "[Desktop Entry]\nType=Application\nName=Restored\nExec=true\n",
-    )
-    .unwrap();
+    std::fs::write(&restored, "[Desktop Entry]\nType=Application\nName=Restored\nExec=true\n")
+        .unwrap();
     std::fs::set_permissions(&restored, std::fs::Permissions::from_mode(0o744)).unwrap();
     let action = quick.join("Action.desktop");
     std::fs::write(
@@ -5707,11 +4801,7 @@ fn a_quick_launch_copy_that_lost_its_marker_is_refused_and_says_why() {
     .unwrap();
     std::fs::set_permissions(&action, std::fs::Permissions::from_mode(0o744)).unwrap();
     let plain = quick.join("Plain.desktop");
-    std::fs::write(
-        &plain,
-        "[Desktop Entry]\nType=Application\nName=Plain\nExec=true\n",
-    )
-    .unwrap();
+    std::fs::write(&plain, "[Desktop Entry]\nType=Application\nName=Plain\nExec=true\n").unwrap();
 
     let items = crate::quicklaunch::scan(&quick, "foot").items;
     let item = |file: &str| items.iter().find(|i| i.file == file).unwrap();
@@ -5744,17 +4834,11 @@ fn a_file_arriving_while_the_area_just_changed_pins_its_cell_once_the_area_settl
     let view = h.state.desktop.as_mut().unwrap();
     assert!(view.positions.contains_key("old.txt"));
     let now = std::time::Instant::now();
-    assert!(
-        view.area_settling(&[Rect::new(0, 0, 300, 200)], now)
-            .is_some()
-    );
+    assert!(view.area_settling(&[Rect::new(0, 0, 300, 200)], now).is_some());
     std::fs::write(desk.join("new.txt"), "").unwrap();
     h.state.rescan_desktop();
     let view = h.state.desktop.as_mut().unwrap();
-    assert!(
-        !view.positions.contains_key("new.txt"),
-        "the area changed this instant"
-    );
+    assert!(!view.positions.contains_key("new.txt"), "the area changed this instant");
     assert!(view.area_timer.is_some(), "a layout waits for the area");
     view.area_changed = now.checked_sub(std::time::Duration::from_secs(3));
     h.state.relayout_desktop();
@@ -5784,25 +4868,17 @@ fn a_lone_picture_sets_the_background_and_edits_in_paint() {
     h.state.desktop.as_mut().unwrap().selection.set = both.into_iter().collect();
     let two = commands(&mut h, "cat.png");
     assert!(two.contains(&Some(Edit)));
-    assert!(
-        !two.contains(&Some(SetBackground)),
-        "only on a lone picture"
-    );
+    assert!(!two.contains(&Some(SetBackground)), "only on a lone picture");
 
     let cat = desk.join("cat.png");
-    h.state
-        .desktop_command(Edit, Some(desktop::IconId::File(cat.clone())));
+    h.state.desktop_command(Edit, Some(desktop::IconId::File(cat.clone())));
     assert_eq!(crate::spawn::recorded(), ["reprise-paint", "reprise-paint"]);
 
     h.state.config_path = desk.join("config.toml");
     h.state.desktop.as_mut().unwrap().selection.clear();
-    h.state
-        .desktop_command(SetBackground, Some(desktop::IconId::File(cat.clone())));
+    h.state.desktop_command(SetBackground, Some(desktop::IconId::File(cat.clone())));
     let config = std::fs::read_to_string(&h.state.config_path).unwrap();
-    assert!(
-        config.contains(&format!("image = \"{}\"", cat.display())),
-        "{config}"
-    );
+    assert!(config.contains(&format!("image = \"{}\"", cat.display())), "{config}");
 }
 
 #[test]
@@ -5818,16 +4894,11 @@ fn the_desktop_and_the_type_tree_never_wait_on_a_stopped_home() {
     let config = reprisexdg::config_home().expect("a config home");
     std::fs::create_dir_all(&mime).expect("mkdir");
     std::fs::create_dir_all(&config).expect("mkdir");
-    let stopped = [
-        crate::harness::StoppedMount::over(&mime),
-        crate::harness::StoppedMount::over(&config),
-    ];
+    let stopped =
+        [crate::harness::StoppedMount::over(&mime), crate::harness::StoppedMount::over(&config)];
     super::setup(&mut h.state);
     let tree = reprisefs::mimetree::MimeTree::shared();
-    assert!(
-        tree.is_a("text/x-csrc", "text/plain"),
-        "the implied rules hold"
-    );
+    assert!(tree.is_a("text/x-csrc", "text/plain"), "the implied rules hold");
     h.dispatch();
     drop(stopped);
 }
@@ -5868,9 +4939,7 @@ fn changes_that_come_while_the_system_gives_no_thread_are_read_once_it_does() {
     let entry = "[Desktop Entry]\nType=Application\nName=Fresh\nExec=true\n";
     std::fs::write(apps.join("fresh.desktop"), entry).unwrap();
     std::fs::write(&config, "[window_snapping]\ndistance = 15\n").unwrap();
-    h.until("the changes ask for threads", |s| {
-        s.config_watch.syncing() && !s.apps_watch.idle()
-    });
+    h.until("the changes ask for threads", |s| s.config_watch.syncing() && !s.apps_watch.idle());
     let fresh = "fresh.desktop".parse().unwrap();
     assert!(!shown(&h.state, "b.txt") && h.state.app_file(&fresh).is_none());
 
@@ -5938,13 +5007,8 @@ fn a_place_a_picture_and_the_templates_on_a_stopped_mount_leave_the_icons_on_the
     let mut h = crate::harness::Harness::new();
     crate::fsjobs::setup(&mut h.state);
     h.state.config.system_icons = ["documents", "computer"].map(String::from).into();
-    let (mut h, desk) = desktop_on(
-        h,
-        "desktop-stopped-places",
-        &["a.txt"],
-        BTreeMap::new(),
-        |_| {},
-    );
+    let (mut h, desk) =
+        desktop_on(h, "desktop-stopped-places", &["a.txt"], BTreeMap::new(), |_| {});
     let shown = |s: &crate::compositor::State, name: &str| {
         (s.desktop.as_ref()).is_some_and(|v| v.entries.iter().any(|e| e.name == name))
     };
@@ -5966,10 +5030,7 @@ fn a_place_a_picture_and_the_templates_on_a_stopped_mount_leave_the_icons_on_the
         h.state.rescan_desktop();
         h.until("a launcher whose picture is silent", |s| shown(s, &file));
         let view = h.state.desktop.as_ref().unwrap();
-        assert_eq!(
-            view.entries[self::icon(&h, &file)].icon,
-            icon.to_str().unwrap()
-        );
+        assert_eq!(view.entries[self::icon(&h, &file)].icon, icon.to_str().unwrap());
     }
     assert_eq!(h.state.desktop.as_ref().unwrap().place_stats.len(), 1);
     drop(stopped);
@@ -5980,21 +5041,13 @@ fn a_picture_that_answers_late_draws_then_and_the_one_shown_stays_until_it_does(
     let (mut h, desk) = {
         let mut h = crate::harness::Harness::new();
         crate::fsjobs::setup(&mut h.state);
-        desktop_on(
-            h,
-            "desktop-late-picture",
-            &["a.txt"],
-            BTreeMap::new(),
-            |_| {},
-        )
+        desktop_on(h, "desktop-late-picture", &["a.txt"], BTreeMap::new(), |_| {})
     };
     let shown = |s: &crate::compositor::State, name: &str| {
         (s.desktop.as_ref()).is_some_and(|v| v.entries.iter().any(|e| e.name == name))
     };
     // One under way still has the reader it started with.
-    h.until("the first reads", |s| {
-        shown(s, "a.txt") && !s.desktop.as_ref().unwrap().scanning
-    });
+    h.until("the first reads", |s| shown(s, "a.txt") && !s.desktop.as_ref().unwrap().scanning);
     let reads = iconfiles::IconReads::new(Duration::from_millis(50), |file, px| {
         while !file.with_extension("go").exists() {
             std::thread::sleep(Duration::from_millis(5));
@@ -6053,20 +5106,12 @@ fn a_file_shows_while_others_keep_arriving() {
     );
     crate::fsjobs::setup(&mut h.state);
     let shown = |s: &crate::compositor::State| {
-        s.desktop
-            .as_ref()
-            .unwrap()
-            .entries
-            .iter()
-            .any(|e| e.name == "early.txt")
+        s.desktop.as_ref().unwrap().entries.iter().any(|e| e.name == "early.txt")
     };
     std::fs::write(desk.join("early.txt"), "").unwrap();
     let began = std::time::Instant::now();
     while !shown(&h.state) {
-        assert!(
-            began.elapsed() < crate::harness::HANG / 2,
-            "held back by the later changes"
-        );
+        assert!(began.elapsed() < crate::harness::HANG / 2, "held back by the later changes");
         h.state.settle_rescan();
         h.run_for(20);
     }
@@ -6080,13 +5125,8 @@ fn a_start_the_file_menus_and_the_security_page_never_wait_on_a_stopped_folder_o
         return;
     }
     let harness = crate::harness::Harness::new();
-    let (mut h, desk) = desktop_on(
-        harness,
-        "desktop-stopped-path",
-        &["a.txt"],
-        BTreeMap::new(),
-        |_| {},
-    );
+    let (mut h, desk) =
+        desktop_on(harness, "desktop-stopped-path", &["a.txt"], BTreeMap::new(), |_| {});
     crate::fsjobs::setup(&mut h.state);
     let bin = crate::harness::scratch().join("stopped-bin");
     std::fs::create_dir_all(&bin).unwrap();
@@ -6133,11 +5173,7 @@ fn the_rename_box_draws_per_subpixel_once_its_outputs_target_has_an_order() {
         let pixels = |i: usize| {
             let node = view.nodes[i];
             let e = h.state.scene.extents(node).expect("the cell's extents");
-            let canvas = h
-                .state
-                .scene
-                .buffer_canvas(node)
-                .expect("the cell's canvas");
+            let canvas = h.state.scene.buffer_canvas(node).expect("the cell's canvas");
             (e, canvas)
         };
         let (e, canvas) = pixels(a);
@@ -6191,9 +5227,6 @@ fn the_menu_key_opens_an_icons_menu_and_the_desktops_with_the_first_row_lit() {
         crate::startmenu::KeyStops::of(&h.state.config.theme),
     );
     assert!(first.is_some());
-    assert_eq!(
-        h.state.menus[0].hovered, first,
-        "the desktop menu's first row"
-    );
+    assert_eq!(h.state.menus[0].hovered, first, "the desktop menu's first row");
     h.state.close_menu();
 }

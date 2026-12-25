@@ -146,12 +146,7 @@ fn line_box(
     s: i32,
 ) -> Rect {
     let w = text.measure(ed.text(), false, px) + listview::EDIT_PAD_L + listview::EDIT_PAD_R;
-    Rect::new(
-        label.x - listview::EDIT_BACK * s,
-        label.y - s,
-        w * s,
-        u.len(listview::EDIT_H) * s,
-    )
+    Rect::new(label.x - listview::EDIT_BACK * s, label.y - s, w * s, u.len(listview::EDIT_H) * s)
 }
 
 /// The rename box over entry `i`, border included, while `i` is being renamed: the field its

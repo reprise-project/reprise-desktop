@@ -80,19 +80,10 @@ impl Font {
                 subset(&data, face.1, &glyphs)?;
                 Kind::Subset { glyphs }
             }
-            false => Kind::Drawn {
-                numbers: HashMap::new(),
-                procs: Vec::new(),
-            },
+            false => Kind::Drawn { numbers: HashMap::new(), procs: Vec::new() },
         };
-        let mut f = Font {
-            face: face.clone(),
-            data,
-            embed,
-            ids: Vec::new(),
-            cids: Vec::new(),
-            kind,
-        };
+        let mut f =
+            Font { face: face.clone(), data, embed, ids: Vec::new(), cids: Vec::new(), kind };
         if let Kind::Subset { .. } = f.kind {
             f.cids.push((String::new(), f.width(0)));
         }
@@ -173,12 +164,7 @@ impl Font {
         if read.is_empty() {
             *read = text.to_string();
         }
-        Code {
-            part,
-            hex,
-            width: *width,
-            read: !text.is_empty() && *read == text,
-        }
+        Code { part, hex, width: *width, read: !text.is_empty() && *read == text }
     }
 
     fn width(&self, gid: u16) -> f64 {
@@ -194,12 +180,7 @@ impl Font {
         let mut bbox = [f64::MAX, f64::MAX, f64::MIN, f64::MIN];
         let mut point = |path: &mut String, (x, y): (f64, f64)| {
             let (x, y) = (x * k, y * k);
-            bbox = [
-                bbox[0].min(x),
-                bbox[1].min(y),
-                bbox[2].max(x),
-                bbox[3].max(y),
-            ];
+            bbox = [bbox[0].min(x), bbox[1].min(y), bbox[2].max(x), bbox[3].max(y)];
             let _ = write!(path, "{} {} ", num(x), num(y));
         };
         let mut at = (0.0, 0.0);
@@ -220,10 +201,7 @@ impl Font {
                 }
                 Segment::Quad(c, p) => {
                     let third = |from: (f64, f64)| {
-                        (
-                            from.0 + (c.0 - from.0) * 2.0 / 3.0,
-                            from.1 + (c.1 - from.1) * 2.0 / 3.0,
-                        )
+                        (from.0 + (c.0 - from.0) * 2.0 / 3.0, from.1 + (c.1 - from.1) * 2.0 / 3.0)
                     };
                     point(&mut path, third(at));
                     point(&mut path, third(p));
@@ -246,12 +224,7 @@ impl Font {
             true => [0.0; 4],
             false => {
                 path.push_str("h f\n");
-                [
-                    bbox[0].floor(),
-                    bbox[1].floor(),
-                    bbox[2].ceil(),
-                    bbox[3].ceil(),
-                ]
+                [bbox[0].floor(), bbox[1].floor(), bbox[2].ceil(), bbox[3].ceil()]
             }
         };
         let head = format!("{} 0 {} d1\n", num(width), bbox.map(num).join(" "));
@@ -329,27 +302,21 @@ fn cff(subset: &[u8]) -> Option<&[u8]> {
 
 /// `None` when the subsetter refuses or panics.
 fn subset(data: &[u8], index: u32, glyphs: &GlyphRemapper) -> Option<Vec<u8>> {
-    catch_unwind(AssertUnwindSafe(|| subsetter::subset(data, index, glyphs)))
-        .ok()?
-        .ok()
+    catch_unwind(AssertUnwindSafe(|| subsetter::subset(data, index, glyphs))).ok()?.ok()
 }
 
 /// `data` is a collection or a single face.
 pub(super) fn table<'a>(data: &'a [u8], index: u32, tag: &[u8; 4]) -> Option<&'a [u8]> {
     let at = |at: usize| Some(u32::from_be_bytes(data.get(at..at + 4)?.try_into().ok()?) as usize);
-    let short = |at: usize| {
-        Some(usize::from(u16::from_be_bytes(
-            data.get(at..at + 2)?.try_into().ok()?,
-        )))
-    };
+    let short =
+        |at: usize| Some(usize::from(u16::from_be_bytes(data.get(at..at + 2)?.try_into().ok()?)));
     let dir = match data.get(..4)? {
         b"ttcf" => at(12 + 4 * index as usize)?,
         _ => 0,
     };
     let count = short(dir + 4)?;
-    let record = (0..count)
-        .map(|i| dir + 12 + 16 * i)
-        .find(|&r| data.get(r..r + 4) == Some(tag))?;
+    let record =
+        (0..count).map(|i| dir + 12 + 16 * i).find(|&r| data.get(r..r + 4) == Some(tag))?;
     let (offset, len) = (at(record + 8)?, at(record + 12)?);
     data.get(offset..offset.checked_add(len)?)
 }

@@ -56,17 +56,8 @@ pub fn draw_caption_tab(
     let bold = spec.bold && tab.selected;
     let title = text.ellipsize(tab.title, room.width, bold, size);
     if let Some(baseline) = text.baseline(room, bold, size) {
-        if let Some(sh) = spec
-            .shadow
-            .as_ref()
-            .filter(|_| tab.selected && window_active)
-        {
-            let clip = Rect::new(
-                room.x + sh.dx * s,
-                room.y + sh.dy * s,
-                room.width,
-                room.height,
-            );
+        if let Some(sh) = spec.shadow.as_ref().filter(|_| tab.selected && window_active) {
+            let clip = Rect::new(room.x + sh.dx * s, room.y + sh.dy * s, room.width, room.height);
             text.pinned(title.lang).draw_run(
                 c,
                 clip.x,
@@ -78,8 +69,7 @@ pub fn draw_caption_tab(
                 size,
             );
         }
-        text.pinned(title.lang)
-            .draw_run(c, room.x, baseline, room, &title.text, bold, ink, size);
+        text.pinned(title.lang).draw_run(c, room.x, baseline, room, &title.text, bold, ink, size);
     }
     if let Some((b, ptr)) = tab.close {
         let back = match ptr {
@@ -100,12 +90,7 @@ fn lay(c: &mut Canvas, r: Rect, radius: i32, ring: i32, (color, alpha): (Color, 
     if alpha == 0 || r.is_empty() {
         return;
     }
-    let inner = Rect::new(
-        r.x + ring,
-        r.y + ring,
-        r.width - 2 * ring,
-        r.height - 2 * ring,
-    );
+    let inner = Rect::new(r.x + ring, r.y + ring, r.width - 2 * ring, r.height - 2 * ring);
     let inner_radius = (radius - ring).max(0);
     let (w, h) = (r.width as usize, r.height as usize);
     let mut mask = vec![0u8; w * h];

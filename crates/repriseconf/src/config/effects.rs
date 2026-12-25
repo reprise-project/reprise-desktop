@@ -47,10 +47,7 @@ pub struct SwitchAnimation {
 
 impl Default for SwitchAnimation {
     fn default() -> Self {
-        SwitchAnimation {
-            style: SwitchStyle::default(),
-            ms: 200,
-        }
+        SwitchAnimation { style: SwitchStyle::default(), ms: 200 }
     }
 }
 
@@ -74,11 +71,8 @@ pub enum MenuAnimation {
 }
 
 impl MenuAnimation {
-    pub const ALL: [MenuAnimation; 3] = [
-        MenuAnimation::None,
-        MenuAnimation::Fade,
-        MenuAnimation::Slide,
-    ];
+    pub const ALL: [MenuAnimation; 3] =
+        [MenuAnimation::None, MenuAnimation::Fade, MenuAnimation::Slide];
 
     pub fn name(self) -> &'static str {
         match self {
@@ -183,18 +177,10 @@ impl EffectsConfig {
     }
 
     pub fn hover_ms(&self) -> (u32, u32) {
-        if self.hover_fade {
-            (self.hover_in_ms, self.hover_out_ms)
-        } else {
-            (0, 0)
-        }
+        if self.hover_fade { (self.hover_in_ms, self.hover_out_ms) } else { (0, 0) }
     }
 
     pub fn session_fade_ms(&self) -> (u32, u32) {
-        if self.session_fade {
-            (self.session_fade_in_ms, self.session_fade_out_ms)
-        } else {
-            (0, 0)
-        }
+        if self.session_fade { (self.session_fade_in_ms, self.session_fade_out_ms) } else { (0, 0) }
     }
 }

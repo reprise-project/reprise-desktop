@@ -49,8 +49,7 @@ pub struct ColorPickView {
 
 impl ColorPickView {
     fn armed(&self, now: Instant) -> bool {
-        self.opened
-            .is_none_or(|t| now.saturating_duration_since(t) >= CONSENT_ARM)
+        self.opened.is_none_or(|t| now.saturating_duration_since(t) >= CONSENT_ARM)
     }
 
     /// The app id, where the portal gave one.
@@ -113,11 +112,7 @@ impl Pick {
     fn key(&mut self, sym: u32) -> Event {
         let before = self.model;
         let e = self.model.key(sym, (self.area.width, self.area.height));
-        if e == Event::Redraw
-            && self
-                .point()
-                .is_none_or(|p| still_at(&self.stills, p).is_none())
-        {
+        if e == Event::Redraw && self.point().is_none_or(|p| still_at(&self.stills, p).is_none()) {
             self.model = before;
             return Event::None;
         }
@@ -168,12 +163,7 @@ impl State {
             };
             let r = self.layout_box(Some(o));
             let (width, height) = c.device_size();
-            let still = Still {
-                logical: (r.width, r.height),
-                width,
-                height,
-                pixels: c.pixels,
-            };
+            let still = Still { logical: (r.width, r.height), width, height, pixels: c.pixels };
             stills.push((r, still));
         }
         if stills.is_empty() {
@@ -190,11 +180,8 @@ impl State {
         crate::glass::leave_out(&mut self.scene, tree);
         self.scene.raise_to_top(tree);
         let loupe = self.scene.buffer_create(tree);
-        let mut pick = Pick {
-            model: ColorPick::default(),
-            area: crate::console::desk_box(self),
-            stills,
-        };
+        let mut pick =
+            Pick { model: ColorPick::default(), area: crate::console::desk_box(self), stills };
         let p = self.pointer_location();
         pick.motion((p.x as i32, p.y as i32));
         let v = ColorPickView {
@@ -329,19 +316,12 @@ impl State {
         let out = self.output_at(f64::from(p.0), f64::from(p.1));
         let scale = self.draw_scale_at(out.as_ref()).max(1);
         let mut c = Canvas::with_scale(colorpick::W as u32, colorpick::H as u32, scale);
-        colorpick::draw(
-            &mut c,
-            &self.text,
-            self.config.theme.fonts.size_px,
-            still,
-            local,
-        );
+        colorpick::draw(&mut c, &self.text, self.config.theme.fonts.size_px, still, local);
         let (dw, dh) = c.device_size();
         let mut flat = Canvas::new(dw, dh);
         flat.pixels = c.pixels;
         upload_scaled(&mut self.scene, v.loupe, &flat, scale);
-        self.scene
-            .set_position(v.loupe, r.x + place.x, r.y + place.y);
+        self.scene.set_position(v.loupe, r.x + place.x, r.y + place.y);
         self.redraw_all();
     }
 }
@@ -366,11 +346,7 @@ mod tests {
             (Rect::new(0, 100, 100, 50), flat((100, 50), 0xff11_2233)),
             (Rect::new(100, 80, 80, 60), flat((80, 60), 0xffaa_bbcc)),
         ];
-        let mut v = Pick {
-            model: ColorPick::default(),
-            area: Rect::new(0, 0, 180, 150),
-            stills,
-        };
+        let mut v = Pick { model: ColorPick::default(), area: Rect::new(0, 0, 180, 150), stills };
         v.motion(p);
         v
     }
@@ -414,29 +390,15 @@ mod tests {
         h.state.panels.colorpick.as_mut().expect("open").opened =
             Some(Instant::now() - CONSENT_ARM);
         app(&mut h, &|s| s.pointer_to((50.0, 50.0).into(), now()));
-        app(&mut h, &|s| {
-            s.handle_button(BTN_LEFT, ButtonState::Pressed, now())
-        });
-        app(&mut h, &|s| {
-            s.handle_button(BTN_LEFT, ButtonState::Released, now())
-        });
+        app(&mut h, &|s| s.handle_button(BTN_LEFT, ButtonState::Pressed, now()));
+        app(&mut h, &|s| s.handle_button(BTN_LEFT, ButtonState::Released, now()));
         for down in [true, false] {
             app(&mut h, &|s| s.handle_key((28u32 + 8).into(), down, now()));
         }
-        assert!(
-            h.state.panels.colorpick.is_some(),
-            "an app's click and Enter pick nothing"
-        );
-        app(&mut h, &|s| {
-            s.handle_button(BTN_RIGHT, ButtonState::Pressed, now())
-        });
-        app(&mut h, &|s| {
-            s.handle_button(BTN_RIGHT, ButtonState::Released, now())
-        });
-        assert!(
-            h.state.panels.colorpick.is_none(),
-            "an app's right click cancels"
-        );
+        assert!(h.state.panels.colorpick.is_some(), "an app's click and Enter pick nothing");
+        app(&mut h, &|s| s.handle_button(BTN_RIGHT, ButtonState::Pressed, now()));
+        app(&mut h, &|s| s.handle_button(BTN_RIGHT, ButtonState::Released, now()));
+        assert!(h.state.panels.colorpick.is_none(), "an app's right click cancels");
     }
 
     #[test]
@@ -461,9 +423,7 @@ mod tests {
         h.pointer_to(50.0, 50.0);
         let at = |s: &State| s.panels.colorpick.as_ref().and_then(|v| v.pick.point());
         let hold = |h: &mut crate::harness::Harness, source, down| {
-            h.from(source, |s| {
-                s.handle_key((KEY_RIGHT + 8).into(), down, InputTime::now())
-            });
+            h.from(source, |s| s.handle_key((KEY_RIGHT + 8).into(), down, InputTime::now()));
         };
         hold(&mut h, InputSource::App, true);
         h.run_for(300);
@@ -513,12 +473,8 @@ mod tests {
             let t = h.map_toplevel(&mut c, "test.app", 300, 200);
             let w = h.state.win(t.id).expect("the window");
             let (client, cap, x, y) = (w.geom.client, w.geom.caption, w.x, w.y);
-            let mid = |r: Rect| {
-                (
-                    f64::from(x + r.x + r.width / 2),
-                    f64::from(y + r.y + r.height / 2),
-                )
-            };
+            let mid =
+                |r: Rect| (f64::from(x + r.x + r.width / 2), f64::from(y + r.y + r.height / 2));
             let (px, py) = mid(client);
             h.pointer_to(px, py);
             h.button(LEFT, true);
@@ -563,14 +519,9 @@ mod tests {
     fn the_loupe_reads_as_a_colour_well_valued_by_the_pixel_on_the_output_under_the_point() {
         use reprisekit::access::accesskit::Role;
         let t = pick_access(&view((120, 100))).expect("a tree");
-        let (_, well) = (t.nodes())
-            .find(|(_, n)| n.role() == Role::ColorWell)
-            .expect("the loupe");
+        let (_, well) = (t.nodes()).find(|(_, n)| n.role() == Role::ColorWell).expect("the loupe");
         assert_eq!(well.value(), Some("#aabbcc"));
-        assert!(
-            pick_access(&view((5, 5))).is_none(),
-            "no output under the point"
-        );
+        assert!(pick_access(&view((5, 5))).is_none(), "no output under the point");
     }
 
     #[test]
@@ -635,10 +586,7 @@ mod tests {
                 s.handle_button(BTN_RIGHT, b, InputTime::now())
             });
         }
-        assert!(
-            h.state.panels.colorpick.is_none(),
-            "the picker is cancelled"
-        );
+        assert!(h.state.panels.colorpick.is_none(), "the picker is cancelled");
         assert_eq!(lock_input(&h), "secret", "the lock heard nothing");
     }
 
@@ -675,11 +623,7 @@ mod tests {
         h.state.color_pick_key(keysym::RIGHT);
         assert_eq!(pick(&h).1, Some((1921, 300)));
         h.pointer_to(500.0, 500.0);
-        assert_eq!(
-            pick(&h).1,
-            Some((1921, 300)),
-            "the computer's own pointer leaves it alone"
-        );
+        assert_eq!(pick(&h).1, Some((1921, 300)), "the computer's own pointer leaves it alone");
         let v = h.state.panels.colorpick.as_ref().expect("open");
         assert_eq!(sample(&v.pick.stills, (500, 500)), None);
     }

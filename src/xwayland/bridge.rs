@@ -150,22 +150,16 @@ mod tests {
         };
         let pass_owner = Owner::Sandboxed(PASS);
         assert_eq!(take(pass_owner, clipboard, &pass), Verdict::Allow);
-        for owner in [
-            Owner::Sandboxed(OTHER),
-            Owner::Claims,
-            Owner::Host,
-            Owner::Gone,
-            Owner::Unnamed,
-        ] {
+        for owner in
+            [Owner::Sandboxed(OTHER), Owner::Claims, Owner::Host, Owner::Gone, Owner::Unnamed]
+        {
             assert_eq!(take(owner, clipboard, &pass), Verdict::Refuse, "{owner:?}");
         }
         let primary = SelectionTarget::Primary;
         assert_eq!(take(pass_owner, primary, &pass), Verdict::Refuse);
         let other = Focus::Wayland(Some(OTHER.into()));
         assert_eq!(take(pass_owner, clipboard, &other), Verdict::Refuse);
-        let read = verdict(Event::Read, clipboard, &pass, true, || {
-            procs.app(pass_owner)
-        });
+        let read = verdict(Event::Read, clipboard, &pass, true, || procs.app(pass_owner));
         assert_eq!(read, Verdict::Refuse, "nothing is read through the app");
     }
 
@@ -177,13 +171,7 @@ mod tests {
         for focus in [Focus::None, Focus::X11, Focus::Wayland(None)] {
             verdict(Event::Targets, clipboard, &focus, true, unread);
         }
-        verdict(
-            Event::Targets,
-            SelectionTarget::Primary,
-            &pass,
-            false,
-            unread,
-        );
+        verdict(Event::Targets, SelectionTarget::Primary, &pass, false, unread);
         verdict(Event::Cleared, clipboard, &pass, true, unread);
         verdict(Event::Read, clipboard, &pass, false, unread);
     }
@@ -250,17 +238,12 @@ mod tests {
                     Step::Event(event) => event,
                 };
                 let base = base_verdict(event, &focus, x11_holds[n]);
-                let got = verdict(event, selection, &focus, x11_holds[n], || {
-                    procs.app(owner[n])
-                });
+                let got = verdict(event, selection, &focus, x11_holds[n], || procs.app(owner[n]));
                 let apps_take = event == Event::Targets
                     && selection == SelectionTarget::Clipboard
                     && matches!((&focus, owner[n]),
                         (Focus::Wayland(Some(app)), Owner::Sandboxed(o)) if app == o);
-                let at = format!(
-                    "seed {seed}: {event:?} {selection:?} {focus:?} {:?}",
-                    owner[n]
-                );
+                let at = format!("seed {seed}: {event:?} {selection:?} {focus:?} {:?}", owner[n]);
                 if apps_take {
                     assert_eq!(got, Verdict::Allow, "{at}");
                     allowed += 1;

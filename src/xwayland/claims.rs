@@ -147,10 +147,7 @@ mod tests {
         let (made, _, census) = claims.take(slot, mimes(m), false);
         assert!(census);
         assert!(claims.answered(slot, made.claim, true).is_some());
-        Offered {
-            claim: made.claim,
-            marked: false,
-        }
+        Offered { claim: made.claim, marked: false }
     }
 
     #[test]
@@ -160,16 +157,9 @@ mod tests {
         assert_eq!((offered, census), (mimes(&TEXT), false));
         assert!(!made.marked);
         let (made, offered, census) = claims.take(0, mimes(&TEXT), true);
-        assert!(
-            made.marked && dropdata::sandboxed(&offered),
-            "the focus rule marks it"
-        );
+        assert!(made.marked && dropdata::sandboxed(&offered), "the focus rule marks it");
         assert!(!census);
-        assert_eq!(
-            claims.read(0, made, TEXT[1]),
-            Plan::Send,
-            "its text is read at once"
-        );
+        assert_eq!(claims.read(0, made, TEXT[1]), Plan::Send, "its text is read at once");
     }
 
     #[test]
@@ -179,21 +169,10 @@ mod tests {
         let (made, offered, census) = claims.take(0, files, false);
         assert_eq!(offered, mimes(&[GNOME_FILES, URI_LIST, SANDBOXED]));
         assert!(made.marked && census);
-        assert_eq!(
-            claims.answered(0, made.claim, false),
-            None,
-            "an X11 Flatpak runs"
-        );
-        assert_eq!(
-            claims.answered(0, made.claim, true),
-            Some(mimes(&[GNOME_FILES, URI_LIST]))
-        );
+        assert_eq!(claims.answered(0, made.claim, false), None, "an X11 Flatpak runs");
+        assert_eq!(claims.answered(0, made.claim, true), Some(mimes(&[GNOME_FILES, URI_LIST])));
         assert_eq!(claims.answered(0, made.claim, true), None, "offered once");
-        assert_eq!(
-            claims.read(0, made, URI_LIST),
-            Plan::Send,
-            "the marked offer reads at once"
-        );
+        assert_eq!(claims.read(0, made, URI_LIST), Plan::Send, "the marked offer reads at once");
     }
 
     #[test]
@@ -224,47 +203,24 @@ mod tests {
         let mut claims = Claims::default();
         let from = cleared(&mut claims, 0, &[GNOME_FILES, "TARGETS"]);
         assert_eq!(claims.read(0, from, "TARGETS"), Plan::Send);
-        assert_eq!(
-            claims.read(0, from, GNOME_FILES),
-            Plan::Census(from.claim),
-            "the paste waits"
-        );
+        assert_eq!(claims.read(0, from, GNOME_FILES), Plan::Census(from.claim), "the paste waits");
         assert_eq!(
             claims.read_answered(0, from.claim, false),
             Read::Refuse(Some(mimes(&[GNOME_FILES, "TARGETS", SANDBOXED])))
         );
-        assert_eq!(
-            claims.read(0, from, GNOME_FILES),
-            Plan::Refuse,
-            "the unmarked offer is done"
-        );
-        assert_eq!(
-            claims.read_answered(0, from.claim, true),
-            Read::Refuse(None)
-        );
+        assert_eq!(claims.read(0, from, GNOME_FILES), Plan::Refuse, "the unmarked offer is done");
+        assert_eq!(claims.read_answered(0, from.claim, true), Read::Refuse(None));
     }
 
     #[test]
     fn a_read_through_an_offer_of_a_claim_since_replaced_is_refused() {
         let mut claims = Claims::default();
         let host = cleared(&mut claims, 0, &[URI_LIST, KDE_CUT]);
-        assert_eq!(
-            claims.read(0, host, KDE_CUT),
-            Plan::Census(host.claim),
-            "the cut marker too"
-        );
+        assert_eq!(claims.read(0, host, KDE_CUT), Plan::Census(host.claim), "the cut marker too");
         assert_eq!(claims.read_answered(0, host.claim, true), Read::Send);
         let (flatpak, _, _) = claims.take(0, mimes(&[URI_LIST]), false);
-        assert_eq!(
-            claims.read(0, host, URI_LIST),
-            Plan::Refuse,
-            "the host copy's paste"
-        );
-        assert_eq!(
-            claims.read(0, flatpak, URI_LIST),
-            Plan::Send,
-            "only as marked"
-        );
+        assert_eq!(claims.read(0, host, URI_LIST), Plan::Refuse, "the host copy's paste");
+        assert_eq!(claims.read(0, flatpak, URI_LIST), Plan::Send, "only as marked");
         assert!(flatpak.marked);
         assert_eq!(claims.read(0, flatpak, TEXT[1]), Plan::Send);
         assert_eq!(claims.read(0, host, TEXT[1]), Plan::Refuse, "nor its text");
@@ -273,17 +229,9 @@ mod tests {
         let (before, _, _) = claims.take(0, mimes(&TEXT), false);
         assert_eq!(claims.read(0, before, TEXT[1]), Plan::Send);
         claims.reset();
-        assert_eq!(
-            claims.read(0, before, TEXT[1]),
-            Plan::Refuse,
-            "the X server went"
-        );
+        assert_eq!(claims.read(0, before, TEXT[1]), Plan::Refuse, "the X server went");
         claims.take(0, mimes(&TEXT), false);
-        assert_eq!(
-            claims.read(0, before, TEXT[1]),
-            Plan::Refuse,
-            "a new server's copy"
-        );
+        assert_eq!(claims.read(0, before, TEXT[1]), Plan::Refuse, "a new server's copy");
     }
 
     #[test]

@@ -116,10 +116,7 @@ pub fn sums_of(
         meter.done.fetch_add(n as u64, Ordering::Relaxed);
         tick();
     }
-    Ok(Some(Sums {
-        sha256: hex(&sha.finalize()),
-        md5: hex(&md5.finalize().0),
-    }))
+    Ok(Some(Sums { sha256: hex(&sha.finalize()), md5: hex(&md5.finalize().0) }))
 }
 
 fn hex(bytes: &[u8]) -> String {
@@ -160,10 +157,7 @@ mod tests {
         let path = dir.path().join("empty");
         std::fs::write(&path, b"").unwrap();
         let sums = sums_of(&path, &Meter::default(), || {}).unwrap().unwrap();
-        assert_eq!(
-            sums.sha256,
-            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
-        );
+        assert_eq!(sums.sha256, "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
         assert_eq!(sums.md5, "d41d8cd98f00b204e9800998ecf8427e");
     }
 
@@ -174,9 +168,7 @@ mod tests {
         let data: Vec<u8> = (0..CHUNK * 2 + 17).map(|i| (i % 251) as u8).collect();
         std::fs::write(&path, &data).unwrap();
         let mut ticks = 0;
-        let sums = sums_of(&path, &Meter::default(), || ticks += 1)
-            .unwrap()
-            .unwrap();
+        let sums = sums_of(&path, &Meter::default(), || ticks += 1).unwrap().unwrap();
         assert_eq!(sums.sha256, hex(&sha2::Sha256::digest(&data)));
         assert_eq!(sums.md5, hex(&md5::compute(&data).0));
         assert_eq!(ticks, 3, "one tick per chunk read");
@@ -199,10 +191,7 @@ mod tests {
 
     #[test]
     fn compare_tells_the_algorithm_by_length_in_any_case_trimmed() {
-        let sums = Sums {
-            sha256: ABC_SHA256.into(),
-            md5: ABC_MD5.into(),
-        };
+        let sums = Sums { sha256: ABC_SHA256.into(), md5: ABC_MD5.into() };
         let upper = format!("  {}\n", ABC_SHA256.to_uppercase());
         assert_eq!(compare(&upper, &sums), Verdict::Matches(Algo::Sha256));
         assert_eq!(compare(ABC_MD5, &sums), Verdict::Matches(Algo::Md5));

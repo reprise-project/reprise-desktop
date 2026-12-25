@@ -135,10 +135,7 @@ impl Viewer {
 
     /// The bar redraws with its menu closed, whatever the command asks.
     fn chosen(&mut self, title: usize, row: usize, ctx: &Ctx) -> Reply {
-        Reply {
-            redraw: true,
-            ..self.command(title, row, ctx)
-        }
+        Reply { redraw: true, ..self.command(title, row, ctx) }
     }
 
     fn key_up(&mut self, k: KeyInput, ctx: &Ctx) -> Reply {
@@ -160,11 +157,7 @@ impl Viewer {
     }
 
     pub(crate) fn lit(&self, changed: bool, ctx: &Ctx) -> Reply {
-        if changed && ctx.styled() {
-            Reply::redraw()
-        } else {
-            Reply::none()
-        }
+        if changed && ctx.styled() { Reply::redraw() } else { Reply::none() }
     }
 
     pub(crate) fn pointer(&mut self, p: PointerInput, ctx: &Ctx) -> Reply {
@@ -176,23 +169,14 @@ impl Viewer {
         let (m, px) = (&ctx.theme, ctx.theme.fonts.size_px);
         let lay = self.view_layout(ctx);
         match p {
-            PointerInput::Press {
-                x,
-                y,
-                button: BTN_LEFT,
-                time,
-                ..
-            } => {
+            PointerInput::Press { x, y, button: BTN_LEFT, time, .. } => {
                 if !self.full {
                     let on_menus = menus.then(|| self.bar.press(x, y, &blay, &ctx.text, m, px));
                     match on_menus.unwrap_or(Action::Ignored) {
                         Action::Chosen { title, row, .. } => return self.chosen(title, row, ctx),
                         Action::Redraw => return Reply::redraw(),
                         Action::Passed => {
-                            return Reply {
-                                redraw: true,
-                                ..self.pointer(p, ctx)
-                            };
+                            return Reply { redraw: true, ..self.pointer(p, ctx) };
                         }
                         Action::Ignored => {}
                     }
@@ -227,12 +211,9 @@ impl Viewer {
                     false => Reply::none(),
                 }
             }
-            PointerInput::Press {
-                x,
-                y,
-                button: BTN_RIGHT,
-                ..
-            } if lay.view.contains(x, y) && self.view.bar_at(&lay, x, y).is_none() => {
+            PointerInput::Press { x, y, button: BTN_RIGHT, .. }
+                if lay.view.contains(x, y) && self.view.bar_at(&lay, x, y).is_none() =>
+            {
                 self.view.release();
                 self.open_context(x, y, false, ctx)
             }
@@ -289,12 +270,7 @@ impl Viewer {
                     false => self.lit(moved || title, ctx),
                 };
                 let (shape, bar) = self.crop_hover(p, &lay, ctx);
-                Reply {
-                    tick,
-                    pointer: shape,
-                    redraw: reply.redraw || bar,
-                    ..reply
-                }
+                Reply { tick, pointer: shape, redraw: reply.redraw || bar, ..reply }
             }
             PointerInput::Scroll { x, y, rows } => self.wheel(x, y, rows, ctx),
             PointerInput::ScrollAcross { .. } | PointerInput::Wheel { .. } => Reply::none(),
@@ -387,10 +363,7 @@ impl Viewer {
                 None => reply,
             };
         }
-        let acts = matches!(
-            ev,
-            Event::Key(_) | Event::Pointer(PointerInput::Press { .. })
-        );
+        let acts = matches!(ev, Event::Key(_) | Event::Pointer(PointerInput::Press { .. }));
         if acts && !self.full {
             self.slides.held = None;
         }
@@ -398,10 +371,7 @@ impl Viewer {
             Event::Key(k) => {
                 let tip = self.hide_tip();
                 let r = self.key(k, ctx);
-                Reply {
-                    redraw: r.redraw || tip,
-                    ..r
-                }
+                Reply { redraw: r.redraw || tip, ..r }
             }
             Event::KeyUp(k) => self.key_up(k, ctx),
             Event::Pointer(p) => self.pointer(p, ctx),

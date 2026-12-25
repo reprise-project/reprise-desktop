@@ -22,11 +22,7 @@ impl Canvas {
         self.fill_columns(r, |i| {
             let t = i as f32 / denom;
             let mix = |a: u8, b: u8| (a as f32 + (b as f32 - a as f32) * t).round() as u8;
-            Color::rgb(
-                mix(left.r, right.r),
-                mix(left.g, right.g),
-                mix(left.b, right.b),
-            )
+            Color::rgb(mix(left.r, right.r), mix(left.g, right.g), mix(left.b, right.b))
         });
     }
 
@@ -43,11 +39,7 @@ impl Canvas {
                 };
                 (a as i32 + step) as u8
             };
-            Color::rgb(
-                mix(left.r, right.r),
-                mix(left.g, right.g),
-                mix(left.b, right.b),
-            )
+            Color::rgb(mix(left.r, right.r), mix(left.g, right.g), mix(left.b, right.b))
         });
     }
 
@@ -89,31 +81,15 @@ impl Canvas {
         let (fill_x, fill_y) = fill.axes();
         let cols: Vec<(i32, bool)> = (vis.x..vis.right())
             .map(|x| {
-                let (s, mid) = nine_axis(
-                    x - to.x,
-                    to.width,
-                    from.x,
-                    from.width,
-                    m.left,
-                    m.right,
-                    fill_x,
-                    k,
-                );
+                let (s, mid) =
+                    nine_axis(x - to.x, to.width, from.x, from.width, m.left, m.right, fill_x, k);
                 (s.div_euclid(k), mid)
             })
             .collect();
         let rows: Vec<(i32, bool)> = (vis.y..vis.bottom())
             .map(|y| {
-                let (s, mid) = nine_axis(
-                    y - to.y,
-                    to.height,
-                    from.y,
-                    from.height,
-                    m.top,
-                    m.bottom,
-                    fill_y,
-                    k,
-                );
+                let (s, mid) =
+                    nine_axis(y - to.y, to.height, from.y, from.height, m.top, m.bottom, fill_y, k);
                 (s.div_euclid(k), mid)
             })
             .collect();
@@ -154,9 +130,7 @@ impl Canvas {
             return;
         }
         let s = self.scale;
-        let row: Vec<u32> = (clip.x..clip.right())
-            .map(|x| color(x / s - r.x).argb())
-            .collect();
+        let row: Vec<u32> = (clip.x..clip.right()).map(|x| color(x / s - r.x).argb()).collect();
         let w = self.device_size().0 as usize;
         for y in clip.y..clip.bottom() {
             let d0 = y as usize * w + clip.x as usize;

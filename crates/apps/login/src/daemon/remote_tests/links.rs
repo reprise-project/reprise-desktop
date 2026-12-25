@@ -2,23 +2,14 @@ use super::*;
 
 #[test]
 fn a_lost_intake_link_reopens_and_keeps_its_viewers_until_the_new_link_reports() {
-    let remote = MachineRemote {
-        end_disconnected_after_min: Some(30),
-        ..enabled()
-    };
+    let remote = MachineRemote { end_disconnected_after_min: Some(30), ..enabled() };
     let mut run = remote_run(remote);
     run.anna_in_background(7, 2);
     run.on(Input::IntakeOpen { uid: ANNA });
     run.viewers(ANNA, 1);
+    assert_eq!(run.on(Input::IntakeLost { uid: ANNA }), [Effect::ReopenIntake { uid: ANNA }]);
     assert_eq!(
-        run.on(Input::IntakeLost { uid: ANNA }),
-        [Effect::ReopenIntake { uid: ANNA }]
-    );
-    assert_eq!(
-        run.fire(Timer::Disconnected {
-            id: "c2".into(),
-            generation: 1
-        }),
+        run.fire(Timer::Disconnected { id: "c2".into(), generation: 1 }),
         [],
         "the client is still counted"
     );
@@ -33,10 +24,7 @@ fn a_lost_intake_link_reopens_and_keeps_its_viewers_until_the_new_link_reports()
 
 #[test]
 fn a_reopened_link_lost_before_it_reports_gives_up() {
-    let remote = MachineRemote {
-        end_disconnected_after_min: Some(30),
-        ..enabled()
-    };
+    let remote = MachineRemote { end_disconnected_after_min: Some(30), ..enabled() };
     let mut run = remote_run(remote);
     run.anna_in_background(7, 2);
     run.on(Input::IntakeOpen { uid: ANNA });
@@ -52,10 +40,7 @@ fn a_reopened_link_lost_before_it_reports_gives_up() {
 
 #[test]
 fn a_reopen_that_gives_up_zeroes_its_viewers_and_the_next_login_opens_it() {
-    let remote = MachineRemote {
-        end_disconnected_after_min: Some(30),
-        ..enabled()
-    };
+    let remote = MachineRemote { end_disconnected_after_min: Some(30), ..enabled() };
     let mut run = remote_run(remote);
     run.anna_in_background(7, 2);
     run.on(Input::IntakeOpen { uid: ANNA });
@@ -124,17 +109,8 @@ fn a_login_waiting_on_a_reopen_that_gives_up_is_refused() {
     );
     run.after(REFUSE_DELAY);
     let effects = run.on(Input::IntakeLost { uid: ANNA });
-    assert!(
-        !(effects.iter()).any(|e| matches!(e, Effect::Log(Level::Warn, _))),
-        "{effects:?}"
-    );
-    assert!(
-        effects.contains(&front(FrontEvent::Denied {
-            conn: 8,
-            backoff_s: 0
-        })),
-        "{effects:?}"
-    );
+    assert!(!(effects.iter()).any(|e| matches!(e, Effect::Log(Level::Warn, _))), "{effects:?}");
+    assert!(effects.contains(&front(FrontEvent::Denied { conn: 8, backoff_s: 0 })), "{effects:?}");
     assert_eq!(run.fire(Timer::Handover(8)), [], "nothing left to deny");
 }
 
@@ -172,19 +148,9 @@ fn a_ready_for_a_login_whose_session_ended_is_denied_and_not_forwarded() {
     run.removed("c2", Some("g1"));
     assert_eq!(
         quiet(run.on(ready(7, "anna"))),
-        [
-            front(FrontEvent::Denied {
-                conn: 7,
-                backoff_s: 0
-            }),
-            Effect::DropConn { conn: 7 },
-        ]
+        [front(FrontEvent::Denied { conn: 7, backoff_s: 0 }), Effect::DropConn { conn: 7 },]
     );
-    assert_eq!(
-        run.after(HANDOVER_DEADLINE).fire(Timer::Handover(7)),
-        [],
-        "nothing left to deny"
-    );
+    assert_eq!(run.after(HANDOVER_DEADLINE).fire(Timer::Handover(7)), [], "nothing left to deny");
 }
 
 #[test]
@@ -198,10 +164,7 @@ fn a_login_waiting_as_a_viewed_link_drops_hurries_its_reopen() {
     run.verify(8, 3, "anna", ANNA);
     assert_eq!(
         run.on(Input::IntakeLost { uid: ANNA }),
-        [
-            Effect::ReopenIntake { uid: ANNA },
-            Effect::OpenIntake { uid: ANNA },
-        ]
+        [Effect::ReopenIntake { uid: ANNA }, Effect::OpenIntake { uid: ANNA },]
     );
 }
 
@@ -212,10 +175,7 @@ fn a_link_closing_as_its_unviewed_session_ends_logs_and_arms_nothing() {
     run.viewers(ANNA, 0);
     let ended = run
         .after(Duration::from_secs(30 * 60))
-        .fire(Timer::Disconnected {
-            id: "c2".into(),
-            generation: 1,
-        });
+        .fire(Timer::Disconnected { id: "c2".into(), generation: 1 });
     assert_eq!(quiet(ended), [Effect::TerminateSession("c2".into())]);
     assert_eq!(run.on(Input::IntakeLost { uid: ANNA }), []);
 }
@@ -250,10 +210,7 @@ fn recovery_opens_links_only_for_remote_group_members() {
         [link_look_up(ANNA, "anna"), link_look_up(CARL, "carl")]
     );
     assert_eq!(run.on(link_member(CARL, Some(CARL), false)), []);
-    assert_eq!(
-        run.on(link_member(ANNA, Some(ANNA), true)),
-        [Effect::OpenIntake { uid: ANNA }]
-    );
+    assert_eq!(run.on(link_member(ANNA, Some(ANNA), true)), [Effect::OpenIntake { uid: ANNA }]);
     assert_eq!(
         run.on(link_member(CARL, Some(BERT), true)),
         [],
@@ -266,10 +223,7 @@ fn a_link_look_up_that_fails_still_opens_the_link() {
     let mut run = Run::machine(config(enabled()));
     let found = vec![logind("c1", "anna", ANNA, 7, "user", "reprise-login")];
     run.d.recover(found, Some("c1"));
-    assert_eq!(
-        run.on(link_member(ANNA, None, false)),
-        [Effect::OpenIntake { uid: ANNA }]
-    );
+    assert_eq!(run.on(link_member(ANNA, None, false)), [Effect::OpenIntake { uid: ANNA }]);
 }
 
 #[test]

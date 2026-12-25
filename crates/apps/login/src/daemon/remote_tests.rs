@@ -25,17 +25,11 @@ const BERT: u32 = 1002;
 const CARL: u32 = 1003;
 
 fn config(remote: MachineRemote) -> MachineConfig {
-    MachineConfig {
-        remote,
-        ..MachineConfig::default()
-    }
+    MachineConfig { remote, ..MachineConfig::default() }
 }
 
 pub(super) fn enabled() -> MachineRemote {
-    MachineRemote {
-        enabled: true,
-        ..MachineRemote::default()
-    }
+    MachineRemote { enabled: true, ..MachineRemote::default() }
 }
 
 /// Nothing recovered, the greeter up as worker 1.
@@ -61,12 +55,7 @@ fn peer(n: u8) -> SocketAddr {
 }
 
 fn authenticate(conn: u64, from: u8, user: &str, secret: Secret) -> Input {
-    Input::Front(FrontRequest::Authenticate {
-        conn,
-        peer: peer(from),
-        user: user.into(),
-        secret,
-    })
+    Input::Front(FrontRequest::Authenticate { conn, peer: peer(from), user: user.into(), secret })
 }
 
 fn tls(conn: u64, user: &str, password: &str) -> Input {
@@ -74,12 +63,7 @@ fn tls(conn: u64, user: &str, password: &str) -> Input {
 }
 
 fn tls_from(conn: u64, from: u8, user: &str, password: &str) -> Input {
-    authenticate(
-        conn,
-        from,
-        user,
-        Secret::Password(Zeroizing::new(password.into())),
-    )
+    authenticate(conn, from, user, Secret::Password(Zeroizing::new(password.into())))
 }
 
 fn nla(conn: u64, user: &str, password: &str) -> Input {
@@ -87,34 +71,20 @@ fn nla(conn: u64, user: &str, password: &str) -> Input {
 }
 
 fn nla_from(conn: u64, from: u8, user: &str, password: &str) -> Input {
-    authenticate(
-        conn,
-        from,
-        user,
-        Secret::Delegated(Zeroizing::new(password.into())),
-    )
+    authenticate(conn, from, user, Secret::Delegated(Zeroizing::new(password.into())))
 }
 
 fn armed(conn: u64) -> Vec<Effect> {
     vec![
-        Effect::Arm {
-            timer: Timer::Refuse(conn),
-            after: REFUSE_DELAY,
-        },
-        Effect::Arm {
-            timer: Timer::Handover(conn),
-            after: HANDOVER_DEADLINE,
-        },
+        Effect::Arm { timer: Timer::Refuse(conn), after: REFUSE_DELAY },
+        Effect::Arm { timer: Timer::Handover(conn), after: HANDOVER_DEADLINE },
     ]
 }
 
 fn looked_up(conn: u64, user: &str) -> Vec<Effect> {
     let mut effects = armed(conn);
     effects.push(Effect::LookUp {
-        key: LookUpKey::Conn {
-            conn,
-            generation: 0,
-        },
+        key: LookUpKey::Conn { conn, generation: 0 },
         user: user.into(),
         groups: vec!["reprise-remote".into()],
     });
@@ -130,20 +100,12 @@ fn link_look_up(uid: u32, user: &str) -> Effect {
 }
 
 fn link_member(uid: u32, found: Option<u32>, member: bool) -> Input {
-    Input::Member {
-        key: LookUpKey::Link(uid),
-        uid: found,
-        member,
-        failed: false,
-    }
+    Input::Member { key: LookUpKey::Link(uid), uid: found, member, failed: false }
 }
 
 fn member(conn: u64, uid: u32) -> Input {
     Input::Member {
-        key: LookUpKey::Conn {
-            conn,
-            generation: 0,
-        },
+        key: LookUpKey::Conn { conn, generation: 0 },
         uid: Some(uid),
         member: true,
         failed: false,
@@ -164,10 +126,7 @@ fn remote_spawn(w: u32, mode: Mode, user: &str, from: u8) -> Vec<Effect> {
 }
 
 pub(super) fn to_worker(w: u32, msg: ToWorker) -> Effect {
-    Effect::ToWorker {
-        worker: WorkerId(w),
-        msg,
-    }
+    Effect::ToWorker { worker: WorkerId(w), msg }
 }
 
 fn password(text: &str) -> ToWorker {
@@ -176,18 +135,8 @@ fn password(text: &str) -> ToWorker {
 
 fn background_start(w: u32, vt: u16) -> Vec<Effect> {
     vec![
-        to_worker(
-            w,
-            ToWorker::Start {
-                vt,
-                background: true,
-                interface: None,
-            },
-        ),
-        Effect::Arm {
-            timer: Timer::Start(WorkerId(w)),
-            after: START_WAIT,
-        },
+        to_worker(w, ToWorker::Start { vt, background: true, interface: None }),
+        Effect::Arm { timer: Timer::Start(WorkerId(w)), after: START_WAIT },
     ]
 }
 
@@ -204,32 +153,20 @@ pub(super) fn ready(conn: u64, user: &str) -> Input {
 }
 
 fn ready_from(conn: u64, from: u8, user: &str) -> Input {
-    Input::FrontReady {
-        conn,
-        user: user.into(),
-        peer: Some(peer(from).ip()),
-    }
+    Input::FrontReady { conn, user: user.into(), peer: Some(peer(from).ip()) }
 }
 
 fn failed(kind: ErrorKind, text: &str) -> FromWorker {
-    FromWorker::Failed {
-        kind,
-        text: text.into(),
-    }
+    FromWorker::Failed { kind, text: text.into() }
 }
 
 pub(super) fn quiet(effects: Vec<Effect>) -> Vec<Effect> {
-    (effects.into_iter())
-        .filter(|e| !matches!(e, Effect::Log(..)))
-        .collect()
+    (effects.into_iter()).filter(|e| !matches!(e, Effect::Log(..))).collect()
 }
 
 pub(super) fn disconnect_arm(id: &str, generation: u32, min: u32) -> Effect {
     Effect::Arm {
-        timer: Timer::Disconnected {
-            id: id.into(),
-            generation,
-        },
+        timer: Timer::Disconnected { id: id.into(), generation },
         after: Duration::from_secs(u64::from(min) * 60),
     }
 }
@@ -257,14 +194,8 @@ impl Run {
     /// `Authenticated` gave.
     pub(super) fn verify(&mut self, conn: u64, w: u32, user: &str, uid: u32) -> Vec<Effect> {
         assert_eq!(self.on(tls(conn, user, "pw")), looked_up(conn, user));
-        assert_eq!(
-            self.on(member(conn, uid)),
-            remote_spawn(w, Mode::Remote, user, 1)
-        );
-        assert_eq!(
-            self.worker(w, secret("Password: ")),
-            [to_worker(w, password("pw"))]
-        );
+        assert_eq!(self.on(member(conn, uid)), remote_spawn(w, Mode::Remote, user, 1));
+        assert_eq!(self.worker(w, secret("Password: ")), [to_worker(w, password("pw"))]);
         self.worker(w, authed(user, uid))
     }
 
@@ -274,10 +205,7 @@ impl Run {
         let mut want = vec![front(FrontEvent::Verified { conn })];
         want.extend(background_start(w, 7));
         assert_eq!(self.verify(conn, w, "anna", ANNA), want);
-        let mut want = vec![
-            Effect::OpenIntake { uid: ANNA },
-            Effect::Inhibit(Inhibit::Idle),
-        ];
+        let mut want = vec![Effect::OpenIntake { uid: ANNA }, Effect::Inhibit(Inhibit::Idle)];
         if let Some(min) = self.d.config.remote.end_disconnected_after_min {
             want.insert(0, disconnect_arm("c2", 1, min));
         }
@@ -310,10 +238,7 @@ pub(super) fn front_on() -> Effect {
 /// Anna's background session `c2`, started at the run's start for a login that then went,
 /// with no client, its `Disconnected` timer armed for 30 minutes as generation 1.
 fn anna_unviewed_for_30() -> Run {
-    let mut run = remote_run(MachineRemote {
-        end_disconnected_after_min: Some(30),
-        ..enabled()
-    });
+    let mut run = remote_run(MachineRemote { end_disconnected_after_min: Some(30), ..enabled() });
     run.anna_in_background(7, 2);
     run.gone(7);
     run

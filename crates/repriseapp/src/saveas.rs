@@ -21,16 +21,8 @@ pub const QUALITY_ROW_H: i32 = combo::COMBO_H + 8;
 
 /// In Files of type's order. JPEG XL takes `[screenshot]`'s default settings.
 pub fn types(quality: u8) -> [Still; 4] {
-    let jxl = ScreenshotConfig {
-        format: ShotFormat::Jxl,
-        ..Default::default()
-    };
-    [
-        Still::Png(PngLevel::Default),
-        Still::Jpg(quality),
-        jxl.still(),
-        Still::Bmp,
-    ]
+    let jxl = ScreenshotConfig { format: ShotFormat::Jxl, ..Default::default() };
+    [Still::Png(PngLevel::Default), Still::Jpg(quality), jxl.still(), Still::Bmp]
 }
 
 /// By the extension; None for a type Save As does not write.
@@ -71,12 +63,8 @@ pub fn filters() -> Vec<String> {
 
 /// The row is greyed unless JPEG is picked.
 pub fn add_quality_row(dlg: &mut FileDlg, quality: u8) {
-    let names = [
-        tr!("quality-best"),
-        tr!("quality-high"),
-        tr!("quality-good"),
-        tr!("quality-small"),
-    ];
+    let names =
+        [tr!("quality-best"), tr!("quality-high"), tr!("quality-good"), tr!("quality-small")];
     let names: Vec<&str> = names.iter().map(String::as_str).collect();
     let at = QUALITIES.iter().position(|&q| q == quality).unwrap_or(1);
     let field = Rect::new(
@@ -93,16 +81,10 @@ pub fn add_quality_row(dlg: &mut FileDlg, quality: u8) {
             filedlg::FIELD_X - filedlg::ROW_LABEL_X,
             &tr!("quality-label"),
         ),
-        Item::new(
-            QUALITY,
-            field,
-            Control::Combo(Combo::new(&names, at, names.len())),
-        ),
+        Item::new(QUALITY, field, Control::Combo(Combo::new(&names, at, names.len()))),
     ]);
     dlg.set_extra(row, QUALITY_ROW_H);
-    let jpeg = types(quality)
-        .iter()
-        .position(|t| matches!(t, Still::Jpg(_)));
+    let jpeg = types(quality).iter().position(|t| matches!(t, Still::Jpg(_)));
     dlg.set_extra_types(jpeg.into_iter().collect());
 }
 
@@ -112,18 +94,16 @@ pub fn start_on(dlg: &mut FileDlg, path: &Path, quality: u8) {
     let own = still_of(path, quality).and_then(|how| types.iter().position(|t| *t == how));
     let name = match own {
         Some(_) => path.file_name().map(|n| n.to_string_lossy().into_owned()),
-        None => path
-            .file_stem()
-            .map(|s| format!("{}.{}", s.to_string_lossy(), types[0].extension())),
+        None => {
+            path.file_stem().map(|s| format!("{}.{}", s.to_string_lossy(), types[0].extension()))
+        }
     };
     dlg.set_file_name(&name.unwrap_or_default());
     dlg.set_filter(own.unwrap_or(0));
 }
 
 pub fn quality(dlg: &FileDlg) -> Option<u8> {
-    dlg.extra()
-        .and_then(|f| f.combo_selected(QUALITY))
-        .and_then(|i| QUALITIES.get(i).copied())
+    dlg.extra().and_then(|f| f.combo_selected(QUALITY)).and_then(|i| QUALITIES.get(i).copied())
 }
 
 /// The path and type to write: the name's own type, else Files of type's with its extension added;
@@ -152,12 +132,10 @@ impl<T: Send + 'static> Worker<T> {
         work: impl FnOnce() -> Result<T, String> + Send + 'static,
     ) -> std::io::Result<Worker<T>> {
         let (poster, answer) = Poster::channel(waker);
-        std::thread::Builder::new()
-            .name(name.into())
-            .spawn(move || {
-                let run = std::panic::AssertUnwindSafe(work);
-                poster.post(std::panic::catch_unwind(run).ok());
-            })?;
+        std::thread::Builder::new().name(name.into()).spawn(move || {
+            let run = std::panic::AssertUnwindSafe(work);
+            poster.post(std::panic::catch_unwind(run).ok());
+        })?;
         Ok(Worker(answer))
     }
 
@@ -187,14 +165,8 @@ mod tests {
     #[test]
     fn save_as_adds_the_types_extension_only_when_missing() {
         let p = PathBuf::from("/home/u/Pictures/cat");
-        assert_eq!(
-            with_ext(p.clone(), &Still::Jpg(90)),
-            PathBuf::from("/home/u/Pictures/cat.jpg")
-        );
-        assert_eq!(
-            with_ext(p, &types(90)[2]),
-            PathBuf::from("/home/u/Pictures/cat.jxl")
-        );
+        assert_eq!(with_ext(p.clone(), &Still::Jpg(90)), PathBuf::from("/home/u/Pictures/cat.jpg"));
+        assert_eq!(with_ext(p, &types(90)[2]), PathBuf::from("/home/u/Pictures/cat.jxl"));
         let png = PathBuf::from("/home/u/Pictures/cat.PNG");
         assert_eq!(with_ext(png.clone(), &Still::Bmp), png);
     }
@@ -207,10 +179,7 @@ mod tests {
         {
             let label = &filters()[row];
             let pattern = filedlg::type_pattern(label).unwrap();
-            assert!(
-                filedlg::pattern_keeps(pattern, &format!("a.{ext}")),
-                "{label} names .{ext}"
-            );
+            assert!(filedlg::pattern_keeps(pattern, &format!("a.{ext}")), "{label} names .{ext}");
         }
     }
 
@@ -278,10 +247,7 @@ mod tests {
         }
         assert_eq!((dlg.filter(), dlg.file_name()), (0, "scan.png"));
         let (path, how) = picked(Some(&dlg), PathBuf::from("/home/u/scan.png"), 90);
-        assert_eq!(
-            (path, how),
-            (PathBuf::from("/home/u/scan.png"), types(90)[0])
-        );
+        assert_eq!((path, how), (PathBuf::from("/home/u/scan.png"), types(90)[0]));
     }
 
     #[test]
@@ -296,16 +262,9 @@ mod tests {
         let mut woke = false;
         let until = std::time::Instant::now() + std::time::Duration::from_secs(60);
         while !woke && std::time::Instant::now() < until {
-            events
-                .dispatch(Some(std::time::Duration::from_secs(1)), &mut woke)
-                .unwrap();
+            events.dispatch(Some(std::time::Duration::from_secs(1)), &mut woke).unwrap();
         }
         assert!(woke, "the worker's end wakes the loop");
-        assert_eq!(
-            w.ended(),
-            Some(Err(
-                "The picture stopped encoding before it was done.".into()
-            ))
-        );
+        assert_eq!(w.ended(), Some(Err("The picture stopped encoding before it was done.".into())));
     }
 }

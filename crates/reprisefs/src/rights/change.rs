@@ -232,10 +232,7 @@ impl Stays {
 
 fn links_in(dir: &Path) -> Vec<PathBuf> {
     let items = std::fs::read_dir(dir).into_iter().flatten().flatten();
-    items
-        .filter(|it| it.file_type().is_ok_and(|t| t.is_symlink()))
-        .map(|it| it.path())
-        .collect()
+    items.filter(|it| it.file_type().is_ok_and(|t| t.is_symlink())).map(|it| it.path()).collect()
 }
 
 /// What `path` leads to, links followed.
@@ -368,13 +365,7 @@ impl Choices {
     }
 
     pub fn picked(&self, change: Change, inside: bool) -> Picked {
-        Picked {
-            change,
-            inside,
-            items: self.ids.clone(),
-            stays: Arc::default(),
-            umask: self.umask,
-        }
+        Picked { change, inside, items: self.ids.clone(), stays: Arc::default(), umask: self.umask }
     }
 
     pub fn has_folder(&self) -> bool {
@@ -448,12 +439,9 @@ impl Choices {
 
     /// Whether [`Choices::home`] may say more once a choice is picked, for the room it takes.
     pub fn home_may_pass(&self) -> bool {
-        self.offered().iter().any(|a| {
-            self.passed_inside(Change {
-                group: Some(*a),
-                others: Some(*a),
-            })
-        })
+        self.offered()
+            .iter()
+            .any(|a| self.passed_inside(Change { group: Some(*a), others: Some(*a) }))
     }
 
     /// Whether `access`, picked for the group (`k` 0) or everyone else (1) of folders that show it
@@ -540,9 +528,7 @@ impl Choices {
             };
             super::kept_after(&(folder.into(), 0), line)
         });
-        (why.into_iter().map(|line| (line, 0)))
-            .chain(closed)
-            .collect()
+        (why.into_iter().map(|line| (line, 0))).chain(closed).collect()
     }
 }
 
@@ -590,10 +576,7 @@ fn closed_above(path: &Path, gid: u32) -> Vec<(String, Out)> {
     let innermost = |out| closed.iter().find(|(_, o)| *o == out);
     let deciding = match innermost(Out::Both).or_else(|| innermost(Out::AllButItsGroup)) {
         Some(both) => vec![both],
-        None => [Out::Group, Out::Others]
-            .into_iter()
-            .filter_map(innermost)
-            .collect(),
+        None => [Out::Group, Out::Others].into_iter().filter_map(innermost).collect(),
     };
     let named = |(dir, out): &(&Path, Out)| {
         let name = dir.file_name().unwrap_or(dir.as_os_str());
@@ -688,12 +671,7 @@ impl Held {
             _ => ForNew::Umask,
         };
         let file = fd.into();
-        Ok(Held {
-            file,
-            at,
-            st,
-            for_new,
-        })
+        Ok(Held { file, at, st, for_new })
     }
 
     fn open(dir: BorrowedFd, name: &CStr) -> io::Result<Held> {
@@ -721,10 +699,7 @@ impl Held {
     }
 
     fn stand(&self) -> Stand {
-        Stand {
-            mode: self.mode(),
-            passed: self.for_new.passed(),
-        }
+        Stand { mode: self.mode(), passed: self.for_new.passed() }
     }
 
     fn write(&mut self, to: Wanted) -> io::Result<()> {
@@ -754,10 +729,7 @@ impl Held {
     }
 
     fn same(&self) -> Wanted {
-        Wanted {
-            stand: self.stand(),
-            unnoted: 0,
-        }
+        Wanted { stand: self.stand(), unnoted: 0 }
     }
 
     /// What `picked` makes of it, and why it keeps part of what it has or all.
@@ -855,10 +827,7 @@ impl Default for Room {
 
 impl Room {
     pub fn of(most: u64) -> Room {
-        Room {
-            taken: Arc::default(),
-            most,
-        }
+        Room { taken: Arc::default(), most }
     }
 
     /// Counts what Undo keeps of [`allow_inside`] of the same `path` and `picked`.
@@ -939,11 +908,7 @@ struct Level {
 
 impl Walk<'_> {
     fn new(picked: &Picked, writes: Writes) -> Walk<'_> {
-        Walk {
-            picked,
-            writes,
-            kept: Vec::new(),
-        }
+        Walk { picked, writes, kept: Vec::new() }
     }
 
     fn write(&mut self, held: &mut Held, rel: &Path, to: Wanted) {
@@ -1140,18 +1105,12 @@ pub(crate) fn allow_inside(
         false => name.join(rel),
     };
     let undo = match walk.writes {
-        Writes::Noted(all) if !all.is_empty() => Some(Undoable::Allowed {
-            path: path.into(),
-            items: all.into(),
-        }),
+        Writes::Noted(all) if !all.is_empty() => {
+            Some(Undoable::Allowed { path: path.into(), items: all.into() })
+        }
         _ => None,
     };
-    Ok(Allowed {
-        undo,
-        kept: (walk.kept.into_iter())
-            .map(|(rel, k)| (shown(rel), k))
-            .collect(),
-    })
+    Ok(Allowed { undo, kept: (walk.kept.into_iter()).map(|(rel, k)| (shown(rel), k)).collect() })
 }
 
 /// Gives each of `items` its mode back, the last written first; returns the reversal, and a message
@@ -1171,11 +1130,7 @@ pub(crate) fn take_back(path: &Path, items: &[Moded]) -> io::Result<(Vec<Moded>,
         }
         .and_then(|mut held| given_back(&mut held, it));
         match done {
-            Ok(()) => back.push(Moded {
-                was: it.left,
-                left: it.was,
-                ..it.clone()
-            }),
+            Ok(()) => back.push(Moded { was: it.left, left: it.was, ..it.clone() }),
             Err(e) => {
                 let shown = match it.rel.as_os_str().is_empty() {
                     true => name.to_path_buf(),
@@ -1203,21 +1158,13 @@ pub(crate) fn take_back(path: &Path, items: &[Moded]) -> io::Result<(Vec<Moded>,
 fn under(top: &Held, rel: &Path) -> io::Result<Held> {
     let resolve = libc::RESOLVE_BENEATH | libc::RESOLVE_NO_SYMLINKS | libc::RESOLVE_NO_XDEV;
     let flags = libc::O_PATH | libc::O_NOFOLLOW;
-    Held::new(at::open_resolved(
-        top.file.as_fd(),
-        &at::c_path(rel)?,
-        flags,
-        resolve,
-    )?)
+    Held::new(at::open_resolved(top.file.as_fd(), &at::c_path(rel)?, flags, resolve)?)
 }
 
 fn given_back(held: &mut Held, it: &Moded) -> io::Result<()> {
     let now = held.stand();
     // The owner's, the group's and everyone else's bits only: no Undo makes a set-user program.
-    let was = Stand {
-        mode: now.mode & !0o777 | it.was.mode & 0o777,
-        ..it.was
-    };
+    let was = Stand { mode: now.mode & !0o777 | it.was.mode & 0o777, ..it.was };
     let same = held.id() == it.id && held.st.st_gid == it.group;
     if same && now == was {
         return Ok(());
@@ -1229,10 +1176,7 @@ fn given_back(held: &mut Held, it: &Moded) -> io::Result<()> {
     if (now.mode ^ was.mode) & 0o070 != 0 && super::own_list(&held.at)?.is_some() {
         return Err(io::Error::other(Kept::OwnList.why()));
     }
-    held.write(Wanted {
-        stand: was,
-        unnoted: 0,
-    })
+    held.write(Wanted { stand: was, unnoted: 0 })
 }
 
 #[cfg(test)]

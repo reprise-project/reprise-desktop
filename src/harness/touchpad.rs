@@ -139,30 +139,22 @@ impl Harness {
         held: impl FnOnce(&mut Harness),
         after: &[(f64, f64)],
     ) {
-        let at = |i: usize, dx, dy| Swipe {
-            ms: 1000 + 10 * i as u32,
-            fingers,
-            dx,
-            dy,
-        };
+        let at = |i: usize, dx, dy| Swipe { ms: 1000 + 10 * i as u32, fingers, dx, dy };
         let begin = at(0, 0.0, 0.0);
-        self.state
-            .process_input::<Touchpad>(InputEvent::GestureSwipeBegin { event: begin });
+        self.state.process_input::<Touchpad>(InputEvent::GestureSwipeBegin { event: begin });
         let mut i = 0;
         let mut step = |h: &mut Harness, steps: &[(f64, f64)]| {
             for &(dx, dy) in steps {
                 i += 1;
                 let event = at(i, dx, dy);
-                h.state
-                    .process_input::<Touchpad>(InputEvent::GestureSwipeUpdate { event });
+                h.state.process_input::<Touchpad>(InputEvent::GestureSwipeUpdate { event });
             }
         };
         step(self, before);
         held(self);
         step(self, after);
         let end = at(before.len() + after.len() + 1, 0.0, 0.0);
-        self.state
-            .process_input::<Touchpad>(InputEvent::GestureSwipeEnd { event: end });
+        self.state.process_input::<Touchpad>(InputEvent::GestureSwipeEnd { event: end });
         self.dispatch();
     }
 }

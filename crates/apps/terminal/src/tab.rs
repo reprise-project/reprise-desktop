@@ -121,10 +121,7 @@ pub const TITLE_MAX: usize = 256;
 /// Cut at [`TITLE_MAX`] chars, without control, bidi or zero-width characters.
 fn shown_title(t: &str) -> String {
     let format = |c: char| matches!(c, '\u{61c}' | '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{2069}' | '\u{feff}');
-    t.chars()
-        .filter(|&c| !c.is_control() && !format(c))
-        .take(TITLE_MAX)
-        .collect()
+    t.chars().filter(|&c| !c.is_control() && !format(c)).take(TITLE_MAX).collect()
 }
 
 /// By its file name.
@@ -148,8 +145,7 @@ fn runs_command(args: &[String]) -> bool {
 
 /// `/` for the root.
 fn folder_label(dir: &Path) -> String {
-    dir.file_name()
-        .map_or_else(|| "/".to_owned(), |n| shown_title(&n.to_string_lossy()))
+    dir.file_name().map_or_else(|| "/".to_owned(), |n| shown_title(&n.to_string_lossy()))
 }
 
 /// How many host ticks after the PTY's last news a tab rereads its foreground, so a program
@@ -174,10 +170,7 @@ pub fn any_busy() -> bool {
 }
 
 fn forget(leader: Leader) {
-    RUNNING
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .retain(|&l| l != leader);
+    RUNNING.lock().unwrap_or_else(|e| e.into_inner()).retain(|&l| l != leader);
 }
 
 pub struct Tab {
@@ -243,37 +236,20 @@ impl Tab {
         };
         let window = window_size(size, cell);
         let pty = tty::new(&options, window, 0)?;
-        let leader = Leader {
-            pid: pty.child().id(),
-            runs: launch.runs,
-        };
+        let leader = Leader { pid: pty.child().id(), runs: launch.runs };
         let osc7 = Arc::new(Mutex::new(None));
-        let reader = cwd::Reader::new(
-            pty.file().try_clone()?,
-            leader,
-            cwd::hostname(),
-            osc7.clone(),
-        );
+        let reader =
+            cwd::Reader::new(pty.file().try_clone()?, leader, cwd::hostname(), osc7.clone());
         let links = reader.opened();
         let pty = Watched { pty, reader };
         let inbox = Arc::new(Mutex::new(Inbox::default()));
-        let proxy = Proxy {
-            inbox: inbox.clone(),
-            waker,
-        };
-        let term = Term::new(
-            Config::default(),
-            &TermSize::new(size.0, size.1),
-            proxy.clone(),
-        );
+        let proxy = Proxy { inbox: inbox.clone(), waker };
+        let term = Term::new(Config::default(), &TermSize::new(size.0, size.1), proxy.clone());
         let term = Arc::new(FairMutex::new(term));
         let event_loop = EventLoop::new(term.clone(), proxy, pty, true, false)?;
         let notifier = Notifier(event_loop.channel());
         event_loop.spawn();
-        RUNNING
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .push(leader);
+        RUNNING.lock().unwrap_or_else(|e| e.into_inner()).push(leader);
         Ok(Tab {
             term,
             notifier,
@@ -306,9 +282,7 @@ impl Tab {
 
     /// The shell's own, read without touching its file system; None once the shell ended.
     pub fn dir(&self) -> Option<PathBuf> {
-        (self.exit.is_none())
-            .then(|| cwd::cwd_of(self.leader.at_work()))
-            .flatten()
+        (self.exit.is_none()).then(|| cwd::cwd_of(self.leader.at_work())).flatten()
     }
 
     pub fn busy(&self) -> bool {
@@ -366,10 +340,7 @@ impl Tab {
         };
         self.term.lock().set_options(Config {
             scrolling_history: s.scrollback,
-            default_cursor_style: CursorStyle {
-                shape,
-                blinking: s.blink,
-            },
+            default_cursor_style: CursorStyle { shape, blinking: s.blink },
             ..Config::default()
         });
     }
@@ -538,11 +509,7 @@ impl Tab {
             i if i == NamedColor::Cursor as usize => scheme.accents.cursor,
             _ => scheme.fg,
         };
-        Rgb {
-            r: ours.r,
-            g: ours.g,
-            b: ours.b,
-        }
+        Rgb { r: ours.r, g: ours.g, b: ours.b }
     }
 
     #[cfg(test)]
@@ -705,10 +672,7 @@ mod tests {
 
     #[test]
     fn a_title_loses_its_bidi_and_zero_width_characters() {
-        assert_eq!(
-            shown_title("a\u{202e}b\u{200b}c\u{2066}d\u{feff}e\u{61c}"),
-            "abcde"
-        );
+        assert_eq!(shown_title("a\u{202e}b\u{200b}c\u{2066}d\u{feff}e\u{61c}"), "abcde");
     }
 
     #[test]
@@ -726,21 +690,12 @@ mod tests {
     #[test]
     fn a_store_over_the_cap_is_dropped() {
         let inbox = Arc::new(Mutex::new(Inbox::default()));
-        let proxy = Proxy {
-            inbox: inbox.clone(),
-            waker: Waker::noop(),
-        };
+        let proxy = Proxy { inbox: inbox.clone(), waker: Waker::noop() };
         let store = |n| TermEvent::ClipboardStore(ClipboardType::Clipboard, "x".repeat(n));
         proxy.send_event(store(STORE_MAX + 1));
         assert_eq!(inbox.lock().unwrap().copied.clipboard, None);
         proxy.send_event(store(STORE_MAX));
-        let kept = inbox
-            .lock()
-            .unwrap()
-            .copied
-            .clipboard
-            .as_ref()
-            .map(String::len);
+        let kept = inbox.lock().unwrap().copied.clipboard.as_ref().map(String::len);
         assert_eq!(kept, Some(STORE_MAX));
     }
 

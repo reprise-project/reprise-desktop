@@ -52,9 +52,10 @@ pub(super) fn draw_start_pill(
     if !labelled {
         return;
     }
-    let reach = spec.shadow.map_or(0, |sh| {
-        sh.dx.abs().max(sh.dy.abs()) + sh.soft.map_or(0, |soft| soft.size / 2)
-    }) * s;
+    let reach = spec
+        .shadow
+        .map_or(0, |sh| sh.dx.abs().max(sh.dy.abs()) + sh.soft.map_or(0, |soft| soft.size / 2))
+        * s;
     let at = Rect::new(
         label.x - reach,
         label.y - reach,
@@ -102,13 +103,8 @@ pub(super) fn draw_orb(
             let reach = past.height;
             let above = Rect::new(st.x, hang - reach, st.width, reach);
             style.draw(canvas, at(above), Part::StartAbove, look, s);
-            let button = orb_box(
-                style,
-                layout,
-                Rect::new(st.x, st.y + hang, st.width, st.height),
-                look,
-                s,
-            );
+            let button =
+                orb_box(style, layout, Rect::new(st.x, st.y + hang, st.width, st.height), look, s);
             style.draw(canvas, at(button), Part::StartButton, look, s);
             let glow = at(Rect::new(st.x, h + hang, st.width, reach - hang));
             canvas.with_rows_flipped(glow, |c| {
@@ -153,10 +149,7 @@ fn mark_ink(style: &Style, look: State) -> Color {
 /// the disc stands past the bar ([`TaskbarLayout::start_disc`]), else centred on a whole design
 /// pixel.
 fn orb_box(style: &Style, layout: &TaskbarLayout, st: Rect, look: State, s: i32) -> Rect {
-    let Some(h) = style
-        .part(Part::StartButton)
-        .map(|i| design_size(i, look).1)
-    else {
+    let Some(h) = style.part(Part::StartButton).map(|i| design_size(i, look).1) else {
         return st;
     };
     let down = match layout.start_disc {

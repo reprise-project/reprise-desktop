@@ -50,10 +50,7 @@ impl TimeField {
     }
 
     pub fn hm(h: u32, m: u32, twelve: bool) -> TimeField {
-        TimeField {
-            seconds: false,
-            ..TimeField::new(h, m, 0, twelve)
-        }
+        TimeField { seconds: false, ..TimeField::new(h, m, 0, twelve) }
     }
 
     fn parts(&self) -> usize {
@@ -171,11 +168,7 @@ impl TimeField {
     /// With each part's byte range.
     pub fn text(&self) -> (String, Vec<std::ops::Range<usize>>) {
         let (hour, am_pm) = if self.twelve {
-            let h12 = if self.h.is_multiple_of(12) {
-                12
-            } else {
-                self.h % 12
-            };
+            let h12 = if self.h.is_multiple_of(12) { 12 } else { self.h % 12 };
             (h12.to_string(), Some(if self.h < 12 { "AM" } else { "PM" }))
         } else {
             (format!("{:02}", self.h), None)
@@ -212,11 +205,7 @@ pub struct Layout {
 pub fn layout(r: Rect, cm: &ControlMetrics) -> Layout {
     if cm.buddy_spin_inside {
         let up_down = updown::buddy_layout(r, cm);
-        return Layout {
-            field: r,
-            up: up_down.up,
-            down: up_down.down,
-        };
+        return Layout { field: r, up: up_down.up, down: up_down.down };
     }
     let field = Rect::new(r.x, r.y, r.width - cm.buddy_spin - 1, r.height);
     let col = Rect::new(field.right() + 1, r.y, cm.buddy_spin, r.height - 2);
@@ -258,20 +247,12 @@ fn runs<'a>(
         let sep = &shown[end..r.start];
         if sep == ":" {
             x += s;
-            out.push(Run {
-                x,
-                text: sep,
-                part: None,
-            });
+            out.push(Run { x, text: sep, part: None });
             x += text.measure(sep, false, px) + s;
         } else if !sep.is_empty() {
             x += text.measure(sep, false, px) - s;
         }
-        out.push(Run {
-            x,
-            text: &shown[r.clone()],
-            part: Some(k),
-        });
+        out.push(Run { x, text: &shown[r.clone()], part: Some(k) });
         x += text.measure(&shown[r.clone()], false, px);
         end = r.end;
     }
@@ -322,23 +303,11 @@ pub fn draw(
 ) {
     let Paint { cs, s, .. } = *p;
     let field = lay.field.scaled(s);
-    draw_spin_field(
-        c,
-        p,
-        field,
-        lay.up.scaled(s),
-        lay.down.scaled(s),
-        tf.enabled,
-    );
+    draw_spin_field(c, p, field, lay.up.scaled(s), lay.down.scaled(s), tf.enabled);
     let inner = field.inset(2 * s);
     // Up to the buttons when they stand inside the frame.
     let right = inner.right().min(lay.up.x * s);
-    let tr = Rect::new(
-        text_x(lay) * s,
-        inner.y,
-        right - text_x(lay) * s,
-        inner.height,
-    );
+    let tr = Rect::new(text_x(lay) * s, inner.y, right - text_x(lay) * s, inner.height);
     let (shown, ranges) = tf.text();
     let lh = p.text.len(crate::classic::widgets::LINE_H) * s;
     for run in runs(&shown, &ranges, text, px, s) {
@@ -465,11 +434,7 @@ mod tests {
         assert_eq!((tf.m, tf.part), (45, 2), "two digits fill the minutes");
         tf.select(1);
         tf.char('7');
-        assert_eq!(
-            (tf.m, tf.part),
-            (7, 2),
-            "no minute starts with 7, so it is complete"
-        );
+        assert_eq!((tf.m, tf.part), (7, 2), "no minute starts with 7, so it is complete");
         let mut t12 = TimeField::new(14, 0, 0, true);
         t12.char('9');
         assert_eq!(t12.h, 21, "9 PM stays PM");
@@ -494,33 +459,17 @@ mod tests {
         let tf = typed(hm(), "0930");
         assert_eq!((tf.h, tf.m), (9, 30));
         let tf = typed(hm(), "2:7");
-        assert_eq!(
-            (tf.h, tf.m),
-            (2, 7),
-            "':' ends an hour that could take a second digit"
-        );
+        assert_eq!((tf.h, tf.m), (2, 7), "':' ends an hour that could take a second digit");
         let mut tf = typed(hm(), "15:30:");
-        assert_eq!(
-            (tf.h, tf.m, tf.part),
-            (15, 30, 1),
-            "':' on the last part stays there"
-        );
+        assert_eq!((tf.h, tf.m, tf.part), (15, 30, 1), "':' on the last part stays there");
         tf.char('4');
-        assert_eq!(
-            (tf.h, tf.m),
-            (15, 4),
-            "a digit after it types the minutes over"
-        );
+        assert_eq!((tf.h, tf.m), (15, 4), "a digit after it types the minutes over");
     }
 
     #[test]
     fn an_out_of_range_second_digit_starts_the_part_over() {
         let tf = typed(TimeField::hm(21, 0, false), "25");
-        assert_eq!(
-            (tf.h, tf.m, tf.part),
-            (5, 0, 1),
-            "25 is no hour, so the 5 is the hour"
-        );
+        assert_eq!((tf.h, tf.m, tf.part), (5, 0, 1), "25 is no hour, so the 5 is the hour");
     }
 
     #[test]
@@ -540,11 +489,7 @@ mod tests {
         let tf = typed(TimeField::new(21, 0, 0, true), "a");
         assert_eq!((tf.h, tf.part), (9, 3), "A on the hour is 9 AM");
         let tf = typed(TimeField::new(9, 0, 0, false), "p");
-        assert_eq!(
-            (tf.h, tf.part),
-            (9, 0),
-            "a 24-hour field has no half to pick"
-        );
+        assert_eq!((tf.h, tf.part), (9, 0), "a 24-hour field has no half to pick");
     }
 
     /// The field is one row shorter than the year spin, so the up button gives up its spare row.
@@ -566,12 +511,7 @@ mod tests {
         c.fill_rect(c.bounds(), cs.button_face);
         let p = theme.paint();
         draw(&mut c, &text, &p, &tf, &l, false, None, 11);
-        let line = crate::blue::Variant::Blue
-            .scheme()
-            .edit_border
-            .normal
-            .rim
-            .argb();
+        let line = crate::blue::Variant::Blue.scheme().edit_border.normal.rim.argb();
         let (white, face) = (cs.window.argb(), cs.button_face.argb());
         for y in 201..221 {
             assert_eq!(c.get(351, y), line, "the right line at y {y}");
@@ -640,10 +580,7 @@ mod tests {
             .map(|(x, y)| c.get(x, y))
             .collect();
         assert!(ink.contains(&cs.gray_text.argb()), "the time inks #ACA899");
-        assert!(
-            !ink.contains(&cs.window.argb()),
-            "with no white copy under it"
-        );
+        assert!(!ink.contains(&cs.window.argb()), "with no white copy under it");
     }
 
     #[test]
@@ -663,16 +600,7 @@ mod tests {
         tf.select(1);
         let mut c = Canvas::new(360, 230);
         c.fill_rect(c.bounds(), cs.button_face);
-        draw(
-            &mut c,
-            &text,
-            &classic_paint(cs, 1),
-            &tf,
-            &l,
-            true,
-            None,
-            11,
-        );
+        draw(&mut c, &text, &classic_paint(cs, 1), &tf, &l, true, None, 11);
         assert_eq!(c.get(249, 198), cs.button_shadow.argb());
         assert_eq!(c.get(334, 217), cs.button_hilight.argb());
         assert_eq!(c.get(335, 205), cs.button_face.argb(), "the gap");

@@ -64,12 +64,7 @@ fn gather(file: &(impl Source + ?Sized)) -> Option<(Option<Vec<u8>>, bool)> {
         skipped |= short;
         if !sub.is_empty() {
             let at = put_ifd(&mut out, big, &sub);
-            top.push(Entry {
-                tag: pointer,
-                kind: 4,
-                count: 1,
-                value: long(big, at).to_vec(),
-            });
+            top.push(Entry { tag: pointer, kind: 4, count: 1, value: long(big, at).to_vec() });
         }
     }
     if top.is_empty() {
@@ -137,12 +132,7 @@ fn entries(
             continue;
         };
         room = left;
-        out.push(Entry {
-            tag,
-            kind,
-            count,
-            value,
-        });
+        out.push(Entry { tag, kind, count, value });
     }
     (out, skipped)
 }

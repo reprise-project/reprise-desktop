@@ -95,12 +95,8 @@ pub(crate) fn command_gone(
         .then(|| words.find(|w| !w.starts_with('-')))
         .flatten()
         .filter(|app| crate::flatpak::valid_app_id(app));
-    let not_installed = app.is_some_and(|app| {
-        installed
-            .flatpaks
-            .iter()
-            .all(|i| missing(&i.join("app").join(app)))
-    });
+    let not_installed =
+        app.is_some_and(|app| installed.flatpaks.iter().all(|i| missing(&i.join("app").join(app))));
     (not_there || not_installed).then_some(Gone::Program)
 }
 
@@ -136,10 +132,7 @@ impl Installed {
 
     /// Whether `p`, followed through links, is not there and not only away.
     fn lacks(&self, p: &Path) -> bool {
-        not_found(p)
-            && !std::iter::once(p.into())
-                .chain(targets(p))
-                .any(|p| self.away(&p))
+        not_found(p) && !std::iter::once(p.into()).chain(targets(p)).any(|p| self.away(&p))
     }
 
     /// Its drive is not mounted, or it is a command of a snap that is off or being updated.
@@ -171,9 +164,7 @@ fn targets(p: &Path) -> impl Iterator<Item = PathBuf> {
         let (link, to) = (p.ancestors().collect::<Vec<_>>().into_iter().rev())
             .find_map(|a| Some((a, std::fs::read_link(a).ok()?)))?;
         let rest = p.strip_prefix(link).ok()?;
-        Some(crate::software::lexical(
-            &link.parent()?.join(to).join(rest),
-        ))
+        Some(crate::software::lexical(&link.parent()?.join(to).join(rest)))
     };
     std::iter::successors(next(&p.to_path_buf()), next).take(LINKS)
 }
@@ -212,12 +203,10 @@ impl Copies {
             crate::recent::program_of(&exec_argv(&entry.exec_line))
         };
         let own = program(&super::read_desktop_file(file).ok()?)?;
-        let in_quick = quick
-            .map(|d| d.join(name))
-            .and_then(|p| Some((super::read_desktop_file(&p).ok()?, p)));
-        let on_desktop = desktop
-            .map(|d| d.join(name))
-            .and_then(|p| Some((super::read_trusted(&p)?, p)));
+        let in_quick =
+            quick.map(|d| d.join(name)).and_then(|p| Some((super::read_desktop_file(&p).ok()?, p)));
+        let on_desktop =
+            desktop.map(|d| d.join(name)).and_then(|p| Some((super::read_trusted(&p)?, p)));
         let files = (in_quick.into_iter().chain(on_desktop))
             .filter(|(text, _)| program(text).as_ref() == Some(&own))
             .map(|(_, path)| path)
@@ -266,12 +255,7 @@ mod tests {
     }
 
     fn nowhere() -> Installed {
-        Installed {
-            flatpaks: Vec::new(),
-            media: Vec::new(),
-            fstab: Vec::new(),
-            snaps: Vec::new(),
-        }
+        Installed { flatpaks: Vec::new(), media: Vec::new(), fstab: Vec::new(), snaps: Vec::new() }
     }
 
     /// `/proc` stands for a drive that is mounted.
@@ -293,14 +277,8 @@ mod tests {
         for p in [&stick, &data, &snap("tool.run")] {
             assert!(gone(p, &nowhere()), "{}", p.display());
         }
-        let media = |p: PathBuf| Installed {
-            media: vec![p],
-            ..nowhere()
-        };
-        let fstab = |p: PathBuf| Installed {
-            fstab: vec![p],
-            ..nowhere()
-        };
+        let media = |p: PathBuf| Installed { media: vec![p], ..nowhere() };
+        let fstab = |p: PathBuf| Installed { fstab: vec![p], ..nowhere() };
         assert!(!gone(&stick, &media(t.path().join("media"))));
         let link = |name: &str, to: &Path| {
             let link = t.path().join(name);
@@ -314,18 +292,12 @@ mod tests {
             assert!(!gone(p, &on_stick), "{}", p.display());
             assert!(gone(p, &nowhere()), "{}", p.display());
         }
-        assert!(gone(
-            &link("dead", Path::new("/opt/no-such-tool")),
-            &on_stick
-        ));
+        assert!(gone(&link("dead", Path::new("/opt/no-such-tool")), &on_stick));
         assert!(!gone(&data, &fstab(t.path().join("data"))));
         let mounted = Path::new("/proc/nowhere/tool");
         assert!(gone(mounted, &media("/".into())), "its drive is there");
         assert!(gone(mounted, &fstab("/proc".into())));
-        let snaps = Installed {
-            snaps: vec![t.path().join("snap")],
-            ..nowhere()
-        };
+        let snaps = Installed { snaps: vec![t.path().join("snap")], ..nowhere() };
         assert!(!gone(&snap("tool.run"), &snaps));
         assert!(gone(&snap("other"), &snaps), "uninstalled");
         assert_eq!(
@@ -357,11 +329,7 @@ mod tests {
         // Some(Program) where xdg-utils is missing.
         let address = gone("xdg-open https://example.org/");
         assert!(!matches!(address, Some(Gone::File(_))), "{address:?}");
-        for exec in [
-            "i172-nowhere %U",
-            "/opt/i172/nowhere",
-            "env A=b /snap/bin/i172-nowhere %U",
-        ] {
+        for exec in ["i172-nowhere %U", "/opt/i172/nowhere", "env A=b /snap/bin/i172-nowhere %U"] {
             assert_eq!(gone(exec), Some(Gone::Program), "{exec}");
         }
         let named = t.path().join("T");
@@ -369,11 +337,8 @@ mod tests {
         assert_eq!(gone(&coded), Some(Gone::Program));
         std::fs::write(&named, "no execute bit").unwrap();
         assert_eq!(gone(&coded), None);
-        let translated = AppEntry {
-            name: "Outil".into(),
-            plain_name: Some("T".into()),
-            ..entry(&coded)
-        };
+        let translated =
+            AppEntry { name: "Outil".into(), plain_name: Some("T".into()), ..entry(&coded) };
         assert_eq!(gone_among(&translated, &installs), None);
         let shortcut = format!("xdg-open {}", file.display());
         assert_eq!(gone(&shortcut), Some(Gone::File(file.clone())));
@@ -384,9 +349,7 @@ mod tests {
         std::fs::write(&flatpak, "x").unwrap();
         let run = |app: &str| {
             let flatpak = flatpak.display();
-            gone(&format!(
-                "{flatpak} run --branch=stable --command=x {app} @@u %U @@"
-            ))
+            gone(&format!("{flatpak} run --branch=stable --command=x {app} @@u %U @@"))
         };
         assert_eq!(run("org.example.Here"), None);
         assert_eq!(run("org.example.Gone"), Some(Gone::Program));
@@ -406,26 +369,15 @@ mod tests {
         };
         let installed = apps.join("zilla.desktop");
         std::fs::write(&installed, text("Zilla", "zilla")).unwrap();
-        let copies = || {
-            Copies::among(&installed, Some(&quick), Some(&desktop))
-                .unwrap()
-                .files
-        };
+        let copies = || Copies::among(&installed, Some(&quick), Some(&desktop)).unwrap().files;
         let (button, icon) = (quick.join("zilla.desktop"), desktop.join("zilla.desktop"));
 
         std::fs::write(&button, text("Zilla", "/usr/bin/zilla --old")).unwrap();
         std::fs::write(quick.join("ftp.desktop"), text("FTP", "zilla ftp://x")).unwrap();
         std::fs::write(&icon, text("Zilla", "zilla")).unwrap();
-        assert_eq!(
-            copies(),
-            [button.as_path()],
-            "the icon is the user's own file"
-        );
+        assert_eq!(copies(), [button.as_path()], "the icon is the user's own file");
         std::fs::write(&button, text("Zilla", "gorilla")).unwrap();
-        assert!(
-            copies().is_empty(),
-            "a button of that name to another program"
-        );
+        assert!(copies().is_empty(), "a button of that name to another program");
 
         std::fs::write(&button, text("Zilla", "zilla")).unwrap();
         std::fs::remove_file(&icon).unwrap();

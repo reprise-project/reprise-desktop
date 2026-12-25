@@ -55,9 +55,7 @@ impl TaskMgr {
         {
             return Some(PanePart::Sensors(r));
         }
-        (pl.column)
-            .filter(|c| c.view.bar.is_some())
-            .map(PanePart::Figures)
+        (pl.column).filter(|c| c.view.bar.is_some()).map(PanePart::Figures)
     }
 
     pub(crate) fn focus(&mut self, stop: Stop) {

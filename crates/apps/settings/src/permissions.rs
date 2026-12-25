@@ -88,25 +88,14 @@ pub(crate) struct Held {
 pub(crate) fn by_id(kind: Kind, apps: Vec<(String, Vec<String>)>) -> Vec<Held> {
     let ids = vec![kind.table().to_string()];
     (apps.into_iter())
-        .map(|(app, values)| Held {
-            app,
-            values,
-            prompts: false,
-            ids: ids.clone(),
-        })
+        .map(|(app, values)| Held { app, values, prompts: false, ids: ids.clone() })
         .collect()
 }
 
 /// Folds a table of restore tokens (token, whether it answers permission prompts, values by app id)
 /// into one entry per program, sorted by app id.
 pub(crate) fn by_token(
-    tokens: impl IntoIterator<
-        Item = (
-            String,
-            bool,
-            impl IntoIterator<Item = (String, Vec<String>)>,
-        ),
-    >,
+    tokens: impl IntoIterator<Item = (String, bool, impl IntoIterator<Item = (String, Vec<String>)>)>,
 ) -> Vec<Held> {
     let mut apps = std::collections::BTreeMap::<String, Held>::new();
     for (id, prompts, held) in tokens {
@@ -380,12 +369,7 @@ impl SettingsApp {
     pub(crate) fn forget_permission(&mut self) -> Reply {
         let Some((answer, row)) = (self.permissions.selection.picked())
             .filter(|_| self.forgetting.is_none())
-            .and_then(|i| {
-                Some((
-                    self.permission_answers.get(i)?,
-                    self.permissions.rows.get(i)?,
-                ))
-            })
+            .and_then(|i| Some((self.permission_answers.get(i)?, self.permissions.rows.get(i)?)))
         else {
             return Reply::none();
         };
@@ -426,10 +410,7 @@ impl SettingsApp {
             Ok(Some(r)) => r,
             Err(()) => Err("the job ended without a result".into()),
         };
-        let Some(Forgetting {
-            answer: a, name, ..
-        }) = self.forgetting.take()
-        else {
+        let Some(Forgetting { answer: a, name, .. }) = self.forgetting.take() else {
             return false;
         };
         match forgot {

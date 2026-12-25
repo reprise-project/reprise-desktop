@@ -108,10 +108,9 @@ impl Request {
             return None;
         }
         let r = match (b[0], b[1]) {
-            (FACTS, f) if f != 0 && f & !Fields::ALL.0 == 0 && pid != 0 => Request::Facts {
-                pid,
-                fields: Fields(f),
-            },
+            (FACTS, f) if f != 0 && f & !Fields::ALL.0 == 0 && pid != 0 => {
+                Request::Facts { pid, fields: Fields(f) }
+            }
             (SOCKETS, 0) if pid == 0 => Request::Sockets,
             _ => return None,
         };
@@ -259,15 +258,11 @@ impl Parse<'_> {
     }
 
     fn u32(&mut self) -> io::Result<u32> {
-        Ok(u32::from_le_bytes(
-            self.take(4)?.try_into().map_err(|_| bad())?,
-        ))
+        Ok(u32::from_le_bytes(self.take(4)?.try_into().map_err(|_| bad())?))
     }
 
     fn u64(&mut self) -> io::Result<u64> {
-        Ok(u64::from_le_bytes(
-            self.take(8)?.try_into().map_err(|_| bad())?,
-        ))
+        Ok(u64::from_le_bytes(self.take(8)?.try_into().map_err(|_| bad())?))
     }
 
     fn bytes(&mut self, max: usize) -> io::Result<Vec<u8>> {
@@ -290,11 +285,7 @@ impl Parse<'_> {
     }
 
     fn end(self) -> io::Result<()> {
-        if self.0.is_empty() {
-            Ok(())
-        } else {
-            Err(bad())
-        }
+        if self.0.is_empty() { Ok(()) } else { Err(bad()) }
     }
 }
 
@@ -312,24 +303,8 @@ impl Io {
     }
 
     fn from_fields(f: [u64; 7]) -> Io {
-        let [
-            rchar,
-            wchar,
-            syscr,
-            syscw,
-            read_bytes,
-            write_bytes,
-            cancelled_write_bytes,
-        ] = f;
-        Io {
-            rchar,
-            wchar,
-            syscr,
-            syscw,
-            read_bytes,
-            write_bytes,
-            cancelled_write_bytes,
-        }
+        let [rchar, wchar, syscr, syscw, read_bytes, write_bytes, cancelled_write_bytes] = f;
+        Io { rchar, wchar, syscr, syscw, read_bytes, write_bytes, cancelled_write_bytes }
     }
 }
 
@@ -396,12 +371,8 @@ impl FactsReply {
             return b.0;
         };
         b.u8(1);
-        b.present(&f.io, |b, io| {
-            io.fields().into_iter().for_each(|v| b.u64(v))
-        });
-        b.present(&f.memory, |b, m| {
-            m.fields().into_iter().for_each(|v| b.u64(v))
-        });
+        b.present(&f.io, |b, io| io.fields().into_iter().for_each(|v| b.u64(v)));
+        b.present(&f.memory, |b, m| m.fields().into_iter().for_each(|v| b.u64(v)));
         b.present(&f.exe, |b, e| {
             b.bytes(&e.path);
             b.u64(e.dev);
@@ -428,13 +399,8 @@ impl FactsReply {
         let facts = Facts {
             io: p.present(|p| u64s(p).map(Io::from_fields))?,
             memory: p.present(|p| u64s(p).map(Memory::from_fields))?,
-            exe: p.present(|p| {
-                Ok(Exe {
-                    path: p.bytes(MAX_PATH)?,
-                    dev: p.u64()?,
-                    ino: p.u64()?,
-                })
-            })?,
+            exe: p
+                .present(|p| Ok(Exe { path: p.bytes(MAX_PATH)?, dev: p.u64()?, ino: p.u64()? }))?,
             cwd: p.present(|p| p.bytes(MAX_PATH))?,
             files: p.present(|p| {
                 let n = p.u32()? as usize;
@@ -476,12 +442,7 @@ pub fn decode_sockets(body: &[u8]) -> io::Result<Vec<SocketOwner>> {
         return Err(bad());
     }
     let owners = (0..n)
-        .map(|_| {
-            Ok(SocketOwner {
-                inode: p.u64()?,
-                pid: p.u32()?,
-            })
-        })
+        .map(|_| Ok(SocketOwner { inode: p.u64()?, pid: p.u32()? }))
         .collect::<io::Result<_>>()?;
     p.end()?;
     Ok(owners)
@@ -545,14 +506,8 @@ mod tests {
     #[test]
     fn every_request_reads_back_as_written() {
         for r in [
-            Request::Facts {
-                pid: 4242,
-                fields: Fields::ALL,
-            },
-            Request::Facts {
-                pid: 1,
-                fields: Fields::IO,
-            },
+            Request::Facts { pid: 4242, fields: Fields::ALL },
+            Request::Facts { pid: 1, fields: Fields::IO },
             Request::Sockets,
         ] {
             assert_eq!(Request::decode(&r.encode()), Some(r));
@@ -561,11 +516,7 @@ mod tests {
 
     #[test]
     fn a_request_with_any_byte_out_of_place_is_refused() {
-        let facts = Request::Facts {
-            pid: 10,
-            fields: Fields::IO,
-        }
-        .encode();
+        let facts = Request::Facts { pid: 10, fields: Fields::IO }.encode();
         let with = |mut b: [u8; REQUEST_LEN], at: usize, v: u8| {
             b[at] = v;
             b
@@ -579,19 +530,10 @@ mod tests {
             (with(facts, 3, 1), "a reserved byte set"),
             (with(facts, 8, 1), "a start time on a facts request"),
             (with(facts, 15, 1), "a high start byte on a facts request"),
-            (
-                with(with(facts, 0, 3), 1, libc::SIGTERM as u8),
-                "the end request of version 1",
-            ),
+            (with(with(facts, 0, 3), 1, libc::SIGTERM as u8), "the end request of version 1"),
             (with(with(facts, 4, 0), 0, 1), "pid 0"),
-            (
-                with(Request::Sockets.encode(), 4, 1),
-                "a pid on a socket list",
-            ),
-            (
-                with(Request::Sockets.encode(), 1, 1),
-                "fields on a socket list",
-            ),
+            (with(Request::Sockets.encode(), 4, 1), "a pid on a socket list"),
+            (with(Request::Sockets.encode(), 1, 1), "fields on a socket list"),
         ] {
             assert_eq!(Request::decode(&b), None, "{why}");
         }
@@ -608,29 +550,12 @@ mod tests {
                 write_bytes: 8192,
                 cancelled_write_bytes: 7,
             }),
-            memory: Some(Memory {
-                rss: 10,
-                pss: 9,
-                swap: 3,
-                ..Memory::default()
-            }),
-            exe: Some(Exe {
-                path: b"/usr/bin/sshd".to_vec(),
-                dev: 0x10303,
-                ino: u64::MAX - 1,
-            }),
+            memory: Some(Memory { rss: 10, pss: 9, swap: 3, ..Memory::default() }),
+            exe: Some(Exe { path: b"/usr/bin/sshd".to_vec(), dev: 0x10303, ino: u64::MAX - 1 }),
             cwd: None,
             files: Some(vec![
-                Open {
-                    fd: 0,
-                    target: b"/dev/null".to_vec(),
-                    file_type: libc::S_IFCHR,
-                },
-                Open {
-                    fd: 3,
-                    target: b"socket:[1234]".to_vec(),
-                    file_type: 0,
-                },
+                Open { fd: 0, target: b"/dev/null".to_vec(), file_type: libc::S_IFCHR },
+                Open { fd: 3, target: b"socket:[1234]".to_vec(), file_type: 0 },
             ]),
         }
     }
@@ -644,13 +569,7 @@ mod tests {
         ] {
             assert_eq!(FactsReply::decode(&r.encode()).unwrap(), r);
         }
-        let owners = [
-            SocketOwner { inode: 1, pid: 2 },
-            SocketOwner {
-                inode: u64::MAX,
-                pid: 4242,
-            },
-        ];
+        let owners = [SocketOwner { inode: 1, pid: 2 }, SocketOwner { inode: u64::MAX, pid: 4242 }];
         assert_eq!(decode_sockets(&encode_sockets(&owners)).unwrap(), owners);
         for e in [
             Ended::Sent,
@@ -674,14 +593,8 @@ mod tests {
         let mut f = facts();
         f.files.as_mut().unwrap()[0].file_type = libc::S_IFCHR | 0o644;
         let moded = FactsReply::Found(Box::new(f)).encode();
-        assert!(
-            FactsReply::decode(&moded).is_err(),
-            "a file type carries no permission bits"
-        );
-        assert!(
-            Ended::decode(&[4, 0, 0, 0, 0]).is_err(),
-            "a failure with no errno"
-        );
+        assert!(FactsReply::decode(&moded).is_err(), "a file type carries no permission bits");
+        assert!(Ended::decode(&[4, 0, 0, 0, 0]).is_err(), "a failure with no errno");
     }
 
     #[test]

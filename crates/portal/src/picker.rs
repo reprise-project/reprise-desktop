@@ -148,11 +148,7 @@ pub fn turn(cancel: &AtomicBool) -> Option<Turn<'static>> {
 impl Turns {
     const fn new() -> Turns {
         Turns {
-            line: Mutex::new(Line {
-                held: false,
-                waiting: VecDeque::new(),
-                next: 0,
-            }),
+            line: Mutex::new(Line { held: false, waiting: VecDeque::new(), next: 0 }),
             moved: Condvar::new(),
         }
     }
@@ -176,9 +172,7 @@ impl Turns {
                 line.held = true;
                 return Some(Turn(self));
             }
-            line = (self.moved.wait_timeout(line, WAIT_POLL))
-                .unwrap_or_else(|e| e.into_inner())
-                .0;
+            line = (self.moved.wait_timeout(line, WAIT_POLL)).unwrap_or_else(|e| e.into_inner()).0;
         }
     }
 }
@@ -266,12 +260,7 @@ impl Choice {
 fn parse_choice(out: &str) -> Option<Choice> {
     let mut words = out.split_whitespace();
     let index = words.next()?.parse().ok()?;
-    let mut c = Choice {
-        index,
-        remember: false,
-        delay: 0,
-        frame: false,
-    };
+    let mut c = Choice { index, remember: false, delay: 0, frame: false };
     while let Some(word) = words.next() {
         match word {
             "remember" => c.remember = true,
@@ -319,39 +308,16 @@ pub fn run_dialog() {
     if input.rows.is_empty() {
         return;
     }
-    let Input {
-        purpose,
-        parent,
-        app,
-        preselect,
-        remember,
-        delay,
-        frame,
-        rows,
-    } = input;
+    let Input { purpose, parent, app, preselect, remember, delay, frame, rows } = input;
     let chosen: Arc<Mutex<Option<Choice>>> = Arc::new(Mutex::new(None));
     let mut icons = dialog::icons();
     let px = treeview::icon_px(dialog::start_forms().controls().text);
-    let form = build_form(
-        purpose,
-        &rows,
-        preselect,
-        remember,
-        delay,
-        frame,
-        app.trim(),
-        |name| icons.get(name, px),
-    );
+    let form = build_form(purpose, &rows, preselect, remember, delay, frame, app.trim(), |name| {
+        icons.get(name, px)
+    });
     let icon = icons.get(HEADER_ICON, dialog::ICON_PX);
-    repriseapp::run(Box::new(prompt(
-        purpose,
-        rows,
-        form,
-        icon,
-        parent,
-        chosen.clone(),
-    )))
-    .unwrap_or_else(|e| e.exit());
+    repriseapp::run(Box::new(prompt(purpose, rows, form, icon, parent, chosen.clone())))
+        .unwrap_or_else(|e| e.exit());
     if let Some(c) = *chosen.lock().unwrap() {
         println!("{}", c.line());
     }
@@ -386,15 +352,9 @@ fn build_tree(
     let tv = TreeView::new(roots, reprisekit::controls::treeview::Style::Plain);
     let mut index = Vec::with_capacity(rows.len());
     for (i, r) in rows.iter().enumerate() {
-        let branch = tv
-            .roots
-            .iter()
-            .position(|b| (b.label == screens_label()) == r.screen)
-            .expect("branch");
-        let before: usize = tv.roots[..branch]
-            .iter()
-            .map(|b| 1 + b.children.len())
-            .sum();
+        let branch =
+            tv.roots.iter().position(|b| (b.label == screens_label()) == r.screen).expect("branch");
+        let before: usize = tv.roots[..branch].iter().map(|b| 1 + b.children.len()).sum();
         index.push(before + 1 + at[i]);
     }
     (tv, index)
@@ -425,38 +385,22 @@ fn build_form(
         purpose.note(),
     ));
     items.extend([
-        Item::new(
-            "group",
-            GROUP,
-            Control::Group {
-                title: tr!("picker-sources"),
-                enabled: true,
-            },
-        ),
+        Item::new("group", GROUP, Control::Group { title: tr!("picker-sources"), enabled: true }),
         Item::new("tree", TREE, Control::Tree(tree)),
     ]);
     if let Some(checked) = remember {
         items.push(Item::new(
             "remember",
             REMEMBER,
-            Control::Check {
-                label: tr!("remember-choice"),
-                checked,
-                enabled: true,
-                mixed: None,
-            },
+            Control::Check { label: tr!("remember-choice"), checked, enabled: true, mixed: None },
         ));
     }
     if let Some(s) = delay {
         let max = repriseconf::config::SHOT_DELAY_MAX.into();
         items.extend([
             Item::label("delay_label", DELAY_LABEL, &tr!("picker-delay")),
-            Item::new(
-                "delay",
-                DELAY,
-                Control::UpDown(UpDown::new(s.into(), 0, max)),
-            )
-            .named(tr!("picker-delay-name")),
+            Item::new("delay", DELAY, Control::UpDown(UpDown::new(s.into(), 0, max)))
+                .named(tr!("picker-delay-name")),
             Item::label("delay_units", DELAY_UNITS, &tr!("picker-delay-units")),
         ]);
     }
@@ -464,19 +408,10 @@ fn build_form(
         items.push(Item::new(
             "frame",
             if delay.is_some() { FRAME } else { FRAME_ALONE },
-            Control::Check {
-                label: tr!("picker-frame"),
-                checked,
-                enabled: on_window,
-                mixed: None,
-            },
+            Control::Check { label: tr!("picker-frame"), checked, enabled: on_window, mixed: None },
         ));
     }
-    let row = if remember.is_some() || delay.is_some() || frame.is_some() {
-        0
-    } else {
-        ROW
-    };
+    let row = if remember.is_some() || delay.is_some() || frame.is_some() { 0 } else { ROW };
     items.extend(dialog::buttons(
         GROUP.right() - 11,
         BUTTON_Y - row,
@@ -629,11 +564,7 @@ fn picked_row(rows: &[Row], tree: &TreeView) -> Option<usize> {
         return None;
     };
     let screen = tree.roots.get(branch)?.label == screens_label();
-    rows.iter()
-        .enumerate()
-        .filter(|(_, r)| r.screen == screen)
-        .nth(child)
-        .map(|(i, _)| i)
+    rows.iter().enumerate().filter(|(_, r)| r.screen == screen).nth(child).map(|(i, _)| i)
 }
 
 #[cfg(test)]
@@ -646,21 +577,9 @@ mod tests {
 
     fn rows() -> Vec<Row> {
         vec![
-            Row {
-                screen: false,
-                icon: "chromium".into(),
-                label: "gdm 0 - Chromium".into(),
-            },
-            Row {
-                screen: true,
-                icon: SCREEN_ICON.into(),
-                label: "Virtual-1 (1920x1080)".into(),
-            },
-            Row {
-                screen: false,
-                icon: "".into(),
-                label: "foot".into(),
-            },
+            Row { screen: false, icon: "chromium".into(), label: "gdm 0 - Chromium".into() },
+            Row { screen: true, icon: SCREEN_ICON.into(), label: "Virtual-1 (1920x1080)".into() },
+            Row { screen: false, icon: "".into(), label: "foot".into() },
         ]
     }
 
@@ -668,10 +587,7 @@ mod tests {
     fn until_waiting(turns: &Turns, n: usize) {
         let start = std::time::Instant::now();
         while lock(&turns.line).waiting.len() < n {
-            assert!(
-                start.elapsed() < Duration::from_secs(5),
-                "{n} callers never lined up"
-            );
+            assert!(start.elapsed() < Duration::from_secs(5), "{n} callers never lined up");
             std::thread::yield_now();
         }
     }
@@ -687,16 +603,10 @@ mod tests {
                 shown.send(()).unwrap();
             });
             let early = now_up.recv_timeout(WAIT_POLL * 4);
-            assert!(
-                early.is_err(),
-                "the second picker waits while the first is up"
-            );
+            assert!(early.is_err(), "the second picker waits while the first is up");
             drop(first);
             let late = now_up.recv_timeout(Duration::from_secs(5));
-            assert!(
-                late.is_ok(),
-                "the second picker opens once the first is answered"
-            );
+            assert!(late.is_ok(), "the second picker opens once the first is answered");
         });
     }
 
@@ -742,10 +652,7 @@ mod tests {
             assert!(lock(&turns.line).held, "the first picker keeps the slot");
             drop(first);
             let late = next.recv_timeout(Duration::from_secs(5));
-            assert!(
-                late.is_ok(),
-                "the one behind the closed request gets the slot"
-            );
+            assert!(late.is_ok(), "the one behind the closed request gets the slot");
         });
     }
 
@@ -759,11 +666,7 @@ mod tests {
             remember: None,
             delay: Some(4),
             frame: Some(true),
-            rows: vec![Row {
-                screen: false,
-                icon: "foot".into(),
-                label: "a\tb\nc".into(),
-            }],
+            rows: vec![Row { screen: false, icon: "foot".into(), label: "a\tb\nc".into() }],
         };
         let back: Input = toml::from_str(&toml::to_string(&input).unwrap()).unwrap();
         assert_eq!(back, input);
@@ -772,20 +675,11 @@ mod tests {
     #[test]
     fn screens_come_first_and_indexes_map_back() {
         let (tv, index) = build_tree(&rows(), |_| None);
-        let labels: Vec<String> = tv
-            .visible()
-            .iter()
-            .map(|r| tv.node(&r.path).unwrap().label.clone())
-            .collect();
+        let labels: Vec<String> =
+            tv.visible().iter().map(|r| tv.node(&r.path).unwrap().label.clone()).collect();
         assert_eq!(
             labels,
-            [
-                "Screens:",
-                "Virtual-1 (1920x1080)",
-                "Windows:",
-                "gdm 0 - Chromium",
-                "foot"
-            ]
+            ["Screens:", "Virtual-1 (1920x1080)", "Windows:", "gdm 0 - Chromium", "foot"]
         );
         assert_eq!(index, [3, 1, 4]);
     }
@@ -795,36 +689,20 @@ mod tests {
         let key = |sym: u32, utf8: &str, alt: bool| KeyInput {
             sym,
             utf8: Some(utf8.into()),
-            mods: repriseapp::Mods {
-                ctrl: false,
-                shift: false,
-                alt,
-            },
+            mods: repriseapp::Mods { ctrl: false, shift: false, alt },
             edit: reprisekit::textedit::key_for(sym, false, false, Some(utf8)),
         };
-        assert_eq!(
-            dialog_key(&key(0x61, "a", true)),
-            Some(form::Key::Access('a'))
-        );
-        assert_eq!(
-            dialog_key(&key(0x41, "A", true)),
-            Some(form::Key::Access('A'))
-        );
+        assert_eq!(dialog_key(&key(0x61, "a", true)), Some(form::Key::Access('a')));
+        assert_eq!(dialog_key(&key(0x41, "A", true)), Some(form::Key::Access('A')));
         assert_eq!(
             dialog_key(&key(0x61, "a", false)),
-            Some(form::Key::Edit(reprisekit::textedit::EditKey::Insert(
-                "a".into()
-            )))
+            Some(form::Key::Edit(reprisekit::textedit::EditKey::Insert("a".into())))
         );
         assert_eq!(
             dialog_key(&KeyInput {
                 sym: keysym::ESCAPE,
                 utf8: None,
-                mods: repriseapp::Mods {
-                    ctrl: false,
-                    shift: false,
-                    alt: true
-                },
+                mods: repriseapp::Mods { ctrl: false, shift: false, alt: true },
                 edit: None,
             }),
             Some(form::Key::Escape)
@@ -833,10 +711,9 @@ mod tests {
 
     #[test]
     fn the_picker_fits_its_text() {
-        for (purpose, remember, delay) in [
-            (Purpose::Share, true, None),
-            (Purpose::Screenshot, false, Some(3)),
-        ] {
+        for (purpose, remember, delay) in
+            [(Purpose::Share, true, None), (Purpose::Screenshot, false, Some(3))]
+        {
             let over = crate::dialog::overflows(|_, _| {
                 build_form(
                     purpose,
@@ -873,10 +750,9 @@ mod tests {
                     false,
                     Chrome::DIALOG,
                 );
-                for (purpose, remember, delay) in [
-                    (Purpose::Share, true, None),
-                    (Purpose::Screenshot, false, Some(3)),
-                ] {
+                for (purpose, remember, delay) in
+                    [(Purpose::Share, true, None), (Purpose::Screenshot, false, Some(3))]
+                {
                     let frame = delay.map(|_| false);
                     let form = build_form(
                         purpose,
@@ -1004,14 +880,8 @@ mod tests {
                     "Chromium",
                     |_| None,
                 );
-                let mut p = prompt(
-                    Purpose::Screenshot,
-                    rows(),
-                    built.clone(),
-                    None,
-                    None,
-                    Arc::default(),
-                );
+                let mut p =
+                    prompt(Purpose::Screenshot, rows(), built.clone(), None, None, Arc::default());
                 repriseapp::App::event(
                     &mut p,
                     repriseapp::MAIN,
@@ -1111,10 +981,7 @@ mod tests {
     #[ignore = "preview for scripts/pixels-unchanged.sh"]
     fn render_picker() {
         use reprisekit::theme::{FontConfig, Theme};
-        let theme = Theme {
-            access_keys: true,
-            ..Theme::default()
-        };
+        let theme = Theme { access_keys: true, ..Theme::default() };
         let text = reprisekit::text::TextRenderer::load(&FontConfig::default());
         let form = build_form(
             Purpose::Share,
@@ -1128,14 +995,7 @@ mod tests {
         );
         let mut c = Canvas::new(CLIENT.0 as u32, CLIENT.1 as u32);
         c.fill_rect(c.bounds(), theme.colors.button_face);
-        form::draw(
-            &mut c,
-            &text,
-            &theme.paint(),
-            &form,
-            true,
-            theme.fonts.size_px,
-        );
+        form::draw(&mut c, &text, &theme.paint(), &form, true, theme.fonts.size_px);
         reprisekit::raster::write_preview(&c, "picker-preview.png");
     }
 
@@ -1202,9 +1062,7 @@ mod tests {
     #[test]
     fn the_share_prompt_names_only_the_kinds_listed() {
         let prompt = |rows: &[Row]| {
-            let f = build_form(Purpose::Share, rows, None, None, None, None, "Meet", |_| {
-                None
-            });
+            let f = build_form(Purpose::Share, rows, None, None, None, None, "Meet", |_| None);
             match f.item("prompt").map(|i| &i.control) {
                 Some(Control::Lines(lines)) => lines.concat(),
                 other => panic!("the prompt is lines, not {other:?}"),
@@ -1220,36 +1078,20 @@ mod tests {
     #[test]
     fn remember_is_offered_only_when_asked_and_starts_off() {
         assert_eq!(
-            build_form(Purpose::Share, &rows(), None, None, None, None, "", |_| {
-                None
-            })
-            .checked("remember"),
+            build_form(Purpose::Share, &rows(), None, None, None, None, "", |_| { None })
+                .checked("remember"),
             None
         );
         assert_eq!(
-            build_form(
-                Purpose::Share,
-                &rows(),
-                None,
-                Some(false),
-                None,
-                None,
-                "",
-                |_| { None }
-            )
-            .checked("remember"),
+            build_form(Purpose::Share, &rows(), None, Some(false), None, None, "", |_| { None })
+                .checked("remember"),
             Some(false)
         );
     }
 
     #[test]
     fn only_a_ticked_remember_comes_back_as_remember() {
-        let c = |index, remember, delay| Choice {
-            index,
-            remember,
-            delay,
-            frame: false,
-        };
+        let c = |index, remember, delay| Choice { index, remember, delay, frame: false };
         assert_eq!(parse_choice("2\n"), Some(c(2, false, 0)));
         assert_eq!(parse_choice("2 remember\n"), Some(c(2, true, 0)));
         assert_eq!(parse_choice(""), None);
@@ -1257,16 +1099,8 @@ mod tests {
 
     #[test]
     fn the_delay_set_comes_back_cut_to_10_seconds() {
-        let c = |index, delay| Choice {
-            index,
-            remember: false,
-            delay,
-            frame: false,
-        };
-        let framed = |index, delay| Choice {
-            frame: true,
-            ..c(index, delay)
-        };
+        let c = |index, delay| Choice { index, remember: false, delay, frame: false };
+        let framed = |index, delay| Choice { frame: true, ..c(index, delay) };
         for choice in [c(1, 0), c(1, 3), c(0, 10), framed(0, 0), framed(2, 4)] {
             assert_eq!(parse_choice(&choice.line()), Some(choice));
         }
@@ -1276,36 +1110,13 @@ mod tests {
 
     #[test]
     fn a_screenshot_offers_the_delay_and_take_hands_it_back() {
-        let none = build_form(
-            Purpose::Share,
-            &rows(),
-            Some(1),
-            Some(false),
-            None,
-            None,
-            "",
-            |_| None,
-        );
+        let none =
+            build_form(Purpose::Share, &rows(), Some(1), Some(false), None, None, "", |_| None);
         assert!(none.item("delay").is_none(), "sharing waits for nothing");
         let chosen = Arc::new(Mutex::new(None));
-        let form = build_form(
-            Purpose::Screenshot,
-            &rows(),
-            Some(1),
-            None,
-            Some(3),
-            None,
-            "",
-            |_| None,
-        );
-        let mut p = prompt(
-            Purpose::Screenshot,
-            rows(),
-            form,
-            None,
-            None,
-            chosen.clone(),
-        );
+        let form =
+            build_form(Purpose::Screenshot, &rows(), Some(1), None, Some(3), None, "", |_| None);
+        let mut p = prompt(Purpose::Screenshot, rows(), form, None, None, chosen.clone());
         if let Some(Control::UpDown(u)) = p.form.item_mut("delay").map(|i| &mut i.control) {
             assert_eq!(u.value(), 3, "starts at [screenshot] delay");
             u.step(2);
@@ -1314,36 +1125,21 @@ mod tests {
         p.decide(ev);
         assert_eq!(
             *chosen.lock().unwrap(),
-            Some(Choice {
-                index: 1,
-                remember: false,
-                delay: 5,
-                frame: false,
-            })
+            Some(Choice { index: 1, remember: false, delay: 5, frame: false })
         );
     }
 
     fn frame_box(f: &Form) -> (bool, bool) {
         match f.item("frame").map(|i| &i.control) {
-            Some(Control::Check {
-                checked, enabled, ..
-            }) => (*checked, *enabled),
+            Some(Control::Check { checked, enabled, .. }) => (*checked, *enabled),
             _ => panic!("the frame box"),
         }
     }
 
     #[test]
     fn the_frame_box_greys_on_a_screen_and_take_hands_it_back_for_a_window() {
-        let share = build_form(
-            Purpose::Share,
-            &rows(),
-            Some(1),
-            Some(false),
-            None,
-            None,
-            "",
-            |_| None,
-        );
+        let share =
+            build_form(Purpose::Share, &rows(), Some(1), Some(false), None, None, "", |_| None);
         assert!(share.item("frame").is_none(), "sharing offers no frame");
         let chosen = Arc::new(Mutex::new(None));
         let form = build_form(
@@ -1356,19 +1152,8 @@ mod tests {
             "",
             |_| None,
         );
-        assert_eq!(
-            frame_box(&form),
-            (true, false),
-            "ticked, greyed on a screen"
-        );
-        let mut p = prompt(
-            Purpose::Screenshot,
-            rows(),
-            form,
-            None,
-            None,
-            chosen.clone(),
-        );
+        assert_eq!(frame_box(&form), (true, false), "ticked, greyed on a screen");
+        let mut p = prompt(Purpose::Screenshot, rows(), form, None, None, chosen.clone());
         for _ in 0..2 {
             let ev = p.form.key(form::Key::Down);
             p.decide(ev);
@@ -1379,12 +1164,7 @@ mod tests {
         p.decide(ev);
         assert_eq!(
             *chosen.lock().unwrap(),
-            Some(Choice {
-                index: 0,
-                remember: false,
-                delay: 0,
-                frame: true,
-            })
+            Some(Choice { index: 0, remember: false, delay: 0, frame: true })
         );
     }
 
@@ -1401,14 +1181,7 @@ mod tests {
             "",
             |_| None,
         );
-        let mut p = prompt(
-            Purpose::Screenshot,
-            rows(),
-            form,
-            None,
-            None,
-            chosen.clone(),
-        );
+        let mut p = prompt(Purpose::Screenshot, rows(), form, None, None, chosen.clone());
         let ev = p.form.key(form::Key::Access('t'));
         p.decide(ev);
         assert_eq!(chosen.lock().unwrap().map(|c| c.frame), Some(false));
@@ -1416,16 +1189,7 @@ mod tests {
 
     #[test]
     fn the_prompt_names_the_app() {
-        let f = build_form(
-            Purpose::Share,
-            &rows(),
-            None,
-            None,
-            None,
-            None,
-            "Chromium",
-            |_| None,
-        );
+        let f = build_form(Purpose::Share, &rows(), None, None, None, None, "Chromium", |_| None);
         let Some(Control::Lines(lines)) = f.item("prompt").map(|i| &i.control) else {
             panic!("prompt lines");
         };
@@ -1439,22 +1203,10 @@ mod tests {
     #[test]
     fn enter_on_the_preselected_tree_shares_nothing() {
         let chosen = Arc::new(Mutex::new(None));
-        let form = build_form(
-            Purpose::Share,
-            &rows(),
-            Some(1),
-            None,
-            None,
-            None,
-            "Chromium",
-            |_| None,
-        );
+        let form =
+            build_form(Purpose::Share, &rows(), Some(1), None, None, None, "Chromium", |_| None);
         let mut p = prompt(Purpose::Share, rows(), form, None, None, chosen.clone());
-        assert_eq!(
-            selection(&rows(), &p.form),
-            Some(1),
-            "the last pick starts selected"
-        );
+        assert_eq!(selection(&rows(), &p.form), Some(1), "the last pick starts selected");
         let ev = p.form.key(form::Key::Enter);
         p.decide(ev);
         assert_eq!(*chosen.lock().unwrap(), None, "Enter shares nothing");
@@ -1480,9 +1232,7 @@ mod tests {
 
     /// The clients a short work area leaves the dialog, from 560x240 to 760x420.
     fn short_clients() -> impl Iterator<Item = (i32, i32)> {
-        (560..=760)
-            .step_by(50)
-            .flat_map(|w| (240..=420).step_by(45).map(move |h| (w, h)))
+        (560..=760).step_by(50).flat_map(|w| (240..=420).step_by(45).map(move |h| (w, h)))
     }
 
     /// The pick dialog for `purpose` fitted to `client` in look `i` at `ctx`'s text size, asked
@@ -1550,9 +1300,8 @@ mod tests {
         id: reprisekit::access::accesskit::NodeId,
     ) -> Option<usize> {
         use reprisekit::access::Tree;
-        let parents: std::collections::HashMap<_, _> = (tree.nodes())
-            .flat_map(|(p, n)| n.children().iter().map(move |&c| (c, p)))
-            .collect();
+        let parents: std::collections::HashMap<_, _> =
+            (tree.nodes()).flat_map(|(p, n)| n.children().iter().map(move |&c| (c, p))).collect();
         let mut at = id;
         loop {
             let up = *parents.get(&at)?;
@@ -1596,23 +1345,15 @@ mod tests {
                 let (x, y) = (t.at.0 as i32, t.at.1 as i32);
                 let hit = f.hit(x, y, &ctx.text, px).map(|h| h.item);
                 let owner = owner(&tree, f, id);
-                let what = format!(
-                    "{name}: {act:?} on {:?} {:?} at {:?}",
-                    n.role(),
-                    n.label(),
-                    (x, y)
-                );
+                let what =
+                    format!("{name}: {act:?} on {:?} {:?} at {:?}", n.role(), n.label(), (x, y));
                 assert!(
                     !button(hit) || hit == owner,
                     "{what} presses {:?}",
                     hit.map(|k| f.items[k].id)
                 );
                 let Some(o) = owner else {
-                    assert_eq!(
-                        n.role(),
-                        reprisekit::access::accesskit::Role::ScrollBar,
-                        "{what}"
-                    );
+                    assert_eq!(n.role(), reprisekit::access::accesskit::Role::ScrollBar, "{what}");
                     assert_eq!(hit, None, "{what}: a bar is no control of the form's");
                     continue;
                 };
@@ -1673,10 +1414,7 @@ mod tests {
         };
         let share = |p: &mut Prompt| p.decide(form::Event::Pressed("share"));
         let mut p = open();
-        assert!(
-            p.decide(form::Event::Cancel).quit,
-            "Cancel closes the picker"
-        );
+        assert!(p.decide(form::Event::Cancel).quit, "Cancel closes the picker");
         assert!(!share(&mut p).quit, "a Share after it answers nothing");
         assert_eq!(*chosen.lock().unwrap(), None, "the Cancel stands");
         assert!(share(&mut open()).quit);
@@ -1699,10 +1437,7 @@ mod tests {
         let (tree, before) = published(&mut p, &ctx);
         let cancel = tree.find(Role::DefaultButton, "Cancel").unwrap();
         let click = |published: &reprisekit::access::Published| {
-            let req = Request {
-                node: cancel,
-                act: Act::Click,
-            };
+            let req = Request { node: cancel, act: Act::Click };
             match published.route(req) {
                 Route::Act(t) => match gesture(Act::Click, t) {
                     Some(Gesture::Click((x, y))) => (x as i32, y as i32),
@@ -1713,12 +1448,7 @@ mod tests {
         };
 
         ctx.size = CLIENT;
-        repriseapp::App::event(
-            &mut p,
-            repriseapp::MAIN,
-            repriseapp::Event::Resized,
-            &mut ctx,
-        );
+        repriseapp::App::event(&mut p, repriseapp::MAIN, repriseapp::Event::Resized, &mut ctx);
         let px = p.form.units().px(ctx.base_px());
         let hit =
             |p: &Prompt, (x, y)| (p.form.hit(x, y, &ctx.text, px)).map(|h| p.form.items[h.item].id);
@@ -1730,13 +1460,7 @@ mod tests {
         let (x, y) = click(&published(&mut p, &ctx).1);
         assert_eq!(hit(&p, (x, y)), Some("cancel"));
         let (button, mods) = (repriseapp::BTN_LEFT, repriseapp::Mods::default());
-        let press = repriseapp::PointerInput::Press {
-            x,
-            y,
-            button,
-            time: 1,
-            mods,
-        };
+        let press = repriseapp::PointerInput::Press { x, y, button, time: 1, mods };
         let release = repriseapp::PointerInput::Release { x, y, button, mods };
         let mut event = |input| {
             let ev = repriseapp::Event::Pointer(input);
@@ -1834,13 +1558,7 @@ mod tests {
                             let mods = repriseapp::Mods::default();
                             let button = repriseapp::BTN_LEFT;
                             for input in [
-                                repriseapp::PointerInput::Press {
-                                    x,
-                                    y,
-                                    button,
-                                    time: 1,
-                                    mods,
-                                },
+                                repriseapp::PointerInput::Press { x, y, button, time: 1, mods },
                                 repriseapp::PointerInput::Release { x, y, button, mods },
                             ] {
                                 let ev = repriseapp::Event::Pointer(input);
@@ -1934,11 +1652,7 @@ mod tests {
                 let short = client.1 < 1000;
                 assert!(lines.len() > 1 || !short, "{name}: {lines:?}");
                 assert_eq!(
-                    lines
-                        .iter()
-                        .map(|l| &*l.text)
-                        .collect::<String>()
-                        .replace(' ', ""),
+                    lines.iter().map(|l| &*l.text).collect::<String>().replace(' ', ""),
                     words.replace(' ', ""),
                     "{name}: every word shows"
                 );
@@ -1948,10 +1662,7 @@ mod tests {
                     "{name}: the line grows to hold them"
                 );
                 let view = f.view.unwrap().rect;
-                assert!(
-                    prompt.right() <= view.right(),
-                    "{name}: {prompt:?} ends in {view:?}"
-                );
+                assert!(prompt.right() <= view.right(), "{name}: {prompt:?} ends in {view:?}");
                 let note = f.flowed(f.item("note").unwrap());
                 assert!(note.y >= prompt.bottom(), "{name}: the note moves down");
             }
@@ -1978,13 +1689,7 @@ mod tests {
     fn click(p: &mut Prompt, ctx: &mut repriseapp::Ctx, r: Rect) {
         let ((x, y), mods, button) = (centre(r), repriseapp::Mods::default(), repriseapp::BTN_LEFT);
         for input in [
-            repriseapp::PointerInput::Press {
-                x,
-                y,
-                button,
-                time: 1,
-                mods,
-            },
+            repriseapp::PointerInput::Press { x, y, button, time: 1, mods },
             repriseapp::PointerInput::Release { x, y, button, mods },
         ] {
             repriseapp::App::event(p, repriseapp::MAIN, repriseapp::Event::Pointer(input), ctx);
@@ -2042,9 +1747,7 @@ mod tests {
                                     let view = p.fit.as_ref().unwrap().clip(f);
                                     let line = u.rect(f.flowed(f.item("prompt").unwrap()));
                                     let tree = f.item("tree").unwrap();
-                                    let Control::Tree(tv) = &tree.control else {
-                                        unreachable!()
-                                    };
+                                    let Control::Tree(tv) = &tree.control else { unreachable!() };
                                     let first = tv.selected_row(&tv.visible()) == Some(tv.top);
                                     let shown = picked_row(&p);
                                     let row = shown.as_ref().map(|s| s.1);
@@ -2092,12 +1795,7 @@ mod tests {
                 }
             }
         }
-        assert!(
-            wrong.is_empty(),
-            "{} opens:\n{}",
-            wrong.len(),
-            wrong.join("\n")
-        );
+        assert!(wrong.is_empty(), "{} opens:\n{}", wrong.len(), wrong.join("\n"));
     }
 
     /// A reader's Focus on the consent line or the Sources group, which take no focus, leaves the

@@ -46,11 +46,7 @@ pub struct History {
 
 impl Default for History {
     fn default() -> History {
-        History {
-            undo: Vec::new(),
-            redo: Vec::new(),
-            budget: BUDGET,
-        }
+        History { undo: Vec::new(), redo: Vec::new(), budget: BUDGET }
     }
 }
 
@@ -63,10 +59,7 @@ impl History {
             let Some(r) = before.differing(after) else {
                 return false;
             };
-            Step::Patch {
-                at: (r.x, r.y),
-                px: before.copy(r, 0),
-            }
+            Step::Patch { at: (r.x, r.y), px: before.copy(r, 0) }
         };
         self.redo.clear();
         self.undo.push(step);
@@ -131,11 +124,7 @@ mod tests {
         img.set(2, 3, BLACK);
         img.set(4, 5, BLACK);
         assert!(h.record(before, &img));
-        assert_eq!(
-            patch_rect(&h),
-            Some(Rect::new(2, 3, 3, 3)),
-            "only the changed box is kept"
-        );
+        assert_eq!(patch_rect(&h), Some(Rect::new(2, 3, 3, 3)), "only the changed box is kept");
         let drawn = img.clone();
         let grown = img.with_size(10, 4, WHITE);
         assert!(h.record(img.clone(), &grown));
@@ -180,10 +169,7 @@ mod tests {
     fn steps_past_the_budget_drop_the_oldest_and_one_always_stays() {
         let (white, black) = (Bitmap::new(64, 64, WHITE), Bitmap::new(64, 64, BLACK));
         for (pictures, depth) in [(3, 3), (1, 1), (0, 1)] {
-            let mut h = History {
-                budget: pictures * 64 * 64 * 4,
-                ..History::default()
-            };
+            let mut h = History { budget: pictures * 64 * 64 * 4, ..History::default() };
             for _ in 0..2 {
                 h.record(white.clone(), &black);
                 h.record(black.clone(), &white);

@@ -49,18 +49,8 @@ pub struct UnitFile {
 
 /// Name, description, load, active and sub state, followed unit, object path, job id, job type
 /// and job path.
-type Listed = (
-    String,
-    String,
-    String,
-    String,
-    String,
-    String,
-    OwnedObjectPath,
-    u32,
-    String,
-    OwnedObjectPath,
-);
+type Listed =
+    (String, String, String, String, String, String, OwnedObjectPath, u32, String, OwnedObjectPath);
 
 /// Whether `name` is a service unit's name: systemd's unit name characters only, so it is no
 /// option and no `journalctl` pattern, and the `.service` suffix.
@@ -84,11 +74,7 @@ pub fn unescape(s: &str) -> String {
             .get(i + 2..i + 4)
             .filter(|h| h.iter().all(u8::is_ascii_hexdigit))
             .and_then(|h| std::str::from_utf8(h).ok());
-        match (
-            b[i],
-            b.get(i + 1),
-            hex.and_then(|h| u8::from_str_radix(h, 16).ok()),
-        ) {
+        match (b[i], b.get(i + 1), hex.and_then(|h| u8::from_str_radix(h, 16).ok())) {
             (b'\\', Some(b'x'), Some(v)) => {
                 out.push(v);
                 i += 4;
@@ -113,37 +99,24 @@ async fn call<B>(conn: &Connection, method: &str, body: &B) -> zbus::Result<zbus
 where
     B: serde::Serialize + zbus::zvariant::DynamicType,
 {
-    conn.call_method(Some(DEST), PATH, Some(MANAGER), method, body)
-        .await
+    conn.call_method(Some(DEST), PATH, Some(MANAGER), method, body).await
 }
 
 pub async fn loaded(conn: &Connection) -> zbus::Result<Vec<Loaded>> {
     let (states, patterns): (&[&str], &[&str]) = (&[], &["*.service"]);
-    let rows: Vec<Listed> = call(conn, "ListUnitsByPatterns", &(states, patterns))
-        .await?
-        .body()
-        .deserialize()?;
+    let rows: Vec<Listed> =
+        call(conn, "ListUnitsByPatterns", &(states, patterns)).await?.body().deserialize()?;
     Ok(rows
         .into_iter()
-        .map(|r| Loaded {
-            name: r.0,
-            description: r.1,
-            load: r.2,
-            active: r.3,
-            sub: r.4,
-        })
+        .map(|r| Loaded { name: r.0, description: r.1, load: r.2, active: r.3, sub: r.4 })
         .collect())
 }
 
 pub async fn files(conn: &Connection) -> zbus::Result<Vec<UnitFile>> {
     let (states, patterns): (&[&str], &[&str]) = (&[], &["*.service"]);
-    let rows: Vec<(String, String)> = call(conn, "ListUnitFilesByPatterns", &(states, patterns))
-        .await?
-        .body()
-        .deserialize()?;
-    Ok((rows.into_iter())
-        .map(|(path, state)| UnitFile { path, state })
-        .collect())
+    let rows: Vec<(String, String)> =
+        call(conn, "ListUnitFilesByPatterns", &(states, patterns)).await?.body().deserialize()?;
+    Ok((rows.into_iter()).map(|(path, state)| UnitFile { path, state }).collect())
 }
 
 /// What a manager signal asks a list of its services to read again.
@@ -318,11 +291,7 @@ pub async fn run(conn: &Connection, m: Manager, name: &str, verb: Verb) -> Resul
                 MethodFlags::ALLOW_INTERACTIVE_AUTH,
                 &body,
             );
-            Ok(
-                crate::polkit::asking(crate::polkit::PROMPT_TIMEOUT, true, call)
-                    .await
-                    .map(drop)?,
-            )
+            Ok(crate::polkit::asking(crate::polkit::PROMPT_TIMEOUT, true, call).await.map(drop)?)
         }
     }
 }
@@ -340,9 +309,8 @@ pub enum Failed {
 
 /// [`run`] on `m`'s bus, blocking.
 pub fn carry_out(m: Manager, name: &str, verb: Verb) -> Result<(), Failed> {
-    let ran = connection(m)
-        .map_err(Error::Bus)
-        .and_then(|conn| crate::wait(run(&conn, m, name, verb)));
+    let ran =
+        connection(m).map_err(Error::Bus).and_then(|conn| crate::wait(run(&conn, m, name, verb)));
     let e = match ran {
         Ok(()) => return Ok(()),
         Err(e) => e,
@@ -403,11 +371,7 @@ mod tests {
         );
         assert_eq!(unescape("caf\\xc3\\xa9\\x20bar"), "caf\u{e9} bar");
         assert_eq!(unescape("a\\x2D"), "a-", "either case of hex");
-        assert_eq!(
-            unescape("a\\xzz\\x+1\\x2"),
-            "a\\xzz\\x+1\\x2",
-            "no escape left as written"
-        );
+        assert_eq!(unescape("a\\xzz\\x+1\\x2"), "a\\xzz\\x+1\\x2", "no escape left as written");
         assert_eq!(unescape("\\xff"), "\u{fffd}", "a byte that is no text");
     }
 
@@ -415,37 +379,17 @@ mod tests {
     fn a_list_reads_again_on_a_service_unit_change_and_after_a_reload() {
         let unit = |member: &str, name: &str| {
             let path = OwnedObjectPath::try_from("/org/freedesktop/systemd1/unit/x").unwrap();
-            zbus::Message::signal(PATH, MANAGER, member)
-                .build(&(name, path))
-                .unwrap()
+            zbus::Message::signal(PATH, MANAGER, member).build(&(name, path)).unwrap()
         };
         let reloading = |active: bool| {
-            zbus::Message::signal(PATH, MANAGER, "Reloading")
-                .build(&active)
-                .unwrap()
+            zbus::Message::signal(PATH, MANAGER, "Reloading").build(&active).unwrap()
         };
-        let files = zbus::Message::signal(PATH, MANAGER, "UnitFilesChanged")
-            .build(&())
-            .unwrap();
-        assert_eq!(
-            reread(&unit("UnitNew", "i14test.service")),
-            Some(Reread::Loaded)
-        );
-        assert_eq!(
-            reread(&unit("UnitRemoved", "i14test.service")),
-            Some(Reread::Loaded)
-        );
-        assert_eq!(
-            reread(&unit("UnitNew", "app-x-1.scope")),
-            None,
-            "not a service"
-        );
+        let files = zbus::Message::signal(PATH, MANAGER, "UnitFilesChanged").build(&()).unwrap();
+        assert_eq!(reread(&unit("UnitNew", "i14test.service")), Some(Reread::Loaded));
+        assert_eq!(reread(&unit("UnitRemoved", "i14test.service")), Some(Reread::Loaded));
+        assert_eq!(reread(&unit("UnitNew", "app-x-1.scope")), None, "not a service");
         assert_eq!(reread(&files), Some(Reread::Files));
-        assert_eq!(
-            reread(&reloading(false)),
-            Some(Reread::Files),
-            "a reload ended"
-        );
+        assert_eq!(reread(&reloading(false)), Some(Reread::Files), "a reload ended");
         assert_eq!(reread(&reloading(true)), None, "a reload began");
         let elsewhere =
             zbus::Message::signal("/org/freedesktop/systemd1/unit/x", MANAGER, "Reloading")
@@ -501,10 +445,7 @@ mod tests {
             patterns: Vec<String>,
         ) -> Vec<(String, String)> {
             assert_eq!(patterns, ["*.service"]);
-            vec![(
-                "/usr/lib/systemd/user/pipewire.service".into(),
-                "disabled".into(),
-            )]
+            vec![("/usr/lib/systemd/user/pipewire.service".into(), "disabled".into())]
         }
         fn start_unit(
             &self,
@@ -562,13 +503,7 @@ mod tests {
     fn changes(files: &[String], kind: &str) -> Vec<Change> {
         (files.iter())
             .filter(|f| f.as_str() != "global.service")
-            .map(|f| {
-                (
-                    kind.into(),
-                    format!("/home/u/.config/systemd/user/{f}"),
-                    String::new(),
-                )
-            })
+            .map(|f| (kind.into(), format!("/home/u/.config/systemd/user/{f}"), String::new()))
             .collect()
     }
 
@@ -580,9 +515,7 @@ mod tests {
         zbus::block_on(async move {
             let calls = Calls::default();
             let systemd = connect(&bus.1).await;
-            let fake = FakeSystemd {
-                calls: calls.clone(),
-            };
+            let fake = FakeSystemd { calls: calls.clone() };
             crate::testbus::serve(&systemd, PATH, fake).await;
             systemd.request_name(DEST).await.unwrap();
             let conn = connect(&bus.1).await;
@@ -617,13 +550,9 @@ mod tests {
     fn a_system_job_lets_polkit_ask_and_a_user_job_does_not() {
         with_systemd(async |conn, calls| {
             for verb in [Verb::Start, Verb::Stop, Verb::Restart] {
-                run(conn, Manager::System, "sshd.service", verb)
-                    .await
-                    .unwrap();
+                run(conn, Manager::System, "sshd.service", verb).await.unwrap();
             }
-            run(conn, Manager::User, "pipewire.service", Verb::Restart)
-                .await
-                .unwrap();
+            run(conn, Manager::User, "pipewire.service", Verb::Restart).await.unwrap();
             assert_eq!(
                 calls.lock().unwrap()[..],
                 [
@@ -639,17 +568,11 @@ mod tests {
     #[test]
     fn only_a_user_unit_file_is_enabled_and_the_manager_reloads() {
         with_systemd(async |conn, calls| {
-            run(conn, Manager::User, "syncthing.service", Verb::Enable)
-                .await
-                .unwrap();
-            run(conn, Manager::User, "syncthing.service", Verb::Disable)
-                .await
-                .unwrap();
+            run(conn, Manager::User, "syncthing.service", Verb::Enable).await.unwrap();
+            run(conn, Manager::User, "syncthing.service", Verb::Disable).await.unwrap();
             for verb in [Verb::Enable, Verb::Disable] {
                 assert!(
-                    run(conn, Manager::System, "sshd.service", verb)
-                        .await
-                        .is_err(),
+                    run(conn, Manager::System, "sshd.service", verb).await.is_err(),
                     "{verb:?} on a system unit file is refused"
                 );
             }

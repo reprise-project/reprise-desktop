@@ -30,11 +30,7 @@ pub struct IconSource {
 
 impl From<Canvas> for IconSource {
     fn from(c: Canvas) -> IconSource {
-        IconSource {
-            width: c.width,
-            height: c.height,
-            pixels: c.pixels,
-        }
+        IconSource { width: c.width, height: c.height, pixels: c.pixels }
     }
 }
 
@@ -122,11 +118,7 @@ pub fn convert(
             out.push((a as u32) << 24 | (r as u32) << 16 | (g as u32) << 8 | b as u32);
         }
     }
-    Some(IconSource {
-        width: across as u32,
-        height: down as u32,
-        pixels: out,
-    })
+    Some(IconSource { width: across as u32, height: down as u32, pixels: out })
 }
 
 /// `_NET_WM_ICON` pixels are straight-alpha, native-endian ARGB.
@@ -152,11 +144,7 @@ pub fn hot(icon: &Canvas) -> Canvas {
             continue;
         }
         // Premultiplied: a channel's full is the pixel's alpha.
-        let (num, den) = if top * HOT_LIFT > a * 100 {
-            (a, top)
-        } else {
-            (HOT_LIFT, 100)
-        };
+        let (num, den) = if top * HOT_LIFT > a * 100 { (a, top) } else { (HOT_LIFT, 100) };
         let lift = |c: u32| ((c * num + den / 2) / den).min(a);
         *p = a << 24 | lift(r) << 16 | lift(g) << 8 | lift(b);
     }
@@ -639,15 +627,9 @@ pub(crate) mod testing {
 
     pub(crate) fn dark_themes() -> [(&'static str, crate::theme::Theme); 3] {
         use crate::interface::Interface;
-        let dark = crate::glass::Settings {
-            mode: crate::glass::Mode::Dark,
-            ..Default::default()
-        };
+        let dark = crate::glass::Settings { mode: crate::glass::Mode::Dark, ..Default::default() };
         [
-            (
-                "blue dark",
-                crate::interfaces::blue_theme_in(crate::blue::Variant::Blue, true),
-            ),
+            ("blue dark", crate::interfaces::blue_theme_in(crate::blue::Variant::Blue, true)),
             (
                 "glass dark",
                 crate::interfaces::theme_with(Interface::Glass, Default::default(), false, &dark),
@@ -710,11 +692,7 @@ mod tests {
 
     #[test]
     fn an_icon_sent_as_pixels_keeps_its_shape_in_the_middle_of_its_square() {
-        let wide = IconSource {
-            width: 4,
-            height: 2,
-            pixels: vec![0xff20_a040; 8],
-        };
+        let wide = IconSource { width: 4, height: 2, pixels: vec![0xff20_a040; 8] };
         let c = wide.to_canvas(8);
         let rows: Vec<bool> = (0..8).map(|y| (0..8).all(|x| c.get(x, y) != 0)).collect();
         assert_eq!((c.width, c.height), (8, 8));
@@ -732,10 +710,8 @@ mod tests {
             .with_borrow_mut(|kept| *kept = GroundedIcons::new(GROUNDED_BYTES, GROUNDED_MAX_BYTES));
         let draw = |s| {
             let before = SCANS.with(|n| n.get());
-            let shown: Vec<Vec<u32>> = icons
-                .iter()
-                .map(|i| on_ground(i, CHARCOAL, LIGHT_INK, s).pixels.clone())
-                .collect();
+            let shown: Vec<Vec<u32>> =
+                icons.iter().map(|i| on_ground(i, CHARCOAL, LIGHT_INK, s).pixels.clone()).collect();
             (SCANS.with(|n| n.get()) - before, shown)
         };
         let (first, shown) = draw(2);
@@ -759,10 +735,7 @@ mod tests {
             SCANS.with(|n| n.get()) - before
         };
         assert_eq!(draw(), 10, "the first draw scans each icon");
-        assert!(
-            draw() < 10,
-            "the second draw keeps what the first did not drop"
-        );
+        assert!(draw() < 10, "the second draw keeps what the first did not drop");
         assert_eq!(draw(), 0, "the third draw scans no icon");
         assert_eq!(draw(), 0, "the fourth draw scans no icon");
     }
@@ -817,10 +790,7 @@ mod tests {
     fn an_outline_that_reads_on_charcoal_gets_no_halo() {
         let mut icon = Canvas::new(16, 16);
         icon.fill_rect(Rect::new(4, 4, 8, 8), Color::rgb(0xF0, 0xC0, 0x40));
-        assert!(matches!(
-            on_ground(&icon, CHARCOAL, LIGHT_INK, 1),
-            Grounded::Kept(_)
-        ));
+        assert!(matches!(on_ground(&icon, CHARCOAL, LIGHT_INK, 1), Grounded::Kept(_)));
     }
 
     #[test]
@@ -832,10 +802,7 @@ mod tests {
         assert_eq!(got.pixels[0], 0, "clear stays clear");
         let mut light = Canvas::new(16, 16);
         light.fill_rect(Rect::new(2, 7, 12, 2), Color::rgb(0xD0, 0xD0, 0xD0));
-        assert!(matches!(
-            on_ground(&light, CHARCOAL, LIGHT_INK, 1),
-            Grounded::Kept(_)
-        ));
+        assert!(matches!(on_ground(&light, CHARCOAL, LIGHT_INK, 1), Grounded::Kept(_)));
     }
 
     #[test]
@@ -861,11 +828,7 @@ mod tests {
         let pixels = (0..h)
             .flat_map(|y| (0..w).map(move |x| if (x + y) % 2 == 0 { white } else { black }))
             .collect();
-        IconSource {
-            width: w,
-            height: h,
-            pixels,
-        }
+        IconSource { width: w, height: h, pixels }
     }
 
     #[test]
@@ -880,11 +843,7 @@ mod tests {
 
     #[test]
     fn to_canvas_handles_empty_source() {
-        let s = IconSource {
-            width: 0,
-            height: 0,
-            pixels: Vec::new(),
-        };
+        let s = IconSource { width: 0, height: 0, pixels: Vec::new() };
         let c = s.to_canvas(16);
         assert_eq!((c.width, c.height), (16, 16));
         assert!(c.pixels.iter().all(|&p| p == 0));
@@ -893,18 +852,14 @@ mod tests {
     #[test]
     fn convert_xrgb_forces_opaque() {
         let bytes = [0x10, 0x20, 0x30, 0xAA];
-        let px = convert(&bytes, 1, 1, 4, DRM_FORMAT_XRGB8888)
-            .unwrap()
-            .pixels;
+        let px = convert(&bytes, 1, 1, 4, DRM_FORMAT_XRGB8888).unwrap().pixels;
         assert_eq!(px, vec![0xFF30_2010]);
     }
 
     #[test]
     fn convert_abgr_swaps_red_and_blue() {
         let bytes = [0x10, 0x20, 0x30, 0x40];
-        let px = convert(&bytes, 1, 1, 4, DRM_FORMAT_ABGR8888)
-            .unwrap()
-            .pixels;
+        let px = convert(&bytes, 1, 1, 4, DRM_FORMAT_ABGR8888).unwrap().pixels;
         assert_eq!(px, vec![0x4010_2030]);
     }
 
@@ -912,9 +867,7 @@ mod tests {
     fn convert_clamps_colour_channels_to_alpha() {
         // Not premultiplied: each channel clamps to the alpha.
         let bytes = [0xFF, 0x08, 0xFF, 0x10];
-        let px = convert(&bytes, 1, 1, 4, DRM_FORMAT_ARGB8888)
-            .unwrap()
-            .pixels;
+        let px = convert(&bytes, 1, 1, 4, DRM_FORMAT_ARGB8888).unwrap().pixels;
         assert_eq!(px, vec![0x1010_0810]);
         // Over opaque white no channel carries into the next.
         let mut c = Canvas::new(1, 1);
@@ -971,14 +924,8 @@ mod tests {
         ];
         let hot = hot(&Canvas::from_pixels(5, 1, px.to_vec()));
         assert_eq!(hot.pixels[0], 0xFFA3_6102, "138,82,2 lifts to 163,97,2");
-        assert_eq!(
-            hot.pixels[1], 0xFFFF_C878,
-            "228,179,107 lifts to 255,200,120"
-        );
-        assert_eq!(
-            hot.pixels[2], 0x804C_2600,
-            "64,32,0 at half alpha to 76,38,0"
-        );
+        assert_eq!(hot.pixels[1], 0xFFFF_C878, "228,179,107 lifts to 255,200,120");
+        assert_eq!(hot.pixels[2], 0x804C_2600, "64,32,0 at half alpha to 76,38,0");
         assert_eq!(hot.pixels[3], 0);
         assert_eq!(hot.pixels[4], 0xFFFF_FFFF);
     }

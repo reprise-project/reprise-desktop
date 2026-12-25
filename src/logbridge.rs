@@ -29,12 +29,8 @@ fn level(l: &Level) -> log::Level {
 }
 
 fn log_enabled(meta: &Metadata<'_>) -> bool {
-    log::logger().enabled(
-        &log::Metadata::builder()
-            .level(level(meta.level()))
-            .target(meta.target())
-            .build(),
-    )
+    log::logger()
+        .enabled(&log::Metadata::builder().level(level(meta.level())).target(meta.target()).build())
 }
 
 #[derive(Default)]
@@ -62,11 +58,7 @@ impl Visit for Text {
 
 impl Subscriber for Bridge {
     fn register_callsite(&self, meta: &'static Metadata<'static>) -> Interest {
-        if meta.is_event() && log_enabled(meta) {
-            Interest::always()
-        } else {
-            Interest::never()
-        }
+        if meta.is_event() && log_enabled(meta) { Interest::always() } else { Interest::never() }
     }
 
     fn enabled(&self, meta: &Metadata<'_>) -> bool {

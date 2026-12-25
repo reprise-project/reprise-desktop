@@ -80,10 +80,7 @@ impl Layout {
     /// The furthest pan, device px.
     pub fn range(&self) -> (i32, i32) {
         let b = self.device_view();
-        (
-            (self.content.0 - b.width).max(0),
-            (self.content.1 - b.height).max(0),
-        )
+        ((self.content.0 - b.width).max(0), (self.content.1 - b.height).max(0))
     }
 }
 
@@ -92,9 +89,7 @@ pub fn fit_scale((w, h): (u32, u32), room: (i32, i32)) -> f64 {
     if w == 0 || h == 0 || room.0 <= 0 || room.1 <= 0 {
         return 1.0;
     }
-    (room.0 as f64 / w as f64)
-        .min(room.1 as f64 / h as f64)
-        .min(1.0)
+    (room.0 as f64 / w as f64).min(room.1 as f64 / h as f64).min(1.0)
 }
 
 /// The zoom step after `scale` going in (`up`) or out; `scale` itself at either end.
@@ -220,16 +215,9 @@ impl ImageView {
     pub fn origin(&self, lay: &Layout) -> (i32, i32) {
         let b = lay.device_view();
         let at = |start: i32, room: i32, len: i32, pan: i32| {
-            if len <= room {
-                start + (room - len) / 2
-            } else {
-                start - pan.clamp(0, len - room)
-            }
+            if len <= room { start + (room - len) / 2 } else { start - pan.clamp(0, len - room) }
         };
-        (
-            at(b.x, b.width, lay.content.0, self.left),
-            at(b.y, b.height, lay.content.1, self.top),
-        )
+        (at(b.x, b.width, lay.content.0, self.left), at(b.y, b.height, lay.content.1, self.top))
     }
 
     /// Logical px, cut to the box.
@@ -254,11 +242,7 @@ impl ImageView {
         if let Some((axis, hit)) = bar_press_at(self, lay, x, y) {
             let lit = self.bars.press_bar(hit.part().map(|p| (axis, p)));
             let b = lay.device_view();
-            let page = if axis == Axis::Horizontal {
-                b.width
-            } else {
-                b.height
-            };
+            let page = if axis == Axis::Horizontal { b.width } else { b.height };
             let by = self.thumb.press(axis, hit).by(LINE as i64, page as i64);
             let moved = match axis {
                 Axis::Horizontal => self.pan(by as i32, 0, lay),
@@ -373,23 +357,13 @@ fn span(v: &ImageView, lay: &Layout, axis: Axis) -> Option<(ScrollParts, usize, 
         Axis::Vertical => (lay.vscroll?, v.top, b.height, lay.content.1, false),
     };
     let (visible, total) = (visible.max(0) as usize, total.max(0) as usize);
-    let parts = scrollbar_parts(
-        rect,
-        1,
-        pos.max(0) as usize,
-        visible,
-        total,
-        horizontal,
-        lay.thumb_min,
-    );
+    let parts =
+        scrollbar_parts(rect, 1, pos.max(0) as usize, visible, total, horizontal, lay.thumb_min);
     Some((parts, visible, total))
 }
 
 fn bar_press_at(v: &ImageView, lay: &Layout, x: i32, y: i32) -> Option<(Axis, BarHit)> {
-    for (axis, rect) in [
-        (Axis::Vertical, lay.vscroll),
-        (Axis::Horizontal, lay.hscroll),
-    ] {
+    for (axis, rect) in [(Axis::Vertical, lay.vscroll), (Axis::Horizontal, lay.hscroll)] {
         if !rect.is_some_and(|r| r.contains(x, y)) {
             continue;
         }
@@ -462,9 +436,7 @@ fn compose(c: &mut Canvas, v: &ImageView, src: Source, lay: &Layout, at: (i32, i
         match rendered {
             Some(r) => {
                 let w = r.width as usize;
-                c.compose_device(pic, |x, y| {
-                    r.pixels[(y - oy) as usize * w + (x - ox) as usize]
-                });
+                c.compose_device(pic, |x, y| r.pixels[(y - oy) as usize * w + (x - ox) as usize]);
             }
             None => {
                 let sw = picture.width as usize;
@@ -508,15 +480,9 @@ pub fn draw_message(
     px: u32,
 ) {
     c.fill_rect(r, ground);
-    let line = Rect::new(
-        r.x,
-        r.y + (r.height - px as i32) / 2,
-        r.width,
-        px as i32 + 4,
-    );
+    let line = Rect::new(r.x, r.y + (r.height - px as i32) / 2, r.width, px as i32 + 4);
     let shown = text.ellipsize(message, r.width, false, px);
-    text.pinned(shown.lang)
-        .draw(c, line, &shown.text, false, ink, Align::Center, px);
+    text.pinned(shown.lang).draw(c, line, &shown.text, false, ink, Align::Center, px);
 }
 
 /// Under a caption, premultiplied: white text reads on it over any picture.
@@ -543,11 +509,7 @@ pub fn draw_caption(c: &mut Canvas, text: &TextRenderer, r: Rect, caption: &str,
 }
 
 pub fn access(tree: &mut Tree, parent: NodeId, v: &ImageView, lay: &Layout, name: &str) -> NodeId {
-    tree.push(
-        parent,
-        "picture",
-        access::titled(Role::Image, v.picture_rect(lay), name),
-    )
+    tree.push(parent, "picture", access::titled(Role::Image, v.picture_rect(lay), name))
 }
 
 #[cfg(test)]

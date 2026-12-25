@@ -118,10 +118,8 @@ impl PendingRemoval {
     /// Delete or Shift+Delete of `plan` outside the bin, from the folder titled `from`.
     pub(crate) fn delete(plan: Vec<(PathBuf, Plan)>, bins: Option<Bins>, from: String) -> Self {
         let erase = plan.iter().all(|(_, p)| matches!(p, Plan::Erase));
-        let (paths, items) = plan
-            .into_iter()
-            .map(|(path, p)| (path.clone(), Removal::planned(path, p)))
-            .unzip();
+        let (paths, items) =
+            plan.into_iter().map(|(path, p)| (path.clone(), Removal::planned(path, p))).unzip();
         PendingRemoval {
             items,
             paths,
@@ -141,11 +139,7 @@ impl PendingRemoval {
         let (paths, items) = items
             .into_iter()
             .map(|(BinItem { path, record }, counted)| {
-                let erase = Removal::EraseTrashed {
-                    files: path.clone(),
-                    record,
-                    counted,
-                };
+                let erase = Removal::EraseTrashed { files: path.clone(), record, counted };
                 (path, erase)
             })
             .unzip();
@@ -296,11 +290,9 @@ impl PendingRemoval {
             }
             Some(Undoable::Turned { path, .. }) => (Kind::Rotate, title(path), None),
             Some(Undoable::Allowed { path, .. }) => (Kind::Rights, title(path), None),
-            Some(Undoable::Trash(t) | Undoable::Binned { old: t, .. }) => (
-                Kind::Restore,
-                Some(Place::RecycleBin.title()),
-                title(&t.original),
-            ),
+            Some(Undoable::Trash(t) | Undoable::Binned { old: t, .. }) => {
+                (Kind::Restore, Some(Place::RecycleBin.title()), title(&t.original))
+            }
             // Putting a Delete's entries back or a Rename's name rewrites the zip.
             Some(Undoable::InZip {
                 zip,
@@ -317,11 +309,7 @@ impl PendingRemoval {
                 | Undoable::Restored(p, _)
                 | Undoable::New(p, _)
                 | Undoable::InZip { zip: p, .. },
-            ) => (
-                if erase { Kind::Erase } else { Kind::Delete },
-                title(p),
-                None,
-            ),
+            ) => (if erase { Kind::Erase } else { Kind::Delete }, title(p), None),
             Some(Undoable::Merged { from, rel, .. }) => {
                 (Kind::Delete, title(&from.bin.original.join(rel)), None)
             }
@@ -355,11 +343,7 @@ pub(crate) fn renames_a_node<'a>(
     mut renames: impl Iterator<Item = (&'a Path, &'a Path)>,
     places: &[Place],
 ) -> bool {
-    renames.any(|(at, _)| {
-        places
-            .iter()
-            .any(|p| p.path().is_some_and(|p| p.starts_with(at)))
-    })
+    renames.any(|(at, _)| places.iter().any(|p| p.path().is_some_and(|p| p.starts_with(at))))
 }
 
 impl Explorer {
@@ -399,9 +383,7 @@ impl Explorer {
             }
             return;
         }
-        let names = (p.items.iter())
-            .map(|it| it.name().to_string_lossy().into_owned())
-            .collect();
+        let names = (p.items.iter()).map(|it| it.name().to_string_lossy().into_owned()).collect();
         let wake = ctx.wake.clone();
         let wake = move || wake.wake();
         // Undo stops at its first failure, as the stack keeps what it did not reverse.
@@ -635,9 +617,8 @@ impl Explorer {
         let mut moved = None;
         if let Some(u) = &undo {
             let steps = u.undo.steps().iter().take(r.done).enumerate();
-            let steps: Vec<&Undoable> = (steps.filter(|(i, _)| !u.passed.contains(i)))
-                .map(|(_, step)| step)
-                .collect();
+            let steps: Vec<&Undoable> =
+                (steps.filter(|(i, _)| !u.passed.contains(i))).map(|(_, step)| step).collect();
             // A step undoing a rename moves `to` back to `from`; its nodes follow before their
             // folders read again.
             for step in &steps {
@@ -648,18 +629,12 @@ impl Explorer {
             for d in &u.dirs {
                 self.refill_tree_node(&Place::from_path(d), ctx);
             }
-            restored = (steps.iter().flat_map(|step| step.restores()))
-                .map(PathBuf::from)
-                .collect();
+            restored = (steps.iter().flat_map(|step| step.restores())).map(PathBuf::from).collect();
         }
         let (batch, mut gone, done, erased) = (r.batch, r.gone, r.done, r.erased);
         let cleared = r.cleared;
         let restoring = r.purpose == Purpose::Restore;
-        let reprisefs::turn::Turned {
-            undos: turns,
-            replaced,
-            left: not_turned,
-        } = r.turned;
+        let reprisefs::turn::Turned { undos: turns, replaced, left: not_turned } = r.turned;
         // With nothing turned and no other Rotate queued, what is on top is an older action.
         if r.purpose == Purpose::Rotate && turns.is_empty() && !self.rotating() {
             self.after_rotate = None;
@@ -751,9 +726,6 @@ impl Explorer {
         let cut_moved = (r.cut)
             .filter(|(_, moved)| !moved.is_empty())
             .map(|(read, moved)| CutMoved { read, moved });
-        Some(Reply {
-            cut_moved: cut_moved.into_iter().collect(),
-            ..reply
-        })
+        Some(Reply { cut_moved: cut_moved.into_iter().collect(), ..reply })
     }
 }

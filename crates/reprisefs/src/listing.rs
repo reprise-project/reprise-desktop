@@ -84,11 +84,7 @@ impl Item {
     }
 
     pub fn is_image(&self) -> bool {
-        !self.is_dir
-            && self
-                .mime
-                .as_deref()
-                .is_some_and(|m| m.starts_with("image/"))
+        !self.is_dir && self.mime.as_deref().is_some_and(|m| m.starts_with("image/"))
     }
 
     /// A picture, or a type an installed thumbnailer takes ([`crate::thumbnailers`]).
@@ -119,10 +115,7 @@ pub fn try_read_dir(dir: &Path, globs: &MimeDb) -> std::io::Result<Vec<Item>> {
 pub fn read_bin(dir: &Path, globs: &MimeDb) -> Vec<Item> {
     let mut items = read_dir(dir, globs);
     let sizes = match items.iter().any(Item::is_folder) {
-        true => dir
-            .parent()
-            .map(crate::bincap::cached_sizes)
-            .unwrap_or_default(),
+        true => dir.parent().map(crate::bincap::cached_sizes).unwrap_or_default(),
         false => Default::default(),
     };
     for it in &mut items {
@@ -136,9 +129,7 @@ pub fn read_bin(dir: &Path, globs: &MimeDb) -> Vec<Item> {
             && !it.is_link
             && it.shortcut.is_none()
         {
-            it.mime = (!globs.is_empty())
-                .then(|| globs.mime_of_name(&t.name))
-                .flatten();
+            it.mime = (!globs.is_empty()).then(|| globs.mime_of_name(&t.name)).flatten();
             (it.kind, it.describing) =
                 kind_outside_home(globs, Path::new(&t.name), false, it.mime.as_deref());
         }
@@ -155,10 +146,7 @@ const MAX_STUCK_LINKS: usize = 8;
 
 /// The links whose follow outlasted its wait and has not returned yet, by [`stuck_key`]. A blocked
 /// thread stands behind each; its links are not followed again until it returns.
-static STUCK: Mutex<Stuck> = Mutex::new(Stuck {
-    keys: BTreeMap::new(),
-    capped: BTreeSet::new(),
-});
+static STUCK: Mutex<Stuck> = Mutex::new(Stuck { keys: BTreeMap::new(), capped: BTreeSet::new() });
 
 struct Stuck {
     /// Each key's folders that listed a link unfollowed, for the [`Relist`]s when its follow
@@ -190,10 +178,7 @@ static RELISTS: Mutex<Vec<std::sync::Weak<Listener>>> = Mutex::new(Vec::new());
 impl Relist {
     /// `wake` runs on the thread whose follow returned, so it only wakes the host's loop.
     pub fn new(wake: impl Fn() + Send + Sync + 'static) -> Relist {
-        let l = Arc::new(Listener {
-            due: Mutex::default(),
-            wake: Box::new(wake),
-        });
+        let l = Arc::new(Listener { due: Mutex::default(), wake: Box::new(wake) });
         let mut all = lock(&RELISTS);
         all.retain(|w| w.strong_count() > 0);
         all.push(Arc::downgrade(&l));
@@ -209,10 +194,8 @@ fn relist(dirs: BTreeSet<PathBuf>) {
     if dirs.is_empty() {
         return;
     }
-    let live: Vec<Arc<Listener>> = lock(&RELISTS)
-        .iter()
-        .filter_map(std::sync::Weak::upgrade)
-        .collect();
+    let live: Vec<Arc<Listener>> =
+        lock(&RELISTS).iter().filter_map(std::sync::Weak::upgrade).collect();
     for l in live {
         let mut due = lock(&l.due);
         due.extend(dirs.iter().cloned());
@@ -228,10 +211,7 @@ fn read_dir_with(
     follow: fn(&Path) -> Target,
     wait: Duration,
 ) -> Vec<Item> {
-    entries_with(dir, globs, follow, wait)
-        .into_iter()
-        .map(|(i, _)| i)
-        .collect()
+    entries_with(dir, globs, follow, wait).into_iter().map(|(i, _)| i).collect()
 }
 
 /// Each item with whether its target answered: false for a symlink listed unfollowed.
@@ -251,10 +231,7 @@ fn try_entries_with(
     wait: Duration,
 ) -> std::io::Result<Vec<(Item, bool)>> {
     let mut items = entries_of(dir, std::fs::read_dir(dir)?, globs, follow, wait)?;
-    read_programs(
-        items.iter_mut().map(|(it, _)| it),
-        Instant::now() + PROGRAM_WAIT,
-    );
+    read_programs(items.iter_mut().map(|(it, _)| it), Instant::now() + PROGRAM_WAIT);
     Ok(items)
 }
 
@@ -337,9 +314,7 @@ pub fn follow_links<T: Default + Send + 'static>(
     wait: Duration,
     halt: Option<Halt>,
 ) -> Vec<T> {
-    let mut out: Vec<T> = std::iter::repeat_with(T::default)
-        .take(links.len())
-        .collect();
+    let mut out: Vec<T> = std::iter::repeat_with(T::default).take(links.len()).collect();
     if links.is_empty() {
         return out;
     }
@@ -364,46 +339,44 @@ pub fn follow_links<T: Default + Send + 'static>(
         // Raised under STUCK when the caller halts, so the thread starts no further follow.
         let quit = Arc::new(AtomicBool::new(false));
         let (l, k, f, q) = (links.clone(), keys.clone(), following.clone(), quit.clone());
-        let spawned = std::thread::Builder::new()
-            .name("listing-links".into())
-            .spawn(move || {
-                for i in from..l.len() {
-                    let skip = {
-                        let mut s = stuck();
-                        if q.load(Ordering::Relaxed) {
-                            break;
-                        }
-                        match s.keys.get_mut(&k[i]) {
-                            Some(folders) => {
-                                folders.insert(folder_of(&l[i]));
-                                true
-                            }
-                            None => {
-                                *lock(&f) = Some((i, Instant::now()));
-                                false
-                            }
-                        }
-                    };
-                    let t = (!skip).then(|| follow(&l[i]));
-                    // Held over the send, so a caller giving up on `i` sees either the answer or
-                    // the follow still under way.
+        let spawned = std::thread::Builder::new().name("listing-links".into()).spawn(move || {
+            for i in from..l.len() {
+                let skip = {
                     let mut s = stuck();
-                    *lock(&f) = None;
-                    let due = match t.as_ref().and_then(|_| s.keys.remove(&k[i])) {
-                        Some(mut folders) => {
-                            folders.append(&mut s.capped);
-                            folders
-                        }
-                        None => BTreeSet::new(),
-                    };
-                    let sent = tx.send((i, t));
-                    drop(s);
-                    relist(due);
-                    if sent.is_err() {
+                    if q.load(Ordering::Relaxed) {
                         break;
                     }
+                    match s.keys.get_mut(&k[i]) {
+                        Some(folders) => {
+                            folders.insert(folder_of(&l[i]));
+                            true
+                        }
+                        None => {
+                            *lock(&f) = Some((i, Instant::now()));
+                            false
+                        }
+                    }
+                };
+                let t = (!skip).then(|| follow(&l[i]));
+                // Held over the send, so a caller giving up on `i` sees either the answer or
+                // the follow still under way.
+                let mut s = stuck();
+                *lock(&f) = None;
+                let due = match t.as_ref().and_then(|_| s.keys.remove(&k[i])) {
+                    Some(mut folders) => {
+                        folders.append(&mut s.capped);
+                        folders
+                    }
+                    None => BTreeSet::new(),
+                };
+                let sent = tx.send((i, t));
+                drop(s);
+                relist(due);
+                if sent.is_err() {
+                    break;
                 }
-            });
+            }
+        });
         if spawned.is_err() {
             break;
         }
@@ -473,12 +446,7 @@ fn stuck_key(link: &Path, network: &std::collections::HashSet<PathBuf>) -> PathB
         return link.to_path_buf();
     };
     let mut lexical = PathBuf::new();
-    for c in link
-        .parent()
-        .unwrap_or(Path::new("/"))
-        .join(target)
-        .components()
-    {
+    for c in link.parent().unwrap_or(Path::new("/")).join(target).components() {
         match c {
             std::path::Component::ParentDir => {
                 lexical.pop();
@@ -514,10 +482,8 @@ pub fn label_at(path: &Path) -> String {
 /// dead mount reads unfollowed instead of waiting.
 pub fn items_at(paths: &[PathBuf], globs: &MimeDb, halt: Option<Halt>) -> Vec<Item> {
     let is_links: Vec<bool> = paths.iter().map(|p| is_link(p)).collect();
-    let links = (paths.iter().zip(&is_links))
-        .filter(|(_, l)| **l)
-        .map(|(p, _)| p.clone())
-        .collect();
+    let links =
+        (paths.iter().zip(&is_links)).filter(|(_, l)| **l).map(|(p, _)| p.clone()).collect();
     let mut targets = follow_links(links, link_target_of, LINK_WAIT, halt).into_iter();
     let mut lists: std::collections::HashMap<PathBuf, hidden::Listed> = Default::default();
     let mut items = (paths.iter().zip(is_links))
@@ -642,28 +608,15 @@ fn item_with(
     listed: &hidden::Listed,
     globs: &MimeDb,
 ) -> Item {
-    let Target {
-        stat,
-        mount_root,
-        meta,
-        shortcut,
-        allow_launching,
-        program,
-        gone,
-        followed: _,
-    } = target;
+    let Target { stat, mount_root, meta, shortcut, allow_launching, program, gone, followed: _ } =
+        target;
     let is_dir = match &stat {
         Some(s) => s.is_dir,
         None => meta.as_ref().is_some_and(|m| m.is_dir()),
     };
-    let exec = meta
-        .as_ref()
-        .is_some_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0);
+    let exec = meta.as_ref().is_some_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0);
     let takes_writes = meta.as_ref().is_some_and(crate::zipwrite::takes_writes);
-    let name = p
-        .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_default();
+    let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     let hidden = p.file_name().is_some_and(|n| listed.hides(n));
     let (size, modified) = match (&stat, own_size_modified(p, is_link, meta.as_ref())) {
         (Some(s), None) => (s.size, dated(s.modified)),
@@ -672,8 +625,7 @@ fn item_with(
     let mime = if globs.is_empty() || is_dir {
         None
     } else {
-        p.file_name()
-            .and_then(|n| globs.mime_of_name(&n.to_string_lossy()))
+        p.file_name().and_then(|n| globs.mime_of_name(&n.to_string_lossy()))
     };
     let changed = (meta.as_ref().filter(|m| m.is_file())).map(|m| (m.ctime(), m.ctime_nsec()));
     let has_password = takes_writes
@@ -796,11 +748,7 @@ fn dialog_rows_with(
         let files = recent::RecentFiles::new().current(RECENT_LIMIT);
         return Ok(recent_rows(&files, globs, hidden, keep));
     }
-    Ok(rows(
-        try_entries_with(dir, globs, follow, wait)?,
-        hidden,
-        keep,
-    ))
+    Ok(rows(try_entries_with(dir, globs, follow, wait)?, hidden, keep))
 }
 
 const RECENT_LIMIT: usize = 50;
@@ -845,10 +793,7 @@ fn rows(
         .into_iter()
         .filter(|(i, followed)| (hidden || !i.hidden) && (!followed || keep(i)))
         .map(|(item, _)| Row {
-            modified: item
-                .modified
-                .map(|s| date_text(s, is_12h))
-                .unwrap_or_default(),
+            modified: item.modified.map(|s| date_text(s, is_12h)).unwrap_or_default(),
             item,
         })
         .collect()
@@ -865,10 +810,7 @@ pub fn broken_shortcut_text() -> String {
 
 /// Whether following a link failed with `e` because nothing is there.
 pub fn is_gone(e: &std::io::Error) -> bool {
-    matches!(
-        e.raw_os_error(),
-        Some(libc::ENOENT | libc::ENOTDIR | libc::ELOOP)
-    )
+    matches!(e.raw_os_error(), Some(libc::ENOENT | libc::ENOTDIR | libc::ELOOP))
 }
 
 pub fn web_shortcut_text() -> String {
@@ -912,8 +854,7 @@ pub fn kind_text_in(db: &MimeDb, path: &Path, is_dir: bool, mime: Option<&str>) 
     if is_dir {
         return tr!("type-folder");
     }
-    mime.and_then(|m| db.description(m))
-        .unwrap_or_else(|| props::generic_type_name(path))
+    mime.and_then(|m| db.description(m)).unwrap_or_else(|| props::generic_type_name(path))
 }
 
 /// [`kind_text_in`] with no read under home: None while only the user's mime database could
@@ -951,11 +892,7 @@ pub fn kind_outside_home(
 /// The Date Modified text.
 pub fn date_text(secs: i64, is_12h: bool) -> String {
     let tm = locale::localtime(secs);
-    format!(
-        "{} {}",
-        locale::short_date(&tm),
-        locale::clock_text(&tm, is_12h)
-    )
+    format!("{} {}", locale::short_date(&tm), locale::clock_text(&tm, is_12h))
 }
 
 #[cfg(test)]
@@ -986,10 +923,7 @@ mod tests {
         std::os::unix::fs::symlink("notes.rhome", local.join("link")).unwrap();
         let db = Arc::new(MimeDb::parse(["50:application/x-reprise-home:*.rhome\n"]));
         let kinds = |items: &[Item]| -> Vec<(String, Option<String>)> {
-            (items
-                .iter()
-                .map(|it| (it.kind.clone(), it.describing.clone())))
-            .collect()
+            (items.iter().map(|it| (it.kind.clone(), it.describing.clone()))).collect()
         };
         let Some(stopped) = crate::testfs::StoppedMount::over(&home) else {
             return;
@@ -1013,11 +947,7 @@ mod tests {
             let (db, local) = (db.clone(), local.clone());
             crate::testfs::within(move || read_dir(&local, &db))
         };
-        assert_eq!(
-            kinds(&again),
-            kinds(&listed),
-            "the system's folders are read once per type"
-        );
+        assert_eq!(kinds(&again), kinds(&listed), "the system's folders are read once per type");
         std::fs::remove_file(&system).unwrap();
         drop(stopped);
 
@@ -1038,10 +968,7 @@ mod tests {
         let db = MimeDb::empty();
         assert!(try_read_dir(t.path(), &db).unwrap().is_empty());
         let gone = t.path().join("gone");
-        assert_eq!(
-            try_read_dir(&gone, &db).unwrap_err().kind(),
-            std::io::ErrorKind::NotFound
-        );
+        assert_eq!(try_read_dir(&gone, &db).unwrap_err().kind(), std::io::ErrorKind::NotFound);
         std::fs::write(&gone, "").unwrap();
         assert!(try_read_dir(&gone, &db).is_err(), "a file is no folder");
     }
@@ -1053,10 +980,7 @@ mod tests {
         let first = std::fs::read_dir(t.path()).unwrap().next().unwrap();
         let broken = [first, Err(std::io::Error::from_raw_os_error(libc::EACCES))];
         let listed = entries_of(t.path(), broken, &MimeDb::empty(), target_of, LINK_WAIT);
-        assert_eq!(
-            listed.map(|l| l.len()).unwrap_err().raw_os_error(),
-            Some(libc::EACCES)
-        );
+        assert_eq!(listed.map(|l| l.len()).unwrap_err().raw_os_error(), Some(libc::EACCES));
     }
 
     #[test]
@@ -1086,9 +1010,7 @@ mod tests {
         std::os::unix::fs::symlink(&run, t.path().join("to-run")).unwrap();
         let read = std::fs::read_dir(t.path()).unwrap();
         let items = entries_of(t.path(), read, &MimeDb::empty(), link_target_of, LINK_WAIT);
-        let got: Vec<_> = (items.unwrap().into_iter())
-            .map(|(i, _)| (i.name, i.program))
-            .collect();
+        let got: Vec<_> = (items.unwrap().into_iter()).map(|(i, _)| (i.name, i.program)).collect();
         assert_eq!(
             got,
             [
@@ -1163,10 +1085,7 @@ mod tests {
         std::fs::create_dir(t.path().join("zdir")).unwrap();
         let items = read_dir(t.path(), &MimeDb::empty());
         let names: Vec<&str> = items.iter().map(|i| i.name.as_str()).collect();
-        assert_eq!(
-            names,
-            ["zdir", ".dot", ".hidden", "A.txt", "b.txt", "c.txt"]
-        );
+        assert_eq!(names, ["zdir", ".dot", ".hidden", "A.txt", "b.txt", "c.txt"]);
         let hidden: Vec<bool> = items.iter().map(|i| i.hidden).collect();
         assert_eq!(hidden, [false, true, true, false, false, true]);
         assert!(item_at(&t.path().join("c.txt"), &MimeDb::empty()).hidden);
@@ -1188,11 +1107,7 @@ mod tests {
         let got: Vec<(&str, &str)> = items.iter().map(|i| (i.name.as_str(), i.label())).collect();
         assert_eq!(
             got,
-            [
-                ("orphan.2.txt", "orphan.2.txt"),
-                ("x.2.txt", "x.txt"),
-                ("x.txt", "x.txt")
-            ]
+            [("orphan.2.txt", "orphan.2.txt"), ("x.2.txt", "x.txt"), ("x.txt", "x.txt")]
         );
     }
 
@@ -1239,15 +1154,8 @@ mod tests {
         std::fs::create_dir(t.path().join("empty")).unwrap();
         crate::trash::trash_in(&root, &dir).unwrap();
         crate::trash::trash_in(&root, &t.path().join("empty")).unwrap();
-        assert_eq!(
-            bin_size(&root, "big"),
-            None,
-            "without a cache line the listing walks nothing"
-        );
-        assert!(
-            !root.join("directorysizes").exists(),
-            "the listing writes nothing"
-        );
+        assert_eq!(bin_size(&root, "big"), None, "without a cache line the listing walks nothing");
+        assert!(!root.join("directorysizes").exists(), "the listing writes nothing");
         crate::bincap::used(&root);
         assert_eq!(bin_size(&root, "big"), Some(150));
         assert_eq!(bin_size(&root, "empty"), Some(0));
@@ -1263,10 +1171,8 @@ mod tests {
         crate::trash::trash_in(&root, &dir).unwrap();
         crate::bincap::used(&root);
         assert_eq!(bin_size(&root, "big"), Some(100));
-        let info = std::fs::File::options()
-            .write(true)
-            .open(root.join("info/big.trashinfo"))
-            .unwrap();
+        let info =
+            std::fs::File::options().write(true).open(root.join("info/big.trashinfo")).unwrap();
         let later = std::time::SystemTime::now() + Duration::from_secs(10);
         info.set_modified(later).unwrap();
         assert_eq!(bin_size(&root, "big"), None);
@@ -1309,10 +1215,8 @@ mod tests {
         std::fs::write(t.path().join("a.txt"), "").unwrap();
         std::os::unix::fs::symlink("dir", t.path().join("to-dir")).unwrap();
         std::os::unix::fs::symlink("a.txt", t.path().join("to-file")).unwrap();
-        let kinds: Vec<(String, String)> = read_dir(t.path(), &MimeDb::empty())
-            .into_iter()
-            .map(|i| (i.name, i.kind))
-            .collect();
+        let kinds: Vec<(String, String)> =
+            read_dir(t.path(), &MimeDb::empty()).into_iter().map(|i| (i.name, i.kind)).collect();
         let want = [
             ("dir", "File Folder"),
             ("a.txt", "TXT File"),
@@ -1322,10 +1226,8 @@ mod tests {
             ("to-file", "Shortcut"),
             ("web.desktop", "Internet Shortcut"),
         ];
-        let want: Vec<(String, String)> = want
-            .iter()
-            .map(|(n, k)| (n.to_string(), k.to_string()))
-            .collect();
+        let want: Vec<(String, String)> =
+            want.iter().map(|(n, k)| (n.to_string(), k.to_string())).collect();
         assert_eq!(kinds, want);
     }
 
@@ -1339,9 +1241,7 @@ mod tests {
         std::os::unix::fs::symlink("gone", t.path().join("dangling")).unwrap();
         let paths = ["to-d", "f.txt", "dangling", "d"].map(|n| t.path().join(n));
         let items = items_at(&paths, &MimeDb::empty(), None);
-        let got: Vec<_> = (items.iter())
-            .map(|i| (i.name.as_str(), i.is_link, i.is_dir))
-            .collect();
+        let got: Vec<_> = (items.iter()).map(|i| (i.name.as_str(), i.is_link, i.is_dir)).collect();
         assert_eq!(
             got,
             [
@@ -1359,12 +1259,7 @@ mod tests {
         let target = t.path().join("big.txt");
         std::fs::write(&target, vec![b'x'; 5000]).unwrap();
         let old = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_000_000_000);
-        std::fs::File::options()
-            .write(true)
-            .open(&target)
-            .unwrap()
-            .set_modified(old)
-            .unwrap();
+        std::fs::File::options().write(true).open(&target).unwrap().set_modified(old).unwrap();
         std::os::unix::fs::symlink("big.txt", t.path().join("link")).unwrap();
         let link = item_at(&t.path().join("link"), &MimeDb::empty());
         let own = std::fs::symlink_metadata(t.path().join("link")).unwrap();
@@ -1397,10 +1292,7 @@ mod tests {
             assert_eq!(listed, sheet, "the Properties sheet reads the same date");
             listed
         };
-        assert_eq!(
-            at(before(Duration::from_secs(20_822_400))),
-            Some(-20_822_400)
-        );
+        assert_eq!(at(before(Duration::from_secs(20_822_400))), Some(-20_822_400));
         assert_eq!(at(before(Duration::from_millis(1_500))), Some(-2));
         assert_eq!(at(std::time::UNIX_EPOCH), None);
     }
@@ -1415,10 +1307,7 @@ mod tests {
         let names: Vec<&str> = items.iter().map(|i| i.name.as_str()).collect();
         assert_eq!(names, ["mfolder", "a.txt", "b link", "c.txt"]);
         let link = &items[2];
-        assert!(
-            link.is_dir && !link.is_folder(),
-            "opens as a folder, lists as a file"
-        );
+        assert!(link.is_dir && !link.is_folder(), "opens as a folder, lists as a file");
         assert_eq!(link.size, "mfolder".len() as u64);
         assert!(items[0].is_folder());
     }
@@ -1449,10 +1338,7 @@ mod tests {
         let named = |n: &str| (n.to_string(), "Broken Shortcut".to_string());
         assert_eq!(broken(), [named("gone"), named("loop")]);
         let sheet = |n: &str| props::glance(&t.path().join(n), n, &[]).unwrap().type_name;
-        assert_eq!(
-            (sheet("gone"), sheet("works")),
-            (broken_shortcut_text(), shortcut_text())
-        );
+        assert_eq!((sheet("gone"), sheet("works")), (broken_shortcut_text(), shortcut_text()));
         std::fs::write(t.path().join("nowhere"), "x").unwrap();
         assert_eq!(broken(), [named("loop")]);
     }
@@ -1478,19 +1364,11 @@ mod tests {
         std::os::unix::fs::symlink("folder", t.path().join("a live")).unwrap();
         std::os::unix::fs::symlink("pipe", t.path().join("b dead.txt")).unwrap();
         let started = std::time::Instant::now();
-        let items = read_dir_with(
-            t.path(),
-            &MimeDb::empty(),
-            follow,
-            Duration::from_millis(200),
-        );
+        let items = read_dir_with(t.path(), &MimeDb::empty(), follow, Duration::from_millis(200));
         assert!(started.elapsed() < Duration::from_secs(5));
         let by = |n: &str| items.iter().find(|i| i.name == n).unwrap();
         let live = by("a live");
-        assert!(
-            live.is_link && live.is_dir,
-            "a link that answered opens as a folder"
-        );
+        assert!(live.is_link && live.is_dir, "a link that answered opens as a folder");
         let dead = by("b dead.txt");
         assert!(dead.is_link && !dead.is_dir && dead.shortcut.is_none());
         assert_eq!(dead.kind, shortcut_text());
@@ -1515,12 +1393,7 @@ mod tests {
 
     fn unblock(fifo: &Path) {
         use std::os::unix::fs::OpenOptionsExt;
-        drop(
-            std::fs::File::options()
-                .write(true)
-                .custom_flags(libc::O_NONBLOCK)
-                .open(fifo),
-        );
+        drop(std::fs::File::options().write(true).custom_flags(libc::O_NONBLOCK).open(fifo));
     }
 
     #[test]
@@ -1536,12 +1409,7 @@ mod tests {
         std::os::unix::fs::symlink("pipe", t.path().join("a dead")).unwrap();
         std::os::unix::fs::symlink("folder", t.path().join("b live")).unwrap();
         std::os::unix::fs::symlink("folder", t.path().join("c live")).unwrap();
-        let items = read_dir_with(
-            t.path(),
-            &MimeDb::empty(),
-            follow,
-            Duration::from_millis(200),
-        );
+        let items = read_dir_with(t.path(), &MimeDb::empty(), follow, Duration::from_millis(200));
         let by = |n: &str| items.iter().find(|i| i.name == n).unwrap();
         assert!(!by("a dead").is_dir);
         assert!(by("b live").is_dir, "b live opens as a folder");
@@ -1566,20 +1434,12 @@ mod tests {
         std::os::unix::fs::symlink("pipe", t.path().join("a dead")).unwrap();
         std::os::unix::fs::symlink("folder", t.path().join("b live")).unwrap();
         for n in 0..20 {
-            let items = read_dir_with(
-                t.path(),
-                &MimeDb::empty(),
-                follow,
-                Duration::from_millis(100),
-            );
+            let items =
+                read_dir_with(t.path(), &MimeDb::empty(), follow, Duration::from_millis(100));
             let live = items.iter().find(|i| i.name == "b live").unwrap();
             assert!(live.is_dir, "b live opens as a folder in listing {n}");
         }
-        assert_eq!(
-            BLOCKED.load(Ordering::SeqCst),
-            1,
-            "one follow stays blocked"
-        );
+        assert_eq!(BLOCKED.load(Ordering::SeqCst), 1, "one follow stays blocked");
         unblock(&t.path().join("pipe"));
     }
 
@@ -1604,10 +1464,7 @@ mod tests {
             let dead = items.iter().find(|i| i.name == "a dead").unwrap();
             assert!(!dead.is_dir, "the dead link lists unfollowed");
         }
-        assert!(
-            !relist.take().contains(t.path()),
-            "nothing is due while the target hangs"
-        );
+        assert!(!relist.take().contains(t.path()), "nothing is due while the target hangs");
         unblock(&t.path().join("pipe"));
         let deadline = std::time::Instant::now() + Duration::from_secs(5);
         let mut due = BTreeSet::new();
@@ -1615,10 +1472,7 @@ mod tests {
             let _ = rx.recv_timeout(Duration::from_millis(100));
             due.extend(relist.take());
         }
-        assert!(
-            due.contains(t.path()),
-            "the folder is due once the target answers"
-        );
+        assert!(due.contains(t.path()), "the folder is due once the target answers");
         drop(relist);
     }
 
@@ -1672,10 +1526,7 @@ mod tests {
         pub fn follow(p: &Path) -> bool {
             let n = {
                 let mut e = ENTERED.lock().unwrap();
-                let n = e
-                    .get_or_insert_default()
-                    .entry(p.to_path_buf())
-                    .or_default();
+                let n = e.get_or_insert_default().entry(p.to_path_buf()).or_default();
                 *n += 1;
                 *n
             };
@@ -1725,22 +1576,14 @@ mod tests {
         // A second listing marks the link stuck while the first one's follow is under way, so
         // the first one's answer hands its folder to the wake, which then holds the thread past
         // the wait.
-        let second = follow_links(
-            vec![held.clone()],
-            gate::follow,
-            Duration::from_millis(20),
-            None,
-        );
+        let second =
+            follow_links(vec![held.clone()], gate::follow, Duration::from_millis(20), None);
         assert_eq!(second, [false], "the second listing gives up on the link");
         gate::open(&held, 1);
         let first = first.join();
         gate::open_wake(&held, 1);
         gate::open(&held, 2);
-        assert_eq!(
-            first.ok(),
-            Some(vec![true]),
-            "the first listing ends with its answer"
-        );
+        assert_eq!(first.ok(), Some(vec![true]), "the first listing ends with its answer");
     }
 
     #[test]
@@ -1751,12 +1594,7 @@ mod tests {
         let wait = Duration::from_secs(1);
         let first = list_aside(vec![held.clone(), late.clone()], wait);
         gate::entered(&held, 1);
-        let second = follow_links(
-            vec![held.clone()],
-            gate::follow,
-            Duration::from_millis(1),
-            None,
-        );
+        let second = follow_links(vec![held.clone()], gate::follow, Duration::from_millis(1), None);
         assert_eq!(second, [false], "the second listing gives up on the link");
         // The first answer's wake holds the thread before `late` for longer than the wait.
         gate::open(&held, 1);
@@ -1779,12 +1617,7 @@ mod tests {
         let wait = Duration::from_secs(5);
         let first = list_aside(vec![held.clone(), late.clone()], wait);
         gate::entered(&held, 1);
-        let second = follow_links(
-            vec![held.clone()],
-            gate::follow,
-            Duration::from_millis(1),
-            None,
-        );
+        let second = follow_links(vec![held.clone()], gate::follow, Duration::from_millis(1), None);
         assert_eq!(second, [false], "the second listing gives up on the link");
         // The first answer's wake holds the thread 3.5 s before it starts on `late`, whose follow
         // then runs until 6 s: past the wait from the answer, 2.5 s inside the wait from its start.
@@ -1798,11 +1631,7 @@ mod tests {
         );
         gate::open(&late, 1);
         gate::open_wake(&late, 1);
-        assert_eq!(
-            first.join().unwrap(),
-            [true, true],
-            "late answers within its wait"
-        );
+        assert_eq!(first.join().unwrap(), [true, true], "late answers within its wait");
         gate::open(&held, 2);
     }
 
@@ -1812,14 +1641,8 @@ mod tests {
         let (in_x, in_y) = (x.path().join("held"), y.path().join("held"));
         let relist = Relist::new(|| {});
         let wait = Duration::from_millis(20);
-        assert_eq!(
-            follow_links(vec![in_x.clone()], gate::follow, wait, None),
-            [false]
-        );
-        assert_eq!(
-            follow_links(vec![in_y.clone()], gate::follow, wait, None),
-            [false]
-        );
+        assert_eq!(follow_links(vec![in_x.clone()], gate::follow, wait, None), [false]);
+        assert_eq!(follow_links(vec![in_y.clone()], gate::follow, wait, None), [false]);
         gate::open(&in_x, 1);
         gate::open_wake(&in_x, 1);
         let deadline = std::time::Instant::now() + Duration::from_secs(5);
@@ -1839,18 +1662,12 @@ mod tests {
         let t = tempfile::tempdir().unwrap();
         let (held, after) = (t.path().join("held"), t.path().join("after"));
         let cancel = AtomicBool::new(false);
-        let halt = Halt {
-            at: Instant::now() + Duration::from_millis(100),
-            cancel: &cancel,
-        };
+        let halt = Halt { at: Instant::now() + Duration::from_millis(100), cancel: &cancel };
         let started = Instant::now();
         let links = vec![held.clone(), after];
         let got = follow_links(links, gate::follow, Duration::from_secs(5), Some(halt));
         assert_eq!(got, [false, false]);
-        assert!(
-            started.elapsed() < Duration::from_secs(2),
-            "well before the wait"
-        );
+        assert!(started.elapsed() < Duration::from_secs(2), "well before the wait");
         gate::open(&held, 1);
         gate::open_wake(&held, 1);
     }
@@ -1860,28 +1677,17 @@ mod tests {
         let t = tempfile::tempdir().unwrap();
         let held = t.path().join("held");
         let cancel = AtomicBool::new(false);
-        let halt = Halt {
-            at: Instant::now() + Duration::from_secs(60),
-            cancel: &cancel,
-        };
+        let halt = Halt { at: Instant::now() + Duration::from_secs(60), cancel: &cancel };
         let started = Instant::now();
         let got = std::thread::scope(|s| {
             s.spawn(|| {
                 gate::entered(&held, 1);
                 cancel.store(true, Ordering::Relaxed);
             });
-            follow_links(
-                vec![held.clone()],
-                gate::follow,
-                Duration::from_secs(30),
-                Some(halt),
-            )
+            follow_links(vec![held.clone()], gate::follow, Duration::from_secs(30), Some(halt))
         });
         assert_eq!(got, [false]);
-        assert!(
-            started.elapsed() < Duration::from_secs(10),
-            "well before the wait"
-        );
+        assert!(started.elapsed() < Duration::from_secs(10), "well before the wait");
         gate::open(&held, 1);
         gate::open_wake(&held, 1);
     }
@@ -1910,10 +1716,8 @@ mod tests {
         put("plain.sh", b"#!/bin/sh\n", 0o644);
         put("run.sh", b"#!/bin/sh\n", 0o755);
         use crate::program::Program;
-        let program: Vec<(String, Option<Program>)> = read_dir(t.path(), &MimeDb::empty())
-            .into_iter()
-            .map(|i| (i.name, i.program))
-            .collect();
+        let program: Vec<(String, Option<Program>)> =
+            read_dir(t.path(), &MimeDb::empty()).into_iter().map(|i| (i.name, i.program)).collect();
         assert_eq!(
             program,
             [
@@ -1936,10 +1740,8 @@ mod tests {
         mode("tool", 0o755);
         mode("owner", 0o700);
         std::fs::create_dir(t.path().join("dir")).unwrap();
-        let exec: Vec<(String, bool)> = read_dir(t.path(), &MimeDb::empty())
-            .into_iter()
-            .map(|i| (i.name, i.exec))
-            .collect();
+        let exec: Vec<(String, bool)> =
+            read_dir(t.path(), &MimeDb::empty()).into_iter().map(|i| (i.name, i.exec)).collect();
         assert_eq!(
             exec,
             [
@@ -1974,37 +1776,26 @@ mod tests {
             std::fs::write(t.path().join(n), "").unwrap();
         }
         std::fs::write(t.path().join(".hidden"), "listed.txt\n").unwrap();
-        let rows = dialog_rows(t.path(), &MimeDb::empty(), true, |i| {
-            i.name.ends_with(".txt")
-        })
-        .unwrap();
-        let named: Vec<(&str, bool)> = (rows.iter())
-            .map(|r| (r.item.name.as_str(), r.item.hidden))
-            .collect();
-        assert_eq!(
-            named,
-            [(".dot.txt", true), ("b.txt", false), ("listed.txt", true)]
-        );
+        let rows =
+            dialog_rows(t.path(), &MimeDb::empty(), true, |i| i.name.ends_with(".txt")).unwrap();
+        let named: Vec<(&str, bool)> =
+            (rows.iter()).map(|r| (r.item.name.as_str(), r.item.hidden)).collect();
+        assert_eq!(named, [(".dot.txt", true), ("b.txt", false), ("listed.txt", true)]);
     }
     #[test]
     fn recent_rows_keep_each_files_path_and_the_newest_of_a_name() {
         let t = tempfile::tempdir().unwrap();
         std::fs::create_dir(t.path().join("old")).unwrap();
-        let (new, old, pic) = (
-            t.path().join("notes.txt"),
-            t.path().join("old/notes.txt"),
-            t.path().join("pic.png"),
-        );
+        let (new, old, pic) =
+            (t.path().join("notes.txt"), t.path().join("old/notes.txt"), t.path().join("pic.png"));
         for p in [&new, &old, &pic] {
             std::fs::write(p, "").unwrap();
         }
         let rows = recent_rows(&[new.clone(), pic, old], &MimeDb::empty(), false, |i| {
             i.name.ends_with(".txt")
         });
-        let got: Vec<(&str, &Path)> = rows
-            .iter()
-            .map(|r| (r.item.name.as_str(), r.item.path.as_path()))
-            .collect();
+        let got: Vec<(&str, &Path)> =
+            rows.iter().map(|r| (r.item.name.as_str(), r.item.path.as_path())).collect();
         assert_eq!(got, [("notes.txt", new.as_path())]);
     }
     #[test]
@@ -2048,31 +1839,16 @@ mod tests {
             assert!(made.success());
         };
         zip("plain.zip", &[]);
-        zip(
-            "locked.zip",
-            &["--options", "zip:encryption=aes256", "--passphrase", "pw"],
-        );
-        zip(
-            "read-only.zip",
-            &["--options", "zip:encryption=aes256", "--passphrase", "pw"],
-        );
+        zip("locked.zip", &["--options", "zip:encryption=aes256", "--passphrase", "pw"]);
+        zip("read-only.zip", &["--options", "zip:encryption=aes256", "--passphrase", "pw"]);
         let read_only = std::fs::Permissions::from_mode(0o444);
         std::fs::set_permissions(d.join("read-only.zip"), read_only).unwrap();
         let db = MimeDb::parse(["50:application/zip:*.zip\n"]);
         let items = read_dir(d, &db);
-        let has = |name: &str| {
-            items
-                .iter()
-                .find(|i| i.name == name)
-                .expect(name)
-                .has_password
-        };
+        let has = |name: &str| items.iter().find(|i| i.name == name).expect(name).has_password;
         assert!(has("locked.zip"));
         assert!(!has("plain.zip"));
-        assert!(
-            !has("read-only.zip"),
-            "only a zip that takes writes is read"
-        );
+        assert!(!has("read-only.zip"), "only a zip that takes writes is read");
         assert!(!has("a.txt"));
     }
 }

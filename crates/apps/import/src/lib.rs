@@ -62,19 +62,13 @@ impl ImportApp {
         let s = self.sheet(ctx);
         let input = match *ev {
             Event::Key(ref k) => return s.list_key(&dialog_key(k)?, &ctx.text, &forms),
-            Event::Pointer(PointerInput::Press {
-                x,
-                y,
-                button: BTN_LEFT,
-                ..
-            }) => ListInput::Press(x, y),
+            Event::Pointer(PointerInput::Press { x, y, button: BTN_LEFT, .. }) => {
+                ListInput::Press(x, y)
+            }
             Event::Pointer(PointerInput::Motion { x, y }) => ListInput::Motion(x, y),
-            Event::Pointer(PointerInput::Release {
-                x,
-                y,
-                button: BTN_LEFT,
-                ..
-            }) => ListInput::Release(x, y),
+            Event::Pointer(PointerInput::Release { x, y, button: BTN_LEFT, .. }) => {
+                ListInput::Release(x, y)
+            }
             Event::Pointer(PointerInput::Scroll { x, y, rows }) => ListInput::Scroll(x, y, rows),
             _ => return None,
         };
@@ -108,10 +102,7 @@ impl ImportApp {
                 self.import(ctx);
                 Reply::redraw()
             }
-            Outcome::Close => Reply {
-                quit: true,
-                ..Reply::none()
-            },
+            Outcome::Close => Reply { quit: true, ..Reply::none() },
         }
     }
 
@@ -125,10 +116,7 @@ impl ImportApp {
         let (line, wrote) = match import::write(&self.config, self.quick.as_deref(), &picked) {
             Ok(()) => {
                 log::info!("imported {} {} settings", picked.len(), plan.name);
-                (
-                    tr!("imported", count = picked.len(), desktop = plan.name),
-                    true,
-                )
+                (tr!("imported", count = picked.len(), desktop = plan.name), true)
             }
             Err(e) => {
                 log::warn!("import from {}: {e}", plan.name);
@@ -174,10 +162,7 @@ impl App for ImportApp {
 
     fn draw(&mut self, _win: WinId, c: &mut Canvas, ctx: &Ctx) {
         let forms = ctx.forms();
-        let p = Paint {
-            s: 1,
-            ..forms.paint()
-        };
+        let p = Paint { s: 1, ..forms.paint() };
         let s = self.sheet(ctx);
         importsheet::draw(c, &ctx.text, &p, s, forms.fonts.size_px);
     }
@@ -252,22 +237,13 @@ mod tests {
     }
 
     fn line(what: &str, now: &str, new: &str) -> Line {
-        Line {
-            what: what.into(),
-            now: now.into(),
-            new: new.into(),
-            greyed: false,
-            shortcut: false,
-        }
+        Line { what: what.into(), now: now.into(), new: new.into(), greyed: false, shortcut: false }
     }
 
     fn plan() -> Plan {
         Plan {
             name: "GNOME",
-            lines: vec![
-                line("Text size", "100%", "125%"),
-                line("Tap to click", "On", "Off"),
-            ],
+            lines: vec![line("Text size", "100%", "125%"), line("Tap to click", "On", "Off")],
             writes: vec![
                 Write::Config(Setting::TextSize(125)),
                 Write::Config(Setting::TapToClick(false)),
@@ -287,15 +263,9 @@ mod tests {
         let text = std::fs::read_to_string(&config).unwrap();
         assert!(text.starts_with("# mine\nterminal = \"foot\"\n"), "{text}");
         assert!(text.contains("tap_to_click = false"), "{text}");
-        assert!(
-            !text.contains("text_size"),
-            "an unchecked row writes nothing: {text}"
-        );
+        assert!(!text.contains("text_size"), "an unchecked row writes nothing: {text}");
         let s = app.sheet(&ctx);
-        assert_eq!(
-            s.stage,
-            importsheet::Stage::Done("Imported 1 GNOME setting.".into())
-        );
+        assert_eq!(s.stage, importsheet::Stage::Done("Imported 1 GNOME setting.".into()));
     }
 
     #[test]
@@ -335,9 +305,6 @@ mod tests {
         assert_eq!(reply.size, Some(Sheet::size(ctx.forms().text)));
         assert_ne!(reply.size, Some(importsheet::CLIENT));
         let reply = app.event(repriseapp::MAIN, Event::Resized, &mut ctx);
-        assert_eq!(
-            reply.size, None,
-            "a window held at its old size is not asked again"
-        );
+        assert_eq!(reply.size, None, "a window held at its old size is not asked again");
     }
 }

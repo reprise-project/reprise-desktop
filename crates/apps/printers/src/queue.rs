@@ -43,23 +43,11 @@ pub enum Outcome {
 
 pub fn cells(j: &Job, is_12h: bool) -> Vec<String> {
     vec![
-        if j.name.is_empty() {
-            tr!("queue-untitled")
-        } else {
-            j.name.clone()
-        },
+        if j.name.is_empty() { tr!("queue-untitled") } else { j.name.clone() },
         j.status_word(),
         j.owner.clone(),
-        if j.pages > 0 {
-            j.pages.to_string()
-        } else {
-            String::new()
-        },
-        if j.k_octets > 0 {
-            size_text(j.k_octets as u64 * 1024)
-        } else {
-            String::new()
-        },
+        if j.pages > 0 { j.pages.to_string() } else { String::new() },
+        if j.k_octets > 0 { size_text(j.k_octets as u64 * 1024) } else { String::new() },
         if j.created > 0 {
             reprisefs::listing::date_text(j.created, is_12h)
         } else {
@@ -90,11 +78,7 @@ fn document_rows(j: Option<&Job>, asks: bool) -> Vec<(MenuItem, Option<Outcome>)
 
 /// A finished job leaves the queue only when cupsd purges it.
 fn cancel_op(j: &Job) -> JobOp {
-    if j.state.done() {
-        JobOp::Remove
-    } else {
-        JobOp::Cancel
-    }
+    if j.state.done() { JobOp::Remove } else { JobOp::Cancel }
 }
 
 pub struct Queue {
@@ -172,10 +156,7 @@ impl Queue {
         self.list.view.rows = self
             .jobs
             .iter()
-            .map(|j| listview::Row {
-                icon: self.icon.clone(),
-                cells: cells(j, self.is_12h),
-            })
+            .map(|j| listview::Row { icon: self.icon.clone(), cells: cells(j, self.is_12h) })
             .collect();
         let at = keep.and_then(|k| self.ids.iter().position(|i| *i == k));
         self.list.view.selection.set_only(at);
@@ -217,15 +198,9 @@ impl Queue {
                 (!is_default).then_some(Outcome::SetDefault),
             ),
             if stopped {
-                (
-                    item(&tr!("queue-resume-printing"), true).shield(pr.any),
-                    Some(Outcome::Resume),
-                )
+                (item(&tr!("queue-resume-printing"), true).shield(pr.any), Some(Outcome::Resume))
             } else {
-                (
-                    item(&tr!("queue-pause-printing"), true).shield(pr.any),
-                    Some(Outcome::Pause),
-                )
+                (item(&tr!("queue-pause-printing"), true).shield(pr.any), Some(Outcome::Pause))
             },
             (
                 item(&tr!("queue-cancel-all"), !self.jobs.is_empty()).shield(pr.cancel_all),
@@ -233,10 +208,7 @@ impl Queue {
             ),
             (item(&tr!("queue-sharing"), true), Some(Outcome::Sharing)),
             (MenuItem::Separator, None),
-            (
-                item(&tr!("queue-properties"), true),
-                Some(Outcome::Properties),
-            ),
+            (item(&tr!("queue-properties"), true), Some(Outcome::Properties)),
             (MenuItem::Separator, None),
             (item(&tr!("queue-close"), true), Some(Outcome::Close)),
         ];
@@ -441,9 +413,7 @@ impl Queue {
     }
 
     fn keyboard_menu(&mut self, ctx: &Ctx) -> Outcome {
-        let (x, y) = self
-            .list
-            .menu_anchor(&self.list.layout(self.list_rect(ctx), ctx));
+        let (x, y) = self.list.menu_anchor(&self.list.layout(self.list_rect(ctx), ctx));
         let rows = self.rows_of(self.selected_job());
         self.popup = Popup::open(rows, x, y, ctx, true);
         Outcome::Redraw
@@ -469,10 +439,7 @@ impl Queue {
         c.fill_rect(r, ctx.theme.colors.window);
         self.list.draw(c, r, ctx);
         let (sb, sr) = self.status_bar(ctx);
-        let p = Paint {
-            s: 1,
-            ..ctx.theme.paint()
-        };
+        let p = Paint { s: 1, ..ctx.theme.paint() };
         statusbar::draw(c, &ctx.text, &p, &sb, sr, ctx.theme.fonts.size_px);
         let lay = self.bar_layout(ctx);
         self.bar.draw(c, &ctx.text, &ctx.theme, &lay);
@@ -492,10 +459,7 @@ impl Queue {
         let menus = self.bar.access(&blay, tree, ROOT);
         let r = self.list_rect(ctx);
         let lay = self.list.layout(r, ctx);
-        let row = self
-            .list
-            .view
-            .access(&lay, tree, ROOT, "documents", &tr!("queue-list"));
+        let row = self.list.view.access(&lay, tree, ROOT, "documents", &tr!("queue-list"));
         let (sb, sr) = self.status_bar(ctx);
         statusbar::access(&sb, sr, ctx.theme.text, tree, ROOT);
         let popup = self.popup.as_ref().map(|p| p.access(tree, ROOT));
@@ -504,11 +468,7 @@ impl Queue {
 }
 
 fn redraw(changed: bool) -> Outcome {
-    if changed {
-        Outcome::Redraw
-    } else {
-        Outcome::None
-    }
+    if changed { Outcome::Redraw } else { Outcome::None }
 }
 
 #[cfg(test)]
@@ -517,12 +477,7 @@ mod tests {
 
     /// A press that never completes a double click.
     fn one(x: i32, y: i32) -> Click {
-        Click {
-            x,
-            y,
-            time: 0,
-            double_ms: 0,
-        }
+        Click { x, y, time: 0, double_ms: 0 }
     }
 
     const PRINTER_MENU: usize = 0;
@@ -547,19 +502,12 @@ mod tests {
     fn snap() -> Snapshot {
         Snapshot {
             running: true,
-            printers: vec![Printer {
-                name: "Laser".into(),
-                accepting: true,
-                ..Default::default()
-            }],
+            printers: vec![Printer { name: "Laser".into(), accepting: true, ..Default::default() }],
             default: None,
             jobs: vec![
                 job(1, JobState::Printing),
                 job(2, JobState::Held),
-                Job {
-                    printer: "Other".into(),
-                    ..job(3, JobState::Pending)
-                },
+                Job { printer: "Other".into(), ..job(3, JobState::Pending) },
                 job(4, JobState::Stopped),
             ],
             ..Default::default()
@@ -571,20 +519,12 @@ mod tests {
     }
 
     fn key(sym: u32) -> KeyInput {
-        KeyInput {
-            sym,
-            utf8: None,
-            mods: repriseapp::Mods::default(),
-            edit: None,
-        }
+        KeyInput { sym, utf8: None, mods: repriseapp::Mods::default(), edit: None }
     }
 
     fn row_point(q: &Queue, ctx: &Ctx, i: usize) -> (i32, i32) {
         let lay = q.list.layout(q.list_rect(ctx), ctx);
-        (
-            lay.body.x + 20,
-            lay.body.y + lay.row_h() / 2 + i as i32 * lay.row_h(),
-        )
+        (lay.body.x + 20, lay.body.y + lay.row_h() / 2 + i as i32 * lay.row_h())
     }
 
     #[test]
@@ -592,10 +532,7 @@ mod tests {
         let mut q = Queue::new("Laser");
         q.refresh(&snap());
         assert_eq!(q.ids, [1, 2, 4]);
-        assert_eq!(
-            q.list.view.rows[1].cells,
-            ["doc2.pdf", "Paused", "ann", "3", "12 KB", ""]
-        );
+        assert_eq!(q.list.view.rows[1].cells, ["doc2.pdf", "Paused", "ann", "3", "12 KB", ""]);
         assert_eq!(q.status, "3 documents in queue");
         assert_eq!(q.title(&snap()), "Laser");
         let mut s = snap();
@@ -612,21 +549,13 @@ mod tests {
         let shielded = |q: &Queue| -> Vec<String> {
             (q.bar.menus[PRINTER_MENU].items().iter())
                 .filter_map(|row| match row {
-                    MenuItem::Entry {
-                        label,
-                        shield: true,
-                        ..
-                    } => Some(label.clone()),
+                    MenuItem::Entry { label, shield: true, .. } => Some(label.clone()),
                     _ => None,
                 })
                 .collect()
         };
         assert!(shielded(&q).is_empty(), "no shield until asked");
-        let helper = cups::Prompts {
-            any: true,
-            set_default: true,
-            cancel_all: false,
-        };
+        let helper = cups::Prompts { any: true, set_default: true, cancel_all: false };
         q.shield(helper, &snap());
         assert_eq!(
             shielded(&q),
@@ -638,18 +567,10 @@ mod tests {
         q.refresh(&s);
         assert_eq!(
             shielded(&q),
-            [
-                "Set as Default Printer",
-                "Pause Printing",
-                "Cancel All Documents"
-            ],
+            ["Set as Default Printer", "Pause Printing", "Cancel All Documents"],
             "one of the documents is bob's"
         );
-        let pkexec = cups::Prompts {
-            set_default: false,
-            cancel_all: true,
-            ..helper
-        };
+        let pkexec = cups::Prompts { set_default: false, cancel_all: true, ..helper };
         q.shield(pkexec, &snap());
         assert_eq!(
             shielded(&q),
@@ -688,10 +609,7 @@ mod tests {
             [bar, pointer, keyboard]
         };
         assert_eq!(menus(&mut q, 1), [[false; 4]; 3], "no shield until asked");
-        let asks = cups::Prompts {
-            any: true,
-            ..Default::default()
-        };
+        let asks = cups::Prompts { any: true, ..Default::default() };
         q.shield(asks, &s);
         assert_eq!(menus(&mut q, 1), [[true; 4]; 3], "bob's");
         assert_eq!(menus(&mut q, 0), [[false; 4]; 3], "the account's own");
@@ -714,33 +632,21 @@ mod tests {
             on(&document_rows(Some(&job(4, JobState::Stopped)), false)),
             [false, false, true, true]
         );
-        let kept = Job {
-            preserved: true,
-            ..job(5, JobState::Aborted)
-        };
-        assert_eq!(
-            on(&document_rows(Some(&kept), false)),
-            [false, false, true, true]
-        );
+        let kept = Job { preserved: true, ..job(5, JobState::Aborted) };
+        assert_eq!(on(&document_rows(Some(&kept), false)), [false, false, true, true]);
         assert_eq!(
             on(&document_rows(Some(&job(5, JobState::Aborted)), false)),
             [false, false, false, true],
             "an aborted job without its files cannot restart"
         );
-        assert_eq!(
-            on(&document_rows(None, false)),
-            [false, false, false, false]
-        );
+        assert_eq!(on(&document_rows(None, false)), [false, false, false, false]);
     }
 
     #[test]
     fn an_aborted_document_is_listed_restarts_and_cancels_by_purging() {
         let ctx = ctx();
         let mut s = snap();
-        s.aborted = vec![Job {
-            preserved: true,
-            ..job(3, JobState::Aborted)
-        }];
+        s.aborted = vec![Job { preserved: true, ..job(3, JobState::Aborted) }];
         let mut q = Queue::new("Laser");
         q.refresh(&s);
         assert_eq!(q.ids, [1, 2, 3, 4]);
@@ -749,14 +655,8 @@ mod tests {
         assert_eq!(q.status, "4 documents in queue");
         let (x, y) = row_point(&q, &ctx, 2);
         q.press(one(x, y), BTN_LEFT, &s, &ctx);
-        assert_eq!(
-            q.chosen(DOCUMENT_MENU, 2, &s),
-            Outcome::Job(3, JobOp::Restart)
-        );
-        assert_eq!(
-            q.key(&key(keysym::DELETE), &s, &ctx),
-            Outcome::Job(3, JobOp::Remove)
-        );
+        assert_eq!(q.chosen(DOCUMENT_MENU, 2, &s), Outcome::Job(3, JobOp::Restart));
+        assert_eq!(q.key(&key(keysym::DELETE), &s, &ctx), Outcome::Job(3, JobOp::Remove));
     }
 
     #[test]
@@ -774,10 +674,7 @@ mod tests {
                 assert_eq!(q.key(&k, &s, &ctx), Outcome::None, "{:?}", k.mods);
             }
         }
-        assert_eq!(
-            q.key(&key(keysym::DELETE), &s, &ctx),
-            Outcome::Job(2, JobOp::Cancel)
-        );
+        assert_eq!(q.key(&key(keysym::DELETE), &s, &ctx), Outcome::Job(2, JobOp::Cancel));
     }
 
     #[test]
@@ -789,14 +686,8 @@ mod tests {
         let (x, y) = row_point(&q, &ctx, 1);
         assert_eq!(q.press(one(x, y), BTN_RIGHT, &s, &ctx), Outcome::Redraw);
         q.key(&key(keysym::DOWN), &s, &ctx);
-        assert_eq!(
-            q.key(&key(keysym::RETURN), &s, &ctx),
-            Outcome::Job(2, JobOp::Resume)
-        );
-        assert_eq!(
-            q.key(&key(keysym::DELETE), &s, &ctx),
-            Outcome::Job(2, JobOp::Cancel)
-        );
+        assert_eq!(q.key(&key(keysym::RETURN), &s, &ctx), Outcome::Job(2, JobOp::Resume));
+        assert_eq!(q.key(&key(keysym::DELETE), &s, &ctx), Outcome::Job(2, JobOp::Cancel));
         assert_eq!(q.key(&key(keysym::ESCAPE), &s, &ctx), Outcome::Close);
     }
 
@@ -829,18 +720,12 @@ mod tests {
         let mut q = Queue::new("Laser");
         q.refresh(&s);
         let pause_shielded = |q: &Queue| {
-            matches!(
-                q.bar.menus[PRINTER_MENU].items()[1],
-                MenuItem::Entry { shield: true, .. }
-            )
+            matches!(q.bar.menus[PRINTER_MENU].items()[1], MenuItem::Entry { shield: true, .. })
         };
         q.key(&key(keysym::F10), &s, &ctx);
         q.key(&key(keysym::RETURN), &s, &ctx);
         assert_eq!(q.bar.open, Some(PRINTER_MENU));
-        let any = cups::Prompts {
-            any: true,
-            ..Default::default()
-        };
+        let any = cups::Prompts { any: true, ..Default::default() };
         q.shield(any, &s);
         q.freshen(&s);
         assert_eq!(q.bar.open, Some(PRINTER_MENU), "the open menu stays");

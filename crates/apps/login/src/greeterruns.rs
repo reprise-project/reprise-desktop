@@ -19,11 +19,7 @@ impl GreeterRuns {
             return AfterGreeter::Again;
         }
         self.failures = self.failures.saturating_add(1);
-        if self.failures >= MAX_FAILURES {
-            AfterGreeter::TextLogin
-        } else {
-            AfterGreeter::Again
-        }
+        if self.failures >= MAX_FAILURES { AfterGreeter::TextLogin } else { AfterGreeter::Again }
     }
 
     pub fn reset(&mut self) {

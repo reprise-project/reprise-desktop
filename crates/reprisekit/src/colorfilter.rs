@@ -59,10 +59,7 @@ impl Filter {
     }
 
     pub fn takes_intensity(self) -> bool {
-        matches!(
-            self,
-            Filter::Deuteranopia | Filter::Protanopia | Filter::Tritanopia
-        )
+        matches!(self, Filter::Deuteranopia | Filter::Protanopia | Filter::Tritanopia)
     }
 }
 
@@ -79,11 +76,8 @@ type M3 = [[f64; 3]; 3];
 const IDENTITY: M3 = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
 
 /// RGB to the LMS cone responses (Vienot, Brettel and Mollon).
-const RGB_TO_LMS: M3 = [
-    [17.8824, 43.5161, 4.11935],
-    [3.45565, 27.1554, 3.86714],
-    [0.0299566, 0.184309, 1.46709],
-];
+const RGB_TO_LMS: M3 =
+    [[17.8824, 43.5161, 4.11935], [3.45565, 27.1554, 3.86714], [0.0299566, 0.184309, 1.46709]];
 
 /// In LMS: the missing cone's response made from the other two.
 const PROTAN_LMS: M3 = [[0.0, 2.02344, -2.52581], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
@@ -146,17 +140,10 @@ pub fn matrix(filter: Filter, intensity: f64) -> Option<Matrix> {
         Filter::None => return None,
         Filter::Grayscale => {
             let row = [LUMA[0] as f32, LUMA[1] as f32, LUMA[2] as f32, 0.0];
-            Matrix {
-                rows: [row; 3],
-                linear: false,
-            }
+            Matrix { rows: [row; 3], linear: false }
         }
         Filter::Invert => Matrix {
-            rows: [
-                [-1.0, 0.0, 0.0, 1.0],
-                [0.0, -1.0, 0.0, 1.0],
-                [0.0, 0.0, -1.0, 1.0],
-            ],
+            rows: [[-1.0, 0.0, 0.0, 1.0], [0.0, -1.0, 0.0, 1.0], [0.0, 0.0, -1.0, 1.0]],
             linear: false,
         },
         Filter::Deuteranopia => correction(&lms_simulation(&DEUTAN_LMS), &RED_GREEN_SHIFT),
@@ -225,11 +212,7 @@ mod tests {
         assert_eq!(m.apply([1.0; 3]), [1.0; 3], "white stays white");
         let red = m.apply([1.0, 0.0, 0.0]);
         assert_eq!(red, [0.2126; 3]);
-        assert_eq!(
-            m.apply_argb(0xff00_ff00),
-            0xffb6_b6b6,
-            "green is light grey"
-        );
+        assert_eq!(m.apply_argb(0xff00_ff00), 0xffb6_b6b6, "green is light grey");
     }
 
     #[test]
@@ -246,10 +229,7 @@ mod tests {
             let m = matrix(f, 1.0).unwrap();
             for v in [0.0, 0.25, 0.5, 1.0] {
                 let got = m.apply([v; 3]);
-                assert!(
-                    close(got, [v; 3], 0.01),
-                    "{f:?} turns grey {v} into {got:?}"
-                );
+                assert!(close(got, [v; 3], 0.01), "{f:?} turns grey {v} into {got:?}");
             }
         }
     }
@@ -280,10 +260,7 @@ mod tests {
             let before = distance(see_encoded(&eye, a), see_encoded(&eye, b));
             let m = matrix(f, 1.0).unwrap();
             let after = distance(see_encoded(&eye, m.apply(a)), see_encoded(&eye, m.apply(b)));
-            assert!(
-                after > before * 1.2,
-                "{f:?}: {before} apart before, {after} after"
-            );
+            assert!(after > before * 1.2, "{f:?}: {before} apart before, {after} after");
         }
     }
 
@@ -296,9 +273,7 @@ mod tests {
         let m = matrix(Filter::Protanopia, 1.0).unwrap();
         let c = [0.8, 0.3, 0.1];
         let lin = c.map(to_linear);
-        let want = m
-            .rows
-            .map(|r| to_srgb(r[0] * lin[0] + r[1] * lin[1] + r[2] * lin[2]));
+        let want = m.rows.map(|r| to_srgb(r[0] * lin[0] + r[1] * lin[1] + r[2] * lin[2]));
         assert!(close(m.apply(c), want, 1e-6), "decoded, mapped, encoded");
     }
 
@@ -306,18 +281,9 @@ mod tests {
     fn corrections_give_these_pixels() {
         let colours = [0xffff_0000, 0xff00_ff00, 0xff00_00ff, 0x80c0_4020];
         let want = [
-            (
-                Filter::Deuteranopia,
-                [0xffff_7cbe, 0xff00_e700, 0xff00_00ff, 0x80c0_6b8c],
-            ),
-            (
-                Filter::Protanopia,
-                [0xffff_bdce, 0xff00_ba00, 0xff00_00ff, 0x80c0_9397],
-            ),
-            (
-                Filter::Tritanopia,
-                [0xffff_0000, 0xff00_bc00, 0xff00_bbff, 0x80c0_3320],
-            ),
+            (Filter::Deuteranopia, [0xffff_7cbe, 0xff00_e700, 0xff00_00ff, 0x80c0_6b8c]),
+            (Filter::Protanopia, [0xffff_bdce, 0xff00_ba00, 0xff00_00ff, 0x80c0_9397]),
+            (Filter::Tritanopia, [0xffff_0000, 0xff00_bc00, 0xff00_bbff, 0x80c0_3320]),
         ];
         let got = want.map(|(f, _)| {
             let m = matrix(f, 1.0).unwrap();
@@ -329,17 +295,9 @@ mod tests {
     #[test]
     fn tritan_mixes_half_the_blue_into_green() {
         let m = matrix(Filter::Tritanopia, 1.0).unwrap();
-        let want = [
-            [1.0, 0.0, 0.0, 0.0],
-            [0.0001, 0.5053, 0.4945, 0.0],
-            [0.0, 0.0, 1.0, 0.0],
-        ];
+        let want = [[1.0, 0.0, 0.0, 0.0], [0.0001, 0.5053, 0.4945, 0.0], [0.0, 0.0, 1.0, 0.0]];
         for (got, want) in m.rows.iter().zip(want) {
-            assert!(
-                (0..4).all(|j| (got[j] - want[j]).abs() < 1e-4),
-                "{:?}",
-                m.rows
-            );
+            assert!((0..4).all(|j| (got[j] - want[j]).abs() < 1e-4), "{:?}", m.rows);
         }
     }
 
@@ -349,10 +307,7 @@ mod tests {
             let m = matrix(Filter::Tritanopia, k).unwrap();
             for r in m.rows {
                 assert!(r.iter().all(|&v| v >= 0.0), "{k}: negative entry in {r:?}");
-                assert!(
-                    (r[0] + r[1] + r[2] - 1.0).abs() < 1e-5,
-                    "{k}: row {r:?} sums to 1"
-                );
+                assert!((r[0] + r[1] + r[2] - 1.0).abs() < 1e-5, "{k}: row {r:?} sums to 1");
             }
         }
     }
@@ -370,10 +325,8 @@ mod tests {
         ];
         for c in colours {
             let out = m.apply(c);
-            let (lo, hi) = (
-                out.iter().copied().fold(1.0, f32::min),
-                out.iter().copied().fold(0.0, f32::max),
-            );
+            let (lo, hi) =
+                (out.iter().copied().fold(1.0, f32::min), out.iter().copied().fold(0.0, f32::max));
             assert!(hi > 0.2 && lo < 0.8, "{c:?} goes to {out:?}");
         }
     }
@@ -382,16 +335,10 @@ mod tests {
     fn tritan_separates_blue_from_green_and_yellow_from_violet() {
         let eye = TRITAN_RGB;
         let m = matrix(Filter::Tritanopia, 1.0).unwrap();
-        for (a, b) in [
-            ([0.2, 0.4, 1.0], [0.0, 0.65, 0.3]),
-            ([1.0, 0.9, 0.2], [1.0, 0.65, 1.0]),
-        ] {
+        for (a, b) in [([0.2, 0.4, 1.0], [0.0, 0.65, 0.3]), ([1.0, 0.9, 0.2], [1.0, 0.65, 1.0])] {
             let before = distance(see_encoded(&eye, a), see_encoded(&eye, b));
             let after = distance(see_encoded(&eye, m.apply(a)), see_encoded(&eye, m.apply(b)));
-            assert!(
-                after > before * 2.0,
-                "{a:?}/{b:?}: {before} apart before, {after} after"
-            );
+            assert!(after > before * 2.0, "{a:?}/{b:?}: {before} apart before, {after} after");
         }
     }
 

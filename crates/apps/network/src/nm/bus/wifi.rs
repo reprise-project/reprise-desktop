@@ -23,10 +23,7 @@ pub(super) fn wifi_settings<'a>(
         ("type".to_string(), Variant::from("802-11-wireless")),
     ]);
     if let Some(owner) = owner {
-        connection.insert(
-            "permissions".to_string(),
-            Variant::from(vec![format!("user:{owner}")]),
-        );
+        connection.insert("permissions".to_string(), Variant::from(vec![format!("user:{owner}")]));
     }
     out.insert("connection".into(), connection);
     let mut wireless = HashMap::from([
@@ -140,11 +137,7 @@ pub(super) fn retyped_flags(kept: u32, mine: bool) -> u32 {
 enum Keep {
     /// A secret an agent holds goes in as its flags alone, any other at flags 0, or AGENT_OWNED
     /// with its value `to_agent`. `unsaved` makes it NOT_SAVED with no value.
-    Saved {
-        held: Held,
-        unsaved: bool,
-        to_agent: bool,
-    },
+    Saved { held: Held, unsaved: bool, to_agent: bool },
     /// The value goes in beside these flags unless NOT_SAVED.
     New(u32),
 }
@@ -154,9 +147,7 @@ impl Keep {
     fn secret(self, held: impl Fn(Held) -> u32) -> (u32, bool) {
         match self {
             Keep::Saved { unsaved: true, .. } | Keep::New(NOT_SAVED) => (NOT_SAVED, false),
-            Keep::Saved {
-                held: h, to_agent, ..
-            } => match held(h) {
+            Keep::Saved { held: h, to_agent, .. } => match held(h) {
                 0 if to_agent => (AGENT_OWNED, true),
                 f => (f, f == 0),
             },
@@ -172,16 +163,10 @@ fn secure<'a>(
     key_mgmt: &str,
     keep: Keep,
 ) {
-    let security = settings
-        .entry("802-11-wireless-security".into())
-        .or_default();
+    let security = settings.entry("802-11-wireless-security".into()).or_default();
     match key {
         Key::Psk(psk) | Key::Sae(psk) => {
-            let key_mgmt = if matches!(key, Key::Sae(_)) {
-                "sae"
-            } else {
-                key_mgmt
-            };
+            let key_mgmt = if matches!(key, Key::Sae(_)) { "sae" } else { key_mgmt };
             security.insert("key-mgmt".into(), Variant::from(key_mgmt.to_string()));
             let (flags, value) = keep.secret(|h| h.psk);
             if value {
@@ -229,10 +214,7 @@ fn secure<'a>(
 /// needs none.
 fn dot1x(e: &Enterprise, keep: Keep) -> HashMap<String, Variant<'_>> {
     let mut g = HashMap::from([
-        (
-            "eap".to_string(),
-            Variant::from(vec![e.eap.label().to_lowercase()]),
-        ),
+        ("eap".to_string(), Variant::from(vec![e.eap.label().to_lowercase()])),
         ("identity".to_string(), Variant::from(e.identity.as_str())),
     ]);
     match &e.ca {
@@ -245,18 +227,12 @@ fn dot1x(e: &Enterprise, keep: Keep) -> HashMap<String, Variant<'_>> {
         }
     }
     if !e.domain.is_empty() {
-        g.insert(
-            "domain-suffix-match".into(),
-            Variant::from(e.domain.as_str()),
-        );
+        g.insert("domain-suffix-match".into(), Variant::from(e.domain.as_str()));
     }
     match e.eap {
         Eap::Peap | Eap::Ttls => {
             if !e.anonymous_identity.is_empty() {
-                g.insert(
-                    "anonymous-identity".into(),
-                    Variant::from(e.anonymous_identity.as_str()),
-                );
+                g.insert("anonymous-identity".into(), Variant::from(e.anonymous_identity.as_str()));
             }
             // TTLS names an inner EAP method (GTC) apart from its plain ones.
             let phase2 = match (e.eap, e.inner) {
@@ -283,10 +259,7 @@ fn dot1x(e: &Enterprise, keep: Keep) -> HashMap<String, Variant<'_>> {
                 false => keep.secret(|h| h.key_password),
             };
             if value {
-                g.insert(
-                    "private-key-password".into(),
-                    Variant::from(&*e.private_key_password),
-                );
+                g.insert("private-key-password".into(), Variant::from(&*e.private_key_password));
             }
             g.insert("private-key-password-flags".into(), Variant::from(flags));
         }
@@ -307,11 +280,7 @@ fn cert_path(path: &std::path::Path) -> Vec<u8> {
 /// The `key-mgmt` for a passphrase profile: "sae" when the AP offers SAE and no PSK, so that the
 /// profile never falls back to WPA2, else "wpa-psk".
 pub(super) fn key_mgmt_for(wpa: u32, rsn: u32) -> &'static str {
-    if rsn & 0x400 != 0 && (wpa | rsn) & 0x100 == 0 {
-        "sae"
-    } else {
-        "wpa-psk"
-    }
+    if rsn & 0x400 != 0 && (wpa | rsn) & 0x100 == 0 { "sae" } else { "wpa-psk" }
 }
 
 /// Whether an AP with these flags takes no "sae" profile but a WPA2 one. The profile isn't changed
@@ -387,13 +356,8 @@ pub(super) async fn new_owner(conn: &Connection) -> Result<String, Failure> {
 }
 
 pub(super) async fn login_name(conn: &Connection) -> Option<String> {
-    match proxy_on(
-        conn,
-        LOGIND,
-        "/org/freedesktop/login1/user/self",
-        "org.freedesktop.login1.User",
-    )
-    .await
+    match proxy_on(conn, LOGIND, "/org/freedesktop/login1/user/self", "org.freedesktop.login1.User")
+        .await
     {
         Ok(user) => user.get_property::<String>("Name").await.ok(),
         Err(_) => None,
@@ -459,12 +423,8 @@ async fn rekey_once(
         None => false,
     };
     let asked_each_time = Held::of(&current).of_key(key) & NOT_SAVED != 0;
-    let unsaved = forgets(
-        unsaved,
-        !asked_each_time && (held || key.has_secret()),
-        mine,
-    )
-    .ok_or_else(|| Failure::from(reprisekit::tr!("nm-remember-shared")))?;
+    let unsaved = forgets(unsaved, !asked_each_time && (held || key.has_secret()), mine)
+        .ok_or_else(|| Failure::from(reprisekit::tr!("nm-remember-shared")))?;
     if !held && !unsaved && key.has_secret() && key.secret_slot(wep_index).2.is_empty() {
         return Err(Failure::from(reprisekit::tr!("nm-settings-changed")).into());
     }
@@ -476,11 +436,7 @@ async fn rekey_once(
     log::info!("a retyped key moves into the keyring: {moved}");
     let current = with_wep_keys(current, wep_keys);
     let settings = rekeyed(current, key, offered, unsaved, moved);
-    let told: Vec<_> = key
-        .has_secret()
-        .then(|| key.secret_slot(wep_index))
-        .into_iter()
-        .collect();
+    let told: Vec<_> = key.has_secret().then(|| key.secret_slot(wep_index)).into_iter().collect();
     let update = update_at(conn, conn_path, settings, version);
     super::act::typed_update(&uuid, &told, update).await?;
     Ok((uuid, held || unsaved, moved, wep_index))
@@ -537,10 +493,7 @@ pub(super) fn forgets(unsaved: bool, secret: bool, mine: bool) -> Option<bool> {
 }
 
 pub(super) fn uuid_of(settings: &HashMap<String, Props>) -> String {
-    settings
-        .get("connection")
-        .map(|c| text(c, "uuid"))
-        .unwrap_or_default()
+    settings.get("connection").map(|c| text(c, "uuid")).unwrap_or_default()
 }
 
 /// A fresh random (version 4) uuid for a new profile, so the agent can be told of it before
@@ -551,20 +504,11 @@ pub(super) fn new_uuid() -> Result<String, Failure> {
     b[6] = (b[6] & 0x0f) | 0x40;
     b[8] = (b[8] & 0x3f) | 0x80;
     let hex: String = b.iter().map(|x| format!("{x:02x}")).collect();
-    Ok(format!(
-        "{}-{}-{}-{}-{}",
-        &hex[..8],
-        &hex[8..12],
-        &hex[12..16],
-        &hex[16..20],
-        &hex[20..]
-    ))
+    Ok(format!("{}-{}-{}-{}-{}", &hex[..8], &hex[8..12], &hex[12..16], &hex[16..20], &hex[20..]))
 }
 
 pub(super) fn key_flags(current: &HashMap<String, Props>) -> u32 {
-    current
-        .get("802-11-wireless-security")
-        .map_or(0, crate::nm::key_flags)
+    current.get("802-11-wireless-security").map_or(0, crate::nm::key_flags)
 }
 
 /// Not `remember`ed, the secrets go NOT_SAVED with no value; else a typed `key` replaces its slot
@@ -577,19 +521,14 @@ pub(super) fn with_props<'a>(
     offered: &'static str,
     flags: u32,
 ) -> HashMap<String, HashMap<String, Variant<'a>>> {
-    let current_mgmt = current
-        .get("802-11-wireless-security")
-        .map(|s| text(s, "key-mgmt"))
-        .unwrap_or_default();
+    let current_mgmt =
+        current.get("802-11-wireless-security").map(|s| text(s, "key-mgmt")).unwrap_or_default();
     let key_mgmt = rekey_mgmt(&current_mgmt, offered).to_string();
     let mut settings = crate::nm::owned_to_values(current);
     if !remember {
         if let Some(security) = settings.get_mut("802-11-wireless-security") {
             let (flags, secrets): (_, &[_]) = match current_mgmt.as_str() {
-                "none" => (
-                    "wep-key-flags",
-                    &["wep-key0", "wep-key1", "wep-key2", "wep-key3"],
-                ),
+                "none" => ("wep-key-flags", &["wep-key0", "wep-key1", "wep-key2", "wep-key3"]),
                 _ => ("psk-flags", &["psk"]),
             };
             for s in secrets {
@@ -616,28 +555,19 @@ pub(super) fn rekeyed<'a>(
     unsaved: bool,
     to_agent: bool,
 ) -> HashMap<String, HashMap<String, Variant<'a>>> {
-    let key_mgmt = current
-        .get("802-11-wireless-security")
-        .map(|s| text(s, "key-mgmt"))
-        .unwrap_or_default();
+    let key_mgmt =
+        current.get("802-11-wireless-security").map(|s| text(s, "key-mgmt")).unwrap_or_default();
     let key_mgmt = rekey_mgmt(&key_mgmt, offered).to_string();
     let held = Held::of(&current);
     let was = secret_flags(&current);
     let mut settings: HashMap<String, HashMap<String, Variant<'a>>> = current
         .into_iter()
         .map(|(group, entries)| {
-            let entries = entries
-                .into_iter()
-                .map(|(k, v)| (k, Variant::from(v)))
-                .collect();
+            let entries = entries.into_iter().map(|(k, v)| (k, Variant::from(v))).collect();
             (group, entries)
         })
         .collect();
-    let keep = Keep::Saved {
-        held,
-        unsaved,
-        to_agent,
-    };
+    let keep = Keep::Saved { held, unsaved, to_agent };
     secure(&mut settings, key, &key_mgmt, keep);
     keep_left_out(&was, &mut settings);
     settings
@@ -651,40 +581,16 @@ const SECRET_FLAGS: [(&str, &str, &[&str]); 12] = [
         "wep-key-flags",
         &["wep-key0", "wep-key1", "wep-key2", "wep-key3"],
     ),
-    (
-        "802-11-wireless-security",
-        "leap-password-flags",
-        &["leap-password"],
-    ),
+    ("802-11-wireless-security", "leap-password-flags", &["leap-password"]),
     ("802-1x", "password-flags", &["password"]),
     ("802-1x", "password-raw-flags", &["password-raw"]),
     ("802-1x", "pin-flags", &["pin"]),
-    (
-        "802-1x",
-        "private-key-password-flags",
-        &["private-key-password"],
-    ),
-    (
-        "802-1x",
-        "phase2-private-key-password-flags",
-        &["phase2-private-key-password"],
-    ),
+    ("802-1x", "private-key-password-flags", &["private-key-password"]),
+    ("802-1x", "phase2-private-key-password-flags", &["phase2-private-key-password"]),
     ("802-1x", "ca-cert-password-flags", &["ca-cert-password"]),
-    (
-        "802-1x",
-        "client-cert-password-flags",
-        &["client-cert-password"],
-    ),
-    (
-        "802-1x",
-        "phase2-ca-cert-password-flags",
-        &["phase2-ca-cert-password"],
-    ),
-    (
-        "802-1x",
-        "phase2-client-cert-password-flags",
-        &["phase2-client-cert-password"],
-    ),
+    ("802-1x", "client-cert-password-flags", &["client-cert-password"]),
+    ("802-1x", "phase2-ca-cert-password-flags", &["phase2-ca-cert-password"]),
+    ("802-1x", "phase2-client-cert-password-flags", &["phase2-client-cert-password"]),
 ];
 
 fn secret_flags(current: &HashMap<String, Props>) -> [u32; SECRET_FLAGS.len()] {

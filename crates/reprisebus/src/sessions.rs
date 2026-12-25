@@ -88,17 +88,13 @@ async fn call(
     method: &str,
     body: &(impl serde::Serialize + zbus::DynamicType),
 ) -> zbus::Result<zbus::Message> {
-    conn.call_method(Some(DEST), PATH, Some(MANAGER), method, body)
-        .await
+    conn.call_method(Some(DEST), PATH, Some(MANAGER), method, body).await
 }
 
 /// Every session logind has. One that ends while it is read is left out.
 pub async fn list(conn: &Connection) -> zbus::Result<Vec<Session>> {
     type Listed = Vec<(String, u32, String, String, OwnedObjectPath)>;
-    let listed: Listed = call(conn, "ListSessions", &())
-        .await?
-        .body()
-        .deserialize()?;
+    let listed: Listed = call(conn, "ListSessions", &()).await?.body().deserialize()?;
     let mut out = Vec::new();
     for (id, .., path) in listed {
         let read = conn
@@ -208,9 +204,7 @@ async fn interactive(
     let manager = Proxy::new(conn, DEST, PATH, MANAGER).await?;
     let call =
         manager.call_with_flags::<_, _, ()>(method, MethodFlags::ALLOW_INTERACTIVE_AUTH, body);
-    crate::polkit::asking(crate::polkit::PROMPT_TIMEOUT, true, call)
-        .await
-        .map(drop)
+    crate::polkit::asking(crate::polkit::PROMPT_TIMEOUT, true, call).await.map(drop)
 }
 
 /// What to tell of `ran`, logind's answer to `method`: None for a dismissed prompt.
@@ -260,10 +254,7 @@ pub fn terminate_user(uid: u32) -> Result<(), Option<Told>> {
                         break;
                     };
                     let body = m.body();
-                    if body
-                        .deserialize::<(u32, OwnedObjectPath)>()
-                        .is_ok_and(|b| b.0 == uid)
-                    {
+                    if body.deserialize::<(u32, OwnedObjectPath)>().is_ok_and(|b| b.0 == uid) {
                         break;
                     }
                 }
@@ -326,15 +317,9 @@ mod tests {
     fn a_session_object_reads_as_its_user_seat_and_state() {
         let p = props(vec![
             ("Id", "3".into()),
-            (
-                "User",
-                Variant::from((1001u32, ObjectPath::try_from("/u").unwrap())),
-            ),
+            ("User", Variant::from((1001u32, ObjectPath::try_from("/u").unwrap()))),
             ("Name", "emma".into()),
-            (
-                "Seat",
-                Variant::from(("seat0", ObjectPath::try_from("/s").unwrap())),
-            ),
+            ("Seat", Variant::from(("seat0", ObjectPath::try_from("/s").unwrap()))),
             ("VTNr", 2u32.into()),
             ("Class", "user".into()),
             ("State", "online".into()),
@@ -363,11 +348,7 @@ mod tests {
                 kind: "wayland".into(),
             })
         );
-        assert_eq!(
-            session_of(&props(vec![("Name", "x".into())])),
-            None,
-            "no id"
-        );
+        assert_eq!(session_of(&props(vec![("Name", "x".into())])), None, "no id");
     }
 
     #[test]
@@ -379,10 +360,7 @@ mod tests {
         };
         assert!(s("user", "active").is_person());
         assert!(s("user-early", "online").is_person());
-        assert!(
-            !s("user", "closing").is_person(),
-            "logged off, processes left"
-        );
+        assert!(!s("user", "closing").is_person(), "logged off, processes left");
         assert!(!s("greeter", "active").is_person());
         assert!(!s("manager", "online").is_person());
         assert!(!s("background", "online").is_person());

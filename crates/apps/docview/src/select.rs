@@ -180,9 +180,7 @@ impl Viewer {
             self.hits.pages.clear();
             return;
         };
-        self.hits
-            .pages
-            .retain(|p, _| shown.contains(&(*p as usize)));
+        self.hits.pages.retain(|p, _| shown.contains(&(*p as usize)));
         for p in shown.map(|p| p as u32) {
             let Some(t) = self.texts.get(p).filter(|t| !t.lost) else {
                 continue;
@@ -192,9 +190,7 @@ impl Viewer {
             }
             let current = self.picked_on(p);
             let apart = |h: &Range<usize>| {
-                current
-                    .as_ref()
-                    .is_none_or(|c| h.end <= c.start || c.end <= h.start)
+                current.as_ref().is_none_or(|c| h.end <= c.start || c.end <= h.start)
             };
             let boxes = (t.hits(&q.text, q.match_case).into_iter())
                 .filter(apart)
@@ -239,10 +235,7 @@ impl Viewer {
             false => c.primary = true,
         }
         let r = self.copied();
-        Reply {
-            redraw: self.copying.is_some(),
-            ..r
-        }
+        Reply { redraw: self.copying.is_some(), ..r }
     }
 
     /// The copy once its last page is in, pages a line break apart; none when it holds no text. One
@@ -289,12 +282,7 @@ impl Viewer {
             (true, false) => (text, None),
             (false, _) => (None, text),
         };
-        Reply {
-            copy,
-            copy_primary,
-            redraw_all: boxed,
-            ..Reply::none()
-        }
+        Reply { copy, copy_primary, redraw_all: boxed, ..Reply::none() }
     }
 
     /// Edit > Select All: every page's text, read as it shows or is copied.
@@ -302,10 +290,7 @@ impl Viewer {
         let last = self.page_count().saturating_sub(1) as u32;
         self.select(Some(Selection {
             anchor: Spot::Caret { page: 0, at: 0 },
-            head: Spot::Caret {
-                page: last,
-                at: usize::MAX,
-            },
+            head: Spot::Caret { page: last, at: usize::MAX },
             unit: Unit::Caret,
         }));
     }
@@ -314,10 +299,7 @@ impl Viewer {
     pub(crate) fn spot_at(&mut self, x: i32, y: i32, near: bool, ctx: &Ctx) -> Option<Spot> {
         let f = self.frame(ctx)?;
         let d = self.d();
-        let (cx, cy) = (
-            imageview::device(x, d) - f.origin.0,
-            imageview::device(y, d) - f.origin.1,
-        );
+        let (cx, cy) = (imageview::device(x, d) - f.origin.0, imageview::device(y, d) - f.origin.1);
         let i = match near {
             false => pagecolumn::at(&f.col, cx, cy, 0)?,
             true => pagecolumn::near(&f.col, cx, cy)?,
@@ -326,11 +308,7 @@ impl Viewer {
         let pt = |v: i32, o: i32, len: i32| (f64::from((v - o).clamp(0, len)) / f.scale) as f32;
         let size = self.doc.as_ref()?.pages[i];
         let (x, y) = (f.turn).back(size, (pt(cx, r.x, r.width), pt(cy, r.y, r.height)));
-        Some(Spot::At {
-            page: i as u32,
-            x,
-            y,
-        })
+        Some(Spot::At { page: i as u32, x, y })
     }
 
     /// `clicks` counts presses in a row: two pick the word, three the line; Shift moves the head.
@@ -356,11 +334,7 @@ impl Viewer {
             (true, Some(s)) => (s.anchor, s.unit),
             _ => (spot, unit),
         };
-        self.select(Some(Selection {
-            anchor,
-            head: spot,
-            unit,
-        }));
+        self.select(Some(Selection { anchor, head: spot, unit }));
         self.selecting = Some((x, y));
         true
     }
@@ -369,8 +343,7 @@ impl Viewer {
     pub(crate) fn drag_text(&mut self, x: i32, y: i32, ctx: &Ctx) -> bool {
         self.selecting = Some((x, y));
         self.head_to(x, y, ctx);
-        self.frame(ctx)
-            .is_some_and(|f| past_edge(f.lay.view, x, y) != (0, 0))
+        self.frame(ctx).is_some_and(|f| past_edge(f.lay.view, x, y) != (0, 0))
     }
 
     fn head_to(&mut self, x: i32, y: i32, ctx: &Ctx) {
@@ -393,10 +366,7 @@ impl Viewer {
             self.scrolled(ctx);
         }
         self.head_to(x, y, ctx);
-        Reply {
-            tick: true,
-            ..Reply::redraw()
-        }
+        Reply { tick: true, ..Reply::redraw() }
     }
 
     /// Shift+Left or Right moves the head a glyph (with Ctrl a word), Shift+Up or Down a line. The
@@ -429,10 +399,7 @@ impl Viewer {
             Step::Glyph(right) => match (t.step(at, right, ctrl), next(right)) {
                 (Some(at), _) => Spot::Caret { page, at },
                 (None, Some(p)) if right => Spot::Caret { page: p, at: 0 },
-                (None, Some(p)) => Spot::Caret {
-                    page: p,
-                    at: usize::MAX,
-                },
+                (None, Some(p)) => Spot::Caret { page: p, at: usize::MAX },
                 (None, None) => return Some(Reply::none()),
             },
             Step::Line(down) => match (t.line_step(at, down), next(down)) {
@@ -447,10 +414,7 @@ impl Viewer {
             },
         };
         self.select(Some(Selection {
-            anchor: Spot::Caret {
-                page: anchor_page,
-                at: anchor_at,
-            },
+            anchor: Spot::Caret { page: anchor_page, at: anchor_at },
             head,
             unit: Unit::Caret,
         }));
@@ -535,12 +499,10 @@ impl Viewer {
         pages.extend(copy.into_iter().flatten().take(SEEK_AHEAD));
         if let Some(seek) = &self.seek {
             let n = self.page_count() as u32;
-            pages.extend(
-                (0..seek.left.min(SEEK_AHEAD) as u32).map(|k| match seek.query.up {
-                    false => (seek.page + k) % n,
-                    true => (seek.page + n - k % n) % n,
-                }),
-            );
+            pages.extend((0..seek.left.min(SEEK_AHEAD) as u32).map(|k| match seek.query.up {
+                false => (seek.page + k) % n,
+                true => (seek.page + n - k % n) % n,
+            }));
         }
         pages
     }
@@ -588,13 +550,7 @@ impl Viewer {
             },
             None => (self.current as u32, None),
         };
-        self.seek = Some(Seek {
-            query: self.last_find.clone(),
-            page,
-            from,
-            left: n + 1,
-            lost: 0,
-        });
+        self.seek = Some(Seek { query: self.last_find.clone(), page, from, left: n + 1, lost: 0 });
         self.go_on_seeking();
     }
 
@@ -611,18 +567,12 @@ impl Viewer {
                 let (page, query) = (s.page, s.query.clone());
                 self.seek = None;
                 let found = Selection {
-                    anchor: Spot::Caret {
-                        page,
-                        at: hit.start,
-                    },
+                    anchor: Spot::Caret { page, at: hit.start },
                     head: Spot::Caret { page, at: hit.end },
                     unit: Unit::Caret,
                 };
                 self.select(Some(found));
-                self.hits = Hits {
-                    found: Some((found, query)),
-                    pages: HashMap::new(),
-                };
+                self.hits = Hits { found: Some((found, query)), pages: HashMap::new() };
                 self.to_reveal = Some(page);
                 return true;
             }
@@ -680,14 +630,10 @@ impl Viewer {
             return;
         };
         let boxes = self.picked_boxes(page);
-        let Some(b) = boxes.into_iter().reduce(|a, b| {
-            [
-                a[0].min(b[0]),
-                a[1].min(b[1]),
-                a[2].max(b[2]),
-                a[3].max(b[3]),
-            ]
-        }) else {
+        let Some(b) = boxes
+            .into_iter()
+            .reduce(|a, b| [a[0].min(b[0]), a[1].min(b[1]), a[2].max(b[2]), a[3].max(b[3])])
+        else {
             return;
         };
         let (x0, y0, x1, y1) = device_box(&f, page, self.upright(page), b);
@@ -751,30 +697,16 @@ impl Viewer {
             form::Event::None => Reply::none(),
             _ => Reply::redraw(),
         };
-        Reply {
-            copy: clip.copy,
-            paste: clip.paste,
-            ..reply
-        }
+        Reply { copy: clip.copy, paste: clip.paste, ..reply }
     }
 
     pub(crate) fn draw_find(&self, c: &mut Canvas) {
         let Some(f) = &self.find else {
             return;
         };
-        let paint = Paint {
-            s: 1,
-            ..self.forms.paint()
-        };
+        let paint = Paint { s: 1, ..self.forms.paint() };
         c.fill_rect(c.bounds(), self.forms.colors.button_face);
-        form::draw(
-            c,
-            &self.dialog_text,
-            &paint,
-            f,
-            true,
-            self.forms.fonts.size_px,
-        );
+        form::draw(c, &self.dialog_text, &paint, f, true, self.forms.fonts.size_px);
     }
 
     pub(crate) fn access_find(&self, tree: &mut Tree) {
@@ -848,9 +780,8 @@ impl Viewer {
                         (from as f32, (to - from) as f32)
                     })
                     .collect();
-                let end = (access::characters(line).nth(places.len())).map_or(line.len(), |ch| {
-                    ch.as_ptr() as usize - line.as_ptr() as usize
-                });
+                let end = (access::characters(line).nth(places.len()))
+                    .map_or(line.len(), |ch| ch.as_ptr() as usize - line.as_ptr() as usize);
                 let n = places.len();
                 let line = access::Placed {
                     parent,
@@ -886,9 +817,7 @@ impl Viewer {
         let offset = |(p, c): (u32, usize)| {
             (read.iter())
                 .find(|(q, ..)| p <= *q)
-                .map_or(base - 1, |&(q, at, t)| {
-                    at + if p == q { t.byte_of(c) } else { 0 }
-                })
+                .map_or(base - 1, |&(q, at, t)| at + if p == q { t.byte_of(c) } else { 0 })
         };
         let (anchor, head) = self.ends().map_or((0, 0), |(a, h)| (offset(a), offset(h)));
         access::placed_runs(tree, doc, &placed, anchor, head);
@@ -906,10 +835,7 @@ fn device_box(f: &pages::Frame, page: u32, size: (f32, f32), b: [f32; 4]) -> (i3
 /// Negative past the left or top. An autoscroll tick pans that far, so it is faster farther out.
 fn past_edge(view: Rect, x: i32, y: i32) -> (i32, i32) {
     let past = |v: i32, lo: i32, hi: i32| (v - lo).min(0) + (v - hi).max(0);
-    (
-        past(x, view.x, view.right()),
-        past(y, view.y, view.bottom()),
-    )
+    (past(x, view.x, view.right()), past(y, view.y, view.bottom()))
 }
 
 #[cfg(test)]

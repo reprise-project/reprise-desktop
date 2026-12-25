@@ -60,20 +60,12 @@ fn put_copies_moves_and_links_into_its_target_and_ends_with_it() {
     let mut ctx = test_ctx();
     for (op, name) in [("copy", "a.txt"), ("move", "b.txt"), ("link", "c.txt")] {
         let from = src.join(name);
-        let args = [
-            "--put".as_ref(),
-            op.as_ref(),
-            dest.as_os_str(),
-            "--".as_ref(),
-            from.as_os_str(),
-        ];
+        let args =
+            ["--put".as_ref(), op.as_ref(), dest.as_os_str(), "--".as_ref(), from.as_os_str()];
         let mut app = started(&args);
         run_out(&mut app, &mut ctx);
     }
-    assert_eq!(
-        std::fs::read_to_string(dest.join("a.txt")).unwrap(),
-        "a.txt"
-    );
+    assert_eq!(std::fs::read_to_string(dest.join("a.txt")).unwrap(), "a.txt");
     assert!(src.join("a.txt").exists(), "a copy leaves its source");
     assert!(dest.join("b.txt").exists() && !src.join("b.txt").exists());
     let links: Vec<_> = (std::fs::read_dir(&dest).unwrap().flatten())
@@ -94,23 +86,13 @@ fn a_put_onto_a_taken_name_asks_and_the_process_waits_for_the_answer() {
     std::fs::write(src.join("a.txt"), "new").expect("write");
     std::fs::write(dest.join("a.txt"), "old").expect("write");
     let from = src.join("a.txt");
-    let args = [
-        "--put".as_ref(),
-        "copy".as_ref(),
-        dest.as_os_str(),
-        "--".as_ref(),
-        from.as_os_str(),
-    ];
+    let args =
+        ["--put".as_ref(), "copy".as_ref(), dest.as_os_str(), "--".as_ref(), from.as_os_str()];
     let mut app = started(&args);
     let mut ctx = test_ctx();
     let ended = run(&mut app, &mut ctx, |ex| asked(ex).is_some());
     assert!(!ended, "the process waits on the replace prompt");
-    assert!(
-        app.children()
-            .iter()
-            .any(|c| c.id == crate::dialogs::DIALOG),
-        "the prompt is up"
-    );
+    assert!(app.children().iter().any(|c| c.id == crate::dialogs::DIALOG), "the prompt is up");
     app.event(crate::dialogs::DIALOG, key_event_alt('y'), &mut ctx);
     run_out(&mut app, &mut ctx);
     assert_eq!(std::fs::read_to_string(dest.join("a.txt")).unwrap(), "new");
@@ -149,10 +131,7 @@ fn delete_asks_then_trashes_and_erase_asks_then_removes() {
     yes(&mut app, &mut ctx);
     run_out(&mut app, &mut ctx);
     assert!(!b.exists());
-    assert!(
-        !home.path().join("Trash/files/b.txt").exists(),
-        "erased, not trashed"
-    );
+    assert!(!home.path().join("Trash/files/b.txt").exists(), "erased, not trashed");
 }
 
 #[test]
@@ -166,10 +145,7 @@ fn a_cancelled_delete_question_ends_the_process_and_keeps_the_file() {
     let mut app = started(&["--delete".as_ref(), a.as_os_str()]);
     assert!(!run(&mut app, &mut ctx, |ex| ex.dialog().is_some()));
     let reply = app.event(crate::dialogs::DIALOG, key_event_escape(), &mut ctx);
-    assert!(
-        reply.quit || run(&mut app, &mut ctx, |_| false),
-        "No ends the process"
-    );
+    assert!(reply.quit || run(&mut app, &mut ctx, |_| false), "No ends the process");
     assert!(a.exists());
 }
 
@@ -192,10 +168,7 @@ fn empty_bin_counts_every_bin_asks_and_empties_them() {
     let mut app = started(&["--empty-bin".as_ref()]);
     assert!(!run(&mut app, &mut ctx, |ex| ex.dialog().is_some()));
     let text = confirm_text(&app).expect("Confirm File Delete");
-    assert!(
-        text.contains("Quarterly report.txt"),
-        "names the item: {text}"
-    );
+    assert!(text.contains("Quarterly report.txt"), "names the item: {text}");
     assert_eq!(box_caption(&app), repriseapp::Caption::Prompt);
     let late = home.path().join("late.txt");
     std::fs::write(&late, "x").expect("write");
@@ -260,12 +233,7 @@ fn rotate_turns_the_pictures_and_ends() {
         std::fs::write(p, jpeg).expect("write");
     }
     let mut ctx = test_ctx();
-    let args = [
-        "--rotate".as_ref(),
-        "ccw".as_ref(),
-        a.as_os_str(),
-        b.as_os_str(),
-    ];
+    let args = ["--rotate".as_ref(), "ccw".as_ref(), a.as_os_str(), b.as_os_str()];
     run_out(&mut started(&args), &mut ctx);
     for p in [&a, &b] {
         let bytes = std::fs::read(p).expect("read");
@@ -281,11 +249,8 @@ fn rotate_turns_the_pictures_and_ends() {
 fn add_to_zip_puts_copies_of_the_sources_into_the_zip_but_never_the_zip_itself() {
     use super::into_zip::{zip_beside, zip_holds};
     let mut ctx = test_ctx();
-    let (_t, zip, _) = zip_beside(
-        &[("kept.txt", "kept")],
-        &[("a.txt", "a"), ("b.txt", "b")],
-        &mut ctx,
-    );
+    let (_t, zip, _) =
+        zip_beside(&[("kept.txt", "kept")], &[("a.txt", "a"), ("b.txt", "b")], &mut ctx);
     let (a, b) = (zip.with_file_name("a.txt"), zip.with_file_name("b.txt"));
     let args = [
         "--add-to-zip".as_ref(),
@@ -339,13 +304,8 @@ fn a_failure_box_up_before_the_progress_dialog_keeps_it_from_coming_up() {
     std::fs::write(src.join("a.txt"), "a").expect("write");
     std::fs::set_permissions(&dest, std::fs::Permissions::from_mode(0o555)).expect("chmod");
     let from = src.join("a.txt");
-    let args = [
-        "--put".as_ref(),
-        "move".as_ref(),
-        dest.as_os_str(),
-        "--".as_ref(),
-        from.as_os_str(),
-    ];
+    let args =
+        ["--put".as_ref(), "move".as_ref(), dest.as_os_str(), "--".as_ref(), from.as_os_str()];
     let mut app = started(&args);
     let mut ctx = test_ctx();
     assert!(!run(&mut app, &mut ctx, Explorer::holds_a_job));
@@ -369,13 +329,8 @@ fn a_failure_box_with_no_folder_window_has_a_task_button_and_asks_to_come_up() {
     std::fs::write(src.join("a.txt"), "a").expect("write");
     std::fs::set_permissions(&dest, std::fs::Permissions::from_mode(0o555)).expect("chmod");
     let from = src.join("a.txt");
-    let args = [
-        "--put".as_ref(),
-        "copy".as_ref(),
-        dest.as_os_str(),
-        "--".as_ref(),
-        from.as_os_str(),
-    ];
+    let args =
+        ["--put".as_ref(), "copy".as_ref(), dest.as_os_str(), "--".as_ref(), from.as_os_str()];
     let mut app = started(&args);
     let mut ctx = test_ctx();
     let end = std::time::Instant::now() + std::time::Duration::from_secs(10);
@@ -426,10 +381,7 @@ fn undo_of_a_named_entry_runs_only_while_it_is_on_top() {
 
     ex.undo_with(below, false, &mut ctx);
     ex.finish_puts(&mut ctx);
-    assert!(
-        first.exists() && second.exists(),
-        "an entry under another is not undone"
-    );
+    assert!(first.exists() && second.exists(), "an entry under another is not undone");
 
     ex.undo_with(top, false, &mut ctx);
     ex.finish_puts(&mut ctx);
@@ -484,11 +436,7 @@ fn zip_password_asks_for_a_password_or_says_first_why_the_zip_takes_none() {
     assert!(matches!(up, Some(Dialog::Unlock(..))), "the password box");
 
     let (_t, empty, _) = zip_beside(&[("e.txt", "")], &[], &mut ctx);
-    let mut app = started(&[
-        "--zip-password".as_ref(),
-        "remove".as_ref(),
-        empty.as_os_str(),
-    ]);
+    let mut app = started(&["--zip-password".as_ref(), "remove".as_ref(), empty.as_os_str()]);
     run(&mut app, &mut ctx, |ex| ex.dialog().is_some());
     match app.inner.as_ref().and_then(|ex| ex.dialog()) {
         Some(Dialog::Message { text, .. }) => {

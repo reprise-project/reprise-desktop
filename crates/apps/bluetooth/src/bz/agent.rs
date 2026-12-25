@@ -183,10 +183,7 @@ impl Agent {
 }
 
 pub(super) async fn serve(conn: &zbus::Connection, poster: Poster) -> zbus::Result<()> {
-    conn.object_server()
-        .at(PATH, Agent { poster })
-        .await
-        .map(drop)
+    conn.object_server().at(PATH, Agent { poster }).await.map(drop)
 }
 
 /// Asks to be the default agent, so a pairing a device starts reaches this one too.
@@ -219,22 +216,13 @@ mod tests {
     fn replies_map_to_bluez_errors() {
         assert!(matches!(reply(Ok(Answer::Accept)), Ok(Answer::Accept)));
         assert!(matches!(reply(Ok(Answer::Reject)), Err(Error::Rejected(_))));
-        assert!(matches!(
-            reply(Err(async_channel::RecvError)),
-            Err(Error::Canceled(_))
-        ));
+        assert!(matches!(reply(Err(async_channel::RecvError)), Err(Error::Canceled(_))));
     }
 
     #[test]
     fn error_names_use_the_bluez_prefix() {
         use zbus::DBusError;
-        assert_eq!(
-            Error::Rejected(String::new()).name().as_str(),
-            "org.bluez.Error.Rejected"
-        );
-        assert_eq!(
-            Error::Canceled(String::new()).name().as_str(),
-            "org.bluez.Error.Canceled"
-        );
+        assert_eq!(Error::Rejected(String::new()).name().as_str(), "org.bluez.Error.Rejected");
+        assert_eq!(Error::Canceled(String::new()).name().as_str(), "org.bluez.Error.Canceled");
     }
 }

@@ -59,10 +59,7 @@ fn commands(row: Option<&Row>, s: &nm::Snapshot) -> Vec<(String, bool, Option<Ou
     let on = |live: bool, o: Outcome| live.then_some(o);
     match row {
         None => vec![
-            cmd(
-                tr!("folder-cmd-wireguard"),
-                on(s.nm_running, Outcome::NewWireGuard),
-            ),
+            cmd(tr!("folder-cmd-wireguard"), on(s.nm_running, Outcome::NewWireGuard)),
             cmd(tr!("folder-cmd-import"), on(s.nm_running, Outcome::Import)),
             cmd(
                 tr!("folder-cmd-create-hotspot"),
@@ -84,19 +81,12 @@ fn commands(row: Option<&Row>, s: &nm::Snapshot) -> Vec<(String, bool, Option<Ou
                 cmd(tr!("folder-cmd-repair"), on(live, Outcome::Repair(p()))),
             ];
             if d.kind == nm::Kind::Wifi {
-                c.push(cmd(
-                    tr!("folder-cmd-wireless"),
-                    on(live, Outcome::ViewWireless(p())),
-                ));
+                c.push(cmd(tr!("folder-cmd-wireless"), on(live, Outcome::ViewWireless(p()))));
                 c.push(match d.hotspot.is_some() {
-                    true => cmd(
-                        tr!("folder-cmd-stop-hotspot"),
-                        Some(Outcome::StopHotspot(p())),
-                    ),
-                    false => cmd(
-                        tr!("folder-cmd-create-hotspot"),
-                        on(live, Outcome::CreateHotspot(p())),
-                    ),
+                    true => cmd(tr!("folder-cmd-stop-hotspot"), Some(Outcome::StopHotspot(p()))),
+                    false => {
+                        cmd(tr!("folder-cmd-create-hotspot"), on(live, Outcome::CreateHotspot(p())))
+                    }
                 });
             }
             c
@@ -104,14 +94,8 @@ fn commands(row: Option<&Row>, s: &nm::Snapshot) -> Vec<(String, bool, Option<Ou
         Some(Row::Vpn(conn)) => {
             let active = (s.vpns.iter()).any(|v| &v.conn_path == conn && v.live());
             vec![match active {
-                true => cmd(
-                    tr!("folder-cmd-disconnect"),
-                    Some(Outcome::VpnDown(conn.clone())),
-                ),
-                false => cmd(
-                    tr!("folder-cmd-connect"),
-                    Some(Outcome::VpnUp(conn.clone())),
-                ),
+                true => cmd(tr!("folder-cmd-disconnect"), Some(Outcome::VpnDown(conn.clone()))),
+                false => cmd(tr!("folder-cmd-connect"), Some(Outcome::VpnUp(conn.clone()))),
             }]
         }
     }
@@ -120,11 +104,9 @@ fn commands(row: Option<&Row>, s: &nm::Snapshot) -> Vec<(String, bool, Option<Ou
 /// Properties on a managed device opens its Status sheet, which holds its addresses.
 fn organize(row: Option<&Row>, s: &nm::Snapshot) -> Vec<(MenuItem, Option<Outcome>)> {
     let (rename, delete, properties) = match row {
-        Some(Row::Vpn(c)) => (
-            None,
-            Some(Outcome::VpnDelete(c.clone())),
-            Some(Outcome::VpnProperties(c.clone())),
-        ),
+        Some(Row::Vpn(c)) => {
+            (None, Some(Outcome::VpnDelete(c.clone())), Some(Outcome::VpnProperties(c.clone())))
+        }
         Some(Row::Device(p)) => {
             let d = s.devices.iter().find(|d| &d.path == p);
             let live = d.is_some_and(|d| d.managed);
@@ -151,11 +133,7 @@ fn facts(row: Option<&Row>, s: &nm::Snapshot, shown: usize, icon: Option<&Canvas
     let icon = icon.cloned();
     let fact = |name: String, value: String| (name, value);
     if !s.nm_running {
-        return Facts {
-            icon,
-            title: tr!("folder-nm-not-running"),
-            ..Facts::default()
-        };
+        return Facts { icon, title: tr!("folder-nm-not-running"), ..Facts::default() };
     }
     match row {
         Some(Row::Device(path)) => match s.devices.iter().find(|d| &d.path == path) {
@@ -203,18 +181,8 @@ impl Folder {
         let command = Rect::new(0, top, w, cmdbar::height(&ctx.theme));
         let dh = detailspane::height(cm.text).min((h - command.bottom()).max(0));
         let details = Rect::new(0, h - dh, w, dh);
-        let list = Rect::new(
-            0,
-            command.bottom(),
-            w,
-            (details.y - command.bottom()).max(1),
-        );
-        Some(ShellLayout {
-            nav,
-            command,
-            list,
-            details,
-        })
+        let list = Rect::new(0, command.bottom(), w, (details.y - command.bottom()).max(1));
+        Some(ShellLayout { nav, command, list, details })
     }
 
     fn cmdbar_layout(&self, r: Rect, ctx: &Ctx) -> reprisekit::controls::commandbar::Layout {
@@ -278,10 +246,8 @@ impl Folder {
         let f = facts(row.as_ref(), s, self.rows.len(), icon);
         self.shell.details.set(f);
         let mut acts = vec![None];
-        let mut items = vec![(
-            tr!("folder-cmd-organize"),
-            Item::new("", ORGANIZE).drop(Drop::Menu),
-        )];
+        let mut items =
+            vec![(tr!("folder-cmd-organize"), Item::new("", ORGANIZE).drop(Drop::Menu))];
         for (label, on, out) in commands(row.as_ref(), s) {
             items.push((label, Item::new("", acts.len() as u32).enabled(on)));
             acts.push(out);
@@ -311,9 +277,7 @@ impl Folder {
             }
             cmdbar::Out::Menu(..) => Outcome::None,
             cmdbar::Out::More(under) => {
-                let l = self
-                    .shell_layout(ctx)
-                    .map(|sl| self.cmdbar_layout(sl.command, ctx));
+                let l = self.shell_layout(ctx).map(|sl| self.cmdbar_layout(sl.command, ctx));
                 let Some(l) = l else {
                     return Outcome::None;
                 };
@@ -527,11 +491,7 @@ impl Folder {
     /// For the name edit or the nav row's field, whichever asked.
     pub fn paste(&mut self, text: &str, s: &nm::Snapshot) -> Outcome {
         if let Some(changed) = self.list.rename_paste(text, &[]) {
-            return if changed {
-                Outcome::Redraw
-            } else {
-                Outcome::None
-            };
+            return if changed { Outcome::Redraw } else { Outcome::None };
         }
         match self.shell.nav.paste(text) {
             Some(nav::Out::Search) => {
@@ -569,21 +529,13 @@ impl Folder {
         view.rows = shown.iter().map(|&i| self.all_cells[i].clone()).collect();
         let missed = s.nm_running && !want.is_empty() && shown.is_empty();
         view.note = missed.then(shellview::no_match);
-        let devices = (self.rows.iter())
-            .filter(|r| matches!(r, Row::Device(_)))
-            .count();
+        let devices = (self.rows.iter()).filter(|r| matches!(r, Row::Device(_))).count();
         view.groups = Vec::new();
         if devices > 0 {
-            view.groups.push(listview::Group {
-                title: type_lan(),
-                first: 0,
-            });
+            view.groups.push(listview::Group { title: type_lan(), first: 0 });
         }
         if self.rows.len() > devices {
-            view.groups.push(listview::Group {
-                title: type_vpn(),
-                first: devices,
-            });
+            view.groups.push(listview::Group { title: type_vpn(), first: devices });
         }
         let at =
             |key: Option<String>| key.and_then(|k| self.rows.iter().position(|r| r.key() == k));
@@ -598,10 +550,7 @@ impl Folder {
 
     pub(super) fn draw_shell(&self, c: &mut Canvas, sl: &ShellLayout, ctx: &Ctx) {
         let px = ctx.theme.fonts.size_px;
-        let paint = Paint {
-            s: 1,
-            ..ctx.theme.paint()
-        };
+        let paint = Paint { s: 1, ..ctx.theme.paint() };
         c.fill_rect(c.bounds(), ctx.theme.colors.window);
         self.list.draw(c, sl.list, ctx);
         let cm = ctx.theme.controls();

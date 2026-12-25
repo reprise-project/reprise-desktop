@@ -260,9 +260,7 @@ static HELD: Mutex<Option<(std::fs::File, Arc<[PathBuf]>)>> = Mutex::new(None);
 /// Every mount point in `/proc/self/mounts`; none when it cannot be read. The table is read again
 /// only once the kernel flags a mount or unmount on the file held open, so it is never stale.
 pub(crate) fn mount_points() -> Arc<[PathBuf]> {
-    let mut held = HELD
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let mut held = HELD.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     if let Some((file, points)) = held.as_ref()
         && !table_changed(file)
     {
@@ -278,10 +276,8 @@ pub(crate) fn mount_points() -> Arc<[PathBuf]> {
     let Ok(bytes) = read_from_start(&file) else {
         return Arc::from([]);
     };
-    let points: Arc<[PathBuf]> = crate::places::mount_table(&bytes)
-        .into_iter()
-        .map(|(p, _)| p)
-        .collect();
+    let points: Arc<[PathBuf]> =
+        crate::places::mount_table(&bytes).into_iter().map(|(p, _)| p).collect();
     *held = Some((file, points.clone()));
     points
 }
@@ -290,11 +286,7 @@ pub(crate) fn mount_points() -> Arc<[PathBuf]> {
 /// the flag, so the read after it never misses a change: a later one flags the next poll.
 fn table_changed(file: &std::fs::File) -> bool {
     use std::os::fd::AsRawFd;
-    let mut fd = libc::pollfd {
-        fd: file.as_raw_fd(),
-        events: libc::POLLPRI,
-        revents: 0,
-    };
+    let mut fd = libc::pollfd { fd: file.as_raw_fd(), events: libc::POLLPRI, revents: 0 };
     // SAFETY: `fd` is one valid pollfd and `file` stays open for the call.
     unsafe { libc::poll(&mut fd, 1, 0) != 0 }
 }
@@ -314,11 +306,7 @@ fn read_from_start(mut file: &std::fs::File) -> io::Result<Vec<u8>> {
 fn lexical_canonical(path: &Path) -> PathBuf {
     match (path.parent(), path.file_name()) {
         (Some(dir), Some(name)) => {
-            let dir = if dir.as_os_str().is_empty() {
-                Path::new(".")
-            } else {
-                dir
-            };
+            let dir = if dir.as_os_str().is_empty() { Path::new(".") } else { dir };
             std::fs::canonicalize(dir).map_or_else(|_| path.to_path_buf(), |d| d.join(name))
         }
         _ => path.to_path_buf(),

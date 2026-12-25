@@ -69,15 +69,13 @@ struct Scan {
 
 impl Default for Resolver {
     fn default() -> Self {
-        let ask: Ask = Arc::new(
-            |pids, title| match reprisebus::tray::window_icon(pids, title) {
-                Ok(icon) => icon,
-                Err(e) => {
-                    log::debug!("sound: no window icon for pids {pids:?}: {e}");
-                    None
-                }
-            },
-        );
+        let ask: Ask = Arc::new(|pids, title| match reprisebus::tray::window_icon(pids, title) {
+            Ok(icon) => icon,
+            Err(e) => {
+                log::debug!("sound: no window icon for pids {pids:?}: {e}");
+                None
+            }
+        });
         Resolver::with_dirs(apps::default_dirs(), IconTheme::default_roots(), ask)
     }
 }
@@ -110,11 +108,7 @@ impl Resolver {
         while let Ok((key, icon)) = self.landed.1.try_recv() {
             changed |= self.land(key, icon);
         }
-        let late = self
-            .late_entries
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .take();
+        let late = self.late_entries.lock().unwrap_or_else(PoisonError::into_inner).take();
         if let (Some(entries), Some(scan)) = (late, &mut self.scan) {
             scan.entries = entries;
             changed = true;
@@ -200,8 +194,7 @@ impl Resolver {
         let (theme, scale) = (like.theme_name(), like.scale());
         if std::mem::replace(&mut self.px, px) != px {
             // A found window icon holds canvases at the old size.
-            self.windows
-                .retain(|_, l| matches!(l, Looked::Asking | Looked::Missed(_)));
+            self.windows.retain(|_, l| matches!(l, Looked::Asking | Looked::Missed(_)));
         }
         if self
             .scan
@@ -210,26 +203,19 @@ impl Resolver {
         {
             self.scan = None;
             self.names.clear();
-            self.windows
-                .retain(|_, l| matches!(l, Looked::Asking | Looked::Missed(_)));
+            self.windows.retain(|_, l| matches!(l, Looked::Asking | Looked::Missed(_)));
         }
         let unknown = list.iter().any(|a| {
             !self.names.contains_key(&a.program)
                 && !matches!(self.windows.get(&a.program), Some(Looked::Found(_)))
         });
-        let old = self
-            .scan
-            .as_ref()
-            .is_none_or(|s| s.at.elapsed() >= RESCAN_AFTER);
+        let old = self.scan.as_ref().is_none_or(|s| s.at.elapsed() >= RESCAN_AFTER);
         if unknown && old {
             let mut icons = IconCache::new(IconTheme::load(&theme, &self.icon_roots));
             icons.set_scale(scale);
             let before = self.scan.take().map(|s| s.entries).unwrap_or_default();
-            self.scan = Some(Scan {
-                entries: self.scan_entries(before),
-                icons,
-                at: Instant::now(),
-            });
+            self.scan =
+                Some(Scan { entries: self.scan_entries(before), icons, at: Instant::now() });
         }
         let Some(mut scan) = self.scan.take() else {
             return BTreeMap::new();
@@ -285,26 +271,12 @@ fn window_canvases(
     (small, large): (i32, i32),
 ) -> Option<AppIcon> {
     let found = match icon {
-        WindowIcon::Named(n) => AppIcon {
-            small: icons.get(n, small),
-            large: icons.get(n, large),
-        },
-        WindowIcon::Pixels {
-            width,
-            height,
-            pixels,
-        } => {
-            let src = IconSource {
-                width: *width,
-                height: *height,
-                pixels: pixels.clone(),
-            };
+        WindowIcon::Named(n) => AppIcon { small: icons.get(n, small), large: icons.get(n, large) },
+        WindowIcon::Pixels { width, height, pixels } => {
+            let src = IconSource { width: *width, height: *height, pixels: pixels.clone() };
             let scale = icons.scale();
             let at = |px: i32| Some(src.to_canvas(px * scale).at_scale(scale));
-            AppIcon {
-                small: at(small),
-                large: at(large),
-            }
+            AppIcon { small: at(small), large: at(large) }
         }
     };
     (found.small.is_some() || found.large.is_some()).then_some(found)
@@ -339,11 +311,7 @@ fn by_exec<'a>(entries: &'a [AppEntry], binary: &str) -> Option<&'a str> {
     entries
         .iter()
         .filter(|e| e.icon.is_some())
-        .find(|e| {
-            apps::exec_argv(&e.exec_line)
-                .first()
-                .is_some_and(|p| base(p) == want)
-        })
+        .find(|e| apps::exec_argv(&e.exec_line).first().is_some_and(|p| base(p) == want))
         .and_then(|e| e.icon.as_deref())
 }
 
@@ -366,9 +334,7 @@ fn by_name_prefix<'a>(entries: &'a [AppEntry], name: &str) -> Option<&'a str> {
     }
     let mut found = entries.iter().filter(|e| {
         e.icon.is_some()
-            && e.name
-                .get(..name.len())
-                .is_some_and(|head| head.eq_ignore_ascii_case(name))
+            && e.name.get(..name.len()).is_some_and(|head| head.eq_ignore_ascii_case(name))
             && e.name[name.len()..].starts_with(' ')
     });
     match (found.next(), found.next()) {
@@ -419,18 +385,8 @@ mod tests {
 
     fn entries() -> Vec<AppEntry> {
         vec![
-            entry(
-                "org.mozilla.firefox",
-                "firefox %u",
-                "firefox",
-                Some("firefox"),
-            ),
-            entry(
-                "google-chrome",
-                "/usr/bin/google-chrome-stable %U",
-                "google-chrome",
-                None,
-            ),
+            entry("org.mozilla.firefox", "firefox %u", "firefox", Some("firefox")),
+            entry("google-chrome", "/usr/bin/google-chrome-stable %U", "google-chrome", None),
         ]
     }
 
@@ -452,11 +408,7 @@ mod tests {
             "by StartupWMClass"
         );
         assert_eq!(
-            name(
-                &app(&["Chrome"], Some("google-chrome-stable")),
-                &entries(),
-                none
-            ),
+            name(&app(&["Chrome"], Some("google-chrome-stable")), &entries(), none),
             "google-chrome",
             "by the executable Exec runs"
         );
@@ -466,18 +418,8 @@ mod tests {
     #[test]
     fn browsers_find_their_desktop_entries() {
         let installed = vec![
-            entry(
-                "brave-browser",
-                "brave %U",
-                "brave-desktop",
-                Some("brave-browser"),
-            ),
-            entry(
-                "chromium",
-                "/usr/bin/chromium %U",
-                "chromium",
-                Some("chromium"),
-            ),
+            entry("brave-browser", "brave %U", "brave-desktop", Some("brave-browser")),
+            entry("chromium", "/usr/bin/chromium %U", "chromium", Some("chromium")),
             entry("firefox", "/usr/lib/firefox/firefox %u", "firefox", None),
             entry(
                 "com.brave.Browser",
@@ -488,22 +430,10 @@ mod tests {
         ];
         let none = |_: &str| false;
         for (hints, binary, want) in [
-            (
-                &["brave-browser", "brave", "Brave"][..],
-                "brave",
-                "brave-desktop",
-            ),
-            (
-                &["chromium-browser", "chromium", "Chromium"],
-                "chromium",
-                "chromium",
-            ),
+            (&["brave-browser", "brave", "Brave"][..], "brave", "brave-desktop"),
+            (&["chromium-browser", "chromium", "Chromium"], "chromium", "chromium"),
             (&["firefox", "Firefox"], "firefox", "firefox"),
-            (
-                &["com.brave.Browser", "brave", "Brave"],
-                "brave",
-                "com.brave.Browser",
-            ),
+            (&["com.brave.Browser", "brave", "Brave"], "brave", "com.brave.Browser"),
         ] {
             assert_eq!(name(&app(hints, Some(binary)), &installed, none), want);
         }
@@ -512,12 +442,8 @@ mod tests {
     /// Its stream carries Brave's icon name, executable and name, none of which its entry has.
     #[test]
     fn a_browser_edition_is_found_by_its_family_name() {
-        let mut origin = entry(
-            "brave-origin",
-            "brave-origin %U",
-            "brave-origin",
-            Some("brave-origin"),
-        );
+        let mut origin =
+            entry("brave-origin", "brave-origin %U", "brave-origin", Some("brave-origin"));
         origin.name = "Brave Origin".into();
         let mut installed = vec![origin, entries()[0].clone()];
         let brave = app(&["brave-browser", "brave", "Brave"], Some("brave"));
@@ -533,27 +459,18 @@ mod tests {
         );
         let mut braver = installed[0].clone();
         braver.name = "Braveheart".into();
-        assert_eq!(
-            icon_name(&brave, &[braver], |_| false),
-            None,
-            "the name ends at a word"
-        );
+        assert_eq!(icon_name(&brave, &[braver], |_| false), None, "the name ends at a word");
     }
 
     #[test]
     fn an_electron_program_is_found_by_its_product_name() {
         let mut demo = entry("org.example.Demo", "demo %U", "org.example.Demo", None);
         demo.name = "Demo App".into();
-        let installed = [
-            entry("demo-cli", "demo-cli", "utilities-terminal", None),
-            demo,
-        ];
+        let installed = [entry("demo-cli", "demo-cli", "utilities-terminal", None), demo];
         assert_eq!(
-            name(
-                &app(&["demo-app", "electron", "Demo App"], Some("electron")),
-                &installed,
-                |_| false
-            ),
+            name(&app(&["demo-app", "electron", "Demo App"], Some("electron")), &installed, |_| {
+                false
+            }),
             "org.example.Demo"
         );
     }
@@ -567,18 +484,12 @@ mod tests {
     #[test]
     fn an_earlier_hint_wins() {
         let has = |n: &str| n == "spotify-client" || n == "spotify";
-        assert_eq!(
-            name(&app(&["spotify-client", "spotify"], None), &[], has),
-            "spotify-client"
-        );
+        assert_eq!(name(&app(&["spotify-client", "spotify"], None), &[], has), "spotify-client");
     }
 
     #[test]
     fn nothing_matching_is_a_plain_program() {
-        assert_eq!(
-            icon_name(&app(&["mystery"], Some("mystery")), &entries(), |_| false),
-            None
-        );
+        assert_eq!(icon_name(&app(&["mystery"], Some("mystery")), &entries(), |_| false), None);
     }
 
     struct Dirs(PathBuf);
@@ -650,24 +561,13 @@ mod tests {
         install(&d, "late-app");
         let like = IconCache::new(IconTheme::load("hicolor", &[]));
         let calls = Arc::new(AtomicUsize::new(0));
-        let blue = WindowIcon::Pixels {
-            width: 1,
-            height: 1,
-            pixels: vec![BLUE],
-        };
+        let blue = WindowIcon::Pixels { width: 1, height: 1, pixels: vec![BLUE] };
         let mut r = resolver(&d, counting(&calls, Some(blue)));
         let mut hinted = app(&["late-app"], None);
         hinted.pids = vec![4312];
         let list = [hinted];
-        assert_eq!(
-            centre(&r.icons(&list, &like, (16, 32))["k"].small),
-            Some(RED)
-        );
-        assert_eq!(
-            calls.load(Ordering::SeqCst),
-            0,
-            "a hint that resolves asks for no window"
-        );
+        assert_eq!(centre(&r.icons(&list, &like, (16, 32))["k"].small), Some(RED));
+        assert_eq!(calls.load(Ordering::SeqCst), 0, "a hint that resolves asks for no window");
 
         let mut guessed = app(&["Late"], None);
         guessed.key = "g".into();
@@ -682,10 +582,7 @@ mod tests {
         land(&mut r);
         let icon = &r.icons(&list, &like, (16, 32))["g"];
         assert_eq!(centre(&icon.small), Some(BLUE));
-        assert_eq!(
-            icon.large.as_ref().map(|c| (c.width, c.height)),
-            Some((32, 32))
-        );
+        assert_eq!(icon.large.as_ref().map(|c| (c.width, c.height)), Some((32, 32)));
         assert_eq!(calls.load(Ordering::SeqCst), 1);
     }
 
@@ -729,10 +626,7 @@ mod tests {
             s.at -= RESCAN_AFTER;
         }
         let icon = &r.icons(&list, &like, (16, 32))["late-app"];
-        assert_eq!(
-            icon.small.as_ref().map(|c| (c.width, c.height)),
-            Some((16, 16))
-        );
+        assert_eq!(icon.small.as_ref().map(|c| (c.width, c.height)), Some((16, 16)));
         assert!(icon.large.is_some());
     }
 
@@ -742,11 +636,7 @@ mod tests {
         install(&d, "late-app");
         let like = IconCache::new(IconTheme::load("hicolor", &[]));
         let calls = Arc::new(AtomicUsize::new(0));
-        let blue = WindowIcon::Pixels {
-            width: 1,
-            height: 1,
-            pixels: vec![BLUE],
-        };
+        let blue = WindowIcon::Pixels { width: 1, height: 1, pixels: vec![BLUE] };
         let mut r = resolver(&d, counting(&calls, Some(blue)));
         let mut window = app(&["Late"], None);
         window.key = "w".into();
@@ -762,14 +652,8 @@ mod tests {
         };
         r.icons(&list, &like, (16, 32));
         land(&mut r);
-        assert_eq!(
-            small(&mut r, 16, "k"),
-            Some((16, 16, Some(RED), Some((32, 32))))
-        );
-        assert_eq!(
-            small(&mut r, 16, "w"),
-            Some((16, 16, Some(BLUE), Some((32, 32))))
-        );
+        assert_eq!(small(&mut r, 16, "k"), Some((16, 16, Some(RED), Some((32, 32)))));
+        assert_eq!(small(&mut r, 16, "w"), Some((16, 16, Some(BLUE), Some((32, 32)))));
         assert_eq!(
             small(&mut r, 32, "k"),
             Some((32, 32, Some(RED), Some((64, 64)))),
@@ -781,11 +665,7 @@ mod tests {
             Some((32, 32, Some(BLUE), Some((64, 64)))),
             "a window's icon at 200% text"
         );
-        assert_eq!(
-            calls.load(Ordering::SeqCst),
-            2,
-            "the window asked for again"
-        );
+        assert_eq!(calls.load(Ordering::SeqCst), 2, "the window asked for again");
     }
 
     #[test]
@@ -821,9 +701,6 @@ mod tests {
             assert!(Instant::now() < until, "the scan never landed");
             std::thread::yield_now();
         }
-        assert_eq!(
-            centre(&r.icons(&list, &like, (16, 32))["k"].small),
-            Some(RED)
-        );
+        assert_eq!(centre(&r.icons(&list, &like, (16, 32))["k"].small), Some(RED));
     }
 }

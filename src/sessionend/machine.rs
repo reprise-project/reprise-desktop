@@ -128,21 +128,12 @@ impl Stage {
             self,
             Stage::Asking { prompted: true, .. }
                 | Stage::Parting { prompted: true }
-                | Stage::Closing {
-                    mode: Mode::Prompted | Mode::Critical { shown: true },
-                    ..
-                }
+                | Stage::Closing { mode: Mode::Prompted | Mode::Critical { shown: true }, .. }
         )
     }
 
     pub(super) fn critical(self) -> bool {
-        matches!(
-            self,
-            Stage::Closing {
-                mode: Mode::Critical { .. },
-                ..
-            }
-        )
+        matches!(self, Stage::Closing { mode: Mode::Critical { .. }, .. })
     }
 }
 
@@ -160,11 +151,7 @@ pub(super) fn step(stage: Stage, event: Event, now: Instant) -> (Stage, Vec<Effe
     let stay = |fx: Vec<Effect>| (stage, fx);
     match (stage, event) {
         (Stage::Idle, Event::Start { critical: false }) => {
-            let s = Stage::Asking {
-                prompted: false,
-                clear: false,
-                unchecked: false,
-            };
+            let s = Stage::Asking { prompted: false, clear: false, unchecked: false };
             (s, vec![Arm(PROMPT_AFTER)])
         }
         (Stage::Idle, Event::Start { critical: true }) => closing(Mode::Critical { shown: false }),
@@ -175,97 +162,43 @@ pub(super) fn step(stage: Stage, event: Event, now: Instant) -> (Stage, Vec<Effe
             Event::Start { critical: true },
         ) => {
             let (s, fx) = closing(Mode::Critical { shown: prompted });
-            (
-                s,
-                [fx, prompted.then_some(Prompt).into_iter().collect()].concat(),
-            )
+            (s, [fx, prompted.then_some(Prompt).into_iter().collect()].concat())
         }
         // A joining end may change the goal, and with it the holders.
         (Stage::Asking { prompted: true, .. }, Event::Start { critical: false }) => {
             stay(vec![Prompt])
         }
-        (
-            Stage::Asking {
-                prompted: true,
-                clear: false,
-                ..
-            },
-            Event::Tick { .. },
-        ) => stay(vec![Prompt]),
+        (Stage::Asking { prompted: true, clear: false, .. }, Event::Tick { .. }) => {
+            stay(vec![Prompt])
+        }
         (Stage::Asking { .. }, Event::Start { .. } | Event::Tick { .. }) => stay(vec![]),
-        (
-            Stage::Asking { .. },
-            Event::Report {
-                held: true,
-                unchecked,
-            },
-        ) => {
-            let s = Stage::Asking {
-                prompted: true,
-                clear: false,
-                unchecked,
-            };
+        (Stage::Asking { .. }, Event::Report { held: true, unchecked }) => {
+            let s = Stage::Asking { prompted: true, clear: false, unchecked };
             (s, vec![Prompt])
         }
-        (
-            Stage::Asking { prompted, .. },
-            Event::Report {
-                held: false,
-                unchecked: true,
-            },
-        ) => {
-            let s = Stage::Asking {
-                prompted,
-                clear: false,
-                unchecked: true,
-            };
+        (Stage::Asking { prompted, .. }, Event::Report { held: false, unchecked: true }) => {
+            let s = Stage::Asking { prompted, clear: false, unchecked: true };
             (s, prompted.then_some(Prompt).into_iter().collect())
         }
         (
-            Stage::Asking {
-                prompted, clear, ..
-            },
-            Event::Report {
-                held: false,
-                unchecked: false,
-            },
+            Stage::Asking { prompted, clear, .. },
+            Event::Report { held: false, unchecked: false },
         ) => match clear {
             true => parting(),
-            false => (
-                Stage::Asking {
-                    prompted,
-                    clear: true,
-                    unchecked: false,
-                },
-                vec![],
-            ),
+            false => (Stage::Asking { prompted, clear: true, unchecked: false }, vec![]),
         },
         (Stage::Asking { .. }, Event::NoReports) => parting(),
-        (
-            Stage::Asking {
-                prompted,
-                clear,
-                unchecked,
-            },
-            Event::Deadline,
-        ) => match (prompted, unchecked) {
-            (true, _) => stay(vec![]),
-            (false, true) => {
-                let s = Stage::Asking {
-                    prompted: true,
-                    clear,
-                    unchecked,
-                };
-                (s, vec![Prompt])
+        (Stage::Asking { prompted, clear, unchecked }, Event::Deadline) => {
+            match (prompted, unchecked) {
+                (true, _) => stay(vec![]),
+                (false, true) => {
+                    let s = Stage::Asking { prompted: true, clear, unchecked };
+                    (s, vec![Prompt])
+                }
+                (false, false) => parting(),
             }
-            (false, false) => parting(),
-        },
-        (
-            Stage::Asking {
-                unchecked: true, ..
-            },
-            Event::EndNow,
-        ) => parting(),
+        }
+        (Stage::Asking { unchecked: true, .. }, Event::EndNow) => parting(),
         (Stage::Asking { .. }, Event::EndNow) => {
             let (s, fx) = parting();
             (s, [vec![Overrule], fx].concat())
@@ -294,89 +227,43 @@ pub(super) fn step(stage: Stage, event: Event, now: Instant) -> (Stage, Vec<Effe
         }
 
         (
-            Stage::Closing {
-                mode: Mode::Critical { .. },
-                ..
-            },
+            Stage::Closing { mode: Mode::Critical { .. }, .. },
             Event::Start { .. } | Event::Cancel,
         ) => stay(vec![]),
         (Stage::Closing { since, mode }, Event::Start { critical: true }) => {
             let left = PROMPT_AFTER.saturating_sub(now.saturating_duration_since(since));
             let shown = mode == Mode::Prompted;
-            let s = Stage::Closing {
-                since,
-                mode: Mode::Critical { shown },
-            };
-            (
-                s,
-                [
-                    vec![Arm(left)],
-                    shown.then_some(Prompt).into_iter().collect(),
-                ]
-                .concat(),
-            )
+            let s = Stage::Closing { since, mode: Mode::Critical { shown } };
+            (s, [vec![Arm(left)], shown.then_some(Prompt).into_iter().collect()].concat())
         }
         (Stage::Closing { since, .. }, Event::Start { critical: false }) => {
-            let s = Stage::Closing {
-                since,
-                mode: Mode::Prompted,
-            };
+            let s = Stage::Closing { since, mode: Mode::Prompted };
             (s, vec![AskAgain, Prompt])
         }
         (Stage::Closing { .. }, Event::Report { .. } | Event::NoReports) => stay(vec![AskWindows]),
         (Stage::Closing { since, mode }, Event::Deadline) => match mode {
             Mode::Waiting => {
-                let s = Stage::Closing {
-                    since,
-                    mode: Mode::Prompted,
-                };
+                let s = Stage::Closing { since, mode: Mode::Prompted };
                 (s, vec![Prompt])
             }
             Mode::Prompted => stay(vec![]),
-            Mode::Critical { .. } => (
-                Stage::Ending,
-                vec![
-                    EndAll,
-                    Finish {
-                        override_inhibitors: true,
-                    },
-                ],
-            ),
+            Mode::Critical { .. } => {
+                (Stage::Ending, vec![EndAll, Finish { override_inhibitors: true }])
+            }
         },
-        (Stage::Closing { .. }, Event::Tick { done: true }) => (
-            Stage::Ending,
-            vec![Finish {
-                override_inhibitors: stage.critical(),
-            }],
-        ),
+        (Stage::Closing { .. }, Event::Tick { done: true }) => {
+            (Stage::Ending, vec![Finish { override_inhibitors: stage.critical() }])
+        }
         (Stage::Closing { mode, .. }, Event::Tick { done: false }) => match mode {
             Mode::Prompted | Mode::Critical { shown: true } => stay(vec![Prompt]),
             Mode::Waiting | Mode::Critical { shown: false } => stay(vec![]),
         },
-        (
-            Stage::Closing {
-                mode: Mode::Critical { .. },
-                ..
-            },
-            Event::EndNow,
-        ) => (
-            Stage::Ending,
-            vec![
-                EndAll,
-                Finish {
-                    override_inhibitors: true,
-                },
-            ],
-        ),
-        (Stage::Closing { .. }, Event::EndNow) => (
-            Stage::Ending,
-            vec![
-                EndListed,
-                Finish {
-                    override_inhibitors: false,
-                },
-            ],
-        ),
+        (Stage::Closing { mode: Mode::Critical { .. }, .. }, Event::EndNow) => {
+            (Stage::Ending, vec![EndAll, Finish { override_inhibitors: true }])
+        }
+        (Stage::Closing { .. }, Event::EndNow) => {
+            (Stage::Ending, vec![EndListed, Finish { override_inhibitors: false }])
+        }
         (Stage::Closing { .. }, Event::Cancel) => (Stage::Idle, vec![Stop]),
 
         (Stage::Ending, _) => stay(vec![]),
@@ -390,18 +277,9 @@ mod tests {
     const EVENTS: [Event; 11] = [
         Event::Start { critical: false },
         Event::Start { critical: true },
-        Event::Report {
-            held: true,
-            unchecked: false,
-        },
-        Event::Report {
-            held: false,
-            unchecked: false,
-        },
-        Event::Report {
-            held: false,
-            unchecked: true,
-        },
+        Event::Report { held: true, unchecked: false },
+        Event::Report { held: false, unchecked: false },
+        Event::Report { held: false, unchecked: true },
         Event::NoReports,
         Event::Deadline,
         Event::Tick { done: true },
@@ -413,11 +291,7 @@ mod tests {
     fn short(s: Stage) -> String {
         match s {
             Stage::Idle => "I".into(),
-            Stage::Asking {
-                prompted,
-                clear,
-                unchecked,
-            } => {
+            Stage::Asking { prompted, clear, unchecked } => {
                 let flags = [(prompted, "p"), (clear, "c"), (unchecked, "u")];
                 let set = flags.iter().filter(|(on, _)| *on).map(|(_, f)| *f);
                 std::iter::once("A").chain(set).collect()
@@ -447,9 +321,7 @@ mod tests {
             Effect::AskAgain => "again".into(),
             Effect::EndListed => "endlisted".into(),
             Effect::EndAll => "endall".into(),
-            Effect::Finish {
-                override_inhibitors,
-            } => match override_inhibitors {
+            Effect::Finish { override_inhibitors } => match override_inhibitors {
                 true => "finish!".into(),
                 false => "finish".into(),
             },
@@ -462,11 +334,7 @@ mod tests {
     fn every_stage_answers_every_event() {
         let now = Instant::now();
         let since = now - Duration::from_secs(2);
-        let asking = |prompted, clear, unchecked| Stage::Asking {
-            prompted,
-            clear,
-            unchecked,
-        };
+        let asking = |prompted, clear, unchecked| Stage::Asking { prompted, clear, unchecked };
         let closing = |mode| Stage::Closing { since, mode };
         let to_parting = "Pw part arm5";
         let end_now = "Pw overrule part arm5";
@@ -474,22 +342,7 @@ mod tests {
         // Columns: Start, Start critical, Report held, Report clear, Report unchecked, NoReports,
         // Deadline, Tick done, Tick left, End Now, Cancel.
         let table: [(Stage, [&str; 11]); 14] = [
-            (
-                Stage::Idle,
-                [
-                    "A arm5",
-                    "Cc close arm5",
-                    "I",
-                    "I",
-                    "I",
-                    "I",
-                    "I",
-                    "I",
-                    "I",
-                    "I",
-                    "I",
-                ],
-            ),
+            (Stage::Idle, ["A arm5", "Cc close arm5", "I", "I", "I", "I", "I", "I", "I", "I", "I"]),
             (
                 asking(false, false, false),
                 [
@@ -716,9 +569,7 @@ mod tests {
     #[test]
     fn only_a_critical_battery_goes_on_over_logind_holds() {
         let now = Instant::now();
-        let over = Effect::Finish {
-            override_inhibitors: true,
-        };
+        let over = Effect::Finish { override_inhibitors: true };
         for stage in every_stage(now) {
             for event in EVENTS {
                 let (_, fx) = step(stage, event, now);
@@ -735,10 +586,7 @@ mod tests {
         let now = Instant::now();
         for stage in every_stage(now).into_iter().filter(|s| !s.critical()) {
             let (_, fx) = step(stage, Event::EndNow, now);
-            assert!(
-                !fx.contains(&Effect::EndAll),
-                "{stage:?} ends every program"
-            );
+            assert!(!fx.contains(&Effect::EndAll), "{stage:?} ends every program");
         }
     }
 
@@ -750,10 +598,7 @@ mod tests {
                 let (_, fx) = step(stage, event, now);
                 let agreed = matches!(
                     (stage, event),
-                    (
-                        Stage::Parting { .. },
-                        Event::Tick { done: true } | Event::EndNow
-                    )
+                    (Stage::Parting { .. }, Event::Tick { done: true } | Event::EndNow)
                 );
                 assert!(
                     !fx.contains(&Effect::Close)
@@ -769,11 +614,7 @@ mod tests {
     fn a_joining_end_redraws_a_box_that_is_up() {
         let now = Instant::now();
         for clear in [false, true] {
-            let stage = Stage::Asking {
-                prompted: true,
-                clear,
-                unchecked: false,
-            };
+            let stage = Stage::Asking { prompted: true, clear, unchecked: false };
             let (s, fx) = step(stage, Event::Start { critical: false }, now);
             assert_eq!((s, fx), (stage, vec![Effect::Prompt]), "clear: {clear}");
         }
@@ -782,27 +623,15 @@ mod tests {
     #[test]
     fn a_closing_keeps_its_start_and_a_critical_battery_forces_at_its_deadline() {
         let since = Instant::now();
-        let waiting = Stage::Closing {
-            since,
-            mode: Mode::Waiting,
-        };
+        let waiting = Stage::Closing { since, mode: Mode::Waiting };
         let (s, _) = step(waiting, Event::Deadline, since + PROMPT_AFTER);
-        assert_eq!(
-            s,
-            Stage::Closing {
-                since,
-                mode: Mode::Prompted
-            }
-        );
+        assert_eq!(s, Stage::Closing { since, mode: Mode::Prompted });
         let late = since + PROMPT_AFTER * 3;
         let (s, fx) = step(s, Event::Start { critical: true }, late);
         assert_eq!(
             (s, fx),
             (
-                Stage::Closing {
-                    since,
-                    mode: Mode::Critical { shown: true }
-                },
+                Stage::Closing { since, mode: Mode::Critical { shown: true } },
                 vec![Effect::Arm(Duration::ZERO), Effect::Prompt]
             ),
             "past the deadline it forces on the next turn, not this one, its box kept up"
@@ -812,10 +641,7 @@ mod tests {
     #[test]
     fn a_held_asking_settles_only_on_two_clear_reports_in_a_row() {
         let now = Instant::now();
-        let report = |held| Event::Report {
-            held,
-            unchecked: false,
-        };
+        let report = |held| Event::Report { held, unchecked: false };
         let (held, clear) = (report(true), report(false));
         let mut s = Stage::Idle;
         for (event, want) in [
@@ -837,50 +663,12 @@ mod tests {
         let now = Instant::now();
         for (s, want) in [
             (Stage::Idle, false),
-            (
-                Stage::Asking {
-                    prompted: false,
-                    clear: true,
-                    unchecked: true,
-                },
-                false,
-            ),
-            (
-                Stage::Asking {
-                    prompted: true,
-                    clear: true,
-                    unchecked: false,
-                },
-                true,
-            ),
-            (
-                Stage::Closing {
-                    since: now,
-                    mode: Mode::Waiting,
-                },
-                false,
-            ),
-            (
-                Stage::Closing {
-                    since: now,
-                    mode: Mode::Prompted,
-                },
-                true,
-            ),
-            (
-                Stage::Closing {
-                    since: now,
-                    mode: Mode::Critical { shown: false },
-                },
-                false,
-            ),
-            (
-                Stage::Closing {
-                    since: now,
-                    mode: Mode::Critical { shown: true },
-                },
-                true,
-            ),
+            (Stage::Asking { prompted: false, clear: true, unchecked: true }, false),
+            (Stage::Asking { prompted: true, clear: true, unchecked: false }, true),
+            (Stage::Closing { since: now, mode: Mode::Waiting }, false),
+            (Stage::Closing { since: now, mode: Mode::Prompted }, true),
+            (Stage::Closing { since: now, mode: Mode::Critical { shown: false } }, false),
+            (Stage::Closing { since: now, mode: Mode::Critical { shown: true } }, true),
             (Stage::Parting { prompted: false }, false),
             (Stage::Parting { prompted: true }, true),
             (Stage::Ending, false),

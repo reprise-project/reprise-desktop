@@ -34,8 +34,7 @@ use crate::style::{Part, State, Style};
 use crate::theme::Color;
 
 pub(crate) fn disabled_ink(st: &Style, part: Part, p: &Paint) -> Color {
-    st.text_color(part, State::Disabled)
-        .unwrap_or(p.cs.gray_text)
+    st.text_color(part, State::Disabled).unwrap_or(p.cs.gray_text)
 }
 
 pub(crate) fn state(enabled: bool, ptr: Interaction) -> State {
@@ -133,10 +132,7 @@ pub(crate) mod fixture {
         for y in 0..2 * h {
             for x in 0..2 * w {
                 let ([y0, y1], [x0, x1]) = (near(y, h), near(x, w));
-                if [(x0, y0), (x1, y0), (x0, y1), (x1, y1)]
-                    .iter()
-                    .any(|&(sx, sy)| skip(sx, sy))
-                {
+                if [(x0, y0), (x1, y0), (x0, y1), (x1, y1)].iter().any(|&(sx, sy)| skip(sx, sy)) {
                     continue;
                 }
                 let got = two.get(x, y);
@@ -175,10 +171,7 @@ pub(crate) mod fixture {
         skip: impl Fn(crate::style::State, usize, i32, i32) -> bool,
     ) -> Result<(), String> {
         let part = Part::TaskButton;
-        let (s1, s2) = (
-            one_part_style(part, one.clone()),
-            one_part_style(part, two.clone()),
-        );
+        let (s1, s2) = (one_part_style(part, one.clone()), one_part_style(part, two.clone()));
         let r = Rect::new(0, 0, w, h);
         for (i, &state) in one.states.iter().enumerate() {
             let nth = one.states[..i].iter().filter(|&&s| s == state).count();

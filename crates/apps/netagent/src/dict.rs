@@ -261,11 +261,7 @@ impl<'de> de::Deserialize<'de> for Hints {
     fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
         let problems = Problems(Cell::new(None));
         let at = "hints".to_owned();
-        let list = d.deserialize_seq(List {
-            at: &at,
-            max: HINTS_MAX,
-            problems: &problems,
-        })?;
+        let list = d.deserialize_seq(List { at: &at, max: HINTS_MAX, problems: &problems })?;
         Ok(Hints(match problems.0.take() {
             Some(p) => Err(p),
             None => Ok(list),
@@ -293,10 +289,7 @@ impl<'de> Visitor<'de> for Groups<'_> {
                 map.next_value::<IgnoredAny>()?;
                 continue;
             }
-            let group = map.next_value_seed(GroupSeed {
-                name,
-                problems: self.0,
-            })?;
+            let group = map.next_value_seed(GroupSeed { name, problems: self.0 })?;
             out.entry(name.to_owned()).or_default().extend(group);
         }
         Ok(out)
@@ -331,11 +324,7 @@ impl<'de> Visitor<'de> for GroupSeed<'_> {
                 continue;
             };
             let at = format!("{}.{key}", self.name);
-            let value = map.next_value_seed(Variant {
-                kind,
-                at: &at,
-                problems: self.problems,
-            })?;
+            let value = map.next_value_seed(Variant { kind, at: &at, problems: self.problems })?;
             if let Some(v) = value {
                 out.insert(key.to_owned(), v);
             }
@@ -374,11 +363,7 @@ impl<'de> Visitor<'de> for Variant<'_> {
             self.problems.note(Invalid::WrongType(self.at.to_owned()));
             return Ok(None);
         }
-        let read = Read {
-            kind: self.kind,
-            at: self.at,
-            problems: self.problems,
-        };
+        let read = Read { kind: self.kind, at: self.at, problems: self.problems };
         Ok(seq.next_element_seed(read)?.flatten())
     }
 }
@@ -398,11 +383,7 @@ impl Read<'_> {
 
     fn text<'de, D: Deserializer<'de>>(&self, d: D) -> Result<Option<&'de str>, D::Error> {
         let s = <&str>::deserialize(d)?;
-        Ok(if s.len() <= STR_MAX {
-            Some(s)
-        } else {
-            self.too_large()
-        })
+        Ok(if s.len() <= STR_MAX { Some(s) } else { self.too_large() })
     }
 }
 
@@ -525,10 +506,7 @@ impl<'de> Visitor<'de> for Peers<'_, '_> {
                 while seq.next_element::<IgnoredAny>()?.is_some() {}
                 return Ok(self.0.too_large());
             }
-            let seed = GroupSeed {
-                name: PEER,
-                problems: self.0.problems,
-            };
+            let seed = GroupSeed { name: PEER, problems: self.0.problems };
             match seq.next_element_seed(seed)? {
                 Some(peer) => out.push(peer),
                 None => break,
@@ -556,14 +534,7 @@ mod tests {
     fn dict<'a>(groups: &[(&'a str, Vec<(&'a str, V<'a>)>)]) -> Dict<'a> {
         groups
             .iter()
-            .map(|(g, kv)| {
-                (
-                    *g,
-                    kv.iter()
-                        .map(|(k, v)| (*k, v.try_clone().unwrap()))
-                        .collect(),
-                )
-            })
+            .map(|(g, kv)| (*g, kv.iter().map(|(k, v)| (*k, v.try_clone().unwrap())).collect()))
             .collect()
     }
 
@@ -591,10 +562,7 @@ mod tests {
             ),
             (
                 "802-11-wireless",
-                vec![
-                    ("ssid", V::from(b"Home\n".to_vec())),
-                    ("mode", V::from("infrastructure")),
-                ],
+                vec![("ssid", V::from(b"Home\n".to_vec())), ("mode", V::from("infrastructure"))],
             ),
             ("ipv4", vec![("method", V::from("auto"))]),
         ]);
@@ -617,10 +585,7 @@ mod tests {
 
     #[test]
     fn an_8021x_cert_password_is_read_as_a_secret() {
-        let d = dict(&[(
-            "802-1x",
-            vec![("phase2-client-cert-password", V::from("1234"))],
-        )]);
+        let d = dict(&[("802-1x", vec![("phase2-client-cert-password", V::from("1234"))])]);
         let s = read(&d).unwrap();
         assert!(matches!(
             s.get("802-1x", "phase2-client-cert-password"),
@@ -667,10 +632,7 @@ mod tests {
                     ("password", V::from("pw")),
                 ],
             ),
-            (
-                "ppp",
-                vec![("refuse-pap", V::from(false)), ("mtu", V::from(1492u32))],
-            ),
+            ("ppp", vec![("refuse-pap", V::from(false)), ("mtu", V::from(1492u32))]),
         ]);
         let s = read(&d).unwrap();
         assert_eq!(s.text("connection", "interface-name"), "ppp0");
@@ -686,10 +648,7 @@ mod tests {
         let d = dict(&[
             (
                 "802-3-ethernet",
-                vec![
-                    ("mac-address", V::from(vec![2u8, 0, 0, 0, 0, 1])),
-                    ("mtu", V::from(1500u32)),
-                ],
+                vec![("mac-address", V::from(vec![2u8, 0, 0, 0, 0, 1])), ("mtu", V::from(1500u32))],
             ),
             ("match", vec![("path", V::from(vec!["pci-0000:01:00.0"]))]),
         ]);
@@ -739,17 +698,9 @@ mod tests {
     fn a_value_past_its_limit_refuses_the_dict_instead_of_truncating() {
         let over = [
             ("connection", "id", V::from("x".repeat(STR_MAX + 1))),
-            (
-                "802-11-wireless-security",
-                "psk",
-                V::from("x".repeat(STR_MAX + 1)),
-            ),
+            ("802-11-wireless-security", "psk", V::from("x".repeat(STR_MAX + 1))),
             ("802-1x", "private-key", V::from(vec![0u8; BYTES_MAX + 1])),
-            (
-                "connection",
-                "permissions",
-                V::from(vec!["user:a"; LIST_MAX + 1]),
-            ),
+            ("connection", "permissions", V::from(vec!["user:a"; LIST_MAX + 1])),
             (
                 "vpn",
                 "data",
@@ -762,30 +713,19 @@ mod tests {
         ];
         for (g, k, v) in over {
             let d = dict(&[(g, vec![(k, v)])]);
-            assert_eq!(
-                read(&d).unwrap_err(),
-                Invalid::TooLarge(format!("{g}.{k}")),
-                "{g}.{k}"
-            );
+            assert_eq!(read(&d).unwrap_err(), Invalid::TooLarge(format!("{g}.{k}")), "{g}.{k}");
         }
         let at_limit = dict(&[
             ("connection", vec![("id", V::from("x".repeat(STR_MAX)))]),
-            (
-                "802-1x",
-                vec![("private-key", V::from(vec![0u8; BYTES_MAX]))],
-            ),
+            ("802-1x", vec![("private-key", V::from(vec![0u8; BYTES_MAX]))]),
         ]);
         assert!(read(&at_limit).is_ok(), "a value at its limit is read");
     }
 
     #[test]
     fn peers_past_their_limit_refuse_the_dict() {
-        let peer = || {
-            HashMap::from([
-                ("public-key", V::from("k")),
-                ("preshared-key", V::from("p")),
-            ])
-        };
+        let peer =
+            || HashMap::from([("public-key", V::from("k")), ("preshared-key", V::from("p"))]);
         let peers = |n: usize| V::from((0..n).map(|_| peer()).collect::<Vec<_>>());
         let d = dict(&[("wireguard", vec![("peers", peers(PEERS_MAX))])]);
         let s = read(&d).unwrap();
@@ -795,18 +735,12 @@ mod tests {
         assert_eq!(p.len(), PEERS_MAX);
         assert!(matches!(p[0].get("preshared-key"), Some(Value::Secret(s)) if s.as_str() == "p"));
         let d = dict(&[("wireguard", vec![("peers", peers(PEERS_MAX + 1))])]);
-        assert_eq!(
-            read(&d).unwrap_err(),
-            Invalid::TooLarge("wireguard.peers".into())
-        );
+        assert_eq!(read(&d).unwrap_err(), Invalid::TooLarge("wireguard.peers".into()));
     }
 
     #[test]
     fn a_read_key_of_another_type_refuses_the_dict() {
-        let d = dict(&[(
-            "802-11-wireless-security",
-            vec![("psk-flags", V::from("2"))],
-        )]);
+        let d = dict(&[("802-11-wireless-security", vec![("psk-flags", V::from("2"))])]);
         assert_eq!(
             read(&d).unwrap_err(),
             Invalid::WrongType("802-11-wireless-security.psk-flags".into())
@@ -822,18 +756,12 @@ mod tests {
             h.0
         };
         assert_eq!(hints(HINTS_MAX).unwrap().len(), HINTS_MAX);
-        assert_eq!(
-            hints(HINTS_MAX + 1).unwrap_err(),
-            Invalid::TooLarge("hints".into())
-        );
+        assert_eq!(hints(HINTS_MAX + 1).unwrap_err(), Invalid::TooLarge("hints".into()));
     }
 
     #[test]
     fn a_secret_never_prints() {
-        let d = dict(&[(
-            "802-11-wireless-security",
-            vec![("psk", V::from("hunter22"))],
-        )]);
+        let d = dict(&[("802-11-wireless-security", vec![("psk", V::from("hunter22"))])]);
         let s = read(&d).unwrap();
         assert!(!format!("{s:?}").contains("hunter22"));
     }

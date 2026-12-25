@@ -80,11 +80,7 @@ pub enum PasswordMode {
 
 impl User {
     pub fn shown_name(&self) -> &str {
-        if self.real_name.trim().is_empty() {
-            &self.login
-        } else {
-            &self.real_name
-        }
+        if self.real_name.trim().is_empty() { &self.login } else { &self.real_name }
     }
 
     /// The name and, after a full name, the user name: "Jo Doe (jo)".
@@ -93,11 +89,7 @@ impl User {
     }
 
     pub fn kind(&self) -> String {
-        if self.admin {
-            tr!("account-administrator")
-        } else {
-            tr!("account-standard")
-        }
+        if self.admin { tr!("account-administrator") } else { tr!("account-standard") }
     }
 }
 
@@ -175,10 +167,7 @@ pub enum Files {
 }
 
 async fn connect(timeout: Duration) -> zbus::Result<zbus::Connection> {
-    zbus::connection::Builder::system()
-        .method_timeout(timeout)
-        .build()
-        .await
+    zbus::connection::Builder::system().method_timeout(timeout).build().await
 }
 
 pub fn people(passwd: &str) -> Vec<String> {
@@ -195,25 +184,18 @@ pub fn people(passwd: &str) -> Vec<String> {
 }
 
 fn text(m: &HashMap<String, OwnedVariant>, k: &str) -> String {
-    m.get(k)
-        .and_then(|v| v.downcast_ref::<&str>().ok())
-        .unwrap_or_default()
-        .to_string()
+    m.get(k).and_then(|v| v.downcast_ref::<&str>().ok()).unwrap_or_default().to_string()
 }
 
 fn user_of(path: &str, m: &HashMap<String, OwnedVariant>, me: u32) -> Option<User> {
-    let system = m
-        .get("SystemAccount")
-        .and_then(|v| v.downcast_ref::<bool>().ok())
-        .unwrap_or(false);
+    let system =
+        m.get("SystemAccount").and_then(|v| v.downcast_ref::<bool>().ok()).unwrap_or(false);
     if system {
         return None;
     }
     let uid = m.get("Uid").and_then(|v| v.downcast_ref::<u64>().ok())? as u32;
-    let kind = m
-        .get("AccountType")
-        .and_then(|v| v.downcast_ref::<i32>().ok())
-        .unwrap_or(TYPE_STANDARD);
+    let kind =
+        m.get("AccountType").and_then(|v| v.downcast_ref::<i32>().ok()).unwrap_or(TYPE_STANDARD);
     let password_mode = mode_of(m.get("PasswordMode"));
     Some(User {
         path: path.into(),
@@ -228,9 +210,7 @@ fn user_of(path: &str, m: &HashMap<String, OwnedVariant>, me: u32) -> Option<Use
         logged_on: false,
         online: false,
         password_mode,
-        off: (m.get("Locked"))
-            .and_then(|v| v.downcast_ref::<bool>().ok())
-            .unwrap_or(false),
+        off: (m.get("Locked")).and_then(|v| v.downcast_ref::<bool>().ok()).unwrap_or(false),
         expired: false,
         remote: None,
     })
@@ -255,11 +235,9 @@ fn mode_of(v: Option<&OwnedVariant>) -> PasswordMode {
 
 pub fn sort(users: &mut [User]) {
     users.sort_by(|a, b| {
-        b.you.cmp(&a.you).then_with(|| {
-            a.shown_name()
-                .to_lowercase()
-                .cmp(&b.shown_name().to_lowercase())
-        })
+        b.you
+            .cmp(&a.you)
+            .then_with(|| a.shown_name().to_lowercase().cmp(&b.shown_name().to_lowercase()))
     });
 }
 
@@ -270,13 +248,7 @@ pub fn own() -> zbus::Result<User> {
     zbus::block_on(async {
         let conn = connect(READ_TIMEOUT).await?;
         let found = conn
-            .call_method(
-                Some(DEST),
-                PATH,
-                Some(IFACE),
-                "FindUserById",
-                &(i64::from(me),),
-            )
+            .call_method(Some(DEST), PATH, Some(IFACE), "FindUserById", &(i64::from(me),))
             .await?;
         let path: OwnedObjectPath = found.body().deserialize()?;
         let props = conn
@@ -303,36 +275,21 @@ pub fn read() -> zbus::Result<Vec<User>> {
     let me = unsafe { libc::getuid() };
     zbus::block_on(async {
         let conn = connect(READ_TIMEOUT).await?;
-        let reply = conn
-            .call_method(Some(DEST), PATH, Some(IFACE), "ListCachedUsers", &())
-            .await?;
+        let reply = conn.call_method(Some(DEST), PATH, Some(IFACE), "ListCachedUsers", &()).await?;
         let mut paths: Vec<OwnedObjectPath> = reply.body().deserialize()?;
         let mut extra: Vec<OwnedObjectPath> = Vec::new();
         let passwd = std::fs::read_to_string("/etc/passwd").unwrap_or_default();
         for login in people(&passwd) {
             match conn
-                .call_method(
-                    Some(DEST),
-                    PATH,
-                    Some(IFACE),
-                    "FindUserByName",
-                    &(login.as_str(),),
-                )
+                .call_method(Some(DEST), PATH, Some(IFACE), "FindUserByName", &(login.as_str(),))
                 .await
             {
                 Ok(r) => extra.push(r.body().deserialize()?),
                 Err(e) => log::warn!("FindUserByName {login}: {e}"),
             }
         }
-        if let Ok(r) = conn
-            .call_method(
-                Some(DEST),
-                PATH,
-                Some(IFACE),
-                "FindUserById",
-                &(i64::from(me),),
-            )
-            .await
+        if let Ok(r) =
+            conn.call_method(Some(DEST), PATH, Some(IFACE), "FindUserById", &(i64::from(me),)).await
         {
             extra.push(r.body().deserialize()?);
         }
@@ -385,9 +342,7 @@ fn in_group<E>(
     let Some(group) = group.ok()? else {
         return Some(false);
     };
-    let account = account(login)
-        .inspect_err(|e| log::warn!("account {login}: {e}"))
-        .ok()??;
+    let account = account(login).inspect_err(|e| log::warn!("account {login}: {e}")).ok()??;
     Some(group.holds(&account))
 }
 
@@ -405,11 +360,7 @@ pub fn password_mode(path: &str, you: bool) -> zbus::Result<PasswordMode> {
             .await?;
         let v: OwnedVariant = reply.body().deserialize()?;
         let mode = mode_of(Some(&v));
-        Ok(if you {
-            yours(mode, passwd::own_has_none)
-        } else {
-            mode
-        })
+        Ok(if you { yours(mode, passwd::own_has_none) } else { mode })
     })
 }
 
@@ -473,26 +424,18 @@ async fn follow_bus(told: Sender<Told>, waker: repriseapp::Waker) {
 
 fn told_by(m: &zbus::Message) -> Option<Told> {
     let h = m.header();
-    match (
-        h.interface().map(|i| i.as_str()),
-        h.member().map(|m| m.as_str()),
-    ) {
+    match (h.interface().map(|i| i.as_str()), h.member().map(|m| m.as_str())) {
         (Some(IFACE), Some("UserAdded" | "UserDeleted")) => Some(Told::Accounts),
         _ if names(m, "Locked") => Some(Told::Accounts),
-        _ => h
-            .path()
-            .filter(|_| names(m, "PasswordMode"))
-            .map(|p| Told::Mode(p.to_string())),
+        _ => h.path().filter(|_| names(m, "PasswordMode")).map(|p| Told::Mode(p.to_string())),
     }
 }
 
 fn names(m: &zbus::Message, property: &str) -> bool {
     type Changed = (String, HashMap<String, OwnedVariant>, Vec<String>);
-    m.body()
-        .deserialize::<Changed>()
-        .is_ok_and(|(_, changed, invalidated)| {
-            changed.contains_key(property) || invalidated.iter().any(|p| p == property)
-        })
+    m.body().deserialize::<Changed>().is_ok_and(|(_, changed, invalidated)| {
+        changed.contains_key(property) || invalidated.iter().any(|p| p == property)
+    })
 }
 
 /// None under test, so nothing reaches the system bus or `passwd`.
@@ -523,12 +466,7 @@ impl Default for Sources {
                 others: |_, _| Others::default(),
             }
         } else {
-            Sources {
-                read,
-                password_mode,
-                apply,
-                others: reprisefs::owners::others_than,
-            }
+            Sources { read, password_mode, apply, others: reprisefs::owners::others_than }
         }
     }
 }
@@ -585,19 +523,15 @@ pub fn logged_on_text(u: &User) -> String {
 }
 
 pub fn switches_off(ops: &[Op], u: &User) -> bool {
-    ops.iter()
-        .any(|op| matches!(op, Op::SwitchOff { path, .. } if *path == u.path))
+    ops.iter().any(|op| matches!(op, Op::SwitchOff { path, .. } if *path == u.path))
 }
 
 /// Why `ops` must not run on the accounts as `rows` has them.
 pub fn refusal(ops: &[Op], rows: &[User]) -> Option<String> {
-    let deleted = |u: &User| {
-        ops.iter()
-            .any(|op| matches!(op, Op::Delete { uid, .. } if *uid == u.uid))
-    };
+    let deleted =
+        |u: &User| ops.iter().any(|op| matches!(op, Op::Delete { uid, .. } if *uid == u.uid));
     let demoted = |u: &User| {
-        ops.iter()
-            .any(|op| matches!(op, Op::Admin { path, admin: false } if *path == u.path))
+        ops.iter().any(|op| matches!(op, Op::Admin { path, admin: false } if *path == u.path))
     };
     let switched_off = |u: &User| switches_off(ops, u);
     if let Some(u) = rows.iter().find(|u| deleted(u) && u.online) {
@@ -621,9 +555,7 @@ pub fn apply(ops: &[Op], said: Said<'_>) -> Result<(), Failure> {
         zbus::block_on(async {
             let conn = connect(APPLY_TIMEOUT).await.map_err(|e| e.to_string())?;
             for (i, op) in ops.iter().enumerate() {
-                run(&conn, op, said)
-                    .await
-                    .map_err(|why| told(ops, i, why))?;
+                run(&conn, op, said).await.map_err(|why| told(ops, i, why))?;
             }
             Ok(())
         })
@@ -637,27 +569,16 @@ fn told(ops: &[Op], i: usize, why: Failure) -> Failure {
     if made.is_empty() {
         return match (unmade, why) {
             // The helper sets the password before the rest of a switch-on.
-            (
-                [
-                    Op::SwitchOn {
-                        password: Some(_), ..
-                    },
-                    ..,
-                ],
-                Failure::Text(why),
-            ) => Failure::Text(format!("{why}\n\n{}", tr!("account-switch-on-unsure"))),
+            ([Op::SwitchOn { password: Some(_), .. }, ..], Failure::Text(why)) => {
+                Failure::Text(format!("{why}\n\n{}", tr!("account-switch-on-unsure")))
+            }
             (_, why) => why,
         };
     }
     let password = |op: &Op| {
         matches!(
             op,
-            Op::Password { .. }
-                | Op::OwnPassword { .. }
-                | Op::SwitchOn {
-                    password: Some(_),
-                    ..
-                }
+            Op::Password { .. } | Op::OwnPassword { .. } | Op::SwitchOn { password: Some(_), .. }
         )
     };
     let expires = unmade.iter().any(|op| matches!(op, Op::Expire { .. }));
@@ -684,10 +605,7 @@ fn told(ops: &[Op], i: usize, why: Failure) -> Failure {
 /// AccountsService itself refuses none of what [`refusal`] does.
 fn check_fresh(ops: &[Op]) -> Result<(), Failure> {
     let risky = ops.iter().any(|op| {
-        matches!(
-            op,
-            Op::Delete { .. } | Op::Admin { admin: false, .. } | Op::SwitchOff { .. }
-        )
+        matches!(op, Op::Delete { .. } | Op::Admin { admin: false, .. } | Op::SwitchOff { .. })
     });
     if !risky {
         return Ok(());
@@ -809,11 +727,7 @@ async fn run(conn: &zbus::Connection, op: &Op, said: Said<'_>) -> Result<(), Fai
             follow_switch(conn, path, false).await;
             Ok(())
         }
-        Op::SwitchOn {
-            path,
-            login,
-            password,
-        } => {
+        Op::SwitchOn { path, login, password } => {
             match password {
                 Some(password) => {
                     switch(login, Turn::NewPassword, Some(&passwd::crypt(password)?))?
@@ -823,13 +737,7 @@ async fn run(conn: &zbus::Connection, op: &Op, said: Said<'_>) -> Result<(), Fai
             follow_switch(conn, path, true).await;
             Ok(())
         }
-        Op::Create {
-            login,
-            real_name,
-            admin,
-            password,
-            expire: then_expire,
-        } => {
+        Op::Create { login, real_name, admin, password, expire: then_expire } => {
             let hash = passwd::crypt(password)?;
             let account = helper::add::Add {
                 login: login.clone(),
@@ -843,10 +751,9 @@ async fn run(conn: &zbus::Connection, op: &Op, said: Said<'_>) -> Result<(), Fai
         Op::LogOff { uid } => {
             reprisebus::sessions::terminate_user(*uid).map_err(|told| match told {
                 None => Failure::Dismissed,
-                Some(told) => Failure::Text(tr!(
-                    "account-log-off-failed",
-                    why = reprisebus::told_text!(told)
-                )),
+                Some(told) => {
+                    Failure::Text(tr!("account-log-off-failed", why = reprisebus::told_text!(told)))
+                }
             })
         }
         Op::HandOver(gone) => hand_over(gone.clone(), said),
@@ -874,11 +781,7 @@ async fn run(conn: &zbus::Connection, op: &Op, said: Said<'_>) -> Result<(), Fai
                 IFACE,
                 "DeleteUser",
                 &(i64::from(*uid), remove_files),
-                if remove_files {
-                    DELETE_TIMEOUT
-                } else {
-                    APPLY_TIMEOUT
-                },
+                if remove_files { DELETE_TIMEOUT } else { APPLY_TIMEOUT },
             )
             .await;
             let definite = (answer.as_ref().err())
@@ -909,9 +812,7 @@ async fn run(conn: &zbus::Connection, op: &Op, said: Said<'_>) -> Result<(), Fai
             if !stopped {
                 return Err(why);
             }
-            Err(relinger(why, definite, left, || {
-                reprisebus::sessions::resume_lingering(*uid)
-            }))
+            Err(relinger(why, definite, left, || reprisebus::sessions::resume_lingering(*uid)))
         }
     }
 }
@@ -980,9 +881,7 @@ fn not_made(login: &str, code: Option<i32>, why: String) -> Failure {
 }
 
 fn expire(login: &str) -> Result<(), Failure> {
-    let change = helper::expire::Expire {
-        login: login.into(),
-    };
+    let change = helper::expire::Expire { login: login.into() };
     pkexec(helper_command(&change.args()))?.map_err(|why| {
         Failure::Text(tr!(
             "account-expire-failed",
@@ -993,10 +892,7 @@ fn expire(login: &str) -> Result<(), Failure> {
 }
 
 fn remote_command(login: &str, on: bool) -> Command {
-    let change = helper::remote::LogOn {
-        login: login.into(),
-        on,
-    };
+    let change = helper::remote::LogOn { login: login.into(), on };
     helper_command(&change.args())
 }
 
@@ -1011,10 +907,7 @@ fn remote_log_on(login: &str, on: bool) -> Result<(), Failure> {
 }
 
 fn switch(login: &str, to: Turn, hash: Option<&str>) -> Result<(), Failure> {
-    let change = helper::switch::Switch {
-        login: login.into(),
-        to,
-    };
+    let change = helper::switch::Switch { login: login.into(), to };
     pkexec_with(helper_command(&change.args()), hash, APPLY_TIMEOUT)?
         .map_err(|(code, why)| not_switched(login, to, code, why))
 }
@@ -1025,12 +918,7 @@ fn not_switched(login: &str, to: Turn, code: Option<i32>, why: String) -> Failur
     }
     let on = if to == Turn::Off { "no" } else { "yes" };
     let why = and_why(Failure::Text(why));
-    Failure::Text(tr!(
-        "account-switch-failed",
-        login = login,
-        on = on,
-        why = why
-    ))
+    Failure::Text(tr!("account-switch-failed", login = login, on = on, why = why))
 }
 
 /// Waits until AccountsService has read the change, so the next list is not the old one.
@@ -1168,9 +1056,7 @@ fn real_home(home: &Path, owner: impl Fn(&Path) -> Option<(u32, u32)>) -> Option
 
 fn owner(dir: &Path) -> Option<(u32, u32)> {
     use std::os::unix::fs::MetadataExt;
-    std::fs::symlink_metadata(dir)
-        .ok()
-        .map(|m| (m.uid(), m.mode()))
+    std::fs::symlink_metadata(dir).ok().map(|m| (m.uid(), m.mode()))
 }
 
 fn root_held(uid: u32, mode: u32) -> bool {
@@ -1238,9 +1124,7 @@ fn hand_over(mut gone: Gone, said: Said<'_>) -> Result<(), Failure> {
     gone.gid = gone.gid.and_then(|g| own_group(g, free));
     let missing = |e: std::io::Error| e.kind() == std::io::ErrorKind::NotFound;
     (gone.home).take_if(|h| h.symlink_metadata().is_err_and(missing));
-    hand_to_root(&gone, may_hand, home_now, |c| {
-        pkexec_with(c, None, APPLY_TIMEOUT)
-    })
+    hand_to_root(&gone, may_hand, home_now, |c| pkexec_with(c, None, APPLY_TIMEOUT))
 }
 
 /// `may`: whether the files may be handed over, and after a failure whether the uid was taken
@@ -1271,13 +1155,8 @@ fn hand_to_root(
             (false, false) => "free",
         };
         let account = taken.unwrap_or_default();
-        let (uid, gid) = (
-            uid.to_string(),
-            gid.map(|g| g.to_string()).unwrap_or_default(),
-        );
-        let places = (SHARED.iter().map(|(p, _)| *p))
-            .collect::<Vec<_>>()
-            .join(", ");
+        let (uid, gid) = (uid.to_string(), gid.map(|g| g.to_string()).unwrap_or_default());
+        let places = (SHARED.iter().map(|(p, _)| *p)).collect::<Vec<_>>().join(", ");
         let home = home.filter(|_| home_open);
         let mut text = match (home, shared_open) {
             (Some(h), true) => tr!(
@@ -1290,18 +1169,12 @@ fn hand_to_root(
                 case = case,
                 taken = account
             ),
-            (Some(h), false) if home_unsafe => tr!(
-                "account-home-unsafe",
-                login = login,
-                uid = uid,
-                home = h.display().to_string()
-            ),
-            (Some(h), false) => tr!(
-                "account-home-open",
-                login = login,
-                uid = uid,
-                home = h.display().to_string()
-            ),
+            (Some(h), false) if home_unsafe => {
+                tr!("account-home-unsafe", login = login, uid = uid, home = h.display().to_string())
+            }
+            (Some(h), false) => {
+                tr!("account-home-open", login = login, uid = uid, home = h.display().to_string())
+            }
             (None, _) => tr!(
                 "account-left-files-open",
                 login = login,
@@ -1328,10 +1201,7 @@ fn hand_to_root(
         if taken.is_some() || (home_unsafe && !shared_open) {
             return Failure::Text(text);
         }
-        Failure::Open {
-            text,
-            left: Box::new(gone.clone()),
-        }
+        Failure::Open { text, left: Box::new(gone.clone()) }
     };
     match &verdict {
         Handable::Yes(_) | Handable::HomeUnsafe => {}
@@ -1465,11 +1335,7 @@ fn finished(mut child: Child, limit: Duration) -> std::io::Result<Option<Output>
     let joined = |h: Option<std::thread::JoinHandle<Vec<u8>>>| {
         h.and_then(|h| h.join().ok()).unwrap_or_default()
     };
-    Ok(Some(Output {
-        status,
-        stdout: joined(stdout),
-        stderr: joined(stderr),
-    }))
+    Ok(Some(Output { status, stdout: joined(stdout), stderr: joined(stderr) }))
 }
 
 /// Read on a thread, so a full pipe never stalls the child.
@@ -1557,11 +1423,8 @@ where
         .cache_properties(zbus::proxy::CacheProperties::No)
         .build()
         .await?;
-    let call = proxy.call_with_flags(
-        method,
-        zbus::proxy::MethodFlags::ALLOW_INTERACTIVE_AUTH,
-        body,
-    );
+    let call =
+        proxy.call_with_flags(method, zbus::proxy::MethodFlags::ALLOW_INTERACTIVE_AUTH, body);
     reprisebus::polkit::asking(limit, true, call).await
 }
 
@@ -1577,11 +1440,7 @@ fn describe(method: &str, e: zbus::Error) -> Failure {
         return Failure::Text(reprisekit::kit_tr!("polkit-gave-up"));
     }
     match reprisebus::error::name(&e) {
-        Some(name) => failure(
-            &name,
-            reprisebus::error::message(&e),
-            reprisebus::polkit::dismissed,
-        ),
+        Some(name) => failure(&name, reprisebus::error::message(&e), reprisebus::polkit::dismissed),
         None => Failure::Text(e.to_string()),
     }
 }
@@ -1638,11 +1497,7 @@ mod tests {
     #[test]
     fn user_added_or_deleted_tells_of_the_accounts_and_a_mode_change_of_its_account() {
         let user = zbus::ObjectPath::try_from("/org/freedesktop/Accounts/User1001").unwrap();
-        let added = |member| {
-            zbus::Message::signal(PATH, IFACE, member)
-                .build(&(&user,))
-                .unwrap()
-        };
+        let added = |member| zbus::Message::signal(PATH, IFACE, member).build(&(&user,)).unwrap();
         assert_eq!(told_by(&added("UserAdded")), Some(Told::Accounts));
         assert_eq!(told_by(&added("UserDeleted")), Some(Told::Accounts));
         let changed = |name: &str| {
@@ -1655,19 +1510,14 @@ mod tests {
             .build(&(USER_IFACE, props, Vec::<String>::new()))
             .unwrap()
         };
-        assert_eq!(
-            told_by(&changed("PasswordMode")),
-            Some(Told::Mode(user.to_string()))
-        );
+        assert_eq!(told_by(&changed("PasswordMode")), Some(Told::Mode(user.to_string())));
         assert_eq!(told_by(&changed("RealName")), None);
     }
 
     #[test]
     fn an_applied_picture_is_deleted_once_the_call_returns() {
-        let file = std::env::temp_dir().join(format!(
-            "reprise-accounts-applied-{}.png",
-            std::process::id()
-        ));
+        let file = std::env::temp_dir()
+            .join(format!("reprise-accounts-applied-{}.png", std::process::id()));
         std::fs::write(&file, "png").expect("write");
         let ops = [Op::Picture {
             path: "/org/freedesktop/Accounts/User1000".into(),
@@ -1697,19 +1547,10 @@ mod tests {
             u(1000, true, true),
             u(1001, true, false),
             u(1002, false, true),
-            User {
-                online: true,
-                ..u(1003, false, false)
-            },
+            User { online: true, ..u(1003, false, false) },
         ];
-        let demote = |uid: u32| Op::Admin {
-            path: format!("/u/{uid}"),
-            admin: false,
-        };
-        let delete = |uid| Op::Delete {
-            uid,
-            files: Files::Remove,
-        };
+        let demote = |uid: u32| Op::Admin { path: format!("/u/{uid}"), admin: false };
+        let delete = |uid| Op::Delete { uid, files: Files::Remove };
         assert_eq!(refusal(&[demote(1000)], &rows), None, "u1001 stays one");
         assert_eq!(refusal(&[delete(1001)], &rows), None);
         assert_eq!(
@@ -1747,56 +1588,29 @@ mod tests {
             let (path, login) = (format!("/u{uid}"), format!("u{uid}"));
             [match on {
                 false => Op::SwitchOff { path, login },
-                true => Op::SwitchOn {
-                    path,
-                    login,
-                    password: None,
-                },
+                true => Op::SwitchOn { path, login, password: None },
             }]
         };
-        let rows = [
-            row(1, true, false, true),
-            row(2, true, true, false),
-            row(3, false, false, false),
-        ];
+        let rows =
+            [row(1, true, false, true), row(2, true, true, false), row(3, false, false, false)];
         assert_eq!(refusal(&switch(3, false), &rows), None);
         assert_eq!(refusal(&switch(1, true), &rows), None);
         assert!(
-            refusal(&switch(1, false), &rows)
-                .unwrap()
-                .contains("is logged on"),
+            refusal(&switch(1, false), &rows).unwrap().contains("is logged on"),
             "its lock screen could not be opened"
         );
         let rows = [row(1, true, false, false), row(2, true, true, false)];
         assert_eq!(refusal(&switch(1, false), &rows), Some(only_admin()));
-        let demote = Op::Admin {
-            path: "/u1".into(),
-            admin: false,
-        };
-        assert_eq!(
-            refusal(&[demote], &rows),
-            Some(only_admin()),
-            "the other one is switched off"
-        );
+        let demote = Op::Admin { path: "/u1".into(), admin: false };
+        assert_eq!(refusal(&[demote], &rows), Some(only_admin()), "the other one is switched off");
     }
 
     #[test]
     fn an_expired_administrator_is_none_who_can_log_on_when_another_is_deleted_or_demoted() {
-        let row = |uid, admin| User {
-            uid,
-            path: format!("/u{uid}"),
-            admin,
-            ..Default::default()
-        };
+        let row = |uid, admin| User { uid, path: format!("/u{uid}"), admin, ..Default::default() };
         let rows = [row(1, true), row(2, true), row(3, true), row(4, false)];
-        let demote = |uid| Op::Admin {
-            path: format!("/u{uid}"),
-            admin: false,
-        };
-        let delete = |uid| Op::Delete {
-            uid,
-            files: Files::Keep,
-        };
+        let demote = |uid| Op::Admin { path: format!("/u{uid}"), admin: false };
+        let delete = |uid| Op::Delete { uid, files: Files::Keep };
         let left = |ops: &[Op], gone: &[u32]| {
             let asked = std::cell::RefCell::new(Vec::new());
             let done = one_stays(ops, &rows, |u| {
@@ -1841,10 +1655,7 @@ mod tests {
             told(Turn::NewPassword, 1),
             "The account mia could not be switched on.\n\ndenied"
         );
-        assert_eq!(
-            told(Turn::Off, 1),
-            "The account mia could not be switched off.\n\ndenied"
-        );
+        assert_eq!(told(Turn::Off, 1), "The account mia could not be switched off.\n\ndenied");
     }
 
     #[test]
@@ -1856,11 +1667,7 @@ mod tests {
         };
         let open = |ids: &str| sessions_open(&format!("ONLINE_SESSIONS={ids}\n"), sessions);
         assert_eq!(open("3 4"), (true, true));
-        assert_eq!(
-            open("4"),
-            (false, true),
-            "the user manager of a lingering user"
-        );
+        assert_eq!(open("4"), (false, true), "the user manager of a lingering user");
         assert_eq!(open("c7"), (false, true), "a cron job");
         assert_eq!(open(""), (false, false));
         assert_eq!(sessions_open("", sessions), (false, false), "no record");
@@ -1879,59 +1686,31 @@ mod tests {
     #[test]
     fn whether_an_account_may_log_on_remotely_is_unknown_when_a_read_fails() {
         let failed = || std::io::Error::from_raw_os_error(libc::EIO);
-        let mia = |gid| {
-            move |name: &str| {
-                Ok(Some(Account {
-                    name: name.into(),
-                    uid: 1001,
-                    gid,
-                }))
-            }
-        };
+        let mia = |gid| move |name: &str| Ok(Some(Account { name: name.into(), uid: 1001, gid }));
         let group = |members: &[&str]| {
-            Some(Group {
-                gid: 970,
-                members: members.iter().map(|m| m.to_string()).collect(),
-            })
+            Some(Group { gid: 970, members: members.iter().map(|m| m.to_string()).collect() })
         };
         type Read<'a> = Result<&'a Option<Group>, std::io::Error>;
         let (with, without) = (group(&["leo", "mia"]), group(&["leo"]));
         assert_eq!(in_group(Read::Ok(&with), "mia", mia(1001)), Some(true));
         assert_eq!(in_group(Read::Ok(&without), "mia", mia(1001)), Some(false));
         assert_eq!(in_group(Read::Ok(&without), "mia", mia(970)), Some(true));
-        assert_eq!(
-            in_group(Read::Ok(&None), "mia", mia(1001)),
-            Some(false),
-            "no group"
-        );
+        assert_eq!(in_group(Read::Ok(&None), "mia", mia(1001)), Some(false), "no group");
         assert_eq!(in_group(Read::Err(failed()), "mia", mia(1001)), None);
         assert_eq!(in_group(Read::Ok(&with), "mia", |_| Err(failed())), None);
-        assert_eq!(
-            in_group(Read::Ok(&with), "mia", |_| Ok(None)),
-            None,
-            "no entry"
-        );
+        assert_eq!(in_group(Read::Ok(&with), "mia", |_| Ok(None)), None, "no entry");
     }
 
     #[test]
     fn what_pkexec_and_the_helper_end_with_is_told_in_words() {
         let not_allowed = || Err(Failure::Text(reprisekit::kit_tr!("polkit-not-allowed")));
         for (script, ended) in [
-            (
-                "echo 'uid 5 is outside' >&2; exit 2",
-                Ok(Err(tr!("account-hand-refused"))),
-            ),
+            ("echo 'uid 5 is outside' >&2; exit 2", Ok(Err(tr!("account-hand-refused")))),
             ("echo dismissed >&2; exit 126", Err(Failure::Dismissed)),
             ("exit 127", not_allowed()),
             ("echo 'Error: Not authorized' >&2; exit 127", not_allowed()),
-            (
-                "echo 'Cannot run program' >&2; exit 127",
-                Ok(Err("Cannot run program".into())),
-            ),
-            (
-                "printenv SHELL >&2 || echo 'no shell' >&2; exit 1",
-                Ok(Err("no shell".into())),
-            ),
+            ("echo 'Cannot run program' >&2; exit 127", Ok(Err("Cannot run program".into()))),
+            ("printenv SHELL >&2 || echo 'no shell' >&2; exit 1", Ok(Err("no shell".into()))),
         ] {
             let mut c = Command::new("/bin/sh");
             c.args(["-c", script, helper::HAND_OVER])
@@ -1944,13 +1723,7 @@ mod tests {
     }
 
     fn sam(uid: u32, gid: Option<u32>) -> Gone {
-        Gone {
-            uid,
-            gid,
-            login: "sam".into(),
-            home: None,
-            to: None,
-        }
+        Gone { uid, gid, login: "sam".into(), home: None, to: None }
     }
 
     #[test]
@@ -1958,17 +1731,7 @@ mod tests {
         let c = hand_command(1001, Some(1002), Some(Path::new("/srv/-sam")), "sam");
         assert_eq!(c.get_program(), PKEXEC);
         let args: Vec<_> = c.get_args().map(|a| a.to_str().unwrap()).collect();
-        assert_eq!(
-            args,
-            [
-                helper::PATH,
-                "--hand-over",
-                "1001",
-                "1002",
-                "/srv/-sam",
-                "sam"
-            ]
-        );
+        assert_eq!(args, [helper::PATH, "--hand-over", "1001", "1002", "/srv/-sam", "sam"]);
         let c = hand_command(1001, None, None, "s/m");
         let args: Vec<_> = c.get_args().map(|a| a.to_str().unwrap()).collect();
         assert_eq!(
@@ -1984,36 +1747,20 @@ mod tests {
         let yes = |h: Option<&Path>, _| Handable::Yes(h.map(Path::to_path_buf));
         let ran = std::cell::RefCell::new(Vec::new());
         let me = helper::remote::account("root").unwrap().unwrap().name;
-        let gone = Gone {
-            home: Some(home.clone()),
-            to: Some(me),
-            ..sam(1001, Some(1001))
-        };
+        let gone = Gone { home: Some(home.clone()), to: Some(me), ..sam(1001, Some(1001)) };
         let done = hand_to_root(&gone, yes, home_now, |c| {
-            ran.borrow_mut()
-                .extend(c.get_args().map(|a| a.to_string_lossy().into_owned()));
+            ran.borrow_mut().extend(c.get_args().map(|a| a.to_string_lossy().into_owned()));
             Ok(Ok(()))
         });
         let home_text = home.to_str().unwrap();
         assert_eq!(
             ran.into_inner(),
-            [
-                helper::PATH,
-                "--give-files",
-                "1001",
-                "1001",
-                home_text,
-                "sam",
-                "root"
-            ]
+            [helper::PATH, "--give-files", "1001", "1001", home_text, "sam", "root"]
         );
         let Err(Failure::Open { text, left }) = done else {
             panic!("a home that is still open is told")
         };
-        let by_hand = format!(
-            "sudo {} --give-files 1001 1001 {home_text} sam root",
-            helper::PATH
-        );
+        let by_hand = format!("sudo {} --give-files 1001 1001 {home_text} sam root", helper::PATH);
         assert_eq!(text.lines().last(), Some(&*by_hand));
         assert_eq!(*left, gone, "another try gives it to the same account");
         std::fs::remove_dir_all(home).unwrap();
@@ -2021,11 +1768,8 @@ mod tests {
 
     #[test]
     fn a_home_that_was_not_all_given_says_whose_it_is_and_why() {
-        let gone = Gone {
-            home: Some("/home/sam".into()),
-            to: Some("mia".into()),
-            ..sam(1001, None)
-        };
+        let gone =
+            Gone { home: Some("/home/sam".into()), to: Some("mia".into()), ..sam(1001, None) };
         let yes = |h: Option<&Path>, _| Handable::Yes(h.map(Path::to_path_buf));
         let ended = |code, now, may: &dyn Fn(Option<&Path>, u32) -> Handable| {
             let run = |_| Ok(Err((Some(code), "uid 1001 is in use".to_string())));
@@ -2061,14 +1805,8 @@ mod tests {
             None => Handable::Taken("al".into()),
         };
         let taken = told(HomeNow::Root, &then_taken);
-        assert!(
-            taken.contains("only an administrator can open now"),
-            "{taken}"
-        );
-        assert!(
-            taken.contains("the account al, which has been given"),
-            "{taken}"
-        );
+        assert!(taken.contains("only an administrator can open now"), "{taken}");
+        assert!(taken.contains("the account al, which has been given"), "{taken}");
         assert!(taken.ends_with("\n\nuid 1001 is in use"), "{taken}");
         let taken = told(HomeNow::Open, &then_taken);
         assert!(
@@ -2164,10 +1902,7 @@ mod tests {
         let uid = std::fs::metadata(&home).unwrap().uid();
         let places = "/tmp, /var/tmp, /dev/shm, /var/spool/mail, /var/mail, /var/spool/cron, \
                       /var/spool/atd, /var/spool/at";
-        let at_home = Gone {
-            home: Some(home.clone()),
-            ..sam(uid, None)
-        };
+        let at_home = Gone { home: Some(home.clone()), ..sam(uid, None) };
         let yes = |_: Option<&Path>, _| Handable::Yes(Some(home.clone()));
         let open = |text: String, left: &Gone| {
             let left = Box::new(left.clone());
@@ -2259,15 +1994,9 @@ mod tests {
 
         let none = |_: Option<&Path>, _| Handable::Yes(None);
         let left_only = sam(uid, None);
+        assert_eq!(hand_to_root(&left_only, none, home_now, |_| Ok(Ok(()))), Ok(()));
         assert_eq!(
-            hand_to_root(&left_only, none, home_now, |_| Ok(Ok(()))),
-            Ok(())
-        );
-        assert_eq!(
-            hand_to_root(&left_only, none, home_now, |_| Ok(Err((
-                Some(1),
-                "chown: busy".into()
-            )))),
+            hand_to_root(&left_only, none, home_now, |_| Ok(Err((Some(1), "chown: busy".into())))),
             open(
                 format!(
                     "The account sam was deleted, but files it left in {places} may still belong \
@@ -2279,10 +2008,7 @@ mod tests {
         );
         let with_group = sam(uid, Some(1001));
         assert_eq!(
-            hand_to_root(&with_group, none, home_now, |_| Ok(Err((
-                Some(3),
-                String::new()
-            )))),
+            hand_to_root(&with_group, none, home_now, |_| Ok(Err((Some(3), String::new())))),
             open(
                 format!(
                     "The account sam was deleted, but files it left in {places} may still belong \
@@ -2312,10 +2038,7 @@ mod tests {
             }
         };
         assert_eq!(
-            hand_to_root(&left_only, then_taken, home_now, |_| Ok(Err((
-                Some(3),
-                String::new()
-            )))),
+            hand_to_root(&left_only, then_taken, home_now, |_| Ok(Err((Some(3), String::new())))),
             Err(Failure::Text(format!(
                 "The account sam was deleted, but files it left in {places} may now belong to the \
                  account al, which has been given the old user ID {uid}."
@@ -2339,28 +2062,12 @@ mod tests {
             "a linked folder above the home resolves to the real one"
         );
         let data = real.parent().unwrap().to_path_buf();
-        let user_s = |dir: &Path| {
-            Some(if dir == data {
-                (1000, 0o40755)
-            } else {
-                (0, 0o40755)
-            })
-        };
+        let user_s = |dir: &Path| Some(if dir == data { (1000, 0o40755) } else { (0, 0o40755) });
         assert_eq!(real_home(&linked, user_s), None, "a parent a user owns");
-        let open = |dir: &Path| {
-            Some(if dir == data {
-                (0, 0o41777)
-            } else {
-                (0, 0o40755)
-            })
-        };
+        let open = |dir: &Path| Some(if dir == data { (0, 0o41777) } else { (0, 0o40755) });
         assert_eq!(real_home(&linked, open), None, "a parent anyone can write");
         let unread = |dir: &Path| (dir != data).then_some((0, 0o40755));
-        assert_eq!(
-            real_home(&linked, unread),
-            None,
-            "a parent that cannot be read"
-        );
+        assert_eq!(real_home(&linked, unread), None, "a parent that cannot be read");
         assert_eq!(real_home(&d.join("gone"), root_s), None);
         assert!(root_held(0, 0o40755));
         assert!(!root_held(0, 0o41777), "world-writable, sticky or not");
@@ -2382,41 +2089,15 @@ mod tests {
     fn a_failure_after_other_changes_says_what_came_of_them() {
         let path = || "/u/1001".to_string();
         let pw = || Zeroizing::new("temp-pw1".to_string());
-        let on = |password| Op::SwitchOn {
-            path: path(),
-            login: "mia".into(),
-            password,
-        };
-        let set = Op::Password {
-            path: path(),
-            password: pw(),
-        };
-        let own = Op::OwnPassword {
-            current: pw(),
-            new: pw(),
-        };
+        let on = |password| Op::SwitchOn { path: path(), login: "mia".into(), password };
+        let set = Op::Password { path: path(), password: pw() };
+        let own = Op::OwnPassword { current: pw(), new: pw() };
         let expire = Op::Expire { path: path() };
-        let admin = Op::Admin {
-            path: path(),
-            admin: true,
-        };
-        let picture = Op::Picture {
-            path: path(),
-            file: "/run/face.png".into(),
-            you: false,
-        };
-        let remote = Op::RemoteLogOn {
-            login: "mia".into(),
-            on: true,
-        };
-        let off = Op::SwitchOff {
-            path: path(),
-            login: "mia".into(),
-        };
-        let name = Op::RealName {
-            path: path(),
-            name: "Mia Bo".into(),
-        };
+        let admin = Op::Admin { path: path(), admin: true };
+        let picture = Op::Picture { path: path(), file: "/run/face.png".into(), you: false };
+        let remote = Op::RemoteLogOn { login: "mia".into(), on: true };
+        let off = Op::SwitchOff { path: path(), login: "mia".into() };
+        let name = Op::RealName { path: path(), name: "Mia Bo".into() };
         const REST: &str = "The other changes to the account were made.";
         const SOME: &str = "Some of the changes to the account were made, but not all of them.";
         const NO_PASSWORD: &str =
@@ -2436,40 +2117,19 @@ mod tests {
             (vec![&set, &expire], 1, KEPT, KEPT, false),
             (vec![&with_pw, &expire], 1, KEPT, KEPT, false),
             (vec![&set, &expire, &remote], 1, KEPT_SOME, KEPT_SOME, false),
-            (
-                vec![&with_pw, &picture, &expire],
-                1,
-                KEPT_SOME,
-                KEPT_SOME,
-                false,
-            ),
+            (vec![&with_pw, &picture, &expire], 1, KEPT_SOME, KEPT_SOME, false),
             (vec![&on(None), &expire], 1, NOT_ASKED, NOT_ASKED, false),
             (vec![&name, &admin, &expire], 1, NOT_ASKED, NOT_ASKED, false),
             (vec![&admin, &remote], 1, REST, REST, false),
             (vec![&set, &remote, &off], 1, SOME, SOME, false),
             (vec![&picture, &set, &remote], 2, REST, REST, true),
-            (
-                vec![&admin, &picture, &own],
-                1,
-                NO_PASSWORD,
-                NO_PASSWORD,
-                false,
-            ),
-            (
-                vec![&name, &with_pw, &expire],
-                1,
-                NO_PASSWORD,
-                UNSURE,
-                false,
-            ),
+            (vec![&admin, &picture, &own], 1, NO_PASSWORD, NO_PASSWORD, false),
+            (vec![&name, &with_pw, &expire], 1, NO_PASSWORD, UNSURE, false),
             (vec![&name, &set, &expire], 1, NO_PASSWORD, UNSURE, false),
             (vec![&name, &own], 1, NO_PASSWORD, UNSURE, false),
         ] {
             let ops: Vec<Op> = ops.into_iter().cloned().collect();
-            let partly = |text: String| Failure::Partly {
-                text,
-                picture: has_picture,
-            };
+            let partly = |text: String| Failure::Partly { text, picture: has_picture };
             let what = format!("step {failed} of {}", ops.len());
             let said = told(&ops, failed, Failure::Dismissed);
             assert_eq!(said, partly(dismissed.into()), "{what}");
@@ -2482,11 +2142,7 @@ mod tests {
             let first = told(&[op, expire.clone()], 0, Failure::Text("denied".into()));
             let text = first.text().unwrap_or_default();
             assert!(text.starts_with("denied"), "{text}");
-            assert_eq!(
-                text.contains("may already have been changed"),
-                unsure,
-                "{text}"
-            );
+            assert_eq!(text.contains("may already have been changed"), unsure, "{text}");
         }
     }
 
@@ -2507,10 +2163,7 @@ mod tests {
         assert_eq!(jo("al"), Left::Gone, "a uid given to another name");
         assert_eq!(left_behind("jo", Ok(None)), Left::Gone);
 
-        assert_eq!(
-            relinger(refused(), true, jo("jo"), resume(Ok(()))),
-            refused()
-        );
+        assert_eq!(relinger(refused(), true, jo("jo"), resume(Ok(()))), refused());
         assert_eq!(
             relinger(Failure::Dismissed, true, jo("jo"), resume(Ok(()))),
             Failure::Dismissed
@@ -2523,11 +2176,7 @@ mod tests {
             panic!("a timeout is told");
         };
         assert!(late.contains("may not have been deleted"), "{late}");
-        assert_eq!(
-            calls.get(),
-            2,
-            "a timeout or a gone account is not restored"
-        );
+        assert_eq!(calls.get(), 2, "a timeout or a gone account is not restored");
 
         let restore = |r| {
             let failed = relinger(refused(), true, jo("jo"), resume(r));
@@ -2540,9 +2189,7 @@ mod tests {
 
     #[test]
     fn only_the_service_s_own_refusal_is_a_definite_answer() {
-        assert!(answered(Some(
-            "org.freedesktop.Accounts.Error.PermissionDenied"
-        )));
+        assert!(answered(Some("org.freedesktop.Accounts.Error.PermissionDenied")));
         assert!(answered(Some("org.freedesktop.Accounts.Error.Failed")));
         assert!(!answered(Some("org.freedesktop.DBus.Error.NoReply")));
         assert!(!answered(None), "a timeout or a lost connection");
@@ -2551,10 +2198,7 @@ mod tests {
     #[test]
     fn a_dismissed_prompt_is_silent_and_a_refusal_is_told() {
         const DENIED: &str = "org.freedesktop.Accounts.Error.PermissionDenied";
-        assert_eq!(
-            failure(DENIED, Some("Not authorized"), || true),
-            Failure::Dismissed
-        );
+        assert_eq!(failure(DENIED, Some("Not authorized"), || true), Failure::Dismissed);
         assert_eq!(
             failure(DENIED, Some("Not authorized"), || false),
             Failure::Text(reprisekit::kit_tr!("polkit-not-allowed"))
@@ -2584,15 +2228,8 @@ mod tests {
     fn a_command_past_its_limit_is_killed() {
         let sleeping = Command::new("sleep").arg("300").spawn().unwrap();
         let start = Instant::now();
-        assert!(
-            finished(sleeping, Duration::from_millis(100))
-                .unwrap()
-                .is_none()
-        );
-        assert!(
-            start.elapsed() < Duration::from_secs(60),
-            "killed, not waited for"
-        );
+        assert!(finished(sleeping, Duration::from_millis(100)).unwrap().is_none());
+        assert!(start.elapsed() < Duration::from_secs(60), "killed, not waited for");
         let quick = Command::new("true").spawn().unwrap();
         let out = finished(quick, Duration::from_secs(60)).unwrap();
         assert!(out.is_some_and(|o| o.status.success()));
@@ -2626,10 +2263,7 @@ mod tests {
         put("RealName", Variant::from(name));
         put("AccountType", Variant::from(kind));
         put("SystemAccount", Variant::from(system));
-        put(
-            "IconFile",
-            Variant::from("/var/lib/AccountsService/icons/x"),
-        );
+        put("IconFile", Variant::from("/var/lib/AccountsService/icons/x"));
         put("HomeDirectory", Variant::from("/home/x"));
         put("PasswordMode", Variant::from(2i32));
         m
@@ -2638,10 +2272,7 @@ mod tests {
     #[test]
     fn your_account_to_change_at_login_without_a_password_has_none() {
         assert_eq!(yours(PasswordMode::AtLogin, || true), PasswordMode::Empty);
-        assert_eq!(
-            yours(PasswordMode::AtLogin, || false),
-            PasswordMode::AtLogin
-        );
+        assert_eq!(yours(PasswordMode::AtLogin, || false), PasswordMode::AtLogin);
         for mode in [PasswordMode::Regular, PasswordMode::Empty] {
             assert_eq!(yours(mode, || panic!("{mode:?} is not asked again")), mode);
         }
@@ -2651,13 +2282,7 @@ mod tests {
     fn properties_become_a_user_and_system_accounts_drop_out() {
         let u = user_of("/u/1000", &props(1000, "jo", "Jo Doe", 1, false), 1000).unwrap();
         assert_eq!(
-            (
-                u.uid,
-                u.login.as_str(),
-                u.real_name.as_str(),
-                u.admin,
-                u.you
-            ),
+            (u.uid, u.login.as_str(), u.real_name.as_str(), u.admin, u.you),
             (1000, "jo", "Jo Doe", true, true)
         );
         assert_eq!(u.kind(), "Administrator");
@@ -2678,11 +2303,7 @@ mod tests {
             you,
             ..User::default()
         };
-        let mut v = vec![
-            u("zed", "", false),
-            u("me", "Zoe", true),
-            u("al", "Bea", false),
-        ];
+        let mut v = vec![u("zed", "", false), u("me", "Zoe", true), u("al", "Bea", false)];
         sort(&mut v);
         let order: Vec<&str> = v.iter().map(|u| u.login.as_str()).collect();
         assert_eq!(order, ["me", "al", "zed"]);
@@ -2708,10 +2329,7 @@ mod tests {
         std::fs::remove_file(d.join(".face.icon")).unwrap();
         update_faces_in(&d, &pic);
         assert_eq!(std::fs::read(d.join(".face")).unwrap(), b"new");
-        assert!(
-            !d.join(".face.icon").exists(),
-            "a missing ~/.face.icon stays missing"
-        );
+        assert!(!d.join(".face.icon").exists(), "a missing ~/.face.icon stays missing");
         std::fs::remove_dir_all(&d).unwrap();
     }
 
@@ -2724,12 +2342,7 @@ mod tests {
         std::os::unix::fs::symlink(".face", d.join(".face.icon")).unwrap();
         update_faces_in(&d, &pic);
         let icon = d.join(".face.icon");
-        assert!(
-            std::fs::symlink_metadata(&icon)
-                .unwrap()
-                .file_type()
-                .is_symlink()
-        );
+        assert!(std::fs::symlink_metadata(&icon).unwrap().file_type().is_symlink());
         assert_eq!(std::fs::read(&icon).unwrap(), b"new");
         std::fs::remove_dir_all(&d).unwrap();
     }

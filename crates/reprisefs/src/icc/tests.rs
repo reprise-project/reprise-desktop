@@ -104,11 +104,7 @@ fn a_v2_profile_gives_its_description_and_its_three_channel_table() {
 #[test]
 fn a_v4_profile_reads_its_us_english_name_and_a_one_channel_byte_table() {
     let names = mluc(&[(b"deDE", "Bildschirm"), (b"enUS", "Screen")]);
-    let b = profile(
-        4,
-        b"mntr",
-        &[(b"desc", names), (b"vcgt", table(1, 1, &[0, 51, 255]))],
-    );
+    let b = profile(4, b"mntr", &[(b"desc", names), (b"vcgt", table(1, 1, &[0, 51, 255]))]);
     let p = parse(&b).unwrap();
     assert_eq!(p.description, "Screen");
     let v = p.vcgt.unwrap();
@@ -125,10 +121,7 @@ fn a_formula_vcgt_is_min_plus_range_times_x_to_the_gamma() {
     let b = profile(
         2,
         b"mntr",
-        &[(
-            b"vcgt",
-            formula([(1.0, 0.0, 1.0), (2.0, 0.0, 1.0), (1.0, 0.1, 0.9)]),
-        )],
+        &[(b"vcgt", formula([(1.0, 0.0, 1.0), (2.0, 0.0, 1.0), (1.0, 0.1, 0.9)]))],
     );
     let v = parse(&b).unwrap().vcgt.unwrap();
     assert!(near(v.value(0, 0.5), 0.5));
@@ -138,10 +131,7 @@ fn a_formula_vcgt_is_min_plus_range_times_x_to_the_gamma() {
     let wild = profile(
         2,
         b"mntr",
-        &[(
-            b"vcgt",
-            formula([(0.0, 0.0, 1.0), (1.0, 0.0, 1.0), (1.0, 0.0, 1.0)]),
-        )],
+        &[(b"vcgt", formula([(0.0, 0.0, 1.0), (1.0, 0.0, 1.0), (1.0, 0.0, 1.0)]))],
     );
     assert!(parse(&wild).is_err(), "a gamma of 0 is refused");
 }
@@ -192,10 +182,7 @@ fn random_damage_never_panics() {
         b"mntr",
         &[
             (b"desc", mluc(&[(b"enUS", "Screen")])),
-            (
-                b"vcgt",
-                table(3, 2, &[0, 30000, 65535, 0, 100, 200, 9, 8, 7]),
-            ),
+            (b"vcgt", table(3, 2, &[0, 30000, 65535, 0, 100, 200, 9, 8, 7])),
         ],
     );
     let mut seed = 0x9e37_79b9_7f4a_7c15u64;
@@ -250,14 +237,8 @@ fn the_list_names_display_profiles_in_folders_and_skips_the_rest() {
     assert_eq!(
         listed,
         [
-            Listed {
-                path: d.join("vendor/sub/a.ICM"),
-                name: "a.ICM".into(),
-            },
-            Listed {
-                path: d.join("b.icc"),
-                name: "Bravo".into(),
-            },
+            Listed { path: d.join("vendor/sub/a.ICM"), name: "a.ICM".into() },
+            Listed { path: d.join("b.icc"), name: "Bravo".into() },
         ],
         "the file name stands in for a missing description; each path once"
     );

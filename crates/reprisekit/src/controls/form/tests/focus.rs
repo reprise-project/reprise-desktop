@@ -34,27 +34,15 @@ fn a_focus_the_host_put_on_an_unchecked_radio_stays() {
 }
 
 fn checked(f: &Form, id: &str) -> bool {
-    matches!(
-        f.item(id).map(|i| &i.control),
-        Some(Control::Radio { checked: true, .. })
-    )
+    matches!(f.item(id).map(|i| &i.control), Some(Control::Radio { checked: true, .. }))
 }
 
 #[test]
 fn positioned_constructors_take_the_row_and_button_heights() {
-    assert_eq!(
-        Item::label_at("l", 5, 6, 70, "A").rect,
-        Rect::new(5, 6, 70, 13)
-    );
+    assert_eq!(Item::label_at("l", 5, 6, 70, "A").rect, Rect::new(5, 6, 70, 13));
     let v = Item::value_at("v", 5, 6, 70, "1");
     assert_eq!(v.rect, Rect::new(5, 6, 70, 13));
-    assert!(matches!(
-        v.control,
-        Control::Label {
-            align: Align::Right,
-            ..
-        }
-    ));
+    assert!(matches!(v.control, Control::Label { align: Align::Right, .. }));
     let p = Item::lines_at("p", 5, 6, 70, &["a", "b", "c"]);
     assert_eq!(p.rect, Rect::new(5, 6, 70, 39), "three 13 px rows");
     let b = Item::button_at("b", 5, 6, 75, "OK", true);
@@ -199,11 +187,7 @@ fn an_arrow_on_a_lone_radio_does_nothing() {
         Item::new(
             "ok",
             Rect::new(10, 40, 75, 23),
-            Control::Button {
-                label: "OK".into(),
-                enabled: true,
-                default: true,
-            },
+            Control::Button { label: "OK".into(), enabled: true, default: true },
         ),
     ]);
     f.focus_id("solo");
@@ -232,44 +216,21 @@ fn button_row_form() -> Form {
 fn arrows_walk_the_push_buttons_skip_greyed_ones_and_stop_at_the_ends() {
     let mut f = button_row_form();
     f.focus_id("yes");
-    assert_eq!(
-        f.key(Key::Left),
-        Event::None,
-        "Left on the first button stops"
-    );
+    assert_eq!(f.key(Key::Left), Event::None, "Left on the first button stops");
     assert_eq!(f.key(Key::Up), Event::None, "Up on the first button stops");
     assert_eq!(f.focus, f.index_of("yes"), "the focus stays on Yes");
     assert_eq!(f.key(Key::Right), Event::Redraw);
-    assert_eq!(
-        f.focus,
-        f.index_of("no"),
-        "Right skips the greyed button to No"
-    );
+    assert_eq!(f.focus, f.index_of("no"), "Right skips the greyed button to No");
     assert_eq!(f.key(Key::Down), Event::Redraw);
     assert_eq!(f.focus, f.index_of("cancel"), "Down moves on to Cancel");
-    assert_eq!(
-        f.key(Key::Right),
-        Event::None,
-        "Right on the last button stops"
-    );
-    assert_eq!(
-        f.key(Key::Down),
-        Event::None,
-        "Down on the last button stops"
-    );
+    assert_eq!(f.key(Key::Right), Event::None, "Right on the last button stops");
+    assert_eq!(f.key(Key::Down), Event::None, "Down on the last button stops");
     assert_eq!(f.focus, f.index_of("cancel"), "the focus stays on Cancel");
     assert_eq!(f.key(Key::Up), Event::Redraw);
     assert_eq!(f.focus, f.index_of("no"), "Up moves back to No");
     assert_eq!(f.key(Key::Left), Event::Redraw);
-    assert_eq!(
-        f.focus,
-        f.index_of("yes"),
-        "Left moves back to Yes, not the combo"
-    );
-    let right = Key::Edit(EditKey::Right {
-        select: false,
-        word: false,
-    });
+    assert_eq!(f.focus, f.index_of("yes"), "Left moves back to Yes, not the combo");
+    let right = Key::Edit(EditKey::Right { select: false, word: false });
     assert_eq!(f.key(right), Event::Redraw);
     assert_eq!(f.focus, f.index_of("no"), "an editing Right moves to No");
     assert_eq!(f.key(Key::Enter), Event::Pressed("no"), "Enter presses No");
@@ -315,10 +276,7 @@ fn down_on_ok_steps_to_cancel_under_a_button_of_the_content() {
     let mut band = Form::new([&content[..], &row()].concat());
     band.band = Some(Rect::new(0, 66, 300, 40));
     let mut page = Form::new([&content[..], &row()].concat());
-    page.view = Some(View {
-        rect: Rect::new(0, 0, 300, 66),
-        keep: &["ok", "cancel"],
-    });
+    page.view = Some(View { rect: Rect::new(0, 0, 300, 66), keep: &["ok", "cancel"] });
     let field = Item::edit("field", Rect::new(10, 40, 80, 20), "", true);
     let apart = Form::new([&content[..], &[field], &row()].concat());
     for (what, mut f) in [("band", band), ("page", page), ("apart", apart)] {
@@ -349,24 +307,12 @@ fn an_arrow_to_a_button_takes_the_default_ring_from_the_default() {
     let mut f = form();
     f.focus_id("ok");
     assert_eq!(f.key(Key::Right), Event::Redraw);
-    assert_eq!(
-        f.focus,
-        f.index_of("cancel"),
-        "Right moves from OK to Cancel"
-    );
+    assert_eq!(f.focus, f.index_of("cancel"), "Right moves from OK to Cancel");
     let mut c = Canvas::new(200, 150);
     c.fill_rect(c.bounds(), cs.button_face);
     draw(&mut c, &text, &classic_paint(cs, 1), &f, true, 11);
-    assert_eq!(
-        c.get(90, 115),
-        cs.button_text.argb(),
-        "Cancel's left edge is the black ring"
-    );
-    assert_eq!(
-        c.get(10, 115),
-        cs.button_hilight.argb(),
-        "OK's left edge is the plain white edge"
-    );
+    assert_eq!(c.get(90, 115), cs.button_text.argb(), "Cancel's left edge is the black ring");
+    assert_eq!(c.get(10, 115), cs.button_hilight.argb(), "OK's left edge is the plain white edge");
 }
 
 /// Hosts send Space as a one-character insert, which `flat_key` must not degrade to a
@@ -376,18 +322,12 @@ fn space_as_an_editing_key_still_works_the_focused_control() {
     let mut f = radio_form();
     f.focus_id("up");
     assert!(!checked(&f, "up"));
-    assert_eq!(
-        f.key(Key::Edit(EditKey::Insert(" ".into()))),
-        Event::Changed("up")
-    );
+    assert_eq!(f.key(Key::Edit(EditKey::Insert(" ".into()))), Event::Changed("up"));
     assert!(checked(&f, "up"), "space picked the focused radio");
 
     // In a focused edit field it is still a space.
     let mut e = edit_form();
-    assert_eq!(
-        e.key(Key::Edit(EditKey::Insert(" ".into()))),
-        Event::Changed("find")
-    );
+    assert_eq!(e.key(Key::Edit(EditKey::Insert(" ".into()))), Event::Changed("find"));
     assert!(matches!(&e.items[1].control, Control::Edit { edit, .. } if edit.text() == " "));
 }
 
@@ -424,11 +364,7 @@ fn greying_the_focused_control_parks_the_focus_until_it_lights_again() {
     let mut f = three_buttons();
     f.focus_id("reset");
     f.set_enabled("back", false);
-    assert_eq!(
-        f.focus,
-        f.index_of("reset"),
-        "another control greying leaves it"
-    );
+    assert_eq!(f.focus, f.index_of("reset"), "another control greying leaves it");
     f.set_enabled("reset", false);
     assert_eq!(f.focus, None, "parked on no control");
     assert_eq!(f.key(Key::Space), Event::None, "Space presses nothing");
@@ -499,17 +435,11 @@ fn tab_beside_a_list_rings_from_the_list_through_the_live_stops_and_back() {
     let mut f = three_buttons();
     f.focus_id("apply");
     f.set_enabled("apply", false);
-    assert!(
-        !f.tab_beside_list(false),
-        "past the last from a parked focus"
-    );
+    assert!(!f.tab_beside_list(false), "past the last from a parked focus");
     assert!(!f.parked(), "the list holds the keyboard");
 
     let mut f = Form::new(vec![Item::label("l", Rect::new(0, 0, 50, 13), "x")]);
-    assert!(
-        !f.tab_beside_list(false),
-        "a form without stops leaves it on the list"
-    );
+    assert!(!f.tab_beside_list(false), "a form without stops leaves it on the list");
 }
 
 #[test]
@@ -579,9 +509,5 @@ fn a_form_opens_on_its_opening_stop_while_tab_keeps_item_order() {
     assert_eq!(f.focus, f.index_of("left"), "Tab arriving takes the first");
     f.set_enabled("right", false);
     assert!(f.focus_start());
-    assert_eq!(
-        f.focus,
-        f.index_of("left"),
-        "a greyed opening stop gives way"
-    );
+    assert_eq!(f.focus, f.index_of("left"), "a greyed opening stop gives way");
 }

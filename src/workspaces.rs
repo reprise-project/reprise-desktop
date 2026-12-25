@@ -109,11 +109,7 @@ impl State {
             .iter()
             .filter(|w| w.mapped && w.attention.is_some())
             .map(|w| (self.desktop_of(w.id), true));
-        states(
-            d.count,
-            d.current,
-            &crate::desktops::attention(d.count, d.current, asks),
-        )
+        states(d.count, d.current, &crate::desktops::attention(d.count, d.current, asks))
     }
 
     /// Follow a new `desktops.count`: each manager gets handles for the new desktops or loses the
@@ -137,8 +133,7 @@ impl State {
         }
         if self.workspaces.global.is_none() {
             self.workspaces.global = Some(
-                self.dh
-                    .create_global::<State, ExtWorkspaceManagerV1, _>(VERSION, WorkspaceGlobal),
+                self.dh.create_global::<State, ExtWorkspaceManagerV1, _>(VERSION, WorkspaceGlobal),
             );
         }
         let now = self.workspace_states();
@@ -304,11 +299,8 @@ impl Dispatch2<ExtWorkspaceHandleV1, State> for WorkspaceData {
         _data_init: &mut DataInit<'_, State>,
     ) {
         if let ext_workspace_handle_v1::Request::Activate = request
-            && let Some(b) = state
-                .workspaces
-                .bound
-                .iter_mut()
-                .find(|b| b.handles.contains(resource))
+            && let Some(b) =
+                state.workspaces.bound.iter_mut().find(|b| b.handles.contains(resource))
         {
             b.activate = Some(self.0);
         }
@@ -322,10 +314,7 @@ mod tests {
 
     #[test]
     fn the_current_desktop_is_active_and_others_asking_are_urgent() {
-        assert_eq!(
-            states(3, 1, &[false, false, true]),
-            vec![S::empty(), S::Active, S::Urgent]
-        );
+        assert_eq!(states(3, 1, &[false, false, true]), vec![S::empty(), S::Active, S::Urgent]);
         assert_eq!(states(2, 0, &[]), vec![S::Active, S::empty()]);
     }
 }

@@ -90,10 +90,7 @@ pub struct There {
 pub fn there(path: &Path) -> io::Result<Option<There>> {
     use std::os::unix::fs::MetadataExt;
     match std::fs::symlink_metadata(path) {
-        Ok(m) => Ok(Some(There {
-            folder: m.is_dir(),
-            uid: m.uid(),
-        })),
+        Ok(m) => Ok(Some(There { folder: m.is_dir(), uid: m.uid() })),
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
         Err(e) => Err(e),
     }
@@ -170,12 +167,7 @@ impl Add {
         };
         let full_name = (full_name.to_str().filter(|n| plain_name(n)))
             .ok_or_else(|| format!("{full_name:?} is not a full name passwd can hold"))?;
-        Ok(Add {
-            login: login.into(),
-            admin,
-            expire,
-            full_name: full_name.into(),
-        })
+        Ok(Add { login: login.into(), admin, expire, full_name: full_name.into() })
     }
 
     /// useradd and adduser accept a home that is already there, whose owner could plant what the
@@ -219,10 +211,7 @@ impl Add {
                     &comment,
                 ],
             ),
-            false => (
-                USERADD,
-                vec!["-m", "-u", &number, "-d", &home, "-c", &self.full_name],
-            ),
+            false => (USERADD, vec!["-m", "-u", &number, "-d", &home, "-c", &self.full_name]),
         };
         let args = [&args[..], &["--", login]].concat();
         let ran = (sys.run)(program, &args, None);
@@ -283,24 +272,10 @@ fn make_admin(login: &str, uid: u32, run: &Run) -> Result<(), String> {
     const PATH: &str = "/org/freedesktop/Accounts";
     // Its object for an account exists only once the account was asked for.
     let find = ["--system", "call", ACCOUNTS, PATH, ACCOUNTS];
-    run(
-        BUSCTL,
-        &[&find[..], &["FindUserByName", "s", login]].concat(),
-        None,
-    )?;
+    run(BUSCTL, &[&find[..], &["FindUserByName", "s", login]].concat(), None)?;
     let user = format!("{PATH}/User{uid}");
-    let set = [
-        "--system",
-        "call",
-        ACCOUNTS,
-        &user,
-        "org.freedesktop.Accounts.User",
-    ];
-    run(
-        BUSCTL,
-        &[&set[..], &["SetAccountType", "i", "1"]].concat(),
-        None,
-    )
+    let set = ["--system", "call", ACCOUNTS, &user, "org.freedesktop.Accounts.User"];
+    run(BUSCTL, &[&set[..], &["SetAccountType", "i", "1"]].concat(), None)
 }
 
 /// Whether passwd's comment field takes `name` as a full name.
@@ -326,12 +301,7 @@ mod tests {
     const HASH: &str = "$y$j9T$aBc./1$dEf";
 
     fn mia(admin: bool, expire: bool) -> Add {
-        Add {
-            login: "mia".into(),
-            admin,
-            expire,
-            full_name: "Mia Long".into(),
-        }
+        Add { login: "mia".into(), admin, expire, full_name: "Mia Long".into() }
     }
 
     type Ran = Vec<(String, Vec<String>, Option<String>)>;
@@ -356,10 +326,7 @@ mod tests {
         (there, debian): (bool, bool),
         fails: (&str, bool),
     ) -> (Result<(), (Reached, String)>, Ran) {
-        let own = There {
-            folder: true,
-            uid: 1007,
-        };
+        let own = There { folder: true, uid: 1007 };
         run_with(base, add, hash, (there, debian), fails, Some(own))
     }
 
@@ -378,11 +345,7 @@ mod tests {
             hash,
             &System {
                 account: &|name| {
-                    Ok(made.get().then(|| Account {
-                        name: name.into(),
-                        uid: 1007,
-                        gid: 1007,
-                    }))
+                    Ok(made.get().then(|| Account { name: name.into(), uid: 1007, gid: 1007 }))
                 },
                 there: &|path| match made.get() {
                     true => Ok(home),
@@ -420,10 +383,7 @@ mod tests {
             let add = mia(admin, expire);
             assert_eq!(Task::parse(&add.args()), Ok(Task::Add(add)));
         }
-        let unnamed = Add {
-            full_name: String::new(),
-            ..mia(false, false)
-        };
+        let unnamed = Add { full_name: String::new(), ..mia(false, false) };
         assert_eq!(Task::parse(&unnamed.args()), Ok(Task::Add(unnamed)));
     }
 
@@ -441,10 +401,8 @@ mod tests {
             &["mia", "standard", "keep", "Mia\nroot2::0:0::/:/bin/sh"],
             &["mia", "standard", "keep", "Mia,room"],
         ] {
-            let args: Vec<OsString> = std::iter::once(SWITCH)
-                .chain(args.iter().copied())
-                .map(Into::into)
-                .collect();
+            let args: Vec<OsString> =
+                std::iter::once(SWITCH).chain(args.iter().copied()).map(Into::into).collect();
             assert!(Task::parse(&args).is_err(), "{args:?}");
         }
     }
@@ -480,10 +438,7 @@ mod tests {
     #[test]
     fn a_full_name_is_never_an_option_of_debian_s_program() {
         for name in ["--ingroup=sudo", "-x", "--", ""] {
-            let add = Add {
-                full_name: name.into(),
-                ..mia(false, false)
-            };
+            let add = Add { full_name: name.into(), ..mia(false, false) };
             let (done, ran) = run(&add, HASH, (false, true), "");
             assert_eq!(done, Ok(()));
             let words = &ran[0].1;
@@ -565,26 +520,13 @@ mod tests {
 
     #[test]
     fn an_account_whose_home_somebody_made_meanwhile_is_removed_again() {
-        let mallory = There {
-            folder: true,
-            uid: 1003,
-        };
-        let link = There {
-            folder: false,
-            uid: 1007,
-        };
+        let mallory = There { folder: true, uid: 1003 };
+        let link = There { folder: false, uid: 1007 };
         for debian in [false, true] {
             for found in [mallory, link] {
                 let at = (false, debian);
                 let run = |fails| {
-                    run_with(
-                        NO_BASE,
-                        &mia(true, true),
-                        HASH,
-                        at,
-                        (fails, true),
-                        Some(found),
-                    )
+                    run_with(NO_BASE, &mia(true, true), HASH, at, (fails, true), Some(found))
                 };
                 let (done, ran) = run("");
                 assert_eq!(done.unwrap_err().0, Reached::HomeThere, "{found:?}");
@@ -631,18 +573,9 @@ mod tests {
             let made = std::cell::Cell::new(false);
             let system = System {
                 account: &|name| {
-                    Ok(made.get().then(|| Account {
-                        name: name.into(),
-                        uid: 1007,
-                        gid: 1007,
-                    }))
+                    Ok(made.get().then(|| Account { name: name.into(), uid: 1007, gid: 1007 }))
                 },
-                there: &|_| {
-                    Ok(made.get().then_some(There {
-                        folder: true,
-                        uid: 1007,
-                    }))
-                },
+                there: &|_| Ok(made.get().then_some(There { folder: true, uid: 1007 })),
                 prints: d.path(),
                 number: &|| Ok(1007),
                 run: &|program, _, _| {
@@ -674,26 +607,14 @@ mod tests {
     #[test]
     fn homes_go_where_the_program_s_settings_say() {
         let useradd = |text| base_in(text, "HOME");
-        assert_eq!(
-            useradd("GROUP=100\nHOME=/srv/people\nHOME_MODE=0700\n"),
-            "/srv/people"
-        );
+        assert_eq!(useradd("GROUP=100\nHOME=/srv/people\nHOME_MODE=0700\n"), "/srv/people");
         assert_eq!(useradd("HOME=/srv/people/\n"), "/srv/people");
-        for none in [
-            "",
-            "# HOME=/srv\n",
-            "HOME=\n",
-            "HOME=people\n",
-            "HOME=/a/../b\n",
-            "HOME=/\n",
-        ] {
+        for none in ["", "# HOME=/srv\n", "HOME=\n", "HOME=people\n", "HOME=/a/../b\n", "HOME=/\n"]
+        {
             assert_eq!(useradd(none), "/home", "{none:?}");
         }
         let adduser = |text| base_in(text, "DHOME");
-        assert_eq!(
-            adduser("#DHOME=/x\nDHOME = \"/srv/people\"\n"),
-            "/srv/people"
-        );
+        assert_eq!(adduser("#DHOME=/x\nDHOME = \"/srv/people\"\n"), "/srv/people");
         assert_eq!(adduser("DHOMES=/x\nHOME=/y\n"), "/home");
     }
 

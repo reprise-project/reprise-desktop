@@ -99,25 +99,18 @@ impl Explorer {
             let glanced = glance(&path, &name, &apps, &globs, defaults.as_deref(), scale, u);
             Some((glanced.map(|g| Glanced { customize, ..g }), name, title))
         };
-        self.act(
-            ctx,
-            Action::reads(tr!("props-properties-properties")),
-            work,
-            |ex, read, ctx| match read {
+        self.act(ctx, Action::reads(tr!("props-properties-properties")), work, |ex, read, ctx| {
+            match read {
                 Some((glanced, name, title)) => ex.glanced(glanced, &name, &title, ctx),
                 None => Reply::none(),
-            },
-        )
+            }
+        })
     }
 
     /// Another sheet asked for: the sheet's error up has been read, and leaves with the sheet if
     /// the new one replaces it ([`Explorer::build_due`]).
     fn note_sheet_error_read(&mut self) {
-        if let Some(Dialog::Message {
-            sheet: Some(s),
-            read,
-            ..
-        }) = self.dialogs.up_mut()
+        if let Some(Dialog::Message { sheet: Some(s), read, .. }) = self.dialogs.up_mut()
             && s.win == PROPS
         {
             *read = true;
@@ -214,10 +207,7 @@ impl Explorer {
                 Some(e) => e.name.clone(),
                 None => reprisefs::listing::label_at(&path),
             };
-            (
-                glance(&path, &name, &apps, &globs, defaults.as_deref(), scale, u),
-                name,
-            )
+            (glance(&path, &name, &apps, &globs, defaults.as_deref(), scale, u), name)
         };
         self.act(
             ctx,
@@ -246,10 +236,7 @@ impl Explorer {
                     (p.clone(), label)
                 })
                 .collect();
-            (
-                glance_set_items(&chosen, &apps, &globs, defaults.as_deref()),
-                paths,
-            )
+            (glance_set_items(&chosen, &apps, &globs, defaults.as_deref()), paths)
         };
         self.act(
             ctx,
@@ -660,11 +647,7 @@ impl Explorer {
             relabel,
             volume: Some(v.clone()),
             labelling: false,
-            info: FileInfo {
-                name: row.name,
-                path: PathBuf::from(&v.device),
-                ..Default::default()
-            },
+            info: FileInfo { name: row.name, path: PathBuf::from(&v.device), ..Default::default() },
             set: None,
             robots: None,
             adv: None,
@@ -744,16 +727,14 @@ impl Explorer {
         let shown = filesheet::shown_name(&info.file_name(), &info.hidden_ext, info.hidden);
         let (page, height) = general_page(&rows, &shown, icon.clone(), app);
         let over = crate::props_dialog::over(&info);
-        let mut sheet = self.tabbed_sheet(page, height, over, waits, ctx, |tab| {
-            match (tab, &info.launcher) {
+        let mut sheet =
+            self.tabbed_sheet(page, height, over, waits, ctx, |tab| match (tab, &info.launcher) {
                 (filesheet::Tab::Shortcut, Some(l)) => {
                     filesheet::shortcut_page(&shortcut_facts(&info, l), icon.clone())
                 }
                 (filesheet::Tab::WebDocument, Some(l)) => {
-                    let facts = filesheet::WebFacts {
-                        name: info.name.clone(),
-                        url: l.target.clone(),
-                    };
+                    let facts =
+                        filesheet::WebFacts { name: info.name.clone(), url: l.target.clone() };
                     filesheet::web_page(&facts, icon.clone())
                 }
                 _ => {
@@ -761,8 +742,7 @@ impl Explorer {
                         crate::props_dialog::photo_facts(&info, reprisefs::locale::is_12h());
                     filesheet::summary_page(info.summary.as_ref(), &photo)
                 }
-            }
-        });
+            });
         if info.is_dir {
             let own = info.own_icon.as_deref();
             wear_folder_icon(
@@ -815,10 +795,7 @@ impl Explorer {
     /// Whether several items are picked where [`Explorer::open_set_properties`] has no sheet.
     pub(crate) fn no_set_sheet(&self) -> bool {
         use crate::place::Place;
-        let bare = matches!(
-            self.place,
-            Place::Computer | Place::RecycleBin | Place::Network(_)
-        );
+        let bare = matches!(self.place, Place::Computer | Place::RecycleBin | Place::Network(_));
         bare && self.picked().nth(1).is_some()
     }
 
@@ -829,9 +806,7 @@ impl Explorer {
         }
         let sel = &self.sv.selection;
         let first = sel.focus.filter(|&i| sel.is(i));
-        let order = first
-            .into_iter()
-            .chain(sel.set.iter().copied().filter(|&i| Some(i) != first));
+        let order = first.into_iter().chain(sel.set.iter().copied().filter(|&i| Some(i) != first));
         let chosen: Vec<(PathBuf, String)> = order
             .filter(|&i| self.shell_row(i).is_none())
             .filter_map(|i| self.items.get(i))
@@ -866,9 +841,7 @@ impl Explorer {
                 Box::new(move |ex: &mut Explorer, _: &mut Ctx| {
                     if let Some(p) = ex.props.as_mut()
                         && let Some(sum) = sum
-                        && p.set
-                            .as_ref()
-                            .is_some_and(|s| s.paths == paths && s.walking)
+                        && p.set.as_ref().is_some_and(|s| s.paths == paths && s.walking)
                     {
                         p.set_totals(sum);
                     }
@@ -953,12 +926,8 @@ impl Explorer {
             true => p.icon_chosen.clone().unwrap_or_else(|| p.own_icon.clone()),
             false => Some(p.shown_icon()),
         };
-        let name = p
-            .info
-            .path
-            .file_name()
-            .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_default();
+        let name =
+            p.info.path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         let mut names: Vec<String> = if launcher {
             reprisefs::launcher::icon_names(&self.app_index, |n| ctx.icons.has_unread(n))
         } else {
@@ -975,9 +944,7 @@ impl Explorer {
             }
         }
         let mut waits = IconWaits::default();
-        let pictures = (names.iter())
-            .map(|n| waits.first(&mut ctx.icons, &[n], ICON_PX))
-            .collect();
+        let pictures = (names.iter()).map(|n| waits.first(&mut ctx.icons, &[n], ICON_PX)).collect();
         let mut list = reprisekit::controls::iconlist::IconList::new(names, pictures, None);
         if let Some(c) = &current {
             list.pick(c);
@@ -1027,13 +994,10 @@ impl Explorer {
 
     /// The Properties sheet windows up, whose boxes stay when the folder window closes.
     pub(crate) fn kept_sheets(&self) -> Vec<WinId> {
-        [
-            (PROPS, self.props.is_some()),
-            (crate::bin_props::BIN_PROPS, self.bin_props.is_some()),
-        ]
-        .into_iter()
-        .filter_map(|(win, up)| up.then_some(win))
-        .collect()
+        [(PROPS, self.props.is_some()), (crate::bin_props::BIN_PROPS, self.bin_props.is_some())]
+            .into_iter()
+            .filter_map(|(win, up)| up.then_some(win))
+            .collect()
     }
 
     /// The sheet's child window, while it is up.
@@ -1055,10 +1019,7 @@ impl Explorer {
             propsheet::draw(
                 c,
                 &ctx.text,
-                &Paint {
-                    s: 1,
-                    ..forms.paint()
-                },
+                &Paint { s: 1, ..forms.paint() },
                 &p.sheet,
                 true,
                 forms.fonts.size_px,
@@ -1186,11 +1147,8 @@ impl Explorer {
             None => Err(l.not_found_text(&target)),
         };
         let title = tr!("props-find-target-problem-with-shortcut");
-        self.act(
-            ctx,
-            Action::reads(title.clone()).of(sheet),
-            work,
-            move |ex, found, ctx| match found {
+        self.act(ctx, Action::reads(title.clone()).of(sheet), work, move |ex, found, ctx| {
+            match found {
                 Ok(found) => Reply {
                     spawn: vec![vec![
                         "reprise-explorer".into(),
@@ -1200,8 +1158,8 @@ impl Explorer {
                     ..Reply::none()
                 },
                 Err(text) => ex.message_over(Some(sheet), &title, text, ctx),
-            },
-        )
+            }
+        })
     }
 
     fn apply_props(&mut self, close: bool, ctx: &mut Ctx) -> Reply {
@@ -1213,11 +1171,7 @@ impl Explorer {
             return Reply::none();
         }
         if p.restore.is_some() {
-            return if close {
-                self.close_props(ctx)
-            } else {
-                Reply::none()
-            };
+            return if close { self.close_props(ctx) } else { Reply::none() };
         }
         if let (Some(picked), Some(label)) = (p.relabel.clone(), p.label_move()) {
             return self.relabel_from_sheet(picked, label, sheet, close, ctx);
@@ -1234,10 +1188,7 @@ impl Explorer {
                 }
                 for dir in dirs.iter().filter(|d| reprisefs::props::is_real_dir(d)) {
                     if let Err(e) = reprisefs::meta::set_folder_icon(dir, icon.as_deref()) {
-                        log::warn!(
-                            "properties: could not set the icon of {}: {e}",
-                            dir.display()
-                        );
+                        log::warn!("properties: could not set the icon of {}: {e}", dir.display());
                     }
                 }
             };
@@ -1491,10 +1442,7 @@ impl Explorer {
     ) -> Reply {
         let reply = self.refresh(ctx);
         let Some(target) = self.sheet_showing(sheet, was) else {
-            return Reply {
-                redraw_all: true,
-                ..reply
-            };
+            return Reply { redraw_all: true, ..reply };
         };
         let caption = self.props.as_ref().map(|p| p.caption.clone());
         let shown = match caption {
@@ -1520,10 +1468,7 @@ impl Explorer {
             }
             _ => self.close_props(ctx),
         };
-        Reply {
-            redraw_all: true,
-            ..reply.and(shown)
-        }
+        Reply { redraw_all: true, ..reply.and(shown) }
     }
 
     /// Writes the name and attributes sheet `sheet` asked for to `info`'s file.
@@ -1555,10 +1500,7 @@ impl Explorer {
             if let Some(to) = &to
                 && let Err(e) = reprisefs::hidden::rename(&from, to)
             {
-                return (
-                    Some(Err(reprisefs::names::failed_text(&old, &e))),
-                    Vec::new(),
-                );
+                return (Some(Err(reprisefs::names::failed_text(&old, &e))), Vec::new());
             }
             let renamed = to.clone().map(|to| {
                 let id = reprisefs::undo::file_id(&to);
@@ -1660,12 +1602,8 @@ impl Explorer {
         };
         // Raised before the sheet is read again, which keeps its boxes.
         let text = change_failed_text(path, &reprisekit::ioerr::why(&e));
-        let shown = self.message_over(
-            Some(sheet),
-            &tr!("props-attrs-written-properties"),
-            text,
-            ctx,
-        );
+        let shown =
+            self.message_over(Some(sheet), &tr!("props-attrs-written-properties"), text, ctx);
         shown.and(self.finish_props(path, was, false, sheet, ctx))
     }
 
@@ -1709,10 +1647,7 @@ impl Explorer {
         let reply = self.refresh(ctx);
         let target = self.sheet_showing(sheet, &[was.to_path_buf()]);
         let Some((p, target)) = self.props.as_ref().zip(target) else {
-            return Reply {
-                redraw_all: true,
-                ..reply
-            };
+            return Reply { redraw_all: true, ..reply };
         };
         if close && target == sheet {
             return self.close_props(ctx);
@@ -1730,19 +1665,12 @@ impl Explorer {
             }),
         };
         let caption = (p.caption != p.info.name).then(|| p.caption.clone());
-        let (path, apps, globs) = (
-            path.to_path_buf(),
-            self.app_index.clone(),
-            self.globs.clone(),
-        );
+        let (path, apps, globs) = (path.to_path_buf(), self.app_index.clone(), self.globs.clone());
         let defaults = self.sheet_defaults(ctx);
         let (scale, u) = (ctx.icons.scale(), ctx.forms().text);
         let work = move |_: &Gate| {
             let name = name.unwrap_or_else(|| reprisefs::listing::label_at(&path));
-            (
-                glance(&path, &name, &apps, &globs, defaults.as_deref(), scale, u),
-                name,
-            )
+            (glance(&path, &name, &apps, &globs, defaults.as_deref(), scale, u), name)
         };
         let was = vec![was.to_path_buf()];
         let sheet = self.act(
@@ -1757,10 +1685,7 @@ impl Explorer {
                 _ => Reply::redraw_all(),
             },
         );
-        Reply {
-            redraw_all: true,
-            ..reply.and(sheet)
-        }
+        Reply { redraw_all: true, ..reply.and(sheet) }
     }
 
     /// The sheet's Change...: the Open With chooser with "always" checked and greyed, since this
@@ -1845,10 +1770,7 @@ pub(crate) fn set_caption(first: &str) -> String {
     use reprisekit::text::first_graphemes;
     let first = match first_graphemes(first, SET_CAPTION_CHARS).len() == first.len() {
         true => first.to_string(),
-        false => format!(
-            "{}...",
-            first_graphemes(first, SET_CAPTION_CHARS - 3).trim_end()
-        ),
+        false => format!("{}...", first_graphemes(first, SET_CAPTION_CHARS - 3).trim_end()),
     };
     tr!("props-set-caption", first = first)
 }
@@ -1871,10 +1793,9 @@ fn look_failed_text(name: &str, picture: bool, e: &std::io::Error) -> String {
         return tr!("props-apply-props-directory-is-a-link", name = name);
     }
     match (picture, e.kind()) {
-        (true, PermissionDenied | ReadOnlyFilesystem) => tr!(
-            "props-apply-props-no-permission-for-the-picture-of-name",
-            name = name
-        ),
+        (true, PermissionDenied | ReadOnlyFilesystem) => {
+            tr!("props-apply-props-no-permission-for-the-picture-of-name", name = name)
+        }
         (true, _) => tr!(
             "props-apply-props-cannot-change-the-picture-of-name",
             name = name,
@@ -1891,11 +1812,7 @@ fn look_failed_text(name: &str, picture: bool, e: &std::io::Error) -> String {
 /// The box for an attribute of `path` that could not be written, `why` in words.
 fn change_failed_text(path: &Path, why: &str) -> String {
     let name = path.file_name().unwrap_or(path.as_os_str());
-    tr!(
-        "props-change-failed",
-        name = name.to_string_lossy().into_owned(),
-        e = why
-    )
+    tr!("props-change-failed", name = name.to_string_lossy().into_owned(), e = why)
 }
 
 /// The path, the sheet field's name and the caption's name for `place`'s own sheet, or `None`
@@ -1993,10 +1910,7 @@ fn glance(
     };
     let mut wanted = vec![
         (own, u.icon(ICON_PX)),
-        (
-            info.opens_with_icon.as_deref(),
-            u.icon(filesheet::APP_ICON_PX),
-        ),
+        (info.opens_with_icon.as_deref(), u.icon(filesheet::APP_ICON_PX)),
     ];
     if info.is_dir {
         let own = info.own_icon.as_deref();
@@ -2018,14 +1932,7 @@ fn glance(
         (info.taken, info.camera) = (m.taken, m.camera);
     }
     let drive = info.is_dir.then(|| drive_at(&info.path)).flatten();
-    Ok(Glanced {
-        info,
-        drive,
-        icon,
-        files,
-        scale,
-        customize: false,
-    })
+    Ok(Glanced { info, drive, icon, files, scale, customize: false })
 }
 
 /// The drive mounted at `path` ([`reprisefs::places::drive_at`]), read only when `path` is a
@@ -2133,10 +2040,9 @@ fn show_folder_icon(
     icon: &str,
     mut get: impl FnMut(&str, i32) -> Option<Canvas>,
 ) {
-    for (id, px) in [
-        (filesheet::CUSTOM_ICON, ICON_PX),
-        (filesheet::CUSTOM_PREVIEW, filesheet::PREVIEW_PX),
-    ] {
+    for (id, px) in
+        [(filesheet::CUSTOM_ICON, ICON_PX), (filesheet::CUSTOM_PREVIEW, filesheet::PREVIEW_PX)]
+    {
         let canvas = get(icon, px);
         for page in &mut sheet.pages {
             if let Some(it) = page.item_mut(id)
@@ -2198,9 +2104,7 @@ mod tests {
             let path = dir.path().join(name);
             std::fs::write(&path, "#!/bin/sh\necho hi\n").expect("write");
             std::fs::set_permissions(&path, std::fs::Permissions::from_mode(mode)).expect("chmod");
-            glance(&path, name, &[], &globs, None, 1, TextUnits::ONE)
-                .expect("glance")
-                .icon
+            glance(&path, name, &[], &globs, None, 1, TextUnits::ONE).expect("glance").icon
         };
         assert!(matches!(icon("run.sh", 0o755), SheetIcon::Program(_)));
         assert!(matches!(icon("notes.sh", 0o644), SheetIcon::File(_)));

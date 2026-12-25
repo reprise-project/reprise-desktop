@@ -67,9 +67,8 @@ impl Gate {
 
     /// The answer came: called once by the action's thread.
     pub fn land(&self) -> Landing {
-        let was = (self.0).try_update(Ordering::AcqRel, Ordering::Acquire, |s| {
-            (s < LANDED).then_some(LANDED)
-        });
+        let was = (self.0)
+            .try_update(Ordering::AcqRel, Ordering::Acquire, |s| (s < LANDED).then_some(LANDED));
         match was {
             Err(GAVE_UP) => Landing::Dropped,
             Err(GAVE_UP_CHANGING) => Landing::Refresh,
@@ -113,10 +112,7 @@ mod tests {
 
     #[test]
     fn the_give_up_says_whether_a_change_may_still_land() {
-        assert_eq!(
-            not_responding(false, false),
-            "The location is not responding."
-        );
+        assert_eq!(not_responding(false, false), "The location is not responding.");
         assert_eq!(
             not_responding(true, false),
             "The location is not responding. Nothing was changed."

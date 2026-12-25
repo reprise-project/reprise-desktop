@@ -59,13 +59,10 @@ const CHROMIUM_MARKERS: [&str; 11] = [
 pub fn role(argv: &[&str]) -> Option<Role> {
     let args = || argv.iter().skip(1);
     let flag = |name: &str| {
-        args()
-            .find_map(|a| a.strip_prefix(name)?.strip_prefix('='))
-            .filter(|v| !v.is_empty())
+        args().find_map(|a| a.strip_prefix(name)?.strip_prefix('=')).filter(|v| !v.is_empty())
     };
     let named = |a: &str, name: &str| {
-        a.strip_prefix(name)
-            .is_some_and(|rest| rest.is_empty() || rest.starts_with('='))
+        a.strip_prefix(name).is_some_and(|rest| rest.is_empty() || rest.starts_with('='))
     };
     let ty = flag("--type")?;
     if !args().any(|a| CHROMIUM_MARKERS.iter().any(|m| named(a, m))) {
@@ -155,10 +152,7 @@ mod tests {
         assert_eq!(utility("network.mojom.NetworkService"), Some(Role::Network));
         assert_eq!(utility("storage.mojom.StorageService"), Some(Role::Storage));
         assert_eq!(utility("audio.mojom.AudioService"), Some(Role::Audio));
-        assert_eq!(
-            utility("video_capture.mojom.VideoCaptureService"),
-            Some(Role::VideoCapture)
-        );
+        assert_eq!(utility("video_capture.mojom.VideoCaptureService"), Some(Role::VideoCapture));
         assert_eq!(
             utility("data_decoder.mojom.DataDecoderService"),
             Some(Role::Other("DataDecoderService".into())),

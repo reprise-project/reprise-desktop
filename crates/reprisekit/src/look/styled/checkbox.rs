@@ -14,11 +14,7 @@ pub fn draw_checkbox(
     checked: bool,
     ptr: Interaction,
 ) -> bool {
-    let state = if checked {
-        CheckState::On
-    } else {
-        CheckState::Off
-    };
+    let state = if checked { CheckState::On } else { CheckState::Off };
     draw_checkbox_state(st, c, p, b, state, ptr)
 }
 
@@ -29,11 +25,7 @@ pub fn draw_checkbox_disabled(
     b: Rect,
     checked: bool,
 ) -> bool {
-    let state = if checked {
-        CheckState::On
-    } else {
-        CheckState::Off
-    };
+    let state = if checked { CheckState::On } else { CheckState::Off };
     draw_checkbox_state_disabled(st, c, p, b, state)
 }
 
@@ -127,11 +119,7 @@ mod tests {
             CheckState::Mixed,
             Interaction::Idle,
         );
-        assert_eq!(
-            c.get(6, 6),
-            inks[8].argb(),
-            "a mixed check box paints Mixed Normal, frame 8"
-        );
+        assert_eq!(c.get(6, 6), inks[8].argb(), "a mixed check box paints Mixed Normal, frame 8");
     }
 
     #[test]
@@ -166,11 +154,7 @@ mod tests {
                     _ => faces().normal.rim,
                 };
                 for (x, y) in [(0, 0), (12, 12), (12, 0), (0, 12)] {
-                    assert_eq!(
-                        at(&c, x, y),
-                        solid(rim),
-                        "{check:?} {state:?} rim ({x}, {y})"
-                    );
+                    assert_eq!(at(&c, x, y), solid(rim), "{check:?} {state:?} rim ({x}, {y})");
                 }
                 assert_eq!(c.get(1, 1), 0, "{check:?} {state:?} stays inside its box");
                 assert_eq!(c.get(15, 15), 0, "{check:?} {state:?} stays inside its box");
@@ -226,19 +210,13 @@ mod tests {
                 _ => State::Pressed,
             };
             st.draw_check(&mut want, B, Part::CheckBox, super::check(check), frame, 1);
-            assert!(
-                c == want,
-                "{check:?} {state:?} is the whole {frame:?} frame"
-            );
+            assert!(c == want, "{check:?} {state:?} is the whole {frame:?} frame");
             let rest = blue(|c, p| draw_checkbox_state(c, p, B, check, Interaction::Idle));
             assert!(c != rest, "{check:?} {state:?} differs from rest");
         }
         let two = blue(|c, p| draw_checkbox(c, p, B, true, Interaction::Hot));
         let three = blue(|c, p| draw_checkbox_state(c, p, B, CheckState::On, Interaction::Hot));
-        assert!(
-            two == three,
-            "the two-state box lights as the three-state one"
-        );
+        assert!(two == three, "the two-state box lights as the three-state one");
     }
 
     #[test]
@@ -249,11 +227,7 @@ mod tests {
             assert_eq!(at(&c, 0, 0), solid(f.disabled.rim), "the greyed rim");
             assert_eq!(at(&c, 1, 1), at(&c, 11, 11), "the greyed well is flat");
             let tick = solid(f.disabled_checked.mark.unwrap());
-            assert_eq!(
-                at(&c, 6, 7) == tick,
-                checked,
-                "checked {checked}: the greyed tick"
-            );
+            assert_eq!(at(&c, 6, 7) == tick, checked, "checked {checked}: the greyed tick");
         }
     }
 
@@ -274,27 +248,17 @@ mod tests {
         let st = blue::style_for(blue::Variant::Silver);
         let f = &blue::Variant::Silver.scheme().check_box;
         let face = Color::rgb(0xE0, 0xDF, 0xE3);
-        for (check, mark) in [
-            (Check::Unchecked, None),
-            (Check::Checked, Some((6, 7))),
-            (Check::Mixed, Some((3, 3))),
-        ] {
+        for (check, mark) in
+            [(Check::Unchecked, None), (Check::Checked, Some((6, 7))), (Check::Mixed, Some((3, 3)))]
+        {
             let mut c = Canvas::new(17, 17);
             c.fill_rect(Rect::new(0, 0, 17, 17), face);
             st.draw_check(&mut c, B, Part::CheckBox, check, State::Disabled, 1);
             let grey = solid(f.disabled.rim);
             assert_eq!(at(&c, 0, 0), grey, "{check:?}: the greyed rim");
             assert_eq!(at(&c, 12, 6), grey, "{check:?}: the greyed rim");
-            assert_eq!(
-                at(&c, 1, 1),
-                face.argb(),
-                "{check:?}: the well shows the face"
-            );
-            assert_eq!(
-                at(&c, 11, 11),
-                face.argb(),
-                "{check:?}: the well shows the face"
-            );
+            assert_eq!(at(&c, 1, 1), face.argb(), "{check:?}: the well shows the face");
+            assert_eq!(at(&c, 11, 11), face.argb(), "{check:?}: the well shows the face");
             if let Some((x, y)) = mark {
                 assert_eq!(at(&c, x, y), grey, "{check:?}: the mark is grey");
             }
@@ -304,11 +268,9 @@ mod tests {
     #[test]
     fn a_greyed_classic_check_box_shows_mixed_empty() {
         let theme = theme_for(Interface::Classic);
-        for (state, checked) in [
-            (CheckState::Off, false),
-            (CheckState::On, true),
-            (CheckState::Mixed, false),
-        ] {
+        for (state, checked) in
+            [(CheckState::Off, false), (CheckState::On, true), (CheckState::Mixed, false)]
+        {
             let (mut a, mut c) = (Canvas::new(17, 17), Canvas::new(17, 17));
             draw_checkbox_state_disabled(&mut a, &theme.paint(), B, state);
             classic::widgets::draw_checkbox_disabled(&mut c, &theme.paint(), B, checked);
@@ -344,10 +306,7 @@ mod tests {
             let p = device(ex + i, ey);
             p != tick && (p >> 8 & 0xFF) > (p >> 16 & 0xFF) + 8
         });
-        assert!(
-            edge,
-            "the tick's upper edge is drawn smooth at 2, not doubled"
-        );
+        assert!(edge, "the tick's upper edge is drawn smooth at 2, not doubled");
     }
 
     #[test]

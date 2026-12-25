@@ -31,21 +31,11 @@ pub fn drag_image(
         Mode::Details => {
             let (lv, lv_lay) = details_in(sv, lay);
             let x = lv_lay.body.x - lv.left_in(&lv_lay) + listview::ICON_X;
-            let w = sv
-                .columns
-                .first()
-                .map_or(0, |col| lv_lay.col_w(col) - listview::ICON_X);
+            let w = sv.columns.first().map_or(0, |col| lv_lay.col_w(col) - listview::ICON_X);
             let body = lv_lay.body;
             // A Name column scrolled out of view is drawn where it sits scrolled home.
-            let x = if x + w <= body.x {
-                body.x + listview::ICON_X
-            } else {
-                x
-            };
-            (
-                body,
-                Box::new(move |cell: Rect| Rect::new(x, cell.y, w, cell.height)),
-            )
+            let x = if x + w <= body.x { body.x + listview::ICON_X } else { x };
+            (body, Box::new(move |cell: Rect| Rect::new(x, cell.y, w, cell.height)))
         }
         Mode::LargeThumbnails | Mode::Thumbnails | Mode::Tiles => {
             return grid_drag_image(theme, text, sv, lay, rows, pointer);
@@ -60,10 +50,8 @@ pub fn drag_image(
             (!cell.intersect(&body).is_empty()).then_some((r, e, cell))
         })
         .collect();
-    let bounds = placed
-        .iter()
-        .map(|&(_, _, cell)| cell.intersect(&body))
-        .reduce(|a, b| a.union(&b))?;
+    let bounds =
+        placed.iter().map(|&(_, _, cell)| cell.intersect(&body)).reduce(|a, b| a.union(&b))?;
     let p = theme.paint();
     let s = p.s;
     let mut c = Canvas::new((bounds.width * s) as u32, (bounds.height * s) as u32);
@@ -103,14 +91,10 @@ fn grid_drag_cut(
         return iconview::drag_cut(u, cells, pointer);
     };
     let side = u.len(iconview::DRAG_IMAGE_MAX);
-    let (cx, cy) = (
-        pressed.x + pressed.width / 2,
-        pressed.y + pressed.height / 2,
-    );
+    let (cx, cy) = (pressed.x + pressed.width / 2, pressed.y + pressed.height / 2);
     let window = Rect::new(cx - side / 2, cy - side / 2, side, side).union(&pressed);
-    let shown: Vec<usize> = (0..cells.len())
-        .filter(|&i| window.intersect(&cells[i]) == cells[i])
-        .collect();
+    let shown: Vec<usize> =
+        (0..cells.len()).filter(|&i| window.intersect(&cells[i]) == cells[i]).collect();
     let r = shown.iter().map(|&i| cells[i]).reduce(|a, b| a.union(&b))?;
     Some((shown, r))
 }
@@ -138,9 +122,9 @@ fn grid_drag_image(
         let label = Rect::new(l.x - r.x * s, l.y - r.y * s, l.width, l.height);
         let (cell, label, unselected) = (at(cell), Some(label), (None, false));
         match sv.mode {
-            Mode::Tiles => shellgrid::draw_tile(
-                &mut c, text, &p, e, row.icon, cell, label, unselected, px, u,
-            ),
+            Mode::Tiles => {
+                shellgrid::draw_tile(&mut c, text, &p, e, row.icon, cell, label, unselected, px, u)
+            }
             mode => {
                 let side = mode.frame();
                 shellgrid::draw_thumb(

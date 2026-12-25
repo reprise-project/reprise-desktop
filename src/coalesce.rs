@@ -22,18 +22,9 @@ use crate::{compositor::State, dnd::DragSource, xdnd::X11Offer};
 pub enum Held<S, O = X11Offer> {
     /// The latest position and the relative deltas summed since the last delivery, closed by one
     /// `wl_pointer.frame`.
-    Pointer {
-        to: S,
-        motion: Option<MotionEvent>,
-        relative: Option<RelativeMotionEvent>,
-    },
+    Pointer { to: S, motion: Option<MotionEvent>, relative: Option<RelativeMotionEvent> },
     /// `wl_data_device.motion`, or `XdndPosition` through an X11 target's offer.
-    Drag {
-        to: S,
-        at: Point<f64, Logical>,
-        time: InputTime,
-        x11: Option<O>,
-    },
+    Drag { to: S, at: Point<f64, Logical>, time: InputTime, x11: Option<O> },
 }
 
 /// Motion held for at most one surface. Whatever else reaches a client (button, axis, enter, leave,
@@ -46,10 +37,7 @@ pub struct Motions<S, O = X11Offer> {
 
 impl<S, O> Default for Motions<S, O> {
     fn default() -> Self {
-        Motions {
-            held: None,
-            taken_at: None,
-        }
+        Motions { held: None, taken_at: None }
     }
 }
 
@@ -59,13 +47,7 @@ impl<S: PartialEq, O> Motions<S, O> {
         let earlier = self.other_than_pointer(&to);
         match &mut self.held {
             Some(Held::Pointer { motion, .. }) => *motion = Some(event),
-            _ => {
-                self.held = Some(Held::Pointer {
-                    to,
-                    motion: Some(event),
-                    relative: None,
-                })
-            }
+            _ => self.held = Some(Held::Pointer { to, motion: Some(event), relative: None }),
         }
         earlier
     }
@@ -74,22 +56,13 @@ impl<S: PartialEq, O> Motions<S, O> {
     pub fn relative(&mut self, to: S, event: RelativeMotionEvent) -> Option<Held<S, O>> {
         let earlier = self.other_than_pointer(&to);
         match &mut self.held {
-            Some(Held::Pointer {
-                relative: Some(sum),
-                ..
-            }) => {
+            Some(Held::Pointer { relative: Some(sum), .. }) => {
                 sum.delta += event.delta;
                 sum.delta_unaccel += event.delta_unaccel;
                 sum.time = event.time;
             }
             Some(Held::Pointer { relative, .. }) => *relative = Some(event),
-            _ => {
-                self.held = Some(Held::Pointer {
-                    to,
-                    motion: None,
-                    relative: Some(event),
-                })
-            }
+            _ => self.held = Some(Held::Pointer { to, motion: None, relative: Some(event) }),
         }
         earlier
     }
@@ -127,9 +100,8 @@ impl<S: PartialEq, O> Motions<S, O> {
 
     /// The rest of `interval` since the last delivery, nothing after a quiet one.
     pub fn wait(&self, now: Instant, interval: Duration) -> Duration {
-        self.taken_at.map_or(Duration::ZERO, |t| {
-            interval.saturating_sub(now.saturating_duration_since(t))
-        })
+        self.taken_at
+            .map_or(Duration::ZERO, |t| interval.saturating_sub(now.saturating_duration_since(t)))
     }
 
     fn other_than_pointer(&mut self, to: &S) -> Option<Held<S, O>> {
@@ -208,22 +180,17 @@ impl State {
         }
         // The pointer's own location is behind the lock a motion is held under: the timer starts at
         // the fastest output's interval and stretches to the one under the pointer when it fires.
-        let wait = self
-            .pointers
-            .motions
-            .wait(Instant::now(), self.motion_interval(None));
-        match self
-            .handle
-            .insert_source(Timer::from_duration(wait), |_, _, state| {
-                let interval = state.motion_interval(Some(state.pointer_location()));
-                let rest = state.pointers.motions.wait(Instant::now(), interval);
-                if !rest.is_zero() {
-                    return TimeoutAction::ToDuration(rest);
-                }
-                state.pointers.motion_timer = None;
-                state.flush_motion();
-                TimeoutAction::Drop
-            }) {
+        let wait = self.pointers.motions.wait(Instant::now(), self.motion_interval(None));
+        match self.handle.insert_source(Timer::from_duration(wait), |_, _, state| {
+            let interval = state.motion_interval(Some(state.pointer_location()));
+            let rest = state.pointers.motions.wait(Instant::now(), interval);
+            if !rest.is_zero() {
+                return TimeoutAction::ToDuration(rest);
+            }
+            state.pointers.motion_timer = None;
+            state.flush_motion();
+            TimeoutAction::Drop
+        }) {
             Ok(t) => self.pointers.motion_timer = Some(t),
             Err(e) => {
                 log::warn!("motion timer: {}", e.error);
@@ -242,11 +209,7 @@ impl State {
     fn deliver_motion(&mut self, held: Held<WlSurface>) {
         let seat = self.seat.clone();
         match held {
-            Held::Pointer {
-                to,
-                motion,
-                relative,
-            } if to.alive() => {
+            Held::Pointer { to, motion, relative } if to.alive() => {
                 if let Some(event) = relative {
                     PointerTarget::<State>::relative_motion(&to, &seat, self, &event);
                 }
@@ -255,20 +218,10 @@ impl State {
                 }
                 PointerTarget::<State>::frame(&to, &seat, self);
             }
-            Held::Drag {
-                to,
-                at,
-                time,
-                x11: None,
-            } if to.alive() => {
+            Held::Drag { to, at, time, x11: None } if to.alive() => {
                 DndFocus::<State>::motion::<DragSource>(&to, self, None, &seat, at, time);
             }
-            Held::Drag {
-                to,
-                at,
-                time,
-                x11: Some(offer),
-            } => {
+            Held::Drag { to, at, time, x11: Some(offer) } => {
                 if let Some(x) = self.x11_window_of(&to) {
                     offer.motion(&x, self, &seat, at, time);
                 }
@@ -283,14 +236,9 @@ fn pace_refresh(
     outputs: &[(Rectangle<i32, Logical>, i32)],
     at: Option<Point<f64, Logical>>,
 ) -> i32 {
-    at.and_then(|p| {
-        outputs
-            .iter()
-            .find(|(r, _)| r.to_f64().contains(p))
-            .map(|&(_, hz)| hz)
-    })
-    .or_else(|| outputs.iter().map(|&(_, hz)| hz).max())
-    .unwrap_or(0)
+    at.and_then(|p| outputs.iter().find(|(r, _)| r.to_f64().contains(p)).map(|&(_, hz)| hz))
+        .or_else(|| outputs.iter().map(|&(_, hz)| hz).max())
+        .unwrap_or(0)
 }
 
 #[cfg(test)]
@@ -323,16 +271,9 @@ mod tests {
     fn many_motions_deliver_once_at_the_last_position_and_time() {
         let mut m = M::default();
         for i in 0..50 {
-            assert!(
-                m.motion(A, motion(f64::from(i), i)).is_none(),
-                "nothing delivered early"
-            );
+            assert!(m.motion(A, motion(f64::from(i), i)).is_none(), "nothing delivered early");
         }
-        let Some(Held::Pointer {
-            to,
-            motion: Some(last),
-            relative: None,
-        }) = m.take(Instant::now())
+        let Some(Held::Pointer { to, motion: Some(last), relative: None }) = m.take(Instant::now())
         else {
             panic!("expected one held pointer motion");
         };
@@ -349,11 +290,8 @@ mod tests {
         m.motion(A, motion(3.0, 1));
         m.relative(A, relative(1.25, 1.0, 2));
         m.relative(A, relative(-0.125, 0.5, 3));
-        let Some(Held::Pointer {
-            relative: Some(sum),
-            motion: Some(_),
-            ..
-        }) = m.take(Instant::now())
+        let Some(Held::Pointer { relative: Some(sum), motion: Some(_), .. }) =
+            m.take(Instant::now())
         else {
             panic!("expected held relative and absolute motion");
         };
@@ -379,14 +317,8 @@ mod tests {
     fn a_drag_and_a_pointer_motion_never_share_a_delivery() {
         let mut m = M::default();
         m.motion(A, motion(1.0, 1));
-        assert!(
-            m.drag(A, (4.0, 4.0).into(), InputTime::from_millis(2), None)
-                .is_some()
-        );
-        assert!(
-            m.drag(A, (5.0, 4.0).into(), InputTime::from_millis(3), None)
-                .is_none()
-        );
+        assert!(m.drag(A, (4.0, 4.0).into(), InputTime::from_millis(2), None).is_some());
+        assert!(m.drag(A, (5.0, 4.0).into(), InputTime::from_millis(3), None).is_none());
         let Some(Held::Drag { at, time, .. }) = m.take(Instant::now()) else {
             panic!("expected a held drag motion");
         };
@@ -400,18 +332,11 @@ mod tests {
         for i in 0..50 {
             let at = (f64::from(i), 4.0).into();
             assert!(
-                m.drag(A, at, InputTime::from_millis(i), Some(OFFER))
-                    .is_none(),
+                m.drag(A, at, InputTime::from_millis(i), Some(OFFER)).is_none(),
                 "nothing delivered early"
             );
         }
-        let Some(Held::Drag {
-            to: A,
-            at,
-            time,
-            x11: Some(OFFER),
-        }) = m.take(Instant::now())
-        else {
+        let Some(Held::Drag { to: A, at, time, x11: Some(OFFER) }) = m.take(Instant::now()) else {
             panic!("expected one held drag motion for A through offer 7");
         };
         assert_eq!((at, time), ((49.0, 4.0).into(), InputTime::from_millis(49)));
@@ -421,15 +346,9 @@ mod tests {
     #[test]
     fn a_frame_closing_held_motion_is_left_to_the_delivery() {
         let mut m = M::default();
-        assert!(
-            !m.frame_held(&A),
-            "expected a frame with nothing held to go"
-        );
+        assert!(!m.frame_held(&A), "expected a frame with nothing held to go");
         m.motion(A, motion(1.0, 1));
-        assert!(
-            m.frame_held(&A),
-            "expected the frame folded into the delivery"
-        );
+        assert!(m.frame_held(&A), "expected the frame folded into the delivery");
         m.take(Instant::now());
         assert!(!m.frame_held(&A), "expected the next frame to go");
     }
@@ -439,11 +358,7 @@ mod tests {
         let interval = Duration::from_micros(6250);
         let mut m = M::default();
         let t0 = Instant::now();
-        assert_eq!(
-            m.wait(t0, interval),
-            Duration::ZERO,
-            "a first motion goes at once"
-        );
+        assert_eq!(m.wait(t0, interval), Duration::ZERO, "a first motion goes at once");
         m.motion(A, motion(1.0, 1));
         m.take(t0);
         let t1 = t0 + Duration::from_millis(2);
@@ -454,10 +369,7 @@ mod tests {
     #[test]
     fn motion_is_paced_by_the_output_under_the_pointer() {
         let left = (Rectangle::new((0, 0).into(), (1920, 1080).into()), 60_000);
-        let right = (
-            Rectangle::new((1920, 0).into(), (1920, 1080).into()),
-            144_000,
-        );
+        let right = (Rectangle::new((1920, 0).into(), (1920, 1080).into()), 144_000);
         let both = &[left, right];
         assert_eq!(pace_refresh(both, Some((100.0, 100.0).into())), 60_000);
         assert_eq!(pace_refresh(both, Some((2000.0, 100.0).into())), 144_000);

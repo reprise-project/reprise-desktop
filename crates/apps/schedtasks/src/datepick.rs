@@ -46,13 +46,7 @@ impl DatePick {
         let months: Vec<&str> = names.months.iter().map(String::as_str).collect();
         let right = CLIENT.0 - X;
         let button = |id, x, label: &str, default| {
-            Item::button(
-                id,
-                Rect::new(x, BUTTON_Y, BUTTON_W, BUTTON_H),
-                label,
-                true,
-                default,
-            )
+            Item::button(id, Rect::new(x, BUTTON_Y, BUTTON_W, BUTTON_H), label, true, default)
         };
         let mut form = Form::new(vec![
             Item::combo(MONTH, X, X, 92, &months, 12).named(tr!("date-month")),
@@ -134,10 +128,7 @@ mod tests {
     #[test]
     fn ok_gives_the_day_shown_after_a_change_of_month_year_and_day() {
         let mut b = at((2027, 1, 31));
-        assert_eq!(
-            b.event(form::Event::Default),
-            Outcome::Picked((2027, 1, 31))
-        );
+        assert_eq!(b.event(form::Event::Default), Outcome::Picked((2027, 1, 31)));
         b.form.set_combo(MONTH, 1);
         assert_eq!(b.event(form::Event::Changed(MONTH)), Outcome::Redraw);
         assert_eq!(
@@ -150,10 +141,7 @@ mod tests {
         }
         b.event(form::Event::Changed(YEAR));
         b.grid().unwrap().pick(29);
-        assert_eq!(
-            b.event(form::Event::Default),
-            Outcome::Picked((2028, 2, 29))
-        );
+        assert_eq!(b.event(form::Event::Default), Outcome::Picked((2028, 2, 29)));
         assert_eq!(b.event(form::Event::Cancel), Outcome::Cancel);
     }
 }

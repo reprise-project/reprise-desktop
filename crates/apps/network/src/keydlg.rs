@@ -98,26 +98,13 @@ impl KeyDialog {
         let refs: Vec<&str> = intro.iter().map(|s| s.as_str()).collect();
         let items = vec![
             Item::lines_at("intro", MARGIN, INTRO_Y, INTRO_W, &refs),
-            Item::label_at(
-                "key_l",
-                LABEL_X,
-                KEY_Y + LABEL_DY,
-                LABEL_W,
-                &tr!("key-network-key"),
-            ),
+            Item::label_at("key_l", LABEL_X, KEY_Y + LABEL_DY, LABEL_W, &tr!("key-network-key")),
             field("key", KEY_Y),
             show(KEY_Y),
             remember(KEY_Y),
             status(KEY_Y + STATUS_DY, INTRO_W, STATUS_LINES),
             connect_button(false),
-            Item::button_at(
-                "cancel",
-                CANCEL_X,
-                BTN_Y,
-                BUTTON_W,
-                &kit_tr!("cancel"),
-                true,
-            ),
+            Item::button_at("cancel", CANCEL_X, BTN_Y, BUTTON_W, &kit_tr!("cancel"), true),
         ];
         KeyDialog {
             device: device.into(),
@@ -160,20 +147,9 @@ impl KeyDialog {
         connect.rect.y = btn_y;
         let intro = tr!("key-hidden-intro");
         let items = vec![
-            Item::lines_at(
-                "intro",
-                MARGIN,
-                INTRO_Y,
-                INTRO_W,
-                &intro.lines().collect::<Vec<_>>(),
-            ),
+            Item::lines_at("intro", MARGIN, INTRO_Y, INTRO_W, &intro.lines().collect::<Vec<_>>()),
             label("ssid_l", 0, &tr!("key-ssid")),
-            Item::edit(
-                "ssid",
-                Rect::new(FIELD_X, HIDDEN_ROW_Y[0], FIELD_W, FIELD_H),
-                "",
-                true,
-            ),
+            Item::edit("ssid", Rect::new(FIELD_X, HIDDEN_ROW_Y[0], FIELD_W, FIELD_H), "", true),
             label("security_l", 1, &tr!("key-security")),
             Item::combo(
                 "security",
@@ -189,14 +165,7 @@ impl KeyDialog {
             remember(key_y),
             status(key_y + STATUS_DY, INTRO_W, STATUS_LINES),
             connect,
-            Item::button_at(
-                "cancel",
-                CANCEL_X,
-                btn_y,
-                BUTTON_W,
-                &kit_tr!("cancel"),
-                true,
-            ),
+            Item::button_at("cancel", CANCEL_X, btn_y, BUTTON_W, &kit_tr!("cancel"), true),
         ];
         let mut d = KeyDialog {
             device: device.into(),
@@ -218,11 +187,7 @@ impl KeyDialog {
 
     /// The one picked, or the name typed for a hidden one.
     pub fn ssid(&self) -> Ssid {
-        if self.hidden {
-            Ssid(self.field("ssid").as_bytes().to_vec())
-        } else {
-            self.ssid.clone()
-        }
+        if self.hidden { Ssid(self.field("ssid").as_bytes().to_vec()) } else { self.ssid.clone() }
     }
 
     fn security(&self) -> Security {
@@ -318,20 +283,14 @@ impl KeyDialog {
         let valid = self.valid();
         let focused = self.form.focus() == self.form.index_of("connect");
         let security = self.security();
-        let keyed = !matches!(
-            security,
-            Security::Open | Security::Owe | Security::Enterprise
-        );
+        let keyed = !matches!(security, Security::Open | Security::Owe | Security::Enterprise);
         let remembered = self.remembered();
         for id in ["key_l", "key", "show"] {
             self.form.set_enabled(id, keyed && remembered);
         }
         self.form.set_enabled("remember", keyed && !self.shared);
-        let word = if security == Security::Enterprise {
-            tr!("key-next")
-        } else {
-            tr!("key-connect")
-        };
+        let word =
+            if security == Security::Enterprise { tr!("key-next") } else { tr!("key-connect") };
         if let Some(Control::Button { enabled, label, .. }) =
             self.form.item_mut("connect").map(|i| &mut i.control)
         {
@@ -406,33 +365,19 @@ fn field(id: &'static str, y: i32) -> Item {
     Item::new(
         id,
         Rect::new(FIELD_X, y, FIELD_W, FIELD_H),
-        Control::Edit {
-            edit: TextEdit::secret(),
-            first: Cell::new(0),
-            enabled: true,
-        },
+        Control::Edit { edit: TextEdit::secret(), first: Cell::new(0), enabled: true },
     )
 }
 
 fn remember(key_y: i32) -> Item {
-    Item::check(
-        "remember",
-        FIELD_X,
-        key_y + REMEMBER_DY,
-        &tr!("key-remember"),
-    )
-    .checked(true)
+    Item::check("remember", FIELD_X, key_y + REMEMBER_DY, &tr!("key-remember")).checked(true)
 }
 
 fn connect_button(enabled: bool) -> Item {
     Item::new(
         "connect",
         Rect::new(CONNECT_X, BTN_Y, BUTTON_W, BUTTON_H),
-        Control::Button {
-            label: tr!("key-connect"),
-            enabled,
-            default: true,
-        },
+        Control::Button { label: tr!("key-connect"), enabled, default: true },
     )
 }
 
@@ -496,10 +441,7 @@ mod tests {
         assert!(!d.valid(), "empty");
         assert!(!enabled(&d, "connect"));
         assert_eq!(d.event(form::Event::Pressed("connect")), Outcome::None);
-        assert!(
-            said(&d).is_empty(),
-            "nothing is wrong with an empty key yet"
-        );
+        assert!(said(&d).is_empty(), "nothing is wrong with an empty key yet");
         type_into(&mut d, "key", "1234567");
         assert!(!d.valid());
         assert!(!enabled(&d, "connect"));
@@ -546,16 +488,10 @@ mod tests {
         assert!(!live(&d, "key"));
         assert_eq!(d.field("key"), "", "the typed key is wiped");
         assert!(enabled(&d, "connect"), "no key is needed now");
-        assert_eq!(
-            d.event(form::Event::Default),
-            Outcome::Connect(Some(Key::Psk(Psk::new(""))))
-        );
+        assert_eq!(d.event(form::Event::Default), Outcome::Connect(Some(Key::Psk(Psk::new("")))));
         let mut hidden = KeyDialog::hidden("/dev/1");
         let ticks = |d: &KeyDialog, id: &str| {
-            matches!(
-                d.form.item(id).unwrap().control,
-                Control::Check { enabled: true, .. }
-            )
+            matches!(d.form.item(id).unwrap().control, Control::Check { enabled: true, .. })
         };
         assert!(ticks(&hidden, "remember") && ticks(&hidden, "show"));
         pick_security(&mut hidden, Security::Open);
@@ -614,10 +550,7 @@ mod tests {
     }
 
     fn live(d: &KeyDialog, id: &str) -> bool {
-        matches!(
-            d.form.item(id).unwrap().control,
-            Control::Edit { enabled: true, .. }
-        )
+        matches!(d.form.item(id).unwrap().control, Control::Edit { enabled: true, .. })
     }
 
     fn label(d: &KeyDialog, id: &str) -> String {
@@ -631,9 +564,7 @@ mod tests {
     fn the_hidden_rows_stack_inside_the_client() {
         let d = KeyDialog::hidden("/dev/1");
         let r = |id: &str| rect(&d, id);
-        let rows = [
-            "intro", "ssid", "security", "key", "show", "remember", "status", "connect",
-        ];
+        let rows = ["intro", "ssid", "security", "key", "show", "remember", "status", "connect"];
         for w in rows.windows(2) {
             assert!(r(w[1]).y > r(w[0]).bottom(), "{} sits below {}", w[1], w[0]);
         }
@@ -660,10 +591,7 @@ mod tests {
         let mut d = wep(rules::WEP_KEY);
         type_into(&mut d, "key", "12345678");
         assert!(!d.valid(), "eight characters are no WEP key");
-        assert_eq!(
-            said(&d),
-            ["A WEP key is 5 or 13 characters, or 10 or 26 hexadecimal digits."]
-        );
+        assert_eq!(said(&d), ["A WEP key is 5 or 13 characters, or 10 or 26 hexadecimal digits."]);
         type_into(&mut d, "key", "90");
         assert_eq!(
             d.event(form::Event::Pressed("connect")),
@@ -756,10 +684,7 @@ mod tests {
         assert_eq!(rect(&d, "key").right(), CLIENT.0 - MARGIN);
         assert!(rect(&d, "key").x > rect(&d, "key_l").right());
         assert!(rect(&d, "show").y > rect(&d, "key").bottom());
-        assert!(
-            rect(&d, "key").y > rect(&d, "intro").bottom(),
-            "the fields clear the paragraphs"
-        );
+        assert!(rect(&d, "key").y > rect(&d, "intro").bottom(), "the fields clear the paragraphs");
         assert!(rect(&d, "remember").y > rect(&d, "show").bottom());
         assert!(rect(&d, "status").y > rect(&d, "remember").bottom());
         for id in ["connect", "cancel"] {
@@ -773,33 +698,21 @@ mod tests {
         assert!(intro[0].starts_with("The network 'Neighbour' requires"));
         assert!(intro.iter().all(|l| l.chars().count() <= INTRO_COLS));
         assert_eq!(intro[intro.len() - 2], "");
-        assert_eq!(
-            intro[intro.len() - 1],
-            "Type the key, and then click Connect."
-        );
+        assert_eq!(intro[intro.len() - 1], "Type the key, and then click Connect.");
         assert_eq!(rect(&d, "intro").height, intro.len() as i32 * LINE_H);
     }
 
     #[test]
     #[ignore = "preview for scripts/pixels-unchanged.sh"]
     fn render_keydlg() {
-        let theme = reprisekit::theme::Theme {
-            access_keys: true,
-            ..reprisekit::theme::Theme::default()
-        };
+        let theme =
+            reprisekit::theme::Theme { access_keys: true, ..reprisekit::theme::Theme::default() };
         let text = reprisekit::text::TextRenderer::load(&reprisekit::theme::FontConfig::default());
         let mut d = dialog();
         type_into(&mut d, "key", "hunter22");
         let mut c = Canvas::new(CLIENT.0 as u32, CLIENT.1 as u32);
         c.fill_rect(c.bounds(), theme.colors.button_face);
-        form::draw(
-            &mut c,
-            &text,
-            &theme.paint(),
-            &d.form,
-            false,
-            theme.fonts.size_px,
-        );
+        form::draw(&mut c, &text, &theme.paint(), &d.form, false, theme.fonts.size_px);
         reprisekit::raster::write_preview(&c, "wireless-key.png");
     }
 }

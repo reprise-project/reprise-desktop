@@ -36,10 +36,7 @@ impl FlyoutPoint {
         if self.output.is_some() {
             return false;
         }
-        let at = (
-            self.at.0.saturating_sub(origin.0),
-            self.at.1.saturating_sub(origin.1),
-        );
+        let at = (self.at.0.saturating_sub(origin.0), self.at.1.saturating_sub(origin.1));
         *self = Self::on_output(at, size);
         true
     }

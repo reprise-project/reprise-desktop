@@ -42,10 +42,7 @@ fn alt_underlines_the_labels_and_the_accept_button() {
     let cs = &theme.colors;
     let shot = |keys: bool| {
         let mut c = Canvas::new(CLIENT.0 as u32, CLIENT.1 as u32);
-        let p = Paint {
-            access_keys: keys,
-            ..classic_paint(cs, 1)
-        };
+        let p = Paint { access_keys: keys, ..classic_paint(cs, 1) };
         d.draw(&mut c, &t, &p, R, 11);
         c
     };
@@ -80,10 +77,7 @@ fn arrow_keys_step_the_listing_before_any_draw() {
     d.set_listing(folder(1, None, vec![dir("Docs"), file("a.txt")]));
     d.focus = Focus::Shell;
     d.shell.selection.set_only(Some(0));
-    assert!(matches!(
-        d.key(R, form::Key::Down, None, Mods::default()),
-        Event::Redraw
-    ));
+    assert!(matches!(d.key(R, form::Key::Down, None, Mods::default()), Event::Redraw));
     assert_eq!(d.shell.selection.single(), Some(1));
 }
 
@@ -93,15 +87,8 @@ fn page_keys_step_the_listing_to_its_ends() {
     d.focus = Focus::Shell;
     d.shell.selection.set_only(Some(1));
     let key = |d: &mut FileDlg, k, mods| d.key(R, k, None, mods);
-    assert!(matches!(
-        key(&mut d, form::Key::PageDown, Mods::default()),
-        Event::Redraw
-    ));
-    assert_eq!(
-        d.shell.selection.single(),
-        Some(3),
-        "the one column's last file"
-    );
+    assert!(matches!(key(&mut d, form::Key::PageDown, Mods::default()), Event::Redraw));
+    assert_eq!(d.shell.selection.single(), Some(3), "the one column's last file");
     key(&mut d, form::Key::PageUp, SHIFT);
     assert_eq!(d.shell.selection.focus, Some(0));
     assert_eq!(d.shell.selection.set, (0..=3).collect());
@@ -110,10 +97,7 @@ fn page_keys_step_the_listing_to_its_ends() {
 #[test]
 fn escape_cancels() {
     let mut d = sample();
-    assert!(matches!(
-        d.key(R, form::Key::Escape, None, Mods::default()),
-        Event::Cancel
-    ));
+    assert!(matches!(d.key(R, form::Key::Escape, None, Mods::default()), Event::Cancel));
 }
 
 #[test]
@@ -145,17 +129,11 @@ fn tab_closes_a_dropped_list_and_keeps_the_focus() {
     let tab = form::Key::Tab { back: false };
     d.focus = Focus::FileType;
     d.filetype.open = Some(0);
-    assert!(matches!(
-        d.key(R, tab.clone(), None, Mods::default()),
-        Event::Redraw
-    ));
+    assert!(matches!(d.key(R, tab.clone(), None, Mods::default()), Event::Redraw));
     assert_eq!((d.focus, d.filetype.open), (Focus::FileType, None));
     d.focus = Focus::LookIn;
     d.lookin.open = Some(0);
-    assert!(matches!(
-        d.key(R, tab, None, Mods::default()),
-        Event::Redraw
-    ));
+    assert!(matches!(d.key(R, tab, None, Mods::default()), Event::Redraw));
     assert_eq!((d.focus, d.lookin.open), (Focus::LookIn, None));
 }
 
@@ -165,18 +143,8 @@ fn an_arrow_or_home_on_a_closed_look_in_lists_the_crumb_it_picks() {
         id: 2,
         parent: Some(1),
         crumbs: vec![
-            Crumb {
-                id: 1,
-                label: "Home".into(),
-                depth: 0,
-                icon: None,
-            },
-            Crumb {
-                id: 2,
-                label: "Docs".into(),
-                depth: 1,
-                icon: None,
-            },
+            Crumb { id: 1, label: "Home".into(), depth: 0, icon: None },
+            Crumb { id: 2, label: "Docs".into(), depth: 1, icon: None },
         ],
         entries: vec![],
     };
@@ -203,14 +171,8 @@ fn a_letter_moves_an_open_files_of_type_list_and_enter_takes_the_row() {
     );
     d.focus = Focus::FileType;
     let t = form::Key::Edit(EditKey::Insert("t".into()));
-    assert!(matches!(
-        d.key(R, form::Key::Drop, None, Mods::default()),
-        Event::Redraw
-    ));
-    assert!(matches!(
-        d.key(R, t, Some('t'), Mods::default()),
-        Event::Redraw
-    ));
+    assert!(matches!(d.key(R, form::Key::Drop, None, Mods::default()), Event::Redraw));
+    assert!(matches!(d.key(R, t, Some('t'), Mods::default()), Event::Redraw));
     assert_eq!((d.filetype.open, d.filetype.selected), (Some(1), 0));
     match d.key(R, form::Key::Enter, None, Mods::default()) {
         Event::FilterChanged(1) => {}
@@ -239,15 +201,8 @@ fn the_toolbar_takes_tab_and_its_buttons_answer_the_arrows_enter_and_space() {
     let key = |d: &mut FileDlg, k| d.key(R, k, None, Mods::default());
     key(&mut d, form::Key::Tab { back: true });
     assert_eq!(d.focus, Focus::ToolBar);
-    assert_eq!(
-        d.toolbar_stop(),
-        Some(TOOLBAR_NEW_FOLDER),
-        "Back and Up are greyed"
-    );
-    assert!(
-        matches!(key(&mut d, form::Key::Left), Event::None),
-        "no live button left of it"
-    );
+    assert_eq!(d.toolbar_stop(), Some(TOOLBAR_NEW_FOLDER), "Back and Up are greyed");
+    assert!(matches!(key(&mut d, form::Key::Left), Event::None), "no live button left of it");
     assert!(matches!(
         key(&mut d, form::Key::Space),
         Event::CreateFolder(n) if n == "New Folder"
@@ -290,10 +245,7 @@ fn new_folder_from_the_keyboard_hands_the_keyboard_to_the_list() {
     let key = |d: &mut FileDlg, k| d.key(R, k, None, Mods::default());
     key(&mut d, form::Key::Tab { back: true });
     assert_eq!(d.toolbar_stop(), Some(TOOLBAR_NEW_FOLDER));
-    assert!(matches!(
-        key(&mut d, form::Key::Enter),
-        Event::CreateFolder(_)
-    ));
+    assert!(matches!(key(&mut d, form::Key::Enter), Event::CreateFolder(_)));
     assert_eq!(d.focus, Focus::Shell);
     assert!(
         !matches!(key(&mut d, form::Key::Enter), Event::CreateFolder(_)),
@@ -309,10 +261,7 @@ fn backspace_on_the_toolbar_goes_up_a_folder() {
     key(&mut d, form::Key::Tab { back: true });
     assert_eq!(d.focus, Focus::ToolBar);
     let ev = key(&mut d, form::Key::Backspace);
-    assert!(
-        matches!(ev, Event::NeedListing(1)),
-        "Backspace goes up, got {ev:?}"
-    );
+    assert!(matches!(ev, Event::NeedListing(1)), "Backspace goes up, got {ev:?}");
 }
 
 #[test]
@@ -333,10 +282,7 @@ fn tab_onto_the_list_then_down_selects_its_first_entry() {
     while d.focus != Focus::Shell {
         key(&mut d, form::Key::Tab { back: false });
     }
-    assert!(
-        d.shell.selection.set.is_empty(),
-        "Folder mode starts with nothing selected"
-    );
+    assert!(d.shell.selection.set.is_empty(), "Folder mode starts with nothing selected");
     key(&mut d, form::Key::Down);
     assert_eq!(d.shell.selection.single(), Some(0), "Down selects sub");
 }
@@ -355,11 +301,7 @@ fn the_file_list_rings_its_focused_entry_only_while_it_holds_the_keyboard() {
         (r.y..r.bottom()).all(|y| (r.x..r.right()).all(|x| a.get(x, y) == b.get(x, y)))
     };
     let mut d = sample();
-    d.set_listing(folder(
-        1,
-        None,
-        vec![dir("Shared Documents"), file("a.txt")],
-    ));
+    d.set_listing(folder(1, None, vec![dir("Shared Documents"), file("a.txt")]));
     d.shell.selection = Default::default();
     let before = shot(&d);
     d.focus = Focus::Shell;
@@ -375,10 +317,7 @@ fn the_file_list_rings_its_focused_entry_only_while_it_holds_the_keyboard() {
     assert_ne!(d.focus, Focus::Shell);
     assert!(d.hold_list_keys());
     let away = shot(&d);
-    assert!(
-        !same(&picked, &away, list(&d)),
-        "the picked entry loses its ring with the keyboard"
-    );
+    assert!(!same(&picked, &away, list(&d)), "the picked entry loses its ring with the keyboard");
     assert!(!d.hold_list_keys(), "nothing left to change");
 }
 
@@ -446,10 +385,7 @@ fn a_listing_that_lands_while_the_list_holds_the_keyboard_rings_its_first_entry(
     assert_eq!(d.shell.selection.focus, Some(0), "on the first entry");
     assert!(d.shell.selection.set.is_empty(), "left unselected");
     assert!(d.shell.focus_ring);
-    assert!(
-        !d.hold_list_keys(),
-        "nothing left for the next input to change"
-    );
+    assert!(!d.hold_list_keys(), "nothing left for the next input to change");
 }
 
 #[test]
@@ -478,17 +414,8 @@ fn a_blink_redraws_only_while_a_field_of_the_dialog_with_the_keyboard_has_a_care
         let mut c = Canvas::new(d.client().0 as u32, d.client().1 as u32);
         c.set_caret_on(on);
         let r = c.bounds();
-        d.draw(
-            &mut c,
-            &text(),
-            &classic_paint(&ColorScheme::default(), 1),
-            r,
-            11,
-        );
+        d.draw(&mut c, &text(), &classic_paint(&ColorScheme::default(), 1), r, 11);
         c
     };
-    assert!(
-        shown(&d, true) != shown(&d, false),
-        "the extra field's caret"
-    );
+    assert!(shown(&d, true) != shown(&d, false), "the extra field's caret");
 }

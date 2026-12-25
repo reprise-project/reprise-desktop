@@ -30,13 +30,10 @@ impl State {
 
     /// Those in the layout; every id is taken from this list.
     pub fn monitors(&self) -> Vec<(Output, MonitorId)> {
-        let outputs: Vec<&Output> = (self.scene.outputs().iter())
-            .filter(|o| self.layout_box(Some(o)).width > 0)
-            .collect();
+        let outputs: Vec<&Output> =
+            (self.scene.outputs().iter()).filter(|o| self.layout_box(Some(o)).width > 0).collect();
         let ids = crate::outputlayouts::monitor_ids(&outputs);
-        (outputs.into_iter().cloned())
-            .zip(ids.into_iter().map(MonitorId))
-            .collect()
+        (outputs.into_iter().cloned()).zip(ids.into_iter().map(MonitorId)).collect()
     }
 
     /// With the ids a desktop icon or widget is saved under (`displays::saved_id`).
@@ -82,10 +79,6 @@ mod tests {
         let b = fingerprint(vec!["Dell|U2720Q|".into(), "eDP-1".into()]);
         assert_eq!(a, b);
         assert_eq!(a, "Dell|U2720Q| + eDP-1");
-        assert_ne!(
-            fingerprint(vec!["eDP-1".into()]),
-            a,
-            "undocked is its own set"
-        );
+        assert_ne!(fingerprint(vec!["eDP-1".into()]), a, "undocked is its own set");
     }
 }

@@ -106,10 +106,7 @@ pub fn offers(paths: &[PathBuf]) -> Vec<Offer> {
 pub fn mimes(offers: &[Offer], portal: bool) -> Vec<String> {
     let key = portal.then(|| FILE_TRANSFER.to_string());
     let host = portal.then(|| HOST_FILES.to_string());
-    key.into_iter()
-        .chain(offers.iter().map(|(m, _)| m.clone()))
-        .chain(host)
-        .collect()
+    key.into_iter().chain(offers.iter().map(|(m, _)| m.clone())).chain(host).collect()
 }
 
 /// Reprise's answer to its own drag of `grabbed` (and what rides with it) over `target`; None
@@ -121,16 +118,10 @@ pub fn answer(
     (ctrl, shift, alt): (bool, bool, bool),
 ) -> Option<Answer> {
     if let DropTarget::Zip(_) | DropTarget::Launch { .. } = target {
-        return Some(Answer {
-            action: COPY,
-            plan: Plan::Put(Some(DropOp::Copy)),
-        });
+        return Some(Answer { action: COPY, plan: Plan::Put(Some(DropOp::Copy)) });
     }
     if button == BTN_RIGHT {
-        return Some(Answer {
-            action: ASK,
-            plan: Plan::Ask(Some(DropOp::Move)),
-        });
+        return Some(Answer { action: ASK, plan: Plan::Ask(Some(DropOp::Move)) });
     }
     let natural = crate::dragview::left_drop_op(grabbed, target);
     let op = match (target, reprisefs::ops::modifier_op(ctrl, shift, alt)) {
@@ -219,12 +210,8 @@ impl State {
         hit: &Hit,
         pos: Point<f64, Logical>,
     ) -> Option<&'static [&'static str]> {
-        let (sources, button) = self
-            .drags
-            .armed
-            .as_ref()
-            .filter(|d| d.seat)
-            .map(|d| (d.sources.clone(), d.button))?;
+        let (sources, button) =
+            self.drags.armed.as_ref().filter(|d| d.seat).map(|d| (d.sources.clone(), d.button))?;
         let target = self.drop_target_on(&sources, hit, pos);
         let mods = self.drag_mods();
         let answer = target.as_ref().and_then(|t| {
@@ -413,11 +400,7 @@ mod tests {
     #[test]
     fn the_cursor_names_the_desktop_drop() {
         let cell = DropTarget::Desktop((0, 0).into());
-        let cursor = |mods| {
-            answer(&icon("/d/a"), &cell, BTN_LEFT, mods)
-                .unwrap()
-                .cursor()[0]
-        };
+        let cursor = |mods| answer(&icon("/d/a"), &cell, BTN_LEFT, mods).unwrap().cursor()[0];
         assert_eq!(cursor(NO_MODS), "dnd-move");
         assert_eq!(cursor(CTRL), "dnd-copy");
         assert_eq!(cursor(ALT), "dnd-link");
@@ -448,20 +431,12 @@ mod tests {
         let mimes: Vec<&str> = offers.iter().map(|(m, _)| m.as_str()).collect();
         assert_eq!(
             mimes,
-            [
-                "text/uri-list",
-                "x-special/gnome-copied-files",
-                "text/plain;charset=utf-8"
-            ]
+            ["text/uri-list", "x-special/gnome-copied-files", "text/plain;charset=utf-8"]
         );
         assert_eq!(&*offers[0].1, b"file:///d/my%20notes.txt\r\n");
         assert_eq!(&*offers[2].1, b"/d/my notes.txt");
         let unsayable = super::offers(&[PathBuf::from("/d/two\nlines")]);
-        assert_eq!(
-            unsayable.len(),
-            2,
-            "no plain text for a path with a line break"
-        );
+        assert_eq!(unsayable.len(), 2, "no plain text for a path with a line break");
     }
 
     #[test]

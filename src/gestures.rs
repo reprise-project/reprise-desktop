@@ -36,11 +36,7 @@ pub struct Tracker {
 impl Tracker {
     /// `natural`: the touchpad's `natural_scroll`.
     pub fn new(tuning: GesturesConfig, natural: bool) -> Self {
-        Tracker {
-            tuning,
-            natural,
-            ..Tracker::default()
-        }
+        Tracker { tuning, natural, ..Tracker::default() }
     }
 
     fn along(&self, axis: Axis, dx: f64, dy: f64) -> f64 {
@@ -79,12 +75,8 @@ impl Tracker {
 
     /// In the progress's sense, over the last [`FLICK_MS`], or since the axis was picked if sooner.
     fn speed(&self, ms: u64) -> f64 {
-        let moved: f64 = self
-            .recent
-            .iter()
-            .filter(|&&(t, _)| t + FLICK_MS >= ms)
-            .map(|&(_, d)| d)
-            .sum();
+        let moved: f64 =
+            self.recent.iter().filter(|&&(t, _)| t + FLICK_MS >= ms).map(|&(_, d)| d).sum();
         let span = ms.saturating_sub(self.locked_at).clamp(10, FLICK_MS);
         moved / span as f64
     }
@@ -99,11 +91,7 @@ impl Tracker {
         let v = self.speed(ms) * p.signum();
         let flick = f64::from(self.tuning.flick_speed) / 1000.0;
         let commit_at = f64::from(self.tuning.commit_at) / 100.0;
-        let commit = if v <= -flick {
-            false
-        } else {
-            v >= flick || p.abs() >= commit_at
-        };
+        let commit = if v <= -flick { false } else { v >= flick || p.abs() >= commit_at };
         Some((axis, p, commit))
     }
 }
@@ -137,19 +125,10 @@ mod tests {
     fn the_axis_waits_for_the_lock_travel_and_then_stays() {
         let mut t = natural();
         assert_eq!(t.update(-5.0, 3.0, 0), None);
-        assert_eq!(
-            t.update(-8.0, 0.0, 10),
-            Some((Axis::Horizontal, 13.0 / DISTANCE))
-        );
-        assert_eq!(
-            t.update(0.0, -300.0, 20),
-            Some((Axis::Horizontal, 13.0 / DISTANCE))
-        );
+        assert_eq!(t.update(-8.0, 0.0, 10), Some((Axis::Horizontal, 13.0 / DISTANCE)));
+        assert_eq!(t.update(0.0, -300.0, 20), Some((Axis::Horizontal, 13.0 / DISTANCE)));
         let mut t = natural();
-        assert_eq!(
-            t.update(4.0, -20.0, 0),
-            Some((Axis::Vertical, 20.0 / DISTANCE))
-        );
+        assert_eq!(t.update(4.0, -20.0, 0), Some((Axis::Vertical, 20.0 / DISTANCE)));
     }
 
     #[test]
@@ -175,11 +154,7 @@ mod tests {
         assert_eq!(t.progress(), Some((Axis::Horizontal, -0.5)));
         let mut t = Tracker::new(GesturesConfig::default(), false);
         t.update(0.0, -400.0, 0);
-        assert_eq!(
-            t.progress(),
-            Some((Axis::Vertical, 1.0)),
-            "up opens the overview either way"
-        );
+        assert_eq!(t.progress(), Some((Axis::Vertical, 1.0)), "up opens the overview either way");
     }
 
     #[test]
@@ -224,23 +199,14 @@ mod tests {
     fn the_tuning_sets_the_distance_the_commit_point_and_the_flick() {
         let tuned = |distance, commit_at, flick_speed| {
             Tracker::new(
-                GesturesConfig {
-                    distance,
-                    commit_at,
-                    flick_speed,
-                    ..GesturesConfig::default()
-                },
+                GesturesConfig { distance, commit_at, flick_speed, ..GesturesConfig::default() },
                 true,
             )
         };
         let mut t = tuned(800, 30, 300);
         t.update(-200.0, 0.0, 0);
         assert_eq!(t.progress(), Some((Axis::Horizontal, 0.25)));
-        assert_eq!(
-            t.release(500, false).map(|r| r.2),
-            Some(false),
-            "short of 30 %"
-        );
+        assert_eq!(t.release(500, false).map(|r| r.2), Some(false), "short of 30 %");
         let mut t = tuned(800, 20, 300);
         t.update(-200.0, 0.0, 0);
         assert_eq!(t.release(500, false).map(|r| r.2), Some(true), "past 20 %");

@@ -145,10 +145,7 @@ impl LaunchPlan {
         terminal: &str,
         path_var: &OsStr,
     ) -> Result<LaunchPlan, Refusal> {
-        let name = entry
-            .plain_name
-            .clone()
-            .unwrap_or_else(|| entry.name.clone());
+        let name = entry.plain_name.clone().unwrap_or_else(|| entry.name.clone());
         let dir = match &entry.path {
             Some(dir) => Some(checked_folder(dir)?),
             None => None,
@@ -159,15 +156,11 @@ impl LaunchPlan {
                     .ok_or_else(|| Refusal::Terminal(terminal.to_string()))?;
                 let mut argv = super::terminal_argv(terminal);
                 let program = argv.first().map(|p| p.to_string_lossy().into_owned());
-                let found = program
-                    .as_deref()
-                    .and_then(|p| match Path::new(p).is_absolute() {
-                        true => executable(Path::new(p)).then(|| PathBuf::from(p)),
-                        false => find_on(path_var, p),
-                    });
-                argv[0] = found
-                    .ok_or_else(|| Refusal::Terminal(terminal.to_string()))?
-                    .into();
+                let found = program.as_deref().and_then(|p| match Path::new(p).is_absolute() {
+                    true => executable(Path::new(p)).then(|| PathBuf::from(p)),
+                    false => find_on(path_var, p),
+                });
+                argv[0] = found.ok_or_else(|| Refusal::Terminal(terminal.to_string()))?.into();
                 (Some(argv), Some(form))
             }
             false => (None, None),
@@ -383,17 +376,13 @@ impl LaunchPlan {
 }
 
 pub fn launch_plan(entry: &AppEntry, terminal: &str) -> Result<LaunchPlan, ExecRefused> {
-    LaunchPlan::of(entry, terminal).map_err(|why| ExecRefused {
-        name: entry.name.clone(),
-        why: Box::new(why),
-    })
+    LaunchPlan::of(entry, terminal)
+        .map_err(|why| ExecRefused { name: entry.name.clone(), why: Box::new(why) })
 }
 
 /// Whether `text` holds no control character and no whitespace but a plain space.
 pub(crate) fn plain(text: &str) -> bool {
-    !text
-        .chars()
-        .any(|c| c.is_control() || (c.is_whitespace() && c != ' '))
+    !text.chars().any(|c| c.is_control() || (c.is_whitespace() && c != ' '))
 }
 
 fn no_dots(path: &str) -> Result<(), Refusal> {
@@ -446,11 +435,7 @@ fn executable(path: &Path) -> bool {
 /// covers `/nix/store` (`1775 root:nixbld`).
 fn root_fixed(link: &Path) -> bool {
     use std::os::unix::fs::MetadataExt;
-    root_fixed_with(link, |p| {
-        std::fs::symlink_metadata(p)
-            .ok()
-            .map(|m| (m.uid(), m.mode()))
-    })
+    root_fixed_with(link, |p| std::fs::symlink_metadata(p).ok().map(|m| (m.uid(), m.mode())))
 }
 
 /// [`root_fixed`], `stat` giving a path's owner and mode, not following a link.

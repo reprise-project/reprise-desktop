@@ -48,19 +48,9 @@ pub(crate) fn erase_made(path: &Path, made: &Made) -> io::Result<LeftOut> {
     let (parent, name) = parent_and_name(path)?;
     let mut failed = Failures::default();
     let id = made.id().file_id();
-    match remove_tree_at(
-        parent.as_fd(),
-        &name,
-        None,
-        Some(&mut failed),
-        Some(made),
-        Tree::Theirs,
-    ) {
+    match remove_tree_at(parent.as_fd(), &name, None, Some(&mut failed), Some(made), Tree::Theirs) {
         Ok(false) => Ok(failed.left),
-        Ok(true) => Ok(LeftOut {
-            stayed: Stayed::Part(id),
-            ..failed.left
-        }),
+        Ok(true) => Ok(LeftOut { stayed: Stayed::Part(id), ..failed.left }),
         Err(e) => {
             log::warn!(
                 "reprisefs: erasing the original {} stopped part way, and what is left stays: {e}",
@@ -105,8 +95,7 @@ impl Failures {
 
     /// `e`, met at `path` under the folder removed.
     fn add_at(&mut self, path: PathBuf, e: io::Error) {
-        self.left
-            .add(path.clone(), Why::Stuck(reprisekit::ioerr::why(&e)));
+        self.left.add(path.clone(), Why::Stuck(reprisekit::ioerr::why(&e)));
         self.add(in_tree(&path, e));
     }
 }
@@ -165,12 +154,7 @@ fn is_dir_at(dir: BorrowedFd, name: &CStr) -> io::Result<bool> {
     // SAFETY: a zeroed `stat` is a valid out-buffer; `name` is NUL-terminated.
     let (r, mode) = unsafe {
         let mut st: libc::stat = std::mem::zeroed();
-        let r = libc::fstatat(
-            dir.as_raw_fd(),
-            name.as_ptr(),
-            &mut st,
-            libc::AT_SYMLINK_NOFOLLOW,
-        );
+        let r = libc::fstatat(dir.as_raw_fd(), name.as_ptr(), &mut st, libc::AT_SYMLINK_NOFOLLOW);
         (r, st.st_mode)
     };
     if r != 0 {
@@ -230,21 +214,11 @@ pub(super) enum Tree {
 pub(crate) fn parent_and_name(path: &Path) -> io::Result<(std::fs::File, CString)> {
     use std::os::unix::ffi::OsStrExt;
     let (Some(parent), Some(name)) = (path.parent(), path.file_name()) else {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidInput,
-            "no folder to erase",
-        ));
+        return Err(io::Error::new(io::ErrorKind::InvalidInput, "no folder to erase"));
     };
-    let parent = if parent.as_os_str().is_empty() {
-        Path::new(".")
-    } else {
-        parent
-    };
-    let parent = open_at(
-        super::at::cwd(),
-        &super::at::c_path(parent)?,
-        libc::O_PATH | libc::O_DIRECTORY,
-    )?;
+    let parent = if parent.as_os_str().is_empty() { Path::new(".") } else { parent };
+    let parent =
+        open_at(super::at::cwd(), &super::at::c_path(parent)?, libc::O_PATH | libc::O_DIRECTORY)?;
     Ok((parent.into(), CString::new(name.as_bytes())?))
 }
 
@@ -400,11 +374,7 @@ fn under(levels: &[Level<'_>], name: &CStr) -> PathBuf {
         return PathBuf::new();
     };
     let part = |n: &CStr| Path::new(std::ffi::OsStr::from_bytes(n.to_bytes())).to_path_buf();
-    below
-        .iter()
-        .map(|l| part(&l.name))
-        .chain([part(name)])
-        .collect()
+    below.iter().map(|l| part(&l.name)).chain([part(name)]).collect()
 }
 
 /// The mount a folder lies on: its device, and the mount's id where statx gives one, which also
@@ -491,10 +461,7 @@ fn level<'m>(
 }
 
 fn other_mount() -> io::Error {
-    io::Error::new(
-        io::ErrorKind::ResourceBusy,
-        reprisekit::tr!("erase-holds-mount"),
-    )
+    io::Error::new(io::ErrorKind::ResourceBusy, reprisekit::tr!("erase-holds-mount"))
 }
 
 /// [`open_dir`] of folder `name` in `at` for [`Tree::Built`], first giving its owner read, write
@@ -502,11 +469,7 @@ fn other_mount() -> io::Error {
 /// One on another mount than `dev`, or not `id`, is refused untouched.
 fn open_built(at: BorrowedFd, name: &CStr, dev: Mount, id: Option<FileId>) -> io::Result<OwnedFd> {
     use std::os::unix::fs::PermissionsExt;
-    let held = open_at(
-        at,
-        name,
-        libc::O_PATH | libc::O_DIRECTORY | libc::O_NOFOLLOW,
-    )?;
+    let held = open_at(at, name, libc::O_PATH | libc::O_DIRECTORY | libc::O_NOFOLLOW)?;
     let st = stat_fd(held.as_fd())?;
     if Mount::with(held.as_fd(), &st) != dev {
         return Err(other_mount());
@@ -649,9 +612,7 @@ pub(crate) fn entries_at(dir: BorrowedFd) -> io::Result<Vec<(CString, bool)>> {
     let entries = {
         let breaks = BREAKS_OFF.get() == Some(stat_fd(dir)?.st_ino);
         let error = breaks.then(|| Err(io::Error::from_raw_os_error(libc::EIO)));
-        entries
-            .take(if breaks { 1 } else { usize::MAX })
-            .chain(error)
+        entries.take(if breaks { 1 } else { usize::MAX }).chain(error)
     };
     whole(dir, entries)
 }
@@ -689,10 +650,7 @@ mod tests {
         let st = || stat_at(dir.as_fd(), c"a.txt");
         assert!(!differs(st(), &id), "unchanged");
         assert!(differs(Err(io::Error::from_raw_os_error(libc::EIO)), &id));
-        assert!(differs(
-            Err(io::Error::from_raw_os_error(libc::ESTALE)),
-            &id
-        ));
+        assert!(differs(Err(io::Error::from_raw_os_error(libc::ESTALE)), &id));
         assert!(!differs(Err(io::Error::from(io::ErrorKind::NotFound)), &id));
         std::fs::write(&file, "resaved").unwrap();
         assert!(differs(st(), &id), "resaved");
@@ -750,11 +708,7 @@ mod tests {
         let t = tempfile::tempdir().unwrap();
         let dir = std::fs::File::open(t.path()).unwrap();
         let entry = |name: &CStr| Ok((name.to_owned(), libc::DT_REG));
-        let broken = [
-            entry(c"a"),
-            Err(io::Error::from_raw_os_error(libc::ESTALE)),
-            entry(c"b"),
-        ];
+        let broken = [entry(c"a"), Err(io::Error::from_raw_os_error(libc::ESTALE)), entry(c"b")];
         let e = whole(dir.as_fd(), broken.into_iter()).unwrap_err();
         assert_eq!(e.raw_os_error(), Some(libc::ESTALE));
         let list = whole(dir.as_fd(), [entry(c"a"), entry(c"b")].into_iter()).unwrap();

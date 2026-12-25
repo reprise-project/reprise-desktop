@@ -96,20 +96,13 @@ async fn start(local: &LocalSet) -> SocketAddr {
 }
 
 async fn start_on(local: &LocalSet, port: u16) -> Running {
-    let config = RemoteDesktop {
-        port,
-        ..RemoteDesktop::default()
-    };
+    let config = RemoteDesktop { port, ..RemoteDesktop::default() };
     start_with(local, config, PasswordLogins::new("alice".into())).await
 }
 
 /// Clients logged in as they connect, on `port` with up to `max_viewers` at once.
 async fn start_admitting(local: &LocalSet, port: u16, max_viewers: usize) -> Running {
-    let config = RemoteDesktop {
-        port,
-        max_viewers,
-        ..RemoteDesktop::default()
-    };
+    let config = RemoteDesktop { port, max_viewers, ..RemoteDesktop::default() };
     start_with(local, config, Admitted).await
 }
 
@@ -160,11 +153,7 @@ where
     let (config, config_rx) = watch::channel(config);
     let (status, mut status_rx) = watch::channel(Status::default());
     let (disconnect, disconnect_rx) = mpsc::unbounded_channel();
-    let intake = TcpIntake::new(
-        IpAddr::V4(Ipv4Addr::LOCALHOST),
-        config_rx.clone(),
-        status.clone(),
-    );
+    let intake = TcpIntake::new(IpAddr::V4(Ipv4Addr::LOCALHOST), config_rx.clone(), status.clone());
     let server = Server {
         identity: Some(watch::channel(identity).1),
         user: "alice".into(),
@@ -189,17 +178,8 @@ where
         .unwrap()
         .listening
         .clone();
-    let addr = listening
-        .parse()
-        .unwrap_or(SocketAddr::from(([127, 0, 0, 1], port)));
-    Running {
-        addr,
-        status: status_rx,
-        config,
-        disconnect,
-        stop: Some(stop),
-        served,
-    }
+    let addr = listening.parse().unwrap_or(SocketAddr::from(([127, 0, 0, 1], port)));
+    Running { addr, status: status_rx, config, disconnect, stop: Some(stop), served }
 }
 
 async fn two_listed(s: &mut Running) -> [(TcpStream, String); 2] {
@@ -225,12 +205,8 @@ fn listed(s: &Running) -> Vec<String> {
 async fn listed_become(s: &mut Running, want: &[&str]) {
     let waited = tokio::time::timeout(
         Duration::from_secs(5),
-        s.status.wait_for(|s| {
-            s.clients
-                .iter()
-                .map(|c| c.address.as_str())
-                .eq(want.iter().copied())
-        }),
+        s.status
+            .wait_for(|s| s.clients.iter().map(|c| c.address.as_str()).eq(want.iter().copied())),
     )
     .await
     .is_ok();
@@ -238,16 +214,12 @@ async fn listed_become(s: &mut Running, want: &[&str]) {
 }
 
 async fn closed_soon(c: &mut TcpStream) -> bool {
-    tokio::time::timeout(Duration::from_secs(5), until_closed(c))
-        .await
-        .is_ok()
+    tokio::time::timeout(Duration::from_secs(5), until_closed(c)).await.is_ok()
 }
 
 async fn still_open(c: &mut TcpStream) -> bool {
     let mut byte = [0u8; 1];
-    tokio::time::timeout(Duration::from_millis(300), c.read(&mut byte))
-        .await
-        .is_err()
+    tokio::time::timeout(Duration::from_millis(300), c.read(&mut byte)).await.is_err()
 }
 
 /// A port free as this returns, which another process may bind first: a server under test starts
@@ -258,12 +230,10 @@ fn free_port() -> u16 {
 }
 
 async fn listening_at(status: &mut watch::Receiver<Status>, want: &str) {
-    let waited = tokio::time::timeout(
-        Duration::from_secs(5),
-        status.wait_for(|s| s.listening == want),
-    )
-    .await
-    .is_ok();
+    let waited =
+        tokio::time::timeout(Duration::from_secs(5), status.wait_for(|s| s.listening == want))
+            .await
+            .is_ok();
     let now = status.borrow().listening.clone();
     assert!(waited, "listening {now:?}, not {want}");
 }
@@ -286,11 +256,7 @@ async fn until_closed(c: &mut TcpStream) -> usize {
 }
 
 fn seen(head: &[u8], total: usize) -> Seen {
-    Seen {
-        head: head.to_vec(),
-        total,
-        hello: None,
-    }
+    Seen { head: head.to_vec(), total, hello: None }
 }
 
 #[test]
@@ -345,10 +311,7 @@ async fn a_handshake_past_its_client_hello_has_60_s_from_it_to_log_in() {
             let started = tokio::time::Instant::now();
             assert!(confirmed(&mut client).await);
             tokio::time::sleep(Duration::from_secs(9)).await;
-            client
-                .write_all(&[TLS_HANDSHAKE, 3, 1, 0, 200, 1])
-                .await
-                .unwrap();
+            client.write_all(&[TLS_HANDSHAKE, 3, 1, 0, 200, 1]).await.unwrap();
             assert_eq!(until_closed(&mut client).await, 0);
             let waited = started.elapsed();
             assert!(
@@ -368,10 +331,7 @@ fn the_client_hello_is_marked_by_a_tls_record_right_after_the_request() {
     assert!(hello.hello.is_some());
     let mut other = Seen::default();
     other.read(&[connection_request(SSL), vec![0x17, 3, 3]].concat());
-    assert_eq!(
-        other.hello, None,
-        "only a handshake record opens a ClientHello"
-    );
+    assert_eq!(other.hello, None, "only a handshake record opens a ClientHello");
 }
 
 #[tokio::test]
@@ -405,9 +365,7 @@ async fn a_third_connection_logging_in_from_one_address_is_closed() {
                 tokio::time::timeout(Duration::from_secs(5), until_closed(&mut third)).await;
             assert_eq!(closed.ok(), Some(0), "closed at once with nothing sent");
             let peer = third.local_addr().unwrap();
-            assert!(logged(&format!(
-                "{peer}: closed; 127.0.0.1 has 2 connections logging in"
-            )));
+            assert!(logged(&format!("{peer}: closed; 127.0.0.1 has 2 connections logging in")));
             assert!(confirmed(&mut first).await, "the first is still served");
         })
         .await;
@@ -617,16 +575,9 @@ async fn start_throttled(
 ) -> (Running, Arc<Mutex<Throttle>>) {
     let throttle = Arc::<Mutex<Throttle>>::default();
     for _ in 0..failures {
-        throttle
-            .lock()
-            .unwrap()
-            .failed(IpAddr::V4(Ipv4Addr::LOCALHOST));
+        throttle.lock().unwrap().failed(IpAddr::V4(Ipv4Addr::LOCALHOST));
     }
-    let config = RemoteDesktop {
-        port: 0,
-        max_viewers,
-        ..RemoteDesktop::default()
-    };
+    let config = RemoteDesktop { port: 0, max_viewers, ..RemoteDesktop::default() };
     let logins = PasswordLogins::sharing("alice".into(), throttle.clone());
     (start_with(local, config, logins).await, throttle)
 }
@@ -649,20 +600,14 @@ async fn an_address_in_back_off_is_closed_before_it_takes_a_place() {
                 );
                 assert_eq!(logged(&line), n == 0, "only the first is logged in full");
             }
-            assert_eq!(
-                last_refused(&s),
-                Some(("127.0.0.1".into(), Refusal::BackedOff))
-            );
+            assert_eq!(last_refused(&s), Some(("127.0.0.1".into(), Refusal::BackedOff)));
             assert_eq!(
                 throttle.lock().unwrap().refusals_report().as_deref(),
                 Some("refused more connections: 2 backed off"),
                 "the rest are counted for the minute's report"
             );
             let mut other = connect_from([127, 0, 0, 2], s.addr).await;
-            assert!(
-                confirmed(&mut other).await,
-                "another address takes the only place"
-            );
+            assert!(confirmed(&mut other).await, "another address takes the only place");
         })
         .await;
 }
@@ -677,15 +622,9 @@ async fn a_login_whose_time_runs_out_counts_as_a_failure() {
             assert_eq!(until_closed(&mut no_hello).await, 0);
             let mut no_login = TcpStream::connect(s.addr).await.unwrap();
             assert!(confirmed(&mut no_login).await);
-            no_login
-                .write_all(&[TLS_HANDSHAKE, 3, 1, 0, 200, 1])
-                .await
-                .unwrap();
+            no_login.write_all(&[TLS_HANDSHAKE, 3, 1, 0, 200, 1]).await.unwrap();
             assert_eq!(until_closed(&mut no_login).await, 0);
-            let failures = throttle
-                .lock()
-                .unwrap()
-                .failures(IpAddr::V4(Ipv4Addr::LOCALHOST));
+            let failures = throttle.lock().unwrap().failures(IpAddr::V4(Ipv4Addr::LOCALHOST));
             assert_eq!(failures, 2);
         })
         .await;
@@ -706,10 +645,7 @@ async fn connections_during_a_pause_are_closed_and_never_extend_it() {
                 let mut idle = TcpStream::connect(s.addr).await.unwrap();
                 assert_eq!(until_closed(&mut idle).await, 0);
             }
-            let failures = throttle
-                .lock()
-                .unwrap()
-                .failures(IpAddr::V4(Ipv4Addr::LOCALHOST));
+            let failures = throttle.lock().unwrap().failures(IpAddr::V4(Ipv4Addr::LOCALHOST));
             assert_eq!(failures, 0);
             tokio::time::sleep_until(started + PAUSE).await;
             assert!(!throttle.lock().unwrap().paused(), "the pause ends on time");
@@ -724,15 +660,8 @@ async fn an_address_is_let_in_once_its_back_off_ends() {
         .run_until(async {
             let (s, throttle) = start_throttled(&local, 4, 4).await;
             let mut refused = TcpStream::connect(s.addr).await.unwrap();
-            assert_eq!(
-                until_closed(&mut refused).await,
-                0,
-                "refused in its back-off"
-            );
-            let wait = throttle
-                .lock()
-                .unwrap()
-                .delay(IpAddr::V4(Ipv4Addr::LOCALHOST));
+            assert_eq!(until_closed(&mut refused).await, 0, "refused in its back-off");
+            let wait = throttle.lock().unwrap().delay(IpAddr::V4(Ipv4Addr::LOCALHOST));
             tokio::time::advance(wait).await;
             let mut next = TcpStream::connect(s.addr).await.unwrap();
             assert!(confirmed(&mut next).await, "let in after the back-off");
@@ -766,9 +695,7 @@ async fn disconnect_client_ends_only_that_address() {
             listed_become(&mut s, &[second.as_str()]).await;
             assert!(still_open(&mut b).await, "the second client is kept");
             let (reply, replied) = oneshot::channel();
-            s.disconnect
-                .send(Request::Client("127.0.0.1:1".into(), reply))
-                .unwrap();
+            s.disconnect.send(Request::Client("127.0.0.1:1".into(), reply)).unwrap();
             assert_eq!(replied.await, Ok(false), "no client at that address");
         })
         .await;
@@ -821,11 +748,7 @@ pub(crate) fn times_logged(line: &str) -> usize {
 fn last_refused(s: &Running) -> Option<(String, Refusal)> {
     let status = s.status.borrow();
     let refused = status.last_refused.as_ref()?;
-    assert!(
-        refused.at > 1_700_000_000,
-        "stamped with the time: {}",
-        refused.at
-    );
+    assert!(refused.at > 1_700_000_000, "stamped with the time: {}", refused.at);
     Some((refused.address.clone(), refused.why))
 }
 
@@ -850,11 +773,7 @@ async fn an_nla_only_client_is_refused_with_a_tls_hint() {
                 .await
                 .expect("the connection ends at once");
             tokio::task::yield_now().await;
-            assert!(
-                hinted(c.local_addr().unwrap().port()),
-                "{:?}",
-                LINES.lock().unwrap()
-            );
+            assert!(hinted(c.local_addr().unwrap().port()), "{:?}", LINES.lock().unwrap());
             assert_eq!(last_refused(&s), Some(("127.0.0.1".into(), Refusal::Nla)));
         })
         .await;
@@ -869,9 +788,7 @@ async fn an_nla_client_leaving_once_tls_is_chosen_gets_the_hint() {
             let addr = start(&local).await;
             let mut c = TcpStream::connect(addr).await.unwrap();
             let port = c.local_addr().unwrap().port();
-            c.write_all(&connection_request(SSL | HYBRID))
-                .await
-                .unwrap();
+            c.write_all(&connection_request(SSL | HYBRID)).await.unwrap();
             let mut confirm = [0u8; 19];
             c.read_exact(&mut confirm).await.unwrap();
             drop(c);
@@ -929,10 +846,7 @@ async fn listening_reports_a_bind_error() {
             let port = taken.local_addr().unwrap().port();
             let mut s = start_on(&local, port).await;
             let listening = s.status.borrow().listening.clone();
-            assert!(
-                listening.starts_with("error: Address already in use"),
-                "{listening}"
-            );
+            assert!(listening.starts_with("error: Address already in use"), "{listening}");
             drop(taken);
             s.config.send_modify(|_| {});
             listening_at(&mut s.status, &format!("127.0.0.1:{port}")).await;
@@ -1086,23 +1000,13 @@ async fn session(
     let dir = tempfile::tempdir().unwrap();
     let _scripts = auth::tests::SCRIPTS.lock().await;
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let client = TcpStream::connect(listener.local_addr().unwrap())
-        .await
-        .unwrap();
+    let client = TcpStream::connect(listener.local_addr().unwrap()).await.unwrap();
     let (stream, peer) = listener.accept().await.unwrap();
     let helper = auth::tests::script(dir.path(), "read -r pw\necho '= 0'\n");
-    let check = Arc::new(PasswordCheck::new(
-        "alice".into(),
-        &helper,
-        peer,
-        Arc::default(),
-    ));
+    let check = Arc::new(PasswordCheck::new("alice".into(), &helper, peer, Arc::default()));
     if log_in {
         let credentials = auth::tests::credentials("alice", "right");
-        assert_eq!(
-            check.validate(&credentials).await.unwrap(),
-            CredentialDecision::Accept
-        );
+        assert_eq!(check.validate(&credentials).await.unwrap(), CredentialDecision::Accept);
     }
     let on_shown = watch::channel(shown).1;
     let steps = Steps::default();
@@ -1165,13 +1069,7 @@ async fn session(
                 rdp,
                 stream,
                 None,
-                Viewer {
-                    id,
-                    peer,
-                    kicked,
-                    ending: ending.clone(),
-                    alive: mpsc::channel(1).0,
-                },
+                Viewer { id, peer, kicked, ending: ending.clone(), alive: mpsc::channel(1).0 },
                 check.clone(),
                 on_shown,
                 shared.clone()
@@ -1184,10 +1082,7 @@ async fn session(
     .await;
     let steps_so_far = steps.borrow().clone();
     let listed = ended.unwrap_or_else(|_| panic!("the session ended: {steps_so_far:?}"));
-    assert!(
-        status_rx.borrow().clients.is_empty(),
-        "no client is listed once it left"
-    );
+    assert!(status_rx.borrow().clients.is_empty(), "no client is listed once it left");
     assert_eq!(shared.viewers.borrow().len(), 0, "its place is freed");
     (steps.take(), listed)
 }
@@ -1207,10 +1102,7 @@ async fn a_connection_whose_screen_went_leaves_as_screen_gone() {
     LocalSet::new()
         .run_until(async {
             let (steps, _) = session(true, true, Ended::ScreenGone, Portal::Flag).await;
-            assert_eq!(
-                steps,
-                ["arrived", "release", "close", "screen gone", "lock"]
-            );
+            assert_eq!(steps, ["arrived", "release", "close", "screen gone", "lock"]);
         })
         .await;
 }
@@ -1247,11 +1139,7 @@ async fn a_stop_locks_with_every_client_connected_then_ends_them() {
     local
         .run_until(async {
             let at_stop = Rc::new(Cell::new(None));
-            let config = RemoteDesktop {
-                port: 0,
-                max_viewers: 4,
-                ..RemoteDesktop::default()
-            };
+            let config = RemoteDesktop { port: 0, max_viewers: 4, ..RemoteDesktop::default() };
             let leave = |status| ListedAtStop(status, at_stop.clone());
             let mut s = start_leaving(&local, config, Admitted, leave).await;
             let [(mut a, _), (mut b, _)] = two_listed(&mut s).await;
@@ -1283,11 +1171,7 @@ async fn a_session_end_queued_as_the_server_stops_tells_every_client_it_logged_o
     local
         .run_until(async {
             let link = Rc::new(RefCell::new(None));
-            let config = RemoteDesktop {
-                port: 0,
-                max_viewers: 4,
-                ..RemoteDesktop::default()
-            };
+            let config = RemoteDesktop { port: 0, max_viewers: 4, ..RemoteDesktop::default() };
             let leave = |_| EndsWithTheStop(link.clone());
             let mut s = start_leaving(&local, config, Admitted, leave).await;
             *link.borrow_mut() = Some(s.disconnect.clone());
@@ -1324,10 +1208,7 @@ async fn a_shutdown_tells_every_client_it_logged_off_then_lets_its_delay_lock_go
             assert!(closed_soon(&mut b).await, "the second client is ended");
             let mut byte = [0u8; 1];
             let read = tokio::time::timeout(Duration::from_secs(5), held.read(&mut byte));
-            assert!(
-                matches!(read.await, Ok(Ok(0))),
-                "the lock goes once both left"
-            );
+            assert!(matches!(read.await, Ok(Ok(0))), "the lock goes once both left");
             assert!(s.status.borrow().clients.is_empty());
             for peer in [first, second] {
                 assert!(
@@ -1356,10 +1237,7 @@ async fn a_kick_tells_the_client_it_was_disconnected_by_the_user_before_closing(
     .await;
     let user = ProtocolIndependentCode::RpcInitiatedDisconnectByuser;
     assert_eq!(told.get(), Some(ErrorInfo::ProtocolIndependentCode(user)));
-    assert!(
-        closed.get(),
-        "the connection runs on until it has sent that"
-    );
+    assert!(closed.get(), "the connection runs on until it has sent that");
     assert!(started.elapsed() < TOLD, "and is not held once it closes");
 }
 
@@ -1374,8 +1252,7 @@ struct Console {
 impl Leave for Console {
     async fn left(&self, _: End) {}
     async fn console_unlocked(&self) -> bool {
-        self.cut_when_asked
-            .set(Some(self.ending.clipboard().is_cut()));
+        self.cut_when_asked.set(Some(self.ending.clipboard().is_cut()));
         self.unlocked
     }
 }
@@ -1395,11 +1272,7 @@ async fn lock_mode_screens_gone(unlocked: bool) -> (Ending, Console) {
     tokio::time::timeout(Duration::from_secs(1), ending.0.gone.wait())
         .await
         .expect("the run hears the screens went");
-    let console = Console {
-        unlocked,
-        ending: ending.clone(),
-        cut_when_asked: Cell::new(None),
-    };
+    let console = Console { unlocked, ending: ending.clone(), cut_when_asked: Cell::new(None) };
     (ending, console)
 }
 
@@ -1434,10 +1307,7 @@ async fn a_monitor_count_change_ending_lock_mode_tells_the_client_nothing() {
     let tell = |why| told.set(Some(why));
     let ended = lock_mode_gone(connection, &Flag::default(), &ending, &console, tell).await;
     assert_eq!(told.get(), None, "the client reconnects to the new screens");
-    assert!(
-        matches!(ended, LockModeEnd::Ended(())),
-        "the display ends the connection"
-    );
+    assert!(matches!(ended, LockModeEnd::Ended(())), "the display ends the connection");
     assert_eq!(console.cut_when_asked.get(), Some(true));
 }
 
@@ -1479,10 +1349,7 @@ async fn a_lock_mode_connection_its_display_does_not_end_is_dropped_after_2_s() 
     let closing = Flag::default();
     let ended = lock_mode_gone(connection, &closing, &ending, &console, drop);
     let ended = tokio::time::timeout(TOLD * 2, ended).await;
-    assert!(matches!(
-        ended.expect("dropped, not held"),
-        LockModeEnd::NotEnded
-    ));
+    assert!(matches!(ended.expect("dropped, not held"), LockModeEnd::NotEnded));
     assert_eq!(started.elapsed(), TOLD);
 }
 
@@ -1550,11 +1417,7 @@ async fn a_disconnect_request_ends_a_listed_client_and_locks() {
             assert_eq!(listed.len(), 1);
             assert_eq!(listed[0].user, "alice");
             assert!(listed[0].address.starts_with("127.0.0.1:"), "{listed:?}");
-            assert!(
-                listed[0].since > 1_700_000_000,
-                "unix seconds: {}",
-                listed[0].since
-            );
+            assert!(listed[0].since > 1_700_000_000, "unix seconds: {}", listed[0].since);
             assert_eq!(steps, ["arrived", "release", "close", "lock"]);
         })
         .await;
@@ -1590,9 +1453,7 @@ async fn an_accepted_connection_that_never_arrived_does_not_leave() {
     LocalSet::new()
         .run_until(async {
             let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-            let client = TcpStream::connect(listener.local_addr().unwrap())
-                .await
-                .unwrap();
+            let client = TcpStream::connect(listener.local_addr().unwrap()).await.unwrap();
             let (stream, peer) = listener.accept().await.unwrap();
             drop(client);
             let dir = tempfile::tempdir().unwrap();
@@ -1609,30 +1470,14 @@ async fn an_accepted_connection_that_never_arrived_does_not_leave() {
             let shared = Rc::new(Shared {
                 user: "alice".into(),
                 status: watch::channel(Status::default()).0,
-                leave: Locker {
-                    steps: steps.clone(),
-                    open: Some(watch::channel(false).1),
-                },
+                leave: Locker { steps: steps.clone(), open: Some(watch::channel(false).1) },
                 viewers: Rc::default(),
                 console: lock_mode_console(),
             });
             let (id, kicked) = shared.viewers.borrow_mut().join(peer, 1).unwrap();
-            let viewer = Viewer {
-                id,
-                peer,
-                kicked,
-                ending: Ending::default(),
-                alive: mpsc::channel(1).0,
-            };
-            let ran = run(
-                rdp,
-                stream,
-                None,
-                viewer,
-                check,
-                watch::channel(false).1,
-                shared,
-            );
+            let viewer =
+                Viewer { id, peer, kicked, ending: Ending::default(), alive: mpsc::channel(1).0 };
+            let ran = run(rdp, stream, None, viewer, check, watch::channel(false).1, shared);
             tokio::time::timeout(Duration::from_secs(10), ran)
                 .await
                 .expect("the closed connection ends");
@@ -1651,21 +1496,13 @@ async fn a_shown_connection_whose_task_panics_still_locks() {
                 let shared = Rc::new(Shared {
                     user: "alice".into(),
                     status: watch::channel(Status::default()).0,
-                    leave: Locker {
-                        steps: steps.clone(),
-                        open: Some(watch::channel(false).1),
-                    },
+                    leave: Locker { steps: steps.clone(), open: Some(watch::channel(false).1) },
                     viewers: Rc::default(),
                     console: lock_mode_console(),
                 });
                 let (id, _kicked) = shared.viewers.borrow_mut().join(peer, 1).unwrap();
                 let task = tokio::task::spawn_local(async move {
-                    let _unwound = Unwound {
-                        shared,
-                        arrived: Rc::new(Cell::new(shown)),
-                        id,
-                        peer,
-                    };
+                    let _unwound = Unwound { shared, arrived: Rc::new(Cell::new(shown)), id, peer };
                     std::panic::resume_unwind(Box::new("the display failed"));
                 });
                 assert!(task.await.unwrap_err().is_panic());
@@ -1692,10 +1529,7 @@ fn handed_over_client(local: SocketAddr) -> ironrdp_connector::ClientConnector {
     use ironrdp_pdu::gcc;
     use ironrdp_pdu::rdp::capability_sets::{MajorPlatformType, RailSupportLevel};
     let config = Config {
-        desktop_size: DesktopSize {
-            width: 1280,
-            height: 800,
-        },
+        desktop_size: DesktopSize { width: 1280, height: 800 },
         monitor_layout: None,
         desktop_scale_factor: 0,
         desktop_physical_size: None,
@@ -1750,10 +1584,7 @@ fn handed_over_client(local: SocketAddr) -> ironrdp_connector::ClientConnector {
 
 /// The front's acceptor, as a hand-over's record is made.
 fn front_acceptor() -> ironrdp_acceptor::Acceptor {
-    let desktop = ironrdp_acceptor::DesktopSize {
-        width: 1024,
-        height: 768,
-    };
+    let desktop = ironrdp_acceptor::DesktopSize { width: 1024, height: 768 };
     ironrdp_acceptor::Acceptor::new(SecurityProtocol::SSL, desktop, vec![], None)
 }
 
@@ -1786,10 +1617,7 @@ fn recorded_accept(client: &mut ironrdp_connector::ClientConnector) -> Vec<Step>
         } else if let Some(input) = take_pdu(acceptor.next_pdu_hint(), &mut to_server) {
             let output = stepped(&mut acceptor, &input);
             to_client.extend_from_slice(&output);
-            steps.push(Step::Pdu {
-                input: input.into(),
-                output: output.into(),
-            });
+            steps.push(Step::Pdu { input: input.into(), output: output.into() });
         } else if client.should_perform_security_upgrade() {
             client.mark_security_upgrade_as_done();
         } else {
@@ -1820,9 +1648,7 @@ where
                 .unwrap_or_else(|e| panic!("the client fails at {state}: {e}"));
         }
     };
-    tokio::time::timeout(WAIT, connected)
-        .await
-        .expect("the client connects");
+    tokio::time::timeout(WAIT, connected).await.expect("the client connects");
     assert_eq!(client.state.name(), "Connected");
     framed
 }
@@ -1830,9 +1656,7 @@ where
 /// Both ends of a loopback TCP connection: the client's, then the accepted one and its peer.
 async fn loopback() -> (TcpStream, TcpStream, SocketAddr) {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let client = TcpStream::connect(listener.local_addr().unwrap())
-        .await
-        .unwrap();
+    let client = TcpStream::connect(listener.local_addr().unwrap()).await.unwrap();
     let (accepted, peer) = listener.accept().await.unwrap();
     (client, accepted, peer)
 }
@@ -1854,9 +1678,7 @@ async fn handed_over_session(
     let (client_end, stream, peer) = loopback().await;
     let mut client = make(peer);
     let steps = recorded_accept(&mut client);
-    let admission = Admission::HandedOver {
-        user: "alice".into(),
-    };
+    let admission = Admission::HandedOver { user: "alice".into() };
     let check = auth::HandedOverLogins::new("alice".into()).check(peer, admission);
     let layout = crate::client::ClientLayout::default();
     let handlers = (
@@ -1877,50 +1699,24 @@ async fn handed_over_session(
         console: lock_mode_console(),
     });
     let (id, kicked) = shared.viewers.borrow_mut().join(peer, 1).unwrap();
-    let viewer = Viewer {
-        id,
-        peer,
-        kicked,
-        ending: Ending::default(),
-        alive: mpsc::channel(1).0,
-    };
+    let viewer = Viewer { id, peer, kicked, ending: Ending::default(), alive: mpsc::channel(1).0 };
     let resumed = Resumed {
         security: SecurityProtocol::SSL,
         steps: steps.into_iter().map(replay_step).collect(),
     };
     let on_shown = watch::channel(false).1;
-    let served = tokio::task::spawn_local(run(
-        rdp,
-        stream,
-        Some(resumed),
-        viewer,
-        check,
-        on_shown,
-        shared,
-    ));
+    let served =
+        tokio::task::spawn_local(run(rdp, stream, Some(resumed), viewer, check, on_shown, shared));
     let framed = connect_over(&mut client, client_end).await;
-    HandedOverSession {
-        client,
-        framed,
-        peer,
-        served,
-        status: status_rx,
-        layout,
-    }
+    HandedOverSession { client, framed, peer, served, status: status_rx, layout }
 }
 
 #[tokio::test]
 async fn a_handed_over_connection_runs_to_the_session_at_the_size_its_client_asks() {
     LocalSet::new()
         .run_until(async {
-            let HandedOverSession {
-                client,
-                framed,
-                peer,
-                served,
-                status: mut status_rx,
-                ..
-            } = handed_over_session(handed_over_client).await;
+            let HandedOverSession { client, framed, peer, served, status: mut status_rx, .. } =
+                handed_over_session(handed_over_client).await;
             let ironrdp_connector::ClientConnectorState::Connected { result } = &client.state
             else {
                 unreachable!("connect_over leaves it connected");
@@ -1953,18 +1749,11 @@ async fn a_handed_over_connection_runs_to_the_session_at_the_size_its_client_ask
 async fn handed_over_with_monitors(
     asked: (u16, u16),
     monitors: Vec<ironrdp_pdu::gcc::Monitor>,
-) -> (
-    (u16, u16),
-    Vec<ironrdp_pdu::gcc::Monitor>,
-    crate::layout::Kind,
-) {
+) -> ((u16, u16), Vec<ironrdp_pdu::gcc::Monitor>, crate::layout::Kind) {
     use crate::layout::{Desk, Pairing, ScreenRect};
     let session = handed_over_session(|peer| {
         let mut client = handed_over_client(peer);
-        (
-            client.config.desktop_size.width,
-            client.config.desktop_size.height,
-        ) = asked;
+        (client.config.desktop_size.width, client.config.desktop_size.height) = asked;
         client.config.monitor_layout = Some(ironrdp_pdu::gcc::ClientMonitorData { monitors });
         client
     })
@@ -1978,29 +1767,17 @@ async fn handed_over_with_monitors(
         .expect("the client is sent a Monitor Layout PDU")
         .monitors
         .clone();
-    let screen = |x: i32| ScreenRect {
-        position: (x, 0),
-        logical: (1280, 800),
-        pixels: (1280, 800),
-    };
-    let desk = Desk::new(
-        vec![screen(0), screen(1280)],
-        &session.layout.monitors(),
-        Pairing::ByPlace,
-    );
+    let screen =
+        |x: i32| ScreenRect { position: (x, 0), logical: (1280, 800), pixels: (1280, 800) };
+    let desk =
+        Desk::new(vec![screen(0), screen(1280)], &session.layout.monitors(), Pairing::ByPlace);
     (offered, told, desk.layout().kind)
 }
 
 fn side_by_side(second_left: i32) -> Vec<ironrdp_pdu::gcc::Monitor> {
     use ironrdp_pdu::gcc::{Monitor, MonitorFlags};
     vec![
-        Monitor {
-            left: 0,
-            top: 0,
-            right: 1279,
-            bottom: 799,
-            flags: MonitorFlags::PRIMARY,
-        },
+        Monitor { left: 0, top: 0, right: 1279, bottom: 799, flags: MonitorFlags::PRIMARY },
         Monitor {
             left: second_left,
             top: 0,
@@ -2033,13 +1810,8 @@ async fn a_handed_over_client_with_a_monitor_gap_is_told_one_monitor() {
             let (offered, told, kind) =
                 handed_over_with_monitors((2562, 800), side_by_side(1282)).await;
             assert_eq!(offered, (2562, 800), "the size it asked for");
-            let primary = Monitor {
-                left: 0,
-                top: 0,
-                right: 2561,
-                bottom: 799,
-                flags: MonitorFlags::PRIMARY,
-            };
+            let primary =
+                Monitor { left: 0, top: 0, right: 2561, bottom: 799, flags: MonitorFlags::PRIMARY };
             assert_eq!(told, [primary], "the Monitor Layout PDU");
             assert_eq!(kind, crate::layout::Kind::Whole);
         })
@@ -2105,10 +1877,7 @@ async fn answered_until(
         if data.channel_id != drdynvc {
             continue;
         }
-        let channel = result
-            .static_channels
-            .get_by_channel_id_mut(drdynvc)
-            .unwrap();
+        let channel = result.static_channels.get_by_channel_id_mut(drdynvc).unwrap();
         let answers = channel.process(data.user_data).unwrap();
         let encoded =
             ironrdp_svc::client_encode_svc_messages(answers, drdynvc, result.user_channel_id)
@@ -2127,9 +1896,8 @@ async fn data_first(
 ) {
     use ironrdp_dvc::pdu::{DataFirstPdu, DrdynvcClientPdu, DrdynvcDataPdu};
     use ironrdp_tokio::FramedWrite as _;
-    let drdynvc = (result.static_channels)
-        .get_channel_id_by_type::<ironrdp_dvc::DrdynvcClient>()
-        .unwrap();
+    let drdynvc =
+        (result.static_channels).get_channel_id_by_type::<ironrdp_dvc::DrdynvcClient>().unwrap();
     let first = DataFirstPdu::new(channel, length.try_into().unwrap(), vec![0; 64]);
     let pdu = DrdynvcClientPdu::Data(DrdynvcDataPdu::DataFirst(first));
     let message = ironrdp_svc::SvcMessage::from(pdu);
@@ -2144,13 +1912,9 @@ async fn a_dynamic_channel_message_over_1_mib_closes_its_channel_and_not_the_ses
     LocalSet::new()
         .run_until(async {
             let echo = || ironrdp_dvc::DrdynvcClient::new().with_dynamic_channel(EchoChannel);
-            let HandedOverSession {
-                mut client,
-                mut framed,
-                served,
-                ..
-            } = handed_over_session(|peer| handed_over_client(peer).with_static_channel(echo()))
-                .await;
+            let HandedOverSession { mut client, mut framed, served, .. } =
+                handed_over_session(|peer| handed_over_client(peer).with_static_channel(echo()))
+                    .await;
             let ironrdp_connector::ClientConnectorState::Connected { result } = &mut client.state
             else {
                 unreachable!("connect_over leaves it connected");
@@ -2194,11 +1958,7 @@ impl Intake for Sent {
 /// A [`serve`] of hand-overs only, as `--hand-over` runs it, until `stop`.
 fn serve_hand_overs(
     stop: impl Future<Output = ()> + 'static,
-) -> (
-    mpsc::UnboundedSender<Arrival>,
-    watch::Receiver<Status>,
-    tokio::task::JoinHandle<()>,
-) {
+) -> (mpsc::UnboundedSender<Arrival>, watch::Receiver<Status>, tokio::task::JoinHandle<()>) {
     let (arrivals, arrived) = mpsc::unbounded_channel();
     let (status, status_rx) = watch::channel(Status::default());
     let server = Server {
@@ -2242,10 +2002,7 @@ fn handed_over(
         steps,
         tls,
     };
-    Arrival::HandedOver {
-        tcp,
-        handover: Box::new(handover),
-    }
+    Arrival::HandedOver { tcp, handover: Box::new(handover) }
 }
 
 #[tokio::test]
@@ -2282,10 +2039,7 @@ async fn a_handed_over_connection_whose_replay_diverges_is_closed() {
             (tokio::time::timeout(WAIT, client_end.read_to_end(&mut read)).await)
                 .expect("the connection is closed")
                 .unwrap();
-            assert!(
-                read.is_empty(),
-                "the client reads EOF and nothing else: {read:?}"
-            );
+            assert!(read.is_empty(), "the client reads EOF and nothing else: {read:?}");
             assert!(!status.has_changed().unwrap(), "no client is ever listed");
             assert!(status.borrow().clients.is_empty());
         })
@@ -2408,10 +2162,7 @@ async fn front_step<S>(
     };
     let output = stepped(acceptor, &input);
     framed.write_all(&output).await.unwrap();
-    steps.push(Step::Pdu {
-        input: input.into(),
-        output: output.into(),
-    });
+    steps.push(Step::Pdu { input: input.into(), output: output.into() });
 }
 
 /// Plays reprise-login's front: accepts one client to Licensing over TLS, takes its keys out of
@@ -2501,9 +2252,7 @@ async fn connect_over_tls(client: &mut ironrdp_connector::ClientConnector, addr:
     use tokio_rustls::rustls::crypto::aws_lc_rs;
     let tcp = TcpStream::connect(addr).await.unwrap();
     let mut framed = ironrdp_tokio::TokioFramed::new(tcp);
-    let upgrade = ironrdp_tokio::connect_begin(&mut framed, client)
-        .await
-        .unwrap();
+    let upgrade = ironrdp_tokio::connect_begin(&mut framed, client).await.unwrap();
     let tcp = framed.into_inner_no_leftover();
     let config = ClientConfig::builder_with_provider(Arc::new(aws_lc_rs::default_provider()))
         .with_safe_default_protocol_versions()
@@ -2512,10 +2261,7 @@ async fn connect_over_tls(client: &mut ironrdp_connector::ClientConnector, addr:
         .with_custom_certificate_verifier(Arc::new(AnyCertificate))
         .with_no_client_auth();
     let name = tokio_rustls::rustls::pki_types::ServerName::try_from("localhost").unwrap();
-    let tls = tokio_rustls::TlsConnector::from(Arc::new(config))
-        .connect(name, tcp)
-        .await
-        .unwrap();
+    let tls = tokio_rustls::TlsConnector::from(Arc::new(config)).connect(name, tcp).await.unwrap();
     let _ = ironrdp_tokio::mark_as_upgraded(upgrade, client);
     connect_over(client, tls).await;
 }

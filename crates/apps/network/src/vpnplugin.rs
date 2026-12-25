@@ -100,11 +100,7 @@ impl Plugins {
 
     fn read(&self, file: &Path) -> Option<KeyFile> {
         // Non-blocking, so a FIFO named `.name` can't hold the open up.
-        let mut f = OpenOptions::new()
-            .read(true)
-            .custom_flags(libc::O_NONBLOCK)
-            .open(file)
-            .ok()?;
+        let mut f = OpenOptions::new().read(true).custom_flags(libc::O_NONBLOCK).open(file).ok()?;
         let meta = f.metadata().ok()?;
         if !meta.is_file() || meta.len() > NAME_MAX || !self.trusted(&meta) {
             log::info!("{}: not a trusted plugin file", file.display());
@@ -112,9 +108,7 @@ impl Plugins {
         }
         let mut bytes = Vec::new();
         f.by_ref().take(NAME_MAX).read_to_end(&mut bytes).ok()?;
-        KeyFile::parse(&bytes)
-            .inspect_err(|e| log::info!("{}: {e}", file.display()))
-            .ok()
+        KeyFile::parse(&bytes).inspect_err(|e| log::info!("{}: {e}", file.display())).ok()
     }
 
     fn trusted(&self, meta: &Metadata) -> bool {
@@ -152,10 +146,7 @@ impl Plugins {
                 }) && self.trusted_dirs(path)
                     && real.is_ok_and(|real| self.trusted_dirs(&real))
             })
-            .map(|f| Program {
-                path: path.to_owned(),
-                fd: f.into(),
-            });
+            .map(|f| Program { path: path.to_owned(), fd: f.into() });
         if program.is_none() {
             log::info!("{}: not a trusted auth dialog", path.display());
         }
@@ -205,11 +196,7 @@ mod tests {
     fn a_plugin_is_found_by_its_service_or_an_alias() {
         let d = TestDir::new();
         let dialog = d.script("auth-dialog", "exit 0");
-        d.file(
-            "openvpn.name",
-            &name_file(&dialog, OPENVPN, "aliases=old.openvpn;older"),
-            0o644,
-        );
+        d.file("openvpn.name", &name_file(&dialog, OPENVPN, "aliases=old.openvpn;older"), 0o644);
         d.file("other.txt", &name_file(&dialog, "x", ""), 0o644);
         let p = ours(&[d.path()]);
         let found = p.find(OPENVPN).expect("found by service");
@@ -237,24 +224,14 @@ mod tests {
         d.file("openvpn.name", &name_file(&dialog, OPENVPN, ""), 0o666);
         assert!(ours(&[d.path()]).find(OPENVPN).is_none(), "world-writable");
         d.file("openvpn.name", &name_file(&dialog, OPENVPN, ""), 0o644);
-        let root = Plugins {
-            owner: u32::MAX,
-            ..ours(&[d.path()])
-        };
+        let root = Plugins { owner: u32::MAX, ..ours(&[d.path()]) };
         assert!(root.find(OPENVPN).is_none(), "another owner");
         std::fs::remove_file(d.path().join("openvpn.name")).unwrap();
-        let fifo = d
-            .path()
-            .join("fifo.name")
-            .into_os_string()
-            .into_encoded_bytes();
+        let fifo = d.path().join("fifo.name").into_os_string().into_encoded_bytes();
         let fifo = std::ffi::CString::new(fifo).unwrap();
         // SAFETY: the path is a valid NUL-ended string.
         assert_eq!(unsafe { libc::mkfifo(fifo.as_ptr(), 0o644) }, 0);
-        assert!(
-            ours(&[d.path()]).find(OPENVPN).is_none(),
-            "a FIFO is skipped without blocking"
-        );
+        assert!(ours(&[d.path()]).find(OPENVPN).is_none(), "a FIFO is skipped without blocking");
     }
 
     #[test]
@@ -290,26 +267,17 @@ mod tests {
         mode(&sub, 0o755);
         assert!(p.open(&dialog).is_some(), "every directory trusted");
         mode(&sub, 0o775);
-        assert!(
-            p.open(&dialog).is_none(),
-            "its group may write its directory"
-        );
+        assert!(p.open(&dialog).is_none(), "its group may write its directory");
         mode(&sub, 0o755);
         mode(d.path(), 0o757);
-        assert!(
-            p.open(&dialog).is_none(),
-            "others may write a directory above"
-        );
+        assert!(p.open(&dialog).is_none(), "others may write a directory above");
         mode(d.path(), 0o755);
         let open = d.path().join("open");
         std::fs::create_dir(&open).unwrap();
         mode(&open, 0o777);
         let link = open.join("link");
         std::os::unix::fs::symlink(&dialog, &link).unwrap();
-        assert!(
-            p.open(&link).is_none(),
-            "a link in a directory others may write"
-        );
+        assert!(p.open(&link).is_none(), "a link in a directory others may write");
         let back = sub.join("back");
         let theirs = open.join("theirs");
         std::fs::copy(&dialog, &theirs).unwrap();
@@ -327,11 +295,7 @@ mod tests {
         std::fs::remove_file(&dialog).unwrap();
         d.file("auth-dialog", "#!/bin/sh\nexit 1\n", 0o777);
         let opened = std::fs::metadata(format!("/proc/self/fd/{}", program.fd())).unwrap();
-        assert_eq!(
-            opened.permissions().mode() & 0o777,
-            0o755,
-            "the file checked"
-        );
+        assert_eq!(opened.permissions().mode() & 0o777, 0o755, "the file checked");
     }
 
     #[test]

@@ -77,9 +77,7 @@ impl Rings {
 impl State {
     /// For a key the typing aids let through, `syms` its keysyms.
     pub fn locate_key(&mut self, code: u32, syms: &[u32], pressed: bool) {
-        let ctrl = syms
-            .iter()
-            .any(|&s| s == KEY_Control_L || s == KEY_Control_R);
+        let ctrl = syms.iter().any(|&s| s == KEY_Control_L || s == KEY_Control_R);
         // A Ctrl tap under a held button or finger is a drag's copy or move switch; under
         // StickyKeys it is a latch.
         let held = !self.key_input.ctrl_tap.buttons.is_empty() || self.devices.touch.any_down();
@@ -99,11 +97,7 @@ fn start(state: &mut State, now: Instant) {
     let node = state.scene.buffer_create(state.layers.overlay);
     state.scene.set_input(node, Input::Passthrough);
     state.scene.set_in_pictures(node, false);
-    state.locate_rings = Rings {
-        node: Some(node),
-        since: Some(now),
-        drawn: None,
-    };
+    state.locate_rings = Rings { node: Some(node), since: Some(now), drawn: None };
     frame_at(state, now);
 }
 
@@ -140,9 +134,7 @@ fn frame_at(state: &mut State, now: Instant) {
     let step = (t * 1000.0) as u32;
     let was = state.outputs_of_nodes(&[NodeId::from(node)]);
     let half = SIZE / 2;
-    state
-        .scene
-        .set_position(node, at.x.floor() as i32 - half, at.y.floor() as i32 - half);
+    state.scene.set_position(node, at.x.floor() as i32 - half, at.y.floor() as i32 - half);
     if state.locate_rings.drawn != Some((step, scale)) {
         let canvas = locate::rings(t, state.config.theme.colors.hilight, scale);
         upload_scaled(&mut state.scene, node, &canvas, scale);
@@ -221,16 +213,10 @@ mod tests {
         h.state.open_region(false);
         h.key(29, true);
         h.button(BTN_RIGHT, true);
-        assert!(
-            h.state.panels.region.is_none(),
-            "the overlay took the click"
-        );
+        assert!(h.state.panels.region.is_none(), "the overlay took the click");
         h.key(29, false);
         h.button(BTN_RIGHT, false);
-        assert_eq!(
-            h.state.locate_rings.node, None,
-            "Ctrl+click the overlay took"
-        );
+        assert_eq!(h.state.locate_rings.node, None, "Ctrl+click the overlay took");
         assert!(rang(&mut h).is_some(), "a lone tap after it rings");
     }
 

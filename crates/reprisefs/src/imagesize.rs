@@ -90,9 +90,7 @@ fn jpeg(head: &[u8]) -> Option<(u32, u32)> {
         }
         // The last Exif APP1 is the one that counts.
         if marker == 0xe1
-            && let Some(tiff) = head
-                .get(at + 2..at + len)
-                .and_then(|b| b.strip_prefix(b"Exif\0\0"))
+            && let Some(tiff) = head.get(at + 2..at + len).and_then(|b| b.strip_prefix(b"Exif\0\0"))
         {
             turned = exif_turned(tiff);
         }
@@ -267,11 +265,7 @@ fn is_heif(bytes: &[u8], own: &[&[u8; 4]], config: &[u8; 4]) -> bool {
         .filter_map(|(i, b)| (i != 1).then_some(b))
         .collect();
     let named = |names: &[&[u8; 4]]| brands.iter().any(|b| names.contains(b));
-    let configured = || {
-        bytes[..bytes.len().min(HEIF_HEAD)]
-            .windows(4)
-            .any(|w| w == config)
-    };
+    let configured = || bytes[..bytes.len().min(HEIF_HEAD)].windows(4).any(|w| w == config);
     named(own) || named(&[b"mif1", b"msf1"]) && configured()
 }
 
@@ -372,11 +366,7 @@ fn heif(head: &[u8]) -> Option<(u32, u32)> {
         let (wide_id, wide_index) = (*ipma.first()? != 0, ipma.get(3)? & 1 != 0);
         let mut at = 8;
         for _ in 0..u32_be(ipma, 4)? {
-            let id = if wide_id {
-                u32_be(ipma, at)?
-            } else {
-                u16_be(ipma, at)?.into()
-            };
+            let id = if wide_id { u32_be(ipma, at)? } else { u16_be(ipma, at)?.into() };
             at += if wide_id { 4 } else { 2 };
             let count = *ipma.get(at)?;
             at += 1;
@@ -467,10 +457,7 @@ mod tests {
     }
 
     fn ispe(w: u32, h: u32) -> Vec<u8> {
-        heif_box(
-            b"ispe",
-            &[[0; 4], w.to_be_bytes(), h.to_be_bytes()].concat(),
-        )
+        heif_box(b"ispe", &[[0; 4], w.to_be_bytes(), h.to_be_bytes()].concat())
     }
 
     /// An AVIF's first boxes: item 2 is primary with `props` after its `ispe` (the first property
@@ -479,9 +466,7 @@ mod tests {
     fn avif_with(w: u32, h: u32, props: &[Vec<u8>], ipma: bool) -> Vec<u8> {
         let ipco = heif_box(
             b"ipco",
-            &[&[ispe(64, 64), heif_box(b"irot", &[1]), ispe(w, h)], props]
-                .concat()
-                .concat(),
+            &[&[ispe(64, 64), heif_box(b"irot", &[1]), ispe(w, h)], props].concat().concat(),
         );
         let mut assoc = vec![0, 0, 0, 0, 0, 0, 0, 2, 0, 1, 2, 0x81, 0x82, 0, 2];
         assoc.push(1 + props.len() as u8);
@@ -490,12 +475,9 @@ mod tests {
             true => [ipco, heif_box(b"ipma", &assoc)].concat(),
             false => ipco,
         };
-        let meta = [
-            &[0, 0, 0, 0][..],
-            &heif_box(b"pitm", &[0, 0, 0, 0, 0, 2]),
-            &heif_box(b"iprp", &iprp),
-        ]
-        .concat();
+        let meta =
+            [&[0, 0, 0, 0][..], &heif_box(b"pitm", &[0, 0, 0, 0, 0, 2]), &heif_box(b"iprp", &iprp)]
+                .concat();
         let mut v = heif_box(b"ftyp", b"avif\0\0\0\0avifmif1miaf");
         v.extend(heif_box(b"meta", &meta));
         v.extend(heif_box(b"mdat", &[0; 16]));
@@ -573,12 +555,9 @@ mod tests {
         let mut ipma = vec![1, 0, 0, 1, 0xff, 0xff, 0xff, 0xff];
         ipma.resize(HEAD_BYTES - 200, 0);
         iprp.extend(heif_box(b"ipma", &ipma));
-        let meta = [
-            &[0, 0, 0, 0][..],
-            &heif_box(b"pitm", &[0, 0, 0, 0, 0, 2]),
-            &heif_box(b"iprp", &iprp),
-        ]
-        .concat();
+        let meta =
+            [&[0, 0, 0, 0][..], &heif_box(b"pitm", &[0, 0, 0, 0, 0, 2]), &heif_box(b"iprp", &iprp)]
+                .concat();
         let mut head = heif_box(b"ftyp", b"avif\0\0\0\0avifmif1miaf");
         head.extend(heif_box(b"meta", &meta));
         assert_eq!(dimensions(&head), None);
@@ -662,16 +641,8 @@ mod tests {
             (8, (600, 800)),
             (9, (800, 600)),
         ] {
-            assert_eq!(
-                dimensions(&jpeg_exif(exif_le(o), 800, 600)),
-                Some(want),
-                "JPEG {o}"
-            );
-            assert_eq!(
-                dimensions(&jpeg_exif(exif_be(o), 800, 600)),
-                Some(want),
-                "JPEG {o}"
-            );
+            assert_eq!(dimensions(&jpeg_exif(exif_le(o), 800, 600)), Some(want), "JPEG {o}");
+            assert_eq!(dimensions(&jpeg_exif(exif_be(o), 800, 600)), Some(want), "JPEG {o}");
             assert_eq!(dimensions(&png_exif(&exif_le(o))), Some(want), "PNG {o}");
         }
         let mut late = png_head(800, 600);
@@ -682,11 +653,7 @@ mod tests {
             late.extend(body);
             late.extend([0; 4]);
         }
-        assert_eq!(
-            dimensions(&late),
-            Some((800, 600)),
-            "an eXIf after IDAT is not read"
-        );
+        assert_eq!(dimensions(&late), Some((800, 600)), "an eXIf after IDAT is not read");
     }
 
     fn bmp_head(dib: u32, w: i32, h: i32) -> Vec<u8> {
@@ -754,11 +721,10 @@ mod tests {
             }
         }
         let mut v = vec![0xff, 0x0a];
-        v.extend(bits.chunks(8).map(|c| {
-            c.iter()
-                .enumerate()
-                .fold(0u8, |b, (i, &on)| b | u8::from(on) << i)
-        }));
+        v.extend(
+            bits.chunks(8)
+                .map(|c| c.iter().enumerate().fold(0u8, |b, (i, &on)| b | u8::from(on) << i)),
+        );
         v
     }
 
@@ -774,20 +740,9 @@ mod tests {
         assert_eq!(dimensions(&jxl_head(64, 48, 0)), Some((64, 48)));
         assert_eq!(dimensions(&jxl_head(256, 8, 0)), Some((256, 8)));
         assert_eq!(dimensions(&jxl_head(1921, 1081, 0)), Some((1921, 1081)));
-        assert_eq!(
-            dimensions(&jxl_head(20_000, 300_000, 0)),
-            Some((20_000, 300_000))
-        );
-        assert_eq!(
-            dimensions(&jxl_head(0, 1080, 5)),
-            Some((1920, 1080)),
-            "16:9"
-        );
-        assert_eq!(
-            dimensions(&jxl_head(0, 1000, 2)),
-            Some((1200, 1000)),
-            "12:10"
-        );
+        assert_eq!(dimensions(&jxl_head(20_000, 300_000, 0)), Some((20_000, 300_000)));
+        assert_eq!(dimensions(&jxl_head(0, 1080, 5)), Some((1920, 1080)), "16:9");
+        assert_eq!(dimensions(&jxl_head(0, 1000, 2)), Some((1200, 1000)), "12:10");
         let mut file = jxl_box(b"JXL ", &[0x0d, 0x0a, 0x87, 0x0a]);
         file.extend(jxl_box(b"ftyp", b"jxl \0\0\0\0jxl "));
         file.extend(jxl_box(b"jxll", &[5]));
@@ -800,11 +755,7 @@ mod tests {
         assert_eq!(dimensions(&parts), Some((640, 480)));
         let split = jxl_head(20_000, 20_000, 0);
         let mut joined = file[..file.len() - jxl_head(800, 600, 0).len() - 8].to_vec();
-        for (index, part) in [
-            (0u32, &split[..2]),
-            (1, &split[2..5]),
-            (0x8000_0002, &split[5..]),
-        ] {
+        for (index, part) in [(0u32, &split[..2]), (1, &split[2..5]), (0x8000_0002, &split[5..])] {
             let mut body = index.to_be_bytes().to_vec();
             body.extend(part);
             joined.extend(jxl_box(b"jxlp", &body));
@@ -893,18 +844,10 @@ mod tests {
     /// A TIFF of `pixels` bytes between its header and its IFD of `entries` (tag, type, value).
     fn tiff_file(big: bool, pixels: usize, entries: &[(u16, u16, u32)]) -> Vec<u8> {
         let short = |v: u16| {
-            if big {
-                v.to_be_bytes()
-            } else {
-                v.to_le_bytes()
-            }
+            if big { v.to_be_bytes() } else { v.to_le_bytes() }
         };
         let long = |v: u32| {
-            if big {
-                v.to_be_bytes()
-            } else {
-                v.to_le_bytes()
-            }
+            if big { v.to_be_bytes() } else { v.to_le_bytes() }
         };
         let mut v = if big { b"MM\0*" } else { b"II*\0" }.to_vec();
         v.extend(long(8 + pixels as u32));

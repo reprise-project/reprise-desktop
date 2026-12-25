@@ -9,9 +9,7 @@ reprisebus::test_session!();
 
 /// A folder the test session points `var` at.
 fn session(var: &str) -> PathBuf {
-    std::env::var_os(var)
-        .expect("set by the test session")
-        .into()
+    std::env::var_os(var).expect("set by the test session").into()
 }
 
 fn home() -> PathBuf {
@@ -20,9 +18,7 @@ fn home() -> PathBuf {
 
 /// A read-only copy named `name` in a fresh scratch folder, as Explorer leaves one.
 fn copy(name: &str, bytes: &[u8]) -> PathBuf {
-    let copy = archive::scratch(&archive::Store::Cache)
-        .expect("a scratch folder")
-        .join(name);
+    let copy = archive::scratch(&archive::Store::Cache).expect("a scratch folder").join(name);
     std::fs::write(&copy, bytes).expect("write the copy");
     std::fs::set_permissions(&copy, std::fs::Permissions::from_mode(0o400)).expect("chmod");
     copy
@@ -59,10 +55,7 @@ fn a_background_from_a_compressed_folder_is_kept_in_the_data_dir() {
     let own = plain("dunes.png", b"mine");
     assert_eq!(archivecopy::lasting_background(&own).expect("own"), own);
     let around = session("XDG_CACHE_HOME").join("reprise/archives/../../docs/dunes.png");
-    assert_eq!(
-        archivecopy::lasting_background(&around).expect("own"),
-        around
-    );
+    assert_eq!(archivecopy::lasting_background(&around).expect("own"), around);
 }
 
 #[test]
@@ -105,14 +98,8 @@ fn a_copy_out_of_a_copied_compressed_folder_names_both_that_one_and_the_outer() 
         made => made.expect("mark the scratch folder"),
     }
     archivecopy::set_origin(&inner, &middle, Path::new("sub/a.txt")).expect("mark");
-    assert_eq!(
-        archivecopy::holder(&middle),
-        Some((zip.to_path_buf(), "docs/middle.zip".into()))
-    );
-    assert_eq!(
-        archivecopy::holder(&inner),
-        Some((middle, "sub/a.txt".into()))
-    );
+    assert_eq!(archivecopy::holder(&middle), Some((zip.to_path_buf(), "docs/middle.zip".into())));
+    assert_eq!(archivecopy::holder(&inner), Some((middle, "sub/a.txt".into())));
     assert_eq!(archivecopy::origin(&inner).as_deref(), Some(zip));
     assert_eq!(
         archivecopy::origin_entry(&inner),
@@ -197,11 +184,7 @@ fn a_copy_out_of_an_archive_inside_another_names_the_outer_one() {
     let notes = copy("notes.txt", b"inside");
     archivecopy::set_origin(&notes, &inner, Path::new("notes.txt")).expect("mark");
     assert_eq!(archivecopy::origin(&notes).as_deref(), Some(outer));
-    assert_eq!(
-        archivecopy::origin_entry(&notes),
-        None,
-        "no entry of the outer zip"
-    );
+    assert_eq!(archivecopy::origin_entry(&notes), None, "no entry of the outer zip");
     assert_eq!(
         archivecopy::dialog_folder(&notes).as_deref(),
         Some(Path::new("/home/user/Downloads"))
@@ -232,9 +215,7 @@ fn a_kept_background_leaves_no_temp_file_behind() {
     assert_eq!(names, vec!["moon.png".to_string()]);
     assert_eq!(std::fs::read(&kept).expect("read"), b"full");
     assert_eq!(
-        std::fs::metadata(&kept)
-            .map(|m| std::os::unix::fs::MetadataExt::nlink(&m))
-            .ok(),
+        std::fs::metadata(&kept).map(|m| std::os::unix::fs::MetadataExt::nlink(&m)).ok(),
         Some(1)
     );
 }

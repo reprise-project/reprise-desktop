@@ -18,9 +18,8 @@ pub use reprisefs::filechild::Choice;
 
 /// The form ids of the rows shown: at most eight (a form id is `'static`); more
 /// choices are dropped.
-const IDS: [&str; 8] = [
-    "choice0", "choice1", "choice2", "choice3", "choice4", "choice5", "choice6", "choice7",
-];
+const IDS: [&str; 8] =
+    ["choice0", "choice1", "choice2", "choice3", "choice4", "choice5", "choice6", "choice7"];
 const LABEL_IDS: [&str; 8] = [
     "choice0-label",
     "choice1-label",
@@ -81,12 +80,7 @@ pub fn parse_choices(v: &Variant<'_>) -> Vec<Choice> {
                     Vec::new()
                 }
             };
-            Some(Choice {
-                id,
-                label,
-                options,
-                initial: string(f.get(3)).unwrap_or_default(),
-            })
+            Some(Choice { id, label, options, initial: string(f.get(3)).unwrap_or_default() })
         })
         .collect()
 }
@@ -162,22 +156,13 @@ pub fn labelled_rows(
             bottom = y + CHECK;
             y += CHECK_PITCH;
         } else {
-            let names: Vec<String> = c
-                .options
-                .iter()
-                .map(|(_, l)| crate::dialog::one_line(l))
-                .collect();
+            let names: Vec<String> =
+                c.options.iter().map(|(_, l)| crate::dialog::one_line(l)).collect();
             let names: Vec<&str> = names.iter().map(String::as_str).collect();
-            let start = c
-                .options
-                .iter()
-                .position(|(id, _)| *id == c.initial)
-                .unwrap_or(0);
+            let start = c.options.iter().position(|(id, _)| *id == c.initial).unwrap_or(0);
             let combo = Combo::new(&names, start, names.len().min(DROP_ROWS));
             let probe = Rect::new(0, 0, w, COMBO_H);
-            let inset = w - combo::layout(&combo, probe, &ControlMetrics::CLASSIC)
-                .text
-                .width;
+            let inset = w - combo::layout(&combo, probe, &ControlMetrics::CLASSIC).text.width;
             let widest = names.iter().map(|n| text.measure(n, false, px)).max();
             let need = u.design(widest.unwrap_or(0)) + inset;
             let label_y = y + (COMBO_H - LINE_H) / 2;
@@ -288,11 +273,7 @@ mod tests {
         let c = f.item("choice1").unwrap().rect;
         assert_eq!(c.y, 110, "combo row one check pitch (20) lower");
         assert_eq!(c.x + c.width, 380, "combo ends at the column's right edge");
-        assert_eq!(
-            f.item("choice1-label").unwrap().rect.x,
-            54,
-            "combo label at the text column"
-        );
+        assert_eq!(f.item("choice1-label").unwrap().rect.x, 54, "combo label at the text column");
         assert_eq!(bottom, 131, "bottom is the combo's (110 + 21)");
     }
 
@@ -302,10 +283,7 @@ mod tests {
     fn a_combo_takes_the_room_only_for_an_option_that_needs_it() {
         let text = TextRenderer::load(&FontConfig::default());
         let long = Choice {
-            options: vec![(
-                "w".into(),
-                "Western European (Windows-1252, ISO-8859-15)".into(),
-            )],
+            options: vec![("w".into(), "Western European (Windows-1252, ISO-8859-15)".into())],
             ..combo("enc", "a")
         };
         let (items, _) = choice_rows(
@@ -325,28 +303,11 @@ mod tests {
     #[test]
     fn a_file_dialog_row_is_keyed_and_its_combo_lines_up_with_the_fields() {
         let text = TextRenderer::load(&FontConfig::default());
-        let named = |label: &str, id: &str| Choice {
-            label: label.into(),
-            ..combo(id, "a")
-        };
-        let cs = [
-            check("keep", "true"),
-            named("Encoding", "enc"),
-            named("Line endings:", "end"),
-        ];
-        let labels = Labels::Column {
-            x: 102,
-            taken: vec!['i', 'n', 't', 'o'],
-        };
-        let (items, _) = labelled_rows(
-            &cs,
-            (195, 451),
-            (246, 354),
-            labels,
-            &text,
-            11,
-            TextUnits::ONE,
-        );
+        let named = |label: &str, id: &str| Choice { label: label.into(), ..combo(id, "a") };
+        let cs = [check("keep", "true"), named("Encoding", "enc"), named("Line endings:", "end")];
+        let labels = Labels::Column { x: 102, taken: vec!['i', 'n', 't', 'o'] };
+        let (items, _) =
+            labelled_rows(&cs, (195, 451), (246, 354), labels, &text, 11, TextUnits::ONE);
         let f = Form::new(items);
         let label = |id: &str| match &f.item(id).unwrap().control {
             Control::Label { text, .. } => text.clone(),
@@ -359,54 +320,30 @@ mod tests {
         let r = f.item("choice1-label").unwrap().rect;
         assert_eq!((r.x, r.right()), (102, 195), "the label column");
         let c = f.item("choice1").unwrap().rect;
-        assert_eq!(
-            (c.x, c.right()),
-            (195, 195 + 246),
-            "the fields' x and width"
-        );
+        assert_eq!((c.x, c.right()), (195, 195 + 246), "the fields' x and width");
     }
 
     #[test]
     fn long_labels_keep_their_whole_text_and_a_combo_keeps_its_need() {
         let text = TextRenderer::load(&FontConfig::default());
         let words = "Open the exported picture in the image viewer once it is written to disk";
-        let check = Choice {
-            label: words.into(),
-            ..check("open", "true")
-        };
-        let labelled = Choice {
-            label: words.into(),
-            ..combo("mode", "a")
-        };
-        let (items, _) = choice_rows(
-            &[check, labelled],
-            (0, 0),
-            246,
-            354,
-            &text,
-            11,
-            TextUnits::ONE,
-        );
+        let check = Choice { label: words.into(), ..check("open", "true") };
+        let labelled = Choice { label: words.into(), ..combo("mode", "a") };
+        let (items, _) =
+            choice_rows(&[check, labelled], (0, 0), 246, 354, &text, 11, TextUnits::ONE);
         let f = Form::new(items);
         let Control::Check { label, .. } = &f.item("choice0").unwrap().control else {
             panic!("a check box");
         };
         assert_eq!(label, words, "the check box's label keeps its whole text");
-        assert_eq!(
-            f.item("choice0").unwrap().rect.width,
-            354,
-            "the rect spans the room"
-        );
+        assert_eq!(f.item("choice0").unwrap().rect.width, 354, "the rect spans the room");
         let Control::Label { text: shown, .. } = &f.item("choice1-label").unwrap().control else {
             panic!("a label");
         };
         assert_eq!(shown, words, "the combo's label keeps its whole text");
         let combo = f.item("choice1").unwrap().rect;
         assert_eq!(combo.right(), 354, "the combo ends at the room's edge");
-        assert!(
-            combo.width >= text.measure("Second", false, 11) + 20,
-            "and keeps its need"
-        );
+        assert!(combo.width >= text.measure("Second", false, 11) + 20, "and keeps its need");
     }
 
     #[test]
@@ -416,10 +353,7 @@ mod tests {
         use reprisekit::theme::Theme;
         let text = TextRenderer::load(&FontConfig::default());
         let words = "Character encoding used to read the picture metadata of every file";
-        let labelled = Choice {
-            label: words.into(),
-            ..combo("enc", "a")
-        };
+        let labelled = Choice { label: words.into(), ..combo("enc", "a") };
         let at = (195, 451);
         let (items, _) = choice_rows(&[labelled], at, 246, 354, &text, 11, TextUnits::ONE);
         let mut f = Form::new(items);
@@ -450,10 +384,7 @@ mod tests {
         use reprisekit::theme::Theme;
         let text = TextRenderer::load(&FontConfig::default());
         let words = "Open the exported picture in the image viewer once it is written to disk";
-        let long = Choice {
-            label: words.into(),
-            ..check("open", "true")
-        };
+        let long = Choice { label: words.into(), ..check("open", "true") };
         let at = (195, 451);
         let (items, _) = choice_rows(&[long], at, 246, 354, &text, 11, TextUnits::ONE);
         let mut f = Form::new(items);
@@ -504,11 +435,7 @@ mod tests {
         let many: Vec<Choice> = (0..10).map(|i| check(&format!("c{i}"), "false")).collect();
         let (f, _) = rows(&many);
         assert!(f.item("choice7").is_some());
-        assert_eq!(
-            choice_answers(&many, &f).len(),
-            8,
-            "the answers cover the shown rows"
-        );
+        assert_eq!(choice_answers(&many, &f).len(), 8, "the answers cover the shown rows");
     }
 
     #[test]

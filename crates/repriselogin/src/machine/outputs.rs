@@ -124,11 +124,7 @@ impl LoginMode {
             None => (s, None),
         };
         let (w, h) = size.split_once('x').ok_or_else(bad)?;
-        let side = |v: &str| {
-            v.parse::<u32>()
-                .ok()
-                .filter(|n| (1..=MAX_MODE_SIDE).contains(n))
-        };
+        let side = |v: &str| v.parse::<u32>().ok().filter(|n| (1..=MAX_MODE_SIDE).contains(n));
         let (Some(width), Some(height)) = (side(w), side(h)) else {
             return Err(bad());
         };
@@ -142,11 +138,7 @@ impl LoginMode {
             }
             None => None,
         };
-        Ok(LoginMode {
-            width,
-            height,
-            refresh_mhz,
-        })
+        Ok(LoginMode { width, height, refresh_mhz })
     }
 
     /// The bounds `parse` takes; the refresh is at most 1000 Hz.
@@ -154,9 +146,7 @@ impl LoginMode {
         let side = 1..=MAX_MODE_SIDE;
         side.contains(&self.width)
             && side.contains(&self.height)
-            && self
-                .refresh_mhz
-                .is_none_or(|r| (1..=1_000_000).contains(&r))
+            && self.refresh_mhz.is_none_or(|r| (1..=1_000_000).contains(&r))
     }
 }
 
@@ -236,8 +226,7 @@ impl Transform {
 
 fn connector(s: &str) -> bool {
     (1..=32).contains(&s.len())
-        && s.bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(&b))
+        && s.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(&b))
 }
 
 /// 1 to 4 in quarter steps.
@@ -274,9 +263,7 @@ fn output(table: &toml::Table, at: usize, warnings: &mut Vec<String>) -> Option<
     let name = match table.get("name").map(|v| v.as_str()) {
         Some(Some(s)) if connector(s) => s,
         Some(Some(s)) => {
-            warnings.push(format!(
-                "outputs[{at}].name: \"{s}\" is not a connector name"
-            ));
+            warnings.push(format!("outputs[{at}].name: \"{s}\" is not a connector name"));
             return None;
         }
         Some(None) => {
@@ -326,10 +313,7 @@ pub(super) fn parse(value: &toml::Value, warnings: &mut Vec<String>) -> Vec<Logi
         return Vec::new();
     };
     if tables.len() > MAX_OUTPUTS {
-        warnings.push(format!(
-            "outputs: {} tables, more than {MAX_OUTPUTS}",
-            tables.len()
-        ));
+        warnings.push(format!("outputs: {} tables, more than {MAX_OUTPUTS}", tables.len()));
         return Vec::new();
     }
     let mut outputs: Vec<LoginOutput> = Vec::new();
@@ -402,20 +386,13 @@ mod tests {
             [
                 LoginOutput {
                     name: "DP-1".into(),
-                    mode: Some(LoginMode {
-                        width: 2560,
-                        height: 1440,
-                        refresh_mhz: Some(143_912),
-                    }),
+                    mode: Some(LoginMode { width: 2560, height: 1440, refresh_mhz: Some(143_912) }),
                     quarters: 5,
                     transform: Transform::Rotate90,
                     position: Some((-1440, 0)),
                     primary: true,
                 },
-                LoginOutput {
-                    quarters: 8,
-                    ..LoginOutput::named("eDP-1")
-                },
+                LoginOutput { quarters: 8, ..LoginOutput::named("eDP-1") },
             ]
         );
     }
@@ -426,10 +403,7 @@ mod tests {
             let (got, warnings) =
                 outputs(&format!("[[outputs]]\nname = \"DP-1\"\nscale = {bad}\n"));
             assert_eq!(warnings.len(), 1, "scale = {bad}: {warnings:?}");
-            assert!(
-                warnings[0].starts_with("outputs[0].scale: "),
-                "{warnings:?}"
-            );
+            assert!(warnings[0].starts_with("outputs[0].scale: "), "{warnings:?}");
             assert_eq!(got, [LoginOutput::named("DP-1")], "scale = {bad} stays 1");
         }
         let (got, warnings) = outputs("[[outputs]]\nname = \"DP-1\"\nscale = 4\n");
@@ -440,18 +414,14 @@ mod tests {
     #[test]
     fn an_unknown_transform_is_refused() {
         let (got, warnings) = outputs("[[outputs]]\nname = \"DP-1\"\ntransform = \"45\"\n");
-        assert_eq!(
-            warnings,
-            ["outputs[0].transform: \"45\" is not a transform"]
-        );
+        assert_eq!(warnings, ["outputs[0].transform: \"45\" is not a transform"]);
         assert_eq!(got[0].transform, Transform::Normal);
     }
 
     #[test]
     fn more_than_sixteen_outputs_are_refused_whole() {
-        let many: String = (0..=MAX_OUTPUTS)
-            .map(|n| format!("[[outputs]]\nname = \"DP-{n}\"\n"))
-            .collect();
+        let many: String =
+            (0..=MAX_OUTPUTS).map(|n| format!("[[outputs]]\nname = \"DP-{n}\"\n")).collect();
         let (got, warnings) = outputs(&many);
         assert_eq!(warnings, ["outputs: 17 tables, more than 16"]);
         assert!(got.is_empty(), "{got:?}");
@@ -467,10 +437,7 @@ mod tests {
              [[outputs]]\nname = \"DP-2\"\nposition = [1, 2, 3]\nmode = \"1920x1080@0\"\n",
         );
         assert_eq!(warnings.len(), 4, "{warnings:?}");
-        assert_eq!(
-            got,
-            [LoginOutput::named("DP-1"), LoginOutput::named("DP-2")]
-        );
+        assert_eq!(got, [LoginOutput::named("DP-1"), LoginOutput::named("DP-2")]);
         let (got, warnings) = outputs("[[outputs]]\nname = \"DP-1\"\nposition = [-65536, 65536]\n");
         assert!(warnings.is_empty(), "{warnings:?}");
         assert_eq!(got[0].position, Some((-65536, 65536)));
@@ -489,10 +456,7 @@ mod tests {
         assert_eq!(
             got,
             [
-                LoginOutput {
-                    primary: true,
-                    ..LoginOutput::named("DP-1")
-                },
+                LoginOutput { primary: true, ..LoginOutput::named("DP-1") },
                 LoginOutput::named("DP-2"),
             ]
         );
@@ -506,11 +470,7 @@ mod tests {
             outputs: vec![
                 LoginOutput {
                     name: "HDMI-A-1".into(),
-                    mode: Some(LoginMode {
-                        width: 1920,
-                        height: 1080,
-                        refresh_mhz: Some(59_940),
-                    }),
+                    mode: Some(LoginMode { width: 1920, height: 1080, refresh_mhz: Some(59_940) }),
                     quarters: 6,
                     transform: Transform::Flipped270,
                     position: Some((1920, -200)),
@@ -518,11 +478,7 @@ mod tests {
                 },
                 LoginOutput::named("eDP-1"),
                 LoginOutput {
-                    mode: Some(LoginMode {
-                        width: 800,
-                        height: 600,
-                        refresh_mhz: Some(60_000),
-                    }),
+                    mode: Some(LoginMode { width: 800, height: 600, refresh_mhz: Some(60_000) }),
                     ..LoginOutput::named("DP-3")
                 },
             ],
@@ -539,10 +495,7 @@ mod tests {
         for t in Transform::ALL {
             assert_eq!(Transform::parse(t.name()), Some(t));
             assert_eq!(Transform::from_wl(t.wl()), t);
-            assert_eq!(
-                serde_json::to_string(&t).unwrap(),
-                format!("\"{}\"", t.name())
-            );
+            assert_eq!(serde_json::to_string(&t).unwrap(), format!("\"{}\"", t.name()));
         }
         assert_eq!(Transform::from_wl(5), Transform::Flipped90);
         assert_eq!(Transform::from_wl(99), Transform::Normal);
@@ -551,11 +504,7 @@ mod tests {
     fn shown(name: &str, (width, height): (u32, u32), quarters: u8) -> ShownOutput {
         ShownOutput {
             name: name.into(),
-            mode: LoginMode {
-                width,
-                height,
-                refresh_mhz: Some(60_000),
-            },
+            mode: LoginMode { width, height, refresh_mhz: Some(60_000) },
             quarters,
             monitor: String::new(),
         }
@@ -565,10 +514,7 @@ mod tests {
 
     #[test]
     fn a_shown_layout_takes_what_an_outputs_table_could_hold() {
-        assert!(ShownOutput::layout_ok(&[
-            shown("DP-1", FHD, 4),
-            shown("eDP-1", (2880, 1800), 8)
-        ]));
+        assert!(ShownOutput::layout_ok(&[shown("DP-1", FHD, 4), shown("eDP-1", (2880, 1800), 8)]));
         assert!(ShownOutput::layout_ok(&[]));
         for bad in [
             vec![shown("DP 1", FHD, 4)],
@@ -578,28 +524,20 @@ mod tests {
             vec![shown("DP-1", FHD, 3)],
             vec![shown("DP-1", FHD, 17)],
             vec![shown("DP-1", FHD, 4), shown("DP-1", (1280, 1024), 4)],
-            (0..=MAX_OUTPUTS)
-                .map(|i| shown(&format!("DP-{i}"), FHD, 4))
-                .collect(),
+            (0..=MAX_OUTPUTS).map(|i| shown(&format!("DP-{i}"), FHD, 4)).collect(),
         ] {
             assert!(!ShownOutput::layout_ok(&bad), "{bad:?} is refused");
         }
         let mut fast = shown("DP-1", FHD, 4);
         fast.mode.refresh_mhz = Some(1_000_001);
-        assert!(
-            !ShownOutput::layout_ok(&[fast]),
-            "a refresh past 1000 Hz is refused"
-        );
+        assert!(!ShownOutput::layout_ok(&[fast]), "a refresh past 1000 Hz is refused");
         for (monitor, ok) in [
             ("Dell|U2720Q|A1B2".to_string(), true),
             ("x".repeat(MAX_MONITOR), true),
             ("x".repeat(MAX_MONITOR + 1), false),
             ("Dell\n|U2720Q|".to_string(), false),
         ] {
-            let o = ShownOutput {
-                monitor: monitor.clone(),
-                ..shown("DP-1", FHD, 4)
-            };
+            let o = ShownOutput { monitor: monitor.clone(), ..shown("DP-1", FHD, 4) };
             assert_eq!(ShownOutput::layout_ok(&[o]), ok, "{monitor:?}");
         }
     }
@@ -633,11 +571,7 @@ mod tests {
         assert_eq!(
             shown("eDP-1", (2880, 1800), 6).login(),
             LoginOutput {
-                mode: Some(LoginMode {
-                    width: 2880,
-                    height: 1800,
-                    refresh_mhz: Some(60_000),
-                }),
+                mode: Some(LoginMode { width: 2880, height: 1800, refresh_mhz: Some(60_000) }),
                 quarters: 6,
                 ..LoginOutput::named("eDP-1")
             }

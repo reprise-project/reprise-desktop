@@ -21,16 +21,10 @@ fn computer_lists_the_cached_drives() {
     }];
 
     ex.go(Place::Computer, &mut ctx);
-    assert!(
-        ex.items.iter().any(|it| it.path == stick),
-        "Computer lists /run/media/u/STICK"
-    );
+    assert!(ex.items.iter().any(|it| it.path == stick), "Computer lists /run/media/u/STICK");
     ex.fill_node(vec![0, 2], &mut ctx);
     let computer = ex.tree.node(&[0, 2]).expect("Computer's node");
-    assert!(
-        computer.children.iter().any(|n| n.label == "STICK"),
-        "the tree lists STICK"
-    );
+    assert!(computer.children.iter().any(|n| n.label == "STICK"), "the tree lists STICK");
 }
 
 #[test]
@@ -53,46 +47,23 @@ fn the_desktop_holds_documents_home_computer_network_and_the_bin() {
     let dir = tempfile::tempdir().expect("a temp dir");
     let mut ctx = test_ctx();
     let ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
-    let kids: Vec<Place> = ex.tree.roots[0]
-        .children
-        .iter()
-        .map(|n| ex.tree_places[n.id as usize].clone())
-        .collect();
+    let kids: Vec<Place> =
+        ex.tree.roots[0].children.iter().map(|n| ex.tree_places[n.id as usize].clone()).collect();
     assert_eq!(
         kids[..5],
-        [
-            Place::Documents,
-            Place::Home,
-            Place::Computer,
-            Place::network(),
-            Place::RecycleBin
-        ]
+        [Place::Documents, Place::Home, Place::Computer, Place::network(), Place::RecycleBin]
     );
     assert!(
         kids[5..].iter().all(|p| matches!(p, Place::Folder(_))),
         "the rest are the Desktop folder's subfolders: {kids:?}"
     );
-    let labels: Vec<&str> = ex.tree.roots[0].children[..5]
-        .iter()
-        .map(|n| n.label.as_str())
-        .collect();
+    let labels: Vec<&str> =
+        ex.tree.roots[0].children[..5].iter().map(|n| n.label.as_str()).collect();
     let home = reprisefs::places::home_label();
-    assert_eq!(
-        labels,
-        [
-            "Documents",
-            home.as_str(),
-            "Computer",
-            "Network",
-            "Recycle Bin"
-        ]
-    );
+    assert_eq!(labels, ["Documents", home.as_str(), "Computer", "Network", "Recycle Bin"]);
 
-    let drop: Vec<&Place> = ex
-        .address_places
-        .iter()
-        .filter(|p| !matches!(p, Place::Folder(_)))
-        .collect();
+    let drop: Vec<&Place> =
+        ex.address_places.iter().filter(|p| !matches!(p, Place::Folder(_))).collect();
     assert_eq!(
         drop,
         [
@@ -123,10 +94,7 @@ fn computer_sorts_within_its_groups() {
         used: 0,
         twin: false,
     };
-    ex.drives = vec![
-        drive("/run/media/u/STICK", "AAA", true),
-        drive("/", "AAB", false),
-    ];
+    ex.drives = vec![drive("/run/media/u/STICK", "AAA", true), drive("/", "AAB", false)];
     ex.sv.sort = Some((0, true));
 
     ex.go(Place::Computer, &mut ctx);
@@ -139,11 +107,7 @@ fn computer_sorts_within_its_groups() {
         std::env::var_os("HOME").map(PathBuf::from),
         "the documents folder heads Files Stored on This Computer"
     );
-    assert_eq!(
-        first_of("Hard Disk Drives"),
-        Some(PathBuf::from("/")),
-        "/ heads Hard Disk Drives"
-    );
+    assert_eq!(first_of("Hard Disk Drives"), Some(PathBuf::from("/")), "/ heads Hard Disk Drives");
     assert_eq!(
         first_of("Devices with Removable Storage"),
         Some(PathBuf::from("/run/media/u/STICK")),
@@ -160,11 +124,7 @@ fn computer_gains_and_loses_a_locked_stick_as_udisks_reports_it() {
     let listed = |ex: &Explorer| ex.items.iter().any(|it| it.path == stick);
     let plugged = Snapshot {
         filesystems: Vec::new(),
-        disks: vec![Disk {
-            path: "/drives/stick".into(),
-            removable: true,
-            ..Default::default()
-        }],
+        disks: vec![Disk { path: "/drives/stick".into(), removable: true, ..Default::default() }],
         volumes: vec![Volume {
             path: "/block/sdx".into(),
             device: "/dev/sdx".into(),
@@ -181,11 +141,7 @@ fn computer_gains_and_loses_a_locked_stick_as_udisks_reports_it() {
     assert!(listed(&ex), "the locked stick is listed once plugged in");
 
     let reply = ex.volumes_changed(plugged, &mut ctx);
-    assert_eq!(
-        reply,
-        Reply::none(),
-        "an unchanged snapshot re-lists nothing"
-    );
+    assert_eq!(reply, Reply::none(), "an unchanged snapshot re-lists nothing");
 
     ex.volumes_changed(Snapshot::default(), &mut ctx);
     assert!(!listed(&ex), "the stick's row goes once it is pulled out");
@@ -211,11 +167,7 @@ fn a_udisks_snapshot_that_lands_after_the_drive_scan_marks_its_mounted_stick_rem
     }];
     let snap = Snapshot {
         filesystems: Vec::new(),
-        disks: vec![Disk {
-            path: "/drives/stick".into(),
-            removable: true,
-            ..Default::default()
-        }],
+        disks: vec![Disk { path: "/drives/stick".into(), removable: true, ..Default::default() }],
         volumes: vec![Volume {
             path: "/block/sdz1".into(),
             device: "/dev/sdz1".into(),
@@ -275,10 +227,7 @@ fn computer_lists_while_udisks_does_not_answer() {
     ex.go(Place::Computer, &mut ctx);
     let took = start.elapsed();
     drop(bus);
-    assert!(
-        took < UNANSWERED / 2,
-        "Computer lists without waiting out the call, took {took:?}"
-    );
+    assert!(took < UNANSWERED / 2, "Computer lists without waiting out the call, took {took:?}");
 }
 
 #[test]
@@ -304,18 +253,11 @@ fn computer_and_the_folders_tree_gain_and_lose_a_mounted_disk_image() {
             ..Default::default()
         }],
     };
-    let listed = |ex: &Explorer| {
-        ex.items
-            .iter()
-            .any(|it| it.path == mount && it.drive.is_some())
-    };
+    let listed = |ex: &Explorer| ex.items.iter().any(|it| it.path == mount && it.drive.is_some());
 
     ex.volumes_changed(mounted, &mut ctx);
     assert!(listed(&ex), "the image is a drive row in Computer");
-    assert!(
-        ex.drive_mounts.contains(&mount),
-        "and under Computer in the tree"
-    );
+    assert!(ex.drive_mounts.contains(&mount), "and under Computer in the tree");
 
     ex.volumes_changed(Snapshot::default(), &mut ctx);
     assert!(!listed(&ex), "ejected, its row goes");
@@ -363,18 +305,13 @@ fn a_phone_not_mounted_has_a_node_under_computer_that_mounts_on_opening() {
         name: DeviceName("Pixel 7".into()),
     };
     let at = ex.tree_path_of(&Place::Computer).expect("a Computer node");
-    let i = (computer_nodes(&ex).iter())
-        .position(|p| *p == address)
-        .expect("the phone's node");
+    let i = (computer_nodes(&ex).iter()).position(|p| *p == address).expect("the phone's node");
     let node = ex.tree.node(&at).expect("the Computer node");
     let labels: Vec<&str> = node.children.iter().map(|n| n.label.as_str()).collect();
     let rows: Vec<&str> = ex.items.iter().map(|it| it.name.as_str()).collect();
     assert_eq!(labels, rows);
     assert_eq!(labels[i], "Pixel 7");
-    assert!(
-        !node.children[i].has_children,
-        "nothing to list till it mounts"
-    );
+    assert!(!node.children[i].has_children, "nothing to list till it mounts");
 
     ex.tree.selected = Some([at.as_slice(), &[i]].concat());
     assert_eq!(ex.node_folder(), None, "the phone's node is no folder");
@@ -387,10 +324,7 @@ fn a_phone_not_mounted_has_a_node_under_computer_that_mounts_on_opening() {
 
 #[test]
 fn a_phone_node_opened_after_a_mount_opens_it_and_after_an_unplug_goes() {
-    let gvfs = tempfile::Builder::new()
-        .prefix("tree")
-        .tempdir()
-        .expect("a temp dir");
+    let gvfs = tempfile::Builder::new().prefix("tree").tempdir().expect("a temp dir");
     let at = gvfs.path().join("mtp:host=Google_Pixel_7_2A0F");
     std::fs::create_dir_all(at.join("Internal shared storage")).expect("mkdir");
     let mut ctx = test_ctx();
@@ -419,9 +353,7 @@ fn a_phone_node_opened_after_a_mount_opens_it_and_after_an_unplug_goes() {
     }];
     ex.go(node.clone(), &mut ctx);
     let mounted = Place::Folder(at.clone());
-    wake_until(&mut ex, &mut ctx, |ex| {
-        ex.place == mounted && ex.filling.is_empty()
-    });
+    wake_until(&mut ex, &mut ctx, |ex| ex.place == mounted && ex.filling.is_empty());
 
     ex.shares.shares.clear();
     ex.portable.clear();
@@ -441,25 +373,16 @@ fn a_phone_node_opened_after_a_mount_opens_it_and_after_an_unplug_goes() {
 
 #[test]
 fn a_phone_just_mounted_is_not_walked_to_through_local_disk() {
-    let gvfs = tempfile::Builder::new()
-        .prefix("tree")
-        .tempdir()
-        .expect("a temp dir");
+    let gvfs = tempfile::Builder::new().prefix("tree").tempdir().expect("a temp dir");
     let at = gvfs.path().join("mtp:host=Google_Pixel_7_2A0F");
     std::fs::create_dir_all(at.join("Internal shared storage")).expect("mkdir");
     let mut ctx = test_ctx();
     let mut ex = test_explorer(Place::Computer, &mut ctx);
     let here = Place::Folder(at.clone());
     ex.open_mounted(at.clone(), &mut ctx);
-    wake_until(&mut ex, &mut ctx, |ex| {
-        ex.place == here && ex.filling.is_empty()
-    });
+    wake_until(&mut ex, &mut ctx, |ex| ex.place == here && ex.filling.is_empty());
     let picked = (ex.tree.selected.as_ref()).and_then(|p| ex.place_of(p));
-    assert_eq!(
-        picked,
-        Some(Place::Computer),
-        "the tree waits under Computer"
-    );
+    assert_eq!(picked, Some(Place::Computer), "the tree waits under Computer");
     assert_eq!(
         ex.tree_path_of(&Place::Folder(gvfs.path().to_path_buf())),
         None,
@@ -505,61 +428,34 @@ fn computers_tree_node_lists_home_the_drives_and_an_unmounted_cd_as_the_view_doe
     assert!(computer_nodes(&ex).contains(&sr0));
 
     let mut cd = at.clone();
-    cd.push(
-        computer_nodes(&ex)
-            .iter()
-            .position(|p| *p == sr0)
-            .expect("the CD's node"),
-    );
+    cd.push(computer_nodes(&ex).iter().position(|p| *p == sr0).expect("the CD's node"));
     ex.tree.selected = Some(cd);
-    assert_eq!(
-        ex.node_folder(),
-        None,
-        "the CD's node is no folder to copy or delete"
-    );
+    assert_eq!(ex.node_folder(), None, "the CD's node is no folder to copy or delete");
     assert_eq!(ex.node_pin_dir(), None, "nor to pin");
 
     ex.go(sr0, &mut ctx);
-    assert_eq!(
-        ex.place,
-        Place::Computer,
-        "the device is mounted, never listed"
-    );
+    assert_eq!(ex.place, Place::Computer, "the device is mounted, never listed");
 }
 
 /// The walk to the folder would reach its other node first.
 #[test]
 fn a_folder_picked_in_the_tree_opens_as_the_view_goes_there() {
     // A temp dir's default name is hidden, and the tree leaves it out.
-    let dir = (tempfile::Builder::new().prefix("tree"))
-        .tempdir()
-        .expect("a temp dir");
+    let dir = (tempfile::Builder::new().prefix("tree")).tempdir().expect("a temp dir");
     let mut ctx = test_ctx();
     let (mut ex, sub, first, twin) = super::listing::twin_nodes(dir.path(), &mut ctx);
     ex.tree.selected = Some(twin.clone());
     ex.go(sub, &mut ctx);
-    assert_eq!(
-        ex.tree.selected,
-        Some(twin.clone()),
-        "the picked node stays picked"
-    );
-    assert!(
-        ex.tree.node(&twin).is_some_and(|n| n.expanded),
-        "it is open"
-    );
+    assert_eq!(ex.tree.selected, Some(twin.clone()), "the picked node stays picked");
+    assert!(ex.tree.node(&twin).is_some_and(|n| n.expanded), "it is open");
     assert_eq!(super::listing::kids(&ex, &twin), ["inner"]);
-    assert!(
-        ex.tree.node(&first).is_some_and(|n| !n.expanded),
-        "the walk's node stays shut"
-    );
+    assert!(ex.tree.node(&first).is_some_and(|n| !n.expanded), "the walk's node stays shut");
 }
 
 #[test]
 fn file_keys_on_an_unmounted_drives_node_leave_the_views_selection_alone() {
     use reprisekit::textedit::keysym;
-    let dir = (tempfile::Builder::new().prefix("tree"))
-        .tempdir()
-        .expect("a temp dir");
+    let dir = (tempfile::Builder::new().prefix("tree")).tempdir().expect("a temp dir");
     let a = dir.path().join("a.txt");
     std::fs::write(&a, "x").expect("write");
     let mut ctx = test_ctx();
@@ -569,26 +465,16 @@ fn file_keys_on_an_unmounted_drives_node_leave_the_views_selection_alone() {
     ex.volumes_changed(unmounted_cd(), &mut ctx);
     let sr0 = Place::Folder(PathBuf::from("/dev/sr0"));
     let computer = ex.tree_path_of(&Place::Computer).expect("a Computer node");
-    let cd = (computer_nodes(&ex).iter())
-        .position(|p| *p == sr0)
-        .expect("the CD's node");
+    let cd = (computer_nodes(&ex).iter()).position(|p| *p == sr0).expect("the CD's node");
     ex.tree.selected = Some([computer.as_slice(), &[cd]].concat());
     ex.focus = Focus::Tree;
     let windows = ex.children().len();
     let with = |sym, ctrl, alt| {
         let mut k = key_in(sym);
-        k.mods = repriseapp::Mods {
-            ctrl,
-            shift: false,
-            alt,
-        };
+        k.mods = repriseapp::Mods { ctrl, shift: false, alt };
         k
     };
-    for k in [
-        key_in(keysym::DELETE),
-        key_in(keysym::F2),
-        with('x' as u32, true, false),
-    ] {
+    for k in [key_in(keysym::DELETE), key_in(keysym::F2), with('x' as u32, true, false)] {
         ex.key(k, &mut ctx);
         assert!(ex.dialog().is_none(), "nothing asks");
         assert!(ex.sv.edit.is_none(), "no rename box");
@@ -650,19 +536,14 @@ fn a_drive_not_mounted_among_several_picked_is_named_as_left_out() {
     let Some(Dialog::Message { text, .. }) = ex.dialog() else {
         panic!("a box is up");
     };
-    let want = format!(
-        "{} is not mounted, so it was not opened.",
-        ex.items[cd].label()
-    );
+    let want = format!("{} is not mounted, so it was not opened.", ex.items[cd].label());
     assert!(text.to_string().starts_with(&want), "{text}");
 }
 
 #[test]
 fn enter_in_the_tree_opens_the_selected_node() {
     use reprisekit::textedit::keysym;
-    let dir = (tempfile::Builder::new().prefix("tree"))
-        .tempdir()
-        .expect("a temp dir");
+    let dir = (tempfile::Builder::new().prefix("tree")).tempdir().expect("a temp dir");
     std::fs::create_dir(dir.path().join("a")).expect("mkdir a");
     let mut ctx = test_ctx();
     let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
@@ -675,9 +556,7 @@ fn enter_in_the_tree_opens_the_selected_node() {
 
 #[test]
 fn a_name_typed_in_the_tree_opens_the_folder_it_starts() {
-    let dir = (tempfile::Builder::new().prefix("tree"))
-        .tempdir()
-        .expect("a temp dir");
+    let dir = (tempfile::Builder::new().prefix("tree")).tempdir().expect("a temp dir");
     for name in ["Archive", "Forr\u{e1}s 2", "Forr\u{e1}s MIX"] {
         std::fs::create_dir(dir.path().join(name)).expect("mkdir");
     }
@@ -700,10 +579,7 @@ fn a_name_typed_in_the_tree_opens_the_folder_it_starts() {
 #[test]
 fn home_picked_under_computer_in_the_tree_stays_picked_there() {
     let home = std::env::var_os("HOME").expect("the test session's HOME");
-    let sub = tempfile::Builder::new()
-        .prefix("tree")
-        .tempdir_in(home)
-        .expect("a folder in HOME");
+    let sub = tempfile::Builder::new().prefix("tree").tempdir_in(home).expect("a folder in HOME");
     let mut ctx = test_ctx();
     let mut ex = test_explorer(Place::Computer, &mut ctx);
     let mut home = ex.tree_path_of(&Place::Computer).expect("a Computer node");
@@ -724,11 +600,7 @@ fn home_picked_under_computer_in_the_tree_stays_picked_there() {
     ex.go(inner, &mut ctx);
     ex.run(Command::Back, &mut ctx);
     assert_eq!(ex.place, Place::Home);
-    assert_eq!(
-        ex.tree.selected,
-        Some(home),
-        "Back to Home stays under Computer"
-    );
+    assert_eq!(ex.tree.selected, Some(home), "Back to Home stays under Computer");
 }
 
 #[test]
@@ -760,17 +632,11 @@ fn computer_in_the_folders_tree_holds_home_and_the_drives_across_an_image_mount_
         }],
     };
     ex.volumes_changed(mounted, &mut ctx);
-    let with_image: Vec<Place> = (drives.iter().cloned())
-        .chain([Place::Folder(mount)])
-        .collect();
+    let with_image: Vec<Place> = (drives.iter().cloned()).chain([Place::Folder(mount)]).collect();
     assert_eq!(computer_nodes(&ex), with_image);
 
     ex.volumes_changed(Snapshot::default(), &mut ctx);
-    assert_eq!(
-        computer_nodes(&ex),
-        drives,
-        "ejected, Home and the drives stay"
-    );
+    assert_eq!(computer_nodes(&ex), drives, "ejected, Home and the drives stay");
 }
 
 #[test]
@@ -802,11 +668,7 @@ fn computer_in_the_folders_tree_holds_home_and_the_drives_across_a_stick_mount_a
     assert_eq!(computer_nodes(&ex), places(&plugged));
 
     ex.drives_read("pulled".into(), before.clone(), &mut ctx);
-    assert_eq!(
-        computer_nodes(&ex),
-        places(&before),
-        "removed, Home and the drives stay"
-    );
+    assert_eq!(computer_nodes(&ex), places(&before), "removed, Home and the drives stay");
 }
 
 #[test]
@@ -846,11 +708,7 @@ fn a_drive_mounting_keeps_the_text_typed_in_the_address() {
     assert_eq!(ex.address.combo.items.len(), rows + 1, "the stick's row");
 
     ex.build_address(&mut ctx, false);
-    assert_eq!(
-        ex.address.text(),
-        Place::Computer.address_in(&[]),
-        "asked to reset"
-    );
+    assert_eq!(ex.address.text(), Place::Computer.address_in(&[]), "asked to reset");
 
     ex.run(Command::AddressFocus, &mut ctx);
     ex.reset_address("Old name", None);
@@ -924,14 +782,8 @@ fn a_drive_scan_that_answers_late_lands_on_a_later_wake() {
     drop(closed);
     ex.held = None;
     wake_until(&mut ex, &mut ctx, |ex| ex.scanning.is_none());
-    assert!(
-        !ex.drives.is_empty() || scanned.is_empty(),
-        "the scan landed"
-    );
-    assert!(
-        !ex.mounts_seen.is_empty(),
-        "the mount table it scanned is kept"
-    );
+    assert!(!ex.drives.is_empty() || scanned.is_empty(), "the scan landed");
+    assert!(!ex.mounts_seen.is_empty(), "the mount table it scanned is kept");
 }
 
 #[test]
@@ -952,10 +804,7 @@ fn a_link_to_a_drive_loses_its_mark_once_the_drive_is_mounted() {
         mounts: vec![drive.path().to_path_buf()],
         ..Default::default()
     };
-    let snap = Snapshot {
-        volumes: vec![stick],
-        ..Default::default()
-    };
+    let snap = Snapshot { volumes: vec![stick], ..Default::default() };
     ex.volumes_changed(snap, &mut ctx);
     wake_until(&mut ex, &mut ctx, |ex| !ex.items[0].broken_link);
     assert!(ex.items[0].is_dir);
@@ -968,13 +817,8 @@ fn the_opening_drive_scan_that_answers_late_lands_on_a_later_wake() {
     let mut ctx = test_ctx();
     let scanned = reprisefs::places::drives();
     let start = Place::Folder(dir.path().to_path_buf());
-    let mut ex = Explorer::unopened(
-        start.clone(),
-        Settings::default(),
-        Vec::new().into(),
-        None,
-        &mut ctx,
-    );
+    let mut ex =
+        Explorer::unopened(start.clone(), Settings::default(), Vec::new().into(), None, &mut ctx);
 
     let gate = Arc::new(std::sync::RwLock::new(()));
     let closed = gate.write().expect("lock");
@@ -988,11 +832,7 @@ fn the_opening_drive_scan_that_answers_late_lands_on_a_later_wake() {
     wake_until(&mut ex, &mut ctx, |ex| ex.scanning.is_none());
     let mounts =
         |d: &[reprisefs::places::Drive]| d.iter().map(|d| d.mount.clone()).collect::<Vec<_>>();
-    assert_eq!(
-        mounts(&ex.drives),
-        mounts(&scanned),
-        "free space moves between two scans"
-    );
+    assert_eq!(mounts(&ex.drives), mounts(&scanned), "free space moves between two scans");
 }
 
 fn test_phone() -> reprisefs::portable::Device {
@@ -1034,20 +874,12 @@ fn a_plugged_phone_lists_in_computer_and_its_mount_takes_its_name_and_eject() {
 
     let at = PathBuf::from("/run/user/1000/gvfs/mtp:host=Reprise_Test_Phone");
     ex.shares_changed(phone_mount(at.clone()), &mut ctx);
-    wake_until(&mut ex, &mut ctx, |ex| {
-        ex.items.iter().any(|it| it.path == at)
-    });
+    wake_until(&mut ex, &mut ctx, |ex| ex.items.iter().any(|it| it.path == at));
     let i = ex.items.iter().position(|it| it.path == at).unwrap();
     assert_eq!(ex.items[i].name, "Test Phone");
-    assert_eq!(
-        ex.items.iter().filter(|it| it.name == "Test Phone").count(),
-        1
-    );
+    assert_eq!(ex.items.iter().filter(|it| it.name == "Test Phone").count(), 1);
     assert!(ex.ejectable(i), "a mounted phone ejects");
-    assert!(
-        !ex.share_selected(i),
-        "its menu reads Eject, not Disconnect"
-    );
+    assert!(!ex.share_selected(i), "its menu reads Eject, not Disconnect");
     assert_eq!(ex.title_of(&Place::Folder(at.clone())), "Test Phone");
     assert!(computer_nodes(&ex).contains(&Place::Folder(at)));
 }
@@ -1072,11 +904,7 @@ fn a_phone_plugged_and_unplugged_while_a_folder_shows_comes_and_goes_under_compu
         wake_until(&mut ex, &mut ctx, |ex| ex.filling.is_empty());
         assert_eq!(computer_nodes(&ex).contains(&node), plugged);
     }
-    assert_eq!(
-        ex.place,
-        Place::Folder(dir.path().to_path_buf()),
-        "the view stays"
-    );
+    assert_eq!(ex.place, Place::Folder(dir.path().to_path_buf()), "the view stays");
 }
 
 #[test]
@@ -1099,10 +927,7 @@ fn a_renamed_phone_keeps_its_node_under_computer_with_the_new_name() {
     let at = ex.tree_path_of(&node).expect("the phone's node");
     ex.tree.selected = Some(at.clone());
 
-    let renamed = reprisefs::portable::Device {
-        name: "Work Phone".into(),
-        ..test_phone()
-    };
+    let renamed = reprisefs::portable::Device { name: "Work Phone".into(), ..test_phone() };
     plug(&mut ex, renamed);
     assert_eq!(ex.tree.selected, Some(at.clone()), "the node stays picked");
     let n = ex.tree.node(&at).expect("the phone's node");
@@ -1128,11 +953,7 @@ fn a_drive_plugged_and_pulled_while_a_folder_shows_redraws_computers_tree_node()
         wake_until(&mut ex, &mut ctx, |ex| ex.filling.is_empty());
         assert_eq!(computer_nodes(&ex).contains(&sr0), plugged);
     }
-    assert_eq!(
-        ex.place,
-        Place::Folder(dir.path().to_path_buf()),
-        "the view stays"
-    );
+    assert_eq!(ex.place, Place::Folder(dir.path().to_path_buf()), "the view stays");
 }
 
 /// gvfs's folder is its own FUSE mount, which no folder watch sees change; nothing wakes here, so
@@ -1151,10 +972,7 @@ fn the_folder_shown_lists_a_share_in_it_as_it_mounts_and_unmounts() {
     assert!(listed(&ex), "the share's folder is listed once it mounts");
 
     std::fs::remove_dir(&at).expect("the share goes");
-    let none = reprisefs::netshare::Snapshot {
-        gio: true,
-        shares: Vec::new(),
-    };
+    let none = reprisefs::netshare::Snapshot { gio: true, shares: Vec::new() };
     ex.shares_changed(none, &mut ctx);
     assert!(!listed(&ex), "the share's folder is gone once it unmounts");
 }
@@ -1191,10 +1009,7 @@ fn a_phones_folder_leaves_no_node_under_its_parent_after_a_mount_or_an_unmount()
     wake_until(&mut ex, &mut ctx, |ex| !kids(ex).contains(&phone));
 
     std::fs::remove_dir(&at).expect("the phone goes");
-    let none = reprisefs::netshare::Snapshot {
-        gio: true,
-        shares: Vec::new(),
-    };
+    let none = reprisefs::netshare::Snapshot { gio: true, shares: Vec::new() };
     ex.shares_changed(none, &mut ctx);
     wake_until(&mut ex, &mut ctx, |ex| !kids(ex).contains(&phone));
     assert_eq!(ex.place, Place::Computer);
@@ -1252,14 +1067,8 @@ fn a_drive_opened_before_the_scan_lists_it_folds_the_walk_through_its_parent_dri
     let mut ctx = test_ctx();
     let mut ex = test_explorer(Place::Folder(stick.clone()), &mut ctx);
     let old = ex.place.chain_in(&ex.drive_mounts);
-    assert_eq!(
-        old[1],
-        Place::Computer,
-        "before the scan, the folder hangs off a drive"
-    );
-    let parent = ex
-        .tree_path_of(&old[2])
-        .expect("the drive the walk went through");
+    assert_eq!(old[1], Place::Computer, "before the scan, the folder hangs off a drive");
+    let parent = ex.tree_path_of(&old[2]).expect("the drive the walk went through");
     assert!(ex.tree.node(&parent).is_some_and(|n| n.expanded));
 
     let mut plugged = ex.drives.clone();
@@ -1351,17 +1160,10 @@ fn a_phones_folder_is_addressed_by_the_phones_name_and_reached_by_it() {
     assert_eq!(ex.address.text(), "Test Phone/Internal shared storage/DCIM");
 
     ex.run(Command::Navigate("Test Phone".into()), &mut ctx);
-    wake_until(&mut ex, &mut ctx, |ex| {
-        ex.place == Place::Folder(at.clone())
-    });
+    wake_until(&mut ex, &mut ctx, |ex| ex.place == Place::Folder(at.clone()));
     assert_eq!(ex.address.text(), "Test Phone");
-    ex.run(
-        Command::Navigate("Test Phone/Internal shared storage/DCIM".into()),
-        &mut ctx,
-    );
-    wake_until(&mut ex, &mut ctx, |ex| {
-        ex.place == Place::Folder(dcim.clone())
-    });
+    ex.run(Command::Navigate("Test Phone/Internal shared storage/DCIM".into()), &mut ctx);
+    wake_until(&mut ex, &mut ctx, |ex| ex.place == Place::Folder(dcim.clone()));
 }
 
 fn space_drive(mount: &str, device: &str, removable: bool) -> reprisefs::places::Drive {
@@ -1424,17 +1226,11 @@ fn a_folder_with_nothing_selected_counts_its_objects_and_the_disks_free_space() 
     let mut ctx = test_ctx();
     let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
     ex.take_folder_free(LIST_WAIT, &mut ctx);
-    assert_eq!(
-        ex.status.panels[0].text, "1 object",
-        "a disk that cannot be read"
-    );
+    assert_eq!(ex.status.panels[0].text, "1 object", "a disk that cannot be read");
     ex.statvfs = |_| Some((100 << 30, 13 << 30));
     ex.run(Command::Refresh, &mut ctx);
     ex.take_folder_free(LIST_WAIT, &mut ctx);
-    assert_eq!(
-        ex.status.panels[0].text,
-        "1 object (Disk free space: 13.0 GB)"
-    );
+    assert_eq!(ex.status.panels[0].text, "1 object (Disk free space: 13.0 GB)");
     ex.sv.selection.set_only(Some(0));
     ex.refresh_chrome(&mut ctx);
     assert_eq!(ex.status.panels[0].text, "1 object selected");
@@ -1467,8 +1263,7 @@ fn a_dead_mount_stays_blank_while_the_other_drives_fill() {
     ];
     ex.go(Place::Computer, &mut ctx);
     wake_until(&mut ex, &mut ctx, |ex| {
-        ex.index_of(Path::new("/"))
-            .is_some_and(|i| ex.sv.entries[i].space.is_some())
+        ex.index_of(Path::new("/")).is_some_and(|i| ex.sv.entries[i].space.is_some())
     });
     ex.take_space(std::time::Duration::from_millis(200));
     let dead = ex.index_of(Path::new("/run/media/u/DEAD")).expect("listed");
@@ -1552,10 +1347,8 @@ fn rename_sets_a_drives_label_through_udisks() {
             .build()
             .await
             .expect("the service");
-        let client = zbus::connection::Builder::address(bus.1.as_str())
-            .build()
-            .await
-            .expect("the client");
+        let client =
+            zbus::connection::Builder::address(bus.1.as_str()).build().await.expect("the client");
         (service, client)
     });
     let dir = tempfile::tempdir().expect("a temp dir");
@@ -1589,30 +1382,12 @@ fn rename_sets_a_drives_label_through_udisks() {
     ex.volumes = Snapshot {
         volumes: vec![
             volume("/block/sda2", "/dev/sda2", "/", "ext4", "root"),
-            volume(
-                "/block/sdy1",
-                "/dev/sdy1",
-                "/run/media/u/DATA",
-                "xfs",
-                "DATA",
-            ),
+            volume("/block/sdy1", "/dev/sdy1", "/run/media/u/DATA", "xfs", "DATA"),
             stick.clone(),
-            volume(
-                "/block/sdx1",
-                "/dev/sdx1",
-                "/run/media/u/BACKUP",
-                "btrfs",
-                LONG,
-            ),
+            volume("/block/sdx1", "/dev/sdx1", "/run/media/u/BACKUP", "btrfs", LONG),
             Volume {
                 read_only: true,
-                ..volume(
-                    "/block/loop0",
-                    "/dev/loop0",
-                    "/run/media/u/IMAGE",
-                    "vfat",
-                    "IMAGE",
-                )
+                ..volume("/block/loop0", "/dev/loop0", "/run/media/u/IMAGE", "vfat", "IMAGE")
             },
         ],
         filesystems: vec!["vfat".into(), "ext4".into(), "btrfs".into()],
@@ -1625,38 +1400,20 @@ fn rename_sets_a_drives_label_through_udisks() {
     assert!(!ex.menu_state().relabel, "/ is the system's own drive");
     ex.begin_rename(&mut ctx);
     assert!(ex.sv.edit.is_none(), "F2 on / opens no box");
-    assert_eq!(
-        box_text(&mut ex, &mut ctx),
-        "Reprise doesn't rename the system's own drives."
-    );
+    assert_eq!(box_text(&mut ex, &mut ctx), "Reprise doesn't rename the system's own drives.");
 
-    ex.sv
-        .selection
-        .set_only(Some(row(&ex, "/run/media/u/DATA")));
-    assert!(
-        !ex.menu_state().relabel,
-        "UDisks2 has no tools for xfs here"
-    );
+    ex.sv.selection.set_only(Some(row(&ex, "/run/media/u/DATA")));
+    assert!(!ex.menu_state().relabel, "UDisks2 has no tools for xfs here");
     ex.begin_rename(&mut ctx);
-    assert!(
-        ex.sv.edit.is_none() && ex.dialog().is_none(),
-        "F2 does nothing"
-    );
+    assert!(ex.sv.edit.is_none() && ex.dialog().is_none(), "F2 does nothing");
 
-    ex.sv
-        .selection
-        .set_only(Some(row(&ex, "/run/media/u/IMAGE")));
+    ex.sv.selection.set_only(Some(row(&ex, "/run/media/u/IMAGE")));
     assert!(!ex.menu_state().relabel, "a read-only image");
     ex.begin_rename(&mut ctx);
     assert!(ex.sv.edit.is_none(), "F2 on a read-only image opens no box");
-    assert_eq!(
-        box_text(&mut ex, &mut ctx),
-        "IMAGE is read-only, so it can't be renamed."
-    );
+    assert_eq!(box_text(&mut ex, &mut ctx), "IMAGE is read-only, so it can't be renamed.");
 
-    ex.sv
-        .selection
-        .set_only(Some(row(&ex, "/run/media/u/BACKUP")));
+    ex.sv.selection.set_only(Some(row(&ex, "/run/media/u/BACKUP")));
     ex.begin_rename(&mut ctx);
     let (_, edit) = ex.sv.edit.as_ref().expect("the rename box");
     assert_eq!(edit.text(), LONG, "the label whole, past the 32 shown");
@@ -1685,16 +1442,10 @@ fn rename_sets_a_drives_label_through_udisks() {
     ex.go(Place::Computer, &mut ctx);
     rename(&mut ex, &mut ctx, "deny");
     wake_until(&mut ex, &mut ctx, |ex| ex.dialog().is_some());
-    assert_eq!(
-        box_text(&mut ex, &mut ctx),
-        "You do not have permission to rename STICK."
-    );
+    assert_eq!(box_text(&mut ex, &mut ctx), "You do not have permission to rename STICK.");
 
     rename(&mut ex, &mut ctx, "-o");
-    assert_eq!(
-        box_text(&mut ex, &mut ctx),
-        "A drive's name cannot start with a hyphen (-)."
-    );
+    assert_eq!(box_text(&mut ex, &mut ctx), "A drive's name cannot start with a hyphen (-).");
 
     let stick_row = row(&ex, "/run/media/u/STICK");
     rename(&mut ex, &mut ctx, "A:B");
@@ -1705,11 +1456,7 @@ fn rename_sets_a_drives_label_through_udisks() {
         "refused before UDisks2 is asked"
     );
     let (i, edit) = ex.sv.edit.as_mut().expect("the rename box is open again");
-    assert_eq!(
-        (*i, edit.text()),
-        (stick_row, "A:B"),
-        "the box holds the typed name to fix"
-    );
+    assert_eq!((*i, edit.text()), (stick_row, "A:B"), "the box holds the typed name to fix");
     edit.key(reprisekit::textedit::EditKey::Insert("AB".into()));
     assert_eq!(edit.text(), "AB", "the typed name opens selected");
     ex.commit_rename(&mut ctx);
@@ -1732,31 +1479,18 @@ fn rename_sets_a_drives_label_through_udisks() {
     ex.sv.edit = None;
 
     ex.begin_rename(&mut ctx);
-    let swapped = Volume {
-        uuid: "uuid-another-stick".into(),
-        ..stick.clone()
-    };
+    let swapped = Volume { uuid: "uuid-another-stick".into(), ..stick.clone() };
     ex.volumes.volumes = vec![swapped];
     let (_, edit) = ex.sv.edit.as_mut().expect("the rename box");
     *edit = reprisekit::textedit::TextEdit::new("MUSIC", true);
     ex.commit_rename(&mut ctx);
-    assert_eq!(
-        box_text(&mut ex, &mut ctx),
-        "The drive changed; nothing was renamed."
-    );
+    assert_eq!(box_text(&mut ex, &mut ctx), "The drive changed; nothing was renamed.");
     wake_until(&mut ex, &mut ctx, |ex| ex.jobs_pending == 0);
-    assert_eq!(
-        *labels.lock().unwrap(),
-        ["PHOTOS", "AB"],
-        "only the named calls labelled"
-    );
+    assert_eq!(*labels.lock().unwrap(), ["PHOTOS", "AB"], "only the named calls labelled");
 
     // A drive's sheet checks the label as Rename does and sets it the same way.
     ex.volumes.volumes = vec![stick.clone()];
-    let sheet = crate::dialogs::SheetId {
-        win: crate::props_dialog::PROPS,
-        opened: 0,
-    };
+    let sheet = crate::dialogs::SheetId { win: crate::props_dialog::PROPS, opened: 0 };
     ex.relabel_from_sheet(stick.clone(), "HOLIDAY 2026".into(), sheet, true, &mut ctx);
     assert_eq!(
         box_text(&mut ex, &mut ctx),
@@ -1768,30 +1502,17 @@ fn rename_sets_a_drives_label_through_udisks() {
     wake_until(&mut ex, &mut ctx, |ex| ex.jobs_pending == 0);
 
     // After Apply the drive wears the new label; the sheet still holds the volume it opened on.
-    let relabelled = Volume {
-        label: Some("TRIP".into()),
-        full_label: "TRIP".into(),
-        ..stick.clone()
-    };
+    let relabelled =
+        Volume { label: Some("TRIP".into()), full_label: "TRIP".into(), ..stick.clone() };
     ex.volumes.volumes = vec![relabelled];
     ex.relabel_from_sheet(stick.clone(), "BEACH".into(), sheet, true, &mut ctx);
     wake_until(&mut ex, &mut ctx, |_| labels.lock().unwrap().len() == 4);
-    assert_eq!(
-        labels.lock().unwrap()[3],
-        "BEACH",
-        "a second label from one sheet"
-    );
+    assert_eq!(labels.lock().unwrap()[3], "BEACH", "a second label from one sheet");
     wake_until(&mut ex, &mut ctx, |ex| ex.jobs_pending == 0);
 
-    ex.volumes.volumes = vec![Volume {
-        uuid: "uuid-another-stick".into(),
-        ..stick.clone()
-    }];
+    ex.volumes.volumes = vec![Volume { uuid: "uuid-another-stick".into(), ..stick.clone() }];
     ex.relabel_from_sheet(stick.clone(), "MUSIC".into(), sheet, true, &mut ctx);
-    assert_eq!(
-        box_text(&mut ex, &mut ctx),
-        "The drive changed; nothing was renamed."
-    );
+    assert_eq!(box_text(&mut ex, &mut ctx), "The drive changed; nothing was renamed.");
 
     // An open sheet holds a label as its own only once UDisks2 set it.
     use crate::props_dialog::tests::{drive_sheet, type_name};
@@ -1819,18 +1540,11 @@ fn rename_sets_a_drives_label_through_udisks() {
 
     apply(&mut ex, &mut ctx, "deny");
     wake_until(&mut ex, &mut ctx, |ex| ex.jobs_pending == 0);
-    assert_eq!(
-        box_text(&mut ex, &mut ctx),
-        "You do not have permission to rename STICK."
-    );
+    assert_eq!(box_text(&mut ex, &mut ctx), "You do not have permission to rename STICK.");
     let p = ex.props.as_ref().expect("the sheet stays up");
     assert_eq!(p.label_move().as_deref(), Some("deny"));
     assert!(lit(&ex));
-    assert_eq!(
-        title(&ex),
-        "STICK Properties",
-        "a refused label leaves the title"
-    );
+    assert_eq!(title(&ex), "STICK Properties", "a refused label leaves the title");
 
     let written = labels.lock().unwrap().len();
     apply(&mut ex, &mut ctx, "SUN");
@@ -1842,11 +1556,7 @@ fn rename_sets_a_drives_label_through_udisks() {
     let p = ex.props.as_ref().expect("Apply keeps the sheet");
     assert_eq!((p.opened_name.as_str(), p.label_move()), ("SUN", None));
     assert!(!lit(&ex));
-    assert_eq!(
-        title(&ex),
-        "SUN Properties",
-        "the title follows the set label"
-    );
+    assert_eq!(title(&ex), "SUN Properties", "the title follows the set label");
 
     // Each set label rescans this machine's drives; the sheet names its drive among these.
     ex.drives = vec![
@@ -1867,11 +1577,7 @@ fn rename_sets_a_drives_label_through_udisks() {
     ];
     apply(&mut ex, &mut ctx, "SUN");
     wake_until(&mut ex, &mut ctx, |ex| ex.jobs_pending == 0);
-    assert_eq!(
-        title(&ex),
-        "SUN Properties",
-        "a name of its own drops the folder"
-    );
+    assert_eq!(title(&ex), "SUN Properties", "a name of its own drops the folder");
 
     if let Some(p) = ex.props.as_mut() {
         type_name(p, "MOON");
@@ -1879,17 +1585,11 @@ fn rename_sets_a_drives_label_through_udisks() {
     ex.props_outcome(SheetEvent::Ok, &mut ctx);
     assert!(ex.props.is_some(), "OK waits for the label");
     wake_until(&mut ex, &mut ctx, |ex| ex.jobs_pending == 0);
-    assert_eq!(
-        labels.lock().unwrap().last().map(String::as_str),
-        Some("MOON")
-    );
+    assert_eq!(labels.lock().unwrap().last().map(String::as_str), Some("MOON"));
     assert!(ex.props.is_none(), "OK closes once the label is set");
 
     // An unmounted volume's sheet is titled as its row in Computer once its label is set.
-    let unmounted = Volume {
-        mounts: Vec::new(),
-        ..stick
-    };
+    let unmounted = Volume { mounts: Vec::new(), ..stick };
     ex.volumes.volumes = vec![unmounted.clone()];
     let mut sheet = drive_sheet(unmounted, "STICK");
     sheet.drive = None;
@@ -1917,34 +1617,22 @@ fn a_drive_sheet_closes_once_its_volume_leaves_its_mount() {
         mounts: vec!["/run/media/u/STICK".into()],
         ..Default::default()
     };
-    let snap = |v: Volume| Snapshot {
-        volumes: vec![v],
-        ..Default::default()
-    };
+    let snap = |v: Volume| Snapshot { volumes: vec![v], ..Default::default() };
     ex.volumes = snap(stick.clone());
     ex.props = Some(drive_sheet(stick.clone(), "STICK"));
     assert_eq!(ex.sheet_volume(), Some(&stick));
 
-    let relabelled = Volume {
-        label: Some("SUN".into()),
-        ..stick.clone()
-    };
+    let relabelled = Volume { label: Some("SUN".into()), ..stick.clone() };
     ex.volumes_changed(snap(relabelled), &mut ctx);
     assert!(ex.props.is_some(), "a new label keeps the sheet");
 
-    let other = Volume {
-        uuid: "uuid-other".into(),
-        ..stick.clone()
-    };
+    let other = Volume { uuid: "uuid-other".into(), ..stick.clone() };
     ex.volumes_changed(snap(other), &mut ctx);
     assert!(ex.props.is_none(), "another stick where it was closes it");
 
     ex.volumes = snap(stick.clone());
     ex.props = Some(drive_sheet(stick.clone(), "STICK"));
-    let unmounted = Volume {
-        mounts: Vec::new(),
-        ..stick
-    };
+    let unmounted = Volume { mounts: Vec::new(), ..stick };
     ex.volumes_changed(snap(unmounted), &mut ctx);
     assert!(ex.props.is_none(), "an unmount closes it");
 }
@@ -2020,10 +1708,7 @@ impl Stick {
                 (BLOCK_IFACE.to_string(), block),
                 (
                     FILESYSTEM_IFACE.to_string(),
-                    props(vec![(
-                        "MountPoints",
-                        var(Value::from(Vec::<Vec<u8>>::new())),
-                    )]),
+                    props(vec![("MountPoints", var(Value::from(Vec::<Vec<u8>>::new())))]),
                 ),
             ]
             .into(),
@@ -2088,24 +1773,15 @@ fn stick_service() -> Option<StickService> {
             .name("org.freedesktop.UDisks2")
             .serve_at("/org/freedesktop/UDisks2", Stick(state.clone()));
         for drive in ["Stick", "Other"] {
-            service = service.serve_at(
-                format!("{STICK_DRIVES}/{drive}"),
-                StickDrive(state.clone(), drive),
-            );
+            service = service
+                .serve_at(format!("{STICK_DRIVES}/{drive}"), StickDrive(state.clone(), drive));
         }
         let service = service.build().await.expect("the service");
-        let client = zbus::connection::Builder::address(bus.1.as_str())
-            .build()
-            .await
-            .expect("the client");
+        let client =
+            zbus::connection::Builder::address(bus.1.as_str()).build().await.expect("the client");
         (service, client)
     });
-    Some(StickService {
-        state,
-        client,
-        _service: service,
-        _bus: bus,
-    })
+    Some(StickService { state, client, _service: service, _bus: bus })
 }
 
 #[test]
@@ -2130,11 +1806,7 @@ fn eject_on_a_drives_node_acts_on_the_drive_its_menu_opened_on() {
         ex.node_subject = Some(node.clone());
         ex.node_volume = ex.volume_at("/dev/sdz1".as_ref()).cloned();
         assert!(ex.node_volume.is_some());
-        let uuid = if now == "Stick" {
-            "uuid-stick"
-        } else {
-            "uuid-other"
-        };
+        let uuid = if now == "Stick" { "uuid-stick" } else { "uuid-other" };
         state.lock().unwrap().drive = now;
         state.lock().unwrap().uuid = uuid;
         ex.volumes = stick_snapshot(now, uuid);
@@ -2164,10 +1836,7 @@ fn eject_on_an_unmounted_volumes_sheet_acts_on_the_volume_it_opened_on() {
         &mut ctx,
     );
     let eject = |ex: &mut Explorer, ctx: &mut repriseapp::Ctx| {
-        ex.props_outcome(
-            propsheet::Event::Page(0, form::Event::Pressed(filesheet::EJECT)),
-            ctx,
-        );
+        ex.props_outcome(propsheet::Event::Page(0, form::Event::Pressed(filesheet::EJECT)), ctx);
         wake_until(ex, ctx, |ex| ex.jobs_pending == 0);
     };
     let open_sheet = |ex: &mut Explorer| {
@@ -2212,10 +1881,7 @@ fn a_relabel_refusal_reads_in_words() {
         crate::volumes::relabel_failed_text("STICK", fs, &failed(message))
     };
     assert_eq!(
-        text(
-            "vfat",
-            "Label for VFAT filesystem must be at most 11 characters long."
-        ),
+        text("vfat", "Label for VFAT filesystem must be at most 11 characters long."),
         "The name is too long for this drive (at most 11 characters)."
     );
     assert_eq!(
@@ -2223,10 +1889,7 @@ fn a_relabel_refusal_reads_in_words() {
         "The name is too long for this drive (at most 16 characters).",
         "a type's own limit where UDisks2 names none"
     );
-    assert_eq!(
-        text("udf", "label too long"),
-        "The name is too long for this drive."
-    );
+    assert_eq!(text("udf", "label too long"), "The name is too long for this drive.");
     assert_eq!(text("vfat", ""), "Cannot rename STICK.");
     assert_eq!(text("vfat", "Invalid label"), "Cannot rename STICK.");
 }
@@ -2250,11 +1913,7 @@ fn the_main_window_icon_is_the_shown_places() {
         inner: None,
         units: TextUnits::ONE,
     };
-    assert_eq!(
-        app.window_icon(MAIN),
-        Some("computer"),
-        "before the window loads"
-    );
+    assert_eq!(app.window_icon(MAIN), Some("computer"), "before the window loads");
     app.inner = Some(ex);
     assert_eq!(app.window_icon(MAIN), Some("computer"));
     let ex = app.inner.as_mut().expect("the window");
@@ -2277,15 +1936,8 @@ fn the_main_window_icon_is_the_shown_places() {
         ex.go(Place::Folder(public.clone()), &mut ctx);
         app.window_icon(MAIN)
     };
-    assert_eq!(
-        shown_with(&["folder", "folder-publicshare"]),
-        Some("folder-publicshare")
-    );
-    assert_eq!(
-        shown_with(&["folder"]),
-        Some("folder"),
-        "a theme without the folder's own icon"
-    );
+    assert_eq!(shown_with(&["folder", "folder-publicshare"]), Some("folder-publicshare"));
+    assert_eq!(shown_with(&["folder"]), Some("folder"), "a theme without the folder's own icon");
 }
 
 #[test]
@@ -2295,10 +1947,7 @@ fn a_special_folder_and_a_drive_wear_their_own_icons_before_the_plain_folder() {
     let icons =
         |path: &str| crate::chrome::place_icons(&Place::Folder(path.into()), &drives, &specials);
     assert_eq!(icons("/home/u/Pictures"), ["folder-pictures", "folder"]);
-    assert_eq!(
-        icons("/run/media/u/STICK"),
-        ["drive-removable-media", "folder"]
-    );
+    assert_eq!(icons("/run/media/u/STICK"), ["drive-removable-media", "folder"]);
     assert_eq!(icons("/home/u/Pictures/2026"), ["folder"]);
 }
 
@@ -2323,10 +1972,7 @@ fn icons_landing_with_an_unchanged_volume_or_device_list_redraw_the_window() {
             ex.volume_changes = Some(rx);
             tx.send(ex.volumes.clone()).unwrap();
         }
-        assert!(
-            ex.wake(&mut ctx).redraw,
-            "portable {portable}: the landed icon is drawn"
-        );
+        assert!(ex.wake(&mut ctx).redraw, "portable {portable}: the landed icon is drawn");
     }
 }
 
@@ -2452,10 +2098,8 @@ fn a_cancel_while_the_unlock_runs_leaves_the_drive_locked_and_unopened() {
             .build()
             .await
             .expect("the service");
-        let client = zbus::connection::Builder::address(bus.1.as_str())
-            .build()
-            .await
-            .expect("the client");
+        let client =
+            zbus::connection::Builder::address(bus.1.as_str()).build().await.expect("the client");
         (service, client)
     });
     let mut ctx = test_ctx();
@@ -2467,27 +2111,18 @@ fn a_cancel_while_the_unlock_runs_leaves_the_drive_locked_and_unopened() {
         Some(Udisks::on(client)),
         &mut ctx,
     );
-    let locked = Volume {
-        path: VAULT.into(),
-        encrypted: true,
-        ..Default::default()
-    };
+    let locked = Volume { path: VAULT.into(), encrypted: true, ..Default::default() };
     // The call the box is cancelled in, whether its prompt is dismissed, and the calls made.
     for (held, dismissed, calls) in [
         ("Unlock", true, vec!["Unlock"]),
         ("Unlock", false, vec!["Unlock", "Lock"]),
         ("Mount", false, vec!["Unlock", "Mount", "Unmount", "Lock"]),
     ] {
-        *vault.lock().unwrap() = VaultState {
-            held: Some(held),
-            ..VaultState::default()
-        };
+        *vault.lock().unwrap() = VaultState { held: Some(held), ..VaultState::default() };
         ex.mount_and_open(locked.clone(), &mut ctx);
         assert!(ex.takes_password(ex.dialog_win()));
         submit_passphrase(&mut ex, &mut ctx);
-        wake_until(&mut ex, &mut ctx, |_| {
-            vault.lock().unwrap().calls.last() == Some(&held)
-        });
+        wake_until(&mut ex, &mut ctx, |_| vault.lock().unwrap().calls.last() == Some(&held));
         assert!(!ex.takes_password(ex.dialog_win()), "it is tried");
         ex.dialog_event(Event::CloseRequest, &mut ctx);
         assert!(ex.dialog().is_none());
@@ -2517,8 +2152,5 @@ fn submit_passphrase(ex: &mut Explorer, ctx: &mut Ctx) {
         };
         ex.dialog_event(Event::Key(key), ctx);
     }
-    ex.dialog_event(
-        Event::Key(key_in(reprisekit::textedit::keysym::RETURN)),
-        ctx,
-    );
+    ex.dialog_event(Event::Key(key_in(reprisekit::textedit::keysym::RETURN)), ctx);
 }

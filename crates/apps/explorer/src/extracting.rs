@@ -196,13 +196,7 @@ impl Explorer {
 
     /// Extract Here (`here`) or Extract to on the archives at `paths`, after the job running.
     fn extract_paths(&mut self, paths: Vec<PathBuf>, here: bool, ctx: &Ctx) {
-        let batch = (paths.into_iter())
-            .map(|src| Archive {
-                src,
-                here,
-                to: None,
-            })
-            .collect();
+        let batch = (paths.into_iter()).map(|src| Archive { src, here, to: None }).collect();
         self.queue_archive_job(Batch::Extract(batch), ctx);
     }
 
@@ -240,11 +234,7 @@ impl Explorer {
     /// job running, and the window then shows the first.
     pub(crate) fn extract_into(&mut self, archives: Vec<PathBuf>, dir: PathBuf, ctx: &Ctx) {
         let batch = (archives.into_iter())
-            .map(|src| Archive {
-                src,
-                here: false,
-                to: Some(dir.clone()),
-            })
+            .map(|src| Archive { src, here: false, to: Some(dir.clone()) })
             .collect();
         self.queue_archive_job(Batch::Extract(batch), ctx);
     }
@@ -266,10 +256,9 @@ impl Explorer {
     /// Extract in a compressed folder: the selected entries come out as Copy To Folder... puts
     /// them, into [`Explorer::extract_folder`].
     pub(crate) fn extract_entries(&mut self, ctx: &mut Ctx) -> Reply {
-        let (Some(dir), Some(picks)) = (
-            self.extract_folder(),
-            self.archive_picks(&self.selection_paths()),
-        ) else {
+        let (Some(dir), Some(picks)) =
+            (self.extract_folder(), self.archive_picks(&self.selection_paths()))
+        else {
             return Reply::none();
         };
         self.copy_out(picks, Then::Into(dir), ctx)
@@ -281,9 +270,8 @@ impl Explorer {
         let Place::Archive(archive, _) = &self.place else {
             return None;
         };
-        let picked: Vec<PathBuf> = (items.iter())
-            .filter_map(|p| Some(self.place.archive_entry(p)?.1))
-            .collect();
+        let picked: Vec<PathBuf> =
+            (items.iter()).filter_map(|p| Some(self.place.archive_entry(p)?.1)).collect();
         (!picked.is_empty()).then(|| Picks {
             entries: self.archives.kept(archive).unwrap_or_default(),
             key: self.archives.key(archive),
@@ -322,11 +310,7 @@ impl Explorer {
             Ok(s) => s,
             Err(e) => return self.copy_out_failed(&picks.archive, e.to_string(), ctx),
         };
-        let batch = Batch::CopyOut {
-            picks,
-            scratch,
-            then,
-        };
+        let batch = Batch::CopyOut { picks, scratch, then };
         self.queue_archive_job(batch, ctx);
         Reply::none()
     }
@@ -334,11 +318,7 @@ impl Explorer {
     /// A box saying the entries of `archive` did not copy out, and `why`.
     pub(crate) fn copy_out_failed(&mut self, archive: &Path, why: String, ctx: &mut Ctx) -> Reply {
         let name = archive.file_name().unwrap_or_default().to_string_lossy();
-        let text = tr!(
-            "archive-copy-out-failed",
-            name = name.into_owned(),
-            why = why
-        );
+        let text = tr!("archive-copy-out-failed", name = name.into_owned(), why = why);
         self.message_box(&tr!("archive-copy-failed-title"), text, ctx)
     }
 
@@ -468,38 +448,21 @@ impl Explorer {
                 let to = name(Some(&c.zip));
                 (ArchiveJob::compress(c, wake), Kind::Compress, from, to)
             }
-            Batch::CopyOut {
-                picks,
-                scratch,
-                then,
-            } => {
+            Batch::CopyOut { picks, scratch, then } => {
                 let from = name(Some(&picks.archive));
                 let (to, dest) = match then {
                     Then::Clipboard => (tr!("extracting-to-clipboard"), None),
                     Then::Into(dest) => (name(Some(&dest)), Some(dest)),
                 };
-                let Picks {
-                    archive,
-                    key,
-                    entries,
-                    picked,
-                    links: _,
-                } = picks;
+                let Picks { archive, key, entries, picked, links: _ } = picks;
                 let into = (scratch, dest);
                 let job = archive::copy_job((archive, key), entries, picked, into, None, wake);
                 (job, Kind::Extract, from, to)
             }
-            Batch::AddToZip {
-                zip, adds, shown, ..
-            } => {
+            Batch::AddToZip { zip, adds, shown, .. } => {
                 let from = name(adds.first().map(|a| a.dir.as_path()));
                 let to = name(Some(&zip));
-                (
-                    ArchiveJob::add_to_zip(zip, adds, shown, wake),
-                    Kind::Compress,
-                    from,
-                    to,
-                )
+                (ArchiveJob::add_to_zip(zip, adds, shown, wake), Kind::Compress, from, to)
             }
             Batch::Password { zip, password } => {
                 let (from, to) = (name(zip.parent()), name(Some(&zip)));
@@ -511,11 +474,7 @@ impl Explorer {
                 let job = ArchiveJob::password(zip, password, wake);
                 (job, Kind::Password(lock), from, to)
             }
-            Batch::DeleteInZip {
-                zip,
-                roots,
-                for_good,
-            } => {
+            Batch::DeleteInZip { zip, roots, for_good } => {
                 use reprisefs::zipwrite::Keep;
                 let (from, to) = (name(zip.parent()), name(Some(&zip)));
                 let keep = match for_good {
@@ -525,23 +484,14 @@ impl Explorer {
                 let job = ArchiveJob::delete_in_zip(zip, roots, keep, wake);
                 (job, Kind::Compress, from, to)
             }
-            Batch::RenameInZip {
-                zip,
-                from: entry,
-                name: to_name,
-            } => {
+            Batch::RenameInZip { zip, from: entry, name: to_name } => {
                 let (from, to) = (name(zip.parent()), name(Some(&zip)));
                 let job = ArchiveJob::rename_in_zip(zip, entry, to_name, wake);
                 (job, Kind::Compress, from, to)
             }
             Batch::MakeInZip { zip, under, made } => {
                 let (from, to) = (name(zip.parent()), name(Some(&zip)));
-                (
-                    ArchiveJob::make_in_zip(zip, under, made, wake),
-                    Kind::Compress,
-                    from,
-                    to,
-                )
+                (ArchiveJob::make_in_zip(zip, under, made, wake), Kind::Compress, from, to)
             }
         };
         let progress = Progress::new(job.meter().clone(), kind, from, to);
@@ -695,10 +645,8 @@ impl Explorer {
             }
             _ => (extract::failure_title(), text),
         };
-        let (asked, last) = (
-            ask.map(|text| titled(text.into())),
-            last.map(|text| titled(text.into())),
-        );
+        let (asked, last) =
+            (ask.map(|text| titled(text.into())), last.map(|text| titled(text.into())));
         let failed = match (asked, skipped) {
             (Some((title, text)), Some((_, skipped))) => Some((title, text.then(skipped))),
             (asked, skipped) => asked.or(skipped),
@@ -747,9 +695,8 @@ impl Explorer {
                 None => reply,
             });
         }
-        let shown_after = (ex.show.as_ref() == Some(&self.place))
-            .then(|| ex.landed.first().cloned())
-            .flatten();
+        let shown_after =
+            (ex.show.as_ref() == Some(&self.place)).then(|| ex.landed.first().cloned()).flatten();
         let done = match zipping {
             true => ex.job.meter().snapshot().items as usize,
             false => ex.landed.len(),
@@ -757,11 +704,8 @@ impl Explorer {
         ex.progress.ended(&first, done, balloon);
         self.publish_task_progress();
         let shown = self.place.path();
-        let landed: Vec<PathBuf> = ex
-            .landed
-            .into_iter()
-            .filter(|p| shown.as_deref() != Some(p))
-            .collect();
+        let landed: Vec<PathBuf> =
+            ex.landed.into_iter().filter(|p| shown.as_deref() != Some(p)).collect();
         if !zipping && let Some(dir) = landed.first().and_then(|f| f.parent()) {
             self.refill_tree_node(&Place::from_path(dir), ctx);
         }
@@ -775,10 +719,8 @@ impl Explorer {
             }
         }
         let reply = self.refresh(ctx);
-        let here: Vec<PathBuf> = (landed.iter())
-            .filter(|f| f.parent() == shown.as_deref())
-            .cloned()
-            .collect();
+        let here: Vec<PathBuf> =
+            (landed.iter()).filter(|f| f.parent() == shown.as_deref()).cloned().collect();
         if !here.is_empty() {
             self.select_paths(&here);
             self.refresh_chrome(ctx);
@@ -843,7 +785,5 @@ pub(crate) fn zip_target(paths: &[PathBuf]) -> Option<Compress> {
         .flatten()
         .map(|e| e.file_name())
         .collect();
-    compress::target(paths, compress::one_folder(paths), |c| {
-        existing.iter().any(|e| e == c)
-    })
+    compress::target(paths, compress::one_folder(paths), |c| existing.iter().any(|e| e == c))
 }

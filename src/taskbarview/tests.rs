@@ -12,10 +12,7 @@ fn a_full_glow_cache_drops_the_least_recently_used_icon() {
         WORKED_OUT.fetch_add(1, Ordering::Relaxed);
         None
     }
-    let glow = TaskGlow {
-        colour,
-        label_edges: None,
-    };
+    let glow = TaskGlow { colour, label_edges: None };
     let icon = |i: usize| {
         let mut c = Canvas::new(1, 1);
         c.pixels[0] = i as u32;
@@ -40,10 +37,7 @@ fn a_top_bars_held_orb_stands_over_the_menu_below_the_bar() {
     use reprisekit::taskbar::Edge;
     let style = reprisekit::glass::small_bar_style(&Default::default());
     let theme = reprisekit::interfaces::theme_for(reprisekit::interface::Interface::Glass);
-    let m = Metrics {
-        taskbar_height: reprisekit::glass::SMALL_TASKBAR_HEIGHT,
-        ..theme.metrics
-    };
+    let m = Metrics { taskbar_height: reprisekit::glass::SMALL_TASKBAR_HEIGHT, ..theme.metrics };
     let l = TaskbarLayout::compute(&m, &style.taskbar, 800, true, TaskbarCounts::default(), 40)
         .on_edge(Edge::Top);
     assert_eq!(
@@ -51,18 +45,9 @@ fn a_top_bars_held_orb_stands_over_the_menu_below_the_bar() {
         Some(Rect::new(0, 30, 54, 13)),
         "at rest the orb's buffer is the 13 rows below the bar"
     );
-    assert!(
-        !stands_over_menu(&l, false, false),
-        "at rest it stays with the bar"
-    );
-    assert!(
-        stands_over_menu(&l, true, false),
-        "held it stands over the menu"
-    );
-    assert!(
-        !stands_over_menu(&l, true, true),
-        "under a fullscreen window it stays with the bar"
-    );
+    assert!(!stands_over_menu(&l, false, false), "at rest it stays with the bar");
+    assert!(stands_over_menu(&l, true, false), "held it stands over the menu");
+    assert!(!stands_over_menu(&l, true, true), "under a fullscreen window it stays with the bar");
 }
 
 #[test]
@@ -75,10 +60,7 @@ fn a_bar_moved_under_a_still_pointer_lights_only_the_cell_under_it() {
     top.taskbar.position = reprisekit::taskbar::Edge::Top;
     crate::configwatch::reload(&mut h.state, top);
     h.dispatch();
-    assert!(
-        !h.state.bars[0].start_hot,
-        "Start moved out from under the pointer"
-    );
+    assert!(!h.state.bars[0].start_hot, "Start moved out from under the pointer");
     h.pointer_to(4.0, 4.0);
     let mut bottom = h.state.config.clone();
     bottom.taskbar.position = reprisekit::taskbar::Edge::Bottom;
@@ -89,10 +71,7 @@ fn a_bar_moved_under_a_still_pointer_lights_only_the_cell_under_it() {
     top.taskbar.position = reprisekit::taskbar::Edge::Top;
     crate::configwatch::reload(&mut h.state, top);
     h.dispatch();
-    assert!(
-        h.state.bars[0].start_hot,
-        "Start moved in under the still pointer"
-    );
+    assert!(h.state.bars[0].start_hot, "Start moved in under the still pointer");
 }
 
 /// A Glass bar with the pointer just moved onto its one task button.
@@ -115,10 +94,7 @@ fn glass_button_entered(effects: &str) -> (crate::harness::Harness, crate::harne
 #[test]
 fn entering_a_glass_task_button_redraws_its_spot_each_tick_until_whole() {
     let (mut h, _c) = glass_button_entered("");
-    assert!(
-        h.state.bars[0].spot_fading,
-        "the first draw shows the spot part-faded"
-    );
+    assert!(h.state.bars[0].spot_fading, "the first draw shows the spot part-faded");
     let draws = h.state.bars[0].draws;
     h.run_for(u64::from(h.state.config.effects.hover_in_ms) + 200);
     let bar = &h.state.bars[0];
@@ -128,10 +104,7 @@ fn entering_a_glass_task_button_redraws_its_spot_each_tick_until_whole() {
         "the tick redrew the bar as it faded: {} draws",
         bar.draws - draws
     );
-    assert!(
-        h.state.bar_shared.spot_timer.is_none(),
-        "the whole spot disarms the tick"
-    );
+    assert!(h.state.bar_shared.spot_timer.is_none(), "the whole spot disarms the tick");
     let draws = h.state.bars[0].draws;
     h.run_for(100);
     assert_eq!(
@@ -155,11 +128,7 @@ fn a_touch_drag_over_a_glass_task_button_puts_its_spot_under_the_finger() {
     h.pointer_to(5.0, 5.0);
     let w = h.state.win(source.id).expect("the window");
     let (g, x, y) = (w.geom.client, w.x, w.y);
-    h.finger_down(
-        0,
-        f64::from(x + g.x + g.width / 2),
-        f64::from(y + g.y + g.height / 2),
-    );
+    h.finger_down(0, f64::from(x + g.x + g.width / 2), f64::from(y + g.y + g.height / 2));
     h.roundtrip(&mut c);
     c.start_touch_text_drag(source.shell);
     h.roundtrip(&mut c);
@@ -171,11 +140,7 @@ fn a_touch_drag_over_a_glass_task_button_puts_its_spot_under_the_finger() {
     for along in [12, 40] {
         h.finger_to(0, f64::from(s.x + r.x + along), y);
         assert!(h.state.bars[0].task_hot.is_some(), "the button is hot");
-        assert_eq!(
-            h.state.bars[0].task_hot_x,
-            Some(along),
-            "the spot sits under the finger"
-        );
+        assert_eq!(h.state.bars[0].task_hot_x, Some(along), "the spot sits under the finger");
     }
 }
 
@@ -188,23 +153,14 @@ fn a_redraw_from_elsewhere_that_draws_a_fading_spot_arms_the_tick() {
     h.state.bars[0].spot_fade =
         reprisekit::anim::Tween::new(0.0, 1.0, now, 120, Default::default());
     h.state.redraw_taskbars();
-    assert!(
-        h.state.bars[0].spot_fading,
-        "the redraw drew the spot part-faded"
-    );
-    assert!(
-        h.state.bar_shared.spot_timer.is_some(),
-        "and armed the tick"
-    );
+    assert!(h.state.bars[0].spot_fading, "the redraw drew the spot part-faded");
+    assert!(h.state.bar_shared.spot_timer.is_some(), "and armed the tick");
 }
 
 #[test]
 fn hover_in_ms_0_lights_the_spot_at_once() {
     let (h, _c) = glass_button_entered("hover_in_ms = 0\n");
-    assert!(
-        !h.state.bars[0].spot_fading,
-        "the first draw shows the spot whole"
-    );
+    assert!(!h.state.bars[0].spot_fading, "the first draw shows the spot whole");
 }
 
 #[test]
@@ -215,14 +171,9 @@ fn redrawing_the_taskbars_asks_only_the_outputs_whose_bar_changed() {
     h.state.redraw_taskbars();
     crate::backend::take_asks();
     h.state.redraw_taskbars();
-    assert_eq!(
-        crate::backend::take_asks(),
-        vec![],
-        "no bar changed, so no output is asked"
-    );
-    let first = (h.state.bars.iter_mut())
-        .find(|b| b.output.name() == "TEST-1")
-        .expect("TEST-1's bar");
+    assert_eq!(crate::backend::take_asks(), vec![], "no bar changed, so no output is asked");
+    let first =
+        (h.state.bars.iter_mut()).find(|b| b.output.name() == "TEST-1").expect("TEST-1's bar");
     first.start_pressed = true;
     h.state.redraw_taskbars();
     let asked = crate::backend::take_asks();
@@ -238,18 +189,12 @@ fn redrawing_one_taskbar_asks_its_output_only_when_it_changed() {
     let mut h = crate::harness::Harness::new();
     h.output("TEST-1", 1024, 768);
     h.output("TEST-2", 1024, 768);
-    let tree = (h.state.bars.iter())
-        .find(|b| b.output.name() == "TEST-1")
-        .expect("TEST-1's bar")
-        .tree;
+    let tree =
+        (h.state.bars.iter()).find(|b| b.output.name() == "TEST-1").expect("TEST-1's bar").tree;
     h.state.redraw_taskbar(tree);
     crate::backend::take_asks();
     h.state.redraw_taskbar(tree);
-    assert_eq!(
-        crate::backend::take_asks(),
-        vec![],
-        "the bar drew the same, so no output is asked"
-    );
+    assert_eq!(crate::backend::take_asks(), vec![], "the bar drew the same, so no output is asked");
     h.state.bar_mut(tree).expect("TEST-1's bar").start_pressed = true;
     h.state.redraw_taskbar(tree);
     let asked = crate::backend::take_asks();
@@ -287,19 +232,12 @@ fn an_untitled_windows_button_reads_its_apps_name() {
     h.map_titled(&mut c, "editor", "notes.txt", (300, 200));
     h.dispatch();
     let bar = &h.state.bars[0];
-    let drawn: Vec<String> = (bar
-        .drawn
-        .as_ref()
-        .expect("the bar is drawn")
-        .state
-        .tasks
-        .iter())
-    .map(|t| t.title.clone())
-    .collect();
-    assert_eq!(drawn, ["Access Prompt", "Tool", "notes.txt"]);
-    let named: Vec<String> = (0..3)
-        .filter_map(|i| h.state.task_button_name(bar, i).map(|(n, _)| n))
+    let drawn: Vec<String> = (bar.drawn.as_ref().expect("the bar is drawn").state.tasks.iter())
+        .map(|t| t.title.clone())
         .collect();
+    assert_eq!(drawn, ["Access Prompt", "Tool", "notes.txt"]);
+    let named: Vec<String> =
+        (0..3).filter_map(|i| h.state.task_button_name(bar, i).map(|(n, _)| n)).collect();
     assert_eq!(named, drawn, "the buttons' accessible names read the same");
 }
 
@@ -337,9 +275,7 @@ mod under_a_lock {
     }
 
     fn titles(h: &Harness) -> Vec<String> {
-        (drawn(h).state.tasks.iter())
-            .map(|t| t.title.clone())
-            .collect()
+        (drawn(h).state.tasks.iter()).map(|t| t.title.clone()).collect()
     }
 
     fn lock(h: &mut Harness) {
@@ -393,11 +329,7 @@ mod under_a_lock {
         assert_eq!(take_scene_outputs(), ["TEST-1"]);
         let bar = h.state.bars[0].tree;
         let o = h.state.scene.outputs()[0].clone();
-        assert_eq!(
-            h.state.outputs_of_nodes(&[bar.into()]),
-            [o],
-            "nothing covers the bar"
-        );
+        assert_eq!(h.state.outputs_of_nodes(&[bar.into()]), [o], "nothing covers the bar");
         assert!(
             super::picture(&h).pixels == super::picture(&fresh).pixels,
             "the bar shows the title it took under the lock"
@@ -431,13 +363,10 @@ mod per_bar {
     }
 
     fn titles(h: &Harness, output: &str) -> Vec<String> {
-        let bar = (h.state.bars.iter())
-            .find(|b| b.output.name() == output)
-            .expect("the output's bar");
+        let bar =
+            (h.state.bars.iter()).find(|b| b.output.name() == output).expect("the output's bar");
         let drawn = bar.drawn.as_ref().expect("the bar is drawn");
-        (drawn.state.tasks.iter())
-            .map(|t| t.title.clone())
-            .collect()
+        (drawn.state.tasks.iter()).map(|t| t.title.clone()).collect()
     }
 
     #[test]
@@ -450,9 +379,7 @@ mod per_bar {
         });
         // The bar's rows on its output, against its thickness.
         let rows = |h: &Harness, o: &str| {
-            let out = (h.state.scene.outputs().iter())
-                .find(|x| x.name() == o)
-                .expect("the output");
+            let out = (h.state.scene.outputs().iter()).find(|x| x.name() == o).expect("the output");
             let p = h.state.bar_drawn(out);
             (768 - p.screen_side(), p.thickness)
         };
@@ -486,23 +413,13 @@ mod per_bar {
             assert_eq!(per, [1, 1], "{what}: draws per bar");
         };
         assert_eq!(h.state.focused, Some(two.id));
-        once(&mut h, "minimize", &mut |h| {
-            h.state.set_minimized(two.id, true)
-        });
+        once(&mut h, "minimize", &mut |h| h.state.set_minimized(two.id, true));
         assert_eq!(h.state.focused, Some(one.id), "the focus moved on");
-        once(&mut h, "restore", &mut |h| {
-            h.state.set_minimized(two.id, false)
-        });
-        once(&mut h, "move to a desktop", &mut |h| {
-            h.state.move_to_desktop(&[two.id], 1)
-        });
+        once(&mut h, "restore", &mut |h| h.state.set_minimized(two.id, false));
+        once(&mut h, "move to a desktop", &mut |h| h.state.move_to_desktop(&[two.id], 1));
         assert_eq!(h.state.focused, Some(one.id), "the focus moved on");
         once(&mut h, "switch desktop", &mut |h| h.state.switch_desktop(1));
-        assert_eq!(
-            h.state.focused,
-            Some(two.id),
-            "the desktop's window took focus"
-        );
+        assert_eq!(h.state.focused, Some(two.id), "the desktop's window took focus");
         once(&mut h, "switch back", &mut |h| h.state.switch_desktop(0));
         let mut three = None;
         once(&mut h, "map", &mut |h| {
@@ -545,11 +462,7 @@ mod per_bar {
         );
         h.state.set_minimized(one.id, true);
         h.dispatch();
-        assert_eq!(
-            at(&h).1,
-            ["one", "two"],
-            "a minimized window keeps its screen"
-        );
+        assert_eq!(at(&h).1, ["one", "two"], "a minimized window keeps its screen");
     }
 
     #[test]
@@ -570,10 +483,7 @@ mod per_bar {
     }
 
     fn output(h: &Harness, name: &str) -> smithay::output::Output {
-        (h.state.scene.outputs().iter())
-            .find(|o| o.name() == name)
-            .cloned()
-            .expect("the output")
+        (h.state.scene.outputs().iter()).find(|o| o.name() == name).cloned().expect("the output")
     }
 
     #[test]
@@ -593,14 +503,8 @@ mod per_bar {
     fn a_display_without_a_bar_gives_windows_its_full_height() {
         let (mut h, mut c, t) = two_outputs("[taskbar]\nall_displays = false");
         let (one, two) = (output(&h, "TEST-1"), output(&h, "TEST-2"));
-        assert_eq!(
-            h.state.usable_area(Some(&two)),
-            h.state.layout_box(Some(&two))
-        );
-        assert!(
-            h.state.usable_area(Some(&one)).height < 768,
-            "TEST-1 keeps its bar"
-        );
+        assert_eq!(h.state.usable_area(Some(&two)), h.state.layout_box(Some(&two)));
+        assert!(h.state.usable_area(Some(&one)).height < 768, "TEST-1 keeps its bar");
         h.state.move_to(t.id, 1124, 100);
         h.state.set_maximized(t.id, true);
         h.roundtrip(&mut c);
@@ -643,10 +547,7 @@ mod per_bar {
         h.dispatch();
         assert_eq!(bar_outputs(&h), ["TEST-2"]);
         let one = output(&h, "TEST-1");
-        assert_eq!(
-            h.state.usable_area(Some(&one)),
-            h.state.layout_box(Some(&one))
-        );
+        assert_eq!(h.state.usable_area(Some(&one)), h.state.layout_box(Some(&one)));
     }
 
     /// The bar is on TEST-1 alone, the pointer on TEST-2.
@@ -698,18 +599,10 @@ mod per_bar {
         let remotes = crate::virtualout::remote_outputs(&h.state);
         assert_eq!(remotes.len(), 2);
         assert_eq!(bar_outputs(&h), ["TEST-1".to_string(), remotes[0].name()]);
-        assert_eq!(
-            h.state.usable_area(Some(&one)),
-            area,
-            "TEST-1's work area stays"
-        );
+        assert_eq!(h.state.usable_area(Some(&one)), area, "TEST-1's work area stays");
         let two = output(&h, "TEST-2");
         let bar = |o: &smithay::output::Output| h.state.bar_for(o).map(|b| b.output.name());
-        assert_eq!(
-            bar(&remotes[1]),
-            Some(remotes[0].name()),
-            "the remote side's bar"
-        );
+        assert_eq!(bar(&remotes[1]), Some(remotes[0].name()), "the remote side's bar");
         assert_eq!(bar(&two), Some("TEST-1".into()), "the console's bar");
     }
 
@@ -771,10 +664,9 @@ fn a_redraw_draws_again_only_the_cells_that_changed() {
         h.state.notify.log.unseen = 2;
         let (parts, l) = redraw(&mut h);
         match parts[..] {
-            [Some(r)] => assert!(
-                r.x <= l.tray[0].x && r.x > l.tasks[1].right(),
-                "{interface}: {r:?}"
-            ),
+            [Some(r)] => {
+                assert!(r.x <= l.tray[0].x && r.x > l.tasks[1].right(), "{interface}: {r:?}")
+            }
             _ => panic!("{interface}: the bell's count changed: {parts:?}"),
         }
         let (parts, _) = redraw(&mut h);
@@ -782,10 +674,9 @@ fn a_redraw_draws_again_only_the_cells_that_changed() {
         h.state.bars[0].task_hot = Some(TaskKey::Window(one.id));
         let (parts, l) = redraw(&mut h);
         match parts[..] {
-            [Some(r)] => assert!(
-                r.x <= l.tasks[0].x && r.right() < l.clock.x,
-                "{interface}: {r:?}"
-            ),
+            [Some(r)] => {
+                assert!(r.x <= l.tasks[0].x && r.right() < l.clock.x, "{interface}: {r:?}")
+            }
             _ => panic!("{interface}: the first button lit: {parts:?}"),
         }
     }
@@ -834,9 +725,8 @@ fn a_button_added_or_closed_redraws_from_its_left_neighbour_to_the_end_of_the_ro
                 "{interface}: the bar as a full draw gives it"
             );
             let parts: Vec<Rect> = b.drawn_parts.iter().flatten().copied().collect();
-            let drawn = parts.iter().fold(None, |u: Option<Rect>, r| {
-                Some(u.map_or(*r, |u| u.union(r)))
-            });
+            let drawn =
+                parts.iter().fold(None, |u: Option<Rect>, r| Some(u.map_or(*r, |u| u.union(r))));
             (drawn.expect("a part drawn"), d.layout.clone())
         };
         let (added, l) = moved(&mut h, 0);
@@ -846,20 +736,14 @@ fn a_button_added_or_closed_redraws_from_its_left_neighbour_to_the_end_of_the_ro
             added.x >= before.x - 4 && added.x > l.tasks[0].x && added.right() >= new.right(),
             "{interface}: a button added last redraws from its neighbour: {added:?} {l:?}"
         );
-        assert!(
-            added.right() < l.clock.x,
-            "{interface}: the clock stays: {added:?}"
-        );
+        assert!(added.right() < l.clock.x, "{interface}: the clock stays: {added:?}");
         let (closed, after) = moved(&mut h, 1);
         assert_eq!(after.tasks.len(), last, "{interface}: the button closed");
         assert!(
             closed.x >= before.x - 4 && closed.right() >= new.right(),
             "{interface}: a button closed last redraws from its neighbour: {closed:?}"
         );
-        assert!(
-            closed.right() < l.clock.x,
-            "{interface}: the clock stays: {closed:?}"
-        );
+        assert!(closed.right() < l.clock.x, "{interface}: the clock stays: {closed:?}");
     }
 }
 
@@ -874,10 +758,7 @@ fn bar_redraw_cost() {
     let n: u32 = if only.is_some() { 1000 } else { 100 };
     for look in ["classic", "blue", "glass"] {
         for (w, hh, scale) in [(1920, 1080, 1.0), (3840, 2160, 2.0)] {
-            if only
-                .as_ref()
-                .is_some_and(|o| *o != format!("{look}:{scale}"))
-            {
+            if only.as_ref().is_some_and(|o| *o != format!("{look}:{scale}")) {
                 continue;
             }
             let text = format!("[appearance]\ninterface = \"{look}\"\n[workspaces]\ncount = 2\n");
@@ -955,10 +836,7 @@ fn a_resume_redraws_the_clock_and_sets_its_minute_timer_again() {
     crate::backend::take_asks();
     crate::taskbar::TEST_CLOCK.set(crate::taskbar::TEST_CLOCK.get() + 3600);
     crate::power::report(&mut h.state, crate::power::Report::Resumed);
-    assert!(
-        !crate::backend::take_asks().is_empty(),
-        "the clock an hour on asks for a frame"
-    );
+    assert!(!crate::backend::take_asks().is_empty(), "the clock an hour on asks for a frame");
     let after = h.state.clock_timer.expect("a minute timer");
     assert_ne!(after, before, "set again from the wall clock");
 }
@@ -977,17 +855,8 @@ fn a_prompt_or_sheet_of_a_program_with_no_other_task_button_has_one_for_its_fami
         "one button: the progress window's, none for the box over it"
     );
     let mut sheet_only = h.connect();
-    let sheet = h.map_dialog(
-        &mut sheet_only,
-        "explorer",
-        None,
-        HELP_DIALOG_TAG,
-        (300, 400),
-    );
-    assert!(
-        h.state.task_windows().contains(&sheet.id),
-        "the sheet has one"
-    );
+    let sheet = h.map_dialog(&mut sheet_only, "explorer", None, HELP_DIALOG_TAG, (300, 400));
+    assert!(h.state.task_windows().contains(&sheet.id), "the sheet has one");
 
     let mut editor = h.connect();
     let doc = h.map_toplevel(&mut editor, "notepad", 400, 300);
@@ -1029,9 +898,7 @@ fn drawn_active(h: &mut crate::harness::Harness) -> Vec<(Vec<WindowId>, bool)> {
 }
 
 fn active_buttons(h: &mut crate::harness::Harness) -> Vec<Vec<WindowId>> {
-    (drawn_active(h).into_iter())
-        .filter_map(|(w, a)| a.then_some(w))
-        .collect()
+    (drawn_active(h).into_iter()).filter_map(|(w, a)| a.then_some(w)).collect()
 }
 
 #[test]
@@ -1095,11 +962,7 @@ fn a_combined_button_draws_active_while_a_box_of_one_of_its_windows_has_the_keyb
     let other = h.map_toplevel(&mut c, "notepad", 300, 200);
     let advanced = h.map_modal(&mut c, "explorer", two, (120, 60));
     assert_eq!(h.state.focused, Some(advanced.id));
-    assert_eq!(
-        active_buttons(&mut h),
-        [vec![one.id, two.id]],
-        "the program's one button"
-    );
+    assert_eq!(active_buttons(&mut h), [vec![one.id, two.id]], "the program's one button");
     h.state.focus_window(other.id);
     assert_eq!(active_buttons(&mut h), [vec![other.id]]);
 }
@@ -1143,22 +1006,14 @@ fn the_pager_underlines_the_desktops_holding_windows_and_its_tip_names_them() {
     h.dispatch();
     assert_eq!(drawn(&h), [true, true, false], "the window's new desktop");
     assert_eq!(h.state.pager_tip(1), "Desktop 2\nCalculator");
-    assert_eq!(
-        h.state.pager_tip(2),
-        "Desktop 3",
-        "an empty desktop: its name alone"
-    );
+    assert_eq!(h.state.pager_tip(2), "Desktop 3", "an empty desktop: its name alone");
     c.destroy(two);
     h.roundtrip(&mut c);
     h.dispatch();
     assert_eq!(drawn(&h), [true, false, false], "closed on another desktop");
     h.state.set_all_desktops(one.id, true);
     h.dispatch();
-    assert_eq!(
-        drawn(&h),
-        [false; 3],
-        "a window on every desktop marks none"
-    );
+    assert_eq!(drawn(&h), [false; 3], "a window on every desktop marks none");
 }
 
 #[test]
@@ -1180,20 +1035,13 @@ fn a_window_behind_the_more_cell_that_wants_attention_lights_the_cell_and_marks_
     };
     let more_said = |h: &crate::harness::Harness| {
         let t = h.state.taskbar_access(&h.state.bars[0]);
-        let n = t
-            .find(Role::Button, "Show more windows")
-            .expect("the » node");
+        let n = t.find(Role::Button, "Show more windows").expect("the » node");
         t.get(n).unwrap().description().map(str::to_owned)
     };
     let marks = |h: &crate::harness::Harness| -> Vec<(bool, Option<String>)> {
         (h.state.menus[0].items.iter())
             .map(|item| match item {
-                crate::startmenu::MenuItem::Entry {
-                    bold,
-                    detail,
-                    detail_unseen,
-                    ..
-                } => {
+                crate::startmenu::MenuItem::Entry { bold, detail, detail_unseen, .. } => {
                     assert!(detail.is_none() || *detail_unseen, "no greyed detail");
                     (*bold, detail.clone())
                 }
@@ -1222,11 +1070,7 @@ fn a_window_behind_the_more_cell_that_wants_attention_lights_the_cell_and_marks_
 
     h.state.ask_attention(later);
     h.state.redraw_taskbars();
-    assert_eq!(
-        marks(&h)[2],
-        wants,
-        "an ask while the menu is open marks its row"
-    );
+    assert_eq!(marks(&h)[2], wants, "an ask while the menu is open marks its row");
     h.state.close_menu();
 
     h.state.focus_window(hidden);
@@ -1262,10 +1106,7 @@ fn a_font_landing_draws_the_whole_bar_again() {
         &d.layout,
         &d.state,
     );
-    assert!(
-        picture(&h).pixels == want.pixels,
-        "the bar as a full draw gives it"
-    );
+    assert!(picture(&h).pixels == want.pixels, "the bar as a full draw gives it");
 }
 
 #[test]
@@ -1320,26 +1161,13 @@ fn a_task_button_released_off_itself_does_nothing_and_released_on_it_clicks() {
     assert_eq!(h.state.active_task_window(), Some(two));
     for to in [other, (900.0, 600.0)] {
         drag_off(&mut h, to);
-        assert!(
-            !h.state.win(two).unwrap().minimized,
-            "released at {to:?}: still up"
-        );
-        assert_eq!(
-            h.state.active_task_window(),
-            Some(two),
-            "released at {to:?}"
-        );
+        assert!(!h.state.win(two).unwrap().minimized, "released at {to:?}: still up");
+        assert_eq!(h.state.active_task_window(), Some(two), "released at {to:?}");
     }
     h.click(at.0, at.1);
-    assert!(
-        h.state.win(two).unwrap().minimized,
-        "a click minimizes the active window"
-    );
+    assert!(h.state.win(two).unwrap().minimized, "a click minimizes the active window");
     drag_off(&mut h, (900.0, 600.0));
-    assert!(
-        h.state.win(two).unwrap().minimized,
-        "a drag off leaves it minimized"
-    );
+    assert!(h.state.win(two).unwrap().minimized, "a drag off leaves it minimized");
     h.click(at.0, at.1);
     assert!(!h.state.win(two).unwrap().minimized, "a click restores it");
     assert_eq!(h.state.active_task_window(), Some(two));
@@ -1353,10 +1181,7 @@ fn pager_centre_on(h: &crate::harness::Harness, bar: usize, n: usize) -> (f64, f
     let bar = &h.state.bars[bar];
     let r = bar.layout.pager[n];
     let shown = h.state.bar_drawn(&bar.output).shown;
-    (
-        f64::from(shown.x + r.x + r.width / 2),
-        f64::from(shown.y + r.y + r.height / 2),
-    )
+    (f64::from(shown.x + r.x + r.width / 2), f64::from(shown.y + r.y + r.height / 2))
 }
 
 /// Three desktops, windows one and two, their buttons drawn.
@@ -1413,16 +1238,8 @@ fn a_task_button_dropped_on_a_pager_number_moves_its_window_there_and_stays() {
         );
         h.button(crate::harness::LEFT, false);
         h.state.finish_window_anims();
-        assert_eq!(
-            h.state.win(two.id).unwrap().desktop,
-            2,
-            "{interface}: moved"
-        );
-        assert_eq!(
-            h.state.win(one.id).unwrap().desktop,
-            0,
-            "{interface}: the other stays"
-        );
+        assert_eq!(h.state.win(two.id).unwrap().desktop, 2, "{interface}: moved");
+        assert_eq!(h.state.win(one.id).unwrap().desktop, 0, "{interface}: the other stays");
         assert_eq!(h.state.desktops.current, 0, "{interface}: no switch");
         assert!(
             h.state.task_button_rect(two.id).is_none(),
@@ -1444,18 +1261,13 @@ fn a_task_button_dragged_over_the_pager_and_back_lights_and_unlights_the_number(
     h.button(crate::harness::LEFT, false);
     h.state.finish_window_anims();
     assert_eq!(h.state.win(one.id).unwrap().desktop, 0);
-    assert_eq!(
-        h.state.win(two.id).unwrap().desktop,
-        0,
-        "a release on the row moves nothing"
-    );
+    assert_eq!(h.state.win(two.id).unwrap().desktop, 0, "a release on the row moves nothing");
 }
 
 /// Left to right on the first bar.
 fn row_order(h: &crate::harness::Harness, ws: &[WindowId]) -> Vec<WindowId> {
-    let mut v: Vec<(i32, WindowId)> = (ws.iter())
-        .filter_map(|&w| Some((h.state.task_button_rect(w)?.x, w)))
-        .collect();
+    let mut v: Vec<(i32, WindowId)> =
+        (ws.iter()).filter_map(|&w| Some((h.state.task_button_rect(w)?.x, w))).collect();
     v.sort_by_key(|&(x, _)| x);
     v.into_iter().map(|(_, w)| w).collect()
 }
@@ -1503,11 +1315,7 @@ fn a_pinned_drag_dropped_on_a_pager_number_leaves_every_desktops_order_as_it_was
     use crate::dialog::{Dialog, FormDialog, Kind, Placement, Style};
     let form = reprisekit::controls::form::Form::new(Vec::new());
     let form = FormDialog::from_client((120, 40), form, Kind::EndSession);
-    h.state.open_dialog(Dialog::new(
-        "End",
-        Style::Form(Box::new(form)),
-        Placement::Center,
-    ));
+    h.state.open_dialog(Dialog::new("End", Style::Form(Box::new(form)), Placement::Center));
     h.state.finish_window_anims();
     h.state.redraw_taskbars();
     assert!(h.state.bars[0].slots.iter().any(|s| s.dialog.is_some()));
@@ -1522,11 +1330,7 @@ fn a_pinned_drag_dropped_on_a_pager_number_leaves_every_desktops_order_as_it_was
     h.state.move_to_desktop(&[away], 1);
     let row: Vec<WindowId> = before.iter().copied().filter(|&w| w != away).collect();
     let far = farthest_from_pager(&h, &row, 2);
-    let i = h.state.bars[0]
-        .slots
-        .iter()
-        .position(|s| s.windows == [far])
-        .unwrap();
+    let i = h.state.bars[0].slots.iter().position(|s| s.windows == [far]).unwrap();
     let crossed = walk_to_pager(&mut h, i, 2, |h| row_order(h, &ws));
     assert!(crossed, "the row reorders while the button crosses it");
     assert_eq!(drawn_pager_drop(&h), Some(2));
@@ -1561,13 +1365,10 @@ fn a_pinned_apps_button_dropped_on_a_pager_number_keeps_the_pins_order() {
     h.state.quicklaunch = vec![pin("keep"), pin("pad")];
     h.state.redraw_taskbars();
     let pins = |h: &crate::harness::Harness| -> Vec<String> {
-        (h.state.quicklaunch.iter())
-            .map(|q| q.file.clone())
-            .collect()
+        (h.state.quicklaunch.iter()).map(|q| q.file.clone()).collect()
     };
-    let i = (h.state.bars[0].slots.iter())
-        .position(|s| s.windows == [pad.id])
-        .expect("pad's button");
+    let i =
+        (h.state.bars[0].slots.iter()).position(|s| s.windows == [pad.id]).expect("pad's button");
     // The pins lead the row, and the pager is before it.
     assert!(pager_centre(&h, 2).0 < f64::from(h.state.task_button_rect(pad.id).unwrap().x));
     let crossed = walk_to_pager(&mut h, i, 2, pins);
@@ -1596,11 +1397,7 @@ fn a_terminal_started_from_its_pinned_action_takes_the_pins_button() {
     let slots = &h.state.bars[0].slots;
     let held = (slots.iter()).filter(|s| s.windows.contains(&term.id));
     assert_eq!(held.map(|s| s.pin).collect::<Vec<_>>(), [Some(0)]);
-    assert_eq!(
-        slots.iter().filter(|s| s.pin == Some(0)).count(),
-        1,
-        "one button"
-    );
+    assert_eq!(slots.iter().filter(|s| s.pin == Some(0)).count(), 1, "one button");
 }
 
 #[test]
@@ -1641,11 +1438,7 @@ fn a_pinned_launcher_without_windows_lights_no_pager_number() {
         .expect("the launcher's button");
     let r = bar.layout.tasks[i];
     let shown = h.state.bar_drawn(&bar.output).shown;
-    hold_from(
-        &mut h,
-        (shown.x + r.x + r.width / 2, shown.y + r.y + r.height / 2),
-        1,
-    );
+    hold_from(&mut h, (shown.x + r.x + r.width / 2, shown.y + r.y + r.height / 2), 1);
     assert_eq!(h.state.bars[0].pager_drop, None);
     h.button(crate::harness::LEFT, false);
 }
@@ -1706,10 +1499,7 @@ fn labelled_group() -> (
         .expect("one button holds both windows");
     let r = bar.layout.tasks[i];
     let shown = h.state.bar_drawn(&bar.output).shown;
-    let at = (
-        f64::from(shown.x + r.x + r.width / 2),
-        f64::from(shown.y + r.y + r.height / 2),
-    );
+    let at = (f64::from(shown.x + r.x + r.width / 2), f64::from(shown.y + r.y + r.height / 2));
     (h, c, [a, b, o], i, at)
 }
 
@@ -1785,16 +1575,8 @@ fn a_labelled_groups_button_dropped_on_a_pager_number_moves_all_its_windows_ther
     h.pointer_to(x - 6.0, y);
     let to = pager_centre(&h, 2);
     h.pointer_to(to.0, to.1);
-    assert_eq!(
-        drawn_pager_drop(&h),
-        Some(2),
-        "the number under the group lights"
-    );
-    assert_eq!(
-        h.state.menu_root(),
-        None,
-        "the list goes once a number lights"
-    );
+    assert_eq!(drawn_pager_drop(&h), Some(2), "the number under the group lights");
+    assert_eq!(h.state.menu_root(), None, "the list goes once a number lights");
     h.button(crate::harness::LEFT, false);
     h.state.finish_window_anims();
     for w in [a, b] {
@@ -1812,16 +1594,9 @@ fn a_labelled_groups_list_opens_on_the_press_and_lights_its_rows_under_the_held_
     h.button(crate::harness::LEFT, true);
     let m = &h.state.menus[0];
     let r = m.layout.rows[1];
-    let (rx, ry) = (
-        f64::from(m.x + r.x + 8),
-        f64::from(m.y + r.y + r.height / 2),
-    );
+    let (rx, ry) = (f64::from(m.x + r.x + 8), f64::from(m.y + r.y + r.height / 2));
     h.pointer_to(rx, ry);
-    assert_eq!(
-        h.state.menus[0].hovered,
-        Some(1),
-        "the row under the pointer lights"
-    );
+    assert_eq!(h.state.menus[0].hovered, Some(1), "the row under the pointer lights");
     h.button(crate::harness::LEFT, false);
     assert_eq!(
         h.state.menu_root(),
@@ -1929,10 +1704,7 @@ fn a_pager_under_a_fullscreen_window_takes_no_drop() {
         .expect("one's button on the open bar");
     let r = bar.layout.tasks[i];
     let shown = h.state.bar_drawn(&bar.output).shown;
-    let (x, y) = (
-        f64::from(shown.x + r.x + r.width / 2),
-        f64::from(shown.y + r.y + r.height / 2),
-    );
+    let (x, y) = (f64::from(shown.x + r.x + r.width / 2), f64::from(shown.y + r.y + r.height / 2));
     h.pointer_to(x, y);
     h.button(crate::harness::LEFT, true);
     h.pointer_to(x - 6.0, y);
@@ -1963,12 +1735,7 @@ fn starts_fade_draws_only_starts_cell_and_shows_the_whole_bars_mix() {
             &d.layout,
             &d.state,
         );
-        h.state.bars[0]
-            .drawn
-            .as_mut()
-            .expect("drawn")
-            .state
-            .start_hot = was;
+        h.state.bars[0].drawn.as_mut().expect("drawn").state.start_hot = was;
         c
     };
     let check = |h: &mut crate::harness::Harness, what: &str| {
@@ -1978,11 +1745,7 @@ fn starts_fade_draws_only_starts_cell_and_shows_the_whole_bars_mix() {
         assert!(picture(h).pixels == want.pixels, "{what} at {level}");
     };
     for look in ["blue", "glass"] {
-        for scale in [
-            Scale::Integer(1),
-            Scale::Fractional(1.25),
-            Scale::Integer(2),
-        ] {
+        for scale in [Scale::Integer(1), Scale::Fractional(1.25), Scale::Integer(2)] {
             let toml =
                 format!("[appearance]\ninterface = \"{look}\"\n[effects]\nhover_fade = true\n");
             let mut h =

@@ -34,23 +34,14 @@ pub fn header_menu<C: Copy>(
     };
     let mut m: Vec<_> = (rows.iter())
         .map(|r| {
-            let item = MenuItem::entry(r.title.clone())
-                .checked(r.shown)
-                .enabled(r.toggles.is_some());
+            let item =
+                MenuItem::entry(r.title.clone()).checked(r.shown).enabled(r.toggles.is_some());
             (item, r.toggles.map(HeaderAct::Toggle))
         })
         .collect();
     m.push((MenuItem::Separator, None));
-    m.push(row(
-        tr!("menu-header-size-column-to-fit"),
-        HeaderAct::Fit(col),
-        true,
-    ));
-    m.push(row(
-        tr!("menu-header-size-all-columns-to-fit"),
-        HeaderAct::FitAll,
-        true,
-    ));
+    m.push(row(tr!("menu-header-size-column-to-fit"), HeaderAct::Fit(col), true));
+    m.push(row(tr!("menu-header-size-all-columns-to-fit"), HeaderAct::FitAll, true));
     m.push((MenuItem::Separator, None));
     m.push(row(tr!("menu-header-more"), HeaderAct::More, more));
     m
@@ -62,12 +53,7 @@ mod tests {
 
     fn label(item: &MenuItem) -> (String, bool, bool) {
         match item {
-            MenuItem::Entry {
-                label,
-                enabled,
-                checked,
-                ..
-            } => (label.clone(), *enabled, *checked),
+            MenuItem::Entry { label, enabled, checked, .. } => (label.clone(), *enabled, *checked),
             MenuItem::Separator => ("-".into(), false, false),
             _ => unreachable!("the header menu has no other rows"),
         }
@@ -76,16 +62,8 @@ mod tests {
     #[test]
     fn the_header_menu_ticks_shown_columns_greys_fixed_ones_and_sizes_the_clicked_column() {
         let rows = [
-            HeaderRow {
-                title: "Name".into(),
-                shown: true,
-                toggles: None,
-            },
-            HeaderRow {
-                title: "Size".into(),
-                shown: false,
-                toggles: Some(7),
-            },
+            HeaderRow { title: "Name".into(), shown: true, toggles: None },
+            HeaderRow { title: "Size".into(), shown: false, toggles: Some(7) },
         ];
         let m = header_menu(&rows, 1, true);
         let shown: Vec<_> = m.iter().map(|(i, _)| label(i)).collect();

@@ -25,12 +25,7 @@ pub(super) struct Told {
 /// pixels at `scale`.
 fn extents(client: Rect, total: (i32, i32), scale: f64) -> [u32; 4] {
     let x = |n: i32| (f64::from(n.max(0)) * scale).round() as u32;
-    [
-        x(client.x),
-        x(total.0 - client.right()),
-        x(client.y),
-        x(total.1 - client.bottom()),
-    ]
+    [x(client.x), x(total.0 - client.right()), x(client.y), x(total.1 - client.bottom())]
 }
 
 /// One desktop's `_NET_WORKAREA` entry: `area` in X pixels at `scale`, less any part left of or
@@ -69,9 +64,7 @@ impl State {
         if told.extents.len() > live {
             let windows = &self.windows;
             told.extents.retain(|&id, _| {
-                windows
-                    .iter()
-                    .any(|w| w.mapped && w.x11().is_some_and(|x| x.window_id() == id))
+                windows.iter().any(|w| w.mapped && w.x11().is_some_and(|x| x.window_id() == id))
             });
         }
         let primary = self.first_output();
@@ -109,10 +102,7 @@ mod tests {
     };
 
     fn atom(conn: &RustConnection, name: &str) -> u32 {
-        (conn.intern_atom(false, name.as_bytes()).unwrap())
-            .reply()
-            .unwrap()
-            .atom
+        (conn.intern_atom(false, name.as_bytes()).unwrap()).reply().unwrap().atom
     }
 
     /// Window `window`'s property `name` as 32-bit values, empty when unset.
@@ -166,15 +156,8 @@ mod tests {
         let root = x.root();
         let primary = |c: &RustConnection| {
             c.randr_query_version(1, 3).unwrap().reply().unwrap();
-            let res = (c.randr_get_screen_resources_current(root).unwrap())
-                .reply()
-                .unwrap();
-            let o = c
-                .randr_get_output_primary(root)
-                .unwrap()
-                .reply()
-                .unwrap()
-                .output;
+            let res = (c.randr_get_screen_resources_current(root).unwrap()).reply().unwrap();
+            let o = c.randr_get_output_primary(root).unwrap().reply().unwrap().output;
             (res.outputs.contains(&o))
                 .then(|| c.randr_get_output_info(o, res.config_timestamp))
                 .map(|info| String::from_utf8(info.unwrap().reply().unwrap().name).unwrap())
@@ -257,13 +240,7 @@ mod tests {
 
     #[test]
     fn a_work_area_left_of_or_above_the_root_keeps_only_its_part_on_it() {
-        assert_eq!(
-            work_area(Rect::new(-100, -30, 1024, 738), 1.0),
-            [0, 0, 924, 708]
-        );
-        assert_eq!(
-            work_area(Rect::new(-1920, 0, 1920, 1050), 1.0),
-            [0, 0, 0, 1050]
-        );
+        assert_eq!(work_area(Rect::new(-100, -30, 1024, 738), 1.0), [0, 0, 924, 708]);
+        assert_eq!(work_area(Rect::new(-1920, 0, 1920, 1050), 1.0), [0, 0, 0, 1050]);
     }
 }

@@ -529,10 +529,8 @@ impl FileNightLight {
             cfg.schedule = NightSchedule::parse(&s)
                 .ok_or_else(|| format!("night_light.schedule {s:?} is not \"sun\" or \"fixed\""))?;
         }
-        for (key, text, slot) in [
-            ("from", self.from, &mut cfg.from),
-            ("to", self.to, &mut cfg.to),
-        ] {
+        for (key, text, slot) in [("from", self.from, &mut cfg.from), ("to", self.to, &mut cfg.to)]
+        {
             if let Some(t) = text {
                 *slot = parse_hhmm(&t).ok_or_else(|| {
                     format!("night_light.{key} {t:?} is not a time like \"21:00\"")
@@ -590,10 +588,8 @@ impl FileAccessibility {
     pub(super) fn apply(self, cfg: &mut AccessibilityConfig) -> Result<(), String> {
         if let Some(name) = &self.color_filter {
             cfg.color_filter = reprisekit::colorfilter::Filter::parse(name).ok_or_else(|| {
-                let names: Vec<&str> = reprisekit::colorfilter::Filter::ALL
-                    .iter()
-                    .map(|f| f.name())
-                    .collect();
+                let names: Vec<&str> =
+                    reprisekit::colorfilter::Filter::ALL.iter().map(|f| f.name()).collect();
                 format!(
                     "accessibility.color_filter must be one of {}, got {name:?}",
                     names.join(", ")
@@ -683,10 +679,7 @@ impl FileAccessibility {
             cfg.mouse_keys_speed = v;
         }
         if let Some(a) = self.mouse_keys_acceleration {
-            let (lo, hi) = (
-                *MOUSE_KEYS_ACCELERATION.start(),
-                *MOUSE_KEYS_ACCELERATION.end(),
-            );
+            let (lo, hi) = (*MOUSE_KEYS_ACCELERATION.start(), *MOUSE_KEYS_ACCELERATION.end());
             if !(lo - 1e-9..=hi + 1e-9).contains(&a) {
                 return Err(format!(
                     "accessibility.mouse_keys_acceleration must be between {lo} and {hi} seconds, got {a}"

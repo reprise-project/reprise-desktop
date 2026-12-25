@@ -23,11 +23,7 @@ fn field_form() -> Form {
         edit.set_shown(shown);
         edit.set_limit(Limit::Bytes(64));
         let first = Cell::new(0);
-        let control = Control::Edit {
-            edit,
-            first,
-            enabled: true,
-        };
+        let control = Control::Edit { edit, first, enabled: true };
         Item::new(id, Rect::new(90, y, 110, 21), control)
     };
     let mut cued = Item::edit("cued", Rect::new(206, 38, 100, 21), "", true);
@@ -88,14 +84,8 @@ impl Key1 {
     fn key(self) -> Key {
         let edit = |k| Key::Edit(k);
         match self {
-            Key1::Left(select) => edit(EditKey::Left {
-                select,
-                word: false,
-            }),
-            Key1::Right(select) => edit(EditKey::Right {
-                select,
-                word: false,
-            }),
+            Key1::Left(select) => edit(EditKey::Left { select, word: false }),
+            Key1::Right(select) => edit(EditKey::Right { select, word: false }),
             Key1::Home(select) => edit(EditKey::Home { select }),
             Key1::End(select) => edit(EditKey::End { select }),
             Key1::Up => Key::Up,
@@ -251,12 +241,7 @@ impl Window<'_> {
                 let (x, y) = (r.x + dx, r.y + r.height / 2);
                 let hit = self.form.hit(x, y, text, px);
                 self.form.motion(x, y, hit);
-                let click = Click {
-                    x,
-                    y,
-                    time: 0,
-                    double_ms: 0,
-                };
+                let click = Click { x, y, time: 0, double_ms: 0 };
                 self.form.press(hit, click, false);
             }
             Sweep(dx, dy) => {
@@ -301,10 +286,7 @@ fn run(what: &str, w: &mut Window, steps: &[Step], scale: i32) -> (usize, i32) {
                 c.clear_rect(r);
                 w.draw(c)
             });
-            assert_eq!(
-                drawn, told,
-                "{what}, step {n} {step:?}: what the host is told"
-            );
+            assert_eq!(drawn, told, "{what}, step {n} {step:?}: what the host is told");
         }
         let off = frame.differing_rect(&whole);
         assert!(
@@ -323,20 +305,10 @@ fn scripts(look: Interface, settings: &Settings) {
         for scale in [1, 2] {
             let mut theme = theme.clone();
             theme.look = theme.look.at_scale(scale);
-            for view in [
-                None,
-                Some(View {
-                    rect: Rect::new(8, 20, 280, 130),
-                    keep: &[],
-                }),
-            ] {
+            for view in [None, Some(View { rect: Rect::new(8, 20, 280, 130), keep: &[] })] {
                 let mut form = field_form();
                 form.view = view;
-                let mut w = Window {
-                    theme: theme.clone(),
-                    text: &text,
-                    form,
-                };
+                let mut w = Window { theme: theme.clone(), text: &text, form };
                 let what = format!("{name}, view {}", view.is_some());
                 let (kept, most) = run(&what, &mut w, SCRIPT, scale);
                 assert_eq!(kept, SCRIPT.len(), "{what}: a step drew the window whole");
@@ -354,11 +326,7 @@ fn typing_names_its_field_and_what_a_button_shows_names_nothing() {
     let text = TextRenderer::load(&theme.fonts);
     let mut form = field_form();
     form.set_shown("clear", false);
-    let mut w = Window {
-        theme,
-        text: &text,
-        form,
-    };
+    let mut w = Window { theme, text: &text, form };
     assert_eq!(w.form.shown(&text), None, "before the first draw");
     w.draw(&mut Canvas::new(SIZE.0 as u32, SIZE.1 as u32));
     let mut named = |step: fn(&mut Form)| {
@@ -385,20 +353,12 @@ fn what_a_form_shows_holds_no_password() {
     let mut form = field_form();
     form.show_edit_text(PASSWORD, "hunter2");
     form.show_edit_text("clear", "hunter2");
-    let w = Window {
-        theme,
-        text: &text,
-        form,
-    };
+    let w = Window { theme, text: &text, form };
     w.draw(&mut Canvas::new(SIZE.0 as u32, SIZE.1 as u32));
     assert_eq!(w.form.edit_text("clear"), "hunter2");
     let shown = w.form.shown(&text).unwrap();
     assert!(!format!("{shown:?}").contains("hunter"));
-    assert_ne!(
-        shown,
-        shown.clone(),
-        "nothing tells whether the clear one changed"
-    );
+    assert_ne!(shown, shown.clone(), "nothing tells whether the clear one changed");
     let clear = w.form.at(w.form.item("clear").unwrap());
     let named = shown.changed(&shown, &text).unwrap();
     assert!(named.contains(&clear));

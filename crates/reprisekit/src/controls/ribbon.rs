@@ -120,10 +120,7 @@ impl Command {
     }
 
     pub fn tip(self, tip: impl Into<String>) -> Command {
-        Command {
-            tip: tip.into(),
-            ..self
-        }
+        Command { tip: tip.into(), ..self }
     }
 }
 
@@ -168,11 +165,7 @@ pub enum Target {
 
 impl Target {
     fn command(group: usize, command: usize) -> Target {
-        Target::Command {
-            group,
-            command,
-            piece: Piece::Main,
-        }
+        Target::Command { group, command, piece: Piece::Main }
     }
 
     fn piece(self) -> Piece {
@@ -318,12 +311,7 @@ impl Ribbon {
     }
 
     pub fn command(&self, group: usize, command: usize) -> Option<&Command> {
-        self.tabs
-            .get(self.current)?
-            .groups
-            .get(group)?
-            .commands
-            .get(command)
+        self.tabs.get(self.current)?.groups.get(group)?.commands.get(command)
     }
 
     fn target_command(&self, t: Target) -> Option<&Command> {
@@ -379,10 +367,7 @@ impl Ribbon {
             && d.rect.contains(x, y)
         {
             let (dx, dy) = (x - d.rect.x, y - d.rect.y);
-            return d
-                .groups
-                .iter()
-                .find_map(|(g, gl)| self.hit_group(*g, gl, dx, dy));
+            return d.groups.iter().find_map(|(g, gl)| self.hit_group(*g, gl, dx, dy));
         }
         layout::hit(self, l, x, y)
     }
@@ -393,11 +378,7 @@ impl Ribbon {
         }
         let group = self.tabs.get(self.current)?.groups.get(g)?;
         for (i, (slot, cmd)) in gl.slots.iter().zip(&group.commands).enumerate() {
-            let at = |piece| Target::Command {
-                group: g,
-                command: i,
-                piece,
-            };
+            let at = |piece| Target::Command { group: g, command: i, piece };
             let piece = if let Some(k) = slot.swatches.iter().position(|r| r.contains(x, y)) {
                 Piece::Swatch(k)
             } else if slot.drop.is_some_and(|r| r.contains(x, y)) {
@@ -457,11 +438,9 @@ impl Ribbon {
         }
         if secondary {
             return match t {
-                Target::Command {
-                    group,
-                    command,
-                    piece: Piece::Swatch(index),
-                } => self.swatch(group, command, index, true),
+                Target::Command { group, command, piece: Piece::Swatch(index) } => {
+                    self.swatch(group, command, index, true)
+                }
                 _ => Action::Redraw,
             };
         }
@@ -511,11 +490,7 @@ impl Ribbon {
         self.drawer = None;
         self.pressed = None;
         self.tips = Tips::Off;
-        Action::Swatch {
-            id,
-            index,
-            secondary,
-        }
+        Action::Swatch { id, index, secondary }
     }
 
     /// A button is held, or from a key (`by_key`) runs; everything else acts at once.
@@ -545,11 +520,9 @@ impl Ribbon {
                 }
                 Action::Redraw
             }
-            Target::Command {
-                group,
-                command,
-                piece: Piece::Swatch(index),
-            } => self.swatch(group, command, index, false),
+            Target::Command { group, command, piece: Piece::Swatch(index) } => {
+                self.swatch(group, command, index, false)
+            }
             Target::Quick(_) | Target::Command { .. } => {
                 let Some(cmd) = self.target_command(t) else {
                     return Action::None;
@@ -559,12 +532,9 @@ impl Ribbon {
                 }
                 let drop = match (&cmd.kind, t) {
                     (Kind::Menu(rows), _) => Some(rows.clone()),
-                    (
-                        Kind::Split(rows),
-                        Target::Command {
-                            piece: Piece::Drop, ..
-                        },
-                    ) => Some(rows.clone()),
+                    (Kind::Split(rows), Target::Command { piece: Piece::Drop, .. }) => {
+                        Some(rows.clone())
+                    }
                     _ => None,
                 };
                 if let Some(rows) = drop {
@@ -596,11 +566,7 @@ impl Ribbon {
             Target::Quick(i) => l.quick.get(i).copied(),
             Target::Tab(i) => l.tabs.get(i).copied(),
             Target::Group(g) => l.groups.get(g).map(|gl| gl.bounds),
-            Target::Command {
-                group,
-                command,
-                piece,
-            } => {
+            Target::Command { group, command, piece } => {
                 let drawn = self.drawer.as_ref().and_then(|d| d.group_at(group));
                 match drawn {
                     Some(gl) => in_group(&gl, command, piece),
@@ -621,12 +587,7 @@ impl Ribbon {
         let tree = MenuTree::flat(rows);
         let mut chain = PopupMenu::open(&tree, (under.x, under.bottom()), cx, by_key);
         let anchor = match &self.drawer {
-            Some(d) => Rect::new(
-                under.x - d.rect.x,
-                under.y - d.rect.y,
-                under.width,
-                under.height,
-            ),
+            Some(d) => Rect::new(under.x - d.rect.x, under.y - d.rect.y, under.width, under.height),
             None => under,
         };
         chain.set_anchor(Anchor::Below(anchor));
@@ -634,12 +595,7 @@ impl Ribbon {
             chain.host();
         }
         self.pressed = Some(from);
-        self.menu = Some(Opened {
-            from,
-            by_key,
-            tree,
-            chain,
-        });
+        self.menu = Some(Opened { from, by_key, tree, chain });
     }
 
     fn open_drawer(&mut self, l: &Layout, group: Option<usize>, cx: &MenuCtx) {
@@ -712,12 +668,8 @@ fn drawer_target(current: usize) -> impl Fn(&Drawer) -> Target {
 /// The drawer, then the menu, as levels of the host's popups.
 impl Hosted for Ribbon {
     fn spots(&self) -> Vec<Spot> {
-        let mut spots: Vec<Spot> = (self.drawer.iter())
-            .map(|d| Spot {
-                rect: d.rect,
-                anchor: d.anchor,
-            })
-            .collect();
+        let mut spots: Vec<Spot> =
+            (self.drawer.iter()).map(|d| Spot { rect: d.rect, anchor: d.anchor }).collect();
         spots.extend(self.menu.iter().flat_map(|m| m.chain.spots()));
         spots
     }

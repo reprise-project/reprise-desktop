@@ -146,28 +146,18 @@ impl Sheet {
         g.set_text("pid", &row.pid.to_string());
         g.set_text("user", &escape_mnemonic(&row.user));
         let link = match parent {
-            Some(p) => tr!(
-                "details-parent",
-                name = crate::apptree::role_name(p),
-                pid = p.pid
-            ),
+            Some(p) => tr!("details-parent", name = crate::apptree::role_name(p), pid = p.pid),
             None if row.ppid == 0 => tr!("details-parent-none"),
             None => tr!("details-parent-pid", pid = row.ppid),
         };
-        if let Some(Item {
-            control: Control::Link { label, enabled, .. },
-            ..
-        }) = g.item_mut(PARENT)
+        if let Some(Item { control: Control::Link { label, enabled, .. }, .. }) = g.item_mut(PARENT)
         {
             *label = link;
             *enabled = parent.is_some();
         }
         let p = self.page(Tab::Performance);
         p.set_text("cpu", &percent(row.cpu));
-        p.set_text(
-            "gpu",
-            &row.gpu.map(|g| percent(g * 100.0)).unwrap_or_default(),
-        );
+        p.set_text("gpu", &row.gpu.map(|g| percent(g * 100.0)).unwrap_or_default());
         let gpu_mem = row.gpu_mem.map(|b| crate::kb_text(b / 1024));
         p.set_text("gpu_mem", &gpu_mem.unwrap_or_default());
     }
@@ -176,8 +166,7 @@ impl Sheet {
     /// [`Self::update`].
     pub fn follow_row(&mut self, row: &ProcRow, parent: Option<&ProcRow>) {
         if self.exited {
-            self.page(Tab::Performance)
-                .set_text("cpu", &percent(row.cpu));
+            self.page(Tab::Performance).set_text("cpu", &percent(row.cpu));
         } else {
             self.show_row(row, parent);
         }
@@ -207,8 +196,7 @@ impl Sheet {
         g.set_text("state", &state_text(r.state));
         g.set_text("run_time", &crate::perf::uptime_text(r.run_secs));
         if let Some(row) = row {
-            self.page(Tab::Performance)
-                .set_text("cpu", &percent(row.cpu));
+            self.page(Tab::Performance).set_text("cpu", &percent(row.cpu));
         }
     }
 
@@ -219,26 +207,15 @@ impl Sheet {
         g.set_text("state", &state_text(r.state));
         g.set_text(
             "priority",
-            &tr!(
-                "details-priority-value",
-                priority = r.priority,
-                nice = r.nice
-            ),
+            &tr!("details-priority-value", priority = r.priority, nice = r.nice),
         );
         set_field(g, EXE, &got_path(&r.exe));
         set_field(g, CWD, &got_path(&r.cwd));
-        if let Some(Item {
-            control: Control::Memo(m),
-            ..
-        }) = g.item_mut(CMDLINE)
-        {
+        if let Some(Item { control: Control::Memo(m), .. }) = g.item_mut(CMDLINE) {
             let words: Vec<String> = r.argv.iter().map(|a| shell_word(a)).collect();
             m.show_text(&words.join(" \n"));
         }
-        g.set_text(
-            "unit",
-            &escape_mnemonic(r.unit.as_deref().unwrap_or_default()),
-        );
+        g.set_text("unit", &escape_mnemonic(r.unit.as_deref().unwrap_or_default()));
         g.set_text("sandbox", &got(&r.sandbox, sandbox_text));
         let rates = match (self.io, &r.io) {
             (Some((then, prev)), Got::Value(io)) => {
@@ -269,10 +246,7 @@ impl Sheet {
         p.set_text("shared", &got(&r.rollup, |m| crate::kb_text(m.shared)));
         p.set_text("swap", &kb(r.status.swap));
         p.set_text("peak", &kb(r.status.peak));
-        p.set_text(
-            "faults",
-            &tr!("details-faults-value", minor = r.minflt, major = r.majflt),
-        );
+        p.set_text("faults", &tr!("details-faults-value", minor = r.minflt, major = r.majflt));
         let io = |total: fn(&IoBytes) -> u64, rate: u64| {
             got(&r.io, |io| {
                 tr!(
@@ -292,8 +266,7 @@ impl Sheet {
 
     pub fn end(&mut self) {
         self.ended = true;
-        self.page(Tab::General)
-            .set_text("state", &tr!("details-state-ended"));
+        self.page(Tab::General).set_text("state", &tr!("details-state-ended"));
     }
 
     pub fn event(&mut self, ev: propsheet::Event) -> Outcome {
@@ -319,9 +292,7 @@ fn got<T>(v: &Got<T>, text: impl FnOnce(&T) -> String) -> String {
 
 /// A file's name may hold newlines or bidi marks.
 fn got_path(v: &Got<std::path::PathBuf>) -> String {
-    got(v, |p: &std::path::PathBuf| {
-        read::printable(&p.to_string_lossy())
-    })
+    got(v, |p: &std::path::PathBuf| read::printable(&p.to_string_lossy()))
 }
 
 fn percent(v: f64) -> String {
@@ -402,10 +373,7 @@ fn shell_word(arg: &str) -> String {
 
 /// Leaves the caret and selection while the field holds `text` already.
 fn set_field(page: &mut Form, id: &str, text: &str) {
-    if let Some(Item {
-        control: Control::Edit { edit, first, .. },
-        ..
-    }) = page.item_mut(id)
+    if let Some(Item { control: Control::Edit { edit, first, .. }, .. }) = page.item_mut(id)
         && edit.text() != text
     {
         *edit = reprisekit::textedit::TextEdit::new(text, false);
@@ -426,71 +394,28 @@ fn general_page() -> Form {
     pair(&mut items, y(1), ("pid_l", "pid"), tr!("details-pid"));
     let w = RIGHT - VALUE_X;
     let parent_l = tr!("details-parent-label");
-    items.push(Item::label_at(
-        "parent_l",
-        LABEL_X,
-        y(2),
-        VALUE_X - LABEL_X,
-        &parent_l,
-    ));
+    items.push(Item::label_at("parent_l", LABEL_X, y(2), VALUE_X - LABEL_X, &parent_l));
     items.push(Item::link_at(PARENT, VALUE_X, y(2), w, ""));
     pair(&mut items, y(3), ("user_l", "user"), tr!("details-user"));
-    pair(
-        &mut items,
-        y(4),
-        ("started_l", "started"),
-        tr!("details-started"),
-    );
-    pair(
-        &mut items,
-        y(5),
-        ("run_time_l", "run_time"),
-        tr!("details-run-time"),
-    );
-    pair(
-        &mut items,
-        y(6),
-        ("state_l", "state"),
-        tr!("details-state-label"),
-    );
-    pair(
-        &mut items,
-        y(7),
-        ("priority_l", "priority"),
-        tr!("details-priority"),
-    );
+    pair(&mut items, y(4), ("started_l", "started"), tr!("details-started"));
+    pair(&mut items, y(5), ("run_time_l", "run_time"), tr!("details-run-time"));
+    pair(&mut items, y(6), ("state_l", "state"), tr!("details-state-label"));
+    pair(&mut items, y(7), ("priority_l", "priority"), tr!("details-priority"));
     let sep1 = y(8) + 4;
-    items.push(Item::rule(
-        "sep1",
-        Rect::new(LABEL_X, sep1, w + VALUE_X - LABEL_X, 2),
-    ));
+    items.push(Item::rule("sep1", Rect::new(LABEL_X, sep1, w + VALUE_X - LABEL_X, 2)));
     let fy = |i: i32| sep1 + 10 + i * (FIELD_H + 3);
-    for (i, (label_id, id, label)) in [
-        ("exe_l", EXE, tr!("details-program-file")),
-        ("cwd_l", CWD, tr!("details-working-folder")),
-    ]
-    .into_iter()
-    .enumerate()
+    for (i, (label_id, id, label)) in
+        [("exe_l", EXE, tr!("details-program-file")), ("cwd_l", CWD, tr!("details-working-folder"))]
+            .into_iter()
+            .enumerate()
     {
         let fy = fy(i as i32);
-        items.push(Item::label_at(
-            label_id,
-            LABEL_X,
-            fy + 3,
-            VALUE_X - LABEL_X,
-            &label,
-        ));
+        items.push(Item::label_at(label_id, LABEL_X, fy + 3, VALUE_X - LABEL_X, &label));
         items.push(Item::edit(id, Rect::new(VALUE_X, fy, w, FIELD_H), "", true).read_only());
     }
     let cmd_y = fy(2);
     let cmd_l = tr!("details-command-line");
-    items.push(Item::label_at(
-        "cmdline_l",
-        LABEL_X,
-        cmd_y + 3,
-        VALUE_X - LABEL_X,
-        &cmd_l,
-    ));
+    items.push(Item::label_at("cmdline_l", LABEL_X, cmd_y + 3, VALUE_X - LABEL_X, &cmd_l));
     // The breaks are soft, so a copy joins the quoted arguments with spaces into a command line
     // that runs.
     let mut memo =
@@ -500,23 +425,10 @@ fn general_page() -> Form {
     }
     items.push(memo);
     let sep2 = cmd_y + CMDLINE_H + 10;
-    items.push(Item::rule(
-        "sep2",
-        Rect::new(LABEL_X, sep2, w + VALUE_X - LABEL_X, 2),
-    ));
-    pair(
-        &mut items,
-        sep2 + 10,
-        ("unit_l", "unit"),
-        tr!("details-unit"),
-    );
+    items.push(Item::rule("sep2", Rect::new(LABEL_X, sep2, w + VALUE_X - LABEL_X, 2)));
+    pair(&mut items, sep2 + 10, ("unit_l", "unit"), tr!("details-unit"));
     let sandbox = tr!("details-sandbox-label");
-    pair(
-        &mut items,
-        sep2 + 10 + PITCH,
-        ("sandbox_l", "sandbox"),
-        sandbox,
-    );
+    pair(&mut items, sep2 + 10 + PITCH, ("sandbox_l", "sandbox"), sandbox);
     Form::new(items)
 }
 
@@ -550,22 +462,12 @@ fn performance_page() -> Form {
     let memory = vec![
         ("resident_l", "resident", tr!("details-resident")),
         ("private_l", "private", tr!("details-private")),
-        (
-            "proportional_l",
-            "proportional",
-            tr!("details-proportional"),
-        ),
+        ("proportional_l", "proportional", tr!("details-proportional")),
         ("shared_l", "shared", tr!("details-shared")),
         ("swap_l", "swap", tr!("details-swap")),
         ("peak_l", "peak", tr!("details-peak")),
     ];
-    let y = group(
-        &mut items,
-        "memory_g",
-        y,
-        tr!("details-group-memory"),
-        memory,
-    );
+    let y = group(&mut items, "memory_g", y, tr!("details-group-memory"), memory);
     let activity = vec![
         ("faults_l", "faults", tr!("details-faults")),
         ("disk_read_l", "disk_read", tr!("details-disk-read")),
@@ -574,13 +476,7 @@ fn performance_page() -> Form {
         ("gpu_mem_l", "gpu_mem", tr!("details-gpu-memory")),
         ("oom_l", "oom", tr!("details-oom")),
     ];
-    group(
-        &mut items,
-        "activity_g",
-        y,
-        tr!("details-group-activity"),
-        activity,
-    );
+    group(&mut items, "activity_g", y, tr!("details-group-activity"), activity);
     Form::new(items)
 }
 

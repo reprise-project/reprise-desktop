@@ -420,13 +420,7 @@ pub enum Event {
 /// else none for a blank field.
 pub fn split_names(field: &str) -> Vec<String> {
     if field.trim_start().starts_with('"') {
-        field
-            .split('"')
-            .skip(1)
-            .step_by(2)
-            .filter(|s| !s.is_empty())
-            .map(str::to_string)
-            .collect()
+        field.split('"').skip(1).step_by(2).filter(|s| !s.is_empty()).map(str::to_string).collect()
     } else if field.trim().is_empty() {
         Vec::new()
     } else {
@@ -702,11 +696,7 @@ impl FileDlg {
     fn name_first(&self) -> usize {
         let n = self.drawn.8.get();
         let t = &self.filename.text();
-        if n <= t.len() && t.is_char_boundary(n) {
-            n
-        } else {
-            0
-        }
+        if n <= t.len() && t.is_char_boundary(n) { n } else { 0 }
     }
 
     /// File name's completion and its edit, for a host that lists what it wants.
@@ -780,10 +770,7 @@ impl FileDlg {
             filename: TextEdit::new("", false),
             complete: PathComplete::new(Scope::Relative),
             filetype,
-            places: PlacesBar {
-                places,
-                ..PlacesBar::default()
-            },
+            places: PlacesBar { places, ..PlacesBar::default() },
             wheel: PartCarry::default(),
             place_folders: Vec::new(),
             pinned_entries: Vec::new(),
@@ -1002,9 +989,7 @@ impl FileDlg {
         let sv = &self.shell;
         let name = |i: Option<usize>| Some(sv.entries.get(i?)?.name.clone());
         KeptView {
-            selected: (sv.selection.set.iter())
-                .filter_map(|&i| name(Some(i)))
-                .collect(),
+            selected: (sv.selection.set.iter()).filter_map(|&i| name(Some(i))).collect(),
             focus: name(sv.selection.focus),
             anchor: name(sv.selection.anchor),
             placed: sv.selection.placed,
@@ -1122,10 +1107,7 @@ impl FileDlg {
             return self.min_client();
         }
         let (u, min) = (self.text, self.min_client());
-        let open = (
-            u.len(SHELL_CLIENT.0),
-            u.len(SHELL_CLIENT.1 + self.extra_h()),
-        );
+        let open = (u.len(SHELL_CLIENT.0), u.len(SHELL_CLIENT.1 + self.extra_h()));
         (open.0.max(min.0), open.1.max(min.1))
     }
 
@@ -1216,11 +1198,7 @@ impl FileDlg {
             .chain(set.range(..from))
             .filter_map(|&i| self.shell.entries.get(i))
             .collect();
-        let files: Vec<&str> = sel
-            .iter()
-            .filter(|e| !e.is_dir)
-            .map(|e| e.name.as_str())
-            .collect();
+        let files: Vec<&str> = sel.iter().filter(|e| !e.is_dir).map(|e| e.name.as_str()).collect();
         let one = match (&files[..], &sel[..]) {
             ([one], _) => Some(one.to_string()),
             (_, [one]) if self.fields.mode != DlgMode::Save => Some(one.name.clone()),
@@ -1343,11 +1321,7 @@ impl FileDlg {
 
     /// The pinned tiles and their folders, `None` for one that is not there.
     fn pinned_places(&self) -> impl Iterator<Item = (&Place, Option<FolderId>)> {
-        let folders = self
-            .place_folders
-            .iter()
-            .copied()
-            .chain(std::iter::repeat(None));
+        let folders = self.place_folders.iter().copied().chain(std::iter::repeat(None));
         (self.places.places.iter().zip(folders)).filter(|(p, _)| p.pinned)
     }
 
@@ -1612,11 +1586,7 @@ impl FileDlg {
     /// The selected entries, in listing order.
     pub fn selected(&self) -> Vec<&shellview::Entry> {
         let sv = &self.shell;
-        sv.selection
-            .set
-            .iter()
-            .filter_map(|&i| sv.entries.get(i))
-            .collect()
+        sv.selection.set.iter().filter_map(|&i| sv.entries.get(i)).collect()
     }
 
     /// Selects and focuses the entry named `name` alone, File name following; false when the
@@ -1675,17 +1645,8 @@ impl FileDlg {
         let (col, ascending) = sort.unwrap_or((0, true));
         let mode = self.folder_mode();
         match fields.get(col) {
-            Some(&sort) => Remembered {
-                mode,
-                sort,
-                ascending,
-                hidden: self.show_hidden,
-            },
-            None => Remembered {
-                mode,
-                hidden: self.show_hidden,
-                ..Remembered::default()
-            },
+            Some(&sort) => Remembered { mode, sort, ascending, hidden: self.show_hidden },
+            None => Remembered { mode, hidden: self.show_hidden, ..Remembered::default() },
         }
     }
 
@@ -1812,9 +1773,7 @@ impl FileDlg {
     fn row_naming(&self, name: &str) -> Option<usize> {
         (0..self.fields.filters.len()).position(|i| {
             self.row_pattern(i).is_some_and(|p| {
-                p.split(';')
-                    .filter(|g| pattern_ext(g).is_some())
-                    .any(|g| pattern_keeps(g, name))
+                p.split(';').filter(|g| pattern_ext(g).is_some()).any(|g| pattern_keeps(g, name))
             })
         })
     }

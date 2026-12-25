@@ -82,17 +82,8 @@ pub const SLATE: Scheme = Scheme {
         task_left: 13,
         task_right: 12,
         tray_edge: 3,
-        dialog_drop: DialogDrop {
-            left: 2,
-            right: 1,
-            bottom: 1,
-            caption: 11,
-        },
-        radii: Radii {
-            caption: 7.5,
-            tab_item: 3.0,
-            task_group_header: 0.0,
-        },
+        dialog_drop: DialogDrop { left: 2, right: 1, bottom: 1, caption: 11 },
+        radii: Radii { caption: 7.5, tab_item: 3.0, task_group_header: 0.0 },
     },
     caption: FrameFaces {
         normal: Face {

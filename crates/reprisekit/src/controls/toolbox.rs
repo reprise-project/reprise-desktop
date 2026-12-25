@@ -97,12 +97,7 @@ pub fn layout(tb: &ToolBox, r: Rect) -> Layout {
     let tools = (0..tb.tools.len() as i32)
         .map(|i| Rect::new(x0 + i % COLS * cell, y0 + i / COLS * cell, cell, cell))
         .collect();
-    let well = Rect::new(
-        x0,
-        y0 + tool_rows(tb) * cell + WELL_GAP * k,
-        COLS * cell,
-        WELL_H * k,
-    );
+    let well = Rect::new(x0, y0 + tool_rows(tb) * cell + WELL_GAP * k, COLS * cell, WELL_H * k);
     let inner = well.inset(WELL_EDGE);
     let cols = tb.option_cols.max(1) as i32;
     let rows = (tb.options.len() as i32 + cols - 1) / cols;
@@ -111,12 +106,7 @@ pub fn layout(tb: &ToolBox, r: Rect) -> Layout {
     let options = (0..tb.options.len() as i32)
         .map(|i| Rect::new(ox + i % cols * cw, inner.y + i / cols * ch, cw, ch))
         .collect();
-    Layout {
-        bounds: r,
-        tools,
-        well,
-        options,
-    }
+    Layout { bounds: r, tools, well, options }
 }
 
 pub fn step(tools: usize, at: usize, step: Step) -> usize {
@@ -125,9 +115,7 @@ pub fn step(tools: usize, at: usize, step: Step) -> usize {
 
 pub fn hit(lay: &Layout, x: i32, y: i32) -> Option<Hit> {
     let find = |rects: &[Rect]| rects.iter().position(|r| r.contains(x, y));
-    find(&lay.tools)
-        .map(Hit::Tool)
-        .or_else(|| find(&lay.options).map(Hit::Option))
+    find(&lay.tools).map(Hit::Tool).or_else(|| find(&lay.options).map(Hit::Option))
 }
 
 /// `r` is in device px; `off` moves the glyph right and down.
@@ -145,12 +133,7 @@ pub fn draw(c: &mut Canvas, p: &Paint, tb: &ToolBox, lay: &Layout) {
     let (cs, s) = (p.cs, p.s);
     p.fill_back(c, lay.bounds.scaled(s));
     for (i, (tool, r)) in tb.tools.iter().zip(&lay.tools).enumerate() {
-        let state = look::state(
-            true,
-            tb.hot == Some(i),
-            tb.pressed == Some(i),
-            tb.current == i,
-        );
+        let state = look::state(true, tb.hot == Some(i), tb.pressed == Some(i), tb.current == i);
         let sr = r.scaled(s);
         look::draw_button(c, p, sr, None, state);
         let off = look::content_shift(p, state);
@@ -183,13 +166,7 @@ pub fn access(tb: &ToolBox, lay: &Layout, tree: &mut Tree, parent: NodeId) -> No
     );
     let mut focus = bar;
     for (i, (tool, &r)) in tb.tools.iter().zip(&lay.tools).enumerate() {
-        let n = access::toggle(
-            Role::Button,
-            r,
-            &tool.name,
-            Toggled::from(tb.current == i),
-            true,
-        );
+        let n = access::toggle(Role::Button, r, &tool.name, Toggled::from(tb.current == i), true);
         let id = tree.push(bar, ("tool", i), n);
         if tb.focus == Some(i) {
             focus = id;
@@ -230,20 +207,14 @@ mod tests {
     fn sample(s: i32) -> ToolBox {
         ToolBox {
             tools: (0..6)
-                .map(|i| Tool {
-                    name: format!("Tool {i}"),
-                    glyph: Some(square(s, 4)),
-                })
+                .map(|i| Tool { name: format!("Tool {i}"), glyph: Some(square(s, 4)) })
                 .collect(),
             current: 0,
             hot: None,
             pressed: None,
             focus: None,
             options: (0..3)
-                .map(|i| Choice {
-                    name: format!("Size {i}"),
-                    glyph: Some(square(s, 6 - i)),
-                })
+                .map(|i| Choice { name: format!("Size {i}"), glyph: Some(square(s, 6 - i)) })
                 .collect(),
             option_cols: 1,
             option: Some(1),
@@ -252,17 +223,11 @@ mod tests {
     }
 
     fn sample_at(s: i32, unit: i32) -> ToolBox {
-        ToolBox {
-            unit,
-            ..sample(s * unit)
-        }
+        ToolBox { unit, ..sample(s * unit) }
     }
 
     fn themes() -> [(&'static str, Theme); 4] {
-        let dark = crate::glass::Settings {
-            mode: crate::glass::Mode::Dark,
-            ..Default::default()
-        };
+        let dark = crate::glass::Settings { mode: crate::glass::Mode::Dark, ..Default::default() };
         [
             ("classic", Theme::default()),
             ("blue", theme_for(Interface::Blue)),
@@ -299,52 +264,16 @@ mod tests {
                 let rest = sample(s);
                 let states = [
                     ("rest", rest.clone()),
-                    (
-                        "hot",
-                        ToolBox {
-                            hot: Some(3),
-                            ..rest.clone()
-                        },
-                    ),
-                    (
-                        "pressed",
-                        ToolBox {
-                            hot: Some(3),
-                            pressed: Some(3),
-                            ..rest.clone()
-                        },
-                    ),
-                    (
-                        "current hot",
-                        ToolBox {
-                            hot: Some(0),
-                            ..rest.clone()
-                        },
-                    ),
+                    ("hot", ToolBox { hot: Some(3), ..rest.clone() }),
+                    ("pressed", ToolBox { hot: Some(3), pressed: Some(3), ..rest.clone() }),
+                    ("current hot", ToolBox { hot: Some(0), ..rest.clone() }),
                     (
                         "no options",
-                        ToolBox {
-                            current: 5,
-                            options: vec![],
-                            option: None,
-                            ..rest.clone()
-                        },
+                        ToolBox { current: 5, options: vec![], option: None, ..rest.clone() },
                     ),
                     ("unit 2", sample_at(s, 2)),
-                    (
-                        "focus",
-                        ToolBox {
-                            focus: Some(3),
-                            ..rest.clone()
-                        },
-                    ),
-                    (
-                        "current focus",
-                        ToolBox {
-                            focus: Some(0),
-                            ..rest.clone()
-                        },
-                    ),
+                    ("focus", ToolBox { focus: Some(3), ..rest.clone() }),
+                    ("current focus", ToolBox { focus: Some(0), ..rest.clone() }),
                 ];
                 for (state, tb) in states {
                     got.push((format!("{name} {s} {state}"), fnv(&drawn(&theme, &tb).0)));
@@ -360,11 +289,7 @@ mod tests {
             let (c, lay) = drawn(&theme, &sample(1));
             let (current, other) = (cell(&c, lay.tools[0]), cell(&c, lay.tools[2]));
             assert_ne!(current, other, "{name}: the current tool is drawn down");
-            assert_eq!(
-                other,
-                cell(&c, lay.tools[4]),
-                "{name}: tools at rest look alike"
-            );
+            assert_eq!(other, cell(&c, lay.tools[4]), "{name}: tools at rest look alike");
         }
     }
 
@@ -376,13 +301,7 @@ mod tests {
                 let rest = sample(s);
                 let (plain, lay) = drawn(&theme, &rest);
                 for i in [0, 3] {
-                    let (c, _) = drawn(
-                        &theme,
-                        &ToolBox {
-                            focus: Some(i),
-                            ..rest.clone()
-                        },
-                    );
+                    let (c, _) = drawn(&theme, &ToolBox { focus: Some(i), ..rest.clone() });
                     for (k, r) in lay.tools.iter().enumerate() {
                         let r = r.scaled(s);
                         let same = cell(&c, r) == cell(&plain, r);
@@ -414,14 +333,8 @@ mod tests {
         for (name, theme) in themes().into_iter().filter(|(n, _)| n.starts_with("glass")) {
             for s in [1, 2] {
                 let theme = theme.scaled(s);
-                let hot = ToolBox {
-                    hot: Some(3),
-                    ..sample(s)
-                };
-                let pressed = ToolBox {
-                    pressed: Some(5),
-                    ..hot.clone()
-                };
+                let hot = ToolBox { hot: Some(3), ..sample(s) };
+                let pressed = ToolBox { pressed: Some(5), ..hot.clone() };
                 let (c, lay) = drawn(&theme, &pressed);
                 let face = c.get(0, 0);
                 let rest = lay.tools[2].scaled(s);
@@ -457,11 +370,7 @@ mod tests {
                 let (c, lay) = drawn(&theme, &sample(s));
                 let mid = |r: Rect| (r.x + r.width / 2, r.y + r.height / 2);
                 let (x, y) = mid(lay.tools[2].scaled(s));
-                assert_eq!(
-                    c.get(x, y),
-                    cs.button_text.argb(),
-                    "{name} {s}: a tool's glyph"
-                );
+                assert_eq!(c.get(x, y), cs.button_text.argb(), "{name} {s}: a tool's glyph");
                 let picked = lay.options[1].scaled(s);
                 assert_eq!(
                     c.get(picked.x, picked.y),
@@ -501,30 +410,17 @@ mod tests {
         assert_eq!(l2.tools, l1.tools.iter().map(doubled).collect::<Vec<_>>());
         assert_eq!(l2.well, l1.well.scaled(2));
         for (o1, o2) in l1.options.iter().zip(&l2.options) {
-            assert!(
-                o2.height >= 2 * o1.height && o2.width >= 2 * o1.width,
-                "{o2:?}"
-            );
-            assert_eq!(
-                l2.well.inset(WELL_EDGE).intersect(o2),
-                *o2,
-                "inside the well's frame"
-            );
+            assert!(o2.height >= 2 * o1.height && o2.width >= 2 * o1.width, "{o2:?}");
+            assert_eq!(l2.well.inset(WELL_EDGE).intersect(o2), *o2, "inside the well's frame");
         }
         for (name, theme) in themes() {
             let cs = &theme.colors;
             let (c, lay) = drawn(&theme, &two);
             let r = lay.tools[2];
             let ink = |x: i32, y: i32| c.get(x, y) == cs.button_text.argb();
-            assert!(
-                ink(r.x + 17, r.y + 17),
-                "{name}: the 32 px glyph's square starts"
-            );
+            assert!(ink(r.x + 17, r.y + 17), "{name}: the 32 px glyph's square starts");
             assert!(ink(r.x + 32, r.y + 32), "{name}: and ends");
-            assert!(
-                !ink(r.x + 16, r.y + 16),
-                "{name}: centred in the 50 px button"
-            );
+            assert!(!ink(r.x + 16, r.y + 16), "{name}: centred in the 50 px button");
             assert!(!ink(r.x + 33, r.y + 33), "{name}: on both sides");
         }
     }
@@ -532,12 +428,7 @@ mod tests {
     #[test]
     fn hit_maps_each_rect_back_to_its_index() {
         let mut tb = sample(1);
-        tb.options = (0..12)
-            .map(|i| Choice {
-                name: format!("{i}"),
-                glyph: None,
-            })
-            .collect();
+        tb.options = (0..12).map(|i| Choice { name: format!("{i}"), glyph: None }).collect();
         tb.option_cols = 3;
         let lay = layout(&tb, Rect::new(10, 20, width(1), height(&tb)));
         for (i, r) in lay.tools.iter().enumerate() {
@@ -546,16 +437,9 @@ mod tests {
         }
         for (i, r) in lay.options.iter().enumerate() {
             assert_eq!(hit(&lay, r.x, r.y), Some(Hit::Option(i)));
-            assert_eq!(
-                hit(&lay, r.right() - 1, r.bottom() - 1),
-                Some(Hit::Option(i))
-            );
+            assert_eq!(hit(&lay, r.right() - 1, r.bottom() - 1), Some(Hit::Option(i)));
             assert!(lay.well.inset(WELL_EDGE).contains(r.x, r.y));
-            assert!(
-                lay.well
-                    .inset(WELL_EDGE)
-                    .contains(r.right() - 1, r.bottom() - 1)
-            );
+            assert!(lay.well.inset(WELL_EDGE).contains(r.right() - 1, r.bottom() - 1));
         }
         assert_eq!(hit(&lay, lay.well.x, lay.well.y), None, "the well's frame");
         assert_eq!(lay.options[3].y, lay.options[0].bottom(), "three per row");

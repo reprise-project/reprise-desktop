@@ -57,12 +57,7 @@ fn match_case_row(xy: (i32, i32), checked: bool) -> Item {
     Item::new(
         MATCH_CASE,
         Rect::new(xy.0, xy.1, CHECK, CHECK),
-        Control::Check {
-            label: tr!("find-match-case"),
-            checked,
-            enabled: true,
-            mixed: None,
-        },
+        Control::Check { label: tr!("find-match-case"), checked, enabled: true, mixed: None },
     )
 }
 
@@ -80,28 +75,9 @@ pub fn find_form(f: &FindFields) -> Form {
             Rect::new(LABEL_X, ROW_Y[0], FIND_EDIT_X - LABEL_X, EDIT_H),
             &tr!("find-what"),
         ),
-        Item::edit(
-            QUERY,
-            Rect::new(FIND_EDIT_X, ROW_Y[0], FIND_EDIT_W, EDIT_H),
-            &f.query,
-            true,
-        ),
-        button(
-            FIND_NEXT,
-            FIND_BTN_X,
-            FIND_BTN_Y[0],
-            &tr!("find-next"),
-            live,
-            true,
-        ),
-        button(
-            CANCEL,
-            FIND_BTN_X,
-            FIND_BTN_Y[1],
-            &tr!("cancel"),
-            true,
-            false,
-        ),
+        Item::edit(QUERY, Rect::new(FIND_EDIT_X, ROW_Y[0], FIND_EDIT_W, EDIT_H), &f.query, true),
+        button(FIND_NEXT, FIND_BTN_X, FIND_BTN_Y[0], &tr!("find-next"), live, true),
+        button(CANCEL, FIND_BTN_X, FIND_BTN_Y[1], &tr!("cancel"), true, false),
         match_case_row(FIND_CHECK_XY, f.match_case),
         Item::group("dirgroup", GROUP, &tr!("find-direction")),
         Item::radio(UP, RADIO_XY[0].0, RADIO_XY[0].1, &tr!("find-up"), "dir").checked(!f.down),
@@ -138,38 +114,10 @@ pub fn replace_form(f: &ReplaceFields) -> Form {
             &f.with,
             true,
         ),
-        button(
-            FIND_NEXT,
-            REPLACE_BTN_X,
-            REPLACE_BTN_Y[0],
-            &tr!("find-next"),
-            live,
-            true,
-        ),
-        button(
-            REPLACE,
-            REPLACE_BTN_X,
-            REPLACE_BTN_Y[1],
-            &tr!("find-replace"),
-            live,
-            false,
-        ),
-        button(
-            REPLACE_ALL,
-            REPLACE_BTN_X,
-            REPLACE_BTN_Y[2],
-            &tr!("find-replace-all"),
-            live,
-            false,
-        ),
-        button(
-            CANCEL,
-            REPLACE_BTN_X,
-            REPLACE_BTN_Y[3],
-            &tr!("cancel"),
-            true,
-            false,
-        ),
+        button(FIND_NEXT, REPLACE_BTN_X, REPLACE_BTN_Y[0], &tr!("find-next"), live, true),
+        button(REPLACE, REPLACE_BTN_X, REPLACE_BTN_Y[1], &tr!("find-replace"), live, false),
+        button(REPLACE_ALL, REPLACE_BTN_X, REPLACE_BTN_Y[2], &tr!("find-replace-all"), live, false),
+        button(CANCEL, REPLACE_BTN_X, REPLACE_BTN_Y[3], &tr!("cancel"), true, false),
         match_case_row(REPLACE_CHECK_XY, f.match_case),
     ])
     .set_in(DialogFont::ShellDlg)
@@ -185,11 +133,8 @@ mod tests {
     #[test]
     fn find_and_replace_fit_their_text_under_every_interface() {
         let over = crate::interfaces::form_overflows(|_, _, _| {
-            let find = find_form(&FindFields {
-                query: "hello".into(),
-                match_case: true,
-                down: true,
-            });
+            let find =
+                find_form(&FindFields { query: "hello".into(), match_case: true, down: true });
             let replace = replace_form(&ReplaceFields {
                 query: "hello".into(),
                 with: "world".into(),
@@ -217,18 +162,10 @@ mod tests {
     }
 
     fn find_sample() -> FindFields {
-        FindFields {
-            query: "hello".into(),
-            match_case: false,
-            down: true,
-        }
+        FindFields { query: "hello".into(), match_case: false, down: true }
     }
     fn replace_sample() -> ReplaceFields {
-        ReplaceFields {
-            query: "hello".into(),
-            with: "world".into(),
-            match_case: false,
-        }
+        ReplaceFields { query: "hello".into(), with: "world".into(), match_case: false }
     }
 
     #[test]
@@ -262,17 +199,10 @@ mod tests {
         assert_eq!(FIND_CLIENT, EXPECTED_CLIENT);
         let (c, theme) = drawn(&find_form(&find_sample()), FIND_CLIENT);
         let cs = &theme.colors;
-        let (face, shadow, light) = (
-            cs.button_face.argb(),
-            cs.button_shadow.argb(),
-            cs.button_hilight.argb(),
-        );
+        let (face, shadow, light) =
+            (cs.button_face.argb(), cs.button_shadow.argb(), cs.button_hilight.argb());
         assert_eq!(c.get(150, 11), face, "the row over the field is face");
-        assert_eq!(
-            c.get(150, 12),
-            shadow,
-            "the field's border starts on row 12"
-        );
+        assert_eq!(c.get(150, 12), shadow, "the field's border starts on row 12");
         assert_eq!(c.get(150, 31), light, "the field's last row is 31");
         assert_eq!(c.get(150, 32), face);
         assert_eq!(c.get(300, 8), face, "the row over Find Next is face");
@@ -296,18 +226,10 @@ mod tests {
         let (face, shadow) = (cs.button_face.argb(), cs.button_shadow.argb());
         for top in [12, 40] {
             assert_eq!(c.get(150, top - 1), face, "the row over the field at {top}");
-            assert_eq!(
-                c.get(150, top),
-                shadow,
-                "a field's border starts on row {top}"
-            );
+            assert_eq!(c.get(150, top), shadow, "a field's border starts on row {top}");
         }
         for top in [8, 35, 63, 90] {
-            assert_eq!(
-                c.get(290, top - 1),
-                face,
-                "the row over the button at {top}"
-            );
+            assert_eq!(c.get(290, top - 1), face, "the row over the button at {top}");
             assert_ne!(c.get(290, top), face, "a button's ring starts on row {top}");
         }
         assert_eq!(c.get(12, 104), face, "the row over the check box is face");
@@ -332,10 +254,7 @@ mod tests {
         const EXPECTED_BUTTON_Y: [i32; 4] = [8, 35, 63, 90];
         let f = replace_form(&replace_sample());
         let r = |id: &str| f.item(id).expect("the item exists").rect;
-        for (id, want) in [FIND_NEXT, REPLACE, REPLACE_ALL, CANCEL]
-            .iter()
-            .zip(EXPECTED_BUTTON_Y)
-        {
+        for (id, want) in [FIND_NEXT, REPLACE, REPLACE_ALL, CANCEL].iter().zip(EXPECTED_BUTTON_Y) {
             assert_eq!(r(id).x, EXPECTED_BUTTON_X, "{id} is in the button column");
             assert_eq!(r(id).y, want, "{id} is on row {want}");
         }

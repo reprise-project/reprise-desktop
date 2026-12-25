@@ -8,13 +8,7 @@ use crate::compositor::State;
 
 use proto::reprise_reopen_v1::{self, RepriseReopenV1};
 
-#[allow(
-    dead_code,
-    non_camel_case_types,
-    non_upper_case_globals,
-    unused_imports,
-    clippy::all
-)]
+#[allow(dead_code, non_camel_case_types, non_upper_case_globals, unused_imports, clippy::all)]
 pub mod proto {
     // The scanner macros open the XML with File::open, which leaves cargo no
     // dependency edge; this keeps an edit to the protocol rebuilding us.
@@ -82,10 +76,7 @@ impl Dispatch2<RepriseReopenV1, State> for ReopenData {
     ) {
         match request {
             reprise_reopen_v1::Request::Destroy => {}
-            reprise_reopen_v1::Request::Set {
-                toplevel,
-                argument: a,
-            } => {
+            reprise_reopen_v1::Request::Set { toplevel, argument: a } => {
                 if toplevel.client().map(|c| c.id()) != Some(client.id()) {
                     return;
                 }

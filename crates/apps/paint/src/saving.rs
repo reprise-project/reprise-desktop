@@ -20,18 +20,11 @@ use std::sync::mpsc::TryRecvError;
 use std::time::Duration;
 
 /// Before a save's or an open's box comes up. Tests wait as long as it takes.
-pub(crate) const WAIT: Duration = if cfg!(test) {
-    Duration::from_secs(60)
-} else {
-    SHOW_AFTER
-};
+pub(crate) const WAIT: Duration = if cfg!(test) { Duration::from_secs(60) } else { SHOW_AFTER };
 
 /// For what a job reads beside its own file, which may lie on a share that no longer answers.
-const ASIDE_WAIT: Duration = if cfg!(test) {
-    Duration::from_secs(60)
-} else {
-    reprisexdg::worker::WAIT
-};
+const ASIDE_WAIT: Duration =
+    if cfg!(test) { Duration::from_secs(60) } else { reprisexdg::worker::WAIT };
 
 /// None past [`ASIDE_WAIT`].
 pub(crate) fn aside<T: Send + 'static>(read: impl FnOnce() -> T + Send + 'static) -> Option<T> {
@@ -128,11 +121,7 @@ fn ok() -> Vec<String> {
 
 fn save_failed(path: &Path, why: &str) -> String {
     log::warn!("save {}: {why}", path.display());
-    tr!(
-        "save-failed",
-        path = path.display().to_string(),
-        error = why
-    )
+    tr!("save-failed", path = path.display().to_string(), error = why)
 }
 
 fn save(l: Look, encode: impl FnOnce() -> Result<Coded, String>, settled: &AtomicBool) -> Found {
@@ -156,9 +145,9 @@ fn save(l: Look, encode: impl FnOnce() -> Result<Coded, String>, settled: &Atomi
     }
     // One that is gone is no change: the save replaces nothing.
     let changed = || match Seen::now(path) {
-        Ok(now) => now
-            .filter(|now| !l.stamp.is_some_and(|s| s.holds(path, *now)))
-            .map(Found::Changed),
+        Ok(now) => {
+            now.filter(|now| !l.stamp.is_some_and(|s| s.holds(path, *now))).map(Found::Changed)
+        }
         Err(e) => Some(Found::Failed(reprisekit::ioerr::why(&e))),
     };
     if let Some(stop) = over.then(changed).flatten() {
@@ -185,11 +174,7 @@ fn save(l: Look, encode: impl FnOnce() -> Result<Coded, String>, settled: &Atomi
             log::warn!("the old file does not answer; its comment is not carried");
         }
     }
-    Found::Written {
-        stamp,
-        own,
-        profile_refused: coded.profile_refused,
-    }
+    Found::Written { stamp, own, profile_refused: coded.profile_refused }
 }
 
 impl Paint {
@@ -257,13 +242,7 @@ impl Paint {
             return self.save_found(how, to, found.unwrap_or_else(stopped));
         }
         self.working(tr!("saving", name = name_of(&self.file_of(&to))));
-        self.saving = Some(Saving {
-            job,
-            how,
-            to,
-            close: false,
-            settled,
-        });
+        self.saving = Some(Saving { job, how, to, close: false, settled });
         Reply::redraw_all()
     }
 
@@ -299,10 +278,7 @@ impl Paint {
     pub(crate) fn stop_working(&mut self) {
         self.prompt.withdraw(|p| *p == Prompt::Working);
         self.stop_loading();
-        let Some(Saving {
-            job, to, settled, ..
-        }) = self.saving.take()
-        else {
+        let Some(Saving { job, to, settled, .. }) = self.saving.take() else {
             return;
         };
         self.after_save = None;
@@ -365,10 +341,9 @@ impl Paint {
                 self.save_refused(tr!("save-still-writing", name = name_of(&path)));
             }
             Found::ReadOnly(why) => self.read_only(&path, why, to),
-            Found::Recovery => self.save_refused(tr!(
-                "saveas-recovery-file",
-                path = path.display().to_string()
-            )),
+            Found::Recovery => {
+                self.save_refused(tr!("saveas-recovery-file", path = path.display().to_string()))
+            }
             Found::Taken => self.ask(
                 tr!("overwrite", path = path.display().to_string()),
                 yes_no(),
@@ -406,11 +381,7 @@ impl Paint {
                 }
                 _ => self.save_refused(save_failed(&path, &why)),
             },
-            Found::Written {
-                stamp,
-                own,
-                profile_refused,
-            } => {
+            Found::Written { stamp, own, profile_refused } => {
                 let unread = self.doc.untold.is_some_and(|u| u.exif == Fate::Lost);
                 self.profile_refused = profile_refused;
                 self.exif_unread =
@@ -626,10 +597,7 @@ mod tests {
         press_close(&mut p, &mut ctx);
         let settled = begin_write(&p);
         escape(&mut p, &mut ctx);
-        assert_eq!(
-            p.holds_log_off().unwrap(),
-            "The picture is still being saved"
-        );
+        assert_eq!(p.holds_log_off().unwrap(), "The picture is still being saved");
 
         p.wait = WAIT;
         let link = dir.path().join("link.png");
@@ -644,10 +612,7 @@ mod tests {
         p.copy_to = Some(p.doc.img.clone());
         let elsewhere = dir.path().join("copy.png");
         p.saveas_driven(Driven::Picked(elsewhere.clone()));
-        assert!(
-            elsewhere.exists(),
-            "a save to another file waits for nothing"
-        );
+        assert!(elsewhere.exists(), "a save to another file waits for nothing");
 
         assert_ne!(file::load(&path).unwrap(), p.doc.img);
         settled.store(false, Ordering::Release);

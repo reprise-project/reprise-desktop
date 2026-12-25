@@ -47,10 +47,7 @@ pub struct SearchTerms {
 
 impl SearchTerms {
     pub fn new(keys: Vec<TermKey>) -> SearchTerms {
-        SearchTerms {
-            keys,
-            ..SearchTerms::default()
-        }
+        SearchTerms { keys, ..SearchTerms::default() }
     }
 
     /// The box takes the keyboard (`focused`) or loses it, or its text changed. True when the list
@@ -77,9 +74,9 @@ impl SearchTerms {
         let rows = match &self.shows {
             Shows::Nothing => Vec::new(),
             Shows::Keys => self.keys.iter().map(|k| k.label.clone()).collect(),
-            Shows::Values { key, values, .. } => (values.iter())
-                .map(|&v| self.keys[*key].values[v].label.clone())
-                .collect(),
+            Shows::Values { key, values, .. } => {
+                (values.iter()).map(|&v| self.keys[*key].values[v].label.clone()).collect()
+            }
         };
         if rows != self.list.rows() {
             self.list.set_rows(rows);
@@ -105,11 +102,7 @@ impl SearchTerms {
         if values.is_empty() || values.iter().all(|&v| k.values[v].text == typed) {
             return Shows::Nothing;
         }
-        Shows::Values {
-            key,
-            values,
-            at: text.len() - word.len() + k.key.len(),
-        }
+        Shows::Values { key, values, at: text.len() - word.len() + k.key.len() }
     }
 
     /// True when the list took it. In an empty box with no row lit by Up or Down, Escape goes on to

@@ -55,20 +55,12 @@ fn free_point(
     let (r, b) = (l + area.size.w - 1, t + area.size.h - 1);
     let xs: Vec<i32> = [l, r]
         .into_iter()
-        .chain(
-            covered
-                .iter()
-                .flat_map(|c| [c.loc.x - 1, c.loc.x + c.size.w]),
-        )
+        .chain(covered.iter().flat_map(|c| [c.loc.x - 1, c.loc.x + c.size.w]))
         .filter(|x| (l..=r).contains(x))
         .collect();
     let ys = [b, t]
         .into_iter()
-        .chain(
-            covered
-                .iter()
-                .flat_map(|c| [c.loc.y + c.size.h, c.loc.y - 1]),
-        )
+        .chain(covered.iter().flat_map(|c| [c.loc.y + c.size.h, c.loc.y - 1]))
         .filter(|y| (t..=b).contains(y));
     ys.flat_map(|y| xs.iter().map(move |&x| Point::from((x, y))))
         .find(|&p| !covered.iter().any(|c| c.contains(p)))
@@ -141,21 +133,12 @@ pub fn dismiss(state: &mut State) {
     pointer.motion(
         state,
         Some((surface.into(), origin)),
-        &MotionEvent {
-            location: at.to_f64(),
-            serial: SERIAL_COUNTER.next_serial(),
-            time,
-        },
+        &MotionEvent { location: at.to_f64(), serial: SERIAL_COUNTER.next_serial(), time },
     );
     for button in [ButtonState::Pressed, ButtonState::Released] {
         pointer.button(
             state,
-            &ButtonEvent {
-                button: btn,
-                state: button,
-                serial: SERIAL_COUNTER.next_serial(),
-                time,
-            },
+            &ButtonEvent { button: btn, state: button, serial: SERIAL_COUNTER.next_serial(), time },
         );
     }
     pointer.frame(state);
@@ -197,10 +180,7 @@ mod tests {
         assert_eq!(free_point(area, &[]), Some((0, 1079).into()));
         let maximized = rect(0, 0, 1920, 1050);
         let menu = rect(0, 1000, 200, 80);
-        assert_eq!(
-            free_point(area, &[maximized, menu]),
-            Some((1919, 1079).into())
-        );
+        assert_eq!(free_point(area, &[maximized, menu]), Some((1919, 1079).into()));
     }
 
     #[test]
@@ -225,10 +205,7 @@ mod tests {
         let area = rect(0, 0, 1920, 1080);
         let window = rect(100, 100, 800, 600);
         let menu = rect(150, 130, 200, 300);
-        assert_eq!(
-            press_at(area, &[window, menu], &[menu]),
-            Some(((0, 1079).into(), BTN_LEFT))
-        );
+        assert_eq!(press_at(area, &[window, menu], &[menu]), Some(((0, 1079).into(), BTN_LEFT)));
     }
 
     #[test]
@@ -241,18 +218,12 @@ mod tests {
             Some(((1919, 1079).into(), BTN_FORWARD))
         );
         let everywhere = rect(0, 0, 1920, 1080);
-        assert_eq!(
-            press_at(area, &[fullscreen, everywhere], &[everywhere]),
-            None
-        );
+        assert_eq!(press_at(area, &[fullscreen, everywhere], &[everywhere]), None);
     }
 
     #[test]
     fn only_a_keyboard_move_off_the_x11_windows_closes_the_menus() {
-        assert!(
-            !keyboard_move_closes(Some(true)),
-            "an untyped submenu mapping"
-        );
+        assert!(!keyboard_move_closes(Some(true)), "an untyped submenu mapping");
         assert!(keyboard_move_closes(Some(false)), "a Wayland window");
         assert!(keyboard_move_closes(None), "no surface");
     }

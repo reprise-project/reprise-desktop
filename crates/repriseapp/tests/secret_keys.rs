@@ -45,30 +45,16 @@ fn a_key_typed_into_a_password_field_leaves_no_copy_in_freed_memory() {
         let mut form = Form::new(vec![form::Item::new(
             "pw",
             Rect::new(0, 0, 100, 20),
-            form::Control::Edit {
-                edit: TextEdit::secret(),
-                first: Cell::new(0),
-                enabled: true,
-            },
+            form::Control::Edit { edit: TextEdit::secret(), first: Cell::new(0), enabled: true },
         )]);
         form.set_focus(Some(0));
         let utf8 = Some(String::from_utf8(NEEDLE.to_vec()).unwrap());
         let edit = key_for(0x71, false, false, utf8.as_deref());
-        let key = KeyInput {
-            sym: 0x71,
-            utf8,
-            mods: repriseapp::Mods::default(),
-            edit,
-        };
+        let key = KeyInput { sym: 0x71, utf8, mods: repriseapp::Mods::default(), edit };
         form.key(dialog_key(&key).expect("an insert"));
         drop(key);
-        let form::Control::Edit { edit, .. } = &form.items[0].control else {
-            unreachable!()
-        };
+        let form::Control::Edit { edit, .. } = &form.items[0].control else { unreachable!() };
         assert_eq!(edit.text(), "qZ7", "the key reached the field");
     }
-    assert!(
-        !LEAKED.load(Ordering::SeqCst),
-        "no freed block holds the typed text"
-    );
+    assert!(!LEAKED.load(Ordering::SeqCst), "no freed block holds the typed text");
 }

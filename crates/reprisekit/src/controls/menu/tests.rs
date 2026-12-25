@@ -8,25 +8,15 @@ use crate::controls::hosted::{Anchor, Spot};
 use crate::text::Align;
 
 fn th(m: &Metrics) -> Theme {
-    Theme {
-        metrics: m.clone(),
-        ..Theme::default()
-    }
+    Theme { metrics: m.clone(), ..Theme::default() }
 }
 
 fn wide_metrics() -> Metrics {
-    Metrics {
-        menu_width: 180,
-        startmenu_width: 232,
-        ..Metrics::default()
-    }
+    Metrics { menu_width: 180, startmenu_width: 232, ..Metrics::default() }
 }
 
 pub(super) fn wide_theme() -> Theme {
-    Theme {
-        metrics: wide_metrics(),
-        ..Theme::default()
-    }
+    Theme { metrics: wide_metrics(), ..Theme::default() }
 }
 use crate::anim::{Unroll, UnrollFrom};
 use crate::interface::Interface;
@@ -44,11 +34,7 @@ impl MenuItem {
 }
 
 fn items() -> Vec<MenuItem> {
-    vec![
-        MenuItem::entry("Terminal"),
-        MenuItem::Separator,
-        MenuItem::entry("Shut Down..."),
-    ]
+    vec![MenuItem::entry("Terminal"), MenuItem::Separator, MenuItem::entry("Shut Down...")]
 }
 
 #[test]
@@ -107,16 +93,8 @@ fn a_menu_level_names_its_rows_and_focuses_the_highlighted_one() {
     let lay = MenuLayout::compute(&wide_metrics(), &items);
     let rect = Rect::new(10, 20, lay.width, lay.height);
     let mut t = Tree::window("", (400, 300));
-    let (menu, rows, hot) = access_menu(
-        &mut t,
-        access::ROOT,
-        0,
-        &items,
-        &lay,
-        rect,
-        Some(2),
-        Some(0),
-    );
+    let (menu, rows, hot) =
+        access_menu(&mut t, access::ROOT, 0, &items, &lay, rect, Some(2), Some(0));
     assert_eq!(rows[1], menu, "a separator row maps to its menu");
     assert_eq!(hot, Some(rows[2]), "the highlighted row has the focus");
     let run = t.get(rows[2]).unwrap();
@@ -191,39 +169,20 @@ fn step_selection_wraps_and_skips_separators() {
     let mut items = items(); // Terminal, ---, Shut Down...
     assert_eq!(step_selection(&items, None, 1, KeyStops::Enabled), Some(0));
     assert_eq!(step_selection(&items, None, -1, KeyStops::Enabled), Some(2));
-    assert_eq!(
-        step_selection(&items, Some(0), 1, KeyStops::Enabled),
-        Some(2)
-    );
-    assert_eq!(
-        step_selection(&items, Some(2), 1, KeyStops::Enabled),
-        Some(0)
-    );
-    assert_eq!(
-        step_selection(&items, Some(0), -1, KeyStops::Enabled),
-        Some(2)
-    );
+    assert_eq!(step_selection(&items, Some(0), 1, KeyStops::Enabled), Some(2));
+    assert_eq!(step_selection(&items, Some(2), 1, KeyStops::Enabled), Some(0));
+    assert_eq!(step_selection(&items, Some(0), -1, KeyStops::Enabled), Some(2));
     if let MenuItem::Entry { enabled, .. } = &mut items[2] {
         *enabled = false;
     }
-    assert_eq!(
-        step_selection(&items, Some(0), 1, KeyStops::Enabled),
-        Some(0)
-    );
-    assert_eq!(
-        step_selection(&[MenuItem::Separator], None, 1, KeyStops::Enabled),
-        None
-    );
+    assert_eq!(step_selection(&items, Some(0), 1, KeyStops::Enabled), Some(0));
+    assert_eq!(step_selection(&[MenuItem::Separator], None, 1, KeyStops::Enabled), None);
 }
 
 #[test]
 fn relisted_rows_close_up_open_up_and_the_hover_keeps_its_entry() {
     let m = Metrics::default();
-    let (a, b, c) = (
-        MenuItem::entry("a.txt"),
-        MenuItem::entry("b.txt"),
-        MenuItem::entry("c.txt"),
-    );
+    let (a, b, c) = (MenuItem::entry("a.txt"), MenuItem::entry("b.txt"), MenuItem::entry("c.txt"));
     let launch = MenuItem::entry("Launch");
     let mut items = vec![a.clone(), b.clone(), MenuItem::Separator, launch.clone()];
     let mut layout = MenuLayout::compute(&m, &items);
@@ -276,10 +235,7 @@ fn relisted_rows_close_up_open_up_and_the_hover_keeps_its_entry() {
 fn a_relisted_row_keeps_its_item_and_the_width_stays() {
     let m = Metrics::default();
     let style = MenuStyle::compact(&m);
-    let wide = MenuStyle {
-        width: style.width + 40,
-        ..style
-    };
+    let wide = MenuStyle { width: style.width + 40, ..style };
     let iconed = MenuItem::entry("a.txt").icon(Some(Canvas::new(1, 1)));
     let mut items = vec![iconed.clone()];
     let mut layout = MenuLayout::compute_styled(&wide, &items, usize::MAX);
@@ -295,18 +251,12 @@ fn a_relisted_row_keeps_its_item_and_the_width_stays() {
         column,
     );
     assert_eq!(items, [MenuItem::entry("b.txt"), iconed]);
-    assert_eq!(
-        layout,
-        MenuLayout::compute_styled(&wide, &items, usize::MAX)
-    );
+    assert_eq!(layout, MenuLayout::compute_styled(&wide, &items, usize::MAX));
 }
 
 #[test]
 fn a_relisted_longer_name_widens_the_menu_as_an_open_would() {
-    let m = Metrics {
-        menu_width: 180,
-        ..wide_metrics()
-    };
+    let m = Metrics { menu_width: 180, ..wide_metrics() };
     let text = TextRenderer::load(&FontConfig::default());
     let style = MenuStyle::submenu(&th(&m));
     let short = vec![MenuItem::entry("a.txt")];
@@ -314,41 +264,16 @@ fn a_relisted_longer_name_widens_the_menu_as_an_open_would() {
     let mut layout =
         MenuLayout::compute_styled(&style.fit(&text, &items, 11, 640), &items, usize::MAX);
     let mut hovered = None;
-    let long = vec![
-        MenuItem::entry(format!("{}.txt", "x".repeat(40))),
-        MenuItem::entry("a.txt"),
-    ];
+    let long = vec![MenuItem::entry(format!("{}.txt", "x".repeat(40))), MenuItem::entry("a.txt")];
     let column = layout.fit_column(&text, &long, 11, 640);
-    relist(
-        &mut items,
-        &mut layout,
-        &mut hovered,
-        &["a"],
-        &["x", "a"],
-        long.clone(),
-        column,
-    );
+    relist(&mut items, &mut layout, &mut hovered, &["a"], &["x", "a"], long.clone(), column);
     let opened = MenuLayout::compute_styled(&style.fit(&text, &long, 11, 640), &long, usize::MAX);
-    assert!(
-        opened.width > m.menu_width,
-        "the long name needs a wider menu"
-    );
+    assert!(opened.width > m.menu_width, "the long name needs a wider menu");
     assert_eq!(layout, opened);
 
     let column = layout.fit_column(&text, &short, 11, 640);
-    relist(
-        &mut items,
-        &mut layout,
-        &mut hovered,
-        &["x", "a"],
-        &["a"],
-        short,
-        column,
-    );
-    assert_eq!(
-        layout.width, opened.width,
-        "a relist never narrows the menu"
-    );
+    relist(&mut items, &mut layout, &mut hovered, &["x", "a"], &["a"], short, column);
+    assert_eq!(layout.width, opened.width, "a relist never narrows the menu");
 }
 
 #[test]
@@ -368,14 +293,8 @@ fn underline_sits_under_the_mnemonic_only_in_keyboard_mode() {
     for keyboard in [false, true] {
         let mut c = Canvas::new(l.width as u32, l.height as u32);
         draw_menu(&mut c, &theme, &text, &l, &items, None, "", keyboard);
-        let row: Vec<u32> = (0..w)
-            .map(|i| c.get(text_rect.x + dx + i, baseline + 1))
-            .collect();
-        assert_eq!(
-            row.iter().all(|&p| p == fg),
-            keyboard,
-            "keyboard={keyboard}"
-        );
+        let row: Vec<u32> = (0..w).map(|i| c.get(text_rect.x + dx + i, baseline + 1)).collect();
+        assert_eq!(row.iter().all(|&p| p == fg), keyboard, "keyboard={keyboard}");
         assert_ne!(c.get(text_rect.x + dx - 1, baseline + 1), fg);
     }
 }
@@ -434,11 +353,7 @@ fn a_label_narrower_than_its_dots_draws_the_dots_that_fit_without_an_underline()
     assert!(dots > 0, "the two dots are drawn");
     for y in 0..l.height {
         for x in 0..l.width {
-            assert_eq!(
-                keyed.get(x, y),
-                plain.get(x, y),
-                "no access-key underline at {x},{y}"
-            );
+            assert_eq!(keyed.get(x, y), plain.get(x, y), "no access-key underline at {x},{y}");
         }
     }
 }
@@ -483,12 +398,7 @@ fn half_unrolled_menus_at_scale_1_and_2() {
     );
     let mut got = Vec::new();
     for (look, theme) in [("Classic", Theme::default()), ("Glass", glass)] {
-        for from in [
-            UnrollFrom::Top,
-            UnrollFrom::Bottom,
-            UnrollFrom::Left,
-            UnrollFrom::Right,
-        ] {
+        for from in [UnrollFrom::Top, UnrollFrom::Bottom, UnrollFrom::Left, UnrollFrom::Right] {
             for s in [1, 2] {
                 let c = unrolled(&theme, &items, from, s);
                 let clear = |x: i32, y: i32| c.get(x, y) >> 24 == 0;
@@ -499,14 +409,8 @@ fn half_unrolled_menus_at_scale_1_and_2() {
                     UnrollFrom::Left => ((0, h / 4), (w - 1, h / 4)),
                     UnrollFrom::Right => ((w - 1, h / 4), (0, h / 4)),
                 };
-                assert!(
-                    !clear(near.0, near.1),
-                    "{look} {from:?} {s}: the near edge shows menu"
-                );
-                assert!(
-                    clear(far.0, far.1),
-                    "{look} {from:?} {s}: the far edge is still empty"
-                );
+                assert!(!clear(near.0, near.1), "{look} {from:?} {s}: the near edge shows menu");
+                assert!(clear(far.0, far.1), "{look} {from:?} {s}: the far edge is still empty");
                 got.push((format!("{look} {from:?} {s}"), fnv(&c)));
             }
         }
@@ -543,21 +447,13 @@ fn a_shadow_cut_at_a_floor_keeps_only_the_rows_above_it() {
             assert_eq!(c.get(x, y), full.get(x, y), "({x}, {y}) as uncut");
         }
     }
-    assert_eq!(
-        draw_shadow_above(20, 10, 4, 99),
-        full,
-        "a floor past the shadow cuts nothing"
-    );
+    assert_eq!(draw_shadow_above(20, 10, 4, 99), full, "a floor past the shadow cuts nothing");
 }
 
 #[test]
 fn a_150_percent_context_menu_grows_its_rows_around_its_labels() {
     let theme = Theme::default().with_text_size(150);
-    let items = vec![
-        MenuItem::entry("Open"),
-        MenuItem::Separator,
-        MenuItem::entry("Paste"),
-    ];
+    let items = vec![MenuItem::entry("Open"), MenuItem::Separator, MenuItem::entry("Paste")];
     let style = MenuStyle::context_for(&theme, &items);
     let l = MenuLayout::compute_styled(&style, &items, usize::MAX);
     assert_eq!(l.rows[0].height, 24);
@@ -621,12 +517,8 @@ fn disabled_text_is_etched_and_long_labels_get_an_ellipsis() {
     draw_menu(&mut c, &theme, &text, &l, &items, None, "", false);
     let mut ref_c = Canvas::new(l.width as u32, l.height as u32);
     let r = l.rows[0];
-    let text_rect = Rect::new(
-        r.x + l.text_x,
-        r.y,
-        (r.width - l.text_x - ARROW_SPACE).max(0),
-        r.height,
-    );
+    let text_rect =
+        Rect::new(r.x + l.text_x, r.y, (r.width - l.text_x - ARROW_SPACE).max(0), r.height);
     ref_c.fill_rect(ref_c.bounds(), theme.colors.menu);
     let shown = text.ellipsize(
         "A very long application name that cannot fit",
@@ -665,10 +557,7 @@ fn layout_rows() {
 
 #[test]
 fn compute_columns_wraps_by_count() {
-    let m = Metrics {
-        menu_width: 180,
-        ..wide_metrics()
-    };
+    let m = Metrics { menu_width: 180, ..wide_metrics() };
     let entries: Vec<MenuItem> = (0..5).map(|i| MenuItem::entry(i.to_string())).collect();
     let l = MenuLayout::compute_columns(&m, &entries, 2);
     assert_eq!(l.columns, 3);
@@ -680,15 +569,8 @@ fn compute_columns_wraps_by_count() {
 
 #[test]
 fn compute_columns_counts_separators_as_rows() {
-    let m = Metrics {
-        menu_width: 180,
-        ..wide_metrics()
-    };
-    let items = vec![
-        MenuItem::entry("a"),
-        MenuItem::Separator,
-        MenuItem::entry("b"),
-    ];
+    let m = Metrics { menu_width: 180, ..wide_metrics() };
+    let items = vec![MenuItem::entry("a"), MenuItem::Separator, MenuItem::entry("b")];
     let l = MenuLayout::compute_columns(&m, &items, 2);
     assert_eq!(l.columns, 2);
     assert_eq!(l.rows[0].x, BORDER);
@@ -739,10 +621,7 @@ fn a_child_menu_overlaps_its_parent_by_both_borders() {
     let usable = Rect::new(0, 0, 792, 573);
     let parent = Rect::new(PARENT_X, 22, PARENT_W, 238);
     let row = Rect::new(parent.x + BORDER, ROW_Y, PARENT_W - 2 * BORDER, 17);
-    assert_eq!(
-        place_submenu(parent, row, (118, 120), usable),
-        (CHILD_X, CHILD_Y)
-    );
+    assert_eq!(place_submenu(parent, row, (118, 120), usable), (CHILD_X, CHILD_Y));
     assert_eq!(CHILD_X + BORDER, parent.right() - BORDER);
 }
 
@@ -761,11 +640,8 @@ fn place_submenu_pins_to_usable_left_when_flip_still_overflows() {
 fn open_submenu_wiring_aligns_first_entry_with_programs_row() {
     // `place_submenu` takes the row in screen coordinates, not the menu's.
     let m = wide_metrics();
-    let root_items = vec![
-        MenuItem::entry("Programs"),
-        MenuItem::Separator,
-        MenuItem::entry("Terminal"),
-    ];
+    let root_items =
+        vec![MenuItem::entry("Programs"), MenuItem::Separator, MenuItem::entry("Terminal")];
     let root_layout = MenuLayout::compute(&m, &root_items);
     let parent = Rect::new(0, 600, root_layout.width, root_layout.height);
     let local_row = root_layout.rows[0]; // the "Programs" row
@@ -781,12 +657,7 @@ fn open_submenu_wiring_aligns_first_entry_with_programs_row() {
     let submenu_layout =
         MenuLayout::compute_columns(&m, &apps, MenuStyle::compact(&m).rows_in(720));
     let usable = Rect::new(0, 0, 800, 720);
-    let (_, y) = place_submenu(
-        parent,
-        row,
-        (submenu_layout.width, submenu_layout.height),
-        usable,
-    );
+    let (_, y) = place_submenu(parent, row, (submenu_layout.width, submenu_layout.height), usable);
     assert_eq!(y, 600 + BORDER - 3);
 }
 
@@ -803,10 +674,7 @@ fn hit_skips_separators() {
 
 #[test]
 fn hit_uses_kind_not_height() {
-    let m = Metrics {
-        menu_item_height: 8,
-        ..wide_metrics()
-    };
+    let m = Metrics { menu_item_height: 8, ..wide_metrics() };
     let l = MenuLayout::compute(&m, &items());
     assert_eq!(l.hit(50, l.rows[0].y + 2), Some(0));
     assert_eq!(l.hit(50, l.rows[1].y + 2), None);
@@ -839,12 +707,8 @@ fn a_symbolic_icon_on_a_lit_row_takes_the_rows_ink() {
     use crate::icon::testing::{dark_glyph, drawn_contrast};
     let theme = wide_theme();
     let text = TextRenderer::load(&FontConfig::default());
-    let rows = |icon: Option<Canvas>| {
-        vec![
-            MenuItem::entry("Search").icon(icon),
-            MenuItem::entry("Help"),
-        ]
-    };
+    let rows =
+        |icon: Option<Canvas>| vec![MenuItem::entry("Search").icon(icon), MenuItem::entry("Help")];
     let drawn = |icon: Option<Canvas>, hovered: Option<usize>| {
         let l = MenuLayout::compute(&theme.metrics, &rows(icon.clone()));
         let mut c = Canvas::new(l.width as u32, l.height as u32);
@@ -892,10 +756,7 @@ fn hovered_row_at_scale_two() {
 
 #[test]
 fn root_style_reserves_band_and_tall_rows() {
-    let m = Metrics {
-        startmenu_width: 232,
-        ..wide_metrics()
-    };
+    let m = Metrics { startmenu_width: 232, ..wide_metrics() };
     let style = MenuStyle::root(&th(&m));
     assert_eq!(style.icon_px(), 24);
     assert_eq!(MenuStyle::submenu(&th(&m)).icon_px(), 16);
@@ -920,10 +781,7 @@ fn root_style_reserves_band_and_tall_rows() {
 
 #[test]
 fn fit_widens_for_long_labels_only() {
-    let m = Metrics {
-        menu_width: 180,
-        ..wide_metrics()
-    };
+    let m = Metrics { menu_width: 180, ..wide_metrics() };
     let text = TextRenderer::load(&FontConfig::default());
     let style = MenuStyle::submenu(&th(&m));
     assert_eq!(style.fit(&text, &items(), 11, i32::MAX).width, m.menu_width);
@@ -951,10 +809,7 @@ fn fit_widens_for_long_labels_only() {
 
 #[test]
 fn fit_stops_at_the_max_width_but_keeps_the_minimum() {
-    let m = Metrics {
-        menu_width: 180,
-        ..wide_metrics()
-    };
+    let m = Metrics { menu_width: 180, ..wide_metrics() };
     let text = TextRenderer::load(&FontConfig::default());
     let style = MenuStyle::submenu(&th(&m));
     let long = vec![MenuItem::entry("x".repeat(1000))];
@@ -970,10 +825,7 @@ fn band_is_drawn_with_gradient_and_banner() {
     let mut c = Canvas::new(l.width as u32, l.height as u32);
     draw_menu(&mut c, &theme, &text, &l, &items(), None, "Reprise", false);
     let cs = &theme.colors;
-    assert_eq!(
-        c.get(BORDER + 1, l.height - BORDER - 1),
-        cs.menu_band.argb()
-    );
+    assert_eq!(c.get(BORDER + 1, l.height - BORDER - 1), cs.menu_band.argb());
     assert_eq!(c.get(BORDER + 1, BORDER), cs.menu_band_top.argb());
     let third_up = l.height - BORDER - (l.height - 2 * BORDER) / 3;
     assert_eq!(c.get(BORDER + 1, third_up), cs.gradient_menu_band.argb());
@@ -1008,22 +860,9 @@ fn the_start_band_grows_with_the_text_and_holds_the_banner() {
             let l = MenuLayout::compute_styled(&style, &start, usize::MAX).scaled(s);
             let mut c = Canvas::new(l.width as u32, l.height as u32);
             let ((), cuts) = crate::pins::clipped_ink(|| {
-                draw_menu(
-                    &mut c,
-                    &theme,
-                    text,
-                    &l,
-                    &start,
-                    None,
-                    "Reprise Desktop",
-                    false,
-                );
+                draw_menu(&mut c, &theme, text, &l, &start, None, "Reprise Desktop", false);
             });
-            cut.extend(
-                cuts.into_iter()
-                    .filter(|c| c.rows > 0)
-                    .map(|c| (pct, s, c.text, c.rows)),
-            );
+            cut.extend(cuts.into_iter().filter(|c| c.rows > 0).map(|c| (pct, s, c.text, c.rows)));
             if pct == 100 || pct == 200 {
                 let band = c.copy_rect(Rect::new(
                     l.inset.left,
@@ -1074,25 +913,16 @@ fn a_start_menu_with_no_rows_stands_as_tall_as_its_banner() {
             let one = MenuLayout::compute_styled(&style, &items()[..1], usize::MAX);
             for rows in [&[][..], &items()[..1]] {
                 let l = MenuLayout::compute_styled(&style, rows, usize::MAX).scaled(s);
-                assert_eq!(
-                    l.height,
-                    one.height * s,
-                    "one row or none, the banner sets the height"
-                );
+                assert_eq!(l.height, one.height * s, "one row or none, the banner sets the height");
                 let mut c = Canvas::new(l.width as u32, l.height as u32);
                 let ((), cuts) = crate::pins::clipped_ink(|| {
                     draw_menu(&mut c, &theme, text, &l, rows, None, banner, false);
                 });
-                cut.extend(
-                    cuts.into_iter()
-                        .map(|c| (pct, s, rows.len(), c.text, c.cols)),
-                );
+                cut.extend(cuts.into_iter().map(|c| (pct, s, rows.len(), c.text, c.cols)));
                 let white = theme.colors.menu_band_text.argb();
                 let band = l.inset.left..l.inset.left + l.band;
                 let rows = l.inset.top..l.height - l.inset.bottom;
-                let top = rows
-                    .into_iter()
-                    .find(|&y| band.clone().any(|x| c.get(x, y) == white));
+                let top = rows.into_iter().find(|&y| band.clone().any(|x| c.get(x, y) == white));
                 assert!(
                     top.is_some_and(|y| y >= l.inset.top + base.text.len(BANNER_PAD) * s),
                     "{pct}% scale {s}: the banner's last letter ends a pad under the top, not at {top:?}"
@@ -1100,11 +930,7 @@ fn a_start_menu_with_no_rows_stands_as_tall_as_its_banner() {
             }
         }
     }
-    assert_eq!(
-        cut,
-        Vec::new(),
-        "(text size, scale, rows, line, ink columns cut)"
-    );
+    assert_eq!(cut, Vec::new(), "(text size, scale, rows, line, ink columns cut)");
 }
 
 #[test]
@@ -1115,20 +941,13 @@ fn each_blue_schemes_start_band_pins_at_scale_1_and_2() {
     for v in Variant::ALL {
         for d in [1, 2] {
             let theme = crate::interfaces::blue_theme(v).scaled(d);
-            let style = MenuStyle {
-                width: 120 * d,
-                ..MenuStyle::root(&theme)
-            };
+            let style = MenuStyle { width: 120 * d, ..MenuStyle::root(&theme) };
             let l = MenuLayout::compute_styled(&style, &items(), usize::MAX);
             let mut c = Canvas::new(l.width as u32, l.height as u32);
             draw_menu(&mut c, &theme, &text, &l, &items(), None, "", false);
             let (inset, h) = (l.inset, l.height);
-            let band = c.copy_rect(Rect::new(
-                inset.left,
-                inset.top,
-                l.band,
-                h - inset.top - inset.bottom,
-            ));
+            let band =
+                c.copy_rect(Rect::new(inset.left, inset.top, l.band, h - inset.top - inset.bottom));
             let hash = crate::pins::fnv(&band);
             got.push((format!("{v:?} {d}"), hash));
         }
@@ -1147,9 +966,7 @@ fn entry_constructor_defaults() {
 
 #[test]
 fn a_detail_set_after_a_note_shows() {
-    let e = MenuItem::entry("x")
-        .note(Some("a".into()))
-        .detail(Some("b".into()));
+    let e = MenuItem::entry("x").note(Some("a".into())).detail(Some("b".into()));
     assert!(matches!(
         e,
         MenuItem::Entry { ref detail, detail_unseen: false, .. } if detail.as_deref() == Some("b")
@@ -1191,10 +1008,7 @@ fn entry_icon_is_drawn_in_the_gutter() {
     draw_menu(&mut c, &theme, &text, &l, &items, None, "", false);
     let r = l.rows[0];
     assert_eq!(c.get(r.x + ICON_X + 8, r.y + r.height / 2), 0xFFFF_0000);
-    assert_eq!(
-        c.get(r.x + ICON_X + 16 + 2, r.y + r.height / 2),
-        theme.colors.menu.argb()
-    );
+    assert_eq!(c.get(r.x + ICON_X + 16 + 2, r.y + r.height / 2), theme.colors.menu.argb());
 }
 
 #[test]
@@ -1229,31 +1043,21 @@ fn a_hovered_disabled_entry_on_a_dark_scheme_reads_at_2_to_1_on_the_row() {
         if !crate::classic::widgets::dark_face(cs) {
             continue;
         }
-        let theme = Theme {
-            colors: cs.clone(),
-            ..wide_theme()
-        };
+        let theme = Theme { colors: cs.clone(), ..wide_theme() };
         let paint = theme.paint();
         let (lit, ink) = (
             crate::look::widgets::menu_row_lit(&paint),
             crate::look::widgets::menu_row_lit_greyed(&paint),
         );
         let on_row = ink.contrast(lit);
-        assert!(
-            on_row >= 2.0,
-            "{name}: the label is 2:1 on the row, got {on_row:.2}"
-        );
+        assert!(on_row >= 2.0, "{name}: the label is 2:1 on the row, got {on_row:.2}");
         let l = MenuLayout::compute(&theme.metrics, &items);
         let mut c = Canvas::new(l.width as u32, l.height as u32);
         draw_menu(&mut c, &theme, &text, &l, &items, Some(0), "", false);
         let r = l.rows[0];
         let inked =
             (r.x + TEXT_X..r.right()).any(|x| (r.y..r.bottom()).any(|y| c.get(x, y) == ink.argb()));
-        assert!(
-            inked,
-            "{name}: the label inks {:06X}",
-            ink.argb() & 0xFF_FFFF
-        );
+        assert!(inked, "{name}: the label inks {:06X}", ink.argb() & 0xFF_FFFF);
     }
 }
 
@@ -1346,9 +1150,8 @@ fn a_context_rows_label_inks_17_px_in() {
 fn a_checked_row_inks_its_mark_4_px_in_and_6_down() {
     const EXPECTED_ROW_H: i32 = 17;
     const EXPECTED_INK: (i32, i32) = (4, 6);
-    const EXPECTED_MARK: [&str; 7] = [
-        "......X", ".....XX", "X...XXX", "XX.XXX.", "XXXXX..", ".XXX...", "..X....",
-    ];
+    const EXPECTED_MARK: [&str; 7] =
+        ["......X", ".....XX", "X...XXX", "XX.XXX.", "XXXXX..", ".XXX...", "..X...."];
     let theme = wide_theme();
     let text = TextRenderer::load(&FontConfig::default());
     let items = vec![MenuItem::entry("Lock the Taskbar").checked(true)];
@@ -1380,10 +1183,7 @@ fn a_radio_entry_draws_a_bullet_instead_of_a_check() {
     const EXPECTED_BULLET_D: i32 = 6;
     const CHECK_ROW_X: i32 = 284;
     const EXPECTED_CHECK_X: i32 = 288;
-    assert_eq!(
-        BULLET_X - CHECK_X,
-        (EXPECTED_BULLET_X - ROW_X) - (EXPECTED_CHECK_X - CHECK_ROW_X)
-    );
+    assert_eq!(BULLET_X - CHECK_X, (EXPECTED_BULLET_X - ROW_X) - (EXPECTED_CHECK_X - CHECK_ROW_X));
     let theme = wide_theme();
     let text = TextRenderer::load(&FontConfig::default());
     let items = vec![MenuItem::entry("Tiles").checked(true).radio(true)];
@@ -1451,21 +1251,13 @@ pub(super) fn nested_tree() -> MenuTree {
 }
 
 pub(super) fn nested_ctx<'a>(theme: &'a Theme, text: &'a TextRenderer) -> MenuCtx<'a> {
-    MenuCtx {
-        text,
-        theme,
-        px: theme.fonts.size_px,
-        within: Rect::new(0, 0, 800, 600),
-    }
+    MenuCtx { text, theme, px: theme.fonts.size_px, within: Rect::new(0, 0, 800, 600) }
 }
 
 pub(super) fn row_point(p: &PopupMenu, lvl: usize, i: usize) -> (i32, i32) {
     let level = &p.levels()[lvl];
     let r = level.layout.rows[i];
-    (
-        level.origin.0 + r.x + 5,
-        level.origin.1 + r.y + r.height / 2,
-    )
+    (level.origin.0 + r.x + 5, level.origin.1 + r.y + r.height / 2)
 }
 
 /// The nested chain with its submenu open, from the keyboard.
@@ -1481,24 +1273,11 @@ fn opened_nested(t: &MenuTree, cx: &MenuCtx) -> PopupMenu {
 fn a_hosted_chain_draws_nothing_in_its_window_and_opens_off_the_point_asked() {
     let text = TextRenderer::load(&FontConfig::default());
     let theme = Theme::default();
-    let cx = MenuCtx {
-        within: Rect::new(0, 0, 120, 80),
-        ..nested_ctx(&theme, &text)
-    };
+    let cx = MenuCtx { within: Rect::new(0, 0, 120, 80), ..nested_ctx(&theme, &text) };
     let t = nested_tree();
     let mut p = PopupMenu::open(&t, (100, 70), &cx, false);
-    assert_ne!(
-        (p.rect().x, p.rect().y),
-        (100, 70),
-        "pushed inside the window"
-    );
-    assert_eq!(
-        p.spots(),
-        [Spot {
-            rect: p.rect(),
-            anchor: Anchor::Point(100, 70)
-        }]
-    );
+    assert_ne!((p.rect().x, p.rect().y), (100, 70), "pushed inside the window");
+    assert_eq!(p.spots(), [Spot { rect: p.rect(), anchor: Anchor::Point(100, 70) }]);
     let drawn = |p: &PopupMenu| {
         let mut c = Canvas::new(300, 200);
         p.draw(&mut c, &theme, &text, false);
@@ -1537,16 +1316,10 @@ fn levels_drawn_alone_and_stacked_make_the_whole_chain() {
                 .iter()
                 .zip(&stacked.pixels)
                 .filter(|(a, b)| {
-                    a.to_le_bytes()
-                        .iter()
-                        .zip(b.to_le_bytes())
-                        .any(|(x, y)| x.abs_diff(y) > 1)
+                    a.to_le_bytes().iter().zip(b.to_le_bytes()).any(|(x, y)| x.abs_diff(y) > 1)
                 })
                 .count();
-            assert_eq!(
-                off, 0,
-                "{interface:?} at {s}: no pixel off by more than a rounding step"
-            );
+            assert_eq!(off, 0, "{interface:?} at {s}: no pixel off by more than a rounding step");
         }
     }
 }
@@ -1640,16 +1413,8 @@ fn a_placed_level_is_hit_where_it_was_put() {
     assert_eq!(p.levels()[1].origin, (-300, 900));
     assert_ne!(p.hit(before.0, before.1), Some((1, Some(0))));
     let (x, y) = row_point(&p, 1, 0);
-    assert_eq!(
-        p.hit(x, y),
-        Some((1, Some(0))),
-        "the moved row takes the point"
-    );
-    assert_eq!(
-        p.click(&t, x, y, &cx),
-        MenuAction::Chosen(vec![1, 0]),
-        "a press on it picks it"
-    );
+    assert_eq!(p.hit(x, y), Some((1, Some(0))), "the moved row takes the point");
+    assert_eq!(p.click(&t, x, y, &cx), MenuAction::Chosen(vec![1, 0]), "a press on it picks it");
 }
 
 #[test]
@@ -1688,15 +1453,9 @@ fn a_chain_opened_from_the_keyboard_underlines_without_the_hosts_cue() {
         c.pixels
     };
     let by_pointer = PopupMenu::open(&t, (100, 50), &cx, false);
-    assert!(
-        drawn(&by_pointer, false) != drawn(&by_pointer, true),
-        "pointer: the cue decides"
-    );
+    assert!(drawn(&by_pointer, false) != drawn(&by_pointer, true), "pointer: the cue decides");
     let by_key = PopupMenu::open(&t, (100, 50), &cx, true);
-    assert!(
-        drawn(&by_key, false) == drawn(&by_key, true),
-        "keyboard: underlined"
-    );
+    assert!(drawn(&by_key, false) == drawn(&by_key, true), "keyboard: underlined");
 }
 
 #[test]
@@ -1757,10 +1516,7 @@ fn a_submenu_opens_on_right_and_closes_on_left() {
     );
     assert_eq!(child.x + BORDER, parent.right() - BORDER);
     p.key(&t, MenuKey::Down, &cx);
-    assert_eq!(
-        p.key(&t, MenuKey::Enter, &cx),
-        MenuAction::Chosen(vec![1, 1])
-    );
+    assert_eq!(p.key(&t, MenuKey::Enter, &cx), MenuAction::Chosen(vec![1, 1]));
     let mut p = PopupMenu::open(&t, (100, 50), &cx, true);
     p.key(&t, MenuKey::Down, &cx);
     p.key(&t, MenuKey::Right, &cx);
@@ -1771,18 +1527,13 @@ fn a_submenu_opens_on_right_and_closes_on_left() {
     let mut p = PopupMenu::open(&t, (100, 50), &cx, true);
     assert_eq!(p.key(&t, MenuKey::Char('i'), &cx), MenuAction::Redraw);
     assert_eq!(p.depth(), 2);
-    assert_eq!(
-        p.key(&t, MenuKey::Char('z'), &cx),
-        MenuAction::Chosen(vec![1, 1])
-    );
+    assert_eq!(p.key(&t, MenuKey::Char('z'), &cx), MenuAction::Chosen(vec![1, 1]));
 }
 
 fn drop_rows(default_enabled: bool) -> Vec<MenuItem> {
     vec![
         MenuItem::item("&Copy Here"),
-        MenuItem::item("&Move Here")
-            .bold(true)
-            .enabled(default_enabled),
+        MenuItem::item("&Move Here").bold(true).enabled(default_enabled),
         MenuItem::item("Create &Shortcuts Here"),
         MenuItem::Separator,
         MenuItem::item("Cancel"),
@@ -1831,27 +1582,15 @@ fn glass_arrow_keys_light_greyed_rows_and_enter_on_one_does_nothing() {
     assert_eq!(KeyStops::of(&glass), KeyStops::Entries);
     let cx = nested_ctx(&glass, &text);
     let mut p = PopupMenu::open(&t, (100, 50), &cx, true);
-    assert_eq!(
-        p.hovered(),
-        Some(0),
-        "opened from the keys on a greyed Undo"
-    );
+    assert_eq!(p.hovered(), Some(0), "opened from the keys on a greyed Undo");
     assert_eq!(p.key(&t, MenuKey::Enter, &cx), MenuAction::None);
     assert_eq!(p.depth(), 1, "the menu stays open");
     p.key(&t, MenuKey::Down, &cx);
-    assert_eq!(
-        p.hovered(),
-        Some(2),
-        "Down passes the separator onto a greyed Cut"
-    );
+    assert_eq!(p.hovered(), Some(2), "Down passes the separator onto a greyed Cut");
     p.key(&t, MenuKey::Down, &cx);
     assert_eq!(p.key(&t, MenuKey::Enter, &cx), MenuAction::Chosen(vec![3]));
     let (x, y) = row_point(&p, 0, 2);
-    assert_eq!(
-        p.click(&t, x, y, &cx),
-        MenuAction::None,
-        "a click on a greyed row"
-    );
+    assert_eq!(p.click(&t, x, y, &cx), MenuAction::None, "a click on a greyed row");
 
     for interface in [Interface::Classic, Interface::Blue] {
         let theme = crate::interfaces::theme_for(interface);
@@ -1934,17 +1673,9 @@ fn popup_levels_are_scaled_to_the_theme() {
     c.fill_rect(c.bounds(), fill);
     p.draw(&mut c, &theme, &text, false);
     let (far_x, far_y) = (level.right() * 2 - 1, level.bottom() * 2 - 1);
-    assert_ne!(
-        c.get(far_x, far_y),
-        fill.argb(),
-        "frame reaches the scaled edge"
-    );
+    assert_ne!(c.get(far_x, far_y), fill.argb(), "frame reaches the scaled edge");
     assert_eq!(c.get(far_x + 1, far_y), fill.argb(), "and stops there");
-    assert_eq!(
-        c.get(20, 20),
-        theme.colors.menu.argb(),
-        "origin is scaled too"
-    );
+    assert_eq!(c.get(20, 20), theme.colors.menu.argb(), "origin is scaled too");
     assert_eq!(c.get(12, 12), fill.argb());
 }
 
@@ -1952,28 +1683,14 @@ fn popup_levels_are_scaled_to_the_theme() {
 fn draw_menu_at_matches_a_blit_of_draw_menu() {
     let theme = wide_theme();
     let text = TextRenderer::load(&FontConfig::default());
-    let items = vec![
-        MenuItem::item("&Open"),
-        MenuItem::Separator,
-        MenuItem::item("Pr&operties"),
-    ];
+    let items = vec![MenuItem::item("&Open"), MenuItem::Separator, MenuItem::item("Pr&operties")];
     let l = MenuLayout::compute(&theme.metrics, &items);
     let mut local = Canvas::new(l.width as u32, l.height as u32);
     draw_menu(&mut local, &theme, &text, &l, &items, Some(2), "", true);
     let mut copied = Canvas::new(200, 120);
     copied.blit_canvas(13, 7, &local);
     let mut direct = Canvas::new(200, 120);
-    draw_menu_at(
-        &mut direct,
-        (13, 7),
-        &theme,
-        &text,
-        &l,
-        &items,
-        Some(2),
-        "",
-        true,
-    );
+    draw_menu_at(&mut direct, (13, 7), &theme, &text, &l, &items, Some(2), "", true);
     assert_eq!(direct.pixels, copied.pixels);
 }
 
@@ -2030,70 +1747,27 @@ fn a_flat_menu_has_a_one_px_border_a_one_line_separator_and_a_framed_lit_row() {
         let mut c = Canvas::new(l.width as u32, l.height as u32);
         draw_menu(&mut c, &theme, &text, &l, &items, Some(0), "", false);
         let (w, h) = (l.width, l.height);
-        for (x, y) in [
-            (0, 0),
-            (w - 1, 0),
-            (0, h - 1),
-            (w - 1, h - 1),
-            (0, h / 2),
-            (w / 2, 0),
-        ] {
-            assert_eq!(
-                c.get(x, y),
-                cs.button_shadow.argb(),
-                "{v:?}: border at {x},{y}"
-            );
+        for (x, y) in [(0, 0), (w - 1, 0), (0, h - 1), (w - 1, h - 1), (0, h / 2), (w / 2, 0)] {
+            assert_eq!(c.get(x, y), cs.button_shadow.argb(), "{v:?}: border at {x},{y}");
         }
         for (x, y) in [(1, 1), (2, 2), (w - 2, h - 2), (w - 3, h / 2)] {
-            assert_eq!(
-                c.get(x, y),
-                cs.menu.argb(),
-                "{v:?}: menu inside the border at {x},{y}"
-            );
+            assert_eq!(c.get(x, y), cs.menu.argb(), "{v:?}: menu inside the border at {x},{y}");
         }
         let lit = l.rows[0];
         assert_eq!((lit.x, lit.y), (3, 3), "{v:?}: the rows start 3 px in");
         for (x, y) in [(lit.x, lit.y), (lit.right() - 1, lit.bottom() - 1)] {
-            assert_eq!(
-                c.get(x, y),
-                cs.hilight.argb(),
-                "{v:?}: the lit row's frame at {x},{y}"
-            );
+            assert_eq!(c.get(x, y), cs.hilight.argb(), "{v:?}: the lit row's frame at {x},{y}");
         }
-        assert_eq!(
-            c.get(lit.x + 1, lit.y + 1),
-            cs.menu_hilight.argb(),
-            "{v:?}: its fill"
-        );
+        assert_eq!(c.get(lit.x + 1, lit.y + 1), cs.menu_hilight.argb(), "{v:?}: its fill");
         let sep = l.rows[2];
         assert_eq!(sep.height, 9);
         let y = sep.y + 3;
-        assert_eq!(
-            c.get(sep.x, y),
-            cs.menu.argb(),
-            "{v:?}: the line starts a pixel in"
-        );
-        assert_eq!(
-            c.get(sep.x + 1, y),
-            cs.button_shadow.argb(),
-            "{v:?}: the separator line"
-        );
-        assert_eq!(
-            c.get(sep.right() - 2, y),
-            cs.button_shadow.argb(),
-            "{v:?}: its last pixel"
-        );
-        assert_eq!(
-            c.get(sep.right() - 1, y),
-            cs.menu.argb(),
-            "{v:?}: a pixel short"
-        );
+        assert_eq!(c.get(sep.x, y), cs.menu.argb(), "{v:?}: the line starts a pixel in");
+        assert_eq!(c.get(sep.x + 1, y), cs.button_shadow.argb(), "{v:?}: the separator line");
+        assert_eq!(c.get(sep.right() - 2, y), cs.button_shadow.argb(), "{v:?}: its last pixel");
+        assert_eq!(c.get(sep.right() - 1, y), cs.menu.argb(), "{v:?}: a pixel short");
         for dy in [-1, 1] {
-            assert_eq!(
-                c.get(sep.x + 5, y + dy),
-                cs.menu.argb(),
-                "{v:?}: one line, no etch"
-            );
+            assert_eq!(c.get(sep.x + 5, y + dy), cs.menu.argb(), "{v:?}: one line, no etch");
         }
     }
 }
@@ -2103,11 +1777,7 @@ fn a_flat_menus_greyed_label_has_no_etched_copy() {
     crate::pins::fonts();
     let theme = flat_theme(crate::blue::Variant::Blue);
     let text = TextRenderer::load(&FontConfig::default());
-    let items = vec![
-        MenuItem::item("&Delete")
-            .enabled(false)
-            .shortcut(Some("Del".into())),
-    ];
+    let items = vec![MenuItem::item("&Delete").enabled(false).shortcut(Some("Del".into()))];
     let style = MenuStyle::context_for(&theme, &items).fit(&text, &items, 11, 400);
     let l = MenuLayout::compute_styled(&style, &items, usize::MAX);
     let mut c = Canvas::new(l.width as u32, l.height as u32);
@@ -2126,15 +1796,8 @@ fn a_flat_menus_greyed_label_has_no_etched_copy() {
 fn blues_start_menu_rows_sit_inside_a_1_px_border() {
     let theme = crate::interfaces::blue_theme(crate::blue::Variant::Blue);
     let text = TextRenderer::load(&FontConfig::default());
-    let items = vec![
-        MenuItem::entry("").submenu(true),
-        MenuItem::Separator,
-        MenuItem::entry(""),
-    ];
-    let style = MenuStyle {
-        width: 194,
-        ..MenuStyle::root(&theme)
-    };
+    let items = vec![MenuItem::entry("").submenu(true), MenuItem::Separator, MenuItem::entry("")];
+    let style = MenuStyle { width: 194, ..MenuStyle::root(&theme) };
     let l = MenuLayout::compute_styled(&style, &items, usize::MAX);
     assert_eq!(l.rows[0], Rect::new(22, 2, 171, 32));
     assert_eq!(l.rows[1], Rect::new(22, 34, 171, 8));
@@ -2144,24 +1807,14 @@ fn blues_start_menu_rows_sit_inside_a_1_px_border() {
     let cs = &theme.colors;
     assert_eq!(c.get(0, 5), cs.button_shadow.argb(), "the border");
     assert_eq!(c.get(1, 1), cs.menu_band_top.argb(), "the band's top-left");
-    assert_eq!(
-        c.get(1, l.height - 2),
-        cs.menu_band.argb(),
-        "the band's bottom-left"
-    );
+    assert_eq!(c.get(1, l.height - 2), cs.menu_band.argb(), "the band's bottom-left");
     assert_eq!(c.get(100, 1), cs.menu.argb(), "the row of menu on top");
     let line = |x| c.get(x, 37) == cs.button_shadow.argb();
-    assert!(
-        !line(23) && line(24) && line(190) && !line(191),
-        "separator"
-    );
+    assert!(!line(23) && line(24) && line(190) && !line(191), "separator");
     let ink = |x| (2..34).any(|y| c.get(x, y) == cs.menu_text.argb());
     assert!(!ink(183) && ink(184) && ink(187) && !ink(188), "the arrow");
 
-    let sub = MenuStyle {
-        width: 161,
-        ..MenuStyle::submenu(&theme)
-    };
+    let sub = MenuStyle { width: 161, ..MenuStyle::submenu(&theme) };
     let sl = MenuLayout::compute_styled(&sub, &items[..1], usize::MAX);
     assert_eq!(sl.rows[0], Rect::new(1, 1, 159, 20));
     assert_eq!(sl.height, 22);
@@ -2183,14 +1836,8 @@ fn blues_start_menu_rows_sit_inside_a_1_px_border() {
 fn lit_arrow_ink(theme: &Theme, style: MenuStyle, s: i32) -> u32 {
     let text = TextRenderer::load(&FontConfig::default());
     let items = vec![MenuItem::entry("").submenu(true)];
-    let theme = Theme {
-        scale: s,
-        ..theme.clone()
-    };
-    let style = MenuStyle {
-        width: 160,
-        ..style
-    };
+    let theme = Theme { scale: s, ..theme.clone() };
+    let style = MenuStyle { width: 160, ..style };
     let l = MenuLayout::compute_styled(&style, &items, usize::MAX).scaled(s);
     let mut c = Canvas::new(l.width as u32, l.height as u32);
     draw_menu(&mut c, &theme, &text, &l, &items, Some(0), "", false);
@@ -2234,18 +1881,11 @@ fn a_start_submenu_draws_the_glass_and_onyx_menu_with_its_gutter() {
     let text = TextRenderer::load(&FontConfig::default());
     let items = [MenuItem::entry("Accessories"), MenuItem::entry("Games")];
     for style in crate::glass::Style::ALL {
-        let g = crate::glass::Settings {
-            style,
-            ..Default::default()
-        };
+        let g = crate::glass::Settings { style, ..Default::default() };
         let base = crate::interfaces::theme_with(Interface::Glass, Default::default(), false, &g);
         let ml = base.look.style().and_then(|st| st.menu).unwrap();
         let menu = MenuStyle::submenu(&base);
-        assert_eq!(
-            menu,
-            MenuStyle::context(&base, ContextBitmaps::Icons),
-            "{style:?}"
-        );
+        assert_eq!(menu, MenuStyle::context(&base, ContextBitmaps::Icons), "{style:?}");
         let room = (i32::MAX, i32::MAX);
         let layout = menu.layout_within(&text, &items, base.fonts.size_px, room);
         for s in [1, 2] {
@@ -2272,48 +1912,23 @@ fn a_flat_menu_doubles_at_scale_2() {
         let style = MenuStyle::context(&Theme::default(), ContextBitmaps::None);
         let style = MenuStyle { width: 80, ..style };
         let l = MenuLayout::compute_styled(&style, &items, usize::MAX).scaled(p.s);
-        draw_menu_at(
-            c,
-            (2 * p.s, 2 * p.s),
-            &theme,
-            &text,
-            &l,
-            &items,
-            Some(0),
-            "",
-            false,
-        );
+        draw_menu_at(c, (2 * p.s, 2 * p.s), &theme, &text, &l, &items, Some(0), "", false);
     };
-    assert!(crate::look::styled::fixture::blue_doubles_at_paint_scale_2(
-        90, 110, draw
-    ));
+    assert!(crate::look::styled::fixture::blue_doubles_at_paint_scale_2(90, 110, draw));
 }
 
 #[test]
 fn a_level_taller_than_the_screen_wraps_into_columns_inside_it() {
     let text = TextRenderer::load(&FontConfig::default());
     let theme = Theme::default();
-    let cx = MenuCtx {
-        within: Rect::new(0, 0, 800, 300),
-        ..nested_ctx(&theme, &text)
-    };
-    let t = MenuTree::flat(
-        (0..40)
-            .map(|i| MenuItem::entry(format!("Window {i}")))
-            .collect(),
-    );
+    let cx = MenuCtx { within: Rect::new(0, 0, 800, 300), ..nested_ctx(&theme, &text) };
+    let t = MenuTree::flat((0..40).map(|i| MenuItem::entry(format!("Window {i}"))).collect());
     let mut p = PopupMenu::open(&t, (10, 200), &cx, true);
     let level = &p.levels()[0];
     let rect = level.rect();
     assert!(rect.height <= 300, "the level is {} px tall", rect.height);
-    assert!(
-        rect.y >= 0 && rect.bottom() <= 300,
-        "the level lies inside within"
-    );
-    assert!(
-        level.layout.columns >= 2,
-        "40 rows take more than one column"
-    );
+    assert!(rect.y >= 0 && rect.bottom() <= 300, "the level lies inside within");
+    assert!(level.layout.columns >= 2, "40 rows take more than one column");
     for (i, r) in level.layout.rows.iter().enumerate() {
         let abs = Rect::new(rect.x + r.x, rect.y + r.y, r.width, r.height);
         assert!(
@@ -2324,23 +1939,14 @@ fn a_level_taller_than_the_screen_wraps_into_columns_inside_it() {
             "row {i} at {abs:?} lies inside {rect:?}"
         );
     }
-    let per_col = level
-        .layout
-        .rows
-        .iter()
-        .filter(|r| r.x == level.layout.rows[0].x)
-        .count();
+    let per_col = level.layout.rows.iter().filter(|r| r.x == level.layout.rows[0].x).count();
     assert_eq!(p.hovered(), Some(0));
     for _ in 0..per_col {
         p.key(&t, MenuKey::Down, &cx);
     }
     let first_of_second = p.levels()[0].layout.rows[per_col];
     assert_eq!(p.hovered(), Some(per_col), "Down from column 1's last row");
-    assert_eq!(
-        first_of_second.y,
-        p.levels()[0].layout.rows[0].y,
-        "lands on column 2's top row"
-    );
+    assert_eq!(first_of_second.y, p.levels()[0].layout.rows[0].y, "lands on column 2's top row");
     assert!(first_of_second.x > p.levels()[0].layout.rows[0].x);
 }
 
@@ -2465,12 +2071,7 @@ fn a_menu_taller_than_its_room_wraps_into_columns_that_fit_it() {
             let at = format!("{name} in {room:?}");
             let l = style.layout_within(&text, &items, px, room);
             assert!(l.columns >= 2, "{at}: {} columns", l.columns);
-            assert!(
-                l.width <= room.0 && l.height <= room.1,
-                "{at}: {}x{}",
-                l.width,
-                l.height
-            );
+            assert!(l.width <= room.0 && l.height <= room.1, "{at}: {}x{}", l.width, l.height);
             let first = (0..items.len()).filter(|&i| l.column_of(i) == 0).count();
             assert_eq!(first, l.rows_per_column, "{at}: the first column is full");
             assert_eq!(l.rows_per_column, style.rows_in(room.1), "{at}");
@@ -2507,11 +2108,7 @@ fn left_and_right_cross_the_columns_level_with_the_highlight() {
             let per = l.rows_per_column;
             let act = |row, key| key_act_in(&items, &l, Some(row), key, stops);
             // Row 2 is plain, row 3 opens a submenu.
-            assert_eq!(
-                act(2, MenuKey::Right),
-                KeyAct::Select(Some(per + 2)),
-                "{at}"
-            );
+            assert_eq!(act(2, MenuKey::Right), KeyAct::Select(Some(per + 2)), "{at}");
             assert_eq!(act(3, MenuKey::Right), KeyAct::OpenSubmenu(3), "{at}");
             assert_eq!(act(per + 2, MenuKey::Left), KeyAct::Select(Some(2)), "{at}");
             assert_eq!(act(2, MenuKey::Left), KeyAct::CloseSubmenu, "{at}");
@@ -2558,11 +2155,7 @@ fn a_submenu_in_columns_keeps_left_for_its_columns_and_closes_from_the_first() {
     assert_eq!(p.hovered(), Some(3), "Down passes the greyed row");
     p.key(&t, MenuKey::Down, &cx);
     assert_eq!(p.key(&t, MenuKey::Right, &cx), MenuAction::Redraw);
-    assert_eq!(
-        p.hovered(),
-        Some(per + 4),
-        "Right crosses to the next column"
-    );
+    assert_eq!(p.hovered(), Some(per + 4), "Right crosses to the next column");
     assert_eq!(p.key(&t, MenuKey::Left, &cx), MenuAction::Redraw);
     assert_eq!((p.depth(), p.hovered()), (2, Some(4)), "Left crosses back");
     p.key(&t, MenuKey::Left, &cx);
@@ -2607,9 +2200,8 @@ fn a_menu_in_columns_draws_its_columns_whole() {
         let text = TextRenderer::load(&base.fonts);
         for s in [1, 2] {
             let items = folders(style.icon_px() * s);
-            let l = style
-                .layout_within(&text, &items, base.fonts.size_px, SHORT_ROOMS[0])
-                .scaled(s);
+            let l =
+                style.layout_within(&text, &items, base.fonts.size_px, SHORT_ROOMS[0]).scaled(s);
             let theme = base.scaled(s);
             let text = text.for_output(s);
             let mut c = Canvas::new(l.width as u32, l.height as u32);
@@ -2618,9 +2210,7 @@ fn a_menu_in_columns_draws_its_columns_whole() {
                 draw_menu(&mut c, &theme, text, &l, &items, hot, "", false);
             });
             cut.extend(
-                (cuts.into_iter())
-                    .filter(|c| c.rows > 0)
-                    .map(|c| (name.clone(), s, c.text)),
+                (cuts.into_iter()).filter(|c| c.rows > 0).map(|c| (name.clone(), s, c.text)),
             );
             hashes.push((format!("{name} {s}"), crate::pins::fnv(&c)));
         }
@@ -2634,10 +2224,7 @@ fn a_greyed_check_or_bullet_is_etched_in_classic() {
     crate::pins::fonts();
     let items = vec![
         MenuItem::entry("Word Wrap").checked(true).enabled(false),
-        MenuItem::entry("Status Bar")
-            .radio(true)
-            .checked(true)
-            .enabled(false),
+        MenuItem::entry("Status Bar").radio(true).checked(true).enabled(false),
     ];
     let base = crate::interfaces::theme_for(Interface::Classic);
     let text = TextRenderer::load(&base.fonts);
@@ -2648,20 +2235,8 @@ fn a_greyed_check_or_bullet_is_etched_in_classic() {
         let l = MenuLayout::compute_styled(&style, &items, usize::MAX).scaled(s);
         let theme = base.scaled(s);
         let mut c = Canvas::new(l.width as u32, l.height as u32);
-        draw_menu(
-            &mut c,
-            &theme,
-            text.for_output(s),
-            &l,
-            &items,
-            None,
-            "",
-            false,
-        );
-        let (gray, white) = (
-            theme.colors.gray_text.argb(),
-            theme.colors.button_hilight.argb(),
-        );
+        draw_menu(&mut c, &theme, text.for_output(s), &l, &items, None, "", false);
+        let (gray, white) = (theme.colors.gray_text.argb(), theme.colors.button_hilight.argb());
         for (i, r) in l.rows.iter().enumerate() {
             let gutter = Rect::new(r.x, r.y, l.text_x, r.height);
             let at = |x, y| c.get(gutter.x + x, gutter.y + y);
@@ -2701,16 +2276,7 @@ fn menu_marks_and_arrows_grow_twice_at_200_percent() {
             let l = MenuLayout::compute_styled(&style, &items, usize::MAX).scaled(s);
             let theme = base.scaled(s);
             let mut c = Canvas::new(l.width as u32, l.height as u32);
-            draw_menu(
-                &mut c,
-                &theme,
-                text.for_output(s),
-                &l,
-                &items,
-                None,
-                "",
-                false,
-            );
+            draw_menu(&mut c, &theme, text.for_output(s), &l, &items, None, "", false);
             if interface == Interface::Classic && s == 1 {
                 let r = l.rows[0];
                 let mark = c.copy_rect(Rect::new(r.x, r.y, l.text_x, r.height));
@@ -2838,11 +2404,7 @@ fn a_scrolling_menu_moves_a_row_at_a_time_and_brings_a_row_into_view() {
     assert_eq!(first(&l), 1);
     assert!(!l.shown(0) && l.shown(1));
     let r = l.rows[0];
-    assert_eq!(
-        l.hit(r.x + 2, r.y + 2),
-        None,
-        "a row scrolled away takes no pointer"
-    );
+    assert_eq!(l.hit(r.x + 2, r.y + 2), None, "a row scrolled away takes no pointer");
     assert!(l.scroll_by(-5));
     assert_eq!(first(&l), 0);
     assert!(!l.scroll_by(-1), "nothing above the first row");
@@ -2852,20 +2414,13 @@ fn a_scrolling_menu_moves_a_row_at_a_time_and_brings_a_row_into_view() {
     assert_eq!(first(&l), 0);
     let below = last_shown(&l) + 3;
     assert!(l.scroll_to_show(below));
-    assert_eq!(
-        last_shown(&l),
-        below,
-        "it scrolls as little as shows the row"
-    );
+    assert_eq!(last_shown(&l), below, "it scrolls as little as shows the row");
     assert!(!l.scroll_to_show(below));
     assert_eq!(l.arrow_at(10, 1), Some(ScrollArrow::Up));
     assert_eq!(l.arrow_at(10, l.height - 1), Some(ScrollArrow::Down));
     assert_eq!(l.arrow_at(10, l.height / 2), None);
     let doubled = l.scaled(2);
-    assert!(
-        (0..30).all(|i| doubled.shown(i) == l.shown(i)),
-        "scale 2 shows the same rows"
-    );
+    assert!((0..30).all(|i| doubled.shown(i) == l.shown(i)), "scale 2 shows the same rows");
 }
 
 #[test]
@@ -2879,15 +2434,7 @@ fn a_relisted_scrolling_menu_keeps_its_height_and_top_row() {
     let keys: Vec<usize> = (0..30).collect();
     let more: Vec<usize> = (0..31).collect();
     let mut hovered = None;
-    relist(
-        &mut items,
-        &mut l,
-        &mut hovered,
-        &keys,
-        &more,
-        long_programs(31),
-        width,
-    );
+    relist(&mut items, &mut l, &mut hovered, &keys, &more, long_programs(31), width);
     assert_eq!((l.height, l.scroll.map(|sc| sc.first)), (height, Some(4)));
 }
 
@@ -2902,10 +2449,7 @@ fn a_scrolling_menu_pins_in_each_look_at_scale_1_and_2() {
     );
     let looks = [
         ("Classic", Theme::default()),
-        (
-            "Blue",
-            crate::interfaces::blue_theme(crate::blue::Variant::Blue),
-        ),
+        ("Blue", crate::interfaces::blue_theme(crate::blue::Variant::Blue)),
         ("Glass", glass),
     ];
     let items = long_programs(30);
@@ -2919,16 +2463,7 @@ fn a_scrolling_menu_pins_in_each_look_at_scale_1_and_2() {
                 l.scroll_to(first);
                 let l = l.scaled(s);
                 let mut c = Canvas::new(l.width as u32, l.height as u32);
-                draw_menu(
-                    &mut c,
-                    &theme,
-                    &text,
-                    &l,
-                    &items,
-                    Some(first + 1),
-                    "",
-                    false,
-                );
+                draw_menu(&mut c, &theme, &text, &l, &items, Some(first + 1), "", false);
                 (l, c)
             };
             let (l, c) = draw(5);
@@ -2969,11 +2504,7 @@ fn a_popup_scrolls_under_its_arrows_by_the_wheel_and_to_a_key_picked_row() {
     let h = p.levels()[0].layout.height;
     let t0 = std::time::Instant::now();
     assert!(p.motion_at(&tree, ox + 20, oy + h - 2, &cx, t0));
-    assert_eq!(
-        first(&p),
-        1,
-        "resting on the down arrow scrolls a row at once"
-    );
+    assert_eq!(first(&p), 1, "resting on the down arrow scrolls a row at once");
     assert_eq!(p.due(), Some(t0 + SCROLL_REPEAT));
     assert!(p.settle(t0 + SCROLL_REPEAT));
     assert_eq!(first(&p), 2, "and a row each repeat");
@@ -2984,10 +2515,7 @@ fn a_popup_scrolls_under_its_arrows_by_the_wheel_and_to_a_key_picked_row() {
     p.key(&tree, MenuKey::End, &cx);
     let l = &p.levels()[0];
     assert_eq!(l.hovered, Some(29));
-    assert!(
-        l.layout.shown(29),
-        "End lights the last row and scrolls it into view"
-    );
+    assert!(l.layout.shown(29), "End lights the last row and scrolls it into view");
 }
 
 /// DejaVu Sans' hinted glyphs at 44 px run wider than twice its 22 px ones.
@@ -3008,23 +2536,12 @@ fn a_menu_fitted_for_scale_2_draws_every_label_whole_there() {
                 ("submenu", MenuStyle::submenu(&base)),
                 ("context", MenuStyle::context_for(&base, &items)),
             ] {
-                let l = style
-                    .at_scale(2)
-                    .layout_within(&text, &items, size, (1920, 1080))
-                    .scaled(2);
+                let l =
+                    style.at_scale(2).layout_within(&text, &items, size, (1920, 1080)).scaled(2);
                 let theme = base.scaled(2);
                 let mut c = Canvas::new(l.width as u32, l.height as u32);
                 let ((), cut) = crate::pins::shortened_text(|| {
-                    draw_menu(
-                        &mut c,
-                        &theme,
-                        text.for_output(2),
-                        &l,
-                        &items,
-                        None,
-                        "",
-                        false,
-                    )
+                    draw_menu(&mut c, &theme, text.for_output(2), &l, &items, None, "", false)
                 });
                 assert_eq!(cut, vec![], "{interface:?} {name}: no label ellipsized");
             }
@@ -3038,10 +2555,7 @@ fn glass_icon_rows_pin_in_light_and_dark_at_scale_1_and_2() {
     crate::pins::fonts();
     let mut got = Vec::new();
     for mode in crate::glass::Mode::ALL {
-        let g = crate::glass::Settings {
-            mode,
-            ..Default::default()
-        };
+        let g = crate::glass::Settings { mode, ..Default::default() };
         let base = crate::interfaces::theme_with(
             crate::interface::Interface::Glass,
             Default::default(),
@@ -3054,20 +2568,13 @@ fn glass_icon_rows_pin_in_light_and_dark_at_scale_1_and_2() {
             let glyph = |c| Some(cmdglyph::canvas(c, 16, s).at_scale(1));
             let items = vec![
                 MenuItem::entry("Cut").icon(glyph(CmdGlyph::Cut)),
-                MenuItem::entry("Paste")
-                    .icon(glyph(CmdGlyph::Paste))
-                    .enabled(false),
-                MenuItem::entry("Details")
-                    .icon(glyph(CmdGlyph::Details))
-                    .checked(true)
-                    .radio(true),
+                MenuItem::entry("Paste").icon(glyph(CmdGlyph::Paste)).enabled(false),
+                MenuItem::entry("Details").icon(glyph(CmdGlyph::Details)).checked(true).radio(true),
                 MenuItem::entry("Navigation pane").checked(true),
                 MenuItem::entry("Delete").icon(glyph(CmdGlyph::Delete)),
             ];
-            let style = MenuStyle {
-                width: 180,
-                ..MenuStyle::context(&base, ContextBitmaps::Icons)
-            };
+            let style =
+                MenuStyle { width: 180, ..MenuStyle::context(&base, ContextBitmaps::Icons) };
             let l = MenuLayout::compute_styled(&style, &items, usize::MAX).scaled(s);
             for lit in [None, Some(0), Some(2)] {
                 let mut c = Canvas::new(l.width as u32, l.height as u32);
@@ -3083,10 +2590,7 @@ fn glass_icon_rows_pin_in_light_and_dark_at_scale_1_and_2() {
                         let (x, y) = at(r);
                         (x - 6 * s..x + 6 * s).any(|x| c.get(x, y) != gc.get(x, y))
                     };
-                    assert!(
-                        differs(cut),
-                        "{mode:?} {s}: the glyph is drawn in the gutter"
-                    );
+                    assert!(differs(cut), "{mode:?} {s}: the glyph is drawn in the gutter");
                     let corner = (details.x + details.height - 2 * s, details.bottom() - 2 * s);
                     assert_ne!(
                         c.get(corner.0, corner.1),
@@ -3140,10 +2644,7 @@ fn a_detail_draws_dimmed_after_its_label_and_widens_the_menu() {
                 let lit = layout.rows[1];
                 let ink =
                     |x: i32, colour: u32| (lit.y..lit.bottom()).any(|y| c.get(x, y) == colour);
-                assert!(
-                    !(lit.x..lit.right()).any(|x| ink(x, grey)),
-                    "{s}: no grey on the lit row"
-                );
+                assert!(!(lit.x..lit.right()).any(|x| ink(x, grey)), "{s}: no grey on the lit row");
                 let white = theme.colors.hilight_text.argb();
                 assert!(
                     (label_end + 4 * s..lit.right()).any(|x| ink(x, white)),
@@ -3159,23 +2660,11 @@ fn a_detail_draws_dimmed_after_its_label_and_widens_the_menu() {
         99,
     );
     let mut t = Tree::window("", (400, 300));
-    let (_, rows, _) = access_menu(
-        &mut t,
-        access::ROOT,
-        0,
-        &items,
-        &lay,
-        Rect::new(0, 0, 9, 9),
-        None,
-        None,
-    );
+    let (_, rows, _) =
+        access_menu(&mut t, access::ROOT, 0, &items, &lay, Rect::new(0, 0, 9, 9), None, None);
     let row = t.get(rows[0]).unwrap();
     assert_eq!(row.label(), Some("notes.txt"));
-    assert_eq!(
-        row.description(),
-        Some("~/docs"),
-        "the reader hears the detail"
-    );
+    assert_eq!(row.description(), Some("~/docs"), "the reader hears the detail");
 }
 
 #[test]
@@ -3196,10 +2685,7 @@ fn a_cut_detail_keeps_its_end() {
 
 #[test]
 fn a_dragged_row_drops_into_a_folders_middle_half_else_before_or_after_the_row() {
-    let items = [
-        MenuItem::entry("Programs").submenu(true),
-        MenuItem::entry("Documents"),
-    ];
+    let items = [MenuItem::entry("Programs").submenu(true), MenuItem::entry("Documents")];
     let l = MenuLayout::compute(&wide_metrics(), &items);
     let at = |row: usize, along: f64, folder| {
         let r = l.rows[row];
@@ -3250,25 +2736,9 @@ fn a_rename_box_and_a_drop_mark_draw_over_their_rows_at_scale_1_and_2() {
             let mut composing = Canvas::new(l.width as u32, l.height as u32);
             draw_menu(&mut composing, &theme, &text, &l, &items, None, "", false);
             let pre = crate::textedit::Preedit::new("ni".into(), 2, 2);
-            draw_row_rename(
-                &mut composing,
-                &theme,
-                &text,
-                &l,
-                1,
-                &edit,
-                true,
-                pre.as_ref(),
-            );
-            assert_ne!(
-                fnv(&composing),
-                fnv(&renamed),
-                "{look} @{s}: the preedit shows"
-            );
-            assert!(
-                composing.preedit().is_none(),
-                "the preedit stays with the box"
-            );
+            draw_row_rename(&mut composing, &theme, &text, &l, 1, &edit, true, pre.as_ref());
+            assert_ne!(fnv(&composing), fnv(&renamed), "{look} @{s}: the preedit shows");
+            assert!(composing.preedit().is_none(), "the preedit stays with the box");
             let r = l.rows[1];
             let frame = theme.colors.window_frame.argb();
             let left = r.x + l.text_x - 5 * s;
@@ -3277,11 +2747,7 @@ fn a_rename_box_and_a_drop_mark_draw_over_their_rows_at_scale_1_and_2() {
                 frame,
                 "{look} @{s}: the box's left edge"
             );
-            assert_ne!(
-                fnv(&renamed),
-                fnv(&draw(None, false)),
-                "{look} @{s}: the caret blinks"
-            );
+            assert_ne!(fnv(&renamed), fnv(&draw(None, false)), "{look} @{s}: the caret blinks");
             let ink = theme.colors.menu_text.argb();
             for slot in [0, 3, 4] {
                 let marked = draw(Some(slot), true);
@@ -3300,11 +2766,7 @@ fn a_rename_box_and_a_drop_mark_draw_over_their_rows_at_scale_1_and_2() {
                 let px = theme.fonts.size_px;
                 let at = |x| l.rename_index_at(1, &edit, &text, px, x);
                 assert_eq!(at(b.x + 5), Some(0), "{look}: the text's left is its start");
-                assert_eq!(
-                    at(b.right() - 1),
-                    Some(edit.text().len()),
-                    "{look}: past it, its end"
-                );
+                assert_eq!(at(b.right() - 1), Some(edit.text().len()), "{look}: past it, its end");
                 assert_eq!(at(b.x - 1), None, "{look}: left of the box");
             }
         }
@@ -3330,16 +2792,9 @@ fn the_turned_banner_draws_grey_for_a_subpixel_renderer() {
 #[test]
 fn window_menu_glyphs_grow_with_the_text() {
     crate::pins::fonts();
-    let glyphs = [
-        MenuGlyph::Restore,
-        MenuGlyph::Minimize,
-        MenuGlyph::Maximize,
-        MenuGlyph::Close,
-    ];
+    let glyphs = [MenuGlyph::Restore, MenuGlyph::Minimize, MenuGlyph::Maximize, MenuGlyph::Close];
     let rows = |glyph: bool| -> Vec<MenuItem> {
-        (glyphs.iter())
-            .map(|&g| MenuItem::entry("Move").glyph(glyph.then_some(g)))
-            .collect()
+        (glyphs.iter()).map(|&g| MenuItem::entry("Move").glyph(glyph.then_some(g))).collect()
     };
     for interface in [Interface::Classic, Interface::Blue, Interface::Glass] {
         let mut sizes = Vec::new();
@@ -3368,11 +2823,7 @@ fn window_menu_glyphs_grow_with_the_text() {
                     let ys = inked.iter().map(|p| p.1);
                     let (x0, x1) = (xs.clone().min().unwrap(), xs.max().unwrap());
                     let (y0, y1) = (ys.clone().min().unwrap(), ys.max().unwrap());
-                    assert!(
-                        x1 < r.x + l.text_x,
-                        "{at} {:?}: clear of the label",
-                        glyphs[i]
-                    );
+                    assert!(x1 < r.x + l.text_x, "{at} {:?}: clear of the label", glyphs[i]);
                     assert!(y0 > r.y && y1 < r.bottom() - 1, "{at}: inside its row");
                     sizes.push(((pct, s, i), (x1 - x0 + 1, y1 - y0 + 1)));
                 }
@@ -3465,19 +2916,10 @@ fn a_shielded_row_reads_the_shield_out_after_its_detail() {
     let style = MenuStyle::context_for(&Theme::default(), &items);
     let lay = MenuLayout::compute_styled(&style, &items, 99);
     let mut t = Tree::window("", (400, 300));
-    let (_, rows, _) = access_menu(
-        &mut t,
-        access::ROOT,
-        0,
-        &items,
-        &lay,
-        Rect::new(0, 0, 9, 9),
-        None,
-        None,
-    );
-    let described: Vec<Option<String>> = (rows.iter())
-        .map(|id| t.get(*id).unwrap().description().map(str::to_string))
-        .collect();
+    let (_, rows, _) =
+        access_menu(&mut t, access::ROOT, 0, &items, &lay, Rect::new(0, 0, 9, 9), None, None);
+    let described: Vec<Option<String>> =
+        (rows.iter()).map(|id| t.get(*id).unwrap().description().map(str::to_string)).collect();
     let shield = tr!("shield-button-description");
     let both = format!("Offline, {shield}");
     assert_eq!(described, [None, None, Some(shield), Some(both), None]);

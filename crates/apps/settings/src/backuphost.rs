@@ -24,15 +24,11 @@ pub(crate) enum Then {
 }
 
 pub(crate) fn import_question(file: &Path, bundle: &Bundle, roots: &Roots) -> Message {
-    let name = file.file_name().map_or_else(
-        || file.display().to_string(),
-        |n| n.to_string_lossy().into(),
-    );
+    let name =
+        file.file_name().map_or_else(|| file.display().to_string(), |n| n.to_string_lossy().into());
     let (replaces, removes) = (bundle.replaces(), bundle.removes());
     let lines = |head: &str, list: &[&backup::Entry]| {
-        let rows: Vec<String> = (list.iter())
-            .map(|e| format!("    {}", (e.what)()))
-            .collect();
+        let rows: Vec<String> = (list.iter()).map(|e| format!("    {}", (e.what)())).collect();
         match rows.is_empty() {
             true => format!("{head}\n").into(),
             false => Message::list(&rows, 0).within(|rows| format!("{head}\n{rows}\n")),
@@ -46,14 +42,7 @@ pub(crate) fn import_question(file: &Path, bundle: &Bundle, roots: &Roots) -> Me
         parts = parts.and(lines(&tr!("backuphost-it-removes"), &removes));
     }
     let kept = roots.before_import().display().to_string();
-    parts.within(|lists| {
-        tr!(
-            "backuphost-import-question",
-            name = name,
-            lists = lists,
-            kept = kept
-        )
-    })
+    parts.within(|lists| tr!("backuphost-import-question", name = name, lists = lists, kept = kept))
 }
 
 impl SettingsApp {
@@ -121,10 +110,7 @@ impl SettingsApp {
     pub(crate) fn backup_picked(&mut self, pick: Pick, path: PathBuf) {
         match pick {
             Pick::Export if path.exists() => {
-                let text = tr!(
-                    "backuphost-replace-question",
-                    path = path.display().to_string()
-                );
+                let text = tr!("backuphost-replace-question", path = path.display().to_string());
                 self.ask(text.into(), Then::Export(path));
             }
             Pick::Export => self.export(&path),
@@ -141,10 +127,9 @@ impl SettingsApp {
 
     fn export(&mut self, path: &Path) {
         match backup::export_to(path, &Roots::current()) {
-            Ok(()) => self.backup_status(&tr!(
-                "backuphost-exported",
-                path = path.display().to_string()
-            )),
+            Ok(()) => {
+                self.backup_status(&tr!("backuphost-exported", path = path.display().to_string()))
+            }
             Err(why) => self.fail(&why),
         }
     }
@@ -152,10 +137,7 @@ impl SettingsApp {
     fn import(&mut self, path: &Path, bundle: &Bundle) {
         match backup::import(bundle, &Roots::current()) {
             Ok(_) => {
-                self.backup_status(&tr!(
-                    "backuphost-imported",
-                    path = path.display().to_string()
-                ));
+                self.backup_status(&tr!("backuphost-imported", path = path.display().to_string()));
                 self.config_changed();
                 self.reread_display_files();
                 self.scan_profiles();

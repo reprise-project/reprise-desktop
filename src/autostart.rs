@@ -175,15 +175,11 @@ impl Helpers {
             self.watch(pid, e);
         }
         self.drop_old_ends(now);
-        std::mem::take(&mut self.early)
-            .into_iter()
-            .map(|(end, _)| end)
-            .collect()
+        std::mem::take(&mut self.early).into_iter().map(|(end, _)| end).collect()
     }
 
     fn drop_old_ends(&mut self, now: Instant) {
-        self.early
-            .retain(|(_, at)| now.saturating_duration_since(*at) < EARLY_AGE);
+        self.early.retain(|(_, at)| now.saturating_duration_since(*at) < EARLY_AGE);
     }
 
     /// The entry to start again for `ended`.
@@ -275,10 +271,7 @@ fn start_again(state: &mut State, e: Entry) {
             Box::new(move |state: &mut State| {
                 let started = match pid {
                     Some(_) if session_ending() => {
-                        log::info!(
-                            "autostart: {} started as the session ends; not watched",
-                            e.id
-                        );
+                        log::info!("autostart: {} started as the session ends; not watched", e.id);
                         Vec::new()
                     }
                     Some(pid) => vec![(pid, e)],
@@ -337,10 +330,7 @@ fn to_launch<'a>(run: &'a [Entry], running: &[String], session: Option<&str>) ->
         .filter(|e| {
             let app = reprisefs::apps::AppId::new(&e.id);
             let left = running.iter().any(|u| {
-                own(u)
-                    && app
-                        .as_ref()
-                        .is_some_and(|a| reprisefs::scope::is_app_scope(u, a))
+                own(u) && app.as_ref().is_some_and(|a| reprisefs::scope::is_app_scope(u, a))
             });
             if left {
                 log::info!("autostart: {} still runs from before the crash", e.id);
@@ -412,11 +402,7 @@ fn children() -> Vec<Child> {
                 .filter(|a| !a.is_empty())
                 .map(|a| std::ffi::OsStr::from_bytes(a).to_os_string())
                 .collect();
-            Some(Child {
-                pid,
-                unit: unit.rsplit('/').next()?.to_string(),
-                argv,
-            })
+            Some(Child { pid, unit: unit.rsplit('/').next()?.to_string(), argv })
         })
         .collect()
 }
@@ -440,20 +426,15 @@ fn launch_left(
     }
     let mut children = scan();
     let first = to_launch(run, &list(), session);
-    let waiting: Vec<Entry> = run
-        .iter()
-        .filter(|e| !first.iter().any(|f| f.id == e.id))
-        .cloned()
-        .collect();
+    let waiting: Vec<Entry> =
+        run.iter().filter(|e| !first.iter().any(|f| f.id == e.id)).cloned().collect();
     first.into_iter().for_each(&mut launch);
     if waiting.is_empty() {
         return Vec::new();
     }
     std::thread::sleep(grace);
     let listed = list();
-    to_launch(&waiting, &listed, session)
-        .into_iter()
-        .for_each(launch);
+    to_launch(&waiting, &listed, session).into_iter().for_each(launch);
     children.retain(|c| !c.argv.is_empty() || listed.contains(&c.unit));
     children
 }
@@ -537,10 +518,7 @@ fn start_line(e: &Entry, terminal: &str) -> Option<(Vec<OsString>, Option<PathBu
     match e.argv(terminal) {
         Ok(argv) => Some((argv, e.path.clone())),
         Err(why) => {
-            log::warn!(
-                "autostart: {}: {why:?} (terminal {terminal:?}); not run",
-                e.id
-            );
+            log::warn!("autostart: {}: {why:?} (terminal {terminal:?}); not run", e.id);
             None
         }
     }
@@ -597,10 +575,7 @@ mod tests {
         }
         let root = Some(PathBuf::from("/"));
         let tool = [OsString::from("wine"), exe.clone().into()];
-        assert_eq!(
-            line(&format!("wine {}", exe.display())),
-            Some((tool.to_vec(), root))
-        );
+        assert_eq!(line(&format!("wine {}", exe.display())), Some((tool.to_vec(), root)));
     }
 
     #[test]
@@ -618,19 +593,13 @@ mod tests {
         let mut hang = std::process::Command::new("sleep");
         hang.arg("30");
         assert!(output_within(&mut hang, Duration::from_millis(200), 100).is_err());
-        assert!(
-            started.elapsed() < Duration::from_secs(5),
-            "killed, not waited for"
-        );
+        assert!(started.elapsed() < Duration::from_secs(5), "killed, not waited for");
     }
 
     #[test]
     fn runnable_keeps_a_plain_entry() {
         let e = entry("[Desktop Entry]\nExec=a\n");
-        assert_eq!(
-            runnable(vec![e], &["reprise".to_string()], |_| true, |_| false).len(),
-            1
-        );
+        assert_eq!(runnable(vec![e], &["reprise".to_string()], |_| true, |_| false).len(), 1);
     }
 
     #[test]
@@ -644,10 +613,7 @@ mod tests {
         let only = entry("[Desktop Entry]\nExec=a\nOnlyShowIn=GNOME;\n");
         assert!(runnable(vec![only], &["reprise".to_string()], |_| true, |_| false).is_empty());
         let only_us = entry("[Desktop Entry]\nExec=a\nOnlyShowIn=reprise;\n");
-        assert_eq!(
-            runnable(vec![only_us], &["reprise".to_string()], |_| true, |_| false).len(),
-            1
-        );
+        assert_eq!(runnable(vec![only_us], &["reprise".to_string()], |_| true, |_| false).len(), 1);
         let not_us = entry("[Desktop Entry]\nExec=a\nNotShowIn=reprise;\n");
         assert!(runnable(vec![not_us], &["reprise".to_string()], |_| true, |_| false).is_empty());
     }
@@ -674,22 +640,10 @@ mod tests {
     fn runnable_drops_a_missing_try_exec() {
         let e = entry("[Desktop Entry]\nExec=a\nTryExec=missing\n");
         assert!(
-            runnable(
-                vec![e.clone()],
-                &["reprise".to_string()],
-                |_| false,
-                |_| false
-            )
-            .is_empty()
+            runnable(vec![e.clone()], &["reprise".to_string()], |_| false, |_| false).is_empty()
         );
         assert_eq!(
-            runnable(
-                vec![e],
-                &["reprise".to_string()],
-                |p| p == "missing",
-                |_| false
-            )
-            .len(),
+            runnable(vec![e], &["reprise".to_string()], |p| p == "missing", |_| false).len(),
             1
         );
     }
@@ -712,11 +666,7 @@ mod tests {
                 .unwrap();
         let run = [polkit];
         let display = ["app-reprise-reprise\\x2dpolkit-s3x1ax2x0.scope".to_string()];
-        assert_eq!(
-            to_launch(&run, &display, Some("7")).len(),
-            1,
-            "session 3's agent"
-        );
+        assert_eq!(to_launch(&run, &display, Some("7")).len(), 1, "session 3's agent");
         assert!(to_launch(&run, &display, Some("3")).is_empty());
     }
 
@@ -731,10 +681,7 @@ mod tests {
             let got = std::cell::RefCell::new(Vec::new());
             let list = || {
                 got.borrow_mut().push("(list)".to_string());
-                listings
-                    .borrow_mut()
-                    .next()
-                    .expect("one listing more than expected")
+                listings.borrow_mut().next().expect("one listing more than expected")
             };
             let scan = || {
                 got.borrow_mut().push("(scan)".to_string());
@@ -745,11 +692,7 @@ mod tests {
             });
             got.into_inner()
         };
-        assert_eq!(
-            launched(false, vec![]),
-            ["syncthing", "a"],
-            "a login lists nothing"
-        );
+        assert_eq!(launched(false, vec![]), ["syncthing", "a"], "a login lists nothing");
         assert_eq!(
             launched(true, vec![vec![scope.clone()], vec![]]),
             ["(scan)", "(list)", "a", "(list)", "syncthing"],
@@ -773,11 +716,8 @@ mod tests {
         let window = "app-reprise-reprise\\x2dsound-s3x7x2x0.scope";
         let watched = |children: Vec<Child>, second: &[&str]| -> Vec<u32> {
             let listings = std::cell::RefCell::new(
-                [
-                    vec![SOUND_SCOPE.to_string()],
-                    (second.iter()).map(|u| u.to_string()).collect(),
-                ]
-                .into_iter(),
+                [vec![SOUND_SCOPE.to_string()], (second.iter()).map(|u| u.to_string()).collect()]
+                    .into_iter(),
             );
             let list = || listings.borrow_mut().next().unwrap();
             let kept = launch_left(
@@ -789,9 +729,7 @@ mod tests {
                 Duration::ZERO,
                 |e| panic!("{} started again", e.id),
             );
-            (surviving(&run, &kept, &[], "foot").into_iter())
-                .map(|(pid, _)| pid)
-                .collect()
+            (surviving(&run, &kept, &[], "foot").into_iter()).map(|(pid, _)| pid).collect()
         };
         let zombie = child(44, SOUND_SCOPE, &[]);
         assert_eq!(watched(vec![zombie], &[SOUND_SCOPE]), [44]);
@@ -805,11 +743,7 @@ mod tests {
     }
 
     fn child(pid: u32, unit: &str, argv: &[&str]) -> Child {
-        Child {
-            pid,
-            unit: unit.into(),
-            argv: argv.iter().map(OsString::from).collect(),
-        }
+        Child { pid, unit: unit.into(), argv: argv.iter().map(OsString::from).collect() }
     }
 
     const SOUND_SCOPE: &str = "app-reprise-reprise\\x2dsound-s3x1ax2x0.scope";
@@ -826,11 +760,7 @@ mod tests {
             .into_iter()
             .map(|(pid, e)| (pid, e.id))
             .collect();
-        assert_eq!(
-            got,
-            [(43, "reprise-sound".to_string())],
-            "the tray, not Sounds"
-        );
+        assert_eq!(got, [(43, "reprise-sound".to_string())], "the tray, not Sounds");
         assert!(
             surviving(&run, &children[..2], &[], "foot").is_empty(),
             "the Sounds window alone is no helper"
@@ -843,9 +773,7 @@ mod tests {
         let zombie = child(44, SOUND_SCOPE, &[]);
         let tray = child(43, SOUND_SCOPE, &["reprise-sound", "--tray"]);
         let pids = |children: &[Child]| -> Vec<u32> {
-            (surviving(&run, children, &[], "foot").into_iter())
-                .map(|(pid, _)| pid)
-                .collect()
+            (surviving(&run, children, &[], "foot").into_iter()).map(|(pid, _)| pid).collect()
         };
         assert_eq!(pids(&[zombie, tray]), [43], "the tray before a zombie");
         let zombie = child(44, SOUND_SCOPE, &[]);
@@ -880,12 +808,7 @@ mod tests {
     }
 
     fn killed(pid: u32) -> Ended {
-        Ended {
-            pid,
-            clean: false,
-            code: None,
-            signal: None,
-        }
+        Ended { pid, clean: false, code: None, signal: None }
     }
 
     #[test]
@@ -904,9 +827,7 @@ mod tests {
             }
         });
         start_within(&mut h.state, stuck, Duration::from_millis(20), false);
-        h.until("the restore", |s| {
-            s.session.started || s.session.held.is_some()
-        });
+        h.until("the restore", |s| s.session.started || s.session.held.is_some());
         assert_eq!(STARTED.load(std::sync::atomic::Ordering::SeqCst), 1);
     }
 
@@ -931,34 +852,16 @@ mod tests {
         let mut h = crate::harness::Harness::new();
         h.state.helpers.reread = |_| vec![helper("reprise-sound")];
         h.state.helpers.watch(41, helper("reprise-sound"));
-        h.state
-            .helpers
-            .watch(42, entry("[Desktop Entry]\nExec=a\n"));
+        h.state.helpers.watch(42, entry("[Desktop Entry]\nExec=a\n"));
         helpers_ended(&mut h.state, &[killed(41), killed(42)]);
         assert!(crate::spawn::recorded().is_empty(), "not at once");
         h.until("the restart", |_| !crate::spawn::recorded().is_empty());
-        assert_eq!(
-            crate::spawn::recorded(),
-            ["reprise-sound"],
-            "only the helper"
-        );
+        assert_eq!(crate::spawn::recorded(), ["reprise-sound"], "only the helper");
         // The recorded start's pid is 0.
-        helpers_ended(
-            &mut h.state,
-            &[Ended {
-                pid: 0,
-                clean: true,
-                code: Some(0),
-                signal: None,
-            }],
-        );
+        helpers_ended(&mut h.state, &[Ended { pid: 0, clean: true, code: Some(0), signal: None }]);
         helpers_ended(&mut h.state, &[killed(0)]);
         h.run_for(RESTART_DELAY.as_millis() as u64 + 200);
-        assert_eq!(
-            crate::spawn::recorded().len(),
-            1,
-            "it quit, nothing to start"
-        );
+        assert_eq!(crate::spawn::recorded().len(), 1, "it quit, nothing to start");
     }
 
     #[test]
@@ -1055,12 +958,7 @@ mod tests {
     }
 
     fn watched(h: &crate::harness::Harness) -> Vec<u32> {
-        h.state
-            .helpers
-            .running
-            .iter()
-            .map(|(pid, _)| *pid)
-            .collect()
+        h.state.helpers.running.iter().map(|(pid, _)| *pid).collect()
     }
 
     #[test]
@@ -1074,10 +972,7 @@ mod tests {
             "the start runs off the loop"
         );
         h.wait_out(50);
-        assert!(
-            watched(&h).is_empty(),
-            "nothing watched while the start runs"
-        );
+        assert!(watched(&h).is_empty(), "nothing watched while the start runs");
         HELD.let_go();
         h.until("the watch", |s| !s.helpers.running.is_empty());
         assert_eq!(watched(&h), [HELD_PID]);
@@ -1105,10 +1000,7 @@ mod tests {
         h.until("the second start", |_| HELD.starts() == 2);
         h.until("the watch", |s| !s.helpers.running.is_empty());
         assert_eq!(watched(&h), [HELD_PID]);
-        assert!(
-            h.state.helpers.early.is_empty(),
-            "no ends kept once the starts answered"
-        );
+        assert!(h.state.helpers.early.is_empty(), "no ends kept once the starts answered");
     }
 
     #[test]
@@ -1136,10 +1028,7 @@ mod tests {
         h.state.fsjobs.hold_folder_start_threads(true);
         h.until("the start waits", |s| s.fsjobs.folder_starts_waiting() == 1);
         h.state.fsjobs.hold_folder_start_threads(false);
-        assert!(
-            h.state.fsjobs.folder_starts_idle(),
-            "the late start is dropped"
-        );
+        assert!(h.state.fsjobs.folder_starts_idle(), "the late start is dropped");
         h.wait_out(100);
         assert!(!HELD.began(), "nothing started");
         assert!(watched(&h).is_empty(), "nothing watched");
@@ -1168,11 +1057,7 @@ mod tests {
         let token = helpers.begin_start();
         assert_eq!(helpers.ended(killed(7), t + EARLY_AGE), None);
         let early = helpers.started(token, Vec::new(), t + EARLY_AGE);
-        assert_eq!(
-            early,
-            [killed(7)],
-            "only the fresh end once the old ones aged out"
-        );
+        assert_eq!(early, [killed(7)], "only the fresh end once the old ones aged out");
     }
 
     #[test]
@@ -1184,10 +1069,7 @@ mod tests {
             helpers.ended(killed(pid), t + at).is_some()
         };
         assert!(end(1, Duration::ZERO));
-        assert!(
-            end(2, Duration::from_secs(1)),
-            "a second end inside the limit"
-        );
+        assert!(end(2, Duration::from_secs(1)), "a second end inside the limit");
         assert!(end(3, Duration::from_secs(2)));
         assert!(!end(4, Duration::from_secs(3)), "the end past the limit");
         let mut helpers = Helpers::default();

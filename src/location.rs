@@ -121,10 +121,7 @@ impl Location {
         if let Err(e) = spawned {
             log::warn!("location: no agent thread: {e}");
         }
-        Location {
-            enabled: Some(en_tx),
-            ..Location::default()
-        }
+        Location { enabled: Some(en_tx), ..Location::default() }
     }
 
     pub fn shown(&self) -> bool {
@@ -143,22 +140,11 @@ pub fn config_changed(state: &mut State) {
 /// The pin's tooltip: who reads the location, by the name in their
 /// desktop entries.
 pub fn tip(state: &State) -> String {
-    let mut names: Vec<String> = state
-        .location
-        .apps
-        .iter()
-        .map(|id| app_name(state, id))
-        .collect();
+    let mut names: Vec<String> = state.location.apps.iter().map(|id| app_name(state, id)).collect();
     names.sort();
     names.dedup();
     let who = crate::privacy::Who::of(&names);
-    tr!(
-        "location-using",
-        count = who.count,
-        one = who.one,
-        rest = who.rest,
-        last = who.last
-    )
+    tr!("location-using", count = who.count, one = who.one, rest = who.rest, last = who.last)
 }
 
 fn app_name(state: &State, desktop_id: &str) -> String {
@@ -213,9 +199,7 @@ fn asked(state: &mut State, ask: Ask) {
         crate::dialog::Kind::Location(id) => Some(id.clone()),
         _ => None,
     });
-    let open: Vec<String> = (prompts(state).into_iter().map(|(_, id)| id))
-        .chain(held)
-        .collect();
+    let open: Vec<String> = (prompts(state).into_iter().map(|(_, id)| id)).chain(held).collect();
     state.location.pending.retain(|(id, _)| open.contains(id));
     match slot(&state.location.pending, &desktop_id) {
         Slot::Join(at) => {
@@ -325,12 +309,7 @@ fn reply(state: &mut State, desktop_id: &str, allow: bool) {
 /// The prompt for `desktop_id` left the stack: a call still waiting on it is refused, and
 /// nothing is remembered.
 pub fn dismissed(state: &mut State, desktop_id: &str) {
-    if state
-        .location
-        .pending
-        .iter()
-        .any(|(id, _)| id == desktop_id)
-    {
+    if state.location.pending.iter().any(|(id, _)| id == desktop_id) {
         log::info!("location for {desktop_id:?}: the prompt went unanswered, refused");
         reply(state, desktop_id, false);
     }
@@ -354,10 +333,7 @@ pub(crate) fn held_since(state: &State) -> Option<u64> {
 #[cfg(test)]
 pub(crate) fn wait_on(state: &mut State, desktop_id: &str) -> async_channel::Receiver<bool> {
     let (reply, rx) = async_channel::bounded(1);
-    state
-        .location
-        .pending
-        .push((desktop_id.to_string(), vec![reply]));
+    state.location.pending.push((desktop_id.to_string(), vec![reply]));
     rx
 }
 
@@ -419,10 +395,7 @@ impl Agent {
             return (false, 0);
         }
         let (reply, answer) = async_channel::bounded(1);
-        let ask = Ask {
-            desktop_id: desktop_id.clone(),
-            reply,
-        };
+        let ask = Ask { desktop_id: desktop_id.clone(), reply };
         if self.tx.send(FromAgent::Ask(ask)).is_err() {
             return (false, 0);
         }
@@ -471,14 +444,7 @@ async fn follow(
 ) -> zbus::Result<()> {
     let geoclue = Arc::new(Mutex::new(None));
     let conn = zbus::connection::Builder::system()
-        .serve_at(
-            AGENT_PATH,
-            Agent {
-                tx: tx.clone(),
-                max: max.clone(),
-                geoclue: geoclue.clone(),
-            },
-        )
+        .serve_at(AGENT_PATH, Agent { tx: tx.clone(), max: max.clone(), geoclue: geoclue.clone() })
         .build()
         .await?;
     let rule = zbus::MatchRule::builder()
@@ -521,15 +487,8 @@ async fn follow(
             }
             Wake::Enabled(on) => {
                 max.store(if on { EXACT } else { 0 }, Ordering::Relaxed);
-                let iface = conn
-                    .object_server()
-                    .interface::<_, Agent>(AGENT_PATH)
-                    .await?;
-                iface
-                    .get()
-                    .await
-                    .max_accuracy_level_changed(iface.signal_emitter())
-                    .await?;
+                let iface = conn.object_server().interface::<_, Agent>(AGENT_PATH).await?;
+                iface.get().await.max_accuracy_level_changed(iface.signal_emitter()).await?;
                 log::info!("location: turned {}", if on { "on" } else { "off" });
             }
             Wake::Geoclue(reprisebus::Signal::Message(msg)) => {
@@ -568,13 +527,7 @@ async fn follow_owner(conn: &zbus::Connection, owner: &Mutex<Option<String>>) ->
 /// not in geoclue's agent whitelist.
 async fn register(conn: &zbus::Connection) {
     let r = conn
-        .call_method(
-            Some(GEOCLUE),
-            MANAGER_PATH,
-            Some(MANAGER),
-            "AddAgent",
-            &(AGENT_ID,),
-        )
+        .call_method(Some(GEOCLUE), MANAGER_PATH, Some(MANAGER), "AddAgent", &(AGENT_ID,))
         .await;
     match r {
         Ok(_) => log::info!("location: registered as the geoclue agent"),
@@ -619,16 +572,13 @@ impl Clients {
         let Some(path) = msg.header().path().map(|p| p.to_string()) else {
             return false;
         };
-        let Ok((_, props, _)) = msg
-            .body()
-            .deserialize::<(String, HashMap<String, OwnedVariant>, Vec<String>)>()
+        let Ok((_, props, _)) =
+            msg.body().deserialize::<(String, HashMap<String, OwnedVariant>, Vec<String>)>()
         else {
             return false;
         };
-        let props: Vec<(String, Prop)> = props
-            .into_iter()
-            .filter_map(|(k, v)| Some((k.clone(), Prop::from(&k, v)?)))
-            .collect();
+        let props: Vec<(String, Prop)> =
+            props.into_iter().filter_map(|(k, v)| Some((k.clone(), Prop::from(&k, v)?))).collect();
         self.apply(&path, &props)
     }
 
@@ -741,15 +691,9 @@ mod tests {
         let mut h = two_outputs("classic", &root);
         let _rx = ask_about(&mut h, "maps-app");
         let blank = picture(&h).expect("a stand-in in the picture's place");
-        assert!(
-            blank.pixels.iter().all(|&p| p == 0),
-            "the stand-in is blank"
-        );
+        assert!(blank.pixels.iter().all(|&p| p == 0), "the stand-in is blank");
         land(&mut h);
-        assert!(
-            picture(&h).is_some_and(|c| red(&c)),
-            "the prompt took the icon"
-        );
+        assert!(picture(&h).is_some_and(|c| red(&c)), "the prompt took the icon");
         std::fs::remove_dir_all(&root).unwrap();
     }
 
@@ -758,10 +702,7 @@ mod tests {
         use smithay::output::Scale;
         let root = crate::icon::svg_theme(&["maps-app"], &[]);
         let mut h = two_outputs("classic", &root);
-        let one = (h.state.scene.outputs().iter())
-            .find(|o| o.name() == "TEST-1")
-            .cloned()
-            .unwrap();
+        let one = (h.state.scene.outputs().iter()).find(|o| o.name() == "TEST-1").cloned().unwrap();
         let rescale = |h: &mut crate::harness::Harness, s| {
             one.change_current_state(None, None, Some(s), None);
             h.state.update_layout();
@@ -819,8 +760,7 @@ mod tests {
         h.output("TEST-1", 1024, 768);
         let rx = ask_about(&mut h, "maps-app");
         let power = h.state.config.power.clone();
-        h.state
-            .open_dialog(crate::dialog::Dialog::turn_off(&power, false));
+        h.state.open_dialog(crate::dialog::Dialog::turn_off(&power, false));
         assert_eq!(rx.try_recv(), Ok(false), "refused before the wait runs out");
         assert_eq!(
             repriseconf::location::load().get("org.example.Maps"),
@@ -875,17 +815,8 @@ mod tests {
         let one = format!("{CLIENT_PREFIX}1");
         let two = format!("{CLIENT_PREFIX}2");
         let s = |k: &str, p: Prop| (k.to_string(), p);
-        assert!(!c.apply(
-            &one,
-            &[s("DesktopId", Prop::DesktopId("org.gnome.Maps".into()))]
-        ));
-        assert!(!c.apply(
-            &two,
-            &[s(
-                "DesktopId",
-                Prop::DesktopId("org.example.Weather".into())
-            )]
-        ));
+        assert!(!c.apply(&one, &[s("DesktopId", Prop::DesktopId("org.gnome.Maps".into()))]));
+        assert!(!c.apply(&two, &[s("DesktopId", Prop::DesktopId("org.example.Weather".into()))]));
         assert!(c.apply(&one, &[s("Active", Prop::Active(true))]));
         assert!(c.apply(MANAGER_PATH, &[s("InUse", Prop::InUse(true))]));
         assert_eq!(c.apps(), ["org.gnome.Maps"]);
@@ -899,9 +830,6 @@ mod tests {
         );
         assert!(c.in_use);
         assert!(c.apply(MANAGER_PATH, &[s("InUse", Prop::InUse(false))]));
-        assert!(
-            c.apps().is_empty(),
-            "nothing is active once nothing is in use"
-        );
+        assert!(c.apps().is_empty(), "nothing is active once nothing is in use");
     }
 }

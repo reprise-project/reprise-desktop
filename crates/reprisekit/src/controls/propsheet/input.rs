@@ -102,12 +102,7 @@ impl PropSheet {
         let lines: Vec<String> = (crate::text::wrap(text, &hint, w * s, px).into_iter())
             .map(|l| l.text.into_owned())
             .collect();
-        let r = Rect::new(
-            title.x + dx,
-            title.bottom() + line_h,
-            w,
-            line_h * lines.len() as i32,
-        );
+        let r = Rect::new(title.x + dx, title.bottom() + line_h, w, line_h * lines.len() as i32);
         (r, lines)
     }
 
@@ -450,10 +445,9 @@ impl PropSheet {
                 Some(page) => self.land_key(page),
                 None => Event::None,
             }),
-            form::Key::Down if self.search_focused => Some(
-                self.first_shown()
-                    .map_or(Event::None, |pick| self.land_key(pick)),
-            ),
+            form::Key::Down if self.search_focused => {
+                Some(self.first_shown().map_or(Event::None, |pick| self.land_key(pick)))
+            }
             _ => None,
         }
     }
@@ -467,11 +461,7 @@ impl PropSheet {
     fn search_key(&mut self, k: EditKey) -> Event {
         let was = self.row.search.text().to_owned();
         self.row.search.key(k);
-        if self.row.search.text() != was {
-            Event::Search
-        } else {
-            Event::Redraw
-        }
+        if self.row.search.text() != was { Event::Search } else { Event::Redraw }
     }
 
     /// [`Form::shove`] on the open page; `None` while the strip has the focus.
@@ -740,18 +730,10 @@ impl PropSheet {
         };
         let lit = self.on_list(|list, _| list.bar_hover(bar)) | self.scroll.motion(page_bar);
         if let Some(moved) = self.page_bar_drag(x, y) {
-            return if moved || lit {
-                Event::Redraw
-            } else {
-                Event::None
-            };
+            return if moved || lit { Event::Redraw } else { Event::None };
         }
         if let Some(moved) = self.on_list(|list, lay| list.bar_drag(x, y, lay)) {
-            return if moved || lit {
-                Event::Redraw
-            } else {
-                Event::None
-            };
+            return if moved || lit { Event::Redraw } else { Event::None };
         }
         let i = self.tabs.open;
         let tab = match hit {
@@ -779,10 +761,7 @@ impl PropSheet {
             return Event::None;
         }
         if self.is_list()
-            && matches!(
-                hit,
-                Some(Hit::Tab(_) | Hit::Link(_) | Hit::List | Hit::ListBar(_))
-            )
+            && matches!(hit, Some(Hit::Tab(_) | Hit::Link(_) | Hit::List | Hit::ListBar(_)))
         {
             let moved = self.on_list(|list, lay| list.scroll(rows * lay.row_h, lay));
             return if moved { Event::Redraw } else { Event::None };
@@ -806,20 +785,12 @@ impl PropSheet {
     /// wheel to the page itself calls it when the page took none.
     pub fn wheel_page(&mut self, rows: i32) -> Event {
         let by = self.scroll.wheel(&self.view_frame(), rows);
-        if self.moved(by) {
-            Event::Redraw
-        } else {
-            Event::None
-        }
+        if self.moved(by) { Event::Redraw } else { Event::None }
     }
 
     fn wheel_across(&mut self, rows: i32) -> Event {
         let by = self.scroll.wheel_across(&self.view_frame(), rows);
-        if self.moved(by) {
-            Event::Redraw
-        } else {
-            Event::None
-        }
+        if self.moved(by) { Event::Redraw } else { Event::None }
     }
 
     pub fn leave(&mut self) -> Event {

@@ -199,11 +199,7 @@ pub(crate) fn reader_focus(
 /// The stack order after raising dialog `index`: its family (parent chain up to a root dialog, and
 /// everything opened over any of them) moves to the top in current order. `links` is `(id, parent)`, bottom first.
 fn raise_order(links: &[(u64, Option<u64>)], index: usize) -> Vec<usize> {
-    let parent = |i: usize| {
-        links[i]
-            .1
-            .and_then(|p| links.iter().position(|&(id, _)| id == p))
-    };
+    let parent = |i: usize| links[i].1.and_then(|p| links.iter().position(|&(id, _)| id == p));
     let root = |mut i: usize| {
         while let Some(p) = parent(i) {
             i = p;
@@ -286,10 +282,7 @@ fn cached(
     undecoded: &mut Vec<(String, i32)>,
 ) -> Option<Canvas> {
     if !name.starts_with('/') {
-        return cache
-            .get_unread(name, px)
-            .flatten()
-            .map(std::sync::Arc::unwrap_or_clone);
+        return cache.get_unread(name, px).flatten().map(std::sync::Arc::unwrap_or_clone);
     }
     let put = cache.file_put(name, px);
     if put.is_none() {
@@ -333,10 +326,7 @@ fn next_decode(
 }
 
 fn icon_key(d: &Dialog, scale: i32) -> IconKey {
-    IconKey {
-        scale,
-        icon: d.icon.clone(),
-    }
+    IconKey { scale, icon: d.icon.clone() }
 }
 
 /// The client area out of the full raster `canvas` (drawn at `scale`) and its logical rect; None without a frame.

@@ -74,18 +74,13 @@ pub fn menu(shape: &MenuShape) -> Rows<TrayMsg> {
             false => tr!("tray-enable"),
         };
         rows.add(TrayMsg::Toggle, row(toggle))
-            .add(TrayMsg::Status, |id| {
-                Node::row(id, tr!("tray-status")).marked().as_default()
-            })
+            .add(TrayMsg::Status, |id| Node::row(id, tr!("tray-status")).marked().as_default())
             .add(TrayMsg::Repair, row(tr!("tray-repair")))
             .separator();
     }
     if shape.has_wifi {
-        let hotspot = if shape.hotspot_on {
-            tr!("tray-stop-hotspot")
-        } else {
-            tr!("tray-create-hotspot")
-        };
+        let hotspot =
+            if shape.hotspot_on { tr!("tray-stop-hotspot") } else { tr!("tray-create-hotspot") };
         rows.add(TrayMsg::Wireless, row(tr!("tray-view-wireless")))
             .add(TrayMsg::Hotspot, row(hotspot))
             .separator();
@@ -133,9 +128,7 @@ pub fn menu_shape(s: &nm::Snapshot) -> MenuShape {
         has_wifi: wifi_device(s).is_some(),
         has_device: primary.is_some(),
         hotspot_on: wifi_device(s).is_some_and(|d| d.hotspot.is_some()),
-        vpns: (s.vpns.iter())
-            .map(|v| (vpn_key(&v.conn_path), v.name.clone(), v.live()))
-            .collect(),
+        vpns: (s.vpns.iter()).map(|v| (vpn_key(&v.conn_path), v.name.clone(), v.live())).collect(),
         airplane: s.airplane,
     }
 }
@@ -167,11 +160,7 @@ pub fn primary(s: &nm::Snapshot) -> Option<&nm::Device> {
         .as_ref()
         .and_then(|p| s.devices.iter().find(|d| &d.path == p))
         .or_else(|| s.devices.iter().find(|d| d.state == nm::State::Connected))
-        .or_else(|| {
-            s.devices
-                .iter()
-                .find(|d| d.kind == nm::Kind::Wifi && d.managed)
-        })
+        .or_else(|| s.devices.iter().find(|d| d.kind == nm::Kind::Wifi && d.managed))
         .or_else(|| s.devices.iter().find(|d| d.managed))
         .or_else(|| s.devices.iter().find(|d| d.kind == nm::Kind::Wifi))
         .or_else(|| s.devices.first())
@@ -255,11 +244,7 @@ fn link_tip(s: &nm::Snapshot) -> String {
         }
         (nm::Kind::Wifi, nm::State::Connected, Some(ssid)) => {
             let strength = d.wifi.as_ref().map(|w| w.strength).unwrap_or(0);
-            let mut lines = vec![tr!(
-                "tray-wifi-name",
-                name = d.name(),
-                ssid = ssid.to_string()
-            )];
+            let mut lines = vec![tr!("tray-wifi-name", name = d.name(), ssid = ssid.to_string())];
             if !speed.is_empty() {
                 lines.push(tr!("tray-speed-line", speed = speed.as_str()));
             }
@@ -302,11 +287,7 @@ impl Balloon {
             summary,
             body,
             tag: None,
-            art: TrayArt::Net {
-                icon: crate::status::device_icon(d),
-                vpn: false,
-                limited: false,
-            },
+            art: TrayArt::Net { icon: crate::status::device_icon(d), vpn: false, limited: false },
         }
     }
 }
@@ -337,11 +318,7 @@ impl Edges {
                 summary: tr!("tray-sign-in"),
                 body: tr!("tray-sign-in-body"),
                 tag: Some(TAG_PORTAL),
-                art: TrayArt::Net {
-                    icon,
-                    vpn,
-                    limited: true,
-                },
+                art: TrayArt::Net { icon, vpn, limited: true },
             });
         }
         out
@@ -395,11 +372,7 @@ impl Edges {
             }
             // A device NetworkManager does not manage can lose its link with the cable still in.
             if d.kind == nm::Kind::Wired && d.managed && was_carrier && !d.carrier {
-                out.push(Balloon::about(
-                    d,
-                    d.name().to_owned(),
-                    tr!("tray-cable-unplugged"),
-                ));
+                out.push(Balloon::about(d, d.name().to_owned(), tr!("tray-cable-unplugged")));
             }
         }
         out
@@ -418,19 +391,11 @@ fn icon_name(icon: NetIcon, limited: bool) -> &'static str {
 
 pub fn icon(icon: NetIcon, vpn: bool, limited: bool) -> Icon {
     let art = TrayArt::Net { icon, vpn, limited };
-    Icon::Art(
-        art.id(),
-        Box::new(Icon::Name(icon_name(icon, limited).into())),
-    )
+    Icon::Art(art.id(), Box::new(Icon::Name(icon_name(icon, limited).into())))
 }
 
 pub fn shown(icon: Icon, tip: String, active: bool, menu: &MenuShape) -> Shown {
-    Shown {
-        icon,
-        tip,
-        active,
-        nodes: menu_nodes(menu),
-    }
+    Shown { icon, tip, active, nodes: menu_nodes(menu) }
 }
 
 /// Passive until the first snapshot, so a machine with no adapter never flashes the icon. A second
@@ -519,22 +484,12 @@ mod tests {
     fn the_menu_follows_the_primary_device() {
         assert_eq!(
             menu_shape(&snap(vec![])),
-            MenuShape {
-                managed: true,
-                has_wifi: false,
-                has_device: false,
-                ..MenuShape::default()
-            }
+            MenuShape { managed: true, has_wifi: false, has_device: false, ..MenuShape::default() }
         );
         let wire = snap(vec![wired(nm::State::Connected, true, 1000)]);
         assert_eq!(
             menu_shape(&wire),
-            MenuShape {
-                managed: true,
-                has_wifi: false,
-                has_device: true,
-                ..MenuShape::default()
-            }
+            MenuShape { managed: true, has_wifi: false, has_device: true, ..MenuShape::default() }
         );
         assert!(wifi_device(&wire).is_none());
         let mut off = wired(nm::State::Unmanaged, true, 0);
@@ -555,10 +510,7 @@ mod tests {
             wired(nm::State::Disconnected, false, 0),
         ]);
         primary_wifi.primary = Some("/dev/2".into());
-        assert_eq!(
-            wifi_device(&primary_wifi).map(|d| d.path.as_str()),
-            Some("/dev/2")
-        );
+        assert_eq!(wifi_device(&primary_wifi).map(|d| d.path.as_str()), Some("/dev/2"));
         // An unmanaged radio still puts the row up: the list is how the radio gets turned back on.
         let mut off_radio = wifi(nm::State::Unmanaged, None, 0);
         off_radio.managed = false;
@@ -583,11 +535,7 @@ mod tests {
             "Local Area Connection\nSpeed: 1.0 Gbps\nStatus: Connected"
         );
         assert_eq!(
-            tooltip(&snap(vec![wifi(
-                nm::State::Connected,
-                Some("Intrepid 5"),
-                65
-            )])),
+            tooltip(&snap(vec![wifi(nm::State::Connected, Some("Intrepid 5"), 65)])),
             "Wireless Network Connection (Intrepid 5)\nSpeed: 54.0 Mbps\nSignal Strength: Very Good"
         );
         assert_eq!(
@@ -610,10 +558,7 @@ mod tests {
             "Disabled wins over the unplugged cable"
         );
         assert_eq!(tooltip(&snap(vec![])), "No network adapters");
-        assert_eq!(
-            tooltip(&nm::Snapshot::default()),
-            "NetworkManager is not running"
-        );
+        assert_eq!(tooltip(&nm::Snapshot::default()), "NetworkManager is not running");
     }
 
     #[test]
@@ -643,13 +588,7 @@ mod tests {
         let menu = menu(&shape);
         menu.nodes()
             .iter()
-            .map(|n| {
-                (
-                    menu.translate(Msg::Clicked(n.id)),
-                    n.label.clone(),
-                    n.separator,
-                )
-            })
+            .map(|n| (menu.translate(Msg::Clicked(n.id)), n.label.clone(), n.separator))
             .collect()
     }
 
@@ -669,30 +608,13 @@ mod tests {
     #[test]
     fn clicks_map_to_the_rows() {
         assert_eq!(translate_full(Msg::Activate(0, 0)), Some(TrayMsg::Status));
-        let bold: Vec<i32> = (menu_nodes(&full()).iter().filter(|n| n.default))
-            .map(|n| n.id)
-            .collect();
-        assert_eq!(
-            bold,
-            [Rows::id(&TrayMsg::Status)],
-            "the row a double-click runs"
-        );
-        assert_eq!(
-            translate_full(Rows::clicked(&TrayMsg::Toggle)),
-            Some(TrayMsg::Toggle)
-        );
-        assert_eq!(
-            translate_full(Rows::clicked(&TrayMsg::Folder)),
-            Some(TrayMsg::Folder)
-        );
-        assert_eq!(
-            translate_full(Rows::clicked(&TrayMsg::Exit)),
-            Some(TrayMsg::Exit)
-        );
-        assert_eq!(
-            translate_full(Msg::Clicked(menu_nodes(&full())[3].id)),
-            None
-        );
+        let bold: Vec<i32> =
+            (menu_nodes(&full()).iter().filter(|n| n.default)).map(|n| n.id).collect();
+        assert_eq!(bold, [Rows::id(&TrayMsg::Status)], "the row a double-click runs");
+        assert_eq!(translate_full(Rows::clicked(&TrayMsg::Toggle)), Some(TrayMsg::Toggle));
+        assert_eq!(translate_full(Rows::clicked(&TrayMsg::Folder)), Some(TrayMsg::Folder));
+        assert_eq!(translate_full(Rows::clicked(&TrayMsg::Exit)), Some(TrayMsg::Exit));
+        assert_eq!(translate_full(Msg::Clicked(menu_nodes(&full())[3].id)), None);
         assert_eq!(translate_full(Msg::Scroll(1)), None);
     }
 
@@ -774,50 +696,26 @@ mod tests {
         );
         let toggles: Vec<Option<bool>> = menu_nodes(&shape)
             .iter()
-            .filter(|n| {
-                matches!(
-                    menu(&shape).translate(Msg::Clicked(n.id)),
-                    Some(TrayMsg::Vpn(_))
-                )
-            })
+            .filter(|n| matches!(menu(&shape).translate(Msg::Clicked(n.id)), Some(TrayMsg::Vpn(_))))
             .map(|n| n.toggle)
             .collect();
-        assert_eq!(
-            toggles,
-            [Some(true), Some(false)],
-            "a VPN that is up is ticked"
-        );
-        assert_eq!(
-            translate_full(Rows::clicked(&TrayMsg::Vpn(1))),
-            Some(TrayMsg::Vpn(1))
-        );
-        assert_eq!(
-            translate_full(Rows::clicked(&TrayMsg::Hotspot)),
-            Some(TrayMsg::Hotspot)
-        );
-        assert_eq!(
-            translate_full(Msg::BalloonClicked(TAG_PORTAL)),
-            Some(TrayMsg::SignIn)
-        );
+        assert_eq!(toggles, [Some(true), Some(false)], "a VPN that is up is ticked");
+        assert_eq!(translate_full(Rows::clicked(&TrayMsg::Vpn(1))), Some(TrayMsg::Vpn(1)));
+        assert_eq!(translate_full(Rows::clicked(&TrayMsg::Hotspot)), Some(TrayMsg::Hotspot));
+        assert_eq!(translate_full(Msg::BalloonClicked(TAG_PORTAL)), Some(TrayMsg::SignIn));
         let mut s = snap(vec![wifi(nm::State::Connected, Some("Desk"), 0)]);
         s.devices[0].hotspot = Some("Desk".into());
         assert!(menu_shape(&s).hotspot_on);
         assert_eq!(tooltip(&s), "Wireless Network Connection\nHotspot: Desk");
         s.devices[0].hotspot_clients = Some(1);
-        assert_eq!(
-            tooltip(&s),
-            "Wireless Network Connection\nHotspot: Desk (1 device)"
-        );
+        assert_eq!(tooltip(&s), "Wireless Network Connection\nHotspot: Desk (1 device)");
     }
 
     #[test]
     fn airplane_mode_is_a_check_row_above_the_folder_on_a_machine_with_a_radio() {
         let row = |row, label: &str| (Some(row), label.to_string(), false);
         let sep = || (None, String::new(), true);
-        let shape = MenuShape {
-            airplane: Some(Mode::On),
-            ..MenuShape::default()
-        };
+        let shape = MenuShape { airplane: Some(Mode::On), ..MenuShape::default() };
         assert_eq!(
             rows(shape.clone()),
             vec![
@@ -829,24 +727,15 @@ mod tests {
             ]
         );
         assert_eq!(menu_nodes(&shape)[0].toggle, Some(true));
-        let off = MenuShape {
-            airplane: Some(Mode::Off),
-            ..MenuShape::default()
-        };
+        let off = MenuShape { airplane: Some(Mode::Off), ..MenuShape::default() };
         assert_eq!(menu_nodes(&off)[0].toggle, Some(false));
-        assert_eq!(
-            translate(Rows::clicked(&TrayMsg::Airplane), &shape),
-            Some(TrayMsg::Airplane)
-        );
+        assert_eq!(translate(Rows::clicked(&TrayMsg::Airplane), &shape), Some(TrayMsg::Airplane));
 
         let mut s = snap(vec![wifi(nm::State::Disconnected, None, 0)]);
         assert_eq!(menu_shape(&s).airplane, None, "no radio switch, no row");
         s.airplane = Some(Mode::On);
         assert_eq!(menu_shape(&s).airplane, Some(Mode::On));
-        assert_eq!(
-            tooltip(&s),
-            "Wireless Network Connection\nNot connected\nAirplane mode is on"
-        );
+        assert_eq!(tooltip(&s), "Wireless Network Connection\nNot connected\nAirplane mode is on");
         s.airplane = Some(Mode::Killed);
         assert_eq!(
             tooltip(&s),
@@ -858,10 +747,7 @@ mod tests {
 
     #[test]
     fn under_a_hardware_kill_the_airplane_row_greys_with_a_note_under_it() {
-        let shape = MenuShape {
-            airplane: Some(Mode::Killed),
-            ..MenuShape::default()
-        };
+        let shape = MenuShape { airplane: Some(Mode::Killed), ..MenuShape::default() };
         let nodes = menu_nodes(&shape);
         assert_eq!(nodes[0].label, "Airplane Mode");
         assert_eq!(nodes[0].toggle, Some(true));
@@ -888,15 +774,8 @@ mod tests {
         assert_eq!(b.len(), 1);
         assert_eq!(b[0].summary, "Sign in to the network");
         assert_eq!(b[0].tag, Some(TAG_PORTAL));
-        let badged = TrayArt::Net {
-            icon: NetIcon::Wired,
-            vpn: false,
-            limited: true,
-        };
-        assert_eq!(
-            b[0].art, badged,
-            "the tray's picture, limited badge and all"
-        );
+        let badged = TrayArt::Net { icon: NetIcon::Wired, vpn: false, limited: true };
+        assert_eq!(b[0].art, badged, "the tray's picture, limited badge and all");
         assert_eq!(edges.feed(&s), vec![], "once per sign-in page");
         s.connectivity = nm::Connectivity::Limited;
         assert!(tooltip(&s).ends_with("\nLimited or no connectivity"));
@@ -906,10 +785,7 @@ mod tests {
         assert!(!limited(&s), "an unchecked network is not limited");
         let mut down = snap(vec![wired(nm::State::Disconnected, true, 0)]);
         down.connectivity = nm::Connectivity::None;
-        assert!(
-            !limited(&down),
-            "nothing connected is the cross, not the badge"
-        );
+        assert!(!limited(&down), "nothing connected is the cross, not the badge");
     }
 
     #[test]
@@ -921,18 +797,10 @@ mod tests {
         let mut s = snap(devices.clone());
         s.primary = Some("/dev/1".into());
         assert_eq!(primary(&s).map(|d| d.path.as_str()), Some("/dev/1"));
-        assert_eq!(
-            primary(&snap(devices.clone())).map(|d| d.path.as_str()),
-            Some("/dev/2")
-        );
-        let idle = vec![
-            wired(nm::State::Disconnected, true, 0),
-            wifi(nm::State::Disconnected, None, 0),
-        ];
-        assert_eq!(
-            primary(&snap(idle)).map(|d| d.path.as_str()),
-            Some("/dev/2")
-        );
+        assert_eq!(primary(&snap(devices.clone())).map(|d| d.path.as_str()), Some("/dev/2"));
+        let idle =
+            vec![wired(nm::State::Disconnected, true, 0), wifi(nm::State::Disconnected, None, 0)];
+        assert_eq!(primary(&snap(idle)).map(|d| d.path.as_str()), Some("/dev/2"));
         assert_eq!(
             primary(&snap(vec![wired(nm::State::Unavailable, false, 0)])).map(|d| d.path.as_str()),
             Some("/dev/1")
@@ -940,17 +808,11 @@ mod tests {
         let mut off_radio = wifi(nm::State::Unmanaged, None, 0);
         off_radio.managed = false;
         assert_eq!(
-            primary(&snap(vec![
-                off_radio.clone(),
-                wired(nm::State::Disconnected, true, 0)
-            ]))
-            .map(|d| d.path.as_str()),
+            primary(&snap(vec![off_radio.clone(), wired(nm::State::Disconnected, true, 0)]))
+                .map(|d| d.path.as_str()),
             Some("/dev/1")
         );
-        assert_eq!(
-            primary(&snap(vec![off_radio])).map(|d| d.path.as_str()),
-            Some("/dev/2")
-        );
+        assert_eq!(primary(&snap(vec![off_radio])).map(|d| d.path.as_str()), Some("/dev/2"));
         assert_eq!(primary(&snap(vec![])), None);
     }
 
@@ -1013,10 +875,8 @@ mod tests {
         let mut s = snap(vec![]);
         s.vpns = vec![vpn("/Settings/3", "Work")];
         let opened = menu_shape(&s);
-        let work = menu_nodes(&opened)
-            .into_iter()
-            .find(|n| n.label == "Work")
-            .expect("the Work row");
+        let work =
+            menu_nodes(&opened).into_iter().find(|n| n.label == "Work").expect("the Work row");
         s.vpns.insert(0, vpn("/Settings/4", "Away"));
         assert_eq!(
             translate(Msg::Clicked(work.id), &menu_shape(&s)),
@@ -1025,11 +885,7 @@ mod tests {
     }
 
     fn net(icon: NetIcon) -> TrayArt {
-        TrayArt::Net {
-            icon,
-            vpn: false,
-            limited: false,
-        }
+        TrayArt::Net { icon, vpn: false, limited: false }
     }
 
     #[test]
@@ -1059,10 +915,7 @@ mod tests {
             }]
         );
         edges.feed(&up);
-        let disabled = nm::Device {
-            managed: false,
-            ..wired(nm::State::Unmanaged, false, 0)
-        };
+        let disabled = nm::Device { managed: false, ..wired(nm::State::Unmanaged, false, 0) };
         assert_eq!(
             edges.feed(&snap(vec![disabled])),
             vec![],
@@ -1083,10 +936,7 @@ mod tests {
         };
         let up = snap(vec![named(nm::State::Connected, true, 100)]);
         assert_eq!(tooltip(&up), "Office\nSpeed: 100.0 Mbps\nStatus: Connected");
-        assert_eq!(
-            crate::status::Status::window_title(&up.devices[0]),
-            "Office Status"
-        );
+        assert_eq!(crate::status::Status::window_title(&up.devices[0]), "Office Status");
         let mut edges = Edges::default();
         edges.feed(&snap(vec![named(nm::State::Disconnected, true, 0)]));
         let summaries = |b: Vec<Balloon>| b.into_iter().map(|b| b.summary).collect::<Vec<_>>();
@@ -1106,10 +956,7 @@ mod tests {
             }),
             ..wired(nm::State::Connected, true, 100)
         }]);
-        assert_eq!(
-            tooltip(&up),
-            "Local Area Connection\nSpeed: 100.0 Mbps\nStatus: Connected"
-        );
+        assert_eq!(tooltip(&up), "Local Area Connection\nSpeed: 100.0 Mbps\nStatus: Connected");
         assert_eq!(
             crate::status::Status::window_title(&up.devices[0]),
             "Local Area Connection Status"
@@ -1121,11 +968,7 @@ mod tests {
         let mut edges = Edges::default();
         edges.feed(&snap(vec![wifi(nm::State::Disconnected, None, 0)]));
         assert_eq!(
-            edges.feed(&snap(vec![wifi(
-                nm::State::Connected,
-                Some("Intrepid 5"),
-                85
-            )])),
+            edges.feed(&snap(vec![wifi(nm::State::Connected, Some("Intrepid 5"), 85)])),
             vec![Balloon {
                 summary: "Wireless Network Connection is now connected".into(),
                 body: "Connected to: Intrepid 5\nSignal Strength: Excellent".into(),
@@ -1164,9 +1007,6 @@ mod tests {
         );
         let mut edges = Edges::default();
         edges.feed(&snap(vec![]));
-        assert_eq!(
-            edges.feed(&snap(vec![wired(nm::State::Disconnected, false, 0)])),
-            vec![]
-        );
+        assert_eq!(edges.feed(&snap(vec![wired(nm::State::Disconnected, false, 0)])), vec![]);
     }
 }

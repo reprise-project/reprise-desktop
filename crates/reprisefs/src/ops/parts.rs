@@ -45,11 +45,7 @@ fn test_records() -> PathBuf {
     // SAFETY: geteuid has no preconditions.
     let uid = unsafe { libc::geteuid() };
     let dir = std::env::temp_dir().join(format!("reprise-test-parts-{uid}"));
-    std::fs::DirBuilder::new()
-        .recursive(true)
-        .mode(0o700)
-        .create(&dir)
-        .unwrap();
+    std::fs::DirBuilder::new().recursive(true).mode(0o700).create(&dir).unwrap();
     let m = std::fs::symlink_metadata(&dir).unwrap();
     assert!(
         m.is_dir() && m.uid() == uid && m.permissions().mode() & 0o077 == 0,
@@ -63,15 +59,12 @@ fn test_records() -> PathBuf {
 fn machine() -> Option<&'static str> {
     static ID: OnceLock<Option<String>> = OnceLock::new();
     ID.get_or_init(|| {
-        ["/etc/machine-id", "/proc/sys/kernel/hostname"]
-            .iter()
-            .find_map(|f| {
-                let read = std::fs::read_to_string(f).ok()?;
-                let id: String = (read.chars())
-                    .filter(|c| c.is_ascii_alphanumeric() || *c == '-')
-                    .collect();
-                (!id.is_empty()).then_some(id)
-            })
+        ["/etc/machine-id", "/proc/sys/kernel/hostname"].iter().find_map(|f| {
+            let read = std::fs::read_to_string(f).ok()?;
+            let id: String =
+                (read.chars()).filter(|c| c.is_ascii_alphanumeric() || *c == '-').collect();
+            (!id.is_empty()).then_some(id)
+        })
     })
     .as_deref()
 }
@@ -85,9 +78,8 @@ fn record_of(pid: u32, start: u64, path: &Path) -> Option<PathBuf> {
     let key = format!("{} {}/", folder.dev(), folder.ino());
     let bytes = key.as_bytes().iter().chain(path.file_name()?.as_bytes());
     // FNV-1a, which a later build hashes the same.
-    let hash = bytes.fold(0xcbf2_9ce4_8422_2325_u64, |h, &b| {
-        (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
-    });
+    let hash = bytes
+        .fold(0xcbf2_9ce4_8422_2325_u64, |h, &b| (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3));
     Some(records()?.join(format!("{}-{pid}-{start}-{hash:016x}", machine()?)))
 }
 
@@ -199,10 +191,7 @@ impl Part {
         if let (Some(r), Some(Err(e))) = (&record, &recorded) {
             log::warn!("reprisefs: cannot record {}: {e}", r.display());
         }
-        Some(Part::at(
-            path,
-            record.filter(|_| matches!(recorded, Some(Ok(true)))),
-        ))
+        Some(Part::at(path, record.filter(|_| matches!(recorded, Some(Ok(true))))))
     }
 
     fn at(path: PathBuf, record: Option<PathBuf>) -> Part {
@@ -286,9 +275,7 @@ impl Part {
             let Some(left) = left else {
                 return Some(self);
             };
-            let near = left
-                .iter()
-                .find(|p| p.shown.parent() == self.shown.parent());
+            let near = left.iter().find(|p| p.shown.parent() == self.shown.parent());
             if let (Some((dir, _)), Some((same, _))) =
                 (&mut self.at, near.and_then(|p| p.at.as_ref()))
             {
@@ -429,16 +416,9 @@ impl Drop for Part {
 fn new_record(record: &Path) -> std::io::Result<bool> {
     use std::os::unix::fs::DirBuilderExt;
     if let Some(dir) = record.parent() {
-        std::fs::DirBuilder::new()
-            .recursive(true)
-            .mode(0o700)
-            .create(dir)?;
+        std::fs::DirBuilder::new().recursive(true).mode(0o700).create(dir)?;
     }
-    let made = std::fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .mode(0o600)
-        .open(record);
+    let made = std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(record);
     match made {
         Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Ok(false),
         made => made.map(|_| true),
@@ -451,10 +431,7 @@ fn start_of(pid: &str) -> std::io::Result<Option<u64>> {
     let stat = std::fs::read_to_string(format!("/proc/{pid}/stat"))?;
     // The command name may hold spaces and parentheses: fields count from its last `)`.
     let after = stat.rsplit_once(')').map_or("", |(_, rest)| rest);
-    Ok(after
-        .split_whitespace()
-        .nth(19)
-        .and_then(|s| s.parse().ok()))
+    Ok(after.split_whitespace().nth(19).and_then(|s| s.parse().ok()))
 }
 
 /// This process's start time, None when `/proc` cannot tell it.
@@ -573,10 +550,7 @@ pub(super) fn sweep(dir: &Path) {
         if !ours || meta.uid() != uid {
             continue;
         }
-        log::info!(
-            "reprisefs: removing {}, left by a copy that never finished",
-            path.display()
-        );
+        log::info!("reprisefs: removing {}, left by a copy that never finished", path.display());
         match super::remove_built(&path, Some(id)) {
             Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
                 log::warn!("reprisefs: cannot remove {}: {e}", path.display());
@@ -595,10 +569,7 @@ mod tests {
     #[test]
     fn a_part_name_tells_its_owner_numbered_or_not() {
         assert_eq!(owner(OsStr::new(".reprise-12-345.part")), Some((12, 345)));
-        assert_eq!(
-            owner(OsStr::new(".reprise-12-345 (2).part")),
-            Some((12, 345))
-        );
+        assert_eq!(owner(OsStr::new(".reprise-12-345 (2).part")), Some((12, 345)));
         assert_eq!(owner(OsStr::new(".reprise.part")), None);
         assert_eq!(owner(OsStr::new(".reprise-12.part")), None);
     }
@@ -641,20 +612,12 @@ mod tests {
         let src = t.join("Photos");
         std::fs::create_dir_all(&src).unwrap();
         std::fs::write(src.join("a.jpg"), "a").unwrap();
-        let landed = crate::ops::put_in(
-            &src,
-            "Photos",
-            false,
-            usb,
-            crate::ops::DropOp::Copy,
-            &[],
-            &|_| None,
-        );
+        let landed =
+            crate::ops::put_in(&src, "Photos", false, usb, crate::ops::DropOp::Copy, &[], &|_| {
+                None
+            });
         assert_eq!(landed.unwrap(), "Photos");
-        assert_eq!(
-            std::fs::read_to_string(usb.join("Photos/a.jpg")).unwrap(),
-            "a"
-        );
+        assert_eq!(std::fs::read_to_string(usb.join("Photos/a.jpg")).unwrap(), "a");
     }
 
     #[test]
@@ -663,10 +626,7 @@ mod tests {
         let t = tempfile::tempdir().unwrap();
         let usb = t.path().join("usb");
         fs::create_dir(&usb).unwrap();
-        let mut live = std::process::Command::new("sleep")
-            .arg("60")
-            .spawn()
-            .unwrap();
+        let mut live = std::process::Command::new("sleep").arg("60").spawn().unwrap();
         let live_start = start_of(&live.id().to_string()).unwrap().unwrap();
         let gone = gone_pid();
         let dead = part_in(&usb, gone, 1);
@@ -697,16 +657,10 @@ mod tests {
             unmade.join("sub/keep.txt").exists(),
             "an entry under a name whose record names no entry stays"
         );
-        assert!(
-            !records.iter().any(|r| r.exists()),
-            "the records of a dead pid go"
-        );
+        assert!(!records.iter().any(|r| r.exists()), "the records of a dead pid go");
         assert!(!reused.exists(), "a reused pid's part is removed");
         assert!(running.exists(), "a live program's part is kept");
-        assert!(
-            usb.join(".reprise.part").exists(),
-            "a part with no owner is kept"
-        );
+        assert!(usb.join(".reprise.part").exists(), "a part with no owner is kept");
         assert!(
             !record_path(&usb.join(own())).exists(),
             "the copy's own part is no longer recorded"
@@ -732,11 +686,7 @@ mod tests {
             [part.exists(), own.exists()]
         };
         assert_eq!(later(23), [true, true], "another machine may write it");
-        assert_eq!(
-            later(25),
-            [false, true],
-            "a program that runs keeps its own"
-        );
+        assert_eq!(later(25), [false, true], "a program that runs keeps its own");
     }
 
     #[test]
@@ -758,14 +708,8 @@ mod tests {
         part_in(&usb, gone, 3);
 
         copy_into(t.path(), &usb);
-        assert!(
-            unrecorded.join("sub/keep.txt").exists(),
-            "an unrecorded part stays"
-        );
-        assert!(
-            elsewhere.join("sub/keep.txt").exists(),
-            "a part another machine recorded stays"
-        );
+        assert!(unrecorded.join("sub/keep.txt").exists(), "an unrecorded part stays");
+        assert!(elsewhere.join("sub/keep.txt").exists(), "a part another machine recorded stays");
         assert!(
             replaced.join("sub/keep.txt").exists(),
             "a folder renamed into a recorded part's name stays"
@@ -871,11 +815,8 @@ mod tests {
         std::fs::create_dir(&real).unwrap();
         std::os::unix::fs::symlink(&real, t.path().join("link")).unwrap();
         let name = ".reprise-1-2.part";
-        let spellings = [
-            real.join(name),
-            t.path().join("link").join(name),
-            real.join("../Desktop").join(name),
-        ];
+        let spellings =
+            [real.join(name), t.path().join("link").join(name), real.join("../Desktop").join(name)];
         let records = spellings.map(|p| record_of(1, 2, &p).unwrap());
         assert!(records.iter().all(|r| *r == records[0]), "{records:?}");
     }
@@ -895,10 +836,7 @@ mod tests {
         super::super::LOST.set(true);
         stays.give_up();
         super::super::LOST.set(false);
-        assert!(
-            path.exists() && kept.exists(),
-            "the record of a part still there stays"
-        );
+        assert!(path.exists() && kept.exists(), "the record of a part still there stays");
         fs::remove_file(&kept).unwrap();
 
         let made = part_in("made");
@@ -906,10 +844,7 @@ mod tests {
         made.made();
         let (dropped, path) = (made.record.clone().unwrap(), made.to_path_buf());
         made.give_up();
-        assert!(
-            !path.exists() && !dropped.exists(),
-            "a part given up goes with its record"
-        );
+        assert!(!path.exists() && !dropped.exists(), "a part given up goes with its record");
 
         let gone = part_in("gone");
         fs::create_dir(&*gone).unwrap();
@@ -944,19 +879,12 @@ mod tests {
         super::super::LOST.set(true);
         half_made(ErrorKind::NotConnected);
         assert!(Part::making(path.clone()).is_none(), "the name is in use");
-        assert_eq!(
-            settle_left(&AtomicBool::new(false)),
-            [path.as_path()],
-            "named once"
-        );
+        assert_eq!(settle_left(&AtomicBool::new(false)), [path.as_path()], "named once");
         std::fs::remove_file(record_path(&path)).unwrap();
         collect_left();
         half_made(ErrorKind::NotConnected);
         super::super::LOST.set(false);
-        assert!(
-            settle_left(&AtomicBool::new(false)).is_empty(),
-            "the drive is back"
-        );
+        assert!(settle_left(&AtomicBool::new(false)).is_empty(), "the drive is back");
         assert!(!path.exists());
     }
 
@@ -1061,9 +989,6 @@ mod tests {
         record(&dead);
 
         copy_into(t.path(), &usb);
-        assert!(
-            fs::symlink_metadata(&dead).is_err(),
-            "the whole part is removed"
-        );
+        assert!(fs::symlink_metadata(&dead).is_err(), "the whole part is removed");
     }
 }

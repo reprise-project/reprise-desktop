@@ -87,19 +87,13 @@ impl DriveBins {
 
 /// The drives `bins` may hold a Recycle Bin on, read without looking at any.
 pub(super) fn drive_tops(bins: &reprisefs::trash::Bins) -> Vec<PathBuf> {
-    (bins.mounts.iter())
-        .filter(|m| !bins.unlisted.contains(*m))
-        .cloned()
-        .collect()
+    (bins.mounts.iter()).filter(|m| !bins.unlisted.contains(*m)).cloned().collect()
 }
 
 /// Drive `top`'s [`drive_trash_wants`] for the folders there now, and whether its bin holds
 /// something.
 pub(super) fn read_drive_bin(bins: &reprisefs::trash::Bins, top: &Path) -> (Vec<Want>, bool) {
-    let wants = drive_trash_wants(bins, top)
-        .into_iter()
-        .filter(|w| w.dir.is_dir())
-        .collect();
+    let wants = drive_trash_wants(bins, top).into_iter().filter(|w| w.dir.is_dir()).collect();
     let full = (bins.drive_roots(top).iter()).any(|r| !places::trash_empty(&r.join("files")));
     (wants, full)
 }
@@ -117,16 +111,8 @@ pub(super) fn drive_trash_wants(bins: &reprisefs::trash::Bins, top: &Path) -> Ve
         });
     }
     for root in bins.drive_roots(top) {
-        want.push(Want {
-            dir: root.join("files"),
-            mask: TRASH_MASK,
-            only: Vec::new(),
-        });
-        want.push(Want {
-            dir: root,
-            mask: TRASH_MASK,
-            only: Vec::new(),
-        });
+        want.push(Want { dir: root.join("files"), mask: TRASH_MASK, only: Vec::new() });
+        want.push(Want { dir: root, mask: TRASH_MASK, only: Vec::new() });
     }
     want
 }

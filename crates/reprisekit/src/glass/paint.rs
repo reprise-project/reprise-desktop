@@ -37,10 +37,7 @@ pub fn task_glow(_s: &Settings) -> Option<TaskGlow> {
 
 /// [`task_glow`] without labelled pairs.
 pub(crate) fn small_task_glow(_s: &Settings) -> Option<TaskGlow> {
-    Some(TaskGlow {
-        colour: dominant_colour,
-        label_edges: None,
-    })
+    Some(TaskGlow { colour: dominant_colour, label_edges: None })
 }
 
 /// The saturation-weighted mean of `icon`'s saturated, mostly opaque pixels. None for a grey icon,
@@ -76,18 +73,12 @@ pub fn small_bar(s: &Settings, scale: i32) -> [(Part, PartImage); 12] {
         (Part::Taskbar, bar::taskbar(s, h, scale)),
         (Part::StartButton, orb::orb(s, orb::Bar::Small, scale)),
         (Part::StartAbove, small_orb_above(s, scale)),
-        (
-            Part::TaskButton,
-            taskbutton::buttons_with_attention(s, button, scale),
-        ),
+        (Part::TaskButton, taskbutton::buttons_with_attention(s, button, scale)),
         (Part::TaskStack, taskbutton::stacks(s, button, false, scale)),
         (Part::TrayArea, bar::tray_area(s, h, scale)),
         (Part::ShowDesktop, bar::show_desktop(s, h, scale)),
         (Part::SlotEdge, bar::slot_edge(s, h, scale)),
-        (
-            Part::SlotLight,
-            bar::slot_light(super::SMALL_ICON_BUTTON.0, scale),
-        ),
+        (Part::SlotLight, bar::slot_light(super::SMALL_ICON_BUTTON.0, scale)),
         (Part::PagerLight, bar::pager_light(scale)),
         (Part::SlotBand, bar::slot_band(s, h, scale)),
         (Part::PagerTile, taskbutton::pager_tiles(s, button, scale)),
@@ -105,21 +96,13 @@ pub const TITLE_GLOW: TitleGlow = TitleGlow {
 };
 
 /// A black edge under a dark Glass title, so white text reads over pale glass.
-pub const TITLE_GLOW_DARK: TitleGlow = TitleGlow {
-    reach: edge_reach,
-    color: Color::rgb(0, 0, 0),
-    alpha: title_edge,
-    ..TITLE_GLOW
-};
+pub const TITLE_GLOW_DARK: TitleGlow =
+    TitleGlow { reach: edge_reach, color: Color::rgb(0, 0, 0), alpha: title_edge, ..TITLE_GLOW };
 
 /// Under white labels a client draws over its frame's glass: [`TITLE_GLOW_DARK`]'s edge over a
 /// faint cloud ([`HALO`]), so they read over the pale glass and its sheen.
-pub const LABEL_HALO_DARK: TitleGlow = TitleGlow {
-    reach: halo_reach,
-    color: Color::rgb(0, 0, 0),
-    alpha: label_halo,
-    ..TITLE_GLOW
-};
+pub const LABEL_HALO_DARK: TitleGlow =
+    TitleGlow { reach: halo_reach, color: Color::rgb(0, 0, 0), alpha: label_halo, ..TITLE_GLOW };
 
 struct GlowShape {
     /// Spread before the blur, at scale 1.
@@ -130,25 +113,13 @@ struct GlowShape {
     states: [(f32, f32); 2],
 }
 
-const GLOW: GlowShape = GlowShape {
-    spread: 4,
-    gain: 1.33,
-    states: [(0.479, 5.0), (0.329, 4.5)],
-};
+const GLOW: GlowShape = GlowShape { spread: 4, gain: 1.33, states: [(0.479, 5.0), (0.329, 4.5)] };
 
 /// Another window's glass is paler, so its edge runs darker.
-const EDGE: GlowShape = GlowShape {
-    spread: 0,
-    gain: 3.0,
-    states: [(0.75, 1.4), (0.85, 1.4)],
-};
+const EDGE: GlowShape = GlowShape { spread: 0, gain: 3.0, states: [(0.75, 1.4), (0.85, 1.4)] };
 
 /// Fades out within a menu bar's rows.
-const HALO: GlowShape = GlowShape {
-    spread: 0,
-    gain: 1.5,
-    states: [(0.35, 2.0), (0.35, 2.0)],
-};
+const HALO: GlowShape = GlowShape { spread: 0, gain: 1.5, states: [(0.35, 2.0), (0.35, 2.0)] };
 
 impl GlowShape {
     /// How far past the text the halo reaches: the spread and the wider state's box radii.
@@ -266,9 +237,7 @@ struct GlowCache {
 
 impl GlowCache {
     const fn new() -> GlowCache {
-        GlowCache {
-            entries: VecDeque::new(),
-        }
+        GlowCache { entries: VecDeque::new() }
     }
 
     fn get(&mut self, m: &GlowMask, compute: impl FnOnce(&GlowMask) -> Vec<u8>) -> Arc<[u8]> {
@@ -292,10 +261,7 @@ fn glow_alpha(shape: &GlowShape, m: &GlowMask) -> Vec<u8> {
     let (peak, sigma) = shape.states[usize::from(!m.active)];
     let spread = (shape.spread * s) as usize;
     let radii = box_radii(sigma * s as f32);
-    let mut img: Vec<f32> = m.coverage[..w * h]
-        .iter()
-        .map(|&c| c as f32 / 255.0)
-        .collect();
+    let mut img: Vec<f32> = m.coverage[..w * h].iter().map(|&c| c as f32 / 255.0).collect();
     let mut tmp = Lines::default();
     // The blur's passes are linear, so the down passes may run first.
     for y in 0..h {
@@ -359,10 +325,7 @@ impl Lines {
             return;
         };
         let last = row.iter().rposition(|&v| v != 0.0).unwrap_or(first);
-        f(
-            &mut row[first.saturating_sub(r)..(last + 1 + r).min(w)],
-            self,
-        );
+        f(&mut row[first.saturating_sub(r)..(last + 1 + r).min(w)], self);
     }
 
     /// Raises each value to the largest within `r` of it, 0 past the ends, in constant steps per
@@ -421,10 +384,7 @@ impl Lines {
             for i in start + 1..end {
                 let (done, rest) = from_start.split_at_mut(i * w);
                 let prev = &done[(i - 1) * w..];
-                for ((o, &p), &v) in rest[..w]
-                    .iter_mut()
-                    .zip(prev)
-                    .zip(&padded[i * w..(i + 1) * w])
+                for ((o, &p), &v) in rest[..w].iter_mut().zip(prev).zip(&padded[i * w..(i + 1) * w])
                 {
                     *o = p.max(v);
                 }
@@ -433,20 +393,15 @@ impl Lines {
             for i in (start..end - 1).rev() {
                 let (head, done) = to_end.split_at_mut((i + 1) * w);
                 let next = &done[..w];
-                for ((o, &p), &v) in head[i * w..]
-                    .iter_mut()
-                    .zip(next)
-                    .zip(&padded[i * w..(i + 1) * w])
+                for ((o, &p), &v) in
+                    head[i * w..].iter_mut().zip(next).zip(&padded[i * w..(i + 1) * w])
                 {
                     *o = p.max(v);
                 }
             }
         }
         for y in 0..h {
-            let (a, b) = (
-                &to_end[y * w..(y + 1) * w],
-                &from_start[(y + k - 1) * w..(y + k) * w],
-            );
+            let (a, b) = (&to_end[y * w..(y + 1) * w], &from_start[(y + k - 1) * w..(y + k) * w]);
             for ((o, &p), &q) in img[y * w..(y + 1) * w].iter_mut().zip(a).zip(b) {
                 *o = p.max(q);
             }
@@ -572,14 +527,7 @@ mod tests {
     }
 
     fn mask(coverage: &[u8], active: bool) -> GlowMask<'_> {
-        GlowMask {
-            coverage,
-            width: 150,
-            height: 30,
-            rows: (2, 28),
-            active,
-            scale: 1,
-        }
+        GlowMask { coverage, width: 150, height: 30, rows: (2, 28), active, scale: 1 }
     }
 
     #[test]
@@ -603,24 +551,14 @@ mod tests {
     fn the_dark_title_edge_keeps_within_3_px_of_the_strokes() {
         assert_eq!(edge_reach(1), 3);
         let text = words(&[(30, 120)]);
-        let (lit, dim) = (
-            glow_alpha(&EDGE, &mask(&text, true)),
-            glow_alpha(&EDGE, &mask(&text, false)),
-        );
+        let (lit, dim) =
+            (glow_alpha(&EDGE, &mask(&text, true)), glow_alpha(&EDGE, &mask(&text, false)));
         let at = |g: &[u8], x: usize, y: usize| g[y * 150 + x];
         assert_eq!(at(&lit, 75, 14), 191, "over the text, the full 0.75");
-        assert_eq!(
-            at(&dim, 75, 14),
-            217,
-            "the full 0.85 for another window, on its paler glass"
-        );
+        assert_eq!(at(&dim, 75, 14), 217, "the full 0.85 for another window, on its paler glass");
         assert!(at(&lit, 76, 14) > 0, "between two strokes");
         assert!(at(&lit, 120, 14) > 0 && at(&lit, 75, 7) > 0, "3 px out");
-        assert_eq!(
-            at(&lit, 121, 14),
-            0,
-            "nothing 4 px right of the last stroke"
-        );
+        assert_eq!(at(&lit, 121, 14), 0, "nothing 4 px right of the last stroke");
         assert_eq!(at(&lit, 75, 6), 0, "nothing 4 px above the text");
     }
 
@@ -658,11 +596,7 @@ mod tests {
                 },
             );
             for y in 0..h {
-                assert_eq!(
-                    g[y * w],
-                    0,
-                    "scale {scale}: row {y} is clear at the left edge"
-                );
+                assert_eq!(g[y * w], 0, "scale {scale}: row {y} is clear at the left edge");
                 assert_eq!(g[y * w + w - 1], 0, "scale {scale}: and at the right edge");
             }
             let first = (0..w).position(|x| g[h / 2 * w + x] > 0).unwrap();
@@ -677,10 +611,8 @@ mod tests {
     #[test]
     fn three_boxes_spread_like_the_gaussian() {
         for sigma in [4.5, 5.0, 9.0, 10.0, 15.0] {
-            let var: f32 = box_radii(sigma)
-                .iter()
-                .map(|&r| ((2 * r + 1).pow(2) - 1) as f32 / 12.0)
-                .sum();
+            let var: f32 =
+                box_radii(sigma).iter().map(|&r| ((2 * r + 1).pow(2) - 1) as f32 / 12.0).sum();
             assert!(
                 (var.sqrt() - sigma).abs() < 0.2,
                 "sigma {sigma}: the boxes spread {}",
@@ -733,14 +665,7 @@ mod tests {
         for (name, shape, active, scale) in cases {
             let g = glow_alpha(
                 shape,
-                &GlowMask {
-                    coverage: &m,
-                    width: w,
-                    height: h,
-                    rows: (2, 28),
-                    active,
-                    scale,
-                },
+                &GlowMask { coverage: &m, width: w, height: h, rows: (2, 28), active, scale },
             );
             let fnv = g.iter().fold(0xcbf29ce484222325u64, |f, &b| {
                 (f ^ u64::from(b)).wrapping_mul(0x100000001b3)
@@ -754,13 +679,7 @@ mod tests {
     fn a_byte_rounds_half_away_from_zero_as_f32_round_does() {
         for k in 0..=255u8 {
             let k = f32::from(k);
-            for v in [
-                k,
-                k + 0.5,
-                (k + 0.5).next_down(),
-                (k + 0.5).next_up(),
-                k.next_up(),
-            ] {
+            for v in [k, k + 0.5, (k + 0.5).next_down(), (k + 0.5).next_up(), k.next_up()] {
                 if v <= 255.0 {
                     assert_eq!(round_byte(v), v.round() as u8, "{v}");
                 }
@@ -775,9 +694,7 @@ mod tests {
     #[test]
     fn the_running_dilation_is_the_window_maximum() {
         let (w, h) = (37, 11);
-        let src: Vec<f32> = (0..w * h)
-            .map(|i| ((i * 7919) % 101) as f32 / 100.0)
-            .collect();
+        let src: Vec<f32> = (0..w * h).map(|i| ((i * 7919) % 101) as f32 / 100.0).collect();
         for r in [1, 3, 4, 8, 20] {
             let want = dilate_naive(&src, w, h, r);
             let mut got = src.clone();
@@ -798,9 +715,8 @@ mod tests {
         let text: Vec<f32> = m.coverage.iter().map(|&c| c as f32 / 255.0).collect();
         let d = dilate_naive(&text, w, h, (shape.spread * m.scale) as usize);
         let r = (4.0 * sigma + 0.5) as i32;
-        let k: Vec<f32> = (-r..=r)
-            .map(|i| (-(i * i) as f32 / (2.0 * sigma * sigma)).exp())
-            .collect();
+        let k: Vec<f32> =
+            (-r..=r).map(|i| (-(i * i) as f32 / (2.0 * sigma * sigma)).exp()).collect();
         let sum: f32 = k.iter().sum();
         let blur = |src: &[f32], dx: usize, dy: usize| -> Vec<f32> {
             let mut out = vec![0.0; w * h];
@@ -872,25 +788,18 @@ mod tests {
         let (a, b) = (words(&[(30, 120)]), words(&[(30, 90)]));
         let first = get(&mut cache, &mask(&a, true));
         let again = get(&mut cache, &mask(&a, true));
-        assert!(
-            Arc::ptr_eq(&first, &again),
-            "the same title gets the kept glow"
-        );
+        assert!(Arc::ptr_eq(&first, &again), "the same title gets the kept glow");
         get(&mut cache, &mask(&a, false));
         get(&mut cache, &mask(&b, true));
-        let maximized = GlowMask {
-            rows: (0, 20),
-            ..mask(&a, true)
-        };
+        let maximized = GlowMask { rows: (0, 20), ..mask(&a, true) };
         get(&mut cache, &maximized);
         get(&mut cache, &mask(&a, true));
         assert_eq!(computed, 4, "one per title, state and row span");
         assert_eq!(cache.entries.len(), 4);
 
         // Past its capacity the least recently used glow goes.
-        let others: Vec<Vec<u8>> = (0..GLOW_CACHE_CAP)
-            .map(|i| words(&[(10 + i, 20 + i)]))
-            .collect();
+        let others: Vec<Vec<u8>> =
+            (0..GLOW_CACHE_CAP).map(|i| words(&[(10 + i, 20 + i)])).collect();
         for o in &others {
             cache.get(&mask(o, true), |m| glow_alpha(&GLOW, m));
         }
@@ -907,37 +816,22 @@ mod tests {
     fn every_taskbar_part_has_its_size() {
         let s = Settings::default();
         let states = |p: PartImage| (p.states.len(), p.atlas.width, p.atlas.height);
-        assert_eq!(
-            states(bar::taskbar(&s, 40, 1)),
-            (1, 106, 40),
-            "the bar: left end and middle"
-        );
+        assert_eq!(states(bar::taskbar(&s, 40, 1)), (1, 106, 40), "the bar: left end and middle");
         assert_eq!(states(start_button(&s, 1)), (3, 54, 3 * 40));
-        assert_eq!(
-            bar::tray_area(&s, 40, 1).sizing,
-            Insets::new(bar::TRAY_RAMP, 2, 0, 0)
-        );
+        assert_eq!(bar::tray_area(&s, 40, 1).sizing, Insets::new(bar::TRAY_RAMP, 2, 0, 0));
     }
 
     #[test]
     fn every_small_bar_part_has_its_size() {
         let parts = small_bar(&Settings::default(), 1);
         let states = |p: &PartImage| (p.states.clone(), p.atlas.width, p.atlas.height);
-        let (n, h, c, ch, p) = (
-            State::Normal,
-            State::Hot,
-            State::Checked,
-            State::CheckedHot,
-            State::Pressed,
-        );
+        let (n, h, c, ch, p) =
+            (State::Normal, State::Hot, State::Checked, State::CheckedHot, State::Pressed);
         let want = [
             (Part::Taskbar, (vec![n], 106u32, 30u32)),
             (Part::StartButton, (vec![n, h, p], 54, 90)),
             (Part::StartAbove, (vec![n, h, p], 54, 39)),
-            (
-                Part::TaskButton,
-                (vec![n, h, c, ch, p, State::Attention], 44, 180),
-            ),
+            (Part::TaskButton, (vec![n, h, c, ch, p, State::Attention], 44, 180)),
             (Part::TaskStack, (vec![n, n, c, c], 16, 30)),
             (Part::TrayArea, (vec![n], bar::TRAY_RAMP as u32 + 2, 30)),
             (Part::ShowDesktop, (vec![n, h], 15, 60)),
@@ -953,10 +847,7 @@ mod tests {
         }
         assert_eq!(parts[3].1.sizing, Insets::new(4, 3, 4, 3));
         let (last, tile) = parts.last().unwrap();
-        assert_eq!(
-            (*last, tile.sizing),
-            (Part::PagerTile, Insets::new(4, 3, 4, 3))
-        );
+        assert_eq!((*last, tile.sizing), (Part::PagerTile, Insets::new(4, 3, 4, 3)));
         assert_eq!(parts[5].1.sizing, Insets::new(bar::TRAY_RAMP, 2, 0, 0));
     }
 
@@ -984,11 +875,7 @@ mod tests {
             None,
             "a pink under 0.25 saturation counts as grey"
         );
-        assert_eq!(
-            dominant_colour(&two_halves(red, 255, grey)),
-            Some(red),
-            "half red, half grey"
-        );
+        assert_eq!(dominant_colour(&two_halves(red, 255, grey)), Some(red), "half red, half grey");
         assert_eq!(
             dominant_colour(&two_halves(red, 199, grey)),
             None,
@@ -1009,30 +896,19 @@ mod tests {
 
     #[test]
     fn an_opaque_bar_is_opaque_and_its_parts_draw_over_it() {
-        let s = Settings {
-            transparency: false,
-            ..Settings::default()
-        };
+        let s = Settings { transparency: false, ..Settings::default() };
         let big = bar::taskbar(&s, 40, 1);
         for (x, y) in [(0, 0), (50, 1), (20, 20), (105, 39)] {
             assert_eq!(big.atlas.get(x, y) >> 24, 0xFF, "({x}, {y})");
         }
-        assert_eq!(
-            big.atlas.get(105, 20),
-            0xFFB2_CCE7,
-            "plain glass is (179, 207, 232)"
-        );
+        assert_eq!(big.atlas.get(105, 20), 0xFFB2_CCE7, "plain glass is (179, 207, 232)");
         let small = bar::taskbar(&s, 30, 1);
         for (x, y) in [(0, 0), (50, 1), (20, 15), (105, 29)] {
             assert_eq!(small.atlas.get(x, y) >> 24, 0xFF, "small ({x}, {y})");
         }
         let small_strip = bar::show_desktop(&s, 30, 1);
         for (x, y) in [(0, 0), (7, 15), (14, 59)] {
-            assert_eq!(
-                small_strip.atlas.get(x, y) >> 24,
-                0xFF,
-                "small strip ({x}, {y})"
-            );
+            assert_eq!(small_strip.atlas.get(x, y) >> 24, 0xFF, "small strip ({x}, {y})");
         }
     }
 
@@ -1061,12 +937,7 @@ mod tests {
     fn ruby(transparency: bool) -> Settings {
         let w = crate::glass::SWATCHES[7];
         assert_eq!(w.name, "ruby");
-        Settings {
-            color: w.color,
-            intensity: w.intensity,
-            transparency,
-            ..Settings::default()
-        }
+        Settings { color: w.color, intensity: w.intensity, transparency, ..Settings::default() }
     }
 
     #[test]
@@ -1074,20 +945,10 @@ mod tests {
         let s = ruby(true);
         let (sky, red) = (caption(&Settings::default(), 1), caption(&s, 1));
         let [r, g, b] = rgb_over_grey(px(&red, State::Normal, END + 1, 10));
-        assert!(
-            r > g + 60 && r > b + 60,
-            "red glass over grey: ({r}, {g}, {b})"
-        );
+        assert!(r > g + 60 && r > b + 60, "red glass over grey: ({r}, {g}, {b})");
         let [r, g, b] = rgb_over_grey(px(&red, State::Inactive, END + 1, 10));
-        assert!(
-            r > b + 20,
-            "the inactive glass reddens too: ({r}, {g}, {b})"
-        );
-        assert_eq!(
-            px(&red, State::Normal, 0, 0),
-            0,
-            "the cut corner stays clear"
-        );
+        assert!(r > b + 20, "the inactive glass reddens too: ({r}, {g}, {b})");
+        assert_eq!(px(&red, State::Normal, 0, 0), 0, "the cut corner stays clear");
         let outline = |c: &PartImage| rgb_over_grey(px(c, State::Normal, 100, 0));
         let (a, b) = (outline(&sky), outline(&red));
         assert!(
@@ -1116,10 +977,7 @@ mod tests {
     #[test]
     fn the_orb_on_either_bar_takes_the_glass_colour() {
         let (d, s) = (Settings::default(), ruby(true));
-        assert_ne!(
-            start_button(&d, 1).atlas.pixels,
-            start_button(&s, 1).atlas.pixels
-        );
+        assert_ne!(start_button(&d, 1).atlas.pixels, start_button(&s, 1).atlas.pixels);
         let (small_d, small_s) = (small_bar(&d, 1), small_bar(&s, 1));
         for i in [1, 2] {
             assert_ne!(

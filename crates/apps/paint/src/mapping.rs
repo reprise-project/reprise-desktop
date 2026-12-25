@@ -60,11 +60,7 @@ impl Map {
     /// The picture at `zoom` with its top-left at logical `origin`.
     pub fn new(d: f64, zoom: Zoom, origin: (i32, i32)) -> Map {
         let at = |v: i32| (f64::from(v) * d).round() as i32;
-        Map {
-            d,
-            zoom,
-            origin: (at(origin.0), at(origin.1)),
-        }
+        Map { d, zoom, origin: (at(origin.0), at(origin.1)) }
     }
 
     /// Logical px per picture px.
@@ -80,10 +76,7 @@ impl Map {
     /// The picture px at device px `(x, y)`, below 100% the first one in it; off the picture too.
     pub fn picture_of(&self, (x, y): (i32, i32)) -> (i32, i32) {
         let Zoom { p, q } = self.zoom;
-        (
-            (x - self.origin.0).div_euclid(p) * q,
-            (y - self.origin.1).div_euclid(p) * q,
-        )
+        ((x - self.origin.0).div_euclid(p) * q, (y - self.origin.1).div_euclid(p) * q)
     }
 
     /// `at` is in logical px, off the picture too.
@@ -97,12 +90,7 @@ impl Map {
         let from = |v: i32| v.div_euclid(q) * p;
         let to = |v: i32| (v + q - 1).div_euclid(q) * p;
         let (x, y) = (from(r.x), from(r.y));
-        Rect::new(
-            self.origin.0 + x,
-            self.origin.1 + y,
-            to(r.right()) - x,
-            to(r.bottom()) - y,
-        )
+        Rect::new(self.origin.0 + x, self.origin.1 + y, to(r.right()) - x, to(r.bottom()) - y)
     }
 
     /// The edges are rounded to the nearest logical px.
@@ -169,10 +157,7 @@ mod tests {
             }
             let r = Rect::new(2, 3, 4, 5);
             let z = zoom;
-            assert_eq!(
-                m.logical_rect(r),
-                Rect::new(10 + 2 * z, 20 + 3 * z, 4 * z, 5 * z)
-            );
+            assert_eq!(m.logical_rect(r), Rect::new(10 + 2 * z, 20 + 3 * z, 4 * z, 5 * z));
         }
     }
 
@@ -181,9 +166,6 @@ mod tests {
         let m = Map::new(2.0, Zoom::times(1), (10, 20));
         assert_eq!(m.picture_at((10.25, 20.25)), (0, 0));
         assert_eq!(m.picture_at((10.75, 20.75)), (1, 1));
-        assert_eq!(
-            m.logical_rect(Rect::new(0, 0, 8, 6)),
-            Rect::new(10, 20, 4, 3)
-        );
+        assert_eq!(m.logical_rect(Rect::new(0, 0, 8, 6)), Rect::new(10, 20, 4, 3));
     }
 }

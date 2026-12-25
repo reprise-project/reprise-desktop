@@ -13,13 +13,9 @@ fn command_node(cmd: &Command, r: crate::raster::Rect, open: bool) -> accesskit:
             Toggled::from(*on || cmd.latched),
             cmd.enabled,
         ),
-        Kind::Check(on) => access::toggle(
-            Role::CheckBox,
-            r,
-            &cmd.label,
-            Toggled::from(*on),
-            cmd.enabled,
-        ),
+        Kind::Check(on) => {
+            access::toggle(Role::CheckBox, r, &cmd.label, Toggled::from(*on), cmd.enabled)
+        }
         Kind::Swatches { .. } => access::named(Role::Group, r, &cmd.label),
         Kind::Button | Kind::Menu(_) | Kind::Split(_) => {
             access::button(r, &cmd.label, cmd.live(Piece::Main), false)
@@ -61,21 +57,13 @@ fn group_nodes(
         ids.insert(t, tree.push(parent, ("group", g), n));
         return;
     }
-    let gid = tree.push(
-        parent,
-        ("group", g),
-        access::named(Role::Group, gl.bounds, &group.label),
-    );
+    let gid = tree.push(parent, ("group", g), access::named(Role::Group, gl.bounds, &group.label));
     for (i, (cmd, slot)) in group.commands.iter().zip(&gl.slots).enumerate() {
         let t = Target::command(g, i);
         let id = tree.push(gid, ("command", i), command_node(cmd, slot.main, open(t)));
         ids.insert(t, id);
         if let Some(d) = slot.drop {
-            let dt = Target::Command {
-                group: g,
-                command: i,
-                piece: Piece::Drop,
-            };
+            let dt = Target::Command { group: g, command: i, piece: Piece::Drop };
             let name = tr!("ribbon-options", command = cmd.label.clone());
             let mut n = access::button(d, &name, cmd.enabled, false);
             n.set_has_popup(HasPopup::Menu);
@@ -84,11 +72,7 @@ fn group_nodes(
         }
         if let Kind::Swatches { colors, .. } = &cmd.kind {
             for (k, ((_, name), r)) in colors.iter().zip(&slot.swatches).enumerate() {
-                let st = Target::Command {
-                    group: g,
-                    command: i,
-                    piece: Piece::Swatch(k),
-                };
+                let st = Target::Command { group: g, command: i, piece: Piece::Swatch(k) };
                 let n = access::button(*r, name, cmd.enabled, false);
                 ids.insert(st, tree.push(id, ("swatch", k), n));
             }
@@ -99,11 +83,8 @@ fn group_nodes(
 /// Returns the node the keyboard is on: the open menu's row, the focused button or the ribbon.
 pub fn access(rb: &Ribbon, l: &Layout, tree: &mut Tree, parent: NodeId) -> NodeId {
     let mut ids: HashMap<Target, NodeId> = HashMap::new();
-    let root = tree.push(
-        parent,
-        "ribbon",
-        access::titled(Role::Group, l.bounds, &tr!("ribbon-name")),
-    );
+    let root =
+        tree.push(parent, "ribbon", access::titled(Role::Group, l.bounds, &tr!("ribbon-name")));
     let mut app = access::button(l.app, &rb.app_label, true, false);
     app.set_has_popup(HasPopup::Menu);
     app.set_expanded(rb.menu.as_ref().is_some_and(|m| m.from == Target::App));

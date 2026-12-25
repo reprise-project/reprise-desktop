@@ -23,13 +23,7 @@ impl Unit {
         }
     }
 
-    const ALL: [Unit; 5] = [
-        Unit::Celsius,
-        Unit::Rpm,
-        Unit::Volts,
-        Unit::Watts,
-        Unit::Amps,
-    ];
+    const ALL: [Unit; 5] = [Unit::Celsius, Unit::Rpm, Unit::Volts, Unit::Watts, Unit::Amps];
 
     /// "45.0 °C", "1,200 RPM", "1.23 V", "6.5 W", "0.50 A".
     pub fn text(self, v: f64) -> String {
@@ -76,10 +70,7 @@ pub struct Chip {
 
 impl Chip {
     pub fn first(&self, unit: Unit) -> Option<f64> {
-        self.readings
-            .iter()
-            .find(|r| r.unit == unit)
-            .map(|r| r.value)
+        self.readings.iter().find(|r| r.unit == unit).map(|r| r.value)
     }
 }
 
@@ -133,12 +124,7 @@ pub fn scan(root: &Path) -> Vec<ChipLayout> {
     let mut chips: Vec<(u32, ChipLayout)> = dir
         .flatten()
         .filter_map(|e| {
-            let n: u32 = e
-                .file_name()
-                .to_str()?
-                .strip_prefix("hwmon")?
-                .parse()
-                .ok()?;
+            let n: u32 = e.file_name().to_str()?.strip_prefix("hwmon")?.parse().ok()?;
             let at = class.join(e.file_name());
             let files: Vec<String> = std::fs::read_dir(&at)
                 .ok()?
@@ -153,11 +139,7 @@ pub fn scan(root: &Path) -> Vec<ChipLayout> {
             let name = super::read_trim(&at.join("name")).unwrap_or_else(|| format!("hwmon{n}"));
             Some((
                 n,
-                ChipLayout {
-                    name,
-                    device: std::fs::canonicalize(at.join("device")).ok(),
-                    inputs,
-                },
+                ChipLayout { name, device: std::fs::canonicalize(at.join("device")).ok(), inputs },
             ))
         })
         .collect();
@@ -190,12 +172,7 @@ pub fn read(chips: &[ChipLayout]) -> Vec<Chip> {
                     })
                     .collect()
             };
-            Chip {
-                name: c.name.clone(),
-                device: c.device.clone(),
-                asleep,
-                readings,
-            }
+            Chip { name: c.name.clone(), device: c.device.clone(), asleep, readings }
         })
         .collect()
 }
@@ -223,11 +200,7 @@ mod tests {
             r,
             6,
             "k10temp",
-            &[
-                ("temp1_input", "45250"),
-                ("temp1_label", "Tctl"),
-                ("temp3_input", "40000"),
-            ],
+            &[("temp1_input", "45250"), ("temp1_label", "Tctl"), ("temp3_input", "40000")],
         );
         chip(
             r,
@@ -245,11 +218,7 @@ mod tests {
             r,
             5,
             "amdgpu",
-            &[
-                ("in0_input", "1218"),
-                ("in0_label", "vddgfx"),
-                ("power1_average", "6500000"),
-            ],
+            &[("in0_input", "1218"), ("in0_label", "vddgfx"), ("power1_average", "6500000")],
         );
         let gpu = r.join("sys/devices/pci0000:00/0000:07:00.0");
         std::fs::create_dir_all(&gpu).unwrap();
@@ -259,27 +228,16 @@ mod tests {
         assert_eq!(names, ["thinkpad", "amdgpu", "k10temp"], "AC has no inputs");
         let chips = read(&layout);
         let got = |c: &Chip| -> Vec<(String, String)> {
-            (c.readings.iter())
-                .map(|x| (x.label.clone(), x.unit.text(x.value)))
-                .collect()
+            (c.readings.iter()).map(|x| (x.label.clone(), x.unit.text(x.value))).collect()
         };
         let pairs = |v: &[(&str, &str)]| -> Vec<(String, String)> {
-            v.iter()
-                .map(|(a, b)| (a.to_string(), b.to_string()))
-                .collect()
+            v.iter().map(|(a, b)| (a.to_string(), b.to_string())).collect()
         };
         assert_eq!(
             got(&chips[0]),
-            pairs(&[
-                ("CPU", "51.0 \u{b0}C"),
-                ("fan1", "2,950 RPM"),
-                ("fan2", "0 RPM")
-            ])
+            pairs(&[("CPU", "51.0 \u{b0}C"), ("fan1", "2,950 RPM"), ("fan2", "0 RPM")])
         );
-        assert_eq!(
-            got(&chips[1]),
-            pairs(&[("vddgfx", "1.22 V"), ("power1", "6.5 W")])
-        );
+        assert_eq!(got(&chips[1]), pairs(&[("vddgfx", "1.22 V"), ("power1", "6.5 W")]));
         assert_eq!(chips[1].device, Some(std::fs::canonicalize(&gpu).unwrap()));
         assert_eq!(chips[2].first(Unit::Celsius), Some(45.25));
         assert_eq!(got(&chips[2])[1].0, "temp3");
@@ -289,12 +247,7 @@ mod tests {
     fn a_sleeping_device_is_not_read_and_a_failing_input_is_left_out() {
         let root = tempfile::tempdir().unwrap();
         let r = root.path();
-        let d = chip(
-            r,
-            1,
-            "amdgpu",
-            &[("temp1_input", "50000"), ("temp2_input", "x")],
-        );
+        let d = chip(r, 1, "amdgpu", &[("temp1_input", "50000"), ("temp2_input", "x")]);
         let layout = scan(r);
         assert_eq!(read(&layout)[0].readings.len(), 1);
         let dev = r.join("dev");

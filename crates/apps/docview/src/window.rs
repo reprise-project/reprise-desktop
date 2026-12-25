@@ -15,12 +15,7 @@ impl Viewer {
 
     pub(crate) fn bar_layout(&self, ctx: &Ctx) -> menubar::Layout {
         self.bar
-            .layout(
-                &ctx.text,
-                ctx.theme.fonts.size_px,
-                self.client(ctx),
-                &ctx.theme.controls(),
-            )
+            .layout(&ctx.text, ctx.theme.fonts.size_px, self.client(ctx), &ctx.theme.controls())
             .reaching(ctx.menu_within())
     }
 
@@ -45,10 +40,7 @@ impl Viewer {
 
     pub(crate) fn draw_main(&mut self, c: &mut Canvas, ctx: &Ctx) {
         self.scale = c.scale().max(1);
-        let paint = Paint {
-            s: 1,
-            ..ctx.theme.paint()
-        };
+        let paint = Paint { s: 1, ..ctx.theme.paint() };
         c.fill_rect(self.client(ctx), ctx.theme.colors.button_face);
         if let Some(page) = self.resume.take() {
             self.go_to(page, ctx);
@@ -75,9 +67,7 @@ impl Viewer {
         self.sync_menus();
         // A menu the compositor dismissed empties `command_menu` without an event here.
         self.tools.bar.more_held = self.command_menu.is_some();
-        let jobs: Vec<Job> = (wants.into_iter().map(Job::Draw))
-            .chain(self.text_jobs())
-            .collect();
+        let jobs: Vec<Job> = (wants.into_iter().map(Job::Draw)).chain(self.text_jobs()).collect();
         self.want(jobs);
         let px = ctx.theme.fonts.size_px;
         if let Some((bar, r)) = self.status(ctx) {
@@ -121,11 +111,7 @@ impl Viewer {
             return [String::new(), String::new()];
         };
         [
-            tr!(
-                "status-page",
-                page = (self.current + 1).min(n).to_string(),
-                count = n.to_string()
-            ),
+            tr!("status-page", page = (self.current + 1).min(n).to_string(), count = n.to_string()),
             tr!("zoom", percent = (ratio * 100.0).round().to_string()),
         ]
     }
@@ -135,12 +121,8 @@ impl Viewer {
             return None;
         }
         let [page, zoom] = self.status_texts(ctx);
-        let panel = |text: String, width: i32| Panel {
-            text,
-            width,
-            pad: statusbar::TEXT_PAD,
-            icon: None,
-        };
+        let panel =
+            |text: String, width: i32| Panel { text, width, pad: statusbar::TEXT_PAD, icon: None };
         let bar = StatusBar {
             panels: vec![panel(page, 0), panel(zoom, ZOOM_PANEL)],
             grip: !ctx.maximized,

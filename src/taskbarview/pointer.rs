@@ -222,11 +222,7 @@ impl State {
                     self.bar_along(b, f64::from(at.0), f64::from(at.1)) - b.layout.to_along(*g).x;
                 let band = b.layout.band_at_grip(i);
                 let edge = b.layout.edge;
-                self.interaction = Interaction::Band {
-                    bar: tree,
-                    band,
-                    dx,
-                };
+                self.interaction = Interaction::Band { bar: tree, band, dx };
                 self.set_cursor(crate::taskbar::grip_cursor(edge));
             }
             TaskbarHit::Nothing if button == BTN_LEFT && !self.bar_shared.locked => {
@@ -255,9 +251,7 @@ impl State {
             }
             return;
         }
-        let Some(wins) = self
-            .bar(tree)
-            .and_then(|b| b.slots.get(i).map(|s| s.windows.clone()))
+        let Some(wins) = self.bar(tree).and_then(|b| b.slots.get(i).map(|s| s.windows.clone()))
         else {
             return;
         };
@@ -279,11 +273,7 @@ impl State {
     pub fn taskbar_press_moved(&mut self) {
         let p = self.pointer_location();
         match self.interaction {
-            Interaction::Band {
-                bar: tree,
-                band,
-                dx,
-            } => {
+            Interaction::Band { bar: tree, band, dx } => {
                 let Some(b) = self.bar(tree) else { return };
                 let at = self.bar_along(b, p.x, p.y);
                 let next = b.layout.drag_band(self.bar_shared.bands, band, at - dx);
@@ -292,14 +282,7 @@ impl State {
                     self.redraw_taskbars();
                 }
             }
-            Interaction::TaskPress {
-                bar: tree,
-                key,
-                along0,
-                grab,
-                dragging,
-                listed,
-            } => {
+            Interaction::TaskPress { bar: tree, key, along0, grab, dragging, listed } => {
                 // A click that slips off a button onto its own bar's pager is no drop.
                 let travelled = self
                     .bar(tree)
@@ -351,14 +334,8 @@ impl State {
                     .bar(tree)
                     .and_then(|b| crate::taskbar::task_key(&b.slots, button))
                     .unwrap_or(key);
-                self.interaction = Interaction::TaskPress {
-                    bar: tree,
-                    key,
-                    along0,
-                    grab,
-                    dragging: true,
-                    listed,
-                };
+                self.interaction =
+                    Interaction::TaskPress { bar: tree, key, along0, grab, dragging: true, listed };
                 self.slide_follow(tree, key, grab);
                 if !dragging {
                     if let Some(b) = self.bar_mut(tree) {
@@ -371,13 +348,7 @@ impl State {
             Interaction::TrayPress { bar, p0, dragging } => {
                 crate::tray::drag::moved(self, bar, p0, dragging)
             }
-            Interaction::QuickPress {
-                bar: tree,
-                index,
-                p0,
-                grab,
-                dragging,
-            } => {
+            Interaction::QuickPress { bar: tree, index, p0, grab, dragging } => {
                 let Some(b) = self.bar(tree) else { return };
                 let moved = b.layout.quick_drag(p.x - p0.0, p.y - p0.1);
                 if !dragging && (self.bar_shared.locked || moved < DRAG_PX) {
@@ -394,20 +365,14 @@ impl State {
                 let (lx, ly) = self.bar_local(b, p.x, p.y);
                 let slot = b.layout.drop_slot(lx, ly);
                 let output = b.output.clone();
-                self.interaction = Interaction::QuickPress {
-                    bar: tree,
-                    index,
-                    p0,
-                    grab,
-                    dragging: true,
-                };
+                self.interaction =
+                    Interaction::QuickPress { bar: tree, index, p0, grab, dragging: true };
                 if !dragging {
                     self.quick_ghost_start(&output, index);
                 }
                 if let Some(ghost) = self.bar_shared.quick_ghost {
                     let outputs =
-                        self.scene
-                            .move_on_outputs(ghost, p.x as i32 - grab.0, p.y as i32 - grab.1);
+                        self.scene.move_on_outputs(ghost, p.x as i32 - grab.0, p.y as i32 - grab.1);
                     self.redraw_nodes(outputs, &[]);
                 }
                 let Some(b) = self.bar_mut(tree) else { return };
@@ -429,12 +394,7 @@ impl State {
                 self.interaction = Interaction::Idle;
                 self.save_taskbar_state();
             }
-            Interaction::TaskPress {
-                bar: tree,
-                key,
-                dragging: true,
-                ..
-            } => {
+            Interaction::TaskPress { bar: tree, key, dragging: true, .. } => {
                 let drop = self.end_pager_drop();
                 self.interaction = Interaction::Idle;
                 let before = std::mem::take(&mut self.bar_shared.row_before);
@@ -450,12 +410,7 @@ impl State {
                 }
                 crate::taskpreview::release(self);
             }
-            Interaction::TaskPress {
-                bar: tree,
-                key,
-                listed,
-                ..
-            } => {
+            Interaction::TaskPress { bar: tree, key, listed, .. } => {
                 if let Some(n) = self.end_pager_drop() {
                     self.interaction = Interaction::Idle;
                     self.redraw_taskbar(tree);
@@ -479,12 +434,7 @@ impl State {
                 }
                 crate::taskpreview::release(self);
             }
-            Interaction::QuickPress {
-                bar: tree,
-                index,
-                dragging,
-                ..
-            } => {
+            Interaction::QuickPress { bar: tree, index, dragging, .. } => {
                 self.interaction = Interaction::Idle;
                 self.quick_ghost_end();
                 let p = self.pointer_location();
@@ -518,11 +468,7 @@ impl State {
 
     pub fn cancel_taskbar_press(&mut self, was: Interaction) {
         match was {
-            Interaction::TaskPress {
-                bar: tree,
-                dragging: true,
-                ..
-            } => {
+            Interaction::TaskPress { bar: tree, dragging: true, .. } => {
                 self.end_pager_drop();
                 self.slide_release(tree);
                 self.quick_store_order();
@@ -597,17 +543,13 @@ impl State {
             return i;
         };
         self.slide_row_moved(tree, &before, &order, key);
-        self.bar(tree)
-            .and_then(|b| crate::taskbar::find_task(&b.slots, &key))
-            .unwrap_or(i)
+        self.bar(tree).and_then(|b| crate::taskbar::find_task(&b.slots, &key)).unwrap_or(i)
     }
 
     /// `order` holds the old indices in new order.
     fn reorder_pins(&mut self, order: &[usize]) {
-        let mut old: Vec<Option<QuickItem>> = std::mem::take(&mut self.quicklaunch)
-            .into_iter()
-            .map(Some)
-            .collect();
+        let mut old: Vec<Option<QuickItem>> =
+            std::mem::take(&mut self.quicklaunch).into_iter().map(Some).collect();
         self.quicklaunch = order.iter().filter_map(|&k| old[k].take()).collect();
         self.bar_shared.quick_moved = true;
         self.pins_reordered(order);
@@ -619,9 +561,7 @@ impl State {
             windows: (self.windows.iter())
                 .map(|w| (w.id, w.anchor, w.seq, w.restored_rank))
                 .collect(),
-            dialogs: (self.dialogs.views.iter())
-                .map(|v| (v.id, v.anchor, v.seq))
-                .collect(),
+            dialogs: (self.dialogs.views.iter()).map(|v| (v.id, v.anchor, v.seq)).collect(),
         }
     }
 
@@ -697,11 +637,7 @@ impl State {
             let seq = crate::taskbar::next_seq();
             // In row order, so a run keeps its order.
             for (n, w) in wins.into_iter().filter(|w| live.contains(w)).enumerate() {
-                let seq = if n == 0 {
-                    seq
-                } else {
-                    crate::taskbar::next_seq()
-                };
+                let seq = if n == 0 { seq } else { crate::taskbar::next_seq() };
                 if let Some(win) = self.win_mut(w) {
                     win.anchor = anchor;
                     win.seq = seq;
@@ -743,10 +679,9 @@ impl State {
             return None;
         }
         match self.scene_hit(self.pointer_location()) {
-            Hit::Taskbar {
-                bar,
-                hit: TaskbarHit::Pager(n),
-            } if n != self.desktops.current => Some((bar, n)),
+            Hit::Taskbar { bar, hit: TaskbarHit::Pager(n) } if n != self.desktops.current => {
+                Some((bar, n))
+            }
             _ => None,
         }
     }
@@ -784,11 +719,7 @@ impl State {
 
     /// The callers redraw the bars afterwards.
     pub fn end_task_press_for(&mut self, w: WindowId) {
-        let Interaction::TaskPress {
-            key: TaskKey::Window(x),
-            dragging,
-            ..
-        } = self.interaction
+        let Interaction::TaskPress { key: TaskKey::Window(x), dragging, .. } = self.interaction
         else {
             return;
         };
@@ -888,9 +819,7 @@ impl State {
             self.focus_dialog(id);
             return;
         }
-        let Some(wins) = self
-            .bar(tree)
-            .and_then(|b| b.slots.get(i).map(|s| s.windows.clone()))
+        let Some(wins) = self.bar(tree).and_then(|b| b.slots.get(i).map(|s| s.windows.clone()))
         else {
             return;
         };
@@ -958,10 +887,7 @@ impl State {
     }
 
     fn task_button_launch(&mut self, tree: TreeId, i: usize) {
-        if let Some(k) = self
-            .bar(tree)
-            .and_then(|b| b.slots.get(i).and_then(|s| s.pin))
-        {
+        if let Some(k) = self.bar(tree).and_then(|b| b.slots.get(i).and_then(|s| s.pin)) {
             self.run_quick(k);
         }
     }
@@ -1051,9 +977,7 @@ impl State {
     }
 
     pub fn taskbar_scene_hit(&self, tree: TreeId, x: f64, y: f64) -> Hit {
-        let hit = self
-            .bar(tree)
-            .map_or(TaskbarHit::Nothing, |b| self.bar_hit(b, x, y));
+        let hit = self.bar(tree).map_or(TaskbarHit::Nothing, |b| self.bar_hit(b, x, y));
         Hit::Taskbar { bar: tree, hit }
     }
 }

@@ -53,11 +53,8 @@ fn take_over(state: &mut State, locked: xkb::ModMask, group: u32, held: Vec<Keyc
         }
         s
     });
-    state.console.keys = Keys {
-        caps_lock: private.as_ref().is_some_and(caps_on),
-        xkb: private,
-        held,
-    };
+    state.console.keys =
+        Keys { caps_lock: private.as_ref().is_some_and(caps_on), xkb: private, held };
 }
 
 /// Lock mode ends: the computer's keys held now come back up unheard, as the seat never had
@@ -147,17 +144,9 @@ pub fn key(state: &mut State, code: Keycode, pressed: bool) {
     let mut mods = ModifiersState::default();
     mods.update_with(&s);
     let press = crate::keyboard::key_press(syms, crate::keys::mask(&mods), pressed);
-    let modes = Modes {
-        locked: true,
-        can_switch_vt: state.backend.is_some(),
-        ..Modes::default()
-    };
+    let modes = Modes { locked: true, can_switch_vt: state.backend.is_some(), ..Modes::default() };
     let route = crate::keyroute::route(&modes, &press, &state.config.keybinds, &[]).route;
-    let direction = if pressed {
-        xkb::KeyDirection::Down
-    } else {
-        xkb::KeyDirection::Up
-    };
+    let direction = if pressed { xkb::KeyDirection::Down } else { xkb::KeyDirection::Up };
     s.update_key(code, direction);
     let held = &mut state.console.keys.held;
     held.retain(|&c| c != code);

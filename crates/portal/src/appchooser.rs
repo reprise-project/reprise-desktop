@@ -54,11 +54,7 @@ pub struct AppChooser {
 
 impl AppChooser {
     pub fn new(frontend: crate::Frontend, link: Option<crate::inputlink::Link>) -> Self {
-        AppChooser {
-            live: Arc::default(),
-            frontend,
-            link,
-        }
+        AppChooser { live: Arc::default(), frontend, link }
     }
 }
 
@@ -91,11 +87,7 @@ impl AppChooser {
                 owner,
                 crate::OnLeave::Stay,
                 move |parent, from, cancel| {
-                    let mut input = crate::access::Input {
-                        parent,
-                        asked_by: Some(from),
-                        ..input
-                    };
+                    let mut input = crate::access::Input { parent, asked_by: Some(from), ..input };
                     if appimage {
                         input = offering(&file, input);
                     }
@@ -177,9 +169,7 @@ impl Input {
             .is_some_and(|(scheme, _)| is_scheme(scheme) && !scheme.eq_ignore_ascii_case("file"));
         let file = match uri.as_deref() {
             Some(uri) if link => middle_cut(&reprisekit::text::shown_exact(uri)),
-            uri => (string("filename"))
-                .or_else(|| uri.map(uri_name))
-                .unwrap_or_default(),
+            uri => (string("filename")).or_else(|| uri.map(uri_name)).unwrap_or_default(),
         };
         let host = (uri.as_deref().filter(|_| link))
             .and_then(uri_host)
@@ -359,11 +349,7 @@ fn uri_name(uri: &str) -> String {
         Some((_, rest)) => rest.find('/').map_or("", |i| &rest[i..]),
         None => uri.split_once(':').map_or(uri, |(_, p)| p),
     };
-    let last = path
-        .trim_end_matches('/')
-        .rsplit('/')
-        .next()
-        .unwrap_or_default();
+    let last = path.trim_end_matches('/').rsplit('/').next().unwrap_or_default();
     String::from_utf8_lossy(&reprisefs::trash::percent_decode(last)).into_owned()
 }
 
@@ -372,11 +358,7 @@ fn ask(input: &Input, updates: mpsc::Receiver<String>, cancel: Arc<AtomicBool>) 
         return Output::default();
     };
     dialog::run_live(&["--appchoose"], &text, updates, &cancel)
-        .and_then(|out| {
-            toml::from_str(&out)
-                .map_err(|e| log::warn!("appchoose answer: {e}"))
-                .ok()
-        })
+        .and_then(|out| toml::from_str(&out).map_err(|e| log::warn!("appchoose answer: {e}")).ok())
         .unwrap_or_default()
 }
 
@@ -424,10 +406,7 @@ mod tests {
                 ("content_type".to_string(), Variant::from(mime)),
             ])
         };
-        let app = options(
-            "file:///home/u/Downloads/My%20App.AppImage",
-            "application/vnd.appimage",
-        );
+        let app = options("file:///home/u/Downloads/My%20App.AppImage", "application/vnd.appimage");
         let wine = || {
             let text = "[Desktop Entry]\nType=Application\nName=Wine\nExec=wine %f\n\
                         MimeType=application/x-ms-dos-executable;\n";
@@ -520,12 +499,7 @@ mod tests {
             more: vec![tr!("noprogram-run"), tr!("noprogram-add")],
             ..plain.clone()
         };
-        for (letter, id) in [
-            ('r', "more0"),
-            ('a', "more1"),
-            ('s', "allow"),
-            ('c', "deny"),
-        ] {
+        for (letter, id) in [('r', "more0"), ('a', "more1"), ('s', "allow"), ('c', "deny")] {
             let pressed = form(&appimage).key(Key::Access(letter));
             assert_eq!(pressed, Event::Pressed(id), "Alt+{letter}");
         }
@@ -535,11 +509,7 @@ mod tests {
     fn the_box_does_nothing_unless_a_button_says_so() {
         use crate::access::Output;
         let flag = |granted, more| {
-            let out = Output {
-                granted,
-                more,
-                ..Default::default()
-            };
+            let out = Output { granted, more, ..Default::default() };
             Pick::of(&out).flag()
         };
         assert_eq!(flag(false, None), None);
@@ -563,11 +533,7 @@ mod tests {
         assert_eq!(uri_name("file:///x/b.txt?x=1"), "b.txt");
         assert_eq!(uri_name("https://host/d/a%20b.pdf#page=2"), "a b.pdf");
         assert_eq!(uri_name("file:///x/dir/"), "dir", "a trailing slash");
-        assert_eq!(
-            uri_name("file:///x/what%3F.txt"),
-            "what?.txt",
-            "an escaped ?"
-        );
+        assert_eq!(uri_name("file:///x/what%3F.txt"), "what?.txt", "an escaped ?");
         assert_eq!(uri_name("file:///"), "", "the root names nothing");
         assert_eq!(uri_name("https://host"), "", "nor does a bare host");
     }
@@ -577,10 +543,7 @@ mod tests {
         let host = |uri: &str| uri_host(uri).unwrap_or_default();
         for (uri, shown) in [
             ("https://example.org/a?b=@c.example", "example.org"),
-            (
-                "https://bank.example:pass@evil.example:8443/",
-                "evil.example",
-            ),
+            ("https://bank.example:pass@evil.example:8443/", "evil.example"),
             ("https://evil.example\\@bank.example/", "evil.example"),
             ("https:evil.example/x", "evil.example"),
             ("https:///evil.example", "evil.example"),
@@ -657,48 +620,31 @@ mod tests {
             last_choice: None,
             asked_by: Asker::process(41),
         };
-        assert_eq!(
-            toml::from_str::<Input>(&toml::to_string(&i).unwrap()).unwrap(),
-            i
-        );
-        let u = Update {
-            choices: vec!["y.desktop".into()],
-        };
-        assert_eq!(
-            toml::from_str::<Update>(&toml::to_string(&u).unwrap()).unwrap(),
-            u
-        );
+        assert_eq!(toml::from_str::<Input>(&toml::to_string(&i).unwrap()).unwrap(), i);
+        let u = Update { choices: vec!["y.desktop".into()] };
+        assert_eq!(toml::from_str::<Update>(&toml::to_string(&u).unwrap()).unwrap(), u);
     }
 
     #[test]
     fn a_pick_answers_ok_with_the_choice_and_its_own_token_before_the_callers() {
         let token = |picks: Option<&str>, callers: Option<&str>| {
-            let out = Output {
-                choice: Some("vim.desktop".into()),
-                token: picks.map(str::to_string),
-            };
+            let out =
+                Output { choice: Some("vim.desktop".into()), token: picks.map(str::to_string) };
             let (_, r) = reply(&out, callers.map(str::to_string));
             (r.get("activation_token")).map(|v| String::try_from(v.clone()).unwrap())
         };
         assert_eq!(token(Some("own"), Some("tok")).as_deref(), Some("own"));
         assert_eq!(token(Some("own"), None).as_deref(), Some("own"));
         assert_eq!(token(None, None), None);
-        let (code, r) = reply(
-            &Output {
-                choice: Some("vim.desktop".into()),
-                token: None,
-            },
-            Some("tok".into()),
-        );
+        let (code, r) =
+            reply(&Output { choice: Some("vim.desktop".into()), token: None }, Some("tok".into()));
         assert_eq!(code, crate::RESPONSE_OK);
         assert_eq!(
-            r.get("choice")
-                .map(|v| String::try_from(v.clone()).unwrap()),
+            r.get("choice").map(|v| String::try_from(v.clone()).unwrap()),
             Some("vim.desktop".into())
         );
         assert_eq!(
-            r.get("activation_token")
-                .map(|v| String::try_from(v.clone()).unwrap()),
+            r.get("activation_token").map(|v| String::try_from(v.clone()).unwrap()),
             Some("tok".into())
         );
     }

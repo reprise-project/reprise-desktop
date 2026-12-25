@@ -14,12 +14,7 @@ use crate::theme::Color;
 const ORB_REST: Orb = Orb {
     ring: [0x8FA3B8, 0x5D7690],
     upper: [(1.0, 0xF2F7FC), (5.0, 0xD9E7F4), (10.5, 0x9CBAD8)],
-    lower: [
-        (11.5, 0x5D8FC4),
-        (12.5, 0x2E64A3),
-        (18.0, 0x3F86CB),
-        (23.0, 0x7FC1EE),
-    ],
+    lower: [(11.5, 0x5D8FC4), (12.5, 0x2E64A3), (18.0, 0x3F86CB), (23.0, 0x7FC1EE)],
     rim: Some(0x8FD8FF),
     arrow: (0xFFFFFF, 0xFF),
     shadow: navrow::ARROW_SHADOW,
@@ -29,12 +24,7 @@ const ORB_REST: Orb = Orb {
 const ORB_HOT: Orb = Orb {
     ring: [0x8FA3B8, 0x4F7FB0],
     upper: [(1.0, 0xF8FBFE), (5.0, 0xE6F1FB), (10.5, 0xADCBE9)],
-    lower: [
-        (11.5, 0x6BA3DC),
-        (12.5, 0x3474BE),
-        (18.0, 0x4C9AE4),
-        (23.0, 0x95D2FA),
-    ],
+    lower: [(11.5, 0x6BA3DC), (12.5, 0x3474BE), (18.0, 0x4C9AE4), (23.0, 0x95D2FA)],
     rim: Some(0xA6E6FF),
     arrow: (0xFFFFFF, 0xFF),
     shadow: navrow::ARROW_SHADOW,
@@ -44,12 +34,7 @@ const ORB_HOT: Orb = Orb {
 const ORB_PRESSED: Orb = Orb {
     ring: [0x7F93A8, 0x3E5F84],
     upper: [(1.0, 0xCBD8E5), (5.0, 0xB4C7DA), (10.5, 0x7C9CBD)],
-    lower: [
-        (11.5, 0x3F6E9F),
-        (12.5, 0x1C4677),
-        (18.0, 0x2C6299),
-        (23.0, 0x4F8CC2),
-    ],
+    lower: [(11.5, 0x3F6E9F), (12.5, 0x1C4677), (18.0, 0x2C6299), (23.0, 0x4F8CC2)],
     rim: None,
     arrow: (0xFFFFFF, 0xFF),
     shadow: navrow::ARROW_SHADOW,
@@ -59,23 +44,15 @@ const ORB_PRESSED: Orb = Orb {
 const ORB_GREYED: Orb = Orb {
     ring: [0x9AABBC, 0x8799AA],
     upper: [(1.0, 0xEEF3F8), (4.0, 0xE2EAF2), (10.5, 0xD6E2EC)],
-    lower: [
-        (11.5, 0xCCDBE8),
-        (13.0, 0xC8D7E5),
-        (18.0, 0xCEDEEC),
-        (23.0, 0xDBE9F7),
-    ],
+    lower: [(11.5, 0xCCDBE8), (13.0, 0xC8D7E5), (18.0, 0xCEDEEC), (23.0, 0xDBE9F7)],
     rim: None,
     arrow: (0xF6F9FC, 0xD0),
     shadow: navrow::ARROW_SHADOW,
     push: 0.0,
 };
 
-const RECENT: RecentInks = RecentInks {
-    fill: 0x3E4E60,
-    line: 0xDDE6EE,
-    greyed: [0xB5C2CF, 0x8C9AAA],
-};
+const RECENT: RecentInks =
+    RecentInks { fill: 0x3E4E60, line: 0xDDE6EE, greyed: [0xB5C2CF, 0x8C9AAA] };
 
 const FIELD_EDGE: [(f64, u32); 2] = [(0.0, 0x575D63), (21.0, 0xA9B4C0)];
 
@@ -88,10 +65,7 @@ const SEARCH: FieldInks = FieldInks {
 
 const SEARCH_CLEAR: ClearInks = ClearInks {
     cross: 0x3B5B7F,
-    boxes: [
-        [0x7DA2CE, 0xF4F9FE, 0xD2E6F8],
-        [0x5A82AF, 0xC9DDF1, 0xB0CDEA],
-    ],
+    boxes: [[0x7DA2CE, 0xF4F9FE, 0xD2E6F8], [0x5A82AF, 0xC9DDF1, 0xB0CDEA]],
 };
 
 const fn px(v: u32) -> Px {
@@ -166,11 +140,8 @@ const DETAILS_LINE: Color = Color::rgb(0x98, 0xB4, 0xC4);
 /// The line's share in the face's first row, and the rows it fades out over.
 const DETAILS_SHADE: f64 = 0.48;
 const DETAILS_SHADE_ROWS: f64 = 8.0;
-const DETAILS_FACE: [Color; 3] = [
-    Color::rgb(0xF2, 0xFB, 0xFE),
-    Color::rgb(0xEC, 0xFB, 0xFE),
-    Color::rgb(0xBC, 0xDA, 0xF0),
-];
+const DETAILS_FACE: [Color; 3] =
+    [Color::rgb(0xF2, 0xFB, 0xFE), Color::rgb(0xEC, 0xFB, 0xFE), Color::rgb(0xBC, 0xDA, 0xF0)];
 /// Where along the pane the face turns from its middle colour to its right end's.
 const DETAILS_TURN: f64 = 0.45;
 /// The lit bands' width at the pane's right end, and the white a band at [`streak::ONYX_PEAK`] lays
@@ -208,12 +179,10 @@ pub(super) fn restyle(st: crate::style::Style, s: &Settings, d: i32) -> crate::s
         (Part::SearchClear, |d| navrow::clear_part(&SEARCH_CLEAR, d)),
         (Part::CrumbField, |d| crumbs::field_part(&CRUMB_FIELD, d)),
     ];
-    let st = kept.into_iter().fold(st, |st, (part, paint)| {
-        st.with_painted(part, move || paint(d))
-    });
-    let st = darkened.into_iter().fold(st, |st, (part, paint)| {
-        st.with_painted(part, move || remap(paint(d)))
-    });
+    let st = kept.into_iter().fold(st, |st, (part, paint)| st.with_painted(part, move || paint(d)));
+    let st = darkened
+        .into_iter()
+        .fold(st, |st, (part, paint)| st.with_painted(part, move || remap(paint(d))));
     let mode = s.mode;
     st.with_painted(Part::CommandBar, move || band(mode, d))
         .with_painted(Part::CommandButton, move || boxes(mode, d))
@@ -225,11 +194,7 @@ pub(super) fn restyle(st: crate::style::Style, s: &Settings, d: i32) -> crate::s
             docstrip::parts(&docstrip::ONYX, mode, d).into()
         })
         // The close box's and new-tab part's glyph ink; the tab's label keeps the button text.
-        .with_text_color(
-            Part::DocTab,
-            State::Normal,
-            docstrip::glyph_ink(&docstrip::ONYX, mode),
-        )
+        .with_text_color(Part::DocTab, State::Normal, docstrip::glyph_ink(&docstrip::ONYX, mode))
         .with_panes(panes(mode))
 }
 
@@ -260,11 +225,7 @@ fn shaded(c: Color, k: f64) -> Px {
 }
 
 fn band(mode: Mode, d: i32) -> PartImage {
-    let (h, top, bottom) = (
-        commandbar::BAR_H,
-        commandbar::BAR_TOP,
-        commandbar::BAR_BOTTOM,
-    );
+    let (h, top, bottom) = (commandbar::BAR_H, commandbar::BAR_TOP, commandbar::BAR_BOTTOM);
     let deep = match mode {
         Mode::Light => 0.0,
         Mode::Dark => BAND_DARK_SHADE,
@@ -339,13 +300,7 @@ fn boxes(mode: Mode, d: i32) -> PartImage {
         let tint = |ink: Color, alpha: f64| premul(ink, alpha.round().clamp(0.0, 255.0) as u8);
         let between = |[p, q]: [u8; 2], t: f64| f64::from(p) + (f64::from(q) - f64::from(p)) * t;
         let outer = rounded(x, y, w, h, BOX_RADIUS * k);
-        let inner = rounded(
-            x - k,
-            y - k,
-            w - 2.0 * k,
-            h - 2.0 * k,
-            (BOX_RADIUS - 1.0) * k,
-        );
+        let inner = rounded(x - k, y - k, w - 2.0 * k, h - 2.0 * k, (BOX_RADIUS - 1.0) * k);
         let body = rounded(x - 2.0 * k, y - 2.0 * k, w - 4.0 * k, h - 4.0 * k, 0.0);
         let face = if row < BOX_STEP - 0.5 {
             let s = ((row - 2.0) / (BOX_STEP - 3.0)).clamp(0.0, 1.0);
@@ -359,13 +314,10 @@ fn boxes(mode: Mode, d: i32) -> PartImage {
             Some([top, left]) => {
                 let by_row = usize::try_from((row.round() as i32) - 1).ok();
                 let by_col = usize::try_from(col - 1).ok();
-                let a = [
-                    by_row.and_then(|r| top.get(r)),
-                    by_col.and_then(|c| left.get(c)),
-                ]
-                .into_iter()
-                .flatten()
-                .max();
+                let a = [by_row.and_then(|r| top.get(r)), by_col.and_then(|c| left.get(c))]
+                    .into_iter()
+                    .flatten()
+                    .max();
                 a.map_or(face, |&a| premul(BLACK, a))
             }
             None => face,
@@ -448,10 +400,7 @@ fn details(c: &mut Canvas, r: Rect, d: i32, ink: fn(Color) -> Color, flourish: f
         let level = streak::onyx_level(from_end - streak::ONYX_SLOPE * v + FLOURISH_PHASE);
         let lit = ((level - FLOURISH_FLOOR) / (streak::ONYX_PEAK - FLOURISH_FLOOR)).max(0.0);
         let a = flourish * fade * lit;
-        pack(over(
-            premul(Color::rgb(0xFF, 0xFF, 0xFF), (a * 255.0).round() as u8),
-            base,
-        ))
+        pack(over(premul(Color::rgb(0xFF, 0xFF, 0xFF), (a * 255.0).round() as u8), base))
     });
 }
 
@@ -481,11 +430,7 @@ mod tests {
     use crate::pins::fnv;
 
     fn settings(style: Style, mode: Mode) -> Settings {
-        Settings {
-            style,
-            mode,
-            ..Settings::default()
-        }
+        Settings { style, mode, ..Settings::default() }
     }
 
     fn frame_of(s: &Settings, part: Part, state: State, d: i32) -> Canvas {
@@ -513,24 +458,12 @@ mod tests {
         (Part::SearchField, &navrow::FIELD_STATES),
         (Part::SearchGlass, &[State::Normal]),
         (Part::SearchClear, &navrow::CLEAR_STATES),
-        (
-            Part::CrumbField,
-            &[State::Normal, State::Hot, State::Focused],
-        ),
-        (
-            Part::CrumbButton,
-            &[State::Hot, State::Pressed, State::Checked],
-        ),
+        (Part::CrumbField, &[State::Normal, State::Hot, State::Focused]),
+        (Part::CrumbButton, &[State::Hot, State::Pressed, State::Checked]),
         (Part::CommandBar, &[State::Normal]),
-        (
-            Part::CommandButton,
-            &[State::Hot, State::Pressed, State::Focused],
-        ),
+        (Part::CommandButton, &[State::Hot, State::Pressed, State::Focused]),
         (Part::CommandHelp, &[State::Normal]),
-        (
-            Part::SlideShow,
-            &[State::Normal, State::Hot, State::Pressed, State::Disabled],
-        ),
+        (Part::SlideShow, &[State::Normal, State::Hot, State::Pressed, State::Disabled]),
     ];
 
     fn panes_drawn(mode: Mode, (w, h): (i32, i32), d: i32) -> Canvas {
@@ -586,10 +519,8 @@ mod tests {
     fn each_state_draws_its_own_face() {
         for mode in Mode::ALL {
             for (part, states) in PARTS {
-                let drawn: Vec<u64> = states
-                    .iter()
-                    .map(|&s| fnv(&frame(mode, part, s, 1)))
-                    .collect();
+                let drawn: Vec<u64> =
+                    states.iter().map(|&s| fnv(&frame(mode, part, s, 1))).collect();
                 for i in 0..drawn.len() {
                     assert!(
                         !drawn[i + 1..].contains(&drawn[i]),
@@ -607,11 +538,7 @@ mod tests {
             for state in navrow::BUTTON_STATES {
                 let light = frame(Mode::Light, part, state, 1);
                 let dark = frame(Mode::Dark, part, state, 1);
-                assert_eq!(
-                    fnv(&light),
-                    fnv(&dark),
-                    "{part:?} {state:?} keeps its colours in dark"
-                );
+                assert_eq!(fnv(&light), fnv(&dark), "{part:?} {state:?} keeps its colours in dark");
                 let c = frame(Mode::Light, part, state, 2);
                 let (w, h) = (c.width as i32, c.height as i32);
                 for (x, y) in [(0, 0), (w - 1, 0), (0, h - 1), (w - 1, h - 1)] {
@@ -659,25 +586,13 @@ mod tests {
         for mode in Mode::ALL {
             let band = frame(mode, Part::CommandBar, State::Normal, 1);
             assert!(lum(band.get(1, 16)) < 3 * 0x50, "{mode:?}: a deep body");
-            assert!(
-                lum(band.get(1, 1)) > lum(band.get(1, 16)),
-                "{mode:?}: a light line on top"
-            );
+            assert!(lum(band.get(1, 1)) > lum(band.get(1, 16)), "{mode:?}: a light line on top");
         }
         let hot = |mode| frame(mode, Part::CommandButton, State::Hot, 1).get(3, 6) >> 24;
-        assert!(
-            hot(Mode::Dark) > hot(Mode::Light),
-            "a brighter lit box in dark mode"
-        );
+        assert!(hot(Mode::Dark) > hot(Mode::Light), "a brighter lit box in dark mode");
         let style = style(&settings(Style::Onyx, Mode::Light));
-        assert_eq!(
-            style.text_color(Part::CommandButton, State::Normal),
-            Some(COMMAND_INK)
-        );
-        assert_eq!(
-            style.text_color(Part::CommandBar, State::Normal),
-            Some(COMMAND_GLYPH_INK)
-        );
+        assert_eq!(style.text_color(Part::CommandButton, State::Normal), Some(COMMAND_INK));
+        assert_eq!(style.text_color(Part::CommandBar, State::Normal), Some(COMMAND_GLYPH_INK));
     }
 
     #[test]
@@ -689,9 +604,7 @@ mod tests {
             let col = column(x);
             assert!(col.iter().all(|&p| p == col[0]), "x {x}: the face alone");
         }
-        let lit = (400 - 60..400)
-            .filter(|&x| column(x).windows(2).any(|w| w[0] != w[1]))
-            .count();
+        let lit = (400 - 60..400).filter(|&x| column(x).windows(2).any(|w| w[0] != w[1])).count();
         assert!(lit > 30, "the bands cross the right end: {lit} columns");
         assert!(
             lum(c.get(5, 40)) > lum(c.get(399 - FLOURISH_W as i32, 40)),

@@ -99,9 +99,7 @@ impl Popup {
     /// Left up on a gone output, a popup would stay at stale coordinates, taking the keys.
     pub fn close_off_scene(state: &mut State) {
         for p in Self::ALL {
-            if p.output(state)
-                .is_some_and(|o| !state.scene.outputs().contains(&o))
-            {
+            if p.output(state).is_some_and(|o| !state.scene.outputs().contains(&o)) {
                 p.close(state);
             }
         }
@@ -135,20 +133,8 @@ impl Popup {
     /// Whether a press on `hit`, off the popup, leaves it open: a menu over
     /// it, or the cell that toggles it itself.
     pub fn keeps_on(self, hit: &Hit, at: PressAt) -> bool {
-        let start = matches!(
-            hit,
-            Hit::Taskbar {
-                hit: TaskbarHit::Start,
-                ..
-            }
-        );
-        let tray = matches!(
-            hit,
-            Hit::Taskbar {
-                hit: TaskbarHit::Tray(_),
-                ..
-            }
-        );
+        let start = matches!(hit, Hit::Taskbar { hit: TaskbarHit::Start, .. });
+        let tray = matches!(hit, Hit::Taskbar { hit: TaskbarHit::Tray(_), .. });
         let menu = matches!(hit, Hit::Menu { .. });
         match self {
             Popup::TrayFlyout
@@ -303,26 +289,13 @@ mod tests {
             Hit::SnapPicker { zone: None },
             Hit::Projector { tile: None },
             Hit::NotifyCenter,
-            Hit::Calendar {
-                hit: reprisekit::controls::calendar::PopupHit::Panel,
-            },
-            Hit::Displays {
-                hit: reprisekit::controls::displaypanel::Hit::Panel,
-            },
-            Hit::Menu {
-                depth: 0,
-                row: None,
-            },
-            Hit::Launcher {
-                hit: reprisekit::controls::launcher::Hit::Panel,
-            },
+            Hit::Calendar { hit: reprisekit::controls::calendar::PopupHit::Panel },
+            Hit::Displays { hit: reprisekit::controls::displaypanel::Hit::Panel },
+            Hit::Menu { depth: 0, row: None },
+            Hit::Launcher { hit: reprisekit::controls::launcher::Hit::Panel },
             Hit::StartPanel { spot: None },
-            Hit::ClipView {
-                hit: reprisekit::controls::cliphistory::Hit::Panel,
-            },
-            Hit::EmojiView {
-                hit: reprisekit::controls::emojipicker::Hit::Panel,
-            },
+            Hit::ClipView { hit: reprisekit::controls::cliphistory::Hit::Panel },
+            Hit::EmojiView { hit: reprisekit::controls::emojipicker::Hit::Panel },
             Hit::Switcher { cell: None },
             Hit::Overview { spot: None },
             Hit::Security { part: None },
@@ -338,12 +311,7 @@ mod tests {
     /// value keeps the tray running.
     fn two_windows_on_two(
         config: &str,
-    ) -> (
-        crate::harness::Harness,
-        crate::harness::TestClient,
-        Output,
-        impl Sized + use<>,
-    ) {
+    ) -> (crate::harness::Harness, crate::harness::TestClient, Output, impl Sized + use<>) {
         let config = crate::config::Config::parse(config).unwrap();
         let mut h = crate::harness::Harness::with_config(config);
         h.output("TEST-1", 1024, 768);
@@ -363,9 +331,7 @@ mod tests {
     /// preview waits for its delay.
     fn open_on(h: &mut crate::harness::Harness, p: Popup, two: &Output) {
         use crate::input::BTN_LEFT;
-        let bar = (h.state.bars.iter().find(|b| &b.output == two))
-            .expect("TEST-2's bar")
-            .tree;
+        let bar = (h.state.bars.iter().find(|b| &b.output == two)).expect("TEST-2's bar").tree;
         let r = h.state.layout_box(Some(two));
         let cell = crate::raster::Rect::new(r.x + r.width - 24, r.y + r.height - 28, 16, 28);
         let s = &mut h.state;
@@ -405,10 +371,7 @@ mod tests {
         for p in Popup::ALL {
             let (mut h, _c, two, _tray) = two_windows_on_two("");
             open_on(&mut h, p, &two);
-            assert!(
-                p.is_open(&h.state) || p.output(&h.state).is_some(),
-                "{p:?} opened"
-            );
+            assert!(p.is_open(&h.state) || p.output(&h.state).is_some(), "{p:?} opened");
             let mut top = h.state.config.clone();
             top.taskbar.position = reprisekit::taskbar::Edge::Top;
             crate::configwatch::reload(&mut h.state, top);
@@ -426,11 +389,7 @@ mod tests {
             if p == Popup::Overview {
                 assert!(p.is_open(&h.state), "the overview opened");
             } else {
-                assert_eq!(
-                    p.output(&h.state).as_ref(),
-                    Some(&two),
-                    "{p:?} is on TEST-2"
-                );
+                assert_eq!(p.output(&h.state).as_ref(), Some(&two), "{p:?} is on TEST-2");
             }
             h.state.scene.remove_output(&two);
             h.state.output_removed(&two);
@@ -442,31 +401,19 @@ mod tests {
             h.key(30, true);
             h.key(30, false);
             h.roundtrip(&mut c);
-            assert_eq!(
-                c.side.keys,
-                [(30, true), (30, false)],
-                "after {p:?}: the window hears A"
-            );
+            assert_eq!(c.side.keys, [(30, true), (30, false)], "after {p:?}: the window hears A");
         }
     }
 
     /// Two windows on TEST-1, the last one active, and the pointer resting on TEST-2.
     fn keys_on_one_pointer_on_two(
         config: &str,
-    ) -> (
-        crate::harness::Harness,
-        crate::harness::TestClient,
-        Output,
-        Output,
-    ) {
+    ) -> (crate::harness::Harness, crate::harness::TestClient, Output, Output) {
         let config = crate::config::Config::parse(config).unwrap();
         let mut h = crate::harness::Harness::with_config(config);
         let one = h.output("TEST-1", 1024, 768);
         let two = h.output("TEST-2", 1024, 768);
-        let (a, b) = (
-            h.state.layout_box(Some(&one)),
-            h.state.layout_box(Some(&two)),
-        );
+        let (a, b) = (h.state.layout_box(Some(&one)), h.state.layout_box(Some(&two)));
         let mut c = h.connect();
         let mut last = None;
         for app in ["one", "two"] {
@@ -550,10 +497,7 @@ mod tests {
             let (mut h, _c, two, _tray) =
                 two_windows_on_two("[appearance]\ninterface = \"glass\"\n");
             open_on(&mut h, p, &two);
-            assert!(
-                p.is_open(&h.state) || p.output(&h.state).is_some(),
-                "{p:?} opened"
-            );
+            assert!(p.is_open(&h.state) || p.output(&h.state).is_some(), "{p:?} opened");
             tap(&mut h, KEY_LEFTMETA);
             let left = match p {
                 Popup::Security => vec![Popup::Security],
@@ -592,10 +536,7 @@ mod tests {
         for p in Popup::ALL.into_iter().filter(|p| !kept.contains(p)) {
             let (mut h, _c, two, _tray) = two_windows_on_two("");
             open_on(&mut h, p, &two);
-            assert!(
-                p.is_open(&h.state) || p.output(&h.state).is_some(),
-                "{p:?} opened"
-            );
+            assert!(p.is_open(&h.state) || p.output(&h.state).is_some(), "{p:?} opened");
             h.state.open_overview();
             h.dispatch();
             assert_eq!(open_now(&h), [Popup::Overview], "over {p:?}");

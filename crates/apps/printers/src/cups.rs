@@ -221,12 +221,8 @@ pub fn without_userinfo(s: &str) -> String {
 /// shows a sentence.
 pub fn sentence(s: &str) -> String {
     let s = without_userinfo(s.trim());
-    let mut out: String = s
-        .chars()
-        .take(1)
-        .flat_map(char::to_uppercase)
-        .chain(s.chars().skip(1))
-        .collect();
+    let mut out: String =
+        s.chars().take(1).flat_map(char::to_uppercase).chain(s.chars().skip(1)).collect();
     if !out.ends_with(['.', '!', '?']) {
         out.push('.');
     }

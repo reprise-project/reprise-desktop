@@ -23,10 +23,7 @@ pub(crate) struct Reading {
 }
 
 fn read() -> Reader {
-    Reader {
-        installed: screenreader::installed(),
-        running: !screenreader::running().is_empty(),
-    }
+    Reader { installed: screenreader::installed(), running: !screenreader::running().is_empty() }
 }
 
 /// Start the reader in its app scope, or ask every copy to quit, then read back after a [`POLL`].
@@ -41,20 +38,14 @@ fn switch(on: bool) -> Reading {
         None
     };
     std::thread::sleep(POLL);
-    Reading {
-        reader: read(),
-        failed,
-    }
+    Reading { reader: read(), failed }
 }
 
 impl SettingsApp {
     /// [`SettingsApp::reader_done`] goes on polling while the page stays open.
     pub(crate) fn ensure_reader(&mut self) {
         if registry::open(&self.sheet) == Page::MagnifierFilters && self.reader_job.is_none() {
-            self.start_reader(|| Reading {
-                reader: read(),
-                failed: None,
-            });
+            self.start_reader(|| Reading { reader: read(), failed: None });
         }
     }
 
@@ -66,10 +57,7 @@ impl SettingsApp {
         let done = match take(rx) {
             Ok(None) => return false,
             Ok(Some(r)) => r,
-            Err(()) => Reading {
-                reader: self.reader,
-                failed: None,
-            },
+            Err(()) => Reading { reader: self.reader, failed: None },
         };
         self.reader_job = None;
         self.reader_switching = false;
@@ -81,10 +69,7 @@ impl SettingsApp {
         if registry::open(&self.sheet) == Page::MagnifierFilters {
             self.start_reader(|| {
                 std::thread::sleep(POLL);
-                Reading {
-                    reader: read(),
-                    failed: None,
-                }
+                Reading { reader: read(), failed: None }
             });
         }
         changed

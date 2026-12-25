@@ -13,9 +13,7 @@ pub fn draw(c: &mut Canvas, theme: &Theme, _text: &TextRenderer, r: Rect) {
     let rb = rebar::Rebar {
         bands: vec![
             rebar::Band { height: 22 },
-            rebar::Band {
-                height: toolbar::height(true, &cm),
-            },
+            rebar::Band { height: toolbar::height(true, &cm) },
             rebar::Band { height: 22 },
         ],
     };

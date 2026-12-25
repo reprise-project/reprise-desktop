@@ -52,19 +52,14 @@ pub fn to_tell(e: zbus::Error, dismissed: impl FnOnce() -> bool) -> Option<Told>
     if name(&e).is_some() && dismissed() {
         return None;
     }
-    Some(Told::Text(
-        message(&e).map_or_else(|| e.to_string(), String::from),
-    ))
+    Some(Told::Text(message(&e).map_or_else(|| e.to_string(), String::from)))
 }
 
 /// For tests: the error of a call answered with this error reply. Panics on an invalid name.
 pub fn reply(name: &str, message: &str) -> zbus::Error {
-    let call = zbus::Message::method_call("/", "M")
-        .build(&())
-        .expect("a method call");
-    let reply = zbus::Message::error(&call.header(), name)
-        .build(&(message,))
-        .expect("an error reply");
+    let call = zbus::Message::method_call("/", "M").build(&()).expect("a method call");
+    let reply =
+        zbus::Message::error(&call.header(), name).build(&(message,)).expect("an error reply");
     zbus::Error::from(reply)
 }
 
@@ -81,21 +76,10 @@ mod tests {
             "org.freedesktop.login1.NoSuchSession",
         ] {
             let e = reply(n, "Permission denied");
-            assert_eq!(
-                name(&e).as_deref(),
-                Some(n),
-                "{n} is read back from its reply"
-            );
-            assert_eq!(
-                message(&e),
-                Some("Permission denied"),
-                "{n} keeps its message"
-            );
+            assert_eq!(name(&e).as_deref(), Some(n), "{n} is read back from its reply");
+            assert_eq!(message(&e), Some("Permission denied"), "{n} keeps its message");
         }
-        assert_eq!(
-            message(&reply("org.freedesktop.DBus.Error.Failed", "")),
-            None
-        );
+        assert_eq!(message(&reply("org.freedesktop.DBus.Error.Failed", "")), None);
         assert_eq!(name(&zbus::Error::InvalidReply), None);
     }
 
@@ -125,9 +109,7 @@ mod tests {
         assert_eq!(to_tell(unknown(), || true), None);
         assert_eq!(
             to_tell(unknown(), || false),
-            Some(Told::Text(
-                "No such method \u{201c}EnableChargeThreshold\u{201d}".into()
-            ))
+            Some(Told::Text("No such method \u{201c}EnableChargeThreshold\u{201d}".into()))
         );
         let lost = zbus::Error::from(std::io::Error::from(std::io::ErrorKind::ConnectionReset));
         let told = to_tell(lost, || panic!("only an error reply follows a prompt"));
@@ -139,10 +121,7 @@ mod tests {
         let late = zbus::Error::from(std::io::Error::from(std::io::ErrorKind::TimedOut));
         let told = to_tell(late, || panic!("a timeout is no dismissal"));
         assert_eq!(told, Some(Told::GaveUp));
-        let quit = reply(
-            "org.freedesktop.DBus.Error.NoReply",
-            "Remote peer disconnected",
-        );
+        let quit = reply("org.freedesktop.DBus.Error.NoReply", "Remote peer disconnected");
         let told = to_tell(quit, || false);
         assert_eq!(told, Some(Told::Text("Remote peer disconnected".into())));
     }

@@ -75,10 +75,7 @@ fn past_the_lists_edge_a_tick_scrolls_it_and_the_band_takes_what_came_in() {
     assert!(d.marquee_tick(&text(), 11, R));
     assert!(d.shell.left > 0, "List scrolls sideways");
     assert!(picked(&d).len() > before);
-    assert!(
-        picked(&d).contains(&"00.txt"),
-        "the press's column stays in the band"
-    );
+    assert!(picked(&d).contains(&"00.txt"), "the press's column stays in the band");
 }
 
 #[test]
@@ -94,13 +91,7 @@ fn the_band_in_the_list_is_drawn_as_pinned() {
         drag_to(&mut d, (a.x + 6, a.y + 3));
         d.hold_list_keys();
         let mut c = Canvas::new((CLIENT.0 * s) as u32, (CLIENT.1 * s) as u32);
-        d.draw(
-            &mut c,
-            &text,
-            &classic_paint(&ColorScheme::default(), s),
-            R,
-            11,
-        );
+        d.draw(&mut c, &text, &classic_paint(&ColorScheme::default(), s), R, 11);
         got.push((format!("marquee {s}"), super::context_menu::fnv(&c)));
     }
     crate::pins::check("filedlg_marquee", &got);
@@ -120,14 +111,7 @@ fn a_cancelled_pointer_ends_the_band_keeping_its_selection_and_motion_grows_noth
     assert_eq!(picked(&d), ["a.txt", "c.txt"], "the band's selection stays");
     assert_eq!(d.file_name(), "\"c.txt\" \"a.txt\"");
     let first = lay.cells[0];
-    assert!(matches!(
-        drag_to(&mut d, (first.x + 2, first.y + 2)),
-        Event::None
-    ));
-    assert_eq!(
-        picked(&d),
-        ["a.txt", "c.txt"],
-        "plain motion selects nothing"
-    );
+    assert!(matches!(drag_to(&mut d, (first.x + 2, first.y + 2)), Event::None));
+    assert_eq!(picked(&d), ["a.txt", "c.txt"], "plain motion selects nothing");
     assert!(matches!(d.release(), Event::None), "nothing is held");
 }

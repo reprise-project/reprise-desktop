@@ -33,17 +33,9 @@ mod tests {
     fn a_long_text_is_cut_to_the_byte_cap_on_a_char_boundary() {
         let astral = "\u{1F600}".repeat(1024);
         let cut = text(&astral);
-        assert_eq!(
-            cut.len(),
-            TEXT_MAX,
-            "256 four-byte chars fill the cap exactly"
-        );
+        assert_eq!(cut.len(), TEXT_MAX, "256 four-byte chars fill the cap exactly");
         let skewed = format!("a{astral}");
-        assert_eq!(
-            text(&skewed).len(),
-            1 + 255 * 4,
-            "a char straddling the cap is left out whole"
-        );
+        assert_eq!(text(&skewed).len(), 1 + 255 * 4, "a char straddling the cap is left out whole");
     }
 
     #[test]

@@ -48,16 +48,10 @@ fn ident_fd(file: &std::fs::File) -> io::Result<Ident> {
     use std::os::unix::fs::FileExt;
     let meta = file.metadata()?;
     if !meta.is_file() {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidInput,
-            "not a regular file",
-        ));
+        return Err(io::Error::new(io::ErrorKind::InvalidInput, "not a regular file"));
     }
     if meta.len() > TRUST_HASH_MAX {
-        return Err(io::Error::new(
-            io::ErrorKind::FileTooLarge,
-            "too large to hash for trust",
-        ));
+        return Err(io::Error::new(io::ErrorKind::FileTooLarge, "too large to hash for trust"));
     }
     let fsid = fsid(file)?;
     let mut hash = Sha256::new();
@@ -79,11 +73,7 @@ fn ident_fd(file: &std::fs::File) -> io::Result<Ident> {
     if at > meta.len() {
         return Err(io::Error::other("grew while hashed for trust"));
     }
-    Ok(Ident {
-        fsid,
-        ino: meta.ino(),
-        contents: hash.finalize().into(),
-    })
+    Ok(Ident { fsid, ino: meta.ino(), contents: hash.finalize().into() })
 }
 
 fn fsid(file: &std::fs::File) -> io::Result<libc::c_ulong> {
@@ -188,11 +178,8 @@ fn load_or_create_key(path: &Path) -> io::Result<Key> {
     let tmp = dir.join(format!(".trust.key.{}.{tag:08x}", std::process::id()));
     let _ = std::fs::remove_file(&tmp);
     let made = (|| {
-        let mut f = std::fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .mode(0o600)
-            .open(&tmp)?;
+        let mut f =
+            std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&tmp)?;
         f.write_all(&k)?;
         f.sync_all()?;
         std::fs::hard_link(&tmp, path)
@@ -249,18 +236,12 @@ fn read_trusted_with(key: &Key, path: &Path) -> Option<String> {
         return None;
     }
     let mut bytes = Vec::new();
-    (&file)
-        .take(super::DESKTOP_FILE_MAX + 1)
-        .read_to_end(&mut bytes)
-        .ok()?;
+    (&file).take(super::DESKTOP_FILE_MAX + 1).read_to_end(&mut bytes).ok()?;
     if bytes.len() as u64 > super::DESKTOP_FILE_MAX {
         return None;
     }
-    let id = Ident {
-        fsid: fsid(&file).ok()?,
-        ino: meta.ino(),
-        contents: Sha256::digest(&bytes).into(),
-    };
+    let id =
+        Ident { fsid: fsid(&file).ok()?, ino: meta.ino(), contents: Sha256::digest(&bytes).into() };
     if !verifies_with(key, &marker, &id) {
         return None;
     }
@@ -276,18 +257,10 @@ pub fn looks_allowed(path: &Path) -> bool {
     };
     // SAFETY: the fd is open and the attribute name is NUL-terminated; a zero size asks only
     // for the value's length and writes nothing.
-    let marked = unsafe {
-        libc::fgetxattr(
-            file.as_raw_fd(),
-            TRUST_XATTR.as_ptr(),
-            std::ptr::null_mut(),
-            0,
-        )
-    } >= 0;
-    marked
-        || file
-            .metadata()
-            .is_ok_and(|m| m.permissions().mode() & 0o100 != 0)
+    let marked =
+        unsafe { libc::fgetxattr(file.as_raw_fd(), TRUST_XATTR.as_ptr(), std::ptr::null_mut(), 0) }
+            >= 0;
+    marked || file.metadata().is_ok_and(|m| m.permissions().mode() & 0o100 != 0)
 }
 
 /// The open `file`'s marker, None when it has none of the HMAC's length.
@@ -296,12 +269,7 @@ fn marker_of(file: &std::fs::File) -> Option<Vec<u8>> {
     // SAFETY: the fd is open, the attribute name is NUL-terminated and `buf` is writable for
     // its length, all live across the call.
     let n = unsafe {
-        libc::fgetxattr(
-            file.as_raw_fd(),
-            TRUST_XATTR.as_ptr(),
-            buf.as_mut_ptr().cast(),
-            buf.len(),
-        )
+        libc::fgetxattr(file.as_raw_fd(), TRUST_XATTR.as_ptr(), buf.as_mut_ptr().cast(), buf.len())
     };
     let n = usize::try_from(n).ok().filter(|&n| n == MARKER_LEN)?;
     Some(buf[..n].to_vec())
@@ -337,9 +305,7 @@ pub fn allow_shown(path: &Path, shown: &[u8; 32]) -> io::Result<Allowed> {
         || io::Error::new(io::ErrorKind::InvalidData, tr!("launcher-not-a-program"));
     let file = open_own(path)?;
     let mut bytes = Vec::new();
-    (&file)
-        .take(super::DESKTOP_FILE_MAX + 1)
-        .read_to_end(&mut bytes)?;
+    (&file).take(super::DESKTOP_FILE_MAX + 1).read_to_end(&mut bytes)?;
     let text = (bytes.len() as u64 <= super::DESKTOP_FILE_MAX)
         .then(|| String::from_utf8(bytes).ok())
         .flatten()
@@ -348,10 +314,7 @@ pub fn allow_shown(path: &Path, shown: &[u8; 32]) -> io::Result<Allowed> {
     let id = (name.and_then(|n| super::DesktopId::from_file_name(&n))).ok_or_else(not_a_program)?;
     let found = super::unlaunched(&text, &id).ok_or_else(not_a_program)?;
     if found.digest != *shown {
-        return Ok(Allowed::Changed(super::Unlaunched {
-            changed: true,
-            ..found
-        }));
+        return Ok(Allowed::Changed(super::Unlaunched { changed: true, ..found }));
     }
     mark_written(&file, text.as_bytes())?;
     allow_exec(&file)?;
@@ -374,10 +337,7 @@ fn open_own(path: &Path) -> io::Result<std::fs::File> {
         .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_NOCTTY)
         .open(path)?;
     if !file.metadata()?.is_file() {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidInput,
-            "not a regular file",
-        ));
+        return Err(io::Error::new(io::ErrorKind::InvalidInput, "not a regular file"));
     }
     Ok(file)
 }
@@ -407,15 +367,8 @@ pub(crate) fn carry_trust(src: &std::fs::File, to: &std::fs::File) -> io::Result
         return Ok(());
     };
     let key = key()?;
-    let landed = ident_fd(&open(Path::new(&format!(
-        "/proc/self/fd/{}",
-        to.as_raw_fd()
-    )))?)?;
-    let source = Ident {
-        fsid: fsid(src)?,
-        ino: src.metadata()?.ino(),
-        contents: landed.contents,
-    };
+    let landed = ident_fd(&open(Path::new(&format!("/proc/self/fd/{}", to.as_raw_fd())))?)?;
+    let source = Ident { fsid: fsid(src)?, ino: src.metadata()?.ino(), contents: landed.contents };
     if !verifies_with(&key, &marker, &source) {
         return Ok(());
     }
@@ -431,19 +384,9 @@ fn set_marker(target: &std::fs::File, v: &[u8]) -> io::Result<()> {
     // SAFETY: the fd is open for the call, the name is NUL-terminated and
     // the value is readable for its length.
     let rc = unsafe {
-        libc::fsetxattr(
-            target.as_raw_fd(),
-            TRUST_XATTR.as_ptr(),
-            v.as_ptr().cast(),
-            v.len(),
-            0,
-        )
+        libc::fsetxattr(target.as_raw_fd(), TRUST_XATTR.as_ptr(), v.as_ptr().cast(), v.len(), 0)
     };
-    if rc == 0 {
-        Ok(())
-    } else {
-        Err(io::Error::last_os_error())
-    }
+    if rc == 0 { Ok(()) } else { Err(io::Error::last_os_error()) }
 }
 
 #[cfg(test)]
@@ -464,12 +407,7 @@ mod tests {
         let mut buf = [0u8; 64];
         // SAFETY: both strings are NUL-terminated and `buf` is writable for its length.
         let n = unsafe {
-            libc::getxattr(
-                c.as_ptr(),
-                TRUST_XATTR.as_ptr(),
-                buf.as_mut_ptr().cast(),
-                64,
-            )
+            libc::getxattr(c.as_ptr(), TRUST_XATTR.as_ptr(), buf.as_mut_ptr().cast(), 64)
         };
         buf[..usize::try_from(n).unwrap()].to_vec()
     }
@@ -478,13 +416,7 @@ mod tests {
         let c = cpath(path).unwrap();
         // SAFETY: both strings are NUL-terminated and `v` is readable for its length.
         let rc = unsafe {
-            libc::setxattr(
-                c.as_ptr(),
-                TRUST_XATTR.as_ptr(),
-                v.as_ptr().cast(),
-                v.len(),
-                0,
-            )
+            libc::setxattr(c.as_ptr(), TRUST_XATTR.as_ptr(), v.as_ptr().cast(), v.len(), 0)
         };
         assert_eq!(rc, 0);
     }
@@ -513,11 +445,7 @@ mod tests {
         let Some(path) = marked(t.path()) else { return };
         let ino = std::fs::metadata(&path).unwrap().ino();
         std::fs::write(&path, "[Desktop Entry]\nExec=false\n").unwrap();
-        assert_eq!(
-            std::fs::metadata(&path).unwrap().ino(),
-            ino,
-            "the same inode"
-        );
+        assert_eq!(std::fs::metadata(&path).unwrap().ino(), ino, "the same inode");
         assert!(!is_trusted(&path));
     }
 
@@ -534,32 +462,12 @@ mod tests {
     #[test]
     fn the_marker_covers_the_filesystem_id_the_inode_and_the_contents() {
         let k = key().unwrap();
-        let id = |fsid, ino, contents| Ident {
-            fsid,
-            ino,
-            contents,
-        };
+        let id = |fsid, ino, contents| Ident { fsid, ino, contents };
         let v = value(&k, &id(0x1234_5678_9abc_def0, 42, [1; 32]));
-        assert!(verifies_with(
-            &k,
-            &v,
-            &id(0x1234_5678_9abc_def0, 42, [1; 32])
-        ));
-        assert!(!verifies_with(
-            &k,
-            &v,
-            &id(0x1234_5678_9abc_def1, 42, [1; 32])
-        ));
-        assert!(!verifies_with(
-            &k,
-            &v,
-            &id(0x1234_5678_9abc_def0, 43, [1; 32])
-        ));
-        assert!(!verifies_with(
-            &k,
-            &v,
-            &id(0x1234_5678_9abc_def0, 42, [2; 32])
-        ));
+        assert!(verifies_with(&k, &v, &id(0x1234_5678_9abc_def0, 42, [1; 32])));
+        assert!(!verifies_with(&k, &v, &id(0x1234_5678_9abc_def1, 42, [1; 32])));
+        assert!(!verifies_with(&k, &v, &id(0x1234_5678_9abc_def0, 43, [1; 32])));
+        assert!(!verifies_with(&k, &v, &id(0x1234_5678_9abc_def0, 42, [2; 32])));
     }
 
     #[test]
@@ -576,10 +484,7 @@ mod tests {
     fn read_trusted_returns_the_marked_text_and_nothing_once_it_changes() {
         let t = tempfile::tempdir().unwrap();
         let Some(path) = marked(t.path()) else { return };
-        assert_eq!(
-            read_trusted(&path).as_deref(),
-            Some("[Desktop Entry]\nExec=true\n")
-        );
+        assert_eq!(read_trusted(&path).as_deref(), Some("[Desktop Entry]\nExec=true\n"));
         assert_eq!(read_trusted_with(&[8; KEY_LEN], &path), None, "another key");
         std::fs::write(&path, "[Desktop Entry]\nExec=ruin\n").unwrap();
         assert_eq!(read_trusted(&path), None);
@@ -591,12 +496,10 @@ mod tests {
         let t = tempfile::tempdir().unwrap();
         let Some(path) = marked(t.path()) else { return };
         let file = std::fs::OpenOptions::new().write(true).open(&path).unwrap();
-        file.write_all_at(b"[Desktop Entry]\nExec=ruin\n", 0)
-            .unwrap();
+        file.write_all_at(b"[Desktop Entry]\nExec=ruin\n", 0).unwrap();
         mark_written(&file, b"[Desktop Entry]\nExec=true\n").unwrap();
         assert!(!is_trusted(&path));
-        file.write_all_at(b"[Desktop Entry]\nExec=true\n", 0)
-            .unwrap();
+        file.write_all_at(b"[Desktop Entry]\nExec=true\n", 0).unwrap();
         assert!(is_trusted(&path), "the bytes the marker covers");
     }
 
@@ -646,9 +549,6 @@ mod tests {
         assert_eq!(load_or_create_key(&path).unwrap(), first);
         let mode = std::fs::metadata(&path).unwrap().permissions().mode();
         assert_eq!(mode & 0o777, 0o600);
-        assert_eq!(
-            std::fs::read_dir(t.path().join("reprise")).unwrap().count(),
-            1
-        );
+        assert_eq!(std::fs::read_dir(t.path().join("reprise")).unwrap().count(), 1);
     }
 }

@@ -51,9 +51,7 @@ impl Pending {
         let mut h = std::hash::RandomState::new().build_hasher();
         h.write_u32(std::process::id());
         h.write_u64(NEXT.fetch_add(1, Ordering::Relaxed));
-        let since = std::time::SystemTime::UNIX_EPOCH
-            .elapsed()
-            .unwrap_or_default();
+        let since = std::time::SystemTime::UNIX_EPOCH.elapsed().unwrap_or_default();
         h.write_u128(since.as_nanos());
         Pending {
             uuid: uuid.to_owned(),
@@ -85,9 +83,7 @@ pub fn file(folder: &Arc<Folder>, machine: &str) -> StateFile {
 
 /// A uuid, setting or key name as NetworkManager writes them.
 fn name(s: &str) -> bool {
-    !s.is_empty()
-        && s.bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+    !s.is_empty() && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
 }
 
 fn parse(text: &str) -> Vec<Pending> {
@@ -111,11 +107,8 @@ fn parse(text: &str) -> Vec<Pending> {
                 }
                 // A proof that isn't one activation proves nothing, and the note stays.
                 match &actives[..] {
-                    [active] => Some(Proof {
-                        run: run.to_owned(),
-                        active: active.clone(),
-                    })
-                    .filter(Proof::valid),
+                    [active] => Some(Proof { run: run.to_owned(), active: active.clone() })
+                        .filter(Proof::valid),
                     _ => None,
                 }
             }
@@ -144,12 +137,7 @@ fn render(all: &[Pending]) -> String {
             Some(Proof { run, active }) => format!(" ^{run} +{active}"),
             None => String::new(),
         };
-        format!(
-            "{} {}{tag}{proof} {}\n",
-            p.uuid,
-            p.setting,
-            p.keys.join(" ")
-        )
+        format!("{} {}{tag}{proof} {}\n", p.uuid, p.setting, p.keys.join(" "))
     };
     all.iter().map(line).collect()
 }
@@ -166,11 +154,7 @@ fn rewrite(file: &StateFile, change: impl FnOnce(&mut Vec<Pending>)) -> std::io:
 /// line.
 pub fn note(file: &StateFile, p: &Pending) -> bool {
     if parse(&render(std::slice::from_ref(p))) != std::slice::from_ref(p) {
-        log::warn!(
-            "{} {}: not noted, a name NetworkManager never gives",
-            p.uuid,
-            p.setting
-        );
+        log::warn!("{} {}: not noted, a name NetworkManager never gives", p.uuid, p.setting);
         return false;
     }
     let out = rewrite(file, |all| {
@@ -200,9 +184,7 @@ pub enum Unheld {
 }
 
 pub fn hold(file: &StateFile, p: &Pending) -> Result<Held, Unheld> {
-    let held = file
-        .lock()
-        .and_then(|held| Ok((file.read().known()?, held)));
+    let held = file.lock().and_then(|held| Ok((file.read().known()?, held)));
     match held {
         Ok((text, held)) => match parse(&text).iter().any(|q| q.same(p)) {
             true => Ok(held),
@@ -249,11 +231,7 @@ mod tests {
             "u-1's second note replaced its first"
         );
         clear(&path, &a);
-        assert_eq!(
-            load(&path).unwrap().len(),
-            2,
-            "clearing the first note leaves the second"
-        );
+        assert_eq!(load(&path).unwrap().len(), 2, "clearing the first note leaves the second");
         clear(&path, &b);
         clear(&path, &again);
         assert_eq!(load(&path).unwrap(), []);
@@ -268,11 +246,7 @@ mod tests {
         let later = pending("u-1", &["pin"]);
         assert_ne!(first.tag, later.tag, "each note has its own tag");
         note(&path, &later);
-        assert_eq!(
-            hold(&path, &first).err(),
-            Some(Unheld::Superseded),
-            "a later note replaced it"
-        );
+        assert_eq!(hold(&path, &first).err(), Some(Unheld::Superseded), "a later note replaced it");
         assert!(hold(&path, &later).is_ok());
     }
 
@@ -289,10 +263,7 @@ mod tests {
             let _ = done.send(());
         });
         let wait = std::time::Duration::from_millis(300);
-        assert!(
-            noted.recv_timeout(wait).is_err(),
-            "the note waits for the try"
-        );
+        assert!(noted.recv_timeout(wait).is_err(), "the note waits for the try");
         assert_eq!(load(&path).unwrap(), std::slice::from_ref(&first));
         drop(held);
         noted.recv_timeout(wait * 10).unwrap();
@@ -308,10 +279,7 @@ mod tests {
         let start = std::time::Instant::now();
         assert!(!note(&path, &pending("u-1", &["pin"])));
         assert_eq!(hold(&path, &first).err(), Some(Unheld::Busy));
-        assert!(
-            start.elapsed() < statefile::LOCK_WAIT * 3,
-            "each gives up after its wait"
-        );
+        assert!(start.elapsed() < statefile::LOCK_WAIT * 3, "each gives up after its wait");
         assert_eq!(load(&path).unwrap(), [first]);
     }
 
@@ -342,19 +310,10 @@ mod tests {
         let found: Vec<_> = read.iter().map(|q| (&*q.uuid, q.proof.is_none())).collect();
         assert_eq!(
             found,
-            [
-                ("u-2", true),
-                ("u-3", true),
-                ("u-4", true),
-                ("u-5", true),
-                ("u-6", true)
-            ],
+            [("u-2", true), ("u-3", true), ("u-4", true), ("u-5", true), ("u-6", true)],
             "a path that isn't one activation's leaves its note without a proof"
         );
-        let none = Proof {
-            run: "r".into(),
-            active: String::new(),
-        };
+        let none = Proof { run: "r".into(), active: String::new() };
         assert_eq!(pending("u-1", &["pin"]).proven_by(none).proof, None);
     }
 
@@ -376,21 +335,11 @@ mod tests {
             proof: None,
             keys: keys.iter().map(|k| (*k).to_owned()).collect(),
         };
-        assert_eq!(
-            read,
-            [line("u-1", "", &["pin"]), line("u-4", "0a1b", &["a", "b"])]
-        );
+        assert_eq!(read, [line("u-1", "", &["pin"]), line("u-4", "0a1b", &["a", "b"])]);
         assert_eq!(render(&read), "u-1 802-1x pin\nu-4 802-1x @0a1b a b\n");
         let path = scratch("names");
         assert!(!note(&path, &pending("u 5", &["pin"])));
-        assert!(
-            !note(&path, &pending("u-1", &["^x"])),
-            "a key that reads as a run"
-        );
-        assert_eq!(
-            load(&path).unwrap(),
-            [],
-            "a uuid with a space is never noted"
-        );
+        assert!(!note(&path, &pending("u-1", &["^x"])), "a key that reads as a run");
+        assert_eq!(load(&path).unwrap(), [], "a uuid with a space is never noted");
     }
 }

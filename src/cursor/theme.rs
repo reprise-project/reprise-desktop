@@ -23,9 +23,8 @@ impl Theme {
         if !walked.insert(name.to_string()) {
             return;
         }
-        let dirs: Vec<PathBuf> = (roots.iter().map(|r| r.join(name)))
-            .filter(|d| d.is_dir())
-            .collect();
+        let dirs: Vec<PathBuf> =
+            (roots.iter().map(|r| r.join(name))).filter(|d| d.is_dir()).collect();
         if dirs.is_empty() && name != "default" {
             return self.walk("default", roots, walked);
         }
@@ -68,10 +67,8 @@ pub fn roots() -> Vec<PathBuf> {
             .filter_map(|e| expand_home(e, home))
             .collect();
     }
-    let mut roots: Vec<PathBuf> = reprisexdg::data_home()
-        .map(|d| d.join("icons"))
-        .into_iter()
-        .collect();
+    let mut roots: Vec<PathBuf> =
+        reprisexdg::data_home().map(|d| d.join("icons")).into_iter().collect();
     roots.extend(home.map(|h| h.join(".icons")));
     roots.extend(reprisexdg::data_dirs().iter().map(|d| d.join("icons")));
     roots.push("/usr/share/pixmaps".into());
@@ -103,15 +100,9 @@ mod tests {
     fn inherits_takes_the_first_name_of_the_first_inherits_line_naming_one() {
         assert_eq!(inherits("Inherits=Adwaita"), Some("Adwaita".into()));
         assert_eq!(inherits(" Inherits=Adwaita"), None);
-        assert_eq!(
-            inherits("[Icon Theme]\nInherits   = ,;\tBreeze;Tail\n"),
-            Some("Breeze".into())
-        );
+        assert_eq!(inherits("[Icon Theme]\nInherits   = ,;\tBreeze;Tail\n"), Some("Breeze".into()));
         assert_eq!(inherits("Inherits;=;Adwaita"), None);
-        assert_eq!(
-            inherits("Inherits = ;;\nInherits=Second"),
-            Some("Second".into())
-        );
+        assert_eq!(inherits("Inherits = ;;\nInherits=Second"), Some("Second".into()));
     }
 
     #[test]
@@ -138,10 +129,7 @@ mod tests {
                 system.join("base/cursors/text")
             ]
         );
-        assert_eq!(
-            theme.files("default"),
-            [system.join("base/cursors/default")]
-        );
+        assert_eq!(theme.files("default"), [system.join("base/cursors/default")]);
         assert_eq!(
             theme.files("wait"),
             [system.join("default/cursors/wait")],

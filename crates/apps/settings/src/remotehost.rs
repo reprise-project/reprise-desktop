@@ -47,10 +47,8 @@ fn read() -> Remote {
     let status = remote::status();
     let manager = reprisebus::login::manager_runs();
     let enabled = remote::enabled();
-    let stopped = (enabled && status.is_none())
-        .then(remote::failed)
-        .flatten()
-        .and_then(|e| e.why());
+    let stopped =
+        (enabled && status.is_none()).then(remote::failed).flatten().and_then(|e| e.why());
     let prints = manager.then(loginhost::machine_fingerprint).flatten();
     let machine = manager.then(loginhost::machine_remote).flatten();
     let logins = machine.map(|r| pages::Logins {
@@ -60,9 +58,7 @@ fn read() -> Remote {
     });
     Remote {
         enabled,
-        address: (status.is_some() || logins.is_some_and(|l| l.enabled))
-            .then(address)
-            .flatten(),
+        address: (status.is_some() || logins.is_some_and(|l| l.enabled)).then(address).flatten(),
         status,
         stopped,
         manager,
@@ -112,10 +108,7 @@ impl SettingsApp {
     /// [`SettingsApp::remote_done`] goes on polling while the page stays open.
     pub(crate) fn ensure_remote(&mut self) {
         if registry::open(&self.sheet) == Page::RemoteDesktop && self.remote_job.is_none() {
-            self.start_remote(|| Reading {
-                remote: read(),
-                failed: None,
-            });
+            self.start_remote(|| Reading { remote: read(), failed: None });
         }
     }
 
@@ -126,11 +119,7 @@ impl SettingsApp {
             return;
         }
         let page = &mut self.sheet.pages[Page::RemoteDesktop.index()];
-        for id in [
-            pages::REMOTE_ALLOW,
-            pages::REMOTE_REGENERATE,
-            pages::REMOTE_DISCONNECT,
-        ] {
+        for id in [pages::REMOTE_ALLOW, pages::REMOTE_REGENERATE, pages::REMOTE_DISCONNECT] {
             page.set_enabled(id, false);
         }
         self.remote_acting = true;
@@ -157,10 +146,7 @@ impl SettingsApp {
         let done = match take(rx) {
             Ok(None) => return false,
             Ok(Some(r)) => r,
-            Err(()) => Reading {
-                remote: self.remote.clone(),
-                failed: None,
-            },
+            Err(()) => Reading { remote: self.remote.clone(), failed: None },
         };
         self.remote_job = None;
         let acted = std::mem::take(&mut self.remote_acting);
@@ -176,10 +162,7 @@ impl SettingsApp {
         if registry::open(&self.sheet) == Page::RemoteDesktop {
             self.start_remote(|| {
                 std::thread::sleep(POLL);
-                Reading {
-                    remote: read(),
-                    failed: None,
-                }
+                Reading { remote: read(), failed: None }
             });
         }
         changed

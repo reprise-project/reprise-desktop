@@ -20,10 +20,7 @@ fn png(w: u32, h: u32) -> Vec<u8> {
 }
 
 fn read_at(path: &Path, route: Route) -> Loaded {
-    let jailed = Jailed {
-        runner: None,
-        exe: "/nonexistent".into(),
-    };
+    let jailed = Jailed { runner: None, exe: "/nonexistent".into() };
     read(path, route, None, &jailed, (400, 300), 1)
 }
 
@@ -75,10 +72,7 @@ fn a_jpeg_xl_or_avif_is_drawn_by_the_helper_and_none_without_a_jail() {
         0x15, 0xc2, 0x49, 0x41, 0x4e, 0x7f, 0x00, 0xf4, 0x07,
     ];
     let avif_head = b"\0\0\0\x14ftypavif\0\0\0\0avif\0\0\0\x08mdat";
-    for (name, bytes) in [
-        ("red.png", &red_2x2_jxl[..]),
-        ("photo.avif", &avif_head[..]),
-    ] {
+    for (name, bytes) in [("red.png", &red_2x2_jxl[..]), ("photo.avif", &avif_head[..])] {
         let photo = dir.path().join(name);
         std::fs::write(&photo, bytes).expect("write");
         let mut jailed = fake_helper(dir.path(), &sample);
@@ -88,10 +82,7 @@ fn a_jpeg_xl_or_avif_is_drawn_by_the_helper_and_none_without_a_jail() {
             _ => panic!("{name}: the helper's picture lands"),
         }
         jailed.runner = None;
-        assert!(
-            matches!(at(&jailed), Loaded::Nothing),
-            "{name}: no jail, no picture"
-        );
+        assert!(matches!(at(&jailed), Loaded::Nothing), "{name}: no jail, no picture");
     }
 }
 
@@ -130,15 +121,9 @@ fn a_picture_decodes_fitted_text_reads_its_head_and_the_rest_keeps_the_card() {
         ("broken.png", Route::Font),
         ("missing", Route::Text),
     ] {
-        assert!(
-            matches!(read_at(&d.join(name), route), Loaded::Nothing),
-            "{name} keeps the card"
-        );
+        assert!(matches!(read_at(&d.join(name), route), Loaded::Nothing), "{name} keeps the card");
     }
-    assert!(
-        matches!(read_at(d, Route::Other), Loaded::Nothing),
-        "a folder is not opened"
-    );
+    assert!(matches!(read_at(d, Route::Other), Loaded::Nothing), "a folder is not opened");
 }
 
 #[test]
@@ -151,24 +136,13 @@ fn the_font_sample_helper_writes_the_sample_inside_the_max() {
     serve_font_sample(&args).expect("a sample");
     let c = reprisekit::icontheme::png_to_canvas(&std::fs::read(&out).expect("read"), 4096)
         .expect("a PNG");
-    assert!(
-        c.width <= 400 && c.height <= 300,
-        "{}x{}",
-        c.width,
-        c.height
-    );
-    assert!(
-        c.height > 200,
-        "the sample's rows down to the 72 px pangram"
-    );
+    assert!(c.width <= 400 && c.height <= 300, "{}x{}", c.width, c.height);
+    assert!(c.height > 200, "the sample's rows down to the 72 px pangram");
     let broken = dir.path().join("broken.ttf");
     std::fs::write(&broken, "not a font").expect("write");
     let args = ["400", "300", "1"].map(std::ffi::OsString::from);
     let args = [&args[..], &[broken.into(), out.into()]].concat();
-    assert!(
-        serve_font_sample(&args).is_err(),
-        "a broken font has no face"
-    );
+    assert!(serve_font_sample(&args).is_err(), "a broken font has no face");
 }
 
 #[test]
@@ -248,9 +222,7 @@ fn space_in_a_typed_name_goes_on_with_it_and_previews_where_no_entry_has_it() {
 }
 
 fn press_space() -> repriseapp::KeyInput {
-    let Event::Key(k) = key(keysym::SPACE) else {
-        unreachable!()
-    };
+    let Event::Key(k) = key(keysym::SPACE) else { unreachable!() };
     k
 }
 
@@ -273,11 +245,7 @@ fn the_arrows_in_the_preview_walk_the_views_order_and_move_its_selection() {
         ex.preview_event(key(sym), &mut ctx);
         assert_eq!(shown(&ex).as_deref(), Some(want), "after {sym:#x}");
         let selected = ex.sv.selection.single().map(|i| ex.items[i].name.clone());
-        assert_eq!(
-            selected.as_deref(),
-            Some(want),
-            "the view's selection follows"
-        );
+        assert_eq!(selected.as_deref(), Some(want), "the view's selection follows");
     }
 }
 
@@ -328,16 +296,8 @@ fn preview_follows_the_selection_and_enter_opens_what_it_shows() {
     ex.key(press_space(), &mut ctx);
     std::fs::remove_file(dir.path().join("a.txt")).expect("remove");
     relist(&mut ex, 1, &mut ctx);
-    assert_eq!(
-        ex.sv.selection.single(),
-        Some(0),
-        "b.txt stays selected, now first"
-    );
-    assert_eq!(
-        shown(&ex).as_deref(),
-        Some("b.txt"),
-        "the preview keeps b.txt"
-    );
+    assert_eq!(ex.sv.selection.single(), Some(0), "b.txt stays selected, now first");
+    assert_eq!(shown(&ex).as_deref(), Some("b.txt"), "the preview keeps b.txt");
     let reply = ex.event(PREVIEW, key(keysym::RETURN), &mut ctx);
     assert!(
         opened(&reply).is_some_and(|p| p.ends_with("b.txt")),

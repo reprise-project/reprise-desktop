@@ -114,9 +114,7 @@ pub fn remove_launcher(file: &Path) -> std::io::Result<()> {
 }
 
 fn remove_launcher_in(file: &Path, data_home: &Path) -> std::io::Result<()> {
-    let id = file
-        .file_name()
-        .ok_or_else(|| std::io::Error::other("no file name"))?;
+    let id = file.file_name().ok_or_else(|| std::io::Error::other("no file name"))?;
     let entry = data_home.join(PORTAL_APPS).join(id);
     let link = data_home.join("applications").join(id);
     let gone = |r: std::io::Result<()>| match r {
@@ -126,12 +124,10 @@ fn remove_launcher_in(file: &Path, data_home: &Path) -> std::io::Result<()> {
     if link.symlink_metadata().is_ok_and(|m| m.is_symlink()) {
         gone(std::fs::remove_file(&link))?;
     }
-    let icon = crate::apps::read_desktop_file(&entry)
-        .ok()
-        .and_then(|text| {
-            let kv = crate::apps::desktop_entry_kv(&text);
-            kv.get("Icon").map(|v| PathBuf::from(v.as_ref()))
-        });
+    let icon = crate::apps::read_desktop_file(&entry).ok().and_then(|text| {
+        let kv = crate::apps::desktop_entry_kv(&text);
+        kv.get("Icon").map(|v| PathBuf::from(v.as_ref()))
+    });
     gone(std::fs::remove_file(&entry))?;
     match icon.map(|i| lexical(&i)) {
         Some(i) if i.starts_with(data_home.join(PORTAL_ICONS)) => gone(std::fs::remove_file(i)),
@@ -199,10 +195,8 @@ pub enum BadRef {
 impl FlatpakRef {
     /// Leaves `RuntimeRepo` out.
     pub fn text(&self) -> String {
-        let mut text = format!(
-            "[Flatpak Ref]\nName={}\nUrl={}\nGPGKey={}\n",
-            self.id, self.url, self.gpg_key
-        );
+        let mut text =
+            format!("[Flatpak Ref]\nName={}\nUrl={}\nGPGKey={}\n", self.id, self.url, self.gpg_key);
         if !self.branch.is_empty() {
             text.push_str(&format!("Branch={}\n", self.branch));
         }
@@ -279,11 +273,7 @@ pub fn packagekit_present() -> bool {
         "/lib/dbus-1/system-services",
     ]
     .iter()
-    .any(|d| {
-        Path::new(d)
-            .join("org.freedesktop.PackageKit.service")
-            .is_file()
-    })
+    .any(|d| Path::new(d).join("org.freedesktop.PackageKit.service").is_file())
 }
 
 #[cfg(test)]
@@ -291,22 +281,13 @@ mod tests {
     use super::*;
 
     fn installs() -> Vec<PathBuf> {
-        vec![
-            "/var/lib/flatpak".into(),
-            "/home/u/.local/share/flatpak".into(),
-            "/opt/extra".into(),
-        ]
+        vec!["/var/lib/flatpak".into(), "/home/u/.local/share/flatpak".into(), "/opt/extra".into()]
     }
 
     #[test]
     fn an_exported_file_names_its_installation() {
         let r = |p: &str| {
-            remover_in(
-                Path::new(p),
-                None,
-                &installs(),
-                Some(Path::new("/home/u/.local/share")),
-            )
+            remover_in(Path::new(p), None, &installs(), Some(Path::new("/home/u/.local/share")))
         };
         assert_eq!(
             r("/var/lib/flatpak/exports/share/applications/org.example.App.desktop"),
@@ -328,18 +309,9 @@ mod tests {
         let home = Some(Path::new("/home/u/.local/share"));
         let r = |p: &str| remover_in(Path::new(p), None, &installs(), home);
         assert_eq!(r("/usr/share/applications/foot.desktop"), Remover::Package);
-        assert_eq!(
-            r("/var/lib/snapd/desktop/applications/calc_calc.desktop"),
-            Remover::Snap
-        );
-        assert_eq!(
-            r("/usr/local/share/applications/x.desktop"),
-            Remover::Package
-        );
-        assert_eq!(
-            r("/home/u/.local/share/applications/mine.desktop"),
-            Remover::None
-        );
+        assert_eq!(r("/var/lib/snapd/desktop/applications/calc_calc.desktop"), Remover::Snap);
+        assert_eq!(r("/usr/local/share/applications/x.desktop"), Remover::Package);
+        assert_eq!(r("/home/u/.local/share/applications/mine.desktop"), Remover::None);
     }
 
     #[test]
@@ -353,11 +325,7 @@ mod tests {
         assert_eq!(r(link, Some(&target)), Remover::Launcher);
         assert_eq!(r(&target, None), Remover::Launcher);
         let elsewhere = Path::new("/home/u/notes/mine.desktop");
-        assert_eq!(
-            r(link, Some(elsewhere)),
-            Remover::None,
-            "a link of the user's own"
-        );
+        assert_eq!(r(link, Some(elsewhere)), Remover::None, "a link of the user's own");
     }
 
     #[test]
@@ -386,11 +354,7 @@ mod tests {
         assert!(!entry.exists(), "entry removed");
         assert!(!icon.exists(), "saved icon removed");
 
-        std::fs::write(
-            &entry,
-            format!("[Desktop Entry]\nIcon={}\n", theirs.display()),
-        )
-        .unwrap();
+        std::fs::write(&entry, format!("[Desktop Entry]\nIcon={}\n", theirs.display())).unwrap();
         remove_launcher_in(&entry, home).unwrap();
         assert!(theirs.exists(), "an icon outside the portal's folder stays");
         assert!(remove_launcher_in(&entry, home).is_ok(), "already gone");
@@ -438,11 +402,7 @@ mod tests {
             "\u{3000}[x]=y\nName=org.example.Other\n",
             "\u{85}[x]=y\nName=org.example.Other\n",
         ] {
-            assert_eq!(
-                flatpak_ref(&format!("{REF}{extra}")),
-                Err(BadRef::Unreadable),
-                "{extra:?}"
-            );
+            assert_eq!(flatpak_ref(&format!("{REF}{extra}")), Err(BadRef::Unreadable), "{extra:?}");
         }
     }
 
@@ -450,10 +410,7 @@ mod tests {
     fn a_flatpakref_that_is_unsigned_or_no_app_or_not_https_is_refused() {
         let with = |from: &str, to: &str| flatpak_ref(&REF.replace(from, to));
         assert_eq!(with("GPGKey=a2V5a2V5a2V5\n", ""), Err(BadRef::Unsigned));
-        assert_eq!(
-            flatpak_ref(&format!("{REF}IsRuntime=true\n")),
-            Err(BadRef::Runtime)
-        );
+        assert_eq!(flatpak_ref(&format!("{REF}IsRuntime=true\n")), Err(BadRef::Runtime));
         assert_eq!(with("https://", "http://"), Err(BadRef::Address));
         for repo in ["file:///home/u/x.flatpakrepo", "http://dl.example.org/x"] {
             assert_eq!(
@@ -466,14 +423,8 @@ mod tests {
 
     #[test]
     fn a_source_is_shown_only_where_its_address_really_goes() {
-        assert_eq!(
-            source_host("https://dl.flathub.org/repo/"),
-            Some("dl.flathub.org")
-        );
-        assert_eq!(
-            source_host("https://a.example:8443"),
-            Some("a.example:8443")
-        );
+        assert_eq!(source_host("https://dl.flathub.org/repo/"), Some("dl.flathub.org"));
+        assert_eq!(source_host("https://a.example:8443"), Some("a.example:8443"));
         for bad in [
             "https://dl.flathub.org@evil.example/",
             "https://dl.flathub.org\\@evil.example/",
@@ -490,16 +441,10 @@ mod tests {
     #[test]
     fn a_flatpakrepo_needs_an_https_address_and_a_key() {
         let repo = "[Flatpak Repo]\nUrl=https://dl.example.org/repo/\nGPGKey=a2V5\n";
-        assert_eq!(
-            flatpak_repo(repo).as_deref(),
-            Some("https://dl.example.org/repo/")
-        );
+        assert_eq!(flatpak_repo(repo).as_deref(), Some("https://dl.example.org/repo/"));
         assert_eq!(flatpak_repo(&repo.replace("https", "http")), None);
         assert_eq!(flatpak_repo(&repo.replace("GPGKey", "Key")), None);
-        assert_eq!(
-            flatpak_repo(&format!("{repo}Url=https://b.example/\n")),
-            None
-        );
+        assert_eq!(flatpak_repo(&format!("{repo}Url=https://b.example/\n")), None);
     }
 
     #[test]
@@ -509,15 +454,9 @@ mod tests {
             snap_name(&text, &Path::new(SNAP_APPS).join(file))
         };
         let key = "X-SnapInstanceName=gnome-characters\n";
-        assert_eq!(
-            name(key, "org.gnome.Characters.desktop").as_deref(),
-            Some("gnome-characters")
-        );
+        assert_eq!(name(key, "org.gnome.Characters.desktop").as_deref(), Some("gnome-characters"));
         assert_eq!(name("", "calc_calc.desktop").as_deref(), Some("calc"));
-        assert_eq!(
-            name("", "calc+two_calc.desktop").as_deref(),
-            Some("calc_two")
-        );
+        assert_eq!(name("", "calc+two_calc.desktop").as_deref(), Some("calc_two"));
         assert_eq!(name("", "org.gnome.Characters.desktop"), None);
         for bad in ["../changes", "Calc", "calc?x=1", "-calc", "calc_", "a_b_c"] {
             let key = format!("X-SnapInstanceName={bad}\n");
@@ -549,21 +488,11 @@ mod tests {
     #[test]
     fn a_flatpak_app_id_that_is_not_one_is_refused() {
         let file = Path::new("/var/lib/flatpak/exports/share/applications/org.example.App.desktop");
-        for bad in [
-            "--system",
-            "-v.x.y",
-            "org.example",
-            "org..App",
-            "org.example.App;rm",
-        ] {
+        for bad in ["--system", "-v.x.y", "org.example", "org..App", "org.example.App;rm"] {
             let text = format!("[Desktop Entry]\nName=Tool\nX-Flatpak={bad}\n");
             assert_eq!(flatpak_app(&text, file), None, "X-Flatpak={bad}");
         }
         let dashed = Path::new("/var/lib/flatpak/exports/share/applications/--user.desktop");
-        assert_eq!(
-            flatpak_app("[Desktop Entry]\nName=Tool\n", dashed),
-            None,
-            "file --user"
-        );
+        assert_eq!(flatpak_app("[Desktop Entry]\nName=Tool\n", dashed), None, "file --user");
     }
 }

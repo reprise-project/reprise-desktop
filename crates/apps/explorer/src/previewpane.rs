@@ -113,11 +113,7 @@ impl Pane {
 fn text_box(ctx: &Ctx) -> (TextRenderer, Metrics) {
     let px = ctx.theme.text.px(MONO_PX);
     let mono = TextRenderer::monospace(px);
-    let mut metrics = Metrics {
-        bars_always: false,
-        wrap: true,
-        ..Metrics::for_font(&mono, px)
-    };
+    let mut metrics = Metrics { bars_always: false, wrap: true, ..Metrics::for_font(&mono, px) };
     metrics.follow_look(&ctx.theme.controls());
     (mono, metrics)
 }
@@ -134,12 +130,8 @@ fn empty_facts() -> filepreview::Facts {
 /// The pane's body and the divider at its left edge.
 pub(crate) fn split(frame: Rect) -> (Rect, Rect) {
     let divider = Rect::new(frame.x, frame.y, NAV_DIVIDER_W, frame.height);
-    let body = Rect::new(
-        divider.right(),
-        frame.y,
-        (frame.width - NAV_DIVIDER_W).max(0),
-        frame.height,
-    );
+    let body =
+        Rect::new(divider.right(), frame.y, (frame.width - NAV_DIVIDER_W).max(0), frame.height);
     (divider, body)
 }
 
@@ -292,10 +284,7 @@ impl Explorer {
 
     pub(crate) fn draw_pane(&self, c: &mut Canvas, frame: Rect, ctx: &Ctx) {
         let (divider, body) = split(frame);
-        let paint = Paint {
-            s: 1,
-            ..ctx.theme.paint()
-        };
+        let paint = Paint { s: 1, ..ctx.theme.paint() };
         let line = (ctx.theme.look.style().and_then(|st| st.panes))
             .map_or(ctx.theme.colors.button_face, |p| p.preview_edge);
         c.fill_rect(divider, line);
@@ -342,11 +331,7 @@ impl Explorer {
             .pane
             .as_mut()
             .is_some_and(|p| p.qv.press((x, y), extend, &p.mono, &p.metrics, body));
-        Some(if moved {
-            Reply::redraw()
-        } else {
-            Reply::none()
-        })
+        Some(if moved { Reply::redraw() } else { Reply::none() })
     }
 
     /// The narrowest client that keeps the shown panes whole and the view [`VIEW_MIN_W`] wide.
@@ -368,10 +353,7 @@ impl Explorer {
     pub(crate) fn pane_drag_to(&mut self, x: i32, ctx: &Ctx) -> Option<Reply> {
         let grab = self.pane_drag?;
         let u = ctx.theme.controls().text;
-        let nav = self
-            .shell_layout(ctx)
-            .and_then(|sl| sl.nav_pane)
-            .map_or(0, |r| r.width);
+        let nav = self.shell_layout(ctx).and_then(|sl| sl.nav_pane).map_or(0, |r| r.width);
         let widest = u.within(ctx.size.0 - nav - NAV_DIVIDER_W - VIEW_MIN_W);
         let width = u
             .within(ctx.size.0 - (x - grab) - NAV_DIVIDER_W)
@@ -411,11 +393,7 @@ impl Explorer {
         let (_, body) = split(frame);
         let moved = (self.pane.as_mut())
             .is_some_and(|p| p.qv.scroll(rows as i64, &p.mono, &p.metrics, body));
-        Some(if moved {
-            Reply::redraw()
-        } else {
-            Reply::none()
-        })
+        Some(if moved { Reply::redraw() } else { Reply::none() })
     }
 
     pub(crate) fn on_pane_divider(&self, x: i32, y: i32, ctx: &Ctx) -> bool {

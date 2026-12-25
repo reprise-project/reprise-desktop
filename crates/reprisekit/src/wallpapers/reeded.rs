@@ -35,19 +35,10 @@ impl Reeded {
         let disc = smooth(1.0, 0.82, dr);
         let (lx, ly) = (dx / r + 0.35, dy / r + 0.45);
         let hot = (-(lx * lx + ly * ly) / 0.55).exp();
-        c = add(
-            c,
-            mul(mix(self.glow, self.core, 0.35 + 0.65 * hot), 0.95 * disc),
-        );
+        c = add(c, mul(mix(self.glow, self.core, 0.35 + 0.65 * hot), 0.95 * disc));
         let ring = 0.45 * (-((dr - 1.38) * (dr - 1.38)) / 0.0005).exp();
         c = add(c, mul(self.glow, 0.8 * ring));
-        c = add(
-            c,
-            mul(
-                self.glow,
-                0.55 * (-d2 * 0.9).exp() + 0.25 * (-d2 * 0.18).exp(),
-            ),
-        );
+        c = add(c, mul(self.glow, 0.55 * (-d2 * 0.9).exp() + 0.25 * (-d2 * 0.18).exp()));
         let (ex, ey) = (x - ox - 1.6 * r, y - oy - 0.9 * r);
         let e2 = (ex * ex * 0.6 + ey * ey * 1.4) / (r * r);
         add(c, mul(self.cool, 0.45 * (-e2 * 1.2).exp()))
@@ -96,23 +87,11 @@ pub(super) fn render(w: usize, h: usize, v: Variant, seed: u32) -> Vec<u32> {
     let (hue, dark) = hue_of(v, &HUES);
     let pick = |d: C, l: C| if dark { d } else { l };
     let scene = Reeded {
-        bg_lo: pick(
-            oklch(0.05, 0.025, lit(hue, -15.0)),
-            oklch(0.17, 0.10, lit(hue, -15.0)),
-        ),
+        bg_lo: pick(oklch(0.05, 0.025, lit(hue, -15.0)), oklch(0.17, 0.10, lit(hue, -15.0))),
         bg_hi: pick(oklch(0.17, 0.07, hue), oklch(0.40, 0.15, hue)),
-        core: pick(
-            oklch(0.92, 0.06, lit(hue, 40.0)),
-            oklch(0.97, 0.05, lit(hue, 40.0)),
-        ),
-        glow: pick(
-            oklch(0.62, 0.17, lit(hue, 18.0)),
-            oklch(0.80, 0.15, lit(hue, 18.0)),
-        ),
-        cool: pick(
-            oklch(0.45, 0.16, lit(hue, -35.0)),
-            oklch(0.60, 0.17, lit(hue, -35.0)),
-        ),
+        core: pick(oklch(0.92, 0.06, lit(hue, 40.0)), oklch(0.97, 0.05, lit(hue, 40.0))),
+        glow: pick(oklch(0.62, 0.17, lit(hue, 18.0)), oklch(0.80, 0.15, lit(hue, 18.0))),
+        cool: pick(oklch(0.45, 0.16, lit(hue, -35.0)), oklch(0.60, 0.17, lit(hue, -35.0))),
         orb: (0.16, -0.04, 0.24),
         edge: 0.16,
         rib: 0.045,

@@ -81,8 +81,7 @@ async fn call(
     body: &(impl zbus::export::serde::Serialize + zbus::DynamicType),
 ) -> zbus::Result<zbus::Message> {
     let (name, path) = (addr.bus_name.as_str(), addr.path.as_str());
-    conn.call_method(Some(name), path, Some(INTERFACE), method, body)
-        .await
+    conn.call_method(Some(name), path, Some(INTERFACE), method, body).await
 }
 
 /// The metas in `ids`' order, less any without a meta or a name.
@@ -90,10 +89,7 @@ fn in_order(ids: &[String], metas: &[Dict]) -> Vec<Meta> {
     let line = |s: &str| s.split_whitespace().collect::<Vec<_>>().join(" ");
     let mut out: Vec<Meta> = Vec::new();
     for id in ids {
-        let Some(m) = metas
-            .iter()
-            .find(|m| m.get("id").and_then(|v| v.str()) == Some(id))
-        else {
+        let Some(m) = metas.iter().find(|m| m.get("id").and_then(|v| v.str()) == Some(id)) else {
             continue;
         };
         let Some(name) = m.get("name").and_then(|v| v.str()).map(line) else {
@@ -192,11 +188,8 @@ mod tests {
     fn provider(ids: &[&str], hang: bool) -> (Connection, Connection, Arc<Mutex<Seen>>) {
         let seen = Arc::new(Mutex::new(Seen::default()));
         let (a, b) = std::os::unix::net::UnixStream::pair().unwrap();
-        let fake = Fake {
-            seen: seen.clone(),
-            ids: ids.iter().map(|s| s.to_string()).collect(),
-            hang,
-        };
+        let fake =
+            Fake { seen: seen.clone(), ids: ids.iter().map(|s| s.to_string()).collect(), hang };
         let server = std::thread::spawn(move || {
             crate::connect(
                 zbus::connection::Builder::unix_stream(a)
@@ -205,24 +198,16 @@ mod tests {
                     .serve_at(PATH, fake),
             )
         });
-        let client = crate::connect(
-            zbus::connection::Builder::unix_stream(b)
-                .p2p()
-                .method_timeout(if hang {
-                    Duration::from_millis(500)
-                } else {
-                    Duration::from_secs(30)
-                }),
-        )
-        .unwrap();
+        let client =
+            crate::connect(zbus::connection::Builder::unix_stream(b).p2p().method_timeout(
+                if hang { Duration::from_millis(500) } else { Duration::from_secs(30) },
+            ))
+            .unwrap();
         (server.join().unwrap().unwrap(), client, seen)
     }
 
     fn addr() -> Address {
-        Address {
-            bus_name: "org.example.SearchProvider".into(),
-            path: PATH.into(),
-        }
+        Address { bus_name: "org.example.SearchProvider".into(), path: PATH.into() }
     }
 
     #[test]
@@ -252,21 +237,14 @@ mod tests {
         );
         let seen = seen.lock().unwrap();
         assert_eq!(seen.initial, [words]);
-        assert_eq!(
-            seen.metas,
-            [vec!["a", "no-meta", "b"]],
-            "only the first three"
-        );
+        assert_eq!(seen.metas, [vec!["a", "no-meta", "b"]], "only the first three");
     }
 
     #[test]
     fn no_words_or_no_results_ask_for_no_metas() {
         let (_server, client, seen) = provider(&[], false);
         assert_eq!(crate::wait(search(&client, &addr(), &[], 3)).unwrap(), []);
-        assert_eq!(
-            crate::wait(search(&client, &addr(), &terms("x"), 3)).unwrap(),
-            []
-        );
+        assert_eq!(crate::wait(search(&client, &addr(), &terms("x"), 3)).unwrap(), []);
         let seen = seen.lock().unwrap();
         assert_eq!(seen.initial.len(), 1, "no words: no call");
         assert!(seen.metas.is_empty());
@@ -277,11 +255,7 @@ mod tests {
         let (_server, client, _) = provider(&["a"], true);
         let start = std::time::Instant::now();
         assert!(crate::wait(search(&client, &addr(), &terms("x"), 3)).is_err());
-        assert!(
-            start.elapsed() < Duration::from_secs(2),
-            "{:?}",
-            start.elapsed()
-        );
+        assert!(start.elapsed() < Duration::from_secs(2), "{:?}", start.elapsed());
     }
 
     #[test]

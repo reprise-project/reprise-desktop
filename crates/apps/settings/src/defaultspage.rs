@@ -167,10 +167,11 @@ const RESTORE_W: i32 = 100;
 pub fn page(a: Area) -> Form {
     let list = list(a);
     let mut items = Vec::new();
-    let labels = KINDS
-        .iter()
-        .map(|k| (k.label_id, (k.label)(), k.id))
-        .chain([(TERMINAL_LABEL, tr!("defaultspage-terminal"), TERMINAL)]);
+    let labels = KINDS.iter().map(|k| (k.label_id, (k.label)(), k.id)).chain([(
+        TERMINAL_LABEL,
+        tr!("defaultspage-terminal"),
+        TERMINAL,
+    )]);
     for (i, (label_id, label, id)) in labels.enumerate() {
         let y = ROW0 + i as i32 * ROW_STEP;
         items.push(Item::label_at(label_id, X, y, LABEL_W, &label));
@@ -193,12 +194,7 @@ pub fn page(a: Area) -> Form {
     ));
     items.push(Item::edit(
         TERMINAL_ARGS,
-        Rect::new(
-            X + LABEL_W + 4,
-            y - 4,
-            a.combo(Area::MIN.w - LABEL_W - 4),
-            20,
-        ),
+        Rect::new(X + LABEL_W + 4, y - 4, a.combo(Area::MIN.w - LABEL_W - 4), 20),
         "",
         true,
     ));
@@ -254,13 +250,7 @@ pub fn page(a: Area) -> Form {
         &tr!("defaultspage-ask-before-running-a-program"),
     ));
     let y = list.y - 20;
-    items.push(Item::label_at(
-        "dp_types_label",
-        X,
-        y,
-        120,
-        &tr!("defaultspage-file-types"),
-    ));
+    items.push(Item::label_at("dp_types_label", X, y, 120, &tr!("defaultspage-file-types")));
     let fw = a.combo(150);
     items.push(Item::label_at(
         "dp_filter_label",
@@ -269,12 +259,7 @@ pub fn page(a: Area) -> Form {
         36,
         &tr!("defaultspage-filter"),
     ));
-    items.push(Item::edit(
-        FILTER,
-        Rect::new(a.right() - fw, y - 4, fw, 20),
-        "",
-        true,
-    ));
+    items.push(Item::edit(FILTER, Rect::new(a.right() - fw, y - 4, fw, 20), "", true));
     let types = Item::new(TYPES, list, Control::Blank);
     items.push(match a.foot < FOOT {
         true => types.least_height(4 + (CUT_ROWS + 2) * listview::ROW_H),
@@ -299,10 +284,7 @@ pub fn page(a: Area) -> Form {
 
 pub fn new_list() -> ListView<IconRows> {
     ListView {
-        columns: COLUMNS
-            .iter()
-            .map(|(title, w)| Column::new(&title(), *w))
-            .collect(),
+        columns: COLUMNS.iter().map(|(title, w)| Column::new(&title(), *w)).collect(),
         inactive: true,
         dotted: true,
         ..ListView::default()
@@ -356,18 +338,10 @@ impl Defaults {
         let apps = reprisefs::apps::scan(&reprisefs::apps::default_dirs());
         let paths = props::mimeapps_paths();
         let user_path = props::user_mimeapps().ok();
-        let user = user_path
-            .as_ref()
-            .and_then(|u| paths.iter().position(|p| p == u))
-            .unwrap_or(0);
-        let lists = paths
-            .iter()
-            .map(|p| std::fs::read_to_string(p).unwrap_or_default())
-            .collect();
+        let user = user_path.as_ref().and_then(|u| paths.iter().position(|p| p == u)).unwrap_or(0);
+        let lists = paths.iter().map(|p| std::fs::read_to_string(p).unwrap_or_default()).collect();
         let globs = reprisefs::apps::mime_globs();
-        Defaults::new(apps, MimeTree::load(), lists, user, &globs, &|m| {
-            globs.description(m)
-        })
+        Defaults::new(apps, MimeTree::load(), lists, user, &globs, &|m| globs.description(m))
     }
 
     /// `user` is the user's among `lists`; `globs` gives a type's extension, `describe` its name.
@@ -459,10 +433,7 @@ impl Defaults {
             !user.ids("Default Applications", m).is_empty()
                 && self.current(m) != props::default_in_lists(&others, &self.tree, m, &self.apps)
         };
-        KINDS
-            .iter()
-            .filter(|k| k.types.iter().any(|m| off(m)))
-            .collect()
+        KINDS.iter().filter(|k| k.types.iter().any(|m| off(m))).collect()
     }
 
     /// Drops the user's choice for each type of `kinds` their list sets, as loaded or with the
@@ -572,12 +543,7 @@ impl Defaults {
         let names = reprisefs::apps::shown_names(&self.apps, &offer).into_iter();
         match at {
             Some(at) => (names.collect(), at),
-            None => (
-                std::iter::once(none_row_text().to_string())
-                    .chain(names)
-                    .collect(),
-                0,
-            ),
+            None => (std::iter::once(none_row_text().to_string()).chain(names).collect(), 0),
         }
     }
 
@@ -711,10 +677,7 @@ fn terminals(apps: &[AppEntry]) -> Vec<Terminal> {
             if !is_launcher(words.first()?) {
                 words.truncate(1);
             }
-            Some(Terminal {
-                name: a.name.clone(),
-                words,
-            })
+            Some(Terminal { name: a.name.clone(), words })
         })
         .collect();
     out.sort_by_key(|t| t.name.to_lowercase());
@@ -831,9 +794,7 @@ pub fn split_command(command: &str) -> (String, &str) {
 pub fn with_args(command: &str, args: &str) -> String {
     let command = command.trim();
     let program = command.strip_suffix(split_command(command).1);
-    format!("{} {}", program.unwrap_or(command).trim_end(), args.trim())
-        .trim()
-        .to_string()
+    format!("{} {}", program.unwrap_or(command).trim_end(), args.trim()).trim().to_string()
 }
 
 /// A greyed button is no tab stop, so its focus goes to Change... while that is live, else to
@@ -845,10 +806,7 @@ pub fn sync_buttons(form: &mut Form, d: &Defaults, row: Option<usize>) {
     form.set_enabled(CHANGE, change);
     form.set_enabled(RESTORE, t.is_some_and(|t| d.user_set(&t.mime)));
     let greyed = |id: &str| {
-        matches!(
-            form.item(id).map(|i| &i.control),
-            Some(Control::Button { enabled: false, .. })
-        )
+        matches!(form.item(id).map(|i| &i.control), Some(Control::Button { enabled: false, .. }))
     };
     if focused.is_some_and(|id| (id == CHANGE || id == RESTORE) && greyed(id)) {
         if change {
@@ -915,51 +873,17 @@ pub(crate) mod tests {
         }
     }
 
-    const WEB: [&str; 4] = [
-        "text/html",
-        "x-scheme-handler/http",
-        "x-scheme-handler/https",
-        "application/xhtml+xml",
-    ];
+    const WEB: [&str; 4] =
+        ["text/html", "x-scheme-handler/http", "x-scheme-handler/https", "application/xhtml+xml"];
 
     pub(crate) fn defaults() -> Defaults {
         let apps = vec![
             app("firefox.desktop", "Firefox", "firefox %u", &WEB, &[]),
-            app(
-                "chromium.desktop",
-                "Chromium",
-                "chromium %U",
-                &WEB[..3],
-                &[],
-            ),
-            app(
-                "notepad.desktop",
-                "Notepad",
-                "notepad %f",
-                &["text/plain"],
-                &[],
-            ),
-            app(
-                "zed.desktop",
-                "Zed",
-                "zed %F",
-                &["text/plain", "text/x-rust"],
-                &[],
-            ),
-            app(
-                "foot.desktop",
-                "Foot",
-                "foot",
-                &[],
-                &["System", "TerminalEmulator"],
-            ),
-            app(
-                "kitty.desktop",
-                "kitty",
-                "/usr/bin/kitty",
-                &[],
-                &["TerminalEmulator"],
-            ),
+            app("chromium.desktop", "Chromium", "chromium %U", &WEB[..3], &[]),
+            app("notepad.desktop", "Notepad", "notepad %f", &["text/plain"], &[]),
+            app("zed.desktop", "Zed", "zed %F", &["text/plain", "text/x-rust"], &[]),
+            app("foot.desktop", "Foot", "foot", &[], &["System", "TerminalEmulator"]),
+            app("kitty.desktop", "kitty", "/usr/bin/kitty", &[], &["TerminalEmulator"]),
         ];
         let user = "[Default Applications]\n\
                     x-scheme-handler/https=chromium.desktop\n\
@@ -1000,14 +924,8 @@ pub(crate) mod tests {
         assert_eq!(id, "reprise-userapp-view.desktop");
         assert!(dir.join(&id).is_file(), "the entry is written");
         d.set("text/plain", Some(&id));
-        assert_eq!(
-            d.current("text/plain").map(|i| d.apps[i].id.as_str()),
-            Some(id.as_str())
-        );
-        assert_eq!(
-            d.chosen("/opt/view", "text/x-rust", Some(&dir)).unwrap(),
-            id
-        );
+        assert_eq!(d.current("text/plain").map(|i| d.apps[i].id.as_str()), Some(id.as_str()));
+        assert_eq!(d.chosen("/opt/view", "text/x-rust", Some(&dir)).unwrap(), id);
         assert_eq!(d.apps.len(), n + 1, "picked again: the entry is reused");
         assert_eq!(d.apps[n].mime_types, ["text/plain", "text/x-rust"]);
         let _ = std::fs::remove_dir_all(&dir);
@@ -1026,10 +944,7 @@ pub(crate) mod tests {
         assert!(d.dirty());
         assert!(!d.pick(kind("dp_browser"), 1), "picked again: no change");
         d.revert();
-        assert_eq!(
-            id_of(&d, "x-scheme-handler/https").as_deref(),
-            Some("chromium.desktop")
-        );
+        assert_eq!(id_of(&d, "x-scheme-handler/https").as_deref(), Some("chromium.desktop"));
         assert!(!d.dirty());
     }
 
@@ -1049,37 +964,21 @@ pub(crate) mod tests {
             ],
             "one edit per type, the latest last"
         );
-        assert_eq!(
-            id_of(&d, "application/xhtml+xml").as_deref(),
-            Some("firefox.desktop")
-        );
+        assert_eq!(id_of(&d, "application/xhtml+xml").as_deref(), Some("firefox.desktop"));
         assert_eq!(id_of(&d, "text/html").as_deref(), Some("chromium.desktop"));
     }
 
     /// The page over `apps`, with `desktop` as the desktop's list and none of the user's.
     fn with_programs(apps: Vec<AppEntry>, desktop: &str) -> Defaults {
         let lists = vec![String::new(), String::new(), desktop.into()];
-        Defaults::new(
-            apps,
-            MimeTree::default(),
-            lists,
-            1,
-            &MimeDb::empty(),
-            &|_| None,
-        )
+        Defaults::new(apps, MimeTree::default(), lists, 1, &MimeDb::empty(), &|_| None)
     }
 
     #[test]
     fn a_photos_pick_sets_jpeg_xl_when_the_program_reads_it() {
         let apps = vec![
             app("still.desktop", "Still", "still %f", &["image/jpeg"], &[]),
-            app(
-                "viewer.desktop",
-                "Viewer",
-                "viewer %f",
-                &["image/jpeg", "image/jxl"],
-                &[],
-            ),
+            app("viewer.desktop", "Viewer", "viewer %f", &["image/jpeg", "image/jxl"], &[]),
         ];
         let desktop = "[Default Applications]\nimage/jpeg=still.desktop\n";
         let mut d = with_programs(apps, desktop);
@@ -1087,11 +986,7 @@ pub(crate) mod tests {
         let viewer = rows.iter().position(|r| r == "Viewer").unwrap();
         assert!(d.pick(kind("dp_photos"), viewer));
         let set: Vec<&str> = d.edits.iter().map(|(m, _)| m.as_str()).collect();
-        assert_eq!(
-            set,
-            ["image/jpeg", "image/jxl"],
-            "the types Viewer declares"
-        );
+        assert_eq!(set, ["image/jpeg", "image/jxl"], "the types Viewer declares");
     }
 
     #[test]
@@ -1104,20 +999,8 @@ pub(crate) mod tests {
                 &["application/pdf"],
                 &[],
             ),
-            app(
-                "browser.desktop",
-                "Browser",
-                "browser %u",
-                &["text/html", "application/pdf"],
-                &[],
-            ),
-            app(
-                "notepad.desktop",
-                "Notepad",
-                "notepad %f",
-                &["text/plain"],
-                &[],
-            ),
+            app("browser.desktop", "Browser", "browser %u", &["text/html", "application/pdf"], &[]),
+            app("notepad.desktop", "Notepad", "notepad %f", &["text/plain"], &[]),
         ];
         let desktop = "[Default Applications]\napplication/pdf=browser.desktop\n";
         let mut d = with_programs(apps, desktop);
@@ -1126,50 +1009,25 @@ pub(crate) mod tests {
         let viewer = rows.iter().position(|r| r == "Document Viewer").unwrap();
         assert!(!rows.iter().any(|r| r == "Notepad"), "only PDF readers");
         assert!(d.pick(kind("dp_documents"), viewer));
-        assert_eq!(
-            id_of(&d, "application/pdf").as_deref(),
-            Some("reprise-docview.desktop")
-        );
+        assert_eq!(id_of(&d, "application/pdf").as_deref(), Some("reprise-docview.desktop"));
     }
 
     #[test]
     fn two_programs_of_a_name_show_their_makers_in_the_combo_and_the_type_list() {
         let pdf = &["application/pdf"];
         let apps = vec![
-            app(
-                "reprise-docview.desktop",
-                "Document Viewer",
-                "x %f",
-                pdf,
-                &[],
-            ),
-            app(
-                "org.gnome.Papers.desktop",
-                "Document Viewer",
-                "y %f",
-                pdf,
-                &[],
-            ),
+            app("reprise-docview.desktop", "Document Viewer", "x %f", pdf, &[]),
+            app("org.gnome.Papers.desktop", "Document Viewer", "y %f", pdf, &[]),
             app("browser.desktop", "Browser", "browser %u", pdf, &[]),
         ];
         let desktop = "[Default Applications]\napplication/pdf=org.gnome.Papers.desktop\n";
         let mut d = with_programs(apps, desktop);
         let (rows, at) = d.kind_rows(kind("dp_documents"));
-        assert_eq!(
-            rows,
-            [
-                "Browser",
-                "Document Viewer (Reprise)",
-                "Document Viewer (GNOME)"
-            ]
-        );
+        assert_eq!(rows, ["Browser", "Document Viewer (Reprise)", "Document Viewer (GNOME)"]);
         assert_eq!(at, 2);
         assert_eq!(d.program_name("application/pdf"), "Document Viewer (GNOME)");
         assert!(d.pick(kind("dp_documents"), 1));
-        assert_eq!(
-            id_of(&d, "application/pdf").as_deref(),
-            Some("reprise-docview.desktop")
-        );
+        assert_eq!(id_of(&d, "application/pdf").as_deref(), Some("reprise-docview.desktop"));
         assert_eq!(d.program_name("text/plain"), "");
     }
 
@@ -1177,20 +1035,8 @@ pub(crate) mod tests {
     fn a_nodisplay_mail_default_shows_as_its_shown_twin_s_one_row() {
         let mail = &["x-scheme-handler/mailto"];
         let mut apps = vec![
-            app(
-                "thunderbird.desktop",
-                "Thunderbird Mail",
-                "tb %u",
-                mail,
-                &[],
-            ),
-            app(
-                "thunderbird_thunderbird.desktop",
-                "Thunderbird Mail",
-                "snap %u",
-                mail,
-                &[],
-            ),
+            app("thunderbird.desktop", "Thunderbird Mail", "tb %u", mail, &[]),
+            app("thunderbird_thunderbird.desktop", "Thunderbird Mail", "snap %u", mail, &[]),
             app("mutt.desktop", "Mutt", "mutt %u", mail, &[]),
         ];
         apps[0].shown = false;
@@ -1200,10 +1046,7 @@ pub(crate) mod tests {
         assert_eq!(rows, ["Mutt", "Thunderbird Mail"]);
         assert_eq!(at, 1, "the twin's row is picked");
         assert!(!d.pick(kind("dp_mail"), 1), "picking it changes nothing");
-        assert_eq!(
-            id_of(&d, "x-scheme-handler/mailto").as_deref(),
-            Some("thunderbird.desktop")
-        );
+        assert_eq!(id_of(&d, "x-scheme-handler/mailto").as_deref(), Some("thunderbird.desktop"));
         assert!(d.pick(kind("dp_mail"), 0));
         assert!(d.pick(kind("dp_mail"), 1));
         assert_eq!(
@@ -1217,41 +1060,11 @@ pub(crate) mod tests {
     fn programs_of_one_name_are_offered_in_one_order_and_the_first_twin_stands_in() {
         let mail = &["x-scheme-handler/mailto"];
         let mut apps = vec![
-            app(
-                "thunderbird_thunderbird.desktop",
-                "Thunderbird Mail",
-                "snap %u",
-                mail,
-                &[],
-            ),
-            app(
-                "thunderbird.desktop",
-                "Thunderbird Mail",
-                "tb %u",
-                mail,
-                &[],
-            ),
-            app(
-                "org.mozilla.Thunderbird.desktop",
-                "Thunderbird Mail",
-                "fp %u",
-                mail,
-                &[],
-            ),
-            app(
-                "org.gnome.Evolution.desktop",
-                "Evolution",
-                "evolution %u",
-                mail,
-                &[],
-            ),
-            app(
-                "evolution_evolution.desktop",
-                "Evolution",
-                "snap %u",
-                mail,
-                &[],
-            ),
+            app("thunderbird_thunderbird.desktop", "Thunderbird Mail", "snap %u", mail, &[]),
+            app("thunderbird.desktop", "Thunderbird Mail", "tb %u", mail, &[]),
+            app("org.mozilla.Thunderbird.desktop", "Thunderbird Mail", "fp %u", mail, &[]),
+            app("org.gnome.Evolution.desktop", "Evolution", "evolution %u", mail, &[]),
+            app("evolution_evolution.desktop", "Evolution", "snap %u", mail, &[]),
         ];
         apps[1].shown = false;
         let desktop = "[Default Applications]\nx-scheme-handler/mailto=thunderbird.desktop\n";
@@ -1362,21 +1175,9 @@ pub(crate) mod tests {
         let term = &["TerminalEmulator"];
         let apps = vec![
             app("foot.desktop", "Foot", "foot --hold", &[], term),
-            app(
-                "ghostty_ghostty.desktop",
-                "Ghostty",
-                &format!("{GHOSTTY} %U"),
-                &[],
-                term,
-            ),
+            app("ghostty_ghostty.desktop", "Ghostty", &format!("{GHOSTTY} %U"), &[], term),
             app("app.devsuite.Ptyxis.desktop", "Ptyxis", PTYXIS, &[], term),
-            app(
-                "org.wezfurlong.wezterm.desktop",
-                "WezTerm",
-                WEZTERM,
-                &[],
-                term,
-            ),
+            app("org.wezfurlong.wezterm.desktop", "WezTerm", WEZTERM, &[], term),
         ];
         with_programs(apps, "")
     }
@@ -1407,10 +1208,7 @@ pub(crate) mod tests {
             "",
         ];
         let entry = |words: &[&str]| {
-            let line: Vec<String> = words
-                .iter()
-                .map(|w| reprisefs::apps::exec_quote(w))
-                .collect();
+            let line: Vec<String> = words.iter().map(|w| reprisefs::apps::exec_quote(w)).collect();
             let term = &["TerminalEmulator"];
             let d = with_programs(vec![app("t.desktop", "T", &line.join(" "), &[], term)], "");
             d.terminal_pick(0, "foot").unwrap()
@@ -1418,9 +1216,7 @@ pub(crate) mod tests {
         let command = entry(&words);
         assert_eq!(reprisefs::apps::exec_argv(&command), words);
         let script = command.replacen("env", "printf '%s\\n'", 1);
-        let out = (std::process::Command::new("sh").args(["-c", &script]))
-            .output()
-            .unwrap();
+        let out = (std::process::Command::new("sh").args(["-c", &script])).output().unwrap();
         let said = String::from_utf8(out.stdout).unwrap();
         assert_eq!(said, words[1..].join("\n") + "\n", "{script}");
         let percent = ["env", "A=50%", "%U"];
@@ -1444,10 +1240,7 @@ pub(crate) mod tests {
     #[test]
     fn a_terminal_command_splits_into_its_program_and_arguments_and_joins_back() {
         assert_eq!(split_command("foot"), ("foot".to_string(), ""));
-        assert_eq!(
-            split_command(" foot  -e tmux new "),
-            ("foot".to_string(), "-e tmux new")
-        );
+        assert_eq!(split_command(" foot  -e tmux new "), ("foot".to_string(), "-e tmux new"));
         assert_eq!(with_args("foot", "-e tmux"), "foot -e tmux");
         assert_eq!(with_args("/usr/bin/kitty -1", "  "), "/usr/bin/kitty");
         assert_eq!(with_args(" ~/bin/term  a b ", "c"), "~/bin/term c");
@@ -1459,10 +1252,7 @@ pub(crate) mod tests {
         );
         let key = with_args("\"/home/u/My Apps/x.AppImage\"", "--hold");
         assert_eq!(key, "\"/home/u/My Apps/x.AppImage\" --hold");
-        assert_eq!(
-            split_command(&key),
-            ("/home/u/My Apps/x.AppImage".to_string(), "--hold")
-        );
+        assert_eq!(split_command(&key), ("/home/u/My Apps/x.AppImage".to_string(), "--hold"));
     }
 
     #[test]
@@ -1473,21 +1263,13 @@ pub(crate) mod tests {
             Some(Control::Edit { edit, .. }) => edit.text().to_string(),
             _ => panic!("the arguments field is an edit"),
         };
-        fill(
-            &mut form,
-            &d,
-            "kitty --single-instance -o font_size=9",
-            None,
-        );
+        fill(&mut form, &d, "kitty --single-instance -o font_size=9", None);
         assert_eq!(form.combo_selected(TERMINAL), Some(1), "kitty");
         assert_eq!(args(&form), "--single-instance -o font_size=9");
         let (rows, at) = d.terminal_rows("wezterm start --cwd .");
         fill(&mut form, &d, "wezterm start --cwd .", None);
         assert_eq!(form.combo_selected(TERMINAL), Some(at));
-        assert_eq!(
-            rows[at], "wezterm",
-            "an unknown program's own row, without its arguments"
-        );
+        assert_eq!(rows[at], "wezterm", "an unknown program's own row, without its arguments");
         assert_eq!(args(&form), "start --cwd .");
         fill(&mut form, &d, "foot", None);
         assert_eq!(args(&form), "", "no arguments");
@@ -1496,9 +1278,8 @@ pub(crate) mod tests {
     #[test]
     fn the_file_types_are_declared_or_listed_and_filter_by_any_column() {
         let mut d = defaults();
-        let types: Vec<(&str, Option<&str>)> = (d.types.iter())
-            .map(|t| (t.mime.as_str(), t.ext.as_deref()))
-            .collect();
+        let types: Vec<(&str, Option<&str>)> =
+            (d.types.iter()).map(|t| (t.mime.as_str(), t.ext.as_deref())).collect();
         assert_eq!(
             types,
             [
@@ -1511,10 +1292,7 @@ pub(crate) mod tests {
             "by extension, then by type; no URL schemes"
         );
         assert_eq!(d.types[1].description, "Plain text document");
-        assert_eq!(
-            d.types[3].description, "image/png",
-            "no description: the type"
-        );
+        assert_eq!(d.types[3].description, "image/png", "no description: the type");
         assert_eq!(d.program_name("image/png"), "", "its program is gone");
         d.set_filter("PLAIN");
         assert_eq!(d.shown, [1]);
@@ -1535,11 +1313,7 @@ pub(crate) mod tests {
             "installer.desktop",
             "Package Installer",
             "installer %f",
-            &[
-                "application/x-iso9660-appimage",
-                "application/vnd.appimage",
-                "text/plain",
-            ],
+            &["application/x-iso9660-appimage", "application/vnd.appimage", "text/plain"],
             &[],
         );
         let d = Defaults::new(
@@ -1550,15 +1324,11 @@ pub(crate) mod tests {
             &globs,
             &|_| Some("AppImage application bundle".into()),
         );
-        let rows: Vec<(&str, Option<&str>)> = (d.types.iter())
-            .map(|t| (t.mime.as_str(), t.ext.as_deref()))
-            .collect();
+        let rows: Vec<(&str, Option<&str>)> =
+            (d.types.iter()).map(|t| (t.mime.as_str(), t.ext.as_deref())).collect();
         assert_eq!(
             rows,
-            [
-                ("application/vnd.appimage", Some(".appimage")),
-                ("text/plain", Some(".txt")),
-            ],
+            [("application/vnd.appimage", Some(".appimage")), ("text/plain", Some(".txt")),],
             "one .appimage row, the heavier glob's type"
         );
         assert_eq!(
@@ -1574,31 +1344,16 @@ pub(crate) mod tests {
              60:application/vnd.appimage:*.appimage\n"]);
         let both = ["application/x-iso9660-appimage", "application/vnd.appimage"];
         let apps = vec![
-            app(
-                "installer.desktop",
-                "Package Installer",
-                "installer %f",
-                &both,
-                &[],
-            ),
+            app("installer.desktop", "Package Installer", "installer %f", &both, &[]),
             app("shelly.desktop", "Shelly", "shelly %f", &both, &[]),
         ];
         let user = "[Default Applications]\napplication/x-iso9660-appimage=shelly.desktop\n";
-        let mut d = Defaults::new(
-            apps,
-            MimeTree::default(),
-            vec![user.into()],
-            0,
-            &globs,
-            &|_| None,
-        );
+        let mut d =
+            Defaults::new(apps, MimeTree::default(), vec![user.into()], 0, &globs, &|_| None);
         assert_eq!(d.types.len(), 1, "one .appimage row");
         let row = d.types[0].mime.clone();
         assert_eq!(row, "application/vnd.appimage");
-        assert!(
-            d.user_set(&row),
-            "the folded type's own default leaves Restore Default live"
-        );
+        assert!(d.user_set(&row), "the folded type's own default leaves Restore Default live");
         d.set_row(&row, Some("installer.desktop"));
         for m in both {
             assert_eq!(id_of(&d, m).as_deref(), Some("installer.desktop"), "{m}");
@@ -1657,10 +1412,7 @@ pub(crate) mod tests {
     }
 
     fn page_rect(sheet: &reprisekit::controls::propsheet::PropSheet, id: &str) -> Rect {
-        sheet.pages[crate::registry::Page::DefaultPrograms.index()]
-            .item(id)
-            .unwrap()
-            .rect
+        sheet.pages[crate::registry::Page::DefaultPrograms.index()].item(id).unwrap().rect
     }
 
     #[test]
@@ -1684,11 +1436,7 @@ pub(crate) mod tests {
         assert_eq!(at(FILTER), Rect::new(228, 364, 150, 20));
         assert_eq!(at(CHANGE), Rect::new(197, 460, 75, 23));
         assert_eq!(at(RESTORE), Rect::new(278, 460, 100, 23));
-        assert_eq!(
-            at(RESTORE).right(),
-            list(Area::MIN).right(),
-            "flush with the list"
-        );
+        assert_eq!(at(RESTORE).right(), list(Area::MIN).right(), "flush with the list");
         assert!(at(RESTORE).bottom() <= 492, "inside the page");
         let lay = reprisekit::controls::listview::layout(
             &new_list(),
@@ -1719,23 +1467,13 @@ pub(crate) mod tests {
                 f.set_combo(SCRIPT_END, k);
                 let mut c = Canvas::new(row.right() as u32, row.bottom() as u32);
                 c.fill_rect(c.bounds(), theme.colors.button_face);
-                form::draw(
-                    &mut c,
-                    &text,
-                    &theme.paint(),
-                    &f,
-                    false,
-                    theme.fonts.size_px,
-                );
+                form::draw(&mut c, &text, &theme.paint(), &f, false, theme.fonts.size_px);
                 *hash = fnv(&c.copy_rect(row));
             }
             assert_ne!(hashes[0], hashes[1], "{i:?}: each choice shows its text");
             let states = ["keep open", "close"];
             got.extend(
-                states
-                    .into_iter()
-                    .zip(hashes)
-                    .map(|(state, h)| (format!("{i:?} {state}"), h)),
+                states.into_iter().zip(hashes).map(|(state, h)| (format!("{i:?} {state}"), h)),
             );
         }
         let file = reprisekit::crate_dir!().join("tests/pins/script_row.txt");
@@ -1746,10 +1484,7 @@ pub(crate) mod tests {
     fn the_file_types_list_pins_its_pixels() {
         reprisekit::pins::fonts();
         let (c, list, _) = drawn(false);
-        let got = [(
-            "Classic".to_string(),
-            reprisekit::pins::fnv(&c.copy_rect(list)),
-        )];
+        let got = [("Classic".to_string(), reprisekit::pins::fnv(&c.copy_rect(list)))];
         let file = reprisekit::crate_dir!().join("tests/pins/file_types_list.txt");
         reprisekit::pins::check_file(&file, &got);
     }
@@ -1764,15 +1499,8 @@ pub(crate) mod tests {
         let lit = |c: &reprisekit::raster::Canvas, y| {
             (list.x + 3..list.x + 60).any(|x| c.get(x, y) == cs.button_face.argb())
         };
-        assert_eq!(
-            c.get(header.0, header.1),
-            cs.button_face.argb(),
-            "the header"
-        );
-        assert!(
-            lit(&c, row(1)),
-            "the picked row, in the face colour without the keyboard"
-        );
+        assert_eq!(c.get(header.0, header.1), cs.button_face.argb(), "the header");
+        assert!(lit(&c, row(1)), "the picked row, in the face colour without the keyboard");
         assert!(!lit(&c, row(0)), "the row above it");
         assert_eq!(c.get(list.x + 3, row(0)), cs.window.argb(), "the body");
         let field = (terminal.right() - 30, terminal.y + 10);
@@ -1797,10 +1525,7 @@ pub(crate) mod tests {
             Some(Control::Button { enabled, .. }) => *enabled,
             _ => panic!("{id} is a button"),
         };
-        assert!(
-            !lit(&form, CHANGE) && !lit(&form, RESTORE),
-            "nothing picked"
-        );
+        assert!(!lit(&form, CHANGE) && !lit(&form, RESTORE), "nothing picked");
         fill_list(&mut lv, &d, Some("text/plain"));
         assert_eq!(lv.selection.focus, Some(1));
         sync_buttons(&mut form, &d, lv.selection.focus);

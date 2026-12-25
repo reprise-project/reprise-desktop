@@ -56,11 +56,7 @@ fn filter() -> Vec<libc::sock_filter> {
         refuse(libc::ENOSYS),
     ]);
     // The flags argument of each send call; sendmmsg ignores each message's msg_flags.
-    for (call, flags) in [
-        (libc::SYS_sendto, 3),
-        (libc::SYS_sendmsg, 2),
-        (libc::SYS_sendmmsg, 3),
-    ] {
+    for (call, flags) in [(libc::SYS_sendto, 3), (libc::SYS_sendmsg, 2), (libc::SYS_sendmmsg, 3)] {
         f.extend([
             load(NR),
             jump(libc::BPF_JEQ, nr(call), 0, 3),
@@ -93,15 +89,11 @@ mod tests {
     use std::os::unix::net::{UnixListener, UnixStream};
 
     fn sockaddr(addr: SocketAddr) -> libc::sockaddr_in {
-        let SocketAddr::V4(v4) = addr else {
-            panic!("{addr} is not IPv4")
-        };
+        let SocketAddr::V4(v4) = addr else { panic!("{addr} is not IPv4") };
         libc::sockaddr_in {
             sin_family: libc::AF_INET as libc::sa_family_t,
             sin_port: v4.port().to_be(),
-            sin_addr: libc::in_addr {
-                s_addr: u32::from(*v4.ip()).to_be(),
-            },
+            sin_addr: libc::in_addr { s_addr: u32::from(*v4.ip()).to_be() },
             sin_zero: [0; 8],
         }
     }
@@ -121,20 +113,14 @@ mod tests {
         let to_len = std::mem::size_of::<libc::sockaddr_in>() as libc::socklen_t;
         let flags = libc::MSG_FASTOPEN | libc::MSG_NOSIGNAL;
         let mut byte = *b"x";
-        let mut iov = libc::iovec {
-            iov_base: byte.as_mut_ptr().cast(),
-            iov_len: 1,
-        };
+        let mut iov = libc::iovec { iov_base: byte.as_mut_ptr().cast(), iov_len: 1 };
         // SAFETY: an all-zero msghdr is a valid empty one.
         let mut msg: libc::msghdr = unsafe { std::mem::zeroed() };
         msg.msg_name = (to as *const libc::sockaddr_in).cast_mut().cast();
         msg.msg_namelen = to_len;
         msg.msg_iov = &raw mut iov;
         msg.msg_iovlen = 1;
-        let mut mmsg = libc::mmsghdr {
-            msg_hdr: msg,
-            msg_len: 0,
-        };
+        let mut mmsg = libc::mmsghdr { msg_hdr: msg, msg_len: 0 };
         // SAFETY: byte, to, iov, msg and mmsg are live for each call.
         unsafe {
             [
@@ -187,19 +173,12 @@ mod tests {
                 assert_eq!(errno(uring), Some(libc::ENOSYS), "no io_uring");
             }
             UnixStream::connect(&link).expect("the link to reprise-login connects");
-            let (conn, _) = served
-                .accept()
-                .expect("the passed socket takes connections");
+            let (conn, _) = served.accept().expect("the passed socket takes connections");
 
             let fd = conn.as_raw_fd();
             // SAFETY: the buffer is live for the call.
             let sent = unsafe { libc::send(fd, b"x".as_ptr().cast(), 1, libc::MSG_NOSIGNAL) };
-            assert_eq!(
-                sent,
-                1,
-                "the accepted connection sends: {}",
-                io::Error::last_os_error()
-            );
+            assert_eq!(sent, 1, "the accepted connection sends: {}", io::Error::last_os_error());
             let unspec = libc::sockaddr {
                 sa_family: libc::AF_UNSPEC as libc::sa_family_t,
                 sa_data: [0; 14],

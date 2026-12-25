@@ -89,29 +89,16 @@ pub fn parse(s: &str) -> Option<Client> {
     let cap = |e: &str| capacity.get(e).copied().unwrap_or(1);
     let mut engines: Vec<Engine> = ns
         .into_iter()
-        .map(|(name, n)| Engine {
-            capacity: cap(&name),
-            busy: Busy::Ns(n),
-            name,
-        })
+        .map(|(name, n)| Engine { capacity: cap(&name), busy: Busy::Ns(n), name })
         .collect();
     let mut cyc: Vec<(String, u64)> = cycles.into_iter().collect();
     cyc.sort();
     for (name, busy) in cyc {
         if let Some(&total) = totals.get(&name) {
-            engines.push(Engine {
-                capacity: cap(&name),
-                busy: Busy::Cycles { busy, total },
-                name,
-            });
+            engines.push(Engine { capacity: cap(&name), busy: Busy::Cycles { busy, total }, name });
         }
     }
-    Some(Client {
-        pdev: pdev?,
-        id: id?,
-        engines,
-        memory: resident.or(legacy).or(total),
-    })
+    Some(Client { pdev: pdev?, id: id?, engines, memory: resident.or(legacy).or(total) })
 }
 
 /// `value` is "123 KiB". Leaves out the `cpu` region.
@@ -236,24 +223,16 @@ impl Meter {
                     ),
                     _ => continue,
                 };
-                let d = dev
-                    .entry((c.pdev.clone(), e.name.clone()))
-                    .or_insert((0.0, 0.0));
+                let d = dev.entry((c.pdev.clone(), e.name.clone())).or_insert((0.0, 0.0));
                 d.0 += busy;
                 d.1 = d.1.max(span);
-                let s = per
-                    .entry((pid, c.pdev.clone(), e.name.clone()))
-                    .or_insert((0.0, 0.0));
+                let s = per.entry((pid, c.pdev.clone(), e.name.clone())).or_insert((0.0, 0.0));
                 s.0 += busy;
                 s.1 = s.1.max(span);
             }
         }
         let frac = |(busy, span): (f64, f64)| {
-            if span > 0.0 {
-                (busy / span).clamp(0.0, 1.0)
-            } else {
-                0.0
-            }
+            if span > 0.0 { (busy / span).clamp(0.0, 1.0) } else { 0.0 }
         };
         let mut usage = Usage::default();
         for ((pdev, _), v) in dev {
@@ -283,11 +262,7 @@ mod tests {
         let c = parse(I915).unwrap();
         assert_eq!((c.pdev.as_str(), c.id), ("0000:00:02.0", 392));
         let names: Vec<&str> = c.engines.iter().map(|e| e.name.as_str()).collect();
-        assert_eq!(
-            names,
-            ["render", "copy", "video"],
-            "capacity lines are not engines"
-        );
+        assert_eq!(names, ["render", "copy", "video"], "capacity lines are not engines");
         assert_eq!(c.engines[0].busy, Busy::Ns(1_893_538_181_184));
         assert_eq!(c.engines[2].capacity, 2);
     }
@@ -302,10 +277,7 @@ mod tests {
             c.engines,
             [Engine {
                 name: "rcs".into(),
-                busy: Busy::Cycles {
-                    busy: 28_257_900,
-                    total: 7_655_183_225
-                },
+                busy: Busy::Cycles { busy: 28_257_900, total: 7_655_183_225 },
                 capacity: 1,
             }],
             "an engine without its total is left out"
@@ -322,11 +294,7 @@ mod tests {
             pdev: pdev.into(),
             id,
             engines: (engines.iter())
-                .map(|(n, b)| Engine {
-                    name: (*n).into(),
-                    busy: *b,
-                    capacity: 1,
-                })
+                .map(|(n, b)| Engine { name: (*n).into(), busy: *b, capacity: 1 })
                 .collect(),
             memory: None,
         }
@@ -342,11 +310,7 @@ mod tests {
                 (10, client(gpu, 1, &[("render", Busy::Ns(render_a))])),
                 (
                     11,
-                    client(
-                        gpu,
-                        2,
-                        &[("render", Busy::Ns(render_b)), ("video", Busy::Ns(video_b))],
-                    ),
+                    client(gpu, 2, &[("render", Busy::Ns(render_b)), ("video", Busy::Ns(video_b))]),
                 ),
             ];
             if dup {
@@ -356,21 +320,12 @@ mod tests {
         };
         assert_eq!(m.sample(t, &at(0, 0, 0, false)), None);
         let u = m
-            .sample(
-                t + Duration::from_secs(1),
-                &at(200_000_000, 300_000_000, 100_000_000, true),
-            )
+            .sample(t + Duration::from_secs(1), &at(200_000_000, 300_000_000, 100_000_000, true))
             .unwrap();
-        assert!(
-            (u.devices[gpu] - 0.5).abs() < 1e-9,
-            "render: 0.2 + 0.3 of a second"
-        );
+        assert!((u.devices[gpu] - 0.5).abs() < 1e-9, "render: 0.2 + 0.3 of a second");
         assert!((u.procs[&11] - 0.3).abs() < 1e-9);
         assert!((u.procs[&10] - 0.2).abs() < 1e-9);
-        assert!(
-            !u.procs.contains_key(&12),
-            "a client seen twice counts once"
-        );
+        assert!(!u.procs.contains_key(&12), "a client seen twice counts once");
     }
 
     #[test]
@@ -379,9 +334,7 @@ mod tests {
         let t = Instant::now();
         let c = |busy, total| vec![(5, client("p", 1, &[("rcs", Busy::Cycles { busy, total })]))];
         m.sample(t, &c(0, 1000));
-        let u = m
-            .sample(t + Duration::from_millis(10), &c(250, 2000))
-            .unwrap();
+        let u = m.sample(t + Duration::from_millis(10), &c(250, 2000)).unwrap();
         assert!((u.devices["p"] - 0.25).abs() < 1e-9);
     }
 
@@ -391,11 +344,7 @@ mod tests {
                     drm-total-vram:\t4096 KiB\ndrm-resident-vram:\t2048 KiB\n\
                     drm-resident-gtt:\t1 MiB\ndrm-resident-cpu:\t512 KiB\n";
         let c = parse(text).unwrap();
-        assert_eq!(
-            c.memory,
-            Some(2048 * 1024 + 1024 * 1024),
-            "resident vram and gtt, not cpu"
-        );
+        assert_eq!(c.memory, Some(2048 * 1024 + 1024 * 1024), "resident vram and gtt, not cpu");
     }
 
     #[test]
@@ -420,16 +369,8 @@ mod tests {
             c.memory = Some(8 * 1024);
             (pid, c)
         };
-        let clients = [
-            held(10, 9),
-            held(11, 9),
-            held(11, 4),
-            (12, client("0000:00:02.0", 5, &[])),
-        ];
-        assert_eq!(
-            memory(&clients),
-            HashMap::from([(10, 8 * 1024), (11, 8 * 1024)])
-        );
+        let clients = [held(10, 9), held(11, 9), held(11, 4), (12, client("0000:00:02.0", 5, &[]))];
+        assert_eq!(memory(&clients), HashMap::from([(10, 8 * 1024), (11, 8 * 1024)]));
     }
 
     #[test]
@@ -439,11 +380,8 @@ mod tests {
             c.memory = Some(4096);
             (pid, c)
         };
-        let clients = [
-            held(10, "0000:00:02.0", 1),
-            held(11, "0000:01:00.0", 2),
-            held(12, "0000:01:00.0", 3),
-        ];
+        let clients =
+            [held(10, "0000:00:02.0", 1), held(11, "0000:01:00.0", 2), held(12, "0000:01:00.0", 3)];
         let nvml = HashMap::from([(
             "0000:01:00.0".to_string(),
             HashMap::from([(11, 1 << 20), (99, 2 << 20)]),

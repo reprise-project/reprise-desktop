@@ -37,10 +37,7 @@ impl Messages {
 
 /// Double quotes group a value and a backslash takes the next character as it is.
 fn removed(message: &str) -> Option<String> {
-    let value = message
-        .strip_prefix("remove:")?
-        .trim_start()
-        .strip_prefix("ID=")?;
+    let value = message.strip_prefix("remove:")?.trim_start().strip_prefix("ID=")?;
     let (mut id, mut quoted) = (String::new(), false);
     let mut chars = value.chars();
     while let Some(c) = chars.next() {
@@ -75,10 +72,7 @@ mod tests {
     fn a_remove_message_names_its_startup_id() {
         let mut m = Messages::default();
         for (text, id) in [
-            (
-                "remove: ID=\"XgrWRsqUivvq5ZdLcKyKLC74k2SF69Zb\"",
-                "XgrWRsqUivvq5ZdLcKyKLC74k2SF69Zb",
-            ),
+            ("remove: ID=\"XgrWRsqUivvq5ZdLcKyKLC74k2SF69Zb\"", "XgrWRsqUivvq5ZdLcKyKLC74k2SF69Zb"),
             ("remove: ID=abc", "abc"),
             ("remove: ID=\"a \\\"b\\\\\" SCREEN=0", "a \"b\\"),
             // The text ends with its piece, so a last one holds only the 0.

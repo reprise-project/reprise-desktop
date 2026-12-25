@@ -88,15 +88,9 @@ mod tests {
         let args = |a: &[&str]| a.iter().map(OsString::from).collect::<Vec<_>>();
         let line = concat!("reprise-notepad ", env!("CARGO_PKG_VERSION"));
         for flag in ["--version", "-V"] {
-            assert_eq!(
-                version("reprise-notepad", &args(&[flag])).as_deref(),
-                Some(line)
-            );
+            assert_eq!(version("reprise-notepad", &args(&[flag])).as_deref(), Some(line));
         }
-        assert_eq!(
-            version("reprise-notepad", &args(&["--version", "a.txt"])),
-            None
-        );
+        assert_eq!(version("reprise-notepad", &args(&["--version", "a.txt"])), None);
         assert_eq!(version("reprise-notepad", &args(&["a.txt"])), None);
     }
 }

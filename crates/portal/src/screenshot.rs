@@ -72,9 +72,7 @@ impl Screenshot {
         let asker = self.frontend.check(&hdr).await?;
         log::info!("Screenshot for {app_id:?}");
         let request = crate::Served::new(server, &handle, &asker, &app_id).await?;
-        let answer = self
-            .shoot(&request, &app_id, &parent_window, &options)
-            .await;
+        let answer = self.shoot(&request, &app_id, &parent_window, &options).await;
         request.end().await;
         Ok(answer)
     }
@@ -124,9 +122,7 @@ impl Screenshot {
             true => Some(blocking::unblock(|| repriseconf::current().screenshot.delay).await),
             false => None,
         };
-        let chosen = self
-            .choose(plan, request, app_id, parent_window, delay)
-            .await;
+        let chosen = self.choose(plan, request, app_id, parent_window, delay).await;
         let (shot, wait) = match chosen {
             _ if request.closed() => {
                 log::info!("Screenshot for {app_id:?} closed");
@@ -147,10 +143,7 @@ impl Screenshot {
                 async_io::Timer::after(Duration::from_secs(wait.into())).await;
                 Some(())
             };
-            if futures_lite::future::or(waited, closed(request))
-                .await
-                .is_none()
-            {
+            if futures_lite::future::or(waited, closed(request)).await.is_none() {
                 log::info!("Screenshot for {app_id:?} closed during its delay");
                 return (crate::RESPONSE_CANCELLED, HashMap::new());
             }
@@ -176,10 +169,7 @@ impl Screenshot {
             Ok(path) => {
                 let mut r = HashMap::new();
                 let uri = format!("file://{}", path.display());
-                r.insert(
-                    "uri".to_string(),
-                    Variant::from(uri).try_to_owned().expect("string"),
-                );
+                r.insert("uri".to_string(), Variant::from(uri).try_to_owned().expect("string"));
                 (crate::RESPONSE_OK, r)
             }
             Err(e) => {
@@ -459,10 +449,7 @@ fn take(shot: Shot, desk: Option<&[String]>) -> Result<PathBuf, String> {
     let dir = shot_dir()?;
     let now = SystemTime::now();
     prune(&dir, now, KEEP);
-    let secs = now
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0);
+    let secs = now.duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
     let (file, path) = reprisefs::ops::create_new_numbered(&dir, &format!("Screenshot {secs}.png"))
         .map_err(|e| e.to_string())?;
     if let Err(e) = write_png(file, &shot) {
@@ -563,9 +550,7 @@ fn at_scale(v: i32, scale: f64) -> i32 {
 }
 
 fn geometry(outputs: &[Output]) -> Vec<(Rect, (u32, u32))> {
-    (outputs.iter())
-        .map(|o| (o.layout, (o.still.width, o.still.height)))
-        .collect()
+    (outputs.iter()).map(|o| (o.layout, (o.still.width, o.still.height))).collect()
 }
 
 /// The part of the desktop picture under `area` (layout coordinates), at its scale; Err for an
@@ -573,10 +558,7 @@ fn geometry(outputs: &[Output]) -> Vec<(Rect, (u32, u32))> {
 fn area_of(outputs: &[Output], area: Rect) -> Result<Still, String> {
     let whole = desktop(outputs)?;
     let (scale, (left, top)) = frame(&geometry(outputs));
-    let (x, y) = (
-        at_scale(area.x - left, scale),
-        at_scale(area.y - top, scale),
-    );
+    let (x, y) = (at_scale(area.x - left, scale), at_scale(area.y - top, scale));
     let r = Rect::new(
         x,
         y,
@@ -611,12 +593,7 @@ fn desktop(outputs: &[Output]) -> Result<Still, String> {
     for (o, place) in outputs.iter().zip(places) {
         blit(&mut pixels, (w, h), &o.still, place);
     }
-    Ok(Still {
-        logical: (w as i32, h as i32),
-        width: w,
-        height: h,
-        pixels,
-    })
+    Ok(Still { logical: (w as i32, h as i32), width: w, height: h, pixels })
 }
 
 /// `still` nearest-neighbour scaled into `place` of a `size` picture.
@@ -680,10 +657,7 @@ mod tests {
     }
 
     fn opts(pairs: &[(&str, bool)]) -> HashMap<String, Variant<'static>> {
-        pairs
-            .iter()
-            .map(|(k, v)| (k.to_string(), Variant::from(*v)))
-            .collect()
+        pairs.iter().map(|(k, v)| (k.to_string(), Variant::from(*v))).collect()
     }
 
     fn still(w: u32, h: u32, colour: u32) -> Still {
@@ -702,13 +676,7 @@ mod tests {
             (Rect::new(1920, 200, 1280, 1024), (1280, 1024)),
         ]);
         assert_eq!(size, (3200, 1224));
-        assert_eq!(
-            places,
-            [
-                Rect::new(0, 0, 1920, 1080),
-                Rect::new(1920, 200, 1280, 1024)
-            ]
-        );
+        assert_eq!(places, [Rect::new(0, 0, 1920, 1080), Rect::new(1920, 200, 1280, 1024)]);
     }
 
     #[test]
@@ -719,10 +687,7 @@ mod tests {
             (Rect::new(0, 0, 1920, 1080), (1920, 1080)),
         ]);
         assert_eq!(size, (7680, 2160));
-        assert_eq!(
-            places,
-            [Rect::new(0, 0, 3840, 2160), Rect::new(3840, 0, 3840, 2160)]
-        );
+        assert_eq!(places, [Rect::new(0, 0, 3840, 2160), Rect::new(3840, 0, 3840, 2160)]);
         // At 1.5 the rounded edges of neighbours still meet.
         let (size, places) = arrange(&[
             (Rect::new(0, 0, 1281, 721), (1922, 1082)),
@@ -735,14 +700,8 @@ mod tests {
     #[test]
     fn the_desktop_picture_holds_each_output_and_black_between() {
         let outputs = [
-            Output {
-                layout: Rect::new(0, 0, 4, 2),
-                still: still(8, 4, 0xffff_0000),
-            },
-            Output {
-                layout: Rect::new(4, 1, 2, 2),
-                still: still(2, 2, 0xff00_00ff),
-            },
+            Output { layout: Rect::new(0, 0, 4, 2), still: still(8, 4, 0xffff_0000) },
+            Output { layout: Rect::new(4, 1, 2, 2), still: still(2, 2, 0xff00_00ff) },
         ];
         let shot = desktop(&outputs).unwrap();
         assert_eq!((shot.width, shot.height), (12, 6));
@@ -757,10 +716,8 @@ mod tests {
 
     #[test]
     fn outputs_far_apart_in_the_layout_make_no_desktop_picture() {
-        let one = |x: i32| Output {
-            layout: Rect::new(x, 0, 1, 1),
-            still: still(1, 1, 0xffff_ffff),
-        };
+        let one =
+            |x: i32| Output { layout: Rect::new(x, 0, 1, 1), still: still(1, 1, 0xffff_ffff) };
         assert!(desktop(&[one(0), one(4095)]).is_ok());
         let far = desktop(&[one(0), one(1 << 26)]);
         assert!(far.is_err(), "a picture past MAX_PIXELS is refused");
@@ -797,17 +754,10 @@ mod tests {
             file("newest.png", 10, 50),
             file("oldest.png", 30, 30),
         ];
-        assert_eq!(
-            doomed(files.clone(), now, KEEP, 100),
-            [PathBuf::from("oldest.png")]
-        );
+        assert_eq!(doomed(files.clone(), now, KEEP, 100), [PathBuf::from("oldest.png")]);
         assert_eq!(
             doomed(files.clone(), now, KEEP, 49),
-            [
-                PathBuf::from("newest.png"),
-                PathBuf::from("middle.png"),
-                PathBuf::from("oldest.png")
-            ]
+            [PathBuf::from("newest.png"), PathBuf::from("middle.png"), PathBuf::from("oldest.png")]
         );
         assert!(doomed(files, now, KEEP, 120).is_empty());
     }
@@ -830,23 +780,12 @@ mod tests {
         }
         assert!(waits(opts(&interactive)), "no target");
         for t in [TARGET_AREA, TARGET_ACTIVE_WINDOW] {
-            assert!(
-                !waits(with_target(&interactive, t)),
-                "interactive target {t}"
-            );
+            assert!(!waits(with_target(&interactive, t)), "interactive target {t}");
         }
         for pairs in [&[][..], &checked] {
             assert!(!waits(opts(pairs)), "non-interactive {pairs:?}");
-            for t in [
-                TARGET_SCREEN,
-                TARGET_WINDOW,
-                TARGET_AREA,
-                TARGET_ACTIVE_WINDOW,
-            ] {
-                assert!(
-                    !waits(with_target(pairs, t)),
-                    "non-interactive {pairs:?} {t}"
-                );
+            for t in [TARGET_SCREEN, TARGET_WINDOW, TARGET_AREA, TARGET_ACTIVE_WINDOW] {
+                assert!(!waits(with_target(pairs, t)), "non-interactive {pairs:?} {t}");
             }
         }
     }
@@ -861,46 +800,22 @@ mod tests {
             (opts(&checked), Plan::Desktop { ask: false }),
             (opts(&interactive), Plan::Pick(both)),
             (with_target(&[], TARGET_SCREEN), Plan::Desktop { ask: true }),
-            (
-                with_target(&checked, TARGET_SCREEN),
-                Plan::Desktop { ask: false },
-            ),
-            (
-                with_target(&interactive, TARGET_SCREEN),
-                Plan::Pick(crate::SOURCE_MONITOR),
-            ),
-            (
-                with_target(&checked, TARGET_WINDOW),
-                Plan::Pick(crate::SOURCE_WINDOW),
-            ),
-            (
-                with_target(&interactive, TARGET_WINDOW),
-                Plan::Pick(crate::SOURCE_WINDOW),
-            ),
+            (with_target(&checked, TARGET_SCREEN), Plan::Desktop { ask: false }),
+            (with_target(&interactive, TARGET_SCREEN), Plan::Pick(crate::SOURCE_MONITOR)),
+            (with_target(&checked, TARGET_WINDOW), Plan::Pick(crate::SOURCE_WINDOW)),
+            (with_target(&interactive, TARGET_WINDOW), Plan::Pick(crate::SOURCE_WINDOW)),
             (with_target(&[], TARGET_AREA), Plan::Area),
             (with_target(&checked, TARGET_AREA), Plan::Area),
             (with_target(&interactive, TARGET_AREA), Plan::Area),
-            (
-                with_target(&[], TARGET_ACTIVE_WINDOW),
-                Plan::ActiveWindow { ask: true },
-            ),
-            (
-                with_target(&checked, TARGET_ACTIVE_WINDOW),
-                Plan::ActiveWindow { ask: false },
-            ),
-            (
-                with_target(&interactive, TARGET_ACTIVE_WINDOW),
-                Plan::ActiveWindow { ask: true },
-            ),
+            (with_target(&[], TARGET_ACTIVE_WINDOW), Plan::ActiveWindow { ask: true }),
+            (with_target(&checked, TARGET_ACTIVE_WINDOW), Plan::ActiveWindow { ask: false }),
+            (with_target(&interactive, TARGET_ACTIVE_WINDOW), Plan::ActiveWindow { ask: true }),
         ];
         for (options, want) in rows {
             assert_eq!(plan(&options), Ok(want), "{options:?}");
         }
         for unserved in [0, 16, TARGET_SCREEN | TARGET_WINDOW] {
-            assert!(
-                plan(&with_target(&[], unserved)).is_err(),
-                "target {unserved}"
-            );
+            assert!(plan(&with_target(&[], unserved)).is_err(), "target {unserved}");
         }
     }
 
@@ -908,14 +823,8 @@ mod tests {
     fn an_area_is_cut_from_the_desktop_picture_at_its_finest_scale() {
         // A 4x2 screen at scale 2 with a 2x2 one at scale 1 right of it, one lower.
         let outputs = [
-            Output {
-                layout: Rect::new(0, 0, 4, 2),
-                still: still(8, 4, 0xffff_0000),
-            },
-            Output {
-                layout: Rect::new(4, 1, 2, 2),
-                still: still(2, 2, 0xff00_00ff),
-            },
+            Output { layout: Rect::new(0, 0, 4, 2), still: still(8, 4, 0xffff_0000) },
+            Output { layout: Rect::new(4, 1, 2, 2), still: still(2, 2, 0xff00_00ff) },
         ];
         let (red, blue) = (0xffff_0000, 0xff00_00ff);
         let shot = area_of(&outputs, Rect::new(3, 1, 2, 1)).unwrap();
@@ -982,10 +891,8 @@ mod tests {
         let (ours, theirs) = std::os::unix::net::UnixStream::pair().unwrap();
         let compositor = fake_answers(theirs, None, "");
         let checked = [("permission_store_checked", true)];
-        let calls = [
-            with_target(&checked, TARGET_AREA),
-            with_target(&checked, TARGET_ACTIVE_WINDOW),
-        ];
+        let calls =
+            [with_target(&checked, TARGET_AREA), with_target(&checked, TARGET_ACTIVE_WINDOW)];
         let codes = answers(&bus, Some(link_on(ours)), &calls);
         assert_eq!(codes, [crate::RESPONSE_CANCELLED, crate::RESPONSE_OTHER]);
         compositor.join().unwrap();
@@ -1059,10 +966,7 @@ mod tests {
                     code
                 }
             });
-            assert!(
-                FOCUSED.reached().await,
-                "the call asks for the focused window"
-            );
+            assert!(FOCUSED.reached().await, "the call asks for the focused window");
             let closed = crate::tests::close_request(&client, &portal, &handle).await;
             assert!(closed.is_ok(), "the Close is answered: {closed:?}");
             FOCUSED.open();
@@ -1085,10 +989,7 @@ mod tests {
             eprintln!("no dbus-daemon; skipped");
             return;
         };
-        let calls = [
-            opts(&[("interactive", true)]),
-            with_target(&[], TARGET_WINDOW),
-        ];
+        let calls = [opts(&[("interactive", true)]), with_target(&[], TARGET_WINDOW)];
         assert_eq!(
             answers(&bus, None, &calls),
             [crate::RESPONSE_OTHER, crate::RESPONSE_OTHER],
@@ -1154,10 +1055,7 @@ mod tests {
         assert!(needs_consent(&opts(&[])));
         assert!(needs_consent(&opts(&[("interactive", true)])));
         assert!(needs_consent(&opts(&[("permission_store_checked", false)])));
-        assert!(needs_consent(&opts(&[
-            ("interactive", true),
-            ("permission_store_checked", true)
-        ])));
+        assert!(needs_consent(&opts(&[("interactive", true), ("permission_store_checked", true)])));
         assert!(!needs_consent(&opts(&[("permission_store_checked", true)])));
         assert!(!needs_consent(&opts(&[
             ("interactive", false),
@@ -1185,12 +1083,7 @@ mod tests {
                 if opcode == 13 {
                     let mut none = Vec::new();
                     put_string(&mut none, "");
-                    send(
-                        &mut theirs,
-                        u32::from_ne_bytes(body[..4].try_into().unwrap()),
-                        0,
-                        &none,
-                    );
+                    send(&mut theirs, u32::from_ne_bytes(body[..4].try_into().unwrap()), 0, &none);
                     return before;
                 }
                 before.push(opcode);

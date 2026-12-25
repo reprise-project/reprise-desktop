@@ -21,11 +21,7 @@ mod tests {
     fn the_state_round_trips_and_a_partial_file_keeps_the_rest() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("reprise").join("volume.toml");
-        assert_eq!(
-            repriseconf::statefile::load::<State>(&path),
-            State::default(),
-            "no file yet"
-        );
+        assert_eq!(repriseconf::statefile::load::<State>(&path), State::default(), "no file yet");
         let s = State {
             hidden: BTreeSet::from(["app:firefox".into(), "source:mic".into()]),
             advanced: true,
@@ -35,10 +31,7 @@ mod tests {
         std::fs::write(&path, "advanced = true\n").unwrap();
         assert_eq!(
             repriseconf::statefile::load::<State>(&path),
-            State {
-                advanced: true,
-                ..State::default()
-            }
+            State { advanced: true, ..State::default() }
         );
         std::fs::write(&path, "advanced = 3\n").unwrap();
         assert_eq!(

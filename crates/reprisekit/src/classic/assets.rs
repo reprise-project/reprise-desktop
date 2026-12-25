@@ -42,12 +42,7 @@ pub fn screen_settings(cs: &ColorScheme) -> Canvas {
     let bar = Rect::new(0, h - 8, w, 8);
     c.fill_rect(bar, cs.button_face);
     c.fill_rect(Rect::new(0, bar.y, w, 1), cs.button_hilight);
-    c.edge_t(
-        Rect::new(2, bar.y + 2, 18, 5),
-        EdgeStyle::ButtonRaised,
-        cs,
-        1,
-    );
+    c.edge_t(Rect::new(2, bar.y + 2, 18, 5), EdgeStyle::ButtonRaised, cs, 1);
     c
 }
 
@@ -58,12 +53,7 @@ fn draw_monitor(cs: &ColorScheme) -> Canvas {
     let bezel = Rect::new(sx - 13, sy - 14, sw + 26, sh + 28);
     c.fill_rect(bezel, cs.button_face);
     c.edge_t(bezel, EdgeStyle::ButtonRaised, cs, 1);
-    c.edge_t(
-        Rect::new(sx - 2, sy - 2, sw + 4, sh + 4),
-        EdgeStyle::ButtonSunken,
-        cs,
-        1,
-    );
+    c.edge_t(Rect::new(sx - 2, sy - 2, sw + 4, sh + 4), EdgeStyle::ButtonSunken, cs, 1);
     let mid = sx + sw / 2;
     let neck = Rect::new(mid - 15, bezel.bottom(), 31, 8);
     c.fill_rect(neck, cs.button_face);
@@ -95,10 +85,7 @@ mod tests {
 
     #[test]
     fn monitor_has_a_transparent_screen_inside_a_bezel_of_the_schemes_face() {
-        let dark = ColorScheme {
-            button_face: Color::rgb(40, 44, 52),
-            ..ColorScheme::default()
-        };
+        let dark = ColorScheme { button_face: Color::rgb(40, 44, 52), ..ColorScheme::default() };
         let (sx, sy, sw, sh) = MONITOR_SCREEN;
         for cs in [ColorScheme::default(), dark] {
             with_monitor(&cs, 1, |m| {
@@ -138,13 +125,7 @@ mod tests {
         let p = screen_settings(&cs);
         let (_, _, w, h) = MONITOR_SCREEN;
         assert_eq!((p.width as i32, p.height as i32), (w, h));
-        assert_eq!(
-            p.get(w / 2, h / 3) & 0xff_ffff,
-            cs.background.argb() & 0xff_ffff
-        );
-        assert_eq!(
-            p.get(w / 2, h - 3) & 0xff_ffff,
-            cs.button_face.argb() & 0xff_ffff
-        );
+        assert_eq!(p.get(w / 2, h / 3) & 0xff_ffff, cs.background.argb() & 0xff_ffff);
+        assert_eq!(p.get(w / 2, h - 3) & 0xff_ffff, cs.button_face.argb() & 0xff_ffff);
     }
 }

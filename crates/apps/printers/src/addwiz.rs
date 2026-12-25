@@ -156,10 +156,7 @@ fn best_driver(d: &Device, ppds: &[Ppd], shown: &[usize]) -> Option<usize> {
     want.dedup();
     let score = |i: usize| {
         let have = words(&ppds[i].make_model);
-        (want.iter())
-            .filter(|(w, _)| have.contains(w))
-            .map(|(_, n)| n)
-            .sum::<usize>()
+        (want.iter()).filter(|(w, _)| have.contains(w)).map(|(_, n)| n).sum::<usize>()
     };
     let names_mdl = |i: usize| !mdl.is_empty() && ppds[i].make_model.to_lowercase().contains(&mdl);
     let (_, i) = shown
@@ -206,11 +203,7 @@ pub fn suggest_name(from: &str) -> String {
         .collect();
     let name = words.join("_");
     let name: String = name.chars().take(60).collect();
-    if name.is_empty() {
-        "Printer".into()
-    } else {
-        name
-    }
+    if name.is_empty() { "Printer".into() } else { name }
 }
 
 fn free_name(base: &str, s: &Snapshot) -> String {
@@ -218,10 +211,7 @@ fn free_name(base: &str, s: &Snapshot) -> String {
     if !taken(base) {
         return base.into();
     }
-    (2..)
-        .map(|i| format!("{base}_{i}"))
-        .find(|n| !taken(n))
-        .unwrap_or_else(|| base.into())
+    (2..).map(|i| format!("{base}_{i}")).find(|n| !taken(n)).unwrap_or_else(|| base.into())
 }
 
 impl AddWizard {
@@ -411,11 +401,7 @@ impl AddWizard {
     }
 
     fn filter(&mut self) {
-        let words: Vec<String> = self
-            .search
-            .split_whitespace()
-            .map(str::to_lowercase)
-            .collect();
+        let words: Vec<String> = self.search.split_whitespace().map(str::to_lowercase).collect();
         self.shown = match &self.ppds {
             Some(Ok(p)) => p
                 .iter()
@@ -438,15 +424,8 @@ impl AddWizard {
         let Some(Ok(p)) = &self.ppds else {
             return (Vec::new(), None);
         };
-        let rows = self
-            .shown
-            .iter()
-            .map(|&i| p[i].make_model.clone())
-            .collect();
-        let at = self
-            .ppd
-            .as_ref()
-            .and_then(|n| self.shown.iter().position(|&i| p[i].name == *n));
+        let rows = self.shown.iter().map(|&i| p[i].make_model.clone()).collect();
+        let at = self.ppd.as_ref().and_then(|n| self.shown.iter().position(|&i| p[i].name == *n));
         (rows, at)
     }
 
@@ -461,10 +440,7 @@ impl AddWizard {
 
     fn driver_status(&self) -> String {
         if let Some(f) = &self.file {
-            return tr!(
-                "wizard-driver-file",
-                file = escape_mnemonic(&f.to_string_lossy())
-            );
+            return tr!("wizard-driver-file", file = escape_mnemonic(&f.to_string_lossy()));
         }
         match &self.ppds {
             None => tr!("wizard-reading-drivers"),
@@ -493,30 +469,15 @@ impl AddWizard {
         let file = self.driver_status();
         let items = vec![
             Item::label_at("search_label", B.x, B.y + 4, 50, &tr!("wizard-search")),
-            Item::edit(
-                SEARCH,
-                Rect::new(B.x + 52, B.y, B.width - 52, 21),
-                &self.search,
-                true,
-            ),
+            Item::edit(SEARCH, Rect::new(B.x + 52, B.y, B.width - 52, 21), &self.search, true),
             Item::new(
                 DRIVERS,
                 Rect::new(B.x, B.y + 28, B.width, 150),
-                Control::ListBox {
-                    list,
-                    icons: Vec::new(),
-                },
+                Control::ListBox { list, icons: Vec::new() },
             )
             .named(tr!("wizard-driver-list")),
             Item::label_at(STATUS, B.x, B.y + 188, B.width - 106, &file),
-            Item::button_at(
-                DISK,
-                B.right() - 96,
-                B.y + 184,
-                96,
-                &tr!("wizard-have-disk"),
-                true,
-            ),
+            Item::button_at(DISK, B.right() - 96, B.y + 184, 96, &tr!("wizard-have-disk"), true),
         ];
         let mut w = self.interior(
             &tr!("wizard-driver-title"),
@@ -542,12 +503,7 @@ impl AddWizard {
         }
         let items = vec![
             Item::label_at("name_label", B.x, B.y + 4, 90, &tr!("wizard-name")),
-            Item::edit(
-                NAME,
-                Rect::new(B.x + 92, B.y, B.width - 92, 21),
-                &self.name,
-                true,
-            ),
+            Item::edit(NAME, Rect::new(B.x + 92, B.y, B.width - 92, 21), &self.name, true),
             Item::label_at("location_label", B.x, B.y + 34, 90, &tr!("wizard-location")),
             Item::edit(
                 LOCATION,
@@ -577,11 +533,7 @@ impl AddWizard {
 
     fn denied_page(&self) -> Wizard {
         let why = cups::Error::NeedsHelper.text();
-        let items = vec![Item::lines(
-            ERROR,
-            Rect::new(B.x, B.y, B.width, LINE_H * 6),
-            &[&why],
-        )];
+        let items = vec![Item::lines(ERROR, Rect::new(B.x, B.y, B.width, LINE_H * 6), &[&why])];
         let mut w = self.interior(
             &tr!("wizard-denied-title"),
             &tr!("wizard-denied-subtitle"),
@@ -613,8 +565,7 @@ impl AddWizard {
         let shield = self.shield && self.page.last;
         self.page.form.set_shield(wizard::NEXT, shield);
         self.page.form.set_shield(AGAIN, self.shield);
-        self.page
-            .set_back_enabled(!matches!(self.step, Step::Choose | Step::Denied) && idle);
+        self.page.set_back_enabled(!matches!(self.step, Step::Choose | Step::Denied) && idle);
         self.page.set_cancel_enabled(idle);
     }
 
@@ -660,11 +611,7 @@ impl AddWizard {
             self.local = None;
         }
         self.show_found();
-        if fallback {
-            Outcome::Search { prompt: true }
-        } else {
-            Outcome::Redraw
-        }
+        if fallback { Outcome::Search { prompt: true } } else { Outcome::Redraw }
     }
 
     /// The pick stays on its printer in the list as it is, but never moves from an encrypted
@@ -868,11 +815,7 @@ impl AddWizard {
                         self.ppds = None;
                     }
                     self.go(Step::Driver, s);
-                    if ask {
-                        Outcome::Drivers
-                    } else {
-                        Outcome::Redraw
-                    }
+                    if ask { Outcome::Drivers } else { Outcome::Redraw }
                 }
                 Step::Choose | Step::Driver => {
                     self.go(Step::Name, s);
@@ -917,15 +860,10 @@ mod tests {
         w.add_failed("The printer refused the queue.", &s);
         let forms = Theme::default().with_form_text(200);
         let u = forms.text;
-        w.page.form.drawn_with(&Paint {
-            s: 1,
-            ..forms.paint()
-        });
+        w.page.form.drawn_with(&Paint { s: 1, ..forms.paint() });
         let text = TextRenderer::load(&forms.fonts);
         let client = (u.len(wizard::CLIENT.0), 464);
-        w.page
-            .fit
-            .fit(&mut w.page.form, client, &text, forms.fonts.size_px);
+        w.page.fit.fit(&mut w.page.form, client, &text, forms.fonts.size_px);
         let shown = |w: &AddWizard| {
             let r = u.rect(w.page.form.item(ERROR).unwrap().rect);
             w.page.fit.clip(&w.page.form).intersect(&r) == r
@@ -946,10 +884,7 @@ mod tests {
     fn snap() -> Snapshot {
         Snapshot {
             running: true,
-            printers: vec![Printer {
-                name: "Office_Jet".into(),
-                ..Default::default()
-            }],
+            printers: vec![Printer { name: "Office_Jet".into(), ..Default::default() }],
             ..Default::default()
         }
     }
@@ -1100,19 +1035,11 @@ mod tests {
         assert_eq!(w.step, Step::Choose);
         w.devices_in(Ok(found()));
         assert_eq!(w.picked_row(), Some(0), "the first found printer is picked");
-        assert_eq!(
-            w.event(form::Event::Pressed(wizard::NEXT), &s),
-            Outcome::Redraw
-        );
+        assert_eq!(w.event(form::Event::Pressed(wizard::NEXT), &s), Outcome::Redraw);
         assert_eq!(w.step, Step::Name);
         assert_eq!(w.name, "Office_Jet_2");
         match w.event(form::Event::Pressed(wizard::NEXT), &s) {
-            Outcome::Add {
-                printer,
-                default,
-                test_page,
-                ..
-            } => {
+            Outcome::Add { printer, default, test_page, .. } => {
                 assert_eq!(printer.driver, Driver::Everywhere);
                 assert_eq!(printer.device_uri, found()[0].uri);
                 assert_eq!(printer.info, "Office Jet");
@@ -1122,10 +1049,7 @@ mod tests {
             other => panic!("{other:?}"),
         }
         assert!(w.adding);
-        assert_eq!(
-            w.event(form::Event::Pressed(wizard::BACK), &s),
-            Outcome::None
-        );
+        assert_eq!(w.event(form::Event::Pressed(wizard::BACK), &s), Outcome::None);
         w.add_failed("Bad driver.", &s);
         assert!(!w.adding);
         assert_eq!(w.error, "Bad driver.");
@@ -1215,10 +1139,7 @@ mod tests {
         assert_eq!(w.step, Step::Name);
         assert_eq!(w.name, "printer.lan");
         type_into(&mut w, NAME, "a/b", &s);
-        assert_eq!(
-            w.event(form::Event::Pressed(wizard::NEXT), &s),
-            Outcome::Redraw
-        );
+        assert_eq!(w.event(form::Event::Pressed(wizard::NEXT), &s), Outcome::Redraw);
         assert!(!w.adding);
         assert!(w.error.contains("cannot contain"));
     }
@@ -1267,10 +1188,7 @@ mod tests {
         type_into(&mut w, NAME, "Hall", &s);
         w.event(form::Event::Pressed(wizard::BACK), &s);
         w.event(form::Event::Pressed(wizard::NEXT), &s);
-        assert_eq!(
-            w.name, "Hall",
-            "a typed name stays while the pick is the same"
-        );
+        assert_eq!(w.name, "Hall", "a typed name stays while the pick is the same");
         assert_eq!(w.page.form.edit_text(NAME), "Hall");
 
         w.event(form::Event::Pressed(wizard::BACK), &s);
@@ -1287,22 +1205,10 @@ mod tests {
             make_model: make_model.into(),
         };
         let ppds = [
-            ppd(
-                "drv:///sample.drv/generic.ppd",
-                "Generic PostScript Printer",
-            ),
-            ppd(
-                "drv:///sample.drv/generpcl.ppd",
-                "Generic PCL Laser Printer",
-            ),
-            ppd(
-                "lsb/usr/cups-pdf/CUPS-PDF_noopt.ppd",
-                "Generic CUPS-PDF Printer (no options)",
-            ),
-            ppd(
-                "lsb/usr/cups-pdf/CUPS-PDF_opt.ppd",
-                "Generic CUPS-PDF Printer (w/ options)",
-            ),
+            ppd("drv:///sample.drv/generic.ppd", "Generic PostScript Printer"),
+            ppd("drv:///sample.drv/generpcl.ppd", "Generic PCL Laser Printer"),
+            ppd("lsb/usr/cups-pdf/CUPS-PDF_noopt.ppd", "Generic CUPS-PDF Printer (no options)"),
+            ppd("lsb/usr/cups-pdf/CUPS-PDF_opt.ppd", "Generic CUPS-PDF Printer (w/ options)"),
         ];
         let pdf = Device {
             uri: "cups-pdf:/".into(),
@@ -1313,16 +1219,8 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(best_driver(&pdf, &ppds, &[0, 1, 2, 3]), Some(2));
-        assert_eq!(
-            best_driver(&pdf, &ppds, &[1, 3]),
-            Some(3),
-            "an index into the drivers"
-        );
-        let other = Device {
-            make_model: "Acme Jet 9".into(),
-            device_id: String::new(),
-            ..pdf
-        };
+        assert_eq!(best_driver(&pdf, &ppds, &[1, 3]), Some(3), "an index into the drivers");
+        let other = Device { make_model: "Acme Jet 9".into(), device_id: String::new(), ..pdf };
         assert_eq!(
             best_driver(&other, &ppds, &[1, 0]),
             Some(1),
@@ -1339,10 +1237,7 @@ mod tests {
             ..Default::default()
         };
         let ppds = [
-            ppd(
-                "drv:///brlaser.drv/brl2300d.ppd",
-                "Brother HL-L2300D series, using brlaser v6",
-            ),
+            ppd("drv:///brlaser.drv/brl2300d.ppd", "Brother HL-L2300D series, using brlaser v6"),
             ppd(
                 "gutenprint.5.3://brother-hl-l2350dw/expert",
                 "Brother HL-L2350DW - CUPS+Gutenprint v5.3.4",
@@ -1357,11 +1252,7 @@ mod tests {
             ppd("a.ppd", "Brother HL-L2350DW, using brlaser"),
             ppd("b.ppd", "Brother HL-L2350DW series, using brlaser"),
         ];
-        assert_eq!(
-            best_driver(&brother, &ppds, &[0, 1]),
-            Some(1),
-            "a tie goes to the whole MDL"
-        );
+        assert_eq!(best_driver(&brother, &ppds, &[0, 1]), Some(1), "a tie goes to the whole MDL");
     }
 
     #[test]
@@ -1391,10 +1282,7 @@ mod tests {
         type_into(&mut w, SEARCH, "laserjet", &s);
         w.event(form::Event::Pressed(wizard::BACK), &s);
         w.event(form::Event::Pressed(wizard::NEXT), &s);
-        assert_eq!(
-            w.search, "laserjet",
-            "a typed search stays while the pick is the same"
-        );
+        assert_eq!(w.search, "laserjet", "a typed search stays while the pick is the same");
         assert_eq!(w.page.form.edit_text(SEARCH), "laserjet");
 
         w.event(form::Event::Pressed(wizard::BACK), &s);
@@ -1421,10 +1309,7 @@ mod tests {
 
         type_into(&mut w, SEARCH, "laserjet", &s);
         assert_eq!(w.ppd, None, "a driver the search hides is not picked");
-        assert_eq!(
-            w.event(form::Event::Pressed(wizard::NEXT), &s),
-            Outcome::None
-        );
+        assert_eq!(w.event(form::Event::Pressed(wizard::NEXT), &s), Outcome::None);
 
         type_into(&mut w, SEARCH, "brother", &s);
         w.event(form::Event::Pressed(wizard::BACK), &s);
@@ -1452,10 +1337,7 @@ mod tests {
             (None, None),
             "another pick starts with no driver"
         );
-        assert_eq!(
-            w.event(form::Event::Pressed(wizard::NEXT), &s),
-            Outcome::None
-        );
+        assert_eq!(w.event(form::Event::Pressed(wizard::NEXT), &s), Outcome::None);
     }
 
     fn network(name: &str) -> Device {
@@ -1480,10 +1362,7 @@ mod tests {
         assert_eq!(w.network_in(Some(vec![network("Lab")])), Outcome::Redraw);
         assert_eq!(status(&w), "1 printer was found on the network.");
         assert_eq!(w.picked_row(), Some(0));
-        assert_eq!(
-            w.event(form::Event::Pressed(wizard::NEXT), &s),
-            Outcome::Redraw
-        );
+        assert_eq!(w.event(form::Event::Pressed(wizard::NEXT), &s), Outcome::Redraw);
         assert_eq!(w.step, Step::Name);
         match w.event(form::Event::Pressed(wizard::NEXT), &s) {
             Outcome::Add { printer, .. } => {
@@ -1535,17 +1414,10 @@ mod tests {
             } else {
                 [w.network_in(None), w.devices_in(Err(cups::Error::Denied))]
             };
-            assert_eq!(
-                outcomes,
-                [Outcome::Redraw, Outcome::Redraw],
-                "no search on open"
-            );
+            assert_eq!(outcomes, [Outcome::Redraw, Outcome::Redraw], "no search on open");
             assert_eq!(status(&w), "Press Search Again to look for printers.");
             assert!(w.page.form.item(AGAIN).expect("Search Again").shield);
-            assert_eq!(
-                w.event(form::Event::Pressed(AGAIN), &s),
-                Outcome::Search { prompt: true }
-            );
+            assert_eq!(w.event(form::Event::Pressed(AGAIN), &s), Outcome::Search { prompt: true });
         }
     }
 
@@ -1561,18 +1433,11 @@ mod tests {
 
         let mut w = AddWizard::new(&s, None);
         assert_eq!(w.network_in(None), Outcome::Redraw);
-        assert_eq!(
-            w.devices_in(Err(cups::Error::Denied)),
-            Outcome::Search { prompt: true }
-        );
+        assert_eq!(w.devices_in(Err(cups::Error::Denied)), Outcome::Search { prompt: true });
 
         let mut w = AddWizard::new(&s, None);
         assert_eq!(w.network_in(None), Outcome::Redraw);
-        assert_eq!(
-            w.devices_in(Ok(found())),
-            Outcome::Redraw,
-            "an admin needs no prompt"
-        );
+        assert_eq!(w.devices_in(Ok(found())), Outcome::Redraw, "an admin needs no prompt");
 
         let mut w = AddWizard::new(&s, None);
         w.network_in(None);
@@ -1582,10 +1447,7 @@ mod tests {
             Outcome::Redraw,
             "a dismissed prompt is not asked again"
         );
-        assert_eq!(
-            w.event(form::Event::Pressed(AGAIN), &s),
-            Outcome::Search { prompt: true }
-        );
+        assert_eq!(w.event(form::Event::Pressed(AGAIN), &s), Outcome::Search { prompt: true });
     }
 
     #[test]
@@ -1594,16 +1456,9 @@ mod tests {
         let mut w = AddWizard::new(&s, None);
         w.network_in(Some(vec![network("Lab")]));
         w.devices_in(Err(cups::Error::Denied));
-        assert_eq!(
-            w.event(form::Event::Pressed(AGAIN), &s),
-            Outcome::Search { prompt: true }
-        );
+        assert_eq!(w.event(form::Event::Pressed(AGAIN), &s), Outcome::Search { prompt: true });
         assert_eq!(status(&w), "Searching for printers...");
-        assert_eq!(
-            w.devices.len(),
-            1,
-            "the network list stays while cupsd searches"
-        );
+        assert_eq!(w.devices.len(), 1, "the network list stays while cupsd searches");
         assert_eq!(w.devices_in(Err(cups::Error::Dismissed)), Outcome::Redraw);
         assert_eq!(status(&w), "1 printer was found on the network.");
 
@@ -1612,11 +1467,7 @@ mod tests {
         let uris: Vec<&str> = w.devices.iter().map(|d| d.uri.as_str()).collect();
         assert_eq!(
             uris,
-            [
-                "dnssd://Lab._ipp._tcp.local/",
-                found()[0].uri.as_str(),
-                found()[1].uri.as_str()
-            ]
+            ["dnssd://Lab._ipp._tcp.local/", found()[0].uri.as_str(), found()[1].uri.as_str()]
         );
         assert_eq!(status(&w), "3 printers were found.");
     }
@@ -1627,11 +1478,7 @@ mod tests {
         let mut w = AddWizard::new(&s, None);
         w.devices_in(Ok(found()));
         w.network_in(Some(vec![network("Office Jet")]));
-        assert_eq!(
-            w.devices.len(),
-            2,
-            "cupsd's own entry for a network printer stays"
-        );
+        assert_eq!(w.devices.len(), 2, "cupsd's own entry for a network printer stays");
         pick_device(&mut w, 1, &s);
         w.network_in(Some(vec![network("Attic"), network("Office Jet")]));
         assert_eq!(w.devices[0].info, "Attic");
@@ -1655,27 +1502,18 @@ mod tests {
         };
         w.devices_in(Ok(vec![lab.clone()]));
         assert_eq!(w.devices.len(), 2);
-        assert_eq!(
-            w.uri(),
-            Some(lab.uri),
-            "the pick moves to cupsd's entry for the same printer"
-        );
+        assert_eq!(w.uri(), Some(lab.uri), "the pick moves to cupsd's entry for the same printer");
     }
 
     #[test]
     fn the_printer_picked_is_the_one_added_when_it_leaves_the_network_meanwhile() {
         let s = snap();
-        let raw = crate::avahi::device(&crate::avahi::announced(
-            "Lab",
-            "_pdl-datastream._tcp",
-            &[],
-            0,
-        ))
-        .expect("a network printer");
-        for (lab, driver) in [
-            (network("Lab"), Driver::Everywhere),
-            (raw, Driver::Ppd(ppds()[1].name.clone())),
-        ] {
+        let raw =
+            crate::avahi::device(&crate::avahi::announced("Lab", "_pdl-datastream._tcp", &[], 0))
+                .expect("a network printer");
+        for (lab, driver) in
+            [(network("Lab"), Driver::Everywhere), (raw, Driver::Ppd(ppds()[1].name.clone()))]
+        {
             let mut w = AddWizard::new(&s, None);
             w.network_in(Some(vec![network("Attic"), lab.clone()]));
             let row = w.devices.iter().position(|d| d.uri == lab.uri).unwrap();
@@ -1687,10 +1525,7 @@ mod tests {
                 w.event(form::Event::Pressed(wizard::NEXT), &s);
             }
             assert_eq!(w.step, Step::Name);
-            for left in [
-                vec![network("Attic")],
-                vec![network("Attic"), network("Hall")],
-            ] {
+            for left in [vec![network("Attic")], vec![network("Attic"), network("Hall")]] {
                 w.network_in(Some(left));
             }
 
@@ -1734,10 +1569,7 @@ mod tests {
 
     #[test]
     fn names_come_from_what_the_printer_calls_itself() {
-        assert_eq!(
-            suggest_name("HP LaserJet 400 (M401)"),
-            "HP_LaserJet_400_M401"
-        );
+        assert_eq!(suggest_name("HP LaserJet 400 (M401)"), "HP_LaserJet_400_M401");
         assert_eq!(suggest_name("  "), "Printer");
         let s = snap();
         assert_eq!(free_name("office_jet", &s), "office_jet_2");
@@ -1749,15 +1581,9 @@ mod tests {
     fn render_wizard() {
         use reprisekit::text::TextRenderer;
         use reprisekit::theme::{FontConfig, Theme};
-        let theme = Theme {
-            access_keys: true,
-            ..Theme::default()
-        };
+        let theme = Theme { access_keys: true, ..Theme::default() };
         let text = TextRenderer::load(&FontConfig::default());
-        let paint = Paint {
-            s: 1,
-            ..theme.paint()
-        };
+        let paint = Paint { s: 1, ..theme.paint() };
         let s = snap();
         let mut w = AddWizard::new(&s, None);
         w.devices_in(Ok(found()));

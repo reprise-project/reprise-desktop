@@ -38,20 +38,14 @@ pub fn safe_name(offered: &str) -> String {
             c => c,
         })
         .collect();
-    let clean = clean
-        .trim_start_matches(|c: char| c == '.' || c.is_whitespace())
-        .trim_end();
+    let clean = clean.trim_start_matches(|c: char| c == '.' || c.is_whitespace()).trim_end();
     if clean.is_empty() {
         return "file".into();
     }
     if clean.len() <= NAME_MAX {
         return clean.to_string();
     }
-    let ext = clean
-        .rfind('.')
-        .map(|i| &clean[i..])
-        .filter(|e| e.len() <= 16)
-        .unwrap_or("");
+    let ext = clean.rfind('.').map(|i| &clean[i..]).filter(|e| e.len() <= 16).unwrap_or("");
     let mut cut = NAME_MAX - ext.len();
     while !clean.is_char_boundary(cut) {
         cut -= 1;
@@ -102,14 +96,9 @@ fn as_new_file(path: &Path) -> io::Result<()> {
         .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
         .open(path)?;
     if !f.metadata()?.is_file() {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidInput,
-            "not a regular file",
-        ));
+        return Err(io::Error::new(io::ErrorKind::InvalidInput, "not a regular file"));
     }
-    f.set_permissions(std::fs::Permissions::from_mode(
-        0o666 & !reprisefs::ops::umask(),
-    ))
+    f.set_permissions(std::fs::Permissions::from_mode(0o666 & !reprisefs::ops::umask()))
 }
 
 /// [`safe_name`], cut to fit a line.
@@ -132,10 +121,7 @@ pub fn prompt(o: &Offer) -> String {
         tr!("offer-file", name = shown_offered(&o.name)),
     ];
     if let Some(size) = o.size {
-        lines.push(tr!(
-            "offer-size",
-            size = reprisefs::replace::size_text(size)
-        ));
+        lines.push(tr!("offer-size", size = reprisefs::replace::size_text(size)));
     }
     lines.push(String::new());
     lines.push(tr!("offer-destination"));
@@ -143,14 +129,8 @@ pub fn prompt(o: &Offer) -> String {
 }
 
 pub fn received(path: &Path, sender: &str) -> (String, String) {
-    let name = path
-        .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_default();
-    (
-        tr!("received-summary"),
-        tr!("received-body", name = shown(&name), sender = sender),
-    )
+    let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    (tr!("received-summary"), tr!("received-body", name = shown(&name), sender = sender))
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -182,11 +162,7 @@ pub fn open(path: &Path, globs: &MimeDb, apps: &[AppEntry], terminal: &str, how:
 pub fn not_received(name: &str, sender: &str) -> (String, String) {
     (
         tr!("not-received-summary"),
-        tr!(
-            "not-received-body",
-            name = shown_offered(name),
-            sender = sender
-        ),
+        tr!("not-received-body", name = shown_offered(name), sender = sender),
     )
 }
 
@@ -236,10 +212,7 @@ mod tests {
         };
         let down = dir.join("Downloads");
         assert_eq!(got("photo.jpg"), down.join("photo.jpg"));
-        assert_eq!(
-            std::fs::read_to_string(down.join("photo.jpg")).unwrap(),
-            "photo.jpg"
-        );
+        assert_eq!(std::fs::read_to_string(down.join("photo.jpg")).unwrap(), "photo.jpg");
         assert_eq!(got("photo.jpg"), down.join("photo (2).jpg"));
         let outside = dir.join("outside");
         std::os::unix::fs::symlink(&outside, down.join("link.txt")).unwrap();
@@ -260,11 +233,7 @@ mod tests {
         std::fs::set_permissions(&from, std::fs::Permissions::from_mode(0o600)).unwrap();
         let to = land(&from, &dir.join("Downloads"), "a.txt").unwrap();
         let mode = std::fs::metadata(&to).unwrap().permissions().mode() & 0o777;
-        assert_eq!(
-            mode,
-            0o666 & !reprisefs::ops::umask(),
-            "0666 under the umask"
-        );
+        assert_eq!(mode, 0o666 & !reprisefs::ops::umask(), "0666 under the umask");
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
@@ -320,11 +289,7 @@ mod tests {
             "50:application/x-msdownload:*.exe\n50:text/javascript:*.js\n50:text/plain:*.txt\n",
         ]);
         let apps = [
-            entry(
-                "winex.desktop",
-                "wine start /unix %f",
-                "application/x-msdownload",
-            ),
+            entry("winex.desktop", "wine start /unix %f", "application/x-msdownload"),
             entry(
                 "wine-extension-js.desktop",
                 "wine start /ProgIDOpen JSFile %f",
@@ -343,10 +308,7 @@ mod tests {
             let argv = &opened(&got).argv;
             assert_eq!(argv[0], "wine", "{name}: Run opens it in its program");
             assert_eq!(argv.last(), Some(&dir.join(name).into_os_string()));
-            assert!(
-                matches!(open(name, Confirm::Skip), Open::Now(_)),
-                "{name}: asked off"
-            );
+            assert!(matches!(open(name, Confirm::Skip), Open::Now(_)), "{name}: asked off");
         }
         let txt = open("notes.txt", Confirm::Ask);
         let Open::Now(o) = &txt else {
@@ -371,17 +333,9 @@ mod tests {
     fn open_shows_a_received_program_entry_in_its_folder() {
         let dir = scratch("entry");
         let path = dir.join("tool.desktop");
-        std::fs::write(
-            &path,
-            "[Desktop Entry]\nType=Application\nName=T\nExec=sh\n",
-        )
-        .unwrap();
+        std::fs::write(&path, "[Desktop Entry]\nType=Application\nName=T\nExec=sh\n").unwrap();
         let globs = MimeDb::parse(["50:application/x-desktop:*.desktop\n"]);
-        let apps = [entry(
-            "runner.desktop",
-            "runner %f",
-            "application/x-desktop",
-        )];
+        let apps = [entry("runner.desktop", "runner %f", "application/x-desktop")];
         let got = super::open(&path, &globs, &apps, "xterm", Confirm::Skip);
         assert_eq!(got, Open::Now(reprisefs::props::shown_in_folder(&path)));
         std::fs::remove_dir_all(&dir).unwrap();
@@ -391,15 +345,9 @@ mod tests {
     fn balloons_name_the_file_and_sender() {
         assert_eq!(
             received(Path::new("/home/u/Downloads/a (2).jpg"), "Pixel"),
-            (
-                "File received".to_string(),
-                "a (2).jpg from Pixel is in Downloads.".to_string()
-            )
+            ("File received".to_string(), "a (2).jpg from Pixel is in Downloads.".to_string())
         );
         let (_, body) = not_received(&"x".repeat(100), "Pixel");
-        assert!(
-            body.starts_with(&format!("{}...", "x".repeat(57))),
-            "{body}"
-        );
+        assert!(body.starts_with(&format!("{}...", "x".repeat(57))), "{body}");
     }
 }

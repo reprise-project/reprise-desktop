@@ -75,23 +75,15 @@ impl Grid {
                 ),
                 GRID_TOP,
             ),
-            Mode::Tiles => (
-                (
-                    TILE_TEXT_X + u.len(TILE_CELL.0 - TILE_TEXT_X),
-                    u.len(TILE_CELL.1),
-                ),
-                TILE_TOP,
-            ),
+            Mode::Tiles => {
+                ((TILE_TEXT_X + u.len(TILE_CELL.0 - TILE_TEXT_X), u.len(TILE_CELL.1)), TILE_TOP)
+            }
             _ => {
                 let c = iconview::Cell::folder(u);
                 ((c.w, c.h), GRID_TOP)
             }
         };
-        Grid {
-            cell,
-            top,
-            header_h: u.len(GROUP_HEADER_H),
-        }
+        Grid { cell, top, header_h: u.len(GROUP_HEADER_H) }
     }
 }
 
@@ -105,15 +97,7 @@ pub(crate) fn grid(
     top: i32,
 ) -> (Vec<Rect>, Vec<Rect>) {
     let (mut cells, mut headers) = (Vec::with_capacity(count), Vec::new());
-    flow(
-        g,
-        body,
-        count,
-        groups,
-        top,
-        |r| cells.push(r),
-        |r| headers.push(r),
-    );
+    flow(g, body, count, groups, top, |r| cells.push(r), |r| headers.push(r));
     (cells, headers)
 }
 
@@ -157,12 +141,7 @@ fn flow(
             y += cell.1;
             col = 0;
         }
-        on_cell(Rect::new(
-            body.x + indent + col * cell.0,
-            body.y + y - top,
-            cell.0,
-            cell.1,
-        ));
+        on_cell(Rect::new(body.x + indent + col * cell.0, body.y + y - top, cell.0, cell.1));
         col += 1;
         open = true;
     }
@@ -172,10 +151,7 @@ fn flow(
 /// A tile's lines: its name, an empty slot for a drive's usage bar, then its `detail`.
 pub(crate) fn tile_lines(e: &Entry) -> Vec<&str> {
     let bar = e.space.as_ref().map(|_| "");
-    std::iter::once(e.name.as_str())
-        .chain(bar)
-        .chain(e.detail.iter().map(String::as_str))
-        .collect()
+    std::iter::once(e.name.as_str()).chain(bar).chain(e.detail.iter().map(String::as_str)).collect()
 }
 
 fn tile_bar_w(avail: i32, u: TextUnits) -> i32 {
@@ -203,12 +179,7 @@ pub(crate) fn widths(text: &TextRenderer, lines: &[&str], px: u32) -> (i32, Vec<
 /// Centred in the room a grown cell gains.
 pub(crate) fn thumb_frame(cell: Rect, frame: i32) -> Rect {
     let gained = cell.width - (THUMB_CELL.0 - THUMB_FRAME + frame);
-    Rect::new(
-        cell.x + THUMB_FRAME_X + gained / 2,
-        cell.y + THUMB_FRAME_Y,
-        frame,
-        frame,
-    )
+    Rect::new(cell.x + THUMB_FRAME_X + gained / 2, cell.y + THUMB_FRAME_Y, frame, frame)
 }
 
 /// A tile's 48 px icon in its logical `cell`, centred in the height a grown cell gains.
@@ -240,9 +211,9 @@ pub(crate) fn entry_icon(e: &Entry, mode: Mode) -> Option<Cow<'_, Canvas>> {
     let icon = match mode {
         Mode::Tiles => e.tile.as_deref().or(e.icon48.as_deref()),
         Mode::Icons => e.icon32.as_deref(),
-        Mode::Thumbnails | Mode::LargeThumbnails => (e.thumb.as_deref())
-            .or(e.thumb_icon.as_deref())
-            .or(e.icon32.as_deref()),
+        Mode::Thumbnails | Mode::LargeThumbnails => {
+            (e.thumb.as_deref()).or(e.thumb_icon.as_deref()).or(e.icon32.as_deref())
+        }
         Mode::List | Mode::Details => e.icon.as_deref(),
     };
     faded(e, icon)
@@ -313,11 +284,8 @@ pub(crate) fn draw_tile(
             (None, _) => cs.gray_text,
         };
         let shown = text.ellipsize(line, avail, false, px);
-        let r = text
-            .pinned(shown.lang)
-            .ink_box(r, &shown.text, false, px, c.scale());
-        text.pinned(shown.lang)
-            .draw(c, r, &shown.text, false, fg, Align::Left, px);
+        let r = text.pinned(shown.lang).ink_box(r, &shown.text, false, px, c.scale());
+        text.pinned(shown.lang).draw(c, r, &shown.text, false, fg, Align::Left, px);
     }
     if ring {
         let ink = lit.map_or(cs.window_text, |(_, ink)| ink);
@@ -371,10 +339,7 @@ pub(crate) fn draw_thumb(
         None => cs.window_text,
     };
     let text = text.lang_of(&e.name);
-    for (k, line) in thumb_lines(text, &e.name, side, px, u, s)
-        .iter()
-        .enumerate()
-    {
+    for (k, line) in thumb_lines(text, &e.name, side, px, u, s).iter().enumerate() {
         let r = line_rect((label.x, label.y), label.width, k, px, u, s);
         let r = text.ink_box(r, line, false, px, c.scale());
         text.draw(c, r, line, false, fg, Align::Center, px);
@@ -412,15 +377,9 @@ pub(crate) fn draw_heading(
     let room = (r.right() - x - HEADING_RULE_GAP * s).max(0);
     let shown = text.ellipsize(title, room, false, px);
     let tr = Rect::new(x, line.y, room, line.height);
-    text.pinned(shown.lang)
-        .draw(c, tr, &shown.text, false, panes.heading, Align::Left, px);
+    text.pinned(shown.lang).draw(c, tr, &shown.text, false, panes.heading, Align::Left, px);
     let from = x + text.pinned(shown.lang).measure(&shown.text, false, px) + HEADING_RULE_GAP * s;
-    let rule = Rect::new(
-        from,
-        line.y,
-        r.right() - HEADING_RULE_GAP * s - from,
-        line.height,
-    );
+    let rule = Rect::new(from, line.y, r.right() - HEADING_RULE_GAP * s - from, line.height);
     if rule.width > 0 {
         (panes.heading_rule)(c, rule, s * c.scale());
     }
@@ -500,11 +459,7 @@ pub(crate) fn draw_grid(
             _ => (label.bottom() + 2 * s).min(cell.bottom()),
         };
         let item_box = Rect::new(cell.x, cell.y, cell.width, foot - cell.y);
-        let mark = if editing {
-            Default::default()
-        } else {
-            sv.mark(i)
-        };
+        let mark = if editing { Default::default() } else { sv.mark(i) };
         let boxed = item::draw_item(&mut bc, p, item_box, mark);
         let selected = !boxed && (sv.selection.is(i) || sv.drop_target == Some(i));
         let dim = sv.mark(i).dim;
@@ -589,11 +544,7 @@ pub(crate) fn draw_grid(
 
 /// An Icons view's `cell` (logical) at text size `u` as [`iconview`] draws it.
 pub(crate) fn icons_cell(cell: Rect, u: TextUnits) -> iconview::Cell {
-    iconview::Cell {
-        w: cell.width,
-        h: cell.height,
-        ..iconview::Cell::folder(u)
-    }
+    iconview::Cell { w: cell.width, h: cell.height, ..iconview::Cell::folder(u) }
 }
 
 /// In device px: what `draw` highlights and where a rename box goes.
@@ -614,9 +565,8 @@ pub(crate) fn label_of(
         Mode::Tiles => {
             let lines = tile_lines(e);
             let avail = (cell.width - TILE_TEXT_X).max(0);
-            let shown: Vec<_> = (lines.iter())
-                .map(|l| text.ellipsize(l, avail * s, false, px))
-                .collect();
+            let shown: Vec<_> =
+                (lines.iter()).map(|l| text.ellipsize(l, avail * s, false, px)).collect();
             let widest = (shown.iter())
                 .map(|l| text.pinned(l.lang).measure(&l.text, false, px))
                 .max()
@@ -679,10 +629,7 @@ mod tests {
         let text = TextRenderer::cjk_stub(9, 12);
         let mut theme = crate::theme::Theme::default();
         theme.colors.window_text = Color::rgb(255, 0, 255);
-        let e = Entry {
-            name: "漢字漢字漢字 字の".into(),
-            ..Default::default()
-        };
+        let e = Entry { name: "漢字漢字漢字 字の".into(), ..Default::default() };
         let u = crate::theme::TextUnits::ONE;
         assert_eq!(
             thumb_lines(&text, &e.name, THUMB_FRAME, 11, u, 1),
@@ -724,36 +671,16 @@ mod tests {
     fn a_tile_label_at_paint_scale_2_is_measured_in_device_px() {
         let (text, px) = rend();
         let px = px * 2;
-        let e = Entry {
-            name: "Quarterly budget.xlsx".into(),
-            ..Default::default()
-        };
+        let e = Entry { name: "Quarterly budget.xlsx".into(), ..Default::default() };
         let name_w = text.measure(&e.name, false, px);
         let avail = TILE_CELL.0 - TILE_TEXT_X;
-        assert!(
-            name_w > avail && name_w < 2 * avail,
-            "the premise: {name_w}"
-        );
+        assert!(name_w > avail && name_w < 2 * avail, "the premise: {name_w}");
         let cell = Rect::new(10, 20, TILE_CELL.0, TILE_CELL.1);
-        let l = label_of(
-            Mode::Tiles,
-            cell,
-            &e,
-            &text,
-            px,
-            crate::theme::TextUnits::ONE,
-            2,
-        );
+        let l = label_of(Mode::Tiles, cell, &e, &text, px, crate::theme::TextUnits::ONE, 2);
         let top = (20 + tile_text_top(1)) * 2;
         assert_eq!((l.x, l.y), ((10 + TILE_TEXT_X) * 2, top));
-        assert_eq!(
-            l.width, name_w,
-            "the whole name, not one cut to the logical width"
-        );
-        assert_eq!(
-            l.height, 28,
-            "one line, down to where the font's descent ends at 22 px"
-        );
+        assert_eq!(l.width, name_w, "the whole name, not one cut to the logical width");
+        assert_eq!(l.height, 28, "one line, down to where the font's descent ends at 22 px");
     }
 
     #[test]
@@ -838,14 +765,8 @@ mod tests {
         );
         assert_eq!(lay.cells[3].x, lay.cells[0].x);
         let frame = thumb_frame(lay.cells[0], THUMB_FRAME);
-        assert_eq!(
-            (frame.x - lay.cells[0].x, frame.y - lay.cells[0].y),
-            EXPECTED_THUMB_OFF
-        );
-        assert_eq!(
-            (frame.width, frame.height),
-            (EXPECTED_THUMB_FRAME, EXPECTED_THUMB_FRAME)
-        );
+        assert_eq!((frame.x - lay.cells[0].x, frame.y - lay.cells[0].y), EXPECTED_THUMB_OFF);
+        assert_eq!((frame.width, frame.height), (EXPECTED_THUMB_FRAME, EXPECTED_THUMB_FRAME));
     }
 
     #[test]
@@ -896,14 +817,8 @@ mod tests {
     fn a_group_inserts_a_header_and_starts_a_new_row() {
         let mut sv = iconed(4, Mode::Tiles);
         sv.groups = vec![
-            Group {
-                title: "Folders".into(),
-                first: 0,
-            },
-            Group {
-                title: "Files".into(),
-                first: 1,
-            },
+            Group { title: "Folders".into(), first: 0 },
+            Group { title: "Files".into(), first: 1 },
         ];
         let r = Rect::new(0, 0, 2 * EXPECTED_TILE_PITCH.0 + 2 * FIELD_PAD, 400);
         let lay = layout(&sv, r, &ControlMetrics::CLASSIC);
@@ -929,17 +844,11 @@ mod tests {
     #[test]
     fn a_group_header_draws_its_rule_18_px_down() {
         let mut sv = iconed(2, Mode::Tiles);
-        sv.groups = vec![Group {
-            title: "Folders".into(),
-            first: 0,
-        }];
+        sv.groups = vec![Group { title: "Folders".into(), first: 0 }];
         let (c, lay, theme) = render(&sv, Rect::new(0, 0, 500, 300));
         let cs = &theme.colors;
         let h = lay.headers[0];
-        assert_eq!(
-            c.get(h.x, h.y + EXPECTED_GROUP_RULE_Y),
-            cs.gradient_active_title.argb()
-        );
+        assert_eq!(c.get(h.x, h.y + EXPECTED_GROUP_RULE_Y), cs.gradient_active_title.argb());
         assert_eq!(
             c.get(h.x, h.y + EXPECTED_GROUP_RULE_Y + 1),
             cs.window.argb(),
@@ -954,22 +863,13 @@ mod tests {
 
     #[test]
     fn content_taller_than_the_body_gets_a_vertical_scrollbar() {
-        let short = layout(
-            &iconed(2, Mode::Icons),
-            Rect::new(0, 0, 400, 200),
-            &ControlMetrics::CLASSIC,
-        );
+        let short =
+            layout(&iconed(2, Mode::Icons), Rect::new(0, 0, 400, 200), &ControlMetrics::CLASSIC);
         assert!(short.vscroll.is_none(), "two rows of icons fit");
-        let full = layout(
-            &iconed(60, Mode::Icons),
-            Rect::new(0, 0, 400, 200),
-            &ControlMetrics::CLASSIC,
-        );
+        let full =
+            layout(&iconed(60, Mode::Icons), Rect::new(0, 0, 400, 200), &ControlMetrics::CLASSIC);
         assert!(full.vscroll.is_some());
-        assert!(
-            full.hscroll.is_none(),
-            "the icon modes never scroll sideways"
-        );
+        assert!(full.hscroll.is_none(), "the icon modes never scroll sideways");
         assert!(full.content.1 > full.body.height);
     }
 
@@ -996,14 +896,8 @@ mod tests {
             cs.window.argb(),
             "and the fourth is not"
         );
-        assert_eq!(
-            c.get(frame.x + frame.width / 2, frame.y - 1),
-            cs.hilight.argb()
-        );
-        assert_eq!(
-            c.get(frame.x + frame.width / 2, frame.bottom()),
-            cs.hilight.argb()
-        );
+        assert_eq!(c.get(frame.x + frame.width / 2, frame.y - 1), cs.hilight.argb());
+        assert_eq!(c.get(frame.x + frame.width / 2, frame.bottom()), cs.hilight.argb());
         let other = thumb_frame(lay.cells[1], THUMB_FRAME);
         assert_eq!(c.get(other.x - 1, other.y + 10), cs.window.argb());
     }
@@ -1035,11 +929,7 @@ mod tests {
         let (c, _, theme) = render(&sv, Rect::new(0, 0, 300, 300));
         let cs = &theme.colors;
         assert_eq!(c.get(band.x, band.y), cs.window_text.argb());
-        assert_eq!(
-            c.get(band.x + 1, band.y),
-            cs.window.argb(),
-            "dotted, not solid"
-        );
+        assert_eq!(c.get(band.x + 1, band.y), cs.window.argb(), "dotted, not solid");
         assert_eq!(c.get(band.x + 2, band.y), cs.window_text.argb());
         assert_eq!(c.get(band.x, band.bottom() - 1), cs.window_text.argb());
     }
@@ -1059,11 +949,7 @@ mod tests {
         assert_eq!(at(band.x, band.y), 0xFF33_99FF);
         assert_eq!(at(band.x + 1, band.y), 0xFF33_99FF, "solid, not dotted");
         assert_eq!(at(band.right() - 1, band.bottom() - 1), 0xFF33_99FF);
-        assert_eq!(
-            at(band.x + 30, band.y + 20),
-            0xFFB9_D5F1,
-            "the fill over white"
-        );
+        assert_eq!(at(band.x + 30, band.y + 20), 0xFFB9_D5F1, "the fill over white");
     }
 
     #[test]
@@ -1073,10 +959,7 @@ mod tests {
         sv.entries[2].hidden = true;
         let (c, lay, _) = render(&sv, Rect::new(0, 0, 400, 300));
         let at = |cell: Rect| {
-            c.get(
-                cell.x + EXPECTED_TILE_ICON_OFF.0 + 4,
-                cell.y + EXPECTED_TILE_ICON_OFF.1 + 4,
-            )
+            c.get(cell.x + EXPECTED_TILE_ICON_OFF.0 + 4, cell.y + EXPECTED_TILE_ICON_OFF.1 + 4)
         };
         assert_eq!(at(lay.cells[0]), Color::rgb(255, 0, 0).argb(), "solid red");
         for i in [1, 2] {
@@ -1115,11 +998,7 @@ mod tests {
                 cell.y + EXPECTED_TILE_ICON_OFF.1 + TILE_ICON - 1,
             )
         };
-        assert_eq!(
-            bottom(lay.cells[1]),
-            black,
-            "the overlay's own bottom row is black"
-        );
+        assert_eq!(bottom(lay.cells[1]), black, "the overlay's own bottom row is black");
         assert_ne!(bottom(lay.cells[0]), black);
     }
 
@@ -1143,10 +1022,7 @@ mod tests {
                 let px = theme.fonts.size_px;
                 for (s, by_canvas) in [(1, false), (2, false), (2, true)] {
                     let (ps, scale) = if by_canvas { (1, s) } else { (s, 1) };
-                    let p = Paint {
-                        s: ps,
-                        ..theme.paint()
-                    };
+                    let p = Paint { s: ps, ..theme.paint() };
                     let mut c =
                         Canvas::with_scale((r.width * ps) as u32, (r.height * ps) as u32, scale);
                     let ((), cuts) = crate::pins::clipped_ink(|| {
@@ -1168,11 +1044,7 @@ mod tests {
                 }
             }
         }
-        assert_eq!(
-            cut,
-            Vec::new(),
-            "(mode, text size, scale, by the canvas, line, ink rows cut)"
-        );
+        assert_eq!(cut, Vec::new(), "(mode, text size, scale, by the canvas, line, ink rows cut)");
     }
 
     #[test]
@@ -1255,10 +1127,7 @@ mod tests {
 
     /// The canvas and the heading's rect in its device px.
     fn glass_heading(mode: crate::glass::Mode, s: i32) -> (Canvas, Rect, Theme) {
-        let g = crate::glass::Settings {
-            mode,
-            ..Default::default()
-        };
+        let g = crate::glass::Settings { mode, ..Default::default() };
         let theme = crate::interfaces::theme_with(
             crate::interface::Interface::Glass,
             Default::default(),
@@ -1266,10 +1135,7 @@ mod tests {
             &g,
         );
         let mut sv = iconed(2, Mode::Tiles);
-        sv.groups = vec![Group {
-            title: "Hard Disk Drives".into(),
-            first: 0,
-        }];
+        sv.groups = vec![Group { title: "Hard Disk Drives".into(), first: 0 }];
         let r = Rect::new(0, 0, 500, 120);
         let lay = layout(&sv, r, &theme.controls());
         let t = theme.scaled(s);
@@ -1311,23 +1177,13 @@ mod tests {
                 assert!(title, "{mode:?} at {s}: the title in the heading ink");
                 let window = t.colors.window.argb() & 0xFF_FFFF;
                 let ruled = |x: i32| at(x).filter(|&v| v != window).count();
-                assert_eq!(
-                    ruled(h.x + 250 * s),
-                    s as usize,
-                    "{mode:?} at {s}: one design row"
-                );
+                assert_eq!(ruled(h.x + 250 * s), s as usize, "{mode:?} at {s}: one design row");
                 let rule = panes_rule(&panes);
                 let near = |x: i32| at(x).find(|&v| v != window);
-                assert_eq!(
-                    near(h.x + 250 * s),
-                    Some(rule),
-                    "{mode:?} at {s}: the rule's ink"
-                );
+                assert_eq!(near(h.x + 250 * s), Some(rule), "{mode:?} at {s}: the rule's ink");
                 let end = h.right() - (HEADING_RULE_GAP + 1) * s;
                 assert_eq!(near(end), Some(rule), "{mode:?} at {s}: to the right end");
-                let tri = (h.x..h.x + HEADING_TEXT_X * s)
-                    .flat_map(at)
-                    .any(|v| v != window);
+                let tri = (h.x..h.x + HEADING_TEXT_X * s).flat_map(at).any(|v| v != window);
                 assert!(tri, "{mode:?} at {s}: the collapse triangle");
                 got.push((format!("{mode:?} {s}"), crate::pins::fnv(c)));
             }
@@ -1361,11 +1217,7 @@ mod tests {
                 let lay = layout(&sv, r, &cm);
                 let c = lay.cells[0];
                 assert_eq!((c.width, c.height), size, "{mode:?} at {pct}%");
-                assert_eq!(
-                    lay.cells[1].x - c.x,
-                    size.0,
-                    "{mode:?} at {pct}%: the pitch"
-                );
+                assert_eq!(lay.cells[1].x - c.x, size.0, "{mode:?} at {pct}%: the pitch");
             }
         }
     }
@@ -1414,16 +1266,9 @@ mod tests {
             let cell = lay.cells[0];
             let frame = thumb_frame(cell, THUMB_FRAME);
             assert_eq!(frame.x - cell.x, x, "{pct}%");
-            assert_eq!(
-                (frame.width, frame.height),
-                (EXPECTED_THUMB_FRAME, EXPECTED_THUMB_FRAME)
-            );
+            assert_eq!((frame.width, frame.height), (EXPECTED_THUMB_FRAME, EXPECTED_THUMB_FRAME));
             let hil = theme.colors.hilight.argb();
-            assert_eq!(
-                c.get(frame.x - EXPECTED_THUMB_RING, frame.y + 10),
-                hil,
-                "{pct}%: the ring"
-            );
+            assert_eq!(c.get(frame.x - EXPECTED_THUMB_RING, frame.y + 10), hil, "{pct}%: the ring");
             assert_eq!(
                 c.get(frame.x - EXPECTED_THUMB_RING - 1, frame.y + 10),
                 theme.colors.window.argb()
@@ -1431,20 +1276,13 @@ mod tests {
             let u = theme.controls().text;
             let lines = thumb_lines(&text, &sv.entries[0].name, THUMB_FRAME, px, u, 1);
             assert_eq!(lines.len(), 2, "{pct}%: {lines:?}");
-            let widest = lines
-                .iter()
-                .map(|l| text.measure(l, false, px))
-                .max()
-                .unwrap();
+            let widest = lines.iter().map(|l| text.measure(l, false, px)).max().unwrap();
             assert!(widest <= u.len(EXPECTED_THUMB_FRAME), "{pct}%: {widest}");
             let label = crate::controls::shellview::label_rect(&sv, &lay, 0, &text, px);
             assert_eq!(label.y, frame.bottom() + THUMB_LABEL_GAP, "{pct}%");
             assert_eq!(label.height, h, "{pct}%: two lines");
             assert!((label.x + label.width / 2 - (frame.x + frame.width / 2)).abs() <= 1);
-            assert!(
-                label.bottom() <= cell.bottom(),
-                "{pct}%: the label fits its cell"
-            );
+            assert!(label.bottom() <= cell.bottom(), "{pct}%: the label fits its cell");
         }
     }
 
@@ -1471,18 +1309,12 @@ mod tests {
             let label =
                 crate::controls::shellview::label_rect(&sv, &lay, 0, &text, theme.fonts.size_px);
             assert_eq!(label.y - cell.y, iconview::ICON_TOP + side + 4, "{pct}%");
-            assert!(
-                (label.x + label.width / 2 - (cell.x + cell.width / 2)).abs() <= 1,
-                "{pct}%"
-            );
+            assert!((label.x + label.width / 2 - (cell.x + cell.width / 2)).abs() <= 1, "{pct}%");
             assert!(
                 label.x >= cell.x && label.right() <= cell.right(),
                 "{pct}%: {label:?} in {cell:?}"
             );
-            assert!(
-                label.bottom() < cell.bottom(),
-                "{pct}%: two lines fit the cell"
-            );
+            assert!(label.bottom() < cell.bottom(), "{pct}%: two lines fit the cell");
         }
     }
 
@@ -1513,36 +1345,22 @@ mod tests {
     fn a_grown_group_header_draws_its_rule_under_the_title() {
         const EXPECTED: [(u32, i32, i32); 2] = [(150, 48, 28), (200, 62, 36)];
         let mut sv = iconed(2, Mode::Tiles);
-        sv.groups = vec![Group {
-            title: "Folders".into(),
-            first: 0,
-        }];
+        sv.groups = vec![Group { title: "Folders".into(), first: 0 }];
         for (pct, header_h, rule_y) in EXPECTED {
             let (c, lay, theme) = render_at(&sv, Rect::new(0, 0, 900, 400), pct);
             let cs = &theme.colors;
             let h = lay.headers[0];
             assert_eq!(h.height, header_h, "{pct}%");
             assert_eq!(lay.cells[0].y, h.bottom(), "{pct}%");
-            assert_eq!(
-                c.get(h.x, h.y + rule_y),
-                cs.gradient_active_title.argb(),
-                "{pct}%"
-            );
+            assert_eq!(c.get(h.x, h.y + rule_y), cs.gradient_active_title.argb(), "{pct}%");
             assert_eq!(c.get(h.x, h.y + rule_y + 1), cs.window.argb(), "{pct}%");
-            assert_eq!(
-                c.get(h.x, h.y + EXPECTED_GROUP_RULE_Y),
-                cs.window.argb(),
-                "{pct}%"
-            );
+            assert_eq!(c.get(h.x, h.y + EXPECTED_GROUP_RULE_Y), cs.window.argb(), "{pct}%");
             let ink = cs.window_text.argb();
             let title_rows: Vec<i32> = (h.y..h.bottom())
                 .filter(|&y| (h.x..h.x + 120).any(|x| c.get(x, y) == ink))
                 .collect();
             assert!(!title_rows.is_empty(), "{pct}%: the title draws");
-            assert!(
-                title_rows.iter().all(|&y| y < h.y + rule_y),
-                "{pct}%: {title_rows:?}"
-            );
+            assert!(title_rows.iter().all(|&y| y < h.y + rule_y), "{pct}%: {title_rows:?}");
             assert_ne!(
                 c.get(h.x + GROUP_LINE_W + 1, h.y + rule_y),
                 cs.gradient_active_title.argb()
@@ -1599,25 +1417,12 @@ mod tests {
             sv.selection.set_only(Some(0));
             let cm = Theme::default().with_text_size(pct).controls();
             let lay = layout(&sv, r, &cm);
-            assert!(step(
-                &mut sv,
-                iconview::IconMove::Down,
-                &lay,
-                Mods::default()
-            ));
+            assert!(step(&mut sv, iconview::IconMove::Down, &lay, Mods::default()));
             assert_eq!(sv.selection.focus, Some(per_row), "{pct}%");
-            assert!(step(
-                &mut sv,
-                iconview::IconMove::Right,
-                &lay,
-                Mods::default()
-            ));
+            assert!(step(&mut sv, iconview::IconMove::Right, &lay, Mods::default()));
             assert_eq!(sv.selection.focus, Some(per_row + 1), "{pct}%");
             let c = lay.cells[per_row + 1];
-            assert_eq!(
-                cell_hit(&sv, &lay, c.right() - 1, c.y + 1),
-                Hit::Entry(per_row + 1)
-            );
+            assert_eq!(cell_hit(&sv, &lay, c.right() - 1, c.y + 1), Hit::Entry(per_row + 1));
             sv.top = 0;
             let lay = layout(&sv, r, &cm);
             assert!(wheel(&mut sv, crate::pointer::WHEEL_ROWS, &lay));

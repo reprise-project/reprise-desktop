@@ -81,16 +81,7 @@ pub fn scan(root: &Path, names: &mut Names) -> Vec<Card> {
                 .filter(|s| !s.is_empty())
                 .or_else(|| ids.and_then(|(v, d)| names.name(root, v, d)))
                 .unwrap_or_else(|| reprisekit::tr!("gpu-named", driver = driver.as_str()));
-            Some((
-                n,
-                Card {
-                    card,
-                    dev,
-                    pci,
-                    driver,
-                    name,
-                },
-            ))
+            Some((n, Card { card, dev, pci, driver, name }))
         })
         .collect();
     cards.sort_by_key(|c| c.0);
@@ -126,9 +117,7 @@ pub struct Extra {
 pub fn dpm_current(s: &str) -> Option<u64> {
     let l = s.lines().find(|l| l.trim_end().ends_with('*'))?;
     let mhz = l.split_whitespace().nth(1)?;
-    mhz.trim_end_matches(|c: char| c.is_ascii_alphabetic())
-        .parse()
-        .ok()
+    mhz.trim_end_matches(|c: char| c.is_ascii_alphabetic()).parse().ok()
 }
 
 pub fn link(c: &Card) -> Option<pcie::Link> {
@@ -169,11 +158,8 @@ mod tests {
     fn card(root: &Path, n: u32, path: &str, driver: &str, ids: Option<(&str, &str)>) -> PathBuf {
         let dev = root.join("sys/devices/pci0000:00").join(path);
         std::fs::create_dir_all(&dev).unwrap();
-        let pci = if path.contains("virtio") {
-            dev.parent().unwrap().to_path_buf()
-        } else {
-            dev.clone()
-        };
+        let pci =
+            if path.contains("virtio") { dev.parent().unwrap().to_path_buf() } else { dev.clone() };
         let bus = root.join("sys/bus/pci");
         std::fs::create_dir_all(&bus).unwrap();
         if ids.is_some() {
@@ -201,13 +187,7 @@ mod tests {
         std::fs::write(r.join("usr/share/hwdata/pci.ids"), IDS).unwrap();
         let amd = card(r, 1, "0000:07:00.0", "amdgpu", Some(("0x1002", "0x1638")));
         card(r, 0, "simple-framebuffer.0", "simple-framebuffer", None);
-        card(
-            r,
-            2,
-            "0000:00:01.0/virtio0",
-            "virtio_gpu",
-            Some(("0x1af4", "0x1050")),
-        );
+        card(r, 2, "0000:00:01.0/virtio0", "virtio_gpu", Some(("0x1af4", "0x1050")));
         std::fs::write(amd.join("gpu_busy_percent"), "37\n").unwrap();
         std::fs::write(amd.join("mem_info_vram_used"), "268435456\n").unwrap();
         std::fs::write(amd.join("mem_info_vram_total"), "536870912\n").unwrap();
@@ -222,14 +202,8 @@ mod tests {
                 ("card2", Some("0000:00:01.0"), "virtio_gpu")
             ]
         );
-        assert_eq!(
-            cards[0].name,
-            "AMD Radeon Vega Series / Radeon Vega Mobile Series"
-        );
-        assert_eq!(
-            cards[1].name, "Red Hat Virtio 1.0 GPU",
-            "named by the PCI device it sits on"
-        );
+        assert_eq!(cards[0].name, "AMD Radeon Vega Series / Radeon Vega Mobile Series");
+        assert_eq!(cards[1].name, "Red Hat Virtio 1.0 GPU", "named by the PCI device it sits on");
         assert_eq!(amd_busy(&cards[0].dev), Some(0.37));
         assert_eq!(amd_vram(&cards[0].dev), Some((256 << 20, 512 << 20)));
         assert_eq!(amd_busy(&cards[1].dev), None);
@@ -251,10 +225,6 @@ mod tests {
         let e = extra(r, &cards[0]);
         assert_eq!((e.core_mhz, e.mem_mhz), (Some(800), Some(2800)));
         assert_eq!(e.shared, Some((144_703_488, 13_529_202_688)));
-        assert_eq!(
-            link(&cards[0]),
-            Some((4, 16)),
-            "16 GT/s is the fourth generation"
-        );
+        assert_eq!(link(&cards[0]), Some((4, 16)), "16 GT/s is the fourth generation");
     }
 }

@@ -16,9 +16,7 @@ thread_local! {
 /// FNV-1a over `c`'s device px.
 pub fn hash(c: &crate::raster::Canvas) -> u64 {
     c.pixels.iter().fold(0xcbf2_9ce4_8422_2325, |h, &px| {
-        px.to_le_bytes()
-            .iter()
-            .fold(h, |h, &b| (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3))
+        px.to_le_bytes().iter().fold(h, |h, &b| (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3))
     })
 }
 
@@ -51,11 +49,7 @@ pub fn take_shortened() -> Vec<Shortened> {
 pub(crate) fn shortened(text: &str, width: i32, px: u32) {
     SHORTENED.with_borrow_mut(|c| {
         if let Some(c) = c {
-            c.push(Shortened {
-                text: text.into(),
-                width,
-                px,
-            });
+            c.push(Shortened { text: text.into(), width, px });
         }
     });
 }
@@ -192,9 +186,7 @@ pub fn unfit_without_tahoma(draw: impl Fn() + Sync) -> Vec<(String, String)> {
     let (tahoma, dejavu) = std::thread::scope(|s| {
         let tahoma = s.spawn(|| unfit(&draw));
         let dejavu = without_tahoma(|| unfit(&draw));
-        let tahoma = tahoma
-            .join()
-            .unwrap_or_else(|e| std::panic::resume_unwind(e));
+        let tahoma = tahoma.join().unwrap_or_else(|e| std::panic::resume_unwind(e));
         (tahoma, dejavu)
     });
     dejavu
@@ -212,17 +204,9 @@ pub fn unfit_without_tahoma(draw: impl Fn() + Sync) -> Vec<(String, String)> {
 pub fn check_list(path: &Path, found: &[(String, String)], what: &str) {
     use std::fmt::Write as _;
     let listed = std::fs::read_to_string(path).unwrap_or_default();
-    let key_of = |l: &str| {
-        l.split_once("  #")
-            .map_or(l, |(k, _)| k)
-            .trim_end()
-            .to_string()
-    };
-    let listed: Vec<(String, &str)> = listed
-        .lines()
-        .filter(|l| !l.trim().is_empty())
-        .map(|l| (key_of(l), l))
-        .collect();
+    let key_of = |l: &str| l.split_once("  #").map_or(l, |(k, _)| k).trim_end().to_string();
+    let listed: Vec<(String, &str)> =
+        listed.lines().filter(|l| !l.trim().is_empty()).map(|l| (key_of(l), l)).collect();
     if std::env::var_os("REPRISE_BLESS").is_some_and(|v| v != "0") {
         let mut text = String::new();
         for (key, _) in found {
@@ -305,9 +289,7 @@ pub(crate) fn stray(face: &str) {
 /// counts and its blended edge does not.
 pub fn inks(px: u32, ink: crate::theme::Color) -> bool {
     let want = ink.argb();
-    [16, 8, 0]
-        .into_iter()
-        .all(|sh| ((px >> sh) & 0xFF).abs_diff((want >> sh) & 0xFF) <= 0x40)
+    [16, 8, 0].into_iter().all(|sh| ((px >> sh) & 0xFF).abs_diff((want >> sh) & 0xFF) <= 0x40)
 }
 
 /// For a test that cannot run on this machine: panics under `REPRISE_TEST_STRICT`, else prints
@@ -315,10 +297,7 @@ pub fn inks(px: u32, ink: crate::theme::Color) -> bool {
 #[track_caller]
 pub fn skipped(reason: &str) {
     let strict = std::env::var_os("REPRISE_TEST_STRICT").is_some_and(|v| v != "0");
-    assert!(
-        !strict,
-        "REPRISE_TEST_STRICT is set, so this test may not skip: {reason}"
-    );
+    assert!(!strict, "REPRISE_TEST_STRICT is set, so this test may not skip: {reason}");
     eprintln!("skipped: {reason}");
 }
 
@@ -341,11 +320,7 @@ pub(crate) use skip;
 /// A pin's value: FNV-1a over scale, device size and every device px.
 pub fn fnv(c: &crate::raster::Canvas) -> u64 {
     let (w, h) = c.device_size();
-    fnv_words(
-        [c.scale() as u32, w, h]
-            .into_iter()
-            .chain(c.pixels.iter().copied()),
-    )
+    fnv_words([c.scale() as u32, w, h].into_iter().chain(c.pixels.iter().copied()))
 }
 
 /// [`fnv`] of the device px under logical rect `r`, 0 for those outside `c`.
@@ -361,19 +336,13 @@ pub fn fnv_in(c: &crate::raster::Canvas, r: crate::raster::Rect) -> u64 {
         }
     };
     let words = (r.y..r.bottom()).flat_map(move |y| (r.x..r.right()).map(move |x| px(x, y)));
-    fnv_words(
-        [s as u32, r.width as u32, r.height as u32]
-            .into_iter()
-            .chain(words),
-    )
+    fnv_words([s as u32, r.width as u32, r.height as u32].into_iter().chain(words))
 }
 
 fn fnv_words(words: impl Iterator<Item = u32>) -> u64 {
     words
         .flat_map(u32::to_le_bytes)
-        .fold(0xcbf2_9ce4_8422_2325, |h, b| {
-            (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
-        })
+        .fold(0xcbf2_9ce4_8422_2325, |h, b| (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3))
 }
 
 /// The calling crate's directory, for its pin files and fixtures.
@@ -395,9 +364,7 @@ pub fn crate_dir(compiled: &str) -> PathBuf {
 #[cfg(test)]
 #[track_caller]
 pub(crate) fn check(name: &str, got: &[(String, u64)]) {
-    let path = crate_dir(env!("CARGO_MANIFEST_DIR"))
-        .join("tests/pins")
-        .join(format!("{name}.txt"));
+    let path = crate_dir(env!("CARGO_MANIFEST_DIR")).join("tests/pins").join(format!("{name}.txt"));
     check_file(&path, got);
 }
 
@@ -410,10 +377,7 @@ pub fn check_file(path: &Path, got: &[(String, u64)]) {
     let name = path.file_stem().unwrap_or_default().display();
     let mut text = String::new();
     for (i, (key, hash)) in got.iter().enumerate() {
-        assert!(
-            got[..i].iter().all(|(k, _)| k != key),
-            "{name}: key {key:?} is drawn twice"
-        );
+        assert!(got[..i].iter().all(|(k, _)| k != key), "{name}: key {key:?} is drawn twice");
         writeln!(text, "{key} {hash:016x}").unwrap();
     }
     if std::env::var_os("REPRISE_BLESS").is_some_and(|v| v != "0") {

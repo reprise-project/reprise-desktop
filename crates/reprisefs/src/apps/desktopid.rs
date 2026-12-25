@@ -17,9 +17,7 @@ impl DesktopId {
         let ok = name.len() <= MAX_LEN
             && !name.contains('/')
             && !name.starts_with('.')
-            && name
-                .strip_suffix(SUFFIX)
-                .is_some_and(|s| super::appid::valid(s.as_bytes()));
+            && name.strip_suffix(SUFFIX).is_some_and(|s| super::appid::valid(s.as_bytes()));
         ok.then(|| DesktopId(name.to_string()))
     }
 
@@ -141,10 +139,7 @@ mod tests {
         let named = |n| DesktopId::named(n).map(|d| d.to_string());
         assert_eq!(named("vim").as_deref(), Some("vim.desktop"));
         assert_eq!(named("vim.desktop").as_deref(), Some("vim.desktop"));
-        assert_eq!(
-            named("org.telegram.desktop").as_deref(),
-            Some("org.telegram.desktop")
-        );
+        assert_eq!(named("org.telegram.desktop").as_deref(), Some("org.telegram.desktop"));
         assert_eq!(named("a/b"), None);
     }
 }

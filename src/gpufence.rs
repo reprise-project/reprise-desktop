@@ -198,9 +198,7 @@ fn renders(renderer: &GlesRenderer) -> &RefCell<Renders> {
 }
 
 pub fn issued(renderer: &GlesRenderer, sync: &SyncPoint) {
-    renders(renderer)
-        .borrow_mut()
-        .issued(sync.clone(), Instant::now());
+    renders(renderer).borrow_mut().issued(sync.clone(), Instant::now());
 }
 
 /// None is forgotten until the next `ready`.
@@ -247,9 +245,7 @@ mod tests {
             self.fd.is_some()
         }
         fn export(&self) -> Option<OwnedFd> {
-            self.fd
-                .as_ref()
-                .and_then(|f| f.as_fd().try_clone_to_owned().ok())
+            self.fd.as_ref().and_then(|f| f.as_fd().try_clone_to_owned().ok())
         }
     }
 
@@ -267,12 +263,7 @@ mod tests {
             fd: exported.then(|| OwnedFd::from(reader.try_clone().unwrap())),
             signalled: Arc::clone(&signalled),
         };
-        Held {
-            sync: SyncPoint::from(fence),
-            signalled,
-            writer,
-            _reader: reader,
-        }
+        Held { sync: SyncPoint::from(fence), signalled, writer, _reader: reader }
     }
 
     impl Held {
@@ -288,10 +279,7 @@ mod tests {
         while got.is_none() && start.elapsed() < limit {
             let t = Instant::now();
             lp.dispatch(Some(Duration::from_millis(20)), got).unwrap();
-            assert!(
-                t.elapsed() < Duration::from_millis(500),
-                "the loop was held"
-            );
+            assert!(t.elapsed() < Duration::from_millis(500), "the loop was held");
         }
     }
 
@@ -302,9 +290,7 @@ mod tests {
             let h = held(exported);
             let deadline = Duration::from_millis(100);
             let start = Instant::now();
-            when_reached(&lp.handle(), h.sync.clone(), deadline, |got, r| {
-                *got = Some(r)
-            });
+            when_reached(&lp.handle(), h.sync.clone(), deadline, |got, r| *got = Some(r));
             let mut got = None;
             run(&mut lp, &mut got, Duration::from_secs(5));
             assert_eq!(got, Some(false), "exported {exported}: deadline passed");
@@ -329,16 +315,14 @@ mod tests {
                 },
             );
             let mut got = None;
-            lp.dispatch(Some(Duration::from_millis(10)), &mut got)
-                .unwrap();
+            lp.dispatch(Some(Duration::from_millis(10)), &mut got).unwrap();
             assert_eq!(got, None, "exported {exported}: not signalled yet");
             h.signal();
             run(&mut lp, &mut got, Duration::from_secs(5));
             assert_eq!(got, Some(true), "exported {exported}");
             let after = Instant::now();
             while after.elapsed() < Duration::from_millis(300) {
-                lp.dispatch(Some(Duration::from_millis(20)), &mut got)
-                    .unwrap();
+                lp.dispatch(Some(Duration::from_millis(20)), &mut got).unwrap();
             }
             assert_eq!(*calls.borrow(), 1, "exported {exported}");
         }
@@ -382,10 +366,7 @@ mod tests {
             r.issued(h.sync.clone(), t0 + STUCK * 4);
         }
         assert_eq!(r.pending.len(), KEPT);
-        assert!(
-            r.lost(t0 + STUCK * 2),
-            "the oldest render is still the one timed"
-        );
+        assert!(r.lost(t0 + STUCK * 2), "the oldest render is still the one timed");
     }
 
     #[test]
@@ -418,15 +399,11 @@ mod tests {
     #[test]
     fn a_render_without_a_fence_is_reached_at_once() {
         let mut lp = EventLoop::<Option<bool>>::try_new().unwrap();
-        when_reached(
-            &lp.handle(),
-            SyncPoint::signaled(),
-            Duration::from_secs(5),
-            |got, r| *got = Some(r),
-        );
+        when_reached(&lp.handle(), SyncPoint::signaled(), Duration::from_secs(5), |got, r| {
+            *got = Some(r)
+        });
         let mut got = None;
-        lp.dispatch(Some(Duration::from_millis(50)), &mut got)
-            .unwrap();
+        lp.dispatch(Some(Duration::from_millis(50)), &mut got).unwrap();
         assert_eq!(got, Some(true));
     }
 }

@@ -11,13 +11,8 @@ use std::path::Path;
 use std::sync::Mutex;
 
 /// The file systems that show the files of an encrypted folder.
-const ENCRYPTED_FS: [&str; 5] = [
-    "fuse.gocryptfs",
-    "fuse.cryfs",
-    "fuse.encfs",
-    "fuse.securefs",
-    "ecryptfs",
-];
+const ENCRYPTED_FS: [&str; 5] =
+    ["fuse.gocryptfs", "fuse.cryfs", "fuse.encfs", "fuse.securefs", "ecryptfs"];
 
 /// How many devices a device may be stacked on, each on the next, for the search of an encrypted
 /// one among them.
@@ -34,10 +29,9 @@ pub fn may_keep(path: &Path, meta: &Metadata, cache_root: &Path) -> bool {
     if !std::fs::metadata(path).is_ok_and(same) {
         return false;
     }
-    let (Some(link), Some(file)) = (
-        crate::ops::mount_of(path, false),
-        crate::ops::mount_of(path, true),
-    ) else {
+    let (Some(link), Some(file)) =
+        (crate::ops::mount_of(path, false), crate::ops::mount_of(path, true))
+    else {
         return false;
     };
     let of = |mount| match crate::archive::off_locked_drive(path) {
@@ -234,11 +228,7 @@ mod tests {
         };
         device("8:17", None, &[]);
         device("259:2", None, &[]);
-        device(
-            "253:1",
-            Some(("luks-1", "CRYPT-LUKS2-0123-luks-1")),
-            &["8:17"],
-        );
+        device("253:1", Some(("luks-1", "CRYPT-LUKS2-0123-luks-1")), &["8:17"]);
         device("253:2", Some(("vg-data", "LVM-abc")), &["253:1"]);
         device("253:3", Some(("vg-plain", "LVM-def")), &["259:2"]);
         device("253:4", Some(("veracrypt1", "")), &["8:17"]);
@@ -271,11 +261,7 @@ mod tests {
                 "/run/media/u/iso/inner.iso" => (33, false),
                 _ => return None,
             };
-            Some(MountOf {
-                id,
-                unique: None,
-                encrypted,
-            })
+            Some(MountOf { id, unique: None, encrypted })
         };
         let number = |source: &str| {
             let (major, minor) = match source {
@@ -292,12 +278,7 @@ mod tests {
             };
             Some(libc::makedev(major, minor))
         };
-        let host = Host {
-            info: INFO,
-            devices: sys.path(),
-            number: &number,
-            mount_of: &mount_of,
-        };
+        let host = Host { info: INFO, devices: sys.path(), number: &number, mount_of: &mount_of };
         host.mount(id, STACK_MAX)
     }
 
@@ -305,11 +286,7 @@ mod tests {
     fn luks_lvm_on_luks_and_an_encrypted_folder_are_encrypted_and_plain_drives_are_not() {
         assert_eq!(told(22), Some(false), "a btrfs home on a plain disk");
         assert_eq!(told(23), Some(false), "a plain stick");
-        assert_eq!(
-            told(24),
-            Some(true),
-            "btrfs on LUKS, whose table number is no device's"
-        );
+        assert_eq!(told(24), Some(true), "btrfs on LUKS, whose table number is no device's");
         assert_eq!(told(25), Some(true), "LVM on LUKS");
         assert_eq!(told(26), Some(false), "LVM on a plain disk");
         assert_eq!(told(27), Some(true), "gocryptfs");
@@ -321,11 +298,7 @@ mod tests {
     #[test]
     fn a_veracrypt_volume_is_encrypted_with_the_kernel_s_cipher_and_with_its_own() {
         assert_eq!(told(31), Some(true), "a device of that name without a uuid");
-        assert_eq!(
-            told(32),
-            Some(true),
-            "a loop device on the file it decrypts into"
-        );
+        assert_eq!(told(32), Some(true), "a loop device on the file it decrypts into");
     }
 
     #[test]
@@ -358,34 +331,20 @@ mod tests {
     #[test]
     fn a_tmpfs_on_the_file_s_own_drive_takes_what_goes_before_the_drive_is_locked() {
         const VAULT: u64 = 24;
-        let on = |id| MountOf {
-            id,
-            unique: None,
-            encrypted: false,
-        };
+        let on = |id| MountOf { id, unique: None, encrypted: false };
         assert!(goes_first(INFO, 35, [on(VAULT); 2]));
         assert!(!goes_first(INFO, 34, [on(VAULT); 2]), "a tmpfs elsewhere");
         assert!(!goes_first(INFO, 35, [on(VAULT), on(25)]), "another drive");
         assert!(!goes_first(INFO, 25, [on(22); 2]), "a disk");
-        let own = MountOf {
-            encrypted: true,
-            ..on(VAULT)
-        };
+        let own = MountOf { encrypted: true, ..on(VAULT) };
         assert!(!goes_first(INFO, 35, [own; 2]), "an encrypted folder");
     }
 
     #[test]
     fn a_file_its_file_system_encrypts_is_encrypted_on_any_mount() {
-        let file = MountOf {
-            id: u64::MAX,
-            unique: None,
-            encrypted: true,
-        };
+        let file = MountOf { id: u64::MAX, unique: None, encrypted: true };
         assert_eq!(encrypted(file), Some(true));
-        let plain = MountOf {
-            encrypted: false,
-            ..file
-        };
+        let plain = MountOf { encrypted: false, ..file };
         assert_eq!(encrypted(plain), None);
     }
 

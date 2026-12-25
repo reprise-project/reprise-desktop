@@ -25,56 +25,16 @@ struct Band {
 }
 
 const BANDS: [Band; 10] = [
-    Band {
-        title: "frames and taskbar",
-        height: chrome::HEIGHT,
-        draw: chrome::draw,
-    },
-    Band {
-        title: "common controls",
-        height: controls::HEIGHT,
-        draw: controls::draw,
-    },
-    Band {
-        title: "toolbar",
-        height: toolbar::HEIGHT,
-        draw: toolbar::draw,
-    },
-    Band {
-        title: "rebar",
-        height: rebar::HEIGHT,
-        draw: rebar::draw,
-    },
-    Band {
-        title: "list header",
-        height: header::HEIGHT,
-        draw: header::draw,
-    },
-    Band {
-        title: "status bar",
-        height: statusbar::HEIGHT,
-        draw: statusbar::draw,
-    },
-    Band {
-        title: "tooltip",
-        height: tooltip::HEIGHT,
-        draw: tooltip::draw,
-    },
-    Band {
-        title: "menus",
-        height: menu::HEIGHT,
-        draw: menu::draw,
-    },
-    Band {
-        title: "task pane",
-        height: taskpane::HEIGHT,
-        draw: taskpane::draw,
-    },
-    Band {
-        title: "explorer bar",
-        height: explorerbar::HEIGHT,
-        draw: explorerbar::draw,
-    },
+    Band { title: "frames and taskbar", height: chrome::HEIGHT, draw: chrome::draw },
+    Band { title: "common controls", height: controls::HEIGHT, draw: controls::draw },
+    Band { title: "toolbar", height: toolbar::HEIGHT, draw: toolbar::draw },
+    Band { title: "rebar", height: rebar::HEIGHT, draw: rebar::draw },
+    Band { title: "list header", height: header::HEIGHT, draw: header::draw },
+    Band { title: "status bar", height: statusbar::HEIGHT, draw: statusbar::draw },
+    Band { title: "tooltip", height: tooltip::HEIGHT, draw: tooltip::draw },
+    Band { title: "menus", height: menu::HEIGHT, draw: menu::draw },
+    Band { title: "task pane", height: taskpane::HEIGHT, draw: taskpane::draw },
+    Band { title: "explorer bar", height: explorerbar::HEIGHT, draw: explorerbar::draw },
 ];
 
 const COLUMN: i32 = 640;
@@ -102,12 +62,7 @@ fn render_in(dark: bool) -> Canvas {
             text.draw(
                 &mut c,
                 Rect::new(x + 4, y + 2, COLUMN - 8, TITLE - 2),
-                &format!(
-                    "{}{}: {}",
-                    v.name(),
-                    if dark { " dark" } else { "" },
-                    b.title
-                ),
+                &format!("{}{}: {}", v.name(), if dark { " dark" } else { "" }, b.title),
                 false,
                 Color::rgb(0, 0, 0),
                 Align::Left,

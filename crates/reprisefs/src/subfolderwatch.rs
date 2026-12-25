@@ -93,55 +93,49 @@ impl SubfolderWatch {
         let seen = shared.clone();
         let weak: Weak<()> = Arc::downgrade(&alive);
         let mut drop_watches = watches.clone();
-        std::thread::Builder::new()
-            .name("subfolder-watch".to_string())
-            .spawn(move || {
-                let mut buf = [0u8; 4096];
-                let mut last_wake: Option<Instant> = None;
-                let mut note = |events: inotify::Events| {
-                    let mut seen = lock(&seen);
-                    let mut any = false;
-                    for e in events {
-                        if e.mask.contains(EventMask::MOVE_SELF) {
-                            let _ = drop_watches.remove(e.wd.clone());
-                        }
-                        any |= seen.note(&e, &files);
+        std::thread::Builder::new().name("subfolder-watch".to_string()).spawn(move || {
+            let mut buf = [0u8; 4096];
+            let mut last_wake: Option<Instant> = None;
+            let mut note = |events: inotify::Events| {
+                let mut seen = lock(&seen);
+                let mut any = false;
+                for e in events {
+                    if e.mask.contains(EventMask::MOVE_SELF) {
+                        let _ = drop_watches.remove(e.wd.clone());
                     }
-                    any
-                };
-                loop {
-                    match inotify.read_events_blocking(&mut buf) {
-                        Ok(events) => {
-                            if weak.strong_count() == 0 {
-                                return;
-                            }
-                            if !note(events) {
-                                continue;
-                            }
-                        }
-                        Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
-                        Err(e) => {
-                            log::warn!("subfolder watch stopped: {e}");
+                    any |= seen.note(&e, &files);
+                }
+                any
+            };
+            loop {
+                match inotify.read_events_blocking(&mut buf) {
+                    Ok(events) => {
+                        if weak.strong_count() == 0 {
                             return;
                         }
+                        if !note(events) {
+                            continue;
+                        }
                     }
-                    std::thread::sleep(settle(last_wake.map(|t| t.elapsed())));
-                    // The rest of the burst is one change; the fd is non-blocking.
-                    if let Ok(events) = inotify.read_events(&mut buf) {
-                        note(events);
-                    }
-                    if weak.strong_count() == 0 {
+                    Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+                    Err(e) => {
+                        log::warn!("subfolder watch stopped: {e}");
                         return;
                     }
-                    wake();
-                    last_wake = Some(Instant::now());
                 }
-            })?;
-        Ok(SubfolderWatch {
-            watches,
-            shared,
-            alive,
-        })
+                std::thread::sleep(settle(last_wake.map(|t| t.elapsed())));
+                // The rest of the burst is one change; the fd is non-blocking.
+                if let Ok(events) = inotify.read_events(&mut buf) {
+                    note(events);
+                }
+                if weak.strong_count() == 0 {
+                    return;
+                }
+                wake();
+                last_wake = Some(Instant::now());
+            }
+        })?;
+        Ok(SubfolderWatch { watches, shared, alive })
     }
 
     /// Watch `dirs` and nothing else: a folder left out stops counting at once, and the returned
@@ -158,26 +152,16 @@ impl SubfolderWatch {
             }
             keep
         });
-        let new: Vec<PathBuf> = (dirs.iter())
-            .filter(|d| !shared.wanted.contains(*d))
-            .cloned()
-            .collect();
-        let Shared {
-            wanted: was,
-            changed,
-            ..
-        } = &mut *shared;
+        let new: Vec<PathBuf> =
+            (dirs.iter()).filter(|d| !shared.wanted.contains(*d)).cloned().collect();
+        let Shared { wanted: was, changed, .. } = &mut *shared;
         changed.retain(|p| wanted.contains(p));
         *was = wanted;
         drop(shared);
         for wd in dropped {
             let _ = self.watches.remove(wd);
         }
-        SubfolderAdder {
-            watches: self.watches.clone(),
-            shared: self.shared.clone(),
-            dirs: new,
-        }
+        SubfolderAdder { watches: self.watches.clone(), shared: self.shared.clone(), dirs: new }
     }
 
     /// Since the last call; also folders that went away.
@@ -306,10 +290,7 @@ mod tests {
             got.extend(changed_soon(&mut w));
         }
         got.sort();
-        assert_eq!(
-            got, both,
-            "the move names the folder it left and the one it came to"
-        );
+        assert_eq!(got, both, "the move names the folder it left and the one it came to");
     }
 
     #[test]

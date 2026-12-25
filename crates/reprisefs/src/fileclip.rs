@@ -46,15 +46,9 @@ pub struct Source {
 pub fn source<S: AsRef<str>>(offered: &[S]) -> Option<Source> {
     let has = |mime| offered.iter().any(|m| m.as_ref() == mime);
     if has(GNOME_FILES) {
-        Some(Source {
-            files: GNOME_FILES,
-            kde_cut: false,
-        })
+        Some(Source { files: GNOME_FILES, kde_cut: false })
     } else {
-        has(URI_LIST).then(|| Source {
-            files: URI_LIST,
-            kde_cut: has(KDE_CUT),
-        })
+        has(URI_LIST).then(|| Source { files: URI_LIST, kde_cut: has(KDE_CUT) })
     }
 }
 
@@ -93,24 +87,12 @@ mod tests {
 
     #[test]
     fn a_clip_is_offered_in_every_form_and_reads_back_as_it_was() {
-        let clip = FileClip {
-            paths: vec!["/d/a b.txt".into(), "/d/c".into()],
-            cut: true,
-        };
+        let clip = FileClip { paths: vec!["/d/a b.txt".into(), "/d/c".into()], cut: true };
         let offers = offers(&clip).expect("two paths");
         let mimes: Vec<&str> = offers.iter().map(|(m, _)| *m).collect();
-        assert_eq!(
-            mimes,
-            [GNOME_FILES, URI_LIST, KDE_CUT, PATH_TEXT[0], PATH_TEXT[1]]
-        );
-        assert_eq!(
-            bytes(&offers, GNOME_FILES),
-            b"cut\nfile:///d/a%20b.txt\nfile:///d/c"
-        );
-        assert_eq!(
-            bytes(&offers, URI_LIST),
-            b"file:///d/a%20b.txt\r\nfile:///d/c\r\n"
-        );
+        assert_eq!(mimes, [GNOME_FILES, URI_LIST, KDE_CUT, PATH_TEXT[0], PATH_TEXT[1]]);
+        assert_eq!(bytes(&offers, GNOME_FILES), b"cut\nfile:///d/a%20b.txt\nfile:///d/c");
+        assert_eq!(bytes(&offers, URI_LIST), b"file:///d/a%20b.txt\r\nfile:///d/c\r\n");
         assert_eq!(bytes(&offers, KDE_CUT), b"1");
         assert_eq!(bytes(&offers, "text/plain"), b"/d/a b.txt\n/d/c");
         assert_eq!(decode(GNOME_FILES, bytes(&offers, GNOME_FILES)), clip);
@@ -124,24 +106,15 @@ mod tests {
 
     #[test]
     fn a_paste_reads_gnomes_form_else_the_uri_list_and_kdes_marker() {
-        let gnome = Source {
-            files: GNOME_FILES,
-            kde_cut: false,
-        };
+        let gnome = Source { files: GNOME_FILES, kde_cut: false };
         assert_eq!(source(&[URI_LIST, KDE_CUT, GNOME_FILES]), Some(gnome));
         assert_eq!(
             source(&[URI_LIST, "application/x-kde4-urilist", KDE_CUT]),
-            Some(Source {
-                files: URI_LIST,
-                kde_cut: true
-            })
+            Some(Source { files: URI_LIST, kde_cut: true })
         );
         assert_eq!(
             source(&[URI_LIST, "text/plain"]),
-            Some(Source {
-                files: URI_LIST,
-                kde_cut: false
-            })
+            Some(Source { files: URI_LIST, kde_cut: false })
         );
         assert_eq!(source(&["text/plain", KDE_CUT]), None);
     }
@@ -154,11 +127,7 @@ mod tests {
         assert_eq!(
             decode(URI_LIST, list.as_bytes()),
             FileClip {
-                paths: vec![
-                    "/tmp/b c.txt".into(),
-                    "/tmp/árvíztűrő.txt".into(),
-                    "/tmp/e".into()
-                ],
+                paths: vec!["/tmp/b c.txt".into(), "/tmp/árvíztűrő.txt".into(), "/tmp/e".into()],
                 cut: false
             }
         );
@@ -190,14 +159,8 @@ mod tests {
         let key = Path::new("/home/u/.ssh/id_ed25519");
         let app = Some("org.example.App");
         assert!(sandboxed_list_taken(&root, app, &clip(&[&doc], false)));
-        assert!(
-            !sandboxed_list_taken(&root, app, &clip(&[&doc], true)),
-            "a cut"
-        );
-        assert!(
-            !sandboxed_list_taken(&root, app, &clip(&[], false)),
-            "no files"
-        );
+        assert!(!sandboxed_list_taken(&root, app, &clip(&[&doc], true)), "a cut");
+        assert!(!sandboxed_list_taken(&root, app, &clip(&[], false)), "no files");
         assert!(
             !sandboxed_list_taken(&root, app, &clip(&[&doc, key], false)),
             "one path outside the document portal"
@@ -206,9 +169,6 @@ mod tests {
             !sandboxed_list_taken(&root, app, &clip(&[&doc, &other], false)),
             "a document lent to another app"
         );
-        assert!(
-            !sandboxed_list_taken(&root, None, &clip(&[&doc], false)),
-            "no app"
-        );
+        assert!(!sandboxed_list_taken(&root, None, &clip(&[&doc], false)), "no app");
     }
 }

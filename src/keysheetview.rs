@@ -90,16 +90,8 @@ pub fn is_shown(state: &State) -> bool {
     state.key_sheet.panel.is_some()
 }
 
-const GROUPS: [&str; 8] = [
-    WINDOWS,
-    DESKTOPS,
-    LAUNCH,
-    SCREENSHOTS,
-    MEDIA,
-    ACCESSIBILITY,
-    SYSTEM,
-    PROGRAMS,
-];
+const GROUPS: [&str; 8] =
+    [WINDOWS, DESKTOPS, LAUNCH, SCREENSHOTS, MEDIA, ACCESSIBILITY, SYSTEM, PROGRAMS];
 
 /// The group `a` is listed under and what its row says.
 fn describe(a: &Action) -> (&'static str, String) {
@@ -144,11 +136,8 @@ fn held(mods: u32) -> hotkey::Mods {
 /// Every bound action once, its chords joined, groups in [`GROUPS`] order. `globals` come with
 /// their program's name.
 pub fn sheet(binds: &[Keybind], globals: &[(&GlobalShortcut, String)]) -> KeySheet {
-    let mut rows: Vec<(&'static str, String, Vec<String>)> = vec![(
-        LAUNCH,
-        tr!("dlg-keys-start-menu"),
-        vec![reprisekit::keycap::shown_chord("Super")],
-    )];
+    let mut rows: Vec<(&'static str, String, Vec<String>)> =
+        vec![(LAUNCH, tr!("dlg-keys-start-menu"), vec![reprisekit::keycap::shown_chord("Super")])];
     let mut add = |group: &'static str, what: String, keys: String| match rows
         .iter_mut()
         .find(|r| r.0 == group && r.1 == what)
@@ -165,18 +154,10 @@ pub fn sheet(binds: &[Keybind], globals: &[(&GlobalShortcut, String)]) -> KeyShe
         let Some((mods, sym)) = g.chord else {
             continue;
         };
-        let what = if g.description.is_empty() {
-            &g.id
-        } else {
-            &g.description
-        };
+        let what = if g.description.is_empty() { &g.id } else { &g.description };
         add(
             PROGRAMS,
-            tr!(
-                "dlg-keys-global",
-                program = name.as_str(),
-                what = what.as_str()
-            ),
+            tr!("dlg-keys-global", program = name.as_str(), what = what.as_str()),
             chord_text(mods, sym),
         );
     }
@@ -185,15 +166,9 @@ pub fn sheet(binds: &[Keybind], globals: &[(&GlobalShortcut, String)]) -> KeyShe
         .filter_map(|&title| {
             let rows: Vec<Binding> = (rows.iter())
                 .filter(|r| r.0 == title)
-                .map(|r| Binding {
-                    keys: r.2.join(&tr!("dlg-keys-separator")),
-                    what: r.1.clone(),
-                })
+                .map(|r| Binding { keys: r.2.join(&tr!("dlg-keys-separator")), what: r.1.clone() })
                 .collect();
-            (!rows.is_empty()).then(|| Group {
-                title: title.to_string(),
-                rows,
-            })
+            (!rows.is_empty()).then(|| Group { title: title.to_string(), rows })
         })
         .collect();
     KeySheet { groups }
@@ -215,18 +190,13 @@ impl State {
         if !self.key_sheet.hold.pressed(wanted) {
             return;
         }
-        let token = self
-            .handle
-            .insert_source(Timer::from_duration(delay), |_, _, st| {
-                st.key_sheet.timer = None;
-                if st.key_input.super_tap_armed
-                    && !st.desktop_locked()
-                    && st.key_sheet.hold.elapsed()
-                {
-                    st.show_key_sheet();
-                }
-                TimeoutAction::Drop
-            });
+        let token = self.handle.insert_source(Timer::from_duration(delay), |_, _, st| {
+            st.key_sheet.timer = None;
+            if st.key_input.super_tap_armed && !st.desktop_locked() && st.key_sheet.hold.elapsed() {
+                st.show_key_sheet();
+            }
+            TimeoutAction::Drop
+        });
         match token {
             Ok(t) => self.key_sheet.timer = Some(t),
             Err(e) => log::warn!("key sheet: no timer: {}", e.error),
@@ -264,9 +234,8 @@ impl State {
     fn show_key_sheet(&mut self) {
         self.drop_key_sheet();
         let pos = self.pointer_location();
-        let Some(out) = self
-            .output_at(pos.x, pos.y)
-            .or_else(|| self.scene.outputs().first().cloned())
+        let Some(out) =
+            self.output_at(pos.x, pos.y).or_else(|| self.scene.outputs().first().cloned())
         else {
             return;
         };
@@ -290,10 +259,7 @@ impl State {
         let k = sheet(&self.config.keybinds, &globals);
         let text = self.text.for_target(target);
         let m = panel::margin(&self.config.theme);
-        let room = (
-            usable.width - m.left - m.right,
-            usable.height - m.top - m.bottom,
-        );
+        let room = (usable.width - m.left - m.right, usable.height - m.top - m.bottom);
         let lay = keysheet::layout(&k, &theme, text, room);
         let canvas = keysheet::draw(&theme, text, &k, &lay);
         let size = (lay.width, lay.height);
@@ -357,8 +323,7 @@ impl State {
         let Some(mut p) = self.key_sheet.panel.take() else {
             return;
         };
-        p.backdrop
-            .set(&mut self.scene, &self.glass, p.glass_tree, None);
+        p.backdrop.set(&mut self.scene, &self.glass, p.glass_tree, None);
         self.destroy_redrawn(p.tree);
         crate::access::touch(self);
     }
@@ -376,10 +341,7 @@ mod tests {
     #[test]
     fn an_action_the_names_lack_shows_its_id_under_system() {
         assert_eq!(named("bogus"), (SYSTEM, "bogus".to_string()));
-        assert_eq!(
-            named("toggleframe"),
-            (WINDOWS, "Hide or show the frame".to_string())
-        );
+        assert_eq!(named("toggleframe"), (WINDOWS, "Hide or show the frame".to_string()));
     }
 
     #[test]
@@ -420,10 +382,7 @@ mod tests {
 
     #[test]
     fn keys_read_as_their_caps() {
-        assert_eq!(
-            chord_text(MOD_LOGO | MOD_SHIFT, keys::KEY_b),
-            "Super+Shift+B"
-        );
+        assert_eq!(chord_text(MOD_LOGO | MOD_SHIFT, keys::KEY_b), "Super+Shift+B");
         assert_eq!(chord_text(MOD_ALT, keys::KEY_F4), "Alt+F4");
         assert_eq!(chord_text(MOD_LOGO, keys::KEY_Return), "Super+Enter");
         assert_eq!(chord_text(MOD_ALT, keys::KEY_space), "Alt+Space");
@@ -450,56 +409,23 @@ mod tests {
             keys: "Super+F9".into(),
             chord: Some((MOD_LOGO, 0xffc6)),
         };
-        let unbound = GlobalShortcut {
-            chord: None,
-            id: "other".into(),
-            ..shortcut.clone()
-        };
-        let k = sheet(
-            &binds,
-            &[(&shortcut, "Player".into()), (&unbound, "Player".into())],
-        );
+        let unbound = GlobalShortcut { chord: None, id: "other".into(), ..shortcut.clone() };
+        let k = sheet(&binds, &[(&shortcut, "Player".into()), (&unbound, "Player".into())]);
         let titles: Vec<&str> = k.groups.iter().map(|g| g.title.as_str()).collect();
         assert_eq!(
             titles,
-            [
-                WINDOWS,
-                DESKTOPS,
-                LAUNCH,
-                SCREENSHOTS,
-                ACCESSIBILITY,
-                SYSTEM,
-                PROGRAMS
-            ]
+            [WINDOWS, DESKTOPS, LAUNCH, SCREENSHOTS, ACCESSIBILITY, SYSTEM, PROGRAMS]
         );
         let row = |group: &str, what: &str| {
             let g = k.groups.iter().find(|g| g.title == group).unwrap();
-            g.rows
-                .iter()
-                .find(|r| r.what == what)
-                .map(|r| r.keys.clone())
+            g.rows.iter().find(|r| r.what == what).map(|r| r.keys.clone())
         };
-        assert_eq!(
-            row(WINDOWS, "Close the window").as_deref(),
-            Some("Super+Q, Alt+F4")
-        );
-        assert_eq!(
-            row(LAUNCH, "Start menu").as_deref(),
-            Some("Super, Ctrl+Esc")
-        );
+        assert_eq!(row(WINDOWS, "Close the window").as_deref(), Some("Super+Q, Alt+F4"));
+        assert_eq!(row(LAUNCH, "Start menu").as_deref(), Some("Super, Ctrl+Esc"));
         assert_eq!(row(LAUNCH, "Launcher").as_deref(), Some("Super+Space"));
-        assert_eq!(
-            row(WINDOWS, "Switch the app's windows").as_deref(),
-            Some("Alt+`")
-        );
-        assert_eq!(
-            row(SYSTEM, "Next keyboard layout").as_deref(),
-            Some("Shift+Left Alt")
-        );
-        assert_eq!(
-            row(PROGRAMS, "Player: Play or pause").as_deref(),
-            Some("Super+F9")
-        );
+        assert_eq!(row(WINDOWS, "Switch the app's windows").as_deref(), Some("Alt+`"));
+        assert_eq!(row(SYSTEM, "Next keyboard layout").as_deref(), Some("Shift+Left Alt"));
+        assert_eq!(row(PROGRAMS, "Player: Play or pause").as_deref(), Some("Super+F9"));
         let programs = k.groups.iter().find(|g| g.title == PROGRAMS).unwrap();
         assert_eq!(programs.rows.len(), 1, "an unassigned shortcut is left out");
     }
@@ -507,10 +433,7 @@ mod tests {
     fn harness(enabled: bool) -> crate::harness::Harness {
         let mut h = crate::harness::Harness::with_config(crate::config::Config {
             base: repriseconf::config::Config {
-                shortcut_overlay: repriseconf::config::ShortcutOverlay {
-                    enabled,
-                    delay_ms: 30,
-                },
+                shortcut_overlay: repriseconf::config::ShortcutOverlay { enabled, delay_ms: 30 },
                 ..Default::default()
             },
             ..Default::default()

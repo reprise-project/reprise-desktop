@@ -129,11 +129,7 @@ fn groups_of(sv: &ShellView, lay: &Layout, area: Rect, shown: &[usize]) -> Vec<H
             }
             let head = lay.headers.get(index).copied().unwrap_or_default();
             let bounds = cells.join(&head.intersect(&area));
-            Some(Head {
-                index,
-                span,
-                bounds,
-            })
+            Some(Head { index, span, bounds })
         })
         .collect()
 }

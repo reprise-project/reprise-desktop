@@ -218,9 +218,7 @@ impl Volume {
         if !self.glass {
             return;
         }
-        let apps = self
-            .app_icons
-            .icons(&self.snapshot.apps, &ctx.icons, (16, self.icon_px));
+        let apps = self.app_icons.icons(&self.snapshot.apps, &ctx.icons, (16, self.icon_px));
         for col in &self.mixer.columns {
             let icon = match col.key.strip_prefix("app:") {
                 Some(app) => apps.get(app).and_then(|i| i.large.clone()),
@@ -307,20 +305,14 @@ impl Volume {
                     *up = true;
                     Reply::redraw()
                 }
-                false => Reply {
-                    tick: true,
-                    ..Reply::none()
-                },
+                false => Reply { tick: true, ..Reply::none() },
             },
             _ => Reply::none(),
         }
     }
 
     fn kept(&self) -> State {
-        State {
-            hidden: self.opts.hidden.clone(),
-            advanced: self.opts.advanced,
-        }
+        State { hidden: self.opts.hidden.clone(), advanced: self.opts.advanced }
     }
 
     /// Only what this window changed: another one may have written the rest.
@@ -359,13 +351,7 @@ impl Volume {
     }
 
     fn placed(&self, ctx: &Ctx) -> scroll::Placed {
-        scroll::place(
-            &self.mixer,
-            &ctx.theme,
-            &ctx.text,
-            self.body(ctx),
-            &self.down,
-        )
+        scroll::place(&self.mixer, &ctx.theme, &ctx.text, self.body(ctx), &self.down)
     }
 
     fn mixer_layout(&self, ctx: &Ctx) -> mixer::Layout {
@@ -473,10 +459,7 @@ impl Volume {
         if landed && !(moved || refused) {
             self.dress(ctx);
         }
-        Reply {
-            size,
-            ..Reply::redraw_all()
-        }
+        Reply { size, ..Reply::redraw_all() }
     }
 
     fn mixer_outcome(&mut self, ev: mixer::Event, ctx: &Ctx) -> Reply {
@@ -517,8 +500,7 @@ impl Volume {
             return;
         };
         let (vpos, bpos) = (col.volume.pos, col.balance.pos);
-        self.recent
-            .note(key.to_string(), (vpos, bpos), Instant::now());
+        self.recent.note(key.to_string(), (vpos, bpos), Instant::now());
         for (id, ch) in view::nodes(&self.snapshot, &self.opts, key) {
             match level_write(ch, slid, (vpos, bpos), self.opts.boost) {
                 Some(Level::Volume(v)) => repriseaudio::set_volume(&self.snapshot, id, v),
@@ -539,9 +521,7 @@ impl Volume {
                     self.on_refusal(),
                 );
         }
-        nodes
-            .iter()
-            .all(|(id, _)| repriseaudio::set_mute_then(*id, on, self.on_refusal()))
+        nodes.iter().all(|(id, _)| repriseaudio::set_mute_then(*id, on, self.on_refusal()))
     }
 
     fn on_refusal(&self) -> impl FnOnce(bool) + Send + 'static {
@@ -566,15 +546,9 @@ impl Volume {
             (title::OPTIONS, row::ADVANCED) => {
                 let mut o = self.opts.clone();
                 o.advanced = !o.advanced;
-                Reply {
-                    size: self.set_options(o, ctx),
-                    ..Reply::redraw()
-                }
+                Reply { size: self.set_options(o, ctx), ..Reply::redraw() }
             }
-            (title::OPTIONS, row::EXIT) => Reply {
-                quit: true,
-                ..Reply::none()
-            },
+            (title::OPTIONS, row::EXIT) => Reply { quit: true, ..Reply::none() },
             (title::HELP, row::ABOUT) => {
                 (self.about).open(tr!("about-title"), &tr!("title"), self.app_icon.clone());
                 Reply::redraw_all()
@@ -614,10 +588,7 @@ impl Volume {
         let ev = self.mixer.key(&ml, key);
         let revealed = self.reveal_focus(ctx);
         let reply = self.mixer_outcome(ev, ctx);
-        Reply {
-            redraw: reply.redraw || revealed,
-            ..reply
-        }
+        Reply { redraw: reply.redraw || revealed, ..reply }
     }
 
     fn key_up(&mut self, k: KeyInput, ctx: &Ctx) -> Reply {
@@ -629,13 +600,7 @@ impl Volume {
             return Reply::none();
         }
         let lay = self.bar_layout(ctx);
-        self.bar.key(
-            Key::Activate,
-            &lay,
-            &ctx.text,
-            &ctx.theme,
-            ctx.theme.fonts.size_px,
-        );
+        self.bar.key(Key::Activate, &lay, &ctx.text, &ctx.theme, ctx.theme.fonts.size_px);
         Reply::redraw()
     }
 
@@ -652,11 +617,7 @@ impl Volume {
             false => self.rest(ctx, at),
         };
         let reply = self.pointer_on(p, ctx);
-        Reply {
-            redraw: reply.redraw || hid,
-            tick: reply.tick || waits,
-            ..reply
-        }
+        Reply { redraw: reply.redraw || hid, tick: reply.tick || waits, ..reply }
     }
 
     fn pointer_on(&mut self, p: PointerInput, ctx: &Ctx) -> Reply {
@@ -668,20 +629,12 @@ impl Volume {
         // Columns scrolled under the menu bar or the status line take no pointer there.
         let hidden = |x: i32, y: i32| placed.scrolls() && !placed.view.clip.contains(x, y);
         let ev = match p {
-            PointerInput::Press {
-                x,
-                y,
-                button: BTN_LEFT,
-                ..
-            } => {
+            PointerInput::Press { x, y, button: BTN_LEFT, .. } => {
                 match self.bar.press(x, y, &lay, &ctx.text, m, px) {
                     Action::Chosen { title, row, .. } => return self.command(title, row, ctx),
                     Action::Redraw => return Reply::redraw(),
                     Action::Passed => {
-                        return Reply {
-                            redraw: true,
-                            ..self.pointer_on(p, ctx)
-                        };
+                        return Reply { redraw: true, ..self.pointer_on(p, ctx) };
                     }
                     Action::Ignored => {}
                 }
@@ -691,10 +644,7 @@ impl Volume {
                 }
                 if let Some(h) = placed.hit(&self.down, x, y) {
                     self.down.press(&placed.frame, h);
-                    return Reply {
-                        tick: self.down.ticking(),
-                        ..Reply::redraw()
-                    };
+                    return Reply { tick: self.down.ticking(), ..Reply::redraw() };
                 }
                 if hidden(x, y) {
                     return Reply::none();
@@ -706,9 +656,7 @@ impl Volume {
                     self.bar.motion(x, y, &lay, &ctx.text, m, px);
                     return Reply::redraw();
                 }
-                let dragged = self
-                    .down
-                    .drag(&placed.frame, &placed.view, placed.thumb_min, x, y);
+                let dragged = self.down.drag(&placed.frame, &placed.view, placed.thumb_min, x, y);
                 if dragged.is_some() {
                     return Reply::redraw();
                 }
@@ -724,12 +672,12 @@ impl Volume {
                     ev => ev,
                 }
             }
-            PointerInput::Release {
-                button: BTN_LEFT, ..
-            } => match (self.down.release(), self.mixer.release()) {
-                (true, mixer::Event::None) => mixer::Event::Redraw,
-                (_, ev) => ev,
-            },
+            PointerInput::Release { button: BTN_LEFT, .. } => {
+                match (self.down.release(), self.mixer.release()) {
+                    (true, mixer::Event::None) => mixer::Event::Redraw,
+                    (_, ev) => ev,
+                }
+            }
             PointerInput::Leave => {
                 let title = (self.bar.leave() && ctx.styled()) | self.down.leave();
                 match self.mixer.leave() {
@@ -771,10 +719,7 @@ impl Volume {
             form::Event::Default | form::Event::Pressed(dialogs::OK) => {
                 let o = p.options(&self.opts);
                 self.props = None;
-                Reply {
-                    size: self.set_options(o, ctx),
-                    ..Reply::redraw_all()
-                }
+                Reply { size: self.set_options(o, ctx), ..Reply::redraw_all() }
             }
             form::Event::Cancel | form::Event::Pressed(dialogs::CANCEL) => {
                 self.props = None;
@@ -813,10 +758,7 @@ impl Volume {
     }
 
     fn draw_main(&self, c: &mut Canvas, ctx: &Ctx) {
-        let p = Paint {
-            s: 1,
-            ..ctx.theme.paint()
-        };
+        let p = Paint { s: 1, ..ctx.theme.paint() };
         c.fill_rect(c.bounds(), p.cs.button_face);
         let ml = self.mixer_layout(ctx);
         let placed = self.placed(ctx);
@@ -843,10 +785,7 @@ impl Volume {
     }
 
     fn draw_form(c: &mut Canvas, forms: &Theme, f: &Form, text: &TextRenderer) {
-        let p = Paint {
-            s: 1,
-            ..forms.paint()
-        };
+        let p = Paint { s: 1, ..forms.paint() };
         c.fill_rect(c.bounds(), p.cs.button_face);
         form::draw(c, text, &p, f, true, forms.fonts.size_px);
     }
@@ -893,35 +832,23 @@ impl Volume {
                 Event::Key(k) => self.key(k, ctx),
                 Event::KeyUp(k) => self.key_up(k, ctx),
                 Event::Pointer(p) => self.pointer(p, ctx),
-                Event::Resized => Reply {
-                    size: self.refit(&ctx.theme),
-                    ..Reply::redraw()
-                },
+                Event::Resized => Reply { size: self.refit(&ctx.theme), ..Reply::redraw() },
                 Event::Tick if self.down.ticking() => {
                     let placed = self.placed(ctx);
                     self.down.tick(&placed.frame, Instant::now());
-                    Reply {
-                        tick: self.down.ticking(),
-                        ..Reply::redraw()
-                    }
+                    Reply { tick: self.down.ticking(), ..Reply::redraw() }
                 }
                 Event::Tick => self.tip_tick(),
                 Event::Output((w, _)) => {
                     self.room = Some(w);
-                    Reply {
-                        size: self.refit(&ctx.theme),
-                        ..Reply::none()
-                    }
+                    Reply { size: self.refit(&ctx.theme), ..Reply::none() }
                 }
                 Event::Focus(false) => {
                     self.alt_arm.interrupt();
                     self.bar.close();
                     Reply::redraw()
                 }
-                Event::CloseRequest => Reply {
-                    quit: true,
-                    ..Reply::none()
-                },
+                Event::CloseRequest => Reply { quit: true, ..Reply::none() },
                 _ => Reply::none(),
             },
         }
@@ -1118,11 +1045,7 @@ impl repriseapp::Extended for Volume {
 /// `args` are the command line after the program's name.
 pub fn main(args: Vec<std::ffi::OsString>) {
     reprisebus::journal::init_logger(reprisebus::journal::PROGRAM_FILTER);
-    let view = if args.iter().any(|a| a == "--record") {
-        View::Recording
-    } else {
-        View::Playback
-    };
+    let view = if args.iter().any(|a| a == "--record") { View::Recording } else { View::Playback };
     let snapshot = repriseaudio::snapshot_now();
     let path = repriseconf::statefile::path("volume");
     let mut app = Volume::new(view, snapshot, repriseconf::statefile::load(&path));
@@ -1199,10 +1122,7 @@ mod tests {
         else {
             panic!("a stereo node takes the balance");
         };
-        assert!(
-            (l[0] - 0.415).abs() < 1e-9 && (l[1] - 0.83).abs() < 1e-9,
-            "{l:?}"
-        );
+        assert!((l[0] - 0.415).abs() < 1e-9 && (l[1] - 0.83).abs() < 1e-9, "{l:?}");
         let mono = repriseaudio::Channels {
             map: vec!["MONO".into()],
             levels: vec![0.5],
@@ -1369,24 +1289,15 @@ mod tests {
     fn the_window_opens_to_fit_its_columns() {
         let v = Volume::new(View::Playback, Snapshot::default(), State::default());
         let title = fit::window(&v.mixer, &Theme::default(), None, "Volume Control").0;
-        assert!(
-            title > mixer::DEVICE_W,
-            "one column is narrower than the title"
-        );
+        assert!(title > mixer::DEVICE_W, "one column is narrower than the title");
         assert_eq!(v.initial_size(), (title, 20 + 225 + 21));
         assert!(v.fixed());
-        let rec = Snapshot {
-            sources: vec![device(50, "mic")],
-            ..Snapshot::default()
-        };
+        let rec = Snapshot { sources: vec![device(50, "mic")], ..Snapshot::default() };
         let v = Volume::new(View::Recording, rec, State::default());
         let fit = reprisekit::look::caption_fit(
             &Theme::default(),
             "Recording Control",
-            reprisekit::frame::Chrome {
-                resizable: false,
-                ..reprisekit::frame::Chrome::WINDOW
-            },
+            reprisekit::frame::Chrome { resizable: false, ..reprisekit::frame::Chrome::WINDOW },
         );
         assert!(fit > mixer::MIN_W);
         assert_eq!(v.initial_size().0, fit, "one column widens to the title");
@@ -1394,10 +1305,7 @@ mod tests {
 
     #[test]
     fn a_window_too_short_for_its_columns_scrolls_the_body() {
-        let snap = Snapshot {
-            sinks: vec![device(50, "speakers")],
-            ..Snapshot::default()
-        };
+        let snap = Snapshot { sinks: vec![device(50, "speakers")], ..Snapshot::default() };
         let mut v = Volume::new(View::Playback, snap, State::default());
         let mut ctx = test_ctx();
         ctx.theme = Theme::default().with_text_size(200);
@@ -1427,15 +1335,8 @@ mod tests {
                 mods: repriseapp::Mods::default(),
             })
         };
-        v.event(
-            repriseapp::MAIN,
-            press(check.x + 2, clip.bottom() + 2),
-            &mut ctx,
-        );
-        assert_eq!(
-            v.mixer.focus_rect(&v.mixer_layout(&ctx)).map(|_| ()),
-            Some(())
-        );
+        v.event(repriseapp::MAIN, press(check.x + 2, clip.bottom() + 2), &mut ctx);
+        assert_eq!(v.mixer.focus_rect(&v.mixer_layout(&ctx)).map(|_| ()), Some(()));
         let tab = || KeyInput {
             sym: keysym::TAB,
             utf8: None,
@@ -1446,10 +1347,7 @@ mod tests {
             v.event(repriseapp::MAIN, Event::Key(tab()), &mut ctx);
             let r = v.mixer.focus_rect(&v.mixer_layout(&ctx)).unwrap();
             let clip = v.placed(&ctx).view.clip;
-            assert!(
-                r.y >= clip.y && r.bottom() <= clip.bottom(),
-                "{r:?} shows in {clip:?}"
-            );
+            assert!(r.y >= clip.y && r.bottom() <= clip.bottom(), "{r:?} shows in {clip:?}");
         }
         assert!(v.down.offset().1 > 0, "Tab scrolled the body");
 
@@ -1469,24 +1367,15 @@ mod tests {
             ("blue", Interface::Blue),
             ("glass", Interface::Glass),
         ] {
-            let snap = Snapshot {
-                sinks: vec![device(50, "speakers")],
-                ..Snapshot::default()
-            };
+            let snap = Snapshot { sinks: vec![device(50, "speakers")], ..Snapshot::default() };
             let mut v = Volume::new(View::Playback, snap, State::default());
             let mut ctx = test_ctx();
             ctx.theme = reprisekit::interfaces::theme_for(i).with_text_size(200);
             ctx.text = TextRenderer::load(&ctx.theme.fonts).into();
             ctx.size = v.initial_size();
-            let (w, _) = v
-                .event(repriseapp::MAIN, Event::Resized, &mut ctx)
-                .size
-                .unwrap();
+            let (w, _) = v.event(repriseapp::MAIN, Event::Resized, &mut ctx).size.unwrap();
             ctx.size = (w, 400);
-            let (w, _) = v
-                .event(repriseapp::MAIN, Event::Resized, &mut ctx)
-                .size
-                .unwrap();
+            let (w, _) = v.event(repriseapp::MAIN, Event::Resized, &mut ctx).size.unwrap();
             ctx.size = (w, 400);
             v.event(repriseapp::MAIN, Event::Resized, &mut ctx);
             assert!(v.placed(&ctx).scrolls(), "{name}");
@@ -1534,10 +1423,7 @@ mod tests {
             apps,
             ..Snapshot::default()
         };
-        let state = State {
-            hidden: [view::app_key("vlc")].into(),
-            advanced: false,
-        };
+        let state = State { hidden: [view::app_key("vlc")].into(), advanced: false };
         let mut v = Volume::new(View::Playback, snap.clone(), state.clone());
         assert_eq!(v.targets(), [], "Classic draws no meters");
         v.glass = true;
@@ -1546,10 +1432,7 @@ mod tests {
         assert_eq!(
             v.targets(),
             [
-                (
-                    view::MASTER.to_string(),
-                    Target::monitor(&snap, &snap.sinks[0]).unwrap()
-                ),
+                (view::MASTER.to_string(), Target::monitor(&snap, &snap.sinks[0]).unwrap()),
                 (view::app_key("mpv"), metered(0, 0)),
                 (view::app_key("totem"), metered(2, 0)),
                 (view::app_key("firefox"), metered(3, 0)),
@@ -1617,10 +1500,7 @@ mod tests {
 
     #[test]
     fn a_hidden_output_device_is_not_metered() {
-        let state = State {
-            hidden: [view::MASTER.to_string()].into(),
-            advanced: false,
-        };
+        let state = State { hidden: [view::MASTER.to_string()].into(), advanced: false };
         let mut v = Volume::new(View::Playback, speakers(), state);
         v.glass = true;
         assert_eq!(v.targets(), []);

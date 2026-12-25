@@ -49,9 +49,7 @@ pub fn start_trusted(
     if trusted(app_id, caller, own) {
         return Some(Trust::Own);
     }
-    handover
-        .is_some_and(|u| serves(caller, u))
-        .then_some(Trust::HandOver)
+    handover.is_some_and(|u| serves(caller, u)).then_some(Trust::HandOver)
 }
 
 /// Whether `caller` is the main process of `unit`, active and running an installed server.
@@ -80,15 +78,13 @@ pub struct Grants(Vec<(u32, Instant)>);
 
 impl Grants {
     pub fn grant(&mut self, pid: u32, now: Instant) {
-        self.0
-            .retain(|&(_, at)| now.duration_since(at) < GRANT_LIFE);
+        self.0.retain(|&(_, at)| now.duration_since(at) < GRANT_LIFE);
         self.0.push((pid, now));
     }
 
     /// Use up a fresh grant for `pid`; false when there is none.
     pub fn take(&mut self, pid: u32, now: Instant) -> bool {
-        self.0
-            .retain(|&(_, at)| now.duration_since(at) < GRANT_LIFE);
+        self.0.retain(|&(_, at)| now.duration_since(at) < GRANT_LIFE);
         match self.0.iter().position(|&(p, _)| p == pid) {
             Some(i) => {
                 self.0.remove(i);
@@ -195,9 +191,7 @@ async fn read_unit(conn: &zbus::Connection, unit: &str) -> zbus::Result<UnitFact
         file_state: unit.get_property("UnitFileState").await?,
         active_state: unit.get_property("ActiveState").await?,
         main_pid: pid,
-        exe: (pid != 0)
-            .then(|| std::fs::read_link(format!("/proc/{pid}/exe")).ok())
-            .flatten(),
+        exe: (pid != 0).then(|| std::fs::read_link(format!("/proc/{pid}/exe")).ok()).flatten(),
     })
 }
 
@@ -266,10 +260,7 @@ mod tests {
                 "a sandbox's bus proxy or any other process: {caller:?}"
             );
         }
-        let no_main = UnitFacts {
-            main_pid: 0,
-            ..running("/usr/bin/reprise-rdp")
-        };
+        let no_main = UnitFacts { main_pid: 0, ..running("/usr/bin/reprise-rdp") };
         assert!(!super::trusted(APP_ID, Some(0), Some(&no_main)));
     }
 
@@ -302,10 +293,7 @@ mod tests {
     #[test]
     fn the_enabled_running_server_is_trusted() {
         assert!(trusted(APP_ID, Some(&running("/usr/bin/reprise-rdp"))));
-        assert!(trusted(
-            APP_ID,
-            Some(&running("/usr/local/bin/reprise-rdp"))
-        ));
+        assert!(trusted(APP_ID, Some(&running("/usr/local/bin/reprise-rdp"))));
         assert!(
             trusted(APP_ID, Some(&running("/usr/bin/reprise-rdp (deleted)"))),
             "an upgrade replaced the running file"
@@ -315,10 +303,7 @@ mod tests {
     #[test]
     fn a_disabled_unit_is_not_trusted() {
         for state in ["disabled", "masked", "static", "enabled-runtime"] {
-            let unit = UnitFacts {
-                file_state: state.into(),
-                ..running("/usr/bin/reprise-rdp")
-            };
+            let unit = UnitFacts { file_state: state.into(), ..running("/usr/bin/reprise-rdp") };
             assert!(!trusted(APP_ID, Some(&unit)), "{state}");
         }
     }
@@ -326,16 +311,10 @@ mod tests {
     #[test]
     fn a_stopped_unit_is_not_trusted() {
         for state in ["inactive", "activating", "deactivating", "failed"] {
-            let unit = UnitFacts {
-                active_state: state.into(),
-                ..running("/usr/bin/reprise-rdp")
-            };
+            let unit = UnitFacts { active_state: state.into(), ..running("/usr/bin/reprise-rdp") };
             assert!(!trusted(APP_ID, Some(&unit)), "{state}");
         }
-        let no_process = UnitFacts {
-            exe: None,
-            ..running("/usr/bin/reprise-rdp")
-        };
+        let no_process = UnitFacts { exe: None, ..running("/usr/bin/reprise-rdp") };
         assert!(!trusted(APP_ID, Some(&no_process)));
     }
 
@@ -365,32 +344,20 @@ mod tests {
     }
 
     fn handover(exe: &str) -> UnitFacts {
-        UnitFacts {
-            file_state: "static".into(),
-            ..running(exe)
-        }
+        UnitFacts { file_state: "static".into(), ..running(exe) }
     }
 
     #[test]
     fn the_hand_over_server_is_trusted_without_an_app_id() {
         let unit = handover("/usr/bin/reprise-rdp");
         let hand_over = Some(Trust::HandOver);
-        assert_eq!(
-            start_trusted("", Some(SERVER), None, Some(&unit)),
-            hand_over
-        );
+        assert_eq!(start_trusted("", Some(SERVER), None, Some(&unit)), hand_over);
         assert_eq!(start_trusted("", Some(SERVER + 1), None, Some(&unit)), None);
         assert_eq!(start_trusted("", None, None, Some(&unit)), None);
         for state in ["inactive", "failed"] {
-            let stopped = UnitFacts {
-                active_state: state.into(),
-                ..handover("/usr/bin/reprise-rdp")
-            };
-            assert_eq!(
-                start_trusted("", Some(SERVER), None, Some(&stopped)),
-                None,
-                "{state}"
-            );
+            let stopped =
+                UnitFacts { active_state: state.into(), ..handover("/usr/bin/reprise-rdp") };
+            assert_eq!(start_trusted("", Some(SERVER), None, Some(&stopped)), None, "{state}");
         }
         let other = handover("/home/x/reprise-rdp");
         assert_eq!(start_trusted("", Some(SERVER), None, Some(&other)), None);
@@ -400,10 +367,7 @@ mod tests {
     #[test]
     fn the_per_user_server_still_needs_its_app_id_beside_the_hand_over_unit() {
         let own = running("/usr/bin/reprise-rdp");
-        assert_eq!(
-            start_trusted(APP_ID, Some(SERVER), Some(&own), None),
-            Some(Trust::Own)
-        );
+        assert_eq!(start_trusted(APP_ID, Some(SERVER), Some(&own), None), Some(Trust::Own));
         assert_eq!(start_trusted("", Some(SERVER), Some(&own), None), None);
     }
 }

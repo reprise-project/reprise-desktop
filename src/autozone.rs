@@ -96,10 +96,7 @@ struct Pace {
 
 impl Pace {
     fn new(now: u64) -> Pace {
-        Pace {
-            rest_until: None,
-            due: Some(now),
-        }
+        Pace { rest_until: None, due: Some(now) }
     }
 
     fn wake(&mut self, w: &Wake, now: u64) {
@@ -125,10 +122,7 @@ impl Pace {
 
 /// Suspend included, so a night asleep counts toward the hour.
 fn boot_secs() -> u64 {
-    let mut ts = libc::timespec {
-        tv_sec: 0,
-        tv_nsec: 0,
-    };
+    let mut ts = libc::timespec { tv_sec: 0, tv_nsec: 0 };
     // SAFETY: `ts` is a valid timespec for the call to fill.
     unsafe { libc::clock_gettime(libc::CLOCK_BOOTTIME, &mut ts) };
     ts.tv_sec.max(0) as u64
@@ -152,11 +146,7 @@ async fn run(
     // would stall the look's replies behind them.
     if let (Ok(rule), Ok(watch)) = (properties_rule(NM_PATH), zbus::Connection::system().await) {
         let network = reprisebus::signals(&watch, NM, vec![rule.into()]).await;
-        events.push(
-            network
-                .filter_map(|s| async move { network_moved(&s) })
-                .boxed(),
-        );
+        events.push(network.filter_map(|s| async move { network_moved(&s) }).boxed());
     }
     let mut pace = Pace::new(boot_secs());
     loop {
@@ -192,10 +182,7 @@ async fn run(
         let before = pace.due;
         pace.wake(&w, now);
         if let Some(at) = pace.due.filter(|_| pace.due != before) {
-            log::info!(
-                "time zone: {w:?}, next look in {} s",
-                at.saturating_sub(now)
-            );
+            log::info!("time zone: {w:?}, next look in {} s", at.saturating_sub(now));
         }
     }
 }
@@ -215,10 +202,8 @@ fn network_moved(s: &reprisebus::Signal) -> Option<Wake> {
         reprisebus::Signal::OwnerChanged => return Some(Wake::Network),
         reprisebus::Signal::Message(m) => m,
     };
-    let (iface, props, _) = msg
-        .body()
-        .deserialize::<(String, HashMap<String, OwnedVariant>, Vec<String>)>()
-        .ok()?;
+    let (iface, props, _) =
+        msg.body().deserialize::<(String, HashMap<String, OwnedVariant>, Vec<String>)>().ok()?;
     let primary = props.get("PrimaryConnection")?;
     let path = OwnedObjectPath::try_from(primary.try_clone().ok()?).ok()?;
     connected(&iface, path.as_str()).then_some(Wake::Network)
@@ -248,9 +233,8 @@ async fn look(
              allow {SET_TIMEZONE}"
         )));
     }
-    let at = locate(conn)
-        .await
-        .map_err(|e| Miss::Retry(format!("geoclue gave no location: {e}")))?;
+    let at =
+        locate(conn).await.map_err(|e| Miss::Retry(format!("geoclue gave no location: {e}")))?;
     let zone = crate::tzcity::nearest(at).ok_or(Miss::Refused("tzdata lists no zones".into()))?;
     let current: String = timedated_zone(conn)
         .await
@@ -291,25 +275,12 @@ fn needs_password(e: &zbus::Error) -> bool {
 
 /// Asks through a fresh geoclue client, deleted after one reading.
 async fn locate(conn: &zbus::Connection) -> zbus::Result<(f64, f64)> {
-    let reply = conn
-        .call_method(
-            Some(GEOCLUE),
-            MANAGER_PATH,
-            Some(MANAGER),
-            "CreateClient",
-            &(),
-        )
-        .await?;
+    let reply =
+        conn.call_method(Some(GEOCLUE), MANAGER_PATH, Some(MANAGER), "CreateClient", &()).await?;
     let client: OwnedObjectPath = reply.body().deserialize()?;
     let at = located(conn, &client).await;
     let _ = conn
-        .call_method(
-            Some(GEOCLUE),
-            MANAGER_PATH,
-            Some(MANAGER),
-            "DeleteClient",
-            &(&client,),
-        )
+        .call_method(Some(GEOCLUE), MANAGER_PATH, Some(MANAGER), "DeleteClient", &(&client,))
         .await;
     at
 }
@@ -325,8 +296,7 @@ async fn located(conn: &zbus::Connection, client: &OwnedObjectPath) -> zbus::Res
         .build()?;
     // geoclue sends `LocationUpdated` to the client's connection alone.
     let mut updates = reprisebus::owner_signals(conn, GEOCLUE, vec![rule.into()]).await;
-    conn.call_method(Some(GEOCLUE), client, Some(CLIENT), "Start", &())
-        .await?;
+    conn.call_method(Some(GEOCLUE), client, Some(CLIENT), "Start", &()).await?;
     let fix = async {
         while let Some(s) = updates.next().await {
             if let reprisebus::Signal::Message(m) = s
@@ -342,14 +312,9 @@ async fn located(conn: &zbus::Connection, client: &OwnedObjectPath) -> zbus::Res
         None
     };
     let found = futures_lite::future::or(fix, late).await;
-    let _ = conn
-        .call_method(Some(GEOCLUE), client, Some(CLIENT), "Stop", &())
-        .await;
+    let _ = conn.call_method(Some(GEOCLUE), client, Some(CLIENT), "Stop", &()).await;
     let Some(location) = found else {
-        return Err(zbus::Error::Failure(format!(
-            "no fix within {} s",
-            FIX_WITHIN.as_secs()
-        )));
+        return Err(zbus::Error::Failure(format!("no fix within {} s", FIX_WITHIN.as_secs())));
     };
     let lat: f64 = property(conn, GEOCLUE, location.as_str(), LOCATION, "Latitude").await?;
     let lon: f64 = property(conn, GEOCLUE, location.as_str(), LOCATION, "Longitude").await?;
@@ -362,15 +327,9 @@ async fn set(
     name: &str,
     value: Variant<'_>,
 ) -> zbus::Result<()> {
-    conn.call_method(
-        Some(GEOCLUE),
-        client,
-        Some(PROPERTIES),
-        "Set",
-        &(CLIENT, name, value),
-    )
-    .await
-    .map(|_| ())
+    conn.call_method(Some(GEOCLUE), client, Some(PROPERTIES), "Set", &(CLIENT, name, value))
+        .await
+        .map(|_| ())
 }
 
 async fn property<T>(
@@ -384,9 +343,7 @@ where
     T: TryFrom<OwnedVariant>,
     T::Error: Into<zbus::Error>,
 {
-    let reply = conn
-        .call_method(Some(dest), path, Some(PROPERTIES), "Get", &(iface, name))
-        .await?;
+    let reply = conn.call_method(Some(dest), path, Some(PROPERTIES), "Get", &(iface, name)).await?;
     let v: OwnedVariant = reply.body().deserialize()?;
     T::try_from(v).map_err(Into::into)
 }
@@ -426,11 +383,7 @@ mod tests {
         assert!(p.take(60 + RETRY));
         p.done(false, 60 + RETRY);
         p.wake(&Wake::Network, 60 + 2 * RETRY);
-        assert_eq!(
-            p.due,
-            Some(60 + RETRY + HOUR),
-            "a found place spends the hour"
-        );
+        assert_eq!(p.due, Some(60 + RETRY + HOUR), "a found place spends the hour");
     }
 
     #[test]
@@ -460,21 +413,14 @@ mod tests {
     #[test]
     fn a_refusal_wanting_a_password_is_told_apart() {
         let e = |n: &str| reprisebus::error::reply(n, "no");
-        assert!(needs_password(&e(
-            "org.freedesktop.DBus.Error.InteractiveAuthorizationRequired"
-        )));
-        assert!(needs_password(&e(
-            "org.freedesktop.DBus.Error.AccessDenied"
-        )));
+        assert!(needs_password(&e("org.freedesktop.DBus.Error.InteractiveAuthorizationRequired")));
+        assert!(needs_password(&e("org.freedesktop.DBus.Error.AccessDenied")));
         assert!(!needs_password(&e("org.freedesktop.timedate1.Failed")));
     }
 
     #[test]
     fn only_a_new_primary_connection_moves_the_network() {
-        assert!(connected(
-            NM,
-            "/org/freedesktop/NetworkManager/ActiveConnection/3"
-        ));
+        assert!(connected(NM, "/org/freedesktop/NetworkManager/ActiveConnection/3"));
         assert!(!connected(NM, "/"), "disconnected");
         assert!(!connected(
             "org.freedesktop.NetworkManager.Device",

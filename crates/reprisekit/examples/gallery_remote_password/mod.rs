@@ -16,19 +16,10 @@ const M: i32 = 8;
 fn looks() -> Vec<(String, Theme)> {
     let mut out = vec![
         ("Classic".to_string(), interfaces::classic()),
-        (
-            "Blue".to_string(),
-            interfaces::blue_theme(reprisekit::blue::Variant::ALL[0]),
-        ),
+        ("Blue".to_string(), interfaces::blue_theme(reprisekit::blue::Variant::ALL[0])),
     ];
-    for mode in [
-        reprisekit::glass::Mode::Light,
-        reprisekit::glass::Mode::Dark,
-    ] {
-        let g = reprisekit::glass::Settings {
-            mode,
-            ..Default::default()
-        };
+    for mode in [reprisekit::glass::Mode::Light, reprisekit::glass::Mode::Dark] {
+        let g = reprisekit::glass::Settings { mode, ..Default::default() };
         let t = interfaces::theme_with(Interface::Glass, Default::default(), false, &g);
         out.push((format!("Glass {mode:?}"), t));
     }
@@ -45,38 +36,14 @@ fn states() -> Vec<Facts> {
     vec![
         yours(false),
         yours(true),
-        Facts {
-            manager: Manager::Running(Answer::TooShort),
-            ..yours(true)
-        },
-        Facts {
-            access: Access::NotInGroup("reprise-remote".into()),
-            ..yours(false)
-        },
-        Facts {
-            access: Access::NotInGroup("reprise-remote".into()),
-            ..yours(true)
-        },
-        Facts {
-            access: Access::RemoteLoginsOff,
-            ..yours(false)
-        },
-        Facts {
-            access: Access::Root,
-            ..yours(false)
-        },
-        Facts {
-            manager: Manager::Stopped,
-            ..yours(false)
-        },
-        Facts {
-            manager: Manager::Running(Answer::Silent),
-            ..yours(false)
-        },
-        Facts {
-            yours: false,
-            ..yours(true)
-        },
+        Facts { manager: Manager::Running(Answer::TooShort), ..yours(true) },
+        Facts { access: Access::NotInGroup("reprise-remote".into()), ..yours(false) },
+        Facts { access: Access::NotInGroup("reprise-remote".into()), ..yours(true) },
+        Facts { access: Access::RemoteLoginsOff, ..yours(false) },
+        Facts { access: Access::Root, ..yours(false) },
+        Facts { manager: Manager::Stopped, ..yours(false) },
+        Facts { manager: Manager::Running(Answer::Silent), ..yours(false) },
+        Facts { yours: false, ..yours(true) },
     ]
 }
 
@@ -92,10 +59,7 @@ pub fn render(s: i32) -> Canvas {
     let looks = looks();
     let label_w = 90;
     let row_h = forms.iter().map(|f| f.1).max().unwrap_or(0) + 10;
-    let (w, h) = (
-        label_w + forms.len() as i32 * (W + 2 * M + 10),
-        looks.len() as i32 * row_h,
-    );
+    let (w, h) = (label_w + forms.len() as i32 * (W + 2 * M + 10), looks.len() as i32 * row_h);
     let mut c = super::blurred_stripes(w * s, h * s);
     let head = TextRenderer::load(&FontConfig::default());
     for (i, (name, base)) in looks.iter().enumerate() {

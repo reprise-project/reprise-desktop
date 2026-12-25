@@ -160,12 +160,9 @@ impl Settings {
         self.nav_width = self.nav_width.clamp(explorerbar::MIN_W, MAX_PANE_W);
         self.preview_width = self.preview_width.clamp(explorerbar::MIN_W, MAX_PANE_W);
         self.search_width = self.search_width.clamp(navrow::SEARCH_MIN, MAX_PANE_W);
-        self.window = (
-            self.window.0.max(repriseapp::MIN_SIZE.0),
-            self.window.1.max(repriseapp::MIN_SIZE.1),
-        );
-        self.columns
-            .retain(|k, _| Field::from_key(k).is_some_and(|f| all_fields().contains(&f)));
+        self.window =
+            (self.window.0.max(repriseapp::MIN_SIZE.0), self.window.1.max(repriseapp::MIN_SIZE.1));
+        self.columns.retain(|k, _| Field::from_key(k).is_some_and(|f| all_fields().contains(&f)));
         for w in self.columns.values_mut() {
             *w = (*w).max(listview::MIN_COL_W);
         }
@@ -192,11 +189,8 @@ impl Settings {
         if self.order.is_empty() {
             return None;
         }
-        let mut fields: Vec<Field> = self
-            .order
-            .iter()
-            .map(|k| Field::from_key(k))
-            .collect::<Option<_>>()?;
+        let mut fields: Vec<Field> =
+            self.order.iter().map(|k| Field::from_key(k)).collect::<Option<_>>()?;
         let (unshown, songs) = SONG_FIELDS.split_at(UNSHOWN_FIELDS.len());
         for later in [&PICTURE_FIELDS[..], songs, unshown] {
             if !fields.iter().any(|f| later.contains(f)) {
@@ -230,9 +224,7 @@ impl Settings {
     /// For Arrange Icons By: one of the [`UNSHOWN_FIELDS`] only while its column shows.
     pub fn sort_songs(&self) -> Vec<Field> {
         let listed = |f: &Field| !UNSHOWN_FIELDS.contains(f) || !self.is_hidden(*f);
-        (self.song_fields().iter().copied())
-            .filter(listed)
-            .collect()
+        (self.song_fields().iter().copied()).filter(listed).collect()
     }
 
     pub fn folder_fields(&self) -> Vec<Field> {
@@ -319,9 +311,7 @@ impl Settings {
 
     /// As a column of [`Settings::folder_fields`]; Name for an unknown field.
     pub fn folder_sort(&self) -> (usize, bool) {
-        let at = self
-            .sort_field()
-            .and_then(|f| self.folder_fields().iter().position(|&g| g == f));
+        let at = self.sort_field().and_then(|f| self.folder_fields().iter().position(|&g| g == f));
         (at.unwrap_or(0), self.sort.1)
     }
 
@@ -365,9 +355,7 @@ impl Settings {
         };
         self.sorts.insert(key.to_string(), own);
         while self.sorts.len() > MAX_SORTS {
-            let oldest = (self.sorts.iter())
-                .min_by_key(|(_, f)| f.set)
-                .map(|(k, _)| k.clone());
+            let oldest = (self.sorts.iter()).min_by_key(|(_, f)| f.set).map(|(k, _)| k.clone());
             if let Some(k) = oldest {
                 self.sorts.remove(&k);
             }
@@ -378,14 +366,7 @@ impl Settings {
     /// windows keep theirs; the answer is false when the write failed ([`Unsaved`]).
     pub fn save(&self, base: &Settings, unsaved: &Unsaved) -> reprisexdg::worker::Answer<bool> {
         let (now, base, unsaved) = (self.clone(), base.clone(), unsaved.clone());
-        IO.send(move || {
-            save_at(
-                &repriseconf::statefile::path("explorer"),
-                base,
-                &now,
-                &unsaved,
-            )
-        })
+        IO.send(move || save_at(&repriseconf::statefile::path("explorer"), base, &now, &unsaved))
     }
 }
 
@@ -440,10 +421,9 @@ fn widths_by_key<'de, D: Deserializer<'de>>(d: D) -> Result<BTreeMap<String, i32
     }
     Ok(match Widths::deserialize(d)? {
         Widths::Keyed(w) => w,
-        Widths::Listed(w) => (shellview::details_fields().iter())
-            .map(|f| f.key().to_string())
-            .zip(w)
-            .collect(),
+        Widths::Listed(w) => {
+            (shellview::details_fields().iter()).map(|f| f.key().to_string()).zip(w).collect()
+        }
     })
 }
 
@@ -466,13 +446,8 @@ pub fn same_fields(a: &[Field], b: &[Field]) -> bool {
 }
 
 /// The fields a Music folder's Details offers past every folder's.
-pub const SONG_FIELDS: [Field; 5] = [
-    Field::Track,
-    Field::Title,
-    Field::Artist,
-    Field::Album,
-    Field::Length,
-];
+pub const SONG_FIELDS: [Field; 5] =
+    [Field::Track, Field::Title, Field::Artist, Field::Album, Field::Length];
 
 /// The first of the [`SONG_FIELDS`], hidden until picked: all five leave no room for Name.
 pub const UNSHOWN_FIELDS: [Field; 2] = [Field::Track, Field::Title];
@@ -489,21 +464,11 @@ pub fn all_fields() -> Vec<Field> {
 
 fn song_columns() -> [listview::Column; 5] {
     [
-        listview::Column {
-            title: tr!("song-column-track"),
-            width: 60,
-            right: true,
-            figure: None,
-        },
+        listview::Column { title: tr!("song-column-track"), width: 60, right: true, figure: None },
         listview::Column::new(&tr!("song-column-title"), 160),
         listview::Column::new(&tr!("song-column-artist"), 140),
         listview::Column::new(&tr!("song-column-album"), 140),
-        listview::Column {
-            title: tr!("song-column-length"),
-            width: 70,
-            right: true,
-            figure: None,
-        },
+        listview::Column { title: tr!("song-column-length"), width: 70, right: true, figure: None },
     ]
 }
 
@@ -515,9 +480,7 @@ fn picture_columns() -> [listview::Column; 2] {
 }
 
 pub fn columns_for(fields: &[Field]) -> Vec<listview::Column> {
-    let all = shellview::details_fields()
-        .into_iter()
-        .zip(shellview::details_columns());
+    let all = shellview::details_fields().into_iter().zip(shellview::details_columns());
     let all: Vec<(Field, listview::Column)> = all
         .chain(SONG_FIELDS.into_iter().zip(song_columns()))
         .chain(PICTURE_FIELDS.into_iter().zip(picture_columns()))
@@ -573,10 +536,7 @@ mod tests {
                 for col in song_columns().into_iter().chain(picture_columns()) {
                     let need = listview::sorted_title_width(&col, &text, &p, px, u);
                     if need > col.width {
-                        cut.push(format!(
-                            "{look:?} {pct}% {} {} < {need}",
-                            col.title, col.width
-                        ));
+                        cut.push(format!("{look:?} {pct}% {} {} < {need}", col.title, col.width));
                     }
                 }
             }
@@ -588,33 +548,18 @@ mod tests {
     fn a_write_after_two_failed_ones_carries_the_keys_of_both() {
         let dir = tempfile::tempdir().expect("a temp dir");
         std::fs::write(dir.path().join("file"), "").expect("write");
-        let (broken, file) = (
-            dir.path().join("file/explorer"),
-            dir.path().join("explorer"),
-        );
+        let (broken, file) = (dir.path().join("file/explorer"), dir.path().join("explorer"));
         let s0 = Settings::default();
         assert!(save_at(&file, s0.clone(), &s0, &Unsaved::default()));
         let unsaved = Unsaved::default();
-        let s1 = Settings {
-            mode: "details".into(),
-            ..s0.clone()
-        };
-        let s2 = Settings {
-            status_bar: !s0.status_bar,
-            ..s1.clone()
-        };
-        let s3 = Settings {
-            bar_width: s0.bar_width + 40,
-            ..s2.clone()
-        };
+        let s1 = Settings { mode: "details".into(), ..s0.clone() };
+        let s2 = Settings { status_bar: !s0.status_bar, ..s1.clone() };
+        let s3 = Settings { bar_width: s0.bar_width + 40, ..s2.clone() };
         assert!(!save_at(&broken, s0.clone(), &s1, &unsaved));
         assert!(!save_at(&broken, s1, &s2, &unsaved));
         assert!(save_at(&file, s2, &s3, &unsaved));
         let read = repriseconf::statefile::load::<Settings>(&file);
-        assert_eq!(
-            read, s3,
-            "the view, the status bar and the width are written"
-        );
+        assert_eq!(read, s3, "the view, the status bar and the width are written");
         assert_eq!(*lock(&unsaved), None, "nothing is left unsaved");
     }
 
@@ -665,10 +610,7 @@ mod tests {
         assert_eq!(s.mode, "tiles");
         assert_eq!(s.folder_sort(), (0, true));
         assert!(s.folders && s.status_bar && s.toolbars && s.address_bar);
-        assert!(
-            !s.menu_bar && s.nav_pane && s.details_pane,
-            "Glass hides only the menu bar"
-        );
+        assert!(!s.menu_bar && s.nav_pane && s.details_pane, "Glass hides only the menu bar");
         assert_eq!(s.window, (792, 573));
     }
 
@@ -677,9 +619,7 @@ mod tests {
         let mut s = Settings {
             mode: "details".to_string(),
             sort: ("type".to_string(), false),
-            columns: [("name", 200), ("type", 100)]
-                .map(|(k, w)| (k.to_string(), w))
-                .into(),
+            columns: [("name", 200), ("type", 100)].map(|(k, w)| (k.to_string(), w)).into(),
             ..Settings::default()
         };
         s.keep_folder("/home/u/Letters");
@@ -687,22 +627,12 @@ mod tests {
         back.follow_folder(Some("/home/u/Letters"));
         assert_eq!(back, s);
         let older = toml::from_str::<Settings>("sort = [2, false]\ncolumns = [200, 80]\n").unwrap();
-        assert_eq!(
-            older.sort,
-            Settings::default().sort,
-            "a sort for every folder is let go"
-        );
-        assert_eq!(
-            (older.width(Field::Name), older.width(Field::Size)),
-            (Some(200), Some(80))
-        );
+        assert_eq!(older.sort, Settings::default().sort, "a sort for every folder is let go");
+        assert_eq!((older.width(Field::Name), older.width(Field::Size)), (Some(200), Some(80)));
         assert_eq!(older.width(Field::Kind), None);
         assert_eq!(
             toml::from_str::<Settings>("mode = \"list\"\n").unwrap(),
-            Settings {
-                mode: "list".to_string(),
-                ..Settings::default()
-            }
+            Settings { mode: "list".to_string(), ..Settings::default() }
         );
         assert_eq!(toml::from_str::<Settings>("").unwrap(), Settings::default());
     }
@@ -718,23 +648,17 @@ mod tests {
         .clamped();
         let mut s = s;
         s.follow_folder(Some("/f"));
-        assert_eq!(
-            s.folder_fields(),
-            [Field::Name, Field::Kind, Field::Size, Field::Modified]
-        );
+        assert_eq!(s.folder_fields(), [Field::Name, Field::Kind, Field::Size, Field::Modified]);
         let cols = s.folder_columns();
-        let got: Vec<(&str, i32, bool)> = (cols.iter())
-            .map(|c| (c.title.as_str(), c.width, c.right))
-            .collect();
+        let got: Vec<(&str, i32, bool)> =
+            (cols.iter()).map(|c| (c.title.as_str(), c.width, c.right)).collect();
         assert_eq!(
             got,
-            [
-                ("Name", 200),
-                ("Type", 90),
-                ("Size", 70),
-                ("Date Modified", 110)
-            ]
-            .map(|(t, w)| (t, w, t == "Size"))
+            [("Name", 200), ("Type", 90), ("Size", 70), ("Date Modified", 110)].map(|(t, w)| (
+                t,
+                w,
+                t == "Size"
+            ))
         );
         assert_eq!(s.folder_sort(), (2, true), "Size, wherever it sits");
         for broken in [
@@ -749,11 +673,7 @@ mod tests {
                 .clamped();
             assert!(s.order.is_empty(), "{broken}");
             assert_eq!(s.folder_fields(), shellview::details_fields(), "{broken}");
-            assert_eq!(
-                s.folder_columns()[2].width,
-                90,
-                "{broken}: Type keeps its width"
-            );
+            assert_eq!(s.folder_columns()[2].width, 90, "{broken}: Type keeps its width");
         }
     }
 
@@ -774,12 +694,8 @@ mod tests {
             .collect();
         assert_eq!(
             got,
-            [
-                ("Artist", 140, false),
-                ("Album", 140, false),
-                ("Length", 70, true)
-            ]
-            .map(|(t, w, r)| (t.to_string(), w, r))
+            [("Artist", 140, false), ("Album", 140, false), ("Length", 70, true)]
+                .map(|(t, w, r)| (t.to_string(), w, r))
         );
         s.plays = Some(Plays::Videos);
         assert_eq!(s.folder_fields()[1..2], [Field::Length], "a Videos folder");
@@ -826,9 +742,7 @@ mod tests {
             assert!(!shown, "a picked Track stays out of {plays:?}");
         }
         s.plays = Some(Plays::Songs);
-        let mut back = toml::from_str::<Settings>(&toml::to_string(&s).unwrap())
-            .unwrap()
-            .clamped();
+        let mut back = toml::from_str::<Settings>(&toml::to_string(&s).unwrap()).unwrap().clamped();
         back.plays = s.plays;
         assert_eq!(back, s);
         s.sort = ("track".into(), true);
@@ -860,11 +774,7 @@ mod tests {
         )
         .unwrap()
         .clamped();
-        assert_eq!(
-            s.hidden,
-            ["modified", "size"],
-            "Name, other kinds' and repeats go"
-        );
+        assert_eq!(s.hidden, ["modified", "size"], "Name, other kinds' and repeats go");
         assert_eq!(s.folder_fields(), [Field::Name, Field::Kind]);
         assert_eq!(s.folder_order(), shellview::details_fields());
         let back = toml::from_str::<Settings>(&toml::to_string(&s).unwrap()).unwrap();
@@ -873,12 +783,7 @@ mod tests {
 
     #[test]
     fn a_hidden_or_order_value_that_is_no_list_of_keys_drops_only_that_key() {
-        for broken in [
-            "hidden = \"size\"",
-            "hidden = [1]",
-            "hidden = { size = 1 }",
-            "order = 3",
-        ] {
+        for broken in ["hidden = \"size\"", "hidden = [1]", "hidden = { size = 1 }", "order = 3"] {
             let s = toml::from_str::<Settings>(&format!("{broken}\nwindow = [800, 500]\n"))
                 .unwrap()
                 .clamped();
@@ -895,11 +800,7 @@ mod tests {
             );
             let s = toml::from_str::<Settings>(&text).unwrap();
             assert_eq!(s.window, (800, 500));
-            [
-                s.sort_photos_by_month,
-                s.sort_photos_alone,
-                s.sort_photos_by_change,
-            ]
+            [s.sort_photos_by_month, s.sort_photos_alone, s.sort_photos_by_change]
         };
         assert_eq!(read("\"yes\""), [false; 3]);
         assert_eq!(read("true"), [true; 3]);
@@ -914,11 +815,7 @@ mod tests {
         s.groups = true;
         s.keep_folder("/a");
         s.follow_folder(Some("/b"));
-        assert_eq!(
-            (s.folder_sort(), s.groups),
-            ((0, true), false),
-            "Name, no groups"
-        );
+        assert_eq!((s.folder_sort(), s.groups), ((0, true), false), "Name, no groups");
         s.keep_sort(&fields, (1, true));
         s.keep_folder("/b");
         s.follow_folder(Some("/a"));
@@ -929,10 +826,7 @@ mod tests {
 
     #[test]
     fn each_folder_keeps_its_own_view_and_one_without_takes_its_kinds_then_the_general_one() {
-        let mut s = Settings {
-            mode: "list".into(),
-            ..Settings::default()
-        };
+        let mut s = Settings { mode: "list".into(), ..Settings::default() };
         s.follow_folder(Some("/videos"));
         assert_eq!(s.folder_view(Some(Mode::Thumbnails)), Mode::Thumbnails);
         s.view = Some("icons".into());
@@ -952,10 +846,7 @@ mod tests {
         )
         .unwrap();
         s.follow_folder(Some("/music"));
-        assert_eq!(
-            (s.sort.0.as_str(), s.sort.1, s.groups),
-            ("size", false, true)
-        );
+        assert_eq!((s.sort.0.as_str(), s.sort.1, s.groups), ("size", false, true));
         assert_eq!(s.folder_view(Some(Mode::Details)), Mode::Details);
     }
 
@@ -974,10 +865,8 @@ mod tests {
 
     #[test]
     fn hiding_the_sort_column_sorts_by_name_and_name_never_hides() {
-        let mut s = Settings {
-            sort: (Field::Size.key().to_string(), false),
-            ..Settings::default()
-        };
+        let mut s =
+            Settings { sort: (Field::Size.key().to_string(), false), ..Settings::default() };
         s.set_hidden(Field::Kind, true);
         assert_eq!(s.sort_field(), Some(Field::Size));
         s.set_hidden(Field::Size, true);
@@ -985,10 +874,7 @@ mod tests {
         s.set_hidden(Field::Name, true);
         assert!(!s.is_hidden(Field::Name));
         s.set_hidden(Field::Size, false);
-        assert_eq!(
-            s.folder_fields(),
-            [Field::Name, Field::Size, Field::Modified]
-        );
+        assert_eq!(s.folder_fields(), [Field::Name, Field::Size, Field::Modified]);
     }
 
     #[test]
@@ -1021,21 +907,13 @@ mod tests {
 
         let mut back = statefile::load::<Settings>(&path).clamped();
         back.follow_folder(Some("/f"));
-        let got: Vec<(String, i32)> = (back.folder_columns().into_iter())
-            .map(|c| (c.title, c.width))
-            .collect();
+        let got: Vec<(String, i32)> =
+            (back.folder_columns().into_iter()).map(|c| (c.title, c.width)).collect();
         let want: Vec<(String, i32)> = (columns_for(&moved).into_iter().zip([0, 130, 150, 0]))
             .map(|(c, w)| (c.title, if w == 0 { c.width } else { w }))
             .collect();
-        assert_eq!(
-            got, want,
-            "A's order with Type at A's width and Size at B's"
-        );
-        assert_eq!(
-            back.folder_sort(),
-            (2, true),
-            "B's sort by Size, at Size's place in A's order"
-        );
+        assert_eq!(got, want, "A's order with Type at A's width and Size at B's");
+        assert_eq!(back.folder_sort(), (2, true), "B's sort by Size, at Size's place in A's order");
     }
 
     #[test]
@@ -1051,28 +929,18 @@ mod tests {
         b.set_hidden(Field::Kind, true);
         assert!(statefile::save_changes(&path, &base, &b));
         let back = statefile::load::<Settings>(&path).clamped();
-        assert_eq!(
-            back.hidden,
-            ["size", "type"],
-            "each window's hidden column stays hidden"
-        );
+        assert_eq!(back.hidden, ["size", "type"], "each window's hidden column stays hidden");
 
         let a_base = a.clone();
         a.set_hidden(Field::Size, false);
         assert!(statefile::save_changes(&path, &a_base, &a));
         let back = statefile::load::<Settings>(&path).clamped();
-        assert_eq!(
-            back.hidden,
-            ["type"],
-            "Size shows again; B's Type stays hidden"
-        );
+        assert_eq!(back.hidden, ["type"], "Size shows again; B's Type stays hidden");
     }
 
     #[test]
     fn a_hidden_list_an_older_file_holds_reads_as_its_keys() {
-        let s = toml::from_str::<Settings>("hidden = [\"type\", \"size\"]\n")
-            .unwrap()
-            .clamped();
+        let s = toml::from_str::<Settings>("hidden = [\"type\", \"size\"]\n").unwrap().clamped();
         assert_eq!(s.hidden, ["size", "type"]);
     }
 
@@ -1085,11 +953,6 @@ mod tests {
         let back = toml::from_str::<Settings>(&text).unwrap();
         assert_eq!(back, s);
         assert_eq!(back.pane_open.get("Details"), Some(&false));
-        assert!(
-            toml::from_str::<Settings>("mode = \"list\"\n")
-                .unwrap()
-                .pane_open
-                .is_empty()
-        );
+        assert!(toml::from_str::<Settings>("mode = \"list\"\n").unwrap().pane_open.is_empty());
     }
 }

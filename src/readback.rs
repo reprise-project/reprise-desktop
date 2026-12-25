@@ -59,8 +59,7 @@ impl<T> Pool<T> {
 
     /// Returns when the next of the rest is due.
     pub fn expire(&mut self, now: Instant) -> Option<Instant> {
-        self.free
-            .retain(|(_, _, at)| now.saturating_duration_since(*at) < IDLE);
+        self.free.retain(|(_, _, at)| now.saturating_duration_since(*at) < IDLE);
         self.free.iter().map(|(_, _, at)| *at + IDLE).min()
     }
 }
@@ -205,25 +204,13 @@ impl Slot {
                 unsafe {
                     gl.GenBuffers(1, &mut id);
                     gl.BindBuffer(ffi::PIXEL_PACK_BUFFER, id);
-                    gl.BufferData(
-                        ffi::PIXEL_PACK_BUFFER,
-                        len,
-                        std::ptr::null(),
-                        ffi::STREAM_DRAW,
-                    );
+                    gl.BufferData(ffi::PIXEL_PACK_BUFFER, len, std::ptr::null(), ffi::STREAM_DRAW);
                     gl.BindBuffer(ffi::PIXEL_PACK_BUFFER, 0);
                 }
                 id
             })
             .map_err(|e| e.to_string())?;
-        Ok(Slot {
-            key,
-            texture,
-            pbo: Pbo {
-                id,
-                dead: Rc::clone(dead),
-            },
-        })
+        Ok(Slot { key, texture, pbo: Pbo { id, dead: Rc::clone(dead) } })
     }
 
     pub fn texture(&mut self) -> &mut GlesTexture {
@@ -326,10 +313,7 @@ mod tests {
     use super::*;
 
     fn key(w: i32, h: i32) -> Key {
-        Key {
-            size: (w, h).into(),
-            fourcc: Fourcc::Xrgb8888,
-        }
+        Key { size: (w, h).into(), fourcc: Fourcc::Xrgb8888 }
     }
 
     #[test]
@@ -350,10 +334,7 @@ mod tests {
         let t = Instant::now();
         pool.give(key(4, 4), 1, t);
         assert_eq!(pool.take(key(8, 4)), None, "another size");
-        let argb = Key {
-            fourcc: Fourcc::Argb8888,
-            ..key(4, 4)
-        };
+        let argb = Key { fourcc: Fourcc::Argb8888, ..key(4, 4) };
         assert_eq!(pool.take(argb), None, "another format");
         assert_eq!(pool.take(key(4, 4)), Some(1));
     }
@@ -404,9 +385,7 @@ mod tests {
         let size = slot.key.size;
         let mut fb = r.bind(slot.texture()).unwrap();
         let mut frame = r.render(&mut fb, size, Transform::Normal).unwrap();
-        frame
-            .clear(colour.into(), &[Rectangle::from_size(size)])
-            .unwrap();
+        frame.clear(colour.into(), &[Rectangle::from_size(size)]).unwrap();
         let _ = frame.finish().unwrap();
     }
 
@@ -417,10 +396,7 @@ mod tests {
     fn read_rows(r: &mut GlesRenderer, slot: &Slot, rows: Range<i32>) -> Vec<u8> {
         slot.read(r, rows.clone()).unwrap();
         let fence = crate::gpufence::fence_now(r).unwrap();
-        assert!(crate::gpufence::reached_within(
-            &fence,
-            Duration::from_secs(5)
-        ));
+        assert!(crate::gpufence::reached_within(&fence, Duration::from_secs(5)));
         slot.bytes(r, rows, <[u8]>::to_vec).unwrap()
     }
 
@@ -465,11 +441,7 @@ mod tests {
         let k = key(3, 2);
         let mut slot = readbacks.slot(&mut r, k).unwrap();
         fill(&mut r, &mut slot, [1.0, 0.0, 0.0, 1.0]);
-        assert_eq!(
-            read(&mut r, &slot),
-            [0, 0, 255, 255].repeat(6),
-            "red as B, G, R, A"
-        );
+        assert_eq!(read(&mut r, &slot), [0, 0, 255, 255].repeat(6), "red as B, G, R, A");
         let pbo = slot.pbo.id;
         readbacks.give(slot, Instant::now());
 
@@ -491,8 +463,7 @@ mod tests {
         let (tex, pbo) = (slot.texture.tex_id(), slot.pbo.id);
         let live = |r: &mut GlesRenderer| {
             // SAFETY: the context is current inside `with_context`; both calls only look a name up.
-            r.with_context(|gl| unsafe { (gl.IsTexture(tex) != 0, gl.IsBuffer(pbo) != 0) })
-                .unwrap()
+            r.with_context(|gl| unsafe { (gl.IsTexture(tex) != 0, gl.IsBuffer(pbo) != 0) }).unwrap()
         };
         let t = Instant::now();
         readbacks.give(slot, t);
@@ -510,17 +481,13 @@ mod tests {
             return;
         };
         let mut readbacks = Readbacks::default();
-        let k = Key {
-            size: (5, 3).into(),
-            fourcc: Fourcc::Argb8888,
-        };
+        let k = Key { size: (5, 3).into(), fourcc: Fourcc::Argb8888 };
         let mut slot = readbacks.slot(&mut r, k).unwrap();
         fill(&mut r, &mut slot, [0.25, 0.5, 0.75, 0.5]);
         let ours = read(&mut r, &slot);
         let fb = r.bind(slot.texture()).unwrap();
-        let mapping = r
-            .copy_framebuffer(&fb, Rectangle::from_size((5, 3).into()), k.fourcc)
-            .unwrap();
+        let mapping =
+            r.copy_framebuffer(&fb, Rectangle::from_size((5, 3).into()), k.fourcc).unwrap();
         drop(fb);
         let theirs = r.map_texture(&mapping).unwrap().to_vec();
         assert_eq!(ours, theirs);
@@ -528,10 +495,7 @@ mod tests {
 
     #[test]
     fn only_virgl_reads_a_capture_after_its_render() {
-        for name in [
-            "virgl",
-            "virgl (AMD Radeon RX 7900 XTX (radeonsi, navi31, ACO))",
-        ] {
+        for name in ["virgl", "virgl (AMD Radeon RX 7900 XTX (radeonsi, navi31, ACO))"] {
             assert!(reads_after_render(name), "{name}: read after the render");
         }
         for name in [

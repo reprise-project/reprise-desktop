@@ -172,10 +172,7 @@ impl Open {
                     *up = true;
                     Reply::redraw()
                 } else {
-                    Reply {
-                        tick: true,
-                        ..Reply::none()
-                    }
+                    Reply { tick: true, ..Reply::none() }
                 }
             }
             _ => Reply::none(),
@@ -194,25 +191,14 @@ fn scale(boost: bool) -> pipewire::Scale {
 /// What turning boost off brings back down.
 fn over_full(snap: &pipewire::Snapshot) -> Vec<u32> {
     let sinks = snap.sinks.iter().map(|d| (d.id, d.volume));
-    let streams = snap
-        .apps
-        .iter()
-        .flat_map(|a| a.streams.iter().map(|s| (s.id, s.channels.volume())));
-    sinks
-        .chain(streams)
-        .filter(|&(_, v)| v > 1.0 + 0.5 / 100.0)
-        .map(|(id, _)| id)
-        .collect()
+    let streams =
+        snap.apps.iter().flat_map(|a| a.streams.iter().map(|s| (s.id, s.channels.volume())));
+    sinks.chain(streams).filter(|&(_, v)| v > 1.0 + 0.5 / 100.0).map(|(id, _)| id).collect()
 }
 
 /// In lower case: a player's name for all it plays, or a sound library's.
-const UNNAMED: [&str; 5] = [
-    "playback",
-    "playback stream",
-    "audio stream",
-    "audiostream",
-    "playstream",
-];
+const UNNAMED: [&str; 5] =
+    ["playback", "playback stream", "audio stream", "audiostream", "playstream"];
 
 fn app_name(app: &pipewire::App) -> String {
     let program = without_version(&app.label);
@@ -306,12 +292,7 @@ impl Sound {
             self.speaker_missing = !icons.has(tray::NO_DEVICE_BASE);
         }
         let mute = level.is_some_and(|(_, mute)| mute);
-        let next = (
-            tray::icon_name(level),
-            tray::tooltip_text(level),
-            mute,
-            self.speaker_missing,
-        );
+        let next = (tray::icon_name(level), tray::tooltip_text(level), mute, self.speaker_missing);
         // `pw-dump -m` reports every property change; re-sending what did not change would have the
         // tray redraw for nothing.
         if self.tray_state.as_ref() == Some(&next) {
@@ -392,10 +373,7 @@ impl Sound {
     fn wheel_volume(&self, steps: i32) -> Option<(u32, f64)> {
         let d = self.default_sink()?;
         let base = self.recent.get(&d.id).unwrap_or(d.volume);
-        Some((
-            d.id,
-            pipewire::stepped(base, 0.05 * f64::from(steps), self.boost),
-        ))
+        Some((d.id, pipewire::stepped(base, 0.05 * f64::from(steps), self.boost)))
     }
 
     /// The default sink for master, every stream of a program.
@@ -567,10 +545,7 @@ impl Sound {
                 if record {
                     argv.push("--record".into());
                 }
-                Reply {
-                    spawn: vec![argv],
-                    ..Reply::none()
-                }
+                Reply { spawn: vec![argv], ..Reply::none() }
             }
         }
     }
@@ -641,12 +616,9 @@ impl Sound {
             _ => (false, false),
         };
         let out = match ev {
-            Event::Pointer(PointerInput::Press {
-                x,
-                y,
-                button: BTN_LEFT,
-                ..
-            }) => f.popup.press(&lay, x, y),
+            Event::Pointer(PointerInput::Press { x, y, button: BTN_LEFT, .. }) => {
+                f.popup.press(&lay, x, y)
+            }
             // Any other button outside the panel closes it too.
             Event::Pointer(PointerInput::Press { x, y, .. }) => {
                 match volumepopup::hit(&f.popup, &lay, x, y) {
@@ -815,9 +787,7 @@ impl Sound {
         let changed = edited || resync || !msgs.is_empty();
         // A wheel step never comes with a handoff.
         let raised = msgs.iter().any(|m| !matches!(m, tray::TrayMsg::Scroll(_)));
-        let handoff = (self.tray.as_ref())
-            .filter(|_| raised)
-            .and_then(|t| t.take_handoff());
+        let handoff = (self.tray.as_ref()).filter(|_| raised).and_then(|t| t.take_handoff());
         let mut show = false;
         // A fast wheel burst arrives as several messages in one wake; each recomputed from the same
         // snapshot would move the volume one step, so the steps are summed.
@@ -830,10 +800,7 @@ impl Sound {
                     if let Some(w) = &self.snapshots {
                         w.stop();
                     }
-                    return Reply {
-                        quit: true,
-                        ..Reply::none()
-                    };
+                    return Reply { quit: true, ..Reply::none() };
                 }
                 tray::TrayMsg::ToggleMute => {
                     if let Some(d) = self.default_sink() {
@@ -1014,10 +981,7 @@ impl App for Sound {
         let mut reply = self.dispatch(win, ev, ctx);
         self.meter_reply(win, tick, &mut reply, Instant::now());
         let wide = self.sheet.as_ref().map_or(0, |s| s.sheet.bar_room());
-        let size = self
-            .forms
-            .text
-            .size((sheet::CLIENT.0 + wide, sheet::CLIENT.1));
+        let size = self.forms.text.size((sheet::CLIENT.0 + wide, sheet::CLIENT.1));
         reply.ask_size(&mut self.asked, size);
         reply
     }
@@ -1065,10 +1029,7 @@ impl App for Sound {
             propsheet::draw(
                 c,
                 &ctx.text,
-                &Paint {
-                    s: 1,
-                    ..forms.paint()
-                },
+                &Paint { s: 1, ..forms.paint() },
                 &s.sheet,
                 true,
                 forms.fonts.size_px,
@@ -1102,10 +1063,7 @@ impl repriseapp::Extended for Sound {
     }
 
     fn reader_form(&mut self, win: WinId) -> Option<repriseapp::ReaderForm<'_>> {
-        let s = self
-            .sheet
-            .as_mut()
-            .filter(|_| !self.error.owns(win) && win != FLYOUT_WIN)?;
+        let s = self.sheet.as_mut().filter(|_| !self.error.owns(win) && win != FLYOUT_WIN)?;
         Some(repriseapp::ReaderForm::Sheet(&mut s.sheet))
     }
 
@@ -1253,15 +1211,7 @@ mod tests {
         assert_eq!(m.outputs, ["HDMI", "SPEAKERS"]);
         assert_eq!(m.output, Some(1));
         assert_eq!(m.input, Some(0));
-        assert_eq!(
-            m.master,
-            volumepopup::Level {
-                pos: 10,
-                mute: false,
-                live: true,
-                icon: None,
-            }
-        );
+        assert_eq!(m.master, volumepopup::Level { pos: 10, mute: false, live: true, icon: None });
         let keys: Vec<_> = m.apps.iter().map(|a| (a.key.as_str(), a.pos)).collect();
         assert_eq!(keys, [("firefox", 16), ("mpv", 10)]);
     }
@@ -1290,21 +1240,9 @@ mod tests {
         assert_eq!(labels, ["firefox", "pw-play: I23tone"]);
         for (label, media, name) in [
             ("Audacious", "Playback", "Audacious"),
-            (
-                "VLC media player (LibVLC 3.0.24)",
-                "audio stream",
-                "VLC media player",
-            ),
-            (
-                "VLC media player (LibVLC 3.0.24)",
-                "01 One",
-                "VLC media player: 01 One",
-            ),
-            (
-                "Player (Beta)",
-                "Playback of a tape",
-                "Player (Beta): Playback of a tape",
-            ),
+            ("VLC media player (LibVLC 3.0.24)", "audio stream", "VLC media player"),
+            ("VLC media player (LibVLC 3.0.24)", "01 One", "VLC media player: 01 One"),
+            ("Player (Beta)", "Playback of a tape", "Player (Beta): Playback of a tape"),
         ] {
             (s.apps[1].label, s.apps[1].media) = (label.into(), Some(media.into()));
             assert_eq!(mix(&s, &BTreeMap::new(), false).apps[1].label, name);
@@ -1353,10 +1291,7 @@ mod tests {
 
     #[test]
     fn with_boost_the_wheel_goes_on_to_150() {
-        let mut s = Sound {
-            snapshot: snap(),
-            ..Default::default()
-        };
+        let mut s = Sound { snapshot: snap(), ..Default::default() };
         s.snapshot.sinks[1].volume = 1.0;
         assert_eq!(percent(s.wheel_volume(1)), Some((41, 100)));
         s.boost = true;
@@ -1370,11 +1305,8 @@ mod tests {
         let mut s = snap();
         s.sinks[0].volume = 1.2;
         s.sinks[1].volume = 1.004;
-        s.apps[1].streams[0].channels = pipewire::Channels {
-            map: Vec::new(),
-            levels: vec![1.3],
-            shares: Vec::new(),
-        };
+        s.apps[1].streams[0].channels =
+            pipewire::Channels { map: Vec::new(), levels: vec![1.3], shares: Vec::new() };
         assert_eq!(over_full(&s), [40, 92]);
     }
 
@@ -1383,10 +1315,7 @@ mod tests {
         let icon = Canvas::new(32, 32);
         let icons = BTreeMap::from([(
             "mpv".to_string(),
-            appicons::AppIcon {
-                small: Some(Canvas::new(16, 16)),
-                large: Some(icon.clone()),
-            },
+            appicons::AppIcon { small: Some(Canvas::new(16, 16)), large: Some(icon.clone()) },
         )]);
         let m = mix(&snap(), &icons, false);
         assert_eq!(m.apps[0].icon, None);
@@ -1412,10 +1341,7 @@ mod tests {
 
     #[test]
     fn a_recent_write_stands_in_for_a_lagging_snapshot() {
-        let mut s = Sound {
-            snapshot: snap(),
-            ..Default::default()
-        };
+        let mut s = Sound { snapshot: snap(), ..Default::default() };
         s.recent.note(92, 0.7, Instant::now());
         assert_eq!(s.popup_mix().apps[1].pos, 14);
         s.recent = Default::default();
@@ -1426,14 +1352,8 @@ mod tests {
     #[test]
     fn a_popup_write_notes_each_node_of_its_channel() {
         use volumepopup::Channel;
-        let mut s = Sound {
-            snapshot: snap(),
-            ..Default::default()
-        };
-        assert_eq!(
-            s.note_volume(&Channel::App("firefox".into()), 0.3),
-            [90, 91]
-        );
+        let mut s = Sound { snapshot: snap(), ..Default::default() };
+        assert_eq!(s.note_volume(&Channel::App("firefox".into()), 0.3), [90, 91]);
         assert_eq!(s.note_volume(&Channel::Master, 0.15), [41]);
         let m = s.popup_mix();
         assert_eq!((m.master.pos, m.apps[0].pos), (3, 6));
@@ -1446,10 +1366,7 @@ mod tests {
     #[test]
     fn the_wheel_and_the_popup_count_on_from_each_others_writes() {
         use volumepopup::Channel;
-        let mut s = Sound {
-            snapshot: snap(),
-            ..Default::default()
-        };
+        let mut s = Sound { snapshot: snap(), ..Default::default() };
         s.note_volume(&Channel::Master, 0.7);
         assert_eq!(
             percent(s.wheel_volume(1)),
@@ -1463,10 +1380,7 @@ mod tests {
     #[test]
     fn a_new_output_shows_its_own_volume() {
         use volumepopup::Channel;
-        let mut s = Sound {
-            snapshot: snap(),
-            ..Default::default()
-        };
+        let mut s = Sound { snapshot: snap(), ..Default::default() };
         s.note_volume(&Channel::Master, 0.15);
         s.snapshot.default_sink = Some("hdmi".into());
         assert_eq!(s.popup_mix().master.pos, 10, "hdmi's own volume");
@@ -1504,17 +1418,9 @@ mod tests {
         assert_eq!(reads.load(Ordering::Relaxed), 0);
         s.snapshot_in(pipewire::Snapshot::default(), &mut ctx);
         s.wake(&mut ctx);
-        assert_eq!(
-            reads.load(Ordering::Relaxed),
-            0,
-            "held while the list is empty"
-        );
+        assert_eq!(reads.load(Ordering::Relaxed), 0, "held while the list is empty");
         s.push_state(Instant::now() + tray::NO_DEVICE_HOLD, &ctx.icons);
-        assert_eq!(
-            reads.load(Ordering::Relaxed),
-            1,
-            "the no-device icon asks what the theme has"
-        );
+        assert_eq!(reads.load(Ordering::Relaxed), 1, "the no-device icon asks what the theme has");
         assert!(s.speaker_missing);
     }
 
@@ -1531,11 +1437,7 @@ mod tests {
         });
         ctx.text = TextRenderer::deferred(&reprisekit::theme::FontConfig::default()).into();
         let (tx, rx) = std::sync::mpsc::channel();
-        let mut s = Sound {
-            msgs: Some(rx),
-            hidden: true,
-            ..Sound::default()
-        };
+        let mut s = Sound { msgs: Some(rx), hidden: true, ..Sound::default() };
         s.wake(&mut ctx);
         assert!(!ctx.text.has_read_fonts() && reads.load(Ordering::Relaxed) == 0);
         tx.send(reprisetray::Msg::Activate(5, 5)).unwrap();
@@ -1547,16 +1449,8 @@ mod tests {
 
     #[test]
     fn a_moment_without_a_device_keeps_the_trays_state() {
-        let mut s = Sound {
-            snapshot: snap(),
-            ..Default::default()
-        };
-        let tip = |s: &Sound| {
-            s.tray_state
-                .as_ref()
-                .map(|t| t.1.clone())
-                .unwrap_or_default()
-        };
+        let mut s = Sound { snapshot: snap(), ..Default::default() };
+        let tip = |s: &Sound| s.tray_state.as_ref().map(|t| t.1.clone()).unwrap_or_default();
         let icons = &test_ctx().icons;
         let t0 = Instant::now();
         s.push_state(t0, icons);
@@ -1584,10 +1478,7 @@ mod tests {
 
     #[test]
     fn the_handoff_waits_for_the_wake_that_shows_the_window() {
-        let handoff = reprisebus::instance::Handoff {
-            token: Some("t".into()),
-            by_key: true,
-        };
+        let handoff = reprisebus::instance::Handoff { token: Some("t".into()), by_key: true };
         let (tx, rx) = std::sync::mpsc::channel();
         let mut app = Sound {
             tray: Some(reprisetray::TrayHandle::holding(handoff.clone())),
@@ -1597,22 +1488,14 @@ mod tests {
         };
         let mut ctx = test_ctx();
         assert_eq!(app.wake(&mut ctx).activate, None);
-        tx.send(reprisetray::Rows::clicked(&tray::TrayMsg::Properties))
-            .unwrap();
-        assert_eq!(
-            app.wake(&mut ctx).activate,
-            Some((repriseapp::MAIN, handoff))
-        );
+        tx.send(reprisetray::Rows::clicked(&tray::TrayMsg::Properties)).unwrap();
+        assert_eq!(app.wake(&mut ctx).activate, Some((repriseapp::MAIN, handoff)));
     }
 
     #[test]
     fn a_double_click_on_the_icon_starts_volume_control_and_shows_no_sheet() {
         let (tx, rx) = std::sync::mpsc::channel();
-        let mut app = Sound {
-            msgs: Some(rx),
-            hidden: true,
-            ..Sound::default()
-        };
+        let mut app = Sound { msgs: Some(rx), hidden: true, ..Sound::default() };
         let mut ctx = test_ctx();
         tx.send(reprisetray::Msg::Activate(5, 5)).unwrap();
         tx.send(reprisetray::Msg::Activate(5, 5)).unwrap();
@@ -1627,12 +1510,10 @@ mod tests {
     fn a_first_click_that_opens_only_the_flyout_drops_its_handoff() {
         let (tx, rx) = std::sync::mpsc::channel();
         let mut app = Sound {
-            tray: Some(reprisetray::TrayHandle::holding(
-                reprisebus::instance::Handoff {
-                    token: Some("t".into()),
-                    by_key: false,
-                },
-            )),
+            tray: Some(reprisetray::TrayHandle::holding(reprisebus::instance::Handoff {
+                token: Some("t".into()),
+                by_key: false,
+            })),
             msgs: Some(rx),
             hidden: true,
             ..Sound::default()
@@ -1646,10 +1527,7 @@ mod tests {
     #[test]
     fn a_click_by_key_opens_the_popup_with_its_focus_mark_and_one_by_pointer_without() {
         let (tx, rx) = std::sync::mpsc::channel();
-        let handoff = |by_key| reprisebus::instance::Handoff {
-            token: Some("t".into()),
-            by_key,
-        };
+        let handoff = |by_key| reprisebus::instance::Handoff { token: Some("t".into()), by_key };
         let mut app = Sound {
             tray: Some(reprisetray::TrayHandle::holding(handoff(true))),
             msgs: Some(rx),
@@ -1701,11 +1579,7 @@ mod tests {
             let f = app.flyout.as_ref().unwrap();
             f.shown_tip(&flyout_layout(f, ctx), ctx).map(|t| t.text)
         };
-        assert_eq!(
-            drawn_tip(&mut app, &ctx),
-            None,
-            "no tip before the rest is due"
-        );
+        assert_eq!(drawn_tip(&mut app, &ctx), None, "no tip before the rest is due");
         let f = app.flyout.as_mut().unwrap();
         let (rest, _) = f.tip.as_mut().unwrap();
         rest.since -= TIP_DELAY;
@@ -1724,11 +1598,7 @@ mod tests {
         let snap = snap();
         let mic = pipewire::meters::Target::source(&snap, &snap.sources[0]).unwrap();
         let (tx, rx) = std::sync::mpsc::channel();
-        let mut s = Sound {
-            snapshot: snap.clone(),
-            msgs: Some(rx),
-            ..Sound::default()
-        };
+        let mut s = Sound { snapshot: snap.clone(), msgs: Some(rx), ..Sound::default() };
         assert_eq!(s.meter_targets(), [], "no sheet yet");
         let mut ctx = test_ctx();
         s.event(repriseapp::MAIN, Event::Focus(true), &mut ctx);
@@ -1743,21 +1613,14 @@ mod tests {
         s.event(repriseapp::MAIN, Event::Suspended(true), &mut ctx);
         s.event(repriseapp::MAIN, Event::CloseRequest, &mut ctx);
         assert_eq!(s.meter_targets(), [], "closed while minimized");
-        tx.send(reprisetray::Rows::clicked(&tray::TrayMsg::Properties))
-            .unwrap();
+        tx.send(reprisetray::Rows::clicked(&tray::TrayMsg::Properties)).unwrap();
         s.wake(&mut ctx);
-        assert!(
-            s.meter_targets().contains(&mic),
-            "reopened after closing while minimized"
-        );
+        assert!(s.meter_targets().contains(&mic), "reopened after closing while minimized");
     }
 
     #[test]
     fn closing_the_window_drops_what_was_not_applied() {
-        let mut s = Sound {
-            snapshot: snap(),
-            ..Sound::default()
-        };
+        let mut s = Sound { snapshot: snap(), ..Sound::default() };
         let mut ctx = test_ctx();
         s.event(repriseapp::MAIN, Event::Focus(true), &mut ctx);
         let sheet = s.sheet.as_mut().unwrap();
@@ -1774,10 +1637,7 @@ mod tests {
     #[test]
     fn the_popup_meters_masters_sink_and_one_stream_a_program_while_it_is_open() {
         let mut snap = snap();
-        for (i, st) in (snap.apps.iter_mut())
-            .flat_map(|a| &mut a.streams)
-            .enumerate()
-        {
+        for (i, st) in (snap.apps.iter_mut()).flat_map(|a| &mut a.streams).enumerate() {
             st.serial = Some(1000 + st.id as u64);
             st.running = i != 0;
         }
@@ -1818,10 +1678,7 @@ mod tests {
 
     #[test]
     fn without_a_recorder_the_popup_has_no_meters() {
-        let s = Sound {
-            snapshot: snap(),
-            ..Sound::default()
-        };
+        let s = Sound { snapshot: snap(), ..Sound::default() };
         assert!(!s.popup_mix().metered, "no recorders before the event loop");
     }
 
@@ -1829,10 +1686,8 @@ mod tests {
     fn the_popups_settings_link_opens_the_sound_page() {
         let mut s = Sound::default();
         let r = s.flyout_outcome(volumepopup::Event::Settings);
-        let want: Vec<std::ffi::OsString> = ["reprise-settings", "--page", "sound"]
-            .iter()
-            .map(|&a| a.into())
-            .collect();
+        let want: Vec<std::ffi::OsString> =
+            ["reprise-settings", "--page", "sound"].iter().map(|&a| a.into()).collect();
         assert_eq!(r.spawn, [want]);
     }
 
@@ -1840,9 +1695,7 @@ mod tests {
     fn a_wheel_step_leaves_the_handoff_for_the_raise() {
         let (tx, rx) = std::sync::mpsc::channel();
         let mut app = Sound {
-            tray: Some(reprisetray::TrayHandle::holding(
-                reprisebus::instance::Handoff::default(),
-            )),
+            tray: Some(reprisetray::TrayHandle::holding(reprisebus::instance::Handoff::default())),
             msgs: Some(rx),
             hidden: true,
             ..Sound::default()

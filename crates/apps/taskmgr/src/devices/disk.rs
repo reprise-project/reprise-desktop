@@ -74,9 +74,7 @@ pub fn whole(name: &str, has_device: bool, sectors: u64) -> bool {
     has_device
         && sectors > 0
         && !emmc_area
-        && !["loop", "ram", "zram", "sr"]
-            .iter()
-            .any(|p| name.starts_with(p))
+        && !["loop", "ram", "zram", "sr"].iter().any(|p| name.starts_with(p))
 }
 
 /// By name. `root` is `/` on a live system; `guest` marks a virtual machine.
@@ -152,12 +150,8 @@ fn bus_link(root: &Path, at: &Path, guest: bool) -> (Option<Link>, Option<Bottle
         return (None, None);
     };
     let names: Vec<&str> = dev.iter().filter_map(|c| c.to_str()).collect();
-    let port = (names.iter().enumerate()).find_map(|(i, c)| {
-        Some((
-            i,
-            c.strip_prefix("ata").filter(|n| n.parse::<u32>().is_ok())?,
-        ))
-    });
+    let port = (names.iter().enumerate())
+        .find_map(|(i, c)| Some((i, c.strip_prefix("ata").filter(|n| n.parse::<u32>().is_ok())?)));
     if let Some((i, n)) = port {
         return (sata_link(root, n, &names[i..]).map(Link::Sata), None);
     }
@@ -172,10 +166,7 @@ fn bus_link(root: &Path, at: &Path, guest: bool) -> (Option<Link>, Option<Bottle
         return (None, None);
     };
     let version = read_trim(&usb.join("version")).unwrap_or_default();
-    let major = version
-        .split('.')
-        .next()
-        .and_then(|m| m.parse::<u32>().ok());
+    let major = version.split('.').next().and_then(|m| m.parse::<u32>().ok());
     let usb3 = major.is_some_and(|m| m >= 3)
         || (version == "2.10"
             && std::fs::read(usb.join("bos_descriptors")).is_ok_and(|b| superspeed_capable(&b)));
@@ -194,10 +185,7 @@ fn sata_link(root: &Path, n: &str, below: &[&str]) -> Option<u32> {
     let link = (channel.map(|c| class.join(format!("link{n}.{c}"))))
         .filter(|l| l.is_dir())
         .unwrap_or_else(|| class.join(format!("link{n}")));
-    let gbps: f64 = read_trim(&link.join("sata_spd"))?
-        .strip_suffix(" Gbps")?
-        .parse()
-        .ok()?;
+    let gbps: f64 = read_trim(&link.join("sata_spd"))?.strip_suffix(" Gbps")?.parse().ok()?;
     Some((gbps * 1000.0).round() as u32)
 }
 
@@ -232,13 +220,7 @@ fn nvme_controller(at: &Path) -> Option<std::path::PathBuf> {
     if dev.join("transport").is_file() {
         return Some(dev);
     }
-    let number = |p: &Path| {
-        p.file_name()?
-            .to_str()?
-            .strip_prefix("nvme")?
-            .parse::<u32>()
-            .ok()
-    };
+    let number = |p: &Path| p.file_name()?.to_str()?.strip_prefix("nvme")?.parse::<u32>().ok();
     (std::fs::read_dir(&dev).ok()?.flatten())
         .map(|e| e.path())
         .filter(|p| p.join("transport").is_file())
@@ -308,10 +290,7 @@ mod tests {
                 io_ms: 5_687_675 + 38_947_798,
             }
         );
-        assert_eq!(
-            got["sda1"].read_sectors, 3344,
-            "a kernel with fewer fields still reads"
-        );
+        assert_eq!(got["sda1"].read_sectors, 3344, "a kernel with fewer fields still reads");
     }
 
     #[test]
@@ -329,12 +308,7 @@ mod tests {
                 }
             }
         };
-        disk(
-            "nvme0n1",
-            true,
-            2_000_409_264,
-            Some("SKHynix_HFS001TDE9X081N"),
-        );
+        disk("nvme0n1", true, 2_000_409_264, Some("SKHynix_HFS001TDE9X081N"));
         disk("vda", true, 41_943_040, None);
         disk("sr0", true, 2_097_152, Some("QEMU DVD-ROM"));
         disk("dm-0", false, 1_996_178_030, None);
@@ -368,29 +342,17 @@ mod tests {
             }
         };
         disk("mmcblk0", &[("device/type", "MMC"), ("removable", "0")]);
-        disk(
-            "mmcblk1",
-            &[("device/type", "SD"), ("queue/rotational", "1")],
-        );
+        disk("mmcblk1", &[("device/type", "SD"), ("queue/rotational", "1")]);
         disk("sda", &[("removable", "1"), ("queue/rotational", "1")]);
         disk("sdb", &[("removable", "0"), ("queue/rotational", "1")]);
         disk("sdc", &[("removable", "0"), ("queue/rotational", "0")]);
-        let kinds: Vec<Kind> = scan(root.path(), false)
-            .into_iter()
-            .map(|d| d.kind)
-            .collect();
-        assert_eq!(
-            kinds,
-            [Kind::Emmc, Kind::Sd, Kind::Removable, Kind::Hdd, Kind::Ssd]
-        );
+        let kinds: Vec<Kind> = scan(root.path(), false).into_iter().map(|d| d.kind).collect();
+        assert_eq!(kinds, [Kind::Emmc, Kind::Sd, Kind::Removable, Kind::Hdd, Kind::Ssd]);
     }
 
     /// Both paths are under `sys/devices`, linked from `sys/block` as the kernel links them.
     fn block(r: &Path, block: &str, dev: &str) {
-        let (block, dev) = (
-            r.join("sys/devices").join(block),
-            r.join("sys/devices").join(dev),
-        );
+        let (block, dev) = (r.join("sys/devices").join(block), r.join("sys/devices").join(dev));
         std::fs::create_dir_all(&block).unwrap();
         std::fs::create_dir_all(&dev).unwrap();
         std::fs::write(block.join("size"), "1000\n").unwrap();
@@ -419,17 +381,11 @@ mod tests {
             r,
             &[
                 (&at(&ctrl, "transport"), "pcie"),
-                (
-                    &at(&pci, "current_link_speed"),
-                    &format!("{} GT/s PCIe", now.0),
-                ),
+                (&at(&pci, "current_link_speed"), &format!("{} GT/s PCIe", now.0)),
                 (&at(&pci, "current_link_width"), &now.1.to_string()),
                 (&at(&pci, "max_link_speed"), &format!("{} GT/s PCIe", max.0)),
                 (&at(&pci, "max_link_width"), &max.1.to_string()),
-                (
-                    &at(&bridge, "max_link_speed"),
-                    &format!("{} GT/s PCIe", slot.0),
-                ),
+                (&at(&bridge, "max_link_speed"), &format!("{} GT/s PCIe", slot.0)),
                 (&at(&bridge, "max_link_width"), &slot.1.to_string()),
             ],
         );
@@ -438,16 +394,11 @@ mod tests {
     }
 
     fn links(r: &Path, guest: bool) -> Vec<(String, Option<Link>, Option<Bottleneck>)> {
-        (scan(r, guest).into_iter())
-            .map(|d| (d.name, d.link, d.bottleneck))
-            .collect()
+        (scan(r, guest).into_iter()).map(|d| (d.name, d.link, d.bottleneck)).collect()
     }
 
     fn pcie(now: pcie::Link, max: pcie::Link) -> Option<Link> {
-        Some(Link::Pcie {
-            now,
-            max: Some(max),
-        })
+        Some(Link::Pcie { now, max: Some(max) })
     }
 
     #[test]
@@ -462,11 +413,7 @@ mod tests {
         let slot = |slot, drive| Some(Bottleneck::Slot { slot, drive });
         let want = [
             ("nvme1n1".into(), pcie((4, 4), (4, 4)), None),
-            (
-                "nvme2n1".into(),
-                pcie((4, 2), (4, 4)),
-                Some(Bottleneck::Lanes { now: 2, of: 4 }),
-            ),
+            ("nvme2n1".into(), pcie((4, 2), (4, 4)), Some(Bottleneck::Lanes { now: 2, of: 4 })),
             ("nvme3n1".into(), pcie((3, 4), (4, 4)), slot((3, 4), (4, 4))),
             ("nvme4n1".into(), pcie((1, 4), (4, 4)), None),
             ("nvme5n1".into(), pcie((4, 2), (4, 4)), slot((4, 2), (4, 4))),
@@ -477,11 +424,7 @@ mod tests {
             "a link slower on all its lanes may be idling; a narrow slot is not a narrow link"
         );
         let guest: Vec<_> = want.into_iter().map(|(n, l, _)| (n, l, None)).collect();
-        assert_eq!(
-            links(r, true),
-            guest,
-            "a virtual machine's slots are not real"
-        );
+        assert_eq!(links(r, true), guest, "a virtual machine's slots are not real");
     }
 
     #[test]
@@ -525,10 +468,7 @@ mod tests {
         assert!(!superspeed_capable(&bos(false)));
         let cut = &bos(true)[..14];
         assert!(!superspeed_capable(cut), "a capability cut short");
-        assert!(
-            !superspeed_capable(&[5, 0x0f, 0xff, 0xff, 1, 0, 0x10, 0x03]),
-            "a zero length"
-        );
+        assert!(!superspeed_capable(&[5, 0x0f, 0xff, 0xff, 1, 0, 0x10, 0x03]), "a zero length");
         assert!(!superspeed_capable(&[5, 0x0f]), "a header cut short");
     }
 

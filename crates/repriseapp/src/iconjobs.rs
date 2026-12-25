@@ -115,15 +115,13 @@ impl Host {
         for batch in names.chunks(THEME_JOB) {
             let (job_theme, job) = (theme.clone(), batch.to_vec());
             let tx = self.portal_done.clone();
-            let spawned = std::thread::Builder::new()
-                .name("theme icons".into())
-                .spawn(move || {
-                    let art = load_all(job, |n, px| load_icon(&job_theme, n, px, scale));
-                    let _ = tx.send(Box::new(move |host: &mut Host| {
-                        host.ctx.icons.put_icons_at(&job_theme, art, scale);
-                        host.ctx.wake.wake();
-                    }));
-                });
+            let spawned = std::thread::Builder::new().name("theme icons".into()).spawn(move || {
+                let art = load_all(job, |n, px| load_icon(&job_theme, n, px, scale));
+                let _ = tx.send(Box::new(move |host: &mut Host| {
+                    host.ctx.icons.put_icons_at(&job_theme, art, scale);
+                    host.ctx.wake.wake();
+                }));
+            });
             if let Err(e) = spawned {
                 log::warn!("cannot spawn an icon thread ({e}); theme icons decode on the loop");
                 let art = load_all(batch.to_vec(), |n, px| load_icon(&theme, n, px, scale));
@@ -135,9 +133,8 @@ impl Host {
             let tx = self.portal_done.clone();
             self.icon_jobs.ask(&FILES, (file.clone(), px), move || {
                 Box::new(move || {
-                    let art = load_all(vec![(file, px)], |f, px| {
-                        decode_file(Path::new(f), px, scale)
-                    });
+                    let art =
+                        load_all(vec![(file, px)], |f, px| decode_file(Path::new(f), px, scale));
                     let _ = tx.send(Box::new(move |host: &mut Host| {
                         for (file, px, _) in &art {
                             host.icon_jobs.files.remove(&(file.clone(), *px));
@@ -176,17 +173,10 @@ mod tests {
         let key = ("/icons/app.png".to_string(), 32);
         let (done, decoded) = channel();
         crate::pool::FAIL_SPAWNS.set(true);
-        jobs.ask(pool, key.clone(), || {
-            Box::new(move || done.send(()).unwrap())
-        });
+        jobs.ask(pool, key.clone(), || Box::new(move || done.send(()).unwrap()));
         crate::pool::FAIL_SPAWNS.set(false);
-        assert!(
-            decoded.recv_timeout(Duration::from_millis(50)).is_err(),
-            "no thread, no decode"
-        );
-        jobs.ask(pool, key, || {
-            unreachable!("a key in hand queues no second decode")
-        });
+        assert!(decoded.recv_timeout(Duration::from_millis(50)).is_err(), "no thread, no decode");
+        jobs.ask(pool, key, || unreachable!("a key in hand queues no second decode"));
         decoded
             .recv_timeout(Duration::from_secs(60))
             .expect("asking again starts the waiting decode");

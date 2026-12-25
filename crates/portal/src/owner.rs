@@ -36,10 +36,7 @@ pub fn connect() -> Result<Compositor, String> {
     let exe = std::fs::read_link(format!("/proc/{pid}/exe"))
         .map_err(|e| format!("compositor {pid}: {e}"))?;
     if !is_reprise_exe(&exe) {
-        return Err(format!(
-            "the compositor on {display} is {}, not Reprise",
-            exe.display()
-        ));
+        return Err(format!("the compositor on {display} is {}, not Reprise", exe.display()));
     }
     Ok(Compositor { stream, pid })
 }
@@ -48,20 +45,18 @@ pub fn connect() -> Result<Compositor, String> {
 /// name go, and a later call starts a portal that checks again.
 pub fn exit_with(c: Compositor) {
     let mut stream = c.stream;
-    let spawned = std::thread::Builder::new()
-        .name("compositor watch".into())
-        .spawn(move || {
-            // The portal never speaks on this connection, so nothing arrives before end-of-file.
-            let mut buf = [0u8; 64];
-            loop {
-                match stream.read(&mut buf) {
-                    Ok(0) | Err(_) => break,
-                    Ok(_) => {}
-                }
+    let spawned = std::thread::Builder::new().name("compositor watch".into()).spawn(move || {
+        // The portal never speaks on this connection, so nothing arrives before end-of-file.
+        let mut buf = [0u8; 64];
+        loop {
+            match stream.read(&mut buf) {
+                Ok(0) | Err(_) => break,
+                Ok(_) => {}
             }
-            log::info!("the compositor is gone; the session is over");
-            std::process::exit(0);
-        });
+        }
+        log::info!("the compositor is gone; the session is over");
+        std::process::exit(0);
+    });
     if let Err(e) = spawned {
         log::warn!("compositor watch: {e}; the portal outlives its compositor");
     }
@@ -85,9 +80,7 @@ fn is_reprise_exe(exe: &Path) -> bool {
 }
 
 fn names_reprise(desktops: &str) -> bool {
-    desktops
-        .split(':')
-        .any(|d| d.eq_ignore_ascii_case("reprise"))
+    desktops.split(':').any(|d| d.eq_ignore_ascii_case("reprise"))
 }
 
 fn environ_value(environ: &[u8], key: &str) -> Option<String> {
@@ -141,12 +134,7 @@ pub fn release_frontend() {
         manager.as_deref().unwrap_or("no desktop")
     );
     let restarted = std::process::Command::new("systemctl")
-        .args([
-            "--user",
-            "--no-block",
-            "try-restart",
-            "xdg-desktop-portal.service",
-        ])
+        .args(["--user", "--no-block", "try-restart", "xdg-desktop-portal.service"])
         .status();
     if let Err(e) = restarted {
         log::warn!("systemctl: {e}");
@@ -183,10 +171,7 @@ mod tests {
             socket_path("wayland-1", Some("/run/user/1000")),
             Some(PathBuf::from("/run/user/1000/wayland-1"))
         );
-        assert_eq!(
-            socket_path("/tmp/w/sock", None),
-            Some(PathBuf::from("/tmp/w/sock"))
-        );
+        assert_eq!(socket_path("/tmp/w/sock", None), Some(PathBuf::from("/tmp/w/sock")));
         assert_eq!(socket_path("wayland-1", None), None);
         assert_eq!(socket_path("wayland-1", Some("")), None);
         assert_eq!(socket_path("", Some("/run/user/1000")), None);
@@ -217,10 +202,7 @@ mod tests {
     #[test]
     fn environ_and_show_environment_give_the_desktop() {
         let environ = b"HOME=/home/u\0XDG_CURRENT_DESKTOP=reprise\0XDG_CURRENT_DESKTOP_X=1\0";
-        assert_eq!(
-            environ_value(environ, "XDG_CURRENT_DESKTOP"),
-            Some("reprise".into())
-        );
+        assert_eq!(environ_value(environ, "XDG_CURRENT_DESKTOP"), Some("reprise".into()));
         assert_eq!(environ_value(environ, "XDG_SESSION_TYPE"), None);
         let shown = "HOME=/home/u\nXDG_CURRENT_DESKTOP=KDE\nXDG_SESSION_TYPE=wayland\n";
         assert_eq!(manager_desktop(shown), Some("KDE".into()));

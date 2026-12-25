@@ -48,12 +48,7 @@ impl TextRenderer {
         let glyphs = (self.pens(text, bold, size_px, 1, pen).iter())
             .map(|p| {
                 let (face, gid) = self.outline_of(p.piece, bold, size_px)?;
-                Some(OutlineGlyph {
-                    bytes: p.at..p.at + p.len,
-                    pen: p.pen,
-                    face,
-                    gid,
-                })
+                Some(OutlineGlyph { bytes: p.at..p.at + p.len, pen: p.pen, face, gid })
             })
             .collect::<Option<Vec<_>>>()?;
         Some(OutlineRun {
@@ -69,9 +64,8 @@ impl TextRenderer {
 
     /// As [`TextRenderer::with_piece`] picks it.
     fn outline_of(&self, piece: Piece, bold: bool, size_px: u32) -> Option<(FaceFile, u32)> {
-        let smooth = self.with_piece(piece, bold, size_px, 1, |g| {
-            g.colour.is_none().then_some(g.smooth)
-        })??;
+        let smooth =
+            self.with_piece(piece, bold, size_px, 1, |g| g.colour.is_none().then_some(g.smooth))??;
         let px = self.face_px(size_px);
         let (ch, lang) = match piece {
             Piece::Char(ch) => (ch, None),
@@ -132,9 +126,8 @@ impl EmbedFace {
 
     /// The face's own, else its family name with the spaces taken out.
     pub fn postscript_name(&self) -> String {
-        let name = (self.face.postscript_name())
-            .or_else(|| self.face.family_name())
-            .unwrap_or_default();
+        let name =
+            (self.face.postscript_name()).or_else(|| self.face.family_name()).unwrap_or_default();
         name.chars().filter(|c| c.is_ascii_graphic()).collect()
     }
 
@@ -297,9 +290,7 @@ mod tests {
     fn a_run_s_glyphs_sit_where_the_raster_draw_puts_their_pens() {
         let t = renderer("Noto Sans");
         let rect = Rect::new(10, 20, 900, 60);
-        let run = t
-            .outlines(rect, "Aé ő", false, Align::Left, 40)
-            .expect("Noto Sans has outlines");
+        let run = t.outlines(rect, "Aé ő", false, Align::Left, 40).expect("Noto Sans has outlines");
         assert_eq!(run.baseline, t.baseline(rect, false, 40).unwrap());
         assert_eq!(run.slant, 0.0);
         let bytes: Vec<_> = run.glyphs.iter().map(|g| g.bytes.clone()).collect();
@@ -350,11 +341,7 @@ mod tests {
         let (on, c) = (|x, y| ((x, y), Tag::On), |x, y| ((x, y), Tag::Cubic));
         let mut out = Vec::new();
         let contour = [on(0.0, 0.0), c(5.0, 0.0), c(10.0, 5.0), on(10.0, 10.0)];
-        contour_segments(
-            &[&contour[..], &[c(5.0, 10.0), c(0.0, 5.0)]].concat(),
-            &mut out,
-        )
-        .unwrap();
+        contour_segments(&[&contour[..], &[c(5.0, 10.0), c(0.0, 5.0)]].concat(), &mut out).unwrap();
         assert_eq!(
             out,
             vec![
@@ -363,11 +350,7 @@ mod tests {
                 Segment::Cubic((5.0, 10.0), (0.0, 5.0), (0.0, 0.0)),
             ]
         );
-        assert_eq!(
-            contour_segments(&contour[..2], &mut out),
-            None,
-            "a lone cubic control"
-        );
+        assert_eq!(contour_segments(&contour[..2], &mut out), None, "a lone cubic control");
     }
 
     #[test]
@@ -419,27 +402,18 @@ mod tests {
     fn a_colour_emoji_has_no_outline() {
         let t = renderer("Noto Sans");
         let rect = Rect::new(0, 0, 500, 60);
-        assert_eq!(
-            t.outlines(rect, "a \u{1F600}", false, Align::Left, 40),
-            None
-        );
+        assert_eq!(t.outlines(rect, "a \u{1F600}", false, Align::Left, 40), None);
     }
 
     #[test]
     fn an_italic_drawn_upright_slants_and_a_real_italic_does_not() {
         let t = renderer("Noto Sans");
         let rect = Rect::new(0, 0, 500, 60);
-        let run = t
-            .italic()
-            .outlines(rect, "a", false, Align::Left, 40)
-            .unwrap();
+        let run = t.italic().outlines(rect, "a", false, Align::Left, 40).unwrap();
         assert_eq!(run.slant, 0.0, "Noto Sans has an italic face");
         assert!(run.glyphs[0].face.0.ends_with("NotoSans-Italic.ttf"));
         let t = renderer("Tahoma");
-        let run = t
-            .italic()
-            .outlines(rect, "a", false, Align::Left, 40)
-            .unwrap();
+        let run = t.italic().outlines(rect, "a", false, Align::Left, 40).unwrap();
         assert_eq!(run.slant, 0.25, "Tahoma has none");
     }
 

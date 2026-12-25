@@ -29,11 +29,7 @@ pub struct Program {
 
 impl Program {
     pub fn this() -> Program {
-        Program {
-            path: "/proc/self/exe".into(),
-            arg0: crate::PROGRAM.into(),
-            lead: Vec::new(),
-        }
+        Program { path: "/proc/self/exe".into(), arg0: crate::PROGRAM.into(), lead: Vec::new() }
     }
 }
 
@@ -45,10 +41,8 @@ pub struct Deadlines {
     pub page: Duration,
 }
 
-pub const DEADLINES: Deadlines = Deadlines {
-    open: Duration::from_secs(30),
-    page: Duration::from_secs(20),
-};
+pub const DEADLINES: Deadlines =
+    Deadlines { open: Duration::from_secs(30), page: Duration::from_secs(20) };
 
 /// How often a wait asks whether its page is still wanted.
 const STOP_POLL: Duration = Duration::from_millis(50);
@@ -103,14 +97,7 @@ impl Session {
         deadlines: Deadlines,
     ) -> Result<Session, OpenError> {
         let password = Password::default();
-        Session::open_unless(
-            program,
-            args,
-            file,
-            &password,
-            deadlines,
-            &AtomicBool::new(false),
-        )
+        Session::open_unless(program, args, file, &password, deadlines, &AtomicBool::new(false))
     }
 
     /// Once `stop` is set the renderer is killed and this is [`OpenError::Lost`].
@@ -163,11 +150,7 @@ impl Session {
             let late = Bad::Io(io::ErrorKind::TimedOut.into());
             return Err(OpenError::Lost(s.end(&late)));
         }
-        let read = proto::read_opened(&mut Timed {
-            out: &mut s.output,
-            end,
-            stop: Some(stop),
-        });
+        let read = proto::read_opened(&mut Timed { out: &mut s.output, end, stop: Some(stop) });
         if stop.load(Ordering::Relaxed) && !matches!(read, Ok(Ok(_))) {
             s.stopped();
             return Err(OpenError::Lost("stopped".into()));
@@ -206,14 +189,8 @@ impl Session {
     /// Pages `pages` copied into a print job, their objects numbered from `first`.
     pub fn copy(&mut self, pages: Range<u32>, first: u32) -> Result<Copied, PageError> {
         let n = pages.len();
-        let request = Request::Copy {
-            from: pages.start,
-            to: pages.end,
-            first,
-        };
-        self.exchange(request, &AtomicBool::new(false), |r| {
-            proto::read_copied(r, n)
-        })
+        let request = Request::Copy { from: pages.start, to: pages.end, first };
+        self.exchange(request, &AtomicBool::new(false), |r| proto::read_copied(r, n))
     }
 
     fn exchange<T>(
@@ -229,11 +206,7 @@ impl Session {
         let read = write_until(&mut self.input, &request.to_bytes(), end, stop)
             .map_err(Bad::Io)
             .and_then(|()| {
-                let mut timed = Timed {
-                    out: &mut self.output,
-                    end,
-                    stop: Some(stop),
-                };
+                let mut timed = Timed { out: &mut self.output, end, stop: Some(stop) };
                 reply(&mut timed)
             });
         match read {
@@ -350,11 +323,7 @@ fn ready(fd: RawFd, events: i16, end: Instant, stop: Option<&AtomicBool>) -> io:
         if stop.is_some() {
             left = left.min(STOP_POLL);
         }
-        let mut p = libc::pollfd {
-            fd,
-            events,
-            revents: 0,
-        };
+        let mut p = libc::pollfd { fd, events, revents: 0 };
         let ms = left.as_millis().clamp(1, i32::MAX as u128) as i32;
         // SAFETY: one live pollfd.
         match unsafe { libc::poll(&mut p, 1, ms) } {

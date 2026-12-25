@@ -12,19 +12,7 @@ fn render_key_aid_preview() {
             let mut d = Dialog::key_aid_prompt(aid, true);
             d.fit(&theme, &text, 1);
             let l = DialogLayout::compute(&theme, &d);
-            draw_at(
-                &theme,
-                &text,
-                &l,
-                None,
-                None,
-                &d,
-                None,
-                Cues::ALL,
-                true,
-                None,
-                None,
-            )
+            draw_at(&theme, &text, &l, None, None, &d, None, Cues::ALL, true, None, None)
         })
         .collect();
     let mut out = Canvas::new(410, 2 * 163 + 8);
@@ -37,10 +25,9 @@ fn render_key_aid_preview() {
 #[test]
 #[ignore = "preview for scripts/pixels-unchanged.sh"]
 fn render_dialogs_preview() {
-    for (theme, name) in [
-        (Theme::default(), "dialogs-preview.png"),
-        (blue(), "dialogs-blue-preview.png"),
-    ] {
+    for (theme, name) in
+        [(Theme::default(), "dialogs-preview.png"), (blue(), "dialogs-blue-preview.png")]
+    {
         dialogs_preview(&theme, name);
     }
 }
@@ -56,14 +43,8 @@ fn dialogs_preview(theme: &Theme, file: &str) {
     let dialogs = [
         (Dialog::run(&history()), false),
         (Dialog::run(&history()), true),
-        (
-            Dialog::confirm_hide(crate::desktop::Place::Computer, "Computer"),
-            false,
-        ),
-        (
-            Dialog::end_program("signal-desktop", crate::hang::Proc::bare(1234)),
-            false,
-        ),
+        (Dialog::confirm_hide(crate::desktop::Place::Computer, "Computer"), false),
+        (Dialog::end_program("signal-desktop", crate::hang::Proc::bare(1234)), false),
         (log_off(), false),
         (turn_off(), false),
     ];
@@ -77,10 +58,7 @@ fn dialogs_preview(theme: &Theme, file: &str) {
             let d = &d;
             let l = DialogLayout::compute(&theme, d);
             let icon = d.icon.as_deref().and_then(|n| icons.get(n, ICON_PX));
-            let caption = d
-                .icon
-                .as_deref()
-                .and_then(|n| icons.get(n, theme.icon_size()));
+            let caption = d.icon.as_deref().and_then(|n| icons.get(n, theme.icon_size()));
             let c = draw_at(
                 &theme,
                 &text,

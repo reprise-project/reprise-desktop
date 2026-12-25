@@ -6,9 +6,8 @@ pub use reprisekit::controls::hotkey::Refused;
 pub use reprisekit::keycap::{Mouse, key_known, key_name, key_text, keysym};
 use reprisekit::tr;
 
-pub const MODIFIERS: &[&str] = &[
-    "super", "logo", "mod4", "win", "ctrl", "control", "alt", "mod1", "shift",
-];
+pub const MODIFIERS: &[&str] =
+    &["super", "logo", "mod4", "win", "ctrl", "control", "alt", "mod1", "shift"];
 
 /// Why `keys` would not bind, in words for an error box.
 pub fn check(keys: &str) -> Result<(), String> {
@@ -17,10 +16,7 @@ pub fn check(keys: &str) -> Result<(), String> {
     if key.is_empty() {
         return Err(ends_in_a_key());
     }
-    if mods
-        .iter()
-        .any(|m| !MODIFIERS.contains(&m.to_ascii_lowercase().as_str()))
-    {
+    if mods.iter().any(|m| !MODIFIERS.contains(&m.to_ascii_lowercase().as_str())) {
         return Err(tr!("keys-bad-modifier"));
     }
     if let Some(m) = Mouse::named(key) {
@@ -644,10 +640,7 @@ mod tests {
         let left_right = Err("The left and right buttons never start a shortcut.".into());
         assert_eq!(check("Super+Button1"), left_right);
         assert_eq!(check("Ctrl+Button3"), left_right);
-        assert!(
-            check("Super+Button4").is_err(),
-            "the X11 wheel buttons are WheelUp and on"
-        );
+        assert!(check("Super+Button4").is_err(), "the X11 wheel buttons are WheelUp and on");
         assert_eq!(check("Super+Left"), Ok(()), "Left is the arrow key");
         assert_eq!(mouse("Super+Left"), None);
     }
@@ -716,10 +709,7 @@ mod tests {
         assert!(reserved("XF86AudioPlay"));
         assert!(reserved("Ctrl+Alt+XF86Switch_VT_1"));
         assert!(!reserved("Pause"));
-        assert!(
-            !reserved("Ctrl+XF86AudioPlay"),
-            "a media key with a modifier is free"
-        );
+        assert!(!reserved("Ctrl+XF86AudioPlay"), "a media key with a modifier is free");
         assert!(!reserved("Super+Escape"));
         assert!(reserved("Ctrl+Alt+F1"), "Ctrl+Alt+F1 switches the VT");
         assert!(reserved("alt+control+f12"));
@@ -741,10 +731,7 @@ mod tests {
         assert!(same("Shift+Alt+x", "Alt+Shift+x"));
         assert!(!same("Prior", "Next"));
         assert!(!same("Ctrl+Prior", "Prior"));
-        assert!(
-            !same("Bogus+x", "Bogus+x"),
-            "an unknown modifier binds nothing"
-        );
+        assert!(!same("Bogus+x", "Bogus+x"), "an unknown modifier binds nothing");
         assert!(!same("Nope", "Nope"), "an unknown key binds nothing");
     }
 
@@ -829,31 +816,20 @@ mod tests {
         assert!(out.contains(&("Super+q", "close")));
         assert!(out.contains(&("Super+x", "close")));
         let out = run(&[("Super+x", "close"), ("Super+q", NONE)]);
-        assert!(
-            !out.contains(&("Super+q", "close")),
-            "none frees the old chord"
-        );
+        assert!(!out.contains(&("Super+q", "close")), "none frees the old chord");
         assert!(out.contains(&("Super+x", "close")));
     }
 
     #[test]
     fn an_old_full_list_gains_a_default_it_lacks() {
-        let old: Vec<_> = (DEFAULTS.iter().copied())
-            .filter(|&(k, _)| k != "Super+Tab")
-            .collect();
+        let old: Vec<_> = (DEFAULTS.iter().copied()).filter(|&(k, _)| k != "Super+Tab").collect();
         assert_eq!(run(&old), DEFAULTS);
     }
 
     #[test]
     fn every_action_has_a_heading_and_a_plain_name() {
-        assert_eq!(
-            describe("toggleframe"),
-            Some((WINDOWS, "Hide or show the frame".into()))
-        );
-        assert_eq!(
-            describe("exit"),
-            Some((SYSTEM, "Log off without asking".into()))
-        );
+        assert_eq!(describe("toggleframe"), Some((WINDOWS, "Hide or show the frame".into())));
+        assert_eq!(describe("exit"), Some((SYSTEM, "Log off without asking".into())));
         assert_eq!(
             describe("desktop-carry-prev"),
             Some((DESKTOPS, "Take the window to the previous one".into()))
@@ -863,16 +839,8 @@ mod tests {
             Some("Screenshot of an area".into())
         );
         assert_eq!(describe("spawn"), None);
-        let headings = [
-            WINDOWS,
-            DESKTOPS,
-            LAUNCH,
-            SCREENSHOTS,
-            MEDIA,
-            ACCESSIBILITY,
-            SYSTEM,
-            PROGRAMS,
-        ];
+        let headings =
+            [WINDOWS, DESKTOPS, LAUNCH, SCREENSHOTS, MEDIA, ACCESSIBILITY, SYSTEM, PROGRAMS];
         let mut ids = std::collections::HashSet::new();
         for (id, heading) in ACTION_NAMES {
             assert!(headings.contains(heading), "{id}: {heading}");

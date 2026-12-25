@@ -216,26 +216,19 @@ impl State {
     }
 
     pub(super) fn window_lies(&self, w: WindowId) -> Option<Under> {
-        self.win(w).map(|x| Under {
-            what: At::Window(w),
-            frame: x.frame_rect(),
-        })
+        self.win(w).map(|x| Under { what: At::Window(w), frame: x.frame_rect() })
     }
 
     pub(super) fn dialog_lies(&self, index: usize) -> Option<Under> {
-        self.dialogs.views.get(index).map(|v| Under {
-            what: At::Dialog(v.id),
-            frame: v.rect(),
-        })
+        self.dialogs.views.get(index).map(|v| Under { what: At::Dialog(v.id), frame: v.rect() })
     }
 
     /// Whether another window or box than before is under the pointer, or it lies elsewhere.
     fn note_under(&mut self, hit: &Hit, slid: bool) -> bool {
         let under = match *hit {
-            Hit::Surface {
-                window: Some(w), ..
+            Hit::Surface { window: Some(w), .. } | Hit::Frame { window: w, .. } => {
+                self.window_lies(w)
             }
-            | Hit::Frame { window: w, .. } => self.window_lies(w),
             Hit::Dialog { index, .. } => self.dialog_lies(index),
             _ => None,
         };
@@ -286,14 +279,10 @@ impl State {
         let shape = match *hit {
             // A client that has the pointer already set its own.
             Hit::Surface { .. } if self.focus_holds(focus.as_ref().map(|f| &f.0)) => None,
-            Hit::Frame {
-                hit: FrameHit::Resize(e),
-                ..
-            } => Some(e.cursor_name()),
-            Hit::Taskbar {
-                hit: TaskbarHit::Resize,
-                ..
-            } => Some(crate::taskbar::size_cursor(self.config.taskbar.position)),
+            Hit::Frame { hit: FrameHit::Resize(e), .. } => Some(e.cursor_name()),
+            Hit::Taskbar { hit: TaskbarHit::Resize, .. } => {
+                Some(crate::taskbar::size_cursor(self.config.taskbar.position))
+            }
             Hit::MiniView { part, .. } => Some(crate::miniview::cursor(part)),
             Hit::Overview { .. } if self.overview_dragging() => Some("move"),
             Hit::Dialog { index, button } => {
@@ -330,9 +319,7 @@ impl State {
         let window = match self.scene.find_data(h.node).map(|(_, owner)| *owner) {
             Some(SceneOwner::Window(w)) => Some(w),
             Some(SceneOwner::Desktop) => {
-                return Hit::Desktop {
-                    index: self.desktop_hit(pos.x, pos.y),
-                };
+                return Hit::Desktop { index: self.desktop_hit(pos.x, pos.y) };
             }
             Some(SceneOwner::DeskWidget(kind)) => return Hit::DeskWidget { kind },
             // A node of no one's: the wallpaper, part of the empty desktop.
@@ -346,31 +333,20 @@ impl State {
             // Its buffer lets the pointer through; never reached.
             Some(SceneOwner::Debug | SceneOwner::KeySheet) => None,
             Some(SceneOwner::Dialog(index)) => {
-                return Hit::Dialog {
-                    index,
-                    button: self.dialog_hit(index, pos.x, pos.y),
-                };
+                return Hit::Dialog { index, button: self.dialog_hit(index, pos.x, pos.y) };
             }
             Some(SceneOwner::Launcher) => {
-                return Hit::Launcher {
-                    hit: self.launcher_hit(pos.x, pos.y),
-                };
+                return Hit::Launcher { hit: self.launcher_hit(pos.x, pos.y) };
             }
             Some(SceneOwner::StartPanel) => {
-                return Hit::StartPanel {
-                    spot: self.start_panel_hit(pos.x, pos.y),
-                };
+                return Hit::StartPanel { spot: self.start_panel_hit(pos.x, pos.y) };
             }
             Some(SceneOwner::Osd) => return Hit::Osd,
             Some(SceneOwner::Switcher) => {
-                return Hit::Switcher {
-                    cell: self.switcher_hit(pos.x, pos.y),
-                };
+                return Hit::Switcher { cell: self.switcher_hit(pos.x, pos.y) };
             }
             Some(SceneOwner::Overview) => {
-                return Hit::Overview {
-                    spot: self.overview_hit(pos.x, pos.y),
-                };
+                return Hit::Overview { spot: self.overview_hit(pos.x, pos.y) };
             }
             Some(SceneOwner::TrayFlyout) => {
                 let cell = crate::trayflyout::hit(self, pos.x, pos.y);
@@ -395,14 +371,10 @@ impl State {
             Some(SceneOwner::Notification) => return Hit::Notification,
             Some(SceneOwner::NotifyCenter) => return Hit::NotifyCenter,
             Some(SceneOwner::ClipView) => {
-                return Hit::ClipView {
-                    hit: self.clipview_hit(pos.x, pos.y),
-                };
+                return Hit::ClipView { hit: self.clipview_hit(pos.x, pos.y) };
             }
             Some(SceneOwner::EmojiView) => {
-                return Hit::EmojiView {
-                    hit: self.emoji_hit(pos.x, pos.y),
-                };
+                return Hit::EmojiView { hit: self.emoji_hit(pos.x, pos.y) };
             }
             Some(SceneOwner::Calendar) => {
                 let hit = crate::calendarview::hit(self, pos.x, pos.y);
@@ -419,11 +391,7 @@ impl State {
             None => None,
         };
         if let Some(surface) = h.surface {
-            return Hit::Surface {
-                surface,
-                origin: h.origin,
-                window,
-            };
+            return Hit::Surface { surface, origin: h.origin, window };
         }
         match window.and_then(|w| self.win(w)) {
             Some(w) => {
@@ -465,11 +433,7 @@ impl State {
         pointer.motion(
             self,
             focus,
-            &MotionEvent {
-                location: pos,
-                serial: SERIAL_COUNTER.next_serial(),
-                time,
-            },
+            &MotionEvent { location: pos, serial: SERIAL_COUNTER.next_serial(), time },
         );
         pointer.frame(self);
     }
@@ -524,13 +488,7 @@ impl State {
             return None;
         }
         match self.interaction {
-            Interaction::Move {
-                window,
-                mut dx,
-                mut dy,
-                press,
-                ..
-            } => {
+            Interaction::Move { window, mut dx, mut dy, press, .. } => {
                 self.pointer_motion(None, pos, time);
                 let (cx, cy) = (pos.x, pos.y);
                 let slop = f64::from(crate::desktop::DRAG_PX);
@@ -546,10 +504,7 @@ impl State {
                 if let Some((ndx, ndy)) = self.unfit_for_move(window, (cx, cy), press) {
                     dx = ndx;
                     dy = ndy;
-                    if let Interaction::Move {
-                        dx: idx, dy: idy, ..
-                    } = &mut self.interaction
-                    {
+                    if let Interaction::Move { dx: idx, dy: idy, .. } = &mut self.interaction {
                         *idx = ndx;
                         *idy = ndy;
                     }
@@ -565,15 +520,7 @@ impl State {
                 crate::shakeview::motion(self, window, pos);
                 return None;
             }
-            Interaction::Resize {
-                window,
-                edges,
-                start,
-                cx,
-                cy,
-                keyboard,
-                ..
-            } => {
+            Interaction::Resize { window, edges, start, cx, cy, keyboard, .. } => {
                 self.pointer_motion(None, pos, time);
                 if keyboard.is_some() && edges == Edges::NONE {
                     // A keyboard size with no side yet takes the side the pointer heads for.
@@ -589,14 +536,10 @@ impl State {
                 self.pointer_motion(None, pos, time);
                 // Off it the held button pops up, and no other caption button lights up until the
                 // release.
-                let hit = self
-                    .win(window)
-                    .map(|w| w.hit_at(pos.x, pos.y, &self.config.theme.metrics))?;
+                let hit =
+                    self.win(window).map(|w| w.hit_at(pos.x, pos.y, &self.config.theme.metrics))?;
                 let held = reprisekit::frame::held_button(hit, button);
-                self.frame_hover(
-                    Some(window),
-                    held.map_or(FrameHit::Outside, FrameHit::Button),
-                );
+                self.frame_hover(Some(window), held.map_or(FrameHit::Outside, FrameHit::Button));
                 if self.win(window).is_some_and(|w| w.pressed != held) {
                     if let Some(w) = self.win_mut(window) {
                         w.pressed = held;
@@ -726,10 +669,7 @@ impl State {
             Hit::Taskbar { .. }
                 | Hit::Dialog { .. }
                 | Hit::Desktop { index: Some(_) }
-                | Hit::Frame {
-                    hit: FrameHit::Button(_),
-                    ..
-                }
+                | Hit::Frame { hit: FrameHit::Button(_), .. }
                 | Hit::StartPanel { spot: Some(_) }
         ) {
             crate::tooltip::hide(self);
@@ -741,10 +681,7 @@ impl State {
             self.desktop_point(None);
         }
         let over_caption = match hit {
-            Hit::Frame {
-                window,
-                hit: FrameHit::Title,
-            } => Some(window),
+            Hit::Frame { window, hit: FrameHit::Title } => Some(window),
             _ => None,
         };
         self.tab_hover(over_caption, pos.x, pos.y);
@@ -785,9 +722,7 @@ impl State {
         // cursor.
         if let Some(held) = self.click_grab_surface() {
             let focus = match &hit {
-                Hit::Surface {
-                    surface, origin, ..
-                } if *surface == held => Some((held, *origin)),
+                Hit::Surface { surface, origin, .. } if *surface == held => Some((held, *origin)),
                 _ => None,
             };
             self.pointer_motion(focus, pos, time);

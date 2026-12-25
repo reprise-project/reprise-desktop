@@ -41,12 +41,7 @@ pub fn title_rect(st: &Style, p: &Paint, r: Rect, ptr: Interaction, sorted: bool
     let push = if state == State::Pressed { p.s } else { 0 };
     let after = sorted && !p.look.controls_at_100().header_arrow_over;
     let dx = if after { SORTED_DX * p.s } else { 0 };
-    Some(Rect::new(
-        t.x + push + dx,
-        t.y + push,
-        t.width - dx,
-        t.height,
-    ))
+    Some(Rect::new(t.x + push + dx, t.y + push, t.width - dx, t.height))
 }
 
 fn item_state(has_checked: bool, ptr: Interaction, sorted: bool) -> State {
@@ -57,8 +52,7 @@ fn item_state(has_checked: bool, ptr: Interaction, sorted: bool) -> State {
 }
 
 pub fn sort_arrow_width(st: &Style) -> Option<i32> {
-    st.part(Part::HeaderSortArrow)
-        .map(|img| img.frame(State::Normal).width / img.scale)
+    st.part(Part::HeaderSortArrow).map(|img| img.frame(State::Normal).width / img.scale)
 }
 
 /// `x` is the arrow's left edge. The part's frame is as tall as a header at 100% text and carries
@@ -146,12 +140,7 @@ mod tests {
 
     #[test]
     fn a_blue_column_at_rest_ends_in_its_divider() {
-        for v in [
-            Variant::Blue,
-            Variant::Olive,
-            Variant::Silver,
-            Variant::Steel,
-        ] {
+        for v in [Variant::Blue, Variant::Olive, Variant::Silver, Variant::Steel] {
             let face = top(faces(v).normal.down);
             for w in [20, 96, 180] {
                 let c = item(v, w, Interaction::Idle);
@@ -184,10 +173,7 @@ mod tests {
                 let c = item(v, w, Interaction::Idle);
                 assert_eq!(c.get(w / 2, 5), face, "{v:?} {w}: the face");
                 assert_eq!(c.get(w / 2, 18), face, "{v:?} {w}: over the bottom row");
-                assert!(
-                    luma(c.get(w / 2, 19)) < luma(face),
-                    "{v:?} {w}: the bottom row"
-                );
+                assert!(luma(c.get(w / 2, 19)) < luma(face), "{v:?} {w}: the bottom row");
                 let line = c.get(w - 1, 8);
                 assert!(luma(line) < luma(face), "{v:?} {w}: the divider");
                 for y in 3..=15 {
@@ -196,10 +182,7 @@ mod tests {
                 }
                 for y in [2, 16] {
                     let end = luma(c.get(w - 1, y));
-                    assert!(
-                        luma(line) < end && end < luma(face),
-                        "{v:?} {w}: row {y} fades"
-                    );
+                    assert!(luma(line) < end && end < luma(face), "{v:?} {w}: row {y} fades");
                 }
                 assert_eq!(c.get(w - 1, 1), face, "{v:?} {w}: over the divider");
             }
@@ -208,12 +191,7 @@ mod tests {
 
     #[test]
     fn a_blue_column_under_the_pointer_lights_its_band() {
-        for v in [
-            Variant::Blue,
-            Variant::Olive,
-            Variant::Silver,
-            Variant::Steel,
-        ] {
+        for v in [Variant::Blue, Variant::Olive, Variant::Silver, Variant::Steel] {
             let face = top(faces(v).hot.down);
             let w = 96;
             let c = item(v, w, Interaction::Hot);
@@ -223,11 +201,7 @@ mod tests {
                 assert_ne!(c.get(40, y), face, "{v:?}: band row {y}");
                 assert_eq!(c.get(40, y), c.get(w - 8, y), "{v:?}: band row {y} is flat");
             }
-            assert_ne!(
-                c.get(0, H - 1),
-                c.get(40, H - 1),
-                "{v:?}: the rounded corner"
-            );
+            assert_ne!(c.get(0, H - 1), c.get(40, H - 1), "{v:?}: the rounded corner");
         }
     }
 
@@ -245,10 +219,7 @@ mod tests {
             let w = 96;
             let c = item(v, w, Interaction::Hot);
             assert_eq!(c.get(40, 5), face, "{v:?}: the lit face");
-            assert!(
-                luma(c.get(w - 1, 5)) < luma(face),
-                "{v:?}: the divider stays"
-            );
+            assert!(luma(c.get(w - 1, 5)) < luma(face), "{v:?}: the divider stays");
             for y in 17..=18 {
                 assert_ne!(c.get(40, y), face, "{v:?}: band row {y}");
                 for x in [0, 41, w - 8] {
@@ -278,17 +249,9 @@ mod tests {
         let rest = draw_item(&mut c, &theme.paint(), r, Interaction::Idle, false);
         let held = draw_item(&mut c, &theme.paint(), r, Interaction::Pressed, false);
         assert_eq!(rest, Rect::new(3, 2, 117, 17), "the title's box at rest");
-        assert_eq!(
-            (held.x, held.y),
-            (rest.x + 1, rest.y + 1),
-            "held, a pixel on"
-        );
+        assert_eq!((held.x, held.y), (rest.x + 1, rest.y + 1), "held, a pixel on");
         let sorted = draw_item(&mut c, &theme.paint(), r, Interaction::Idle, true);
-        assert_eq!(
-            sorted.x,
-            rest.x + 3,
-            "a sorted column's title sits 3 px further in"
-        );
+        assert_eq!(sorted.x, rest.x + 3, "a sorted column's title sits 3 px further in");
         for (v, want) in [
             (Variant::Slate, Rect::new(0, 2, 120, 17)),
             (Variant::Sapphire, Rect::new(0, 2, 120, 17)),
@@ -321,10 +284,7 @@ mod tests {
                 let (tip, base) = if asc { (7, 11) } else { (11, 7) };
                 assert_eq!(c.get(4, tip), ink, "{v:?} {asc}: the tip");
                 assert_eq!(c.get(2, tip), 0, "{v:?} {asc}: beside the tip");
-                assert!(
-                    (0..9).all(|x| c.get(x, base) == ink),
-                    "{v:?} {asc}: the base"
-                );
+                assert!((0..9).all(|x| c.get(x, base) == ink), "{v:?} {asc}: the base");
                 assert!((0..9).all(|x| c.get(x, 6) == 0 && c.get(x, 12) == 0));
             }
         }

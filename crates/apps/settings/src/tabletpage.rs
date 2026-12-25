@@ -61,10 +61,9 @@ impl Slot {
     fn label(self) -> String {
         match self {
             Slot::Button(n) => tr!("tabletpage-button", n = n.to_string()),
-            Slot::Key(k) => PAD_KEYS
-                .iter()
-                .find(|p| p.0 == k)
-                .map_or_else(|| k.to_string(), |p| (p.1)()),
+            Slot::Key(k) => {
+                PAD_KEYS.iter().find(|p| p.0 == k).map_or_else(|| k.to_string(), |p| (p.1)())
+            }
             Slot::RingUp => tr!("tabletpage-ring-up"),
             Slot::RingDown => tr!("tabletpage-ring-down"),
             Slot::StripUp => tr!("tabletpage-strip-up"),
@@ -170,27 +169,17 @@ impl PadEntry {
 
 /// At most [`ROWS`].
 pub fn rows_of(pad: &Pad) -> Vec<Row> {
-    let mut out: Vec<Row> = (1..=pad.buttons)
-        .map(|n| Row::Bind(Slot::Button(n)))
-        .collect();
+    let mut out: Vec<Row> = (1..=pad.buttons).map(|n| Row::Bind(Slot::Button(n))).collect();
     out.extend(
         (PAD_KEYS.iter())
             .filter(|(k, _)| pad.keys.iter().any(|h| h == k))
             .map(|&(k, _)| Row::Bind(Slot::Key(k))),
     );
     if pad.rings > 0 {
-        out.extend([
-            Row::Bind(Slot::RingUp),
-            Row::Bind(Slot::RingDown),
-            Row::Step(Step::Ring),
-        ]);
+        out.extend([Row::Bind(Slot::RingUp), Row::Bind(Slot::RingDown), Row::Step(Step::Ring)]);
     }
     if pad.strips > 0 {
-        out.extend([
-            Row::Bind(Slot::StripUp),
-            Row::Bind(Slot::StripDown),
-            Row::Step(Step::Strip),
-        ]);
+        out.extend([Row::Bind(Slot::StripUp), Row::Bind(Slot::StripDown), Row::Step(Step::Strip)]);
     }
     if pad.dials > 0 {
         out.extend([Row::Bind(Slot::DialUp), Row::Bind(Slot::DialDown)]);
@@ -208,10 +197,7 @@ pub fn entry_for(list: &[PadEntry], name: &str) -> Option<usize> {
 
 fn entry_mut<'a>(list: &'a mut Vec<PadEntry>, name: &str) -> &'a mut PadEntry {
     let i = entry_for(list, name).unwrap_or_else(|| {
-        list.push(PadEntry {
-            name: name.to_string(),
-            ..PadEntry::default()
-        });
+        list.push(PadEntry { name: name.to_string(), ..PadEntry::default() });
         list.len() - 1
     });
     &mut list[i]
@@ -236,25 +222,12 @@ pub fn set_step(list: &mut Vec<PadEntry>, name: &str, step: Step, units: i32) {
 }
 
 const KEY: &str = "tablet_pads";
-const STRINGS: [&str; 6] = [
-    "ring_up",
-    "ring_down",
-    "strip_up",
-    "strip_down",
-    "dial_up",
-    "dial_down",
-];
+const STRINGS: [&str; 6] =
+    ["ring_up", "ring_down", "strip_up", "strip_down", "dial_up", "dial_down"];
 const STEPS: [&str; 2] = ["ring_step", "strip_step"];
 
 fn strings(e: &PadEntry) -> [&String; 6] {
-    [
-        &e.ring_up,
-        &e.ring_down,
-        &e.strip_up,
-        &e.strip_down,
-        &e.dial_up,
-        &e.dial_down,
-    ]
+    [&e.ring_up, &e.ring_down, &e.strip_up, &e.strip_down, &e.dial_up, &e.dial_down]
 }
 
 fn steps(e: &PadEntry) -> [Option<f64>; 2] {
@@ -288,12 +261,7 @@ pub fn read(doc: &DocumentMut) -> Vec<PadEntry> {
     let Some(list) = doc.get(KEY).and_then(TomlItem::as_array_of_tables) else {
         return Vec::new();
     };
-    let text = |t: &Table, k: &str| {
-        t.get(k)
-            .and_then(TomlItem::as_str)
-            .unwrap_or("")
-            .to_string()
-    };
+    let text = |t: &Table, k: &str| t.get(k).and_then(TomlItem::as_str).unwrap_or("").to_string();
     let map = |t: &Table, k: &str| -> Vec<(String, String)> {
         (t.get(k).and_then(TomlItem::as_table_like))
             .map(|b| {
@@ -388,29 +356,15 @@ pub fn write(doc: &mut DocumentMut, want: &[PadEntry], base: &[PadEntry]) {
 /// `[[keybinds]]` spell them.
 pub const CHOICES: &[(&str, Label)] = &[
     ("", || tr!("tabletpage-none")),
-    ("ctrl+z", || {
-        tr!(
-            "tabletpage-undo-ctrl-z",
-            keys = reprisekit::keycap::shown_chord("Ctrl+Z")
-        )
-    }),
+    ("ctrl+z", || tr!("tabletpage-undo-ctrl-z", keys = reprisekit::keycap::shown_chord("Ctrl+Z"))),
     ("ctrl+shift+z", || {
-        tr!(
-            "tabletpage-redo-ctrl-shift-z",
-            keys = reprisekit::keycap::shown_chord("Ctrl+Shift+Z")
-        )
+        tr!("tabletpage-redo-ctrl-shift-z", keys = reprisekit::keycap::shown_chord("Ctrl+Shift+Z"))
     }),
     ("ctrl+plus", || {
-        tr!(
-            "tabletpage-zoom-in-ctrl",
-            keys = reprisekit::keycap::shown_chord("Ctrl++")
-        )
+        tr!("tabletpage-zoom-in-ctrl", keys = reprisekit::keycap::shown_chord("Ctrl++"))
     }),
     ("ctrl+minus", || {
-        tr!(
-            "tabletpage-zoom-out-ctrl",
-            keys = reprisekit::keycap::shown_chord("Ctrl+-")
-        )
+        tr!("tabletpage-zoom-out-ctrl", keys = reprisekit::keycap::shown_chord("Ctrl+-"))
     }),
     ("zoom-in", || tr!("tabletpage-magnify")),
     ("zoom-out", || tr!("tabletpage-magnify-less")),
@@ -521,37 +475,16 @@ const LABEL_IDS: [&str; ROWS] = [
 /// `picked` is the pad shown.
 pub fn page(a: Area, pads: &[Pad], picked: usize, entries: &[PadEntry]) -> Form {
     let gw = a.gw();
-    let mut items = vec![Item::group(
-        GROUP,
-        Rect::new(X, 44, a.w, 380),
-        &tr!("tabletpage-tablet-pad"),
-    )];
+    let mut items =
+        vec![Item::group(GROUP, Rect::new(X, 44, a.w, 380), &tr!("tabletpage-tablet-pad"))];
     let Some(pad) = pads.get(picked) else {
-        items.push(Item::label_at(
-            NONE,
-            GX,
-            66,
-            gw,
-            &tr!("tabletpage-no-tablet-pad-is-connected"),
-        ));
+        items.push(Item::label_at(NONE, GX, 66, gw, &tr!("tabletpage-no-tablet-pad-is-connected")));
         return Form::new(items);
     };
     let names: Vec<&str> = pads.iter().map(|p| p.name.as_str()).collect();
-    items.push(Item::label_at(
-        PAD_LABEL,
-        GX,
-        66,
-        40,
-        &tr!("tabletpage-pad"),
-    ));
-    let mut c = Item::combo(
-        PAD,
-        GX + 44,
-        62,
-        a.combo(Area::MIN.gw() - 44),
-        &names,
-        names.len().min(8),
-    );
+    items.push(Item::label_at(PAD_LABEL, GX, 66, 40, &tr!("tabletpage-pad")));
+    let mut c =
+        Item::combo(PAD, GX + 44, 62, a.combo(Area::MIN.gw() - 44), &names, names.len().min(8));
     if let reprisekit::controls::form::Control::Combo(combo) = &mut c.control {
         combo.selected = picked;
     }
@@ -581,13 +514,7 @@ pub fn page(a: Area, pads: &[Pad], picked: usize, entries: &[PadEntry]) -> Form 
                 }
                 items.extend(spin);
                 let ux = label_w + 4 + reprisekit::controls::updown::WIDTH + 6;
-                items.push(Item::label_at(
-                    units_id,
-                    x + ux,
-                    y,
-                    (col_w - ux).min(48),
-                    units,
-                ));
+                items.push(Item::label_at(units_id, x + ux, y, (col_w - ux).min(48), units));
                 continue;
             }
         };
@@ -608,13 +535,7 @@ pub fn page(a: Area, pads: &[Pad], picked: usize, entries: &[PadEntry]) -> Form 
         }
         items.push(c);
     }
-    items.push(Item::label_at(
-        NOTE,
-        GX,
-        86,
-        gw,
-        &tr!("tabletpage-per-mode-bindings-go-in-config"),
-    ));
+    items.push(Item::label_at(NOTE, GX, 86, gw, &tr!("tabletpage-per-mode-bindings-go-in-config")));
     Form::new(items)
 }
 
@@ -623,13 +544,7 @@ mod tests {
     use super::*;
 
     fn pad(name: &str, buttons: u32, rings: u32, strips: u32) -> Pad {
-        Pad {
-            name: name.into(),
-            buttons,
-            rings,
-            strips,
-            ..Pad::default()
-        }
+        Pad { name: name.into(), buttons, rings, strips, ..Pad::default() }
     }
 
     #[test]
@@ -662,19 +577,12 @@ mod tests {
             [Bind(Slot::Button(1)), Bind(Slot::Button(2))],
             "no ring, strip, dial or key, no row for them"
         );
-        assert_eq!(
-            rows_of(&pad("p", 40, 1, 0)).len(),
-            ROWS,
-            "rows past two columns are not shown"
-        );
+        assert_eq!(rows_of(&pad("p", 40, 1, 0)).len(), ROWS, "rows past two columns are not shown");
     }
 
     #[test]
     fn a_pad_edits_the_first_entry_its_name_matches_or_a_new_one() {
-        let mut list = vec![PadEntry {
-            name: "Wacom*".into(),
-            ..PadEntry::default()
-        }];
+        let mut list = vec![PadEntry { name: "Wacom*".into(), ..PadEntry::default() }];
         bind(&mut list, "Wacom Intuos Pad", Slot::Button(1), "zoom-in");
         assert_eq!(list.len(), 1);
         assert_eq!(list[0].get(Slot::Button(1)), "zoom-in");
@@ -686,15 +594,8 @@ mod tests {
         bind(&mut list, "Wacom Intuos Pad", Slot::Button(1), "");
         assert!(list[0].buttons.is_empty());
         set_step(&mut list, "Gaomon Pad", Step::Strip, 25);
-        assert_eq!(
-            (list[2].name.as_str(), list[2].strip_step),
-            ("Gaomon Pad", Some(0.25))
-        );
-        assert_eq!(
-            entry_for(&[PadEntry::default()], "any"),
-            Some(0),
-            "no name matches every pad"
-        );
+        assert_eq!((list[2].name.as_str(), list[2].strip_step), ("Gaomon Pad", Some(0.25)));
+        assert_eq!(entry_for(&[PadEntry::default()], "any"), Some(0), "no name matches every pad");
     }
 
     #[test]
@@ -732,15 +633,9 @@ mod tests {
         write(&mut doc, &want, &base);
         let out = doc.to_string();
         assert!(out.contains("name = \"Wacom*\" # mine"), "{out}");
-        assert!(
-            out.contains("buttons = { 1 = \"run\", 2 = \"ctrl+z\" }"),
-            "{out}"
-        );
+        assert!(out.contains("buttons = { 1 = \"run\", 2 = \"ctrl+z\" }"), "{out}");
         assert!(!out.contains("ring_up = \"zoom-in\""), "{out}");
-        assert!(
-            out.contains("[[tablet_pads.modes]]\nring_up = \"volume-up\""),
-            "{out}"
-        );
+        assert!(out.contains("[[tablet_pads.modes]]\nring_up = \"volume-up\""), "{out}");
         assert!(
             out.ends_with("[[tablet_pads]]\nname = \"HUION Pad\"\nstrip_down = \"mode\"\n"),
             "{out}"
@@ -816,10 +711,7 @@ mod tests {
         );
         assert!(one.item(ROW_IDS[6]).is_none());
         let two = page(Area::MIN, &[pad("Pad", 18, 0, 0)], 0, &[]);
-        assert_eq!(
-            r(&two, ROW_IDS[13]).x,
-            GX + (Area::MIN.gw() - 12) / 2 + 12 + 68
-        );
+        assert_eq!(r(&two, ROW_IDS[13]).x, GX + (Area::MIN.gw() - 12) / 2 + 12 + 68);
         assert_eq!(r(&two, ROW_IDS[13]).y, ROW0 - 4);
         let none = page(Area::MIN, &[], 0, &[]);
         assert!(none.item(NONE).is_some() && none.item(PAD).is_none());
@@ -829,23 +721,13 @@ mod tests {
     fn a_step_row_is_an_up_down_with_its_unit_after_it() {
         use reprisekit::controls::form::Control;
         use reprisekit::controls::updown;
-        let p = Pad {
-            dials: 1,
-            keys: vec!["controlpanel".into()],
-            ..pad("Pad", 2, 1, 1)
-        };
-        let entries = [PadEntry {
-            strip_step: Some(0.25),
-            ..PadEntry::default()
-        }];
+        let p = Pad { dials: 1, keys: vec!["controlpanel".into()], ..pad("Pad", 2, 1, 1) };
+        let entries = [PadEntry { strip_step: Some(0.25), ..PadEntry::default() }];
         let f = page(Area::MIN, &[p], 0, &entries);
         let r = |id: &str| f.item(id).unwrap().rect;
         let y = |row: i32| ROW0 + row * ROW_STEP;
         assert_eq!(r(ROW_IDS[2]).y, y(2) - 4, "the pad key under the buttons");
-        assert_eq!(
-            r(RING_STEP),
-            Rect::new(GX + 100, y(5) - 4, updown::WIDTH, updown::HEIGHT)
-        );
+        assert_eq!(r(RING_STEP), Rect::new(GX + 100, y(5) - 4, updown::WIDTH, updown::HEIGHT));
         assert_eq!(r(RING_UNITS), Rect::new(GX + 156, y(5), 48, 13));
         assert_eq!(r(STRIP_STEP).y, y(8) - 4);
         assert_eq!(r(ROW_IDS[10]).y, y(10) - 4, "dial down last");

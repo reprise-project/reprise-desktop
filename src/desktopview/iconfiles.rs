@@ -48,20 +48,13 @@ struct Files {
 
 impl Default for IconReads {
     fn default() -> Self {
-        IconReads::new(reprisefs::listing::LINK_WAIT, |file, px| {
-            decode_file(file, px, 1)
-        })
+        IconReads::new(reprisefs::listing::LINK_WAIT, |file, px| decode_file(file, px, 1))
     }
 }
 
 impl IconReads {
     pub(super) fn new(wait: Duration, decode: Decode) -> IconReads {
-        IconReads {
-            wait,
-            decode,
-            files: Mutex::default(),
-            landed: Condvar::new(),
-        }
+        IconReads { wait, decode, files: Mutex::default(), landed: Condvar::new() }
     }
 
     /// The icon files `entries` wear (a folder's or a launcher's `Icon=/...`), each decoded at
@@ -72,10 +65,8 @@ impl IconReads {
         pxs: &[i32],
         late: Option<&Sender<OnLoop>>,
     ) -> FileArt {
-        let worn: BTreeSet<String> = (entries.iter())
-            .filter(|e| e.icon.starts_with('/'))
-            .map(|e| e.icon.clone())
-            .collect();
+        let worn: BTreeSet<String> =
+            (entries.iter()).filter(|e| e.icon.starts_with('/')).map(|e| e.icon.clone()).collect();
         let mut files = lock(&self.files);
         files.pxs = pxs.to_vec();
         files.wanted = worn.difference(&files.reading).cloned().collect();
@@ -86,10 +77,7 @@ impl IconReads {
             let left = until.saturating_duration_since(Instant::now());
             let unread = files.wanted.len();
             if left.is_zero() {
-                log::warn!(
-                    "desktop: {unread} icon files did not answer in {:?}",
-                    self.wait
-                );
+                log::warn!("desktop: {unread} icon files did not answer in {:?}", self.wait);
                 break;
             }
             if stuck && readers < READERS && !files.left.is_empty() {
@@ -162,12 +150,7 @@ pub(super) fn put(view: &mut DesktopView, icons: &mut IconCache, art: FileArt) {
 impl State {
     fn desktop_files_landed(&mut self, reads: &IconReads) {
         let art = std::mem::take(&mut lock(&reads.files).art);
-        let State {
-            desktop: Some(view),
-            icons,
-            ..
-        } = self
-        else {
+        let State { desktop: Some(view), icons, .. } = self else {
             return;
         };
         if !art.is_empty() {

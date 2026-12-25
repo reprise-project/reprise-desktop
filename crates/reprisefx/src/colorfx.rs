@@ -21,9 +21,7 @@ pub struct ColorFx {
 
 impl ColorFx {
     pub fn new(renderer: &mut GlesRenderer) -> Result<ColorFx, GlesError> {
-        Ok(ColorFx {
-            program: shaders::compile_color(renderer)?,
-        })
+        Ok(ColorFx { program: shaders::compile_color(renderer)? })
     }
 
     pub fn element(

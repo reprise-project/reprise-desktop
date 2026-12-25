@@ -44,10 +44,7 @@ fn a_commit_on_a_head_of_an_inactive_session_gets_its_frame_callback_within_a_se
         "the render the commit asks for arms the callback timer"
     );
     let now = std::time::Instant::now();
-    let mut pace = Pace {
-        last_done: Some(now - Duration::from_millis(10)),
-        ..Pace::default()
-    };
+    let mut pace = Pace { last_done: Some(now - Duration::from_millis(10)), ..Pace::default() };
     let wait = match pace.done(false, now, callback_interval(60_000, false)) {
         Done::Now => Duration::ZERO,
         Done::After(wait) => wait,
@@ -110,27 +107,13 @@ fn a_pointer_only_frame_shows_captures_only_the_pointer_while_scene_and_water_ke
     use super::render::capture_drew;
     use crate::{capture::Drew, waterview::Stepped};
     let still = Stepped::default();
-    let moved = Stepped {
-        moved: true,
-        ..Stepped::default()
-    };
-    let fell = Stepped {
-        fell: true,
-        ..Stepped::default()
-    };
+    let moved = Stepped { moved: true, ..Stepped::default() };
+    let fell = Stepped { fell: true, ..Stepped::default() };
     assert_eq!(capture_drew(true, true, &still), Drew::Pointer);
     assert_eq!(capture_drew(false, true, &still), Drew::Scene, "other asks");
-    assert_eq!(
-        capture_drew(true, false, &still),
-        Drew::Scene,
-        "a scene edit"
-    );
+    assert_eq!(capture_drew(true, false, &still), Drew::Scene, "a scene edit");
     assert_eq!(capture_drew(true, true, &moved), Drew::Scene, "water moved");
-    assert_eq!(
-        capture_drew(true, true, &fell),
-        Drew::Scene,
-        "a water pane fell"
-    );
+    assert_eq!(capture_drew(true, true, &fell), Drew::Scene, "a water pane fell");
 }
 
 #[test]
@@ -151,11 +134,7 @@ fn a_cursor_move_the_commit_thread_never_takes_ends_lost() {
             true
         });
         assert_eq!(queued, Some(None), "a queued move ends on its flip");
-        assert_eq!(
-            flipped,
-            Some(drew),
-            "the flip carries what captures are owed"
-        );
+        assert_eq!(flipped, Some(drew), "the flip carries what captures are owed");
         assert_eq!(
             cursor_moved(CursorMove::Prepared, drew, |_| false),
             Some(Some(Ended::Lost(drew))),
@@ -190,10 +169,7 @@ fn a_capture_alone_asks_a_pointer_frame_that_shows_captures_the_scene() {
     let p = pending(&[], true);
     assert!(p.captures_owed, "captures are owed the scene");
     assert!(p.asked.redraw, "one frame is asked");
-    assert!(
-        p.asked.pointer_only,
-        "the frame draws nothing new for the screen"
-    );
+    assert!(p.asked.pointer_only, "the frame draws nothing new for the screen");
     assert_eq!(p.asked.backdrop, crate::glass::Under::Nothing);
     assert_eq!(pointer_drew(p.captures_owed), Drew::Scene);
 }
@@ -205,16 +181,10 @@ fn a_capture_merged_with_a_content_ask_draws_one_whole_frame_that_fills_it() {
     let content_first = pending(&[Ask::Content], true);
     let mut capture_first = pending(&[], true);
     capture_first.asked.add(Ask::Content);
-    assert_eq!(
-        content_first, capture_first,
-        "the order of the asks does not matter"
-    );
+    assert_eq!(content_first, capture_first, "the order of the asks does not matter");
     let p = content_first;
     assert!(p.captures_owed && p.asked.redraw);
-    assert!(
-        !p.asked.pointer_only,
-        "the content ask draws the whole frame"
-    );
+    assert!(!p.asked.pointer_only, "the content ask draws the whole frame");
     assert_eq!(
         capture_drew(p.asked.pointer_only, true, &Stepped::default()),
         Drew::Scene,
@@ -252,19 +222,14 @@ fn a_catch_up_frame_stays_one_only_while_the_other_asks_leave_glass_as_it_was() 
         assert!(asked(&[Ask::CatchUp, other]).catch_up, "{other:?} after");
         assert!(asked(&[other, Ask::CatchUp]).catch_up, "{other:?} before");
     }
-    let commit = Ask::Commit(Drawn {
-        r: Rectangle::new((0, 0).into(), (10, 10).into()),
-        window: None,
-    });
+    let commit =
+        Ask::Commit(Drawn { r: Rectangle::new((0, 0).into(), (10, 10).into()), window: None });
     for other in [Ask::Scene, Ask::Content, commit] {
         assert!(!asked(&[Ask::CatchUp, other]).catch_up, "{other:?} after");
         assert!(!asked(&[other, Ask::CatchUp]).catch_up, "{other:?} before");
     }
     assert!(!asked(&[Ask::Pointer]).catch_up);
-    let mut drawn = Asked {
-        backdrop: Under::Anywhere,
-        ..Asked::default()
-    };
+    let mut drawn = Asked { backdrop: Under::Anywhere, ..Asked::default() };
     drawn.add(Ask::CatchUp);
     assert!(drawn.catch_up, "a frame nothing asked yet starts afresh");
     let a = asked(&[Ask::CatchUp]);
@@ -278,10 +243,8 @@ fn only_scene_content_and_commit_asks_may_change_what_lies_under_glass() {
     use reprisescene::NodeId;
     use smithay::utils::Rectangle;
     let mut scene = crate::compositor::DeskScene::new();
-    let (a, b): (NodeId, NodeId) = (
-        scene.tree_create(scene.root()).into(),
-        scene.tree_create(scene.root()).into(),
-    );
+    let (a, b): (NodeId, NodeId) =
+        (scene.tree_create(scene.root()).into(), scene.tree_create(scene.root()).into());
     let drawn = |x, y, w, h, window| Drawn {
         r: Rectangle::new((x, y).into(), (w, h).into()),
         window: Some(window),
@@ -292,10 +255,7 @@ fn only_scene_content_and_commit_asks_may_change_what_lies_under_glass() {
     assert_eq!(under(&[Ask::Scene]), Under::Anywhere);
     assert_eq!(under(&[Ask::Cursor, Ask::Content]), Under::Anywhere);
     assert_eq!(under(&[Ask::Commit(first), Ask::Content]), Under::Anywhere);
-    assert_eq!(
-        under(&[Ask::Pointer, Ask::Commit(first)]),
-        Under::Within(first)
-    );
+    assert_eq!(under(&[Ask::Pointer, Ask::Commit(first)]), Under::Within(first));
     assert_eq!(
         under(&[Ask::Commit(first), Ask::Commit(drawn(100, 50, 10, 10, a))]),
         Under::Within(drawn(10, 10, 100, 50, a)),
@@ -303,10 +263,7 @@ fn only_scene_content_and_commit_asks_may_change_what_lies_under_glass() {
     );
     assert_eq!(
         under(&[Ask::Commit(first), Ask::Commit(drawn(100, 50, 10, 10, b))]),
-        Under::Within(Drawn {
-            window: None,
-            ..drawn(10, 10, 100, 50, a)
-        }),
+        Under::Within(Drawn { window: None, ..drawn(10, 10, 100, 50, a) }),
         "commits in two windows lie in neither alone"
     );
     assert_eq!(under(&[Ask::Pointer]), Under::Nothing);
@@ -325,11 +282,7 @@ fn a_late_glass_change_asks_a_whole_frame_that_keeps_the_blur_caps_phase() {
     use crate::reblur::{Reblur, when};
     let a = asked(&[Ask::Glass]);
     assert!(a.redraw && !a.pointer_only, "a whole frame");
-    assert_eq!(
-        a.backdrop,
-        crate::glass::Under::Nothing,
-        "nothing new under glass"
-    );
+    assert_eq!(a.backdrop, crate::glass::Under::Nothing, "nothing new under glass");
     assert!(!a.scene, "no scene change");
     let cap = Some(Duration::from_millis(33));
     let content_only = !a.scene && !a.catch_up;
@@ -344,14 +297,8 @@ fn a_late_glass_change_asks_a_whole_frame_that_keeps_the_blur_caps_phase() {
 fn a_held_frame_water_stepped_in_changed_what_lies_under_glass_anywhere() {
     use crate::glass::{Hold, Under};
     let wait = Some(std::time::Duration::from_millis(10));
-    assert_eq!(
-        glass_hold(wait, glass_under(Under::Nothing, true)),
-        Hold::Keep(Under::Anywhere)
-    );
-    assert_eq!(
-        glass_hold(wait, glass_under(Under::Nothing, false)),
-        Hold::Keep(Under::Nothing)
-    );
+    assert_eq!(glass_hold(wait, glass_under(Under::Nothing, true)), Hold::Keep(Under::Anywhere));
+    assert_eq!(glass_hold(wait, glass_under(Under::Nothing, false)), Hold::Keep(Under::Nothing));
     assert_eq!(glass_under(Under::Nothing, true), Under::Anywhere);
     assert_eq!(glass_hold(None, Under::Anywhere), Hold::No);
 }
@@ -364,37 +311,14 @@ fn a_frame_resets_the_asks() {
     assert!(a.pointer_only, "a stale pointer_only=false does not stick");
 }
 
-const READY: CrtcNow = CrtcNow {
-    active: true,
-    off: false,
-    unlit: false,
-    flipping: false,
-};
+const READY: CrtcNow = CrtcNow { active: true, off: false, unlit: false, flipping: false };
 
 fn not_ready() -> [(CrtcNow, &'static str); 4] {
     [
-        (
-            CrtcNow {
-                active: false,
-                ..READY
-            },
-            "session away",
-        ),
+        (CrtcNow { active: false, ..READY }, "session away"),
         (CrtcNow { off: true, ..READY }, "output off"),
-        (
-            CrtcNow {
-                flipping: true,
-                ..READY
-            },
-            "flip in flight",
-        ),
-        (
-            CrtcNow {
-                unlit: true,
-                ..READY
-            },
-            "no frame since power-on",
-        ),
+        (CrtcNow { flipping: true, ..READY }, "flip in flight"),
+        (CrtcNow { unlit: true, ..READY }, "no frame since power-on"),
     ]
 }
 
@@ -402,10 +326,7 @@ fn not_ready() -> [(CrtcNow, &'static str); 4] {
 fn a_ramp_the_crtc_holds_is_never_committed() {
     let warm = Lut::Ramp(vec![1, 2, 3]);
     for (crtc, _) in not_ready().into_iter().chain([(READY, "ready")]) {
-        assert_eq!(
-            gamma_step(&Lut::Identity, Some(&Lut::Identity), crtc),
-            GammaStep::Skip
-        );
+        assert_eq!(gamma_step(&Lut::Identity, Some(&Lut::Identity), crtc), GammaStep::Skip);
         assert_eq!(gamma_step(&warm, Some(&warm), crtc), GammaStep::Skip);
     }
 }
@@ -414,56 +335,29 @@ fn a_ramp_the_crtc_holds_is_never_committed() {
 fn a_new_ramp_commits_on_a_ready_crtc_else_waits() {
     let warm = Lut::Ramp(vec![1, 2, 3]);
     let warmer = Lut::Ramp(vec![1, 2, 2]);
-    assert_eq!(
-        gamma_step(&warm, Some(&Lut::Identity), READY),
-        GammaStep::Commit
-    );
+    assert_eq!(gamma_step(&warm, Some(&Lut::Identity), READY), GammaStep::Commit);
     assert_eq!(gamma_step(&warmer, Some(&warm), READY), GammaStep::Commit);
-    assert_eq!(
-        gamma_step(&Lut::Identity, Some(&warm), READY),
-        GammaStep::Commit
-    );
+    assert_eq!(gamma_step(&Lut::Identity, Some(&warm), READY), GammaStep::Commit);
     for (crtc, why) in not_ready() {
-        assert_eq!(
-            gamma_step(&warm, Some(&Lut::Identity), crtc),
-            GammaStep::Wait,
-            "{why}"
-        );
+        assert_eq!(gamma_step(&warm, Some(&Lut::Identity), crtc), GammaStep::Wait, "{why}");
     }
 }
 
 #[test]
 fn another_masters_lut_is_replaced_before_the_first_frame() {
-    let unlit = CrtcNow {
-        unlit: true,
-        ..READY
-    };
+    let unlit = CrtcNow { unlit: true, ..READY };
     assert_eq!(gamma_step(&Lut::Identity, None, unlit), GammaStep::Commit);
     for (crtc, why) in not_ready().into_iter().take(3) {
-        assert_eq!(
-            gamma_step(&Lut::Identity, None, crtc),
-            GammaStep::Wait,
-            "{why}"
-        );
+        assert_eq!(gamma_step(&Lut::Identity, None, crtc), GammaStep::Wait, "{why}");
     }
 }
 
 #[test]
 fn a_gamma_lut_reads_back_as_identity_ours_or_unknown() {
     let warm = Lut::Ramp(vec![1, 2, 3]);
-    assert_eq!(
-        lut_from_blob(0, Some(7), Some(warm.clone())),
-        Some(Lut::Identity)
-    );
-    assert_eq!(
-        lut_from_blob(7, Some(7), Some(warm.clone())),
-        Some(warm.clone())
-    );
-    assert_eq!(
-        lut_from_blob(9, Some(7), Some(warm)),
-        None,
-        "another master's blob"
-    );
+    assert_eq!(lut_from_blob(0, Some(7), Some(warm.clone())), Some(Lut::Identity));
+    assert_eq!(lut_from_blob(7, Some(7), Some(warm.clone())), Some(warm.clone()));
+    assert_eq!(lut_from_blob(9, Some(7), Some(warm)), None, "another master's blob");
     assert_eq!(lut_from_blob(9, None, None), None);
 }
 
@@ -509,15 +403,10 @@ fn deferred_work_runs_one_step_at_a_time_reset_probes_scan_enables_config() {
     use Step::*;
     assert_eq!(
         steps,
-        [
-            Reset, Probe, Probe, Probe, Scan, Reenable, Reenable, Mode, Config
-        ],
+        [Reset, Probe, Probe, Probe, Scan, Reenable, Reenable, Mode, Config],
         "the first probe step lists three connectors and probes one"
     );
-    assert_eq!(
-        next_step(false, false, Some(0), true, true, true),
-        Some(Scan)
-    );
+    assert_eq!(next_step(false, false, Some(0), true, true, true), Some(Scan));
 }
 
 #[test]
@@ -540,10 +429,7 @@ fn uevents_faster_than_a_pass_let_it_scan_then_start_one_more() {
         assert!(steps.len() < 20, "never ends: {steps:?}");
     }
     use Step::*;
-    assert_eq!(
-        steps,
-        [Probe, Probe, Probe, Scan, Probe, Probe, Probe, Scan]
-    );
+    assert_eq!(steps, [Probe, Probe, Probe, Scan, Probe, Probe, Probe, Scan]);
 }
 
 #[test]
@@ -576,43 +462,15 @@ fn a_link_retrains_its_mode_while_listed_else_the_closest_one() {
         preferred,
     };
     let current = m(3840, 2160, 60, false);
-    let lower = [
-        m(3840, 2160, 30, false),
-        m(3840, 2160, 24, false),
-        m(1920, 1080, 60, true),
-    ];
+    let lower = [m(3840, 2160, 30, false), m(3840, 2160, 24, false), m(1920, 1080, 60, true)];
     let with_current = [m(1920, 1080, 60, true), current];
-    assert_eq!(
-        link_mode(&with_current, &current, None),
-        None,
-        "still listed"
-    );
-    assert_eq!(
-        link_mode(&lower, &current, None),
-        Some(0),
-        "same size, nearest refresh"
-    );
-    let want = OutputMode {
-        width: 1920,
-        height: 1080,
-        refresh_mhz: None,
-    };
-    assert_eq!(
-        link_mode(&lower, &current, Some(&want)),
-        Some(2),
-        "the configured mode"
-    );
+    assert_eq!(link_mode(&with_current, &current, None), None, "still listed");
+    assert_eq!(link_mode(&lower, &current, None), Some(0), "same size, nearest refresh");
+    let want = OutputMode { width: 1920, height: 1080, refresh_mhz: None };
+    assert_eq!(link_mode(&lower, &current, Some(&want)), Some(2), "the configured mode");
     let smaller = [m(2560, 1440, 60, false), m(1920, 1080, 60, true)];
-    assert_eq!(
-        link_mode(&smaller, &current, None),
-        Some(1),
-        "the preferred mode"
-    );
-    assert_eq!(
-        link_mode(&smaller[..1], &current, None),
-        Some(0),
-        "else the first"
-    );
+    assert_eq!(link_mode(&smaller, &current, None), Some(1), "the preferred mode");
+    assert_eq!(link_mode(&smaller[..1], &current, None), Some(0), "else the first");
     assert_eq!(link_mode(&[], &current, None), None, "nothing to switch to");
 }
 
@@ -627,47 +485,26 @@ fn a_retrain_waits_for_a_ready_crtc() {
 #[test]
 fn only_a_hotplug_uevent_asks_for_a_connector_scan() {
     assert!(asks_scan(Some("1".as_ref())), "a hotplug scans");
-    assert!(
-        !asks_scan(None),
-        "the synthetic change of a VT switch does not"
-    );
+    assert!(!asks_scan(None), "the synthetic change of a VT switch does not");
     assert!(!asks_scan(Some("0".as_ref())));
 }
 
 #[test]
 fn a_changed_mode_list_refreshes_the_output_holding_the_crtc() {
-    assert_eq!(
-        scan_action(true, false, Scan::Changed, true),
-        ScanAction::Refresh
-    );
-    assert_eq!(
-        scan_action(false, true, Scan::Changed, true),
-        ScanAction::Refresh
-    );
-    assert_eq!(
-        scan_action(true, false, Scan::Changed, false),
-        ScanAction::Refresh
-    );
+    assert_eq!(scan_action(true, false, Scan::Changed, true), ScanAction::Refresh);
+    assert_eq!(scan_action(false, true, Scan::Changed, true), ScanAction::Refresh);
+    assert_eq!(scan_action(true, false, Scan::Changed, false), ScanAction::Refresh);
 }
 
 #[test]
 fn a_changed_mode_list_on_an_unheld_crtc_connects_it() {
-    assert_eq!(
-        scan_action(false, false, Scan::Changed, true),
-        ScanAction::Connect
-    );
+    assert_eq!(scan_action(false, false, Scan::Changed, true), ScanAction::Connect);
 }
 
 #[test]
 fn a_connector_without_modes_is_parked_out_of_the_layout() {
-    assert_eq!(
-        scan_action(false, false, Scan::Connected, false),
-        ScanAction::Park
-    );
-    assert_eq!(
-        scan_action(false, false, Scan::Connected, true),
-        ScanAction::Connect
-    );
+    assert_eq!(scan_action(false, false, Scan::Connected, false), ScanAction::Park);
+    assert_eq!(scan_action(false, false, Scan::Connected, true), ScanAction::Connect);
 }
 
 #[test]
@@ -728,22 +565,10 @@ fn a_replug_puts_every_unplug_before_every_plug_in_place_of_its_change() {
 
 #[test]
 fn a_connect_on_a_held_crtc_is_ignored_and_a_disconnect_always_applies() {
-    assert_eq!(
-        scan_action(true, false, Scan::Connected, true),
-        ScanAction::Ignore
-    );
-    assert_eq!(
-        scan_action(false, true, Scan::Connected, true),
-        ScanAction::Ignore
-    );
-    assert_eq!(
-        scan_action(true, false, Scan::Disconnected, true),
-        ScanAction::Disconnect
-    );
-    assert_eq!(
-        scan_action(false, false, Scan::Disconnected, true),
-        ScanAction::Disconnect
-    );
+    assert_eq!(scan_action(true, false, Scan::Connected, true), ScanAction::Ignore);
+    assert_eq!(scan_action(false, true, Scan::Connected, true), ScanAction::Ignore);
+    assert_eq!(scan_action(true, false, Scan::Disconnected, true), ScanAction::Disconnect);
+    assert_eq!(scan_action(false, false, Scan::Disconnected, true), ScanAction::Disconnect);
 }
 
 #[test]
@@ -772,28 +597,15 @@ fn a_drm_fd_that_keeps_failing_ends_the_session_and_leaves_the_loop() {
         ping.ping();
         h.dispatch();
     }
-    assert!(
-        !h.state.session_fade.fading_out(),
-        "errors below the limit end nothing"
-    );
+    assert!(!h.state.session_fade.fading_out(), "errors below the limit end nothing");
     assert!(!crate::crash::is_ending());
     for _ in 0..3 {
         ping.ping();
         h.dispatch();
     }
-    assert_eq!(
-        calls.get(),
-        super::DRM_ERRORS_GONE,
-        "the source is removed at the limit"
-    );
-    assert!(
-        h.state.session_fade.fading_out(),
-        "the session fades out to end"
-    );
-    assert!(
-        crate::crash::is_ending(),
-        "a panic in the fade ends the process"
-    );
+    assert_eq!(calls.get(), super::DRM_ERRORS_GONE, "the source is removed at the limit");
+    assert!(h.state.session_fade.fading_out(), "the session fades out to end");
+    assert!(crate::crash::is_ending(), "a panic in the fade ends the process");
 }
 
 #[test]
@@ -811,21 +623,10 @@ fn the_configured_gpu_is_driven_only_when_the_seat_has_it() {
 
 #[test]
 fn an_inactive_start_defers_the_reset_the_scan_and_input() {
-    assert_eq!(
-        start_plan(true),
-        StartPlan {
-            reset: true,
-            scan_now: true,
-            suspend_input: false,
-        }
-    );
+    assert_eq!(start_plan(true), StartPlan { reset: true, scan_now: true, suspend_input: false });
     assert_eq!(
         start_plan(false),
-        StartPlan {
-            reset: false,
-            scan_now: false,
-            suspend_input: true,
-        },
+        StartPlan { reset: false, scan_now: false, suspend_input: true },
         "an inactive seat resets, scans and takes input only on its first activation"
     );
 }
@@ -834,39 +635,24 @@ fn an_inactive_start_defers_the_reset_the_scan_and_input() {
 fn a_frame_showing_a_yuv_buffer_keeps_the_primary_plane_to_the_swapchain_format() {
     use smithay::backend::drm::compositor::FrameFlags;
     let any = FrameFlags::ALLOW_PRIMARY_PLANE_SCANOUT_ANY;
-    assert!(
-        frame_flags(false).contains(any),
-        "RGB only: any format may scan out"
-    );
-    assert!(
-        !frame_flags(true).contains(any),
-        "a YUV buffer shown: no other format"
-    );
+    assert!(frame_flags(false).contains(any), "RGB only: any format may scan out");
+    assert!(!frame_flags(true).contains(any), "a YUV buffer shown: no other format");
     assert!(frame_flags(true).contains(FrameFlags::ALLOW_SCANOUT));
 }
 
 #[test]
 fn overlay_planes_are_offered_only_with_the_key_and_no_drag() {
     assert!(offers_planes(true, false));
-    assert!(
-        !offers_planes(true, true),
-        "a drag keeps every surface in the frame"
-    );
+    assert!(!offers_planes(true, true), "a drag keeps every surface in the frame");
     assert!(!offers_planes(false, false), "the key off offers nothing");
 }
 
 #[test]
 fn a_drag_with_overlay_planes_sends_no_dma_buf_feedback() {
     assert!(sends_feedback(true, false));
-    assert!(
-        !sends_feedback(true, true),
-        "a drag keeps each window's feedback"
-    );
+    assert!(!sends_feedback(true, true), "a drag keeps each window's feedback");
     assert!(sends_feedback(false, false));
-    assert!(
-        sends_feedback(false, true),
-        "the key off: a drag withholds nothing"
-    );
+    assert!(sends_feedback(false, true), "the key off: a drag withholds nothing");
 }
 
 mod plane_feedback {
@@ -885,9 +671,7 @@ mod plane_feedback {
     const CARD: libc::dev_t = 2;
 
     fn set(formats: &[(Fourcc, Modifier)]) -> FormatSet {
-        (formats.iter())
-            .map(|&(code, modifier)| Format { code, modifier })
-            .collect()
+        (formats.iter()).map(|&(code, modifier)| Format { code, modifier }).collect()
     }
 
     fn list(formats: FormatSet) -> Vec<Format> {
@@ -895,11 +679,7 @@ mod plane_feedback {
     }
 
     fn render() -> FormatSet {
-        set(&[
-            (Fourcc::Xrgb8888, TILED),
-            (Fourcc::Abgr16161616f, TILED),
-            (Fourcc::Nv12, TILED),
-        ])
+        set(&[(Fourcc::Xrgb8888, TILED), (Fourcc::Abgr16161616f, TILED), (Fourcc::Nv12, TILED)])
     }
 
     fn xrgb() -> FormatSet {
@@ -932,13 +712,8 @@ mod plane_feedback {
     }
 
     fn feedbacks(overlay_planes: bool) -> Scanout {
-        let formats = plane_formats(
-            &primary_plane(),
-            [&overlay_plane()],
-            overlay_planes,
-            false,
-            &render(),
-        );
+        let formats =
+            plane_formats(&primary_plane(), [&overlay_plane()], overlay_planes, false, &render());
         scanout(RENDER_NODE, &render(), CARD, &formats).unwrap()
     }
 
@@ -964,11 +739,7 @@ mod plane_feedback {
             (list(xrgb()), vec![]),
             "the overlays offer nothing without overlay planes"
         );
-        assert_eq!(
-            formats(true, true),
-            (vec![], vec![]),
-            "implicit modifiers: nothing"
-        );
+        assert_eq!(formats(true, true), (vec![], vec![]), "implicit modifiers: nothing");
     }
 
     #[test]
@@ -1043,10 +814,7 @@ mod plane_feedback {
     #[test]
     fn the_scanout_tranche_comes_first_flagged_scanout_on_the_card() {
         let scanout = (CARD, TrancheFlags::Scanout, xrgb());
-        assert_eq!(
-            built(&xrgb()),
-            Some(expected(std::slice::from_ref(&scanout)))
-        );
+        assert_eq!(built(&xrgb()), Some(expected(std::slice::from_ref(&scanout))));
         assert_ne!(
             scanout_feedback(CARD, &render(), RENDER_NODE, &xrgb()).unwrap(),
             Some(expected(std::slice::from_ref(&scanout))),

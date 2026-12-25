@@ -156,10 +156,7 @@ mod tests {
                     img.states,
                     [State::Normal, State::Hot, State::Pressed, State::Inactive]
                 );
-                assert_eq!(
-                    (img.atlas.width, img.atlas.height),
-                    (21 * d as u32, 84 * d as u32)
-                );
+                assert_eq!((img.atlas.width, img.atlas.height), (21 * d as u32, 84 * d as u32));
             }
         }
     }
@@ -191,10 +188,8 @@ mod tests {
     #[test]
     fn every_state_draws_its_own_frame() {
         for v in Variant::ALL {
-            let f: Vec<u64> = frames(v.into())
-                .iter()
-                .map(|(_, face)| fnv(&help_box(face, 1, S)))
-                .collect();
+            let f: Vec<u64> =
+                frames(v.into()).iter().map(|(_, face)| fnv(&help_box(face, 1, S))).collect();
             for i in 0..f.len() {
                 for j in i + 1..f.len() {
                     assert_ne!(f[i], f[j], "{v:?}: frames {i} and {j} are alike");
@@ -213,10 +208,7 @@ mod tests {
                     let b = alpha(c.get(cx, cy + sy * i));
                     (1..255).contains(&a) || (1..255).contains(&b)
                 });
-                assert!(
-                    partial,
-                    "{v:?} {state:?}: corner at ({cx}, {cy}) has no soft edge"
-                );
+                assert!(partial, "{v:?} {state:?}: corner at ({cx}, {cy}) has no soft edge");
             }
         }
     }
@@ -229,10 +221,7 @@ mod tests {
         assert!((6..=7).any(|x| full(x, 7)), "the curl's left end");
         assert!((12..=14).any(|x| full(x, 7)), "the curl's right side");
         assert!(full(9, 13) && full(10, 13), "the stem");
-        assert!(
-            full(9, 15) && full(10, 15) && full(9, 16) && full(10, 16),
-            "the dot"
-        );
+        assert!(full(9, 15) && full(10, 15) && full(9, 16) && full(10, 16), "the dot");
         assert!(!full(9, 14) && !full(10, 14), "a gap between stem and dot");
     }
 
@@ -266,9 +255,7 @@ mod tests {
         let got: Vec<_> = [1, 2]
             .into_iter()
             .flat_map(|d| {
-                each(d)
-                    .into_iter()
-                    .map(move |(v, s, c)| (format!("{v:?} {s:?} {d}"), fnv(&c)))
+                each(d).into_iter().map(move |(v, s, c)| (format!("{v:?} {s:?} {d}"), fnv(&c)))
             })
             .collect();
         crate::pins::check("blue/help_box", &got);
@@ -280,10 +267,7 @@ mod tests {
             for d in [1, 2] {
                 let (_, img) = parts_sized(Variant::Blue.into(), d, side).remove(0);
                 let n = side * d;
-                assert_eq!(
-                    (img.atlas.width, img.atlas.height),
-                    (n as u32, (4 * n) as u32)
-                );
+                assert_eq!((img.atlas.width, img.atlas.height), (n as u32, (4 * n) as u32));
                 for i in 0..4 {
                     let at = |x: i32, y: i32| alpha(img.atlas.get(x, i * n + y));
                     for (x, y) in [(0, 0), (n - 1, 0), (0, n - 1), (n - 1, n - 1)] {

@@ -69,9 +69,7 @@ mod tests {
     }
 
     fn set(h: &Harness) -> Vec<(&str, bool)> {
-        (h.state.test_vrr.set.iter())
-            .map(|(n, on)| (n.as_str(), *on))
-            .collect()
+        (h.state.test_vrr.set.iter()).map(|(n, on)| (n.as_str(), *on)).collect()
     }
 
     #[test]
@@ -99,10 +97,7 @@ mod tests {
             h.state.set_fullscreen(game.id, false);
             let on: Vec<_> = h.state.test_vrr.on.clone();
             assert_eq!(on.len(), if want { 2 } else { 0 }, "{config:?}: {on:?}");
-            assert!(
-                set(&h).iter().all(|(_, on)| *on),
-                "{config:?}: never turned off"
-            );
+            assert!(set(&h).iter().all(|(_, on)| *on), "{config:?}: never turned off");
         }
     }
 

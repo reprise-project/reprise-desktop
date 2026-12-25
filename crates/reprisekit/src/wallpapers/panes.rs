@@ -60,22 +60,13 @@ fn refract(d: V3, n: V3, eta: f32) -> Option<V3> {
         return None;
     }
     let m = eta * ci - k.sqrt();
-    Some([
-        eta * d[0] + m * n[0],
-        eta * d[1] + m * n[1],
-        eta * d[2] + m * n[2],
-    ])
+    Some([eta * d[0] + m * n[0], eta * d[1] + m * n[1], eta * d[2] + m * n[2]])
 }
 
 fn box_hit(o: V3, d: V3, e: V3) -> (f32, f32, usize) {
     let (mut tn, mut tf, mut ax) = (f32::MIN, f32::MAX, 0);
     for k in 0..3 {
-        let inv = 1.0
-            / if d[k].abs() < 1e-9 {
-                1e-9f32.copysign(d[k])
-            } else {
-                d[k]
-            };
+        let inv = 1.0 / if d[k].abs() < 1e-9 { 1e-9f32.copysign(d[k]) } else { d[k] };
         let (t1, t2) = ((-e[k] - o[k]) * inv, (e[k] - o[k]) * inv);
         let (a, b) = if t1 < t2 { (t1, t2) } else { (t2, t1) };
         if a > tn {
@@ -106,19 +97,11 @@ impl Slab {
 
     fn local(&self, p: V3) -> V3 {
         let q = [p[0] - self.c[0], p[1] - self.c[1], p[2] - self.c[2]];
-        [
-            dot3(q, self.ax[0]),
-            dot3(q, self.ax[1]),
-            dot3(q, self.ax[2]),
-        ]
+        [dot3(q, self.ax[0]), dot3(q, self.ax[1]), dot3(q, self.ax[2])]
     }
 
     fn local_dir(&self, d: V3) -> V3 {
-        [
-            dot3(d, self.ax[0]),
-            dot3(d, self.ax[1]),
-            dot3(d, self.ax[2]),
-        ]
+        [dot3(d, self.ax[0]), dot3(d, self.ax[1]), dot3(d, self.ax[2])]
     }
 
     fn world(&self, p: V3) -> V3 {
@@ -239,11 +222,7 @@ impl Scene {
             Some((i, t, ax)) if depth == 0 => {
                 let k = (-t / FADE).exp();
                 let mut sub = pc.child(k * (fres * GLOSS).min(1.0));
-                let c = mix(
-                    self.sky(rd),
-                    self.glass(i, q, rd, t, ax, depth + 1, &mut sub),
-                    k,
-                );
+                let c = mix(self.sky(rd), self.glass(i, q, rd, t, ax, depth + 1, &mut sub), k);
                 pc.fold(sub);
                 c
             }
@@ -308,11 +287,8 @@ impl Scene {
         let fres = 0.04 + 0.96 * g2 * g2 * g;
         let rw = s.world_dir(reflect(dl, n));
         let mut sub = pc.child(fres);
-        let refl = if depth < 2 {
-            self.trace(pw, rw, i, depth + 1, &mut sub)
-        } else {
-            self.sky(rw)
-        };
+        let refl =
+            if depth < 2 { self.trace(pw, rw, i, depth + 1, &mut sub) } else { self.sky(rw) };
         pc.fold(sub);
         let sp = dot3(rw, self.sun).max(0.0);
         let sp4 = sp * sp * sp * sp;
@@ -376,16 +352,7 @@ impl Scene {
             if bounces > 1 {
                 let keep = KEEP[BOUNCES - bounces];
                 let mut sub = pc.child(keep);
-                let c = self.inside(
-                    i,
-                    q,
-                    reflect(r, no),
-                    ior,
-                    bounces - 1,
-                    depth,
-                    &mut sub,
-                    bevel,
-                );
+                let c = self.inside(i, q, reflect(r, no), ior, bounces - 1, depth, &mut sub, bevel);
                 pc.fold(sub);
                 mix(self.haze, c, keep)
             } else {
@@ -451,19 +418,11 @@ const FAINT: f32 = 0.08;
 
 impl Path {
     fn new(lambda: C) -> Self {
-        Path {
-            lambda,
-            sig: 0x811c_9dc5,
-            split: false,
-            w: 1.0,
-        }
+        Path { lambda, sig: 0x811c_9dc5, split: false, w: 1.0 }
     }
 
     fn child(&self, share: f32) -> Self {
-        Path {
-            w: self.w * share,
-            ..Path::new(self.lambda)
-        }
+        Path { w: self.w * share, ..Path::new(self.lambda) }
     }
 
     fn fold(&mut self, sub: Path) {
@@ -542,11 +501,7 @@ pub(super) fn render(w: usize, h: usize, v: Variant, seed: u32) -> Vec<u32> {
                 let (c, sn) = (s.yaw.cos(), s.yaw.sin());
                 [c * v[0] + sn * v[2], v[1], -sn * v[0] + c * v[2]]
             };
-            let (a0, up, a2) = (
-                rot([1.0, 0.0, 0.0]),
-                rot([0.0, 1.0, 0.0]),
-                rot([0.0, 0.0, 1.0]),
-            );
+            let (a0, up, a2) = (rot([1.0, 0.0, 0.0]), rot([0.0, 1.0, 0.0]), rot([0.0, 0.0, 1.0]));
             let low = s.hw * a0[1].abs() + s.hh * up[1].abs() + s.ht * a2[1].abs();
             let c = [s.x, EYE - low, s.z];
             let tl = if dark { 0.80 } else { 0.88 };
@@ -563,31 +518,16 @@ pub(super) fn render(w: usize, h: usize, v: Variant, seed: u32) -> Vec<u32> {
         })
         .collect();
     let pick = |d: C, l: C| if dark { d } else { l };
-    let edge = pick(
-        oklch(0.72, 0.17, lit(hue, 10.0)),
-        oklch(0.80, 0.16, lit(hue, 10.0)),
-    );
+    let edge = pick(oklch(0.72, 0.17, lit(hue, 10.0)), oklch(0.80, 0.16, lit(hue, 10.0)));
     let lobe_k = if dark { 0.45 } else { 1.0 };
     let scene = Scene {
         slabs,
         sun: norm3([-0.45, -0.15, 0.9]),
-        sky_hz: pick(
-            oklch(0.30, 0.08, lit(hue, 10.0)),
-            oklch(0.54, 0.13, lit(hue, 10.0)),
-        ),
-        sky_top: pick(
-            oklch(0.12, 0.05, lit(hue, -15.0)),
-            oklch(0.32, 0.14, lit(hue, -10.0)),
-        ),
-        floor_near: pick(
-            oklch(0.14, 0.05, lit(hue, -15.0)),
-            oklch(0.34, 0.12, lit(hue, -12.0)),
-        ),
+        sky_hz: pick(oklch(0.30, 0.08, lit(hue, 10.0)), oklch(0.54, 0.13, lit(hue, 10.0))),
+        sky_top: pick(oklch(0.12, 0.05, lit(hue, -15.0)), oklch(0.32, 0.14, lit(hue, -10.0))),
+        floor_near: pick(oklch(0.14, 0.05, lit(hue, -15.0)), oklch(0.34, 0.12, lit(hue, -12.0))),
         floor_far: pick(oklch(0.22, 0.07, hue), oklch(0.48, 0.12, hue)),
-        glow: pick(
-            oklch(0.72, 0.14, lit(hue, 25.0)),
-            oklch(0.92, 0.10, lit(hue, 22.0)),
-        ),
+        glow: pick(oklch(0.72, 0.14, lit(hue, 25.0)), oklch(0.92, 0.10, lit(hue, 22.0))),
         edge,
         haze: mul(edge, HAZE),
         rim: mul(edge, RIM),
@@ -680,16 +620,8 @@ pub(super) fn render(w: usize, h: usize, v: Variant, seed: u32) -> Vec<u32> {
 
 const BAND_ROWS: usize = 128;
 
-const NEIGHBOURS: [(isize, isize); 8] = [
-    (-1, -1),
-    (0, -1),
-    (1, -1),
-    (-1, 0),
-    (1, 0),
-    (-1, 1),
-    (0, 1),
-    (1, 1),
-];
+const NEIGHBOURS: [(isize, isize); 8] =
+    [(-1, -1), (0, -1), (1, -1), (-1, 0), (1, 0), (-1, 1), (0, 1), (1, 1)];
 
 #[derive(Clone, Copy, Default)]
 struct Base {

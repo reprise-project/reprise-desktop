@@ -175,12 +175,7 @@ fn turn_off() -> Dialog {
     Dialog::turn_off(&power(), false)
 }
 
-fn tree_of(
-    d: &Dialog,
-) -> (
-    reprisekit::access::Tree,
-    reprisekit::access::accesskit::NodeId,
-) {
+fn tree_of(d: &Dialog) -> (reprisekit::access::Tree, reprisekit::access::accesskit::NodeId) {
     let theme = Theme::default();
     let text = TextRenderer::load(&FontConfig::default());
     let mut d = d.clone();
@@ -192,10 +187,7 @@ fn tree_of(
 }
 
 fn history() -> Vec<String> {
-    ["notepad", "mspaint", "calc", "cmd", "regedit"]
-        .iter()
-        .map(|s| s.to_string())
-        .collect()
+    ["notepad", "mspaint", "calc", "cmd", "regedit"].iter().map(|s| s.to_string()).collect()
 }
 
 /// Run over `history()` with its list cut to three rows, as `Combo::drop_within` leaves it
@@ -211,19 +203,7 @@ fn blue() -> Theme {
 }
 
 fn render(theme: &Theme, text: &TextRenderer, l: &DialogLayout, d: &Dialog) -> Canvas {
-    draw_at(
-        theme,
-        text,
-        l,
-        None,
-        None,
-        d,
-        Lit::default(),
-        Cues::NONE,
-        true,
-        None,
-        None,
-    )
+    draw_at(theme, text, l, None, None, d, Lit::default(), Cues::NONE, true, None, None)
 }
 
 fn top_panel(h: &crate::harness::Harness) -> &reprisekit::powerpanel::Panel {
@@ -251,10 +231,7 @@ fn the_turn_off_dialog_offers_disconnect_in_stand_bys_place_with_the_focus() {
     h.state.run_action(&Action::TurnOff, 0);
     let panel = top_panel(&h);
     let choices: Vec<Choice> = panel.bigs.iter().map(|b| b.choice).collect();
-    assert_eq!(
-        choices,
-        [Choice::Disconnect, Choice::TurnOff, Choice::Restart]
-    );
+    assert_eq!(choices, [Choice::Disconnect, Choice::TurnOff, Choice::Restart]);
     assert_eq!(panel.focus, reprisekit::powerpanel::Part::Big(0));
     let d = &mut h.state.dialogs.views.last_mut().expect("a dialog").dialog;
     assert_eq!(d.key(Key::Enter), Outcome::Disconnect);

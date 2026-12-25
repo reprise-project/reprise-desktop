@@ -35,17 +35,9 @@ fn styled(c: &mut Canvas, p: &Paint, r: Rect, part: Part, state: State) -> bool 
 }
 
 fn ink(p: &Paint, part: Part, enabled: bool) -> Color {
-    let state = if enabled {
-        State::Normal
-    } else {
-        State::Disabled
-    };
+    let state = if enabled { State::Normal } else { State::Disabled };
     let styled = p.look.style().and_then(|st| st.text_color(part, state));
-    styled.unwrap_or(if enabled {
-        p.cs.button_text
-    } else {
-        p.cs.gray_text
-    })
+    styled.unwrap_or(if enabled { p.cs.button_text } else { p.cs.gray_text })
 }
 
 fn draw_box(c: &mut Canvas, p: &Paint, r: Rect, state: State) {
@@ -98,11 +90,7 @@ fn draw_icon(
             let (w, h) = size(pic);
             let (x, y) = at(w, h);
             // A greyed picture is greyed after grounding, so it takes the live ink first.
-            let live = if enabled {
-                ink
-            } else {
-                self::ink(p, Part::RibbonButton, true)
-            };
+            let live = if enabled { ink } else { self::ink(p, Part::RibbonButton, true) };
             let pic = crate::icon::on_canvas(pic, c, (x, y), live, p.s);
             match enabled {
                 true => c.blit_over(x, y, &pic),
@@ -125,28 +113,17 @@ fn draw_icon(
 /// The drawer and an open menu are [`Ribbon::draw_popups`]'s.
 pub fn draw(c: &mut Canvas, text: &TextRenderer, p: &Paint, rb: &Ribbon, l: &Layout, px: u32) {
     let s = p.s;
-    let rows = Rect::new(
-        l.bounds.x,
-        l.bounds.y,
-        l.bounds.width,
-        l.tab_row.bottom() - l.bounds.y,
-    );
+    let rows = Rect::new(l.bounds.x, l.bounds.y, l.bounds.width, l.tab_row.bottom() - l.bounds.y);
     if !styled(c, p, rows.scaled(s), Part::RibbonBar, State::Normal) {
         c.fill_rect(rows.scaled(s), p.cs.button_face);
     }
     for (i, (cmd, r)) in rb.quick.iter().zip(&l.quick).enumerate() {
-        let slot = Slot {
-            main: *r,
-            ..Slot::default()
-        };
+        let slot = Slot { main: *r, ..Slot::default() };
         let size = match cmd.icon {
             Icon::None => Size::Small,
             _ => Size::Bare,
         };
-        let bare = Command {
-            size,
-            ..cmd.clone()
-        };
+        let bare = Command { size, ..cmd.clone() };
         draw_command(c, text, p, rb, &bare, &slot, Target::Quick(i), px);
     }
     if let Some(panel) = l.panel {
@@ -204,14 +181,8 @@ fn draw_tab(c: &mut Canvas, p: &Paint, r: Rect, state: State) {
             c.fill_rect(r, cs.button_face);
             c.fill_rect(Rect::new(r.x, r.y, r.width - s, s), cs.button_hilight);
             c.fill_rect(Rect::new(r.x, r.y, s, r.height), cs.button_hilight);
-            c.fill_rect(
-                Rect::new(r.right() - s, r.y, s, r.height),
-                cs.button_dk_shadow,
-            );
-            c.fill_rect(
-                Rect::new(r.right() - 2 * s, r.y + s, s, r.height - s),
-                cs.button_shadow,
-            );
+            c.fill_rect(Rect::new(r.right() - s, r.y, s, r.height), cs.button_dk_shadow);
+            c.fill_rect(Rect::new(r.right() - 2 * s, r.y + s, s, r.height - s), cs.button_shadow);
         }
     }
 }
@@ -267,15 +238,7 @@ fn draw_group(
         .style()
         .and_then(|st| st.text_color(Part::RibbonGroup, State::Normal))
         .unwrap_or(p.cs.gray_text);
-    text.draw(
-        c,
-        gl.label.scaled(s),
-        &group.label,
-        false,
-        label_ink,
-        Align::Center,
-        px,
-    );
+    text.draw(c, gl.label.scaled(s), &group.label, false, label_ink, Align::Center, px);
     for (i, (cmd, slot)) in group.commands.iter().zip(&gl.slots).enumerate() {
         draw_command(c, text, p, rb, cmd, slot, Target::command(g, i), px);
     }
@@ -307,11 +270,7 @@ fn draw_command(
     let ink = ink(p, Part::RibbonButton, live);
     let main = slot.main.scaled(s);
     let piece = |piece| match t {
-        Target::Command { group, command, .. } => Target::Command {
-            group,
-            command,
-            piece,
-        },
+        Target::Command { group, command, .. } => Target::Command { group, command, piece },
         t => t,
     };
     if let Kind::Swatches { colors, .. } = &cmd.kind {
@@ -331,12 +290,7 @@ fn draw_command(
         draw_box(c, p, main, state_of(rb, t, latched, drop_t));
     }
     if let (Some(d), Some(dt), true) = (slot.drop, drop_t, cmd.enabled) {
-        draw_box(
-            c,
-            p,
-            d.scaled(s),
-            state_of(rb, dt, false, live.then_some(t)),
-        );
+        draw_box(c, p, d.scaled(s), state_of(rb, dt, false, live.then_some(t)));
     }
     let pad = PAD * s;
     match (cmd.size, &cmd.kind) {
@@ -391,12 +345,9 @@ fn draw_command(
             }
             let arrow = match (&cmd.kind, slot.drop) {
                 (Kind::Split(_), Some(d)) => Some(d.scaled(s)),
-                (Kind::Menu(_), _) => Some(Rect::new(
-                    main.right() - arrow_w,
-                    main.y,
-                    arrow_w,
-                    main.height,
-                )),
+                (Kind::Menu(_), _) => {
+                    Some(Rect::new(main.right() - arrow_w, main.y, arrow_w, main.height))
+                }
                 _ => None,
             };
             if let Some(a) = arrow {
@@ -444,11 +395,7 @@ fn draw_badges(
             (text.measure(tip, false, tip_px) / s.max(1) + 2 * TIP_PAD).max(p.text.len(TIP_MIN));
         let b = Rect::new(mid - w / 2, top, w, p.text.len(TIP_H)).scaled(s);
         let enabled = rb.target_command(t).is_none_or(|c| c.live(t.piece()));
-        let state = if enabled {
-            State::Normal
-        } else {
-            State::Disabled
-        };
+        let state = if enabled { State::Normal } else { State::Disabled };
         if !styled(c, p, b, Part::RibbonKeyTip, state) {
             c.fill_rect(b, p.cs.info_text);
             c.fill_rect(b.inset(s), p.cs.info_bk);
@@ -457,11 +404,7 @@ fn draw_badges(
             .look
             .style()
             .and_then(|st| st.text_color(Part::RibbonKeyTip, state))
-            .unwrap_or(if enabled {
-                p.cs.info_text
-            } else {
-                p.cs.gray_text
-            });
+            .unwrap_or(if enabled { p.cs.info_text } else { p.cs.gray_text });
         text.draw(c, b, tip, false, ink, Align::Center, tip_px);
     }
 }
@@ -493,15 +436,7 @@ impl Ribbon {
             return;
         }
         if let Some(d) = &self.drawer {
-            draw_drawer(
-                c,
-                text,
-                &theme.paint(),
-                self,
-                d,
-                (0, 0),
-                theme.fonts.size_px,
-            );
+            draw_drawer(c, text, &theme.paint(), self, d, (0, 0), theme.fonts.size_px);
         }
         if let Some(m) = &self.menu {
             m.chain.draw(c, theme, text, true);

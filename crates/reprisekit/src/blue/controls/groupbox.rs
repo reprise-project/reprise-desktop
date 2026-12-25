@@ -15,10 +15,7 @@ const RADIUS: f64 = 3.0;
 
 pub(super) fn parts(v: Tone, d: i32) -> Vec<(Part, PartImage)> {
     let faces = &v.scheme().group_box;
-    let frames = [
-        (State::Normal, &faces.normal),
-        (State::Disabled, &faces.disabled),
-    ];
+    let frames = [(State::Normal, &faces.normal), (State::Disabled, &faces.disabled)];
     let rings = frames.map(|(_, face)| frame(face, d));
     let side = FRAME_SIZE * d;
     let n = frames.len() as i32;
@@ -36,17 +33,10 @@ pub(super) fn parts(v: Tone, d: i32) -> Vec<(Part, PartImage)> {
 
 fn frame(face: &Face, d: i32) -> Vec<Px> {
     let line = premul(face.rim, 255);
-    ringed(
-        FRAME_SIZE,
-        FRAME_SIZE,
-        RADIUS,
-        1,
-        d,
-        |_, _, ring| match ring {
-            0 => line,
-            _ => CLEAR,
-        },
-    )
+    ringed(FRAME_SIZE, FRAME_SIZE, RADIUS, 1, d, |_, _, ring| match ring {
+        0 => line,
+        _ => CLEAR,
+    })
 }
 
 #[cfg(test)]
@@ -74,11 +64,7 @@ mod tests {
             for d in [1, 2, 3] {
                 let img = atlas(v, d);
                 let du = d as u32;
-                assert_eq!(
-                    (img.atlas.width, img.atlas.height),
-                    (7 * du, 14 * du),
-                    "{v:?} at {d}"
-                );
+                assert_eq!((img.atlas.width, img.atlas.height), (7 * du, 14 * du), "{v:?} at {d}");
                 assert_eq!(img.sizing, Insets::new(3, 3, 3, 3), "{v:?} at {d}");
                 assert_eq!(img.scale, d, "{v:?} at {d}");
                 assert!(img.border_only, "{v:?}: nothing behind the frame");

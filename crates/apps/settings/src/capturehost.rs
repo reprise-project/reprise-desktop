@@ -13,10 +13,7 @@ const PROGRAM: &str = "reprise-record";
 /// One that is missing, killed after `timeout` or exits non-zero is [`ProbeState::Failed`].
 pub(crate) fn run_probe(program: &OsStr, timeout: Duration) -> ProbeState {
     let mut cmd = Command::new(program);
-    cmd.arg("--probe")
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null());
+    cmd.arg("--probe").stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null());
     match reprisefs::subprocess::run(&mut cmd, timeout) {
         Ok(ran) if ran.status.success() => ProbeState::Done(Probed::parse(&ran.stdout)),
         Ok(ran) => {
@@ -99,10 +96,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let hang = script(dir.path(), "#!/bin/sh\nexec sleep 60\n");
         let started = Instant::now();
-        assert_eq!(
-            run_probe(hang.as_os_str(), Duration::from_millis(300)),
-            ProbeState::Failed
-        );
+        assert_eq!(run_probe(hang.as_os_str(), Duration::from_millis(300)), ProbeState::Failed);
         assert!(started.elapsed() < Duration::from_secs(5));
     }
 
@@ -113,15 +107,9 @@ mod tests {
             dir.path(),
             "#!/bin/sh\necho 'video h264 software'\nprlimit --core=1 --pid $$\nkill -SEGV $$\n",
         );
+        assert_eq!(run_probe(crash.as_os_str(), Duration::from_secs(5)), ProbeState::Failed);
         assert_eq!(
-            run_probe(crash.as_os_str(), Duration::from_secs(5)),
-            ProbeState::Failed
-        );
-        assert_eq!(
-            run_probe(
-                OsStr::new("/nonexistent/reprise-record"),
-                Duration::from_secs(5)
-            ),
+            run_probe(OsStr::new("/nonexistent/reprise-record"), Duration::from_secs(5)),
             ProbeState::Failed
         );
     }

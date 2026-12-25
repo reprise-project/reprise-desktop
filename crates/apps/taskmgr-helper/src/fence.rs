@@ -19,14 +19,9 @@ pub fn available() -> bool {
 /// Signals stay unscoped: End Process sends them outside the ruleset's domain.
 pub fn to(root: &Path) -> io::Result<()> {
     let all = Handled::all(landlock::abi());
-    let rules = Ruleset::new(Handled {
-        scoped: all.scoped & !SCOPE_SIGNAL,
-        ..all
-    })?;
-    let dir = OpenOptions::new()
-        .read(true)
-        .custom_flags(libc::O_PATH | libc::O_DIRECTORY)
-        .open(root)?;
+    let rules = Ruleset::new(Handled { scoped: all.scoped & !SCOPE_SIGNAL, ..all })?;
+    let dir =
+        OpenOptions::new().read(true).custom_flags(libc::O_PATH | libc::O_DIRECTORY).open(root)?;
     rules.add_rule(&dir, ACCESS_FS_READ_FILE | ACCESS_FS_READ_DIR)?;
     rules.restrict_self()
 }

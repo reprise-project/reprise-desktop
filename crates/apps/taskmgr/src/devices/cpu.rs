@@ -90,10 +90,7 @@ pub fn layout(root: &Path, cpus: &[PathBuf], cpuinfo: &str) -> Layout {
         let Ok(idx) = std::fs::read_dir(c.join("cache")) else {
             continue;
         };
-        for e in idx
-            .flatten()
-            .filter(|e| e.file_name().to_string_lossy().starts_with("index"))
-        {
+        for e in idx.flatten().filter(|e| e.file_name().to_string_lossy().starts_with("index")) {
             let at = e.path();
             let Some(level) = read_trim(&at.join("level")).and_then(|l| l.parse::<usize>().ok())
             else {

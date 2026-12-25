@@ -26,14 +26,8 @@ fn a_glass_pager_lights_the_current_desktop_with_a_line_over_its_foot() {
                 "small {small}: the foot row stays bar at column {x}"
             );
         }
-        let peak = (r1.x..r1.right())
-            .max_by_key(|&x| lum(c.get(x, line)))
-            .unwrap();
-        assert_eq!(
-            peak,
-            r1.x + 11,
-            "small {small}: the light peaks at the cell's middle column"
-        );
+        let peak = (r1.x..r1.right()).max_by_key(|&x| lum(c.get(x, line))).unwrap();
+        assert_eq!(peak, r1.x + 11, "small {small}: the light peaks at the cell's middle column");
         for x in [r1.x, r1.right() - 1] {
             for y in r1.y..r1.bottom() {
                 assert_eq!(
@@ -72,18 +66,10 @@ fn glass_pager_pins() {
                 }
                 let theme = theme.with_text_size(pct);
                 let s = theme.look.style().unwrap();
-                let counts = TaskbarCounts {
-                    pager: 4,
-                    ..TaskbarCounts::default()
-                };
+                let counts = TaskbarCounts { pager: 4, ..TaskbarCounts::default() };
                 let mut layout =
                     TaskbarLayout::compute(&theme.metrics, &s.taskbar, 400, true, counts, 60);
-                layout.lay_tasks(
-                    &theme.metrics,
-                    &s.taskbar,
-                    &[],
-                    crate::taskbar::TaskRow::Icons,
-                );
+                layout.lay_tasks(&theme.metrics, &s.taskbar, &[], crate::taskbar::TaskRow::Icons);
                 let (theme, layout) = (theme.scaled(sc), layout.scaled(sc));
                 let text = TextRenderer::load(&theme.fonts);
                 let start = TextRenderer::load(&s.start_text.font());
@@ -155,18 +141,10 @@ fn glass_pager_drop_pins() {
                 crate::interfaces::small_bar(&mut theme, &Default::default());
             }
             let s = theme.look.style().unwrap();
-            let counts = TaskbarCounts {
-                pager: 4,
-                ..TaskbarCounts::default()
-            };
+            let counts = TaskbarCounts { pager: 4, ..TaskbarCounts::default() };
             let mut layout =
                 TaskbarLayout::compute(&theme.metrics, &s.taskbar, 400, true, counts, 60);
-            layout.lay_tasks(
-                &theme.metrics,
-                &s.taskbar,
-                &[],
-                crate::taskbar::TaskRow::Icons,
-            );
+            layout.lay_tasks(&theme.metrics, &s.taskbar, &[], crate::taskbar::TaskRow::Icons);
             let (theme, layout) = (theme.scaled(sc), layout.scaled(sc));
             let text = TextRenderer::load(&theme.fonts);
             let start = TextRenderer::load(&s.start_text.font());
@@ -245,26 +223,14 @@ fn a_hot_glass_pager_cell_lights_its_edges() {
         assert_ne!(c.get(x, mid), bar.get(x, mid), "edge column {x} is lit");
     }
     let foot = r.bottom() - 1;
-    assert_eq!(
-        c.get(r.x + 11, foot),
-        bar.get(r.x + 11, foot),
-        "no foot light"
-    );
+    assert_eq!(c.get(r.x + 11, foot), bar.get(r.x + 11, foot), "no foot light");
     let (hot, cells, _) = glass_pager(PagerMark::Light, Some(1), false);
     let (rest, _, _) = glass_pager(PagerMark::Light, None, false);
     let r = cells[1];
     for x in [r.x, r.right() - 1] {
-        assert_ne!(
-            hot.get(x, mid),
-            bar.get(x, mid),
-            "current: edge column {x} is lit"
-        );
+        assert_ne!(hot.get(x, mid), bar.get(x, mid), "current: edge column {x} is lit");
     }
-    assert_eq!(
-        hot.get(r.x + 11, foot),
-        rest.get(r.x + 11, foot),
-        "current: the foot light stays"
-    );
+    assert_eq!(hot.get(r.x + 11, foot), rest.get(r.x + 11, foot), "current: the foot light stays");
 }
 
 #[test]
@@ -278,11 +244,7 @@ fn blue_ignores_the_pager_mark() {
     let r = cells[1];
     let mut want = bar.clone();
     s.draw(&mut want, r, Part::TaskButton, State::Checked, 1);
-    for (x, y) in [
-        (r.x + 1, r.y + 2),
-        (r.x, r.y),
-        (r.right() - 1, r.bottom() - 1),
-    ] {
+    for (x, y) in [(r.x + 1, r.y + 2), (r.x, r.y), (r.right() - 1, r.bottom() - 1)] {
         assert_eq!(
             light.get(x, y),
             want.get(x, y),
@@ -292,10 +254,7 @@ fn blue_ignores_the_pager_mark() {
 }
 
 fn glass_theme(mode: crate::glass::Mode, small: bool) -> Theme {
-    let g = crate::glass::Settings {
-        mode,
-        ..Default::default()
-    };
+    let g = crate::glass::Settings { mode, ..Default::default() };
     let mut theme = crate::interfaces::theme_with(Interface::Glass, Default::default(), false, &g);
     if small {
         crate::interfaces::small_bar(&mut theme, &g);
@@ -362,18 +321,10 @@ fn glass_pager_attention_pins() {
             for sc in [1, 2] {
                 let theme = glass_theme(mode, false);
                 let s = theme.look.style().unwrap();
-                let counts = TaskbarCounts {
-                    pager: 4,
-                    ..TaskbarCounts::default()
-                };
+                let counts = TaskbarCounts { pager: 4, ..TaskbarCounts::default() };
                 let mut layout =
                     TaskbarLayout::compute(&theme.metrics, &s.taskbar, 400, true, counts, 60);
-                layout.lay_tasks(
-                    &theme.metrics,
-                    &s.taskbar,
-                    &[],
-                    crate::taskbar::TaskRow::Icons,
-                );
+                layout.lay_tasks(&theme.metrics, &s.taskbar, &[], crate::taskbar::TaskRow::Icons);
                 let (theme, layout) = (theme.scaled(sc), layout.scaled(sc));
                 let text = TextRenderer::load(&theme.fonts);
                 let start = TextRenderer::load(&s.start_text.font());
@@ -457,9 +408,7 @@ fn a_dimmed_label_dims_its_colour_glyphs_too() {
         };
         let off: Vec<_> = (full.pixels.iter().zip(&dimmed.pixels).enumerate())
             .filter(|&(_, (&f, &d))| {
-                [16, 8, 0]
-                    .iter()
-                    .any(|&sh| mix(bar.argb(), f, sh).abs_diff((d >> sh) & 0xFF) > 3)
+                [16, 8, 0].iter().any(|&sh| mix(bar.argb(), f, sh).abs_diff((d >> sh) & 0xFF) > 3)
             })
             .map(|(i, (&f, &d))| (i, format!("{f:08x}"), format!("{d:08x}")))
             .take(4)
@@ -479,11 +428,7 @@ fn a_hovered_pager_cell_shows_the_highlight_in_each_scheme_under_either_mark() {
     for look in [Look::Glass, Look::Onyx] {
         for c in Contrast::ALL {
             let ink = c.colors().hilight.argb();
-            let settings = Settings {
-                style: look,
-                contrast: Some(c),
-                ..Settings::default()
-            };
+            let settings = Settings { style: look, contrast: Some(c), ..Settings::default() };
             let theme = crate::interfaces::theme_with(
                 Interface::Glass,
                 Default::default(),
@@ -492,18 +437,10 @@ fn a_hovered_pager_cell_shows_the_highlight_in_each_scheme_under_either_mark() {
             );
             let s = theme.look.style().unwrap();
             for (mark, sc) in PagerMark::ALL.into_iter().flat_map(|m| [(m, 1), (m, 2)]) {
-                let counts = TaskbarCounts {
-                    pager: 4,
-                    ..TaskbarCounts::default()
-                };
+                let counts = TaskbarCounts { pager: 4, ..TaskbarCounts::default() };
                 let mut layout =
                     TaskbarLayout::compute(&theme.metrics, &s.taskbar, 400, true, counts, 60);
-                layout.lay_tasks(
-                    &theme.metrics,
-                    &s.taskbar,
-                    &[],
-                    crate::taskbar::TaskRow::Icons,
-                );
+                layout.lay_tasks(&theme.metrics, &s.taskbar, &[], crate::taskbar::TaskRow::Icons);
                 let (theme, layout) = (theme.scaled(sc), layout.scaled(sc));
                 let text = TextRenderer::load(&theme.fonts);
                 let start = TextRenderer::load(&s.start_text.font());

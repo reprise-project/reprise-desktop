@@ -25,10 +25,7 @@ use zbus::as_variant;
 
 fn child(id: i32, props: Vec<(&str, Variant<'static>)>) -> Variant<'static> {
     let map: HashMap<&str, Variant> = props.into_iter().collect();
-    Variant::from((id, map, Vec::<Variant>::new()))
-        .try_to_owned()
-        .unwrap()
-        .into()
+    Variant::from((id, map, Vec::<Variant>::new())).try_to_owned().unwrap().into()
 }
 
 fn parse(children: &[Variant<'static>]) -> Vec<MenuNode> {
@@ -244,14 +241,9 @@ fn a_picture_does_not_replace_the_app_icon() {
 #[test]
 fn an_image_path_naming_a_theme_icon_is_the_app_icon_when_there_is_none() {
     let root = crate::icon::svg_theme(&["mail-unread"], &[]);
-    let icons: Icons = Arc::new(Mutex::new(IconCache::new(IconTheme::load(
-        "test",
-        std::slice::from_ref(&root),
-    ))));
-    let hints = notify::Hints {
-        image_path: Some("mail-unread".into()),
-        ..Default::default()
-    };
+    let icons: Icons =
+        Arc::new(Mutex::new(IconCache::new(IconTheme::load("test", std::slice::from_ref(&root)))));
+    let hints = notify::Hints { image_path: Some("mail-unread".into()), ..Default::default() };
     let shown = |app_icon: String| {
         zbus::block_on(notification_icons(
             &icons,
@@ -263,23 +255,12 @@ fn an_image_path_naming_a_theme_icon_is_the_app_icon_when_there_is_none() {
         ))
     };
     let (app, image) = shown(String::new());
-    assert_eq!(
-        app.len(),
-        NOTIFY_SIZES.len(),
-        "the named icon is the app icon"
-    );
+    assert_eq!(app.len(), NOTIFY_SIZES.len(), "the named icon is the app icon");
     assert!(image.sources.is_empty(), "and no picture");
     let (app, image) = shown(blue_svg("named"));
     assert_eq!(app.len(), NOTIFY_SIZES.len());
-    assert_eq!(
-        image.sources.len(),
-        NOTIFY_SIZES.len(),
-        "beside an app icon it is the picture"
-    );
-    assert!(
-        image.whole.is_none(),
-        "an icon by name is no balloon picture"
-    );
+    assert_eq!(image.sources.len(), NOTIFY_SIZES.len(), "beside an app icon it is the picture");
+    assert!(image.whole.is_none(), "an icon by name is no balloon picture");
     std::fs::remove_dir_all(&root).unwrap();
 }
 
@@ -343,10 +324,8 @@ fn a_small_png_image_path_stays_an_icon() {
     image::RgbaImage::from_pixel(48, 48, image::Rgba([0x20, 0x80, 0x40, 0xFF]))
         .save(&file)
         .unwrap();
-    let hints = notify::Hints {
-        image_path: Some(file.display().to_string()),
-        ..Default::default()
-    };
+    let hints =
+        notify::Hints { image_path: Some(file.display().to_string()), ..Default::default() };
     let (_, image) = zbus::block_on(notification_icons(
         &hicolor(),
         &decoders(2, 8, 4, CEILING),
@@ -384,21 +363,11 @@ fn a_terminal_scope_names_no_app() {
             added_from: None,
         })
     };
-    let host = |id: &str| AppIdentity::Host {
-        desktop_id: Some(id.into()),
-    };
-    assert_eq!(
-        app_id_with(&host("mailer"), entry).as_deref(),
-        Some("mailer")
-    );
+    let host = |id: &str| AppIdentity::Host { desktop_id: Some(id.into()) };
+    assert_eq!(app_id_with(&host("mailer"), entry).as_deref(), Some("mailer"));
     assert_eq!(app_id_with(&host("foot"), entry), None);
-    let sandboxed = AppIdentity::Sandboxed {
-        app_id: "org.example.Mail".into(),
-    };
-    assert_eq!(
-        app_id_with(&sandboxed, entry).as_deref(),
-        Some("org.example.Mail")
-    );
+    let sandboxed = AppIdentity::Sandboxed { app_id: "org.example.Mail".into() };
+    assert_eq!(app_id_with(&sandboxed, entry).as_deref(), Some("org.example.Mail"));
 }
 
 #[test]
@@ -425,10 +394,7 @@ fn a_hint_names_its_app_index_entry_hidden_or_not() {
         entry("reprise-drives", "Safely Remove Hardware", false),
     ];
     let named = |hint: &str| desktop_entry(&apps, hint).map(|e| e.name);
-    assert_eq!(
-        named("reprise-drives").as_deref(),
-        Some("Safely Remove Hardware")
-    );
+    assert_eq!(named("reprise-drives").as_deref(), Some("Safely Remove Hardware"));
     assert_eq!(named("org.example.Mail.desktop").as_deref(), Some("Mail"));
     assert_eq!(named("org.example.Other"), None);
 }
@@ -504,11 +470,7 @@ fn an_item_name_is_decoded_here_at_the_drawn_sizes() {
     item.attention.name = Some("peer".into());
     item.overlay.name = Some("peer".into());
     decode(&mut item);
-    assert_eq!(
-        item.attention.named.len(),
-        drawn.len(),
-        "the attention name decodes too"
-    );
+    assert_eq!(item.attention.named.len(), drawn.len(), "the attention name decodes too");
     assert_eq!(item.overlay.named.len(), drawn.len(), "and the overlay's");
 
     item.pixmaps = item_pixmaps(&[(1, 1, &[255u8, 255, 0, 0][..])], &drawn).into();
@@ -529,38 +491,24 @@ fn solid(side: i32, argb: u32) -> Vec<u8> {
 #[test]
 fn a_needs_attention_item_shows_its_attention_icon_with_the_overlay_as_its_badge() {
     let drawn = [16];
-    let (red, green, blue) = (
-        solid(16, 0xFFFF_0000),
-        solid(16, 0xFF00_FF00),
-        solid(16, 0xFF00_00FF),
-    );
+    let (red, green, blue) =
+        (solid(16, 0xFFFF_0000), solid(16, 0xFF00_FF00), solid(16, 0xFF00_00FF));
     let set = |px: &[u8]| -> Arc<[IconSource]> { item_pixmaps(&[(16, 16, px)], &drawn).into() };
-    let mut item = TrayItem {
-        id: ":1.5/StatusNotifierItem".into(),
-        pixmaps: set(&red),
-        ..Default::default()
-    };
+    let mut item =
+        TrayItem { id: ":1.5/StatusNotifierItem".into(), pixmaps: set(&red), ..Default::default() };
     item.attention.pixmaps = set(&green);
     let shown = |item: &TrayItem| crate::tray::icons::item_canvas(item, 16).unwrap();
     let at = |item: &TrayItem, x, y| shown(item).icon.get(x, y);
     assert_eq!(at(&item, 2, 2), 0xFFFF_0000, "Active shows its own icon");
     item.needs_attention = true;
-    assert_eq!(
-        at(&item, 2, 2),
-        0xFF00_FF00,
-        "NeedsAttention shows the attention icon"
-    );
+    assert_eq!(at(&item, 2, 2), 0xFF00_FF00, "NeedsAttention shows the attention icon");
     item.attention = Default::default();
     assert_eq!(at(&item, 2, 2), 0xFFFF_0000, "with none it keeps its own");
 
     assert_eq!(shown(&item).badge, None);
     item.overlay.pixmaps = set(&blue);
     let tray = shown(&item);
-    assert_eq!(
-        tray.icon.get(12, 12),
-        0xFFFF_0000,
-        "the icon stays as it is"
-    );
+    assert_eq!(tray.icon.get(12, 12), 0xFFFF_0000, "the icon stays as it is");
     let badge = tray.badge.expect("the overlay is the badge");
     assert_eq!((badge.width, badge.height), (8, 8), "a quarter of the icon");
     assert_eq!(badge.get(4, 4), 0xFF00_00FF);
@@ -617,14 +565,9 @@ fn a_menu_reply_over_the_body_cap_is_refused() {
         let props = HashMap::from([("label", Variant::from("Open"))]);
         Variant::from((id, props, Vec::<Variant>::new()))
     };
-    assert_eq!(
-        layout_served(vec![small(1)]).map(|rows| rows.len()),
-        Some(1)
-    );
-    let props = HashMap::from([(
-        "label",
-        Variant::from("x".repeat(reprisebus::bounded::MAX_BODY)),
-    )]);
+    assert_eq!(layout_served(vec![small(1)]).map(|rows| rows.len()), Some(1));
+    let props =
+        HashMap::from([("label", Variant::from("x".repeat(reprisebus::bounded::MAX_BODY)))]);
     let big = Variant::from((2i32, props, Vec::<Variant>::new()));
     assert_eq!(layout_served(vec![small(1), big]), None);
 }
@@ -651,15 +594,11 @@ fn notification_signals(cmd: TrayCommand) -> Vec<(String, Option<String>)> {
             apps: Arc::new(Mutex::new(Arc::from([]))),
         };
         reprisebus::testbus::serve_to(&ours, &theirs, NOTIFY_PATH, notes).await;
-        lock(&lp.senders)
-            .0
-            .insert(5, (":1.1".into(), "mail".into(), None));
+        lock(&lp.senders).0.insert(5, (":1.1".into(), "mail".into(), None));
         let mut signals = zbus::MessageStream::from(&theirs);
         lp.handle_command(cmd).await;
         // The end marker follows the command's signals.
-        (ours.emit_signal(None::<()>, "/end", "org.reprise.Test", "End", &()))
-            .await
-            .unwrap();
+        (ours.emit_signal(None::<()>, "/end", "org.reprise.Test", "End", &())).await.unwrap();
         let mut out = Vec::new();
         loop {
             let next = async { signals.next().await };
@@ -687,27 +626,15 @@ fn notification_signals(cmd: TrayCommand) -> Vec<(String, Option<String>)> {
 #[test]
 fn a_notifications_signals_go_only_to_its_sender() {
     let to = |member: &str| (member.to_string(), Some(":1.1".to_string()));
-    let click = TrayCommand::ActionInvoked {
-        id: 5,
-        key: "default".into(),
-        token: Some("token".into()),
-    };
-    assert_eq!(
-        notification_signals(click),
-        [to("ActivationToken"), to("ActionInvoked")]
-    );
-    let reply = TrayCommand::Replied {
-        id: 5,
-        text: "hi".into(),
-    };
+    let click =
+        TrayCommand::ActionInvoked { id: 5, key: "default".into(), token: Some("token".into()) };
+    assert_eq!(notification_signals(click), [to("ActivationToken"), to("ActionInvoked")]);
+    let reply = TrayCommand::Replied { id: 5, text: "hi".into() };
     assert_eq!(notification_signals(reply), [to("NotificationReplied")]);
     let closed = TrayCommand::NotificationClosed { id: 5, reason: 2 };
     assert_eq!(notification_signals(closed), [to("NotificationClosed")]);
-    let unknown = TrayCommand::ActionInvoked {
-        id: 6,
-        key: "default".into(),
-        token: Some("token".into()),
-    };
+    let unknown =
+        TrayCommand::ActionInvoked { id: 6, key: "default".into(), token: Some("token".into()) };
     assert_eq!(
         notification_signals(unknown),
         [],
@@ -776,9 +703,7 @@ fn test_loop(conn: Connection, events: Sender<TrayEvent>, eventfd: RawFd) -> Loo
         screensaver: screensaver::Shared::new(events, eventfd),
         view: view::unseen(),
         streams: SelectAll::new(),
-        appearance: Arc::new(Mutex::new(
-            Appearance::of(&crate::config::Config::default()),
-        )),
+        appearance: Arc::new(Mutex::new(Appearance::of(&crate::config::Config::default()))),
         icons: Arc::new(Mutex::new(IconCache::new(IconTheme::load("hicolor", &[])))),
         sizes: Arc::new(Mutex::new(vec![16])),
         senders: Arc::default(),
@@ -794,14 +719,8 @@ fn test_loop(conn: Connection, events: Sender<TrayEvent>, eventfd: RawFd) -> Loo
 async fn peers(timeout: Duration) -> (Connection, Connection) {
     let (ours, theirs) = std::os::unix::net::UnixStream::pair().unwrap();
     let (item_side, our_side) = futures_util::join!(
-        zbus::connection::Builder::unix_stream(theirs)
-            .server(zbus::Guid::generate())
-            .p2p()
-            .build(),
-        zbus::connection::Builder::unix_stream(ours)
-            .p2p()
-            .method_timeout(timeout)
-            .build(),
+        zbus::connection::Builder::unix_stream(theirs).server(zbus::Guid::generate()).p2p().build(),
+        zbus::connection::Builder::unix_stream(ours).p2p().method_timeout(timeout).build(),
     );
     (our_side.unwrap(), item_side.unwrap())
 }
@@ -827,22 +746,16 @@ async fn serve_items(
         if !["/answering", "/changing", "/menu_only"].contains(&path.as_str()) {
             continue;
         }
-        if hdr
-            .interface()
-            .is_some_and(|i| i != "org.freedesktop.DBus.Properties")
-        {
+        if hdr.interface().is_some_and(|i| i != "org.freedesktop.DBus.Properties") {
             let member = hdr.member().map(|m| m.to_string()).unwrap_or_default();
             let body = msg.body();
             let args = match member.as_str() {
                 "ProvideXdgActivationToken" => body.deserialize::<(String,)>().map(|a| a.0),
-                "ProvidePlatformData" => body
-                    .deserialize::<(HashMap<String, zbus::OwnedVariant>,)>()
-                    .map(|a| {
-                        format!(
-                            "{:?}",
-                            reprisebus::instance::Handoff::from_platform_data(&a.0)
-                        )
-                    }),
+                "ProvidePlatformData" => {
+                    body.deserialize::<(HashMap<String, zbus::OwnedVariant>,)>().map(|a| {
+                        format!("{:?}", reprisebus::instance::Handoff::from_platform_data(&a.0))
+                    })
+                }
                 _ => body.deserialize::<(i32, i32)>().map(|a| format!("{a:?}")),
             };
             let missing = path == "/menu_only" && member == "Activate";
@@ -899,13 +812,8 @@ fn drive<T>(script: impl AsyncFnOnce(&Harness) -> T) -> T {
         let mut lp = test_loop(ours, tx, fd.as_raw_fd());
         let (wakes, wake_rx) = async_channel::unbounded();
         lp.streams.push(wake_rx.boxed());
-        let h = Harness {
-            wakes,
-            events,
-            titles: AtomicUsize::new(0),
-            heard: Heard::default(),
-            item,
-        };
+        let h =
+            Harness { wakes, events, titles: AtomicUsize::new(0), heard: Heard::default(), item };
         let script = async {
             let out = script(&h).await;
             let _ = h.wakes.send(Wake::Command(TrayCommand::Shutdown)).await;
@@ -938,10 +846,7 @@ async fn until(what: &str, done: impl Fn() -> bool) {
 
 /// Waits 300 ms more for any extra read.
 async fn reads_after(h: &Harness, n: usize) -> usize {
-    until(&format!("{n} Title reads"), || {
-        h.titles.load(Ordering::Relaxed) >= n
-    })
-    .await;
+    until(&format!("{n} Title reads"), || h.titles.load(Ordering::Relaxed) >= n).await;
     async_io::Timer::after(Duration::from_millis(300)).await;
     h.titles.load(Ordering::Relaxed)
 }
@@ -990,10 +895,7 @@ fn a_click_by_key_hands_the_token_then_the_by_key_mark_then_activates() {
         until("three calls on the item", || lock(&h.heard).len() >= 3).await;
         lock(&h.heard).clone()
     });
-    let by_key = reprisebus::instance::Handoff {
-        token: Some("tok".into()),
-        by_key: true,
-    };
+    let by_key = reprisebus::instance::Handoff { token: Some("tok".into()), by_key: true };
     assert_eq!(
         heard,
         [
@@ -1105,11 +1007,7 @@ fn an_item_read_reaches_the_item_while_the_loop_is_busy() {
         };
         futures_lite::future::or(busy, serve).await;
     });
-    assert_eq!(
-        titles.load(Ordering::Relaxed),
-        1,
-        "the Title read reached the item"
-    );
+    assert_eq!(titles.load(Ordering::Relaxed), 1, "the Title read reached the item");
 }
 
 #[test]
@@ -1117,10 +1015,7 @@ fn a_burst_of_changes_reads_the_item_once() {
     let (reads, updates) = drive(async |h| {
         register(&h.wakes, "/answering").await;
         let added = next_event(&h.events, CEILING).await;
-        assert!(
-            matches!(added, Some(TrayEvent::Added(_))),
-            "the item is added"
-        );
+        assert!(matches!(added, Some(TrayEvent::Added(_))), "the item is added");
         for _ in 0..10 {
             let key = ":1.1/answering".to_string();
             h.wakes.send(Wake::ItemChanged(key)).await.unwrap();
@@ -1138,16 +1033,10 @@ fn a_change_during_the_first_read_reads_the_item_again() {
     let reads = drive(async |h| {
         register(&h.wakes, "/changing").await;
         let added = next_event(&h.events, CEILING).await;
-        assert!(
-            matches!(added, Some(TrayEvent::Added(_))),
-            "the item is added"
-        );
+        assert!(matches!(added, Some(TrayEvent::Added(_))), "the item is added");
         reads_after(h, 2).await
     });
-    assert_eq!(
-        reads, 2,
-        "the NewTitle sent during the first read gets a second read"
-    );
+    assert_eq!(reads, 2, "the NewTitle sent during the first read gets a second read");
 }
 
 #[test]
@@ -1155,10 +1044,7 @@ fn new_icon_sizes_read_every_item_again() {
     let reads = drive(async |h| {
         register(&h.wakes, "/answering").await;
         let added = next_event(&h.events, CEILING).await;
-        assert!(
-            matches!(added, Some(TrayEvent::Added(_))),
-            "the item is added"
-        );
+        assert!(matches!(added, Some(TrayEvent::Added(_))), "the item is added");
         let sizes = TrayCommand::IconSizes(vec![16, 24]);
         h.wakes.send(Wake::Command(sizes)).await.unwrap();
         reads_after(h, 2).await
@@ -1190,10 +1076,7 @@ fn the_first_app_index_reads_every_item_again_and_a_later_one_does_not() {
     let reads = drive(async |h| {
         register(&h.wakes, "/answering").await;
         let added = next_event(&h.events, CEILING).await;
-        assert!(
-            matches!(added, Some(TrayEvent::Added(_))),
-            "the item is added"
-        );
+        assert!(matches!(added, Some(TrayEvent::Added(_))), "the item is added");
         let apps = TrayCommand::Apps(index("mailer"));
         h.wakes.send(Wake::Command(apps)).await.unwrap();
         let first = reads_after(h, 2).await;
@@ -1209,10 +1092,7 @@ fn every_change_signal_reads_the_item_again() {
     let reads = drive(async |h| {
         register(&h.wakes, "/answering").await;
         let added = next_event(&h.events, CEILING).await;
-        assert!(
-            matches!(added, Some(TrayEvent::Added(_))),
-            "the item is added"
-        );
+        assert!(matches!(added, Some(TrayEvent::Added(_))), "the item is added");
         let mut reads = Vec::new();
         let signals = ["NewIcon", "NewTitle", "NewStatus", "NewToolTip", "NewMenu"];
         for (signal, n) in signals.into_iter().zip(2..) {
@@ -1283,28 +1163,16 @@ fn another_connection_under_the_same_app_name_gets_a_fresh_id() {
         next - 1
     };
     let a = senders.claim(":1.7", Some(7), "mail", 0, false, &mut fresh);
-    assert_eq!(
-        senders.other_sender(a, ":1.8", Some(8), "mail").as_deref(),
-        Some(":1.7")
-    );
-    assert_eq!(
-        senders.claim(":1.8", Some(8), "mail", a, false, &mut fresh),
-        2
-    );
-    assert!(
-        senders.owns(a, ":1.7"),
-        "the first sender keeps its balloon"
-    );
+    assert_eq!(senders.other_sender(a, ":1.8", Some(8), "mail").as_deref(), Some(":1.7"));
+    assert_eq!(senders.claim(":1.8", Some(8), "mail", a, false, &mut fresh), 2);
+    assert!(senders.owns(a, ":1.7"), "the first sender keeps its balloon");
     assert_eq!(senders.other_sender(a, ":1.9", Some(7), "mail"), None);
     assert_eq!(
         senders.claim(":1.9", Some(7), "mail", a, false, &mut fresh),
         a,
         "another connection of its process replaces it"
     );
-    assert!(
-        senders.owns(a, ":1.9"),
-        "and its signals go to the replacing connection"
-    );
+    assert!(senders.owns(a, ":1.9"), "and its signals go to the replacing connection");
 }
 
 #[test]
@@ -1316,10 +1184,7 @@ fn a_new_process_under_the_same_app_name_replaces_a_balloon_whose_sender_left() 
         next - 1
     };
     let a = senders.claim(":1.7", Some(7), "notify-send", 0, false, &mut fresh);
-    assert_eq!(
-        senders.claim(":1.9", Some(9), "notify-send", a, true, &mut fresh),
-        a
-    );
+    assert_eq!(senders.claim(":1.9", Some(9), "notify-send", a, true, &mut fresh), a);
     assert!(senders.owns(a, ":1.9"), "the new sender is on record");
     assert!(!senders.owns(a, ":1.7"));
 }
@@ -1339,10 +1204,7 @@ fn a_registration_takes_a_path_a_bus_or_both() {
 fn resolve_registration_refuses_a_long_path() {
     let reg = |service: &str| resolve_registration(service, Some(":1.5"));
     let longest = format!("/{}", "a".repeat(MAX_ITEM_PATH - 1));
-    assert!(
-        reg(&longest).is_some(),
-        "a {MAX_ITEM_PATH}-byte path registers"
-    );
+    assert!(reg(&longest).is_some(), "a {MAX_ITEM_PATH}-byte path registers");
     let long = format!("/{}", "a".repeat(MAX_ITEM_PATH));
     assert_eq!(reg(&long), None);
     assert_eq!(reg(&format!(":1.42{long}")), None);
@@ -1361,12 +1223,7 @@ fn resolve_registration_refuses_what_the_bus_cannot_address() {
 }
 
 fn published(app: &str, n: usize) -> Vec<Published> {
-    (0..n)
-        .map(|i| Published {
-            key: format!("{app}/item{i}"),
-            app: app.to_string(),
-        })
-        .collect()
+    (0..n).map(|i| Published { key: format!("{app}/item{i}"), app: app.to_string() }).collect()
 }
 
 #[test]
@@ -1489,10 +1346,7 @@ fn a_notification_hint_that_came_before_the_first_app_index_is_named_with_it() {
         lp.take_apps(apps.clone());
         lock(&lp.programs).0.clone()
     });
-    let renamed = (
-        "reprise-updates".to_string(),
-        "Software Updates".to_string(),
-    );
+    let renamed = ("reprise-updates".to_string(), "Software Updates".to_string());
     assert_eq!(named, [renamed.clone(), ("chat".into(), "chat".into())]);
     let sent: Vec<_> = events.try_iter().collect();
     assert!(
@@ -1530,14 +1384,9 @@ async fn screensaver_on(bus: &str) -> (Loop, Connection, OwnedFd) {
     assert!(fd >= 0, "eventfd failed");
     // SAFETY: `fd` was just opened and nothing else owns it.
     let fd = unsafe { OwnedFd::from_raw_fd(fd) };
-    let conn = zbus::connection::Builder::address(bus)
-        .build()
-        .await
-        .unwrap();
+    let conn = zbus::connection::Builder::address(bus).build().await.unwrap();
     let lp = test_loop(conn.clone(), tx, fd.as_raw_fd());
-    host_screensaver(&conn, &lp.screensaver, false)
-        .await
-        .unwrap();
+    host_screensaver(&conn, &lp.screensaver, false).await.unwrap();
     (lp, conn, fd)
 }
 
@@ -1571,15 +1420,9 @@ fn a_later_session_takes_the_screensaver_name_and_hands_it_back_when_it_leaves()
     zbus::block_on(async {
         let (_first_lp, first, _first_fd) = screensaver_on(&bus.1).await;
         let (_second_lp, second, _second_fd) = screensaver_on(&bus.1).await;
-        assert!(
-            screensaver_owned_by(&first, &second).await,
-            "the later session"
-        );
+        assert!(screensaver_owned_by(&first, &second).await, "the later session");
         second.release_name(SCREENSAVER_NAME).await.unwrap();
-        assert!(
-            screensaver_owned_by(&second, &first).await,
-            "the earlier session again"
-        );
+        assert!(screensaver_owned_by(&second, &first).await, "the earlier session again");
     });
 }
 
@@ -1589,13 +1432,8 @@ fn a_session_gets_the_screensaver_name_once_a_holder_allowing_no_replacement_lea
         return;
     };
     zbus::block_on(async {
-        let holder = zbus::connection::Builder::address(bus.1.as_str())
-            .build()
-            .await
-            .unwrap();
-        own(&holder, SCREENSAVER_NAME, name_flags(true))
-            .await
-            .unwrap();
+        let holder = zbus::connection::Builder::address(bus.1.as_str()).build().await.unwrap();
+        own(&holder, SCREENSAVER_NAME, name_flags(true)).await.unwrap();
         let (_lp, ours, _fd) = screensaver_on(&bus.1).await;
         assert!(screensaver_owned_by(&ours, &holder).await);
         holder.release_name(SCREENSAVER_NAME).await.unwrap();
@@ -1610,19 +1448,14 @@ fn get_active_and_active_changed_follow_the_desktops_lock() {
     };
     zbus::block_on(async {
         let (mut lp, ours, _fd) = screensaver_on(&bus.1).await;
-        let other = zbus::connection::Builder::address(bus.1.as_str())
-            .build()
-            .await
-            .unwrap();
+        let other = zbus::connection::Builder::address(bus.1.as_str()).build().await.unwrap();
         let rule = zbus::MatchRule::builder()
             .msg_type(zbus::message::Type::Signal)
             .interface(SCREENSAVER_NAME)
             .member("ActiveChanged")
             .build()
             .unwrap();
-        let mut changes = zbus::MessageStream::for_match_rule(rule, &other, None)
-            .await
-            .unwrap();
+        let mut changes = zbus::MessageStream::for_match_rule(rule, &other, None).await.unwrap();
         lp.handle_command(TrayCommand::Locked(true)).await;
         let mut heard = Vec::new();
         for _ in SCREENSAVER_PATHS {
@@ -1637,9 +1470,8 @@ fn get_active_and_active_changed_follow_the_desktops_lock() {
             heard.push((path, m.body().deserialize::<bool>().unwrap()));
         }
         heard.sort();
-        let mut want: Vec<_> = (SCREENSAVER_PATHS.iter())
-            .map(|p| (Some(p.to_string()), true))
-            .collect();
+        let mut want: Vec<_> =
+            (SCREENSAVER_PATHS.iter()).map(|p| (Some(p.to_string()), true)).collect();
         want.sort();
         assert_eq!(heard, want, "ActiveChanged(true) on each path");
         for path in SCREENSAVER_PATHS {
@@ -1671,10 +1503,7 @@ fn the_sessions_view_is_served_under_its_own_name_and_signalled_as_it_changes() 
         assert!(fd >= 0, "eventfd failed");
         // SAFETY: `fd` was just opened and nothing else owns it.
         let fd = unsafe { OwnedFd::from_raw_fd(fd) };
-        let ours = zbus::connection::Builder::address(bus.1.as_str())
-            .build()
-            .await
-            .unwrap();
+        let ours = zbus::connection::Builder::address(bus.1.as_str()).build().await.unwrap();
         let mut lp = test_loop(ours.clone(), tx.clone(), fd.as_raw_fd());
         let object = view::ViewObject {
             view: lp.view.clone(),
@@ -1682,20 +1511,12 @@ fn the_sessions_view_is_served_under_its_own_name_and_signalled_as_it_changes() 
             eventfd: fd.as_raw_fd(),
             host_only: HostOnly::default(),
         };
-        view::host(&ours, object, "reprise.view.session7")
-            .await
-            .unwrap();
-        let other = zbus::connection::Builder::address(bus.1.as_str())
-            .build()
-            .await
-            .unwrap();
+        view::host(&ours, object, "reprise.view.session7").await.unwrap();
+        let other = zbus::connection::Builder::address(bus.1.as_str()).build().await.unwrap();
         let owner = reprisebus::name_owner(&other, "reprise.view.session7").await;
         assert_eq!(owner.as_deref(), ours.unique_name().map(|n| n.as_str()));
         let owner = owner.unwrap();
-        let unseen = View {
-            viewed: false,
-            locked: true,
-        };
+        let unseen = View { viewed: false, locked: true };
         assert_eq!(
             reprisebus::view::read(&other, &owner).await,
             Ok(unseen),
@@ -1708,13 +1529,8 @@ fn the_sessions_view_is_served_under_its_own_name_and_signalled_as_it_changes() 
             .member("PropertiesChanged")
             .build()
             .unwrap();
-        let mut changes = zbus::MessageStream::for_match_rule(rule, &other, None)
-            .await
-            .unwrap();
-        let seen = View {
-            viewed: true,
-            locked: false,
-        };
+        let mut changes = zbus::MessageStream::for_match_rule(rule, &other, None).await.unwrap();
+        let seen = View { viewed: true, locked: false };
         lp.handle_command(TrayCommand::View(seen)).await;
         let mut changed = Vec::new();
         for _ in 0..2 {
@@ -1733,10 +1549,7 @@ fn the_sessions_view_is_served_under_its_own_name_and_signalled_as_it_changes() 
         assert_eq!(changed, ["Locked", "Viewed"], "one signal per property");
         assert_eq!(reprisebus::view::read(&other, &owner).await, Ok(seen));
         let arm = reprisebus::view::arm_keyring_prompt(&other, "reprise.view.session7").await;
-        assert!(
-            arm.is_err(),
-            "only reprise-netagent arms the keyring's prompt"
-        );
+        assert!(arm.is_err(), "only reprise-netagent arms the keyring's prompt");
         let disarm =
             reprisebus::view::disarm_keyring_prompt(&other, "reprise.view.session7", 1).await;
         assert!(disarm.is_err(), "nor disarms it");
@@ -1754,10 +1567,7 @@ fn get_active_reads_locked_before_the_first_lock_report() {
     };
     zbus::block_on(async {
         let (_lp, ours, _fd) = screensaver_on(&bus.1).await;
-        let other = zbus::connection::Builder::address(bus.1.as_str())
-            .build()
-            .await
-            .unwrap();
+        let other = zbus::connection::Builder::address(bus.1.as_str()).build().await.unwrap();
         let reply = other
             .call_method(
                 Some(ours.unique_name().unwrap().as_str()),
@@ -1825,11 +1635,7 @@ fn a_session_taking_its_names_back_takes_free_ones_and_a_later_one_replaces_all_
         let mut lp = test_loop(ours.clone(), tx, -1);
         lp.retake_names().await;
         let us = ours.unique_name().map(|n| n.to_string());
-        assert_eq!(
-            owner_of(&ours, SETTINGS_NAME).await,
-            us,
-            "a name nobody held"
-        );
+        assert_eq!(owner_of(&ours, SETTINGS_NAME).await, us, "a name nobody held");
         assert_eq!(owner_of(&ours, SCREENSAVER_NAME).await, us);
         assert_eq!(
             owner_of(&ours, NOTIFY_NAME).await,
@@ -1841,9 +1647,7 @@ fn a_session_taking_its_names_back_takes_free_ones_and_a_later_one_replaces_all_
         let tray = reprisebus::tray::NAME;
         assert!(own(&later, tray, name_flags(false)).await.is_err());
         assert_eq!(owner_of(&ours, tray).await, us, "{tray} stays with us");
-        own(&later, SCREENSAVER_NAME, screensaver_flags(false))
-            .await
-            .unwrap();
+        own(&later, SCREENSAVER_NAME, screensaver_flags(false)).await.unwrap();
         later.release_name(SCREENSAVER_NAME).await.unwrap();
         assert!(
             screensaver_owned_by(&ours, &ours).await,
@@ -1890,11 +1694,7 @@ fn a_session_that_joined_another_watcher_hosts_its_own_once_it_takes_the_name_ba
         let ours = connect().await;
         let (registrations, registered) = async_channel::unbounded();
         let items: WatcherItems = Arc::default();
-        let watcher = Watcher {
-            items: items.clone(),
-            registrations,
-            identities: Arc::default(),
-        };
+        let watcher = Watcher { items: items.clone(), registrations, identities: Arc::default() };
         reprisebus::testbus::serve(&ours, WATCHER_PATH, watcher).await;
         let (tx, _events) = std::sync::mpsc::channel();
         let mut lp = test_loop(ours.clone(), tx, -1);
@@ -1913,10 +1713,7 @@ fn a_session_that_joined_another_watcher_hosts_its_own_once_it_takes_the_name_ba
         let app_name = app.unique_name().unwrap().to_string();
         match lp.streams.next().await {
             Some(Wake::Registered { bus, path }) => {
-                assert_eq!(
-                    (bus, path),
-                    (app_name.clone(), "/StatusNotifierItem".into())
-                )
+                assert_eq!((bus, path), (app_name.clone(), "/StatusNotifierItem".into()))
             }
             _ => panic!("the registration reaches the loop"),
         }
@@ -1951,11 +1748,7 @@ fn a_sandboxed_app_registers_at_most_its_cap_across_connections() {
         let (first, second) = (connect().await, connect().await);
         let paths = (0..=MAX_REGISTRATIONS_PER_APP).map(|i| format!("/item{i}"));
         for (i, path) in paths.enumerate() {
-            let app = if i < MAX_REGISTRATIONS_PER_APP / 2 {
-                &first
-            } else {
-                &second
-            };
+            let app = if i < MAX_REGISTRATIONS_PER_APP / 2 { &first } else { &second };
             let register = (path.as_str(),);
             app.call_method(
                 Some(host.as_str()),
@@ -2049,16 +1842,7 @@ fn notified_with_body(
         let serving = connect().serve_at(NOTIFY_PATH, notes);
         let server = serving.build().await.unwrap();
         let hints = HashMap::from([("desktop-entry", Variant::from(entry))]);
-        let body = (
-            app_name,
-            0u32,
-            "",
-            "Hi",
-            body,
-            Vec::<&str>::new(),
-            hints,
-            -1i32,
-        );
+        let body = (app_name, 0u32, "", "Hi", body, Vec::<&str>::new(), hints, -1i32);
         let to = server.unique_name().unwrap().to_owned();
         let call = client.call_method(Some(to), NOTIFY_PATH, Some(NOTIFY_NAME), "Notify", &body);
         call.await.unwrap();
@@ -2091,16 +1875,8 @@ fn a_body_of_newlines_keeps_only_its_shown_length() {
         n.body.chars().count() <= crate::tray::BODY_CHARS,
         "at most BODY_CHARS chars of a body are kept"
     );
-    assert!(
-        n.body.capacity() < 1024,
-        "under 1 KiB kept for the body, not {}",
-        n.body.capacity()
-    );
-    assert!(
-        n.key.capacity() < 1024,
-        "under 1 KiB kept for the key, not {}",
-        n.key.capacity()
-    );
+    assert!(n.body.capacity() < 1024, "under 1 KiB kept for the body, not {}", n.body.capacity());
+    assert!(n.key.capacity() < 1024, "under 1 KiB kept for the key, not {}", n.key.capacity());
     let (_, app, _) = &senders.0[&n.id];
     assert_eq!(
         app.chars().count(),
@@ -2132,9 +1908,7 @@ fn a_notifications_desktop_entry_never_waits_on_a_stopped_applications_folder() 
     let Some(bus) = reprisebus::testbus::bus() else {
         return;
     };
-    let apps = reprisexdg::data_home()
-        .expect("a data home")
-        .join("applications");
+    let apps = reprisexdg::data_home().expect("a data home").join("applications");
     std::fs::create_dir_all(&apps).expect("mkdir");
     let stopped = StoppedMount::over(&apps);
     let n = notified(&bus, None, "Mail", "org.example.Mail");
@@ -2174,11 +1948,7 @@ fn served_item(
         let connect = || zbus::connection::Builder::address(bus.1.as_str());
         // Served from the start: an object added once the connection runs may miss a call.
         let theirs = connect().serve_at("/item", item).build().await.unwrap();
-        let ours = connect()
-            .method_timeout(METHOD_TIMEOUT)
-            .build()
-            .await
-            .unwrap();
+        let ours = connect().method_timeout(METHOD_TIMEOUT).build().await.unwrap();
         let icons: Icons = Arc::new(Mutex::new(IconCache::new(IconTheme::load("hicolor", &[]))));
         let sizes: Sizes = Arc::new(Mutex::new(vec![16]));
         let owner = theirs.unique_name().unwrap().to_string();
@@ -2200,48 +1970,30 @@ fn a_sandboxed_apps_tray_icon_is_kept_and_listed_under_its_own_app() {
     assert_eq!(item.title, "org.example.Spoofer");
     assert_eq!(item.tooltip, "org.example.Spoofer");
     let host = spoofing_item(&bus, None);
-    assert_eq!(
-        (host.key.as_str(), host.title.as_str()),
-        ("org.mozilla.firefox", "Firefox")
-    );
+    assert_eq!((host.key.as_str(), host.title.as_str()), ("org.mozilla.firefox", "Firefox"));
 }
 
 #[test]
 fn a_sandboxed_or_unknown_sender_names_no_file_to_read() {
     let sound = |s: &str| Sound::File(s.into());
     let sent = |identity: &AppIdentity, image: &str, sound: Option<Sound>| {
-        let mut hints = notify::Hints {
-            image_path: Some(image.into()),
-            sound,
-            ..notify::Hints::default()
-        };
+        let mut hints =
+            notify::Hints { image_path: Some(image.into()), sound, ..notify::Hints::default() };
         as_sent_by(identity, &mut hints, "App".into(), String::new());
         (hints.image_path, hints.sound)
     };
-    let app = AppIdentity::Sandboxed {
-        app_id: "org.example.App".into(),
-    };
+    let app = AppIdentity::Sandboxed { app_id: "org.example.App".into() };
     for identity in [&app, &AppIdentity::Unknown] {
-        for path in [
-            "/home/u/Pictures/x.png",
-            "file:///home/u/x.png",
-            "x/../y.png",
-        ] {
+        for path in ["/home/u/Pictures/x.png", "file:///home/u/x.png", "x/../y.png"] {
             let got = sent(identity, path, Some(sound("/home/u/a.oga")));
             assert_eq!(got, (None, None), "{identity:?} naming {path}");
         }
         let named = sent(identity, "mail-unread", Some(Sound::Name("bell".into())));
-        assert_eq!(
-            named,
-            (Some("mail-unread".into()), Some(Sound::Name("bell".into())))
-        );
+        assert_eq!(named, (Some("mail-unread".into()), Some(Sound::Name("bell".into()))));
     }
     let host = AppIdentity::Host { desktop_id: None };
     let got = sent(&host, "/home/u/x.png", Some(sound("/home/u/a.oga")));
-    assert_eq!(
-        got,
-        (Some("/home/u/x.png".into()), Some(sound("/home/u/a.oga")))
-    );
+    assert_eq!(got, (Some("/home/u/x.png".into()), Some(sound("/home/u/a.oga"))));
 }
 
 /// Names its icon by `icon` (a path or a name) under `theme_path`.
@@ -2284,10 +2036,7 @@ fn named_colour(
     icon: &str,
     theme_path: &str,
 ) -> (Option<u32>, TrayItem) {
-    let naming = Naming {
-        icon: icon.into(),
-        theme_path: theme_path.into(),
-    };
+    let naming = Naming { icon: icon.into(), theme_path: theme_path.into() };
     let item = served_item(bus, identities, naming);
     let colour = crate::tray::closest(&item.named, 16).map(|c| c.get(8, 8));
     (colour, item)
@@ -2304,23 +2053,13 @@ fn a_flatpak_items_icon_path_opens_inside_its_sandbox() {
     let ids = || Identities::under(&proc).with_runtime_dir(&runtime);
     let root = proc.join(std::process::id().to_string()).join("root");
     let icons = root.join("app/share/icons");
-    write_svg(
-        &icons.join("hicolor/16x16/apps/org.example.App.svg"),
-        "#0000ff",
-    );
+    write_svg(&icons.join("hicolor/16x16/apps/org.example.App.svg"), "#0000ff");
     let path = "/app/share/icons/hicolor/16x16/apps/org.example.App.svg";
     let (colour, item) = named_colour(&bus, ids(), path, "");
     assert_eq!(colour, Some(BLUE), "{path} in the sandbox");
-    assert_eq!(
-        item.saved_icon, None,
-        "Customize never keeps a sandbox's path"
-    );
+    assert_eq!(item.saved_icon, None, "Customize never keeps a sandbox's path");
     let (colour, _) = named_colour(&bus, ids(), "org.example.App", "/app/share/icons");
-    assert_eq!(
-        colour,
-        Some(BLUE),
-        "a name under IconThemePath in the sandbox"
-    );
+    assert_eq!(colour, Some(BLUE), "a name under IconThemePath in the sandbox");
     let on_host = icons.join("hicolor/16x16/apps/org.example.App.svg");
     let (colour, _) = named_colour(&bus, ids(), on_host.to_str().unwrap(), "");
     assert_eq!(colour, None, "a host path is not the sandbox's");
@@ -2338,30 +2077,20 @@ fn an_unknown_or_snapped_items_host_path_is_dropped() {
     let (colour, item) = named_colour(&bus, Identities::default(), file, "");
     assert_eq!(colour, Some(BLUE), "a host item's path opens");
     assert_eq!(item.saved_icon.as_deref(), Some(file));
-    assert_eq!(
-        named_colour(&bus, Identities::default(), "x", dir).0,
-        Some(BLUE)
-    );
+    assert_eq!(named_colour(&bus, Identities::default(), "x", dir).0, Some(BLUE));
 
     let unknown = crate::harness::scratch().join("proc-unknown");
     std::fs::create_dir_all(&unknown).unwrap();
     let snap = crate::harness::scratch().join("proc-snap");
     let at = snap.join(std::process::id().to_string());
     std::fs::create_dir_all(at.join("attr/apparmor")).unwrap();
-    std::fs::write(
-        at.join("attr/apparmor/current"),
-        "snap.chat.chat (enforce)\n",
-    )
-    .unwrap();
+    std::fs::write(at.join("attr/apparmor/current"), "snap.chat.chat (enforce)\n").unwrap();
     std::fs::write(at.join("stat"), "42 (chat) S 1 42\n").unwrap();
     for proc in [&unknown, &snap] {
         let (colour, item) = named_colour(&bus, Identities::under(proc), file, "");
         assert_eq!(colour, None, "{proc:?} naming {file}");
         assert_eq!(item.saved_icon, None);
-        assert_eq!(
-            named_colour(&bus, Identities::under(proc), "x", dir).0,
-            None
-        );
+        assert_eq!(named_colour(&bus, Identities::under(proc), "x", dir).0, None);
     }
 }
 
@@ -2395,15 +2124,8 @@ fn a_flood_of_icon_decodes_runs_at_most_two_at_once() {
         }
     });
     let done = zbus::block_on(futures_util::future::join_all(runs));
-    assert!(
-        done.iter().all(Option::is_some),
-        "every queued decode finishes"
-    );
-    assert!(
-        most.load(SeqCst) <= 2,
-        "{} decodes ran at once",
-        most.load(SeqCst)
-    );
+    assert!(done.iter().all(Option::is_some), "every queued decode finishes");
+    assert!(most.load(SeqCst) <= 2, "{} decodes ran at once", most.load(SeqCst));
 }
 
 #[test]
@@ -2435,10 +2157,7 @@ fn hung_icon_reads_hand_their_threads_to_spares_and_past_the_spares_decodes_give
         "a spare decodes while both threads hang"
     );
     let hung = hang(2..4, &decoders);
-    assert!(
-        hung.iter().all(Option::is_none),
-        "the spares' reads time out"
-    );
+    assert!(hung.iter().all(Option::is_none), "the spares' reads time out");
     assert_eq!(started.load(SeqCst), 4, "each spare started a read");
     decoders.limits.wait = Duration::from_millis(500);
     let later = hang(4..14, &decoders);
@@ -2619,30 +2338,18 @@ fn a_notifications_files_are_read_on_the_decoders_and_left_out_when_none_is_free
     let held = decoders.run("tray", move || {
         let _ = gate.recv_blocking();
     });
-    let hints = notify::Hints {
-        image_path: Some(file.display().to_string()),
-        ..Default::default()
-    };
+    let hints =
+        notify::Hints { image_path: Some(file.display().to_string()), ..Default::default() };
     let asked = async {
         let start = Instant::now();
-        let icons = notification_icons(
-            &hicolor(),
-            &decoders,
-            ":1.1",
-            &hints,
-            blue_svg("held"),
-            None,
-        )
-        .await;
+        let icons =
+            notification_icons(&hicolor(), &decoders, ":1.1", &hints, blue_svg("held"), None).await;
         drop(release);
         (icons, start.elapsed())
     };
     let (_, ((app, image), took)) = zbus::block_on(async { futures_util::join!(held, asked) });
     assert!(app.is_empty(), "the app icon file waits for a thread");
-    assert!(
-        image.sources.is_empty(),
-        "the picture file waits for a thread"
-    );
+    assert!(image.sources.is_empty(), "the picture file waits for a thread");
     assert!(took < Duration::from_secs(1), "the handler waited {took:?}");
     std::fs::remove_dir_all(&dir).unwrap();
 }
@@ -2655,10 +2362,8 @@ fn an_svg_app_icon_and_a_png_picture_by_path_decode_at_every_size() {
     image::RgbaImage::from_pixel(60, 30, image::Rgba([0x20, 0x40, 0x80, 0xFF]))
         .save(&file)
         .unwrap();
-    let hints = notify::Hints {
-        image_path: Some(file.display().to_string()),
-        ..Default::default()
-    };
+    let hints =
+        notify::Hints { image_path: Some(file.display().to_string()), ..Default::default() };
     let (app, image) = zbus::block_on(notification_icons(
         &hicolor(),
         &decoders(2, 8, 4, CEILING),
@@ -2721,26 +2426,19 @@ fn an_item_flooding_change_signals_is_dropped_at_the_bus_until_it_is_heard_again
     };
     let (muted, heard) = zbus::block_on(async {
         let connect = || zbus::connection::Builder::address(bus.1.as_str());
-        let item = connect()
-            .serve_at("/item", Answering)
-            .build()
-            .await
-            .unwrap();
+        let item = connect().serve_at("/item", Answering).build().await.unwrap();
         let ours = connect().build().await.unwrap();
         let us = ours.unique_name().unwrap().to_string();
         let (tx, _events) = std::sync::mpsc::channel();
         let mut lp = test_loop(ours, tx, -1);
         // Long enough for the polls below to see the rules gone under any load.
         lp.muted_for = Duration::from_secs(3);
-        lp.track(item.unique_name().unwrap().to_string(), "/item".into())
-            .await;
+        lp.track(item.unique_name().unwrap().to_string(), "/item".into()).await;
         let watching = match_rules(&item, &us).await;
         assert!(watching >= ITEM_SIGNALS.len() as u32);
         let script = async {
             for _ in 0..MAX_CHANGES * 3 {
-                item.emit_signal(None::<()>, "/item", ITEM_IFACE, "NewIcon", &())
-                    .await
-                    .unwrap();
+                item.emit_signal(None::<()>, "/item", ITEM_IFACE, "NewIcon", &()).await.unwrap();
             }
             let fewer = watching - ITEM_SIGNALS.len() as u32;
             let muted = becomes(async || match_rules(&item, &us).await == fewer).await;
@@ -2773,16 +2471,8 @@ fn a_read_whose_names_werent_decoded_keeps_the_icons_shown_and_reads_once_more()
             ..TrayItem::default()
         };
         lp.items.insert(key.clone(), shown.clone());
-        let undecoded = TrayItem {
-            named: Arc::from([]),
-            ..shown
-        };
-        lp.fetch(
-            ":1.1".into(),
-            "/item".into(),
-            Duration::from_secs(60),
-            false,
-        );
+        let undecoded = TrayItem { named: Arc::from([]), ..shown };
+        lp.fetch(":1.1".into(), "/item".into(), Duration::from_secs(60), false);
         let mut reads = 0;
         while let Some(id) = lp.fetching.get(&key).map(|f| f.id)
             && reads < 3
@@ -2796,9 +2486,7 @@ fn a_read_whose_names_werent_decoded_keeps_the_icons_shown_and_reads_once_more()
     assert_eq!(named, picture, "the icons shown are kept");
     assert_eq!(reads, 2, "one read, then one read again");
     assert!(
-        events
-            .try_iter()
-            .all(|e| !matches!(e, TrayEvent::Updated(_))),
+        events.try_iter().all(|e| !matches!(e, TrayEvent::Updated(_))),
         "nothing changed for the compositor"
     );
 }
@@ -2819,24 +2507,14 @@ fn a_read_whose_new_name_wasnt_decoded_shows_no_icon_of_the_old_name() {
             ..TrayItem::default()
         };
         lp.items.insert(key.clone(), shown.clone());
-        let away = TrayItem {
-            icon_name: Some("away".into()),
-            named: Arc::from([]),
-            ..shown
-        };
-        lp.fetch(
-            ":1.1".into(),
-            "/item".into(),
-            Duration::from_secs(60),
-            false,
-        );
+        let away = TrayItem { icon_name: Some("away".into()), named: Arc::from([]), ..shown };
+        lp.fetch(":1.1".into(), "/item".into(), Duration::from_secs(60), false);
         let mut reads = 0;
         while let Some(id) = lp.fetching.get(&key).map(|f| f.id)
             && reads < 3
         {
             reads += 1;
-            lp.fetched(key.clone(), id, Some(Box::new(away.clone())), false)
-                .await;
+            lp.fetched(key.clone(), id, Some(Box::new(away.clone())), false).await;
         }
         (lp.items[&key].named.clone(), reads)
     });
@@ -2852,12 +2530,7 @@ fn a_removed_items_read_never_reaches_it() {
         let (ours, item) = peers(Duration::from_secs(10)).await;
         let calls = zbus::MessageStream::from(&item);
         let mut lp = test_loop(ours, tx, -1);
-        lp.fetch(
-            ":1.1".into(),
-            "/answering".into(),
-            Duration::from_millis(100),
-            false,
-        );
+        lp.fetch(":1.1".into(), "/answering".into(), Duration::from_millis(100), false);
         lp.remove_item(":1.1/answering").await;
         let wait = async_io::Timer::after(Duration::from_millis(500));
         let serve = async {
@@ -2963,10 +2636,7 @@ impl Relay {
                 std::thread::spawn(move || forward(&upstream, &client, &AtomicBool::new(false)));
             }
         });
-        Relay {
-            address: format!("unix:path={}", path.display()),
-            links,
-        }
+        Relay { address: format!("unix:path={}", path.display()), links }
     }
 
     fn cut(&self) {
@@ -2994,9 +2664,7 @@ impl Relayed {
             events: events.clone(),
             eventfd: -1,
             commands: rx,
-            appearance: Arc::new(Mutex::new(
-                Appearance::of(&crate::config::Config::default()),
-            )),
+            appearance: Arc::new(Mutex::new(Appearance::of(&crate::config::Config::default()))),
             icons: hicolor(),
             sizes: Arc::new(Mutex::new(vec![16])),
             pads: Arc::default(),
@@ -3023,26 +2691,17 @@ impl Relayed {
                 .member("StatusNotifierHostRegistered")
                 .build()
                 .unwrap();
-            let mut hosts = zbus::MessageStream::for_match_rule(rule, &observer, None)
-                .await
-                .unwrap();
+            let mut hosts =
+                zbus::MessageStream::for_match_rule(rule, &observer, None).await.unwrap();
             let tray = std::thread::spawn(move || zbus::block_on(serve(&kept, Some(&address))));
             let set_up = futures_lite::future::or(async { hosts.next().await.is_some() }, async {
                 async_io::Timer::after(Duration::from_secs(30)).await;
                 false
             });
-            assert!(
-                set_up.await,
-                "the tray registers its own host as setup's last step"
-            );
+            assert!(set_up.await, "the tray registers its own host as setup's last step");
             tray
         });
-        Relayed {
-            relay,
-            commands,
-            events: heard,
-            tray,
-        }
+        Relayed { relay, commands, events: heard, tray }
     }
 
     /// Whether the tray was still serving.
@@ -3054,10 +2713,7 @@ impl Relayed {
 }
 
 async fn observer(bus: &reprisebus::testbus::Bus) -> Connection {
-    zbus::connection::Builder::address(bus.1.as_str())
-        .build()
-        .await
-        .unwrap()
+    zbus::connection::Builder::address(bus.1.as_str()).build().await.unwrap()
 }
 
 /// Waits for an owner other than `not`.
@@ -3086,10 +2742,7 @@ fn a_tray_dropped_by_the_bus_connects_again_and_takes_its_names_back() {
     });
     tray.stop();
     assert!(first.is_some(), "the tray hosts notifications");
-    assert!(
-        again.is_some(),
-        "a new connection hosts them after the cut, after {first:?}"
-    );
+    assert!(again.is_some(), "a new connection hosts them after the cut, after {first:?}");
 }
 
 #[test]
@@ -3114,30 +2767,14 @@ fn what_a_peer_left_behind_while_the_tray_was_off_the_bus_goes_once_it_is_back()
         ))
         .await
         .unwrap();
-        let note = (
-            "mpv",
-            0u32,
-            "",
-            "Hi",
-            "",
-            Vec::<&str>::new(),
-            HashMap::<&str, Variant>::new(),
-            -1i32,
-        );
-        (peer.call_method(
-            Some(NOTIFY_NAME),
-            NOTIFY_PATH,
-            Some(NOTIFY_NAME),
-            "Notify",
-            &note,
-        ))
-        .await
-        .unwrap();
-        let tray_iface = Some("org.reprise.Tray");
-        let (name, at) = (reprisebus::tray::NAME, reprisebus::tray::PATH);
-        (peer.call_method(Some(name), at, tray_iface, "WatchResponding", &()))
+        let note =
+            ("mpv", 0u32, "", "Hi", "", Vec::<&str>::new(), HashMap::<&str, Variant>::new(), -1i32);
+        (peer.call_method(Some(NOTIFY_NAME), NOTIFY_PATH, Some(NOTIFY_NAME), "Notify", &note))
             .await
             .unwrap();
+        let tray_iface = Some("org.reprise.Tray");
+        let (name, at) = (reprisebus::tray::NAME, reprisebus::tray::PATH);
+        (peer.call_method(Some(name), at, tray_iface, "WatchResponding", &())).await.unwrap();
         tray.relay.cut();
         peer.close().await.unwrap();
         new_owner(&observer, NOTIFY_NAME, first.as_deref()).await;
@@ -3174,17 +2811,12 @@ fn a_tray_whose_first_try_back_on_the_bus_fails_tries_again() {
         let observer = observer(&bus).await;
         let first = new_owner(&observer, NOTIFY_NAME, None).await;
         let dbus = zbus::fdo::DBusProxy::new(&observer).await.unwrap();
-        let mut notify_owners = dbus
-            .receive_name_owner_changed_with_args(&[(0, NOTIFY_NAME)])
-            .await
-            .unwrap();
+        let mut notify_owners =
+            dbus.receive_name_owner_changed_with_args(&[(0, NOTIFY_NAME)]).await.unwrap();
         // Queued behind the tray, this connection holds the host name once the cut closes it.
         let host = format!("org.kde.StatusNotifierHost-{}", std::process::id());
         let flags = zbus::fdo::RequestNameFlags::empty();
-        observer
-            .request_name_with_flags(host.as_str(), flags)
-            .await
-            .unwrap();
+        observer.request_name_with_flags(host.as_str(), flags).await.unwrap();
         tray.relay.cut();
         let failed = async {
             while let Some(change) = notify_owners.next().await {
@@ -3287,18 +2919,13 @@ fn call_shell(
         let connect = || zbus::connection::Builder::address(bus.1.as_str());
         // `ObjectServer::at` on a live connection drops a call that comes in before its first task
         // has run.
-        let tray = (connect().serve_at(reprisebus::tray::PATH, shell).build())
-            .await
-            .unwrap();
+        let tray = (connect().serve_at(reprisebus::tray::PATH, shell).build()).await.unwrap();
         let caller = connect().method_timeout(CEILING).build().await.unwrap();
         let tray = tray.unique_name().unwrap().to_string();
         let mut replies = Vec::new();
         for &(member, arg) in members {
-            let (to, path, iface) = (
-                Some(tray.as_str()),
-                reprisebus::tray::PATH,
-                Some(reprisebus::tray::INTERFACE),
-            );
+            let (to, path, iface) =
+                (Some(tray.as_str()), reprisebus::tray::PATH, Some(reprisebus::tray::INTERFACE));
             let reply = match arg {
                 Some(arg) => caller.call_method(to, path, iface, member, &(arg,)).await,
                 None => caller.call_method(to, path, iface, member, &()).await,
@@ -3375,17 +3002,9 @@ fn a_sandboxed_peer_cannot_turn_the_computer_off_restart_it_open_run_record_zoom
     let proc = std::env::temp_dir().join(format!("reprise-tray-sandbox-{}", std::process::id()));
     let root = proc.join(std::process::id().to_string()).join("root");
     std::fs::create_dir_all(&root).unwrap();
-    std::fs::write(
-        root.join(".flatpak-info"),
-        "[Application]\nname=org.reprise.Tray\n",
-    )
-    .unwrap();
+    std::fs::write(root.join(".flatpak-info"), "[Application]\nname=org.reprise.Tray\n").unwrap();
     let denied = Some("org.freedesktop.DBus.Error.AccessDenied".to_string());
-    assert_eq!(
-        shell_calls(&bus, &proc),
-        (vec![denied; 8], 0),
-        "all refused, no event sent"
-    );
+    assert_eq!(shell_calls(&bus, &proc), (vec![denied; 8], 0), "all refused, no event sent");
     assert_eq!(
         shell_calls(&bus, std::path::Path::new("/proc")),
         (vec![None; 8], 8),
@@ -3442,10 +3061,7 @@ fn task_windows_answers_a_host_peer_and_fails_when_the_compositor_does_not() {
             ..window(7, "foot", 0, "", false)
         },
     ];
-    assert_eq!(
-        task_windows_call(&bus, host, Some(windows.clone())),
-        Ok(windows.clone())
-    );
+    assert_eq!(task_windows_call(&bus, host, Some(windows.clone())), Ok(windows.clone()));
     assert_eq!(
         task_windows_call(&bus, host, None),
         Err("org.freedesktop.DBus.Error.Failed".to_string()),
@@ -3454,11 +3070,7 @@ fn task_windows_answers_a_host_peer_and_fails_when_the_compositor_does_not() {
     let proc = std::env::temp_dir().join(format!("reprise-tray-windows-{}", std::process::id()));
     let root = proc.join(std::process::id().to_string()).join("root");
     std::fs::create_dir_all(&root).unwrap();
-    std::fs::write(
-        root.join(".flatpak-info"),
-        "[Application]\nname=org.reprise.Tray\n",
-    )
-    .unwrap();
+    std::fs::write(root.join(".flatpak-info"), "[Application]\nname=org.reprise.Tray\n").unwrap();
     assert_eq!(
         task_windows_call(&bus, &proc, Some(windows)),
         Err("org.freedesktop.DBus.Error.AccessDenied".to_string()),
@@ -3500,15 +3112,10 @@ fn a_start_and_the_password_boxs_program_are_told_only_to_the_installed_program(
     };
     let (events, received) = std::sync::mpsc::channel();
     let (shell, _fd) = test_shell(events, std::path::Path::new("/proc"));
-    let start = reprisebus::tray::Start {
-        argv: vec!["true".into()],
-        ..Default::default()
-    };
+    let start = reprisebus::tray::Start { argv: vec!["true".into()], ..Default::default() };
     let refused = zbus::block_on(async {
         let connect = || zbus::connection::Builder::address(bus.1.as_str());
-        let tray = (connect().serve_at(reprisebus::tray::PATH, shell).build())
-            .await
-            .unwrap();
+        let tray = (connect().serve_at(reprisebus::tray::PATH, shell).build()).await.unwrap();
         let caller = connect().method_timeout(CEILING).build().await.unwrap();
         let to = tray.unique_name().unwrap().to_string();
         let (path, iface) = (reprisebus::tray::PATH, Some(reprisebus::tray::INTERFACE));
@@ -3546,24 +3153,14 @@ fn a_saver_preview_runs_with_its_own_options_and_folder() {
     );
     assert_eq!(saver.options.speed, 10, "speed clamped to 10");
     assert_eq!(
-        (
-            saver.options.stars,
-            saver.options.shapes,
-            saver.options.photo_seconds
-        ),
+        (saver.options.stars, saver.options.shapes, saver.options.photo_seconds),
         (300, 3, 20)
     );
     assert!(!saver.options.cycle_colors);
-    let pictures = saver_preview(reprisebus::tray::SaverPreview {
-        folder: String::new(),
-        ..p.clone()
-    });
+    let pictures =
+        saver_preview(reprisebus::tray::SaverPreview { folder: String::new(), ..p.clone() });
     assert_eq!(pictures.unwrap().folder, None, "no folder is Pictures");
     assert!(
-        saver_preview(reprisebus::tray::SaverPreview {
-            name: "aquarium".into(),
-            ..p
-        })
-        .is_err()
+        saver_preview(reprisebus::tray::SaverPreview { name: "aquarium".into(), ..p }).is_err()
     );
 }

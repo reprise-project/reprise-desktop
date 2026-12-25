@@ -43,9 +43,7 @@ impl Paths {
                 .map(PathBuf::from)
                 .or_else(|| reprisefs::autostart::find_program("reprise"))
                 .unwrap_or_else(|| "/usr/bin/reprise".into()),
-            session: std::env::var(reprisefs::sysinfo::VERSION_ENV)
-                .ok()
-                .filter(|v| !v.is_empty()),
+            session: std::env::var(reprisefs::sysinfo::VERSION_ENV).ok().filter(|v| !v.is_empty()),
         })
     }
 
@@ -107,12 +105,7 @@ fn installed_version(bin: &Path) -> Option<String> {
         }
     };
     let mut out = String::new();
-    child
-        .stdout
-        .take()?
-        .take(256)
-        .read_to_string(&mut out)
-        .ok()?;
+    child.stdout.take()?.take(256).read_to_string(&mut out).ok()?;
     let version = out.trim().strip_prefix("reprise ")?;
     status.success().then(|| version.to_string())
 }
@@ -161,8 +154,7 @@ pub fn watch(paths: &Paths, mut changed: impl FnMut(Option<Due>)) -> io::Result<
         let relevant = events.into_iter().any(|e| {
             !e.mask.contains(EventMask::IGNORED)
                 && (modules.as_ref().is_ok_and(|m| *m == e.wd)
-                    || e.name
-                        .is_some_and(|n| names.iter().any(|(wd, m)| *wd == e.wd && m == n)))
+                    || e.name.is_some_and(|n| names.iter().any(|(wd, m)| *wd == e.wd && m == n)))
         });
         if relevant {
             let now = paths.due();
@@ -182,10 +174,7 @@ pub fn boot_id() -> String {
 
 /// Holds the boot id the restart balloon was last shown in.
 pub fn mark_path() -> PathBuf {
-    reprisexdg::state_home()
-        .unwrap_or_default()
-        .join("reprise")
-        .join("restart-notice")
+    reprisexdg::state_home().unwrap_or_default().join("reprise").join("restart-notice")
 }
 
 /// Also marks the boot as having had the balloon.
@@ -263,15 +252,9 @@ mod tests {
         assert_eq!(p.due(), None, "the session runs the installed version");
         install(&p, "0.2.0 (def)");
         assert_eq!(p.due(), Some(Due::Reprise), "a new build installed");
-        let fresh = Paths {
-            session: Some("0.2.0 (def)".into()),
-            ..p.clone()
-        };
+        let fresh = Paths { session: Some("0.2.0 (def)".into()), ..p.clone() };
         assert_eq!(fresh.due(), None, "a session started after the upgrade");
-        let elsewhere = Paths {
-            session: None,
-            ..p.clone()
-        };
+        let elsewhere = Paths { session: None, ..p.clone() };
         assert_eq!(elsewhere.due(), None, "not a Reprise session");
         std::fs::remove_file(&p.installed).unwrap();
         assert_eq!(p.due(), None, "no reprise installed");
@@ -337,10 +320,7 @@ mod tests {
         let dir = scratch("mark");
         let mark = dir.join("state/reprise/restart-notice");
         assert!(first_this_boot(&mark, "boot-a"));
-        assert!(
-            !first_this_boot(&mark, "boot-a"),
-            "a second login in that boot"
-        );
+        assert!(!first_this_boot(&mark, "boot-a"), "a second login in that boot");
         assert!(first_this_boot(&mark, "boot-b"), "after a restart");
         std::fs::remove_dir_all(&dir).unwrap();
     }

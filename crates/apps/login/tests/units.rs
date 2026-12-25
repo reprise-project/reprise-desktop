@@ -22,9 +22,7 @@ fn service_lines(path: &str) -> Vec<String> {
 fn the_login_unit_reloads_its_settings_on_sighup() {
     let lines = service_lines("systemd/reprise-login.service");
     assert!(
-        lines
-            .iter()
-            .any(|l| l == "ExecReload=/bin/kill -HUP $MAINPID"),
+        lines.iter().any(|l| l == "ExecReload=/bin/kill -HUP $MAINPID"),
         "[Service] has `ExecReload=/bin/kill -HUP $MAINPID`: {lines:?}"
     );
 }

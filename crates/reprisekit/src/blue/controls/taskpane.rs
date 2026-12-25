@@ -27,14 +27,10 @@ const DARK_DISC_LIGHT: Color = Color::rgb(0x88, 0x91, 0xAE);
 const SHADOW_DX: f64 = 0.75;
 const SHADOW_DY: f64 = 1.25;
 const SHADOW_SOFT: f64 = 1.75;
-const UP: [[(f64, f64); 3]; 2] = [
-    [(6.0, 11.0), (9.5, 7.5), (13.0, 11.0)],
-    [(6.0, 15.0), (9.5, 11.5), (13.0, 15.0)],
-];
-const DOWN: [[(f64, f64); 3]; 2] = [
-    [(6.0, 8.0), (9.5, 11.5), (13.0, 8.0)],
-    [(6.0, 12.0), (9.5, 15.5), (13.0, 12.0)],
-];
+const UP: [[(f64, f64); 3]; 2] =
+    [[(6.0, 11.0), (9.5, 7.5), (13.0, 11.0)], [(6.0, 15.0), (9.5, 11.5), (13.0, 15.0)]];
+const DOWN: [[(f64, f64); 3]; 2] =
+    [[(6.0, 8.0), (9.5, 11.5), (13.0, 8.0)], [(6.0, 12.0), (9.5, 15.5), (13.0, 12.0)]];
 
 fn band_h(v: Tone) -> i32 {
     match v.variant {
@@ -49,9 +45,7 @@ fn solid(c: Color) -> Px {
 
 /// Positions scaled by `len`, so a stop sits at a pixel's middle plus a half, in design px.
 fn stops(g: Grad, len: f64) -> Vec<(f64, Px)> {
-    g.iter()
-        .map(|&(t, c)| (f64::from(t) * len, solid(c)))
-        .collect()
+    g.iter().map(|&(t, c)| (f64::from(t) * len, solid(c))).collect()
 }
 
 /// The middle of device pixel `v` at `d`, in design px from the part's top-left corner.
@@ -94,11 +88,7 @@ impl Band {
         let hf = f64::from(h);
         let radius = f64::from(s.metrics.radii.task_group_header);
         if f.down.len() <= 1 {
-            return Band {
-                h: hf,
-                radius,
-                kind: Kind::Flat(stops(f.across, f64::from(BAND_W))),
-            };
+            return Band { h: hf, radius, kind: Kind::Flat(stops(f.across, f64::from(BAND_W))) };
         }
         // The top stop on the frame colour is left out of the fill; the bottom one stays, as the
         // lower half shades down towards it.
@@ -109,9 +99,7 @@ impl Band {
         }
         let bottom = inner.last().is_some_and(|&(_, c)| c == f.rim);
         let rows = stops(inner, hf);
-        let (upper, lower) = rows
-            .into_iter()
-            .partition(|&(row, _)| row < GLOSS_SPLIT + 0.5);
+        let (upper, lower) = rows.into_iter().partition(|&(row, _)| row < GLOSS_SPLIT + 0.5);
         let across = Stops(&stops(f.across, f64::from(BAND_W)));
         let fill = across.at(f64::from(BAND_W) / 2.0);
         let side = |col: f64| {
@@ -140,13 +128,7 @@ impl Band {
     fn at(&self, x: f64, y: f64) -> Px {
         match &self.kind {
             Kind::Flat(across) => Stops(across).at(x),
-            Kind::Gloss {
-                frame,
-                upper,
-                lower,
-                bottom,
-                sides,
-            } => {
+            Kind::Gloss { frame, upper, lower, bottom, sides } => {
                 if y < 1.0 || (*bottom && y > self.h - 1.0) {
                     return *frame;
                 }
@@ -156,10 +138,9 @@ impl Band {
                 let col = x.min(w - x).floor() as usize;
                 match sides.get(col) {
                     Some(Side::Frame) => *frame,
-                    Some(Side::Lift(by)) => (
-                        fill.0,
-                        std::array::from_fn(|i| (fill.1[i] + by[i]).clamp(0.0, fill.0)),
-                    ),
+                    Some(Side::Lift(by)) => {
+                        (fill.0, std::array::from_fn(|i| (fill.1[i] + by[i]).clamp(0.0, fill.0)))
+                    }
                     _ => fill,
                 }
             }
@@ -236,11 +217,7 @@ fn button(
     let x0 = BAND_W - BUTTON_W;
     let ink = solid(f.mark.unwrap_or(f.rim));
     shape::draw(BUTTON_W, band.h as i32, d, |x, y| {
-        let mut p = if backed {
-            band.paint(x, y, x0, d)
-        } else {
-            shape::CLEAR
-        };
+        let mut p = if backed { band.paint(x, y, x0, d) } else { shape::CLEAR };
         if let Some(halo) = f.halo {
             p = disc(f, light, halo, x, y, f64::from(d), p);
         }
@@ -286,10 +263,7 @@ pub(crate) fn grown_marks(v: Tone, d: i32, g: f64) -> Vec<(Part, PartImage)> {
     let image =
         |a: Canvas, states: &[State]| PartImage::new(a, states, Layout::Vertical).at_scale(d);
     vec![
-        (
-            Part::TaskCollapseMark,
-            image(collapse, &[State::Normal, State::Hot, State::Pressed]),
-        ),
+        (Part::TaskCollapseMark, image(collapse, &[State::Normal, State::Hot, State::Pressed])),
         (Part::TaskExpandMark, image(expand, &[State::Normal])),
     ]
 }
@@ -309,11 +283,7 @@ pub(super) fn parts(v: Tone, d: i32) -> Vec<(Part, PartImage)> {
     let (fill, edge) = (Stops(&stops(b.across, 1.0)).at(0.5), solid(b.rim));
     let body = shape::draw(3, 2, d, |x, y| {
         let (mx, my) = (mid(x, d), mid(y, d));
-        if (1.0..2.0).contains(&mx) && my < 1.0 {
-            fill
-        } else {
-            edge
-        }
+        if (1.0..2.0).contains(&mx) && my < 1.0 { fill } else { edge }
     });
 
     let c = &s.task_collapse;
@@ -340,10 +310,7 @@ pub(super) fn parts(v: Tone, d: i32) -> Vec<(Part, PartImage)> {
                 HEADER_STRETCH_ROW - 1,
             )),
         ),
-        (
-            Part::TaskGroupBody,
-            image(body, &[State::Normal]).sizing(Insets::new(1, 0, 1, 1)),
-        ),
+        (Part::TaskGroupBody, image(body, &[State::Normal]).sizing(Insets::new(1, 0, 1, 1))),
         (Part::TaskCollapse, image(collapse(true), &fold_states)),
         (Part::TaskExpand, image(expand(true), &[State::Normal])),
         (Part::TaskCollapseMark, image(collapse(false), &fold_states)),
@@ -449,12 +416,7 @@ mod tests {
 
     #[test]
     fn taskpane_fold_frames_keep_their_clear_corner() {
-        for v in [
-            Variant::Blue,
-            Variant::Olive,
-            Variant::Silver,
-            Variant::Steel,
-        ] {
+        for v in [Variant::Blue, Variant::Olive, Variant::Silver, Variant::Steel] {
             for d in [1, 2] {
                 let fold = part(v, d, Part::TaskCollapse);
                 for i in 0..3 {
@@ -476,15 +438,9 @@ mod tests {
                 assert_eq!(mark.get(0, 0) >> 24, 0, "{v:?} at {d}: clear behind");
                 let ink = shape::pack(solid(v.scheme().task_collapse.normal.mark.unwrap()));
                 let inked = |c: &Canvas| -> Vec<usize> {
-                    (0..c.pixels.len())
-                        .filter(|&i| c.pixels[i] == ink)
-                        .collect()
+                    (0..c.pixels.len()).filter(|&i| c.pixels[i] == ink).collect()
                 };
-                assert_eq!(
-                    inked(&mark),
-                    inked(&fold),
-                    "{v:?} at {d}: the same chevrons"
-                );
+                assert_eq!(inked(&mark), inked(&fold), "{v:?} at {d}: the same chevrons");
             }
         }
     }
@@ -519,21 +475,11 @@ mod tests {
                 })
             })
         };
-        for v in [
-            Variant::Blue,
-            Variant::Olive,
-            Variant::Silver,
-            Variant::Sapphire,
-        ] {
+        for v in [Variant::Blue, Variant::Olive, Variant::Silver, Variant::Sapphire] {
             let header = part(v, 2, Part::TaskGroupHeader).atlas;
             assert!(partial(&header, 0, 0, 8, 8), "{v:?}: corner");
         }
-        for v in [
-            Variant::Blue,
-            Variant::Olive,
-            Variant::Silver,
-            Variant::Steel,
-        ] {
+        for v in [Variant::Blue, Variant::Olive, Variant::Silver, Variant::Steel] {
             let s = v.scheme();
             let rim = shape::pack(solid(s.task_collapse.normal.rim));
             let fold = frame(&part(v, 2, Part::TaskCollapse), 0);
@@ -552,12 +498,7 @@ mod tests {
     #[test]
     fn taskpane_disc_edge_has_no_dark_fringe() {
         let luma = |p: u32| (p >> 16 & 0xFF) + (p >> 8 & 0xFF) + (p & 0xFF);
-        for v in [
-            Variant::Blue,
-            Variant::Olive,
-            Variant::Silver,
-            Variant::Steel,
-        ] {
+        for v in [Variant::Blue, Variant::Olive, Variant::Silver, Variant::Steel] {
             let rim = shape::pack(solid(v.scheme().task_collapse.normal.rim));
             for d in [1, 2] {
                 let fold = frame(&part(v, d, Part::TaskCollapse), 0);

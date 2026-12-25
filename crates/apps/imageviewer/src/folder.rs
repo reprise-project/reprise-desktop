@@ -35,10 +35,7 @@ pub struct Folder {
 impl Folder {
     /// `path` alone, until its folder's listing lands.
     pub fn of(path: PathBuf) -> Folder {
-        Folder {
-            pictures: vec![path],
-            ..Folder::default()
-        }
+        Folder { pictures: vec![path], ..Folder::default() }
     }
 
     pub fn current(&self) -> Option<&Path> {
@@ -141,23 +138,16 @@ impl Folder {
 
     /// "3 of 12".
     pub fn position(&self) -> String {
-        tr!(
-            "position",
-            at = (self.at + 1).to_string(),
-            count = self.pictures.len().to_string()
-        )
+        tr!("position", at = (self.at + 1).to_string(), count = self.pictures.len().to_string())
     }
 }
 
 fn name(p: &Path) -> String {
-    p.file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_default()
+    p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
 }
 
 fn hidden(p: &Path) -> bool {
-    p.file_name()
-        .is_some_and(|n| n.as_encoded_bytes().starts_with(b"."))
+    p.file_name().is_some_and(|n| n.as_encoded_bytes().starts_with(b"."))
 }
 
 /// Whether [`list`] lists a file named as `p` is.
@@ -244,31 +234,18 @@ mod tests {
     use super::*;
 
     fn paths(names: &[&str]) -> Vec<PathBuf> {
-        names
-            .iter()
-            .map(|n| PathBuf::from(format!("/home/u/Pictures/{n}")))
-            .collect()
+        names.iter().map(|n| PathBuf::from(format!("/home/u/Pictures/{n}"))).collect()
     }
 
     #[test]
     fn a_folder_lists_its_pictures_in_natural_name_order() {
         let dir = tempfile::tempdir().unwrap();
-        for n in [
-            "img10.png",
-            "Img9.JPG",
-            "beach.webp",
-            "notes.txt",
-            ".hidden.png",
-            "img2.gif",
-        ] {
+        for n in ["img10.png", "Img9.JPG", "beach.webp", "notes.txt", ".hidden.png", "img2.gif"] {
             std::fs::write(dir.path().join(n), b"").unwrap();
         }
         std::fs::create_dir(dir.path().join("sub.png")).unwrap();
-        let names: Vec<String> = list(dir.path(), BY_NAME)
-            .unwrap()
-            .iter()
-            .map(|p| name(p))
-            .collect();
+        let names: Vec<String> =
+            list(dir.path(), BY_NAME).unwrap().iter().map(|p| name(p)).collect();
         assert_eq!(names, ["beach.webp", "img2.gif", "Img9.JPG", "img10.png"]);
     }
 
@@ -279,24 +256,11 @@ mod tests {
             std::fs::write(dir.path().join(n), vec![0; len]).unwrap();
         }
         let names = |order: Order| -> Vec<String> {
-            list(dir.path(), order)
-                .unwrap()
-                .iter()
-                .map(|p| name(p))
-                .collect()
+            list(dir.path(), order).unwrap().iter().map(|p| name(p)).collect()
         };
-        assert_eq!(
-            names((Field::Name, false)),
-            ["d.png", "c.jpg", "b.png", "a.png"]
-        );
-        assert_eq!(
-            names((Field::Size, true)),
-            ["a.png", "c.jpg", "d.png", "b.png"]
-        );
-        assert_eq!(
-            names((Field::Size, false)),
-            ["b.png", "d.png", "c.jpg", "a.png"]
-        );
+        assert_eq!(names((Field::Name, false)), ["d.png", "c.jpg", "b.png", "a.png"]);
+        assert_eq!(names((Field::Size, true)), ["a.png", "c.jpg", "d.png", "b.png"]);
+        assert_eq!(names((Field::Size, false)), ["b.png", "d.png", "c.jpg", "a.png"]);
     }
 
     #[test]
@@ -314,8 +278,7 @@ mod tests {
                 enc.set_exif_metadata(tiff).unwrap();
             }
             let px = vec![0; (w * h * 3) as usize];
-            enc.write_image(&px, w, h, image::ExtendedColorType::Rgb8)
-                .unwrap();
+            enc.write_image(&px, w, h, image::ExtendedColorType::Rgb8).unwrap();
             std::fs::write(dir.path().join(name), bytes).unwrap();
         };
         photo("a.jpg", Some("2003"), (30, 10));
@@ -326,14 +289,8 @@ mod tests {
             let listed = list(dir.path(), (field, asc)).unwrap();
             listed.iter().map(|p| name(p)).collect()
         };
-        assert_eq!(
-            names(Field::Taken, true),
-            ["c.jpg", "d.jpg", "b.jpg", "a.jpg"]
-        );
-        assert_eq!(
-            names(Field::Dimensions, false),
-            ["c.jpg", "b.jpg", "a.jpg", "d.jpg"]
-        );
+        assert_eq!(names(Field::Taken, true), ["c.jpg", "d.jpg", "b.jpg", "a.jpg"]);
+        assert_eq!(names(Field::Dimensions, false), ["c.jpg", "b.jpg", "a.jpg", "d.jpg"]);
     }
 
     #[test]
@@ -402,11 +359,7 @@ mod tests {
                 let names = names.chars().map(|n| format!("/home/u/Pictures/{n}.png"));
                 names.map(PathBuf::from).collect()
             };
-            let mut f = Folder {
-                pictures: paths(before),
-                at,
-                ..Folder::default()
-            };
+            let mut f = Folder { pictures: paths(before), at, ..Folder::default() };
             let current = f.current().map(Path::to_path_buf);
             f.listed(paths(listed));
             assert_eq!(f.pictures, paths(after), "{before} listed as {listed}");
@@ -416,11 +369,7 @@ mod tests {
 
     #[test]
     fn a_saved_picture_joins_in_name_order_and_a_hidden_one_does_not() {
-        let mut f = Folder {
-            pictures: paths(&["b.png", "c.png"]),
-            at: 1,
-            ..Folder::default()
-        };
+        let mut f = Folder { pictures: paths(&["b.png", "c.png"]), at: 1, ..Folder::default() };
         f.add(&paths(&["a.png"])[0]);
         assert_eq!(f.pictures, paths(&["a.png", "b.png", "c.png"]));
         assert_eq!(f.current(), Some(paths(&["c.png"])[0].as_path()));
@@ -430,11 +379,7 @@ mod tests {
 
     #[test]
     fn steps_wrap_at_the_ends_and_home_and_end_jump_there() {
-        let mut f = Folder {
-            pictures: paths(&["a", "b", "c"]),
-            at: 0,
-            ..Folder::default()
-        };
+        let mut f = Folder { pictures: paths(&["a", "b", "c"]), at: 0, ..Folder::default() };
         assert!(f.step(Step::Previous));
         assert_eq!(f.at, 2);
         assert!(f.step(Step::Next));
@@ -455,11 +400,7 @@ mod tests {
             (2, "c", true, "b"),
             (1, "x", false, "b"),
         ] {
-            let mut f = Folder {
-                pictures: paths(&["a", "b", "c"]),
-                at,
-                ..Folder::default()
-            };
+            let mut f = Folder { pictures: paths(&["a", "b", "c"]), at, ..Folder::default() };
             assert_eq!(f.remove(&paths(&[removed])[0]), moved);
             let current = &paths(&[current])[0];
             assert_eq!(f.current(), Some(current.as_path()), "{at} less {removed}");

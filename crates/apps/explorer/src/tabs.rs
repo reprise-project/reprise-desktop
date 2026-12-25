@@ -128,23 +128,14 @@ impl Explorer {
         let area = self.layout(ctx).tabs?;
         let px = ctx.theme.fonts.size_px;
         let strip = &self.tabs.strip;
-        Some(tabstrip::doc_layout(
-            &ctx.text,
-            px,
-            strip,
-            area,
-            ctx.theme.text,
-        ))
+        Some(tabstrip::doc_layout(&ctx.text, px, strip, area, ctx.theme.text))
     }
 
     pub(crate) fn draw_tabs(&self, c: &mut Canvas, on_glass: bool, ctx: &Ctx) {
         let Some(l) = self.tab_layout(ctx) else {
             return;
         };
-        let paint = Paint {
-            s: 1,
-            ..ctx.theme.paint()
-        };
+        let paint = Paint { s: 1, ..ctx.theme.paint() };
         match on_glass {
             true => c.clear_rect(l.area),
             false => c.fill_rect(l.area, paint.cs.button_face),
@@ -261,10 +252,7 @@ impl Explorer {
         }
         let reply = self.show(place, ctx);
         self.follow_tab_view(ctx);
-        Reply {
-            redraw_all: true,
-            ..reply
-        }
+        Reply { redraw_all: true, ..reply }
     }
 
     /// Gives a tab that opened its selection and scroll back once its listing has landed.
@@ -300,13 +288,7 @@ impl Explorer {
     pub(crate) fn tabs_follow_rename(&mut self, from: &Path, to: &Path, ctx: &mut Ctx) {
         let open = self.tabs.strip.open;
         let mut moved = Vec::new();
-        for (i, t) in self
-            .tabs
-            .list
-            .iter_mut()
-            .enumerate()
-            .filter(|(i, _)| *i != open)
-        {
+        for (i, t) in self.tabs.list.iter_mut().enumerate().filter(|(i, _)| *i != open) {
             t.history.rewrite(|p| p.renamed(from, to));
             for s in &mut t.selected {
                 if let Some(there) = crate::place::renamed_path(s, from, to) {
@@ -361,13 +343,10 @@ impl Explorer {
             (_, Some(dir)) => vec![dir.into()],
             (p, None) => reopen_arg(p).into_iter().map(OsString::from).collect(),
         };
-        let argv: Vec<&OsStr> = [
-            OsStr::new("reprise-explorer"),
-            OsStr::new(crate::NEW_WINDOW),
-        ]
-        .into_iter()
-        .chain(place.iter().map(OsString::as_os_str))
-        .collect();
+        let argv: Vec<&OsStr> = [OsStr::new("reprise-explorer"), OsStr::new(crate::NEW_WINDOW)]
+            .into_iter()
+            .chain(place.iter().map(OsString::as_os_str))
+            .collect();
         crate::spawn_in(&argv, "reprise-explorer")
     }
 
@@ -424,10 +403,7 @@ impl Explorer {
             (BTN_LEFT, DocHit::Tab(i)) => {
                 let grab = x - l.tabs[i].x;
                 self.tab_press = Some(TabPress::Tab { tab: i, x, grab });
-                Reply {
-                    redraw: true,
-                    ..self.switch_tab(i, ctx)
-                }
+                Reply { redraw: true, ..self.switch_tab(i, ctx) }
             }
             (BTN_LEFT, DocHit::Close(i)) => {
                 self.tabs.strip.press(DocHit::Close(i));
@@ -472,10 +448,7 @@ impl Explorer {
         };
         let lit = self.tabs.strip.doc_hover(hit);
         match inside {
-            true => Ok(Reply {
-                redraw: lit,
-                ..Reply::none()
-            }),
+            true => Ok(Reply { redraw: lit, ..Reply::none() }),
             false => Err(lit),
         }
     }
@@ -593,28 +566,19 @@ mod tests {
         let cmd = crate::commands::command_for_key(u32::from('n'), true, false, false);
         assert_eq!(cmd, Command::NewWindow);
         let r = ex.run(cmd, &mut ctx);
-        let argv: Vec<OsString> = vec![
-            "reprise-explorer".into(),
-            crate::NEW_WINDOW.into(),
-            one.clone().into(),
-        ];
+        let argv: Vec<OsString> =
+            vec!["reprise-explorer".into(), crate::NEW_WINDOW.into(), one.clone().into()];
         assert_eq!(r.spawn, [argv]);
         assert_eq!(ex.place, Place::Folder(one), "this window stays");
         ex.go(Place::Computer, &mut ctx);
         let r = ex.run(Command::NewWindow, &mut ctx);
-        let argv: Vec<OsString> = vec![
-            "reprise-explorer".into(),
-            crate::NEW_WINDOW.into(),
-            "Computer".into(),
-        ];
+        let argv: Vec<OsString> =
+            vec!["reprise-explorer".into(), crate::NEW_WINDOW.into(), "Computer".into()];
         assert_eq!(r.spawn, [argv]);
         ex.arrive(Place::Network("smb://nas/".into()), &mut ctx);
         let r = ex.run(Command::NewWindow, &mut ctx);
-        let argv: Vec<OsString> = vec![
-            "reprise-explorer".into(),
-            crate::NEW_WINDOW.into(),
-            "smb://nas/".into(),
-        ];
+        let argv: Vec<OsString> =
+            vec!["reprise-explorer".into(), crate::NEW_WINDOW.into(), "smb://nas/".into()];
         assert_eq!(r.spawn, [argv], "a server's shares open on that server");
     }
 
@@ -704,11 +668,7 @@ mod tests {
             },
             &mut ctx,
         );
-        assert_eq!(
-            labels(&ex)[2],
-            "one",
-            "a middle-click opens a folder behind"
-        );
+        assert_eq!(labels(&ex)[2], "one", "a middle-click opens a folder behind");
         assert_eq!(ex.tabs.strip.open, 0);
 
         ex.switch_tab(1, &mut ctx);
@@ -739,23 +699,15 @@ mod tests {
         let mut ctx = test_ctx();
         let mut ex = test_explorer(Place::Folder(one), &mut ctx);
         ex.open_in_new_tab(Place::Computer, &mut ctx);
-        let sizes: Vec<_> = (ex.tabs.strip.icons.iter())
-            .map(|i| i.as_ref().map(|i| (i.width, i.height)))
-            .collect();
+        let sizes: Vec<_> =
+            (ex.tabs.strip.icons.iter()).map(|i| i.as_ref().map(|i| (i.width, i.height))).collect();
         assert_eq!(sizes, [Some((16, 16)); 2], "a 16 px icon per tab");
         let icons = &ex.tabs.strip.icons;
-        assert_ne!(
-            icons[0], icons[1],
-            "the folder and Computer wear their own icons"
-        );
+        assert_ne!(icons[0], icons[1], "the folder and Computer wear their own icons");
         let computer = icons[1].clone();
         ex.switch_tab(1, &mut ctx);
         ex.close_tab(0, &mut ctx);
-        assert_eq!(
-            ex.tabs.strip.icons,
-            [computer],
-            "a closed tab's icon goes with it"
-        );
+        assert_eq!(ex.tabs.strip.icons, [computer], "a closed tab's icon goes with it");
     }
 
     #[test]
@@ -775,13 +727,7 @@ mod tests {
             mods: Default::default(),
         };
         ex.pointer_inner(press, &mut ctx);
-        ex.pointer_inner(
-            repriseapp::PointerInput::Motion {
-                x: b.x + b.width - 5,
-                y,
-            },
-            &mut ctx,
-        );
+        ex.pointer_inner(repriseapp::PointerInput::Motion { x: b.x + b.width - 5, y }, &mut ctx);
         assert_eq!(labels(&ex), ["two", "one"]);
         assert_eq!(ex.tabs.strip.open, 1, "the dragged tab stays open");
         ex.pointer_inner(

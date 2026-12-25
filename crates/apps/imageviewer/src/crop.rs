@@ -124,11 +124,7 @@ fn bar(shape: Aspect, ctx: &Ctx) -> (Form, Needs) {
         items.push(Item::radio(id, 0, 0, &label, SHAPE).checked(aspect == shape));
         shapes.push((id, mark + need(&label) + SHAPE_GAP));
     }
-    let needs = Needs {
-        buttons,
-        size: size + SHAPE_GAP,
-        shapes,
-    };
+    let needs = Needs { buttons, size: size + SHAPE_GAP, shapes };
     (Form::new(items), needs)
 }
 
@@ -164,17 +160,9 @@ impl Viewer {
         let (bar, needs) = bar(self.crop_shape, ctx);
         let mut frame = CropFrame::new(self.view.shown_size());
         frame.keep(self.crop_shape);
-        self.crop = Some(Crop {
-            frame,
-            bar,
-            needs,
-            at: (0, 0),
-        });
-        self.note = Some(tr!(
-            "crop-hint",
-            enter = shown_chord("Enter"),
-            escape = shown_chord("Esc")
-        ));
+        self.crop = Some(Crop { frame, bar, needs, at: (0, 0) });
+        self.note =
+            Some(tr!("crop-hint", enter = shown_chord("Enter"), escape = shown_chord("Esc")));
     }
 
     pub(crate) fn end_crop(&mut self) -> Reply {
@@ -239,11 +227,7 @@ impl Viewer {
         k.place(ctx.theme.text.design(r.width));
         k.bar.origin = (r.x, r.y);
         k.bar.set_enabled(CROP, !k.frame.whole());
-        let size = tr!(
-            "dimensions",
-            width = f.width.to_string(),
-            height = f.height.to_string()
-        );
+        let size = tr!("dimensions", width = f.width.to_string(), height = f.height.to_string());
         k.bar.set_text(SIZE, &size);
     }
 
@@ -325,28 +309,19 @@ impl Viewer {
     /// While a drag of the frame rests past the box the picture scrolls toward it.
     pub(crate) fn crop_tick(&mut self, ctx: &Ctx) -> Reply {
         let lay = self.view_layout(ctx);
-        let Some(at) = (self.crop.as_ref())
-            .filter(|k| k.frame.dragging())
-            .map(|k| k.at)
-        else {
+        let Some(at) = (self.crop.as_ref()).filter(|k| k.frame.dragging()).map(|k| k.at) else {
             return Reply::none();
         };
         let past = |at: i32, lo: i32, hi: i32| (at - at.clamp(lo, hi - 1)) as f64 * lay.d;
         let step = |v: f64| (v.round() as i32).clamp(-SCROLL_STEP, SCROLL_STEP);
         let v = lay.view;
-        let by = (
-            step(past(at.0, v.x, v.right())),
-            step(past(at.1, v.y, v.bottom())),
-        );
+        let by = (step(past(at.0, v.x, v.right())), step(past(at.1, v.y, v.bottom())));
         if !self.view.pan(by.0, by.1, &lay) {
             return Reply::none();
         }
         let lay = self.view_layout(ctx);
         let drag = self.crop_drag(at, &lay).unwrap_or_default();
-        Reply {
-            redraw: true,
-            ..drag
-        }
+        Reply { redraw: true, ..drag }
     }
 
     pub(crate) fn crop_release(&mut self, p: PointerInput, ctx: &Ctx) -> Option<Reply> {
@@ -387,10 +362,7 @@ impl Viewer {
         let r = self.crop_bar_rect(ctx);
         if let Some(k) = &self.crop {
             c.fill_rect(r, ctx.theme.colors.button_face);
-            let paint = Paint {
-                s: 1,
-                ..ctx.theme.paint()
-            };
+            let paint = Paint { s: 1, ..ctx.theme.paint() };
             let px = ctx.theme.fonts.size_px;
             c.with_clip(r, |c| form::draw(c, &ctx.text, &paint, &k.bar, false, px));
         }
@@ -402,17 +374,7 @@ impl Viewer {
         k.bar.access(tree, ROOT, &ctx.text, ctx.theme.fonts.size_px);
         let f = self.crop_layout(lay)?.frame;
         let logical = |v: i32| (f64::from(v) / lay.d).round() as i32;
-        let r = Rect::new(
-            logical(f.x),
-            logical(f.y),
-            logical(f.width),
-            logical(f.height),
-        );
-        Some(cropframe::access(
-            &k.frame,
-            r.intersect(&lay.view),
-            tree,
-            ROOT,
-        ))
+        let r = Rect::new(logical(f.x), logical(f.y), logical(f.width), logical(f.height));
+        Some(cropframe::access(&k.frame, r.intersect(&lay.view), tree, ROOT))
     }
 }

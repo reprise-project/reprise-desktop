@@ -35,10 +35,7 @@ const GRID: i32 = 8;
 impl Mark {
     /// How far (`x`, `y`) lies outside the mark, in design px; below 0 inside it.
     pub fn dist(&self, x: f64, y: f64) -> f64 {
-        self.pieces
-            .iter()
-            .map(|p| piece_dist(p, x, y))
-            .fold(f64::INFINITY, f64::min)
+        self.pieces.iter().map(|p| piece_dist(p, x, y)).fold(f64::INFINITY, f64::min)
     }
 
     /// How much of device pixel (`x`, `y`), at `d` device px per design px, the mark covers when
@@ -93,9 +90,7 @@ fn piece_dist(p: &Piece, x: f64, y: f64) -> f64 {
             if inside { -near } else { near }
         }
         Piece::Line(ref pts, w) => {
-            pts.windows(2)
-                .map(|s| segment(x, y, s[0], s[1]))
-                .fold(f64::INFINITY, f64::min)
+            pts.windows(2).map(|s| segment(x, y, s[0], s[1])).fold(f64::INFINITY, f64::min)
                 - w / 2.0
         }
         Piece::Ring(cx, cy, r, w) => ((x - cx).hypot(y - cy) - r).abs() - w / 2.0,
@@ -105,11 +100,8 @@ fn piece_dist(p: &Piece, x: f64, y: f64) -> f64 {
 fn segment(x: f64, y: f64, a: (f64, f64), b: (f64, f64)) -> f64 {
     let (dx, dy) = (b.0 - a.0, b.1 - a.1);
     let len = dx * dx + dy * dy;
-    let t = if len == 0.0 {
-        0.0
-    } else {
-        (((x - a.0) * dx + (y - a.1) * dy) / len).clamp(0.0, 1.0)
-    };
+    let t =
+        if len == 0.0 { 0.0 } else { (((x - a.0) * dx + (y - a.1) * dy) / len).clamp(0.0, 1.0) };
     (x - a.0 - t * dx).hypot(y - a.1 - t * dy)
 }
 
@@ -145,9 +137,7 @@ fn whole(v: f64, f: f64) -> f64 {
 }
 
 fn rects(r: &[[f64; 4]]) -> Vec<Piece> {
-    r.iter()
-        .map(|&[x0, y0, x1, y1]| Piece::Rect(x0, y0, x1, y1))
-        .collect()
+    r.iter().map(|&[x0, y0, x1, y1]| Piece::Rect(x0, y0, x1, y1)).collect()
 }
 
 /// A mark `h` rows tall at least `w` wide, widened to its pieces' right edge.
@@ -161,11 +151,7 @@ fn fit(w: f64, h: f64, pieces: Vec<Piece>) -> Mark {
             Piece::Ring(cx, _, r, w) => cx + r + w / 2.0,
         })
         .fold(w, f64::max);
-    Mark {
-        w: right.ceil() as i32,
-        h: h as i32,
-        pieces: Cow::Owned(pieces),
-    }
+    Mark { w: right.ceil() as i32, h: h as i32, pieces: Cow::Owned(pieces) }
 }
 
 /// `g` in the Square frame's 10x10 box grown `f` times.
@@ -177,12 +163,9 @@ pub fn lines(g: Glyph, f: f64) -> Mark {
             let y = (w / 2.0).floor();
             rects(&[[0.0, y, w, y + t]])
         }
-        Glyph::Maximize => rects(&[
-            [0.0, 0.0, w, t],
-            [0.0, w - t, w, w],
-            [0.0, 0.0, t, w],
-            [w - t, 0.0, w, w],
-        ]),
+        Glyph::Maximize => {
+            rects(&[[0.0, 0.0, w, t], [0.0, w - t, w, w], [0.0, 0.0, t, w], [w - t, 0.0, w, w]])
+        }
         Glyph::Restore => {
             let a = w - o;
             rects(&[
@@ -291,10 +274,8 @@ pub fn bold(g: Glyph, f: f64) -> (f64, Mark) {
         }
         Glyph::Help => {
             let shift = c - 6.0 * f;
-            let hook: Vec<(f64, f64)> = BOLD_HOOK
-                .iter()
-                .map(|&(x, y)| (x * f + shift, y * f))
-                .collect();
+            let hook: Vec<(f64, f64)> =
+                BOLD_HOOK.iter().map(|&(x, y)| (x * f + shift, y * f)).collect();
             // The dot sits clear of the hook's end however the two round.
             let end = hook[hook.len() - 1].1 + t / 2.0;
             let top = s(8.0).max((end - 1e-9).ceil());
@@ -302,10 +283,7 @@ pub fn bold(g: Glyph, f: f64) -> (f64, Mark) {
             (
                 9.0,
                 top + t,
-                vec![
-                    Piece::Line(Cow::Owned(hook), t),
-                    Piece::Rect(x, top, x + t, top + t),
-                ],
+                vec![Piece::Line(Cow::Owned(hook), t), Piece::Rect(x, top, x + t, top + t)],
             )
         }
     };
@@ -333,44 +311,27 @@ pub const CLEAR: Mark = Mark {
 pub const TRIANGLE_RIGHT: Mark = Mark {
     w: 6,
     h: 11,
-    pieces: Cow::Borrowed(&[Piece::Poly(Cow::Borrowed(&[
-        (0.0, 0.0),
-        (6.0, 5.5),
-        (0.0, 11.0),
-    ]))]),
+    pieces: Cow::Borrowed(&[Piece::Poly(Cow::Borrowed(&[(0.0, 0.0), (6.0, 5.5), (0.0, 11.0)]))]),
 };
 
 pub const TRIANGLE_LEFT: Mark = Mark {
     w: 6,
     h: 11,
-    pieces: Cow::Borrowed(&[Piece::Poly(Cow::Borrowed(&[
-        (6.0, 0.0),
-        (0.0, 5.5),
-        (6.0, 11.0),
-    ]))]),
+    pieces: Cow::Borrowed(&[Piece::Poly(Cow::Borrowed(&[(6.0, 0.0), (0.0, 5.5), (6.0, 11.0)]))]),
 };
 
 pub const ARROW: Mark = Mark {
     w: 4,
     h: 7,
-    pieces: Cow::Borrowed(&[Piece::Poly(Cow::Borrowed(&[
-        (0.0, -0.5),
-        (4.0, 3.5),
-        (0.0, 7.5),
-    ]))]),
+    pieces: Cow::Borrowed(&[Piece::Poly(Cow::Borrowed(&[(0.0, -0.5), (4.0, 3.5), (0.0, 7.5)]))]),
 };
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    const ALL: [Glyph; 5] = [
-        Glyph::Minimize,
-        Glyph::Maximize,
-        Glyph::Restore,
-        Glyph::Close,
-        Glyph::Help,
-    ];
+    const ALL: [Glyph; 5] =
+        [Glyph::Minimize, Glyph::Maximize, Glyph::Restore, Glyph::Close, Glyph::Help];
 
     fn covers(m: &Mark, d: i32) -> Vec<f64> {
         (0..m.h * d)
@@ -417,32 +378,25 @@ mod tests {
             let solid = covers(m, 1).iter().filter(|&&v| v == 1.0).count();
             assert!(solid >= 2, "{what}: {solid} whole pixels at 1");
         }
-        for (what, m) in marks.iter().filter(|(n, _)| {
-            !["Minimize", "Maximize", "Restore"]
-                .iter()
-                .any(|g| n.ends_with(g))
-        }) {
+        for (what, m) in marks
+            .iter()
+            .filter(|(n, _)| !["Minimize", "Maximize", "Restore"].iter().any(|g| n.ends_with(g)))
+        {
             let soft = covers(m, 2).iter().filter(|&&v| v > 0.0 && v < 1.0).count();
             assert!(soft >= 4, "{what}: {soft} soft pixels at 2");
         }
     }
 
     fn run_down(m: &Mark, x: i32) -> i32 {
-        (0..m.h)
-            .take_while(|&y| m.cover(x, y, 1, 0.0) == 1.0)
-            .count() as i32
+        (0..m.h).take_while(|&y| m.cover(x, y, 1, 0.0) == 1.0).count() as i32
     }
 
     #[test]
     fn grown_marks_grow_with_the_cell_in_whole_px_strokes() {
         for (f, bar, frame) in [(23.0 / 16.0, (14, 4), 3), (29.0 / 16.0, (18, 5), 4)] {
             let (_, min) = bold(Glyph::Minimize, f);
-            let x0 = (0..min.w)
-                .find(|&x| min.cover(x, 0, 1, 0.0) == 1.0)
-                .unwrap();
-            let wide = (x0..min.w)
-                .take_while(|&x| min.cover(x, 0, 1, 0.0) == 1.0)
-                .count();
+            let x0 = (0..min.w).find(|&x| min.cover(x, 0, 1, 0.0) == 1.0).unwrap();
+            let wide = (x0..min.w).take_while(|&x| min.cover(x, 0, 1, 0.0) == 1.0).count();
             assert_eq!((wide as i32, min.h), bar, "the bar at {f}");
             let (_, max) = bold(Glyph::Maximize, f);
             assert_eq!(run_down(&max, max.w / 2), frame, "the window's top at {f}");
@@ -450,22 +404,14 @@ mod tests {
                 let (_, design) = bold(g, 1.0);
                 let (_, grown) = bold(g, f);
                 let want = f64::from(design.h) * f;
-                assert!(
-                    (f64::from(grown.h) - want).abs() <= 1.0,
-                    "{g:?} at {f}: {} rows",
-                    grown.h
-                );
+                assert!((f64::from(grown.h) - want).abs() <= 1.0, "{g:?} at {f}: {} rows", grown.h);
             }
         }
         for (f, w, t) in [(27.0 / 20.0, 14, 1), (33.0 / 20.0, 17, 2)] {
             let max = lines(Glyph::Maximize, f);
             assert_eq!((max.w, max.h), (w, w), "the box at {f}");
             assert_eq!(run_down(&max, w / 2), t, "the line at {f}");
-            assert_eq!(
-                run_down(&lines(Glyph::Close, f), 0),
-                t,
-                "the X's corner at {f}"
-            );
+            assert_eq!(run_down(&lines(Glyph::Close, f), 0), t, "the X's corner at {f}");
         }
     }
 
@@ -476,10 +422,7 @@ mod tests {
                 for m in [lines(g, f), bold(g, f).1] {
                     let solid = covers(&m, 1).iter().filter(|&&v| v == 1.0).count();
                     assert!(solid >= 4, "{g:?} at {f}: {solid} whole pixels at 1");
-                    let soft = covers(&m, 2)
-                        .iter()
-                        .filter(|&&v| v > 0.0 && v < 1.0)
-                        .count();
+                    let soft = covers(&m, 2).iter().filter(|&&v| v > 0.0 && v < 1.0).count();
                     match g {
                         Glyph::Close | Glyph::Help => {
                             assert!(soft >= 4, "{g:?} at {f}: {soft} soft pixels at 2")

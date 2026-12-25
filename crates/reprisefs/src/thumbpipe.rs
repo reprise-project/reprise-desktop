@@ -23,10 +23,7 @@ pub struct Thumb {
 /// Refuses a path holding a NUL, which ends a request, with `InvalidInput`.
 pub fn write_request(w: &mut impl Write, path: &Path, edge: u32) -> io::Result<()> {
     if path.as_os_str().as_bytes().contains(&0) {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidInput,
-            "a path holding a NUL",
-        ));
+        return Err(io::Error::new(io::ErrorKind::InvalidInput, "a path holding a NUL"));
     }
     w.write_all(&edge.to_le_bytes())?;
     w.write_all(path.as_os_str().as_bytes())?;
@@ -83,18 +80,8 @@ pub fn read_reply(r: &mut impl Read, max_edge: u32) -> io::Result<Option<Thumb>>
     }
     let mut bytes = vec![0u8; width as usize * height as usize * 4];
     r.read_exact(&mut bytes)?;
-    let pixels = bytes
-        .as_chunks::<4>()
-        .0
-        .iter()
-        .map(|&b| u32::from_le_bytes(b))
-        .collect();
-    Ok(Some(Thumb {
-        width,
-        height,
-        pixels,
-        dims,
-    }))
+    let pixels = bytes.as_chunks::<4>().0.iter().map(|&b| u32::from_le_bytes(b)).collect();
+    Ok(Some(Thumb { width, height, pixels, dims }))
 }
 
 #[cfg(test)]
@@ -118,14 +105,8 @@ mod tests {
         write_request(&mut pipe, Path::new("/pics/a b.jpg"), 128).unwrap();
         write_request(&mut pipe, odd, 256).unwrap();
         let mut r = io::Cursor::new(pipe);
-        assert_eq!(
-            read_request(&mut r).unwrap(),
-            Some((PathBuf::from("/pics/a b.jpg"), 128))
-        );
-        assert_eq!(
-            read_request(&mut r).unwrap(),
-            Some((odd.to_path_buf(), 256))
-        );
+        assert_eq!(read_request(&mut r).unwrap(), Some((PathBuf::from("/pics/a b.jpg"), 128)));
+        assert_eq!(read_request(&mut r).unwrap(), Some((odd.to_path_buf(), 256)));
         assert_eq!(read_request(&mut r).unwrap(), None);
         let cut = read_request(&mut io::Cursor::new(b"\x80\0\0\0/pics"));
         assert_eq!(cut.unwrap_err().kind(), io::ErrorKind::UnexpectedEof);
@@ -145,20 +126,12 @@ mod tests {
         let mut r = io::Cursor::new(pipe);
         assert_eq!(read_reply(&mut r, 128).unwrap(), Some(t));
         assert_eq!(read_reply(&mut r, 128).unwrap(), None);
-        assert_eq!(
-            read_reply(&mut r, 128).unwrap_err().kind(),
-            io::ErrorKind::UnexpectedEof
-        );
+        assert_eq!(read_reply(&mut r, 128).unwrap_err().kind(), io::ErrorKind::UnexpectedEof);
     }
 
     #[test]
     fn a_thumbnail_past_the_edge_or_cut_short_is_an_error() {
-        let big = Thumb {
-            width: 129,
-            height: 1,
-            pixels: vec![0; 129],
-            dims: Some((1000, 8)),
-        };
+        let big = Thumb { width: 129, height: 1, pixels: vec![0; 129], dims: Some((1000, 8)) };
         let mut pipe = Vec::new();
         write_reply(&mut pipe, Some(&big)).unwrap();
         let err = read_reply(&mut io::Cursor::new(&pipe), 128).unwrap_err();

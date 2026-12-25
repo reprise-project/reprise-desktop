@@ -63,11 +63,7 @@ pub fn set_dialog_room(room: Option<(i32, i32)>) -> bool {
 
 /// Grown only for an [`Extended::text_sized`] program.
 pub(crate) fn sized(theme: Theme, app: &dyn App, text_size: u32) -> Theme {
-    if app.text_sized() {
-        theme.with_text_size(text_size)
-    } else {
-        theme
-    }
+    if app.text_sized() { theme.with_text_size(text_size) } else { theme }
 }
 
 /// None before the host has one.
@@ -87,9 +83,8 @@ thread_local! {
 /// live. Read the first time from [`reprisekit::interface::MODE_ENV`].
 pub fn session_dark() -> bool {
     SESSION_DARK.get().unwrap_or_else(|| {
-        let dark = std::env::var(reprisekit::interface::MODE_ENV)
-            .ok()
-            .is_some_and(|m| mode_dark(&m));
+        let dark =
+            std::env::var(reprisekit::interface::MODE_ENV).ok().is_some_and(|m| mode_dark(&m));
         SESSION_DARK.set(Some(dark));
         dark
     })
@@ -114,9 +109,7 @@ pub(crate) fn theme_from_env(
     colors: Option<&str>,
 ) -> Theme {
     let plain = reprisekit::glass::Settings::default();
-    let mode = mode
-        .and_then(reprisekit::glass::Mode::parse)
-        .unwrap_or_default();
+    let mode = mode.and_then(reprisekit::glass::Mode::parse).unwrap_or_default();
     let mut theme = reprisekit::interfaces::theme_with(
         reprisekit::interface::Interface::from_env_value(interface),
         reprisekit::blue::Variant::from_env_value(variant),
@@ -127,22 +120,14 @@ pub(crate) fn theme_from_env(
                 .material
                 .and_then(reprisekit::glass::Material::parse)
                 .unwrap_or_default(),
-            style: glass
-                .style
-                .and_then(reprisekit::glass::Style::parse)
-                .unwrap_or_default(),
+            style: glass.style.and_then(reprisekit::glass::Style::parse).unwrap_or_default(),
             opaque_when_maximized: glass.opaque_max == Some("true"),
-            color: glass
-                .color
-                .and_then(reprisekit::theme::Color::parse)
-                .unwrap_or(plain.color),
+            color: glass.color.and_then(reprisekit::theme::Color::parse).unwrap_or(plain.color),
             intensity: glass
                 .intensity
                 .and_then(|v| v.parse::<i64>().ok())
                 .map_or(plain.intensity, |i| i.clamp(0, 100) as u8),
-            contrast: glass
-                .contrast
-                .and_then(reprisekit::glass::contrast::Contrast::named),
+            contrast: glass.contrast.and_then(reprisekit::glass::contrast::Contrast::named),
             ..plain
         },
     );
@@ -260,10 +245,7 @@ impl Look {
 
     /// What every form's layout follows. A change to it resizes each window.
     pub(crate) fn form_layout(&self) -> (u32, reprisekit::interface::Interface) {
-        (
-            self.text_size,
-            reprisekit::interfaces::interface_of(&self.theme()),
-        )
+        (self.text_size, reprisekit::interfaces::interface_of(&self.theme()))
     }
 
     pub(crate) fn icons(&self) -> IconCache {
@@ -458,9 +440,8 @@ pub(crate) fn landing_ping<D: 'static>(
     handle: &LoopHandle<'static, D>,
     reload: fn(&mut D),
 ) -> Option<Ping> {
-    let (ping, source) = make_ping()
-        .map_err(|e| log::warn!("fonts: no wake for late reads: {e}"))
-        .ok()?;
+    let (ping, source) =
+        make_ping().map_err(|e| log::warn!("fonts: no wake for late reads: {e}")).ok()?;
     match handle.insert_source(source, move |(), &mut (), data| reload(data)) {
         Ok(_) => Some(ping),
         Err(e) => {
@@ -508,26 +489,22 @@ impl Host {
         self.icon_watch = Some(stop);
         let theme = self.ctx.icons.theme();
         let tx = self.portal_done.clone();
-        let spawned = std::thread::Builder::new()
-            .name("icon-watch".into())
-            .spawn(move || {
-                theme.warm();
-                let dirs = theme.watch_dirs();
-                // A theme read without home's takes the whole theme once that read found one.
-                let read = theme.home_read().and_then(|read| {
-                    let (stop, ended) = reprisefs::dirchange::stop().ok()?;
-                    read.on_end(stop);
-                    Some((ended, move || read.found()))
-                });
-                let watched = Arc::downgrade(&theme);
-                drop(theme);
-                let woke = reprisefs::dirchange::wait_or_read(&dirs, ICONS_SETTLE, &stopped, read);
-                if let Ok(reprisefs::dirchange::Woke::Changed) = woke {
-                    let _ = tx.send(Box::new(move |host: &mut Host| {
-                        host.icons_changed(&watched)
-                    }));
-                }
+        let spawned = std::thread::Builder::new().name("icon-watch".into()).spawn(move || {
+            theme.warm();
+            let dirs = theme.watch_dirs();
+            // A theme read without home's takes the whole theme once that read found one.
+            let read = theme.home_read().and_then(|read| {
+                let (stop, ended) = reprisefs::dirchange::stop().ok()?;
+                read.on_end(stop);
+                Some((ended, move || read.found()))
             });
+            let watched = Arc::downgrade(&theme);
+            drop(theme);
+            let woke = reprisefs::dirchange::wait_or_read(&dirs, ICONS_SETTLE, &stopped, read);
+            if let Ok(reprisefs::dirchange::Woke::Changed) = woke {
+                let _ = tx.send(Box::new(move |host: &mut Host| host.icons_changed(&watched)));
+            }
+        });
         if let Err(e) = spawned {
             log::warn!("icon theme watch: {e}");
         }
@@ -592,10 +569,7 @@ impl Host {
         // another dialog font, and its window refits. A window that keeps its size still sends it:
         // the dialog picked a size of its own.
         let theme = self.ctx.forms();
-        let forms = reprisekit::look::Paint {
-            s: 1,
-            ..theme.paint()
-        };
+        let forms = reprisekit::look::Paint { s: 1, ..theme.paint() };
         let ids: Vec<WinId> = self.slots.iter().map(|s| s.id).collect();
         for id in ids {
             let relaid =

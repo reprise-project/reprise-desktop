@@ -97,22 +97,16 @@ pub fn show(state: &mut State, names: &[String]) {
         scene.set_position(buffer, -m.left, -m.top);
         scene.set_input(buffer, Input::Passthrough);
         upload_scaled(scene, buffer, &canvas, scale);
-        state.identify.badges.push(Badge {
-            tree,
-            glass_tree,
-            backdrop,
-        });
+        state.identify.badges.push(Badge { tree, glass_tree, backdrop });
     }
     if state.identify.badges.is_empty() {
         return;
     }
-    let token = state
-        .handle
-        .insert_source(Timer::from_duration(HOLD), |_, _, state| {
-            state.identify.timer = None;
-            hide(state);
-            TimeoutAction::Drop
-        });
+    let token = state.handle.insert_source(Timer::from_duration(HOLD), |_, _, state| {
+        state.identify.timer = None;
+        hide(state);
+        TimeoutAction::Drop
+    });
     match token {
         Ok(t) => state.identify.timer = Some(t),
         Err(e) => log::warn!("identify: no hide timer: {}", e.error),
@@ -128,8 +122,7 @@ pub fn hide(state: &mut State) {
         return;
     }
     for mut b in std::mem::take(&mut state.identify.badges) {
-        b.backdrop
-            .set(&mut state.scene, &state.glass, b.glass_tree, None);
+        b.backdrop.set(&mut state.scene, &state.glass, b.glass_tree, None);
         state.scene.destroy(b.tree);
     }
     state.redraw_all();
@@ -164,9 +157,6 @@ mod tests {
         h.state.config.subpixel = Subpixel::Rgb;
         let (fringed, scale) = draw_badge(&h.state, &out, &[1]);
         assert_eq!(scale, 1);
-        assert!(
-            fringed.pixels != grey.pixels,
-            "the number draws per subpixel"
-        );
+        assert!(fringed.pixels != grey.pixels, "the number draws per subpixel");
     }
 }

@@ -56,10 +56,7 @@ const PANEL_EDGE: i32 = PANEL_CORNER[0] + 1;
 pub const DENSITY: f64 = 0.51;
 
 pub(crate) const PANEL: Panel = Panel {
-    corners: Corners::Cut {
-        rows: PANEL_CORNER,
-        bottom: false,
-    },
+    corners: Corners::Cut { rows: PANEL_CORNER, bottom: false },
     lines: (1.0, 1.0),
     sheen_rows: SHEEN_ROWS,
     ends: None,
@@ -114,13 +111,9 @@ pub fn right_ink(s: &Settings) -> Color {
 
 fn panel(s: &Settings, d: i32) -> PartImage {
     let (w, h) = (2 * PANEL_EDGE + 1, 2 + SHEEN_ROWS + 1 + 2);
-    PartImage::new(
-        super::panel::draw(&PANEL, s, w, h, d),
-        &[State::Normal],
-        Stack::Vertical,
-    )
-    .sizing(Insets::new(PANEL_EDGE, h - 3, PANEL_EDGE, 2))
-    .at_scale(d)
+    PartImage::new(super::panel::draw(&PANEL, s, w, h, d), &[State::Normal], Stack::Vertical)
+        .sizing(Insets::new(PANEL_EDGE, h - 3, PANEL_EDGE, 2))
+        .at_scale(d)
 }
 
 /// What [`parts`] paints.
@@ -311,38 +304,23 @@ fn draw_contents(
     };
     let icon_at = |r: Rect, (dx, dy): (i32, i32), size: i32, c: &Canvas| {
         let (w, h) = (c.width as i32, c.height as i32);
-        (
-            r.x - o.x + g.centred(dx, size, w),
-            r.y - o.y + g.centred(dy, size, h),
-        )
+        (r.x - o.x + g.centred(dx, size, w), r.y - o.y + g.centred(dy, size, h))
     };
     let glyph_at =
         |r: Rect, off: (i32, i32), part: Part| stepped(r, off, search::glyph_size(style, part));
     let mode = p.mode();
     let lit = p.lit();
     let light = matches!(mode, Mode::Jump(_) | Mode::Search);
-    let mut d = Draw {
-        canvas,
-        style,
-        arrows: &arrows,
-        s,
-        k,
-    };
+    let mut d = Draw { canvas, style, arrows: &arrows, s, k };
     let size = g.px(TEXT_PX);
     let inks = style.pane_inks;
-    let right = style
-        .text_color(Part::StartPanel, State::Normal)
-        .unwrap_or(ink(INK_RIGHT));
+    let right = style.text_color(Part::StartPanel, State::Normal).unwrap_or(ink(INK_RIGHT));
 
     if let Some(j) = l.jump_pane {
         d.part(at(j), Part::StartJumpPane, State::Normal);
     }
     for &r in &l.rules {
-        let part = if r.x >= l.pane.right() {
-            Part::StartRuleRight
-        } else {
-            Part::StartRuleLeft
-        };
+        let part = if r.x >= l.pane.right() { Part::StartRuleRight } else { Part::StartRuleLeft };
         d.part(at(r), part, State::Normal);
     }
 
@@ -483,17 +461,7 @@ fn draw_contents(
             Spot::Search => {
                 let cue = search::italic(&font());
                 let focused = p.focus() == Spot::Search;
-                search::field(
-                    d.canvas,
-                    style,
-                    text,
-                    &cue,
-                    at(r),
-                    p.edit(),
-                    focused,
-                    caret,
-                    g,
-                );
+                search::field(d.canvas, style, text, &cue, at(r), p.edit(), focused, caret, g);
             }
             Spot::Shutdown if p.shape == Shape::Onyx => {
                 let spots = [Spot::Shutdown, Spot::Lock, Spot::ShutdownArrow];
@@ -528,12 +496,7 @@ fn draw_contents(
                     (false, false) => State::Normal,
                 };
                 let halves = [
-                    (
-                        Some(at(r)),
-                        button_lit,
-                        Part::StartShutdown,
-                        Part::StartShutdownLight,
-                    ),
+                    (Some(at(r)), button_lit, Part::StartShutdown, Part::StartShutdownLight),
                     (
                         l.rect(Spot::ShutdownArrow).map(at),
                         arrow_lit,
@@ -561,10 +524,8 @@ fn draw_contents(
                 d.line(text, x, y, at(r), &label, color, size);
             }
             Spot::Picture => {
-                let place_picture = p
-                    .picture()
-                    .and_then(|i| p.places.get(i))
-                    .and_then(|pl| pl.picture.as_ref());
+                let place_picture =
+                    p.picture().and_then(|i| p.places.get(i)).and_then(|pl| pl.picture.as_ref());
                 // The frame keeps its size, so the picture keeps its place in it.
                 let (px, py) = match p.shape {
                     Shape::Onyx => super::onyxstart::PICTURE_AT,
@@ -611,11 +572,7 @@ fn draw_contents(
                 let x0 = x + w + g.len(at::JUMP_RULE_GAP);
                 let x1 = r.right() + g.len(at::JUMP_RULE_PAST) + s - o.x;
                 let ry = r.y - o.y + g.len(at::JUMP_RULE_Y);
-                d.part(
-                    Rect::new(x0, ry, x1 - x0, s),
-                    Part::StartJumpRule,
-                    State::Normal,
-                );
+                d.part(Rect::new(x0, ry, x1 - x0, s), Part::StartJumpRule, State::Normal);
             }
             Mode::Search => {
                 let Some(group) = p.results.get(gi) else {
@@ -657,8 +614,7 @@ impl Draw<'_> {
 
     fn inked(&mut self, (x, y): (i32, i32), m: &glyph::Mark, color: Color) {
         let ink = crate::shape::premul(color, 0xFF);
-        self.canvas
-            .blit_over(x, y, &m.canvas(self.s * self.k, |_, _| ink));
+        self.canvas.blit_over(x, y, &m.canvas(self.s * self.k, |_, _| ink));
     }
 
     fn glyph(&mut self, at: (i32, i32), part: Part) {
@@ -691,8 +647,7 @@ impl Draw<'_> {
         size: u32,
     ) {
         let shown = face.ellipsize(line, clip.right() - x, true, size);
-        face.pinned(shown.lang)
-            .draw_run(self.canvas, x, y, clip, &shown.text, true, color, size);
+        face.pinned(shown.lang).draw_run(self.canvas, x, y, clip, &shown.text, true, color, size);
     }
 }
 
@@ -709,28 +664,17 @@ mod tests {
     const WHITE: u32 = 0xFFFF_FFFF;
 
     fn prog(name: &str, jump: bool) -> ProgramRow {
-        ProgramRow {
-            detail: None,
-            name: name.into(),
-            icon: None,
-            jump,
-            new_pin: false,
-        }
+        ProgramRow { detail: None, name: name.into(), icon: None, jump, new_pin: false }
     }
 
     fn row(name: &str) -> ResultRow {
-        ResultRow {
-            name: name.into(),
-            ..ResultRow::default()
-        }
+        ResultRow { name: name.into(), ..ResultRow::default() }
     }
 
     fn sample(mode: Mode, hot: Option<Spot>) -> StartPanel {
         let mut p = StartPanel::new();
         p.pinned = vec![prog("Files", false), prog("Terminal", false)];
-        p.frequent = (0..8)
-            .map(|k| prog(&format!("Program {k}"), k == 1))
-            .collect();
+        p.frequent = (0..8).map(|k| prog(&format!("Program {k}"), k == 1)).collect();
         p.places = [
             "user",
             "Documents",
@@ -762,10 +706,7 @@ mod tests {
                         title: "Programs (3)".into(),
                         rows: vec![row("Notepad"), row("Notes"), row("Nomad")],
                     },
-                    ResultGroup {
-                        title: "Files (1)".into(),
-                        rows: vec![row("notes.txt")],
-                    },
+                    ResultGroup { title: "Files (1)".into(), rows: vec![row("notes.txt")] },
                 ]);
             }
             m => p.set_mode(m),
@@ -865,22 +806,12 @@ mod tests {
     }
 
     fn glasses() -> Vec<Settings> {
-        let red = Settings {
-            color: Color::rgb(201, 24, 15),
-            intensity: 75,
-            ..Settings::default()
-        };
+        let red = Settings { color: Color::rgb(201, 24, 15), intensity: 75, ..Settings::default() };
         vec![
             Settings::default(),
             red,
-            Settings {
-                material: super::super::Material::Smoked,
-                ..red
-            },
-            Settings {
-                material: super::super::Material::Molten,
-                ..red
-            },
+            Settings { material: super::super::Material::Smoked, ..red },
+            Settings { material: super::super::Material::Molten, ..red },
         ]
     }
 
@@ -899,11 +830,7 @@ mod tests {
                     assert_eq!(at(x, y), light, "{what}: the light line at ({x}, {y})");
                 }
                 for (x, y) in [(300, 200), (w - 3, h - 3), (2, 2 + SHEEN_ROWS)] {
-                    assert_eq!(
-                        at(x, y),
-                        dense_fill(&s),
-                        "{what}: dense glass at ({x}, {y})"
-                    );
+                    assert_eq!(at(x, y), dense_fill(&s), "{what}: dense glass at ({x}, {y})");
                 }
                 assert_eq!(at(0, h - 1), outline, "{what}: bottom left");
                 assert_eq!(at(w - 1, h - 1), outline, "{what}: bottom right");
@@ -949,11 +876,7 @@ mod tests {
                 rows[0] > rows[rows.len() - 1] + 60,
                 "{what}: the first row is brighter than the glass under it, {rows:?}"
             );
-            assert_eq!(
-                c.get(200, 2 + SHEEN_ROWS),
-                dense_fill(&s),
-                "{what}: then the dense glass"
-            );
+            assert_eq!(c.get(200, 2 + SHEEN_ROWS), dense_fill(&s), "{what}: then the dense glass");
         }
     }
 
@@ -968,33 +891,17 @@ mod tests {
         assert!(r > b + 0x40, "the red glass is red: {frosted_red:08x}");
         assert_ne!(fill(&smoked), frosted_red, "Smoked changes it");
         assert_ne!(fill(&molten), frosted_red, "Molten changes it");
-        let sky_smoked = Settings {
-            material: super::super::Material::Smoked,
-            ..sky
-        };
-        assert!(
-            fill(&sky_smoked) >> 24 > frosted_sky >> 24,
-            "Smoked lets less through"
-        );
-        assert!(
-            fill(&molten) >> 24 < frosted_red >> 24,
-            "Molten lets more through"
-        );
-        assert_ne!(
-            fill(&sky_smoked),
-            frosted_sky,
-            "Smoked Sky is not Frosted Sky"
-        );
+        let sky_smoked = Settings { material: super::super::Material::Smoked, ..sky };
+        assert!(fill(&sky_smoked) >> 24 > frosted_sky >> 24, "Smoked lets less through");
+        assert!(fill(&molten) >> 24 < frosted_red >> 24, "Molten lets more through");
+        assert_ne!(fill(&sky_smoked), frosted_sky, "Smoked Sky is not Frosted Sky");
     }
 
     use crate::pins::fnv;
 
     #[test]
     fn the_panels_glass_keeps_its_pixels_on_the_shared_painter() {
-        let opaque = Settings {
-            transparency: false,
-            ..Settings::default()
-        };
+        let opaque = Settings { transparency: false, ..Settings::default() };
         let names = ["default", "red", "red smoked", "red molten", "opaque"];
         let got: Vec<_> = glasses()
             .iter()
@@ -1022,19 +929,10 @@ mod tests {
         let sky = Settings::default();
         let channels = |px: u32| [24, 16, 8, 0].map(|sh| f64::from((px >> sh) & 0xFF));
         let (from, p0) = (channels(fill(&sky)), channels(plain(&sky)));
-        for color in [
-            sky.color,
-            Color::rgb(201, 24, 15),
-            Color::rgb(252, 197, 245),
-        ] {
+        for color in [sky.color, Color::rgb(201, 24, 15), Color::rgb(252, 197, 245)] {
             for material in super::super::Material::ALL {
                 for intensity in (0..=100).step_by(10) {
-                    let s = Settings {
-                        color,
-                        material,
-                        intensity,
-                        ..sky
-                    };
+                    let s = Settings { color, material, intensity, ..sky };
                     let (to, p1) = (channels(fill(&s)), channels(plain(&s)));
                     let what = format!("{color:?} {material:?} at {intensity}");
                     let (moved, plain_moved) = (to[0] - from[0], p1[0] - p0[0]);
@@ -1102,27 +1000,18 @@ mod tests {
                             .collect();
                         let least = |ink: Color| {
                             let rest = contrast(super::shown(px), ink);
-                            let lit = lit
-                                .iter()
-                                .map(|&c| contrast(c, ink))
-                                .fold(f64::MAX, f64::min);
+                            let lit =
+                                lit.iter().map(|&c| contrast(c, ink)).fold(f64::MAX, f64::min);
                             (rest, lit)
                         };
                         let (rest, lit_k) = least(ink);
-                        assert!(
-                            rest >= INK_CONTRAST,
-                            "{what}: {rest:.2} on the glass, {px:08x}"
-                        );
+                        assert!(rest >= INK_CONTRAST, "{what}: {rest:.2} on the glass, {px:08x}");
                         if lit_k >= INK_CONTRAST {
                             worst_rest = worst_rest.min(rest);
                             worst_lit = worst_lit.min(lit_k);
                             continue;
                         }
-                        let other = if ink == white {
-                            super::ink(INK_STRONG)
-                        } else {
-                            white
-                        };
+                        let other = if ink == white { super::ink(INK_STRONG) } else { white };
                         let (o_rest, o_lit) = least(other);
                         assert!(
                             o_rest.min(o_lit) < INK_CONTRAST && lit_k >= o_lit.min(o_rest),
@@ -1140,24 +1029,14 @@ mod tests {
             ["frost at 65 Frosted, translucent true"],
             "the only glass where no ink keeps 3:1 on a lit place"
         );
-        let sky = Settings {
-            transparency: false,
-            ..Settings::default()
-        };
-        assert_eq!(
-            right_ink(&sky),
-            Color::rgb(255, 255, 255),
-            "Sky keeps white"
-        );
+        let sky = Settings { transparency: false, ..Settings::default() };
+        assert_eq!(right_ink(&sky), Color::rgb(255, 255, 255), "Sky keeps white");
     }
 
     #[test]
     fn a_light_glass_draws_its_places_in_the_dark_ink() {
-        let s = Settings {
-            color: Color::rgb(252, 251, 252),
-            intensity: 100,
-            ..Settings::default()
-        };
+        let s =
+            Settings { color: Color::rgb(252, 251, 252), intensity: 100, ..Settings::default() };
         assert_eq!(right_ink(&s), ink(INK_STRONG), "Frost at 100");
         let style = super::super::style(&s);
         assert_eq!(
@@ -1196,18 +1075,14 @@ mod tests {
     /// blend rounds down.
     fn inks_near(d: &Drawn, r: Rect, rgb: u32) -> bool {
         let near = |px: u32| {
-            [16, 8, 0]
-                .iter()
-                .all(|&sh| ((px >> sh) as u8).abs_diff((rgb >> sh) as u8) <= 3)
+            [16, 8, 0].iter().all(|&sh| ((px >> sh) as u8).abs_diff((rgb >> sh) as u8) <= 3)
         };
         (r.y..r.bottom()).any(|y| (r.x..r.right()).any(|x| near(d.at(x, y))))
     }
 
     fn face() -> bool {
         let text = TextRenderer::load(&font());
-        let found = ["Segoe UI", "Noto Sans", "DejaVu Sans"]
-            .iter()
-            .any(|f| text.has_face(f));
+        let found = ["Segoe UI", "Noto Sans", "DejaVu Sans"].iter().any(|f| text.has_face(f));
         if !found {
             crate::pins::skipped("none of Segoe UI, Noto Sans or DejaVu Sans is installed");
         }
@@ -1229,14 +1104,7 @@ mod tests {
         for place in &mut p.places {
             place.label.clear();
         }
-        type Case = (
-            Spot,
-            Option<Spot>,
-            Option<Spot>,
-            Part,
-            State,
-            &'static [(i32, i32)],
-        );
+        type Case = (Spot, Option<Spot>, Option<Spot>, Part, State, &'static [(i32, i32)]);
         let place = Spot::Place(1);
         let (shut, arrow) = (Some(Spot::Shutdown), Some(Spot::ShutdownArrow));
         let cases: [Case; 5] = [
@@ -1248,22 +1116,8 @@ mod tests {
                 State::Normal,
                 &[(69, 5), (5, 24), (130, 10)],
             ),
-            (
-                place,
-                None,
-                shut,
-                Part::StartShutdown,
-                State::Normal,
-                &[(4, 4), (4, 14), (67, 8)],
-            ),
-            (
-                Spot::Shutdown,
-                None,
-                shut,
-                Part::StartShutdown,
-                State::Hot,
-                &[(4, 14), (67, 14)],
-            ),
+            (place, None, shut, Part::StartShutdown, State::Normal, &[(4, 4), (4, 14), (67, 8)]),
+            (Spot::Shutdown, None, shut, Part::StartShutdown, State::Hot, &[(4, 14), (67, 14)]),
             (
                 Spot::Shutdown,
                 shut,
@@ -1272,32 +1126,17 @@ mod tests {
                 State::Pressed,
                 &[(3, 6), (18, 15)],
             ),
-            (
-                place,
-                None,
-                None,
-                Part::StartRuleRight,
-                State::Normal,
-                &[(10, 0), (10, 1)],
-            ),
+            (place, None, None, Part::StartRuleRight, State::Normal, &[(10, 0), (10, 1)]),
         ];
         let segoe = TextRenderer::load(&font()).has_face("Segoe UI");
         let cases = cases.iter().filter(|c| segoe || c.2 != shut);
-        let ruby = super::super::SWATCHES
-            .iter()
-            .find(|w| w.name == "ruby")
-            .unwrap();
+        let ruby = super::super::SWATCHES.iter().find(|w| w.name == "ruby").unwrap();
         for (color, intensity) in [
             (Settings::default().color, Settings::default().intensity),
             (ruby.color, ruby.intensity),
         ] {
             for material in super::super::Material::ALL {
-                let s = Settings {
-                    color,
-                    intensity,
-                    material,
-                    ..Settings::default()
-                };
+                let s = Settings { color, intensity, material, ..Settings::default() };
                 let style = super::super::style(&s);
                 let what = format!("{color:?} {material:?} at {intensity}");
                 for &(hot, pressed, spot, part, state, points) in cases.clone() {
@@ -1337,26 +1176,15 @@ mod tests {
         let d = render(&sample(Mode::Home, Some(Spot::Program(1))), None);
         assert_eq!(d.l.panel.height, 480, "pins and frequent rows: 480 tall");
         assert_eq!(d.at(150, 20), WHITE, "the pane is white");
-        assert_eq!(
-            d.at(13, 60),
-            part_at(Part::StartHotLeft, 2, 11),
-            "the lit row's box"
-        );
+        assert_eq!(d.at(13, 60), part_at(Part::StartHotLeft, 2, 11), "the lit row's box");
         assert_eq!(d.at(13, 98), WHITE, "the next row is not boxed");
         let glass = d.at(300, 420);
         assert_eq!(glass, dense_fill(&Settings::default()), "the places' glass");
-        assert!(
-            glass >> 24 < 0xFF,
-            "the places column is glass: {glass:08x}"
-        );
+        assert!(glass >> 24 < 0xFF, "the places column is glass: {glass:08x}");
         let rule = part_at(Part::StartRuleLeft, 0, 0);
         assert_eq!(d.at(150, 88), rule, "the pinned rule");
         assert_eq!(d.at(150, 395), rule, "All Programs' rule");
-        assert_eq!(
-            d.at(23, 441),
-            part_at(Part::StartSearchField, 3, 4),
-            "the field"
-        );
+        assert_eq!(d.at(23, 441), part_at(Part::StartSearchField, 3, 4), "the field");
         let tri = part_at(Part::StartTriangleRight, 1, 5);
         assert_eq!(d.at(20, 409), over(tri, WHITE), "All Programs' triangle");
         let rim = part_at(Part::StartPictureFrame, 4, 20);
@@ -1374,21 +1202,13 @@ mod tests {
         assert_eq!(d.at(336, 4), 0xFFFA_0C00, "Documents' picture");
         assert_eq!(d.at(308, -6), 0, "no frame round it");
         let plain = render(&sample(Mode::Home, None), None);
-        assert_ne!(
-            d.at(268, 95),
-            plain.at(268, 95),
-            "Documents is lit in its glass box"
-        );
+        assert_ne!(d.at(268, 95), plain.at(268, 95), "Documents is lit in its glass box");
     }
 
     #[test]
     fn a_lit_place_without_a_picture_keeps_the_framed_user_picture() {
         let d = render(&sample(Mode::Home, Some(Spot::Place(1))), None);
-        assert_eq!(
-            d.at(308, -6),
-            part_at(Part::StartPictureFrame, 4, 20),
-            "the frame stays"
-        );
+        assert_eq!(d.at(308, -6), part_at(Part::StartPictureFrame, 4, 20), "the frame stays");
     }
 
     #[test]
@@ -1402,11 +1222,7 @@ mod tests {
         let (x, y) = (r.x + at::PICTURE.0, r.y + at::PICTURE.1);
         assert_eq!(d.at(x, y), WHITE, "the corner is white");
         assert_eq!(d.at(x + 47, y + 47), WHITE, "so is the far corner");
-        assert_eq!(
-            d.at(x + 24, y + 24),
-            0xFFFA_0C00,
-            "the picture's own pixels"
-        );
+        assert_eq!(d.at(x + 24, y + 24), 0xFFFA_0C00, "the picture's own pixels");
     }
 
     #[test]
@@ -1475,27 +1291,16 @@ mod tests {
                 p.text = text;
                 render(&p, None)
             };
-            let (home, arrow, back) = (
-                draw(Mode::Home, false),
-                draw(Mode::Home, true),
-                draw(Mode::Programs, false),
-            );
+            let (home, arrow, back) =
+                (draw(Mode::Home, false), draw(Mode::Home, true), draw(Mode::Programs, false));
             let place = home.l.rect(Spot::Place(4)).unwrap();
             let all = home.l.rect(Spot::AllPrograms).unwrap();
             let all = Rect::new(all.x, all.y, text.len(at::ALL_PEN) - 4, all.height);
             (diff_box(&home, &arrow, place), diff_box(&home, &back, all))
         };
         assert_eq!(boxes(TextUnits::ONE), ((4, 7), (6, 11)), "the 100% sizes");
-        assert_eq!(
-            boxes(TextUnits::new(22, 11)),
-            ((8, 14), (12, 22)),
-            "twice at 200%"
-        );
-        assert_eq!(
-            boxes(TextUnits::new(16, 11)),
-            ((4, 7), (6, 11)),
-            "their own size below 200%"
-        );
+        assert_eq!(boxes(TextUnits::new(22, 11)), ((8, 14), (12, 22)), "twice at 200%");
+        assert_eq!(boxes(TextUnits::new(16, 11)), ((4, 7), (6, 11)), "their own size below 200%");
     }
 
     fn typed(typed: &str, then: Option<EditKey>) -> StartPanel {
@@ -1537,10 +1342,7 @@ mod tests {
             inks(&d, Rect::new(f.x, f.y + cy, at::TEXT_RIGHT, ch), 0x1A6EE0)
         };
         let shift_home = EditKey::Home { select: true };
-        assert!(
-            field(&typed("notepad", Some(shift_home.clone()))),
-            "selected"
-        );
+        assert!(field(&typed("notepad", Some(shift_home.clone()))), "selected");
         assert!(!field(&typed("notepad", None)), "nothing selected");
         let mut away = typed("notepad", Some(shift_home));
         away.key(crate::startpanel::Key::Tab);
@@ -1560,10 +1362,7 @@ mod tests {
         );
         let home = EditKey::Home { select: false };
         // The a inks its pen's column.
-        assert_eq!(
-            caret_x(&typed(long, Some(home))),
-            Some(field.x + at::CARET.0 - 1)
-        );
+        assert_eq!(caret_x(&typed(long, Some(home))), Some(field.x + at::CARET.0 - 1));
     }
 
     #[test]
@@ -1591,11 +1390,7 @@ mod tests {
         let mut p = sample(Mode::Home, None);
         let mut red = Canvas::new(16, 16);
         red.fill_rect(red.bounds(), Color::rgb(250, 12, 0));
-        p.tree = vec![TreeRow::Folder {
-            name: "Accessories".into(),
-            open: false,
-            icon: Some(red),
-        }];
+        p.tree = vec![TreeRow::Folder { name: "Accessories".into(), open: false, icon: Some(red) }];
         p.set_mode(Mode::Programs);
         let d = render(&p, None);
         let row = d.l.rect(Spot::Tree(0)).unwrap();
@@ -1608,17 +1403,11 @@ mod tests {
     #[test]
     fn a_dark_line_icon_reads_in_every_row_of_a_dark_panel_and_stays_dark_on_a_light_one() {
         use crate::icon::testing::{GLYPH_GREY, dark_glyph};
-        let onyx = Settings {
-            style: super::super::Style::Onyx,
-            ..dark()
-        };
+        let onyx = Settings { style: super::super::Style::Onyx, ..dark() };
         for (settings, dark) in [(dark(), true), (onyx, true), (Settings::default(), false)] {
             let mut programs = sample(Mode::Home, None);
-            programs.tree = vec![TreeRow::App {
-                name: "User Accounts".into(),
-                icon: None,
-                depth: 0,
-            }];
+            programs.tree =
+                vec![TreeRow::App { name: "User Accounts".into(), icon: None, depth: 0 }];
             programs.set_mode(Mode::Programs);
             let panels = [
                 (sample(Mode::Home, None), Spot::Program(0)),
@@ -1658,22 +1447,13 @@ mod tests {
         draw(&mut c, &style, &text, p, &l, pressed, true);
         [Spot::Shutdown, Spot::ShutdownArrow].map(|s| {
             let r = l.rect(s).unwrap();
-            c.copy_rect(Rect::new(
-                r.x - l.canvas.x,
-                r.y - l.canvas.y,
-                r.width,
-                r.height,
-            ))
+            c.copy_rect(Rect::new(r.x - l.canvas.x, r.y - l.canvas.y, r.width, r.height))
         })
     }
 
     fn keyed(mode: Mode, to: Spot) -> StartPanel {
         let mut p = sample(mode, None);
-        assert_eq!(
-            p.focus_on(to),
-            crate::startpanel::Event::Redraw,
-            "{to:?} takes the keys"
-        );
+        assert_eq!(p.focus_on(to), crate::startpanel::Event::Redraw, "{to:?} takes the keys");
         p
     }
 
@@ -1686,60 +1466,26 @@ mod tests {
     fn lights_shut_down(s: &Settings, pin: &str) {
         let states = [
             ("rest", sample(Mode::Home, None), None),
-            (
-                "pointer",
-                sample(Mode::Home, Some(Spot::ShutdownArrow)),
-                None,
-            ),
-            (
-                "held",
-                sample(Mode::Home, Some(Spot::Shutdown)),
-                Some(Spot::Shutdown),
-            ),
+            ("pointer", sample(Mode::Home, Some(Spot::ShutdownArrow)), None),
+            ("held", sample(Mode::Home, Some(Spot::Shutdown)), Some(Spot::Shutdown)),
             ("key button", keyed(Mode::Home, Spot::Shutdown), None),
             ("key arrow", keyed(Mode::Home, Spot::ShutdownArrow), None),
             ("search", sample(Mode::Search, None), None),
-            (
-                "search pointer",
-                sample(Mode::Search, Some(Spot::Shutdown)),
-                None,
-            ),
-            (
-                "search key button",
-                keyed(Mode::Search, Spot::Shutdown),
-                None,
-            ),
-            (
-                "search key arrow",
-                keyed(Mode::Search, Spot::ShutdownArrow),
-                None,
-            ),
+            ("search pointer", sample(Mode::Search, Some(Spot::Shutdown)), None),
+            ("search key button", keyed(Mode::Search, Spot::Shutdown), None),
+            ("search key arrow", keyed(Mode::Search, Spot::ShutdownArrow), None),
         ];
         let mut got = Vec::new();
         for d in [1, 2] {
-            let drawn: Vec<[Canvas; 2]> = states
-                .iter()
-                .map(|(_, p, pressed)| shut_down_halves(s, p, *pressed, d))
-                .collect();
+            let drawn: Vec<[Canvas; 2]> =
+                states.iter().map(|(_, p, pressed)| shut_down_halves(s, p, *pressed, d)).collect();
             let lit =
                 |k: usize, rest: usize| [0, 1].map(|half| drawn[k][half] != drawn[rest][half]);
-            assert_eq!(
-                lit(1, 0),
-                [true, true],
-                "the pointer lights both halves at {d}"
-            );
+            assert_eq!(lit(1, 0), [true, true], "the pointer lights both halves at {d}");
             assert_eq!(lit(2, 0), [true, true], "a press holds both halves at {d}");
             assert_eq!(lit(2, 1), [true, true], "held is not hot at {d}");
-            assert_eq!(
-                lit(3, 0),
-                [true, false],
-                "a key on the button lights it alone at {d}"
-            );
-            assert_eq!(
-                lit(4, 0),
-                [false, true],
-                "a key on the arrow lights it alone at {d}"
-            );
+            assert_eq!(lit(3, 0), [true, false], "a key on the button lights it alone at {d}");
+            assert_eq!(lit(4, 0), [false, true], "a key on the arrow lights it alone at {d}");
             assert_eq!(
                 lit(6, 5),
                 [false, false],
@@ -1750,11 +1496,7 @@ mod tests {
                 [true, false],
                 "a key on the light button lights it alone at {d}"
             );
-            assert_eq!(
-                lit(8, 5),
-                [false, true],
-                "a key on the light arrow lights it alone at {d}"
-            );
+            assert_eq!(lit(8, 5), [false, true], "a key on the light arrow lights it alone at {d}");
             for ((name, ..), [button, arrow]) in states.iter().zip(&drawn) {
                 got.push((format!("{name} button {d}"), fnv(button)));
                 got.push((format!("{name} arrow {d}"), fnv(arrow)));
@@ -1785,10 +1527,7 @@ mod tests {
     }
 
     fn dark() -> Settings {
-        Settings {
-            mode: crate::glass::Mode::Dark,
-            ..Settings::default()
-        }
+        Settings { mode: crate::glass::Mode::Dark, ..Settings::default() }
     }
 
     #[test]
@@ -1796,32 +1535,16 @@ mod tests {
         crate::pins::fonts();
         let mut programs = sample(Mode::Home, None);
         programs.tree = ["Calculator", "Notepad", "Paint"]
-            .map(|name| TreeRow::App {
-                name: name.into(),
-                icon: None,
-                depth: 0,
-            })
+            .map(|name| TreeRow::App { name: name.into(), icon: None, depth: 0 })
             .into();
         programs.set_mode(Mode::Programs);
         programs.pointer(Some(Spot::Tree(1)));
         let states = [
-            (
-                "home",
-                sample(Mode::Home, Some(Spot::Program(2))),
-                Spot::Program(2),
-            ),
+            ("home", sample(Mode::Home, Some(Spot::Program(2))), Spot::Program(2)),
             ("programs", programs, Spot::Tree(1)),
             ("search", sample(Mode::Search, None), Spot::Result(0, 0)),
-            (
-                "jump",
-                sample(Mode::Jump(1), Some(Spot::Jump(1))),
-                Spot::Jump(1),
-            ),
-            (
-                "search key shut down",
-                keyed(Mode::Search, Spot::Shutdown),
-                Spot::Shutdown,
-            ),
+            ("jump", sample(Mode::Jump(1), Some(Spot::Jump(1))), Spot::Jump(1)),
+            ("search key shut down", keyed(Mode::Search, Spot::Shutdown), Spot::Shutdown),
         ];
         let text = TextRenderer::load(&font());
         let ink = super::super::DARK_TEXT.argb() & 0xFF_FFFF;
@@ -1834,10 +1557,7 @@ mod tests {
                 draw(&mut c, &style, &text, p, &l, None, true);
                 let drawn = Drawn { c, l };
                 let pane = drawn.l.pane;
-                assert!(
-                    !inks(&drawn, pane, 0xFF_FFFF),
-                    "{name} at {d}: no white on the pane"
-                );
+                assert!(!inks(&drawn, pane, 0xFF_FFFF), "{name} at {d}: no white on the pane");
                 let row = drawn.l.rect(*lit).unwrap();
                 assert!(
                     inks_near(&drawn, row, ink),
@@ -1853,21 +1573,9 @@ mod tests {
     fn programs_mode_draws_back_and_the_tree_rows() {
         let mut p = sample(Mode::Home, None);
         p.tree = vec![
-            TreeRow::Folder {
-                name: "Accessories".into(),
-                open: true,
-                icon: None,
-            },
-            TreeRow::App {
-                name: "Calculator".into(),
-                icon: None,
-                depth: 1,
-            },
-            TreeRow::App {
-                name: "Notepad".into(),
-                icon: None,
-                depth: 1,
-            },
+            TreeRow::Folder { name: "Accessories".into(), open: true, icon: None },
+            TreeRow::App { name: "Calculator".into(), icon: None, depth: 1 },
+            TreeRow::App { name: "Notepad".into(), icon: None, depth: 1 },
         ];
         p.set_mode(Mode::Programs);
         p.pointer(Some(Spot::Tree(2)));
@@ -1875,11 +1583,7 @@ mod tests {
         let (dx, dy) = (1, 5);
         let left = part_at(Part::StartTriangleLeft, dx, dy);
         assert_ne!(left, part_at(Part::StartTriangleRight, dx, dy));
-        assert_eq!(
-            d.at(19 + dx, 404 + dy),
-            over(left, WHITE),
-            "Back's triangle"
-        );
+        assert_eq!(d.at(19 + dx, 404 + dy), over(left, WHITE), "Back's triangle");
         let corner = over(part_at(Part::StartHotLeft, 2, 1), WHITE);
         assert_eq!(d.at(13, 49), corner, "the lit tree row");
         assert_eq!(d.at(13, 30), WHITE, "the folder row is not lit");
@@ -1894,17 +1598,9 @@ mod tests {
     fn search_mode_draws_group_headers_in_blue() {
         let d = render(&sample(Mode::Search, None), None);
         assert_eq!(d.l.pane.right(), 402, "the pane spans the right column");
-        assert_eq!(
-            d.at(27, 52),
-            part_at(Part::StartLitResult, 2, 5),
-            "the lit result"
-        );
+        assert_eq!(d.at(27, 52), part_at(Part::StartLitResult, 2, 5), "the lit result");
         let rule = d.at(380, 32);
-        assert_eq!(
-            rule,
-            part_at(Part::StartSearchRule, 0, 0),
-            "the header's rule"
-        );
+        assert_eq!(rule, part_at(Part::StartSearchRule, 0, 0), "the header's rule");
         assert_eq!(d.at(300, 100), WHITE, "no places over the pane");
         assert_eq!(d.at(269, 449), part_at(Part::StartShutdownLight, 2, 11));
         if face() {
@@ -1941,26 +1637,10 @@ mod tests {
         p.pointer(Some(Spot::Jump(1)));
         let d = render(&p, None);
         assert_eq!(d.l.panel.width, 491);
-        assert_eq!(
-            d.at(261, 109),
-            part_at(Part::StartJumpPane, 2, 100),
-            "the jump pane"
-        );
-        assert_eq!(
-            d.at(13, 140),
-            part_at(Part::StartHotLeft, 2, 11),
-            "its row stays lit"
-        );
-        assert_eq!(
-            d.at(230, 140),
-            part_at(Part::StartHotSplit, 1, 11),
-            "the split"
-        );
-        assert_eq!(
-            d.at(276, 62),
-            part_at(Part::StartHotJump, 2, 5),
-            "the lit jump row"
-        );
+        assert_eq!(d.at(261, 109), part_at(Part::StartJumpPane, 2, 100), "the jump pane");
+        assert_eq!(d.at(13, 140), part_at(Part::StartHotLeft, 2, 11), "its row stays lit");
+        assert_eq!(d.at(230, 140), part_at(Part::StartHotSplit, 1, 11), "the split");
+        assert_eq!(d.at(276, 62), part_at(Part::StartHotJump, 2, 5), "the lit jump row");
         let (outline, light) = frame_edges(&Settings::default());
         assert_eq!(d.at(489, 200), light, "the light line");
         assert_eq!(d.at(490, 200), outline, "the outline");
@@ -2047,10 +1727,7 @@ mod tests {
         assert_eq!(r.right(), 393, "the row keeps its 7 px from the edge");
         if face() {
             let arrow = Rect::new(r.x + at::PLACE_ARROW.0 - 11, r.y, 8, r.height);
-            assert!(
-                inks_near(&d, arrow, INK_RIGHT),
-                "the arrow moves in with the row"
-            );
+            assert!(inks_near(&d, arrow, INK_RIGHT), "the arrow moves in with the row");
         }
     }
 
@@ -2080,16 +1757,8 @@ mod tests {
             part_at(Part::StartHotSplit, 1, 11),
             "the split moves in with the row's right"
         );
-        assert_eq!(
-            d.at(210, 109),
-            part_at(Part::StartJumpPane, 2, 100),
-            "the jump pane"
-        );
-        assert_eq!(
-            d.at(225, 62),
-            part_at(Part::StartHotJump, 2, 5),
-            "the lit jump row"
-        );
+        assert_eq!(d.at(210, 109), part_at(Part::StartJumpPane, 2, 100), "the jump pane");
+        assert_eq!(d.at(225, 62), part_at(Part::StartHotJump, 2, 5), "the lit jump row");
         assert_eq!(d.at(318, 200), light, "the light line");
         assert_eq!(d.at(319, 200), outline, "the outline");
     }
@@ -2112,17 +1781,11 @@ mod tests {
                 let inside = Rect::new(r.x, r.y, r.width, r.height);
                 let gap = Rect::new(r.x, r.bottom(), r.width, 2);
                 assert!(inks_near(&d, inside, INK_RIGHT), "place {k} inks its row");
-                assert!(
-                    !inks_near(&d, gap, INK_RIGHT),
-                    "place {k} keeps out of the gap"
-                );
+                assert!(!inks_near(&d, gap, INK_RIGHT), "place {k} keeps out of the gap");
             }
             let r = d.l.rect(Spot::Place(4)).unwrap();
             let arrow = Rect::new(r.x + at::PLACE_ARROW.0, r.y, 8, r.height);
-            assert!(
-                inks_near(&d, arrow, INK_RIGHT),
-                "the arrow stands in its row"
-            );
+            assert!(inks_near(&d, arrow, INK_RIGHT), "the arrow stands in its row");
         }
     }
 
@@ -2144,17 +1807,9 @@ mod tests {
         let d = render(&p, None);
         assert_eq!(d.l.panel.height, 2 * small.l.panel.height);
         let lit = d.l.rect(Spot::Program(1)).unwrap();
-        assert_ne!(
-            d.at(lit.x + 4, lit.bottom() - 6),
-            WHITE,
-            "the box runs down the row"
-        );
+        assert_ne!(d.at(lit.x + 4, lit.bottom() - 6), WHITE, "the box runs down the row");
         let next = d.l.rect(Spot::Program(2)).unwrap();
-        assert_eq!(
-            d.at(next.x + 4, next.y + 40),
-            WHITE,
-            "the next row is not boxed"
-        );
+        assert_eq!(d.at(next.x + 4, next.y + 40), WHITE, "the next row is not boxed");
         if face() {
             let at_100 = ink_rows(&small, small.l.rect(Spot::Program(2)).unwrap());
             let at_200 = ink_rows(&d, next);
@@ -2196,9 +1851,7 @@ mod tests {
             let mut c = Canvas::new(40, 40);
             let all = c.bounds();
             text.draw_run(&mut c, 2, 30, all, "H", false, Color::rgb(0, 0, 0), px);
-            (0..40)
-                .filter(|&y| (0..40).any(|x| c.get(x, y) >> 24 > 0x80))
-                .count()
+            (0..40).filter(|&y| (0..40).any(|x| c.get(x, y) >> 24 > 0x80)).count()
         };
         assert_eq!(rows(TEXT_PX), 9, "the panel's lines");
         assert_eq!(rows(HEADER_PX), 11, "a search group's header");
@@ -2209,15 +1862,9 @@ mod tests {
         let p = sample(Mode::Home, Some(Spot::Place(2)));
         let l = layout(&p);
         let text = interfaces::start_panel_text(&interfaces::theme_for(Interface::Classic));
-        let opaque_glass = Settings {
-            transparency: false,
-            ..Settings::default()
-        };
+        let opaque_glass = Settings { transparency: false, ..Settings::default() };
         let looks = [
-            (
-                interfaces::theme_for(Interface::Classic),
-                Settings::default(),
-            ),
+            (interfaces::theme_for(Interface::Classic), Settings::default()),
             (interfaces::theme_for(Interface::Blue), Settings::default()),
             (
                 interfaces::theme_with(
@@ -2245,10 +1892,7 @@ mod tests {
         let glass = interfaces::theme_for(Interface::Glass);
         let d = Settings::default();
         interfaces::draw_start_panel(&mut c, &glass, &d, &text, &p, &l, None, true);
-        assert!(
-            c.get(300, 420 - l.canvas.y) >> 24 < 0xFF,
-            "Glass is translucent"
-        );
+        assert!(c.get(300, 420 - l.canvas.y) >> 24 < 0xFF, "Glass is translucent");
     }
 
     #[test]
@@ -2259,11 +1903,7 @@ mod tests {
             let mut p = sample(Mode::Search, None);
             p.set_results(vec![ResultGroup {
                 title: "Settings (1)".into(),
-                rows: vec![ResultRow {
-                    name: name.into(),
-                    icon: None,
-                    detail: detail.into(),
-                }],
+                rows: vec![ResultRow { name: name.into(), icon: None, detail: detail.into() }],
             }]);
             p
         };
@@ -2290,10 +1930,8 @@ mod tests {
                 };
                 let (blank, bare, keyed) = (draw(&blank), draw(&bare), draw(&keyed));
                 let row = keyed.l.rect(Spot::Result(0, 0)).expect("the result row");
-                let name_end = (differ(&blank, &bare).iter())
-                    .map(|&(x, _)| x)
-                    .max()
-                    .expect("the name draws");
+                let name_end =
+                    (differ(&blank, &bare).iter()).map(|&(x, _)| x).max().expect("the name draws");
                 let keyword = differ(&bare, &keyed);
                 assert!(!keyword.is_empty(), "{look:?} at {d}: the keyword draws");
                 assert!(
@@ -2315,10 +1953,7 @@ mod tests {
     }
 
     fn onyx() -> Settings {
-        Settings {
-            style: crate::glass::Style::Onyx,
-            ..Settings::default()
-        }
+        Settings { style: crate::glass::Style::Onyx, ..Settings::default() }
     }
 
     /// No jump lists, and a grey line under each pinned name.
@@ -2341,11 +1976,7 @@ mod tests {
         crate::pins::fonts();
         let mut programs = onyx_sample(Mode::Home, None);
         programs.tree = ["Calculator", "Notepad", "Paint"]
-            .map(|name| TreeRow::App {
-                name: name.into(),
-                icon: None,
-                depth: 0,
-            })
+            .map(|name| TreeRow::App { name: name.into(), icon: None, depth: 0 })
             .into();
         programs.set_mode(Mode::Programs);
         programs.pointer(Some(Spot::Tree(1)));
@@ -2359,19 +1990,11 @@ mod tests {
         });
         place_lit.pointer(Some(Spot::Place(1)));
         let states = [
-            (
-                "home",
-                onyx_sample(Mode::Home, Some(Spot::Program(3))),
-                None,
-            ),
+            ("home", onyx_sample(Mode::Home, Some(Spot::Program(3))), None),
             ("place", place_lit, None),
             ("programs", programs, None),
             ("search", onyx_sample(Mode::Search, None), None),
-            (
-                "power hot",
-                onyx_sample(Mode::Home, Some(Spot::Shutdown)),
-                None,
-            ),
+            ("power hot", onyx_sample(Mode::Home, Some(Spot::Shutdown)), None),
             ("lock keyed arrow held", keyed, Some(Spot::ShutdownArrow)),
         ];
         let text = TextRenderer::load(&font());
@@ -2384,10 +2007,7 @@ mod tests {
                 draw(&mut c, &style, &text, p, &l, *pressed, true);
                 let drawn = Drawn { c, l };
                 let place = drawn.l.rect(Spot::Place(2)).unwrap();
-                assert!(
-                    inks_near(&drawn, place, 0xFF_FFFF),
-                    "{name} at {d}: white places"
-                );
+                assert!(inks_near(&drawn, place, 0xFF_FFFF), "{name} at {d}: white places");
                 assert_eq!(drawn.at(0, 0), 0, "{name} at {d}: the top corner is clear");
                 got.push((format!("{name} {d}"), fnv(&drawn.c)));
             }
@@ -2396,10 +2016,7 @@ mod tests {
         let drawn = render_in(&onyx(), home, None);
         let pinned = drawn.l.rect(Spot::Program(0)).unwrap();
         let grey = super::super::startpanel::INK_GREYED;
-        assert!(
-            inks_near(&drawn, pinned, grey),
-            "the pinned row's grey line"
-        );
+        assert!(inks_near(&drawn, pinned, grey), "the pinned row's grey line");
         crate::pins::check("glass/onyx_start_panel", &got);
     }
 
@@ -2408,11 +2025,7 @@ mod tests {
         let text = TextRenderer::load(&font());
         for mode in [crate::glass::Mode::Light, crate::glass::Mode::Dark] {
             for transparency in [true, false] {
-                let s = Settings {
-                    mode,
-                    transparency,
-                    ..onyx()
-                };
+                let s = Settings { mode, transparency, ..onyx() };
                 for d in [1, 2] {
                     let style = super::super::style(&s).at_scale(d);
                     let p = onyx_sample(Mode::Home, None);
@@ -2427,11 +2040,7 @@ mod tests {
                         .filter(|&(x, y)| drawn.at(x, y) >> 24 != 0xFF)
                         .count();
                     let what = format!("{mode:?} at {d}, transparency {transparency}");
-                    assert_eq!(
-                        clear == 0,
-                        !transparency,
-                        "{what}: {clear} see-through pixels"
-                    );
+                    assert_eq!(clear == 0, !transparency, "{what}: {clear} see-through pixels");
                 }
             }
         }
@@ -2439,10 +2048,7 @@ mod tests {
 
     #[test]
     fn an_onyx_panel_in_high_contrast_paints_its_frame_and_buttons_in_the_scheme() {
-        let hc = Settings {
-            contrast: Some(crate::glass::contrast::Contrast::Black),
-            ..onyx()
-        };
+        let hc = Settings { contrast: Some(crate::glass::contrast::Contrast::Black), ..onyx() };
         let drawn = render_in(&hc, &onyx_sample(Mode::Home, None), None);
         let panel = drawn.l.panel;
         assert_eq!(
@@ -2472,10 +2078,7 @@ mod tests {
             (onyx(), onyx_sample(Mode::Home, None)),
         ] {
             for c in Contrast::ALL {
-                let s = Settings {
-                    contrast: Some(c),
-                    ..look
-                };
+                let s = Settings { contrast: Some(c), ..look };
                 let what = format!("{:?} {}", s.style, c.name());
                 let mut p = sample.clone();
                 let rest = render_in(&s, &p, None);
@@ -2508,18 +2111,11 @@ mod tests {
         // The Onyx sample has no jump list.
         let jump = (Mode::Jump(1), Spot::Jump(1));
         for (look, sample, jumps) in [
-            (
-                Settings::default(),
-                sample as fn(Mode, Option<Spot>) -> StartPanel,
-                true,
-            ),
+            (Settings::default(), sample as fn(Mode, Option<Spot>) -> StartPanel, true),
             (onyx(), onyx_sample, false),
         ] {
             for c in Contrast::ALL {
-                let s = Settings {
-                    contrast: Some(c),
-                    ..look
-                };
+                let s = Settings { contrast: Some(c), ..look };
                 for (mode, spot) in rows.into_iter().chain(jumps.then_some(jump)) {
                     let what = format!("{:?} {} {spot:?}", s.style, c.name());
                     let mut p = sample(mode, None);
@@ -2550,11 +2146,7 @@ mod tests {
         let l = layout(&p);
         let text = TextRenderer::load(&font());
         let drawn = |mode, onyx_menu| {
-            let glass = Settings {
-                mode,
-                onyx_menu,
-                ..onyx()
-            };
+            let glass = Settings { mode, onyx_menu, ..onyx() };
             let dark = mode == Dark;
             let theme =
                 interfaces::theme_with(Interface::Glass, crate::blue::Variant::Blue, dark, &glass);
@@ -2562,20 +2154,8 @@ mod tests {
             interfaces::draw_start_panel(&mut c, &theme, &glass, &text, &p, &l, None, true);
             c.pixels
         };
-        assert_eq!(
-            drawn(Dark, Some(Light)),
-            drawn(Light, None),
-            "light in dark mode"
-        );
-        assert_eq!(
-            drawn(Light, Some(Dark)),
-            drawn(Dark, None),
-            "dark in light mode"
-        );
-        assert_ne!(
-            drawn(Dark, None),
-            drawn(Light, None),
-            "left out, it follows the mode"
-        );
+        assert_eq!(drawn(Dark, Some(Light)), drawn(Light, None), "light in dark mode");
+        assert_eq!(drawn(Light, Some(Dark)), drawn(Dark, None), "dark in light mode");
+        assert_ne!(drawn(Dark, None), drawn(Light, None), "left out, it follows the mode");
     }
 }

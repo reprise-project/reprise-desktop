@@ -8,19 +8,11 @@ thread_local! {
 }
 
 fn a4(margin: i32) -> PageSetup {
-    PageSetup {
-        margins: [margin; 4],
-        ..PageSetup::on(&PAPERS[4])
-    }
+    PageSetup { margins: [margin; 4], ..PageSetup::on(&PAPERS[4]) }
 }
 
 fn mono(pt: u32) -> TextFont {
-    TextFont {
-        family: String::new(),
-        bold: false,
-        italic: false,
-        pt,
-    }
+    TextFont { family: String::new(), bold: false, italic: false, pt }
 }
 
 fn picture(p: &pdf::Page) -> (&pdf::Image, [f64; 4]) {
@@ -50,20 +42,11 @@ fn expand(line: &str) -> String {
 #[test]
 fn a_long_text_prints_as_glyphs_and_draws_no_page() {
     reprisekit::pins::fonts();
-    let s = PageSetup {
-        margins: [92 * MM, 93 * MM, 136 * MM, 136 * MM],
-        ..PageSetup::on(&PAPERS[4])
-    };
+    let s =
+        PageSetup { margins: [92 * MM, 93 * MM, 136 * MM, 136 * MM], ..PageSetup::on(&PAPERS[4]) };
     assert!(s.fits(), "a 25 mm square body");
     let lines: Vec<String> = (0..200).map(|i| format!("line {i}")).collect();
-    let laid = Laid::new(
-        Doc::Text {
-            font: mono(10),
-            lines,
-        },
-        s,
-        "notes.txt",
-    );
+    let laid = Laid::new(Doc::Text { font: mono(10), lines }, s, "notes.txt");
     assert!(laid.pages() > 20, "{} pages", laid.pages());
     LIVE.with(|l| l.set((0, 0)));
     let mut w = pdf::Writer::new();
@@ -86,22 +69,10 @@ fn a_long_text_prints_as_glyphs_and_draws_no_page() {
 #[test]
 fn a_printed_text_reads_back_page_by_page_as_its_rows_header_and_footer() {
     reprisekit::pins::fonts();
-    let lines: Vec<String> = (0..150)
-        .map(|i| format!("{i}\tline \u{e9} \u{151} of the notes"))
-        .collect();
-    let s = PageSetup {
-        header: "&f".into(),
-        footer: "Page &p".into(),
-        ..a4(20 * MM)
-    };
-    let laid = Laid::new(
-        Doc::Text {
-            font: mono(12),
-            lines: lines.clone(),
-        },
-        s,
-        "notes.txt",
-    );
+    let lines: Vec<String> =
+        (0..150).map(|i| format!("{i}\tline \u{e9} \u{151} of the notes")).collect();
+    let s = PageSetup { header: "&f".into(), footer: "Page &p".into(), ..a4(20 * MM) };
+    let laid = Laid::new(Doc::Text { font: mono(12), lines: lines.clone() }, s, "notes.txt");
     assert!(laid.pages() >= 3, "{} pages", laid.pages());
     let mut pages = Vec::new();
     laid.render(
@@ -117,9 +88,8 @@ fn a_printed_text_reads_back_page_by_page_as_its_rows_header_and_footer() {
     let doc = pdf::read::Pdf::parse(&pdf);
     assert_eq!(doc.pages().len(), laid.rows.len());
     for (i, (&page, rows)) in doc.pages().iter().zip(&laid.rows).enumerate() {
-        let mut want: Vec<String> = (rows.iter())
-            .map(|r| expand(&lines[r.line][r.start..r.end]))
-            .collect();
+        let mut want: Vec<String> =
+            (rows.iter()).map(|r| expand(&lines[r.line][r.start..r.end])).collect();
         want.push("notes.txt".into());
         want.push(format!("Page {}", i + 1));
         assert_eq!(doc.runs(page), want, "page {}", i + 1);
@@ -132,14 +102,7 @@ fn a_page_with_a_colour_emoji_prints_as_a_picture_and_the_others_as_glyphs() {
     reprisekit::pins::fonts();
     let mut lines = vec!["x".to_string(); 60];
     lines.push("party \u{1F389}".into());
-    let laid = Laid::new(
-        Doc::Text {
-            font: mono(12),
-            lines,
-        },
-        a4(25 * MM),
-        "notes.txt",
-    );
+    let laid = Laid::new(Doc::Text { font: mono(12), lines }, a4(25 * MM), "notes.txt");
     assert_eq!(laid.pages(), 2);
     let mut pages = Vec::new();
     laid.render(
@@ -163,14 +126,7 @@ fn a_text_wraps_between_the_margins_and_a_range_draws_only_its_pages() {
     assert_eq!(body_px(&s), (1890, 2917), "160 x 247 mm at 300 dpi");
     let per_page = (2917 / (12 * DPI / 72)) as usize;
     let lines = vec!["x".to_string(); per_page + 1];
-    let laid = Laid::new(
-        Doc::Text {
-            font: mono(12),
-            lines,
-        },
-        s,
-        "notes.txt",
-    );
+    let laid = Laid::new(Doc::Text { font: mono(12), lines }, s, "notes.txt");
     assert_eq!(laid.pages(), 2);
     let mut pages = Vec::new();
     laid.render(
@@ -191,38 +147,20 @@ fn a_text_wraps_between_the_margins_and_a_range_draws_only_its_pages() {
     let [x, y, w, h] = run.clip;
     assert!((x - 70.866).abs() < 0.01, "the body starts 25 mm in");
     assert!((w - 453.54).abs() < 0.1, "160 mm wide");
-    assert!(
-        (y - 70.866).abs() < 0.01,
-        "a row's ink is cut at the body's top"
-    );
+    assert!((y - 70.866).abs() < 0.01, "a row's ink is cut at the body's top");
     assert!((h - 700.08).abs() < 0.01, "and at its bottom, 2917 px down");
     assert!(run.glyphs[0].x >= x && run.glyphs[0].text == "x");
 }
 
 #[test]
 fn a_header_or_footer_prints_the_strip_between_the_side_margins_top_to_bottom() {
-    let s = PageSetup {
-        footer: "Page &p".into(),
-        ..a4(25 * MM)
-    };
+    let s = PageSetup { footer: "Page &p".into(), ..a4(25 * MM) };
     assert_eq!(
         frame_px(&s),
-        Frame {
-            width: 1890,
-            height: 3508,
-            top: 295,
-            bottom: 3508 - 295 - 2917,
-        },
+        Frame { width: 1890, height: 3508, top: 295, bottom: 3508 - 295 - 2917 },
         "297 mm tall, the text's 247 mm 25 mm down"
     );
-    let laid = Laid::new(
-        Doc::Text {
-            font: mono(12),
-            lines: vec!["x".into()],
-        },
-        s,
-        "notes.txt",
-    );
+    let laid = Laid::new(Doc::Text { font: mono(12), lines: vec!["x".into()] }, s, "notes.txt");
     let mut pages = Vec::new();
     laid.render(
         Range::All,
@@ -240,10 +178,7 @@ fn a_header_or_footer_prints_the_strip_between_the_side_margins_top_to_bottom() 
     assert!((x - 70.866).abs() < 0.01 && y == 0.0 && (h - 841.89).abs() < 0.1);
     let [x, y, w, h] = footer.clip;
     assert!((x + w / 2.0 - 297.64).abs() < 1.0, "centred across");
-    assert!(
-        y > 841.89 - 70.866 && y + h < 841.89,
-        "in the bottom margin"
-    );
+    assert!(y > 841.89 - 70.866 && y + h < 841.89, "in the bottom margin");
     let shown: String = footer.glyphs.iter().map(|g| g.text.as_str()).collect();
     assert_eq!(shown, "Page 1");
 }
@@ -255,12 +190,7 @@ fn a_large_picture_is_drawn_at_300_dpi_of_its_place_and_a_small_one_at_its_own_s
     assert_eq!(drawn((8000, 2000)), (1890, 472));
     assert_eq!(drawn((40, 10)), (40, 10));
     let laid = Laid::new(
-        Doc::Picture {
-            picture: Arc::new(Canvas::new(4000, 1000)),
-            turns: 1,
-            dpi: 96,
-            jpeg: None,
-        },
+        Doc::Picture { picture: Arc::new(Canvas::new(4000, 1000)), turns: 1, dpi: 96, jpeg: None },
         s,
         "notes.txt",
     );
@@ -282,69 +212,41 @@ fn a_large_picture_is_drawn_at_300_dpi_of_its_place_and_a_small_one_at_its_own_s
     );
     let [x, _, w, h] = at;
     assert!((h - points(247 * MM)).abs() < 0.01);
-    assert!(
-        (x + w / 2.0 - points(21000) / 2.0).abs() < 0.1,
-        "centred across"
-    );
+    assert!((x + w / 2.0 - points(21000) / 2.0).abs() < 0.1, "centred across");
 }
 
 #[test]
 fn laying_out_a_large_picture_shrinks_it_and_lets_the_full_one_go() {
     let full = Arc::new(Canvas::new(8000, 2000));
     let laid = Laid::new(
-        Doc::Picture {
-            picture: full.clone(),
-            turns: 0,
-            dpi: 96,
-            jpeg: None,
-        },
+        Doc::Picture { picture: full.clone(), turns: 0, dpi: 96, jpeg: None },
         a4(25 * MM),
         "notes.txt",
     );
-    assert_eq!(
-        Arc::strong_count(&full),
-        1,
-        "the laid page holds no reference"
-    );
+    assert_eq!(Arc::strong_count(&full), 1, "the laid page holds no reference");
     let Doc::Picture { picture, .. } = &laid.doc else {
         panic!("a picture");
     };
     assert_eq!((picture.width, picture.height), (1890, 472));
     let small = Arc::new(Canvas::new(40, 10));
     let laid = Laid::new(
-        Doc::Picture {
-            picture: small.clone(),
-            turns: 1,
-            dpi: 96,
-            jpeg: None,
-        },
+        Doc::Picture { picture: small.clone(), turns: 1, dpi: 96, jpeg: None },
         a4(25 * MM),
         "notes.txt",
     );
     let Doc::Picture { picture, .. } = &laid.doc else {
         panic!("a picture");
     };
-    assert!(
-        Arc::ptr_eq(picture, &small),
-        "a small picture is kept as it is"
-    );
+    assert!(Arc::ptr_eq(picture, &small), "a small picture is kept as it is");
 }
 
 #[test]
 fn an_icon_prints_at_its_own_size_unless_page_setup_fits_it() {
     let icon = Arc::new(Canvas::new(48, 48));
     let at = |scaling| {
-        let s = PageSetup {
-            scaling,
-            ..a4(20 * MM)
-        };
+        let s = PageSetup { scaling, ..a4(20 * MM) };
         let laid = Laid::new(
-            Doc::Picture {
-                picture: icon.clone(),
-                turns: 0,
-                dpi: 96,
-                jpeg: None,
-            },
+            Doc::Picture { picture: icon.clone(), turns: 0, dpi: 96, jpeg: None },
             s,
             "icon.png",
         );
@@ -365,32 +267,19 @@ fn an_icon_prints_at_its_own_size_unless_page_setup_fits_it() {
     assert!((w - points(1270)).abs() < 0.01, "12.7 mm wide, not {w} pt");
     assert_eq!(px, (48, 48), "drawn from its own pixels");
     let (w, _) = at(Scaling::Fit);
-    assert!(
-        (w - points(170 * MM)).abs() < 0.01,
-        "fitted between 20 mm margins"
-    );
+    assert!((w - points(170 * MM)).abs() < 0.01, "fitted between 20 mm margins");
 }
 
 #[test]
 fn print_preview_inks_every_glyph_print_sets_where_print_sets_it() {
     reprisekit::pins::fonts();
     let lines: Vec<String> = (0..150).map(|i| format!("line {i} of the notes")).collect();
-    let s = PageSetup {
-        header: "&f".into(),
-        footer: "Page &p".into(),
-        ..a4(20 * MM)
-    };
-    let doc = || Doc::Text {
-        font: mono(12),
-        lines: lines.clone(),
-    };
+    let s = PageSetup { header: "&f".into(), footer: "Page &p".into(), ..a4(20 * MM) };
+    let doc = || Doc::Text { font: mono(12), lines: lines.clone() };
     let laid = Laid::new(doc(), s.clone(), "notes.txt");
     assert!(laid.pages() >= 3, "{} pages", laid.pages());
     let again = Laid::new(doc(), s, "notes.txt");
-    assert_eq!(
-        again.rows, laid.rows,
-        "the same document cuts into the same pages"
-    );
+    assert_eq!(again.rows, laid.rows, "the same document cuts into the same pages");
     let mut printed = Vec::new();
     laid.render(
         Range::All,
@@ -431,10 +320,7 @@ fn print_preview_inks_every_glyph_print_sets_where_print_sets_it() {
                     }
                     let inked = (base - 40..base + 12)
                         .any(|y| (x..x + advance).any(|x| !matches!(c.get(x, y), 0 | 0xFFFF_FFFF)));
-                    assert!(
-                        inked,
-                        "page {i}: {ch:?} at {x}, {base} has preview ink in its cell"
-                    );
+                    assert!(inked, "page {i}: {ch:?} at {x}, {base} has preview ink in its cell");
                 }
             }
         });
@@ -453,16 +339,7 @@ fn a_document_prints_each_page_on_its_own_sheet_drawn_at_300_dpi_of_its_place() 
         (i != 1).then(|| Canvas::new(size.0, size.1))
     });
     let sizes = vec![(144.0, 72.0), (595.0, 842.0), (72.0, 72.0)];
-    let laid = Laid::new(
-        Doc::Pages {
-            sizes,
-            draw,
-            copy: None,
-            protected: false,
-        },
-        s,
-        "a.pdf",
-    );
+    let laid = Laid::new(Doc::Pages { sizes, draw, copy: None, protected: false }, s, "a.pdf");
     assert_eq!(laid.pages(), 3);
     let mut got = Vec::new();
     LIVE.with(|l| l.set((0, 0)));
@@ -480,10 +357,7 @@ fn a_document_prints_each_page_on_its_own_sheet_drawn_at_300_dpi_of_its_place() 
     let asked = asked.lock().unwrap().clone();
     assert_eq!(asked[0], (0, (600, 300)), "2 by 1 inches at 300 dpi");
     assert_eq!(asked[1].0, 1);
-    assert!(
-        asked[1].1.1 <= 277 * 300 * 10 / 254 + 1,
-        "a full page fitted inside the margins"
-    );
+    assert!(asked[1].1.1 <= 277 * 300 * 10 / 254 + 1, "a full page fitted inside the margins");
     let (w, h) = (picture(&got[1]).0.width, picture(&got[1]).0.height);
     assert_eq!((w, h), (1, 1), "a page not drawn prints blank");
     let [_, _, pw, ph] = picture(&got[0]).1;
@@ -505,16 +379,8 @@ fn a_copied_page_prints_as_its_form_where_its_picture_would_go_and_the_rest_are_
         Some(Canvas::new(size.0, size.1))
     });
     let sizes = vec![(144.0, 72.0), (595.0, 842.0), (72.0, 72.0)];
-    let laid = Laid::new(
-        Doc::Pages {
-            sizes,
-            draw,
-            copy: None,
-            protected: false,
-        },
-        s.clone(),
-        "a.pdf",
-    );
+    let laid =
+        Laid::new(Doc::Pages { sizes, draw, copy: None, protected: false }, s.clone(), "a.pdf");
     let form = |id, size| pdf::Form { id, size };
     let copies = Copies::from([(0, form(9, (144.0, 72.0))), (2, form(10, (72.0, 72.0)))]);
     let mut got = Vec::new();
@@ -528,26 +394,16 @@ fn a_copied_page_prints_as_its_form_where_its_picture_would_go_and_the_rest_are_
             !refused
         },
     );
-    assert_eq!(
-        *drawn.lock().unwrap(),
-        [1, 2],
-        "the page not copied and the one refused"
-    );
+    assert_eq!(*drawn.lock().unwrap(), [1, 2], "the page not copied and the one refused");
     let pdf::Content::Form { form, at, turns } = &got[0].content else {
         panic!("page 1 as its form")
     };
     let (place, turned) = sheet_place(&s, (144.0, 72.0));
     assert_eq!((form.id, *turns), (9, turned));
-    assert_eq!(
-        *at,
-        [place.x, place.y, place.width, place.height].map(points)
-    );
+    assert_eq!(*at, [place.x, place.y, place.width, place.height].map(points));
     assert_eq!(got.len(), 4, "the refused form handed over again drawn");
     let (place, _) = sheet_place(&s, (72.0, 72.0));
-    assert_eq!(
-        picture(&got[3]).1,
-        [place.x, place.y, place.width, place.height].map(points)
-    );
+    assert_eq!(picture(&got[3]).1, [place.x, place.y, place.width, place.height].map(points));
 }
 
 #[test]
@@ -560,32 +416,19 @@ fn the_pages_in_range_are_copied_once_numbered_from_the_writers_next_object() {
             bytes: format!("{first} 0 obj\n<< >>\nendobj\n").into_bytes(),
             offsets: vec![0],
             forms: pages
-                .map(|i| {
-                    (i == 2).then_some(pdf::Form {
-                        id: first,
-                        size: (72.0, 72.0),
-                    })
-                })
+                .map(|i| (i == 2).then_some(pdf::Form { id: first, size: (72.0, 72.0) }))
                 .collect(),
         })
     });
     let draw: PageDrawer = Arc::new(|_, _| None);
     let laid = Laid::new(
-        Doc::Pages {
-            sizes: vec![(72.0, 72.0); 4],
-            draw,
-            copy: Some(copy),
-            protected: false,
-        },
+        Doc::Pages { sizes: vec![(72.0, 72.0); 4], draw, copy: Some(copy), protected: false },
         a4(10 * MM),
         "a.pdf",
     );
     let copies = laid.copy(Range::Pages(2, 3), &mut pdf::Writer::new());
     assert_eq!(*asked.lock().unwrap(), [(1..3, 3)]);
-    let form = pdf::Form {
-        id: 3,
-        size: (72.0, 72.0),
-    };
+    let form = pdf::Form { id: 3, size: (72.0, 72.0) };
     assert_eq!(copies, Copies::from([(2, form)]));
 }
 
@@ -606,10 +449,7 @@ fn copier(refused: &'static [usize]) -> (PageCopier, Asked) {
         for k in 0..pages.len() {
             copied.offsets.push(copied.bytes.len());
             (copied.bytes).extend(format!("{} 0 obj\n<< >>\nendobj\n", first + k).bytes());
-            copied.forms.push(Some(pdf::Form {
-                id: first + k,
-                size: (72.0, 72.0),
-            }));
+            copied.forms.push(Some(pdf::Form { id: first + k, size: (72.0, 72.0) }));
         }
         Some(copied)
     });
@@ -618,12 +458,8 @@ fn copier(refused: &'static [usize]) -> (PageCopier, Asked) {
 
 fn copied_doc(pages: usize, copy: PageCopier) -> Laid {
     let draw: PageDrawer = Arc::new(|_, _| None);
-    let doc = Doc::Pages {
-        sizes: vec![(72.0, 72.0); pages],
-        draw,
-        copy: Some(copy),
-        protected: false,
-    };
+    let doc =
+        Doc::Pages { sizes: vec![(72.0, 72.0); pages], draw, copy: Some(copy), protected: false };
     Laid::new(doc, a4(10 * MM), "a.pdf")
 }
 
@@ -640,50 +476,26 @@ fn a_long_job_is_copied_in_batches_and_every_page_keeps_its_form() {
 fn a_refused_batch_ends_the_asks_and_keeps_the_pages_before_it() {
     let (copy, asked) = copier(&[1]);
     let copies = copied_doc(120, copy).copy(Range::All, &mut pdf::Writer::new());
-    assert_eq!(
-        asked.lock().unwrap().len(),
-        2,
-        "no ask after the refused one"
-    );
+    assert_eq!(asked.lock().unwrap().len(), 2, "no ask after the refused one");
     assert!(copies.keys().copied().eq(0..50));
 }
 
 #[test]
 fn a_page_turns_when_its_shape_differs_from_the_sheet() {
     let portrait = a4(10 * MM);
-    let landscape = PageSetup {
-        landscape: true,
-        ..portrait.clone()
-    };
+    let landscape = PageSetup { landscape: true, ..portrait.clone() };
     let body_w = portrait.body().width;
     let (at, turns) = sheet_place(&portrait, (842.0, 595.0));
     assert_eq!(turns, 3, "a landscape page turns counter-clockwise");
-    assert!(
-        at.width <= body_w && at.width >= body_w - 1,
-        "fills the sheet's width"
-    );
+    assert!(at.width <= body_w && at.width >= body_w - 1, "fills the sheet's width");
     assert!(at.height > at.width, "standing up");
-    assert_eq!(
-        sheet_place(&portrait, (595.0, 842.0)).1,
-        0,
-        "a portrait page stays"
-    );
-    assert_eq!(
-        sheet_place(&portrait, (72.0, 72.0)).1,
-        0,
-        "a square page stays"
-    );
+    assert_eq!(sheet_place(&portrait, (595.0, 842.0)).1, 0, "a portrait page stays");
+    assert_eq!(sheet_place(&portrait, (72.0, 72.0)).1, 0, "a square page stays");
     let (at, turns) = sheet_place(&landscape, (595.0, 842.0));
-    assert_eq!(
-        turns, 1,
-        "a portrait page on a landscape sheet turns clockwise"
-    );
+    assert_eq!(turns, 1, "a portrait page on a landscape sheet turns clockwise");
     assert!(at.width > at.height, "lying down");
     assert_eq!(sheet_place(&landscape, (842.0, 595.0)).1, 0);
-    let square = PageSetup {
-        margins: [10 * MM, 10 * MM, 10 * MM, 97 * MM],
-        ..portrait.clone()
-    };
+    let square = PageSetup { margins: [10 * MM, 10 * MM, 10 * MM, 97 * MM], ..portrait.clone() };
     assert_eq!(square.body().width, square.body().height);
     assert_eq!(
         sheet_place(&square, (842.0, 595.0)).1,
@@ -698,21 +510,14 @@ fn a_turned_page_keeps_its_top_at_the_left() {
     c.pixels[0] = 7;
     let t = turned_page(c, 3);
     assert_eq!((t.width, t.height), (2, 3));
-    assert_eq!(
-        t.pixels[(2 * 2) as usize],
-        7,
-        "the top-left corner turns to the bottom-left"
-    );
+    assert_eq!(t.pixels[(2 * 2) as usize], 7, "the top-left corner turns to the bottom-left");
 }
 
 #[test]
 fn a_text_page_the_pdf_refuses_is_handed_over_again_drawn() {
     reprisekit::pins::fonts();
     let laid = Laid::new(
-        Doc::Text {
-            font: mono(12),
-            lines: vec!["x".into(); 60],
-        },
+        Doc::Text { font: mono(12), lines: vec!["x".into(); 60] },
         a4(25 * MM),
         "notes.txt",
     );
@@ -741,12 +546,7 @@ fn jpeg_file(w: u32, h: u32) -> Vec<u8> {
     use image::ImageEncoder as _;
     let mut bytes = Vec::new();
     image::codecs::jpeg::JpegEncoder::new_with_quality(&mut bytes, 90)
-        .write_image(
-            &vec![90; (w * h * 3) as usize],
-            w,
-            h,
-            image::ExtendedColorType::Rgb8,
-        )
+        .write_image(&vec![90; (w * h * 3) as usize], w, h, image::ExtendedColorType::Rgb8)
         .unwrap();
     bytes
 }
@@ -768,32 +568,21 @@ fn rendered(laid: &Laid) -> Vec<pdf::Page> {
 fn jpeg_at(dir: &tempfile::TempDir, bytes: &[u8], same: bool) -> JpegFile {
     let path = dir.path().join("a.jpg");
     std::fs::write(&path, bytes).unwrap();
-    JpegFile {
-        path,
-        same: Arc::new(move |_| same),
-    }
+    JpegFile { path, same: Arc::new(move |_| same) }
 }
 
 #[test]
 fn a_picture_prints_as_its_jpeg_where_the_shrunk_picture_would_go() {
     let dir = tempfile::tempdir().unwrap();
     let full = Arc::new(Canvas::new(4000, 1000));
-    let doc = |jpeg| Doc::Picture {
-        picture: full.clone(),
-        turns: 1,
-        dpi: 96,
-        jpeg,
-    };
+    let doc = |jpeg| Doc::Picture { picture: full.clone(), turns: 1, dpi: 96, jpeg };
     let drawn = rendered(&Laid::new(doc(None), a4(25 * MM), "a.jpg"));
     let file = jpeg_at(&dir, &jpeg_file(4000, 1000), true);
     let laid = Laid::new(doc(Some(file)), a4(25 * MM), "a.jpg");
     let Doc::Picture { picture: kept, .. } = &laid.doc else {
         panic!("a picture");
     };
-    assert!(
-        kept.width < 4000,
-        "Print Preview still draws the shrunk copy"
-    );
+    assert!(kept.width < 4000, "Print Preview still draws the shrunk copy");
     let pages = rendered(&laid);
     assert_eq!(pages.len(), 1);
     match &pages[0].content {
@@ -824,12 +613,7 @@ fn png_file(w: u32, h: u32) -> Vec<u8> {
     use image::ImageEncoder as _;
     let mut bytes = Vec::new();
     image::codecs::png::PngEncoder::new(&mut bytes)
-        .write_image(
-            &vec![90; (w * h * 3) as usize],
-            w,
-            h,
-            image::ExtendedColorType::Rgb8,
-        )
+        .write_image(&vec![90; (w * h * 3) as usize], w, h, image::ExtendedColorType::Rgb8)
         .unwrap();
     bytes
 }
@@ -862,21 +646,13 @@ fn picture_files_print_one_to_a_sheet_turned_to_their_shape_and_filling_the_marg
     );
     assert_eq!(
         missed,
-        Missed {
-            blank: Vec::new(),
-            left_out: vec!["fake.jpg".into()],
-            nothing: false,
-        },
+        Missed { blank: Vec::new(), left_out: vec!["fake.jpg".into()], nothing: false },
         "the file that is no picture is left out and named"
     );
     assert_eq!(pages.len(), 2);
     let (w, h) = paper(&setup);
     let body = |landscape| {
-        let b = PageSetup {
-            landscape,
-            ..setup.clone()
-        }
-        .body();
+        let b = PageSetup { landscape, ..setup.clone() }.body();
         [b.x, b.y, b.width, b.height].map(points)
     };
     assert_eq!(pages[0].size, (h, w), "a landscape sheet");
@@ -891,11 +667,7 @@ fn picture_files_print_one_to_a_sheet_turned_to_their_shape_and_filling_the_marg
     }
     assert_eq!(pages[1].size, (w, h), "a portrait sheet");
     let (image, at) = picture(&pages[1]);
-    assert_eq!(
-        (image.width, image.height),
-        (30, 40),
-        "never drawn larger than its file"
-    );
+    assert_eq!((image.width, image.height), (30, 40), "never drawn larger than its file");
     let room = body(false);
     assert_eq!(at[2], room[2], "as wide as the margins leave");
 }
@@ -906,12 +678,8 @@ fn picture_files_none_of_which_read_hand_over_nothing() {
     let path = dir.path().join("fake.jpg");
     std::fs::write(&path, b"not a picture").unwrap();
     let laid = Laid::new(Doc::Files(vec![path]), a4(25 * MM), "fake.jpg");
-    let missed = laid.render(
-        Range::All,
-        &Copies::new(),
-        || true,
-        |_| panic!("no page is handed over"),
-    );
+    let missed =
+        laid.render(Range::All, &Copies::new(), || true, |_| panic!("no page is handed over"));
     assert!(missed.nothing);
     assert_eq!(missed.left_out, ["fake.jpg"]);
 }

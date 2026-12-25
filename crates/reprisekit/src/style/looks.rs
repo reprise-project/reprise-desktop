@@ -33,12 +33,7 @@ pub struct GroupLabel {
 }
 
 impl GroupLabel {
-    pub const LINE: GroupLabel = GroupLabel {
-        nudge: (0, 0),
-        before: 3,
-        after: 1,
-        rows: 1,
-    };
+    pub const LINE: GroupLabel = GroupLabel { nudge: (0, 0), before: 3, after: 1, rows: 1 };
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -150,11 +145,7 @@ impl SelectionBox {
         let right = (r.width - t).max(left);
         let line = |x, y, w, h| (Rect::new(r.x + x, r.y + y, w, h), self.border, 255);
         [
-            (
-                Rect::new(r.x + left, r.y + top, right - left, bottom - top),
-                self.fill,
-                self.alpha,
-            ),
+            (Rect::new(r.x + left, r.y + top, right - left, bottom - top), self.fill, self.alpha),
             line(0, 0, r.width, top),
             line(0, bottom, r.width, r.height - bottom),
             line(0, top, left, bottom - top),

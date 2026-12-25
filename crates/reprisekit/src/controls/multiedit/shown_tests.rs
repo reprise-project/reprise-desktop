@@ -66,24 +66,14 @@ impl Window<'_> {
 
     fn shown(&self) -> Shown {
         let lay = self.lay();
-        shown(
-            self.text,
-            &self.m,
-            &self.edit,
-            self.view,
-            &lay,
-            self.caret(),
-            1,
-        )
+        shown(self.text, &self.m, &self.edit, self.view, &lay, self.caret(), 1)
     }
 
     fn draw(&self, c: &mut Canvas) -> Told {
         let (lay, p) = (self.lay(), self.theme.paint());
         c.fill_rect(c.bounds(), self.theme.colors.button_face);
         let (m, caret) = (&self.m, self.caret());
-        draw(
-            c, self.text, &p, m, &self.edit, self.view, &lay, caret, None,
-        );
+        draw(c, self.text, &p, m, &self.edit, self.view, &lay, caret, None);
         (c.take_spot(), c.take_caret())
     }
 
@@ -99,27 +89,14 @@ impl Window<'_> {
                 self.edit.place(at, false);
             }
             Step::Drag(x, y) => {
-                select_drag(
-                    text,
-                    &m,
-                    &mut self.edit,
-                    &lay,
-                    &mut self.view,
-                    x,
-                    y,
-                    1,
-                    false,
-                );
+                select_drag(text, &m, &mut self.edit, &lay, &mut self.view, x, y, 1, false);
                 return;
             }
             Step::Paste(s) => {
                 self.edit.paste(s);
             }
             Step::Replace => {
-                let o = FindOpts {
-                    match_case: true,
-                    down: true,
-                };
+                let o = FindOpts { match_case: true, down: true };
                 self.edit.replace_all("o", "0o", &o);
             }
             Step::Blink => self.caret_on = false,
@@ -156,10 +133,7 @@ fn run(what: &str, w: &mut Window, steps: &[Step], scale: i32) -> usize {
                 c.clear_rect(r);
                 w.draw(c)
             });
-            assert_eq!(
-                drawn, told,
-                "{what}, step {n} {step:?}: what the host is told"
-            );
+            assert_eq!(drawn, told, "{what}, step {n} {step:?}: what the host is told");
         }
         let off = frame.differing_rect(&whole);
         assert!(
@@ -176,30 +150,10 @@ fn key(k: EditKey) -> MultiKey {
     MultiKey::Edit(k)
 }
 
-const LEFT: Step = Step::Key(|| {
-    key(EditKey::Left {
-        select: false,
-        word: false,
-    })
-});
-const RIGHT: Step = Step::Key(|| {
-    key(EditKey::Right {
-        select: false,
-        word: false,
-    })
-});
-const SHIFT_RIGHT: Step = Step::Key(|| {
-    key(EditKey::Right {
-        select: true,
-        word: true,
-    })
-});
-const SHIFT_LEFT: Step = Step::Key(|| {
-    key(EditKey::Left {
-        select: true,
-        word: false,
-    })
-});
+const LEFT: Step = Step::Key(|| key(EditKey::Left { select: false, word: false }));
+const RIGHT: Step = Step::Key(|| key(EditKey::Right { select: false, word: false }));
+const SHIFT_RIGHT: Step = Step::Key(|| key(EditKey::Right { select: true, word: true }));
+const SHIFT_LEFT: Step = Step::Key(|| key(EditKey::Left { select: true, word: false }));
 const SHIFT_DOWN: Step = Step::Key(|| MultiKey::Down { select: true });
 const SHIFT_UP: Step = Step::Key(|| MultiKey::Up { select: true });
 const DOWN: Step = Step::Key(|| MultiKey::Down { select: false });
@@ -326,11 +280,8 @@ fn scripts(look: Interface, settings: &Settings) {
         let text = TextRenderer::load(&theme.fonts);
         for scale in [1, 2] {
             for (wrap, bars_always) in [(false, true), (false, false), (true, false)] {
-                let mut m = Metrics {
-                    wrap,
-                    bars_always,
-                    ..Metrics::for_font(&text, theme.fonts.size_px)
-                };
+                let mut m =
+                    Metrics { wrap, bars_always, ..Metrics::for_font(&text, theme.fonts.size_px) };
                 m.follow_look(&theme.controls());
                 let mut w = Window {
                     theme: &theme,
@@ -359,11 +310,7 @@ fn scripts(look: Interface, settings: &Settings) {
 fn ink_past_the_next_row_stays_when_the_row_after_it_changes() {
     let theme = &themes(Interface::Classic, &Settings::default())[0].1;
     let text = TextRenderer::load(&theme.fonts);
-    let m = Metrics {
-        font_px: 24,
-        line_h: 6,
-        ..Metrics::default()
-    };
+    let m = Metrics { font_px: 24, line_h: 6, ..Metrics::default() };
     let row = Rect::new(0, 0, 100, m.line_h);
     let above = text.ink_past(row, "\u{C9}", false, m.font_px, 1).0;
     assert!(above > m.line_h, "{above} px over a row of {}", m.line_h);
@@ -377,20 +324,7 @@ fn ink_past_the_next_row_stays_when_the_row_after_it_changes() {
         caret_on: true,
         focused: true,
     };
-    let typing = [
-        G,
-        DOWN,
-        DOWN,
-        DOWN,
-        G,
-        BACK,
-        UNDO,
-        DOWN,
-        SHIFT_RIGHT,
-        UP,
-        ALEF,
-        G,
-    ];
+    let typing = [G, DOWN, DOWN, DOWN, G, BACK, UNDO, DOWN, SHIFT_RIGHT, UP, ALEF, G];
     for scale in [1, 2] {
         run("tight rows", &mut w, &typing, scale);
     }
@@ -401,23 +335,17 @@ fn the_caret_on_the_last_row_stays_in_a_box_of_any_height() {
     for look in [Interface::Classic, Interface::Blue] {
         for (name, theme) in themes(look, &Settings::default()) {
             let text = TextRenderer::load(&theme.fonts);
-            let mut m = Metrics {
-                bars_always: false,
-                ..Metrics::for_font(&text, theme.fonts.size_px)
-            };
+            let mut m =
+                Metrics { bars_always: false, ..Metrics::for_font(&text, theme.fonts.size_px) };
             m.follow_look(&theme.controls());
-            for (flat, over) in [false, true]
-                .into_iter()
-                .flat_map(|flat| (-1..=2).map(move |over| (flat, over)))
+            for (flat, over) in
+                [false, true].into_iter().flat_map(|flat| (-1..=2).map(move |over| (flat, over)))
             {
                 let edges = if flat { 0 } else { 4 };
                 let mut w = Window {
                     theme: &theme,
                     text: &text,
-                    at: Rect {
-                        height: 3 * m.line_h + over + edges,
-                        ..BOX
-                    },
+                    at: Rect { height: 3 * m.line_h + over + edges, ..BOX },
                     m: Metrics { flat, ..m },
                     edit: MultiEdit::new("one\ntwo\nthree\nfour"),
                     view: View::default(),

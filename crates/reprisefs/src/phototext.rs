@@ -133,18 +133,8 @@ const TWINS: [(&str, &str, (&str, &str), Twin); 7] = [
     (TIFF, "Artist", ("dc", "creator"), Twin::Same),
     (TIFF, "Copyright", ("dc", "rights"), Twin::Same),
     (EXIF, "UserComment", ("dc", "description"), Twin::Often),
-    (
-        "/photo/1.0/",
-        "LastKeywordXMP",
-        ("dc", "subject"),
-        Twin::Often,
-    ),
-    (
-        "/photo/1.0/",
-        "LastKeywordIPTC",
-        ("dc", "subject"),
-        Twin::Often,
-    ),
+    ("/photo/1.0/", "LastKeywordXMP", ("dc", "subject"), Twin::Often),
+    ("/photo/1.0/", "LastKeywordIPTC", ("dc", "subject"), Twin::Often),
     ("/photo/1.0/", "Rating", ("xmp", "Rating"), Twin::Scale),
 ];
 
@@ -316,9 +306,10 @@ impl PhotoText {
         let with = match how {
             Still::Jpg(_) => {
                 let segments = [self.iptc_segment(), self.xmp_segment()];
-                return segments.into_iter().flatten().fold(bytes, |jpeg, seg| {
-                    orient::with_segment(&jpeg, &seg).unwrap_or(jpeg)
-                });
+                return segments
+                    .into_iter()
+                    .flatten()
+                    .fold(bytes, |jpeg, seg| orient::with_segment(&jpeg, &seg).unwrap_or(jpeg));
             }
             Still::Png(_) => {
                 packet(&self.all_xmp()).and_then(|packet| pngturn::with_xmp(&bytes, &packet))
@@ -412,17 +403,13 @@ impl PhotoText {
     fn xmp_of(&mut self, packet: &[u8]) -> Option<()> {
         let packet = Some(packet).filter(|p| p.len() <= PACKET_MAX)?;
         let packet = std::str::from_utf8(packet).ok()?;
-        let options = roxmltree::ParsingOptions {
-            nodes_limit: NODES_MAX,
-            ..Default::default()
-        };
+        let options = roxmltree::ParsingOptions { nodes_limit: NODES_MAX, ..Default::default() };
         let doc = roxmltree::Document::parse_with_options(packet.trim_end_matches('\0'), options)
             .map_err(|e| log::debug!("an XMP packet: {e}"))
             .ok()?;
         let root = doc.root_element();
-        let rdf = std::iter::once(root)
-            .chain(root.children())
-            .find(|n| n.has_tag_name((RDF, "RDF")))?;
+        let rdf =
+            std::iter::once(root).chain(root.children()).find(|n| n.has_tag_name((RDF, "RDF")))?;
         let mut twins = Vec::new();
         for about in rdf.children().filter(|n| n.is_element()) {
             for a in about.attributes() {
@@ -548,9 +535,7 @@ fn items(p: roxmltree::Node) -> Option<Vec<(Option<String>, String)>> {
     let plain = |n: roxmltree::Node| {
         let text = n.children().all(|c| !c.is_element());
         text.then(|| {
-            n.children()
-                .filter_map(|c| c.text().filter(|_| c.is_text()))
-                .collect::<String>()
+            n.children().filter_map(|c| c.text().filter(|_| c.is_text())).collect::<String>()
         })
     };
     if let Some(at) = p.attribute((RDF, "resource")) {
@@ -563,10 +548,7 @@ fn items(p: roxmltree::Node) -> Option<Vec<(Option<String>, String)>> {
     let (list, None) = (lists.next()?, lists.next()) else {
         return None;
     };
-    if !["Alt", "Bag", "Seq"]
-        .iter()
-        .any(|k| list.has_tag_name((RDF, *k)))
-    {
+    if !["Alt", "Bag", "Seq"].iter().any(|k| list.has_tag_name((RDF, *k))) {
         return None;
     }
     (list.children().filter(|n| n.is_element()))
@@ -609,10 +591,7 @@ fn packet(properties: &[Property]) -> Option<String> {
             for (lang, text) in &p.items {
                 match shape {
                     Alt => {
-                        let lang = lang
-                            .as_deref()
-                            .filter(|l| is_lang(l))
-                            .unwrap_or("x-default");
+                        let lang = lang.as_deref().filter(|l| is_lang(l)).unwrap_or("x-default");
                         let _ = write!(out, "<rdf:li xml:lang=\"{lang}\">");
                     }
                     _ => out.push_str("<rdf:li>"),

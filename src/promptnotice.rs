@@ -66,9 +66,7 @@ struct Spot {
 
 /// The notice's two lines, `name` cut to one of them.
 fn says(name: &str, theme: &Theme, text: &TextRenderer) -> (String, String) {
-    let name: String = (name.chars())
-        .map(|c| if c.is_control() { ' ' } else { c })
-        .collect();
+    let name: String = (name.chars()).map(|c| if c.is_control() { ' ' } else { c }).collect();
     let room = theme.text.len(NAME_W) * theme.scale.max(1);
     let name = text.ellipsize(name.trim(), room, true, theme.fonts.size_px);
     let title = tr!("prompt-notice-refused", name = name.text.as_ref());
@@ -78,17 +76,10 @@ fn says(name: &str, theme: &Theme, text: &TextRenderer) -> (String, String) {
 /// Under `prompt`, over it, else beside it; None when it would cover the prompt or one of the
 /// `others` everywhere.
 fn place(prompt: Rect, others: &[Rect], size: (i32, i32), screen: Rect) -> Option<(Rect, Stem)> {
-    let local = Rect::new(
-        prompt.x - screen.x,
-        prompt.y - screen.y,
-        prompt.width,
-        prompt.height,
-    );
+    let local = Rect::new(prompt.x - screen.x, prompt.y - screen.y, prompt.width, prompt.height);
     let (r, stem) = place_at_box(local, size, (screen.width, screen.height));
     let (w, h) = size;
-    let y = prompt
-        .y
-        .clamp(screen.y, (screen.bottom() - h).max(screen.y));
+    let y = prompt.y.clamp(screen.y, (screen.bottom() - h).max(screen.y));
     [
         (Rect::new(r.x + screen.x, r.y + screen.y, w, h), stem),
         (Rect::new(prompt.right(), y, w, h), Stem::Up),
@@ -139,12 +130,7 @@ fn spot(state: &State, at: At) -> Option<Spot> {
     };
     let output = (state.output_at(f64::from(x), f64::from(y))).or_else(|| state.first_output())?;
     let target = state.target_at(Some(&output));
-    Some(Spot {
-        prompt,
-        others: others(state, at),
-        output,
-        target,
-    })
+    Some(Spot { prompt, others: others(state, at), output, target })
 }
 
 /// An app's session was refused at `at`: say so there, or keep what says it already up longer.
@@ -221,12 +207,7 @@ fn put(state: &mut State, at: At, app: String) {
         state.redraw_nodes(Vec::new(), &[tree.into()]);
         (tree, r)
     });
-    state.prompt_notice.up = Some(Up {
-        at,
-        app,
-        spot,
-        panel,
-    });
+    state.prompt_notice.up = Some(Up { at, app, spot, panel });
     crate::access::touch(state);
 }
 
@@ -390,8 +371,7 @@ mod tests {
         let mut portal = h.connect_portal();
         let (_pick, _log) = portal.pick_area("Paint");
         h.roundtrip(&mut portal);
-        h.state
-            .keys_pointer(keys, Pointer::MotionAbsolute("o".into(), 400.0, 500.0));
+        h.state.keys_pointer(keys, Pointer::MotionAbsolute("o".into(), 400.0, 500.0));
         h.state.keys_pointer(keys, Pointer::Button(LEFT, true));
         let up = h.state.prompt_notice.up.as_ref().expect("a refused pick");
         let (at, r) = (up.at, up.panel.unwrap().1);
@@ -425,10 +405,7 @@ mod tests {
         let size = (300, 80);
         for (prompt, want) in [
             (Rect::new(300, 200, 400, 160), Some(((300, 360), Stem::Up))),
-            (
-                Rect::new(300, 440, 400, 160),
-                Some(((300, 360), Stem::Down)),
-            ),
+            (Rect::new(300, 440, 400, 160), Some(((300, 360), Stem::Down))),
             (Rect::new(100, 20, 400, 560), Some(((500, 20), Stem::Up))),
             (Rect::new(500, 20, 400, 560), Some(((200, 20), Stem::Up))),
             (Rect::new(150, 20, 700, 560), None),
@@ -498,10 +475,7 @@ mod tests {
                 assert!(title.ends_with("... can't answer this."), "{title}");
                 assert!(!title.contains('\n'));
                 let (w, h) = balloon_size(&text, &theme, &title, &body);
-                assert!(
-                    w <= 800 * scale && h <= 220 * scale,
-                    "{look:?} {pct}% x{scale}: {w}x{h}"
-                );
+                assert!(w <= 800 * scale && h <= 220 * scale, "{look:?} {pct}% x{scale}: {w}x{h}");
             }
         }
     }

@@ -327,15 +327,9 @@ impl PartImage {
     /// One run of [`CHECK_STATES`] per entry of `checks`, `checks` major.
     pub fn new_check(atlas: Canvas, checks: &[Check], layout: Layout) -> PartImage {
         let states: Vec<State> = checks.iter().flat_map(|_| CHECK_STATES).collect();
-        let checks: Vec<Check> = checks
-            .iter()
-            .flat_map(|&c| [c; CHECK_STATES.len()])
-            .collect();
+        let checks: Vec<Check> = checks.iter().flat_map(|&c| [c; CHECK_STATES.len()]).collect();
         debug_assert_eq!(checks.len(), states.len(), "one check per frame");
-        PartImage {
-            checks,
-            ..PartImage::new(atlas, &states, layout)
-        }
+        PartImage { checks, ..PartImage::new(atlas, &states, layout) }
     }
 
     pub fn check_frame(&self, check: Check, state: State) -> Rect {
@@ -343,10 +337,7 @@ impl PartImage {
             return self.frame(state);
         }
         let at = |c: Check, s: State| {
-            self.checks
-                .iter()
-                .zip(&self.states)
-                .position(|(&k, &t)| (k, t) == (c, s))
+            self.checks.iter().zip(&self.states).position(|(&k, &t)| (k, t) == (c, s))
         };
         let i = at(check, state)
             .or_else(|| at(check, State::Normal))
@@ -438,18 +429,9 @@ impl PartImage {
     }
 
     pub fn frame_nth(&self, state: State, n: usize) -> Rect {
-        let mut own = self
-            .states
-            .iter()
-            .enumerate()
-            .filter(|&(_, &s)| s == state)
-            .map(|(i, _)| i);
+        let mut own = self.states.iter().enumerate().filter(|&(_, &s)| s == state).map(|(i, _)| i);
         let first = own.next();
-        let i = if n == 0 {
-            first
-        } else {
-            own.nth(n - 1).or(first)
-        };
+        let i = if n == 0 { first } else { own.nth(n - 1).or(first) };
         let i = i.unwrap_or(0) as i32;
         let n = self.states.len().max(1) as i32;
         let (w, h) = (self.atlas.width as i32, self.atlas.height as i32);
@@ -530,11 +512,7 @@ impl PartImage {
         if !(self.clip_ends || self.split_ends) || to.width >= m.left + m.right {
             return [Some((from, to, m)), None];
         }
-        let rv = if self.split_ends {
-            s * (to.width / s / 2)
-        } else {
-            m.right.min(to.width)
-        };
+        let rv = if self.split_ends { s * (to.width / s / 2) } else { m.right.min(to.width) };
         let lv = to.width - rv;
         let rows = Insets::new(0, m.top, 0, m.bottom);
         [

@@ -118,12 +118,7 @@ pub fn leave(state: &mut State) {
 
 fn bridge(button: Rect, at: (i32, i32)) -> Rect {
     const SLACK: i32 = 4;
-    Rect::new(
-        button.x - SLACK,
-        button.y,
-        button.width + 2 * SLACK,
-        (at.1 - button.y).max(0),
-    )
+    Rect::new(button.x - SLACK, button.y, button.width + 2 * SLACK, (at.1 - button.y).max(0))
 }
 
 fn disarm(state: &mut State) {
@@ -168,20 +163,10 @@ pub(crate) fn cells_for(
     let open = |m: WindowId| state.win(m).is_some_and(|x| x.mapped) && state.on_current_desktop(m);
     let suggestions = state.wm.snap.recents.suggestions(&out.name(), w, open);
     let builtin = || {
-        if bar {
-            crate::snap::bar_layouts(work)
-        } else {
-            crate::snap::picker_layouts(work)
-        }
+        if bar { crate::snap::bar_layouts(work) } else { crate::snap::picker_layouts(work) }
     };
     let title = |m: WindowId| state.win(m).map(|x| x.shown_title()).unwrap_or_default();
-    cells(
-        suggestions,
-        &state.config.window_snapping.layouts,
-        builtin,
-        work,
-        title,
-    )
+    cells(suggestions, &state.config.window_snapping.layouts, builtin, work, title)
 }
 
 pub(crate) fn cells(
@@ -192,11 +177,7 @@ pub(crate) fn cells(
     title: impl Fn(WindowId) -> String,
 ) -> (Vec<PickCell>, Vec<CellSpec>) {
     let mut picks: Vec<PickCell> = suggestions.into_iter().map(PickCell::Suggestion).collect();
-    let fixed = if own.is_empty() {
-        builtin()
-    } else {
-        own.to_vec()
-    };
+    let fixed = if own.is_empty() { builtin() } else { own.to_vec() };
     picks.extend(fixed.into_iter().map(PickCell::Layout));
     let specs = (picks.iter())
         .map(|p| {
@@ -204,10 +185,7 @@ pub(crate) fn cells(
                 .map(|z| Rect::new(z.x - work.x, z.y - work.y, z.width, z.height))
                 .collect();
             match p {
-                PickCell::Layout(_) => CellSpec {
-                    zones,
-                    ..CellSpec::default()
-                },
+                PickCell::Layout(_) => CellSpec { zones, ..CellSpec::default() },
                 PickCell::Suggestion(s) => CellSpec {
                     zones,
                     suggestion: true,
@@ -237,9 +215,7 @@ pub(crate) fn landing(state: &State, out: &Output, work: Rect, cell: &PickCell) 
     let join = matches!(cell, PickCell::Layout(_));
     let live = state.snap_live();
     let live = |m| live.contains(&m);
-    (state.wm.snap)
-        .landing(&out.name(), cell.layout(), join, work, &live)
-        .1
+    (state.wm.snap).landing(&out.name(), cell.layout(), join, work, &live).1
 }
 
 pub(crate) fn pick(state: &mut State, w: WindowId, out: &Output, cell: &PickCell, zone: usize) {
@@ -289,9 +265,7 @@ fn show(state: &mut State, w: WindowId, keys: bool) {
     scene.set_position(tree, at.0, at.1);
     let glass_tree = scene.tree_create(tree);
     let buffer = scene.buffer_create(tree);
-    let model = SnapPicker {
-        hot: keys.then(|| layout.order().first().copied()).flatten(),
-    };
+    let model = SnapPicker { hot: keys.then(|| layout.order().first().copied()).flatten() };
     state.snap_picker.shown = Some(Picker {
         window: w,
         output,
@@ -325,12 +299,7 @@ pub fn forget_window(state: &mut State, w: WindowId) {
     if state.snap_picker.pending == Some(w) {
         disarm(state);
     }
-    if state
-        .snap_picker
-        .shown
-        .as_ref()
-        .is_some_and(|p| p.window == w)
-    {
+    if state.snap_picker.shown.as_ref().is_some_and(|p| p.window == w) {
         hide(state);
     }
 }
@@ -467,20 +436,11 @@ mod tests {
         let halves = ZoneLayout::parse("1|1").unwrap();
         let thirds = ZoneLayout::parse("1|1|1").unwrap();
         let w = WindowId::next();
-        let s = Suggestion {
-            layout: thirds.clone(),
-            filled: vec![(2, w)],
-        };
+        let s = Suggestion { layout: thirds.clone(), filled: vec![(2, w)] };
         let title = |m: WindowId| if m == w { "Mail".into() } else { String::new() };
         let builtin = || vec![halves.clone()];
         let (picks, specs) = cells(vec![s.clone()], &[], builtin, work, title);
-        assert_eq!(
-            picks,
-            vec![
-                PickCell::Suggestion(s.clone()),
-                PickCell::Layout(halves.clone())
-            ]
-        );
+        assert_eq!(picks, vec![PickCell::Suggestion(s.clone()), PickCell::Layout(halves.clone())]);
         assert!(specs[0].suggestion);
         assert_eq!(specs[0].filled, vec![(2, "Mail".to_string())]);
         assert_eq!(

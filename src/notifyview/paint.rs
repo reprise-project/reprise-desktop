@@ -42,12 +42,10 @@ fn arm_age(state: &mut State) {
     if state.notify.age_timer.is_some() {
         return;
     }
-    match state
-        .handle
-        .insert_source(Timer::from_duration(AGE_TICK), |_, _, state| {
-            paint(state);
-            TimeoutAction::ToDuration(AGE_TICK)
-        }) {
+    match state.handle.insert_source(Timer::from_duration(AGE_TICK), |_, _, state| {
+        paint(state);
+        TimeoutAction::ToDuration(AGE_TICK)
+    }) {
         Ok(t) => state.notify.age_timer = Some(t),
         Err(e) => log::warn!("notification age timer: {}", e.error),
     }
@@ -101,10 +99,7 @@ fn paint_stack(state: &mut State) {
         state.ime_field_drawn(Editor::NotifyReply, None, (0, 0), 1);
     }
     let v = &state.notify;
-    if v.stack
-        .iter()
-        .any(|b| matches!(b.drawn, Some(Drawn::Sheet(_))))
-    {
+    if v.stack.iter().any(|b| matches!(b.drawn, Some(Drawn::Sheet(_)))) {
         arm_age(state);
     } else {
         disarm_age(state);
@@ -152,15 +147,12 @@ pub(super) fn lay_stack(state: &mut State, opening_only: bool) -> bool {
         .collect();
     let chip_target = state.target_at(Some(&output));
     let chip_scale = chip_target.scale();
-    let chip = chip_count(
-        state.notify.queue.len() + state.notify.parked.len(),
-        cap(state),
-    )
-    .map(|more| {
-        let theme = state.config.theme.scaled(chip_scale);
-        let (w, h) = chip_layout(&theme, state.text.for_target(chip_target), more);
-        (more, (w / chip_scale, h / chip_scale))
-    });
+    let chip =
+        chip_count(state.notify.queue.len() + state.notify.parked.len(), cap(state)).map(|more| {
+            let theme = state.config.theme.scaled(chip_scale);
+            let (w, h) = chip_layout(&theme, state.text.for_target(chip_target), more);
+            (more, (w / chip_scale, h / chip_scale))
+        });
     let footprints: Vec<(i32, i32)> = laid
         .iter()
         .zip(&state.notify.stack)
@@ -173,11 +165,7 @@ pub(super) fn lay_stack(state: &mut State, opening_only: bool) -> bool {
     let e = state.config.effects;
     let slide_ms = if e.opens() { e.window_open_ms } else { 0 };
     let same_edge = state.notify.edge.replace(p.edge) == Some(p.edge);
-    let opening = state
-        .notify
-        .stack
-        .iter()
-        .any(|b| !b.motion.open.settled(now));
+    let opening = state.notify.stack.iter().any(|b| !b.motion.open.settled(now));
     for (i, ((d, ends, t), spot)) in laid.into_iter().zip(spots).enumerate() {
         let b = &mut state.notify.stack[i];
         let at = match &d {
@@ -192,14 +180,7 @@ pub(super) fn lay_stack(state: &mut State, opening_only: bool) -> bool {
         {
             let span = |d: &Drawn| d.footprint().1 / b.target.scale();
             let (was, now_at) = ((b.at.1, span(old)), (at.1, span(&d)));
-            follow_slot(
-                &mut b.motion,
-                was,
-                now_at,
-                p.edge == Edge::Top,
-                now,
-                slide_ms,
-            );
+            follow_slot(&mut b.motion, was, now_at, p.edge == Edge::Top, now, slide_ms);
         }
         if opening_only && sheet && b.open_drawn == t {
             b.at = at;
@@ -216,9 +197,8 @@ pub(super) fn lay_stack(state: &mut State, opening_only: bool) -> bool {
 
 /// One whose target moved draws again, its opening layers too.
 fn retarget(state: &mut State, output: &Output) {
-    let targets: Vec<Target> = (state.notify.stack.iter())
-        .map(|b| state.target_keeping(Some(output), b.target))
-        .collect();
+    let targets: Vec<Target> =
+        (state.notify.stack.iter()).map(|b| state.target_keeping(Some(output), b.target)).collect();
     for (b, target) in state.notify.stack.iter_mut().zip(targets) {
         if b.target != target {
             b.target = target;
@@ -262,21 +242,14 @@ pub(super) fn balloon_icon(
         Some(_) => b.item.app_icon(),
         None => b.item.icon(),
     };
-    own.at(i, px)
-        .or_else(|| stock_icon(icons, b.item.urgency(), px))
+    own.at(i, px).or_else(|| stock_icon(icons, b.item.urgency(), px))
 }
 
 /// Device px.
 fn balloon_picture(lay: &NotifyLayout, picture: Option<&IconSource>) -> Option<Canvas> {
     let (r, p) = lay.picture.zip(picture)?;
     let at = |x: u32, y: u32| p.pixels[(y * p.width + x) as usize];
-    Some(Canvas::resample_box_from(
-        p.width,
-        p.height,
-        r.width as u32,
-        r.height as u32,
-        at,
-    ))
+    Some(Canvas::resample_box_from(p.width, p.height, r.width as u32, r.height as u32, at))
 }
 
 /// Draws balloon `i` as `drawn` at `at`, logical, a Droplet part way open `t` of the way between
@@ -293,31 +266,19 @@ fn paint_one(
     let mut kept = std::mem::take(&mut state.notify.stack[i].glass);
     let keyed = super::reply::reply_takes_typing(state);
     let b = &state.notify.stack[i];
-    let preedit = b
-        .reply
-        .as_ref()
-        .and_then(|_| state.ime_field_preedit(Editor::NotifyReply));
+    let preedit = b.reply.as_ref().and_then(|_| state.ime_field_preedit(Editor::NotifyReply));
     let pushed = match b.held {
         Some((part, true)) => Some(part),
         _ => None,
     };
-    let looks = Painted {
-        drawn: drawn.clone(),
-        target: b.target,
-        open: t,
-        pushed,
-        hot: b.hot,
-    };
+    let looks = Painted { drawn: drawn.clone(), target: b.target, open: t, pushed, hot: b.hot };
     let fresh = b.reply.is_some() || b.painted.as_ref() != Some(&looks);
     let (scale, text) = (b.target.scale(), state.text.for_target(b.target));
     let theme = state.config.theme.scaled(scale);
-    let reply = b.reply.as_ref().map(|r| {
-        (
-            &r.edit,
-            Caret::new(r.focused && keyed, state.caret.on),
-            preedit.as_ref(),
-        )
-    });
+    let reply = b
+        .reply
+        .as_ref()
+        .map(|r| (&r.edit, Caret::new(r.focused && keyed, state.caret.on), preedit.as_ref()));
     let (mut canvas, pane) = match &drawn {
         Drawn::Balloon(lay) => {
             let canvas = fresh.then(|| {
@@ -344,11 +305,8 @@ fn paint_one(
             let canvas = fresh.then(|| {
                 let (app, picture) = sheet_icons(&mut state.icons, b, lay, state.config.interface);
                 let actions = b.item.button_icon_canvases(BUTTON_ICON * scale);
-                let icons = SheetIcons {
-                    app: app.as_ref(),
-                    picture: picture.as_ref(),
-                    actions: &actions,
-                };
+                let icons =
+                    SheetIcons { app: app.as_ref(), picture: picture.as_ref(), actions: &actions };
                 let builds = opening.builds();
                 let canvas = match &ends {
                     Some([shut, open]) => opening.draw(
@@ -364,16 +322,9 @@ fn paint_one(
                         b.hot,
                         reply,
                     ),
-                    None => kept.draw(
-                        &theme,
-                        text,
-                        lay,
-                        icons,
-                        b.tint.flatten(),
-                        pushed,
-                        b.hot,
-                        reply,
-                    ),
+                    None => {
+                        kept.draw(&theme, text, lay, icons, b.tint.flatten(), pushed, b.hot, reply)
+                    }
                 };
                 if opening.builds() > builds {
                     log::info!("notify: an opening painted its layers in the frame");
@@ -405,12 +356,7 @@ fn paint_one(
         state.scene.set_input(buffer, input);
     }
     let (edge, scale_from) = (state.notify.edge, state.config.effects.window_scale);
-    let State {
-        notify,
-        scene,
-        glass,
-        ..
-    } = state;
+    let State { notify, scene, glass, .. } = state;
     let output = notify.output.clone();
     if replying {
         notify.reply_keyed = keyed;
@@ -444,15 +390,7 @@ fn paint_one(
             size: (c.width as i32 / scale, c.height as i32 / scale),
         });
     }
-    pose_balloon(
-        scene,
-        glass,
-        b,
-        Instant::now(),
-        edge,
-        scale_from,
-        output.as_ref(),
-    );
+    pose_balloon(scene, glass, b, Instant::now(), edge, scale_from, output.as_ref());
     if replying && let Some(canvas) = canvas.as_mut() {
         let origin = (at.0 - ox / scale, at.1 - oy / scale);
         let spot = canvas.take_spot();
@@ -468,32 +406,16 @@ fn draw_chip_at(state: &mut State, more: usize, at: (i32, i32), size: (i32, i32)
         None => {
             let tree = balloon_tree(state);
             let buffer = state.scene.buffer_create(tree);
-            Chip {
-                tree,
-                buffer,
-                at,
-                size,
-                more,
-                hot: false,
-            }
+            Chip { tree, buffer, at, size, more, hot: false }
         }
     };
-    let canvas = draw_chip(
-        &state.config.theme.scaled(scale),
-        state.text.for_target(target),
-        more,
-        c.hot,
-    );
+    let canvas =
+        draw_chip(&state.config.theme.scaled(scale), state.text.for_target(target), more, c.hot);
     upload_scaled(&mut state.scene, c.buffer, &canvas, scale);
     state.scene.set_position(c.tree, at.0, at.1);
     let output = state.notify.output.clone();
     state.scene.set_kept_on(c.tree, output.as_ref());
-    state.notify.chip = Some(Chip {
-        at,
-        size,
-        more,
-        ..c
-    });
+    state.notify.chip = Some(Chip { at, size, more, ..c });
 }
 
 fn drop_chip(state: &mut State) {

@@ -18,12 +18,7 @@ pub struct Still {
 
 pub fn still_rect(f: Rect) -> Rect {
     let m = reprisekit::glass::shadow::shadow(true).margins;
-    Rect::new(
-        f.x - m.left,
-        f.y - m.top,
-        f.width + m.left + m.right,
-        f.height + m.top + m.bottom,
-    )
+    Rect::new(f.x - m.left, f.y - m.top, f.width + m.left + m.right, f.height + m.top + m.bottom)
 }
 
 /// `rect` cut to the `outputs` it touches, each with room for a shadow, once it is larger than they
@@ -121,29 +116,13 @@ impl State {
             .find(|o| !self.layout_box(Some(o)).intersect(&rect).is_empty())
             .or_else(|| self.scene.outputs().first())
             .cloned();
-        let State {
-            backend,
-            scene,
-            glass,
-            config,
-            ..
-        } = self;
+        let State { backend, scene, glass, config, .. } = self;
         let renderer = &mut backend.as_mut()?.renderer;
-        (crate::gpufence::ready(renderer))
-            .map_err(|e| log::warn!("window still: {e}"))
-            .ok()?;
+        (crate::gpufence::ready(renderer)).map_err(|e| log::warn!("window still: {e}")).ok()?;
         // No glass: it would blur the transparency it is drawn over.
         if let Some(o) = &output {
-            let settings = reprisekit::glass::Settings {
-                transparency: false,
-                ..config.glass
-            };
-            glass.begin(
-                o,
-                settings,
-                reprisefx::Quality::default(),
-                crate::glass::Hold::No,
-            );
+            let settings = reprisekit::glass::Settings { transparency: false, ..config.glass };
+            glass.begin(o, settings, reprisefx::Quality::default(), crate::glass::Hold::No);
         }
         let view = View::new(
             Rectangle::new((rect.x, rect.y).into(), (rect.width, rect.height).into()),

@@ -19,11 +19,7 @@ use crate::raster::Rect;
 
 impl ExtBackgroundEffectHandler for State {
     fn capabilities(&self) -> Capability {
-        if crate::glass::wanted(&self.config) {
-            Capability::Blur
-        } else {
-            Capability::empty()
-        }
+        if crate::glass::wanted(&self.config) { Capability::Blur } else { Capability::empty() }
     }
 }
 
@@ -51,9 +47,7 @@ impl BlurOps {
 fn same_ops(a: &[Op], b: &[Op]) -> bool {
     let kind = |k: &RectangleKind| matches!(k, RectangleKind::Add);
     a.len() == b.len()
-        && a.iter()
-            .zip(b)
-            .all(|((ka, ra), (kb, rb))| ra == rb && kind(ka) == kind(kb))
+        && a.iter().zip(b).all(|((ka, ra), (kb, rb))| ra == rb && kind(ka) == kind(kb))
 }
 
 /// Disjoint rects in client coordinates (the surface's minus its window geometry's `origin`), cut
@@ -106,12 +100,7 @@ pub fn layer_pane(
         .into_iter()
         .map(|h| Rect::new(h.loc.x, h.loc.y, h.size.w, h.size.h))
         .collect();
-    let on = Rect::new(
-        at.0 + bounds.x,
-        at.1 + bounds.y,
-        bounds.width,
-        bounds.height,
-    );
+    let on = Rect::new(at.0 + bounds.x, at.1 + bounds.y, bounds.width, bounds.height);
     let (top, bottom) = (on.y <= full.y, on.bottom() >= full.bottom());
     let (left, right) = (on.x <= full.x, on.right() >= full.right());
     // A surface anchored on all four sides is a canvas over the output, not a bar on its edge:
@@ -165,10 +154,7 @@ fn disjoint(ops: &[Op]) -> Vec<Rectangle<i32, Logical>> {
 pub fn glass_top(rects: &[Rect], width: i32) -> i32 {
     let mut y = 0;
     loop {
-        let mut row: Vec<&Rect> = rects
-            .iter()
-            .filter(|r| r.y <= y && y < r.bottom())
-            .collect();
+        let mut row: Vec<&Rect> = rects.iter().filter(|r| r.y <= y && y < r.bottom()).collect();
         row.sort_by_key(|r| r.x);
         let mut x = 0;
         for r in &row {
@@ -210,11 +196,8 @@ mod tests {
 
     #[test]
     fn side_by_side_and_stacked_rects_add_up() {
-        let rects = [
-            Rect::new(0, 0, 150, 40),
-            Rect::new(150, 0, 250, 20),
-            Rect::new(150, 20, 250, 30),
-        ];
+        let rects =
+            [Rect::new(0, 0, 150, 40), Rect::new(150, 0, 250, 20), Rect::new(150, 20, 250, 30)];
         assert_eq!(glass_top(&rects, 400), 40, "the left one ends first");
     }
 
@@ -237,9 +220,8 @@ mod tests {
 
     #[test]
     fn a_region_past_the_op_cap_is_the_bounding_box_of_its_adds() {
-        let mut ops: Vec<Op> = (0..10_000)
-            .map(|i| (RectangleKind::Add, r(i % 100 * 3, i / 100 * 3, 2, 2)))
-            .collect();
+        let mut ops: Vec<Op> =
+            (0..10_000).map(|i| (RectangleKind::Add, r(i % 100 * 3, i / 100 * 3, 2, 2))).collect();
         ops.push((RectangleKind::Subtract, r(0, 0, 50, 50)));
         let started = std::time::Instant::now();
         assert_eq!(disjoint(&ops), vec![r(0, 0, 299, 299)]);
@@ -330,23 +312,14 @@ mod tests {
     fn an_empty_region_has_no_pane() {
         let none = Anchor::empty();
         assert_eq!(layer_pane(&[], (0, 0), FULL, CORNER, none), None);
-        assert_eq!(
-            layer_pane(&[Rect::new(5, 5, 0, 10)], (0, 0), FULL, CORNER, none),
-            None
-        );
+        assert_eq!(layer_pane(&[Rect::new(5, 5, 0, 10)], (0, 0), FULL, CORNER, none), None);
     }
 
     #[test]
     fn a_layer_surface_holds_glass_only_on_its_output() {
-        assert_eq!(
-            layer_area((32767, 32767), (-100, 0), FULL),
-            Rect::new(100, 0, 1920, 1080)
-        );
+        assert_eq!(layer_area((32767, 32767), (-100, 0), FULL), Rect::new(100, 0, 1920, 1080));
         let second = Rect::new(1920, 0, 1280, 1024);
-        assert_eq!(
-            layer_area((1280, 1024), (1920, 0), second),
-            Rect::new(0, 0, 1280, 1024)
-        );
+        assert_eq!(layer_area((1280, 1024), (1920, 0), second), Rect::new(0, 0, 1280, 1024));
     }
 
     #[test]

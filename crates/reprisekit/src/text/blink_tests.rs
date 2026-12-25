@@ -20,10 +20,7 @@ fn blinks_in_place(what: &str, target: Target, draw: impl Fn(&mut Canvas, Caret)
     };
     let mut kept = whole(Caret::Shown);
     let blinks = kept.take_caret().expect("a focused edit reports its caret");
-    assert!(
-        blinks.width <= 8,
-        "{what}: {blinks:?} is about a caret wide"
-    );
+    assert!(blinks.width <= 8, "{what}: {blinks:?} is about a caret wide");
     for caret in [Caret::Hidden, Caret::Shown] {
         kept.with_clip(blinks, |c| {
             c.fill_rect(blinks, Color::rgb(0x30, 0x80, 0xC0));
@@ -49,13 +46,7 @@ fn targets() -> [Target; 3] {
 }
 
 /// Letters whose ink reaches past their pen, accents, a tab, an emoji and right-to-left text.
-const TEXTS: [&str; 5] = [
-    "Afj WAVy/_",
-    "Étől ŰÁjg",
-    "",
-    "a\u{2764}\u{FE0F}b",
-    "ab שלום cd",
-];
+const TEXTS: [&str; 5] = ["Afj WAVy/_", "Étől ŰÁjg", "", "a\u{2764}\u{FE0F}b", "ab שלום cd"];
 
 /// Every caret and short selection in `text`, as (anchor, caret).
 fn spots(text: &str) -> Vec<(usize, usize)> {
@@ -69,9 +60,8 @@ fn spots(text: &str) -> Vec<(usize, usize)> {
 fn a_blink_in_place_looks_as_a_whole_frame_does() {
     crate::pins::fonts();
     let text = TextRenderer::load(&FontConfig::default());
-    for (look, target) in [Interface::Classic, Interface::Glass]
-        .into_iter()
-        .flat_map(|l| targets().map(|t| (l, t)))
+    for (look, target) in
+        [Interface::Classic, Interface::Glass].into_iter().flat_map(|l| targets().map(|t| (l, t)))
     {
         let theme = theme_for(look);
         let p = theme.paint();
@@ -88,20 +78,8 @@ fn a_blink_in_place_looks_as_a_whole_frame_does() {
                 crate::paint::draw_edit(c, &text, &edit, r.inset(3), 11, &p, on, first);
             });
             let mut multi = multiedit::MultiEdit::new(t);
-            multi.place(
-                multiedit::Pos {
-                    line: 0,
-                    col: anchor,
-                },
-                false,
-            );
-            multi.place(
-                multiedit::Pos {
-                    line: 0,
-                    col: caret,
-                },
-                true,
-            );
+            multi.place(multiedit::Pos { line: 0, col: anchor }, false);
+            multi.place(multiedit::Pos { line: 0, col: caret }, true);
             let m = multiedit::Metrics::default();
             let lay = multiedit::layout(&text, &m, &multi, Rect::new(2, 2, 90, 36), 1);
             blinks_in_place(&format!("multi {what}"), target, |c, on| {

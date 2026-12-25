@@ -53,10 +53,7 @@ pub struct Paths {
 
 impl Paths {
     pub fn one(path: Option<&Path>) -> Paths {
-        Paths {
-            shared: path.map(Path::to_path_buf),
-            own: Vec::new(),
-        }
+        Paths { shared: path.map(Path::to_path_buf), own: Vec::new() }
     }
 
     /// `shared` on every output without a picture of its own in `config`.
@@ -88,15 +85,12 @@ impl Paths {
 /// The position a file at `path` is reduced and placed for, None for a built-in: drawn at each
 /// output's size, it fills the screen whatever the position.
 fn placing(path: &Path, configured: Position) -> Option<Position> {
-    crate::wallpaper::builtin(path)
-        .is_none()
-        .then_some(configured)
+    crate::wallpaper::builtin(path).is_none().then_some(configured)
 }
 
 /// How an output places `path`: Stretch for a built-in, as it is drawn at the output's size.
 fn placed(path: Option<&Path>, configured: Position) -> Position {
-    path.and_then(|p| placing(p, configured))
-        .unwrap_or(Position::Stretch)
+    path.and_then(|p| placing(p, configured)).unwrap_or(Position::Stretch)
 }
 
 /// One picture the outputs show: a file decoded once for every output placing it alike, or a
@@ -314,10 +308,7 @@ pub(crate) struct DeskSource {
 
 impl DeskStill {
     pub(crate) fn source(&self) -> DeskSource {
-        DeskSource {
-            path: self.path.clone(),
-            picture: self.picture,
-        }
+        DeskSource { path: self.path.clone(), picture: self.picture }
     }
 
     /// Whether `other` is the same but for its size.
@@ -357,11 +348,7 @@ impl DeskStill {
 
 /// The smallest cut covering both `a` and `b`, for the same position.
 pub(crate) fn covering(a: Cut, b: Cut) -> Cut {
-    Cut {
-        position: a.position,
-        w: a.w.max(b.w),
-        h: a.h.max(b.h),
-    }
+    Cut { position: a.position, w: a.w.max(b.w), h: a.h.max(b.h) }
 }
 
 impl Wallpaper {
@@ -455,11 +442,7 @@ impl Wallpaper {
             return;
         }
         self.stills.retain(|s| s.key.out != key.out);
-        self.stills.push(Still {
-            key,
-            picture,
-            canvas,
-        });
+        self.stills.push(Still { key, picture, canvas });
     }
 
     fn shows(&self, still: &DeskStill) -> bool {
@@ -517,10 +500,7 @@ impl Wallpaper {
             }
         }
         if bytes > 0 {
-            log::info!(
-                "wallpaper: let go of {} KiB of pictures shown",
-                bytes / 1024
-            );
+            log::info!("wallpaper: let go of {} KiB of pictures shown", bytes / 1024);
         }
         bytes > 0
     }
@@ -528,9 +508,7 @@ impl Wallpaper {
     /// No picture of its own or shared, none decoded or drawn yet, and none of its own fading out.
     pub(crate) fn shows_nothing_on(&self, name: &str, position: Position) -> bool {
         self.fading.iter().all(|(o, _)| o.name() != name)
-            && self
-                .picture_at(name, position)
-                .is_none_or(|p| p.failed || !p.shows_something())
+            && self.picture_at(name, position).is_none_or(|p| p.failed || !p.shows_something())
     }
 
     fn source(&self, name: &str, position: Position, size: (u32, u32)) -> Option<&Canvas> {
@@ -572,10 +550,7 @@ impl Wallpaper {
         let p = self.picture_at(&out.name(), fit.position);
         // A picture whose file went missing stays as its outputs show it, stretched.
         let stretched = p.is_some_and(|p| p.missing.is_some());
-        let size = (
-            (fit.rect.width * fit.scale) as u32,
-            (fit.rect.height * fit.scale) as u32,
-        );
+        let size = ((fit.rect.width * fit.scale) as u32, (fit.rect.height * fit.scale) as u32);
         match node {
             Some(n) if n.fit == Some(fit) || (stretched && n.fit.is_some()) => match &n.texture {
                 Some(t) => LockSource::Shown(t.clone()),
@@ -593,11 +568,7 @@ impl Wallpaper {
     }
 
     pub(crate) fn buffers(&self) -> (Vec<(Output, BufferId)>, Vec<BufferId>) {
-        let shown = self
-            .nodes
-            .iter()
-            .map(|(o, n)| (o.clone(), n.buffer))
-            .collect();
+        let shown = self.nodes.iter().map(|(o, n)| (o.clone(), n.buffer)).collect();
         (shown, self.fading.iter().map(|(_, b)| *b).collect())
     }
 }
@@ -787,10 +758,7 @@ impl State {
     }
 
     fn new_wallpaper(&self, paths: Paths) -> Wallpaper {
-        Wallpaper {
-            serial: self.wallpaper_jobs.next(),
-            ..Wallpaper::new(paths)
-        }
+        Wallpaper { serial: self.wallpaper_jobs.next(), ..Wallpaper::new(paths) }
     }
 
     /// Over `fade` the outputs whose picture changes fade from the one before, which stays up until
@@ -810,10 +778,8 @@ impl State {
         }
         let mut cut = false;
         if let Some(old) = self.wallpaper.take() {
-            next.pictures = (old.pictures.into_iter())
-                .filter(|p| !p.failed)
-                .map(Picture::carried)
-                .collect();
+            next.pictures =
+                (old.pictures.into_iter()).filter(|p| !p.failed).map(Picture::carried).collect();
             next.stills = old.stills;
             next.desk_stills = old.desk_stills;
             // A fade cut short leaves its pictures whole; a picture waiting unseen over the one
@@ -881,20 +847,18 @@ impl State {
             return;
         }
         let jobs = self.wallpaper_jobs.clone();
-        let spawned = std::thread::Builder::new()
-            .name("wallpaper".into())
-            .spawn(move || {
-                // A skipped decode sends nothing: the wallpaper that wanted it is gone.
-                let wanted = crate::wallpaper::Wanted {
-                    deadline: reprisekit::wallpaper::DECODE_DEADLINE,
-                    stop: &|| jobs.replaced(serial),
-                };
-                if let Some(loaded) =
-                    jobs.run(serial, || crate::wallpaper::load(&path, Some(cut), wanted))
-                {
-                    let _ = tx.send(loaded);
-                }
-            });
+        let spawned = std::thread::Builder::new().name("wallpaper".into()).spawn(move || {
+            // A skipped decode sends nothing: the wallpaper that wanted it is gone.
+            let wanted = crate::wallpaper::Wanted {
+                deadline: reprisekit::wallpaper::DECODE_DEADLINE,
+                stop: &|| jobs.replaced(serial),
+            };
+            if let Some(loaded) =
+                jobs.run(serial, || crate::wallpaper::load(&path, Some(cut), wanted))
+            {
+                let _ = tx.send(loaded);
+            }
+        });
         if let Err(e) = spawned {
             log::warn!("wallpaper: no decode thread: {e}");
         }
@@ -1047,19 +1011,17 @@ impl State {
         let uploads = self.uploads();
         let serial = self.wallpaper.as_ref().map_or(0, |w| w.serial);
         let jobs = self.wallpaper_jobs.clone();
-        let spawned = std::thread::Builder::new()
-            .name("wallpaper".into())
-            .spawn(move || {
-                for (w, h) in sizes {
-                    let Some(picture) = jobs.run(serial, || crate::wallpaper::draw(b, w, h)) else {
-                        return;
-                    };
-                    let staged = Staged::new(uploads.as_ref(), &picture);
-                    if tx.send((picture, staged)).is_err() {
-                        return;
-                    }
+        let spawned = std::thread::Builder::new().name("wallpaper".into()).spawn(move || {
+            for (w, h) in sizes {
+                let Some(picture) = jobs.run(serial, || crate::wallpaper::draw(b, w, h)) else {
+                    return;
+                };
+                let staged = Staged::new(uploads.as_ref(), &picture);
+                if tx.send((picture, staged)).is_err() {
+                    return;
                 }
-            });
+            }
+        });
         if let Err(e) = spawned {
             log::warn!("wallpaper: no drawing thread: {e}");
         }
@@ -1141,9 +1103,8 @@ impl State {
             if self.host != crate::compositor::Host::Greeter {
                 crate::state::save_slideshow_picture(None);
             }
-            let paper = (self.config.wallpaper)
-                .for_desktop(self.desktops.current)
-                .map(Path::to_path_buf);
+            let paper =
+                (self.config.wallpaper).for_desktop(self.desktops.current).map(Path::to_path_buf);
             self.set_wallpapers(Paths::with_own(paper, &self.config.wallpaper));
             return;
         };
@@ -1266,19 +1227,17 @@ impl State {
             log::warn!("slideshow: {}", e.error);
             return;
         }
-        let spawned = std::thread::Builder::new()
-            .name("slideshow".into())
-            .spawn(move || {
-                let list = reprisefs::pictures::in_folder(&folder);
-                let current = current.as_deref();
-                let _ = tx.send(if shuffle {
-                    let roll = reprisefs::pictures::roll();
-                    let mut order = order.lock().unwrap_or_else(|e| e.into_inner());
-                    order.next(&list, current, roll)
-                } else {
-                    reprisefs::pictures::next(&list, current)
-                });
+        let spawned = std::thread::Builder::new().name("slideshow".into()).spawn(move || {
+            let list = reprisefs::pictures::in_folder(&folder);
+            let current = current.as_deref();
+            let _ = tx.send(if shuffle {
+                let roll = reprisefs::pictures::roll();
+                let mut order = order.lock().unwrap_or_else(|e| e.into_inner());
+                order.next(&list, current, roll)
+            } else {
+                reprisefs::pictures::next(&list, current)
             });
+        });
         if let Err(e) = spawned {
             log::warn!("slideshow: no thread: {e}");
         }
@@ -1395,16 +1354,7 @@ impl State {
             let position = placed(w.paths.of(&name), configured);
             let whole = self.placed_box(&w.paths, &out);
             let px = self.shown_px(&out, rect, size);
-            let s = Shown {
-                out,
-                rect,
-                whole,
-                scale,
-                size,
-                px,
-                picture: None,
-                position,
-            };
+            let s = Shown { out, rect, whole, scale, size, px, picture: None, position };
             shown.push((s, key));
         }
         w.pictures.retain(|p| {
@@ -1449,17 +1399,9 @@ impl State {
                     }
                     None => {
                         let position = p.position.unwrap_or_default();
-                        let mut want = Cut {
-                            position,
-                            w: 0,
-                            h: 0,
-                        };
+                        let mut want = Cut { position, w: 0, h: 0 };
                         for s in &mine {
-                            let scale = if position.scales_to_screen() {
-                                s.scale
-                            } else {
-                                1
-                            };
+                            let scale = if position.scales_to_screen() { s.scale } else { 1 };
                             want.w = want.w.max((s.whole.width * scale) as u32);
                             want.h = want.h.max((s.whole.height * scale) as u32);
                         }
@@ -1486,21 +1428,9 @@ impl State {
             shown.iter().map(|s| (s.out.clone(), s.picture)).collect();
         let water = self.water_on();
         for s in shown {
-            let Shown {
-                out,
-                rect: b,
-                whole,
-                scale,
-                size,
-                px,
-                picture,
-                position,
-            } = s;
+            let Shown { out, rect: b, whole, scale, size, px, picture, position } = s;
             let at = w.nodes.iter().position(|(o, _)| *o == out);
-            let Some(p) = picture
-                .map(|i| (i, &w.pictures[i]))
-                .filter(|(_, p)| !p.failed)
-            else {
+            let Some(p) = picture.map(|i| (i, &w.pictures[i])).filter(|(_, p)| !p.failed) else {
                 // The desktop colour alone: no picture here, or one that did not decode.
                 if let Some(at) = at {
                     let (_, node) = w.nodes.remove(at);
@@ -1516,14 +1446,7 @@ impl State {
                 Some((_, drawn)) => (drawn.get(size).map(|p| &**p), Some(true)),
                 None => (p.image.held().map(|l| &l.image), None),
             };
-            let fit = Fit {
-                rect: b,
-                whole,
-                scale,
-                px,
-                position,
-                bg,
-            };
+            let fit = Fit { rect: b, whole, scale, px, position, bg };
             let Some(source) = source else {
                 // Pixels let go: an output showing them at this fit keeps them, and a missing
                 // file's outputs stretch what they or a sibling show; any other recalls them.
@@ -1828,9 +1751,9 @@ impl State {
             LockSource::Shown(t) => LockWall::Shown(t),
             LockSource::Buffer(b) => LockWall::Shared(b),
             LockSource::Composing => LockWall::Composing,
-            LockSource::Here => self
-                .wallpaper_canvas(out, scale)
-                .map_or(LockWall::None, LockWall::Composed),
+            LockSource::Here => {
+                self.wallpaper_canvas(out, scale).map_or(LockWall::None, LockWall::Composed)
+            }
         }
     }
 
@@ -1861,10 +1784,8 @@ impl State {
             && let Some(held) = n.fit
             && let Some(px) = self.scene.buffer_canvas(n.buffer)
         {
-            let held = (
-                (held.rect.width * held.scale) as u32,
-                (held.rect.height * held.scale) as u32,
-            );
+            let held =
+                ((held.rect.width * held.scale) as u32, (held.rect.height * held.scale) as u32);
             if px.len() == held.0 as usize * held.1 as usize {
                 let c = Canvas::from_pixels(held.0, held.1, px);
                 return Some(match held == size {
@@ -1983,14 +1904,9 @@ impl State {
         still: DeskStill,
         land: fn(&mut State, DeskStill, Option<Canvas>),
     ) -> bool {
-        if let Some(kept) = self
-            .wallpaper
-            .as_ref()
-            .and_then(|w| w.kept_desk_still(&still))
-        {
+        if let Some(kept) = self.wallpaper.as_ref().and_then(|w| w.kept_desk_still(&still)) {
             let made = Canvas::clone(&kept);
-            self.handle
-                .insert_idle(move |state| land(state, still, Some(made)));
+            self.handle.insert_idle(move |state| land(state, still, Some(made)));
             return true;
         }
         let resident = self.wallpaper.as_ref().and_then(|w| w.resident(&still));
@@ -2114,11 +2030,7 @@ mod tests {
         let first = jobs.next();
         assert_eq!(jobs.run(first, || 1), Some(1));
         let second = jobs.next();
-        assert_eq!(
-            jobs.run(first, || 1),
-            None,
-            "the first wallpaper was replaced"
-        );
+        assert_eq!(jobs.run(first, || 1), None, "the first wallpaper was replaced");
         assert_eq!(jobs.run(second, || 2), Some(2));
     }
 
@@ -2129,9 +2041,7 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let (a, b) = (dir.join("a.png"), dir.join("b.png"));
         for p in [&a, &b] {
-            image::RgbaImage::from_pixel(4, 4, image::Rgba([9, 9, 9, 255]))
-                .save(p)
-                .unwrap();
+            image::RgbaImage::from_pixel(4, 4, image::Rgba([9, 9, 9, 255])).save(p).unwrap();
         }
         let mut h = crate::harness::Harness::with_config(crate::config::Config::default());
         h.output("A-1", 320, 200);
@@ -2142,11 +2052,7 @@ mod tests {
         h.state.set_wallpaper(Some(&b));
         h.state.set_wallpaper(Some(&a));
         h.state.wallpaper_loaded(first, &a, at, cut, None);
-        assert_eq!(
-            shown(&h),
-            Some(a.as_path()),
-            "the first A's decode was stopped"
-        );
+        assert_eq!(shown(&h), Some(a.as_path()), "the first A's decode was stopped");
         h.until("A's own decode lands", |s| {
             (s.wallpaper.as_ref()).is_some_and(|w| w.pictures.iter().any(|p| p.image.landed()))
         });
@@ -2205,10 +2111,7 @@ mod tests {
         h.state.switch_desktop(1);
         assert_eq!(shown(&h), Some(Path::new("reprise:tarn/dusk")));
         let w = h.state.wallpaper.as_ref().unwrap();
-        assert_eq!(
-            w.fade_for, DESKTOP_FADE,
-            "no switch animation: a short fade"
-        );
+        assert_eq!(w.fade_for, DESKTOP_FADE, "no switch animation: a short fade");
         h.state.switch_desktop(0);
         assert_eq!(shown(&h), Some(Path::new("reprise:tarn/blue")));
     }
@@ -2251,20 +2154,13 @@ mod tests {
         assert_eq!(shown(&h), Some(Path::new("reprise:tarn/dusk")));
         for _ in 0..200 {
             let drawn = |w: &Wallpaper| w.pictures.iter().any(|p| p.shows_something());
-            if h.state
-                .wallpaper
-                .as_ref()
-                .is_some_and(|w| w.fading.is_empty() && drawn(w))
-            {
+            if h.state.wallpaper.as_ref().is_some_and(|w| w.fading.is_empty() && drawn(w)) {
                 break;
             }
             h.run_for(10);
         }
         let w = h.state.wallpaper.as_ref().unwrap();
-        assert!(
-            w.fading.is_empty(),
-            "the fade ends and drops the picture before"
-        );
+        assert!(w.fading.is_empty(), "the fade ends and drops the picture before");
         assert!(
             w.pictures.iter().any(|p| p.shows_something()),
             "the last desktop's picture is drawn though the ones before were skipped"
@@ -2292,11 +2188,7 @@ mod tests {
         h.state.switch_desktop(1);
         h.state.switch_desktop(2);
         let w = h.state.wallpaper.as_ref().unwrap();
-        assert_eq!(
-            w.buffers().1,
-            vec![first],
-            "desktop 1's picture stays under"
-        );
+        assert_eq!(w.buffers().1, vec![first], "desktop 1's picture stays under");
         assert!(h.state.scene.enabled(first));
         assert_eq!(h.state.scene.opacity(first), Some(1.0));
     }
@@ -2316,11 +2208,7 @@ mod tests {
         let second = shown_buffer(&h);
         h.state.switch_desktop(2);
         let w = h.state.wallpaper.as_ref().unwrap();
-        assert_eq!(
-            w.buffers().1,
-            vec![second],
-            "desktop 2's picture stays under"
-        );
+        assert_eq!(w.buffers().1, vec![second], "desktop 2's picture stays under");
         assert_eq!(h.state.scene.opacity(second), Some(1.0));
     }
 
@@ -2344,11 +2232,7 @@ mod tests {
             }
             h.run_for(10);
         }
-        assert_eq!(
-            staged(&h),
-            (vec![(320, 200)], 1),
-            "the landed picture shows and stays staged"
-        );
+        assert_eq!(staged(&h), (vec![(320, 200)], 1), "the landed picture shows and stays staged");
         h.state.config.theme.colors.background = Color::rgb(32, 64, 96);
         h.state.refit_wallpaper();
         let w = h.state.wallpaper.as_ref().expect("a wallpaper");
@@ -2357,11 +2241,7 @@ mod tests {
             node.fit.is_some_and(|f| f.bg == Color::rgb(32, 64, 96)),
             "the refit shows the new background's fit"
         );
-        assert_eq!(
-            staged(&h).0,
-            vec![(320, 200)],
-            "the staged picture is kept for the next refit"
-        );
+        assert_eq!(staged(&h).0, vec![(320, 200)], "the staged picture is kept for the next refit");
     }
 
     #[test]
@@ -2377,11 +2257,7 @@ mod tests {
         let tall = Rect::new(0, 0, 300, 700);
         let positions = ["center", "tile", "stretch", "fill", "fit", "span"];
         for position in positions.map(|p| Position::parse(p).unwrap()) {
-            for (rect, whole) in [
-                (rect, rect),
-                (tall, tall),
-                (rect, Rect::new(0, 0, 900, 700)),
-            ] {
+            for (rect, whole) in [(rect, rect), (tall, tall), (rect, Rect::new(0, 0, 900, 700))] {
                 for scale in [1, 2] {
                     let fit = Fit {
                         rect,
@@ -2440,10 +2316,7 @@ mod tests {
         };
         assert!(node.takes(fit(1280)));
         node.shown(fit(960), None);
-        assert!(
-            !node.takes(fit(1280)),
-            "the job for the older fit lands stale"
-        );
+        assert!(!node.takes(fit(1280)), "the job for the older fit lands stale");
         assert!(node.fit == Some(fit(960)));
     }
 
@@ -2475,10 +2348,7 @@ mod tests {
         let b = Path::new("/srv/w/b.jpg");
         w.paths = Paths::one(Some(b));
         w.pictures.push(Picture::new(b, Some(Position::Stretch)));
-        assert!(
-            w.kept_still(&key(1920)).is_none(),
-            "the output shows another picture"
-        );
+        assert!(w.kept_still(&key(1920)).is_none(), "the output shows another picture");
         w.keep_still(key(1920), a, Rc::new(Canvas::new(160, 90)));
         assert!(
             w.kept_still(&key(1920)).is_none(),
@@ -2528,11 +2398,7 @@ mod tests {
         w.release();
         assert!(held(&w), "the fade has not run");
         w.fading.clear();
-        w.pictures[0].loading = Some(Cut {
-            position: Position::Stretch,
-            w: 1920,
-            h: 1080,
-        });
+        w.pictures[0].loading = Some(Cut { position: Position::Stretch, w: 1920, h: 1080 });
         w.release();
         assert!(held(&w), "a decode is under way");
         w.pictures[0].loading = None;
@@ -2547,11 +2413,7 @@ mod tests {
             matches!(w.pictures[0].image, Decode::Released(None)),
             "let go, with the cut it covered"
         );
-        assert!(w.pictures[0].image.covers(Cut {
-            position: Position::Stretch,
-            w: 3840,
-            h: 2160
-        }));
+        assert!(w.pictures[0].image.covers(Cut { position: Position::Stretch, w: 3840, h: 2160 }));
     }
 
     /// A 320x200 output A-1 showing a one-colour picture file, filled, its decode landed and
@@ -2560,9 +2422,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("reprise-{test}-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let a = dir.join("a.png");
-        image::RgbaImage::from_pixel(8, 8, image::Rgba([40, 80, 120, 255]))
-            .save(&a)
-            .unwrap();
+        image::RgbaImage::from_pixel(8, 8, image::Rgba([40, 80, 120, 255])).save(&a).unwrap();
         let text = format!("[wallpaper]\nimage = \"{}\"\n", a.display());
         let mut h =
             crate::harness::Harness::with_config(crate::config::Config::parse(&text).unwrap());
@@ -2593,36 +2453,23 @@ mod tests {
             "the decode goes once its output shows it"
         );
         h.state.refit_wallpaper();
-        assert!(
-            picture(&h).loading.is_none(),
-            "the fit shown needs no decode again"
-        );
+        assert!(picture(&h).loading.is_none(), "the fit shown needs no decode again");
         let a = out(&h, "A-1");
         a.change_current_state(None, None, Some(Scale::Integer(2)), None);
         h.state.update_layout();
-        assert!(
-            picture(&h).loading.is_some(),
-            "a new scale decodes the file again"
-        );
+        assert!(picture(&h).loading.is_some(), "a new scale decodes the file again");
         assert!(
             matches!(h.state.lock_wallpaper(&a), LockWall::Composing),
             "the lock screen keeps what it shows meanwhile"
         );
-        assert_eq!(
-            node_of(&h, "A-1"),
-            buffer,
-            "the picture shown stays up meanwhile"
-        );
+        assert_eq!(node_of(&h, "A-1"), buffer, "the picture shown stays up meanwhile");
         h.until("the decode lands and composes at scale 2", |s| {
             settled(s)
                 && (s.wallpaper.as_ref())
                     .is_some_and(|w| w.nodes[0].1.fit.is_some_and(|f| f.scale == 2))
         });
         assert_eq!(node_of(&h, "A-1"), buffer);
-        let c = h
-            .state
-            .wallpaper_canvas(&a, 2)
-            .expect("the decode held again");
+        let c = h.state.wallpaper_canvas(&a, 2).expect("the decode held again");
         assert!(c.pixels.iter().all(|&p| p == 0xFF28_5078));
         std::fs::remove_dir_all(&dir).unwrap();
     }
@@ -2643,25 +2490,16 @@ mod tests {
         assert!(!p.failed && p.missing.is_some());
         assert_eq!(node_of(&h, "A-1"), buffer, "the picture shown stays up");
         assert!(
-            matches!(
-                h.state.lock_wallpaper(&a),
-                LockWall::Shared(_) | LockWall::Shown(_)
-            ),
+            matches!(h.state.lock_wallpaper(&a), LockWall::Shared(_) | LockWall::Shown(_)),
             "the lock screen shows it too"
         );
         let water = (h.state.wallpaper_canvas(&a, 2)).expect("the buffer at scale 1");
-        assert_eq!(
-            (water.width, water.height),
-            (320, 200),
-            "160x100 at scale 2"
-        );
+        assert_eq!((water.width, water.height), (320, 200), "160x100 at scale 2");
         let (sw, sh) = (32, 20);
         h.state.wallpaper_thumbnail(Some(&a), sw, sh);
         h.state.refit_wallpaper();
         assert!(
-            h.state.wallpaper.as_ref().unwrap().pictures[0]
-                .loading
-                .is_none(),
+            h.state.wallpaper.as_ref().unwrap().pictures[0].loading.is_none(),
             "a still does not try the missing file again"
         );
     }
@@ -2698,10 +2536,7 @@ mod tests {
         let shared = node_of(&h, "B-1");
         assert!(shared.is_some() && shared != node_of(&h, "A-1"));
         assert!(
-            matches!(
-                h.state.lock_wallpaper(&b),
-                LockWall::Shared(_) | LockWall::Shown(_)
-            ),
+            matches!(h.state.lock_wallpaper(&b), LockWall::Shared(_) | LockWall::Shown(_)),
             "the lock screen shows what B-1 shows"
         );
         let water = h.state.wallpaper_canvas(&b, 1).expect("B-1's picture");
@@ -2763,9 +2598,7 @@ mod tests {
         let o = h.output("A-1", 320, 200);
         h.until("the decode fails", all_failed);
         assert!(h.state.wallpaper_shows_nothing(&o));
-        image::RgbaImage::from_pixel(8, 8, image::Rgba([40, 80, 120, 255]))
-            .save(&a)
-            .unwrap();
+        image::RgbaImage::from_pixel(8, 8, image::Rgba([40, 80, 120, 255])).save(&a).unwrap();
         h.state.apply_wallpaper_config();
         h.until("the file decodes", |s| {
             settled(s) && s.wallpaper.as_ref().is_some_and(|w| w.nodes.len() == 1)
@@ -2778,9 +2611,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("reprise-late-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let (a, bad) = (dir.join("a.png"), dir.join("bad.png"));
-        image::RgbaImage::from_pixel(8, 8, image::Rgba([40, 80, 120, 255]))
-            .save(&a)
-            .unwrap();
+        image::RgbaImage::from_pixel(8, 8, image::Rgba([40, 80, 120, 255])).save(&a).unwrap();
         std::fs::write(&bad, b"not a picture").unwrap();
         let text = format!(
             "[wallpaper]\nimage = \"{}\"\n[[outputs]]\nname = \"B-1\"\nwallpaper = \"{}\"\n",
@@ -2795,17 +2626,11 @@ mod tests {
         h.add_output("B-1", 320, 200, None);
         assert!(first_picture(&h).image.held().is_some());
         h.state.wallpaper_warm();
-        assert!(
-            first_picture(&h).image.held().is_some(),
-            "B-1's decode is under way"
-        );
+        assert!(first_picture(&h).image.held().is_some(), "B-1's decode is under way");
         h.until("B-1's file fails", |s| {
             (s.wallpaper.as_ref()).is_some_and(|w| w.pictures.iter().any(|p| p.failed))
         });
-        assert!(
-            matches!(first_picture(&h).image, Decode::Released(_)),
-            "A-1's decode goes"
-        );
+        assert!(matches!(first_picture(&h).image, Decode::Released(_)), "A-1's decode goes");
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
@@ -2819,19 +2644,13 @@ mod tests {
         });
         let buffer = node_of(&h, "A-1");
         h.state.wallpaper_warm();
-        assert!(
-            !drawn_at(&h, 0, (320, 200)),
-            "the drawing goes once its output shows it"
-        );
+        assert!(!drawn_at(&h, 0, (320, 200)), "the drawing goes once its output shows it");
         h.state.config.theme.colors.background = Color::rgb(32, 64, 96);
         h.state.refit_wallpaper();
         assert_eq!(node_of(&h, "A-1"), buffer, "the picture shown stays up");
         let w = h.state.wallpaper.as_ref().unwrap();
         assert!(
-            w.nodes[0]
-                .1
-                .fit
-                .is_some_and(|f| f.bg == Color::rgb(32, 64, 96)),
+            w.nodes[0].1.fit.is_some_and(|f| f.bg == Color::rgb(32, 64, 96)),
             "shown at the new background's fit"
         );
         assert!(!drawing(&h, 0), "an opaque built-in is not drawn again");
@@ -2860,19 +2679,12 @@ mod tests {
         assert!(!drawn_at(&h, 0, (320, 200)) && !drawn_at(&h, 0, (640, 400)));
         h.add_output("C-1", 320, 200, None);
         let a = node_of(&h, "A-1");
-        assert!(
-            node_of(&h, "C-1").is_some_and(|c| Some(c) != a),
-            "C-1 shows at once"
-        );
+        assert!(node_of(&h, "C-1").is_some_and(|c| Some(c) != a), "C-1 shows at once");
         assert!(!drawing(&h, 0), "from A-1's pixels, not drawn again");
         let b = out(&h, "B-1");
         h.state.wallpaper_thumbnail(Some(&b), 32, 20);
         let w = h.state.wallpaper.as_ref().unwrap();
-        assert_eq!(
-            w.pictures[0].recall,
-            [(640, 400)],
-            "B-1's still recalls its size"
-        );
+        assert_eq!(w.pictures[0].recall, [(640, 400)], "B-1's still recalls its size");
         h.until("B-1's size drawn again", |s| {
             (s.wallpaper.as_ref()).is_some_and(|w| {
                 (w.pictures[0].builtin.as_ref()).is_some_and(|(_, d)| d.get((640, 400)).is_some())
@@ -2883,10 +2695,7 @@ mod tests {
 
     /// Set `o`'s scale and mode, as output management does, and fit the wallpaper to them.
     fn scaled(h: &mut crate::harness::Harness, o: &Output, scale: f64, mode: (i32, i32)) {
-        let mode = smithay::output::Mode {
-            size: mode.into(),
-            refresh: 60_000,
-        };
+        let mode = smithay::output::Mode { size: mode.into(), refresh: 60_000 };
         let scale = smithay::output::Scale::Fractional(scale);
         o.change_current_state(Some(mode), None, Some(scale), None);
         h.state.update_layout();
@@ -2908,12 +2717,9 @@ mod tests {
         let mut h = crate::harness::Harness::new();
         let a = h.output("A-1", 400, 250);
         h.state.set_wallpaper(Some(Path::new("reprise:tarn/blue")));
-        for (scale, mode) in [
-            (1.0, (400, 250)),
-            (1.25, (400, 250)),
-            (1.6, (512, 320)),
-            (2.0, (400, 250)),
-        ] {
+        for (scale, mode) in
+            [(1.0, (400, 250)), (1.25, (400, 250)), (1.6, (512, 320)), (2.0, (400, 250))]
+        {
             scaled(&mut h, &a, scale, mode);
             until_shown_at(&mut h, (mode.0 as u32, mode.1 as u32));
         }
@@ -2926,10 +2732,7 @@ mod tests {
         h.state.set_wallpaper(Some(Path::new("reprise:tarn/blue")));
         scaled(&mut h, &a, 1.25, (400, 250));
         until_shown_at(&mut h, (400, 250));
-        assert!(
-            drawn_at(&h, 0, (640, 400)),
-            "drawn at the next whole scale's size"
-        );
+        assert!(drawn_at(&h, 0, (640, 400)), "drawn at the next whole scale's size");
         h.state.wallpaper_warm();
         assert!(!drawn_at(&h, 0, (640, 400)), "let go once shown");
         let staged = &h.state.wallpaper.as_ref().unwrap().pictures[0].staged;
@@ -2987,14 +2790,11 @@ mod tests {
         });
         let w = h.state.wallpaper.as_ref().unwrap();
         assert!(
-            w.pictures
-                .iter()
-                .all(|p| p.builtin.as_ref().is_some_and(|(_, d)| d.any().is_none())),
+            w.pictures.iter().all(|p| p.builtin.as_ref().is_some_and(|(_, d)| d.any().is_none())),
             "every drawing let go"
         );
-        let stills: Vec<(StillKey, Rc<Canvas>)> = (w.stills.iter())
-            .map(|s| (s.key.clone(), s.canvas.clone()))
-            .collect();
+        let stills: Vec<(StillKey, Rc<Canvas>)> =
+            (w.stills.iter()).map(|s| (s.key.clone(), s.canvas.clone())).collect();
         let kept = |h: &mut crate::harness::Harness, but: Option<&Output>| {
             for (key, still) in stills.iter().filter(|(k, _)| k.out.as_ref() != but) {
                 let (sw, sh) = (key.size.0 as i32, key.size.1 as i32);
@@ -3074,10 +2874,7 @@ mod tests {
             fades: false,
         };
         let mut w = one("/srv/w/a.jpg");
-        w.nodes = vec![
-            (output("A-1"), node(&mut scene)),
-            (output("B-1"), node(&mut scene)),
-        ];
+        w.nodes = vec![(output("A-1"), node(&mut scene)), (output("B-1"), node(&mut scene))];
         assert!(!w.fade_due(), "no picture before to fade from");
         w.fading.push((output("A-1"), scene.buffer_create(root)));
         assert!(!w.fade_due(), "both outputs still composing");
@@ -3110,11 +2907,7 @@ mod tests {
             matches!(w.lock_source(&out, fit(1920)), LockSource::Composing),
             "an output the refit has not reached waits for its job"
         );
-        let cut = Cut {
-            position: Position::Stretch,
-            w: 1920,
-            h: 1080,
-        };
+        let cut = Cut { position: Position::Stretch, w: 1920, h: 1080 };
         w.pictures[0].missing = Some(cut);
         assert!(
             matches!(w.lock_source(&out, fit(1920)), LockSource::Here),
@@ -3200,10 +2993,7 @@ mod tests {
     }
 
     fn out(h: &crate::harness::Harness, name: &str) -> Output {
-        (h.state.scene.outputs().iter())
-            .find(|o| o.name() == name)
-            .cloned()
-            .unwrap()
+        (h.state.scene.outputs().iter()).find(|o| o.name() == name).cloned().unwrap()
     }
 
     fn canvas(h: &crate::harness::Harness, name: &str) -> Vec<u32> {
@@ -3213,9 +3003,7 @@ mod tests {
 
     fn node_of(h: &crate::harness::Harness, name: &str) -> Option<BufferId> {
         let w = h.state.wallpaper.as_ref()?;
-        (w.nodes.iter())
-            .find(|(o, _)| o.name() == name)
-            .map(|(_, n)| n.buffer)
+        (w.nodes.iter()).find(|(o, _)| o.name() == name).map(|(_, n)| n.buffer)
     }
 
     #[test]
@@ -3338,9 +3126,7 @@ mod tests {
         h.state.water.import_panes(&mut renderer);
         h.state.config.wallpaper.image = Some("reprise:tarn/dusk".into());
         h.state.apply_wallpaper_config();
-        h.until("the fade runs", |s| {
-            s.wallpaper.as_ref().is_some_and(|w| w.fade.is_some())
-        });
+        h.until("the fade runs", |s| s.wallpaper.as_ref().is_some_and(|w| w.fade.is_some()));
         h.state.water.import_panes(&mut renderer);
         assert!(asks_for_frames(&h, "A-1"), "its picture fades in");
         set_own_on_b(&mut h, None);
@@ -3380,11 +3166,7 @@ mod tests {
         let w = h.state.wallpaper.as_ref().unwrap();
         assert_eq!(w.paths.of("B-1"), Some(Path::new("reprise:fold/sand")));
         assert_eq!(w.paths.of("A-1"), Some(Path::new("reprise:tarn/blue")));
-        assert_eq!(
-            w.pictures.len(),
-            2,
-            "one picture for A-1 and C-1, one for B-1"
-        );
+        assert_eq!(w.pictures.len(), 2, "one picture for A-1 and C-1, one for B-1");
         assert_eq!(canvas(&h, "A-1"), canvas(&h, "C-1"));
         assert_ne!(canvas(&h, "A-1"), canvas(&h, "B-1"));
     }
@@ -3394,9 +3176,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("reprise-own-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let a = dir.join("a.png");
-        image::RgbaImage::from_pixel(8, 8, image::Rgba([40, 80, 120, 255]))
-            .save(&a)
-            .unwrap();
+        image::RgbaImage::from_pixel(8, 8, image::Rgba([40, 80, 120, 255])).save(&a).unwrap();
         let text = format!(
             "[wallpaper]\nimage = \"{0}\"\n[[outputs]]\nname = \"C-1\"\nwallpaper_position = \"center\"\n",
             a.display()
@@ -3408,11 +3188,7 @@ mod tests {
         h.output("B-1", 640, 400);
         h.output("C-1", 320, 200);
         let w = h.state.wallpaper.as_ref().unwrap();
-        let mut held: Vec<_> = w
-            .pictures
-            .iter()
-            .map(|p| (p.position, p.image.landed()))
-            .collect();
+        let mut held: Vec<_> = w.pictures.iter().map(|p| (p.position, p.image.landed())).collect();
         held.sort_by_key(|(p, _)| format!("{p:?}"));
         assert_eq!(
             held,
@@ -3443,10 +3219,7 @@ mod tests {
         })
         .save(&a)
         .unwrap();
-        let text = format!(
-            "[wallpaper]\nimage = \"{}\"\nposition = \"span\"\n",
-            a.display()
-        );
+        let text = format!("[wallpaper]\nimage = \"{}\"\nposition = \"span\"\n", a.display());
         let mut h =
             crate::harness::Harness::with_config(crate::config::Config::parse(&text).unwrap());
         h.state.apply_wallpaper_config();
@@ -3472,25 +3245,15 @@ mod tests {
         let loaded = w.pictures[0].image.held().expect("the decode landed");
         assert_eq!(
             loaded.cut,
-            Some(crate::wallpaper::Cut {
-                position: Position::Span,
-                w: 1280,
-                h: 400
-            }),
+            Some(crate::wallpaper::Cut { position: Position::Span, w: 1280, h: 400 }),
             "cut to the box at B-1's scale 2"
         );
         assert_eq!((loaded.image.width, loaded.image.height), (1280, 400));
         let (red, blue) = (0xFFFF_0000, 0xFF00_00FF);
-        assert!(
-            canvas(&h, "A-1").iter().all(|&p| p == red),
-            "A-1 shows the left half"
-        );
+        assert!(canvas(&h, "A-1").iter().all(|&p| p == red), "A-1 shows the left half");
         let right = h.state.wallpaper_canvas(&b, 2).unwrap();
         assert_eq!((right.width, right.height), (640, 400), "B-1 at scale 2");
-        assert!(
-            right.pixels.iter().all(|&p| p == blue),
-            "B-1 shows the right half"
-        );
+        assert!(right.pixels.iter().all(|&p| p == blue), "B-1 shows the right half");
         h.state.scene.remove_output(&b);
         h.state.output_removed(&b);
         let alone = Rect::new(0, 0, 320, 200);
@@ -3502,11 +3265,7 @@ mod tests {
         });
         assert_eq!(whole_of(&h, "A-1"), Some(alone), "A-1 alone spans itself");
         let fill = canvas(&h, "A-1");
-        assert_eq!(
-            fill[100 * 320],
-            red,
-            "fill shows the middle: red on the left"
-        );
+        assert_eq!(fill[100 * 320], red, "fill shows the middle: red on the left");
         assert_eq!(fill[100 * 320 + 319], blue, "and blue on the right");
         std::fs::remove_dir_all(&dir).unwrap();
     }
@@ -3522,10 +3281,7 @@ mod tests {
         })
         .save(&a)
         .unwrap();
-        let text = format!(
-            "[wallpaper]\nimage = \"{}\"\nposition = \"span\"\n",
-            a.display()
-        );
+        let text = format!("[wallpaper]\nimage = \"{}\"\nposition = \"span\"\n", a.display());
         let mut h =
             crate::harness::Harness::with_config(crate::config::Config::parse(&text).unwrap());
         h.state.apply_wallpaper_config();
@@ -3549,42 +3305,24 @@ mod tests {
         let decodes = jobs.one.lock().unwrap();
         let b = h.add_output("B-1", 320, 200, None);
         let both = Rect::new(0, 0, 640, 200);
-        h.until("both outputs composed over the box", |s| {
-            composed_over(s, both, 2)
-        });
+        h.until("both outputs composed over the box", |s| composed_over(s, both, 2));
         let w = h.state.wallpaper.as_ref().unwrap();
         assert_eq!(
             w.pictures[0].loading,
-            Some(crate::wallpaper::Cut {
-                position: Position::Span,
-                w: 640,
-                h: 200
-            }),
+            Some(crate::wallpaper::Cut { position: Position::Span, w: 640, h: 200 }),
             "the decode for the box is still in flight"
         );
-        assert!(
-            Arc::ptr_eq(&image(&h), &before),
-            "composed from the decode before"
-        );
+        assert!(Arc::ptr_eq(&image(&h), &before), "composed from the decode before");
         let (red, blue) = (0xFFFF_0000, 0xFF00_00FF);
-        assert!(
-            canvas(&h, "A-1").iter().all(|&p| p == red),
-            "A-1 shows the left half"
-        );
-        assert!(
-            canvas(&h, "B-1").iter().all(|&p| p == blue),
-            "B-1 shows the right half"
-        );
+        assert!(canvas(&h, "A-1").iter().all(|&p| p == red), "A-1 shows the left half");
+        assert!(canvas(&h, "B-1").iter().all(|&p| p == blue), "B-1 shows the right half");
         drop(decodes);
-        h.until(
-            "the decode for the box lands and both outputs compose from it",
-            |s| {
-                composed_over(s, both, 2)
-                    && (s.wallpaper.as_ref())
-                        .and_then(|w| w.pictures[0].image.held())
-                        .is_some_and(|l| !Arc::ptr_eq(l, &before))
-            },
-        );
+        h.until("the decode for the box lands and both outputs compose from it", |s| {
+            composed_over(s, both, 2)
+                && (s.wallpaper.as_ref())
+                    .and_then(|w| w.pictures[0].image.held())
+                    .is_some_and(|l| !Arc::ptr_eq(l, &before))
+        });
         assert_eq!(h.state.layout_box(Some(&b)), Rect::new(320, 0, 320, 200));
         std::fs::remove_dir_all(&dir).unwrap();
     }
@@ -3654,9 +3392,7 @@ mod tests {
         crate::state::OWN_PATH.set(Some(dir.join("state.toml")));
         let pictures = names.iter().map(|n| folder.join(n)).collect::<Vec<_>>();
         for p in &pictures {
-            image::RgbaImage::from_pixel(4, 4, image::Rgba([9, 9, 9, 255]))
-                .save(p)
-                .unwrap();
+            image::RgbaImage::from_pixel(4, 4, image::Rgba([9, 9, 9, 255])).save(p).unwrap();
         }
         (folder, pictures)
     }
@@ -3718,14 +3454,10 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("reprise-slides-{}", std::process::id()));
         let (folder, p) = slides(&dir, "show", &["a.png", "b.png"]);
         let mut h = slideshow_of(&folder);
-        h.until("the first picture is picked", |s| {
-            slide_shown(s) == Some(&p[0])
-        });
+        h.until("the first picture is picked", |s| slide_shown(s) == Some(&p[0]));
         assert_eq!(kept().as_ref(), Some(&p[0]));
         h.state.next_slide();
-        h.until("the next picture is picked", |s| {
-            slide_shown(s) == Some(&p[1])
-        });
+        h.until("the next picture is picked", |s| slide_shown(s) == Some(&p[1]));
         assert_eq!(kept().as_ref(), Some(&p[1]));
         h.state.config.wallpaper.slideshow = None;
         h.state.apply_wallpaper_config();
@@ -3770,9 +3502,7 @@ mod tests {
         let (old, o) = slides(&dir, "old", &["a.png", "b.png"]);
         let (new, n) = slides(&dir, "new", &["n.png"]);
         let mut h = slideshow_of(&old);
-        h.until("the old folder's picture is picked", |s| {
-            slide_shown(s) == Some(&o[0])
-        });
+        h.until("the old folder's picture is picked", |s| slide_shown(s) == Some(&o[0]));
 
         h.state.config.wallpaper.slideshow = Some(new.clone());
         h.state.apply_wallpaper_config();
@@ -3783,9 +3513,7 @@ mod tests {
             "the new folder's pick is awaited"
         );
         assert_eq!(kept(), None, "a new folder starts with no picture kept");
-        h.until("the new folder's picture is picked", |s| {
-            slide_shown(s) == Some(&n[0])
-        });
+        h.until("the new folder's picture is picked", |s| slide_shown(s) == Some(&n[0]));
         assert_eq!(kept().as_ref(), Some(&n[0]));
         std::fs::remove_dir_all(&dir).unwrap();
     }
@@ -3801,11 +3529,7 @@ mod tests {
         h.state.apply_wallpaper_config();
         assert_eq!(kept(), None);
         let text = std::fs::read_to_string(&file).unwrap();
-        assert_eq!(
-            text.trim(),
-            "screen_locked = false",
-            "every other key stays"
-        );
+        assert_eq!(text.trim(), "screen_locked = false", "every other key stays");
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
@@ -3813,8 +3537,7 @@ mod tests {
     fn one(path: &str) -> Wallpaper {
         let path = Path::new(path);
         let mut w = Wallpaper::new(Paths::one(Some(path)));
-        w.pictures
-            .push(Picture::new(path, placing(path, Position::Stretch)));
+        w.pictures.push(Picture::new(path, placing(path, Position::Stretch)));
         w
     }
 

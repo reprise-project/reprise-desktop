@@ -18,9 +18,8 @@ use std::sync::Arc;
 
 /// The box naming what a compression left out, as its title and text.
 pub fn left_out(left: &LeftOut) -> (String, Message) {
-    let text = left.listed("", |_, count, items| {
-        tr!("left-out-compress", count = count, items = items)
-    });
+    let text =
+        left.listed("", |_, count, items| tr!("left-out-compress", count = count, items = items));
     (tr!("left-out-compress-title"), text)
 }
 
@@ -44,10 +43,7 @@ pub fn zip_name(paths: &[PathBuf], one_folder: bool) -> OsString {
         [p] => p.file_stem(),
         _ => paths.first().and_then(|p| p.parent()?.file_name()),
     };
-    let mut name = base
-        .filter(|n| !n.is_empty())
-        .unwrap_or(OsStr::new("Archive"))
-        .to_os_string();
+    let mut name = base.filter(|n| !n.is_empty()).unwrap_or(OsStr::new("Archive")).to_os_string();
     name.push(".zip");
     name
 }
@@ -65,10 +61,7 @@ pub fn target(
         return None;
     }
     let name = crate::names::first_free(&zip_name(paths, one_folder), taken);
-    Some(Compress {
-        zip: dir.join(name),
-        paths: paths.to_vec(),
-    })
+    Some(Compress { zip: dir.join(name), paths: paths.to_vec() })
 }
 
 /// Whether `paths` is one folder as a listing reads it ([`Item::is_folder`]): a symlink to a
@@ -84,18 +77,10 @@ pub fn one_folder(paths: &[PathBuf]) -> bool {
 /// takes off the `./` [`ops::members`] puts before a name; `S` leaves link targets as they are.
 pub fn compress_argv(paths: &[PathBuf], to: &Path) -> Vec<OsString> {
     let (dir, names) = ops::members(paths);
-    let mut argv: Vec<OsString> = [
-        "bsdtar",
-        "-c",
-        "-v",
-        "--format",
-        "zip",
-        "-s",
-        ",^\\./,,S",
-        "-f",
-    ]
-    .map(OsString::from)
-    .into();
+    let mut argv: Vec<OsString> =
+        ["bsdtar", "-c", "-v", "--format", "zip", "-s", ",^\\./,,S", "-f"]
+            .map(OsString::from)
+            .into();
     argv.extend([to.into(), "-C".into(), dir.into(), "--".into()]);
     argv.extend(names);
     argv
@@ -277,16 +262,10 @@ fn zip(
     let in_dir = |p: &Path| p.strip_prefix(dir).unwrap_or(p).to_path_buf();
     let mut surveyed = Surveyed::default();
     surveyed.look(&c.paths, |p| Some(in_dir(p)), m, send)?;
-    let Surveyed {
-        total,
-        skipped,
-        left,
-    } = surveyed;
+    let Surveyed { total, skipped, left } = surveyed;
     // bsdtar stats what it is given before it leaves anything out.
-    let zipped: Vec<PathBuf> = (c.paths.iter())
-        .filter(|p| !skipped.contains(&in_dir(p)))
-        .cloned()
-        .collect();
+    let zipped: Vec<PathBuf> =
+        (c.paths.iter()).filter(|p| !skipped.contains(&in_dir(p))).cloned().collect();
     if zipped.is_empty() {
         return Ok((None, left));
     }
@@ -302,29 +281,17 @@ fn zip(
     let mut argv = compress_argv(&zipped, &tmp);
     let work = match skipped.is_empty() {
         true => None,
-        false => Some(
-            Scratch::new(&Store::of(dir))
-                .map_err(io_err)
-                .map_err(undo)?,
-        ),
+        false => Some(Scratch::new(&Store::of(dir)).map_err(io_err).map_err(undo)?),
     };
     if let Some(work) = &work {
-        let options = leaving_out(
-            work,
-            skipped.iter().map(|p| excluding(p.as_os_str().as_bytes())),
-        )
-        .map_err(|why| undo(Failure::Tool(why)))?;
+        let options =
+            leaving_out(work, skipped.iter().map(|p| excluding(p.as_os_str().as_bytes())))
+                .map_err(|why| undo(Failure::Tool(why)))?;
         argv.splice(1..1, options);
     }
     let mut child = extract::spawn(&argv, false, path).map_err(undo)?;
-    let err = (child.stderr.take())
-        .ok_or_else(extract::no_pipe)
-        .map_err(undo)?;
-    let bar = extract::Written {
-        from: 0,
-        total,
-        packed: false,
-    };
+    let err = (child.stderr.take()).ok_or_else(extract::no_pipe).map_err(undo)?;
+    let bar = extract::Written { from: 0, total, packed: false };
     let (read, first) = extract::writing(&mut child, err, m, bar);
     let ok = extract::finish(child, &read).map_err(undo)?;
     if !ok {
@@ -352,12 +319,7 @@ fn unread(entry: &Path, shut: &Shut, m: &Meter, send: &dyn Fn(ArchiveEvent) -> b
         None => tr!("compress-failed", name = name, why = why),
         Some(item) => {
             let item = ops::on_a_line(&item.to_string_lossy());
-            tr!(
-                "compress-failed-inside",
-                name = name,
-                item = item,
-                why = why
-            )
+            tr!("compress-failed-inside", name = name, item = item, why = why)
         }
     };
     m.ask(cause);
@@ -394,11 +356,7 @@ fn named(path: &Path, name: &Path) -> Option<PathBuf> {
     if !path.symlink_metadata().ok()?.is_dir() {
         return None;
     }
-    std::fs::read_dir(path)
-        .into_iter()
-        .flatten()
-        .flatten()
-        .find_map(|e| named(&e.path(), name))
+    std::fs::read_dir(path).into_iter().flatten().flatten().find_map(|e| named(&e.path(), name))
 }
 
 /// Adds to `found` what bsdtar meets at `path` and, in a folder, under it. Links are not followed.
@@ -446,11 +404,8 @@ fn survey_as(path: &Path, meta: &Metadata, m: &Meter, found: &mut Found) -> Opti
     {
         found.slashed = Some(path.to_path_buf());
     }
-    found.total = found.total
-        + Totals {
-            bytes: if meta.is_file() { meta.len() } else { 0 },
-            items: 1,
-        };
+    found.total =
+        found.total + Totals { bytes: if meta.is_file() { meta.len() } else { 0 }, items: 1 };
     for (kid, meta) in &kids {
         survey_as(kid, meta, m, found)?;
     }
@@ -486,10 +441,7 @@ pub(crate) mod tests {
 
     /// Zips `item` beside itself.
     pub(crate) fn compressed(item: &Path, m: &Meter, send: &dyn Fn(ArchiveEvent) -> bool) {
-        let c = Compress {
-            paths: vec![item.to_path_buf()],
-            zip: item.with_extension("zip"),
-        };
+        let c = Compress { paths: vec![item.to_path_buf()], zip: item.with_extension("zip") };
         run(&c, m, None, send);
     }
 
@@ -528,11 +480,7 @@ pub(crate) mod tests {
         let one = |p: &str, dir| zip_name(&[PathBuf::from(p)], dir);
         assert_eq!(one("/home/u/report.txt", false), "report.zip");
         assert_eq!(one("/home/u/a.tar.gz", false), "a.tar.zip");
-        assert_eq!(
-            one("/home/u/v1.2", true),
-            "v1.2.zip",
-            "a folder keeps its dot"
-        );
+        assert_eq!(one("/home/u/v1.2", true), "v1.2.zip", "a folder keeps its dot");
         assert_eq!(one("/home/u/.bashrc", false), ".bashrc.zip");
         let several: Vec<PathBuf> = vec!["/home/u/Photos/a.jpg".into(), "/home/u/Photos/b".into()];
         assert_eq!(zip_name(&several, false), "Photos.zip");
@@ -555,10 +503,7 @@ pub(crate) mod tests {
         assert!(target(&[], false, taken(&[])).is_none());
         assert!(target(&["/".into()], true, taken(&[])).is_none());
         let apart: Vec<PathBuf> = vec!["/a/x".into(), "/b/y".into()];
-        assert!(
-            target(&apart, false, taken(&[])).is_none(),
-            "items of two folders make no zip"
-        );
+        assert!(target(&apart, false, taken(&[])).is_none(), "items of two folders make no zip");
     }
 
     #[test]
@@ -587,10 +532,7 @@ pub(crate) mod tests {
 
     #[test]
     fn the_argv_writes_a_verbose_zip_to_the_temp_name() {
-        let argv = compress_argv(
-            &["/d/-x".into(), "/d/b c".into()],
-            Path::new("/d/.b.zip.1.tmp"),
-        );
+        let argv = compress_argv(&["/d/-x".into(), "/d/b c".into()], Path::new("/d/.b.zip.1.tmp"));
         assert_eq!(
             argv,
             [
@@ -620,10 +562,7 @@ pub(crate) mod tests {
         std::fs::write(d.join("Docs/sub/b.txt"), "b").unwrap();
         std::fs::write(d.join("a.txt"), "a").unwrap();
         std::fs::write(d.join("Docs.zip"), "taken").unwrap();
-        let c = Compress {
-            paths: vec![d.join("Docs"), d.join("a.txt")],
-            zip: d.join("Docs.zip"),
-        };
+        let c = Compress { paths: vec![d.join("Docs"), d.join("a.txt")], zip: d.join("Docs.zip") };
         let m = Meter::default();
         let got = events(&c, &m, None);
         let zip = d.join("Docs (2).zip");
@@ -635,11 +574,7 @@ pub(crate) mod tests {
         let s = m.snapshot();
         assert_eq!((s.items, s.total_items), (4, 4), "Docs, sub, b.txt, a.txt");
         assert_eq!(s.total_bytes, 2, "the files' bytes");
-        let listed = std::process::Command::new("bsdtar")
-            .arg("-tf")
-            .arg(&zip)
-            .output()
-            .unwrap();
+        let listed = std::process::Command::new("bsdtar").arg("-tf").arg(&zip).output().unwrap();
         assert_eq!(
             String::from_utf8_lossy(&listed.stdout),
             "Docs/\nDocs/sub/\nDocs/sub/b.txt\na.txt\n"
@@ -661,16 +596,10 @@ pub(crate) mod tests {
             .unwrap();
         assert!(st.success(), "bsdtar made the tar");
         std::fs::write(d.join("@x"), "at").unwrap();
-        let c = Compress {
-            paths: vec![d.join("@x")],
-            zip: d.join("@x.zip"),
-        };
+        let c = Compress { paths: vec![d.join("@x")], zip: d.join("@x.zip") };
         let got = events(&c, &Meter::default(), None);
         assert!(
-            matches!(
-                &got[..],
-                [ArchiveEvent::Landed { .. }, ArchiveEvent::Finished]
-            ),
+            matches!(&got[..], [ArchiveEvent::Landed { .. }, ArchiveEvent::Finished]),
             "{got:?}"
         );
         let listed = crate::archive::list(&c.zip, &Meter::default()).unwrap();
@@ -685,10 +614,7 @@ pub(crate) mod tests {
         let file = d.join(OsStr::from_bytes(b"caf\xe9.txt"));
         std::fs::create_dir(&d).unwrap();
         std::fs::write(&file, "a").unwrap();
-        let c = Compress {
-            paths: vec![d],
-            zip: t.path().join("d.zip"),
-        };
+        let c = Compress { paths: vec![d], zip: t.path().join("d.zip") };
         events(&c, &Meter::default(), None);
         let listed = crate::archive::list(&c.zip, &Meter::default()).unwrap();
         assert_eq!(listed[1].path, file.strip_prefix(t.path()).unwrap());
@@ -708,13 +634,9 @@ pub(crate) mod tests {
             let t = tempfile::tempdir().unwrap();
             let d = t.path();
             std::fs::write(d.join("a.txt"), "a").unwrap();
-            let (_bin, path) = fake_bsdtar(&format!(
-                "{TARGET}\necho half > \"$f\"\n{said}\n{delayed}\nexit 1"
-            ));
-            let c = Compress {
-                paths: vec![d.join("a.txt")],
-                zip: d.join("a.zip"),
-            };
+            let (_bin, path) =
+                fake_bsdtar(&format!("{TARGET}\necho half > \"$f\"\n{said}\n{delayed}\nexit 1"));
+            let c = Compress { paths: vec![d.join("a.txt")], zip: d.join("a.zip") };
             let got = events(&c, &Meter::default(), Some(&path));
             let want = format!("Cannot create 'a.zip': {}.", why.trim_end_matches('.'));
             assert!(
@@ -744,10 +666,8 @@ pub(crate) mod tests {
         std::fs::write(t.path().join("z.txt"), "z").unwrap();
         let shut = ["[b].txt", "sub/a.txt", "shut"].map(|n| docs.join(n));
         shut.iter().for_each(|p| chmod(p, 0o000));
-        let c = Compress {
-            paths: vec![docs, t.path().join("z.txt")],
-            zip: t.path().join("Docs.zip"),
-        };
+        let c =
+            Compress { paths: vec![docs, t.path().join("z.txt")], zip: t.path().join("Docs.zip") };
         (t, c, shut)
     }
 
@@ -778,14 +698,9 @@ pub(crate) mod tests {
     }
 
     fn entries_of(zip: &Path) -> Vec<String> {
-        let out = std::process::Command::new("bsdtar")
-            .arg("-tf")
-            .arg(zip)
-            .output()
-            .unwrap();
-        let mut names: Vec<_> = (String::from_utf8(out.stdout).unwrap().lines())
-            .map(String::from)
-            .collect();
+        let out = std::process::Command::new("bsdtar").arg("-tf").arg(zip).output().unwrap();
+        let mut names: Vec<_> =
+            (String::from_utf8(out.stdout).unwrap().lines()).map(String::from).collect();
         names.sort();
         names
     }
@@ -798,10 +713,7 @@ pub(crate) mod tests {
         assert_eq!(asked.len(), 3);
         for (text, name) in asked.iter().zip(["[b].txt", "shut", "sub/a.txt"]) {
             let start = format!("Cannot compress 'Docs/{name}': ");
-            assert!(
-                text.starts_with(&start) && !text.contains("bsdtar"),
-                "{text}"
-            );
+            assert!(text.starts_with(&start) && !text.contains("bsdtar"), "{text}");
         }
         let [
             ArchiveEvent::Left { left, .. },
@@ -833,11 +745,7 @@ pub(crate) mod tests {
             shut.iter().for_each(|p| chmod(p, 0o755));
             m.decide(Decision::Retry);
         });
-        assert_eq!(
-            asked.len(),
-            3,
-            "each was found shut before the first question"
-        );
+        assert_eq!(asked.len(), 3, "each was found shut before the first question");
         let [ArchiveEvent::Landed { into, .. }, ArchiveEvent::Finished] = &got[..] else {
             panic!("{got:?}");
         };
@@ -870,10 +778,7 @@ pub(crate) mod tests {
         }
         let shut = ["empty", "shut"].map(|n| docs.join(n));
         shut.iter().for_each(|p| chmod(p, 0o644));
-        let mut c = Compress {
-            paths: vec![docs.clone()],
-            zip: t.path().join("Docs.zip"),
-        };
+        let mut c = Compress { paths: vec![docs.clone()], zip: t.path().join("Docs.zip") };
         let skip = |c: &Compress| answered(c, |_, m| m.decide(Decision::Skip));
         let (got, asked) = skip(&c);
         c.paths = vec![docs.join("a.txt"), shut[1].clone()];
@@ -915,18 +820,12 @@ pub(crate) mod tests {
             return;
         };
         mount.die();
-        let c = Compress {
-            paths: vec![docs],
-            zip: t.path().join("Docs.zip"),
-        };
+        let c = Compress { paths: vec![docs], zip: t.path().join("Docs.zip") };
         let (got, asked) = answered(&c, |_, m| m.decide(Decision::Skip));
         let want = "Cannot compress 'Docs/sub'. The whole folder has to be left out, as 'nas' in it cannot be read: The location is not responding.";
         assert_eq!(asked, [want]);
-        let [
-            ArchiveEvent::Left { .. },
-            ArchiveEvent::Landed { into, .. },
-            ArchiveEvent::Finished,
-        ] = &got[..]
+        let [ArchiveEvent::Left { .. }, ArchiveEvent::Landed { into, .. }, ArchiveEvent::Finished] =
+            &got[..]
         else {
             panic!("{got:?}");
         };
@@ -942,17 +841,10 @@ pub(crate) mod tests {
         crate::testfs::mkfifo(&docs.join("pipe"));
         let zip = t.path().join("Docs.zip");
         for (paths, name, held) in [
-            (
-                vec![docs.clone()],
-                "Docs/pipe",
-                Some(["Docs/", "Docs/a.txt"]),
-            ),
+            (vec![docs.clone()], "Docs/pipe", Some(["Docs/", "Docs/a.txt"])),
             (vec![docs.join("pipe")], "pipe", None),
         ] {
-            let c = Compress {
-                paths,
-                zip: zip.clone(),
-            };
+            let c = Compress { paths, zip: zip.clone() };
             let (got, asked) = answered(&c, |_, m| m.decide(Decision::Abort));
             assert!(asked.is_empty(), "{asked:?}");
             let ArchiveEvent::Left { left, .. } = &got[0] else {
@@ -979,17 +871,11 @@ pub(crate) mod tests {
         std::fs::write(d.join("shut/f.txt"), "shut").unwrap();
         std::os::unix::fs::symlink("../shut", d.join("Docs/link")).unwrap();
         std::fs::set_permissions(d.join("shut"), std::fs::Permissions::from_mode(0o000)).unwrap();
-        let c = Compress {
-            paths: vec![d.join("Docs")],
-            zip: d.join("Docs.zip"),
-        };
+        let c = Compress { paths: vec![d.join("Docs")], zip: d.join("Docs.zip") };
         let got = events(&c, &Meter::default(), None);
         std::fs::set_permissions(d.join("shut"), std::fs::Permissions::from_mode(0o755)).unwrap();
         assert!(
-            matches!(
-                &got[..],
-                [ArchiveEvent::Landed { .. }, ArchiveEvent::Finished]
-            ),
+            matches!(&got[..], [ArchiveEvent::Landed { .. }, ArchiveEvent::Finished]),
             "{got:?}"
         );
         let listed = std::process::Command::new("bsdtar")
@@ -1015,13 +901,9 @@ pub(crate) mod tests {
         let t = tempfile::tempdir().unwrap();
         let d = t.path().to_path_buf();
         std::fs::write(d.join("big"), "x").unwrap();
-        let (_bin, path) = fake_bsdtar(&format!(
-            "{TARGET}\necho half > \"$f\"\necho 'a big' >&2\nexec sleep 30"
-        ));
-        let c = Compress {
-            paths: vec![d.join("big")],
-            zip: d.join("big.zip"),
-        };
+        let (_bin, path) =
+            fake_bsdtar(&format!("{TARGET}\necho half > \"$f\"\necho 'a big' >&2\nexec sleep 30"));
+        let c = Compress { paths: vec![d.join("big")], zip: d.join("big.zip") };
         let m = Arc::new(Meter::default());
         let (tx, rx) = mpsc::channel();
         let m2 = m.clone();
@@ -1049,14 +931,9 @@ pub(crate) mod tests {
         let d = t.path().to_path_buf();
         let big = d.join("big");
         std::fs::write(&big, vec![7u8; 4 << 20]).unwrap();
-        let (_bin, path) = fake_bsdtar(&format!(
-            "{TARGET}\ncat '{}' > \"$f\"\nexec sleep 30",
-            big.display()
-        ));
-        let c = Compress {
-            paths: vec![big],
-            zip: d.join("big.zip"),
-        };
+        let (_bin, path) =
+            fake_bsdtar(&format!("{TARGET}\ncat '{}' > \"$f\"\nexec sleep 30", big.display()));
+        let c = Compress { paths: vec![big], zip: d.join("big.zip") };
         let m = Arc::new(Meter::default());
         let (tx, rx) = mpsc::channel();
         let m2 = m.clone();
@@ -1095,21 +972,11 @@ pub(crate) mod tests {
         };
         let got = events(&c, &Meter::default(), None);
         assert!(
-            matches!(
-                &got[..],
-                [ArchiveEvent::Landed { .. }, ArchiveEvent::Finished]
-            ),
+            matches!(&got[..], [ArchiveEvent::Landed { .. }, ArchiveEvent::Finished]),
             "{got:?}"
         );
-        let listed = std::process::Command::new("bsdtar")
-            .arg("-tf")
-            .arg(&c.zip)
-            .output()
-            .unwrap();
-        assert_eq!(
-            String::from_utf8_lossy(&listed.stdout),
-            "-dir/\n-dir/a.txt\n-x.txt\n@y\n"
-        );
+        let listed = std::process::Command::new("bsdtar").arg("-tf").arg(&c.zip).output().unwrap();
+        assert_eq!(String::from_utf8_lossy(&listed.stdout), "-dir/\n-dir/a.txt\n-x.txt\n@y\n");
     }
 
     #[test]
@@ -1117,16 +984,9 @@ pub(crate) mod tests {
         let t = tempfile::tempdir().unwrap();
         let d = t.path();
         std::os::unix::fs::symlink("./a.txt", d.join("-link")).unwrap();
-        let c = Compress {
-            paths: vec![d.join("-link")],
-            zip: d.join("z.zip"),
-        };
+        let c = Compress { paths: vec![d.join("-link")], zip: d.join("z.zip") };
         events(&c, &Meter::default(), None);
-        let listed = std::process::Command::new("bsdtar")
-            .arg("-tvf")
-            .arg(&c.zip)
-            .output()
-            .unwrap();
+        let listed = std::process::Command::new("bsdtar").arg("-tvf").arg(&c.zip).output().unwrap();
         let listed = String::from_utf8_lossy(&listed.stdout);
         assert!(listed.trim_end().ends_with(" -link -> ./a.txt"), "{listed}");
     }
@@ -1138,10 +998,7 @@ pub(crate) mod tests {
         std::fs::create_dir(d.join("Docs")).unwrap();
         std::fs::write(d.join("Docs/back\\slash.txt"), "b").unwrap();
         std::fs::write(d.join("a.txt"), "a").unwrap();
-        let c = Compress {
-            paths: vec![d.join("Docs"), d.join("a.txt")],
-            zip: d.join("Docs.zip"),
-        };
+        let c = Compress { paths: vec![d.join("Docs"), d.join("a.txt")], zip: d.join("Docs.zip") };
         let got = events(&c, &Meter::default(), None);
         assert!(
             matches!(&got[..], [ArchiveEvent::Failed { text, .. }, ArchiveEvent::Finished]
@@ -1168,10 +1025,7 @@ pub(crate) mod tests {
         assert!(st.success(), "bsdtar made the zip");
         let listed = crate::archive::list(&zip, &Meter::default()).unwrap();
         let listed: Vec<_> = (listed.iter()).map(|e| e.path.clone()).collect();
-        assert!(
-            listed.contains(&PathBuf::from("back/slash.txt")),
-            "{listed:?}"
-        );
+        assert!(listed.contains(&PathBuf::from("back/slash.txt")), "{listed:?}");
     }
 
     #[test]
@@ -1181,10 +1035,7 @@ pub(crate) mod tests {
         std::fs::create_dir(&d).unwrap();
         std::fs::write(d.join("a.txt"), "a").unwrap();
         std::fs::set_permissions(&d, std::fs::Permissions::from_mode(0o555)).unwrap();
-        let c = Compress {
-            paths: vec![d.join("a.txt")],
-            zip: d.join("a.zip"),
-        };
+        let c = Compress { paths: vec![d.join("a.txt")], zip: d.join("a.zip") };
         let got = events(&c, &Meter::default(), None);
         std::fs::set_permissions(&d, std::fs::Permissions::from_mode(0o755)).unwrap();
         assert!(

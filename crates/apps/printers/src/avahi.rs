@@ -23,10 +23,7 @@ pub fn device(s: &Service) -> Option<Device> {
         .iter()
         .filter_map(|(k, v)| Some(format!("{}:{v};", k.strip_prefix("usb_")?.to_uppercase())))
         .collect();
-    let make = s
-        .get("usb_mfg")
-        .or_else(|| s.get("usb_manu"))
-        .or_else(|| s.get("usb_manufacturer"));
+    let make = s.get("usb_mfg").or_else(|| s.get("usb_manu")).or_else(|| s.get("usb_manufacturer"));
     let model = s.get("usb_mdl").or_else(|| s.get("usb_model"));
     let make_model = match (make, model) {
         (Some(m), Some(d)) if d.starts_with(m) => d.to_string(),
@@ -35,8 +32,7 @@ pub fn device(s: &Service) -> Option<Device> {
             .get("ty")
             .map(|t| t.split(',').next().unwrap_or(t).to_string())
             .or_else(|| {
-                s.get("product")
-                    .map(|p| p.trim_start_matches('(').trim_end_matches(')').into())
+                s.get("product").map(|p| p.trim_start_matches('(').trim_end_matches(')').into())
             })
             .unwrap_or_default(),
     };
@@ -158,11 +154,8 @@ mod tests {
                 name: format!("Silent {i}"),
                 at: None,
             });
-            let lab = Announced {
-                kind: "_ipp._tcp",
-                name: "Lab".into(),
-                at: Some(("10.0.0.9", 631)),
-            };
+            let lab =
+                Announced { kind: "_ipp._tcp", name: "Lab".into(), at: Some(("10.0.0.9", 631)) };
             Daemon::serve(&avahi, silent.chain([lab]).collect()).await;
             (avahi, testbus::connect(&bus.1).await)
         });
@@ -177,9 +170,7 @@ mod tests {
             });
         });
         let listed = std::iter::from_fn(|| {
-            posted
-                .recv_timeout(end.saturating_duration_since(Instant::now()))
-                .ok()
+            posted.recv_timeout(end.saturating_duration_since(Instant::now())).ok()
         })
         .any(|d| d.iter().any(|d| d.info == "Lab"));
         assert!(
@@ -220,25 +211,16 @@ mod tests {
 
     #[test]
     fn a_service_without_usb_keys_takes_its_model_from_ty_or_product() {
-        let d = device(&announced(
-            "Lab",
-            "_pdl-datastream._tcp",
-            &["ty=Brother HL-L2350DW series"],
-            0,
-        ))
-        .expect("a network printer");
+        let d =
+            device(&announced("Lab", "_pdl-datastream._tcp", &["ty=Brother HL-L2350DW series"], 0))
+                .expect("a network printer");
         assert_eq!(d.uri, "dnssd://Lab._pdl-datastream._tcp.local/");
         assert_eq!(d.make_model, "Brother HL-L2350DW series");
         assert!(!d.driverless(), "a raw socket printer needs a driver");
         assert_eq!(d.maker(), "Brother");
 
-        let d = device(&announced(
-            "Lab",
-            "_printer._tcp",
-            &["product=(Laser 9)"],
-            0,
-        ))
-        .expect("a network printer");
+        let d = device(&announced("Lab", "_printer._tcp", &["product=(Laser 9)"], 0))
+            .expect("a network printer");
         assert_eq!(d.make_model, "Laser 9");
         assert_eq!(d.device_id, "");
     }
@@ -247,14 +229,8 @@ mod tests {
     fn a_shared_cups_queue_has_the_cups_path_and_this_computers_own_is_left_out() {
         let shared = &["printer-type=0x809046", "UUID=u1"];
         let d = device(&announced("Hall @ desk", "_ipp._tcp", shared, 0)).expect("a shared queue");
-        assert_eq!(
-            d.uri,
-            "dnssd://Hall%20%40%20desk._ipp._tcp.local/cups?uuid=u1"
-        );
-        assert_eq!(
-            device(&announced("Hall", "_ipp._tcp", shared, bus::LOCAL)),
-            None
-        );
+        assert_eq!(d.uri, "dnssd://Hall%20%40%20desk._ipp._tcp.local/cups?uuid=u1");
+        assert_eq!(device(&announced("Hall", "_ipp._tcp", shared, bus::LOCAL)), None);
         assert!(
             device(&announced("Hall", "_ipp._tcp", &["UUID=u1"], bus::LOCAL)).is_some(),
             "a printer announced from this computer that is not a cupsd queue is listed"

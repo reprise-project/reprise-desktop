@@ -25,16 +25,11 @@ fn mask(d: i32, cover: impl Fn(f64, f64, f64) -> f64) -> Canvas {
 }
 
 fn tools(d: i32) -> Vec<Tool> {
-    let tool = |name: &str, glyph: Canvas| Tool {
-        name: name.into(),
-        glyph: Some(glyph),
-    };
+    let tool = |name: &str, glyph: Canvas| Tool { name: name.into(), glyph: Some(glyph) };
     vec![
         tool(
             "Pencil",
-            mask(d, |x, y, k| {
-                stroke(x, y, &[(3.0 * k, 13.0 * k), (13.0 * k, 3.0 * k)], 2.0 * k)
-            }),
+            mask(d, |x, y, k| stroke(x, y, &[(3.0 * k, 13.0 * k), (13.0 * k, 3.0 * k)], 2.0 * k)),
         ),
         tool(
             "Brush",
@@ -64,9 +59,7 @@ fn tools(d: i32) -> Vec<Tool> {
         ),
         tool(
             "Line",
-            mask(d, |x, y, k| {
-                stroke(x, y, &[(2.0 * k, 14.0 * k), (14.0 * k, 2.0 * k)], 1.0 * k)
-            }),
+            mask(d, |x, y, k| stroke(x, y, &[(2.0 * k, 14.0 * k), (14.0 * k, 2.0 * k)], 1.0 * k)),
         ),
         tool(
             "Rectangle",
@@ -91,12 +84,7 @@ fn sizes(d: i32) -> Vec<Choice> {
         .map(|w| Choice {
             name: format!("{w} px"),
             glyph: Some(mask(d, move |x, y, k| {
-                stroke(
-                    x,
-                    y,
-                    &[(2.0 * k, 8.0 * k), (14.0 * k, 8.0 * k)],
-                    f64::from(w) * k,
-                )
+                stroke(x, y, &[(2.0 * k, 8.0 * k), (14.0 * k, 8.0 * k)], f64::from(w) * k)
             })),
         })
         .collect()
@@ -136,10 +124,8 @@ fn colours() -> Palette {
 
 /// The outline is of a drag that grows the sheet.
 pub fn render(scale: i32) -> Canvas {
-    let dark = reprisekit::glass::Settings {
-        mode: reprisekit::glass::Mode::Dark,
-        ..Default::default()
-    };
+    let dark =
+        reprisekit::glass::Settings { mode: reprisekit::glass::Mode::Dark, ..Default::default() };
     let looks: [Theme; 4] = [
         interfaces::classic(),
         theme_for(Interface::Blue),
@@ -171,12 +157,7 @@ pub fn render(scale: i32) -> Canvas {
         let x = GAP + i as i32 * (cell_w + GAP);
         let lay = toolbox::layout(&tb, Rect::new(x, GAP, toolbox::width(1), box_h));
         toolbox::draw(&mut c, &p, &tb, &lay);
-        let strip = Rect::new(
-            x + toolbox::width(1) + GAP,
-            GAP,
-            STRIP_W,
-            palette::height(1),
-        );
+        let strip = Rect::new(x + toolbox::width(1) + GAP, GAP, STRIP_W, palette::height(1));
         let lay = palette::layout(&pal, strip);
         palette::draw(&mut c, &p, &pal, &lay);
         let view = Rect::new(strip.x, strip.bottom() + GAP, STRIP_W, VIEW_H);

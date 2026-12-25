@@ -6,12 +6,7 @@ use reprisekit::controls::listview;
 use reprisekit::controls::menu::MenuItem;
 use reprisekit::textedit::keysym;
 
-const LISTS: [Page; 4] = [
-    Page::Applications,
-    Page::Processes,
-    Page::Services,
-    Page::Networking,
-];
+const LISTS: [Page; 4] = [Page::Applications, Page::Processes, Page::Services, Page::Networking];
 
 fn titles(t: &TaskMgr) -> Vec<String> {
     let cols = match t.page() {
@@ -60,17 +55,7 @@ fn pointer(t: &mut TaskMgr, ctx: &mut Ctx, p: PointerInput) {
 fn press(t: &mut TaskMgr, ctx: &mut Ctx, (x, y): (i32, i32), button: u32) {
     let mods = Mods::default();
     let time = 0;
-    pointer(
-        t,
-        ctx,
-        PointerInput::Press {
-            x,
-            y,
-            button,
-            time,
-            mods,
-        },
-    );
+    pointer(t, ctx, PointerInput::Press { x, y, button, time, mods });
 }
 
 /// Drags title `from` to column `edge`'s right edge, dropping it there when `drop`.
@@ -99,10 +84,7 @@ fn a_header_menu_row_hides_its_column_on_every_list_and_the_pick_is_kept() {
         let before = titles(&t);
         let (edges, y) = edges(&mut t, &ctx);
         press(&mut t, &mut ctx, (edges[1] - 10, y), BTN_RIGHT);
-        assert!(
-            t.popup.is_some(),
-            "{page:?}: a right click on a title opens it"
-        );
+        assert!(t.popup.is_some(), "{page:?}: a right click on a title opens it");
         // The first row, the list's first column, greys; Down lands on the second.
         for k in [keysym::DOWN, keysym::RETURN] {
             t.event(MAIN, key(k), &mut ctx);
@@ -115,22 +97,14 @@ fn a_header_menu_row_hides_its_column_on_every_list_and_the_pick_is_kept() {
         let rows = selectcols::header_rows(page, &shown);
         assert!(rows[0].shown && rows[0].toggles.is_none());
         assert!(rows[..shown.len()].iter().all(|r| r.shown));
-        assert!(
-            rows[shown.len()..]
-                .iter()
-                .all(|r| !r.shown && r.toggles.is_some())
-        );
+        assert!(rows[shown.len()..].iter().all(|r| !r.shown && r.toggles.is_some()));
     }
     let mut again = services_mgr(&mut ctx);
     again.restore(path);
     for page in LISTS {
         open(&mut t, &mut ctx, page);
         open(&mut again, &mut ctx, page);
-        assert_eq!(
-            titles(&again),
-            titles(&t),
-            "{page:?}: a restart keeps the pick"
-        );
+        assert_eq!(titles(&again), titles(&t), "{page:?}: a restart keeps the pick");
     }
 }
 
@@ -138,23 +112,11 @@ fn a_header_menu_row_hides_its_column_on_every_list_and_the_pick_is_kept() {
 fn a_hidden_column_shown_again_from_the_header_menu_goes_last() {
     let mut ctx = ctx();
     let mut t = services_mgr(&mut ctx);
-    t.header_act(
-        HeaderAct::Toggle(PickCol::Svc(SvcCol::Description)),
-        &mut ctx,
-    );
-    t.header_act(
-        HeaderAct::Toggle(PickCol::Svc(SvcCol::Description)),
-        &mut ctx,
-    );
+    t.header_act(HeaderAct::Toggle(PickCol::Svc(SvcCol::Description)), &mut ctx);
+    t.header_act(HeaderAct::Toggle(PickCol::Svc(SvcCol::Description)), &mut ctx);
     assert_eq!(
         t.svc.cols,
-        [
-            SvcCol::Name,
-            SvcCol::Status,
-            SvcCol::Startup,
-            SvcCol::Group,
-            SvcCol::Description
-        ]
+        [SvcCol::Name, SvcCol::Status, SvcCol::Startup, SvcCol::Group, SvcCol::Description]
     );
     let cells = &t.svc.list.view.rows[0].cells;
     assert_eq!(cells[4], "pipewire.service described", "the cells follow");
@@ -191,11 +153,7 @@ fn a_title_dragged_on_applications_services_or_networking_moves_its_column_and_e
         t.event(MAIN, key(keysym::ESCAPE), &mut ctx);
         let x = 0;
         let (y, button, mods) = (0, BTN_LEFT, Mods::default());
-        pointer(
-            &mut t,
-            &mut ctx,
-            PointerInput::Release { x, y, button, mods },
-        );
+        pointer(&mut t, &mut ctx, PointerInput::Release { x, y, button, mods });
         assert_eq!(titles(&t), want, "{page:?}: Esc moved nothing");
     }
     let mut again = services_mgr(&mut ctx);
@@ -203,11 +161,7 @@ fn a_title_dragged_on_applications_services_or_networking_moves_its_column_and_e
     for page in [Page::Applications, Page::Services, Page::Networking] {
         open(&mut t, &mut ctx, page);
         open(&mut again, &mut ctx, page);
-        assert_eq!(
-            titles(&again),
-            titles(&t),
-            "{page:?}: a restart keeps the order"
-        );
+        assert_eq!(titles(&again), titles(&t), "{page:?}: a restart keeps the order");
     }
 }
 
@@ -248,24 +202,11 @@ fn a_column_keeps_its_width_through_a_move_and_a_toggle() {
     t.move_list_column(Page::Services, 4, 1, &mut ctx);
     assert_eq!(
         t.svc.cols,
-        [
-            SvcCol::Name,
-            SvcCol::Group,
-            SvcCol::Description,
-            SvcCol::Status,
-            SvcCol::Startup
-        ]
+        [SvcCol::Name, SvcCol::Group, SvcCol::Description, SvcCol::Status, SvcCol::Startup]
     );
     assert_eq!(width(&t, SvcCol::Status), 111, "a move keeps Status' width");
-    assert_eq!(
-        width(&t, SvcCol::Group),
-        SvcCol::Group.width(),
-        "Group keeps its own width"
-    );
-    t.header_act(
-        HeaderAct::Toggle(PickCol::Svc(SvcCol::Description)),
-        &mut ctx,
-    );
+    assert_eq!(width(&t, SvcCol::Group), SvcCol::Group.width(), "Group keeps its own width");
+    t.header_act(HeaderAct::Toggle(PickCol::Svc(SvcCol::Description)), &mut ctx);
     assert_eq!(width(&t, SvcCol::Status), 111, "a toggle keeps it too");
 }
 
@@ -283,11 +224,7 @@ fn description_fills_again_when_shown_and_a_dragged_last_column_keeps_its_width(
     t.svc.list.view.columns[last].width = 111;
     t.move_list_column(Page::Services, 2, 3, &mut ctx);
     pages::follow_form(&mut t, &ctx);
-    assert_eq!(
-        width(&t, SvcCol::Group),
-        111,
-        "a move keeps Group's dragged width"
-    );
+    assert_eq!(width(&t, SvcCol::Group), 111, "a move keeps Group's dragged width");
     let toggle = || HeaderAct::Toggle(PickCol::Svc(SvcCol::Description));
     t.header_act(toggle(), &mut ctx);
     pages::follow_form(&mut t, &ctx);
@@ -404,19 +341,13 @@ fn networking_s_optional_columns_and_check_boxes_are_kept_and_an_old_file_loads_
     let mut ctx = ctx();
     let mut t = loaded(&mut ctx);
     t.restore(path.clone());
-    t.take(
-        crate::netpage::tests::with_net(crate::tests::snapshot()),
-        &mut ctx,
-    );
+    t.take(crate::netpage::tests::with_net(crate::tests::snapshot()), &mut ctx);
     open(&mut t, &mut ctx, Page::Networking);
     for c in [NetCol::Rtt, NetCol::RemoteHost] {
         t.header_act(HeaderAct::Toggle(PickCol::Net(c)), &mut ctx);
     }
     assert_eq!(titles(&t)[10..], ["Round Trip", "Remote Host"]);
-    assert_eq!(
-        t.net.list.view.rows[0].cells[10], "24.0 ms",
-        "the cells follow"
-    );
+    assert_eq!(t.net.list.view.rows[0].cells[10], "24.0 ms", "the cells follow");
     t.event(MAIN, crate::tests::alt('l'), &mut ctx);
     t.event(MAIN, crate::tests::alt('g'), &mut ctx);
     let mut again = loaded(&mut ctx);

@@ -102,11 +102,7 @@ pub struct TabStrip {
 
 impl TabStrip {
     pub fn new(labels: &[&str], open: usize) -> TabStrip {
-        TabStrip::with_mode(
-            labels.iter().map(|s| s.to_string()).collect(),
-            open,
-            Mode::Sheet,
-        )
+        TabStrip::with_mode(labels.iter().map(|s| s.to_string()).collect(), open, Mode::Sheet)
     }
 
     pub fn document(labels: Vec<String>, open: usize) -> TabStrip {
@@ -183,11 +179,7 @@ impl TabStrip {
     }
 
     pub fn press_arrow(&mut self, l: &DocLayout, forward: bool) {
-        self.press(if forward {
-            DocHit::Forward
-        } else {
-            DocHit::Back
-        });
+        self.press(if forward { DocHit::Forward } else { DocHit::Back });
         self.scroll_tabs(l, forward);
     }
 
@@ -276,11 +268,7 @@ impl TabStrip {
         if n < 2 {
             return false;
         }
-        self.open = if backwards {
-            (self.open + n - 1) % n
-        } else {
-            (self.open + 1) % n
-        };
+        self.open = if backwards { (self.open + n - 1) % n } else { (self.open + 1) % n };
         true
     }
 
@@ -322,10 +310,7 @@ fn rows(widths: &[i32], width: i32) -> Vec<std::ops::Range<usize>> {
         even.push(start..start + len);
         start += len;
     }
-    if even
-        .iter()
-        .all(|row| widths[row.clone()].iter().sum::<i32>() <= room)
-    {
+    if even.iter().all(|row| widths[row.clone()].iter().sum::<i32>() <= room) {
         even
     } else {
         greedy
@@ -334,11 +319,7 @@ fn rows(widths: &[i32], width: i32) -> Vec<std::ops::Range<usize>> {
 
 /// At 100% text the page under a strip at `y` starts at `y + 20 + ROW_H * (rows - 1)`.
 pub fn row_count(text: &TextRenderer, px: u32, strip: &TabStrip, width: i32) -> usize {
-    let widths: Vec<i32> = strip
-        .labels
-        .iter()
-        .map(|l| text.measure(l, false, px) + PAD)
-        .collect();
+    let widths: Vec<i32> = strip.labels.iter().map(|l| text.measure(l, false, px) + PAD).collect();
     rows(&widths, width).len()
 }
 
@@ -353,11 +334,7 @@ pub fn layout(
     width: i32,
     u: TextUnits,
 ) -> Vec<Rect> {
-    let widths: Vec<i32> = strip
-        .labels
-        .iter()
-        .map(|l| text.measure(l, false, px) + PAD)
-        .collect();
+    let widths: Vec<i32> = strip.labels.iter().map(|l| text.measure(l, false, px) + PAD).collect();
     place(&widths, strip.open, x, y, width, u.len(TAB_H))
 }
 
@@ -421,33 +398,11 @@ pub fn draw(
         let (r, label) = (&tabs[i], &strip.labels[i]);
         if i != strip.open {
             let hot = strip.hot == Some(i);
-            draw_tab(
-                c,
-                text,
-                p,
-                r.scaled(s),
-                label,
-                false,
-                hot,
-                true,
-                page.scaled(s),
-                px,
-            );
+            draw_tab(c, text, p, r.scaled(s), label, false, hot, true, page.scaled(s), px);
         }
     }
     if let (Some(r), Some(label)) = (tabs.get(strip.open), strip.labels.get(strip.open)) {
-        draw_tab(
-            c,
-            text,
-            p,
-            r.scaled(s),
-            label,
-            true,
-            false,
-            true,
-            page.scaled(s),
-            px,
-        );
+        draw_tab(c, text, p, r.scaled(s), label, true, false, true, page.scaled(s), px);
         if strip.focused && cues {
             draw_tab_focus(c, p, focus_ring(*r).scaled(s));
         }
@@ -461,14 +416,8 @@ pub fn access(
     parent: NodeId,
     key: impl std::hash::Hash,
 ) -> Vec<NodeId> {
-    let all = tabs.iter().fold(None, |u: Option<Rect>, r| {
-        Some(u.map_or(*r, |u| u.union(r)))
-    });
-    let list = tree.push(
-        parent,
-        key,
-        access::node(Role::TabList, all.unwrap_or_default()),
-    );
+    let all = tabs.iter().fold(None, |u: Option<Rect>, r| Some(u.map_or(*r, |u| u.union(r))));
+    let list = tree.push(parent, key, access::node(Role::TabList, all.unwrap_or_default()));
     strip
         .labels
         .iter()
@@ -529,11 +478,7 @@ pub fn doc_layout(
     let top = area.y + 2;
     let width = |i: i32| w + i32::from(i < odd);
     let arrow = u.len(ARROW);
-    let arrows_w = if (0..n).map(width).sum::<i32>() > room {
-        2 * arrow
-    } else {
-        0
-    };
+    let arrows_w = if (0..n).map(width).sum::<i32>() > room { 2 * arrow } else { 0 };
     let limit = area.right() - 2 - adder_w - arrows_w;
     let fits = |from: i32, to: i32| area.x + 2 + (from..to).map(width).sum::<i32>() + 2 <= limit;
     let open = (strip.open as i32).min(n - 1);
@@ -558,11 +503,7 @@ pub fn doc_layout(
         let w = width(i);
         let slot = Rect::new(x, top, w, tab_h);
         let lift = if i as usize == strip.open { 2 } else { 0 };
-        tabs.push(if lift > 0 {
-            Rect::new(x - 2, area.y, w + 4, tab_h + 2)
-        } else {
-            slot
-        });
+        tabs.push(if lift > 0 { Rect::new(x - 2, area.y, w + 4, tab_h + 2) } else { slot });
         closes.push(Rect::new(
             slot.right() - 3 - close,
             slot.y + 1 + (tab_h - 1 - close) / 2 - lift,
@@ -574,12 +515,7 @@ pub fn doc_layout(
     let ax = x.min(limit);
     let arrows = (arrows_w > 0).then(|| {
         let r = |i: i32| {
-            Rect::new(
-                limit + adder_w + i * arrow,
-                top + (tab_h - arrow) / 2,
-                arrow,
-                arrow,
-            )
+            Rect::new(limit + adder_w + i * arrow, top + (tab_h - arrow) / 2, arrow, arrow)
         };
         [(r(0), first > 0), (r(1), first < last_first)]
     });
@@ -639,10 +575,7 @@ pub fn doc_draw(
     let glass = glass_tabs(p, on_glass);
     let lip_y = l.area.y + l.area.height - DOC_LIP;
     let lip = Rect::new(l.area.x, lip_y, l.area.width, DOC_LIP);
-    let ground = p
-        .look
-        .style()
-        .filter(|st| st.part(Part::DocStrip).is_some());
+    let ground = p.look.style().filter(|st| st.part(Part::DocStrip).is_some());
     // The open tab runs down to `meet`: the whole lip, or only a DocStrip's line, leaving its
     // page row whole.
     let meet = match ground {
@@ -672,9 +605,7 @@ pub fn doc_draw(
             close_ptr: close,
             glyph: l.glyph,
         };
-        c.with_clip(row, |c| {
-            draw_doc_tab(c, text, p, &t, meet.scaled(s), glass, px)
-        });
+        c.with_clip(row, |c| draw_doc_tab(c, text, p, &t, meet.scaled(s), glass, px));
     };
     for i in (0..l.tabs.len().min(strip.labels.len()))
         .filter(|&i| i != strip.open && Some(i) != dragged && !l.tabs[i].is_empty())
@@ -755,17 +686,9 @@ pub fn doc_access(
             id
         })
         .collect();
-    tree.push(
-        list,
-        "add",
-        access::named(Role::Button, l.add, &tr!("tabstrip-new-tab")),
-    );
+    tree.push(list, "add", access::named(Role::Button, l.add, &tr!("tabstrip-new-tab")));
     if !l.menu.is_empty() {
-        tree.push(
-            list,
-            "menu",
-            access::named(Role::Button, l.menu, &tr!("tabstrip-new-tab-menu")),
-        );
+        tree.push(list, "menu", access::named(Role::Button, l.menu, &tr!("tabstrip-new-tab-menu")));
     }
     if let Some([(back, b), (on, f)]) = l.arrows {
         for (key, r, can, name) in [
@@ -855,16 +778,7 @@ mod tests {
         let mut c = Canvas::new(420, 100);
         c.fill_rect(c.bounds(), cs.button_face);
         crate::look::widgets::draw_page(&mut c, &classic_paint(cs, 1), page);
-        draw(
-            &mut c,
-            &text,
-            &classic_paint(cs, 1),
-            &strip,
-            &tabs,
-            page,
-            false,
-            11,
-        );
+        draw(&mut c, &text, &classic_paint(cs, 1), &strip, &tabs, page, false, 11);
         assert_eq!(c.get(10, 18), cs.button_hilight.argb());
         assert_eq!(c.get(148, 18), cs.button_shadow.argb());
         assert_eq!(c.get(149, 18), cs.button_dk_shadow.argb());
@@ -903,23 +817,11 @@ mod tests {
         let mut c = Canvas::new(404, 160);
         c.fill_rect(c.bounds(), cs.button_face);
         crate::look::widgets::draw_page(&mut c, &classic_paint(cs, 1), page);
-        draw(
-            &mut c,
-            &text,
-            &classic_paint(cs, 1),
-            &strip,
-            &tabs,
-            page,
-            false,
-            11,
-        );
+        draw(&mut c, &text, &classic_paint(cs, 1), &strip, &tabs, page, false, 11);
         let open = tabs[1];
         assert_eq!(c.get(open.x + 5, 49), cs.button_face.argb());
         assert_eq!(c.get(tabs[0].x + 5, 49), cs.button_hilight.argb());
-        assert_eq!(
-            c.get(open.right() - 2, open.y + 1),
-            cs.button_dk_shadow.argb()
-        );
+        assert_eq!(c.get(open.right() - 2, open.y + 1), cs.button_dk_shadow.argb());
         assert_eq!(c.get(open.right() - 1, open.y + 1), cs.button_face.argb());
         assert_eq!(c.get(open.x, open.y + 5), cs.button_hilight.argb());
     }
@@ -935,16 +837,7 @@ mod tests {
         let mut c = Canvas::new(404, 160);
         c.fill_rect(c.bounds(), cs.button_face);
         crate::look::widgets::draw_page(&mut c, &classic_paint(cs, 1), page);
-        draw(
-            &mut c,
-            &text,
-            &classic_paint(cs, 1),
-            &strip,
-            &tabs,
-            page,
-            false,
-            11,
-        );
+        draw(&mut c, &text, &classic_paint(cs, 1), &strip, &tabs, page, false, 11);
         let baseline = |r: Rect| {
             (r.y..r.bottom())
                 .filter(|&y| (r.x + 3..r.right() - 3).any(|x| c.get(x, y) == cs.button_text.argb()))
@@ -1019,11 +912,8 @@ mod tests {
             );
             let face = interfaces::theme_for(i).colors.button_face.argb() & 0xFF_FFFF;
             for (x, y) in dots(ring) {
-                let want = if i == Interface::Classic {
-                    0xFF00_0000
-                } else {
-                    plain.get(x, y) ^ face
-                };
+                let want =
+                    if i == Interface::Classic { 0xFF00_0000 } else { plain.get(x, y) ^ face };
                 assert_eq!(lit.get(x, y), want, "{i:?}: the dot at ({x}, {y})");
             }
         }
@@ -1036,10 +926,7 @@ mod tests {
         assert_eq!(lit.get(open.x + 4, open.y + 3), 0xFF00_0000);
         assert_eq!(lit.get(open.x + 3, open.y + 4), 0xFF00_0000);
         let (plain, _) = strip_in(Interface::Classic, 1, false, true);
-        assert_eq!(
-            lit.get(open.x + 3, open.y + 3),
-            plain.get(open.x + 3, open.y + 3)
-        );
+        assert_eq!(lit.get(open.x + 3, open.y + 3), plain.get(open.x + 3, open.y + 3));
         let (lit, open) = strip_in(Interface::Glass, 1, true, true);
         assert_eq!(lit.get(open.x + 4, open.y + 3), 0xFF10_1110);
     }
@@ -1047,14 +934,8 @@ mod tests {
     #[test]
     fn the_ring_at_paint_scale_2_is_its_scale_1_ring_doubled() {
         for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
-            let one = diff(
-                &strip_in(i, 1, false, true).0,
-                &strip_in(i, 1, true, true).0,
-            );
-            let two = diff(
-                &strip_in(i, 2, false, true).0,
-                &strip_in(i, 2, true, true).0,
-            );
+            let one = diff(&strip_in(i, 1, false, true).0, &strip_in(i, 1, true, true).0);
+            let two = diff(&strip_in(i, 2, false, true).0, &strip_in(i, 2, true, true).0);
             let mut doubled: Vec<(i32, i32)> = one
                 .iter()
                 .flat_map(|&(x, y)| {
@@ -1086,10 +967,7 @@ mod tests {
             let slot_y = if i == 4 { area.y } else { area.y + 2 };
             assert_eq!(r.y, slot_y, "tab {i} stays on the one row");
             let slot_w = if i == 4 { r.width - 4 } else { r.width };
-            assert!(
-                slot_w >= DOC_MIN,
-                "tab {i} is {slot_w} px, under the minimum"
-            );
+            assert!(slot_w >= DOC_MIN, "tab {i} is {slot_w} px, under the minimum");
         }
         let adder = l.add.union(&l.menu);
         assert!(
@@ -1103,21 +981,13 @@ mod tests {
     fn doc_tabs_share_width() {
         let (text, px) = doc_text();
         let strip = TabStrip::document(
-            vec![
-                "~/projects".into(),
-                "htop".into(),
-                "a much longer title".into(),
-            ],
+            vec!["~/projects".into(), "htop".into(), "a much longer title".into()],
             0,
         );
         let wide = doc_layout(&text, px, &strip, Rect::new(0, 0, 600, 22), TextUnits::ONE);
         let narrow = doc_layout(&text, px, &strip, Rect::new(0, 0, 300, 22), TextUnits::ONE);
         let slot = |l: &DocLayout, i: usize| {
-            if i == 0 {
-                l.tabs[i].width - 4
-            } else {
-                l.tabs[i].width
-            }
+            if i == 0 { l.tabs[i].width - 4 } else { l.tabs[i].width }
         };
         for l in [&wide, &narrow] {
             let ws: Vec<i32> = (0..3).map(|i| slot(l, i)).collect();
@@ -1125,17 +995,9 @@ mod tests {
             assert!(hi - lo <= 1, "widths {ws:?} within 1 px of each other");
             assert!(hi <= DOC_MAX, "widths {ws:?} capped at {DOC_MAX}");
         }
-        assert_eq!(
-            slot(&wide, 1),
-            DOC_MAX,
-            "600 px holds three tabs at the maximum"
-        );
+        assert_eq!(slot(&wide, 1), DOC_MAX, "600 px holds three tabs at the maximum");
         assert!(slot(&narrow, 1) < DOC_MAX, "300 px shares its room out");
-        assert_eq!(
-            wide.add.x,
-            wide.tabs[2].right(),
-            "the adder follows the last tab"
-        );
+        assert_eq!(wide.add.x, wide.tabs[2].right(), "the adder follows the last tab");
     }
 
     #[test]
@@ -1145,10 +1007,7 @@ mod tests {
         assert_eq!(strip.open, 3);
         assert_eq!(strip.labels, ["tab 0", "tab 2", "tab 3", "tab 1", "tab 4"]);
         strip.move_tab(4, 0);
-        assert_eq!(
-            strip.open, 4,
-            "the open tab moves right as one lands before it"
-        );
+        assert_eq!(strip.open, 4, "the open tab moves right as one lands before it");
         strip.move_tab(0, 4);
         assert_eq!(strip.open, 3, "and back left as one leaves from before it");
         assert_eq!(strip.labels[strip.open], "tab 1");
@@ -1160,15 +1019,9 @@ mod tests {
         let strip = TabStrip::document(labels(4), 0);
         let l = doc_layout(&text, px, &strip, Rect::new(0, 0, 600, 22), TextUnits::ONE);
         let b = l.closes[2];
-        assert!(
-            l.tabs[2].contains(b.x, b.y),
-            "the close box lies on its tab"
-        );
+        assert!(l.tabs[2].contains(b.x, b.y), "the close box lies on its tab");
         assert_eq!(doc_hit(&l, b.x + 6, b.y + 6), DocHit::Close(2));
-        assert_eq!(
-            doc_hit(&l, l.tabs[2].x + 4, l.tabs[2].y + 8),
-            DocHit::Tab(2)
-        );
+        assert_eq!(doc_hit(&l, l.tabs[2].x + 4, l.tabs[2].y + 8), DocHit::Tab(2));
         assert_eq!(doc_hit(&l, l.add.x + 4, l.add.y + 8), DocHit::Add);
         assert_eq!(doc_hit(&l, l.menu.x + 4, l.menu.y + 8), DocHit::Menu);
         assert_eq!(doc_hit(&l, l.menu.right(), 10), DocHit::Empty);
@@ -1188,10 +1041,7 @@ mod tests {
             l.add.x
         );
         assert_eq!(doc_hit(&l, open.x + 6, open.y + 8), DocHit::Tab(29));
-        assert!(
-            l.tabs[0].is_empty() && l.closes[0].is_empty(),
-            "the leading tabs scroll off"
-        );
+        assert!(l.tabs[0].is_empty() && l.closes[0].is_empty(), "the leading tabs scroll off");
         assert!(!l.tabs[28].is_empty(), "the tab before the open one shows");
         strip.open = 0;
         let first = doc_layout(&text, px, &strip, area, TextUnits::ONE);
@@ -1239,10 +1089,7 @@ mod tests {
         assert_eq!((back.width, back.height), (ARROW, ARROW));
         assert_eq!(on.right(), area.right() - 2, "the arrows end the strip");
         assert_eq!(on.x, back.right());
-        assert!(
-            l.menu.right() <= back.x,
-            "the adder stays left of the arrows"
-        );
+        assert!(l.menu.right() <= back.x, "the adder stays left of the arrows");
         assert!(!b && f, "only forward moves from the first tab");
         assert_eq!(doc_hit(&l, back.x + 4, back.y + 4), DocHit::Back);
         assert_eq!(doc_hit(&l, on.x + 4, on.y + 4), DocHit::Forward);
@@ -1251,14 +1098,8 @@ mod tests {
         while strip.scroll_tabs(&l, true) {
             l = doc_layout(&text, px, &strip, area, TextUnits::ONE);
         }
-        assert!(
-            l.first > 0 && l.tabs[0].is_empty(),
-            "the arrows may scroll the open tab off"
-        );
-        assert!(
-            l.tabs[11].right() <= l.add.x,
-            "forward stops once the last tab shows"
-        );
+        assert!(l.first > 0 && l.tabs[0].is_empty(), "the arrows may scroll the open tab off");
+        assert!(l.tabs[11].right() <= l.add.x, "forward stops once the last tab shows");
         assert_eq!(l.arrows.map(|a| (a[0].1, a[1].1)), Some((true, false)));
         strip.open = 1;
         let off = doc_layout(&text, px, &strip, area, TextUnits::ONE);
@@ -1315,11 +1156,7 @@ mod tests {
         strip.open = 7;
         let l = lay(&strip);
         let r = l.tabs[7];
-        strip.dragging = Some(Drag {
-            tab: 7,
-            grab: 5,
-            x: r.x + 5,
-        });
+        strip.dragging = Some(Drag { tab: 7, grab: 5, x: r.x + 5 });
         assert!(strip.drag_to(&l, r.x + 5 - DOC_MIN - 4));
         assert_eq!(strip.open, 6);
         assert_eq!(lay(&strip).first, 5);
@@ -1341,10 +1178,7 @@ mod tests {
             doc_draw(&mut c, &text, &p, s, &l, false, px);
             c
         };
-        let unopened = TabStrip {
-            open: 6,
-            ..strip.clone()
-        };
+        let unopened = TabStrip { open: 6, ..strip.clone() };
         assert!(diff(&draw(&strip), &draw(&unopened)).is_empty());
     }
 
@@ -1388,28 +1222,17 @@ mod tests {
             p.update(tree);
             (l, tabs, boxes, p)
         };
-        let click = |p: &Published, node| {
-            p.route(Request {
-                node,
-                act: Act::Click,
-            })
-        };
+        let click = |p: &Published, node| p.route(Request { node, act: Act::Click });
 
         let (l, tabs, boxes, p) = publish(&strip);
         let row_end = f64::from(l.add.x);
         let cut = (l.tabs.iter()).position(|r| r.x < l.add.x && r.right() > l.add.x);
         let cut = cut.expect("a tab cut short by the adder");
         let hidden = cut + 1;
-        assert!(
-            l.tabs[hidden].x >= l.add.x,
-            "tab {hidden} lies past the adder"
-        );
+        assert!(l.tabs[hidden].x >= l.add.x, "tab {hidden} lies past the adder");
         for (i, (b, close)) in boxes.iter().enumerate() {
             match i <= cut {
-                true => assert!(
-                    b.x1 <= row_end && b.area() > 0.0,
-                    "tab {i} boxed where it shows"
-                ),
+                true => assert!(b.x1 <= row_end && b.area() > 0.0, "tab {i} boxed where it shows"),
                 false => {
                     assert_eq!(b.area(), 0.0, "tab {i} has no box");
                     assert_eq!(b.x0, f64::from(area.right()), "tab {i} sits at the end");
@@ -1432,10 +1255,7 @@ mod tests {
         let Route::Act(t) = click(&p, tabs[hidden]) else {
             panic!("the revealed tab is clicked");
         };
-        assert_eq!(
-            doc_hit(&l, t.at.0 as i32, t.at.1 as i32),
-            DocHit::Tab(hidden)
-        );
+        assert_eq!(doc_hit(&l, t.at.0 as i32, t.at.1 as i32), DocHit::Tab(hidden));
 
         assert!(l.first > 0, "tab 0 is off the start");
         let Route::Reveal { reveal, .. } = click(&p, tabs[0]) else {
@@ -1463,22 +1283,12 @@ mod tests {
         let mut strip = TabStrip::document(labels(4), 1);
         let l = doc_layout(&text, px, &strip, Rect::new(0, 0, 600, 22), TextUnits::ONE);
         let grab = 10;
-        strip.dragging = Some(Drag {
-            tab: 1,
-            grab,
-            x: l.tabs[1].x + grab,
-        });
+        strip.dragging = Some(Drag { tab: 1, grab, x: l.tabs[1].x + grab });
         let mid2 = l.tabs[2].x + l.tabs[2].width / 2;
         let w = l.tabs[1].width;
-        assert!(
-            !strip.drag_to(&l, mid2 - w / 2 - 2 + grab),
-            "short of tab 2's middle"
-        );
+        assert!(!strip.drag_to(&l, mid2 - w / 2 - 2 + grab), "short of tab 2's middle");
         assert_eq!(strip.labels[1], "tab 1");
-        assert!(
-            strip.drag_to(&l, mid2 - w / 2 + 2 + grab),
-            "past tab 2's middle"
-        );
+        assert!(strip.drag_to(&l, mid2 - w / 2 + 2 + grab), "past tab 2's middle");
         assert_eq!(strip.labels, ["tab 0", "tab 2", "tab 1", "tab 3"]);
         assert_eq!((strip.open, strip.dragging.map(|d| d.tab)), (2, Some(2)));
     }
@@ -1487,10 +1297,7 @@ mod tests {
     fn hovering_lights_one_part_at_a_time() {
         let mut strip = TabStrip::document(labels(3), 0);
         assert!(strip.doc_hover(DocHit::Close(1)));
-        assert_eq!(
-            (strip.hot, strip.hot_close, strip.hot_adder),
-            (Some(1), Some(1), None)
-        );
+        assert_eq!((strip.hot, strip.hot_close, strip.hot_adder), (Some(1), Some(1), None));
         assert!(strip.doc_hover(DocHit::Menu));
         assert_eq!(
             (strip.hot, strip.hot_close, strip.hot_adder),
@@ -1538,15 +1345,8 @@ mod tests {
         let node = |id| tree.nodes().find(|(n, _)| *n == id).unwrap().1.clone();
         assert_eq!(node(tabs[1]).role(), Role::Tab);
         assert_eq!(node(tabs[1]).is_selected(), Some(true));
-        assert_eq!(
-            node(tabs[1]).children().len(),
-            1,
-            "a close button under each tab"
-        );
-        let buttons = tree
-            .nodes()
-            .filter(|(_, n)| n.role() == Role::Button)
-            .count();
+        assert_eq!(node(tabs[1]).children().len(), 1, "a close button under each tab");
+        let buttons = tree.nodes().filter(|(_, n)| n.role() == Role::Button).count();
         assert_eq!(buttons, 4, "two close boxes, + and the menu part");
     }
 
@@ -1555,27 +1355,18 @@ mod tests {
         let (text, px) = doc_text();
         let area = Rect::new(0, 0, 400, doc_height(TextUnits::ONE));
         let split = TabStrip::document(vec![String::new(); 3], 0);
-        let plain = TabStrip {
-            adder_menu: false,
-            ..split.clone()
-        };
+        let plain = TabStrip { adder_menu: false, ..split.clone() };
         let ls = doc_layout(&text, px, &split, area, TextUnits::ONE);
         let lp = doc_layout(&text, px, &plain, area, TextUnits::ONE);
         assert!(lp.menu.is_empty());
         assert_eq!(lp.add.width, ls.add.width);
-        assert!(
-            lp.tabs[1].width > ls.tabs[1].width,
-            "the tabs share the menu's room"
-        );
+        assert!(lp.tabs[1].width > ls.tabs[1].width, "the tabs share the menu's room");
         let y = lp.add.y + 5;
         assert_eq!(doc_hit(&lp, lp.add.right() + 2, y), DocHit::Empty);
         assert_eq!(doc_hit(&lp, lp.add.x + 2, y), DocHit::Add);
         let mut tree = Tree::new(access::node(Role::Window, area));
         doc_access(&plain, &lp, &mut tree, access::ROOT, "tabs");
-        let buttons = tree
-            .nodes()
-            .filter(|(_, n)| n.role() == Role::Button)
-            .count();
+        let buttons = tree.nodes().filter(|(_, n)| n.role() == Role::Button).count();
         assert_eq!(buttons, 4, "three close boxes and +");
     }
 
@@ -1612,16 +1403,7 @@ mod tests {
                     s.held = Some(DocHit::Menu);
                 }),
             ),
-            (
-                "dragged",
-                with(&|s| {
-                    s.dragging = Some(Drag {
-                        tab: 0,
-                        grab: 5,
-                        x: 70,
-                    })
-                }),
-            ),
+            ("dragged", with(&|s| s.dragging = Some(Drag { tab: 0, grab: 5, x: 70 }))),
             ("plain adder", with(&|s| s.adder_menu = false)),
             ("icons", with(&|s| s.icons = vec![Some(scene_icon(1)); 3])),
             (
@@ -1661,16 +1443,7 @@ mod tests {
         let theme = theme.scaled(s);
         let mut c = Canvas::new((20 * s) as u32, (20 * s) as u32);
         let r = Rect::new(2, 2, 16, 16).scaled(s);
-        draw_doc_arrow(
-            &mut c,
-            &theme.paint(),
-            r,
-            Arrow::Left,
-            enabled,
-            ptr,
-            1,
-            glass,
-        );
+        draw_doc_arrow(&mut c, &theme.paint(), r, Arrow::Left, enabled, ptr, 1, glass);
         c
     }
 
@@ -1698,14 +1471,8 @@ mod tests {
                 if on_glass {
                     let beside = |c: &Canvas| c.get(4 * s, 10 * s) >> 24;
                     let (rest, hot) = (beside(&drawn[0]), beside(&drawn[1]));
-                    assert!(
-                        rest < 0x40,
-                        "{what}: the glass shows beside a resting glyph"
-                    );
-                    assert!(
-                        hot > rest,
-                        "{what}: a hot arrow lays its wash over the glass"
-                    );
+                    assert!(rest < 0x40, "{what}: the glass shows beside a resting glyph");
+                    assert!(hot > rest, "{what}: a hot arrow lays its wash over the glass");
                 }
                 if on_glass && s == 2 {
                     let soft = (0..20 * s)
@@ -1728,10 +1495,7 @@ mod tests {
         let at = |r: Rect| (r.x + 3, r.y + 3);
         let (fx, fy) = at(on);
         assert!(strip.doc_hover(doc_hit(&l, fx, fy)));
-        assert_eq!(
-            (strip.hot_arrow, strip.held),
-            (Some(ArrowPart::Forward), None)
-        );
+        assert_eq!((strip.hot_arrow, strip.held), (Some(ArrowPart::Forward), None));
         strip.press_arrow(&l, true);
         assert_eq!(strip.part_ptr(DocHit::Forward), Interaction::Pressed);
         let l = doc_layout(&text, px, &strip, area, TextUnits::ONE);
@@ -1750,11 +1514,7 @@ mod tests {
         assert_eq!(strip.part_ptr(DocHit::Add), Interaction::Hot);
         assert_eq!(strip.part_ptr(DocHit::Forward), Interaction::Idle);
         strip.doc_hover(DocHit::Forward);
-        assert_eq!(
-            strip.part_ptr(DocHit::Forward),
-            Interaction::Pressed,
-            "back on the held arrow"
-        );
+        assert_eq!(strip.part_ptr(DocHit::Forward), Interaction::Pressed, "back on the held arrow");
     }
 
     fn scene_icon(s: i32) -> Canvas {
@@ -1792,10 +1552,7 @@ mod tests {
             looks.push((format!("Blue {v:?}"), interfaces::blue_theme(v), false));
         }
         for mode in [crate::glass::Mode::Light, crate::glass::Mode::Dark] {
-            let g = crate::glass::Settings {
-                mode,
-                ..Default::default()
-            };
+            let g = crate::glass::Settings { mode, ..Default::default() };
             let t = interfaces::theme_with(Interface::Glass, Default::default(), false, &g);
             looks.push((format!("Glass {mode:?} on glass"), t.clone(), true));
             looks.push((format!("Glass {mode:?} on face"), t, false));
@@ -1805,11 +1562,8 @@ mod tests {
     }
 
     fn onyx(mode: crate::glass::Mode) -> Theme {
-        let g = crate::glass::Settings {
-            mode,
-            style: crate::glass::Style::Onyx,
-            ..Default::default()
-        };
+        let g =
+            crate::glass::Settings { mode, style: crate::glass::Style::Onyx, ..Default::default() };
         interfaces::theme_with(Interface::Glass, Default::default(), false, &g)
     }
 
@@ -1849,29 +1603,19 @@ mod tests {
                         .count()
                 };
                 assert_eq!(reds(open), 0, "{what}: the open tab wears no icon");
-                assert_eq!(
-                    reds(closed),
-                    108 * (s * s) as usize,
-                    "{what}: the icon whole"
-                );
+                assert_eq!(reds(closed), 108 * (s * s) as usize, "{what}: the icon whole");
                 let first_red = (closed.x..closed.right())
                     .find(|&x| (closed.y..closed.bottom()).any(|y| c.get(x, y) == red))
                     .unwrap();
                 assert_eq!(first_red, closed.x + 8 * s, "{what}: the icon's left edge");
                 let changed =
                     |x: i32| (closed.y..closed.bottom()).any(|y| c.get(x, y) != plain.get(x, y));
-                let last = (closed.x..closed.right())
-                    .rev()
-                    .find(|&x| changed(x))
-                    .unwrap();
+                let last = (closed.x..closed.right()).rev().find(|&x| changed(x)).unwrap();
                 let scaled = theme.scaled(s);
                 let text = TextRenderer::load(&scaled.fonts);
                 let w = text.measure("tab", false, scaled.fonts.size_px);
                 let label_end = closed.x + (6 + DOC_ICON + 4) * s + w;
-                assert!(
-                    last >= label_end - 2 * s,
-                    "{what}: the label moves past the icon"
-                );
+                assert!(last >= label_end - 2 * s, "{what}: the label moves past the icon");
             }
         }
     }
@@ -1879,10 +1623,7 @@ mod tests {
     fn glass_label_looks() -> Vec<(String, Theme)> {
         let mut looks = Vec::new();
         for mode in crate::glass::Mode::ALL {
-            let g = crate::glass::Settings {
-                mode,
-                ..Default::default()
-            };
+            let g = crate::glass::Settings { mode, ..Default::default() };
             let glass = interfaces::theme_with(Interface::Glass, Default::default(), false, &g);
             looks.push((format!("Glass {mode:?}"), glass));
             looks.push((format!("Onyx {mode:?}"), onyx(mode)));
@@ -1910,15 +1651,7 @@ mod tests {
         let area = Rect::new(2, 2, 300, doc_height(TextUnits::ONE));
         let l = doc_layout(&text, theme.fonts.size_px, strip, area, TextUnits::ONE);
         let mut c = Canvas::with_scale(304, (area.bottom() + 2) as u32, scale);
-        doc_draw(
-            &mut c,
-            &text,
-            &theme.paint(),
-            strip,
-            &l,
-            true,
-            theme.fonts.size_px,
-        );
+        doc_draw(&mut c, &text, &theme.paint(), strip, &l, true, theme.fonts.size_px);
         c
     }
 
@@ -1961,10 +1694,7 @@ mod tests {
             let label = Rect::new(tab.x, tab.y, close.x - tab.x, tab.height);
             let b = c.bounds();
             let clear = Canvas::with_scale(b.width as u32, b.height as u32, 2);
-            assert!(
-                fine(label, &under) > 0,
-                "{name}: the label rasterises per device pixel"
-            );
+            assert!(fine(label, &under) > 0, "{name}: the label rasterises per device pixel");
             assert!(
                 fine(close, &clear) > 0,
                 "{name}: the glow around the close cross is laid per device pixel"
@@ -2050,22 +1780,10 @@ mod tests {
                 let white = at(closed.x + 5, page);
                 let what = format!("{name} at {s}");
                 assert_ne!(lip_line, white, "{what}: the line and the page row differ");
-                assert_eq!(
-                    at(open.x + 8, line),
-                    white,
-                    "{what}: the open tab breaks the line"
-                );
+                assert_eq!(at(open.x + 8, line), white, "{what}: the open tab breaks the line");
                 for x in [open.x, open.right() - 1] {
-                    assert_eq!(
-                        at(x, line),
-                        lip_line,
-                        "{what}: its sides join the line at {x}"
-                    );
-                    assert_eq!(
-                        at(x, page),
-                        white,
-                        "{what}: the page row is whole under {x}"
-                    );
+                    assert_eq!(at(x, line), lip_line, "{what}: its sides join the line at {x}");
+                    assert_eq!(at(x, page), white, "{what}: the page row is whole under {x}");
                 }
             }
         }
@@ -2080,11 +1798,7 @@ mod tests {
         let (text, px) = doc_text();
         let l = doc_layout(&text, px, &strip, Rect::new(2, 2, 300, 22), TextUnits::ONE);
         let open = l.tabs[0];
-        assert_eq!(
-            c.get(open.x, open.y + 5),
-            cs.button_hilight.argb(),
-            "the open tab's left edge"
-        );
+        assert_eq!(c.get(open.x, open.y + 5), cs.button_hilight.argb(), "the open tab's left edge");
         assert_eq!(
             c.get(open.x + 5, open.bottom()),
             cs.button_face.argb(),
@@ -2127,11 +1841,9 @@ mod tests {
                 (2 * close1.width, 2 * close1.height),
                 "{name}: the close box doubles"
             );
-            for (what, one, two) in [
-                ("cross", cross1, cross2),
-                ("plus", plus1, plus2),
-                ("arrow", arrow1, arrow2),
-            ] {
+            for (what, one, two) in
+                [("cross", cross1, cross2), ("plus", plus1, plus2), ("arrow", arrow1, arrow2)]
+            {
                 assert!(
                     two.width >= 2 * one.width - 2 && two.height >= 2 * one.height - 2,
                     "{name}: the {what} at 200% is {two:?}, twice its 100% {one:?}"
@@ -2141,10 +1853,7 @@ mod tests {
     }
 
     fn theme_for_glass(style: crate::glass::Style) -> Theme {
-        let g = crate::glass::Settings {
-            style,
-            ..Default::default()
-        };
+        let g = crate::glass::Settings { style, ..Default::default() };
         interfaces::theme_with(Interface::Glass, Default::default(), false, &g)
     }
 }

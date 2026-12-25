@@ -61,13 +61,7 @@ fn int_option(fd: RawFd, name: libc::c_int) -> io::Result<libc::c_int> {
     let mut len = std::mem::size_of::<libc::c_int>() as libc::socklen_t;
     // SAFETY: value and len are live and sized for an int option.
     let got = unsafe {
-        libc::getsockopt(
-            fd,
-            libc::SOL_SOCKET,
-            name,
-            (&raw mut value).cast(),
-            &raw mut len,
-        )
+        libc::getsockopt(fd, libc::SOL_SOCKET, name, (&raw mut value).cast(), &raw mut len)
     };
     if got != 0 {
         return Err(io::Error::last_os_error());
@@ -123,9 +117,6 @@ mod tests {
         assert!(fd >= 0);
         // SAFETY: fd is a fresh socket nothing else owns.
         let unbound = unsafe { OwnedFd::from_raw_fd(fd) };
-        assert!(
-            listener(unbound).is_err(),
-            "a TCP socket that does not listen"
-        );
+        assert!(listener(unbound).is_err(), "a TCP socket that does not listen");
     }
 }

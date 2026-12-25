@@ -14,10 +14,7 @@ fn jpeg(w: u32, h: u32, gray: bool, exif: Option<u8>) -> Vec<u8> {
     }
     let (px, colour) = match gray {
         true => (vec![90; (w * h) as usize], image::ExtendedColorType::L8),
-        false => (
-            vec![90; (w * h * 3) as usize],
-            image::ExtendedColorType::Rgb8,
-        ),
+        false => (vec![90; (w * h * 3) as usize], image::ExtendedColorType::Rgb8),
     };
     enc.write_image(&px, w, h, colour).unwrap();
     bytes
@@ -125,10 +122,7 @@ fn a_jpeg_cut_short_of_its_end_of_image_is_none() {
     let b = jpeg(16, 16, false, None);
     assert!(of(&b[..b.len() - 2]).is_none(), "no end of image");
     let sos = segment(&b, 0xDA);
-    assert!(
-        of(&b[..(sos + b.len()) / 2]).is_none(),
-        "cut inside its scan"
-    );
+    assert!(of(&b[..(sos + b.len()) / 2]).is_none(), "cut inside its scan");
     let padded = [b.as_slice(), &[0; 7]].concat();
     assert!(of(&padded).is_some(), "zero bytes past the end of image");
 }

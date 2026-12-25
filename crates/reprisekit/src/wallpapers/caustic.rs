@@ -58,16 +58,9 @@ pub(super) fn render(w: usize, h: usize, v: Variant, seed: u32) -> Vec<u32> {
             oklch(0.17, 0.08, lit(hue, -18.0)),
         )
     };
-    let haze = if dark {
-        oklch(0.16, 0.06, hue)
-    } else {
-        oklch(0.34, 0.12, hue)
-    };
-    let glow = if dark {
-        oklch(0.62, 0.16, lit(hue, 12.0))
-    } else {
-        oklch(0.75, 0.15, lit(hue, 15.0))
-    };
+    let haze = if dark { oklch(0.16, 0.06, hue) } else { oklch(0.34, 0.12, hue) };
+    let glow =
+        if dark { oklch(0.62, 0.16, lit(hue, 12.0)) } else { oklch(0.75, 0.15, lit(hue, 15.0)) };
     let mut px: Vec<C> = vec![[0.0; 3]; w * h];
     par_rows(&mut px, w, |y, row| {
         let vy = (y as f32 + 0.5) / h as f32;

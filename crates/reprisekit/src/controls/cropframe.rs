@@ -41,16 +41,8 @@ pub enum Part {
 }
 
 /// The handles, corners first: where two overlap on a small frame the first takes the press.
-const HANDLES: [(i8, i8); 8] = [
-    (1, 1),
-    (-1, -1),
-    (1, -1),
-    (-1, 1),
-    (1, 0),
-    (0, 1),
-    (-1, 0),
-    (0, -1),
-];
+const HANDLES: [(i8, i8); 8] =
+    [(1, 1), (-1, -1), (1, -1), (-1, 1), (1, 0), (0, 1), (-1, 0), (0, -1)];
 
 impl Part {
     /// Over the part and through its drag.
@@ -131,13 +123,7 @@ impl CropFrame {
     pub fn new((w, h): (u32, u32)) -> CropFrame {
         let size = (w.max(1) as i32, h.max(1) as i32);
         let whole = Rect::new(0, 0, size.0, size.1);
-        CropFrame {
-            size,
-            rect: whole,
-            aspect: Aspect::Free,
-            drawn: whole,
-            drag: None,
-        }
+        CropFrame { size, rect: whole, aspect: Aspect::Free, drawn: whole, drag: None }
     }
 
     /// The frame there takes `aspect` around its middle, and stays for [`Aspect::Free`]. True when
@@ -300,12 +286,7 @@ impl CropFrame {
             1 => lo,
             _ => hi - n,
         };
-        Rect::new(
-            at(x, f.x, f.right(), w, pw),
-            at(y, f.y, f.bottom(), h, ph),
-            w,
-            h,
-        )
+        Rect::new(at(x, f.x, f.right(), w, pw), at(y, f.y, f.bottom(), h, ph), w, h)
     }
 
     /// True when a drag ended.
@@ -413,12 +394,7 @@ impl Layout {
         };
         HANDLES.into_iter().map(move |(x, y)| {
             let (mx, my) = (at(x, f.x, f.right()), at(y, f.y, f.bottom()));
-            Rect::new(
-                held(mx, v.x, v.right()),
-                held(my, v.y, v.bottom()),
-                side,
-                side,
-            )
+            Rect::new(held(mx, v.x, v.right()), held(my, v.y, v.bottom()), side, side)
         })
     }
 }
@@ -432,13 +408,7 @@ pub fn layout(m: &CropFrame, view: Rect, origin: (i32, i32), scale: f64, d: f64)
         let (right, bottom) = (px(r.right(), origin.0), px(r.bottom(), origin.1));
         Rect::new(x, y, (right - x).max(1), (bottom - y).max(1))
     };
-    Layout {
-        view,
-        picture: at(Rect::new(0, 0, m.size.0, m.size.1)),
-        frame: at(m.rect),
-        scale,
-        d,
-    }
+    Layout { view, picture: at(Rect::new(0, 0, m.size.0, m.size.1)), frame: at(m.rect), scale, d }
 }
 
 /// Over the picture drawn on `c`, whose (0, 0) is device px `origin` of the layout.
@@ -574,10 +544,7 @@ mod tests {
         assert!(h > w, "drawn from outside the frame");
         m.keep(Aspect::FourFive);
         let r = m.rect();
-        assert_eq!(
-            (r.width, r.height),
-            (w, (f64::from(w) * 1.25).round() as i32)
-        );
+        assert_eq!((r.width, r.height), (w, (f64::from(w) * 1.25).round() as i32));
     }
 
     #[test]
@@ -611,11 +578,7 @@ mod tests {
         assert_eq!(kept((60, 27), (69, 60)), Rect::new(40, 14, 78, 52));
         assert_eq!(kept((60, 27), (500, 27)), Rect::new(40, 0, 150, 100));
         assert_eq!(kept((40, 40), (40, 43)), Rect::new(35, 20, 69, 46));
-        assert_eq!(
-            kept((60, 27), (0, 27)),
-            Rect::new(40, 39, 2, 1),
-            "never empty"
-        );
+        assert_eq!(kept((60, 27), (0, 27)), Rect::new(40, 39, 2, 1), "never empty");
         let mut m = CropFrame::new((200, 100));
         m.keep(Aspect::ThreeTwo);
         m.rect = start;
@@ -703,9 +666,6 @@ mod tests {
         m.rect = Rect::new(40, 20, 80, 40);
         let mut tree = Tree::new(access::node(Role::Window, Rect::new(0, 0, 60, 40)));
         access(&m, Rect::new(1, 2, 3, 4), &mut tree, access::ROOT);
-        assert!(
-            tree.find(Role::Group, "Crop frame, 80 x 40 at 40, 20")
-                .is_some()
-        );
+        assert!(tree.find(Role::Group, "Crop frame, 80 x 40 at 40, 20").is_some());
     }
 }

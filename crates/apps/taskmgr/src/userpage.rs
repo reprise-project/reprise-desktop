@@ -76,10 +76,7 @@ impl UsersPage {
 
 impl TaskMgr {
     fn users_post(&self, ctx: &Ctx) -> Post {
-        Post {
-            tx: self.users.tx.clone(),
-            wake: ctx.wake.clone(),
-        }
+        Post { tx: self.users.tx.clone(), wake: ctx.wake.clone() }
     }
 
     pub(crate) fn read_users(&self) {
@@ -89,10 +86,7 @@ impl TaskMgr {
     }
 
     pub(crate) fn selected_session(&self) -> Option<&Row> {
-        self.users
-            .list
-            .selected()
-            .and_then(|i| self.users.rows.get(i))
+        self.users.list.selected().and_then(|i| self.users.rows.get(i))
     }
 
     pub(crate) fn session_allowed(&self) -> Allowed {
@@ -125,12 +119,8 @@ impl TaskMgr {
         } else {
             rows.sort_by_cached_key(|r| Reverse(users::sort_key(r, col)));
         }
-        self.users.list.view.rows = (rows.iter())
-            .map(|r| listview::Row {
-                icon: None,
-                cells: r.cells(),
-            })
-            .collect();
+        self.users.list.view.rows =
+            (rows.iter()).map(|r| listview::Row { icon: None, cells: r.cells() }).collect();
         let at = keep.and_then(|id| rows.iter().position(|r| r.session.id == id));
         self.users.list.view.selection.set_only(at);
         let n = rows.len();

@@ -35,13 +35,9 @@ const CONTENT_BOTTOM: i32 = 3;
 
 pub(super) fn parts(v: Tone, d: i32) -> Vec<(Part, PartImage)> {
     let s = v.scheme();
-    let bar = PartImage::new(
-        bar(&s.status_bar.normal, d),
-        &[State::Normal],
-        Layout::Vertical,
-    )
-    .sizing(Insets::new(LEFT, TOP, RIGHT, BOTTOM))
-    .at_scale(d);
+    let bar = PartImage::new(bar(&s.status_bar.normal, d), &[State::Normal], Layout::Vertical)
+        .sizing(Insets::new(LEFT, TOP, RIGHT, BOTTOM))
+        .at_scale(d);
     let pane = PartImage::new(
         pane(&s.status_pane.normal, &s.status_bar.normal, d),
         &[State::Normal],
@@ -55,10 +51,7 @@ pub(super) fn parts(v: Tone, d: i32) -> Vec<(Part, PartImage)> {
 
 /// `a` plus `k` of the step from `from` to `to`, channel by channel.
 fn shift(a: Px, from: Px, to: Px, k: f64) -> Px {
-    (
-        a.0,
-        std::array::from_fn(|i| a.1[i] + (to.1[i] - from.1[i]) * k),
-    )
+    (a.0, std::array::from_fn(|i| a.1[i] + (to.1[i] - from.1[i]) * k))
 }
 
 /// Each device row takes the face's colour at its own middle, the top line and the last row held as
@@ -134,10 +127,7 @@ mod tests {
     }
 
     fn lit(v: Tone) -> bool {
-        matches!(
-            v.variant,
-            Variant::Blue | Variant::Olive | Variant::Silver | Variant::Steel
-        )
+        matches!(v.variant, Variant::Blue | Variant::Olive | Variant::Silver | Variant::Steel)
     }
 
     #[test]
@@ -194,12 +184,7 @@ mod tests {
             assert_ne!(two.get(100, 1), two.get(100, 2), "{v:?}: under the line");
             assert_eq!(two.get(100, 44), two.get(100, 45), "{v:?}: the last row");
         }
-        for v in [
-            Variant::Blue,
-            Variant::Olive,
-            Variant::Silver,
-            Variant::Steel,
-        ] {
+        for v in [Variant::Blue, Variant::Olive, Variant::Silver, Variant::Steel] {
             let two = part(v.into(), 2, Part::StatusBar).atlas;
             assert!(
                 (0..50).any(|c| two.get(2 * c, 20) != two.get(2 * c + 1, 20)),

@@ -54,9 +54,7 @@ pub fn search(
     let args = HashMap::from([("match", Variant::from(words.as_str()))]);
     let called = async {
         let fd = Fd::from(write.as_fd());
-        call(conn, &sparql, fd, &args)
-            .await
-            .map_err(|e| e.to_string())
+        call(conn, &sparql, fd, &args).await.map_err(|e| e.to_string())
     };
     let given_up = async {
         loop {
@@ -101,8 +99,7 @@ async fn call(
     args: &HashMap<&str, Variant<'_>>,
 ) -> zbus::Result<()> {
     let body = (sparql, fd, args);
-    conn.call_method(Some(NAME), PATH, Some(ENDPOINT), "Query", &body)
-        .await?;
+    conn.call_method(Some(NAME), PATH, Some(ENDPOINT), "Query", &body).await?;
     Ok(())
 }
 
@@ -139,14 +136,8 @@ fn read_all(fd: &OwnedFd, deadline: Instant, cancel: &AtomicBool) -> Result<Vec<
         if let Some(why) = stop(deadline, cancel) {
             return Err(why.into());
         }
-        let left = deadline
-            .saturating_duration_since(Instant::now())
-            .min(CANCEL_CHECK);
-        let mut pfd = libc::pollfd {
-            fd: fd.as_raw_fd(),
-            events: libc::POLLIN,
-            revents: 0,
-        };
+        let left = deadline.saturating_duration_since(Instant::now()).min(CANCEL_CHECK);
+        let mut pfd = libc::pollfd { fd: fd.as_raw_fd(), events: libc::POLLIN, revents: 0 };
         let ms = i32::try_from(left.as_millis()).unwrap_or(i32::MAX).max(1);
         // SAFETY: `pfd` is one valid pollfd for the call's duration.
         let ready = unsafe { libc::poll(&mut pfd, 1, ms) };
@@ -257,20 +248,13 @@ mod tests {
         );
         assert_eq!(rows(&[]), Some(Vec::new()));
         assert_eq!(rows(&bytes[..bytes.len() - 1]), None, "cut mid-row");
-        assert_eq!(
-            rows(&i32::MAX.to_ne_bytes()),
-            None,
-            "a column count past the bytes"
-        );
+        assert_eq!(rows(&i32::MAX.to_ne_bytes()), None, "a column count past the bytes");
     }
 
     #[test]
     fn the_match_keeps_the_words_lower_case_with_the_last_a_prefix() {
         assert_eq!(fts_match("quarterly"), Some("quarterly*".into()));
-        assert_eq!(
-            fts_match("Tax  2025-report\" OR"),
-            Some("tax 2025 report or*".into())
-        );
+        assert_eq!(fts_match("Tax  2025-report\" OR"), Some("tax 2025 report or*".into()));
         assert_eq!(fts_match("Ünïcode"), Some("ünïcode*".into()));
         assert_eq!(fts_match(" *\"()- "), None);
     }
@@ -313,11 +297,7 @@ mod tests {
     fn endpoint(rows: Vec<u8>, hang: bool) -> (Connection, Connection, Arc<Mutex<Seen>>) {
         let seen = Arc::new(Mutex::new(Seen::default()));
         let (a, b) = std::os::unix::net::UnixStream::pair().unwrap();
-        let ep = Endpoint {
-            seen: seen.clone(),
-            rows,
-            hang,
-        };
+        let ep = Endpoint { seen: seen.clone(), rows, hang };
         let server = std::thread::spawn(move || {
             crate::connect(
                 zbus::connection::Builder::unix_stream(a)
@@ -336,48 +316,27 @@ mod tests {
         answer.extend(row(&[("file:///home/u/a.txt", None)]));
         answer.extend(row(&[("file:///home/u/b%20c.pdf", None)]));
         let (_server, client, seen) = endpoint(answer, false);
-        let got = search(
-            &client,
-            "quarterly tax",
-            5,
-            Duration::from_secs(5),
-            &AtomicBool::new(false),
-        );
+        let got =
+            search(&client, "quarterly tax", 5, Duration::from_secs(5), &AtomicBool::new(false));
         assert_eq!(
             got,
-            Ok(vec![
-                "file:///home/u/b%20c.pdf".to_string(),
-                "file:///home/u/a.txt".to_string()
-            ])
+            Ok(vec!["file:///home/u/b%20c.pdf".to_string(), "file:///home/u/a.txt".to_string()])
         );
         let seen = seen.lock().unwrap();
         let (query, args) = &seen.queries[0];
         assert!(query.contains("fts:match ~match"), "{query}");
         assert!(query.ends_with("LIMIT 5"), "{query}");
         let words: &str = args["match"].downcast_ref().unwrap();
-        assert_eq!(
-            words, "quarterly tax*",
-            "the text is bound, never spliced in"
-        );
+        assert_eq!(words, "quarterly tax*", "the text is bound, never spliced in");
     }
 
     #[test]
     fn an_answer_not_finished_by_the_timeout_fails_without_waiting_for_it() {
         let (_server, client, _) = endpoint(row(&[("file:///a", None)]), true);
         let start = Instant::now();
-        let got = search(
-            &client,
-            "late",
-            5,
-            Duration::from_millis(300),
-            &AtomicBool::new(false),
-        );
+        let got = search(&client, "late", 5, Duration::from_millis(300), &AtomicBool::new(false));
         assert!(got.is_err(), "{got:?}");
-        assert!(
-            start.elapsed() < Duration::from_secs(1),
-            "{:?}",
-            start.elapsed()
-        );
+        assert!(start.elapsed() < Duration::from_secs(1), "{:?}", start.elapsed());
     }
 
     struct Stuck;
@@ -412,19 +371,9 @@ mod tests {
     fn an_unanswered_query_fails_at_the_timeout_or_soon_after_a_cancel() {
         let (_server, client) = stuck();
         let start = Instant::now();
-        let got = search(
-            &client,
-            "stuck",
-            5,
-            Duration::from_millis(300),
-            &AtomicBool::new(false),
-        );
+        let got = search(&client, "stuck", 5, Duration::from_millis(300), &AtomicBool::new(false));
         assert!(got.is_err(), "{got:?}");
-        assert!(
-            start.elapsed() < Duration::from_secs(5),
-            "{:?}",
-            start.elapsed()
-        );
+        assert!(start.elapsed() < Duration::from_secs(5), "{:?}", start.elapsed());
 
         let cancel = Arc::new(AtomicBool::new(false));
         let setter = cancel.clone();
@@ -435,24 +384,14 @@ mod tests {
         let start = Instant::now();
         let got = search(&client, "stuck", 5, Duration::from_secs(10), &cancel);
         assert_eq!(got, Err("cancelled".to_string()));
-        assert!(
-            start.elapsed() < Duration::from_secs(5),
-            "{:?}",
-            start.elapsed()
-        );
+        assert!(start.elapsed() < Duration::from_secs(5), "{:?}", start.elapsed());
     }
 
     #[test]
     fn text_with_no_word_asks_nothing() {
         let (_server, client, seen) = endpoint(Vec::new(), false);
         assert_eq!(
-            search(
-                &client,
-                "--",
-                5,
-                Duration::from_secs(1),
-                &AtomicBool::new(false)
-            ),
+            search(&client, "--", 5, Duration::from_secs(1), &AtomicBool::new(false)),
             Ok(Vec::new())
         );
         assert!(seen.lock().unwrap().queries.is_empty());

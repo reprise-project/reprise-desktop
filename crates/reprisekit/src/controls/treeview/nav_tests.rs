@@ -20,10 +20,7 @@ fn cm() -> ControlMetrics {
 const PANE: Rect = Rect::new(0, 0, 200, 200);
 
 fn labels(tv: &TreeView) -> Vec<String> {
-    tv.visible()
-        .iter()
-        .map(|r| tv.node(&r.path).map_or("-".into(), |n| n.label.clone()))
-        .collect()
+    tv.visible().iter().map(|r| tv.node(&r.path).map_or("-".into(), |n| n.label.clone())).collect()
 }
 
 #[test]
@@ -31,38 +28,17 @@ fn nav_rows_put_a_gap_between_roots_and_keys_step_over_it() {
     let mut tv = nav();
     assert_eq!(
         labels(&tv),
-        [
-            "Favorites",
-            "Desktop",
-            "Downloads",
-            "-",
-            "Computer",
-            "Local Disk",
-            "-",
-            "Network"
-        ]
+        ["Favorites", "Desktop", "Downloads", "-", "Computer", "Local Disk", "-", "Network"]
     );
     let lay = layout_without_text(&tv, PANE, &cm());
     assert_eq!(lay.row_h, NAV_ROW_H);
     tv.selected = Some(vec![0, 1]);
     tv.step(1, &lay);
-    assert_eq!(
-        tv.selected,
-        Some(vec![1]),
-        "Down from Downloads lands on Computer"
-    );
+    assert_eq!(tv.selected, Some(vec![1]), "Down from Downloads lands on Computer");
     tv.step(-1, &lay);
-    assert_eq!(
-        tv.selected,
-        Some(vec![0, 1]),
-        "Up from Computer lands on Downloads"
-    );
+    assert_eq!(tv.selected, Some(vec![0, 1]), "Up from Computer lands on Downloads");
     let gap_y = lay.body.y + 3 * lay.row_h + 5;
-    assert_eq!(
-        tv.hit(&lay, 60, gap_y),
-        Hit::Nothing,
-        "a gap row is never hit"
-    );
+    assert_eq!(tv.hit(&lay, 60, gap_y), Hit::Nothing, "a gap row is never hit");
     assert!(!tv.select(3, &lay), "nor picked");
     assert_eq!(tv.click_row(3, &lay), None);
     assert_eq!(tv.selected, Some(vec![0, 1]));
@@ -114,11 +90,7 @@ fn expanders_show_only_while_the_pointer_is_over_the_pane() {
     assert_eq!(tv.tick_expanders(ms(EXPANDER_FADE_IN_MS)), None, "settled");
     assert_eq!(tv.expanders.level(), 1.0);
     let out = ms(EXPANDER_FADE_IN_MS + 1000);
-    assert_eq!(
-        tv.show_expanders(true, out),
-        None,
-        "still shown: nothing to redraw"
-    );
+    assert_eq!(tv.show_expanders(true, out), None, "still shown: nothing to redraw");
     assert!(tv.show_expanders(false, out).is_some(), "fading out");
     let gone = out + Duration::from_millis(u64::from(EXPANDER_FADE_OUT_MS));
     assert_eq!(tv.tick_expanders(gone), None);
@@ -147,10 +119,7 @@ fn access_lists_the_groups_and_their_rows_without_the_gaps() {
 
 /// Laid out at 100%, drawn at the theme's scale.
 fn render(mode: crate::glass::Mode, s: i32, set: impl Fn(&mut TreeView)) -> Canvas {
-    let g = crate::glass::Settings {
-        mode,
-        ..Default::default()
-    };
+    let g = crate::glass::Settings { mode, ..Default::default() };
     let theme = theme_with(Interface::Glass, Default::default(), false, &g);
     let mut tv = nav();
     set(&mut tv);
@@ -160,15 +129,7 @@ fn render(mode: crate::glass::Mode, s: i32, set: impl Fn(&mut TreeView)) -> Canv
     let text = TextRenderer::load(&theme.fonts);
     let mut c = Canvas::new((PANE.width * s) as u32, (PANE.height * s) as u32);
     let lit = Default::default();
-    draw(
-        &mut c,
-        &text,
-        &theme.paint(),
-        &tv,
-        &lay,
-        lit,
-        theme.fonts.size_px,
-    );
+    draw(&mut c, &text, &theme.paint(), &tv, &lay, lit, theme.fonts.size_px);
     c
 }
 
@@ -177,13 +138,7 @@ type Scene = (&'static str, fn(&mut TreeView));
 fn scenes() -> [Scene; 5] {
     [
         ("rest", |_| {}),
-        ("hot", |tv| {
-            tv.over = Over {
-                inside: true,
-                row: Some(4),
-                expander: false,
-            }
-        }),
+        ("hot", |tv| tv.over = Over { inside: true, row: Some(4), expander: false }),
         ("selected", |tv| tv.selected = Some(vec![1])),
         ("selected, focus elsewhere", |tv| {
             tv.selected = Some(vec![1]);
@@ -215,9 +170,8 @@ fn nav_pane_pins_per_state_at_scale_1_and_2() {
 fn every_nav_state_draws_differently() {
     crate::pins::fonts();
     for mode in crate::glass::Mode::ALL {
-        let drawn: Vec<(&str, Canvas)> = (scenes().into_iter())
-            .map(|(n, set)| (n, render(mode, 1, set)))
-            .collect();
+        let drawn: Vec<(&str, Canvas)> =
+            (scenes().into_iter()).map(|(n, set)| (n, render(mode, 1, set))).collect();
         for (i, (a, ca)) in drawn.iter().enumerate() {
             for (b, cb) in &drawn[i + 1..] {
                 assert!(ca != cb, "{mode:?}: {a} and {b} draw alike");
@@ -235,11 +189,7 @@ fn a_half_faded_expander_draws_between_hidden_and_shown() {
     };
     let (none, half, full) = (at(0.0), at(0.5), at(1.0));
     let cx = NAV_ROOT_ICON_X - NAV_EXPANDER_BACK;
-    let ink = |c: &Canvas| {
-        (0..NAV_ROW_H)
-            .map(|y| (c.get(cx + 2, y) & 0xFF) as i32)
-            .min()
-            .unwrap_or(255)
-    };
+    let ink =
+        |c: &Canvas| (0..NAV_ROW_H).map(|y| (c.get(cx + 2, y) & 0xFF) as i32).min().unwrap_or(255);
     assert!(ink(&none) > ink(&half) && ink(&half) > ink(&full));
 }

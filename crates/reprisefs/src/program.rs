@@ -140,12 +140,7 @@ impl Shown {
 impl From<&std::fs::Metadata> for Shown {
     fn from(m: &std::fs::Metadata) -> Shown {
         use std::os::unix::fs::MetadataExt;
-        Shown(Some((
-            m.dev(),
-            m.ino(),
-            m.size(),
-            (m.ctime(), m.ctime_nsec()),
-        )))
+        Shown(Some((m.dev(), m.ino(), m.size(), (m.ctime(), m.ctime_nsec()))))
     }
 }
 
@@ -170,10 +165,7 @@ pub fn is_document(path: &Path) -> bool {
 fn head(path: &Path, n: u64) -> io::Result<Vec<u8>> {
     let file = open(path)?;
     if !file.metadata()?.is_file() {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidInput,
-            "not a regular file",
-        ));
+        return Err(io::Error::new(io::ErrorKind::InvalidInput, "not a regular file"));
     }
     first(file, n)
 }
@@ -351,9 +343,7 @@ pub fn held(title: &str, held: Held, argv: Vec<OsString>) -> Vec<OsString> {
     let title = crate::names::shown_line(title, usize::MAX);
     let sh = ["/bin/sh".into(), "-c".into(), wrapper, title];
     let texts = [ended, tr!("terminal-ask")];
-    (sh.into_iter().chain(texts).map(OsString::from))
-        .chain(argv)
-        .collect()
+    (sh.into_iter().chain(texts).map(OsString::from)).chain(argv).collect()
 }
 
 /// `argv` without what [`held`] put around the command.
@@ -503,9 +493,7 @@ impl Asked {
 
     fn unmarked_on(mount: crate::props::Mount) -> Asked {
         match mount.noexec || mount.read_only || mount.fixed_modes {
-            true => Asked::CannotRun {
-                noexec: mount.noexec,
-            },
+            true => Asked::CannotRun { noexec: mount.noexec },
             false => Asked::Allow,
         }
     }
@@ -553,14 +541,8 @@ pub struct Question {
 impl Question {
     /// Stats the file at `path`, so a host builds it off its event loop.
     pub fn new(path: &Path, asked: Asked) -> Question {
-        let target = (path.is_symlink())
-            .then(|| std::fs::canonicalize(path).ok())
-            .flatten();
-        Question {
-            asked,
-            shown: Shown::at(target.as_deref().unwrap_or(path)),
-            target,
-        }
+        let target = (path.is_symlink()).then(|| std::fs::canonicalize(path).ok()).flatten();
+        Question { asked, shown: Shown::at(target.as_deref().unwrap_or(path)), target }
     }
 
     /// The box's text for the file at `path`, naming what a link leads to.
@@ -644,11 +626,7 @@ impl LauncherAsk {
             true => format!("{}\n\n{text}", tr!("ask-launcher-changed")),
             false => text,
         };
-        LauncherAsk {
-            text,
-            plan,
-            digest: found.digest,
-        }
+        LauncherAsk { text, plan, digest: found.digest }
     }
 
     pub fn allows(&self) -> bool {
@@ -719,11 +697,7 @@ pub fn launcher_refused_text(name: &str) -> String {
 }
 
 fn refused_text(name: &str, why: &str) -> String {
-    let file = tr!(
-        "ask-launcher-line",
-        field = "file",
-        value = &*crate::apps::shown_value(name)
-    );
+    let file = tr!("ask-launcher-line", field = "file", value = &*crate::apps::shown_value(name));
     format!("{}\n\n{file}", tr!("launcher-refused", why = why))
 }
 
@@ -823,10 +797,8 @@ fn runs_in(tree: &MimeTree, mime: &str) -> bool {
 
 /// Android packages (`.apk`, `.aab`), Java archives by their parent type: an archive manager lists
 /// one, and any other program they open in installs or runs it.
-const ANDROID_PACKAGES: [&str; 2] = [
-    "application/vnd.android.package-archive",
-    "application/vnd.android.app-bundle",
-];
+const ANDROID_PACKAGES: [&str; 2] =
+    ["application/vnd.android.package-archive", "application/vnd.android.app-bundle"];
 
 /// Whether `app` is an archive manager, which lists an Android package of type `mime`: it opens
 /// `.zip` files and is filed under Archiving. An installer may claim `.zip` alone.
@@ -897,9 +869,7 @@ pub fn run_argv(
         return Ok(vec![path.into()]);
     }
     executable(path)?;
-    let interpreter = rest
-        .split(|b| matches!(b, b' ' | b'\t' | b'\n'))
-        .find(|t| !t.is_empty());
+    let interpreter = rest.split(|b| matches!(b, b' ' | b'\t' | b'\n')).find(|t| !t.is_empty());
     if let Some(interpreter) = interpreter {
         use std::os::unix::ffi::OsStrExt;
         executable(Path::new(std::ffi::OsStr::from_bytes(interpreter)))?;
@@ -990,15 +960,11 @@ mod tests {
 
     /// The values of the lines of box `text` labelled `label`.
     fn line<'a>(text: &'a str, label: &str) -> Vec<&'a str> {
-        (text.lines())
-            .filter_map(|l| l.strip_prefix(label)?.strip_prefix(": "))
-            .collect()
+        (text.lines()).filter_map(|l| l.strip_prefix(label)?.strip_prefix(": ")).collect()
     }
 
     fn strings(argv: &[OsString]) -> Vec<String> {
-        argv.iter()
-            .map(|a| a.to_string_lossy().into_owned())
-            .collect()
+        argv.iter().map(|a| a.to_string_lossy().into_owned()).collect()
     }
 
     #[test]
@@ -1050,15 +1016,11 @@ mod tests {
             line(text, "Command line"),
             [format!("{dir}/run.sh --go"), "/bin/sh -c G".into()]
         );
-        assert_eq!(
-            line(text, "In the terminal"),
-            [format!("{} -hold", xterm.display())]
-        );
+        assert_eq!(line(text, "In the terminal"), [format!("{} -hold", xterm.display())]);
         assert_eq!(line(text, "Starts in"), [dir.to_string()]);
         assert_eq!(line(text, "Action"), ["New Window"]);
-        let labels: Vec<&str> = (text.lines().skip(2))
-            .filter_map(|l| Some(l.split_once(": ")?.0))
-            .collect();
+        let labels: Vec<&str> =
+            (text.lines().skip(2)).filter_map(|l| Some(l.split_once(": ")?.0)).collect();
         assert_eq!(
             labels,
             [
@@ -1079,10 +1041,7 @@ mod tests {
     fn the_launcher_box_escapes_what_a_reader_could_miss() {
         let ask = ask_for("Name=GIMP\u{200b}\u{fe0f}\u{3164}\nExec=/bin/sh -c \"a \u{2062}b\"");
         assert_eq!(line(&ask.text, "Name"), [r"GIMP\u{200b}\u{fe0f}\u{3164}"]);
-        assert_eq!(
-            line(&ask.text, "Command line"),
-            [r#"/bin/sh -c "a \u{2062}b""#]
-        );
+        assert_eq!(line(&ask.text, "Command line"), [r#"/bin/sh -c "a \u{2062}b""#]);
     }
 
     #[test]
@@ -1108,18 +1067,12 @@ mod tests {
     fn a_launcher_the_box_cannot_show_exactly_gets_no_allow_launching() {
         use LauncherButton::*;
         for (keys, why) in [
-            (
-                "Name=G\nExec=/bin/sh \"%f\"",
-                "its command line has a field code inside quotes.",
-            ),
+            ("Name=G\nExec=/bin/sh \"%f\"", "its command line has a field code inside quotes."),
             (
                 "Name=G\nExec=/bin/sh -c \"a\\nb\"",
                 "its command line holds a tab, a line break or another control character.",
             ),
-            (
-                "Name=G\nExec=sh\nX-Reprise-Action=turnoff",
-                "it names a built-in Reprise action.",
-            ),
+            ("Name=G\nExec=sh\nX-Reprise-Action=turnoff", "it names a built-in Reprise action."),
             (
                 "Name=G\nTerminal=true\nExec=/bin/sh",
                 "it runs in a terminal, and Reprise doesn't know how to hand kitty a command line.",
@@ -1162,22 +1115,11 @@ mod tests {
         assert_eq!(shown(&fits), LAUNCHER_TEXT_MAX);
         assert_eq!(
             fits.buttons(),
-            [
-                LauncherButton::Allow,
-                LauncherButton::AsText,
-                LauncherButton::Cancel
-            ]
+            [LauncherButton::Allow, LauncherButton::AsText, LauncherButton::Cancel]
         );
-        let long = ask_for(&format!(
-            "Name=GG\nExec=/bin/sh -c {}",
-            "y".repeat(room - 1)
-        ));
+        let long = ask_for(&format!("Name=GG\nExec=/bin/sh -c {}", "y".repeat(room - 1)));
         assert!(!long.allows(), "the name counts too");
-        assert!(
-            long.text.contains("too long to show whole"),
-            "{}",
-            long.text
-        );
+        assert!(long.text.contains("too long to show whole"), "{}", long.text);
     }
 
     #[test]
@@ -1191,33 +1133,14 @@ mod tests {
         let launcher = file(&d, "app.desktop", b"#!/usr/bin/env xdg-open\n", 0o755);
         let empty = file(&d, "empty", b"", 0o755);
         std::fs::create_dir(d.join("folder")).unwrap();
-        assert_eq!(
-            runs(&script),
-            Some(Program::Script),
-            "a +x script with #! runs"
-        );
+        assert_eq!(runs(&script), Some(Program::Script), "a +x script with #! runs");
         assert_eq!(runs(&elf), Some(Program::Binary), "a +x ELF file runs");
         assert!(runs(&photo).is_none(), "a +x picture opens in its program");
-        assert!(
-            runs(&plain).is_none(),
-            "a script without the execute bit opens in its program"
-        );
-        assert!(
-            runs(&group_only).is_none(),
-            "only the owner's execute bit counts"
-        );
-        assert!(
-            runs(&launcher).is_none(),
-            "a .desktop file keeps its launcher rules"
-        );
-        assert!(
-            runs(&empty).is_none(),
-            "an empty +x file opens in its program"
-        );
-        assert!(
-            runs(&d.join("folder")).is_none(),
-            "a folder opens in Explorer"
-        );
+        assert!(runs(&plain).is_none(), "a script without the execute bit opens in its program");
+        assert!(runs(&group_only).is_none(), "only the owner's execute bit counts");
+        assert!(runs(&launcher).is_none(), "a .desktop file keeps its launcher rules");
+        assert!(runs(&empty).is_none(), "an empty +x file opens in its program");
+        assert!(runs(&d.join("folder")).is_none(), "a folder opens in Explorer");
         let _ = std::fs::remove_dir_all(&d);
     }
 
@@ -1251,11 +1174,7 @@ mod tests {
         );
         let lost = file(&d, "lost.sh", b"#! /no/such/shell -e\n", 0o755);
         let e = run_argv(&lost, ScriptOpen::Terminal, "foot", ScriptEnd::Stay).unwrap_err();
-        assert_eq!(
-            e.raw_os_error(),
-            Some(libc::ENOENT),
-            "a missing interpreter"
-        );
+        assert_eq!(e.raw_os_error(), Some(libc::ENOENT), "a missing interpreter");
         let _ = std::fs::remove_dir_all(d.parent().unwrap());
     }
 
@@ -1280,12 +1199,7 @@ mod tests {
     #[test]
     fn a_scripts_terminal_is_titled_with_its_name_without_control_characters() {
         let d = tempfile::tempdir().unwrap();
-        let script = file(
-            d.path(),
-            "my\x1b]0;x\x07 script.sh",
-            b"#!/bin/sh\necho out\n",
-            0o755,
-        );
+        let script = file(d.path(), "my\x1b]0;x\x07 script.sh", b"#!/bin/sh\necho out\n", 0o755);
         for end in [ScriptEnd::Stay, ScriptEnd::Close] {
             let argv = run_argv(&script, ScriptOpen::Terminal, "foot", end).unwrap();
             let at = argv.iter().position(|a| a == "/bin/sh").unwrap();
@@ -1409,27 +1323,18 @@ mod tests {
     fn a_terminal_waits_after_a_short_run_and_a_lost_connection() {
         let run_as = |kind: Held, line: &str| {
             let argv = vec!["sh".into(), "-c".into(), line.into()];
-            let c = command(held("t", kind, argv))
-                .stdin(std::process::Stdio::null())
-                .output()
-                .unwrap();
+            let c =
+                command(held("t", kind, argv)).stdin(std::process::Stdio::null()).output().unwrap();
             untitled(c.stdout)
         };
         let run = |line: &str| run_as(Held::Launcher, line);
         let ask = "Press Enter to close. Press R to run it again.";
         assert_eq!(run("echo hello"), format!("hello\n\n{ask}"));
-        assert_eq!(
-            run("exit 3"),
-            format!("\nThe program ended with status 3.\n{ask}")
-        );
+        assert_eq!(run("exit 3"), format!("\nThe program ended with status 3.\n{ask}"));
         let long = format!("echo hello; sleep {SHORT_S}.2");
         assert_eq!(run(&long), "hello\n", "{SHORT_S} s and more close");
         for kind in [Held::Profile, Held::Ssh] {
-            assert_eq!(
-                run_as(kind, "echo hello"),
-                "hello\n",
-                "{kind:?}: success closes"
-            );
+            assert_eq!(run_as(kind, "echo hello"), "hello\n", "{kind:?}: success closes");
             assert_eq!(run_as(kind, "exit 3"), run("exit 3"), "{kind:?}");
         }
         let lost = format!("sleep {SHORT_S}.2; exit 255");
@@ -1498,11 +1403,7 @@ mod tests {
         // What a terminal's session leader exiting does to its process group.
         // SAFETY: plain syscalls on pids this test started.
         unsafe { libc::killpg(group, libc::SIGHUP) };
-        let pid: libc::pid_t = std::fs::read_to_string(&pid_file)
-            .unwrap()
-            .trim()
-            .parse()
-            .unwrap();
+        let pid: libc::pid_t = std::fs::read_to_string(&pid_file).unwrap().trim().parse().unwrap();
         std::thread::sleep(std::time::Duration::from_millis(50));
         // SAFETY: as above.
         let alive = unsafe { libc::kill(pid, 0) == 0 && libc::kill(pid, libc::SIGKILL) == 0 };
@@ -1521,14 +1422,8 @@ mod tests {
     #[test]
     fn a_script_menu_offers_run_and_run_in_terminal_with_the_default_bold() {
         use ScriptOpen::{Run, Terminal};
-        assert_eq!(
-            run_rows(Program::Script, Run),
-            Some([(Run, true), (Terminal, false)])
-        );
-        assert_eq!(
-            run_rows(Program::Script, Terminal),
-            Some([(Run, false), (Terminal, true)])
-        );
+        assert_eq!(run_rows(Program::Script, Run), Some([(Run, true), (Terminal, false)]));
+        assert_eq!(run_rows(Program::Script, Terminal), Some([(Run, false), (Terminal, true)]));
         assert_eq!(run_rows(Program::Binary, Run), None, "a binary keeps Open");
         assert_eq!(ScriptOpen::parse("run"), Some(Run));
         assert_eq!(ScriptOpen::parse("terminal"), Some(Terminal));
@@ -1674,11 +1569,7 @@ mod tests {
                 "text/x-python application/x-executable\n",
             ],
         );
-        for mime in [
-            PORTABLE_EXECUTABLE,
-            "application/x-child",
-            "application/x-old-exe",
-        ] {
+        for mime in [PORTABLE_EXECUTABLE, "application/x-child", "application/x-old-exe"] {
             assert!(runs_in(&tree, mime), "{mime}");
         }
         for mime in ["text/x-python", "text/plain"] {
@@ -1697,10 +1588,7 @@ mod tests {
             ("x.vbe", "text/vbscript.encode"),
         ] {
             assert!(runs_in_its_program(mime), "{mime}");
-            assert!(
-                opens_as_a_program(Path::new(name), Some(mime), None),
-                "{name}"
-            );
+            assert!(opens_as_a_program(Path::new(name), Some(mime), None), "{name}");
         }
     }
 
@@ -1715,19 +1603,13 @@ mod tests {
     fn a_file_whose_program_is_a_wine_association_opens_as_a_program() {
         let js = (Path::new("x.js"), Some("text/javascript"));
         for (id, exec) in [
-            (
-                "wine-extension-js.desktop",
-                "wine start /ProgIDOpen JSFile %f",
-            ),
+            ("wine-extension-js.desktop", "wine start /ProgIDOpen JSFile %f"),
             (
                 "wine-extension-js.desktop",
                 "env WINEPREFIX=\"/home/u/.wine\" wine start /ProgIDOpen JSFile %f",
             ),
             ("wine-extension-js.desktop", "pad %f"),
-            (
-                "scripts.desktop",
-                "env WINEPREFIX=/p wine64 start /progidopen JSFile %f",
-            ),
+            ("scripts.desktop", "env WINEPREFIX=/p wine64 start /progidopen JSFile %f"),
         ] {
             let app = entry(id, exec);
             assert!(is_wine_association(&app), "{id}: {exec}");
@@ -1863,9 +1745,7 @@ mod tests {
         let cases: [(&str, Swap); 4] = [
             ("replaced", &|p| std::fs::rename(&other, p).unwrap()),
             ("written to", &|p| std::fs::write(p, elf).unwrap()),
-            ("grown", &|p| {
-                std::fs::write(p, [&elf[..], b"more"].concat()).unwrap()
-            }),
+            ("grown", &|p| std::fs::write(p, [&elf[..], b"more"].concat()).unwrap()),
             ("gone", &|p| std::fs::remove_file(p).unwrap()),
         ];
         for (what, swap) in cases {
@@ -1873,12 +1753,7 @@ mod tests {
             let _ = std::fs::remove_file(&link);
             std::os::unix::fs::symlink(&tool, &link).unwrap();
             for path in [&tool, &link] {
-                assert!(
-                    Question::new(path, Asked::Binary)
-                        .answered()
-                        .holds(path)
-                        .is_ok()
-                );
+                assert!(Question::new(path, Asked::Binary).answered().holds(path).is_ok());
             }
             let asked = [&tool, &link].map(|p| (p, Question::new(p, Asked::Allow)));
             // Past the change time's granularity.
@@ -1904,15 +1779,8 @@ mod tests {
         std::os::unix::fs::symlink(&one, &link).unwrap();
         let q = Question::new(&link, Asked::Binary);
         let text = q.text(&link);
-        assert!(
-            text.contains(&format!("It is a link to {}", one.display())),
-            "{text}"
-        );
-        assert!(
-            !Question::new(&one, Asked::Binary)
-                .text(&one)
-                .contains("link")
-        );
+        assert!(text.contains(&format!("It is a link to {}", one.display())), "{text}");
+        assert!(!Question::new(&one, Asked::Binary).text(&one).contains("link"));
         std::fs::remove_file(&link).unwrap();
         std::os::unix::fs::symlink(&two, &link).unwrap();
         let refused = q.answered().holds(&link).unwrap_err();
@@ -1923,12 +1791,7 @@ mod tests {
     fn a_drive_that_runs_nothing_or_keeps_no_bit_offers_no_allow_and_run() {
         use crate::props::Mount;
         let on = |read_only, noexec, fixed_modes| {
-            Asked::unmarked_on(Mount {
-                read_only,
-                noexec,
-                fixed_modes,
-                ..Mount::default()
-            })
+            Asked::unmarked_on(Mount { read_only, noexec, fixed_modes, ..Mount::default() })
         };
         assert_eq!(on(false, false, false), Asked::Allow);
         let noexec = on(false, true, false);
@@ -1971,14 +1834,8 @@ mod tests {
     fn the_run_question_and_its_error_show_a_name_with_breaks_and_format_characters_on_one_line() {
         let name = "a.txt\n\nIt is safe.\u{202e}hs.\u{200b}x";
         let text = Asked::Script.text(name);
-        assert!(
-            text.starts_with("\"a.txtIt is safe.hs.x\" is a script."),
-            "{text:?}"
-        );
+        assert!(text.starts_with("\"a.txtIt is safe.hs.x\" is a script."), "{text:?}");
         let e = io::Error::from_raw_os_error(libc::EACCES);
-        assert_eq!(
-            run_failed_text(name, &e),
-            "Cannot run a.txtIt is safe.hs.x: Access is denied."
-        );
+        assert_eq!(run_failed_text(name, &e), "Cannot run a.txtIt is safe.hs.x: Access is denied.");
     }
 }

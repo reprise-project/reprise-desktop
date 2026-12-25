@@ -12,11 +12,8 @@ use std::sync::mpsc::{Receiver, channel};
 use repriseapp::{App, Reply, Waker};
 
 /// Tests wait as long as it takes; one that checks a close past the wait moves `close_by` to now.
-const CLOSE_WAIT: std::time::Duration = if cfg!(test) {
-    std::time::Duration::from_secs(60)
-} else {
-    repriseapp::CLOSE_WAIT
-};
+const CLOSE_WAIT: std::time::Duration =
+    if cfg!(test) { std::time::Duration::from_secs(60) } else { repriseapp::CLOSE_WAIT };
 
 impl SettingsApp {
     /// Run `job` on a thread; `Event::Wake` fires when its result is in or the thread ended without one.
@@ -217,18 +214,12 @@ impl SettingsApp {
         if let Some((path, d)) = done {
             self.decoding = None;
             self.picture = Some(match d {
-                Some(d) => backgroundpage::Picture {
-                    path,
-                    canvas: Some(d.canvas),
-                    source_w: d.width,
-                },
+                Some(d) => {
+                    backgroundpage::Picture { path, canvas: Some(d.canvas), source_w: d.width }
+                }
                 None => {
                     log::warn!("{path}: not a picture this can decode");
-                    backgroundpage::Picture {
-                        path,
-                        canvas: None,
-                        source_w: 0,
-                    }
+                    backgroundpage::Picture { path, canvas: None, source_w: 0 }
                 }
             });
             self.want_preview();
@@ -237,11 +228,7 @@ impl SettingsApp {
         }
         // A reload or an opened page may have rebuilt the Screen Capture page.
         self.show_capture();
-        let mut reply = if changed {
-            Reply::redraw()
-        } else {
-            Reply::none()
-        };
+        let mut reply = if changed { Reply::redraw() } else { Reply::none() };
         reply.activate = activate;
         reply.quit = quit;
         reply
@@ -308,9 +295,7 @@ impl SettingsApp {
         (!self.defaults_writes.is_empty()
             || self.writes.pending()
             || (self.writes_late() && !self.late_told))
-            && self
-                .close_by
-                .is_none_or(|by| std::time::Instant::now() < by)
+            && self.close_by.is_none_or(|by| std::time::Instant::now() < by)
     }
 
     /// All jobs a held close waited on answered, and no error is left to read.
@@ -345,10 +330,7 @@ impl SettingsApp {
         }
         self.pending_focus = None;
         let (page, focus) = self.moved_to_login(page, focus);
-        let hidden = self
-            .search_hits
-            .get(page.index())
-            .is_some_and(Option::is_none);
+        let hidden = self.search_hits.get(page.index()).is_some_and(Option::is_none);
         if hidden {
             self.sheet.row.search.clear();
             self.search("");
@@ -363,11 +345,7 @@ impl SettingsApp {
         }
         self.pending_focus = focus
             .filter(|id| self.sheet.open().item(id).is_some())
-            .map(|id| PendingFocus {
-                page,
-                id: id.to_string(),
-                given: false,
-            });
+            .map(|id| PendingFocus { page, id: id.to_string(), given: false });
         true
     }
 

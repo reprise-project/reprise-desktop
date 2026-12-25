@@ -24,10 +24,7 @@ fn keysyms_read_as_menu_keys_with_their_keypad_twins() {
     ] {
         assert_eq!(read(sym), Some(key), "keysym {sym:#x}");
     }
-    assert_eq!(
-        MenuKey::from_keysym(0x6f, Some("o")),
-        Some(MenuKey::Char('o'))
-    );
+    assert_eq!(MenuKey::from_keysym(0x6f, Some("o")), Some(MenuKey::Char('o')));
     assert_eq!(MenuKey::from_keysym(0x2c, Some(",")), None);
     assert_eq!(read(keysym::TAB), None);
 }
@@ -45,33 +42,20 @@ fn enter_runs_the_default_row_when_nothing_is_highlighted() {
     };
     let act =
         |items: &[MenuItem], current| key_act(items, current, MenuKey::Enter, KeyStops::Enabled);
-    assert_eq!(
-        act(&rows(true), None),
-        KeyAct::SelectAnd(1, Box::new(KeyAct::Activate(1)))
-    );
+    assert_eq!(act(&rows(true), None), KeyAct::SelectAnd(1, Box::new(KeyAct::Activate(1))));
     assert_eq!(act(&rows(true), Some(0)), KeyAct::Activate(0));
     assert_eq!(act(&rows(false), None), KeyAct::Nothing);
     let plain = [MenuItem::item("&Open"), MenuItem::item("&Delete")];
     assert_eq!(act(&plain, None), KeyAct::Nothing);
     let sub = [MenuItem::item("Send &To").bold(true).submenu(true)];
-    assert_eq!(
-        act(&sub, None),
-        KeyAct::SelectAnd(0, Box::new(KeyAct::OpenSubmenu(0)))
-    );
+    assert_eq!(act(&sub, None), KeyAct::SelectAnd(0, Box::new(KeyAct::OpenSubmenu(0))));
 }
 
 #[test]
 fn access_keys_pick_or_cycle_and_escape_closes() {
-    let items = [
-        MenuItem::item("&Open"),
-        MenuItem::item("&Delete"),
-        MenuItem::item("&Details"),
-    ];
+    let items = [MenuItem::item("&Open"), MenuItem::item("&Delete"), MenuItem::item("&Details")];
     let act = |current, key| key_act(&items, current, key, KeyStops::Enabled);
-    assert_eq!(
-        act(None, MenuKey::Char('o')),
-        KeyAct::SelectAnd(0, Box::new(KeyAct::Activate(0)))
-    );
+    assert_eq!(act(None, MenuKey::Char('o')), KeyAct::SelectAnd(0, Box::new(KeyAct::Activate(0))));
     assert_eq!(act(None, MenuKey::Char('d')), KeyAct::Select(Some(1)));
     assert_eq!(act(Some(1), MenuKey::Char('d')), KeyAct::Select(Some(2)));
     assert_eq!(act(Some(2), MenuKey::Char('D')), KeyAct::Select(Some(1)));
@@ -80,10 +64,7 @@ fn access_keys_pick_or_cycle_and_escape_closes() {
 
 #[test]
 fn an_enter_only_rows_access_key_selects_it_and_enter_runs_it() {
-    let items = [
-        MenuItem::item("&Open"),
-        MenuItem::item("&Clear").enter_only(true),
-    ];
+    let items = [MenuItem::item("&Open"), MenuItem::item("&Clear").enter_only(true)];
     let act = |current, key| key_act(&items, current, key, KeyStops::Enabled);
     assert_eq!(act(None, MenuKey::Char('c')), KeyAct::Select(Some(1)));
     assert_eq!(act(Some(1), MenuKey::Enter), KeyAct::Activate(1));
@@ -134,8 +115,5 @@ fn a_letter_two_rows_share_cycles_them_in_a_popup_and_runs_only_a_unique_one() {
     assert_eq!(p.hovered(), Some(2));
     assert_eq!(p.key(&t, MenuKey::Char('d'), &cx), MenuAction::Redraw);
     assert_eq!(p.hovered(), Some(1), "the cycle wraps");
-    assert_eq!(
-        p.key(&t, MenuKey::Char('o'), &cx),
-        MenuAction::Chosen(vec![0])
-    );
+    assert_eq!(p.key(&t, MenuKey::Char('o'), &cx), MenuAction::Chosen(vec![0]));
 }

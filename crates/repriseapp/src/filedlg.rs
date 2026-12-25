@@ -187,11 +187,7 @@ impl Icons {
                 *icon = get(icons, name, px);
             }
         }
-        for (icon, name) in self
-            .pane
-            .iter_mut()
-            .zip(reprisefs::places::DIALOG_PLACE_ICONS)
-        {
+        for (icon, name) in self.pane.iter_mut().zip(reprisefs::places::DIALOG_PLACE_ICONS) {
             if icon.is_none() {
                 *icon = get(icons, name, px);
             }
@@ -219,10 +215,7 @@ impl Icons {
     fn fetched_from(&self, icons: &IconCache, u: TextUnits) -> bool {
         self.scale == icons.scale()
             && self.text == u
-            && self
-                .theme
-                .as_ref()
-                .is_some_and(|t| Arc::ptr_eq(t, &icons.theme()))
+            && self.theme.as_ref().is_some_and(|t| Arc::ptr_eq(t, &icons.theme()))
     }
 
     /// The icon a Look in row of `kind` wears; None for a folder, which wears `folder`. A drive
@@ -290,9 +283,7 @@ impl Icons {
 /// The place the navigation pane hangs the drives under: Computer, the root's tile.
 fn computer_place(places: &[DialogPlace]) -> Option<usize> {
     let root = Some(Path::new("/"));
-    places
-        .iter()
-        .position(|p| p.pin.is_none() && p.dir.as_deref() == root)
+    places.iter().position(|p| p.pin.is_none() && p.dir.as_deref() == root)
 }
 
 struct Listing {
@@ -341,14 +332,7 @@ fn read(
     }
     let icons = ReadIcons::read(rows.iter().map(|r| &r.item), sizes, scale);
     let device = reprisefs::portable::mount_holding(&path);
-    Read {
-        path,
-        rows,
-        unread,
-        icons,
-        sizes,
-        device,
-    }
+    Read { path, rows, unread, icons, sizes, device }
 }
 
 /// What a folder's read depends on besides `keep`, which follows the dialog's filter. A relist
@@ -416,14 +400,7 @@ fn listing(
     exec_icon: bool,
     specials: &[(PathBuf, &'static str)],
 ) -> Listing {
-    let Read {
-        path,
-        rows,
-        icons: read_icons,
-        unread: _,
-        sizes,
-        device: _,
-    } = read;
+    let Read { path, rows, icons: read_icons, unread: _, sizes, device: _ } = read;
     read_icons.put(icons);
     let names: Vec<String> = rows
         .iter()
@@ -435,9 +412,7 @@ fn listing(
             }),
         })
         .collect();
-    let mut shared = (ListingIcons::default().with_sizes(sizes))
-        .drawing(drawn)
-        .unread();
+    let mut shared = (ListingIcons::default().with_sizes(sizes)).drawing(drawn).unread();
     let mut aliases: Vec<(String, OsString)> = Vec::new();
     let mut pictures = Vec::new();
     let mut worn = Vec::new();
@@ -484,12 +459,7 @@ fn listing(
         .collect();
     let parent = reprisefs::places::dialog_parent(&path).map(|p| folders.id(p));
     Listing {
-        folder: Folder {
-            id,
-            parent,
-            crumbs: Vec::new(),
-            entries,
-        },
+        folder: Folder { id, parent, crumbs: Vec::new(), entries },
         aliases,
         pictures,
         worn,
@@ -560,8 +530,7 @@ pub(crate) fn thumbs_on(app: &mut dyn crate::App, win: crate::WinId, wake: &crat
 
 /// The file dialog in window `win` has Files of type moved off its listing ([`Host::type_moved`]).
 pub(crate) fn type_moved(app: &mut dyn crate::App, win: crate::WinId) -> bool {
-    app.drop_file_dialog(win)
-        .is_some_and(|f| f.host.type_moved(f.dlg))
+    app.drop_file_dialog(win).is_some_and(|f| f.host.type_moved(f.dlg))
 }
 
 /// The file dialog in window `win`, if any, draws at `scale` ([`Host::follow_scale`]).
@@ -584,10 +553,7 @@ pub(crate) fn take_thumbs(
     icons: &mut IconCache,
 ) -> Vec<crate::WinId> {
     wins.into_iter()
-        .filter(|&win| {
-            app.drop_file_dialog(win)
-                .is_some_and(|f| f.host.take_thumbs(f.dlg, icons))
-        })
+        .filter(|&win| app.drop_file_dialog(win).is_some_and(|f| f.host.take_thumbs(f.dlg, icons)))
         .collect()
 }
 
@@ -613,9 +579,7 @@ pub(crate) fn marquee_tick(app: &mut dyn crate::App, win: crate::WinId, ctx: &cr
 pub fn type_keep(dlg: &FileDlg) -> impl Fn(&Item) -> bool + Clone + Send + 'static + use<> {
     let pattern = dlg.picked_pattern();
     move |i| {
-        pattern
-            .as_deref()
-            .is_none_or(|p| reprisekit::controls::filedlg::pattern_keeps(p, &i.name))
+        pattern.as_deref().is_none_or(|p| reprisekit::controls::filedlg::pattern_keeps(p, &i.name))
     }
 }
 
@@ -663,10 +627,7 @@ static MEMORY: std::sync::OnceLock<Memory> = std::sync::OnceLock::new();
 /// The first call wins: [`crate::run`] names the program, the portal names the requesting app
 /// before that.
 pub fn remember_as(app: &str) {
-    MEMORY.get_or_init(|| Memory {
-        file: repriseconf::filedialog::path(),
-        app: app.to_string(),
-    });
+    MEMORY.get_or_init(|| Memory { file: repriseconf::filedialog::path(), app: app.to_string() });
 }
 
 /// The app id [`remember_as`] named, empty before it ran.
@@ -701,11 +662,7 @@ pub(crate) struct Pending {
 
 impl Pending {
     fn new(icon: &'static str, then: Then) -> Pending {
-        Pending {
-            icon,
-            primed: None,
-            then,
-        }
+        Pending { icon, primed: None, then }
     }
 }
 
@@ -866,11 +823,8 @@ pub struct Host {
 }
 
 /// How long the dialog waits for a listing before it goes on. Tests wait as long as it takes.
-const LIST_WAIT: std::time::Duration = if cfg!(test) {
-    std::time::Duration::from_secs(60)
-} else {
-    crate::listjob::WAIT
-};
+const LIST_WAIT: std::time::Duration =
+    if cfg!(test) { std::time::Duration::from_secs(60) } else { crate::listjob::WAIT };
 
 /// The listed pictures and how far their thumbnails have got.
 #[derive(Default)]
@@ -998,16 +952,11 @@ impl Host {
         self.icons_scale = 0;
         dlg.set_text(u);
         if let Some(theme) = self.forms.take().or_else(crate::look::published_theme) {
-            dlg.follow_look(&Paint {
-                text: u,
-                s: 1,
-                ..theme.paint()
-            });
+            dlg.follow_look(&Paint { text: u, s: 1, ..theme.paint() });
         }
         self.remembered = Remembered::parse(&kept);
-        let viewed = kept
-            .lines()
-            .any(|l| l.split_once('=').is_some_and(|(k, _)| k.trim() == "view"));
+        let viewed =
+            kept.lines().any(|l| l.split_once('=').is_some_and(|(k, _)| k.trim() == "view"));
         match self.first_view {
             _ if viewed => {}
             Some(mode) => self.remembered.mode = mode,
@@ -1110,17 +1059,12 @@ impl Host {
 
     /// Takes the latest shares gvfs posted; true when they changed.
     fn take_shares(&mut self) -> bool {
-        let snap = self
-            .share_changes
-            .as_ref()
-            .and_then(|c| c.try_iter().last());
+        let snap = self.share_changes.as_ref().and_then(|c| c.try_iter().last());
         snap.is_some_and(|s| self.keep_shares(s))
     }
 
     fn keep_shares(&mut self, snap: Snapshot) -> bool {
-        let shares: Vec<Share> = (snap.shares.into_iter())
-            .filter(|s| !s.is_portable())
-            .collect();
+        let shares: Vec<Share> = (snap.shares.into_iter()).filter(|s| !s.is_portable()).collect();
         let changed = shares != self.shares;
         self.shares = shares;
         changed
@@ -1138,9 +1082,7 @@ impl Host {
     }
 
     fn place_folders(&mut self, tiles: &[DialogPlace]) -> Vec<Option<FolderId>> {
-        (tiles.iter())
-            .map(|p| p.dir.as_ref().map(|d| self.folders.id(d)))
-            .collect()
+        (tiles.iter()).map(|p| p.dir.as_ref().map(|d| self.folders.id(d))).collect()
     }
 
     /// Shows the pinned folders and connected shares anew once either changed; true when one did.
@@ -1270,11 +1212,7 @@ impl Host {
                 return Ok(Dropped { dir, files });
             }
             let files: Vec<PathBuf> = paths.into_iter().filter(|p| p.is_file()).collect();
-            match files
-                .first()
-                .and_then(|f| f.parent())
-                .map(Path::to_path_buf)
-            {
+            match files.first().and_then(|f| f.parent()).map(Path::to_path_buf) {
                 Some(dir) => Ok(Dropped { dir, files }),
                 None => Err(first),
             }
@@ -1352,10 +1290,7 @@ impl Host {
         let lines = lines.to_string();
         self.home_files().run(LIST_WAIT, move || {
             if let Err(e) = repriseconf::filedialog::save_to(&m.file, &m.app, &lines) {
-                log::warn!(
-                    "file dialog: could not store {lines:?} in {}: {e}",
-                    m.file.display()
-                );
+                log::warn!("file dialog: could not store {lines:?} in {}: {e}", m.file.display());
             }
         });
     }
@@ -1403,9 +1338,7 @@ impl Host {
         if self.thumbs.is_some() {
             return;
         }
-        let cache = *self
-            .cache
-            .get_or_insert_with(|| repriseconf::current().thumbnail_cache);
+        let cache = *self.cache.get_or_insert_with(|| repriseconf::current().thumbnail_cache);
         self.thumbs = Some(Thumbs::new(
             std::sync::Arc::new(crate::decode::Decoders::default_set()),
             thumbs::cache_for(cache),
@@ -1489,8 +1422,7 @@ impl Host {
             }
         }
         let sizes = shellview::listing_px(dlg.view(), dlg.text());
-        self.list_icons
-            .follow(scale, sizes, icons, dlg.entries_mut(), wake);
+        self.list_icons.follow(scale, sizes, icons, dlg.entries_mut(), wake);
         if std::mem::replace(&mut self.pictures.scale, scale) != scale {
             self.ask_thumbs(dlg);
         }
@@ -1502,10 +1434,7 @@ impl Host {
         let Some(wake) = self.wake.clone() else {
             return false;
         };
-        let base = self
-            .folder
-            .and_then(|id| self.folders.path(id))
-            .map(Path::to_path_buf);
+        let base = self.folder.and_then(|id| self.folders.path(id)).map(Path::to_path_buf);
         let (pc, edit) = dlg.completion();
         let landed = self.completing.land(pc, edit, base.as_deref(), &wake);
         self.completing.start(pc, base.as_deref(), &wake);
@@ -1543,9 +1472,7 @@ impl Host {
         }
         self.asked = Some(folder.clone());
         let at = folder.clone();
-        let job = Job::spawn(self.wake.as_ref(), move || {
-            reprisefs::portable::device_name(&at)
-        });
+        let job = Job::spawn(self.wake.as_ref(), move || reprisefs::portable::device_name(&at));
         self.naming = Some((folder, job));
     }
 
@@ -1604,11 +1531,7 @@ impl Host {
         if self.complete(dlg) {
             return true;
         }
-        if let Some((id, read)) = self
-            .reading
-            .as_ref()
-            .and_then(|(k, j)| Some((k.id, j.take()?)))
-        {
+        if let Some((id, read)) = self.reading.as_ref().and_then(|(k, j)| Some((k.id, j.take()?))) {
             self.reading = None;
             self.show_read(dlg, id, read, cache);
             return true;
@@ -1687,13 +1610,7 @@ impl Host {
         }
         // A look switch the program did not pass on relays the dialog out; the window then
         // refits to its new least size.
-        let relaid = self.follow_look(
-            dlg,
-            &Paint {
-                s: 1,
-                ..forms.paint()
-            },
-        );
+        let relaid = self.follow_look(dlg, &Paint { s: 1, ..forms.paint() });
         let mut step = self.event_inner(dlg, ev, text, forms.fonts.size_px, size, metrics);
         if dlg.hold_list_keys() && matches!(step, Step::None) {
             step = Step::Redraw;
@@ -1724,10 +1641,7 @@ impl Host {
     ) -> Step {
         let (w, h) = dlg.client();
         let r = Rect::new(0, 0, w, h);
-        let mods = |m: &crate::Mods| Mods {
-            ctrl: m.ctrl,
-            shift: m.shift,
-        };
+        let mods = |m: &crate::Mods| Mods { ctrl: m.ctrl, shift: m.shift };
         let out = match ev {
             Event::CloseRequest => return Step::Closed,
             Event::Focus(has) => {
@@ -1775,21 +1689,11 @@ impl Host {
             }
             // File name and the rename box take it for the edit menu the host opens over them; the
             // list opens its context menu.
-            Event::Pointer(PointerInput::Press {
-                x,
-                y,
-                button: crate::BTN_RIGHT,
-                ..
-            }) => {
+            Event::Pointer(PointerInput::Press { x, y, button: crate::BTN_RIGHT, .. }) => {
                 let hit = dlg.hit(text, px, r, *x, *y);
                 dlg.right_click(text, px, r, hit, (*x, *y))
             }
-            Event::Pointer(PointerInput::Press {
-                x,
-                y,
-                button: crate::BTN_MIDDLE,
-                ..
-            }) => {
+            Event::Pointer(PointerInput::Press { x, y, button: crate::BTN_MIDDLE, .. }) => {
                 let hit = dlg.hit(text, px, r, *x, *y);
                 if !dlg.middle_press(text, px, r, hit, *x) {
                     return Step::None;
@@ -1803,12 +1707,7 @@ impl Host {
                     None => return Step::None,
                 }
             }
-            Event::Pointer(PointerInput::Release {
-                x,
-                y,
-                button: crate::BTN_LEFT,
-                ..
-            }) => {
+            Event::Pointer(PointerInput::Release { x, y, button: crate::BTN_LEFT, .. }) => {
                 let out = dlg.release_with(text, px, r, *x, *y);
                 crate::keys::note_pick(dlg.settle_pick());
                 out
@@ -1903,9 +1802,7 @@ impl Host {
         let Some((id, _)) = self.chevron.take() else {
             return false;
         };
-        let rows = (found.into_iter())
-            .map(|(name, path)| (name, self.folders.id(&path)))
-            .collect();
+        let rows = (found.into_iter()).map(|(name, path)| (name, self.folders.id(&path))).collect();
         dlg.set_chevron(id, rows)
     }
 
@@ -1947,10 +1844,7 @@ impl Host {
     /// saying why. Delete runs off the loop ([`Host::delete`]).
     fn change(&mut self, dlg: &mut FileDlg, ev: reprisekit::controls::filedlg::Event) {
         use reprisekit::controls::filedlg::Event as E;
-        let Some(dir) = self
-            .folder
-            .and_then(|id| self.folders.path(id))
-            .map(Path::to_path_buf)
+        let Some(dir) = self.folder.and_then(|id| self.folders.path(id)).map(Path::to_path_buf)
         else {
             return;
         };
@@ -2007,13 +1901,7 @@ impl Host {
             let mut mode = dialogops::delete_mode(&paths, shift);
             mode.ask |= others.ask();
             let is_dir = matches!(paths.as_slice(), [one] if one.is_dir() && !one.is_symlink());
-            Deleting::Mode {
-                paths,
-                name,
-                mode,
-                others,
-                is_dir,
-            }
+            Deleting::Mode { paths, name, mode, others, is_dir }
         });
     }
 
@@ -2025,13 +1913,7 @@ impl Host {
     fn deleted(&mut self, step: Deleting) {
         match step {
             Deleting::Mode { paths, .. } if paths.is_empty() => {}
-            Deleting::Mode {
-                paths,
-                name,
-                mode,
-                others,
-                is_dir,
-            } => {
+            Deleting::Mode { paths, name, mode, others, is_dir } => {
                 if !mode.ask {
                     return self.delete_now(paths, mode.erase);
                 }
@@ -2054,10 +1936,7 @@ impl Host {
                     true => ERASE_ICON,
                     false => "user-trash-full",
                 };
-                let then = Then::Delete {
-                    paths,
-                    erase: mode.erase,
-                };
+                let then = Then::Delete { paths, erase: mode.erase };
                 let msg = MsgBox::on_template(title, template, fields);
                 self.ask.ask(msg, Pending::new(icon, then));
             }
@@ -2081,10 +1960,7 @@ impl Host {
             return self.spawn_delete(move || Deleting::Done(dialogops::delete(plan)));
         }
         self.spawn_delete(move || {
-            let dirs = (paths.iter())
-                .filter(|p| p.is_dir() && !p.is_symlink())
-                .cloned()
-                .collect();
+            let dirs = (paths.iter()).filter(|p| p.is_dir() && !p.is_symlink()).cloned().collect();
             Deleting::Measured(dialogops::measure(paths, &erase), dirs)
         });
     }
@@ -2159,9 +2035,7 @@ impl Host {
 
     /// Whether the icon of the box up landed since [`Host::prime_box`] gave it a stand-in.
     fn box_landed(&self, icons: &mut IconCache) -> bool {
-        (self.ask.up())
-            .and_then(|(_, p)| p.primed.as_ref())
-            .is_some_and(|w| w.landed(icons))
+        (self.ask.up()).and_then(|(_, p)| p.primed.as_ref()).is_some_and(|w| w.landed(icons))
     }
 
     /// An event on box window `win`. Closing the box up carries out its answer (Yes deletes, an
@@ -2241,13 +2115,9 @@ impl Host {
             let (folders_only, typed) = (key.folders_only, key.typed.clone());
             let wake = self.wake.clone();
             move |path: &Path, hidden: bool| {
-                let (path, keep) = (
-                    path.to_path_buf(),
-                    picks(folders_only, typed.clone(), keep.clone()),
-                );
-                Job::spawn(wake.as_ref(), move || {
-                    read(path, hidden, keep, scale, sizes)
-                })
+                let (path, keep) =
+                    (path.to_path_buf(), picks(folders_only, typed.clone(), keep.clone()));
+                Job::spawn(wake.as_ref(), move || read(path, hidden, keep, scale, sizes))
             }
         };
         let job = match self.reading.take() {
@@ -2321,10 +2191,7 @@ impl Host {
         let Some((key, _, start)) = self.again.take() else {
             return;
         };
-        let key = ReadKey {
-            id: self.folders.id(&dir),
-            ..key
-        };
+        let key = ReadKey { id: self.folders.id(&dir), ..key };
         self.reading = Some((key.clone(), start(&dir, key.hidden)));
         self.again = Some((key, dir, start));
     }
@@ -2337,10 +2204,7 @@ impl Host {
             // A failed relist of the folder shown keeps its rows; a folder gone is
             // `follow_gone`'s to move off.
             if shown != Some(id) {
-                self.tell(
-                    dlg.title(),
-                    reprisefs::dialogops::unreadable_text(&read.path, e),
-                );
+                self.tell(dlg.title(), reprisefs::dialogops::unreadable_text(&read.path, e));
             }
             // The folder shown before stays, and a relist reads it again. With none shown yet
             // the folder lists empty, so the dialog does not read it again on every event.
@@ -2389,11 +2253,7 @@ impl Host {
         self.chain = chain.iter().map(|link| link.kind).collect();
         l.folder.crumbs = (chain.into_iter())
             .map(|link| Crumb {
-                id: if link.dir == path {
-                    id
-                } else {
-                    self.folders.id(&link.dir)
-                },
+                id: if link.dir == path { id } else { self.folders.id(&link.dir) },
                 label: link.label,
                 depth: link.depth,
                 icon: self.icons.link(link.kind),
@@ -2420,10 +2280,7 @@ impl Host {
         p.generation += 1;
         p.answered.clear();
         p.scale = icons.scale();
-        p.ids = (1..)
-            .zip(&l.pictures)
-            .map(|(id, path)| (path.clone(), id))
-            .collect();
+        p.ids = (1..).zip(&l.pictures).map(|(id, path)| (path.clone(), id)).collect();
         p.paths = l.pictures;
         p.worn.clear();
         p.wears.clear();
@@ -2481,12 +2338,8 @@ impl Host {
             self.exec_icon,
             &specials,
         );
-        let fresh: HashMap<&str, &Entry> = l
-            .folder
-            .entries
-            .iter()
-            .map(|e| (e.name.as_str(), e))
-            .collect();
+        let fresh: HashMap<&str, &Entry> =
+            l.folder.entries.iter().map(|e| (e.name.as_str(), e)).collect();
         for e in dlg.entries_mut() {
             if let Some(f) = fresh.get(e.name.as_str()) {
                 e.icon = f.icon.clone();
@@ -2663,21 +2516,10 @@ impl Host {
                 .map(PathBuf::as_path);
             let rows = reprisefs::listing::found_rows(live, &globs, query.filter.hidden, keep);
             let icons = ReadIcons::read(rows.iter().map(|r| &r.item), sizes, scale);
-            let read = Read {
-                path: query.root,
-                rows,
-                unread: None,
-                icons,
-                sizes,
-                device: None,
-            };
+            let read = Read { path: query.root, rows, unread: None, icons, sizes, device: None };
             Found { serial, read }
         });
-        self.searching = Some(Searching {
-            serial,
-            cancel,
-            job,
-        });
+        self.searching = Some(Searching { serial, cancel, job });
     }
 
     /// [`FileDlg::follow_look`], then Enter's search a look switch brought back runs again as
@@ -2839,17 +2681,15 @@ impl Host {
             Probed { folder: true, .. } => {
                 Ok((Resolved::Folder(self.folders.id(&path), path), None))
             }
-            Probed {
-                parent: true, file, ..
-            } => {
+            Probed { parent: true, file, .. } => {
                 if let Some(dir) = path.parent() {
                     self.keep_folder(dir);
                 }
                 Ok((Resolved::File(path), file))
             }
-            Probed { .. } => Err(reprisefs::dialogops::no_folder_text(
-                path.parent().unwrap_or(&path),
-            )),
+            Probed { .. } => {
+                Err(reprisefs::dialogops::no_folder_text(path.parent().unwrap_or(&path)))
+            }
         }
     }
 }
@@ -2928,9 +2768,7 @@ fn folder_or(
     last: Option<PathBuf>,
     fallback: impl FnOnce() -> PathBuf + Send + 'static,
 ) -> Job<PathBuf> {
-    Job::spawn(None, move || {
-        last.filter(|p| p.is_dir()).unwrap_or_else(fallback)
-    })
+    Job::spawn(None, move || last.filter(|p| p.is_dir()).unwrap_or_else(fallback))
 }
 
 /// The file a Save dialog writes for `path`, the file a typed name resolved to: with the picked

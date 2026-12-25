@@ -10,10 +10,8 @@ use crate::style::{Layout, Part, PartImage, State};
 
 pub(super) fn parts(v: Tone) -> Vec<(Part, PartImage)> {
     let s = v.scheme();
-    let mut parts = vec![(
-        Part::EditBorder,
-        border(&s.edit_border.normal, &s.edit_border.disabled),
-    )];
+    let mut parts =
+        vec![(Part::EditBorder, border(&s.edit_border.normal, &s.edit_border.disabled))];
     if let Some(list) = &s.list_border {
         parts.push((Part::ListBorder, border(&list.normal, &list.disabled)));
     }
@@ -40,10 +38,7 @@ mod tests {
     use crate::blue::Variant;
 
     fn part(v: Tone, p: Part) -> Option<PartImage> {
-        parts(v)
-            .into_iter()
-            .find(|(q, _)| *q == p)
-            .map(|(_, img)| img)
+        parts(v).into_iter().find(|(q, _)| *q == p).map(|(_, img)| img)
     }
 
     fn px(img: &PartImage, state: State, x: i32, y: i32) -> u32 {
@@ -72,11 +67,7 @@ mod tests {
         }
         let s = Variant::Silver.scheme();
         let list = s.list_border.as_ref().unwrap().normal.rim.argb();
-        assert_ne!(
-            list,
-            s.edit_border.normal.rim.argb(),
-            "the edit line differs"
-        );
+        assert_ne!(list, s.edit_border.normal.rim.argb(), "the edit line differs");
         let img = part(Variant::Silver.into(), Part::ListBorder).unwrap();
         assert_eq!(px(&img, State::Normal, 0, 0), list);
         assert_eq!(px(&img, State::Normal, 4, 2), list);
@@ -87,19 +78,11 @@ mod tests {
         for v in Variant::ALL.map(Tone::from) {
             for p in [Part::EditBorder, Part::ListBorder] {
                 let Some(img) = part(v, p) else { continue };
-                let (line, ring) = (
-                    px(&img, State::Disabled, 0, 0),
-                    px(&img, State::Disabled, 1, 1),
-                );
+                let (line, ring) =
+                    (px(&img, State::Disabled, 0, 0), px(&img, State::Disabled, 1, 1));
                 let luma = |c: u32| (c >> 16 & 0xFF) + (c >> 8 & 0xFF) + (c & 0xFF);
-                assert!(
-                    luma(ring) > luma(line),
-                    "{v:?} {p:?}: {line:08X} {ring:08X}"
-                );
-                assert!(
-                    luma(line) > luma(px(&img, State::Normal, 0, 0)),
-                    "{v:?} {p:?}"
-                );
+                assert!(luma(ring) > luma(line), "{v:?} {p:?}: {line:08X} {ring:08X}");
+                assert!(luma(line) > luma(px(&img, State::Normal, 0, 0)), "{v:?} {p:?}");
                 assert_eq!(px(&img, State::Disabled, 2, 2), 0, "{v:?} {p:?}");
             }
         }

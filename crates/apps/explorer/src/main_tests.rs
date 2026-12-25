@@ -138,10 +138,7 @@ pub(crate) fn test_ctx() -> Ctx {
 
 /// Hands `ex` the token one of its replies asked for ([`Reply::handoffs`]), as the host does.
 pub(crate) fn hand(ex: &mut Explorer, token: Option<&str>, ctx: &mut Ctx) -> Reply {
-    let handoff = Handoff {
-        token: token.map(str::to_string),
-        by_key: false,
-    };
+    let handoff = Handoff { token: token.map(str::to_string), by_key: false };
     ex.event(MAIN, Event::Handoff(handoff), ctx)
 }
 
@@ -182,15 +179,7 @@ pub(crate) fn rows_over(dir: &Path, ctx: &mut Ctx) -> Explorer {
     let listed = place::desktop_listing(Some(dir), &reprisefs::apps::MimeDb::empty(), true);
     let sizes = shellview::listing_px(ex.sv.mode, ctx.theme.text);
     let icons = ReadIcons::read(&listed.items, sizes, ctx.icons.scale());
-    let read = Read {
-        place,
-        listed,
-        icons,
-        sizes,
-        tree: Vec::new(),
-        late: None,
-        templates: None,
-    };
+    let read = Read { place, listed, icons, sizes, tree: Vec::new(), late: None, templates: None };
     ex.show_read(read, ctx);
     ex
 }
@@ -261,11 +250,7 @@ fn browse_fixture(ctx: &mut Ctx) -> (tempfile::TempDir, Explorer) {
     std::fs::create_dir(dir.path().join("sub")).expect("mkdir");
     let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), ctx);
     ex.folders.show_hidden = true;
-    let a = ex
-        .items
-        .iter()
-        .position(|it| it.name == "a.txt")
-        .expect("a.txt");
+    let a = ex.items.iter().position(|it| it.name == "a.txt").expect("a.txt");
     ex.sv.selection.set_only(Some(a));
     (dir, ex)
 }
@@ -277,8 +262,7 @@ fn browse_state(
     let Some(Dialog::Browse(b)) = ex.dialog() else {
         panic!("the Browse dialog is what is up");
     };
-    let lay =
-        b.bf.layout(&ex.dialog_text, ex.dialog_px, &ctx.theme.controls());
+    let lay = b.bf.layout(&ex.dialog_text, ex.dialog_px, &ctx.theme.controls());
     (lay, b.bf.tree.clone())
 }
 
@@ -323,11 +307,7 @@ pub(crate) fn wake_until_seen(
 ) {
     let end = std::time::Instant::now() + LIST_WAIT;
     while !done(ex) {
-        assert!(
-            std::time::Instant::now() < end,
-            "the read landed; saw {}",
-            seen(ex)
-        );
+        assert!(std::time::Instant::now() < end, "the read landed; saw {}", seen(ex));
         std::thread::sleep(std::time::Duration::from_millis(10));
         ex.wake(ctx);
     }
@@ -339,10 +319,7 @@ pub(crate) fn navigate(ex: &mut Explorer, text: &str, ctx: &mut Ctx) -> Reply {
     let mut reply = ex.run(Command::Navigate(text.into()), ctx);
     let end = std::time::Instant::now() + LIST_WAIT;
     while ex.checking.is_some() {
-        assert!(
-            std::time::Instant::now() < end,
-            "the typed address was checked"
-        );
+        assert!(std::time::Instant::now() < end, "the typed address was checked");
         std::thread::sleep(std::time::Duration::from_millis(10));
         reply = reply.and(ex.wake(ctx));
     }
@@ -353,17 +330,11 @@ fn alt(c: char) -> Event {
     Event::Key(repriseapp::KeyInput {
         sym: c as u32,
         utf8: Some(c.into()),
-        mods: repriseapp::Mods {
-            alt: true,
-            ..Default::default()
-        },
+        mods: repriseapp::Mods { alt: true, ..Default::default() },
         edit: Some(reprisekit::textedit::EditKey::Insert(c.into())),
     })
 }
 
 fn opens(reply: &Reply, path: &std::path::Path) -> bool {
-    reply
-        .spawn
-        .iter()
-        .any(|argv| argv.iter().any(|a| std::path::Path::new(a) == path))
+    reply.spawn.iter().any(|argv| argv.iter().any(|a| std::path::Path::new(a) == path))
 }

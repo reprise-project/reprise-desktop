@@ -28,11 +28,7 @@ impl Placed {
 
 /// The bar's width the window adds for a body `h` tall, 0 when the columns fit it.
 pub fn bar_room(m: &Mixer, theme: &Theme, h: i32) -> i32 {
-    if h < m.min_height(theme) {
-        theme.controls().scroll
-    } else {
-        0
-    }
+    if h < m.min_height(theme) { theme.controls().scroll } else { 0 }
 }
 
 /// The body in `body` scrolled as `s` is. Columns that scroll sideways too keep their
@@ -55,18 +51,10 @@ pub fn place(m: &Mixer, theme: &Theme, text: &TextRenderer, body: Rect, s: &Scro
         }
     }
     let mixer = match view.bar {
-        Some(_) => Rect::new(
-            body.x,
-            body.y - s.offset().1,
-            view.clip.width,
-            frame.reach.1 - body.y,
-        ),
+        Some(_) => {
+            Rect::new(body.x, body.y - s.offset().1, view.clip.width, frame.reach.1 - body.y)
+        }
         None => body,
     };
-    Placed {
-        frame,
-        view,
-        mixer,
-        thumb_min: cm.thumb_min,
-    }
+    Placed { frame, view, mixer, thumb_min: cm.thumb_min }
 }

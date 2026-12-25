@@ -51,14 +51,9 @@ fn a_large_byte_array_is_skipped_without_allocating_for_it() {
     let bytes = vec![7u8; 2 << 20];
     let body = (
         "application://mail.desktop",
-        HashMap::from([
-            ("junk", Variant::from(&bytes[..])),
-            ("progress", Variant::from(0.5f64)),
-        ]),
+        HashMap::from([("junk", Variant::from(&bytes[..])), ("progress", Variant::from(0.5f64))]),
     );
-    let msg = Message::signal("/a", "org.example.A", "Update")
-        .build(&body)
-        .unwrap();
+    let msg = Message::signal("/a", "org.example.A", "Update").build(&body).unwrap();
     let base = LIVE.load(Ordering::Relaxed);
     PEAK.store(base, Ordering::Relaxed);
     let (_, props) = decode::<(String, Dict)>(&msg).unwrap();

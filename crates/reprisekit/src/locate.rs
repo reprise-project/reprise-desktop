@@ -108,11 +108,7 @@ mod tests {
     #[test]
     fn at_scale_2_the_curves_are_drawn_again_with_soft_edges() {
         let c = rings(0.4, ACCENT, 2);
-        let partial = c
-            .pixels
-            .iter()
-            .filter(|&&p| (1..255).contains(&(p >> 24)))
-            .count();
+        let partial = c.pixels.iter().filter(|&&p| (1..255).contains(&(p >> 24))).count();
         assert!(partial > 100, "{partial} soft pixels");
         let one = rings(0.4, ACCENT, 1);
         let doubled = (0..one.height as i32)
@@ -123,10 +119,7 @@ mod tests {
     #[test]
     fn rings_pin_under_every_interface_at_scale_1_and_2() {
         let mut themes = vec![
-            (
-                "Classic".to_string(),
-                interfaces::theme_for(Interface::Classic),
-            ),
+            ("Classic".to_string(), interfaces::theme_for(Interface::Classic)),
             ("Glass".to_string(), interfaces::theme_for(Interface::Glass)),
         ];
         themes.extend(

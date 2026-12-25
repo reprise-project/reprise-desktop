@@ -18,18 +18,11 @@ pub struct Modules {
 /// `MEMORY_ARRAY_NUM_DEVICES` counts one array's, so the slots are the devices listed, or that
 /// count where more.
 pub fn parse(s: &str) -> Modules {
-    let props: Vec<(&str, &str)> = (s.lines())
-        .filter_map(|l| l.strip_prefix("E:")?.split_once('='))
-        .collect();
+    let props: Vec<(&str, &str)> =
+        (s.lines()).filter_map(|l| l.strip_prefix("E:")?.split_once('=')).collect();
     let get = |k: &str| props.iter().find(|(key, _)| *key == k).map(|(_, v)| *v);
     let devices: BTreeSet<usize> = (props.iter())
-        .filter_map(|(k, _)| {
-            k.strip_prefix("MEMORY_DEVICE_")?
-                .split_once('_')?
-                .0
-                .parse()
-                .ok()
-        })
+        .filter_map(|(k, _)| k.strip_prefix("MEMORY_DEVICE_")?.split_once('_')?.0.parse().ok())
         .collect();
     let array = (props.iter())
         .filter(|(k, _)| *k == "MEMORY_ARRAY_NUM_DEVICES")
@@ -49,14 +42,9 @@ pub fn parse(s: &str) -> Modules {
         }
         used += 1;
         m.speed = m.speed.or_else(|| {
-            (dev("CONFIGURED_SPEED_MTS").or(dev("SPEED_MTS")))?
-                .parse()
-                .ok()
-                .filter(|s| *s > 0)
+            (dev("CONFIGURED_SPEED_MTS").or(dev("SPEED_MTS")))?.parse().ok().filter(|s| *s > 0)
         });
-        m.form_factor = m
-            .form_factor
-            .or_else(|| dev("FORM_FACTOR").filter(known).map(Into::into));
+        m.form_factor = m.form_factor.or_else(|| dev("FORM_FACTOR").filter(known).map(Into::into));
         m.kind = m.kind.or_else(|| dev("TYPE").filter(known).map(Into::into));
     }
     m.slots = (slots > 0).then_some((used, slots));

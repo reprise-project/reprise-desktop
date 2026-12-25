@@ -51,12 +51,7 @@ pub struct Kept {
 pub enum Plan {
     Keep,
     Forget,
-    Upload {
-        layout: Layout,
-        damage: Vec<Rect>,
-        same: Vec<Rect>,
-        fresh: Vec<(Rect, Vec<u8>)>,
-    },
+    Upload { layout: Layout, damage: Vec<Rect>, same: Vec<Rect>, fresh: Vec<(Rect, Vec<u8>)> },
 }
 
 impl Plan {
@@ -95,12 +90,7 @@ impl Kept {
                 fresh.push((*r, now));
             }
         }
-        Plan::Upload {
-            layout,
-            damage: damage.to_vec(),
-            same,
-            fresh,
-        }
+        Plan::Upload { layout, damage: damage.to_vec(), same, fresh }
     }
 
     pub fn apply(&mut self, plan: Plan) {
@@ -110,22 +100,13 @@ impl Kept {
                 *self = Kept::default();
                 return;
             }
-            Plan::Upload {
-                layout,
-                damage,
-                same,
-                fresh,
-            } => (layout, damage, same, fresh),
+            Plan::Upload { layout, damage, same, fresh } => (layout, damage, same, fresh),
         };
         if self.layout != Some(layout) {
-            *self = Kept {
-                layout: Some(layout),
-                rects: Vec::new(),
-            };
+            *self = Kept { layout: Some(layout), rects: Vec::new() };
         }
         let uploaded: Vec<Rect> = damage.into_iter().filter(|r| !same.contains(r)).collect();
-        self.rects
-            .retain(|(k, _)| uploaded.iter().all(|r| r.intersect(k).is_empty()));
+        self.rects.retain(|(k, _)| uploaded.iter().all(|r| r.intersect(k).is_empty()));
         for r in &same {
             if let Some(i) = self.rects.iter().position(|(k, _)| k == r) {
                 let e = self.rects.remove(i);
@@ -172,11 +153,7 @@ fn read(bytes: &[u8], stride: usize, bpp: usize, r: Rect) -> Option<Vec<u8>> {
 /// Empty rects are dropped.
 fn clip(damage: &[Rect], width: i32, height: i32) -> Vec<Rect> {
     let bounds = Rect::new(0, 0, width, height);
-    damage
-        .iter()
-        .map(|r| r.intersect(&bounds))
-        .filter(|r| !r.is_empty())
-        .collect()
+    damage.iter().map(|r| r.intersect(&bounds)).filter(|r| !r.is_empty()).collect()
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -262,12 +239,7 @@ struct Tree {
 }
 
 fn location(surface: &WlSurface) -> Point<i32, Logical> {
-    with_states(surface, |s| {
-        s.cached_state
-            .get::<SubsurfaceCachedState>()
-            .current()
-            .location
-    })
+    with_states(surface, |s| s.cached_state.get::<SubsurfaceCachedState>().current().location)
 }
 
 /// Runs before the buffer handler takes `surface`'s new buffer: its pixels, then whether it and its
@@ -275,21 +247,14 @@ fn location(surface: &WlSurface) -> Point<i32, Logical> {
 pub fn check(surface: &WlSurface) -> (Pixels, bool, bool) {
     let tree = Tree {
         at: location(surface),
-        children: get_children(surface)
-            .iter()
-            .map(|c| (c.id(), location(c)))
-            .collect(),
+        children: get_children(surface).iter().map(|c| (c.id(), location(c))).collect(),
     };
     with_states(surface, |states| {
-        let watch = states
-            .data_map
-            .get_or_insert(|| RefCell::new(Watch::default()));
+        let watch = states.data_map.get_or_insert(|| RefCell::new(Watch::default()));
         let mut watch = watch.borrow_mut();
         let mut attrs = states.cached_state.get::<SurfaceAttributes>();
         let input = attrs.current().input_region.as_ref().map(|r| {
-            (r.rects.iter())
-                .map(|(kind, r)| (matches!(kind, RectangleKind::Add), *r))
-                .collect()
+            (r.rects.iter()).map(|(kind, r)| (matches!(kind, RectangleKind::Add), *r)).collect()
         });
         let input_kept = watch.input == input;
         watch.input = input;
@@ -333,9 +298,7 @@ pub fn damage(surface: &WlSurface) -> Vec<Rectangle<i32, Logical>> {
                 return TraversalAction::SkipChildren;
             };
             let at = *at + view.offset;
-            let read = states
-                .data_map
-                .get_or_insert(|| RefCell::new(LastRead::default()));
+            let read = states.data_map.get_or_insert(|| RefCell::new(LastRead::default()));
             let mut read = read.borrow_mut();
             let multiplier = (states.cached_state.get::<AlphaModifierSurfaceCachedState>())
                 .current()
@@ -390,11 +353,8 @@ fn plan(attrs: &SurfaceAttributes, kept: &Kept) -> Plan {
         }
     }
     let planned = smithay::wayland::shm::with_buffer_contents(buffer, |ptr, len, data| {
-        let layout = Layout {
-            width: data.width,
-            height: data.height,
-            format: u32::from(data.format),
-        };
+        let layout =
+            Layout { width: data.width, height: data.height, format: u32::from(data.format) };
         let damage = clip(&damage, layout.width, layout.height);
         let Some(bpp) = bytes_per_pixel(data.format) else {
             return Plan::Forget;
@@ -418,17 +378,10 @@ fn plan(attrs: &SurfaceAttributes, kept: &Kept) -> Plan {
 mod tests {
     use super::*;
 
-    const LAYOUT: Layout = Layout {
-        width: 100,
-        height: 50,
-        format: 0,
-    };
+    const LAYOUT: Layout = Layout { width: 100, height: 50, format: 0 };
 
     fn buffer(f: impl Fn(i32, i32) -> u8) -> Vec<u8> {
-        (0..50)
-            .flat_map(|y| (0..100).map(move |x| (x, y)))
-            .map(|(x, y)| f(x, y))
-            .collect()
+        (0..50).flat_map(|y| (0..100).map(move |x| (x, y))).map(|(x, y)| f(x, y)).collect()
     }
 
     fn commit(kept: &mut Kept, buf: &[u8], damage: &[Rect]) -> Vec<Rect> {
@@ -456,14 +409,8 @@ mod tests {
     fn a_rect_whose_pixels_changed_is_not_same() {
         let mut kept = Kept::default();
         commit(&mut kept, &buffer(|_, _| 1), &[CARET]);
-        assert_eq!(
-            commit(&mut kept, &buffer(|x, _| (x == 12) as u8), &[CARET]),
-            vec![]
-        );
-        assert_eq!(
-            commit(&mut kept, &buffer(|x, _| (x == 12) as u8), &[CARET]),
-            vec![CARET]
-        );
+        assert_eq!(commit(&mut kept, &buffer(|x, _| (x == 12) as u8), &[CARET]), vec![]);
+        assert_eq!(commit(&mut kept, &buffer(|x, _| (x == 12) as u8), &[CARET]), vec![CARET]);
     }
 
     #[test]
@@ -494,19 +441,11 @@ mod tests {
         let mut kept = Kept::default();
         let buf = buffer(|_, _| 7);
         commit(&mut kept, &buf, &[CARET]);
-        let wide = Layout {
-            width: 120,
-            ..LAYOUT
-        };
+        let wide = Layout { width: 120, ..LAYOUT };
         let plan = kept.plan(wide, &[CARET], |r| read(&buf, 100, 1, r));
         assert!(matches!(&plan, Plan::Upload { same, .. } if same.is_empty()));
         kept.apply(plan);
-        kept.apply(Plan::Upload {
-            layout: LAYOUT,
-            damage: vec![],
-            same: vec![],
-            fresh: vec![],
-        });
+        kept.apply(Plan::Upload { layout: LAYOUT, damage: vec![], same: vec![], fresh: vec![] });
         assert_eq!(commit(&mut kept, &buf, &[CARET]), vec![]);
     }
 
@@ -558,23 +497,14 @@ mod tests {
     #[test]
     fn reads_a_rect_row_by_row() {
         let buf = buffer(|x, y| (x + 10 * y) as u8);
-        assert_eq!(
-            read(&buf, 100, 1, Rect::new(2, 3, 2, 2)),
-            Some(vec![32, 33, 42, 43])
-        );
+        assert_eq!(read(&buf, 100, 1, Rect::new(2, 3, 2, 2)), Some(vec![32, 33, 42, 43]));
     }
 
     #[test]
     fn damage_at_i32_max_is_clipped() {
-        let far = [
-            Rect::new(i32::MAX, 0, 64, 64),
-            Rect::new(i32::MAX - 10, i32::MAX - 10, 64, 64),
-        ];
+        let far = [Rect::new(i32::MAX, 0, 64, 64), Rect::new(i32::MAX - 10, i32::MAX - 10, 64, 64)];
         assert_eq!(clip(&far, 200, 200), vec![]);
-        assert_eq!(
-            clip(&[Rect::new(190, -5, 64, 64)], 200, 200),
-            vec![Rect::new(190, 0, 10, 59)]
-        );
+        assert_eq!(clip(&[Rect::new(190, -5, 64, 64)], 200, 200), vec![Rect::new(190, 0, 10, 59)]);
     }
 
     #[test]
@@ -584,9 +514,7 @@ mod tests {
         assert_eq!(read(&buf, 100, 1, Rect::new(98, 49, 4, 2)), None);
         let mut kept = Kept::default();
         commit(&mut kept, &buf, &[CARET]);
-        let plan = kept.plan(LAYOUT, &[CARET, Rect::new(0, 60, 4, 4)], |r| {
-            read(&buf, 100, 1, r)
-        });
+        let plan = kept.plan(LAYOUT, &[CARET, Rect::new(0, 60, 4, 4)], |r| read(&buf, 100, 1, r));
         assert!(matches!(plan, Plan::Forget));
     }
 
@@ -597,12 +525,7 @@ mod tests {
     }
 
     fn upload(damage: &[Rect], same: &[Rect]) -> Plan {
-        Plan::Upload {
-            layout: LAYOUT,
-            damage: damage.to_vec(),
-            same: same.to_vec(),
-            fresh: vec![],
-        }
+        Plan::Upload { layout: LAYOUT, damage: damage.to_vec(), same: same.to_vec(), fresh: vec![] }
     }
 
     #[test]
@@ -610,49 +533,25 @@ mod tests {
         let row = Rect::new(0, 20, 100, 16);
         assert_eq!(upload(&[CARET], &[CARET]).pixels(), Pixels::Same);
         assert_eq!(upload(&[CARET, row], &[CARET]).pixels(), Pixels::Changed);
-        assert_eq!(
-            upload(&[], &[]).pixels(),
-            Pixels::Changed,
-            "a new buffer without damage"
-        );
+        assert_eq!(upload(&[], &[]).pixels(), Pixels::Changed, "a new buffer without damage");
         assert_eq!(Plan::Keep.pixels(), Pixels::Kept);
         assert_eq!(Plan::Forget.pixels(), Pixels::Changed);
     }
 
     #[test]
     fn a_commit_shows_nothing_new_only_when_nothing_about_its_window_moved() {
-        let quiet = Commit {
-            pixels: Pixels::Same,
-            view_kept: true,
-            tree_kept: true,
-            window_kept: true,
-        };
+        let quiet =
+            Commit { pixels: Pixels::Same, view_kept: true, tree_kept: true, window_kept: true };
         assert!(quiet.shows_nothing_new());
         assert!(
-            Commit {
-                pixels: Pixels::Kept,
-                ..quiet
-            }
-            .shows_nothing_new(),
+            Commit { pixels: Pixels::Kept, ..quiet }.shows_nothing_new(),
             "a commit for a frame callback alone"
         );
         for loud in [
-            Commit {
-                pixels: Pixels::Changed,
-                ..quiet
-            },
-            Commit {
-                view_kept: false,
-                ..quiet
-            },
-            Commit {
-                tree_kept: false,
-                ..quiet
-            },
-            Commit {
-                window_kept: false,
-                ..quiet
-            },
+            Commit { pixels: Pixels::Changed, ..quiet },
+            Commit { view_kept: false, ..quiet },
+            Commit { tree_kept: false, ..quiet },
+            Commit { window_kept: false, ..quiet },
         ] {
             assert!(!loud.shows_nothing_new(), "{loud:?} asks for a frame");
         }

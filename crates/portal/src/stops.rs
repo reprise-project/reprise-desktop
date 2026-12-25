@@ -194,10 +194,7 @@ impl Stops {
                     let grant = grant.as_ref().map_or(String::new(), |g| format!("\t{g}"));
                     format!("{}\t{app}{grant}\n", kind.word())
                 };
-                (
-                    b.file.clone(),
-                    b.asking.iter().map(line).collect::<String>(),
-                )
+                (b.file.clone(), b.asking.iter().map(line).collect::<String>())
             };
             if let Some(file) = file {
                 let unsaved = !write_state(&file, &text);
@@ -293,21 +290,15 @@ mod tests {
         assert!(s.asks(Kind::Screen, "org.example.B"), "listed before");
         assert!(s.asks(Kind::Control, APP), "stopped since");
         let held = s.held(Kind::Control, APP);
-        assert_eq!(
-            held.as_deref(),
-            Some("remote-desktop:3"),
-            "the list's grant"
-        );
+        assert_eq!(held.as_deref(), Some("remote-desktop:3"), "the list's grant");
         assert!(!s.asks(Kind::Screen, "org.example.C"));
     }
 
     #[test]
     fn a_failed_save_is_tried_again_at_the_next_start_or_stop() {
         type Next = fn(&Stops);
-        let nexts: [(&str, Next); 2] = [
-            ("a start", |s| assert!(s.asks(Kind::Screen, APP))),
-            ("a Stop", |s| s.stop(APP)),
-        ];
+        let nexts: [(&str, Next); 2] =
+            [("a start", |s| assert!(s.asks(Kind::Screen, APP))), ("a Stop", |s| s.stop(APP))];
         for (name, next) in nexts {
             let dir = tempfile::tempdir().unwrap();
             let folder = dir.path().join("state");
@@ -327,11 +318,8 @@ mod tests {
     fn a_stop_is_kept_over_a_restart_also_for_a_program_without_an_app_id() {
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("deep/shares-stopped");
-        let wait = |want: &str| {
-            until(want, || {
-                std::fs::read_to_string(&file).is_ok_and(|t| t == want)
-            })
-        };
+        let wait =
+            |want: &str| until(want, || std::fs::read_to_string(&file).is_ok_and(|t| t == want));
         let s = Stops::kept_in(file.clone());
         s.stop(APP);
         s.stop("");
@@ -343,17 +331,10 @@ mod tests {
         s.hold(Kind::Screen, APP, Some("output:DP-1".into()));
         wait("screen\t\ncontrol\t\ncontrol\torg.example.A\tremote-desktop:3\n");
         let s = Stops::kept_in(file.clone());
-        assert!(
-            !s.asks(Kind::Screen, APP),
-            "a grant is held only while it asks"
-        );
+        assert!(!s.asks(Kind::Screen, APP), "a grant is held only while it asks");
         s.stop(APP);
         let held = s.held(Kind::Control, APP);
-        assert_eq!(
-            held.as_deref(),
-            Some("remote-desktop:3"),
-            "past another Stop"
-        );
+        assert_eq!(held.as_deref(), Some("remote-desktop:3"), "past another Stop");
         wait(
             "screen\t\nscreen\torg.example.A\ncontrol\t\ncontrol\torg.example.A\tremote-desktop:3\n",
         );

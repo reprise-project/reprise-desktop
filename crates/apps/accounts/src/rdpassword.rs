@@ -84,11 +84,7 @@ fn secret((label_id, id, label): &(&'static str, &'static str, String), row: i32
         Item::new(
             id,
             Rect::new(FIELD_X, y, FIELD_W, 20),
-            Control::Edit {
-                edit: TextEdit::secret(),
-                first: Cell::new(0),
-                enabled: true,
-            },
+            Control::Edit { edit: TextEdit::secret(), first: Cell::new(0), enabled: true },
         ),
     ]
 }
@@ -100,10 +96,7 @@ impl RdPasswordDialog {
             Action::Create | Action::Change => &all[..],
             Action::Remove => &all[..1],
         };
-        let mut items: Vec<Item> = (0..)
-            .zip(fields)
-            .flat_map(|(row, f)| secret(f, row))
-            .collect();
+        let mut items: Vec<Item> = (0..).zip(fields).flat_map(|(row, f)| secret(f, row)).collect();
         let rows = fields.len() as i32;
         let why_y = MARGIN + rows * ROW_H;
         let btn_y = why_y + LINE_H + MARGIN;
@@ -126,12 +119,7 @@ impl RdPasswordDialog {
         ]);
         let mut form = Form::new(items);
         form.focus_id(LOGIN);
-        RdPasswordDialog {
-            form,
-            action,
-            generation,
-            waiting: false,
-        }
+        RdPasswordDialog { form, action, generation, waiting: false }
     }
 
     pub fn title(&self) -> String {
@@ -241,9 +229,7 @@ impl RdPasswordDialog {
                 login_password: secret(LOGIN),
                 remote_password: secret(NEW),
             },
-            Action::Remove => AccountRequest::ClearRemotePassword {
-                login_password: secret(LOGIN),
-            },
+            Action::Remove => AccountRequest::ClearRemotePassword { login_password: secret(LOGIN) },
         })
     }
 }
@@ -261,10 +247,7 @@ mod tests {
     use super::*;
 
     fn ok_lit(d: &RdPasswordDialog) -> bool {
-        matches!(
-            d.form.item(OK).map(|i| &i.control),
-            Some(Control::Button { enabled: true, .. })
-        )
+        matches!(d.form.item(OK).map(|i| &i.control), Some(Control::Button { enabled: true, .. }))
     }
 
     #[test]
@@ -302,11 +285,7 @@ mod tests {
         assert_eq!(d.why(), "Use a password other than your login password.");
         assert_eq!(d.form.edit_text(NEW), "");
         assert_eq!(d.form.edit_text(CONFIRM), "");
-        assert_eq!(
-            d.form.edit_text(LOGIN),
-            "hunter2",
-            "the login password stays"
-        );
+        assert_eq!(d.form.edit_text(LOGIN), "hunter2", "the login password stays");
         assert!(!ok_lit(&d));
     }
 
@@ -360,11 +339,7 @@ mod tests {
         let Outcome::Send(req) = d.event(form::Event::Default) else {
             panic!("OK sends the request");
         };
-        for shown in [
-            format!("{d:?}"),
-            format!("{req:?}"),
-            format!("{:?}", d.form),
-        ] {
+        for shown in [format!("{d:?}"), format!("{req:?}"), format!("{:?}", d.form)] {
             assert!(!shown.contains("hunter2"), "{shown}");
             assert!(!shown.contains("swordfish"), "{shown}");
         }
@@ -388,18 +363,9 @@ mod tests {
                 );
             }
         }
-        assert_eq!(
-            RdPasswordDialog::new(Action::Create, 1).client(),
-            (360, 156)
-        );
-        assert_eq!(
-            RdPasswordDialog::new(Action::Change, 1).client(),
-            (360, 156)
-        );
-        assert_eq!(
-            RdPasswordDialog::new(Action::Remove, 1).client(),
-            (360, 100)
-        );
+        assert_eq!(RdPasswordDialog::new(Action::Create, 1).client(), (360, 156));
+        assert_eq!(RdPasswordDialog::new(Action::Change, 1).client(), (360, 156));
+        assert_eq!(RdPasswordDialog::new(Action::Remove, 1).client(), (360, 100));
     }
 
     #[test]
@@ -431,26 +397,15 @@ mod tests {
         use reprisekit::theme::Theme;
         reprisekit::pins::fonts();
         let mut got = [0; 3];
-        for (k, i) in [Interface::Classic, Interface::Blue, Interface::Glass]
-            .into_iter()
-            .enumerate()
+        for (k, i) in
+            [Interface::Classic, Interface::Blue, Interface::Glass].into_iter().enumerate()
         {
-            let theme = Theme {
-                access_keys: true,
-                ..reprisekit::interfaces::theme_for(i)
-            };
+            let theme = Theme { access_keys: true, ..reprisekit::interfaces::theme_for(i) };
             let text = TextRenderer::load(&theme.fonts);
             let (w, h) = d.client();
             let mut c = Canvas::new(w as u32, h as u32);
             c.fill_rect(c.bounds(), theme.colors.button_face);
-            form::draw(
-                &mut c,
-                &text,
-                &theme.paint(),
-                &d.form,
-                false,
-                theme.fonts.size_px,
-            );
+            form::draw(&mut c, &text, &theme.paint(), &d.form, false, theme.fonts.size_px);
             got[k] = reprisekit::pins::fnv(&c);
         }
         got

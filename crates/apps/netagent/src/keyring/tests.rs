@@ -28,10 +28,8 @@ fn profile(groups: Vec<(&str, Vec<(&str, Value)>)>) -> Settings {
 }
 
 fn wifi(flags: u32, psk: Option<&str>) -> Settings {
-    let mut keys = vec![
-        ("key-mgmt", Value::Str("wpa-psk".into())),
-        ("psk-flags", Value::U32(flags)),
-    ];
+    let mut keys =
+        vec![("key-mgmt", Value::Str("wpa-psk".into())), ("psk-flags", Value::U32(flags))];
     if let Some(p) = psk {
         keys.push(("psk", secret(p)));
     }
@@ -58,10 +56,7 @@ fn a_key_no_longer_agent_owned_loses_its_item() {
 fn an_agent_owned_key_with_a_value_is_written() {
     let s = wifi(AGENT_OWNED, Some("hunter22"));
     assert_eq!(diff(&s, &stored(&[])), [Change::Write(psk(), "hunter22")]);
-    assert_eq!(
-        diff(&s, &stored(&[psk()])),
-        [Change::Write(psk(), "hunter22")]
-    );
+    assert_eq!(diff(&s, &stored(&[psk()])), [Change::Write(psk(), "hunter22")]);
 }
 
 #[test]
@@ -114,19 +109,13 @@ fn a_change_hides_its_secret_when_printed() {
 #[test]
 fn a_vpn_secret_takes_its_flags_from_the_plugins_data() {
     let map = |pairs: &[(&str, &str)]| {
-        let m = pairs
-            .iter()
-            .map(|(k, v)| (k.to_string(), Zeroizing::new(v.to_string())))
-            .collect();
+        let m = pairs.iter().map(|(k, v)| (k.to_string(), Zeroizing::new(v.to_string()))).collect();
         Value::Map(m)
     };
     let s = profile(vec![(
         VPN,
         vec![
-            (
-                "service-type",
-                Value::Str("org.freedesktop.NetworkManager.openvpn".into()),
-            ),
+            ("service-type", Value::Str("org.freedesktop.NetworkManager.openvpn".into())),
             (
                 "data",
                 map(&[
@@ -176,13 +165,7 @@ fn a_wireguard_peers_key_is_kept_under_its_public_key() {
 #[test]
 fn dial_up_passwords_and_a_sim_pin_are_kept_by_their_flags() {
     let s = profile(vec![
-        (
-            PPPOE,
-            vec![
-                ("password", secret("dsl")),
-                ("password-flags", Value::U32(AGENT_OWNED)),
-            ],
-        ),
+        (PPPOE, vec![("password", secret("dsl")), ("password-flags", Value::U32(AGENT_OWNED))]),
         (
             GSM,
             vec![
@@ -193,15 +176,8 @@ fn dial_up_passwords_and_a_sim_pin_are_kept_by_their_flags() {
             ],
         ),
     ]);
-    let pin = |sim: Option<&str>| Slot {
-        sim: sim.map(str::to_owned),
-        ..Slot::new(GSM, "pin")
-    };
-    let stale = [
-        Slot::new(GSM, "password"),
-        Slot::new(CDMA, "password"),
-        pin(Some("other")),
-    ];
+    let pin = |sim: Option<&str>| Slot { sim: sim.map(str::to_owned), ..Slot::new(GSM, "pin") };
+    let stale = [Slot::new(GSM, "password"), Slot::new(CDMA, "password"), pin(Some("other"))];
     assert_eq!(
         diff(&s, &stored(&stale)),
         [
@@ -213,10 +189,7 @@ fn dial_up_passwords_and_a_sim_pin_are_kept_by_their_flags() {
         ],
         "a CDMA item its profile no longer defines and another SIM's PIN go too"
     );
-    assert_eq!(
-        attributes(UUID_1, &pin(Some("8944")), &[])["sim-id"],
-        "8944"
-    );
+    assert_eq!(attributes(UUID_1, &pin(Some("8944")), &[])["sim-id"], "8944");
     let mut no_sim = s;
     no_sim.0.get_mut(GSM).unwrap().remove("sim-id");
     assert!(
@@ -247,20 +220,10 @@ fn an_adsl_password_is_kept_by_its_flags_and_bound_to_its_circuit() {
         )])
     };
     let slot = Slot::new(ADSL, "password");
-    assert_eq!(
-        diff(&adsl(0), &stored(&[])),
-        [Change::Write(slot.clone(), "dsl")]
-    );
+    assert_eq!(diff(&adsl(0), &stored(&[])), [Change::Write(slot.clone(), "dsl")]);
     let mut dropped = adsl(0);
-    dropped
-        .0
-        .get_mut(ADSL)
-        .unwrap()
-        .insert("password-flags".into(), Value::U32(NOT_SAVED));
-    assert_eq!(
-        diff(&dropped, &stored(std::slice::from_ref(&slot))),
-        [Change::Delete(slot)]
-    );
+    dropped.0.get_mut(ADSL).unwrap().insert("password-flags".into(), Value::U32(NOT_SAVED));
+    assert_eq!(diff(&dropped, &stored(std::slice::from_ref(&slot))), [Change::Delete(slot)]);
     let bound = binding(&adsl(0), false);
     assert_eq!(bound.len(), 1);
     assert_eq!(bound[0].0, "adsl");
@@ -279,10 +242,7 @@ fn a_macsec_key_is_kept_by_its_flags() {
     )]);
     assert_eq!(
         diff(&s, &stored(&[])),
-        [Change::Write(
-            Slot::new(MACSEC, "mka-cak"),
-            "00112233445566778899aabbccddeeff"
-        )]
+        [Change::Write(Slot::new(MACSEC, "mka-cak"), "00112233445566778899aabbccddeeff")]
     );
     assert!(kept_type("macsec"));
 }
@@ -309,10 +269,7 @@ fn a_macsec_item_is_bound_to_every_setting_but_its_key() {
 
 #[test]
 fn labels_name_the_profile_setting_and_key() {
-    assert_eq!(
-        label("Home", "", &psk()),
-        "Network secret for Home/802-11-wireless-security/psk"
-    );
+    assert_eq!(label("Home", "", &psk()), "Network secret for Home/802-11-wireless-security/psk");
     let vpn = Slot::new(VPN, "password");
     assert_eq!(
         label("Work", "org.freedesktop.NetworkManager.openvpn", &vpn),
@@ -330,10 +287,7 @@ fn a_turn_waits_for_every_earlier_turn_of_its_uuid() {
     let first = turns.take(UUID_1);
     let mut second = turns.take(UUID_1);
     let mut other = turns.take("u-2");
-    assert!(
-        ready(pin!(other.wait())),
-        "another uuid's turn goes at once"
-    );
+    assert!(ready(pin!(other.wait())), "another uuid's turn goes at once");
     let mut waiting = pin!(second.wait());
     assert!(!ready(waiting.as_mut()), "the second waits for the first");
     drop(first);
@@ -348,10 +302,7 @@ fn a_turn_dropped_before_its_wait_lets_no_later_turn_overtake_the_earlier_ones()
     let mut third = turns.take(UUID_1);
     drop(second);
     let mut waiting = pin!(third.wait());
-    assert!(
-        !ready(waiting.as_mut()),
-        "the third still waits for the first"
-    );
+    assert!(!ready(waiting.as_mut()), "the third still waits for the first");
     drop(first);
     assert!(ready(waiting.as_mut()), "and goes once it is done");
 }
@@ -365,11 +316,7 @@ fn the_last_turn_of_a_uuid_leaves_no_line_behind() {
 
 fn keyring(
     state: State,
-) -> Option<(
-    reprisebus::testbus::Bus,
-    fakesecrets::Fake,
-    zbus::Connection,
-)> {
+) -> Option<(reprisebus::testbus::Bus, fakesecrets::Fake, zbus::Connection)> {
     let bus = bus_with_no_services()?;
     let fake = fakesecrets::start(&bus.1, state);
     let conn = zbus::block_on(reprisebus::testbus::connect(&bus.1));
@@ -405,10 +352,7 @@ fn a_written_item_carries_the_schema_and_the_three_attributes() {
     let only: Vec<&Stored> = state.items.values().collect();
     assert_eq!(only.len(), 1);
     assert_eq!(only[0].attributes, item("psk", "").attributes);
-    assert_eq!(
-        only[0].label,
-        "Network secret for Home/802-11-wireless-security/psk"
-    );
+    assert_eq!(only[0].label, "Network secret for Home/802-11-wireless-security/psk");
     assert_eq!(only[0].secret, "hunter22");
 }
 
@@ -419,9 +363,8 @@ async fn lookup(
     unlock: Option<Until<'_>>,
     due: Instant,
 ) -> Option<Zeroizing<String>> {
-    let mut found = super::lookup(conn, (uuid, &[]), std::slice::from_ref(slot), unlock, due)
-        .await
-        .values;
+    let mut found =
+        super::lookup(conn, (uuid, &[]), std::slice::from_ref(slot), unlock, due).await.values;
     found.pop().flatten()
 }
 
@@ -443,9 +386,8 @@ fn a_lookup_of_several_slots_reads_each_in_order_from_one_search() {
         Slot::new(WIREGUARD, "private-key"),
     ];
     let found = zbus::block_on(super::lookup(&conn, (UUID_1, &[]), &slots, None, far()));
-    let found: Vec<Option<&str>> = (found.values.iter())
-        .map(|v| v.as_deref().map(String::as_str))
-        .collect();
+    let found: Vec<Option<&str>> =
+        (found.values.iter()).map(|v| v.as_deref().map(String::as_str)).collect();
     assert_eq!(found, [Some("preshared"), None, Some("private")]);
     assert_eq!(fake.state.lock().searches.len(), 1);
 }
@@ -473,11 +415,7 @@ fn a_lookup_in_a_locked_keyring_without_unlock_shows_no_prompt() {
     };
     assert!(zbus::block_on(lookup(&conn, UUID_1, &psk(), None, far())).is_none());
     let state = fake.state.lock();
-    assert!(
-        !state.calls.iter().any(|c| c == "Unlock" || c == "Prompt"),
-        "{:?}",
-        state.calls
-    );
+    assert!(!state.calls.iter().any(|c| c == "Unlock" || c == "Prompt"), "{:?}", state.calls);
 }
 
 #[test]
@@ -494,40 +432,22 @@ fn a_lookup_with_unlock_reads_a_locked_item_once_unlocked() {
 #[test]
 fn a_save_follows_the_flags_against_the_service() {
     let mut other = item("psk", "theirs");
-    other
-        .attributes
-        .insert("connection-uuid".into(), "u-2".into());
+    other.attributes.insert("connection-uuid".into(), "u-2".into());
     let Some((_bus, fake, conn)) = keyring(State::with(&[item("psk", "old"), other], false)) else {
         return;
     };
     zbus::block_on(save(&conn, &wifi(AGENT_OWNED, None), (true, None), None)).unwrap();
     assert_eq!(
         fake.state.lock().keys(),
-        [
-            ("psk".into(), "old".into()),
-            ("psk".into(), "theirs".into())
-        ]
+        [("psk".into(), "old".into()), ("psk".into(), "theirs".into())]
     );
-    zbus::block_on(save(
-        &conn,
-        &wifi(AGENT_OWNED, Some("new")),
-        (true, None),
-        None,
-    ))
-    .unwrap();
+    zbus::block_on(save(&conn, &wifi(AGENT_OWNED, Some("new")), (true, None), None)).unwrap();
     assert_eq!(
         fake.state.lock().keys(),
-        [
-            ("psk".into(), "new".into()),
-            ("psk".into(), "theirs".into())
-        ]
+        [("psk".into(), "new".into()), ("psk".into(), "theirs".into())]
     );
     zbus::block_on(save(&conn, &wifi(NOT_SAVED, None), (true, None), None)).unwrap();
-    assert_eq!(
-        fake.state.lock().keys(),
-        [("psk".into(), "theirs".into())],
-        "only u-1's item goes"
-    );
+    assert_eq!(fake.state.lock().keys(), [("psk".into(), "theirs".into())], "only u-1's item goes");
 }
 
 #[test]
@@ -535,20 +455,11 @@ fn a_save_into_a_locked_keyring_fails_without_a_prompt() {
     let Some((_bus, fake, conn)) = keyring(State::with(&[], true)) else {
         return;
     };
-    let out = zbus::block_on(save(
-        &conn,
-        &wifi(AGENT_OWNED, Some("hunter22")),
-        (true, None),
-        None,
-    ));
+    let out = zbus::block_on(save(&conn, &wifi(AGENT_OWNED, Some("hunter22")), (true, None), None));
     assert!(out.is_err());
     let state = fake.state.lock();
     assert!(state.items.is_empty());
-    assert!(
-        !state.calls.iter().any(|c| c == "Prompt"),
-        "{:?}",
-        state.calls
-    );
+    assert!(!state.calls.iter().any(|c| c == "Prompt"), "{:?}", state.calls);
 }
 
 #[test]
@@ -559,13 +470,8 @@ fn a_save_without_a_service_fails_only_when_it_has_a_secret_to_keep() {
     let conn = zbus::block_on(reprisebus::testbus::connect(&bus.1));
     assert!(zbus::block_on(save(&conn, &wifi(NOT_SAVED, None), (true, None), None)).is_ok());
     assert!(
-        zbus::block_on(save(
-            &conn,
-            &wifi(AGENT_OWNED, Some("hunter22")),
-            (true, None),
-            None
-        ))
-        .is_err()
+        zbus::block_on(save(&conn, &wifi(AGENT_OWNED, Some("hunter22")), (true, None), None))
+            .is_err()
     );
     assert!(zbus::block_on(forget(&conn, UUID_1)).is_ok());
 }
@@ -590,18 +496,9 @@ fn a_store_after_a_box_unlocks_through_the_prompt() {
         return;
     };
     let until: Until<'_> = pin!(std::future::pending());
-    zbus::block_on(store(
-        &conn,
-        (UUID_1, "Home", ""),
-        (&psk(), &[]),
-        "hunter22",
-        Some(until),
-    ))
-    .unwrap();
-    assert_eq!(
-        fake.state.lock().keys(),
-        [("psk".into(), "hunter22".into())]
-    );
+    zbus::block_on(store(&conn, (UUID_1, "Home", ""), (&psk(), &[]), "hunter22", Some(until)))
+        .unwrap();
+    assert_eq!(fake.state.lock().keys(), [("psk".into(), "hunter22".into())]);
 }
 
 #[test]
@@ -613,21 +510,12 @@ fn a_store_whose_prompt_ends_early_dismisses_it() {
     let until: Until<'_> = pin!(async {
         async_io::Timer::after(std::time::Duration::from_millis(200)).await;
     });
-    let out = zbus::block_on(store(
-        &conn,
-        (UUID_1, "Home", ""),
-        (&psk(), &[]),
-        "hunter22",
-        Some(until),
-    ));
+    let out =
+        zbus::block_on(store(&conn, (UUID_1, "Home", ""), (&psk(), &[]), "hunter22", Some(until)));
     assert!(out.is_err());
     let state = fake.state.lock();
     assert!(state.items.is_empty());
-    assert!(
-        state.calls.iter().any(|c| c == "Dismiss"),
-        "{:?}",
-        state.calls
-    );
+    assert!(state.calls.iter().any(|c| c == "Dismiss"), "{:?}", state.calls);
 }
 
 #[test]
@@ -639,20 +527,10 @@ fn a_store_deletes_the_keys_older_items_so_a_lookup_reads_the_new_one() {
     let Some((_bus, fake, conn)) = keyring(State::with(&[unschemed, other_key], false)) else {
         return;
     };
-    zbus::block_on(store(
-        &conn,
-        (UUID_1, "Home", ""),
-        (&psk(), &[]),
-        "new",
-        None,
-    ))
-    .unwrap();
+    zbus::block_on(store(&conn, (UUID_1, "Home", ""), (&psk(), &[]), "new", None)).unwrap();
     assert_eq!(
         fake.state.lock().keys(),
-        [
-            ("psk".into(), "new".into()),
-            ("wep-key0".into(), "wep".into())
-        ],
+        [("psk".into(), "new".into()), ("wep-key0".into(), "wep".into())],
         "only the psk's older item goes"
     );
     let found = zbus::block_on(lookup(&conn, UUID_1, &psk(), None, far()));
@@ -664,19 +542,10 @@ fn a_save_into_a_keyring_without_a_default_collection_asks_for_none() {
     let Some((_bus, fake, conn)) = keyring(State::with(&[], false).without_default()) else {
         return;
     };
-    let out = zbus::block_on(save(
-        &conn,
-        &wifi(AGENT_OWNED, Some("hunter22")),
-        (true, None),
-        None,
-    ));
+    let out = zbus::block_on(save(&conn, &wifi(AGENT_OWNED, Some("hunter22")), (true, None), None));
     assert!(out.is_err());
     let state = fake.state.lock();
-    assert!(
-        !state.calls.iter().any(|c| c == "CreateCollection"),
-        "{:?}",
-        state.calls
-    );
+    assert!(!state.calls.iter().any(|c| c == "CreateCollection"), "{:?}", state.calls);
 }
 
 #[test]
@@ -699,10 +568,7 @@ fn bytes(b: &[u8]) -> Value {
 
 fn wifi_on(ssid: &[u8], psk: &str) -> Settings {
     let mut s = wifi(AGENT_OWNED, Some(psk));
-    s.0.insert(
-        "802-11-wireless".into(),
-        Group::from([("ssid".into(), bytes(ssid))]),
-    );
+    s.0.insert("802-11-wireless".into(), Group::from([("ssid".into(), bytes(ssid))]));
     s
 }
 
@@ -710,13 +576,7 @@ fn wifi_on(ssid: &[u8], psk: &str) -> Settings {
 fn a_profile_only_this_user_may_change_binds_nothing() {
     assert!(binding(&wifi_on(b"Home", "k"), true).is_empty());
     let bound = binding(&wifi_on(b"Home", "k"), false);
-    assert_eq!(
-        bound,
-        [
-            ("ssid", "486f6d65".to_owned()),
-            ("key-mgmt", "wpa-psk".to_owned())
-        ]
-    );
+    assert_eq!(bound, [("ssid", "486f6d65".to_owned()), ("key-mgmt", "wpa-psk".to_owned())]);
 }
 
 #[test]
@@ -766,23 +626,14 @@ fn a_smart_card_pin_is_bound_to_the_pkcs11_objects() {
         ];
         binding(&profile(vec![("802-1x", keys)]), false)
     };
-    let base = tls(
-        b"pkcs11:token=A;object=ann\0",
-        b"pkcs11:token=A;object=ann\0",
-    );
+    let base = tls(b"pkcs11:token=A;object=ann\0", b"pkcs11:token=A;object=ann\0");
     assert_ne!(
-        tls(
-            b"pkcs11:token=B;object=ann\0",
-            b"pkcs11:token=A;object=ann\0"
-        ),
+        tls(b"pkcs11:token=B;object=ann\0", b"pkcs11:token=A;object=ann\0"),
         base,
         "another card's key"
     );
     assert_ne!(
-        tls(
-            b"pkcs11:token=A;object=ann\0",
-            b"pkcs11:token=A;object=bob\0"
-        ),
+        tls(b"pkcs11:token=A;object=ann\0", b"pkcs11:token=A;object=bob\0"),
         base,
         "another certificate"
     );
@@ -793,10 +644,7 @@ fn a_vpn_item_is_bound_to_the_plugin_its_user_and_data_but_flags() {
     let vpn = |service: &str, user: &str, remote: &str, flags: &str| {
         let data = HashMap::from([
             ("gateway".to_owned(), Zeroizing::new(remote.to_owned())),
-            (
-                "password-flags".to_owned(),
-                Zeroizing::new(flags.to_owned()),
-            ),
+            ("password-flags".to_owned(), Zeroizing::new(flags.to_owned())),
         ]);
         let s = profile(vec![(
             "vpn",
@@ -808,48 +656,11 @@ fn a_vpn_item_is_bound_to_the_plugin_its_user_and_data_but_flags() {
         )]);
         binding(&s, false)
     };
-    let base = vpn(
-        "org.freedesktop.NetworkManager.openconnect",
-        "ann",
-        "a.example",
-        "1",
-    );
-    assert_eq!(
-        base,
-        vpn(
-            "org.freedesktop.NetworkManager.openconnect",
-            "ann",
-            "a.example",
-            "2"
-        )
-    );
-    assert_ne!(
-        base,
-        vpn(
-            "org.freedesktop.NetworkManager.pptp",
-            "ann",
-            "a.example",
-            "1"
-        )
-    );
-    assert_ne!(
-        base,
-        vpn(
-            "org.freedesktop.NetworkManager.openconnect",
-            "bob",
-            "a.example",
-            "1"
-        )
-    );
-    assert_ne!(
-        base,
-        vpn(
-            "org.freedesktop.NetworkManager.openconnect",
-            "ann",
-            "b.example",
-            "1"
-        )
-    );
+    let base = vpn("org.freedesktop.NetworkManager.openconnect", "ann", "a.example", "1");
+    assert_eq!(base, vpn("org.freedesktop.NetworkManager.openconnect", "ann", "a.example", "2"));
+    assert_ne!(base, vpn("org.freedesktop.NetworkManager.pptp", "ann", "a.example", "1"));
+    assert_ne!(base, vpn("org.freedesktop.NetworkManager.openconnect", "bob", "a.example", "1"));
+    assert_ne!(base, vpn("org.freedesktop.NetworkManager.openconnect", "ann", "b.example", "1"));
 }
 
 #[test]
@@ -857,40 +668,17 @@ fn a_shared_profile_repointed_to_another_network_reads_no_kept_key() {
     let Some((_bus, fake, conn)) = keyring(State::default()) else {
         return;
     };
-    zbus::block_on(save(
-        &conn,
-        &wifi_on(b"Home", "hunter22"),
-        shared_typed(),
-        None,
-    ))
-    .unwrap();
-    let attrs = fake
-        .state
-        .lock()
-        .items
-        .values()
-        .next()
-        .unwrap()
-        .attributes
-        .clone();
+    zbus::block_on(save(&conn, &wifi_on(b"Home", "hunter22"), shared_typed(), None)).unwrap();
+    let attrs = fake.state.lock().items.values().next().unwrap().attributes.clone();
     assert_eq!(attrs["ssid"], "486f6d65");
     let read = |ssid: &[u8]| {
         let bound = binding(&wifi_on(ssid, ""), false);
         let slots = [psk()];
         let found = zbus::block_on(super::lookup(&conn, (UUID_1, &bound), &slots, None, far()));
-        found
-            .values
-            .into_iter()
-            .next()
-            .flatten()
-            .map(|v| v.to_string())
+        found.values.into_iter().next().flatten().map(|v| v.to_string())
     };
     assert_eq!(read(b"Home").as_deref(), Some("hunter22"));
-    assert_eq!(
-        read(b"Evil"),
-        None,
-        "another SSID gets no answer from the keyring"
-    );
+    assert_eq!(read(b"Evil"), None, "another SSID gets no answer from the keyring");
 }
 
 fn kept_for(fake: &fakesecrets::Fake, ssid: &[u8]) -> Vec<String> {
@@ -905,12 +693,7 @@ fn kept_for(fake: &fakesecrets::Fake, ssid: &[u8]) -> Vec<String> {
 /// The PSK `hunter22` was typed in Network Connections.
 fn shared_typed() -> (bool, Option<&'static [String]>) {
     static PSK: std::sync::LazyLock<[String; 1]> = std::sync::LazyLock::new(|| {
-        [reprisebus::netagent::typed_digest(
-            UUID_1,
-            WIRELESS_SECURITY,
-            "psk",
-            "hunter22",
-        )]
+        [reprisebus::netagent::typed_digest(UUID_1, WIRELESS_SECURITY, "psk", "hunter22")]
     });
     (false, Some(&*PSK))
 }
@@ -936,18 +719,10 @@ fn a_shared_profiles_save_keeps_only_a_key_typed_for_it() {
         "a value other than the one typed isn't kept"
     );
     save(&wifi_on(b"Evil", "hunter22"), shared_typed());
-    assert_eq!(
-        kept_for(&fake, b"Evil"),
-        ["hunter22"],
-        "a key typed for Evil is kept"
-    );
+    assert_eq!(kept_for(&fake, b"Evil"), ["hunter22"], "a key typed for Evil is kept");
     fake.state.lock().items.clear();
     save(&wifi_on(b"Evil", "hunter22"), (false, Some(&[])));
-    assert_eq!(
-        kept_for(&fake, b"Evil"),
-        Vec::<String>::new(),
-        "a removed key stays removed"
-    );
+    assert_eq!(kept_for(&fake, b"Evil"), Vec::<String>::new(), "a removed key stays removed");
 }
 
 #[test]
@@ -955,20 +730,8 @@ fn an_owned_profiles_save_keeps_the_key_whatever_another_binding_holds() {
     let Some((_bus, fake, conn)) = keyring(State::default()) else {
         return;
     };
-    zbus::block_on(save(
-        &conn,
-        &wifi_on(b"Home", "hunter22"),
-        shared_typed(),
-        None,
-    ))
-    .unwrap();
-    zbus::block_on(save(
-        &conn,
-        &wifi_on(b"Home", "hunter22"),
-        (true, None),
-        None,
-    ))
-    .unwrap();
+    zbus::block_on(save(&conn, &wifi_on(b"Home", "hunter22"), shared_typed(), None)).unwrap();
+    zbus::block_on(save(&conn, &wifi_on(b"Home", "hunter22"), (true, None), None)).unwrap();
     assert_eq!(
         fake.state.lock().keys(),
         [("psk".into(), "hunter22".into())],
@@ -976,11 +739,7 @@ fn an_owned_profiles_save_keeps_the_key_whatever_another_binding_holds() {
     );
     let state = fake.state.lock();
     let only = state.items.values().next().unwrap();
-    assert!(
-        !only.attributes.contains_key("ssid"),
-        "{:?}",
-        only.attributes
-    );
+    assert!(!only.attributes.contains_key("ssid"), "{:?}", only.attributes);
 }
 
 fn pppoe(parent: &str, service: &str) -> Settings {
@@ -1006,11 +765,7 @@ fn a_pppoe_item_is_bound_to_its_interface_service_and_ppp_authentication() {
     let g = retyped.0.get_mut(PPPOE).unwrap();
     g.insert("password".into(), secret("other"));
     g.insert("password-flags".into(), Value::U32(NOT_SAVED));
-    assert_eq!(
-        bound(&retyped),
-        home,
-        "the password and its flags aren't bound"
-    );
+    assert_eq!(bound(&retyped), home, "the password and its flags aren't bound");
     assert_ne!(bound(&pppoe("eth1", "isp")), home, "another parent");
     assert_ne!(bound(&pppoe("eth0", "evil")), home, "another service");
     let mut named = pppoe("eth0", "isp");
@@ -1020,10 +775,7 @@ fn a_pppoe_item_is_bound_to_its_interface_service_and_ppp_authentication() {
     );
     assert_ne!(bound(&named), home, "another interface");
     let mut pap = pppoe("eth0", "isp");
-    pap.0.insert(
-        "ppp".into(),
-        Group::from([("refuse-pap".into(), Value::U32(0))]),
-    );
+    pap.0.insert("ppp".into(), Group::from([("refuse-pap".into(), Value::U32(0))]));
     assert_ne!(bound(&pap), home, "another PPP authentication choice");
     assert!(binding(&pppoe("eth0", "isp"), true).is_empty());
 }

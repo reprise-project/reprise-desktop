@@ -101,11 +101,7 @@ fn bounds(tiles: &[Tile]) -> Option<Rect> {
 }
 
 fn align(v: i32, to: &[i32], snap: i32) -> i32 {
-    to.iter()
-        .copied()
-        .filter(|t| (t - v).abs() <= snap)
-        .min_by_key(|t| (t - v).abs())
-        .unwrap_or(v)
+    to.iter().copied().filter(|t| (t - v).abs() <= snap).min_by_key(|t| (t - v).abs()).unwrap_or(v)
 }
 
 /// The places left of, right of, above and below `o`: `y` places the first two, `x` the last two.
@@ -156,16 +152,8 @@ pub fn snap(others: &[Rect], size: (i32, i32), want: (i32, i32), snap: i32) -> O
     let (w, h) = size;
     let mut best: Option<((i32, i32), i64)> = None;
     for o in others {
-        let y = align(
-            want.1.clamp(o.y - h + 1, o.bottom() - 1),
-            &[o.y, o.bottom() - h],
-            snap,
-        );
-        let x = align(
-            want.0.clamp(o.x - w + 1, o.right() - 1),
-            &[o.x, o.right() - w],
-            snap,
-        );
+        let y = align(want.1.clamp(o.y - h + 1, o.bottom() - 1), &[o.y, o.bottom() - h], snap);
+        let x = align(want.0.clamp(o.x - w + 1, o.right() - 1), &[o.x, o.right() - w], snap);
         for at in beside(*o, size, x, y) {
             let r = Rect::new(at.0, at.1, w, h);
             if others.iter().any(|q| overlaps(r, *q)) {
@@ -190,11 +178,7 @@ fn line_up(child: (i32, i32), was: (i32, i32), now: (i32, i32), len: i32) -> i32
         return now.1 - len;
     }
     let v = now.0 + child.0 - was.0;
-    if v >= now.1 || v + len <= now.0 {
-        now.0
-    } else {
-        v
-    }
+    if v >= now.1 || v + len <= now.0 { now.0 } else { v }
 }
 
 /// Axes swapped, so one solver serves both.
@@ -232,10 +216,8 @@ fn solve_axis(
     across: Option<(&[i32], &[i32])>,
 ) -> Option<Vec<i32>> {
     let n = old.len();
-    let pairs: Vec<(usize, usize)> = left_of(old)
-        .into_iter()
-        .chain(extra.iter().copied())
-        .collect();
+    let pairs: Vec<(usize, usize)> =
+        left_of(old).into_iter().chain(extra.iter().copied()).collect();
     let meet = |c: usize, p: usize| {
         across.is_some_and(|(at, len)| at[c] == at[p] + len[p] || at[c] + len[c] == at[p])
     };
@@ -244,16 +226,10 @@ fn solve_axis(
     let mut x = vec![0; n];
     for _ in 0..n {
         let ready = (0..n).filter(|&j| !done[j] && pairs.iter().all(|&(i, b)| b != j || done[i]));
-        let fed = |j: usize| {
-            pairs
-                .iter()
-                .any(|&(i, b)| b == j && touches(old[i], old[j]))
-        };
+        let fed = |j: usize| pairs.iter().any(|&(i, b)| b == j && touches(old[i], old[j]));
         let held = |j: usize| (0..n).any(|p| done[p] && stacked(old[j], old[p]));
         let j = ready.min_by_key(|&j| (j != anchor, !fed(j), !held(j)))?;
-        let reach = (pairs.iter().filter(|p| p.1 == j))
-            .map(|&(i, _)| x[i] + widths[i])
-            .max();
+        let reach = (pairs.iter().filter(|p| p.1 == j)).map(|&(i, _)| x[i] + widths[i]).max();
         let base = match reach {
             Some(r) if fed(j) => r,
             _ if j == anchor => old[j].x,
@@ -290,10 +266,7 @@ fn joined(rects: &[Rect], from: usize) -> Vec<bool> {
 
 /// Whether `now` keeps the order every pair of `old` had side by side or one above the other.
 fn kept(old: &[Rect], now: &[Rect]) -> bool {
-    let (rows, cols) = (
-        left_of(old),
-        left_of(&old.iter().map(|r| turned(*r)).collect::<Vec<_>>()),
-    );
+    let (rows, cols) = (left_of(old), left_of(&old.iter().map(|r| turned(*r)).collect::<Vec<_>>()));
     rows.iter().all(|&(i, j)| now[i].right() <= now[j].x)
         && cols.iter().all(|&(i, j)| now[i].bottom() <= now[j].y)
 }
@@ -313,20 +286,12 @@ fn rejoin(old: &[Rect], now: &[Rect], part: &[bool], anchor: usize) -> Option<(i
             };
             let mut moves = Vec::new();
             if spans_meet((o.y, o.bottom()), (p.y, p.bottom())) {
-                let dx = if o.x < p.x {
-                    b.x - a.right()
-                } else {
-                    b.right() - a.x
-                };
+                let dx = if o.x < p.x { b.x - a.right() } else { b.right() - a.x };
                 let dys = along(o.y, p.y, a.y, a.bottom(), b.y, b.bottom());
                 moves.extend(dys.map(|dy| (dx, dy)));
             }
             if spans_meet((o.x, o.right()), (p.x, p.right())) {
-                let dy = if o.y < p.y {
-                    b.y - a.bottom()
-                } else {
-                    b.bottom() - a.y
-                };
+                let dy = if o.y < p.y { b.y - a.bottom() } else { b.bottom() - a.y };
                 let dxs = along(o.x, p.x, a.x, a.right(), b.x, b.right());
                 moves.extend(dxs.map(|dx| (dx, dy)));
             }
@@ -334,11 +299,7 @@ fn rejoin(old: &[Rect], now: &[Rect], part: &[bool], anchor: usize) -> Option<(i
                 let moved: Vec<Rect> = (0..n)
                     .map(|t| {
                         let r = now[t];
-                        if part[t] {
-                            Rect::new(r.x + dx, r.y + dy, r.width, r.height)
-                        } else {
-                            r
-                        }
+                        if part[t] { Rect::new(r.x + dx, r.y + dy, r.width, r.height) } else { r }
                     })
                     .collect();
                 let clear = (0..n)
@@ -358,10 +319,7 @@ fn rejoin(old: &[Rect], now: &[Rect], part: &[bool], anchor: usize) -> Option<(i
 /// above-below order; `anchor` stays put unless an output ended left of or above it.
 pub fn resize(before: &[Tile], tiles: &mut [Tile], anchor: usize) {
     let n = tiles.len();
-    debug_assert!(
-        anchor < n && before.len() == n,
-        "resize takes the same tiles twice"
-    );
+    debug_assert!(anchor < n && before.len() == n, "resize takes the same tiles twice");
     if anchor >= n || before.len() != n {
         if n > 0 {
             settle(tiles, anchor.min(n - 1));
@@ -385,9 +343,8 @@ pub fn resize(before: &[Tile], tiles: &mut [Tile], anchor: usize) {
         })() else {
             break;
         };
-        let now: Vec<Rect> = (0..n)
-            .map(|i| Rect::new(xs[i], ys[i], widths[i], heights[i]))
-            .collect();
+        let now: Vec<Rect> =
+            (0..n).map(|i| Rect::new(xs[i], ys[i], widths[i], heights[i])).collect();
         let clash = (0..n)
             .flat_map(|i| (i + 1..n).map(move |j| (i, j)))
             .find(|&(i, j)| overlaps(now[i], now[j]));
@@ -417,9 +374,7 @@ pub fn resize(before: &[Tile], tiles: &mut [Tile], anchor: usize) {
             break;
         };
         let part = joined(now, cut);
-        let order = (0..n)
-            .filter(|&t| part[t])
-            .chain((0..n).filter(|&t| !part[t]));
+        let order = (0..n).filter(|&t| part[t]).chain((0..n).filter(|&t| !part[t]));
         let alone = order.map(|t| (0..n).map(|u| u == t).collect());
         let moved = std::iter::once(part.clone())
             .chain(alone)
@@ -486,9 +441,7 @@ pub fn settle(tiles: &mut [Tile], fixed: usize) {
                     .min()
                     .unwrap_or(0)
             };
-            (0..left.len())
-                .min_by_key(|&j| gap(left[j]))
-                .expect("left is not empty")
+            (0..left.len()).min_by_key(|&j| gap(left[j])).expect("left is not empty")
         });
         let i = left.remove(k);
         if fine.is_none()
@@ -507,11 +460,7 @@ pub fn settle(tiles: &mut [Tile], fixed: usize) {
 
 fn fit(tiles: &[Tile], inner: Rect) -> Fit {
     let Some(b) = bounds(tiles).filter(|b| b.width > 0 && b.height > 0) else {
-        return Fit {
-            scale: 1.0,
-            ox: f64::from(inner.x),
-            oy: f64::from(inner.y),
-        };
+        return Fit { scale: 1.0, ox: f64::from(inner.x), oy: f64::from(inner.y) };
     };
     let scale = (f64::from(inner.width) * FILL / f64::from(b.width))
         .min(f64::from(inner.height) * FILL / f64::from(b.height));
@@ -526,22 +475,13 @@ fn fit(tiles: &[Tile], inner: Rect) -> Fit {
 
 pub fn layout(r: Rect, a: &Arrange) -> Layout {
     let inner = r.inset(2);
-    Layout {
-        frame: r,
-        inner,
-        fit: a.held.map_or_else(|| fit(&a.tiles, inner), |h| h.fit),
-    }
+    Layout { frame: r, inner, fit: a.held.map_or_else(|| fit(&a.tiles, inner), |h| h.fit) }
 }
 
 impl Arrange {
     pub fn new(tiles: Vec<Tile>, selected: usize) -> Arrange {
         let selected = selected.min(tiles.len().saturating_sub(1));
-        Arrange {
-            tiles,
-            selected,
-            enabled: true,
-            held: None,
-        }
+        Arrange { tiles, selected, enabled: true, held: None }
     }
 
     pub fn tile_rect(&self, lay: &Layout, k: usize) -> Rect {
@@ -561,9 +501,7 @@ impl Arrange {
             return None;
         }
         let picked = std::iter::once(self.selected).filter(|&k| k < self.tiles.len());
-        picked
-            .chain((0..self.tiles.len()).rev())
-            .find(|&k| self.tile_rect(lay, k).contains(x, y))
+        picked.chain((0..self.tiles.len()).rev()).find(|&k| self.tile_rect(lay, k).contains(x, y))
     }
 
     pub fn press(&mut self, lay: &Layout, k: usize, x: i32, y: i32) {
@@ -571,12 +509,7 @@ impl Arrange {
             return;
         }
         self.selected = k;
-        self.held = Some(Held {
-            tile: k,
-            from: (x, y),
-            start: self.tiles[k].pos,
-            fit: lay.fit,
-        });
+        self.held = Some(Held { tile: k, from: (x, y), start: self.tiles[k].pos, fit: lay.fit });
     }
 
     pub fn holding(&self) -> bool {
@@ -642,9 +575,7 @@ impl Arrange {
     /// `k` included: they move as one.
     fn copies_of(&self, k: usize) -> Vec<usize> {
         let at = self.tiles[k].pos;
-        (0..self.tiles.len())
-            .filter(|&i| self.tiles[i].pos == at)
-            .collect()
+        (0..self.tiles.len()).filter(|&i| self.tiles[i].pos == at).collect()
     }
 
     /// The rects of the tiles outside `copies`, and the size the copies cover together.
@@ -690,9 +621,7 @@ impl Arrange {
 
     /// The union of group `g`'s tiles.
     fn group_rect(&self, lay: &Layout, g: &[usize]) -> Rect {
-        (g.iter().map(|&k| self.tile_rect(lay, k)))
-            .reduce(|a, b| a.union(&b))
-            .unwrap_or_default()
+        (g.iter().map(|&k| self.tile_rect(lay, k))).reduce(|a, b| a.union(&b)).unwrap_or_default()
     }
 
     pub fn step(&mut self, key: Step) -> bool {
@@ -782,11 +711,7 @@ pub fn access(
     parent: NodeId,
     key: impl std::hash::Hash + Copy,
 ) -> NodeId {
-    let mut n = access::named(
-        Role::ListBox,
-        lay.frame,
-        &tr!("arrange-monitor-arrangement"),
-    );
+    let mut n = access::named(Role::ListBox, lay.frame, &tr!("arrange-monitor-arrangement"));
     access::focusable(&mut n, a.enabled);
     let id = tree.push(parent, (key, "arrange"), n);
     for (k, t) in a.tiles.iter().enumerate() {
@@ -825,15 +750,7 @@ pub fn draw_badge(theme: &Theme, text: &TextRenderer, numbers: &[u32]) -> Canvas
     c.fill_rect(c.bounds(), cs.button_face);
     c.edge_t(c.bounds(), EdgeStyle::WindowRaised, cs, s);
     let b = c.bounds();
-    text.draw(
-        &mut c,
-        b,
-        &digits,
-        true,
-        cs.button_text,
-        Align::Center,
-        size,
-    );
+    text.draw(&mut c, b, &digits, true, cs.button_text, Align::Center, size);
     c
 }
 
@@ -842,12 +759,7 @@ mod tests {
     use super::*;
 
     fn tile(n: u32, pos: (i32, i32), size: (i32, i32)) -> Tile {
-        Tile {
-            number: n,
-            name: format!("OUT-{n}"),
-            pos,
-            size,
-        }
+        Tile { number: n, name: format!("OUT-{n}"), pos, size }
     }
 
     fn rects(tiles: &[Tile]) -> Vec<Rect> {
@@ -860,11 +772,7 @@ mod tests {
         assert_eq!(snap(&a, (1280, 1024), (1950, 20), 50), Some((1920, 0)));
         assert_eq!(snap(&a, (1280, 1024), (1950, 300), 50), Some((1920, 300)));
         assert_eq!(snap(&a, (1280, 1024), (100, 1200), 50), Some((100, 1080)));
-        assert_eq!(
-            snap(&a, (1280, 1024), (-1300, 40), 50),
-            Some((-1280, 56)),
-            "bottoms lined up"
-        );
+        assert_eq!(snap(&a, (1280, 1024), (-1300, 40), 50), Some((-1280, 56)), "bottoms lined up");
         assert_eq!(
             snap(&a, (1280, 1024), (500, 200), 0),
             Some((500, 1080)),
@@ -899,11 +807,7 @@ mod tests {
         let r = rects(&t);
         assert_eq!(r[0], Rect::new(0, 0, 100, 100), "touching: it stays");
         assert_eq!(r[1], Rect::new(0, 100, 100, 100));
-        assert!(
-            touches(r[2], r[0]) || touches(r[2], r[1]),
-            "the third came back: {:?}",
-            r[2]
-        );
+        assert!(touches(r[2], r[0]) || touches(r[2], r[1]), "the third came back: {:?}", r[2]);
         for i in 0..3 {
             for j in 0..3 {
                 assert!(i == j || !overlaps(r[i], r[j]), "{i} and {j} overlap");
@@ -916,10 +820,7 @@ mod tests {
 
     #[test]
     fn an_overlap_is_settled_to_an_edge() {
-        let mut t = vec![
-            tile(1, (0, 0), (2560, 1440)),
-            tile(2, (1920, 0), (1920, 1080)),
-        ];
+        let mut t = vec![tile(1, (0, 0), (2560, 1440)), tile(2, (1920, 0), (1920, 1080))];
         assert!(!whole(&t));
         settle(&mut t, 0);
         assert_eq!(t[1].pos, (2560, 0));
@@ -945,46 +846,25 @@ mod tests {
     #[test]
     fn a_left_output_that_grows_keeps_its_place_and_pushes_its_right_neighbour() {
         let before = [tile(1, (0, 0), (960, 540)), tile(2, (960, 0), (1440, 900))];
-        assert_eq!(
-            resized(&before, &[(1920, 1080), (1440, 900)], 0),
-            [(0, 0), (1920, 0)]
-        );
+        assert_eq!(resized(&before, &[(1920, 1080), (1440, 900)], 0), [(0, 0), (1920, 0)]);
     }
 
     #[test]
     fn a_left_output_that_shrinks_pulls_its_right_neighbour_in() {
-        let before = [
-            tile(1, (0, 0), (1920, 1080)),
-            tile(2, (1920, 0), (1440, 900)),
-        ];
-        assert_eq!(
-            resized(&before, &[(960, 540), (1440, 900)], 0),
-            [(0, 0), (960, 0)]
-        );
+        let before = [tile(1, (0, 0), (1920, 1080)), tile(2, (1920, 0), (1440, 900))];
+        assert_eq!(resized(&before, &[(960, 540), (1440, 900)], 0), [(0, 0), (960, 0)]);
     }
 
     #[test]
     fn a_right_output_that_changes_leaves_its_left_neighbour_and_keeps_its_place() {
-        let before = [
-            tile(1, (0, 0), (1920, 1080)),
-            tile(2, (1920, 0), (1440, 900)),
-        ];
-        assert_eq!(
-            resized(&before, &[(1920, 1080), (720, 450)], 1),
-            [(0, 0), (1920, 0)]
-        );
-        assert_eq!(
-            resized(&before, &[(1920, 1080), (2880, 1800)], 1),
-            [(0, 0), (1920, 0)]
-        );
+        let before = [tile(1, (0, 0), (1920, 1080)), tile(2, (1920, 0), (1440, 900))];
+        assert_eq!(resized(&before, &[(1920, 1080), (720, 450)], 1), [(0, 0), (1920, 0)]);
+        assert_eq!(resized(&before, &[(1920, 1080), (2880, 1800)], 1), [(0, 0), (1920, 0)]);
     }
 
     #[test]
     fn an_output_left_of_the_changed_one_moves_with_its_left_edge() {
-        let before = [
-            tile(1, (0, 0), (1920, 1080)),
-            tile(2, (1920, 0), (1440, 900)),
-        ];
+        let before = [tile(1, (0, 0), (1920, 1080)), tile(2, (1920, 0), (1440, 900))];
         assert_eq!(
             resized(&before, &[(960, 540), (1440, 900)], 1),
             [(0, 0), (960, 0)],
@@ -994,18 +874,9 @@ mod tests {
 
     #[test]
     fn a_bottom_lined_up_neighbour_stays_lined_up_and_the_corner_stays_put() {
-        let before = [
-            tile(1, (0, 0), (1920, 1080)),
-            tile(2, (1920, 180), (1440, 900)),
-        ];
-        assert_eq!(
-            resized(&before, &[(960, 540), (1440, 900)], 0),
-            [(0, 360), (960, 0)]
-        );
-        let offset = [
-            tile(1, (0, 0), (1920, 1080)),
-            tile(2, (1920, 100), (1280, 720)),
-        ];
+        let before = [tile(1, (0, 0), (1920, 1080)), tile(2, (1920, 180), (1440, 900))];
+        assert_eq!(resized(&before, &[(960, 540), (1440, 900)], 0), [(0, 360), (960, 0)]);
+        let offset = [tile(1, (0, 0), (1920, 1080)), tile(2, (1920, 100), (1280, 720))];
         assert_eq!(
             resized(&offset, &[(2560, 1440), (1280, 720)], 0),
             [(0, 0), (2560, 100)],
@@ -1020,36 +891,21 @@ mod tests {
 
     #[test]
     fn a_vertical_stack_follows_the_top_outputs_height() {
-        let before = [
-            tile(1, (0, 0), (1920, 1080)),
-            tile(2, (0, 1080), (1440, 900)),
-        ];
-        assert_eq!(
-            resized(&before, &[(960, 540), (1440, 900)], 0),
-            [(0, 0), (0, 540)]
-        );
-        assert_eq!(
-            resized(&before, &[(2560, 1440), (1440, 900)], 0),
-            [(0, 0), (0, 1440)]
-        );
+        let before = [tile(1, (0, 0), (1920, 1080)), tile(2, (0, 1080), (1440, 900))];
+        assert_eq!(resized(&before, &[(960, 540), (1440, 900)], 0), [(0, 0), (0, 540)]);
+        assert_eq!(resized(&before, &[(2560, 1440), (1440, 900)], 0), [(0, 0), (0, 1440)]);
         assert_eq!(
             resized(&before, &[(1920, 1080), (2880, 1800)], 1),
             [(0, 0), (0, 1080)],
             "the lower one grows down"
         );
-        let right_lined = [
-            tile(1, (0, 0), (1920, 1080)),
-            tile(2, (480, 1080), (1440, 900)),
-        ];
+        let right_lined = [tile(1, (0, 0), (1920, 1080)), tile(2, (480, 1080), (1440, 900))];
         assert_eq!(
             resized(&right_lined, &[(1920, 1080), (720, 450)], 1),
             [(0, 0), (1200, 1080)],
             "right edges stay lined up"
         );
-        assert_eq!(
-            resized(&right_lined, &[(960, 540), (1440, 900)], 0),
-            [(480, 0), (0, 540)]
-        );
+        assert_eq!(resized(&right_lined, &[(960, 540), (1440, 900)], 0), [(480, 0), (0, 540)]);
     }
 
     #[test]
@@ -1086,9 +942,8 @@ mod tests {
     }
 
     fn sides_kept(before: &[Tile], after: &[(i32, i32)], sizes: &[(i32, i32)]) {
-        let now: Vec<Rect> = (after.iter().zip(sizes))
-            .map(|(p, s)| Rect::new(p.0, p.1, s.0, s.1))
-            .collect();
+        let now: Vec<Rect> =
+            (after.iter().zip(sizes)).map(|(p, s)| Rect::new(p.0, p.1, s.0, s.1)).collect();
         for i in 0..before.len() {
             for j in 0..before.len() {
                 let (a, b) = (before[i].rect(), before[j].rect());
@@ -1269,10 +1124,7 @@ mod tests {
             "the lower right one takes x from its left neighbour and y from the one above"
         );
         let grown = [(2560, 1440), (1920, 1080), (1920, 1080), (1920, 1080)];
-        assert_eq!(
-            resized(&before, &grown, 0),
-            [(0, 0), (2560, 0), (0, 1440), (1920, 1440)]
-        );
+        assert_eq!(resized(&before, &grown, 0), [(0, 0), (2560, 0), (0, 1440), (1920, 1440)]);
     }
 
     #[test]
@@ -1329,13 +1181,8 @@ mod tests {
     }
 
     fn well() -> (Arrange, Layout) {
-        let a = Arrange::new(
-            vec![
-                tile(1, (0, 0), (1920, 1080)),
-                tile(2, (1920, 0), (1280, 1024)),
-            ],
-            0,
-        );
+        let a =
+            Arrange::new(vec![tile(1, (0, 0), (1920, 1080)), tile(2, (1920, 0), (1280, 1024))], 0);
         let lay = layout(Rect::new(20, 44, 358, 108), &a);
         (a, lay)
     }
@@ -1372,11 +1219,7 @@ mod tests {
         let (mut a, _) = well();
         assert!(a.shove(Dir::Right));
         let (r1, r2) = (a.tiles[0].rect(), a.tiles[1].rect());
-        assert_eq!(
-            r1,
-            Rect::new(1280, 0, 1920, 1080),
-            "right of 2, tops lined up"
-        );
+        assert_eq!(r1, Rect::new(1280, 0, 1920, 1080), "right of 2, tops lined up");
         assert_eq!(r2, Rect::new(0, 0, 1280, 1024));
         assert!(a.shove(Dir::Left), "and back");
         assert_eq!((a.tiles[0].pos, a.tiles[1].pos), ((0, 0), (1920, 0)));
@@ -1417,14 +1260,7 @@ mod tests {
             ],
             1,
         );
-        for d in [
-            Dir::Down,
-            Dir::Right,
-            Dir::Up,
-            Dir::Up,
-            Dir::Left,
-            Dir::Left,
-        ] {
+        for d in [Dir::Down, Dir::Right, Dir::Up, Dir::Up, Dir::Left, Dir::Left] {
             a.shove(d);
             assert!(whole(&a.tiles), "after {d:?}: {:?}", a.tiles);
         }
@@ -1451,10 +1287,7 @@ mod tests {
     #[test]
     fn a_click_leaves_a_layout_off_the_origin_in_place() {
         let mut a = Arrange::new(
-            vec![
-                tile(1, (-50, 20), (1920, 1080)),
-                tile(2, (1870, 20), (1280, 1024)),
-            ],
+            vec![tile(1, (-50, 20), (1920, 1080)), tile(2, (1870, 20), (1280, 1024))],
             0,
         );
         let before = a.tiles.clone();
@@ -1537,17 +1370,9 @@ mod tests {
         a.drag(r.x + 2, r.y + 2 - up);
         let shown = a.tiles.clone();
         assert!(a.drop_held());
-        let (dx, dy) = (
-            shown[2].pos.0 - a.tiles[2].pos.0,
-            shown[2].pos.1 - a.tiles[2].pos.1,
-        );
+        let (dx, dy) = (shown[2].pos.0 - a.tiles[2].pos.0, shown[2].pos.1 - a.tiles[2].pos.1);
         for (s, t) in shown.iter().zip(&a.tiles) {
-            assert_eq!(
-                (s.pos.0 - dx, s.pos.1 - dy),
-                t.pos,
-                "{shown:?} dropped as {:?}",
-                a.tiles
-            );
+            assert_eq!((s.pos.0 - dx, s.pos.1 - dy), t.pos, "{shown:?} dropped as {:?}", a.tiles);
         }
         assert_eq!(a.copies(), [vec![0, 1], vec![2]]);
         assert!(touches(a.tiles[0].rect(), a.tiles[2].rect()));
@@ -1580,15 +1405,7 @@ mod tests {
         let text = TextRenderer::load(&theme.fonts);
         let (a, lay) = well();
         let mut c = Canvas::new(400, 200);
-        draw(
-            &mut c,
-            &text,
-            &theme.paint(),
-            &a,
-            &lay,
-            false,
-            theme.fonts.size_px,
-        );
+        draw(&mut c, &text, &theme.paint(), &a, &lay, false, theme.fonts.size_px);
         assert_eq!(c.get(24, 48), cs.button_shadow.argb());
         let (r1, r2) = (a.tile_rect(&lay, 0), a.tile_rect(&lay, 1));
         assert_eq!(c.get(r1.x, r1.y), cs.hilight.argb());
@@ -1607,10 +1424,7 @@ mod tests {
     fn every_monitor_is_outlined_and_the_picked_one_filled_under_high_contrast() {
         let (mut a, lay) = well();
         for contrast in crate::glass::contrast::Contrast::ALL {
-            let theme = Theme {
-                colors: contrast.colors(),
-                ..Theme::default()
-            };
+            let theme = Theme { colors: contrast.colors(), ..Theme::default() };
             let cs = &theme.colors;
             let text = TextRenderer::load(&theme.fonts);
             for enabled in [true, false] {
@@ -1618,15 +1432,8 @@ mod tests {
                 let mut c = Canvas::new(400, 200);
                 let px = theme.fonts.size_px;
                 draw(&mut c, &text, &theme.paint(), &a, &lay, false, px);
-                let line = if enabled {
-                    cs.desktop_text
-                } else {
-                    cs.gray_text
-                };
-                assert!(
-                    line.contrast(cs.button_shadow) >= 1.5,
-                    "{contrast:?}: {line:?}"
-                );
+                let line = if enabled { cs.desktop_text } else { cs.gray_text };
+                assert!(line.contrast(cs.button_shadow) >= 1.5, "{contrast:?}: {line:?}");
                 for k in 0..2 {
                     let r = a.tile_rect(&lay, k);
                     let at = (c.get(r.x, r.y), c.get(r.right() - 1, r.bottom() - 1));
@@ -1648,23 +1455,13 @@ mod tests {
         let text = TextRenderer::load(&theme.fonts);
         let lay = layout(Rect::new(0, 0, 358, 108), a);
         let mut c = Canvas::new((358 * s) as u32, (108 * s) as u32);
-        draw(
-            &mut c,
-            &text,
-            &theme.paint(),
-            a,
-            &lay,
-            false,
-            theme.fonts.size_px,
-        );
+        draw(&mut c, &text, &theme.paint(), a, &lay, false, theme.fonts.size_px);
         c
     }
 
     fn copied_and_alone() -> [(&'static str, Arrange); 2] {
-        let copied = Arrange::new(
-            vec![tile(1, (0, 0), (1920, 1080)), tile(2, (0, 0), (1280, 1024))],
-            1,
-        );
+        let copied =
+            Arrange::new(vec![tile(1, (0, 0), (1920, 1080)), tile(2, (0, 0), (1280, 1024))], 1);
         let alone = Arrange::new(vec![tile(2, (0, 0), (1920, 1080))], 0);
         [("copied", copied), ("2 alone", alone)]
     }
@@ -1679,22 +1476,14 @@ mod tests {
         let union = copied.group_rect(&lay, &[0, 1]);
         assert_eq!(union, copied.tile_rect(&lay, 0), "the larger copy's rect");
         let c = drawn(&theme, &copied, 1);
-        assert_eq!(
-            c.get(union.x, union.y),
-            cs.hilight.argb(),
-            "picked through 2"
-        );
+        assert_eq!(c.get(union.x, union.y), cs.hilight.argb(), "picked through 2");
         let ink = |c: &Canvas| {
             (union.y..union.bottom())
                 .flat_map(|y| (union.x..union.right()).map(move |x| (x, y)))
                 .filter(|&(x, y)| c.get(x, y) == cs.desktop_text.argb())
                 .count()
         };
-        let one = drawn(
-            &theme,
-            &Arrange::new(vec![tile(1, (0, 0), (1920, 1080))], 0),
-            1,
-        );
+        let one = drawn(&theme, &Arrange::new(vec![tile(1, (0, 0), (1920, 1080))], 0), 1);
         assert!(
             ink(&c) > 2 * ink(&one),
             "\"1 | 2\" holds more ink than \"1\": {} against {}",
@@ -1709,14 +1498,8 @@ mod tests {
         crate::pins::fonts();
         let looks = [
             ("Classic", Theme::default()),
-            (
-                "Blue",
-                crate::interfaces::blue_theme(crate::blue::Variant::ALL[0]),
-            ),
-            (
-                "Glass",
-                crate::interfaces::theme_for(crate::interface::Interface::Glass),
-            ),
+            ("Blue", crate::interfaces::blue_theme(crate::blue::Variant::ALL[0])),
+            ("Glass", crate::interfaces::theme_for(crate::interface::Interface::Glass)),
         ];
         let mut got = Vec::new();
         for (name, theme) in &looks {
@@ -1742,9 +1525,7 @@ mod tests {
         assert_eq!(c.get(1, 1), cs.button_hilight.argb());
         assert_eq!(c.get(BADGE - 1, BADGE - 1), cs.button_dk_shadow.argb());
         assert_eq!(c.get(8, 8), cs.button_face.argb());
-        let mid = (70..130)
-            .filter(|&y| c.get(BADGE / 2, y) == cs.button_text.argb())
-            .count();
+        let mid = (70..130).filter(|&y| c.get(BADGE / 2, y) == cs.button_text.argb()).count();
         assert!(mid > 10, "the stem of the 1 runs down the middle: {mid} px");
     }
 
@@ -1756,14 +1537,10 @@ mod tests {
         let c = draw_badge(&theme, &text, &[1, 2]);
         assert_eq!((c.width, c.height), (BADGE as u32, BADGE as u32));
         let inside = 2..BADGE - 2;
-        let inked: Vec<i32> = (inside.clone())
-            .filter(|&x| inside.clone().any(|y| c.get(x, y) == ink))
-            .collect();
+        let inked: Vec<i32> =
+            (inside.clone()).filter(|&x| inside.clone().any(|y| c.get(x, y) == ink)).collect();
         let (first, last) = (inked[0], inked[inked.len() - 1]);
-        assert!(
-            first >= BADGE_PAD && last < BADGE - BADGE_PAD,
-            "{first}..{last}"
-        );
+        assert!(first >= BADGE_PAD && last < BADGE - BADGE_PAD, "{first}..{last}");
         assert!(
             inked.windows(2).filter(|w| w[1] > w[0] + 1).count() >= 2,
             "two digits and a bar between: {inked:?}"
@@ -1785,9 +1562,7 @@ mod tests {
         assert!(a(20, 20) > 0 && a(20, 20) < 0xFF, "translucent glass");
         assert_eq!(c.get(0, 0) >> 24, 0, "nothing past the shadow's corner");
         let white = panel::ink(&theme.paint()).argb();
-        let mid = (70..130)
-            .filter(|&y| c.get(m.left + BADGE / 2, m.top + y) == white)
-            .count();
+        let mid = (70..130).filter(|&y| c.get(m.left + BADGE / 2, m.top + y) == white).count();
         assert!(mid > 10, "the white stem of the 1: {mid} px");
         let c2 = draw_badge(&theme.scaled(2), &text, &[1]);
         assert_eq!((c2.width, c2.height), (c.width * 2, c.height * 2));

@@ -12,13 +12,8 @@ use crate::theme::Color;
 pub const SIDE: i32 = 21;
 
 /// In atlas order: the order a [`State`] falls back to [`State::Normal`].
-pub const STATES: [State; 5] = [
-    State::Normal,
-    State::Hot,
-    State::Pressed,
-    State::Disabled,
-    State::Inactive,
-];
+pub const STATES: [State; 5] =
+    [State::Normal, State::Hot, State::Pressed, State::Disabled, State::Inactive];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Glyph {
@@ -63,12 +58,7 @@ fn glyph_cover(g: Glyph, x: f64, y: f64, k: f64, (dx, dy): (i32, i32)) -> f64 {
         return CROSS
             .iter()
             .map(|&(a, b)| {
-                shape::stroke(
-                    x,
-                    y,
-                    &[(a.0 * k, a.1 * k), (b.0 * k, b.1 * k)],
-                    CROSS_WIDTH * k,
-                )
+                shape::stroke(x, y, &[(a.0 * k, a.1 * k), (b.0 * k, b.1 * k)], CROSS_WIDTH * k)
             })
             .fold(0.0, f64::max);
     }
@@ -117,14 +107,7 @@ impl Look {
         let base = std::array::from_fn(|i| (md[i] + ma[i]) / 2.0);
         let ink = shape::premul(ink, 255);
         let emboss = (luma(ink.1) < luma(base)).then(|| shape::premul(EMBOSS, 255));
-        Look {
-            rim: shape::premul(f.rim, 255),
-            down,
-            across,
-            base,
-            ink,
-            emboss,
-        }
+        Look { rim: shape::premul(f.rim, 255), down, across, base, ink, emboss }
     }
 }
 
@@ -170,20 +153,13 @@ pub fn frame(l: &Look, g: Glyph, d: i32, side: i32) -> Canvas {
         if outer == 0.0 {
             return shape::CLEAR;
         }
-        let inner = shape::rounded(
-            x - k,
-            y - k,
-            side_px - 2.0 * k,
-            side_px - 2.0 * k,
-            CORNER * grown - k,
-        );
+        let inner =
+            shape::rounded(x - k, y - k, side_px - 2.0 * k, side_px - 2.0 * k, CORNER * grown - k);
         // Where the two gradients cross they add, less the face's mean, so
         // a corner takes both shades and the middle neither twice.
         let (dn, ac) = (Stops(&l.down).at(t(y)).1, Stops(&l.across).at(t(x)).1);
-        let mut c: Px = (
-            255.0,
-            std::array::from_fn(|i| (dn[i] + ac[i] - l.base[i]).clamp(0.0, 255.0)),
-        );
+        let mut c: Px =
+            (255.0, std::array::from_fn(|i| (dn[i] + ac[i] - l.base[i]).clamp(0.0, 255.0)));
         if let Some(e) = l.emboss {
             c = shape::over(shape::scale(e, glyph_cover(g, x, y, grown, emboss)), c);
         }
@@ -234,12 +210,7 @@ mod tests {
     use super::*;
     use crate::blue::Variant;
 
-    const GLYPHS: [Glyph; 4] = [
-        Glyph::Minimize,
-        Glyph::Maximize,
-        Glyph::Restore,
-        Glyph::Close,
-    ];
+    const GLYPHS: [Glyph; 4] = [Glyph::Minimize, Glyph::Maximize, Glyph::Restore, Glyph::Close];
 
     fn frame_pixels(img: &PartImage, state: State) -> Vec<u32> {
         let f = img.frame(state);
@@ -283,11 +254,7 @@ mod tests {
             assert_eq!(size, ((21 * d) as u32, (105 * d) as u32));
             for st in STATES {
                 let f = img.frame(st);
-                assert_eq!(
-                    (f.width, f.height),
-                    (21 * d, 21 * d),
-                    "{v:?} {g:?} {st:?} at {d}"
-                );
+                assert_eq!((f.width, f.height), (21 * d, 21 * d), "{v:?} {g:?} {st:?} at {d}");
             }
         });
     }
@@ -343,22 +310,10 @@ mod tests {
         each(|v, g, d, img| {
             let f = |s| frame_pixels(img, s);
             assert_ne!(f(State::Normal), f(State::Hot), "{v:?} {g:?} hot at {d}");
-            assert_ne!(
-                f(State::Hot),
-                f(State::Pressed),
-                "{v:?} {g:?} pressed at {d}"
-            );
-            assert_ne!(
-                f(State::Normal),
-                f(State::Inactive),
-                "{v:?} {g:?} inactive at {d}"
-            );
+            assert_ne!(f(State::Hot), f(State::Pressed), "{v:?} {g:?} pressed at {d}");
+            assert_ne!(f(State::Normal), f(State::Inactive), "{v:?} {g:?} inactive at {d}");
             if g == Glyph::Maximize {
-                assert_ne!(
-                    f(State::Normal),
-                    f(State::Disabled),
-                    "{v:?} max greys at {d}"
-                );
+                assert_ne!(f(State::Normal), f(State::Disabled), "{v:?} max greys at {d}");
             } else {
                 assert_eq!(f(State::Normal), f(State::Disabled), "{v:?} {g:?} at {d}");
             }
@@ -372,10 +327,7 @@ mod tests {
                 (Glyph::Minimize, &[(8, 14)][..]),
                 (Glyph::Maximize, &[(10, 6)][..]),
                 (Glyph::Restore, &[(8, 9), (11, 5)][..]),
-                (
-                    Glyph::Close,
-                    &[(10, 10), (7, 7), (13, 13), (13, 7), (7, 13)][..],
-                ),
+                (Glyph::Close, &[(10, 10), (7, 7), (13, 13), (13, 7), (7, 13)][..]),
             ] {
                 let img = caption_button(v.scheme(), g, 1);
                 let mark = shape::pack(look(v.scheme(), g, 0).ink);
@@ -410,10 +362,7 @@ mod tests {
                 for d in [1, 2] {
                     let img = caption_button_sized(Variant::Blue.scheme(), g, d, side);
                     let n = side * d;
-                    assert_eq!(
-                        (img.atlas.width, img.atlas.height),
-                        (n as u32, (5 * n) as u32)
-                    );
+                    assert_eq!((img.atlas.width, img.atlas.height), (n as u32, (5 * n) as u32));
                     for st in STATES {
                         let px = frame_pixels(&img, st);
                         let at = |x: i32, y: i32| px[(y * n + x) as usize] >> 24;
@@ -436,9 +385,7 @@ mod tests {
         let l = look(Variant::Blue.scheme(), Glyph::Minimize, 0);
         let c = frame(&l, Glyph::Minimize, 1, 28);
         let ink = shape::pack(l.ink);
-        let rows: Vec<i32> = (1..27)
-            .filter(|&y| (7..16).all(|x| c.get(x, y) == ink))
-            .collect();
+        let rows: Vec<i32> = (1..27).filter(|&y| (7..16).all(|x| c.get(x, y) == ink)).collect();
         assert_eq!(rows, [17, 18, 19, 20], "the bar is 4 solid rows");
     }
 

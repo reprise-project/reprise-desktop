@@ -85,10 +85,7 @@ fn banded(row: i32, y: f64, top: Px, grad: [Color; 2]) -> Px {
     if row < GRAD_TOP {
         top
     } else {
-        between(
-            grad,
-            (y - f64::from(GRAD_TOP)) / f64::from(GRAD_END - GRAD_TOP),
-        )
+        between(grad, (y - f64::from(GRAD_TOP)) / f64::from(GRAD_END - GRAD_TOP))
     }
 }
 
@@ -140,12 +137,8 @@ fn sink(col: i32, row: i32) -> f64 {
 
 fn sort_arrow(d: i32) -> PartImage {
     let frames = [true, false].map(|up| shape::draw(ARROW_W, H, d, |x, y| arrow_px(up, x, y, d)));
-    PartImage::new(
-        Canvas::stacked(&frames),
-        &[State::Normal, State::Checked],
-        Layout::Vertical,
-    )
-    .at_scale(d)
+    PartImage::new(Canvas::stacked(&frames), &[State::Normal, State::Checked], Layout::Vertical)
+        .at_scale(d)
 }
 
 /// (`x`, `y`) is a device px's top left. The sides run at 45 degrees through pixel corners, so each
@@ -157,17 +150,9 @@ fn arrow_px(up: bool, x: f64, y: f64, d: i32) -> Px {
     let (top, foot) = (ARROW_TOP * k, ARROW_FOOT * k);
     let (tip_l, tip_r) = ((mid - 0.5) * k, (mid + 0.5) * k);
     let cover = if up {
-        polygon(
-            x,
-            y,
-            &[(tip_l, top), (tip_r, top), (w * k, foot), (0.0, foot)],
-        )
+        polygon(x, y, &[(tip_l, top), (tip_r, top), (w * k, foot), (0.0, foot)])
     } else {
-        polygon(
-            x,
-            y,
-            &[(0.0, top), (w * k, top), (tip_r, foot), (tip_l, foot)],
-        )
+        polygon(x, y, &[(0.0, top), (w * k, top), (tip_r, foot), (tip_l, foot)])
     };
     if cover == 0.0 {
         return shape::CLEAR;
@@ -185,12 +170,8 @@ fn arrow_px(up: bool, x: f64, y: f64, d: i32) -> Px {
         let from_left = cx - down - 0.5 + ARROW_FADE * (down - 0.5);
         from_top.min(from_left)
     };
-    let shade = Stops(&[
-        (0.5, rgb(ARROW_DARK)),
-        (1.5, rgb(ARROW_MID)),
-        (3.0, rgb(ARROW_PALE)),
-    ])
-    .at(h);
+    let shade =
+        Stops(&[(0.5, rgb(ARROW_DARK)), (1.5, rgb(ARROW_MID)), (3.0, rgb(ARROW_PALE))]).at(h);
     shape::scale(shade, cover)
 }
 
@@ -206,10 +187,7 @@ fn list_border() -> PartImage {
 
 pub(super) fn contrast_list_border(cs: &crate::theme::ColorScheme, d: i32) -> PartImage {
     let frames = super::navrow::flat_field(cs, &[State::Normal], (5, 5), None, d);
-    PartImage {
-        border_only: true,
-        ..frames
-    }
+    PartImage { border_only: true, ..frames }
 }
 
 #[cfg(test)]
@@ -230,11 +208,7 @@ mod tests {
 
     #[track_caller]
     fn pin(c: &Canvas, x: i32, y: i32, rgb: u32, what: &str) {
-        assert_eq!(
-            c.get(x, y),
-            0xFF00_0000 | rgb,
-            "{what}: ({x}, {y}) is {rgb:06X}"
-        );
+        assert_eq!(c.get(x, y), 0xFF00_0000 | rgb, "{what}: ({x}, {y}) is {rgb:06X}");
     }
 
     fn hex(c: Color) -> u32 {
@@ -262,23 +236,13 @@ mod tests {
             (32, 21, hex(FACE_BOTTOM), "the gradient's last row"),
             (32, 22, hex(LINE), "the line under it"),
             (32, 23, hex(FOOT), "the last row"),
-            (
-                0,
-                9,
-                0xFBFCFD,
-                "the first column on the gradient, halfway to white",
-            ),
+            (0, 9, 0xFBFCFD, "the first column on the gradient, halfway to white"),
             (0, 0, 0xFFFFFF, "the first column on the white"),
             (62, 9, hex(HIGHLIGHT), "the column before the divider"),
             (63, 0, hex(DIVIDER_TOP[0]), "the divider on the white"),
             (63, 8, hex(DIVIDER_TOP[1]), "the divider's last white row"),
             (63, 9, hex(DIVIDER_LOW[0]), "the divider on the gradient"),
-            (
-                63,
-                21,
-                hex(DIVIDER_LOW[1]),
-                "the divider's last gradient row",
-            ),
+            (63, 21, hex(DIVIDER_LOW[1]), "the divider's last gradient row"),
         ] {
             pin(&c, x, y, rgb, what);
         }
@@ -303,30 +267,14 @@ mod tests {
         pin(&c, 32, 22, hex(HOT_LINE), "held: the line under it");
         for y in [5, 15] {
             let (outer, inner, face) = (c.get(0, y), c.get(1, y), c.get(32, y));
-            assert!(
-                light(outer) < light(inner),
-                "held row {y}: the outer edge is darkest"
-            );
+            assert!(light(outer) < light(inner), "held row {y}: the outer edge is darkest");
             assert!(light(inner) < light(face), "held row {y}: the inner edge");
-            assert_eq!(
-                c.get(63, y),
-                outer,
-                "held row {y}: the right edge as the left"
-            );
+            assert_eq!(c.get(63, y), outer, "held row {y}: the right edge as the left");
             assert_eq!(c.get(62, y), inner, "held row {y}: the right inner edge");
         }
-        assert!(
-            light(c.get(32, 0)) < light(c.get(32, 1)),
-            "held: the top row darkest"
-        );
-        assert!(
-            light(c.get(32, 1)) < light(c.get(32, 2)),
-            "held: the second row"
-        );
-        assert!(
-            light(c.get(0, 0)) < light(c.get(0, 2)),
-            "held: darkest in the corner"
-        );
+        assert!(light(c.get(32, 0)) < light(c.get(32, 1)), "held: the top row darkest");
+        assert!(light(c.get(32, 1)) < light(c.get(32, 2)), "held: the second row");
+        assert!(light(c.get(0, 0)) < light(c.get(0, 2)), "held: darkest in the corner");
     }
 
     #[test]
@@ -391,23 +339,13 @@ mod tests {
         pin(&up, 7, 4, hex(ARROW_PALE), "rising: the base's right end");
         let down = draw(false);
         pin(&down, 1, 1, hex(ARROW_DARK), "falling: the top's left end");
-        assert!(
-            light(down.get(7, 1)) > light(down.get(1, 1)),
-            "falling: the top pales"
-        );
-        assert!(
-            light(down.get(4, 4)) > light(down.get(2, 2)),
-            "falling: the tip pales"
-        );
+        assert!(light(down.get(7, 1)) > light(down.get(1, 1)), "falling: the top pales");
+        assert!(light(down.get(4, 4)) > light(down.get(2, 2)), "falling: the tip pales");
         for (c, asc) in [(&up, true), (&down, false)] {
             for row in 1..=4 {
                 let k = if asc { row - 1 } else { 4 - row };
                 let whole = (4 - k..=4 + k).all(|x| c.get(x, row) >> 24 == 0xFF);
-                assert!(
-                    whole,
-                    "asc {asc}: row {row} holds {} whole pixels",
-                    2 * k + 1
-                );
+                assert!(whole, "asc {asc}: row {row} holds {} whole pixels", 2 * k + 1);
                 for x in [3 - k, 5 + k] {
                     let a = c.get(x, row) >> 24;
                     assert!(
@@ -440,15 +378,7 @@ mod tests {
             let r = Rect::new(0, 0, 160, 30);
             let lay = listview::layout(&lv, r, &cm);
             let mut c = Canvas::new(160, 30);
-            listview::draw(
-                &mut c,
-                &text,
-                &theme.paint(),
-                &lv,
-                &lay,
-                None,
-                theme.fonts.size_px,
-            );
+            listview::draw(&mut c, &text, &theme.paint(), &lv, &lay, None, theme.fonts.size_px);
             c
         };
         let sorted = draw(Some((0, true)));
@@ -485,10 +415,7 @@ mod tests {
             for (s, by_canvas) in [(1, false), (2, false), (2, true)] {
                 let (ps, scale) = if by_canvas { (1, s) } else { (s, 1) };
                 let th = theme.scaled(ps);
-                let p = Paint {
-                    text: u,
-                    ..th.paint()
-                };
+                let p = Paint { text: u, ..th.paint() };
                 let (w, h) = ((r.width * ps) as u32, (r.height * ps) as u32);
                 let mut c = Canvas::with_scale(w, h, scale);
                 let ((), cuts) = crate::pins::clipped_ink(|| {
@@ -508,10 +435,9 @@ mod tests {
     fn a_glass_header_keeps_its_titles_descenders() {
         crate::pins::fonts();
         let mut cut = Vec::new();
-        for (what, font) in [
-            ("the UI font", FontConfig::default()),
-            ("Glass's font", crate::glass::text_font()),
-        ] {
+        for (what, font) in
+            [("the UI font", FontConfig::default()), ("Glass's font", crate::glass::text_font())]
+        {
             cut.extend(header_cuts(&font).into_iter().map(|c| (what, "", c)));
             let without = crate::pins::without_tahoma(|| header_cuts(&font));
             cut.extend(without.into_iter().map(|c| (what, "without Tahoma", c)));
@@ -536,12 +462,8 @@ mod tests {
             pin(&c, x, y, 0xFFFFFF, "the fill inside the line");
         }
         let mut c = Canvas::new(80, 21);
-        let look = ComboLook {
-            enabled: true,
-            focused: false,
-            ptr: Interaction::Idle,
-            editable: true,
-        };
+        let look =
+            ComboLook { enabled: true, focused: false, ptr: Interaction::Idle, editable: true };
         let r = Rect::new(0, 0, 80, 21);
         draw_combo_frame(&mut c, &p, r, Rect::new(62, 2, 16, 17), p.cs.window, look);
         pin(&c, 30, 0, 0xA9AAB1, "the editable combo's top line");
@@ -569,10 +491,7 @@ mod tests {
 
     #[test]
     fn a_glass_picture_well_is_the_list_line_round_window() {
-        for (edge, what) in [
-            (EdgeStyle::ButtonSunken, "full"),
-            (EdgeStyle::ThinSunken, "thin"),
-        ] {
+        for (edge, what) in [(EdgeStyle::ButtonSunken, "full"), (EdgeStyle::ThinSunken, "thin")] {
             let theme = theme_for(Interface::Glass);
             let p = theme.paint();
             let mut c = Canvas::new(40, 30);
@@ -595,19 +514,9 @@ mod tests {
 
     #[test]
     fn a_glass_picture_well_doubles_at_paint_scale_2() {
-        assert!(doubles_at_paint_scale_2(
-            Interface::Glass,
-            60,
-            40,
-            |c, p| {
-                draw_well(
-                    c,
-                    p,
-                    Rect::new(2, 2, 50, 30).scaled(p.s),
-                    EdgeStyle::ThinSunken,
-                );
-            }
-        ));
+        assert!(doubles_at_paint_scale_2(Interface::Glass, 60, 40, |c, p| {
+            draw_well(c, p, Rect::new(2, 2, 50, 30).scaled(p.s), EdgeStyle::ThinSunken);
+        }));
     }
 
     fn header_parts(d: i32) -> [PartImage; 3] {
@@ -619,22 +528,14 @@ mod tests {
     fn the_header_parts_are_their_design_size_at_scale_1_and_2() {
         let one = header_parts(1);
         for d in [1, 2] {
-            for (i, (img, (w, h))) in header_parts(d)
-                .iter()
-                .zip([(6, 24), (1, 24), (9, 24)])
-                .enumerate()
+            for (i, (img, (w, h))) in
+                header_parts(d).iter().zip([(6, 24), (1, 24), (9, 24)]).enumerate()
             {
                 assert_eq!(img.scale, d, "part {i} at {d}");
                 let f = img.frame(State::Normal);
                 assert_eq!((f.width, f.height), (w * d, h * d), "part {i} at {d}");
-                assert_eq!(
-                    img.sizing, one[i].sizing,
-                    "part {i}: the nine-grid stays design px"
-                );
-                assert_eq!(
-                    img.content, one[i].content,
-                    "part {i}: the title box stays design px"
-                );
+                assert_eq!(img.sizing, one[i].sizing, "part {i}: the nine-grid stays design px");
+                assert_eq!(img.content, one[i].content, "part {i}: the title box stays design px");
                 let frames: Vec<Vec<u32>> = img
                     .states
                     .iter()
@@ -659,22 +560,15 @@ mod tests {
     fn the_sort_arrow_is_smooth_at_scale_2_with_no_dark_fringe() {
         let [_, _, arrow] = header_parts(2);
         let a = &arrow.atlas;
-        let soft: Vec<u32> = a
-            .pixels
-            .iter()
-            .copied()
-            .filter(|p| (1..0xFF).contains(&(p >> 24)))
-            .collect();
+        let soft: Vec<u32> =
+            a.pixels.iter().copied().filter(|p| (1..0xFF).contains(&(p >> 24))).collect();
         assert!(soft.len() >= 20, "the sides blend at 2 ({} px)", soft.len());
         let floor = light(ARROW_DARK.argb());
         for p in soft {
             let al = p >> 24;
             let unmul = |sh: u32| (p >> sh & 0xFF) * 255 / al;
             let l = unmul(16) + unmul(8) + unmul(0);
-            assert!(
-                l + 6 >= floor,
-                "{p:08X} is darker than the arrow's dark shade"
-            );
+            assert!(l + 6 >= floor, "{p:08X} is darker than the arrow's dark shade");
         }
     }
 
@@ -686,9 +580,7 @@ mod tests {
         let got: Vec<_> = cases
             .map(|(d, dark)| {
                 let parts = header_parts(d).map(|p| if dark { remap_part(p) } else { p });
-                let h = parts
-                    .iter()
-                    .fold(0, |h, p| h ^ fnv(&p.atlas).rotate_left(7));
+                let h = parts.iter().fold(0, |h, p| h ^ fnv(&p.atlas).rotate_left(7));
                 (format!("{d} dark={dark}"), h)
             })
             .into();
@@ -699,28 +591,14 @@ mod tests {
     fn the_scale_2_style_draws_the_arrow_at_its_design_size() {
         let theme = theme_for(Interface::Glass);
         let look = theme.look.at_scale(2);
-        let p = Paint {
-            look: &look,
-            s: 2,
-            ..theme.paint()
-        };
+        let p = Paint { look: &look, s: 2, ..theme.paint() };
         assert_eq!(sort_arrow_width(&p), 9, "design px");
         let mut c = Canvas::new(30, 2 * H as u32);
-        draw_sort_arrow(
-            &mut c,
-            &p,
-            0,
-            Rect::new(0, 0, 30, 2 * H),
-            true,
-            Interaction::Idle,
-        );
+        draw_sort_arrow(&mut c, &p, 0, Rect::new(0, 0, 30, 2 * H), true, Interaction::Idle);
         assert_eq!(c.get(8, 2) >> 24, 0xFF, "the tip's middle");
         for x in [0, 17] {
             let a = c.get(x, 9) >> 24;
-            assert!(
-                (1..0xFF).contains(&a),
-                "the base's end at {x} is partly on: {a:#X}"
-            );
+            assert!((1..0xFF).contains(&a), "the base's end at {x} is partly on: {a:#X}");
         }
         assert!((18..30).all(|x| c.get(x, 9) == 0), "nothing past 18 px");
         assert!((0..30).all(|x| c.get(x, 10) == 0), "nothing under row 9");

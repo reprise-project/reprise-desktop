@@ -19,21 +19,9 @@ pub struct Jpeg {
 impl Jpeg {
     /// `None` for a JPEG that a PDF reader may draw differently.
     pub fn of(bytes: Arc<Vec<u8>>) -> Option<Jpeg> {
-        let Frame {
-            width,
-            height,
-            gray,
-            exif,
-        } = frame(&bytes)?;
+        let Frame { width, height, gray, exif } = frame(&bytes)?;
         let (mirror, turns) = facing(exif);
-        Some(Jpeg {
-            data: bytes,
-            width,
-            height,
-            gray,
-            mirror,
-            turns,
-        })
+        Some(Jpeg { data: bytes, width, height, gray, mirror, turns })
     }
 
     /// As its Exif turns it.

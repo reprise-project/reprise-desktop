@@ -21,10 +21,7 @@ pub(crate) fn capture(cursor: bool, desk: Option<&[String]>) -> Result<Vec<Outpu
             .map_err(|e| format!("{}: {e}", out.name))?;
         stills.push(Output {
             layout: Rect::new(out.x, out.y, out.width, out.height),
-            still: Still {
-                logical: (out.width, out.height),
-                ..still
-            },
+            still: Still { logical: (out.width, out.height), ..still },
         });
     }
     Ok(stills)
@@ -61,11 +58,7 @@ fn read_frame(
     let mut pixels = Vec::with_capacity((c.width * c.height) as usize);
     for y in 0..c.height as usize {
         let (words, _) = bytes[y * row..].as_chunks::<4>();
-        pixels.extend(
-            words[..c.width as usize]
-                .iter()
-                .map(|&w| to_argb(w, format, alpha)),
-        );
+        pixels.extend(words[..c.width as usize].iter().map(|&w| to_argb(w, format, alpha)));
     }
     Ok(Still {
         logical: (c.width as i32, c.height as i32),
@@ -105,19 +98,9 @@ mod tests {
 
     #[test]
     fn a_framed_still_keeps_its_alpha_with_the_colour_unpremultiplied() {
-        assert_eq!(
-            to_argb([0, 0, 0x40, 0x80], Format::Argb8888, true),
-            0x8080_0000
-        );
-        assert_eq!(
-            to_argb([0x40, 0, 0, 0x80], Format::Abgr8888, true),
-            0x8080_0000
-        );
-        assert_eq!(
-            to_argb([9, 9, 9, 0], Format::Argb8888, true),
-            0,
-            "clear is black"
-        );
+        assert_eq!(to_argb([0, 0, 0x40, 0x80], Format::Argb8888, true), 0x8080_0000);
+        assert_eq!(to_argb([0x40, 0, 0, 0x80], Format::Abgr8888, true), 0x8080_0000);
+        assert_eq!(to_argb([9, 9, 9, 0], Format::Argb8888, true), 0, "clear is black");
         assert_eq!(
             to_argb([0, 0, 0x40, 0x80], Format::Argb8888, false),
             0xff40_0000,

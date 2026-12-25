@@ -396,10 +396,7 @@ impl Notepad {
 
     /// The edit's own window, or its Find or Replace window, holds the keyboard.
     fn edit_focused(&self) -> bool {
-        self.focused
-            || self
-                .find_focused
-                .is_some_and(|w| self.find_form(w).is_some())
+        self.focused || self.find_focused.is_some_and(|w| self.find_form(w).is_some())
     }
 
     fn find_form(&self, win: WinId) -> Option<&Form> {
@@ -594,10 +591,7 @@ impl App for Notepad {
             if self.writing() {
                 log::error!("notepad: quit with writes still out; home does not answer");
             }
-            return Reply {
-                quit: true,
-                ..Default::default()
-            };
+            return Reply { quit: true, ..Default::default() };
         }
         let recovered = woke.then(|| self.take_recovering()).flatten();
         let opened = woke.then(|| self.take_opening()).flatten();
@@ -673,10 +667,7 @@ impl App for Notepad {
                     form::draw(
                         c,
                         &ctx.text,
-                        &Paint {
-                            s: 1,
-                            ..forms.paint()
-                        },
+                        &Paint { s: 1, ..forms.paint() },
                         f,
                         true,
                         forms.fonts.size_px,
@@ -689,10 +680,7 @@ impl App for Notepad {
                     form::draw(
                         c,
                         &ctx.text,
-                        &Paint {
-                            s: 1,
-                            ..self.forms.paint()
-                        },
+                        &Paint { s: 1, ..self.forms.paint() },
                         f,
                         true,
                         self.forms.fonts.size_px,
@@ -709,10 +697,7 @@ impl App for Notepad {
                     d.draw(
                         c,
                         &self.dialog_text,
-                        &Paint {
-                            s: 1,
-                            ..self.forms.paint()
-                        },
+                        &Paint { s: 1, ..self.forms.paint() },
                         Rect::new(0, 0, d.client().0, d.client().1),
                         self.forms.fonts.size_px,
                     );
@@ -800,10 +785,7 @@ impl Extended for Notepad {
             SAVEAS => self.saveas.as_mut()?,
             _ => return None,
         };
-        Some(FileDrop {
-            dlg,
-            host: &mut self.host,
-        })
+        Some(FileDrop { dlg, host: &mut self.host })
     }
 
     fn access(&mut self, win: WinId, tree: &mut Tree, ctx: &Ctx) {

@@ -18,10 +18,7 @@ pub(crate) fn serve() -> i32 {
     let requests = match reprisebus::filemanager1::serve() {
         Ok(served) => served,
         Err(e) => {
-            log::warn!(
-                "file manager: cannot own {}: {e}",
-                reprisebus::filemanager1::NAME
-            );
+            log::warn!("file manager: cannot own {}: {e}", reprisebus::filemanager1::NAME);
             return 1;
         }
     };
@@ -81,9 +78,9 @@ fn argvs(show: Show, uris: &[String]) -> Vec<Vec<OsString>> {
             }
             groups.into_iter().map(|(_, args)| argv(args)).collect()
         }
-        Show::ItemProperties => paths()
-            .map(|p| argv(vec!["--properties".into(), p.into_os_string()]))
-            .collect(),
+        Show::ItemProperties => {
+            paths().map(|p| argv(vec!["--properties".into(), p.into_os_string()])).collect()
+        }
     }
 }
 
@@ -96,10 +93,7 @@ mod tests {
         argvs(show, &uris)
             .iter()
             .map(|a| {
-                a.iter()
-                    .map(|s| s.to_string_lossy().into_owned())
-                    .collect::<Vec<_>>()
-                    .join(" ")
+                a.iter().map(|s| s.to_string_lossy().into_owned()).collect::<Vec<_>>().join(" ")
             })
             .collect()
     }
@@ -128,19 +122,8 @@ mod tests {
     #[test]
     fn folders_open_a_window_each_and_a_server_address_connects() {
         assert_eq!(
-            lines(
-                Show::Folders,
-                &[
-                    "file:///home/u",
-                    "smb://nas/public",
-                    "--select",
-                    "trash:///"
-                ]
-            ),
-            [
-                "reprise-explorer /home/u",
-                "reprise-explorer smb://nas/public"
-            ]
+            lines(Show::Folders, &["file:///home/u", "smb://nas/public", "--select", "trash:///"]),
+            ["reprise-explorer /home/u", "reprise-explorer smb://nas/public"]
         );
     }
 
@@ -151,10 +134,7 @@ mod tests {
                 Show::ItemProperties,
                 &["file:///home/u/a", "file://otherhost/b", "file:///home/u/c"]
             ),
-            [
-                "reprise-explorer --properties /home/u/a",
-                "reprise-explorer --properties /home/u/c",
-            ]
+            ["reprise-explorer --properties /home/u/a", "reprise-explorer --properties /home/u/c",]
         );
     }
 }

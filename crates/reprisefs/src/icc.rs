@@ -94,9 +94,7 @@ impl Vcgt {
         let x = x.clamp(0.0, 1.0);
         let v = match self {
             Vcgt::Table { entries, data } => {
-                let Some(row) = data
-                    .get(c.min(2) * entries..)
-                    .and_then(|d| d.get(..*entries))
+                let Some(row) = data.get(c.min(2) * entries..).and_then(|d| d.get(..*entries))
                 else {
                     return x;
                 };
@@ -221,10 +219,7 @@ fn tags(src: &(impl Source + ?Sized)) -> io::Result<(Vec<u8>, Vec<Tag>)> {
         .iter()
         .map(|t| ([t[0], t[1], t[2], t[3]], be32(t, 4), be32(t, 8)))
         .collect();
-    if tags
-        .iter()
-        .any(|&(_, at, n)| u64::from(at) + u64::from(n) > size)
-    {
+    if tags.iter().any(|&(_, at, n)| u64::from(at) + u64::from(n) > size) {
         return Err(bad("a tag past the profile's end"));
     }
     Ok((head, tags))
@@ -257,9 +252,7 @@ fn description(b: &[u8]) -> String {
     match b.get(..4) {
         Some(b"desc") if b.len() >= 12 => {
             let n = be32(b, 8) as usize;
-            b.get(12..12usize.saturating_add(n))
-                .map(text)
-                .unwrap_or_default()
+            b.get(12..12usize.saturating_add(n)).map(text).unwrap_or_default()
         }
         Some(b"mluc") if b.len() >= 16 => {
             let (count, size) = (be32(b, 8) as usize, be32(b, 12) as usize);
@@ -279,12 +272,8 @@ fn description(b: &[u8]) -> String {
             let Some(s) = b.get(at..at.saturating_add(n)) else {
                 return String::new();
             };
-            let units: Vec<u16> = s
-                .as_chunks::<2>()
-                .0
-                .iter()
-                .map(|&c| u16::from_be_bytes(c))
-                .collect();
+            let units: Vec<u16> =
+                s.as_chunks::<2>().0.iter().map(|&c| u16::from_be_bytes(c)).collect();
             let s = String::from_utf16_lossy(&units);
             s.trim_end_matches('\0').trim().to_string()
         }
@@ -301,11 +290,8 @@ fn vcgt(b: &[u8]) -> io::Result<Vcgt> {
             if b.len() < 18 {
                 return Err(short());
             }
-            let (channels, entries, width) = (
-                usize::from(be16(b, 12)),
-                usize::from(be16(b, 14)),
-                usize::from(be16(b, 16)),
-            );
+            let (channels, entries, width) =
+                (usize::from(be16(b, 12)), usize::from(be16(b, 14)), usize::from(be16(b, 16)));
             if !matches!(channels, 1 | 3) || entries < 2 || !matches!(width, 1 | 2) {
                 return Err(bad("a vcgt table of an unknown shape"));
             }
@@ -345,21 +331,14 @@ fn vcgt(b: &[u8]) -> io::Result<Vcgt> {
 
 fn parse_from(src: &(impl Source + ?Sized), curves: bool) -> io::Result<Profile> {
     let (head, tags) = tags(src)?;
-    let description = (tag(src, &tags, b"desc", MAX_DESC)?)
-        .map(|b| description(&b))
-        .unwrap_or_default();
+    let description =
+        (tag(src, &tags, b"desc", MAX_DESC)?).map(|b| description(&b)).unwrap_or_default();
     let vcgt = if curves {
-        tag(src, &tags, b"vcgt", MAX_VCGT)?
-            .map(|b| vcgt(&b))
-            .transpose()?
+        tag(src, &tags, b"vcgt", MAX_VCGT)?.map(|b| vcgt(&b)).transpose()?
     } else {
         None
     };
-    Ok(Profile {
-        description,
-        display: &head[12..16] == b"mntr",
-        vcgt,
-    })
+    Ok(Profile { description, display: &head[12..16] == b"mntr", vcgt })
 }
 
 pub fn parse(bytes: &[u8]) -> io::Result<Profile> {
@@ -368,10 +347,7 @@ pub fn parse(bytes: &[u8]) -> io::Result<Profile> {
 
 fn open(path: &Path) -> io::Result<(File, u64)> {
     // Non-blocking, so a FIFO in a profile folder fails at once instead of waiting for a writer.
-    let file = std::fs::OpenOptions::new()
-        .read(true)
-        .custom_flags(libc::O_NONBLOCK)
-        .open(path)?;
+    let file = std::fs::OpenOptions::new().read(true).custom_flags(libc::O_NONBLOCK).open(path)?;
     let meta = file.metadata()?;
     if !meta.is_file() {
         return Err(bad("not a file"));
@@ -393,10 +369,7 @@ pub fn read_head(path: &Path) -> io::Result<Profile> {
 /// The user's (where colord imports them too), the system's and colord's own store.
 pub fn dirs() -> Vec<PathBuf> {
     (reprisexdg::data_home().map(|d| d.join("icc")).into_iter())
-        .chain([
-            PathBuf::from("/usr/share/color/icc"),
-            PathBuf::from("/var/lib/colord/icc"),
-        ])
+        .chain([PathBuf::from("/usr/share/color/icc"), PathBuf::from("/var/lib/colord/icc")])
         .collect()
 }
 
@@ -427,9 +400,7 @@ pub fn list(dirs: &[PathBuf], extra: &[PathBuf]) -> Vec<Listed> {
             continue;
         }
         let name = if p.description.is_empty() {
-            path.file_name()
-                .map(|n| n.to_string_lossy().into_owned())
-                .unwrap_or_default()
+            path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
         } else {
             p.description
         };

@@ -57,16 +57,7 @@ pub(crate) fn draw_line(
     let shown = text.ellipsize(msg, line.width, false, px / s as u32);
     let ink = p.cs.window_text;
     let text = text.pinned(shown.lang);
-    widgets::draw_label(
-        c,
-        text,
-        p,
-        line.scaled(s),
-        &shown.text,
-        ink,
-        Align::Center,
-        px,
-    );
+    widgets::draw_label(c, text, p, line.scaled(s), &shown.text, ink, Align::Center, px);
 }
 
 /// The text's rect and the buttons', logical px, for the font's `px` at scale 1; None without a
@@ -160,10 +151,6 @@ pub(super) fn access(
     };
     tree.push(list, "note", access::static_text(line, &note.text, true));
     for (i, (label, b)) in note.labels.iter().zip(buttons).enumerate() {
-        tree.push(
-            list,
-            ("note-button", i),
-            access::button(b, label, true, false),
-        );
+        tree.push(list, ("note-button", i), access::button(b, label, true, false));
     }
 }

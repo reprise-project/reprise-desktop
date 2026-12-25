@@ -97,38 +97,21 @@ pub fn paired() -> Vec<Device> {
 }
 
 fn rules() -> Vec<OwnedMatchRule> {
-    let signal = || {
-        zbus::MatchRule::builder()
-            .msg_type(zbus::message::Type::Signal)
-            .sender(NAME)
-    };
+    let signal = || zbus::MatchRule::builder().msg_type(zbus::message::Type::Signal).sender(NAME);
     let props = signal()
         .interface(PROPERTIES)
         .member("PropertiesChanged")
         .path_namespace(BLUEZ_PATH)
         .build();
-    let added = signal()
-        .interface(OBJECT_MANAGER)
-        .member("InterfacesAdded")
-        .path(ROOT)
-        .build();
-    let removed = signal()
-        .interface(OBJECT_MANAGER)
-        .member("InterfacesRemoved")
-        .path(ROOT)
-        .build();
-    [props, added, removed]
-        .into_iter()
-        .filter_map(|r| r.ok().map(Into::into))
-        .collect()
+    let added = signal().interface(OBJECT_MANAGER).member("InterfacesAdded").path(ROOT).build();
+    let removed = signal().interface(OBJECT_MANAGER).member("InterfacesRemoved").path(ROOT).build();
+    [props, added, removed].into_iter().filter_map(|r| r.ok().map(Into::into)).collect()
 }
 
 /// `Connected` from a device's `PropertiesChanged`, when it changed.
 fn connected_change(m: &Message) -> Option<bool> {
     let (iface, changed, _): (String, Props, Vec<String>) = m.body().deserialize().ok()?;
-    (iface == DEVICE)
-        .then(|| prop(&changed, "Connected"))
-        .flatten()
+    (iface == DEVICE).then(|| prop(&changed, "Connected")).flatten()
 }
 
 /// Leaves out a `PropertiesChanged` without `Connected`, such as a discovery's RSSI updates.
@@ -266,18 +249,9 @@ mod tests {
     }
 
     async fn set_connected(c: &Connection, on: bool) {
-        let iface = c
-            .object_server()
-            .interface::<_, FakeDevice>(PHONE)
-            .await
-            .unwrap();
+        let iface = c.object_server().interface::<_, FakeDevice>(PHONE).await.unwrap();
         iface.get_mut().await.connected = on;
-        iface
-            .get()
-            .await
-            .connected_changed(iface.signal_emitter())
-            .await
-            .unwrap();
+        iface.get().await.connected_changed(iface.signal_emitter()).await.unwrap();
     }
 
     #[test]
@@ -354,11 +328,7 @@ mod tests {
         zbus::block_on(set_connected(&bluez, true));
         assert!(next(), "back");
         zbus::block_on(async {
-            bluez
-                .object_server()
-                .remove::<FakeDevice, _>(PHONE)
-                .await
-                .unwrap()
+            bluez.object_server().remove::<FakeDevice, _>(PHONE).await.unwrap()
         });
         assert!(!next(), "unpaired, the device is gone");
         drop(bluez);
@@ -380,16 +350,10 @@ mod tests {
                 interface_added(conn).await;
             }
             let props: Props = [
-                (
-                    "Address",
-                    OwnedVariant::from(zbus::Str::from("AA:BB:CC:DD:EE:01")),
-                ),
+                ("Address", OwnedVariant::from(zbus::Str::from("AA:BB:CC:DD:EE:01"))),
                 ("Alias", OwnedVariant::from(zbus::Str::from("Phone"))),
                 ("Paired", OwnedVariant::from(true)),
-                (
-                    "Connected",
-                    OwnedVariant::from(self.connected.load(Ordering::SeqCst)),
-                ),
+                ("Connected", OwnedVariant::from(self.connected.load(Ordering::SeqCst))),
             ]
             .into_iter()
             .map(|(k, v)| (k.to_string(), v))
@@ -402,15 +366,9 @@ mod tests {
     async fn interface_added(conn: &Connection) {
         let path = OwnedObjectPath::try_from(HEADSET).unwrap();
         let ifaces: HashMap<String, Props> = HashMap::new();
-        conn.emit_signal(
-            None::<&str>,
-            ROOT,
-            OBJECT_MANAGER,
-            "InterfacesAdded",
-            &(path, ifaces),
-        )
-        .await
-        .unwrap();
+        conn.emit_signal(None::<&str>, ROOT, OBJECT_MANAGER, "InterfacesAdded", &(path, ifaces))
+            .await
+            .unwrap();
     }
 
     #[test]
@@ -420,10 +378,7 @@ mod tests {
         };
         let connected = Arc::new(AtomicBool::new(true));
         let burst = Arc::new(AtomicUsize::new(0));
-        let manager = BurstyManager {
-            connected: connected.clone(),
-            burst: burst.clone(),
-        };
+        let manager = BurstyManager { connected: connected.clone(), burst: burst.clone() };
         let bluez = zbus::block_on(async {
             let c = connect(&bus.1).await;
             crate::testbus::serve(&c, ROOT, manager).await;
@@ -475,10 +430,7 @@ mod tests {
             )
         };
         let added = Message::signal(ROOT, OBJECT_MANAGER, "InterfacesAdded")
-            .build(&(
-                OwnedObjectPath::try_from(HEADSET).unwrap(),
-                HashMap::<String, Props>::new(),
-            ))
+            .build(&(OwnedObjectPath::try_from(HEADSET).unwrap(), HashMap::<String, Props>::new()))
             .unwrap();
         assert!(
             !stales_listing(&changed("RSSI", zbus::Variant::from(-60i16))),
@@ -492,9 +444,6 @@ mod tests {
             stales_listing(&Signal::Message(added)),
             "an added interface makes the listing stale"
         );
-        assert!(
-            stales_listing(&Signal::OwnerChanged),
-            "an owner change makes the listing stale"
-        );
+        assert!(stales_listing(&Signal::OwnerChanged), "an owner change makes the listing stale");
     }
 }

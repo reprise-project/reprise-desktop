@@ -36,11 +36,7 @@ const BUTTON_Y: i32 = CLIENT.1 - MARGIN - BUTTON_H;
 const COLUMN_WIDTHS: [i32; 3] = [168, 132, 170];
 
 fn column_titles() -> [String; 3] {
-    [
-        tr!("importsheet-setting"),
-        tr!("importsheet-now"),
-        tr!("importsheet-new"),
-    ]
+    [tr!("importsheet-setting"), tr!("importsheet-now"), tr!("importsheet-new")]
 }
 
 /// A `greyed` row is a setting Reprise can't take, `now` saying why.
@@ -153,17 +149,11 @@ impl Sheet {
         self.list.groups = [
             (0..changes, tr!("importsheet-changes")),
             (changes..shortcuts, tr!("importsheet-shortcuts")),
-            (
-                shortcuts..lines.len(),
-                tr!("importsheet-found-but-reprise-has-no-setting"),
-            ),
+            (shortcuts..lines.len(), tr!("importsheet-found-but-reprise-has-no-setting")),
         ]
         .into_iter()
         .filter(|(rows, _)| !rows.is_empty())
-        .map(|(rows, title)| Group {
-            title,
-            first: rows.start,
-        })
+        .map(|(rows, title)| Group { title, first: rows.start })
         .collect();
         self.list.checks = Some(lines.iter().map(|l| !l.greyed).collect());
         self.list.rows = lines;
@@ -180,21 +170,15 @@ impl Sheet {
             (Stage::Asking, Some(src)) if src.lines.iter().any(|l| !l.greyed) => {
                 tr!("importsheet-found-these", source = src.name.as_str())
             }
-            (Stage::Asking, Some(src)) => tr!(
-                "importsheet-found-these-all-set",
-                source = src.name.as_str()
-            ),
+            (Stage::Asking, Some(src)) => {
+                tr!("importsheet-found-these-all-set", source = src.name.as_str())
+            }
         }
     }
 
     /// The selected row in full, which its cells may cut short.
     fn about(&self) -> String {
-        let Some(l) = self
-            .list
-            .selection
-            .focus
-            .and_then(|i| self.list.rows.get(i))
-        else {
+        let Some(l) = self.list.selection.focus.and_then(|i| self.list.rows.get(i)) else {
             return String::new();
         };
         match (l.greyed, l.now.is_empty() || l.now == l.new) {
@@ -204,11 +188,9 @@ impl Sheet {
                 new = l.new.as_str(),
                 now = l.now.as_str()
             ),
-            (false, true) => tr!(
-                "importsheet-change",
-                what = l.what.as_str(),
-                new = l.new.as_str()
-            ),
+            (false, true) => {
+                tr!("importsheet-change", what = l.what.as_str(), new = l.new.as_str())
+            }
             (false, false) => tr!(
                 "importsheet-change-now",
                 what = l.what.as_str(),
@@ -258,20 +240,9 @@ impl Sheet {
         if self.ended() {
             items.push(Item::button(CLOSE, right, &tr!("close"), true, true));
         } else {
-            let left = Rect::new(
-                right.x - BUTTON_GAP - BUTTON_W,
-                BUTTON_Y,
-                BUTTON_W,
-                BUTTON_H,
-            );
+            let left = Rect::new(right.x - BUTTON_GAP - BUTTON_W, BUTTON_Y, BUTTON_W, BUTTON_H);
             let any = !self.checked().is_empty();
-            items.push(Item::button(
-                IMPORT,
-                left,
-                &tr!("importsheet-import"),
-                any,
-                any,
-            ));
+            items.push(Item::button(IMPORT, left, &tr!("importsheet-import"), any, any));
             items.push(Item::button(CANCEL, right, &tr!("cancel"), true, !any));
         }
         let focus = self.form.focus().map(|i| self.form.items[i].id);
@@ -284,8 +255,7 @@ impl Sheet {
             _ if self.list_focus && !self.ended() => self.form.set_focus(None),
             _ => {
                 self.list_focus = false;
-                self.form
-                    .focus_id(if self.ended() { CLOSE } else { CANCEL });
+                self.form.focus_id(if self.ended() { CLOSE } else { CANCEL });
             }
         }
         self.form.drawn_with(&forms.paint());
@@ -303,15 +273,9 @@ impl Sheet {
         if wrote {
             let rows: Vec<Line> = (self.checked().into_iter())
                 .filter_map(|i| self.list.rows.get(i).cloned())
-                .map(|l| Line {
-                    now: l.new.clone(),
-                    ..l
-                })
+                .map(|l| Line { now: l.new.clone(), ..l })
                 .collect();
-            self.list.groups = vec![Group {
-                title: tr!("importsheet-imported"),
-                first: 0,
-            }];
+            self.list.groups = vec![Group { title: tr!("importsheet-imported"), first: 0 }];
             self.list.checks = None;
             self.list.rows = rows;
             self.list.top = 0;
@@ -442,9 +406,7 @@ impl Sheet {
         let focus = self.form.access(tree, ROOT, text, forms.fonts.size_px);
         let cm = forms.controls();
         let lay = listview::layout(&self.list, self.list_rect(&cm), &cm);
-        let row = self
-            .list
-            .access(&lay, tree, ROOT, "settings", &tr!("importsheet-list"));
+        let row = self.list.access(&lay, tree, ROOT, "settings", &tr!("importsheet-list"));
         if self.list_focus { Some(row) } else { focus }
     }
 

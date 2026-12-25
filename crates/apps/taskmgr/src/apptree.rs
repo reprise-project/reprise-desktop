@@ -91,17 +91,9 @@ pub struct Session<'a> {
 }
 
 pub fn build(s: &Session) -> Forest {
-    let at: HashMap<i32, usize> = (s.procs.iter().enumerate())
-        .map(|(i, p)| (p.pid, i))
-        .collect();
-    let scoped: HashSet<i32> = s
-        .scopes
-        .iter()
-        .flat_map(|sc| sc.pids.iter().copied())
-        .collect();
-    let buttons: Vec<&AppWindow> = (s.windows.unwrap_or(&[]).iter())
-        .filter(|w| w.button)
-        .collect();
+    let at: HashMap<i32, usize> = (s.procs.iter().enumerate()).map(|(i, p)| (p.pid, i)).collect();
+    let scoped: HashSet<i32> = s.scopes.iter().flat_map(|sc| sc.pids.iter().copied()).collect();
+    let buttons: Vec<&AppWindow> = (s.windows.unwrap_or(&[]).iter()).filter(|w| w.button).collect();
     let hung = |w: &AppWindow| s.hung.iter().any(|(a, p)| *a == w.app_id && *p == w.pid);
     let mut claimed: HashSet<i32> = HashSet::new();
     let mut programs = Vec::new();
@@ -114,10 +106,8 @@ pub fn build(s: &Session) -> Forest {
                 .any(|(a, p)| is_client_of(sc, s.scopes, s.entries, a, *p, s.sandboxed)),
         };
         let e = reprisefs::apps::entry_for_app_id(s.entries, &sc.app, |_| true);
-        let mut pids: Vec<i32> = (sc.pids.iter())
-            .filter(|p| !claimed.contains(p))
-            .copied()
-            .collect();
+        let mut pids: Vec<i32> =
+            (sc.pids.iter()).filter(|p| !claimed.contains(p)).copied().collect();
         pids.extend(outside(&windows, &scoped, &claimed, s.procs));
         claimed.extend(&pids);
         let background = s.windows.is_some() && windows.is_empty();
@@ -212,9 +202,7 @@ fn lone_program(
     let e = (app.as_ref()).and_then(|a| reprisefs::apps::entry_for_app_id(entries, a, |_| true));
     let process = || {
         let pid = i32::try_from(w.pid).ok().filter(|&p| p > 0)?;
-        (procs.iter())
-            .find(|p| p.pid == pid)
-            .map(|p| p.name.clone())
+        (procs.iter()).find(|p| p.pid == pid).map(|p| p.name.clone())
     };
     let name = match e {
         Some(e) => e.name.clone(),
@@ -239,11 +227,7 @@ fn lone_program(
 /// Each process under its parent when that is among `pids`. The service manager adopts nothing, or
 /// the user's every service would fold under one row.
 fn forest(pids: &[i32], at: &HashMap<i32, usize>, procs: &[ProcRow]) -> Vec<Proc> {
-    let set: HashSet<i32> = pids
-        .iter()
-        .copied()
-        .filter(|p| at.contains_key(p))
-        .collect();
+    let set: HashSet<i32> = pids.iter().copied().filter(|p| at.contains_key(p)).collect();
     let parent = |pid: i32| {
         let ppid = procs[at[&pid]].ppid;
         (set.contains(&ppid) && procs[at[&ppid]].name != "systemd").then_some(ppid)
@@ -261,9 +245,7 @@ fn forest(pids: &[i32], at: &HashMap<i32, usize>, procs: &[ProcRow]) -> Vec<Proc
     fn grow(pid: i32, at: &HashMap<i32, usize>, kids: &HashMap<i32, Vec<i32>>) -> Proc {
         Proc {
             at: at[&pid],
-            kids: (kids.get(&pid).into_iter().flatten())
-                .map(|&k| grow(k, at, kids))
-                .collect(),
+            kids: (kids.get(&pid).into_iter().flatten()).map(|&k| grow(k, at, kids)).collect(),
         }
     }
     roots.into_iter().map(|pid| grow(pid, at, &kids)).collect()
@@ -378,10 +360,7 @@ impl Col {
     }
 
     pub fn defaults() -> Vec<Col> {
-        Col::ALL
-            .into_iter()
-            .filter(|&c| c != Col::CommandLine && !c.reads_net())
-            .collect()
+        Col::ALL.into_iter().filter(|&c| c != Col::CommandLine && !c.reads_net()).collect()
     }
 
     pub fn reads_net(self) -> bool {
@@ -426,13 +405,8 @@ impl Line {
                 None => tr!("value-unreadable"),
             },
             Col::Gpu => s.gpu.map(|g| pct(g * 100.0)).unwrap_or_default(),
-            Col::GpuMemory => s
-                .gpu_mem
-                .map(|b| crate::kb_text(b / 1024))
-                .unwrap_or_default(),
-            Col::Connections => (s.net)
-                .map(|n| tr!("count", n = n.sockets))
-                .unwrap_or_default(),
+            Col::GpuMemory => s.gpu_mem.map(|b| crate::kb_text(b / 1024)).unwrap_or_default(),
+            Col::Connections => (s.net).map(|n| tr!("count", n = n.sockets)).unwrap_or_default(),
             Col::TcpIn => s.net.map(|n| rate_text(n.tcp_in)).unwrap_or_default(),
             Col::TcpOut => s.net.map(|n| rate_text(n.tcp_out)).unwrap_or_default(),
             Col::CommandLine => self.command.clone(),
@@ -459,19 +433,10 @@ pub fn lines(
     commands: bool,
     hinted: &mut HashSet<NodeKey>,
 ) -> (Vec<Line>, Sections) {
-    let live: HashSet<NodeKey> = (procs.iter())
-        .map(|p| NodeKey::Process(p.pid, p.start))
-        .collect();
+    let live: HashSet<NodeKey> = (procs.iter()).map(|p| NodeKey::Process(p.pid, p.start)).collect();
     hinted.retain(|k| live.contains(k));
-    let mut w = Walk {
-        procs,
-        programs: &f.programs,
-        open,
-        sort,
-        commands,
-        hinted,
-        out: Vec::new(),
-    };
+    let mut w =
+        Walk { procs, programs: &f.programs, open, sort, commands, hinted, out: Vec::new() };
     let mut progs: Vec<(usize, Line)> = (f.programs.iter().enumerate())
         .map(|(i, p)| {
             let key = NodeKey::Program(p.key.clone());
@@ -520,14 +485,7 @@ pub fn lines(
     let others = w.out.len();
     w.push(&f.others, 0, None, &None);
     let background = background.unwrap_or(reprise);
-    (
-        w.out,
-        Sections {
-            background,
-            reprise,
-            others,
-        },
-    )
+    (w.out, Sections { background, reprise, others })
 }
 
 fn total(r: &Proc, procs: &[ProcRow], into: &mut Sums) {
@@ -609,11 +567,7 @@ pub fn program_name(f: &Forest, i: usize) -> String {
 /// None for no window or a title that is empty or `name`.
 fn titled(name: &str, w: Option<&AppWindow>) -> Option<String> {
     let w = w.filter(|w| !w.title.is_empty() && w.title != name)?;
-    Some(tr!(
-        "with-window-title",
-        name = name,
-        title = w.title.as_str()
-    ))
+    Some(tr!("with-window-title", name = name, title = w.title.as_str()))
 }
 
 /// "brave: renderer".
@@ -716,11 +670,7 @@ pub fn find<'a>(f: &'a Forest, procs: &[ProcRow], key: &NodeKey) -> Option<&'a [
         None
     }
     match key {
-        NodeKey::Program(k) => f
-            .programs
-            .iter()
-            .find(|p| p.key == *k)
-            .map(|p| &p.procs[..]),
+        NodeKey::Program(k) => f.programs.iter().find(|p| p.key == *k).map(|p| &p.procs[..]),
         NodeKey::Process(pid, start) => {
             let progs = f.programs.iter().map(|p| &p.procs[..]);
             (progs.chain([&f.reprise[..], &f.others[..]]))

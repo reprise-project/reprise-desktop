@@ -140,12 +140,8 @@ mod tests {
         let old = SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_000);
         for (i, name) in ["old", "mid", "new"].iter().enumerate() {
             std::fs::write(d.join(name), [0u8; 100]).unwrap();
-            let f = std::fs::File::options()
-                .write(true)
-                .open(d.join(name))
-                .unwrap();
-            f.set_modified(old + std::time::Duration::from_secs(i as u64))
-                .unwrap();
+            let f = std::fs::File::options().write(true).open(d.join(name)).unwrap();
+            f.set_modified(old + std::time::Duration::from_secs(i as u64)).unwrap();
         }
         trim(d, 200, "old");
         assert!(d.join("old").exists());

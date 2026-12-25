@@ -47,11 +47,7 @@ enum Solid {
 fn shape(g: Glyph, size: i32, weight: f64) -> Shape {
     let s = f64::from(size);
     let odd = (weight.round().max(1.0) as i64) % 2 == 1;
-    let mid = if odd {
-        f64::from((size - 1) / 2) + 0.5
-    } else {
-        f64::from(size / 2)
-    };
+    let mid = if odd { f64::from((size - 1) / 2) + 0.5 } else { f64::from(size / 2) };
     let lines = |lines: Vec<Vec<Pt>>| Shape { lines, solid: None };
     match g {
         Glyph::Minus => lines(vec![vec![(0.0, mid), (s, mid)]]),
@@ -90,10 +86,7 @@ fn shape(g: Glyph, size: i32, weight: f64) -> Shape {
                     at(&[(12.5, 2.5), (14.5, 4.5), (14.5, 11.5), (12.5, 13.5)]),
                 ]
             } else {
-                vec![
-                    at(&[(10.0, 5.0), (16.0, 11.0)]),
-                    at(&[(16.0, 5.0), (10.0, 11.0)]),
-                ]
+                vec![at(&[(10.0, 5.0), (16.0, 11.0)]), at(&[(16.0, 5.0), (10.0, 11.0)])]
             };
             Shape {
                 lines,
@@ -120,13 +113,11 @@ fn shape(g: Glyph, size: i32, weight: f64) -> Shape {
                 (c + r * a.sin(), c - r * a.cos())
             };
             let steps = 10;
-            let arc =
-                (0..=steps)
-                    .map(|i| {
-                        at(REFRESH_FROM
-                            + (REFRESH_TO - REFRESH_FROM) * f64::from(i) / f64::from(steps))
-                    })
-                    .collect();
+            let arc = (0..=steps)
+                .map(|i| {
+                    at(REFRESH_FROM + (REFRESH_TO - REFRESH_FROM) * f64::from(i) / f64::from(steps))
+                })
+                .collect();
             // The head points along the arc's end.
             let (tip, a) = (at(REFRESH_TO + REFRESH_HEAD_DEG), REFRESH_TO.to_radians());
             let (nx, ny) = (a.sin(), -a.cos());
@@ -141,20 +132,14 @@ fn shape(g: Glyph, size: i32, weight: f64) -> Shape {
                 ])),
             }
         }
-        Glyph::Bullet => Shape {
-            lines: Vec::new(),
-            solid: Some(Solid::Disc((s / 2.0, s / 2.0), s / 4.0)),
-        },
+        Glyph::Bullet => {
+            Shape { lines: Vec::new(), solid: Some(Solid::Disc((s / 2.0, s / 2.0), s / 4.0)) }
+        }
         Glyph::ArrowUp | Glyph::ArrowDown | Glyph::ArrowLeft | Glyph::ArrowRight => {
             let n = f64::from(size / 2);
             let c = f64::from((size - 1) / 2);
             let top = f64::from((size - size / 2) / 2);
-            let up = [
-                (c, top),
-                (c + 1.0, top),
-                (c + 1.0 + n, top + n),
-                (c - n, top + n),
-            ];
+            let up = [(c, top), (c + 1.0, top), (c + 1.0 + n, top + n), (c - n, top + n)];
             let turn = |(x, y): Pt| match g {
                 Glyph::ArrowUp => (x, y),
                 Glyph::ArrowDown => (x, s - y),
@@ -252,18 +237,13 @@ mod tests {
                 for line in &sh.lines {
                     for w in line.windows(2) {
                         assert!(
-                            along(w[0], w[1], 1)
-                                .iter()
-                                .any(|&(x, y)| alpha(&c, x, y) == 255),
+                            along(w[0], w[1], 1).iter().any(|&(x, y)| alpha(&c, x, y) == 255),
                             "{g:?} {size} weight {weight}: segment {:?} has a solid pixel",
                             (w[0], w[1])
                         );
                     }
                 }
-                assert!(
-                    c.pixels.iter().any(|p| p >> 24 == 255),
-                    "{g:?} {size}: solid somewhere"
-                );
+                assert!(c.pixels.iter().any(|p| p >> 24 == 255), "{g:?} {size}: solid somewhere");
             }
         }
     }
@@ -288,13 +268,7 @@ mod tests {
 
     #[test]
     fn diagonals_are_smooth_at_2() {
-        for g in [
-            Glyph::Tick,
-            Glyph::Cross,
-            Glyph::ChevronDown,
-            Glyph::ArrowUp,
-            Glyph::Bullet,
-        ] {
+        for g in [Glyph::Tick, Glyph::Cross, Glyph::ChevronDown, Glyph::ArrowUp, Glyph::Bullet] {
             let c = glyph(g, 13, 2, 1.0, BLACK);
             assert_eq!((c.width, c.height), (26, 26));
             assert!(
@@ -307,9 +281,8 @@ mod tests {
     #[test]
     fn an_arrow_covers_rows_1_3_5_7_whole_at_scale_1() {
         let c = glyph(Glyph::ArrowUp, 9, 1, 1.0, BLACK);
-        let whole: Vec<usize> = (0..9)
-            .map(|y| (0..9).filter(|&x| alpha(&c, x, y) == 255).count())
-            .collect();
+        let whole: Vec<usize> =
+            (0..9).map(|y| (0..9).filter(|&x| alpha(&c, x, y) == 255).count()).collect();
         assert_eq!(whole, [0, 0, 1, 3, 5, 7, 0, 0, 0]);
         let down = glyph(Glyph::ArrowDown, 9, 1, 1.0, BLACK);
         let right = glyph(Glyph::ArrowRight, 9, 1, 1.0, BLACK);
@@ -325,11 +298,7 @@ mod tests {
             let body: Vec<u32> = (1..4).map(|x| alpha(c, x, 8)).collect();
             assert_eq!(body, [255, 255, 255], "the box");
             assert_eq!(alpha(c, 7, 2), 255, "the cone's flare");
-            assert_eq!(
-                alpha(c, 9, 8),
-                0,
-                "clear between the cone and the right third"
-            );
+            assert_eq!(alpha(c, 9, 8), 0, "clear between the cone and the right third");
         }
         assert_eq!(alpha(&on, 11, 8), 255, "the inner wave");
         assert_eq!(alpha(&on, 14, 8), 255, "the outer wave");
@@ -345,9 +314,7 @@ mod tests {
             for line in &shape(g, 16, 1.0).lines {
                 for w in line.windows(2) {
                     assert!(
-                        along(w[0], w[1], 1)
-                            .iter()
-                            .any(|&(x, y)| alpha(c, x, y) == 255),
+                        along(w[0], w[1], 1).iter().any(|&(x, y)| alpha(c, x, y) == 255),
                         "{g:?}: segment {:?} has a solid pixel",
                         (w[0], w[1])
                     );

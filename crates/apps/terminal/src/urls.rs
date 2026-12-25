@@ -21,10 +21,8 @@ pub fn at(line: &str, col: usize) -> Option<String> {
         return None;
     }
     let word: String = chars[start..end].iter().collect();
-    let (offset, scheme) = SCHEMES
-        .iter()
-        .filter_map(|s| word.find(s).map(|i| (i, *s)))
-        .min_by_key(|&(i, _)| i)?;
+    let (offset, scheme) =
+        SCHEMES.iter().filter_map(|s| word.find(s).map(|i| (i, *s))).min_by_key(|&(i, _)| i)?;
     let url = word[offset..].trim_end_matches(|c| TRAILING.contains(c));
     let first = start + word[..offset].chars().count();
     let last = first + url.chars().count();
@@ -46,9 +44,6 @@ mod tests {
         assert_eq!(at(line, 1), None, "a plain word");
         assert_eq!(at(line, 26), None, "a blank");
         assert_eq!(at("http://", 2), None, "a scheme alone");
-        assert_eq!(
-            at("go to file:///tmp/a.txt.", 10),
-            Some("file:///tmp/a.txt".into())
-        );
+        assert_eq!(at("go to file:///tmp/a.txt.", 10), Some("file:///tmp/a.txt".into()));
     }
 }

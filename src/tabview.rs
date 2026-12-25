@@ -82,11 +82,7 @@ impl TabView {
         let members = self.groups.members_of(w);
         let slot = members.iter().position(|&m| m == w);
         let beside = members.iter().find(|&&m| m != w);
-        self.torn = slot.zip(beside).map(|(slot, &beside)| Torn {
-            window: w,
-            beside,
-            slot,
-        });
+        self.torn = slot.zip(beside).map(|(slot, &beside)| Torn { window: w, beside, slot });
     }
 
     pub fn forget_torn(&mut self) {
@@ -187,13 +183,7 @@ impl State {
     /// The tabs `w`'s caption draws, with icons `px` px square.
     pub fn strip_for(&mut self, w: WindowId, px: i32) -> Option<Strip> {
         let (members, selected, ghost) = self.strip_windows(w)?;
-        let State {
-            windows,
-            icons,
-            app_index,
-            config,
-            ..
-        } = self;
+        let State { windows, icons, app_index, config, .. } = self;
         // A window without an icon gets the glyph its own caption draws.
         let mut fallback = None;
         let tabs = members
@@ -210,23 +200,13 @@ impl State {
             })
             .collect();
         let on_w = |h: Option<(WindowId, TabHit)>| h.filter(|h| h.0 == w).map(|h| h.1);
-        Some(Strip {
-            tabs,
-            selected,
-            ghost,
-            hot: on_w(self.tabs.hot),
-            held: on_w(self.tabs.held),
-        })
+        Some(Strip { tabs, selected, ghost, hot: on_w(self.tabs.hot), held: on_w(self.tabs.held) })
     }
 
     fn strip_layout(&self, w: WindowId) -> Option<captiontabs::Layout> {
         let (members, _, _) = self.strip_windows(w)?;
         let win = self.win(w)?;
-        Some(captiontabs::layout(
-            &self.config.theme,
-            &win.geom,
-            members.len(),
-        ))
+        Some(captiontabs::layout(&self.config.theme, &win.geom, members.len()))
     }
 
     /// `w`'s tab strip for a screen reader under `parent`, in the frame's coordinates; nothing
@@ -241,9 +221,7 @@ impl State {
             .map(|&m| self.win(m).map(|x| x.shown_title()).unwrap_or_default())
             .collect();
         let tabs = CaptionTabs {
-            tabs: (titles.iter())
-                .map(|title| TabEntry { title, icon: None })
-                .collect(),
+            tabs: (titles.iter()).map(|title| TabEntry { title, icon: None }).collect(),
             selected,
             ghost,
             ..CaptionTabs::default()
@@ -626,9 +604,7 @@ impl State {
     ) {
         let lead = self.tabs.groups.shown_of(target);
         let members = self.tabs.groups.members_of(target);
-        let slot = before
-            .and_then(|b| members.iter().position(|&m| m == b))
-            .unwrap_or(usize::MAX);
+        let slot = before.and_then(|b| members.iter().position(|&m| m == b)).unwrap_or(usize::MAX);
         if self.join_tabs_quiet(w, target, slot, false) {
             self.select_tab(show.unwrap_or(lead));
         }
@@ -639,11 +615,7 @@ impl State {
     fn place_moved(&mut self) {
         for m in self.session.regrouping.moved() {
             match self.session.regrouping.placing(m) {
-                Claim::Join {
-                    target,
-                    before,
-                    show,
-                } => {
+                Claim::Join { target, before, show } => {
                     let lead = self.tabs.groups.shown_of(target);
                     self.leave_tabs_quiet(m);
                     self.join_claimed(m, target, before, show.or(Some(lead)));
@@ -667,11 +639,7 @@ impl State {
         else {
             return;
         };
-        if self
-            .session
-            .regrouping
-            .retitle(&app, mark, w, Instant::now())
-        {
+        if self.session.regrouping.retitle(&app, mark, w, Instant::now()) {
             self.place_moved();
         }
     }
@@ -694,19 +662,12 @@ impl State {
         crate::session::settle_restart(self, &app);
         match claim {
             Claim::First => {}
-            Claim::Join {
-                target,
-                before,
-                show,
-            } => self.join_claimed(w, target, before, show),
+            Claim::Join { target, before, show } => self.join_claimed(w, target, before, show),
             Claim::None => {
                 if let Some(l) = self.win_mut(w).and_then(|x| x.tab_leader.take()) {
                     self.join_next_to(w, l, true);
                 } else if let Some(name) = self.win(w).and_then(|x| x.tab_group.clone()) {
-                    let open = self
-                        .windows
-                        .iter()
-                        .filter(|x| x.id != w && self.tabbable(x.id));
+                    let open = self.windows.iter().filter(|x| x.id != w && self.tabbable(x.id));
                     let open = open.map(|x| (x.id, x.tab_group.as_deref(), x.tab_pulled_out));
                     if let Some(t) = rule_target(open, &name) {
                         let front = self.joins_in_front(w, t);
@@ -740,9 +701,8 @@ impl State {
     /// that would go in behind does not join.
     fn join_next_to(&mut self, w: WindowId, leader: WindowId, mapping: bool) {
         let members = self.tabs.groups.members_of(leader);
-        let had_focus = self
-            .focused
-            .is_some_and(|f| members.contains(&self.home(f)) && self.same_client(f, w));
+        let had_focus =
+            self.focused.is_some_and(|f| members.contains(&self.home(f)) && self.same_client(f, w));
         let slot = after(&members, leader);
         let front = if mapping {
             self.joins_in_front(w, leader)
@@ -821,11 +781,7 @@ impl State {
         };
         let fullscreen = win.fullscreen;
         let m = &self.config.theme.metrics;
-        let frame = if fullscreen {
-            m.frame_width
-        } else {
-            win.geom.frame
-        };
+        let frame = if fullscreen { m.frame_width } else { win.geom.frame };
         let step = m.caption_height + 2 * frame;
         let r = match win.saved_fullscreen {
             Some(r) if fullscreen => r,
@@ -869,11 +825,7 @@ impl State {
     /// around it, showing the next tab when `w` showed, which takes the
     /// focus `w` had (`was_focused`).
     pub(crate) fn forget_tabs(&mut self, w: WindowId, was_focused: bool) {
-        if self
-            .tabs
-            .drop
-            .is_some_and(|d| d.dragged == w || d.target == w)
-        {
+        if self.tabs.drop.is_some_and(|d| d.dragged == w || d.target == w) {
             self.end_tab_drop();
         }
         if self.tabs.hot.is_some_and(|h| h.0 == w) {
@@ -1020,9 +972,8 @@ impl State {
         };
         let b = self.layout_box(Some(&out));
         let (px, py) = (x.floor() as i32, y.floor() as i32);
-        let outputs: Vec<Rect> = (self.scene.outputs().iter())
-            .map(|o| self.layout_box(Some(o)))
-            .collect();
+        let outputs: Vec<Rect> =
+            (self.scene.outputs().iter()).map(|o| self.layout_box(Some(o))).collect();
         py == b.y && crate::snap::outer_sides(b, &outputs, px, py).contains(Edges::TOP)
     }
 
@@ -1108,12 +1059,8 @@ impl State {
             BTN_LEFT if hit.close => {
                 self.tabs.held = Some((window, hit));
                 self.redraw_caption(window);
-                self.interaction = Interaction::TabPress {
-                    window,
-                    member,
-                    close: true,
-                    press: self.press_at,
-                };
+                self.interaction =
+                    Interaction::TabPress { window, member, close: true, press: self.press_at };
             }
             BTN_LEFT if double => {
                 let maximized = self.win(window).is_some_and(|w| w.maximized);
@@ -1137,13 +1084,7 @@ impl State {
     /// caption moves among the tabs, and dragged off the caption leaves the
     /// group and carries on as a move of its own window.
     pub fn tab_press_moved(&mut self, x: f64, y: f64) {
-        let Interaction::TabPress {
-            window,
-            member,
-            close,
-            press,
-        } = self.interaction
-        else {
+        let Interaction::TabPress { window, member, close, press } = self.interaction else {
             return;
         };
         self.tab_hover(Some(window), x, y);
@@ -1158,12 +1099,8 @@ impl State {
             return;
         };
         let cap = win.geom.caption;
-        let band = Rect::new(
-            win.x,
-            win.y + cap.y - cap.height / 2,
-            win.geom.total.0,
-            2 * cap.height,
-        );
+        let band =
+            Rect::new(win.x, win.y + cap.y - cap.height / 2, win.geom.total.0, 2 * cap.height);
         let in_group = self.tabs.groups.members_of(member).len() > 1;
         if in_group && band.contains(x as i32, y as i32) {
             if let Some(l) = self.strip_layout(window) {
@@ -1215,13 +1152,7 @@ impl State {
 
     /// A press on a tab's close box closes its window when the release lands on the box too.
     pub fn tab_press_released(&mut self) {
-        let Interaction::TabPress {
-            window,
-            member,
-            close,
-            ..
-        } = self.interaction
-        else {
+        let Interaction::TabPress { window, member, close, .. } = self.interaction else {
             return;
         };
         let held = self.tabs.held.take();
@@ -1288,10 +1219,7 @@ fn rule_target<'a, T>(
 
 /// The slot right after `leader` in its group's `members`; past the end appends.
 fn after<T: PartialEq>(members: &[T], leader: T) -> usize {
-    members
-        .iter()
-        .position(|m| *m == leader)
-        .map_or(usize::MAX, |i| i + 1)
+    members.iter().position(|m| *m == leader).map_or(usize::MAX, |i| i + 1)
 }
 
 #[cfg(test)]
@@ -1328,13 +1256,8 @@ mod tests {
         let mut c = h.connect();
         let target = h.map_toplevel(&mut c, "target", 300, 200).id;
         let dragged = h.map_toplevel(&mut c, "dragged", 300, 200).id;
-        h.state.tabs.drop = Some(Drop {
-            dragged,
-            target,
-            slot: 1,
-            since: Instant::now(),
-            armed: false,
-        });
+        h.state.tabs.drop =
+            Some(Drop { dragged, target, slot: 1, since: Instant::now(), armed: false });
         take_asked_outputs();
         h.state.arm_tab_drop();
         assert_eq!(take_asked_outputs(), ["TEST-1"], "armed on TEST-1");
@@ -1346,12 +1269,7 @@ mod tests {
     /// maximized on a lone output, left of the snap bar's area.
     fn held_over_a_maximized_caption(
         y: f64,
-    ) -> (
-        crate::harness::Harness,
-        crate::harness::TestClient,
-        WindowId,
-        WindowId,
-    ) {
+    ) -> (crate::harness::Harness, crate::harness::TestClient, WindowId, WindowId) {
         let mut h = crate::harness::Harness::new();
         h.output("TEST-1", 1024, 768);
         let mut c = h.connect();
@@ -1363,10 +1281,7 @@ mod tests {
         h.roundtrip(&mut c);
         let win = h.state.win(dragged).expect("dragged");
         let cap = win.geom.caption;
-        let (x, y0) = (
-            win.x + cap.x + cap.width / 3,
-            win.y + cap.y + cap.height / 2,
-        );
+        let (x, y0) = (win.x + cap.x + cap.width / 3, win.y + cap.y + cap.height / 2);
         h.pointer_to(f64::from(x), f64::from(y0));
         h.button(crate::harness::LEFT, true);
         let (x, y0) = (f64::from(x), f64::from(y0));
@@ -1376,9 +1291,7 @@ mod tests {
         }
         h.state.settle_moves();
         if let Some(d) = h.state.tabs.drop.as_mut() {
-            d.since = Instant::now()
-                .checked_sub(DROP_DELAY)
-                .expect("an instant past the delay");
+            d.since = Instant::now().checked_sub(DROP_DELAY).expect("an instant past the delay");
         }
         h.state.track_tab_drop(dragged);
         (h, c, target, dragged)
@@ -1387,16 +1300,10 @@ mod tests {
     #[test]
     fn a_drag_held_against_the_top_edge_over_a_maximized_caption_maximizes() {
         let (mut h, mut c, target, dragged) = held_over_a_maximized_caption(0.0);
-        assert!(
-            !h.state.tab_drop_armed(dragged),
-            "no tab drop at the top row"
-        );
+        assert!(!h.state.tab_drop_armed(dragged), "no tab drop at the top row");
         h.button(crate::harness::LEFT, false);
         h.roundtrip(&mut c);
-        assert!(
-            h.state.win(dragged).expect("dragged").maximized,
-            "maximized"
-        );
+        assert!(h.state.win(dragged).expect("dragged").maximized, "maximized");
         assert!(h.state.tabs.groups.group_of(target).is_none(), "no group");
     }
 
@@ -1412,10 +1319,7 @@ mod tests {
         h.button(crate::harness::LEFT, false);
         h.roundtrip(&mut c);
         let joined = h.state.tabs.groups.members_of(target);
-        assert!(
-            joined.contains(&dragged),
-            "joined {target:?}'s tabs: {joined:?}"
-        );
+        assert!(joined.contains(&dragged), "joined {target:?}'s tabs: {joined:?}");
     }
 
     /// `t` of the program `a` shows and holds the focus in a group with `b1` of the sandboxed
@@ -1608,19 +1512,13 @@ mod tests {
         let screen = Rect::new(0, 0, 1920, 1080);
         let before = Rect::new(200, 150, 800, 500);
         let usable = Rect::new(0, 0, 1920, 1050);
-        assert_eq!(
-            frame_outside_fullscreen(screen, true, false, Some(before), usable),
-            before
-        );
+        assert_eq!(frame_outside_fullscreen(screen, true, false, Some(before), usable), before);
         assert_eq!(
             frame_outside_fullscreen(screen, true, true, None, usable),
             usable,
             "maximized underneath: the usable area"
         );
-        assert_eq!(
-            frame_outside_fullscreen(before, false, false, None, usable),
-            before
-        );
+        assert_eq!(frame_outside_fullscreen(before, false, false, None, usable), before);
     }
 
     #[test]
@@ -1652,11 +1550,7 @@ mod tests {
         assert!(t.groups.group_of(b).is_none());
         let torn = t.take_torn(a).expect("a was torn off");
         t.put_back(torn);
-        assert_eq!(
-            t.groups.members_of(b),
-            vec![a, b],
-            "a back in the first slot"
-        );
+        assert_eq!(t.groups.members_of(b), vec![a, b], "a back in the first slot");
         assert_eq!(t.groups.shown_of(b), a);
         t.tear_off(a);
         t.forget_torn();
@@ -1685,15 +1579,7 @@ mod tests {
         h.pointer_to(512.0, 700.0);
         crate::access::click(&mut h.state, (x, y), crate::input::BTN_LEFT);
         h.roundtrip(&mut c);
-        let shell = [a, b]
-            .into_iter()
-            .find(|t| t.id == member)
-            .expect("a tab")
-            .shell;
-        assert_eq!(
-            c.side.closes,
-            [shell],
-            "the tab's window was asked to close"
-        );
+        let shell = [a, b].into_iter().find(|t| t.id == member).expect("a tab").shell;
+        assert_eq!(c.side.closes, [shell], "the tab's window was asked to close");
     }
 }

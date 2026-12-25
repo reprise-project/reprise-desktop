@@ -50,20 +50,14 @@ impl FileDlg {
         let f = &mut self.chrome.found;
         f.asked += 1;
         f.running = Some(f.asked);
-        Event::Search {
-            serial: f.asked,
-            text: text.trim().to_string(),
-        }
+        Event::Search { serial: f.asked, text: text.trim().to_string() }
     }
 
     /// Keeps the search for the next look with a search field.
     pub(super) fn set_search_aside(&mut self) {
         let deep = self.chrome.found.running.is_some() || self.found_shown();
-        self.chrome.found.aside = Some(Aside {
-            folder: self.folder,
-            edit: self.chrome.nav.search.edit.clone(),
-            deep,
-        });
+        self.chrome.found.aside =
+            Some(Aside { folder: self.folder, edit: self.chrome.nav.search.edit.clone(), deep });
     }
 
     /// Restores the search set aside while its folder still shows; Enter's search is due again
@@ -113,9 +107,7 @@ impl FileDlg {
         f.running = None;
         let sv = &mut self.shell;
         if f.behind.is_none() {
-            let by = sv
-                .sort
-                .and_then(|(col, asc)| Some((*sv.fields.get(col)?, asc)));
+            let by = sv.sort.and_then(|(col, asc)| Some((*sv.fields.get(col)?, asc)));
             f.behind = Some(Behind {
                 mode: sv.mode,
                 columns: std::mem::replace(&mut sv.columns, shellview::search_columns()),
@@ -206,9 +198,8 @@ impl FileDlg {
             return names;
         }
         let sv = &self.shell;
-        let mut selected: Vec<Option<&Entry>> = (sv.selection.set.iter())
-            .map(|&i| sv.entries.get(i))
-            .collect();
+        let mut selected: Vec<Option<&Entry>> =
+            (sv.selection.set.iter()).map(|&i| sv.entries.get(i)).collect();
         (names.into_iter())
             .map(|n| {
                 let slot = selected.iter_mut().find(|e| e.is_some_and(|e| e.name == n));

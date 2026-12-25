@@ -30,15 +30,9 @@ mod tests {
     fn every_state_at_scale_1_and_2() {
         let bell = |unseen, dnd| TrayArt::Bell { unseen, dnd };
         let mut got = Vec::new();
-        for art in crate::trayart::every()
-            .into_iter()
-            .chain([bell(1, false), bell(7, true)])
-        {
+        for art in crate::trayart::every().into_iter().chain([bell(1, false), bell(7, true)]) {
             for px in [16, 20, 24, 32] {
-                got.push((
-                    format!("{} {px}", art.id()),
-                    crate::pins::fnv(&draw(art, px)),
-                ));
+                got.push((format!("{} {px}", art.id()), crate::pins::fnv(&draw(art, px))));
             }
         }
         crate::pins::check("classic/trayart", &got);
@@ -55,10 +49,7 @@ mod tests {
                 Color::rgb((p >> 16) as u8, (p >> 8) as u8, p as u8).contrast(dark) >= 3.0
             });
             let (reads, all) = (reads.count(), solid.count());
-            assert!(
-                reads * 5 >= all * 2,
-                "{px} px: {reads} of {all} pixels read"
-            );
+            assert!(reads * 5 >= all * 2, "{px} px: {reads} of {all} pixels read");
         }
     }
 

@@ -170,15 +170,10 @@ fn read(t: &toml::Table) -> (Recording, Vec<&'static str>) {
     let r = Recording {
         codec: field(t, "codec", &mut bad, d.codec, |v| v.clone().try_into().ok()),
         encoder: field(t, "encoder", &mut bad, d.encoder, |v| {
-            v.clone()
-                .try_into()
-                .ok()
-                .filter(|&c| c != EncoderChoice::None)
+            v.clone().try_into().ok().filter(|&c| c != EncoderChoice::None)
         }),
         rate: field(t, "rate", &mut bad, d.rate, |v| v.clone().try_into().ok()),
-        quality: field(t, "quality", &mut bad, d.quality, |v| {
-            int(v, 1..=100).map(|n| n as u8)
-        }),
+        quality: field(t, "quality", &mut bad, d.quality, |v| int(v, 1..=100).map(|n| n as u8)),
         bitrate: field(t, "bitrate", &mut bad, d.bitrate, |v| {
             int(v, 500..=100_000).map(|n| n as u32)
         }),
@@ -262,10 +257,7 @@ mod tests {
 
     #[test]
     fn the_software_encoder_reads_x264_x265_svt_av1_by_codec() {
-        assert_eq!(
-            Codec::ALL.map(Codec::software_name),
-            ["x264", "x265", "SVT-AV1"]
-        );
+        assert_eq!(Codec::ALL.map(Codec::software_name), ["x264", "x265", "SVT-AV1"]);
         assert_eq!(Codec::ALL.map(Codec::name), ["h264", "h265", "av1"]);
     }
 
@@ -275,22 +267,11 @@ mod tests {
         assert_eq!(r, Recording::default());
         assert_eq!(
             (r.codec, r.encoder, r.rate, r.quality, r.bitrate),
-            (
-                Codec::H264,
-                EncoderChoice::Auto,
-                RateMode::Quality,
-                55,
-                8000
-            )
+            (Codec::H264, EncoderChoice::Auto, RateMode::Quality, 55, 8000)
         );
         assert_eq!((r.frame_rate, r.keyframe_interval), (0, 4));
         assert_eq!(
-            (
-                r.audio_codec,
-                r.audio_bitrate,
-                r.audio_vbr,
-                r.flac_compression
-            ),
+            (r.audio_codec, r.audio_bitrate, r.audio_vbr, r.flac_compression),
             (AudioCodec::Aac, 160, true, 5)
         );
     }
@@ -311,16 +292,10 @@ mod tests {
         let (c, dropped) =
             crate::config::Config::parse_lenient("[recording]\ncodec = \"vp9\"\nbitrate = 3000\n")
                 .unwrap();
-        assert_eq!(
-            (c.recording.codec, c.recording.bitrate),
-            (Codec::H264, 3000)
-        );
+        assert_eq!((c.recording.codec, c.recording.bitrate), (Codec::H264, 3000));
         assert_eq!(
             dropped,
-            [(
-                "recording.codec".to_string(),
-                "[recording] codec is not valid".to_string()
-            )]
+            [("recording.codec".to_string(), "[recording] codec is not valid".to_string())]
         );
     }
 
@@ -366,24 +341,12 @@ mod tests {
     #[test]
     fn the_probe_text_reads_back_what_it_wrote() {
         let p = Probed {
-            video: vec![
-                (Codec::H264, EncoderChoice::Vaapi),
-                (Codec::Av1, EncoderChoice::Software),
-            ],
+            video: vec![(Codec::H264, EncoderChoice::Vaapi), (Codec::Av1, EncoderChoice::Software)],
             audio: vec![AudioCodec::Aac, AudioCodec::Flac],
         };
-        assert_eq!(
-            p.to_text(),
-            "video h264 vaapi\nvideo av1 software\naudio aac\naudio flac\n"
-        );
+        assert_eq!(p.to_text(), "video h264 vaapi\nvideo av1 software\naudio aac\naudio flac\n");
         assert_eq!(Probed::parse(&p.to_text()), p);
         let noisy = Probed::parse("video vp9 vaapi\nvideo h264 none\nnoise\naudio opus\n");
-        assert_eq!(
-            noisy,
-            Probed {
-                video: vec![],
-                audio: vec![AudioCodec::Opus]
-            }
-        );
+        assert_eq!(noisy, Probed { video: vec![], audio: vec![AudioCodec::Opus] });
     }
 }

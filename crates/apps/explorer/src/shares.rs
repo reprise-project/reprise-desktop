@@ -83,12 +83,7 @@ impl ConnectBox {
         let mut waits = IconWaits::default();
         let icon = icon(ctx, &mut waits, nc::CONNECT_ICON);
         let form = nc::connect_form(&wrapped(&nc::connect_message(), ctx), address, icon);
-        ConnectBox {
-            form,
-            then: Then::default(),
-            status: String::new(),
-            waits,
-        }
+        ConnectBox { form, then: Then::default(), status: String::new(), waits }
     }
 
     pub fn land_icon(&mut self, ctx: &mut Ctx) -> bool {
@@ -103,8 +98,7 @@ impl ConnectBox {
     }
 
     fn rewrap(&mut self, ctx: &Ctx) {
-        self.form
-            .set_lines("message", &wrapped(&nc::connect_message(), ctx));
+        self.form.set_lines("message", &wrapped(&nc::connect_message(), ctx));
         nc::set_status(&mut self.form, &wrapped_to(nc::STATUS_W, &self.status, ctx));
     }
 
@@ -134,12 +128,7 @@ impl LoginBox {
         if l.retry {
             form.set_text(nc::STATUS, &nc::wrong());
         }
-        LoginBox {
-            form,
-            host: host.to_string(),
-            message: l.message.clone(),
-            waits,
-        }
+        LoginBox { form, host: host.to_string(), message: l.message.clone(), waits }
     }
 
     pub fn land_icon(&mut self, ctx: &mut Ctx) -> bool {
@@ -265,14 +254,10 @@ impl Explorer {
     /// later mount at the same folder is another mount, which an old answer must not force.
     fn drop_force_questions(&mut self, gone: &[PathBuf]) {
         let stale = |d: &Dialog| match d {
-            Dialog::Question {
-                about: Asking::Disconnect(s),
-                ..
-            } => gone.contains(&s.path),
-            Dialog::Question {
-                about: Asking::Eject(d),
-                ..
-            } => d.mount.as_ref().is_some_and(|m| gone.contains(m)),
+            Dialog::Question { about: Asking::Disconnect(s), .. } => gone.contains(&s.path),
+            Dialog::Question { about: Asking::Eject(d), .. } => {
+                d.mount.as_ref().is_some_and(|m| gone.contains(m))
+            }
             _ => false,
         };
         self.dialogs.withdraw(stale);
@@ -286,12 +271,10 @@ impl Explorer {
         }
         let here = self.place.path();
         let holds = |s: &netshare::Share| here.as_ref().is_some_and(|h| h.starts_with(&s.path));
-        let gone: Vec<&netshare::Share> = (self.shares.shares.iter())
-            .filter(|s| snap.share_at(&s.path).is_none())
-            .collect();
-        let new: Vec<&netshare::Share> = (snap.shares.iter())
-            .filter(|s| self.shares.share_at(&s.path).is_none())
-            .collect();
+        let gone: Vec<&netshare::Share> =
+            (self.shares.shares.iter()).filter(|s| snap.share_at(&s.path).is_none()).collect();
+        let new: Vec<&netshare::Share> =
+            (snap.shares.iter()).filter(|s| self.shares.share_at(&s.path).is_none()).collect();
         let (left, arrived) = (gone.iter().any(|s| holds(s)), new.iter().any(|s| holds(s)));
         // A share's folder may stand as a plain folder where the walk to it went before it was
         // listed as a share (gvfs's folder, under Local Disk): that node is read again.
@@ -356,10 +339,7 @@ impl Explorer {
         if self.dialog().is_some() || self.connection.is_some() {
             return Reply::none();
         }
-        let mut b = ConnectBox {
-            then,
-            ..ConnectBox::open(&addr.uri(), ctx)
-        };
+        let mut b = ConnectBox { then, ..ConnectBox::open(&addr.uri(), ctx) };
         self.start_connection(addr, &mut b, ctx);
         self.raise(Dialog::Connect(Box::new(b)));
         // The address bar goes back to the place shown; the address is in the box.
@@ -368,11 +348,7 @@ impl Explorer {
     }
 
     fn start_connection(&mut self, addr: Address, b: &mut ConnectBox, ctx: &Ctx) {
-        b.tell(
-            true,
-            tr!("shares-connecting-to-host", host = addr.host.as_str()),
-            ctx,
-        );
+        b.tell(true, tr!("shares-connecting-to-host", host = addr.host.as_str()), ctx);
         let (tx, rx) = std::sync::mpsc::channel();
         let wake = ctx.wake.clone();
         // A test presses Connect without running gio.
@@ -383,13 +359,7 @@ impl Explorer {
                 }
             })
         });
-        self.connection = Some(Connection {
-            conn,
-            steps: rx,
-            addr,
-            then: b.then,
-            connect: None,
-        });
+        self.connection = Some(Connection { conn, steps: rx, addr, then: b.then, connect: None });
     }
 
     /// Connect to Server's and the password box's own events.
@@ -445,11 +415,7 @@ impl Explorer {
                 }
                 let typed = b.form.edit_text(nc::ADDRESS).trim().to_string();
                 let Some(addr) = Address::parse(&typed) else {
-                    b.tell(
-                        false,
-                        tr!("shares-connect-answered-that-is-not-a-server-address"),
-                        ctx,
-                    );
+                    b.tell(false, tr!("shares-connect-answered-that-is-not-a-server-address"), ctx);
                     return Reply::redraw();
                 };
                 self.last_server = match addr.password {
@@ -473,11 +439,7 @@ impl Explorer {
                     return Reply::none();
                 }
                 let creds = b.credentials();
-                nc::set_busy(
-                    &mut b.form,
-                    true,
-                    &tr!("shares-connect-answered-connecting"),
-                );
+                nc::set_busy(&mut b.form, true, &tr!("shares-connect-answered-connecting"));
                 nc::wipe(&mut b.form);
                 if let Some(c) = self.connection.as_ref().and_then(|c| c.conn.as_ref()) {
                     c.answer(Answer::Login(creds));
@@ -506,10 +468,7 @@ impl Explorer {
                 }
                 _ => Reply::none(),
             };
-            return Reply {
-                redraw_all: true,
-                ..reply
-            };
+            return Reply { redraw_all: true, ..reply };
         }
         match (choice, &self.connection) {
             (Some(i), Some(c)) => {
@@ -555,10 +514,7 @@ impl Explorer {
                 d,
                 Dialog::Connect(_)
                     | Dialog::Login(_)
-                    | Dialog::Question {
-                        about: Asking::Connection,
-                        ..
-                    }
+                    | Dialog::Question { about: Asking::Connection, .. }
             )
         };
         let up = self.take_up_if(ours);
@@ -633,10 +589,9 @@ impl Explorer {
                         }
                         Reply::redraw_all()
                     }
-                    Ok(Some(path)) if c.then == Then::DiskUsage => Reply {
-                        redraw_all: true,
-                        ..crate::commands::disk_usage(path)
-                    },
+                    Ok(Some(path)) if c.then == Then::DiskUsage => {
+                        Reply { redraw_all: true, ..crate::commands::disk_usage(path) }
+                    }
                     done => {
                         let (place, reply) = match done {
                             Ok(Some(path)) => {
@@ -650,10 +605,7 @@ impl Explorer {
                         };
                         let listed = self.once_listed(place, AfterRead::LeaveAddress, ctx);
                         let reply = reply.and(listed);
-                        Reply {
-                            redraw_all: true,
-                            ..reply
-                        }
+                        Reply { redraw_all: true, ..reply }
                     }
                 }
             }
@@ -746,13 +698,8 @@ pub(crate) mod tests {
         let mut b = ConnectBox::open(&addr.uri(), ctx);
         nc::set_busy(&mut b.form, true, "Connecting to nas...");
         ex.raise(Dialog::Connect(Box::new(b)));
-        ex.connection = Some(Connection {
-            conn: None,
-            steps,
-            addr,
-            then: Then::default(),
-            connect: None,
-        });
+        ex.connection =
+            Some(Connection { conn: None, steps, addr, then: Then::default(), connect: None });
         tx
     }
 
@@ -812,10 +759,7 @@ pub(crate) mod tests {
         tx.send(Step::Login(login(false))).unwrap();
         ex.poll_connection(&mut ctx);
         ex.message_box("Error Compressing", "The disk is full.", &mut ctx);
-        assert!(
-            matches!(ex.dialog(), Some(Dialog::Login(_))),
-            "the password box stays up"
-        );
+        assert!(matches!(ex.dialog(), Some(Dialog::Login(_))), "the password box stays up");
 
         ex.event(ex.dialog_win(), Event::CloseRequest, &mut ctx);
         assert!(ex.connection.is_none(), "the connection is cancelled");
@@ -829,8 +773,7 @@ pub(crate) mod tests {
     fn a_failed_connection_says_why_in_connect_to_server_and_takes_another_address() {
         let mut ctx = test_ctx();
         let (mut ex, tx) = connecting("smb://nas/public", &mut ctx);
-        tx.send(Step::Done(Err(Failed::Error(Problem::Refused))))
-            .unwrap();
+        tx.send(Step::Done(Err(Failed::Error(Problem::Refused)))).unwrap();
         let win = ex.dialog_win();
         ex.poll_connection(&mut ctx);
         assert!(ex.connection.is_none());
@@ -849,8 +792,7 @@ pub(crate) mod tests {
         let (mut ex, tx) = connecting("smb://nas/public", &mut ctx);
         let height = |ex: &Explorer| ex.children()[0].size.1;
         let short = height(&ex);
-        tx.send(Step::Done(Err(Failed::Error(Problem::NoGio))))
-            .unwrap();
+        tx.send(Step::Done(Err(Failed::Error(Problem::NoGio)))).unwrap();
         ex.poll_connection(&mut ctx);
         let Some(Dialog::Connect(b)) = ex.dialog() else {
             panic!("Connect to Server stays up");
@@ -873,14 +815,8 @@ pub(crate) mod tests {
 
     #[test]
     fn a_disconnect_or_device_problem_names_the_share_and_keeps_gios_words_last() {
-        assert_eq!(
-            gio_problem_text(&Problem::NoGio, "nas"),
-            "gio is not installed."
-        );
-        assert_eq!(
-            gio_problem_text(&Problem::NoAnswer, "Pixel 9"),
-            "'Pixel 9' did not answer."
-        );
+        assert_eq!(gio_problem_text(&Problem::NoGio, "nas"), "gio is not installed.");
+        assert_eq!(gio_problem_text(&Problem::NoAnswer, "Pixel 9"), "'Pixel 9' did not answer.");
         assert_eq!(
             gio_problem_text(&Problem::Other("Input/output error".into()), "Pixel 9"),
             "Something went wrong with 'Pixel 9' (Input/output error)."
@@ -906,10 +842,7 @@ pub(crate) mod tests {
         ex.question_answered(Some(0), &mut ctx);
         assert!(matches!(ex.dialog(), Some(Dialog::Connect(_))));
         ex.question_answered(None, &mut ctx);
-        assert!(
-            ex.dialog().is_none() && ex.connection.is_none(),
-            "Cancel ends it"
-        );
+        assert!(ex.dialog().is_none() && ex.connection.is_none(), "Cancel ends it");
     }
 
     #[test]
@@ -917,8 +850,7 @@ pub(crate) mod tests {
         let mut ctx = test_ctx();
         let dir = tempfile::tempdir().expect("tempdir");
         let (mut ex, tx) = connecting("smb://nas/public", &mut ctx);
-        tx.send(Step::Done(Ok(Some(dir.path().to_path_buf()))))
-            .unwrap();
+        tx.send(Step::Done(Ok(Some(dir.path().to_path_buf())))).unwrap();
         ex.poll_connection(&mut ctx);
         assert!(ex.dialog().is_none());
         assert_eq!(ex.place, Place::Folder(dir.path().to_path_buf()));
@@ -945,9 +877,7 @@ pub(crate) mod tests {
         tx.send(Step::Done(Ok(Some(letters.clone())))).unwrap();
         ex.poll_connection(&mut ctx);
         let here = Place::Folder(letters);
-        crate::tests::wake_until(&mut ex, &mut ctx, |ex| {
-            ex.place == here && ex.filling.is_empty()
-        });
+        crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.place == here && ex.filling.is_empty());
         let picked = |ex: &Explorer| (ex.tree.selected.as_ref()).and_then(|p| ex.place_of(p));
         assert_eq!(picked(&ex), Some(Place::Computer));
         assert_eq!(ex.tree_path_of(&Place::Folder(gvfs)), None);
@@ -1030,9 +960,7 @@ pub(crate) mod tests {
         let (name, cmd) = row(&ex);
         assert_eq!(name, "public on nas");
         ex.run(cmd, &mut ctx);
-        crate::tests::wake_until(&mut ex, &mut ctx, |ex| {
-            ex.place == Place::Folder(share.clone())
-        });
+        crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.place == Place::Folder(share.clone()));
 
         ex.shares_changed(Snapshot::default(), &mut ctx);
         crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.place == Place::Computer);
@@ -1142,11 +1070,7 @@ pub(crate) mod tests {
                 matches!(it, MenuItem::Entry { enabled: true, .. }) && menu.command(&[i]) == cmd
             })
         };
-        for cmd in [
-            Command::OpenInNewTab,
-            Command::Pin(true),
-            Command::DiskUsage,
-        ] {
+        for cmd in [Command::OpenInNewTab, Command::Pin(true), Command::DiskUsage] {
             assert!(enabled(&mut ex, &mut ctx, cmd.clone()), "{cmd:?}");
         }
         for cmd in [Command::Copy, Command::Properties, Command::Cut] {
@@ -1218,8 +1142,7 @@ pub(crate) mod tests {
             assert!(ex.focus == Focus::Address);
             let (tx, steps) = std::sync::mpsc::channel();
             ex.connection.as_mut().expect("connecting").steps = steps;
-            tx.send(Step::Done(Ok(Some(dir.path().to_path_buf()))))
-                .unwrap();
+            tx.send(Step::Done(Ok(Some(dir.path().to_path_buf())))).unwrap();
             ex.poll_connection(ctx);
         };
         connected(&mut ex, &mut ctx);
@@ -1280,8 +1203,7 @@ pub(crate) mod tests {
         let meter = std::sync::Arc::new(reprisefs::progress::Meter::default());
         let job = reprisefs::progress::Asked::new(meter);
         ex.ask_failed(job, "Error Copying File or Folder", "x".into(), &mut ctx);
-        tx.send(Step::Done(Ok(Some(dir.path().to_path_buf()))))
-            .unwrap();
+        tx.send(Step::Done(Ok(Some(dir.path().to_path_buf())))).unwrap();
         ex.poll_connection(&mut ctx);
         ex.message_box("Explorer", "x", &mut ctx);
         assert!(ex.holds_a_job(), "the failure box is up");
@@ -1298,24 +1220,14 @@ pub(crate) mod tests {
             backend: "smb-share".into(),
             host: "nas".into(),
         };
-        let snap = Snapshot {
-            gio: true,
-            shares: vec![share.clone()],
-        };
+        let snap = Snapshot { gio: true, shares: vec![share.clone()] };
         ex.shares_changed(snap, &mut ctx);
         crate::tests::wake_until(&mut ex, &mut ctx, |ex| {
             ex.items.iter().any(|it| it.path == share.path)
         });
-        let i = ex
-            .items
-            .iter()
-            .position(|it| it.path == share.path)
-            .unwrap();
+        let i = ex.items.iter().position(|it| it.path == share.path).unwrap();
         assert!(ex.share_selected(i));
-        assert!(
-            ex.drive_mounts.contains(&share.path),
-            "Up from the share is Computer"
-        );
+        assert!(ex.drive_mounts.contains(&share.path), "Up from the share is Computer");
         assert_eq!(
             Place::Folder(share.path.clone()).parent_in(&ex.drive_mounts),
             Some(Place::Computer)
@@ -1340,10 +1252,7 @@ pub(crate) mod tests {
             ex.key(key(ch as u32, Some(ch.to_string())), ctx);
         }
         ex.key(key(keysym::RETURN, None), ctx);
-        assert!(
-            matches!(ex.dialog(), Some(Dialog::Connect(_))),
-            "Connect to Server is up"
-        );
+        assert!(matches!(ex.dialog(), Some(Dialog::Connect(_))), "Connect to Server is up");
     }
 
     #[test]
@@ -1365,13 +1274,9 @@ pub(crate) mod tests {
         enter_address(&mut ex, "smb://nas/share", &mut ctx);
         let (tx, steps) = std::sync::mpsc::channel();
         ex.connection.as_mut().expect("connecting").steps = steps;
-        tx.send(Step::Done(Err(Failed::Error(Problem::Refused))))
-            .unwrap();
+        tx.send(Step::Done(Err(Failed::Error(Problem::Refused)))).unwrap();
         ex.poll_connection(&mut ctx);
-        assert!(
-            matches!(ex.dialog(), Some(Dialog::Connect(_))),
-            "it says why"
-        );
+        assert!(matches!(ex.dialog(), Some(Dialog::Connect(_))), "it says why");
         assert_eq!(ex.address.text(), here);
     }
 
@@ -1388,10 +1293,7 @@ pub(crate) mod tests {
         };
         let about = Asking::Disconnect(share.clone());
         assert_eq!(about.default_choice(2), 1, "Enter presses Cancel");
-        let snap = Snapshot {
-            gio: true,
-            shares: vec![share.clone()],
-        };
+        let snap = Snapshot { gio: true, shares: vec![share.clone()] };
         ex.shares_changed(snap.clone(), &mut ctx);
         ex.raise(Dialog::Question {
             title: "Disconnect public on nas".into(),
@@ -1401,10 +1303,7 @@ pub(crate) mod tests {
             focus: None,
         });
         ex.shares_changed(snap, &mut ctx);
-        assert!(
-            ex.dialogs.up().is_some(),
-            "still mounted: the question stays"
-        );
+        assert!(ex.dialogs.up().is_some(), "still mounted: the question stays");
         ex.shares_changed(Snapshot::default(), &mut ctx);
         assert!(
             !matches!(ex.dialogs.up(), Some(Dialog::Question { .. })),

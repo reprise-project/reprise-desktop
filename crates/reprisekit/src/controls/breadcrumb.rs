@@ -211,10 +211,9 @@ impl Breadcrumb {
             return Event::None;
         };
         match (pressed, hit) {
-            (Part::Segment(i), Hit::Segment(j)) if i == j => self
-                .crumbs
-                .get(i)
-                .map_or(Event::Redraw, |c| Event::Go(c.target.clone())),
+            (Part::Segment(i), Hit::Segment(j)) if i == j => {
+                self.crumbs.get(i).map_or(Event::Redraw, |c| Event::Go(c.target.clone()))
+            }
             (Part::Refresh, Hit::Refresh) => Event::Refresh,
             _ => Event::Redraw,
         }
@@ -366,12 +365,7 @@ pub fn layout(
     let history_w = u.len(HISTORY_W);
     let history = Rect::new(refresh.x + 1 - history_w, y, history_w, h);
     let side = combo::field_icon_px(u, field.height);
-    let icon = Rect::new(
-        field.x + u.len(ICON_X),
-        field.y + (field.height - side) / 2,
-        side,
-        side,
-    );
+    let icon = Rect::new(field.x + u.len(ICON_X), field.y + (field.height - side) / 2, side, side);
     let chevron_w = u.len(CHEVRON_W);
     let overflow = Rect::new(icon.right() + u.len(ICON_GAP), y, chevron_w, h);
     let pad = u.len(SEG_PAD);
@@ -381,9 +375,8 @@ pub fn layout(
         true => 0,
         false => chevron_w,
     };
-    let widths: Vec<i32> = (b.crumbs.iter())
-        .map(|c| text.measure(&c.label, false, px) + 2 * pad)
-        .collect();
+    let widths: Vec<i32> =
+        (b.crumbs.iter()).map(|c| text.measure(&c.label, false, px) + 2 * pad).collect();
     let tail = |i: usize| (chevron_of(i) - 1).max(0);
     let room = history.x - overflow.right();
     let mut used = 0;
@@ -398,22 +391,14 @@ pub fn layout(
     let mut x = overflow.right();
     let segments = (folded..b.crumbs.len())
         .map(|i| {
-            let w = if shown == 1 {
-                widths[i].min(room - tail(i)).max(2 * pad)
-            } else {
-                widths[i]
-            };
+            let w = if shown == 1 { widths[i].min(room - tail(i)).max(2 * pad) } else { widths[i] };
             let button = Rect::new(x, y, w, h);
             let chevron = match chevron_of(i) {
                 0 => Rect::new(button.right(), y, 0, h),
                 cw => Rect::new(button.right() - 1, y, cw, h),
             };
             x = chevron.right();
-            Segment {
-                crumb: i,
-                button,
-                chevron,
-            }
+            Segment { crumb: i, button, chevron }
         })
         .collect();
     Layout {
@@ -561,10 +546,7 @@ pub fn draw(
     draw_frame(c, p, lay.frame, face);
     let look = p.small_look(c);
     let grown = p.small(&look);
-    let glass = grown
-        .look
-        .style()
-        .filter(|_| has(p, StylePart::SearchGlass));
+    let glass = grown.look.style().filter(|_| has(p, StylePart::SearchGlass));
     match (b.searching, glass) {
         (true, Some(st)) => {
             let m = small * searchfield::MAGNIFIER;
@@ -574,13 +556,7 @@ pub fn draw(
                 m,
                 m,
             );
-            st.draw(
-                c,
-                r.scaled(s),
-                StylePart::SearchGlass,
-                State::Normal,
-                grown.s,
-            );
+            st.draw(c, r.scaled(s), StylePart::SearchGlass, State::Normal, grown.s);
         }
         _ => {
             if let Some(icon) = b.icon() {
@@ -618,17 +594,12 @@ pub fn draw(
         );
         let shown = text.ellipsize(label, room.width * s, false, px);
         let r = room.scaled(s);
-        text.pinned(shown.lang)
-            .draw(c, r, &shown.text, false, ink, Align::Left, px);
+        text.pinned(shown.lang).draw(c, r, &shown.text, false, ink, Align::Left, px);
         if seg.chevron.width == 0 {
             continue;
         }
         let open = b.open_menu == Some(Part::Chevron(seg.crumb));
-        let g = if open {
-            Glyph::ArrowDown
-        } else {
-            Glyph::ArrowRight
-        };
+        let g = if open { Glyph::ArrowDown } else { Glyph::ArrowRight };
         arrow(c, g, seg.chevron);
     }
     if let Some(state) = lit(b, Part::History) {
@@ -687,11 +658,7 @@ fn draw_box(c: &mut Canvas, p: &Paint, r: Rect, state: State) {
     match p.look.style().filter(|_| has(p, StylePart::CrumbButton)) {
         Some(st) => st.draw(c, r, StylePart::CrumbButton, state, p.s),
         None => {
-            let state = if state == State::Checked {
-                State::Hot
-            } else {
-                state
-            };
+            let state = if state == State::Checked { State::Hot } else { state };
             toolbar::draw_button(c, p, r, None, state);
         }
     }
@@ -729,11 +696,8 @@ pub fn access(
     parent: NodeId,
 ) -> NodeId {
     let all = lay.frame.union(&lay.refresh);
-    let bar = tree.push(
-        parent,
-        "address",
-        access::named(Role::Toolbar, all, &addressbar::address()),
-    );
+    let bar =
+        tree.push(parent, "address", access::named(Role::Toolbar, all, &addressbar::address()));
     // A crumb's label is a place name, so an `&` in it is no access key.
     let button = |tree: &mut Tree, key: (&str, usize), r: Rect, title: &str| {
         let mut n = access::titled(Role::Button, r, title);
@@ -758,12 +722,7 @@ pub fn access(
         focus
     } else {
         if lay.folded > 0 {
-            button(
-                tree,
-                ("overflow", 0),
-                lay.overflow,
-                &name(Hit::Overflow).unwrap_or_default(),
-            );
+            button(tree, ("overflow", 0), lay.overflow, &name(Hit::Overflow).unwrap_or_default());
         }
         for seg in &lay.segments {
             let crumb = &b.crumbs[seg.crumb];
@@ -780,20 +739,10 @@ pub fn access(
                 button(tree, ("chevron", seg.crumb), seg.chevron, &chevron);
             }
         }
-        button(
-            tree,
-            ("history", 0),
-            lay.history,
-            &name(Hit::History).unwrap_or_default(),
-        );
+        button(tree, ("history", 0), lay.history, &name(Hit::History).unwrap_or_default());
         bar
     };
-    button(
-        tree,
-        ("refresh", 0),
-        lay.refresh,
-        &name(Hit::Refresh).unwrap_or_default(),
-    );
+    button(tree, ("refresh", 0), lay.refresh, &name(Hit::Refresh).unwrap_or_default());
     focus
 }
 

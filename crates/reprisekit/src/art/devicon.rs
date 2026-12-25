@@ -147,34 +147,14 @@ mod tests {
         ];
         for (d, x, y, ch, what) in checks {
             let want = ink(ch).unwrap().argb();
-            assert_eq!(
-                draw(d).get(x, y),
-                want,
-                "{d:?}: {what} at ({x}, {y}) is '{ch}'"
-            );
+            assert_eq!(draw(d).get(x, y), want, "{d:?}: {what} at ({x}, {y}) is '{ch}'");
         }
         let generic = draw(Device::Generic);
         let greyed = |ch| ink(ch).and_then(grey).unwrap().argb();
-        assert_eq!(
-            generic.get(15, 10),
-            greyed('b'),
-            "the glass is (80, 80, 80)"
-        );
-        assert_eq!(
-            generic.get(23, 10),
-            greyed('n'),
-            "the glass's shadow is (40, 40, 40)"
-        );
-        assert_eq!(
-            generic.get(6, 10),
-            greyed('w'),
-            "the bezel's highlight stays white"
-        );
-        assert_eq!(
-            generic.get(19, 22),
-            ink('b').unwrap().argb(),
-            "the badge stays blue"
-        );
+        assert_eq!(generic.get(15, 10), greyed('b'), "the glass is (80, 80, 80)");
+        assert_eq!(generic.get(23, 10), greyed('n'), "the glass's shadow is (40, 40, 40)");
+        assert_eq!(generic.get(6, 10), greyed('w'), "the bezel's highlight stays white");
+        assert_eq!(generic.get(19, 22), ink('b').unwrap().argb(), "the badge stays blue");
     }
 
     #[test]

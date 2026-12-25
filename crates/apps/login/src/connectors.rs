@@ -28,11 +28,9 @@ fn sysfs_modes_in(class: &Path, name: &str) -> Vec<(u32, u32)> {
         return Vec::new();
     };
     let card = |e: &str| {
-        e.strip_prefix("card")
-            .and_then(|r| r.split_once('-'))
-            .is_some_and(|(n, c)| {
-                !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()) && c == name
-            })
+        e.strip_prefix("card").and_then(|r| r.split_once('-')).is_some_and(|(n, c)| {
+            !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()) && c == name
+        })
     };
     entries
         .flatten()
@@ -59,11 +57,7 @@ mod tests {
     fn on(name: &str, width: u32) -> ShownOutput {
         ShownOutput {
             name: name.into(),
-            mode: LoginMode {
-                width,
-                height: 1080,
-                refresh_mhz: None,
-            },
+            mode: LoginMode { width, height: 1080, refresh_mhz: None },
             quarters: 4,
             monitor: String::new(),
         }
@@ -76,14 +70,8 @@ mod tests {
             _ => Vec::new(),
         };
         assert!(listed(&[on("DP-1", 1920)], modes));
-        assert!(
-            !listed(&[on("DP-1", 1600)], modes),
-            "a size the monitor lacks"
-        );
-        assert!(
-            !listed(&[on("DP-1", 1920), on("DP-2", 1920)], modes),
-            "no DP-2"
-        );
+        assert!(!listed(&[on("DP-1", 1600)], modes), "a size the monitor lacks");
+        assert!(!listed(&[on("DP-1", 1920), on("DP-2", 1920)], modes), "no DP-2");
     }
 
     #[test]

@@ -163,20 +163,10 @@ pub struct Tip {
 pub(crate) enum Launch {
     /// The configured terminal's command line, in this folder and its program's app scope, and
     /// the name its error box shows.
-    Terminal(
-        Vec<std::ffi::OsString>,
-        PathBuf,
-        Option<reprisefs::apps::AppId>,
-        String,
-    ),
+    Terminal(Vec<std::ffi::OsString>, PathBuf, Option<reprisefs::apps::AppId>, String),
     /// The program file at this path, run as this command line in its folder and app scope, while
     /// the [`Confirm`] holds.
-    Run(
-        PathBuf,
-        Vec<std::ffi::OsString>,
-        Option<reprisefs::apps::AppId>,
-        Confirm,
-    ),
+    Run(PathBuf, Vec<std::ffi::OsString>, Option<reprisefs::apps::AppId>, Confirm),
     /// A program's command line in its app scope and in the folder its entry, named `name`, starts
     /// it in ([`Explorer::start_app`]), handed to its running instance first when `bus`, its entry
     /// and the terminal, says how ([`reprisefs::apps::bus_start`]).
@@ -225,11 +215,7 @@ pub(crate) fn spawn_in(argv: &[&std::ffi::OsStr], app: &'static str) -> Reply {
 pub(crate) enum Opened {
     /// A program file to run as this command line in this app scope, once its token is in
     /// ([`Launch::Run`]).
-    Run(
-        Vec<std::ffi::OsString>,
-        Option<reprisefs::apps::AppId>,
-        Confirm,
-    ),
+    Run(Vec<std::ffi::OsString>, Option<reprisefs::apps::AppId>, Confirm),
     Ran(std::io::Result<()>),
     /// The program of the entry named this, which did not start.
     NotStarted(String, std::io::Error),
@@ -289,19 +275,13 @@ impl Opened {
 pub(crate) const SETTINGS_SAVE_AFTER: std::time::Duration = std::time::Duration::from_secs(1);
 
 /// How long a listing is waited for before the window goes on. Tests wait as long as it takes.
-pub(crate) const LIST_WAIT: std::time::Duration = if cfg!(test) {
-    std::time::Duration::from_secs(60)
-} else {
-    repriseapp::listjob::WAIT
-};
+pub(crate) const LIST_WAIT: std::time::Duration =
+    if cfg!(test) { std::time::Duration::from_secs(60) } else { repriseapp::listjob::WAIT };
 
 /// How long a listing waits for each Folders node on its way once the folder is read
 /// ([`Explorer::reader`]). Tests wait as long as it takes.
-pub(crate) const TREE_WAIT: std::time::Duration = if cfg!(test) {
-    std::time::Duration::from_secs(60)
-} else {
-    repriseapp::listjob::STUCK
-};
+pub(crate) const TREE_WAIT: std::time::Duration =
+    if cfg!(test) { std::time::Duration::from_secs(60) } else { repriseapp::listjob::STUCK };
 
 /// A listing read still in flight. A relist with the same key waits on it instead of starting
 /// another, so relists of a folder on a dead mount hold one listing thread.
@@ -619,11 +599,7 @@ pub struct Explorer {
     wheel_size: reprisekit::pointer::WheelCarry,
     /// A sheet read and waiting for its icons to land before it goes up; for the open sheet read
     /// again after its Apply, that sheet's [`dialogs::SheetId::opened`].
-    props_due: Option<(
-        props_host::SheetRead,
-        repriseapp::iconjobs::IconWaits,
-        Option<u64>,
-    )>,
+    props_due: Option<(props_host::SheetRead, repriseapp::iconjobs::IconWaits, Option<u64>)>,
     /// How many sheets have opened ([`Explorer::next_sheet`]).
     sheets_opened: u64,
     /// Space's preview of the selected item, in its own modeless window.
@@ -1051,9 +1027,7 @@ impl AppsWatch {
         if *armed == want {
             return;
         }
-        let Some(add) = reprisebus::mutex::lock(&self.watch)
-            .as_mut()
-            .map(Watch::watch_all_later)
+        let Some(add) = reprisebus::mutex::lock(&self.watch).as_mut().map(Watch::watch_all_later)
         else {
             return;
         };
@@ -1167,10 +1141,7 @@ impl AppIndex {
         } else {
             AppIndex::scanning(wake, move || first.all_scanned())
         };
-        AppIndex {
-            rescan: Some((watch, 0)),
-            ..index
-        }
+        AppIndex { rescan: Some((watch, 0)), ..index }
     }
 
     /// [`AppIndex::land`], waiting [`repriseapp::listjob::WAIT`] for the scan the first time unless
@@ -1188,8 +1159,7 @@ impl AppIndex {
                 Some(found) => self.merge(found, true),
                 None => {
                     if let Some(w) = &watch {
-                        w.waited_out
-                            .store(true, std::sync::atomic::Ordering::Relaxed);
+                        w.waited_out.store(true, std::sync::atomic::Ordering::Relaxed);
                     }
                 }
             }
@@ -1223,9 +1193,8 @@ impl AppIndex {
     /// entry, or is withdrawn once gone from it.
     fn merge(&mut self, found: Vec<reprisefs::apps::AppEntry>, complete: bool) {
         self.scan = None;
-        let at: std::collections::HashMap<_, _> = (found.iter().enumerate())
-            .map(|(i, a)| (a.id.clone(), i))
-            .collect();
+        let at: std::collections::HashMap<_, _> =
+            (found.iter().enumerate()).map(|(i, a)| (a.id.clone(), i)).collect();
         let mut held_ids = vec![false; found.len()];
         for held in &mut self.apps {
             let provisional =
@@ -1266,13 +1235,7 @@ impl AppIndex {
 
 impl From<Vec<reprisefs::apps::AppEntry>> for AppIndex {
     fn from(apps: Vec<reprisefs::apps::AppEntry>) -> AppIndex {
-        AppIndex {
-            apps,
-            scan: None,
-            waited: true,
-            rescan: None,
-            provisional: Default::default(),
-        }
+        AppIndex { apps, scan: None, waited: true, rescan: None, provisional: Default::default() }
     }
 }
 
@@ -1405,11 +1368,7 @@ impl Explorer {
         let sheet = (self.props.as_mut()).filter(|p| p.set.is_none() && waits(&p.info.describing));
         let filled = sheet.is_some_and(|p| props_host::fill_type(p, described.clone()));
         let whole = self.whole.as_mut().map(|w| &mut w.listed.items);
-        for it in whole
-            .into_iter()
-            .flatten()
-            .filter(|it| waits(&it.describing))
-        {
+        for it in whole.into_iter().flatten().filter(|it| waits(&it.describing)) {
             it.describing = None;
             if let Some(d) = &described {
                 it.kind = d.clone();
@@ -1490,11 +1449,7 @@ impl Explorer {
             mounts_seen: String::new(),
             spaces: Default::default(),
             // A test's numbers are its own: the host's disks would land at any moment.
-            statvfs: if cfg!(test) {
-                |_| None
-            } else {
-                reprisefs::places::statvfs_totals
-            },
+            statvfs: if cfg!(test) { |_| None } else { reprisefs::places::statvfs_totals },
             folder_free: Default::default(),
             playable_below: Default::default(),
             scanning: None,
@@ -1571,11 +1526,7 @@ impl Explorer {
             favorite_icons: [None, None],
             special_icons: Vec::new(),
             new_icons: Vec::new(),
-            status: StatusBar {
-                panels: Vec::new(),
-                grip: true,
-                slider: None,
-            },
+            status: StatusBar { panels: Vec::new(), grip: true, slider: None },
             settings_saved: settings.clone(),
             settings_unsaved: Default::default(),
             settings,
@@ -1791,10 +1742,7 @@ impl Explorer {
                 let mut tabs = reprisekit::controls::doctabs::Tabs::new();
                 tabs.strip.adder_menu = false;
                 let label = start.title();
-                tabs.open(
-                    tabs::TabState::at(start, shellview::Mode::Details, None),
-                    label,
-                );
+                tabs.open(tabs::TabState::at(start, shellview::Mode::Details, None), label);
                 tabs
             },
             tab_press: None,
@@ -1871,8 +1819,7 @@ impl Explorer {
         if !shell {
             let px = ctx.theme.fonts.size_px;
             let cm = self.forms.controls();
-            self.menu_min_w
-                .follow(&self.settings, &self.bar, &ctx.text, px, &cm);
+            self.menu_min_w.follow(&self.settings, &self.bar, &ctx.text, px, &cm);
         }
         if shell == self.shell_on {
             return;
@@ -1945,12 +1892,7 @@ impl Explorer {
         let menu = self.layout(ctx).menu;
         let mut lay = self
             .bar
-            .layout(
-                &ctx.text,
-                ctx.theme.fonts.size_px,
-                menu,
-                &ctx.theme.controls(),
-            )
+            .layout(&ctx.text, ctx.theme.fonts.size_px, menu, &ctx.theme.controls())
             .reaching(ctx.menu_within());
         // The shell layout's bar strip fills its row, line and all.
         if window::is_shell(&ctx.theme) {
@@ -1966,11 +1908,7 @@ impl Explorer {
     fn sort_cols(&self) -> Vec<Option<usize>> {
         let mut rows = match self.place == Place::RecycleBin {
             true => shellview::bin_fields(),
-            false => [
-                &shellview::details_fields()[..],
-                &self.settings.sort_songs(),
-            ]
-            .concat(),
+            false => [&shellview::details_fields()[..], &self.settings.sort_songs()].concat(),
         };
         if self.offers_picture_columns() {
             rows.extend(settings::PICTURE_FIELDS);
@@ -2160,9 +2098,7 @@ impl Explorer {
             if let Some(px) = self.window_px.take() {
                 self.settings.keep_window(px, self.forms.text);
             }
-            let written = self
-                .settings
-                .save(&self.settings_saved, &self.settings_unsaved);
+            let written = self.settings.save(&self.settings_saved, &self.settings_unsaved);
             let base = std::mem::replace(&mut self.settings_saved, self.settings.clone());
             let unsaved = self.settings_unsaved.clone();
             let wait = match settings::writes_stuck() {
@@ -2236,9 +2172,9 @@ impl Explorer {
             Place::Folder(dir) => (self.volumes.unmounted().into_iter())
                 .find(|v| Path::new(&v.device) == dir)
                 .map(|v| Unmounted::Volume(Box::new(v.clone()))),
-            Place::Device { uri, .. } => (self.device(uri))
-                .filter(|d| d.mount.is_none())
-                .map(Unmounted::Device),
+            Place::Device { uri, .. } => {
+                (self.device(uri)).filter(|d| d.mount.is_none()).map(Unmounted::Device)
+            }
             _ => None,
         }
     }
@@ -2407,13 +2343,7 @@ impl Explorer {
             self.reset_address_here(ctx);
         }
         let how = Confirm::on_open(repriseconf::current().confirm_scripts);
-        self.open_item(
-            it,
-            repriseconf::current().script_open,
-            how,
-            Follow::Here,
-            ctx,
-        )
+        self.open_item(it, repriseconf::current().script_open, how, Follow::Here, ctx)
     }
 
     /// Opens the window built by `build` on the command line's [`Start`]. Its folder is checked
@@ -2425,15 +2355,7 @@ impl Explorer {
         build: impl FnOnce(Place, &mut Ctx) -> Explorer,
         ctx: &mut Ctx,
     ) -> Explorer {
-        let Start {
-            place,
-            dir,
-            select,
-            connect,
-            alone,
-            search,
-            tabs,
-        } = start;
+        let Start { place, dir, select, connect, alone, search, tabs } = start;
         let mut ex = build(place.clone(), ctx);
         let check = dir.map(|d| ex.check_place(place.clone(), d, is_dir, ctx));
         if let Some(tabs) = tabs {
@@ -2455,12 +2377,8 @@ impl Explorer {
                     let _ = ex.checked(None, place, found, ctx);
                 }
                 None => {
-                    ex.checking = Some(Checking {
-                        typed: None,
-                        place: place.clone(),
-                        from: place,
-                        job,
-                    })
+                    ex.checking =
+                        Some(Checking { typed: None, place: place.clone(), from: place, job })
                 }
             }
         }
@@ -2471,10 +2389,7 @@ impl Explorer {
             ex.opened_to_search = true;
             let _ = ex.search_focus();
             if !text.is_empty() {
-                let _ = ex
-                    .navrow
-                    .search
-                    .key(reprisekit::textedit::EditKey::Insert(text));
+                let _ = ex.navrow.search.key(reprisekit::textedit::EditKey::Insert(text));
                 let _ = ex.run_search(ctx);
             }
         }
@@ -2664,9 +2579,8 @@ impl Explorer {
         if chosen.is_empty() {
             departures.relisted(|p| self.index_of(p).is_some() || narrowed.contains(p));
         } else {
-            let left: Vec<&PathBuf> = (chosen.iter())
-                .filter(|p| !narrowed.contains(p.as_path()))
-                .collect();
+            let left: Vec<&PathBuf> =
+                (chosen.iter()).filter(|p| !narrowed.contains(p.as_path())).collect();
             departures.lose(&left, &self.dragged.iter().collect(), listed);
         }
         self.departures = departures;
@@ -2744,14 +2658,7 @@ impl Explorer {
             }
         };
         if !carried.is_empty() {
-            self.reading = Some(Reading {
-                key,
-                job,
-                begun,
-                again,
-                after: carried,
-                fresh: !again,
-            });
+            self.reading = Some(Reading { key, job, begun, again, after: carried, fresh: !again });
             return Reply::none();
         }
         match job.wait(self.list_wait()) {
@@ -2764,14 +2671,8 @@ impl Explorer {
                 reply
             }
             None => {
-                self.reading = Some(Reading {
-                    key,
-                    job,
-                    begun,
-                    again,
-                    after: Vec::new(),
-                    fresh: false,
-                });
+                self.reading =
+                    Some(Reading { key, job, begun, again, after: Vec::new(), fresh: false });
                 Reply::none()
             }
         }
@@ -2831,10 +2732,7 @@ impl Explorer {
         &self,
         place: Place,
         ctx: &Ctx,
-    ) -> (
-        impl FnOnce() -> Read + Send + 'static,
-        Option<foldertree::Fill>,
-    ) {
+    ) -> (impl FnOnce() -> Read + Send + 'static, Option<foldertree::Fill>) {
         let (globs, show_hidden) = (self.globs.clone(), self.folders.show_hidden);
         let (drives, volumes) = (self.drives.clone(), self.volumes.clone());
         let shares = self.shares.shares.clone();
@@ -2846,16 +2744,11 @@ impl Explorer {
         if let Some(k) = to_fill.iter().position(out) {
             to_fill.truncate(k);
         }
-        let first = to_fill
-            .first()
-            .and_then(|p| Some((p.clone(), self.tree_path_of(p)?)));
+        let first = to_fill.first().and_then(|p| Some((p.clone(), self.tree_path_of(p)?)));
         let (mut fill_tx, fill) = match first {
             Some((p, at)) => {
                 let (tx, job) = Job::pair();
-                let fill = foldertree::Fill {
-                    listing: true,
-                    ..foldertree::Fill::new(p, at, job)
-                };
+                let fill = foldertree::Fill { listing: true, ..foldertree::Fill::new(p, at, job) };
                 (Some(tx), Some(fill))
             }
             None => (None, None),
@@ -2863,10 +2756,7 @@ impl Explorer {
         let scale = ctx.icons.scale();
         let sizes = shellview::listing_px(self.sv.mode, ctx.theme.text);
         let archives = self.archives.clone();
-        let world = foldertree::World {
-            scale,
-            ..self.tree_world()
-        };
+        let world = foldertree::World { scale, ..self.tree_world() };
         let tree_wait = self.tree_wait();
         let wake = ctx.wake.clone();
         #[cfg(test)]
@@ -2926,15 +2816,7 @@ impl Explorer {
                     }
                 }
             }
-            Read {
-                place,
-                listed,
-                icons,
-                sizes,
-                tree,
-                late,
-                templates: Some(place::templates()),
-            }
+            Read { place, listed, icons, sizes, tree, late, templates: Some(place::templates()) }
         };
         (read, fill)
     }
@@ -2942,13 +2824,7 @@ impl Explorer {
     /// Shows a place read late ([`Explorer::show`]), keeping the view when it is the one shown.
     pub(crate) fn take_read(&mut self, ctx: &mut Ctx) -> Option<Reply> {
         let read = self.reading.as_ref()?.job.take()?;
-        let Reading {
-            begun,
-            again,
-            after,
-            fresh,
-            ..
-        } = self.reading.take()?;
+        let Reading { begun, again, after, fresh, .. } = self.reading.take()?;
         self.departures.landed(begun);
         let reply = if read.place == self.place {
             self.keeping_view(ctx, |ex, ctx| ex.show_read(read, ctx))
@@ -2989,16 +2865,7 @@ impl Explorer {
         };
         let Read {
             place,
-            listed:
-                Listed {
-                    items,
-                    groups,
-                    error,
-                    zip_writes,
-                    extract_to,
-                    hidden,
-                    ..
-                },
+            listed: Listed { items, groups, error, zip_writes, extract_to, hidden, .. },
             icons: read_icons,
             sizes,
             tree,
@@ -3019,9 +2886,7 @@ impl Explorer {
             let tab_put = self.settings.view.is_none()
                 && (self.tab_view.as_ref()).is_some_and(|(p, ..)| *p == place);
             if !tab_put {
-                let view = self
-                    .settings
-                    .folder_view(pane::kind_view(&self.roots, &place));
+                let view = self.settings.folder_view(pane::kind_view(&self.roots, &place));
                 match &mut self.folder_mode {
                     Some(mode) => *mode = view,
                     None => self.sv.set_mode(view),
@@ -3046,14 +2911,12 @@ impl Explorer {
         self.link_status = None;
         // A bin item's sheet goes once its item is no longer listed as it was.
         let stale_sheet =
-            self.props
-                .as_ref()
-                .and_then(|p| p.restore.as_ref())
-                .is_some_and(|item| {
-                    !self.all_items().iter().any(|it| {
-                        it.path == item.path && it.trashed.as_deref() == item.record.as_ref()
-                    })
-                });
+            self.props.as_ref().and_then(|p| p.restore.as_ref()).is_some_and(|item| {
+                !self
+                    .all_items()
+                    .iter()
+                    .any(|it| it.path == item.path && it.trashed.as_deref() == item.record.as_ref())
+            });
         let closed = match stale_sheet {
             true => self.close_props(ctx),
             false => Reply::none(),
@@ -3106,10 +2969,7 @@ impl Explorer {
         self.hide_tip();
         self.request_thumbs(ctx);
         self.land_type_reads(ctx);
-        if matches!(
-            (&place, &error),
-            (Place::Archive(..), Some(place::Unread::Locked))
-        ) {
+        if matches!((&place, &error), (Place::Archive(..), Some(place::Unread::Locked))) {
             self.show_note(Some(zipkey::locked_note()), NoteAct::Password);
         }
         let failed = match (&place, error) {
@@ -3138,10 +2998,7 @@ impl Explorer {
                 None => w.clear(),
             }
         }
-        Reply {
-            redraw: true,
-            ..closed.and(failed)
-        }
+        Reply { redraw: true, ..closed.and(failed) }
     }
 
     /// While the Search field narrows the view, keeps `read` as the whole listing of its place and
@@ -3287,9 +3144,7 @@ impl Explorer {
             .filter_map(|(it, p)| Some((it.path.clone(), p.clone()?)))
             .collect();
         let shown: Vec<String> = items.iter().map(|it| self.shown_name(it)).collect();
-        let mut icons = (ListingIcons::default().with_sizes(sizes))
-            .drawing(drawn)
-            .unread();
+        let mut icons = (ListingIcons::default().with_sizes(sizes)).drawing(drawn).unread();
         self.sv.hot = None;
         // Thousands of hits share a few folders.
         let mut folders: HashMap<&Path, String> = HashMap::new();
@@ -3391,19 +3246,13 @@ impl Explorer {
         self.no_size.clear();
         self.selected_thumb = None;
         self.listed_groups = !groups.is_empty();
-        self.sv.groups = groups
-            .into_iter()
-            .map(|(title, first)| Group { title, first })
-            .collect();
+        self.sv.groups = groups.into_iter().map(|(title, first)| Group { title, first }).collect();
         self.sv.selection.clear();
         self.sv.edit = None;
         self.sv.marquee = None;
         self.sv.top = 0;
         self.sv.left = 0;
-        let note = |text| shellview::Note {
-            text,
-            ..Default::default()
-        };
+        let note = |text| shellview::Note { text, ..Default::default() };
         let unread = match &self.unread {
             Some(place::Unread::Failed) => Some(tr!("folder-unreadable")),
             Some(place::Unread::Denied) => Some(tr!("folder-denied")),
@@ -3435,12 +3284,10 @@ impl Explorer {
         self.show_note(shown, act);
         self.marquee_from = self.marquee_from.take().filter(|_| *place == self.place);
         if self.marquee_from.is_some() || self.drag.is_some() {
-            let now: HashMap<&Path, usize> = (items.iter().enumerate())
-                .map(|(i, it)| (it.path.as_path(), i))
-                .collect();
-            let now: Vec<Option<usize>> = (self.items.iter())
-                .map(|it| now.get(it.path.as_path()).copied())
-                .collect();
+            let now: HashMap<&Path, usize> =
+                (items.iter().enumerate()).map(|(i, it)| (it.path.as_path(), i)).collect();
+            let now: Vec<Option<usize>> =
+                (self.items.iter()).map(|it| now.get(it.path.as_path()).copied()).collect();
             self.renumber_held(&now);
         }
         self.items = items;
@@ -3544,18 +3391,12 @@ impl Explorer {
             toggles,
         };
         if !self.folder_columns() {
-            return (self.sv.columns.iter())
-                .map(|c| row(c.title.clone(), true, None))
-                .collect();
+            return (self.sv.columns.iter()).map(|c| row(c.title.clone(), true, None)).collect();
         }
         let order = self.settings.folder_order();
         (settings::columns_for(&order).into_iter().zip(order))
             .map(|(c, f)| {
-                row(
-                    c.title,
-                    !self.settings.is_hidden(f),
-                    (f != Field::Name).then_some(f),
-                )
+                row(c.title, !self.settings.is_hidden(f), (f != Field::Name).then_some(f))
             })
             .collect()
     }
@@ -3577,9 +3418,8 @@ impl Explorer {
     /// order changed: a column in `widths` takes that width, any other still shown keeps its
     /// own, and the sort follows its column.
     pub(crate) fn relay_folder_columns(&mut self, widths: &[(Field, i32)]) {
-        let now: Vec<(Field, i32)> = (self.sv.fields.iter().copied())
-            .zip(self.sv.columns.iter().map(|c| c.width))
-            .collect();
+        let now: Vec<(Field, i32)> =
+            (self.sv.fields.iter().copied()).zip(self.sv.columns.iter().map(|c| c.width)).collect();
         let fields = self.settings.folder_fields();
         let mut cols = self.settings.folder_columns();
         for (c, f) in cols.iter_mut().zip(&fields) {
@@ -3615,11 +3455,7 @@ impl Explorer {
     /// Fits Details' column `col` to its title and cells, keeping the width for a folder's own
     /// columns.
     pub(crate) fn fit_column(&mut self, col: usize, ctx: &Ctx) -> bool {
-        let (p, px, u) = (
-            ctx.theme.paint(),
-            ctx.theme.fonts.size_px,
-            ctx.theme.controls().text,
-        );
+        let (p, px, u) = (ctx.theme.paint(), ctx.theme.fonts.size_px, ctx.theme.controls().text);
         if !shellview::fit_column(&mut self.sv, col, &ctx.text, &p, px, u) {
             return false;
         }
@@ -3694,12 +3530,7 @@ impl Explorer {
             && let Some(node) = self.tree.node_mut(&path)
         {
             node.expanded = false;
-            if self
-                .tree
-                .selected
-                .as_ref()
-                .is_some_and(|s| s.starts_with(&path))
-            {
+            if self.tree.selected.as_ref().is_some_and(|s| s.starts_with(&path)) {
                 self.tree.selected = Some(path);
             }
         }
@@ -3907,11 +3738,7 @@ impl Explorer {
                     }
                 };
                 if let Err(e) = reprisefs::archivecopy::set_origin(&copy, &file, &entry.path) {
-                    log::debug!(
-                        "{} keeps no note of {}: {e}",
-                        copy.display(),
-                        file.display()
-                    );
+                    log::debug!("{} keeps no note of {}: {e}", copy.display(), file.display());
                 }
                 let name = entry.path.file_name().unwrap_or_default().to_string_lossy();
                 let mime = globs.mime_of_name(&name);
@@ -3946,12 +3773,8 @@ impl Explorer {
             let program = argv.first().map(Path::new).and_then(Path::file_name);
             program.unwrap_or_default().to_string_lossy().into_owned()
         });
-        self.launches
-            .push_back(Launch::Terminal(argv, dir.to_path_buf(), app, name));
-        Reply {
-            handoffs: 1,
-            ..Reply::none()
-        }
+        self.launches.push_back(Launch::Terminal(argv, dir.to_path_buf(), app, name));
+        Reply { handoffs: 1, ..Reply::none() }
     }
 
     /// Starts the oldest launch waiting with `handoff`, the token its reply asked for, or by
@@ -3988,14 +3811,7 @@ impl Explorer {
                 };
                 self.open_off_loop(at, run, ctx)
             }
-            Some(Launch::App {
-                argv,
-                dir,
-                scope,
-                name,
-                bus,
-                answered,
-            }) => {
+            Some(Launch::App { argv, dir, scope, name, bus, answered }) => {
                 let at = match &answered {
                     Some((file, _)) => file.clone(),
                     None => argv.first().map(PathBuf::from).unwrap_or_default(),
@@ -4079,11 +3895,7 @@ impl Explorer {
             .and_then(|app| reprisefs::apps::bus_entry(&self.app_index, app))
             .map(|e| std::sync::Arc::new((e.clone(), terminal)));
         if dir.is_none() && bus.is_none() && answered.is_none() && !self.alone {
-            return Reply {
-                spawn: argvs,
-                spawn_app: app,
-                ..Reply::none()
-            };
+            return Reply { spawn: argvs, spawn_app: app, ..Reply::none() };
         }
         let handoffs = argvs.len();
         for argv in argvs {
@@ -4096,10 +3908,7 @@ impl Explorer {
                 answered: answered.clone(),
             });
         }
-        Reply {
-            handoffs,
-            ..Reply::none()
-        }
+        Reply { handoffs, ..Reply::none() }
     }
 
     /// The launcher box `ask`'s Allow Launching on the `.desktop` file at `path`: marked while it
@@ -4263,10 +4072,8 @@ impl Explorer {
     ) -> impl FnOnce(reprisefs::apps::Document, Confirm) -> Opened + Send + 'static {
         self.app_index.ready();
         let (globs, apps) = (self.globs.clone(), self.app_index.clone());
-        let (terminal, end) = (
-            repriseconf::current().terminal.clone(),
-            repriseconf::current().script_terminal,
-        );
+        let (terminal, end) =
+            (repriseconf::current().terminal.clone(), repriseconf::current().script_terminal);
         use reprisefs::program::{Asked, Question};
         move |doc: reprisefs::apps::Document, how: Confirm| {
             let path = doc.file.clone();
@@ -4298,10 +4105,7 @@ impl Explorer {
                 if let Some(asked) = Asked::opening(&path, mime.as_deref(), app, how) {
                     return Opened::Ask(open, Question::new(&path, asked));
                 }
-                if mime
-                    .as_deref()
-                    .is_some_and(|m| reprisefs::archive::opens_as_folder(m, &apps))
-                {
+                if mime.as_deref().is_some_and(|m| reprisefs::archive::opens_as_folder(m, &apps)) {
                     return Opened::Browse(to);
                 }
                 if let Some(image) = app.and_then(reprisefs::appimage::of_entry) {
@@ -4438,9 +4242,7 @@ impl Explorer {
         };
         let before = pictures[..at].iter().rev().take_while(fits()).count();
         let after = pictures[at..].iter().take_while(fits()).count();
-        (pictures[at - before..at + after].iter())
-            .map(|p| p.as_os_str().to_owned())
-            .collect()
+        (pictures[at - before..at + after].iter()).map(|p| p.as_os_str().to_owned()).collect()
     }
 
     /// The Image Viewer's argument for this window's sort ([`Field::sort_arg`]), when the window
@@ -4463,12 +4265,7 @@ impl Explorer {
             .filter(|_| open.dir.is_some())
             .and_then(|id| self.app_index.iter().find(|e| e.id == *id))
             .map_or_else(
-                || {
-                    path.file_name()
-                        .unwrap_or_default()
-                        .to_string_lossy()
-                        .into_owned()
-                },
+                || path.file_name().unwrap_or_default().to_string_lossy().into_owned(),
                 |e| e.name.clone(),
             );
         let app = open.app.map(|a| a.app_id());
@@ -4520,12 +4317,8 @@ impl Explorer {
                 self.message_box(&tr!("archive-copy-failed-title"), text, ctx)
             }
             Opened::Run(argv, scope, how) => {
-                self.launches
-                    .push_back(Launch::Run(path.to_path_buf(), argv, scope, how));
-                Reply {
-                    handoffs: 1,
-                    ..Reply::redraw()
-                }
+                self.launches.push_back(Launch::Run(path.to_path_buf(), argv, scope, how));
+                Reply { handoffs: 1, ..Reply::redraw() }
             }
             Opened::Ran(Ok(())) => Reply::redraw(),
             Opened::Ask(open, question) => self.ask_run(path, Vec::new(), open, question, ctx),
@@ -4573,9 +4366,8 @@ impl Explorer {
             return;
         };
         let (chosen, focused) = (self.selection_paths(), self.kept_focus());
-        let anchor = (self.sv.selection.anchor)
-            .and_then(|i| self.items.get(i))
-            .map(|it| it.path.clone());
+        let anchor =
+            (self.sv.selection.anchor).and_then(|i| self.items.get(i)).map(|it| it.path.clone());
         let field = self.sv.fields.get(col).copied().unwrap_or(Field::Name);
         let shown = self.shows_groups().then(|| {
             let ages = groups::Ages::now();
@@ -4590,23 +4382,14 @@ impl Explorer {
                 (order, Vec::new())
             }
         };
-        let mut items: Vec<Option<Item>> = std::mem::take(&mut self.items)
-            .into_iter()
-            .map(Some)
-            .collect();
-        let mut entries: Vec<Option<Entry>> = std::mem::take(&mut self.sv.entries)
-            .into_iter()
-            .map(Some)
-            .collect();
-        self.items = order
-            .iter()
-            .map(|&i| items[i].take().expect("each index once"))
-            .collect();
+        let mut items: Vec<Option<Item>> =
+            std::mem::take(&mut self.items).into_iter().map(Some).collect();
+        let mut entries: Vec<Option<Entry>> =
+            std::mem::take(&mut self.sv.entries).into_iter().map(Some).collect();
+        self.items = order.iter().map(|&i| items[i].take().expect("each index once")).collect();
         self.sv.hot = None;
         self.sv.set_entries(
-            (order.iter())
-                .map(|&i| entries[i].take().expect("each index once"))
-                .collect(),
+            (order.iter()).map(|&i| entries[i].take().expect("each index once")).collect(),
         );
         if self.looks.own.len() == order.len() {
             permute(&mut self.looks.own, &order);
@@ -4625,9 +4408,8 @@ impl Explorer {
             self.renumber_held(&now);
         }
         if !heads.is_empty() {
-            self.sv.groups = (heads.into_iter())
-                .map(|(title, first)| Group { title, first })
-                .collect();
+            self.sv.groups =
+                (heads.into_iter()).map(|(title, first)| Group { title, first }).collect();
         }
         self.index_items();
         self.reselect(&chosen, focused);
@@ -4654,12 +4436,8 @@ impl Explorer {
 
     fn index_items(&mut self) {
         self.media.rows_moved();
-        self.item_index = self
-            .items
-            .iter()
-            .enumerate()
-            .map(|(i, it)| (it.path.clone(), i))
-            .collect();
+        self.item_index =
+            self.items.iter().enumerate().map(|(i, it)| (it.path.clone(), i)).collect();
     }
 
     pub(crate) fn index_of(&self, path: &Path) -> Option<usize> {
@@ -4669,11 +4447,8 @@ impl Explorer {
     /// The entries `--select` names, the first focused and scrolled into view. One the listing
     /// doesn't show (a hidden file) stays unselected.
     pub(crate) fn select_shown(&mut self, paths: &[PathBuf], ctx: &mut Ctx) {
-        let shown: Vec<PathBuf> = paths
-            .iter()
-            .filter(|p| self.index_of(p).is_some())
-            .cloned()
-            .collect();
+        let shown: Vec<PathBuf> =
+            paths.iter().filter(|p| self.index_of(p).is_some()).cloned().collect();
         if shown.is_empty() {
             return;
         }
@@ -4739,42 +4514,25 @@ impl Explorer {
     /// come; the Folders tree shows its rectangle the same way. Whether any of them changed.
     fn sync_view_keyboard(&mut self) -> bool {
         let held = self.focus == Focus::View && self.keyboard;
-        let before = (
-            self.sv.selection.focus,
-            self.sv.focus_ring,
-            self.tree.focus_ring,
-        );
+        let before = (self.sv.selection.focus, self.sv.focus_ring, self.tree.focus_ring);
         if held {
             self.sv.selection.enter(self.sv.entries.len());
         }
         self.sv.focus_ring = held && self.focus_cue;
         self.tree.focus_ring = self.focus == Focus::Tree && self.keyboard && self.focus_cue;
-        before
-            != (
-                self.sv.selection.focus,
-                self.sv.focus_ring,
-                self.tree.focus_ring,
-            )
+        before != (self.sv.selection.focus, self.sv.focus_ring, self.tree.focus_ring)
     }
 
     /// An event on window `win`. After every event the preview window follows the selection, a
     /// paste whose turn came asks its clash, and a progress window held still on a box takes a
     /// tick once its job moved.
     pub(crate) fn event(&mut self, win: WinId, ev: Event, ctx: &mut Ctx) -> Reply {
-        if win == MAIN
-            && matches!(
-                ev,
-                Event::Key(_) | Event::Pointer(PointerInput::Press { .. })
-            )
-        {
+        if win == MAIN && matches!(ev, Event::Key(_) | Event::Pointer(PointerInput::Press { .. })) {
             self.dragged.clear();
         }
         let blink = ev == Event::Blink;
         let typed = matches!(ev, Event::Key(_));
-        let passing = matches!(
-            ev,
-            Event::Tick | Event::Pointer(PointerInput::Motion { .. })
-        );
+        let passing = matches!(ev, Event::Tick | Event::Pointer(PointerInput::Motion { .. }));
         let mut reply = route(self, win, ev, ctx);
         if !self.sv.selection.set.is_empty() || !self.sv.selection.placed {
             self.departures.settle();
@@ -4828,9 +4586,7 @@ impl Explorer {
 /// Reorders `v` so its `k`th element is the one at `order[k]`.
 fn permute<T>(v: &mut Vec<T>, order: &[usize]) {
     let mut taken: Vec<Option<T>> = std::mem::take(v).into_iter().map(Some).collect();
-    *v = (order.iter())
-        .map(|&i| taken[i].take().expect("each index once"))
-        .collect();
+    *v = (order.iter()).map(|&i| taken[i].take().expect("each index once")).collect();
 }
 
 fn route(ex: &mut Explorer, win: WinId, ev: Event, ctx: &mut Ctx) -> Reply {
@@ -4862,10 +4618,7 @@ fn route(ex: &mut Explorer, win: WinId, ev: Event, ctx: &mut Ctx) -> Reply {
         _ => {}
     }
     if win == MAIN
-        && matches!(
-            ev,
-            Event::Key(_) | Event::Pointer(PointerInput::Press { .. })
-        )
+        && matches!(ev, Event::Key(_) | Event::Pointer(PointerInput::Press { .. }))
         && let Some(r) = &mut ex.reading
     {
         r.after.retain(|a| !matches!(a, AfterRead::LeaveAddress));
@@ -4921,10 +4674,7 @@ fn route(ex: &mut Explorer, win: WinId, ev: Event, ctx: &mut Ctx) -> Reply {
             if k.sym != keysym::ALT_L && k.sym != keysym::ALT_R {
                 ex.alt_arm.interrupt();
                 let pick = keysym::is_shift(k.sym).then(|| ex.text_field_mut()?.settle_pick());
-                return Reply {
-                    copy_primary: pick.flatten(),
-                    ..Reply::none()
-                };
+                return Reply { copy_primary: pick.flatten(), ..Reply::none() };
             }
             // Only a bare Alt press and release with the window's own keyboard activates
             // the bar; a popup or modal child owns the keys while up.
@@ -4940,8 +4690,7 @@ fn route(ex: &mut Explorer, win: WinId, ev: Event, ctx: &mut Ctx) -> Reply {
                 }
                 let lay = ex.bar_layout(ctx);
                 let m = ctx.theme.clone();
-                ex.bar
-                    .key(Key::Activate, &lay, &ctx.text, &m, ctx.theme.fonts.size_px);
+                ex.bar.key(Key::Activate, &lay, &ctx.text, &m, ctx.theme.fonts.size_px);
                 return Reply::redraw();
             }
             Reply::none()
@@ -4953,20 +4702,14 @@ fn route(ex: &mut Explorer, win: WinId, ev: Event, ctx: &mut Ctx) -> Reply {
         Event::Wake => {
             let printed = ex.printing.wake();
             let woke = ex.wake(ctx);
-            Reply {
-                redraw_all: woke.redraw_all || printed,
-                ..woke
-            }
+            Reply { redraw_all: woke.redraw_all || printed, ..woke }
         }
         Event::Handoff(handoff) => ex.launch(handoff, ctx),
         Event::Blink => {
             // The carets of the Address and Search fields and of a rename box are the only
             // things in the window that blink.
             let field = matches!(ex.focus, Focus::Address | Focus::Search);
-            Reply {
-                redraw: ex.keyboard && (field || ex.renaming()),
-                ..Reply::none()
-            }
+            Reply { redraw: ex.keyboard && (field || ex.renaming()), ..Reply::none() }
         }
         Event::Tick => {
             let now = std::time::Instant::now();
@@ -5028,21 +4771,14 @@ fn route(ex: &mut Explorer, win: WinId, ev: Event, ctx: &mut Ctx) -> Reply {
             Reply::redraw()
         }
         Event::CloseRequest => ex.close(ctx),
-        Event::DragEnter {
-            x, y, offered, own, ..
-        } => ex.drag_enter(x, y, offered, own, ctx),
+        Event::DragEnter { x, y, offered, own, .. } => ex.drag_enter(x, y, offered, own, ctx),
         Event::DragFiles { paths } => ex.drag_files(paths, ctx),
         Event::DragMotion { x, y, .. } => ex.drag_over(x, y, ctx),
         Event::DragLeave { landed } => ex.drag_gone(landed, ctx),
         Event::DragLanded { x, y, drop } => ex.drag_landed(x, y, drop, ctx),
-        Event::DragDrop {
-            x,
-            y,
-            data,
-            action,
-            source,
-            drop,
-        } => ex.drag_drop((x, y), data, action, source, drop, ctx),
+        Event::DragDrop { x, y, data, action, source, drop } => {
+            ex.drag_drop((x, y), data, action, source, drop, ctx)
+        }
         Event::DropCancelled => ex.drop_cancelled(),
         Event::DragEnd { .. } => ex.drag_ended(),
         _ => Reply::redraw(),
@@ -5058,11 +4794,7 @@ impl Explorer {
             Some(Alone::OpenWith(path)) => self.choose_program_for(path, None, ctx),
             Some(Alone::NewShortcut(dir)) => self.new_shortcut_in(dir.clone(), ctx),
             Some(Alone::BinProperties) => self.open_bin_props(ctx),
-            Some(Alone::Put {
-                op,
-                target,
-                sources,
-            }) => self.put_paths(*op, sources, target, ctx),
+            Some(Alone::Put { op, target, sources }) => self.put_paths(*op, sources, target, ctx),
             Some(Alone::AddToZip { zip, sources }) => {
                 self.put_in_zip(sources, (zip, Path::new("")), ctx)
             }
@@ -5282,9 +5014,7 @@ impl repriseapp::Extended for Lazy {
     }
 
     fn caption(&self, win: WinId) -> repriseapp::Caption {
-        self.inner
-            .as_ref()
-            .map_or(repriseapp::Caption::Window, |ex| ex.caption(win))
+        self.inner.as_ref().map_or(repriseapp::Caption::Window, |ex| ex.caption(win))
     }
 
     /// The shell layout's nav row names the place, so its caption shows neither the icon nor
@@ -5343,25 +5073,13 @@ impl repriseapp::Extended for Lazy {
                 px,
             }));
         }
-        Some(Box::new(combo::Popped {
-            combo: &mut ex.address.combo,
-            field,
-            cm,
-            px,
-        }))
+        Some(Box::new(combo::Popped { combo: &mut ex.address.combo, field, cm, px }))
     }
 
     fn drop_form(&mut self, win: WinId) -> Option<DropForm<'_>> {
         let form = match win {
             PROPS => self.inner.as_mut()?.props.as_mut()?.sheet.open_mut(),
-            bin_props::BIN_PROPS => self
-                .inner
-                .as_mut()?
-                .bin_props
-                .as_mut()?
-                .sheet
-                .sheet
-                .open_mut(),
+            bin_props::BIN_PROPS => self.inner.as_mut()?.bin_props.as_mut()?.sheet.sheet.open_mut(),
             w if is_dialog(w) => match self.inner.as_mut()?.dialogs.up_mut()? {
                 Dialog::NewShortcut(w) if w.browse.is_none() => &mut w.wizard.wizard.form,
                 _ => return None,
@@ -5395,10 +5113,7 @@ impl repriseapp::Extended for Lazy {
             props_picture::PICTURE_BROWSE => ex.picture_browse_mut()?,
             _ => return None,
         };
-        Some(FileDrop {
-            dlg: &mut b.dlg,
-            host: &mut b.host,
-        })
+        Some(FileDrop { dlg: &mut b.dlg, host: &mut b.host })
     }
 
     fn follow_scale(&mut self, win: WinId, scale: i32, ctx: &mut Ctx) {
@@ -5480,11 +5195,7 @@ enum Alone {
     /// `--bin-properties`: Recycle Bin Properties.
     BinProperties,
     /// `--put copy|move|link TARGET -- SOURCES...`: the SOURCES pasted into folder TARGET.
-    Put {
-        op: DropOp,
-        target: PathBuf,
-        sources: Vec<PathBuf>,
-    },
+    Put { op: DropOp, target: PathBuf, sources: Vec<PathBuf> },
     /// `--add-to-zip ZIP -- SOURCES...`: copies of the SOURCES dropped onto the zip ZIP.
     AddToZip { zip: PathBuf, sources: Vec<PathBuf> },
     /// `--delete [--erase] PATHS...`: Delete on the PATHS, Shift+Delete with `--erase`.
@@ -5527,11 +5238,7 @@ fn put_args(mut args: impl Iterator<Item = std::ffi::OsString>) -> Option<Alone>
     if !target.is_absolute() || args.next()? != "--" {
         return None;
     }
-    Some(Alone::Put {
-        op,
-        target,
-        sources: absolute_paths(args)?,
-    })
+    Some(Alone::Put { op, target, sources: absolute_paths(args)? })
 }
 
 /// `--add-to-zip`'s arguments: the absolute ZIP, `--` and the absolute SOURCES.
@@ -5540,10 +5247,7 @@ fn add_to_zip_args(mut args: impl Iterator<Item = std::ffi::OsString>) -> Option
     if !zip.is_absolute() || args.next()? != "--" {
         return None;
     }
-    Some(Alone::AddToZip {
-        zip,
-        sources: absolute_paths(args)?,
-    })
+    Some(Alone::AddToZip { zip, sources: absolute_paths(args)? })
 }
 
 /// `reprise-explorer [--search [--for TEXT]] [PLACE]`, `--select PATH...`, `--properties PATH...`,
@@ -5559,10 +5263,7 @@ fn add_to_zip_args(mut args: impl Iterator<Item = std::ffi::OsString>) -> Option
 fn parse_args(args: impl IntoIterator<Item = std::ffi::OsString>) -> Start {
     let mut args = args.into_iter();
     let first = args.next();
-    if let Some(tabs) = first
-        .as_ref()
-        .and_then(|a| tabs::Restored::parse(a.to_str()?))
-    {
+    if let Some(tabs) = first.as_ref().and_then(|a| tabs::Restored::parse(a.to_str()?)) {
         let place = tabs.list[tabs.open].0.clone();
         return Start {
             dir: place.path(),
@@ -5589,16 +5290,9 @@ fn parse_args(args: impl IntoIterator<Item = std::ffi::OsString>) -> Start {
             let t = rest.pop_front().unwrap_or_default();
             text = t.to_string_lossy().into_owned();
         }
-        return Start {
-            search: Some(text),
-            ..parse_args(rest)
-        };
+        return Start { search: Some(text), ..parse_args(rest) };
     }
-    if let Some(addr) = first
-        .as_ref()
-        .and_then(|a| a.to_str())
-        .and_then(Address::parse)
-    {
+    if let Some(addr) = first.as_ref().and_then(|a| a.to_str()).and_then(Address::parse) {
         return Start {
             place: Place::Computer,
             dir: None,
@@ -5615,16 +5309,12 @@ fn parse_args(args: impl IntoIterator<Item = std::ffi::OsString>) -> Start {
             (paths.iter().all(|p| p.is_absolute()) && !paths.is_empty())
                 .then_some(Alone::Properties(paths))
         }
-        Some("--open-with") => args
-            .next()
-            .map(PathBuf::from)
-            .filter(|p| p.is_absolute())
-            .map(Alone::OpenWith),
-        Some("--new-shortcut") => args
-            .next()
-            .map(PathBuf::from)
-            .filter(|p| p.is_absolute())
-            .map(Alone::NewShortcut),
+        Some("--open-with") => {
+            args.next().map(PathBuf::from).filter(|p| p.is_absolute()).map(Alone::OpenWith)
+        }
+        Some("--new-shortcut") => {
+            args.next().map(PathBuf::from).filter(|p| p.is_absolute()).map(Alone::NewShortcut)
+        }
         Some("--bin-properties") => Some(Alone::BinProperties),
         Some("--put") => put_args(args.by_ref()),
         Some("--add-to-zip") => add_to_zip_args(args.by_ref()),
@@ -5652,9 +5342,7 @@ fn parse_args(args: impl IntoIterator<Item = std::ffi::OsString>) -> Start {
             .and_then(|a| reprisefs::extract::ExtractAt::from_arg(a.to_str()?))
             .zip(absolute_paths(args.by_ref()))
             .map(|(at, paths)| Alone::Extract(at, paths)),
-        Some("--undo") => (args.next())
-            .and_then(|a| a.to_str()?.parse().ok())
-            .map(Alone::Undo),
+        Some("--undo") => (args.next()).and_then(|a| a.to_str()?.parse().ok()).map(Alone::Undo),
         Some("--zip-password") => (args.next())
             .and_then(|a| reprisefs::zipwrite::Rekey::from_arg(a.to_str()?))
             .zip(absolute_paths(args.by_ref()).filter(|p| p.len() == 1))
@@ -5704,11 +5392,8 @@ fn parse_args(args: impl IntoIterator<Item = std::ffi::OsString>) -> Start {
         let first = paths.first().filter(|p| p.is_absolute());
         match first.and_then(|p| p.parent()).map(Path::to_path_buf) {
             Some(dir) => {
-                let select = paths
-                    .iter()
-                    .filter(|p| p.parent() == Some(dir.as_path()))
-                    .cloned()
-                    .collect();
+                let select =
+                    paths.iter().filter(|p| p.parent() == Some(dir.as_path())).cloned().collect();
                 (Place::from_path(&dir), Some(dir), select)
             }
             None => (Place::Home, None, Vec::new()),
@@ -5724,15 +5409,7 @@ fn parse_args(args: impl IntoIterator<Item = std::ffi::OsString>) -> Start {
         let (place, dir) = read.unwrap_or((Place::Home, None));
         (place, dir, Vec::new())
     };
-    Start {
-        place,
-        dir,
-        select,
-        connect: None,
-        alone: None,
-        search: None,
-        tabs: None,
-    }
+    Start { place, dir, select, connect: None, alone: None, search: None, tabs: None }
 }
 
 /// The PLACE [`parse_args`] opens `p` again from: a network server opens the Network list, as
@@ -5777,10 +5454,7 @@ fn names_place(arg: &std::ffi::OsStr) -> bool {
 /// Runs the program; `args` are the command line after the program's name.
 pub fn main(args: Vec<std::ffi::OsString>) {
     reprisebus::journal::init_logger(reprisebus::journal::PROGRAM_FILTER);
-    if args
-        .first()
-        .is_some_and(|a| a == reprisefs::thumbpipe::FLAG)
-    {
+    if args.first().is_some_and(|a| a == reprisefs::thumbpipe::FLAG) {
         if let Err(e) = thumbs::serve_stdio() {
             log::warn!("thumbnailer: {e}");
         }
@@ -5817,12 +5491,8 @@ pub fn main(args: Vec<std::ffi::OsString>) {
         return;
     }
     reprisefs::sendto::follow_phones();
-    repriseapp::run(Box::new(Lazy {
-        start,
-        inner: None,
-        units: repriseapp::start_forms().text,
-    }))
-    .unwrap_or_else(|e| e.exit());
+    repriseapp::run(Box::new(Lazy { start, inner: None, units: repriseapp::start_forms().text }))
+        .unwrap_or_else(|e| e.exit());
     reprisefs::archive::wait_erased(std::time::Duration::from_secs(3));
     // A lone Empty Recycle Bin ends as it empties, before its sound has played.
     repriseaudio::sounds::wait_quiet(std::time::Duration::from_secs(3));

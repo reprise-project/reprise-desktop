@@ -33,21 +33,11 @@ impl SettingsApp {
     }
 
     pub(crate) fn focus_shortcuts(&mut self, on: bool) {
-        hand_focus(
-            &mut self.sheet,
-            &mut self.shortcuts,
-            &mut self.shortcuts_focus,
-            on,
-        );
+        hand_focus(&mut self.sheet, &mut self.shortcuts, &mut self.shortcuts_focus, on);
     }
 
     pub(crate) fn focus_permissions(&mut self, on: bool) {
-        hand_focus(
-            &mut self.sheet,
-            &mut self.permissions,
-            &mut self.permissions_focus,
-            on,
-        );
+        hand_focus(&mut self.sheet, &mut self.permissions, &mut self.permissions_focus, on);
     }
 
     pub(crate) fn on_page(&self, r: Rect) -> Rect {
@@ -72,21 +62,16 @@ impl SettingsApp {
 
     pub(crate) fn side_list(&mut self) -> Option<(&mut ListView<IconRows>, Rect, &mut bool)> {
         let a = self.area();
-        let (list, shortcuts) = (
-            self.on_page(pages::list(a)),
-            self.on_page(pages::shortcuts(a)),
-        );
+        let (list, shortcuts) = (self.on_page(pages::list(a)), self.on_page(pages::shortcuts(a)));
         let types = self.types_rect();
         let permissions = self.on_page(pages::permissions(a));
         match registry::open(&self.sheet) {
             Page::Startup => Some((&mut self.list, list, &mut self.list_focus)),
             Page::Shortcuts => Some((&mut self.shortcuts, shortcuts, &mut self.shortcuts_focus)),
             Page::DefaultPrograms => Some((&mut self.types, types, &mut self.types_focus)),
-            Page::Privacy => Some((
-                &mut self.permissions,
-                permissions,
-                &mut self.permissions_focus,
-            )),
+            Page::Privacy => {
+                Some((&mut self.permissions, permissions, &mut self.permissions_focus))
+            }
             _ => None,
         }
     }
@@ -246,10 +231,7 @@ impl SettingsApp {
     /// Default Programs' lists sit below other controls and start unfocused.
     pub(crate) fn tab_opened(&mut self) {
         if !self.sheet.tabs.focused
-            && !matches!(
-                registry::open(&self.sheet),
-                Page::Privacy | Page::DefaultPrograms
-            )
+            && !matches!(registry::open(&self.sheet), Page::Privacy | Page::DefaultPrograms)
         {
             let entered =
                 (self.side_list()).is_some_and(|(l, _, _)| l.selection.picked().is_none());
@@ -307,9 +289,7 @@ impl SettingsApp {
     pub(crate) fn over_side_list(&mut self, x: i32, y: i32, ctx: &Ctx) -> bool {
         let px = self.sheet.open().units().px(ctx.theme.fonts.size_px);
         self.sheet.reaches_page(x, y, &ctx.text, px)
-            && self
-                .side_list_shown()
-                .is_some_and(|(_, rect, _)| rect.contains(x, y))
+            && self.side_list_shown().is_some_and(|(_, rect, _)| rect.contains(x, y))
     }
 
     /// Returns the rects of the list that draw anew.
@@ -323,11 +303,7 @@ impl SettingsApp {
         };
         let lay = listview::layout(list, rect, &cm);
         let was = list.lights();
-        let column = if styled && over {
-            list.hit(&lay, x, y).column()
-        } else {
-            None
-        };
+        let column = if styled && over { list.hit(&lay, x, y).column() } else { None };
         let row = match over && boxed && !list.thumb.holding() {
             true => list.hover(&lay, x, y),
             false => list.unhover(),
@@ -394,12 +370,7 @@ impl SettingsApp {
     }
 
     pub(crate) fn side_lists(&mut self) -> [&mut ListView<IconRows>; 4] {
-        [
-            &mut self.list,
-            &mut self.shortcuts,
-            &mut self.types,
-            &mut self.permissions,
-        ]
+        [&mut self.list, &mut self.shortcuts, &mut self.types, &mut self.permissions]
     }
 
     pub(crate) fn list_wheel(&mut self, x: i32, y: i32, rows: i32, ctx: &Ctx) -> Reply {
@@ -407,7 +378,6 @@ impl SettingsApp {
             return Reply::none();
         }
         let ev = listview::Input::Scroll(x, y, rows);
-        self.list_pointer(ev, &ctx.forms().controls())
-            .unwrap_or_else(Reply::none)
+        self.list_pointer(ev, &ctx.forms().controls()).unwrap_or_else(Reply::none)
     }
 }

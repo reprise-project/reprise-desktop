@@ -37,11 +37,7 @@ pub struct Pacer {
 impl Pacer {
     /// At most one picture in each of `hz` slots a second; `fixed` codes every slot.
     pub fn new(hz: u32, fixed: bool) -> Pacer {
-        Pacer {
-            hz: hz.max(1),
-            fixed,
-            last: None,
-        }
+        Pacer { hz: hz.max(1), fixed, last: None }
     }
 
     pub fn restart(&mut self) {
@@ -155,11 +151,7 @@ mod tests {
         p.frame(0);
         p.frame(10);
         assert_eq!(p.tick(32, Want::Held), None);
-        assert_eq!(
-            p.tick(33, Want::Held),
-            Some(33),
-            "the last change of a burst reaches the file"
-        );
+        assert_eq!(p.tick(33, Want::Held), Some(33), "the last change of a burst reaches the file");
         assert_eq!(p.wake(Want::Nothing), None, "nothing more to code");
         assert_eq!(p.frame(66), Pace::Hold, "slot 1 is coded");
         assert_eq!(p.frame(70), Pace::Code(67), "at slot 2's time");
@@ -200,11 +192,7 @@ mod tests {
         assert_eq!(p.frame(134), Pace::Hold, "the slot has its picture");
         assert_eq!(p.wake(Want::Held), Some(150));
         assert_eq!(p.tick(150, Want::Held), Some(150));
-        assert_eq!(
-            p.tick(1000, Want::Repeat),
-            Some(1000),
-            "missed repeats are skipped"
-        );
+        assert_eq!(p.tick(1000, Want::Repeat), Some(1000), "missed repeats are skipped");
         for hz in [1, 5] {
             let mut capped = Pacer::new(hz, false);
             capped.frame(0);
@@ -217,10 +205,8 @@ mod tests {
     fn the_fixed_rate_repeats_the_last_picture_on_a_still_screen() {
         let mut p = Pacer::new(30, true);
         assert_eq!(p.frame(0), Pace::Code(0));
-        let repeats: Vec<i64> = [33, 67, 100]
-            .iter()
-            .filter_map(|&t| p.tick(t, Want::Nothing))
-            .collect();
+        let repeats: Vec<i64> =
+            [33, 67, 100].iter().filter_map(|&t| p.tick(t, Want::Nothing)).collect();
         assert_eq!(repeats, [33, 67, 100]);
         assert_eq!(p.wake(Want::Nothing), Some(133));
     }
@@ -235,11 +221,7 @@ mod tests {
         assert_eq!(p.tick(40, Want::Nothing), None, "slot 1 is coded");
         assert_eq!(p.frame(70), Pace::Code(67), "on slot 2");
         assert_eq!(p.tick(70, Want::Nothing), None);
-        assert_eq!(
-            p.tick(240, Want::Nothing),
-            Some(233),
-            "missed slots are skipped"
-        );
+        assert_eq!(p.tick(240, Want::Nothing), Some(233), "missed slots are skipped");
         assert_eq!(p.wake(Want::Nothing), Some(267));
     }
 

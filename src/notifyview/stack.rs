@@ -49,11 +49,7 @@ pub(super) struct Burst {
 
 impl Burst {
     pub(super) fn new(key: &str, app: &str) -> Burst {
-        Burst {
-            key: key.to_string(),
-            app: app.to_string(),
-            ..Burst::default()
-        }
+        Burst { key: key.to_string(), app: app.to_string(), ..Burst::default() }
     }
 
     pub(super) fn add(&mut self, n: &Notification) {
@@ -70,33 +66,20 @@ impl Burst {
         } else {
             &n.summary
         };
-        self.lines.push_front(reprisekit::elide::shorten(
-            line.to_string(),
-            BURST_LINE_CHARS,
-        ));
+        self.lines.push_front(reprisekit::elide::shorten(line.to_string(), BURST_LINE_CHARS));
         self.lines.truncate(BURST_LINES);
     }
 
     fn icon(&self) -> NoticeIcon<'_> {
-        NoticeIcon {
-            sent: &self.icon,
-            art: self.icon_art,
-        }
+        NoticeIcon { sent: &self.icon, art: self.icon_art }
     }
 
     fn app_icon(&self) -> NoticeIcon<'_> {
-        NoticeIcon {
-            sent: &self.app_icon,
-            art: self.app_art,
-        }
+        NoticeIcon { sent: &self.app_icon, art: self.app_art }
     }
 
     pub(super) fn title(&self) -> String {
-        tr!(
-            "notify-burst-title",
-            count = self.ids.len().to_string(),
-            app = self.app.as_str()
-        )
+        tr!("notify-burst-title", count = self.ids.len().to_string(), app = self.app.as_str())
     }
 }
 
@@ -133,9 +116,7 @@ impl Item {
     }
 
     fn critical_from(&self) -> Option<&str> {
-        self.note()
-            .filter(|n| n.urgency == Urgency::Critical)
-            .map(|n| n.key.as_str())
+        self.note().filter(|n| n.urgency == Urgency::Critical).map(|n| n.key.as_str())
     }
 
     pub(super) fn is(&self, id: u32) -> bool {
@@ -184,10 +165,9 @@ impl Item {
 
     pub(super) fn button_icons(&self) -> Vec<bool> {
         match self {
-            Item::Note(n) => n
-                .button_actions()
-                .map(|(k, _)| n.action_icons.contains_key(k))
-                .collect(),
+            Item::Note(n) => {
+                n.button_actions().map(|(k, _)| n.action_icons.contains_key(k)).collect()
+            }
             Item::Burst(_) => Vec::new(),
         }
     }
@@ -280,8 +260,7 @@ impl Arrivals {
     pub(super) fn arrived(&mut self, key: &str, at: Instant) -> bool {
         let fresh = |t: &Instant| at.duration_since(*t) <= BURST_WINDOW;
         if self.by_key.len() >= self.prune_at {
-            self.by_key
-                .retain(|_, times| times.back().is_some_and(fresh));
+            self.by_key.retain(|_, times| times.back().is_some_and(fresh));
             self.prune_at = (self.by_key.len() * 2).max(16);
         }
         if !self.by_key.contains_key(key) {
@@ -330,11 +309,8 @@ pub(super) fn fold(state: &mut State, n: Notification) {
         b.add(&n);
     } else {
         let mut burst = Burst::new(&key, &n.app);
-        let shown: Vec<(&Item, bool)> = v
-            .stack
-            .iter()
-            .map(|b| (&b.item, b.reply.is_some()))
-            .collect();
+        let shown: Vec<(&Item, bool)> =
+            v.stack.iter().map(|b| (&b.item, b.reply.is_some())).collect();
         let on_screen = fold_from(&shown, &key);
         for &i in on_screen.iter().rev() {
             if let Item::Note(a) = &v.stack[i].item {
@@ -442,9 +418,8 @@ pub(super) fn step_aside(state: &mut State) -> bool {
     if hovered(v) || !comes_up(&v.queue, modal) {
         return false;
     }
-    let shown: Vec<(&Item, Option<Instant>)> = (v.stack.iter())
-        .map(|b| (&b.item, b.reply.is_none().then_some(b.up_since)))
-        .collect();
+    let shown: Vec<(&Item, Option<Instant>)> =
+        (v.stack.iter()).map(|b| (&b.item, b.reply.is_none().then_some(b.up_since))).collect();
     let Some(i) = yielder(&shown, cap, Instant::now()) else {
         return false;
     };
@@ -469,8 +444,7 @@ pub(super) fn yielder(
     let held = Duration::from_millis(CRITICAL_YIELD_MS as u64);
     (shown.iter().enumerate())
         .filter_map(|(i, (_, at))| {
-            at.filter(|&at| now.duration_since(at) >= held)
-                .map(|at| (i, at))
+            at.filter(|&at| now.duration_since(at) >= held).map(|at| (i, at))
         })
         .min_by_key(|&(_, at)| at)
         .map(|(i, _)| i)
@@ -588,18 +562,9 @@ fn jumped(queue: &VecDeque<Item>) -> usize {
 fn trim_queue(queue: &mut VecDeque<Item>) -> Vec<u32> {
     let mut dropped = Vec::new();
     while queue.len() > MAX_QUEUED {
-        let from = |key| {
-            queue
-                .iter()
-                .filter(|q| q.critical_from() == Some(key))
-                .count()
-        };
-        let spare = queue
-            .iter()
-            .position(|q| q.critical_from().is_some_and(|key| from(key) > 1));
-        let oldest = spare
-            .or_else(|| queue.iter().position(|q| !q.critical()))
-            .unwrap_or(0);
+        let from = |key| queue.iter().filter(|q| q.critical_from() == Some(key)).count();
+        let spare = queue.iter().position(|q| q.critical_from().is_some_and(|key| from(key) > 1));
+        let oldest = spare.or_else(|| queue.iter().position(|q| !q.critical())).unwrap_or(0);
         if let Some(Item::Note(old)) = queue.remove(oldest) {
             dropped.push(old.id);
         }

@@ -23,13 +23,8 @@ pub fn doc(
 ) -> Doc {
     let page_sizes = sizes.clone();
     let protected = !password.as_str().is_empty();
-    let renderer = Arc::new(Renderer {
-        program,
-        deadlines,
-        bytes,
-        password,
-        session: Mutex::new(None),
-    });
+    let renderer =
+        Arc::new(Renderer { program, deadlines, bytes, password, session: Mutex::new(None) });
     let drawing = renderer.clone();
     let draw: PageDrawer = Arc::new(move |i, px| {
         let size = *page_sizes.get(i as usize)?;
@@ -41,12 +36,7 @@ pub fn doc(
         let first = u32::try_from(first).ok()?;
         renderer.run("the pages' copy", |s| s.copy(pages.clone(), first))
     });
-    Doc::Pages {
-        sizes,
-        draw,
-        copy: Some(copy),
-        protected,
-    }
+    Doc::Pages { sizes, draw, copy: Some(copy), protected }
 }
 
 /// The renderer of the thread that last asked, started again for a thread of another.
@@ -114,12 +104,7 @@ pub fn ask_for(page: u32, size: (f32, f32), px: (u32, u32)) -> Ask {
         scale *= 0.999;
     }
     let (pw, ph) = proto::page_px(size, scale);
-    Ask {
-        page,
-        scale,
-        rect: [0, 0, pw, ph],
-        turn: Turn::UP,
-    }
+    Ask { page, scale, rect: [0, 0, pw, ph], turn: Turn::UP }
 }
 
 #[cfg(test)]

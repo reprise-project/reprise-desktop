@@ -19,14 +19,8 @@ const RADIUS: f64 = 3.0;
 /// How much of each edge the nine-grid keeps: the rounded corners and the edge shading.
 const EDGE: i32 = 4;
 
-pub const STATES: [State; 6] = [
-    State::Normal,
-    State::Hot,
-    State::Pressed,
-    State::Disabled,
-    State::Checked,
-    State::CheckedHot,
-];
+pub const STATES: [State; 6] =
+    [State::Normal, State::Hot, State::Pressed, State::Disabled, State::Checked, State::CheckedHot];
 
 const SEP_W: i32 = 6;
 const SEP_H: i32 = 4;
@@ -38,18 +32,9 @@ pub(super) fn parts(v: Tone, scale: i32) -> Vec<(Part, PartImage)> {
     let b = &s.toolbar_button;
     let dr = &s.toolbar_drop;
     vec![
-        (
-            Part::ToolbarButton,
-            button([&b.hot, &b.pressed, &b.checked, &b.checked_hot], scale),
-        ),
-        (
-            Part::ToolbarDrop,
-            button([&dr.hot, &dr.pressed, &dr.checked, &dr.checked_hot], scale),
-        ),
-        (
-            Part::ToolbarSeparator,
-            separator(s.toolbar_separator.normal.rim, scale),
-        ),
+        (Part::ToolbarButton, button([&b.hot, &b.pressed, &b.checked, &b.checked_hot], scale)),
+        (Part::ToolbarDrop, button([&dr.hot, &dr.pressed, &dr.checked, &dr.checked_hot], scale)),
+        (Part::ToolbarSeparator, separator(s.toolbar_separator.normal.rim, scale)),
     ]
 }
 
@@ -58,26 +43,10 @@ pub(super) fn metrics() -> ToolbarMetrics {
     ToolbarMetrics {
         height: H,
         lead: 2,
-        labelled: ButtonPads {
-            inset: 3,
-            gap: 4,
-            trail: 8,
-        },
-        bare: ButtonPads {
-            inset: 5,
-            gap: 0,
-            trail: 3,
-        },
-        split: ButtonPads {
-            inset: 6,
-            gap: 5,
-            trail: 6,
-        },
-        split_empty: ButtonPads {
-            inset: 8,
-            gap: 0,
-            trail: 5,
-        },
+        labelled: ButtonPads { inset: 3, gap: 4, trail: 8 },
+        bare: ButtonPads { inset: 5, gap: 0, trail: 3 },
+        split: ButtonPads { inset: 6, gap: 5, trail: 6 },
+        split_empty: ButtonPads { inset: 8, gap: 0, trail: 5 },
         split_drop: 14,
         split_arrow_dy: 0,
     }
@@ -140,12 +109,7 @@ fn separator(line: Color, d: i32) -> PartImage {
     let mut a = Canvas::new((SEP_W * d) as u32, (SEP_H * d) as u32);
     a.fill_rect(Rect::new(SEP_X * d, SEP_TOP * d, d, d), line);
     PartImage::new(a, &[State::Normal], Layout::Vertical)
-        .sizing(Insets::new(
-            SEP_X + 1,
-            SEP_TOP,
-            SEP_W - SEP_X - 1,
-            SEP_H - SEP_TOP - 1,
-        ))
+        .sizing(Insets::new(SEP_X + 1, SEP_TOP, SEP_W - SEP_X - 1, SEP_H - SEP_TOP - 1))
         .at_scale(d)
 }
 
@@ -155,11 +119,7 @@ mod tests {
     use crate::blue::Variant;
 
     fn part(v: Tone, part: Part, d: i32) -> PartImage {
-        parts(v, d)
-            .into_iter()
-            .find(|(p, _)| *p == part)
-            .expect("a toolbar part")
-            .1
+        parts(v, d).into_iter().find(|(p, _)| *p == part).expect("a toolbar part").1
     }
 
     fn frame(v: Tone, state: State, d: i32) -> Canvas {
@@ -176,12 +136,7 @@ mod tests {
 
     use crate::pins::fnv;
 
-    const LIT: [State; 4] = [
-        State::Hot,
-        State::Pressed,
-        State::Checked,
-        State::CheckedHot,
-    ];
+    const LIT: [State; 4] = [State::Hot, State::Pressed, State::Checked, State::CheckedHot];
 
     #[test]
     fn parts_are_painted_at_the_style_scale() {
@@ -251,14 +206,8 @@ mod tests {
             let c = frame(v, State::Checked, 1);
             assert_eq!(c.get(4, 18), 0xFFFF_FFFF, "{v:?} latched face");
             let h = frame(v, State::Hot, 1);
-            assert!(
-                luma(h.get(4, 2)) > luma(h.get(4, 34)),
-                "{v:?} hot greys down"
-            );
-            assert!(
-                luma(h.get(2, 18)) > luma(h.get(7, 18)),
-                "{v:?} hot darkens right"
-            );
+            assert!(luma(h.get(4, 2)) > luma(h.get(4, 34)), "{v:?} hot greys down");
+            assert!(luma(h.get(2, 18)) > luma(h.get(7, 18)), "{v:?} hot darkens right");
         }
     }
 
@@ -270,10 +219,7 @@ mod tests {
                     let f = frame(v, state, d);
                     let (w, h) = (W * d, H * d);
                     for (x, y) in [(0, 0), (w - 1, 0), (0, h - 1), (w - 1, h - 1)] {
-                        assert!(
-                            f.get(x, y) >> 24 <= 8,
-                            "{v:?} {state:?} at {d}: corner {x},{y}"
-                        );
+                        assert!(f.get(x, y) >> 24 <= 8, "{v:?} {state:?} at {d}: corner {x},{y}");
                     }
                 }
                 let f = frame(v, state, 2);
@@ -357,10 +303,7 @@ mod tests {
             let [pressed, disabled, arrow] = inks(v);
             assert_eq!(pressed.2, k.toolbar_pressed, "{v:?}: a held label");
             assert_eq!(disabled.2, k.toolbar_disabled, "{v:?}: a greyed label");
-            assert_eq!(
-                arrow.2, k.toolbar_drop_disabled,
-                "{v:?}: a greyed drop arrow"
-            );
+            assert_eq!(arrow.2, k.toolbar_drop_disabled, "{v:?}: a greyed drop arrow");
         }
     }
 
@@ -369,11 +312,7 @@ mod tests {
         let mut got = Vec::new();
         for v in Tone::ALL {
             for d in [1, 2] {
-                for p in [
-                    Part::ToolbarButton,
-                    Part::ToolbarDrop,
-                    Part::ToolbarSeparator,
-                ] {
+                for p in [Part::ToolbarButton, Part::ToolbarDrop, Part::ToolbarSeparator] {
                     got.push((format!("{v:?} {p:?} {d}"), fnv(&part(v, p, d).atlas)));
                 }
             }

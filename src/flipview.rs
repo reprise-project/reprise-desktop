@@ -245,8 +245,7 @@ impl State {
                 extent: Size::from((whole.width, whole.height)),
             }),
         );
-        self.scene
-            .set_position(node, whole.x - area.x, whole.y - area.y);
+        self.scene.set_position(node, whole.x - area.x, whole.y - area.y);
         self.scene.set_input(node, Input::Passthrough);
         let sizes = entries.iter().map(|&e| self.entry_size(e, area)).collect();
         let flats = self.flip_flats(&entries, whole);
@@ -312,20 +311,8 @@ impl State {
             return;
         }
         let now = Instant::now();
-        st.out = Tween::new(
-            0.0,
-            1.0,
-            now,
-            self.config.effects.motion_ms(OPEN_MS),
-            Ease::Out,
-        );
-        st.shade = Tween::new(
-            0.0,
-            1.0,
-            now,
-            self.config.effects.motion_ms(OPEN_MS),
-            Ease::Linear,
-        );
+        st.out = Tween::new(0.0, 1.0, now, self.config.effects.motion_ms(OPEN_MS), Ease::Out);
+        st.shade = Tween::new(0.0, 1.0, now, self.config.effects.motion_ms(OPEN_MS), Ease::Linear);
         st.stepping = true;
         let whole = st.whole;
         let hidden = self.hide_for_flip(whole);
@@ -343,9 +330,7 @@ impl State {
     }
 
     fn output_boxes(&self) -> Vec<Rect> {
-        (self.scene.outputs().iter())
-            .map(|o| self.layout_box(Some(o)))
-            .collect()
+        (self.scene.outputs().iter()).map(|o| self.layout_box(Some(o))).collect()
     }
 
     /// Returns the dialogs' trees, which [`Self::show_after_flip`] shows again.
@@ -392,13 +377,12 @@ impl State {
         let local = |r: Rect| Rect::new(r.x - area.x, r.y - area.y, r.width, r.height);
         (entries.iter())
             .map(|&e| match e {
-                Entry::Window(w) => self
-                    .win(w)
-                    .filter(|x| x.mapped && !x.hidden())
-                    .map(|x| local(x.frame_rect())),
-                Entry::Dialog(id) => (self.dialogs.views.iter())
-                    .find(|v| v.id == id)
-                    .map(|v| local(v.rect())),
+                Entry::Window(w) => {
+                    self.win(w).filter(|x| x.mapped && !x.hidden()).map(|x| local(x.frame_rect()))
+                }
+                Entry::Dialog(id) => {
+                    (self.dialogs.views.iter()).find(|v| v.id == id).map(|v| local(v.rect()))
+                }
                 Entry::Desktop => None,
             })
             .collect()
@@ -407,12 +391,10 @@ impl State {
     /// Logical, at least 1x1.
     fn entry_size(&self, e: Entry, area: Rect) -> (i32, i32) {
         let (w, h) = match e {
-            Entry::Window(w) => self
-                .win(w)
-                .map_or((1, 1), |x| (x.geom.total.0, x.geom.total.1)),
-            Entry::Dialog(id) => (self.dialogs.views.iter())
-                .find(|v| v.id == id)
-                .map_or((1, 1), |v| v.layout.size),
+            Entry::Window(w) => self.win(w).map_or((1, 1), |x| (x.geom.total.0, x.geom.total.1)),
+            Entry::Dialog(id) => {
+                (self.dialogs.views.iter()).find(|v| v.id == id).map_or((1, 1), |v| v.layout.size)
+            }
             Entry::Desktop => (area.width, area.height),
         };
         (w.max(1), h.max(1))
@@ -484,8 +466,7 @@ impl State {
         st.selected = k;
         st.pick = true;
         let to = st.roll.target() + ahead as f64;
-        st.roll
-            .retarget(to, Instant::now(), self.config.effects.motion_ms(PICK_MS));
+        st.roll.retarget(to, Instant::now(), self.config.effects.motion_ms(PICK_MS));
         self.flip_moved();
     }
 
@@ -548,10 +529,8 @@ impl State {
             if moving {
                 crate::backend::schedule(self, output);
                 // The other outputs' dims fade with this one's, and cards cross them.
-                let others: Vec<Output> = (self.scene.outputs().iter())
-                    .filter(|o| *o != output)
-                    .cloned()
-                    .collect();
+                let others: Vec<Output> =
+                    (self.scene.outputs().iter()).filter(|o| *o != output).cloned().collect();
                 crate::backend::schedule_on(self, &others, crate::backend::Ask::Content);
             }
         }
@@ -559,12 +538,7 @@ impl State {
 
     fn flip_draw(&mut self, leaving: bool, now: Instant) {
         let sw = &mut self.switcher;
-        let Some(st) = (if leaving {
-            &mut sw.leaving
-        } else {
-            &mut sw.stack
-        })
-        .as_mut() else {
+        let Some(st) = (if leaving { &mut sw.leaving } else { &mut sw.stack }).as_mut() else {
             return;
         };
         if !st.revealed() {
@@ -573,15 +547,8 @@ impl State {
         let local = st.local();
         let out = st.out.value(now);
         st.stepping = st.moving(now);
-        let cards = flip::fly(
-            local,
-            &st.sizes,
-            &st.flats,
-            st.top,
-            st.roll.value(now),
-            out,
-            &GEOMETRY,
-        );
+        let cards =
+            flip::fly(local, &st.sizes, &st.flats, st.top, st.roll.value(now), out, &GEOMETRY);
         let scale = st.output.current_scale().fractional_scale();
         let (entries, dims) = (st.entries.clone(), st.dims.clone());
         let pictures: Vec<(i32, i32)> = (st.sizes.iter().enumerate())
@@ -599,12 +566,7 @@ impl State {
             self.place_flip_picture(leaving, k, e, drawn, px);
         }
         let sw = &mut self.switcher;
-        let Some(st) = (if leaving {
-            &mut sw.leaving
-        } else {
-            &mut sw.stack
-        })
-        .as_mut() else {
+        let Some(st) = (if leaving { &mut sw.leaving } else { &mut sw.stack }).as_mut() else {
             return;
         };
         *st.draws.borrow_mut() = (cards.iter().rev())
@@ -665,9 +627,8 @@ impl State {
                 }
             }
             Entry::Dialog(id) => {
-                let Some((tree, rect)) = (self.dialogs.views.iter())
-                    .find(|v| v.id == id)
-                    .map(|v| (v.tree(), v.rect()))
+                let Some((tree, rect)) =
+                    (self.dialogs.views.iter()).find(|v| v.id == id).map(|v| (v.tree(), v.rect()))
                 else {
                     return;
                 };
@@ -735,26 +696,20 @@ impl State {
             return;
         }
         let output = st.output.clone();
-        let timer = self
-            .handle
-            .insert_source(Timer::from_duration(wait), move |_, _, state| {
-                for leaving in [false, true] {
-                    let sw = &mut state.switcher;
-                    let st = if leaving {
-                        &mut sw.leaving
-                    } else {
-                        &mut sw.stack
-                    };
-                    let Some(st) = st.as_mut().filter(|st| st.output == output) else {
-                        continue;
-                    };
-                    st.desk_timer = None;
-                    if state.flip_desktop_draw(leaving) {
-                        crate::backend::schedule(state, &output);
-                    }
+        let timer = self.handle.insert_source(Timer::from_duration(wait), move |_, _, state| {
+            for leaving in [false, true] {
+                let sw = &mut state.switcher;
+                let st = if leaving { &mut sw.leaving } else { &mut sw.stack };
+                let Some(st) = st.as_mut().filter(|st| st.output == output) else {
+                    continue;
+                };
+                st.desk_timer = None;
+                if state.flip_desktop_draw(leaving) {
+                    crate::backend::schedule(state, &output);
                 }
-                TimeoutAction::Drop
-            });
+            }
+            TimeoutAction::Drop
+        });
         let timer = match timer {
             Ok(t) => t,
             Err(e) => {
@@ -763,13 +718,7 @@ impl State {
             }
         };
         let sw = &mut self.switcher;
-        if let Some(st) = (if leaving {
-            &mut sw.leaving
-        } else {
-            &mut sw.stack
-        })
-        .as_mut()
-        {
+        if let Some(st) = (if leaving { &mut sw.leaving } else { &mut sw.stack }).as_mut() {
             st.desk_timer = Some(timer);
         }
     }
@@ -805,13 +754,7 @@ impl State {
             }
         }
         let sw = &mut self.switcher;
-        if let Some(st) = (if leaving {
-            &mut sw.leaving
-        } else {
-            &mut sw.stack
-        })
-        .as_mut()
-        {
+        if let Some(st) = (if leaving { &mut sw.leaving } else { &mut sw.stack }).as_mut() {
             st.desk_drawn = Some(Instant::now());
         }
         drew
@@ -819,19 +762,13 @@ impl State {
 
     fn flip_pic(&mut self, leaving: bool, k: usize) -> Option<&mut Pic> {
         let sw = &mut self.switcher;
-        let st = if leaving {
-            &mut sw.leaving
-        } else {
-            &mut sw.stack
-        };
+        let st = if leaving { &mut sw.leaving } else { &mut sw.stack };
         st.as_mut()?.pics.get_mut(k)
     }
 
     /// `picked`: the entry a commit switched to, which lands on top; None for a cancel.
     pub(crate) fn flip_leave(&mut self, mut st: Stack, picked: Option<usize>) {
-        st.sizes = (st.entries.iter())
-            .map(|&e| self.entry_size(e, st.area))
-            .collect();
+        st.sizes = (st.entries.iter()).map(|&e| self.entry_size(e, st.area)).collect();
         st.flats = self.flip_flats(&st.entries, st.whole);
         if let Some(k) = picked {
             st.top = k;
@@ -844,8 +781,7 @@ impl State {
             self.config.effects.motion_ms(CLOSE_MS),
             Ease::InOut,
         );
-        st.shade
-            .retarget(0.0, now, self.config.effects.motion_ms(CLOSE_MS));
+        st.shade.retarget(0.0, now, self.config.effects.motion_ms(CLOSE_MS));
         st.pick = false;
         for &dim in &st.dims {
             self.scene.set_input(dim, Input::Passthrough);
@@ -926,9 +862,8 @@ impl State {
             return;
         };
         let (area, whole) = (st.area, st.whole);
-        let fresh: Vec<Entry> = (self.flip_entries().into_iter())
-            .filter(|e| !st.entries.contains(e))
-            .collect();
+        let fresh: Vec<Entry> =
+            (self.flip_entries().into_iter()).filter(|e| !st.entries.contains(e)).collect();
         if fresh.is_empty() {
             return;
         }
@@ -960,11 +895,7 @@ impl State {
             let size = self.entry_size(heir, area);
             let flat = self.flip_flats(&[heir], whole)[0];
             let sw = &mut self.switcher;
-            let st = if leaving {
-                &mut sw.leaving
-            } else {
-                &mut sw.stack
-            };
+            let st = if leaving { &mut sw.leaving } else { &mut sw.stack };
             let Some(st) = st.as_mut() else {
                 continue;
             };
@@ -999,12 +930,7 @@ impl State {
             let size = self.entry_size(e, area);
             let flat = self.flip_flats(&[e], whole)[0];
             let sw = &mut self.switcher;
-            let Some(st) = (if leaving {
-                &mut sw.leaving
-            } else {
-                &mut sw.stack
-            })
-            .as_mut() else {
+            let Some(st) = (if leaving { &mut sw.leaving } else { &mut sw.stack }).as_mut() else {
                 continue;
             };
             if st.sizes[k] == size && st.flats[k] == flat {
@@ -1053,9 +979,7 @@ fn join_entry(
     roll_ms: u32,
 ) {
     let n = st.entries.len();
-    let i = (st.entries.iter())
-        .position(|&e| e == Entry::Desktop)
-        .unwrap_or(n);
+    let i = (st.entries.iter()).position(|&e| e == Entry::Desktop).unwrap_or(n);
     let (at, to) = flip::insert_roll(st.roll.value(now), st.roll.target(), n, i, !st.pick);
     st.roll = Tween::at(at);
     if to != at {
@@ -1136,10 +1060,7 @@ mod tests {
         assert!(!asks(&mut h, &mut c, t), "covered before the stack");
         h.state.open_flip(crate::keys::MOD_LOGO);
         assert!(stacked(&h).is_some(), "the stack is up");
-        assert!(
-            !asks(&mut h, &mut c, t),
-            "the cards' node over it before they show"
-        );
+        assert!(!asks(&mut h, &mut c, t), "the cards' node over it before they show");
     }
 
     #[test]
@@ -1219,18 +1140,11 @@ mod tests {
             h.until("the panel", |s| s.task_preview.is_shown());
             h.roundtrip(&mut c);
             let heard = &c.side.shells[a.shell].suspended;
-            assert_eq!(
-                heard.last(),
-                Some(&false),
-                "its picture in the panel wakes it"
-            );
+            assert_eq!(heard.last(), Some(&false), "its picture in the panel wakes it");
             let heard = heard.len();
             h.state.open_flip(crate::keys::MOD_LOGO);
             h.roundtrip(&mut c);
-            assert!(
-                !h.state.task_preview.is_shown(),
-                "the stack takes the panel down"
-            );
+            assert!(!h.state.task_preview.is_shown(), "the stack takes the panel down");
             if end == "unseen" {
                 h.state.switcher_commit();
                 h.until("the panel faded", |s| !s.task_preview.fading());
@@ -1291,8 +1205,7 @@ mod tests {
             let heard = &c.side.shells[a.shell].suspended;
             assert_eq!(heard.last(), Some(&false), "its cell wakes it");
             let heard = heard.len();
-            h.state
-                .run_action(&crate::config::Action::Flip, crate::keys::MOD_LOGO);
+            h.state.run_action(&crate::config::Action::Flip, crate::keys::MOD_LOGO);
             h.roundtrip(&mut c);
             assert!(h.state.overview.view.is_none(), "the stack takes over");
             assert_eq!(
@@ -1446,10 +1359,7 @@ mod tests {
         h.state.set_desktop_count(1);
         h.dispatch();
         let after = stacked(&h).expect("still up");
-        assert!(
-            after.contains(&Entry::Window(away)),
-            "its card joins: {after:?}"
-        );
+        assert!(after.contains(&Entry::Window(away)), "its card joins: {after:?}");
     }
 
     #[test]
@@ -1466,20 +1376,12 @@ mod tests {
         let end = Instant::now() + std::time::Duration::from_millis(u64::from(super::OPEN_MS));
         h.state.flip_draw(false, end);
         let st = h.state.switcher.stack.as_ref().expect("the stack is up");
-        assert!(
-            st.entries.contains(&Entry::Window(there)),
-            "it holds both windows"
-        );
-        let screens: Vec<crate::raster::Rect> = (h.state.scene.outputs().iter())
-            .map(|o| h.state.layout_box(Some(o)))
-            .collect();
+        assert!(st.entries.contains(&Entry::Window(there)), "it holds both windows");
+        let screens: Vec<crate::raster::Rect> =
+            (h.state.scene.outputs().iter()).map(|o| h.state.layout_box(Some(o))).collect();
         assert_eq!(screens.len(), 2);
         for (k, &dim) in st.dims.iter().enumerate() {
-            let at = h
-                .state
-                .scene
-                .position(dim)
-                .expect("the dim is on the scene");
+            let at = h.state.scene.position(dim).expect("the dim is on the scene");
             let s = screens[k];
             assert_eq!(
                 (at.x + st.area.x, at.y + st.area.y),
@@ -1515,16 +1417,9 @@ mod tests {
             let st = if leaving { &sw.leaving } else { &sw.stack };
             let st = st.as_ref().expect("a stack");
             let k = st.entries.iter().position(|&e| e == Entry::Window(there));
-            let c = st
-                .cards
-                .iter()
-                .find(|c| Some(c.entry) == k)
-                .expect("its card");
+            let c = st.cards.iter().find(|c| Some(c.entry) == k).expect("its card");
             let b = c.bounds;
-            (
-                st.whole.x + b.x + b.width / 2,
-                st.whole.y + b.y + b.height / 2,
-            )
+            (st.whole.x + b.x + b.width / 2, st.whole.y + b.y + b.height / 2)
         };
         let opened = |h: &mut Harness| {
             h.pointer_to(10.0, 10.0);
@@ -1542,17 +1437,11 @@ mod tests {
         );
         h.state.flip_draw(false, Instant::now() + open);
         let st = h.state.switcher.stack.as_ref().unwrap();
-        assert!(
-            st.area.contains(centre(&h, false).0, centre(&h, false).1),
-            "then in the stack"
-        );
+        assert!(st.area.contains(centre(&h, false).0, centre(&h, false).1), "then in the stack");
         h.state.switcher_escape();
         h.state.flip_draw(true, Instant::now() + close);
         let (x, y) = centre(&h, true);
-        assert!(
-            frame.contains(x, y),
-            "a cancel lands it back on its window: ({x}, {y})"
-        );
+        assert!(frame.contains(x, y), "a cancel lands it back on its window: ({x}, {y})");
         opened(&mut h);
         h.state.flip_draw(false, Instant::now() + open);
         let k = (h.state.switcher.stack.as_ref().unwrap().entries.iter())
@@ -1562,9 +1451,6 @@ mod tests {
         h.state.switcher_commit();
         h.state.flip_draw(true, Instant::now() + close);
         let (x, y) = centre(&h, true);
-        assert!(
-            frame.contains(x, y),
-            "a pick lands it on its window: ({x}, {y})"
-        );
+        assert!(frame.contains(x, y), "a pick lands it on its window: ({x}, {y})");
     }
 }

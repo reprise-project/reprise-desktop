@@ -155,11 +155,7 @@ fn plan(f: &Fields, text: &TextRenderer, px: u32, u: TextUnits, scale: i32) -> P
         None => check_y - GAP,
     };
     let button_y = below.max(ICON_XY.1 + ICON_PX) + BUTTON_GAP_Y;
-    Plan {
-        tip_rows,
-        check_y,
-        button_y,
-    }
+    Plan { tip_rows, check_y, button_y }
 }
 
 /// The client size the box needs on an output at `scale`.
@@ -171,9 +167,7 @@ pub fn client(f: &Fields, text: &TextRenderer, px: u32, u: TextUnits, scale: i32
 pub fn form(f: &Fields, text: &TextRenderer, px: u32, u: TextUnits, scale: i32) -> Form {
     let p = plan(f, text, px, u, scale);
     let col = W - TEXT_X - MARGIN;
-    let rows: Vec<String> = (f.choices.iter())
-        .map(|c| split_mnemonic(&c.label()).0)
-        .collect();
+    let rows: Vec<String> = (f.choices.iter()).map(|c| split_mnemonic(&c.label()).0).collect();
     let rows: Vec<&str> = rows.iter().map(String::as_str).collect();
     let icon = Rect::new(ICON_XY.0, ICON_XY.1, ICON_PX, ICON_PX);
     let prompt = f.prompt();
@@ -189,13 +183,7 @@ pub fn form(f: &Fields, text: &TextRenderer, px: u32, u: TextUnits, scale: i32) 
     }
     if let Some(live) = f.restart_into {
         let r = Rect::new(MARGIN, p.button_y, RESTART_INTO_W, BUTTON_H);
-        items.push(Item::button(
-            RESTART_INTO,
-            r,
-            &restart_into_label(),
-            live,
-            false,
-        ));
+        items.push(Item::button(RESTART_INTO, r, &restart_into_label(), live, false));
     }
     let buttons = [
         (OK, tr!("ok"), true),

@@ -61,26 +61,12 @@ impl TrayCustomize {
         let line_h = self.metrics.text.len(LINE_H);
         let pitch = lay.intro.height / rows_in(lay.intro.height, line_h);
         for (i, line) in lines.iter().enumerate() {
-            let r = Rect::new(
-                lay.intro.x,
-                lay.intro.y + i as i32 * pitch,
-                lay.intro.width,
-                pitch,
-            );
+            let r = Rect::new(lay.intro.x, lay.intro.y + i as i32 * pitch, lay.intro.width, pitch);
             let r = text.line_box(r.scaled(s), false, px);
-            text.pinned(line.lang)
-                .draw(c, r, &line.text, false, cs.button_text, Align::Left, px);
+            text.pinned(line.lang).draw(c, r, &line.text, false, cs.button_text, Align::Left, px);
         }
         let prompt = lay.prompt.scaled(s);
-        text.draw(
-            c,
-            prompt,
-            &w.prompt(),
-            false,
-            cs.button_text,
-            Align::Left,
-            px,
-        );
+        text.draw(c, prompt, &w.prompt(), false, cs.button_text, Align::Left, px);
 
         draw_field_frame(c, p, lay.frame.scaled(s), cs.window);
         let body = lay.body.scaled(s);
@@ -109,12 +95,8 @@ impl TrayCustomize {
                 );
             }
             let end = lay.columns[1].right();
-            let filler = Rect::new(
-                end,
-                lay.header.y,
-                lay.inner.right() - end + 2,
-                lay.header.height,
-            );
+            let filler =
+                Rect::new(end, lay.header.y, lay.inner.right() - end + 2, lay.header.height);
             header_widgets::draw_thin_item(c, p, filler.scaled(s), Interaction::Idle);
         });
         if let Some(sb) = lay.vbar {
@@ -144,17 +126,7 @@ impl TrayCustomize {
             let label = cues.label(&all_icons_text);
             let on = self.all_icons == Some(true);
             draw_checkbox(c, p, b, on, self.pointer.of(Focus::AllIcons));
-            draw_label(
-                c,
-                text,
-                lr,
-                &label,
-                false,
-                cs.button_text,
-                Align::Left,
-                px,
-                s,
-            );
+            draw_label(c, text, lr, &label, false, cs.button_text, Align::Left, px, s);
             if self.focus == Focus::AllIcons && dots {
                 let ring = Rect::new(lr.x - s, lr.y - s, lr.width + 2 * s, lr.height + 2 * s);
                 draw_focus_ring(c, ring, s, cs.button_text);
@@ -171,12 +143,7 @@ impl TrayCustomize {
         let system_label = cues.label(&system_text);
         let system = lay.system.map(|r| (r, &*system_label, true, Focus::System));
         for (r, label, enabled, f) in system.into_iter().chain([
-            (
-                lay.restore,
-                &*cues.label(&w.restore()),
-                live,
-                Focus::Restore,
-            ),
+            (lay.restore, &*cues.label(&w.restore()), live, Focus::Restore),
             (lay.ok, "OK", true, Focus::Ok),
             (lay.cancel, &tr!("cancel"), true, Focus::Cancel),
         ]) {
@@ -209,9 +176,7 @@ impl TrayCustomize {
     ) {
         let Paint { cs, s, active, .. } = *p;
         c.fill_rect(lay.client.scaled(s), cs.window);
-        c.with_clip(lay.view.scaled(s), |c| {
-            self.draw_page_parts(c, text, p, inks, lay, cues, px)
-        });
+        c.with_clip(lay.view.scaled(s), |c| self.draw_page_parts(c, text, p, inks, lay, cues, px));
         if let Some(bar) = lay.page_bar {
             let g = self.page_geo();
             let (top, visible, total) = (g.top as usize, g.view_h() as usize, g.content_h());
@@ -224,10 +189,9 @@ impl TrayCustomize {
             c.fill_rect(Rect::new(band.x, band.y, band.width, s), inks.rule);
         }
         let dots = cues.focus && active;
-        for (r, label, f) in [
-            (lay.ok, "OK", Focus::Ok),
-            (lay.cancel, &tr!("cancel"), Focus::Cancel),
-        ] {
+        for (r, label, f) in
+            [(lay.ok, "OK", Focus::Ok), (lay.cancel, &tr!("cancel"), Focus::Cancel)]
+        {
             let default = active
                 && match self.focus {
                     Focus::Cancel => f == Focus::Cancel,
@@ -269,10 +233,7 @@ impl TrayCustomize {
         let u = self.metrics.text;
         let pitch = u.len(PAGE_HEADING_LINE_H);
         let heading = w.heading();
-        let one = [crate::text::Cut {
-            text: heading.as_str().into(),
-            lang: None,
-        }];
+        let one = [crate::text::Cut { text: heading.as_str().into(), lang: None }];
         let lines = match self.heading.as_slice() {
             [] => &one[..],
             lines => lines,
@@ -299,8 +260,7 @@ impl TrayCustomize {
         let pitch = self.metrics.text.len(LINE_H) * s;
         for (k, line) in self.intro.iter().enumerate() {
             let r = Rect::new(intro.x, intro.y + k as i32 * pitch, intro.width, first);
-            text.pinned(line.lang)
-                .draw(c, r, &line.text, false, cs.window_text, Align::Left, px);
+            text.pinned(line.lang).draw(c, r, &line.text, false, cs.window_text, Align::Left, px);
         }
 
         let frame = lay.frame.scaled(s);
@@ -312,24 +272,11 @@ impl TrayCustomize {
             }
             let dx = self.metrics.text.len(PAGE_TITLE_X);
             let tr = Rect::new(r.x + dx, r.y, r.width - dx, r.height);
-            text.draw(
-                c,
-                tr.scaled(s),
-                &title,
-                true,
-                cs.window_text,
-                Align::Left,
-                px,
-            );
+            text.draw(c, tr.scaled(s), &title, true, cs.window_text, Align::Left, px);
         }
         let rule_x = lay.columns[0].x;
         let rule_end = lay.body.right() - u.len(PAGE_RULE_INSET);
-        let rule = Rect::new(
-            rule_x,
-            lay.frame.y + u.len(PAGE_RULE_Y),
-            rule_end + 1 - rule_x,
-            1,
-        );
+        let rule = Rect::new(rule_x, lay.frame.y + u.len(PAGE_RULE_Y), rule_end + 1 - rule_x, 1);
         c.fill_rect(rule.scaled(s), inks.rule);
         let body = lay.body.intersect(&lay.view).scaled(s);
         c.with_clip(body, |c| {
@@ -423,8 +370,7 @@ impl TrayCustomize {
             let b = u.rect(Rect { width: name_w, ..b });
             let tr = Rect::new(x0 + b.x, r.y + b.y, b.width, b.height).scaled(s);
             let shown = face.ellipsize(line, tr.width, false, px);
-            face.pinned(shown.lang)
-                .draw(c, tr, &shown.text, false, ink, Align::Left, px);
+            face.pinned(shown.lang).draw(c, tr, &shown.text, false, ink, Align::Left, px);
         }
         let Some(&(_, field)) = lay.fields.iter().find(|(j, _)| *j == i) else {
             return;
@@ -435,11 +381,8 @@ impl TrayCustomize {
             Some((j, cl)) if *j == i => (&self.combo, *cl),
             _ => {
                 let labels: Vec<String> = w.choices().iter().map(|&b| w.label(b)).collect();
-                row_combo = Combo::new(
-                    &refs(&labels),
-                    w.index(e.behaviour, e.passive),
-                    labels.len(),
-                );
+                row_combo =
+                    Combo::new(&refs(&labels), w.index(e.behaviour, e.passive), labels.len());
                 (&row_combo, combo::layout(&row_combo, field, &self.metrics))
             }
         };
@@ -447,11 +390,7 @@ impl TrayCustomize {
         let combo = if self.list_enabled() {
             combo
         } else {
-            greyed = Combo {
-                enabled: false,
-                open: None,
-                ..combo.clone()
-            };
+            greyed = Combo { enabled: false, open: None, ..combo.clone() };
             &greyed
         };
         let frame = if mine && combo.open.is_some() {
@@ -462,22 +401,8 @@ impl TrayCustomize {
             Interaction::Idle
         };
         let focused = mine && self.focus == Focus::Combo && active;
-        let lit = ComboLit {
-            frame,
-            drop: Interaction::Idle,
-        };
-        combo::draw(
-            c,
-            text,
-            p,
-            combo,
-            &cl,
-            focused,
-            focused && dots,
-            Caret::Hidden,
-            lit,
-            px,
-        );
+        let lit = ComboLit { frame, drop: Interaction::Idle };
+        combo::draw(c, text, p, combo, &cl, focused, focused && dots, Caret::Hidden, lit, px);
     }
 
     fn draw_rows(
@@ -552,8 +477,7 @@ impl TrayCustomize {
                     draw_focus_ring_screen(c, hl, s, cs.hilight.inverted(), (0, 0));
                 }
             }
-            text.pinned(name.lang)
-                .draw(c, name_r, &name.text, false, name_ink, Align::Left, px);
+            text.pinned(name.lang).draw(c, name_r, &name.text, false, name_ink, Align::Left, px);
             let bx = row.x + (g.columns[0] + CELL_X) * s;
             let br = Rect::new(
                 bx,
@@ -563,8 +487,7 @@ impl TrayCustomize {
             );
             let label = w.label(w.choices()[w.index(e.behaviour, e.passive)]);
             let label = text.ellipsize(&label, br.width, false, px);
-            text.pinned(label.lang)
-                .draw(c, br, &label.text, false, ink, Align::Left, px);
+            text.pinned(label.lang).draw(c, br, &label.text, false, ink, Align::Left, px);
         }
     }
 

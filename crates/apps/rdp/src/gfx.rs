@@ -207,11 +207,7 @@ impl Gfx {
         let at = match made.iter().position(|m| m.screen == screen) {
             Some(at) => at,
             None => {
-                made.push(Surface {
-                    screen,
-                    made: None,
-                    reserved: false,
-                });
+                made.push(Surface { screen, made: None, reserved: false });
                 made.len() - 1
             }
         };
@@ -259,10 +255,7 @@ impl Gfx {
         made[at].reserved = true;
         link.hold(screen, None);
         flush(&link, &mut s);
-        Prepared::Ready {
-            new,
-            avc444: s.supports_avc444(),
-        }
+        Prepared::Ready { new, avc444: s.supports_avc444() }
     }
 
     /// Send coded `video` that changes `regions` of `screen`'s surface, in the place `prepare`
@@ -423,10 +416,7 @@ impl Link {
     }
 
     fn held(&self, screen: usize) -> Option<&'static str> {
-        self.held
-            .iter()
-            .find(|&&(s, _)| s == screen)
-            .map(|&(_, why)| why)
+        self.held.iter().find(|&&(s, _)| s == screen).map(|&(_, why)| why)
     }
 
     fn surface(&self, screen: usize) -> Option<u16> {
@@ -448,11 +438,7 @@ impl Link {
 #[derive(Clone, Copy)]
 pub enum Video<'a> {
     Avc420(&'a [u8]),
-    Avc444 {
-        main: &'a [u8],
-        aux: Option<&'a [u8]>,
-        layout: AuxLayout,
-    },
+    Avc444 { main: &'a [u8], aux: Option<&'a [u8]>, layout: AuxLayout },
 }
 
 /// The one region a frame updates: the bounds of `regions`, as clients refuse overlapping
@@ -483,11 +469,9 @@ fn flush(link: &Link, server: &mut GraphicsPipelineServer) -> bool {
         messages,
         ironrdp_svc::ChannelFlags::SHOW_PROTOCOL,
     ) {
-        Ok(messages) => events
-            .send(ServerEvent::Egfx(EgfxServerMessage::SendMessages {
-                messages,
-            }))
-            .is_ok(),
+        Ok(messages) => {
+            events.send(ServerEvent::Egfx(EgfxServerMessage::SendMessages { messages })).is_ok()
+        }
         Err(e) => {
             log::warn!("graphics pipeline: {e}");
             false
@@ -525,11 +509,8 @@ fn offered(pdu: &CapabilitiesAdvertisePdu) -> String {
                 Some(flags) => format!("{:#010x}", u32::from_le_bytes(*flags)),
                 None => "-".into(),
             };
-            let mut line = format!(
-                "{:#010x} flags {flags} len {}",
-                u32::from(set.version),
-                set.data.len()
-            );
+            let mut line =
+                format!("{:#010x} flags {flags} len {}", u32::from(set.version), set.data.len());
             if !set.version.is_known() {
                 line.push_str(" data ");
                 for byte in set.data.iter().take(UNKNOWN_DATA_SHOWN) {
@@ -561,11 +542,7 @@ impl GraphicsPipelineHandler for Handler {
         log::info!("{}", offered(pdu));
         self.advertised.fetch_add(1, Ordering::Relaxed);
         self.declined.store(false, Ordering::Relaxed);
-        self.client = pdu
-            .0
-            .iter()
-            .filter_map(|raw| raw.parsed().ok().flatten())
-            .collect();
+        self.client = pdu.0.iter().filter_map(|raw| raw.parsed().ok().flatten()).collect();
     }
 
     /// The default sets less the versions the client advertised without H.264, so a client that
@@ -664,11 +641,7 @@ pub(crate) mod tests {
     /// The layout of one `size` screen and no client monitors.
     fn one(size: (u32, u32)) -> Layout {
         Layout::new(
-            &[crate::layout::ScreenRect {
-                position: (0, 0),
-                logical: size,
-                pixels: size,
-            }],
+            &[crate::layout::ScreenRect { position: (0, 0), logical: size, pixels: size }],
             &[],
         )
     }
@@ -694,9 +667,7 @@ pub(crate) mod tests {
     }
 
     fn opened() -> (Gfx, GfxServerHandle, UnboundedReceiver<ServerEvent>) {
-        opened_with(CapabilitySet::V8_1 {
-            flags: CapabilitiesV81Flags::AVC420_ENABLED,
-        })
+        opened_with(CapabilitySet::V8_1 { flags: CapabilitiesV81Flags::AVC420_ENABLED })
     }
 
     /// The client opens `server`'s pipeline with AVC420.
@@ -704,9 +675,7 @@ pub(crate) mod tests {
         client_sends(
             server,
             GfxPdu::CapabilitiesAdvertise(CapabilitiesAdvertisePdu::from_typed(&[
-                CapabilitySet::V8_1 {
-                    flags: CapabilitiesV81Flags::AVC420_ENABLED,
-                },
+                CapabilitySet::V8_1 { flags: CapabilitiesV81Flags::AVC420_ENABLED },
             ])),
         );
     }
@@ -795,15 +764,9 @@ pub(crate) mod tests {
     #[test]
     fn a_client_without_h264_is_not_confirmed_a_pipeline() {
         for caps in [
-            CapabilitySet::V8 {
-                flags: CapabilitiesV8Flags::empty(),
-            },
-            CapabilitySet::V8_1 {
-                flags: CapabilitiesV81Flags::SMALL_CACHE,
-            },
-            CapabilitySet::V10_7 {
-                flags: CapabilitiesV107Flags::AVC_DISABLED,
-            },
+            CapabilitySet::V8 { flags: CapabilitiesV8Flags::empty() },
+            CapabilitySet::V8_1 { flags: CapabilitiesV81Flags::SMALL_CACHE },
+            CapabilitySet::V10_7 { flags: CapabilitiesV107Flags::AVC_DISABLED },
         ] {
             let (gfx, _server, mut events) = opened_with(caps.clone());
             assert!(!gfx.open_now(), "{caps:?} leaves the pipeline unconfirmed");
@@ -814,13 +777,9 @@ pub(crate) mod tests {
     #[test]
     fn a_client_with_h264_is_confirmed_a_pipeline() {
         for caps in [
-            CapabilitySet::V8_1 {
-                flags: CapabilitiesV81Flags::AVC420_ENABLED,
-            },
+            CapabilitySet::V8_1 { flags: CapabilitiesV81Flags::AVC420_ENABLED },
             CapabilitySet::V10_1,
-            CapabilitySet::V10_7 {
-                flags: CapabilitiesV107Flags::SMALL_CACHE,
-            },
+            CapabilitySet::V10_7 { flags: CapabilitiesV107Flags::SMALL_CACHE },
         ] {
             let (gfx, _server, _events) = opened_with(caps.clone());
             assert!(gfx.open_now(), "{caps:?} opens the pipeline");
@@ -830,13 +789,9 @@ pub(crate) mod tests {
     #[test]
     fn a_client_disabling_avc_next_to_a_10_1_set_is_not_confirmed_a_pipeline() {
         let (gfx, _server, mut events) = advertised(&[
-            CapabilitySet::V8_1 {
-                flags: CapabilitiesV81Flags::SMALL_CACHE,
-            },
+            CapabilitySet::V8_1 { flags: CapabilitiesV81Flags::SMALL_CACHE },
             CapabilitySet::V10_1,
-            CapabilitySet::V10_7 {
-                flags: CapabilitiesV107Flags::AVC_DISABLED,
-            },
+            CapabilitySet::V10_7 { flags: CapabilitiesV107Flags::AVC_DISABLED },
         ]);
         assert!(!gfx.open_now(), "the pipeline stays unconfirmed");
         assert!(sent(&mut events).is_empty(), "no confirm is sent");
@@ -845,18 +800,11 @@ pub(crate) mod tests {
     #[test]
     fn a_client_with_h264_only_on_an_older_set_is_confirmed_that_set() {
         let (gfx, server, _events) = advertised(&[
-            CapabilitySet::V10_7 {
-                flags: CapabilitiesV107Flags::AVC_DISABLED,
-            },
-            CapabilitySet::V8_1 {
-                flags: CapabilitiesV81Flags::AVC420_ENABLED,
-            },
+            CapabilitySet::V10_7 { flags: CapabilitiesV107Flags::AVC_DISABLED },
+            CapabilitySet::V8_1 { flags: CapabilitiesV81Flags::AVC420_ENABLED },
         ]);
         assert!(gfx.open_now(), "the pipeline opens");
-        assert!(
-            server.lock().unwrap().supports_avc420(),
-            "on V8.1 with AVC420"
-        );
+        assert!(server.lock().unwrap().supports_avc420(), "on V8.1 with AVC420");
     }
 
     #[tokio::test(start_paused = true)]
@@ -869,18 +817,13 @@ pub(crate) mod tests {
             client_sends(
                 &server,
                 GfxPdu::CapabilitiesAdvertise(CapabilitiesAdvertisePdu::from_typed(&[
-                    CapabilitySet::V10_7 {
-                        flags: CapabilitiesV107Flags::AVC_DISABLED,
-                    },
+                    CapabilitySet::V10_7 { flags: CapabilitiesV107Flags::AVC_DISABLED },
                 ])),
             );
         };
         tokio::join!(gfx.negotiated(), declining);
         gfx.negotiated().await;
-        assert!(
-            start.elapsed() < NEGOTIATION,
-            "waiting screens go on at the decline"
-        );
+        assert!(start.elapsed() < NEGOTIATION, "waiting screens go on at the decline");
         assert!(!gfx.negotiating(), "a declined pipeline is not negotiating");
     }
 
@@ -890,10 +833,7 @@ pub(crate) mod tests {
             flags: CapabilitiesV107Flags::SMALL_CACHE,
         }]);
         let hevc = [0x00, 0x04, 0x00, 0x00];
-        pdu.0.push(RawCapabilitySet::new(
-            CapabilityVersion(0x000B_0200),
-            hevc.to_vec(),
-        ));
+        pdu.0.push(RawCapabilitySet::new(CapabilityVersion(0x000B_0200), hevc.to_vec()));
         pdu.1.push(RawCapabilitySet::new(
             CapabilityVersion(0x0001_0000),
             vec![0x02, 0x00, 0x00, 0x10, 0xab],
@@ -910,15 +850,9 @@ pub(crate) mod tests {
     #[test]
     fn the_offered_line_cuts_unknown_data_at_64_bytes() {
         let mut pdu = CapabilitiesAdvertisePdu(Vec::new(), Vec::new());
-        pdu.0.push(RawCapabilitySet::new(
-            CapabilityVersion(0x0001_0000),
-            vec![0xee; 70],
-        ));
+        pdu.0.push(RawCapabilitySet::new(CapabilityVersion(0x0001_0000), vec![0xee; 70]));
         let line = offered(&pdu);
-        assert!(
-            line.ends_with(&format!("len 70 data {}...", "ee".repeat(64))),
-            "{line}"
-        );
+        assert!(line.ends_with(&format!("len 70 data {}...", "ee".repeat(64))), "{line}");
     }
 
     #[test]
@@ -932,10 +866,7 @@ pub(crate) mod tests {
         for _ in 0..3 {
             assert!(gfx.send(0, Video::Avc420(AU), &whole, 22));
         }
-        assert!(matches!(
-            gfx.prepare(&one((64, 64)), 0, Instant::now()),
-            Prepared::Behind
-        ));
+        assert!(matches!(gfx.prepare(&one((64, 64)), 0, Instant::now()), Prepared::Behind));
         let ids = frame_ids(&sent(&mut events));
         assert_eq!(ids.len(), 3);
         acknowledge(&server, ids[0], 1);
@@ -958,10 +889,7 @@ pub(crate) mod tests {
             assert!(gfx.send(0, Video::Avc420(AU), &whole, 22));
         }
         assert!(
-            matches!(
-                gfx.prepare(&one((64, 64)), 0, start + ACK_DEADLINE / 2),
-                Prepared::Behind
-            ),
+            matches!(gfx.prepare(&one((64, 64)), 0, start + ACK_DEADLINE / 2), Prepared::Behind),
             "a client silent for less than the deadline is waited for"
         );
         assert!(matches!(
@@ -1064,11 +992,7 @@ pub(crate) mod tests {
     }
 
     fn screen(x: i32, y: i32, w: u32, h: u32) -> crate::layout::ScreenRect {
-        crate::layout::ScreenRect {
-            position: (x, y),
-            logical: (w, h),
-            pixels: (w, h),
-        }
+        crate::layout::ScreenRect { position: (x, y), logical: (w, h), pixels: (w, h) }
     }
 
     fn monitor(left: i32, right: i32, bottom: i32, primary: bool) -> Monitor {
@@ -1076,13 +1000,7 @@ pub(crate) mod tests {
             true => MonitorFlags::PRIMARY,
             false => MonitorFlags::empty(),
         };
-        Monitor {
-            left,
-            top: 0,
-            right,
-            bottom,
-            flags,
-        }
+        Monitor { left, top: 0, right, bottom, flags }
     }
 
     /// The reset, then each surface made as (id, width, height) with where it is mapped.
@@ -1111,14 +1029,8 @@ pub(crate) mod tests {
     #[test]
     fn two_screens_open_two_surfaces_mapped_at_their_targets() {
         let (gfx, _server, mut events) = opened();
-        let client = [
-            monitor(0, 2559, 1439, true),
-            monitor(2560, 4479, 1079, false),
-        ];
-        let layout = Layout::new(
-            &[screen(0, 0, 1920, 1200), screen(1920, 0, 1920, 1080)],
-            &client,
-        );
+        let client = [monitor(0, 2559, 1439, true), monitor(2560, 4479, 1079, false)];
+        let layout = Layout::new(&[screen(0, 0, 1920, 1200), screen(1920, 0, 1920, 1080)], &client);
         for screen in [0, 1] {
             assert!(
                 matches!(
@@ -1149,14 +1061,8 @@ pub(crate) mod tests {
     #[test]
     fn a_secondary_at_negative_x_is_reset_where_the_client_has_it_and_mapped_in_the_desktop() {
         let (gfx, _server, mut events) = opened();
-        let client = [
-            monitor(-1920, -1, 1079, false),
-            monitor(0, 2559, 1439, true),
-        ];
-        let layout = Layout::new(
-            &[screen(0, 0, 1920, 1200), screen(1920, 0, 1920, 1080)],
-            &client,
-        );
+        let client = [monitor(-1920, -1, 1079, false), monitor(0, 2559, 1439, true)];
+        let layout = Layout::new(&[screen(0, 0, 1920, 1200), screen(1920, 0, 1920, 1080)], &client);
         gfx.prepare(&layout, 0, Instant::now());
         gfx.prepare(&layout, 1, Instant::now());
         assert_eq!(
@@ -1174,10 +1080,7 @@ pub(crate) mod tests {
     #[test]
     fn a_moved_target_makes_only_its_own_surface_again() {
         let (gfx, _server, mut events) = opened();
-        let client = [
-            monitor(0, 1919, 1079, true),
-            monitor(1920, 3839, 1079, false),
-        ];
+        let client = [monitor(0, 1919, 1079, true), monitor(1920, 3839, 1079, false)];
         let screens = [screen(0, 0, 1920, 1080), screen(1920, 0, 1920, 1080)];
         let before = Layout::new(&screens, &client);
         gfx.prepare(&before, 0, Instant::now());
@@ -1211,10 +1114,7 @@ pub(crate) mod tests {
     #[test]
     fn dropped_surfaces_go_and_the_next_frame_resets_the_graphics() {
         let (gfx, _server, mut events) = opened();
-        let client = [
-            monitor(0, 1919, 1079, true),
-            monitor(1920, 3839, 1079, false),
-        ];
+        let client = [monitor(0, 1919, 1079, true), monitor(1920, 3839, 1079, false)];
         let two = [screen(0, 0, 1920, 1080), screen(1920, 0, 1920, 1080)];
         let before = Layout::new(&two, &client);
         gfx.prepare(&before, 0, Instant::now());
@@ -1242,12 +1142,8 @@ pub(crate) mod tests {
     }
 
     fn last_frame(pdus: &[GfxPdu]) -> &WireToSurface1Pdu {
-        let [
-            ..,
-            GfxPdu::StartFrame(start),
-            GfxPdu::WireToSurface1(w),
-            GfxPdu::EndFrame(end),
-        ] = pdus
+        let [.., GfxPdu::StartFrame(start), GfxPdu::WireToSurface1(w), GfxPdu::EndFrame(end)] =
+            pdus
         else {
             panic!("a frame is StartFrame, WireToSurface1 and EndFrame");
         };
@@ -1259,12 +1155,7 @@ pub(crate) mod tests {
     fn a_one_pixel_column_has_exclusive_edges() {
         let (gfx, _server, mut events) = opened();
         gfx.prepare(&one((1920, 1080)), 0, Instant::now());
-        let column = Rect {
-            x: 1047,
-            y: 10,
-            width: 1,
-            height: 5,
-        };
+        let column = Rect { x: 1047, y: 10, width: 1, height: 5 };
         assert!(gfx.send(0, Video::Avc420(AU), &[column], 22));
         let pdus = sent(&mut events);
         let w = last_frame(&pdus);
@@ -1273,12 +1164,7 @@ pub(crate) mod tests {
         assert_eq!(w.bitmap_data, encode_avc420_bitmap_stream(&[region], AU));
         assert_eq!(
             w.destination_rectangle,
-            ExclusiveRectangle {
-                left: 1047,
-                top: 10,
-                right: 1048,
-                bottom: 15,
-            }
+            ExclusiveRectangle { left: 1047, top: 10, right: 1048, bottom: 15 }
         );
     }
 
@@ -1286,27 +1172,12 @@ pub(crate) mod tests {
     fn overlapping_damage_goes_as_its_bounds_up_to_the_pictures_edge() {
         let (gfx, _server, mut events) = opened();
         gfx.prepare(&one((1920, 1080)), 0, Instant::now());
-        let column = Rect {
-            x: 1047,
-            y: 10,
-            width: 1,
-            height: 5,
-        };
-        let edge = Rect {
-            x: 1900,
-            y: 1070,
-            width: 20,
-            height: 10,
-        };
+        let column = Rect { x: 1047, y: 10, width: 1, height: 5 };
+        let edge = Rect { x: 1900, y: 1070, width: 20, height: 10 };
         assert!(gfx.send(0, Video::Avc420(AU), &[column, edge, column], 22));
         let pdus = sent(&mut events);
         let w = last_frame(&pdus);
-        let bounds = ExclusiveRectangle {
-            left: 1047,
-            top: 10,
-            right: 1920,
-            bottom: 1080,
-        };
+        let bounds = ExclusiveRectangle { left: 1047, top: 10, right: 1920, bottom: 1080 };
         assert_eq!(w.destination_rectangle, bounds);
         let region = Avc420Region::new(1047, 10, 1920, 1080, 22, 100);
         assert_eq!(
@@ -1319,33 +1190,20 @@ pub(crate) mod tests {
     #[test]
     fn an_avc444_frame_carries_lc_and_its_views() {
         use ironrdp_egfx::pdu::{Avc444BitmapStream, CapabilitiesV107Flags};
-        let layouts = [
-            (AuxLayout::V1, Codec1Type::Avc444),
-            (AuxLayout::V2, Codec1Type::Avc444v2),
-        ];
+        let layouts = [(AuxLayout::V1, Codec1Type::Avc444), (AuxLayout::V2, Codec1Type::Avc444v2)];
         for (layout, codec) in layouts {
-            let (gfx, _server, mut events) = opened_with(CapabilitySet::V10_7 {
-                flags: CapabilitiesV107Flags::empty(),
-            });
+            let (gfx, _server, mut events) =
+                opened_with(CapabilitySet::V10_7 { flags: CapabilitiesV107Flags::empty() });
             assert!(matches!(
                 gfx.prepare(&one((64, 64)), 0, Instant::now()),
                 Prepared::Ready { avc444: true, .. }
             ));
-            let block = Rect {
-                x: 16,
-                y: 32,
-                width: 16,
-                height: 16,
-            };
+            let block = Rect { x: 16, y: 32, width: 16, height: 16 };
             let (main, aux) = ([0, 0, 0, 1, 0x65], [0, 0, 0, 1, 0x41]);
             let region = Avc420Region::new(16, 32, 32, 48, 22, 100);
             let first = encode_avc420_bitmap_stream(std::slice::from_ref(&region), &main);
             for (views, lc) in [(Some(&aux[..]), 0), (None, 1)] {
-                let video = Video::Avc444 {
-                    main: &main,
-                    aux: views,
-                    layout,
-                };
+                let video = Video::Avc444 { main: &main, aux: views, layout };
                 assert!(gfx.send(0, video, &[block], 22));
                 let pdus = sent(&mut events);
                 let w = last_frame(&pdus);
@@ -1375,9 +1233,7 @@ pub(crate) mod tests {
         let gfx = Gfx::default();
         let (_bridge, server) = gfx.open();
         let advertise = GfxPdu::CapabilitiesAdvertise(CapabilitiesAdvertisePdu::from_typed(&[
-            CapabilitySet::V8_1 {
-                flags: CapabilitiesV81Flags::AVC420_ENABLED,
-            },
+            CapabilitySet::V8_1 { flags: CapabilitiesV81Flags::AVC420_ENABLED },
         ]));
         let payload = ironrdp_core::encode_vec(&advertise).unwrap();
         server.lock().unwrap().process(0, &payload).unwrap();
@@ -1457,10 +1313,7 @@ pub(crate) mod tests {
     fn two() -> Layout {
         Layout::new(
             &[screen(0, 0, 1920, 1080), screen(1920, 0, 1920, 1080)],
-            &[
-                monitor(0, 1919, 1079, true),
-                monitor(1920, 3839, 1079, false),
-            ],
+            &[monitor(0, 1919, 1079, true), monitor(1920, 3839, 1079, false)],
         )
     }
 
@@ -1507,10 +1360,7 @@ pub(crate) mod tests {
     #[test]
     fn a_surface_made_again_waits_for_a_free_slot() {
         let (gfx, server, mut events) = opened();
-        let client = [
-            monitor(0, 1919, 1079, true),
-            monitor(1920, 3839, 1079, false),
-        ];
+        let client = [monitor(0, 1919, 1079, true), monitor(1920, 3839, 1079, false)];
         let screens = [screen(0, 0, 1920, 1080), screen(1920, 0, 1920, 1080)];
         let before = Layout::new(&screens, &client);
         gfx.prepare(&before, 0, Instant::now());
@@ -1521,10 +1371,7 @@ pub(crate) mod tests {
         }
         let ids = frame_ids(&sent(&mut events));
         let after = Layout::new(&[screens[0], screen(1920, 0, 1920, 1200)], &client);
-        assert!(matches!(
-            gfx.prepare(&after, 1, Instant::now()),
-            Prepared::Behind
-        ));
+        assert!(matches!(gfx.prepare(&after, 1, Instant::now()), Prepared::Behind));
         assert!(sent(&mut events).is_empty(), "the old surface stays");
         acknowledge(&server, ids[0], 0);
         assert!(matches!(

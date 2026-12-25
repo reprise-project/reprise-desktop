@@ -15,9 +15,7 @@ fn anna() -> PasswdEntry {
 }
 
 fn pairs(v: &[(&str, &str)]) -> Vec<(String, String)> {
-    v.iter()
-        .map(|(k, v)| (k.to_string(), v.to_string()))
-        .collect()
+    v.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect()
 }
 
 #[test]
@@ -58,13 +56,7 @@ fn a_greeter_worker_runs_only_for_the_greeter_account() {
     assert!(Mode::Greeter.runs_for(GREETER_USER, None));
     assert!(!Mode::Greeter.runs_for("anna", None));
     assert!(!Mode::Greeter.runs_for("root", Some("root")));
-    for m in [
-        Mode::Login,
-        Mode::Reauth,
-        Mode::Remote,
-        Mode::RemoteNla,
-        Mode::Check,
-    ] {
+    for m in [Mode::Login, Mode::Reauth, Mode::Remote, Mode::RemoteNla, Mode::Check] {
         assert!(m.runs_for("anna", None));
     }
 }
@@ -127,14 +119,8 @@ fn a_secret_prompt_round_trips_over_the_socket() {
     assert_eq!(
         daemon.join().unwrap(),
         [
-            FromWorker::Prompt {
-                kind: AuthKind::Secret,
-                text: "Password:".into()
-            },
-            FromWorker::Prompt {
-                kind: AuthKind::Info,
-                text: "Welcome".into()
-            },
+            FromWorker::Prompt { kind: AuthKind::Secret, text: "Password:".into() },
+            FromWorker::Prompt { kind: AuthKind::Info, text: "Welcome".into() },
         ]
     );
 }
@@ -142,9 +128,7 @@ fn a_secret_prompt_round_trips_over_the_socket() {
 #[test]
 fn cancel_while_prompting_ends_the_conversation() {
     let (worker, mut daemon) = UnixStream::pair().unwrap();
-    worker
-        .set_read_timeout(Some(Duration::from_secs(5)))
-        .unwrap();
+    worker.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
     let mut conv = SocketConverse::stoppable(worker, &NEVER, || {});
     let ended = conv.ended();
     let daemon = std::thread::spawn(move || {
@@ -276,11 +260,7 @@ fn a_worker_leaves_pam_only_at_an_unanswered_login_question() {
     if let Ok(asks_in) = std::env::var(ASKS_IN) {
         run_asking_worker(&asks_in);
     }
-    let start = ToWorker::Start {
-        vt: 7,
-        background: true,
-        interface: None,
-    };
+    let start = ToWorker::Start { vt: 7, background: true, interface: None };
     for (asks_in, sent, want) in [
         ("authenticate", vec![begin(None)], 1),
         ("authenticate", vec![begin(None), answer("guess")], RAN_ON),
@@ -303,11 +283,7 @@ fn worker_messages_round_trip() {
         },
         ToWorker::Answer(Some(Zeroizing::new("pw".into()))),
         ToWorker::Answer(None),
-        ToWorker::Start {
-            vt: 7,
-            background: true,
-            interface: None,
-        },
+        ToWorker::Start { vt: 7, background: true, interface: None },
         ToWorker::Cancel,
     ];
     for m in to {
@@ -315,23 +291,10 @@ fn worker_messages_round_trip() {
         assert_eq!(decode::<ToWorker>(&frame[4..]).unwrap(), m);
     }
     let from = [
-        FromWorker::Prompt {
-            kind: AuthKind::Visible,
-            text: "login:".into(),
-        },
-        FromWorker::Authenticated {
-            user: "anna".into(),
-            uid: 1000,
-            expired: false,
-        },
-        FromWorker::Started {
-            session_id: "3".into(),
-            uid: 1000,
-        },
-        FromWorker::Failed {
-            kind: ErrorKind::Auth,
-            text: "Authentication failure".into(),
-        },
+        FromWorker::Prompt { kind: AuthKind::Visible, text: "login:".into() },
+        FromWorker::Authenticated { user: "anna".into(), uid: 1000, expired: false },
+        FromWorker::Started { session_id: "3".into(), uid: 1000 },
+        FromWorker::Failed { kind: ErrorKind::Auth, text: "Authentication failure".into() },
     ];
     for m in from {
         let frame = encode(&m).unwrap();
@@ -350,25 +313,16 @@ fn an_answer_round_trips_in_hex_under_its_tag() {
     );
     assert_eq!(decode::<ToWorker>(&frame[4..]).unwrap(), sent);
     let none = encode(&ToWorker::Answer(None)).unwrap();
-    assert_eq!(
-        std::str::from_utf8(&none[4..]).unwrap(),
-        r#"{"type":"answer","body":null}"#
-    );
+    assert_eq!(std::str::from_utf8(&none[4..]).unwrap(), r#"{"type":"answer","body":null}"#);
     assert!(decode::<ToWorker>(br#"{"type":"answer","body":"pa\"ss"}"#).is_err());
 }
 
 #[test]
 fn an_account_refusal_carries_pams_text_and_a_failed_password_the_fixed_one() {
-    let err = |code, text: &str| PamError {
-        code,
-        text: text.into(),
-    };
+    let err = |code, text: &str| PamError { code, text: text.into() };
     let expired = || Err(err(13, "User account has expired"));
     let (_, kind, text) = refusal(Ok(()), expired).expect("refused");
-    assert_eq!(
-        (kind, text.as_str()),
-        (ErrorKind::Account, "User account has expired")
-    );
+    assert_eq!((kind, text.as_str()), (ErrorKind::Account, "User account has expired"));
     let (_, kind, text) =
         refusal(Err(err(7, "Authentication failure")), || unreachable!()).expect("refused");
     assert_eq!((kind, text.as_str()), (ErrorKind::Auth, AUTH_FAILED));
@@ -379,19 +333,12 @@ fn an_account_refusal_carries_pams_text_and_a_failed_password_the_fixed_one() {
 fn a_missing_account_is_named_by_pams_user_only() {
     let err = account_of(Some("anna".into()), |_| Ok(None)).unwrap_err();
     assert_eq!(err, "anna has no passwd entry");
-    assert_eq!(
-        account_of(None, |_| unreachable!()).unwrap_err(),
-        "PAM names no user"
-    );
+    assert_eq!(account_of(None, |_| unreachable!()).unwrap_err(), "PAM names no user");
 }
 
 #[test]
 fn authenticated_names_the_account_pam_resolved() {
-    let m = FromWorker::Authenticated {
-        user: "anna".into(),
-        uid: 1000,
-        expired: false,
-    };
+    let m = FromWorker::Authenticated { user: "anna".into(), uid: 1000, expired: false };
     let frame = repriselogin::frame::encode(&m).unwrap();
     assert_eq!(
         std::str::from_utf8(&frame[4..]).unwrap(),
@@ -412,24 +359,14 @@ fn debug_of_an_answer_never_shows_it() {
     assert_eq!(format!("{begin:?}"), "Begin { <redacted> }");
     assert_eq!(format!("{:?}", ToWorker::Answer(None)), "Answer(None)");
     assert_eq!(
-        format!(
-            "{:?}",
-            ToWorker::Start {
-                vt: 7,
-                background: true,
-                interface: None,
-            }
-        ),
+        format!("{:?}", ToWorker::Start { vt: 7, background: true, interface: None }),
         "Start { vt: 7, background: true, interface: None }"
     );
 }
 
 #[test]
 fn session_env_is_exactly_the_listed_variables() {
-    let pam = pairs(&[
-        ("XDG_SESSION_ID", "3"),
-        ("XDG_RUNTIME_DIR", "/run/user/1000"),
-    ]);
+    let pam = pairs(&[("XDG_SESSION_ID", "3"), ("XDG_RUNTIME_DIR", "/run/user/1000")]);
     assert_eq!(
         session_env(&anna(), Mode::Login, pam),
         pairs(&[
@@ -457,10 +394,7 @@ fn the_pam_environment_wins_a_clash() {
 #[test]
 fn the_greeter_gets_no_login_socket_variable() {
     let env = session_env(&anna(), Mode::Greeter, vec![]);
-    assert!(
-        env.iter().all(|(k, _)| k != "REPRISE_LOGIN_SOCKET"),
-        "{env:?}"
-    );
+    assert!(env.iter().all(|(k, _)| k != "REPRISE_LOGIN_SOCKET"), "{env:?}");
     assert_eq!(env.len(), 7);
 }
 
@@ -469,19 +403,13 @@ fn session_argv_runs_the_login_shell() {
     let argv = ["/bin/bash", "-l", "-c", "exec reprise"];
     assert_eq!(session_argv(&anna(), Mode::Login, false), argv);
     assert_eq!(session_argv(&anna(), Mode::Autologin, true), argv);
-    let shell_less = PasswdEntry {
-        shell: String::new(),
-        ..anna()
-    };
+    let shell_less = PasswdEntry { shell: String::new(), ..anna() };
     assert_eq!(session_argv(&shell_less, Mode::Login, false)[0], "/bin/sh");
 }
 
 #[test]
 fn the_greeter_argv_is_reprise_greeter_with_a_socket_only_when_asked() {
-    assert_eq!(
-        session_argv(&anna(), Mode::Greeter, false),
-        ["reprise", "--greeter"]
-    );
+    assert_eq!(session_argv(&anna(), Mode::Greeter, false), ["reprise", "--greeter"]);
     assert_eq!(
         session_argv(&anna(), Mode::Greeter, true),
         ["reprise", "--greeter", "--greeter-socket"]
@@ -499,43 +427,24 @@ fn the_first_executable_on_the_path_wins() {
     }
     let path = format!("{}:{}", local.display(), usr.display());
     assert_eq!(find_program("reprise", &path), Some(usr.join("reprise")));
-    std::fs::set_permissions(
-        local.join("reprise"),
-        std::fs::Permissions::from_mode(0o755),
-    )
-    .unwrap();
+    std::fs::set_permissions(local.join("reprise"), std::fs::Permissions::from_mode(0o755))
+        .unwrap();
     assert_eq!(find_program("reprise", &path), Some(local.join("reprise")));
     assert_eq!(find_program("nothing", &path), None);
-    assert_eq!(
-        find_program("/bin/bash", &path),
-        Some(PathBuf::from("/bin/bash"))
-    );
+    assert_eq!(find_program("/bin/bash", &path), Some(PathBuf::from("/bin/bash")));
 }
 
 #[test]
 fn locale_conf_gives_lang_and_lc_variables() {
     let conf = "# set by localectl\nLANG=de_DE.UTF-8\nLC_TIME=\"en_GB.UTF-8\"\nKEYMAP=de\n\n";
-    assert_eq!(
-        locale_env(conf),
-        pairs(&[("LANG", "de_DE.UTF-8"), ("LC_TIME", "en_GB.UTF-8")])
-    );
+    assert_eq!(locale_env(conf), pairs(&[("LANG", "de_DE.UTF-8"), ("LC_TIME", "en_GB.UTF-8")]));
 }
 
 #[test]
 fn every_session_gets_the_system_locale() {
     let conf = "LANG=de_DE.UTF-8\nLC_TIME=en_GB.UTF-8\n";
-    for mode in [
-        Mode::Greeter,
-        Mode::Login,
-        Mode::Autologin,
-        Mode::Remote,
-        Mode::RemoteNla,
-    ] {
-        let start = Start {
-            vt: 7,
-            background: false,
-            interface: None,
-        };
+    for mode in [Mode::Greeter, Mode::Login, Mode::Autologin, Mode::Remote, Mode::RemoteNla] {
+        let start = Start { vt: 7, background: false, interface: None };
         let vars = pam_vars(mode, start, conf);
         for want in [("LANG", "de_DE.UTF-8"), ("LC_TIME", "en_GB.UTF-8")] {
             assert!(
@@ -554,15 +463,10 @@ fn a_login_screens_interface_is_named_in_the_pam_environment() {
         (Some(Interface::Glass), Some("glass")),
         (None, None),
     ] {
-        let start = Start {
-            vt: 7,
-            background: false,
-            interface,
-        };
+        let start = Start { vt: 7, background: false, interface };
         let vars = pam_vars(Mode::Login, start, "");
-        let named = (vars.iter())
-            .find(|(k, _)| k == "REPRISE_LOGIN_INTERFACE")
-            .map(|(_, v)| v.as_str());
+        let named =
+            (vars.iter()).find(|(k, _)| k == "REPRISE_LOGIN_INTERFACE").map(|(_, v)| v.as_str());
         assert_eq!(named, name, "{interface:?}");
     }
 }
@@ -573,9 +477,7 @@ static NEVER: AtomicBool = AtomicBool::new(false);
 fn a_stop_while_prompting_ends_the_conversation() {
     static STOPPED: AtomicBool = AtomicBool::new(false);
     let (worker, mut daemon) = UnixStream::pair().unwrap();
-    worker
-        .set_read_timeout(Some(Duration::from_millis(20)))
-        .unwrap();
+    worker.set_read_timeout(Some(Duration::from_millis(20))).unwrap();
     let mut conv = SocketConverse::stoppable(worker, &STOPPED, || {});
     let daemon = std::thread::spawn(move || {
         let prompt = read_msg::<FromWorker>(&mut daemon).unwrap();
@@ -593,9 +495,7 @@ fn sigterm_ends_a_blocked_socket_read() {
     use std::os::unix::thread::JoinHandleExt;
     install_stop_handler().unwrap();
     let (worker, daemon) = UnixStream::pair().unwrap();
-    worker
-        .set_read_timeout(Some(Duration::from_millis(100)))
-        .unwrap();
+    worker.set_read_timeout(Some(Duration::from_millis(100))).unwrap();
     let reader = std::thread::spawn(move || read_until_stopped::<ToWorker>(&worker, &STOP));
     std::thread::sleep(Duration::from_millis(50));
     // SAFETY: the thread is alive until joined below; SIGTERM has the stop handler.
@@ -640,24 +540,14 @@ impl Creds for FakeCreds {
 
 #[test]
 fn groups_added_by_setcred_reach_the_session() {
-    let mut creds = FakeCreds {
-        groups: vec![0],
-        added: 990,
-        ..FakeCreds::default()
-    };
-    assert_eq!(
-        establish_creds(&mut creds, &[1000, 998]),
-        Ok(vec![1000, 998, 990])
-    );
+    let mut creds = FakeCreds { groups: vec![0], added: 990, ..FakeCreds::default() };
+    assert_eq!(establish_creds(&mut creds, &[1000, 998]), Ok(vec![1000, 998, 990]));
     assert!(!creds.deleted);
 }
 
 #[test]
 fn a_getgroups_failure_after_setcred_deletes_the_credentials() {
-    let mut creds = FakeCreds {
-        groups_fail: true,
-        ..FakeCreds::default()
-    };
+    let mut creds = FakeCreds { groups_fail: true, ..FakeCreds::default() };
     assert!(establish_creds(&mut creds, &[1000]).is_err());
     assert!(creds.deleted, "pam_setcred's credentials are deleted again");
 }
@@ -674,10 +564,7 @@ fn disposition(sig: c_int) -> libc::sighandler_t {
 #[test]
 fn sigterm_stops_the_worker() {
     install_stop_handler().unwrap();
-    assert_eq!(
-        disposition(libc::SIGTERM),
-        on_stop as extern "C" fn(c_int) as libc::sighandler_t
-    );
+    assert_eq!(disposition(libc::SIGTERM), on_stop as extern "C" fn(c_int) as libc::sighandler_t);
 }
 
 #[test]
@@ -720,11 +607,7 @@ fn the_check_stack_refuses_root_before_its_password() {
         .collect();
     assert_eq!(
         stack,
-        [
-            root,
-            vec!["auth", "include", "system-auth"],
-            vec!["account", "include", "system-auth"]
-        ]
+        [root, vec!["auth", "include", "system-auth"], vec!["account", "include", "system-auth"]]
     );
 }
 
@@ -904,11 +787,7 @@ fn run_login_as(
             groups: Vec::new(),
         })
     };
-    let mut vts = FakeVts {
-        calls: calls.clone(),
-        own_fails,
-        ..FakeVts::default()
-    };
+    let mut vts = FakeVts { calls: calls.clone(), own_fails, ..FakeVts::default() };
     let lookup = |_: &str| Ok(Some(anna()));
     let (status, env) = match login(mode, &mut worker, &NEVER, start, lookup, &mut vts) {
         Login::Done(status) => (Some(status), Vec::new()),
@@ -920,13 +799,7 @@ fn run_login_as(
         sent.push(m);
     }
     let pam = calls.borrow().clone();
-    Ran {
-        status,
-        pam,
-        vts: vts.vts,
-        env,
-        sent,
-    }
+    Ran { status, pam, vts: vts.vts, env, sent }
 }
 
 fn begin(rhost: Option<&str>) -> ToWorker {
@@ -946,11 +819,7 @@ const PASSWORD: Option<(AuthKind, &str)> = Some((AuthKind::Secret, "Password:"))
 
 #[test]
 fn rhost_is_set_for_authentication_and_cleared_before_the_session_opens() {
-    let start = ToWorker::Start {
-        vt: 7,
-        background: true,
-        interface: None,
-    };
+    let start = ToWorker::Start { vt: 7, background: true, interface: None };
     let queued = vec![begin(Some("192.0.2.7")), answer("pw"), start];
     let ran = run_login(Mode::Remote, queued, PASSWORD);
     assert_eq!(ran.status, None, "the session opened: {:?}", ran.sent);
@@ -969,15 +838,8 @@ fn rhost_is_set_for_authentication_and_cleared_before_the_session_opens() {
     assert_eq!(
         ran.sent,
         [
-            FromWorker::Prompt {
-                kind: AuthKind::Secret,
-                text: "Password:".into()
-            },
-            FromWorker::Authenticated {
-                user: "anna".into(),
-                uid: 1000,
-                expired: false
-            }
+            FromWorker::Prompt { kind: AuthKind::Secret, text: "Password:".into() },
+            FromWorker::Authenticated { user: "anna".into(), uid: 1000, expired: false }
         ],
         "a remote login relays its prompt as a console one does"
     );
@@ -985,78 +847,43 @@ fn rhost_is_set_for_authentication_and_cleared_before_the_session_opens() {
 
 #[test]
 fn a_background_start_never_activates_the_vt() {
-    let start = |background| ToWorker::Start {
-        vt: 7,
-        background,
-        interface: None,
-    };
+    let start = |background| ToWorker::Start { vt: 7, background, interface: None };
     let queued = vec![begin(Some("192.0.2.7")), answer("pw"), start(true)];
     let ran = run_login(Mode::Remote, queued, PASSWORD);
     assert_eq!(ran.status, None);
     assert_eq!(ran.vts, ["hold(7)"]);
-    let console = run_login(
-        Mode::Login,
-        vec![begin(None), answer("pw"), start(false)],
-        PASSWORD,
-    );
+    let console = run_login(Mode::Login, vec![begin(None), answer("pw"), start(false)], PASSWORD);
     assert_eq!(console.vts, ["hold(7)", "activate_and_wait(7)"]);
     let marker = (BACKGROUND_ENV.to_owned(), "1".to_owned());
-    assert!(
-        ran.env.contains(&marker),
-        "the session's compositor starts locked"
-    );
+    assert!(ran.env.contains(&marker), "the session's compositor starts locked");
     assert!(!console.env.contains(&marker));
     let others: Vec<_> = ran.env.iter().filter(|e| **e != marker).cloned().collect();
-    assert_eq!(
-        others, console.env,
-        "a background session's tty and XDG variables"
-    );
+    assert_eq!(others, console.env, "a background session's tty and XDG variables");
     for want in [
         ("PAM_TTY", "tty7"),
         ("XDG_VTNR", "7"),
         ("XDG_SESSION_CLASS", "user"),
         ("XDG_SESSION_TYPE", "wayland"),
     ] {
-        assert!(
-            ran.env.contains(&(want.0.into(), want.1.into())),
-            "{want:?}"
-        );
+        assert!(ran.env.contains(&(want.0.into(), want.1.into())), "{want:?}");
     }
 }
 
 #[test]
 fn the_worker_owns_the_vt_once_the_session_opened() {
-    let start = ToWorker::Start {
-        vt: 7,
-        background: false,
-        interface: None,
-    };
-    let ran = run_login(
-        Mode::Login,
-        vec![begin(None), answer("pw"), start],
-        PASSWORD,
-    );
+    let start = ToWorker::Start { vt: 7, background: false, interface: None };
+    let ran = run_login(Mode::Login, vec![begin(None), answer("pw"), start], PASSWORD);
     assert_eq!(ran.status, None, "the session opened: {:?}", ran.sent);
     assert_eq!(
         ran.pam,
-        [
-            "authenticate",
-            "acct_mgmt",
-            "setcred",
-            "open_session",
-            "own"
-        ],
+        ["authenticate", "acct_mgmt", "setcred", "open_session", "own"],
         "no process a session module forks gets the VT as its terminal"
     );
 }
 
 #[test]
 fn a_vt_the_worker_cannot_own_closes_the_session() {
-    let start = ToWorker::Start {
-        vt: 7,
-        background: true,
-        interface: None,
-    };
+    let start = ToWorker::Start { vt: 7, background: true, interface: None };
     let queued = vec![begin(Some("192.0.2.7")), answer("pw"), start];
     let ran = run_login_with(Mode::Remote, queued, PASSWORD, true);
     assert_eq!(ran.status, Some(1));
@@ -1065,13 +892,7 @@ fn a_vt_the_worker_cannot_own_closes_the_session() {
         ["open_session", "own", "close_session", "delete_cred"]
     );
     assert!(
-        matches!(
-            ran.sent.last(),
-            Some(FromWorker::Failed {
-                kind: ErrorKind::Failed,
-                ..
-            })
-        ),
+        matches!(ran.sent.last(), Some(FromWorker::Failed { kind: ErrorKind::Failed, .. })),
         "{:?}",
         ran.sent
     );
@@ -1083,44 +904,23 @@ fn a_remote_nla_worker_relays_no_prompt() {
     assert_eq!(ran.status, Some(1));
     assert_eq!(
         ran.sent,
-        [FromWorker::Failed {
-            kind: ErrorKind::Refused,
-            text: REFUSED_PROMPT.into()
-        }]
+        [FromWorker::Failed { kind: ErrorKind::Refused, text: REFUSED_PROMPT.into() }]
     );
-    assert_eq!(
-        ran.pam,
-        [r#"set_item_rhost(Some("192.0.2.7"))"#, "authenticate"]
-    );
+    assert_eq!(ran.pam, [r#"set_item_rhost(Some("192.0.2.7"))"#, "authenticate"]);
 }
 
 #[test]
 fn a_check_worker_ends_after_authenticated_and_opens_nothing() {
-    let start = ToWorker::Start {
-        vt: 7,
-        background: false,
-        interface: None,
-    };
-    let ran = run_login(
-        Mode::Check,
-        vec![begin(None), answer("pw"), start],
-        PASSWORD,
-    );
+    let start = ToWorker::Start { vt: 7, background: false, interface: None };
+    let ran = run_login(Mode::Check, vec![begin(None), answer("pw"), start], PASSWORD);
     assert_eq!(ran.status, Some(0));
     assert_eq!(ran.pam, ["authenticate", "acct_mgmt"]);
     assert!(ran.vts.is_empty(), "{:?}", ran.vts);
     assert_eq!(
         ran.sent,
         [
-            FromWorker::Prompt {
-                kind: AuthKind::Secret,
-                text: "Password:".into()
-            },
-            FromWorker::Authenticated {
-                user: "anna".into(),
-                uid: 1000,
-                expired: false
-            }
+            FromWorker::Prompt { kind: AuthKind::Secret, text: "Password:".into() },
+            FromWorker::Authenticated { user: "anna".into(), uid: 1000, expired: false }
         ]
     );
 }
@@ -1137,10 +937,7 @@ fn pty_slave() -> (std::os::fd::OwnedFd, CString) {
     unsafe {
         assert_eq!(libc::grantpt(master.as_raw_fd()), 0);
         assert_eq!(libc::unlockpt(master.as_raw_fd()), 0);
-        assert_eq!(
-            libc::ptsname_r(master.as_raw_fd(), name.as_mut_ptr(), name.len()),
-            0
-        );
+        assert_eq!(libc::ptsname_r(master.as_raw_fd(), name.as_mut_ptr(), name.len()), 0);
     }
     // SAFETY: ptsname_r wrote a NUL-terminated path into `name`.
     let slave = unsafe { std::ffi::CStr::from_ptr(name.as_ptr()) }.to_owned();
@@ -1201,11 +998,7 @@ fn in_child(body: impl FnOnce() -> c_int) -> c_int {
 #[test]
 fn only_owning_the_vt_makes_the_worker_deaf_to_its_signals() {
     let (_master, slave) = pty_slave();
-    let ignored = || {
-        TERMINAL_SIGNALS
-            .iter()
-            .all(|&sig| disposition(sig) == libc::SIG_IGN)
-    };
+    let ignored = || TERMINAL_SIGNALS.iter().all(|&sig| disposition(sig) == libc::SIG_IGN);
     let code = in_child(|| {
         // A shell's background job starts with SIGINT and SIGQUIT ignored; start from defaults.
         for sig in TERMINAL_SIGNALS {
@@ -1220,10 +1013,7 @@ fn only_owning_the_vt_makes_the_worker_deaf_to_its_signals() {
             return 3;
         }
         // PAM's session modules run here, and their helpers inherit the dispositions.
-        if TERMINAL_SIGNALS
-            .iter()
-            .any(|&sig| disposition(sig) == libc::SIG_IGN)
-        {
+        if TERMINAL_SIGNALS.iter().any(|&sig| disposition(sig) == libc::SIG_IGN) {
             return 4;
         }
         // SAFETY: open takes `slave`, made before the fork; the fd is new and owned by `held`.
@@ -1293,11 +1083,7 @@ fn no_process_outside_the_worker_can_claim_its_vt() {
 
 #[test]
 fn a_resume_or_remote_check_reports_an_expired_password_and_a_new_login_changes_it() {
-    let authed = |expired| FromWorker::Authenticated {
-        user: "anna".into(),
-        uid: 1000,
-        expired,
-    };
+    let authed = |expired| FromWorker::Authenticated { user: "anna".into(), uid: 1000, expired };
     for (mode, rhost, prompt) in [
         (Mode::Reauth, None, PASSWORD),
         (Mode::Remote, Some("192.0.2.7"), PASSWORD),
@@ -1305,11 +1091,7 @@ fn a_resume_or_remote_check_reports_an_expired_password_and_a_new_login_changes_
     ] {
         let queued = vec![begin(rhost), answer("pw")];
         let ran = run_login_as(mode, queued, prompt, false, true);
-        assert!(
-            !ran.pam.contains(&"chauthtok".into()),
-            "{mode:?}: {:?}",
-            ran.pam
-        );
+        assert!(!ran.pam.contains(&"chauthtok".into()), "{mode:?}: {:?}", ran.pam);
         assert_eq!(ran.sent.last(), Some(&authed(true)), "{mode:?}");
         assert!(!ran.sent.contains(&FromWorker::Changing), "{mode:?}");
     }

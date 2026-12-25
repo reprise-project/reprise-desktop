@@ -129,13 +129,7 @@ impl Security {
             true => Item::Disconnect,
             false => Item::SwitchUser,
         };
-        [
-            Item::Lock,
-            second,
-            Item::LogOff,
-            Item::Password,
-            Item::TaskManager,
-        ]
+        [Item::Lock, second, Item::LogOff, Item::Password, Item::TaskManager]
     }
 
     pub fn live(&self, part: Part) -> bool {
@@ -198,9 +192,7 @@ impl Security {
 
     /// `None` is off the page's parts.
     pub fn hover(&mut self, part: Option<Part>) -> Event {
-        let lit = part
-            .filter(|&p| self.live(p))
-            .map(|p| (p, Interaction::Hot));
+        let lit = part.filter(|&p| self.live(p)).map(|p| (p, Interaction::Hot));
         if lit == self.lit {
             return Event::None;
         }
@@ -256,26 +248,18 @@ pub struct SecurityLayout {
 
 impl SecurityLayout {
     pub fn rect(&self, part: Part) -> Option<Rect> {
-        (self.parts.iter())
-            .find(|(p, _)| *p == part)
-            .map(|&(_, r)| r)
+        (self.parts.iter()).find(|(p, _)| *p == part).map(|&(_, r)| r)
     }
 }
 
 pub fn hit(l: &SecurityLayout, x: i32, y: i32) -> Option<Part> {
-    (l.parts.iter())
-        .find(|(_, r)| r.contains(x, y))
-        .map(|&(p, _)| p)
+    (l.parts.iter()).find(|(_, r)| r.contains(x, y)).map(|&(p, _)| p)
 }
 
 /// Greyed buttons are disabled. Returns the focused one's id.
 pub fn access(m: &Security, l: &SecurityLayout, tree: &mut Tree, parent: NodeId) -> Option<NodeId> {
     let parent = match l.dialog {
-        Some(r) => tree.push(
-            parent,
-            "dialog",
-            ax::titled(Role::Dialog, r, &text::title()),
-        ),
+        Some(r) => tree.push(parent, "dialog", ax::titled(Role::Dialog, r, &text::title())),
         None => parent,
     };
     let mut focus = None;

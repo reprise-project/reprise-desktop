@@ -96,11 +96,7 @@ impl Hosts {
         for (ip, name) in self.answers.1.try_iter() {
             self.asked.remove(&ip);
             fresh.insert(ip);
-            let ttl = if name.is_some() {
-                FOUND_TTL
-            } else {
-                FAILED_TTL
-            };
+            let ttl = if name.is_some() { FOUND_TTL } else { FAILED_TTL };
             self.known.insert(ip, (name, now + ttl));
         }
         if self.known.len() > KEEP {
@@ -299,10 +295,7 @@ mod tests {
             "a failed lookup just answered stays, though it goes stale first"
         );
         let first: IpAddr = "10.0.0.0".parse().unwrap();
-        assert!(
-            !h.known.contains_key(&first),
-            "the earliest to go stale went"
-        );
+        assert!(!h.known.contains_key(&first), "the earliest to go stale went");
     }
 
     #[test]
@@ -312,9 +305,6 @@ mod tests {
         h.queue = Some(tx);
         let ip: IpAddr = "198.51.100.7".parse().unwrap();
         h.name(ip, Instant::now());
-        assert!(
-            !h.asked.contains(&ip),
-            "the address is left to the next reading"
-        );
+        assert!(!h.asked.contains(&ip), "the address is left to the next reading");
     }
 }

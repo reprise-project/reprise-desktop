@@ -49,10 +49,7 @@ fn every_screen_change_is_noted_with_its_change() {
     m.click(Part::MessageOk);
     assert_eq!(change(&mut m), Some(Change::MessageOk));
     m.sent();
-    m.ask(Prompt {
-        text: "Code:".into(),
-        echo: true,
-    });
+    m.ask(Prompt { text: "Code:".into(), echo: true });
     m.take_motion();
     m.set_busy(true);
     assert_eq!(change(&mut m), Some(Change::Busy));
@@ -75,10 +72,7 @@ fn an_ask_after_the_password_is_noted() {
     m.click(Part::Tile(0));
     m.sent();
     m.take_motion();
-    m.ask(Prompt {
-        text: "Code:".into(),
-        echo: false,
-    });
+    m.ask(Prompt { text: "Code:".into(), echo: false });
     assert_eq!(change(&mut m), Some(Change::Ask));
 }
 
@@ -144,10 +138,7 @@ fn an_echoed_answer_is_left_out_of_the_screen_before() {
     let mut m = tiles();
     m.click(Part::Tile(0));
     m.sent();
-    m.ask(Prompt {
-        text: "Code:".into(),
-        echo: true,
-    });
+    m.ask(Prompt { text: "Code:".into(), echo: true });
     m.take_motion();
     m.key(LogonKey::Text("4711"));
     m.sent();

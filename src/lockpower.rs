@@ -148,10 +148,9 @@ pub fn alone() -> bool {
 /// True also when the file can't be read.
 fn autologin(path: &Path) -> bool {
     match std::fs::read_to_string(path) {
-        Ok(text) => (repriselogin::machine::MachineConfig::parse(&text).0)
-            .login
-            .autologin_user
-            .is_some(),
+        Ok(text) => {
+            (repriselogin::machine::MachineConfig::parse(&text).0).login.autologin_user.is_some()
+        }
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => false,
         Err(e) => {
             log::warn!("lock: {}: {e}", path.display());

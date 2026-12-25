@@ -12,14 +12,7 @@ fn a_check_boxs_focus_ring_at_scale_two_spans_the_scaled_label() {
     let right = |s: i32| {
         let mut c = Canvas::new(600, 80);
         c.fill_rect(c.bounds(), cs.button_face);
-        draw(
-            &mut c,
-            &text,
-            &classic_paint(cs, s),
-            &f,
-            true,
-            11 * s as u32,
-        );
+        draw(&mut c, &text, &classic_paint(cs, s), &f, true, 11 * s as u32);
         (0..600)
             .rev()
             .find(|&x| (0..80).any(|y| c.get(x, y) != cs.button_face.argb()))
@@ -74,19 +67,11 @@ fn a_disabled_trackbar_is_not_a_tab_stop() {
     let mut tb = TrackBar::new(5, 10);
     tb.enabled = false;
     let f = Form::new(vec![
-        Item::new(
-            "t",
-            Rect::new(10, 10, 71, trackbar::HEIGHT),
-            Control::TrackBar(tb),
-        ),
+        Item::new("t", Rect::new(10, 10, 71, trackbar::HEIGHT), Control::TrackBar(tb)),
         Item::new(
             "ok",
             Rect::new(10, 50, 75, 23),
-            Control::Button {
-                label: "OK".into(),
-                enabled: true,
-                default: true,
-            },
+            Control::Button { label: "OK".into(), enabled: true, default: true },
         ),
     ]);
     assert_eq!(f.focus, Some(1), "the trackbar is skipped");
@@ -100,26 +85,17 @@ fn an_editing_key_outside_a_field_drives_the_control_it_stood_for() {
     rich.focus_id("combo");
     assert_eq!(flat.key(Key::Right), Event::Changed("combo"));
     assert_eq!(
-        rich.key(Key::Edit(EditKey::Right {
-            select: false,
-            word: false
-        })),
+        rich.key(Key::Edit(EditKey::Right { select: false, word: false })),
         Event::Changed("combo")
     );
     assert_eq!(flat.key(Key::Left), Event::Changed("combo"));
     assert_eq!(
-        rich.key(Key::Edit(EditKey::Left {
-            select: false,
-            word: false
-        })),
+        rich.key(Key::Edit(EditKey::Left { select: false, word: false })),
         Event::Changed("combo")
     );
     assert_eq!(flat, rich, "the degrade left the form in the same state");
     // An editing key with no dialog meaning stays dropped.
-    assert_eq!(
-        rich.key(Key::Edit(EditKey::Delete { word: false })),
-        Event::None
-    );
+    assert_eq!(rich.key(Key::Edit(EditKey::Delete { word: false })), Event::None);
 }
 
 #[test]
@@ -131,10 +107,7 @@ fn an_editing_key_reaches_an_open_drop_list() {
     flat.key(Key::Drop);
     rich.key(Key::Drop);
     assert_eq!(flat.key(Key::End), Event::Redraw);
-    assert_eq!(
-        rich.key(Key::Edit(EditKey::End { select: false })),
-        Event::Redraw
-    );
+    assert_eq!(rich.key(Key::Edit(EditKey::End { select: false })), Event::Redraw);
     assert!(
         matches!(&rich.items[1].control, Control::Combo(c) if c.open == Some(2)),
         "End walked the open list to its last row"
@@ -149,10 +122,7 @@ fn tab_walks_the_focusable_items_and_keys_reach_the_focused_one() {
     assert_eq!(f.key(Key::Tab { back: false }), Event::Redraw);
     assert_eq!(f.focus, Some(2));
     assert_eq!(f.key(Key::Space), Event::Changed("check"));
-    assert!(matches!(
-        f.items[2].control,
-        Control::Check { checked: true, .. }
-    ));
+    assert!(matches!(f.items[2].control, Control::Check { checked: true, .. }));
     assert_eq!(f.key(Key::Tab { back: true }), Event::Redraw);
     assert_eq!(f.key(Key::Down), Event::Changed("combo"));
     assert_eq!(f.key(Key::Drop), Event::Redraw);
@@ -178,13 +148,7 @@ fn tab_walks_the_focusable_items_and_keys_reach_the_focused_one() {
 #[test]
 fn a_spinner_takes_a_right_press_and_the_clipboard_keys() {
     let mut f = form();
-    let at = |at| {
-        Some(Hit {
-            item: 3,
-            part: Part::UpDown(updown::Hit::Edit(at)),
-            x: 0,
-        })
-    };
+    let at = |at| Some(Hit { item: 3, part: Part::UpDown(updown::Hit::Edit(at)), x: 0 });
     assert_eq!(f.right_press(at(1)), Event::Redraw);
     assert_eq!(f.focus, Some(3), "the press focuses the spinner");
     assert_eq!(
@@ -202,11 +166,7 @@ fn a_spinner_takes_a_right_press_and_the_clipboard_keys() {
     f.key(Key::Edit(EditKey::Paste));
     assert_eq!(f.paste(" 42\n".into()), Event::Changed("spin"));
     assert_eq!(spin(&f).value(), 42);
-    assert_eq!(
-        f.paste("abc".into()),
-        Event::Redraw,
-        "only a number goes in"
-    );
+    assert_eq!(f.paste("abc".into()), Event::Redraw, "only a number goes in");
     assert_eq!(spin(&f).value(), 42);
     assert_eq!(f.key(Key::Edit(EditKey::Undo)), Event::Changed("spin"));
     assert_eq!(spin(&f).shown(), "");
@@ -247,10 +207,7 @@ fn tabbing_into_a_spinner_selects_its_number() {
     let ins = |s: &str| Key::Edit(EditKey::Insert(s.into()));
     assert_eq!(f.key(ins("5")), Event::Changed("spin"));
     assert_eq!(f.key(ins("7")), Event::Changed("spin"));
-    let left = EditKey::Left {
-        select: false,
-        word: false,
-    };
+    let left = EditKey::Left { select: false, word: false };
     assert_eq!(f.key(Key::Edit(left)), Event::Redraw);
     assert_eq!(f.key(ins("1")), Event::Changed("spin"));
     assert_eq!(spin(&f).shown(), "517");
@@ -326,11 +283,7 @@ fn a_rule_is_a_solid_shadow_rect_nothing_can_hit() {
     let theme = Theme::default();
     let text = TextRenderer::load(&FontConfig::default());
     let cs = &theme.colors;
-    let f = Form::new(vec![Item::new(
-        "rule",
-        Rect::new(20, 10, 2, 16),
-        Control::Rule,
-    )]);
+    let f = Form::new(vec![Item::new("rule", Rect::new(20, 10, 2, 16), Control::Rule)]);
     let mut c = Canvas::new(60, 40);
     c.fill_rect(c.bounds(), cs.button_face);
     draw(&mut c, &text, &classic_paint(cs, 1), &f, false, 11);
@@ -359,13 +312,9 @@ fn draws_focus_and_the_default_ring() {
     assert_eq!(c2.get(90, 115), cs.button_text.argb());
     assert_eq!(c2.get(10, 115), cs.button_hilight.argb());
     // Without cues the ring stays and the dots go.
-    let ring = Rect::new(
-        90,
-        110,
-        crate::classic::widgets::BUTTON_W,
-        crate::classic::widgets::BUTTON_H,
-    )
-    .inset(4);
+    let ring =
+        Rect::new(90, 110, crate::classic::widgets::BUTTON_W, crate::classic::widgets::BUTTON_H)
+            .inset(4);
     let dotted =
         |c: &Canvas| (ring.x..ring.right()).any(|x| c.get(x, ring.y) == cs.button_text.argb());
     assert!(dotted(&c2), "with cues Cancel is dotted");
@@ -380,14 +329,7 @@ fn draws_focus_and_the_default_ring() {
 fn hidden_access_keys_drop_only_the_underline_in_every_look() {
     use crate::interface::Interface;
     let text = TextRenderer::load(&FontConfig::default());
-    const LABELS: [&str; 6] = [
-        "&Name:",
-        "&Group",
-        "&Check",
-        "&Radio",
-        "&Browse...",
-        "&Greyed",
-    ];
+    const LABELS: [&str; 6] = ["&Name:", "&Group", "&Check", "&Radio", "&Browse...", "&Greyed"];
     // Only the label at `marked` keeps its access key.
     let form = |marked: usize| {
         let l = |k: usize| match k == marked {
@@ -406,10 +348,7 @@ fn hidden_access_keys_drop_only_the_underline_in_every_look() {
     for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
         let theme = crate::interfaces::theme_for(i);
         let drawn = |f: &Form, keys: bool| {
-            let p = Paint {
-                access_keys: keys,
-                ..theme.paint()
-            };
+            let p = Paint { access_keys: keys, ..theme.paint() };
             let mut c = Canvas::new(200, 130);
             c.fill_rect(c.bounds(), p.cs.button_face);
             draw(&mut c, &text, &p, f, false, 11);
@@ -460,47 +399,29 @@ fn an_edit_fills_by_its_state_and_blinks_only_when_focused() {
     f.caret = true;
     f.focus_id("ok");
     let c = shot(&f);
-    assert_eq!(
-        c.get(caret_x, caret_y),
-        cs.window.argb(),
-        "an unfocused field does not blink"
-    );
+    assert_eq!(c.get(caret_x, caret_y), cs.window.argb(), "an unfocused field does not blink");
     if let Control::Edit { enabled, .. } = &mut f.items[1].control {
         *enabled = false;
     }
     f.focus = Some(1);
     let c = shot(&f);
     assert_eq!(c.get(fill_x, fill_y), cs.button_face.argb());
-    assert_eq!(
-        c.get(caret_x, caret_y),
-        cs.button_face.argb(),
-        "a disabled field does not blink"
-    );
+    assert_eq!(c.get(caret_x, caret_y), cs.button_face.argb(), "a disabled field does not blink");
 }
 
 #[test]
 fn a_list_box_takes_type_ahead_and_a_double_click_is_the_default() {
-    let names = ["Write", "Notepad", "Picture Editor"]
-        .iter()
-        .map(|s| s.to_string())
-        .collect();
+    let names = ["Write", "Notepad", "Picture Editor"].iter().map(|s| s.to_string()).collect();
     let mut f = Form::new(vec![
         Item::new(
             "apps",
             Rect::new(10, 10, 100, 60),
-            Control::ListBox {
-                list: ListBox::new(names, Some(0)),
-                icons: vec![None; 3],
-            },
+            Control::ListBox { list: ListBox::new(names, Some(0)), icons: vec![None; 3] },
         ),
         Item::new(
             "ok",
             Rect::new(10, 80, 75, 23),
-            Control::Button {
-                label: "OK".into(),
-                enabled: true,
-                default: true,
-            },
+            Control::Button { label: "OK".into(), enabled: true, default: true },
         ),
     ]);
     f.focus_id("apps");
@@ -521,18 +442,12 @@ fn a_list_box_takes_type_ahead_and_a_double_click_is_the_default() {
 /// Pictures over two check boxes whose access keys are o and l, the list holding the keyboard.
 fn pictures(checks: &[bool]) -> Form {
     let names = ["Dunes", "Blue Hour", "Blue Hills"].map(String::from);
-    let list = ListBox {
-        checks: checks.to_vec(),
-        ..ListBox::new(names.to_vec(), Some(0))
-    };
+    let list = ListBox { checks: checks.to_vec(), ..ListBox::new(names.to_vec(), Some(0)) };
     let mut f = Form::new(vec![
         Item::new(
             "pictures",
             Rect::new(10, 10, 100, 60),
-            Control::ListBox {
-                list,
-                icons: vec![None; 3],
-            },
+            Control::ListBox { list, icons: vec![None; 3] },
         ),
         Item::check("clock", 10, 80, "Cl&ock"),
         Item::check("lock", 10, 100, "&Lock"),
@@ -600,10 +515,7 @@ fn a_list_box_with_the_keyboard_marks_its_first_row_and_down_picks_it() {
         Item::new(
             "apps",
             Rect::new(10, 10, 120, 60),
-            Control::ListBox {
-                list: ListBox::new(names, None),
-                icons: Vec::new(),
-            },
+            Control::ListBox { list: ListBox::new(names, None), icons: Vec::new() },
         ),
         Item::button("ok", Rect::new(10, 80, 75, 23), "OK", true, false),
     ]);
@@ -625,36 +537,20 @@ fn a_list_box_with_the_keyboard_marks_its_first_row_and_down_picks_it() {
         f.focus_id("apps");
         let hidden = shot(&f, false);
         let marked = shot(&f, true);
-        assert!(
-            same(&away, &hidden, first),
-            "{i:?}: no mark without the cues"
-        );
-        assert!(
-            !same(&hidden, &marked, first),
-            "{i:?}: the first row is marked"
-        );
-        assert!(
-            same(&hidden, &marked, lower),
-            "{i:?}: the other rows are not"
-        );
+        assert!(same(&away, &hidden, first), "{i:?}: no mark without the cues");
+        assert!(!same(&hidden, &marked, first), "{i:?}: the first row is marked");
+        assert!(same(&hidden, &marked, lower), "{i:?}: the other rows are not");
     }
     assert_eq!(f.key(Key::Down), Event::Changed("apps"));
-    let Control::ListBox { list, .. } = &f.items[0].control else {
-        unreachable!()
-    };
-    assert_eq!(
-        list.selected,
-        Some(0),
-        "the first Down picks the marked row"
-    );
+    let Control::ListBox { list, .. } = &f.items[0].control else { unreachable!() };
+    assert_eq!(list.selected, Some(0), "the first Down picks the marked row");
 }
 
 #[test]
 fn a_name_typed_on_a_tree_picks_its_row_and_fires_no_access_key() {
     use crate::controls::treeview::{self, Node, TreeView};
-    let roots = ["Accessories", "Control Panel", "Control Room"]
-        .map(|n| Node::new(n, false))
-        .to_vec();
+    let roots =
+        ["Accessories", "Control Panel", "Control Room"].map(|n| Node::new(n, false)).to_vec();
     let mut f = Form::new(vec![
         Item::new(
             "tree",
@@ -664,9 +560,8 @@ fn a_name_typed_on_a_tree_picks_its_row_and_fires_no_access_key() {
         Item::button("ok", Rect::new(10, 80, 75, 23), "&OK", true, false),
     ]);
     f.set_focus(Some(0));
-    let evs: Vec<Event> = ("control r".chars())
-        .map(|ch| f.key(Key::Edit(EditKey::Insert(ch.to_string()))))
-        .collect();
+    let evs: Vec<Event> =
+        ("control r".chars()).map(|ch| f.key(Key::Edit(EditKey::Insert(ch.to_string())))).collect();
     assert!(!evs.contains(&Event::Pressed("ok")), "{evs:?}");
     assert_eq!(evs.last(), Some(&Event::Changed("tree")));
     match &f.items[0].control {
@@ -680,9 +575,7 @@ fn a_tree_with_the_keyboard_marks_its_first_row_and_down_picks_it() {
     use crate::controls::treeview::{self, Node, TreeView};
     use crate::interface::Interface;
     let text = TextRenderer::load(&FontConfig::default());
-    let roots = ["Programs", "Accessories", "Games"]
-        .map(|n| Node::new(n, false))
-        .to_vec();
+    let roots = ["Programs", "Accessories", "Games"].map(|n| Node::new(n, false)).to_vec();
     let mut f = Form::new(vec![
         Item::new(
             "tree",
@@ -713,34 +606,18 @@ fn a_tree_with_the_keyboard_marks_its_first_row_and_down_picks_it() {
         f.focus_id("tree");
         let hidden = shot(&f, false);
         let marked = shot(&f, true);
-        assert!(
-            same(&away, &hidden, first),
-            "{i:?}: no mark without the cues"
-        );
-        assert!(
-            !same(&hidden, &marked, first),
-            "{i:?}: the first row is marked"
-        );
-        assert!(
-            same(&hidden, &marked, lower),
-            "{i:?}: the other rows are not"
-        );
+        assert!(same(&away, &hidden, first), "{i:?}: no mark without the cues");
+        assert!(!same(&hidden, &marked, first), "{i:?}: the first row is marked");
+        assert!(same(&hidden, &marked, lower), "{i:?}: the other rows are not");
         let unpicked = tree(&f);
         assert_eq!(f.key(Key::Down), Event::Changed("tree"));
-        assert_eq!(
-            tree(&f).selected,
-            Some(vec![0]),
-            "{i:?}: the first Down picks the marked row"
-        );
+        assert_eq!(tree(&f).selected, Some(vec![0]), "{i:?}: the first Down picks the marked row");
         f.focus_id("ok");
         let keyed = shot(&f, true);
         if let Control::Tree(tv) = &mut f.items[0].control {
             tv.focus_ring = false;
         }
-        assert!(
-            same(&keyed, &shot(&f, true), first),
-            "{i:?}: no mark once Tab moves on"
-        );
+        assert!(same(&keyed, &shot(&f, true), first), "{i:?}: no mark once Tab moves on");
         f.items[0].control = Control::Tree(unpicked);
     }
 }
@@ -752,10 +629,7 @@ fn a_greyed_list_box_takes_no_focus_click_wheel_or_tab() {
         Item::new(
             "rows",
             Rect::new(10, 10, 100, 60),
-            Control::ListBox {
-                list: ListBox::new(names, Some(0)),
-                icons: Vec::new(),
-            },
+            Control::ListBox { list: ListBox::new(names, Some(0)), icons: Vec::new() },
         ),
         Item::check("wrap", 10, 80, "Wrap"),
     ]);
@@ -777,11 +651,7 @@ fn a_greyed_list_box_takes_no_focus_click_wheel_or_tab() {
     assert_eq!(f.focus(), Some(1), "Tab passes over the greyed list");
     f.set_enabled("rows", true);
     f.key(Key::Tab { back: false });
-    assert_eq!(
-        f.focus(),
-        Some(0),
-        "the list takes the focus again once live"
-    );
+    assert_eq!(f.focus(), Some(0), "the list takes the focus again once live");
 }
 
 #[test]
@@ -790,41 +660,24 @@ fn a_readers_focus_moves_to_a_button_or_check_box_without_acting() {
         Item::new(
             "wrap",
             Rect::new(10, 10, 100, 17),
-            Control::Check {
-                label: "Wrap".into(),
-                checked: false,
-                enabled: true,
-                mixed: None,
-            },
+            Control::Check { label: "Wrap".into(), checked: false, enabled: true, mixed: None },
         ),
         Item::new(
             "ok",
             Rect::new(10, 40, 75, 23),
-            Control::Button {
-                label: "OK".into(),
-                enabled: true,
-                default: true,
-            },
+            Control::Button { label: "OK".into(), enabled: true, default: true },
         ),
         Item::new(
             "off",
             Rect::new(10, 70, 75, 23),
-            Control::Button {
-                label: "Apply".into(),
-                enabled: false,
-                default: false,
-            },
+            Control::Button { label: "Apply".into(), enabled: false, default: false },
         ),
     ]);
     f.focus_id("wrap");
     assert_eq!(f.focus_at(40, 50, &tr(), PX), Event::Redraw);
     assert_eq!(f.focus(), Some(1));
     assert_eq!(f.focus_at(40, 50, &tr(), PX), Event::None, "already there");
-    assert_eq!(
-        f.focus_at(40, 80, &tr(), PX),
-        Event::None,
-        "a greyed button"
-    );
+    assert_eq!(f.focus_at(40, 80, &tr(), PX), Event::None, "a greyed button");
     assert_eq!(f.focus(), Some(1));
     assert_eq!(f.focus_at(14, 18, &tr(), PX), Event::Redraw);
     assert_eq!(f.focus(), Some(0));
@@ -840,10 +693,7 @@ fn a_reader_scrolls_a_list_box_row_in_without_picking_it() {
     let mut f = Form::new(vec![Item::new(
         "rows",
         Rect::new(10, 10, 100, 60),
-        Control::ListBox {
-            list: ListBox::new(names, Some(0)),
-            icons: vec![None; 20],
-        },
+        Control::ListBox { list: ListBox::new(names, Some(0)), icons: vec![None; 20] },
     )]);
     use crate::access::{Published, ROOT, Tree};
     let mut tree = Tree::window("", (200, 100));
@@ -876,10 +726,7 @@ fn a_checked_list_box_flips_on_its_box_and_on_space() {
     let mut f = Form::new(vec![Item::new(
         "shown",
         Rect::new(10, 10, 150, 60),
-        Control::ListBox {
-            list,
-            icons: vec![None; 2],
-        },
+        Control::ListBox { list, icons: vec![None; 2] },
     )]);
     f.focus_id("shown");
     let state = |f: &Form| match &f.items[0].control {
@@ -992,11 +839,7 @@ fn a_time_field_left_and_reentered_takes_a_separator_afresh() {
             Rect::new(249, 198, 103, 20),
             Control::Time(TimeField::new(21, 0, 0, false)),
         ),
-        Item::new(
-            "other",
-            Rect::new(249, 230, 70, 20),
-            Control::Time(TimeField::hm(9, 0, false)),
-        ),
+        Item::new("other", Rect::new(249, 230, 70, 20), Control::Time(TimeField::hm(9, 0, false))),
     ]);
     let time = |f: &Form| match &f.items[0].control {
         Control::Time(t) => (t.h, t.part),
@@ -1007,11 +850,7 @@ fn a_time_field_left_and_reentered_takes_a_separator_afresh() {
     f.set_focus(Some(1));
     f.set_focus(Some(0));
     f.key(Key::Char(':'));
-    assert_eq!(
-        time(&f),
-        (9, 2),
-        "the ':' moves from the minutes to the seconds"
-    );
+    assert_eq!(time(&f), (9, 2), "the ':' moves from the minutes to the seconds");
     f.key(Key::Left);
     f.key(Key::Left);
     f.key(Key::Char('1'));
@@ -1035,10 +874,7 @@ fn a_forms_tree_takes_its_caption_as_its_name() {
     let text = tr();
     let mut tree = Tree::window("Pick", (160, 120));
     form.access(&mut tree, ROOT, &text, 11);
-    let (_, node) = tree
-        .nodes()
-        .find(|(_, n)| n.role() == Role::Tree)
-        .expect("the tree");
+    let (_, node) = tree.nodes().find(|(_, n)| n.role() == Role::Tree).expect("the tree");
     assert_eq!(node.label(), None, "no label of its own");
     let caption = node.labelled_by()[0];
     assert_eq!(tree.get(caption).unwrap().value(), Some("Folders:"));
@@ -1072,16 +908,10 @@ fn a_forms_tree_nests_labels_and_reports_state_and_focus() {
     let group = tree.find(Role::Group, "Direction").expect("the group");
     let up = tree.find(Role::RadioButton, "Up").expect("the radio");
     assert!(tree.get(group).unwrap().children().contains(&up));
-    assert_eq!(
-        tree.get(up).unwrap().toggled(),
-        Some(accesskit::Toggled::True)
-    );
+    assert_eq!(tree.get(up).unwrap().toggled(), Some(accesskit::Toggled::True));
 
     let case = tree.find(Role::CheckBox, "Match case").expect("the check");
-    assert_eq!(
-        tree.get(case).unwrap().toggled(),
-        Some(accesskit::Toggled::True)
-    );
+    assert_eq!(tree.get(case).unwrap().toggled(), Some(accesskit::Toggled::True));
     assert!(tree.find(Role::DefaultButton, "OK").is_some());
     assert!(!tree.get(group).unwrap().is_disabled());
 
@@ -1095,17 +925,10 @@ fn a_forms_tree_nests_labels_and_reports_state_and_focus() {
 #[test]
 fn the_wheel_scrolls_an_icon_list_a_column_a_notch() {
     let n = 40;
-    let icons = iconlist::IconList::new(
-        (0..n).map(|k| format!("i{k}")).collect(),
-        vec![None; n],
-        Some(0),
-    );
+    let icons =
+        iconlist::IconList::new((0..n).map(|k| format!("i{k}")).collect(), vec![None; n], Some(0));
     let r = Rect::new(0, 0, 267, 198);
-    let mut f = Form::new(vec![Item::new(
-        "icons",
-        r,
-        Control::IconList(Box::new(icons)),
-    )]);
+    let mut f = Form::new(vec![Item::new("icons", r, Control::IconList(Box::new(icons)))]);
     let on = at(&f, 20, 20);
     let left = |f: &Form| match &f.items[0].control {
         Control::IconList(l) => (l.left, l.selected),
@@ -1125,11 +948,8 @@ fn the_wheel_scrolls_an_icon_list_a_column_a_notch() {
 }
 
 fn icon_form(n: usize) -> Form {
-    let icons = iconlist::IconList::new(
-        (0..n).map(|k| format!("i{k}")).collect(),
-        vec![None; n],
-        Some(0),
-    );
+    let icons =
+        iconlist::IconList::new((0..n).map(|k| format!("i{k}")).collect(), vec![None; n], Some(0));
     Form::new(vec![Item::new(
         "icons",
         Rect::new(0, 0, 267, 198),
@@ -1164,17 +984,9 @@ fn dragging_the_icon_list_thumb_scrolls() {
     assert_eq!(held, Some(2), "the thumb, grabbed 2 px in");
     assert_eq!(f.bar_lit(0), Some((ScrollHit::Thumb, Interaction::Pressed)));
     assert_eq!(f.motion(lay.bar.right(), y, None), Event::Redraw);
-    assert_eq!(
-        icon_left(&f),
-        (3, Some(0)),
-        "dragged to the end: the last seven columns"
-    );
+    assert_eq!(icon_left(&f), (3, Some(0)), "dragged to the end: the last seven columns");
     assert_eq!(f.motion(lay.bar.x, y + 40, None), Event::Redraw);
-    assert_eq!(
-        icon_left(&f),
-        (0, Some(0)),
-        "off the bar's side, back to the start"
-    );
+    assert_eq!(icon_left(&f), (0, Some(0)), "off the bar's side, back to the start");
     f.release();
     assert_eq!(f.drag, None);
 }
@@ -1195,11 +1007,7 @@ fn a_reader_scrolls_an_icon_list_cell_in_without_picking_it() {
     assert_eq!(reveal.row, 37);
     let (x, y) = (reveal.at.0 as i32, reveal.at.1 as i32);
     assert_eq!(f.reveal(x, y, reveal.row, &tr(), PX), Event::Redraw);
-    assert_eq!(
-        icon_left(&f),
-        (3, Some(0)),
-        "column 9 is the last shown, the pick stays"
-    );
+    assert_eq!(icon_left(&f), (3, Some(0)), "column 9 is the last shown, the pick stays");
     assert_eq!(f.reveal(x, y, 37, &tr(), PX), Event::None);
     assert_eq!(f.reveal(x, y, 2, &tr(), PX), Event::Redraw);
     assert_eq!(icon_left(&f), (0, Some(0)), "column 0 is the first shown");
@@ -1250,9 +1058,8 @@ fn a_link_is_a_tab_stop_that_a_click_enter_or_space_presses() {
     let theme = Theme::default();
     let c = drawn(&f, &theme);
     let ink = theme.colors.hot_light.argb();
-    let rows: Vec<i32> = (50..50 + LINE_H)
-        .filter(|&y| (10..120).any(|x| c.get(x, y) == ink))
-        .collect();
+    let rows: Vec<i32> =
+        (50..50 + LINE_H).filter(|&y| (10..120).any(|x| c.get(x, y) == ink)).collect();
     assert!(rows.len() > 2, "the label in the link ink: {rows:?}");
     let underline = *rows.last().unwrap();
     let run = (10..120).filter(|&x| c.get(x, underline) == ink).count();
@@ -1282,11 +1089,7 @@ fn a_field_is_named_by_the_check_box_left_of_it_on_its_row_in_its_group() {
     let f = Form::new(vec![
         Item::group("g", Rect::new(5, 5, 300, 120), "Shortcuts"),
         Item::check("hold", 10, 24, "Hold Super to &show them after"),
-        Item::new(
-            "ms",
-            Rect::new(220, 20, 50, 21),
-            Control::UpDown(UpDown::new(1000, 0, 5000)),
-        ),
+        Item::new("ms", Rect::new(220, 20, 50, 21), Control::UpDown(UpDown::new(1000, 0, 5000))),
         Item::label_at("note", 10, 50, 100, ""),
         Item::label_at("held", 10, 46, 200, "Ask an administrator.").under_check(),
         Item::combo("pick", 10, 70, 100, &["One", "Two"], 4),
@@ -1295,11 +1098,7 @@ fn a_field_is_named_by_the_check_box_left_of_it_on_its_row_in_its_group() {
         Item::combo("next", 320, 100, 100, &["One", "Two"], 4),
         Item::combo("before", 10, 140, 100, &["One", "Two"], 4),
         Item::check("after", 120, 144, "&After"),
-        Item::new(
-            "behind",
-            Rect::new(20, 140, 50, 21),
-            Control::UpDown(UpDown::new(1, 0, 5)),
-        ),
+        Item::new("behind", Rect::new(20, 140, 50, 21), Control::UpDown(UpDown::new(1, 0, 5))),
     ]);
     let mut tree = Tree::window("", (520, 200));
     f.access(&mut tree, ROOT, &tr(), PX);
@@ -1309,25 +1108,14 @@ fn a_field_is_named_by_the_check_box_left_of_it_on_its_row_in_its_group() {
             .expect("node");
         tree.name_of(n)
     };
-    assert_eq!(
-        name(Role::SpinButton, 220.0).as_deref(),
-        Some("Hold Super to show them after")
-    );
+    assert_eq!(name(Role::SpinButton, 220.0).as_deref(), Some("Hold Super to show them after"));
     assert_eq!(
         name(Role::ComboBox, 10.0),
         None,
         "an empty label or a check box's note names nothing"
     );
-    assert_eq!(
-        name(Role::ComboBox, 320.0),
-        None,
-        "a check in another group"
-    );
-    assert_eq!(
-        name(Role::SpinButton, 20.0),
-        None,
-        "a check right of the field"
-    );
+    assert_eq!(name(Role::ComboBox, 320.0), None, "a check in another group");
+    assert_eq!(name(Role::SpinButton, 20.0), None, "a check right of the field");
     assert_eq!(tree.unnamed().len(), 4, "{:?}", tree.unnamed());
 }
 
@@ -1343,9 +1131,7 @@ fn an_editable_combos_field_carries_the_combos_name() {
     let mut tree = Tree::window("", (240, 60));
     f.access(&mut tree, ROOT, &tr(), PX);
     assert_eq!(tree.unnamed(), Vec::<String>::new());
-    let (_, field) = (tree.nodes())
-        .find(|(_, n)| n.role() == Role::TextInput)
-        .expect("the field");
+    let (_, field) = (tree.nodes()).find(|(_, n)| n.role() == Role::TextInput).expect("the field");
     assert_eq!(tree.name_of(field).as_deref(), Some("Open:"));
 }
 
@@ -1362,39 +1148,22 @@ fn a_slider_reads_its_value_label_and_a_spin_button_its_range() {
         .valued_by("speed_value"),
         Item::value_at("speed_value", 170, 14, 40, ""),
         Item::label_at("delay_label", 10, 50, 40, "&Delay:"),
-        Item::new(
-            "delay",
-            Rect::new(60, 46, 50, 21),
-            Control::UpDown(UpDown::new(400, 0, 9999)),
-        ),
+        Item::new("delay", Rect::new(60, 46, 50, 21), Control::UpDown(UpDown::new(400, 0, 9999))),
     ]);
     f.set_text("speed_value", "50%");
     let mut tree = Tree::window("", (240, 80));
     f.access(&mut tree, ROOT, &tr(), PX);
-    let node = |role| {
-        tree.nodes()
-            .find(|(_, n)| n.role() == role)
-            .expect("node")
-            .1
-    };
+    let node = |role| tree.nodes().find(|(_, n)| n.role() == role).expect("node").1;
     let slider = node(Role::Slider);
     assert_eq!(slider.value(), Some("50%"));
     assert_eq!(
-        (
-            slider.numeric_value(),
-            slider.min_numeric_value(),
-            slider.max_numeric_value()
-        ),
+        (slider.numeric_value(), slider.min_numeric_value(), slider.max_numeric_value()),
         (Some(5.0), Some(0.0), Some(10.0))
     );
     assert_eq!(slider.numeric_value_step(), Some(1.0));
     let spin = node(Role::SpinButton);
     assert_eq!(
-        (
-            spin.numeric_value(),
-            spin.min_numeric_value(),
-            spin.max_numeric_value()
-        ),
+        (spin.numeric_value(), spin.min_numeric_value(), spin.max_numeric_value()),
         (Some(400.0), Some(0.0), Some(9999.0))
     );
     assert_eq!(spin.numeric_value_step(), Some(1.0));
@@ -1415,10 +1184,7 @@ fn a_glass_forms_lists_follow_the_pointer_and_grey_without_the_focus() {
         Item::new(
             "list",
             Rect::new(10, 10, 120, 80),
-            Control::ListBox {
-                list: ListBox::new(names, Some(0)),
-                icons: vec![None; 3],
-            },
+            Control::ListBox { list: ListBox::new(names, Some(0)), icons: vec![None; 3] },
         ),
         Item::new("tree", Rect::new(140, 10, 120, 80), Control::Tree(tv)),
         Item::button("ok", Rect::new(10, 100, 75, 23), "OK", true, false),
@@ -1433,9 +1199,7 @@ fn a_glass_forms_lists_follow_the_pointer_and_grey_without_the_focus() {
     drawn(&f);
     let (x, y, over) = row(&f, 60, 34);
     f.motion(x, y, over);
-    let Control::ListBox { list, .. } = &f.items[0].control else {
-        panic!()
-    };
+    let Control::ListBox { list, .. } = &f.items[0].control else { panic!() };
     assert_eq!(list.hot, Some(1), "the list box's row under the pointer");
     let (x, y, over) = row(&f, 200, 34);
     f.motion(x, y, over);
@@ -1445,14 +1209,9 @@ fn a_glass_forms_lists_follow_the_pointer_and_grey_without_the_focus() {
         panic!()
     };
     assert_eq!(list.hot, None, "the list box goes cold");
-    assert!(
-        tv.over.inside && tv.over.row.is_some(),
-        "the tree tracks the pointer"
-    );
+    assert!(tv.over.inside && tv.over.row.is_some(), "the tree tracks the pointer");
     f.leave();
-    let Control::Tree(tv) = &f.items[1].control else {
-        panic!()
-    };
+    let Control::Tree(tv) = &f.items[1].control else { panic!() };
     assert!(!tv.over.inside, "the tree goes cold");
 
     f.focus_id("list");
@@ -1476,10 +1235,7 @@ fn a_glass_list_box_row_goes_cold_when_the_pointer_moves_onto_a_lit_button() {
         Item::new(
             "list",
             Rect::new(10, 10, 120, 80),
-            Control::ListBox {
-                list: ListBox::new(names, Some(0)),
-                icons: vec![None; 3],
-            },
+            Control::ListBox { list: ListBox::new(names, Some(0)), icons: vec![None; 3] },
         ),
         Item::button("ok", Rect::new(10, 92, 75, 23), "OK", true, false),
     ]);
@@ -1515,27 +1271,16 @@ fn a_greyed_classic_edit_inks_its_text_gray_text() {
             .flat_map(|y| (12..208).map(move |x| (x, y)))
             .map(|(x, y)| c.get(x, y))
             .collect();
-        (
-            px.contains(&cs.gray_text.argb()),
-            px.contains(&cs.button_text.argb()),
-        )
+        (px.contains(&cs.gray_text.argb()), px.contains(&cs.button_text.argb()))
     };
     assert!(inks(true).1, "a live edit inks button_text");
-    assert_eq!(
-        inks(false),
-        (true, false),
-        "a greyed edit inks gray_text and no button_text"
-    );
+    assert_eq!(inks(false), (true, false), "a greyed edit inks gray_text and no button_text");
 }
 
 #[test]
 fn a_reader_hears_the_ampersand_of_a_file_name_in_a_boxs_text() {
     let said = "Do you want to run \"a & b.sh\"?";
-    let f = Form::new(vec![Item::lines(
-        "text",
-        Rect::new(10, 10, 200, 13),
-        &[said],
-    )]);
+    let f = Form::new(vec![Item::lines("text", Rect::new(10, 10, 200, 13), &[said])]);
     let mut t = crate::access::Tree::window("", (300, 60));
     f.access(&mut t, crate::access::ROOT, &tr(), PX);
     let read = t.nodes().any(|(_, n)| n.value() == Some(said));

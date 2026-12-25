@@ -40,10 +40,7 @@ const EDGE: i32 = 12;
 pub const THUMB_HOT: LightBox = LightBox {
     outline: (Color::rgb(232, 247, 255), 101),
     line: None,
-    fill: (
-        (Color::rgb(232, 247, 255), 48),
-        (Color::rgb(232, 247, 255), 48),
-    ),
+    fill: ((Color::rgb(232, 247, 255), 48), (Color::rgb(232, 247, 255), 48)),
     radius: 3.0,
     fade: Fade::Box,
 };
@@ -53,10 +50,7 @@ pub fn frame_part(s: &Settings, d: i32) -> PartImage {
 }
 
 /// [`PANEL`] over black glass, for white text over a pale backdrop.
-pub const INK_PANEL: Panel = Panel {
-    density: INK_DENSITY,
-    ..PANEL
-};
+pub const INK_PANEL: Panel = Panel { density: INK_DENSITY, ..PANEL };
 
 pub const INK_DENSITY: f64 = 0.45;
 
@@ -67,24 +61,13 @@ pub fn ink_part(s: &Settings, d: i32) -> PartImage {
 /// Drawn a row of cells tall, so the glass keeps its fade on a panel of another height.
 fn nine_grid(p: &Panel, s: &Settings, d: i32) -> PartImage {
     let h = 2 * GRID.pad + GRID.cell.1;
-    panel::part(
-        p,
-        s,
-        2 * EDGE + 1,
-        h,
-        Insets::new(EDGE, EDGE, EDGE, EDGE),
-        d,
-    )
+    panel::part(p, s, 2 * EDGE + 1, h, Insets::new(EDGE, EDGE, EDGE, EDGE), d)
 }
 
 pub fn thumb_part(d: i32) -> PartImage {
-    PartImage::new(
-        panel::light_box(&THUMB_HOT, 9, 9, d),
-        &[State::Hot],
-        Layout::Vertical,
-    )
-    .sizing(Insets::new(4, 4, 4, 4))
-    .at_scale(d)
+    PartImage::new(panel::light_box(&THUMB_HOT, 9, 9, d), &[State::Hot], Layout::Vertical)
+        .sizing(Insets::new(4, 4, 4, 4))
+        .at_scale(d)
 }
 
 const ICON_AT: (i32, i32) = (8, 8);
@@ -138,12 +121,8 @@ pub fn draw_cells(
         if let Some(icon) = cell.icon {
             canvas.blit_over(r.x + ICON_AT.0 * s, r.y + ICON_AT.1 * s, icon);
         }
-        let clip = Rect::new(
-            r.x + TEXT_X * s,
-            r.y,
-            (TEXT_END - TEXT_X) * s,
-            layout.grid.cell.1 * s,
-        );
+        let clip =
+            Rect::new(r.x + TEXT_X * s, r.y, (TEXT_END - TEXT_X) * s, layout.grid.cell.1 * s);
         let title = text.ellipsize(cell.title, clip.width, false, size_px);
         let baseline = r.y + BASELINE * s;
         text.pinned(title.lang).draw_run(
@@ -303,11 +282,7 @@ mod tests {
         );
         assert_eq!(l.cells, [Rect::new(10, 10, 215, 146)]);
         assert_eq!(l.well(0), Some(Rect::new(16, 37, 203, 112)));
-        assert_eq!(
-            l.canvas(),
-            Rect::new(-12, -11, 258, 185),
-            "the canvas reaches over the shadow"
-        );
+        assert_eq!(l.canvas(), Rect::new(-12, -11, 258, 185), "the canvas reaches over the shadow");
     }
 
     #[test]
@@ -327,26 +302,10 @@ mod tests {
     fn close_hit_takes_the_close_button_not_the_picture() {
         let l = TaskPreviewLayout::compute(GRID, 3, BUTTON, BOUNDS, Edge::Bottom);
         let c = l.cells[1];
-        assert_eq!(
-            close_hit(&l, Some(1), c.x + 193, c.y + 9),
-            Some(1),
-            "its top-left"
-        );
-        assert_eq!(
-            close_hit(&l, Some(1), c.x + 206, c.y + 22),
-            Some(1),
-            "its bottom-right"
-        );
-        assert_eq!(
-            close_hit(&l, Some(1), c.x + 207, c.y + 9),
-            None,
-            "right of it"
-        );
-        assert_eq!(
-            close_hit(&l, Some(1), c.x + 100, c.y + 80),
-            None,
-            "the picture"
-        );
+        assert_eq!(close_hit(&l, Some(1), c.x + 193, c.y + 9), Some(1), "its top-left");
+        assert_eq!(close_hit(&l, Some(1), c.x + 206, c.y + 22), Some(1), "its bottom-right");
+        assert_eq!(close_hit(&l, Some(1), c.x + 207, c.y + 9), None, "right of it");
+        assert_eq!(close_hit(&l, Some(1), c.x + 100, c.y + 80), None, "the picture");
     }
 
     #[test]
@@ -381,11 +340,7 @@ mod tests {
             "at scale 2, in device pixels"
         );
         let bottom = TaskPreviewLayout::compute(GRID, 1, BUTTON, BOUNDS, Edge::Bottom);
-        assert_eq!(
-            bottom.rect,
-            Rect::new(213, 866, 235, 166),
-            "over a Bottom bar it stays put"
-        );
+        assert_eq!(bottom.rect, Rect::new(213, 866, 235, 166), "over a Bottom bar it stays put");
     }
 
     fn over_grey(n: usize, hot: Option<usize>) -> (TaskPreviewLayout, Canvas) {
@@ -395,14 +350,8 @@ mod tests {
         let a = l.canvas();
         let mut c = Canvas::new(a.width as u32, a.height as u32);
         c.fill_rect(c.bounds(), Color::rgb(128, 128, 128));
-        let cells: Vec<Cell> = (0..n)
-            .map(|_| Cell {
-                title: "",
-                icon: None,
-                active: false,
-                picture: None,
-            })
-            .collect();
+        let cells: Vec<Cell> =
+            (0..n).map(|_| Cell { title: "", icon: None, active: false, picture: None }).collect();
         draw(&mut c, &style, &text, 12, &l, &cells, hot);
         (l, c)
     }
@@ -424,15 +373,8 @@ mod tests {
             "the lit cell's glass is lighter: {on:?} against {off:?}"
         );
         let red = px(&lit, 195, 16);
-        assert!(
-            red[0] > 150 && red[1] < 100 && red[2] < 90,
-            "the close button is red: {red:?}"
-        );
-        assert_eq!(
-            px(&cold, 195, 16),
-            px(&cold, 208, 16),
-            "a cold cell has no close button"
-        );
+        assert!(red[0] > 150 && red[1] < 100 && red[2] < 90, "the close button is red: {red:?}");
+        assert_eq!(px(&cold, 195, 16), px(&cold, 208, 16), "a cold cell has no close button");
         let other = l.cells[0];
         assert_eq!(
             lit.get(other.x + 100 - a.x, other.y + 140 - a.y),
@@ -443,10 +385,7 @@ mod tests {
 
     #[test]
     fn with_transparency_off_the_popup_is_opaque_and_its_shadow_is_not() {
-        let style = glass::style(&Settings {
-            transparency: false,
-            ..Settings::default()
-        });
+        let style = glass::style(&Settings { transparency: false, ..Settings::default() });
         let p = style.part(Part::PreviewFrame).expect("the popup frame");
         let (ox, oy) = (12, 11);
         assert_eq!(p.atlas.get(ox + 10, oy + 50) >> 24, 0xFF, "the glass");
@@ -459,14 +398,8 @@ mod tests {
         let style = glass::style(&Settings::default());
         let style2 = style.at_scale(2);
         let text = TextRenderer::load(&FontConfig::default());
-        let cells: Vec<Cell> = (0..2)
-            .map(|_| Cell {
-                title: "",
-                icon: None,
-                active: false,
-                picture: None,
-            })
-            .collect();
+        let cells: Vec<Cell> =
+            (0..2).map(|_| Cell { title: "", icon: None, active: false, picture: None }).collect();
         let draw_at = |st: &Style, l: &TaskPreviewLayout| {
             let a = l.canvas();
             let mut c = Canvas::new(a.width as u32, a.height as u32);
@@ -495,10 +428,7 @@ mod tests {
     }
 
     fn onyx() -> Settings {
-        Settings {
-            style: glass::Style::Onyx,
-            ..Settings::default()
-        }
+        Settings { style: glass::Style::Onyx, ..Settings::default() }
     }
 
     #[test]
@@ -522,16 +452,8 @@ mod tests {
             "the live picture fills the well inside its edge"
         );
         let tall = onyx_grid(Some((300, 500)));
-        assert_eq!(
-            tall.cell,
-            (76, 124),
-            "a tall window 120 px high, its aspect kept"
-        );
-        assert_eq!(
-            onyx_grid(None).cell,
-            (164, 124),
-            "no picture: the whole box"
-        );
+        assert_eq!(tall.cell, (76, 124), "a tall window 120 px high, its aspect kept");
+        assert_eq!(onyx_grid(None).cell, (164, 124), "no picture: the whole box");
         assert_eq!(onyx_grid(Some((80, 40))).cell, (84, 44), "never enlarged");
     }
 
@@ -559,12 +481,7 @@ mod tests {
         let mut c = Canvas::new(a.width as u32, a.height as u32);
         c.fill_rect(c.bounds(), Color::rgb(128, 128, 128));
         let cells: Vec<Cell> = (0..n)
-            .map(|_| Cell {
-                title: "Untitled - Notepad",
-                icon: None,
-                active: false,
-                picture: None,
-            })
+            .map(|_| Cell { title: "Untitled - Notepad", icon: None, active: false, picture: None })
             .collect();
         draw_onyx(&mut c, &onyx(), &l, &cells, hot);
         (l, c)
@@ -588,15 +505,9 @@ mod tests {
         let a = l.canvas();
         let w = l.well(0).unwrap();
         let at = |x: i32, y: i32| rgb(c.get(x - a.x, y - a.y));
-        let (light, dark, glass) = (
-            at(w.x + 40, w.y),
-            at(w.x + 40, w.y + 1),
-            at(w.x + 40, w.y - 2),
-        );
-        assert!(
-            light[0] > glass[0] + 20,
-            "a light line {light:?} over the glass {glass:?}"
-        );
+        let (light, dark, glass) =
+            (at(w.x + 40, w.y), at(w.x + 40, w.y + 1), at(w.x + 40, w.y - 2));
+        assert!(light[0] > glass[0] + 20, "a light line {light:?} over the glass {glass:?}");
         assert!(dark[0] + 40 < glass[0], "a dark line {dark:?} inside it");
         assert_eq!(
             at(w.x + 40, w.y + 12),

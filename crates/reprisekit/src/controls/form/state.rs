@@ -17,9 +17,7 @@ impl Form {
         self.pointer = old.pointer.carry(|(i, light)| {
             let id = old.items.get(i)?.id;
             let j = self.index_of(id)?;
-            light
-                .offered_by(&self.items[j].control)
-                .then_some((j, light))
+            light.offered_by(&self.items[j].control).then_some((j, light))
         });
         self.carry_drag(old, false);
     }
@@ -84,9 +82,7 @@ impl Form {
 
     /// Takes over the field `old`'s paste was asked in, matched by id.
     pub(crate) fn carry_paste(&mut self, old: &Form) {
-        self.paste_to = old
-            .paste_to
-            .and_then(|(_, id)| Some((self.index_of(id)?, id)));
+        self.paste_to = old.paste_to.and_then(|(_, id)| Some((self.index_of(id)?, id)));
     }
 
     /// `to` is its place in Tab and reading order. The focus, the pointer's part, a paste's field
@@ -286,9 +282,7 @@ impl Form {
 
     pub fn check_state(&self, id: &str) -> Option<CheckState> {
         match self.item(id).map(|i| &i.control) {
-            Some(Control::Check {
-                mixed: Some(true), ..
-            }) => Some(CheckState::Mixed),
+            Some(Control::Check { mixed: Some(true), .. }) => Some(CheckState::Mixed),
             Some(Control::Check { checked: true, .. }) => Some(CheckState::On),
             Some(Control::Check { .. }) => Some(CheckState::Off),
             _ => None,

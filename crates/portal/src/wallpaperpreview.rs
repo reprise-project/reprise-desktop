@@ -32,21 +32,12 @@ fn preview_by(
     helper: impl FnOnce(&[u8]) -> Option<HelperDecoder>,
 ) -> Result<Canvas, Unread> {
     let mut head = Vec::with_capacity(HEAD);
-    (&mut file)
-        .take(HEAD as u64)
-        .read_to_end(&mut head)
-        .map_err(|_| Unread::Unreadable)?;
-    file.seek(SeekFrom::Start(0))
-        .map_err(|_| Unread::Unreadable)?;
+    (&mut file).take(HEAD as u64).read_to_end(&mut head).map_err(|_| Unread::Unreadable)?;
+    file.seek(SeekFrom::Start(0)).map_err(|_| Unread::Unreadable)?;
     match Format::of(&head).ok_or(Unread::Unreadable)? {
         Format::Jxl | Format::Avif => {
-            let budget = Budget {
-                file: MAX_BYTES,
-                pixels: MAX_BYTES,
-            };
-            let d = helper(&head)
-                .ok_or(Unread::Unreadable)?
-                .decode_file(file, max, budget)?;
+            let budget = Budget { file: MAX_BYTES, pixels: MAX_BYTES };
+            let d = helper(&head).ok_or(Unread::Unreadable)?.decode_file(file, max, budget)?;
             fits(d.width, d.height, 4)?;
             Ok(d.canvas)
         }
@@ -81,15 +72,8 @@ fn png(file: File, max: (u32, u32)) -> Result<Canvas, Unread> {
         ColorType::Rgba => 4,
     };
     let keyed = info.trns.is_some()
-        && matches!(
-            info.color_type,
-            ColorType::Grayscale | ColorType::Rgb | ColorType::Indexed
-        );
-    let depth = if info.bit_depth == BitDepth::Sixteen {
-        2
-    } else {
-        1
-    };
+        && matches!(info.color_type, ColorType::Grayscale | ColorType::Rgb | ColorType::Indexed);
+    let depth = if info.bit_depth == BitDepth::Sixteen { 2 } else { 1 };
     let passes = match info.interlaced {
         true => &ADAM7[..],
         false => &[(1, 0, 1, 0)][..],
@@ -105,10 +89,8 @@ fn png(file: File, max: (u32, u32)) -> Result<Canvas, Unread> {
             continue;
         }
         for line in 0..lines {
-            let row = reader
-                .next_row()
-                .map_err(|_| Unread::Unreadable)?
-                .ok_or(Unread::Unreadable)?;
+            let row =
+                reader.next_row().map_err(|_| Unread::Unreadable)?.ok_or(Unread::Unreadable)?;
             let px = row.data().chunks_exact(n).map(|p| match n {
                 1 => [p[0], p[0], p[0], 0xff],
                 2 => [p[0], p[0], p[0], p[1]],
@@ -161,9 +143,8 @@ fn jpeg(file: File, max: (u32, u32)) -> Result<Canvas, Unread> {
         .find(|&k| eighths(sw, k) >= cw && eighths(sh, k) >= ch)
         .unwrap_or(8);
     // The decoder takes a scale when either side reaches the request, so ask for both sides at `k`.
-    let (dw, dh) = dec
-        .scale(eighths(sw, k) as u16, eighths(sh, k) as u16)
-        .map_err(|_| Unread::Unreadable)?;
+    let (dw, dh) =
+        dec.scale(eighths(sw, k) as u16, eighths(sh, k) as u16).map_err(|_| Unread::Unreadable)?;
     let bytes = dec.decode().map_err(|_| Unread::Unreadable)?;
     let (dw, dh) = (u32::from(dw), u32::from(dh));
     if bytes.len() != dw as usize * dh as usize * n {
@@ -209,8 +190,7 @@ fn bmp(file: File, rows: BmpRows, max: (u32, u32)) -> Result<Canvas, Unread> {
     let BmpRows { w, h, .. } = rows;
     fits(w, h, 3)?;
     let mut r = BufReader::new(file);
-    r.seek(SeekFrom::Start(rows.offset))
-        .map_err(|_| Unread::Unreadable)?;
+    r.seek(SeekFrom::Start(rows.offset)).map_err(|_| Unread::Unreadable)?;
     let mut row = vec![0; (w as usize * 3).next_multiple_of(4)];
     let mut shrink = Shrink::new(w, h, max);
     for i in 0..h {
@@ -255,8 +235,7 @@ fn whole(file: File, format: image::ImageFormat, max: (u32, u32)) -> Result<Canv
 
 /// The orientation an Exif chunk (from its byte-order mark) states, upright when none.
 fn orientation(exif: Option<&[u8]>) -> Orientation {
-    exif.and_then(Orientation::from_exif_chunk)
-        .unwrap_or(Orientation::NoTransforms)
+    exif.and_then(Orientation::from_exif_chunk).unwrap_or(Orientation::NoTransforms)
 }
 
 /// The box the stored picture is fitted into for `o` to turn it into `max`.
@@ -279,16 +258,8 @@ struct Shrink {
 impl Shrink {
     fn new(sw: u32, sh: u32, max: (u32, u32)) -> Shrink {
         let (w, h) = reprisekit::raster::fit_size(sw, sh, max);
-        let cols = (0..sw)
-            .map(|x| (u64::from(x) * u64::from(w) / u64::from(sw)) as u32)
-            .collect();
-        Shrink {
-            w,
-            sh,
-            h,
-            cols,
-            sums: vec![[0; 5]; w as usize * h as usize],
-        }
+        let cols = (0..sw).map(|x| (u64::from(x) * u64::from(w) / u64::from(sw)) as u32).collect();
+        Shrink { w, sh, h, cols, sums: vec![[0; 5]; w as usize * h as usize] }
     }
 
     /// Row `y`'s pixels, each its column and straight RGBA.
@@ -338,8 +309,7 @@ mod tests {
 
     fn encoded(img: image::DynamicImage, format: image::ImageFormat) -> Vec<u8> {
         let mut out = Vec::new();
-        img.write_to(&mut std::io::Cursor::new(&mut out), format)
-            .unwrap();
+        img.write_to(&mut std::io::Cursor::new(&mut out), format).unwrap();
         out
     }
 
@@ -353,11 +323,7 @@ mod tests {
         let rgb =
             image::RgbImage::from_fn(6, 4, |x, y| image::Rgb([x as u8 * 40, y as u8 * 60, 9]));
         let rgb = image::DynamicImage::ImageRgb8(rgb);
-        for format in [
-            image::ImageFormat::Png,
-            image::ImageFormat::Bmp,
-            image::ImageFormat::Jpeg,
-        ] {
+        for format in [image::ImageFormat::Png, image::ImageFormat::Bmp, image::ImageFormat::Jpeg] {
             let c = preview_by(file_of(&encoded(rgb.clone(), format)), MAX, no_helper).unwrap();
             assert_eq!((c.width, c.height), (6, 4), "{format:?}");
         }
@@ -383,13 +349,11 @@ mod tests {
         let mut jpeg = Vec::new();
         let mut enc = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpeg, 100);
         enc.set_exif_metadata(exif.to_vec()).unwrap();
-        enc.write_image(img.as_raw(), 32, 16, image::ExtendedColorType::Rgb8)
-            .unwrap();
+        enc.write_image(img.as_raw(), 32, 16, image::ExtendedColorType::Rgb8).unwrap();
         let mut png = Vec::new();
         let mut enc = image::codecs::png::PngEncoder::new(&mut png);
         enc.set_exif_metadata(exif.to_vec()).unwrap();
-        enc.write_image(img.as_raw(), 32, 16, image::ExtendedColorType::Rgb8)
-            .unwrap();
+        enc.write_image(img.as_raw(), 32, 16, image::ExtendedColorType::Rgb8).unwrap();
         let near = |p: u32, rgb: [u8; 3]| {
             let [_, r, g, b] = p.to_be_bytes();
             [r, g, b].iter().zip(rgb).all(|(&v, w)| v.abs_diff(w) < 48)
@@ -408,10 +372,7 @@ mod tests {
     #[test]
     fn a_half_transparent_png_previews_premultiplied() {
         let img = image::RgbaImage::from_pixel(2, 2, image::Rgba([200, 100, 0, 128]));
-        let png = encoded(
-            image::DynamicImage::ImageRgba8(img),
-            image::ImageFormat::Png,
-        );
+        let png = encoded(image::DynamicImage::ImageRgba8(img), image::ImageFormat::Png);
         let c = preview_by(file_of(&png), MAX, no_helper).unwrap();
         assert_eq!(c.get(0, 0), reprisekit::icon::premultiply(0x80c8_6400));
     }
@@ -421,11 +382,7 @@ mod tests {
         for &b in bytes {
             c ^= u32::from(b);
             for _ in 0..8 {
-                c = if c & 1 != 0 {
-                    0xedb8_8320 ^ (c >> 1)
-                } else {
-                    c >> 1
-                };
+                c = if c & 1 != 0 { 0xedb8_8320 ^ (c >> 1) } else { c >> 1 };
             }
         }
         !c
@@ -444,10 +401,7 @@ mod tests {
         let mut raw = Vec::new();
         for (step_x, off_x, step_y, off_y) in ADAM7 {
             let xs: Vec<u32> = (off_x..w).step_by(step_x as usize).collect();
-            for y in (off_y..h)
-                .step_by(step_y as usize)
-                .filter(|_| !xs.is_empty())
-            {
+            for y in (off_y..h).step_by(step_y as usize).filter(|_| !xs.is_empty()) {
                 raw.push(0);
                 raw.extend(xs.iter().flat_map(|&x| img.get_pixel(x, y).0));
             }
@@ -478,10 +432,7 @@ mod tests {
     fn an_interlaced_png_previews_every_pixel_in_its_place() {
         let img =
             image::RgbImage::from_fn(13, 11, |x, y| image::Rgb([x as u8 * 19, y as u8 * 23, 7]));
-        let plain = encoded(
-            image::DynamicImage::ImageRgb8(img.clone()),
-            image::ImageFormat::Png,
-        );
+        let plain = encoded(image::DynamicImage::ImageRgb8(img.clone()), image::ImageFormat::Png);
         let plain = preview_by(file_of(&plain), MAX, no_helper).unwrap();
         let laced = preview_by(file_of(&interlaced_png(&img)), MAX, no_helper).unwrap();
         assert_eq!(laced, plain);
@@ -588,10 +539,7 @@ mod tests {
         let c = preview_by(file_of(&jxl), MAX, helper).unwrap();
         assert_eq!((c.width, c.height), (2, 1));
         let seen = std::fs::read_to_string(dir.path().join("seen")).unwrap();
-        assert_eq!(
-            seen.trim(),
-            format!("--file {MAX_BYTES} --pixels {MAX_BYTES} --deadline 60")
-        );
+        assert_eq!(seen.trim(), format!("--file {MAX_BYTES} --pixels {MAX_BYTES} --deadline 60"));
     }
 
     #[test]
@@ -628,11 +576,7 @@ mod tests {
         }
         let png = header(8000, 6000, ColorType::Rgba, BitDepth::Sixteen);
         let got = preview_by(file_of(&png), MAX, no_helper).err();
-        assert_eq!(
-            got,
-            Some(Unread::Unreadable),
-            "8000x6000 RGBA16 fits; no rows"
-        );
+        assert_eq!(got, Some(Unread::Unreadable), "8000x6000 RGBA16 fits; no rows");
         let jpeg = grey_jpeg(16400, 8);
         let got = preview_by(file_of(&jpeg), MAX, no_helper).err();
         assert_eq!(got, Some(Unread::TooLarge), "a JPEG 16400 wide");

@@ -102,11 +102,7 @@ impl WifiProps {
                 Item::new(
                     id,
                     Rect::new(FIELD_X, y, FIELD_W, FIELD_H),
-                    Control::Edit {
-                        edit,
-                        first: Cell::new(0),
-                        enabled: true,
-                    },
+                    Control::Edit { edit, first: Cell::new(0), enabled: true },
                 )
             };
             let cue = match profile.remembered {
@@ -137,14 +133,7 @@ impl WifiProps {
                 true,
                 true,
             ),
-            Item::button_at(
-                "cancel",
-                CANCEL_X,
-                btn_y,
-                BUTTON_W,
-                &kit_tr!("cancel"),
-                true,
-            ),
+            Item::button_at("cancel", CANCEL_X, btn_y, BUTTON_W, &kit_tr!("cancel"), true),
         ]);
         let mut form = Form::new(items);
         let top = btn_y - form::BAND_ABOVE;
@@ -353,11 +342,7 @@ mod tests {
             WifiProps::new("/dev/2", &row(vec![profile("Home 1", "wpa-psk", true)])).unwrap();
         assert_eq!(p.title(), "Home (Home 1) Properties");
         assert_eq!(p.conn_path, "/settings/Home 1");
-        assert_eq!(
-            p.form.checked("auto"),
-            Some(true),
-            "a profile that joins on its own"
-        );
+        assert_eq!(p.form.checked("auto"), Some(true), "a profile that joins on its own");
         assert_eq!(
             p.event(form::Event::Default),
             Outcome::Cancel,
@@ -383,10 +368,7 @@ mod tests {
         assert!(!enabled(&p, "ok"), "OK greys while NetworkManager answers");
         assert_eq!(p.event(form::Event::Default), Outcome::None);
         p.set_saving(false);
-        assert!(
-            enabled(&p, "ok"),
-            "a refused save leaves the typed key to retry"
-        );
+        assert!(enabled(&p, "ok"), "a refused save leaves the typed key to retry");
         assert_eq!(p.event(form::Event::Cancel), Outcome::Cancel);
     }
 
@@ -453,11 +435,7 @@ mod tests {
         }
         assert_eq!(
             p.event(form::Event::Default),
-            Outcome::Save {
-                autoconnect: true,
-                remember: false,
-                key: None
-            }
+            Outcome::Save { autoconnect: true, remember: false, key: None }
         );
     }
 
@@ -490,10 +468,7 @@ mod tests {
         let Control::Label { text: name, .. } = &p.form.item("name").unwrap().control else {
             panic!("the name is a label");
         };
-        assert_eq!(
-            reprisekit::text::split_mnemonic(name),
-            ("AT&T Home".into(), None)
-        );
+        assert_eq!(reprisekit::text::split_mnemonic(name), ("AT&T Home".into(), None));
     }
 
     #[test]
@@ -505,19 +480,11 @@ mod tests {
         let mut p = WifiProps::new("/dev/2", &two).unwrap();
         assert_eq!(p.title(), "Home (Home manual) Properties");
         assert_eq!(p.conn_path, "/settings/Home manual");
-        assert_eq!(
-            p.form.checked("auto"),
-            Some(false),
-            "the first profile's own state"
-        );
+        assert_eq!(p.form.checked("auto"), Some(false), "the first profile's own state");
         toggle(&mut p, "auto");
         assert_eq!(
             p.event(form::Event::Default),
-            Outcome::Save {
-                autoconnect: true,
-                remember: true,
-                key: None
-            }
+            Outcome::Save { autoconnect: true, remember: true, key: None }
         );
     }
 
@@ -531,11 +498,7 @@ mod tests {
         toggle(&mut p, "auto");
         assert_eq!(
             p.event(form::Event::Default),
-            Outcome::Save {
-                autoconnect: false,
-                remember: true,
-                key: None
-            }
+            Outcome::Save { autoconnect: false, remember: true, key: None }
         );
         assert!(WifiProps::new("/dev/2", &row(vec![])).is_none());
     }
@@ -547,29 +510,18 @@ mod tests {
         let ok = p.form.item("ok").unwrap().rect;
         assert!(band.y < ok.y && band.bottom() == p.client.1 && band.width == p.client.0);
         let auto = p.form.item("auto").unwrap().rect;
-        assert!(
-            auto.bottom() <= band.y,
-            "the band starts below the last row"
-        );
+        assert!(auto.bottom() <= band.y, "the band starts below the last row");
     }
 
     #[test]
     fn the_key_follows_the_profile_s_key_management_not_the_access_point_s() {
         let sae = row(vec![profile("Home", "sae", true)]);
-        assert_eq!(
-            sae.security,
-            Security::Psk,
-            "a transition-mode access point"
-        );
+        assert_eq!(sae.security, Security::Psk, "a transition-mode access point");
         let mut p = WifiProps::new("/dev/2", &sae).unwrap();
         keyed(&mut p, "x");
         assert_eq!(
             p.event(form::Event::Default),
-            Outcome::Save {
-                autoconnect: true,
-                remember: true,
-                key: Some(Key::Sae(Psk::new("x")))
-            },
+            Outcome::Save { autoconnect: true, remember: true, key: Some(Key::Sae(Psk::new("x"))) },
             "a WPA3 password of any length"
         );
     }
@@ -577,10 +529,7 @@ mod tests {
     #[test]
     fn a_wep_profile_takes_a_retyped_key_of_its_type() {
         let wep = |kind| {
-            let profile = SavedProfile {
-                wep_key_type: kind,
-                ..profile("Work", "none", true)
-            };
+            let profile = SavedProfile { wep_key_type: kind, ..profile("Work", "none", true) };
             WifiProps::new("/dev/2", &row(vec![profile])).unwrap()
         };
         let mut p = wep(rules::WEP_KEY);

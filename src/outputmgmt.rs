@@ -86,10 +86,7 @@ impl HeadAsk {
     }
 
     fn disabled(head: &HeadState) -> HeadAsk {
-        HeadAsk {
-            enabled: false,
-            ..HeadAsk::from_head(head)
-        }
+        HeadAsk { enabled: false, ..HeadAsk::from_head(head) }
     }
 }
 
@@ -154,9 +151,7 @@ impl OutputMgmt {
         if new == self.heads {
             return;
         }
-        let OutputMgmt {
-            dh, clients, heads, ..
-        } = self;
+        let OutputMgmt { dh, clients, heads, .. } = self;
         for data in clients.values_mut() {
             let Some(client) = data.manager.client() else {
                 continue;
@@ -357,10 +352,8 @@ pub struct Pending {
 /// answer follows the apply either way: only then is the outcome known.
 fn apply_after_warm(state: &mut State, p: Pending) {
     if state.scale_warm.is_none() && crate::backend::quiet(state) {
-        let scales = (p.reqs.iter())
-            .filter(|(_, r)| r.enabled)
-            .map(|(_, r)| r.scale as f32)
-            .collect();
+        let scales =
+            (p.reqs.iter()).filter(|(_, r)| r.enabled).map(|(_, r)| r.scale as f32).collect();
         state.start_scale_warm(scales);
     }
     match state.scale_warm.as_mut() {
@@ -477,11 +470,8 @@ impl GlobalDispatch2<ZwlrOutputManagerV1, State> for ManagerGlobal {
     ) {
         let manager = data_init.init(manager, ManagerData);
         let g = &mut state.outputs_mgmt;
-        let mut data = ClientData {
-            manager: manager.clone(),
-            heads: HashMap::new(),
-            confs: HashMap::new(),
-        };
+        let mut data =
+            ClientData { manager: manager.clone(), heads: HashMap::new(), confs: HashMap::new() };
         for h in &g.heads {
             send_new_head(dh, client, &mut data, h);
         }
@@ -566,9 +556,7 @@ impl Dispatch2<ZwlrOutputConfigurationV1, State> for ConfData {
         match request {
             zwlr_output_configuration_v1::Request::EnableHead { id, head } => {
                 let name = head.data::<HeadData>().map(|d| d.0.clone());
-                let found = name
-                    .as_ref()
-                    .and_then(|n| g.heads.iter().find(|h| h.name == *n));
+                let found = name.as_ref().and_then(|n| g.heads.iter().find(|h| h.name == *n));
                 match (data.confs.get_mut(conf), found) {
                     (Some(Conf::Ongoing(asks)), Some(h)) => {
                         if asks.iter().any(|(n, _)| *n == h.name) {
@@ -589,9 +577,7 @@ impl Dispatch2<ZwlrOutputConfigurationV1, State> for ConfData {
             }
             zwlr_output_configuration_v1::Request::DisableHead { head } => {
                 let name = head.data::<HeadData>().map(|d| d.0.clone());
-                let found = name
-                    .as_ref()
-                    .and_then(|n| g.heads.iter().find(|h| h.name == *n));
+                let found = name.as_ref().and_then(|n| g.heads.iter().find(|h| h.name == *n));
                 match (data.confs.get_mut(conf), found) {
                     (Some(Conf::Ongoing(asks)), Some(h)) => {
                         if asks.iter().any(|(n, _)| *n == h.name) {
@@ -621,11 +607,7 @@ impl Dispatch2<ZwlrOutputConfigurationV1, State> for ConfData {
                 }
                 let Some(reqs) = resolve(&g.heads, &asks) else {
                     // A failed test is an answer; a failed apply is worth a line.
-                    let level = if test {
-                        log::Level::Debug
-                    } else {
-                        log::Level::Warn
-                    };
+                    let level = if test { log::Level::Debug } else { log::Level::Warn };
                     log::log!(
                         level,
                         "output management: configuration refused (every head off, a position past {MAX_POSITION}, an unknown mode or adaptive sync a head cannot do)"
@@ -640,13 +622,7 @@ impl Dispatch2<ZwlrOutputConfigurationV1, State> for ConfData {
                 let put_backs = g.trial.put_backs;
                 apply_after_warm(
                     state,
-                    Pending {
-                        reqs,
-                        conf: conf.clone(),
-                        serial: current,
-                        put_backs,
-                        trial,
-                    },
+                    Pending { reqs, conf: conf.clone(), serial: current, put_backs, trial },
                 );
             }
             zwlr_output_configuration_v1::Request::Destroy => {
@@ -696,11 +672,7 @@ impl Dispatch2<ZwlrOutputConfigurationHeadV1, State> for ConfHeadData {
                     None => conf_head.post_error(Error::InvalidMode, "not a mode of this head"),
                 }
             }
-            Request::SetCustomMode {
-                width,
-                height,
-                refresh,
-            } => {
+            Request::SetCustomMode { width, height, refresh } => {
                 if width <= 0 || height <= 0 || refresh < 0 {
                     conf_head.post_error(Error::InvalidCustomMode, "invalid custom mode");
                 } else {
@@ -724,10 +696,8 @@ impl Dispatch2<ZwlrOutputConfigurationHeadV1, State> for ConfHeadData {
             Request::SetAdaptiveSync { state } => match state {
                 WEnum::Value(AdaptiveSyncState::Enabled) => ask.adaptive_sync = true,
                 WEnum::Value(AdaptiveSyncState::Disabled) => ask.adaptive_sync = false,
-                _ => conf_head.post_error(
-                    Error::InvalidAdaptiveSyncState,
-                    "unknown adaptive sync state",
-                ),
+                _ => conf_head
+                    .post_error(Error::InvalidAdaptiveSyncState, "unknown adaptive sync state"),
             },
             _ => {}
         }
@@ -883,11 +853,7 @@ mod tests {
     fn off_its_seat_an_apply_fails_only_when_it_needs_the_device() {
         assert_eq!(verdict(3, 3, true, true, false), Verdict::Fail);
         assert_eq!(verdict(3, 3, true, false, false), Verdict::Apply);
-        assert_eq!(
-            verdict(4, 3, true, true, false),
-            Verdict::Cancel,
-            "the heads moved on"
-        );
+        assert_eq!(verdict(4, 3, true, true, false), Verdict::Cancel, "the heads moved on");
     }
 
     #[test]
@@ -904,31 +870,19 @@ mod tests {
             needs_device(&heads, &[("A".into(), r)])
         };
         assert!(changed(|r| r.mode = Some(1)), "another mode");
-        assert!(
-            changed(|r| r.adaptive_sync = Some(VrrPolicy::On)),
-            "adaptive sync on"
-        );
+        assert!(changed(|r| r.adaptive_sync = Some(VrrPolicy::On)), "adaptive sync on");
         assert!(changed(|r| r.enabled = false), "a driven head turned off");
         let parked = resolve(&heads, &[ask(&heads[1])]).unwrap()[0].1.clone();
-        assert!(
-            needs_device(&heads, &[("B".into(), parked)]),
-            "a parked head turned on"
-        );
+        assert!(needs_device(&heads, &[("B".into(), parked)]), "a parked head turned on");
     }
 
     #[test]
     fn a_configuration_keeps_a_head_on_and_in_range() {
         assert!(acceptable(&[(true, 0, 0), (false, 0, 0)]));
         assert!(acceptable(&[(true, -MAX_POSITION, MAX_POSITION)]));
-        assert!(
-            !acceptable(&[(false, 0, 0), (false, 0, 0)]),
-            "every head off"
-        );
+        assert!(!acceptable(&[(false, 0, 0), (false, 0, 0)]), "every head off");
         assert!(!acceptable(&[]), "no heads at all");
-        assert!(
-            !acceptable(&[(true, MAX_POSITION + 1, 0)]),
-            "past the extent"
-        );
+        assert!(!acceptable(&[(true, MAX_POSITION + 1, 0)]), "past the extent");
         assert!(!acceptable(&[(true, 0, i32::MIN)]), "the far end of i32");
         assert!(
             acceptable(&[(true, 0, 0), (false, i32::MAX, i32::MAX)]),
@@ -937,12 +891,8 @@ mod tests {
     }
 
     fn head(name: &str, enabled: bool) -> HeadState {
-        let mode = |width, height, hz, preferred| ModeInfo {
-            width,
-            height,
-            refresh_mhz: hz,
-            preferred,
-        };
+        let mode =
+            |width, height, hz, preferred| ModeInfo { width, height, refresh_mhz: hz, preferred };
         HeadState {
             name: name.into(),
             description: String::new(),
@@ -972,13 +922,7 @@ mod tests {
     #[test]
     fn turning_off_the_only_output_is_refused() {
         let heads = [head("Virtual-1", true)];
-        assert!(
-            resolve(
-                &heads,
-                &[("Virtual-1".into(), HeadAsk::disabled(&heads[0]))]
-            )
-            .is_none()
-        );
+        assert!(resolve(&heads, &[("Virtual-1".into(), HeadAsk::disabled(&heads[0]))]).is_none());
         // A head left out of the configuration stays on.
         let two = [head("A", true), head("B", true)];
         assert!(resolve(&two, &[("B".into(), HeadAsk::disabled(&two[1]))]).is_some());
@@ -995,17 +939,13 @@ mod tests {
         assert!(resolve(&heads, &[(n.clone(), a.clone())]).is_none());
         a.mode = ModeAsk::Custom(1280, 720, 50_000);
         assert_eq!(
-            resolve(&heads, &[(n.clone(), a.clone())]).unwrap()[0]
-                .1
-                .mode,
+            resolve(&heads, &[(n.clone(), a.clone())]).unwrap()[0].1.mode,
             Some(2),
             "a custom mode the head lists"
         );
         a.mode = ModeAsk::Custom(1280, 720, 0);
         assert_eq!(
-            resolve(&heads, &[(n.clone(), a.clone())]).unwrap()[0]
-                .1
-                .mode,
+            resolve(&heads, &[(n.clone(), a.clone())]).unwrap()[0].1.mode,
             Some(1),
             "no refresh takes the highest"
         );
@@ -1056,15 +996,9 @@ mod tests {
     #[test]
     fn enabled_heads_go_first_and_unknown_heads_fail() {
         let heads = [head("A", true), head("B", false)];
-        let r = resolve(
-            &heads,
-            &[("A".into(), HeadAsk::disabled(&heads[0])), ask(&heads[1])],
-        )
-        .unwrap();
-        assert_eq!(
-            r.iter().map(|(n, _)| n.as_str()).collect::<Vec<_>>(),
-            ["B", "A"]
-        );
+        let r =
+            resolve(&heads, &[("A".into(), HeadAsk::disabled(&heads[0])), ask(&heads[1])]).unwrap();
+        assert_eq!(r.iter().map(|(n, _)| n.as_str()).collect::<Vec<_>>(), ["B", "A"]);
         assert!(resolve(&heads, &[ask(&head("C", true))]).is_none());
     }
 }

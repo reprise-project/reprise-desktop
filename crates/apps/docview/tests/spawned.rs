@@ -17,10 +17,7 @@ use reprise_docview::render::{Args, Limits, confine};
 use reprise_docview::turn::Turn;
 use repriseconfine::helper;
 
-const LIMITS: Limits = Limits {
-    file: 1 << 20,
-    cpu_seconds: 60,
-};
+const LIMITS: Limits = Limits { file: 1 << 20, cpu_seconds: 60 };
 
 /// Cargo's run-time value, else beside the test binary's `deps`: the compile-time path of a test
 /// unit reused from another checkout names that checkout.
@@ -35,18 +32,11 @@ fn bin_path() -> std::path::PathBuf {
 }
 
 fn program() -> Program {
-    Program {
-        path: bin_path(),
-        arg0: "reprise-docview".into(),
-        lead: Vec::new(),
-    }
+    Program { path: bin_path(), arg0: "reprise-docview".into(), lead: Vec::new() }
 }
 
 fn args() -> Args {
-    Args {
-        limits: LIMITS,
-        faces: Vec::new(),
-    }
+    Args { limits: LIMITS, faces: Vec::new() }
 }
 
 /// A renderer with a 200 x 100 point page open; its blue box spans x 20..120 and y 20..70 up
@@ -56,21 +46,11 @@ fn session() -> Session {
     Session::open(&program(), &args(), &file, DEADLINES).unwrap()
 }
 
-const WHOLE: Ask = Ask {
-    page: 0,
-    scale: 1.0,
-    rect: [0, 0, 200, 100],
-    turn: Turn::UP,
-};
+const WHOLE: Ask = Ask { page: 0, scale: 1.0, rect: [0, 0, 200, 100], turn: Turn::UP };
 
 #[cfg(debug_assertions)]
 fn tripping(scale: f32) -> Ask {
-    Ask {
-        page: 0,
-        scale,
-        rect: [0, 0, 1, 1],
-        turn: Turn::UP,
-    }
+    Ask { page: 0, scale, rect: [0, 0, 1, 1], turn: Turn::UP }
 }
 
 #[test]
@@ -102,30 +82,20 @@ fn spawned_an_allocation_past_the_address_space_ends_the_renderer_at_once() {
         panic!("the renderer is lost")
     };
     assert!(why.contains("aborted"), "{why}");
-    assert!(
-        started.elapsed() < Duration::from_secs(5),
-        "no wait for the deadline"
-    );
+    assert!(started.elapsed() < Duration::from_secs(5), "no wait for the deadline");
 }
 
 #[test]
 fn spawned_the_renderer_confines_itself_before_reading_and_is_the_oom_killers_first_pick() {
     let mut c = helper::command(program().path.as_ref());
-    c.args(args().to_args())
-        .stdin(Stdio::piped())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null());
+    c.args(args().to_args()).stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::null());
     let mut child = helper::spawn(c).unwrap();
     let pid = child.id();
     let read = |f: &str| std::fs::read_to_string(format!("/proc/{pid}/{f}")).unwrap();
     let reading = |status: &str| status.contains("NoNewPrivs:\t1") && status.contains("State:\tS");
     let start = Instant::now();
     while !reading(&read("status")) {
-        assert!(
-            start.elapsed() < Duration::from_secs(10),
-            "{}",
-            read("status")
-        );
+        assert!(start.elapsed() < Duration::from_secs(10), "{}", read("status"));
         std::thread::sleep(Duration::from_millis(20));
     }
     let status = read("status");
@@ -183,9 +153,7 @@ fn spawned_the_confined_renderer_cannot_open_a_file() {
             r.err().and_then(|e| e.raw_os_error()) == Some(libc::EACCES)
         };
         refused(std::fs::File::open("/etc/passwd"))
-            && refused(std::fs::File::create(
-                std::env::temp_dir().join("reprise-docview-probe"),
-            ))
+            && refused(std::fs::File::create(std::env::temp_dir().join("reprise-docview-probe")))
     });
     assert!(status.success(), "{status}");
 }
@@ -203,11 +171,7 @@ fn spawned_the_confined_renderer_cannot_open_a_socket_or_start_a_thread() {
 fn spawned_a_thumbnail_is_the_first_page_fitted_in_its_square() {
     let file = fixture::pages(&[(200, 100), (100, 400)]);
     let c = reprise_docview::thumbnail::first_page(&program(), &args(), &file, 64).unwrap();
-    assert_eq!(
-        (c.width, c.height),
-        (64, 32),
-        "the first page, 200 x 100 points"
-    );
+    assert_eq!((c.width, c.height), (64, 32), "the first page, 200 x 100 points");
     assert_eq!(c.pixels[(32 - 10) * 64 + 16], 0xFF00_00FF, "inside the box");
     assert_eq!(c.pixels[3 * 64 + 48], 0xFFFF_FFFF, "the page's white");
 }

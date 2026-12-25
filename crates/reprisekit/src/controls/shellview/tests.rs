@@ -21,17 +21,11 @@ fn a_thumbnail_fits_the_frame_at_the_windows_scale() {
     assert_eq!((two.width, two.height, two.scale()), (94, 71, 2));
     assert_eq!(two.device_size(), (188, 142));
     let small = Canvas::from_pixels(94, 71, vec![0xff00_00ff; 94 * 71]);
-    assert_eq!(
-        fit_thumb(small, (800, 600), THUMB_INNER, 2).device_size(),
-        (188, 142)
-    );
+    assert_eq!(fit_thumb(small, (800, 600), THUMB_INNER, 2).device_size(), (188, 142));
     let tiny = Canvas::from_pixels(16, 8, vec![1; 128]);
     let t = fit_thumb(tiny.clone(), (16, 8), THUMB_INNER, 1);
     assert_eq!(t, tiny);
-    assert_eq!(
-        fit_thumb(tiny, (16, 8), THUMB_INNER, 3).device_size(),
-        (48, 24)
-    );
+    assert_eq!(fit_thumb(tiny, (16, 8), THUMB_INNER, 3).device_size(), (48, 24));
 }
 
 #[test]
@@ -40,12 +34,7 @@ fn a_tile_thumbnail_fits_and_centres_in_the_tile_icon_square() {
     let one = tile_thumb(&pic, (600, 400), 1);
     assert_eq!((one.width, one.height, one.scale()), (48, 48, 1));
     assert_eq!(
-        (
-            one.get(0, 7),
-            one.get(1, 9),
-            one.get(46, 38),
-            one.get(0, 40)
-        ),
+        (one.get(0, 7), one.get(1, 9), one.get(46, 38), one.get(0, 40)),
         (0, 0xff00_00ff, 0xff00_00ff, 0)
     );
     let edge = [(0, 8), (47, 8), (0, 39), (47, 39), (20, 8)].map(|(x, y)| one.get(x, y));
@@ -54,21 +43,12 @@ fn a_tile_thumbnail_fits_and_centres_in_the_tile_icon_square() {
     clear.pixels[0] = 0;
     clear.pixels.iter_mut().take(360).for_each(|p| *p = 0);
     let logo = tile_thumb(&clear, (600, 400), 1);
-    assert_eq!(
-        logo.get(20, 39),
-        0xff00_00ff,
-        "no edge on a cut-out picture"
-    );
+    assert_eq!(logo.get(20, 39), 0xff00_00ff, "no edge on a cut-out picture");
     let two = tile_thumb(&pic, (600, 400), 2);
     assert_eq!((two.width, two.device_size()), (48, (96, 96)));
     let tiny = tile_thumb(&Canvas::from_pixels(8, 8, vec![0xff00_ff00; 64]), (8, 8), 1);
     assert_eq!(
-        (
-            tiny.get(19, 19),
-            tiny.get(20, 20),
-            tiny.get(27, 27),
-            tiny.get(28, 28)
-        ),
+        (tiny.get(19, 19), tiny.get(20, 20), tiny.get(27, 27), tiny.get(28, 28)),
         (0, 0xff00_ff00, 0xff00_ff00, 0),
         "never past its own size"
     );
@@ -96,11 +76,7 @@ fn a_tile_with_a_thumbnail_draws_it_in_place_of_its_icon() {
         draw(&mut c, &text, &p, &sv, &lay, None, px * s as u32);
         let count = |px: u32| c.pixels.iter().filter(|&&p| p == px).count();
         if s == 1 {
-            assert_eq!(
-                count(icon.argb()),
-                48 * 48,
-                "only the first tile wears its icon"
-            );
+            assert_eq!(count(icon.argb()), 48 * 48, "only the first tile wears its icon");
             assert_eq!(count(picture), 46 * 30, "the second its thumbnail");
         }
         got.push((format!("@{s}"), fnv(&c)));
@@ -109,18 +85,11 @@ fn a_tile_with_a_thumbnail_draws_it_in_place_of_its_icon() {
 }
 
 pub(crate) fn rend() -> (TextRenderer, u32) {
-    (
-        TextRenderer::load(&FontConfig::default()),
-        Theme::default().fonts.size_px,
-    )
+    (TextRenderer::load(&FontConfig::default()), Theme::default().fonts.size_px)
 }
 
 pub(crate) fn entry(name: &str) -> Entry {
-    Entry {
-        name: name.into(),
-        kind: "File".into(),
-        ..Default::default()
-    }
+    Entry { name: name.into(), kind: "File".into(), ..Default::default() }
 }
 
 pub(crate) fn view(n: usize) -> ShellView {
@@ -157,32 +126,21 @@ fn layout_cache_rebuilds_only_when_an_input_changes() {
         |sv, _| sv.top = 1,
         |sv, _| sv.left = 5,
         |sv, _| sv.columns[0].width += 10,
-        |sv, _| {
-            sv.groups = vec![Group {
-                title: "A".into(),
-                first: 0,
-            }]
-        },
+        |sv, _| sv.groups = vec![Group { title: "A".into(), first: 0 }],
     ];
     let mut r = r;
     for (n, change) in changes.iter().enumerate() {
         let before = cache.get(&sv, r, &ControlMetrics::CLASSIC);
         change(&mut sv, &mut r);
         let after = cache.get(&sv, r, &ControlMetrics::CLASSIC);
-        assert!(
-            !Rc::ptr_eq(&before, &after),
-            "change {n} rebuilds the layout"
-        );
+        assert!(!Rc::ptr_eq(&before, &after), "change {n} rebuilds the layout");
         assert_eq!(
             *after,
             layout(&sv, r, &ControlMetrics::CLASSIC),
             "change {n} caches layout's answer"
         );
     }
-    let thick = ControlMetrics {
-        scroll: 17,
-        ..ControlMetrics::CLASSIC
-    };
+    let thick = ControlMetrics { scroll: 17, ..ControlMetrics::CLASSIC };
     let before = cache.get(&sv, r, &ControlMetrics::CLASSIC);
     let after = cache.get(&sv, r, &thick);
     assert!(!Rc::ptr_eq(&before, &after), "a look's sizes rebuild it");
@@ -196,21 +154,13 @@ fn list_columns_fit_their_widest_name_held_to_half_the_view() {
     let mut sv = view(5);
     sv.mode = Mode::List;
     // Two rows to a column: three columns of names 50 and 300, 20 and 10, then 900 px wide.
-    let r = Rect::new(
-        0,
-        0,
-        1000 + 2 * FIELD_PAD,
-        2 * ROW_H + LIST_TOP + 2 * FIELD_PAD,
-    );
+    let r = Rect::new(0, 0, 1000 + 2 * FIELD_PAD, 2 * ROW_H + LIST_TOP + 2 * FIELD_PAD);
     let lay = layout_with(&sv, r, &ControlMetrics::CLASSIC, &[50, 300, 20, 10, 900]);
     let lead = ICON_PX + listview::NAME_GAP + LIST_COL_GAP;
     let (x0, y0) = (lay.body.x, lay.body.y + LIST_TOP);
     assert_eq!(lay.cells[0], Rect::new(x0, y0, lead + 300, ROW_H));
     assert_eq!(lay.cells[1], Rect::new(x0, y0 + ROW_H, lead + 300, ROW_H));
-    assert_eq!(
-        lay.cells[2],
-        Rect::new(x0 + lead + 300, y0, lead + 20, ROW_H)
-    );
+    assert_eq!(lay.cells[2], Rect::new(x0 + lead + 300, y0, lead + 20, ROW_H));
     assert_eq!(lay.cells[4].width, 500, "half the 1000 px view");
     assert_eq!(lay.content.0, 2 * lead + 320 + 500);
     assert!(lay.hscroll.is_none());
@@ -230,9 +180,7 @@ fn a_list_column_cap_never_drops_under_the_fixed_pitch() {
 }
 
 fn name_widths(sv: &ShellView, text: &TextRenderer, px: u32) -> Vec<i32> {
-    (sv.entries.iter())
-        .map(|e| text.measure(&e.name, false, px))
-        .collect()
+    (sv.entries.iter()).map(|e| text.measure(&e.name, false, px)).collect()
 }
 
 /// Names `f` has the cache measure.
@@ -255,10 +203,7 @@ fn the_layout_cache_fits_list_to_the_names_it_measured() {
     assert_eq!(*cache.get(&sv, r, &cm), layout(&sv, r, &cm), "unmeasured");
     assert_eq!(measured(|| cache.measure(&sv, &text, px)), 3);
     let fitted = cache.get(&sv, r, &cm);
-    assert_eq!(
-        *fitted,
-        layout_with(&sv, r, &cm, &name_widths(&sv, &text, px))
-    );
+    assert_eq!(*fitted, layout_with(&sv, r, &cm, &name_widths(&sv, &text, px)));
     assert!(fitted.cells[0].width < COL_W, "item0 is short");
     assert_eq!(measured(|| cache.measure(&sv, &text, px)), 0);
     assert!(Rc::ptr_eq(&fitted, &cache.get(&sv, r, &cm)), "same names");
@@ -277,10 +222,7 @@ fn a_renamed_entry_measures_only_its_name() {
     sv.names_changed();
     assert_eq!(measured(|| cache.measure(&sv, &text, px)), 1);
     let longer = cache.get(&sv, r, &cm);
-    assert_eq!(
-        *longer,
-        layout_with(&sv, r, &cm, &name_widths(&sv, &text, px))
-    );
+    assert_eq!(*longer, layout_with(&sv, r, &cm, &name_widths(&sv, &text, px)));
     let label = label_rect(&sv, &longer, 1, &text, px);
     let whole = text.measure(&sv.entries[1].name, false, px);
     assert_eq!(label.width, whole, "the name reads whole");
@@ -301,10 +243,7 @@ fn a_resort_measures_no_name() {
     sort_by_column(&mut sv, 0);
     assert_ne!(sv.entries[0].name, "a much longer name than the others.txt");
     assert_eq!(measured(|| cache.measure(&sv, &text, px)), 0);
-    assert_eq!(
-        *cache.get(&sv, r, &cm),
-        layout_with(&sv, r, &cm, &name_widths(&sv, &text, px))
-    );
+    assert_eq!(*cache.get(&sv, r, &cm), layout_with(&sv, r, &cm, &name_widths(&sv, &text, px)));
 }
 
 /// Another renderer or text size measures every name again and lays List out afresh.
@@ -328,10 +267,7 @@ fn a_face_or_size_change_measures_again() {
     let after = cache.get(&sv, r, &cm);
     assert!(!Rc::ptr_eq(&before, &after), "the layout follows the face");
     assert_eq!(measured(|| cache.measure(&sv, &text, px + 4)), 4);
-    assert_eq!(
-        *cache.get(&sv, r, &cm),
-        layout_with(&sv, r, &cm, &name_widths(&sv, &text, px + 4))
-    );
+    assert_eq!(*cache.get(&sv, r, &cm), layout_with(&sv, r, &cm, &name_widths(&sv, &text, px + 4)));
 }
 
 #[test]
@@ -441,15 +377,7 @@ fn list_draw_skips_cells_past_the_entries() {
     let lay = layout(&sv, r, &ControlMetrics::CLASSIC);
     sv.entries.truncate(2);
     let mut c = Canvas::new(400, 200);
-    draw(
-        &mut c,
-        &text,
-        &classic_paint(&ColorScheme::default(), 1),
-        &sv,
-        &lay,
-        None,
-        px,
-    );
+    draw(&mut c, &text, &classic_paint(&ColorScheme::default(), 1), &sv, &lay, None, px);
 }
 
 /// List flows down a column then into the next, at the 17 px row / 196 px column pitch.
@@ -462,28 +390,17 @@ fn list_mode_flows_column_major() {
     let r = Rect::new(0, 0, 3000, 3 * EXPECTED_ROW_H + LIST_TOP + 2 * FIELD_PAD);
     let lay = layout(&sv, r, &ControlMetrics::CLASSIC);
     assert_eq!(lay.cells[0].y, lay.cells[1].y - EXPECTED_ROW_H);
-    assert_eq!(
-        lay.cells[3].y, lay.cells[0].y,
-        "the fourth wraps to a new column"
-    );
+    assert_eq!(lay.cells[3].y, lay.cells[0].y, "the fourth wraps to a new column");
     assert_eq!(lay.cells[3].x, lay.cells[0].x + EXPECTED_COL_W);
 }
 
 /// More entries than fit gets a horizontal scrollbar; a view that holds them all gets none. List never scrolls vertically.
 #[test]
 fn list_mode_scrolls_horizontally_only_when_it_overflows() {
-    let narrow = layout(
-        &view(2),
-        Rect::new(0, 0, 400, 200),
-        &ControlMetrics::CLASSIC,
-    );
+    let narrow = layout(&view(2), Rect::new(0, 0, 400, 200), &ControlMetrics::CLASSIC);
     assert!(narrow.hscroll.is_none(), "two entries fit");
     assert!(narrow.vscroll.is_none());
-    let full = layout(
-        &view(400),
-        Rect::new(0, 0, 400, 200),
-        &ControlMetrics::CLASSIC,
-    );
+    let full = layout(&view(400), Rect::new(0, 0, 400, 200), &ControlMetrics::CLASSIC);
     assert!(full.hscroll.is_some());
     assert!(full.vscroll.is_none(), "List mode never scrolls vertically");
 }
@@ -509,10 +426,7 @@ fn arrows_walk_the_columns() {
 #[test]
 fn type_ahead_jumps_to_the_next_match() {
     let mut sv = ShellView {
-        entries: ["alpha", "beta", "bravo", "delta", "École"]
-            .iter()
-            .map(|n| entry(n))
-            .collect(),
+        entries: ["alpha", "beta", "bravo", "delta", "École"].iter().map(|n| entry(n)).collect(),
         ..view(0)
     };
     sv.selection.set_only(Some(0));
@@ -523,17 +437,9 @@ fn type_ahead_jumps_to_the_next_match() {
     assert!(type_ahead(&mut sv, 'b'));
     assert_eq!(sv.selection.focus, Some(1));
     assert!(type_ahead(&mut sv, 'b'));
-    assert_eq!(
-        sv.selection.focus,
-        Some(2),
-        "a second press goes to the next one"
-    );
+    assert_eq!(sv.selection.focus, Some(2), "a second press goes to the next one");
     assert!(!type_ahead(&mut sv, 'z'));
-    assert_eq!(
-        sv.selection.focus,
-        Some(2),
-        "no match leaves the selection alone"
-    );
+    assert_eq!(sv.selection.focus, Some(2), "no match leaves the selection alone");
 }
 
 #[test]
@@ -552,11 +458,7 @@ fn list_and_details_fade_a_cut_or_hidden_entrys_icon() {
             .flat_map(|y| (0..400).map(move |x| (x, y)))
             .filter(|&(x, y)| c.get(x, y) == red.argb())
             .count();
-        assert_eq!(
-            solid,
-            16 * 16,
-            "{mode:?}: only the plain entry's icon is solid red"
-        );
+        assert_eq!(solid, 16 * 16, "{mode:?}: only the plain entry's icon is solid red");
         let half_red = |p: u32| {
             let (r, g, b) = ((p >> 16) & 0xff, (p >> 8) & 0xff, p & 0xff);
             r == 0xff && g == b && (0x60..=0xa0).contains(&g)
@@ -581,13 +483,7 @@ fn every_mode_agrees_a_name_with_a_control_character_or_only_spaces_is_not_cut()
         entries: vec![entry("a\tb.txt"), entry("   "), entry(long)],
         ..Default::default()
     };
-    let modes = [
-        Mode::Icons,
-        Mode::List,
-        Mode::Details,
-        Mode::Tiles,
-        Mode::Thumbnails,
-    ];
+    let modes = [Mode::Icons, Mode::List, Mode::Details, Mode::Tiles, Mode::Thumbnails];
     for mode in modes {
         sv.mode = mode;
         let lay = layout(&sv, Rect::new(0, 0, 600, 400), &ControlMetrics::CLASSIC);
@@ -636,16 +532,8 @@ fn list_and_details_keep_the_same_gap_between_icon_and_name() {
             gaps.push((mode, s, ink - edge));
         }
     }
-    let list: Vec<i32> = gaps
-        .iter()
-        .filter(|g| g.0 == Mode::List)
-        .map(|g| g.2)
-        .collect();
-    let details: Vec<i32> = gaps
-        .iter()
-        .filter(|g| g.0 == Mode::Details)
-        .map(|g| g.2)
-        .collect();
+    let list: Vec<i32> = gaps.iter().filter(|g| g.0 == Mode::List).map(|g| g.2).collect();
+    let details: Vec<i32> = gaps.iter().filter(|g| g.0 == Mode::Details).map(|g| g.2).collect();
     assert_eq!(list, details, "List keeps Details' gap: {gaps:?}");
     assert!(list[0] >= 2, "a gap of at least 2 px at 1x: {gaps:?}");
 }
@@ -666,10 +554,7 @@ fn list_and_details_icons_grow_to_32_px_at_200_percent() {
             let r = Rect::new(0, 0, 400, 120);
             let lay = layout(&sv, r, &theme.controls());
             let mut c = Canvas::new(400, 120);
-            let p = Paint {
-                text: theme.text,
-                ..classic_paint(cs, 1)
-            };
+            let p = Paint { text: theme.text, ..classic_paint(cs, 1) };
             draw(&mut c, &text, &p, &sv, &lay, None, theme.fonts.size_px);
             let ink = if side == 16 { red } else { blue };
             let at: Vec<(i32, i32)> = (0..120)
@@ -720,27 +605,12 @@ fn list_and_details_draw_the_list_sized_icon_and_never_icons_grown_one() {
                 let r = Rect::new(0, 0, 400, 120);
                 let lay = layout(&sv, r, &cm);
                 let mut c = Canvas::new((r.width * s) as u32, (r.height * s) as u32);
-                let p = Paint {
-                    text: theme.text,
-                    ..classic_paint(&theme.colors, s)
-                };
-                draw(
-                    &mut c,
-                    &text,
-                    &p,
-                    &sv,
-                    &lay,
-                    None,
-                    theme.fonts.size_px * s as u32,
-                );
+                let p = Paint { text: theme.text, ..classic_paint(&theme.colors, s) };
+                draw(&mut c, &text, &p, &sv, &lay, None, theme.fonts.size_px * s as u32);
                 let px = |ink: u32| c.pixels.iter().filter(|&&v| v == ink).count();
                 let side = (list_icon_px(cm.text) * s) as usize;
                 assert_eq!(px(blue), 0, "{mode:?} {pct}% x{s}: Icons' icon stays out");
-                assert_eq!(
-                    px(red),
-                    side * side,
-                    "{mode:?} {pct}% x{s}: a {side} px icon"
-                );
+                assert_eq!(px(red), side * side, "{mode:?} {pct}% x{s}: a {side} px icon");
             }
         }
     }
@@ -768,15 +638,7 @@ fn list_and_details_icons_at_text_100_and_200_draw_their_pixels() {
                     let lay = layout(&sv, r, &cm);
                     theme.scale = s;
                     let mut c = Canvas::new((r.width * s) as u32, (r.height * s) as u32);
-                    draw(
-                        &mut c,
-                        &text,
-                        &theme.paint(),
-                        &sv,
-                        &lay,
-                        None,
-                        px * s as u32,
-                    );
+                    draw(&mut c, &text, &theme.paint(), &sv, &lay, None, px * s as u32);
                     got.push((format!("{look:?} {pct}% {mode:?} x{s}"), fnv(&c)));
                 }
             }
@@ -799,15 +661,9 @@ fn the_selected_entry_is_filled_with_the_hilight() {
     let mut c = Canvas::new(400, 100);
     draw(&mut c, &text, &classic_paint(cs, 1), &sv, &lay, None, px);
     let sel = lay.cells[1];
-    assert_eq!(
-        c.get(sel.x + EXPECTED_ICON_PX + 2, sel.y + 2),
-        cs.hilight.argb()
-    );
+    assert_eq!(c.get(sel.x + EXPECTED_ICON_PX + 2, sel.y + 2), cs.hilight.argb());
     let other = lay.cells[0];
-    assert_eq!(
-        c.get(other.x + EXPECTED_ICON_PX + 2, other.y + 2),
-        cs.window.argb()
-    );
+    assert_eq!(c.get(other.x + EXPECTED_ICON_PX + 2, other.y + 2), cs.window.argb());
 }
 
 #[test]
@@ -841,11 +697,7 @@ fn a_column_scrolled_part_way_off_draws_shifted_and_clipped_to_the_body() {
                 );
             }
             for x in 0..body.x {
-                assert_ne!(
-                    scrolled.get(x, y),
-                    red.argb(),
-                    "({x}, {y}): no icon on the frame"
-                );
+                assert_ne!(scrolled.get(x, y), red.argb(), "({x}, {y}): no icon on the frame");
             }
         }
     }
@@ -867,20 +719,14 @@ fn stepping_past_the_visible_columns_scrolls_to_follow() {
     sv.selection.set_only(Some(2)); // column 0's last row, on screen
     assert!(step(&mut sv, IconMove::Right, &lay, Mods::default()));
     assert_eq!(sv.selection.focus, Some(5), "column 1's last row");
-    assert!(
-        sv.left > 0,
-        "must scroll to bring the new selection into view"
-    );
+    assert!(sv.left > 0, "must scroll to bring the new selection into view");
 
     // Re-laying out at the new scroll position must put the selected cell
     // inside the body: draw skips a cell with an empty intersection.
     let lay2 = layout(&sv, r, &ControlMetrics::CLASSIC);
     let cell = lay2.cells[5];
     assert!(cell.x >= lay2.body.x, "not scrolled off the left");
-    assert!(
-        cell.right() <= lay2.body.right(),
-        "not scrolled off the right"
-    );
+    assert!(cell.right() <= lay2.body.right(), "not scrolled off the right");
 }
 
 /// A label too long for its 196 px column is ellipsized, not given a wider
@@ -966,18 +812,12 @@ fn a_tile_names_a_folder_alone_and_a_file_with_its_kind_and_size() {
     let tile = |size| tile_detail(&e(false, false, "Text Document", size));
     assert_eq!(tile(2_048), ["Text Document", "2 KB"]);
     assert_eq!(tile(6_500)[1], "7 KB");
-    assert_eq!(
-        tile_detail(&e(true, true, "Shortcut", 4096)),
-        ["Shortcut", "4 KB"]
-    );
+    assert_eq!(tile_detail(&e(true, true, "Shortcut", 4096)), ["Shortcut", "4 KB"]);
 }
 
 #[test]
 fn tiles_writes_a_pictures_dimensions_over_its_kind() {
-    assert_eq!(
-        image_detail((800, 600), "JPEG Image"),
-        ["800 x 600", "JPEG Image"]
-    );
+    assert_eq!(image_detail((800, 600), "JPEG Image"), ["800 x 600", "JPEG Image"]);
 }
 
 /// Details lays out over listview's grid: a row is its height and the first starts below the header.
@@ -1014,13 +854,7 @@ fn a_folder_has_no_size_column() {
             kind: "Shortcut".into(),
             ..Default::default()
         },
-        Entry {
-            name: "Old".into(),
-            is_dir: true,
-            size: 8_893,
-            sized: true,
-            ..Default::default()
-        },
+        Entry { name: "Old".into(), is_dir: true, size: 8_893, sized: true, ..Default::default() },
     ];
     use listview::Rows;
     let rows = DetailsRows(&sv.entries, &sv.fields);
@@ -1035,10 +869,8 @@ fn a_folder_has_no_size_column() {
 #[test]
 fn bin_columns_show_where_and_when_an_item_was_deleted() {
     let cols = bin_columns();
-    let shape: Vec<(&str, i32, bool)> = cols
-        .iter()
-        .map(|c| (c.title.as_str(), c.width, c.right))
-        .collect();
+    let shape: Vec<(&str, i32, bool)> =
+        cols.iter().map(|c| (c.title.as_str(), c.width, c.right)).collect();
     assert_eq!(
         shape,
         [
@@ -1070,10 +902,8 @@ fn bin_columns_show_where_and_when_an_item_was_deleted() {
 #[test]
 fn search_columns_show_the_folder_each_result_is_in() {
     let cols = search_columns();
-    let shape: Vec<(&str, i32, bool)> = cols
-        .iter()
-        .map(|c| (c.title.as_str(), c.width, c.right))
-        .collect();
+    let shape: Vec<(&str, i32, bool)> =
+        cols.iter().map(|c| (c.title.as_str(), c.width, c.right)).collect();
     assert_eq!(
         shape,
         [
@@ -1101,10 +931,7 @@ fn search_columns_show_the_folder_each_result_is_in() {
 #[test]
 fn a_folder_path_ending_in_a_slash_keeps_its_last_folder() {
     use listview::Rows;
-    let at = |folder: &str| Entry {
-        folder: folder.into(),
-        ..Default::default()
-    };
+    let at = |folder: &str| Entry { folder: folder.into(), ..Default::default() };
     let (entries, fields) = ([at("/home/u/Week 3/"), at("/")], search_fields());
     let rows = DetailsRows(&entries, &fields);
     assert_eq!(rows.keep(0, 1), "/Week 3/".len());
@@ -1137,11 +964,7 @@ fn a_long_in_folder_path_keeps_its_start_and_last_folder() {
     assert_eq!(rows.keep(0, 2), 0, "a size is cut at its end");
     let folder = rows.cell(0, 1);
     let cut = text.ellipsize_keeping(&folder, rows.keep(0, 1), 168, false, px);
-    assert!(
-        cut.text.starts_with("/home/u/") && cut.text.ends_with(".../Week 3"),
-        "{}",
-        cut.text
-    );
+    assert!(cut.text.starts_with("/home/u/") && cut.text.ends_with(".../Week 3"), "{}", cut.text);
     let r = Rect::new(0, 0, 420, 60);
     let lay = layout(&sv, r, &ControlMetrics::CLASSIC);
     let mut got = Vec::new();
@@ -1161,15 +984,8 @@ fn details_hit_and_step_delegate_to_listview() {
     sv.mode = Mode::Details;
     let r = Rect::new(0, 0, 400, 200);
     let lay = layout(&sv, r, &ControlMetrics::CLASSIC);
-    assert_eq!(
-        cell_hit(&sv, &lay, lay.cells[1].x + 5, lay.cells[1].y + 5),
-        Hit::Entry(1)
-    );
-    assert_eq!(
-        cell_hit(&sv, &lay, 5, lay.body.y + 2),
-        Hit::Header(0),
-        "the header, not a row"
-    );
+    assert_eq!(cell_hit(&sv, &lay, lay.cells[1].x + 5, lay.cells[1].y + 5), Hit::Entry(1));
+    assert_eq!(cell_hit(&sv, &lay, 5, lay.body.y + 2), Hit::Header(0), "the header, not a row");
     sv.selection.set_only(Some(0));
     assert!(step(&mut sv, IconMove::Down, &lay, Mods::default()));
     assert_eq!(sv.selection.focus, Some(1));
@@ -1184,15 +1000,7 @@ pub(crate) fn render(sv: &ShellView, r: Rect) -> (Canvas, Layout, Theme) {
     let theme = Theme::default();
     let lay = layout(sv, r, &ControlMetrics::CLASSIC);
     let mut c = Canvas::new(r.width as u32, r.height as u32);
-    draw(
-        &mut c,
-        &text,
-        &classic_paint(&theme.colors, 1),
-        sv,
-        &lay,
-        None,
-        px,
-    );
+    draw(&mut c, &text, &classic_paint(&theme.colors, 1), sv, &lay, None, px);
     (c, lay, theme)
 }
 
@@ -1210,10 +1018,7 @@ pub(crate) fn iconed(n: usize, mode: Mode) -> ShellView {
 #[test]
 fn hit_maps_cells_headers_background_and_the_scrollbar() {
     let mut sv = iconed(60, Mode::Icons);
-    sv.groups = vec![Group {
-        title: "Folders".into(),
-        first: 0,
-    }];
+    sv.groups = vec![Group { title: "Folders".into(), first: 0 }];
     let r = Rect::new(0, 0, 400, 200);
     let lay = layout(&sv, r, &ControlMetrics::CLASSIC);
     let cell = lay.cells[1];
@@ -1237,38 +1042,19 @@ fn hit_maps_cells_headers_background_and_the_scrollbar() {
         "a group header is not an entry"
     );
     let vb = lay.vscroll.expect("60 icons overrun a 200 px body");
-    assert_eq!(
-        cell_hit(&sv, &lay, vb.x + 2, vb.y + 2),
-        Hit::VBar(BarHit::Back)
-    );
-    assert_eq!(
-        cell_hit(&sv, &lay, vb.x + 2, vb.bottom() - 2),
-        Hit::VBar(BarHit::Forward)
-    );
+    assert_eq!(cell_hit(&sv, &lay, vb.x + 2, vb.y + 2), Hit::VBar(BarHit::Back));
+    assert_eq!(cell_hit(&sv, &lay, vb.x + 2, vb.bottom() - 2), Hit::VBar(BarHit::Forward));
     // At the top the thumb sits under the up arrow: the track's middle is a
     // page down, the thumb reports its grab, and a drag to the track's end scrolls to the last page.
+    assert_eq!(cell_hit(&sv, &lay, vb.x + 2, vb.y + vb.height / 2), Hit::VBar(BarHit::PageForward));
     assert_eq!(
-        cell_hit(&sv, &lay, vb.x + 2, vb.y + vb.height / 2),
-        Hit::VBar(BarHit::PageForward)
-    );
-    assert_eq!(
-        cell_hit(
-            &sv,
-            &lay,
-            vb.x + 2,
-            vb.y + ControlMetrics::CLASSIC.scroll + 2
-        ),
+        cell_hit(&sv, &lay, vb.x + 2, vb.y + ControlMetrics::CLASSIC.scroll + 2),
         Hit::VBar(BarHit::Thumb(2))
     );
     assert!(drag_thumb(&mut sv, vb.bottom(), 2, &lay));
     assert_eq!(sv.top, (lay.content.1 - lay.body.height) as usize);
     assert_eq!(
-        cell_hit(
-            &sv,
-            &lay,
-            vb.x + 2,
-            vb.y + ControlMetrics::CLASSIC.scroll + 2
-        ),
+        cell_hit(&sv, &lay, vb.x + 2, vb.y + ControlMetrics::CLASSIC.scroll + 2),
         Hit::VBar(BarHit::PageBack),
         "scrolled down, the track's top is a page up"
     );
@@ -1289,11 +1075,7 @@ fn list_mode_scrolls_to_its_last_column_and_no_further() {
     let hb = lay.hscroll.expect("60 names overrun 300 px");
     drag_hthumb(&mut sv, hb.right(), 2, &lay);
     let lay = layout(&sv, r, &cm);
-    assert_eq!(
-        lay.cells[59].right(),
-        lay.body.right(),
-        "the last column ends there"
-    );
+    assert_eq!(lay.cells[59].right(), lay.body.right(), "the last column ends there");
     assert!(!hstep(&mut sv, 1, &lay), "and no further");
 
     let far = sv.left;
@@ -1304,11 +1086,7 @@ fn list_mode_scrolls_to_its_last_column_and_no_further() {
     assert_eq!(wide.cells[59].right(), wide.body.right());
     assert!(!hstep(&mut sv, 1, &wide), "already at the far end");
     assert!(hstep(&mut sv, -1, &wide));
-    assert_eq!(
-        sv.left,
-        (end - 1) / COL_W * COL_W,
-        "back to the column edge before"
-    );
+    assert_eq!(sv.left, (end - 1) / COL_W * COL_W, "back to the column edge before");
 }
 
 /// In List the wheel scrolls sideways a column a notch, clamped.
@@ -1355,11 +1133,7 @@ fn a_notch_moves_an_icon_view_by_one_row_of_cells() {
         for _ in 0..WHEEL_ROWS {
             wheel(&mut sv, 1, &lay);
         }
-        assert!(
-            sv.top.abs_diff(pitch) <= 2,
-            "{mode:?}: {} of {pitch}",
-            sv.top
-        );
+        assert!(sv.top.abs_diff(pitch) <= 2, "{mode:?}: {} of {pitch}", sv.top);
     }
 }
 
@@ -1395,10 +1169,7 @@ fn a_sideways_scroll_steps_list_a_column_a_notch_and_details_by_column_px() {
     assert_eq!(sv.left, 0, "held at the left");
     sv.mode = Mode::Icons;
     let lay = layout(&sv, r, &ControlMetrics::CLASSIC);
-    assert!(
-        !scroll_across(&mut sv, 3, &lay),
-        "the icon modes never scroll sideways"
-    );
+    assert!(!scroll_across(&mut sv, 3, &lay), "the icon modes never scroll sideways");
 }
 
 /// List's bar: the arrows step a column, the track pages, the thumb reports
@@ -1412,30 +1183,14 @@ fn the_horizontal_bar_steps_pages_and_drags() {
     let hb = lay.hscroll.expect("60 names overrun 300 px");
     let max = lay.content.0 - lay.body.width;
     assert!(max > 0);
+    assert_eq!(cell_hit(&sv, &lay, hb.x + 2, hb.y + 2), Hit::HBar(BarHit::Back));
+    assert_eq!(cell_hit(&sv, &lay, hb.right() - 2, hb.y + 2), Hit::HBar(BarHit::Forward));
     assert_eq!(
-        cell_hit(&sv, &lay, hb.x + 2, hb.y + 2),
-        Hit::HBar(BarHit::Back)
-    );
-    assert_eq!(
-        cell_hit(&sv, &lay, hb.right() - 2, hb.y + 2),
-        Hit::HBar(BarHit::Forward)
-    );
-    assert_eq!(
-        cell_hit(
-            &sv,
-            &lay,
-            hb.x + ControlMetrics::CLASSIC.scroll + 2,
-            hb.y + 2
-        ),
+        cell_hit(&sv, &lay, hb.x + ControlMetrics::CLASSIC.scroll + 2, hb.y + 2),
         Hit::HBar(BarHit::Thumb(2))
     );
     assert_eq!(
-        cell_hit(
-            &sv,
-            &lay,
-            hb.right() - ControlMetrics::CLASSIC.scroll - 2,
-            hb.y + 2
-        ),
+        cell_hit(&sv, &lay, hb.right() - ControlMetrics::CLASSIC.scroll - 2, hb.y + 2),
         Hit::HBar(BarHit::PageForward)
     );
     assert!(hstep(&mut sv, 1, &lay));
@@ -1446,12 +1201,7 @@ fn the_horizontal_bar_steps_pages_and_drags() {
     assert_eq!(sv.left, max, "the last page");
     assert!(!hstep(&mut sv, 1, &lay), "clamped");
     assert_eq!(
-        cell_hit(
-            &sv,
-            &lay,
-            hb.x + ControlMetrics::CLASSIC.scroll + 2,
-            hb.y + 2
-        ),
+        cell_hit(&sv, &lay, hb.x + ControlMetrics::CLASSIC.scroll + 2, hb.y + 2),
         Hit::HBar(BarHit::PageBack)
     );
     assert!(hpage(&mut sv, -99, &lay));
@@ -1462,12 +1212,7 @@ fn the_horizontal_bar_steps_pages_and_drags() {
     let lay = layout(&sv, r, &ControlMetrics::CLASSIC);
     let hb = lay.hscroll.expect("a 400 px column overruns 300 px");
     assert_eq!(
-        cell_hit(
-            &sv,
-            &lay,
-            hb.x + ControlMetrics::CLASSIC.scroll + 2,
-            hb.y + 2
-        ),
+        cell_hit(&sv, &lay, hb.x + ControlMetrics::CLASSIC.scroll + 2, hb.y + 2),
         Hit::HBar(BarHit::Thumb(2))
     );
     assert!(drag_hthumb(&mut sv, hb.right(), 2, &lay));
@@ -1485,17 +1230,11 @@ fn details_columns_draw_grown_by_the_text_size() {
     let r = Rect::new(0, 0, 400, 200);
     let saved: i32 = sv.columns.iter().map(|c| c.width).sum();
     for (pct, k) in [(100, 1), (200, 2)] {
-        let cm = crate::theme::Theme::default()
-            .with_text_size(pct)
-            .controls();
+        let cm = crate::theme::Theme::default().with_text_size(pct).controls();
         let lay = layout(&sv, r, &cm);
         assert_eq!(lay.content.0, k * saved, "{pct}%: the columns' width");
         let edge = FIELD_PAD + k * 178;
-        assert_eq!(
-            cell_hit(&sv, &lay, edge, FIELD_PAD + 2),
-            Hit::Divider(0),
-            "{pct}%"
-        );
+        assert_eq!(cell_hit(&sv, &lay, edge, FIELD_PAD + 2), Hit::Divider(0), "{pct}%");
         assert_eq!(Hit::Divider(0).shape(), Shape::ColResize);
         assert_eq!(Hit::Header(0).shape(), Shape::Default);
     }
@@ -1506,16 +1245,10 @@ fn details_columns_draw_grown_by_the_text_size() {
 #[test]
 fn a_divider_drag_saves_its_width_at_100_percent() {
     let mut sv = view(3);
-    let big = crate::theme::Theme::default()
-        .with_text_size(200)
-        .controls()
-        .text;
+    let big = crate::theme::Theme::default().with_text_size(200).controls().text;
     assert!(resize_column(&mut sv, 2, 118, 40, big));
     assert_eq!(sv.columns[2].width, 138);
-    assert!(
-        !resize_column(&mut sv, 2, 118, 41, big),
-        "the edge stays at or left of the pointer"
-    );
+    assert!(!resize_column(&mut sv, 2, 118, 41, big), "the edge stays at or left of the pointer");
     assert!(resize_column(&mut sv, 2, 138, 40, TextUnits::ONE));
     assert_eq!(sv.columns[2].width, 178);
     assert!(resize_column(&mut sv, 2, 178, -400, big));
@@ -1529,21 +1262,12 @@ fn a_divider_drag_saves_its_width_at_100_percent() {
 fn details_hits_a_17_px_bar_at_17_px() {
     let mut sv = view(40);
     sv.mode = Mode::Details;
-    let cm = ControlMetrics {
-        scroll: 17,
-        ..ControlMetrics::CLASSIC
-    };
+    let cm = ControlMetrics { scroll: 17, ..ControlMetrics::CLASSIC };
     let lay = layout(&sv, Rect::new(0, 0, 300, 100), &cm);
     let vb = lay.vscroll.expect("40 rows overrun the body");
     assert_eq!(vb.width, 17);
-    assert_eq!(
-        cell_hit(&sv, &lay, vb.x + 2, vb.y + 16),
-        Hit::VBar(BarHit::Back)
-    );
-    assert_eq!(
-        cell_hit(&sv, &lay, vb.x + 2, vb.y + 17),
-        Hit::VBar(BarHit::Thumb(0))
-    );
+    assert_eq!(cell_hit(&sv, &lay, vb.x + 2, vb.y + 16), Hit::VBar(BarHit::Back));
+    assert_eq!(cell_hit(&sv, &lay, vb.x + 2, vb.y + 17), Hit::VBar(BarHit::Thumb(0)));
 }
 
 /// The List rename box is one row tall at every scale: 34 px at scale 2, its bottom border on the box's last row.
@@ -1560,24 +1284,14 @@ fn list_rename_box_is_a_row_tall_at_scale_2() {
     draw(&mut c, &text, &classic_paint(cs, 2), &sv, &lay, None, px);
     let label = label_rect(&sv, &lay, 0, &text, px).scaled(2);
     let (bx, by) = (label.x - listview::EDIT_BACK * 2, label.y - 2);
-    assert_eq!(
-        c.get(bx, by + 33),
-        cs.window_frame.argb(),
-        "border at row 33"
-    );
+    assert_eq!(c.get(bx, by + 33), cs.window_frame.argb(), "border at row 33");
     assert_ne!(c.get(bx, by + 34), cs.window_frame.argb(), "34 px tall");
 }
 
 #[test]
 fn a_press_in_the_rename_box_finds_the_byte_under_it_in_every_mode() {
     let (text, px) = rend();
-    for mode in [
-        Mode::List,
-        Mode::Details,
-        Mode::Icons,
-        Mode::Tiles,
-        Mode::Thumbnails,
-    ] {
+    for mode in [Mode::List, Mode::Details, Mode::Icons, Mode::Tiles, Mode::Thumbnails] {
         let mut sv = view(3);
         sv.mode = mode;
         sv.edit = Some((1, TextEdit::new("item1", true)));
@@ -1607,10 +1321,7 @@ fn a_press_in_the_rename_box_finds_the_byte_under_it_in_every_mode() {
             }
             _ => {
                 let l = label_rect(&sv, &lay, 1, &text, px);
-                (
-                    l.x - listview::EDIT_BACK + listview::EDIT_PAD_L,
-                    l.y + l.height / 2,
-                )
+                (l.x - listview::EDIT_BACK + listview::EDIT_PAD_L, l.y + l.height / 2)
             }
         };
         let at = |x| edit_index_at(&sv, &lay, x, y, &text, px);
@@ -1619,25 +1330,13 @@ fn a_press_in_the_rename_box_finds_the_byte_under_it_in_every_mode() {
         assert_eq!(at(start + it), Some(2), "{mode:?}: after \"it\"");
         assert_eq!(at(start + 200), Some(5), "{mode:?}: past the end");
         let off = |x, y| edit_index_at(&sv, &lay, x, y, &text, px);
-        assert_eq!(
-            off(start - 40, y - 60),
-            Some(0),
-            "{mode:?}: dragged above and left"
-        );
-        assert_eq!(
-            off(start + 200, y + 60),
-            Some(5),
-            "{mode:?}: dragged below and right"
-        );
+        assert_eq!(off(start - 40, y - 60), Some(0), "{mode:?}: dragged above and left");
+        assert_eq!(off(start + 200, y + 60), Some(5), "{mode:?}: dragged below and right");
     }
     assert_eq!(
         edit_index_at(
             &view(3),
-            &layout(
-                &view(3),
-                Rect::new(0, 0, 400, 300),
-                &ControlMetrics::CLASSIC
-            ),
+            &layout(&view(3), Rect::new(0, 0, 400, 300), &ControlMetrics::CLASSIC),
             0,
             0,
             &text,
@@ -1651,27 +1350,13 @@ fn a_press_in_the_rename_box_finds_the_byte_under_it_in_every_mode() {
 fn the_rename_field_is_the_whole_box_in_every_mode() {
     let (text, px) = rend();
     let theme = Theme::default();
-    for mode in [
-        Mode::List,
-        Mode::Details,
-        Mode::Thumbnails,
-        Mode::Tiles,
-        Mode::Icons,
-    ] {
+    for mode in [Mode::List, Mode::Details, Mode::Thumbnails, Mode::Tiles, Mode::Icons] {
         let mut sv = view(3);
         sv.mode = mode;
         sv.edit = Some((1, TextEdit::new("item1", true)));
         let lay = layout(&sv, Rect::new(0, 0, 400, 300), &ControlMetrics::CLASSIC);
         let mut c = Canvas::new(400, 300);
-        draw(
-            &mut c,
-            &text,
-            &classic_paint(&theme.colors, 1),
-            &sv,
-            &lay,
-            None,
-            px,
-        );
+        draw(&mut c, &text, &classic_paint(&theme.colors, 1), &sv, &lay, None, px);
         let spot = c.take_spot().expect("the rename box reports its field");
         let b = rename_rect(&sv, &lay, 1, &text, px).expect("entry 1 renames");
         assert_eq!(spot.field, b, "{mode:?}");
@@ -1754,10 +1439,7 @@ fn a_thumbnail_or_tile_rename_box_wraps_a_long_name_inside_its_cell() {
             "{mode:?}: box {b:?} stays in cell {cell:?}"
         );
         let label = label_rect(&sv, &lay, 1, &text, px);
-        assert_eq!(
-            el.lines[0].y, label.y,
-            "{mode:?}: on the label's first line"
-        );
+        assert_eq!(el.lines[0].y, label.y, "{mode:?}: on the label's first line");
     }
 }
 
@@ -1797,10 +1479,7 @@ fn an_icons_rename_box_of_three_lines_or_more_stays_over_the_icon_under_it() {
         let (c, lay, theme) = render(&sv, Rect::new(0, 0, 170, 240));
         let (text, px) = rend();
         let b = rename_rect(&sv, &lay, 0, &text, px).unwrap();
-        assert!(
-            b.bottom() > lay.cells[2].y,
-            "the box runs into the row under it"
-        );
+        assert!(b.bottom() > lay.cells[2].y, "the box runs into the row under it");
         (c, b, theme)
     };
     let x = lay.x + lay.width / 2;
@@ -1821,20 +1500,11 @@ fn renaming_in_details_delegates_to_listview() {
     let cs = &theme.colors;
     let (text, px) = rend();
     let b = label_rect(&sv, &lay, 1, &text, px);
-    assert_eq!(
-        c.get(b.x, b.y + 2),
-        cs.window_frame.argb(),
-        "the rename box's left border"
-    );
+    assert_eq!(c.get(b.x, b.y + 2), cs.window_frame.argb(), "the rename box's left border");
     assert_eq!(c.get(b.x + 1, b.y + 2), cs.window.argb(), "white inside");
 }
 
-const ICON_MODES: [Mode; 4] = [
-    Mode::Icons,
-    Mode::Tiles,
-    Mode::Thumbnails,
-    Mode::LargeThumbnails,
-];
+const ICON_MODES: [Mode; 4] = [Mode::Icons, Mode::Tiles, Mode::Thumbnails, Mode::LargeThumbnails];
 
 /// `iconed` entries of short names in `mode`, laid out at `pct` % text, and the font px there.
 fn short_named(n: usize, mode: Mode, pct: u32) -> (ShellView, Layout, u32) {
@@ -1904,9 +1574,7 @@ fn the_middle_of_an_entrys_published_bounds_hits_it() {
         let mut tree = crate::access::Tree::window("w", (1400, 900));
         let root = crate::access::ROOT;
         access(&sv, &lay, &text, px, &mut tree, root, "v", "Folder");
-        let (_, node) = (tree.nodes())
-            .find(|(_, n)| n.label() == Some("1"))
-            .expect("the entry");
+        let (_, node) = (tree.nodes()).find(|(_, n)| n.label() == Some("1")).expect("the entry");
         let b = node.bounds().expect("its bounds");
         let (x, y) = ((b.x0 + b.x1) / 2.0, (b.y0 + b.y1) / 2.0);
         assert_eq!(
@@ -1937,11 +1605,7 @@ fn a_name_hit_needs_the_icon_or_the_label() {
         assert_eq!(cell_hit(&sv, &lay, past, y), Hit::Entry(1), "{mode:?}");
         assert_eq!(name_hit(&sv, &lay, label.x + 2, y, &text, px), Some(1));
         assert_eq!(name_hit(&sv, &lay, label.x - 8, y, &text, px), Some(1));
-        assert_eq!(
-            name_hit(&sv, &lay, past, y, &text, px),
-            None,
-            "{mode:?}: past the name"
-        );
+        assert_eq!(name_hit(&sv, &lay, past, y, &text, px), None, "{mode:?}: past the name");
     }
     // A long name cut short in a narrow Name column names nothing past the column.
     let mut sv = view(3);
@@ -1953,11 +1617,7 @@ fn a_name_hit_needs_the_icon_or_the_label() {
     let y = label.y + label.height / 2;
     let size = lay.body.x + 80 + 10;
     assert_eq!(cell_hit(&sv, &lay, size, y), Hit::Entry(1));
-    assert_eq!(
-        name_hit(&sv, &lay, size, y, &text, px),
-        None,
-        "the Size cell"
-    );
+    assert_eq!(name_hit(&sv, &lay, size, y, &text, px), None, "the Size cell");
     assert_eq!(name_hit(&sv, &lay, label.x + 2, y, &text, px), Some(1));
 
     let mut sv = view(3);
@@ -1981,10 +1641,7 @@ fn scrolling_moves_by_a_cell_and_ensure_visible_follows() {
     sv.top = 0;
     let lay = layout(&sv, r, &ControlMetrics::CLASSIC);
     let last = sv.entries.len() - 1;
-    assert!(
-        lay.cells[last].bottom() > lay.body.bottom(),
-        "the last cell starts off screen"
-    );
+    assert!(lay.cells[last].bottom() > lay.body.bottom(), "the last cell starts off screen");
     ensure_visible(&mut sv, last, &lay);
     let lay = layout(&sv, r, &ControlMetrics::CLASSIC);
     assert!(lay.cells[last].bottom() <= lay.body.bottom());
@@ -2016,9 +1673,7 @@ fn a_reader_scrolls_the_focused_entry_back_in_without_moving_the_pick_in_every_m
         let lay = layout(&sv, r, &ControlMetrics::CLASSIC);
         let mut tree = Tree::window("", (300, 120));
         access(&sv, &lay, &text, px, &mut tree, ROOT, "view", "Folder");
-        let end = tree
-            .find(Role::ListBoxOption, &sv.entries[last].name)
-            .unwrap();
+        let end = tree.find(Role::ListBoxOption, &sv.entries[last].name).unwrap();
         let first = tree.find(Role::ListBoxOption, &sv.entries[0].name).unwrap();
         let mut p = Published::default();
         p.update(tree);
@@ -2035,11 +1690,7 @@ fn a_reader_scrolls_the_focused_entry_back_in_without_moving_the_pick_in_every_m
         let first = tree.find(Role::ListBoxOption, &sv.entries[0].name).unwrap();
         let mut p = Published::default();
         p.update(tree);
-        assert_eq!(
-            p.reveal(first),
-            None,
-            "{mode:?}: the first entry shows again"
-        );
+        assert_eq!(p.reveal(first), None, "{mode:?}: the first entry shows again");
         assert_eq!(sv.selection.focus, Some(0), "{mode:?}: the pick stays");
     }
 }
@@ -2050,22 +1701,13 @@ fn a_folder_of_5000_publishes_the_entries_in_view_and_the_focused_one_in_every_m
     let (text, px) = rend();
     let r = Rect::new(0, 0, 300, 120);
     let count = 5000;
-    for mode in [
-        Mode::List,
-        Mode::Details,
-        Mode::Icons,
-        Mode::Tiles,
-        Mode::Thumbnails,
-    ] {
+    for mode in [Mode::List, Mode::Details, Mode::Icons, Mode::Tiles, Mode::Thumbnails] {
         let mut sv = iconed(count, mode);
         sv.selection.set_only(Some(4000));
         let lay = layout(&sv, r, &ControlMetrics::CLASSIC);
         let area = cells_area(&sv, &lay);
         let in_view = lay.cells.iter().filter(|c| c.intersects(area)).count();
-        assert!(
-            (1..100).contains(&in_view),
-            "{mode:?}: a screenful of entries, got {in_view}"
-        );
+        assert!((1..100).contains(&in_view), "{mode:?}: a screenful of entries, got {in_view}");
         let mut tree = Tree::window("", (300, 120));
         let focus = access(&sv, &lay, &text, px, &mut tree, ROOT, "view", "Folder");
         let list = tree.find(Role::ListBox, "Folder").unwrap();
@@ -2077,11 +1719,7 @@ fn a_folder_of_5000_publishes_the_entries_in_view_and_the_focused_one_in_every_m
             .map(|&c| tree.get(c).unwrap())
             .filter(|n| n.role() == Role::ListBoxOption)
             .collect();
-        assert_eq!(
-            options.len(),
-            in_view + 1,
-            "{mode:?}: the entries in view and the focused one"
-        );
+        assert_eq!(options.len(), in_view + 1, "{mode:?}: the entries in view and the focused one");
         let first = options[0];
         assert_eq!(
             (first.label(), first.position_in_set(), first.size_of_set()),
@@ -2101,11 +1739,7 @@ fn a_folder_of_5000_publishes_the_entries_in_view_and_the_focused_one_in_every_m
             (Some(sv.entries[4000].name.as_str()), Some(4000)),
             "{mode:?}"
         );
-        assert_eq!(
-            tree.get(focus).unwrap().label(),
-            focused.label(),
-            "{mode:?}"
-        );
+        assert_eq!(tree.get(focus).unwrap().label(), focused.label(), "{mode:?}");
     }
 }
 
@@ -2125,22 +1759,11 @@ fn render_shellview() {
         sample(Mode::Tiles, true),
     ];
     let mut c = Canvas::new(w as u32, (h * views.len() as i32) as u32);
-    c.fill_rect(
-        Rect::new(0, 0, w, h * views.len() as i32),
-        theme.colors.button_face,
-    );
+    c.fill_rect(Rect::new(0, 0, w, h * views.len() as i32), theme.colors.button_face);
     for (i, sv) in views.iter().enumerate() {
         let r = Rect::new(8, 8 + i as i32 * h, w - 16, h - 16);
         let lay = layout(sv, r, &ControlMetrics::CLASSIC);
-        draw(
-            &mut c,
-            &text,
-            &classic_paint(&theme.colors, 1),
-            sv,
-            &lay,
-            None,
-            px,
-        );
+        draw(&mut c, &text, &classic_paint(&theme.colors, 1), sv, &lay, None, px);
     }
     crate::raster::write_preview(&c, "shellview-preview.png");
 }
@@ -2157,9 +1780,7 @@ fn a_blue_details_view_lights_its_bar_part() {
     let r = Rect::new(0, 0, 300, 160);
     let lay = layout(&sv, r, &cm);
     let lv = details_listview(&sv);
-    let sb = listview::layout(&lv, r, &cm)
-        .scrollbar
-        .expect("80 rows overflow");
+    let sb = listview::layout(&lv, r, &cm).scrollbar.expect("80 rows overflow");
     let up = cell_hit(&sv, &lay, sb.x + 8, sb.y + 2).bar();
     assert_eq!(up, Some((Axis::Vertical, ScrollHit::Back)));
     sv.bars.motion(up);
@@ -2232,11 +1853,7 @@ fn sort_orders_by_type_and_by_date() {
     assert_eq!(names(&sv), ["pics", "docs", "notes", "a.jpg"], "Date");
     sv.sort = Some((3, false));
     sort(&mut sv);
-    assert_eq!(
-        names(&sv),
-        ["a.jpg", "notes", "docs", "pics"],
-        "Date, reversed"
-    );
+    assert_eq!(names(&sv), ["a.jpg", "notes", "docs", "pics"], "Date, reversed");
 }
 
 #[test]
@@ -2265,11 +1882,7 @@ fn size_sorts_folders_by_name_whatever_their_inode_size() {
 
 #[test]
 fn numbered_names_sort_by_their_numbers_by_name_and_within_a_type() {
-    let e = |name: &str| Entry {
-        name: name.into(),
-        kind: "File".into(),
-        ..Default::default()
-    };
+    let e = |name: &str| Entry { name: name.into(), kind: "File".into(), ..Default::default() };
     let mut sv = ShellView {
         entries: ["item10", "item2", "Item1", "item100"].map(e).to_vec(),
         fields: details_fields(),
@@ -2278,15 +1891,10 @@ fn numbered_names_sort_by_their_numbers_by_name_and_within_a_type() {
     let names =
         |sv: &ShellView| -> Vec<String> { sv.entries.iter().map(|e| e.name.clone()).collect() };
     let want = ["Item1", "item2", "item10", "item100"];
-    let kind = details_fields()
-        .iter()
-        .position(|f| *f == Field::Kind)
-        .unwrap();
-    for (col, asc, want) in [
-        (0, true, want),
-        (kind, true, want),
-        (0, false, ["item100", "item10", "item2", "Item1"]),
-    ] {
+    let kind = details_fields().iter().position(|f| *f == Field::Kind).unwrap();
+    for (col, asc, want) in
+        [(0, true, want), (kind, true, want), (0, false, ["item100", "item10", "item2", "Item1"])]
+    {
         sv.sort = Some((col, asc));
         sort(&mut sv);
         assert_eq!(names(&sv), want, "column {col} ascending {asc}");
@@ -2351,13 +1959,8 @@ fn drag_of(
     s: i32,
 ) -> Option<(Canvas, (i32, i32))> {
     let icons = drag_icons(sv, picked, s);
-    let rows: Vec<DragRow> = icons
-        .iter()
-        .map(|(index, icon)| DragRow {
-            index: *index,
-            icon: Some(icon),
-        })
-        .collect();
+    let rows: Vec<DragRow> =
+        icons.iter().map(|(index, icon)| DragRow { index: *index, icon: Some(icon) }).collect();
     let (text, _) = rend();
     drag_image(&Theme::default().scaled(s), &text, sv, lay, &rows, pointer)
 }
@@ -2372,19 +1975,12 @@ fn a_rows_drag_image_holds_each_dragged_row_where_it_sits() {
         let picked = [0, 2, 3];
         let (x0, w) = match mode {
             Mode::List => (lay.cells[0].x, lay.cells[0].width),
-            _ => (
-                lay.cells[0].x + listview::ICON_X,
-                sv.columns[0].width - listview::ICON_X,
-            ),
+            _ => (lay.cells[0].x + listview::ICON_X, sv.columns[0].width - listview::ICON_X),
         };
         let row_h = lay.cells[0].height;
         let pointer = (x0 + 30, lay.cells[2].y + 5);
         let (img, grab) = drag_of(&sv, &lay, &picked, pointer, 1).expect("an image");
-        assert_eq!(
-            (img.width as i32, img.height as i32),
-            (w, 4 * row_h),
-            "{mode:?}"
-        );
+        assert_eq!((img.width as i32, img.height as i32), (w, 4 * row_h), "{mode:?}");
         assert_eq!(grab, (30, 2 * row_h + 5), "{mode:?}");
         let alpha = |x: i32, y: i32| img.get(x, y) >> 24;
         for (row, drawn) in [(0, true), (1, false), (2, true), (3, true)] {
@@ -2409,20 +2005,13 @@ fn a_grid_drag_image_paints_each_tile_or_thumbnail_in_its_cell() {
         let c = lay.cells[2];
         let mid = (c.x + c.width / 2, c.y + 20);
         let (img, grab) = drag_of(&sv, &lay, &[2], mid, 1).expect("an image");
-        assert_eq!(
-            (img.width as i32, img.height as i32),
-            (c.width, c.height),
-            "{mode:?}"
-        );
+        assert_eq!((img.width as i32, img.height as i32), (c.width, c.height), "{mode:?}");
         assert_eq!(grab, (c.width / 2, 20), "{mode:?}");
         let alpha = |x: i32, y: i32| img.get(x, y) >> 24;
         let ink = |r: Rect| (r.x..r.right()).any(|x| (r.y..r.bottom()).any(|y| alpha(x, y) > 0));
         let (picture, label) = match mode {
             Mode::Tiles => ((5 + 24, 4 + 24), Rect::new(58, 0, c.width - 58, c.height)),
-            _ => (
-                (17 + 48, 3 + 48),
-                Rect::new(0, 3 + 96 + 4, c.width, c.height - 103),
-            ),
+            _ => ((17 + 48, 3 + 48), Rect::new(0, 3 + 96 + 4, c.width, c.height - 103)),
         };
         let a = alpha(picture.0, picture.1);
         assert!(a > 0 && a <= 128, "{mode:?}: the picture, faded ({a})");
@@ -2487,11 +2076,7 @@ fn a_grid_drag_image_draws_its_pixels() {
         let (one, grab) = drag_of(&sv, &lay, &[2, 3, 5], pointer, 1).expect("an image");
         let (two, grab2) = drag_of(&sv, &lay, &[2, 3, 5], pointer, 2).expect("at scale 2");
         assert_eq!(grab2, grab, "{mode:?}");
-        assert_eq!(
-            (two.width, two.height),
-            (one.width * 2, one.height * 2),
-            "{mode:?}"
-        );
+        assert_eq!((two.width, two.height), (one.width * 2, one.height * 2), "{mode:?}");
         got.push((format!("{mode:?} @1"), fnv(&one)));
         got.push((format!("{mode:?} @2"), fnv(&two)));
     }
@@ -2514,16 +2099,10 @@ fn a_rows_drag_image_keeps_only_the_rows_on_screen() {
     assert_eq!(grab.1, 4);
     sv.top = 4;
     let lay = layout(&sv, r, &cm);
-    assert!(
-        drag_of(&sv, &lay, &[0, 1], at, 1).is_none(),
-        "both rows scrolled off"
-    );
+    assert!(drag_of(&sv, &lay, &[0, 1], at, 1).is_none(), "both rows scrolled off");
     let sv = sample(Mode::Icons, false);
     let lay = layout(&sv, Rect::new(0, 0, 500, 200), &ControlMetrics::CLASSIC);
-    assert!(
-        drag_of(&sv, &lay, &[0], at, 1).is_none(),
-        "no rows image in Icons"
-    );
+    assert!(drag_of(&sv, &lay, &[0], at, 1).is_none(), "no rows image in Icons");
 }
 
 /// The image's pixels in Tahoma, per mode at scale 1 and 2; scale 2 is twice the size.
@@ -2538,11 +2117,7 @@ fn a_rows_drag_image_draws_its_pixels() {
         let (one, grab) = drag_of(&sv, &lay, &[2, 3, 5], pointer, 1).expect("an image");
         let (two, grab2) = drag_of(&sv, &lay, &[2, 3, 5], pointer, 2).expect("at scale 2");
         assert_eq!(grab2, grab, "{mode:?}");
-        assert_eq!(
-            (two.width, two.height),
-            (one.width * 2, one.height * 2),
-            "{mode:?}"
-        );
+        assert_eq!((two.width, two.height), (one.width * 2, one.height * 2), "{mode:?}");
         got.push((format!("{mode:?} @1"), fnv(&one)));
         got.push((format!("{mode:?} @2"), fnv(&two)));
     }
@@ -2554,15 +2129,8 @@ fn computer_details_shows_each_drives_total_size_and_free_space() {
     use listview::Rows as _;
     let sv = drives_sample(Mode::Details);
     let rows = DetailsRows(&sv.entries, &sv.fields);
-    let row = |i: usize| {
-        (0..4)
-            .map(|c| rows.cell(i, c).into_owned())
-            .collect::<Vec<_>>()
-    };
-    assert_eq!(
-        row(0),
-        ["Local Disk (/)", "Local Disk", "40.0 GB", "27.5 GB"]
-    );
+    let row = |i: usize| (0..4).map(|c| rows.cell(i, c).into_owned()).collect::<Vec<_>>();
+    assert_eq!(row(0), ["Local Disk (/)", "Local Disk", "40.0 GB", "27.5 GB"]);
     assert_eq!(
         row(3),
         ["CD Drive (/dev/sr0)", "CD Drive", "", ""],
@@ -2580,10 +2148,7 @@ fn a_drive_tile_reads_its_free_space_under_its_bar() {
         shellgrid::tile_lines(&sv.entries[2]),
         ["STICK (/run/media/u/STICK)", "", "6.9 GB free of 7.5 GB"]
     );
-    assert!(
-        sv.entries[3].detail.is_empty(),
-        "the CD drive has no space line"
-    );
+    assert!(sv.entries[3].detail.is_empty(), "the CD drive has no space line");
     assert_eq!(shellgrid::tile_lines(&sv.entries[3]).len(), 1);
 }
 
@@ -2612,10 +2177,7 @@ fn a_drive_tiles_bar_fills_its_used_share() {
     };
     let (quarter, most) = (ink(75), ink(25));
     assert!(quarter > 20, "a quarter used shows ink: {quarter}");
-    assert!(
-        most > 2 * quarter,
-        "three quarters used: {most} against {quarter}"
-    );
+    assert!(most > 2 * quarter, "three quarters used: {most} against {quarter}");
 }
 
 /// Computer's drives in Tiles and Details, per interface at scale 1 and 2.
@@ -2635,15 +2197,7 @@ fn computer_drive_views_pin_in_each_interface() {
             for s in [1, 2] {
                 theme.scale = s;
                 let mut c = Canvas::new((r.width * s) as u32, (r.height * s) as u32);
-                draw(
-                    &mut c,
-                    &text,
-                    &theme.paint(),
-                    &sv,
-                    &lay,
-                    None,
-                    px * s as u32,
-                );
+                draw(&mut c, &text, &theme.paint(), &sv, &lay, None, px * s as u32);
                 got.push((format!("{look:?} {mode:?} {s}"), fnv(&c)));
             }
         }
@@ -2733,10 +2287,7 @@ fn a_fitted_sorted_column_keeps_room_for_its_arrow_in_each_interface() {
             let view = details_listview(&sv);
             let lay = listview::layout(&view, Rect::new(0, 0, 900, 300), &theme.controls());
             let over = listview::header_overflows(&view, &lay, &text, &p, px);
-            assert!(
-                over.is_empty(),
-                "{look:?} {pct}%: no title is cut, got {over:?}"
-            );
+            assert!(over.is_empty(), "{look:?} {pct}%: no title is cut, got {over:?}");
         }
     }
 }
@@ -2746,20 +2297,14 @@ fn an_opened_listing_widens_name_only_as_far_as_the_window_has_room() {
     let (text, px) = rend();
     let cm = ControlMetrics::CLASSIC;
     let long = "a name long enough to run past the column.txt";
-    let mut sv = ShellView {
-        entries: vec![entry(long)],
-        mode: Mode::Details,
-        ..Default::default()
-    };
+    let mut sv =
+        ShellView { entries: vec![entry(long)], mode: Mode::Details, ..Default::default() };
     let rows = DetailsRows(&sv.entries, &sv.fields);
     let widest = listview::cells_width(&rows, 0, &text, px, cm.text);
     let others: i32 = sv.columns[1..].iter().map(|c| c.width).sum();
 
     fit_name(&mut sv, 178, Rect::new(0, 0, 2000, 400), &cm, &text, px);
-    assert_eq!(
-        sv.columns[0].width, widest,
-        "a wide window shows the name whole"
-    );
+    assert_eq!(sv.columns[0].width, widest, "a wide window shows the name whole");
 
     let narrow = 178 + others + 4 + cm.scroll + 40;
     fit_name(&mut sv, 178, Rect::new(0, 0, narrow, 400), &cm, &text, px);
@@ -2813,41 +2358,20 @@ fn a_note_centres_its_text_and_button_at_the_top_of_the_cells() {
         };
         assert_eq!(line.y, top + 12, "{mode:?}: 12 px under the cells' top");
         assert_eq!(button.y, line.bottom() + 8, "{mode:?}");
-        assert!(
-            button.width >= 75 && button.height == 23,
-            "{mode:?}: a push button"
-        );
+        assert!(button.width >= 75 && button.height == 23, "{mode:?}: a push button");
         for rect in [line, button] {
             let mid = lay.body.x + lay.body.width / 2;
-            assert!(
-                (rect.x + rect.width / 2 - mid).abs() <= 1,
-                "{mode:?}: centred"
-            );
+            assert!((rect.x + rect.width / 2 - mid).abs() <= 1, "{mode:?}: centred");
         }
         let (bx, by) = (button.x + 2, button.y + 2);
-        assert_eq!(
-            on_note_button(&sv, &lay, &text, px, bx, by),
-            Some(0),
-            "{mode:?}"
-        );
-        assert_eq!(
-            on_note_button(&sv, &lay, &text, px, bx, line.y),
-            None,
-            "{mode:?}"
-        );
+        assert_eq!(on_note_button(&sv, &lay, &text, px, bx, by), Some(0), "{mode:?}");
+        assert_eq!(on_note_button(&sv, &lay, &text, px, bx, line.y), None, "{mode:?}");
         let mut tree = Tree::window("", (400, 200));
         access(&sv, &lay, &text, px, &mut tree, ROOT, "view", "Folder");
-        assert!(
-            tree.find(Role::Button, "Enter Password...").is_some(),
-            "{mode:?}"
-        );
+        assert!(tree.find(Role::Button, "Enter Password...").is_some(), "{mode:?}");
     }
     let lay = layout(&view(0), r, &ControlMetrics::CLASSIC);
-    assert_eq!(
-        note_rects(&view(0), &lay, &text, px),
-        None,
-        "no note, no rects"
-    );
+    assert_eq!(note_rects(&view(0), &lay, &text, px), None, "no note, no rects");
 }
 
 /// Two buttons sit in one centred row 6 px apart, each found by the pointer and read by name.
@@ -2865,15 +2389,9 @@ fn a_note_with_two_buttons_centres_them_in_a_row() {
     assert_eq!((a.y, b.y), (line.bottom() + 8, line.bottom() + 8));
     assert_eq!(b.x, a.right() + 6, "6 px apart");
     let mid = lay.body.x + lay.body.width / 2;
-    assert!(
-        ((a.x + b.right()) / 2 - mid).abs() <= 1,
-        "the row is centred"
-    );
+    assert!(((a.x + b.right()) / 2 - mid).abs() <= 1, "the row is centred");
     let hit = |x: i32| on_note_button(&sv, &lay, &text, px, x, a.y + 2);
-    assert_eq!(
-        (hit(a.x + 2), hit(b.x + 2), hit(a.right() + 3)),
-        (Some(0), Some(1), None)
-    );
+    assert_eq!((hit(a.x + 2), hit(b.x + 2), hit(a.right() + 3)), (Some(0), Some(1), None));
     let mut tree = Tree::window("", (400, 200));
     access(&sv, &lay, &text, px, &mut tree, ROOT, "view", "Folder");
     for name in ["Search Computer", "Search Home"] {
@@ -2911,10 +2429,7 @@ fn a_note_too_narrow_for_its_row_stacks_the_buttons() {
     assert!(buttons[0].x < area.x, "the label overflows the cells");
     let y = buttons[0].y + 2;
     assert_eq!(on_note_button(&cut, &lay, &text, px, area.x - 1, y), None);
-    assert_eq!(
-        on_note_button(&cut, &lay, &text, px, area.x + 1, y),
-        Some(0)
-    );
+    assert_eq!(on_note_button(&cut, &lay, &text, px, area.x + 1, y), Some(0));
 }
 
 /// The note in each interface, at rest and pressed, at scale 1 and 2, and with two buttons.
@@ -2940,30 +2455,15 @@ fn a_note_draws_its_pixels() {
                 for s in [1, 2] {
                     theme.scale = s;
                     let mut c = Canvas::new((r.width * s) as u32, (r.height * s) as u32);
-                    draw(
-                        &mut c,
-                        &text,
-                        &theme.paint(),
-                        &sv,
-                        &lay,
-                        None,
-                        px * s as u32,
-                    );
+                    draw(&mut c, &text, &theme.paint(), &sv, &lay, None, px * s as u32);
                     got.push((format!("{look:?} {mode:?} pressed {pressed} x{s}"), fnv(&c)));
                     shots.push(c);
                 }
                 let mut bare = Canvas::new(r.width as u32, r.height as u32);
                 theme.scale = 1;
-                let plain = ShellView {
-                    note: None,
-                    ..sv.clone()
-                };
+                let plain = ShellView { note: None, ..sv.clone() };
                 draw(&mut bare, &text, &theme.paint(), &plain, &lay, None, px);
-                assert_ne!(
-                    fnv(&shots[0]),
-                    fnv(&bare),
-                    "{look:?} {mode:?}: the note draws"
-                );
+                assert_ne!(fnv(&shots[0]), fnv(&bare), "{look:?} {mode:?}: the note draws");
             }
         }
     }
@@ -3005,23 +2505,14 @@ fn a_note_without_a_button_shows_its_text_alone() {
     for mode in [Mode::List, Mode::Details, Mode::Icons] {
         let sv = ShellView {
             mode,
-            note: Some(Note {
-                text: "No items match your search.".into(),
-                ..Default::default()
-            }),
+            note: Some(Note { text: "No items match your search.".into(), ..Default::default() }),
             ..view(0)
         };
         let lay = layout(&sv, r, &ControlMetrics::CLASSIC);
         let (line, buttons) = note_rects(&sv, &lay, &text, px).expect("a note");
         assert!(buttons.is_empty(), "{mode:?}: no button");
-        assert_eq!(
-            on_note_button(&sv, &lay, &text, px, line.x + 2, line.bottom() + 10),
-            None
-        );
-        let bare = ShellView {
-            note: None,
-            ..sv.clone()
-        };
+        assert_eq!(on_note_button(&sv, &lay, &text, px, line.x + 2, line.bottom() + 10), None);
+        let bare = ShellView { note: None, ..sv.clone() };
         for s in [1, 2] {
             let p = classic_paint(&theme.colors, s);
             let draw_at = |sv: &ShellView| {
@@ -3035,10 +2526,7 @@ fn a_note_without_a_button_shows_its_text_alone() {
         }
         let mut tree = Tree::window("", (300, 120));
         access(&sv, &lay, &text, px, &mut tree, ROOT, "view", "Folder");
-        assert!(
-            tree.find(Role::Button, "").is_none(),
-            "{mode:?}: no button node"
-        );
+        assert!(tree.find(Role::Button, "").is_none(), "{mode:?}: no button node");
     }
     crate::pins::check("shellview/empty_note", &got);
 }
@@ -3047,10 +2535,7 @@ fn a_note_without_a_button_shows_its_text_alone() {
 /// Right select it, Shift takes it along, and a letter finds it first.
 #[test]
 fn a_view_entered_with_nothing_focused_steps_from_its_first_entry() {
-    let shift = Mods {
-        ctrl: false,
-        shift: true,
-    };
+    let shift = Mods { ctrl: false, shift: true };
     for mode in [Mode::List, Mode::Details, Mode::Icons, Mode::Tiles] {
         let mut sv = sample(mode, false);
         sv.selection = Default::default();
@@ -3058,33 +2543,18 @@ fn a_view_entered_with_nothing_focused_steps_from_its_first_entry() {
         assert_eq!(sv.selection.picked(), None, "{mode:?}: nothing selected");
         let lay = layout(&sv, Rect::new(0, 0, 520, 260), &ControlMetrics::CLASSIC);
         let mut up = sv.clone();
-        assert!(
-            step(&mut up, IconMove::Up, &lay, Mods::default()),
-            "{mode:?}"
-        );
-        assert_eq!(
-            up.selection.picked(),
-            Some(0),
-            "{mode:?}: Up selects the first"
-        );
+        assert!(step(&mut up, IconMove::Up, &lay, Mods::default()), "{mode:?}");
+        assert_eq!(up.selection.picked(), Some(0), "{mode:?}: Up selects the first");
         let dir = match mode {
             Mode::List | Mode::Details => IconMove::Down,
             _ => IconMove::Right,
         };
         let mut wide = sv.clone();
         step(&mut wide, dir, &lay, shift);
-        assert_eq!(
-            wide.selection.len(),
-            2,
-            "{mode:?}: Shift takes the first along"
-        );
+        assert_eq!(wide.selection.len(), 2, "{mode:?}: Shift takes the first along");
         let mut typed = sv.clone();
         assert!(type_ahead(&mut typed, 'm'), "{mode:?}");
-        assert_eq!(
-            typed.selection.picked(),
-            Some(0),
-            "{mode:?}: M finds My Music"
-        );
+        assert_eq!(typed.selection.picked(), Some(0), "{mode:?}: M finds My Music");
         step(&mut sv, dir, &lay, Mods::default());
         assert_eq!(sv.selection.picked(), Some(0), "{mode:?}");
     }
@@ -3107,30 +2577,15 @@ fn the_first_arrow_on_a_focus_the_list_placed_selects_it() {
             Mode::List | Mode::Details => IconMove::Down,
             _ => IconMove::Right,
         };
-        let shift = Mods {
-            ctrl: false,
-            shift: true,
-        };
+        let shift = Mods { ctrl: false, shift: true };
         let mut wide = sv.clone();
         step(&mut wide, dir, &lay, shift);
-        assert_eq!(
-            wide.selection.len(),
-            2,
-            "{mode:?} ring {ring}: Shift takes the first along"
-        );
+        assert_eq!(wide.selection.len(), 2, "{mode:?} ring {ring}: Shift takes the first along");
         assert!(step(&mut sv, dir, &lay, Mods::default()), "{mode:?}");
-        assert_eq!(
-            sv.selection.picked(),
-            Some(0),
-            "{mode:?} ring {ring}: the first, selected"
-        );
+        assert_eq!(sv.selection.picked(), Some(0), "{mode:?} ring {ring}: the first, selected");
         assert!(sv.focus_ring, "{mode:?}: its rectangle shows");
         step(&mut sv, dir, &lay, Mods::default());
-        assert_eq!(
-            sv.selection.picked(),
-            Some(1),
-            "{mode:?} ring {ring}: the next arrow moves on"
-        );
+        assert_eq!(sv.selection.picked(), Some(1), "{mode:?} ring {ring}: the next arrow moves on");
     }
 }
 
@@ -3138,10 +2593,7 @@ fn the_first_arrow_on_a_focus_the_list_placed_selects_it() {
 /// since cleared, Ctrl+Down from the focus the list placed) is left by the next arrow.
 #[test]
 fn an_arrow_moves_on_from_a_drawn_focus_the_user_moved() {
-    let ctrl = Mods {
-        ctrl: true,
-        shift: false,
-    };
+    let ctrl = Mods { ctrl: true, shift: false };
     let mut clicked = sample(Mode::Details, false);
     clicked.selection = Default::default();
     clicked.selection.click(1, Mods::default());
@@ -3150,19 +2602,12 @@ fn an_arrow_moves_on_from_a_drawn_focus_the_user_moved() {
     ctrl_moved.selection = Default::default();
     ctrl_moved.selection.enter(ctrl_moved.entries.len());
     ctrl_moved.focus_ring = true;
-    let lay = layout(
-        &ctrl_moved,
-        Rect::new(0, 0, 520, 260),
-        &ControlMetrics::CLASSIC,
-    );
+    let lay = layout(&ctrl_moved, Rect::new(0, 0, 520, 260), &ControlMetrics::CLASSIC);
     step(&mut ctrl_moved, IconMove::Down, &lay, ctrl);
     assert_eq!(ctrl_moved.selection.focus, Some(1));
     for (what, mut sv) in [("click", clicked), ("Ctrl+Down", ctrl_moved)] {
         sv.focus_ring = true;
-        assert!(
-            step(&mut sv, IconMove::Down, &lay, Mods::default()),
-            "{what}"
-        );
+        assert!(step(&mut sv, IconMove::Down, &lay, Mods::default()), "{what}");
         assert_eq!(sv.selection.picked(), Some(2), "{what}");
     }
 }
@@ -3188,20 +2633,9 @@ fn a_focused_view_with_nothing_picked_rings_its_first_entry() {
             for s in [1, 2] {
                 theme.scale = s;
                 let drawn = |ring: bool| {
-                    let sv = ShellView {
-                        focus_ring: ring,
-                        ..sv.clone()
-                    };
+                    let sv = ShellView { focus_ring: ring, ..sv.clone() };
                     let mut c = Canvas::new((r.width * s) as u32, (r.height * s) as u32);
-                    draw(
-                        &mut c,
-                        &text,
-                        &theme.paint(),
-                        &sv,
-                        &lay,
-                        None,
-                        px * s as u32,
-                    );
+                    draw(&mut c, &text, &theme.paint(), &sv, &lay, None, px * s as u32);
                     c
                 };
                 let (on, off) = (drawn(true), drawn(false));
@@ -3225,10 +2659,7 @@ fn a_sort_round_trips_through_its_launch_argument() {
     use super::details::Field;
     for field in [Field::Name, Field::Size, Field::Kind, Field::Modified] {
         for asc in [true, false] {
-            assert_eq!(
-                Field::from_sort_arg(&field.sort_arg(asc)),
-                Some((field, asc))
-            );
+            assert_eq!(Field::from_sort_arg(&field.sort_arg(asc)), Some((field, asc)));
         }
     }
     assert_eq!(Field::Modified.sort_arg(false), "--sort=modified:desc");
@@ -3250,10 +2681,7 @@ fn a_layout_without_a_renderer_fits_new_names() {
     entries.push(entry("Screenshot 2026-12-02 10-47-03.png"));
     sv.set_entries(entries);
     assert_eq!(measured(|| drop(cache.get(&sv, r, &cm))), 1);
-    assert_eq!(
-        *cache.get(&sv, r, &cm),
-        layout_with(&sv, r, &cm, &name_widths(&sv, &text, px))
-    );
+    assert_eq!(*cache.get(&sv, r, &cm), layout_with(&sv, r, &cm, &name_widths(&sv, &text, px)));
 }
 
 #[test]
@@ -3317,23 +2745,9 @@ fn page_keys_move_icons_by_the_rows_that_fit() {
     let per_row = lay.cells.iter().filter(|c| c.y == lay.cells[0].y).count();
     let pitch = lay.cells[per_row].y - lay.cells[0].y;
     let h = lay.cells[0].height;
-    let fit = (1..)
-        .take_while(|n| (n - 1) * pitch + h <= lay.body.height)
-        .count();
-    assert!(
-        fit >= 1 && 60 / per_row > 3 * fit,
-        "the folder spans several pages"
-    );
-    let (shift, ctrl) = (
-        Mods {
-            shift: true,
-            ctrl: false,
-        },
-        Mods {
-            shift: false,
-            ctrl: true,
-        },
-    );
+    let fit = (1..).take_while(|n| (n - 1) * pitch + h <= lay.body.height).count();
+    assert!(fit >= 1 && 60 / per_row > 3 * fit, "the folder spans several pages");
+    let (shift, ctrl) = (Mods { shift: true, ctrl: false }, Mods { shift: false, ctrl: true });
     let press = |sv: &mut ShellView, dir, mods| {
         let lay = layout(sv, r, &ControlMetrics::CLASSIC);
         step(sv, dir, &lay, mods)
@@ -3359,33 +2773,17 @@ fn page_keys_move_icons_by_the_rows_that_fit() {
 
     assert!(press(&mut sv, IconMove::PageDown, ctrl));
     assert_eq!(sv.selection.focus, Some(two + fit * per_row));
-    assert_eq!(
-        sv.selection.set,
-        (one..=two).collect(),
-        "Ctrl leaves the selection"
-    );
+    assert_eq!(sv.selection.set, (one..=two).collect(), "Ctrl leaves the selection");
 
     page_through(&mut sv, r, IconMove::PageDown, Mods::default());
-    assert_eq!(
-        sv.selection.focus,
-        Some(59),
-        "Page Down ends on the last icon"
-    );
+    assert_eq!(sv.selection.focus, Some(59), "Page Down ends on the last icon");
     assert!(!press(&mut sv, IconMove::PageDown, Mods::default()));
 
     assert!(page_through(&mut sv, r, IconMove::PageUp, shift) >= 3);
-    assert_eq!(
-        sv.selection.focus,
-        Some(0),
-        "Page Up ends on the first icon"
-    );
+    assert_eq!(sv.selection.focus, Some(0), "Page Up ends on the first icon");
     let lay = layout(&sv, r, &ControlMetrics::CLASSIC);
     assert!(lay.cells[0].y >= lay.body.y, "scrolled back to it");
-    assert_eq!(
-        sv.selection.set,
-        (0..=59).collect(),
-        "Shift selects back to the anchor"
-    );
+    assert_eq!(sv.selection.set, (0..=59).collect(), "Shift selects back to the anchor");
 }
 
 /// In List, Page Down and Page Up move across by as many whole columns as the body shows,
@@ -3398,46 +2796,23 @@ fn page_keys_move_list_by_the_columns_that_fit() {
     let lay = layout(&sv, r, &ControlMetrics::CLASSIC);
     let per_col = lay.cells.iter().filter(|c| c.x == lay.cells[0].x).count();
     let col = |j: usize| lay.cells[j * per_col];
-    let fit = (1..60 / per_col)
-        .take_while(|&j| col(j).right() - col(1).x <= lay.body.width)
-        .count();
-    assert!(
-        fit >= 1 && 60 / per_col > 2 * fit,
-        "the folder spans several pages"
-    );
+    let fit =
+        (1..60 / per_col).take_while(|&j| col(j).right() - col(1).x <= lay.body.width).count();
+    assert!(fit >= 1 && 60 / per_col > 2 * fit, "the folder spans several pages");
 
     sv.selection.set_only(Some(1));
     assert!(step(&mut sv, IconMove::PageDown, &lay, Mods::default()));
-    assert_eq!(
-        sv.selection.focus,
-        Some(1 + fit * per_col),
-        "a page across, same row"
-    );
+    assert_eq!(sv.selection.focus, Some(1 + fit * per_col), "a page across, same row");
     assert!(sv.left > 0, "the view scrolls to show it");
 
     page_through(&mut sv, r, IconMove::PageDown, Mods::default());
-    assert_eq!(
-        sv.selection.focus,
-        Some(59),
-        "Page Down ends on the last name"
-    );
+    assert_eq!(sv.selection.focus, Some(59), "Page Down ends on the last name");
 
-    let shift = Mods {
-        shift: true,
-        ctrl: false,
-    };
+    let shift = Mods { shift: true, ctrl: false };
     page_through(&mut sv, r, IconMove::PageUp, shift);
-    assert_eq!(
-        sv.selection.focus,
-        Some(0),
-        "Page Up ends on the first name"
-    );
+    assert_eq!(sv.selection.focus, Some(0), "Page Up ends on the first name");
     assert_eq!(sv.left, 0);
-    assert_eq!(
-        sv.selection.set,
-        (0..=59).collect(),
-        "Shift selects back to the anchor"
-    );
+    assert_eq!(sv.selection.set, (0..=59).collect(), "Shift selects back to the anchor");
 }
 
 /// In Details, Page Down and Page Up move by the rows the body shows, as the list's own keys do.
@@ -3455,21 +2830,14 @@ fn page_keys_move_details_by_the_rows_that_fit() {
     sv.selection.set_only(Some(0));
     assert!(step(&mut sv, IconMove::PageDown, &lay, Mods::default()));
     assert_eq!(sv.selection.focus, Some(rows));
-    let shift = Mods {
-        shift: true,
-        ctrl: false,
-    };
+    let shift = Mods { shift: true, ctrl: false };
     let lay = layout(&sv, r, &cm);
     assert!(step(&mut sv, IconMove::PageDown, &lay, shift));
     assert_eq!(sv.selection.focus, Some(2 * rows));
     assert_eq!(sv.selection.set, (rows..=2 * rows).collect());
 
     page_through(&mut sv, r, IconMove::PageDown, Mods::default());
-    assert_eq!(
-        sv.selection.focus,
-        Some(59),
-        "Page Down ends on the last row"
-    );
+    assert_eq!(sv.selection.focus, Some(59), "Page Down ends on the last row");
     page_through(&mut sv, r, IconMove::PageUp, shift);
     assert_eq!(sv.selection.focus, Some(0), "Page Up ends on the first row");
     assert_eq!(sv.selection.set, (0..=59).collect());
@@ -3510,14 +2878,8 @@ fn an_inactive_view_greys_its_selection_but_not_its_drop_target() {
         let cells = |i: usize| inks(lay.cells[i]);
         match mode {
             Mode::Icons => {
-                assert!(
-                    cells(0).contains(&red),
-                    "the grey selection's icon is plain"
-                );
-                assert!(
-                    !cells(1).contains(&red),
-                    "the drop target's icon is blended"
-                );
+                assert!(cells(0).contains(&red), "the grey selection's icon is plain");
+                assert!(!cells(1).contains(&red), "the drop target's icon is blended");
             }
             Mode::Thumbnails => {
                 let ring = |i: usize| {
@@ -3600,28 +2962,15 @@ fn every_scrolling_mode_shows_its_first_entry_without_a_bar_once_a_scrolled_view
         };
         let mut sv = fresh();
         let small = layout(&sv, Rect::new(0, 0, 300, 120), &cm);
-        assert!(
-            small.vscroll.is_some(),
-            "{mode:?}: 12 entries overrun 120 px"
-        );
-        assert!(
-            scroll(&mut sv, 1000, &small),
-            "{mode:?}: scrolled to the end"
-        );
+        assert!(small.vscroll.is_some(), "{mode:?}: 12 entries overrun 120 px");
+        assert!(scroll(&mut sv, 1000, &small), "{mode:?}: scrolled to the end");
 
         let r = Rect::new(0, 0, 1200, 1000);
         let big = layout(&sv, r, &cm);
         assert_eq!(big.vscroll, None, "{mode:?}: every entry fits");
         assert_eq!(top_in(&sv, &big), 0, "{mode:?}");
-        assert_eq!(
-            big.cells,
-            layout(&fresh(), r, &cm).cells,
-            "{mode:?}: as never scrolled"
-        );
-        assert!(
-            !scroll(&mut sv, -1, &big),
-            "{mode:?}: nothing above to scroll to"
-        );
+        assert_eq!(big.cells, layout(&fresh(), r, &cm).cells, "{mode:?}: as never scrolled");
+        assert!(!scroll(&mut sv, -1, &big), "{mode:?}: nothing above to scroll to");
     }
 }
 
@@ -3637,13 +2986,8 @@ fn grouped_views_pin_in_each_interface() {
         let text = TextRenderer::load(&theme.fonts);
         let px = theme.fonts.size_px;
         let cm = theme.controls();
-        let views = [Mode::Details, Mode::Icons, Mode::Tiles, Mode::List].map(|mode| {
-            (
-                format!("{mode:?}"),
-                sample(mode, true),
-                Rect::new(0, 0, 420, 240),
-            )
-        });
+        let views = [Mode::Details, Mode::Icons, Mode::Tiles, Mode::List]
+            .map(|mode| (format!("{mode:?}"), sample(mode, true), Rect::new(0, 0, 420, 240)));
         let (scrolled, scrolled_r) = scrolled_list_sample(&cm);
         let scrolled = ("List scrolled".to_string(), scrolled, scrolled_r);
         for (name, sv, r) in views.into_iter().chain([scrolled]) {
@@ -3651,15 +2995,7 @@ fn grouped_views_pin_in_each_interface() {
             for s in [1, 2] {
                 theme.scale = s;
                 let mut c = Canvas::new((r.width * s) as u32, (r.height * s) as u32);
-                draw(
-                    &mut c,
-                    &text,
-                    &theme.paint(),
-                    &sv,
-                    &lay,
-                    None,
-                    px * s as u32,
-                );
+                draw(&mut c, &text, &theme.paint(), &sv, &lay, None, px * s as u32);
                 got.push((format!("{look:?} {name} {s}"), fnv(&c)));
             }
         }
@@ -3675,11 +3011,7 @@ fn grouped_details_heads_each_group_and_steps_across_them() {
     let lay = layout(&sv, r, &ControlMetrics::CLASSIC);
     let area = cells_area(&sv, &lay);
     assert_eq!(lay.cells[0].y, area.y + listview::GROUP_H, "under a header");
-    assert_eq!(
-        lay.cells[1].y,
-        lay.cells[0].bottom(),
-        "no header inside a group"
-    );
+    assert_eq!(lay.cells[1].y, lay.cells[0].bottom(), "no header inside a group");
     assert_eq!(
         lay.cells[2].y,
         lay.cells[1].bottom() + listview::GROUP_H,
@@ -3701,45 +3033,24 @@ fn grouped_details_heads_each_group_and_steps_across_them() {
 #[test]
 fn a_grouped_details_view_scrolls_the_focused_row_and_its_header_in() {
     let mut sv = iconed(40, Mode::Details);
-    sv.groups = (0..4)
-        .map(|g| Group {
-            title: format!("Group {g}"),
-            first: g * 10,
-        })
-        .collect();
+    sv.groups = (0..4).map(|g| Group { title: format!("Group {g}"), first: g * 10 }).collect();
     let r = Rect::new(0, 0, 300, 160);
     let lay = layout(&sv, r, &ControlMetrics::CLASSIC);
     ensure_visible(&mut sv, 39, &lay);
     let lay = layout(&sv, r, &ControlMetrics::CLASSIC);
     let area = cells_area(&sv, &lay);
-    assert!(
-        lay.cells[39].bottom() <= area.bottom(),
-        "the last row shows"
-    );
+    assert!(lay.cells[39].bottom() <= area.bottom(), "the last row shows");
     assert!(lay.cells[39].y >= area.y);
     ensure_visible(&mut sv, 0, &lay);
     let lay = layout(&sv, r, &ControlMetrics::CLASSIC);
-    assert_eq!(
-        lay.cells[0].y,
-        area.y + listview::GROUP_H,
-        "back under its header"
-    );
+    assert_eq!(lay.cells[0].y, area.y + listview::GROUP_H, "back under its header");
 }
 
 /// Twenty entries in List under "A" (0-6) and "B" (7-19), in a field short enough that each
 /// group takes more than one column.
 fn grouped_list() -> (ShellView, Rect) {
     let mut sv = iconed(20, Mode::List);
-    sv.groups = vec![
-        Group {
-            title: "A".into(),
-            first: 0,
-        },
-        Group {
-            title: "B".into(),
-            first: 7,
-        },
-    ];
+    sv.groups = vec![Group { title: "A".into(), first: 0 }, Group { title: "B".into(), first: 7 }];
     (sv, Rect::new(0, 0, 300, 120))
 }
 
@@ -3751,9 +3062,7 @@ fn grouped_list_starts_each_group_in_a_new_column_under_its_heading() {
     assert_eq!(a.y, lay.body.y, "the headings open the field");
     assert_eq!(a.height, listview::GROUP_H);
     assert_eq!(lay.cells[0].y, a.bottom(), "rows start under the heading");
-    let rows = (lay.cells.iter())
-        .take_while(|c| c.x == lay.cells[0].x)
-        .count();
+    let rows = (lay.cells.iter()).take_while(|c| c.x == lay.cells[0].x).count();
     assert!(rows < 7, "A wraps into a second column");
     assert_eq!(
         (a.x, a.right()),
@@ -3784,47 +3093,20 @@ fn grouped_list_starts_each_group_in_a_new_column_under_its_heading() {
 fn grouped_list_left_and_right_reach_a_short_column() {
     let mut sv = iconed(20, Mode::List);
     sv.groups = [("0 - 9", 0), ("A - H", 1), ("I - P", 12)]
-        .map(|(title, first)| Group {
-            title: title.into(),
-            first,
-        })
+        .map(|(title, first)| Group { title: title.into(), first })
         .to_vec();
-    let lay = layout_with(
-        &sv,
-        Rect::new(0, 0, 600, 200),
-        &ControlMetrics::CLASSIC,
-        &[20; 20],
-    );
-    assert_eq!(
-        lay.cells[10].x, lay.cells[11].x,
-        "A - H's short column holds 10 and 11"
-    );
+    let lay = layout_with(&sv, Rect::new(0, 0, 600, 200), &ControlMetrics::CLASSIC, &[20; 20]);
+    assert_eq!(lay.cells[10].x, lay.cells[11].x, "A - H's short column holds 10 and 11");
     assert_eq!(lay.cells[10].y, lay.cells[1].y, "9 rows a column");
     let mut go = |from: usize, dir: IconMove| {
         sv.selection.set_only(Some(from));
         step(&mut sv, dir, &lay, Mods::default());
         sv.selection.focus
     };
-    assert_eq!(
-        go(6, IconMove::Left),
-        Some(0),
-        "row 5 into the one-entry group"
-    );
-    assert_eq!(
-        go(9, IconMove::Right),
-        Some(11),
-        "the last row to the short column's nearest"
-    );
-    assert_eq!(
-        go(11, IconMove::Right),
-        Some(13),
-        "on into I - P on the same row"
-    );
-    assert_eq!(
-        go(19, IconMove::Right),
-        Some(19),
-        "no column ahead: the focus stays"
-    );
+    assert_eq!(go(6, IconMove::Left), Some(0), "row 5 into the one-entry group");
+    assert_eq!(go(9, IconMove::Right), Some(11), "the last row to the short column's nearest");
+    assert_eq!(go(11, IconMove::Right), Some(13), "on into I - P on the same row");
+    assert_eq!(go(19, IconMove::Right), Some(19), "no column ahead: the focus stays");
 }
 
 #[test]
@@ -3839,10 +3121,7 @@ fn grouped_list_scrolls_a_typed_entry_and_its_heading_in() {
     let lay = layout(&sv, r, &ControlMetrics::CLASSIC);
     let (cell, b) = (lay.cells[18], lay.headers[1]);
     assert!(cell.x >= lay.body.x && cell.right() <= lay.body.right());
-    assert!(
-        b.intersect(&lay.body).x <= cell.x,
-        "B's heading runs over the column"
-    );
+    assert!(b.intersect(&lay.body).x <= cell.x, "B's heading runs over the column");
     ensure_visible(&mut sv, 0, &lay);
     let lay = layout(&sv, r, &ControlMetrics::CLASSIC);
     assert_eq!(lay.headers[0].x, lay.body.x, "back to A's heading");
@@ -3870,17 +3149,11 @@ fn a_group_title_widens_its_last_column_until_it_fits() {
     let names = vec![20; 20];
     let plain = layout_titled(&sv, r, &ControlMetrics::CLASSIC, &names, &[]);
     let titled = layout_titled(&sv, r, &ControlMetrics::CLASSIC, &names, &[140, 10]);
-    assert_eq!(
-        titled.headers[1].width, plain.headers[1].width,
-        "B's title fits already"
-    );
+    assert_eq!(titled.headers[1].width, plain.headers[1].width, "B's title fits already");
     let need = listview::GROUP_TEXT_X + 140 + LIST_COL_GAP;
     assert!(plain.headers[0].width < need);
     assert_eq!(titled.headers[0].width, need, "A's columns make room");
-    assert_eq!(
-        titled.cells[0].width, plain.cells[0].width,
-        "A's first column keeps its width"
-    );
+    assert_eq!(titled.cells[0].width, plain.cells[0].width, "A's first column keeps its width");
 }
 
 #[test]
@@ -3899,14 +3172,8 @@ fn a_scrolled_list_keeps_a_group_title_at_the_left_edge() {
         (body.x, lay.cells[5].right()),
         "Files' heading runs from the left edge to the end of its columns"
     );
-    assert!(
-        lay.headers[0].is_empty(),
-        "Folders' heading leaves with its column"
-    );
-    assert_eq!(
-        cell_hit(&sv, &lay, body.x + 20, files.y + 5),
-        Hit::Background
-    );
+    assert!(lay.headers[0].is_empty(), "Folders' heading leaves with its column");
+    assert_eq!(cell_hit(&sv, &lay, body.x + 20, files.y + 5), Hit::Background);
 
     let (text, px) = rend();
     let cs = ColorScheme::default();
@@ -3922,11 +3189,7 @@ fn a_scrolled_list_keeps_a_group_title_at_the_left_edge() {
     access(&sv, &lay, &text, px, &mut tree, ROOT, "view", "Folder");
     let group = tree.find(Role::Group, "Files").expect("the Files group");
     let top = tree.get(group).unwrap().bounds().expect("bounds").y0;
-    assert_eq!(
-        top,
-        f64::from(files.y),
-        "the Files group takes in its heading"
-    );
+    assert_eq!(top, f64::from(files.y), "the Files group takes in its heading");
 }
 
 #[test]
@@ -3948,14 +3211,8 @@ fn a_reader_hears_each_group_by_its_title() {
                 .map(|&c| tree.get(c).unwrap().label().unwrap_or_default().to_string())
                 .collect::<Vec<_>>()
         };
-        assert_eq!(
-            names(group),
-            ["hills.jpg", "notes.txt", "report.odt", "setup.exe"],
-            "{mode:?}"
-        );
-        let folders = tree
-            .find(Role::Group, "Folders")
-            .expect("the Folders group");
+        assert_eq!(names(group), ["hills.jpg", "notes.txt", "report.odt", "setup.exe"], "{mode:?}");
+        let folders = tree.find(Role::Group, "Folders").expect("the Folders group");
         assert_eq!(names(list), ["Folders", "Files"], "{mode:?}");
         assert_eq!(names(folders), ["My Music", "My Pictures"], "{mode:?}");
         assert_eq!(
@@ -3978,13 +3235,7 @@ fn a_rename_box_and_the_labels_keep_accents_over_capitals_in_every_mode() {
     let looks = [Interface::Classic, Interface::Blue, Interface::Glass]
         .map(|i| (i, crate::interfaces::theme_for(i)));
     let mut got = Vec::new();
-    for mode in [
-        Mode::Details,
-        Mode::Icons,
-        Mode::Tiles,
-        Mode::Thumbnails,
-        Mode::List,
-    ] {
+    for mode in [Mode::Details, Mode::Icons, Mode::Tiles, Mode::Thumbnails, Mode::List] {
         for selected in [true, false] {
             let mut sv = ShellView {
                 mode,
@@ -4008,10 +3259,7 @@ fn a_rename_box_and_the_labels_keep_accents_over_capitals_in_every_mode() {
             }
             let big = crate::interfaces::theme_for(Interface::Classic).with_text_size(125);
             for s in [1, 2] {
-                got.push((
-                    format!("{name} Classic {s} 125%"),
-                    crate::pins::fnv(&drawn(&big, s)),
-                ));
+                got.push((format!("{name} Classic {s} 125%"), crate::pins::fnv(&drawn(&big, s))));
             }
         }
     }
@@ -4041,10 +3289,7 @@ fn a_grid_rename_box_keeps_the_name_on_its_label_at_grown_text() {
             let el = super::rename::grid_box(&sv, &lay, 1, ed, &text, px).unwrap();
             let label = label_rect(&sv, &lay, 1, &text, px);
             let at = format!("{mode:?} at {size}%");
-            assert_eq!(
-                el.lines[0].y, label.y,
-                "{at}: the name stays where its label was"
-            );
+            assert_eq!(el.lines[0].y, label.y, "{at}: the name stays where its label was");
             risen |= el.rect.y < label.y - 2;
         }
     }

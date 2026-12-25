@@ -260,9 +260,7 @@ impl IconCache {
 
     /// What the cache holds for `name` at `px` and its scale, without a lookup.
     pub fn held(&self, name: &str, px: i32) -> Option<Option<Arc<Canvas>>> {
-        self.cache
-            .get(&(cache_key(name, &[]), px, self.scale))
-            .cloned()
+        self.cache.get(&(cache_key(name, &[]), px, self.scale)).cloned()
     }
 
     /// For a job loading icons with [`load_icon`] for [`IconCache::put_icons`].
@@ -428,9 +426,7 @@ impl IconCache {
         }
         let px = self.probe_px;
         let sharp = Sharp::of(name);
-        let names = sharp
-            .as_ref()
-            .map_or(std::slice::from_ref(&name), |s| s.names);
+        let names = sharp.as_ref().map_or(std::slice::from_ref(&name), |s| s.names);
         let found = (names.iter()).find_map(|n| {
             (self.theme).find_colour_first(n, px, 1, &[], |p| take(&p, px, defer), glyph(n, true))
         });
@@ -502,25 +498,11 @@ impl IconCache {
             && bare_name(name) == name
             && Sharp::of(name).is_none();
         let probed = self.probed.get_mut();
-        let hit = probe
-            && probed
-                .get(name)
-                .is_some_and(|(at, _)| *at == px * self.scale);
-        let probed = hit
-            .then(|| probed.remove(name))
-            .flatten()
-            .map(|(_, art)| art);
+        let hit = probe && probed.get(name).is_some_and(|(at, _)| *at == px * self.scale);
+        let probed = hit.then(|| probed.remove(name)).flatten().map(|(_, art)| art);
         let found = match probed {
             Some(art) => Some(Found::Art(art.at_scale(self.scale))),
-            None => load_with_extra(
-                &self.theme,
-                name,
-                px,
-                self.scale,
-                extra,
-                defer,
-                colour_first,
-            ),
+            None => load_with_extra(&self.theme, name, px, self.scale, extra, defer, colour_first),
         };
         let canvas = match found {
             Some(Found::Costly) => {
@@ -576,11 +558,8 @@ pub fn reads_home(theme: &IconTheme, name: &str, px: i32, scale: i32) -> bool {
         names.extend(own.aliases);
     }
     let home = |p: PathBuf| reprisexdg::under_home(&p).then_some(());
-    (std::iter::once(bare).chain(names)).any(|n| {
-        theme
-            .find_with_extra(n, px * scale.max(1), 1, &[], home)
-            .is_some()
-    })
+    (std::iter::once(bare).chain(names))
+        .any(|n| theme.find_with_extra(n, px * scale.max(1), 1, &[], home).is_some())
 }
 
 /// A failed decode gives way to the next file, unless the SVG decoder could not draw meanwhile.
@@ -671,10 +650,7 @@ fn load_with_extra(
                     theme.find_named(n, dpx, 1, extra, true, &mut collect, &|_| false);
                 }
                 let mut distinct = |p: PathBuf| {
-                    if std::iter::once(&p)
-                        .chain(&bases)
-                        .any(|p| left_alone(p, defer))
-                    {
+                    if std::iter::once(&p).chain(&bases).any(|p| left_alone(p, defer)) {
                         return Some(Found::Costly);
                     }
                     match bases.iter().any(|b| own::same_file(b, &p)) {

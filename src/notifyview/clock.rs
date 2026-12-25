@@ -27,9 +27,7 @@ impl Clock {
     /// `None` never runs out.
     pub(super) fn start(ms: Option<i32>, now: Instant) -> Clock {
         Clock {
-            due: ms
-                .filter(|&ms| ms > 0)
-                .map(|ms| now + Duration::from_millis(ms as u64)),
+            due: ms.filter(|&ms| ms > 0).map(|ms| now + Duration::from_millis(ms as u64)),
             left: None,
         }
     }
@@ -52,9 +50,7 @@ impl Clock {
 
     /// The time to go at `now`; `None` never runs out.
     pub(super) fn left(&self, now: Instant) -> Option<Duration> {
-        self.due
-            .map(|due| due.saturating_duration_since(now))
-            .or(self.left)
+        self.due.map(|due| due.saturating_duration_since(now)).or(self.left)
     }
 }
 
@@ -73,9 +69,7 @@ pub(super) fn restart(v: &mut NotifyView, i: usize, ms: Option<i32>) {
 /// The pointer is on the stack, or `b` waits for input and none came since it showed in the last
 /// [`INPUT_RUNS`].
 pub(super) fn held(v: &NotifyView, b: &Balloon, now: Instant) -> bool {
-    let active = v
-        .last_input
-        .is_some_and(|t| t >= b.shown_at && now < t + INPUT_RUNS);
+    let active = v.last_input.is_some_and(|t| t >= b.shown_at && now < t + INPUT_RUNS);
     hovered(v) || (waits_for_input(b) && !active)
 }
 
@@ -149,23 +143,15 @@ pub(super) fn rearm(state: &mut State) {
     if let Some(t) = state.notify.timer.take() {
         state.handle.remove(t);
     }
-    let Some(next) = state
-        .notify
-        .stack
-        .iter()
-        .filter_map(|b| b.clock.due())
-        .min()
-    else {
+    let Some(next) = state.notify.stack.iter().filter_map(|b| b.clock.due()).min() else {
         return;
     };
     let wait = next.saturating_duration_since(Instant::now());
-    match state
-        .handle
-        .insert_source(Timer::from_duration(wait), |_, _, state| {
-            state.notify.timer = None;
-            due(state);
-            TimeoutAction::Drop
-        }) {
+    match state.handle.insert_source(Timer::from_duration(wait), |_, _, state| {
+        state.notify.timer = None;
+        due(state);
+        TimeoutAction::Drop
+    }) {
         Ok(t) => state.notify.timer = Some(t),
         Err(e) => log::warn!("notification timer: {}", e.error),
     }

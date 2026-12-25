@@ -97,11 +97,7 @@ impl Fingers {
                     .collect(),
             },
         };
-        Facts {
-            reader,
-            yours,
-            busy: self.deleting.is_some() || self.add.is_some(),
-        }
+        Facts { reader, yours, busy: self.deleting.is_some() || self.add.is_some() }
     }
 
     /// A press of unknown count before the first read.
@@ -200,17 +196,11 @@ mod tests {
         assert!(f.facts(true).busy);
         assert!(f.add_landed().is_none(), "nothing in yet");
         tx.send(Msg::Step(Adding::Started)).unwrap();
-        tx.send(Msg::Step(Adding::Status {
-            result: "enroll-stage-passed".into(),
-            done: false,
-        }))
-        .unwrap();
+        tx.send(Msg::Step(Adding::Status { result: "enroll-stage-passed".into(), done: false }))
+            .unwrap();
         let (from, steps, ended) = f.add_landed().expect("two steps");
         assert_eq!(from, 3);
-        assert!(matches!(
-            steps[..],
-            [Step::Started, Step::Scanned(Scanned::Passed)]
-        ));
+        assert!(matches!(steps[..], [Step::Started, Step::Scanned(Scanned::Passed)]));
         assert!(ended.is_none() && f.add.is_some());
         tx.send(Msg::Ended(Err(fprint::Refusal::InUse))).unwrap();
         let (_, _, ended) = f.add_landed().expect("the end");

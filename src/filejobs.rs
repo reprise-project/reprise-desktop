@@ -132,10 +132,9 @@ pub(crate) fn landing_names(
 fn landing_name(src: &Path, op: DropOp, same_dir: bool, existing: &[String]) -> Option<String> {
     let file = src.file_name()?.to_string_lossy().into_owned();
     match op {
-        DropOp::Shortcut => Some(format!(
-            "{}.desktop",
-            reprisefs::names::shortcut_name(&file, existing)
-        )),
+        DropOp::Shortcut => {
+            Some(format!("{}.desktop", reprisefs::names::shortcut_name(&file, existing)))
+        }
         DropOp::Copy if same_dir => {
             let copy = reprisefs::names::copy_name(file.as_ref());
             Some(copy.to_string_lossy().into_owned())
@@ -204,21 +203,15 @@ impl State {
             }
             return;
         }
-        self.file_job(
-            What::Empty,
-            vec!["--empty-bin".into()],
-            Vec::new(),
-            Vec::new(),
-        );
+        self.file_job(What::Empty, vec!["--empty-bin".into()], Vec::new(), Vec::new());
     }
 
     pub(crate) fn zip_files(&mut self, paths: Vec<PathBuf>) {
         if paths.is_empty() {
             return;
         }
-        let args = std::iter::once("--zip".into())
-            .chain(paths.into_iter().map(OsString::from))
-            .collect();
+        let args =
+            std::iter::once("--zip".into()).chain(paths.into_iter().map(OsString::from)).collect();
         self.file_job(What::Zip, args, Vec::new(), Vec::new());
     }
 
@@ -306,9 +299,8 @@ impl State {
         moving: Vec<PathBuf>,
         cell: Option<DeskCell>,
     ) {
-        let argv: Vec<&std::ffi::OsStr> = std::iter::once(EXPLORER.as_ref())
-            .chain(args.iter().map(|a| a.as_os_str()))
-            .collect();
+        let argv: Vec<&std::ffi::OsStr> =
+            std::iter::once(EXPLORER.as_ref()).chain(args.iter().map(|a| a.as_os_str())).collect();
         let launch = self.new_launch();
         match crate::spawn::try_spawn_argv_in(
             &argv,
@@ -356,9 +348,8 @@ impl State {
             return;
         }
         self.spawn_fs_job(move || {
-            let moved: Vec<PathBuf> = (moving.into_iter())
-                .filter(|p| std::fs::symlink_metadata(p).is_err())
-                .collect();
+            let moved: Vec<PathBuf> =
+                (moving.into_iter()).filter(|p| std::fs::symlink_metadata(p).is_err()).collect();
             Box::new(move |state: &mut State| state.cut_moved(&moved))
         });
     }
@@ -367,11 +358,7 @@ impl State {
     /// one the last landing left: the user's own selection stays.
     pub(crate) fn land_job_icons(&mut self, fresh: &[String]) {
         self.file_jobs_ended();
-        let shown = self
-            .desktop
-            .as_ref()
-            .map(selected_names)
-            .unwrap_or_default();
+        let shown = self.desktop.as_ref().map(selected_names).unwrap_or_default();
         let ours = self.filejobs.landed.as_ref() == Some(&shown);
         let mut landed = Vec::new();
         let now = Instant::now();
@@ -398,10 +385,8 @@ impl State {
                 j.ended = Some(now);
             }
         }
-        (self.filejobs.jobs).retain(|j| {
-            j.ended
-                .is_none_or(|t| now.duration_since(t) < LAND_AFTER_END)
-        });
+        (self.filejobs.jobs)
+            .retain(|j| j.ended.is_none_or(|t| now.duration_since(t) < LAND_AFTER_END));
         let mut replaced = false;
         for (name, cell, select) in landed {
             if let Some(cell) = cell {
@@ -441,12 +426,8 @@ mod tests {
         crate::spawn::record();
         let mut h = crate::harness::Harness::new();
         h.output("TEST-1", 1024, 768);
-        h.state
-            .delete_files(vec![PathBuf::from("/tmp/a.txt")], false);
-        let mut sleeper = std::process::Command::new("sleep")
-            .arg("30")
-            .spawn()
-            .expect("sleep");
+        h.state.delete_files(vec![PathBuf::from("/tmp/a.txt")], false);
+        let mut sleeper = std::process::Command::new("sleep").arg("30").spawn().expect("sleep");
         crate::spawn::adopt(sleeper.id() as libc::pid_t, "sleep");
         h.state.filejobs.jobs[0].pid = sleeper.id();
         let mut c = h.connect_as(sleeper.id() as i32);
@@ -456,17 +437,11 @@ mod tests {
 
         let confirm = h.map_modal_of(&mut c, "reprise-explorer", None, (300, 120));
         h.state.set_tag(confirm.id, "prompt");
-        assert!(
-            !button(&h, confirm.id),
-            "Confirm File Delete asks for the desktop"
-        );
+        assert!(!button(&h, confirm.id), "Confirm File Delete asks for the desktop");
         c.destroy(confirm);
         h.roundtrip(&mut c);
         let progress = h.map_dialog(&mut c, "reprise-explorer", None, "prompt", (400, 160));
-        assert!(
-            button(&h, progress.id),
-            "the progress window keeps its button"
-        );
+        assert!(button(&h, progress.id), "the progress window keeps its button");
 
         let _ = sleeper.kill();
         let _ = sleeper.wait();
@@ -476,10 +451,7 @@ mod tests {
     #[test]
     fn a_put_predicts_the_name_explorer_lands_the_icon_under() {
         let src = Path::new("/home/u/Documents/a.txt");
-        assert_eq!(
-            landing_name(src, DropOp::Move, false, &[]).as_deref(),
-            Some("a.txt")
-        );
+        assert_eq!(landing_name(src, DropOp::Move, false, &[]).as_deref(), Some("a.txt"));
         assert_eq!(
             landing_name(src, DropOp::Copy, true, &[]).as_deref(),
             Some("Copy of a.txt"),
@@ -523,10 +495,7 @@ mod tests {
         let taken = ["Copy of a.txt", "Copy of photos.2024"].map(String::from);
         assert_eq!(
             landing_names(&[src, folder], DropOp::Copy, |_| true, &taken, &found),
-            [
-                Some("Copy of a (2).txt".into()),
-                Some("Copy of photos.2024 (2)".into())
-            ],
+            [Some("Copy of a (2).txt".into()), Some("Copy of photos.2024 (2)".into())],
             "a copy beside its source numbers past a taken name, a folder at its end"
         );
         for one in [folder, old] {

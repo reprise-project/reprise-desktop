@@ -52,10 +52,7 @@ impl Shown {
     pub fn draw(&self, c: &mut Canvas, theme: &Theme, text: &TextRenderer, f: Form) {
         self.show(f, |f| {
             c.fill_rect(c.bounds(), theme.colors.button_face);
-            let p = Paint {
-                s: 1,
-                ..theme.paint()
-            };
+            let p = Paint { s: 1, ..theme.paint() };
             form::draw(c, text, &p, f, true, theme.fonts.size_px);
         });
     }
@@ -95,12 +92,7 @@ impl Shown {
             Event::Pointer(PointerInput::Leave) => {
                 last.as_mut().map_or(form::Event::None, Form::leave)
             }
-            Event::Pointer(PointerInput::Press {
-                x,
-                y,
-                button: BTN_LEFT,
-                ..
-            }) => {
+            Event::Pointer(PointerInput::Press { x, y, button: BTN_LEFT, .. }) => {
                 let f = last.get_or_insert_with(|| {
                     let f = build();
                     f.drawn_with(&theme.paint());
@@ -109,9 +101,9 @@ impl Shown {
                 let hit = f.hit(*x, *y, text, px);
                 f.click(hit)
             }
-            Event::Pointer(PointerInput::Release {
-                button: BTN_LEFT, ..
-            }) => last.as_mut().map_or(form::Event::None, Form::release),
+            Event::Pointer(PointerInput::Release { button: BTN_LEFT, .. }) => {
+                last.as_mut().map_or(form::Event::None, Form::release)
+            }
             _ => return None,
         };
         crate::keys::note_tip(last.as_ref().is_some_and(Form::tip_waiting));
@@ -133,9 +125,7 @@ pub fn msgbox_event(
     shown: &Shown,
 ) -> Step {
     let (px, u) = (theme.fonts.size_px, theme.text);
-    box_event(ev, text, theme, fields, shown, |f| {
-        msgbox::form(f, text, px, u)
-    })
+    box_event(ev, text, theme, fields, shown, |f| msgbox::form(f, text, px, u))
 }
 
 fn box_event(
@@ -182,11 +172,7 @@ fn built(
     let max_h = crate::dialog_max_h();
     let Some(template) = template else {
         let max_w = crate::dialog_max_w();
-        let f = &Fields {
-            max_h,
-            max_w,
-            ..f.clone()
-        };
+        let f = &Fields { max_h, max_w, ..f.clone() };
         return (msgbox::client(f, text, px, u), msgbox::form(f, text, px, u));
     };
     let layout = |body: &str, max_h: i32| {
@@ -272,9 +258,7 @@ impl MsgBox {
         Child {
             id,
             title: self.title.clone(),
-            size: theme
-                .text
-                .size(built(&self.fields, self.template, text, theme).0),
+            size: theme.text.size(built(&self.fields, self.template, text, theme).0),
             fixed: true,
             modal: true,
         }
@@ -379,13 +363,7 @@ impl NoticeBox {
 
     /// [`NoticeBox::show`] over `parent`; [`NoticeBox::withdraw`] takes it when `parent` closes.
     pub fn show_over(&mut self, parent: WinId, title: &str, text: String, icon: Option<Canvas>) {
-        self.raise(
-            Some(parent),
-            title,
-            text.into(),
-            icon,
-            Some(SoundEvent::Error),
-        );
+        self.raise(Some(parent), title, text.into(), icon, Some(SoundEvent::Error));
     }
 
     /// [`NoticeBox::show_over`] for a text with a list in it.
@@ -535,10 +513,7 @@ mod tests {
         let says = |n: &reprisekit::access::accesskit::Node| {
             n.label() == Some("Replace?") || n.value() == Some("Replace?")
         };
-        assert!(
-            tree.nodes().any(|(_, n)| says(n)),
-            "the box's text is in its tree"
-        );
+        assert!(tree.nodes().any(|(_, n)| says(n)), "the box's text is in its tree");
     }
 
     #[test]
@@ -557,11 +532,7 @@ mod tests {
             );
             let mut tree = Tree::window("T", (300, 160));
             b.access(&mut tree, &text, &Theme::default());
-            found.extend(
-                tree.unnamed()
-                    .into_iter()
-                    .map(|n| format!("{lines} lines: {n}")),
-            );
+            found.extend(tree.unnamed().into_iter().map(|n| format!("{lines} lines: {n}")));
         }
         assert_eq!(found, Vec::<String>::new());
     }
@@ -619,10 +590,7 @@ mod tests {
             .item("text")
             .unwrap()
             .rect;
-        let on = Event::Pointer(PointerInput::Motion {
-            x: label.x + 10,
-            y: label.y + 5,
-        });
+        let on = Event::Pointer(PointerInput::Motion { x: label.x + 10, y: label.y + 5 });
         let blink = |b: &mut MsgBox| b.event(&Event::Blink, &text, &theme);
 
         let leave = Event::Pointer(PointerInput::Leave);
@@ -634,25 +602,10 @@ mod tests {
         assert_eq!(draw(&b, 150), None, "no tip before a blink");
         crate::keys::take_tip_waits();
         assert_eq!(b.event(&on, &text, &theme), Outcome::None);
-        assert!(
-            crate::keys::take_tip_waits(),
-            "the window keeps taking blinks"
-        );
-        assert_eq!(
-            blink(&mut b),
-            Outcome::Redraw,
-            "the cut label's tip comes up"
-        );
-        assert_eq!(
-            draw(&b, 150).as_deref(),
-            Some(LONG),
-            "the next draw reports the whole text"
-        );
-        assert_eq!(
-            b.event(&leave, &text, &theme),
-            Outcome::Redraw,
-            "leaving takes it down"
-        );
+        assert!(crate::keys::take_tip_waits(), "the window keeps taking blinks");
+        assert_eq!(blink(&mut b), Outcome::Redraw, "the cut label's tip comes up");
+        assert_eq!(draw(&b, 150).as_deref(), Some(LONG), "the next draw reports the whole text");
+        assert_eq!(b.event(&leave, &text, &theme), Outcome::Redraw, "leaving takes it down");
     }
 
     fn short() -> Fields {
@@ -684,29 +637,22 @@ mod tests {
             let theme = reprisekit::interfaces::theme_for(i);
             crate::look::publish_theme(&theme);
             let b = MsgBox::new("User Accounts", short());
-            let w = b
-                .child(WinId::named("box"), &text, &Theme::default())
-                .size
-                .0;
+            let w = b.child(WinId::named("box"), &text, &Theme::default()).size.0;
             let fit = reprisekit::look::caption_fit(
                 &theme,
                 "User Accounts",
                 reprisekit::frame::Chrome::DIALOG,
             );
             assert_eq!(w, plain.max(fit), "{i:?}: the wider of text and title");
-            let ok = msgbox::form(&b.fields, &text, px, TextUnits::ONE)
-                .item(msgbox::OK)
-                .unwrap()
-                .rect;
+            let ok =
+                msgbox::form(&b.fields, &text, px, TextUnits::ONE).item(msgbox::OK).unwrap().rect;
             assert_eq!(ok.x, (w - ok.width) / 2, "{i:?}: OK centres in the box");
             glass = w;
         }
         crate::look::CAPTION_FIT.with_borrow_mut(|(_, out)| *out = Some(180));
         let b = MsgBox::new("User Accounts", short());
         assert_eq!(
-            b.child(WinId::named("box"), &text, &Theme::default())
-                .size
-                .0,
+            b.child(WinId::named("box"), &text, &Theme::default()).size.0,
             glass.min(180 - 2 * 8),
             "capped to a 180 px output less the Glass dialog border"
         );
@@ -736,16 +682,11 @@ mod tests {
             assert!(height() <= ROOM, "{}", height());
             let mut tree = Tree::window("Copy", (1, 1));
             b.access(&mut tree, &text, &theme);
-            let all: Vec<_> = (tree.nodes())
-                .filter_map(|(_, n)| tree.name_of(n))
-                .collect();
+            let all: Vec<_> = (tree.nodes()).filter_map(|(_, n)| tree.name_of(n)).collect();
             let all = all.join(" ");
             let shown = all.matches('#').count();
             assert!(shown > 10, "{all}");
-            assert!(
-                all.contains(&format!("and {} more items", 100 - shown)),
-                "{all}"
-            );
+            assert!(all.contains(&format!("and {} more items", 100 - shown)), "{all}");
         }
         crate::set_dialog_room(None);
     }
@@ -773,18 +714,9 @@ mod tests {
         let mut e = NoticeBox::default();
         assert_eq!(e.child(&text, &theme), None);
         e.show("Sounds", "The device is gone.".into(), None);
-        assert_eq!(
-            e.shown().map(|b| b.fields.text.as_str()),
-            Some("The device is gone.")
-        );
-        assert_eq!(
-            e.child(&text, &theme).map(|c| c.id),
-            Some(WinId::named("error"))
-        );
-        assert_eq!(
-            e.shown().map(|b| b.fields.buttons.clone()),
-            Some(vec!["OK".into()])
-        );
+        assert_eq!(e.shown().map(|b| b.fields.text.as_str()), Some("The device is gone."));
+        assert_eq!(e.child(&text, &theme).map(|c| c.id), Some(WinId::named("error")));
+        assert_eq!(e.shown().map(|b| b.fields.buttons.clone()), Some(vec!["OK".into()]));
         let win = e.win().unwrap();
         assert!(e.event(win, &enter(), &text, &theme).redraw_all);
         assert!(!e.is_shown());
@@ -840,10 +772,7 @@ mod tests {
         e.show("Sounds", "The device is gone.".into(), None);
         e.show("Sounds", "The mixer is gone.".into(), None);
         e.show("Volume", "The device is gone.".into(), None);
-        let shown: Vec<_> = e
-            .boxes()
-            .map(|b| (b.title.as_str(), b.fields.text.as_str()))
-            .collect();
+        let shown: Vec<_> = e.boxes().map(|b| (b.title.as_str(), b.fields.text.as_str())).collect();
         assert_eq!(
             shown,
             [
@@ -859,17 +788,9 @@ mod tests {
         let mut b = two_buttons();
         let text = TextRenderer::load(&FontConfig::default());
         let key = |sym, edit| {
-            Event::Key(crate::KeyInput {
-                sym,
-                utf8: None,
-                mods: Default::default(),
-                edit,
-            })
+            Event::Key(crate::KeyInput { sym, utf8: None, mods: Default::default(), edit })
         };
-        let left = EditKey::Left {
-            select: false,
-            word: false,
-        };
+        let left = EditKey::Left { select: false, word: false };
         assert_eq!(
             b.event(&key(keysym::LEFT, Some(left)), &text, &Theme::default()),
             Outcome::Redraw
@@ -896,10 +817,7 @@ mod tests {
             Event::Key(crate::KeyInput {
                 sym,
                 utf8: None,
-                mods: crate::Mods {
-                    alt,
-                    ..Default::default()
-                },
+                mods: crate::Mods { alt, ..Default::default() },
                 edit: (!ch.is_empty()).then(|| EditKey::Insert(ch.into())),
             })
         };
@@ -917,11 +835,7 @@ mod tests {
         assert_eq!(b.event(&y, &text, &theme), Outcome::None, "a bare y");
         b.event(&tab, &text, &theme);
         assert_eq!(b.fields.default, 1, "Tab leaves the default on No");
-        assert_eq!(
-            b.event(&enter, &text, &theme),
-            Outcome::Closed(Some(1)),
-            "Enter presses No"
-        );
+        assert_eq!(b.event(&enter, &text, &theme), Outcome::Closed(Some(1)), "Enter presses No");
         let mut b = boxed();
         b.consent_focused(Instant::now() - form::CONSENT_ARM);
         assert_eq!(
@@ -938,39 +852,20 @@ mod tests {
         let px = 11;
         let child = b.child(WinId::named("box"), &text, &Theme::default());
         assert!(child.modal && child.fixed);
-        assert_eq!(
-            child.size,
-            msgbox::client(&b.fields, &text, px, TextUnits::ONE)
-        );
-        assert_eq!(
-            b.event(&Event::CloseRequest, &text, &Theme::default()),
-            Outcome::Closed(None)
-        );
+        assert_eq!(child.size, msgbox::client(&b.fields, &text, px, TextUnits::ONE));
+        assert_eq!(b.event(&Event::CloseRequest, &text, &Theme::default()), Outcome::Closed(None));
         let (press, release) = on_button(&b, 0, &text);
         assert_eq!(b.event(&press, &text, &Theme::default()), Outcome::Redraw);
-        assert_eq!(
-            b.event(&release, &text, &Theme::default()),
-            Outcome::Closed(Some(0))
-        );
+        assert_eq!(b.event(&release, &text, &Theme::default()), Outcome::Closed(Some(0)));
     }
 
     fn on_button(b: &MsgBox, i: usize, text: &TextRenderer) -> (Event, Event) {
         let f = msgbox::form(&b.fields, text, 11, TextUnits::ONE);
         let r = f.item(msgbox::button_id(i)).expect("the button").rect;
         let (x, y) = (r.x + 2, r.y + 2);
-        let press = PointerInput::Press {
-            x,
-            y,
-            button: BTN_LEFT,
-            mods: Default::default(),
-            time: 0,
-        };
-        let release = PointerInput::Release {
-            x,
-            y,
-            button: BTN_LEFT,
-            mods: Default::default(),
-        };
+        let press =
+            PointerInput::Press { x, y, button: BTN_LEFT, mods: Default::default(), time: 0 };
+        let release = PointerInput::Release { x, y, button: BTN_LEFT, mods: Default::default() };
         (Event::Pointer(press), Event::Pointer(release))
     }
 
@@ -992,22 +887,15 @@ mod tests {
         b.draw(&mut Canvas::new(200, 100), &theme, &text);
         let (press, _) = on_button(&b, 0, &text);
         let off = PointerInput::Motion { x: 1, y: 1 };
-        let release = PointerInput::Release {
-            x: 1,
-            y: 1,
-            button: BTN_LEFT,
-            mods: Default::default(),
-        };
+        let release =
+            PointerInput::Release { x: 1, y: 1, button: BTN_LEFT, mods: Default::default() };
         b.event(&press, &text, &theme);
         assert_eq!(
             b.event(&Event::Pointer(off), &text, &theme),
             Outcome::Redraw,
             "OK draws raised off it"
         );
-        assert_eq!(
-            b.event(&Event::Pointer(release), &text, &theme),
-            Outcome::Redraw
-        );
+        assert_eq!(b.event(&Event::Pointer(release), &text, &theme), Outcome::Redraw);
         let (press, release) = on_button(&b, 0, &text);
         b.event(&press, &text, &theme);
         assert_eq!(

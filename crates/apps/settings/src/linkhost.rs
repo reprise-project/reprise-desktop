@@ -97,11 +97,7 @@ fn start_in(
 
 /// None under test.
 pub(crate) fn dirs() -> Vec<PathBuf> {
-    if cfg!(test) {
-        Vec::new()
-    } else {
-        reprisefs::apps::default_dirs()
-    }
+    if cfg!(test) { Vec::new() } else { reprisefs::apps::default_dirs() }
 }
 
 /// The shown entries: each link row's in [`links`] order, whether each of [`PROGRAM_BUTTONS`]'
@@ -121,9 +117,8 @@ impl Links {
             .collect();
         ids.sort_unstable();
         ids.dedup();
-        let programs: Vec<_> = (ids.into_iter())
-            .filter_map(|id| Some((id, find(id, dirs)?)))
-            .collect();
+        let programs: Vec<_> =
+            (ids.into_iter()).filter_map(|id| Some((id, find(id, dirs)?))).collect();
         let entry = |id: &str| programs.iter().find(|(i, _)| *i == id).map(|(_, e)| e);
         Links {
             rows: links().map(|p| entry(p.id).cloned()).collect(),
@@ -136,9 +131,7 @@ impl Links {
 
     /// None until the read landed.
     fn program(&self, desktop_id: &str) -> Option<&AppEntry> {
-        (self.programs.iter())
-            .find(|(id, _)| *id == desktop_id)
-            .map(|(_, e)| e)
+        (self.programs.iter()).find(|(id, _)| *id == desktop_id).map(|(_, e)| e)
     }
 }
 
@@ -197,10 +190,8 @@ mod tests {
     const SHOWN: &str = "[Desktop Entry]\nType=Application\nName=N\nExec=";
 
     fn dir(tag: &str, files: &[(&str, String)]) -> PathBuf {
-        let d = std::env::temp_dir().join(format!(
-            "reprise-settings-links-{tag}-{}",
-            std::process::id()
-        ));
+        let d = std::env::temp_dir()
+            .join(format!("reprise-settings-links-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
         for (name, text) in files {
@@ -214,23 +205,12 @@ mod tests {
         let d = dir(
             "first",
             &[
-                (
-                    "reprise-network.desktop",
-                    format!("{SHOWN}reprise-network\n"),
-                ),
-                (
-                    "reprise-printers.desktop",
-                    format!("{SHOWN}reprise-printers\nNoDisplay=true\n"),
-                ),
+                ("reprise-network.desktop", format!("{SHOWN}reprise-network\n")),
+                ("reprise-printers.desktop", format!("{SHOWN}reprise-printers\nNoDisplay=true\n")),
             ],
         );
-        let d2 = dir(
-            "second",
-            &[(
-                "reprise-printers.desktop",
-                format!("{SHOWN}reprise-printers\n"),
-            )],
-        );
+        let d2 =
+            dir("second", &[("reprise-printers.desktop", format!("{SHOWN}reprise-printers\n"))]);
         assert_eq!(
             find("reprise-network.desktop", std::slice::from_ref(&d)).map(|e| e.exec_line),
             Some("reprise-network".into())
@@ -257,17 +237,11 @@ mod tests {
         std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
         let entry = format!("{SHOWN}{}\nPath={}\n", script.display(), d.display());
         std::fs::write(d.join("reprise-test-token.desktop"), entry).unwrap();
-        let handoff = reprisebus::instance::Handoff {
-            token: Some("t1".into()),
-            by_key: false,
-        };
+        let handoff = reprisebus::instance::Handoff { token: Some("t1".into()), by_key: false };
         let dirs = vec![d.clone()];
         let read = move || find("reprise-test-token.desktop", &dirs);
         let wait = std::time::Duration::from_secs(60);
-        assert_eq!(
-            start_in("t", read, String::new(), handoff, wait),
-            Start::Started
-        );
+        assert_eq!(start_in("t", read, String::new(), handoff, wait), Start::Started);
         let token = d.join("token");
         let end = std::time::Instant::now() + std::time::Duration::from_secs(5);
         while !token.exists() {
@@ -286,10 +260,7 @@ mod tests {
         assert!(launch(&entry, "foot").spawn.is_empty());
         let handoff = reprisebus::instance::Handoff::default();
         let wait = std::time::Duration::from_secs(60);
-        assert_eq!(
-            start_in("t", move || Some(entry), String::new(), handoff, wait),
-            Start::Failed
-        );
+        assert_eq!(start_in("t", move || Some(entry), String::new(), handoff, wait), Start::Failed);
     }
 
     #[test]
@@ -301,10 +272,7 @@ mod tests {
         };
         let handoff = reprisebus::instance::Handoff::default();
         let wait = std::time::Duration::from_millis(20);
-        assert_eq!(
-            start_in("a.desktop", read, String::new(), handoff, wait),
-            Start::Unread
-        );
+        assert_eq!(start_in("a.desktop", read, String::new(), handoff, wait), Start::Unread);
         drop(go);
     }
 

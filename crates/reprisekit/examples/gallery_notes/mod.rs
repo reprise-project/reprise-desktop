@@ -15,10 +15,8 @@ const NOTE: (i32, i32) = (150, 110);
 pub fn render(s: i32) -> Canvas {
     let looks = [Interface::Classic, Interface::Blue, Interface::Glass];
     let label_w = 70;
-    let (w, h) = (
-        label_w + Colour::ALL.len() as i32 * (NOTE.0 + 10),
-        looks.len() as i32 * (NOTE.1 + 10),
-    );
+    let (w, h) =
+        (label_w + Colour::ALL.len() as i32 * (NOTE.0 + 10), looks.len() as i32 * (NOTE.1 + 10));
     let mut c = super::blurred_stripes(w * s, h * s);
     let head = TextRenderer::load(&FontConfig::default());
     for (i, look) in looks.into_iter().enumerate() {
@@ -37,22 +35,12 @@ pub fn render(s: i32) -> Canvas {
         let text = TextRenderer::load(&theme.fonts);
         for (j, colour) in Colour::ALL.into_iter().enumerate() {
             let strip = match j {
-                0 => Strip {
-                    hot: Some(Part::New),
-                    held: None,
-                },
-                1 => Strip {
-                    hot: Some(Part::Delete),
-                    held: Some(Part::Delete),
-                },
+                0 => Strip { hot: Some(Part::New), held: None },
+                1 => Strip { hot: Some(Part::Delete), held: Some(Part::Delete) },
                 _ => Strip::default(),
             };
             let cs = stickynote::scheme(&theme.colors, colour);
-            let p = Paint {
-                cs: &cs,
-                s: 1,
-                ..theme.paint()
-            };
+            let p = Paint { cs: &cs, s: 1, ..theme.paint() };
             let mut d = Canvas::with_scale(NOTE.0 as u32, NOTE.1 as u32, s);
             let r = Rect::new(0, 0, NOTE.0, NOTE.1);
             stickynote::draw(&mut d, &p, r, colour, strip);

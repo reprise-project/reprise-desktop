@@ -50,43 +50,22 @@ impl Props {
         other.enabled = false;
         let items = vec![
             Item::label_at(DEVICE_LABEL, 11, 14, 70, &tr!("properties-device")).enabled(live),
-            Item::new(
-                DEVICE,
-                Rect::new(83, 14, 243, COMBO_H),
-                Control::Combo(combo),
-            ),
-            Item::group(
-                "adjust_group",
-                Rect::new(11, 48, 317, 119),
-                &tr!("properties-adjust"),
-            ),
+            Item::new(DEVICE, Rect::new(83, 14, 243, COMBO_H), Control::Combo(combo)),
+            Item::group("adjust_group", Rect::new(11, 48, 317, 119), &tr!("properties-adjust")),
             Item::radio(PLAYBACK, 21, 71, &tr!("properties-playback"), RADIOS)
                 .checked(o.view == View::Playback),
             Item::radio(RECORDING, 21, 100, &tr!("properties-recording"), RADIOS)
                 .checked(o.view == View::Recording),
             Item::radio(OTHER, 21, 131, &tr!("properties-other"), RADIOS).enabled(false),
-            Item::new(
-                OTHER_LIST,
-                Rect::new(83, 131, 233, COMBO_H),
-                Control::Combo(other),
-            ),
+            Item::new(OTHER_LIST, Rect::new(83, 131, 233, COMBO_H), Control::Combo(other)),
             Item::label_at("shown_label", 11, 178, 317, &tr!("properties-shown")),
             Item::new(
                 SHOWN,
                 Rect::new(11, 199, 317, 156),
-                Control::ListBox {
-                    list: ListBox::new(Vec::new(), None),
-                    icons: Vec::new(),
-                },
+                Control::ListBox { list: ListBox::new(Vec::new(), None), icons: Vec::new() },
             ),
             Item::button(OK, Rect::new(171, 368, 75, 23), &kit_tr!("ok"), true, true),
-            Item::button(
-                CANCEL,
-                Rect::new(252, 368, 75, 23),
-                &kit_tr!("cancel"),
-                true,
-                false,
-            ),
+            Item::button(CANCEL, Rect::new(252, 368, 75, 23), &kit_tr!("cancel"), true, false),
         ];
         let mut p = Props {
             form: Form::new(items).set_in(DialogFont::ShellDlg),
@@ -101,11 +80,7 @@ impl Props {
     }
 
     pub fn view(&self) -> View {
-        if self.form.checked(RECORDING) == Some(true) {
-            View::Recording
-        } else {
-            View::Playback
-        }
+        if self.form.checked(RECORDING) == Some(true) { View::Recording } else { View::Playback }
     }
 
     fn list(&mut self) -> Option<&mut ListBox> {
@@ -116,13 +91,7 @@ impl Props {
     }
 
     fn fill(&mut self, snap: &Snapshot, view: View) {
-        let lines = view::all_lines(
-            snap,
-            &Options {
-                view,
-                ..Options::new(view)
-            },
-        );
+        let lines = view::all_lines(snap, &Options { view, ..Options::new(view) });
         self.keys = lines.iter().map(|l| l.key.clone()).collect();
         let checks = self.keys.iter().map(|k| !self.hidden.contains(k)).collect();
         if let Some(list) = self.list() {
@@ -192,27 +161,13 @@ pub fn advanced(icon: Option<Canvas>) -> Form {
     let track = |id: &'static str, y: i32| {
         let mut t = TrackBar::new(0, 7);
         t.enabled = false;
-        Item::new(
-            id,
-            Rect::new(154, y, 104, trackbar::HEIGHT),
-            Control::TrackBar(t),
-        )
+        Item::new(id, Rect::new(154, y, 104, trackbar::HEIGHT), Control::TrackBar(t))
     };
     let greyed = |id, x, y, w, text| Item::label_at(id, x, y, w, text).enabled(false);
     Form::new(vec![
         Item::picture("icon", Rect::new(10, 11, 32, 32), icon),
-        Item::lines_at(
-            "intro",
-            67,
-            12,
-            300,
-            &[&tr!("advanced-intro-1"), &tr!("advanced-intro-2")],
-        ),
-        Item::group(
-            "tone_group",
-            Rect::new(11, 61, 360, 124),
-            &tr!("advanced-tone-group"),
-        ),
+        Item::lines_at("intro", 67, 12, 300, &[&tr!("advanced-intro-1"), &tr!("advanced-intro-2")]),
+        Item::group("tone_group", Rect::new(11, 61, 360, 124), &tr!("advanced-tone-group")),
         Item::lines_at("tone_text", 27, 79, 330, &[&tr!("advanced-tone-text")]),
         Item::label_at("bass_label", 27, 102, 40, &tr!("advanced-bass")),
         greyed("bass_low", 117, 102, 30, &tr!("advanced-low")),
@@ -222,11 +177,7 @@ pub fn advanced(icon: Option<Canvas>) -> Form {
         greyed("treble_low", 117, 147, 30, &tr!("advanced-low")),
         track("treble", 149),
         greyed("treble_high", 274, 147, 30, &tr!("advanced-high")),
-        Item::group(
-            "other_group",
-            Rect::new(11, 200, 360, 101),
-            &tr!("advanced-other-group"),
-        ),
+        Item::group("other_group", Rect::new(11, 200, 360, 101), &tr!("advanced-other-group")),
         Item::lines_at(
             "other_text",
             27,
@@ -234,13 +185,7 @@ pub fn advanced(icon: Option<Canvas>) -> Form {
             330,
             &[&tr!("advanced-other-text-1"), &tr!("advanced-other-text-2")],
         ),
-        Item::button(
-            CLOSE,
-            Rect::new(296, 312, 75, 23),
-            &kit_tr!("close"),
-            true,
-            true,
-        ),
+        Item::button(CLOSE, Rect::new(296, 312, 75, 23), &kit_tr!("close"), true, true),
     ])
     .set_in(DialogFont::ShellDlg)
     .labels_at_ink()
@@ -297,10 +242,7 @@ mod tests {
     fn the_dialogs_fit_their_text() {
         let over = reprisekit::interfaces::form_overflows(|_, _, _| {
             vec![
-                (
-                    "properties".into(),
-                    Props::new(&snap(), &Options::new(View::Playback)).form,
-                ),
+                ("properties".into(), Props::new(&snap(), &Options::new(View::Playback)).form),
                 ("advanced".into(), advanced(None)),
             ]
         });
@@ -312,13 +254,7 @@ mod tests {
         let p = Props::new(&snap(), &Options::new(View::Playback));
         assert_eq!(p.form.checked(PLAYBACK), Some(true));
         assert_eq!(p.form.combo_selected(DEVICE), Some(1), "the default output");
-        assert_eq!(
-            rows(&p),
-            (
-                vec!["Volume Control".into(), "Firefox".into()],
-                vec![true, true]
-            )
-        );
+        assert_eq!(rows(&p), (vec!["Volume Control".into(), "Firefox".into()], vec![true, true]));
         assert!(
             !p.form
                 .item(OTHER)
@@ -342,21 +278,14 @@ mod tests {
         assert!(!p.form.item(DEVICE).is_some_and(enabled));
         let out = p.options(&o);
         assert_eq!(out.view, View::Recording);
-        assert!(
-            out.hidden.contains("app:firefox"),
-            "the other view's picks stay"
-        );
+        assert!(out.hidden.contains("app:firefox"), "the other view's picks stay");
     }
 
     #[test]
     fn ok_takes_the_ticks_and_the_device() {
         let o = Options::new(View::Playback);
         let mut p = Props::new(&snap(), &o);
-        assert_eq!(
-            p.options(&o).device,
-            None,
-            "untouched, it follows the default"
-        );
+        assert_eq!(p.options(&o).device, None, "untouched, it follows the default");
         p.form.set_combo(DEVICE, 0);
         if let Some(l) = p.list() {
             l.checks[1] = false;
@@ -374,18 +303,12 @@ mod tests {
         use reprisekit::controls::form;
         use reprisekit::text::TextRenderer;
         use reprisekit::theme::Theme;
-        let theme = Theme {
-            access_keys: true,
-            ..Theme::default()
-        };
+        let theme = Theme { access_keys: true, ..Theme::default() };
         let text = TextRenderer::load(&theme.fonts);
         let px = theme.fonts.size_px;
         let p = Props::new(&snap(), &Options::new(View::Playback));
         let adv = advanced(None);
-        let mut c = Canvas::new(
-            (PROPS.0 + ADVANCED.0 + 8) as u32,
-            PROPS.1.max(ADVANCED.1) as u32,
-        );
+        let mut c = Canvas::new((PROPS.0 + ADVANCED.0 + 8) as u32, PROPS.1.max(ADVANCED.1) as u32);
         c.fill_rect(c.bounds(), theme.colors.button_face);
         form::draw(&mut c, &text, &theme.paint(), &p.form, true, px);
         let mut a = Canvas::new(ADVANCED.0 as u32, ADVANCED.1 as u32);

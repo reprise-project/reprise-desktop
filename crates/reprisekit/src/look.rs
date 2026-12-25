@@ -42,10 +42,7 @@ pub fn draw_frame(
 }
 
 pub fn hung_veil(theme: &Theme) -> Veil {
-    theme
-        .look
-        .style()
-        .map_or(classic::frame::HUNG_VEIL, |s| s.hung_veil)
+    theme.look.style().map_or(classic::frame::HUNG_VEIL, |s| s.hung_veil)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -86,8 +83,7 @@ pub fn draw_sheet(canvas: &mut Canvas, theme: &Theme, r: Rect, sheet: Sheet) {
 pub fn sheet_takes(look: &Look, sheet: Sheet, size: (i32, i32), x: i32, y: i32) -> bool {
     use crate::style::State;
     let r = Rect::new(0, 0, size.0, size.1);
-    look.style()
-        .is_some_and(|s| s.opaque_at(sheet.part(), State::Inactive, r, 1, x, y))
+    look.style().is_some_and(|s| s.opaque_at(sheet.part(), State::Inactive, r, 1, x, y))
 }
 
 /// The glass a frame runs down under a client's top ([`FrameGeometry::glass_top`]), as one
@@ -95,11 +91,7 @@ pub fn sheet_takes(look: &Look, sheet: Sheet, size: (i32, i32), x: i32, y: i32) 
 pub fn client_glass(theme: &Theme, active: bool) -> Option<u32> {
     use crate::style::{Part, State};
     let p = theme.look.style()?.part(Part::MaxClientGlass)?;
-    let f = p.frame(if active {
-        State::Normal
-    } else {
-        State::Inactive
-    });
+    let f = p.frame(if active { State::Normal } else { State::Inactive });
     Some(p.atlas.get(f.x, f.y))
 }
 
@@ -385,17 +377,14 @@ pub fn draw_dialog_frame(
             let all = Rect::new(geom.origin.0, geom.origin.1, geom.total.0, geom.total.1);
             c.fill_rect(all, cs.button_face);
             c.edge_t(all, EdgeStyle::WindowRaised, cs, s);
-            let shown = [
-                (CaptionButton::Minimize, Glyph::Minimize),
-                (CaptionButton::Close, Glyph::Close),
-            ]
-            .into_iter()
-            .filter(|&(b, _)| geom.chrome.buttons.has(b));
+            let shown =
+                [(CaptionButton::Minimize, Glyph::Minimize), (CaptionButton::Close, Glyph::Close)]
+                    .into_iter()
+                    .filter(|&(b, _)| geom.chrome.buttons.has(b));
             let buttons: Vec<(Rect, Glyph, CaptionButton)> =
                 shown.map(|(b, g)| (geom.button_rect(b), g, b)).collect();
-            let drawn: Vec<(Rect, Glyph)> = (buttons.iter().map(|&(r, g, _)| (r, g)))
-                .chain(help_box)
-                .collect();
+            let drawn: Vec<(Rect, Glyph)> =
+                (buttons.iter().map(|&(r, g, _)| (r, g))).chain(help_box).collect();
             classic::widgets::draw_caption(
                 c,
                 text,
@@ -491,9 +480,7 @@ pub fn draw_sample_at(
         // A title set at scale `s` can run wider than `s` times its scale-1 width.
         let wider = ((at(s) + s - 1) / s - at(1)).max(0);
         let fit = caption_fit(theme, &sample::message_title(), Chrome::DIALOG) + wider;
-        FrameGeometry::layout(&theme.metrics, fit, 1, false, Chrome::DIALOG)
-            .total
-            .0
+        FrameGeometry::layout(&theme.metrics, fit, 1, false, Chrome::DIALOG).total.0
     };
     let paint = |c: &mut Canvas, outer: Rect, title: &str, active: bool, chrome: Chrome| {
         let m = &theme.metrics;
@@ -521,12 +508,8 @@ pub fn draw_sample_at(
             glass.lift[usize::from(!active)].under(c, outer.x, outer.y, &pic);
         }
         c.blit_over(outer.x, outer.y, &pic);
-        let client = Rect::new(
-            outer.x + g.client.x,
-            outer.y + g.client.y,
-            g.client.width,
-            g.client.height,
-        );
+        let client =
+            Rect::new(outer.x + g.client.x, outer.y + g.client.y, g.client.width, g.client.height);
         c.fill_rect(client, scaled.colors.button_face);
         client
     };
@@ -550,10 +533,7 @@ mod tests {
             assert!(Rc::ptr_eq(&first, &again), "kept while nothing lands");
         }
         crate::fontcache::land();
-        assert!(
-            !Rc::ptr_eq(&again, &loaded(font())),
-            "loaded again after a landing"
-        );
+        assert!(!Rc::ptr_eq(&again, &loaded(font())), "loaded again after a landing");
     }
 
     fn fits_its_room(i: Interface, dialog: i32, prompt: i32) {
@@ -585,25 +565,15 @@ mod tests {
             return;
         }
         assert_eq!(fit, dialog, "{i:?} dialog caption");
-        assert_eq!(
-            caption_fit(&theme, title, Chrome::PROMPT),
-            prompt,
-            "{i:?} prompt caption"
-        );
+        assert_eq!(caption_fit(&theme, title, Chrome::PROMPT), prompt, "{i:?} prompt caption");
     }
 
     #[test]
     fn caption_fit_leaves_a_classic_title_exactly_its_room() {
         crate::pins::fonts();
         fits_its_room(Interface::Classic, 159, 103);
-        let undecorated = Chrome {
-            decorated: false,
-            ..Chrome::DIALOG
-        };
-        assert_eq!(
-            caption_fit(&Theme::default(), "User Accounts", undecorated),
-            0
-        );
+        let undecorated = Chrome { decorated: false, ..Chrome::DIALOG };
+        assert_eq!(caption_fit(&Theme::default(), "User Accounts", undecorated), 0);
     }
 
     /// Their caption faces are system fonts: checked where those are installed.
@@ -733,18 +703,12 @@ mod tests {
             }
         }
         let classic = theme_for(Interface::Classic).look;
-        assert!(
-            !sheet_takes(&classic, Sheet::Glass, size, 50, 40),
-            "no sheet in Classic"
-        );
+        assert!(!sheet_takes(&classic, Sheet::Glass, size, 50, 40), "no sheet in Classic");
     }
 
     #[test]
     fn a_theme_paints_at_scale_one_or_more() {
-        let theme = Theme {
-            scale: 0,
-            ..Theme::default()
-        };
+        let theme = Theme { scale: 0, ..Theme::default() };
         assert_eq!(theme.paint().s, 1, "a theme with scale 0 paints at scale 1");
     }
 
@@ -789,11 +753,7 @@ mod tests {
             }
         }
         assert_eq!(got.get(95, 52), face, "right of the page is the face");
-        assert_ne!(
-            got.get(40, 30),
-            face,
-            "inside the page's fade the backdrop is not the face"
-        );
+        assert_ne!(got.get(40, 30), face, "inside the page's fade the backdrop is not the face");
     }
 
     #[test]
@@ -823,10 +783,7 @@ mod tests {
     #[test]
     fn looks_compare_by_style_name_and_scaling_keeps_the_look() {
         assert_eq!(Look::default(), Look::Classic);
-        let t = Theme {
-            look: Look::Classic,
-            ..Theme::default()
-        };
+        let t = Theme { look: Look::Classic, ..Theme::default() };
         assert_eq!(t.scaled(2).look, Look::Classic);
     }
 
@@ -864,11 +821,7 @@ mod tests {
             style.draw(&mut want, Rect::new(0, 0, w, 30), Part::Caption, state, 1);
             assert_eq!(c.get(x + 12, y + 2), want.get(12, 2), "{state:?} caption");
         }
-        assert_eq!(
-            c.get(16, 8),
-            theme.colors.background.argb(),
-            "a rounded corner"
-        );
+        assert_eq!(c.get(16, 8), theme.colors.background.argb(), "a rounded corner");
     }
 
     #[test]
@@ -892,11 +845,7 @@ mod tests {
             flat.look = Look::Styled(std::sync::Arc::new(style));
             let c = draw_sample(false, &theme, 1, &text, None);
             let c0 = draw_sample(false, &flat, 1, &text, None);
-            assert_eq!(
-                c.get(16, 8),
-                desk.argb(),
-                "{desk:?}: the desktop past a corner"
-            );
+            assert_eq!(c.get(16, 8), desk.argb(), "{desk:?}: the desktop past a corner");
             for (i, (x, y)) in [inactive, active].into_iter().enumerate() {
                 let (got, before) = (c.get(x, y), c0.get(x, y));
                 assert_ne!(got, before, "{desk:?}: ({x}, {y}) lifted");
@@ -909,10 +858,8 @@ mod tests {
                 let ch = |px: u32, k: u32| ((px >> k) & 0xFF) as i32;
                 let lifted = d.get(0, 0);
                 for k in [16, 8, 0] {
-                    let (moved, by) = (
-                        ch(got, k) - ch(before, k),
-                        ch(lifted, k) - ch(desk.argb(), k),
-                    );
+                    let (moved, by) =
+                        (ch(got, k) - ch(before, k), ch(lifted, k) - ch(desk.argb(), k));
                     assert!(
                         (moved * by >= 0 || moved.abs() <= 1) && moved.abs() <= by.abs() + 1,
                         "{desk:?}: ({x}, {y}) moves {moved} as its desktop does, by up to {by}"
@@ -946,14 +893,9 @@ mod tests {
         let border = (339, 60);
         let mut got = Vec::new();
         for (mode, m) in [(Mode::Dark, "dark"), (Mode::Light, "light")] {
-            let g = Settings {
-                mode,
-                ..Settings::default()
-            };
-            for (desk, d) in [
-                (Color::rgb(255, 255, 255), "white"),
-                (Color::rgb(0, 0, 0), "black"),
-            ] {
+            let g = Settings { mode, ..Settings::default() };
+            for (desk, d) in [(Color::rgb(255, 255, 255), "white"), (Color::rgb(0, 0, 0), "black")]
+            {
                 let theme = sample_theme(Interface::Glass, "", false, &g, Some(desk));
                 for s in [1, 2] {
                     let c = draw_sample(false, &theme, s, &text, None);
@@ -979,10 +921,7 @@ mod tests {
     fn a_pager_underline_is_a_line_clear_of_its_number() {
         use crate::taskbar::{PAGER_BOLD, TaskbarCounts, pager_underline};
         crate::pins::fonts();
-        let counts = TaskbarCounts {
-            pager: 4,
-            ..TaskbarCounts::default()
-        };
+        let counts = TaskbarCounts { pager: 4, ..TaskbarCounts::default() };
         let mut glass_small = theme_for(Interface::Glass);
         crate::interfaces::small_bar(&mut glass_small, &Default::default());
         let themes = [
@@ -1102,10 +1041,7 @@ mod tests {
         use crate::taskbar::{PagerButton, TaskbarCounts};
         crate::pins::fonts();
         let text = TextRenderer::load(&FontConfig::default());
-        let counts = TaskbarCounts {
-            pager: 3,
-            ..TaskbarCounts::default()
-        };
+        let counts = TaskbarCounts { pager: 3, ..TaskbarCounts::default() };
         let mut got = Vec::new();
         for interface in [Interface::Classic, Interface::Blue, Interface::Glass] {
             let theme0 = theme_for(interface);
@@ -1142,10 +1078,7 @@ mod tests {
                         *r
                     };
                     let line = crate::taskbar::pager_underline(tr, label, size, s);
-                    assert!(
-                        r.contains(line.x, line.y) && line.bottom() < r.bottom(),
-                        "{what}"
-                    );
+                    assert!(r.contains(line.x, line.y) && line.bottom() < r.bottom(), "{what}");
                     let mut changed = 0;
                     for y in r.y..r.bottom() {
                         for x in r.x..r.right() {
@@ -1208,35 +1141,24 @@ mod tests {
         let change: Vec<(&str, Change)> = vec![
             ("Start held", |st| st.start_pressed = true),
             ("Start lit", |st| st.start_hot = true),
-            ("Start focused", |st| {
-                (st.start_pressed, st.start_focus) = (true, true)
-            }),
+            ("Start focused", |st| (st.start_pressed, st.start_focus) = (true, true)),
             ("first lit", |st| st.task_hot = Some(0)),
             ("middle lit", |st| st.task_hot = Some(1)),
             ("last lit", |st| st.task_hot = Some(2)),
-            ("spot moved", |st| {
-                (st.task_hot, st.task_hot_x) = (Some(1), Some(30))
-            }),
-            ("held", |st| {
-                (st.task_hot, st.task_pressed) = (Some(2), Some(2))
-            }),
+            ("spot moved", |st| (st.task_hot, st.task_hot_x) = (Some(1), Some(30))),
+            ("held", |st| (st.task_hot, st.task_pressed) = (Some(2), Some(2))),
             ("focus moved on", |st| {
                 st.tasks[1].active = false;
                 st.tasks[2].active = true;
             }),
             ("flashing", |st| st.tasks[0].attention = Attention::FlashOn),
-            ("retitled", |st| {
-                st.tasks[1].title = "Files and folders".into()
-            }),
+            ("retitled", |st| st.tasks[1].title = "Files and folders".into()),
             ("glowing", |st| {
                 st.task_hot = Some(0);
                 st.tasks[0].glow = Some(Color::rgb(40, 200, 90));
             }),
             ("progress", |st| {
-                let p = TaskProgress {
-                    fraction: 0.5,
-                    paused: false,
-                };
+                let p = TaskProgress { fraction: 0.5, paused: false };
                 st.task_progress = vec![None, Some(p), None];
             }),
             ("badge", |st| st.task_badge = vec![Some(3), None, None]),
@@ -1250,13 +1172,9 @@ mod tests {
             }),
             ("Show desktop lit", |st| st.show_desktop_hot = true),
             ("tray cell gone", |st| st.tray_icons[1] = None),
-            ("tray cell drawn", |st| {
-                st.tray_icons[0] = Some(Canvas::new(16, 16).into())
-            }),
+            ("tray cell drawn", |st| st.tray_icons[0] = Some(Canvas::new(16, 16).into())),
             ("clock", |st| st.clock = "00:01".into()),
-            ("keyboard on a button", |st| {
-                st.focus = Some(TaskbarHit::Task(1))
-            }),
+            ("keyboard on a button", |st| st.focus = Some(TaskbarHit::Task(1))),
             ("clock and spot", |st| {
                 st.clock = "00:02".into();
                 (st.task_hot, st.task_hot_x) = (Some(0), Some(12));
@@ -1264,33 +1182,13 @@ mod tests {
         ];
         let many: Vec<&str> = vec!["Notes"; 30];
         let relaid: Vec<(&str, Vec<&str>, Vec<u8>)> = vec![
-            (
-                "added first",
-                vec!["New", "Terminal", "Files", "Notes"],
-                vec![1; 4],
-            ),
-            (
-                "added in the middle",
-                vec!["Terminal", "New", "Files", "Notes"],
-                vec![1; 4],
-            ),
-            (
-                "added last",
-                vec!["Terminal", "Files", "Notes", "New"],
-                vec![1; 4],
-            ),
+            ("added first", vec!["New", "Terminal", "Files", "Notes"], vec![1; 4]),
+            ("added in the middle", vec!["Terminal", "New", "Files", "Notes"], vec![1; 4]),
+            ("added last", vec!["Terminal", "Files", "Notes", "New"], vec![1; 4]),
             ("closed first", vec!["Files", "Notes"], vec![1; 2]),
-            (
-                "closed in the middle",
-                vec!["Terminal", "Notes"],
-                vec![1; 2],
-            ),
+            ("closed in the middle", vec!["Terminal", "Notes"], vec![1; 2]),
             ("closed last", vec!["Terminal", "Files"], vec![1; 2]),
-            (
-                "group grown",
-                vec!["Terminal", "Files (2)", "Notes"],
-                vec![1, 2, 1],
-            ),
+            ("group grown", vec!["Terminal", "Files (2)", "Notes"], vec![1, 2, 1]),
             ("more than fit", many, vec![1; 30]),
         ];
         for interface in [Interface::Classic, Interface::Blue, Interface::Glass] {
@@ -1304,11 +1202,7 @@ mod tests {
                 let span = BarSpan {
                     edge,
                     length: if edge.is_side() { 700 } else { 1000 },
-                    thickness: if edge.is_side() {
-                        120
-                    } else {
-                        theme0.metrics.taskbar_height
-                    },
+                    thickness: if edge.is_side() { 120 } else { theme0.metrics.taskbar_height },
                 };
                 let clock = ClockText { time: 40, date: 60 };
                 let l = TaskbarLayout::compute_on(
@@ -1370,18 +1264,9 @@ mod tests {
                         let want = draw(&to, &to_layout);
                         let mut over = at_base.clone();
                         redraw(&mut over, &to, &to_layout, whole);
-                        assert!(
-                            over.pixels == want.pixels,
-                            "{what}: {name} over another bar"
-                        );
+                        assert!(over.pixels == want.pixels, "{what}: {name} over another bar");
                         for (a, b, pic, goal, way) in [
-                            (
-                                (&from, &layout),
-                                (&to, &to_layout),
-                                &at_base,
-                                &want,
-                                "there",
-                            ),
+                            ((&from, &layout), (&to, &to_layout), &at_base, &want, "there"),
                             ((&to, &to_layout), (&from, &layout), &want, &at_base, "back"),
                         ] {
                             let r = damage(a, b)
@@ -1401,16 +1286,8 @@ mod tests {
         use crate::taskbar::TaskbarHit;
         use crate::taskbar::{BarSpan, ClockText, Edge, TaskEntry, TaskRow, TaskbarCounts};
         use std::sync::Arc;
-        let counts = TaskbarCounts {
-            tasks: 4,
-            tray: 1,
-            ..TaskbarCounts::default()
-        };
-        let span = BarSpan {
-            edge: Edge::Bottom,
-            length: 1400,
-            thickness: 30,
-        };
+        let counts = TaskbarCounts { tasks: 4, tray: 1, ..TaskbarCounts::default() };
+        let span = BarSpan { edge: Edge::Bottom, length: 1400, thickness: 30 };
         let lay = |span: BarSpan, counts: TaskbarCounts| {
             TaskbarLayout::compute_on(
                 &Default::default(),
@@ -1425,12 +1302,7 @@ mod tests {
         let l = lay(span, counts);
         let relay = |stacks: &[u8]| {
             let mut r = l.clone();
-            r.lay_tasks(
-                &Default::default(),
-                &TaskbarShape::CLASSIC,
-                stacks,
-                TaskRow::Shared,
-            );
+            r.lay_tasks(&Default::default(), &TaskbarShape::CLASSIC, stacks, TaskRow::Shared);
             r
         };
         let base = || {
@@ -1459,11 +1331,7 @@ mod tests {
         assert_eq!(lit.cells, cells(1, 3), "a lit button and its neighbours");
         assert!(!lit.start, "Start stays");
         let first = damage(&|st| st.task_hot = Some(0));
-        assert_eq!(
-            first.cells,
-            cells(0, 1),
-            "the first button has no neighbour before"
-        );
+        assert_eq!(first.cells, cells(0, 1), "the first button has no neighbour before");
         let clock = damage(&|st| st.clock = "00:01".into());
         assert_eq!(clock.cells, Some(l.clock), "the clock");
         let start = damage(&|st| st.start_hot = true);
@@ -1472,30 +1340,16 @@ mod tests {
         let (mut a, mut b) = (base(), base());
         a.start_icon = icon.clone();
         b.start_icon = Some(Arc::new(Canvas::new(1, 1)));
-        assert!(
-            a.damage(&b, &l, &l).start,
-            "another icon, even an equal one"
-        );
+        assert!(a.damage(&b, &l, &l).start, "another icon, even an equal one");
         b.start_icon = icon;
-        assert_eq!(
-            a.damage(&b, &l, &l),
-            StateDamage::default(),
-            "the same icon"
-        );
+        assert_eq!(a.damage(&b, &l, &l), StateDamage::default(), "the same icon");
         let focus = damage(&|st| st.focus = Some(TaskbarHit::Clock));
         let whole = Rect::new(0, 0, l.width, l.height);
-        assert_eq!(
-            focus.cells,
-            Some(whole),
-            "the keyboard's ring redraws the bar"
-        );
+        assert_eq!(focus.cells, Some(whole), "the keyboard's ring redraws the bar");
 
         let relaid = |titles: &[usize], stacks: &[u8]| {
             let mut st = base();
-            st.tasks = titles
-                .iter()
-                .map(|&i| base().tasks.swap_remove(i))
-                .collect();
+            st.tasks = titles.iter().map(|&i| base().tasks.swap_remove(i)).collect();
             let to = relay(stacks);
             (base().damage(&st, &l, &to), to)
         };
@@ -1503,24 +1357,13 @@ mod tests {
         assert_eq!(five.tasks[..4], l.tasks[..], "four buttons stay put");
         assert_eq!(
             added,
-            StateDamage {
-                start: false,
-                cells: Some(l.tasks[3].union(&five.tasks[4])),
-            },
+            StateDamage { start: false, cells: Some(l.tasks[3].union(&five.tasks[4])) },
             "a button added last and its neighbour"
         );
         let (closed, _) = relaid(&[1, 2, 3], &[1; 3]);
-        assert_eq!(
-            closed.cells,
-            cells(0, 3),
-            "a button closed first moves every button past it"
-        );
+        assert_eq!(closed.cells, cells(0, 3), "a button closed first moves every button past it");
         let (closed, _) = relaid(&[0, 1, 2], &[1; 3]);
-        assert_eq!(
-            closed.cells,
-            cells(2, 3),
-            "a button closed last and its neighbour"
-        );
+        assert_eq!(closed.cells, cells(2, 3), "a button closed last and its neighbour");
         let (grown, _) = relaid(&[0, 1, 2, 3], &[1, 2, 1, 1]);
         assert_eq!(grown.cells, cells(0, 2), "a group grown and its neighbours");
         let shrunk = relaid(&[0; 12], &[1; 12]).0.cells.expect("damage");
@@ -1528,10 +1371,7 @@ mod tests {
             shrunk.x <= l.tasks[0].x && shrunk.right() < l.tray[0].x,
             "buttons shrunk to fit redraw the task row alone: {shrunk:?}"
         );
-        let wider = BarSpan {
-            length: 1500,
-            ..span
-        };
+        let wider = BarSpan { length: 1500, ..span };
         let quick = TaskbarCounts { quick: 1, ..counts };
         for (other, why) in [
             (lay(wider, counts), "a longer bar"),
@@ -1552,12 +1392,8 @@ mod tests {
     fn a_focused_tray_arrow_draws_lit_with_the_tray_s_focus_ring() {
         use crate::taskbar::TaskbarCounts;
         let text = TextRenderer::load(&FontConfig::default());
-        let counts = TaskbarCounts {
-            tray: 1,
-            hidden: 2,
-            chevron: true,
-            ..TaskbarCounts::default()
-        };
+        let counts =
+            TaskbarCounts { tray: 1, hidden: 2, chevron: true, ..TaskbarCounts::default() };
         for interface in [Interface::Classic, Interface::Blue] {
             let theme = theme_for(interface);
             let l = TaskbarLayout::compute(
@@ -1642,11 +1478,7 @@ mod tests {
         for (shape, bar_top, what) in [(glass, 1040, "Glass"), (small, 1050, "small Glass")] {
             let dock = shape.start_menu;
             let top = dock.menu_at(Edge::Bottom, (bar_top, 1080), 500);
-            assert_eq!(
-                top + 500,
-                bar_top,
-                "{what}: the menu's foot is the bar's top"
-            );
+            assert_eq!(top + 500, bar_top, "{what}: the menu's foot is the bar's top");
             assert_eq!(
                 dock.shadow_floor(Edge::Bottom),
                 Some(0),
@@ -1665,11 +1497,7 @@ mod tests {
             let dock = shape.start_menu;
             assert_eq!(dock, StartMenuDock::Into(4), "{what}");
             let top = dock.menu_at(Edge::Bottom, (1050, 1080), 500);
-            assert_eq!(
-                top + 500,
-                1054,
-                "{what}: the menu's foot is 4 px into the bar"
-            );
+            assert_eq!(top + 500, 1054, "{what}: the menu's foot is 4 px into the bar");
             assert_eq!(
                 dock.shadow_floor(Edge::Bottom),
                 None,
@@ -1692,10 +1520,8 @@ mod tests {
             40,
             "Glass: the menu's top is the bar's foot"
         );
-        for (i, foot, what) in [
-            (Interface::Classic, 28, "Classic"),
-            (Interface::Blue, 30, "Blue"),
-        ] {
+        for (i, foot, what) in [(Interface::Classic, 28, "Classic"), (Interface::Blue, 30, "Blue")]
+        {
             let dock = theme_for(i).taskbar_shape().start_menu;
             assert_eq!(
                 dock.menu_at(Edge::Top, (0, foot), 500),
@@ -1704,11 +1530,7 @@ mod tests {
             );
         }
         for dock in [StartMenuDock::Into(4), StartMenuDock::OnTop] {
-            assert_eq!(
-                dock.shadow_floor(Edge::Top),
-                None,
-                "{dock:?}: its whole shadow shows"
-            );
+            assert_eq!(dock.shadow_floor(Edge::Top), None, "{dock:?}: its whole shadow shows");
             assert_eq!(
                 dock.submenu_shadow_floor(Edge::Top, 0, 140),
                 None,
@@ -1722,24 +1544,15 @@ mod tests {
         let mut theme = theme_for(Interface::Blue);
         theme.scale = 2;
         let p = theme.paint();
-        assert!(
-            std::ptr::eq(p.cs, &theme.colors),
-            "Paint borrows the theme's colours"
-        );
-        assert!(
-            *p.look == theme.look,
-            "Paint carries the theme's look (Blue)"
-        );
+        assert!(std::ptr::eq(p.cs, &theme.colors), "Paint borrows the theme's colours");
+        assert!(*p.look == theme.look, "Paint carries the theme's look (Blue)");
         assert_eq!(p.s, 2, "Paint carries the theme's scale 2");
     }
 
     #[test]
     fn a_default_theme_paints_classic() {
         let theme = Theme::default();
-        assert!(
-            *theme.paint().look == Look::Classic,
-            "the default theme paints Classic"
-        );
+        assert!(*theme.paint().look == Look::Classic, "the default theme paints Classic");
     }
 
     fn windowed_themes() -> Vec<(String, Theme)> {
@@ -1754,11 +1567,7 @@ mod tests {
             ("glass dark", Mode::Dark, Frame::Rounded),
             ("glass square", Mode::Light, Frame::Square),
         ] {
-            let s = Settings {
-                mode,
-                frame,
-                ..Settings::default()
-            };
+            let s = Settings { mode, frame, ..Settings::default() };
             let t = theme_with(Interface::Glass, crate::blue::Variant::Blue, false, &s);
             all.push((name.to_string(), t));
         }
@@ -1811,19 +1620,10 @@ mod tests {
         } else {
             base.metrics.taskbar_height
         };
-        let span = BarSpan {
-            edge,
-            length: 600,
-            thickness: t,
-        };
-        let counts = TaskbarCounts {
-            quick: 5,
-            ..TaskbarCounts::default()
-        };
-        let bands = Bands {
-            tasks_first: false,
-            first_width: Some(if edge.is_side() { 30 } else { 60 }),
-        };
+        let span = BarSpan { edge, length: 600, thickness: t };
+        let counts = TaskbarCounts { quick: 5, ..TaskbarCounts::default() };
+        let bands =
+            Bands { tasks_first: false, first_width: Some(if edge.is_side() { 30 } else { 60 }) };
         let shape = base.taskbar_shape();
         let l = TaskbarLayout::compute_on(
             &base.metrics,
@@ -1851,14 +1651,8 @@ mod tests {
 
     fn quick_more_cells() -> [(&'static str, crate::taskbar::PopupCell); 3] {
         use crate::taskbar::PopupCell;
-        let hot = PopupCell {
-            hot: true,
-            ..PopupCell::default()
-        };
-        let open = PopupCell {
-            open: true,
-            ..PopupCell::default()
-        };
+        let hot = PopupCell { hot: true, ..PopupCell::default() };
+        let open = PopupCell { open: true, ..PopupCell::default() };
         [("rest", PopupCell::default()), ("hot", hot), ("open", open)]
     }
 
@@ -1871,9 +1665,7 @@ mod tests {
                 for (name, cell) in quick_more_cells() {
                     let (c, _, l) =
                         quick_more_bar(interface, crate::taskbar::Edge::Bottom, s, cell);
-                    let r = l
-                        .quick_more
-                        .expect("a 60 px band shows two buttons and the »");
+                    let r = l.quick_more.expect("a 60 px band shows two buttons and the »");
                     let cut = c.copy_rect(r);
                     assert!(
                         !drawn.contains(&fnv(&cut)),
@@ -1898,24 +1690,13 @@ mod tests {
         let mut bars: Vec<(String, Theme, Edge)> = Vec::new();
         for interface in [Interface::Classic, Interface::Blue, Interface::Glass] {
             bars.push((format!("{interface:?}"), theme_for(interface), Edge::Bottom));
-            bars.push((
-                format!("{interface:?} Top"),
-                theme_for(interface),
-                Edge::Top,
-            ));
+            bars.push((format!("{interface:?} Top"), theme_for(interface), Edge::Top));
         }
         bars.push(("Blue Olive".into(), olive, Edge::Bottom));
         for (label, base, edge) in bars {
             let shape = base.taskbar_shape();
-            let span = BarSpan {
-                edge,
-                length: 600,
-                thickness: base.metrics.taskbar_height,
-            };
-            let counts = TaskbarCounts {
-                tasks: 30,
-                ..TaskbarCounts::default()
-            };
+            let span = BarSpan { edge, length: 600, thickness: base.metrics.taskbar_height };
+            let counts = TaskbarCounts { tasks: 30, ..TaskbarCounts::default() };
             let mut l1 = TaskbarLayout::compute_on(
                 &base.metrics,
                 &shape,
@@ -1936,11 +1717,7 @@ mod tests {
                     draw_taskbar(&mut c, &theme, &text, &text, &l, &st);
                     fnv(&c.copy_rect(r))
                 };
-                let asks = |attention, open| PopupCell {
-                    attention,
-                    open,
-                    ..PopupCell::default()
-                };
+                let asks = |attention, open| PopupCell { attention, open, ..PopupCell::default() };
                 let cells = quick_more_cells().into_iter().chain([
                     ("attention", asks(Attention::Steady, false)),
                     ("attention dark", asks(Attention::FlashOff, false)),
@@ -1950,10 +1727,7 @@ mod tests {
                     let cut = draw(cell);
                     let classic_hot = label.starts_with("Classic") && name == "hot";
                     if name == "attention dark" {
-                        assert_eq!(
-                            cut, drawn[0],
-                            "{label} {s}: a flash's dark half draws at rest"
-                        );
+                        assert_eq!(cut, drawn[0], "{label} {s}: a flash's dark half draws at rest");
                         continue;
                     }
                     assert!(
@@ -1983,10 +1757,7 @@ mod tests {
             let base = theme_for(i);
             let text = TextRenderer::load(&base.fonts);
             let shape = base.taskbar_shape();
-            let counts = TaskbarCounts {
-                tasks: 2,
-                ..TaskbarCounts::default()
-            };
+            let counts = TaskbarCounts { tasks: 2, ..TaskbarCounts::default() };
             let mut l1 = TaskbarLayout::compute(&base.metrics, &shape, 1400, true, counts, 60);
             l1.lay_tasks(&base.metrics, &shape, &[1, 1], TaskRow::AtLeast(1));
             for s in [1, 2] {
@@ -2056,10 +1827,7 @@ mod tests {
             let base = theme_for(i);
             let text = TextRenderer::load(&base.fonts);
             let shape = base.taskbar_shape();
-            let counts = TaskbarCounts {
-                tasks: 2,
-                ..TaskbarCounts::default()
-            };
+            let counts = TaskbarCounts { tasks: 2, ..TaskbarCounts::default() };
             let mut one = TaskbarLayout::compute(&base.metrics, &shape, 800, true, counts, 60);
             let mut two = one.clone();
             one.lay_tasks(&base.metrics, &shape, &[1, 1], TaskRow::Icons);
@@ -2137,10 +1905,7 @@ mod tests {
                 |st| TextRenderer::load(&st.start_text.font()),
             );
             let shape = base.taskbar_shape();
-            let counts = TaskbarCounts {
-                tasks: 4,
-                ..TaskbarCounts::default()
-            };
+            let counts = TaskbarCounts { tasks: 4, ..TaskbarCounts::default() };
             let l = TaskbarLayout::compute(&base.metrics, &shape, 1400, true, counts, 60);
             if !l.icons_only {
                 for r in &l.tasks {
@@ -2151,22 +1916,17 @@ mod tests {
                 }
             }
             let mut st = empty_taskbar_state();
-            st.tasks = [
-                "Reprise Settings",
-                "Sounds and Audio",
-                "Date and Time",
-                "Notepad",
-            ]
-            .iter()
-            .map(|t| TaskEntry {
-                title: (*t).to_string(),
-                active: *t == "Notepad",
-                attention: crate::taskbar::Attention::None,
-                icon: None,
-                glow: None,
-                keep: 0,
-            })
-            .collect();
+            st.tasks = ["Reprise Settings", "Sounds and Audio", "Date and Time", "Notepad"]
+                .iter()
+                .map(|t| TaskEntry {
+                    title: (*t).to_string(),
+                    active: *t == "Notepad",
+                    attention: crate::taskbar::Attention::None,
+                    icon: None,
+                    glow: None,
+                    keep: 0,
+                })
+                .collect();
             for s in [1, 2] {
                 let (theme, l) = (base.scaled(s), l.scaled(s));
                 let mut c = Canvas::new(l.width as u32, l.height as u32);
@@ -2184,15 +1944,10 @@ mod tests {
         crate::pins::fonts();
         let text = TextRenderer::load(&FontConfig::default());
         let mut got = Vec::new();
-        for (mode, want) in [
-            (Mode::Light, Color::rgb(0, 0, 0)),
-            (Mode::Dark, Color::rgb(0xFF, 0xFF, 0xFF)),
-        ] {
-            let g = Settings {
-                mode,
-                transparency: false,
-                ..Settings::default()
-            };
+        for (mode, want) in
+            [(Mode::Light, Color::rgb(0, 0, 0)), (Mode::Dark, Color::rgb(0xFF, 0xFF, 0xFF))]
+        {
+            let g = Settings { mode, transparency: false, ..Settings::default() };
             let base = crate::interfaces::theme_with(
                 Interface::Glass,
                 crate::blue::Variant::Blue,
@@ -2201,10 +1956,7 @@ mod tests {
             );
             let style = base.look.style().unwrap();
             assert_eq!(style.bar_text, want, "{mode:?}");
-            let counts = TaskbarCounts {
-                tasks: 2,
-                ..TaskbarCounts::default()
-            };
+            let counts = TaskbarCounts { tasks: 2, ..TaskbarCounts::default() };
             let l = TaskbarLayout::compute(&base.metrics, &style.taskbar, 600, true, counts, 60);
             let mut st = empty_taskbar_state();
             st.tasks = ["Calculator", "Notepad"]
@@ -2247,25 +1999,17 @@ mod tests {
             std::sync::Arc::new(c.into())
         };
         let mut got = Vec::new();
-        for (mode, ink) in [
-            (Mode::Light, Color::rgb(0, 0, 0)),
-            (Mode::Dark, Color::rgb(0xFF, 0xFF, 0xFF)),
-        ] {
-            let g = Settings {
-                mode,
-                transparency: false,
-                ..Settings::default()
-            };
+        for (mode, ink) in
+            [(Mode::Light, Color::rgb(0, 0, 0)), (Mode::Dark, Color::rgb(0xFF, 0xFF, 0xFF))]
+        {
+            let g = Settings { mode, transparency: false, ..Settings::default() };
             let base = crate::interfaces::theme_with(
                 Interface::Glass,
                 crate::blue::Variant::Blue,
                 false,
                 &g,
             );
-            let counts = TaskbarCounts {
-                tray: 3,
-                ..TaskbarCounts::default()
-            };
+            let counts = TaskbarCounts { tray: 3, ..TaskbarCounts::default() };
             let style = base.look.style().unwrap();
             let l = TaskbarLayout::compute(&base.metrics, &style.taskbar, 400, true, counts, 60);
             for s in [1, 2] {
@@ -2305,10 +2049,7 @@ mod tests {
             c
         };
         let glass = |style| {
-            let g = Settings {
-                style,
-                ..Settings::default()
-            };
+            let g = Settings { style, ..Settings::default() };
             crate::interfaces::theme_with(Interface::Glass, crate::blue::Variant::Blue, false, &g)
         };
         let mut got = Vec::new();
@@ -2318,16 +2059,9 @@ mod tests {
             ("Blue", theme_for(Interface::Blue)),
         ] {
             let look = base.look.style().unwrap();
-            let counts = TaskbarCounts {
-                quick: 1,
-                tasks: 2,
-                ..TaskbarCounts::default()
-            };
+            let counts = TaskbarCounts { quick: 1, tasks: 2, ..TaskbarCounts::default() };
             let l = TaskbarLayout::compute(&base.metrics, &look.taskbar, 600, true, counts, 60);
-            let ink = |st| {
-                look.text_color(Part::TaskButton, st)
-                    .unwrap_or(look.bar_text)
-            };
+            let ink = |st| look.text_color(Part::TaskButton, st).unwrap_or(look.bar_text);
             for st in [State::Normal, State::Checked] {
                 assert_ne!(ink(st), glyph_ink, "{name} {st:?}: a button's ink");
             }
@@ -2403,9 +2137,8 @@ mod tests {
                                 if let Some(l) = lit {
                                     st.draw(&mut want, r, part, l, s);
                                 }
-                                let ink = lit
-                                    .and_then(|l| st.text_color(part, l))
-                                    .unwrap_or(st.bar_text);
+                                let ink =
+                                    lit.and_then(|l| st.text_color(part, l)).unwrap_or(st.bar_text);
                                 draw_more(&mut want, r, ink, s);
                             }
                         }
@@ -2483,10 +2216,7 @@ mod tests {
         hot: Option<CaptionButton>,
         pressed: Option<CaptionButton>,
     ) -> Canvas {
-        let chrome = Chrome {
-            help: true,
-            ..Chrome::DIALOG
-        };
+        let chrome = Chrome { help: true, ..Chrome::DIALOG };
         let g = FrameGeometry::layout(&theme.metrics, 240, 60, false, chrome).scaled(s);
         let theme = theme.scaled(s);
         let text = loaded(theme.fonts.clone());
@@ -2511,11 +2241,7 @@ mod tests {
         let mut got = Vec::new();
         for (name, frame) in [("rounded", Frame::Rounded), ("square", Frame::Square)] {
             let theme = |mode| {
-                let g = Settings {
-                    mode,
-                    frame,
-                    ..Settings::default()
-                };
+                let g = Settings { mode, frame, ..Settings::default() };
                 crate::interfaces::theme_with(
                     Interface::Glass,
                     crate::blue::Variant::Blue,
@@ -2558,10 +2284,7 @@ mod tests {
             let theme = theme_for(interface);
             let style = theme.look.style().unwrap();
             let (text, title) = (loaded(theme.fonts.clone()), caption_text(style));
-            let with_help = Chrome {
-                help: true,
-                ..Chrome::DIALOG
-            };
+            let with_help = Chrome { help: true, ..Chrome::DIALOG };
             for chrome in [Chrome::DIALOG, with_help] {
                 let g = FrameGeometry::layout(&theme.metrics, 100, 2, false, chrome);
                 let st = FrameState {
@@ -2622,15 +2345,9 @@ mod tests {
                         (r.y..r.bottom())
                             .any(|y| (r.x..r.right()).any(|x| c.get(x, y) != rest.get(x, y)))
                     };
-                    assert!(
-                        differs(min),
-                        "{name} at {s}: {what} changes the minimize box"
-                    );
+                    assert!(differs(min), "{name} at {s}: {what} changes the minimize box");
                     let left = Rect::new(0, 0, min.x - 3 * s, g.total.1);
-                    assert!(
-                        !differs(left),
-                        "{name} at {s}: {what} leaves the caption left of it"
-                    );
+                    assert!(!differs(left), "{name} at {s}: {what} leaves the caption left of it");
                 }
             }
         }

@@ -23,16 +23,8 @@ pub fn ease(t: f64) -> f64 {
 pub fn place(rect: Rect, scale: f64, opening: bool, e: f64) -> (Rect, f32) {
     let k = if opening { e } else { 1.0 - e };
     let s = scale + (1.0 - scale) * k;
-    let (w, h) = (
-        (rect.width as f64 * s).round() as i32,
-        (rect.height as f64 * s).round() as i32,
-    );
-    let r = Rect::new(
-        rect.x + (rect.width - w) / 2,
-        rect.y + (rect.height - h) / 2,
-        w,
-        h,
-    );
+    let (w, h) = ((rect.width as f64 * s).round() as i32, (rect.height as f64 * s).round() as i32);
+    let r = Rect::new(rect.x + (rect.width - w) / 2, rect.y + (rect.height - h) / 2, w, h);
     (r, k as f32)
 }
 
@@ -42,12 +34,7 @@ pub(crate) fn scale_pane(pane: &Pane, from: Rect, to: Rect) -> Pane {
     let r = |r: Rect| {
         let x = |v: i32| (f64::from(v) * kx).round() as i32;
         let y = |v: i32| (f64::from(v) * ky).round() as i32;
-        Rect::new(
-            x(r.x),
-            y(r.y),
-            x(r.right()) - x(r.x),
-            y(r.bottom()) - y(r.y),
-        )
+        Rect::new(x(r.x), y(r.y), x(r.right()) - x(r.x), y(r.bottom()) - y(r.y))
     };
     Pane {
         shapes: pane
@@ -82,10 +69,7 @@ fn clip_pane(pane: Pane, to: Rect) -> Pane {
                 })
             })
             .collect(),
-        holes: (pane.holes.iter())
-            .map(|h| h.intersect(&to))
-            .filter(|h| !h.is_empty())
-            .collect(),
+        holes: (pane.holes.iter()).map(|h| h.intersect(&to)).filter(|h| !h.is_empty()).collect(),
     }
 }
 
@@ -97,21 +81,13 @@ pub fn toward(rect: Rect, to: Rect, k: f64) -> (Rect, f32) {
         .min(f64::from(to.height) / f64::from(rect.height.max(1)))
         .min(1.0);
     let s = fit + (1.0 - fit) * k;
-    let (w, h) = (
-        (f64::from(rect.width) * s).round(),
-        (f64::from(rect.height) * s).round(),
-    );
+    let (w, h) = ((f64::from(rect.width) * s).round(), (f64::from(rect.height) * s).round());
     let centre = |at: i32, len: i32| f64::from(at) + f64::from(len) / 2.0;
     let (bx, by) = (centre(to.x, to.width), centre(to.y, to.height));
     let x = bx + (centre(rect.x, rect.width) - bx) * k - w / 2.0;
     let y = by + (centre(rect.y, rect.height) - by) * k - h / 2.0;
     // At least 1x1: the scene draws a 0 destination size at the picture's own size.
-    let r = Rect::new(
-        x.round() as i32,
-        y.round() as i32,
-        (w as i32).max(1),
-        (h as i32).max(1),
-    );
+    let r = Rect::new(x.round() as i32, y.round() as i32, (w as i32).max(1), (h as i32).max(1));
     (r, k.clamp(0.0, 1.0).sqrt() as f32)
 }
 
@@ -122,9 +98,7 @@ const BULK_ANIMS: usize = 8;
 
 /// A minimize or restore with `left` of its way to go: `MINIMIZE_MS` cut to that share.
 fn scaled_ms(left: f64) -> u32 {
-    (f64::from(MINIMIZE_MS) * left.clamp(0.0, 1.0))
-        .round()
-        .max(1.0) as u32
+    (f64::from(MINIMIZE_MS) * left.clamp(0.0, 1.0)).round().max(1.0) as u32
 }
 
 /// Output frames an opening may be passed over in (one still per frame) before it shows whole.
@@ -347,11 +321,7 @@ impl State {
     pub fn bulk_minimize(&mut self, windows: &[WindowId], f: impl FnOnce(&mut Self)) {
         let l = &self.layers;
         let layers = [l.windows, l.on_top, l.popups, l.fullscreen, l.menu];
-        let stack: Vec<_> = layers
-            .iter()
-            .flat_map(|&l| self.scene.children(l))
-            .copied()
-            .collect();
+        let stack: Vec<_> = layers.iter().flat_map(|&l| self.scene.children(l)).copied().collect();
         let depth = |w| {
             let tree = self.win(w)?.tree.node();
             stack.iter().position(|&t| t == tree)
@@ -446,25 +416,16 @@ impl State {
     }
 
     fn anim_shown(&self, w: WindowId) -> f64 {
-        self.window_anims
-            .list
-            .iter()
-            .find(|a| a.opening && a.window == w)
-            .map_or(1.0, |a| {
-                if a.still.is_none() {
-                    return 0.0;
-                }
-                a.shown(Instant::now())
-            })
+        self.window_anims.list.iter().find(|a| a.opening && a.window == w).map_or(1.0, |a| {
+            if a.still.is_none() {
+                return 0.0;
+            }
+            a.shown(Instant::now())
+        })
     }
 
     pub fn finish_window_anim(&mut self, w: WindowId) {
-        while let Some(i) = self
-            .window_anims
-            .list
-            .iter()
-            .position(|a| a.opening && a.window == w)
-        {
+        while let Some(i) = self.window_anims.list.iter().position(|a| a.opening && a.window == w) {
             self.complete_window_anim(i);
         }
     }
@@ -566,8 +527,7 @@ impl State {
         let Still { texture, rect } = self.window_still(w)?;
         let shown = self.show_still(w, rect)?;
         if let Some(b) = self.backend.as_ref() {
-            self.scene
-                .buffer_set_texture(shown.buffer, &b.renderer, texture);
+            self.scene.buffer_set_texture(shown.buffer, &b.renderer, texture);
         }
         Some(shown)
     }
@@ -599,14 +559,7 @@ impl State {
         let backdrop_tree = scene.tree_create(tree);
         let buffer = scene.buffer_create(tree);
         scene.set_input(buffer, Input::Passthrough);
-        Some(Shown {
-            tree,
-            buffer,
-            backdrop_tree,
-            glass: Backdrop::new(&self.glass),
-            pane,
-            rect,
-        })
+        Some(Shown { tree, buffer, backdrop_tree, glass: Backdrop::new(&self.glass), pane, rect })
     }
 
     fn anim_cut_short(&self, i: usize) -> bool {
@@ -654,12 +607,7 @@ impl State {
         let (scale, opening, w, top, button) = (a.scale, a.opening, a.window, a.top, a.button);
         let k = a.at(e);
         let wtree = self.win(w).map(|x| x.tree);
-        let State {
-            scene,
-            glass,
-            window_anims,
-            ..
-        } = self;
+        let State { scene, glass, window_anims, .. } = self;
         let Some(s) = window_anims.list[i].still.as_mut() else {
             return;
         };
@@ -704,13 +652,8 @@ impl State {
     }
 
     fn schedule_rect(&mut self, rect: Rect) {
-        let outputs: Vec<Output> = self
-            .scene
-            .outputs()
-            .iter()
-            .filter(|o| self.touches(o, rect))
-            .cloned()
-            .collect();
+        let outputs: Vec<Output> =
+            self.scene.outputs().iter().filter(|o| self.touches(o, rect)).cloned().collect();
         for o in &outputs {
             crate::backend::schedule(self, o);
         }
@@ -724,10 +667,7 @@ mod tests {
     #[test]
     fn an_opening_grows_from_the_scale_about_the_centre_and_fades_in() {
         let r = Rect::new(100, 50, 400, 200);
-        assert_eq!(
-            place(r, 0.9, true, 0.0),
-            (Rect::new(120, 60, 360, 180), 0.0)
-        );
+        assert_eq!(place(r, 0.9, true, 0.0), (Rect::new(120, 60, 360, 180), 0.0));
         assert_eq!(place(r, 0.9, true, 1.0), (r, 1.0));
         let (m, o) = place(r, 0.9, true, 0.5);
         assert_eq!(m, Rect::new(110, 55, 380, 190));
@@ -752,10 +692,7 @@ mod tests {
             square_right: false,
         };
         let pane = Pane {
-            shapes: vec![
-                shape(Rect::new(-790, 10, 1000, 700)),
-                shape(Rect::new(-900, 0, 50, 50)),
-            ],
+            shapes: vec![shape(Rect::new(-790, 10, 1000, 700)), shape(Rect::new(-900, 0, 50, 50))],
             holes: vec![Rect::new(-780, 40, 980, 660), Rect::new(-890, 5, 10, 10)],
         };
         let cut = clip_pane(pane, Rect::new(0, 0, 230, 740));
@@ -786,10 +723,7 @@ mod tests {
             );
             h.state.finish_window_anims();
             h.state.window_closing(w);
-            assert!(
-                !reduce || h.state.window_anims.list.is_empty(),
-                "no closing either"
-            );
+            assert!(!reduce || h.state.window_anims.list.is_empty(), "no closing either");
         }
     }
 
@@ -819,11 +753,7 @@ mod tests {
     fn a_minimize_shrinks_into_the_task_button_and_fades_slower_than_it_shrinks() {
         let r = Rect::new(100, 100, 400, 300);
         let button = Rect::new(10, 740, 160, 30);
-        assert_eq!(
-            toward(r, button, 1.0),
-            (r, 1.0),
-            "whole: the window as it was"
-        );
+        assert_eq!(toward(r, button, 1.0), (r, 1.0), "whole: the window as it was");
         assert_eq!(
             toward(r, button, 0.0),
             (Rect::new(70, 740, 40, 30), 0.0),
@@ -866,24 +796,13 @@ mod tests {
             "a restore from its button runs"
         );
         let tree = h.state.win(w).unwrap().tree;
-        assert_eq!(
-            h.state.scene.opacity(tree),
-            Some(0.0),
-            "the still shows, not the window"
-        );
+        assert_eq!(h.state.scene.opacity(tree), Some(0.0), "the still shows, not the window");
         h.state.window_anims_frame(&out);
-        assert!(
-            h.state.window_anims.list.is_empty(),
-            "no still: it just shows"
-        );
+        assert!(h.state.window_anims.list.is_empty(), "no still: it just shows");
         assert_eq!(h.state.scene.opacity(tree), Some(1.0));
         crate::backend::take_asks();
         h.state.window_anims_frame(&out);
-        assert_eq!(
-            crate::backend::take_asks(),
-            [],
-            "a frame after it asks none"
-        );
+        assert_eq!(crate::backend::take_asks(), [], "a frame after it asks none");
     }
 
     #[test]
@@ -896,10 +815,7 @@ mod tests {
             h.state.finish_window_anims();
             h.state.set_minimized(w, true);
             h.state.set_minimized(w, false);
-            assert!(
-                h.state.window_anims.list.is_empty(),
-                "{fx}: no restore runs"
-            );
+            assert!(h.state.window_anims.list.is_empty(), "{fx}: no restore runs");
             let tree = h.state.win(w).unwrap().tree;
             assert_eq!(h.state.scene.opacity(tree), Some(1.0), "{fx}");
         }
@@ -917,16 +833,9 @@ mod tests {
         (win.x, win.y) = (1200, 100);
         let on_second = h.state.task_button_rect(w).expect("its button");
         assert!(on_second.x >= 1024, "on the second screen's bar");
-        let tree = (h.state.bars.iter())
-            .find(|b| b.output == second)
-            .map(|b| b.tree)
-            .unwrap();
+        let tree = (h.state.bars.iter()).find(|b| b.output == second).map(|b| b.tree).unwrap();
         h.state.scene.set_enabled(tree, false);
-        assert_eq!(
-            h.state.task_button_rect(w),
-            None,
-            "never the first screen's bar"
-        );
+        assert_eq!(h.state.task_button_rect(w), None, "never the first screen's bar");
         assert_eq!(
             h.state.minimize_target(w),
             Rect::new(1424, 600, 0, 0),
@@ -949,12 +858,7 @@ mod tests {
         let at = h.state.bar_drawn(&bar.output).shown;
         assert_eq!(
             h.state.task_button_rect(hidden),
-            Some(Rect::new(
-                at.x + more.x,
-                at.y + more.y,
-                more.width,
-                more.height
-            ))
+            Some(Rect::new(at.x + more.x, at.y + more.y, more.width, more.height))
         );
     }
 
@@ -997,12 +901,8 @@ mod tests {
     }
 
     /// A fullscreen window on a 1024x768 screen, focused, with its animations done.
-    fn fullscreen_window() -> (
-        crate::harness::Harness,
-        Output,
-        WindowId,
-        crate::harness::TestClient,
-    ) {
+    fn fullscreen_window() -> (crate::harness::Harness, Output, WindowId, crate::harness::TestClient)
+    {
         let mut h = crate::harness::Harness::with_config(minimize_config(""));
         let out = h.output("TEST-1", 1024, 768);
         let mut c = h.connect();
@@ -1010,10 +910,7 @@ mod tests {
         h.state.set_fullscreen(w, true);
         h.roundtrip(&mut c);
         h.state.finish_window_anims();
-        assert_eq!(
-            h.state.win(w).unwrap().frame_rect(),
-            Rect::new(0, 0, 1024, 768)
-        );
+        assert_eq!(h.state.win(w).unwrap().frame_rect(), Rect::new(0, 0, 1024, 768));
         (h, out, w, c)
     }
 
@@ -1036,10 +933,7 @@ mod tests {
             panic!("the restore runs on in the fullscreen layer");
         };
         let s = a.still.as_ref().unwrap();
-        assert_eq!(
-            h.state.scene.parent(s.tree),
-            Some(h.state.layers.fullscreen)
-        );
+        assert_eq!(h.state.scene.parent(s.tree), Some(h.state.layers.fullscreen));
         let at = h.state.scene.position(s.tree).unwrap();
         let button = a.button.unwrap();
         assert!(
@@ -1155,18 +1049,14 @@ mod tests {
         h.state.set_minimized(w, true);
         assert_eq!(h.state.focused, Some(next));
         h.state.window_anims_frame(&out);
-        let a = (h.state.window_anims.list.iter())
-            .find(|a| a.window == w)
-            .expect("the minimize runs");
+        let a =
+            (h.state.window_anims.list.iter()).find(|a| a.window == w).expect("the minimize runs");
         let still = a.still.as_ref().expect("its picture").tree.node();
         let next = h.state.win(next).unwrap().tree.node();
         let layer = h.state.scene.parent(h.state.win(w).unwrap().tree).unwrap();
         let stack = h.state.scene.children(layer);
         let at = |n| stack.iter().position(|&x| x == n);
-        assert!(
-            at(still) > at(next),
-            "the picture stays over the window focused next"
-        );
+        assert!(at(still) > at(next), "the picture stays over the window focused next");
     }
 
     #[test]
@@ -1184,10 +1074,7 @@ mod tests {
         h.state.window_anims_frame(&out);
         let still = |h: &crate::harness::Harness, w| {
             let a = h.state.window_anims.list.iter().find(|a| a.window == w);
-            a.and_then(|a| a.still.as_ref())
-                .expect("its picture")
-                .tree
-                .node()
+            a.and_then(|a| a.still.as_ref()).expect("its picture").tree.node()
         };
         let layer = h.state.scene.parent(h.state.win(a).unwrap().tree).unwrap();
         let stack = h.state.scene.children(layer);
@@ -1218,18 +1105,14 @@ mod tests {
         let mut h = crate::harness::Harness::with_config(minimize_config(""));
         h.output("TEST-1", 1920, 1080);
         let mut c = h.connect();
-        let ids: Vec<WindowId> = (0..12)
-            .map(|i| h.map_toplevel(&mut c, &format!("app{i}"), 300, 200).id)
-            .collect();
+        let ids: Vec<WindowId> =
+            (0..12).map(|i| h.map_toplevel(&mut c, &format!("app{i}"), 300, 200).id).collect();
         h.state.finish_window_anims();
         h.state.toggle_show_desktop();
         let asked = &h.state.window_anims.minimize_stills;
         assert_eq!(asked.len(), BULK_ANIMS);
         let top = &ids[ids.len() - BULK_ANIMS..];
-        assert!(
-            asked.iter().all(|w| top.contains(w)),
-            "the last mapped, on top"
-        );
+        assert!(asked.iter().all(|w| top.contains(w)), "the last mapped, on top");
         h.state.toggle_show_desktop();
         let restored = &h.state.window_anims.list;
         assert_eq!(restored.len(), BULK_ANIMS, "restores");
@@ -1256,10 +1139,7 @@ mod tests {
             let bar = &h.state.bars[0];
             let strip = bar.layout.show_desktop.expect("the strip");
             let at = h.state.bar_drawn(&bar.output).shown;
-            let (x, y) = (
-                at.x + strip.x + strip.width / 2,
-                at.y + strip.y + strip.height / 2,
-            );
+            let (x, y) = (at.x + strip.x + strip.width / 2, at.y + strip.y + strip.height / 2);
             h.pointer_to(f64::from(x), f64::from(y));
             h.run_for(600);
             assert_eq!(h.state.peek.active(), peek);
@@ -1323,11 +1203,7 @@ mod tests {
         let from = Rect::new(0, 0, 220, 120);
         let half = scale_pane(&pane, from, Rect::new(55, 30, 110, 60));
         assert_eq!(half.shapes[0].rect, Rect::new(5, 5, 100, 50));
-        assert_eq!(
-            half.shapes[0].corner,
-            &[3, 1, 1],
-            "the corners keep their cut"
-        );
+        assert_eq!(half.shapes[0].corner, &[3, 1, 1], "the corners keep their cut");
         assert_eq!(half.holes[0], Rect::new(7, 20, 96, 33));
         assert_eq!(scale_pane(&pane, from, from), pane, "whole size: unchanged");
     }

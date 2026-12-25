@@ -8,9 +8,7 @@ mod keybinds;
 
 fn action_on(c: &Config, keys: &str) -> Option<Action> {
     let (mods, keysym) = parse_keybind(keys).unwrap();
-    (c.keybinds.iter())
-        .find(|b| b.on_key(mods, keysym))
-        .map(|b| b.action.clone())
+    (c.keybinds.iter()).find(|b| b.on_key(mods, keysym)).map(|b| b.action.clone())
 }
 
 #[test]
@@ -20,10 +18,7 @@ fn defaults() {
     assert!(c.retired.is_empty());
     assert_eq!(c.keybinds.len(), 71);
     assert!(matches!(c.keybinds[0].action, Action::Terminal));
-    assert_eq!(
-        action_on(&c, "Ctrl+Shift+Escape"),
-        Some(Action::TaskManager)
-    );
+    assert_eq!(action_on(&c, "Ctrl+Shift+Escape"), Some(Action::TaskManager));
     assert_eq!(action_on(&c, "Super+Shift+n"), Some(Action::Notifications));
     assert_eq!(c.startmenu.len(), 9);
     assert_eq!(c.startmenu_banner, "Reprise Desktop");
@@ -34,10 +29,7 @@ fn defaults() {
     assert!(matches!(c.startmenu[6], MenuEntry::Separator));
     assert!(matches!(
         &c.startmenu[7],
-        MenuEntry::Item {
-            target: MenuTarget::Action(Action::LogOff),
-            ..
-        }
+        MenuEntry::Item { target: MenuTarget::Action(Action::LogOff), .. }
     ));
     assert_eq!(c.power, PowerConfig::default());
     assert_eq!(c.quicklaunch.len(), 3);
@@ -72,16 +64,10 @@ fn night_light_is_off_by_default_and_every_key_is_checked() {
         "latitude = 91.0\nlongitude = 0.0",
         "brightness = 1",
     ] {
-        assert!(
-            Config::parse(&format!("[night_light]\n{bad}\n")).is_err(),
-            "{bad} is refused"
-        );
+        assert!(Config::parse(&format!("[night_light]\n{bad}\n")).is_err(), "{bad} is refused");
     }
     let bind = Config::parse("[[keybinds]]\nkeys = \"Super+n\"\naction = \"night-light\"\n");
-    assert_eq!(
-        action_on(&bind.unwrap(), "Super+n"),
-        Some(Action::NightLight)
-    );
+    assert_eq!(action_on(&bind.unwrap(), "Super+n"), Some(Action::NightLight));
 }
 
 #[test]
@@ -108,10 +94,7 @@ fn no_colour_filter_by_default_and_each_one_parses() {
         "color_filter_intensity = -1",
         "magnifier_follow = \"caret\"",
     ] {
-        assert!(
-            Config::parse(&format!("[accessibility]\n{bad}\n")).is_err(),
-            "{bad} is refused"
-        );
+        assert!(Config::parse(&format!("[accessibility]\n{bad}\n")).is_err(), "{bad} is refused");
     }
     let (mods, keysym) = parse_keybind("Super+Ctrl+c").unwrap();
     assert!(
@@ -128,16 +111,10 @@ fn clipboard_history_is_on_bound_to_super_v_and_configurable() {
     let cfg = Config::default();
     assert!(cfg.clipboard.history);
     assert!(cfg.clipboard.terminal_apps.contains(&"foot".to_string()));
-    assert!(
-        cfg.clipboard
-            .terminal_apps
-            .contains(&"reprise.terminal".to_string())
-    );
+    assert!(cfg.clipboard.terminal_apps.contains(&"reprise.terminal".to_string()));
     let (mods, keysym) = parse_keybind("Super+v").unwrap();
     assert!(
-        cfg.keybinds
-            .iter()
-            .any(|b| b.on_key(mods, keysym) && b.action == Action::ClipboardHistory)
+        cfg.keybinds.iter().any(|b| b.on_key(mods, keysym) && b.action == Action::ClipboardHistory)
     );
     let c = Config::parse("[clipboard]\nhistory = false\nterminal_apps = [\"st\"]\n").unwrap();
     assert!(!c.clipboard.history);
@@ -161,24 +138,12 @@ fn four_desktops_by_default_and_count_is_checked() {
     ] {
         let (mods, keysym) = parse_keybind(keys).unwrap();
         assert!(
-            cfg.keybinds
-                .iter()
-                .any(|b| b.on_key(mods, keysym) && b.action == action),
+            cfg.keybinds.iter().any(|b| b.on_key(mods, keysym) && b.action == action),
             "{keys} runs {action:?}"
         );
     }
-    assert_eq!(
-        Config::parse("[workspaces]\ncount = 1\n")
-            .unwrap()
-            .workspaces,
-        1
-    );
-    assert_eq!(
-        Config::parse("[workspaces]\ncount = 16\n")
-            .unwrap()
-            .workspaces,
-        16
-    );
+    assert_eq!(Config::parse("[workspaces]\ncount = 1\n").unwrap().workspaces, 1);
+    assert_eq!(Config::parse("[workspaces]\ncount = 16\n").unwrap().workspaces, 16);
     assert!(Config::parse("[workspaces]\ncount = 0\n").is_err());
     assert!(Config::parse("[workspaces]\ncount = 17\n").is_err());
     assert!(Config::parse("[workspaces]\nnamez = []\n").is_err());
@@ -198,19 +163,10 @@ fn quicklaunch_entries_parse_and_an_empty_list_hides_the_toolbar() {
                 icon: Some("folder".into()),
                 action: Action::Spawn("nautilus".into()),
             },
-            QuickLaunchEntry {
-                label: "Desk".into(),
-                icon: None,
-                action: Action::ShowDesktop,
-            },
+            QuickLaunchEntry { label: "Desk".into(), icon: None, action: Action::ShowDesktop },
         ]
     );
-    assert!(
-        Config::parse("quicklaunch = []\n")
-            .unwrap()
-            .quicklaunch
-            .is_empty()
-    );
+    assert!(Config::parse("quicklaunch = []\n").unwrap().quicklaunch.is_empty());
     assert!(Config::parse("[[quicklaunch]]\nlabel = \"Nothing\"\n").is_err());
 }
 
@@ -261,10 +217,7 @@ action = "exit"
     assert_eq!(c.theme.fonts.family, vec!["DejaVu Sans".to_string()]);
     assert!(c.theme.fonts.antialias);
     assert_eq!(c.keybinds.len(), 71);
-    assert_eq!(
-        action_on(&c, "Super+t"),
-        Some(Action::Spawn("kitty".into()))
-    );
+    assert_eq!(action_on(&c, "Super+t"), Some(Action::Spawn("kitty".into())));
     assert_eq!(action_on(&c, "Super+w"), Some(Action::Close));
     assert_eq!(c.startmenu.len(), 3);
     assert!(matches!(
@@ -305,29 +258,12 @@ command = "gedit"
         &c.startmenu[0],
         MenuEntry::Item { icon: Some(i), target: MenuTarget::Programs, .. } if i == "applications-other"
     ));
-    let MenuEntry::Item {
-        target: MenuTarget::Submenu(items),
-        ..
-    } = &c.startmenu[1]
-    else {
+    let MenuEntry::Item { target: MenuTarget::Submenu(items), .. } = &c.startmenu[1] else {
         panic!("expected a static submenu");
     };
     assert_eq!(items.len(), 4);
-    assert!(matches!(
-        items[0],
-        MenuEntry::Item {
-            target: MenuTarget::Settings(None),
-            ..
-        }
-    ));
-    assert!(matches!(
-        items[1],
-        MenuEntry::Item {
-            icon: None,
-            target: MenuTarget::Documents,
-            ..
-        }
-    ));
+    assert!(matches!(items[0], MenuEntry::Item { target: MenuTarget::Settings(None), .. }));
+    assert!(matches!(items[1], MenuEntry::Item { icon: None, target: MenuTarget::Documents, .. }));
     assert!(matches!(items[2], MenuEntry::Separator));
     assert!(matches!(
         &items[3],
@@ -387,11 +323,7 @@ fn a_reload_dropping_a_menu_change_takes_no_other_change_in_its_place() {
         Config::parse_over(&format!("{foot}\n{help}"), &toml::Table::new()).unwrap();
     let bad = "[[startmenu_changes]]\ndefault = \"run\"\ncommand = \"x\"\n";
     let (c, dropped, _) = Config::parse_over(&format!("{bad}\n{foot}\n{help}"), &base).unwrap();
-    assert_eq!(
-        menu_labels(&c),
-        menu_labels(&running),
-        "Foot once, Help hidden"
-    );
+    assert_eq!(menu_labels(&c), menu_labels(&running), "Foot once, Help hidden");
     assert_eq!(dropped.len(), 1);
     assert!(!dropped[0].kept);
 }
@@ -412,10 +344,7 @@ fn the_examples_sample_menu_changes_build() {
 
 #[test]
 fn a_startmenu_folder_without_items_is_an_empty_folder() {
-    for text in [
-        "[[startmenu]]\nlabel = \"x\"\n",
-        "[[startmenu]]\nlabel = \"x\"\nitems = []\n",
-    ] {
+    for text in ["[[startmenu]]\nlabel = \"x\"\n", "[[startmenu]]\nlabel = \"x\"\nitems = []\n"] {
         let c = Config::parse(text).unwrap();
         assert!(
             matches!(
@@ -511,16 +440,8 @@ fn load_drops_only_the_keys_that_fail() {
     assert_eq!(c.terminal, "foot");
     assert_eq!(c.idle.lock_after, 0);
     assert_eq!(c.outputs.len(), 1, "outputs keeps Virtual-1");
-    assert_eq!(
-        c.power.lid_close,
-        PowerAction::Standby,
-        "power keeps the keys that parse"
-    );
-    assert_eq!(
-        c.keybinds,
-        Config::default().keybinds,
-        "keybinds are at their defaults"
-    );
+    assert_eq!(c.power.lid_close, PowerAction::Standby, "power keeps the keys that parse");
+    assert_eq!(c.keybinds, Config::default().keybinds, "keybinds are at their defaults");
 
     let path =
         std::env::temp_dir().join(format!("reprise-skew-config-{}.toml", std::process::id()));
@@ -529,10 +450,7 @@ fn load_drops_only_the_keys_that_fail() {
     std::fs::remove_file(&path).unwrap();
     assert_eq!(loaded, c);
     let notice = notice.expect("dropped keys get a notice").body;
-    assert!(
-        notice.contains("future_key, keybinds, power.newer_key"),
-        "{notice}"
-    );
+    assert!(notice.contains("future_key, keybinds, power.newer_key"), "{notice}");
 }
 
 #[test]
@@ -571,10 +489,8 @@ fn a_scheme_the_interface_lacks_is_named_with_the_one_worn_instead() {
         "dark Classic names the dark scheme it wears"
     );
     let long = format!("Br\\u202Eick\\n{}", "x".repeat(100));
-    let shown = notice(&format!(
-        "[appearance]\ninterface = \"blue\"\ncolor_scheme = \"{long}\"\n"
-    ))
-    .unwrap();
+    let shown = notice(&format!("[appearance]\ninterface = \"blue\"\ncolor_scheme = \"{long}\"\n"))
+        .unwrap();
     let name = format!("Brick{}...", "x".repeat(56));
     assert_eq!(
         shown,
@@ -615,11 +531,8 @@ fn a_reload_keeps_the_running_value_of_a_key_that_fails() {
     let Read::Parsed(_, _, base) = crate::configwatch::read(&path, &toml::Table::new()) else {
         panic!("the first file reads");
     };
-    std::fs::write(
-        &path,
-        "terminal = \"foot\"\n[[outputs]]\nname = \"A\"\nscale = \"1,5\"\n",
-    )
-    .unwrap();
+    std::fs::write(&path, "terminal = \"foot\"\n[[outputs]]\nname = \"A\"\nscale = \"1,5\"\n")
+        .unwrap();
     let read = crate::configwatch::read(&path, &base);
     std::fs::remove_file(&path).unwrap();
     let Read::Parsed(c, notice, _) = read else {
@@ -629,10 +542,7 @@ fn a_reload_keeps_the_running_value_of_a_key_that_fails() {
     assert_eq!(c.outputs[0].scale, Some(2.0), "the output keeps scale 2");
     assert_eq!(c.terminal, "foot", "the other keys in the file apply");
     let notice = notice.expect("the dropped key gets a notice").body;
-    assert!(
-        notice.contains("outputs") && notice.contains("previous"),
-        "{notice}"
-    );
+    assert!(notice.contains("outputs") && notice.contains("previous"), "{notice}");
 }
 
 #[test]
@@ -725,10 +635,7 @@ fn a_bad_window_rule_names_its_number_app_and_key() {
         err(&one("app_id = \"foot\"\ndesktop = 0\n")),
         "window_rules #2 (\"foot\"): desktop must be between 1 and 16, got 0"
     );
-    assert_eq!(
-        err(&one("app_id = \"\"\n")),
-        "window_rules #2 (\"\"): app_id is empty"
-    );
+    assert_eq!(err(&one("app_id = \"\"\n")), "window_rules #2 (\"\"): app_id is empty");
     assert!(Config::parse("[[window_rules]]\ntitle = \"x\"\n").is_err());
     assert!(Config::parse("[[window_rules]]\napp_id = \"x\"\nsize = [1]\n").is_err());
     assert!(Config::parse("[[window_rules]]\napp_id = \"x\"\nwidth = 3\n").is_err());
@@ -813,10 +720,7 @@ fn a_broken_file_notice_names_the_file_line_column_and_message() {
         "config.toml line 3, column 2: duplicate key.\n\
          Reprise keeps the settings from before. Click here to open the file."
     );
-    let built = parse_error(
-        "terminal = 1\n",
-        "invalid type: integer `1`, expected a string\nmore",
-    );
+    let built = parse_error("terminal = 1\n", "invalid type: integer `1`, expected a string\nmore");
     assert_eq!(built.at, None, "TOML that builds no config has no place");
     assert_eq!(
         broken_notice(path, &built, &keeps_settings()).body,
@@ -835,11 +739,7 @@ fn a_control_panel_of_the_users_own_leaves_out_the_hidden_pages() {
     let mine = (c.startmenu.iter())
         .find(|e| matches!(e, MenuEntry::Item { label, .. } if label == "Panel"))
         .unwrap();
-    let MenuEntry::Item {
-        target: MenuTarget::Settings(Some(shown)),
-        ..
-    } = mine
-    else {
+    let MenuEntry::Item { target: MenuTarget::Settings(Some(shown)), .. } = mine else {
         panic!("a Control Panel whose pages can be hidden");
     };
     assert_eq!(shown.len(), 7);
@@ -857,8 +757,5 @@ fn an_old_menus_run_row_shows_the_run_boxs_picture() {
             MenuEntry::Separator => None,
         })
         .collect();
-    assert_eq!(
-        icons,
-        [Some(reprisekit::icontheme::RUN_ICON), Some("system-run")]
-    );
+    assert_eq!(icons, [Some(reprisekit::icontheme::RUN_ICON), Some("system-run")]);
 }

@@ -56,10 +56,7 @@ impl Args {
             (it.next()? == flag).then_some(())?;
             it.next()?.to_str()?.parse().ok()
         };
-        let limits = Limits {
-            file: number("--file")?,
-            cpu_seconds: number("--cpu")?,
-        };
+        let limits = Limits { file: number("--file")?, cpu_seconds: number("--cpu")? };
         let mut faces = Vec::new();
         while let Some(flag) = it.next() {
             if flag != "--font" {
@@ -100,12 +97,7 @@ pub fn main(args: &[OsString]) -> i32 {
     }
     // A page's panic is its failed reply; the message would only repeat it on stderr.
     std::panic::set_hook(Box::new(|_| {}));
-    let served = serve(
-        &mut io::stdin().lock(),
-        &mut io::stdout().lock(),
-        args.limits,
-        fonts,
-    );
+    let served = serve(&mut io::stdin().lock(), &mut io::stdout().lock(), args.limits, fonts);
     match served {
         Ok(()) => 0,
         Err(e) => {
@@ -141,9 +133,7 @@ pub fn serve(
         return proto::write_not_opened(output, &NotOpened::Unreadable(why));
     }
     input.take(len).read_to_end(&mut bytes)?;
-    let read = catch_unwind(AssertUnwindSafe(|| {
-        Pdf::new_with_password(bytes, password.as_str())
-    }));
+    let read = catch_unwind(AssertUnwindSafe(|| Pdf::new_with_password(bytes, password.as_str())));
     drop(password);
     let pdf = match read {
         Ok(Ok(pdf)) => pdf,
@@ -196,9 +186,7 @@ pub fn serve(
             }
             Request::Copy { from, to, first } => {
                 let count = doc.pages.len();
-                match catch_unwind(AssertUnwindSafe(|| {
-                    copy::copy(&pdf, from..to, count, first)
-                })) {
+                match catch_unwind(AssertUnwindSafe(|| copy::copy(&pdf, from..to, count, first))) {
                     Ok(Ok(copied)) => proto::write_copied(output, &copied)?,
                     Ok(Err(why)) => proto::write_failed(output, &why)?,
                     Err(_) => proto::write_failed(output, "copying the pages panicked")?,
@@ -269,10 +257,7 @@ fn opened(pdf: &Pdf) -> Opened {
             (clamp(w), clamp(h))
         })
         .collect();
-    Opened {
-        pages,
-        outline: crate::outline::outline(pdf),
-    }
+    Opened { pages, outline: crate::outline::outline(pdf) }
 }
 
 fn draw<'a>(
@@ -319,10 +304,7 @@ mod tests {
     use crate::turn::Turn;
     use repriseapp::print::pdf::{Content, Copied, Page, Writer};
 
-    const LIMITS: Limits = Limits {
-        file: 1 << 20,
-        cpu_seconds: 60,
-    };
+    const LIMITS: Limits = Limits { file: 1 << 20, cpu_seconds: 60 };
 
     fn run(file: &[u8], asks: &[Ask]) -> Vec<u8> {
         let mut input = proto::hello(file.len() as u64, &Password::default()).to_vec();
@@ -360,11 +342,7 @@ mod tests {
         let form = forms[0].expect("the copied page's form");
         let page = Page {
             size: (w + 20.0, h + 20.0),
-            content: Content::Form {
-                form,
-                at: [10.0, 10.0, w, h],
-                turns: 0,
-            },
+            content: Content::Form { form, at: [10.0, 10.0, w, h], turns: 0 },
         };
         assert!(job.page(&page));
         let job = Pdf::new(job.finish().unwrap()).expect("the job reads without a password");
@@ -377,11 +355,7 @@ mod tests {
         let file = fixture::annotated(&[(200, 100), (100, 300), (50, 50)], 2);
         let mut input = proto::hello(file.len() as u64, &Password::default()).to_vec();
         input.extend_from_slice(&file);
-        let copy = Request::Copy {
-            from: 1,
-            to: 4,
-            first: 3,
-        };
+        let copy = Request::Copy { from: 1, to: 4, first: 3 };
         input.extend(copy.to_bytes());
         let mut out = Vec::new();
         serve(&mut input.as_slice(), &mut out, LIMITS, Mapped::default()).unwrap();
@@ -407,11 +381,7 @@ mod tests {
     fn the_arguments_read_back_as_written() {
         let args = Args {
             limits: LIMITS,
-            faces: vec![Face {
-                slot: 3,
-                index: 1,
-                path: "/a b/c.ttc".into(),
-            }],
+            faces: vec![Face { slot: 3, index: 1, path: "/a b/c.ttc".into() }],
         };
         let written = args.to_args();
         assert_eq!(written[0], "--render");
@@ -422,18 +392,8 @@ mod tests {
     #[test]
     fn a_document_opens_and_its_pages_draw_at_the_size_asked() {
         let file = fixture::pages(&[(200, 100), (100, 300)]);
-        let whole = Ask {
-            page: 0,
-            scale: 1.0,
-            rect: [0, 0, 200, 100],
-            turn: Turn::UP,
-        };
-        let corner = Ask {
-            page: 1,
-            scale: 2.0,
-            rect: [0, 500, 60, 100],
-            turn: Turn::UP,
-        };
+        let whole = Ask { page: 0, scale: 1.0, rect: [0, 0, 200, 100], turn: Turn::UP };
+        let corner = Ask { page: 1, scale: 2.0, rect: [0, 500, 60, 100], turn: Turn::UP };
         let out = run(&file, &[whole, corner]);
         let mut r = out.as_slice();
         let doc = proto::read_opened(&mut r).unwrap().unwrap();
@@ -453,16 +413,8 @@ mod tests {
     #[test]
     fn a_turned_ask_draws_the_page_turned_inside_its_turned_size() {
         let file = fixture::pages(&[(200, 100)]);
-        let right = Ask {
-            page: 0,
-            scale: 1.0,
-            rect: [0, 0, 100, 200],
-            turn: Turn::UP.right(),
-        };
-        let wide = Ask {
-            rect: [0, 0, 200, 100],
-            ..right
-        };
+        let right = Ask { page: 0, scale: 1.0, rect: [0, 0, 100, 200], turn: Turn::UP.right() };
+        let wide = Ask { rect: [0, 0, 200, 100], ..right };
         let out = run(&file, &[right, wide]);
         let mut r = out.as_slice();
         proto::read_opened(&mut r).unwrap().unwrap();
@@ -472,41 +424,24 @@ mod tests {
         assert_eq!(px[70 * 100 + 45], 0xFF00_00FF, "inside the box");
         assert_eq!(px[150 * 100 + 45], 0xFFFF_FFFF, "below it");
         assert_eq!(px[70 * 100 + 85], 0xFFFF_FFFF, "right of it");
-        assert!(
-            proto::read_picture(&mut r, &wide).unwrap().is_err(),
-            "wider than the turned page"
-        );
+        assert!(proto::read_picture(&mut r, &wide).unwrap().is_err(), "wider than the turned page");
     }
 
     #[test]
     fn an_ask_outside_the_page_or_the_caps_fails_and_the_next_still_draws() {
         let file = fixture::pages(&[(200, 100)]);
-        let ok = Ask {
-            page: 0,
-            scale: 0.5,
-            rect: [0, 0, 100, 50],
-            turn: Turn::UP,
-        };
+        let ok = Ask { page: 0, scale: 0.5, rect: [0, 0, 100, 50], turn: Turn::UP };
         let asks = [
             Ask { page: 1, ..ok },
-            Ask {
-                rect: [0, 0, 101, 50],
-                ..ok
-            },
-            Ask {
-                scale: f32::INFINITY,
-                ..ok
-            },
+            Ask { rect: [0, 0, 101, 50], ..ok },
+            Ask { scale: f32::INFINITY, ..ok },
             ok,
         ];
         let out = run(&file, &asks);
         let mut r = out.as_slice();
         proto::read_opened(&mut r).unwrap().unwrap();
         for a in &asks[..3] {
-            assert!(
-                proto::read_picture(&mut r, a).unwrap().is_err(),
-                "{a:?} fails"
-            );
+            assert!(proto::read_picture(&mut r, a).unwrap().is_err(), "{a:?} fails");
         }
         assert!(proto::read_picture(&mut r, &ok).unwrap().is_ok());
     }
@@ -515,10 +450,7 @@ mod tests {
     fn an_encrypted_a_malformed_and_an_oversized_file_each_say_why() {
         let opened = |file: &[u8]| proto::read_opened(&mut run(file, &[]).as_slice()).unwrap();
         assert_eq!(opened(&fixture::encrypted()), Err(NotOpened::Encrypted));
-        assert!(matches!(
-            opened(b"%PDF-1.7\nnot really"),
-            Err(NotOpened::Unreadable(_))
-        ));
+        assert!(matches!(opened(b"%PDF-1.7\nnot really"), Err(NotOpened::Unreadable(_))));
         let input = proto::hello(LIMITS.file + 1, &Password::default()).to_vec();
         let mut out = Vec::new();
         serve(&mut input.as_slice(), &mut out, LIMITS, Mapped::default()).unwrap();
@@ -561,11 +493,7 @@ mod tests {
         let text: String = glyphs.iter().map(|g| g.text.as_str()).collect();
         assert_eq!(text, "Page 1");
 
-        let copy = Request::Copy {
-            from: 0,
-            to: 1,
-            first: 3,
-        };
+        let copy = Request::Copy { from: 0, to: 1, first: 3 };
         let out = replies(fixture::PASSWORD, &copy.to_bytes());
         let mut r = out.as_slice();
         proto::read_opened(&mut r).unwrap().unwrap();

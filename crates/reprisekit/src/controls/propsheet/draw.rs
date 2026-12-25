@@ -54,10 +54,7 @@ pub fn draw(
         (Nav::List(list), Some(lay)) => {
             if inks.is_some() {
                 let right = lay.frame.scaled(s).right() + PANE_PAST * s;
-                let pane = Rect {
-                    width: right - client.x,
-                    ..above_the_foot
-                };
+                let pane = Rect { width: right - client.x, ..above_the_foot };
                 page::draw_pane(c, p, pane);
             }
             if let Some(field) = l.search {
@@ -102,9 +99,7 @@ pub fn draw(
         return;
     }
     form::draw(c, text, &on, sheet.open(), cues, px);
-    sheet
-        .scroll
-        .draw(c, p, &sheet.view_frame(), &sheet.page_view(l.page));
+    sheet.scroll.draw(c, p, &sheet.view_frame(), &sheet.page_view(l.page));
 }
 
 fn draw_row(

@@ -85,24 +85,14 @@ impl State {
                 self.close_dialog();
                 self.end_program(proc);
             }
-            Outcome::Script {
-                path,
-                run,
-                program,
-                how,
-            } => {
+            Outcome::Script { path, run, program, how } => {
                 self.close_dialog();
                 match run {
                     Some(open) => self.run_program(&path, program, open, how),
                     None => self.spawn_argv_activated(&reprisefs::program::notepad_argv(&path)),
                 }
             }
-            Outcome::OpenRunnable {
-                path,
-                with,
-                recent,
-                how,
-            } => {
+            Outcome::OpenRunnable { path, with, recent, how } => {
                 self.close_dialog();
                 let with = with.and_then(|id| self.app_index.iter().find(|a| a.id == id).cloned());
                 self.open_document(&path, with, how, recent);

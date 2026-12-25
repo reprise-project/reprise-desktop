@@ -22,13 +22,7 @@ pub fn draw_separator(c: &mut Canvas, p: &Paint, big: bool, r: Rect) {
     let s = p.s;
     if big {
         let x = r.x + BIG_SEP_INSET * s;
-        c.etched_vline_t(
-            x,
-            r.y + BIG_SEP_INSET * s,
-            r.bottom() - BIG_SEP_INSET * s,
-            p.cs,
-            s,
-        );
+        c.etched_vline_t(x, r.y + BIG_SEP_INSET * s, r.bottom() - BIG_SEP_INSET * s, p.cs, s);
     } else {
         let x = r.x + r.width / 2 - s;
         c.etched_vline_t(x, r.y + 3 * s, r.bottom() - 3 * s, p.cs, s);
@@ -45,10 +39,6 @@ pub fn draw_label(
     state: State,
     px: u32,
 ) {
-    let ink = if state == State::Disabled {
-        p.cs.gray_text
-    } else {
-        p.cs.button_text
-    };
+    let ink = if state == State::Disabled { p.cs.gray_text } else { p.cs.button_text };
     text.draw(c, r, label, false, ink, Align::Left, px);
 }

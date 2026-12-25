@@ -136,11 +136,7 @@ pub fn toolbar_items(ctx: &mut Ctx, caption: bool) -> Vec<Item> {
             button(COPY, &tr!("copy"), &["edit-copy"]),
             button(PASTE, &tr!("paste"), &["edit-paste"]),
             button(FIND, &tr!("find"), &["edit-find", "system-search"]),
-            button(
-                SETTINGS,
-                &tr!("settings"),
-                &["preferences-system", "preferences-other"],
-            ),
+            button(SETTINGS, &tr!("settings"), &["preferences-system", "preferences-other"]),
         ])
         .collect()
 }
@@ -152,11 +148,7 @@ pub fn on_glass(ctx: &Ctx) -> bool {
 fn heights(theme: &Theme, caption: bool) -> (i32, i32) {
     (
         toolbar::height(true, &theme.controls()),
-        if caption {
-            0
-        } else {
-            tabstrip::doc_height(theme.text)
-        },
+        if caption { 0 } else { tabstrip::doc_height(theme.text) },
     )
 }
 
@@ -221,14 +213,9 @@ impl Terminal {
 
     pub(crate) fn draw_chrome(&self, c: &mut Canvas, ctx: &Ctx, lay: &Layout) {
         let px = ctx.theme.fonts.size_px;
-        let paint = Paint {
-            s: 1,
-            ..ctx.theme.paint()
-        };
+        let paint = Paint { s: 1, ..ctx.theme.paint() };
         let bar = &self.w.chrome.bar;
-        let ink = on_glass(ctx)
-            .then(|| look::ink_on_glass(&ctx.theme))
-            .flatten();
+        let ink = on_glass(ctx).then(|| look::ink_on_glass(&ctx.theme)).flatten();
         let strip = lay.strip.area;
         match ink {
             Some(ink) => {
@@ -243,24 +230,10 @@ impl Terminal {
             }
             None => {
                 // A style's toolbar leaves its background to the rebar behind it.
-                let band = rebar::Rebar {
-                    bands: vec![rebar::Band {
-                        height: lay.toolbar.height,
-                    }],
-                };
+                let band = rebar::Rebar { bands: vec![rebar::Band { height: lay.toolbar.height }] };
                 rebar::draw(c, &paint, &band, lay.toolbar);
                 let held = bar.more_held;
-                toolbar::draw_fit(
-                    c,
-                    &ctx.text,
-                    &paint,
-                    bar,
-                    lay.toolbar,
-                    &lay.fit,
-                    held,
-                    None,
-                    px,
-                );
+                toolbar::draw_fit(c, &ctx.text, &paint, bar, lay.toolbar, &lay.fit, held, None, px);
                 c.fill_rect(strip, paint.cs.button_face);
             }
         }
@@ -292,10 +265,7 @@ impl Terminal {
                     return Reply::none();
                 }
                 let on = lay.fit.hit(&self.w.chrome.bar, x, y);
-                let (hot, more) = (
-                    on.and_then(toolbar::Hit::item),
-                    on == Some(toolbar::Hit::More),
-                );
+                let (hot, more) = (on.and_then(toolbar::Hit::item), on == Some(toolbar::Hit::More));
                 let bar = &mut self.w.chrome.bar;
                 let relit = std::mem::replace(&mut bar.more_hot, more) != more;
                 let lit = std::mem::replace(&mut bar.hot, hot) != hot || relit;
@@ -488,9 +458,7 @@ impl Terminal {
     pub(crate) fn open_menu_by_key(&mut self, ctx: &Ctx) -> Reply {
         let lay = self.chrome_layout(ctx);
         let items = &self.w.chrome.bar.items;
-        let drop = items
-            .iter()
-            .position(|i| matches!(i, Item::DropButton { id: NEW, .. }));
+        let drop = items.iter().position(|i| matches!(i, Item::DropButton { id: NEW, .. }));
         let under = drop.and_then(|i| lay.fit.rects.get(i)).copied();
         let r = under.unwrap_or(lay.strip.menu);
         self.open_menu((r.x, r.bottom()), ctx, true);
@@ -502,10 +470,7 @@ impl Terminal {
         let dir = std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".ssh"));
         let hosts = dir.map(|d| self.home.ssh_hosts(d)).unwrap_or_default();
         let (items, choices) = newtab::menu(&self.settings, &hosts);
-        let rows = items
-            .into_iter()
-            .zip(choices.into_iter().map(|c| c.map(Pick::Tab)))
-            .collect();
+        let rows = items.into_iter().zip(choices.into_iter().map(|c| c.map(Pick::Tab))).collect();
         self.w.chrome.menu = Popup::open(rows, at.0, at.1, ctx, by_key);
         self.w.full = true;
     }
@@ -548,10 +513,7 @@ impl Terminal {
             (row, col, shape) if shape != termgrid::CursorShape::Hidden => (row, col),
             _ => (self.w.snap.rows.saturating_sub(1), 0),
         };
-        let at = (
-            area.x + col as i32 * m.cell_w / s,
-            area.y + (row as i32 + 1) * m.cell_h / s,
-        );
+        let at = (area.x + col as i32 * m.cell_w / s, area.y + (row as i32 + 1) * m.cell_h / s);
         self.open_grid_menu(None, selected, at, ctx, true)
     }
 
@@ -565,14 +527,8 @@ impl Terminal {
     ) -> Reply {
         let mut rows = Vec::new();
         if let Some(links::Found { uri, target }) = link {
-            rows.push((
-                ctxmenu::item(&tr!("link-open"), target.is_some()),
-                target.map(Pick::Open),
-            ));
-            rows.push((
-                ctxmenu::item(&tr!("link-copy"), true),
-                Some(Pick::Copy(uri)),
-            ));
+            rows.push((ctxmenu::item(&tr!("link-open"), target.is_some()), target.map(Pick::Open)));
+            rows.push((ctxmenu::item(&tr!("link-copy"), true), Some(Pick::Copy(uri))));
             rows.push((MenuItem::Separator, None));
         }
         let act = |label: String, on: bool, id| (ctxmenu::item(&label, on), Some(Pick::Act(id)));
@@ -620,10 +576,7 @@ impl Terminal {
                 match pick {
                     Some(Pick::Tab(c)) => closed.and(self.new_tab(&c, ctx)),
                     Some(Pick::Open(target)) => closed.and(self.open_target(target)),
-                    Some(Pick::Copy(uri)) => Reply {
-                        copy: Some(uri),
-                        ..closed
-                    },
+                    Some(Pick::Copy(uri)) => Reply { copy: Some(uri), ..closed },
                     Some(Pick::Act(id)) => closed.and(self.act(id, ctx)),
                     None => closed,
                 }

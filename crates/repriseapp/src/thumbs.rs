@@ -164,9 +164,7 @@ impl Thumbs {
 
     /// For tests: hands in a thumbnail without decoding.
     pub fn deliver(&self, done: Done) {
-        self.done_tx
-            .send((self.side, done))
-            .expect("the receiver is ours");
+        self.done_tx.send((self.side, done)).expect("the receiver is ours");
     }
 
     /// In logical px ([`shellview::Mode::thumb_px`]). Requests for another side are forgotten and
@@ -196,13 +194,7 @@ impl Thumbs {
         let Some(tx) = &self.tx else {
             return;
         };
-        let req = Request {
-            path,
-            held,
-            generation,
-            scale,
-            side,
-        };
+        let req = Request { path, held, generation, scale, side };
         if tx.send(req).is_err() {
             log::warn!("the thumbnail worker went away");
             self.tx = None;
@@ -211,8 +203,7 @@ impl Thumbs {
 
     /// Whether the thumbnail is asked for and has not arrived.
     pub fn asked(&self, path: &std::path::Path, scale: i32) -> bool {
-        self.pending()
-            .contains(&(path.to_path_buf(), scale, self.side))
+        self.pending().contains(&(path.to_path_buf(), scale, self.side))
     }
 
     /// The worker skips forgotten requests still queued; one asked for again is queued afresh.
@@ -231,8 +222,7 @@ impl Thumbs {
         loop {
             match self.rx.try_recv() {
                 Ok((side, done)) => {
-                    self.pending()
-                        .remove(&(done.path.clone(), done.scale, side));
+                    self.pending().remove(&(done.path.clone(), done.scale, side));
                     if done.generation == self.generation && side == self.side {
                         out.push(done);
                     }
@@ -347,11 +337,7 @@ fn serve(
 
 /// `$XDG_CACHE_HOME/thumbnails`.
 pub fn open_cache(max_bytes: u64) -> Option<Thumbnails> {
-    Some(Thumbnails::at(
-        Thumbnails::default_dir()?,
-        PROGRAM,
-        max_bytes,
-    ))
+    Some(Thumbnails::at(Thumbnails::default_dir()?, PROGRAM, max_bytes))
 }
 
 /// The cap when `[thumbnail_cache] max_mb` is unset.
@@ -359,10 +345,7 @@ pub const CACHE_BYTES: u64 = repriseconf::ThumbnailCache::DEFAULT.max_bytes();
 
 /// None when `setting` has it off.
 pub fn cache_for(setting: repriseconf::ThumbnailCache) -> Option<Thumbnails> {
-    setting
-        .enabled
-        .then(|| open_cache(setting.max_bytes()))
-        .flatten()
+    setting.enabled.then(|| open_cache(setting.max_bytes())).flatten()
 }
 
 /// Leaves other programs' thumbnails in place. Blocks on the file system.
@@ -422,12 +405,7 @@ fn decode_helper(helper: &std::path::Path) -> Option<Thumbnailer> {
 /// The picture file at `path` an app named, fitted inside `max`. JPEG XL and AVIF decode in the
 /// thumbnailers' jail (none without one). None past [`WITHIN`].
 pub fn picture(path: &std::path::Path, max: (u32, u32)) -> Option<Canvas> {
-    picture_in(
-        Runner::jailed().as_ref(),
-        thumbpipe::PROGRAM.as_ref(),
-        path,
-        max,
-    )
+    picture_in(Runner::jailed().as_ref(), thumbpipe::PROGRAM.as_ref(), path, max)
 }
 
 /// Runs `call` on its own thread and gives up on it with `TimedOut` after [`WITHIN`], or at once
@@ -494,11 +472,7 @@ pub fn picture_in(
         .ok()?;
     let c = reprisekit::icontheme::png_to_canvas(&png, reprisefs::thumbnailers::MAX_SIDE).ok()?;
     let (w, h) = reprisekit::raster::fit_size(c.width, c.height, max);
-    Some(if (w, h) == (c.width, c.height) {
-        c
-    } else {
-        c.resample_box(w, h)
-    })
+    Some(if (w, h) == (c.width, c.height) { c } else { c.resample_box(w, h) })
 }
 
 /// `--decode-thumbnail DECODER EDGE INPUT OUTPUT`: INPUT, a JPEG XL or AVIF, decoded by
@@ -517,21 +491,14 @@ pub fn serve_decode(args: &[std::ffi::OsString]) -> Result<(), String> {
     let budget = crate::decode::Budget::THUMBNAIL;
     let mut file = std::fs::File::open(input).map_err(|e| e.to_string())?;
     let mut head = Vec::new();
-    (&mut file)
-        .take(4096)
-        .read_to_end(&mut head)
-        .map_err(|e| e.to_string())?;
+    (&mut file).take(4096).read_to_end(&mut head).map_err(|e| e.to_string())?;
     file.rewind().map_err(|e| e.to_string())?;
     let format = crate::decode::helper_format(&head).ok_or("not a JPEG XL or AVIF")?;
     let decoder = crate::decode::HelperDecoder::at(format, decoder.into());
     let img = (decoder.decode_file(file, (edge, edge), budget)).map_err(|e| format!("{e:?}"))?;
     let (width, height) = img.canvas.device_size();
     let pixels = straight_rgba(&img.canvas);
-    let thumb = Rgba {
-        width,
-        height,
-        pixels: &pixels,
-    };
+    let thumb = Rgba { width, height, pixels: &pixels };
     let text = [
         ("Thumb::Image::Width", img.width.to_string()),
         ("Thumb::Image::Height", img.height.to_string()),
@@ -574,11 +541,8 @@ fn thumbnail(
     let name = path.file_name().map(|n| n.to_string_lossy());
     let mime = name.and_then(|n| make.globs.current().mime_of_name(&n));
     let picture = mime.as_deref().is_none_or(|m| m.starts_with("image/"));
-    let thumbnailer =
-        (make.installed.as_ref().filter(|_| make.runner.is_some())).and_then(|installed| {
-            mime.as_deref()
-                .and_then(|m| installed().for_mime(m).cloned())
-        });
+    let thumbnailer = (make.installed.as_ref().filter(|_| make.runner.is_some()))
+        .and_then(|installed| mime.as_deref().and_then(|m| installed().for_mime(m).cloned()));
     if !picture && thumbnailer.is_none() {
         return None;
     }
@@ -614,9 +578,7 @@ fn thumbnail(
     let mut helper = None;
     let decoded = if picture {
         let budget = crate::decode::Budget::THUMBNAIL;
-        match fs.run(path, move || {
-            crate::decode::read_capped_from(file, budget.file)
-        }) {
+        match fs.run(path, move || crate::decode::read_capped_from(file, budget.file)) {
             Err(e) if e.kind() == io::ErrorKind::TimedOut => {
                 log::debug!("thumbnail {}: {e}", path.display());
                 return None;
@@ -637,18 +599,10 @@ fn thumbnail(
         if let Some(cache) = cache.filter(kept_in) {
             let (width, height) = img.canvas.device_size();
             let pixels = straight_rgba(&img.canvas);
-            let thumb = Rgba {
-                width,
-                height,
-                pixels: &pixels,
-            };
+            let thumb = Rgba { width, height, pixels: &pixels };
             cache.put(path, &meta, edge, thumb, dims);
         }
-        return Some(Made {
-            thumb: img.canvas,
-            dims,
-            sized: true,
-        });
+        return Some(Made { thumb: img.canvas, dims, sized: true });
     }
     let made = match (&make.runner, helper.as_ref().or(thumbnailer.as_ref())) {
         (Some(runner), Some(t)) => match runner.run(t, path, edge) {
@@ -674,11 +628,7 @@ fn thumbnail(
             Some(m) => {
                 let (width, height) = m.thumb.device_size();
                 let pixels = straight_rgba(&m.thumb);
-                let thumb = Rgba {
-                    width,
-                    height,
-                    pixels: &pixels,
-                };
+                let thumb = Rgba { width, height, pixels: &pixels };
                 cache.put_made(path, &meta, edge, thumb, m.sized.then_some(m.dims));
             }
             None => cache.put_failed(path, &meta),
@@ -726,11 +676,7 @@ fn held_thumbnail(make: &Make, edge: u32, held: Held, fs: &Deadlines) -> Option<
     }
     if crate::decode::helper_format(&bytes).is_none() {
         let img = decoded(make.decoders, &bytes, edge, &held.entry)?;
-        return Some(Made {
-            dims: (img.width, img.height),
-            thumb: img.canvas,
-            sized: true,
-        });
+        return Some(Made { dims: (img.width, img.height), thumb: img.canvas, sized: true });
     }
     let (runner, decoder) = (make.runner.as_ref()?, make.decoder()?);
     match runner.run_bytes(&decoder, &bytes, edge) {
@@ -763,11 +709,7 @@ fn made_from(png: &[u8], edge: u32) -> Option<Made> {
         Canvas::resample_box_from(sw, sh, w, h, |x, y| full.pixels[(y * sw + x) as usize])
     };
     let reported = reprisefs::thumbnails::image_dims(png);
-    Some(Made {
-        dims: reported.unwrap_or((w, h)),
-        sized: reported.is_some(),
-        thumb,
-    })
+    Some(Made { dims: reported.unwrap_or((w, h)), sized: reported.is_some(), thumb })
 }
 
 /// Runs file-system calls on their own threads and gives up on each after `within`.
@@ -780,11 +722,7 @@ struct Deadlines {
 
 impl Deadlines {
     fn new(within: Duration) -> Deadlines {
-        Deadlines {
-            within,
-            stuck: STUCK.clone(),
-            mount_of,
-        }
+        Deadlines { within, stuck: STUCK.clone(), mount_of }
     }
 
     /// `TimedOut` past `within`, or at once while [`MAX_STUCK_PER_MOUNT`] earlier calls on `path`'s
@@ -799,15 +737,12 @@ impl Deadlines {
             return Err(io::Error::new(io::ErrorKind::TimedOut, BudgetFull(mount)));
         };
         let (tx, rx) = std::sync::mpsc::sync_channel(1);
-        std::thread::Builder::new()
-            .name("thumbs-read".into())
-            .spawn(move || {
-                let out = call();
-                drop(slot);
-                let _ = tx.send(out);
-            })?;
-        rx.recv_timeout(self.within)
-            .unwrap_or_else(|_| Err(io::ErrorKind::TimedOut.into()))
+        std::thread::Builder::new().name("thumbs-read".into()).spawn(move || {
+            let out = call();
+            drop(slot);
+            let _ = tx.send(out);
+        })?;
+        rx.recv_timeout(self.within).unwrap_or_else(|_| Err(io::ErrorKind::TimedOut.into()))
     }
 }
 
@@ -817,21 +752,13 @@ const MOUNTS_FRESH: Duration = Duration::from_secs(2);
 fn mount_of(path: &std::path::Path) -> PathBuf {
     type Table = Option<(std::time::Instant, Vec<PathBuf>)>;
     static TABLE: std::sync::Mutex<Table> = std::sync::Mutex::new(None);
-    let mut table = TABLE
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    if table
-        .as_ref()
-        .is_none_or(|(at, _)| at.elapsed() >= MOUNTS_FRESH)
-    {
+    let mut table = TABLE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    if table.as_ref().is_none_or(|(at, _)| at.elapsed() >= MOUNTS_FRESH) {
         let mounts = std::fs::read("/proc/self/mounts").unwrap_or_default();
         let points = reprisefs::places::mount_table(&mounts).into_iter();
         *table = Some((std::time::Instant::now(), points.map(|(m, _)| m).collect()));
     }
-    let points = table
-        .as_ref()
-        .map(|(_, p)| p.as_slice())
-        .unwrap_or_default();
+    let points = table.as_ref().map(|(_, p)| p.as_slice()).unwrap_or_default();
     reprisefs::places::mount_point_of(points, path)
 }
 
@@ -842,19 +769,13 @@ struct Stuck(std::sync::Mutex<std::collections::HashMap<PathBuf, usize>>);
 impl Stuck {
     /// `None` when the mount or the process is full.
     fn take(stuck: &Arc<Stuck>, mount: &std::path::Path) -> Option<Slot> {
-        let mut by = stuck
-            .0
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut by = stuck.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let on = by.get(mount).copied().unwrap_or(0);
         if on >= MAX_STUCK_PER_MOUNT || by.values().sum::<usize>() >= MAX_STUCK {
             return None;
         }
         by.insert(mount.to_path_buf(), on + 1);
-        Some(Slot {
-            stuck: stuck.clone(),
-            mount: mount.to_path_buf(),
-        })
+        Some(Slot { stuck: stuck.clone(), mount: mount.to_path_buf() })
     }
 }
 
@@ -877,13 +798,7 @@ impl Drop for Slot {
 }
 
 fn straight_rgba(canvas: &Canvas) -> Vec<u8> {
-    canvas
-        .to_argb_be()
-        .as_chunks::<4>()
-        .0
-        .iter()
-        .flat_map(|&[a, r, g, b]| [r, g, b, a])
-        .collect()
+    canvas.to_argb_be().as_chunks::<4>().0.iter().flat_map(|&[a, r, g, b]| [r, g, b, a]).collect()
 }
 
 /// False once [`Thumbs`] dropped its sender.
@@ -950,10 +865,8 @@ mod tests {
 
     #[test]
     fn a_cache_turned_off_is_not_opened() {
-        let off = repriseconf::ThumbnailCache {
-            enabled: false,
-            ..repriseconf::ThumbnailCache::DEFAULT
-        };
+        let off =
+            repriseconf::ThumbnailCache { enabled: false, ..repriseconf::ThumbnailCache::DEFAULT };
         assert!(cache_for(off).is_none());
         assert_eq!(
             cache_for(repriseconf::ThumbnailCache::DEFAULT).is_some(),
@@ -968,10 +881,8 @@ mod tests {
         thumbs.request(PathBuf::from("/pics/b.png"), 1, 1);
         thumbs.cancel_all(2);
         thumbs.request(PathBuf::from("/other/c.png"), 2, 1);
-        tx.send((shellview::THUMB_INNER, done("/pics/b.png", 1)))
-            .expect("send");
-        tx.send((shellview::THUMB_INNER, done("/other/c.png", 2)))
-            .expect("send");
+        tx.send((shellview::THUMB_INNER, done("/pics/b.png", 1))).expect("send");
+        tx.send((shellview::THUMB_INNER, done("/other/c.png", 2))).expect("send");
         let out = thumbs.drain();
         assert_eq!(out.len(), 1);
         assert_eq!(out[0].path, PathBuf::from("/other/c.png"));
@@ -1001,8 +912,7 @@ mod tests {
         assert!(thumbs.asked(std::path::Path::new("/pics/a.png"), 1));
         thumbs.request(PathBuf::from("/pics/a.png"), 1, 1);
         assert_eq!(thumbs.pending().len(), 1);
-        tx.send((shellview::THUMB_INNER, done("/pics/a.png", 1)))
-            .expect("send");
+        tx.send((shellview::THUMB_INNER, done("/pics/a.png", 1))).expect("send");
         assert_eq!(thumbs.drain().len(), 1);
         assert!(thumbs.pending().is_empty());
     }
@@ -1034,13 +944,8 @@ mod tests {
 
     fn counted(
         bytes: &[u8],
-    ) -> (
-        tempfile::TempDir,
-        PathBuf,
-        Decoders,
-        Arc<std::sync::atomic::AtomicUsize>,
-        Thumbnails,
-    ) {
+    ) -> (tempfile::TempDir, PathBuf, Decoders, Arc<std::sync::atomic::AtomicUsize>, Thumbnails)
+    {
         let dir = tempfile::tempdir().unwrap();
         let src = dir.path().join("a.fake");
         std::fs::write(&src, bytes).unwrap();
@@ -1054,22 +959,10 @@ mod tests {
     #[test]
     fn a_cached_thumbnail_is_read_back_rather_than_decoded() {
         let (_dir, src, decoders, count, mut cache) = counted(b"FAKE picture");
-        let first = thumbnail(
-            &mut Make::new(&decoders, false),
-            128,
-            Some(&mut cache),
-            &src,
-            &fs(),
-        )
-        .expect("decoded");
-        let again = thumbnail(
-            &mut Make::new(&decoders, false),
-            128,
-            Some(&mut cache),
-            &src,
-            &fs(),
-        )
-        .expect("cached");
+        let first = thumbnail(&mut Make::new(&decoders, false), 128, Some(&mut cache), &src, &fs())
+            .expect("decoded");
+        let again = thumbnail(&mut Make::new(&decoders, false), 128, Some(&mut cache), &src, &fs())
+            .expect("cached");
         assert_eq!(count.load(std::sync::atomic::Ordering::SeqCst), 1);
         assert_eq!(first.thumb, again.thumb);
         assert_eq!((again.dims, again.sized), ((640, 320), true));
@@ -1087,21 +980,11 @@ mod tests {
             thumbpipe::write_request(&mut asked, p, 128).unwrap();
         }
         let mut answers = Vec::new();
-        serve(
-            &mut Make::new(&decoders, false),
-            Some(&mut cache),
-            &asked[..],
-            &mut answers,
-        )
-        .unwrap();
+        serve(&mut Make::new(&decoders, false), Some(&mut cache), &asked[..], &mut answers)
+            .unwrap();
         let mut r = std::io::Cursor::new(answers);
-        let first = thumbpipe::read_reply(&mut r, 128)
-            .unwrap()
-            .expect("a thumbnail");
-        assert_eq!(
-            (first.width, first.height, first.dims),
-            (2, 1, Some((640, 320)))
-        );
+        let first = thumbpipe::read_reply(&mut r, 128).unwrap().expect("a thumbnail");
+        assert_eq!((first.width, first.height, first.dims), (2, 1, Some((640, 320))));
         assert_eq!(first.pixels, [0xff00_00ff, 0xff00_ff00]);
         assert_eq!(thumbpipe::read_reply(&mut r, 128).unwrap(), None);
         assert_eq!(thumbpipe::read_reply(&mut r, 128).unwrap(), Some(first));
@@ -1116,30 +999,17 @@ mod tests {
     fn a_named_pipe_is_not_opened() {
         let dir = tempfile::tempdir().unwrap();
         let fifo = dir.path().join("pipe.png");
-        let made = std::process::Command::new("mkfifo")
-            .arg(&fifo)
-            .status()
-            .unwrap();
+        let made = std::process::Command::new("mkfifo").arg(&fifo).status().unwrap();
         assert!(made.success());
         let (tx, rx) = channel();
         std::thread::spawn(move || {
             let _ = tx.send(
-                thumbnail(
-                    &mut Make::new(&Decoders::default_set(), false),
-                    128,
-                    None,
-                    &fifo,
-                    &fs(),
-                )
-                .is_none(),
+                thumbnail(&mut Make::new(&Decoders::default_set(), false), 128, None, &fifo, &fs())
+                    .is_none(),
             );
         });
         let answer = rx.recv_timeout(std::time::Duration::from_secs(5));
-        assert_eq!(
-            answer,
-            Ok(true),
-            "no thumbnail, without waiting for a writer"
-        );
+        assert_eq!(answer, Ok(true), "no thumbnail, without waiting for a writer");
     }
 
     #[test]
@@ -1153,36 +1023,15 @@ mod tests {
         let mut asked = Vec::new();
         thumbpipe::write_request(&mut asked, &src, 2 * shellview::THUMB_INNER).unwrap();
         let mut answers = Vec::new();
-        serve(
-            &mut Make::new(&decoders, false),
-            Some(&mut cache),
-            &asked[..],
-            &mut answers,
-        )
-        .unwrap();
-        assert!(
-            thumbpipe::read_reply(&mut &answers[..], 256)
-                .unwrap()
-                .is_some()
-        );
+        serve(&mut Make::new(&decoders, false), Some(&mut cache), &asked[..], &mut answers)
+            .unwrap();
+        assert!(thumbpipe::read_reply(&mut &answers[..], 256).unwrap().is_some());
         assert_eq!((held("normal"), held("large")), (0, 1));
-        thumbnail(
-            &mut Make::new(&decoders, false),
-            edge(2),
-            Some(&mut cache),
-            &src,
-            &fs(),
-        )
-        .expect("cached");
+        thumbnail(&mut Make::new(&decoders, false), edge(2), Some(&mut cache), &src, &fs())
+            .expect("cached");
         assert_eq!(count.load(std::sync::atomic::Ordering::SeqCst), 1);
-        thumbnail(
-            &mut Make::new(&decoders, false),
-            edge(1),
-            Some(&mut cache),
-            &src,
-            &fs(),
-        )
-        .expect("decoded");
+        thumbnail(&mut Make::new(&decoders, false), edge(1), Some(&mut cache), &src, &fs())
+            .expect("decoded");
         assert_eq!(count.load(std::sync::atomic::Ordering::SeqCst), 2);
         assert_eq!((held("normal"), held("large")), (1, 1));
     }
@@ -1242,17 +1091,10 @@ mod tests {
             .filter(|&i| c.pixels[i as usize] & 0xff00_ffff == 0xff00_4080)
             .map(|i| (i % 280, i / 280))
             .collect();
-        let (x0, y0) = ramp
-            .iter()
-            .fold((i32::MAX, i32::MAX), |m, &(x, y)| (m.0.min(x), m.1.min(y)));
-        let (x1, y1) = ramp
-            .iter()
-            .fold((0, 0), |m, &(x, y)| (m.0.max(x), m.1.max(y)));
-        assert_eq!(
-            (x1 - x0 + 1, y1 - y0 + 1),
-            (188, 94),
-            "fitted inside the frame"
-        );
+        let (x0, y0) =
+            ramp.iter().fold((i32::MAX, i32::MAX), |m, &(x, y)| (m.0.min(x), m.1.min(y)));
+        let (x1, y1) = ramp.iter().fold((0, 0), |m, &(x, y)| (m.0.max(x), m.1.max(y)));
+        assert_eq!((x1 - x0 + 1, y1 - y0 + 1), (188, 94), "fitted inside the frame");
         let frame = reprisekit::raster::Rect::new(x0 - 2, y0 - 48, 192, 192);
         let at = |x: i32, y: i32| c.pixels[(y * 280 + x) as usize];
         let (border, inside) = (theme.colors.button_face.argb(), theme.colors.window.argb());
@@ -1290,13 +1132,8 @@ mod tests {
     fn a_decoder_that_panics_marks_the_picture_failed() {
         let (_dir, src, decoders, count, mut cache) = counted(b"FAKE PANIC picture");
         for _ in 0..2 {
-            let made = thumbnail(
-                &mut Make::new(&decoders, false),
-                128,
-                Some(&mut cache),
-                &src,
-                &fs(),
-            );
+            let made =
+                thumbnail(&mut Make::new(&decoders, false), 128, Some(&mut cache), &src, &fs());
             assert!(made.is_none());
         }
         assert_eq!(count.load(std::sync::atomic::Ordering::SeqCst), 1);
@@ -1319,19 +1156,8 @@ mod tests {
         drop(tx);
         let (done_tx, done) = channel();
         let pending = Pending::default();
-        pending
-            .lock()
-            .unwrap()
-            .extend((1..=3).map(|s| (src.clone(), s, shellview::THUMB_INNER)));
-        work(
-            Arc::new(decoders),
-            false,
-            None,
-            rx,
-            done_tx,
-            Waker::noop(),
-            pending,
-        );
+        pending.lock().unwrap().extend((1..=3).map(|s| (src.clone(), s, shellview::THUMB_INNER)));
+        work(Arc::new(decoders), false, None, rx, done_tx, Waker::noop(), pending);
         assert_eq!(count.load(std::sync::atomic::Ordering::SeqCst), 0);
         assert!(done.try_recv().is_err());
     }
@@ -1342,23 +1168,12 @@ mod tests {
         let kept = dir.path().join("b.fake");
         std::fs::write(&kept, b"FAKE picture").unwrap();
         let pending = Pending::default();
-        pending
-            .lock()
-            .unwrap()
-            .insert((kept.clone(), 1, shellview::THUMB_INNER));
+        pending.lock().unwrap().insert((kept.clone(), 1, shellview::THUMB_INNER));
         let (tx, rx) = channel();
         let (done_tx, done) = channel();
         let wanted = pending.clone();
         let worker = std::thread::spawn(move || {
-            work(
-                Arc::new(decoders),
-                false,
-                None,
-                rx,
-                done_tx,
-                Waker::noop(),
-                wanted,
-            )
+            work(Arc::new(decoders), false, None, rx, done_tx, Waker::noop(), wanted)
         });
         for path in [&src, &kept] {
             let req = Request {
@@ -1370,9 +1185,7 @@ mod tests {
             };
             tx.send(req).unwrap();
         }
-        let (_, made) = done
-            .recv_timeout(Duration::from_secs(10))
-            .expect("b answers");
+        let (_, made) = done.recv_timeout(Duration::from_secs(10)).expect("b answers");
         drop(tx);
         worker.join().unwrap();
         assert_eq!(made.path, kept);
@@ -1384,36 +1197,18 @@ mod tests {
     fn a_picture_that_failed_is_not_decoded_again_until_it_changes() {
         let (_dir, src, decoders, count, mut cache) = counted(b"FAKE BAD picture");
         assert!(
-            thumbnail(
-                &mut Make::new(&decoders, false),
-                128,
-                Some(&mut cache),
-                &src,
-                &fs()
-            )
-            .is_none()
+            thumbnail(&mut Make::new(&decoders, false), 128, Some(&mut cache), &src, &fs())
+                .is_none()
         );
         assert!(
-            thumbnail(
-                &mut Make::new(&decoders, false),
-                128,
-                Some(&mut cache),
-                &src,
-                &fs()
-            )
-            .is_none()
+            thumbnail(&mut Make::new(&decoders, false), 128, Some(&mut cache), &src, &fs())
+                .is_none()
         );
         assert_eq!(count.load(std::sync::atomic::Ordering::SeqCst), 1);
         std::fs::write(&src, b"FAKE picture, saved again").unwrap();
         assert!(
-            thumbnail(
-                &mut Make::new(&decoders, false),
-                128,
-                Some(&mut cache),
-                &src,
-                &fs()
-            )
-            .is_some()
+            thumbnail(&mut Make::new(&decoders, false), 128, Some(&mut cache), &src, &fs())
+                .is_some()
         );
         assert_eq!(count.load(std::sync::atomic::Ordering::SeqCst), 2);
     }
@@ -1424,30 +1219,18 @@ mod tests {
         use std::time::Instant;
         const SHORT: Duration = Duration::from_millis(50);
         let dir = tempfile::tempdir().unwrap();
-        let mounts: Vec<PathBuf> = (0..4)
-            .map(|i| dir.path().join(format!("dead{i}")))
-            .collect();
+        let mounts: Vec<PathBuf> = (0..4).map(|i| dir.path().join(format!("dead{i}"))).collect();
         let live = dir.path().join("live/dunes.png");
         std::fs::create_dir(live.parent().unwrap()).unwrap();
         std::fs::write(&live, b"a picture").unwrap();
         for m in &mounts {
             std::fs::create_dir(m).unwrap();
             let fifo = m.join("hang.png");
-            assert!(
-                std::process::Command::new("mkfifo")
-                    .arg(&fifo)
-                    .status()
-                    .unwrap()
-                    .success()
-            );
+            assert!(std::process::Command::new("mkfifo").arg(&fifo).status().unwrap().success());
             std::fs::write(m.join("there.png"), b"a picture").unwrap();
         }
         let fs = fs_within(SHORT);
-        let free = Deadlines {
-            within: WITHIN,
-            stuck: fs.stuck.clone(),
-            mount_of: fs.mount_of,
-        };
+        let free = Deadlines { within: WITHIN, stuck: fs.stuck.clone(), mount_of: fs.mount_of };
         let read_on = |fs: &Deadlines, p: &std::path::Path| {
             let q = p.to_path_buf();
             fs.run(p, move || std::fs::read(q))
@@ -1467,20 +1250,12 @@ mod tests {
                 let hung = read(&m.join("hang.png")).unwrap_err();
                 assert_eq!(hung.kind(), io::ErrorKind::TimedOut);
                 assert!(!budget_full(&hung), "a call that ran out of time");
-                assert!(
-                    asked.elapsed() < SHORT * 20,
-                    "gave up after {:?}",
-                    asked.elapsed()
-                );
+                assert!(asked.elapsed() < SHORT * 20, "gave up after {:?}", asked.elapsed());
             }
         };
         hang_all_of(&mounts[0]);
         refused_at_once(&mounts[0].join("there.png"), "the dead mount");
-        assert_eq!(
-            read_free(&live).unwrap(),
-            b"a picture",
-            "another mount reads"
-        );
+        assert_eq!(read_free(&live).unwrap(), b"a picture", "another mount reads");
         assert_eq!(MAX_STUCK, MAX_STUCK_PER_MOUNT * mounts.len());
         for m in &mounts[1..] {
             hang_all_of(m);
@@ -1492,18 +1267,12 @@ mod tests {
             assert!(Instant::now() < end, "the blocked reads return");
             for m in &mounts {
                 // A read-write open of a pipe never blocks, and wakes the readers waiting on it.
-                let _ = std::fs::OpenOptions::new()
-                    .read(true)
-                    .write(true)
-                    .open(m.join("hang.png"));
+                let _ = std::fs::OpenOptions::new().read(true).write(true).open(m.join("hang.png"));
             }
             std::thread::sleep(Duration::from_millis(5));
         }
         assert_eq!(read_free(&live).unwrap(), b"a picture", "reads run again");
-        assert_eq!(
-            read_free(&mounts[0].join("there.png")).unwrap(),
-            b"a picture"
-        );
+        assert_eq!(read_free(&mounts[0].join("there.png")).unwrap(), b"a picture");
     }
 
     #[test]
@@ -1513,26 +1282,12 @@ mod tests {
         let mount = src.parent().unwrap().to_path_buf();
         (fs.stuck.0.lock().unwrap()).insert(mount.clone(), MAX_STUCK_PER_MOUNT);
         assert!(
-            thumbnail(
-                &mut Make::new(&decoders, false),
-                128,
-                Some(&mut cache),
-                &src,
-                &fs
-            )
-            .is_none()
+            thumbnail(&mut Make::new(&decoders, false), 128, Some(&mut cache), &src, &fs).is_none()
         );
         assert_eq!(count.load(Ordering::SeqCst), 0, "nothing decoded");
         fs.stuck.0.lock().unwrap().remove(&mount);
         assert!(
-            thumbnail(
-                &mut Make::new(&decoders, false),
-                128,
-                Some(&mut cache),
-                &src,
-                &fs
-            )
-            .is_some(),
+            thumbnail(&mut Make::new(&decoders, false), 128, Some(&mut cache), &src, &fs).is_some(),
             "not marked failed in the cache"
         );
         assert_eq!(count.load(Ordering::SeqCst), 1);
@@ -1578,8 +1333,7 @@ mod tests {
         let mut enc = png::Encoder::new(&mut out, w, h);
         enc.set_color(png::ColorType::Rgba);
         let mut wr = enc.write_header().unwrap();
-        wr.write_image_data(&vec![0xff; (w * h * 4) as usize])
-            .unwrap();
+        wr.write_image_data(&vec![0xff; (w * h * 4) as usize]).unwrap();
         wr.finish().unwrap();
         out
     }
@@ -1619,9 +1373,7 @@ mod tests {
         thumbpipe::write_request(&mut asked, &doc, 128).unwrap();
         let mut answers = Vec::new();
         serve(&mut make, None, &asked[..], &mut answers).unwrap();
-        let t = thumbpipe::read_reply(&mut &answers[..], 128)
-            .unwrap()
-            .expect("a thumbnail");
+        let t = thumbpipe::read_reply(&mut &answers[..], 128).unwrap().expect("a thumbnail");
         assert_eq!((t.width, t.height, t.dims), (128, 64, None));
     }
 
@@ -1683,10 +1435,8 @@ mod tests {
         std::fs::write(&broken, b"%PDF").unwrap();
         let png_of = dir.path().join("page.png");
         std::fs::write(&png_of, png(300, 150)).unwrap();
-        let body = format!(
-            "case \"$1\" in *broken*) exit 1;; esac\ncp '{}' \"$2\"",
-            png_of.display()
-        );
+        let body =
+            format!("case \"$1\" in *broken*) exit 1;; esac\ncp '{}' \"$2\"", png_of.display());
         let mut make = with_thumbnailer(&decoders, dir.path(), &body);
         make.may_keep = |_, _, _| false;
         let ask = |make: &mut Make, cache: &mut Thumbnails, path: &PathBuf| {
@@ -1803,20 +1553,12 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let sized = dir.path().join("sized.png");
         let px = vec![0xff; 64 * 48 * 4];
-        let thumb = Rgba {
-            width: 64,
-            height: 48,
-            pixels: &px,
-        };
+        let thumb = Rgba { width: 64, height: 48, pixels: &px };
         let text = [
             ("Thumb::Image::Width", "800".to_string()),
             ("Thumb::Image::Height", "600".to_string()),
         ];
-        std::fs::write(
-            &sized,
-            reprisefs::thumbnails::encode(&thumb, &text).unwrap(),
-        )
-        .unwrap();
+        std::fs::write(&sized, reprisefs::thumbnails::encode(&thumb, &text).unwrap()).unwrap();
         let mut decoders = Decoders::default_set();
         let body = format!("cp '{}' \"$5\"", sized.display());
         let (mut make, in_process) = with_jxl_helper(&mut decoders, dir.path(), &body);
@@ -1848,13 +1590,7 @@ mod tests {
         let mut cache = Thumbnails::at(dir.path().join("cache"), PROGRAM, 1 << 20);
         assert!(thumbnail(&mut make, 128, Some(&mut cache), &photo, &fs()).is_none());
         assert!(cache.failed(&photo, &std::fs::metadata(&photo).unwrap()));
-        assert_eq!(
-            (
-                jxl_runs(dir.path()).len(),
-                in_process.load(Ordering::SeqCst)
-            ),
-            (1, 0)
-        );
+        assert_eq!((jxl_runs(dir.path()).len(), in_process.load(Ordering::SeqCst)), (1, 0));
     }
 
     #[test]
@@ -1879,13 +1615,7 @@ mod tests {
             assert!(thumbnail(&mut make, 128, Some(&mut cache), &photo, &fs()).is_none());
             assert!(!cache.failed(&photo, &meta), "not marked failed");
         }
-        assert_eq!(
-            (
-                jxl_runs(dir.path()).len(),
-                in_process.load(Ordering::SeqCst)
-            ),
-            (0, 0)
-        );
+        assert_eq!((jxl_runs(dir.path()).len(), in_process.load(Ordering::SeqCst)), (0, 0));
     }
 
     #[test]
@@ -1908,12 +1638,8 @@ mod tests {
         assert_eq!(c.device_size(), (20, 15));
         assert_eq!(reprisefs::thumbnails::image_dims(&png), Some((40, 30)));
         let broken = crate::decode::helper::tests::fake_at(dir.path(), r"printf '\002cut short'");
-        let args = [
-            broken.into_os_string(),
-            "20".into(),
-            src.into_os_string(),
-            out.into_os_string(),
-        ];
+        let args =
+            [broken.into_os_string(), "20".into(), src.into_os_string(), out.into_os_string()];
         assert!(serve_decode(&args).is_err());
     }
 
@@ -1932,11 +1658,8 @@ mod tests {
         );
         std::fs::write(&helper, script).unwrap();
         std::fs::set_permissions(&helper, std::fs::Permissions::from_mode(0o755)).unwrap();
-        let runner = Runner::new(
-            dir.path(),
-            Duration::from_secs(60),
-            reprisefs::thumbnailers::Jail::Bare,
-        );
+        let runner =
+            Runner::new(dir.path(), Duration::from_secs(60), reprisefs::thumbnailers::Jail::Bare);
         for (n, bytes) in [JXL_BYTES, AVIF_BYTES].into_iter().enumerate() {
             let photo = dir.path().join(format!("photo{n}"));
             std::fs::write(&photo, bytes).unwrap();
@@ -1945,10 +1668,7 @@ mod tests {
             let asked = std::fs::read_to_string(&runs).unwrap();
             let asked = asked.lines().last().unwrap();
             assert!(asked.starts_with(DECODE_FLAG), "{asked}");
-            assert!(
-                asked.contains(&format!(" 60 {} ", photo.display())),
-                "{asked}"
-            );
+            assert!(asked.contains(&format!(" 60 {} ", photo.display())), "{asked}");
             assert!(picture_in(None, &helper, &photo, (60, 60)).is_none());
         }
         let c = picture_in(None, &helper, &wide, (60, 60)).expect("decoded here");

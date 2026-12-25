@@ -124,12 +124,7 @@ pub struct Section {
 /// `None` hides it. Remove never greys for a missing right: anyone may drop their own.
 pub fn section(f: &Facts) -> Option<Section> {
     let shown = |status, actions, note: Option<String>| {
-        Some(Section {
-            status,
-            actions,
-            note,
-            note_greyed: false,
-        })
+        Some(Section { status, actions, note, note_greyed: false })
     };
     let answer = match f.manager {
         Manager::Missing => return None,
@@ -155,10 +150,9 @@ pub fn section(f: &Facts) -> Option<Section> {
         Access::Allowed => None,
         Access::Root => return shown(None, vec![(Action::Create, false)], Some(root())),
         Access::RemoteLoginsOff => Some(remote_off()),
-        Access::NotInGroup(group) => Some(tr!(
-            "remotepassword-not-in-group",
-            group = cut_short(group).as_ref()
-        )),
+        Access::NotInGroup(group) => {
+            Some(tr!("remotepassword-not-in-group", group = cut_short(group).as_ref()))
+        }
     };
     let set = why.is_none() && !f.busy;
     let status = match (has, why.is_some()) {
@@ -214,11 +208,7 @@ pub fn items(s: &Section, x: i32, y: i32, w: i32) -> (Vec<Item>, i32) {
     let mut out = Vec::new();
     let mut cy = y + TOP;
     if let Some(status) = &s.status {
-        out.push(Item::lines(
-            STATUS,
-            Rect::new(ix, cy, iw, STATUS_LINES * LINE_H),
-            &[status],
-        ));
+        out.push(Item::lines(STATUS, Rect::new(ix, cy, iw, STATUS_LINES * LINE_H), &[status]));
         cy += STATUS_LINES * LINE_H + GAP;
     }
     for (i, (a, lit)) in s.actions.iter().enumerate() {
@@ -237,10 +227,7 @@ pub fn items(s: &Section, x: i32, y: i32, w: i32) -> (Vec<Item>, i32) {
         cy += NOTE_LINES * LINE_H;
     }
     let bottom = cy + BOTTOM;
-    out.insert(
-        0,
-        Item::group(GROUP, Rect::new(x, y, w, bottom - y), &title()),
-    );
+    out.insert(0, Item::group(GROUP, Rect::new(x, y, w, bottom - y), &title()));
     (out, bottom)
 }
 

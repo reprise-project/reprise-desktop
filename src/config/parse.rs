@@ -56,11 +56,7 @@ impl Config {
     }
 
     pub fn from_table(table: toml::Table) -> Result<Config, String> {
-        Config::from_file(
-            table
-                .try_into()
-                .map_err(|e: toml::de::Error| e.to_string())?,
-        )
+        Config::from_file(table.try_into().map_err(|e: toml::de::Error| e.to_string())?)
     }
 
     fn from_file(mut file: FileConfig) -> Result<Config, String> {
@@ -71,10 +67,8 @@ impl Config {
         let quicklaunch = file.quicklaunch.take();
         let rules = file.window_rules.take();
         let pads = file.tablet_pads.take();
-        let mut cfg = Config {
-            base: repriseconf::config::Config::from_file(file)?,
-            ..Config::default()
-        };
+        let mut cfg =
+            Config { base: repriseconf::config::Config::from_file(file)?, ..Config::default() };
         if let Some(binds) = keybinds {
             for b in &binds {
                 parse_chord(&b.keys)?;
@@ -115,16 +109,11 @@ impl Config {
             (None, None) => None,
         };
         if let Some(entries) = rows {
-            cfg.startmenu = entries
-                .iter()
-                .map(menu_entry)
-                .collect::<Result<Vec<_>, String>>()?;
+            cfg.startmenu = entries.iter().map(menu_entry).collect::<Result<Vec<_>, String>>()?;
         }
         if let Some(entries) = quicklaunch {
-            cfg.quicklaunch = entries
-                .iter()
-                .map(quicklaunch_entry)
-                .collect::<Result<Vec<_>, String>>()?;
+            cfg.quicklaunch =
+                entries.iter().map(quicklaunch_entry).collect::<Result<Vec<_>, String>>()?;
         }
         if let Some(rules) = rules {
             cfg.window_rules = rules
@@ -142,9 +131,8 @@ impl Config {
                 .enumerate()
                 .map(|(i, v)| {
                     let at = format!("tablet_pads #{}", i + 1);
-                    let pad: crate::tabletpad::FilePad = v
-                        .try_into()
-                        .map_err(|e: toml::de::Error| format!("{at}: {e}"))?;
+                    let pad: crate::tabletpad::FilePad =
+                        v.try_into().map_err(|e: toml::de::Error| format!("{at}: {e}"))?;
                     pad.parse(&at)
                 })
                 .collect::<Result<_, _>>()?;
@@ -160,9 +148,7 @@ impl Config {
     /// For startup. A key that does not parse takes its default, and a non-TOML file yields all
     /// defaults. The table is the base of the first reload.
     pub fn load(path: Option<&Path>) -> (Config, Option<Notice>, toml::Table) {
-        let path = path
-            .map(Path::to_path_buf)
-            .unwrap_or_else(Config::default_path);
+        let path = path.map(Path::to_path_buf).unwrap_or_else(Config::default_path);
         let text = match std::fs::read_to_string(&path) {
             Ok(text) => text,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
@@ -233,10 +219,7 @@ fn quicklaunch_entry(f: &FileQuickLaunch) -> Result<QuickLaunchEntry, String> {
         (Some(a), cmd) => Action::from_parts(a, cmd.as_deref())?,
         (None, Some(cmd)) => Action::Spawn(cmd.clone()),
         (None, None) => {
-            return Err(format!(
-                "quicklaunch entry {:?} needs a command or action",
-                f.label
-            ));
+            return Err(format!("quicklaunch entry {:?} needs a command or action", f.label));
         }
     };
     Ok(QuickLaunchEntry {
@@ -264,9 +247,7 @@ pub(super) fn menu_entry(f: &FileMenuEntry) -> Result<MenuEntry, String> {
         },
         // A label alone is a folder whose rows were all taken out.
         (None, None, None, items) => MenuTarget::Submenu(
-            (items.iter().flatten())
-                .map(menu_entry)
-                .collect::<Result<Vec<_>, String>>()?,
+            (items.iter().flatten()).map(menu_entry).collect::<Result<Vec<_>, String>>()?,
         ),
     };
     let icon = repriseconf::config::shown_icon(f.action.as_deref(), f.icon.as_deref());
@@ -288,9 +269,7 @@ fn window_rule(f: FileWindowRule, at: &str) -> Result<WindowRule, String> {
             Some((w as i32, h as i32))
         }
         Some([w, h]) => {
-            return Err(format!(
-                "{at}: size must be two numbers from 1 to 32767, got [{w}, {h}]"
-            ));
+            return Err(format!("{at}: size must be two numbers from 1 to 32767, got [{w}, {h}]"));
         }
     };
     let span = -32768..=32767;
@@ -395,9 +374,7 @@ fn scheme_in_use(cfg: &Config) -> Option<&str> {
 pub(crate) fn dropped_notice(dropped: &[repriseconf::config::DroppedKey]) -> String {
     let keys: Vec<&str> = dropped.iter().map(|d| d.key.as_str()).collect();
     let keys_where = |kept: bool| -> Vec<&str> {
-        (dropped.iter().filter(|d| d.kept == kept))
-            .map(|d| d.key.as_str())
-            .collect()
+        (dropped.iter().filter(|d| d.kept == kept)).map(|d| d.key.as_str()).collect()
     };
     let (old, reset) = (keys_where(true), keys_where(false));
     let what = if reset.is_empty() {
@@ -405,11 +382,7 @@ pub(crate) fn dropped_notice(dropped: &[repriseconf::config::DroppedKey]) -> Str
     } else if old.is_empty() {
         tr!("misc-config-dropped-reset")
     } else {
-        tr!(
-            "misc-config-dropped-mixed",
-            kept = old.join(", "),
-            reset = reset.join(", ")
-        )
+        tr!("misc-config-dropped-mixed", kept = old.join(", "), reset = reset.join(", "))
     };
     tr!("misc-config-dropped", keys = keys.join(", "), what = what)
 }
@@ -430,13 +403,8 @@ pub(crate) fn parse_error(text: &str, error: &str) -> ParseError {
             message: error.lines().next().unwrap_or_default().trim().to_string(),
         };
     };
-    let lines: Vec<&str> = (e.message().lines().map(str::trim))
-        .filter(|l| !l.is_empty())
-        .collect();
-    ParseError {
-        at: e.span().map(|s| position(text, s.start)),
-        message: lines.join(", "),
-    }
+    let lines: Vec<&str> = (e.message().lines().map(str::trim)).filter(|l| !l.is_empty()).collect();
+    ParseError { at: e.span().map(|s| position(text, s.start)), message: lines.join(", ") }
 }
 
 /// 1-based line and column of byte `at`, numbered as toml's own error message does.
@@ -457,11 +425,9 @@ fn position(text: &str, at: usize) -> (usize, usize) {
 pub(crate) fn broken_notice(path: &Path, e: &ParseError, then: &str) -> Notice {
     let name = file_name(path);
     let at = match e.at {
-        Some((line, column)) => tr!(
-            "misc-config-error-at",
-            line = line.to_string(),
-            column = column.to_string()
-        ),
+        Some((line, column)) => {
+            tr!("misc-config-error-at", line = line.to_string(), column = column.to_string())
+        }
         None => String::new(),
     };
     Notice {
@@ -487,7 +453,5 @@ pub(crate) fn unreadable_notice(path: &Path, e: &std::io::Error) -> Notice {
 }
 
 fn file_name(path: &Path) -> std::borrow::Cow<'_, str> {
-    path.file_name()
-        .unwrap_or(path.as_os_str())
-        .to_string_lossy()
+    path.file_name().unwrap_or(path.as_os_str()).to_string_lossy()
 }

@@ -85,12 +85,7 @@ pub(super) const ONYX: Palette = Palette {
         top: Color::rgb(0xE4, 0xF4, 0xFC),
         foot: Color::rgb(0xC4, 0xE5, 0xF7),
     },
-    open: Inks {
-        outline: ONYX_LINE,
-        inner: PAGE,
-        top: Color::rgb(0xF7, 0xFB, 0xFD),
-        foot: PAGE,
-    },
+    open: Inks { outline: ONYX_LINE, inner: PAGE, top: Color::rgb(0xF7, 0xFB, 0xFD), foot: PAGE },
     dark_hot: Inks {
         outline: Color::rgb(0x4F, 0x8F, 0xB8),
         inner: Color::rgb(0x3A, 0x52, 0x62),
@@ -178,11 +173,7 @@ mod tests {
     const STYLES: [(Style, &Palette); 2] = [(Style::Glass, &GLASS), (Style::Onyx, &ONYX)];
 
     fn settings(look: Style, mode: Mode) -> Settings {
-        Settings {
-            style: look,
-            mode,
-            ..Settings::default()
-        }
+        Settings { style: look, mode, ..Settings::default() }
     }
 
     fn frame(look: Style, mode: Mode, part: Part, state: State, d: i32) -> Canvas {
@@ -193,10 +184,9 @@ mod tests {
 
     #[test]
     fn doc_strip_and_tabs_pin_per_style_state_mode_and_scale() {
-        for (look, pins) in [
-            (Style::Glass, "glass/glass_doctabs"),
-            (Style::Onyx, "glass/onyx_doctabs"),
-        ] {
+        for (look, pins) in
+            [(Style::Glass, "glass/glass_doctabs"), (Style::Onyx, "glass/onyx_doctabs")]
+        {
             let mut got = Vec::new();
             for mode in [Mode::Light, Mode::Dark] {
                 for d in [1, 2] {
@@ -236,22 +226,12 @@ mod tests {
                         assert_eq!(c.get(5 * d, 10 * d) >> 24, 0xFF, "{at}: solid");
                     }
                     let strip = frame(look, mode, Part::DocStrip, State::Normal, d);
-                    let (line, page) = (
-                        strip.get(0, (STRIP_H - 2) * d),
-                        strip.get(0, (STRIP_H - 1) * d),
-                    );
+                    let (line, page) =
+                        (strip.get(0, (STRIP_H - 2) * d), strip.get(0, (STRIP_H - 1) * d));
                     let foot = doctab::H * d - 1;
                     let at = format!("{look:?} {mode:?} at {d}");
-                    assert_eq!(
-                        o.get(5 * d, foot),
-                        page,
-                        "{at}: the open tab ends in the page"
-                    );
-                    assert_eq!(
-                        o.get(0, foot),
-                        line,
-                        "{at}: and its sides in the lip's line"
-                    );
+                    assert_eq!(o.get(5 * d, foot), page, "{at}: the open tab ends in the page");
+                    assert_eq!(o.get(0, foot), line, "{at}: and its sides in the lip's line");
                 }
             }
         }
@@ -291,22 +271,13 @@ mod tests {
                     luma(h) - luma(n) >= DARK_HOT_LIFT,
                     "{look:?} dark at {d}: hot {h:08X} over closed {n:08X}"
                 );
-                assert!(
-                    luma(h) < luma(o),
-                    "{look:?} dark at {d}: hot {h:08X} under open {o:08X}"
-                );
-                let (n, h) = (
-                    at(Mode::Light, State::Normal, 0),
-                    at(Mode::Light, State::Hot, 0),
-                );
+                assert!(luma(h) < luma(o), "{look:?} dark at {d}: hot {h:08X} under open {o:08X}");
+                let (n, h) = (at(Mode::Light, State::Normal, 0), at(Mode::Light, State::Hot, 0));
                 assert!(
                     shift(h, n) >= LIGHT_HOT_SHIFT,
                     "{look:?} light at {d}: hot outline {h:08X} against closed {n:08X}"
                 );
-                let (n, h) = (
-                    body(Mode::Light, State::Normal),
-                    body(Mode::Light, State::Hot),
-                );
+                let (n, h) = (body(Mode::Light, State::Normal), body(Mode::Light, State::Hot));
                 assert!(
                     shift(h, n) >= LIGHT_HOT_BODY,
                     "{look:?} light at {d}: hot body {h:08X} against closed {n:08X}"
@@ -321,10 +292,7 @@ mod tests {
             for state in doctab::STATES {
                 let c = frame(look, Mode::Light, Part::DocTab, state, 2);
                 let soft = (0..8).any(|y| (1..0xFF).contains(&(c.get(0, y) >> 24)));
-                assert!(
-                    soft,
-                    "{look:?} {state:?}: the corner's curve is anti-aliased"
-                );
+                assert!(soft, "{look:?} {state:?}: the corner's curve is anti-aliased");
             }
         }
     }
@@ -359,13 +327,7 @@ mod tests {
                 assert_eq!(a.sizing, b.sizing, "{look:?} {part:?}: design insets");
             }
             let mut c = Canvas::new(60, 30);
-            one.draw(
-                &mut c,
-                Rect::new(0, 0, 60, 30),
-                Part::DocStrip,
-                State::Normal,
-                1,
-            );
+            one.draw(&mut c, Rect::new(0, 0, 60, 30), Part::DocStrip, State::Normal, 1);
             let at = format!("{look:?}: a taller strip keeps its lip at its foot");
             assert_eq!(c.get(30, 28), p.lip_line.argb(), "{at}");
             assert_eq!(c.get(30, 29), PAGE.argb(), "{at}");

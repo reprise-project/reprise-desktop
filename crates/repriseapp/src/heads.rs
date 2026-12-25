@@ -263,16 +263,8 @@ enum OnTrial {
 
 #[derive(Clone, Debug, PartialEq)]
 enum Job {
-    Apply {
-        serial: u32,
-        heads: HeadSet,
-        tries: u8,
-        trial: OnTrial,
-    },
-    Probe {
-        head: ObjId,
-        tries: u8,
-    },
+    Apply { serial: u32, heads: HeadSet, tries: u8, trial: OnTrial },
+    Probe { head: ObjId, tries: u8 },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -328,24 +320,15 @@ impl Model {
     }
 
     fn draft(&mut self, h: ObjId) -> Option<&mut Draft> {
-        self.heads
-            .iter_mut()
-            .find(|(id, _)| *id == h)
-            .map(|(_, d)| d)
+        self.heads.iter_mut().find(|(id, _)| *id == h).map(|(_, d)| d)
     }
 
     fn mode_mut(&mut self, m: ObjId) -> Option<&mut HeadMode> {
-        self.modes
-            .iter_mut()
-            .find(|(id, _)| *id == m)
-            .map(|(_, md)| md)
+        self.modes.iter_mut().find(|(id, _)| *id == m).map(|(_, md)| md)
     }
 
     fn mode_of(&self, m: ObjId) -> Option<HeadMode> {
-        self.modes
-            .iter()
-            .find(|(id, _)| *id == m)
-            .map(|(_, md)| *md)
+        self.modes.iter().find(|(id, _)| *id == m).map(|(_, md)| *md)
     }
 
     pub fn event(&mut self, ev: In) -> Vec<Out> {
@@ -442,8 +425,7 @@ impl Model {
             }
             In::HeadFinished(h) => {
                 self.heads.retain(|(id, _)| *id != h);
-                self.queue
-                    .retain(|j| !matches!(j, Job::Probe { head, .. } if *head == h));
+                self.queue.retain(|j| !matches!(j, Job::Probe { head, .. } if *head == h));
             }
             In::Done(serial) => {
                 self.serial = Some(serial);
@@ -492,12 +474,7 @@ impl Model {
     }
 
     fn queue_apply(&mut self, serial: u32, heads: HeadSet, trial: OnTrial) -> Vec<Out> {
-        self.queue.push_back(Job::Apply {
-            serial,
-            heads,
-            tries: 0,
-            trial,
-        });
+        self.queue.push_back(Job::Apply { serial, heads, tries: 0, trial });
         let mut out = Vec::new();
         self.pump(&mut out);
         out
@@ -574,10 +551,7 @@ impl Model {
                 && let OnTrial::Begin(seconds) = *trial
             {
                 *trial = OnTrial::Covered;
-                out.push(Out::BeginTrial {
-                    serial: *serial,
-                    seconds,
-                });
+                out.push(Out::BeginTrial { serial: *serial, seconds });
                 self.begun = Some(job);
                 return;
             }
@@ -627,13 +601,8 @@ impl Model {
                 })
                 .collect::<Option<_>>()?,
             Job::Probe { head, .. } => {
-                self.heads
-                    .iter()
-                    .find(|(id, d)| id == head && d.head.enabled)?;
-                let set = ConfigHead {
-                    adaptive_sync: Some(true),
-                    ..ConfigHead::default()
-                };
+                self.heads.iter().find(|(id, d)| id == head && d.head.enabled)?;
+                let set = ConfigHead { adaptive_sync: Some(true), ..ConfigHead::default() };
                 vec![(*head, Some(set))]
             }
         };
@@ -656,13 +625,7 @@ impl Model {
             id: self.next_id,
             serial,
             test: matches!(job, Job::Probe { .. }),
-            cover: matches!(
-                job,
-                Job::Apply {
-                    trial: OnTrial::Covered,
-                    ..
-                }
-            ),
+            cover: matches!(job, Job::Apply { trial: OnTrial::Covered, .. }),
             heads,
         })
     }
@@ -673,33 +636,17 @@ impl Model {
         };
         let probe = matches!(job, Job::Probe { .. });
         match (job, answer) {
-            (
-                Job::Apply {
-                    serial,
-                    heads,
-                    tries,
-                    trial,
-                },
-                Answer::Cancelled,
-            ) if tries + 1 < TRIES
-                && (trial != OnTrial::Covered || self.held_trial == Some(serial)) =>
+            (Job::Apply { serial, heads, tries, trial }, Answer::Cancelled)
+                if tries + 1 < TRIES
+                    && (trial != OnTrial::Covered || self.held_trial == Some(serial)) =>
             {
-                self.queue.push_front(Job::Apply {
-                    serial,
-                    heads,
-                    tries: tries + 1,
-                    trial,
-                })
+                self.queue.push_front(Job::Apply { serial, heads, tries: tries + 1, trial })
             }
-            (Job::Apply { serial, .. }, a) => out.push(Out::Applied {
-                serial,
-                ok: a == Answer::Succeeded,
-            }),
+            (Job::Apply { serial, .. }, a) => {
+                out.push(Out::Applied { serial, ok: a == Answer::Succeeded })
+            }
             (Job::Probe { head, tries }, Answer::Cancelled) if tries + 1 < TRIES => {
-                self.queue.push_front(Job::Probe {
-                    head,
-                    tries: tries + 1,
-                })
+                self.queue.push_front(Job::Probe { head, tries: tries + 1 })
             }
             // Still unknown: asked again after the next done.
             (Job::Probe { .. }, Answer::Cancelled) => {}
@@ -719,12 +666,8 @@ impl Model {
         self.heads
             .iter()
             .map(|(_, d)| {
-                let ids: Vec<ObjId> = d
-                    .modes
-                    .iter()
-                    .copied()
-                    .filter(|m| self.mode_of(*m).is_some())
-                    .collect();
+                let ids: Vec<ObjId> =
+                    d.modes.iter().copied().filter(|m| self.mode_of(*m).is_some()).collect();
                 let mut h = d.head.clone();
                 h.modes = ids.iter().filter_map(|m| self.mode_of(*m)).collect();
                 h.current = d
@@ -747,12 +690,7 @@ mod tests {
     use super::*;
 
     fn mode(width: i32, height: i32, refresh_mhz: i32) -> HeadMode {
-        HeadMode {
-            width,
-            height,
-            refresh_mhz,
-            preferred: false,
-        }
+        HeadMode { width, height, refresh_mhz, preferred: false }
     }
 
     fn feed(m: &mut Model, evs: Vec<In>) -> Vec<Out> {
@@ -808,10 +746,7 @@ mod tests {
                 model: "DELL U2412M".into(),
                 serial: "0G8VT".into(),
                 modes: vec![
-                    HeadMode {
-                        preferred: true,
-                        ..mode(1920, 1080, 60_000)
-                    },
+                    HeadMode { preferred: true, ..mode(1920, 1080, 60_000) },
                     mode(1280, 720, 60_000),
                 ],
                 current: Some(0),
@@ -836,21 +771,12 @@ mod tests {
             cover: false,
             heads: vec![(
                 10,
-                Some(ConfigHead {
-                    adaptive_sync: Some(true),
-                    ..ConfigHead::default()
-                }),
+                Some(ConfigHead { adaptive_sync: Some(true), ..ConfigHead::default() }),
             )],
         });
-        assert_eq!(
-            m.event(In::Done(5)),
-            vec![probe],
-            "no heads before the answer"
-        );
+        assert_eq!(m.event(In::Done(5)), vec![probe], "no heads before the answer");
         let out = m.event(In::Succeeded(1));
-        let [Out::Heads(h)] = out.as_slice() else {
-            panic!("{out:?}")
-        };
+        let [Out::Heads(h)] = out.as_slice() else { panic!("{out:?}") };
         assert_eq!(h[0].adaptive_sync, AdaptiveSync::Off);
         assert!(
             matches!(m.event(In::Done(6)).as_slice(), [Out::Heads(_)]),
@@ -860,17 +786,13 @@ mod tests {
         feed(&mut m, dp1());
         m.event(In::Done(5));
         let out = m.event(In::Failed(1));
-        let [Out::Heads(h)] = out.as_slice() else {
-            panic!("{out:?}")
-        };
+        let [Out::Heads(h)] = out.as_slice() else { panic!("{out:?}") };
         assert_eq!(h[0].adaptive_sync, AdaptiveSync::Unsupported);
         let mut m = Model::new(4);
         feed(&mut m, dp1());
         m.event(In::AdaptiveSync(10, true));
         let out = m.event(In::Done(5));
-        let [Out::Heads(h)] = out.as_slice() else {
-            panic!("{out:?}")
-        };
+        let [Out::Heads(h)] = out.as_slice() else { panic!("{out:?}") };
         assert_eq!(h[0].adaptive_sync, AdaptiveSync::On, "on is proof enough");
     }
 
@@ -882,9 +804,7 @@ mod tests {
         m.event(In::Cancelled(1));
         m.event(In::Cancelled(2));
         let out = m.event(In::Cancelled(3));
-        let [Out::Heads(h)] = out.as_slice() else {
-            panic!("{out:?}")
-        };
+        let [Out::Heads(h)] = out.as_slice() else { panic!("{out:?}") };
         assert_eq!(h[0].adaptive_sync, AdaptiveSync::Unsupported);
         let out = m.event(In::Done(6));
         assert!(
@@ -958,21 +878,9 @@ mod tests {
                 ),
             ],
         );
-        let [Out::Configure(c)] = out.as_slice() else {
-            panic!("{out:?}")
-        };
-        let on = ConfigHead {
-            position: Some((0, 0)),
-            ..ConfigHead::default()
-        };
-        assert_eq!(
-            c.heads,
-            vec![
-                (10, None),
-                (20, Some(ConfigHead::default())),
-                (30, Some(on))
-            ]
-        );
+        let [Out::Configure(c)] = out.as_slice() else { panic!("{out:?}") };
+        let on = ConfigHead { position: Some((0, 0)), ..ConfigHead::default() };
+        assert_eq!(c.heads, vec![(10, None), (20, Some(ConfigHead::default())), (30, Some(on))]);
     }
 
     /// A head it names that is gone fails the whole request.
@@ -982,72 +890,31 @@ mod tests {
         feed(&mut m, dp1());
         feed(&mut m, two_more());
         m.event(In::Done(7));
-        let at = |x, y| HeadConfig {
-            position: Some((x, y)),
-            ..HeadConfig::default()
-        };
-        let out = m.configure_all(
-            1,
-            vec![("DP-1".into(), at(0, 0)), ("HDMI-A-1".into(), at(0, 1080))],
-        );
-        let [Out::Configure(c)] = out.as_slice() else {
-            panic!("{out:?}")
-        };
-        let placed = |p| {
-            Some(ConfigHead {
-                position: Some(p),
-                ..ConfigHead::default()
-            })
-        };
-        assert_eq!(
-            c.heads,
-            vec![(10, placed((0, 0))), (20, placed((0, 1080))), (30, None)]
-        );
+        let at = |x, y| HeadConfig { position: Some((x, y)), ..HeadConfig::default() };
+        let out =
+            m.configure_all(1, vec![("DP-1".into(), at(0, 0)), ("HDMI-A-1".into(), at(0, 1080))]);
+        let [Out::Configure(c)] = out.as_slice() else { panic!("{out:?}") };
+        let placed = |p| Some(ConfigHead { position: Some(p), ..ConfigHead::default() });
+        assert_eq!(c.heads, vec![(10, placed((0, 0))), (20, placed((0, 1080))), (30, None)]);
         m.event(In::Succeeded(c.id));
-        let out = m.configure_all(
-            2,
-            vec![("DP-1".into(), at(0, 0)), ("DP-9".into(), at(1, 1))],
-        );
-        assert_eq!(
-            out,
-            vec![Out::Applied {
-                serial: 2,
-                ok: false
-            }]
-        );
+        let out = m.configure_all(2, vec![("DP-1".into(), at(0, 0)), ("DP-9".into(), at(1, 1))]);
+        assert_eq!(out, vec![Out::Applied { serial: 2, ok: false }]);
     }
 
     #[test]
     fn one_configuration_is_in_flight_at_a_time() {
         let mut m = Model::new(3);
         feed(&mut m, dp1());
-        let scale = |s| HeadConfig {
-            scale: Some(s),
-            ..HeadConfig::default()
-        };
-        assert_eq!(
-            m.configure(1, "DP-1", scale(2.0)),
-            vec![],
-            "waits for the first done"
-        );
+        let scale = |s| HeadConfig { scale: Some(s), ..HeadConfig::default() };
+        assert_eq!(m.configure(1, "DP-1", scale(2.0)), vec![], "waits for the first done");
         let out = m.event(In::Done(7));
         assert!(
             matches!(out.as_slice(), [Out::Configure(c), Out::Heads(_)] if c.serial == 7),
             "{out:?}"
         );
-        assert_eq!(
-            m.configure(2, "DP-1", scale(1.0)),
-            vec![],
-            "waits for the first answer"
-        );
+        assert_eq!(m.configure(2, "DP-1", scale(1.0)), vec![], "waits for the first answer");
         let out = m.event(In::Succeeded(1));
-        assert_eq!(
-            out[0],
-            Out::Applied {
-                serial: 1,
-                ok: true
-            }
-        );
+        assert_eq!(out[0], Out::Applied { serial: 1, ok: true });
         assert!(matches!(&out[1], Out::Configure(c) if c.id == 2), "{out:?}");
     }
 
@@ -1061,14 +928,8 @@ mod tests {
         assert_eq!(
             m.finish(),
             vec![
-                Out::Applied {
-                    serial: 1,
-                    ok: false
-                },
-                Out::Applied {
-                    serial: 2,
-                    ok: false
-                },
+                Out::Applied { serial: 1, ok: false },
+                Out::Applied { serial: 2, ok: false },
                 Out::Heads(vec![]),
             ],
             "the one in flight, then the queued one, then no heads"
@@ -1080,10 +941,7 @@ mod tests {
         let mut m = Model::new(3);
         feed(&mut m, dp1());
         m.event(In::Done(7));
-        let scale = HeadConfig {
-            scale: Some(2.0),
-            ..HeadConfig::default()
-        };
+        let scale = HeadConfig { scale: Some(2.0), ..HeadConfig::default() };
         m.configure(1, "DP-1", scale);
         m.event(In::Done(8));
         let out = m.event(In::Cancelled(1));
@@ -1094,10 +952,7 @@ mod tests {
         assert!(matches!(m.event(In::Cancelled(2)).as_slice(), [Out::Configure(c)] if c.id == 3));
         assert_eq!(
             m.event(In::Cancelled(3)),
-            vec![Out::Applied {
-                serial: 1,
-                ok: false
-            }],
+            vec![Out::Applied { serial: 1, ok: false }],
             "three sends at most"
         );
     }
@@ -1107,23 +962,11 @@ mod tests {
         let mut m = Model::new(3);
         feed(&mut m, dp1());
         m.event(In::Done(7));
-        let odd = HeadConfig {
-            mode: Some(mode(800, 600, 60_000)),
-            ..HeadConfig::default()
-        };
-        assert_eq!(
-            m.configure(1, "DP-1", odd),
-            vec![Out::Applied {
-                serial: 1,
-                ok: false
-            }]
-        );
+        let odd = HeadConfig { mode: Some(mode(800, 600, 60_000)), ..HeadConfig::default() };
+        assert_eq!(m.configure(1, "DP-1", odd), vec![Out::Applied { serial: 1, ok: false }]);
         assert_eq!(
             m.configure(2, "HDMI-A-9", HeadConfig::default()),
-            vec![Out::Applied {
-                serial: 2,
-                ok: false
-            }]
+            vec![Out::Applied { serial: 2, ok: false }]
         );
     }
 
@@ -1134,19 +977,14 @@ mod tests {
         m.event(In::Done(5));
         m.event(In::ModeFinished(12));
         let out = m.event(In::Done(6));
-        let [Out::Heads(h)] = out.as_slice() else {
-            panic!("{out:?}")
-        };
+        let [Out::Heads(h)] = out.as_slice() else { panic!("{out:?}") };
         assert_eq!(h[0].modes.len(), 1);
         m.event(In::HeadFinished(10));
         assert_eq!(m.event(In::Done(7)), vec![Out::Heads(vec![])]);
     }
 
     fn smaller_dp1() -> HeadSet {
-        let cfg = HeadConfig {
-            mode: Some(mode(1280, 720, 60_000)),
-            ..HeadConfig::default()
-        };
+        let cfg = HeadConfig { mode: Some(mode(1280, 720, 60_000)), ..HeadConfig::default() };
         vec![("DP-1".into(), cfg)]
     }
 
@@ -1157,10 +995,7 @@ mod tests {
         m.event(In::Done(7));
         assert_eq!(
             m.configure_on_trial(1, smaller_dp1(), 15),
-            vec![Out::BeginTrial {
-                serial: 1,
-                seconds: 15
-            }],
+            vec![Out::BeginTrial { serial: 1, seconds: 15 }],
             "the trial first"
         );
         let out = m.event(In::TrialStarted);
@@ -1178,10 +1013,7 @@ mod tests {
         m.configure_on_trial(1, smaller_dp1(), 15);
         assert_eq!(
             m.event(In::TrialRefused),
-            vec![Out::Applied {
-                serial: 1,
-                ok: false
-            }],
+            vec![Out::Applied { serial: 1, ok: false }],
             "no configuration goes out"
         );
         assert!(
@@ -1195,34 +1027,16 @@ mod tests {
         let mut m = Model::new(3);
         feed(&mut m, dp1());
         m.event(In::Done(7));
-        let vrr = HeadConfig {
-            adaptive_sync: Some(true),
-            ..HeadConfig::default()
-        };
-        assert!(matches!(
-            m.configure(1, "DP-1", vrr).as_slice(),
-            [Out::Configure(_)]
-        ));
+        let vrr = HeadConfig { adaptive_sync: Some(true), ..HeadConfig::default() };
+        assert!(matches!(m.configure(1, "DP-1", vrr).as_slice(), [Out::Configure(_)]));
         assert_eq!(m.configure_on_trial(2, smaller_dp1(), 15), vec![]);
         assert_eq!(
             m.event(In::Succeeded(1)),
-            vec![
-                Out::Applied {
-                    serial: 1,
-                    ok: true
-                },
-                Out::BeginTrial {
-                    serial: 2,
-                    seconds: 15
-                }
-            ],
+            vec![Out::Applied { serial: 1, ok: true }, Out::BeginTrial { serial: 2, seconds: 15 }],
             "the trial notes the outputs with the first change made"
         );
         assert!(
-            m.finish().contains(&Out::Applied {
-                serial: 2,
-                ok: false
-            }),
+            m.finish().contains(&Out::Applied { serial: 2, ok: false }),
             "a gone manager fails the configuration waiting for its trial"
         );
     }
@@ -1235,15 +1049,8 @@ mod tests {
         m.configure_on_trial(1, smaller_dp1(), 15);
         m.event(In::TrialStarted);
         m.configure_on_trial(2, smaller_dp1(), 15);
-        let ended = |serial| In::TrialEnded {
-            serial,
-            end: TrialEnd::Reverted,
-        };
-        assert_eq!(
-            m.event(ended(1)),
-            vec![],
-            "the program has asked for a newer trial"
-        );
+        let ended = |serial| In::TrialEnded { serial, end: TrialEnd::Reverted };
+        assert_eq!(m.event(ended(1)), vec![], "the program has asked for a newer trial");
         assert_eq!(m.event(ended(2)), vec![Out::TrialEnded(TrialEnd::Reverted)]);
     }
 
@@ -1269,16 +1076,10 @@ mod tests {
         let first = covered(&m.event(In::TrialStarted)).expect("sent covered");
         m.event(In::Done(8));
         let again = covered(&m.event(In::Cancelled(first))).expect("again, covered");
-        m.event(In::TrialEnded {
-            serial: 1,
-            end: TrialEnd::Reverted,
-        });
+        m.event(In::TrialEnded { serial: 1, end: TrialEnd::Reverted });
         assert_eq!(
             m.event(In::Cancelled(again)),
-            vec![Out::Applied {
-                serial: 1,
-                ok: false
-            }],
+            vec![Out::Applied { serial: 1, ok: false }],
             "its trial is over: failed, never sent plain"
         );
     }
@@ -1292,18 +1093,12 @@ mod tests {
         m.configure_on_trial(1, smaller_dp1(), 15);
         let id = covered(&m.event(In::TrialStarted)).expect("sent covered");
         assert_eq!(
-            m.event(In::TrialEnded {
-                serial: 1,
-                end: TrialEnd::Reverted
-            }),
+            m.event(In::TrialEnded { serial: 1, end: TrialEnd::Reverted }),
             vec![Out::TrialEnded(TrialEnd::Reverted)]
         );
         assert_eq!(
             m.event(In::Cancelled(id)),
-            vec![Out::Applied {
-                serial: 1,
-                ok: false
-            }],
+            vec![Out::Applied { serial: 1, ok: false }],
             "a failed apply and nothing sent"
         );
     }
@@ -1316,10 +1111,7 @@ mod tests {
         m.configure_on_trial(1, smaller_dp1(), 15);
         let id = covered(&m.event(In::TrialStarted)).expect("sent covered");
         m.event(In::Succeeded(id));
-        assert_eq!(
-            m.finish(),
-            vec![Out::TrialEnded(TrialEnd::Failed), Out::Heads(vec![])]
-        );
+        assert_eq!(m.finish(), vec![Out::TrialEnded(TrialEnd::Failed), Out::Heads(vec![])]);
     }
 
     #[test]
@@ -1345,9 +1137,6 @@ mod tests {
         )
         .with_size((10, 10));
         let n = ctx.configure_head("DP-1", HeadConfig::default());
-        assert_eq!(
-            ctx.heads.take(),
-            vec![(n, vec![("DP-1".to_string(), HeadConfig::default())])]
-        );
+        assert_eq!(ctx.heads.take(), vec![(n, vec![("DP-1".to_string(), HeadConfig::default())])]);
     }
 }

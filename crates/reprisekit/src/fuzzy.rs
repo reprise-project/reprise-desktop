@@ -34,15 +34,10 @@ fn folded(candidate: &str) -> Folded {
     let chars = (letters.iter().enumerate())
         .flat_map(|(i, &c)| {
             let start = is_word_start(&letters, i);
-            fold_char(c)
-                .enumerate()
-                .map(move |(j, f)| (f, start && j == 0))
+            fold_char(c).enumerate().map(move |(j, f)| (f, start && j == 0))
         })
         .collect();
-    Folded {
-        chars,
-        len: letters.len(),
-    }
+    Folded { chars, len: letters.len() }
 }
 
 fn scan(query: &[char], cand: &[(char, bool)], prefer_word_start: bool) -> Option<u32> {
@@ -96,10 +91,7 @@ fn best_scan(query: &[char], cand: &[(char, bool)]) -> Option<u32> {
     if query.is_empty() {
         return None;
     }
-    [scan(query, cand, false), scan(query, cand, true)]
-        .into_iter()
-        .flatten()
-        .max()
+    [scan(query, cand, false), scan(query, cand, true)].into_iter().flatten().max()
 }
 
 fn with_length(total: u32, len: usize) -> u32 {
@@ -129,9 +121,7 @@ pub fn score_words(query: &str, candidate: &str) -> Option<u64> {
 }
 
 fn words(query: &str) -> Vec<Vec<char>> {
-    (query.split_whitespace().map(lower))
-        .filter(|w| !w.is_empty())
-        .collect()
+    (query.split_whitespace().map(lower)).filter(|w| !w.is_empty()).collect()
 }
 
 fn score_words_lowered(words: &[Vec<char>], candidate: &str) -> Option<u64> {
@@ -210,11 +200,7 @@ mod tests {
         assert_eq!(tier("æble", "Aebleskiver"), tier("aeble", "Aebleskiver"));
         assert!(score_words("file ﬁnal", "Final ﬁle").is_some());
         assert_eq!(tier("readme", "ＲＥＡＤＭＥ"), tier("readme", "README"));
-        assert_eq!(
-            tier("se", "ße"),
-            tier("se", "sse"),
-            "ß counts as two letters"
-        );
+        assert_eq!(tier("se", "ße"), tier("se", "sse"), "ß counts as two letters");
     }
 
     #[test]
@@ -254,9 +240,7 @@ mod tests {
     fn words_start_after_a_non_alphanumeric_char_or_a_case_step() {
         let starts = |name: &str| {
             let c: Vec<char> = name.chars().collect();
-            (0..c.len())
-                .filter(|&i| is_word_start(&c, i))
-                .collect::<Vec<_>>()
+            (0..c.len()).filter(|&i| is_word_start(&c, i)).collect::<Vec<_>>()
         };
         assert_eq!(starts("MyApp"), [0, 2]);
         assert_eq!(starts("KCalc"), [0, 1]);
@@ -286,23 +270,11 @@ mod tests {
 
     #[test]
     fn rank_any_finds_an_item_by_any_of_its_names_and_scores_its_best() {
-        let items = [
-            vec!["Rechner", "Calculator"],
-            vec!["Calendar"],
-            vec!["Editor"],
-        ];
+        let items = [vec!["Rechner", "Calculator"], vec!["Calendar"], vec!["Editor"]];
         let ranked = |q| rank_any(q, items.iter().map(|n| n.iter().copied()));
-        assert_eq!(
-            ranked("calc"),
-            [0],
-            "the plain name finds the translated entry"
-        );
+        assert_eq!(ranked("calc"), [0], "the plain name finds the translated entry");
         assert_eq!(ranked("rech"), [0]);
-        assert_eq!(
-            ranked("cal"),
-            [1, 0],
-            "Calendar, the shorter name, wins the tie"
-        );
+        assert_eq!(ranked("cal"), [1, 0], "Calendar, the shorter name, wins the tie");
     }
 
     #[test]
@@ -336,13 +308,11 @@ mod tests {
     #[test]
     fn words_in_typed_order_rank_above_words_in_another_order() {
         // "2 Ödegaard.txt" is shorter and its words score higher one by one, as a prefix.
-        let paths: Vec<std::path::PathBuf> = [
-            "/u/2 Ödegaard.txt",
-            "/home/u/Letter to Mrs. Ödegaard number 2.txt",
-        ]
-        .iter()
-        .map(Into::into)
-        .collect();
+        let paths: Vec<std::path::PathBuf> =
+            ["/u/2 Ödegaard.txt", "/home/u/Letter to Mrs. Ödegaard number 2.txt"]
+                .iter()
+                .map(Into::into)
+                .collect();
         assert_eq!(rank_paths("gaard 2", &paths), vec![1, 0]);
         assert_eq!(rank_paths("2 gaard", &paths), vec![0, 1]);
     }

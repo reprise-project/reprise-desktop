@@ -26,22 +26,14 @@ struct AboutBox {
 
 impl AboutBox {
     fn new(facts: SystemFacts) -> Self {
-        let mut about = AboutBox {
-            facts,
-            logo: None,
-            form: None,
-            heard_outputs: false,
-            asked: (0, 0),
-        };
+        let mut about =
+            AboutBox { facts, logo: None, form: None, heard_outputs: false, asked: (0, 0) };
         about.asked = aboutbox::system_size(&about.system());
         about
     }
 
     fn system(&self) -> System {
-        System {
-            logo: self.logo.clone(),
-            groups: self.facts.groups(),
-        }
+        System { logo: self.logo.clone(), groups: self.facts.groups() }
     }
 
     /// Rebuilt when the facts, the interface or the text size changed.
@@ -72,16 +64,11 @@ impl AboutBox {
     fn answer(&self, ev: form::Event) -> Reply {
         match ev {
             form::Event::Default | form::Event::Cancel | form::Event::Pressed(aboutbox::OK) => {
-                Reply {
-                    quit: true,
-                    ..Default::default()
-                }
+                Reply { quit: true, ..Default::default() }
             }
-            form::Event::Pressed(aboutbox::COPY) => Reply {
-                copy: Some(self.facts.copy_text()),
-                redraw: true,
-                ..Default::default()
-            },
+            form::Event::Pressed(aboutbox::COPY) => {
+                Reply { copy: Some(self.facts.copy_text()), redraw: true, ..Default::default() }
+            }
             form::Event::None => Reply::none(),
             _ => Reply::redraw(),
         }
@@ -105,10 +92,7 @@ impl AboutBox {
                 self.form(ctx);
                 Reply::redraw()
             }
-            Event::CloseRequest => Reply {
-                quit: true,
-                ..Default::default()
-            },
+            Event::CloseRequest => Reply { quit: true, ..Default::default() },
             Event::Key(k) => {
                 let Some(key) = dialog_key(&k) else {
                     return Reply::none();
@@ -116,12 +100,7 @@ impl AboutBox {
                 let ev = self.form(ctx).key(key);
                 self.answer(ev)
             }
-            Event::Pointer(PointerInput::Press {
-                x,
-                y,
-                button: BTN_LEFT,
-                ..
-            }) => {
+            Event::Pointer(PointerInput::Press { x, y, button: BTN_LEFT, .. }) => {
                 let px = ctx.forms().fonts.size_px;
                 let hit = self.form(ctx).hit(x, y, &ctx.text, px);
                 match self.form(ctx).click(hit) {
@@ -141,9 +120,7 @@ impl AboutBox {
                 form::Event::None => Reply::none(),
                 _ => Reply::redraw(),
             },
-            Event::Pointer(PointerInput::Release {
-                button: BTN_LEFT, ..
-            }) => {
+            Event::Pointer(PointerInput::Release { button: BTN_LEFT, .. }) => {
                 let ev = self.form(ctx).release();
                 self.answer(ev)
             }
@@ -178,17 +155,7 @@ impl App for AboutBox {
         let forms = ctx.forms();
         let px = forms.fonts.size_px;
         c.fill_rect(c.bounds(), forms.colors.button_face);
-        form::draw(
-            c,
-            &ctx.text,
-            &Paint {
-                s: 1,
-                ..forms.paint()
-            },
-            self.form(ctx),
-            true,
-            px,
-        );
+        form::draw(c, &ctx.text, &Paint { s: 1, ..forms.paint() }, self.form(ctx), true, px);
     }
 }
 
@@ -210,10 +177,7 @@ impl repriseapp::Extended for AboutBox {
     }
 
     fn reader_form(&mut self, _win: WinId) -> Option<repriseapp::ReaderForm<'_>> {
-        let form = repriseapp::DropForm {
-            form: self.form.as_mut()?,
-            px: None,
-        };
+        let form = repriseapp::DropForm { form: self.form.as_mut()?, px: None };
         Some(repriseapp::ReaderForm::Form(form))
     }
 
@@ -262,16 +226,10 @@ mod tests {
             ],
             ..SystemFacts::default()
         };
-        let system = System {
-            logo: None,
-            groups: facts.groups(),
-        };
+        let system = System { logo: None, groups: facts.groups() };
         let over = reprisekit::interfaces::form_overflows(|_, theme, text| {
             let px = theme.text.base_px(theme.fonts.size_px);
-            vec![(
-                "system".into(),
-                aboutbox::system_form(&system, text, px, theme.text),
-            )]
+            vec![("system".into(), aboutbox::system_form(&system, text, px, theme.text))]
         });
         assert!(over.is_empty(), "{}", over.join("\n"));
     }

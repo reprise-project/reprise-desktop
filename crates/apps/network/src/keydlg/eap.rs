@@ -96,20 +96,9 @@ impl EapDialog {
         let methods: Vec<&str> = Eap::ALL.iter().map(|m| m.label()).collect();
         let label = |id, y, text: &str| Item::label_at(id, MARGIN, y + LABEL_DY, LABEL_W, text);
         let items = vec![
-            Item::lines(
-                "intro",
-                Rect::new(MARGIN, MARGIN, TEXT_W, INTRO_LINES * LINE_H),
-                &intro,
-            ),
+            Item::lines("intro", Rect::new(MARGIN, MARGIN, TEXT_W, INTRO_LINES * LINE_H), &intro),
             label("method_l", METHOD_Y, &tr!("eap-method")),
-            Item::combo(
-                "method",
-                FIELD_X,
-                METHOD_Y,
-                FIELD_W,
-                &methods,
-                methods.len(),
-            ),
+            Item::combo("method", FIELD_X, METHOD_Y, FIELD_W, &methods, methods.len()),
             label("anon_l", ANON_Y, &tr!("eap-anonymous")),
             Item::edit("anon", field_r(ANON_Y, FIELD_W), "", true),
             label("ca_l", CA_Y, &tr!("eap-ca")),
@@ -119,11 +108,7 @@ impl EapDialog {
             Item::check("no_ca", FIELD_X, NO_CA_Y, &tr!("eap-no-ca")),
             label("domain_l", DOMAIN_Y, &tr!("eap-domain")),
             Item::edit("domain", field_r(DOMAIN_Y, FIELD_W), "", true),
-            Item::lines(
-                "warning",
-                Rect::new(MARGIN, WARNING_Y, TEXT_W, 2 * LINE_H),
-                &[],
-            ),
+            Item::lines("warning", Rect::new(MARGIN, WARNING_Y, TEXT_W, 2 * LINE_H), &[]),
             label("inner_l", INNER_Y, &tr!("eap-inner")),
             Item::combo("inner", FIELD_X, INNER_Y, FIELD_W, &[], 3),
             label("user_l", USER_Y, &tr!("eap-user")),
@@ -148,14 +133,7 @@ impl EapDialog {
                 false,
                 true,
             ),
-            Item::button_at(
-                "cancel",
-                CANCEL_X,
-                BTN_Y,
-                BUTTON_W,
-                &kit_tr!("cancel"),
-                true,
-            ),
+            Item::button_at("cancel", CANCEL_X, BTN_Y, BUTTON_W, &kit_tr!("cancel"), true),
         ];
         let mut d = EapDialog {
             device: device.into(),
@@ -353,14 +331,7 @@ impl EapDialog {
         for id in ["password_l", "password"] {
             self.form.set_enabled(id, !tls && remembered && !asked);
         }
-        for id in [
-            "cert_l",
-            "cert",
-            "cert_browse",
-            "pkey_l",
-            "pkey",
-            "pkey_browse",
-        ] {
+        for id in ["cert_l", "cert", "cert_browse", "pkey_l", "pkey", "pkey_browse"] {
             self.form.set_enabled(id, tls);
         }
         for id in ["pkey_pw_l", "pkey_pw"] {
@@ -426,13 +397,8 @@ impl EapDialog {
             true => Psk::new(""),
             false => Psk::new(self.form.edit_text(id)),
         };
-        let mut e = Enterprise {
-            eap,
-            ca,
-            domain,
-            identity: identity.into(),
-            ..Enterprise::default()
-        };
+        let mut e =
+            Enterprise { eap, ca, domain, identity: identity.into(), ..Enterprise::default() };
         match eap {
             Eap::Peap | Eap::Ttls => {
                 let password = typed("password");
@@ -473,14 +439,9 @@ impl EapDialog {
 /// NetworkManager suffix-matches the domain against the server certificate, so a bare `com` or a
 /// public suffix such as `co.uk` would accept any server the CA certified under it.
 fn full_domain(domain: &str) -> bool {
-    const SECOND_LEVEL: [&str; 10] = [
-        "ac", "co", "com", "edu", "go", "gov", "ne", "net", "or", "org",
-    ];
-    match domain
-        .split('.')
-        .filter(|l| !l.is_empty())
-        .collect::<Vec<_>>()[..]
-    {
+    const SECOND_LEVEL: [&str; 10] =
+        ["ac", "co", "com", "edu", "go", "gov", "ne", "net", "or", "org"];
+    match domain.split('.').filter(|l| !l.is_empty()).collect::<Vec<_>>()[..] {
         [_] | [] => false,
         [first, cc] => {
             !(cc.len() == 2 && SECOND_LEVEL.contains(&first.to_ascii_lowercase().as_str()))
@@ -539,11 +500,7 @@ fn secret(id: &'static str, y: i32) -> Item {
     Item::new(
         id,
         field_r(y, FIELD_W),
-        Control::Edit {
-            edit: TextEdit::secret(),
-            first: Cell::new(0),
-            enabled: true,
-        },
+        Control::Edit { edit: TextEdit::secret(), first: Cell::new(0), enabled: true },
     )
 }
 
@@ -616,10 +573,8 @@ mod tests {
             pick(&mut d, "method", 1);
             let mut domain = dialog();
             tick(&mut domain, "system_ca");
-            let mut asked = dialog().asked_by_agent(AgentLogin {
-                password: false,
-                key_password: true,
-            });
+            let mut asked =
+                dialog().asked_by_agent(AgentLogin { password: false, key_password: true });
             pick(&mut asked, "method", 2);
             vec![
                 ("eap".into(), d.form.clone()),
@@ -667,10 +622,7 @@ mod tests {
     fn no_ca_greys_the_ca_row_and_shows_the_warning() {
         let mut d = dialog();
         assert!(live(&d, "ca") && live(&d, "ca_browse"));
-        assert_eq!(
-            d.form.item("warning").unwrap().control,
-            Control::Lines(vec![])
-        );
+        assert_eq!(d.form.item("warning").unwrap().control, Control::Lines(vec![]));
         tick_no_ca(&mut d);
         assert!(!live(&d, "ca") && !live(&d, "ca_browse") && !live(&d, "ca_l"));
         assert!(warning(&d).starts_with("Not using a Certificate Authority (CA)"));
@@ -693,11 +645,7 @@ mod tests {
         assert_eq!(warning(&d), "", "no CA picked yet");
         d.set_path("ca", Path::new("/etc/ssl/certs/uni.pem"));
         assert!(!live(&d, "connect"));
-        assert_eq!(
-            d.event(form::Event::Default),
-            Outcome::None,
-            "a CA file alone does not log in"
-        );
+        assert_eq!(d.event(form::Event::Default), Outcome::None, "a CA file alone does not log in");
         assert!(warning(&d).starts_with("A domain is needed so this network's server"));
         type_into(&mut d, "domain", "   ");
         assert!(!live(&d, "connect"), "blanks are no domain");
@@ -715,10 +663,7 @@ mod tests {
             tick(&mut d, "system_ca");
             type_into(&mut d, "domain", partial);
             assert!(!live(&d, "connect"), "{partial} is refused");
-            assert_eq!(
-                warning(&d),
-                "Enter the server's full domain, such as radius.example.org."
-            );
+            assert_eq!(warning(&d), "Enter the server's full domain, such as radius.example.org.");
         }
         for full in ["uni.ac.uk", "uni.de", "co.example"] {
             let mut d = dialog();
@@ -807,11 +752,7 @@ mod tests {
     #[test]
     fn remember_off_greys_and_empties_the_password_but_not_the_key_password() {
         let mut d = dialog();
-        assert_eq!(
-            d.form.checked("remember"),
-            Some(true),
-            "Remember starts checked"
-        );
+        assert_eq!(d.form.checked("remember"), Some(true), "Remember starts checked");
         tick_no_ca(&mut d);
         type_into(&mut d, "user", "alice");
         type_into(&mut d, "password", "hunter22");
@@ -822,21 +763,14 @@ mod tests {
         d.form.set_check("remember", false);
         d.event(form::Event::Changed("remember"));
         assert!(!live(&d, "password") && !live(&d, "password_l"));
-        assert_eq!(
-            d.form.edit_text("password"),
-            "",
-            "the typed password is wiped"
-        );
+        assert_eq!(d.form.edit_text("password"), "", "the typed password is wiped");
         assert!(live(&d, "connect"), "no password is needed now");
         let Outcome::Connect(e) = d.event(form::Event::Default) else {
             panic!("no login");
         };
         assert!(!d.remembered() && e.password.is_empty());
         pick(&mut d, "method", 2);
-        assert!(
-            live(&d, "pkey_pw"),
-            "the key password stays: empty, the key has none"
-        );
+        assert!(live(&d, "pkey_pw"), "the key password stays: empty, the key has none");
     }
 
     #[test]
@@ -845,17 +779,10 @@ mod tests {
             Control::Lines(lines) => lines.join(" "),
             other => panic!("the intro is {other:?}"),
         };
-        let password = AgentLogin {
-            password: true,
-            key_password: false,
-        };
+        let password = AgentLogin { password: true, key_password: false };
         let mut d = dialog().asked_by_agent(password);
         assert!(!live(&d, "password") && !live(&d, "password_l"));
-        assert!(
-            intro(&d).ends_with("The password is asked for as it connects."),
-            "{}",
-            intro(&d)
-        );
+        assert!(intro(&d).ends_with("The password is asked for as it connects."), "{}", intro(&d));
         tick_no_ca(&mut d);
         type_into(&mut d, "user", "alice");
         let Outcome::Connect(e) = d.event(form::Event::Default) else {
@@ -864,15 +791,8 @@ mod tests {
         assert!(e.password.is_empty());
         pick(&mut d, "method", 2);
         assert!(live(&d, "pkey_pw"), "the profile keeps its key password");
-        assert!(
-            intro(&d).ends_with("and then click Connect."),
-            "{}",
-            intro(&d)
-        );
-        let mut tls = dialog().asked_by_agent(AgentLogin {
-            password: false,
-            key_password: true,
-        });
+        assert!(intro(&d).ends_with("and then click Connect."), "{}", intro(&d));
+        let mut tls = dialog().asked_by_agent(AgentLogin { password: false, key_password: true });
         pick(&mut tls, "method", 2);
         assert!(!live(&tls, "pkey_pw") && !live(&tls, "pkey_pw_l"));
         assert!(
@@ -885,14 +805,8 @@ mod tests {
     #[test]
     fn browse_asks_for_its_own_field() {
         let mut d = dialog();
-        assert_eq!(
-            d.event(form::Event::Pressed("ca_browse")),
-            Outcome::Browse("ca")
-        );
-        assert_eq!(
-            d.event(form::Event::Pressed("pkey_browse")),
-            Outcome::Browse("pkey")
-        );
+        assert_eq!(d.event(form::Event::Pressed("ca_browse")), Outcome::Browse("ca"));
+        assert_eq!(d.event(form::Event::Pressed("pkey_browse")), Outcome::Browse("pkey"));
         assert_eq!(d.event(form::Event::Pressed("cancel")), Outcome::Cancel);
         assert_eq!(d.event(form::Event::Cancel), Outcome::Cancel);
     }
@@ -980,11 +894,7 @@ mod tests {
                     Control::Check { .. } => r.x,
                     _ => r.right(),
                 };
-                assert!(
-                    right <= width - MARGIN,
-                    "{} ends at {right} in {width}",
-                    it.id
-                );
+                assert!(right <= width - MARGIN, "{} ends at {right} in {width}", it.id);
             }
             for id in PATHS {
                 let r = |id: &str| d.form.item(id).unwrap().rect;
@@ -998,24 +908,15 @@ mod tests {
     #[test]
     #[ignore = "preview for scripts/pixels-unchanged.sh"]
     fn render_eapdlg() {
-        let theme = reprisekit::theme::Theme {
-            access_keys: true,
-            ..reprisekit::theme::Theme::default()
-        };
+        let theme =
+            reprisekit::theme::Theme { access_keys: true, ..reprisekit::theme::Theme::default() };
         let text = reprisekit::text::TextRenderer::load(&reprisekit::theme::FontConfig::default());
         let mut d = dialog();
         tick_no_ca(&mut d);
         type_into(&mut d, "user", "alice");
         let mut c = Canvas::new(CLIENT.0 as u32, CLIENT.1 as u32);
         c.fill_rect(c.bounds(), theme.colors.button_face);
-        form::draw(
-            &mut c,
-            &text,
-            &theme.paint(),
-            &d.form,
-            false,
-            theme.fonts.size_px,
-        );
+        form::draw(&mut c, &text, &theme.paint(), &d.form, false, theme.fonts.size_px);
         reprisekit::raster::write_preview(&c, "wireless-eap.png");
     }
 }

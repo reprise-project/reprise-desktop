@@ -59,9 +59,7 @@ pub const ACTIONS: [&str; repriseconf::keybind::ACTION_NAMES.len() + 1] = {
 };
 
 pub fn default_shortcuts() -> Vec<Shortcut> {
-    (repriseconf::keybind::DEFAULTS.iter())
-        .map(|(k, a)| Shortcut::new(k, a, ""))
-        .collect()
+    (repriseconf::keybind::DEFAULTS.iter()).map(|(k, a)| Shortcut::new(k, a, "")).collect()
 }
 
 /// The only chords a [`repriseconf::keybind::NONE`] row unbinds.
@@ -86,12 +84,8 @@ fn overridden(b: &Shortcut) -> Option<(&'static str, &'static str)> {
 fn pairs_moved(binds: &[Shortcut], action: &str) -> bool {
     use repriseconf::keybind::{DEFAULTS, NONE, same};
     let held = |k: &str| (binds.iter()).any(|b| b.action != NONE && same(&b.keys, k));
-    let unbound = (DEFAULTS.iter())
-        .filter(|&&(k, a)| a == action && !held(k))
-        .count();
-    let off = (binds.iter())
-        .filter(|b| b.action == action && !default_chord(&b.keys))
-        .count();
+    let unbound = (DEFAULTS.iter()).filter(|&&(k, a)| a == action && !held(k)).count();
+    let off = (binds.iter()).filter(|b| b.action == action && !default_chord(&b.keys)).count();
     unbound == off
 }
 
@@ -105,18 +99,13 @@ pub(super) fn place_moved(binds: &mut Vec<Shortcut>) {
         }
         let nones = (binds.iter().enumerate()).filter_map(|(i, b)| {
             let def = (b.action == repriseconf::keybind::NONE).then(|| default_on(&b.keys));
-            def.flatten()
-                .filter(|&(_, a)| a == action)
-                .map(|(k, _)| (i, k))
+            def.flatten().filter(|&(_, a)| a == action).map(|(k, _)| (i, k))
         });
         let off = (binds.iter().enumerate())
             .filter(|(_, b)| b.action == action && !default_chord(&b.keys))
             .map(|(j, _)| j);
         for ((i, k), j) in nones.zip(off).collect::<Vec<_>>() {
-            binds[i] = Shortcut {
-                stands_for: Some(k),
-                ..binds[j].clone()
-            };
+            binds[i] = Shortcut { stands_for: Some(k), ..binds[j].clone() };
             taken.push(j);
         }
     }
@@ -133,17 +122,11 @@ pub fn replace(s: &mut Settings, i: usize, mut sc: Shortcut) {
     let old = &s.shortcuts[i];
     let others_on =
         |k: &str| (s.shortcuts.iter().enumerate()).any(|(j, o)| j != i && same(&o.keys, k));
-    let stood = old.stands_for.or_else(|| {
-        default_on(&old.keys)
-            .map(|(k, _)| k)
-            .filter(|k| !others_on(k))
-    });
+    let stood =
+        old.stands_for.or_else(|| default_on(&old.keys).map(|(k, _)| k).filter(|k| !others_on(k)));
     sc.stands_for = stood.filter(|k| !same(k, &sc.keys) && !default_chord(&sc.keys));
     s.shortcuts[i] = sc;
-    let stood_action = s.shortcuts[i]
-        .stands_for
-        .and_then(default_on)
-        .map(|(_, a)| a);
+    let stood_action = s.shortcuts[i].stands_for.and_then(default_on).map(|(_, a)| a);
     if stood_action.is_some_and(|a| !pairs_moved(&s.shortcuts, a)) {
         s.shortcuts[i].stands_for = None;
     }
@@ -166,10 +149,7 @@ pub fn check_program_keys(keys: &str, shown: &str) -> Result<(), String> {
         return Err(tr!("model-shortcuts-a-program-shortcut-ends-in-a"));
     }
     if repriseconf::keybind::reserved(keys) {
-        return Err(tr!(
-            "model-shortcuts-kept-by-desktop",
-            shown = shown.to_string()
-        ));
+        return Err(tr!("model-shortcuts-kept-by-desktop", shown = shown.to_string()));
     }
     if repriseconf::keybind::types_text(keys) {
         return Err(tr!(
@@ -198,10 +178,8 @@ pub fn action_text(action: &str, command: Option<&str>) -> String {
 
 /// Joined by " or "; None when nothing binds it.
 pub fn keys_for(binds: &[Shortcut], action: &str) -> Option<String> {
-    let shown: Vec<String> = (binds.iter())
-        .filter(|b| b.action == action)
-        .map(|b| chord_text(&b.keys))
-        .collect();
+    let shown: Vec<String> =
+        (binds.iter()).filter(|b| b.action == action).map(|b| chord_text(&b.keys)).collect();
     (!shown.is_empty()).then(|| shown.join(" or "))
 }
 
@@ -210,11 +188,9 @@ pub fn and_list(parts: &[String]) -> Option<String> {
     match parts {
         [] => None,
         [one] => Some(one.clone()),
-        [init @ .., last] => Some(tr!(
-            "model-shortcuts-and",
-            init = init.join(", "),
-            last = last.as_str()
-        )),
+        [init @ .., last] => {
+            Some(tr!("model-shortcuts-and", init = init.join(", "), last = last.as_str()))
+        }
     }
 }
 
@@ -224,16 +200,8 @@ pub fn chord_text(keys: &str) -> String {
 }
 
 pub fn program_text(p: &ProgramShortcut, name: &str) -> String {
-    let what = if p.description.is_empty() {
-        &p.id
-    } else {
-        &p.description
-    };
-    tr!(
-        "model-shortcuts-program-text",
-        name = name.to_string(),
-        what = what.to_string()
-    )
+    let what = if p.description.is_empty() { &p.id } else { &p.description };
+    tr!("model-shortcuts-program-text", name = name.to_string(), what = what.to_string())
 }
 
 pub const KEYBINDS: Key = k("", "keybinds");
@@ -344,23 +312,15 @@ pub(super) fn merge_programs(
     let same = |a: &ProgramShortcut, b: &ProgramShortcut| a.app == b.app && a.id == b.id;
     have.iter()
         .filter(|h| !base.iter().any(|b| same(b, h)) || want.iter().any(|w| same(w, h)))
-        .map(|h| {
-            match (
-                want.iter().find(|w| same(w, h)),
-                base.iter().find(|b| same(b, h)),
-            ) {
-                (Some(w), Some(b)) if w != b => w.clone(),
-                _ => h.clone(),
-            }
+        .map(|h| match (want.iter().find(|w| same(w, h)), base.iter().find(|b| same(b, h))) {
+            (Some(w), Some(b)) if w != b => w.clone(),
+            _ => h.clone(),
         })
         .collect()
 }
 
 pub(super) fn merge_denied(want: &[String], base: &[String], have: &[String]) -> Vec<String> {
-    have.iter()
-        .filter(|h| !base.contains(h) || want.contains(h))
-        .cloned()
-        .collect()
+    have.iter().filter(|h| !base.contains(h) || want.contains(h)).cloned().collect()
 }
 
 pub fn row(s: &Settings, i: usize) -> Option<Row> {

@@ -38,9 +38,7 @@ pub struct SpotFit {
 impl SpotFit {
     /// `w` x `h` in design px.
     pub fn in_colour(&self, glow: Option<Color>, w: f32, h: f32) -> SpotLight {
-        SpotLight {
-            layers: [self.halo, self.core].map(|l| LitLayer::new(&l, glow, w, h)),
-        }
+        SpotLight { layers: [self.halo, self.core].map(|l| LitLayer::new(&l, glow, w, h)) }
     }
 }
 
@@ -237,11 +235,7 @@ mod tests {
 
     #[test]
     fn the_tabled_falloff_lights_each_channel_within_one_of_powf() {
-        let glows = [
-            None,
-            Some(Color::rgb(40, 120, 220)),
-            Some(Color::rgb(230, 60, 20)),
-        ];
+        let glows = [None, Some(Color::rgb(40, 120, 220)), Some(Color::rgb(230, 60, 20))];
         let unders = [0x0000_0000, 0xFF20_3040, 0xC0A0_6010];
         let (mut worst, mut differ, mut total) = (0, 0u64, 0u64);
         for glow in glows {
@@ -292,10 +286,7 @@ mod tests {
         for i in 0..=700_000 {
             let t = -f64::from(i) / 1000.0;
             let (got, want) = (exp_neg(t), t.exp());
-            assert!(
-                (got - want).abs() <= 1e-9 * want,
-                "e^{t}: {got} against {want}"
-            );
+            assert!((got - want).abs() <= 1e-9 * want, "e^{t}: {got} against {want}");
         }
     }
 }

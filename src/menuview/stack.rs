@@ -218,9 +218,7 @@ impl State {
     ) {
         // A balloon's reply field sits on the overlay layer: its edit menu goes there too.
         let layer = match kind {
-            MenuKind::Edit {
-                editor: crate::caret::Editor::NotifyReply,
-            } => self.layers.overlay,
+            MenuKind::Edit { editor: crate::caret::Editor::NotifyReply } => self.layers.overlay,
             MenuKind::LockPower(_) => self.layers.lock,
             _ => self.layers.menu,
         };
@@ -240,12 +238,7 @@ impl State {
             MenuAnimation::Slide => Some(Opening::Unroll(match self.menus.last() {
                 Some(parent) if depth > 0 => UnrollFrom::beside(
                     rect,
-                    Rect::new(
-                        parent.x,
-                        parent.y,
-                        parent.layout.width,
-                        parent.layout.height,
-                    ),
+                    Rect::new(parent.x, parent.y, parent.layout.width, parent.layout.height),
                 ),
                 _ if from == MenuFrom::Bar => unroll_from_bar(self.bar_placement(&output).edge),
                 _ => {
@@ -254,11 +247,7 @@ impl State {
                 }
             })),
         };
-        let key = PopupKey::Menu {
-            depth,
-            rect,
-            output: output.clone(),
-        };
+        let key = PopupKey::Menu { depth, rect, output: output.clone() };
         let reclaimed = crate::popupfade::reclaim(self, &key).filter(|_| opening.is_some());
         if let Some(at) = reclaimed {
             opening = Some(Opening::Fade);
@@ -404,19 +393,12 @@ impl State {
             return;
         };
         let (w, h) = (m.layout.width, m.layout.height);
-        let left = matches!(
-            m.kind,
-            MenuKind::Documents {
-                grows_left: true,
-                ..
-            }
-        );
+        let left = matches!(m.kind, MenuKind::Documents { grows_left: true, .. });
         let x = if left { old.right() - w } else { old.x };
         let x = x.min(usable.right() - w).max(usable.x);
         let y = crate::recentdocs::keep_bottom(old.y, old.height, h, usable);
         (m.x, m.y) = (x, y);
-        self.scene
-            .set_position(m.tree, x + m.shift.0, y + m.shift.1);
+        self.scene.set_position(m.tree, x + m.shift.0, y + m.shift.1);
     }
 
     pub(super) fn entry_items(
@@ -448,16 +430,11 @@ impl State {
     }
 
     pub(super) fn submenu_open_for(&self, depth: usize, row: usize) -> bool {
-        self.menus
-            .get(depth + 1)
-            .is_some_and(|m| m.parent_row == Some(row))
+        self.menus.get(depth + 1).is_some_and(|m| m.parent_row == Some(row))
     }
 
     pub(super) fn is_tray_menu(&self, depth: usize) -> bool {
-        matches!(
-            self.menus.get(depth).map(|m| &m.kind),
-            Some(MenuKind::Tray { .. })
-        )
+        matches!(self.menus.get(depth).map(|m| &m.kind), Some(MenuKind::Tray { .. }))
     }
 
     pub(super) fn row_opens_submenu(&self, depth: usize, idx: usize) -> bool {
@@ -540,22 +517,9 @@ impl State {
         };
         let dock = self.config.theme.taskbar_shape().start_menu;
         let p = self.bar_placement(&output);
-        let start = Rect::new(
-            p.shown.x + start.x,
-            p.shown.y + start.y,
-            start.width,
-            start.height,
-        );
+        let start = Rect::new(p.shown.x + start.x, p.shown.y + start.y, start.width, start.height);
         let at = start_menu_at(dock, &p, start, (layout.width, layout.height), area);
-        self.push_menu(
-            0,
-            at,
-            layout,
-            items,
-            output,
-            MenuKind::Entries(entries),
-            MenuFrom::Bar,
-        );
+        self.push_menu(0, at, layout, items, output, MenuKind::Entries(entries), MenuFrom::Bar);
         if let Some(m) = self.menus.first_mut() {
             m.shadow_floor = start_menu_shadow_floor(dock, &p);
         }
@@ -639,10 +603,7 @@ impl State {
     }
 
     pub(super) fn close_topmost_menu(&mut self) {
-        if self
-            .start_renaming()
-            .is_some_and(|d| d + 1 == self.menus.len())
-        {
+        if self.start_renaming().is_some_and(|d| d + 1 == self.menus.len()) {
             self.commit_start_rename();
         }
         self.start_drag_menus_closed(self.menus.len().saturating_sub(1));
@@ -692,10 +653,7 @@ impl State {
         let menus = &self.menus;
         let rect_of = |m: &Menu| Rect::new(m.x, m.y, m.layout.width, m.layout.height);
         let first = menus.first()?;
-        let all = menus
-            .iter()
-            .skip(1)
-            .fold(rect_of(first), |u, m| u.union(&rect_of(m)));
+        let all = menus.iter().skip(1).fold(rect_of(first), |u, m| u.union(&rect_of(m)));
         let name = first.name.clone().unwrap_or_else(|| stack_name(first));
         let mut tree = Tree::new(access::titled(Role::Window, all, &name));
         let (mut up, mut rows, mut focus) = (ROOT, Vec::new(), ROOT);
@@ -721,10 +679,8 @@ impl State {
                 n.set_label(name.as_str());
             }
             for (row, &id) in ids.iter().enumerate() {
-                let greyed = matches!(
-                    m.items.get(row),
-                    Some(MenuItem::Entry { enabled: false, .. })
-                );
+                let greyed =
+                    matches!(m.items.get(row), Some(MenuItem::Entry { enabled: false, .. }));
                 if let Some(why) = m.kind.tip(row).filter(|_| greyed)
                     && let Some(n) = tree.get_mut(id)
                 {
@@ -771,8 +727,7 @@ impl State {
                 let size = (m.layout.width + reach, m.layout.height + reach);
                 let Unroll { shift, clip } = Unroll::at(from, size, t);
                 m.shift = if done { (0, 0) } else { shift };
-                self.scene
-                    .set_position(m.tree, m.x + m.shift.0, m.y + m.shift.1);
+                self.scene.set_position(m.tree, m.x + m.shift.0, m.y + m.shift.1);
                 self.scene.set_clip(
                     m.tree,
                     (!done).then(|| {

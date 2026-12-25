@@ -108,24 +108,15 @@ impl JxlCodec {
 }
 
 fn candidates() -> Vec<PathBuf> {
-    let beside = std::env::current_exe()
-        .ok()
-        .and_then(|exe| Some(exe.parent()?.join(LIBRARY)));
-    beside
-        .into_iter()
-        .chain([Path::new(INSTALLED).join(LIBRARY)])
-        .collect()
+    let beside = std::env::current_exe().ok().and_then(|exe| Some(exe.parent()?.join(LIBRARY)));
+    beside.into_iter().chain([Path::new(INSTALLED).join(LIBRARY)]).collect()
 }
 
 /// `path: why`, or `why` alone when the loader's message already starts with the path (a missing
 /// file's does).
 fn tried_line(path: &Path, why: String) -> String {
     let shown = path.display().to_string();
-    if why.starts_with(&shown) {
-        why
-    } else {
-        format!("{shown}: {why}")
-    }
+    if why.starts_with(&shown) { why } else { format!("{shown}: {why}") }
 }
 
 fn open(path: &Path) -> Result<EncodeFn, String> {
@@ -170,14 +161,10 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let fake = dir.join(LIBRARY);
         std::fs::write(&fake, b"not an ELF").unwrap();
-        let Err(why) = open(&fake) else {
-            panic!("a text file is not a library")
-        };
+        let Err(why) = open(&fake) else { panic!("a text file is not a library") };
         assert!(why.contains(&*fake.to_string_lossy()), "{why}");
         let missing = dir.join("missing.so");
-        let Err(why) = open(&missing) else {
-            panic!("no file")
-        };
+        let Err(why) = open(&missing) else { panic!("no file") };
         assert!(why.contains("No such file"), "{why}");
         let line = tried_line(&missing, why);
         assert_eq!(

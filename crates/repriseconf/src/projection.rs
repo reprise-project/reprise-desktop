@@ -87,16 +87,9 @@ impl Screen {
         let Some(m) = self.modes.get(i) else {
             return (0, 0);
         };
-        let (w, h) = if self.turned {
-            (m.height, m.width)
-        } else {
-            (m.width, m.height)
-        };
+        let (w, h) = if self.turned { (m.height, m.width) } else { (m.width, m.height) };
         let s = if scale > 0.0 { scale } else { 1.0 };
-        (
-            (f64::from(w) / s).round() as i32,
-            (f64::from(h) / s).round() as i32,
-        )
+        ((f64::from(w) / s).round() as i32, (f64::from(h) / s).round() as i32)
     }
 
     /// The mode it goes back to: its home's when it lists it, else its usual one.
@@ -125,20 +118,14 @@ impl Screen {
     }
 
     fn off(&self) -> Want {
-        Want {
-            enabled: false,
-            mode: None,
-            ..self.keep()
-        }
+        Want { enabled: false, mode: None, ..self.keep() }
     }
 }
 
 /// The display Extend lines the others up from: the primary one when connected, else the first.
 /// A duplicate copies it while it is on, else the first display on.
 fn source(screens: &[Screen], primary: Option<&str>) -> usize {
-    primary
-        .and_then(|p| screens.iter().position(|s| s.name == p))
-        .unwrap_or(0)
+    primary.and_then(|p| screens.iter().position(|s| s.name == p)).unwrap_or(0)
 }
 
 /// What `screens` show now: one on is `Only` it, two or more on at one top-left `Duplicate`,
@@ -148,9 +135,7 @@ pub fn current(screens: &[Screen]) -> Projection {
     match on.as_slice() {
         [one] => Projection::Only(*one),
         [first, rest @ ..]
-            if rest
-                .iter()
-                .all(|&i| screens[i].position == screens[*first].position) =>
+            if rest.iter().all(|&i| screens[i].position == screens[*first].position) =>
         {
             Projection::Duplicate
         }
@@ -167,11 +152,7 @@ pub fn common_mode(screens: &[Screen]) -> Option<Vec<usize>> {
     let first = screens.first()?;
     let size_of = |m: &Mode| (m.width, m.height);
     let sizes: Vec<(i32, i32)> = (first.modes.iter().map(size_of))
-        .filter(|&z| {
-            screens
-                .iter()
-                .all(|s| s.modes.iter().any(|m| size_of(m) == z))
-        })
+        .filter(|&z| screens.iter().all(|s| s.modes.iter().any(|m| size_of(m) == z)))
         .collect();
     let area = |&(w, h): &(i32, i32)| (i64::from(w) * i64::from(h), w);
     let fits = |&(w, h): &(i32, i32)| {
@@ -188,11 +169,7 @@ pub fn common_mode(screens: &[Screen]) -> Option<Vec<usize>> {
             .count()
     };
     let shared_hz = (first.modes.iter().filter(|m| at(m)).map(hz))
-        .filter(|&z| {
-            screens
-                .iter()
-                .all(|s| s.modes.iter().any(|m| at(m) && hz(m) == z))
-        })
+        .filter(|&z| screens.iter().all(|s| s.modes.iter().any(|m| at(m) && hz(m) == z)))
         .max_by_key(|&z| (preferring(z), z));
     let pick = |s: &Screen| {
         (s.modes.iter().enumerate())
@@ -263,9 +240,7 @@ pub fn plan(screens: &[Screen], primary: Option<&str>, p: Projection) -> Option<
                 (screens.iter().enumerate())
                     .map(|(i, o)| Want {
                         enabled: true,
-                        mode: common
-                            .as_ref()
-                            .map_or_else(|| o.usual_mode(), |c| Some(c[i])),
+                        mode: common.as_ref().map_or_else(|| o.usual_mode(), |c| Some(c[i])),
                         position: at,
                         scale: s.scale,
                     })
@@ -318,12 +293,7 @@ mod tests {
     use super::*;
 
     fn mode(width: i32, height: i32, refresh_mhz: i32, preferred: bool) -> Mode {
-        Mode {
-            width,
-            height,
-            refresh_mhz,
-            preferred,
-        }
+        Mode { width, height, refresh_mhz, preferred }
     }
 
     /// A laptop panel at 2560x1600 (scale 1.25) and a projector that tops out at 1920x1080,
@@ -386,15 +356,11 @@ mod tests {
     /// Two monitors that list many sizes past their own, the first preferring a small one.
     fn wide_lists() -> Vec<Screen> {
         let list = |own: (i32, i32)| {
-            [
-                (5120, 2160, 50_000),
-                (1920, 1080, 60_000),
-                (1440, 900, 59_901),
-            ]
-            .into_iter()
-            .chain([(1280, 800, 59_810)])
-            .map(|(w, h, r)| mode(w, h, r, (w, h) == own))
-            .collect()
+            [(5120, 2160, 50_000), (1920, 1080, 60_000), (1440, 900, 59_901)]
+                .into_iter()
+                .chain([(1280, 800, 59_810)])
+                .map(|(w, h, r)| mode(w, h, r, (w, h) == own))
+                .collect()
         };
         let screen = |name: &str, own: (i32, i32), current, x| Screen {
             name: name.into(),
@@ -406,10 +372,7 @@ mod tests {
             turned: false,
             home: Home::default(),
         };
-        vec![
-            screen("Virtual-1", (1280, 800), 1, 0),
-            screen("Virtual-2", (0, 0), 2, 1920),
-        ]
+        vec![screen("Virtual-1", (1280, 800), 1, 0), screen("Virtual-2", (0, 0), 2, 1920)]
     }
 
     fn pins() -> Vec<OutputConfig> {
@@ -475,18 +438,8 @@ mod tests {
         assert_eq!(
             plan,
             vec![
-                Want {
-                    enabled: true,
-                    mode: Some(1),
-                    position: (2048, 0),
-                    scale: 1.0,
-                },
-                Want {
-                    enabled: true,
-                    mode: Some(0),
-                    position: (2048, 0),
-                    scale: 1.0,
-                },
+                Want { enabled: true, mode: Some(1), position: (2048, 0), scale: 1.0 },
+                Want { enabled: true, mode: Some(0), position: (2048, 0), scale: 1.0 },
             ]
         );
     }
@@ -498,11 +451,7 @@ mod tests {
         s[0].current = None;
         let plan = plan(&s, Some("eDP-1"), Projection::Duplicate).unwrap();
         assert_eq!((plan[0].position, plan[1].position), ((2048, 0), (2048, 0)));
-        assert_eq!(
-            (plan[0].scale, plan[1].scale),
-            (1.0, 1.0),
-            "HDMI-A-1's scale"
-        );
+        assert_eq!((plan[0].scale, plan[1].scale), (1.0, 1.0), "HDMI-A-1's scale");
     }
 
     #[test]
@@ -524,9 +473,7 @@ mod tests {
         s[1].position = (0, 0);
         let plan = plan(&s, Some("eDP-1"), Projection::Extend).unwrap();
         assert_eq!(
-            plan.iter()
-                .map(|w| (w.mode, w.position))
-                .collect::<Vec<_>>(),
+            plan.iter().map(|w| (w.mode, w.position)).collect::<Vec<_>>(),
             vec![(Some(0), (0, 0)), (Some(0), (2560, 0))]
         );
     }
@@ -535,30 +482,22 @@ mod tests {
     fn duplicate_takes_the_largest_common_size_inside_each_displays_own_mode() {
         let s = wide_lists();
         let common = common_mode(&s).unwrap();
-        let sizes: Vec<_> = (common.iter().zip(&s))
-            .map(|(&i, s)| (s.modes[i].width, s.modes[i].height))
-            .collect();
+        let sizes: Vec<_> =
+            (common.iter().zip(&s)).map(|(&i, s)| (s.modes[i].width, s.modes[i].height)).collect();
         assert_eq!(sizes, [(1440, 900), (1440, 900)], "not 5120x2160");
     }
 
     #[test]
     fn with_no_common_size_inside_both_duplicate_takes_the_smallest_and_a_shared_refresh() {
         let mut s = pair();
-        s[0].modes = vec![
-            mode(1280, 800, 60_000, true),
-            mode(1920, 1080, 59_940, false),
-        ];
+        s[0].modes = vec![mode(1280, 800, 60_000, true), mode(1920, 1080, 59_940, false)];
         s[0].current = Some(0);
         s[1].modes = vec![
             mode(1920, 1080, 75_000, true),
             mode(1920, 1080, 60_000, false),
             mode(2560, 1440, 60_000, false),
         ];
-        assert_eq!(
-            common_mode(&s),
-            Some(vec![1, 1]),
-            "1920x1080 at 60 Hz on both"
-        );
+        assert_eq!(common_mode(&s), Some(vec![1, 1]), "1920x1080 at 60 Hz on both");
     }
 
     #[test]
@@ -584,10 +523,7 @@ mod tests {
         run(&mut s, &back);
         assert_eq!(
             picked(&s),
-            [
-                Some((1920, 1080, (0, 0), 1.0)),
-                Some((1440, 900, (1920, 0), 1.0))
-            ]
+            [Some((1920, 1080, (0, 0), 1.0)), Some((1440, 900, (1920, 0), 1.0))]
         );
     }
 
@@ -602,13 +538,7 @@ mod tests {
         run(&mut s, &dup);
         let back = plan(&s, None, Projection::Extend).unwrap();
         run(&mut s, &back);
-        assert_eq!(
-            picked(&s),
-            [
-                Some((1280, 800, (0, 0), 1.0)),
-                Some((1440, 900, (0, 800), 1.0))
-            ]
-        );
+        assert_eq!(picked(&s), [Some((1280, 800, (0, 0), 1.0)), Some((1440, 900, (0, 800), 1.0))]);
     }
 
     #[test]
@@ -619,11 +549,7 @@ mod tests {
         run(&mut s, &dup);
         let back = plan(&s, Some("HDMI-A-1"), Projection::Extend).unwrap();
         assert_eq!((back[0].position, back[1].position), ((1920, 0), (0, 0)));
-        assert_eq!(
-            (back[0].mode, back[0].scale),
-            (Some(0), 1.25),
-            "its own mode"
-        );
+        assert_eq!((back[0].mode, back[0].scale), (Some(0), 1.25), "its own mode");
     }
 
     #[test]

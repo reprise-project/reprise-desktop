@@ -19,18 +19,10 @@ pub(super) fn tree_rows(groups: &[Group]) -> (Vec<TreeRow>, Vec<Option<usize>>) 
     let mut rows = Vec::new();
     let mut map = Vec::new();
     for g in groups {
-        rows.push(TreeRow::Folder {
-            name: g.name.clone(),
-            open: false,
-            icon: None,
-        });
+        rows.push(TreeRow::Folder { name: g.name.clone(), open: false, icon: None });
         map.push(None);
         for (&i, name) in g.apps.iter().zip(&g.names) {
-            rows.push(TreeRow::App {
-                name: name.clone(),
-                icon: None,
-                depth: 1,
-            });
+            rows.push(TreeRow::App { name: name.clone(), icon: None, depth: 1 });
             map.push(Some(i));
         }
     }
@@ -75,8 +67,7 @@ pub(super) fn unread(
 
 /// Whether `icon` is a stand-in for one still decoding.
 fn blank(icon: &Option<Canvas>) -> bool {
-    icon.as_ref()
-        .is_some_and(|c| c.pixels.iter().all(|&p| p == 0))
+    icon.as_ref().is_some_and(|c| c.pixels.iter().all(|&p| p == 0))
 }
 
 fn shows_stand_in(m: &StartPanel) -> bool {
@@ -223,17 +214,13 @@ impl State {
         }
         let old = std::mem::replace(&mut v.places, places);
         let new = &v.places;
-        v.model.relist_places(rows, |i| {
-            reprisekit::selection::follow(&old, new, i, |_| true)
-        });
+        v.model.relist_places(rows, |i| reprisekit::selection::follow(&old, new, i, |_| true));
         let popup = matches!(
             self.menus.first().map(|m| &m.kind),
             Some(crate::menuview::MenuKind::Documents { dirs: false, .. })
         );
-        let anchor = old
-            .iter()
-            .find(|e| e.opens_submenu())
-            .and_then(|e| new.iter().position(|n| n == e));
+        let anchor =
+            old.iter().find(|e| e.opens_submenu()).and_then(|e| new.iter().position(|n| n == e));
         self.redraw_start_panel();
         if popup {
             match anchor.and_then(|i| self.start_spot_rect(Spot::Place(i))) {
@@ -251,10 +238,8 @@ impl State {
             return;
         };
         let browser = (self.mime_lists.get()).default_app(BROWSER_TYPE, &self.app_index);
-        self.launches.browser = browser
-            .map(|i| &self.app_index[i])
-            .filter(|a| a.shown)
-            .map(|a| a.id.clone());
+        self.launches.browser =
+            browser.map(|i| &self.app_index[i]).filter(|a| a.shown).map(|a| a.id.clone());
         let State {
             start_panel,
             launches,
@@ -323,12 +308,7 @@ impl State {
         let Some(scale) = self.start_panel_scale() else {
             return;
         };
-        let State {
-            start_panel,
-            icons,
-            app_index,
-            ..
-        } = self;
+        let State { start_panel, icons, app_index, .. } = self;
         let Some(v) = start_panel.as_mut() else {
             return;
         };
@@ -346,12 +326,7 @@ impl State {
         let Some(scale) = self.start_panel_scale() else {
             return;
         };
-        let State {
-            start_panel,
-            app_index,
-            icons,
-            ..
-        } = self;
+        let State { start_panel, app_index, icons, .. } = self;
         let Some(v) = start_panel.as_mut() else {
             return;
         };
@@ -387,12 +362,7 @@ impl State {
 
     /// `file` also lists the search results again, so their file rows pick their icon names again.
     pub(super) fn refill_start_icons(&mut self, scale: i32, file: bool) {
-        let State {
-            start_panel,
-            app_index,
-            icons,
-            ..
-        } = self;
+        let State { start_panel, app_index, icons, .. } = self;
         let Some(v) = start_panel.as_mut() else {
             return;
         };
@@ -411,9 +381,7 @@ impl State {
                 icon.clone_from(&folder);
             }
         }
-        refill_tree(&mut v.model.tree, &v.tree_apps, |i| {
-            app_icon(icons, &app_index[i], px)
-        });
+        refill_tree(&mut v.model.tree, &v.tree_apps, |i| app_icon(icons, &app_index[i], px));
         let px = place_px(&v.model, scale);
         for (row, e) in v.model.places.iter_mut().zip(&v.places) {
             if let MenuEntry::Item { icon, .. } = e {
@@ -463,15 +431,7 @@ impl State {
         let Some(scale) = self.start_panel_scale() else {
             return;
         };
-        let State {
-            start_panel,
-            app_index,
-            icons,
-            config,
-            recent,
-            jump_pins,
-            ..
-        } = self;
+        let State { start_panel, app_index, icons, config, recent, jump_pins, .. } = self;
         let Some(v) = start_panel.as_mut() else {
             return;
         };
@@ -499,11 +459,10 @@ impl State {
                 let px = v.model.icon_px(SMALL_ICON, scale);
                 let rows = jump_sections(icons, e, (files, fresh.1), px);
                 v.model.jump_files = files.len();
-                v.model
-                    .relist_jump(rows, |i| match i.checked_sub(old_files.len()) {
-                        None => reprisekit::selection::follow(old_files, files, i, |_| true),
-                        Some(task) => Some(files.len() + task),
-                    });
+                v.model.relist_jump(rows, |i| match i.checked_sub(old_files.len()) {
+                    None => reprisekit::selection::follow(old_files, files, i, |_| true),
+                    Some(task) => Some(files.len() + task),
+                });
             }
             let row = match k.checked_sub(v.model.pinned.len()) {
                 None => v.model.pinned.get_mut(k),

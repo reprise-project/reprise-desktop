@@ -103,8 +103,7 @@ impl Pick {
         let f = self.input.filters.get(self.dlg.filter()).cloned();
         let tree = MimeTree::shared();
         move |i: &reprisefs::listing::Item| {
-            f.as_ref()
-                .is_none_or(|f| crate::filters::keeps(f, i, &tree))
+            f.as_ref().is_none_or(|f| crate::filters::keeps(f, i, &tree))
         }
     }
 
@@ -127,17 +126,11 @@ impl Pick {
             .map(|f| choices::choice_answers(&self.input.choices, f))
             .unwrap_or_default();
         *self.out.lock().unwrap() = Output {
-            paths: paths
-                .iter()
-                .map(|p| p.as_os_str().as_bytes().to_vec())
-                .collect(),
+            paths: paths.iter().map(|p| p.as_os_str().as_bytes().to_vec()).collect(),
             filter: (!self.input.filters.is_empty()).then(|| self.dlg.filter()),
             choices,
         };
-        Reply {
-            quit: true,
-            ..Default::default()
-        }
+        Reply { quit: true, ..Default::default() }
     }
 
     fn dress_box(&mut self, ctx: &Ctx) {
@@ -154,10 +147,7 @@ impl Pick {
         ctx: &mut Ctx,
     ) -> Reply {
         let (buttons, default) = if yes_no {
-            (
-                vec![reprisekit::kit_tr!("yes"), reprisekit::kit_tr!("no")],
-                1,
-            )
+            (vec![reprisekit::kit_tr!("yes"), reprisekit::kit_tr!("no")], 1)
         } else {
             (vec![reprisekit::kit_tr!("ok")], 0)
         };
@@ -171,12 +161,8 @@ impl Pick {
         };
         self.dress_box(ctx);
         let sound = repriseapp::sound::Event::of_box_icon(icon);
-        self.msg = Some((
-            MsgBox::new(self.input.title.clone(), fields)
-                .sounding(sound)
-                .armed(),
-            replace,
-        ));
+        self.msg =
+            Some((MsgBox::new(self.input.title.clone(), fields).sounding(sound).armed(), replace));
         Reply::redraw_all()
     }
 
@@ -233,10 +219,7 @@ impl App for Pick {
     }
 
     fn children(&self) -> Vec<repriseapp::Child> {
-        self.msg
-            .iter()
-            .map(|(m, _)| m.child(MSGBOX, &self.text, &self.forms))
-            .collect()
+        self.msg.iter().map(|(m, _)| m.child(MSGBOX, &self.text, &self.forms)).collect()
     }
 
     fn event(&mut self, win: WinId, ev: Event, ctx: &mut Ctx) -> Reply {
@@ -263,8 +246,7 @@ impl App for Pick {
             return Reply::none();
         }
         let keep = self.keep_owned();
-        self.host
-            .ensure_listed(&mut self.dlg, &mut ctx.icons, &keep);
+        self.host.ensure_listed(&mut self.dlg, &mut ctx.icons, &keep);
         let step = self.host.event(
             &mut self.dlg,
             &ev,
@@ -275,10 +257,9 @@ impl App for Pick {
         );
         self.host.follow_view(&mut self.dlg, &mut ctx.icons);
         let reply = match step {
-            Step::Closed | Step::Out(FileEvent::Cancel) => Reply {
-                quit: true,
-                ..Default::default()
-            },
+            Step::Closed | Step::Out(FileEvent::Cancel) => {
+                Reply { quit: true, ..Default::default() }
+            }
             Step::Redraw => Reply::redraw(),
             Step::Resize => Reply::resize(),
             Step::Refit => Reply::refit(),
@@ -322,16 +303,7 @@ impl App for Pick {
         }
         let r = self.client();
         let forms = ctx.forms();
-        self.dlg.draw(
-            c,
-            &ctx.text,
-            &Paint {
-                s: 1,
-                ..forms.paint()
-            },
-            r,
-            forms.fonts.size_px,
-        );
+        self.dlg.draw(c, &ctx.text, &Paint { s: 1, ..forms.paint() }, r, forms.fonts.size_px);
     }
 }
 
@@ -353,10 +325,7 @@ impl repriseapp::Extended for Pick {
     }
 
     fn drop_file_dialog(&mut self, win: WinId) -> Option<FileDrop<'_>> {
-        (win == MAIN).then_some(FileDrop {
-            dlg: &mut self.dlg,
-            host: &mut self.host,
-        })
+        (win == MAIN).then_some(FileDrop { dlg: &mut self.dlg, host: &mut self.host })
     }
 
     fn access(&mut self, win: WinId, tree: &mut Tree, ctx: &Ctx) {
@@ -367,8 +336,7 @@ impl repriseapp::Extended for Pick {
             return;
         }
         let r = self.client();
-        self.dlg
-            .access(tree, r, &ctx.text, ctx.forms().fonts.size_px);
+        self.dlg.access(tree, r, &ctx.text, ctx.forms().fonts.size_px);
     }
 }
 
@@ -394,10 +362,7 @@ fn add_choices(dlg: &mut FileDlg, cs: &[choices::Choice], text: &TextRenderer, p
     if cs.is_empty() {
         return;
     }
-    let labels = choices::Labels::Column {
-        x: filedlg::ROW_LABEL_X,
-        taken: dlg.label_keys(),
-    };
+    let labels = choices::Labels::Column { x: filedlg::ROW_LABEL_X, taken: dlg.label_keys() };
     let (items, bottom) = choices::labelled_rows(
         cs,
         (filedlg::FIELD_X, filedlg::EXTRA_Y),
@@ -407,10 +372,7 @@ fn add_choices(dlg: &mut FileDlg, cs: &[choices::Choice], text: &TextRenderer, p
         px,
         reprisekit::theme::TextUnits::ONE,
     );
-    dlg.set_extra(
-        form::Form::new(items),
-        bottom - filedlg::EXTRA_Y + EXTRA_PAD,
-    );
+    dlg.set_extra(form::Form::new(items), bottom - filedlg::EXTRA_Y + EXTRA_PAD);
 }
 
 pub fn run_dialog() {
@@ -445,11 +407,7 @@ pub fn run_dialog() {
             fields,
             forms.text,
         ),
-        false => host.open(
-            Path::new(OsStr::from_bytes(&input.start)),
-            fields,
-            forms.text,
-        ),
+        false => host.open(Path::new(OsStr::from_bytes(&input.start)), fields, forms.text),
     };
     if kind == Kind::SaveFiles {
         dlg.set_saves();
@@ -533,24 +491,12 @@ mod tests {
     fn a_suggested_name_saves_as_one_file_in_the_folder_shown() {
         use zbus::Variant;
         let t = tmp("one-name");
-        for name in [
-            r"\\nas\public\x.txt",
-            r#""\\nas\public\x.txt""#,
-            r#""a" "b""#,
-            "*.txt",
-            "~",
-        ] {
-            let file = [
-                t.join("sub").as_os_str().as_bytes(),
-                b"/",
-                name.as_bytes(),
-                b"\0",
-            ]
-            .concat();
-            for (key, value) in [
-                ("current_name", Variant::from(name)),
-                ("current_file", Variant::new(file)),
-            ] {
+        for name in [r"\\nas\public\x.txt", r#""\\nas\public\x.txt""#, r#""a" "b""#, "*.txt", "~"] {
+            let file =
+                [t.join("sub").as_os_str().as_bytes(), b"/", name.as_bytes(), b"\0"].concat();
+            for (key, value) in
+                [("current_name", Variant::from(name)), ("current_file", Variant::new(file))]
+            {
                 let options = std::collections::HashMap::from([(key.to_string(), value)]);
                 let mut d = dlg();
                 d.set_file_name(&crate::filechooser::start_name(&options).0);
@@ -583,12 +529,7 @@ mod tests {
     fn enter_saves_only_once_the_dialog_has_had_the_keyboard_for_its_wait() {
         use repriseapp::{KeyInput, Mods};
         const RETURN: u32 = 0xff0d;
-        let key = || KeyInput {
-            sym: RETURN,
-            utf8: None,
-            mods: Mods::default(),
-            edit: None,
-        };
+        let key = || KeyInput { sym: RETURN, utf8: None, mods: Mods::default(), edit: None };
         let t = tmp("armed");
         let forms = Theme::default();
         let mut host = Host::default();
@@ -602,10 +543,7 @@ mod tests {
         };
         let mut dlg = host.open(&t, fields, forms.text);
         dlg.set_file_name("new.txt");
-        let input = Input {
-            kind: Some(Kind::Save),
-            ..Default::default()
-        };
+        let input = Input { kind: Some(Kind::Save), ..Default::default() };
         let mut pick = Pick {
             input,
             kind: Kind::Save,
@@ -620,10 +558,7 @@ mod tests {
         let mut ctx = crate::dialog::test_ctx(100);
         pick.event(MAIN, Event::Focus(true), &mut ctx);
         let early = pick.event(MAIN, Event::Key(key()), &mut ctx);
-        assert!(
-            !early.quit,
-            "Enter right after the dialog maps saves nothing"
-        );
+        assert!(!early.quit, "Enter right after the dialog maps saves nothing");
         assert!(pick.out.lock().unwrap().paths.is_empty());
         pick.event(MAIN, Event::KeyUp(key()), &mut ctx);
         pick.arm.focused(Instant::now() - form::CONSENT_ARM);
@@ -711,19 +646,8 @@ mod tests {
         let mods = Mods::default();
         let left = repriseapp::BTN_LEFT;
         let click = [
-            Event::Pointer(PointerInput::Press {
-                x,
-                y,
-                button: left,
-                time: 0,
-                mods,
-            }),
-            Event::Pointer(PointerInput::Release {
-                x,
-                y,
-                button: left,
-                mods,
-            }),
+            Event::Pointer(PointerInput::Press { x, y, button: left, time: 0, mods }),
+            Event::Pointer(PointerInput::Release { x, y, button: left, mods }),
         ];
         let mut deliver = |pick: &mut Pick, evs: &[Event]| {
             evs.iter()
@@ -771,10 +695,7 @@ mod tests {
         let paste = Event::Key(KeyInput {
             sym: 'v' as u32,
             utf8: None,
-            mods: Mods {
-                ctrl: true,
-                ..Default::default()
-            },
+            mods: Mods { ctrl: true, ..Default::default() },
             edit: Some(reprisekit::textedit::EditKey::Paste),
         });
         let menu = Event::Pointer(PointerInput::Press {
@@ -785,14 +706,8 @@ mod tests {
             mods: Mods::default(),
         });
         assert!(!pick.holds_back(MAIN, &Event::Focus(true)));
-        assert!(
-            pick.holds_back(MAIN, &paste),
-            "Ctrl+V asks for no clipboard"
-        );
-        assert!(
-            pick.holds_back(MAIN, &menu),
-            "a right press opens no edit menu"
-        );
+        assert!(pick.holds_back(MAIN, &paste), "Ctrl+V asks for no clipboard");
+        assert!(pick.holds_back(MAIN, &menu), "a right press opens no edit menu");
         assert!(pick.holds_back(MAIN, &Event::Pasted("x".into())));
         pick.arm.focused(Instant::now() - form::CONSENT_ARM);
         assert!(!pick.holds_back(MAIN, &Event::Pasted("x".into())));
@@ -802,10 +717,7 @@ mod tests {
     #[test]
     fn a_call_without_filters_shows_all_files() {
         assert_eq!(type_rows(&Input::default()), vec!["All Files"]);
-        let folder = Input {
-            folder_mode: true,
-            ..Default::default()
-        };
+        let folder = Input { folder_mode: true, ..Default::default() };
         assert!(type_rows(&folder).is_empty());
     }
 
@@ -853,14 +765,7 @@ mod tests {
         }
         let mut h = host(&t);
         assert_eq!(
-            decide(
-                Kind::Open,
-                false,
-                &mut h,
-                &dlg(),
-                &["locked/a.txt".into()],
-                &[]
-            ),
+            decide(Kind::Open, false, &mut h, &dlg(), &["locked/a.txt".into()], &[]),
             Decision::Done(vec![t.join("locked/a.txt")])
         );
     }
@@ -892,10 +797,8 @@ mod tests {
                 Pattern::Glob("*.[hH][tT][mM]".into()),
             ],
         };
-        let mime = Filter {
-            label: "Text".into(),
-            patterns: vec![Pattern::Mime("text/plain".into())],
-        };
+        let mime =
+            Filter { label: "Text".into(), patterns: vec![Pattern::Mime("text/plain".into())] };
         let mut d = dlg_with(vec![page.label.clone(), mime.label.clone()]);
         d.set_type_patterns([&page, &mime].map(globs).to_vec());
         assert_eq!(
@@ -923,14 +826,7 @@ mod tests {
         );
         let fits = "c".repeat(255);
         assert_eq!(
-            decide(
-                Kind::Save,
-                false,
-                &mut h,
-                &dlg(),
-                std::slice::from_ref(&fits),
-                &[]
-            ),
+            decide(Kind::Save, false, &mut h, &dlg(), std::slice::from_ref(&fits), &[]),
             Decision::Done(vec![t.join(fits)])
         );
         std::fs::remove_dir_all(&t).ok();
@@ -941,14 +837,7 @@ mod tests {
         let t = tmp("save-one");
         let mut h = host(&t);
         assert_eq!(
-            decide(
-                Kind::Save,
-                false,
-                &mut h,
-                &dlg(),
-                &["new.txt".into(), "a.txt".into()],
-                &[]
-            ),
+            decide(Kind::Save, false, &mut h, &dlg(), &["new.txt".into(), "a.txt".into()], &[]),
             Decision::Error("Type one file name.".into())
         );
         std::fs::remove_dir_all(&t).ok();

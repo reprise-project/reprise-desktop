@@ -33,24 +33,16 @@ impl Handled {
     pub fn all(abi: i64) -> Handled {
         let mut fs = 0;
         // EXECUTE through MAKE_SYM, then REFER, TRUNCATE, IOCTL_DEV and RESOLVE_UNIX.
-        for (since, bits) in [
-            (1, (1 << 13) - 1),
-            (2, 1 << 13),
-            (3, 1 << 14),
-            (5, 1 << 15),
-            (9, 1 << 16),
-        ] {
+        for (since, bits) in
+            [(1, (1 << 13) - 1), (2, 1 << 13), (3, 1 << 14), (5, 1 << 15), (9, 1 << 16)]
+        {
             if abi >= since {
                 fs |= bits;
             }
         }
         Handled {
             fs,
-            net: if abi >= 4 {
-                ACCESS_NET_BIND_TCP | ACCESS_NET_CONNECT_TCP
-            } else {
-                0
-            },
+            net: if abi >= 4 { ACCESS_NET_BIND_TCP | ACCESS_NET_CONNECT_TCP } else { 0 },
             // ABSTRACT_UNIX_SOCKET and SIGNAL.
             scoped: if abi >= 6 { 0b11 } else { 0 },
         }
@@ -106,10 +98,7 @@ impl Ruleset {
 
     /// Grants the fs rights `access` back beneath `dir`, which may be an `O_PATH` descriptor.
     pub fn add_rule(&self, dir: impl AsFd, access: u64) -> io::Result<()> {
-        let attr = PathBeneathAttr {
-            allowed_access: access,
-            parent_fd: dir.as_fd().as_raw_fd(),
-        };
+        let attr = PathBeneathAttr { allowed_access: access, parent_fd: dir.as_fd().as_raw_fd() };
         // SAFETY: attr is live for the call; the kernel reads the packed struct; no flags.
         let r = unsafe {
             libc::syscall(
@@ -150,22 +139,8 @@ mod tests {
         assert_eq!(Handled::all(0), Handled::default());
         assert_eq!(Handled::all(1).fs, 0x1fff);
         assert_eq!(Handled::all(3).fs, 0x7fff);
-        assert_eq!(
-            Handled::all(4),
-            Handled {
-                fs: 0x7fff,
-                net: 3,
-                scoped: 0
-            }
-        );
-        assert_eq!(
-            Handled::all(6),
-            Handled {
-                fs: 0xffff,
-                net: 3,
-                scoped: 3
-            }
-        );
+        assert_eq!(Handled::all(4), Handled { fs: 0x7fff, net: 3, scoped: 0 });
+        assert_eq!(Handled::all(6), Handled { fs: 0xffff, net: 3, scoped: 3 });
         assert_eq!(Handled::all(9).fs, 0x1_ffff);
         assert_eq!(Handled::all(12), Handled::all(9));
     }
@@ -184,9 +159,7 @@ mod tests {
             crate::no_new_privs().unwrap();
             let rules = Ruleset::new(Handled::all(abi())).unwrap();
             let dir = std::fs::File::open(&src).unwrap();
-            rules
-                .add_rule(&dir, ACCESS_FS_READ_FILE | ACCESS_FS_READ_DIR)
-                .unwrap();
+            rules.add_rule(&dir, ACCESS_FS_READ_FILE | ACCESS_FS_READ_DIR).unwrap();
             rules.restrict_self().unwrap();
             assert!(std::fs::read(format!("{src}/landlock.rs")).is_ok());
             assert!(std::fs::read_dir(&src).is_ok());

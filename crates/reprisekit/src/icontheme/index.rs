@@ -107,22 +107,11 @@ pub(super) fn parse_index(theme_dir: &Path) -> (Vec<String>, Vec<DirEntry>) {
         };
         let threshold = num("Threshold").unwrap_or(2);
         let (min, max) = match kind {
-            DirKind::Scalable => (
-                num("MinSize").unwrap_or(size),
-                num("MaxSize").unwrap_or(size),
-            ),
+            DirKind::Scalable => (num("MinSize").unwrap_or(size), num("MaxSize").unwrap_or(size)),
             DirKind::Threshold => (size - threshold, size + threshold),
             DirKind::Fixed => (size, size),
         };
-        dirs.push(DirEntry {
-            path: PathBuf::from(name),
-            size,
-            scale,
-            kind,
-            min,
-            max,
-            threshold,
-        });
+        dirs.push(DirEntry { path: PathBuf::from(name), size, scale, kind, min, max, threshold });
     }
     (inherits, dirs)
 }

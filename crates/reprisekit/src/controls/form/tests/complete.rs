@@ -18,21 +18,14 @@ fn run_form(history: &[&str]) -> Form {
     let mut combo = Combo::new(history, 0, 8);
     let first = history.first().copied().unwrap_or_default();
     combo.edit = Some(TextEdit::new(first.to_string(), !history.is_empty()));
-    let field = Field {
-        label: "&Open:".into(),
-        combo,
-    };
+    let field = Field { label: "&Open:".into(), combo };
     let mut form = dlgtemplate::field_form(&lay, None, field, &buttons, 0);
     form.set_completion(FIELD, PathComplete::new(Scope::Shell));
     form
 }
 
 fn line(f: &mut Form) -> String {
-    f.completion_mut()
-        .expect("a completed field")
-        .1
-        .text()
-        .to_string()
+    f.completion_mut().expect("a completed field").1.text().to_string()
 }
 
 fn focused(f: &Form) -> Option<&'static str> {
@@ -51,16 +44,9 @@ fn listed() -> Form {
     typed(&mut f, "~/Do");
     let (pc, e) = f.completion_mut().unwrap();
     let want = pc.take_want().expect("the typed folder is asked for");
-    let entries = [
-        ("Documents", true),
-        ("Downloads", true),
-        ("Docs.txt", false),
-    ]
-    .map(|(n, dir)| Entry {
-        name: n.into(),
-        dir,
-    })
-    .to_vec();
+    let entries = [("Documents", true), ("Downloads", true), ("Docs.txt", false)]
+        .map(|(n, dir)| Entry { name: n.into(), dir })
+        .to_vec();
     pc.set_listing(e, &want, entries);
     f
 }
@@ -69,16 +55,9 @@ fn listed() -> Form {
 fn a_field_form_types_into_its_editable_combo_and_its_keys_step_the_history() {
     let mut f = run_form(&["notepad", "calc"]);
     assert_eq!(focused(&f), Some(FIELD), "the field opens with the focus");
-    assert_eq!(
-        f.key(Key::Down),
-        Event::Changed(FIELD),
-        "Down steps the history"
-    );
+    assert_eq!(f.key(Key::Down), Event::Changed(FIELD), "Down steps the history");
     assert_eq!(line(&mut f), "calc");
-    assert_eq!(
-        f.key(Key::Edit(EditKey::Insert("x".into()))),
-        Event::Changed(FIELD)
-    );
+    assert_eq!(f.key(Key::Edit(EditKey::Insert("x".into()))), Event::Changed(FIELD));
     assert_eq!(f.key(Key::Space), Event::Changed(FIELD), "Space types");
     assert_eq!(line(&mut f), "x ", "typing replaced the selected command");
     assert_eq!(f.key(Key::Tab { back: false }), Event::Redraw);
@@ -92,10 +71,7 @@ fn a_field_form_types_into_its_editable_combo_and_its_keys_step_the_history() {
 fn a_typed_paths_list_lies_under_the_field_and_takes_its_keys_and_presses() {
     let mut f = listed();
     let field = f.rect(FIELD).unwrap();
-    let row = (
-        field.x + 10,
-        field.bottom() + 1 + f.controls().combo_row / 2,
-    );
+    let row = (field.x + 10, field.bottom() + 1 + f.controls().combo_row / 2);
     let hit = at(&f, row.0, row.1).expect("the list");
     assert_eq!(hit.part, Part::Completion(Some(0)));
     assert_eq!(f.key(Key::Down), Event::Redraw, "the list takes Down");
@@ -119,26 +95,11 @@ fn the_pointer_lights_the_typed_paths_row_under_it() {
     let y = field.bottom() + 1 + f.controls().combo_row + f.controls().combo_row / 2;
     let hit = at(&f, x, y).expect("the list");
     assert_eq!(hit.part, Part::Completion(Some(1)));
-    assert_eq!(
-        f.motion(x, y, Some(hit)),
-        Event::Redraw,
-        "the second row lights"
-    );
-    assert_eq!(
-        combo_of(&f).complete.as_ref().and_then(|pc| pc.hot()),
-        Some(1)
-    );
-    assert_eq!(
-        f.motion(x, y + 1, Some(hit)),
-        Event::None,
-        "the same row again"
-    );
+    assert_eq!(f.motion(x, y, Some(hit)), Event::Redraw, "the second row lights");
+    assert_eq!(combo_of(&f).complete.as_ref().and_then(|pc| pc.hot()), Some(1));
+    assert_eq!(f.motion(x, y + 1, Some(hit)), Event::None, "the same row again");
     let typed = line(&mut f);
-    assert_eq!(
-        f.key(Key::Enter),
-        Event::Default,
-        "Enter goes to what was typed"
-    );
+    assert_eq!(f.key(Key::Enter), Event::Default, "Enter goes to what was typed");
     assert_eq!(line(&mut f), typed);
 }
 
@@ -152,11 +113,7 @@ fn a_typed_paths_list_reads_out_and_draws_under_the_field() {
         .filter(|(_, n)| n.role() == Role::ListBoxOption)
         .filter_map(|(_, n)| n.label())
         .collect();
-    assert_eq!(
-        rows,
-        ["Documents/", "Downloads/", "Docs.txt"],
-        "folders first"
-    );
+    assert_eq!(rows, ["Documents/", "Downloads/", "Docs.txt"], "folders first");
 
     let theme = Theme::default();
     let mut c = Canvas::new(347, 179);
@@ -169,10 +126,7 @@ fn a_typed_paths_list_reads_out_and_draws_under_the_field() {
         "the list lies on the dialog's face under the field"
     );
     let h = crate::pins::fnv(&c);
-    crate::pins::check(
-        "form/field_completion",
-        &[("two folders and a file".into(), h)],
-    );
+    crate::pins::check("form/field_completion", &[("two folders and a file".into(), h)]);
 }
 
 fn combo_of(f: &Form) -> &Combo {
@@ -203,19 +157,12 @@ fn the_fields_text_takes_presses_sweeps_double_clicks_and_right_and_middle_press
     f.key(Key::Drop);
     assert!(combo_of(&f).open.is_some());
     assert_eq!(f.click(Some(on(&f, end))), Event::Redraw);
-    assert_eq!(
-        combo_of(&f).open,
-        None,
-        "a press on the field closes the list"
-    );
+    assert_eq!(combo_of(&f).open, None, "a press on the field closes the list");
     f.release();
     let h = on(&f, end);
     assert_eq!(h.part, Part::Edit(7), "past the text is its end");
     assert_eq!(f.click(Some(h)), Event::Redraw);
-    assert_eq!(
-        (edit_of(&f).caret(), edit_of(&f).has_selection()),
-        (7, false)
-    );
+    assert_eq!((edit_of(&f).caret(), edit_of(&f).has_selection()), (7, false));
     f.release();
 
     assert_eq!(f.shift_click(Some(on(&f, start))), Event::Redraw);
@@ -234,11 +181,7 @@ fn the_fields_text_takes_presses_sweeps_double_clicks_and_right_and_middle_press
     f.release();
 
     assert_eq!(f.double_click(Some(on(&f, note))), Event::Redraw);
-    assert_eq!(
-        edit_of(&f).selected_text(),
-        "notepad",
-        "a double click picks the word"
-    );
+    assert_eq!(edit_of(&f).selected_text(), "notepad", "a double click picks the word");
 
     f.key(Key::Tab { back: false });
     assert_eq!(focused(&f), Some("btn0"));

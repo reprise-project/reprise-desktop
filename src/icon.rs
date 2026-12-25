@@ -99,9 +99,7 @@ pub const STAND_IN: &str = "application-x-executable";
 /// An icon not ready yet shows [`stand_in`] until [`State::decode_wanted_icons`] lands it and the
 /// surface draws again.
 pub fn unread(icons: &mut IconCache, name: &str, px: i32) -> Option<Arc<Canvas>> {
-    icons
-        .get_unread(name, px)
-        .unwrap_or_else(|| stand_in(icons, name, px))
+    icons.get_unread(name, px).unwrap_or_else(|| stand_in(icons, name, px))
 }
 
 /// A name still decoding shows its stand-in, and one that decodes at no size gives way to the next.
@@ -269,9 +267,7 @@ impl State {
             return;
         }
         jobs.home_out = true;
-        let batch: Vec<_> = (jobs.home)
-            .drain(..jobs.home.len().min(THEME_JOB))
-            .collect();
+        let batch: Vec<_> = (jobs.home).drain(..jobs.home.len().min(THEME_JOB)).collect();
         let (theme, scale) = (self.icons.theme(), self.icons.scale());
         self.spawn_fs_job(move || {
             let art = load_theme_icons(&theme, batch, scale, reprisekit::icontheme::load_icon);
@@ -303,9 +299,8 @@ impl State {
             let path = std::path::Path::new(&file);
             let art: Vec<(i32, Option<Canvas>)> = (sizes.into_iter())
                 .map(|px| {
-                    let icon = guarded(&file, px, || {
-                        reprisekit::icontheme::decode_file(path, px, scale)
-                    });
+                    let icon =
+                        guarded(&file, px, || reprisekit::icontheme::decode_file(path, px, scale));
                     (px, icon)
                 })
                 .collect();
@@ -315,9 +310,8 @@ impl State {
 
     fn icon_decoded(&mut self, file: String, art: Vec<(i32, Option<Canvas>)>, scale: i32) {
         let asked = self.icon_jobs.decoding.remove(&file).unwrap_or_default();
-        let late: Vec<i32> = (asked.into_iter())
-            .filter(|px| !art.iter().any(|(p, _)| p == px))
-            .collect();
+        let late: Vec<i32> =
+            (asked.into_iter()).filter(|px| !art.iter().any(|(p, _)| p == px)).collect();
         let puts = art.iter().map(|(px, c)| (file.clone(), *px, c.clone()));
         self.icons.put_files_at(puts.collect(), scale);
         let landed = art.into_iter().map(|(px, c)| (file.clone(), px, c));
@@ -419,12 +413,8 @@ impl State {
             let app = w.entry_app(&self.app_index);
             (keys.iter()).any(|k| named == Some(k) || app_wears(&self.app_index, &app, k))
         };
-        let wearing: Vec<WindowId> = self
-            .windows
-            .iter()
-            .filter(|w| wears(w))
-            .map(|w| w.id)
-            .collect();
+        let wearing: Vec<WindowId> =
+            self.windows.iter().filter(|w| wears(w)).map(|w| w.id).collect();
         if wearing.is_empty() {
             return;
         }
@@ -619,11 +609,7 @@ pub(crate) mod tests {
         assert_eq!(waiting(&mut icons, app).as_deref(), Some(file));
         assert_eq!(waiting(&mut icons, "org.example.Unknown"), None);
         icons.put_file(file, 16, Some(Canvas::new(16, 16)));
-        assert_eq!(
-            waiting(&mut icons, app),
-            None,
-            "a landed file is not waited on"
-        );
+        assert_eq!(waiting(&mut icons, app), None, "a landed file is not waited on");
     }
 
     #[test]
@@ -676,9 +662,7 @@ pub(crate) mod tests {
         icons.put_icons(&theme, vec![("love".into(), 16, Some(Canvas::new(16, 16)))]);
         let win = h.state.win(id).unwrap();
         assert_eq!(
-            window_icon_waiting(&mut icons, &index, win, 16)
-                .1
-                .as_deref(),
+            window_icon_waiting(&mut icons, &index, win, 16).1.as_deref(),
             Some(giraffe),
             "a theme's own `love` picture is no icon of the program"
         );
@@ -719,10 +703,7 @@ pub(crate) mod tests {
         let program = icons.get_unread(STAND_IN, 16).flatten().unwrap();
         for name in [None, Some("no-such-icon")] {
             let got = crate::taskbarview::quick_icon(&mut icons, name, 16);
-            assert!(
-                got.is_some_and(|c| Arc::ptr_eq(&c, &program)),
-                "{name:?} shows {STAND_IN}"
-            );
+            assert!(got.is_some_and(|c| Arc::ptr_eq(&c, &program)), "{name:?} shows {STAND_IN}");
         }
     }
 
@@ -746,27 +727,15 @@ pub(crate) mod tests {
         let bar = h.state.bars[0].tree;
         h.state.toggle_start(bar);
         let blank = help_icon(&h).expect("a stand-in in the icon's place");
-        assert!(
-            blank.pixels.iter().all(|&p| p == 0),
-            "the stand-in is blank"
-        );
+        assert!(blank.pixels.iter().all(|&p| p == 0), "the stand-in is blank");
         h.dispatch();
-        assert!(
-            h.state.icon_jobs.decoding.contains_key("help-browser"),
-            "a job decodes it"
-        );
+        assert!(h.state.icon_jobs.decoding.contains_key("help-browser"), "a job decodes it");
         crate::backend::take_asks();
         land(&mut h);
-        assert!(
-            help_icon(&h).is_some_and(|c| red(&c)),
-            "the row took the icon"
-        );
+        assert!(help_icon(&h).is_some_and(|c| red(&c)), "the row took the icon");
         let asked = crate::backend::take_asks();
         assert!(!asked.is_empty(), "the landing asks for a frame");
-        assert!(
-            asked.iter().all(|(o, _)| o == "TEST-1"),
-            "only the menu's output: {asked:?}"
-        );
+        assert!(asked.iter().all(|(o, _)| o == "TEST-1"), "only the menu's output: {asked:?}");
         std::fs::remove_dir_all(&root).unwrap();
     }
 
@@ -783,12 +752,7 @@ pub(crate) mod tests {
         let t = h.map_toplevel(&mut c, "lettered", 200, 100);
         let px = h.state.config.theme.icon_size();
         let icon = |h: &mut crate::harness::Harness| {
-            let State {
-                windows,
-                icons,
-                app_index,
-                ..
-            } = &mut h.state;
+            let State { windows, icons, app_index, .. } = &mut h.state;
             let win = windows.iter().find(|w| w.id == t.id).unwrap();
             window_icon_waiting(icons, app_index, win, px)
         };
@@ -849,11 +813,8 @@ pub(crate) mod tests {
         let root = super::svg_theme(&[STAND_IN], &[]);
         let mut h = two_outputs("classic", &root);
         let _tray = crate::tray::headless(&mut h.state);
-        let item = crate::tray::TrayItem {
-            id: "probe".into(),
-            key: "probe".into(),
-            ..Default::default()
-        };
+        let item =
+            crate::tray::TrayItem { id: "probe".into(), key: "probe".into(), ..Default::default() };
         h.state.tray.as_mut().unwrap().hidden.push(item.clone());
         let bar = h.state.bars[0].tree;
         crate::trayflyout::chevron_press(&mut h.state, bar, crate::input::BTN_LEFT, None);
@@ -888,13 +849,9 @@ pub(crate) mod tests {
         let row = |h: &crate::harness::Harness| {
             let m = &h.state.launcher.as_ref().expect("the launcher").model;
             let at = (m.list.items.iter()).position(|n| n == "notes.zzq");
-            at.and_then(|i| m.icons[i].clone())
-                .expect("the file row's icon")
+            at.and_then(|i| m.icons[i].clone()).expect("the file row's icon")
         };
-        assert!(
-            row(&h).pixels.iter().all(|&p| p == 0),
-            "the stand-in is blank"
-        );
+        assert!(row(&h).pixels.iter().all(|&p| p == 0), "the stand-in is blank");
         crate::backend::take_asks();
         land(&mut h);
         assert!(red(&row(&h)), "the file row took the icon once it landed");
@@ -935,10 +892,7 @@ pub(crate) mod tests {
         );
         let home = h.state.icons.get_unread("user-home", 16).flatten();
         assert!(home.is_some_and(|c| red(&c)), "its batch landed");
-        assert!(
-            h.state.icons.take_wanted().is_empty(),
-            "nothing waits on it"
-        );
+        assert!(h.state.icons.take_wanted().is_empty(), "nothing waits on it");
         std::fs::remove_dir_all(&root).unwrap();
     }
 
@@ -952,10 +906,7 @@ pub(crate) mod tests {
         assert!(help_icon(&h).is_some_and(|c| c.pixels.iter().all(|&p| p == 0)));
         h.dispatch();
         assert!(h.state.icon_jobs.decoding.is_empty(), "no job holds it");
-        assert!(
-            help_icon(&h).is_some_and(|c| red(&c)),
-            "the row took the icon"
-        );
+        assert!(help_icon(&h).is_some_and(|c| red(&c)), "the row took the icon");
         std::fs::remove_dir_all(&root).unwrap();
     }
 
@@ -974,20 +925,10 @@ pub(crate) mod tests {
         );
         assert_eq!(
             start,
-            [
-                ("/srv/a.png".to_string(), vec![16, 32]),
-                ("/srv/b.png".to_string(), vec![16])
-            ]
+            [("/srv/a.png".to_string(), vec![16, 32]), ("/srv/b.png".to_string(), vec![16])]
         );
-        let again = plan_decodes(
-            &mut decoding,
-            vec![w("/srv/a.png", 48), w("/srv/a.png", 16)],
-        );
+        let again = plan_decodes(&mut decoding, vec![w("/srv/a.png", 48), w("/srv/a.png", 16)]);
         assert!(again.is_empty(), "a decoding file starts no second job");
-        assert_eq!(
-            decoding["/srv/a.png"],
-            [16, 32, 48],
-            "the late size waits for the first job"
-        );
+        assert_eq!(decoding["/srv/a.png"], [16, 32, 48], "the late size waits for the first job");
     }
 }

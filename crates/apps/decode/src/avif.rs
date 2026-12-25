@@ -116,15 +116,11 @@ fn decode<D: Decoder>(
     let frame_limit = u32::try_from(pixel_bytes / 4).unwrap_or(u32::MAX).max(1);
     let open = || open(frame_limit);
     let mut px = zeroed(w as usize * h as usize * 4)?;
-    let mut out = Out {
-        px: &mut px,
-        width: w as usize,
-        height: h as usize,
-    };
+    let mut out = Out { px: &mut px, width: w as usize, height: h as usize };
     match &avif.alpha {
-        Some(alpha) => each_picture(alpha, open, deadline, (w, h), |pic, at| {
-            write_alpha(&mut out, pic, at)
-        })?,
+        Some(alpha) => {
+            each_picture(alpha, open, deadline, (w, h), |pic, at| write_alpha(&mut out, pic, at))?
+        }
         None => out.px.iter_mut().skip(3).step_by(4).for_each(|a| *a = 255),
     }
     let mut turn: Option<Turn> = None;
@@ -133,21 +129,10 @@ fn decode<D: Decoder>(
             turn = Some(Turn::of(&avif, pic)?);
         }
         let turn = turn.as_ref().ok_or(Refused::Broken)?;
-        write_colour(
-            &mut out,
-            pic,
-            at,
-            turn,
-            avif.premultiplied && avif.alpha.is_some(),
-        );
+        write_colour(&mut out, pic, at, turn, avif.premultiplied && avif.alpha.is_some());
         Ok(())
     })?;
-    let mut rgba = Rgba {
-        width: w,
-        height: h,
-        px,
-        profile: None,
-    };
+    let mut rgba = Rgba { width: w, height: h, px, profile: None };
     for t in &avif.transforms {
         rgba = transform(rgba, *t)?;
     }
@@ -175,12 +160,7 @@ fn each_picture<D: Decoder>(
             }
             put(&pic, (0, 0))
         }
-        Image::Grid {
-            cols,
-            rows,
-            size: (gw, gh),
-            tiles,
-        } => {
+        Image::Grid { cols, rows, size: (gw, gh), tiles } => {
             if (*gw, *gh) != size {
                 return Err(Refused::Broken);
             }
@@ -237,9 +217,7 @@ impl Turn {
             8 => Matrix::YCgCo,
             9 | 10 => Matrix::Ycc(0.2627, 0.0593),
             12 | 13 => {
-                let (p, w) = rgb
-                    .clone()
-                    .unwrap_or((JxlPrimaries::SRGB, JxlWhitePoint::D65));
+                let (p, w) = rgb.clone().unwrap_or((JxlPrimaries::SRGB, JxlWhitePoint::D65));
                 match crate::colour::rgb_to_xyz(p.to_xy_coords(), w.to_xy_coords()) {
                     Some(m) => Matrix::Ycc(m[1][0] as f32, m[1][2] as f32),
                     None => Matrix::Ycc(0.299, 0.114),
@@ -275,43 +253,23 @@ impl Turn {
             Some(t) if t.max != DEEP => Some(t.at_max(DEEP, 1.0)?),
             other => other,
         };
-        Ok(Turn {
-            matrix,
-            full_range: nclx.full_range,
-            to_srgb,
-        })
+        Ok(Turn { matrix, full_range: nclx.full_range, to_srgb })
     }
 }
 
 /// None for BT.709 (sRGB's), unspecified and ones not named.
 fn primaries(code: u16) -> Option<(JxlPrimaries, JxlWhitePoint)> {
-    let c = |rx, ry, gx, gy, bx, by| JxlPrimaries::Chromaticities {
-        rx,
-        ry,
-        gx,
-        gy,
-        bx,
-        by,
-    };
-    let illuminant_c = JxlWhitePoint::Chromaticity {
-        wx: 0.310,
-        wy: 0.316,
-    };
+    let c = |rx, ry, gx, gy, bx, by| JxlPrimaries::Chromaticities { rx, ry, gx, gy, bx, by };
+    let illuminant_c = JxlWhitePoint::Chromaticity { wx: 0.310, wy: 0.316 };
     Some(match code {
         4 => (c(0.67, 0.33, 0.21, 0.71, 0.14, 0.08), illuminant_c),
         5 => (c(0.64, 0.33, 0.29, 0.60, 0.15, 0.06), JxlWhitePoint::D65),
-        6 | 7 => (
-            c(0.630, 0.340, 0.310, 0.595, 0.155, 0.070),
-            JxlWhitePoint::D65,
-        ),
+        6 | 7 => (c(0.630, 0.340, 0.310, 0.595, 0.155, 0.070), JxlWhitePoint::D65),
         8 => (c(0.681, 0.319, 0.243, 0.692, 0.145, 0.049), illuminant_c),
         9 => (JxlPrimaries::BT2100, JxlWhitePoint::D65),
         11 => (JxlPrimaries::P3, JxlWhitePoint::DCI),
         12 => (JxlPrimaries::P3, JxlWhitePoint::D65),
-        22 => (
-            c(0.630, 0.340, 0.295, 0.605, 0.155, 0.077),
-            JxlWhitePoint::D65,
-        ),
+        22 => (c(0.630, 0.340, 0.295, 0.605, 0.155, 0.077), JxlWhitePoint::D65),
         _ => return None,
     })
 }
@@ -439,18 +397,12 @@ fn write_alpha(
     (x0, y0): (usize, usize),
 ) -> Result<(), Refused> {
     let (pw, ph) = pic.size();
-    let (w, h) = (
-        (pw as usize).min(out.width - x0),
-        (ph as usize).min(out.height - y0),
-    );
+    let (w, h) = ((pw as usize).min(out.width - x0), (ph as usize).min(out.height - y0));
     let bpc = pic.bpc();
     let max = ((1u32 << bpc) - 1) as f32;
     let k = (1u32 << (bpc - 8)) as f32;
-    let (off, scale) = if pic.nclx().full_range {
-        (0.0, 255.0 / max)
-    } else {
-        (16.0 * k, 255.0 / (219.0 * k))
-    };
+    let (off, scale) =
+        if pic.nclx().full_range { (0.0, 255.0 / max) } else { (16.0 * k, 255.0 / (219.0 * k)) };
     let planes = pic.planes();
     for y in 0..h {
         for x in 0..w {
@@ -502,12 +454,7 @@ fn transform(rgba: Rgba, t: Transform) -> Result<Rgba, Refused> {
             });
         }
     }
-    Ok(Rgba {
-        width: rgba.width,
-        height: rgba.height,
-        px,
-        profile: rgba.profile,
-    })
+    Ok(Rgba { width: rgba.width, height: rgba.height, px, profile: rgba.profile })
 }
 
 fn zeroed(n: usize) -> Result<Vec<u8>, Refused> {
@@ -678,12 +625,7 @@ impl Frame for Picture {
                 matrix: s.mtrx as u16,
                 full_range: s.color_range != 0,
             },
-            None => Nclx {
-                primaries: 2,
-                transfer: 2,
-                matrix: 2,
-                full_range: false,
-            },
+            None => Nclx { primaries: 2, transfer: 2, matrix: 2, full_range: false },
         }
     }
 
@@ -732,29 +674,19 @@ mod tests {
     fn rgba_of(rgb: &[[u16; 3]], bits: u8) -> Vec<u8> {
         let max = f64::from((1u32 << bits) - 1);
         let to8 = |v: u16| (f64::from(v) * 255.0 / max).round() as u8;
-        rgb.iter()
-            .flat_map(|p| [to8(p[0]), to8(p[1]), to8(p[2]), 255])
-            .collect()
+        rgb.iter().flat_map(|p| [to8(p[0]), to8(p[1]), to8(p[2]), 255]).collect()
     }
 
     fn off(a: &[u8], b: &[u8]) -> u8 {
         assert_eq!(a.len(), b.len());
-        a.iter()
-            .zip(b)
-            .map(|(x, y)| x.abs_diff(*y))
-            .max()
-            .unwrap_or(0)
+        a.iter().zip(b).map(|(x, y)| x.abs_diff(*y)).max().unwrap_or(0)
     }
 
     /// Away from the edges of [`blocks`], where upsampled chroma mixes two blocks.
     fn off_inside(a: &[u8], b: &[u8], w: usize) -> u8 {
         let inside =
             |i: &usize| (2..6).contains(&(i / 4 % w % 8)) && (2..6).contains(&(i / 4 / w % 8));
-        (0..a.len())
-            .filter(inside)
-            .map(|i| a[i].abs_diff(b[i]))
-            .max()
-            .unwrap_or(0)
+        (0..a.len()).filter(inside).map(|i| a[i].abs_diff(b[i])).max().unwrap_or(0)
     }
 
     /// `w`x`h` RGB in 8x8 blocks of one colour each, so subsampled chroma holds them inside.
@@ -805,10 +737,7 @@ mod tests {
 
     #[test]
     fn a_422_picture_and_a_grey_one_decode() {
-        let c = Coding {
-            sampling: ChromaSampling::Cs422,
-            ..Coding::EXACT
-        };
+        let c = Coding { sampling: ChromaSampling::Cs422, ..Coding::EXACT };
         let rgb = blocks(32, 16, 8);
         let file = single(av1_rgb(32, 16, &rgb, c), vec![ispe(32, 16)]);
         let got = off_inside(&decoded(&file).px, &rgba_of(&rgb, 8), 32);
@@ -822,11 +751,7 @@ mod tests {
 
     #[test]
     fn the_sequence_headers_colour_holds_without_colr() {
-        let c = Coding {
-            full_range: false,
-            cicp: (1, 13, 1),
-            ..Coding::EXACT
-        };
+        let c = Coding { full_range: false, cicp: (1, 13, 1), ..Coding::EXACT };
         let rgb = noise_rgb(16, 16, 8);
         let file = single(av1_rgb(16, 16, &rgb, c), vec![ispe(16, 16)]);
         let got = off(&decoded(&file).px, &rgba_of(&rgb, 8));
@@ -875,14 +800,7 @@ mod tests {
     fn ravifs_files_decode() {
         let (w, h) = (40, 30);
         let rgba: Vec<u8> = (0..w * h)
-            .flat_map(|i| {
-                [
-                    (i % w * 6) as u8,
-                    (i / w * 8) as u8,
-                    90,
-                    (255 - i % 200) as u8,
-                ]
-            })
+            .flat_map(|i| [(i % w * 6) as u8, (i / w * 8) as u8, 90, (255 - i % 200) as u8])
             .collect();
         for ten in [false, true] {
             let p = decoded(&ravif(w, h, &rgba, ten));
@@ -912,10 +830,7 @@ mod tests {
                 [p.px[i], p.px[i + 1], p.px[i + 2]].map(|v| v > 128)
             };
             let (mx, my) = (p.width - 1, p.height - 1);
-            (
-                (p.width, p.height),
-                [at(0, 0), at(mx, 0), at(0, my), at(mx, my)],
-            )
+            ((p.width, p.height), [at(0, 0), at(mx, 0), at(0, my), at(mx, my)])
         };
         let (t, f) = (true, false);
         let (red, green, blue, white) = ([t, f, f], [f, t, f], [f, f, t], [t, t, t]);
@@ -973,10 +888,7 @@ mod tests {
             assert!(off(got, &want.map(|v| v as u8)) <= 2, "{corners:?}");
         }
         let short = still(&items, 1, &[(b"dimg", 1, &[2, 3, 4])]);
-        assert_eq!(
-            first_frame(&short, BUDGET, NO_HURRY).err(),
-            Some(Refused::Broken)
-        );
+        assert_eq!(first_frame(&short, BUDGET, NO_HURRY).err(), Some(Refused::Broken));
         items[4].data = grid(2, 2, 70, 40);
         let wide = still(&items, 1, &[(b"dimg", 1, &[2, 3, 4, 5])]);
         assert_eq!(
@@ -1003,11 +915,7 @@ mod tests {
         ];
         let tiles: Vec<u32> = (3..19).collect();
         for &id in &tiles {
-            items.push(Item::av01(
-                id,
-                av1_alpha(4, 4, &[128; 16]),
-                vec![ispe(4, 4)],
-            ));
+            items.push(Item::av01(id, av1_alpha(4, 4, &[128; 16]), vec![ispe(4, 4)]));
         }
         let file = still(&items, 1, &[(b"auxl", 2, &[1]), (b"dimg", 2, &tiles)]);
         let far = Instant::now() + NO_HURRY;
@@ -1020,11 +928,7 @@ mod tests {
     #[test]
     fn a_pq_picture_decodes_to_display_light_in_srgb() {
         // 203 nits is PQ 0.5807; at a brightest pixel of 1000 nits it is 0.203 of white, sRGB 124.
-        let c = Coding {
-            bits: 10,
-            cicp: (9, 16, 9),
-            ..Coding::EXACT
-        };
+        let c = Coding { bits: 10, cicp: (9, 16, 9), ..Coding::EXACT };
         let code = (0.5807 * 1023.0f64).round() as u16;
         let rgb = vec![[code; 3]; 16 * 16];
         let props = vec![ispe(16, 16), nclx(9, 16, 9, true), clli(1000)];
@@ -1063,11 +967,7 @@ mod tests {
         let (got, spent) =
             heapcap::within(usize::MAX, || first_frame(&file, BUDGET, NO_HURRY)).unwrap();
         assert_eq!(got.err(), Some(Refused::Size));
-        assert!(
-            spent.peak < 1 << 20,
-            "nothing of its size was held: {}",
-            spent.peak
-        );
+        assert!(spent.peak < 1 << 20, "nothing of its size was held: {}", spent.peak);
         let data = av1_rgb(512, 512, &noise_rgb(512, 512, 8), Coding::EXACT);
         let lying = single(data, vec![ispe(16, 16)]);
         assert_eq!(
@@ -1079,10 +979,8 @@ mod tests {
 
     #[test]
     fn a_truncated_or_foreign_file_is_unreadable() {
-        let file = single(
-            av1_rgb(32, 32, &noise_rgb(32, 32, 8), Coding::EXACT),
-            vec![ispe(32, 32)],
-        );
+        let file =
+            single(av1_rgb(32, 32, &noise_rgb(32, 32, 8), Coding::EXACT), vec![ispe(32, 32)]);
         for cut in [file.len() - 10, file.len() / 2, 40, 0] {
             assert_eq!(
                 first_frame(&file[..cut], BUDGET, NO_HURRY).err(),
@@ -1093,10 +991,7 @@ mod tests {
         let mut hevc = file.clone();
         let at = hevc.windows(4).position(|w| w == b"av01").unwrap();
         hevc[at..at + 4].copy_from_slice(b"hvc1");
-        assert_eq!(
-            first_frame(&hevc, BUDGET, NO_HURRY).err(),
-            Some(Refused::Broken)
-        );
+        assert_eq!(first_frame(&hevc, BUDGET, NO_HURRY).err(), Some(Refused::Broken));
     }
 
     /// `w`x`w` RGB in 256-pixel squares of one colour each, which codes quickly.
@@ -1119,12 +1014,7 @@ mod tests {
     }
 
     fn heavy_one(w: usize, n: usize) -> (&'static str, Vec<u8>) {
-        let deep = |bits, sampling| Coding {
-            bits,
-            sampling,
-            quantizer: 40,
-            ..Coding::EXACT
-        };
+        let deep = |bits, sampling| Coding { bits, sampling, quantizer: 40, ..Coding::EXACT };
         let picture = |w, c: Coding| av1_rgb(w, w, &squares(w, c.bits), c);
         let side = w as u32;
         match n {
@@ -1140,11 +1030,7 @@ mod tests {
                         picture(w, deep(12, ChromaSampling::Cs444)),
                         vec![ispe(side, side), irot(1)],
                     ),
-                    Item::av01(
-                        2,
-                        av1_alpha(w, w, &alpha),
-                        vec![ispe(side, side), alpha_aux()],
-                    ),
+                    Item::av01(2, av1_alpha(w, w, &alpha), vec![ispe(side, side), alpha_aux()]),
                 ];
                 let refs: [(&[u8; 4], u32, &[u32]); 2] = [(b"auxl", 2, &[1]), (b"prem", 1, &[2])];
                 ("12-bit 4:4:4 with alpha, turned", still(&items, 1, &refs))
@@ -1165,14 +1051,8 @@ mod tests {
                 ("grid", still(&items, 1, &[(b"dimg", 1, &[2, 3, 4, 5])]))
             }
             _ => {
-                let c = Coding {
-                    grain: true,
-                    ..deep(12, ChromaSampling::Cs444)
-                };
-                (
-                    "12-bit 4:4:4 film grain",
-                    single(picture(w, c), vec![ispe(side, side)]),
-                )
+                let c = Coding { grain: true, ..deep(12, ChromaSampling::Cs444) };
+                ("12-bit 4:4:4 film grain", single(picture(w, c), vec![ispe(side, side)]))
             }
         }
     }
@@ -1188,11 +1068,7 @@ mod tests {
             eprintln!("{name}: peak {:.2}x", spent.peak as f64 / budget as f64);
             assert!(got.is_ok(), "{name}: {:?}", got.err());
             assert!(!spent.refused, "{name}");
-            assert!(
-                spent.peak as u64 <= heap_budget(budget),
-                "{name} held {}",
-                spent.peak
-            );
+            assert!(spent.peak as u64 <= heap_budget(budget), "{name} held {}", spent.peak);
         }
     }
 
@@ -1219,10 +1095,7 @@ mod tests {
             let (nth, path) = asked.split_once(' ').unwrap();
             let file = std::fs::read(path).unwrap();
             let refuse = |f| heapcap::within_refusing(usize::MAX, nth.parse().unwrap(), f);
-            match refuse(|| first_frame(&file, SWEEP_BUDGET, NO_HURRY))
-                .unwrap()
-                .0
-            {
+            match refuse(|| first_frame(&file, SWEEP_BUDGET, NO_HURRY)).unwrap().0 {
                 Ok(p) => println!("SWEPT picture {}", hash(&p.px)),
                 Err(e) => println!("SWEPT {e:?}"),
             }
@@ -1244,10 +1117,7 @@ mod tests {
                 // SAFETY: setrlimit is async-signal-safe and reads one rlimit from `core`.
                 unsafe {
                     child.pre_exec(|| {
-                        let core = libc::rlimit {
-                            rlim_cur: 1,
-                            rlim_max: 1,
-                        };
+                        let core = libc::rlimit { rlim_cur: 1, rlim_max: 1 };
                         libc::setrlimit(libc::RLIMIT_CORE, &raw const core);
                         Ok(())
                     })

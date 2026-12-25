@@ -130,10 +130,8 @@ pub fn take_asked_outputs() -> Vec<String> {
 /// On this thread since the last call, sorted, each once.
 #[cfg(test)]
 pub fn take_scene_outputs() -> Vec<String> {
-    let mut on: Vec<String> = (take_asks().into_iter())
-        .filter(|(_, a)| *a == Ask::Scene)
-        .map(|(o, _)| o)
-        .collect();
+    let mut on: Vec<String> =
+        (take_asks().into_iter()).filter(|(_, a)| *a == Ask::Scene).map(|(o, _)| o).collect();
     on.sort();
     on.dedup();
     on
@@ -258,18 +256,16 @@ fn arm_frame(state: &mut State, head: Head, output: &Output, fires: std::time::I
         None => {}
     }
     let wait = fires.saturating_duration_since(std::time::Instant::now());
-    let token = state
-        .handle
-        .insert_source(Timer::from_duration(wait), move |_, _, state| {
-            let output = surface_mut(state, head).map(|s| {
-                s.frame_timer = None;
-                s.output.clone()
-            });
-            if let Some(output) = output {
-                request(state, &output, ask);
-            }
-            TimeoutAction::Drop
+    let token = state.handle.insert_source(Timer::from_duration(wait), move |_, _, state| {
+        let output = surface_mut(state, head).map(|s| {
+            s.frame_timer = None;
+            s.output.clone()
         });
+        if let Some(output) = output {
+            request(state, &output, ask);
+        }
+        TimeoutAction::Drop
+    });
     let Some(s) = surface_mut(state, head) else {
         return;
     };
@@ -336,10 +332,7 @@ pub fn cursor_outputs(state: &State) -> Vec<Output> {
         None => false,
     };
     let outputs = state.scene.outputs().iter();
-    outputs
-        .filter(|o| shown(o) || state.magnifier.zooms(o))
-        .cloned()
-        .collect()
+    outputs.filter(|o| shown(o) || state.magnifier.zooms(o)).cloned().collect()
 }
 
 pub fn schedule_all(state: &mut State, ask: Ask) {

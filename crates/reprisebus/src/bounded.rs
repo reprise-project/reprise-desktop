@@ -215,12 +215,10 @@ impl<'de> Visitor<'de> for ValueVisitor {
     }
 
     fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Value, A::Error> {
-        let sig: Signature = seq
-            .next_element()?
-            .ok_or_else(|| de::Error::invalid_length(0, &self))?;
+        let sig: Signature =
+            seq.next_element()?.ok_or_else(|| de::Error::invalid_length(0, &self))?;
         fn next<'de, T: Deserialize<'de>, A: SeqAccess<'de>>(seq: &mut A) -> Result<T, A::Error> {
-            seq.next_element()?
-                .ok_or_else(|| de::Error::invalid_length(1, &ValueVisitor))
+            seq.next_element()?.ok_or_else(|| de::Error::invalid_length(1, &ValueVisitor))
         }
         let s = &mut seq;
         Ok(match sig {
@@ -325,22 +323,14 @@ mod tests {
     use super::*;
 
     fn signal<B: serde::Serialize + zbus::DynamicType>(body: &B) -> Message {
-        Message::signal("/a", "org.example.A", "Update")
-            .build(body)
-            .unwrap()
+        Message::signal("/a", "org.example.A", "Update").build(body).unwrap()
     }
 
     #[test]
     fn a_body_over_the_cap_is_refused_before_it_is_read() {
-        let body = (
-            "x",
-            HashMap::from([("junk", Variant::from("x".repeat(MAX_BODY)))]),
-        );
+        let body = ("x", HashMap::from([("junk", Variant::from("x".repeat(MAX_BODY)))]));
         let refused = decode::<(String, Dict)>(&signal(&body));
-        assert!(
-            matches!(refused, Err(Refused::TooLarge(n)) if n > MAX_BODY),
-            "{refused:?}"
-        );
+        assert!(matches!(refused, Err(Refused::TooLarge(n)) if n > MAX_BODY), "{refused:?}");
     }
 
     #[test]
@@ -356,10 +346,7 @@ mod tests {
             ("as", Variant::from(vec!["a", "b"])),
             ("meta", Variant::from(inner)),
             ("ay", Variant::from(&[1u8, 2, 3][..])),
-            (
-                "o",
-                Variant::from(zbus::ObjectPath::from_static_str_unchecked("/p")),
-            ),
+            ("o", Variant::from(zbus::ObjectPath::from_static_str_unchecked("/p"))),
         ]);
         let d = decode::<Dict>(&signal(&body)).unwrap();
         assert_eq!(d.get("b").and_then(Value::bool), Some(true));
@@ -394,16 +381,12 @@ mod tests {
         );
         assert_eq!(d.get("many").and_then(Value::strs), Some(&many[..MAX_STRS]));
 
-        let mut entries: HashMap<String, Variant> = (0..MAX_ENTRIES + 5)
-            .map(|i| (format!("n{i}"), Variant::from(i as u32)))
-            .collect();
+        let mut entries: HashMap<String, Variant> =
+            (0..MAX_ENTRIES + 5).map(|i| (format!("n{i}"), Variant::from(i as u32))).collect();
         entries.insert("k".repeat(MAX_KEY + 1), Variant::from(true));
         let d = decode::<Dict>(&signal(&entries)).unwrap();
         assert_eq!(d.iter().count(), MAX_ENTRIES);
-        assert!(
-            d.iter().all(|(k, _)| k.starts_with('n')),
-            "the long key is skipped"
-        );
+        assert!(d.iter().all(|(k, _)| k.starts_with('n')), "the long key is skipped");
     }
 
     /// The peer answers every call with `value`.
@@ -440,10 +423,7 @@ mod tests {
         let art = "x".repeat(MAX_BODY + 1);
         let value = |name: &str| match name {
             "PlaybackStatus" => Some(Variant::from("Playing")),
-            "Metadata" => Some(Variant::from(HashMap::from([(
-                "mpris:artUrl",
-                art.as_str(),
-            )]))),
+            "Metadata" => Some(Variant::from(HashMap::from([("mpris:artUrl", art.as_str())]))),
             _ => None,
         };
         let got = zbus::block_on(async {
@@ -486,10 +466,7 @@ mod tests {
             futures_lite::future::or(read, serve).await
         });
         let d = got.unwrap();
-        assert_eq!(
-            d.get("PlaybackStatus").and_then(Value::str),
-            Some("Playing")
-        );
+        assert_eq!(d.get("PlaybackStatus").and_then(Value::str), Some("Playing"));
         assert_eq!(d.get("Metadata"), Some(&Value::Other), "too large to read");
         assert_eq!(d.get("CanPlay"), None, "a property the peer lacks");
     }

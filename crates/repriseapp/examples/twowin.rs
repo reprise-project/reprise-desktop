@@ -54,35 +54,18 @@ impl App for TwoWin {
 
     fn event(&mut self, win: WinId, ev: Event, _ctx: &mut Ctx) -> Reply {
         match (win, ev) {
-            (MAIN, Event::CloseRequest) => Reply {
-                quit: true,
-                ..Default::default()
-            },
+            (MAIN, Event::CloseRequest) => Reply { quit: true, ..Default::default() },
             (DIALOG, Event::CloseRequest) => {
                 self.open = false;
                 Reply::redraw_all()
             }
-            (
-                MAIN,
-                Event::Pointer(PointerInput::Press {
-                    x,
-                    y,
-                    button: BTN_LEFT,
-                    ..
-                }),
-            ) if open_button().contains(x, y) => {
+            (MAIN, Event::Pointer(PointerInput::Press { x, y, button: BTN_LEFT, .. }))
+                if open_button().contains(x, y) =>
+            {
                 self.open = true;
                 Reply::redraw()
             }
-            (
-                DIALOG,
-                Event::Pointer(PointerInput::Press {
-                    x,
-                    y,
-                    button: BTN_LEFT,
-                    ..
-                }),
-            ) => {
+            (DIALOG, Event::Pointer(PointerInput::Press { x, y, button: BTN_LEFT, .. })) => {
                 let (ok, cancel) = dialog_buttons();
                 if ok.contains(x, y) || cancel.contains(x, y) {
                     self.open = false;
@@ -102,10 +85,7 @@ impl App for TwoWin {
             draw_button(
                 c,
                 &ctx.text,
-                &Paint {
-                    s: 1,
-                    ..ctx.theme.paint()
-                },
+                &Paint { s: 1, ..ctx.theme.paint() },
                 open_button(),
                 "&Dialog...",
                 false,
@@ -119,10 +99,7 @@ impl App for TwoWin {
             draw_button(
                 c,
                 &ctx.text,
-                &Paint {
-                    s: 1,
-                    ..ctx.theme.paint()
-                },
+                &Paint { s: 1, ..ctx.theme.paint() },
                 ok,
                 "OK",
                 true,
@@ -134,10 +111,7 @@ impl App for TwoWin {
             draw_button(
                 c,
                 &ctx.text,
-                &Paint {
-                    s: 1,
-                    ..ctx.theme.paint()
-                },
+                &Paint { s: 1, ..ctx.theme.paint() },
                 cancel,
                 "Cancel",
                 false,

@@ -17,9 +17,8 @@ const NAMED: &str = "application/octet-stream;name=\"";
 const WRITTEN: [&str; 3] = ["image/png", "image/jpeg", "image/gif"];
 
 /// Extensions a picture's name is read without: its data gives it one of its own.
-const EXTENSIONS: [&str; 12] = [
-    "png", "jpg", "jpeg", "jpe", "jfif", "gif", "webp", "avif", "svg", "bmp", "tif", "tiff",
-];
+const EXTENSIONS: [&str; 12] =
+    ["png", "jpg", "jpeg", "jpe", "jfif", "gif", "webp", "avif", "svg", "bmp", "tif", "tiff"];
 
 /// None when there is no picture, or no web link comes with it.
 pub fn mime<S: AsRef<str>>(offered: &[S]) -> Option<&str> {
@@ -212,10 +211,7 @@ mod tests {
     const AVIF: &[u8] = b"\0\0\0\x10ftypavif\0\0\0\0\0\0\0\x0cmdatdata";
 
     fn link(url: &str, title: Option<&str>) -> Dropped {
-        Dropped::Url {
-            url: url.into(),
-            title: title.map(str::to_string),
-        }
+        Dropped::Url { url: url.into(), title: title.map(str::to_string) }
     }
 
     /// The name of a picture with `ext` data dropped as `mime` beside `items`.
@@ -230,10 +226,7 @@ mod tests {
     fn a_picture_is_read_only_beside_a_link_and_as_the_file_the_page_sent_first() {
         let named = "application/octet-stream;name=\"cat.webp\"";
         assert_eq!(mime(&[MOZ_URL, "text/html", named]), Some(named));
-        assert_eq!(
-            mime(&["image/gif", "image/jpeg", "image/png", MOZ_URL]),
-            Some("image/png")
-        );
+        assert_eq!(mime(&["image/gif", "image/jpeg", "image/png", MOZ_URL]), Some("image/png"));
         assert_eq!(mime(&[MOZ_URL, "application/octet-stream"]), None);
         assert_eq!(mime(&[MOZ_URL, "text/html"]), None, "a link");
         assert_eq!(mime(&["image/png"]), None, "no browser's drag");
@@ -258,13 +251,7 @@ mod tests {
 
     #[test]
     fn a_name_loses_what_a_stranger_could_hide_in_it() {
-        let named = |n: &str| {
-            name(
-                &format!("application/octet-stream;name=\"{n}\""),
-                &[],
-                &png(),
-            )
-        };
+        let named = |n: &str| name(&format!("application/octet-stream;name=\"{n}\""), &[], &png());
         assert_eq!(named("../../.ssh/key.png"), "sshkey.png");
         assert_eq!(named(".hidden.png"), "hidden.png");
         assert_eq!(named("--help.png"), "help.png");
@@ -284,10 +271,7 @@ mod tests {
         assert_eq!(named(&[link(up, None)]), "bashrc.png");
         let page = link("https://example.org/gallery", Some("The gallery"));
         assert_eq!(named(&[page]), "The gallery.png");
-        assert_eq!(
-            named(&[link("https://example.org", None)]),
-            "example.org.png"
-        );
+        assert_eq!(named(&[link("https://example.org", None)]), "example.org.png");
         assert_eq!(named(&[]), "Picture.png");
     }
 
@@ -296,10 +280,7 @@ mod tests {
         for written in WRITTEN {
             assert_eq!(mime(&[MOZ_URL, written]), Some(written));
         }
-        assert_eq!(
-            mime(&["image/gif", MOZ_URL, "image/jpeg"]),
-            Some("image/jpeg")
-        );
+        assert_eq!(mime(&["image/gif", MOZ_URL, "image/jpeg"]), Some("image/jpeg"));
     }
 
     #[test]

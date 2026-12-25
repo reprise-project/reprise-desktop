@@ -47,19 +47,12 @@ const BADGE_GAP: i32 = 2;
 
 /// `99+` above 99.
 pub fn badge_text(count: u32) -> String {
-    if count > 99 {
-        "99+".into()
-    } else {
-        count.to_string()
-    }
+    if count > 99 { "99+".into() } else { count.to_string() }
 }
 
 /// Where a badge `badge_w` wide goes on `button`, both device px.
 pub fn badge_at(button: Rect, badge_w: i32, d: i32) -> (i32, i32) {
-    (
-        button.right() - BADGE_INSET * d - badge_w,
-        button.y + BADGE_INSET * d,
-    )
+    (button.right() - BADGE_INSET * d - badge_w, button.y + BADGE_INSET * d)
 }
 
 /// `label` cut short of a badge at `badge_x`, in device px.
@@ -98,9 +91,7 @@ const PAGER_UNDERLINE_GAP: i32 = 3;
 pub fn pager_underline(text: &crate::text::TextRenderer, r: Rect, size_px: u32, d: i32) -> Rect {
     let (w, h) = (PAGER_UNDERLINE.0 * d, PAGER_UNDERLINE.1 * d);
     let base = (text.baseline(r, PAGER_BOLD, size_px)).unwrap_or(r.y + r.height / 2);
-    let y = (base + PAGER_UNDERLINE_GAP * d)
-        .min(r.bottom() - d - h)
-        .max(base);
+    let y = (base + PAGER_UNDERLINE_GAP * d).min(r.bottom() - d - h).max(base);
     Rect::new(r.x + (r.width - w) / 2, y, w, h)
 }
 
@@ -301,10 +292,7 @@ impl TaskbarState {
             || *orb_glow != other.orb_glow;
         let whole_bar = Some(Rect::new(0, 0, to.width, to.height));
         if from.but_task_row() != to.but_task_row() {
-            return StateDamage {
-                start: true,
-                cells: whole_bar,
-            };
+            return StateDamage { start: true, cells: whole_bar };
         }
         let layout = to;
         let whole = *focus != other.focus
@@ -316,10 +304,7 @@ impl TaskbarState {
             || pager.len() != other.pager.len()
             || tray_icons.len() != other.tray_icons.len();
         if whole {
-            return StateDamage {
-                start,
-                cells: whole_bar,
-            };
+            return StateDamage { start, cells: whole_bar };
         }
         let mut cells: Option<Rect> = None;
         let mut add = |r: Option<&Rect>| {
@@ -330,11 +315,7 @@ impl TaskbarState {
         let quick = (0..quick_icons.len())
             .filter(|&i| !icon(&quick_icons[i], &other.quick_icons[i]))
             .chain(moved(*quick_hot, other.quick_hot).into_iter().flatten())
-            .chain(
-                moved(*quick_pressed, other.quick_pressed)
-                    .into_iter()
-                    .flatten(),
-            );
+            .chain(moved(*quick_pressed, other.quick_pressed).into_iter().flatten());
         for i in quick {
             add(layout.quick.get(i));
         }
@@ -370,11 +351,7 @@ impl TaskbarState {
                     || from.stacks.get(i) != to.stacks.get(i)
             })
             .chain(moved(*task_hot, other.task_hot).into_iter().flatten())
-            .chain(
-                moved(*task_pressed, other.task_pressed)
-                    .into_iter()
-                    .flatten(),
-            )
+            .chain(moved(*task_pressed, other.task_pressed).into_iter().flatten())
             .chain(lit.into_iter().flatten());
         for i in changed {
             for k in i.saturating_sub(1)..=i + 1 {
@@ -395,10 +372,7 @@ impl TaskbarState {
         let cell = |changed: bool, r: Option<Rect>| r.filter(|_| changed);
         let rest = [
             cell(*quick_more != other.quick_more, layout.quick_more),
-            cell(
-                *show_desktop_hot != other.show_desktop_hot,
-                layout.show_desktop,
-            ),
+            cell(*show_desktop_hot != other.show_desktop_hot, layout.show_desktop),
             cell(*more != other.more, layout.more),
             cell(*chevron != other.chevron, layout.chevron),
             cell(*clock != other.clock, Some(layout.clock)),
@@ -421,15 +395,9 @@ fn motion_damage(
         st.task_shift.get(i).is_some_and(|&d| d != 0)
             || st.task_fade.get(i).is_some_and(|&l| l < 1.0)
     };
-    let n = [&a.task_shift, &b.task_shift]
-        .map(Vec::len)
-        .into_iter()
-        .max()
-        .unwrap_or(0);
+    let n = [&a.task_shift, &b.task_shift].map(Vec::len).into_iter().max().unwrap_or(0);
     let n = n.max(a.task_fade.len()).max(b.task_fade.len());
-    let mut out: Vec<Rect> = (a.task_ghosts.iter().chain(&b.task_ghosts))
-        .map(|g| g.at)
-        .collect();
+    let mut out: Vec<Rect> = (a.task_ghosts.iter().chain(&b.task_ghosts)).map(|g| g.at).collect();
     if let Some(k) = (0..n).find(|&i| moving(a, i) || moving(b, i)) {
         let one_row =
             |l: &TaskbarLayout| l.along_rects(&l.tasks).windows(2).all(|w| w[0].y == w[1].y);
@@ -512,14 +480,7 @@ pub struct Bands {
 impl Bands {
     /// A turn between row and column drops the first band's width.
     pub fn turned(self, from: Edge, to: Edge) -> Bands {
-        if from.is_side() == to.is_side() {
-            self
-        } else {
-            Bands {
-                first_width: None,
-                ..self
-            }
-        }
+        if from.is_side() == to.is_side() { self } else { Bands { first_width: None, ..self } }
     }
 }
 
@@ -613,12 +574,8 @@ pub struct LabelledButton {
 }
 
 impl LabelledButton {
-    pub const CLASSIC: LabelledButton = LabelledButton {
-        gap: TASK_GAP,
-        icon_x: 10,
-        icon_box: ICON_SIZE,
-        text_x: 30,
-    };
+    pub const CLASSIC: LabelledButton =
+        LabelledButton { gap: TASK_GAP, icon_x: 10, icon_box: ICON_SIZE, text_x: 30 };
 }
 
 /// Px at scale 1. `gap` is before the first cell after the arrow, `well_lead` from the well's edge;
@@ -667,11 +624,7 @@ pub struct ClockBox {
 }
 
 impl ClockBox {
-    pub const CLASSIC: ClockBox = ClockBox {
-        pad: 16,
-        min_width: 0,
-        right: 2,
-    };
+    pub const CLASSIC: ClockBox = ClockBox { pad: 16, min_width: 0, right: 2 };
 }
 
 impl TaskbarShape {
@@ -704,9 +657,7 @@ impl TaskbarShape {
 
     /// None for one line: the bar holds the box only while both lines of its text fit.
     pub fn clock_baselines(&self, bar_height: i32) -> Option<ClockLines> {
-        self.two_line_clock
-            .map(|b| self.grown_lines(b))
-            .filter(|l| bar_height >= l.height)
+        self.two_line_clock.map(|b| self.grown_lines(b)).filter(|l| bar_height >= l.height)
     }
 
     /// Each line [`Self::line_growth`] taller than at 100% text.
@@ -733,16 +684,9 @@ impl TaskbarShape {
         let (first, step, past) = ROW_CLOCK;
         let step = step + self.line_growth;
         let at = |k: i32| first + self.line_growth + k * step;
-        let three = ClockLines {
-            baselines: [at(0), at(2)],
-            height: at(2) + past,
-            weekday: Some(at(1)),
-        };
-        let two = ClockLines {
-            baselines: [at(0), at(1)],
-            height: at(1) + past,
-            weekday: None,
-        };
+        let three =
+            ClockLines { baselines: [at(0), at(2)], height: at(2) + past, weekday: Some(at(1)) };
+        let two = ClockLines { baselines: [at(0), at(1)], height: at(1) + past, weekday: None };
         [three, two].into_iter().find(|l| l.height <= room)
     }
 

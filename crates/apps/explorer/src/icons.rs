@@ -85,12 +85,7 @@ pub struct IconSlot {
 
 impl IconSlot {
     pub fn new(icons: &mut IconCache, pick: Pick, px: i32) -> IconSlot {
-        let mut slot = IconSlot {
-            pick,
-            px,
-            waits: IconWaits::default(),
-            icon: None,
-        };
+        let mut slot = IconSlot { pick, px, waits: IconWaits::default(), icon: None };
         slot.wear(icons);
         slot
     }
@@ -117,11 +112,7 @@ impl IconSlot {
                     |has: &dyn Fn(&str) -> bool| reprisefs::icons::pick_icon(mime.as_deref(), has);
                 picked_icon(waits, icons, px, pick).or_else(|| {
                     let generic = pick(&|_| false);
-                    Some(reprisekit::art::standin::draw(
-                        &[&generic],
-                        px,
-                        icons.scale(),
-                    ))
+                    Some(reprisekit::art::standin::draw(&[&generic], px, icons.scale()))
                 })
             }
         };
@@ -158,10 +149,7 @@ pub fn land_picture(
 /// The [`Pick`] of a file at `path`, typed by its name alone, or of a folder.
 pub fn file_pick(globs: &reprisefs::apps::MimeDb, path: &Path, is_dir: bool) -> Pick {
     let name = path.file_name().map(|n| n.to_string_lossy());
-    Pick::File {
-        mime: name.and_then(|n| globs.mime_of_name(&n)),
-        is_dir,
-    }
+    Pick::File { mime: name.and_then(|n| globs.mime_of_name(&n)), is_dir }
 }
 
 pub fn sheet_folder_icon(icon: &str, has: &dyn Fn(&str) -> bool) -> String {
@@ -186,20 +174,14 @@ mod tests {
         assert_eq!((c.width, c.height, c.scale()), (24, 24, 2));
         assert_eq!(c.device_size(), (48, 48));
         let own = reprisekit::art::standin::draw(&["no-such-icon"], 24, 2);
-        assert!(
-            c.pixels == own.pixels,
-            "the program icon, drawn at 48 device px"
-        );
+        assert!(c.pixels == own.pixels, "the program icon, drawn at 48 device px");
     }
 
     #[test]
     fn a_sheet_shows_the_standard_folder_for_an_icon_the_theme_lacks() {
         let has = |n: &str| n == "folder" || n == "folder-music";
         assert_eq!(sheet_folder_icon("folder-music", &has), "folder-music");
-        assert_eq!(
-            sheet_folder_icon("/icons/tunes.png", &has),
-            "/icons/tunes.png"
-        );
+        assert_eq!(sheet_folder_icon("/icons/tunes.png", &has), "/icons/tunes.png");
         assert_eq!(sheet_folder_icon("folder-elsewhere", &has), "folder");
     }
 

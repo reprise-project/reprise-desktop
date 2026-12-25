@@ -49,9 +49,7 @@ pub fn available(server: &Server) -> bool {
 }
 
 fn tool(name: &str) -> Option<PathBuf> {
-    (TOOL_DIRS.iter())
-        .map(|d| Path::new(d).join(name))
-        .find(|p| p.is_file())
+    (TOOL_DIRS.iter()).map(|d| Path::new(d).join(name)).find(|p| p.is_file())
 }
 
 /// The helper's verb making `c`, when it makes one.
@@ -61,13 +59,7 @@ fn verb(c: &Call) -> Option<Verb> {
         _ => None,
     };
     Some(match c {
-        Call::PrinterAdd {
-            name,
-            uri,
-            ppd,
-            info,
-            location,
-        } => Verb::Add {
+        Call::PrinterAdd { name, uri, ppd, info, location } => Verb::Add {
             name: name.clone(),
             uri: uri.clone(),
             driver: match ppd.as_str() {
@@ -106,10 +98,7 @@ fn verb(c: &Call) -> Option<Verb> {
 /// [`Error::NeedsHelper`] when a call is no change the helper makes, a refusal in words when an
 /// argument fails its check.
 pub(crate) fn verbs(calls: &[Call]) -> Result<Vec<Verb>> {
-    let verbs = (calls.iter())
-        .map(verb)
-        .collect::<Option<Vec<_>>>()
-        .ok_or(Error::NeedsHelper)?;
+    let verbs = (calls.iter()).map(verb).collect::<Option<Vec<_>>>().ok_or(Error::NeedsHelper)?;
     checked(verbs)
 }
 
@@ -367,8 +356,7 @@ mod tests {
     }
 
     fn line(v: Result<Vec<Verb>>) -> Option<String> {
-        v.ok()
-            .map(|v| v.iter().flat_map(Verb::args).collect::<Vec<_>>().join("|"))
+        v.ok().map(|v| v.iter().flat_map(Verb::args).collect::<Vec<_>>().join("|"))
     }
 
     #[test]
@@ -418,11 +406,7 @@ mod tests {
                 location: String::new(),
             },
         ] {
-            assert_eq!(
-                verbs(std::slice::from_ref(&c)),
-                Err(Error::NeedsHelper),
-                "{c:?}"
-            );
+            assert_eq!(verbs(std::slice::from_ref(&c)), Err(Error::NeedsHelper), "{c:?}");
         }
     }
 
@@ -432,10 +416,7 @@ mod tests {
         assert!(
             matches!(set("smb://ann:secret@server/lab"), Err(Error::Refused(w)) if !w.contains("secret"))
         );
-        assert!(matches!(
-            verbs(&[Call::PrinterDelete("-x".into())]),
-            Err(Error::Refused(_))
-        ));
+        assert!(matches!(verbs(&[Call::PrinterDelete("-x".into())]), Err(Error::Refused(_))));
         assert!(matches!(
             verbs(&[Call::PrinterAddOption(
                 "Lab".into(),
@@ -460,10 +441,7 @@ mod tests {
             )
         );
         let file = args(Driver::File("/home/ann/lab.ppd".into())).unwrap();
-        assert!(
-            file.contains("|stdin|") && !file.contains("lab.ppd"),
-            "{file}"
-        );
+        assert!(file.contains("|stdin|") && !file.contains("lab.ppd"), "{file}");
         assert_eq!(
             add(&lab(Driver::File("/home/ann/lab.ppd".into())), None),
             Err(Failed::Before(Error::NeedsHelper)),
@@ -473,11 +451,7 @@ mod tests {
 
     #[test]
     fn an_add_s_refusals_are_worded_and_come_before_the_prompt() {
-        for uri in [
-            "smb://ann:secret@server/lab",
-            "ipp://u:p x@h/q",
-            "socket:u:p@h",
-        ] {
+        for uri in ["smb://ann:secret@server/lab", "ipp://u:p x@h/q", "socket:u:p@h"] {
             let mut p = lab(Driver::Everywhere);
             p.device_uri = uri.into();
             match add(&p, None) {
@@ -489,38 +463,26 @@ mod tests {
         }
         let mut p = lab(Driver::Everywhere);
         p.name = "-x".into();
-        assert_eq!(
-            add(&p, None),
-            Err(Failed::Before(Error::Refused(tr!("pkexec-name-hyphen"))))
-        );
+        assert_eq!(add(&p, None), Err(Failed::Before(Error::Refused(tr!("pkexec-name-hyphen")))));
         p.name = "a b".into();
         assert_eq!(
             add(&p, None),
-            Err(Failed::Before(Error::Refused(tr!(
-                "folder-name-characters"
-            ))))
+            Err(Failed::Before(Error::Refused(tr!("folder-name-characters"))))
         );
         p = lab(Driver::Everywhere);
         p.info = "Lab\nprinter".into();
         assert_eq!(
             add(&p, None),
-            Err(Failed::Before(Error::Refused(tr!(
-                "pkexec-control-character"
-            ))))
+            Err(Failed::Before(Error::Refused(tr!("pkexec-control-character"))))
         );
         p = lab(Driver::Everywhere);
         p.device_uri = "ipp://h/\tq".into();
         assert_eq!(
             add(&p, None),
-            Err(Failed::Before(Error::Refused(tr!(
-                "pkexec-control-character"
-            ))))
+            Err(Failed::Before(Error::Refused(tr!("pkexec-control-character"))))
         );
         p.device_uri = "file:///etc/cron.d/x".into();
-        assert_eq!(
-            add(&p, None),
-            Err(Failed::Before(Error::Refused(tr!("pkexec-refused"))))
-        );
+        assert_eq!(add(&p, None), Err(Failed::Before(Error::Refused(tr!("pkexec-refused")))));
     }
 
     #[test]
@@ -532,22 +494,14 @@ mod tests {
             (127, "", Failed::Before(Error::NotAuthorized)),
             (127, not_authorized, Failed::Before(Error::NotAuthorized)),
             (127, "No session for pid 7", before("No session for pid 7.")),
-            (
-                2,
-                "reprise-printers-helper: refused: Uri",
-                before(&tr!("pkexec-refused")),
-            ),
+            (2, "reprise-printers-helper: refused: Uri", before(&tr!("pkexec-refused"))),
             (
                 1,
                 "lpadmin: Unknown printer\n",
                 Failed::Tool(Error::Refused("Unknown printer.".into())),
             ),
         ] {
-            assert_eq!(
-                failed(Some(code), "lpadmin", stderr),
-                want,
-                "{code} {stderr}"
-            );
+            assert_eq!(failed(Some(code), "lpadmin", stderr), want, "{code} {stderr}");
         }
     }
 
@@ -591,10 +545,7 @@ mod tests {
         assert_eq!(usb.info, "HP LaserJet P1102");
         assert_eq!(usb.make_model, "HP LaserJet P1102");
         assert_eq!(usb.device_id, "MFG:HP;MDL:LaserJet P1102;");
-        assert_eq!(
-            (found[1].uri.as_str(), found[1].device_id.as_str()),
-            ("socket", "")
-        );
+        assert_eq!((found[1].uri.as_str(), found[1].device_id.as_str()), ("socket", ""));
     }
 
     #[test]
@@ -603,10 +554,7 @@ mod tests {
             refusal("lpadmin", "lpadmin: The printer or class does not exist.\n"),
             "The printer or class does not exist."
         );
-        assert_eq!(
-            refusal("lpadmin", "cupsenable: Unknown printer\n"),
-            "Unknown printer."
-        );
+        assert_eq!(refusal("lpadmin", "cupsenable: Unknown printer\n"), "Unknown printer.");
         assert_eq!(refusal("lpmove", ""), tr!("pkexec-failed", tool = "lpmove"));
     }
 }

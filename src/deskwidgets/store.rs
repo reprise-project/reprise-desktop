@@ -12,10 +12,7 @@ pub fn path() -> std::path::PathBuf {
         .with_borrow(Clone::clone)
         .unwrap_or_else(|| crate::harness::scratch().join("widgets.toml"));
     #[cfg(not(test))]
-    reprisexdg::state_home()
-        .unwrap_or_default()
-        .join("reprise")
-        .join("widgets.toml")
+    reprisexdg::state_home().unwrap_or_default().join("reprise").join("widgets.toml")
 }
 
 #[cfg(test)]
@@ -69,26 +66,20 @@ impl Store {
             FileStore::default()
         });
         let mut store = Store::default();
-        let widgets = [
-            (Kind::Clock, file.clock),
-            (Kind::Calendar, file.calendar),
-            (Kind::Meter, file.meter),
-        ];
+        let widgets =
+            [(Kind::Clock, file.clock), (Kind::Calendar, file.calendar), (Kind::Meter, file.meter)];
         for (kind, w) in widgets {
             let Some(w) = w else {
                 continue;
             };
             match kind {
                 Kind::Clock => {
-                    store.face = (w.face.as_deref())
-                        .and_then(Face::from_name)
-                        .unwrap_or_default();
+                    store.face = (w.face.as_deref()).and_then(Face::from_name).unwrap_or_default();
                     store.seconds = w.seconds.unwrap_or_default();
                 }
                 Kind::Meter => {
-                    store.meter = (w.style.as_deref())
-                        .and_then(MeterStyle::from_name)
-                        .unwrap_or_default();
+                    store.meter =
+                        (w.style.as_deref()).and_then(MeterStyle::from_name).unwrap_or_default();
                 }
                 Kind::Calendar => {}
             }

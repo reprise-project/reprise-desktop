@@ -125,11 +125,7 @@ impl Layer {
         changed: Option<Rect>,
         draw: impl FnOnce(&mut Canvas),
     ) -> Result<(), String> {
-        let drawn = key.map(|key| Drawn {
-            at,
-            fraction_bits: fraction.to_bits(),
-            key,
-        });
+        let drawn = key.map(|key| Drawn { at, fraction_bits: fraction.to_bits(), key });
         if keeps(self.shown, self.drawn, drawn) {
             self.canvas = Canvas::new(0, 0);
             return Ok(());
@@ -152,9 +148,7 @@ impl Layer {
         copy_pixels(px, &self.canvas.pixels);
         self.subsurface.set_position(at.x, at.y);
         self.viewport.set_destination(at.width, at.height);
-        buffer
-            .attach_to(&self.surface)
-            .map_err(|e| format!("layer attach: {e}"))?;
+        buffer.attach_to(&self.surface).map_err(|e| format!("layer attach: {e}"))?;
         (self.surface).damage_buffer(damage.x, damage.y, damage.width, damage.height);
         self.surface.commit();
         self.attached = k;
@@ -221,11 +215,7 @@ mod tests {
         assert_eq!(paint(&mut c, size, None, fill(blue)), all);
         assert!(c.pixels.iter().all(|&p| p == blue));
 
-        let was = Drawn {
-            at,
-            fraction_bits: 1.25f64.to_bits(),
-            key: 7,
-        };
+        let was = Drawn { at, fraction_bits: 1.25f64.to_bits(), key: 7 };
         assert!(continues(Some(was), Some(Drawn { key: 8, ..was })));
         assert!(!continues(None, None), "a layer without a key draws whole");
         let moved = Rect::new(0, 41, 80, 60);
@@ -234,11 +224,7 @@ mod tests {
 
     #[test]
     fn a_layer_keeps_its_buffer_only_while_shown_with_the_same_rect_scale_and_key() {
-        let was = Drawn {
-            at: Rect::new(0, 40, 800, 600),
-            fraction_bits: 1.5f64.to_bits(),
-            key: 7,
-        };
+        let was = Drawn { at: Rect::new(0, 40, 800, 600), fraction_bits: 1.5f64.to_bits(), key: 7 };
         let rows = [
             (true, Some(was), Some(was), true),
             (false, Some(was), Some(was), false),
@@ -246,24 +232,8 @@ mod tests {
             (true, None, Some(was), false),
             (true, None, None, false),
             (true, Some(was), Some(Drawn { key: 8, ..was }), false),
-            (
-                true,
-                Some(was),
-                Some(Drawn {
-                    at: Rect::new(0, 40, 800, 601),
-                    ..was
-                }),
-                false,
-            ),
-            (
-                true,
-                Some(was),
-                Some(Drawn {
-                    fraction_bits: 1.25f64.to_bits(),
-                    ..was
-                }),
-                false,
-            ),
+            (true, Some(was), Some(Drawn { at: Rect::new(0, 40, 800, 601), ..was }), false),
+            (true, Some(was), Some(Drawn { fraction_bits: 1.25f64.to_bits(), ..was }), false),
         ];
         for (i, (shown, drawn, now, kept)) in rows.into_iter().enumerate() {
             assert_eq!(keeps(shown, drawn, now), kept, "row {i}");

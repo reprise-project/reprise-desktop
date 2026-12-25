@@ -23,34 +23,19 @@ fn the_clock_ticks_on_the_next_second_or_minute() {
 #[test]
 fn a_clock_keeps_only_what_its_face_draws() {
     let a = Clock::new(Face::Analog, false, (9, 30, 15), "9:30", "Monday");
-    assert_eq!(
-        a,
-        Clock::new(Face::Analog, false, (9, 30, 59), "9:31", "Tuesday")
-    );
+    assert_eq!(a, Clock::new(Face::Analog, false, (9, 30, 59), "9:31", "Tuesday"));
     assert_eq!(a.time, (9, 30, 0));
     let s = Clock::new(Face::Analog, true, (9, 30, 15), "", "");
     assert_ne!(s, Clock::new(Face::Analog, true, (9, 30, 16), "", ""));
     let d = Clock::new(Face::Digital, false, (9, 30, 15), "9:30", "Monday");
-    assert_eq!(
-        d,
-        Clock::new(Face::Digital, false, (1, 2, 3), "9:30", "Monday")
-    );
-    assert_ne!(
-        d,
-        Clock::new(Face::Digital, false, (9, 30, 15), "9:31", "Monday")
-    );
+    assert_eq!(d, Clock::new(Face::Digital, false, (1, 2, 3), "9:30", "Monday"));
+    assert_ne!(d, Clock::new(Face::Digital, false, (9, 30, 15), "9:31", "Monday"));
 }
 
 #[test]
 fn cpu_share_is_the_busy_part_of_the_time_between_two_readings() {
     let before = CpuTimes::parse(STAT).unwrap();
-    assert_eq!(
-        before,
-        CpuTimes {
-            busy: 170,
-            total: 1000
-        }
-    );
+    assert_eq!(before, CpuTimes { busy: 170, total: 1000 });
     let after = CpuTimes::parse(STAT_LATER).unwrap();
     // 90 more busy ticks and 90 more idle ones.
     assert_eq!(cpu_share(before, after), Some(0.5));
@@ -88,16 +73,10 @@ fn a_widget_spans_whole_cells() {
     assert_eq!(span(grid, (129, 129)), (2, 2));
     assert_eq!(span(grid, (150, 75)), (2, 1));
     assert_eq!(span(grid, (151, 10)), (3, 1));
-    let spot = Spot {
-        cell: (2, 1),
-        span: (2, 2),
-    };
+    let spot = Spot { cell: (2, 1), span: (2, 2) };
     let area = Rect::new(0, 30, 800, 600);
     assert_eq!(spot.rect(grid, area), Rect::new(150, 105, 150, 150));
-    assert_eq!(
-        spot.panel(grid, area, (130, 140)),
-        Rect::new(160, 110, 130, 140)
-    );
+    assert_eq!(spot.panel(grid, area, (130, 140)), Rect::new(160, 110, 130, 140));
     let cells: Vec<_> = spot.cells().collect();
     assert_eq!(cells, vec![(2, 1), (2, 2), (3, 1), (3, 2)]);
 }
@@ -106,10 +85,7 @@ fn a_widget_spans_whole_cells() {
 fn placing_keeps_off_other_widgets_and_off_icons_where_it_can() {
     let dims = (6, 4);
     let none = HashSet::new();
-    let clock = Spot {
-        cell: (4, 0),
-        span: (2, 2),
-    };
+    let clock = Spot { cell: (4, 0), span: (2, 2) };
     assert_eq!(place(dims, (2, 2), (4, 0), &[], &none), (4, 0));
     assert_eq!(
         place(dims, (3, 1), (4, 0), &[], &none),
@@ -133,15 +109,8 @@ fn placing_keeps_off_other_widgets_and_off_icons_where_it_can() {
         (3, 2),
         "icons everywhere: they make way"
     );
-    let full = [Spot {
-        cell: (0, 0),
-        span: (6, 4),
-    }];
-    assert_eq!(
-        place(dims, (2, 2), (9, 9), &full, &none),
-        (4, 2),
-        "no room: kept in the grid"
-    );
+    let full = [Spot { cell: (0, 0), span: (6, 4) }];
+    assert_eq!(place(dims, (2, 2), (9, 9), &full, &none), (4, 2), "no room: kept in the grid");
 }
 
 #[test]
@@ -168,11 +137,7 @@ fn sample(kind: Kind, alt: bool) -> Content {
             Content::Calendar(cal)
         }
         Kind::Meter => {
-            let mut m = Meter::new(if alt {
-                MeterStyle::Graph
-            } else {
-                MeterStyle::Bars
-            });
+            let mut m = Meter::new(if alt { MeterStyle::Graph } else { MeterStyle::Bars });
             for i in 0..HISTORY {
                 let wave = (i % 20) as f64 / 20.0;
                 m.push(Some(wave), Some(0.42));
@@ -187,12 +152,7 @@ fn samples() -> Vec<(String, Content)> {
         .into_iter()
         .flat_map(|k| [false, true].map(|alt| (k, alt)))
         .filter(|&(k, alt)| k != Kind::Calendar || !alt)
-        .map(|(k, alt)| {
-            (
-                format!("{}{}", k.name(), if alt { " alt" } else { "" }),
-                sample(k, alt),
-            )
-        })
+        .map(|(k, alt)| (format!("{}{}", k.name(), if alt { " alt" } else { "" }), sample(k, alt)))
         .collect()
 }
 
@@ -211,16 +171,8 @@ fn classic_and_blue_draw_a_raised_face_the_size_of_the_panel() {
                 let cs = &theme.colors;
                 let (w, h) = size(&content, &theme.controls());
                 let (w, h) = (w * scale, h * scale);
-                assert_eq!(
-                    (c.width as i32, c.height as i32),
-                    (w, h),
-                    "{i:?}@{scale} {name}"
-                );
-                assert_eq!(
-                    c.get(w - 1, h - 1),
-                    cs.button_dk_shadow.argb(),
-                    "{i:?}@{scale} {name}"
-                );
+                assert_eq!((c.width as i32, c.height as i32), (w, h), "{i:?}@{scale} {name}");
+                assert_eq!(c.get(w - 1, h - 1), cs.button_dk_shadow.argb(), "{i:?}@{scale} {name}");
                 assert_eq!(
                     c.get(w / 2, h - 3 * scale),
                     cs.button_face.argb(),
@@ -240,22 +192,12 @@ fn under_glass_a_widget_is_translucent_glass_inside_its_shadow() {
             let (w, h) = size(&content, &theme.controls());
             assert_eq!(
                 (c.width as i32, c.height as i32),
-                (
-                    (w + m.left + m.right) * scale,
-                    (h + m.top + m.bottom) * scale
-                ),
+                ((w + m.left + m.right) * scale, (h + m.top + m.bottom) * scale),
                 "@{scale} {name}"
             );
-            assert_eq!(
-                c.get(0, 0) >> 24,
-                0,
-                "@{scale} {name}: clear past the shadow"
-            );
+            assert_eq!(c.get(0, 0) >> 24, 0, "@{scale} {name}: clear past the shadow");
             let a = c.get((m.left + w / 2) * scale, (m.top + h - 3) * scale) >> 24;
-            assert!(
-                a > 0 && a < 0xFF,
-                "@{scale} {name}: translucent glass, alpha {a:x}"
-            );
+            assert!(a > 0 && a < 0xFF, "@{scale} {name}: translucent glass, alpha {a:x}");
         }
     }
 }
@@ -314,17 +256,9 @@ fn the_graph_draws_its_line_at_the_level_of_its_samples() {
         c
     };
     let ink = cs.hilight.argb();
-    assert_eq!(
-        graph(&[100; HISTORY]).get(30, 2),
-        ink,
-        "full along the well's top"
-    );
+    assert_eq!(graph(&[100; HISTORY]).get(30, 2), ink, "full along the well's top");
     assert_eq!(graph(&[0; HISTORY]).get(30, 19), ink, "idle along its foot");
-    assert_eq!(
-        graph(&[]).get(30, 10),
-        cs.window.argb(),
-        "no samples: a blank well"
-    );
+    assert_eq!(graph(&[]).get(30, 10), cs.window.argb(), "no samples: a blank well");
 }
 
 use crate::pins::fnv;
@@ -336,10 +270,7 @@ fn each_widget_pins_in_each_look_at_scale_1_and_2() {
     for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
         for scale in [1, 2] {
             for (name, content) in samples() {
-                got.push((
-                    format!("{i:?} {scale} {name}"),
-                    fnv(&drawn(i, scale, &content).0),
-                ));
+                got.push((format!("{i:?} {scale} {name}"), fnv(&drawn(i, scale, &content).0)));
             }
         }
     }
@@ -353,53 +284,17 @@ fn the_meter_reads_out_two_ranges_and_the_clock_its_time() {
     let cm = theme.controls();
     let mut tree = Tree::new(access::node(Role::Window, Rect::new(0, 0, 500, 500)));
     let meter = sample(Kind::Meter, false);
-    let g = access(
-        &meter,
-        Rect::new(10, 10, 210, 54),
-        &cm,
-        &text,
-        11,
-        &mut tree,
-        access::ROOT,
-        "m",
-    );
+    let g =
+        access(&meter, Rect::new(10, 10, 210, 54), &cm, &text, 11, &mut tree, access::ROOT, "m");
     assert_eq!(tree.get(g).and_then(|n| n.label()), Some("System Meter"));
-    let cpu = tree
-        .find(Role::ProgressIndicator, "CPU")
-        .and_then(|id| tree.get(id));
+    let cpu = tree.find(Role::ProgressIndicator, "CPU").and_then(|id| tree.get(id));
     assert_eq!(cpu.and_then(|n| n.numeric_value()), Some(95.0));
     let clock = Content::Clock(Clock::new(Face::Analog, false, (9, 5, 0), "", ""));
-    access(
-        &clock,
-        Rect::new(0, 0, 129, 129),
-        &cm,
-        &text,
-        11,
-        &mut tree,
-        access::ROOT,
-        "c",
-    );
+    access(&clock, Rect::new(0, 0, 129, 129), &cm, &text, 11, &mut tree, access::ROOT, "c");
     let said = tree.nodes().find(|(_, n)| n.value() == Some("9:05"));
     assert!(said.is_some(), "the time read out");
-    let digital = Content::Clock(Clock::new(
-        Face::Digital,
-        false,
-        (9, 5, 0),
-        "9:05",
-        "Mo & Tu",
-    ));
-    access(
-        &digital,
-        Rect::new(0, 0, 129, 129),
-        &cm,
-        &text,
-        11,
-        &mut tree,
-        access::ROOT,
-        "d",
-    );
-    let said = tree
-        .nodes()
-        .find(|(_, n)| n.value() == Some("9:05, Mo & Tu"));
+    let digital = Content::Clock(Clock::new(Face::Digital, false, (9, 5, 0), "9:05", "Mo & Tu"));
+    access(&digital, Rect::new(0, 0, 129, 129), &cm, &text, 11, &mut tree, access::ROOT, "d");
+    let said = tree.nodes().find(|(_, n)| n.value() == Some("9:05, Mo & Tu"));
     assert!(said.is_some(), "the date keeps its &");
 }

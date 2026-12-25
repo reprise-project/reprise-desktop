@@ -34,9 +34,7 @@ impl State {
             log::info!("new tablet {name}");
             self.tablet_added(device);
             let dh = self.dh.clone();
-            self.seat
-                .tablet_seat()
-                .add_wp_tablet(&dh, &TabletDescriptor::from(device));
+            self.seat.tablet_seat().add_wp_tablet(&dh, &TabletDescriptor::from(device));
         }
         if device.has_capability(DeviceCapability::Touch) {
             log::info!("new touchscreen {name}");

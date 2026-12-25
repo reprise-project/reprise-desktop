@@ -53,10 +53,7 @@ pub struct Target {
 impl Target {
     /// At `scale` (at least 1) with greyscale text.
     pub fn plain(scale: i32) -> Target {
-        Target {
-            scale: scale.max(1),
-            lcd: None,
-        }
+        Target { scale: scale.max(1), lcd: None }
     }
 
     /// An output the compositor draws for: `physical` is the connector's order.
@@ -115,11 +112,7 @@ pub fn published(setting: Subpixel, drm: Order, is_virtual: bool) -> Order {
 
 /// `fractional` rounded up within 1..=4, a hair above a whole number counting as it.
 pub fn draw_scale(fractional: f64) -> i32 {
-    if fractional.is_finite() {
-        ((fractional - 1e-3).ceil() as i32).clamp(1, 4)
-    } else {
-        1
-    }
+    if fractional.is_finite() { ((fractional - 1e-3).ceil() as i32).clamp(1, 4) } else { 1 }
 }
 
 /// On the panel.
@@ -195,14 +188,8 @@ fn across(order: Order, turn: Turn) -> Option<Lcd> {
 mod tests {
     use super::*;
 
-    const ORDERS: [Order; 6] = [
-        Order::Unknown,
-        Order::None,
-        Order::Rgb,
-        Order::Bgr,
-        Order::Vrgb,
-        Order::Vbgr,
-    ];
+    const ORDERS: [Order; 6] =
+        [Order::Unknown, Order::None, Order::Rgb, Order::Bgr, Order::Vrgb, Order::Vbgr];
     const TURNS: [Turn; 8] = [
         Turn::Normal,
         Turn::R90,
@@ -240,11 +227,7 @@ mod tests {
         let t = |s| Target::screen(s, Order::Unknown, Turn::Normal, 1.0, false).lcd();
         assert_eq!(t(Subpixel::Rgb), Some(Lcd::Rgb));
         assert_eq!(t(Subpixel::Bgr), Some(Lcd::Bgr));
-        assert_eq!(
-            t(Subpixel::Auto),
-            None,
-            "auto takes the connector's unknown"
-        );
+        assert_eq!(t(Subpixel::Auto), None, "auto takes the connector's unknown");
         let turned = Target::screen(Subpixel::Rgb, Order::Bgr, Turn::R180, 1.0, false);
         assert_eq!(turned.lcd(), Some(Lcd::Bgr), "the override is turned too");
     }
@@ -256,11 +239,7 @@ mod tests {
             assert_eq!((t.lcd(), t.scale()), (None, scale), "scale {f}");
         }
         let near = Target::screen(Subpixel::Rgb, Order::Rgb, Turn::Normal, 1.0000001, false);
-        assert_eq!(
-            (near.lcd(), near.scale()),
-            (Some(Lcd::Rgb), 1),
-            "a hair over 1"
-        );
+        assert_eq!((near.lcd(), near.scale()), (Some(Lcd::Rgb), 1), "a hair over 1");
     }
 
     #[test]
@@ -303,11 +282,7 @@ mod tests {
         assert_eq!(draw_scale(1.25), 2);
         assert_eq!(draw_scale(1.5), 2);
         assert_eq!(draw_scale(2.0), 2);
-        assert_eq!(
-            draw_scale(f64::from(2.000_000_2_f32)),
-            2,
-            "float noise over a whole number"
-        );
+        assert_eq!(draw_scale(f64::from(2.000_000_2_f32)), 2, "float noise over a whole number");
         assert_eq!(draw_scale(2.25), 3);
         assert_eq!(draw_scale(0.5), 1);
         assert_eq!(draw_scale(9.0), 4);

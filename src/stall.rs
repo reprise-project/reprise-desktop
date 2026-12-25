@@ -22,10 +22,7 @@ const POLL: Duration = Duration::from_millis(if cfg!(test) { 100 } else { 500 })
 /// CLOCK_MONOTONIC in ns: it stands still in suspend, so a turn that spans one counts only its
 /// waking time.
 fn now() -> u64 {
-    let mut t = libc::timespec {
-        tv_sec: 0,
-        tv_nsec: 0,
-    };
+    let mut t = libc::timespec { tv_sec: 0, tv_nsec: 0 };
     // SAFETY: `t` is writable.
     unsafe { libc::clock_gettime(libc::CLOCK_MONOTONIC, &mut t) };
     t.tv_sec as u64 * 1_000_000_000 + t.tv_nsec as u64
@@ -147,12 +144,7 @@ struct Target {
 impl Target {
     fn this_thread() -> Target {
         // SAFETY: both only read the calling thread's ids.
-        unsafe {
-            Target {
-                pthread: libc::pthread_self(),
-                tid: libc::gettid(),
-            }
-        }
+        unsafe { Target { pthread: libc::pthread_self(), tid: libc::gettid() } }
     }
 }
 
@@ -170,10 +162,9 @@ fn watch(beacon: Weak<Shared>, target: Target, mut log: impl FnMut(log::Level, S
         drop(b);
         match step {
             Some(Step::Stuck(d)) => log(log::Level::Warn, report(d, target)),
-            Some(Step::Ended(d)) => log(
-                log::Level::Info,
-                format!("main loop stalled for {:.1} s", d.as_secs_f64()),
-            ),
+            Some(Step::Ended(d)) => {
+                log(log::Level::Info, format!("main loop stalled for {:.1} s", d.as_secs_f64()))
+            }
             None => {}
         }
         if turn & 1 == 0
@@ -424,10 +415,7 @@ mod capture {
             std::thread::sleep(Duration::from_millis(2));
         }
         let n = DEPTH.load(Ordering::Relaxed);
-        let ips: Vec<usize> = FRAMES[..n]
-            .iter()
-            .map(|f| f.load(Ordering::Relaxed))
-            .collect();
+        let ips: Vec<usize> = FRAMES[..n].iter().map(|f| f.load(Ordering::Relaxed)).collect();
         let pc = PC.load(Ordering::Relaxed);
         PHASE.store(IDLE, Ordering::Release);
         // Drop this handler's own frames.
@@ -457,10 +445,7 @@ mod capture {
     /// Stores only atomics. The unwinder takes no lock or allocation with libgcc 12 and glibc 2.35
     /// or later (`_dl_find_object`).
     extern "C" fn on_signal(_: libc::c_int, _: *mut libc::siginfo_t, ctx: *mut libc::c_void) {
-        if PHASE
-            .compare_exchange(ASKED, TAKING, Ordering::Acquire, Ordering::Relaxed)
-            .is_err()
-        {
+        if PHASE.compare_exchange(ASKED, TAKING, Ordering::Acquire, Ordering::Relaxed).is_err() {
             return;
         }
         // SAFETY: errno is this thread's; it is put back before returning.
@@ -490,11 +475,8 @@ pub use capture::before_exec;
 pub fn reload_hook() {
     use std::sync::OnceLock;
     static MS: OnceLock<Option<u64>> = OnceLock::new();
-    let ms = *MS.get_or_init(|| {
-        std::env::var("REPRISE_STALL_ON_RELOAD")
-            .ok()
-            .and_then(|v| v.parse().ok())
-    });
+    let ms = *MS
+        .get_or_init(|| std::env::var("REPRISE_STALL_ON_RELOAD").ok().and_then(|v| v.parse().ok()));
     if let Some(ms) = ms {
         log::warn!("REPRISE_STALL_ON_RELOAD: holding the main loop {ms} ms");
         std::thread::sleep(Duration::from_millis(ms));
@@ -535,16 +517,10 @@ mod tests {
     #[test]
     fn a_reported_turn_logs_its_length_once_when_it_ends() {
         let mut w = Watch::default();
-        assert_eq!(
-            w.step(busy(10 * S), 12 * S),
-            Some(Step::Stuck(Duration::from_secs(2)))
-        );
+        assert_eq!(w.step(busy(10 * S), 12 * S), Some(Step::Stuck(Duration::from_secs(2))));
         assert_eq!(w.step(busy(10 * S), 12 * S + S / 2), None);
         let end = 13 * S + S / 2;
-        assert_eq!(
-            w.step(idle(end), 14 * S),
-            Some(Step::Ended(Duration::from_millis(3500)))
-        );
+        assert_eq!(w.step(idle(end), 14 * S), Some(Step::Ended(Duration::from_millis(3500))));
         assert_eq!(w.step(idle(end), 15 * S), None);
         assert_eq!(
             w.step(busy(20 * S), 22 * S),
@@ -559,11 +535,7 @@ mod tests {
         for i in 0..1000u64 {
             let t = i * S;
             assert_eq!(w.step(busy(t), t + S * 19 / 10), None);
-            assert_eq!(
-                w.step(idle(t + S / 10), t + 3600 * S),
-                None,
-                "idle for an hour"
-            );
+            assert_eq!(w.step(idle(t + S / 10), t + 3600 * S), None, "idle for an hour");
         }
         assert_eq!(w.step(0, 3600 * S), None, "the loop never turned");
     }
@@ -572,9 +544,7 @@ mod tests {
     fn the_beacon_is_busy_only_between_a_poll_returning_and_the_next_sleep() {
         let mut lp: EventLoop<'static, Option<u64>> = EventLoop::try_new().unwrap();
         let beacon = Arc::new(Shared::default());
-        lp.handle()
-            .insert_source(Beacon(beacon.clone()), |_, _, _| {})
-            .unwrap();
+        lp.handle().insert_source(Beacon(beacon.clone()), |_, _, _| {}).unwrap();
         let seen = beacon.clone();
         let (wake, woken) = make_ping().unwrap();
         lp.handle()
@@ -591,17 +561,9 @@ mod tests {
         });
         let mut in_turn = None;
         lp.dispatch(None, &mut in_turn).unwrap();
-        assert_eq!(
-            sleeping.join().unwrap() & 1,
-            0,
-            "idle while blocked in the poll"
-        );
+        assert_eq!(sleeping.join().unwrap() & 1, 0, "idle while blocked in the poll");
         assert_eq!(in_turn.unwrap() & 1, 1, "busy in a callback");
-        assert_eq!(
-            beacon.turn.load(Ordering::Relaxed) & 1,
-            1,
-            "busy until the next sleep"
-        );
+        assert_eq!(beacon.turn.load(Ordering::Relaxed) & 1, 1, "busy until the next sleep");
     }
 
     #[inline(never)]
@@ -610,9 +572,7 @@ mod tests {
     }
 
     fn secs(line: &str, prefix: &str) -> f64 {
-        let rest = line
-            .strip_prefix(prefix)
-            .unwrap_or_else(|| panic!("{line}"));
+        let rest = line.strip_prefix(prefix).unwrap_or_else(|| panic!("{line}"));
         let n = rest.split_once(' ').map_or(rest, |(n, _)| n);
         n.parse().unwrap_or_else(|_| panic!("{line}"))
     }
@@ -648,10 +608,7 @@ mod tests {
         drop(done);
         main.join().unwrap();
         let after: Vec<_> = rx.iter().collect();
-        assert!(
-            after.is_empty(),
-            "nothing after the end: {stuck:?} {ended:?} {after:?}"
-        );
+        assert!(after.is_empty(), "nothing after the end: {stuck:?} {ended:?} {after:?}");
         let (level, stuck) = stuck.expect("a report while the loop is held");
         assert_eq!(level, log::Level::Warn);
         let ran = secs(&stuck, "main loop stuck in one turn for ");
@@ -662,10 +619,7 @@ mod tests {
         assert!(stuck.contains("thread state S"), "{stuck}");
         assert!(stuck.contains("futex("), "{stuck}");
         assert!(stuck.contains("hold_the_loop_in_a_test"), "{stuck}");
-        assert!(
-            !stuck.contains("on_signal"),
-            "the handler's frames are dropped: {stuck}"
-        );
+        assert!(!stuck.contains("on_signal"), "the handler's frames are dropped: {stuck}");
         let (level, ended) = ended.expect("a line once the turn ends");
         assert_eq!(level, log::Level::Info);
         let stalled = secs(&ended, "main loop stalled for ");
@@ -676,10 +630,7 @@ mod tests {
     fn parked(b: &Shared, want: bool) {
         let until = std::time::Instant::now() + Duration::from_secs(10);
         while b.parked.load(Ordering::SeqCst) != want {
-            assert!(
-                std::time::Instant::now() < until,
-                "parked {want} within 10 s"
-            );
+            assert!(std::time::Instant::now() < until, "parked {want} within 10 s");
             std::thread::sleep(Duration::from_millis(10));
         }
     }
@@ -698,9 +649,7 @@ mod tests {
 
     fn switches(tid: libc::pid_t) -> u64 {
         let status = std::fs::read_to_string(format!("/proc/self/task/{tid}/status")).unwrap();
-        let line = status
-            .lines()
-            .find_map(|l| l.strip_prefix("voluntary_ctxt_switches:"));
+        let line = status.lines().find_map(|l| l.strip_prefix("voluntary_ctxt_switches:"));
         line.unwrap().trim().parse().unwrap()
     }
 

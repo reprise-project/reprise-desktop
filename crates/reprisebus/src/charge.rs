@@ -96,19 +96,14 @@ pub async fn enable(conn: &Connection, device: &str, on: bool) -> zbus::Result<(
         MethodFlags::ALLOW_INTERACTIVE_AUTH,
         &body,
     );
-    crate::polkit::asking(crate::polkit::PROMPT_TIMEOUT, true, call)
-        .await
-        .map(|_| ())
+    crate::polkit::asking(crate::polkit::PROMPT_TIMEOUT, true, call).await.map(|_| ())
 }
 
 /// [`find`], blocking, each call cut off after 5 s.
 pub fn read() -> Option<ChargeLimit> {
     zbus::block_on(async {
-        let conn = zbus::connection::Builder::system()
-            .method_timeout(TIMEOUT)
-            .build()
-            .await
-            .ok()?;
+        let conn =
+            zbus::connection::Builder::system().method_timeout(TIMEOUT).build().await.ok()?;
         find(&conn).await
     })
 }
@@ -135,10 +130,7 @@ mod tests {
     use zbus::{OwnedVariant, Variant};
 
     fn props(entries: Vec<(&str, Variant<'static>)>) -> HashMap<String, OwnedVariant> {
-        entries
-            .into_iter()
-            .map(|(k, v)| (k.to_string(), v.try_to_owned().unwrap()))
-            .collect()
+        entries.into_iter().map(|(k, v)| (k.to_string(), v.try_to_owned().unwrap())).collect()
     }
 
     fn battery(extra: Vec<(&'static str, Variant<'static>)>) -> HashMap<String, OwnedVariant> {
@@ -164,32 +156,19 @@ mod tests {
     fn a_supported_battery_reports_its_end_threshold() {
         assert_eq!(
             ChargeLimit::from_props(BAT0, &battery(vec![])),
-            Some(ChargeLimit {
-                device: BAT0.into(),
-                enabled: true,
-                end: Some(80),
-            })
+            Some(ChargeLimit { device: BAT0.into(), enabled: true, end: Some(80) })
         );
         let off = battery(vec![("ChargeThresholdEnabled", Variant::from(false))]);
-        assert_eq!(
-            ChargeLimit::from_props(BAT0, &off).map(|l| l.enabled),
-            Some(false)
-        );
+        assert_eq!(ChargeLimit::from_props(BAT0, &off).map(|l| l.enabled), Some(false));
     }
 
     #[test]
     fn an_unset_or_firmware_picked_end_is_none() {
         let end = |extra| ChargeLimit::from_props(BAT0, &battery(extra)).and_then(|l| l.end);
-        assert_eq!(
-            end(vec![("ChargeEndThreshold", Variant::from(u32::MAX))]),
-            None
-        );
+        assert_eq!(end(vec![("ChargeEndThreshold", Variant::from(u32::MAX))]), None);
         assert_eq!(end(vec![("ChargeEndThreshold", Variant::from(0u32))]), None);
         assert_eq!(
-            end(vec![(
-                "ChargeThresholdSettingsSupported",
-                Variant::from(4u32)
-            )]),
+            end(vec![("ChargeThresholdSettingsSupported", Variant::from(4u32))]),
             None,
             "only firmware-controlled charging"
         );
@@ -205,36 +184,17 @@ mod tests {
     #[test]
     fn only_a_system_battery_with_support_has_a_limit() {
         let none = |extra| ChargeLimit::from_props(BAT0, &battery(extra));
-        assert_eq!(
-            none(vec![("ChargeThresholdSupported", Variant::from(false))]),
-            None
-        );
-        assert_eq!(
-            none(vec![("PowerSupply", Variant::from(false))]),
-            None,
-            "a peripheral"
-        );
-        assert_eq!(
-            none(vec![("Type", Variant::from(1u32))]),
-            None,
-            "line power"
-        );
-        assert_eq!(
-            ChargeLimit::from_props(BAT0, &HashMap::new()),
-            None,
-            "UPower before 1.90"
-        );
+        assert_eq!(none(vec![("ChargeThresholdSupported", Variant::from(false))]), None);
+        assert_eq!(none(vec![("PowerSupply", Variant::from(false))]), None, "a peripheral");
+        assert_eq!(none(vec![("Type", Variant::from(1u32))]), None, "line power");
+        assert_eq!(ChargeLimit::from_props(BAT0, &HashMap::new()), None, "UPower before 1.90");
     }
 
     #[test]
     fn threshold_keys_touch_the_limit() {
         assert!(touches_limit(["ChargeThresholdEnabled"].into_iter()));
-        assert!(touches_limit(
-            ["Percentage", "ChargeEndThreshold"].into_iter()
-        ));
-        assert!(!touches_limit(
-            ["Percentage", "State", "Energy"].into_iter()
-        ));
+        assert!(touches_limit(["Percentage", "ChargeEndThreshold"].into_iter()));
+        assert!(!touches_limit(["Percentage", "State", "Energy"].into_iter()));
     }
 
     use crate::testbus::bus;
@@ -248,10 +208,7 @@ mod tests {
     #[zbus::interface(name = "org.freedesktop.UPower")]
     impl FakeUPower {
         fn enumerate_devices(&self) -> Vec<OwnedObjectPath> {
-            [LINE, BAT0]
-                .into_iter()
-                .map(|p| OwnedObjectPath::try_from(p).unwrap())
-                .collect()
+            [LINE, BAT0].into_iter().map(|p| OwnedObjectPath::try_from(p).unwrap()).collect()
         }
     }
 
@@ -296,15 +253,9 @@ mod tests {
             let enabled = Arc::new(Mutex::new(false));
             let upower = connect(&bus.1).await;
             crate::testbus::serve(&upower, PATH, FakeUPower).await;
-            let line = FakeDevice {
-                battery: false,
-                enabled: Arc::default(),
-            };
+            let line = FakeDevice { battery: false, enabled: Arc::default() };
             crate::testbus::serve(&upower, LINE, line).await;
-            let bat = FakeDevice {
-                battery: true,
-                enabled: enabled.clone(),
-            };
+            let bat = FakeDevice { battery: true, enabled: enabled.clone() };
             crate::testbus::serve(&upower, BAT0, bat).await;
             upower.request_name(NAME).await.unwrap();
 
@@ -312,11 +263,7 @@ mod tests {
             let found = find(&conn).await;
             assert_eq!(
                 found,
-                Some(ChargeLimit {
-                    device: BAT0.into(),
-                    enabled: false,
-                    end: Some(80),
-                })
+                Some(ChargeLimit { device: BAT0.into(), enabled: false, end: Some(80) })
             );
             enable(&conn, BAT0, true).await.unwrap();
             assert!(*enabled.lock().unwrap());

@@ -28,12 +28,7 @@ impl Hands {
     pub(crate) fn ask(&mut self, by_key: bool, now: Instant) -> u64 {
         let id = self.next;
         self.next += 1;
-        self.queue.push_back(Hand {
-            id,
-            asked: now,
-            by_key,
-            token: None,
-        });
+        self.queue.push_back(Hand { id, asked: now, by_key, token: None });
         id
     }
 
@@ -49,11 +44,7 @@ impl Hands {
     }
 
     fn answer_with(&mut self, id: u64, token: Option<String>) {
-        if let Some(h) = self
-            .queue
-            .iter_mut()
-            .find(|h| h.id == id && h.token.is_none())
-        {
+        if let Some(h) = self.queue.iter_mut().find(|h| h.id == id && h.token.is_none()) {
             h.token = Some(token);
         }
     }
@@ -71,10 +62,7 @@ impl Hands {
     pub(crate) fn pop(&mut self) -> Option<Handoff> {
         self.queue.front()?.token.as_ref()?;
         let h = self.queue.pop_front()?;
-        Some(Handoff {
-            token: h.token.flatten(),
-            by_key: h.by_key,
-        })
+        Some(Handoff { token: h.token.flatten(), by_key: h.by_key })
     }
 }
 
@@ -83,9 +71,7 @@ mod tests {
     use super::*;
 
     fn given(hands: &mut Hands) -> Vec<Option<String>> {
-        std::iter::from_fn(|| hands.pop())
-            .map(|h| h.token)
-            .collect()
+        std::iter::from_fn(|| hands.pop()).map(|h| h.token).collect()
     }
 
     #[test]
@@ -108,13 +94,7 @@ mod tests {
         hands.answer(b, "b".into());
         assert!(hands.pop().is_none(), "b waits for a");
         hands.answer(a, "a".into());
-        assert_eq!(
-            hands.pop(),
-            Some(Handoff {
-                token: Some("a".into()),
-                by_key: true
-            })
-        );
+        assert_eq!(hands.pop(), Some(Handoff { token: Some("a".into()), by_key: true }));
         assert_eq!(given(&mut hands), [Some("b".into())]);
     }
 

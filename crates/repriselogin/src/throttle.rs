@@ -68,9 +68,7 @@ impl<K> Throttle<K> {
 
 impl<K: Eq + Hash + Clone> Throttle<K> {
     pub fn delay(&self, peer: K, now: Instant) -> Duration {
-        self.peers
-            .get(&peer)
-            .map_or(Duration::ZERO, |f| f.until.saturating_duration_since(now))
+        self.peers.get(&peer).map_or(Duration::ZERO, |f| f.until.saturating_duration_since(now))
     }
 
     pub fn failed(&mut self, peer: K, now: Instant) -> Attempt {
@@ -78,11 +76,7 @@ impl<K: Eq + Hash + Clone> Throttle<K> {
         if self.peers.len() >= self.max && !self.peers.contains_key(&peer) {
             self.evict(now);
         }
-        let f = self.peers.entry(peer).or_insert(Failures {
-            count: 0,
-            last: now,
-            until: now,
-        });
+        let f = self.peers.entry(peer).or_insert(Failures { count: 0, last: now, until: now });
         f.count += 1;
         f.last = now;
         f.until = now + wait_after(f.count, self.free);
@@ -118,13 +112,8 @@ impl<K: Eq + Hash + Clone> Throttle<K> {
     }
 
     fn forget(&mut self, now: Instant) {
-        self.peers
-            .retain(|_, f| now.duration_since(f.last) < FORGET);
-        while self
-            .recent
-            .front()
-            .is_some_and(|&t| now.duration_since(t) >= PAUSE_WINDOW + PAUSE)
-        {
+        self.peers.retain(|_, f| now.duration_since(f.last) < FORGET);
+        while self.recent.front().is_some_and(|&t| now.duration_since(t) >= PAUSE_WINDOW + PAUSE) {
             self.recent.pop_front();
         }
     }
@@ -178,10 +167,7 @@ mod tests {
 
     fn spread_failures(t: &mut Throttle, t0: Instant, n: usize) {
         for i in 0..n {
-            t.failed(
-                IpAddr::V4(Ipv4Addr::new(198, 51, 100, i as u8)),
-                t0 + secs(i as u64),
-            );
+            t.failed(IpAddr::V4(Ipv4Addr::new(198, 51, 100, i as u8)), t0 + secs(i as u64));
         }
     }
 
@@ -223,11 +209,7 @@ mod tests {
         t.failed("e", now);
         assert_eq!(held(&t), [0, 0, 1, 1, 1, 0], "b waited until t0 + 3 s");
         t.failed("f", now);
-        assert_eq!(
-            held(&t),
-            [0, 0, 0, 1, 1, 1],
-            "every source waits; c failed first"
-        );
+        assert_eq!(held(&t), [0, 0, 0, 1, 1, 1], "every source waits; c failed first");
         t.failed("f", now);
         assert_eq!(held(&t), [0, 0, 0, 1, 1, 2], "a held source evicts none");
     }
@@ -245,11 +227,7 @@ mod tests {
         for _ in 0..3 {
             t.failed(A, now);
         }
-        assert_eq!(
-            t.delay(A, now),
-            Duration::ZERO,
-            "the count starts again after a success"
-        );
+        assert_eq!(t.delay(A, now), Duration::ZERO, "the count starts again after a success");
     }
 
     #[test]
@@ -285,10 +263,7 @@ mod tests {
         for _ in 0..4 {
             t.failed(A, t0);
         }
-        assert_eq!(
-            t.delay(A, t0 + Duration::from_millis(1500)),
-            Duration::from_millis(500)
-        );
+        assert_eq!(t.delay(A, t0 + Duration::from_millis(1500)), Duration::from_millis(500));
     }
 
     #[test]
@@ -321,11 +296,7 @@ mod tests {
         spread_failures(&mut t, t0, PAUSE_AFTER - 1);
         let attempt = t.failed(A, t0 + secs(20));
         t.succeeded(A, attempt, t0 + secs(21));
-        assert_eq!(
-            t.paused(t0 + secs(21)),
-            Pause::Off,
-            "a success is no failure"
-        );
+        assert_eq!(t.paused(t0 + secs(21)), Pause::Off, "a success is no failure");
         t.failed(B, t0 + secs(22));
         assert_eq!(t.paused(t0 + secs(22)), Pause::Started);
     }

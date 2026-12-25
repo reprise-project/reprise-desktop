@@ -71,9 +71,7 @@ impl Words {
 
     fn state(&self, c: char) -> String {
         let found = self.states.iter().find(|(s, _)| *s == c);
-        found
-            .or(self.states.last())
-            .map_or_else(String::new, |(_, w)| w.clone())
+        found.or(self.states.last()).map_or_else(String::new, |(_, w)| w.clone())
     }
 
     fn kind(&self, k: FdKind) -> String {
@@ -135,17 +133,12 @@ pub fn file_text(f: &OpenFile) -> String {
     let remote = printable(&s.remote.to_string());
     let state = || tr!("net-state", state = s.state.key());
     match (s.proto, s.remote.port() != 0) {
-        (Proto::Tcp, true) => tr!(
-            "details-socket-tcp",
-            local = local,
-            remote = remote,
-            state = state()
-        ),
-        (Proto::Tcp, false) => tr!(
-            "details-socket-tcp-unconnected",
-            local = local,
-            state = state()
-        ),
+        (Proto::Tcp, true) => {
+            tr!("details-socket-tcp", local = local, remote = remote, state = state())
+        }
+        (Proto::Tcp, false) => {
+            tr!("details-socket-tcp-unconnected", local = local, state = state())
+        }
         (Proto::Udp, true) => tr!("details-socket-udp", local = local, remote = remote),
         (Proto::Udp, false) => tr!("details-socket-udp-unconnected", local = local),
     }
@@ -161,11 +154,7 @@ impl Line for FileLine {
     }
 
     fn cells(&self, words: &Words) -> Vec<String> {
-        vec![
-            self.file.fd.to_string(),
-            words.kind(self.file.kind),
-            self.text.clone(),
-        ]
+        vec![self.file.fd.to_string(), words.kind(self.file.kind), self.text.clone()]
     }
 
     fn order(&self, other: &Self, col: usize) -> Ordering {
@@ -195,12 +184,7 @@ impl<T: Line> Table<T> {
         list.view.full_row = true;
         let sort = (col, true);
         list.view.sort = Some(sort);
-        Table {
-            list,
-            rows: Vec::new(),
-            sort,
-            pending: None,
-        }
+        Table { list, rows: Vec::new(), sort, pending: None }
     }
 
     /// Shows the rows [`Self::put`] left, keeping the selected row and the caret's; where `/proc`
@@ -236,12 +220,8 @@ impl<T: Line> Table<T> {
             let o = a.order(b, col).then(a.id().cmp(&b.id()));
             if ascending { o } else { o.reverse() }
         });
-        self.list.view.rows = (self.rows.iter())
-            .map(|r| Row {
-                icon: None,
-                cells: r.cells(words),
-            })
-            .collect();
+        self.list.view.rows =
+            (self.rows.iter()).map(|r| Row { icon: None, cells: r.cells(words) }).collect();
         let find = |row: &T| self.rows.iter().position(|r| r.same(row));
         let at = picked.as_ref().and_then(find);
         // A caret whose row went stays on the row that took its place.
@@ -283,24 +263,15 @@ impl Lists {
             threads: Table::new(
                 vec![
                     Column::new(&tr!("details-col-name"), 124),
-                    Column {
-                        right: true,
-                        ..Column::new(&tr!("details-col-tid"), 60)
-                    },
-                    Column {
-                        right: true,
-                        ..Column::new(&tr!("details-col-cpu"), 55)
-                    },
+                    Column { right: true, ..Column::new(&tr!("details-col-tid"), 60) },
+                    Column { right: true, ..Column::new(&tr!("details-col-cpu"), 55) },
                     Column::new(&tr!("details-col-state"), 66),
                 ],
                 1,
             ),
             files: Table::new(
                 vec![
-                    Column {
-                        right: true,
-                        ..Column::new(&tr!("details-col-fd"), 50)
-                    },
+                    Column { right: true, ..Column::new(&tr!("details-col-fd"), 50) },
                     Column::new(&tr!("details-col-kind"), 65),
                     Column::new(&tr!("details-col-path"), 190),
                 ],
@@ -360,10 +331,7 @@ impl Lists {
                                 .find(|l| l.file.fd == f.fd && l.file.target == f.target);
                             file.socket = kept.and_then(|l| l.file.socket.clone());
                         }
-                        FileLine {
-                            text: file_text(&file),
-                            file,
-                        }
+                        FileLine { text: file_text(&file), file }
                     })
                     .collect(),
             ),
@@ -481,18 +449,14 @@ impl Sheet {
             }
             Event::Pointer(p @ (PointerInput::Motion { .. } | PointerInput::Leave)) => {
                 let moved = self.lists.list_mut(tab).follow_pointer(p, r, ctx);
-                Took::Pass {
-                    redraw: moved.redraw,
-                }
+                Took::Pass { redraw: moved.redraw }
             }
             Event::Pointer(p @ PointerInput::Release { .. }) => {
                 let released = self.lists.list_mut(tab).follow_pointer(p, r, ctx);
                 if let Some(col) = released.column {
                     self.lists.sort_by(tab, col);
                 }
-                Took::Pass {
-                    redraw: released.redraw || released.column.is_some(),
-                }
+                Took::Pass { redraw: released.redraw || released.column.is_some() }
             }
             Event::Pointer(PointerInput::Scroll { x, y, rows }) if r.contains(*x, *y) => {
                 let moved = self.lists.list_mut(tab).wheel(*rows, r, ctx);

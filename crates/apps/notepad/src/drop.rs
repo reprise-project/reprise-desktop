@@ -43,36 +43,19 @@ fn kind_for(o: Offered) -> Option<DropKind> {
 impl Notepad {
     pub(crate) fn drop_event(&mut self, ev: Event, ctx: &Ctx) -> Reply {
         match ev {
-            Event::DragEnter {
-                x,
-                y,
-                offered,
-                source,
-                ..
-            } => {
+            Event::DragEnter { x, y, offered, source, .. } => {
                 let modal = self.children().iter().any(|c| c.modal);
                 let read_only = self.edit.is_read_only();
                 self.hover = (kind_for(offered))
                     .filter(|&kind| !modal && !(read_only && kind == DropKind::Text))
-                    .map(|kind| Hover {
-                        kind,
-                        text: offered.text,
-                        xy: (x, y),
-                        source,
-                    });
-                Reply {
-                    tick: self.scroll_step(ctx).is_some(),
-                    ..self.answer()
-                }
+                    .map(|kind| Hover { kind, text: offered.text, xy: (x, y), source });
+                Reply { tick: self.scroll_step(ctx).is_some(), ..self.answer() }
             }
             Event::DragMotion { x, y, .. } => match &mut self.hover {
                 Some(h) if h.xy != (x, y) => {
                     h.xy = (x, y);
                     if h.kind == DropKind::Text {
-                        Reply {
-                            tick: self.scroll_step(ctx).is_some(),
-                            ..Reply::redraw()
-                        }
+                        Reply { tick: self.scroll_step(ctx).is_some(), ..Reply::redraw() }
                     } else {
                         Reply::none()
                     }
@@ -82,10 +65,7 @@ impl Notepad {
             Event::Tick => match self.scroll_step(ctx) {
                 Some(view) => {
                     self.view = view;
-                    Reply {
-                        tick: true,
-                        ..Reply::redraw()
-                    }
+                    Reply { tick: true, ..Reply::redraw() }
                 }
                 None => Reply::none(),
             },
@@ -115,9 +95,7 @@ impl Notepad {
                 self.hover = None;
                 Reply::redraw()
             }
-            Event::DragDrop {
-                data, action, drop, ..
-            } => {
+            Event::DragDrop { data, action, drop, .. } => {
                 let landed = self.landed.remove(&drop);
                 let (mut reply, took) = match data {
                     Dropped::Text(text) => {
@@ -144,24 +122,12 @@ impl Notepad {
     }
 
     fn answer(&self) -> Reply {
-        Reply {
-            redraw: true,
-            ..Reply::drag_accept(self.hover.map(|h| h.accept()))
-        }
+        Reply { redraw: true, ..Reply::drag_accept(self.hover.map(|h| h.accept())) }
     }
 
     fn drop_pos(&self, x: i32, y: i32, ctx: &Ctx) -> Pos {
         let lay = self.edit_layout(ctx);
-        multiedit::pos_at(
-            self.mono.get(),
-            &self.metrics,
-            &self.edit,
-            &lay,
-            self.view,
-            x,
-            y,
-            1,
-        )
+        multiedit::pos_at(self.mono.get(), &self.metrics, &self.edit, &lay, self.view, x, y, 1)
     }
 
     fn scroll_step(&self, ctx: &Ctx) -> Option<View> {
@@ -193,49 +159,19 @@ mod tests {
     use std::path::PathBuf;
 
     fn enter(offered: Offered) -> Event {
-        Event::DragEnter {
-            x: 100,
-            y: 100,
-            offered,
-            source: Actions::ALL,
-            action: None,
-            own: false,
-        }
+        Event::DragEnter { x: 100, y: 100, offered, source: Actions::ALL, action: None, own: false }
     }
 
-    const TEXT: Offered = Offered {
-        files: false,
-        link: false,
-        text: true,
-    };
-    const FILES: Offered = Offered {
-        files: true,
-        link: false,
-        text: true,
-    };
-    const LINK: Offered = Offered {
-        files: true,
-        link: true,
-        text: true,
-    };
+    const TEXT: Offered = Offered { files: false, link: false, text: true };
+    const FILES: Offered = Offered { files: true, link: false, text: true };
+    const LINK: Offered = Offered { files: true, link: true, text: true };
 
     fn drop(data: Dropped, action: DragAction) -> Event {
-        Event::DragDrop {
-            x: 0,
-            y: 0,
-            data,
-            action,
-            source: Actions::ALL,
-            drop: DropId(0),
-        }
+        Event::DragDrop { x: 0, y: 0, data, action, source: Actions::ALL, drop: DropId(0) }
     }
 
     fn landed() -> Event {
-        Event::DragLanded {
-            x: 0,
-            y: 0,
-            drop: DropId(0),
-        }
+        Event::DragLanded { x: 0, y: 0, drop: DropId(0) }
     }
 
     fn temp_file(name: &str, text: &str) -> PathBuf {
@@ -269,10 +205,7 @@ mod tests {
     fn a_browsers_link_is_taken_as_text() {
         let (mut np, mut ctx) = (Notepad::new(None), test_ctx());
         let r = np.event(MAIN, enter(LINK), &mut ctx);
-        assert_eq!(
-            r.drag_accept.flatten().map(|a| a.kind),
-            Some(DropKind::Text)
-        );
+        assert_eq!(r.drag_accept.flatten().map(|a| a.kind), Some(DropKind::Text));
     }
 
     #[test]
@@ -280,15 +213,9 @@ mod tests {
         let (mut np, mut ctx) = (Notepad::new(None), test_ctx());
         np.event(MAIN, enter(FILES), &mut ctx);
         let r = np.event(MAIN, Event::DragFiles { paths: vec![] }, &mut ctx);
-        assert_eq!(
-            r.drag_accept.flatten().map(|a| a.kind),
-            Some(DropKind::Text)
-        );
+        assert_eq!(r.drag_accept.flatten().map(|a| a.kind), Some(DropKind::Text));
 
-        let only_uris = Offered {
-            text: false,
-            ..FILES
-        };
+        let only_uris = Offered { text: false, ..FILES };
         np.event(MAIN, enter(only_uris), &mut ctx);
         let r = np.event(MAIN, Event::DragFiles { paths: vec![] }, &mut ctx);
         assert_eq!(r.drag_accept, Some(None), "nothing Notepad can open");
@@ -329,15 +256,7 @@ mod tests {
         let at = |x, y| over(x, y, TEXT);
         let r = np.event(MAIN, at(x, lay.inner.y + 40), &mut ctx);
         assert!(!r.tick, "the middle of the edit rests still");
-        let r = np.event(
-            MAIN,
-            Event::DragMotion {
-                x,
-                y: bottom,
-                action: None,
-            },
-            &mut ctx,
-        );
+        let r = np.event(MAIN, Event::DragMotion { x, y: bottom, action: None }, &mut ctx);
         assert!(r.tick, "the bottom row asks for a tick");
         assert_eq!(np.view.top, 0, "nothing moves before the tick");
         for top in 1..=3 {
@@ -345,15 +264,7 @@ mod tests {
             assert!(r.tick && r.redraw);
             assert_eq!(np.view.top, top);
         }
-        np.event(
-            MAIN,
-            Event::DragMotion {
-                x,
-                y: lay.inner.y + 40,
-                action: None,
-            },
-            &mut ctx,
-        );
+        np.event(MAIN, Event::DragMotion { x, y: lay.inner.y + 40, action: None }, &mut ctx);
         let r = np.event(MAIN, Event::Tick, &mut ctx);
         assert!(!r.tick, "moved away, the ticks stop");
         assert_eq!(np.view.top, 3);
@@ -378,16 +289,8 @@ mod tests {
         np.edit = reprisekit::controls::multiedit::MultiEdit::new("tail");
         np.event(MAIN, enter(TEXT), &mut ctx);
         np.event(MAIN, landed(), &mut ctx);
-        np.event(
-            MAIN,
-            drop(Dropped::Text("head ".into()), DragAction::Copy),
-            &mut ctx,
-        );
-        assert_eq!(
-            np.edit.text(),
-            "head tail",
-            "(0, 0) is the first line's start"
-        );
+        np.event(MAIN, drop(Dropped::Text("head ".into()), DragAction::Copy), &mut ctx);
+        assert_eq!(np.edit.text(), "head tail", "(0, 0) is the first line's start");
         assert!(np.dirty());
     }
 
@@ -419,11 +322,7 @@ mod tests {
     #[test]
     fn text_with_no_landing_is_refused_when_asked() {
         let (mut np, mut ctx) = (Notepad::new(None), test_ctx());
-        let r = np.event(
-            MAIN,
-            drop(Dropped::Text("x".into()), DragAction::Ask),
-            &mut ctx,
-        );
+        let r = np.event(MAIN, drop(Dropped::Text("x".into()), DragAction::Ask), &mut ctx);
         assert_eq!(r.answer_drop, Some(None));
         assert_eq!(np.edit.text(), "");
     }
@@ -444,15 +343,7 @@ mod tests {
             own: false,
         };
         np.event(MAIN, enter, &mut ctx);
-        np.event(
-            MAIN,
-            Event::DragLanded {
-                x,
-                y,
-                drop: DropId(4),
-            },
-            &mut ctx,
-        );
+        np.event(MAIN, Event::DragLanded { x, y, drop: DropId(4) }, &mut ctx);
         assert!(np.hover.is_none(), "the landing ends the hover");
         np.view.top = 50;
         let data = Event::DragDrop {
@@ -464,11 +355,7 @@ mod tests {
             drop: DropId(4),
         };
         np.event(MAIN, data, &mut ctx);
-        assert!(
-            np.edit.text().starts_with("X000\n"),
-            "{:?}",
-            &np.edit.text()[..12]
-        );
+        assert!(np.edit.text().starts_with("X000\n"), "{:?}", &np.edit.text()[..12]);
     }
 
     #[test]
@@ -486,15 +373,7 @@ mod tests {
         };
         np.event(MAIN, enter, &mut ctx);
         let (x, y) = (lay.inner.x + 30, lay.inner.y + 2 * np.metrics.line_h + 1);
-        np.event(
-            MAIN,
-            Event::DragLanded {
-                x,
-                y,
-                drop: DropId(5),
-            },
-            &mut ctx,
-        );
+        np.event(MAIN, Event::DragLanded { x, y, drop: DropId(5) }, &mut ctx);
         np.edit = reprisekit::controls::multiedit::MultiEdit::new("a");
         let data = Event::DragDrop {
             x: 0,
@@ -512,11 +391,7 @@ mod tests {
     fn a_dropped_file_opens() {
         let (mut np, mut ctx) = (Notepad::new(None), test_ctx());
         let p = temp_file("drop-open.txt", "from the drop");
-        np.event(
-            MAIN,
-            drop(Dropped::Files(vec![p.clone()]), DragAction::Copy),
-            &mut ctx,
-        );
+        np.event(MAIN, drop(Dropped::Files(vec![p.clone()]), DragAction::Copy), &mut ctx);
         assert_eq!(np.edit.text(), "from the drop");
         assert_eq!(np.path.as_ref(), Some(&p));
         let _ = std::fs::remove_file(p);
@@ -541,15 +416,8 @@ mod tests {
         np.edit = reprisekit::controls::multiedit::MultiEdit::new("mine");
         np.edit.mark_unsaved();
         let p = temp_file("drop-dirty.txt", "theirs");
-        np.event(
-            MAIN,
-            drop(Dropped::Files(vec![p.clone()]), DragAction::Copy),
-            &mut ctx,
-        );
-        assert!(
-            matches!(np.asks.up(), Some((_, Ask::SaveChanges(_)))),
-            "the save prompt is up"
-        );
+        np.event(MAIN, drop(Dropped::Files(vec![p.clone()]), DragAction::Copy), &mut ctx);
+        assert!(matches!(np.asks.up(), Some((_, Ask::SaveChanges(_)))), "the save prompt is up");
         assert_eq!(np.edit.text(), "mine");
         np.answer_box(Some(1));
         assert_eq!(np.edit.text(), "theirs", "No opens the dropped file");
@@ -561,11 +429,7 @@ mod tests {
         let (mut np, mut ctx) = (Notepad::new(None), test_ctx());
         np.event(MAIN, enter(TEXT), &mut ctx);
         np.event(MAIN, landed(), &mut ctx);
-        let r = np.event(
-            MAIN,
-            drop(Dropped::Text("x".into()), DragAction::Ask),
-            &mut ctx,
-        );
+        let r = np.event(MAIN, drop(Dropped::Text("x".into()), DragAction::Ask), &mut ctx);
         assert_eq!(r.answer_drop, Some(Some(DragAction::Copy)));
         assert_eq!(np.edit.text(), "x");
     }

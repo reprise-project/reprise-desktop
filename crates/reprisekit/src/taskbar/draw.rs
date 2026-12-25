@@ -44,12 +44,9 @@ pub fn draw_tray_arrow(canvas: &mut Canvas, r: Rect, ink: Color, s: i32, open: b
 
 /// For a side bar: up while shut, down while open, 2 px off the middle the way they point.
 pub fn draw_tray_arrow_side(canvas: &mut Canvas, r: Rect, ink: Color, s: i32, open: bool) {
-    const UP: [&str; 8] = [
-        "..#..", ".###.", "##.##", "#...#", "..#..", ".###.", "##.##", "#...#",
-    ];
-    const DOWN: [&str; 8] = [
-        "#...#", "##.##", ".###.", "..#..", "#...#", "##.##", ".###.", "..#..",
-    ];
+    const UP: [&str; 8] = ["..#..", ".###.", "##.##", "#...#", "..#..", ".###.", "##.##", "#...#"];
+    const DOWN: [&str; 8] =
+        ["#...#", "##.##", ".###.", "..#..", "#...#", "##.##", ".###.", "..#.."];
     let s = s.max(1);
     let q = mark_px(r.height, s);
     let x = r.x + (r.width - 5 * q) / s / 2 * s;
@@ -70,13 +67,7 @@ const MORE_PITCH: f64 = 6.0;
 pub fn draw_more(canvas: &mut Canvas, r: Rect, ink: Color, s: i32) {
     let s = s.max(1);
     let (k, h) = (f64::from(s), f64::from(MORE_H));
-    let chevron = |x: f64| {
-        [
-            (x * k, 0.0),
-            ((x + MORE_CHEVRON_W) * k, h / 2.0 * k),
-            (x * k, h * k),
-        ]
-    };
+    let chevron = |x: f64| [(x * k, 0.0), ((x + MORE_CHEVRON_W) * k, h / 2.0 * k), (x * k, h * k)];
     let (first, second) = (chevron(0.0), chevron(MORE_PITCH));
     let ink = shape::premul(ink, 0xFF);
     let glyph = shape::draw(MORE_W, MORE_H, s, |x, y| {
@@ -112,16 +103,7 @@ pub fn draw_clock_lines(
     };
     for (&line, baseline) in lines.iter().zip(baselines) {
         let pen = Align::Center.pen(clock, text.measure(line, false, size));
-        text.draw_run(
-            canvas,
-            pen,
-            top + baseline * s,
-            clock,
-            line,
-            false,
-            ink,
-            size,
-        );
+        text.draw_run(canvas, pen, top + baseline * s, clock, line, false, ink, size);
     }
 }
 
@@ -193,13 +175,9 @@ pub(crate) fn draw_tray(
 /// Centred between the cells either side of `gap` in a row, else as far past the cell before (or
 /// ahead of the cell after) as the row's cells sit apart.
 pub(crate) fn tray_drop_line(cells: &[Rect], gap: usize, s: i32) -> Option<Rect> {
-    let (prev, next) = (
-        gap.checked_sub(1).and_then(|i| cells.get(i)),
-        cells.get(gap),
-    );
-    let spacing = (cells.windows(2))
-        .find(|w| w[0].y == w[1].y)
-        .map_or(2 * s, |w| w[1].x - w[0].right());
+    let (prev, next) = (gap.checked_sub(1).and_then(|i| cells.get(i)), cells.get(gap));
+    let spacing =
+        (cells.windows(2)).find(|w| w[0].y == w[1].y).map_or(2 * s, |w| w[1].x - w[0].right());
     let (centre, row) = match (prev, next) {
         (Some(p), Some(n)) if p.y == n.y => ((p.right() + n.x) / 2, *p),
         (Some(p), _) => (p.right() + spacing / 2, *p),
@@ -243,12 +221,7 @@ impl ButtonFade {
         };
         let pad = FADE_PAD * s;
         let a = layout.to_along(at);
-        let r = layout.to_xy(Rect::new(
-            a.x - pad,
-            0,
-            a.width + 2 * pad,
-            layout.thickness(),
-        ));
+        let r = layout.to_xy(Rect::new(a.x - pad, 0, a.width + 2 * pad, layout.thickness()));
         self.0 = Some((canvas.copy_rect(r), r, level));
     }
 

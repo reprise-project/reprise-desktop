@@ -12,12 +12,7 @@ pub(super) fn look(mode: Mode) -> GraphLook {
         Mode::Light => (Color::rgb(0x00, 0x33, 0x99), Color::rgb(0xDF, 0xDF, 0xDF)),
         Mode::Dark => (Color::rgb(0x99, 0xCC, 0xFF), Color::rgb(0x3A, 0x3A, 0x3A)),
     };
-    GraphLook {
-        paint,
-        heading,
-        band: super::colors(mode).button_face,
-        band_rule,
-    }
+    GraphLook { paint, heading, band: super::colors(mode).button_face, band_rule }
 }
 
 const GRID_COLS: i32 = 10;
@@ -96,20 +91,13 @@ mod tests {
     use super::*;
 
     fn graph(samples: &[f32], fraction: f64, rate: f64) -> Graph<'_> {
-        Graph {
-            samples,
-            fraction,
-            rate,
-            accent: Color::rgb(0x2E, 0x8C, 0xFF),
-        }
+        Graph { samples, fraction, rate, accent: Color::rgb(0x2E, 0x8C, 0xFF) }
     }
 
     use crate::pins::fnv;
 
     fn samples() -> Vec<f32> {
-        (0..=100)
-            .map(|i| 8.0e6 + (i as f32 * 0.21).sin() * 2.0e6)
-            .collect()
+        (0..=100).map(|i| 8.0e6 + (i as f32 * 0.21).sin() * 2.0e6).collect()
     }
 
     #[test]
@@ -118,11 +106,7 @@ mod tests {
         let cs = super::super::colors(Mode::Light);
         let c = paint(&graph(&s, 0.4, 8.0e6), &cs, 200, 80, 1);
         let bottom = 77;
-        assert_ne!(
-            c.get(40, bottom),
-            cs.window.argb(),
-            "filled behind the lead"
-        );
+        assert_ne!(c.get(40, bottom), cs.window.argb(), "filled behind the lead");
         assert_eq!(c.get(150, bottom), cs.window.argb(), "clear past it");
     }
 
@@ -133,11 +117,7 @@ mod tests {
         let cs = super::super::colors(Mode::Light);
         let c = paint(&g, &cs, 200, 80, 1);
         let y = g.rule_y(80).round() as i32;
-        assert_ne!(
-            c.get(180, y),
-            cs.window.argb(),
-            "the rule crosses the clear part"
-        );
+        assert_ne!(c.get(180, y), cs.window.argb(), "the rule crosses the clear part");
     }
 
     #[test]

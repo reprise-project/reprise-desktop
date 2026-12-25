@@ -24,11 +24,8 @@ struct Watch {
 
 impl Watch {
     fn new(file: &OsStr, folders: &[PathBuf]) -> io::Result<Watch> {
-        let mut w = Watch {
-            file: file.to_os_string(),
-            inotify: Inotify::init()?,
-            watched: Vec::new(),
-        };
+        let mut w =
+            Watch { file: file.to_os_string(), inotify: Inotify::init()?, watched: Vec::new() };
         for f in folders {
             if !w.add(f) {
                 log::info!("{} is not watched for {}", f.display(), file.display());
@@ -147,13 +144,9 @@ mod tests {
         std::fs::create_dir_all(&etc).unwrap();
         let user = home.join(".cups");
         let (tx, rx) = channel();
-        assert!(watch(
-            LPOPTIONS.as_ref(),
-            &[user.clone(), etc.clone()],
-            move || {
-                let _ = tx.send(());
-            }
-        ));
+        assert!(watch(LPOPTIONS.as_ref(), &[user.clone(), etc.clone()], move || {
+            let _ = tx.send(());
+        }));
         let woke = || {
             let r = rx.recv_timeout(Duration::from_secs(2)).is_ok();
             while rx.try_recv().is_ok() {}
@@ -171,10 +164,7 @@ mod tests {
         std::fs::create_dir(&user).unwrap();
         assert!(woke(), "the user's folder made");
         std::fs::write(user.join(LPOPTIONS), "Default Inkjet\n").unwrap();
-        assert!(
-            woke(),
-            "the user's lpoptions written in a folder made after the start"
-        );
+        assert!(woke(), "the user's lpoptions written in a folder made after the start");
         std::fs::write(user.join("tmp"), "Default Laser\n").unwrap();
         std::fs::rename(user.join("tmp"), user.join(LPOPTIONS)).unwrap();
         assert!(woke(), "the user's lpoptions replaced");
@@ -191,13 +181,9 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let (tx, rx) = channel();
         let cups = dir.join("cups");
-        assert!(watch(
-            "cups.sock".as_ref(),
-            std::slice::from_ref(&cups),
-            move || {
-                let _ = tx.send(());
-            }
-        ));
+        assert!(watch("cups.sock".as_ref(), std::slice::from_ref(&cups), move || {
+            let _ = tx.send(());
+        }));
         let woke = || rx.recv_timeout(Duration::from_secs(2)).is_ok();
         std::fs::create_dir(&cups).unwrap();
         assert!(woke(), "its folder made");

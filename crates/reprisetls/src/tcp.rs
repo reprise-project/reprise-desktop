@@ -73,9 +73,7 @@ mod tests {
     #[tokio::test]
     async fn an_accepted_link_gives_up_after_30_s_unacknowledged_and_sends_at_once() {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let _client = TcpStream::connect(listener.local_addr().unwrap())
-            .await
-            .unwrap();
+        let _client = TcpStream::connect(listener.local_addr().unwrap()).await.unwrap();
         let (stream, _) = listener.accept().await.unwrap();
         tune(&stream).unwrap();
         let socket = socket2::SockRef::from(&stream);
@@ -98,10 +96,7 @@ mod tests {
         let listener = bind_with(SocketAddr::new(ALL, 0), no_ipv6).unwrap();
         let addr = listener.local_addr().unwrap();
         assert_eq!(addr.ip(), IpAddr::from([0, 0, 0, 0]));
-        assert_eq!(
-            *tried.borrow(),
-            [SocketAddr::new(ALL, 0), SocketAddr::from(([0, 0, 0, 0], 0))]
-        );
+        assert_eq!(*tried.borrow(), [SocketAddr::new(ALL, 0), SocketAddr::from(([0, 0, 0, 0], 0))]);
 
         let one = SocketAddr::from(([0, 0, 0, 0, 0, 0, 0, 1], 0));
         tried.borrow_mut().clear();

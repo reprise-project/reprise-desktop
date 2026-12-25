@@ -19,12 +19,8 @@ pub enum Filter {
 }
 
 impl Filter {
-    pub const ALL: [Filter; 4] = [
-        Filter::Nearest,
-        Filter::Bilinear,
-        Filter::Bicubic,
-        Filter::Lanczos3,
-    ];
+    pub const ALL: [Filter; 4] =
+        [Filter::Nearest, Filter::Bilinear, Filter::Bicubic, Filter::Lanczos3];
 
     fn kind(self) -> FilterType {
         match self {
@@ -86,10 +82,9 @@ impl Effect {
             Effect::Invert => invert(img),
             Effect::Grayscale => grayscale(img),
             Effect::Sepia => sepia(img),
-            Effect::BrightnessContrast {
-                brightness,
-                contrast,
-            } => brightness_contrast(img, brightness, contrast),
+            Effect::BrightnessContrast { brightness, contrast } => {
+                brightness_contrast(img, brightness, contrast)
+            }
             Effect::Blur { radius } => *img = blur(img, radius),
             Effect::Sharpen { radius, amount } => *img = sharpen(img, radius, amount),
             Effect::HueShift { degrees } => hue_shift(img, degrees),
@@ -164,11 +159,7 @@ pub fn grayscale(img: &mut RgbaImage) {
 }
 
 pub fn sepia(img: &mut RgbaImage) {
-    const M: [[f32; 3]; 3] = [
-        [0.393, 0.769, 0.189],
-        [0.349, 0.686, 0.168],
-        [0.272, 0.534, 0.131],
-    ];
+    const M: [[f32; 3]; 3] = [[0.393, 0.769, 0.189], [0.349, 0.686, 0.168], [0.272, 0.534, 0.131]];
     map_rgb(img, |p| {
         let [r, g, b] = p.map(f32::from);
         M.map(|[kr, kg, kb]| to_u8(kr * r + kg * g + kb * b))
@@ -182,11 +173,7 @@ pub fn brightness_contrast(img: &mut RgbaImage, brightness: i32, contrast: i32) 
     let slant = angle.min(89.99).to_radians().tan();
     let lut: [u8; 256] = std::array::from_fn(|v| {
         let x = v as f32 / 255.0;
-        let x = if b < 0.0 {
-            x * (1.0 + b)
-        } else {
-            x + (1.0 - x) * b
-        };
+        let x = if b < 0.0 { x * (1.0 + b) } else { x + (1.0 - x) * b };
         to_u8(((x - 0.5) * slant + 0.5) * 255.0)
     });
     map_rgb(img, |p| p.map(|c| lut[usize::from(c)]));
@@ -256,10 +243,7 @@ fn blurred(img: &Rgba32FImage, radius: u32) -> Rgba32FImage {
     if radius > BOX_FROM {
         return box_blurred(img, gauss_sigma(radius));
     }
-    imageops::blur_advanced(
-        img,
-        imageops::GaussianBlurParameters::new_from_radius(radius as f32),
-    )
+    imageops::blur_advanced(img, imageops::GaussianBlurParameters::new_from_radius(radius as f32))
 }
 
 /// The sigma `GaussianBlurParameters::new_from_radius` gives `radius`.
@@ -381,9 +365,7 @@ mod tests {
     use image::Rgba;
 
     fn pic(w: u32, px: &[[u8; 4]]) -> RgbaImage {
-        RgbaImage::from_fn(w, px.len() as u32 / w, |x, y| {
-            Rgba(px[(y * w + x) as usize])
-        })
+        RgbaImage::from_fn(w, px.len() as u32 / w, |x, y| Rgba(px[(y * w + x) as usize]))
     }
 
     fn px(img: &RgbaImage) -> Vec<[u8; 4]> {
@@ -409,15 +391,9 @@ mod tests {
             Effect::Invert,
             Effect::Grayscale,
             Effect::Sepia,
-            Effect::BrightnessContrast {
-                brightness: 40,
-                contrast: -30,
-            },
+            Effect::BrightnessContrast { brightness: 40, contrast: -30 },
             Effect::HueShift { degrees: 120 },
-            Effect::Sharpen {
-                radius: 2,
-                amount: 150,
-            },
+            Effect::Sharpen { radius: 2, amount: 150 },
         ]
     }
 
@@ -425,15 +401,9 @@ mod tests {
     fn identity_settings_return_the_picture_exactly() {
         let src = sample();
         for e in [
-            Effect::BrightnessContrast {
-                brightness: 0,
-                contrast: 0,
-            },
+            Effect::BrightnessContrast { brightness: 0, contrast: 0 },
             Effect::Blur { radius: 0 },
-            Effect::Sharpen {
-                radius: 3,
-                amount: 0,
-            },
+            Effect::Sharpen { radius: 3, amount: 0 },
             Effect::HueShift { degrees: 0 },
             Effect::HueShift { degrees: 360 },
         ] {
@@ -442,11 +412,7 @@ mod tests {
             assert_eq!(px(&img), px(&src), "{e:?} leaves every pixel as it was");
         }
         for f in Filter::ALL {
-            assert_eq!(
-                px(&resize(&src, 3, 2, f)),
-                px(&src),
-                "{f:?} at the same size"
-            );
+            assert_eq!(px(&resize(&src, 3, 2, f)), px(&src), "{f:?} at the same size");
         }
     }
 
@@ -471,46 +437,25 @@ mod tests {
 
     #[test]
     fn grayscale_weighs_green_most_and_keeps_greys() {
-        let mut img = pic(
-            4,
-            &[
-                [255, 0, 0, 255],
-                [0, 255, 0, 255],
-                [0, 0, 255, 255],
-                [93, 93, 93, 255],
-            ],
-        );
+        let mut img =
+            pic(4, &[[255, 0, 0, 255], [0, 255, 0, 255], [0, 0, 255, 255], [93, 93, 93, 255]]);
         grayscale(&mut img);
         assert_eq!(
             px(&img),
-            [
-                [54, 54, 54, 255],
-                [182, 182, 182, 255],
-                [18, 18, 18, 255],
-                [93, 93, 93, 255]
-            ]
+            [[54, 54, 54, 255], [182, 182, 182, 255], [18, 18, 18, 255], [93, 93, 93, 255]]
         );
     }
 
     #[test]
     fn sepia_tints_white_and_grey_brown() {
-        let mut img = pic(
-            3,
-            &[[255, 255, 255, 255], [100, 100, 100, 255], [0, 0, 0, 255]],
-        );
+        let mut img = pic(3, &[[255, 255, 255, 255], [100, 100, 100, 255], [0, 0, 0, 255]]);
         sepia(&mut img);
-        assert_eq!(
-            px(&img),
-            [[255, 255, 239, 255], [135, 120, 94, 255], [0, 0, 0, 255]]
-        );
+        assert_eq!(px(&img), [[255, 255, 239, 255], [135, 120, 94, 255], [0, 0, 0, 255]]);
     }
 
     #[test]
     fn brightness_and_contrast_move_the_channels() {
-        let src = pic(
-            3,
-            &[[1, 63, 255, 255], [128, 128, 128, 255], [200, 30, 100, 255]],
-        );
+        let src = pic(3, &[[1, 63, 255, 255], [128, 128, 128, 255], [200, 30, 100, 255]]);
         let run = |b, c| {
             let mut img = src.clone();
             brightness_contrast(&mut img, b, c);
@@ -519,11 +464,7 @@ mod tests {
         assert_eq!(run(100, 0), [[255; 4]; 3], "full brightness is white");
         assert_eq!(run(-100, 0), [[0, 0, 0, 255]; 3], "no brightness is black");
         assert_eq!(run(50, 0)[0], [128, 159, 255, 255], "half way to white");
-        assert_eq!(
-            run(0, -100),
-            [[128, 128, 128, 255]; 3],
-            "no contrast is flat grey"
-        );
+        assert_eq!(run(0, -100), [[128, 128, 128, 255]; 3], "no contrast is flat grey");
         assert_eq!(
             run(0, 100),
             [[0, 0, 255, 255], [255, 255, 255, 255], [255, 0, 0, 255]],
@@ -535,15 +476,9 @@ mod tests {
     fn hue_shift_turns_the_primaries_and_leaves_greys() {
         let mut img = pic(3, &[[255, 0, 0, 255], [0, 128, 0, 77], [90, 90, 90, 255]]);
         hue_shift(&mut img, 120);
-        assert_eq!(
-            px(&img),
-            [[0, 255, 0, 255], [0, 0, 128, 77], [90, 90, 90, 255]]
-        );
+        assert_eq!(px(&img), [[0, 255, 0, 255], [0, 0, 128, 77], [90, 90, 90, 255]]);
         hue_shift(&mut img, -240);
-        assert_eq!(
-            px(&img),
-            [[0, 0, 255, 255], [128, 0, 0, 77], [90, 90, 90, 255]]
-        );
+        assert_eq!(px(&img), [[0, 0, 255, 255], [128, 0, 0, 77], [90, 90, 90, 255]]);
     }
 
     #[test]
@@ -552,14 +487,8 @@ mod tests {
         dot[12] = [255, 255, 255, 255];
         let out = blur(&pic(5, &dot), 1);
         let at = |x: u32, y: u32| out.get_pixel(x, y)[0];
-        assert!(
-            at(2, 2) < 255 && at(2, 2) > at(1, 2),
-            "the centre is the peak"
-        );
-        assert!(
-            at(1, 2) > 0 && at(1, 2) == at(3, 2) && at(1, 2) == at(2, 1),
-            "spread evenly"
-        );
+        assert!(at(2, 2) < 255 && at(2, 2) > at(1, 2), "the centre is the peak");
+        assert!(at(1, 2) > 0 && at(1, 2) == at(3, 2) && at(1, 2) == at(2, 1), "spread evenly");
         assert_eq!(at(0, 0), 0, "a radius of 1 does not reach the corner");
         let flat = pic(2, &[[40, 80, 120, 200]; 4]);
         assert_eq!(px(&blur(&flat, 3)), px(&flat));
@@ -578,11 +507,7 @@ mod tests {
     #[test]
     fn a_large_blur_stays_close_to_the_exact_gaussian() {
         let img = RgbaImage::from_fn(40, 40, |x, y| {
-            Rgba(if (x / 8 + y / 8) % 2 == 0 {
-                [255, 200, 0, 255]
-            } else {
-                [0, 40, 90, 255]
-            })
+            Rgba(if (x / 8 + y / 8) % 2 == 0 { [255, 200, 0, 255] } else { [0, 40, 90, 255] })
         });
         let pre = premultiplied(&img);
         let exact = straight(&imageops::blur_advanced(
@@ -595,10 +520,7 @@ mod tests {
             .zip(boxed.pixels())
             .flat_map(|(a, b)| (0..4).map(move |i| a[i].abs_diff(b[i])))
             .max();
-        assert!(
-            worst.is_some_and(|d| d <= 8),
-            "worst channel difference {worst:?}"
-        );
+        assert!(worst.is_some_and(|d| d <= 8), "worst channel difference {worst:?}");
         let flat = pic(3, &[[40, 80, 120, 200]; 9]);
         assert_eq!(px(&blur(&flat, 20)), px(&flat));
     }
@@ -610,11 +532,7 @@ mod tests {
             src[i] = [128, 60, 200, 255];
         }
         let out = sharpen(&pic(5, &src), 2, 100);
-        assert_eq!(
-            px(&out),
-            src,
-            "no light rim and no colour on the transparent pixels"
-        );
+        assert_eq!(px(&out), src, "no light rim and no colour on the transparent pixels");
     }
 
     #[test]
@@ -635,10 +553,7 @@ mod tests {
         let b = [0, 0, 0, 255];
         let w = [255, 255, 255, 255];
         let img = pic(2, &[b, w, w, b]);
-        assert_eq!(
-            px(&resize(&img, 4, 2, Filter::Nearest)),
-            [b, b, w, w, w, w, b, b]
-        );
+        assert_eq!(px(&resize(&img, 4, 2, Filter::Nearest)), [b, b, w, w, w, w, b, b]);
         let big = resize(&img, 4, 4, Filter::Nearest);
         assert_eq!(px(&resize(&big, 2, 2, Filter::Nearest)), px(&img));
         let row = pic(3, &[b, w, [9, 9, 9, 9]]);
@@ -654,18 +569,8 @@ mod tests {
         let px = 1_000_000;
         assert_eq!(Effect::Grayscale.cost(px), px);
         assert_eq!(Effect::Blur { radius: 2 }.cost(px), 10 * px);
-        assert_eq!(
-            Effect::Blur { radius: 100 }.cost(px),
-            Effect::Blur { radius: 6 }.cost(px)
-        );
-        assert!(
-            Effect::Sharpen {
-                radius: 3,
-                amount: 50
-            }
-            .bytes(px)
-                > Effect::Sepia.bytes(px)
-        );
+        assert_eq!(Effect::Blur { radius: 100 }.cost(px), Effect::Blur { radius: 6 }.cost(px));
+        assert!(Effect::Sharpen { radius: 3, amount: 50 }.bytes(px) > Effect::Sepia.bytes(px));
         assert!(
             resize_bytes((100, 100), (200, 200), Filter::Lanczos3)
                 > resize_bytes((100, 100), (200, 200), Filter::Nearest)
@@ -680,14 +585,8 @@ mod tests {
         let mut seen = Vec::new();
         for f in [Filter::Bilinear, Filter::Bicubic, Filter::Lanczos3] {
             let out = px(&resize(&img, 9, 1, f));
-            assert!(
-                out.iter().any(|p| p[0] > 0 && p[0] < 255),
-                "{f:?} draws an in-between grey"
-            );
-            assert!(
-                out.iter().all(|p| p[3] == 255),
-                "{f:?} keeps an opaque picture opaque"
-            );
+            assert!(out.iter().any(|p| p[0] > 0 && p[0] < 255), "{f:?} draws an in-between grey");
+            assert!(out.iter().all(|p| p[3] == 255), "{f:?} keeps an opaque picture opaque");
             seen.push(out);
         }
         assert_ne!(seen[0], seen[1]);

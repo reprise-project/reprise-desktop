@@ -27,10 +27,7 @@ pub(super) async fn get_all(conn: &Connection, path: &str, iface: &str) -> Optio
 }
 
 pub(super) fn object(props: &Props, key: &str) -> Option<String> {
-    let path = props
-        .get(key)
-        .and_then(|v| ObjectPath::try_from(v.clone()).ok())?
-        .to_string();
+    let path = props.get(key).and_then(|v| ObjectPath::try_from(v.clone()).ok())?.to_string();
     (path != "/").then_some(path)
 }
 
@@ -182,14 +179,11 @@ pub(super) async fn build(
             },
         );
         let aps = get_all_of(conn, ap_paths, AP_IFACE).await;
-        let active_ap = wifi
-            .then(|| link.as_ref().and_then(|p| object(p, "ActiveAccessPoint")))
-            .flatten();
+        let active_ap =
+            wifi.then(|| link.as_ref().and_then(|p| object(p, "ActiveAccessPoint"))).flatten();
         let dhcp = dhcp4_path.is_some();
-        let dhcp4 = dhcp4.and_then(|d| {
-            d.get("Options")
-                .and_then(|v| Props::try_from(v.clone()).ok())
-        });
+        let dhcp4 =
+            dhcp4.and_then(|d| d.get("Options").and_then(|v| Props::try_from(v.clone()).ok()));
         let radio = Radio::of(&props, link.as_ref().unwrap_or(&Props::new()));
         let known_ssids = known_on(saved, &radio, me);
         let hotspot = object(&props, "ActiveConnection")
@@ -207,9 +201,7 @@ pub(super) async fn build(
         let (mut profile, mut active_wifi) =
             device_profiles(wifi, running.as_deref(), &available, saved);
         for p in profile.iter_mut().chain(active_wifi.iter_mut()) {
-            let own = get_all(conn, &p.path, CONNECTION_IFACE)
-                .await
-                .unwrap_or_default();
+            let own = get_all(conn, &p.path, CONNECTION_IFACE).await.unwrap_or_default();
             p.transient = transient(uint(&own, "Flags"));
             p.generated = generated(&p.id, &text(&own, "Filename"));
         }

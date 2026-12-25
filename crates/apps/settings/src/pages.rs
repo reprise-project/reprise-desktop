@@ -96,10 +96,8 @@ pub fn gtk_auto_row() -> String {
     tr!("pages-gtk-auto-row")
 }
 
-const GTK_FIXED_ROWS: &Choices = &[
-    (TOOLKIT_AUTO, gtk_auto_row),
-    (TOOLKIT_REPRISE, reprise_toolkit_row),
-];
+const GTK_FIXED_ROWS: &Choices =
+    &[(TOOLKIT_AUTO, gtk_auto_row), (TOOLKIT_REPRISE, reprise_toolkit_row)];
 
 /// In kelvin.
 const KELVIN_MIN: i64 = 2500;
@@ -113,31 +111,15 @@ const DELAY_MAX: i64 = 20;
 const DELAY_STEPS: usize = (DELAY_MAX - DELAY_MIN) as usize + 1;
 
 /// In tenths of a second.
-const BOUNCE_DELAY: Steps = Steps {
-    first: 1,
-    step: 1,
-    count: 20,
-};
+const BOUNCE_DELAY: Steps = Steps { first: 1, step: 1, count: 20 };
 
 /// In pixels a second.
-const MK_SPEED: Steps = Steps {
-    first: 100,
-    step: 100,
-    count: 20,
-};
+const MK_SPEED: Steps = Steps { first: 100, step: 100, count: 20 };
 /// In tenths of a second.
-const MK_ACCEL: Steps = Steps {
-    first: 50,
-    step: -5,
-    count: 11,
-};
+const MK_ACCEL: Steps = Steps { first: 50, step: -5, count: 11 };
 
 /// In milliseconds, slowest on the left.
-const DOUBLE_CLICK: Steps = Steps {
-    first: 900,
-    step: -50,
-    count: 15,
-};
+const DOUBLE_CLICK: Steps = Steps { first: 900, step: -50, count: 15 };
 
 /// A trackbar whose position `p` stands for `first + p * step`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -170,11 +152,7 @@ pub(crate) fn speed_text(tenths: i64) -> String {
 }
 
 /// In tenths.
-const SCROLL_SPEED: Steps = Steps {
-    first: 2,
-    step: 2,
-    count: 20,
-};
+const SCROLL_SPEED: Steps = Steps { first: 2, step: 2, count: 20 };
 
 pub(crate) const X: i32 = 20;
 pub(crate) const GX: i32 = X + 12;
@@ -204,12 +182,7 @@ pub struct Area {
 pub const FOOT: i32 = 34;
 
 impl Area {
-    pub const MIN: Area = Area {
-        w: 358,
-        room: 0,
-        dh: 0,
-        foot: FOOT,
-    };
+    pub const MIN: Area = Area { w: 358, room: 0, dh: 0, foot: FOOT };
 
     pub const W_MAX: i32 = 720;
 
@@ -252,10 +225,7 @@ impl Area {
     }
 
     pub fn sheet_size(self, advance: i32) -> (i32, i32) {
-        (
-            self.w + self.room + CLIENT.0 - Area::MIN.w + advance,
-            CLIENT.1 + self.dh,
-        )
+        (self.w + self.room + CLIENT.0 - Area::MIN.w + advance, CLIENT.1 + self.dh)
     }
 
     pub fn dw(self) -> i32 {
@@ -296,11 +266,7 @@ pub const AUDIO_DEVICES: &str = "audio_devices";
 pub const PROGRAM_BUTTONS: [(&str, &str, &[&str]); 3] = [
     (AUDIO_DEVICES, "reprise-sound.desktop", &[]),
     (BACKUP_FROM_DESKTOP, "reprise-import.desktop", &[]),
-    (
-        RD_PASSWORD_ACCOUNTS,
-        "reprise-accounts.desktop",
-        &["--remote-password"],
-    ),
+    (RD_PASSWORD_ACCOUNTS, "reprise-accounts.desktop", &["--remote-password"]),
 ];
 
 pub fn program_for(id: &str) -> Option<(&'static str, &'static [&'static str])> {
@@ -387,11 +353,7 @@ fn cleared_text(state: Clearing) -> String {
             tr!("pages-removed-one", size = short_size(bytes))
         }
         Clearing::Done(Cleared { files, bytes }) => {
-            tr!(
-                "pages-removed-many",
-                files = files.to_string(),
-                size = short_size(bytes)
-            )
+            tr!("pages-removed-many", files = files.to_string(), size = short_size(bytes))
         }
     }
 }
@@ -432,10 +394,7 @@ fn field(
     w: i32,
     text: &str,
 ) -> [Item; 2] {
-    [
-        Item::label_at(label_id, x, y, w, text),
-        edit(id, x, y + 16, w),
-    ]
+    [Item::label_at(label_id, x, y, w, text), edit(id, x, y + 16, w)]
 }
 
 pub(crate) fn updown(id: &'static str, x: i32, y: i32, min: i32, max: i32) -> Item {
@@ -444,11 +403,7 @@ pub(crate) fn updown(id: &'static str, x: i32, y: i32, min: i32, max: i32) -> It
 
 /// For a field narrower than [`updown::WIDTH`].
 pub(crate) fn updown_w(id: &'static str, x: i32, y: i32, w: i32, min: i32, max: i32) -> Item {
-    Item::new(
-        id,
-        Rect::new(x, y, w, updown::HEIGHT),
-        Control::UpDown(UpDown::new(min, min, max)),
-    )
+    Item::new(id, Rect::new(x, y, w, updown::HEIGHT), Control::UpDown(UpDown::new(min, min, max)))
 }
 
 /// The field sits 4 px above the label's row, so they line up on their text.
@@ -461,10 +416,7 @@ pub(crate) fn spin(
     text: &str,
     range: (i32, i32),
 ) -> [Item; 2] {
-    [
-        Item::label_at(label_id, x, y, w, text),
-        updown(id, x + w + 4, y - 4, range.0, range.1),
-    ]
+    [Item::label_at(label_id, x, y, w, text), updown(id, x + w + 4, y - 4, range.0, range.1)]
 }
 
 fn combo(id: &'static str, x: i32, y: i32, w: i32, items: &[String], rows: usize) -> Item {
@@ -510,18 +462,11 @@ pub(crate) fn radio(id: &'static str, group: &'static str, x: i32, y: i32, text:
 
 /// The field sits 4 px above the label's row, so they line up on their text.
 fn time(label_id: &'static str, id: &'static str, x: i32, y: i32, w: i32, text: &str) -> [Item; 2] {
-    [
-        Item::label_at(label_id, x, y, w, text),
-        time_edit(id, x + w + 4, y - 4, 70),
-    ]
+    [Item::label_at(label_id, x, y, w, text), time_edit(id, x + w + 4, y - 4, 70)]
 }
 
 pub fn time_edit(id: &'static str, x: i32, y: i32, w: i32) -> Item {
-    Item::new(
-        id,
-        Rect::new(x, y, w, EDIT_H),
-        Control::Time(TimeField::hm(0, 0, false)),
-    )
+    Item::new(id, Rect::new(x, y, w, EDIT_H), Control::Time(TimeField::hm(0, 0, false)))
 }
 
 /// Returns the value, left label, trackbar and right label. `x` is [`GX`] in a group, [`X`] on the

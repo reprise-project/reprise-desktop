@@ -46,8 +46,7 @@ pub struct RegionView {
 
 impl RegionView {
     pub(crate) fn armed(&self, now: Instant) -> bool {
-        self.opened
-            .is_none_or(|t| now.saturating_duration_since(t) >= CONSENT_ARM)
+        self.opened.is_none_or(|t| now.saturating_duration_since(t) >= CONSENT_ARM)
     }
 
     /// As the portal gave it.
@@ -119,11 +118,7 @@ impl State {
             .map(|w| (w.id, w.frame_rect()));
         for (w, r) in frames {
             let seen = r.intersect(&area);
-            if !seen.is_empty()
-                && !logical(seen)
-                    .subtract_rects(above.iter().copied())
-                    .is_empty()
-            {
+            if !seen.is_empty() && !logical(seen).subtract_rects(above.iter().copied()).is_empty() {
                 shown.push((w, r));
             }
             above.push(logical(r));
@@ -242,12 +237,7 @@ impl State {
     pub fn region_key(&mut self, sym: u32, mods: u32) {
         let shift = mods & crate::keys::MOD_SHIFT != 0;
         let area = crate::console::desk_box(self);
-        let Some(out) = self
-            .panels
-            .region
-            .as_ref()
-            .map(|v| self.region_output(&v.model))
-        else {
+        let Some(out) = self.panels.region.as_ref().map(|v| self.region_output(&v.model)) else {
             return;
         };
         let screen = self.layout_box(out.as_ref());
@@ -332,9 +322,7 @@ impl State {
 
     /// The boxes of the screens S steps through and the tips sit on: [`State::carry_outputs`].
     fn screen_boxes(&self) -> Vec<Rect> {
-        (self.carry_outputs().iter())
-            .map(|o| self.layout_box(Some(o)))
-            .collect()
+        (self.carry_outputs().iter()).map(|o| self.layout_box(Some(o))).collect()
     }
 
     pub(crate) fn redraw_region(&mut self) {
@@ -346,13 +334,7 @@ impl State {
         let screen = self.layout_box(out.as_ref());
         let target = self.target_at(out.as_ref());
         let scale = target.scale();
-        let State {
-            panels,
-            config,
-            scene,
-            text,
-            ..
-        } = self;
+        let State { panels, config, scene, text, .. } = self;
         let Some(v) = panels.region.as_mut() else {
             return;
         };
@@ -397,25 +379,12 @@ pub fn access(state: &State) -> Option<reprisekit::access::Tree> {
     let out = state.region_output(&v.model);
     let screen = state.layout_box(out.as_ref());
     let scale = state.target_at(out.as_ref()).scale();
-    let lay = regionselect::layout(
-        &v.model,
-        &state.text,
-        &state.config.theme,
-        area,
-        screen,
-        scale,
-    );
-    let title = if v.model.records() {
-        tr!("region-title-record")
-    } else {
-        tr!("region-title-screenshot")
-    };
+    let lay = regionselect::layout(&v.model, &state.text, &state.config.theme, area, screen, scale);
+    let title =
+        if v.model.records() { tr!("region-title-record") } else { tr!("region-title-screenshot") };
     let local = |r: Rect| Rect::new(r.x - screen.x, r.y - screen.y, r.width, r.height);
-    let lay = regionselect::Layout {
-        readout: lay.readout.map(local),
-        mode: local(lay.mode),
-        ..lay
-    };
+    let lay =
+        regionselect::Layout { readout: lay.readout.map(local), mode: local(lay.mode), ..lay };
     let mut tree = crate::access::root(Role::Window, &title, screen);
     regionselect::access(&v.model, &lay, &mut tree, ROOT);
     Some(tree)
@@ -516,20 +485,12 @@ mod tests {
             });
         }
         h.roundtrip(&mut portal);
-        assert_eq!(
-            heard(&log),
-            [],
-            "an app's drag, click and keys pick nothing"
-        );
+        assert_eq!(heard(&log), [], "an app's drag, click and keys pick nothing");
         let v = h.state.panels.region.as_ref().expect("it stays open");
         assert!(!v.model.records(), "an app's V leaves it a screenshot");
         source_button(&mut h, app, 0x111, true);
         h.roundtrip(&mut portal);
-        assert_eq!(
-            heard(&log),
-            [Heard::Cancelled],
-            "an app's right press cancels"
-        );
+        assert_eq!(heard(&log), [Heard::Cancelled], "an app's right press cancels");
 
         let (_pick, log) = portal.pick_area("Paint");
         h.roundtrip(&mut portal);
@@ -540,11 +501,7 @@ mod tests {
         source_to(&mut h, remote, 300.0, 200.0);
         source_button(&mut h, remote, LEFT, false);
         h.roundtrip(&mut portal);
-        assert_eq!(
-            heard(&log),
-            [Heard::Picked(100, 100, 200, 100)],
-            "a remote drag picks"
-        );
+        assert_eq!(heard(&log), [Heard::Picked(100, 100, 200, 100)], "a remote drag picks");
     }
 
     const KEY_TAB: u32 = 15;
@@ -565,10 +522,7 @@ mod tests {
         let mut h = Harness::new();
         let one = h.output("TEST-1", 1024, 768);
         let two = h.output("TEST-2", 800, 600);
-        let (a, b) = (
-            h.state.layout_box(Some(&one)),
-            h.state.layout_box(Some(&two)),
-        );
+        let (a, b) = (h.state.layout_box(Some(&one)), h.state.layout_box(Some(&two)));
         h.pointer_to(f64::from(a.x + 500), 400.0);
         let mut c = h.connect();
         let t = h.map_toplevel(&mut c, "test.app", 300, 200);
@@ -596,11 +550,7 @@ mod tests {
         h.button(LEFT, true);
         h.button(LEFT, false);
         h.state.open_region(false);
-        assert_eq!(
-            spot(&h),
-            (b.x + 700, 500),
-            "after a click, the tips start under the pointer"
-        );
+        assert_eq!(spot(&h), (b.x + 700, 500), "after a click, the tips start under the pointer");
     }
 
     #[test]
@@ -609,10 +559,7 @@ mod tests {
         let mut h = Harness::new();
         let one = h.output("TEST-1", 1024, 768);
         let two = h.output("TEST-2", 800, 600);
-        let (a, b) = (
-            h.state.layout_box(Some(&one)),
-            h.state.layout_box(Some(&two)),
-        );
+        let (a, b) = (h.state.layout_box(Some(&one)), h.state.layout_box(Some(&two)));
         h.pointer_to(f64::from(b.x + 100), 100.0);
         h.state.open_region(false);
         tap(&mut h, KEY_S);
@@ -634,10 +581,7 @@ mod tests {
         let mut h = Harness::new();
         let one = h.output("TEST-1", 1024, 768);
         let two = h.output("TEST-2", 800, 600);
-        let (a, b) = (
-            h.state.layout_box(Some(&one)),
-            h.state.layout_box(Some(&two)),
-        );
+        let (a, b) = (h.state.layout_box(Some(&one)), h.state.layout_box(Some(&two)));
         h.pointer_to(f64::from(b.x + 100), 100.0);
         let mut c = h.connect();
         h.map_toplevel(&mut c, "test.app", 300, 200);
@@ -661,15 +605,7 @@ mod tests {
         let (low, top) = (frame(&h, low.id), frame(&h, top.id));
         h.state.open_region(false);
         tap(&mut h, KEY_TAB);
-        let marked = |h: &Harness| {
-            h.state
-                .panels
-                .region
-                .as_ref()
-                .expect("open")
-                .model
-                .selection()
-        };
+        let marked = |h: &Harness| h.state.panels.region.as_ref().expect("open").model.selection();
         assert_eq!(marked(&h), Some(top));
         tap(&mut h, KEY_TAB);
         assert_eq!(marked(&h), Some(low));
@@ -731,11 +667,7 @@ mod tests {
         h.state.open_region(false);
         let v = h.state.panels.region.as_ref().expect("open");
         let dim = h.state.scene.position(v.dim[0]);
-        assert_eq!(
-            dim,
-            Some((1920, 0).into()),
-            "the dim starts at the remote screen"
-        );
+        assert_eq!(dim, Some((1920, 0).into()), "the dim starts at the remote screen");
         let mut c = h.connect();
         let t = h.map_toplevel(&mut c, "test.app", 400, 300);
         h.state.move_to(t.id, 1920 - 300, 100);
@@ -787,15 +719,7 @@ mod tests {
         h.roundtrip(&mut c);
         h.state.open_region(false);
         let full = h.state.win(f.id).expect("mapped").frame_rect();
-        let marked = |h: &Harness| {
-            h.state
-                .panels
-                .region
-                .as_ref()
-                .expect("open")
-                .model
-                .selection()
-        };
+        let marked = |h: &Harness| h.state.panels.region.as_ref().expect("open").model.selection();
         tap(&mut h, KEY_TAB);
         assert_eq!(marked(&h), Some(full));
         tap(&mut h, KEY_TAB);
@@ -828,16 +752,10 @@ mod tests {
         h.output("TEST-1", 1920, 1080);
         let right = h.add_output("TEST-2", 1280, 1024, Some((1920, 0)));
         h.dispatch();
-        assert_eq!(
-            h.state.layout_box(Some(&right)),
-            Rect::new(1920, 0, 1280, 1024)
-        );
+        assert_eq!(h.state.layout_box(Some(&right)), Rect::new(1920, 0, 1280, 1024));
         h.state.open_region(false);
         let v = h.state.panels.region.as_mut().expect("open");
-        v.model = v
-            .model
-            .clone()
-            .with_windows(vec![Rect::new(2400, 800, 400, 400)]);
+        v.model = v.model.clone().with_windows(vec![Rect::new(2400, 800, 400, 400)]);
         tap(&mut h, KEY_TAB);
         let v = h.state.panels.region.as_ref().expect("open");
         let on = h.state.region_output(&v.model).map(|o| o.name());
@@ -875,17 +793,8 @@ mod tests {
         h.state.open_region(false);
         let (_pick, log) = portal.pick_area("Paint");
         h.roundtrip(&mut portal);
-        assert_eq!(
-            heard(&log),
-            [Heard::Cancelled],
-            "the bind's overlay is open"
-        );
-        let v = h
-            .state
-            .panels
-            .region
-            .as_ref()
-            .expect("the bind's overlay stays");
+        assert_eq!(heard(&log), [Heard::Cancelled], "the bind's overlay is open");
+        let v = h.state.panels.region.as_ref().expect("the bind's overlay stays");
         assert_eq!(v.model.app(), None);
         h.state.close_region();
 
@@ -921,11 +830,7 @@ mod tests {
         let mut c = h.connect();
         let t = h.map_toplevel(&mut c, "test.app", 300, 200);
         h.state.refresh_toplevels();
-        let id = h
-            .state
-            .toplevels
-            .identifier(t.id)
-            .expect("the window is listed");
+        let id = h.state.toplevels.identifier(t.id).expect("the window is listed");
         let mut portal = h.connect_portal();
         let log = portal.active_window();
         h.roundtrip(&mut portal);
@@ -940,12 +845,7 @@ mod tests {
     fn a_premultiplied_colour_keeps_its_channels_in_scene_order() {
         assert_eq!(
             rgba(0x80_40_20_10),
-            [
-                0x40 as f32 / 255.0,
-                0x20 as f32 / 255.0,
-                0x10 as f32 / 255.0,
-                0x80 as f32 / 255.0
-            ]
+            [0x40 as f32 / 255.0, 0x20 as f32 / 255.0, 0x10 as f32 / 255.0, 0x80 as f32 / 255.0]
         );
     }
 }

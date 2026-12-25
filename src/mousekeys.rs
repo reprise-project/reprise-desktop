@@ -131,11 +131,7 @@ impl MouseKeys {
             return Vec::new();
         }
         self.dirs.clear();
-        self.held
-            .take()
-            .map(|b| Action::Button(b, false))
-            .into_iter()
-            .collect()
+        self.held.take().map(|b| Action::Button(b, false)).into_iter().collect()
     }
 
     pub fn on(&self) -> bool {
@@ -260,10 +256,7 @@ impl MouseKeys {
             Pace::Crawl => CRAWL_SPEED,
         };
         let dist = v * (now - from) as f64 / 1000.0;
-        let (sx, sy) = self
-            .dirs
-            .iter()
-            .fold((0, 0), |(x, y), (_, (dx, dy))| (x + dx, y + dy));
+        let (sx, sy) = self.dirs.iter().fold((0, 0), |(x, y), (_, (dx, dy))| (x + dx, y + dy));
         let (sx, sy) = (sx.clamp(-1, 1) as f64, sy.clamp(-1, 1) as f64);
         self.frac.0 += sx * dist;
         self.frac.1 += sy * dist;
@@ -335,11 +328,7 @@ impl State {
                     self.pointer_moved(d, (d, d), time);
                 }
                 Action::Button(b, pressed) => {
-                    let state = if pressed {
-                        ButtonState::Pressed
-                    } else {
-                        ButtonState::Released
-                    };
+                    let state = if pressed { ButtonState::Pressed } else { ButtonState::Released };
                     self.handle_button(b, state, time);
                 }
             }
@@ -480,10 +469,7 @@ mod tests {
             t += TICK_MS;
             moved += m.tick(t, Pace::Normal).0;
         }
-        assert!(
-            (210..=220).contains(&moved),
-            "{moved} px in the first second"
-        );
+        assert!((210..=220).contains(&moved), "{moved} px in the first second");
         let mut moved = 0;
         for _ in 0..100 {
             t += TICK_MS;
@@ -513,11 +499,7 @@ mod tests {
     fn two_direction_keys_together_move_diagonally() {
         let mut m = on();
         assert_eq!(press(&mut m, KP8, 0), Some(vec![Action::Move(0, -1)]));
-        assert_eq!(
-            press(&mut m, KP4, 10),
-            Some(vec![]),
-            "the second key adds no step"
-        );
+        assert_eq!(press(&mut m, KP4, 10), Some(vec![]), "the second key adds no step");
         m.tick(GLIDE_AFTER_MS, Pace::Normal);
         let (dx, dy) = m.tick(GLIDE_AFTER_MS + 2000, Pace::Normal);
         assert!(dx < 0 && dx == dy, "({dx}, {dy}) runs up and left");
@@ -532,15 +514,8 @@ mod tests {
         let mut m = on();
         let click = |b| vec![Action::Button(b, true), Action::Button(b, false)];
         assert_eq!(press(&mut m, KP5, 0), Some(click(BTN_LEFT)));
-        assert_eq!(
-            press(&mut m, KP_PLUS, 0),
-            Some([click(BTN_LEFT), click(BTN_LEFT)].concat())
-        );
-        for (code, b) in [
-            (KP_MINUS, BTN_RIGHT),
-            (KP_STAR, BTN_MIDDLE),
-            (KP_SLASH, BTN_LEFT),
-        ] {
+        assert_eq!(press(&mut m, KP_PLUS, 0), Some([click(BTN_LEFT), click(BTN_LEFT)].concat()));
+        for (code, b) in [(KP_MINUS, BTN_RIGHT), (KP_STAR, BTN_MIDDLE), (KP_SLASH, BTN_LEFT)] {
             assert_eq!(press(&mut m, code, 0), Some(vec![]));
             assert_eq!(m.pick(), b);
             assert_eq!(press(&mut m, KP5, 0), Some(click(b)));
@@ -551,21 +526,11 @@ mod tests {
     fn zero_holds_the_button_and_dot_lets_it_go() {
         let mut m = on();
         press(&mut m, KP_MINUS, 0);
-        assert_eq!(
-            press(&mut m, KP0, 0),
-            Some(vec![Action::Button(BTN_RIGHT, true)])
-        );
-        assert_eq!(
-            press(&mut m, KP0, 0),
-            Some(vec![]),
-            "a second 0 holds nothing more"
-        );
+        assert_eq!(press(&mut m, KP0, 0), Some(vec![Action::Button(BTN_RIGHT, true)]));
+        assert_eq!(press(&mut m, KP0, 0), Some(vec![]), "a second 0 holds nothing more");
         assert_eq!(m.held(), Some(BTN_RIGHT));
         press(&mut m, KP_SLASH, 0);
-        assert_eq!(
-            press(&mut m, KP_DOT, 0),
-            Some(vec![Action::Button(BTN_RIGHT, false)])
-        );
+        assert_eq!(press(&mut m, KP_DOT, 0), Some(vec![Action::Button(BTN_RIGHT, false)]));
         assert_eq!(press(&mut m, KP_DOT, 0), Some(vec![]));
         press(&mut m, KP0, 0);
         let off = m.configure(&AccessibilityConfig::default());
@@ -605,14 +570,8 @@ mod tests {
     fn num_lock_and_modifiers_decide_whether_the_keypad_drives_the_pointer() {
         let m = on();
         assert!(m.active(true, false));
-        assert!(
-            !m.active(false, false),
-            "with Num Lock off the keypad types"
-        );
-        assert!(
-            !m.active(true, true),
-            "a held Alt or Super lets the keys through"
-        );
+        assert!(!m.active(false, false), "with Num Lock off the keypad types");
+        assert!(!m.active(true, true), "a held Alt or Super lets the keys through");
         let mut always = MouseKeys::default();
         always.configure(&AccessibilityConfig {
             mouse_keys: true,
@@ -621,23 +580,14 @@ mod tests {
         });
         assert!(always.active(false, false) && always.active(true, false));
         assert!(!MouseKeys::default().active(true, false), "off by default");
-        assert!(
-            m.paused(false) && !m.paused(true),
-            "paused while Num Lock is off"
-        );
-        assert!(
-            !always.paused(false),
-            "never paused when Num Lock is not asked for"
-        );
+        assert!(m.paused(false) && !m.paused(true), "paused while Num Lock is off");
+        assert!(!always.paused(false), "never paused when Num Lock is not asked for");
         assert!(!MouseKeys::default().paused(false));
     }
 
     #[test]
     fn the_tip_says_paused_while_num_lock_is_off() {
-        let mk = MouseKeysHost {
-            model: on(),
-            ..Default::default()
-        };
+        let mk = MouseKeysHost { model: on(), ..Default::default() };
         assert_eq!(tip(&mk, true), "MouseKeys\nThe keys click the left button");
         assert_eq!(
             tip(&mk, false),

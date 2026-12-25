@@ -59,9 +59,7 @@ fn clamp_into(p: Point<f64, Logical>, r: Rectangle<i32, Logical>) -> Point<f64, 
 struct Copied(Cell<Option<Rectangle<i32, Logical>>>);
 
 fn copied_cell(output: &Output) -> &Copied {
-    output
-        .user_data()
-        .insert_if_missing(|| Copied(Cell::new(None)));
+    output.user_data().insert_if_missing(|| Copied(Cell::new(None)));
     output.user_data().get::<Copied>().expect("inserted above")
 }
 
@@ -141,12 +139,7 @@ impl<R: Renderer, D> Scene<R, D> {
                 }
             }
             Content::Surface(s) => {
-                out.extend(
-                    s.entered
-                        .iter()
-                        .filter_map(|w| w.upgrade())
-                        .map(|o| (id, o)),
-                );
+                out.extend(s.entered.iter().filter_map(|w| w.upgrade()).map(|o| (id, o)));
             }
             _ => {}
         }
@@ -195,9 +188,7 @@ impl<R: Renderer, D> Scene<R, D> {
         grid: &View,
     ) -> Option<Hit> {
         let cell = Rectangle::new(point.to_i32_floor(), (1, 1).into());
-        let n = self
-            .node(id)
-            .filter(|n| n.enabled && !n.hidden_over(cell))?;
+        let n = self.node(id).filter(|n| n.enabled && !n.hidden_over(cell))?;
         let pos = origin + n.position;
         let local = point - pos.to_f64();
         match &n.content {
@@ -211,8 +202,7 @@ impl<R: Renderer, D> Scene<R, D> {
                 None
             }
             Content::Tree(_)
-                if n.kept_rect()
-                    .is_some_and(|k| !k.contains(point.to_i32_floor())) =>
+                if n.kept_rect().is_some_and(|k| !k.contains(point.to_i32_floor())) =>
             {
                 None
             }

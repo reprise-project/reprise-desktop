@@ -138,10 +138,7 @@ pub(super) fn check_links(state: &mut State, statuses: &HashMap<Head, u64>) {
         }
     }
     for (head, output, i) in switch {
-        log::warn!(
-            "{}: its mode is gone from the connector; taking another",
-            output.name()
-        );
+        log::warn!("{}: its mode is gone from the connector; taking another", output.name());
         if !set_mode(state, &output, i) {
             due.push(head);
             continue;

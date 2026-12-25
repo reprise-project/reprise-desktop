@@ -24,11 +24,7 @@ fn gtk_units(text_size: u32) -> crate::theme::TextUnits {
 
 /// The generated theme's `gtk-3.0/gtk.css` at `text_size` percent.
 pub fn gtk3_css(cs: &ColorScheme, interface: Interface, text_size: u32) -> String {
-    let adwaita = if cs.is_dark() {
-        "gtk-contained-dark.css"
-    } else {
-        "gtk-contained.css"
-    };
+    let adwaita = if cs.is_dark() { "gtk-contained-dark.css" } else { "gtk-contained.css" };
     let sheet = format!("resource:///org/gtk/libgtk/theme/Adwaita/{adwaita}");
     let mut out = recoloured(cs, interface, &sheet, &[GTK3_RULES]);
     if interface == Interface::Classic {
@@ -40,11 +36,7 @@ pub fn gtk3_css(cs: &ColorScheme, interface: Interface, text_size: u32) -> Strin
 /// GTK4's own Default sheet with GTK3's named colours and rules laid over it, plus rules for the
 /// nodes only GTK4 has. libadwaita ignores the theme.
 pub fn gtk4_theme_css(cs: &ColorScheme, interface: Interface, text_size: u32) -> String {
-    let default = if cs.is_dark() {
-        "Default-dark.css"
-    } else {
-        "Default-light.css"
-    };
+    let default = if cs.is_dark() { "Default-dark.css" } else { "Default-light.css" };
     let mut out = recoloured(
         cs,
         interface,
@@ -109,19 +101,9 @@ fn recoloured(cs: &ColorScheme, interface: Interface, sheet: &str, rules: &[&str
 fn named_colors(cs: &ColorScheme, interface: Interface) -> String {
     let glass = interface == Interface::Glass;
     let (caption, caption_text, inactive, inactive_text) = if glass {
-        (
-            cs.button_face,
-            cs.button_text,
-            cs.button_face,
-            cs.button_text,
-        )
+        (cs.button_face, cs.button_text, cs.button_face, cs.button_text)
     } else {
-        (
-            cs.active_title,
-            cs.title_text,
-            cs.inactive_title,
-            cs.inactive_title_text,
-        )
+        (cs.active_title, cs.title_text, cs.inactive_title, cs.inactive_title_text)
     };
     let named = [
         ("theme_bg_color", cs.button_face),
@@ -162,10 +144,7 @@ fn named_colors(cs: &ColorScheme, interface: Interface) -> String {
         ("reprise_inactive_caption", inactive),
         ("reprise_inactive_caption_text", inactive_text),
     ];
-    named
-        .iter()
-        .map(|(name, c)| format!("@define-color {name} {};\n", hex(*c)))
-        .collect()
+    named.iter().map(|(name, c)| format!("@define-color {name} {};\n", hex(*c))).collect()
 }
 
 fn qt_roles(cs: &ColorScheme, disabled: bool) -> [Color; 21] {
@@ -296,14 +275,8 @@ mod tests {
                     background-color: @insensitive_fg_color;\n}";
         for interface in [Interface::Classic, Interface::Blue, Interface::Glass] {
             let cs = ColorScheme::default();
-            assert!(
-                gtk3_css(&cs, interface, 100).contains(rule),
-                "GTK3 {interface:?}"
-            );
-            assert!(
-                gtk4_theme_css(&cs, interface, 100).contains(rule),
-                "GTK4 {interface:?}"
-            );
+            assert!(gtk3_css(&cs, interface, 100).contains(rule), "GTK3 {interface:?}");
+            assert!(gtk4_theme_css(&cs, interface, 100).contains(rule), "GTK4 {interface:?}");
         }
     }
 
@@ -333,10 +306,7 @@ mod tests {
         );
         let gtk3 = gtk3_css(&cs, Interface::Classic, 100);
         let named = |t: &str| -> Vec<String> {
-            t.lines()
-                .filter(|l| l.starts_with("@define-color "))
-                .map(String::from)
-                .collect()
+            t.lines().filter(|l| l.starts_with("@define-color ")).map(String::from).collect()
         };
         assert_eq!(named(&css), named(&gtk3));
         assert!(css.contains(GTK3_RULES) && css.contains(GTK4_RULES));
@@ -349,10 +319,7 @@ mod tests {
     fn high_contrast_black_borders_show_on_black() {
         let hcb = crate::schemes::scheme("High Contrast Black").unwrap();
         assert_eq!(
-            line(
-                &gtk3_css(&hcb, Interface::Classic, 100),
-                "@define-color borders "
-            ),
+            line(&gtk3_css(&hcb, Interface::Classic, 100), "@define-color borders "),
             format!("@define-color borders {};", hex(hcb.button_hilight))
         );
     }
@@ -362,14 +329,9 @@ mod tests {
         let css = gtk3_css(&ColorScheme::default(), Interface::Blue, 100);
         for orient in ["horizontal", "vertical"] {
             for (side, other) in [("before", "after"), ("after", "before")] {
-                for state in [
-                    "",
-                    ":hover",
-                    ":active",
-                    ":backdrop",
-                    ":disabled",
-                    ":backdrop:disabled",
-                ] {
+                for state in
+                    ["", ":hover", ":active", ":backdrop", ":disabled", ":backdrop:disabled"]
+                {
                     let sel =
                         format!("scale.{orient}.marks-{side}:not(.marks-{other}) slider{state}");
                     assert!(
@@ -385,9 +347,7 @@ mod tests {
     #[test]
     fn a_disabled_trough_keeps_its_border() {
         let rule = |sel: &str| {
-            let at = GTK3_RULES
-                .find(sel)
-                .unwrap_or_else(|| panic!("no rule for {sel}"));
+            let at = GTK3_RULES.find(sel).unwrap_or_else(|| panic!("no rule for {sel}"));
             let open = at + GTK3_RULES[at..].find('{').unwrap();
             &GTK3_RULES[open..open + GTK3_RULES[open..].find('}').unwrap()]
         };
@@ -423,9 +383,8 @@ mod tests {
     }
 
     fn fnv(text: &str) -> u64 {
-        text.bytes().fold(0xcbf2_9ce4_8422_2325, |h, b| {
-            (h ^ b as u64).wrapping_mul(0x0100_0000_01b3)
-        })
+        text.bytes()
+            .fold(0xcbf2_9ce4_8422_2325, |h, b| (h ^ b as u64).wrapping_mul(0x0100_0000_01b3))
     }
 
     #[test]
@@ -435,10 +394,7 @@ mod tests {
         let got = [
             ("Blue".into(), fnv(&gtk3_css(&std, Interface::Blue, 100))),
             ("Glass".into(), fnv(&gtk3_css(&std, Interface::Glass, 100))),
-            (
-                "Glass Tokyo Night".into(),
-                fnv(&gtk3_css(&tokyo, Interface::Glass, 100)),
-            ),
+            ("Glass Tokyo Night".into(), fnv(&gtk3_css(&tokyo, Interface::Glass, 100))),
         ];
         crate::pins::check("toolkit/gtk3_sheets", &got);
     }
@@ -448,17 +404,14 @@ mod tests {
         let tokyo = crate::schemes::scheme("Tokyo Night").unwrap();
         let std = ColorScheme::default();
         let classic = gtk4_theme_css(&std, Interface::Classic, 100);
-        assert!(classic.ends_with(&crate::classic::gtk3::gtk4_bevels(
-            &std,
-            crate::theme::TextUnits::ONE
-        )));
+        assert!(
+            classic
+                .ends_with(&crate::classic::gtk3::gtk4_bevels(&std, crate::theme::TextUnits::ONE))
+        );
         assert!(!gtk4_theme_css(&std, Interface::Blue, 100).contains("../gtk-3.0/assets"));
         let got = [
             ("Classic".into(), fnv(&classic)),
-            (
-                "Classic Tokyo Night".into(),
-                fnv(&gtk4_theme_css(&tokyo, Interface::Classic, 100)),
-            ),
+            ("Classic Tokyo Night".into(), fnv(&gtk4_theme_css(&tokyo, Interface::Classic, 100))),
         ];
         crate::pins::check("toolkit/gtk4_classic_sheets", &got);
     }
@@ -478,9 +431,8 @@ mod tests {
             line(&text, "inactive_colors=")["inactive_".len()..],
             line(&text, "active_colors=")["active_".len()..]
         );
-        let disabled: Vec<&str> = line(&text, "disabled_colors=")["disabled_colors=".len()..]
-            .split(", ")
-            .collect();
+        let disabled: Vec<&str> =
+            line(&text, "disabled_colors=")["disabled_colors=".len()..].split(", ").collect();
         assert_eq!(disabled.len(), 21);
         assert_eq!(
             (disabled[0], disabled[6], disabled[8]),
@@ -511,10 +463,7 @@ mod tests {
                  custom_palette=true\nicon_theme=Papirus\nstandard_dialogs=xdgdesktopportal\nstyle=Fusion\n"
             )
         );
-        let big = FontConfig {
-            size_px: 17,
-            ..FontConfig::default()
-        };
+        let big = FontConfig { size_px: 17, ..FontConfig::default() };
         assert!(
             qt_conf("c", "i", Some(&big))
                 .ends_with("style=Fusion\n[Fonts]\ngeneral=\"Tahoma,12.75\"\n")

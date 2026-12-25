@@ -34,10 +34,7 @@ pub enum WindowMenuRow {
 
 impl WindowMenuRow {
     pub fn opens_submenu(self) -> bool {
-        matches!(
-            self,
-            Self::MoveToMenu | Self::ScreenMenu | Self::TabsOfMenu | Self::RecentMenu
-        )
+        matches!(self, Self::MoveToMenu | Self::ScreenMenu | Self::TabsOfMenu | Self::RecentMenu)
     }
 }
 
@@ -133,39 +130,18 @@ pub fn window_menu(
         ),
     ];
     let shade = state.shade.map(|shaded| {
-        let label = if shaded {
-            tr!("start-win-roll-down")
-        } else {
-            tr!("start-win-roll-up")
-        };
+        let label = if shaded { tr!("start-win-roll-down") } else { tr!("start-win-roll-up") };
         (Shade, label, shaded || normal, None, None)
     });
-    let mut group = vec![(
-        AlwaysOnTop,
-        tr!("start-win-always-on-top"),
-        state.can_minimize,
-        None,
-        None,
-    )];
+    let mut group =
+        vec![(AlwaysOnTop, tr!("start-win-always-on-top"), state.can_minimize, None, None)];
     if state.open_here != OpenHereState::Absent {
         let enabled = state.open_here != OpenHereState::Greyed;
         group.push((OpenHere, tr!("start-win-open-here"), enabled, None, None));
     }
-    group.push((
-        MiniView,
-        tr!("start-win-mini-view"),
-        state.mini_view || state.mini,
-        None,
-        None,
-    ));
+    group.push((MiniView, tr!("start-win-mini-view"), state.mini_view || state.mini, None, None));
     if state.desktops > 1 {
-        group.push((
-            AllDesktops,
-            tr!("start-win-all-desktops"),
-            state.can_minimize,
-            None,
-            None,
-        ));
+        group.push((AllDesktops, tr!("start-win-all-desktops"), state.can_minimize, None, None));
         group.push((
             MoveToMenu,
             tr!("start-win-move-to-desktop"),
@@ -175,29 +151,11 @@ pub fn window_menu(
         ));
     }
     if state.screens > 1 {
-        group.push((
-            ScreenMenu,
-            tr!("start-win-move-to-screen"),
-            true,
-            None,
-            None,
-        ));
+        group.push((ScreenMenu, tr!("start-win-move-to-screen"), true, None, None));
     }
     if let Some(t) = state.tabs {
-        group.push((
-            TabsOfMenu,
-            tr!("start-win-add-to-tabs"),
-            t.targets,
-            None,
-            None,
-        ));
-        group.push((
-            LeaveTabs,
-            tr!("start-win-leave-tabs"),
-            t.grouped,
-            None,
-            None,
-        ));
+        group.push((TabsOfMenu, tr!("start-win-add-to-tabs"), t.targets, None, None));
+        group.push((LeaveTabs, tr!("start-win-leave-tabs"), t.grouped, None, None));
     }
     let close = (
         Close,
@@ -247,15 +205,9 @@ pub fn window_menu(
 pub fn with_recent(
     (items, rows): (Vec<MenuItem>, Vec<Option<WindowMenuRow>>),
 ) -> (Vec<MenuItem>, Vec<Option<WindowMenuRow>>) {
-    let head = [
-        MenuItem::item(&recent_files()).submenu(true),
-        MenuItem::Separator,
-    ];
+    let head = [MenuItem::item(&recent_files()).submenu(true), MenuItem::Separator];
     let items = head.into_iter().chain(items).collect();
-    let rows = [Some(WindowMenuRow::RecentMenu), None]
-        .into_iter()
-        .chain(rows)
-        .collect();
+    let rows = [Some(WindowMenuRow::RecentMenu), None].into_iter().chain(rows).collect();
     (items, rows)
 }
 
@@ -302,11 +254,9 @@ pub fn move_to_screen_menu(
         .map(|(i, number, label)| {
             let name = escape_mnemonic(&label);
             let label = match number {
-                Some(n @ 1..=9) => tr!(
-                    "start-win-screen-keyed",
-                    number = n.to_string(),
-                    name = name
-                ),
+                Some(n @ 1..=9) => {
+                    tr!("start-win-screen-keyed", number = n.to_string(), name = name)
+                }
                 Some(n) => tr!("start-win-screen", number = n.to_string(), name = name),
                 None => name,
             };
@@ -326,19 +276,12 @@ pub fn short_title(title: String) -> String {
 
 /// A row per window in `targets`, titled ([`short_title`]) with its icon, each joining that window's group.
 pub fn tabs_of_menu(
-    targets: Vec<(
-        crate::window::WindowId,
-        String,
-        Option<crate::raster::Canvas>,
-    )>,
+    targets: Vec<(crate::window::WindowId, String, Option<crate::raster::Canvas>)>,
 ) -> (Vec<MenuItem>, Vec<Option<WindowMenuRow>>) {
     targets
         .into_iter()
         .map(|(w, title, icon)| {
-            (
-                MenuItem::entry(short_title(title)).icon(icon),
-                Some(WindowMenuRow::TabsOf(w)),
-            )
+            (MenuItem::entry(short_title(title)).icon(icon), Some(WindowMenuRow::TabsOf(w)))
         })
         .unzip()
 }
@@ -349,12 +292,7 @@ mod tests {
 
     fn row(items: &[MenuItem], i: usize) -> (&str, bool, bool) {
         match &items[i] {
-            MenuItem::Entry {
-                label,
-                enabled,
-                bold,
-                ..
-            } => (label, *enabled, *bold),
+            MenuItem::Entry { label, enabled, bold, .. } => (label, *enabled, *bold),
             MenuItem::Separator | MenuItem::Heading(_) => ("-", false, false),
         }
     }
@@ -383,18 +321,8 @@ mod tests {
         assert_eq!(actions[5], None);
         assert_eq!(actions[8], None);
         assert_eq!(row(&items, 0), ("Restore", false, false));
-        let (snapped, _) = window_menu(
-            WindowMenuState {
-                snapped: true,
-                ..st
-            },
-            None,
-        );
-        assert_eq!(
-            row(&snapped, 0),
-            ("Restore", true, false),
-            "a snapped window restores"
-        );
+        let (snapped, _) = window_menu(WindowMenuState { snapped: true, ..st }, None);
+        assert_eq!(row(&snapped, 0), ("Restore", true, false), "a snapped window restores");
         assert_eq!(row(&items, 1), ("Move", true, false));
         assert_eq!(row(&items, 2), ("Size", true, false));
         assert_eq!(row(&items, 3), ("Minimize", true, false));
@@ -405,18 +333,8 @@ mod tests {
         assert_eq!(row(&items, 7), ("Mini View", true, false));
         assert_eq!(actions[7], Some(WindowMenuRow::MiniView));
         let (with_mini, _) = window_menu(WindowMenuState { mini: true, ..st }, None);
-        assert!(matches!(
-            &with_mini[7],
-            MenuItem::Entry { checked: true, .. }
-        ));
-        assert!(matches!(
-            &items[6],
-            MenuItem::Entry {
-                checked: false,
-                mnemonic: Some(10),
-                ..
-            }
-        ));
+        assert!(matches!(&with_mini[7], MenuItem::Entry { checked: true, .. }));
+        assert!(matches!(&items[6], MenuItem::Entry { checked: false, mnemonic: Some(10), .. }));
         assert!(matches!(
             &items[9],
             MenuItem::Entry { shortcut: Some(s), mnemonic: Some(0), .. } if s == "Alt+F4"
@@ -503,34 +421,13 @@ mod tests {
         assert_eq!(row(&items, 3), ("Minimize", false, false));
         assert_eq!(row(&items, 4), ("Maximize", false, false));
         assert_eq!(row(&items, 6), ("Always on Top", false, false));
-        assert_eq!(
-            row(&items, 7),
-            ("Mini View", true, false),
-            "a dialog may have one"
-        );
+        assert_eq!(row(&items, 7), ("Mini View", true, false), "a dialog may have one");
         assert_eq!(row(&items, 9), ("Close", true, true));
-        let modal = WindowMenuState {
-            mini_view: false,
-            ..st
-        };
+        let modal = WindowMenuState { mini_view: false, ..st };
         let (items, _) = window_menu(modal, None);
-        assert_eq!(
-            row(&items, 7),
-            ("Mini View", false, false),
-            "a modal prompt may not"
-        );
-        let (items, _) = window_menu(
-            WindowMenuState {
-                mini: true,
-                ..modal
-            },
-            None,
-        );
-        assert_eq!(
-            row(&items, 7),
-            ("Mini View", true, false),
-            "one open still closes"
-        );
+        assert_eq!(row(&items, 7), ("Mini View", false, false), "a modal prompt may not");
+        let (items, _) = window_menu(WindowMenuState { mini: true, ..modal }, None);
+        assert_eq!(row(&items, 7), ("Mini View", true, false), "one open still closes");
     }
 
     #[test]
@@ -553,14 +450,7 @@ mod tests {
             shade: None,
         };
         let (items, _) = window_menu(st, Some("Alt+F4"));
-        assert!(matches!(
-            &items[6],
-            MenuItem::Entry {
-                checked: true,
-                enabled: true,
-                ..
-            }
-        ));
+        assert!(matches!(&items[6], MenuItem::Entry { checked: true, enabled: true, .. }));
     }
 
     #[test]
@@ -591,30 +481,12 @@ mod tests {
         assert_eq!(actions[7], Some(WindowMenuRow::OpenHere));
         assert_eq!(row(&items, 8), ("Mini View", true, false));
         assert!(!checked(&items));
-        assert!(matches!(
-            &items[7],
-            MenuItem::Entry {
-                mnemonic: Some(7),
-                ..
-            }
-        ));
-        let on = WindowMenuState {
-            open_here: OpenHereState::On,
-            ..st
-        };
+        assert!(matches!(&items[7], MenuItem::Entry { mnemonic: Some(7), .. }));
+        let on = WindowMenuState { open_here: OpenHereState::On, ..st };
         assert!(checked(&window_menu(on, None).0));
-        let greyed = WindowMenuState {
-            open_here: OpenHereState::Greyed,
-            ..st
-        };
-        assert_eq!(
-            row(&window_menu(greyed, None).0, 7),
-            ("Always Open Here", false, false)
-        );
-        let dialog = WindowMenuState {
-            open_here: OpenHereState::Absent,
-            ..st
-        };
+        let greyed = WindowMenuState { open_here: OpenHereState::Greyed, ..st };
+        assert_eq!(row(&window_menu(greyed, None).0, 7), ("Always Open Here", false, false));
+        let dialog = WindowMenuState { open_here: OpenHereState::Absent, ..st };
         let (items, actions) = window_menu(dialog, None);
         assert_eq!(items.len(), 10);
         assert!(!actions.contains(&Some(WindowMenuRow::OpenHere)));
@@ -648,25 +520,14 @@ mod tests {
         assert_eq!(actions[9], Some(WindowMenuRow::MoveToMenu));
         assert!(matches!(
             &items[9],
-            MenuItem::Entry {
-                submenu: true,
-                checked: false,
-                mnemonic: Some(8),
-                ..
-            }
+            MenuItem::Entry { submenu: true, checked: false, mnemonic: Some(8), .. }
         ));
         assert_eq!(actions[10], None);
         assert_eq!(row(&items, 11), ("Close", true, true));
         let (items, _) = window_menu(WindowMenuState { sticky: true, ..st }, None);
         assert!(matches!(&items[8], MenuItem::Entry { checked: true, .. }));
         assert_eq!(row(&items, 9), ("Move to Desktop", false, false));
-        let (items, _) = window_menu(
-            WindowMenuState {
-                can_minimize: false,
-                ..st
-            },
-            None,
-        );
+        let (items, _) = window_menu(WindowMenuState { can_minimize: false, ..st }, None);
         assert_eq!(row(&items, 8), ("Show on All Desktops", false, false));
         assert_eq!(row(&items, 9), ("Move to Desktop", false, false));
     }
@@ -694,20 +555,9 @@ mod tests {
         assert_eq!(row(&items, 9), ("Move to Desktop", true, false));
         assert_eq!(row(&items, 10), ("Move to Screen", true, false));
         assert_eq!(actions[10], Some(WindowMenuRow::ScreenMenu));
-        assert!(matches!(
-            &items[10],
-            MenuItem::Entry {
-                submenu: true,
-                mnemonic: Some(11),
-                ..
-            }
-        ));
+        assert!(matches!(&items[10], MenuItem::Entry { submenu: true, mnemonic: Some(11), .. }));
         let (one, _) = window_menu(WindowMenuState { screens: 1, ..st }, None);
-        assert_eq!(
-            one.len(),
-            items.len() - 1,
-            "one screen: no Move to Screen row"
-        );
+        assert_eq!(one.len(), items.len() - 1, "one screen: no Move to Screen row");
         let (items, rows) = move_to_screen_menu(vec![
             (0, Some(1), "DELL U2415".into()),
             (2, Some(12), "R&D".into()),
@@ -722,11 +572,7 @@ mod tests {
                 _ => None,
             })
             .collect();
-        assert_eq!(
-            keys,
-            [Some(0), None, None],
-            "a one-digit number is the access key"
-        );
+        assert_eq!(keys, [Some(0), None, None], "a one-digit number is the access key");
         assert_eq!(
             rows,
             [
@@ -753,10 +599,7 @@ mod tests {
             desktops: 1,
             screens: 1,
             sticky: false,
-            tabs: Some(TabRows {
-                targets: true,
-                grouped: false,
-            }),
+            tabs: Some(TabRows { targets: true, grouped: false }),
             shade: None,
         };
         let (items, actions) = window_menu(st, None);
@@ -766,26 +609,10 @@ mod tests {
         assert_eq!(row(&items, 9), ("Remove from Tab Group", false, false));
         assert_eq!(actions[8], Some(WindowMenuRow::TabsOfMenu));
         assert_eq!(actions[9], Some(WindowMenuRow::LeaveTabs));
-        assert!(matches!(
-            &items[8],
-            MenuItem::Entry {
-                submenu: true,
-                mnemonic: Some(9),
-                ..
-            }
-        ));
-        assert!(matches!(
-            &items[9],
-            MenuItem::Entry {
-                mnemonic: Some(16),
-                ..
-            }
-        ));
+        assert!(matches!(&items[8], MenuItem::Entry { submenu: true, mnemonic: Some(9), .. }));
+        assert!(matches!(&items[9], MenuItem::Entry { mnemonic: Some(16), .. }));
         assert_eq!(row(&items, 11).0, "Close");
-        let tabs = Some(TabRows {
-            targets: false,
-            grouped: true,
-        });
+        let tabs = Some(TabRows { targets: false, grouped: true });
         let (items, _) = window_menu(WindowMenuState { tabs, ..st }, None);
         assert_eq!(row(&items, 8), ("Add to Tabs of", false, false));
         assert_eq!(row(&items, 9), ("Remove from Tab Group", true, false));
@@ -793,21 +620,12 @@ mod tests {
 
     #[test]
     fn tabs_of_lists_each_window_by_its_title() {
-        let (a, b) = (
-            crate::window::WindowId::next(),
-            crate::window::WindowId::next(),
-        );
+        let (a, b) = (crate::window::WindowId::next(), crate::window::WindowId::next());
         let long = "x".repeat(60);
         let (items, rows) = tabs_of_menu(vec![(a, "Notes".into(), None), (b, long, None)]);
         assert_eq!(row(&items, 0).0, "Notes");
         assert_eq!(row(&items, 1).0, format!("{}...", "x".repeat(48)));
-        assert_eq!(
-            rows,
-            [
-                Some(WindowMenuRow::TabsOf(a)),
-                Some(WindowMenuRow::TabsOf(b))
-            ]
-        );
+        assert_eq!(rows, [Some(WindowMenuRow::TabsOf(a)), Some(WindowMenuRow::TabsOf(b))]);
     }
 
     #[test]
@@ -823,13 +641,7 @@ mod tests {
                 Some(WindowMenuRow::MoveTo(3))
             ]
         );
-        assert!(matches!(
-            &items[1],
-            MenuItem::Entry {
-                mnemonic: Some(8),
-                ..
-            }
-        ));
+        assert!(matches!(&items[1], MenuItem::Entry { mnemonic: Some(8), .. }));
         let (items, _) = move_to_menu(12, 0, &[], WindowMenuRow::MoveTo);
         assert_eq!(row(&items, 10).0, "Desktop 12");
         assert!(matches!(&items[10], MenuItem::Entry { mnemonic: None, .. }));
@@ -842,13 +654,7 @@ mod tests {
         let labels: Vec<&str> = (0..items.len()).map(|i| row(&items, i).0).collect();
         assert_eq!(labels, ["Work", "Chat & Mail", "Desktop 4"]);
         assert!(matches!(&items[0], MenuItem::Entry { mnemonic: None, .. }));
-        assert!(matches!(
-            &items[2],
-            MenuItem::Entry {
-                mnemonic: Some(8),
-                ..
-            }
-        ));
+        assert!(matches!(&items[2], MenuItem::Entry { mnemonic: Some(8), .. }));
     }
 
     #[test]
@@ -938,52 +744,16 @@ mod tests {
         let (items, actions) = window_menu(st, None);
         assert_eq!(row(&items, 5), ("Roll Up", true, false));
         assert_eq!(actions[5], Some(WindowMenuRow::Shade));
-        assert!(matches!(
-            &items[5],
-            MenuItem::Entry {
-                mnemonic: Some(5),
-                ..
-            }
-        ));
+        assert!(matches!(&items[5], MenuItem::Entry { mnemonic: Some(5), .. }));
         assert_eq!(row(&items, 6), ("-", false, false));
 
-        let (items, _) = window_menu(
-            WindowMenuState {
-                shade: Some(true),
-                ..st
-            },
-            None,
-        );
+        let (items, _) = window_menu(WindowMenuState { shade: Some(true), ..st }, None);
         assert_eq!(row(&items, 5), ("Roll Down", true, false));
-        assert!(matches!(
-            &items[5],
-            MenuItem::Entry {
-                mnemonic: Some(7),
-                ..
-            }
-        ));
-        assert_eq!(
-            row(&items, 2),
-            ("Size", false, false),
-            "no sizing while rolled up"
-        );
-        assert_eq!(
-            row(&items, 4),
-            ("Maximize", true, false),
-            "maximize rolls it down"
-        );
+        assert!(matches!(&items[5], MenuItem::Entry { mnemonic: Some(7), .. }));
+        assert_eq!(row(&items, 2), ("Size", false, false), "no sizing while rolled up");
+        assert_eq!(row(&items, 4), ("Maximize", true, false), "maximize rolls it down");
 
-        let (items, _) = window_menu(
-            WindowMenuState {
-                maximized: true,
-                ..st
-            },
-            None,
-        );
-        assert_eq!(
-            row(&items, 5),
-            ("Roll Up", false, false),
-            "greyed while maximized"
-        );
+        let (items, _) = window_menu(WindowMenuState { maximized: true, ..st }, None);
+        assert_eq!(row(&items, 5), ("Roll Up", false, false), "greyed while maximized");
     }
 }

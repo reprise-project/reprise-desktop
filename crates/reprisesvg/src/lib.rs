@@ -40,11 +40,7 @@ pub fn draw(bytes: &[u8], px: u32, images: bool) -> Result<Image, String> {
     let mut pixmap = tiny_skia::Pixmap::new(side, side).ok_or_else(no_pixmap)?;
     let sx = side as f32 / size.width();
     let sy = side as f32 / size.height();
-    resvg::render(
-        &tree,
-        tiny_skia::Transform::from_scale(sx, sy),
-        &mut pixmap.as_mut(),
-    );
+    resvg::render(&tree, tiny_skia::Transform::from_scale(sx, sy), &mut pixmap.as_mut());
     if side < px {
         let mut full = tiny_skia::Pixmap::new(px, px).ok_or_else(no_pixmap)?;
         let paint = tiny_skia::PixmapPaint {
@@ -62,11 +58,7 @@ pub fn draw(bytes: &[u8], px: u32, images: bool) -> Result<Image, String> {
             | (p.green() as u32) << 8
             | p.blue() as u32
     });
-    Ok(Image {
-        side: px,
-        drawn_side: side,
-        pixels: pixels.collect(),
-    })
+    Ok(Image { side: px, drawn_side: side, pixels: pixels.collect() })
 }
 
 /// usvg and resvg have no cost limits: a few hundred bytes can ask for seconds of work.
@@ -184,9 +176,8 @@ const SVG_MAX_PICTURE_USES: usize = 2 * SVG_MAX_IMAGES;
 fn raster_size(kind: &ImageKind) -> Option<(u32, u32)> {
     match kind {
         ImageKind::PNG(data) => {
-            let reader = png::Decoder::new(std::io::Cursor::new(data.as_slice()))
-                .read_info()
-                .ok()?;
+            let reader =
+                png::Decoder::new(std::io::Cursor::new(data.as_slice())).read_info().ok()?;
             Some((reader.info().width, reader.info().height))
         }
         ImageKind::JPEG(data) => {
@@ -209,11 +200,7 @@ pub(crate) fn svg_over_budget(
     let side = px as f32;
     let size = tree.size();
     let ts = Transform::from_scale(side / size.width(), side / size.height());
-    let mut cost = Cost {
-        no_images: !images,
-        budget,
-        ..Cost::default()
-    };
+    let mut cost = Cost { no_images: !images, budget, ..Cost::default() };
     let canvas = (side, side);
     cost.pixmap(canvas, BYTES_PIXMAP);
     cost.children(tree.root(), ts, canvas, layer_bound(canvas));
@@ -257,9 +244,7 @@ struct Cost {
 
 /// Pixels of a device-space rect within the pixmap.
 fn area(r: Option<Rect>, target: (f32, f32)) -> f64 {
-    r.map_or(0.0, |r| {
-        r.width().min(target.0) as f64 * r.height().min(target.1) as f64
-    })
+    r.map_or(0.0, |r| r.width().min(target.0) as f64 * r.height().min(target.1) as f64)
 }
 
 /// resvg's bound on a filtered layer: five times the pixmap each way.
@@ -423,11 +408,7 @@ impl Cost {
             );
             let map = matches!(node.primitive, Primitive::DisplacementMap(_));
             for (k, input) in node.inputs.iter().enumerate() {
-                let wanted = if map && k == 1 {
-                    interpolation
-                } else {
-                    linear[i]
-                };
+                let wanted = if map && k == 1 { interpolation } else { linear[i] };
                 if !lighting && linear[slot(input)] != wanted {
                     converted[slot(input)] = true;
                 }
@@ -760,10 +741,7 @@ pub(crate) fn parse_xml(
     if let Some(why) = entities_over_budget(text) {
         return Err(why);
     }
-    let options = roxmltree::ParsingOptions {
-        allow_dtd: true,
-        ..Default::default()
-    };
+    let options = roxmltree::ParsingOptions { allow_dtd: true, ..Default::default() };
     let doc = roxmltree::Document::parse_with_options(text, options).map_err(|_| "bad xml")?;
     // usvg copies a `<tref>`'s target text once per `<tref>`, and draws no text.
     if doc.descendants().any(|n| n.has_tag_name("tref")) {
@@ -895,16 +873,10 @@ fn built_elements(doc: &roxmltree::Document) -> (f64, u32) {
                 // usvg ignores, so usvg need not cut such a loop: it is refused.
                 Some(None) if self.current == Some(n.id()) => return Built::default(),
                 Some(None) => {
-                    return Built {
-                        built: f64::INFINITY,
-                        ..Built::default()
-                    };
+                    return Built { built: f64::INFINITY, ..Built::default() };
                 }
                 None if depth > WALK_MAX_DEPTH => {
-                    return Built {
-                        built: f64::INFINITY,
-                        ..Built::default()
-                    };
+                    return Built { built: f64::INFINITY, ..Built::default() };
                 }
                 None => {}
             }
@@ -1021,10 +993,7 @@ fn built_elements(doc: &roxmltree::Document) -> (f64, u32) {
     for (tag, names) in [
         ("clipPath", &["clip-path"][..]),
         ("filter", &["filter"]),
-        (
-            "marker",
-            &["marker", "marker-end", "marker-mid", "marker-start"],
-        ),
+        ("marker", &["marker", "marker-end", "marker-mid", "marker-start"]),
         ("mask", &["mask"]),
         ("pattern", &["fill", "stroke"]),
     ] {
@@ -1039,11 +1008,7 @@ fn built_elements(doc: &roxmltree::Document) -> (f64, u32) {
             kinds.extend(names);
         }
     }
-    let clip_kinds = kinds
-        .iter()
-        .copied()
-        .filter(|&k| k == "clip-path")
-        .collect();
+    let clip_kinds = kinds.iter().copied().filter(|&k| k == "clip-path").collect();
     let mut w = Walk {
         ids,
         seen: HashMap::new(),
@@ -1125,10 +1090,7 @@ fn built_elements(doc: &roxmltree::Document) -> (f64, u32) {
     };
     let styled = deepest(Pool::Styled, urls).saturating_add(deepest(Pool::Clip, clips.min(urls)));
     let last = rest.iter().map(|&(link, _)| link).max().unwrap_or(0);
-    let levels = (root.main)
-        .saturating_add(chained)
-        .saturating_add(styled)
-        .saturating_add(last);
+    let levels = (root.main).saturating_add(chained).saturating_add(styled).saturating_add(last);
     (built, levels)
 }
 
@@ -1139,13 +1101,8 @@ fn entities_over_budget(text: &str) -> Option<&'static str> {
     let mut longest = 0;
     for decl in text.split("<!ENTITY").skip(1) {
         let decl = decl.trim_start_matches(space);
-        let decl = decl
-            .strip_prefix('%')
-            .unwrap_or(decl)
-            .trim_start_matches(space);
-        let decl = decl
-            .trim_start_matches(|c| !space(c))
-            .trim_start_matches(space);
+        let decl = decl.strip_prefix('%').unwrap_or(decl).trim_start_matches(space);
+        let decl = decl.trim_start_matches(|c| !space(c)).trim_start_matches(space);
         // An external entity is never loaded.
         let Some(quote) = decl.chars().next().filter(|&c| c == '"' || c == '\'') else {
             continue;
@@ -1159,9 +1116,8 @@ fn entities_over_budget(text: &str) -> Option<&'static str> {
         longest = longest.max(value.len());
     }
     const BUILT_IN: [&str; 6] = ["#", "lt;", "gt;", "amp;", "apos;", "quot;"];
-    let references = (text.split('&').skip(1))
-        .filter(|r| !BUILT_IN.iter().any(|b| r.starts_with(b)))
-        .count();
+    let references =
+        (text.split('&').skip(1)).filter(|r| !BUILT_IN.iter().any(|b| r.starts_with(b))).count();
     (references.saturating_mul(longest) > SVG_MAX_BYTES).then_some("entities past the size limit")
 }
 
@@ -1201,10 +1157,7 @@ fn hoist_pictures(doc: &roxmltree::Document) -> Result<Hoisted, &'static str> {
         at = range.end;
     }
     out += &text[at..];
-    Ok(Hoisted {
-        text: out,
-        pictures,
-    })
+    Ok(Hoisted { text: out, pictures })
 }
 
 fn decode_picture(href: &str, budget: f64) -> Decoded {
@@ -1220,10 +1173,7 @@ fn drawn_picture(href: &str, budget: f64, d: &mut Decoded) -> Option<(ImageKind,
     SPENT.with(|s| s.set((s.get().0 + 1, s.get().1)));
     let url = data_url::DataUrl::process(href).ok()?;
     let (data, _) = url.decode_to_vec().ok()?;
-    let options = usvg::Options {
-        max_depth: SVG_MAX_DEPTH,
-        ..Default::default()
-    };
+    let options = usvg::Options { max_depth: SVG_MAX_DEPTH, ..Default::default() };
     let no_pictures = usvg::Resolvers {
         image_href: usvg::ImageHrefResolver {
             resolve_data: Box::new(|_, _, _, _| None),
@@ -1259,12 +1209,8 @@ fn drawn_picture(href: &str, budget: f64, d: &mut Decoded) -> Option<(ImageKind,
 fn blank(size: Option<Size>) -> Option<ImageKind> {
     let (w, h) = size.map_or((1.0, 1.0), |s| (s.width(), s.height()));
     let text = format!(r#"<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}"/>"#);
-    let tree = usvg::Tree::from_str(
-        &text,
-        &usvg::Options::default(),
-        &usvg::Resolvers::default(),
-    )
-    .ok()?;
+    let tree =
+        usvg::Tree::from_str(&text, &usvg::Options::default(), &usvg::Resolvers::default()).ok()?;
     Some(ImageKind::SVG(tree))
 }
 
@@ -1302,14 +1248,8 @@ fn tree_with(
         pixels: usize,
         work: f64,
     }
-    let spent = Mutex::new(Spent {
-        work,
-        ..Spent::default()
-    });
-    let options = usvg::Options {
-        max_depth: SVG_MAX_DEPTH,
-        ..Default::default()
-    };
+    let spent = Mutex::new(Spent { work, ..Spent::default() });
+    let options = usvg::Options { max_depth: SVG_MAX_DEPTH, ..Default::default() };
     // No file references: the icon comes from a peer, and usvg's default resolver reads any path.
     let resolvers = usvg::Resolvers {
         image_href: usvg::ImageHrefResolver {
@@ -1348,9 +1288,6 @@ fn tree_with(
     };
     let tree = usvg::Tree::from_xmltree(doc, &options, &resolvers).map_err(|e| e.to_string())?;
     drop(resolvers);
-    let work = spent
-        .into_inner()
-        .unwrap_or_else(PoisonError::into_inner)
-        .work;
+    let work = spent.into_inner().unwrap_or_else(PoisonError::into_inner).work;
     Ok((tree, work))
 }

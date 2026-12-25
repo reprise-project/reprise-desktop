@@ -110,22 +110,12 @@ impl AutoHide {
     pub fn update(&mut self, s: Signals, r: Rules, now: Instant) {
         self.retime(r, now);
         if self.slide_end().is_some_and(|end| now >= end) {
-            let done = if self.phase == Phase::Hiding {
-                Phase::Hidden
-            } else {
-                Phase::Shown
-            };
+            let done = if self.phase == Phase::Hiding { Phase::Hidden } else { Phase::Shown };
             self.settle(done, now);
         }
-        self.line_since = if s.on_line {
-            Some(self.line_since.unwrap_or(now))
-        } else {
-            None
-        };
+        self.line_since = if s.on_line { Some(self.line_since.unwrap_or(now)) } else { None };
         let open = !s.fullscreen;
-        let rested = self
-            .line_since
-            .is_some_and(|t| now.saturating_duration_since(t) >= EDGE_REST);
+        let rested = self.line_since.is_some_and(|t| now.saturating_duration_since(t) >= EDGE_REST);
         let keys = r.keys && s.switcher && open;
         let attention = r.attention && s.attention && open;
         let trigger = (r.edge && open && rested) || keys || attention;
@@ -145,19 +135,9 @@ impl AutoHide {
     }
 
     pub fn wake(&self, r: Rules, now: Instant) -> Option<Instant> {
-        let rest = self
-            .line_since
-            .filter(|_| r.edge && self.headed_out())
-            .map(|t| t + EDGE_REST);
-        let delay = self
-            .free_since
-            .filter(|_| self.phase == Phase::Shown)
-            .map(|t| t + HIDE_DELAY);
-        [rest, delay, self.slide_end()]
-            .into_iter()
-            .flatten()
-            .filter(|&t| t > now)
-            .min()
+        let rest = self.line_since.filter(|_| r.edge && self.headed_out()).map(|t| t + EDGE_REST);
+        let delay = self.free_since.filter(|_| self.phase == Phase::Shown).map(|t| t + HIDE_DELAY);
+        [rest, delay, self.slide_end()].into_iter().flatten().filter(|&t| t > now).min()
     }
 
     fn slide_end(&self) -> Option<Instant> {
@@ -184,11 +164,7 @@ impl AutoHide {
         self.phase = to;
         self.free_since = None;
         if self.slide_end().is_some_and(|end| now >= end) {
-            let done = if to == Phase::Hiding {
-                Phase::Hidden
-            } else {
-                Phase::Shown
-            };
+            let done = if to == Phase::Hiding { Phase::Hidden } else { Phase::Shown };
             self.settle(done, now);
         }
     }
@@ -218,12 +194,7 @@ mod tests {
     }
 
     fn rules() -> Rules {
-        Rules {
-            edge: true,
-            keys: true,
-            attention: true,
-            slide_ms: 200,
-        }
+        Rules { edge: true, keys: true, attention: true, slide_ms: 200 }
     }
 
     fn near(a: f32, b: f32) -> bool {
@@ -264,11 +235,7 @@ mod tests {
         assert!(a.moving(at(600)));
         assert!(near(a.hidden(at(700)), 1.0));
         assert!(!a.moving(at(700)));
-        assert_eq!(
-            a.wake(r, at(500)),
-            Some(at(700)),
-            "it wakes at the slide's end"
-        );
+        assert_eq!(a.wake(r, at(500)), Some(at(700)), "it wakes at the slide's end");
         a.update(Signals::default(), r, at(700));
         assert_eq!(a.phase(), Phase::Hidden);
         assert_eq!(a.wake(r, at(700)), None, "hidden, only the host wakes it");
@@ -276,10 +243,7 @@ mod tests {
 
     #[test]
     fn zero_ms_hides_and_shows_at_once() {
-        let r = Rules {
-            slide_ms: 0,
-            ..rules()
-        };
+        let r = Rules { slide_ms: 0, ..rules() };
         let mut a = AutoHide::new(at(0));
         a.update(Signals::default(), r, at(0));
         a.update(Signals::default(), r, at(500));
@@ -293,18 +257,11 @@ mod tests {
     #[test]
     fn resting_on_the_line_for_300_ms_reveals_it() {
         let r = rules();
-        let line = Signals {
-            on_line: true,
-            ..Signals::default()
-        };
+        let line = Signals { on_line: true, ..Signals::default() };
         let mut a = hidden_bar(r);
         a.update(line, r, at(1000));
         assert_eq!(a.phase(), Phase::Hidden);
-        assert_eq!(
-            a.wake(r, at(1000)),
-            Some(at(1300)),
-            "it wakes when the rest is up"
-        );
+        assert_eq!(a.wake(r, at(1000)), Some(at(1300)), "it wakes when the rest is up");
         a.update(line, r, at(1299));
         assert_eq!(a.phase(), Phase::Hidden, "not before 300 ms");
         a.update(line, r, at(1300));
@@ -321,14 +278,8 @@ mod tests {
 
     #[test]
     fn the_edge_trigger_off_ignores_the_line_and_presses() {
-        let r = Rules {
-            edge: false,
-            ..rules()
-        };
-        let line = Signals {
-            on_line: true,
-            ..Signals::default()
-        };
+        let r = Rules { edge: false, ..rules() };
+        let line = Signals { on_line: true, ..Signals::default() };
         let mut a = hidden_bar(r);
         a.update(line, r, at(1000));
         assert_eq!(a.wake(r, at(1000)), None, "no rest to wait for");
@@ -355,10 +306,7 @@ mod tests {
         assert!(a.headed_out());
         a.keyed(r, true, false, at(1000));
         assert!(!a.headed_out(), "a menu opened now docks on the shown bar");
-        assert!(
-            near(a.hidden(at(1000)), 1.0),
-            "while it is still drawn hidden"
-        );
+        assert!(near(a.hidden(at(1000)), 1.0), "while it is still drawn hidden");
     }
 
     #[test]
@@ -383,10 +331,7 @@ mod tests {
     #[test]
     fn the_start_key_reveals_and_holds_until_the_menu_closes() {
         let r = rules();
-        let menu = Signals {
-            owned_open: true,
-            ..Signals::default()
-        };
+        let menu = Signals { owned_open: true, ..Signals::default() };
         let mut a = hidden_bar(r);
         a.keyed(r, true, false, at(1000));
         assert_eq!(a.phase(), Phase::Revealing);
@@ -402,10 +347,7 @@ mod tests {
     #[test]
     fn alt_tab_reveals_and_holds_until_the_switcher_closes() {
         let r = rules();
-        let switcher = Signals {
-            switcher: true,
-            ..Signals::default()
-        };
+        let switcher = Signals { switcher: true, ..Signals::default() };
         let mut a = hidden_bar(r);
         a.keyed(r, false, false, at(1000));
         assert_eq!(a.phase(), Phase::Revealing);
@@ -422,31 +364,18 @@ mod tests {
 
     #[test]
     fn the_keys_trigger_off_leaves_the_bar_hidden() {
-        let r = Rules {
-            keys: false,
-            ..rules()
-        };
+        let r = Rules { keys: false, ..rules() };
         let mut a = hidden_bar(r);
         a.keyed(r, true, false, at(1000));
         a.keyed(r, false, false, at(1000));
-        a.update(
-            Signals {
-                switcher: true,
-                ..Signals::default()
-            },
-            r,
-            at(1100),
-        );
+        a.update(Signals { switcher: true, ..Signals::default() }, r, at(1100));
         assert_eq!(a.phase(), Phase::Hidden);
     }
 
     #[test]
     fn attention_reveals_and_holds_until_it_ends() {
         let r = rules();
-        let asks = Signals {
-            attention: true,
-            ..Signals::default()
-        };
+        let asks = Signals { attention: true, ..Signals::default() };
         let mut a = hidden_bar(r);
         a.update(asks, r, at(1000));
         assert_eq!(a.phase(), Phase::Revealing);
@@ -455,28 +384,14 @@ mod tests {
         assert_eq!(a.phase(), Phase::Shown, "held while the window asks");
         a.update(Signals::default(), r, at(10_000));
         a.update(Signals::default(), r, at(10_500));
-        assert_eq!(
-            a.phase(),
-            Phase::Hiding,
-            "half a second after it was answered"
-        );
+        assert_eq!(a.phase(), Phase::Hiding, "half a second after it was answered");
     }
 
     #[test]
     fn the_attention_trigger_off_leaves_the_bar_hidden() {
-        let r = Rules {
-            attention: false,
-            ..rules()
-        };
+        let r = Rules { attention: false, ..rules() };
         let mut a = hidden_bar(r);
-        a.update(
-            Signals {
-                attention: true,
-                ..Signals::default()
-            },
-            r,
-            at(1000),
-        );
+        a.update(Signals { attention: true, ..Signals::default() }, r, at(1000));
         assert_eq!(a.phase(), Phase::Hidden);
     }
 
@@ -484,26 +399,11 @@ mod tests {
     fn each_hold_keeps_a_shown_bar_shown_until_it_lets_go() {
         let r = rules();
         let holds = [
-            Signals {
-                over_bar: true,
-                ..Signals::default()
-            },
-            Signals {
-                owned_open: true,
-                ..Signals::default()
-            },
-            Signals {
-                dragging: true,
-                ..Signals::default()
-            },
-            Signals {
-                switcher: true,
-                ..Signals::default()
-            },
-            Signals {
-                attention: true,
-                ..Signals::default()
-            },
+            Signals { over_bar: true, ..Signals::default() },
+            Signals { owned_open: true, ..Signals::default() },
+            Signals { dragging: true, ..Signals::default() },
+            Signals { switcher: true, ..Signals::default() },
+            Signals { attention: true, ..Signals::default() },
         ];
         for s in holds {
             let mut a = AutoHide::new(at(0));
@@ -512,11 +412,7 @@ mod tests {
             assert_eq!(a.phase(), Phase::Shown, "{s:?} holds it");
             a.update(Signals::default(), r, at(5000));
             a.update(Signals::default(), r, at(5499));
-            assert_eq!(
-                a.phase(),
-                Phase::Shown,
-                "{s:?}: the delay runs from the let-go"
-            );
+            assert_eq!(a.phase(), Phase::Shown, "{s:?}: the delay runs from the let-go");
             a.update(Signals::default(), r, at(5500));
             assert_eq!(a.phase(), Phase::Hiding, "{s:?}");
         }
@@ -526,18 +422,9 @@ mod tests {
     fn a_hold_does_not_bring_a_hidden_bar_back() {
         let r = rules();
         for s in [
-            Signals {
-                over_bar: true,
-                ..Signals::default()
-            },
-            Signals {
-                owned_open: true,
-                ..Signals::default()
-            },
-            Signals {
-                dragging: true,
-                ..Signals::default()
-            },
+            Signals { over_bar: true, ..Signals::default() },
+            Signals { owned_open: true, ..Signals::default() },
+            Signals { dragging: true, ..Signals::default() },
         ] {
             let mut a = hidden_bar(r);
             a.update(s, r, at(1000));
@@ -552,26 +439,12 @@ mod tests {
         let mut a = AutoHide::new(at(0));
         a.update(Signals::default(), r, at(0));
         a.update(Signals::default(), r, at(500));
-        a.update(
-            Signals {
-                over_bar: true,
-                ..Signals::default()
-            },
-            r,
-            at(600),
-        );
+        a.update(Signals { over_bar: true, ..Signals::default() }, r, at(600));
         assert_eq!(a.phase(), Phase::Revealing);
         assert!(near(a.hidden(at(600)), 0.5), "it turns where it is");
         assert!(near(a.hidden(at(650)), 0.25));
         assert_eq!(a.wake(r, at(600)), Some(at(700)), "half a slide back");
-        a.update(
-            Signals {
-                over_bar: true,
-                ..Signals::default()
-            },
-            r,
-            at(700),
-        );
+        a.update(Signals { over_bar: true, ..Signals::default() }, r, at(700));
         assert_eq!(a.phase(), Phase::Shown);
     }
 
@@ -590,11 +463,7 @@ mod tests {
         a.update(all, r, at(1400));
         a.pressed(r, true, at(1400));
         a.keyed(r, false, true, at(1400));
-        assert_eq!(
-            a.phase(),
-            Phase::Hidden,
-            "the line, attention, Alt+Tab and a press do nothing"
-        );
+        assert_eq!(a.phase(), Phase::Hidden, "the line, attention, Alt+Tab and a press do nothing");
         assert_eq!(a.wake(r, at(1400)), None, "and nothing is due");
         a.keyed(r, true, true, at(1500));
         assert_eq!(a.phase(), Phase::Revealing, "the Start key does");
@@ -606,10 +475,7 @@ mod tests {
         let mut a = AutoHide::new(at(0));
         a.update(Signals::default(), r, at(0));
         a.update(Signals::default(), r, at(500));
-        let slow = Rules {
-            slide_ms: 1000,
-            ..r
-        };
+        let slow = Rules { slide_ms: 1000, ..r };
         a.update(Signals::default(), slow, at(600));
         assert!(near(a.hidden(at(600)), 0.5), "no jump");
         assert!(near(a.hidden(at(850)), 0.75), "the rest at the new pace");

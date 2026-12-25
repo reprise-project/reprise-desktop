@@ -77,18 +77,8 @@ impl Wizard {
     pub fn new(header: Header, items: Vec<Item>, first: bool, last: bool) -> Wizard {
         let mut items = items;
         let at = |x| Rect::new(x, BUTTON_Y, BUTTON_W, BUTTON_H);
-        items.push(Item::button(
-            BACK,
-            at(BACK_X),
-            &tr!("wizard-back"),
-            !first,
-            false,
-        ));
-        let next = if last {
-            &tr!("wizard-finish")
-        } else {
-            &tr!("wizard-next")
-        };
+        items.push(Item::button(BACK, at(BACK_X), &tr!("wizard-back"), !first, false));
+        let next = if last { &tr!("wizard-finish") } else { &tr!("wizard-next") };
         items.push(Item::button(NEXT, at(BACK_X + BUTTON_W), next, true, true));
         items.push(Item::button(
             CANCEL,
@@ -109,12 +99,7 @@ impl Wizard {
         let fit = (FormScroll::new(&BUTTONS, lay))
             .inset(HEADER_H + 2, BUTTON_Y - RULE_Y)
             .orb_inset(INTERIOR_BODY.y);
-        Wizard {
-            header,
-            form,
-            last,
-            fit,
-        }
+        Wizard { header, form, last, fit }
     }
 
     /// For a page that is never fitted; a fitted one waits for its next fit, which
@@ -158,11 +143,7 @@ impl Wizard {
     /// Enter stands for a live Next, Escape for Cancel.
     pub fn event(&self, ev: form::Event) -> Event {
         let next = || {
-            if self.last {
-                Event::Finish
-            } else {
-                Event::Next
-            }
+            if self.last { Event::Finish } else { Event::Next }
         };
         match ev {
             form::Event::Pressed(BACK) => Event::Back,
@@ -196,9 +177,7 @@ fn arrange(form: &mut Form) {
     back.name = orb.then(|| tr!("wizard-back-orb"));
     let to = match orb {
         true => 0,
-        false => form
-            .index_of(NEXT)
-            .map_or(i, |next| next - usize::from(i < next)),
+        false => form.index_of(NEXT).map_or(i, |next| next - usize::from(i < next)),
     };
     form.move_item(BACK, to);
 }
@@ -215,11 +194,7 @@ pub fn draw<'a>(
 ) -> Paint<'a> {
     let Paint { cs, s, text: u, .. } = *p;
     let len = |v: i32| u.len(v) * s;
-    let Header {
-        title,
-        subtitle,
-        icon,
-    } = &w.header;
+    let Header { title, subtitle, icon } = &w.header;
     let cw = len(CLIENT.0);
     let rule_y = len(w.rule_y());
     c.fill_rect(c.bounds(), cs.button_face);
@@ -272,10 +247,7 @@ pub fn draw<'a>(
 /// Beside the round Back button, ending before the icon.
 fn head_text(u: crate::theme::TextUnits) -> (Rect, Rect) {
     let w = CLIENT.0 - HEAD_X - 60;
-    (
-        u.rect(Rect::new(HEAD_X, 0, w, HEAD_ROW_H)),
-        u.rect(Rect::new(HEAD_X, HEAD_SUBTITLE_Y, w, 13)),
-    )
+    (u.rect(Rect::new(HEAD_X, 0, w, HEAD_ROW_H)), u.rect(Rect::new(HEAD_X, HEAD_SUBTITLE_Y, w, 13)))
 }
 
 /// `first` is the first line's rect. As many lines as end by `end`, the last ending in "..." when
@@ -288,17 +260,11 @@ fn subtitle_lines(
     px: u32,
 ) -> Vec<(Rect, String)> {
     let pitch = text.line_box(first, false, px).height.max(first.height);
-    let fit = (1..)
-        .take_while(|&k| first.y + k * pitch <= end)
-        .count()
-        .max(1);
+    let fit = (1..).take_while(|&k| first.y + k * pitch <= end).count().max(1);
     let lines = crate::text::wrap_capped(text, subtitle, first.width, px, false, fit);
     (lines.into_iter().enumerate())
         .map(|(k, line)| {
-            let r = Rect {
-                y: first.y + k as i32 * pitch,
-                ..first
-            };
+            let r = Rect { y: first.y + k as i32 * pitch, ..first };
             (text.line_box(r, false, px), line.text.into_owned())
         })
         .collect()
@@ -308,22 +274,14 @@ fn subtitle_lines(
 fn subtitle_span(text: &TextRenderer, subtitle: &str, first: Rect, end: i32, px: u32) -> Rect {
     let lines = subtitle_lines(text, subtitle, first, end, px);
     let bottom = lines.last().map_or(first.bottom(), |(r, _)| r.bottom());
-    Rect {
-        height: bottom - first.y,
-        ..first
-    }
+    Rect { height: bottom - first.y, ..first }
 }
 
 fn interior_text(u: crate::theme::TextUnits) -> (Rect, Rect) {
     let cw = CLIENT.0;
     (
         u.rect(Rect::new(TITLE_AT.0, TITLE_AT.1, cw - TITLE_AT.0 - 60, 13)),
-        u.rect(Rect::new(
-            SUBTITLE_AT.0,
-            SUBTITLE_AT.1,
-            cw - SUBTITLE_AT.0 - 60,
-            13,
-        )),
+        u.rect(Rect::new(SUBTITLE_AT.0, SUBTITLE_AT.1, cw - SUBTITLE_AT.0 - 60, 13)),
     )
 }
 
@@ -348,9 +306,7 @@ impl Wizard {
         px: u32,
     ) -> (Option<NodeId>, Option<NodeId>) {
         let u = self.form.units();
-        let Header {
-            title, subtitle, ..
-        } = &self.header;
+        let Header { title, subtitle, .. } = &self.header;
         let ((title_r, subtitle_r), end) = match self.back_orb() {
             true => (head_text(u), u.len(INTERIOR_BODY.y)),
             false => (interior_text(u), u.len(HEADER_H)),
@@ -373,11 +329,7 @@ mod tests {
     use crate::theme::{FontConfig, TextUnits, Theme};
 
     fn header() -> Header {
-        Header {
-            title: "Title".into(),
-            subtitle: Some("Subtitle".into()),
-            icon: None,
-        }
+        Header { title: "Title".into(), subtitle: Some("Subtitle".into()), icon: None }
     }
 
     fn interior() -> Wizard {
@@ -399,19 +351,12 @@ mod tests {
         let joined: Vec<&str> = lines.iter().map(|(_, l)| l.as_str()).collect();
         assert_eq!(joined.join(" "), long, "every word shows");
         for (r, line) in &lines {
-            assert!(
-                text.measure(line, false, px) <= first.width,
-                "{line:?} fits its line"
-            );
+            assert!(text.measure(line, false, px) <= first.width, "{line:?} fits its line");
             assert!(r.bottom() <= end, "{r:?} ends above the body at {end}");
         }
         let short = subtitle_lines(&text, "Subtitle", first, end, px);
         assert_eq!(short.len(), 1);
-        assert_eq!(
-            short[0].0,
-            text.line_box(first, false, px),
-            "one line stays where it was"
-        );
+        assert_eq!(short[0].0, text.line_box(first, false, px), "one line stays where it was");
     }
 
     #[test]
@@ -446,11 +391,7 @@ mod tests {
         assert_eq!(w.event(form::Event::Cancel), Event::Cancel);
         assert_eq!(w.event(form::Event::Pressed(BACK)), Event::Back);
         w.set_next_enabled(false);
-        assert_eq!(
-            w.event(form::Event::Default),
-            Event::None,
-            "a greyed Next ignores Enter"
-        );
+        assert_eq!(w.event(form::Event::Default), Event::None, "a greyed Next ignores Enter");
     }
 
     #[test]
@@ -459,39 +400,12 @@ mod tests {
         let cs = &theme.colors;
         let text = TextRenderer::load(&FontConfig::default());
         let mut c = Canvas::new(CLIENT.0 as u32, CLIENT.1 as u32);
-        draw(
-            &mut c,
-            &text,
-            &classic_paint(cs, 1),
-            &interior(),
-            false,
-            theme.fonts.size_px,
-        );
-        assert_eq!(
-            c.get(CLIENT.0 - 2, 2),
-            cs.window.argb(),
-            "the band is window white"
-        );
-        assert_eq!(
-            c.get(4, HEADER_H),
-            cs.button_shadow.argb(),
-            "the rule's dark line"
-        );
-        assert_eq!(
-            c.get(4, HEADER_H + 1),
-            cs.button_hilight.argb(),
-            "and its light line"
-        );
-        assert_eq!(
-            c.get(4, HEADER_H + 4),
-            cs.button_face.argb(),
-            "the body is face"
-        );
-        assert_eq!(
-            c.get(4, RULE_Y),
-            cs.button_shadow.argb(),
-            "the rule over the buttons"
-        );
+        draw(&mut c, &text, &classic_paint(cs, 1), &interior(), false, theme.fonts.size_px);
+        assert_eq!(c.get(CLIENT.0 - 2, 2), cs.window.argb(), "the band is window white");
+        assert_eq!(c.get(4, HEADER_H), cs.button_shadow.argb(), "the rule's dark line");
+        assert_eq!(c.get(4, HEADER_H + 1), cs.button_hilight.argb(), "and its light line");
+        assert_eq!(c.get(4, HEADER_H + 4), cs.button_face.argb(), "the body is face");
+        assert_eq!(c.get(4, RULE_Y), cs.button_shadow.argb(), "the rule over the buttons");
     }
 
     const CHECKS: [&str; 8] = ["c0", "c1", "c2", "c3", "c4", "c5", "c6", "c7"];
@@ -519,17 +433,11 @@ mod tests {
     #[test]
     fn a_client_cut_short_keeps_the_buttons_in_it_and_scrolls_the_body() {
         let unfitted = interior();
-        assert!(
-            !unfitted.fit.scrolls(&unfitted.form),
-            "a page never fitted keeps its design"
-        );
+        assert!(!unfitted.fit.scrolls(&unfitted.form), "a page never fitted keeps its design");
         let theme = Theme::default();
         let u = theme.with_form_text(150).text;
         let full = fitted(&theme, u.size(CLIENT));
-        assert!(
-            !full.fit.scrolls(&full.form),
-            "the grown client holds the page"
-        );
+        assert!(!full.fit.scrolls(&full.form), "the grown client holds the page");
         assert_eq!(full.rule_y(), RULE_Y);
         assert_eq!(full.form.item(NEXT).unwrap().rect.y, BUTTON_Y);
 
@@ -552,16 +460,8 @@ mod tests {
 
         assert!(w.fit.wheel(&mut w.form, 1000));
         let last = w.form.item(CHECKS[7]).unwrap().rect;
-        assert_eq!(
-            last.bottom(),
-            w.rule_y(),
-            "the body scrolls to its last control"
-        );
-        assert_eq!(
-            w.form.item(NEXT).unwrap().rect.y,
-            BUTTON_Y - up,
-            "the buttons stay"
-        );
+        assert_eq!(last.bottom(), w.rule_y(), "the body scrolls to its last control");
+        assert_eq!(w.form.item(NEXT).unwrap().rect.y, BUTTON_Y - up, "the buttons stay");
         w.form.focus_id(CHECKS[0]);
         assert!(w.fit.reveal_focus(&mut w.form));
         assert_eq!(
@@ -648,10 +548,7 @@ mod tests {
         use crate::interface::Interface;
         crate::pins::fonts();
         let page = |subtitle: Option<&str>| {
-            let header = Header {
-                subtitle: subtitle.map(Into::into),
-                ..header()
-            };
+            let header = Header { subtitle: subtitle.map(Into::into), ..header() };
             Wizard::new(header, vec![], false, true)
         };
         let mut got = Vec::new();
@@ -666,19 +563,14 @@ mod tests {
                     draw(&mut c, &text, &t.paint(), &w, true, px);
                     let mut tree = Tree::window("wizard", CLIENT);
                     w.access(&mut tree, access::ROOT, &text, px);
-                    let texts = (tree.nodes())
-                        .filter(|(_, n)| n.role() == Role::Label)
-                        .count();
+                    let texts = (tree.nodes()).filter(|(_, n)| n.role() == Role::Label).count();
                     (w.back_orb(), c, texts)
                 };
                 let (orb, mut bare, bare_texts) = drawn(page(None));
                 let (_, mut with, with_texts) = drawn(page(Some("Subtitle")));
                 assert_eq!(bare_texts + 1, with_texts, "{i:?} x{s}: no subtitle node");
-                let (_, subtitle_r) = if orb {
-                    head_text(TextUnits::ONE)
-                } else {
-                    interior_text(TextUnits::ONE)
-                };
+                let (_, subtitle_r) =
+                    if orb { head_text(TextUnits::ONE) } else { interior_text(TextUnits::ONE) };
                 let line = text.line_box(subtitle_r.scaled(s), false, px);
                 assert!(
                     fnv_in(&bare, line) != fnv_in(&with, line),
@@ -721,17 +613,10 @@ mod tests {
         w.arrange(&theme.paint());
         let back = w.form.item(BACK).unwrap();
         assert!(back.nav_back, "Back is the round button");
-        assert_eq!(
-            back.rect,
-            Rect::new(6, 5, 25, 25),
-            "at the client's top left"
-        );
+        assert_eq!(back.rect, Rect::new(6, 5, 25, 25), "at the client's top left");
         assert_eq!(back.name.as_deref(), Some("Back"));
         let rect = |id| w.form.item(id).expect(id).rect;
-        assert_eq!(
-            rect(NEXT),
-            Rect::new(BACK_X + BUTTON_W, BUTTON_Y, BUTTON_W, BUTTON_H)
-        );
+        assert_eq!(rect(NEXT), Rect::new(BACK_X + BUTTON_W, BUTTON_Y, BUTTON_W, BUTTON_H));
         assert_eq!(rect(CANCEL).x, BACK_X + 2 * BUTTON_W + CANCEL_GAP);
 
         w.arrange(&classic_paint(&Theme::default().colors, 1));
@@ -766,11 +651,7 @@ mod tests {
         let back = w.form.item(BACK).unwrap().rect;
         w.arrange(&orb_theme(false, false).paint());
         assert!(!w.back_orb());
-        assert_eq!(
-            w.form.item(BACK).unwrap().rect,
-            back,
-            "where the fit put it"
-        );
+        assert_eq!(w.form.item(BACK).unwrap().rect, back, "where the fit put it");
     }
 
     #[test]
@@ -803,17 +684,9 @@ mod tests {
 
         let mut first = Wizard::new(header(), items.clone(), true, false);
         first.arrange(&paint.paint());
-        assert_eq!(
-            back(&mut first, Key::GoBack),
-            Event::None,
-            "greyed on the first page"
-        );
+        assert_eq!(back(&mut first, Key::GoBack), Event::None, "greyed on the first page");
         let mut classic = Wizard::new(header(), items, false, false);
-        assert_eq!(
-            back(&mut classic, bs()),
-            Event::None,
-            "the button row keeps Alt+B"
-        );
+        assert_eq!(back(&mut classic, bs()), Event::None, "the button row keeps Alt+B");
     }
 
     #[test]
@@ -829,9 +702,8 @@ mod tests {
 
         let mut tree = Tree::window("wizard", CLIENT);
         w.access(&mut tree, crate::access::ROOT, &text, theme.fonts.size_px);
-        let (_, title) = (tree.nodes())
-            .find(|(_, n)| n.role() == Role::Heading)
-            .expect("the title");
+        let (_, title) =
+            (tree.nodes()).find(|(_, n)| n.role() == Role::Heading).expect("the title");
         let b = title.bounds().unwrap();
         assert_eq!((b.x0, b.y0, b.x1), (38.0, 0.0, f64::from(CLIENT.0 - 60)));
         let back = tree.find(Role::Button, "Back").expect("Back by its name");
@@ -848,11 +720,7 @@ mod tests {
                 .any(|(x, y)| crate::pins::inks(c.get(x, y), heading)),
             "the title in the heading ink"
         );
-        assert_eq!(
-            c.get(200, HEADER_H),
-            cs.window.argb(),
-            "no band and no rule"
-        );
+        assert_eq!(c.get(200, HEADER_H), cs.window.argb(), "no band and no rule");
         assert_eq!(c.get(4, 200), cs.window.argb(), "no panel");
     }
 
@@ -862,17 +730,10 @@ mod tests {
         let w = fitted(&theme, short_client());
         assert!(w.fit.scrolls(&w.form));
         assert_eq!(w.form.item(BACK).unwrap().rect, ORB_AT);
-        assert!(
-            w.form.item(NEXT).unwrap().rect.y < BUTTON_Y,
-            "Next keeps to the bottom"
-        );
+        assert!(w.form.item(NEXT).unwrap().rect.y < BUTTON_Y, "Next keeps to the bottom");
         let bar = w.fit.bar(&w.form).expect("a bar down the body");
         let u = theme.with_form_text(150).text;
-        assert_eq!(
-            bar.y,
-            u.len(INTERIOR_BODY.y),
-            "the view starts under the subtitle"
-        );
+        assert_eq!(bar.y, u.len(INTERIOR_BODY.y), "the view starts under the subtitle");
     }
 
     #[test]
@@ -892,13 +753,9 @@ mod tests {
 
         assert!(w.fit.wheel(&mut w.form, 1000));
         let clip = w.fit.clip(&w.form);
-        let tops: Vec<i32> = (CHECKS.iter())
-            .map(|id| u.rect(w.form.item(id).unwrap().rect).y)
-            .collect();
-        assert!(
-            tops.iter().any(|&y| y < under),
-            "the body scrolls up past the subtitle: {tops:?}"
-        );
+        let tops: Vec<i32> =
+            (CHECKS.iter()).map(|id| u.rect(w.form.item(id).unwrap().rect).y).collect();
+        assert!(tops.iter().any(|&y| y < under), "the body scrolls up past the subtitle: {tops:?}");
         assert!(
             clip.y >= under,
             "the scrolled body shows from {} on, under the subtitle's last line at {under}",
@@ -1044,11 +901,10 @@ mod tests {
     #[test]
     fn accented_capitals_keep_their_ink_in_the_title_subtitle_and_body() {
         use crate::interface::Interface;
-        let header = || Header {
-            title: "Ünnepi Őr".into(),
-            subtitle: Some("Őszi Éva".into()),
-            icon: None,
-        };
+        let header =
+            || Header {
+                title: "Ünnepi Őr".into(), subtitle: Some("Őszi Éva".into()), icon: None
+            };
         let (x, y) = (INTERIOR_BODY.x, INTERIOR_BODY.y);
         let items = vec![
             Item::label_at("l", x, y, 200, "Őszi Éva"),

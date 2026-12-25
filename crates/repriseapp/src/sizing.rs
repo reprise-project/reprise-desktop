@@ -57,13 +57,7 @@ pub(crate) fn rebounded(
     now: Option<(i32, i32)>,
 ) -> (i32, i32) {
     let side = |v: i32, pick: i32, held: bool| if held { pick } else { v };
-    bounded(
-        (
-            side(size.0, picked.0, held.0),
-            side(size.1, picked.1, held.1),
-        ),
-        now,
-    )
+    bounded((side(size.0, picked.0, held.0), side(size.1, picked.1, held.1)), now)
 }
 
 /// A side's [`Fit::held`] once its length and pick went from `was` to `now`, where `at` is the
@@ -182,16 +176,10 @@ impl Fit {
     fn holding(self, next: Fit) -> Fit {
         let at = bounded(next.picked, next.bounds);
         let side = |held, i: fn((i32, i32)) -> i32| {
-            let (was, now) = (
-                (i(self.size), i(self.picked)),
-                (i(next.size), i(next.picked)),
-            );
+            let (was, now) = ((i(self.size), i(self.picked)), (i(next.size), i(next.picked)));
             held_side(held, was, now, i(at))
         };
-        Fit {
-            held: (side(self.held.0, |v| v.0), side(self.held.1, |v| v.1)),
-            ..next
-        }
+        Fit { held: (side(self.held.0, |v| v.0), side(self.held.1, |v| v.1)), ..next }
     }
 
     /// The fit after the limits, the pick `natural` or the text size changed. A fixed window takes
@@ -230,26 +218,13 @@ impl Fit {
             Some(_) => pick.unwrap_or(size),
             None => natural.unwrap_or(self.picked),
         };
-        let fit = Fit {
-            picked,
-            given,
-            text,
-            ..self
-        };
+        let fit = Fit { picked, given, text, ..self };
         let next = match size == self.size {
             true => fit,
-            false => Fit {
-                size,
-                own: true,
-                left: Some(self.size),
-                ..fit
-            },
+            false => Fit { size, own: true, left: Some(self.size), ..fit },
         };
         match next.given.is_some_and(|g| g.1 != text) {
-            true => Fit {
-                held: (false, false),
-                ..next
-            },
+            true => Fit { held: (false, false), ..next },
             false => self.holding(next),
         }
     }
@@ -273,10 +248,7 @@ pub(crate) fn held_size(
     bounds: Option<(i32, i32)>,
 ) -> (i32, i32) {
     let held = bounded(size, bounds);
-    (
-        asked.0.map_or(held.0, |_| size.0),
-        asked.1.map_or(held.1, |_| size.1),
-    )
+    (asked.0.map_or(held.0, |_| size.0), asked.1.map_or(held.1, |_| size.1))
 }
 
 /// The fractional scale rounded up when the compositor sends one, else its buffer scale, lowered

@@ -7,13 +7,7 @@ fn close_waits_for_a_copy_in_flight() {
     let mut ctx = test_ctx();
     let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
     ex.run(Command::Paste, &mut ctx);
-    ex.pasted(
-        FileClip {
-            cut: false,
-            paths: vec![dir.path().join("a.txt")],
-        },
-        &mut ctx,
-    );
+    ex.pasted(FileClip { cut: false, paths: vec![dir.path().join("a.txt")] }, &mut ctx);
     assert!(ex.put.is_some());
 
     let reply = ex.run(Command::Close, &mut ctx);
@@ -43,10 +37,7 @@ fn log_off_is_held_off_while_a_copy_runs_and_let_go_once_it_lands() {
     let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
     assert_eq!(ex.logout_reason(), None);
     ex.run(Command::Paste, &mut ctx);
-    let clip = FileClip {
-        cut: false,
-        paths: vec![dir.path().join("a.txt")],
-    };
+    let clip = FileClip { cut: false, paths: vec![dir.path().join("a.txt")] };
     ex.pasted(clip, &mut ctx);
     ex.hold_logout();
     assert_eq!(ex.logout_held, Some("Copying files".to_string()));
@@ -119,10 +110,7 @@ fn a_close_after_a_put_gave_up_waits_for_its_stuck_call_to_return() {
     assert!(!ex.close(&mut ctx).quit, "the stuck call is still out");
     release.send(()).expect("release");
     crate::tests::wake_until(&mut ex, &mut ctx, |ex| !ex.busy());
-    assert!(
-        ex.wake(&mut ctx).quit,
-        "the window quits once the call returns"
-    );
+    assert!(ex.wake(&mut ctx).quit, "the window quits once the call returns");
 }
 
 #[test]
@@ -159,10 +147,7 @@ fn a_failure_landing_after_the_window_closed_comes_up_and_the_process_waits_for_
     let win = app.inner.as_ref().expect("the window").dialog_win();
     assert!(app.children().iter().any(|c| c.id == win), "the box shows");
     assert_eq!(app.caption(win), Caption::Fixed, "with a task button");
-    assert!(
-        !app.event(crate::MAIN, repriseapp::Event::Wake, &mut ctx)
-            .quit
-    );
+    assert!(!app.event(crate::MAIN, repriseapp::Event::Wake, &mut ctx).quit);
     assert!(app.event(win, key_event_escape(), &mut ctx).quit);
 }
 
@@ -201,10 +186,7 @@ fn a_properties_sheet_outlives_its_folder_window() {
     let mut ctx = test_ctx();
     let mut app = closed_with_sheet(dir.path(), &file, &mut ctx);
     assert!(app.hidden(), "the folder window is gone");
-    assert!(
-        app.children().iter().any(|c| c.id == PROPS),
-        "the sheet stays"
-    );
+    assert!(app.children().iter().any(|c| c.id == PROPS), "the sheet stays");
 
     let ex = app.inner.as_mut().expect("the process");
     (ex.props.as_mut().expect("the sheet").sheet.open_mut()).set_check(READ_ONLY, true);
@@ -212,16 +194,12 @@ fn a_properties_sheet_outlives_its_folder_window() {
     ex.finish_puts(&mut ctx);
     let mode = std::fs::metadata(&file).expect("stat").permissions().mode();
     assert_eq!(mode & 0o222, 0, "Apply wrote Read-only");
-    assert!(
-        !app.event(crate::MAIN, repriseapp::Event::Wake, &mut ctx)
-            .quit
-    );
+    assert!(!app.event(crate::MAIN, repriseapp::Event::Wake, &mut ctx).quit);
 
     let ex = app.inner.as_mut().expect("the process");
     ex.props_outcome(propsheet::Event::Cancel, &mut ctx);
     assert!(
-        app.event(crate::MAIN, repriseapp::Event::Wake, &mut ctx)
-            .quit,
+        app.event(crate::MAIN, repriseapp::Event::Wake, &mut ctx).quit,
         "the last window gone, the process quits"
     );
 }
@@ -241,10 +219,7 @@ fn a_closed_windows_folder_sheet_still_asks_about_its_subfolders() {
     let ex = app.inner.as_mut().expect("the process");
     (ex.props.as_mut().expect("the sheet").sheet.open_mut()).set_check(READ_ONLY, true);
     ex.props_outcome(propsheet::Event::Ok, &mut ctx);
-    assert!(
-        !app.event(crate::MAIN, repriseapp::Event::Wake, &mut ctx)
-            .quit
-    );
+    assert!(!app.event(crate::MAIN, repriseapp::Event::Wake, &mut ctx).quit);
     let ex = app.inner.as_mut().expect("the process");
     let Some(Dialog::AttrConfirm(a)) = ex.take_up() else {
         panic!("Confirm Attribute Changes stays up over the sheet");
@@ -258,8 +233,7 @@ fn a_closed_windows_folder_sheet_still_asks_about_its_subfolders() {
     }
     assert_eq!(locked, 0, "Read-only went down the tree");
     assert!(
-        app.event(crate::MAIN, repriseapp::Event::Wake, &mut ctx)
-            .quit,
+        app.event(crate::MAIN, repriseapp::Event::Wake, &mut ctx).quit,
         "OK closed the last sheet"
     );
 }
@@ -276,8 +250,5 @@ fn a_window_closed_with_a_sheet_up_stops_watching_and_listing() {
 
     std::fs::write(dir.path().join("n2.txt"), "2").expect("write");
     ex.refresh(&mut ctx);
-    assert!(
-        ex.items.iter().all(|it| it.name != "n2.txt"),
-        "the hidden view is not listed again"
-    );
+    assert!(ex.items.iter().all(|it| it.name != "n2.txt"), "the hidden view is not listed again");
 }

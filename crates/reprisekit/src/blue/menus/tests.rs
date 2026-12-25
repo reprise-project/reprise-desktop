@@ -63,17 +63,7 @@ fn draw_level(
     let l = layout.scaled(d);
     let shadow = draw_menu_shadow(theme, l.width, l.height, l.height + 5 * d);
     c.blit_over(at.0 * d, at.1 * d, &shadow);
-    draw_menu_at(
-        c,
-        (at.0 * d, at.1 * d),
-        theme,
-        text,
-        &l,
-        items,
-        hovered,
-        "",
-        false,
-    );
+    draw_menu_at(c, (at.0 * d, at.1 * d), theme, text, &l, items, hovered, "", false);
 }
 
 /// The Start menu's menu in `v` at `d` over white, at `lit`; with its layout.
@@ -138,41 +128,23 @@ fn the_menu_is_white_in_a_frame_with_a_strip_down_the_left_and_a_soft_shadow() {
     assert_eq!(c.get(x, mid), edge, "the frame's left line");
     assert_eq!(c.get(x + l.width / 2, y), edge, "its top line");
     assert_eq!(c.get(x + l.width - 1, mid), edge, "its right line");
-    assert_eq!(
-        c.get(x + l.width / 2, y + l.height - 1),
-        edge,
-        "its bottom line"
-    );
+    assert_eq!(c.get(x + l.width / 2, y + l.height - 1), edge, "its bottom line");
     let (sheen, strip) = (c.get(x + 1, mid), c.get(x + 3, mid));
     for (px, what) in [(sheen, "the sheen"), (strip, "the strip")] {
         assert!(px != white && px != edge, "{what}: {px:#x}");
     }
-    assert!(
-        bright(sheen) > bright(strip),
-        "the sheen is lighter than the strip"
-    );
-    assert!(
-        channels(strip)[2] > channels(strip)[0],
-        "the strip is the band's blue: {strip:#x}"
-    );
+    assert!(bright(sheen) > bright(strip), "the sheen is lighter than the strip");
+    assert!(channels(strip)[2] > channels(strip)[0], "the strip is the band's blue: {strip:#x}");
     assert_eq!(c.get(x + 6, mid), white, "the face starts past the strip");
     assert_eq!(l.rows[0].x, 6, "rows start past the strip");
 
     let (right, bottom) = (x + l.width, y + l.height);
     let out: Vec<u32> = (0..6).map(|i| bright(c.get(right + i, mid))).collect();
-    assert!(
-        out.windows(2).all(|w| w[0] < w[1]),
-        "fades out to the right: {out:?}"
-    );
+    assert!(out.windows(2).all(|w| w[0] < w[1]), "fades out to the right: {out:?}");
     assert!(out[0] < 3 * 160, "dark next to the menu: {out:?}");
     assert_eq!(out[5], 3 * 255, "gone 5 px out");
-    let below: Vec<u32> = (0..6)
-        .map(|i| bright(c.get(x + l.width / 2, bottom + i)))
-        .collect();
-    assert!(
-        below.windows(2).all(|w| w[0] < w[1]),
-        "fades out below: {below:?}"
-    );
+    let below: Vec<u32> = (0..6).map(|i| bright(c.get(x + l.width / 2, bottom + i))).collect();
+    assert!(below.windows(2).all(|w| w[0] < w[1]), "fades out below: {below:?}");
     assert_eq!(c.get(right, y), white, "none at the top corner");
     assert_eq!(c.get(x, bottom), white, "none at the bottom-left corner");
 }
@@ -187,11 +159,7 @@ fn a_lit_row_is_the_selection_colour_with_a_light_arrow_and_a_greyed_one_paler()
     assert_eq!(c.get(x + r.x + 2, y + r.y + 2), hot, "the lit row's fill");
     let arrow_x = x + r.right() - super::look(s).arrow_inset;
     let arrow_y = y + r.y + (r.height - 7) / 2 + 3;
-    assert_eq!(
-        c.get(arrow_x, arrow_y),
-        rgb(s.system.hilight_text),
-        "a light arrow"
-    );
+    assert_eq!(c.get(arrow_x, arrow_y), rgb(s.system.hilight_text), "a light arrow");
     let rest = l.rows[1];
     assert_eq!(
         c.get(x + rest.right() - 9, y + rest.y + (rest.height - 7) / 2 + 3),
@@ -208,10 +176,7 @@ fn a_lit_row_is_the_selection_colour_with_a_light_arrow_and_a_greyed_one_paler()
     let (g, _) = scene(Variant::Blue, 1, Lit::Greyed);
     let r = l.rows[3];
     let greyed = g.get(x + r.x + 2, y + r.y + 2);
-    assert!(
-        greyed != hot && bright(greyed) > bright(hot),
-        "a paler lit greyed row"
-    );
+    assert!(greyed != hot && bright(greyed) > bright(hot), "a paler lit greyed row");
     assert!(greyed != rgb(Color::rgb(0xFF, 0xFF, 0xFF)), "but lit");
 }
 
@@ -227,11 +192,7 @@ fn the_frame_doubles_at_scale_2_and_its_nine_grid_keeps_its_insets() {
             "{:?}",
             one.0
         );
-        assert_eq!(
-            one.1.sizing, two.1.sizing,
-            "{:?}: insets in design px",
-            one.0
-        );
+        assert_eq!(one.1.sizing, two.1.sizing, "{:?}: insets in design px", one.0);
     }
     let (c1, l) = scene(Variant::Blue, 1, Lit::Rest);
     let (c2, _) = scene(Variant::Blue, 2, Lit::Rest);
@@ -243,10 +204,7 @@ fn the_frame_doubles_at_scale_2_and_its_nine_grid_keeps_its_insets() {
         for dx in 1..6 {
             let (a, b) = (channels(at2(dx)), channels(c1.get(x + dx, mid)));
             let off = (0..3).map(|i| a[i].abs_diff(b[i])).max().unwrap();
-            assert!(
-                off <= 6,
-                "strip column {dx} drawn afresh, close to scale 1: {a:?} {b:?}"
-            );
+            assert!(off <= 6, "strip column {dx} drawn afresh, close to scale 1: {a:?} {b:?}");
         }
     }
 }
@@ -255,10 +213,7 @@ fn the_frame_doubles_at_scale_2_and_its_nine_grid_keeps_its_insets() {
 fn the_schemes_draw_their_own_frames() {
     let at = |v: Variant| {
         let (c, l) = scene(v, 1, Lit::Rest);
-        (
-            c.get(AT.0, AT.1 + l.height / 2),
-            c.get(AT.0 + 3, AT.1 + l.height / 2),
-        )
+        (c.get(AT.0, AT.1 + l.height / 2), c.get(AT.0 + 3, AT.1 + l.height / 2))
     };
     let blue = at(Variant::Blue);
     for v in [Variant::Olive, Variant::Silver] {

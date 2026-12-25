@@ -30,10 +30,7 @@ struct Out<T> {
 
 impl<T: Send + 'static> Out<T> {
     fn new(job: Job<T>) -> Out<T> {
-        Out {
-            job,
-            at: Instant::now(),
-        }
+        Out { job, at: Instant::now() }
     }
 
     /// The answer, waited for until `until` if the read started under `fresh` ago: one already
@@ -97,10 +94,7 @@ impl Explorer {
         if self.send.dirs_read.is_none() {
             let read = self.spawn_read(ctx, || {
                 let user = places::UserDirs::read();
-                Dirs::read(
-                    user.dir("DESKTOP", "Desktop"),
-                    user.dir("DOCUMENTS", "Documents"),
-                )
+                Dirs::read(user.dir("DESKTOP", "Desktop"), user.dir("DOCUMENTS", "Documents"))
             });
             self.send.dirs_read = Some(Out::new(read));
         }
@@ -154,11 +148,7 @@ impl Explorer {
                 self.stat_send_drive(dir.clone(), ctx);
                 let deadline = Deadline::start(self.action_deadline, ctx);
                 let top = dir;
-                self.send.sends.push(Sending {
-                    top,
-                    paths,
-                    deadline,
-                });
+                self.send.sends.push(Sending { top, paths, deadline });
                 let until = Instant::now() + self.list_wait();
                 self.land_send_reads(Some(until), ctx).unwrap_or_default()
             }
@@ -189,25 +179,18 @@ impl Explorer {
                 self.scan_send_drives(ctx);
             }
         }
-        if let Some(dirs) = self
-            .send
-            .dirs_read
-            .as_ref()
-            .and_then(|o| o.take(until, fresh))
-        {
+        if let Some(dirs) = self.send.dirs_read.as_ref().and_then(|o| o.take(until, fresh)) {
             self.send.dirs = dirs;
             self.send.dirs_read = None;
         }
         let mut landed = Vec::new();
-        self.send
-            .stats
-            .retain(|(top, out)| match out.take(until, fresh) {
-                Some(usable) => {
-                    landed.push((top.clone(), usable));
-                    false
-                }
-                None => true,
-            });
+        self.send.stats.retain(|(top, out)| match out.take(until, fresh) {
+            Some(usable) => {
+                landed.push((top.clone(), usable));
+                false
+            }
+            None => true,
+        });
         let mut reply: Option<Reply> = None;
         let mut and = |r: Reply| {
             reply = Some(match reply.take() {
@@ -217,9 +200,8 @@ impl Explorer {
         };
         for (top, usable) in landed {
             self.send.drives.land_stat(top.clone(), usable);
-            let (go, wait) = std::mem::take(&mut self.send.sends)
-                .into_iter()
-                .partition(|s| s.top == top);
+            let (go, wait) =
+                std::mem::take(&mut self.send.sends).into_iter().partition(|s| s.top == top);
             self.send.sends = wait;
             for s in go.into_iter().filter(|_| usable) {
                 and(self.put_all(&s.paths, &s.top, &|_| Some(DropOp::Copy), false, ctx));

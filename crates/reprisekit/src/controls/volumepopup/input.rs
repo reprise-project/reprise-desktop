@@ -57,10 +57,7 @@ impl Strip for VolumePopup {
                 })
             })
             .collect();
-        Layout {
-            columns,
-            ..lay.clone()
-        }
+        Layout { columns, ..lay.clone() }
     }
 
     /// Only master greys; a greyed combo lights nothing.
@@ -83,9 +80,7 @@ impl Strip for VolumePopup {
 
     fn picks(&self) -> impl Iterator<Item = Pick> {
         let apps = (1..self.columns.len()).map(Pick::App);
-        [Pick::Device(Dir::Output), Pick::Device(Dir::Input)]
-            .into_iter()
-            .chain(apps)
+        [Pick::Device(Dir::Output), Pick::Device(Dir::Input)].into_iter().chain(apps)
     }
 
     /// `None` for a program column without one.
@@ -147,12 +142,7 @@ impl Strip for VolumePopup {
                 v.push(Focus::Device(i));
             }
         }
-        v.extend(
-            Transport::ALL
-                .into_iter()
-                .filter(|&t| self.can(t))
-                .map(Focus::Media),
-        );
+        v.extend(Transport::ALL.into_iter().filter(|&t| self.can(t)).map(Focus::Media));
         v.push(Focus::Settings);
         v
     }
@@ -184,11 +174,7 @@ impl VolumePopup {
     fn slide(&mut self, i: usize, f: impl FnOnce(&mut TrackBar) -> bool) -> Event {
         let ch = self.channel(i);
         let t = &mut self.columns[i].volume;
-        if t.enabled && f(t) {
-            Event::Volume(ch, t.pos)
-        } else {
-            Event::None
-        }
+        if t.enabled && f(t) { Event::Volume(ch, t.pos) } else { Event::None }
     }
 
     fn flip(&mut self, i: usize) -> Event {

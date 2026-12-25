@@ -44,10 +44,7 @@ const ENV: &str = "/usr/bin/env";
 pub fn command_form(terminal: &str) -> Option<CommandForm> {
     let argv = terminal_argv(terminal);
     let name = Path::new(argv.first()?).file_name()?;
-    KNOWN
-        .iter()
-        .find(|(n, _)| name == *n)
-        .map(|&(_, form)| form)
+    KNOWN.iter().find(|(n, _)| name == *n).map(|&(_, form)| form)
 }
 
 /// A terminal Reprise doesn't know gets the arguments after `-e`. Refused where `env` would read
@@ -181,9 +178,7 @@ mod tests {
     /// shell text, and `env --` hands on what follows it.
     fn handed(form: CommandForm, wrapped: &[OsString]) -> Vec<OsString> {
         let at = |option: &str| {
-            1 + (wrapped.iter())
-                .position(|a| a == option)
-                .expect("the command option")
+            1 + (wrapped.iter()).position(|a| a == option).expect("the command option")
         };
         match form {
             CommandForm::Argv(option) => wrapped[at(option)..].to_vec(),
@@ -198,10 +193,7 @@ mod tests {
             CommandForm::ShellString(option) => {
                 let rest = &wrapped[at(option)..];
                 assert_eq!(rest.len(), 1, "one string");
-                g_shell_parse(rest[0].as_bytes())
-                    .into_iter()
-                    .map(OsString::from_vec)
-                    .collect()
+                g_shell_parse(rest[0].as_bytes()).into_iter().map(OsString::from_vec).collect()
             }
         }
     }

@@ -67,10 +67,7 @@ mod tests {
             assert_eq!(at(w - side - 1, w - 1), 0xff40_80c0, "{px} at {scale}");
             assert_eq!(at(w - 1, w - 1), 0xff40_80c0, "{px} at {scale}: round");
             let middle = at(w - side / 2, w - side / 2);
-            assert!(
-                middle >> 8 & 0xff > 200,
-                "{px} at {scale}: the cross, {middle:08x}"
-            );
+            assert!(middle >> 8 & 0xff > 200, "{px} at {scale}: the cross, {middle:08x}");
             got.push((format!("{px}@{scale}"), crate::pins::fnv(&icon)));
         }
         crate::pins::check("art/brokenmark", &got);

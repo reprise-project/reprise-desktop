@@ -32,11 +32,8 @@ const RING_STEP: f64 = 15.0;
 const STRIP_STEP: f64 = 0.1;
 
 /// The names a `keys` table uses, with their evdev codes.
-const PAD_KEYS: [(&str, u32); 3] = [
-    ("buttonconfig", 0x240),
-    ("controlpanel", 0x243),
-    ("onscreen_keyboard", 0x278),
-];
+const PAD_KEYS: [(&str, u32); 3] =
+    [("buttonconfig", 0x240), ("controlpanel", 0x243), ("onscreen_keyboard", 0x278)];
 
 /// libinput's v120 units; a wheel's detent.
 const DIAL_STEP: f64 = 120.0;
@@ -383,13 +380,7 @@ pub fn removed(state: &mut State, device: &libinput::Device) {
 pub fn event(state: &mut State, e: TabletPadEvent) {
     crate::idle::notify_activity(state);
     let device = e.device();
-    let Some(i) = state
-        .devices
-        .pads
-        .pads
-        .iter()
-        .position(|p| p.device == device)
-    else {
+    let Some(i) = state.devices.pads.pads.iter().position(|p| p.device == device) else {
         return;
     };
     let entry = find(&state.config.tablet_pads, &device.name());
@@ -404,11 +395,7 @@ pub fn event(state: &mut State, e: TabletPadEvent) {
         _ => (e.mode(), e.mode_group().number_of_modes() > 1),
     };
     let pad = &mut state.devices.pads.pads[i];
-    let mode = if libinput_modes {
-        libinput_mode as usize
-    } else {
-        pad.mode
-    };
+    let mode = if libinput_modes { libinput_mode as usize } else { pad.mode };
     match e {
         TabletPadEvent::Button(b) => {
             let pressed = b.button_state() == ButtonState::Pressed;
@@ -416,13 +403,7 @@ pub fn event(state: &mut State, e: TabletPadEvent) {
             if crate::wake::swallows(state, press, pressed) {
                 return;
             }
-            state.pad_press(
-                i,
-                mode,
-                libinput_modes,
-                Control::Button(b.button_number()),
-                pressed,
-            );
+            state.pad_press(i, mode, libinput_modes, Control::Button(b.button_number()), pressed);
         }
         TabletPadEvent::Key(k) => {
             let pressed = k.key_state() == KeyState::Pressed;
@@ -517,9 +498,7 @@ impl State {
 
     fn pad_binding(&self, i: usize, mode: usize, c: Control) -> Option<Binding> {
         let pad = &self.devices.pads.pads[i];
-        find(&self.config.tablet_pads, &pad.info.name)?
-            .binding(mode, c)
-            .cloned()
+        find(&self.config.tablet_pads, &pad.info.name)?.binding(mode, c).cloned()
     }
 
     /// Each step runs its binding once, a chord as one tap.
@@ -604,37 +583,24 @@ mod tests {
     fn a_binding_is_an_action_a_mode_switch_or_keys() {
         assert_eq!(
             Binding::parse("zoom-in"),
-            Ok(Some(Binding::Action(Action::Zoom(
-                crate::magnifier::ZoomStep::In
-            ))))
+            Ok(Some(Binding::Action(Action::Zoom(crate::magnifier::ZoomStep::In))))
         );
         assert_eq!(Binding::parse("mode"), Ok(Some(Binding::Mode)));
         assert_eq!(
             Binding::parse("ctrl+plus"),
-            Ok(Some(Binding::Keys {
-                mods: MOD_CTRL,
-                keysym: KEY_plus
-            }))
+            Ok(Some(Binding::Keys { mods: MOD_CTRL, keysym: KEY_plus }))
         );
         assert_eq!(
             Binding::parse("Ctrl+Shift+Z"),
-            Ok(Some(Binding::Keys {
-                mods: MOD_CTRL | MOD_SHIFT,
-                keysym: KEY_z
-            }))
+            Ok(Some(Binding::Keys { mods: MOD_CTRL | MOD_SHIFT, keysym: KEY_z }))
         );
         assert_eq!(Binding::parse(""), Ok(None));
         assert_eq!(Binding::parse("none"), Ok(None));
-        assert_eq!(
-            Binding::parse("next"),
-            Ok(Some(Binding::Action(Action::Next)))
-        );
+        assert_eq!(Binding::parse("next"), Ok(Some(Binding::Action(Action::Next))));
         assert!(Binding::parse("spawn").is_err(), "spawn needs a command");
         assert_eq!(
             Binding::parse("spawn: krita --nosplash"),
-            Ok(Some(Binding::Action(Action::Spawn(
-                "krita --nosplash".into()
-            ))))
+            Ok(Some(Binding::Action(Action::Spawn("krita --nosplash".into()))))
         );
         assert!(Binding::parse("spawn:").is_err());
         assert!(Binding::parse("ctrl+nosuchkey").is_err());
@@ -659,17 +625,12 @@ mod tests {
             "#,
         );
         assert_eq!(pads.len(), 2);
-        assert_eq!(
-            pads[0].base.buttons.keys().copied().collect::<Vec<_>>(),
-            [1, 3]
-        );
+        assert_eq!(pads[0].base.buttons.keys().copied().collect::<Vec<_>>(), [1, 3]);
         assert_eq!(pads[0].modes.len(), 2);
         assert_eq!(pads[1].name, "*", "no name matches every pad");
         assert_eq!(
             pads[1].base.strip_up,
-            Some(Binding::Action(Action::Desktop(
-                crate::desktops::Step::Prev
-            )))
+            Some(Binding::Action(Action::Desktop(crate::desktops::Step::Prev)))
         );
     }
 
@@ -681,12 +642,7 @@ mod tests {
                 tablet_pads: Vec<FilePad>,
             }
             let f: F = toml::from_str(text).unwrap();
-            f.tablet_pads
-                .into_iter()
-                .next()
-                .unwrap()
-                .parse("tablet_pads #1")
-                .unwrap_err()
+            f.tablet_pads.into_iter().next().unwrap().parse("tablet_pads #1").unwrap_err()
         };
         assert!(err("[[tablet_pads]]\nbuttons = { 0 = \"run\" }").contains("buttons: \"0\""));
         assert!(
@@ -709,10 +665,7 @@ mod tests {
             buttons = { 1 = "launcher" }
             "#,
         );
-        assert_eq!(
-            find(&pads, "Wacom Intuos Pro M Pad").unwrap().name,
-            "Wacom*"
-        );
+        assert_eq!(find(&pads, "Wacom Intuos Pro M Pad").unwrap().name, "Wacom*");
         assert_eq!(find(&pads, "HUION Kamvas Pad").unwrap().name, "*");
         assert!(find(&pads[..1], "HUION Kamvas Pad").is_none());
     }
@@ -731,20 +684,12 @@ mod tests {
         );
         let p = &pads[0];
         assert_eq!(p.mode_count(), 2);
-        assert_eq!(
-            p.binding(0, Control::Button(0)),
-            Some(&Binding::Action(Action::Run))
-        );
-        assert_eq!(
-            p.binding(1, Control::Button(0)),
-            Some(&Binding::Action(Action::Launcher))
-        );
+        assert_eq!(p.binding(0, Control::Button(0)), Some(&Binding::Action(Action::Run)));
+        assert_eq!(p.binding(1, Control::Button(0)), Some(&Binding::Action(Action::Launcher)));
         assert_eq!(p.binding(1, Control::Button(1)), Some(&Binding::Mode));
         assert_eq!(
             p.binding(1, Control::RingUp),
-            Some(&Binding::Action(Action::Zoom(
-                crate::magnifier::ZoomStep::In
-            )))
+            Some(&Binding::Action(Action::Zoom(crate::magnifier::ZoomStep::In)))
         );
         assert_eq!(p.binding(0, Control::RingDown), None);
         assert_eq!(
@@ -772,11 +717,7 @@ mod tests {
         assert_eq!(d.ring(359.0, RING_STEP), 0);
         assert_eq!(d.ring(5.0, RING_STEP), 1, "clockwise through 0 is up");
         assert_eq!(d.ring(40.0, RING_STEP), 2);
-        assert_eq!(
-            d.ring(10.0, RING_STEP),
-            -1,
-            "30 degrees back from 5 past a step"
-        );
+        assert_eq!(d.ring(10.0, RING_STEP), -1, "30 degrees back from 5 past a step");
         assert_eq!(d.ring(-1.0, RING_STEP), 0, "the finger lifts");
         assert_eq!(d.ring(100.0, RING_STEP), 0, "a new touch starts over");
         assert_eq!(d.ring(60.0, RING_STEP), -2);
@@ -835,31 +776,16 @@ mod tests {
             "#,
         );
         let p = &pads[0];
-        assert_eq!(
-            p.binding(0, Control::Key(0x243)),
-            Some(&Binding::Action(Action::Run))
-        );
-        assert_eq!(
-            p.binding(1, Control::Key(0x243)),
-            Some(&Binding::Action(Action::Launcher))
-        );
+        assert_eq!(p.binding(0, Control::Key(0x243)), Some(&Binding::Action(Action::Run)));
+        assert_eq!(p.binding(1, Control::Key(0x243)), Some(&Binding::Action(Action::Launcher)));
         assert_eq!(
             p.binding(1, Control::Key(0x278)),
-            Some(&Binding::Keys {
-                mods: MOD_CTRL,
-                keysym: KEY_z
-            })
+            Some(&Binding::Keys { mods: MOD_CTRL, keysym: KEY_z })
         );
-        assert_eq!(
-            p.binding(0, Control::Key(0x240)),
-            None,
-            "buttonconfig is unbound"
-        );
+        assert_eq!(p.binding(0, Control::Key(0x240)), None, "buttonconfig is unbound");
         assert_eq!(
             p.binding(0, Control::DialUp),
-            Some(&Binding::Action(Action::Zoom(
-                crate::magnifier::ZoomStep::In
-            )))
+            Some(&Binding::Action(Action::Zoom(crate::magnifier::ZoomStep::In)))
         );
         assert_eq!(
             p.binding(0, Control::DialDown),
@@ -874,16 +800,8 @@ mod tests {
             tablet_pads: Vec<FilePad>,
         }
         let f: F = toml::from_str("[[tablet_pads]]\nkeys = { KEY_A = \"run\" }").unwrap();
-        let err = f
-            .tablet_pads
-            .into_iter()
-            .next()
-            .unwrap()
-            .parse("tablet_pads #1");
-        assert!(
-            err.unwrap_err()
-                .starts_with("tablet_pads #1: keys: \"KEY_A\" is no pad key")
-        );
+        let err = f.tablet_pads.into_iter().next().unwrap().parse("tablet_pads #1");
+        assert!(err.unwrap_err().starts_with("tablet_pads #1: keys: \"KEY_A\" is no pad key"));
     }
 
     #[test]

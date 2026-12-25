@@ -11,16 +11,8 @@ use crate::theme::{CaptionGroup, Color, ColorScheme, GroupPlace};
 pub const CAPTION_GROUP: CaptionGroup = CaptionGroup {
     widths: [MIN_W, MIN_W, CLOSE_W],
     divider: 0,
-    restored: GroupPlace {
-        right: 6,
-        top: 0,
-        height: 21,
-    },
-    maximized: GroupPlace {
-        right: 0,
-        top: 0,
-        height: 20,
-    },
+    restored: GroupPlace { right: 6, top: 0, height: 21 },
+    maximized: GroupPlace { right: 0, top: 0, height: 20 },
 };
 
 /// Minimize, maximize and a dialog's ? box.
@@ -186,11 +178,7 @@ fn button(c: &mut Canvas, r: Rect, g: Glyph, lit: Lit, active: bool, ink: &Ink, 
         }
     }
     if let Some(e) = ink.edge.filter(|_| fill >> 24 != 0xFF) {
-        let peak = if active || lit != Lit::Rest {
-            EDGE_ALPHA
-        } else {
-            EDGE_ALPHA / 2
-        };
+        let peak = if active || lit != Lit::Rest { EDGE_ALPHA } else { EDGE_ALPHA / 2 };
         for (x, y, a) in edge_alpha(&dots, r, peak, n) {
             c.put_raw(x, y, over(c.get(x, y), premul(e, a)));
         }
@@ -224,8 +212,7 @@ fn edge_alpha(dots: &[(i32, i32, f64)], r: Rect, peak: u8, n: i32) -> Vec<(i32, 
     let k = |d: i32| (-((d * d) as f32) / (2.0 * sigma * sigma)).exp();
     let norm: f32 = (-reach..=reach).map(k).sum();
     let at = |x: i32, y: i32| {
-        dots.binary_search_by_key(&(x, y), |&(x, y, _)| (x, y))
-            .map_or(0.0, |i| dots[i].2 as f32)
+        dots.binary_search_by_key(&(x, y), |&(x, y, _)| (x, y)).map_or(0.0, |i| dots[i].2 as f32)
     };
     let mut out = Vec::new();
     for y in r.y..r.bottom() {
@@ -281,11 +268,7 @@ fn lit_of(state: State) -> (Lit, bool) {
 fn group(ink: &Ink, maximized: bool, grow: i32, n: i32) -> PartImage {
     let g = CAPTION_GROUP.grown(grow);
     let place = if maximized { g.maximized } else { g.restored };
-    let middle = if maximized {
-        Glyph::Restore
-    } else {
-        Glyph::Maximize
-    };
+    let middle = if maximized { Glyph::Restore } else { Glyph::Maximize };
     let [min, max, close] = g.widths;
     let cells = [(Glyph::Minimize, min), (middle, max), (Glyph::Close, close)];
     strip(ink, &cells, (place.height, grow), &GROUP_FRAMES, n)
@@ -350,13 +333,8 @@ fn sided(ink: &Ink, n: i32, side: i32) -> Vec<(Part, PartImage)> {
 }
 
 fn lone(ink: &Ink, g: Glyph, grow: i32, n: i32) -> PartImage {
-    const STATES: [State; 5] = [
-        State::Normal,
-        State::Inactive,
-        State::Hot,
-        State::Pressed,
-        State::InactiveHot,
-    ];
+    const STATES: [State; 5] =
+        [State::Normal, State::Inactive, State::Hot, State::Pressed, State::InactiveHot];
     let group = CAPTION_GROUP.grown(grow);
     let w = group.widths[if g == Glyph::Close { 2 } else { 0 }] * n;
     let (h, fill) = (group.restored.height * n, (FILL_H + grow) * n);
@@ -384,33 +362,17 @@ pub fn shadow_piece(active: bool, i: usize, scale: i32) -> Canvas {
     let (w, h) = (piece.w, piece.h);
     let left = i == shadow::TOP_LEFT || i == shadow::BOTTOM_LEFT;
     let top = i == shadow::TOP_LEFT || i == shadow::TOP_RIGHT;
-    let (ex, mx) = if left {
-        (d.edge[0], m.left)
-    } else {
-        (d.edge[2], m.right)
-    };
-    let (ey, my) = if top {
-        (d.edge[1], m.top)
-    } else {
-        (d.edge[3], m.bottom)
-    };
+    let (ex, mx) = if left { (d.edge[0], m.left) } else { (d.edge[2], m.right) };
+    let (ey, my) = if top { (d.edge[1], m.top) } else { (d.edge[3], m.bottom) };
     let s = scale.max(1);
     let k = f64::from(s);
     let mut c = Canvas::new((w * s) as u32, (h * s) as u32);
     for y in 0..h * s {
         let py = (f64::from(y) + 0.5) / k;
-        let ty = if top {
-            py - f64::from(my)
-        } else {
-            f64::from(h - my) - py
-        };
+        let ty = if top { py - f64::from(my) } else { f64::from(h - my) - py };
         for x in 0..w * s {
             let px = (f64::from(x) + 0.5) / k;
-            let tx = if left {
-                px - f64::from(mx)
-            } else {
-                f64::from(w - mx) - px
-            };
+            let tx = if left { px - f64::from(mx) } else { f64::from(w - mx) - px };
             let a = if tx > 0.0 && ty > 0.0 {
                 0.0
             } else {
@@ -444,11 +406,7 @@ mod tests {
     use crate::theme::Theme;
 
     fn settings(mode: Mode) -> Settings {
-        Settings {
-            frame: Frame::Square,
-            mode,
-            ..Settings::default()
-        }
+        Settings { frame: Frame::Square, mode, ..Settings::default() }
     }
 
     fn theme(mode: Mode) -> Theme {
@@ -518,10 +476,7 @@ mod tests {
         );
         for (b, r) in CaptionButton::ALL.into_iter().zip(g.buttons) {
             assert_eq!(g.hit(r.x, r.y, &t.metrics), FrameHit::Button(b));
-            assert_eq!(
-                g.hit(r.right() - 1, r.bottom() - 1, &t.metrics),
-                FrameHit::Button(b)
-            );
+            assert_eq!(g.hit(r.right() - 1, r.bottom() - 1, &t.metrics), FrameHit::Button(b));
         }
         let d = FrameGeometry::layout(&t.metrics, 300, 100, false, Chrome::HELP_DIALOG);
         assert_eq!(
@@ -545,10 +500,8 @@ mod tests {
             ..state("Notes", true, false)
         };
         assert_eq!(close(&hot), CLOSE_HOT.argb());
-        let held = FrameState {
-            pressed: Some(CaptionButton::Close),
-            ..state("Notes", true, false)
-        };
+        let held =
+            FrameState { pressed: Some(CaptionButton::Close), ..state("Notes", true, false) };
         assert_eq!(close(&held), CLOSE_PRESSED.argb());
         let idle = close(&state("Notes", false, false));
         assert_ne!(
@@ -569,19 +522,14 @@ mod tests {
             ..state("Notes", true, false)
         };
         let (_, lit) = draw(&t, 300, 60, Chrome::WINDOW, &hot);
-        let want = over(
-            rest.get(x, y),
-            premul(Color::rgb(0xFF, 0xFF, 0xFF), HOT_ALPHA),
-        );
+        let want = over(rest.get(x, y), premul(Color::rgb(0xFF, 0xFF, 0xFF), HOT_ALPHA));
         assert!(
             near(lit.get(x, y), want),
             "lit: white at {HOT_ALPHA:#x} over the glass, {want:08x}, got {:08x}",
             lit.get(x, y)
         );
-        let held = FrameState {
-            pressed: Some(CaptionButton::Minimize),
-            ..state("Notes", true, false)
-        };
+        let held =
+            FrameState { pressed: Some(CaptionButton::Minimize), ..state("Notes", true, false) };
         let (_, held) = draw(&t, 300, 60, Chrome::WINDOW, &held);
         let want = over(rest.get(x, y), premul(Color::rgb(0, 0, 0), PRESSED_ALPHA));
         assert!(
@@ -591,21 +539,12 @@ mod tests {
         );
         let s = t.look.style().unwrap();
         let mut band = Canvas::new(g.total.0 as u32, g.client.y as u32);
-        s.draw(
-            &mut band,
-            Rect::new(0, 0, g.total.0, g.client.y),
-            Part::Caption,
-            State::Normal,
-            1,
-        );
+        s.draw(&mut band, Rect::new(0, 0, g.total.0, g.client.y), Part::Caption, State::Normal, 1);
         assert_eq!(rest.get(x, y), band.get(x, y), "at rest, the bare band");
         let ink = premul(s.caption_text.color, 0xFF);
         let dash = r.y + 1 + 5 + 5;
         for dx in 8..18 {
-            assert_eq!(
-                rest.get(r.x + dx, dash),
-                over(band.get(r.x + dx, dash), ink)
-            );
+            assert_eq!(rest.get(r.x + dx, dash), over(band.get(r.x + dx, dash), ink));
         }
     }
 
@@ -622,41 +561,23 @@ mod tests {
             ((w - 1, h - 1), (w - 7, h - 1)),
         ] {
             assert!(c.get(x, y) >> 24 > 0xC0, "({x}, {y}) is drawn");
-            assert_eq!(
-                c.get(x, y),
-                c.get(along.0, along.1),
-                "({x}, {y}) is the outline"
-            );
+            assert_eq!(c.get(x, y), c.get(along.0, along.1), "({x}, {y}) is the outline");
             assert!(
                 crate::style::frame::frame_opaque_at(s, &g, true, false, x, y),
                 "({x}, {y}) catches the pointer"
             );
         }
-        assert_eq!(
-            c.get(1, 1),
-            c.get(7, 1),
-            "the light line runs into the corner"
-        );
-        assert_eq!(
-            s.glass.unwrap().corner,
-            &[] as &[i32],
-            "the backdrop is square"
-        );
+        assert_eq!(c.get(1, 1), c.get(7, 1), "the light line runs into the corner");
+        assert_eq!(s.glass.unwrap().corner, &[] as &[i32], "the backdrop is square");
         let rounded = style(&Settings::default());
-        assert_eq!(
-            rounded.glass.unwrap().corner,
-            super::super::CORNER,
-            "Rounded keeps its own"
-        );
+        assert_eq!(rounded.glass.unwrap().corner, super::super::CORNER, "Rounded keeps its own");
     }
 
     /// Columns `x0..x1` holding a dark title's ink: opaque, near black pixels, which the
     /// translucent band never has.
     fn inked(c: &Canvas, x0: i32, x1: i32) -> Vec<i32> {
         let ink = |px: u32| px >> 24 >= 0xF0 && (px >> 16) & 0xFF < 0x40;
-        (x0..x1)
-            .filter(|&x| (8..26).any(|y| ink(c.get(x, y))))
-            .collect()
+        (x0..x1).filter(|&x| (8..26).any(|y| ink(c.get(x, y)))).collect()
     }
 
     #[test]
@@ -703,11 +624,7 @@ mod tests {
         let (g, c) = draw(&t, 260, 40, Chrome::WINDOW, &state(long, true, false));
         let first = g.buttons[0].x;
         let cols = inked(&c, 24, first);
-        assert!(
-            (30..33).contains(&cols[0]),
-            "it starts at x 30, got {}",
-            cols[0]
-        );
+        assert!((30..33).contains(&cols[0]), "it starts at x 30, got {}", cols[0]);
         let last = *cols.last().unwrap();
         assert!(
             (first - 30..first).contains(&last),
@@ -732,16 +649,8 @@ mod tests {
         let t = theme(Mode::Dark);
         let s = t.look.style().unwrap();
         let ink = Ink::of(s);
-        assert_eq!(
-            ink.active,
-            s.caption_text.color.argb(),
-            "focused: the title's ink"
-        );
-        assert_eq!(
-            ink.inactive >> 24,
-            u32::from(DIM_ALPHA),
-            "unfocused: dimmed"
-        );
+        assert_eq!(ink.active, s.caption_text.color.argb(), "focused: the title's ink");
+        assert_eq!(ink.inactive >> 24, u32::from(DIM_ALPHA), "unfocused: dimmed");
         assert_eq!(
             ink.edge,
             s.caption_title.glow.map(|g| g.color),
@@ -781,24 +690,18 @@ mod tests {
         assert_eq!(at(15, 5), 36, "past its end, 36");
         assert_eq!(at(15, 4), 16, "diagonally off its end, 16: no box corner");
         assert!(
-            a.iter()
-                .all(|&(x, y, _)| !dots.iter().any(|d| (d.0, d.1) == (x, y))),
+            a.iter().all(|&(x, y, _)| !dots.iter().any(|d| (d.0, d.1) == (x, y))),
             "the edge stays off the glyph"
         );
     }
 
     #[test]
     fn a_glyphs_edge_at_scale_2_spreads_twice_as_far() {
-        let dots: Vec<(i32, i32, f64)> = (10..30)
-            .flat_map(|x| [(x, 10, 1.0), (x, 11, 1.0)])
-            .collect();
+        let dots: Vec<(i32, i32, f64)> =
+            (10..30).flat_map(|x| [(x, 10, 1.0), (x, 11, 1.0)]).collect();
         let a = edge_alpha(&dots, Rect::new(0, 0, 40, 22), EDGE_ALPHA, 2);
         let at = |x: i32, y: i32| a.iter().find(|p| (p.0, p.1) == (x, y)).map_or(0, |p| p.2);
-        assert_eq!(
-            [6, 7, 8, 9].map(|y| at(20, y)),
-            [3, 16, 45, 92],
-            "out from the stroke"
-        );
+        assert_eq!([6, 7, 8, 9].map(|y| at(20, y)), [3, 16, 45, 92], "out from the stroke");
         assert_eq!(at(20, 5), 0, "nothing 5 px out");
         for y in 6..10 {
             assert_eq!(at(20, y), at(20, 21 - y), "row {y}: both sides alike");
@@ -815,15 +718,9 @@ mod tests {
     #[test]
     fn the_buttons_at_scale_2_are_their_scale_1_design_twice_over() {
         let st = style(&settings(Mode::Light));
-        let ink = Ink {
-            edge: None,
-            ..Ink::of(&st)
-        };
+        let ink = Ink { edge: None, ..Ink::of(&st) };
         for (name, of) in [
-            (
-                "group",
-                &(|n| group(&ink, false, 0, n)) as &dyn Fn(i32) -> PartImage,
-            ),
+            ("group", &(|n| group(&ink, false, 0, n)) as &dyn Fn(i32) -> PartImage),
             ("maximized group", &|n| group(&ink, true, 0, n)),
             ("close", &|n| lone(&ink, Glyph::Close, 0, n)),
             ("?", &|n| lone(&ink, Glyph::Help, 0, n)),
@@ -840,11 +737,9 @@ mod tests {
                         let block = [(0, 0), (1, 0), (0, 1), (1, 1)]
                             .map(|(dx, dy)| two.atlas.get(bx + dx, by + dy));
                         let (cx, cy) = (x / 2, i * h + y / 2);
-                        let near = (-1..=1)
-                            .flat_map(|dy| (-1..=1).map(move |dx| (dx, dy)))
-                            .any(|(dx, dy)| {
-                                one.atlas.get(cx + dx, cy + dy) != one.atlas.get(cx, cy)
-                            });
+                        let near = (-1..=1).flat_map(|dy| (-1..=1).map(move |dx| (dx, dy))).any(
+                            |(dx, dy)| one.atlas.get(cx + dx, cy + dy) != one.atlas.get(cx, cy),
+                        );
                         if near && block.iter().any(|&v| v != block[0]) {
                             continue;
                         }
@@ -874,19 +769,9 @@ mod tests {
         let m = g.buttons[0];
         let s = t.look.style().unwrap();
         let mut band = Canvas::new(g.total.0 as u32, g.client.y as u32);
-        s.draw(
-            &mut band,
-            Rect::new(0, 0, g.total.0, g.client.y),
-            Part::Caption,
-            State::Normal,
-            1,
-        );
+        s.draw(&mut band, Rect::new(0, 0, g.total.0, g.client.y), Part::Caption, State::Normal, 1);
         for x in m.x..r.x {
-            assert_eq!(
-                c.get(x, 12),
-                band.get(x, 12),
-                "no minimize or maximize at x {x}"
-            );
+            assert_eq!(c.get(x, 12), band.get(x, 12), "no minimize or maximize at x {x}");
         }
         let help = s.part(Part::HelpButton).unwrap().frame(State::Normal);
         assert_eq!((help.width, help.height), (26, 21), "the ? box");
@@ -905,10 +790,7 @@ mod tests {
             for y in 0..m.top {
                 let got = tl.get(tl.width as i32 - 1, y) >> 24;
                 let want = u32::from(top.get(0, y));
-                assert!(
-                    got.abs_diff(want) <= 1,
-                    "active {active} row {y}: {got} vs {want}"
-                );
+                assert!(got.abs_diff(want) <= 1, "active {active} row {y}: {got} vs {want}");
             }
             let br = shadow_piece(active, shadow::BOTTOM_RIGHT, 1);
             let (bw, bh) = (br.width as i32, br.height as i32);
@@ -934,12 +816,8 @@ mod tests {
         let mut got = Vec::new();
         for mode in [Mode::Light, Mode::Dark] {
             let s = style(&settings(mode));
-            let parts = [
-                Part::CaptionGroup,
-                Part::MaxCaptionGroup,
-                Part::CloseButton,
-                Part::HelpButton,
-            ];
+            let parts =
+                [Part::CaptionGroup, Part::MaxCaptionGroup, Part::CloseButton, Part::HelpButton];
             for part in parts {
                 got.push((format!("{mode:?} {part:?}"), fnv(s.part(part).unwrap())));
             }

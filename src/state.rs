@@ -21,10 +21,7 @@ pub struct OldBinSettings {
 
 impl OldBinSettings {
     pub fn policy(self) -> reprisefs::bincap::Policy {
-        let mut p = reprisefs::bincap::Policy {
-            confirm: !self.no_confirm,
-            ..Default::default()
-        };
+        let mut p = reprisefs::bincap::Policy { confirm: !self.no_confirm, ..Default::default() };
         p.global.remove_immediately = self.no_bin;
         p
     }
@@ -194,8 +191,7 @@ fn parse_lenient(text: &str) -> Result<(Persisted, Vec<(String, String)>), Strin
     use toml::{Table, Value};
     let mut table: Table = toml::from_str(text).map_err(|_| not_toml(text))?;
     let parse = |t: Table| -> Result<Persisted, String> {
-        t.try_into()
-            .map_err(|e: toml::de::Error| e.to_string().trim_end().to_string())
+        t.try_into().map_err(|e: toml::de::Error| e.to_string().trim_end().to_string())
     };
     let alone = |key: &str, value: Value| parse(Table::from_iter([(key.to_string(), value)]));
     let mut dropped = Vec::new();
@@ -285,11 +281,7 @@ fn session_keys(
     tabs: &[crate::session::SavedTabs],
     snaps: &[crate::sessionsnap::SavedSnap],
 ) -> toml::Table {
-    match (
-        toml::Value::try_from(apps),
-        toml::Value::try_from(tabs),
-        toml::Value::try_from(snaps),
-    ) {
+    match (toml::Value::try_from(apps), toml::Value::try_from(tabs), toml::Value::try_from(snaps)) {
         (Ok(a), Ok(t), Ok(n)) => toml::Table::from_iter([
             ("session".to_string(), a),
             ("session_tabs".to_string(), t),
@@ -345,10 +337,7 @@ fn start_keys(l: &crate::launches::Launches) -> toml::Table {
     };
     toml::Table::from_iter([
         ("start_pins".to_string(), list(&l.pins)),
-        (
-            "start_browser_unpinned".to_string(),
-            l.browser_unpinned.into(),
-        ),
+        ("start_browser_unpinned".to_string(), l.browser_unpinned.into()),
         ("launches".to_string(), list(&l.recent)),
     ])
 }
@@ -361,9 +350,7 @@ pub fn save_jump_pins(_: Read, pins: &crate::jumppins::JumpPins) {
 
 fn jump_pins_keys(pins: &crate::jumppins::JumpPins) -> toml::Table {
     let files = |v: &[String]| toml::Value::Array(v.iter().map(|f| f.as_str().into()).collect());
-    let table: toml::Table = (pins.saved().iter())
-        .map(|(id, v)| (id.clone(), files(v)))
-        .collect();
+    let table: toml::Table = (pins.saved().iter()).map(|(id, v)| (id.clone(), files(v))).collect();
     toml::Table::from_iter([("jump_pins".to_string(), table.into())])
 }
 
@@ -405,10 +392,8 @@ pub fn save_system_names(names: &BTreeMap<String, String>) {
 }
 
 fn system_names_keys(names: &BTreeMap<String, String>) -> toml::Table {
-    let names: toml::Table = names
-        .iter()
-        .map(|(k, v)| (k.clone(), toml::Value::String(v.clone())))
-        .collect();
+    let names: toml::Table =
+        names.iter().map(|(k, v)| (k.clone(), toml::Value::String(v.clone()))).collect();
     toml::Table::from_iter([("system_icon_names".to_string(), names.into())])
 }
 
@@ -416,12 +401,7 @@ fn system_names_keys(names: &BTreeMap<String, String>) -> toml::Table {
 pub fn positions_stamp(positions: &BTreeMap<String, (i32, i32)>) -> String {
     let mut h: u64 = 0xcbf2_9ce4_8422_2325;
     for (name, (c, r)) in positions {
-        for b in name
-            .bytes()
-            .chain([0])
-            .chain(c.to_le_bytes())
-            .chain(r.to_le_bytes())
-        {
+        for b in name.bytes().chain([0]).chain(c.to_le_bytes()).chain(r.to_le_bytes()) {
             h = (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3);
         }
     }
@@ -667,18 +647,11 @@ mod tests {
 
     #[test]
     fn the_old_state_file_settings_become_a_policy_for_every_drive() {
-        let p = OldBinSettings {
-            no_bin: true,
-            no_confirm: true,
-        }
-        .policy();
+        let p = OldBinSettings { no_bin: true, no_confirm: true }.policy();
         assert!(!p.confirm && !p.independent);
         assert!(p.global.remove_immediately);
         assert_eq!(p.global.max_percent, 10);
-        assert_eq!(
-            OldBinSettings::default().policy(),
-            reprisefs::bincap::Policy::default()
-        );
+        assert_eq!(OldBinSettings::default().policy(), reprisefs::bincap::Policy::default());
     }
 
     #[test]
@@ -703,17 +676,11 @@ mod tests {
         assert_eq!(PENDING.load(Ordering::Acquire), 1, "the write still waits");
         let again = Instant::now();
         flush();
-        assert!(
-            again.elapsed() < Duration::from_millis(100),
-            "a later flush waits on nothing"
-        );
+        assert!(again.elapsed() < Duration::from_millis(100), "a later flush waits on nothing");
         drop(stopped);
         let until = Instant::now() + Duration::from_secs(5);
         while stuck() {
-            assert!(
-                Instant::now() < until,
-                "the writer goes on once the mount is gone"
-            );
+            assert!(Instant::now() < until, "the writer goes on once the mount is gone");
             std::thread::sleep(Duration::from_millis(10));
         }
     }
@@ -755,15 +722,9 @@ mod tests {
                     [desktop_positions]\n\"Reports\" = [2, 1]\n\"Notes\" = \"oops\"\n";
         std::fs::write(&path, text).unwrap();
         let p = load_from(&path);
-        assert_eq!(
-            p.desktop_positions,
-            BTreeMap::from([("Reports".to_string(), (2, 1))])
-        );
+        assert_eq!(p.desktop_positions, BTreeMap::from([("Reports".to_string(), (2, 1))]));
         assert!(!p.auto_arrange);
-        assert_eq!(
-            std::fs::read_to_string(dir.join("state.toml.bad")).unwrap(),
-            text
-        );
+        assert_eq!(std::fs::read_to_string(dir.join("state.toml.bad")).unwrap(), text);
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
@@ -808,10 +769,7 @@ mod tests {
         );
         assert_eq!(
             p.desktop_positions,
-            BTreeMap::from([
-                ("Computer".to_string(), (0, 2)),
-                ("Documents".to_string(), (4, 4)),
-            ]),
+            BTreeMap::from([("Computer".to_string(), (0, 2)), ("Documents".to_string(), (4, 4)),]),
             "a cell already kept under the new label stays"
         );
     }
@@ -874,10 +832,7 @@ mod tests {
         flush();
         let back = load_from(&path);
         assert_eq!(back.tray_order, keys);
-        assert_eq!(
-            back.tray_row,
-            Some(vec!["reprise-sound".into(), "nm-applet".into()])
-        );
+        assert_eq!(back.tray_row, Some(vec!["reprise-sound".into(), "nm-applet".into()]));
         assert_eq!(back.tray_icons.len(), 1, "the choices stay");
     }
 
@@ -1072,10 +1027,7 @@ desktop = 2
         assert_eq!(back.system_icon_names, names, "a renamed place is kept");
         let table: toml::Table = toml::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
         assert_eq!(table["taskbar_locked"], toml::Value::Boolean(false));
-        assert_eq!(
-            table["run_history"],
-            toml::Value::Array(vec!["calc".into()])
-        );
+        assert_eq!(table["run_history"], toml::Value::Array(vec!["calc".into()]));
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
@@ -1093,10 +1045,7 @@ desktop = 2
         std::fs::write(&path, old).unwrap();
         unpatch(&path, "absent");
         assert_eq!(read(), old, "nothing to take out writes nothing");
-        patch(
-            &path,
-            toml::Table::from_iter([("screen_locked".to_string(), true.into())]),
-        );
+        patch(&path, toml::Table::from_iter([("screen_locked".to_string(), true.into())]));
         want.insert("screen_locked".into(), true.into());
         assert_eq!(toml::from_str::<toml::Table>(&read()).unwrap(), want);
 
@@ -1142,13 +1091,7 @@ desktop = 2
         )
         .unwrap();
         let back = load_from(&path);
-        assert_eq!(
-            back.bin,
-            Some(OldBinSettings {
-                no_bin: true,
-                no_confirm: false
-            })
-        );
+        assert_eq!(back.bin, Some(OldBinSettings { no_bin: true, no_confirm: false }));
         unpatch(&path, "bin");
         let back = load_from(&path);
         assert_eq!(back.bin, None);
@@ -1205,10 +1148,7 @@ desktop = 2
         let dir = scratch("taskbar");
         let path = dir.join("state.toml");
         std::fs::write(&path, "auto_arrange = true\n").unwrap();
-        let bands = Bands {
-            tasks_first: true,
-            first_width: Some(425),
-        };
+        let bands = Bands { tasks_first: true, first_width: Some(425) };
         let p = path.clone();
         run_in_order(move || patch(&p, taskbar_keys(false, bands, false)));
         flush();

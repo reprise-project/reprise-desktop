@@ -73,11 +73,7 @@ pub fn run(cmd: &mut Command, within: Duration) -> Result<Ran, Error> {
 pub fn run_capped(cmd: &mut Command, within: Duration, max: u64) -> Result<Ran, Error> {
     let out = run_until(cmd, within, max, &|| false)?;
     let text = |bytes: Vec<u8>| String::from_utf8_lossy(&bytes).into_owned();
-    Ok(Ran {
-        status: out.status,
-        stdout: text(out.stdout),
-        stderr: text(out.stderr),
-    })
+    Ok(Ran { status: out.status, stdout: text(out.stdout), stderr: text(out.stderr) })
 }
 
 /// [`run_capped`] whose deadline is also there once `stop` says so, with the bytes as written.
@@ -129,11 +125,7 @@ pub fn run_until(
         rx.recv_timeout(end.saturating_duration_since(Instant::now()).max(DRAIN))
             .map_err(|_| Error::Timeout)
     };
-    let ran = Output {
-        status,
-        stdout: left(stdout)?,
-        stderr: left(stderr)?,
-    };
+    let ran = Output { status, stdout: left(stdout)?, stderr: left(stderr)? };
     match over.load(Ordering::Relaxed) {
         true => Err(Error::TooMuch),
         false => Ok(ran),
@@ -262,27 +254,20 @@ mod tests {
 
     fn sh(script: &str) -> Command {
         let mut cmd = Command::new("/bin/sh");
-        cmd.args(["-c", script])
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped());
+        cmd.args(["-c", script]).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
         cmd
     }
 
     /// Whether the process whose pid is in `left` dies within 5 s. A zombie counts: a container's
     /// init may reap nothing.
     fn gone(dir: &Path) -> bool {
-        let pid: libc::pid_t = std::fs::read_to_string(dir.join("left"))
-            .unwrap()
-            .trim()
-            .parse()
-            .unwrap();
+        let pid: libc::pid_t =
+            std::fs::read_to_string(dir.join("left")).unwrap().trim().parse().unwrap();
         let started = Instant::now();
         let alive = || {
             let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).unwrap_or_default();
-            let state = stat
-                .rsplit_once(')')
-                .and_then(|(_, rest)| rest.trim_start().chars().next());
+            let state =
+                stat.rsplit_once(')').and_then(|(_, rest)| rest.trim_start().chars().next());
             !matches!(state, None | Some('Z' | 'X'))
         };
         while alive() {
@@ -306,20 +291,14 @@ mod tests {
             let child = cmd.spawn().unwrap();
             let started = Instant::now();
             while !std::fs::read_to_string(&left).is_ok_and(|s| s.ends_with('\n')) {
-                assert!(
-                    started.elapsed() < Duration::from_secs(5),
-                    "the program starts"
-                );
+                assert!(started.elapsed() < Duration::from_secs(5), "the program starts");
                 std::thread::sleep(Duration::from_millis(10));
             }
             child
         })
         .join()
         .unwrap();
-        assert!(
-            gone(dir.path()),
-            "the program is killed when its thread ends"
-        );
+        assert!(gone(dir.path()), "the program is killed when its thread ends");
         let status = child.wait().unwrap();
         assert_eq!(status.signal(), Some(libc::SIGKILL));
     }
@@ -342,17 +321,12 @@ mod tests {
     #[test]
     fn a_program_that_ends_is_read_and_what_it_left_is_killed() {
         let dir = tempfile::tempdir().unwrap();
-        let script = format!(
-            "echo out; echo err >&2; sleep 60 & echo $! >{}/left",
-            dir.path().display()
-        );
+        let script =
+            format!("echo out; echo err >&2; sleep 60 & echo $! >{}/left", dir.path().display());
         let started = Instant::now();
         let ran = run(&mut sh(&script), Duration::from_secs(30)).unwrap();
         assert!(ran.status.success());
-        assert_eq!(
-            (ran.stdout.as_str(), ran.stderr.as_str()),
-            ("out\n", "err\n")
-        );
+        assert_eq!((ran.stdout.as_str(), ran.stderr.as_str()), ("out\n", "err\n"));
         assert!(
             started.elapsed() < Duration::from_secs(5),
             "the readers do not wait on the pipes the leftover holds"
@@ -382,10 +356,7 @@ mod tests {
         assert!(matches!(ran, Err(Error::TooMuch)), "{ran:?}");
         assert!(started.elapsed() < Duration::from_secs(5));
         let ran = run_capped(&mut sh("printf 1234"), Duration::from_secs(30), 4).unwrap();
-        assert_eq!(
-            ran.stdout, "1234",
-            "a program that writes just the cap is read"
-        );
+        assert_eq!(ran.stdout, "1234", "a program that writes just the cap is read");
     }
 
     fn streamed(
@@ -414,10 +385,8 @@ mod tests {
         assert!(chunks >= 2, "{chunks} chunks");
         assert!(started.elapsed() < Duration::from_secs(3));
         let dir = tempfile::tempdir().unwrap();
-        let script = format!(
-            "sleep 60 & echo $! >{}; printf done; wait",
-            dir.path().join("left").display()
-        );
+        let script =
+            format!("sleep 60 & echo $! >{}; printf done; wait", dir.path().join("left").display());
         let mut got = String::new();
         let ran = streamed(&mut sh(&script), Duration::from_secs(30), &never, |s| {
             got.push_str(s);
@@ -430,10 +399,7 @@ mod tests {
         let started = Instant::now();
         let ran = streamed(&mut quiet, Duration::from_secs(30), &never, |_| true);
         assert!(ran.is_ok(), "{ran:?}");
-        assert!(
-            started.elapsed() < Duration::from_secs(5),
-            "no stdout to wait for"
-        );
+        assert!(started.elapsed() < Duration::from_secs(5), "no stdout to wait for");
     }
 
     #[test]
@@ -448,9 +414,7 @@ mod tests {
             std::thread::sleep(Duration::from_millis(200));
             set.store(true, Ordering::Relaxed);
         });
-        let ran = streamed(&mut sh("sleep 60"), Duration::from_secs(30), &stop, |_| {
-            true
-        });
+        let ran = streamed(&mut sh("sleep 60"), Duration::from_secs(30), &stop, |_| true);
         assert!(ran.is_ok(), "{ran:?}");
         assert!(started.elapsed() < Duration::from_secs(5));
     }

@@ -249,10 +249,7 @@ impl Xwayland {
 
     /// The display `start` holds and its cookie.
     pub fn display(&self) -> Option<(u32, [u8; 16])> {
-        Some((
-            self.sockets.as_ref()?.display(),
-            self.cookie.as_ref()?.data(),
-        ))
+        Some((self.sockets.as_ref()?.display(), self.cookie.as_ref()?.data()))
     }
 
     /// A copy of the running server's pidfd.
@@ -271,20 +268,11 @@ pub enum Asked {
     /// Whether X11 claim `id` of `selection` may go on the seat unmarked.
     Claim { selection: SelectionTarget, id: u64 },
     /// A Wayland client's read of a file type from claim `id`.
-    Read {
-        selection: SelectionTarget,
-        id: u64,
-        mime: String,
-        fd: OwnedFd,
-    },
+    Read { selection: SelectionTarget, id: u64, mime: String, fd: OwnedFd },
     /// Whether an X11 drag may go on unmarked.
     Drag(crate::dnd::DragSource),
     /// A target's read of a file type from an unmarked X11 drag.
-    DragRead {
-        drag: crate::dnd::DragSource,
-        mime: String,
-        fd: OwnedFd,
-    },
+    DragRead { drag: crate::dnd::DragSource, mime: String, fd: OwnedFd },
 }
 
 fn owner(selection: SelectionTarget) -> census::Owner {
@@ -317,12 +305,10 @@ pub fn start(state: &mut State) {
 
 #[cfg(not(test))]
 fn cookie_dir() -> std::path::PathBuf {
-    std::env::var_os("XDG_RUNTIME_DIR")
-        .map(std::path::PathBuf::from)
-        .unwrap_or_else(|| {
-            // SAFETY: getuid cannot fail.
-            format!("/run/user/{}", unsafe { libc::getuid() }).into()
-        })
+    std::env::var_os("XDG_RUNTIME_DIR").map(std::path::PathBuf::from).unwrap_or_else(|| {
+        // SAFETY: getuid cannot fail.
+        format!("/run/user/{}", unsafe { libc::getuid() }).into()
+    })
 }
 
 /// A test's session may have no runtime folder.
@@ -390,46 +376,41 @@ fn spawn(state: &mut State) {
     log::info!("an X11 program connected; starting Xwayland on :{display}");
     state.start_x11_scale(&client);
     state.xwayland.started = Some(Instant::now());
-    let inserted = state
-        .handle
-        .insert_source(xwayland, move |event, _, state| match event {
-            XWaylandEvent::Ready {
-                x11_socket,
-                display_number,
-            } => {
-                state.xwayland.pidfd = server_pidfd(&client);
-                state.xwayland.guard = start_guard(state.xwayland.pidfd.as_ref());
-                match X11Wm::start_wm(state.handle.clone(), &state.dh, x11_socket, client.clone()) {
-                    Ok(wm) => {
-                        log::info!("xwayland ready on DISPLAY=:{display_number}");
-                        state.xwayland.wm = Some(wm);
-                        state.xwayland.pid = (state.xwayland.pidfd.as_ref())
-                            .and_then(|fd| reprisebus::pidfd::pid_of(fd).ok().flatten())
-                            .and_then(|p| i32::try_from(p).ok())
-                            .unwrap_or(0);
-                        state.xwayland.helper = start_helper(state, display_number);
-                        state.xwayland.look = None;
-                        state.xwayland.told_desktops = None;
-                        state.xwayland.told_frames = frames::Told::default();
-                        state.toplevels.dirty = true;
-                        let look = crate::tray::settings::Appearance::live(state);
-                        state.sync_x11_look(&look);
-                        state.xwayland.told = None;
-                        state.sync_x11_dpi();
-                        state.selections_to_new_x11();
-                    }
-                    Err(e) => {
-                        log::warn!("X11 window manager: {e}");
-                        state.xwayland.pidfd = None;
-                        state.handle.insert_idle(restart);
-                    }
+    let inserted = state.handle.insert_source(xwayland, move |event, _, state| match event {
+        XWaylandEvent::Ready { x11_socket, display_number } => {
+            state.xwayland.pidfd = server_pidfd(&client);
+            state.xwayland.guard = start_guard(state.xwayland.pidfd.as_ref());
+            match X11Wm::start_wm(state.handle.clone(), &state.dh, x11_socket, client.clone()) {
+                Ok(wm) => {
+                    log::info!("xwayland ready on DISPLAY=:{display_number}");
+                    state.xwayland.wm = Some(wm);
+                    state.xwayland.pid = (state.xwayland.pidfd.as_ref())
+                        .and_then(|fd| reprisebus::pidfd::pid_of(fd).ok().flatten())
+                        .and_then(|p| i32::try_from(p).ok())
+                        .unwrap_or(0);
+                    state.xwayland.helper = start_helper(state, display_number);
+                    state.xwayland.look = None;
+                    state.xwayland.told_desktops = None;
+                    state.xwayland.told_frames = frames::Told::default();
+                    state.toplevels.dirty = true;
+                    let look = crate::tray::settings::Appearance::live(state);
+                    state.sync_x11_look(&look);
+                    state.xwayland.told = None;
+                    state.sync_x11_dpi();
+                    state.selections_to_new_x11();
+                }
+                Err(e) => {
+                    log::warn!("X11 window manager: {e}");
+                    state.xwayland.pidfd = None;
+                    state.handle.insert_idle(restart);
                 }
             }
-            XWaylandEvent::Error => {
-                log::warn!("Xwayland exited while starting");
-                state.handle.insert_idle(restart);
-            }
-        });
+        }
+        XWaylandEvent::Error => {
+            log::warn!("Xwayland exited while starting");
+            state.handle.insert_idle(restart);
+        }
+    });
     match inserted {
         Ok(token) => state.xwayland.source = Some(token),
         Err(e) => give_up(state, &e.to_string()),
@@ -447,10 +428,7 @@ fn stop(state: &mut State) {
     let (Some(pidfd), Some(_)) = (&state.xwayland.pidfd, &state.xwayland.source) else {
         return;
     };
-    log::info!(
-        "no X11 program for {:?}; stopping Xwayland",
-        helper::IDLE_GRACE
-    );
+    log::info!("no X11 program for {:?}; stopping Xwayland", helper::IDLE_GRACE);
     state.xwayland.helper = None;
     if let Err(e) = crate::screenrecord::signal(pidfd, libc::SIGTERM) {
         log::warn!("stopping Xwayland: {e}");
@@ -513,9 +491,7 @@ fn give_up(state: &mut State, why: &str) {
 /// A copy of the pidfd Smithay opened on the Xwayland server it spawned.
 fn server_pidfd(client: &Client) -> Option<OwnedFd> {
     let fd = client.get_data::<XWaylandClientData>()?.pidfd()?;
-    fd.try_clone_to_owned()
-        .map_err(|e| log::warn!("Xwayland pidfd: {e}"))
-        .ok()
+    fd.try_clone_to_owned().map_err(|e| log::warn!("Xwayland pidfd: {e}")).ok()
 }
 
 fn start_guard(server: Option<&OwnedFd>) -> Option<Rc<guard::Guard>> {
@@ -529,34 +505,32 @@ fn start_guard(server: Option<&OwnedFd>) -> Option<Rc<guard::Guard>> {
 fn start_helper(state: &mut State, display: u32) -> Option<helper::Helper> {
     let cookie = state.xwayland.cookie.as_ref()?.data();
     let (tx, rx) = channel::channel();
-    let source = state
-        .handle
-        .insert_source(rx, |event, _, state| match event {
-            ChannelEvent::Msg(helper::Back::Icon(window, icon)) => {
-                state.x11_icon_arrived(window, icon);
+    let source = state.handle.insert_source(rx, |event, _, state| match event {
+        ChannelEvent::Msg(helper::Back::Icon(window, icon)) => {
+            state.x11_icon_arrived(window, icon);
+        }
+        ChannelEvent::Msg(helper::Back::Idle) => stop(state),
+        ChannelEvent::Msg(helper::Back::DragActions(actions)) => {
+            state.x11_drag_actions(actions);
+        }
+        ChannelEvent::Msg(helper::Back::Grabbed(window)) => {
+            if state.window_for_x11_id(window).is_some() {
+                state.xwayland.grabbing.push(window);
             }
-            ChannelEvent::Msg(helper::Back::Idle) => stop(state),
-            ChannelEvent::Msg(helper::Back::DragActions(actions)) => {
-                state.x11_drag_actions(actions);
-            }
-            ChannelEvent::Msg(helper::Back::Grabbed(window)) => {
-                if state.window_for_x11_id(window).is_some() {
-                    state.xwayland.grabbing.push(window);
-                }
-            }
-            ChannelEvent::Msg(helper::Back::Bell(window)) => state.x11_bell(window),
-            ChannelEvent::Msg(helper::Back::Maximize(window, change)) => {
-                state.x11_maximize_axis(window, change);
-            }
-            ChannelEvent::Msg(helper::Back::Started(window, id)) => state.x11_started(window, id),
-            ChannelEvent::Msg(helper::Back::UserDpi(dpi)) => state.x11_user_dpi(&dpi),
-            #[cfg(test)]
-            ChannelEvent::Msg(helper::Back::Listening) => state.xwayland.listening = true,
-            ChannelEvent::Msg(helper::Back::Census(clears, asked)) => {
-                state.x11_census_answered(clears, asked);
-            }
-            ChannelEvent::Closed => {}
-        });
+        }
+        ChannelEvent::Msg(helper::Back::Bell(window)) => state.x11_bell(window),
+        ChannelEvent::Msg(helper::Back::Maximize(window, change)) => {
+            state.x11_maximize_axis(window, change);
+        }
+        ChannelEvent::Msg(helper::Back::Started(window, id)) => state.x11_started(window, id),
+        ChannelEvent::Msg(helper::Back::UserDpi(dpi)) => state.x11_user_dpi(&dpi),
+        #[cfg(test)]
+        ChannelEvent::Msg(helper::Back::Listening) => state.xwayland.listening = true,
+        ChannelEvent::Msg(helper::Back::Census(clears, asked)) => {
+            state.x11_census_answered(clears, asked);
+        }
+        ChannelEvent::Closed => {}
+    });
     if let Err(e) = source {
         log::warn!("X11 icons: {e}");
         return None;
@@ -601,10 +575,7 @@ fn user_size(x: &X11Surface) -> Option<(i32, i32)> {
 
 fn frameless_at_own_place(motif: &MwmHints, size: Option<&WmSizeHints>) -> bool {
     let user = |h: &WmSizeHints| {
-        matches!(
-            h.position,
-            Some((WmSizeHintsSpecification::UserSpecified, _, _))
-        )
+        matches!(h.position, Some((WmSizeHintsSpecification::UserSpecified, _, _)))
     };
     !decorated(motif) && size.is_some_and(user)
 }
@@ -651,10 +622,7 @@ impl State {
     }
 
     pub(crate) fn window_for_x11_id(&self, id: X11Window) -> Option<WindowId> {
-        self.windows
-            .iter()
-            .find(|w| w.x11().is_some_and(|x| x.window_id() == id))
-            .map(|w| w.id)
+        self.windows.iter().find(|w| w.x11().is_some_and(|x| x.window_id() == id)).map(|w| w.id)
     }
 
     /// The USSize X11 window `x`'s program gave when its X window first mapped, in X pixels: Qt
@@ -679,13 +647,9 @@ impl State {
     fn x11_bell(&mut self, top: Option<X11Window>) {
         let window = match top {
             Some(id) => self.windows.iter().find(|w| {
-                w.x11()
-                    .is_some_and(|x| x.window_id() == id || x.mapped_window_id() == Some(id))
+                w.x11().is_some_and(|x| x.window_id() == id || x.mapped_window_id() == Some(id))
             }),
-            None => self
-                .focused
-                .and_then(|f| self.win(f))
-                .filter(|w| w.x11().is_some()),
+            None => self.focused.and_then(|f| self.win(f)).filter(|w| w.x11().is_some()),
         };
         let surface = window.map(|w| w.wl_surface().clone());
         self.ring_bell(surface);
@@ -757,8 +721,7 @@ impl State {
     }
 
     fn mapped_x11(&self, x: &X11Surface) -> Option<WindowId> {
-        self.window_for_x11(x)
-            .filter(|&w| self.win(w).is_some_and(|w| w.mapped))
+        self.window_for_x11(x).filter(|&w| self.win(w).is_some_and(|w| w.mapped))
     }
 
     /// The mark the X11 drag starting now has (docs/security.md, "X11"), and the census that may
@@ -779,38 +742,25 @@ impl State {
         match asked {
             Asked::Claim { selection, id } => {
                 if let Some(mimes) = self.xwayland.claims.answered(slot(selection), id, clears) {
-                    let from = Offered {
-                        claim: id,
-                        marked: false,
-                    };
+                    let from = Offered { claim: id, marked: false };
                     self.x11_offer(selection, from, mimes);
                 }
             }
-            Asked::Read {
-                selection,
-                id,
-                mime,
-                fd,
-            } => match self
-                .xwayland
-                .claims
-                .read_answered(slot(selection), id, clears)
-            {
-                claims::Read::Send => self.x11_send_selection(selection, mime, fd),
-                claims::Read::Refuse(again) => {
-                    log::info!(
-                        "X11 clipboard: a read of {mime} is refused, as no census clears it"
-                    );
-                    drop(fd);
-                    if let Some(mimes) = again {
-                        let from = Offered {
-                            claim: id,
-                            marked: true,
-                        };
-                        self.x11_offer(selection, from, mimes);
+            Asked::Read { selection, id, mime, fd } => {
+                match self.xwayland.claims.read_answered(slot(selection), id, clears) {
+                    claims::Read::Send => self.x11_send_selection(selection, mime, fd),
+                    claims::Read::Refuse(again) => {
+                        log::info!(
+                            "X11 clipboard: a read of {mime} is refused, as no census clears it"
+                        );
+                        drop(fd);
+                        if let Some(mimes) = again {
+                            let from = Offered { claim: id, marked: true };
+                            self.x11_offer(selection, from, mimes);
+                        }
                     }
                 }
-            },
+            }
             Asked::Drag(drag) if clears => drag.x11_clear(),
             Asked::Drag(_) => {}
             Asked::DragRead { drag, mime, fd } if clears && !drag.sandboxed() => {
@@ -954,9 +904,7 @@ impl State {
             window: x.window_id(),
             input,
             take,
-            pid: win
-                .and_then(|w| w.x11_pid)
-                .and_then(|p| u32::try_from(p).ok()),
+            pid: win.and_then(|w| w.x11_pid).and_then(|p| u32::try_from(p).ok()),
         })
     }
 
@@ -969,9 +917,8 @@ impl State {
         let Some(x) = win.x11() else {
             return;
         };
-        let written = x
-            .set_maximized(win.maximized)
-            .and_then(|()| x.set_fullscreen(win.fullscreen));
+        let written =
+            x.set_maximized(win.maximized).and_then(|()| x.set_fullscreen(win.fullscreen));
         if let Err(e) = written {
             log::debug!("x11 state: {e}");
         }
@@ -1045,17 +992,9 @@ impl State {
         mime: String,
         fd: OwnedFd,
     ) {
-        match (
-            self.xwayland.claims.read(slot(target), from, &mime),
-            self.xwayland.census(),
-        ) {
+        match (self.xwayland.claims.read(slot(target), from, &mime), self.xwayland.census()) {
             (claims::Plan::Census(id), Some(census)) => {
-                let then = Asked::Read {
-                    selection: target,
-                    id,
-                    mime,
-                    fd,
-                };
+                let then = Asked::Read { selection: target, id, mime, fd };
                 census.ask(owner(target), then);
             }
             (claims::Plan::Census(_), None) => {
@@ -1097,10 +1036,8 @@ impl State {
 
     /// A maximize request naming one axis (`helper::one_axis`): Reprise maximizes both.
     fn x11_maximize_axis(&mut self, id: X11Window, change: helper::StateChange) {
-        let Some(x) = self
-            .window_for_x11_id(id)
-            .and_then(|w| self.win(w))
-            .and_then(|w| w.x11().cloned())
+        let Some(x) =
+            self.window_for_x11_id(id).and_then(|w| self.win(w)).and_then(|w| w.x11().cloned())
         else {
             return;
         };
@@ -1234,22 +1171,14 @@ impl Premap {
             override_redirect: x.is_override_redirect(),
             owned,
             modal: x.is_modal(),
-            app: if class.is_empty() {
-                x.instance()
-            } else {
-                class
-            },
+            app: if class.is_empty() { x.instance() } else { class },
             title: x.title(),
             limits: client_limits((min.w, min.h, max.w, max.h)),
             decorated: decorated(&x.motif_hints()),
             size: (x.geometry().size.w, x.geometry().size.h),
             own_place: own_place(x),
             user_size,
-            shadow: if decorated(&x.motif_hints()) {
-                Default::default()
-            } else {
-                shadow(x)
-            },
+            shadow: if decorated(&x.motif_hints()) { Default::default() } else { shadow(x) },
         }
     }
 
@@ -1273,22 +1202,14 @@ impl Premap {
     }
 
     fn chrome(&self) -> Chrome {
-        chrome_for(
-            false,
-            self.limits.resizable(),
-            self.decorated,
-            DialogTag::None,
-        )
+        chrome_for(false, self.limits.resizable(), self.decorated, DialogTag::None)
     }
 
     /// The client size `want` gives this window in work area `area`, as `configure_initial` sends
     /// it once mapped. A normal frame shows inside `area` with its shadow outside; maximized, the
     /// client draws no shadow.
     fn size(&self, m: &Metrics, want: &Want, screen: Rect, area: Rect) -> Option<(i32, i32)> {
-        let maximizable = self
-            .chrome()
-            .buttons
-            .has(reprisekit::frame::CaptionButton::Maximize);
+        let maximizable = self.chrome().buttons.has(reprisekit::frame::CaptionButton::Maximize);
         let area = match want.state {
             Some(crate::windowrules::WindowState::Maximized) if maximizable => area,
             _ => crate::window::with_shadow(area, self.shadow),
@@ -1335,12 +1256,7 @@ impl State {
         let Some(asked) = win.x11().map(|x| x.last_configure()) else {
             return;
         };
-        let r = grow(Rect::new(
-            asked.loc.x,
-            asked.loc.y,
-            asked.size.w,
-            asked.size.h,
-        ));
+        let r = grow(Rect::new(asked.loc.x, asked.loc.y, asked.size.w, asked.size.h));
         (win.x, win.y) = (r.x, r.y);
         self.redraw_changed(|s| {
             s.relayout(w);
@@ -1380,18 +1296,12 @@ fn cap_x11_size(want: (i32, i32), layout: (i32, i32), scale: f64) -> (i32, i32) 
         let px = (f64::from(l) * scale * 2.0).clamp(4096.0, 16384.0);
         ((px / scale) as i32).max(1)
     };
-    (
-        want.0.clamp(1, limit(layout.0)),
-        want.1.clamp(1, limit(layout.1)),
-    )
+    (want.0.clamp(1, limit(layout.0)), want.1.clamp(1, limit(layout.1)))
 }
 
 impl XwmHandler for State {
     fn xwm_state(&mut self, _xwm: XwmId) -> &mut X11Wm {
-        self.xwayland
-            .wm
-            .as_mut()
-            .expect("the window manager runs while it sends events")
+        self.xwayland.wm.as_mut().expect("the window manager runs while it sends events")
     }
 
     fn new_window(&mut self, _xwm: XwmId, _window: X11Surface) {}
@@ -1404,9 +1314,7 @@ impl XwmHandler for State {
     /// or the app's memory sizes gets that size, so its first frame has it.
     fn map_window_request(&mut self, _xwm: XwmId, window: X11Surface) {
         self.xwayland.called.remove(&window.window_id());
-        (self.xwayland.asked)
-            .entry(window.window_id())
-            .or_insert_with(|| user_size(&window));
+        (self.xwayland.asked).entry(window.window_id()).or_insert_with(|| user_size(&window));
         let geo = window.geometry();
         let area = self.output_area();
         let scale = self.x11_scale();
@@ -1549,9 +1457,9 @@ impl XwmHandler for State {
                 }
             }
             WmWindowProperty::FrameExtents => self.note_shadow(w),
-            WmWindowProperty::Other(atom) => self
-                .xwayland
-                .send(helper::Req::Property(window.window_id(), atom)),
+            WmWindowProperty::Other(atom) => {
+                self.xwayland.send(helper::Req::Property(window.window_id(), atom))
+            }
             _ => {}
         }
     }
@@ -1702,9 +1610,7 @@ impl XwmHandler for State {
         self.xwayland.selections[slot(selection)] = None;
         let by_focus = self.clip_owner_sandboxed();
         let (from, offered, census) =
-            self.xwayland
-                .claims
-                .take(slot(selection), mime_types, by_focus);
+            self.xwayland.claims.take(slot(selection), mime_types, by_focus);
         self.x11_offer(selection, from, offered);
         if let (true, Some(c)) = (census, self.xwayland.census()) {
             let id = from.claim;
@@ -1760,12 +1666,8 @@ impl XwmHandler for State {
         self.xwayland.client = None;
         self.xwayland.pid = 0;
         self.xwayland.pidfd = None;
-        let gone: Vec<WindowId> = self
-            .windows
-            .iter()
-            .filter(|w| w.x11().is_some())
-            .map(|w| w.id)
-            .collect();
+        let gone: Vec<WindowId> =
+            self.windows.iter().filter(|w| w.x11().is_some()).map(|w| w.id).collect();
         for w in gone {
             self.destroy_window(w);
         }
@@ -1786,17 +1688,10 @@ mod tests {
         h.output("TEST-1", 1024, 768);
         h.state.clip_offer_primary("picked");
         let told = &h.state.xwayland.selections[slot(SelectionTarget::Primary)];
-        assert_eq!(
-            told.as_deref(),
-            Some(&crate::clipboard::TEXT_MIMES.map(String::from)[..])
-        );
+        assert_eq!(told.as_deref(), Some(&crate::clipboard::TEXT_MIMES.map(String::from)[..]));
         let read = h.state.own_answer(SelectionTarget::Primary, "UTF8_STRING");
         assert_eq!(read.as_deref(), Some(&b"picked"[..]));
-        assert_eq!(
-            h.state
-                .own_answer(SelectionTarget::Clipboard, "UTF8_STRING"),
-            None
-        );
+        assert_eq!(h.state.own_answer(SelectionTarget::Clipboard, "UTF8_STRING"), None);
     }
 
     #[test]
@@ -1806,14 +1701,8 @@ mod tests {
         let pass = "org.example.Pass";
         let mut app = h.connect_in_flatpak(pass);
         h.map_toplevel(&mut app, pass, 300, 200);
-        assert_eq!(
-            h.state.bridge_focus(),
-            bridge::Focus::Wayland(Some(pass.into()))
-        );
-        assert!(
-            h.state.clip_owner_sandboxed(),
-            "its X11 side's copy counts as sandboxed"
-        );
+        assert_eq!(h.state.bridge_focus(), bridge::Focus::Wayland(Some(pass.into())));
+        assert!(h.state.clip_owner_sandboxed(), "its X11 side's copy counts as sandboxed");
         let mut host = h.connect();
         h.map_toplevel(&mut host, "foot", 300, 200);
         assert_eq!(h.state.bridge_focus(), bridge::Focus::Wayland(None));
@@ -1859,9 +1748,7 @@ mod tests {
         let to = ConfigureWindowAux::new().x(300).y(200);
         (x.conn().configure_window(h.x11_id(picture), &to)).expect("configure_window");
         x.conn().flush().expect("X flush");
-        h.until("the picture moves", |s| {
-            s.win(picture).is_some_and(|w| (w.x, w.y) == (300, 200))
-        });
+        h.until("the picture moves", |s| s.win(picture).is_some_and(|w| (w.x, w.y) == (300, 200)));
         assert!(on_desktop(&h), "once moved");
     }
 
@@ -1890,9 +1777,7 @@ mod tests {
                 c.kill_client(wm).unwrap();
                 c.flush().unwrap();
             });
-            h.until("the window manager is cut off", |s| {
-                s.xwayland.wm_id().is_none()
-            });
+            h.until("the window manager is cut off", |s| s.xwayland.wm_id().is_none());
         }
     }
 
@@ -1934,19 +1819,11 @@ mod tests {
                 &Default::default(),
             )
             .unwrap();
-            let whole = Rectangle {
-                x: 0,
-                y: 0,
-                width: 1000,
-                height: 1000,
-            };
+            let whole = Rectangle { x: 0, y: 0, width: 1000, height: 1000 };
             while c.poly_fill_rectangle(pixmap, gc, &[whole; 100]).is_ok() {}
         });
         h.until("the server is ended", |s| s.xwayland.wm_id().is_none());
-        let told = (
-            tr!("misc-xwayland-ended-title"),
-            tr!("misc-xwayland-ended-body"),
-        );
+        let told = (tr!("misc-xwayland-ended-title"), tr!("misc-xwayland-ended-body"));
         h.until("a notice says so", |s| {
             crate::notifyview::last_own_text(s).as_ref() == Some(&told)
         });
@@ -1975,10 +1852,9 @@ mod tests {
                 c.xfixes_query_version(5, 0).unwrap().reply().unwrap();
                 let clipboard = atom(c, b"CLIPBOARD");
                 let changes = SelectionEventMask::SET_SELECTION_OWNER;
-                (c.xfixes_select_selection_input(window, clipboard, changes)
-                    .unwrap())
-                .check()
-                .unwrap();
+                (c.xfixes_select_selection_input(window, clipboard, changes).unwrap())
+                    .check()
+                    .unwrap();
                 clipboard
             });
             AsksOnOwner { window, clipboard }
@@ -2018,14 +1894,8 @@ mod tests {
             use x11rb::connection::Connection as _;
             use x11rb::protocol::xproto::{AtomEnum, ConnectionExt as _};
             let (target, into) = (atom(c, kind.as_bytes()), atom(c, b"READ"));
-            c.convert_selection(
-                self.window,
-                self.clipboard,
-                target,
-                into,
-                x11rb::CURRENT_TIME,
-            )
-            .unwrap();
+            c.convert_selection(self.window, self.clipboard, target, into, x11rb::CURRENT_TIME)
+                .unwrap();
             c.flush().unwrap();
             let announced = std::cell::Cell::new(false);
             let property = crate::harness::x11::await_x(c, |e| match e {
@@ -2048,8 +1918,7 @@ mod tests {
     fn offer_files_and_picture(h: &mut crate::harness::Harness) {
         let list: std::sync::Arc<[u8]> = b"file:///tmp/a.png\r\n".as_slice().into();
         let offers = ["text/uri-list", "image/png"].map(|m| (m.to_string(), list.clone()));
-        h.state
-            .clip_offer_each(offers.to_vec(), reprisefs::dropdata::Mark::Host);
+        h.state.clip_offer_each(offers.to_vec(), reprisefs::dropdata::Mark::Host);
     }
 
     #[test]
@@ -2193,10 +2062,7 @@ mod tests {
     #[test]
     fn a_startup_id_heard_after_a_window_shown_unfocused_raises_it_and_leaves_the_launch() {
         // A process of its own: the recorded launches are shared.
-        let mut program = std::process::Command::new("sleep")
-            .arg("60")
-            .spawn()
-            .expect("sleep");
+        let mut program = std::process::Command::new("sleep").arg("60").spawn().expect("sleep");
         let pid = i32::try_from(program.id()).expect("a pid");
         for by_token in [true, false] {
             let Some((mut h, x, (files_client, files))) = typing_beside_x11() else {
@@ -2253,10 +2119,7 @@ mod tests {
         std::fs::remove_dir(unplaced.join(std::process::id().to_string()).join("root")).unwrap();
         for (what, proc) in [
             ("a snap", crate::sandbox::test_proc(snap, None)),
-            (
-                "a Flatpak in another scope",
-                crate::sandbox::test_proc("app-foot.scope", Some(info)),
-            ),
+            ("a Flatpak in another scope", crate::sandbox::test_proc("app-foot.scope", Some(info))),
             ("in a pid namespace, its root unread", unplaced),
         ] {
             h.state.xwayland.proc = proc;
@@ -2335,13 +2198,7 @@ mod tests {
         assert_eq!(h.state.env.x11, None);
         assert_eq!(
             crate::spawn::user_manager_calls(),
-            [[
-                "systemctl",
-                "--user",
-                "unset-environment",
-                "DISPLAY",
-                "XAUTHORITY"
-            ]],
+            [["systemctl", "--user", "unset-environment", "DISPLAY", "XAUTHORITY"]],
             "one unset-environment, no publish"
         );
     }
@@ -2357,16 +2214,12 @@ mod tests {
         let (display, _) = h.state.xwayland.display().expect("a display");
         let path = format!("/tmp/.X11-unix/X{display}");
         let addr = SocketAddr::from_abstract_name(&path).unwrap();
-        let mut waiting = [
-            UnixStream::connect_addr(&addr).unwrap(),
-            UnixStream::connect(&path).unwrap(),
-        ];
+        let mut waiting =
+            [UnixStream::connect_addr(&addr).unwrap(), UnixStream::connect(&path).unwrap()];
         give_up(&mut h.state, "test");
 
         for stream in &mut waiting {
-            stream
-                .set_read_timeout(Some(std::time::Duration::from_secs(60)))
-                .unwrap();
+            stream.set_read_timeout(Some(std::time::Duration::from_secs(60))).unwrap();
             let read = stream.read(&mut [0; 1]);
             assert!(
                 matches!(read, Ok(0))
@@ -2381,10 +2234,7 @@ mod tests {
             UnixStream::connect_addr(&addr).unwrap_err().kind(),
             ErrorKind::ConnectionRefused
         );
-        assert_eq!(
-            UnixStream::connect(&path).unwrap_err().kind(),
-            ErrorKind::ConnectionRefused
-        );
+        assert_eq!(UnixStream::connect(&path).unwrap_err().kind(), ErrorKind::ConnectionRefused);
     }
 
     #[test]
@@ -2426,11 +2276,7 @@ mod tests {
             .write(true)
             .create_new(true)
             .open(format!("/tmp/.X{display}-lock"));
-        assert_eq!(
-            lock.unwrap_err().kind(),
-            ErrorKind::AlreadyExists,
-            "the lock file stays"
-        );
+        assert_eq!(lock.unwrap_err().kind(), ErrorKind::AlreadyExists, "the lock file stays");
     }
 
     #[test]
@@ -2446,10 +2292,7 @@ mod tests {
             modal: false,
             app: "XTerm".into(),
             title: "xterm".into(),
-            limits: SizeLimits {
-                min: (10, 17),
-                max: (None, None),
-            },
+            limits: SizeLimits { min: (10, 17), max: (None, None) },
             decorated: true,
             size: (484, 316),
             own_place: false,
@@ -2479,20 +2322,15 @@ mod tests {
             "the client inside the rule's 900x560 frame"
         );
 
-        let csd = Premap {
-            decorated: false,
-            ..xterm()
-        };
+        let csd = Premap { decorated: false, ..xterm() };
         assert_eq!(
             csd.size(&m, &want, screen, area),
             Some((900, 560)),
             "a window drawing its own frame is the rule's size itself"
         );
 
-        let maximized = Want {
-            state: Some(crate::windowrules::WindowState::Maximized),
-            ..Want::default()
-        };
+        let maximized =
+            Want { state: Some(crate::windowrules::WindowState::Maximized), ..Want::default() };
         assert_eq!(
             p.size(&m, &maximized, screen, area),
             Some(client(1920, 1050, true)),
@@ -2513,31 +2351,21 @@ mod tests {
         };
         let client =
             |w, h, maximized| FrameGeometry::client_size_for_total(&m, w, h, maximized, p.chrome());
-        let tall = Want {
-            size: Some((1972, 1102)),
-            ..Want::default()
-        };
+        let tall = Want { size: Some((1972, 1102)), ..Want::default() };
         assert_eq!(
             p.size(&m, &tall, screen, area),
             Some(client(1972, 1102, false)),
             "a frame filling the work area, its shadow outside it"
         );
-        let maximized = Want {
-            state: Some(crate::windowrules::WindowState::Maximized),
-            ..Want::default()
-        };
+        let maximized =
+            Want { state: Some(crate::windowrules::WindowState::Maximized), ..Want::default() };
         assert_eq!(
             p.size(&m, &maximized, screen, area),
             Some(client(1920, 1050, true)),
             "the work area's 1920x1050, no shadow around it"
         );
-        let fixed = Premap {
-            limits: SizeLimits {
-                min: (2000, 1200),
-                max: (Some(2000), Some(1200)),
-            },
-            ..p
-        };
+        let fixed =
+            Premap { limits: SizeLimits { min: (2000, 1200), max: (Some(2000), Some(1200)) }, ..p };
         assert_eq!(
             fixed.size(&m, &maximized, screen, area),
             Some((1972, 1102)),
@@ -2549,42 +2377,15 @@ mod tests {
     fn only_a_named_top_level_x11_window_is_planned_before_it_maps() {
         assert!(xterm().subject().placeable);
         for (p, why) in [
-            (
-                Premap {
-                    override_redirect: true,
-                    ..xterm()
-                },
-                "a menu keeps its place",
-            ),
-            (
-                Premap {
-                    owned: true,
-                    ..xterm()
-                },
-                "a dialog opens over its owner",
-            ),
-            (
-                Premap {
-                    modal: true,
-                    ..xterm()
-                },
-                "a modal dialog opens over its owner",
-            ),
-            (
-                Premap {
-                    app: String::new(),
-                    ..xterm()
-                },
-                "an unnamed window matches no rule",
-            ),
+            (Premap { override_redirect: true, ..xterm() }, "a menu keeps its place"),
+            (Premap { owned: true, ..xterm() }, "a dialog opens over its owner"),
+            (Premap { modal: true, ..xterm() }, "a modal dialog opens over its owner"),
+            (Premap { app: String::new(), ..xterm() }, "an unnamed window matches no rule"),
         ] {
             assert!(!p.subject().placeable, "{why}");
         }
         let fixed = Premap {
-            limits: SizeLimits {
-                min: (300, 200),
-                max: (Some(300), Some(200)),
-            },
+            limits: SizeLimits { min: (300, 200), max: (Some(300), Some(200)) },
             ..xterm()
         };
         assert!(fixed.subject().fixed, "a fixed-size window keeps its size");
@@ -2593,31 +2394,19 @@ mod tests {
     #[test]
     fn an_x11_window_is_capped_to_twice_the_layout() {
         let layout = (2560, 1600);
-        assert_eq!(
-            cap_x11_size((800, 600), layout, 1.0),
-            (800, 600),
-            "an ordinary size passes"
-        );
+        assert_eq!(cap_x11_size((800, 600), layout, 1.0), (800, 600), "an ordinary size passes");
         assert_eq!(
             cap_x11_size((32767, 32767), layout, 1.0),
             (5120, 4096),
             "twice the layout, at least 4096"
         );
-        assert_eq!(
-            cap_x11_size((0, -5), layout, 1.0),
-            (1, 1),
-            "at least one pixel"
-        );
+        assert_eq!(cap_x11_size((0, -5), layout, 1.0), (1, 1), "at least one pixel");
         assert_eq!(
             cap_x11_size((40000, 40000), (10000, 10000), 1.0),
             (16384, 16384),
             "never over 16384"
         );
-        assert_eq!(
-            cap_x11_size((5000, 5000), (1, 1), 1.0),
-            (4096, 4096),
-            "no outputs yet: 4096"
-        );
+        assert_eq!(cap_x11_size((5000, 5000), (1, 1), 1.0), (4096, 4096), "no outputs yet: 4096");
         assert_eq!(
             cap_x11_size((32767, 32767), layout, 2.0),
             (5120, 3200),
@@ -2637,18 +2426,12 @@ mod tests {
         let crash = Some(Duration::from_secs(1));
         let mut early = Vec::new();
         assert!(restarts(crash, &mut early, at(0)), "a crash at startup");
-        assert!(
-            restarts(Some(RESTART_AFTER), &mut early, at(10)),
-            "the limit"
-        );
+        assert!(restarts(Some(RESTART_AFTER), &mut early, at(10)), "the limit");
         assert!(restarts(Some(Duration::from_secs(60)), &mut early, at(20)));
         assert_eq!(early.len(), 2, "a server that ran is no failed start");
         assert!(!restarts(None, &mut early, at(30)), "the third");
         let mut early = vec![at(0), at(1)];
-        assert!(
-            restarts(crash, &mut early, at(601)),
-            "the first two ten minutes back"
-        );
+        assert!(restarts(crash, &mut early, at(601)), "the first two ten minutes back");
         assert_eq!(early, [at(601)]);
     }
 
@@ -2656,10 +2439,8 @@ mod tests {
     /// chrome to the client; no hint, or ALL, keeps ours.
     #[test]
     fn a_window_without_border_or_title_draws_its_own_chrome() {
-        let hints = |d: Option<MwmDecorationsHint>| MwmHints {
-            decorations: d,
-            ..Default::default()
-        };
+        let hints =
+            |d: Option<MwmDecorationsHint>| MwmHints { decorations: d, ..Default::default() };
         assert!(decorated(&hints(None)));
         assert!(decorated(&hints(Some(MwmDecorationsHint::ALL))));
         assert!(decorated(&hints(Some(
@@ -2672,34 +2453,16 @@ mod tests {
 
     #[test]
     fn only_a_frameless_window_at_a_user_given_place_places_itself() {
-        let motif = |d| MwmHints {
-            decorations: Some(d),
-            ..Default::default()
-        };
-        let at = |spec| WmSizeHints {
-            position: Some((spec, 857, 368)),
-            ..Default::default()
-        };
+        let motif = |d| MwmHints { decorations: Some(d), ..Default::default() };
+        let at = |spec| WmSizeHints { position: Some((spec, 857, 368)), ..Default::default() };
         let none = MwmDecorationsHint::empty();
         let user = at(WmSizeHintsSpecification::UserSpecified);
         assert!(frameless_at_own_place(&motif(none), Some(&user)));
-        assert!(
-            !frameless_at_own_place(&motif(MwmDecorationsHint::ALL), Some(&user)),
-            "framed"
-        );
-        assert!(
-            !frameless_at_own_place(&MwmHints::default(), Some(&user)),
-            "no Motif hints"
-        );
+        assert!(!frameless_at_own_place(&motif(MwmDecorationsHint::ALL), Some(&user)), "framed");
+        assert!(!frameless_at_own_place(&MwmHints::default(), Some(&user)), "no Motif hints");
         let program = at(WmSizeHintsSpecification::ProgramSpecified);
-        assert!(
-            !frameless_at_own_place(&motif(none), Some(&program)),
-            "a toolkit's own default"
-        );
-        assert!(!frameless_at_own_place(
-            &motif(none),
-            Some(&WmSizeHints::default())
-        ));
+        assert!(!frameless_at_own_place(&motif(none), Some(&program)), "a toolkit's own default");
+        assert!(!frameless_at_own_place(&motif(none), Some(&WmSizeHints::default())));
         assert!(!frameless_at_own_place(&motif(none), None));
     }
 
@@ -2767,9 +2530,8 @@ mod tests {
 
         let (display, cookie) = h.state.xwayland.display().expect("an X11 display");
         let asking = std::thread::spawn(move || {
-            let conn = connect(display, cookie)
-                .map_err(|e| e.to_string())
-                .expect("a second X connection");
+            let conn =
+                connect(display, cookie).map_err(|e| e.to_string()).expect("a second X connection");
             let (clipboard, utf8, property) = (
                 atom(&conn, b"CLIPBOARD"),
                 atom(&conn, b"UTF8_STRING"),
@@ -2800,22 +2562,12 @@ mod tests {
         // The window manager hears the request and asks the holder, which stays silent.
         h.wait_out(500);
         assert!(h.state.xwayland.wm.is_some(), "the window manager runs");
-        Some(WaitingRead {
-            holder,
-            _x: x,
-            asker,
-            owner,
-            heard,
-        })
+        Some(WaitingRead { holder, _x: x, asker, owner, heard })
     }
 
     fn atom(conn: &x11rb::rust_connection::RustConnection, name: &[u8]) -> u32 {
         use x11rb::protocol::xproto::ConnectionExt as _;
-        conn.intern_atom(false, name)
-            .expect("intern_atom")
-            .reply()
-            .expect("an atom")
-            .atom
+        conn.intern_atom(false, name).expect("intern_atom").reply().expect("an atom").atom
     }
 
     /// The owner of `selection` once there is one.
@@ -2864,9 +2616,7 @@ mod tests {
         if let Some(guard) = c.queue.prepare_read() {
             let _ = guard.read();
         }
-        c.queue
-            .dispatch_pending(&mut c.side)
-            .expect("client dispatch");
+        c.queue.dispatch_pending(&mut c.side).expect("client dispatch");
         assert_eq!(
             c.side.source_sends[read.heard..],
             [HELD_AS.to_string()],
@@ -2882,9 +2632,7 @@ mod tests {
             return;
         };
         stop(&mut h.state);
-        h.until("the window manager hears the server go", |s| {
-            s.xwayland.wm.is_none()
-        });
+        h.until("the window manager hears the server go", |s| s.xwayland.wm.is_none());
         h.wait_out(300);
         holder_answers_late(&mut h, read);
     }
@@ -2900,9 +2648,7 @@ mod tests {
         };
         read.asker.kill_client(read.owner).expect("kill_client");
         read.asker.flush().expect("X flush");
-        h.until("the window manager hears its connection close", |s| {
-            s.xwayland.wm.is_none()
-        });
+        h.until("the window manager hears its connection close", |s| s.xwayland.wm.is_none());
         holder_answers_late(&mut h, read);
     }
 
@@ -2931,9 +2677,8 @@ mod tests {
 
         let (display, cookie) = h.state.xwayland.display().expect("an X11 display");
         let reading = std::thread::spawn(move || {
-            let conn = connect(display, cookie)
-                .map_err(|e| e.to_string())
-                .expect("a reader X connection");
+            let conn =
+                connect(display, cookie).map_err(|e| e.to_string()).expect("a reader X connection");
             let (clipboard, png, property, incr) = (
                 atom(&conn, b"CLIPBOARD"),
                 atom(&conn, b"image/png"),
@@ -3036,19 +2781,15 @@ mod tests {
         let (display, cookie) = h.state.xwayland.display().expect("an X11 display");
         let (taken, owner_took) = std::sync::mpsc::channel();
         let owner = std::thread::spawn(move || {
-            let conn = connect(display, cookie)
-                .map_err(|e| e.to_string())
-                .expect("an owner X connection");
+            let conn =
+                connect(display, cookie).map_err(|e| e.to_string()).expect("an owner X connection");
             conn.prefetch_maximum_request_bytes();
             assert!(
                 conn.maximum_request_bytes() > bytes.len() + 64,
                 "the server takes the selection in one request"
             );
-            let (clipboard, utf8, targets) = (
-                atom(&conn, b"CLIPBOARD"),
-                atom(&conn, b"UTF8_STRING"),
-                atom(&conn, b"TARGETS"),
-            );
+            let (clipboard, utf8, targets) =
+                (atom(&conn, b"CLIPBOARD"), atom(&conn, b"UTF8_STRING"), atom(&conn, b"TARGETS"));
             let silent = silent.map(|name| atom(&conn, name));
             let window = conn.generate_id().expect("an X id");
             conn.create_window(
@@ -3146,9 +2887,7 @@ mod tests {
         h.state.focus_window(window);
         h.roundtrip(&mut app);
         let second = x11_owner(&mut h, b"second".to_vec(), done.clone());
-        h.until("the second copy is on the seat", |s| {
-            claim(s).is_some_and(|c| Some(c) != offered)
-        });
+        h.until("the second copy is on the seat", |s| claim(s).is_some_and(|c| Some(c) != offered));
         h.roundtrip(&mut app);
         assert_eq!(app.side.selection, Some(kept), "it hears no later offer");
         assert_eq!(h.paste(&mut app, HELD_AS), b"");
@@ -3268,9 +3007,7 @@ mod tests {
         h.map_toplevel(&mut app, "test.app", 300, 200);
         app.copy(&[HELD_AS], b"from Wayland");
         app.queue.flush().expect("client flush");
-        h.until("the history asks for the copy", |s| {
-            s.panels.history.reading() == Some(HELD_AS)
-        });
+        h.until("the history asks for the copy", |s| s.panels.history.reading() == Some(HELD_AS));
 
         let done = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
         let owner = x11_owner(&mut h, b"from X11".to_vec(), done.clone());
@@ -3373,9 +3110,7 @@ mod tests {
         });
 
         stop(&mut h.state);
-        h.until("the window manager hears the server go", |s| {
-            s.xwayland.wm.is_none()
-        });
+        h.until("the window manager hears the server go", |s| s.xwayland.wm.is_none());
         done.store(true, std::sync::atomic::Ordering::Release);
         drop(read);
         h.wait_out(300);

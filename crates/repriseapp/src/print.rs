@@ -126,18 +126,9 @@ impl Rows {
             true => (why, tr!("print-pdf-no-password")),
             false => (String::new(), why),
         };
-        let pdf = Dest {
-            name: tr!("print-save-as-pdf"),
-            location,
-            info,
-            ..Default::default()
-        };
+        let pdf = Dest { name: tr!("print-save-as-pdf"), location, info, ..Default::default() };
         let pdf = (Target::Pdf, pdf);
-        let mut queues = list
-            .iter()
-            .cloned()
-            .enumerate()
-            .map(|(i, d)| (Target::Queue(i), d));
+        let mut queues = list.iter().cloned().enumerate().map(|(i, d)| (Target::Queue(i), d));
         let rows = match default.and_then(|_| queues.next()) {
             Some(first) => Rows::new(first).with(queues.chain([pdf])),
             None => Rows::new(pdf).with(queues),
@@ -146,10 +137,7 @@ impl Rows {
     }
 
     fn new((target, dest): (Target, Dest)) -> Rows {
-        Rows {
-            targets: vec![target],
-            dests: Dests::new(dest),
-        }
+        Rows { targets: vec![target], dests: Dests::new(dest) }
     }
 
     fn with(mut self, rows: impl Iterator<Item = (Target, Dest)>) -> Rows {
@@ -269,10 +257,7 @@ impl Printing {
     /// Save as PDF opens in the folder of `path`.
     pub fn from_file(&mut self, path: Option<&Path>) {
         let path = path.and_then(|p| std::path::absolute(p).ok());
-        self.folder = path
-            .as_deref()
-            .and_then(Path::parent)
-            .map(Path::to_path_buf);
+        self.folder = path.as_deref().and_then(Path::parent).map(Path::to_path_buf);
     }
 
     /// `title` names the job in the print queue.
@@ -337,29 +322,19 @@ impl Printing {
         let mut preview = Box::new(Preview::new(self.setup.size()));
         preview.page = page;
         let size = printpreview::open_size(preview.paper, self.forms.text, ctx.output_size);
-        self.open = Some(Open::Preview {
-            preview,
-            ask,
-            laid: None,
-            pages,
-            size,
-        });
+        self.open = Some(Open::Preview { preview, ask, laid: None, pages, size });
         let poster = self.poster(ctx);
         let setup = self.setup.clone();
         let title = title.to_string();
         std::thread::spawn(move || {
             let laid = Arc::new(Laid::new(doc, setup, &title));
             poster.post(Msg::Laid(ask, laid.clone()));
-            draw_pages(&laid, &wanted, |page, c| {
-                poster.post(Msg::Page(ask, page, c))
-            });
+            draw_pages(&laid, &wanted, |page, c| poster.post(Msg::Page(ask, page, c)));
         });
     }
 
     fn poster(&mut self, ctx: &Ctx) -> Poster<Msg> {
-        let (poster, _) = self
-            .msgs
-            .get_or_insert_with(|| Poster::channel(ctx.wake.clone()));
+        let (poster, _) = self.msgs.get_or_insert_with(|| Poster::channel(ctx.wake.clone()));
         poster.clone()
     }
 
@@ -463,8 +438,7 @@ impl Printing {
 
     fn close(&mut self) {
         self.open = None;
-        self.errors
-            .withdraw(|w| w == PAGE_SETUP || w == PRINT || w == PREVIEW || w == PREFS);
+        self.errors.withdraw(|w| w == PAGE_SETUP || w == PRINT || w == PREVIEW || w == PREFS);
     }
 
     fn refuse(&mut self, over: WinId, text: String) {
@@ -527,13 +501,8 @@ impl Printing {
                 Step::reply(Reply::redraw_all())
             }
             (PRINT, form::Event::Changed(id)) => {
-                if let Some(Open::Print {
-                    form,
-                    rows: Some(rows),
-                    prefs,
-                    prefs_at,
-                    ..
-                }) = &mut self.open
+                if let Some(Open::Print { form, rows: Some(rows), prefs, prefs_at, .. }) =
+                    &mut self.open
                 {
                     printdlg::changed(form, &rows.dests, id);
                     let at = form.combo_selected(printdlg::PRINTER).unwrap_or(0);
@@ -614,13 +583,7 @@ impl Printing {
         let forms = ctx.forms();
         let r = Rect::new(0, 0, ctx.size.0, ctx.size.1);
         let (s, units) = (self.preview_scale, forms.text);
-        Some(printpreview::layout(
-            preview,
-            r,
-            s,
-            units,
-            &forms.controls(),
-        ))
+        Some(printpreview::layout(preview, r, s, units, &forms.controls()))
     }
 
     fn print_previewed(&mut self, ctx: &Ctx) -> Step {
@@ -656,15 +619,7 @@ impl Printing {
     /// file dialog takes the focus with.
     fn print_ok(&mut self, poster: Poster<Msg>) -> Step {
         let handed = |r: Reply| Step::reply(Reply { handoffs: 1, ..r });
-        let Some(Open::Print {
-            form,
-            listed,
-            rows,
-            armed,
-            prefs,
-            ..
-        }) = &mut self.open
-        else {
+        let Some(Open::Print { form, listed, rows, armed, prefs, .. }) = &mut self.open else {
             return Step::reply(Reply::none());
         };
         let asks = prefs.changes();
@@ -685,10 +640,7 @@ impl Printing {
             Some(Target::Pdf) => {
                 let laid = listed.laid.clone();
                 self.close();
-                self.to_pdf = Some(ToPdf {
-                    laid,
-                    range: choice.range,
-                });
+                self.to_pdf = Some(ToPdf { laid, range: choice.range });
                 self.save_pdf(poster);
                 return handed(Reply::redraw_all());
             }
@@ -700,19 +652,11 @@ impl Printing {
         let queue = dest.name.clone();
         let driverless =
             (listed.queues.as_ref().ok()).and_then(|q| q.driverless.get(&queue).cloned());
-        let Some(Open::Print {
-            listed: Some(listed),
-            ..
-        }) = self.open.take()
-        else {
+        let Some(Open::Print { listed: Some(listed), .. }) = self.open.take() else {
             return Step::reply(Reply::none());
         };
         self.close();
-        let job = JobAsks {
-            title: self.job_title.clone(),
-            copies: choice.copies,
-            asks,
-        };
+        let job = JobAsks { title: self.job_title.clone(), copies: choice.copies, asks };
         let unheld = Arc::new(AtomicBool::new(false));
         let flag = unheld.clone();
         let handle = std::thread::spawn(move || {
@@ -759,11 +703,8 @@ impl Printing {
             return;
         };
         let (title, app) = (self.job_title.clone(), self.title.clone());
-        let (last, folder, parent) = (
-            self.last_pdf.clone(),
-            self.folder.clone(),
-            self.main_handle.clone(),
-        );
+        let (last, folder, parent) =
+            (self.last_pdf.clone(), self.folder.clone(), self.main_handle.clone());
         let name = title.clone();
         let ask = move || {
             // Stats the folders, which blocks on a stalled network mount.
@@ -833,9 +774,7 @@ impl Printing {
                 Msg::Listed(ask, l) => self.listed(ask, l),
                 Msg::Laid(ask, l) => self.preview_laid(ask, l),
                 Msg::Page(ask, page, c) => match &mut self.open {
-                    Some(Open::Preview {
-                        preview, ask: a, ..
-                    }) if *a == ask => {
+                    Some(Open::Preview { preview, ask: a, .. }) if *a == ask => {
                         preview.show(page, c);
                         true
                     }
@@ -870,13 +809,7 @@ impl Printing {
     }
 
     fn preview_laid(&mut self, ask: u64, l: Arc<Laid>) -> bool {
-        let Some(Open::Preview {
-            preview,
-            ask: waiting,
-            laid,
-            ..
-        }) = &mut self.open
-        else {
+        let Some(Open::Preview { preview, ask: waiting, laid, .. }) = &mut self.open else {
             return false;
         };
         if *waiting != ask {
@@ -888,16 +821,8 @@ impl Printing {
     }
 
     fn listed(&mut self, ask: u64, l: Box<Listed>) -> bool {
-        let Some(Open::Print {
-            form,
-            ask: waiting,
-            listed,
-            rows,
-            armed,
-            prefs,
-            prefs_at,
-            ..
-        }) = &mut self.open
+        let Some(Open::Print { form, ask: waiting, listed, rows, armed, prefs, prefs_at, .. }) =
+            &mut self.open
         else {
             return false;
         };
@@ -937,10 +862,7 @@ impl Printing {
             if let Some(want) = preview.wanted(&lay) {
                 pages.send(want).ok();
             }
-            let p = Paint {
-                s: 1,
-                ..forms.paint()
-            };
+            let p = Paint { s: 1, ..forms.paint() };
             c.fill_rect(c.bounds(), p.cs.button_face);
             printpreview::draw(c, &ctx.text, &p, preview, &lay, forms.fonts.size_px);
             return;
@@ -948,10 +870,7 @@ impl Printing {
         let Some(f) = self.dialog(win) else {
             return;
         };
-        let p = Paint {
-            s: 1,
-            ..forms.paint()
-        };
+        let p = Paint { s: 1, ..forms.paint() };
         c.fill_rect(c.bounds(), p.cs.button_face);
         let px = forms.fonts.size_px;
         match win {
@@ -1144,30 +1063,15 @@ const LISTED_RUNS: usize = 8;
 fn missed_text(missed: &Missed) -> String {
     if missed.left_out.is_empty() {
         let (pages, more) = page_list(&missed.blank);
-        return tr!(
-            "print-pages-blank",
-            count = missed.blank.len(),
-            pages = pages,
-            more = more
-        );
+        return tr!("print-pages-blank", count = missed.blank.len(), pages = pages, more = more);
     }
     let names = &missed.left_out;
     let files = names[..names.len().min(LISTED_RUNS)].join(", ");
     let more = names.len().saturating_sub(LISTED_RUNS);
     let count = names.len();
     match missed.nothing {
-        true => tr!(
-            "print-files-none",
-            count = count,
-            files = files,
-            more = more
-        ),
-        false => tr!(
-            "print-files-left-out",
-            count = count,
-            files = files,
-            more = more
-        ),
+        true => tr!("print-files-none", count = count, files = files, more = more),
+        false => tr!("print-files-left-out", count = count, files = files, more = more),
     }
 }
 
@@ -1189,9 +1093,7 @@ fn page_list(pages: &[u32]) -> (String, usize) {
             _ => out.push(format!("{}-{}", a + 1, b + 1)),
         }
     }
-    let more = (runs.iter().skip(LISTED_RUNS))
-        .map(|(a, b)| (b - a) as usize + 1)
-        .sum();
+    let more = (runs.iter().skip(LISTED_RUNS)).map(|(a, b)| (b - a) as usize + 1).sum();
     (out.join(", "), more)
 }
 
@@ -1204,9 +1106,7 @@ pub fn login_name() -> String {
     }
     // SAFETY: getuid cannot fail and touches no memory of ours.
     let uid = unsafe { libc::getuid() };
-    reprisefs::sysinfo::account(uid)
-        .map(|(login, _)| login)
-        .unwrap_or_default()
+    reprisefs::sysinfo::account(uid).map(|(login, _)| login).unwrap_or_default()
 }
 
 #[cfg(test)]
@@ -1235,8 +1135,7 @@ mod tests {
         p.poster(&ctx).post(Msg::Sent(Ok(Missed::default())));
         assert!(!p.wake(), "a whole job says nothing");
         assert!(!p.errors.is_shown());
-        p.poster(&ctx)
-            .post(Msg::Sent(Ok(blank(vec![1, 4, 5, 6, 8, 9]))));
+        p.poster(&ctx).post(Msg::Sent(Ok(blank(vec![1, 4, 5, 6, 8, 9]))));
         assert!(p.wake());
         let shown = p.errors.shown().expect("a box over the blank pages");
         assert_eq!(
@@ -1263,10 +1162,7 @@ mod tests {
     }
 
     fn blank(pages: Vec<u32>) -> Missed {
-        Missed {
-            blank: pages,
-            ..Missed::default()
-        }
+        Missed { blank: pages, ..Missed::default() }
     }
 
     #[test]
@@ -1289,10 +1185,7 @@ mod tests {
             box_over(&["fake.jpg"], false),
             "fake.jpg could not be printed and was left out of the document."
         );
-        assert_eq!(
-            box_over(&["a.jpg", "b.png"], true),
-            "a.jpg, b.png could not be printed."
-        );
+        assert_eq!(box_over(&["a.jpg", "b.png"], true), "a.jpg, b.png could not be printed.");
         let many: Vec<String> = (1..=10).map(|i| format!("{i}.png")).collect();
         let many: Vec<&str> = many.iter().map(String::as_str).collect();
         assert_eq!(
@@ -1313,20 +1206,10 @@ mod tests {
     }
 
     fn click_in(p: &mut Printing, win: WinId, id: &str, ctx: &mut Ctx) -> Step {
-        let r = p
-            .dialog(win)
-            .and_then(|f| f.item(id))
-            .expect("the button")
-            .rect;
+        let r = p.dialog(win).and_then(|f| f.item(id)).expect("the button").rect;
         let (x, y) = (r.x + r.width / 2, r.y + r.height / 2);
         let (button, mods) = (crate::BTN_LEFT, Mods::default());
-        let press = PointerInput::Press {
-            x,
-            y,
-            button,
-            time: 0,
-            mods,
-        };
+        let press = PointerInput::Press { x, y, button, time: 0, mods };
         p.event(win, &Event::Pointer(press), ctx);
         let release = PointerInput::Release { x, y, button, mods };
         p.event(win, &Event::Pointer(release), ctx)
@@ -1334,12 +1217,8 @@ mod tests {
 
     fn queues(names: &[&str], default: Option<&str>) -> cups::Queues {
         let mut q = cups::Queues::default();
-        q.list = (names.iter())
-            .map(|n| Dest {
-                name: n.to_string(),
-                ..Default::default()
-            })
-            .collect();
+        q.list =
+            (names.iter()).map(|n| Dest { name: n.to_string(), ..Default::default() }).collect();
         q.default = default.map(Into::into);
         q
     }
@@ -1369,15 +1248,9 @@ mod tests {
 
     #[test]
     fn save_as_pdf_says_why_no_printer_is_listed_and_nothing_beside_printers() {
-        assert_eq!(
-            comment(Err(cups::Error::NotRunning)),
-            "The printing service is not running"
-        );
+        assert_eq!(comment(Err(cups::Error::NotRunning)), "The printing service is not running");
         assert_eq!(comment(Ok(queues(&[], None))), "No printers are installed");
-        assert_eq!(
-            comment(Err(cups::Error::Http(500))),
-            "The printers could not be listed"
-        );
+        assert_eq!(comment(Err(cups::Error::Http(500))), "The printers could not be listed");
         assert_eq!(comment(Ok(queues(&["Laser"], None))), "");
     }
 
@@ -1385,10 +1258,9 @@ mod tests {
     fn save_as_pdf_says_that_a_protected_documents_pdf_has_no_password() {
         let said = "The PDF will have no password";
         let gone = "The printing service is not running";
-        for (queues, why) in [
-            (Ok(queues(&["Laser"], None)), ""),
-            (Err(cups::Error::NotRunning), gone),
-        ] {
+        for (queues, why) in
+            [(Ok(queues(&["Laser"], None)), ""), (Err(cups::Error::NotRunning), gone)]
+        {
             let (rows, _) = Rows::of(&queues, true);
             let pdf = rows.targets.iter().position(|t| *t == Target::Pdf).unwrap();
             assert_eq!(rows.dests[pdf].info, said);
@@ -1407,16 +1279,8 @@ mod tests {
     fn enter_while_looking_for_printers_prints_once_they_are_listed() {
         let ctx = ctx();
         let mut p = Printing::new("Test");
-        let font = TextFont {
-            family: String::new(),
-            bold: false,
-            italic: false,
-            pt: 10,
-        };
-        let doc = Doc::Text {
-            font,
-            lines: vec!["text".into()],
-        };
+        let font = TextFont { family: String::new(), bold: false, italic: false, pt: 10 };
+        let doc = Doc::Text { font, lines: vec!["text".into()] };
         let laid = Arc::new(Laid::new(doc, p.setup.clone(), "t.txt"));
         p.print_laid("t.txt", &ctx, {
             let laid = laid.clone();
@@ -1435,10 +1299,7 @@ mod tests {
         assert_eq!(reply.handoffs, 1, "a token for a file dialog");
         assert_eq!(p.children().len(), 1, "the dialog waits for the printers");
         let ask = p.asks;
-        let listed = Listed {
-            queues: Ok(queues(&[], None)),
-            laid,
-        };
+        let listed = Listed { queues: Ok(queues(&[], None)), laid };
         assert!(p.listed(ask, Box::new(listed)));
         assert!(p.children().is_empty(), "Print went ahead");
         assert!(p.to_pdf.is_some(), "Save as PDF waits for its token");
@@ -1449,12 +1310,7 @@ mod tests {
         let ctx = ctx();
         let mut p = Printing::new("Test");
         let doc = Doc::Text {
-            font: TextFont {
-                family: String::new(),
-                bold: false,
-                italic: false,
-                pt: 10,
-            },
+            font: TextFont { family: String::new(), bold: false, italic: false, pt: 10 },
             lines: vec!["text".into()],
         };
         let laid = Arc::new(Laid::new(doc, p.setup.clone(), "t.txt"));
@@ -1464,10 +1320,7 @@ mod tests {
         });
         let queue = "reprise-test-no-such-queue";
         let ask = p.asks;
-        let listed = Listed {
-            queues: Ok(queues(&[queue], Some(queue))),
-            laid,
-        };
+        let listed = Listed { queues: Ok(queues(&[queue], Some(queue))), laid };
         assert!(p.listed(ask, Box::new(listed)));
         let enter = Event::Key(crate::KeyInput {
             sym: reprisekit::textedit::keysym::RETURN,
@@ -1523,21 +1376,9 @@ mod tests {
             uri: "dnssd://Printer._ipp._tcp.local/".into(),
             info: "Printer".into(),
         };
-        let job = JobAsks {
-            title: "fake.jpg".into(),
-            copies: 1,
-            asks: Vec::new(),
-        };
+        let job = JobAsks { title: "fake.jpg".into(), copies: 1, asks: Vec::new() };
         let unheld = AtomicBool::new(false);
-        let sent = send(
-            &no_cupsd,
-            &laid,
-            Range::All,
-            "Printer",
-            Some(printer),
-            job,
-            &unheld,
-        );
+        let sent = send(&no_cupsd, &laid, Range::All, "Printer", Some(printer), job, &unheld);
         let (id, missed) = sent.expect("cupsd is never asked");
         assert_eq!(id, None);
         assert!(missed.nothing);
@@ -1558,10 +1399,7 @@ mod tests {
         });
         p.sending.push(Job { handle, unheld });
         drop(p);
-        assert!(
-            sent.load(Ordering::Relaxed),
-            "the job was sent before the quit"
-        );
+        assert!(sent.load(Ordering::Relaxed), "the job was sent before the quit");
     }
 
     /// One page that takes a while to draw, and what tells when its drawing starts.
@@ -1578,10 +1416,8 @@ mod tests {
             copy: None,
             protected: false,
         };
-        let pdf = ToPdf {
-            laid: Arc::new(Laid::new(doc, locale_setup(), "a.pdf")),
-            range: Range::All,
-        };
+        let pdf =
+            ToPdf { laid: Arc::new(Laid::new(doc, locale_setup(), "a.pdf")), range: Range::All };
         (pdf, started)
     }
 
@@ -1598,11 +1434,7 @@ mod tests {
         drop(p);
         let written = std::fs::read(&path).expect("the PDF is there after the quit");
         assert!(written.ends_with(b"%%EOF\n"), "written whole");
-        assert_eq!(
-            std::fs::read_dir(dir.path()).unwrap().count(),
-            1,
-            "nothing left beside it"
-        );
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1, "nothing left beside it");
     }
 
     #[test]
@@ -1652,23 +1484,13 @@ mod tests {
         let mut p = Printing::new("Test");
         p.print_laid("t.txt", &ctx, || {
             let doc = Doc::Text {
-                font: TextFont {
-                    family: String::new(),
-                    bold: false,
-                    italic: false,
-                    pt: 10,
-                },
+                font: TextFont { family: String::new(), bold: false, italic: false, pt: 10 },
                 lines: vec!["text".into()],
             };
             Arc::new(Laid::new(doc, locale_setup(), "t.txt"))
         });
         let key = |sym| {
-            Event::Key(crate::KeyInput {
-                sym,
-                utf8: None,
-                mods: Mods::default(),
-                edit: None,
-            })
+            Event::Key(crate::KeyInput { sym, utf8: None, mods: Mods::default(), edit: None })
         };
         use reprisekit::textedit::keysym::{TAB, UP};
         for sym in [TAB, UP, UP, TAB, UP, TAB, UP, TAB, UP] {
@@ -1694,12 +1516,7 @@ mod tests {
         let mut ctx = ctx();
         let mut p = Printing::new("Test");
         let doc = Doc::Text {
-            font: TextFont {
-                family: String::new(),
-                bold: false,
-                italic: false,
-                pt: 10,
-            },
+            font: TextFont { family: String::new(), bold: false, italic: false, pt: 10 },
             lines: vec!["text".into()],
         };
         let laid = Arc::new(Laid::new(doc, p.setup.clone(), "t.txt"));
@@ -1716,13 +1533,7 @@ mod tests {
             ..Default::default()
         };
         let ask = p.asks;
-        p.listed(
-            ask,
-            Box::new(Listed {
-                queues: Ok(q),
-                laid,
-            }),
-        );
+        p.listed(ask, Box::new(Listed { queues: Ok(q), laid }));
         let two_sided = vec![(Kind::Sides, "two-sided-long-edge".to_string())];
 
         click_in(&mut p, PRINT, printdlg::PREFS, &mut ctx);
@@ -1735,27 +1546,16 @@ mod tests {
 
         click_in(&mut p, PRINT, printdlg::PREFS, &mut ctx);
         let sheet = p.dialog_mut(PREFS).expect("the sheet");
-        assert_eq!(
-            sheet.combo_selected(SIDES),
-            Some(1),
-            "it reopens on the pick"
-        );
+        assert_eq!(sheet.combo_selected(SIDES), Some(1), "it reopens on the pick");
         sheet.set_combo(SIDES, 0);
         click_in(&mut p, PREFS, printprefs::CANCEL, &mut ctx);
         assert_eq!(prefs(&p).changes(), two_sided, "Cancel keeps the last OK");
 
         let key = |sym| {
-            Event::Key(crate::KeyInput {
-                sym,
-                utf8: None,
-                mods: Mods::default(),
-                edit: None,
-            })
+            Event::Key(crate::KeyInput { sym, utf8: None, mods: Mods::default(), edit: None })
         };
         use reprisekit::textedit::keysym::{DOWN, UP};
-        p.dialog_mut(PRINT)
-            .expect("Print")
-            .focus_id(printdlg::PRINTER);
+        p.dialog_mut(PRINT).expect("Print").focus_id(printdlg::PRINTER);
         p.event(PRINT, &key(DOWN), &mut ctx);
         assert!(!prefs(&p).offered(), "Office reports no choice");
         p.event(PRINT, &key(UP), &mut ctx);
@@ -1780,10 +1580,7 @@ mod tests {
         let Step::Reply(reply) = click_in(&mut p, PRINT, printdlg::PRINTERS, &mut ctx) else {
             panic!("a reply");
         };
-        assert_eq!(
-            reply.spawn,
-            [vec![std::ffi::OsString::from("reprise-printers")]]
-        );
+        assert_eq!(reply.spawn, [vec![std::ffi::OsString::from("reprise-printers")]]);
         assert!(p.children().is_empty(), "the Print dialog closed");
     }
 
@@ -1791,16 +1588,8 @@ mod tests {
     fn a_click_on_a_preview_button_does_what_the_button_says() {
         let mut ctx = ctx();
         let mut p = Printing::new("Test");
-        let font = TextFont {
-            family: String::new(),
-            bold: false,
-            italic: false,
-            pt: 10,
-        };
-        let doc = Doc::Text {
-            font,
-            lines: vec!["text".into()],
-        };
+        let font = TextFont { family: String::new(), bold: false, italic: false, pt: 10 };
+        let doc = Doc::Text { font, lines: vec!["text".into()] };
         p.preview(doc, "t.txt", &ctx);
         let until = Instant::now() + Duration::from_secs(30);
         while preview(&p).pages == 0 {

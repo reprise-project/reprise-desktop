@@ -69,9 +69,7 @@ impl BarHide {
         window: Duration,
         zone: i32,
     ) -> bool {
-        let press = (self.tray_press.as_ref())
-            .filter(|(o, _)| o == output)
-            .map(|&(_, t)| t);
+        let press = (self.tray_press.as_ref()).filter(|(o, _)| o == output).map(|&(_, t)| t);
         let caught = tray_popup_holds(press, mapped_at, window, zone);
         let lapsed = (self.tray_press.as_ref())
             .is_some_and(|&(_, t)| mapped_at.saturating_duration_since(t) > window);
@@ -92,9 +90,7 @@ fn rules(c: &Config) -> Rules {
 }
 
 fn menu_holds(menus: &[Menu], out: &Output) -> bool {
-    menus
-        .first()
-        .is_some_and(|m| m.output == *out && m.from.holds_bar())
+    menus.first().is_some_and(|m| m.output == *out && m.from.holds_bar())
 }
 
 fn attention_on(state: &State, out: &Output) -> bool {
@@ -186,9 +182,8 @@ pub fn refresh(state: &mut State) {
     }
     let now = Instant::now();
     let r = rules(&state.config);
-    let bars: Vec<(TreeId, Output)> = (state.bars.iter())
-        .map(|b| (b.tree, b.output.clone()))
-        .collect();
+    let bars: Vec<(TreeId, Output)> =
+        (state.bars.iter()).map(|b| (b.tree, b.output.clone())).collect();
     (state.bar_hide.entries).retain(|e| bars.iter().any(|(_, o)| *o == e.output));
     let mut moved = Vec::new();
     let mut frames = Vec::new();
@@ -236,9 +231,7 @@ pub fn refresh(state: &mut State) {
 
 fn arm(state: &mut State, now: Instant) {
     let r = rules(&state.config);
-    let due = (state.bar_hide.entries.iter())
-        .filter_map(|e| e.hide.wake(r, now))
-        .min();
+    let due = (state.bar_hide.entries.iter()).filter_map(|e| e.hide.wake(r, now)).min();
     if state.bar_hide.timer.as_ref().map(|&(_, at)| at) == due {
         return;
     }
@@ -248,13 +241,11 @@ fn arm(state: &mut State, now: Instant) {
     let Some(at) = due else {
         return;
     };
-    let token = state
-        .handle
-        .insert_source(Timer::from_deadline(at), |_, _, state| {
-            state.bar_hide.timer = None;
-            refresh(state);
-            TimeoutAction::Drop
-        });
+    let token = state.handle.insert_source(Timer::from_deadline(at), |_, _, state| {
+        state.bar_hide.timer = None;
+        refresh(state);
+        TimeoutAction::Drop
+    });
     match token {
         Ok(t) => state.bar_hide.timer = Some((t, at)),
         Err(e) => log::warn!("auto-hide timer: {}", e.error),
@@ -274,11 +265,7 @@ pub fn frame(state: &mut State, output: &Output) {
     let more = e.hide.moving(now);
     let moved = drawn != e.drawn;
     e.drawn = drawn;
-    if moved
-        && let Some(t) = (state.bars.iter())
-            .find(|b| b.output == *output)
-            .map(|b| b.tree)
-    {
+    if moved && let Some(t) = (state.bars.iter()).find(|b| b.output == *output).map(|b| b.tree) {
         state.with_bar(t, |s, b| s.place_bar(b));
     }
     if more {
@@ -383,10 +370,7 @@ pub(crate) fn would_hold_popup(state: &mut State, output: &Output) -> bool {
 /// and its open tray run until `popup_gone`.
 pub fn popup_mapped(state: &mut State, output: &Output, surface: &WlSurface, zone: i32) {
     let window = tray_popup_window(&state.config);
-    if state
-        .bar_hide
-        .catch_tray_popup(output, Instant::now(), window, zone)
-    {
+    if state.bar_hide.catch_tray_popup(output, Instant::now(), window, zone) {
         (state.bar_hide.tray_popups).push((output.clone(), surface.clone()));
         poke(state);
     }
@@ -443,10 +427,7 @@ mod tests {
         let start = Menu::for_test(&mut scene, a.clone(), program(), MenuFrom::Bar);
         let launcher = Menu::for_test(&mut scene, a.clone(), program(), MenuFrom::Elsewhere);
         assert!(menu_holds(&[start], &a), "a Start panel row's menu");
-        assert!(
-            !menu_holds(&[launcher], &a),
-            "the same menu from the launcher"
-        );
+        assert!(!menu_holds(&[launcher], &a), "the same menu from the launcher");
         let start = Menu::for_test(&mut scene, a.clone(), program(), MenuFrom::Bar);
         assert!(!menu_holds(&[start], &b), "another output's bar");
         assert!(!menu_holds(&[], &a), "no menu");
@@ -457,15 +438,7 @@ mod tests {
         let mut c = Config::default();
         c.taskbar.reveal_on_keys = false;
         c.effects.taskbar_hide_ms = 0;
-        assert_eq!(
-            rules(&c),
-            Rules {
-                edge: true,
-                keys: false,
-                attention: true,
-                slide_ms: 0,
-            }
-        );
+        assert_eq!(rules(&c), Rules { edge: true, keys: false, attention: true, slide_ms: 0 });
     }
 
     #[test]
@@ -473,33 +446,17 @@ mod tests {
         let mut c = Config::default();
         c.theme.metrics.double_click_ms = 700;
         let window = tray_popup_window(&c);
-        assert_eq!(
-            window,
-            Duration::from_millis(950),
-            "the double click and 250 ms"
-        );
+        assert_eq!(window, Duration::from_millis(950), "the double click and 250 ms");
         let pressed = Instant::now();
         let after = |ms| pressed + Duration::from_millis(ms);
-        assert!(
-            tray_popup_holds(Some(pressed), pressed, window, 0),
-            "at the press"
-        );
-        assert!(
-            tray_popup_holds(Some(pressed), after(950), window, 0),
-            "950 ms after it"
-        );
+        assert!(tray_popup_holds(Some(pressed), pressed, window, 0), "at the press");
+        assert!(tray_popup_holds(Some(pressed), after(950), window, 0), "950 ms after it");
         assert!(
             !tray_popup_holds(Some(pressed), after(951), window, 0),
             "later, it is not the press's popup"
         );
-        assert!(
-            !tray_popup_holds(None, after(0), window, 0),
-            "no press, no popup"
-        );
-        assert!(
-            !tray_popup_holds(Some(after(100)), pressed, window, 0),
-            "mapped before the press"
-        );
+        assert!(!tray_popup_holds(None, after(0), window, 0), "no press, no popup");
+        assert!(!tray_popup_holds(Some(after(100)), pressed, window, 0), "mapped before the press");
         let default = tray_popup_window(&Config::default());
         assert!(
             tray_popup_holds(Some(pressed), after(515), default, 0),
@@ -520,10 +477,7 @@ mod tests {
         let (a, b) = (test_output("A-1"), test_output("B-1"));
         let pressed = Instant::now();
         let after = pressed + Duration::from_millis(100);
-        let mut hide = BarHide {
-            tray_press: Some((a.clone(), pressed)),
-            ..BarHide::default()
-        };
+        let mut hide = BarHide { tray_press: Some((a.clone(), pressed)), ..BarHide::default() };
         let window = Duration::from_millis(750);
         assert!(
             !hide.catch_tray_popup(&b, after, window, 0),
@@ -533,10 +487,7 @@ mod tests {
             !hide.catch_tray_popup(&a, after, window, 30),
             "a surface that reserves space is not the press's popup"
         );
-        assert!(
-            hide.catch_tray_popup(&a, after, window, 0),
-            "the press's popup"
-        );
+        assert!(hide.catch_tray_popup(&a, after, window, 0), "the press's popup");
         assert!(
             !hide.catch_tray_popup(&a, after, window, 0),
             "a second surface after the popup is not held"
@@ -548,20 +499,14 @@ mod tests {
         let out = test_output("A-1");
         let pressed = Instant::now();
         let window = Duration::from_millis(750);
-        let mut hide = BarHide {
-            tray_press: Some((out.clone(), pressed)),
-            ..BarHide::default()
-        };
+        let mut hide = BarHide { tray_press: Some((out.clone(), pressed)), ..BarHide::default() };
         assert!(!hide.catch_tray_popup(&out, pressed + Duration::from_millis(100), window, 30));
         assert!(
             hide.tray_press.is_some(),
             "a panel inside the window leaves the press for its popup"
         );
         assert!(!hide.catch_tray_popup(&out, pressed + Duration::from_millis(751), window, 0));
-        assert!(
-            hide.tray_press.is_none(),
-            "past its window the press is gone"
-        );
+        assert!(hide.tray_press.is_none(), "past its window the press is gone");
     }
 
     #[test]
@@ -589,8 +534,7 @@ mod tests {
         h.run_for(wait);
         assert!(!hiding(&h), "the menu in flight holds the bar");
 
-        tx.send(crate::tray::TrayEvent::Removed("a".into()))
-            .expect("send");
+        tx.send(crate::tray::TrayEvent::Removed("a".into())).expect("send");
         // SAFETY: `wake` is an open eventfd and the buffer a live 8-byte local.
         let n = unsafe { libc::write(wake.as_raw_fd(), (&1u64 as *const u64).cast(), 8) };
         assert_eq!(n, 8);

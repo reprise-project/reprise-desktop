@@ -29,10 +29,7 @@ fn rig() -> Option<(GlesRenderer, WaterFx)> {
 
 fn pool(r: &mut GlesRenderer, fx: &WaterFx, w: i32, h: i32) -> Pool {
     let mut p = Pool::new();
-    assert!(
-        p.fit(r, fx, Size::from((w, h))).unwrap(),
-        "a new field is made"
-    );
+    assert!(p.fit(r, fx, Size::from((w, h))).unwrap(), "a new field is made");
     p
 }
 
@@ -62,20 +59,10 @@ fn heights_round_trip_through_the_packing() {
     // No damping, one step: the disc's centre holds the splash depth.
     for depth in [-0.5f32, 0.25, -0.999] {
         p.flatten(&mut r, &fx).unwrap();
-        p.step(
-            &mut r,
-            &fx,
-            &[Splash::disc((16.5, 16.5), 4.0, depth)],
-            &[],
-            still(),
-        )
-        .unwrap();
+        p.step(&mut r, &fx, &[Splash::disc((16.5, 16.5), 4.0, depth)], &[], still()).unwrap();
         let h = p.heights(&mut r).unwrap();
         let c = at(&h, 32, 16, 16);
-        assert!(
-            (c - depth).abs() < 2.0 / 65535.0 * 4.0,
-            "{depth} read back as {c}"
-        );
+        assert!((c - depth).abs() < 2.0 / 65535.0 * 4.0, "{depth} read back as {c}");
     }
 }
 
@@ -83,14 +70,7 @@ fn heights_round_trip_through_the_packing() {
 fn a_disc_spreads_to_a_ring() {
     let Some((mut r, fx)) = rig() else { return };
     let mut p = pool(&mut r, &fx, 64, 64);
-    p.step(
-        &mut r,
-        &fx,
-        &[Splash::disc((32.5, 32.5), 3.0, -0.8)],
-        &[],
-        still(),
-    )
-    .unwrap();
+    p.step(&mut r, &fx, &[Splash::disc((32.5, 32.5), 3.0, -0.8)], &[], still()).unwrap();
     for _ in 0..12 {
         p.step(&mut r, &fx, &[], &[], still()).unwrap();
     }
@@ -109,14 +89,7 @@ fn a_small_drops_ring_is_as_high_on_the_diagonals_as_along_the_rows() {
     let Some((mut r, fx)) = rig() else { return };
     let mut p = pool(&mut r, &fx, 128, 128);
     let step = Step::new(1.0, 60.0);
-    p.step(
-        &mut r,
-        &fx,
-        &[Splash::disc((64.5, 64.5), 2.0, -0.8)],
-        &[],
-        step,
-    )
-    .unwrap();
+    p.step(&mut r, &fx, &[Splash::disc((64.5, 64.5), 2.0, -0.8)], &[], step).unwrap();
     for _ in 0..50 {
         p.step(&mut r, &fx, &[], &[], step).unwrap();
     }
@@ -145,8 +118,7 @@ fn a_small_drops_ring_is_as_high_on_the_diagonals_as_along_the_rows() {
 fn front_after_half_a_second(r: &mut GlesRenderer, fx: &WaterFx, hz: f32) -> i32 {
     let mut p = pool(r, fx, 128, 128);
     let step = Step::new(1.0, hz);
-    p.step(r, fx, &[Splash::disc((64.5, 64.5), 3.0, -0.8)], &[], step)
-        .unwrap();
+    p.step(r, fx, &[Splash::disc((64.5, 64.5), 3.0, -0.8)], &[], step).unwrap();
     for _ in 1..(hz / 2.0).round() as i32 {
         p.step(r, fx, &[], &[], step).unwrap();
     }
@@ -164,20 +136,11 @@ fn waves_travel_as_far_a_second_at_any_rate() {
     let at144 = front_after_half_a_second(&mut r, &fx, 144.0);
     let at240 = front_after_half_a_second(&mut r, &fx, 240.0);
     let at30 = front_after_half_a_second(&mut r, &fx, 30.0);
-    assert!(
-        (at144 - at60).abs() <= 1,
-        "{at60} at 60 Hz, {at144} at 144 Hz"
-    );
-    assert!(
-        (at240 - at60).abs() <= 1,
-        "{at60} at 60 Hz, {at240} at 240 Hz"
-    );
+    assert!((at144 - at60).abs() <= 1, "{at60} at 60 Hz, {at144} at 144 Hz");
+    assert!((at240 - at60).abs() <= 1, "{at60} at 60 Hz, {at240} at 240 Hz");
     // Below the reference rate the speed a step holds:
     // about half as far in half the steps.
-    assert!(
-        (at30 - at60 / 2).abs() <= 3,
-        "{at60} at 60 Hz, {at30} at 30 Hz"
-    );
+    assert!((at30 - at60 / 2).abs() <= 3, "{at60} at 60 Hz, {at30} at 30 Hz");
 }
 
 #[test]
@@ -186,14 +149,7 @@ fn an_obstacle_stays_flat_and_reflects() {
     let block: Rectangle<i32, Physical> = Rectangle::new((40, 0).into(), (8, 64).into());
     let run = |r: &mut GlesRenderer, obstacles: &[Rectangle<i32, Physical>]| {
         let mut p = pool(r, &fx, 64, 64);
-        p.step(
-            r,
-            &fx,
-            &[Splash::disc((30.5, 32.5), 3.0, -0.8)],
-            obstacles,
-            still(),
-        )
-        .unwrap();
+        p.step(r, &fx, &[Splash::disc((30.5, 32.5), 3.0, -0.8)], obstacles, still()).unwrap();
         for _ in 0..20 {
             p.step(r, &fx, &[], obstacles, still()).unwrap();
         }
@@ -207,9 +163,7 @@ fn an_obstacle_stays_flat_and_reflects() {
         }
     }
     // Left of the wall the reflected wave adds to what open water holds.
-    let diff: f32 = (20..40)
-        .map(|x| (at(&walled, 64, x, 32) - at(&open, 64, x, 32)).abs())
-        .sum();
+    let diff: f32 = (20..40).map(|x| (at(&walled, 64, x, 32) - at(&open, 64, x, 32)).abs()).sum();
     assert!(diff > 0.05, "the wall sends the wave back: {diff}");
 }
 
@@ -225,17 +179,11 @@ fn an_obstacle_is_laid_flat_after_the_step_it_holds() {
     open.step(&mut r, &fx, &splash, &[], calm()).unwrap();
     let mut walled = pool(&mut r, &fx, 32, 32);
     walled.step(&mut r, &fx, &splash, &blocks, calm()).unwrap();
-    let (open, walled) = (
-        open.heights(&mut r).unwrap(),
-        walled.heights(&mut r).unwrap(),
-    );
+    let (open, walled) = (open.heights(&mut r).unwrap(), walled.heights(&mut r).unwrap());
     for y in 0..32 {
         for x in 0..32 {
-            let want = if blocks.iter().any(|b| b.contains((x, y))) {
-                0.0
-            } else {
-                at(&open, 32, x, y)
-            };
+            let want =
+                if blocks.iter().any(|b| b.contains((x, y))) { 0.0 } else { at(&open, 32, x, y) };
             assert_eq!(at(&walled, 32, x, y), want, "at {x},{y}");
         }
     }
@@ -245,22 +193,11 @@ fn an_obstacle_is_laid_flat_after_the_step_it_holds() {
 fn damping_settles_the_field() {
     let Some((mut r, fx)) = rig() else { return };
     let mut p = pool(&mut r, &fx, 32, 32);
-    p.step(
-        &mut r,
-        &fx,
-        &[Splash::disc((16.5, 16.5), 3.0, -0.8)],
-        &[],
-        calm(),
-    )
-    .unwrap();
+    p.step(&mut r, &fx, &[Splash::disc((16.5, 16.5), 3.0, -0.8)], &[], calm()).unwrap();
     for _ in 0..240 {
         p.step(&mut r, &fx, &[], &[], calm()).unwrap();
     }
-    let peak = p
-        .heights(&mut r)
-        .unwrap()
-        .iter()
-        .fold(0.0f32, |a, h| a.max(h.abs()));
+    let peak = p.heights(&mut r).unwrap().iter().fold(0.0f32, |a, h| a.max(h.abs()));
     assert!(peak < 0.02, "4 s of calm leaves {peak}");
     p.flatten(&mut r, &fx).unwrap();
     assert!(p.heights(&mut r).unwrap().iter().all(|&h| h == 0.0));
@@ -276,8 +213,7 @@ fn rms_each_second(
 ) -> Vec<f32> {
     let mut p = pool(r, fx, 32, 32);
     let step = Step::new(damping, hz);
-    p.step(r, fx, &[Splash::disc((16.5, 16.5), 3.0, -0.8)], &[], step)
-        .unwrap();
+    p.step(r, fx, &[Splash::disc((16.5, 16.5), 3.0, -0.8)], &[], step).unwrap();
     let per_second = hz as i32;
     let mut out = Vec::new();
     for i in 1..=seconds * per_second {
@@ -314,22 +250,9 @@ fn damping_settles_the_field_alike_at_240_hertz() {
 fn a_resized_pool_starts_flat() {
     let Some((mut r, fx)) = rig() else { return };
     let mut p = pool(&mut r, &fx, 32, 32);
-    p.step(
-        &mut r,
-        &fx,
-        &[Splash::disc((16.5, 16.5), 3.0, -0.8)],
-        &[],
-        still(),
-    )
-    .unwrap();
-    assert!(
-        !p.fit(&mut r, &fx, Size::from((32, 32))).unwrap(),
-        "same size keeps the field"
-    );
-    assert!(
-        p.fit(&mut r, &fx, Size::from((48, 20))).unwrap(),
-        "another size remakes it"
-    );
+    p.step(&mut r, &fx, &[Splash::disc((16.5, 16.5), 3.0, -0.8)], &[], still()).unwrap();
+    assert!(!p.fit(&mut r, &fx, Size::from((32, 32))).unwrap(), "same size keeps the field");
+    assert!(p.fit(&mut r, &fx, Size::from((48, 20))).unwrap(), "another size remakes it");
     assert_eq!(p.size(), Some(Size::from((48, 20))));
     assert!(p.heights(&mut r).unwrap().iter().all(|&h| h == 0.0));
 }
@@ -347,40 +270,26 @@ fn picture(r: &mut GlesRenderer, w: i32, h: i32, f: impl Fn(i32, i32) -> [u8; 3]
             bytes.extend_from_slice(&[cr, cg, cb, 255]);
         }
     }
-    r.import_memory(&bytes, Fourcc::Abgr8888, (w, h).into(), false)
-        .unwrap()
+    r.import_memory(&bytes, Fourcc::Abgr8888, (w, h).into(), false).unwrap()
 }
 
 /// Read back as seen (upright), RGB, row by row.
 fn shoot(r: &mut GlesRenderer, el: WaterElement, w: i32, h: i32, t: Transform) -> Vec<[u8; 3]> {
     let mode = t.transform_size(Size::<i32, Physical>::from((w, h)));
-    let mut target: GlesTexture = r
-        .create_buffer(Fourcc::Abgr8888, (mode.w, mode.h).into())
-        .unwrap();
+    let mut target: GlesTexture =
+        r.create_buffer(Fourcc::Abgr8888, (mode.w, mode.h).into()).unwrap();
     let mut tracker = OutputDamageTracker::new(mode, 1.0, t);
     {
         let mut fb = r.bind(&mut target).unwrap();
-        tracker
-            .render_output(r, &mut fb, 0, &[El::from(el)], [0.0, 0.0, 0.0, 1.0])
-            .unwrap();
+        tracker.render_output(r, &mut fb, 0, &[El::from(el)], [0.0, 0.0, 0.0, 1.0]).unwrap();
     }
     let fb = r.bind(&mut target).unwrap();
     let m = r
-        .copy_framebuffer(
-            &fb,
-            Rectangle::from_size((mode.w, mode.h).into()),
-            Fourcc::Abgr8888,
-        )
+        .copy_framebuffer(&fb, Rectangle::from_size((mode.w, mode.h).into()), Fourcc::Abgr8888)
         .unwrap();
     drop(fb);
-    let px: Vec<[u8; 3]> = r
-        .map_texture(&m)
-        .unwrap()
-        .as_chunks::<4>()
-        .0
-        .iter()
-        .map(|p| [p[0], p[1], p[2]])
-        .collect();
+    let px: Vec<[u8; 3]> =
+        r.map_texture(&m).unwrap().as_chunks::<4>().0.iter().map(|p| [p[0], p[1], p[2]]).collect();
     // Back to upright: read the turned framebuffer through the transform.
     (0..h)
         .flat_map(|y| (0..w).map(move |x| (x, y)))
@@ -398,11 +307,7 @@ fn shoot(r: &mut GlesRenderer, el: WaterElement, w: i32, h: i32, t: Transform) -
 }
 
 fn checker(x: i32, y: i32) -> [u8; 3] {
-    if (x / 4 + y / 4) % 2 == 0 {
-        [200, 40, 40]
-    } else {
-        [20, 90, 220]
-    }
+    if (x / 4 + y / 4) % 2 == 0 { [200, 40, 40] } else { [20, 90, 220] }
 }
 
 #[test]
@@ -411,18 +316,8 @@ fn a_flat_field_draws_the_wallpaper_texel_for_texel() {
     let wall = picture(&mut r, 64, 48, checker);
     let p = pool(&mut r, &fx, 16, 12);
     let geo = Rectangle::from_size((64, 48).into());
-    let el = p
-        .element(
-            &fx,
-            &Id::new(),
-            &wall,
-            CommitCounter::default(),
-            geo,
-            12.0,
-            0.3,
-            1.0,
-        )
-        .unwrap();
+    let el =
+        p.element(&fx, &Id::new(), &wall, CommitCounter::default(), geo, 12.0, 0.3, 1.0).unwrap();
     let got = shoot(&mut r, el, 64, 48, Transform::Normal);
     for y in 0..48 {
         for x in 0..64 {
@@ -437,18 +332,8 @@ fn a_flat_field_on_a_turned_output_is_the_wallpaper() {
     let wall = picture(&mut r, 64, 48, checker);
     let p = pool(&mut r, &fx, 16, 12);
     let geo = Rectangle::from_size((64, 48).into());
-    let el = p
-        .element(
-            &fx,
-            &Id::new(),
-            &wall,
-            CommitCounter::default(),
-            geo,
-            12.0,
-            0.3,
-            1.0,
-        )
-        .unwrap();
+    let el =
+        p.element(&fx, &Id::new(), &wall, CommitCounter::default(), geo, 12.0, 0.3, 1.0).unwrap();
     let got = shoot(&mut r, el, 64, 48, Transform::_90);
     assert_eq!(got[0], checker(0, 0));
     assert_eq!(got[(47 * 64 + 63) as usize], checker(63, 47));
@@ -457,18 +342,8 @@ fn a_flat_field_on_a_turned_output_is_the_wallpaper() {
     // names each pixel does not.
     let name = |x: i32, y: i32| [(x * 4) as u8, (y * 5) as u8, 128];
     let wall = picture(&mut r, 64, 48, name);
-    let el = p
-        .element(
-            &fx,
-            &Id::new(),
-            &wall,
-            CommitCounter::default(),
-            geo,
-            12.0,
-            0.3,
-            1.0,
-        )
-        .unwrap();
+    let el =
+        p.element(&fx, &Id::new(), &wall, CommitCounter::default(), geo, 12.0, 0.3, 1.0).unwrap();
     let got = shoot(&mut r, el, 64, 48, Transform::_90);
     for y in 0..48 {
         for x in 0..64 {
@@ -482,35 +357,18 @@ fn a_slope_shifts_the_wallpaper() {
     let Some((mut r, fx)) = rig() else { return };
     // Left half red, right half blue; a ridge along x = 8 (field) bends
     // the lookup so pixels left of the border pick up the other colour.
-    let wall = picture(&mut r, 64, 16, |x, _| {
-        if x < 32 { [255, 0, 0] } else { [0, 0, 255] }
-    });
+    let wall = picture(&mut r, 64, 16, |x, _| if x < 32 { [255, 0, 0] } else { [0, 0, 255] });
     let mut p = pool(&mut r, &fx, 16, 4);
-    p.step(
-        &mut r,
-        &fx,
-        &[Splash::segment((8.0, -2.0), (8.0, 6.0), 2.0, 0.9)],
-        &[],
-        still(),
-    )
-    .unwrap();
+    p.step(&mut r, &fx, &[Splash::segment((8.0, -2.0), (8.0, 6.0), 2.0, 0.9)], &[], still())
+        .unwrap();
     p.shade(&mut r, &fx, 4.0).unwrap();
     let geo = Rectangle::from_size((64, 16).into());
     let flat = {
         let q = pool(&mut r, &fx, 16, 4);
         shoot(
             &mut r,
-            q.element(
-                &fx,
-                &Id::new(),
-                &wall,
-                CommitCounter::default(),
-                geo,
-                6.0,
-                0.0,
-                1.0,
-            )
-            .unwrap(),
+            q.element(&fx, &Id::new(), &wall, CommitCounter::default(), geo, 6.0, 0.0, 1.0)
+                .unwrap(),
             64,
             16,
             Transform::Normal,
@@ -518,28 +376,14 @@ fn a_slope_shifts_the_wallpaper() {
     };
     let bent = shoot(
         &mut r,
-        p.element(
-            &fx,
-            &Id::new(),
-            &wall,
-            CommitCounter::default(),
-            geo,
-            6.0,
-            0.0,
-            1.0,
-        )
-        .unwrap(),
+        p.element(&fx, &Id::new(), &wall, CommitCounter::default(), geo, 6.0, 0.0, 1.0).unwrap(),
         64,
         16,
         Transform::Normal,
     );
-    let changed = (0..64)
-        .filter(|&x| bent[(8 * 64 + x) as usize] != flat[(8 * 64 + x) as usize])
-        .count();
-    assert!(
-        (1..=12).contains(&changed),
-        "{changed} pixels moved across the border"
-    );
+    let changed =
+        (0..64).filter(|&x| bent[(8 * 64 + x) as usize] != flat[(8 * 64 + x) as usize]).count();
+    assert!((1..=12).contains(&changed), "{changed} pixels moved across the border");
 }
 
 #[test]
@@ -551,17 +395,8 @@ fn a_splash_near_the_top_bends_only_the_top() {
         let q = pool(&mut r, &fx, 16, 16);
         shoot(
             &mut r,
-            q.element(
-                &fx,
-                &Id::new(),
-                &wall,
-                CommitCounter::default(),
-                geo,
-                6.0,
-                0.0,
-                1.0,
-            )
-            .unwrap(),
+            q.element(&fx, &Id::new(), &wall, CommitCounter::default(), geo, 6.0, 0.0, 1.0)
+                .unwrap(),
             64,
             64,
             Transform::Normal,
@@ -569,28 +404,11 @@ fn a_splash_near_the_top_bends_only_the_top() {
     };
     // A disc 3.5 texels from the field's top edge: output rows 0 to 22.
     let mut p = pool(&mut r, &fx, 16, 16);
-    p.step(
-        &mut r,
-        &fx,
-        &[Splash::disc((8.5, 3.5), 2.0, 0.9)],
-        &[],
-        still(),
-    )
-    .unwrap();
+    p.step(&mut r, &fx, &[Splash::disc((8.5, 3.5), 2.0, 0.9)], &[], still()).unwrap();
     p.shade(&mut r, &fx, 4.0).unwrap();
     let bent = shoot(
         &mut r,
-        p.element(
-            &fx,
-            &Id::new(),
-            &wall,
-            CommitCounter::default(),
-            geo,
-            6.0,
-            0.0,
-            1.0,
-        )
-        .unwrap(),
+        p.element(&fx, &Id::new(), &wall, CommitCounter::default(), geo, 6.0, 0.0, 1.0).unwrap(),
         64,
         64,
         Transform::Normal,
@@ -612,45 +430,12 @@ fn an_unchanged_field_reports_no_damage() {
     let mut p = pool(&mut r, &fx, 2, 2);
     let id = Id::new();
     let geo = Rectangle::from_size((8, 8).into());
-    let a = p
-        .element(
-            &fx,
-            &id,
-            &wall,
-            CommitCounter::default(),
-            geo,
-            1.0,
-            0.0,
-            1.0,
-        )
-        .unwrap();
-    let b = p
-        .element(
-            &fx,
-            &id,
-            &wall,
-            CommitCounter::default(),
-            geo,
-            1.0,
-            0.0,
-            1.0,
-        )
-        .unwrap();
+    let a = p.element(&fx, &id, &wall, CommitCounter::default(), geo, 1.0, 0.0, 1.0).unwrap();
+    let b = p.element(&fx, &id, &wall, CommitCounter::default(), geo, 1.0, 0.0, 1.0).unwrap();
     let scale = smithay::utils::Scale::from(1.0);
     assert!(b.damage_since(scale, Some(a.current_commit())).is_empty());
     p.shade(&mut r, &fx, 1.0).unwrap();
-    let c = p
-        .element(
-            &fx,
-            &id,
-            &wall,
-            CommitCounter::default(),
-            geo,
-            1.0,
-            0.0,
-            1.0,
-        )
-        .unwrap();
+    let c = p.element(&fx, &id, &wall, CommitCounter::default(), geo, 1.0, 0.0, 1.0).unwrap();
     assert_eq!(
         c.damage_since(scale, Some(a.current_commit())).len(),
         1,
@@ -658,9 +443,7 @@ fn an_unchanged_field_reports_no_damage() {
     );
     let mut wallpaper = CommitCounter::default();
     wallpaper.increment();
-    let d = p
-        .element(&fx, &id, &wall, wallpaper, geo, 1.0, 0.0, 1.0)
-        .unwrap();
+    let d = p.element(&fx, &id, &wall, wallpaper, geo, 1.0, 0.0, 1.0).unwrap();
     assert_eq!(
         d.damage_since(scale, Some(c.current_commit())).len(),
         1,
@@ -670,18 +453,8 @@ fn an_unchanged_field_reports_no_damage() {
 
 fn through(r: &mut GlesRenderer, fx: &WaterFx, p: &Pool, wall: &GlesTexture) -> Vec<[u8; 3]> {
     let geo = Rectangle::from_size((64, 48).into());
-    let el = p
-        .element(
-            fx,
-            &Id::new(),
-            wall,
-            CommitCounter::default(),
-            geo,
-            12.0,
-            0.3,
-            1.0,
-        )
-        .unwrap();
+    let el =
+        p.element(fx, &Id::new(), wall, CommitCounter::default(), geo, 12.0, 0.3, 1.0).unwrap();
     shoot(r, el, 64, 48, Transform::Normal)
 }
 
@@ -705,9 +478,7 @@ fn steps_and_normals_in_one_frame_match_a_frame_each() {
                 apart.step(&mut r, &fx, s, &obstacles, calm()).unwrap();
             }
             apart.shade(&mut r, &fx, 4.0).unwrap();
-            chained
-                .advance(&mut r, &fx, &laid[..n], &obstacles, calm(), 4.0)
-                .unwrap();
+            chained.advance(&mut r, &fx, &laid[..n], &obstacles, calm(), 4.0).unwrap();
         }
         assert_eq!(
             chained.heights(&mut r).unwrap(),

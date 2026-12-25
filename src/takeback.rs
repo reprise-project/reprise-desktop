@@ -66,16 +66,9 @@ pub fn take_back(
     w: &mut impl World,
 ) -> Outcome {
     // What a session started during the take-back must be to keep the target from this one.
-    let meanwhile = if env.is_text_login() {
-        GivesWay::LoginManager
-    } else {
-        GivesWay::NewerLoginManager
-    };
-    let to = if env.defers_user_units {
-        GivesWay::LoginManagerOrOlder
-    } else {
-        meanwhile
-    };
+    let meanwhile =
+        if env.is_text_login() { GivesWay::LoginManager } else { GivesWay::NewerLoginManager };
+    let to = if env.defers_user_units { GivesWay::LoginManagerOrOlder } else { meanwhile };
     if w.gives_way(to) {
         return Outcome::Stays;
     }
@@ -99,11 +92,7 @@ pub fn take_back(
         return Outcome::Names;
     }
     let took_target = env.parent.is_empty() || !w.parent_live(env);
-    let owner = SessionEnv {
-        defers_user_units: false,
-        took_target,
-        ..env.clone()
-    };
+    let owner = SessionEnv { defers_user_units: false, took_target, ..env.clone() };
     if let Some(unset) = crate::spawn::unset_unpublished(&owner) {
         w.run(&unset);
     }
@@ -115,9 +104,7 @@ pub fn take_back(
     }
     if !took_target {
         // The parent keeps graphical-session.target; start nothing.
-        let frontend = w
-            .frontend_display()
-            .is_some_and(|d| Some(d.as_str()) == foreign);
+        let frontend = w.frontend_display().is_some_and(|d| Some(d.as_str()) == foreign);
         w.run(&crate::spawn::stop_left_units(frontend));
         if w.gives_way(meanwhile) {
             // Its start may have been queued before the stop, which replaced it.
@@ -279,19 +266,14 @@ pub fn setup(state: &mut State) -> Begun {
         }
     });
     if let Err(e) = inserted {
-        log::warn!(
-            "takeback: no channel ({}); an ended session hands nothing back",
-            e.error
-        );
+        log::warn!("takeback: no channel ({}); an ended session hands nothing back", e.error);
         return Begun(None);
     }
     let defers = state.env.defers_user_units;
-    let watcher = std::thread::Builder::new()
-        .name("takeback-watch".into())
-        .spawn({
-            let tx = tx.clone();
-            move || zbus::block_on(watch(tx, defers))
-        });
+    let watcher = std::thread::Builder::new().name("takeback-watch".into()).spawn({
+        let tx = tx.clone();
+        move || zbus::block_on(watch(tx, defers))
+    });
     if let Err(e) = watcher {
         log::warn!("takeback: {e}; an ended session hands nothing back");
     }
@@ -365,30 +347,26 @@ impl World for Live {
 fn start(state: &State, done: &Sender<Msg>, holders: &mut Holders) -> bool {
     let env = state.env.clone();
     let mut world = Live {
-        theme: crate::tray::settings::Appearance::live(state)
-            .gtk_theme()
-            .to_string(),
+        theme: crate::tray::settings::Appearance::live(state).gtk_theme().to_string(),
         tray: state.tray.as_ref().map(|t| t.commands.clone()),
         session_id: env.session_id.clone(),
         given_way: None,
     };
     let holders = holders.start();
     let done = done.clone();
-    let worker = std::thread::Builder::new()
-        .name("takeback".into())
-        .spawn(move || {
-            let outcome = match manager_display() {
-                Ok(manager) => {
-                    world.given_way = given_way(&holders, manager.as_deref());
-                    take_back(&env, manager.as_deref(), &displays(&holders), &mut world)
-                }
-                Err(e) => {
-                    log::warn!("takeback: the user manager's environment: {e}");
-                    Outcome::Stays
-                }
-            };
-            let _ = done.send(Msg::Done(outcome));
-        });
+    let worker = std::thread::Builder::new().name("takeback".into()).spawn(move || {
+        let outcome = match manager_display() {
+            Ok(manager) => {
+                world.given_way = given_way(&holders, manager.as_deref());
+                take_back(&env, manager.as_deref(), &displays(&holders), &mut world)
+            }
+            Err(e) => {
+                log::warn!("takeback: the user manager's environment: {e}");
+                Outcome::Stays
+            }
+        };
+        let _ = done.send(Msg::Done(outcome));
+    });
     match worker {
         Ok(worker) => {
             *WORKER.lock().unwrap_or_else(|e| e.into_inner()) = Some(worker);
@@ -407,9 +385,7 @@ fn manager_display() -> std::io::Result<Option<String>> {
         return Err(std::io::Error::other(format!("systemctl {}", out.status)));
     }
     let listing = String::from_utf8_lossy(&out.stdout);
-    let display = listing
-        .lines()
-        .find_map(|l| l.strip_prefix("WAYLAND_DISPLAY="));
+    let display = listing.lines().find_map(|l| l.strip_prefix("WAYLAND_DISPLAY="));
     Ok(display.map(String::from))
 }
 
@@ -546,9 +522,7 @@ async fn owners(
 ) -> zbus::Result<futures_util::stream::BoxStream<'static, String>> {
     use futures_util::stream::StreamExt;
     let name = reprisebus::tray::NAME;
-    let tray = dbus
-        .receive_name_owner_changed_with_args(&[(0, name)])
-        .await?;
+    let tray = dbus.receive_name_owner_changed_with_args(&[(0, name)]).await?;
     let rule = zbus::MatchRule::builder()
         .msg_type(zbus::message::Type::Signal)
         .sender("org.freedesktop.DBus")
@@ -581,12 +555,8 @@ fn first_names(listed: zbus::fdo::Result<Vec<zbus::names::OwnedBusName>>) -> Vec
         Vec::new()
     });
     let prefix = format!("{}.", reprisebus::view::NAMESPACE);
-    let views = (listed.into_iter())
-        .map(|n| n.to_string())
-        .filter(|n| n.starts_with(&prefix));
-    std::iter::once(reprisebus::tray::NAME.to_string())
-        .chain(views)
-        .collect()
+    let views = (listed.into_iter()).map(|n| n.to_string()).filter(|n| n.starts_with(&prefix));
+    std::iter::once(reprisebus::tray::NAME.to_string()).chain(views).collect()
 }
 
 /// From the bus's `ProcessFD`, else (an older dbus-daemon) a pidfd opened for the pid, which a pid
@@ -604,10 +574,7 @@ async fn owner_process(
         Some(pid) => pid,
         None => dbus.get_connection_unix_process_id(name).await.ok()?,
     };
-    Some((
-        pid,
-        crate::hang::process_pidfd(i32::try_from(pid).ok()?).ok()?,
-    ))
+    Some((pid, crate::hang::process_pidfd(i32::try_from(pid).ok()?).ok()?))
 }
 
 /// None unless `p` is this program in another of the user's sessions, or outside every session.
@@ -647,10 +614,7 @@ mod tests {
     use super::*;
 
     fn tty() -> SessionEnv {
-        SessionEnv {
-            wayland_display: "wayland-0".into(),
-            ..SessionEnv::default()
-        }
+        SessionEnv { wayland_display: "wayland-0".into(), ..SessionEnv::default() }
     }
 
     /// `gives_way` answers in turn, the last repeating. `did` lists commands by their first three
@@ -694,9 +658,7 @@ mod tests {
             self.did.push("names".into());
         }
         fn parent_live(&self, env: &SessionEnv) -> bool {
-            env.parent
-                .iter()
-                .any(|(_, v)| self.live.contains(&v.as_str()))
+            env.parent.iter().any(|(_, v)| self.live.contains(&v.as_str()))
         }
         fn frontend_display(&self) -> Option<String> {
             self.frontend.map(String::from)
@@ -709,11 +671,8 @@ mod tests {
             self.desktop_beside
         }
         fn run(&mut self, argv: &[String]) {
-            let words = if ["--no-block", "stop"].contains(&argv[2].as_str()) {
-                argv.len()
-            } else {
-                3
-            };
+            let words =
+                if ["--no-block", "stop"].contains(&argv[2].as_str()) { argv.len() } else { 3 };
             self.did.push(argv[..words].join(" "));
         }
     }
@@ -743,10 +702,7 @@ mod tests {
         w.desktop_beside = true;
         let mut takes = TAKES;
         takes[4] = "systemctl --user stop reprise-session.target";
-        assert_eq!(
-            run(&tty(), Some("wayland-1"), &mut w),
-            (Outcome::Takes, did(&takes))
-        );
+        assert_eq!(run(&tty(), Some("wayland-1"), &mut w), (Outcome::Takes, did(&takes)));
     }
 
     #[test]
@@ -766,20 +722,12 @@ mod tests {
     #[test]
     fn beside_another_desktop_of_the_user_an_ended_session_restarts_nothing() {
         assert_eq!(
-            run(
-                &tty(),
-                Some("wayland-2"),
-                &mut fake(&[false], &["wayland-2"])
-            ),
+            run(&tty(), Some("wayland-2"), &mut fake(&[false], &["wayland-2"])),
             (Outcome::Stays, vec![]),
             "a live display that is not Reprise's"
         );
         assert_eq!(
-            run(
-                &tty(),
-                Some("wayland-1"),
-                &mut fake(&[false], &["wayland-1"])
-            ),
+            run(&tty(), Some("wayland-1"), &mut fake(&[false], &["wayland-1"])),
             (Outcome::Stays, vec![]),
             "the session given way to still serves its display"
         );
@@ -805,21 +753,12 @@ mod tests {
 
     #[test]
     fn a_text_login_that_deferred_at_its_start_defers_on_to_an_older_session() {
-        let deferring = SessionEnv {
-            defers_user_units: true,
-            ..tty()
-        };
+        let deferring = SessionEnv { defers_user_units: true, ..tty() };
         let mut w = fake(&[true], &[]);
-        assert_eq!(
-            run(&deferring, Some("wayland-1"), &mut w),
-            (Outcome::Stays, vec![])
-        );
+        assert_eq!(run(&deferring, Some("wayland-1"), &mut w), (Outcome::Stays, vec![]));
         assert_eq!(w.asked.into_inner(), [GivesWay::LoginManagerOrOlder]);
         let mut w = fake(&[false], &[]);
-        assert_eq!(
-            run(&deferring, Some("wayland-1"), &mut w),
-            (Outcome::Takes, did(&TAKES))
-        );
+        assert_eq!(run(&deferring, Some("wayland-1"), &mut w), (Outcome::Takes, did(&TAKES)));
         assert_eq!(
             w.asked.into_inner(),
             [GivesWay::LoginManagerOrOlder, GivesWay::LoginManager],
@@ -837,10 +776,7 @@ mod tests {
     }
 
     fn dm() -> SessionEnv {
-        SessionEnv {
-            logind_session: Some("7".into()),
-            ..tty()
-        }
+        SessionEnv { logind_session: Some("7".into()), ..tty() }
     }
 
     #[test]
@@ -853,10 +789,7 @@ mod tests {
         );
         assert_eq!(w.asked.into_inner(), [GivesWay::NewerLoginManager]);
         let mut w = fake(&[false], &[]);
-        assert_eq!(
-            run(&dm(), Some("wayland-1"), &mut w),
-            (Outcome::Takes, did(&TAKES))
-        );
+        assert_eq!(run(&dm(), Some("wayland-1"), &mut w), (Outcome::Takes, did(&TAKES)));
         assert_eq!(
             w.asked.into_inner(),
             [GivesWay::NewerLoginManager, GivesWay::NewerLoginManager]
@@ -878,28 +811,19 @@ mod tests {
     fn a_login_managers_session_between_an_older_and_an_ended_newer_one_keeps_the_target() {
         let mut w = fake(&[], &[]);
         w.older_login_manager = true;
-        assert_eq!(
-            run(&dm(), Some("wayland-1"), &mut w),
-            (Outcome::Takes, did(&TAKES))
-        );
+        assert_eq!(run(&dm(), Some("wayland-1"), &mut w), (Outcome::Takes, did(&TAKES)));
     }
 
     #[test]
     fn a_run_nested_in_a_login_managers_session_takes_back_once_the_newer_one_ends() {
-        let nested_dm = SessionEnv {
-            parent: vec![("WAYLAND_DISPLAY", "wayland-5".into())],
-            ..dm()
-        };
+        let nested_dm =
+            SessionEnv { parent: vec![("WAYLAND_DISPLAY", "wayland-5".into())], ..dm() };
         assert_eq!(
             run(&nested_dm, Some("wayland-1"), &mut fake(&[true], &[])),
             (Outcome::Stays, vec![])
         );
         assert_eq!(
-            run(
-                &nested_dm,
-                Some("wayland-1"),
-                &mut fake(&[false], &["wayland-5"])
-            ),
+            run(&nested_dm, Some("wayland-1"), &mut fake(&[false], &["wayland-5"])),
             (Outcome::Publishes, stops(false)),
             "the parent still runs"
         );
@@ -941,11 +865,7 @@ mod tests {
             (Outcome::Takes, did(&TAKES))
         );
         assert_eq!(
-            run(
-                &nested(),
-                Some("wayland-1"),
-                &mut fake(&[false], &["wayland-5"])
-            ),
+            run(&nested(), Some("wayland-1"), &mut fake(&[false], &["wayland-5"])),
             (Outcome::Publishes, stops(false))
         );
     }
@@ -965,22 +885,14 @@ mod tests {
     #[test]
     fn a_login_managers_session_started_during_a_nested_take_back_keeps_the_target() {
         assert_eq!(
-            run(
-                &nested(),
-                Some("wayland-1"),
-                &mut fake(&[false, true], &["wayland-5"])
-            ),
+            run(&nested(), Some("wayland-1"), &mut fake(&[false, true], &["wayland-5"])),
             (Outcome::Yields, did(&TAKES[..3])),
             "started before the stop: nothing is stopped"
         );
         let mut queued = stops(false);
         queued.push("systemctl --user --no-block start reprise-session.target".into());
         assert_eq!(
-            run(
-                &nested(),
-                Some("wayland-1"),
-                &mut fake(&[false, false, true], &["wayland-5"])
-            ),
+            run(&nested(), Some("wayland-1"), &mut fake(&[false, false, true], &["wayland-5"])),
             (Outcome::Yields, queued),
             "started during the stop: its target start is queued again"
         );
@@ -989,27 +901,17 @@ mod tests {
     /// The take-back that left the target to the parent published the run's own display.
     #[test]
     fn a_nested_run_takes_the_target_once_its_parent_ends() {
-        let published = SessionEnv {
-            defers_user_units: false,
-            ..nested()
-        };
+        let published = SessionEnv { defers_user_units: false, ..nested() };
         assert_eq!(
             run(&published, Some("wayland-0"), &mut fake(&[false], &[])),
             (Outcome::Takes, did(&TAKES))
         );
         assert_eq!(
-            run(
-                &published,
-                Some("wayland-0"),
-                &mut fake(&[false], &["wayland-5"])
-            ),
+            run(&published, Some("wayland-0"), &mut fake(&[false], &["wayland-5"])),
             (Outcome::Names, did(&["names"])),
             "the parent still runs"
         );
-        let took = SessionEnv {
-            took_target: true,
-            ..published
-        };
+        let took = SessionEnv { took_target: true, ..published };
         assert_eq!(
             run(&took, Some("wayland-0"), &mut fake(&[false], &[])),
             (Outcome::Names, did(&["names"])),
@@ -1036,11 +938,7 @@ mod tests {
         .map(PathBuf::from);
         assert_eq!(
             displays_held(open, Path::new("/run/user/1000")),
-            [
-                "wayland-1",
-                "/tmp/elsewhere/wayland-9",
-                "/run/user/1000/sub/x"
-            ]
+            ["wayland-1", "/tmp/elsewhere/wayland-9", "/run/user/1000/sub/x"]
         );
     }
 
@@ -1063,32 +961,20 @@ mod tests {
             uid: 1000,
             cgroup: format!("0::/user.slice/user-1000.slice/{cgroup}\n"),
             stat: "2 (reprise) S 9999 2 2 0 -1 0 0 0 0 0 0 0 0 0 20 0 1 0 77 0".into(),
-            open: vec![Open {
-                path: "/run/user/1000/wayland-2.lock".into(),
-                id: Some((40, 2)),
-            }],
+            open: vec![Open { path: "/run/user/1000/wayland-2.lock".into(), id: Some((40, 2)) }],
         };
         let of = |p: Proc| holder_from(&p, &own).map(|h| (h.displays, h.session));
         let displays = vec!["wayland-2".to_string()];
-        assert_eq!(
-            of(holder("session-5.scope")),
-            Some((displays.clone(), Some("5".into())))
-        );
+        assert_eq!(of(holder("session-5.scope")), Some((displays.clone(), Some("5".into()))));
         assert_eq!(of(holder("session-3.scope")), None, "this session");
         let unit = "user@1000.service/app.slice/reprise-headless.service";
         assert_eq!(of(holder(unit)), Some((displays, None)));
         let private = Proc {
-            open: vec![Open {
-                path: "/run/user/1000/wayland-2.lock".into(),
-                id: Some((41, 2)),
-            }],
+            open: vec![Open { path: "/run/user/1000/wayland-2.lock".into(), id: Some((41, 2)) }],
             ..holder(unit)
         };
         assert_eq!(of(private), None, "a private copy of the lock's path");
-        let renamed = Proc {
-            comm: "reprise-portal\n".into(),
-            ..holder("session-5.scope")
-        };
+        let renamed = Proc { comm: "reprise-portal\n".into(), ..holder("session-5.scope") };
         assert_eq!(of(renamed), None, "another program");
     }
 
@@ -1173,11 +1059,7 @@ mod tests {
         holders.done(Outcome::Names);
         assert_eq!(holders.start().len(), 1, "it exited during that take-back");
         holders.done(Outcome::Stays);
-        assert_eq!(
-            holders.start().len(),
-            1,
-            "it may still have counted as running"
-        );
+        assert_eq!(holders.start().len(), 1, "it may still have counted as running");
         holders.done(Outcome::Names);
         assert!(holders.start().is_empty());
     }
@@ -1200,11 +1082,7 @@ mod tests {
         };
         let seen = [holder("wayland-2", "5"), holder("wayland-3", "6")];
         assert_eq!(given_way(&seen, Some("wayland-2")).as_deref(), Some("5"));
-        assert_eq!(
-            given_way(&seen, None).as_deref(),
-            Some("6"),
-            "else the newest"
-        );
+        assert_eq!(given_way(&seen, None).as_deref(), Some("6"), "else the newest");
         assert_eq!(given_way(&[], None), None);
     }
 

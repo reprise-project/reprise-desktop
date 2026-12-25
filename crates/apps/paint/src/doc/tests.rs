@@ -23,16 +23,8 @@ fn rows(d: &Doc) -> Vec<String> {
         .collect()
 }
 
-const NO: Mods = Mods {
-    shift: false,
-    ctrl: false,
-    cell: 1,
-};
-const SHIFT: Mods = Mods {
-    shift: true,
-    ctrl: false,
-    cell: 1,
-};
+const NO: Mods = Mods { shift: false, ctrl: false, cell: 1 };
+const SHIFT: Mods = Mods { shift: true, ctrl: false, cell: 1 };
 
 fn drag(d: &mut Doc, tool: Tool, path: &[P], ink: Ink, m: Mods) {
     d.press(tool, path[0], ink, m, false);
@@ -70,11 +62,7 @@ fn eraser_paints_secondary_and_right_button_only_replaces_primary() {
     assert_eq!(rows(&d), ["....", "####"]);
     d.img.set(1, 1, RED);
     drag(&mut d, Tool::Eraser, &[(0, 1), (3, 1)], Ink::Secondary, NO);
-    assert_eq!(
-        rows(&d),
-        ["....", ".r.."],
-        "the colour eraser leaves other colours"
-    );
+    assert_eq!(rows(&d), ["....", ".r.."], "the colour eraser leaves other colours");
 }
 
 #[test]
@@ -95,14 +83,8 @@ fn picker_reports_the_colour_under_it() {
         d.press(Tool::Picker, (1, 0), Ink::Secondary, NO, false),
         Effect::Picked(Ink::Secondary, RED)
     );
-    assert_eq!(
-        d.press(Tool::Picker, (5, 0), Ink::Primary, NO, false),
-        Effect::None
-    );
-    assert_eq!(
-        d.press(Tool::Magnifier, (1, 0), Ink::Primary, NO, false),
-        Effect::Magnify((1, 0))
-    );
+    assert_eq!(d.press(Tool::Picker, (5, 0), Ink::Primary, NO, false), Effect::None);
+    assert_eq!(d.press(Tool::Magnifier, (1, 0), Ink::Primary, NO, false), Effect::Magnify((1, 0)));
 }
 
 #[test]
@@ -111,18 +93,10 @@ fn line_follows_the_pointer_until_release() {
     d.press(Tool::Line, (0, 0), Ink::Primary, NO, false);
     d.motion(Tool::Line, (4, 2), NO);
     d.release(Tool::Line, (4, 0), NO);
-    assert_eq!(
-        rows(&d),
-        ["#####", ".....", "....."],
-        "the earlier preview is gone"
-    );
+    assert_eq!(rows(&d), ["#####", ".....", "....."], "the earlier preview is gone");
     let mut d = doc(5, 3);
     drag(&mut d, Tool::Line, &[(0, 1), (4, 2)], Ink::Primary, SHIFT);
-    assert_eq!(
-        rows(&d),
-        [".....", "#####", "....."],
-        "Shift keeps it level"
-    );
+    assert_eq!(rows(&d), [".....", "#####", "....."], "Shift keeps it level");
 }
 
 #[test]
@@ -134,11 +108,7 @@ fn a_line_preview_restores_only_its_bounds() {
     assert_eq!(d.preview, Some(Rect::new(10, 10, 31, 1)));
     d.img.set(1500, 1500, RED);
     d.motion(Tool::Line, (10, 40), NO);
-    assert_eq!(
-        d.img.get(40, 10),
-        Some(WHITE),
-        "the earlier preview is gone"
-    );
+    assert_eq!(d.img.get(40, 10), Some(WHITE), "the earlier preview is gone");
     assert_eq!(d.img.get(10, 40), Some(BLACK));
     assert_eq!(d.preview, Some(Rect::new(10, 10, 1, 31)));
     assert_eq!(
@@ -168,14 +138,8 @@ fn wide_previews_leave_no_trail() {
         }
         rows(&d)
     };
-    for tool in [
-        Tool::Line,
-        Tool::Rect,
-        Tool::Ellipse,
-        Tool::RoundRect,
-        Tool::Curve,
-        Tool::Polygon,
-    ] {
+    for tool in [Tool::Line, Tool::Rect, Tool::Ellipse, Tool::RoundRect, Tool::Curve, Tool::Polygon]
+    {
         for fill in [FillStyle::Outline, FillStyle::Both, FillStyle::Fill] {
             assert_eq!(
                 paint(tool, fill, &path),
@@ -205,25 +169,13 @@ fn rectangle_outline_both_and_fill() {
 #[test]
 fn ellipse_and_rounded_rectangle_with_shift_are_square() {
     let mut d = doc(7, 7);
-    drag(
-        &mut d,
-        Tool::Ellipse,
-        &[(0, 0), (6, 2)],
-        Ink::Primary,
-        SHIFT,
-    );
+    drag(&mut d, Tool::Ellipse, &[(0, 0), (6, 2)], Ink::Primary, SHIFT);
     let r = rows(&d);
     assert_eq!(r[0], "..###..");
     assert_eq!(r[6], "..###..", "Shift made it a circle seven high");
     assert_eq!(r[3], "#.....#");
     let mut d = doc(20, 20);
-    drag(
-        &mut d,
-        Tool::RoundRect,
-        &[(0, 0), (19, 19)],
-        Ink::Primary,
-        NO,
-    );
+    drag(&mut d, Tool::RoundRect, &[(0, 0), (19, 19)], Ink::Primary, NO);
     assert_eq!(d.img.get(0, 0), Some(WHITE), "the corner is cut");
     assert_eq!(d.img.get(10, 0), Some(BLACK));
 }
@@ -299,11 +251,7 @@ fn moving_a_selection_leaves_secondary_and_is_one_step() {
     drag(&mut d, Tool::Select, &[(0, 0), (1, 0)], Ink::Primary, NO);
     assert_eq!(d.sel.as_ref().map(|s| s.rect), Some(Rect::new(0, 0, 2, 1)));
     drag(&mut d, Tool::Select, &[(0, 0), (3, 1)], Ink::Primary, NO);
-    assert_eq!(
-        d.composite(d.img.bounds()).get(3, 1),
-        Some(BLACK),
-        "shown at its new place"
-    );
+    assert_eq!(d.composite(d.img.bounds()).get(3, 1), Some(BLACK), "shown at its new place");
     d.finish();
     assert_eq!(rows(&d), [".....", "...##"]);
     assert_eq!(d.hist.depth(), 1);
@@ -324,16 +272,9 @@ fn a_click_inside_a_selection_opens_no_edit_until_it_moves() {
     assert!(!d.in_step(), "back where it was picked up");
     d.opts.opaque = false;
     d.secondary = BLACK;
-    assert!(
-        d.in_step(),
-        "laid down transparent, it now lets its black through"
-    );
+    assert!(d.in_step(), "laid down transparent, it now lets its black through");
     d.secondary = WHITE;
-    let ctrl = Mods {
-        shift: false,
-        ctrl: true,
-        cell: 1,
-    };
+    let ctrl = Mods { shift: false, ctrl: true, cell: 1 };
     drag(&mut d, Tool::Select, &[(0, 0), (2, 1)], Ink::Primary, NO);
     drag(&mut d, Tool::Select, &[(2, 1), (0, 0)], Ink::Primary, ctrl);
     assert!(d.in_step(), "a copy was left behind");
@@ -346,30 +287,16 @@ fn ctrl_drag_copies_and_transparent_leaves_out_the_secondary() {
     d.opts.opaque = false;
     drag(&mut d, Tool::Select, &[(0, 0), (1, 0)], Ink::Primary, NO);
     d.img.set(3, 0, RED);
-    let ctrl = Mods {
-        shift: false,
-        ctrl: true,
-        cell: 1,
-    };
+    let ctrl = Mods { shift: false, ctrl: true, cell: 1 };
     drag(&mut d, Tool::Select, &[(0, 0), (2, 0)], Ink::Primary, ctrl);
     d.finish();
-    assert_eq!(
-        rows(&d),
-        ["#.#r"],
-        "the white of the selection let red through"
-    );
+    assert_eq!(rows(&d), ["#.#r"], "the white of the selection let red through");
 }
 
 #[test]
 fn free_form_selection_moves_only_its_shape() {
     let mut d = Doc::new(Bitmap::new(5, 5, BLACK));
-    drag(
-        &mut d,
-        Tool::FreeSelect,
-        &[(0, 0), (4, 0), (0, 4)],
-        Ink::Primary,
-        NO,
-    );
+    drag(&mut d, Tool::FreeSelect, &[(0, 0), (4, 0), (0, 4)], Ink::Primary, NO);
     let s = d.sel.clone().expect("a selection");
     assert_eq!(s.rect, Rect::new(0, 0, 5, 4));
     assert!(s.mask.is_some());
@@ -427,10 +354,7 @@ fn a_paste_undone_leaves_redo_only_the_paste() {
     assert!(d.undo());
     assert!(d.redo());
     assert_eq!(rows(&d), ["..r"]);
-    assert!(
-        !d.redo(),
-        "the pencil step undone before the paste stays undone"
-    );
+    assert!(!d.redo(), "the pencil step undone before the paste stays undone");
 }
 
 #[test]
@@ -555,10 +479,7 @@ fn a_logo_with_soft_edges_keeps_an_opaque_picture_opaque_in_both_modes() {
         d.opts.opaque = opaque;
         d.paste(logo.clone(), (1, 1));
         d.drop_selection();
-        assert!(
-            d.img.opaque(),
-            "opaque {opaque}: a JPEG save has nothing to draw on white"
-        );
+        assert!(d.img.opaque(), "opaque {opaque}: a JPEG save has nothing to draw on white");
         assert_eq!(d.img.get(0, 0), Some(RED));
         assert_eq!(d.img.get(2, 2), Some(0xFF00_00FF));
         assert_eq!(d.img.get(3, 3), Some(0xFF7F_0080));
@@ -573,28 +494,15 @@ fn text_over_clear_pixels_keeps_its_coverage_as_alpha() {
 
     let mut d = Doc::new(Bitmap::new(1, 1, RED));
     d.ink_text(Rect::new(0, 0, 1, 1), &[0x80], false);
-    assert_eq!(
-        d.img.px,
-        [0xFF7F_0000],
-        "over an opaque pixel it mixes as before"
-    );
+    assert_eq!(d.img.px, [0xFF7F_0000], "over an opaque pixel it mixes as before");
 }
 
 #[test]
 fn a_free_form_selection_copies_with_clear_corners_and_crops_on_the_secondary_colour() {
     let mut d = Doc::new(Bitmap::new(5, 5, BLACK));
-    drag(
-        &mut d,
-        Tool::FreeSelect,
-        &[(0, 0), (4, 0), (0, 4)],
-        Ink::Primary,
-        NO,
-    );
+    drag(&mut d, Tool::FreeSelect, &[(0, 0), (4, 0), (0, 4)], Ink::Primary, NO);
     let copied = d.selected().unwrap();
-    assert_eq!(
-        (copied.px[0], copied.px[copied.px.len() - 1]),
-        (BLACK, TRANSPARENT)
-    );
+    assert_eq!((copied.px[0], copied.px[copied.px.len() - 1]), (BLACK, TRANSPARENT));
     d.crop();
     assert_eq!(d.img.px.last(), Some(&WHITE));
 }
@@ -615,10 +523,7 @@ fn a_click_inside_a_selection_on_a_clear_picture_leaves_it_bit_for_bit() {
         let before = d.img.clone();
         drag(&mut d, Tool::Select, &[(2, 1)], Ink::Primary, NO);
         assert!(d.sel.as_ref().is_some_and(|s| s.float.is_some()));
-        assert!(
-            !d.in_step(),
-            "opaque {opaque}: an unmoved pick-up is no change"
-        );
+        assert!(!d.in_step(), "opaque {opaque}: an unmoved pick-up is no change");
         d.finish();
         assert_eq!(d.img, before, "opaque {opaque}");
         assert!(!d.dirty && !d.hist.can_undo(), "opaque {opaque}");
@@ -632,23 +537,8 @@ fn a_sprite_moved_one_pixel_keeps_its_clear_pixels() {
     drag(&mut d, Tool::Select, &[(2, 1), (3, 1)], Ink::Primary, NO);
     assert!(d.in_step());
     d.finish();
-    assert_eq!(
-        d.img.px[6..12],
-        [
-            TRANSPARENT,
-            TRANSPARENT,
-            TRANSPARENT,
-            BLACK,
-            0x8000_0000,
-            WHITE
-        ]
-    );
-    assert!(
-        d.img.px[..6]
-            .iter()
-            .chain(&d.img.px[12..])
-            .all(|&p| p == TRANSPARENT)
-    );
+    assert_eq!(d.img.px[6..12], [TRANSPARENT, TRANSPARENT, TRANSPARENT, BLACK, 0x8000_0000, WHITE]);
+    assert!(d.img.px[..6].iter().chain(&d.img.px[12..]).all(|&p| p == TRANSPARENT));
     assert!(d.dirty);
     let moved = d.img.clone();
     assert!(d.undo());

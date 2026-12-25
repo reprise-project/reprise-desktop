@@ -394,12 +394,7 @@ pub fn meter_rect(lb: &ListBox, lay: &Layout, i: usize) -> Option<Rect> {
     let row = row_rect(lb, lay, i);
     let x = lay.inner.right() - lay.text.len(METER_RIGHT) - peakmeter::WIDTH;
     let dy = lay.text.len(METER_DY);
-    Some(Rect::new(
-        x,
-        row.y + dy,
-        peakmeter::WIDTH,
-        row.height - 2 * dy,
-    ))
+    Some(Rect::new(x, row.y + dy, peakmeter::WIDTH, row.height - 2 * dy))
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -415,12 +410,7 @@ pub fn check_box(lb: &ListBox, lay: &Layout, i: usize) -> Option<Rect> {
         return None;
     }
     let y = row_rect(lb, lay, i).y + check_dy(lay) + centred_dy(lb, lay, i);
-    Some(Rect::new(
-        lay.inner.x + lay.text.len(CHECK_X),
-        y,
-        lay.check,
-        lay.check,
-    ))
+    Some(Rect::new(lay.inner.x + lay.text.len(CHECK_X), y, lay.check, lay.check))
 }
 
 /// A check box's top from its row's: centred as at 100% however much the row and the box grew.
@@ -434,16 +424,12 @@ fn centred_dy(lb: &ListBox, lay: &Layout, i: usize) -> i32 {
 }
 
 pub fn scroll_parts(lb: &ListBox, lay: &Layout) -> Option<ScrollParts> {
-    lay.scrollbar
-        .map(|sb| lb.at(lay.visible).parts(sb, lay.thumb_min))
+    lay.scrollbar.map(|sb| lb.at(lay.visible).parts(sb, lay.thumb_min))
 }
 
 pub fn hit(lb: &ListBox, lay: &Layout, x: i32, y: i32) -> Option<Hit> {
     if let Some(sb) = lay.scrollbar.filter(|sb| sb.contains(x, y)) {
-        return lb
-            .at(lay.visible)
-            .hit(sb, lay.thumb_min, x, y)
-            .map(Hit::Bar);
+        return lb.at(lay.visible).hit(sb, lay.thumb_min, x, y).map(Hit::Bar);
     }
     if !lay.inner.contains(x, y) {
         return None;
@@ -471,17 +457,11 @@ impl Hit {
 
 /// `grab` is how far below the thumb's top it was grabbed.
 pub fn top_at(lb: &ListBox, lay: &Layout, y: i32, grab: i32) -> usize {
-    lay.scrollbar.map_or(lb.top, |sb| {
-        lb.at(lay.visible).top_at(sb, lay.thumb_min, y, grab)
-    })
+    lay.scrollbar.map_or(lb.top, |sb| lb.at(lay.visible).top_at(sb, lay.thumb_min, y, grab))
 }
 
 fn icon_x(lb: &ListBox, lay: &Layout) -> i32 {
-    if lb.checks.is_empty() {
-        ICON_X
-    } else {
-        lay.text.len(CHECK_TEXT_X)
-    }
+    if lb.checks.is_empty() { ICON_X } else { lay.text.len(CHECK_TEXT_X) }
 }
 
 /// Only a list given icons leaves room for them and widens that room with the text.
@@ -550,14 +530,7 @@ pub fn cut_rows<I: Borrow<Canvas>>(
     (lb.top..lb.items.len())
         .take_while(|&i| row_rect(lb, lay, i).y < lay.inner.bottom())
         .filter(|&i| !lb.is_heading(i))
-        .filter(|&i| {
-            text.cuts(
-                &lb.items[i],
-                row_room(lb, lay, icons, i, room, s),
-                false,
-                px,
-            )
-        })
+        .filter(|&i| text.cuts(&lb.items[i], row_room(lb, lay, icons, i, room, s), false, px))
         .collect()
 }
 
@@ -742,8 +715,7 @@ pub fn draw_focused<I: Borrow<Canvas>>(
         }
         // A partly shown row keeps the baseline of a whole one; only the clip shrinks.
         let tr = Rect::new(tx, ly, (inner.right() - tx).max(0), line_h);
-        text.pinned(label.lang)
-            .draw_clipped(c, tr, row, &label.text, false, fg, Align::Left, px);
+        text.pinned(label.lang).draw_clipped(c, tr, row, &label.text, false, fg, Align::Left, px);
         if mark.ring && !boxed {
             draw_focus_ring(c, p, band, fg);
         }
@@ -870,9 +842,7 @@ pub fn access(
 pub(crate) fn span_group(tree: &mut Tree, g: NodeId, under: Vec<NodeId>) {
     let span = (under.iter())
         .filter_map(|&id| tree.get(id)?.bounds())
-        .fold(tree.get(g).and_then(|n| n.bounds()), |u, b| {
-            Some(u.map_or(b, |u| u.union(b)))
-        });
+        .fold(tree.get(g).and_then(|n| n.bounds()), |u, b| Some(u.map_or(b, |u| u.union(b))));
     if let Some(n) = tree.get_mut(g) {
         if let Some(b) = span {
             n.set_bounds(b);
@@ -966,10 +936,7 @@ mod tests {
             c
         };
         assert!(drawn("jo", false) == drawn("al", false), "no end is kept");
-        assert!(
-            drawn("jo", true) != drawn("al", true),
-            "the user name shows"
-        );
+        assert!(drawn("jo", true) != drawn("al", true), "the user name shows");
     }
 
     #[test]
@@ -986,21 +953,11 @@ mod tests {
             let l = layout(&lb, Rect::new(0, 0, 200, 80), &ControlMetrics::CLASSIC);
             let mut tree = Tree::window("List", (200, 80));
             access(&lb, &l, &mut tree, ROOT, "list");
-            let n = tree
-                .get(tree.find(Role::ListBoxOption, "Item 1").unwrap())
-                .unwrap();
-            (
-                n.is_disabled(),
-                n.supports_action(Action::Click),
-                n.toggled(),
-            )
+            let n = tree.get(tree.find(Role::ListBoxOption, "Item 1").unwrap()).unwrap();
+            (n.is_disabled(), n.supports_action(Action::Click), n.toggled())
         };
         assert_eq!(read(false), (false, true, Some(Toggled::True)), "dimmed");
-        assert_eq!(
-            read(true),
-            (true, false, Some(Toggled::True)),
-            "unavailable"
-        );
+        assert_eq!(read(true), (true, false, Some(Toggled::True)), "unavailable");
     }
 
     #[test]
@@ -1023,9 +980,7 @@ mod tests {
         assert_eq!(hit(&end, &l, 285, 280), Some(Hit::Bar(BarHit::PageBack)));
         let short = ListBox::new(names(3), None);
         assert!(
-            layout(&short, Rect::new(0, 0, 100, 100), &ControlMetrics::CLASSIC)
-                .scrollbar
-                .is_none()
+            layout(&short, Rect::new(0, 0, 100, 100), &ControlMetrics::CLASSIC).scrollbar.is_none()
         );
     }
 
@@ -1060,14 +1015,7 @@ mod tests {
     /// The second `w`, typed apart, wraps round to Write.
     #[test]
     fn a_letter_jumps_to_the_next_row_starting_with_it() {
-        let rows = [
-            "Write",
-            "Other Programs:",
-            "Image Viewer",
-            "Notepad",
-            "Draw",
-            "Web Browser",
-        ];
+        let rows = ["Write", "Other Programs:", "Image Viewer", "Notepad", "Draw", "Web Browser"];
 
         let mut lb = ListBox::new(rows.iter().map(|s| s.to_string()).collect(), Some(1));
         assert_eq!(lb.jump('w', 3), Some(true));
@@ -1112,23 +1060,10 @@ mod tests {
         let frame = Rect::new(24, 257, 271, 113);
         let l = layout(&lb, frame, &ControlMetrics::CLASSIC);
         let mut c = Canvas::new(320, 400);
-        draw(
-            &mut c,
-            &text,
-            &classic_paint(cs, 1),
-            &lb,
-            &l,
-            &[None::<Canvas>, None],
-            None,
-            11,
-        );
+        draw(&mut c, &text, &classic_paint(cs, 1), &lb, &l, &[None::<Canvas>, None], None, 11);
         assert_eq!(c.get(24, 257), cs.button_shadow.argb());
         assert_eq!(c.get(26, 259), cs.window.argb());
-        assert_eq!(
-            c.get(46, 259),
-            cs.hilight.argb(),
-            "highlight from text x - 2"
-        );
+        assert_eq!(c.get(46, 259), cs.hilight.argb(), "highlight from text x - 2");
         assert_eq!(c.get(46, 275), cs.hilight.argb(), "17 rows tall");
         assert_eq!(c.get(46, 276), cs.window.argb());
         assert_eq!(c.get(45, 265), cs.window.argb());
@@ -1157,15 +1092,8 @@ mod tests {
                 .filter(|&(x, y)| c.get(x, y) != cs.window.argb())
                 .collect::<Vec<_>>()
         };
-        assert!(
-            !ink(&whole).is_empty(),
-            "the second row has ink in its top 9 px"
-        );
-        assert_eq!(
-            ink(&cut),
-            ink(&whole),
-            "the cut row shows the whole row's top 9 px"
-        );
+        assert!(!ink(&whole).is_empty(), "the second row has ink in its top 9 px");
+        assert_eq!(ink(&cut), ink(&whole), "the cut row shows the whole row's top 9 px");
     }
 
     #[test]
@@ -1181,16 +1109,7 @@ mod tests {
         assert_eq!(hit(&lb, &l, 11, 25), Some(Hit::Check(1)));
         assert_eq!(hit(&lb, &l, 60, 25), Some(Hit::Row(1)));
         let mut c = Canvas::new(150, 60);
-        draw(
-            &mut c,
-            &text,
-            &classic_paint(cs, 1),
-            &lb,
-            &l,
-            NO_ICONS,
-            None,
-            11,
-        );
+        draw(&mut c, &text, &classic_paint(cs, 1), &lb, &l, NO_ICONS, None, 11);
         let ink = cs.window_text.argb();
         for (x, y) in [(8, 4), (9, 5), (20, 16), (19, 15)] {
             assert_eq!(c.get(x, y), ink, "({x}, {y}): the 2 px frame");
@@ -1202,16 +1121,10 @@ mod tests {
                 .filter(|&(x, y)| c.get(x, y) == ink)
                 .count()
         };
-        assert!(
-            ticked(Rect::new(8, 4, 13, 13)) > 0,
-            "the first row is ticked"
-        );
+        assert!(ticked(Rect::new(8, 4, 13, 13)) > 0, "the first row is ticked");
         assert_eq!(ticked(Rect::new(8, 21, 13, 13)), 0, "the second is clear");
         let label = (0..150).find(|&x| (4..17).any(|y| c.get(x, y) == ink && x > 21));
-        assert!(
-            label.is_some_and(|x| x >= 2 + 25),
-            "the label 25 px in: {label:?}"
-        );
+        assert!(label.is_some_and(|x| x >= 2 + 25), "the label 25 px in: {label:?}");
     }
 
     #[test]
@@ -1226,16 +1139,7 @@ mod tests {
         icon.fill_rect(Rect::new(0, 0, 16, 16), Color::rgb(0, 128, 0));
         let mut c = Canvas::new(150, 60);
         let icons = [Some(icon), None];
-        draw(
-            &mut c,
-            &text,
-            &classic_paint(cs, 1),
-            &lb,
-            &l,
-            &icons,
-            None,
-            11,
-        );
+        draw(&mut c, &text, &classic_paint(cs, 1), &lb, &l, &icons, None, 11);
         let green = Color::rgb(0, 128, 0).argb();
         assert_eq!(c.get(2 + 25, 2), green, "the icon 25 px in");
         assert_eq!(c.get(2 + 25 + 15, 17), green, "16 px square");
@@ -1266,16 +1170,7 @@ mod tests {
         assert_eq!(text_x(&lb, &l, NO_ICONS), ICON_X, "no room kept for icons");
         let mut c = Canvas::new(100, 40);
         let ((), cut) = crate::pins::shortened_text(|| {
-            draw(
-                &mut c,
-                &text,
-                &classic_paint(&theme.colors, 1),
-                &lb,
-                &l,
-                NO_ICONS,
-                None,
-                11,
-            )
+            draw(&mut c, &text, &classic_paint(&theme.colors, 1), &lb, &l, NO_ICONS, None, 11)
         });
         let cut: Vec<_> = cut.iter().map(|c| c.text.as_str()).collect();
         assert_eq!(cut, [long], "only the long label is shortened");
@@ -1290,30 +1185,15 @@ mod tests {
         lb.greyed = vec![false, true];
         let l = layout(&lb, Rect::new(0, 0, 120, 40), &ControlMetrics::CLASSIC);
         let mut c = Canvas::new(120, 40);
-        draw(
-            &mut c,
-            &text,
-            &classic_paint(cs, 1),
-            &lb,
-            &l,
-            NO_ICONS,
-            None,
-            11,
-        );
+        draw(&mut c, &text, &classic_paint(cs, 1), &lb, &l, NO_ICONS, None, 11);
         let x = l.inner.x + text_x(&lb, &l, NO_ICONS);
         let row = |i: i32| Rect::new(x, l.inner.y + i * ROW_H, 60, ROW_H);
         let inks = |r: Rect, col: Color| {
             (r.y..r.bottom()).any(|y| (r.x..r.right()).any(|x| c.get(x, y) == col.argb()))
         };
-        assert!(
-            inks(row(1), cs.gray_text),
-            "the greyed row inks in gray_text"
-        );
+        assert!(inks(row(1), cs.gray_text), "the greyed row inks in gray_text");
         assert!(!inks(row(1), cs.button_text), "and not in button_text");
-        assert!(
-            inks(row(0), cs.hilight_text),
-            "the selected row keeps the highlight"
-        );
+        assert!(inks(row(0), cs.hilight_text), "the selected row keeps the highlight");
     }
 
     #[test]
@@ -1328,26 +1208,13 @@ mod tests {
         };
         let l = layout(&lb, Rect::new(0, 0, 120, 40), &ControlMetrics::CLASSIC);
         let mut c = Canvas::new(120, 40);
-        draw(
-            &mut c,
-            &text,
-            &classic_paint(cs, 1),
-            &lb,
-            &l,
-            NO_ICONS,
-            None,
-            11,
-        );
+        draw(&mut c, &text, &classic_paint(cs, 1), &lb, &l, NO_ICONS, None, 11);
         let x = l.inner.x + text_x(&lb, &l, NO_ICONS);
         let row = |i: i32| Rect::new(x - 2, l.inner.y + i * ROW_H, 60, ROW_H);
         let inks = |r: Rect, col: Color| {
             (r.y..r.bottom()).any(|y| (r.x..r.right()).any(|x| c.get(x, y) == col.argb()))
         };
-        assert_eq!(
-            c.get(l.inner.x, l.inner.y),
-            cs.button_face.argb(),
-            "the face fills it"
-        );
+        assert_eq!(c.get(l.inner.x, l.inner.y), cs.button_face.argb(), "the face fills it");
         for i in [0, 1] {
             assert!(inks(row(i), cs.gray_text), "row {i} inks in gray_text");
             assert!(!inks(row(i), cs.hilight), "row {i} shows no highlight");
@@ -1357,9 +1224,7 @@ mod tests {
         access(&lb, &l, &mut tree, ROOT, "list");
         let list = tree.nodes().find(|(_, n)| n.role() == Role::ListBox);
         assert!(list.unwrap().1.is_disabled(), "the list reads disabled");
-        let login = tree
-            .get(tree.find(Role::ListBoxOption, "Login").unwrap())
-            .unwrap();
+        let login = tree.get(tree.find(Role::ListBoxOption, "Login").unwrap()).unwrap();
         assert!(login.is_disabled(), "and so does each row");
         assert!(!login.supports_action(accesskit::Action::Click));
     }
@@ -1370,44 +1235,20 @@ mod tests {
         let text = TextRenderer::load(&FontConfig::default());
         let cs = &theme.colors;
         let bar = |enabled: bool| {
-            let lb = ListBox {
-                enabled,
-                ..ListBox::new(names(10), Some(0))
-            };
+            let lb = ListBox { enabled, ..ListBox::new(names(10), Some(0)) };
             let l = layout(&lb, Rect::new(0, 0, 120, 60), &ControlMetrics::CLASSIC);
             let mut c = Canvas::new(120, 60);
-            draw(
-                &mut c,
-                &text,
-                &classic_paint(cs, 1),
-                &lb,
-                &l,
-                NO_ICONS,
-                None,
-                11,
-            );
+            draw(&mut c, &text, &classic_paint(cs, 1), &lb, &l, NO_ICONS, None, 11);
             let sb = l.scrollbar.expect("ten rows overflow the list");
             let up = Rect::new(sb.x + 3, sb.y + 3, sb.width - 6, sb.width - 6);
             let track = Rect::new(sb.x, sb.y + sb.width, sb.width, sb.height - 2 * sb.width);
             let inks = |r: Rect, col: Color| {
                 (r.y..r.bottom()).any(|y| (r.x..r.right()).any(|x| c.get(x, y) == col.argb()))
             };
-            (
-                inks(up, cs.gray_text),
-                inks(up, cs.button_text),
-                inks(track, cs.button_dk_shadow),
-            )
+            (inks(up, cs.gray_text), inks(up, cs.button_text), inks(track, cs.button_dk_shadow))
         };
-        assert_eq!(
-            bar(true),
-            (false, true, true),
-            "a live bar: black arrows and a thumb"
-        );
-        assert_eq!(
-            bar(false),
-            (true, false, false),
-            "a greyed bar: gray_text arrows and no thumb"
-        );
+        assert_eq!(bar(true), (false, true, true), "a live bar: black arrows and a thumb");
+        assert_eq!(bar(false), (true, false, false), "a greyed bar: gray_text arrows and no thumb");
     }
 
     #[test]
@@ -1419,16 +1260,7 @@ mod tests {
         lb.detail = vec!["~/Documents".into()];
         let l = layout(&lb, Rect::new(0, 0, 300, 21), &ControlMetrics::CLASSIC);
         let mut c = Canvas::new(300, 21);
-        draw(
-            &mut c,
-            &text,
-            &classic_paint(cs, 1),
-            &lb,
-            &l,
-            NO_ICONS,
-            None,
-            11,
-        );
+        draw(&mut c, &text, &classic_paint(cs, 1), &lb, &l, NO_ICONS, None, 11);
         let tw = text.measure("notes.txt", false, 11);
         let dx = l.inner.x + text_x(&lb, &l, NO_ICONS) + tw + DETAIL_GAP;
         let r = Rect::new(dx, l.inner.y, 80, ROW_H);
@@ -1453,36 +1285,18 @@ mod tests {
         let mut got = Vec::new();
         for (mode, on_box) in [
             (crate::glass::Mode::Light, None),
-            (
-                crate::glass::Mode::Dark,
-                Some(crate::glass::DARK_DIMMED_ON_SELECTION),
-            ),
+            (crate::glass::Mode::Dark, Some(crate::glass::DARK_DIMMED_ON_SELECTION)),
         ] {
-            let g = crate::glass::Settings {
-                mode,
-                ..Default::default()
-            };
+            let g = crate::glass::Settings { mode, ..Default::default() };
             let base =
                 crate::interfaces::theme_with(Interface::Glass, Default::default(), false, &g);
             let l = layout(&lb, Rect::new(0, 0, 300, 40), &base.controls());
             for (active, s) in [true, false].into_iter().flat_map(|a| [(a, 1), (a, 2)]) {
                 let theme = base.scaled(s);
                 let text = TextRenderer::load(&theme.fonts);
-                let p = Paint {
-                    active,
-                    ..theme.paint()
-                };
+                let p = Paint { active, ..theme.paint() };
                 let mut c = Canvas::new(300 * s as u32, 40 * s as u32);
-                draw(
-                    &mut c,
-                    &text,
-                    &p,
-                    &lb,
-                    &l,
-                    NO_ICONS,
-                    None,
-                    theme.fonts.size_px,
-                );
+                draw(&mut c, &text, &p, &lb, &l, NO_ICONS, None, theme.fonts.size_px);
                 let at = format!("{mode:?} active {active} scale {s}");
                 got.push((at.clone(), crate::pins::fnv(&c)));
                 let dx = l.inner.x + text_x(&lb, &l, NO_ICONS) + DETAIL_GAP;
@@ -1512,14 +1326,8 @@ mod tests {
                         );
                     }
                     None => {
-                        assert!(
-                            keeps_grey(detail(0)),
-                            "{at}: the selected row keeps gray_text"
-                        );
-                        assert!(
-                            keeps_grey(detail(1)),
-                            "{at}: a row off the box keeps gray_text"
-                        );
+                        assert!(keeps_grey(detail(0)), "{at}: the selected row keeps gray_text");
+                        assert!(keeps_grey(detail(1)), "{at}: a row off the box keeps gray_text");
                     }
                 }
             }
@@ -1538,13 +1346,9 @@ mod tests {
             detail: ["1.24 MB", "340 KB", "0 bytes"].map(String::from).to_vec(),
             detail_right: true,
             ..ListBox::new(
-                [
-                    "Recycle Bin",
-                    "Thumbnails kept for every picture folder",
-                    "Crash dumps",
-                ]
-                .map(String::from)
-                .to_vec(),
+                ["Recycle Bin", "Thumbnails kept for every picture folder", "Crash dumps"]
+                    .map(String::from)
+                    .to_vec(),
                 Some(1),
             )
         };
@@ -1616,16 +1420,7 @@ mod tests {
         };
         let lay = layout(&lb, Rect::new(0, 0, 120, 21), &ControlMetrics::CLASSIC);
         let mut c = Canvas::new(120, 21);
-        draw(
-            &mut c,
-            &text,
-            &classic_paint(cs, 1),
-            &lb,
-            &lay,
-            NO_ICONS,
-            None,
-            11,
-        );
+        draw(&mut c, &text, &classic_paint(cs, 1), &lb, &lay, NO_ICONS, None, 11);
         let tx = lay.inner.x + text_x(&lb, &lay, NO_ICONS);
         let half = tx + (lay.inner.right() - 2 - tx) / 2;
         let inked = |xs: std::ops::Range<i32>| {
@@ -1643,32 +1438,18 @@ mod tests {
     fn tall_rows_set_the_detail_under_the_label_and_a_meter_at_the_end() {
         use crate::interface::Interface;
         crate::pins::fonts();
-        let on = |level| {
-            Some(PeakMeter {
-                level,
-                hold: None,
-                enabled: true,
-            })
-        };
+        let on = |level| Some(PeakMeter { level, hold: None, enabled: true });
         let lb = ListBox {
             tall: true,
-            detail: ["Default Device", "Ready", "Disabled"]
-                .map(String::from)
-                .to_vec(),
+            detail: ["Default Device", "Ready", "Disabled"].map(String::from).to_vec(),
             greyed: vec![false, false, true],
             meters: vec![
                 on(0.6),
                 on(0.0),
-                Some(PeakMeter {
-                    level: 0.0,
-                    hold: None,
-                    enabled: false,
-                }),
+                Some(PeakMeter { level: 0.0, hold: None, enabled: false }),
             ],
             ..ListBox::new(
-                ["Speakers", "HDMI Output", "USB Headset"]
-                    .map(String::from)
-                    .to_vec(),
+                ["Speakers", "HDMI Output", "USB Headset"].map(String::from).to_vec(),
                 Some(0),
             )
         };
@@ -1682,12 +1463,7 @@ mod tests {
             assert_eq!((lay.row_h, lay.icon, lay.visible), (TALL_ROW_H, 32, 3));
             assert_eq!(
                 meter_rect(&lb, &lay, 1),
-                Some(Rect::new(
-                    298 - 4 - peakmeter::WIDTH,
-                    2 + TALL_ROW_H + 3,
-                    9,
-                    30
-                )),
+                Some(Rect::new(298 - 4 - peakmeter::WIDTH, 2 + TALL_ROW_H + 3, 9, 30)),
                 "{interface:?}"
             );
             assert_eq!(tall_meter_light(&cm), 30 - 4, "inside the meter's frame");
@@ -1721,10 +1497,7 @@ mod tests {
                 let at = format!("{interface:?} scale {s}");
                 assert!(inked(&no_label, top), "{at}: the label in the top half");
                 assert!(!inked(&no_label, top + half), "{at}: no label below");
-                assert!(
-                    inked(&no_detail, top + half),
-                    "{at}: the detail in the bottom half"
-                );
+                assert!(inked(&no_detail, top + half), "{at}: the detail in the bottom half");
                 assert!(!inked(&no_detail, top), "{at}: no detail above");
                 got.push((at, crate::pins::fnv(&c)));
             }
@@ -1824,14 +1597,7 @@ mod tests {
             }
         }
         assert_eq!(cut, Vec::new(), "(look, list, text size, scale, line)");
-        let at = |skip| {
-            sizes
-                .iter()
-                .skip(skip)
-                .step_by(5)
-                .copied()
-                .collect::<Vec<i32>>()
-        };
+        let at = |skip| sizes.iter().skip(skip).step_by(5).copied().collect::<Vec<i32>>();
         assert_eq!(at(0), vec![16; 3], "16 px at 100% in every look");
         assert_eq!(at(4), vec![32; 3], "32 px at 200%");
         crate::pins::check("controls/listbox_icons_200", &hashes);
@@ -1840,17 +1606,11 @@ mod tests {
     /// P and Q are 3 rows high, the box six.
     fn mixed() -> (ListBox, Layout) {
         let mut lb = ListBox::new(
-            ["a", "P", "b", "c", "Q", "d", "e", "f"]
-                .map(String::from)
-                .to_vec(),
+            ["a", "P", "b", "c", "Q", "d", "e", "f"].map(String::from).to_vec(),
             Some(0),
         );
         lb.spans = vec![1, 3, 1, 1, 3, 1, 1, 1];
-        let lay = layout(
-            &lb,
-            Rect::new(0, 0, 200, 6 * ROW_H + 4),
-            &ControlMetrics::CLASSIC,
-        );
+        let lay = layout(&lb, Rect::new(0, 0, 200, 6 * ROW_H + 4), &ControlMetrics::CLASSIC);
         (lb, lay)
     }
 
@@ -1859,10 +1619,7 @@ mod tests {
         let (lb, lay) = mixed();
         assert_eq!(lay.visible, 6);
         assert!(lay.scrollbar.is_some(), "12 rows of height overflow 6");
-        assert_eq!(
-            row_rect(&lb, &lay, 1),
-            Rect::new(2, 2 + ROW_H, 180, 3 * ROW_H)
-        );
+        assert_eq!(row_rect(&lb, &lay, 1), Rect::new(2, 2 + ROW_H, 180, 3 * ROW_H));
         assert_eq!(row_rect(&lb, &lay, 2).y, 2 + 4 * ROW_H);
         assert_eq!(hit(&lb, &lay, 50, 2 + 4 * ROW_H - 1), Some(Hit::Row(1)));
         assert_eq!(hit(&lb, &lay, 50, 2 + ROW_H), Some(Hit::Row(1)));
@@ -1875,27 +1632,15 @@ mod tests {
     fn page_down_moves_by_the_boxs_height_past_tall_rows() {
         let (mut lb, lay) = mixed();
         assert!(lb.page(true, lay.visible));
-        assert_eq!(
-            (lb.selected, lb.top),
-            (Some(3), 0),
-            "c's top is 5 rows below a's"
-        );
+        assert_eq!((lb.selected, lb.top), (Some(3), 0), "c's top is 5 rows below a's");
         assert!(lb.page(true, lay.visible));
-        assert_eq!(
-            (lb.selected, lb.top),
-            (Some(6), 3),
-            "e, scrolled to show c through e"
-        );
+        assert_eq!((lb.selected, lb.top), (Some(6), 3), "e, scrolled to show c through e");
         assert!(lb.page(false, lay.visible));
         assert_eq!((lb.selected, lb.top), (Some(3), 3));
         lb.select(1, lay.visible);
         lb.spans[1] = 6;
         assert!(lb.page(true, lay.visible));
-        assert_eq!(
-            lb.selected,
-            Some(2),
-            "a row taller than the reach still moves one row"
-        );
+        assert_eq!(lb.selected, Some(2), "a row taller than the reach still moves one row");
         let mut flat = ListBox::new(names(20), Some(0));
         flat.spans = vec![1; 20];
         let mut plain = ListBox::new(names(20), Some(0));
@@ -1925,11 +1670,7 @@ mod tests {
             tree.get(row).unwrap().bounds().unwrap()
         };
         let q = bounds("Q");
-        assert_eq!(
-            (q.y0, q.y1),
-            (2.0, 2.0 + 3.0 * ROW_H as f64),
-            "Q's bounds are its row"
-        );
+        assert_eq!((q.y0, q.y1), (2.0, 2.0 + 3.0 * ROW_H as f64), "Q's bounds are its row");
         assert_eq!(bounds("d").y0, 2.0 + 3.0 * ROW_H as f64);
     }
 
@@ -1939,14 +1680,9 @@ mod tests {
         crate::pins::fonts();
         const INK: u32 = 0xFF12_3456;
         let mut lb = ListBox::new(
-            [
-                "notes.txt",
-                "Image, 1600x1200",
-                "hello world",
-                "Image, 1920x1080",
-            ]
-            .map(String::from)
-            .to_vec(),
+            ["notes.txt", "Image, 1600x1200", "hello world", "Image, 1920x1080"]
+                .map(String::from)
+                .to_vec(),
             Some(1),
         );
         lb.spans = vec![1, 3, 1, 3];
@@ -1987,10 +1723,8 @@ mod tests {
                         .filter(|&(x, y)| c.pixels[(y * frame.width * s + x) as usize] == INK)
                         .collect();
                     assert_eq!(inked.len(), (w * h * s * s) as usize, "{at} row {i}: whole");
-                    let corner = (
-                        row.x + 3 * s + (pw - w) * s / 2,
-                        row.y + 2 * s + (ph - h) * s / 2,
-                    );
+                    let corner =
+                        (row.x + 3 * s + (pw - w) * s / 2, row.y + 2 * s + (ph - h) * s / 2);
                     assert_eq!(inked[0], corner, "{at} row {i}: centred in its cell");
                     let tx = row.x + (3 + pw + PICTURE_GAP) * s;
                     let label: Vec<i32> = (row.y..row.bottom())
@@ -2068,11 +1802,7 @@ mod tests {
         lb.step(i64::MAX / 2, 4);
         assert_eq!((lb.selected, lb.top), (Some(13), 10));
         lb.step(i64::MIN / 2, 4);
-        assert_eq!(
-            (lb.selected, lb.top),
-            (Some(1), 0),
-            "Home shows the heading"
-        );
+        assert_eq!((lb.selected, lb.top), (Some(1), 0), "Home shows the heading");
     }
 
     #[test]

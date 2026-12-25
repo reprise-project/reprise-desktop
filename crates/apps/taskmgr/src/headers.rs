@@ -40,10 +40,7 @@ impl TaskMgr {
             return;
         };
         let mut widths: Vec<(PickCol, i32)> = match self.list_columns(page) {
-            Some(list) => before
-                .into_iter()
-                .zip(list.iter().map(|c| c.width))
-                .collect(),
+            Some(list) => before.into_iter().zip(list.iter().map(|c| c.width)).collect(),
             None => Vec::new(),
         };
         // Processes and Services read the widths the user set back as they show their columns.
@@ -162,10 +159,7 @@ impl TaskMgr {
         self.note_widths();
         // The list's filling column ([`TaskMgr::fit_lists`]) takes up the change.
         self.refit = true;
-        Reply {
-            redraw: fitted == Some(true),
-            ..Reply::none()
-        }
+        Reply { redraw: fitted == Some(true), ..Reply::none() }
     }
 }
 

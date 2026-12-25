@@ -29,11 +29,7 @@ pub fn robots_moves(opened: [CheckState; 2], chosen: [CheckState; 2]) -> [Option
 }
 
 pub fn advanced_size(subject: Subject) -> (i32, i32) {
-    if subject.reaches_folders() {
-        (378, 285)
-    } else {
-        (378, 263)
-    }
+    if subject.reaches_folders() { (378, 285) } else { (378, 263) }
 }
 
 struct AdvancedGrid {
@@ -82,11 +78,7 @@ pub fn advanced_form(
     u: TextUnits,
 ) -> Form {
     let is_dir = subject.reaches_folders();
-    let (grid, what) = if is_dir {
-        (&FOLDER_ADVANCED, "folder")
-    } else {
-        (&FILE_ADVANCED, "file")
-    };
+    let (grid, what) = if is_dir { (&FOLDER_ADVANCED, "folder") } else { (&FILE_ADVANCED, "file") };
     let first = match subject {
         Subject::Set { has_dir: true } => {
             tr!("filesheet-attrs-choose-the-settings-you-want-for").to_string()
@@ -98,40 +90,23 @@ pub fn advanced_form(
         let asked = tr!("filesheet-attrs-subfolders-asked");
         lines.extend(crate::text::wrap(text, &asked, u.len(ADV_TEXT_W), px));
     }
-    let mut items = vec![Item::picture(
-        "icon",
-        Rect::new(ADV_ICON.0, ADV_ICON.1, ICON_PX, ICON_PX),
-        icon,
-    )];
+    let mut items =
+        vec![Item::picture("icon", Rect::new(ADV_ICON.0, ADV_ICON.1, ICON_PX, ICON_PX), icon)];
     const LINE_IDS: [&str; 3] = ["adv_l0", "adv_l1", "adv_l2"];
     for ((id, y), line) in LINE_IDS.iter().zip(grid.lines).zip(&lines) {
         items.push(Item::label_at(id, ADV_TEXT_X, *y, ADV_TEXT_W, &line.text).lang(line.lang));
     }
     let titles = [
-        (
-            ("adv_g0", "adv_gap0", "adv_t0"),
-            &tr!("filesheet-attrs-archive-and-index-attributes"),
-        ),
-        (
-            ("adv_g1", "adv_gap1", "adv_t1"),
-            &tr!("filesheet-attrs-compress-or-encrypt-attributes"),
-        ),
+        (("adv_g0", "adv_gap0", "adv_t0"), &tr!("filesheet-attrs-archive-and-index-attributes")),
+        (("adv_g1", "adv_gap1", "adv_t1"), &tr!("filesheet-attrs-compress-or-encrypt-attributes")),
     ];
     for (((id, gap, title_id), title), y) in titles.into_iter().zip(grid.groups) {
         // `Control::Group` would put the title a pixel further right, so the frame goes in untitled
         // and the title over the gap it leaves.
         let tw = u.design(text.measure(title, false, px));
         let tx = ADV_GROUP_X + ADV_TITLE_DX;
-        items.push(Item::group(
-            id,
-            Rect::new(ADV_GROUP_X, y, ADV_GROUP_W, ADV_GROUP_H),
-            "",
-        ));
-        items.push(Item::new(
-            gap,
-            Rect::new(tx - 2, y, tw + 4, 2),
-            Control::Blank,
-        ));
+        items.push(Item::group(id, Rect::new(ADV_GROUP_X, y, ADV_GROUP_W, ADV_GROUP_H), ""));
+        items.push(Item::new(gap, Rect::new(tx - 2, y, tw + 4, 2), Control::Blank));
         items.push(Item::group_title(title_id, tx, y + ADV_TITLE_DY, tw, title));
     }
     let labels = [
@@ -141,12 +116,7 @@ pub fn advanced_form(
         tr!("filesheet-attrs-encrypt-contents-to-secure-data").to_string(),
     ];
     const CHECK_IDS: [&str; 4] = [ADV_ARCHIVE, ADV_INDEX, "adv_compress", "adv_encrypt"];
-    for (k, ((id, y), label)) in CHECK_IDS
-        .into_iter()
-        .zip(grid.checks)
-        .zip(&labels)
-        .enumerate()
-    {
+    for (k, ((id, y), label)) in CHECK_IDS.into_iter().zip(grid.checks).zip(&labels).enumerate() {
         match robots.and_then(|r| r.get(k).copied()) {
             Some(state) => items.push(check(id, ADV_CHECK_X, y, label, state)),
             None => items.push(Item::check(id, ADV_CHECK_X, y, label).enabled(false)),
@@ -167,12 +137,7 @@ pub fn advanced_form(
     ));
     items.push(button(
         ADV_CANCEL,
-        Rect::new(
-            ADV_OK_X + BUTTON_W + BUTTON_GAP,
-            grid.buttons_y,
-            BUTTON_W,
-            BUTTON_H,
-        ),
+        Rect::new(ADV_OK_X + BUTTON_W + BUTTON_GAP, grid.buttons_y, BUTTON_W, BUTTON_H),
         &tr!("cancel"),
         true,
     ));
@@ -224,19 +189,10 @@ pub fn attr_form(verb: &str, subject: Subject, text: &TextRenderer, px: u32, u: 
     };
     let width = ATTR_SIZE.0 - ATTR_TEXT_X - ATTR_RIGHT;
     let mut items = vec![
-        Item::label_at(
-            "attr_intro",
-            ATTR_TEXT_X,
-            ATTR_INTRO_Y,
-            width,
-            &attr_intro(),
-        ),
+        Item::label_at("attr_intro", ATTR_TEXT_X, ATTR_INTRO_Y, width, &attr_intro()),
         Item::label_at("attr_verb", ATTR_CHANGE_X, ATTR_CHANGE_Y, width, verb),
     ];
-    for (i, line) in crate::text::wrap(text, &question, u.len(width), px)
-        .into_iter()
-        .enumerate()
-    {
+    for (i, line) in crate::text::wrap(text, &question, u.len(width), px).into_iter().enumerate() {
         items.push(
             Item::label_at(
                 if i == 0 { "attr_q0" } else { "attr_q1" },
@@ -248,18 +204,12 @@ pub fn attr_form(verb: &str, subject: Subject, text: &TextRenderer, px: u32, u: 
             .lang(line.lang),
         );
     }
-    for (i, (id, text)) in [(ATTR_ONLY, &labels[0]), (ATTR_TREE, &labels[1])]
-        .into_iter()
-        .enumerate()
+    for (i, (id, text)) in
+        [(ATTR_ONLY, &labels[0]), (ATTR_TREE, &labels[1])].into_iter().enumerate()
     {
         items.push(Item::new(
             id,
-            Rect::new(
-                ATTR_RADIO.0,
-                ATTR_RADIO.1 + i as i32 * ATTR_RADIO_PITCH,
-                RADIO_ROW,
-                CHECK,
-            ),
+            Rect::new(ATTR_RADIO.0, ATTR_RADIO.1 + i as i32 * ATTR_RADIO_PITCH, RADIO_ROW, CHECK),
             Control::Radio {
                 label: text.to_string(),
                 group: "attr",
@@ -278,12 +228,7 @@ pub fn attr_form(verb: &str, subject: Subject, text: &TextRenderer, px: u32, u: 
     ));
     items.push(button(
         ATTR_CANCEL,
-        Rect::new(
-            bx + BUTTON_W + BUTTON_GAP,
-            ATTR_BUTTON_Y,
-            BUTTON_W,
-            BUTTON_H,
-        ),
+        Rect::new(bx + BUTTON_W + BUTTON_GAP, ATTR_BUTTON_Y, BUTTON_W, BUTTON_H),
         &tr!("cancel"),
         true,
     ));
@@ -291,8 +236,5 @@ pub fn attr_form(verb: &str, subject: Subject, text: &TextRenderer, px: u32, u: 
 }
 
 pub fn attr_tree_picked(form: &Form) -> bool {
-    matches!(
-        form.item(ATTR_TREE).map(|i| &i.control),
-        Some(Control::Radio { checked: true, .. })
-    )
+    matches!(form.item(ATTR_TREE).map(|i| &i.control), Some(Control::Radio { checked: true, .. }))
 }

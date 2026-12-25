@@ -109,9 +109,5 @@ pub const MAX_POSITION: i32 = 1 << 24;
 /// An output scale as the compositor runs it: the nearest quarter step,
 /// clamped to 1..=4, 1 for anything that is not a number.
 pub fn quarter_scale(scale: f32) -> f32 {
-    if scale.is_finite() {
-        ((scale * 4.0).round() / 4.0).clamp(1.0, 4.0)
-    } else {
-        1.0
-    }
+    if scale.is_finite() { ((scale * 4.0).round() / 4.0).clamp(1.0, 4.0) } else { 1.0 }
 }

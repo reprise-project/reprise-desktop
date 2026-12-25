@@ -70,11 +70,7 @@ fn replace_file(
 
 /// A Yes on the prompt for what `seen` saw, with no file inside a merge answered.
 fn yes(seen: Option<Seen>) -> Option<Replacing> {
-    seen.map(|seen| Replacing {
-        seen,
-        files: BTreeMap::new(),
-        ..Default::default()
-    })
+    seen.map(|seen| Replacing { seen, files: BTreeMap::new(), ..Default::default() })
 }
 
 /// A Yes to All on the prompt for folder `dest` with `src` merging into it.
@@ -134,10 +130,7 @@ fn read_regular_nofollow_refuses_a_link_and_reads_a_file() {
     std::os::unix::fs::symlink(&file, &link).unwrap();
     assert!(read_regular_nofollow(&link, 10).is_err());
     assert_eq!(read_regular_nofollow(&file, 10).unwrap(), b"text");
-    assert_eq!(
-        read_regular_nofollow(&file, 3).unwrap_err().kind(),
-        io::ErrorKind::FileTooLarge
-    );
+    assert_eq!(read_regular_nofollow(&file, 3).unwrap_err().kind(), io::ErrorKind::FileTooLarge);
 }
 
 #[test]
@@ -151,21 +144,15 @@ fn create_new_numbered_skips_a_planted_symlink_and_a_taken_name() {
     io::Write::write_all(&mut f, b"new").unwrap();
     assert_eq!(path, t.path().join("Shot (3).png"));
     assert_eq!(fs::read_to_string(&victim).unwrap(), "keep");
-    assert_eq!(
-        fs::read_to_string(t.path().join("Shot (2).png")).unwrap(),
-        "older"
-    );
+    assert_eq!(fs::read_to_string(t.path().join("Shot (2).png")).unwrap(), "older");
     assert_eq!(fs::read_to_string(&path).unwrap(), "new");
 }
 
 #[test]
 fn a_link_landing_refuses_a_taken_name_and_moves_onto_a_free_one() {
     let t = tempfile::tempdir().unwrap();
-    let (tmp, taken, free) = (
-        t.path().join(".Shot.tmp"),
-        t.path().join("Shot.png"),
-        t.path().join("Shot (2).png"),
-    );
+    let (tmp, taken, free) =
+        (t.path().join(".Shot.tmp"), t.path().join("Shot.png"), t.path().join("Shot (2).png"));
     fs::write(&tmp, "new").unwrap();
     fs::write(&taken, "older").unwrap();
     let refused = link_over(&tmp, &taken).unwrap_err();
@@ -181,10 +168,7 @@ fn unique_path_numbers_a_name_whose_last_dot_is_not_an_extension() {
     let t = tempfile::tempdir().unwrap();
     fs::write(t.path().join("Mr. Smith"), "").unwrap();
     fs::write(t.path().join("a.txt"), "").unwrap();
-    assert_eq!(
-        unique_path(t.path(), "Mr. Smith"),
-        t.path().join("Mr. Smith (2)")
-    );
+    assert_eq!(unique_path(t.path(), "Mr. Smith"), t.path().join("Mr. Smith (2)"));
     assert_eq!(unique_path(t.path(), "a.txt"), t.path().join("a (2).txt"));
     assert_eq!(unique_path(t.path(), "b.txt"), t.path().join("b.txt"));
 }
@@ -222,24 +206,15 @@ fn shell_paths_quote_only_paths_a_shell_would_split_or_expand() {
         ]
         .join(" ")
     );
-    assert_eq!(
-        shell_paths([Path::new("/home/u/a\u{a0}b")]),
-        "'/home/u/a\u{a0}b'"
-    );
+    assert_eq!(shell_paths([Path::new("/home/u/a\u{a0}b")]), "'/home/u/a\u{a0}b'");
     assert_eq!(shell_paths(std::iter::empty()), "");
 }
 
 #[test]
 fn shell_paths_escape_control_characters_and_backslashes_inside_dollar_quotes() {
     assert_eq!(shell_paths([Path::new("/tmp/a\n$b")]), "$'/tmp/a\\012$b'");
-    assert_eq!(
-        shell_paths([Path::new("/tmp/\x1b[31m it's!")]),
-        "$'/tmp/\\033[31m it\\047s\\041'"
-    );
-    assert_eq!(
-        shell_paths([Path::new("/tmp/csi\u{9b}2J")]),
-        "$'/tmp/csi\\302\\2332J'"
-    );
+    assert_eq!(shell_paths([Path::new("/tmp/\x1b[31m it's!")]), "$'/tmp/\\033[31m it\\047s\\041'");
+    assert_eq!(shell_paths([Path::new("/tmp/csi\u{9b}2J")]), "$'/tmp/csi\\302\\2332J'");
     assert_eq!(
         shell_paths([Path::new("/tmp/a\\';id #")]),
         "$'/tmp/a\\134\\047;id #'",
@@ -268,15 +243,9 @@ fn shell_paths_reach_a_shell_as_one_literal_argument_each() {
         .args(["-c", &format!("printf '%s\\0' {line}")])
         .output()
         .unwrap();
-    let got: Vec<&[u8]> = out
-        .stdout
-        .split(|b| *b == 0)
-        .filter(|w| !w.is_empty())
-        .collect();
-    let want: Vec<Vec<u8>> = paths
-        .iter()
-        .map(|p| p.to_string_lossy().into_owned().into_bytes())
-        .collect();
+    let got: Vec<&[u8]> = out.stdout.split(|b| *b == 0).filter(|w| !w.is_empty()).collect();
+    let want: Vec<Vec<u8>> =
+        paths.iter().map(|p| p.to_string_lossy().into_owned().into_bytes()).collect();
     assert_eq!(got, want);
 }
 
@@ -321,16 +290,8 @@ fn put_in_moves_copies_and_names_a_copy_in_the_same_folder() {
         "x.txt"
     );
     assert!(b.join("x.txt").exists() && !a.join("x.txt").exists());
-    let name = put_in(
-        &b.join("x.txt"),
-        "x.txt",
-        false,
-        &b,
-        DropOp::Copy,
-        &["x.txt".into()],
-        &sc,
-    )
-    .unwrap();
+    let name =
+        put_in(&b.join("x.txt"), "x.txt", false, &b, DropOp::Copy, &["x.txt".into()], &sc).unwrap();
     assert_eq!(name, "Copy of x.txt");
     assert!(b.join("Copy of x.txt").exists());
 }
@@ -347,27 +308,11 @@ fn put_in_keeps_a_non_utf8_name() {
     fs::write(a.join(name), "hi").unwrap();
     let sc = |_: &str| None;
 
-    let moved = put_in(
-        &a.join(name),
-        "caf\u{fffd}.txt",
-        false,
-        &b,
-        DropOp::Move,
-        &[],
-        &sc,
-    );
+    let moved = put_in(&a.join(name), "caf\u{fffd}.txt", false, &b, DropOp::Move, &[], &sc);
     assert_eq!(moved.unwrap(), name);
     assert!(b.join(name).is_file());
 
-    let copied = put_in(
-        &b.join(name),
-        "caf\u{fffd}.txt",
-        false,
-        &c,
-        DropOp::Copy,
-        &[],
-        &sc,
-    );
+    let copied = put_in(&b.join(name), "caf\u{fffd}.txt", false, &c, DropOp::Copy, &[], &sc);
     assert_eq!(copied.unwrap(), name);
     assert!(c.join(name).is_file());
 
@@ -417,11 +362,7 @@ fn put_in_refuses_a_destination_inside_the_source() {
     let sc = |_: &str| Some(String::new());
     let before = fs::read_dir(&src).unwrap().count();
 
-    for dir in [
-        src.clone(),
-        deep.clone(),
-        src.join("2005").join("..").join("2005"),
-    ] {
+    for dir in [src.clone(), deep.clone(), src.join("2005").join("..").join("2005")] {
         for op in [DropOp::Copy, DropOp::Move] {
             let err = put_in(&src, "Reports", false, &dir, op, &[], &sc).unwrap_err();
             assert!(matches!(err, PutError::Subfolder), "{dir:?} {op:?}");
@@ -437,10 +378,7 @@ fn put_in_refuses_a_destination_inside_the_source() {
     // A folder copied beside itself is not its own subfolder.
     let away = t.path().join("elsewhere");
     fs::create_dir(&away).unwrap();
-    assert_eq!(
-        put_in(&src, "Reports", false, &away, DropOp::Copy, &[], &sc).unwrap(),
-        "Reports"
-    );
+    assert_eq!(put_in(&src, "Reports", false, &away, DropOp::Copy, &[], &sc).unwrap(), "Reports");
     assert!(away.join("Reports").join("x.txt").exists());
     assert!(
         put_in(&src, "Reports", false, &src, DropOp::Shortcut, &[], &|n| {
@@ -460,10 +398,7 @@ fn a_link_to_a_folder_goes_into_its_target_but_the_folder_does_not() {
     std::os::unix::fs::symlink(&src, &link).unwrap();
     let sc = |_: &str| Some(String::new());
 
-    assert_eq!(
-        put_in(&link, "Link", false, &src, DropOp::Copy, &[], &sc).unwrap(),
-        "Link"
-    );
+    assert_eq!(put_in(&link, "Link", false, &src, DropOp::Copy, &[], &sc).unwrap(), "Link");
     assert_eq!(fs::read_link(src.join("Link")).unwrap(), src);
     for dir in [link.clone(), link.join("2005")] {
         let err = put_in(&src, "Reports", false, &dir, DropOp::Move, &[], &sc).unwrap_err();
@@ -471,10 +406,7 @@ fn a_link_to_a_folder_goes_into_its_target_but_the_folder_does_not() {
     }
     assert!(src.is_dir());
 
-    assert_eq!(
-        put_in(&link, "Link", false, &deep, DropOp::Move, &[], &sc).unwrap(),
-        "Link"
-    );
+    assert_eq!(put_in(&link, "Link", false, &deep, DropOp::Move, &[], &sc).unwrap(), "Link");
     assert_eq!(fs::read_link(deep.join("Link")).unwrap(), src);
     assert!(fs::symlink_metadata(&link).is_err());
 }
@@ -613,16 +545,8 @@ fn a_merge_puts_a_file_answered_keep_both_beside_the_one_there() {
         let read = |p: &str| fs::read_to_string(dest.join("Reports/q1").join(p)).unwrap();
         assert_eq!(read("a.txt"), "old", "{op:?}: the file there stays");
         assert_eq!(read("a (2).txt"), "taken", "{op:?}");
-        assert_eq!(
-            read("a (3).txt"),
-            "new",
-            "{op:?}: the one coming in lands beside"
-        );
-        assert_eq!(
-            src.exists(),
-            op == DropOp::Copy,
-            "{op:?}: a move empties the source"
-        );
+        assert_eq!(read("a (3).txt"), "new", "{op:?}: the one coming in lands beside");
+        assert_eq!(src.exists(), op == DropOp::Copy, "{op:?}: a move empties the source");
     }
 }
 
@@ -650,10 +574,7 @@ fn a_merge_replaces_only_the_files_answered_yes() {
             seen: Seen::of(&dest.join("R")).unwrap(),
             files: [
                 (PathBuf::from("yes.txt"), seen("yes.txt")),
-                (
-                    PathBuf::from("renumbered.txt"),
-                    seen("renumbered.txt").renumbered(),
-                ),
+                (PathBuf::from("renumbered.txt"), seen("renumbered.txt").renumbered()),
                 (PathBuf::from("changed.txt"), seen("changed.txt")),
             ]
             .into_iter()
@@ -685,9 +606,8 @@ fn a_merge_replaces_only_the_files_answered_yes() {
             _ => Stayed::Nothing,
         };
         assert_eq!(landed.left.stayed, stayed, "{op:?}");
-        let named: Vec<_> = (landed.left.named.iter())
-            .map(|l| (l.path.to_str().unwrap(), l.why.clone()))
-            .collect();
+        let named: Vec<_> =
+            (landed.left.named.iter()).map(|l| (l.path.to_str().unwrap(), l.why.clone())).collect();
         let told = [("changed.txt", Why::Kept), ("q1/late.txt", Why::Taken)];
         assert_eq!(named, told, "{op:?}");
         let read = |p: &str| fs::read_to_string(dest.join("R").join(p)).unwrap();
@@ -783,10 +703,7 @@ fn a_merge_with_a_kind_mismatch_inside_changes_nothing() {
         assert!(err.is_occupied(), "{op:?}: {err}");
         let (_, text) = op.whole_failure("Reports", &err);
         assert!(text.contains("because of 'q1/deep' in it: "), "{text}");
-        assert_eq!(
-            fs::read_to_string(dest.join("Reports/same.txt")).unwrap(),
-            "old"
-        );
+        assert_eq!(fs::read_to_string(dest.join("Reports/same.txt")).unwrap(), "old");
         assert!(src.join("same.txt").exists());
     }
     fs::remove_file(src.join("q1/deep")).unwrap();
@@ -836,9 +753,8 @@ fn a_merge_never_replaces_a_file_with_a_link_to_it() {
         |file, link| fs::hard_link(file, link),
     ];
     let sc = |_: &str| None;
-    for (op, link) in [DropOp::Copy, DropOp::Move]
-        .into_iter()
-        .flat_map(|op| links.map(|link| (op, link)))
+    for (op, link) in
+        [DropOp::Copy, DropOp::Move].into_iter().flat_map(|op| links.map(|link| (op, link)))
     {
         let t = tempfile::tempdir().unwrap();
         let (src, dest) = (t.path().join("src/R"), t.path().join("dest"));
@@ -849,19 +765,7 @@ fn a_merge_never_replaces_a_file_with_a_link_to_it() {
         link(&dest.join("R/q1/x.txt"), &src.join("q1/x.txt")).unwrap();
         let put = |over: Option<Replacing>| {
             let (over, stop) = (over.as_ref(), &AtomicBool::new(false));
-            put_in_until(
-                &src,
-                "R",
-                false,
-                None,
-                &dest,
-                op,
-                &[],
-                &sc,
-                over,
-                None,
-                stop,
-            )
+            put_in_until(&src, "R", false, None, &dest, op, &[], &sc, over, None, stop)
         };
 
         // Linked after the question.
@@ -914,10 +818,7 @@ fn a_stale_answer_numbers_instead_of_replacing() {
         .unwrap();
         assert_eq!((name.to_str().unwrap(), replaced), (want, false));
     }
-    assert_eq!(
-        fs::read_to_string(b.join("x.txt")).unwrap(),
-        "another batch's"
-    );
+    assert_eq!(fs::read_to_string(b.join("x.txt")).unwrap(), "another batch's");
 }
 
 #[test]
@@ -936,16 +837,7 @@ fn a_merge_with_an_unreadable_folder_changes_nothing() {
     }
     let sc = |_: &str| None;
     let seen = Seen::of(&dest.join("R"));
-    let err = put_in_with(
-        &src,
-        "R",
-        false,
-        &dest,
-        DropOp::Copy,
-        &[],
-        &sc,
-        yes(seen).as_ref(),
-    );
+    let err = put_in_with(&src, "R", false, &dest, DropOp::Copy, &[], &sc, yes(seen).as_ref());
     fs::set_permissions(src.join("locked"), fs::Permissions::from_mode(0o755)).unwrap();
     assert!(matches!(err, Err(PutError::Io(_))));
     assert!(!dest.join("R/a.txt").exists(), "nothing was merged");
@@ -963,17 +855,8 @@ fn dangling_links_at_the_next_names_are_passed_over() {
     std::os::unix::fs::symlink(t.path().join("nowhere"), b.join("x (2).txt")).unwrap();
     let sc = |_: &str| None;
     let seen = Seen::of(&b.join("x.txt"));
-    put_in_with(
-        &a.join("x.txt"),
-        "x.txt",
-        false,
-        &b,
-        DropOp::Copy,
-        &[],
-        &sc,
-        yes(seen).as_ref(),
-    )
-    .unwrap();
+    put_in_with(&a.join("x.txt"), "x.txt", false, &b, DropOp::Copy, &[], &sc, yes(seen).as_ref())
+        .unwrap();
     assert_eq!(fs::read_to_string(b.join("x.txt")).unwrap(), "new");
     let name = put_in(&a.join("x.txt"), "x.txt", false, &b, DropOp::Move, &[], &sc).unwrap();
     assert_eq!(name, "x (3).txt");
@@ -1016,17 +899,11 @@ fn a_changed_target_is_swapped_back_and_numbered() {
             Ok(_) => panic!("expected to land numbered beside another job's file"),
             Err(e) => panic!("{e}"),
         }
-        assert_eq!(
-            fs::read_to_string(b.join("x.txt")).unwrap(),
-            "another job's"
-        );
+        assert_eq!(fs::read_to_string(b.join("x.txt")).unwrap(), "another job's");
         assert_eq!(fs::read_to_string(b.join(want)).unwrap(), "new");
     }
     assert!(!a.join("x.txt").exists(), "the move took its source");
-    let names: Vec<_> = fs::read_dir(&b)
-        .unwrap()
-        .map(|e| e.unwrap().file_name())
-        .collect();
+    let names: Vec<_> = fs::read_dir(&b).unwrap().map(|e| e.unwrap().file_name()).collect();
     assert_eq!(names.len(), 3, "no temporary file left: {names:?}");
 }
 
@@ -1059,11 +936,7 @@ fn a_failed_swap_back_keeps_both_files() {
         Err(e) => panic!("{e}"),
     }
     assert_eq!(fs::read_to_string(b.join("x.txt")).unwrap(), "new");
-    assert_eq!(
-        fs::read_dir(&b).unwrap().count(),
-        2,
-        "no temporary file left"
-    );
+    assert_eq!(fs::read_dir(&b).unwrap().count(), 2, "no temporary file left");
 }
 
 /// Copies `a/x.txt` ("new") over `b/x.txt` ("old") while that is `expect`, with the swap back made
@@ -1170,10 +1043,7 @@ fn a_swap_back_failure_moves_the_other_file_aside_on_a_second_try() {
         Ok(_) => panic!("expected the other file moved aside"),
         Err(e) => panic!("{e}"),
     }
-    assert_eq!(
-        fs::read_to_string(b.join("x (2).txt")).unwrap(),
-        "another job's"
-    );
+    assert_eq!(fs::read_to_string(b.join("x (2).txt")).unwrap(), "another job's");
 }
 
 #[test]
@@ -1191,15 +1061,8 @@ fn a_replace_by_move_whose_rename_crosses_mounts_refuses_a_stuck_original_before
     let writable = can_write(&a);
     let from = fs::metadata(&src).unwrap();
     crate::trash::CROSS_MOUNTS.set(true);
-    let replaced = replace_file(
-        &src,
-        &dest,
-        &from,
-        None,
-        true,
-        (m.dev(), m.ino()),
-        &AtomicBool::new(false),
-    );
+    let replaced =
+        replace_file(&src, &dest, &from, None, true, (m.dev(), m.ino()), &AtomicBool::new(false));
     crate::trash::CROSS_MOUNTS.set(false);
     fs::set_permissions(&a, fs::Permissions::from_mode(0o755)).unwrap();
     if writable {
@@ -1207,10 +1070,7 @@ fn a_replace_by_move_whose_rename_crosses_mounts_refuses_a_stuck_original_before
         return;
     }
     let Err(PutError::Io(e)) = replaced else {
-        panic!(
-            "refused before the copy: {:?}",
-            replaced.map(|(_, left)| left)
-        );
+        panic!("refused before the copy: {:?}", replaced.map(|(_, left)| left));
     };
     assert_eq!(e.kind(), io::ErrorKind::PermissionDenied, "{e}");
     assert_eq!(fs::read_to_string(&dest).unwrap(), "old");
@@ -1277,10 +1137,7 @@ fn plain_replace_left(
         let reached = std::panic::catch_unwind(|| dead::reached_soon("rename", &dest));
         if reached.is_err() {
             dead::let_go("rename", &dest);
-            panic!(
-                "the plain rename never ran: {:?}",
-                run.join().unwrap().err()
-            );
+            panic!("the plain rename never ran: {:?}", run.join().unwrap().err());
         }
     }
     meanwhile();
@@ -1309,11 +1166,7 @@ fn a_plain_replace_that_returned_after_the_give_up_puts_the_original_back() {
         );
         let (a, b) = (t.path().join("a"), t.path().join("b"));
         assert_eq!(fs::read_to_string(b.join("x.txt")).unwrap(), "old");
-        assert_eq!(
-            names_in(&b),
-            ["x.txt"],
-            "moving {moving}: no part or link stays"
-        );
+        assert_eq!(names_in(&b), ["x.txt"], "moving {moving}: no part or link stays");
         assert_eq!(fs::read_to_string(a.join("x.txt")).unwrap(), "new");
     }
 }
@@ -1326,11 +1179,7 @@ fn a_plain_replace_removes_the_link_it_kept_of_the_original() {
         assert!(matches!(r, Ok(Swap::Replaced)), "moving {moving}");
         let (a, b) = (t.path().join("a"), t.path().join("b"));
         assert_eq!(fs::read_to_string(b.join("x.txt")).unwrap(), "new");
-        assert_eq!(
-            names_in(&b),
-            ["x.txt"],
-            "moving {moving}: no part or link stays"
-        );
+        assert_eq!(names_in(&b), ["x.txt"], "moving {moving}: no part or link stays");
         assert_eq!(names_in(&a).is_empty(), moving);
     }
 }
@@ -1380,10 +1229,7 @@ fn a_moved_plain_replace_whose_name_another_writer_took_while_it_linked_back_lea
     assert_eq!(fs::read_to_string(&x).unwrap(), "theirs");
     assert_eq!(names_in(&b), ["x (2).txt", "x.txt"], "no part stays");
     assert_eq!(fs::read_to_string(b.join("x (2).txt")).unwrap(), "old");
-    assert!(
-        names_in(&a).is_empty(),
-        "their file is not linked into the source"
-    );
+    assert!(names_in(&a).is_empty(), "their file is not linked into the source");
 }
 
 #[test]
@@ -1400,11 +1246,7 @@ fn a_replaced_file_that_cannot_take_its_name_back_is_kept_under_a_visible_name()
             panic!("moving {moving}: {:?}", r.err());
         };
         assert_eq!(n, "x (2).txt", "moving {moving}");
-        assert_eq!(
-            names_in(&b),
-            ["x (2).txt", "x.txt"],
-            "moving {moving}: no part stays"
-        );
+        assert_eq!(names_in(&b), ["x (2).txt", "x.txt"], "moving {moving}: no part stays");
         assert_eq!(fs::read_to_string(b.join("x (2).txt")).unwrap(), "old");
         assert_eq!(fs::read_to_string(b.join("x.txt")).unwrap(), "new");
         assert_eq!(
@@ -1476,23 +1318,11 @@ fn a_plain_replace_whose_rename_went_through_but_failed_is_reported_landed() {
                 "{case}: {:?}",
                 r.err()
             );
-            assert_eq!(
-                fs::read_to_string(b.join("x.txt")).unwrap(),
-                "old",
-                "{case}"
-            );
-            assert_eq!(
-                fs::read_to_string(a.join("x.txt")).unwrap(),
-                "new",
-                "{case}"
-            );
+            assert_eq!(fs::read_to_string(b.join("x.txt")).unwrap(), "old", "{case}");
+            assert_eq!(fs::read_to_string(a.join("x.txt")).unwrap(), "new", "{case}");
         } else {
             assert!(matches!(r, Ok(Swap::Replaced)), "{case}: {:?}", r.err());
-            assert_eq!(
-                fs::read_to_string(b.join("x.txt")).unwrap(),
-                "new",
-                "{case}"
-            );
+            assert_eq!(fs::read_to_string(b.join("x.txt")).unwrap(), "new", "{case}");
             assert_eq!(names_in(&a).is_empty(), moving, "{case}");
         }
         assert_eq!(names_in(&b), ["x.txt"], "{case}: no part or link stays");
@@ -1532,12 +1362,7 @@ fn a_failed_put_back_keeps_the_original_while_the_name_holds_what_looks_like_the
                 let mtime = fs::metadata(&x).unwrap().modified().unwrap();
                 let tmp = b.join("same.tmp");
                 fs::write(&tmp, fs::read(&x).unwrap()).unwrap();
-                fs::File::options()
-                    .write(true)
-                    .open(&tmp)
-                    .unwrap()
-                    .set_modified(mtime)
-                    .unwrap();
+                fs::File::options().write(true).open(&tmp).unwrap().set_modified(mtime).unwrap();
                 fs::rename(&tmp, &x).unwrap();
             });
             dead::let_go("put back", &x);
@@ -1684,11 +1509,7 @@ fn other_client(t: &Path, steps: &[(&'static str, Other)]) -> std::thread::JoinH
 /// Every name in `t`'s `a` and `b` (as `a/x.txt`) with its contents.
 fn every_name(t: &Path) -> BTreeMap<String, String> {
     (["a", "b"].iter())
-        .flat_map(|d| {
-            names_in(&t.join(d))
-                .into_iter()
-                .map(move |n| format!("{d}/{n}"))
-        })
+        .flat_map(|d| names_in(&t.join(d)).into_iter().map(move |n| format!("{d}/{n}")))
         .map(|n| (n.clone(), fs::read_to_string(t.join(&n)).unwrap()))
         .collect()
 }
@@ -1796,9 +1617,7 @@ fn a_plain_replace_whose_landing_another_client_replaced_before_the_put_back_sto
         let other = other_client(t.path(), &steps);
         let seams = || FAIL_PUT_BACK.set(true);
         let r = plain_replace_with(t.path(), moving, true, true, seams, || {});
-        other
-            .join()
-            .expect("the put back reached its rename and its take back");
+        other.join().expect("the put back reached its rename and its take back");
         assert!(
             matches!(&r, Err(PutError::Io(e)) if e.kind() == io::ErrorKind::Interrupted),
             "moving {moving}: {r:?}",
@@ -1849,17 +1668,11 @@ fn every_way_through_a_put_back_is_told_and_leaves_each_file_a_name() {
         &'static [(&'static str, &'static str)],
     );
     const BACK: &[(&str, &str)] = &[("a/x.txt", "new"), ("b/x.txt", "old")];
-    const BESIDE: &[(&str, &str)] = &[
-        ("a/x.txt", "new"),
-        ("b/x (2).txt", "old"),
-        ("b/x.txt", "theirs"),
-    ];
+    const BESIDE: &[(&str, &str)] =
+        &[("a/x.txt", "new"), ("b/x (2).txt", "old"), ("b/x.txt", "theirs")];
     const EDITED: &[(&str, &str)] = &[("b/x (2).txt", "old"), ("b/x.txt", "edited")];
-    const EDITED_COPY: &[(&str, &str)] = &[
-        ("a/x.txt", "new"),
-        ("b/x (2).txt", "old"),
-        ("b/x.txt", "edited"),
-    ];
+    const EDITED_COPY: &[(&str, &str)] =
+        &[("a/x.txt", "new"), ("b/x (2).txt", "old"), ("b/x.txt", "edited")];
     // The put, how the drive answers, what another client does at which step, the report, and
     // every name left.
     let mut rows: Vec<Row> = vec![
@@ -1868,20 +1681,10 @@ fn every_way_through_a_put_back_is_told_and_leaves_each_file_a_name() {
             &[],
             &[("link back", TakesSource)],
             "displaced to x (2).txt",
-            &[
-                ("a/x.txt", "theirs"),
-                ("b/x (2).txt", "old"),
-                ("b/x.txt", "new"),
-            ],
+            &[("a/x.txt", "theirs"), ("b/x (2).txt", "old"), ("b/x.txt", "new")],
         ),
         // `dest` no longer holds the moved file, so the move is reported with nothing to undo.
-        (
-            Move,
-            &[],
-            &[("link back", Removes)],
-            "overtaken",
-            &[("b/x.txt", "old")],
-        ),
+        (Move, &[], &[("link back", Removes)], "overtaken", &[("b/x.txt", "old")]),
         (
             Move,
             &[],
@@ -1901,22 +1704,14 @@ fn every_way_through_a_put_back_is_told_and_leaves_each_file_a_name() {
             &[RenameBackFails],
             &[],
             "displaced to x (2).txt",
-            &[
-                ("a/x.txt", "new"),
-                ("b/x (2).txt", "old"),
-                ("b/x.txt", "new"),
-            ],
+            &[("a/x.txt", "new"), ("b/x (2).txt", "old"), ("b/x.txt", "new")],
         ),
         (
             Move,
             &[RenameBackFails],
             &[],
             "displaced to x (2).txt",
-            &[
-                ("a/x.txt", "new"),
-                ("b/x (2).txt", "old"),
-                ("b/x.txt", "new"),
-            ],
+            &[("a/x.txt", "new"), ("b/x (2).txt", "old"), ("b/x.txt", "new")],
         ),
         (
             Far,
@@ -1932,49 +1727,16 @@ fn every_way_through_a_put_back_is_told_and_leaves_each_file_a_name() {
             "displaced to x (2).txt",
             BESIDE,
         ),
-        (
-            Copy,
-            &[RenameBackFails, LookFails],
-            &[("put back", Saves)],
-            "stopped",
-            BESIDE,
-        ),
-        (
-            Far,
-            &[RenameBackFails, LookFails],
-            &[("put back", Saves)],
-            "stopped",
-            BESIDE,
-        ),
-        (
-            Move,
-            &[RenameBackFails],
-            &[("put back", Edits)],
-            "replaced",
-            EDITED,
-        ),
-        (
-            Copy,
-            &[RenameBackFails],
-            &[("put back", Edits)],
-            "replaced",
-            EDITED_COPY,
-        ),
-        (
-            Far,
-            &[RenameBackFails],
-            &[("put back", Edits)],
-            "replaced",
-            EDITED,
-        ),
+        (Copy, &[RenameBackFails, LookFails], &[("put back", Saves)], "stopped", BESIDE),
+        (Far, &[RenameBackFails, LookFails], &[("put back", Saves)], "stopped", BESIDE),
+        (Move, &[RenameBackFails], &[("put back", Edits)], "replaced", EDITED),
+        (Copy, &[RenameBackFails], &[("put back", Edits)], "replaced", EDITED_COPY),
+        (Far, &[RenameBackFails], &[("put back", Edits)], "replaced", EDITED),
     ];
     // Where the inode cannot tell an edit from another client's save over the name, or from a file
     // made anew under its freed number, a copy or a move to another drive stops.
-    let unsure: [&[Seam]; 3] = [
-        &[RenameBackFails, Fuse],
-        &[RenameBackFails, Cifs],
-        &[RenameBackFails, Reborn],
-    ];
+    let unsure: [&[Seam]; 3] =
+        [&[RenameBackFails, Fuse], &[RenameBackFails, Cifs], &[RenameBackFails, Reborn]];
     for drive in unsure {
         rows.extend::<[Row; 3]>([
             (Move, drive, &[("put back", Edits)], "overtaken", EDITED),
@@ -1988,20 +1750,8 @@ fn every_way_through_a_put_back_is_told_and_leaves_each_file_a_name() {
             // The window `put_back` names: a save while the original is renamed back is replaced.
             (put, &[], &[("put back", Saves)], "stopped", BACK),
             (put, &[], &[("put back", Removes)], "stopped", BACK),
-            (
-                put,
-                &[RenameBackFails],
-                &[("put back", Removes)],
-                "stopped",
-                BACK,
-            ),
-            (
-                put,
-                &[RenameBackFails],
-                &[("put back", Saves)],
-                "stopped",
-                BESIDE,
-            ),
+            (put, &[RenameBackFails], &[("put back", Removes)], "stopped", BACK),
+            (put, &[RenameBackFails], &[("put back", Saves)], "stopped", BESIDE),
             (
                 put,
                 &[RenameBackFails],
@@ -2031,13 +1781,10 @@ fn every_way_through_a_put_back_is_told_and_leaves_each_file_a_name() {
         let moving = !matches!(put, Copy);
         let r = plain_replace_left(t.path(), moving, true, true, seams, || {});
         let case = format!("{put:?}, {drive:?}, {steps:?}");
-        other
-            .join()
-            .unwrap_or_else(|_| panic!("{case}: a step was not reached"));
+        other.join().unwrap_or_else(|_| panic!("{case}: a step was not reached"));
         assert_eq!(told(&r), report, "{case}");
-        let names: BTreeMap<String, String> = (names.iter())
-            .map(|(n, c)| (n.to_string(), c.to_string()))
-            .collect();
+        let names: BTreeMap<String, String> =
+            (names.iter()).map(|(n, c)| (n.to_string(), c.to_string())).collect();
         assert_eq!(every_name(t.path()), names, "{case}");
     }
 }
@@ -2134,9 +1881,8 @@ fn the_read_only_check_steps_per_folder_and_stops_on_cancel() {
     fs::create_dir_all(src.join("a/c")).unwrap();
     fs::create_dir_all(src.join("b")).unwrap();
     let m = std::sync::Arc::new(crate::progress::Meter::default());
-    let walked = crate::progress::metered(&m, || {
-        refuse_read_only_folders(&src, &AtomicBool::new(false))
-    });
+    let walked =
+        crate::progress::metered(&m, || refuse_read_only_folders(&src, &AtomicBool::new(false)));
     assert!(walked.is_ok(), "{walked:?}");
     assert_eq!(m.stirring().0, 4, "proj, a, a/c and b");
     fs::set_permissions(src.join("b"), fs::Permissions::from_mode(0o555)).unwrap();
@@ -2164,11 +1910,8 @@ fn a_read_only_folder_inside_refuses_the_move_to_another_drive_before_the_copy()
     let writable = can_write(&src.join("sub/locked"));
     let refused = refuse_read_only_folders(&src, &AtomicBool::new(false));
     let crossing = fs::metadata(shm.path()).unwrap().dev() != fs::metadata(t.path()).unwrap().dev();
-    let put = crossing.then(|| {
-        put_in(&src, "proj", false, shm.path(), DropOp::Move, &[], &|_| {
-            None
-        })
-    });
+    let put =
+        crossing.then(|| put_in(&src, "proj", false, shm.path(), DropOp::Move, &[], &|_| None));
     for d in ["sub/locked", "closed"] {
         fs::set_permissions(src.join(d), fs::Permissions::from_mode(0o755)).unwrap();
     }
@@ -2176,19 +1919,12 @@ fn a_read_only_folder_inside_refuses_the_move_to_another_drive_before_the_copy()
         // Running as root: nothing is read-only.
         return;
     }
-    assert!(
-        closed.is_ok(),
-        "a folder it cannot read is the copy's to ask about"
-    );
+    assert!(closed.is_ok(), "a folder it cannot read is the copy's to ask about");
     let Err(PutError::Io(e)) = refused else {
         panic!("refused: {refused:?}");
     };
     assert_eq!(e.kind(), io::ErrorKind::PermissionDenied);
-    assert!(
-        e.to_string()
-            .starts_with("sub/locked: What is in a read-only folder"),
-        "{e}"
-    );
+    assert!(e.to_string().starts_with("sub/locked: What is in a read-only folder"), "{e}");
     if let Some(put) = put {
         assert!(
             matches!(put, Err(PutError::Io(ref e)) if e.kind() == io::ErrorKind::PermissionDenied)
@@ -2302,15 +2038,7 @@ fn a_file_moved_across_mounts_out_of_a_read_only_folder_is_refused_before_the_co
     fs::set_permissions(&locked, fs::Permissions::from_mode(0o555)).unwrap();
     let writable = can_write(&locked);
     crate::trash::CROSS_MOUNTS.set(true);
-    let put = put_in(
-        &locked.join("a.txt"),
-        "a.txt",
-        false,
-        &dest,
-        DropOp::Move,
-        &[],
-        &|_| None,
-    );
+    let put = put_in(&locked.join("a.txt"), "a.txt", false, &dest, DropOp::Move, &[], &|_| None);
     crate::trash::CROSS_MOUNTS.set(false);
     fs::set_permissions(&locked, fs::Permissions::from_mode(0o755)).unwrap();
     if writable {
@@ -2384,10 +2112,7 @@ fn the_into_itself_check_passes_a_sibling_and_the_folder_above() {
     fs::create_dir_all(&b).unwrap();
     assert!(inside(&a, &a.join("in"), false));
     assert!(!inside(&a, &b, false));
-    assert!(
-        !inside(&a, t.path(), true),
-        "the folder holding it is no part of it"
-    );
+    assert!(!inside(&a, t.path(), true), "the folder holding it is no part of it");
 }
 
 #[test]
@@ -2475,10 +2200,7 @@ fn replacing_a_hard_link_to_itself_is_refused() {
     )
     .unwrap_err();
     assert!(matches!(err, PutError::SameFile));
-    assert_eq!(
-        err.to_string(),
-        "The source and destination are the same file."
-    );
+    assert_eq!(err.to_string(), "The source and destination are the same file.");
     assert!(a.join("x.txt").exists() && b.join("x.txt").exists());
 }
 
@@ -2584,8 +2306,7 @@ fn a_copy_of_a_sparse_file_keeps_its_holes() {
         let file = fs::File::create(&src).unwrap();
         file.set_len(SIZE).unwrap();
         for (i, &at) in starts.iter().enumerate() {
-            file.write_all_at(&vec![i as u8 + 1; island as usize], at)
-                .unwrap();
+            file.write_all_at(&vec![i as u8 + 1; island as usize], at).unwrap();
         }
         let meter = std::sync::Arc::new(crate::progress::Meter::default());
         let sc = |_: &str| None;
@@ -2593,16 +2314,9 @@ fn a_copy_of_a_sparse_file_keeps_its_holes() {
             put_in(&src, "", false, &dest, DropOp::Copy, &[], &sc).unwrap()
         });
         let copy = dest.join("disk.img");
-        assert!(
-            fs::read(&src).unwrap() == fs::read(&copy).unwrap(),
-            "{starts:?}"
-        );
+        assert!(fs::read(&src).unwrap() == fs::read(&copy).unwrap(), "{starts:?}");
         let blocks = |p: &Path| fs::metadata(p).unwrap().blocks();
-        assert!(
-            blocks(&copy) <= blocks(&src) + 64,
-            "{starts:?}: {} blocks",
-            blocks(&copy)
-        );
+        assert!(blocks(&copy) <= blocks(&src) + 64, "{starts:?}: {} blocks", blocks(&copy));
         assert_eq!(meter.snapshot().bytes, SIZE);
         let rest = super::copy::CLONED_AT.take();
         assert_eq!(rest, Some(crate::progress::Rest::Flushing));
@@ -2617,20 +2331,14 @@ fn a_range_copy_is_done_by_hand_only_where_the_first_call_copies_nothing() {
     let got = |went, begun| ranged(went, begun).map_err(|e| e.raw_os_error());
     for (went, first) in [(7, Ranged::Went(7)), (0, Ranged::ByHand)] {
         let later = Ranged::Went(went);
-        assert_eq!(
-            (got(Ok(went), false), got(Ok(went), true)),
-            (Ok(first), Ok(later))
-        );
+        assert_eq!((got(Ok(went), false), got(Ok(went), true)), (Ok(first), Ok(later)));
     }
     for (errno, first, later) in [
         (libc::EINTR, Ok(Ranged::Again), Ok(Ranged::Again)),
         (libc::EXDEV, Ok(Ranged::ByHand), Err(Some(libc::EXDEV))),
         (libc::EIO, Err(Some(libc::EIO)), Err(Some(libc::EIO))),
     ] {
-        assert_eq!(
-            (got(failed(errno), false), got(failed(errno), true)),
-            (first, later)
-        );
+        assert_eq!((got(failed(errno), false), got(failed(errno), true)), (first, later));
     }
 }
 
@@ -2646,12 +2354,7 @@ fn copy_dir_all_copies_a_link_as_a_link_instead_of_following_it() {
     copy_dir_all(&src, &dest).unwrap();
 
     let link = dest.join("loop");
-    assert!(
-        fs::symlink_metadata(&link)
-            .unwrap()
-            .file_type()
-            .is_symlink()
-    );
+    assert!(fs::symlink_metadata(&link).unwrap().file_type().is_symlink());
     assert_eq!(fs::read_link(&link).unwrap(), Path::new(".."));
     assert!(dest.join("2005").is_dir());
     assert_eq!(fs::read_to_string(dest.join("x.txt")).unwrap(), "1");
@@ -2727,10 +2430,7 @@ fn a_landed_print_does_not_change_with_listing_order() {
     if listed(&root) == before[0] || listed(&sub) == before[1] {
         use std::io::Write;
         // Not `testfs::skipped`, which fails under REPRISE_TEST_MOUNTS: ext4 lists in hash order.
-        let _ = writeln!(
-            std::io::stderr(),
-            "skipped: a rename keeps the listing order here"
-        );
+        let _ = writeln!(std::io::stderr(), "skipped: a rename keeps the listing order here");
         return;
     }
     assert_eq!(landed_print(&root, false), Some(first));
@@ -2821,9 +2521,8 @@ fn a_move_to_another_drive_stopped_during_the_flush_keeps_the_source() {
     for dir in [&free, &taken] {
         let stop = std::sync::Arc::new(AtomicBool::new(false));
         let flag = stop.clone();
-        super::put::IN_FLUSH.set(Some(Box::new(move || {
-            flag.store(true, std::sync::atomic::Ordering::Relaxed)
-        })));
+        super::put::IN_FLUSH
+            .set(Some(Box::new(move || flag.store(true, std::sync::atomic::Ordering::Relaxed))));
         let put = put_in_until(
             &src,
             "x.txt",
@@ -2845,11 +2544,7 @@ fn a_move_to_another_drive_stopped_during_the_flush_keeps_the_source() {
     }
     assert_eq!(fs::read_to_string(&src).unwrap(), "new");
     assert_eq!(fs::read_dir(&free).unwrap().count(), 0, "nothing lands");
-    assert_eq!(
-        fs::read_dir(&taken).unwrap().count(),
-        1,
-        "no copy is left beside the file"
-    );
+    assert_eq!(fs::read_dir(&taken).unwrap().count(), 1, "no copy is left beside the file");
     assert_eq!(fs::read_to_string(taken.join("x.txt")).unwrap(), "old");
 }
 
@@ -2872,19 +2567,13 @@ fn a_replace_move_to_another_drive_keeps_a_file_changed_during_its_copy() {
     fs::create_dir(t.path().join("proj")).unwrap();
     fs::write(t.path().join("proj/notes.txt"), "old").unwrap();
     for (src, saved, replace) in [
-        (
-            &file,
-            file.clone(),
-            yes(Seen::of(&t.path().join("report.txt"))),
-        ),
+        (&file, file.clone(), yes(Seen::of(&t.path().join("report.txt")))),
         (
             &folder,
             folder.join("notes.txt"),
             Some(Replacing {
                 seen: Seen::of(&t.path().join("proj")).unwrap(),
-                files: merge_clashes(&folder, &t.path().join("proj"), true)
-                    .into_iter()
-                    .collect(),
+                files: merge_clashes(&folder, &t.path().join("proj"), true).into_iter().collect(),
                 ..Default::default()
             }),
         ),
@@ -2912,14 +2601,8 @@ fn a_replace_move_to_another_drive_keeps_a_file_changed_during_its_copy() {
         assert_eq!(named(&landed.left), [(path.to_string(), Why::Changed)]);
         assert_eq!(fs::read_to_string(&saved).unwrap(), "draft, saved again");
     }
-    assert_eq!(
-        fs::read_to_string(t.path().join("report.txt")).unwrap(),
-        "draft"
-    );
-    assert_eq!(
-        fs::read_to_string(t.path().join("proj/notes.txt")).unwrap(),
-        "draft"
-    );
+    assert_eq!(fs::read_to_string(t.path().join("report.txt")).unwrap(), "draft");
+    assert_eq!(fs::read_to_string(t.path().join("proj/notes.txt")).unwrap(), "draft");
 }
 
 #[test]
@@ -2929,21 +2612,9 @@ fn a_file_saved_into_while_the_new_one_is_copied_stays_with_that_one_beside_it()
         let over = yes_all(src, &dir.join(src.file_name().unwrap()));
         let stop = AtomicBool::new(false);
         let op = DropOp::Move;
-        put_in_until(
-            src,
-            "x",
-            false,
-            None,
-            dir,
-            op,
-            &[],
-            &|_| None,
-            over.as_ref(),
-            None,
-            &stop,
-        )
-        .map(|_| ())
-        .map_err(|e| e.error)
+        put_in_until(src, "x", false, None, dir, op, &[], &|_| None, over.as_ref(), None, &stop)
+            .map(|_| ())
+            .map_err(|e| e.error)
     };
     let restore = |src: &Path, dir: &Path| {
         let dest = dir.join("x.txt");
@@ -2953,11 +2624,7 @@ fn a_file_saved_into_while_the_new_one_is_copied_stays_with_that_one_beside_it()
         put.landed.map(|_| ())
     };
     type Put<'a> = &'a dyn Fn(&Path, &Path) -> Result<(), PutError>;
-    for (what, put) in [
-        ("file", &put as Put),
-        ("folder", &put),
-        ("restore", &restore),
-    ] {
+    for (what, put) in [("file", &put as Put), ("folder", &put), ("restore", &restore)] {
         for saved in [true, false] {
             let t = tempfile::tempdir().unwrap();
             let (from, to) = (t.path().join("from"), t.path().join("to"));
@@ -3005,10 +2672,7 @@ fn what_a_merge_back_left_carries_the_reason_of_each_entry() {
         stayed.named,
         [
             (PathBuf::from("a.txt"), None),
-            (
-                PathBuf::from("sub/b.txt"),
-                Some(Why::Stuck("read-only".into()))
-            ),
+            (PathBuf::from("sub/b.txt"), Some(Why::Stuck("read-only".into()))),
         ]
     );
 }
@@ -3057,10 +2721,7 @@ fn a_merge_back_puts_a_link_back_as_a_link() {
             "crossing mounts {cross}"
         );
         assert_eq!(fs::read_to_string(into.join("sub/a.txt")).unwrap(), "a");
-        assert!(
-            !from.exists(),
-            "crossing mounts {cross}: the moved folder goes"
-        );
+        assert!(!from.exists(), "crossing mounts {cross}: the moved folder goes");
     }
 }
 
@@ -3145,11 +2806,7 @@ fn land_part_fails_without_touching_what_took_its_name_meanwhile() {
         let kind = [io::ErrorKind::AlreadyExists, io::ErrorKind::Interrupted][fail as usize];
         assert_eq!(e.kind(), kind);
         assert_eq!(fs::read_to_string(to.join("notes.txt")).unwrap(), "theirs");
-        assert_eq!(
-            fs::read_dir(&to).unwrap().count(),
-            1,
-            "nothing of ours in Photos"
-        );
+        assert_eq!(fs::read_dir(&to).unwrap().count(), 1, "nothing of ours in Photos");
         assert_eq!(fs::read_dir(t.path()).unwrap().count(), 1, "no part left");
         fs::remove_dir_all(&to).unwrap();
     }
@@ -3205,11 +2862,7 @@ fn a_folder_copy_onto_a_drive_that_reads_two_names_as_one_fails_after_one_build(
         e.to_string(),
         "makefile: Its folder already holds a name this drive reads as the same."
     );
-    assert_eq!(
-        fs::read_dir(&usb).unwrap().count(),
-        0,
-        "no copy and no part"
-    );
+    assert_eq!(fs::read_dir(&usb).unwrap().count(), 0, "no copy and no part");
 }
 
 #[test]
@@ -3232,10 +2885,7 @@ fn a_failed_folder_copy_keeps_a_folder_put_at_its_name_while_it_ran() {
     let made = super::copy::build_dir(&src, Top::Follow, &dest, &AtomicBool::new(false));
     super::copy::BEFORE_ENTRY.take();
     assert!(made.is_err(), "b.txt is taken, so the copy fails");
-    assert_eq!(
-        fs::read_to_string(dest.join("sub/keep.txt")).unwrap(),
-        "kept"
-    );
+    assert_eq!(fs::read_to_string(dest.join("sub/keep.txt")).unwrap(), "kept");
     assert_eq!(fs::read_to_string(dest.join("b.txt")).unwrap(), "kept");
 }
 
@@ -3293,15 +2943,8 @@ fn a_move_to_another_drive_whose_name_is_taken_during_the_flush_lands_numbered()
     )
     .unwrap();
     assert_eq!(name, "Photos (2)");
-    assert_eq!(
-        fs::read_dir(&theirs).unwrap().count(),
-        0,
-        "theirs stays empty"
-    );
-    assert_eq!(
-        fs::read_to_string(t.path().join("Photos (2)/a.jpg")).unwrap(),
-        "a"
-    );
+    assert_eq!(fs::read_dir(&theirs).unwrap().count(), 0, "theirs stays empty");
+    assert_eq!(fs::read_to_string(t.path().join("Photos (2)/a.jpg")).unwrap(), "a");
     assert!(!src.exists());
     assert_eq!(fs::read_dir(t.path()).unwrap().count(), 2, "no part left");
 }
@@ -3349,17 +2992,8 @@ fn a_copy_of_a_folder_whose_listing_breaks_off_fails_and_names_that_folder() {
 
 /// The box text of a failed copy of `src` into `dir`, and the error's kind.
 fn copy_failure(src: &Path, dir: &Path, replace: Option<&Replacing>) -> (String, io::ErrorKind) {
-    let err = put_in_with(
-        src,
-        "src",
-        false,
-        dir,
-        DropOp::Copy,
-        &[],
-        &|_| None,
-        replace,
-    )
-    .unwrap_err();
+    let err =
+        put_in_with(src, "src", false, dir, DropOp::Copy, &[], &|_| None, replace).unwrap_err();
     let PutError::Io(e) = &err else {
         panic!("an io error, got {err:?}");
     };
@@ -3385,10 +3019,7 @@ fn a_failed_folder_copy_names_the_entry_by_its_path_under_the_folder() {
     shut(&src.join("f200000"), 0o000);
     assert_eq!(
         copy_failure(&src, &dest, None),
-        (
-            format!("Cannot copy 'src/f200000': {denied}."),
-            io::ErrorKind::PermissionDenied
-        )
+        (format!("Cannot copy 'src/f200000': {denied}."), io::ErrorKind::PermissionDenied)
     );
     fs::remove_file(src.join("f200000")).unwrap();
 
@@ -3396,16 +3027,9 @@ fn a_failed_folder_copy_names_the_entry_by_its_path_under_the_folder() {
     shut(&src.join("sub/locked"), 0o000);
     assert_eq!(
         copy_failure(&src, &dest, None),
-        (
-            format!("Cannot copy 'src/sub/locked': {denied}."),
-            io::ErrorKind::PermissionDenied
-        )
+        (format!("Cannot copy 'src/sub/locked': {denied}."), io::ErrorKind::PermissionDenied)
     );
-    assert_eq!(
-        fs::read_dir(&dest).unwrap().count(),
-        0,
-        "no copy and no part"
-    );
+    assert_eq!(fs::read_dir(&dest).unwrap().count(), 0, "no copy and no part");
 
     fs::create_dir_all(dest.join("src")).unwrap();
     let onto = yes(Seen::of(&dest.join("src")));
@@ -3419,13 +3043,7 @@ fn a_failed_folder_copy_names_the_entry_by_its_path_under_the_folder() {
     shut(&src, 0o000);
     let top = copy_failure(&src, &dest, None);
     shut(&src, 0o755);
-    assert_eq!(
-        top,
-        (
-            format!("Cannot copy 'src': {denied}."),
-            io::ErrorKind::PermissionDenied
-        )
-    );
+    assert_eq!(top, (format!("Cannot copy 'src': {denied}."), io::ErrorKind::PermissionDenied));
 }
 
 #[test]
@@ -3450,35 +3068,20 @@ fn a_merge_paste_names_the_folder_it_cannot_read_by_its_path_under_the_folder() 
     shut(&src.join("a"), 0o300);
     let got = merge();
     shut(&src.join("a"), 0o755);
-    assert_eq!(
-        got,
-        (
-            format!("Cannot copy 'src/a': {denied}."),
-            io::ErrorKind::PermissionDenied
-        )
-    );
+    assert_eq!(got, (format!("Cannot copy 'src/a': {denied}."), io::ErrorKind::PermissionDenied));
 
     shut(&src.join("a/sub"), 0o300);
     let got = merge();
     shut(&src.join("a/sub"), 0o755);
     assert_eq!(
         got,
-        (
-            format!("Cannot copy 'src/a/sub': {denied}."),
-            io::ErrorKind::PermissionDenied
-        )
+        (format!("Cannot copy 'src/a/sub': {denied}."), io::ErrorKind::PermissionDenied)
     );
 
     shut(&src, 0o300);
     let got = merge();
     shut(&src, 0o755);
-    assert_eq!(
-        got,
-        (
-            format!("Cannot copy 'src': {denied}."),
-            io::ErrorKind::PermissionDenied
-        )
-    );
+    assert_eq!(got, (format!("Cannot copy 'src': {denied}."), io::ErrorKind::PermissionDenied));
     assert_eq!(fs::read_dir(dest.join("src")).unwrap().count(), 0);
 }
 
@@ -3496,10 +3099,7 @@ fn a_copied_read_only_folder_keeps_its_mode() {
     let mode = |p: &Path| fs::metadata(p).unwrap().permissions().mode() & 0o777;
     assert_eq!(mode(&dest.join("locked")), 0o555);
     assert_eq!(mode(&dest.join("locked/inner")), 0o555);
-    assert_eq!(
-        fs::read_to_string(dest.join("locked/inner/a.txt")).unwrap(),
-        "a"
-    );
+    assert_eq!(fs::read_to_string(dest.join("locked/inner/a.txt")).unwrap(), "a");
     for p in [
         src.join("locked"),
         src.join("locked/inner"),
@@ -3530,12 +3130,7 @@ fn copy_dir_all_leaves_an_existing_destination_alone() {
 /// bsdtar reads `-C` and `@` even past the double dash.
 #[test]
 fn zip_members_take_a_name_like_an_option_as_a_name() {
-    let paths: [PathBuf; 4] = [
-        "/d/-x".into(),
-        "/d/-Cy".into(),
-        "/d/@z".into(),
-        "/d/a-b".into(),
-    ];
+    let paths: [PathBuf; 4] = ["/d/-x".into(), "/d/-Cy".into(), "/d/@z".into(), "/d/a-b".into()];
     let (dir, names) = members(&paths);
     assert_eq!(dir, Path::new("/d"));
     assert_eq!(names, ["./-x", "./-Cy", "./@z", "a-b"]);
@@ -3543,14 +3138,8 @@ fn zip_members_take_a_name_like_an_option_as_a_name() {
 
 #[test]
 fn mount_root_is_a_device_change_from_the_parent() {
-    assert!(
-        mount_root(0x803, 0x801),
-        "a directory on another device is a mount root"
-    );
-    assert!(
-        !mount_root(0x801, 0x801),
-        "a directory on its parent's device is not"
-    );
+    assert!(mount_root(0x803, 0x801), "a directory on another device is a mount root");
+    assert!(!mount_root(0x801, 0x801), "a directory on its parent's device is not");
 }
 
 #[test]
@@ -3569,21 +3158,14 @@ fn a_subvolume_is_renamed_and_named_as_one_where_it_cannot_go() {
     );
     assert_eq!(
         refused(refuse_holding_mount(&home)),
-        format!(
-            "{} contains the btrfs subvolume {}, {cannot}",
-            home.display(),
-            vms.display()
-        )
+        format!("{} contains the btrfs subvolume {}, {cannot}", home.display(), vms.display())
     );
     move_to_free(&vms, &moved).unwrap();
     super::mounts::OWN_DEVICE.set(None);
     assert!(moved.is_dir() && !vms.exists());
 
     let proc = Path::new("/proc");
-    for refused in [
-        refused(refuse_mount_point(proc)),
-        refused(move_to_free(proc, &vms)),
-    ] {
+    for refused in [refused(refuse_mount_point(proc)), refused(move_to_free(proc, &vms))] {
         assert_eq!(refused, "/proc is the root of a mounted drive");
     }
 }
@@ -3615,15 +3197,9 @@ fn is_mount_point_takes_the_root_and_not_a_plain_folder_or_a_link() {
     assert!(is_mount_point(Path::new("/")), "/ is a mount point");
     assert!(!is_mount_point(&dir), "a plain folder is not");
     assert!(!is_mount_point(&link), "a link to / is not");
-    assert!(
-        !is_mount_point(&t.path().join("gone")),
-        "a missing path is not"
-    );
+    assert!(!is_mount_point(&t.path().join("gone")), "a missing path is not");
     assert!(refuse_mount_point(&dir).is_ok());
-    assert_eq!(
-        refuse_mount_point(Path::new("/")).unwrap_err().kind(),
-        io::ErrorKind::ResourceBusy
-    );
+    assert_eq!(refuse_mount_point(Path::new("/")).unwrap_err().kind(), io::ErrorKind::ResourceBusy);
 }
 
 /// `Mounted` stands in for a mount: the lookup puts it and what is
@@ -3648,10 +3224,7 @@ fn mount_under_finds_a_folder_on_another_device_and_skips_links() {
     assert_eq!(walk(&linked, &dev_of), None);
     assert_eq!(walk(&root.join("a.txt"), &dev_of), None);
     assert_eq!(walk(&root, &|_: &Path| Ok(1)), None);
-    assert!(
-        refuse_holding_mount(&root).is_ok(),
-        "a real tree holds no mount"
-    );
+    assert!(refuse_holding_mount(&root).is_ok(), "a real tree holds no mount");
 }
 
 /// The search for a mount steps once per folder, so a slow drive does not read as stuck.
@@ -3675,10 +3248,7 @@ fn mount_under_finds_a_mount_table_entry_at_or_under_the_folder() {
     fs::create_dir_all(root.join("inner")).unwrap();
     let table = |entries: &[PathBuf]| mount_under(&root, None, entries).unwrap();
 
-    assert_eq!(
-        table(&[PathBuf::from("/"), root.join("inner")]),
-        Some(root.join("inner"))
-    );
+    assert_eq!(table(&[PathBuf::from("/"), root.join("inner")]), Some(root.join("inner")));
     assert_eq!(table(std::slice::from_ref(&root)), Some(root.clone()));
     assert_eq!(table(&[root.with_file_name("Public2")]), None);
     assert_eq!(table(&[]), None);
@@ -3716,15 +3286,9 @@ fn trash_in_keeps_a_record_and_takes_a_gone_path_as_done() {
     trash_in(&root, &file).unwrap();
 
     assert!(!file.exists(), "the file left its folder");
-    assert_eq!(
-        fs::read_to_string(root.join("files/notes.txt")).unwrap(),
-        "n"
-    );
+    assert_eq!(fs::read_to_string(root.join("files/notes.txt")).unwrap(), "n");
     let info = fs::read_to_string(root.join("info/notes.txt.trashinfo")).unwrap();
-    assert_eq!(
-        crate::trash::original_path(&info, None).as_deref(),
-        Some(file.as_path())
-    );
+    assert_eq!(crate::trash::original_path(&info, None).as_deref(), Some(file.as_path()));
     trash_in(&root, &file).expect("a gone path is already deleted");
 }
 
@@ -3759,15 +3323,8 @@ fn modifier_op_takes_ctrl_shift_and_alt() {
 fn set_user_test(path: &Path) -> bool {
     let c = std::ffi::CString::new(path.as_os_str().as_encoded_bytes()).unwrap();
     // SAFETY: both strings are NUL-terminated and the value is one byte.
-    let rc = unsafe {
-        libc::setxattr(
-            c.as_ptr(),
-            c"user.test".as_ptr(),
-            c"1".as_ptr().cast(),
-            1,
-            0,
-        )
-    };
+    let rc =
+        unsafe { libc::setxattr(c.as_ptr(), c"user.test".as_ptr(), c"1".as_ptr().cast(), 1, 0) };
     if rc != 0 {
         eprintln!(
             "SKIPPED xattr check: {} takes no user xattrs ({})",
@@ -3783,12 +3340,7 @@ fn user_test(path: &Path) -> Option<Vec<u8>> {
     let mut buf = [0u8; 8];
     // SAFETY: both strings are NUL-terminated and `buf` is writable for its length.
     let n = unsafe {
-        libc::getxattr(
-            c.as_ptr(),
-            c"user.test".as_ptr(),
-            buf.as_mut_ptr().cast(),
-            buf.len(),
-        )
+        libc::getxattr(c.as_ptr(), c"user.test".as_ptr(), buf.as_mut_ptr().cast(), buf.len())
     };
     usize::try_from(n).ok().map(|n| buf[..n].to_vec())
 }
@@ -3798,10 +3350,7 @@ fn an_hour_ago() -> std::time::SystemTime {
 }
 
 fn set_mtime(path: &Path, t: std::time::SystemTime) {
-    fs::File::open(path)
-        .unwrap()
-        .set_times(fs::FileTimes::new().set_modified(t))
-        .unwrap();
+    fs::File::open(path).unwrap().set_times(fs::FileTimes::new().set_modified(t)).unwrap();
 }
 
 #[test]
@@ -3818,11 +3367,7 @@ fn copy_new_keeps_the_mtime_and_xattrs() {
     let modified = |p: &Path| fs::metadata(p).unwrap().modified().unwrap();
     assert_eq!(modified(&to), modified(&from), "the copy keeps the mtime");
     if xattr {
-        assert_eq!(
-            user_test(&to).as_deref(),
-            Some(&b"1"[..]),
-            "user.test=1 kept"
-        );
+        assert_eq!(user_test(&to).as_deref(), Some(&b"1"[..]), "user.test=1 kept");
     }
 }
 
@@ -3844,11 +3389,7 @@ fn copy_dir_all_keeps_folder_modes_and_mtimes() {
 
     let mode = |p: &Path| fs::metadata(p).unwrap().permissions().mode() & 0o7777;
     assert_eq!(mode(&dest), 0o700, "the top folder stays 0700");
-    assert_eq!(
-        mode(&dest.join("inner")),
-        0o2750,
-        "a subfolder keeps setgid"
-    );
+    assert_eq!(mode(&dest.join("inner")), 0o2750, "a subfolder keeps setgid");
     let modified = |p: &Path| fs::metadata(p).unwrap().modified().unwrap();
     assert_eq!(modified(&dest), modified(&src));
     assert_eq!(modified(&dest.join("inner")), modified(&inner));
@@ -3876,10 +3417,7 @@ fn a_copy_off_a_drive_carries_no_attributes_and_no_trust() {
     assert!(!crate::apps::is_trusted(&off), "no trust comes off a drive");
     let local = copy("local.desktop", false);
     assert_eq!(user_test(&local).as_deref(), Some(&b"1"[..]));
-    assert!(
-        crate::apps::is_trusted(&local),
-        "the trust marker is made anew"
-    );
+    assert!(crate::apps::is_trusted(&local), "the trust marker is made anew");
 }
 
 #[test]
@@ -3895,15 +3433,9 @@ fn a_copy_leaves_a_drive_only_from_a_drive_mount_onto_another_mount() {
     assert!(off_a_drive(Some(info), ssd, root), "off the btrfs drive");
     assert!(!off_a_drive(Some(info), stick, stick), "within the drive");
     assert!(!off_a_drive(Some(info), root, stick), "onto the drive");
-    assert!(
-        off_a_drive(Some(info), Some(7), root),
-        "a mount the table lacks"
-    );
+    assert!(off_a_drive(Some(info), Some(7), root), "a mount the table lacks");
     assert!(off_a_drive(None, stick, root), "no table");
-    assert!(
-        off_a_drive(Some(info), None, root),
-        "a source with no mount id"
-    );
+    assert!(off_a_drive(Some(info), None, root), "a source with no mount id");
     assert!(off_a_drive(Some(info), None, None), "two unknown mounts");
 }
 
@@ -3932,18 +3464,11 @@ fn a_copy_reads_the_mount_table_again_only_when_stale_or_missing_its_mount() {
     };
     let t0 = std::time::Instant::now();
     for _ in 0..100 {
-        assert_eq!(
-            mounts_for(&held, stick, t0, read).as_deref(),
-            Some(&info[..])
-        );
+        assert_eq!(mounts_for(&held, stick, t0, read).as_deref(), Some(&info[..]));
     }
     assert_eq!(reads.get(), 1, "one read for a whole folder's files");
     mounts_for(&held, new_stick, t0, read);
-    assert_eq!(
-        reads.get(),
-        2,
-        "a mount the table doesn't list reads it again"
-    );
+    assert_eq!(reads.get(), 2, "a mount the table doesn't list reads it again");
     mounts_for(&held, stick, t0 + MOUNTS_FRESH, read);
     assert_eq!(reads.get(), 3, "a stale table is read again");
 }
@@ -3955,12 +3480,7 @@ fn a_files_mount_id_names_the_mount_it_is_on() {
     let id = super::fileio::mount_id(&fs::File::open(&path).unwrap()).expect("a mount id");
     let info = fs::read("/proc/self/mountinfo").unwrap();
     let point = crate::places::mount_point_by_id(&info, id).expect("the table lists the mount");
-    assert!(
-        path.starts_with(&point),
-        "{} on {}",
-        path.display(),
-        point.display()
-    );
+    assert!(path.starts_with(&point), "{} on {}", path.display(), point.display());
 }
 
 #[test]
@@ -3979,10 +3499,7 @@ fn copy_new_keeps_a_read_only_launcher_trusted() {
     copy_new(&from, Top::Follow, &to).unwrap();
 
     assert!(crate::apps::is_trusted(&to), "the copy is trusted");
-    assert_eq!(
-        fs::metadata(&to).unwrap().permissions().mode() & 0o7777,
-        0o555
-    );
+    assert_eq!(fs::metadata(&to).unwrap().permissions().mode() & 0o7777, 0o555);
 }
 
 #[test]
@@ -3999,26 +3516,13 @@ fn a_copied_file_drops_its_set_id_bits() {
     }
     let paste = |name: &str| {
         let sc = |_: &str| None;
-        put_in(
-            &share.join(name),
-            name,
-            false,
-            &mine,
-            DropOp::Copy,
-            &[],
-            &sc,
-        )
-        .unwrap();
+        put_in(&share.join(name), name, false, &mine, DropOp::Copy, &[], &sc).unwrap();
     };
     paste("tools");
     paste("one");
     copy_new(&share.join("one"), Top::Follow, &mine.join("two")).unwrap();
 
-    assert_eq!(
-        mode(&mine.join("tools/sh")),
-        0o755,
-        "a pasted folder's file"
-    );
+    assert_eq!(mode(&mine.join("tools/sh")), 0o755, "a pasted folder's file");
     assert_eq!(mode(&mine.join("one")), 0o755, "a pasted file");
     assert_eq!(mode(&mine.join("two")), 0o755, "a new copy");
 }
@@ -4051,20 +3555,12 @@ fn write_document_keeps_mode_and_symlinks() {
     std::fs::set_permissions(&real, std::fs::Permissions::from_mode(0o600)).expect("chmod");
     write_document(&real, b"new").expect("save");
     assert_eq!(std::fs::read_to_string(&real).expect("read"), "new");
-    assert_eq!(
-        std::fs::metadata(&real).expect("stat").permissions().mode() & 0o777,
-        0o600
-    );
+    assert_eq!(std::fs::metadata(&real).expect("stat").permissions().mode() & 0o777, 0o600);
 
     let link = dir.join("link.txt");
     std::os::unix::fs::symlink(&real, &link).expect("symlink");
     write_document(&link, b"via link").expect("save");
-    assert!(
-        std::fs::symlink_metadata(&link)
-            .expect("lstat")
-            .file_type()
-            .is_symlink()
-    );
+    assert!(std::fs::symlink_metadata(&link).expect("lstat").file_type().is_symlink());
     assert_eq!(std::fs::read_to_string(&real).expect("read"), "via link");
     assert!(
         std::fs::read_dir(dir)
@@ -4097,10 +3593,7 @@ fn write_document_below_the_document_root_writes_and_keeps_mode() {
     std::fs::set_permissions(&doc, std::fs::Permissions::from_mode(0o600)).expect("chmod");
     write_document(&doc, b"new").expect("save");
     assert_eq!(std::fs::read_to_string(&doc).expect("read"), "new");
-    assert_eq!(
-        std::fs::metadata(&doc).expect("stat").permissions().mode() & 0o777,
-        0o600
-    );
+    assert_eq!(std::fs::metadata(&doc).expect("stat").permissions().mode() & 0o777, 0o600);
     let fresh = root.join("id/dir/b.txt");
     write_document(&fresh, b"b").expect("save a new file");
     assert_eq!(std::fs::read_to_string(&fresh).expect("read"), "b");
@@ -4129,10 +3622,7 @@ fn write_document_below_the_document_root_refuses_a_folder_turned_into_a_link() 
     assert!(write_document(&doc, b"new").is_err());
     drop(opened);
     assert!(is_empty_dir(&outside), "nothing lands outside the root");
-    assert_eq!(
-        std::fs::read_to_string(root.join("id/moved/a.txt")).expect("read"),
-        "old"
-    );
+    assert_eq!(std::fs::read_to_string(root.join("id/moved/a.txt")).expect("read"), "old");
 }
 
 #[test]
@@ -4147,10 +3637,7 @@ fn write_document_below_the_document_root_refuses_a_link_as_the_file() {
     assert!(write_in_place(&link, |_| Ok(())).is_err());
     assert_eq!(std::fs::read_to_string(&target).expect("read"), "kept");
     assert!(
-        std::fs::symlink_metadata(&link)
-            .expect("lstat")
-            .file_type()
-            .is_symlink(),
+        std::fs::symlink_metadata(&link).expect("lstat").file_type().is_symlink(),
         "the link stays"
     );
 }
@@ -4160,10 +3647,7 @@ fn write_document_below_the_document_root_makes_no_folder() {
     let (_tmp, root) = document_portal();
     let doc = root.join("id/new/a.txt");
     assert!(write_document_making_folders(&doc, b"new").is_err());
-    assert!(
-        !root.join("id/new").exists(),
-        "no folder is made in a document"
-    );
+    assert!(!root.join("id/new").exists(), "no folder is made in a document");
 }
 
 #[test]
@@ -4188,16 +3672,10 @@ fn write_atomic_through_a_dangling_link_creates_its_target_and_keeps_the_link() 
     std::os::unix::fs::symlink("../dotfiles/gtk/bookmarks", &link).expect("symlink");
     write_atomic(&link, b"a\n").expect("save");
     assert!(
-        std::fs::symlink_metadata(&link)
-            .expect("lstat")
-            .file_type()
-            .is_symlink(),
+        std::fs::symlink_metadata(&link).expect("lstat").file_type().is_symlink(),
         "the link stays a link"
     );
-    assert_eq!(
-        std::fs::read_to_string(dir.join("dotfiles/gtk/bookmarks")).expect("read"),
-        "a\n"
-    );
+    assert_eq!(std::fs::read_to_string(dir.join("dotfiles/gtk/bookmarks")).expect("read"), "a\n");
 }
 
 #[test]
@@ -4215,12 +3693,7 @@ fn write_atomic_through_a_link_into_a_missing_folder_refuses_and_makes_none() {
         0,
         "no folder made past the link"
     );
-    assert!(
-        std::fs::symlink_metadata(&link)
-            .expect("lstat")
-            .file_type()
-            .is_symlink()
-    );
+    assert!(std::fs::symlink_metadata(&link).expect("lstat").file_type().is_symlink());
 }
 
 #[test]
@@ -4264,15 +3737,8 @@ fn write_document_keeps_xattrs_but_drops_the_trust_marker() {
     std::fs::write(&doc, "old").expect("write");
     let c = std::ffi::CString::new(doc.as_os_str().as_encoded_bytes()).expect("path");
     // SAFETY: both strings are NUL-terminated and the value is readable for its length.
-    let set = unsafe {
-        libc::setxattr(
-            c.as_ptr(),
-            c"user.test".as_ptr(),
-            b"kept".as_ptr().cast(),
-            4,
-            0,
-        )
-    };
+    let set =
+        unsafe { libc::setxattr(c.as_ptr(), c"user.test".as_ptr(), b"kept".as_ptr().cast(), 4, 0) };
     // A file system without `user.` xattrs has nothing to keep.
     if set != 0 || crate::apps::set_trusted(&doc).is_err() {
         std::fs::remove_dir_all(&dir).ok();
@@ -4285,19 +3751,10 @@ fn write_document_keeps_xattrs_but_drops_the_trust_marker() {
     let c = std::ffi::CString::new(doc.as_os_str().as_encoded_bytes()).expect("path");
     let mut buf = [0u8; 8];
     // SAFETY: both strings are NUL-terminated and `buf` is writable for its length.
-    let n = unsafe {
-        libc::getxattr(
-            c.as_ptr(),
-            c"user.test".as_ptr(),
-            buf.as_mut_ptr().cast(),
-            8,
-        )
-    };
+    let n =
+        unsafe { libc::getxattr(c.as_ptr(), c"user.test".as_ptr(), buf.as_mut_ptr().cast(), 8) };
     assert_eq!(&buf[..usize::try_from(n).expect("user.test kept")], b"kept");
-    assert!(
-        !crate::apps::is_trusted(&doc),
-        "an edited file is no longer trusted"
-    );
+    assert!(!crate::apps::is_trusted(&doc), "an edited file is no longer trusted");
     std::fs::remove_dir_all(&dir).ok();
 }
 
@@ -4429,10 +3886,7 @@ fn write_document_writes_another_users_file_in_place_so_it_keeps_its_owner() {
     let after = std::fs::metadata(&doc).expect("stat");
     assert_eq!(after.ino(), before.ino(), "the file is not replaced");
     assert_eq!(after.mode(), before.mode());
-    assert_eq!(
-        failed.expect_err("the write failed").to_string(),
-        "disk full"
-    );
+    assert_eq!(failed.expect_err("the write failed").to_string(), "disk full");
     assert_eq!(
         std::fs::read_to_string(&doc).expect("read"),
         "new",
@@ -4475,10 +3929,7 @@ fn a_save_on_a_drive_without_modes_replaces_the_file_and_opens_it_to_no_one_else
         super::fileio::MODE_FAILS.set(None);
         saved.expect("a document saves");
         atomic.expect("a settings file saves");
-        assert_eq!(
-            texts(tmp.path()),
-            [("doc.txt".into(), "newer".into())].into()
-        );
+        assert_eq!(texts(tmp.path()), [("doc.txt".into(), "newer".into())].into());
         let mode = std::fs::metadata(&doc).expect("stat").mode();
         assert_eq!(mode & 0o077, 0, "{mode:o}");
     }
@@ -4582,10 +4033,7 @@ fn a_failed_in_place_write_restores_from_its_own_backup_when_the_name_is_swapped
             .map(|e| e.expect("entry").path())
             .find(|p| p != &doc)
             .expect("a backup beside the file");
-        let mode = std::fs::metadata(&backup)
-            .expect("stat")
-            .permissions()
-            .mode();
+        let mode = std::fs::metadata(&backup).expect("stat").permissions().mode();
         assert_eq!(mode & 0o777, 0o600, "only the saver reads the backup");
         let link = dir.join("link");
         std::os::unix::fs::symlink(&secret, &link).expect("symlink");
@@ -4602,11 +4050,7 @@ fn an_in_place_write_refuses_a_link_swapped_in_after_the_stat() {
     let (_tmp, doc, secret) = others_file();
     super::fileio::AFTER_STAT.set(Some(|p| {
         std::fs::remove_file(p).expect("remove");
-        let secret = p
-            .parent()
-            .and_then(Path::parent)
-            .expect("up")
-            .join("secret");
+        let secret = p.parent().and_then(Path::parent).expect("up").join("secret");
         std::os::unix::fs::symlink(secret, p).expect("symlink");
     }));
     let failed = write_document(&doc, b"new");
@@ -4655,10 +4099,7 @@ fn an_in_place_write_refuses_another_file_renamed_in_after_the_stat() {
     let failed = write_document(&doc, b"new");
     super::fileio::AFTER_STAT.set(None);
     super::fileio::EUID.set(None);
-    assert_eq!(
-        failed.expect_err("refused").kind(),
-        std::io::ErrorKind::WouldBlock
-    );
+    assert_eq!(failed.expect_err("refused").kind(), std::io::ErrorKind::WouldBlock);
     assert_eq!(std::fs::read_to_string(&doc).expect("read"), "other");
 }
 
@@ -4749,16 +4190,9 @@ fn a_save_refuses_another_users_link_in_a_folder_others_may_write() {
         std::os::unix::fs::symlink(&secret, &link).expect("symlink");
         let e = write_document(&link, b"new").expect_err("refused");
         unseam();
-        assert_eq!(
-            e.kind(),
-            std::io::ErrorKind::PermissionDenied,
-            "mode {mode:o}"
-        );
+        assert_eq!(e.kind(), std::io::ErrorKind::PermissionDenied, "mode {mode:o}");
         assert!(e.get_ref().is_some_and(|i| i.is::<LinkRefused>()), "{e:?}");
-        assert_eq!(
-            e.to_string(),
-            io::Error::from_raw_os_error(libc::EACCES).to_string()
-        );
+        assert_eq!(e.to_string(), io::Error::from_raw_os_error(libc::EACCES).to_string());
         assert_eq!(fs::read_to_string(&secret).expect("read"), "secret");
     }
 }
@@ -4788,10 +4222,7 @@ fn a_save_making_folders_refuses_a_planted_link_and_makes_no_folder_where_it_lea
         .expect_err("refused");
     unseam();
     assert!(e.get_ref().is_some_and(|i| i.is::<LinkRefused>()), "{e:?}");
-    assert!(
-        !victim.join("backups").exists(),
-        "no folder under the link's target"
-    );
+    assert!(!victim.join("backups").exists(), "no folder under the link's target");
 }
 
 #[test]
@@ -4804,10 +4235,7 @@ fn a_save_making_folders_makes_them_under_a_trusted_link() {
     let saved = write_document_making_folders(&shared.join("drop/a/b/out.txt"), b"new");
     unseam();
     saved.expect("saved");
-    assert_eq!(
-        fs::read_to_string(mine.join("a/b/out.txt")).expect("read"),
-        "new"
-    );
+    assert_eq!(fs::read_to_string(mine.join("a/b/out.txt")).expect("read"), "new");
 }
 
 /// The first link sits in a folder only its owner writes, so it is followed whoever owns it; the
@@ -4842,16 +4270,8 @@ fn a_save_refuses_a_folder_another_user_swapped_for_a_link() {
         std::os::unix::fs::symlink(&home, shared.join("proj")).expect("symlink");
         let e = write_document(&shared.join("proj/notes.txt"), b"new").expect_err("refused");
         unseam();
-        assert_eq!(
-            e.kind(),
-            std::io::ErrorKind::PermissionDenied,
-            "mode {mode:o}"
-        );
-        assert_eq!(
-            fs::read_dir(&home).expect("list").count(),
-            0,
-            "mode {mode:o}"
-        );
+        assert_eq!(e.kind(), std::io::ErrorKind::PermissionDenied, "mode {mode:o}");
+        assert_eq!(fs::read_dir(&home).expect("list").count(), 0, "mode {mode:o}");
     }
 }
 
@@ -4900,11 +4320,7 @@ fn a_save_lands_in_the_folder_it_checked_though_the_folder_is_swapped_after() {
         let saved = write_document_with(&shared.join("proj/notes.txt"), |mut f| {
             let names = |d: &Path| fs::read_dir(d).expect("list").count();
             let beside = if saver == SAVER { 2 } else { 1 };
-            assert_eq!(
-                names(&old),
-                beside,
-                "uid {saver}: the backup is in the held folder"
-            );
+            assert_eq!(names(&old), beside, "uid {saver}: the backup is in the held folder");
             assert_eq!(names(&at), 0, "uid {saver}");
             f.write_all(b"new")
         });
@@ -4953,10 +4369,7 @@ fn a_save_through_a_dangling_link_creates_its_target_but_not_through_a_link_made
     std::os::unix::fs::symlink("made.txt", &made).expect("symlink");
     std::os::unix::fs::symlink("raced.txt", &raced).expect("symlink");
     write_document(&made, b"new").expect("save");
-    assert_eq!(
-        fs::read_to_string(tmp.path().join("made.txt")).expect("read"),
-        "new"
-    );
+    assert_eq!(fs::read_to_string(tmp.path().join("made.txt")).expect("read"), "new");
     assert!(fs::symlink_metadata(&made).expect("lstat").is_symlink());
 
     super::fileio::AFTER_STAT.set(Some(|p| {
@@ -5004,24 +4417,14 @@ fn a_hard_linked_file_keeps_its_bytes_and_inode_when_the_write_fails_midway() {
         f.write_all(b"half")?;
         Err(std::io::Error::other("disk full"))
     });
-    assert_eq!(
-        failed.expect_err("the write failed").to_string(),
-        "disk full"
-    );
+    assert_eq!(failed.expect_err("the write failed").to_string(), "disk full");
     for p in [&a, &b] {
         assert_eq!(std::fs::read_to_string(p).expect("read"), "original text");
     }
-    let (ma, mb) = (
-        std::fs::metadata(&a).unwrap(),
-        std::fs::metadata(&b).unwrap(),
-    );
+    let (ma, mb) = (std::fs::metadata(&a).unwrap(), std::fs::metadata(&b).unwrap());
     assert_eq!(ma.ino(), mb.ino());
     assert_eq!(ma.nlink(), 2);
-    assert_eq!(
-        std::fs::read_dir(tmp.path()).unwrap().count(),
-        2,
-        "the backup is gone"
-    );
+    assert_eq!(std::fs::read_dir(tmp.path()).unwrap().count(), 2, "the backup is gone");
 
     write_document(&a, b"new\ntext").expect("save");
     assert_eq!(std::fs::read_to_string(&b).expect("read"), "new\ntext");
@@ -5147,9 +4550,7 @@ fn copied_tree(t: &Path) -> (PathBuf, super::copy::Made) {
 }
 
 fn named(left: &LeftOut) -> Vec<(String, Why)> {
-    (left.named.iter())
-        .map(|l| (l.path.to_string_lossy().into_owned(), l.why.clone()))
-        .collect()
+    (left.named.iter()).map(|l| (l.path.to_string_lossy().into_owned(), l.why.clone())).collect()
 }
 
 #[test]
@@ -5163,10 +4564,7 @@ fn erasing_what_was_made_removes_the_whole_copied_tree_and_a_link_as_a_link() {
         t.path().join("outside/kept.txt"),
         "the link is copied as a link"
     );
-    assert!(
-        t.path().join("outside/kept.txt").exists(),
-        "its target stays"
-    );
+    assert!(t.path().join("outside/kept.txt").exists(), "its target stays");
 }
 
 #[test]
@@ -5176,10 +4574,7 @@ fn erasing_what_was_made_keeps_an_entry_added_after_the_copy_and_its_folders() {
     fs::write(src.join("sub/late.txt"), "late").unwrap();
     let id = crate::undo::file_id(&src).unwrap();
     let out = erase_made(&src, &made).unwrap();
-    assert!(
-        out.named.is_empty(),
-        "an entry the copy never listed is not its to name"
-    );
+    assert!(out.named.is_empty(), "an entry the copy never listed is not its to name");
     assert_eq!(out.stayed, Stayed::Part(id));
     let mut left: Vec<_> = walkdir(&src);
     left.sort();
@@ -5222,12 +4617,7 @@ fn removing_a_built_tree_takes_one_past_path_max_through_closed_folders() {
     }
     // SAFETY: the name is NUL-terminated and `dir` is an open folder.
     let file = unsafe {
-        libc::openat(
-            dir.as_raw_fd(),
-            c"f".as_ptr(),
-            libc::O_CREAT | libc::O_WRONLY,
-            0o600,
-        )
+        libc::openat(dir.as_raw_fd(), c"f".as_ptr(), libc::O_CREAT | libc::O_WRONLY, 0o600)
     };
     assert!(file >= 0);
     // SAFETY: `file` is ours and open, and `dir` is an open folder.
@@ -5236,10 +4626,7 @@ fn removing_a_built_tree_takes_one_past_path_max_through_closed_folders() {
         assert_eq!(libc::fchmod(dir.as_raw_fd(), 0), 0);
     }
     super::erase::remove_built(&top, None).unwrap();
-    assert!(
-        fs::symlink_metadata(&top).is_err(),
-        "the whole tree is gone"
-    );
+    assert!(fs::symlink_metadata(&top).is_err(), "the whole tree is gone");
 }
 
 #[test]
@@ -5250,13 +4637,8 @@ fn erasing_what_was_made_goes_on_past_a_folder_it_cannot_write_and_names_it() {
     fs::create_dir_all(src.join("locked")).unwrap();
     fs::write(src.join("locked/in.txt"), "in").unwrap();
     fs::write(src.join("z.txt"), "z").unwrap();
-    let made = build_dir(
-        &src,
-        Top::Follow,
-        &t.path().join("copy"),
-        &AtomicBool::new(false),
-    )
-    .unwrap();
+    let made =
+        build_dir(&src, Top::Follow, &t.path().join("copy"), &AtomicBool::new(false)).unwrap();
     fs::set_permissions(src.join("locked"), fs::Permissions::from_mode(0o555)).unwrap();
     let writable = can_write(&src.join("locked"));
     let out = erase_made(&src, &made);
@@ -5282,13 +4664,8 @@ fn erasing_what_was_made_that_stops_part_way_keeps_what_it_named_and_names_the_f
     fs::create_dir_all(src.join("sub")).unwrap();
     fs::write(src.join("sub/x"), "x").unwrap();
     fs::write(src.join("sub/y"), "y").unwrap();
-    let made = build_dir(
-        &src,
-        Top::Follow,
-        &t.path().join("copy"),
-        &AtomicBool::new(false),
-    )
-    .unwrap();
+    let made =
+        build_dir(&src, Top::Follow, &t.path().join("copy"), &AtomicBool::new(false)).unwrap();
     fs::remove_file(src.join("sub/x")).unwrap();
     fs::create_dir(src.join("sub/x")).unwrap();
     let id = crate::undo::file_id(&src).unwrap();
@@ -5300,10 +4677,7 @@ fn erasing_what_was_made_that_stops_part_way_keeps_what_it_named_and_names_the_f
     assert_eq!(
         named(&out),
         [
-            (
-                String::new(),
-                Why::Stuck(reprisekit::tr!("erase-folder-replaced"))
-            ),
+            (String::new(), Why::Stuck(reprisekit::tr!("erase-folder-replaced"))),
             ("sub/x".to_string(), Why::Changed),
         ]
     );
@@ -5321,10 +4695,7 @@ fn erasing_what_was_made_never_enters_a_folder_swapped_for_a_link() {
     fs::rename(src.join("sub"), &elsewhere).unwrap();
     std::os::unix::fs::symlink(&elsewhere, src.join("sub")).unwrap();
     erase_made(&src, &made).unwrap();
-    assert!(
-        elsewhere.join("c.txt").exists(),
-        "the link's target is untouched"
-    );
+    assert!(elsewhere.join("c.txt").exists(), "the link's target is untouched");
     assert!(fs::symlink_metadata(src.join("sub")).unwrap().is_symlink());
     assert!(!src.join("a.txt").exists());
 }
@@ -5335,10 +4706,7 @@ fn erasing_what_was_made_leaves_a_top_folder_swapped_for_a_file_and_names_it_cha
     let (src, made) = copied_tree(t.path());
     fs::rename(&src, t.path().join("away")).unwrap();
     fs::write(&src, "new").unwrap();
-    assert_eq!(
-        erase_made(&src, &made).unwrap(),
-        LeftOut::whole(Why::Changed)
-    );
+    assert_eq!(erase_made(&src, &made).unwrap(), LeftOut::whole(Why::Changed));
     assert_eq!(fs::read_to_string(&src).unwrap(), "new");
 }
 
@@ -5349,10 +4717,7 @@ fn erasing_what_was_made_leaves_a_top_folder_swapped_for_another_folder() {
     fs::rename(&src, t.path().join("away")).unwrap();
     fs::create_dir(&src).unwrap();
     fs::write(src.join("a.txt"), "new").unwrap();
-    assert_eq!(
-        erase_made(&src, &made).unwrap(),
-        LeftOut::whole(Why::Changed)
-    );
+    assert_eq!(erase_made(&src, &made).unwrap(), LeftOut::whole(Why::Changed));
     assert_eq!(fs::read_to_string(src.join("a.txt")).unwrap(), "new");
 }
 
@@ -5367,13 +4732,7 @@ fn erasing_what_was_made_names_a_subfolder_swapped_for_another_and_a_file_swappe
     let out = erase_made(&src, &made).unwrap();
     let mut got = named(&out);
     got.sort_by(|a, b| a.0.cmp(&b.0));
-    assert_eq!(
-        got,
-        [
-            ("a.txt".to_string(), Why::Changed),
-            ("sub".to_string(), Why::Changed)
-        ]
-    );
+    assert_eq!(got, [("a.txt".to_string(), Why::Changed), ("sub".to_string(), Why::Changed)]);
     assert!(src.join("a.txt").is_dir() && src.join("sub").is_dir());
 }
 
@@ -5385,20 +4744,12 @@ fn erasing_what_was_made_leaves_a_fifo_and_a_socket_with_their_folder() {
     fs::write(src.join("a.txt"), "a").unwrap();
     mkfifo(&src.join("sub/pipe"));
     let _socket = std::os::unix::net::UnixListener::bind(src.join("sub/sock")).unwrap();
-    let made = build_dir(
-        &src,
-        Top::Follow,
-        &t.path().join("copy"),
-        &AtomicBool::new(false),
-    )
-    .unwrap();
+    let made =
+        build_dir(&src, Top::Follow, &t.path().join("copy"), &AtomicBool::new(false)).unwrap();
     assert!(erase_made(&src, &made).unwrap().named.is_empty());
     assert_eq!(
         named(&made.into_left()),
-        [
-            ("sub/pipe".to_string(), Why::Special),
-            ("sub/sock".to_string(), Why::Special)
-        ],
+        [("sub/pipe".to_string(), Why::Special), ("sub/sock".to_string(), Why::Special)],
         "the copy names what it left"
     );
     let mut left = walkdir(&src);
@@ -5418,10 +4769,7 @@ fn erasing_what_was_made_keeps_a_file_resaved_over_since_the_copy() {
     let out = erase_made(&src, &made).unwrap();
     assert_eq!(named(&out), [("sub/c.txt".to_string(), Why::Changed)]);
     assert_eq!(walkdir(&src), ["sub/c.txt", "sub"]);
-    assert_eq!(
-        fs::read_to_string(src.join("sub/c.txt")).unwrap(),
-        "c, edited"
-    );
+    assert_eq!(fs::read_to_string(src.join("sub/c.txt")).unwrap(), "c, edited");
 }
 
 #[test]
@@ -5429,10 +4777,7 @@ fn erasing_what_was_made_keeps_a_file_appended_to_since_the_copy() {
     use std::io::Write;
     let t = tempfile::tempdir().unwrap();
     let (src, made) = copied_tree(t.path());
-    let mut log = fs::OpenOptions::new()
-        .append(true)
-        .open(src.join("a.txt"))
-        .unwrap();
+    let mut log = fs::OpenOptions::new().append(true).open(src.join("a.txt")).unwrap();
     log.write_all(b", more").unwrap();
     let out = erase_made(&src, &made).unwrap();
     assert_eq!(named(&out), [("a.txt".to_string(), Why::Changed)]);
@@ -5446,11 +4791,7 @@ fn walkdir(dir: &Path) -> Vec<String> {
         let e = e.unwrap();
         let name = e.file_name().to_string_lossy().into_owned();
         if e.file_type().unwrap().is_dir() {
-            out.extend(
-                walkdir(&e.path())
-                    .into_iter()
-                    .map(|p| format!("{name}/{p}")),
-            );
+            out.extend(walkdir(&e.path()).into_iter().map(|p| format!("{name}/{p}")));
         }
         out.push(name);
     }
@@ -5461,12 +4802,7 @@ fn walkdir(dir: &Path) -> Vec<String> {
 fn phones_and_smb_shares_give_no_modes_and_an_sftp_server_does() {
     let t = tempfile::tempdir().unwrap();
     let gvfs = t.path().canonicalize().unwrap().join("gvfs");
-    for share in [
-        "mtp:host=Phone",
-        "afc:host=0123",
-        "smb-share:server=nas",
-        "sftp:host=nas",
-    ] {
+    for share in ["mtp:host=Phone", "afc:host=0123", "smb-share:server=nas", "sftp:host=nas"] {
         fs::create_dir_all(gvfs.join(share).join("DCIM")).unwrap();
     }
     let link = t.path().join("Phone");
@@ -5501,39 +4837,19 @@ fn a_copy_off_a_camera_takes_new_modes_under_the_umask_and_no_zero_dates() {
     let sc = |_: &str| None;
 
     let gadget = super::fileio::OnAGadget::new();
-    let put = put_in(
-        &src.join("DCIM"),
-        "DCIM",
-        false,
-        &home,
-        DropOp::Copy,
-        &[],
-        &sc,
-    );
+    let put = put_in(&src.join("DCIM"), "DCIM", false, &home, DropOp::Copy, &[], &sc);
     drop(gadget);
 
     assert_eq!(put.unwrap(), "DCIM");
     let umask = umask();
     let meta = |p: &str| fs::metadata(home.join(p)).unwrap();
     for folder in ["DCIM", "DCIM/100CAM"] {
-        assert_eq!(
-            meta(folder).permissions().mode() & 0o7777,
-            0o777 & !umask,
-            "{folder}"
-        );
-        assert_ne!(
-            meta(folder).modified().unwrap(),
-            UNIX_EPOCH,
-            "{folder} is not dated 0"
-        );
+        assert_eq!(meta(folder).permissions().mode() & 0o7777, 0o777 & !umask, "{folder}");
+        assert_ne!(meta(folder).modified().unwrap(), UNIX_EPOCH, "{folder} is not dated 0");
     }
     let file = meta("DCIM/100CAM/a.jpg");
     assert_eq!(file.permissions().mode() & 0o7777, 0o666 & !umask);
-    assert_eq!(
-        file.modified().unwrap(),
-        taken,
-        "the picture keeps its date"
-    );
+    assert_eq!(file.modified().unwrap(), taken, "the picture keeps its date");
 }
 
 #[test]
@@ -5565,26 +4881,13 @@ fn a_copy_onto_a_file_system_without_modes_lands_whole_and_other_mode_failures_f
     super::fileio::MODE_FAILS.set(None);
 
     assert_eq!(file.unwrap(), "card.jpg");
-    assert_eq!(
-        fs::read_to_string(phone.join("card.jpg")).unwrap(),
-        "picture"
-    );
+    assert_eq!(fs::read_to_string(phone.join("card.jpg")).unwrap(), "picture");
     assert_eq!(folder.unwrap(), "Album");
     assert_eq!(fs::read_to_string(phone.join("Album/a.jpg")).unwrap(), "a");
-    assert!(
-        refused.is_err(),
-        "a mode change refused for another reason fails the copy"
-    );
-    let mut names: Vec<_> = fs::read_dir(&phone)
-        .unwrap()
-        .map(|e| e.unwrap().file_name())
-        .collect();
+    assert!(refused.is_err(), "a mode change refused for another reason fails the copy");
+    let mut names: Vec<_> = fs::read_dir(&phone).unwrap().map(|e| e.unwrap().file_name()).collect();
     names.sort();
-    assert_eq!(
-        names,
-        ["Album", "card.jpg"],
-        "the failed copy leaves no part"
-    );
+    assert_eq!(names, ["Album", "card.jpg"], "the failed copy leaves no part");
 }
 
 #[test]
@@ -5601,16 +4904,9 @@ fn a_folders_gvfs_root_is_found_by_its_mount_id_from_one_table_read() {
         Some(info.clone().into_bytes())
     };
     for _ in 0..100 {
-        assert_eq!(
-            gvfs_root_in(&held, t.path(), read),
-            Some(PathBuf::from("/run/user/1000/gvfs"))
-        );
+        assert_eq!(gvfs_root_in(&held, t.path(), read), Some(PathBuf::from("/run/user/1000/gvfs")));
     }
-    assert_eq!(
-        reads.get(),
-        1,
-        "one table read for 100 lookups in one folder"
-    );
+    assert_eq!(reads.get(), 1, "one table read for 100 lookups in one folder");
 }
 
 #[test]
@@ -5629,10 +4925,7 @@ fn erasing_a_hundred_items_reads_the_mount_table_at_most_once() {
         super::erase(item).unwrap();
     }
     let reads = super::mounts::TABLE_READS.get() - before;
-    assert!(
-        reads <= 1,
-        "100 erased items read the mount table {reads} times, at most once"
-    );
+    assert!(reads <= 1, "100 erased items read the mount table {reads} times, at most once");
 }
 
 #[test]
@@ -5660,24 +4953,13 @@ fn a_copy_out_of_the_document_portal_follows_no_link() {
         put_in(&src, &name, false, &dest, DropOp::Copy, &[], &sc)
     };
     assert!(copy(dir.join("link/key")).is_err(), "a file through a link");
-    assert!(
-        copy(dir.join("link/sub")).is_err(),
-        "a folder through a link"
-    );
+    assert!(copy(dir.join("link/sub")).is_err(), "a folder through a link");
     assert!(!dest.join("key").exists() && !dest.join("sub").exists());
     fs::create_dir(dest.join("sub")).unwrap();
     let (through, into) = (dir.join("link/sub"), dest.join("sub"));
     let replace = yes_all(&through, &into);
-    let merged = put_in_with(
-        &through,
-        "sub",
-        false,
-        &dest,
-        DropOp::Copy,
-        &[],
-        &sc,
-        replace.as_ref(),
-    );
+    let merged =
+        put_in_with(&through, "sub", false, &dest, DropOp::Copy, &[], &sc, replace.as_ref());
     assert!(merged.is_err(), "a folder through a link merges nothing");
     assert!(!into.join("k").exists());
     fs::remove_dir(&into).unwrap();
@@ -5715,9 +4997,7 @@ fn a_part_swapped_for_a_link_gets_no_entries() {
             std::os::unix::fs::symlink(&target, part).unwrap();
         }
     })));
-    let put = put_in(&src, "Pack", false, &downloads, DropOp::Copy, &[], &|_| {
-        None
-    });
+    let put = put_in(&src, "Pack", false, &downloads, DropOp::Copy, &[], &|_| None);
     super::copy::BEFORE_ENTRY.take();
     assert!(put.is_err(), "the copy fails, got {put:?}");
     assert!(
@@ -5746,14 +5026,8 @@ fn a_part_swapped_for_a_link_before_it_lands_is_not_renamed_in() {
         &AtomicBool::new(false),
     );
     assert!(landed.is_err(), "the put fails, got {landed:?}");
-    assert!(
-        names_in(&outside).is_empty(),
-        "the link's folder gets nothing"
-    );
-    assert!(
-        fs::symlink_metadata(&to).is_err(),
-        "the name does not hold the link"
-    );
+    assert!(names_in(&outside).is_empty(), "the link's folder gets nothing");
+    assert!(fs::symlink_metadata(&to).is_err(), "the name does not hold the link");
 }
 
 #[test]
@@ -5769,26 +5043,11 @@ fn a_part_folder_owned_by_a_third_account_where_any_account_may_rename_fails_the
     let kept = |parent_mode, made_uid| {
         super::copy::own_made(&stat(parent_mode, owner), &stat(0o700, made_uid)).is_ok()
     };
-    assert!(
-        !kept(0o777, other),
-        "a third account's folder in a 0777 folder fails"
-    );
-    assert!(
-        !kept(0o770, other),
-        "a third account's folder in a 0770 folder fails"
-    );
-    assert!(
-        kept(0o777, me),
-        "this user's folder in a 0777 folder is kept"
-    );
-    assert!(
-        kept(0o777, owner),
-        "the shared folder's owner's folder is kept"
-    );
-    assert!(
-        kept(0o1777, other),
-        "a folder in a sticky 01777 folder is kept"
-    );
+    assert!(!kept(0o777, other), "a third account's folder in a 0777 folder fails");
+    assert!(!kept(0o770, other), "a third account's folder in a 0770 folder fails");
+    assert!(kept(0o777, me), "this user's folder in a 0777 folder is kept");
+    assert!(kept(0o777, owner), "the shared folder's owner's folder is kept");
+    assert!(kept(0o1777, other), "a folder in a sticky 01777 folder is kept");
     assert!(kept(0o755, other), "a folder in a 0755 folder is kept");
 }
 
@@ -5820,14 +5079,8 @@ fn a_copy_lands_in_a_folder_its_owner_can_write_but_not_list() {
     mode(0o700);
     assert_eq!(folder.unwrap(), "Pack");
     assert_eq!(file.unwrap(), "notes.txt");
-    assert_eq!(
-        fs::read_to_string(drop_box.join("Pack/a.txt")).unwrap(),
-        "a"
-    );
-    assert_eq!(
-        fs::read_to_string(drop_box.join("notes.txt")).unwrap(),
-        "notes"
-    );
+    assert_eq!(fs::read_to_string(drop_box.join("Pack/a.txt")).unwrap(), "a");
+    assert_eq!(fs::read_to_string(drop_box.join("notes.txt")).unwrap(), "notes");
 }
 
 #[test]
@@ -5851,10 +5104,7 @@ fn a_source_folder_swapped_for_a_link_is_not_copied() {
     let put = put_in(&src, "src", false, &dest, DropOp::Copy, &[], &|_| None);
     super::copy::BEFORE_ENTRY.take();
     let copy = dest.join("src");
-    assert!(
-        !copy.join("a/keys/secret").exists(),
-        "the copy holds no secret (put_in: {put:?})"
-    );
+    assert!(!copy.join("a/keys/secret").exists(), "the copy holds no secret (put_in: {put:?})");
     assert_eq!(names_in(&dest), ["src"], "no part stays behind");
 }
 
@@ -5880,10 +5130,7 @@ fn a_private_folder_copy_stays_private_while_it_runs() {
     super::copy::BEFORE_ENTRY.take();
     assert_eq!(put.unwrap(), "Private");
     assert_eq!(checked.get(), 2);
-    let mode = fs::metadata(dest.join("Private"))
-        .unwrap()
-        .permissions()
-        .mode();
+    let mode = fs::metadata(dest.join("Private")).unwrap().permissions().mode();
     assert_eq!(mode & 0o777, 0o700, "the copy takes the folder's own mode");
 }
 
@@ -5896,15 +5143,10 @@ fn a_file_copied_where_modes_cannot_be_set_has_no_group_or_other_bits() {
     fs::set_permissions(&src, fs::Permissions::from_mode(0o644)).unwrap();
     fs::create_dir(&phone).unwrap();
     super::fileio::MODE_FAILS.set(Some(libc::EOPNOTSUPP));
-    let put = put_in(&src, "notes.txt", false, &phone, DropOp::Copy, &[], &|_| {
-        None
-    });
+    let put = put_in(&src, "notes.txt", false, &phone, DropOp::Copy, &[], &|_| None);
     super::fileio::MODE_FAILS.set(None);
     assert_eq!(put.unwrap(), "notes.txt");
-    let mode = fs::metadata(phone.join("notes.txt"))
-        .unwrap()
-        .permissions()
-        .mode();
+    let mode = fs::metadata(phone.join("notes.txt")).unwrap().permissions().mode();
     assert_eq!(mode & 0o077, 0, "made with no group or other bits");
 }
 
@@ -5932,37 +5174,21 @@ fn copy_with_note_swapped(merge: bool) -> Option<Vec<u8>> {
             std::os::unix::fs::symlink(&secret, &note).unwrap();
         }
     })));
-    let _ = put_in_with(
-        &src,
-        "shared",
-        false,
-        &out,
-        DropOp::Copy,
-        &[],
-        &|_| None,
-        replace.as_ref(),
-    );
+    let _ =
+        put_in_with(&src, "shared", false, &out, DropOp::Copy, &[], &|_| None, replace.as_ref());
     super::copy::BEFORE_READ.take();
     let copy = out.join("shared/note.txt");
-    fs::symlink_metadata(&copy)
-        .is_ok_and(|m| m.is_file())
-        .then(|| fs::read(&copy).unwrap())
+    fs::symlink_metadata(&copy).is_ok_and(|m| m.is_file()).then(|| fs::read(&copy).unwrap())
 }
 
 #[test]
 fn a_folder_copy_never_reads_through_a_link_swapped_in_for_a_file() {
-    assert_ne!(
-        copy_with_note_swapped(false).as_deref(),
-        Some(&b"private key"[..])
-    );
+    assert_ne!(copy_with_note_swapped(false).as_deref(), Some(&b"private key"[..]));
 }
 
 #[test]
 fn a_merge_never_reads_through_a_link_swapped_in_for_a_file() {
-    assert_ne!(
-        copy_with_note_swapped(true).as_deref(),
-        Some(&b"private key"[..])
-    );
+    assert_ne!(copy_with_note_swapped(true).as_deref(), Some(&b"private key"[..]));
 }
 
 /// Moves or copies `src` (folder `R`) over `dest/R`, running `swap` once with the path of each entry
@@ -6026,26 +5252,12 @@ fn a_merge_puts_nothing_through_a_destination_folder_swapped_for_a_link() {
                 std::os::unix::fs::symlink(&target, &sub).unwrap();
             }
         });
-        let made: Vec<_> = fs::read_dir(&elsewhere)
-            .unwrap()
-            .flatten()
-            .map(|e| e.file_name())
-            .collect();
-        assert!(
-            made.is_empty(),
-            "{op:?}: nothing is made in the link's target, found {made:?}"
-        );
+        let made: Vec<_> =
+            fs::read_dir(&elsewhere).unwrap().flatten().map(|e| e.file_name()).collect();
+        assert!(made.is_empty(), "{op:?}: nothing is made in the link's target, found {made:?}");
         let away = t.path().join("away");
-        assert_eq!(
-            fs::read_to_string(away.join("a.txt")).unwrap(),
-            "a",
-            "{op:?}"
-        );
-        assert_eq!(
-            fs::read_to_string(away.join("same.txt")).unwrap(),
-            "new",
-            "{op:?}"
-        );
+        assert_eq!(fs::read_to_string(away.join("a.txt")).unwrap(), "a", "{op:?}");
+        assert_eq!(fs::read_to_string(away.join("same.txt")).unwrap(), "new", "{op:?}");
     }
 }
 
@@ -6074,16 +5286,7 @@ fn a_merge_names_a_failed_entry_of_a_folder_it_copies_whole_by_its_own_path() {
 
     let replace = yes_all(&src, &dest.join("R"));
     let put = crate::progress::asking_entries(Some(ask), || {
-        put_in_with(
-            &src,
-            "R",
-            false,
-            &dest,
-            DropOp::Copy,
-            &[],
-            &|_| None,
-            replace.as_ref(),
-        )
+        put_in_with(&src, "R", false, &dest, DropOp::Copy, &[], &|_| None, replace.as_ref())
     });
     fs::set_permissions(&locked, fs::Permissions::from_mode(0o644)).unwrap();
 
@@ -6107,10 +5310,7 @@ fn same_file_follows_symbolic_and_hard_links_under_other_names() {
 
     assert!(same_file(&soft, &own), "a symbolic link under another name");
     assert!(same_file(&hard, &own), "a hard link under another name");
-    assert!(
-        !same_file(&copy, &own),
-        "a copy of the same name is another file"
-    );
+    assert!(!same_file(&copy, &own), "a copy of the same name is another file");
     assert!(!same_file(&elsewhere.join("gone"), &own), "a missing file");
 }
 
@@ -6155,12 +5355,7 @@ fn cut_copy_in(
     });
     let copied = asking_entries(Some(ask), || {
         metered(&std::sync::Arc::<Meter>::default(), || {
-            copy_dir_until(
-                &src,
-                Top::Follow,
-                &drive.join("Project"),
-                &AtomicBool::new(false),
-            )
+            copy_dir_until(&src, Top::Follow, &drive.join("Project"), &AtomicBool::new(false))
         })
     });
     super::copy::BEFORE_READ.take();
@@ -6169,9 +5364,7 @@ fn cut_copy_in(
 }
 
 fn left_named(left: &LeftOut) -> Vec<(&str, &Why)> {
-    (left.named.iter())
-        .map(|l| (l.path.to_str().unwrap(), &l.why))
-        .collect()
+    (left.named.iter()).map(|l| (l.path.to_str().unwrap(), &l.why)).collect()
 }
 
 #[test]
@@ -6184,10 +5377,7 @@ fn a_skip_once_the_drive_is_back_removes_the_unfinished_file() {
     });
     assert_eq!(left_named(&copied.unwrap()), [("big.bin", &Why::Skipped)]);
     let landed = texts(&t.path().join("drive/Project"));
-    assert_eq!(
-        landed,
-        [("a.txt".into(), "a".into()), ("c.txt".into(), "c".into())].into()
-    );
+    assert_eq!(landed, [("a.txt".into(), "a".into()), ("c.txt".into(), "c".into())].into());
 }
 
 #[test]
@@ -6230,10 +5420,7 @@ fn an_unfinished_file_in_a_subfolder_goes_before_the_folder_takes_its_date() {
         Decision::Skip
     });
     super::copy::BEFORE_ENTRY.take();
-    assert_eq!(
-        left_named(&copied.unwrap()),
-        [("sub/big.bin", &Why::Skipped)]
-    );
+    assert_eq!(left_named(&copied.unwrap()), [("sub/big.bin", &Why::Skipped)]);
     let sub = t.path().join("drive/Project/sub");
     assert!(!sub.join("big.bin").exists());
     let modified = fs::metadata(sub).unwrap().modified().unwrap();
@@ -6314,9 +5501,7 @@ fn skipping_the_rest_of_a_copy_to_a_lost_drive_keeps_few_descriptors_and_no_file
     copied.unwrap();
     let most = open.get();
     assert!(most < 150, "{most} descriptors for 200 files");
-    let landed: Vec<_> = (fs::read_dir(&to).unwrap())
-        .map(|e| e.unwrap().file_name())
-        .collect();
+    let landed: Vec<_> = (fs::read_dir(&to).unwrap()).map(|e| e.unwrap().file_name()).collect();
     assert_eq!(landed, ["sub"]);
     assert_eq!(fs::read_dir(to.join("sub")).unwrap().count(), 0);
 }
@@ -6334,10 +5519,7 @@ fn a_file_that_took_the_unfinished_ones_name_stays() {
         }
         Decision::Skip
     });
-    assert!(matches!(
-        left_named(&copied.unwrap())[..],
-        [("big.bin", Why::Unfinished(_))]
-    ));
+    assert!(matches!(left_named(&copied.unwrap())[..], [("big.bin", Why::Unfinished(_))]));
     let big = t.path().join("drive/Project/big.bin");
     assert_eq!(fs::read_to_string(big).unwrap(), "theirs");
 }
@@ -6355,11 +5537,8 @@ fn a_put_that_ends_with_its_drive_gone_names_the_part_and_one_back_in_time_remov
             put_in(&src, "big.bin", false, &drive, DropOp::Copy, &[], &sc)
         })
     };
-    let names = || -> Vec<PathBuf> {
-        (fs::read_dir(&drive).unwrap())
-            .map(|e| e.unwrap().path())
-            .collect()
-    };
+    let names =
+        || -> Vec<PathBuf> { (fs::read_dir(&drive).unwrap()).map(|e| e.unwrap().path()).collect() };
     collect_left();
     LOST.set(true);
     put().unwrap_err();
@@ -6367,10 +5546,7 @@ fn a_put_that_ends_with_its_drive_gone_names_the_part_and_one_back_in_time_remov
     assert_eq!(part.len(), 1);
     LOST.set(false);
     assert!(settle_left(&AtomicBool::new(false)).is_empty());
-    assert!(
-        names().is_empty(),
-        "the drive was back by the end of the put"
-    );
+    assert!(names().is_empty(), "the drive was back by the end of the put");
 
     collect_left();
     LOST.set(true);
@@ -6425,9 +5601,7 @@ impl Binned {
         let at = dest.join(name);
         let over = Replacing {
             seen: Seen::of(&at).unwrap(),
-            files: super::merge_clashes(&src, &at, op == DropOp::Move)
-                .into_iter()
-                .collect(),
+            files: super::merge_clashes(&src, &at, op == DropOp::Move).into_iter().collect(),
             ..Replacing::default()
         };
         self.put_over(name, op, &over, stop)
@@ -6554,10 +5728,7 @@ fn a_move_to_another_drive_bins_what_it_replaces_after_its_copy() {
     let landing = b.put("a.txt", DropOp::Move, &AtomicBool::new(false));
     crate::trash::CROSS_MOUNTS.set(false);
     let landing = landing.unwrap();
-    assert_eq!(
-        (b.read("src/a.txt"), b.read("dest/a.txt")),
-        ("".into(), "new".into())
-    );
+    assert_eq!((b.read("src/a.txt"), b.read("dest/a.txt")), ("".into(), "new".into()));
     assert_eq!(b.binned(), ["dest/a.txt"]);
     let mut u = b.history("a.txt", DropOp::Move, landing);
     u.undo_in(Some(&b.bins), false).unwrap().unwrap();
@@ -6602,9 +5773,7 @@ fn a_merge_waits_for_the_disk_only_where_the_old_file_goes_for_good() {
         let files = merge_clashes(&b.p("src/R"), &b.p("dest/R"), false);
         let over = Replacing {
             seen: Seen::of(&b.p("dest/R")).unwrap(),
-            gone: (files.iter().filter(|_| gone))
-                .map(|(at, _)| at.clone())
-                .collect(),
+            gone: (files.iter().filter(|_| gone)).map(|(at, _)| at.clone()).collect(),
             files: files.into_iter().collect(),
             ..Replacing::default()
         };
@@ -6619,11 +5788,8 @@ fn a_merge_waits_for_the_disk_only_where_the_old_file_goes_for_good() {
 
 /// Runs with swaps, with hard links only, and with neither.
 fn each_way(run: impl Fn(&str)) {
-    for (way, swaps, links) in [
-        ("swap", true, true),
-        ("link", false, true),
-        ("bare", false, false),
-    ] {
+    for (way, swaps, links) in [("swap", true, true), ("link", false, true), ("bare", false, false)]
+    {
         NO_EXCHANGE.set(!swaps);
         NO_LINK.set(!links);
         run(way);
@@ -6667,10 +5833,7 @@ fn a_name_always_holds_the_old_file_or_the_new_one() {
             };
             if way != "bare" {
                 let refused = put(refuses).unwrap().unwrap_err();
-                assert!(
-                    !refused.over.gone && refused.over.steps.is_empty(),
-                    "{way} {op:?}"
-                );
+                assert!(!refused.over.gone && refused.over.steps.is_empty(), "{way} {op:?}");
                 assert_eq!(b.tree(), before, "{way} {op:?} {name}: both are back");
                 assert_eq!(b.binned(), [""; 0], "{way} {op:?} {name}");
 
@@ -6727,30 +5890,22 @@ fn a_second_undo_after_one_that_did_not_get_through_brings_the_old_file_back() {
     b.bins = crate::trash::Bins::new(b.p("Trash"), mounts);
     b.write("src/a.txt", "new");
     b.write("dest/a.txt", "old");
-    let landing = b
-        .put("a.txt", DropOp::Move, &AtomicBool::new(false))
-        .unwrap();
+    let landing = b.put("a.txt", DropOp::Move, &AtomicBool::new(false)).unwrap();
     let mut u = b.history("a.txt", DropOp::Move, landing);
     b.write("src/a.txt", "in the way");
     u.undo_in(Some(&b.bins), false).unwrap().unwrap();
     assert_eq!(b.read("dest/a.txt"), "new", "nothing went back");
     fs::remove_file(b.p("src/a.txt")).unwrap();
     u.undo_in(Some(&b.bins), false).unwrap().unwrap();
-    assert_eq!(
-        (b.read("src/a.txt"), b.read("dest/a.txt")),
-        ("new".into(), "old".into())
-    );
+    assert_eq!((b.read("src/a.txt"), b.read("dest/a.txt")), ("new".into(), "old".into()));
 }
 
 /// A stick has a bin at its top; a btrfs subvolume in the home folder is no mount and has none.
 #[test]
 fn a_put_into_a_link_to_another_drive_asks_about_and_uses_the_bin_there() {
-    for (stick, op) in [
-        (true, DropOp::Copy),
-        (true, DropOp::Move),
-        (false, DropOp::Copy),
-        (false, DropOp::Move),
-    ] {
+    for (stick, op) in
+        [(true, DropOp::Copy), (true, DropOp::Move), (false, DropOp::Copy), (false, DropOp::Move)]
+    {
         let (t, far) = crate::testfs::two_drives();
         let tops = [t.path(), far.path()].map(Path::to_path_buf);
         let mounts = if stick { tops.into() } else { Vec::new() };
@@ -6763,9 +5918,7 @@ fn a_put_into_a_link_to_another_drive_asks_about_and_uses_the_bin_there() {
         assert_eq!(b.bins.recyclable(&b.p("dest/a.txt")), stick, "a Delete");
         let over = b.yes("a.txt", op);
         assert_eq!(over.gone.is_empty(), stick, "{op:?}: what the box says");
-        let landing = b
-            .put_over("a.txt", op, &over, &AtomicBool::new(false))
-            .unwrap();
+        let landing = b.put_over("a.txt", op, &over, &AtomicBool::new(false)).unwrap();
         assert_eq!(b.read("dest/a.txt"), "new", "{op:?}");
         assert_eq!(landing.over.gone, !stick, "{op:?}");
         assert_eq!(b.binned(), [""; 0], "{op:?}: nothing crosses drives");
@@ -6857,17 +6010,11 @@ fn undo_gives_a_replaced_file_its_own_name_back_where_case_does_not_count() {
     let mount = tempfile::tempdir().unwrap();
     let top = mount.path().join("top");
     let run = |program: &str, args: &[&str], path: &Path| {
-        let done = std::process::Command::new(program)
-            .args(args)
-            .arg(path)
-            .status();
+        let done = std::process::Command::new(program).args(args).arg(path).status();
         done.is_ok_and(|s| s.success())
     };
-    if !run(
-        "mount",
-        &["-t", "tmpfs", "-o", "casefold", "tmpfs"],
-        mount.path(),
-    ) || fs::create_dir(&top).is_err()
+    if !run("mount", &["-t", "tmpfs", "-o", "casefold", "tmpfs"], mount.path())
+        || fs::create_dir(&top).is_err()
         || !run("chattr", &["+F"], &top)
     {
         eprintln!("skipped: no tmpfs here that ignores case");
@@ -6875,10 +6022,8 @@ fn undo_gives_a_replaced_file_its_own_name_back_where_case_does_not_count() {
     }
     each_way(|way| {
         for op in [DropOp::Copy, DropOp::Move] {
-            for (name, new, old) in [
-                ("A.TXT", "A.TXT", "a.txt"),
-                ("R", "R/in/A.TXT", "R/in/a.txt"),
-            ] {
+            for (name, new, old) in [("A.TXT", "A.TXT", "a.txt"), ("R", "R/in/A.TXT", "R/in/a.txt")]
+            {
                 let b = Binned::new_in(&top);
                 b.write(&format!("src/{new}"), "new");
                 b.write(&format!("dest/{old}"), "old");
@@ -6966,9 +6111,7 @@ fn an_undo_that_cannot_move_the_new_file_back_keeps_the_old_ones_step_too() {
     b.write("dest/a.txt", "old");
     b.write("src/b.txt", "b");
     let before = b.tree();
-    let landing = b
-        .put("a.txt", DropOp::Move, &AtomicBool::new(false))
-        .unwrap();
+    let landing = b.put("a.txt", DropOp::Move, &AtomicBool::new(false)).unwrap();
     let mut u = b.history("a.txt", DropOp::Move, landing);
     fs::rename(b.p("src"), b.p("away")).unwrap();
     for _ in 0..2 {
@@ -6997,10 +6140,7 @@ fn a_folder_merge_steps_at_each_entry_it_reads() {
     for op in [DropOp::Copy, DropOp::Move] {
         let b = Binned::new();
         alike_folders(&b);
-        let over = Replacing {
-            seen: Seen::of(&b.p("dest/D")).unwrap(),
-            ..Replacing::default()
-        };
+        let over = Replacing { seen: Seen::of(&b.p("dest/D")).unwrap(), ..Replacing::default() };
         crate::testfs::slow::set(&b.p("src/D"), std::time::Duration::ZERO);
         let m = std::sync::Arc::new(crate::progress::Meter::default());
         let put =
@@ -7008,10 +6148,7 @@ fn a_folder_merge_steps_at_each_entry_it_reads() {
         let stirs = crate::testfs::slow::clear(&b.p("src/D"));
         assert!(put.is_ok(), "{op:?}: {:?}", put.err().map(|e| e.error));
         assert!(stirs.len() >= 42, "{op:?}: {}", stirs.len());
-        assert!(
-            crate::testfs::slow::each_stirred(&stirs),
-            "{op:?}: {stirs:?}"
-        );
+        assert!(crate::testfs::slow::each_stirred(&stirs), "{op:?}: {stirs:?}");
     }
 }
 
@@ -7021,10 +6158,7 @@ fn a_cancel_while_a_merge_is_checked_moves_nothing() {
     alike_folders(&b);
     b.write("src/D/new.txt", "new");
     let before = b.tree();
-    let over = Replacing {
-        seen: Seen::of(&b.p("dest/D")).unwrap(),
-        ..Replacing::default()
-    };
+    let over = Replacing { seen: Seen::of(&b.p("dest/D")).unwrap(), ..Replacing::default() };
     crate::testfs::slow::set(&b.p("src/D"), std::time::Duration::from_millis(50));
     let m = std::sync::Arc::new(crate::progress::Meter::default());
     let put = std::thread::scope(|s| {
@@ -7074,13 +6208,7 @@ fn a_copy_out_of_a_folder_staged_beside_it_moves_the_bytes() {
         fs::write(dest.join(taken), "old").unwrap();
     }
     let stage = super::make_stage(&dest).unwrap();
-    let names = [
-        "a.txt",
-        "taken.txt",
-        "pics/deep/a.png",
-        "docs/a.txt",
-        "docs/taken.txt",
-    ];
+    let names = ["a.txt", "taken.txt", "pics/deep/a.png", "docs/a.txt", "docs/taken.txt"];
     let inode = |path: &Path| fs::metadata(path).unwrap().ino();
     let staged = names.map(|name| {
         let at = stage.join(name);
@@ -7095,11 +6223,7 @@ fn a_copy_out_of_a_folder_staged_beside_it_moves_the_bytes() {
     assert!(part.exists());
     given_up.give_up();
     assert!(!part.exists());
-    assert_eq!(
-        inode(&stage.join("a.txt")),
-        staged[0],
-        "back for another try"
-    );
+    assert_eq!(inode(&stage.join("a.txt")), staged[0], "back for another try");
 
     for name in ["a.txt", "taken.txt", "pics", "docs"] {
         let (src, at) = (stage.join(name), dest.join(name));
@@ -7109,30 +6233,15 @@ fn a_copy_out_of_a_folder_staged_beside_it_moves_the_bytes() {
             ..Default::default()
         });
         let none = |_: &str| None;
-        put_in_with(
-            &src,
-            name,
-            false,
-            &dest,
-            DropOp::Copy,
-            &[],
-            &none,
-            over.as_ref(),
-        )
-        .unwrap();
+        put_in_with(&src, name, false, &dest, DropOp::Copy, &[], &none, over.as_ref()).unwrap();
     }
     for (name, was) in names.into_iter().zip(staged) {
-        assert_eq!(
-            fs::read_to_string(dest.join(name)).unwrap(),
-            "new",
-            "{name}"
-        );
+        assert_eq!(fs::read_to_string(dest.join(name)).unwrap(), "new", "{name}");
         assert_eq!(inode(&dest.join(name)), was, "{name}");
     }
     stage.give_up();
-    let mut left: Vec<_> = (fs::read_dir(&dest).unwrap().flatten())
-        .map(|e| e.file_name())
-        .collect();
+    let mut left: Vec<_> =
+        (fs::read_dir(&dest).unwrap().flatten()).map(|e| e.file_name()).collect();
     left.sort();
     assert_eq!(left, ["a.txt", "docs", "pics", "taken.txt"]);
 }

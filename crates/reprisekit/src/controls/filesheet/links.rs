@@ -72,23 +72,12 @@ pub fn shortcut_page(facts: &ShortcutFacts, icon: Option<Canvas>) -> Form {
     }
     let (bx, by) = SC_BUTTONS;
     let sc_button = |id: &'static str, k: i32, text: &str, enabled: bool| {
-        button(
-            id,
-            Rect::new(bx + k * SC_BUTTON_PITCH, by, SC_BUTTON_W, BUTTON_H),
-            text,
-            enabled,
-        )
+        button(id, Rect::new(bx + k * SC_BUTTON_PITCH, by, SC_BUTTON_W, BUTTON_H), text, enabled)
     };
     let [target, start, comment] = &facts.fields;
     let mut form = Form::new(vec![
         Item::picture("icon", SC_ICON, icon).grows(),
-        Item::label_at(
-            "sc_name",
-            SC_NAME.0,
-            SC_NAME.1,
-            value_w,
-            &escape_mnemonic(&facts.name),
-        ),
+        Item::label_at("sc_name", SC_NAME.0, SC_NAME.1, value_w, &escape_mnemonic(&facts.name)),
         sep("sc_sep0", SC_SEPS[0].0, SC_SEPS[0].1),
         Item::label_at(
             "sc_type_l",
@@ -124,12 +113,8 @@ pub fn shortcut_page(facts: &ShortcutFacts, icon: Option<Canvas>) -> Form {
         label("sc_start_l", 1, &tr!("filesheet-links-start-in")).enabled(own),
         edit(SHORTCUT_IDS[1], 1, start, false, own),
         label("sc_key_l", 2, &tr!("filesheet-links-shortcut-key")).enabled(false),
-        Item::new(
-            "sc_key",
-            field(2),
-            Control::HotKey(crate::controls::hotkey::HotKey::new(None)),
-        )
-        .enabled(false),
+        Item::new("sc_key", field(2), Control::HotKey(crate::controls::hotkey::HotKey::new(None)))
+            .enabled(false),
         label("sc_run_l", 3, &tr!("filesheet-links-run")).enabled(false),
         run,
         label("sc_comment_l", 4, "C&omment:").enabled(own),
@@ -199,12 +184,8 @@ pub fn web_page(facts: &WebFacts, icon: Option<Canvas>) -> Form {
             },
         ),
         label("wd_key_l", 1, &tr!("filesheet-links-shortcut-key")).enabled(false),
-        Item::new(
-            "wd_key",
-            field(1),
-            Control::HotKey(crate::controls::hotkey::HotKey::new(None)),
-        )
-        .enabled(false),
+        Item::new("wd_key", field(1), Control::HotKey(crate::controls::hotkey::HotKey::new(None)))
+            .enabled(false),
         Item::label_at(
             "wd_visits_l",
             LABEL_X,
@@ -220,12 +201,7 @@ pub fn web_page(facts: &WebFacts, icon: Option<Canvas>) -> Form {
             &tr!("filesheet-links-unknown"),
         ),
         sep("wd_sep1", WD_SEPS[1], SEP_RIGHT),
-        button(
-            CHANGE_ICON,
-            WD_CHANGE_ICON,
-            &tr!("filesheet-links-change-icon"),
-            true,
-        ),
+        button(CHANGE_ICON, WD_CHANGE_ICON, &tr!("filesheet-links-change-icon"), true),
     ]);
     form.focus_id(SHORTCUT_IDS[0]);
     form

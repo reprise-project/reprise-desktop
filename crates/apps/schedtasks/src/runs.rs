@@ -142,9 +142,7 @@ pub fn recall(
         .iter()
         .filter(|t| t.run_forgotten() && asked.insert(t.timer.clone()))
         .map(|t| {
-            let since = folders
-                .filter(|_| t.ours)
-                .and_then(|f| units::made_at(&f.own, &t.timer));
+            let since = folders.filter(|_| t.ours).and_then(|f| units::made_at(&f.own, &t.timer));
             let kept = dir.and_then(|d| kept(d, &t.service));
             if kept.is_some() {
                 found(t.timer.clone(), kept.clone());
@@ -204,12 +202,7 @@ mod tests {
     #[test]
     fn the_journal_gives_the_newest_runs_start_and_result() {
         let run = |at, result: &str, exit_code, exit_status| {
-            Some(Run {
-                at: at * S,
-                result: result.into(),
-                exit_code,
-                exit_status,
-            })
+            Some(Run { at: at * S, result: result.into(), exit_code, exit_status })
         };
         assert_eq!(read(&[]), None);
         let mut entries = vec![
@@ -230,21 +223,13 @@ mod tests {
         entries.push(entry(400, "d", STARTING, ""));
         assert_eq!(read(&entries), run(400, "", 0, 0), "the power went");
         entries.push(entry(500, "e", STARTED, ""));
-        assert_eq!(
-            read(&entries),
-            run(500, "success", 0, 0),
-            "a simple service"
-        );
+        assert_eq!(read(&entries), run(500, "success", 0, 0), "a simple service");
         entries.extend([
             entry(600, "f", STARTING, ""),
             exited(601, "f", "Control", "exited", 1),
             failed(601, "f", "exit-code"),
         ]);
-        assert_eq!(
-            read(&entries),
-            run(600, "exit-code", 0, 0),
-            "the program never started"
-        );
+        assert_eq!(read(&entries), run(600, "exit-code", 0, 0), "the program never started");
     }
 
     #[test]
@@ -262,11 +247,7 @@ mod tests {
         };
         let then = |skip: String| read(&[&failed_run[..], &[skip]].concat());
         assert_eq!(then(entry(200, "a", STARTED, "")), Some(run.clone()));
-        assert_eq!(
-            then(entry(200, "", STARTED, "")),
-            Some(run),
-            "skipped after the next log on"
-        );
+        assert_eq!(then(entry(200, "", STARTED, "")), Some(run), "skipped after the next log on");
         assert_eq!(read(&[entry(200, "", STARTED, "")]), None, "never ran");
     }
 
@@ -284,10 +265,7 @@ mod tests {
     }
 
     fn at(at: u64) -> Run {
-        Run {
-            at: at * S,
-            ..Run::default()
-        }
+        Run { at: at * S, ..Run::default() }
     }
 
     #[test]
@@ -300,16 +278,9 @@ mod tests {
             result: "success".into(),
             ..Task::default()
         };
-        let ran = Task {
-            last: Some(200 * S),
-            exit_code: libc::CLD_EXITED,
-            ..task("ran.service")
-        };
+        let ran = Task { last: Some(200 * S), exit_code: libc::CLD_EXITED, ..task("ran.service") };
         // The trigger of a Persistent= timer outlives the log off, its service's result does not.
-        let persistent = Task {
-            last: Some(99 * S),
-            ..task("persistent.service")
-        };
+        let persistent = Task { last: Some(99 * S), ..task("persistent.service") };
         let tasks = [task("backup.service"), task("new.service"), ran, persistent];
         let read = |service: &str| (service != "new.service").then(|| at(100));
         let mut asked = HashSet::new();
@@ -322,11 +293,7 @@ mod tests {
             ]
             .into()
         );
-        assert_eq!(
-            recalled(&tasks, &mut asked, None, read),
-            BTreeMap::new(),
-            "asked for already"
-        );
+        assert_eq!(recalled(&tasks, &mut asked, None, read), BTreeMap::new(), "asked for already");
         recalled(&tasks[1..], &mut asked, None, read);
         assert_eq!(
             recalled(&tasks, &mut asked, None, read),
@@ -349,12 +316,8 @@ mod tests {
             }
         };
         let (tx, found) = channel();
-        let tasks: Vec<Task> = ('a'..='j')
-            .map(|c| Task {
-                timer: format!("{c}.timer"),
-                ..Task::default()
-            })
-            .collect();
+        let tasks: Vec<Task> =
+            ('a'..='j').map(|c| Task { timer: format!("{c}.timer"), ..Task::default() }).collect();
         recall(&tasks, &mut HashSet::new(), None, read, move |timer, _| {
             tx.send(timer).unwrap();
         });
@@ -374,11 +337,8 @@ mod tests {
     #[test]
     fn a_kept_run_shows_while_the_journal_gives_no_answer_and_a_later_one_replaces_it() {
         let dir = tempfile::tempdir().unwrap();
-        let folders = Folders {
-            own: dir.path().into(),
-            search: vec![],
-            runs: Some(dir.path().into()),
-        };
+        let folders =
+            Folders { own: dir.path().into(), search: vec![], runs: Some(dir.path().into()) };
         let tasks: Vec<Task> = (0..READERS + 2)
             .map(|i| Task {
                 timer: format!("reprise-task-{i}.timer"),
@@ -423,12 +383,7 @@ mod tests {
             ("exit-code", "", "", 0, 0),
         ] {
             let run = ended(100 * S, word, code, status);
-            let read = Run {
-                at: 100 * S,
-                result: word.into(),
-                exit_code,
-                exit_status,
-            };
+            let read = Run { at: 100 * S, result: word.into(), exit_code, exit_status };
             assert_eq!(run, read);
             keep(&dir, service, &run).unwrap();
             assert_eq!(kept(&dir, service), Some(run));
@@ -441,23 +396,15 @@ mod tests {
     #[test]
     fn the_later_of_the_journals_run_and_the_kept_one_shows_and_an_edit_hides_only_the_first() {
         let tmp = tempfile::tempdir().unwrap();
-        let folders = Folders {
-            own: tmp.path().into(),
-            search: vec![],
-            runs: Some(tmp.path().join("runs")),
-        };
+        let folders =
+            Folders { own: tmp.path().into(), search: vec![], runs: Some(tmp.path().join("runs")) };
         let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
         let ago = |s: u64| now.as_secs() - s;
         // The journal's run, the kept one and the one shown; the service's file is new.
         let cases = [
             ("edited", Some(ago(100)), Some(ago(100)), Some(ago(100))),
             ("dropped", None, Some(ago(900)), Some(ago(900))),
-            (
-                "cut-off",
-                Some(ago(0) + 60),
-                Some(ago(900)),
-                Some(ago(0) + 60),
-            ),
+            ("cut-off", Some(ago(0) + 60), Some(ago(900)), Some(ago(0) + 60)),
             ("older", Some(ago(100)), None, None),
         ];
         let tasks = cases.map(|(name, _, kept, _)| {
@@ -475,9 +422,7 @@ mod tests {
         });
         let read = move |service: &str| {
             let name = service.strip_prefix("reprise-task-")?;
-            let case = cases
-                .iter()
-                .find(|c| name.strip_suffix(".service") == Some(c.0));
+            let case = cases.iter().find(|c| name.strip_suffix(".service") == Some(c.0));
             Some(at(case?.1?))
         };
         let shown = recalled(&tasks, &mut HashSet::new(), Some(&folders), read);
@@ -492,10 +437,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let wants = dir.path().join("timers.target.wants");
         std::fs::create_dir(&wants).unwrap();
-        let now = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap()
-            .as_secs();
+        let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs();
         // When the service's file was written, whether the timer was enabled just now, and a run.
         let cases = [
             ("new", now, true, now - 100),
@@ -512,23 +454,14 @@ mod tests {
             if enabled {
                 std::os::unix::fs::symlink(format!("../{timer}"), wants.join(&timer)).unwrap();
             }
-            Task {
-                timer,
-                service,
-                ours: true,
-                ..Task::default()
-            }
+            Task { timer, service, ours: true, ..Task::default() }
         });
         let read = move |service: &str| {
             let mut cases = cases.iter();
             let case = cases.find(|c| service.strip_suffix(".service") == Some(c.0));
             case.map(|c| at(c.3))
         };
-        let folders = Folders {
-            own: dir.path().into(),
-            search: vec![],
-            runs: None,
-        };
+        let folders = Folders { own: dir.path().into(), search: vec![], runs: None };
         let found = recalled(&tasks, &mut HashSet::new(), Some(&folders), read);
         let shown = found.into_iter().filter(|(_, run)| run.is_some());
         assert_eq!(

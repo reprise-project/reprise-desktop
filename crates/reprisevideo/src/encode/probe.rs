@@ -102,10 +102,7 @@ impl Backend {
 
     /// The views are drawn for VA-API, CUDA and on the CPU.
     pub fn codes_avc444(self) -> bool {
-        matches!(
-            self,
-            Backend::Vaapi { .. } | Backend::Nvenc | Backend::Software
-        )
+        matches!(self, Backend::Vaapi { .. } | Backend::Nvenc | Backend::Software)
     }
 
     /// In a [`Found`]'s text: the [`choice`](Backend::choice)'s, low-power VA-API apart.
@@ -170,9 +167,8 @@ fn working_by<T: Send + 'static>(
     for (index, group) in groups.iter().cloned().enumerate() {
         let (tx, works, codecs) = (tx.clone(), works.clone(), codecs.to_vec());
         let stopped = stop[index].clone();
-        let spawned = std::thread::Builder::new()
-            .name("reprise-video-probe".into())
-            .spawn(move || {
+        let spawned =
+            std::thread::Builder::new().name("reprise-video-probe".into()).spawn(move || {
                 for (at, codec) in codecs.into_iter().enumerate() {
                     if stopped.load(Ordering::Relaxed) {
                         return;
@@ -183,27 +179,20 @@ fn working_by<T: Send + 'static>(
                     }
                 }
             });
-        due.push(
-            spawned
-                .is_ok()
-                .then(|| Instant::now() + timeout(first, groups[index][0])),
-        );
+        due.push(spawned.is_ok().then(|| Instant::now() + timeout(first, groups[index][0])));
         if let Err(e) = spawned {
             log::warn!("{}: no probe thread: {e}", groups[index][0].label(first));
         }
     }
     drop(tx);
-    let mut answers: Vec<Vec<Answer<T>>> = (groups.iter())
-        .map(|_| codecs.iter().map(|_| None).collect())
-        .collect();
+    let mut answers: Vec<Vec<Answer<T>>> =
+        (groups.iter()).map(|_| codecs.iter().map(|_| None).collect()).collect();
     while let Some(next) = due.iter().flatten().min().copied() {
         match rx.recv_timeout(next.saturating_duration_since(Instant::now())) {
             Ok((index, at, found)) if due[index].is_some() => {
                 answers[index][at] = Some(found);
                 let group = groups[index][0];
-                due[index] = codecs
-                    .get(at + 1)
-                    .map(|&c| Instant::now() + timeout(c, group));
+                due[index] = codecs.get(at + 1).map(|&c| Instant::now() + timeout(c, group));
             }
             Ok(_) => {}
             Err(RecvTimeoutError::Timeout) => {
@@ -246,9 +235,7 @@ pub type Test = fn(Codec, Backend, &Path) -> Result<(), EncodeError>;
 /// As the compositor on `conn` names it.
 pub fn device(conn: Option<&wl::Connection>) -> PathBuf {
     render_node(conn.and_then(session_device), |dev| {
-        DrmNode::from_dev_id(dev)
-            .ok()?
-            .dev_path_with_type(NodeType::Render)
+        DrmNode::from_dev_id(dev).ok()?.dev_path_with_type(NodeType::Render)
     })
 }
 
@@ -324,15 +311,10 @@ impl Found {
     /// `None` until all of it is there. Skips a line it does not know, as a driver may print.
     pub fn parse(text: &str) -> Option<Found> {
         let modifiers = |words: &[&str]| -> Option<Vec<u64>> {
-            (words.iter())
-                .map(|w| u64::from_str_radix(w.strip_prefix("0x")?, 16).ok())
-                .collect()
+            (words.iter()).map(|w| u64::from_str_radix(w.strip_prefix("0x")?, 16).ok()).collect()
         };
         let mut found = Found::default();
-        for line in text
-            .split_inclusive('\n')
-            .filter_map(|l| l.strip_suffix('\n'))
-        {
+        for line in text.split_inclusive('\n').filter_map(|l| l.strip_suffix('\n')) {
             match line.split_whitespace().collect::<Vec<_>>()[..] {
                 ["encoder", name, ref listed @ ..] => {
                     let backend = Backend::ALL.into_iter().find(|b| b.name() == name);
@@ -371,10 +353,7 @@ pub(crate) fn quietly<T>(f: impl FnOnce() -> T) -> T {
     f()
 }
 
-static HUSH: Mutex<Hush> = Mutex::new(Hush {
-    callers: 0,
-    level: None,
-});
+static HUSH: Mutex<Hush> = Mutex::new(Hush { callers: 0, level: None });
 
 /// The callers in [`quietly`], and the log level the first found, which the last gives back.
 struct Hush {
@@ -404,10 +383,7 @@ impl Hush {
 /// frame as an IDR and hands it out before the next frame comes in.
 pub fn live_test(codec: Codec, backend: Backend, device: &Path) -> Result<(), EncodeError> {
     if codec != Codec::H264 {
-        return Err(EncodeError(format!(
-            "Remote Desktop codes H.264, not {}",
-            codec.label()
-        )));
+        return Err(EncodeError(format!("Remote Desktop codes H.264, not {}", codec.label())));
     }
     let mut encoder = Ffmpeg::new(backend, device, TEST_RATE, Quality::Balanced)?;
     match encoder.encode(&test_picture(backend, device)?, true)? {
@@ -470,9 +446,7 @@ fn render_node(
     dev: Option<libc::dev_t>,
     node_of: impl FnOnce(libc::dev_t) -> Option<PathBuf>,
 ) -> PathBuf {
-    dev.and_then(node_of)
-        .filter(|node| node.exists())
-        .unwrap_or_else(|| PathBuf::from(RENDER_NODE))
+    dev.and_then(node_of).filter(|node| node.exists()).unwrap_or_else(|| PathBuf::from(RENDER_NODE))
 }
 
 /// Of linux-dmabuf's default feedback; the portal allocates the screen's buffers on it.
@@ -557,8 +531,7 @@ pub fn modifiers(backend: Backend, device: &Path) -> Vec<u64> {
     let mut candidates = plane_modifiers(device);
     for format in FORMATS {
         let implicit = gbm::Format::try_from(format).ok().and_then(|f| {
-            gbm.create_buffer_object::<()>(64, 64, f, gbm::BufferObjectFlags::RENDERING)
-                .ok()
+            gbm.create_buffer_object::<()>(64, 64, f, gbm::BufferObjectFlags::RENDERING).ok()
         });
         if let Some(bo) = implicit {
             candidates.push(bo.modifier().into());
@@ -635,11 +608,7 @@ fn mappable(candidates: &[u64], mut maps: impl FnMut(u32, u64) -> bool) -> Vec<u
 
 fn gbm_device(device: &Path) -> Result<gbm::Device<File>, EncodeError> {
     let err = |e: std::io::Error| EncodeError(format!("{}: {e}", device.display()));
-    let file = File::options()
-        .read(true)
-        .write(true)
-        .open(device)
-        .map_err(err)?;
+    let file = File::options().read(true).write(true).open(device).map_err(err)?;
     gbm::Device::new(file).map_err(err)
 }
 
@@ -668,12 +637,7 @@ pub(super) fn test_frame(
     format: u32,
     modifiers: &[u64],
 ) -> Result<Frame, EncodeError> {
-    test_buffer(
-        &gbm_device(node)?,
-        &mut Painter::new(node),
-        format,
-        modifiers,
-    )
+    test_buffer(&gbm_device(node)?, &mut Painter::new(node), format, modifiers)
 }
 
 /// From the planes: a buffer GBM allocates with no modifier list may report one that is not its
@@ -710,11 +674,7 @@ fn test_bo(
 
 fn frame_of(bo: &gbm::BufferObject<()>, format: u32) -> Result<Frame, EncodeError> {
     let planes = (0..bo.plane_count() as i32)
-        .map(|p| Plane {
-            object: 0,
-            offset: bo.offset(p),
-            stride: bo.stride_for_plane(p),
-        })
+        .map(|p| Plane { object: 0, offset: bo.offset(p), stride: bo.stride_for_plane(p) })
         .collect();
     let fd = Arc::new(bo.fd().map_err(|e| EncodeError(e.to_string()))?);
     Ok(Frame::unleased(
@@ -749,13 +709,7 @@ impl<'a> Painter<'a> {
     }
 
     fn paint(&mut self, frame: &Frame) -> Result<(), EncodeError> {
-        let FrameBuffer::Dmabuf {
-            objects,
-            fourcc,
-            modifier,
-            planes,
-        } = &frame.buffer
-        else {
+        let FrameBuffer::Dmabuf { objects, fourcc, modifier, planes } = &frame.buffer else {
             return Err(EncodeError("only a dma-buf is painted".into()));
         };
         let (gl, program) = match &mut self.gl {
@@ -863,9 +817,9 @@ fn converts(
     let mut converter = Converter::new(Some(devices), format, side, side, TEST_RATE)?;
     let converted = hwmap::download(&converter.convert(&frame)?)?;
     match off_pattern(&converted, false)? {
-        Some((x, y, got)) => Err(EncodeError(format!(
-            "modifier {modifier:#x}: luma {got} at ({x}, {y})"
-        ))),
+        Some((x, y, got)) => {
+            Err(EncodeError(format!("modifier {modifier:#x}: luma {got} at ({x}, {y})")))
+        }
         None => Ok(()),
     }
 }
@@ -889,9 +843,7 @@ pub(super) fn off_pattern(
 /// [`off_pattern`]'s grid with a gain of 0.75 to 1.33, it is at most 3 levels RMS off. A picture in
 /// another layout, blank or partly written is further off.
 pub(super) fn at_other_levels(picture: &ffmpeg::frame::Video) -> Result<bool, EncodeError> {
-    let got = grid()
-        .map(|(x, y)| luma_at(picture, x, y))
-        .collect::<Result<Vec<_>, _>>()?;
+    let got = grid().map(|(x, y)| luma_at(picture, x, y)).collect::<Result<Vec<_>, _>>()?;
     let fits = |traded| {
         let want: Vec<f64> = grid().map(|(x, y)| pattern_luma_of(x, y, traded)).collect();
         affine_fit(&want, &got)
@@ -902,9 +854,7 @@ pub(super) fn at_other_levels(picture: &ffmpeg::frame::Video) -> Result<bool, En
 
 /// The points [`off_pattern`] and [`at_other_levels`] read.
 fn grid() -> impl Iterator<Item = (u32, u32)> {
-    (8..TEST_SIDE)
-        .step_by(16)
-        .flat_map(|y| (8..TEST_SIDE).step_by(16).map(move |x| (x, y)))
+    (8..TEST_SIDE).step_by(16).flat_map(|y| (8..TEST_SIDE).step_by(16).map(move |x| (x, y)))
 }
 
 /// `traded` swaps red and blue.
@@ -930,9 +880,7 @@ fn affine_fit(want: &[f64], got: &[f64]) -> Option<(f64, f64)> {
     }
     let gain = wg / ww;
     let offset = mean_g - gain * mean_w;
-    let squares: f64 = (want.iter().zip(got))
-        .map(|(w, g)| (g - gain * w - offset).powi(2))
-        .sum();
+    let squares: f64 = (want.iter().zip(got)).map(|(w, g)| (g - gain * w - offset).powi(2)).sum();
     Some((gain, (squares / n).sqrt()))
 }
 
@@ -965,9 +913,8 @@ fn plane_modifiers(render_node: &Path) -> Vec<u64> {
         };
         let (handles, values) = props.as_props_and_values();
         for (&handle, &value) in handles.iter().zip(values) {
-            let is_in_formats = card
-                .get_property(handle)
-                .is_ok_and(|info| info.name().to_bytes() == b"IN_FORMATS");
+            let is_in_formats =
+                card.get_property(handle).is_ok_and(|info| info.name().to_bytes() == b"IN_FORMATS");
             if is_in_formats && let Ok(blob) = card.get_property_blob(value) {
                 found.extend(in_formats(&blob, &FORMATS));
             }
@@ -980,21 +927,17 @@ fn plane_modifiers(render_node: &Path) -> Vec<u64> {
 /// `formats`.
 fn in_formats(blob: &[u8], formats: &[u32]) -> Vec<u64> {
     let u32_at = |at: usize| {
-        blob.get(at..at + 4)
-            .map(|b| u32::from_ne_bytes(b.try_into().unwrap()) as usize)
+        blob.get(at..at + 4).map(|b| u32::from_ne_bytes(b.try_into().unwrap()) as usize)
     };
-    let u64_at = |at: usize| {
-        blob.get(at..at + 8)
-            .map(|b| u64::from_ne_bytes(b.try_into().unwrap()))
-    };
+    let u64_at =
+        |at: usize| blob.get(at..at + 8).map(|b| u64::from_ne_bytes(b.try_into().unwrap()));
     let (Some(count_formats), Some(formats_at), Some(count_mods), Some(mods_at)) =
         (u32_at(8), u32_at(12), u32_at(16), u32_at(20))
     else {
         return Vec::new();
     };
-    let listed: Vec<Option<usize>> = (0..count_formats)
-        .map(|i| u32_at(formats_at + i * 4))
-        .collect();
+    let listed: Vec<Option<usize>> =
+        (0..count_formats).map(|i| u32_at(formats_at + i * 4)).collect();
     let wanted: Vec<usize> = (listed.iter().enumerate())
         .filter(|(_, f)| f.is_some_and(|f| formats.contains(&(f as u32))))
         .map(|(i, _)| i)
@@ -1027,11 +970,8 @@ mod tests {
     const CCS_CC: u64 = 0x0100_0000_0000_0008;
 
     fn found(works: impl Fn(Backend) -> bool + Send + Sync + 'static) -> Vec<Backend> {
-        let found = working(
-            &[Codec::H264],
-            move |_, b| works(b).then_some(()),
-            Duration::from_secs(60),
-        );
+        let found =
+            working(&[Codec::H264], move |_, b| works(b).then_some(()), Duration::from_secs(60));
         found.into_iter().map(|(_, b, ())| b).collect()
     }
 
@@ -1042,11 +982,7 @@ mod tests {
         short: Duration,
     ) -> impl Fn(Codec, Backend) -> Duration {
         move |c, b| {
-            if (c, b) == (codec, backend) {
-                short
-            } else {
-                Duration::from_secs(60)
-            }
+            if (c, b) == (codec, backend) { short } else { Duration::from_secs(60) }
         }
     }
 
@@ -1066,10 +1002,7 @@ mod tests {
         let full = Backend::Vaapi { low_power: false };
         assert_eq!(
             found(move |b| {
-                assert_ne!(
-                    b, full,
-                    "the full entrypoint is left untried once low power works"
-                );
+                assert_ne!(b, full, "the full entrypoint is left untried once low power works");
                 true
             }),
             [lp, Backend::Nvenc, Backend::Vulkan, Backend::Software],
@@ -1089,10 +1022,7 @@ mod tests {
     fn a_find_survives_its_text_between_lines_a_driver_printed() {
         let full = Found {
             working: vec![
-                (
-                    Backend::Vaapi { low_power: true },
-                    vec![DRM_FORMAT_MOD_LINEAR, Y_TILED, CCS_CC],
-                ),
+                (Backend::Vaapi { low_power: true }, vec![DRM_FORMAT_MOD_LINEAR, Y_TILED, CCS_CC]),
                 (Backend::Vaapi { low_power: false }, vec![CCS]),
                 (Backend::Nvenc, vec![u64::MAX]),
                 (Backend::Vulkan, vec![DRM_FORMAT_MOD_LINEAR]),
@@ -1126,18 +1056,9 @@ mod tests {
         let lp = Backend::Vaapi { low_power: true };
         let names = |b: Backend| Codec::ALL.map(|c| b.encoder(c));
         assert_eq!(names(lp), ["h264_vaapi", "hevc_vaapi", "av1_vaapi"]);
-        assert_eq!(
-            names(Backend::Nvenc),
-            ["h264_nvenc", "hevc_nvenc", "av1_nvenc"]
-        );
-        assert_eq!(
-            names(Backend::Vulkan),
-            ["h264_vulkan", "hevc_vulkan", "av1_vulkan"]
-        );
-        assert_eq!(
-            names(Backend::Software),
-            ["libx264", "libx265", "libsvtav1"]
-        );
+        assert_eq!(names(Backend::Nvenc), ["h264_nvenc", "hevc_nvenc", "av1_nvenc"]);
+        assert_eq!(names(Backend::Vulkan), ["h264_vulkan", "hevc_vulkan", "av1_vulkan"]);
+        assert_eq!(names(Backend::Software), ["libx264", "libx265", "libsvtav1"]);
         assert_eq!(Backend::Software.label(Codec::Av1), "Software AV1");
         assert_eq!(Backend::Nvenc.label(Codec::H264), "NVENC H.264");
     }
@@ -1157,18 +1078,11 @@ mod tests {
             },
             short_on(Codec::H264, Backend::Nvenc, Duration::from_millis(200)),
         );
-        assert!(
-            started.elapsed() < Duration::from_secs(2),
-            "the probe does not wait for it"
-        );
+        assert!(started.elapsed() < Duration::from_secs(2), "the probe does not wait for it");
         assert_eq!(
             found,
             [
-                (
-                    Codec::H264,
-                    Backend::Vaapi { low_power: true },
-                    "VA-API H.264"
-                ),
+                (Codec::H264, Backend::Vaapi { low_power: true }, "VA-API H.264"),
                 (Codec::H264, Backend::Vulkan, "Vulkan H.264"),
                 (Codec::H264, Backend::Software, "Software H.264")
             ]
@@ -1210,10 +1124,7 @@ mod tests {
             },
             short_on(Codec::H265, Backend::Nvenc, Duration::from_millis(200)),
         );
-        assert!(
-            started.elapsed() < Duration::from_secs(2),
-            "the probe does not wait for it"
-        );
+        assert!(started.elapsed() < Duration::from_secs(2), "the probe does not wait for it");
         let got: Vec<_> = found.into_iter().map(|(c, b, ())| (c, b)).collect();
         assert!(got.contains(&(Codec::H264, Backend::Nvenc)), "{got:?}");
         assert!(!got.contains(&(Codec::H265, Backend::Nvenc)), "{got:?}");
@@ -1223,17 +1134,10 @@ mod tests {
     #[test]
     fn the_log_level_comes_back_after_the_last_quiet_caller() {
         use ffmpeg::util::log::Level;
-        let mut hush = Hush {
-            callers: 0,
-            level: None,
-        };
+        let mut hush = Hush { callers: 0, level: None };
         hush.enter(Level::Error);
         hush.enter(Level::Quiet);
-        assert_eq!(
-            hush.leave(),
-            None,
-            "the probe returned; a late thread still runs"
-        );
+        assert_eq!(hush.leave(), None, "the probe returned; a late thread still runs");
         assert_eq!(hush.leave(), Some(Level::Error));
         hush.enter(Level::Warning);
         assert_eq!(hush.leave(), Some(Level::Warning));
@@ -1355,22 +1259,10 @@ mod tests {
         std::fs::write(&node, b"").unwrap();
         let fallback = PathBuf::from(RENDER_NODE);
         assert_eq!(render_node(Some(7), |_| Some(node.clone())), node);
-        assert_eq!(
-            render_node(None, |_| Some(node.clone())),
-            fallback,
-            "no device named"
-        );
-        assert_eq!(
-            render_node(Some(7), |_| None),
-            fallback,
-            "a device with no render node"
-        );
+        assert_eq!(render_node(None, |_| Some(node.clone())), fallback, "no device named");
+        assert_eq!(render_node(Some(7), |_| None), fallback, "a device with no render node");
         let gone = tmp.path().join("renderD130");
-        assert_eq!(
-            render_node(Some(7), |_| Some(gone)),
-            fallback,
-            "a node that is not there"
-        );
+        assert_eq!(render_node(Some(7), |_| Some(gone)), fallback, "a node that is not there");
     }
 
     #[test]
@@ -1388,10 +1280,7 @@ mod tests {
         let Err(EncodeError(e)) = holds_pattern(&unpainted, stride) else {
             panic!("a buffer of zeros is not the painted pattern");
         };
-        assert_eq!(
-            e,
-            "a painted buffer reads [0, 0, 0] at (8, 8), not [128, 8, 8]"
-        );
+        assert_eq!(e, "a painted buffer reads [0, 0, 0] at (8, 8), not [128, 8, 8]");
     }
 
     #[test]
@@ -1400,10 +1289,7 @@ mod tests {
         if lacks(Need::Gl) {
             return;
         }
-        assert_eq!(
-            cpu_modifiers(Path::new(RENDER_NODE)),
-            vec![DRM_FORMAT_MOD_LINEAR]
-        );
+        assert_eq!(cpu_modifiers(Path::new(RENDER_NODE)), vec![DRM_FORMAT_MOD_LINEAR]);
     }
 
     #[test]
@@ -1475,11 +1361,7 @@ mod tests {
         let gbm = gbm_device(node).unwrap();
         let size = (256, 64);
         let pixel = |x, _| {
-            if x < size.0 / 2 {
-                [255, 0, 0]
-            } else {
-                [0, 0, 255]
-            }
+            if x < size.0 / 2 { [255, 0, 0] } else { [0, 0, 255] }
         };
         let (frame, _, _bo) = crate::encode::split::tests::dmabuf_frame(&gbm, size, pixel);
         let mut converter =
@@ -1490,14 +1372,8 @@ mod tests {
             (nv12.data(1)[at], nv12.data(1)[at + 1])
         };
         let ((red_cb, red_cr), (blue_cb, blue_cr)) = (chroma(64), chroma(192));
-        assert!(
-            red_cr > 200 && red_cb < 128,
-            "red reads Cb {red_cb}, Cr {red_cr}"
-        );
-        assert!(
-            blue_cb > 200 && blue_cr < 128,
-            "blue reads Cb {blue_cb}, Cr {blue_cr}"
-        );
+        assert!(red_cr > 200 && red_cb < 128, "red reads Cb {red_cb}, Cr {red_cr}");
+        assert!(blue_cb > 200 && blue_cr < 128, "blue reads Cb {blue_cb}, Cr {blue_cr}");
     }
 
     #[test]

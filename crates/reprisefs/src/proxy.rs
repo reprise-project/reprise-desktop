@@ -26,10 +26,7 @@ pub const NAMES: [&str; 11] = [
 pub const DEFAULT_IGNORE: &str = "localhost, 127.0.0.1, ::1";
 
 pub fn path() -> PathBuf {
-    reprisexdg::config_home()
-        .unwrap_or_default()
-        .join("environment.d")
-        .join(FILE)
+    reprisexdg::config_home().unwrap_or_default().join("environment.d").join(FILE)
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -51,12 +48,8 @@ pub enum Protocol {
 }
 
 impl Protocol {
-    pub const ALL: [Protocol; 4] = [
-        Protocol::Http,
-        Protocol::Https,
-        Protocol::Ftp,
-        Protocol::Socks,
-    ];
+    pub const ALL: [Protocol; 4] =
+        [Protocol::Http, Protocol::Https, Protocol::Ftp, Protocol::Socks];
 
     pub fn label(self) -> &'static str {
         match self {
@@ -115,9 +108,7 @@ fn unsafe_char(c: char) -> bool {
 }
 
 fn ignore_entries(ignore: &str) -> impl Iterator<Item = &str> {
-    ignore
-        .split(|c: char| c == ',' || c.is_whitespace())
-        .filter(|e| !e.is_empty())
+    ignore.split(|c: char| c == ',' || c.is_whitespace()).filter(|e| !e.is_empty())
 }
 
 /// `host` without its scheme when it is `scheme`, a trailing slash, and the port off its end.
@@ -130,15 +121,9 @@ fn split(value: &str, scheme: &str) -> Server {
                 && port.bytes().all(|b| b.is_ascii_digit())
                 && !host.ends_with(':') =>
         {
-            Server {
-                host: host.into(),
-                port: port.into(),
-            }
+            Server { host: host.into(), port: port.into() }
         }
-        _ => Server {
-            host: rest.into(),
-            port: String::new(),
-        },
+        _ => Server { host: rest.into(), port: String::new() },
     }
 }
 
@@ -189,9 +174,7 @@ impl Proxy {
     /// What `vars` (as [`read`] gives them) stand for; fields they leave out keep their defaults.
     pub fn from_vars(vars: &[(String, String)]) -> Proxy {
         let get = |name: &str| {
-            vars.iter()
-                .find(|(k, v)| k == name && !v.is_empty())
-                .map(|(_, v)| v.as_str())
+            vars.iter().find(|(k, v)| k == name && !v.is_empty()).map(|(_, v)| v.as_str())
         };
         let mut proxy = Proxy::default();
         if let Some(pac) = get("auto_proxy") {
@@ -252,9 +235,7 @@ pub fn parse(text: &str) -> Vec<(String, String)> {
 
 /// The file's variables; none when it is missing or unreadable.
 pub fn read(path: &Path) -> Vec<(String, String)> {
-    std::fs::read_to_string(path)
-        .map(|t| parse(&t))
-        .unwrap_or_default()
+    std::fs::read_to_string(path).map(|t| parse(&t)).unwrap_or_default()
 }
 
 pub fn text(vars: &[(&str, String)]) -> String {
@@ -290,10 +271,7 @@ impl Change {
 
     /// The names it sets and unsets, without their values.
     pub fn names(&self) -> Vec<&str> {
-        let set = self
-            .set
-            .iter()
-            .map(|a| a.split_once('=').map_or(a.as_str(), |(k, _)| k));
+        let set = self.set.iter().map(|a| a.split_once('=').map_or(a.as_str(), |(k, _)| k));
         set.chain(self.unset.iter().map(String::as_str)).collect()
     }
 }
@@ -317,30 +295,20 @@ mod tests {
     fn manual(servers: [(&str, &str); 4], ignore: &str) -> Proxy {
         Proxy {
             mode: Mode::Manual,
-            servers: servers.map(|(h, p)| Server {
-                host: h.into(),
-                port: p.into(),
-            }),
+            servers: servers.map(|(h, p)| Server { host: h.into(), port: p.into() }),
             ignore: ignore.into(),
             pac: String::new(),
         }
     }
 
     fn owned(vars: &[(&str, String)]) -> Vec<(String, String)> {
-        vars.iter()
-            .map(|(k, v)| (k.to_string(), v.clone()))
-            .collect()
+        vars.iter().map(|(k, v)| (k.to_string(), v.clone())).collect()
     }
 
     #[test]
     fn manual_servers_set_both_cases_and_the_ignore_list() {
         let p = manual(
-            [
-                ("proxy.lan", "3128"),
-                ("https://secure.lan", "443"),
-                ("", ""),
-                ("socks.lan", "1080"),
-            ],
+            [("proxy.lan", "3128"), ("https://secure.lan", "443"), ("", ""), ("socks.lan", "1080")],
             "localhost,  127.0.0.1 ,::1",
         );
         let vars = p.vars().unwrap();
@@ -374,11 +342,8 @@ mod tests {
         );
         let file = parse(&text(&p.vars().unwrap()));
         assert_eq!(Proxy::from_vars(&file), p);
-        let auto = Proxy {
-            mode: Mode::Auto,
-            pac: "http://wpad.lan/wpad.dat".into(),
-            ..Proxy::default()
-        };
+        let auto =
+            Proxy { mode: Mode::Auto, pac: "http://wpad.lan/wpad.dat".into(), ..Proxy::default() };
         assert_eq!(Proxy::from_vars(&parse(&text(&auto.vars().unwrap()))), auto);
         assert_eq!(Proxy::from_vars(&[]), Proxy::default(), "no file: no proxy");
     }
@@ -400,10 +365,7 @@ mod tests {
     fn wrong_fields_say_what_is_wrong() {
         let err = |servers, ignore| manual(servers, ignore).vars().unwrap_err();
         let none = ("", "");
-        assert_eq!(
-            err([none; 4], ""),
-            "Type the address of at least one proxy server."
-        );
+        assert_eq!(err([none; 4], ""), "Type the address of at least one proxy server.");
         assert_eq!(
             err([none, ("secure.lan", ""), none, none], ""),
             "Type the HTTPS proxy's port, a number from 1 to 65535."
@@ -420,14 +382,8 @@ mod tests {
             err([("proxy.lan", "3128"), none, none, none], "a,\"b\""),
             "The ignored hosts can't hold quotes, $ or \\."
         );
-        let auto = |pac: &str| {
-            Proxy {
-                mode: Mode::Auto,
-                pac: pac.into(),
-                ..Proxy::default()
-            }
-            .vars()
-        };
+        let auto =
+            |pac: &str| Proxy { mode: Mode::Auto, pac: pac.into(), ..Proxy::default() }.vars();
         assert!(auto("").is_err());
         assert!(auto("wpad.lan/wpad.dat").is_err(), "a scheme is required");
         assert_eq!(
@@ -438,20 +394,11 @@ mod tests {
 
     #[test]
     fn the_manager_sets_the_new_and_unsets_what_only_the_old_file_set() {
-        let old = owned(
-            &manual([("a", "1"), ("b", "2"), ("", ""), ("", "")], "x")
-                .vars()
-                .unwrap(),
-        );
-        let new = manual([("a", "1"), ("", ""), ("", ""), ("", "")], "")
-            .vars()
-            .unwrap();
+        let old = owned(&manual([("a", "1"), ("b", "2"), ("", ""), ("", "")], "x").vars().unwrap());
+        let new = manual([("a", "1"), ("", ""), ("", ""), ("", "")], "").vars().unwrap();
         let c = change(&old, &new);
         assert_eq!(c.set, ["http_proxy=http://a:1", "HTTP_PROXY=http://a:1"]);
-        assert_eq!(
-            c.unset,
-            ["https_proxy", "HTTPS_PROXY", "no_proxy", "NO_PROXY"]
-        );
+        assert_eq!(c.unset, ["https_proxy", "HTTPS_PROXY", "no_proxy", "NO_PROXY"]);
         let none = change(&old, &[]);
         assert!(none.set.is_empty());
         assert_eq!(
@@ -479,15 +426,8 @@ mod tests {
         assert_eq!(mode(&path), 0o600, "only its owner reads it");
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).unwrap();
         write(&path, &[("http_proxy", "http://a:1".into())]).unwrap();
-        assert_eq!(
-            mode(&path),
-            0o600,
-            "a file once readable by others is not kept so"
-        );
-        assert_eq!(
-            read(&path),
-            vec![("http_proxy".into(), "http://a:1".into())]
-        );
+        assert_eq!(mode(&path), 0o600, "a file once readable by others is not kept so");
+        assert_eq!(read(&path), vec![("http_proxy".into(), "http://a:1".into())]);
         write(&path, &[]).unwrap();
         assert!(!path.exists());
         write(&path, &[]).unwrap();

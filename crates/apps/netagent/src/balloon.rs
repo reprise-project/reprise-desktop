@@ -55,8 +55,7 @@ pub struct Balloons {
 impl Balloons {
     /// When true, it counts as shown.
     pub fn offer(&mut self, uuid: &str, now: Instant) -> bool {
-        self.shown
-            .retain(|_, at| now.saturating_duration_since(*at) < QUIET);
+        self.shown.retain(|_, at| now.saturating_duration_since(*at) < QUIET);
         if self.shown.contains_key(uuid) {
             return false;
         }
@@ -66,11 +65,7 @@ impl Balloons {
 
     pub fn sent(&mut self, id: u32, offer: Offer, now: Instant) {
         if self.up.len() >= UP_MAX
-            && let Some(oldest) = self
-                .up
-                .iter()
-                .min_by_key(|(_, (_, at))| *at)
-                .map(|(i, _)| *i)
+            && let Some(oldest) = self.up.iter().min_by_key(|(_, (_, at))| *at).map(|(i, _)| *i)
         {
             self.up.remove(&oldest);
         }
@@ -155,11 +150,7 @@ pub async fn run(
 }
 
 async fn show(session: &zbus::Connection, o: &Offer) -> zbus::Result<u32> {
-    let summary = tr!(
-        "netagent-balloon",
-        network = o.network.as_str(),
-        secret = o.secret
-    );
+    let summary = tr!("netagent-balloon", network = o.network.as_str(), secret = o.secret);
     let (app, action) = (tr!("netagent-title"), tr!("netagent-balloon-action"));
     let b = notify::Balloon {
         app: &app,
@@ -184,10 +175,7 @@ async fn activate(
         return;
     };
     let up = [crate::agent::ACTIVATING, crate::agent::ACTIVATED];
-    if crate::agent::active_uuids(system, &up)
-        .await
-        .is_some_and(|u| u.contains(&o.uuid))
-    {
+    if crate::agent::active_uuids(system, &up).await.is_some_and(|u| u.contains(&o.uuid)) {
         log::info!("{}: up already; its balloon does nothing", o.uuid);
         return;
     }
@@ -213,12 +201,7 @@ mod tests {
     use reprisebus::testbus::{bus_with_no_services, connect, serve, until};
     use std::sync::{Arc, Mutex};
 
-    const FRONT: Facts = Facts {
-        locked: false,
-        active: true,
-        in_front: true,
-        view: None,
-    };
+    const FRONT: Facts = Facts { locked: false, active: true, in_front: true, view: None };
 
     fn offer(uuid: &str) -> Offer {
         Offer {
@@ -236,24 +219,11 @@ mod tests {
         let auto = Refusal::NotUserRequested;
         assert!(wanted(auto, ask, Some(FRONT)));
         assert!(!wanted(auto, 0, Some(FRONT)), "a read asks no one");
-        assert!(!wanted(
-            Refusal::NoInteraction,
-            rules::USER_REQUESTED,
-            Some(FRONT)
-        ));
+        assert!(!wanted(Refusal::NoInteraction, rules::USER_REQUESTED, Some(FRONT)));
         assert!(!wanted(auto, ask, None), "the state unknown");
-        let behind = Facts {
-            in_front: false,
-            ..FRONT
-        };
+        let behind = Facts { in_front: false, ..FRONT };
         assert!(!wanted(auto, ask, Some(behind)));
-        let locked = Facts {
-            view: Some(View {
-                viewed: true,
-                locked: true,
-            }),
-            ..FRONT
-        };
+        let locked = Facts { view: Some(View { viewed: true, locked: true }), ..FRONT };
         assert!(!wanted(auto, ask, Some(locked)));
     }
 
@@ -263,10 +233,7 @@ mod tests {
         let t0 = Instant::now();
         assert!(b.offer("u-1", t0));
         for s in [0, 1, 30, 299] {
-            assert!(
-                !b.offer("u-1", t0 + Duration::from_secs(s)),
-                "retry at {s} s"
-            );
+            assert!(!b.offer("u-1", t0 + Duration::from_secs(s)), "retry at {s} s");
         }
         assert!(b.offer("u-2", t0), "another connection gets its own");
         assert!(b.offer("u-1", t0 + QUIET));
@@ -278,10 +245,7 @@ mod tests {
         let now = Instant::now();
         b.sent(7, offer("u-1"), now);
         b.sent(8, offer("u-2"), now);
-        let click = |id, key: &str| Event::Invoked {
-            id,
-            key: key.into(),
-        };
+        let click = |id, key: &str| Event::Invoked { id, key: key.into() };
         assert_eq!(b.event(click(9, DEFAULT_ACTION)), None, "not ours");
         assert_eq!(b.event(click(7, "other")), None);
         assert_eq!(b.event(click(7, DEFAULT_ACTION)), Some(offer("u-1")));
@@ -292,11 +256,7 @@ mod tests {
         assert_eq!(b.event(click(9, DEFAULT_ACTION)), None, "closed");
         b.sent(10, offer("u-4"), now);
         assert_eq!(b.event(Event::ServerChanged), None);
-        assert_eq!(
-            b.event(click(10, DEFAULT_ACTION)),
-            None,
-            "a new server's ids"
-        );
+        assert_eq!(b.event(click(10, DEFAULT_ACTION)), None, "a new server's ids");
     }
 
     #[test]
@@ -304,16 +264,9 @@ mod tests {
         let mut b = Balloons::default();
         let t0 = Instant::now();
         for i in 0..=UP_MAX as u32 {
-            b.sent(
-                i,
-                offer(&format!("u-{i}")),
-                t0 + Duration::from_secs(i.into()),
-            );
+            b.sent(i, offer(&format!("u-{i}")), t0 + Duration::from_secs(i.into()));
         }
-        let click = |id| Event::Invoked {
-            id,
-            key: DEFAULT_ACTION.into(),
-        };
+        let click = |id| Event::Invoked { id, key: DEFAULT_ACTION.into() };
         assert_eq!(b.event(click(0)), None, "the oldest is forgotten");
         assert!(b.event(click(1)).is_some());
     }
@@ -391,16 +344,8 @@ mod tests {
         let (shown, activated) = (Shown::default(), Activated::default());
         let (server, _nm, agent) = zbus::block_on(async {
             let server = connect(&bus.1).await;
-            serve(
-                &server,
-                "/org/freedesktop/Notifications",
-                Server(shown.clone()),
-            )
-            .await;
-            server
-                .request_name("org.freedesktop.Notifications")
-                .await
-                .unwrap();
+            serve(&server, "/org/freedesktop/Notifications", Server(shown.clone())).await;
+            server.request_name("org.freedesktop.Notifications").await.unwrap();
             let nm = connect(&bus.1).await;
             serve(&nm, NM_PATH, Manager(activated.clone())).await;
             serve(&nm, ACTIVE, Up).await;
@@ -416,11 +361,7 @@ mod tests {
         let home = offer("u-1");
         offers.post(home.clone());
         offers.post(home.clone());
-        offers.post(Offer {
-            uuid: "u-2".into(),
-            network: "Cafe".into(),
-            ..home.clone()
-        });
+        offers.post(Offer { uuid: "u-2".into(), network: "Cafe".into(), ..home.clone() });
         offers.post(Offer {
             uuid: "u-3".into(),
             network: "Dial".into(),
@@ -461,11 +402,7 @@ mod tests {
         assert_eq!(activated.lock().unwrap().len(), 1, "Cafe is up already");
         assert_eq!(
             activated.lock().unwrap()[0],
-            (
-                "/org/freedesktop/NetworkManager/Settings/3".into(),
-                "/".into(),
-                "/".into()
-            )
+            ("/org/freedesktop/NetworkManager/Settings/3".into(), "/".into(), "/".into())
         );
         assert!(kicked.try_recv().is_ok(), "the active connections are read");
         let mut e = crate::agent::lock(&expected);
@@ -473,10 +410,7 @@ mod tests {
         assert!(e.expects("u-1", now) && !e.expects("u-2", now));
         let ask = crate::model::Ask {
             id: 1,
-            key: crate::model::Key {
-                path: home.path,
-                setting: "802-11-wireless-security".into(),
-            },
+            key: crate::model::Key { path: home.path, setting: "802-11-wireless-security".into() },
             uuid: "u-1".into(),
             network: "Home".into(),
             identity: String::new(),

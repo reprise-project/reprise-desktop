@@ -245,15 +245,8 @@ impl Menu {
     }
 }
 
-const ALT_D: Accel = Accel {
-    mods: Mods {
-        logo: false,
-        ctrl: false,
-        alt: true,
-        shift: false,
-    },
-    sym: 0x64,
-};
+const ALT_D: Accel =
+    Accel { mods: Mods { logo: false, ctrl: false, alt: true, shift: false }, sym: 0x64 };
 
 /// The letter keys that run a command from anywhere in the window, and the shortcut text of
 /// the menu rows they run.
@@ -301,16 +294,11 @@ pub fn command_for_key(sym: u32, ctrl: bool, shift: bool, alt: bool) -> Command 
         keysym::F3 => Command::SearchFocus,
         keysym::F4 if !alt && !ctrl => Command::AddressDrop,
         keysym::DELETE | keysym::KP_DELETE if !ctrl && !alt => Command::Delete { erase: shift },
-        keysym::TAB | keysym::ISO_LEFT_TAB if ctrl && !alt => Command::NextTab {
-            back: shift || sym == keysym::ISO_LEFT_TAB,
-        },
+        keysym::TAB | keysym::ISO_LEFT_TAB if ctrl && !alt => {
+            Command::NextTab { back: shift || sym == keysym::ISO_LEFT_TAB }
+        }
         _ => {
-            let held = Mods {
-                logo: false,
-                ctrl,
-                alt,
-                shift,
-            };
+            let held = Mods { logo: false, ctrl, alt, shift };
             KEYS.iter()
                 .find(|(a, _)| a.matches(held, sym))
                 .map_or(Command::Nothing, |(_, cmd)| cmd.clone())
@@ -378,10 +366,7 @@ fn address_allows(cmd: &Command) -> bool {
 }
 
 pub(crate) fn disk_usage(dir: std::path::PathBuf) -> Reply {
-    Reply {
-        spawn: vec![vec!["reprise-diskusage".into(), dir.into()]],
-        ..Reply::none()
-    }
+    Reply { spawn: vec![vec!["reprise-diskusage".into(), dir.into()]], ..Reply::none() }
 }
 
 impl Explorer {
@@ -435,10 +420,9 @@ impl Explorer {
             Command::OpenInNewTab => self.open_picked_folder(crate::Follow::NewTab, ctx),
             Command::OpenInNewWindow => self.open_picked_folder(crate::Follow::NewWindow, ctx),
             Command::About => self.about_box(ctx),
-            Command::SystemInformation => Reply {
-                spawn: vec![vec!["reprise-about".into()]],
-                ..Default::default()
-            },
+            Command::SystemInformation => {
+                Reply { spawn: vec![vec!["reprise-about".into()]], ..Default::default() }
+            }
             Command::Settings => {
                 crate::spawn_in(&["reprise-settings".as_ref()], "reprise-settings")
             }
@@ -456,10 +440,7 @@ impl Explorer {
             }
             Command::AddressDrop => {
                 let reply = self.run(Command::AddressFocus, ctx);
-                match self
-                    .address
-                    .list_key(&reprisekit::controls::form::Key::Drop)
-                {
+                match self.address.list_key(&reprisekit::controls::form::Key::Drop) {
                     Some(ev) => reply.and(self.address_event(ev, ctx)),
                     None => reply,
                 }
@@ -747,14 +728,8 @@ impl Explorer {
 }
 
 /// The View menu's modes, largest first.
-const SIZES: [Mode; 6] = [
-    Mode::LargeThumbnails,
-    Mode::Thumbnails,
-    Mode::Tiles,
-    Mode::Icons,
-    Mode::List,
-    Mode::Details,
-];
+const SIZES: [Mode; 6] =
+    [Mode::LargeThumbnails, Mode::Thumbnails, Mode::Tiles, Mode::Icons, Mode::List, Mode::Details];
 
 fn size_index(m: Mode) -> usize {
     SIZES.iter().position(|&s| s == m).unwrap_or(0)
@@ -853,14 +828,8 @@ mod tests {
         assert_eq!(k(keysym::KP_UP, false, false, true), Command::Up);
         assert_eq!(k(F5, false, false, false), Command::Refresh);
         assert_eq!(k(F2, false, false, false), Command::Rename);
-        assert_eq!(
-            k(keysym::DELETE, false, false, false),
-            Command::Delete { erase: false }
-        );
-        assert_eq!(
-            k(keysym::DELETE, false, true, false),
-            Command::Delete { erase: true }
-        );
+        assert_eq!(k(keysym::DELETE, false, false, false), Command::Delete { erase: false });
+        assert_eq!(k(keysym::DELETE, false, true, false), Command::Delete { erase: true });
         assert_eq!(
             k(keysym::RETURN, false, false, true),
             Command::Properties,
@@ -869,14 +838,8 @@ mod tests {
         assert_eq!(k(keysym::RETURN, false, false, false), Command::Nothing);
         assert_eq!(k(u32::from(b't'), true, false, false), Command::NewTab);
         assert_eq!(k(u32::from(b'w'), true, false, false), Command::CloseTab);
-        assert_eq!(
-            k(keysym::TAB, true, false, false),
-            Command::NextTab { back: false }
-        );
-        assert_eq!(
-            k(keysym::ISO_LEFT_TAB, true, true, false),
-            Command::NextTab { back: true }
-        );
+        assert_eq!(k(keysym::TAB, true, false, false), Command::NextTab { back: false });
+        assert_eq!(k(keysym::ISO_LEFT_TAB, true, true, false), Command::NextTab { back: true });
         assert_eq!(k(keysym::TAB, false, false, false), Command::Nothing);
         assert_eq!(
             command_for_key_in(keysym::TAB, true, false, false, Focus::Address, false),
@@ -916,14 +879,8 @@ mod tests {
     #[test]
     fn delete_with_ctrl_or_alt_held_deletes_nothing() {
         for sym in [keysym::DELETE, keysym::KP_DELETE] {
-            assert_eq!(
-                command_for_key(sym, false, false, false),
-                Command::Delete { erase: false }
-            );
-            assert_eq!(
-                command_for_key(sym, false, true, false),
-                Command::Delete { erase: true }
-            );
+            assert_eq!(command_for_key(sym, false, false, false), Command::Delete { erase: false });
+            assert_eq!(command_for_key(sym, false, true, false), Command::Delete { erase: true });
             for (ctrl, shift, alt, chord) in [
                 (true, false, true, "Ctrl+Alt+Delete"),
                 (true, false, false, "Ctrl+Delete"),
@@ -978,10 +935,7 @@ mod tests {
         for f in [in_view, in_tree] {
             assert_eq!(f(F2, false, false, false), Command::Rename);
             assert_eq!(f(keysym::BACKSPACE, false, false, false), Command::Up);
-            assert_eq!(
-                f(keysym::DELETE, false, false, false),
-                Command::Delete { erase: false }
-            );
+            assert_eq!(f(keysym::DELETE, false, false, false), Command::Delete { erase: false });
             assert_eq!(f('a' as u32, true, false, false), Command::SelectAll);
         }
 
@@ -1004,19 +958,10 @@ mod tests {
             Command::Up,
             "Alt+Up goes up from the Address field, where Backspace edits"
         );
-        assert_eq!(
-            in_address(keysym::RIGHT, false, false, true),
-            Command::Forward
-        );
+        assert_eq!(in_address(keysym::RIGHT, false, false, true), Command::Forward);
         assert_eq!(in_address(F5, false, false, false), Command::Refresh);
-        assert_eq!(
-            in_address('d' as u32, false, false, true),
-            Command::AddressFocus
-        );
-        assert_eq!(
-            in_address('l' as u32, true, false, false),
-            Command::AddressFocus
-        );
+        assert_eq!(in_address('d' as u32, false, false, true), Command::AddressFocus);
+        assert_eq!(in_address('l' as u32, true, false, false), Command::AddressFocus);
 
         for (sym, ctrl, alt) in [
             (F2, false, false),

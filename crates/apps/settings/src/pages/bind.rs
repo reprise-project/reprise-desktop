@@ -78,12 +78,7 @@ pub(super) enum Bind {
     Kelvin(&'static str, Lens<Settings, i64>),
     Radio(&'static str, Lens<Settings, String>, &'static str),
     /// The field holds the first value when ticked, the second when not.
-    Switch(
-        &'static str,
-        Lens<Settings, String>,
-        &'static str,
-        &'static str,
-    ),
+    Switch(&'static str, Lens<Settings, String>, &'static str, &'static str),
     Time(&'static str, Lens<Settings, String>),
     Delay(&'static str, Lens<Settings, i64>),
     Steps(&'static str, Lens<Settings, i64>, Steps),
@@ -158,11 +153,7 @@ pub(super) fn binds() -> Vec<Bind> {
             ShotScreen::All.name(),
         ),
         Bind::Named(cap::FORMAT, lens!(screenshot_format), SHOT_FORMATS),
-        Bind::Named(
-            cap::PNG_COMPRESSION,
-            lens!(screenshot_png_compression),
-            PNG_COMPRESSIONS,
-        ),
+        Bind::Named(cap::PNG_COMPRESSION, lens!(screenshot_png_compression), PNG_COMPRESSIONS),
         Bind::Level(cap::JPG_QUALITY, lens!(screenshot_jpg_quality), 1),
         Bind::Flag(cap::JXL_LOSSLESS, lens!(screenshot_jxl_lossless)),
         Bind::Level(cap::JXL_QUALITY, lens!(screenshot_jxl_quality), 1),
@@ -172,11 +163,7 @@ pub(super) fn binds() -> Vec<Bind> {
         Bind::Named(cap::RATE, lens!(recording_rate), RATE_MODES),
         Bind::Level(cap::QUALITY, lens!(recording_quality), 1),
         Bind::Num(cap::BITRATE, lens!(recording_bitrate)),
-        Bind::NamedNum(
-            cap::FRAME_RATE,
-            lens!(recording_frame_rate),
-            RECORD_FRAME_RATES,
-        ),
+        Bind::NamedNum(cap::FRAME_RATE, lens!(recording_frame_rate), RECORD_FRAME_RATES),
         Bind::Num(cap::KEYFRAME, lens!(recording_keyframe_interval)),
         Bind::Flag(cap::RECORD_SOUND, lens!(screenshot_record_sound)),
         Bind::Flag(cap::RECORD_MICROPHONE, lens!(screenshot_record_microphone)),
@@ -207,21 +194,9 @@ pub(super) fn binds() -> Vec<Bind> {
         ),
         Bind::Time("dark_from", lens!(dark_from)),
         Bind::Time("dark_to", lens!(dark_to)),
-        Bind::Named(
-            "glass_material",
-            lens!(glass_material),
-            crate::model::GLASS_MATERIALS,
-        ),
-        Bind::Named(
-            "glass_frame",
-            lens!(glass_frame),
-            crate::model::GLASS_FRAMES,
-        ),
-        Bind::Named(
-            "glass_style",
-            lens!(glass_style),
-            crate::model::GLASS_STYLES,
-        ),
+        Bind::Named("glass_material", lens!(glass_material), crate::model::GLASS_MATERIALS),
+        Bind::Named("glass_frame", lens!(glass_frame), crate::model::GLASS_FRAMES),
+        Bind::Named("glass_style", lens!(glass_style), crate::model::GLASS_STYLES),
         Bind::Named(
             "glass_notification_style",
             lens!(glass_notification_style),
@@ -253,26 +228,14 @@ pub(super) fn binds() -> Vec<Bind> {
         Bind::Member("sm_place_pictures", lens!(startmenu_places), "pictures"),
         Bind::Member("sm_place_music", lens!(startmenu_places), "music"),
         Bind::Member("sm_place_computer", lens!(startmenu_places), "computer"),
-        Bind::Member(
-            "sm_place_control_panel",
-            lens!(startmenu_places),
-            "control-panel",
-        ),
+        Bind::Member("sm_place_control_panel", lens!(startmenu_places), "control-panel"),
         Bind::Member("sm_place_printers", lens!(startmenu_places), "printers"),
         Bind::Member("sm_place_run", lens!(startmenu_places), "run"),
-        Bind::Named(
-            crate::menupage::POWER,
-            lens!(startmenu_power),
-            STARTMENU_POWERS,
-        ),
+        Bind::Named(crate::menupage::POWER, lens!(startmenu_power), STARTMENU_POWERS),
         Bind::Num(crate::menupage::PROGRAMS, lens!(startmenu_programs)),
         Bind::UseDesktops("use_desktops", lens!(desktops)),
         Bind::Desktops("desktops", lens!(desktops)),
-        Bind::Named(
-            "desktop_animation",
-            lens!(desktop_animation),
-            SWITCH_ANIMATIONS,
-        ),
+        Bind::Named("desktop_animation", lens!(desktop_animation), SWITCH_ANIMATIONS),
         Bind::Num("desktop_animation_ms", lens!(desktop_animation_ms)),
         Bind::Named("pager_mark", lens!(pager_mark), PAGER_MARKS),
         Bind::Flag("wheel_on_desktop", lens!(wheel_on_desktop)),
@@ -280,22 +243,14 @@ pub(super) fn binds() -> Vec<Bind> {
         Bind::Flag("remember_windows", lens!(remember_windows)),
         Bind::Flag("window_tabs", lens!(window_tabs)),
         Bind::Flag("window_shake", lens!(window_shake)),
-        Bind::Named(
-            "title_double_click",
-            lens!(title_double_click),
-            TITLE_DOUBLE_CLICKS,
-        ),
+        Bind::Named("title_double_click", lens!(title_double_click), TITLE_DOUBLE_CLICKS),
         Bind::Num("dim_inactive", lens!(dim_inactive)),
         Bind::Num("hidden_frame_rate", lens!(hidden_frame_rate)),
         Bind::Flag("session_restore", lens!(session_restore)),
         Bind::Ids(SESSION_EXCLUDE[1], lens!(session_exclude)),
         Bind::Flag("session_end_processes", lens!(session_end_processes)),
         Bind::Flag("restart_notice", lens!(restart_notice)),
-        Bind::Named(
-            "taskbar_position",
-            lens!(taskbar_position),
-            TASKBAR_POSITIONS,
-        ),
+        Bind::Named("taskbar_position", lens!(taskbar_position), TASKBAR_POSITIONS),
         Bind::Named("taskbar_buttons", lens!(taskbar_buttons), TASKBAR_BUTTONS),
         Bind::Named("startmenu_style", lens!(startmenu_style), STARTMENU_STYLES),
         Bind::Flag("taskbar_pinned", lens!(taskbar_pinned)),
@@ -320,10 +275,7 @@ pub(super) fn binds() -> Vec<Bind> {
         Bind::Flag("taskbar_auto_hide", lens!(taskbar_auto_hide)),
         Bind::Flag("taskbar_reveal_on_edge", lens!(taskbar_reveal_on_edge)),
         Bind::Flag("taskbar_reveal_on_keys", lens!(taskbar_reveal_on_keys)),
-        Bind::Flag(
-            "taskbar_reveal_on_attention",
-            lens!(taskbar_reveal_on_attention),
-        ),
+        Bind::Flag("taskbar_reveal_on_attention", lens!(taskbar_reveal_on_attention)),
         Bind::Num("taskbar_attention_flash", lens!(taskbar_attention_flash)),
         Bind::Flag("recent_files", lens!(recent_files)),
         Bind::Flag(PRIVACY_LOCATION, lens!(location)),
@@ -349,11 +301,7 @@ pub(super) fn binds() -> Vec<Bind> {
         Bind::Choice("icon_theme", lens!(icon_theme)),
         Bind::ChoiceOrDefault("cursor_theme", lens!(cursor_theme), CURSOR_FIXED_ROWS),
         Bind::ChoiceOrDefault("gtk_theme", lens!(gtk_theme), GTK_FIXED_ROWS),
-        Bind::Named(
-            "qt_platform_theme",
-            lens!(qt_platform_theme),
-            QT_PLATFORM_THEMES,
-        ),
+        Bind::Named("qt_platform_theme", lens!(qt_platform_theme), QT_PLATFORM_THEMES),
         Bind::Named("font_smoothing", lens!(font_smoothing), FONT_SMOOTHINGS),
         Bind::Flag("gtk4_colors", lens!(gtk4_colors)),
         Bind::NamedNum("cursor_size", lens!(cursor_size), CURSOR_SIZES),
@@ -401,11 +349,7 @@ pub(super) fn binds() -> Vec<Bind> {
         Bind::Minutes("lock_after", lens!(lock_after)),
         Bind::Num("lock_fade", lens!(lock_fade)),
         Bind::Num(crate::saverpage::AWAY_AFTER, lens!(away_after_s)),
-        Bind::Named(
-            crate::saverpage::LOCK_MEDIA_ID,
-            lens!(lock_media),
-            LOCK_MEDIA,
-        ),
+        Bind::Named(crate::saverpage::LOCK_MEDIA_ID, lens!(lock_media), LOCK_MEDIA),
         Bind::Num("low_space_percent", lens!(low_space_percent)),
         Bind::Num(REMOTE_PORT, lens!(remote_port)),
         Bind::Quality(REMOTE_QUALITY, lens!(remote_quality)),
@@ -418,39 +362,24 @@ pub(super) fn binds() -> Vec<Bind> {
         Bind::Radio(REMOTE_SCREEN_SHOW, lens!(remote_laptop_screen), "show"),
         Bind::Radio(REMOTE_SCREEN_LOCK, lens!(remote_laptop_screen), "lock"),
         Bind::Radio(REMOTE_SECOND_JOIN, lens!(remote_second_client), "join"),
-        Bind::Radio(
-            REMOTE_SECOND_REPLACE,
-            lens!(remote_second_client),
-            "replace",
-        ),
+        Bind::Radio(REMOTE_SECOND_REPLACE, lens!(remote_second_client), "replace"),
         Bind::Track("mouse_speed", lens!(mouse_speed)),
         Bind::Flag("mouse_accel", lens!(mouse_accel)),
         Bind::Flag("mouse_natural", lens!(mouse_natural)),
         Bind::Flag("mouse_middle", lens!(mouse_middle)),
         Bind::Flag("mouse_left_handed", lens!(mouse_left_handed)),
-        Bind::Steps(
-            "mouse_scroll_speed",
-            lens!(mouse_scroll_speed),
-            SCROLL_SPEED,
-        ),
+        Bind::Steps("mouse_scroll_speed", lens!(mouse_scroll_speed), SCROLL_SPEED),
         Bind::Track("touchpad_speed", lens!(touchpad_speed)),
         Bind::Flag("touchpad_accel", lens!(touchpad_accel)),
         Bind::Flag("touchpad_natural", lens!(touchpad_natural)),
         Bind::Flag("touchpad_left_handed", lens!(touchpad_left_handed)),
-        Bind::Steps(
-            "touchpad_scroll_speed",
-            lens!(touchpad_scroll_speed),
-            SCROLL_SPEED,
-        ),
+        Bind::Steps("touchpad_scroll_speed", lens!(touchpad_scroll_speed), SCROLL_SPEED),
         Bind::Flag("touchpad_enabled", lens!(touchpad_enabled)),
         Bind::Flag("disable_with_mouse", lens!(disable_with_mouse)),
         Bind::Named("click_method", lens!(click_method), CLICK_METHODS),
         Bind::Flag("tap_to_click", lens!(tap_to_click)),
         Bind::Flag("two_finger_scroll", lens!(two_finger_scroll)),
-        Bind::Flag(
-            "two_finger_tap_right_click",
-            lens!(two_finger_tap_right_click),
-        ),
+        Bind::Flag("two_finger_tap_right_click", lens!(two_finger_tap_right_click)),
         Bind::Flag("disable_while_typing", lens!(disable_while_typing)),
         Bind::Flag("gestures_enabled", lens!(gestures_enabled)),
         Bind::NamedNum("gesture_fingers", lens!(gesture_fingers), GESTURE_FINGERS),
@@ -474,26 +403,13 @@ pub(super) fn binds() -> Vec<Bind> {
         Bind::Steps("bounce_keys_delay", lens!(bounce_keys_delay), BOUNCE_DELAY),
         Bind::Flag("key_shortcuts", lens!(key_shortcuts)),
         Bind::Flag("high_contrast_shortcut", lens!(high_contrast_shortcut)),
-        Bind::Named(
-            "color_filter",
-            lens!(color_filter),
-            crate::magnifierpage::FILTERS,
-        ),
+        Bind::Named("color_filter", lens!(color_filter), crate::magnifierpage::FILTERS),
         Bind::Level("color_filter_intensity", lens!(color_filter_intensity), 0),
-        Bind::Switch(
-            "magnifier_follow",
-            lens!(magnifier_follow),
-            "pointer+focus",
-            "pointer",
-        ),
+        Bind::Switch("magnifier_follow", lens!(magnifier_follow), "pointer+focus", "pointer"),
         Bind::Flag("mouse_keys", lens!(mouse_keys)),
         Bind::Flag("mouse_keys_num_lock", lens!(mouse_keys_num_lock)),
         Bind::Steps("mouse_keys_speed", lens!(mouse_keys_speed), MK_SPEED),
-        Bind::Steps(
-            "mouse_keys_acceleration",
-            lens!(mouse_keys_acceleration),
-            MK_ACCEL,
-        ),
+        Bind::Steps("mouse_keys_acceleration", lens!(mouse_keys_acceleration), MK_ACCEL),
         Bind::NamedNum("text_size", lens!(text_size), TEXT_SIZES),
         Bind::Named("visual_bell", lens!(visual_bell), VISUAL_BELLS),
         Bind::Flag("locate_pointer", lens!(locate_pointer)),
@@ -659,19 +575,13 @@ fn unbound() -> [(&'static str, Nudge); 13] {
         }),
         (crate::saverpage::AWAY, |s| s.away_device.push('\u{1}')),
         (crate::defaultspage::TERMINAL, |s| s.terminal.push('\u{1}')),
-        (crate::defaultspage::TERMINAL_ARGS, |s| {
-            s.terminal.push('\u{1}')
-        }),
+        (crate::defaultspage::TERMINAL_ARGS, |s| s.terminal.push('\u{1}')),
         (crate::notifypage::PROGRAMS, |s| {
             s.notify_no_balloons.push("\u{1}".into());
             s.notify_no_sounds.push("\u{1}".into());
         }),
-        (crate::clipaccess::LIST, |s| {
-            s.clipboard_trusted.push("\u{1}".into())
-        }),
-        (super::PASSWORD_PROMPTS, |s| {
-            s.focus_prompts.push("\u{1}".into())
-        }),
+        (crate::clipaccess::LIST, |s| s.clipboard_trusted.push("\u{1}".into())),
+        (super::PASSWORD_PROMPTS, |s| s.focus_prompts.push("\u{1}".into())),
         (crate::providerpage::LIST, |s| {
             s.launcher_providers.push("\u{1}".into());
             s.launcher_providers_off.push("\u{1}".into());
@@ -756,11 +666,7 @@ fn nudged_keys(form: &Form) -> Vec<Key> {
 pub fn write(sheet: &mut PropSheet, s: &Settings, reg: &[Layout], system: &[(String, String)]) {
     fill_layouts(sheet, s, reg, system, None);
     crate::menupage::fill(&mut sheet.pages[Page::StartMenu.index()], &s.startmenu);
-    crate::rulespage::fill(
-        &mut sheet.pages[Page::WindowRules.index()],
-        &s.window_rules,
-        None,
-    );
+    crate::rulespage::fill(&mut sheet.pages[Page::WindowRules.index()], &s.window_rules, None);
     write_forms(sheet, s);
     follow(sheet, s);
 }
@@ -933,17 +839,9 @@ pub fn follow(sheet: &mut PropSheet, s: &Settings) {
     for id in DURATION_CONTROLS {
         dp.set_enabled(id, many && moving && s.desktop_animation != "none");
     }
-    dp.set_text(
-        DESKTOP_MOTION_NOTE,
-        &if moving { String::new() } else { motion_note() },
-    );
+    dp.set_text(DESKTOP_MOTION_NOTE, &if moving { String::new() } else { motion_note() });
     let fonts = &mut sheet.pages[Page::FontsAndIcons.index()];
-    for id in [
-        "subpixel_label",
-        "font_subpixel",
-        "contrast_label",
-        "font_contrast",
-    ] {
+    for id in ["subpixel_label", "font_subpixel", "contrast_label", "font_contrast"] {
         fonts.set_enabled(id, s.font_antialias);
     }
     let nl = &mut sheet.pages[Page::NightLight.index()];
@@ -953,10 +851,7 @@ pub fn follow(sheet: &mut PropSheet, s: &Settings) {
     for id in NL_TIMES {
         nl.set_enabled(id, s.nl_enabled && s.nl_schedule == "fixed");
     }
-    nl.set_text(
-        "nl_temp_value",
-        &tr!("pages-bind-kelvin", n = s.nl_temperature.to_string()),
-    );
+    nl.set_text("nl_temp_value", &tr!("pages-bind-kelvin", n = s.nl_temperature.to_string()));
     let kb = &mut sheet.pages[Page::Keyboard.index()];
     for (id, pick) in [(KB_COMPOSE, &COMPOSE_KEY), (KB_CAPS, &CAPS_LOCK)] {
         if let Some(Control::Combo(c)) = kb.item_mut(id).map(|i| &mut i.control) {
@@ -974,20 +869,14 @@ pub fn follow(sheet: &mut PropSheet, s: &Settings) {
         first.set(0);
     }
     let mouse = &mut sheet.pages[Page::Mouse.index()];
-    mouse.set_text(
-        "double_click_value",
-        &tr!("pages-bind-ms", n = s.double_click_ms.to_string()),
-    );
+    mouse.set_text("double_click_value", &tr!("pages-bind-ms", n = s.double_click_ms.to_string()));
     mouse.set_text("mouse_scroll_value", &percent(s.mouse_scroll_speed));
     mouse.set_text("mouse_speed_value", &speed_text(s.mouse_speed));
     let pad = &mut sheet.pages[Page::Touchpad.index()];
     for id in TOUCHPAD_CONTROLS {
         pad.set_enabled(id, s.touchpad_enabled);
     }
-    pad.set_enabled(
-        "two_finger_tap_right_click",
-        s.touchpad_enabled && s.tap_to_click,
-    );
+    pad.set_enabled("two_finger_tap_right_click", s.touchpad_enabled && s.tap_to_click);
     pad.set_enabled("gesture_fingers", s.touchpad_enabled && s.gestures_enabled);
     pad.set_text("touchpad_scroll_value", &percent(s.touchpad_scroll_speed));
     pad.set_text("touchpad_speed_value", &speed_text(s.touchpad_speed));
@@ -1043,14 +932,7 @@ pub fn follow(sheet: &mut PropSheet, s: &Settings) {
     tb.set_enabled(TRAY_CUSTOMIZE, s.taskbar_tray_overflow);
     tb.set_enabled("taskbar_per_monitor", s.taskbar_all_displays);
     tb.set_enabled("taskbar_slide", moving);
-    tb.set_text(
-        SLIDE_MOTION_NOTE,
-        &if moving {
-            String::new()
-        } else {
-            slide_motion_text()
-        },
-    );
+    tb.set_text(SLIDE_MOTION_NOTE, &if moving { String::new() } else { slide_motion_text() });
     for id in FPS_CONTROLS {
         tb.set_enabled(id, live);
     }
@@ -1078,10 +960,7 @@ pub fn follow(sheet: &mut PropSheet, s: &Settings) {
     let rd = &mut sheet.pages[Page::RemoteDesktop.index()];
     rd.set_text(QUALITY_VALUE, &quality);
     let held = !s.power_locker.trim().is_empty();
-    rd.set_text(
-        REMOTE_SCREEN_NOTE,
-        &if held { locker_note() } else { String::new() },
-    );
+    rd.set_text(REMOTE_SCREEN_NOTE, &if held { locker_note() } else { String::new() });
     follow_screen(rd);
     follow_lock(rd);
     let adv = &mut sheet.pages[Page::Advanced.index()];
@@ -1095,10 +974,7 @@ pub fn follow(sheet: &mut PropSheet, s: &Settings) {
     let count = s.layouts().len();
     let picked = layout_selection(sheet);
     // With no layouts of its own the list shows the system's, which an added one goes after.
-    let listed = match sheet.pages[Page::Keyboard.index()]
-        .item(KB_LAYOUTS)
-        .map(|i| &i.control)
-    {
+    let listed = match sheet.pages[Page::Keyboard.index()].item(KB_LAYOUTS).map(|i| &i.control) {
         Some(Control::ListBox { list, .. }) => list.items.len(),
         _ => count,
     };
@@ -1139,9 +1015,7 @@ fn options_note(kb: &Form, s: &Settings) -> String {
     let Some(Control::ListBox { list, .. }) = kb.item(KB_LAYOUTS).map(|i| &i.control) else {
         return hint();
     };
-    let names: Vec<String> = (taken.iter())
-        .filter_map(|&k| list.items.get(k).cloned())
-        .collect();
+    let names: Vec<String> = (taken.iter()).filter_map(|&k| list.items.get(k).cloned()).collect();
     match and_list(&names) {
         Some(layouts) => tr!("pages-bind-compose-key-differs", layouts = layouts),
         None => hint(),
@@ -1160,9 +1034,8 @@ pub fn show_keys(sheet: &mut PropSheet, binds: &[Shortcut]) {
     let sp = &mut sheet.pages[Page::Switcher.index()];
     sp.set_text(FLIP_NOTE, &escape_mnemonic(&flip_note(binds)));
     sp.set_text(OVERVIEW_NOTE, &escape_mnemonic(&overview_note(binds)));
-    if let Some(Control::Check { label, .. }) = sheet.pages[Page::Privacy.index()]
-        .item_mut(CLIPBOARD_HISTORY)
-        .map(|i| &mut i.control)
+    if let Some(Control::Check { label, .. }) =
+        sheet.pages[Page::Privacy.index()].item_mut(CLIPBOARD_HISTORY).map(|i| &mut i.control)
     {
         *label = clipboard_label(binds);
     }
@@ -1195,10 +1068,7 @@ pub fn fill_layouts(
         let rows: Vec<String> = (system.iter())
             .map(|(l, v)| {
                 let layout = reprisefs::xkb::describe(reg, l, v);
-                tr!(
-                    "pages-bind-system-default",
-                    name = layout.description.to_string()
-                )
+                tr!("pages-bind-system-default", name = layout.description.to_string())
             })
             .collect();
         let greyed = vec![true; rows.len()];
@@ -1213,9 +1083,8 @@ pub fn fill_layouts(
         let n = rows.len();
         ListBox::new(rows, keep.filter(|&i| i < n))
     };
-    if let Some(Control::ListBox { list: l, .. }) = sheet.pages[Page::Keyboard.index()]
-        .item_mut(KB_LAYOUTS)
-        .map(|i| &mut i.control)
+    if let Some(Control::ListBox { list: l, .. }) =
+        sheet.pages[Page::Keyboard.index()].item_mut(KB_LAYOUTS).map(|i| &mut i.control)
     {
         *l = list;
     }
@@ -1223,10 +1092,7 @@ pub fn fill_layouts(
 }
 
 pub fn layout_selection(sheet: &PropSheet) -> Option<usize> {
-    match sheet.pages[Page::Keyboard.index()]
-        .item(KB_LAYOUTS)
-        .map(|i| &i.control)
-    {
+    match sheet.pages[Page::Keyboard.index()].item(KB_LAYOUTS).map(|i| &i.control) {
         Some(Control::ListBox { list, .. }) => list.selected,
         _ => None,
     }
@@ -1354,11 +1220,8 @@ pub fn read_one(sheet: &PropSheet, id: &str, s: &mut Settings) {
                 }
                 (Bind::Scheme(_, at, own), Control::Combo(c)) => {
                     if let Some(v) = c.items.get(c.selected) {
-                        *at.get_mut(s) = if v.text == *own {
-                            String::new()
-                        } else {
-                            v.text.clone()
-                        };
+                        *at.get_mut(s) =
+                            if v.text == *own { String::new() } else { v.text.clone() };
                     }
                 }
                 (Bind::GlassColor(_, at), Control::Combo(c)) => {
@@ -1416,10 +1279,7 @@ pub fn read_one(sheet: &PropSheet, id: &str, s: &mut Settings) {
                         _ => None,
                     };
                     *at.get_mut(s) = if *checked {
-                        [QUIET_TIMES[1], QUIET_TIMES[3]]
-                            .into_iter()
-                            .filter_map(shown)
-                            .collect()
+                        [QUIET_TIMES[1], QUIET_TIMES[3]].into_iter().filter_map(shown).collect()
                     } else {
                         Vec::new()
                     };

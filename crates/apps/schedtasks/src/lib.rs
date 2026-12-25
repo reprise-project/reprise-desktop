@@ -117,13 +117,7 @@ impl Rows for Lines {
 }
 
 fn cells(t: &Task, is_12h: bool) -> [String; 5] {
-    [
-        t.name().to_string(),
-        t.schedule(is_12h),
-        t.next_text(is_12h),
-        t.last_text(is_12h),
-        t.status(),
-    ]
+    [t.name().to_string(), t.schedule(is_12h), t.next_text(is_12h), t.last_text(is_12h), t.status()]
 }
 
 #[derive(PartialEq, Eq, PartialOrd, Ord)]
@@ -205,16 +199,7 @@ struct SchedTasks {
 }
 
 /// The buttons in their row's order.
-const BUTTON_IDS: [&str; 8] = [
-    RUN,
-    STOP,
-    TOGGLE,
-    PROPERTIES,
-    VIEW_OUTPUT,
-    NEW,
-    EDIT,
-    DELETE,
-];
+const BUTTON_IDS: [&str; 8] = [RUN, STOP, TOGGLE, PROPERTIES, VIEW_OUTPUT, NEW, EDIT, DELETE];
 
 fn buttons(bar: bool) -> Vec<Item> {
     let mut x = MARGIN;
@@ -230,13 +215,7 @@ fn buttons(bar: bool) -> Vec<Item> {
         (DELETE, tr!("delete"), 75),
     ];
     for (id, label, w) in rows.into_iter().filter(|_| !bar) {
-        items.push(Item::button(
-            id,
-            Rect::new(x, MARGIN, w, BUTTON_H),
-            &label,
-            false,
-            false,
-        ));
+        items.push(Item::button(id, Rect::new(x, MARGIN, w, BUTTON_H), &label, false, false));
         x += w + BUTTON_GAP;
     }
     items.push(Item::label(STATUS, Rect::new(MARGIN, STATUS_Y, 0, 13), ""));
@@ -245,10 +224,7 @@ fn buttons(bar: bool) -> Vec<Item> {
 
 impl SchedTasks {
     fn new() -> SchedTasks {
-        let columns = columns()
-            .into_iter()
-            .map(|(t, w)| Column::new(&t, w))
-            .collect();
+        let columns = columns().into_iter().map(|(t, w)| Column::new(&t, w)).collect();
         let mut list = List::new(columns);
         list.view.frame = true;
         list.view.sorts = true;
@@ -307,10 +283,8 @@ impl SchedTasks {
         let picked = self.picked().map(|t| t.timer.clone());
         self.tasks = tasks;
         self.sort_tasks();
-        let made = self
-            .want_pick
-            .as_ref()
-            .and_then(|w| self.tasks.iter().position(|t| t.timer == *w));
+        let made =
+            self.want_pick.as_ref().and_then(|w| self.tasks.iter().position(|t| t.timer == *w));
         if made.is_some() {
             self.want_pick = None;
         }
@@ -379,18 +353,13 @@ impl SchedTasks {
         };
         self.form.set_text(STATUS, &status);
         let picked = self.picked().cloned();
-        self.form
-            .set_enabled(RUN, picked.as_ref().is_some_and(Task::can_run));
-        self.form
-            .set_enabled(STOP, picked.as_ref().is_some_and(Task::running));
+        self.form.set_enabled(RUN, picked.as_ref().is_some_and(Task::can_run));
+        self.form.set_enabled(STOP, picked.as_ref().is_some_and(Task::running));
         self.form.set_enabled(VIEW_OUTPUT, picked.is_some());
         self.form.set_enabled(NEW, self.bus.is_some());
-        self.form
-            .set_enabled(EDIT, picked.as_ref().is_some_and(|t| t.ours));
-        self.form
-            .set_enabled(DELETE, picked.as_ref().is_some_and(|t| t.ours));
-        self.form
-            .set_enabled(TOGGLE, picked.as_ref().is_some_and(Task::can_toggle));
+        self.form.set_enabled(EDIT, picked.as_ref().is_some_and(|t| t.ours));
+        self.form.set_enabled(DELETE, picked.as_ref().is_some_and(|t| t.ours));
+        self.form.set_enabled(TOGGLE, picked.as_ref().is_some_and(Task::can_toggle));
         self.form.set_enabled(PROPERTIES, picked.is_some());
         let label = match picked.as_ref().is_some_and(|t| !t.on()) {
             true => tr!("enable"),
@@ -513,11 +482,9 @@ impl SchedTasks {
         match act {
             Act::Run if t.can_run() => self.send(Cmd::Run(t.service)),
             Act::Stop if t.running() => self.send(Cmd::Stop(t.service)),
-            Act::Toggle if t.can_toggle() => self.send(Cmd::Turn {
-                on: !t.on(),
-                timer: t.timer,
-                file_state: t.file_state,
-            }),
+            Act::Toggle if t.can_toggle() => {
+                self.send(Cmd::Turn { on: !t.on(), timer: t.timer, file_state: t.file_state })
+            }
             Act::Properties => {
                 self.props = Some(props::Props::new(&t, self.big_icon.clone(), self.is_12h));
                 return Reply::redraw_all();
@@ -566,9 +533,8 @@ impl SchedTasks {
 
     /// None once a box says the files no longer read as New Task wrote them.
     fn read_task(&mut self, t: &Task) -> Option<units::NewTask> {
-        let task = std::path::Path::new(&t.file)
-            .parent()
-            .and_then(|dir| units::read(dir, &t.timer));
+        let task =
+            std::path::Path::new(&t.file).parent().and_then(|dir| units::read(dir, &t.timer));
         if task.is_none() {
             let icon = self.warn_icon.clone();
             (self.note).show(&tr!("name"), tr!("edit-unread", name = t.name()), icon);
@@ -601,19 +567,11 @@ impl SchedTasks {
             Cmd::Create { task, .. } => (newtask::NewTaskBox::new(now, is_12h).filled(task), ""),
             Cmd::Edit { timer, was, task } => {
                 let run_missed = task.run_missed;
-                if *task
-                    == (units::NewTask {
-                        run_missed,
-                        ..was.clone()
-                    })
-                {
+                if *task == (units::NewTask { run_missed, ..was.clone() }) {
                     // The check box of Properties.
                     return false;
                 }
-                (
-                    newtask::NewTaskBox::edit(now, is_12h, timer, was, task),
-                    &**timer,
-                )
+                (newtask::NewTaskBox::edit(now, is_12h, timer, was, task), &**timer)
             }
             _ => return false,
         };
@@ -622,10 +580,7 @@ impl SchedTasks {
     }
 
     fn names_but(&self, own: &str) -> Vec<String> {
-        (self.tasks.iter())
-            .filter(|t| t.timer != own)
-            .map(|t| t.name().to_string())
-            .collect()
+        (self.tasks.iter()).filter(|t| t.timer != own).map(|t| t.name().to_string()).collect()
     }
 
     fn wake(&mut self) -> Reply {
@@ -665,9 +620,7 @@ impl SchedTasks {
                     let text = match cmd {
                         Cmd::Run(unit) => tr!("refused-run", unit = unit, why = why),
                         Cmd::Stop(unit) => tr!("refused-stop", unit = unit, why = why),
-                        Cmd::Turn {
-                            timer, on: true, ..
-                        } => {
+                        Cmd::Turn { timer, on: true, .. } => {
                             tr!("refused-enable", unit = timer, why = why)
                         }
                         Cmd::Turn { timer, .. } => tr!("refused-disable", unit = timer, why = why),
@@ -800,17 +753,10 @@ impl SchedTasks {
         let r = self.list_rect(ctx);
         let redraw = |b: bool| if b { Reply::redraw() } else { Reply::none() };
         Some(match *ev {
-            PointerInput::Press {
-                x, y, button, time, ..
-            } if r.contains(x, y) => {
+            PointerInput::Press { x, y, button, time, .. } if r.contains(x, y) => {
                 self.form.set_focus(None);
                 self.cmdbar.blur();
-                let at = Click {
-                    x,
-                    y,
-                    time,
-                    double_ms: ctx.theme.metrics.double_click_ms,
-                };
+                let at = Click { x, y, time, double_ms: ctx.theme.metrics.double_click_ms };
                 let press = self.list.press(at, button, r, ctx);
                 self.sync();
                 match press {
@@ -837,18 +783,12 @@ impl SchedTasks {
         let mut bar_lit = false;
         match &ev {
             Event::CloseRequest => {
-                return Reply {
-                    quit: true,
-                    ..Reply::none()
-                };
+                return Reply { quit: true, ..Reply::none() };
             }
             Event::Resized => {
                 let r = self.list_rect(ctx);
                 self.list.follow(r, ctx);
-                return Reply {
-                    size: self.widened(ctx),
-                    ..Reply::redraw()
-                };
+                return Reply { size: self.widened(ctx), ..Reply::redraw() };
             }
             Event::Key(k) => {
                 if self.glass
@@ -929,10 +869,7 @@ impl SchedTasks {
         {
             let cmd = match self.read_task(&t) {
                 Some(was) => {
-                    let task = units::NewTask {
-                        run_missed,
-                        ..was.clone()
-                    };
+                    let task = units::NewTask { run_missed, ..was.clone() };
                     Cmd::Edit { timer, was, task }
                 }
                 // The read puts the check box back.
@@ -1128,14 +1065,10 @@ impl SchedTasks {
     fn draw_main(&self, c: &mut Canvas, ctx: &Ctx) {
         let forms = ctx.forms();
         c.fill_rect(c.bounds(), ctx.theme.colors.button_face);
-        let paint = Paint {
-            s: 1,
-            ..forms.paint()
-        };
+        let paint = Paint { s: 1, ..forms.paint() };
         form::draw(c, &ctx.text, &paint, &self.form, true, forms.fonts.size_px);
         if self.glass {
-            self.cmdbar
-                .draw(c, &ctx.text, &forms, &self.bar_layout(ctx));
+            self.cmdbar.draw(c, &ctx.text, &forms, &self.bar_layout(ctx));
         }
         self.list.draw(c, self.list_rect(ctx), ctx);
         if let Some(p) = &self.popup {
@@ -1147,10 +1080,7 @@ impl SchedTasks {
         let forms = ctx.forms();
         c.fill_rect(c.bounds(), ctx.theme.colors.button_face);
         if let Some(d) = &self.new_task {
-            let paint = Paint {
-                s: 1,
-                ..forms.paint()
-            };
+            let paint = Paint { s: 1, ..forms.paint() };
             form::draw(c, &ctx.text, &paint, &d.form, true, forms.fonts.size_px);
         }
     }
@@ -1159,10 +1089,7 @@ impl SchedTasks {
         let forms = ctx.forms();
         c.fill_rect(c.bounds(), ctx.theme.colors.button_face);
         if let Some(d) = &self.date {
-            let paint = Paint {
-                s: 1,
-                ..forms.paint()
-            };
+            let paint = Paint { s: 1, ..forms.paint() };
             form::draw(c, &ctx.text, &paint, &d.form, true, forms.fonts.size_px);
         }
     }
@@ -1170,10 +1097,7 @@ impl SchedTasks {
     fn draw_browse(&self, c: &mut Canvas, ctx: &Ctx) {
         let forms = ctx.forms();
         if let Some(d) = &self.browse {
-            let paint = Paint {
-                s: 1,
-                ..forms.paint()
-            };
+            let paint = Paint { s: 1, ..forms.paint() };
             let r = Rect::new(0, 0, d.client().0, d.client().1);
             d.draw(c, &ctx.text, &paint, r, forms.fonts.size_px);
         }
@@ -1183,10 +1107,7 @@ impl SchedTasks {
         let forms = ctx.forms();
         c.fill_rect(c.bounds(), ctx.theme.colors.button_face);
         if let Some(o) = &self.output {
-            let paint = Paint {
-                s: 1,
-                ..forms.paint()
-            };
+            let paint = Paint { s: 1, ..forms.paint() };
             form::draw(c, &ctx.text, &paint, &o.form, true, forms.fonts.size_px);
         }
     }
@@ -1195,10 +1116,7 @@ impl SchedTasks {
         let forms = ctx.forms();
         c.fill_rect(c.bounds(), ctx.theme.colors.button_face);
         if let Some(p) = &self.props {
-            let paint = Paint {
-                s: 1,
-                ..forms.paint()
-            };
+            let paint = Paint { s: 1, ..forms.paint() };
             propsheet::draw(c, &ctx.text, &paint, &p.sheet, true, forms.fonts.size_px);
         }
     }
@@ -1408,20 +1326,11 @@ impl repriseapp::Extended for SchedTasks {
                         self.cmdbar.access(&l, tree, ACCESS_ROOT)
                     })
                     .flatten();
-                let focus = self
-                    .form
-                    .access(tree, ACCESS_ROOT, &ctx.text, forms.fonts.size_px);
+                let focus = self.form.access(tree, ACCESS_ROOT, &ctx.text, forms.fonts.size_px);
                 let lay = self.list.layout(self.list_rect(ctx), ctx);
-                let list = self
-                    .list
-                    .view
-                    .access(&lay, tree, ACCESS_ROOT, "tasks", &tr!("list"));
+                let list = self.list.view.access(&lay, tree, ACCESS_ROOT, "tasks", &tr!("list"));
                 // The list takes no key while the focus is parked: the reader stays on the window.
-                let rest = if self.form.parked() {
-                    ACCESS_ROOT
-                } else {
-                    list
-                };
+                let rest = if self.form.parked() { ACCESS_ROOT } else { list };
                 tree.set_focus(bar.or(focus).unwrap_or(rest));
             }
         }

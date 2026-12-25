@@ -26,9 +26,8 @@ fn display() -> Result<EGLDisplay, String> {
         .get_or_init(|| {
             let software = std::env::var_os("LIBGL_ALWAYS_SOFTWARE")
                 .is_some_and(|v| v != "0" && !v.is_empty());
-            let devices: Vec<EGLDevice> = EGLDevice::enumerate()
-                .map_err(|e| format!("no EGL devices: {e}"))?
-                .collect();
+            let devices: Vec<EGLDevice> =
+                EGLDevice::enumerate().map_err(|e| format!("no EGL devices: {e}"))?.collect();
             let device = devices
                 .iter()
                 .find(|d| d.is_software() == software)
@@ -54,10 +53,7 @@ mod tests {
         };
         let display = Arc::downgrade(&renderer.egl_context().display().get_display_handle());
         drop(renderer);
-        assert!(
-            display.upgrade().is_some(),
-            "the display is still up with no renderer on it"
-        );
+        assert!(display.upgrade().is_some(), "the display is still up with no renderer on it");
         let again = super::renderer().expect("a second renderer");
         assert!(
             Arc::ptr_eq(

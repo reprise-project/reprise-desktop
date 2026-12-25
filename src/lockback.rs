@@ -95,15 +95,7 @@ pub fn read(state: &mut State) {
     let session = state.config.interface;
     state.lock.back.asked = want.iter().map(|w| w.0).collect();
     state.spawn_job(move || {
-        let got = compose(
-            &config,
-            &picture,
-            session,
-            switched,
-            key.as_ref(),
-            &held,
-            &want,
-        );
+        let got = compose(&config, &picture, session, switched, key.as_ref(), &held, &want);
         Box::new(move |state: &mut State| land(state, got))
     });
 }
@@ -158,11 +150,7 @@ fn compose(
     }
     let pictures = (want.iter())
         .filter_map(|&((w, h), scale)| {
-            let cut = Cut {
-                position: Position::Fill,
-                w,
-                h,
-            };
+            let cut = Cut { position: Position::Fill, w, h };
             let loaded =
                 crate::wallpaper::load(&new.path, Some(cut), crate::wallpaper::Wanted::WHOLE)?;
             let black = reprisekit::theme::Color::rgb(0, 0, 0);

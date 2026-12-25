@@ -130,9 +130,8 @@ fn make(account: &Add, numbers: Result<Numbers, String>) -> ExitCode {
             there: &add::there,
             prints: Path::new(PRINTS),
             number: &|| {
-                (numbers.as_ref().map_err(String::clone))?.next(ETC.as_ref(), 0, |id| {
-                    Ok(free(Db::Passwd, id)? && free(Db::Group, id)?)
-                })
+                (numbers.as_ref().map_err(String::clone))?
+                    .next(ETC.as_ref(), 0, |id| Ok(free(Db::Passwd, id)? && free(Db::Group, id)?))
             },
             run: &run,
             debian,

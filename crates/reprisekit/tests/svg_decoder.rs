@@ -138,11 +138,7 @@ fn a_theme_icon_the_decoder_could_not_draw_yet_takes_no_other_file_meanwhile() {
     std::fs::write(second.join("app.svg"), "blue").unwrap();
     let roots = [first.clone(), second.clone()];
     let mut cache = IconCache::new(IconTheme::load("none", &roots));
-    assert_eq!(
-        cache.get("app", 16),
-        None,
-        "the second root's file does not stand in"
-    );
+    assert_eq!(cache.get("app", 16), None, "the second root's file does not stand in");
     assert_eq!(
         cache.get("app", 16).map(|c| c.get(8, 8)),
         Some(GREEN),

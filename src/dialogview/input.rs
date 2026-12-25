@@ -70,10 +70,7 @@ impl State {
             return;
         }
         let timer = Timer::from_duration(crate::caret::BLINK);
-        match self
-            .handle
-            .insert_source(timer, |_, _, state| state.dialog_tip_tick())
-        {
+        match self.handle.insert_source(timer, |_, _, state| state.dialog_tip_tick()) {
             Ok(t) => self.dialogs.tip_timer = Some(t),
             Err(e) => log::warn!("dialog tip timer: {}", e.error),
         }
@@ -81,9 +78,8 @@ impl State {
 
     fn dialog_tip_tick(&mut self) -> TimeoutAction {
         let top = self.dialogs.views.len().checked_sub(1);
-        let page = top
-            .and_then(|i| self.dialogs.views[i].dialog.form_mut())
-            .map(|f| f.open_page_mut());
+        let page =
+            top.and_then(|i| self.dialogs.views[i].dialog.form_mut()).map(|f| f.open_page_mut());
         let (changed, waiting) = match page {
             Some(p) => (p.tip_tick(), p.tip_waiting()),
             None => (false, false),
@@ -150,10 +146,7 @@ impl State {
             return;
         }
         let m = &self.config.theme.metrics;
-        let bar = (
-            x + v.layout.size.0 / 2,
-            y + m.frame_width + m.caption_height / 2,
-        );
+        let bar = (x + v.layout.size.0 / 2, y + m.frame_width + m.caption_height / 2);
         let onto = (self.output_at(f64::from(bar.0), f64::from(bar.1))).filter(|o| *o != v.output);
         let rescale = onto
             .as_ref()
@@ -196,10 +189,8 @@ impl State {
             return;
         }
         let top = self.dialogs.views.len() - 1;
-        if matches!(
-            hit,
-            Some(DialogHit::Caption | DialogHit::Close | DialogHit::Help)
-        ) && self.dialogs.views[top].dialog.close_completion()
+        if matches!(hit, Some(DialogHit::Caption | DialogHit::Close | DialogHit::Help))
+            && self.dialogs.views[top].dialog.close_completion()
         {
             self.redraw_dialog(top);
         }
@@ -228,11 +219,7 @@ impl State {
             Some(DialogHit::Help) => {
                 v.dialog.press_help();
                 self.interaction = Interaction::DialogPress;
-                if lights {
-                    Outcome::Redraw
-                } else {
-                    Outcome::Nothing
-                }
+                if lights { Outcome::Redraw } else { Outcome::Nothing }
             }
             Some(DialogHit::Button(i)) => {
                 if v.dialog.press_button(i) {
@@ -310,10 +297,7 @@ impl State {
     fn press_dialog_body(&mut self, hit: Option<DialogHit>, time_msec: u32) -> Outcome {
         use reprisekit::controls::{form::Part, listbox};
         let at = self.dialog_click(time_msec);
-        let shift = self
-            .seat
-            .get_keyboard()
-            .is_some_and(|k| k.modifier_state().shift);
+        let shift = self.seat.get_keyboard().is_some_and(|k| k.modifier_state().shift);
         self.restart_caret();
         let Some(v) = self.dialogs.views.last_mut() else {
             return Outcome::Nothing;
@@ -346,9 +330,7 @@ impl State {
         };
         let page = v.dialog.form().map(|f| f.open_page());
         if page.is_some_and(|p| p.drag.is_some()) {
-            self.interaction = Interaction::FieldDrag {
-                editor: crate::caret::Editor::Dialog,
-            };
+            self.interaction = Interaction::FieldDrag { editor: crate::caret::Editor::Dialog };
         } else if page.is_some_and(|p| p.holding()) || v.dialog.tray().is_some_and(|t| t.holding())
         {
             // A held push button acts on release.
@@ -360,24 +342,18 @@ impl State {
     /// Steps the tray's Customize page while one of its arrows is held.
     fn tick_page(&mut self, id: u64) {
         let every = reprisekit::controls::scrollbar::REPEAT_EVERY;
-        let added = self
-            .handle
-            .insert_source(Timer::from_duration(every), move |now, _, state| {
-                let Some(i) = state.dialog_index(id) else {
-                    return TimeoutAction::Drop;
-                };
-                let d = &mut state.dialogs.views[i].dialog;
-                let moved = d.tick(now);
-                let ticking = d.ticking();
-                if moved {
-                    state.redraw_dialog(i);
-                }
-                if ticking {
-                    TimeoutAction::ToDuration(every)
-                } else {
-                    TimeoutAction::Drop
-                }
-            });
+        let added = self.handle.insert_source(Timer::from_duration(every), move |now, _, state| {
+            let Some(i) = state.dialog_index(id) else {
+                return TimeoutAction::Drop;
+            };
+            let d = &mut state.dialogs.views[i].dialog;
+            let moved = d.tick(now);
+            let ticking = d.ticking();
+            if moved {
+                state.redraw_dialog(i);
+            }
+            if ticking { TimeoutAction::ToDuration(every) } else { TimeoutAction::Drop }
+        });
         if let Err(e) = added {
             log::warn!("dialog: no scroll timer: {}", e.error);
         }
@@ -500,12 +476,7 @@ impl State {
     }
 
     pub fn dialog_paste(&mut self, text: &str) {
-        if self
-            .dialogs
-            .views
-            .last()
-            .is_some_and(|v| self.under_browse(v.id))
-        {
+        if self.dialogs.views.last().is_some_and(|v| self.under_browse(v.id)) {
             return;
         }
         let outcome = match self.dialogs.views.last_mut() {
@@ -532,21 +503,15 @@ impl State {
             self.redraw_top_dialog();
         }
         if !k.syms.contains(&KEY_Escape)
-            && self
-                .dialogs
-                .views
-                .last()
-                .is_some_and(|v| self.under_browse(v.id))
+            && self.dialogs.views.last().is_some_and(|v| self.under_browse(v.id))
         {
             return;
         }
         let ctrl = k.mods & MOD_CTRL != 0;
         let shift = k.mods & MOD_SHIFT != 0;
         // The table every repriseapp program reads, so Ctrl+Tab moves the focus as Tab does.
-        let special = k
-            .syms
-            .iter()
-            .find_map(|&sym| reprisekit::controls::form::special_key(sym, shift, alt));
+        let special =
+            k.syms.iter().find_map(|&sym| reprisekit::controls::form::special_key(sym, shift, alt));
         // Everything else is an editing key. Alt+letter is an access key even in a field; bare Backspace
         // stays its own key so a form can route it to the focused item.
         let key = match special.or_else(|| {

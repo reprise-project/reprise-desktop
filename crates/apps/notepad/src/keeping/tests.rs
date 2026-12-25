@@ -236,17 +236,10 @@ fn recovered(dir: &Path) -> Notepad {
 #[test]
 fn a_recovered_text_is_saved_to_its_file_as_the_file_was_written() {
     let tmp = tempfile::tempdir().expect("tempdir");
-    let (dir, file) = (
-        tmp.path().join("recovery"),
-        tmp.path().join("caf\u{e9}.txt"),
-    );
+    let (dir, file) = (tmp.path().join("recovery"), tmp.path().join("caf\u{e9}.txt"));
     std::fs::write(&file, b"caf\xe9\r\ntea").expect("write");
     let mut np = Notepad::new(None);
-    np.open_file(
-        file.clone(),
-        Some(document::Encoding::Cp1252),
-        opening::Missing::Fails,
-    );
+    np.open_file(file.clone(), Some(document::Encoding::Cp1252), opening::Missing::Fails);
     np.rescue_dir = Some(dir.clone());
     let start = Instant::now();
     paste(&mut np, "my ");
@@ -263,10 +256,7 @@ fn a_recovered_text_is_saved_to_its_file_as_the_file_was_written() {
 
     let mut next = recovered(&dir);
     assert!(next.save(), "nobody else wrote the file");
-    assert_eq!(
-        std::fs::read(&file).expect("read"),
-        b"own my caf\xe9\r\ntea"
-    );
+    assert_eq!(std::fs::read(&file).expect("read"), b"own my caf\xe9\r\ntea");
     assert!(!next.dirty());
     assert!(kept(&dir).is_empty());
 }
@@ -275,11 +265,9 @@ fn a_recovered_text_is_saved_to_its_file_as_the_file_was_written() {
 fn saving_a_recovered_text_over_a_file_written_since_asks_first() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let file = tmp.path().join("list.txt");
-    for (before, since) in [
-        (Some("milk"), Some("milk, eggs")),
-        (None, Some("eggs")),
-        (Some("milk"), None),
-    ] {
+    for (before, since) in
+        [(Some("milk"), Some("milk, eggs")), (None, Some("eggs")), (Some("milk"), None)]
+    {
         let dir = tmp.path().join("recovery");
         let _ = std::fs::remove_file(&file);
         if let Some(text) = before {
@@ -318,9 +306,7 @@ fn a_damaged_texts_copy_has_no_file_to_save_over() {
     paste(&mut np, "b");
     np.rescue();
     drop(np);
-    let written = std::fs::File::options()
-        .append(true)
-        .open(&recovered_in(&dir)[0]);
+    let written = std::fs::File::options().append(true).open(&recovered_in(&dir)[0]);
     std::io::Write::write_all(&mut written.expect("open"), b"\x00\xD8").expect("damage");
 
     let mut next = keeper(&dir);
@@ -328,29 +314,19 @@ fn a_damaged_texts_copy_has_no_file_to_save_over() {
     next.answer_box(Some(0));
     assert!(matches!(next.asks.up(), Some((_, Ask::Lossy(..)))));
     next.answer_box(Some(0));
-    assert_eq!(
-        (next.edit.text().as_str(), &next.path),
-        ("ba\u{FFFD}", &None)
-    );
+    assert_eq!((next.edit.text().as_str(), &next.path), ("ba\u{FFFD}", &None));
     paste(&mut next, "c");
     at(&mut next, Instant::now() + REST * 2);
     drop(next);
     let again = recovered(&dir);
-    assert_eq!(
-        (again.edit.text().as_str(), &again.path),
-        ("cba\u{FFFD}", &None)
-    );
+    assert_eq!((again.edit.text().as_str(), &again.path), ("cba\u{FFFD}", &None));
 }
 
 #[test]
 fn save_as_of_a_recovered_text_on_its_own_name_asks_over_a_file_written_since() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let file = tmp.path().join("list.txt");
-    for (since, asks) in [
-        (Some("milk"), false),
-        (Some("milk, eggs"), true),
-        (None, false),
-    ] {
+    for (since, asks) in [(Some("milk"), false), (Some("milk, eggs"), true), (None, false)] {
         let dir = tmp.path().join("recovery");
         std::fs::write(&file, "milk").expect("write");
         let mut np = Notepad::new(Some(file.clone()));

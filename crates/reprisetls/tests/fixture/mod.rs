@@ -47,9 +47,7 @@ impl ServerCertVerifier for AnyCert {
     }
 
     fn supported_verify_schemes(&self) -> Vec<SignatureScheme> {
-        provider::default_provider()
-            .signature_verification_algorithms
-            .supported_schemes()
+        provider::default_provider().signature_verification_algorithms.supported_schemes()
     }
 }
 
@@ -78,10 +76,8 @@ impl Secrets {
 /// A server config for one connection, with the key log that connection writes to.
 pub fn logged_server_config() -> (Arc<ServerConfig>, Arc<Secrets>) {
     let key = rcgen::KeyPair::generate_for(&rcgen::PKCS_ECDSA_P384_SHA384).unwrap();
-    let cert = rcgen::CertificateParams::new(vec!["reprise".into()])
-        .unwrap()
-        .self_signed(&key)
-        .unwrap();
+    let cert =
+        rcgen::CertificateParams::new(vec!["reprise".into()]).unwrap().self_signed(&key).unwrap();
     let mut config = ServerConfig::builder_with_provider(Arc::new(provider::default_provider()))
         .with_safe_default_protocol_versions()
         .unwrap()

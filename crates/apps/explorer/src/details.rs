@@ -26,9 +26,8 @@ impl Explorer {
 
     /// The folder's facts with nothing selected; the picture fits the pane at text size `u`.
     pub fn facts_for(&self, icons: &mut IconCache, u: TextUnits) -> Facts {
-        let chosen: Vec<usize> = (self.sv.selection.set.iter().copied())
-            .filter(|&i| i < self.items.len())
-            .collect();
+        let chosen: Vec<usize> =
+            (self.sv.selection.set.iter().copied()).filter(|&i| i < self.items.len()).collect();
         let is_12h = reprisefs::locale::is_12h();
         match chosen[..] {
             [] => self.folder_facts(icons),
@@ -59,10 +58,7 @@ impl Explorer {
             };
             rows.push((tr!("details-pane-date-modified"), span));
         }
-        let bytes: u64 = chosen()
-            .filter(|it| crate::place::sized(it))
-            .map(|it| it.size)
-            .sum();
+        let bytes: u64 = chosen().filter(|it| crate::place::sized(it)).map(|it| it.size).sum();
         rows.push((tr!("details-pane-size"), short_size(bytes)));
         rows
     }
@@ -72,11 +68,7 @@ impl Explorer {
         let px = detailspane::ICON;
         // None while the best name still decodes.
         let icon = (self.place_icon_names(&self.place).into_iter())
-            .find_map(|n| {
-                icons
-                    .get_unread(n, px)
-                    .map_or(Some(None), |ic| ic.map(Some))
-            })
+            .find_map(|n| icons.get_unread(n, px).map_or(Some(None), |ic| ic.map(Some)))
             .flatten();
         let mut rows = Vec::new();
         let free = (self.place.path()).and_then(|dir| self.folder_free.of(&dir));
@@ -110,21 +102,13 @@ impl Explorer {
         }
         if let Some(t) = &it.trashed {
             if let Some(dir) = t.original.parent() {
-                rows.push((
-                    tr!("details-pane-original-location"),
-                    crate::place::shown(dir),
-                ));
+                rows.push((tr!("details-pane-original-location"), crate::place::shown(dir)));
             }
             if let Some(secs) = t.deleted {
                 rows.push((tr!("details-pane-date-deleted"), when(secs)));
             }
         }
-        match self
-            .spaces
-            .read
-            .get(&it.path)
-            .filter(|_| it.drive.is_some())
-        {
+        match self.spaces.read.get(&it.path).filter(|_| it.drive.is_some()) {
             Some(&(total, free)) => {
                 rows.push((tr!("details-pane-space-free"), short_size_floor(free)));
                 rows.push((tr!("details-pane-total-size"), short_size(total)));
@@ -142,12 +126,7 @@ impl Explorer {
             let size = tr!("details-pane-dimensions-value", w = w, h = h);
             rows.push((tr!("details-pane-dimensions"), size));
         }
-        Facts {
-            icon: None,
-            title: it.label().to_string(),
-            subtitle: it.kind.clone(),
-            rows,
-        }
+        Facts { icon: None, title: it.label().to_string(), subtitle: it.kind.clone(), rows }
     }
 
     /// What was read of `it`, its Title from Properties before the one in a song's tags.
@@ -207,9 +186,7 @@ impl Explorer {
     /// The listed entry's large icon, or its smaller ones until that is read.
     fn entry_icon(&self, i: usize) -> Option<Canvas> {
         let e = self.sv.entries.get(i)?;
-        let icon = (e.icon48.as_ref())
-            .or(e.icon32.as_ref())
-            .or(e.icon.as_ref())?;
+        let icon = (e.icon48.as_ref()).or(e.icon32.as_ref()).or(e.icon.as_ref())?;
         let mut icon = (**icon).clone();
         if e.broken {
             reprisekit::art::brokenmark::put_on(&mut icon);
@@ -243,12 +220,7 @@ mod tests {
             size,
             modified,
             mime: None,
-            kind: if is_dir {
-                "File folder"
-            } else {
-                "Text Document"
-            }
-            .into(),
+            kind: if is_dir { "File folder" } else { "Text Document" }.into(),
             describing: None,
             drive: None,
             mount_root: false,
@@ -290,10 +262,7 @@ mod tests {
         ex.items = vec![item("notes.txt", false, 4300, Some(1_790_000_000))];
         ex.sv.selection.set_only(Some(0));
         let f = ex.facts_for(&mut ctx.icons, ctx.theme.text);
-        assert_eq!(
-            (f.title.as_str(), f.subtitle.as_str()),
-            ("notes.txt", "Text Document")
-        );
+        assert_eq!((f.title.as_str(), f.subtitle.as_str()), ("notes.txt", "Text Document"));
         let names: Vec<&str> = f.rows.iter().map(|(n, _)| n.as_str()).collect();
         assert_eq!(names, ["Date modified:", "Size:"]);
         assert_eq!(f.rows[1].1, reprisefs::props::short_size(4300));
@@ -320,9 +289,8 @@ mod tests {
         ex.items = vec![song];
         ex.sv.selection.set_only(Some(0));
         let f = ex.facts_for(&mut ctx.icons, ctx.theme.text);
-        let rows: Vec<(&str, &str)> = (f.rows.iter())
-            .map(|(n, v)| (n.as_str(), v.as_str()))
-            .collect();
+        let rows: Vec<(&str, &str)> =
+            (f.rows.iter()).map(|(n, v)| (n.as_str(), v.as_str())).collect();
         assert_eq!(
             rows[..5],
             [
@@ -363,10 +331,9 @@ mod tests {
         );
         ex.build_taskpane(&mut ctx);
         let shown = format!("{:?}", ex.taskpane.sections.last());
-        for line in [
-            format!("Date Taken: {}", when(1_780_000_000)),
-            "Camera: Canon EOS 5D".to_string(),
-        ] {
+        for line in
+            [format!("Date Taken: {}", when(1_780_000_000)), "Camera: Canon EOS 5D".to_string()]
+        {
             assert!(shown.contains(&line), "{line}: {shown}");
         }
     }
@@ -390,9 +357,7 @@ mod tests {
         let mut disk = item("Data", true, 0, None);
         disk.drive = Some(DriveKind::Local);
         disk.kind = "Local Disk".into();
-        ex.spaces
-            .read
-            .insert(disk.path.clone(), (500 << 30, 120 << 30));
+        ex.spaces.read.insert(disk.path.clone(), (500 << 30, 120 << 30));
         ex.items = vec![disk];
         ex.sv.selection.set_only(Some(0));
         let f = ex.facts_for(&mut ctx.icons, ctx.theme.text);
@@ -418,10 +383,7 @@ mod tests {
         ex.sv.selection.set = [0, 1, 2].into();
         let f = ex.facts_for(&mut ctx.icons, ctx.theme.text);
         assert_eq!(f.title, "3 items selected");
-        assert_eq!(
-            f.rows,
-            [("Size:".to_string(), reprisefs::props::short_size(3000))]
-        );
+        assert_eq!(f.rows, [("Size:".to_string(), reprisefs::props::short_size(3000))]);
     }
 
     #[test]
@@ -452,16 +414,11 @@ mod tests {
         let mut ex = test_explorer(Place::Folder("/tmp".into()), &mut ctx);
         // Two Wednesdays in September (UTC): the longest English weekday and month names.
         let (early, late) = (1_695_855_180, 1_727_301_600);
-        ex.items = vec![
-            item("a.txt", false, 1000, Some(early)),
-            item("b.txt", false, 2000, Some(late)),
-        ];
+        ex.items =
+            vec![item("a.txt", false, 1000, Some(early)), item("b.txt", false, 2000, Some(late))];
         ex.sv.selection.set = [0, 1].into();
         ex.details.set(ex.facts_for(&mut ctx.icons, ctx.theme.text));
-        let r = ex
-            .shell_layout(&ctx)
-            .and_then(|sl| sl.details)
-            .expect("pane");
+        let r = ex.shell_layout(&ctx).and_then(|sl| sl.details).expect("pane");
         let px = ctx.theme.fonts.size_px;
         // The pane fits its columns in logical pixels at every output scale; draw gives text
         // set at a scaled size its slack, so this check covers 125% and 200% too.
@@ -500,11 +457,9 @@ mod tests {
         let mut ctx = glass_ctx();
         let mut ex = test_explorer(Place::Computer, &mut ctx);
         ex.build_tree(&mut ctx);
-        for (place, path) in [
-            (Place::Computer, vec![2]),
-            (Place::RecycleBin, vec![4]),
-            (Place::Desktop, vec![0, 0]),
-        ] {
+        for (place, path) in
+            [(Place::Computer, vec![2]), (Place::RecycleBin, vec![4]), (Place::Desktop, vec![0, 0])]
+        {
             ex.tree_follow(&place, &mut ctx);
             assert_eq!(ex.tree.selected, Some(path), "{place:?}");
         }
@@ -540,10 +495,7 @@ mod tests {
         assert_eq!(ex.tree.expanders.level(), level);
         let ticked = ex.event(MAIN, Event::Tick, &mut ctx);
         let tree = ex.layout(&ctx).tree.expect("the navigation pane");
-        assert!(
-            !ticked.redraw && ticked.changed.contains(&tree),
-            "it draws the tree alone"
-        );
+        assert!(!ticked.redraw && ticked.changed.contains(&tree), "it draws the tree alone");
         assert!(ex.tree.expanders.level() > level);
     }
 
@@ -566,9 +518,7 @@ mod tests {
     /// The window on `i16` in a temp folder under Glass, its navigation pane standing on it and
     /// no folder watch, so only what the window does itself reads the tree again.
     fn on_i16(ctx: &mut repriseapp::Ctx) -> (tempfile::TempDir, PathBuf, crate::Explorer) {
-        let dir = (tempfile::Builder::new().prefix("nav"))
-            .tempdir()
-            .expect("a temp dir");
+        let dir = (tempfile::Builder::new().prefix("nav")).tempdir().expect("a temp dir");
         let i16 = dir.path().join("i16");
         std::fs::create_dir(&i16).expect("mkdir");
         let mut ex = test_explorer(Place::Folder(i16.clone()), ctx);
@@ -595,11 +545,7 @@ mod tests {
         let tl = treeview::layout(&ex.tree, &ctx.text, px, frame, &ctx.theme.controls());
         ex.tree.top = favorites + 2;
         ex.tree.clamp_top(&tl);
-        assert_eq!(
-            ex.tree.top,
-            favorites + 2,
-            "the pane scrolls past the Favorites"
-        );
+        assert_eq!(ex.tree.top, favorites + 2, "the pane scrolls past the Favorites");
         let shown = ex.tree.visible()[ex.tree.top].path.clone();
         (ex.tree.hot, ex.tree.drop_hilight) = (Some(ex.tree.top), Some(ex.tree.top));
 
@@ -622,9 +568,7 @@ mod tests {
         let pins = reprisefs::pins::Pins::start_at(file, move || {
             let _ = read.send(());
         });
-        first
-            .recv_timeout(std::time::Duration::from_secs(10))
-            .expect("the pins are read");
+        first.recv_timeout(std::time::Duration::from_secs(10)).expect("the pins are read");
         ex.pins = Some(pins);
         ex.refill_favorites(&mut ctx);
         let node = ex.tree.selected.clone().expect("i16's node");
@@ -707,14 +651,7 @@ mod tests {
         ex.tree.node_mut(&other).expect("the node").expanded = true;
         ex.fill_node(other.clone(), &mut ctx);
         settle(&mut ex, &mut ctx);
-        assert!(
-            ex.tree_path_of(&Place::Folder(i16.join("other/sub")))
-                .is_some()
-        );
-        assert_eq!(
-            ex.tree.selected,
-            Some(other),
-            "the tree stays on the opened node"
-        );
+        assert!(ex.tree_path_of(&Place::Folder(i16.join("other/sub"))).is_some());
+        assert_eq!(ex.tree.selected, Some(other), "the tree stays on the opened node");
     }
 }

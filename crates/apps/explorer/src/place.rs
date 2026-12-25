@@ -70,10 +70,7 @@ struct HomeRead<T> {
 
 impl<T: Send + Sync + 'static> HomeRead<T> {
     const fn new() -> HomeRead<T> {
-        HomeRead {
-            value: std::sync::OnceLock::new(),
-            asked: std::sync::Once::new(),
-        }
+        HomeRead { value: std::sync::OnceLock::new(), asked: std::sync::Once::new() }
     }
 
     fn get(&'static self, read: fn() -> T) -> Option<&'static T> {
@@ -113,9 +110,7 @@ static FALLBACK_DIRS: std::sync::LazyLock<reprisefs::places::UserDirs> =
 
 /// Every folder is at its fallback until the read lands.
 pub(crate) fn user_dirs() -> &'static reprisefs::places::UserDirs {
-    USER_DIRS
-        .get(read_user_dirs)
-        .map_or(&FALLBACK_DIRS, |(d, _)| d)
+    USER_DIRS.get(read_user_dirs).map_or(&FALLBACK_DIRS, |(d, _)| d)
 }
 
 /// Folder `dir` as the address bar writes it, for every other text that names one.
@@ -180,8 +175,7 @@ fn read_templates() -> Vec<reprisefs::templates::Template> {
     #[cfg(test)]
     drop(TEMPLATES_HELD.read());
     let dir = reprisefs::templates::dir_in(user_dirs());
-    dir.map(|d| reprisefs::templates::list(&d))
-        .unwrap_or_default()
+    dir.map(|d| reprisefs::templates::list(&d)).unwrap_or_default()
 }
 
 fn desktop() -> Option<PathBuf> {
@@ -548,9 +542,7 @@ impl Place {
         };
         // Collected from its components, a typed `~/Music/` reads as browsing writes it.
         let expanded: PathBuf = expanded.components().collect();
-        expanded
-            .is_absolute()
-            .then(|| (Place::from_path(&expanded), Some(expanded)))
+        expanded.is_absolute().then(|| (Place::from_path(&expanded), Some(expanded)))
     }
 
     /// The places from the Desktop down to `self`, which the Folders tree walks to reach it: with
@@ -635,13 +627,7 @@ impl Place {
 
 /// In the order of the tree, the address drop and the Desktop view.
 pub fn desktop_places() -> [Place; 5] {
-    [
-        Place::Documents,
-        Place::Home,
-        Place::Computer,
-        Place::network(),
-        Place::RecycleBin,
-    ]
+    [Place::Documents, Place::Home, Place::Computer, Place::network(), Place::RecycleBin]
 }
 
 pub fn not_found_text(typed: &str) -> String {
@@ -719,9 +705,7 @@ impl Unread {
 /// Mount points of the drives and network shares Computer lists. A subvolume on the root's
 /// device is not a drive.
 pub fn drive_mounts(drives: &[Drive], shares: &[Share]) -> Vec<PathBuf> {
-    (drives.iter().map(|d| d.mount.clone()))
-        .chain(shares.iter().map(|s| s.path.clone()))
-        .collect()
+    (drives.iter().map(|d| d.mount.clone())).chain(shares.iter().map(|s| s.path.clone())).collect()
 }
 
 /// `listed`'s directories (a Desktop row as its place) but drives' mount points, as a drive shows
@@ -957,15 +941,11 @@ pub(crate) fn sort_order_grouped(
 }
 
 pub fn bin_dirs() -> Vec<PathBuf> {
-    reprisefs::trash::Bins::system()
-        .map(|b| b.files_dirs())
-        .unwrap_or_default()
+    reprisefs::trash::Bins::system().map(|b| b.files_dirs()).unwrap_or_default()
 }
 
 pub fn bin_watches() -> Vec<(PathBuf, Option<OsString>)> {
-    reprisefs::trash::Bins::system()
-        .map(|b| bin_watches_of(&b.roots()))
-        .unwrap_or_default()
+    reprisefs::trash::Bins::system().map(|b| bin_watches_of(&b.roots())).unwrap_or_default()
 }
 
 /// What the Recycle Bin view watches of `roots`, the home trash first: the home trash's folders
@@ -976,20 +956,12 @@ fn bin_watches_of(roots: &[PathBuf]) -> Vec<(PathBuf, Option<OsString>)> {
     let Some((home, drives)) = roots.split_first() else {
         return Vec::new();
     };
-    let drives = drives
-        .iter()
-        .map(|r| r.join("files"))
-        .filter(|f| f.is_dir())
-        .map(|f| (f, None));
+    let drives = drives.iter().map(|r| r.join("files")).filter(|f| f.is_dir()).map(|f| (f, None));
     let sizes = roots
         .iter()
         .filter(|r| r.is_dir())
         .map(|r| (r.clone(), Some(OsString::from("directorysizes"))));
-    reprisefs::places::trash_watches(home)
-        .into_iter()
-        .chain(drives)
-        .chain(sizes)
-        .collect()
+    reprisefs::places::trash_watches(home).into_iter().chain(drives).chain(sizes).collect()
 }
 
 /// What Computer lists besides the folders: the drives, UDisks2's volumes, gvfs's mounts (network
@@ -1209,9 +1181,7 @@ pub(crate) fn archive_place(
     let Some((file, inner)) = reprisefs::archive::address(path) else {
         return Found::Missing;
     };
-    let mime = file
-        .file_name()
-        .and_then(|n| globs.mime_of_name(&n.to_string_lossy()));
+    let mime = file.file_name().and_then(|n| globs.mime_of_name(&n.to_string_lossy()));
     if !mime.is_some_and(|m| reprisefs::archive::opens_as_folder(&m, apps)) {
         return Found::Missing;
     }
@@ -1351,14 +1321,7 @@ pub(crate) fn volume_item(volumes: &Snapshot, v: &Volume) -> Item {
 
 fn list_computer(d: Devices) -> Listed {
     let home = home().map(|h| (h, home_label()));
-    build_computer(
-        d.drives.to_vec(),
-        d.volumes,
-        d.shares,
-        d.portable,
-        d.opened,
-        home,
-    )
+    build_computer(d.drives.to_vec(), d.volumes, d.shares, d.portable, d.opened, home)
 }
 
 /// A row standing for something with no folder of its own to read: a network share, or a server
@@ -1428,10 +1391,7 @@ fn folder_row(name: String, path: PathBuf) -> Item {
 /// The row of a folder another person opened, of which nothing inside is read: the drive may never
 /// answer, and what a `.directory` there names is a stranger's.
 fn opened_row(o: &Opened) -> Item {
-    Item {
-        mount_root: true,
-        ..folder_row(o.name.clone(), o.path.clone())
-    }
+    Item { mount_root: true, ..folder_row(o.name.clone(), o.path.clone()) }
 }
 
 /// The icons of `items`, read on a listing's thread; those of the folders `opened` by other people
@@ -1465,10 +1425,7 @@ fn build_computer(
     let mut groups = Vec::new();
 
     if let Some((home, label)) = home {
-        groups.push((
-            tr!("place-build-computer-files-stored-on-this-computer"),
-            items.len(),
-        ));
+        groups.push((tr!("place-build-computer-files-stored-on-this-computer"), items.len()));
         items.push(folder_row(label, home));
     }
     if !opened.is_empty() {
@@ -1491,10 +1448,7 @@ fn build_computer(
         .map(|v| volume_item(volumes, v))
         .collect();
     if !removable.is_empty() || !unmounted.is_empty() {
-        groups.push((
-            tr!("place-build-computer-devices-with-removable-storage"),
-            items.len(),
-        ));
+        groups.push((tr!("place-build-computer-devices-with-removable-storage"), items.len()));
         items.extend(removable.into_iter().map(drive_item));
         items.extend(unmounted);
     }
@@ -1514,15 +1468,7 @@ fn build_computer(
         );
     }
 
-    Listed {
-        items,
-        groups,
-        drives,
-        error: None,
-        zip_writes: false,
-        extract_to: None,
-        hidden: 0,
-    }
+    Listed { items, groups, drives, error: None, zip_writes: false, extract_to: None, hidden: 0 }
 }
 
 #[cfg(test)]
@@ -1536,50 +1482,27 @@ mod tests {
     #[test]
     fn the_nav_chain_reaches_documents_and_the_desktop_through_home() {
         let (h, docs, desk) = (home(), home().join("Documents"), home().join("Desktop"));
-        let at = Specials {
-            home: &h,
-            documents: Some(&docs),
-            desktop: Some(&desk),
-            trash: None,
-        };
+        let at = Specials { home: &h, documents: Some(&docs), desktop: Some(&desk), trash: None };
         let mounts = [PathBuf::from("/")];
         let chain = |p: Place| p.nav_chain_with(&mounts, &at);
         let deeper = Place::Folder(docs.join("h7/sub"));
         assert_eq!(
             chain(deeper.clone()),
-            [
-                Place::Home,
-                Place::Documents,
-                Place::Folder(docs.join("h7")),
-                deeper
-            ]
+            [Place::Home, Place::Documents, Place::Folder(docs.join("h7")), deeper]
         );
         assert_eq!(chain(Place::Desktop), [Place::Home, Place::Desktop]);
         assert_eq!(chain(Place::RecycleBin), [Place::RecycleBin]);
         let folder = |p: &str| Place::Folder(PathBuf::from(p));
         assert_eq!(
             chain(folder("/usr/share")),
-            [
-                Place::Computer,
-                folder("/"),
-                folder("/usr"),
-                folder("/usr/share")
-            ]
+            [Place::Computer, folder("/"), folder("/usr"), folder("/usr/share")]
         );
         let mounts = [PathBuf::from("/"), PathBuf::from("/mnt/usb")];
         assert_eq!(
             folder("/mnt/usb/photos").nav_chain_with(&mounts, &at),
-            [
-                Place::Computer,
-                folder("/mnt/usb"),
-                folder("/mnt/usb/photos")
-            ]
+            [Place::Computer, folder("/mnt/usb"), folder("/mnt/usb/photos")]
         );
-        let at = Specials {
-            documents: Some(&h),
-            desktop: Some(&h),
-            ..at
-        };
+        let at = Specials { documents: Some(&h), desktop: Some(&h), ..at };
         for p in [Place::Documents, Place::Desktop] {
             assert_eq!(p.nav_chain_with(&mounts, &at), [Place::Home], "set to Home");
         }
@@ -1588,12 +1511,7 @@ mod tests {
     #[test]
     fn up_goes_to_the_crumb_before_the_place() {
         let (h, docs, desk) = (home(), home().join("Documents"), home().join("Desktop"));
-        let at = Specials {
-            home: &h,
-            documents: Some(&docs),
-            desktop: Some(&desk),
-            trash: None,
-        };
+        let at = Specials { home: &h, documents: Some(&docs), desktop: Some(&desk), trash: None };
         let mounts = [PathBuf::from("/"), PathBuf::from("/mnt/usb")];
         let folder = |p: &Path| Place::Folder(p.to_path_buf());
         for place in [
@@ -1608,14 +1526,8 @@ mod tests {
             let before = crumbs.len().checked_sub(2).map(|i| crumbs[i].clone());
             assert_eq!(place.crumb_parent_with(&mounts, &at), before, "{place:?}");
         }
-        assert_eq!(
-            Place::Documents.crumb_parent_with(&mounts, &at),
-            Some(Place::Home)
-        );
-        let at = Specials {
-            documents: Some(&h),
-            ..at
-        };
+        assert_eq!(Place::Documents.crumb_parent_with(&mounts, &at), Some(Place::Home));
+        let at = Specials { documents: Some(&h), ..at };
         assert_eq!(
             Place::Documents.crumb_parent_with(&mounts, &at),
             Some(Place::Desktop),
@@ -1656,10 +1568,7 @@ mod tests {
             "the trash's files folder is the Recycle Bin, which takes no writes"
         );
         // Documents set to the home folder itself is Home.
-        let same = Specials {
-            documents: Some(&h),
-            ..at
-        };
+        let same = Specials { documents: Some(&h), ..at };
         assert_eq!(Place::from_path_in(&h, &same), Place::Home);
     }
 
@@ -1700,30 +1609,21 @@ mod tests {
         }];
         let inner = root.join("Internal shared storage/DCIM");
         assert_eq!(named_address(&root, &names), "Test Phone");
-        assert_eq!(
-            named_address(&inner, &names),
-            "Test Phone/Internal shared storage/DCIM"
-        );
+        assert_eq!(named_address(&inner, &names), "Test Phone/Internal shared storage/DCIM");
         assert_eq!(
             named_address(Path::new("/run/user/1000/gvfs"), &names),
             "/run/user/1000/gvfs",
             "gvfs's own folder keeps its path"
         );
         assert_eq!(named_path("Test Phone", &names), Some(root.clone()));
-        assert_eq!(
-            named_path("Test Phone/Internal shared storage/DCIM", &names),
-            Some(inner)
-        );
+        assert_eq!(named_path("Test Phone/Internal shared storage/DCIM", &names), Some(inner));
         assert_eq!(named_path("Test Phones", &names), None);
         assert_eq!(named_path("/run/user/1000/gvfs", &names), None);
     }
 
     #[test]
     fn parent_chain_reaches_computer_then_desktop_then_none() {
-        assert_eq!(
-            Place::Folder(PathBuf::from("/")).parent(),
-            Some(Place::Computer)
-        );
+        assert_eq!(Place::Folder(PathBuf::from("/")).parent(), Some(Place::Computer));
         assert_eq!(Place::Computer.parent(), Some(Place::Desktop));
         assert_eq!(Place::Desktop.parent(), None);
         assert_eq!(Place::Documents.parent(), Some(Place::Desktop));
@@ -1733,37 +1633,17 @@ mod tests {
 
     #[test]
     fn parse_address_matches_special_names_case_insensitively() {
-        assert_eq!(
-            Place::parse_address("Computer", None),
-            Some(Place::Computer)
-        );
-        assert_eq!(
-            Place::parse_address("COMPUTER", None),
-            Some(Place::Computer)
-        );
-        assert_eq!(
-            Place::parse_address("recycle bin", None),
-            Some(Place::RecycleBin)
-        );
-        for gone in [
-            "My Computer",
-            "My Documents",
-            "My Network Places",
-            "Documents",
-        ] {
+        assert_eq!(Place::parse_address("Computer", None), Some(Place::Computer));
+        assert_eq!(Place::parse_address("COMPUTER", None), Some(Place::Computer));
+        assert_eq!(Place::parse_address("recycle bin", None), Some(Place::RecycleBin));
+        for gone in ["My Computer", "My Documents", "My Network Places", "Documents"] {
             assert_eq!(Place::parse_address(gone, None), None, "{gone}");
         }
         // Enter on the address the window shows re-lists that place.
         let docs = Some(&Place::Documents);
-        assert_eq!(
-            Place::parse_address("Documents", docs),
-            Some(Place::Documents)
-        );
+        assert_eq!(Place::parse_address("Documents", docs), Some(Place::Documents));
         let home = Place::Home;
-        assert_eq!(
-            Place::parse_address(&home_label(), Some(&home)),
-            Some(Place::Home)
-        );
+        assert_eq!(Place::parse_address(&home_label(), Some(&home)), Some(Place::Home));
     }
 
     #[test]
@@ -1779,13 +1659,7 @@ mod tests {
         ] {
             assert_eq!(Place::parse_address(uri, None), Some(place), "{uri}");
         }
-        for not in [
-            "computer:///x",
-            "trash:/a",
-            "recycle bin:",
-            "home:",
-            "trash",
-        ] {
+        for not in ["computer:///x", "trash:/a", "recycle bin:", "home:", "trash"] {
             assert_eq!(Place::parse_address(not, None), None, "{not}");
         }
     }
@@ -1794,10 +1668,7 @@ mod tests {
     fn parse_address_expands_home_and_rejects_missing_paths() {
         assert_eq!(Place::parse_address("~", None), Some(Place::Home));
         assert_eq!(Place::parse_address("/no/such/dir", None), None);
-        assert_eq!(
-            Place::parse_address("/tmp", None),
-            Some(Place::from_path(Path::new("/tmp")))
-        );
+        assert_eq!(Place::parse_address("/tmp", None), Some(Place::from_path(Path::new("/tmp"))));
     }
 
     #[test]
@@ -1839,11 +1710,7 @@ mod tests {
         let mounts = "/dev/sda2 / ext4 rw 0 0\n/dev/sr0 /run/media/u/DVD iso9660 ro 0 0\n";
         let labels = |_: &str| None;
         let drives = reprisefs::places::drives_from(mounts, &|_| false, &labels, &|_| {
-            reprisefs::places::Space {
-                total: 1000,
-                free: 500,
-                used: 500,
-            }
+            reprisefs::places::Space { total: 1000, free: 500, used: 500 }
         });
         let listed = build_computer(
             drives,
@@ -1882,11 +1749,7 @@ mod tests {
     fn computers_tree_branch_lists_the_views_rows_with_the_views_names() {
         let mounts = "/dev/sda2 / ext4 rw 0 0\n/dev/sda1 /boot vfat rw 0 0\n";
         let drives = reprisefs::places::drives_from(mounts, &|_| false, &|_| None, &|_| {
-            reprisefs::places::Space {
-                total: 1,
-                free: 1,
-                used: 0,
-            }
+            reprisefs::places::Space { total: 1, free: 1, used: 0 }
         });
         let home = Some((PathBuf::from("/home/u"), "u's Home".to_string()));
         let listed = build_computer(drives, &udisks_snapshot(), &[], &[], &[], home);
@@ -1896,12 +1759,7 @@ mod tests {
         assert_eq!(names, rows);
         assert_eq!(
             names,
-            [
-                "u's Home",
-                "Local Disk (/)",
-                "Local Disk (/boot)",
-                "KINGSTON (/dev/sdb1)"
-            ]
+            ["u's Home", "Local Disk (/)", "Local Disk (/boot)", "KINGSTON (/dev/sdb1)"]
         );
         assert_eq!(kids[0].1, Place::Home);
         assert_eq!(kids[3].1, Place::Folder(PathBuf::from("/dev/sdb1")));
@@ -1921,10 +1779,7 @@ mod tests {
                 Place::Folder(PathBuf::from("/home/u/x")),
             ]
         );
-        assert_eq!(
-            Place::Folder(PathBuf::from("/home")).parent_in(&mounts),
-            Some(Place::Computer)
-        );
+        assert_eq!(Place::Folder(PathBuf::from("/home")).parent_in(&mounts), Some(Place::Computer));
         // Without that mount the same path walks `/` instead.
         assert_eq!(
             Place::Folder(PathBuf::from("/home")).parent_in(&[PathBuf::from("/")]),
@@ -1964,11 +1819,7 @@ mod tests {
             kind: "Shortcut".to_string(),
             ..dir("usr link")
         };
-        let zip = Item {
-            is_dir: false,
-            kind: "Compressed Folder".to_string(),
-            ..dir("a.zip")
-        };
+        let zip = Item { is_dir: false, kind: "Compressed Folder".to_string(), ..dir("a.zip") };
         let listed = Listed {
             items: vec![dir("home"), dir("usr"), link, zip],
             groups: Vec::new(),
@@ -1983,17 +1834,11 @@ mod tests {
             vec![("usr".to_string(), Place::Folder(PathBuf::from("/usr")))]
         );
         // With no second mount both are plain folders.
-        assert_eq!(
-            tree_subfolders(&listed, &[PathBuf::from("/")], |_| false).len(),
-            2
-        );
+        assert_eq!(tree_subfolders(&listed, &[PathBuf::from("/")], |_| false).len(), 2);
         let zips = tree_subfolders(&listed, &mounts, |it| it.name.ends_with(".zip"));
         assert_eq!(
             zips.last(),
-            Some(&(
-                "a.zip".to_string(),
-                Place::Archive("/a.zip".into(), PathBuf::new())
-            )),
+            Some(&("a.zip".to_string(), Place::Archive("/a.zip".into(), PathBuf::new()))),
             "a compressed folder is a node"
         );
     }
@@ -2049,14 +1894,8 @@ mod tests {
             item("big", false, 900),
         ];
         let names = |asc| -> Vec<&str> {
-            (sort_order(
-                &items,
-                Field::Size,
-                asc,
-                &Spaces::default(),
-                &MediaProbes::default(),
-            )
-            .into_iter())
+            (sort_order(&items, Field::Size, asc, &Spaces::default(), &MediaProbes::default())
+                .into_iter())
             .map(|i| items[i].name.as_str())
             .collect()
         };
@@ -2101,10 +1940,8 @@ mod tests {
         ];
         let mut media = MediaProbes::default();
         for (i, artist) in [(2, "Zappa"), (4, "Abba")] {
-            let tags = reprisefs::media::Media {
-                artist: Some(artist.into()),
-                ..Default::default()
-            };
+            let tags =
+                reprisefs::media::Media { artist: Some(artist.into()), ..Default::default() };
             media.put(&items[i], tags);
         }
         let names = |asc| -> Vec<&str> {
@@ -2114,25 +1951,11 @@ mod tests {
         };
         assert_eq!(
             names(true),
-            [
-                "Folder",
-                "notes.txt",
-                "abba.mp3",
-                "zappa.mp3",
-                "a unread.mp3",
-                "b unread.mp3"
-            ]
+            ["Folder", "notes.txt", "abba.mp3", "zappa.mp3", "a unread.mp3", "b unread.mp3"]
         );
         assert_eq!(
             names(false),
-            [
-                "zappa.mp3",
-                "abba.mp3",
-                "notes.txt",
-                "b unread.mp3",
-                "a unread.mp3",
-                "Folder"
-            ]
+            ["zappa.mp3", "abba.mp3", "notes.txt", "b unread.mp3", "a unread.mp3", "Folder"]
         );
     }
 
@@ -2164,24 +1987,15 @@ mod tests {
         };
         let items = ["item10", "item2", "Item1", "item100"].map(item);
         let names = |field, asc| -> Vec<&str> {
-            (sort_order(
-                &items,
-                field,
-                asc,
-                &Spaces::default(),
-                &MediaProbes::default(),
-            )
-            .into_iter())
+            (sort_order(&items, field, asc, &Spaces::default(), &MediaProbes::default())
+                .into_iter())
             .map(|i| items[i].name.as_str())
             .collect()
         };
         let want = ["Item1", "item2", "item10", "item100"];
         assert_eq!(names(Field::Name, true), want);
         assert_eq!(names(Field::Kind, true), want);
-        assert_eq!(
-            names(Field::Name, false),
-            ["item100", "item10", "item2", "Item1"]
-        );
+        assert_eq!(names(Field::Name, false), ["item100", "item10", "item2", "Item1"]);
     }
 
     #[test]
@@ -2211,9 +2025,8 @@ mod tests {
             ]
         );
         assert_eq!(listed.items[0].name, "Network Drive (/)");
-        let kids: Vec<Place> = (computer_tree_children(&listed).into_iter())
-            .map(|(_, p, _)| p)
-            .collect();
+        let kids: Vec<Place> =
+            (computer_tree_children(&listed).into_iter()).map(|(_, p, _)| p).collect();
         assert_eq!(
             kids,
             [
@@ -2231,11 +2044,7 @@ mod tests {
              tmpfs /tmp tmpfs rw 0 0\n";
         let labels = |d: &str| (d == "/dev/sr0").then(|| "MYDVD".to_string());
         let drives = reprisefs::places::drives_from(mounts, &|_| false, &labels, &|_| {
-            reprisefs::places::Space {
-                total: 1000,
-                free: 500,
-                used: 500,
-            }
+            reprisefs::places::Space { total: 1000, free: 500, used: 500 }
         });
         let listed = build_computer(
             drives,
@@ -2258,10 +2067,7 @@ mod tests {
         let share_row = &listed.items[3];
         assert_eq!(share_row.name, "public on nas");
         assert_eq!(share_row.kind, "Network Drive");
-        assert!(
-            share_row.mount_root,
-            "a share is never read into: its server may not answer"
-        );
+        assert!(share_row.mount_root, "a share is never read into: its server may not answer");
         assert_eq!(row_share(&[share()], share_row), Some(&share()));
         assert_eq!(row_share(&[share()], &listed.items[1]), None);
         assert_eq!(listed.items[0].name, "u's Home");
@@ -2276,30 +2082,14 @@ mod tests {
 
     #[test]
     fn computer_groups_the_folders_other_people_opened() {
-        let opened = [
-            ("Sam's Home", "/home/sam"),
-            ("Flat (Sam)", "/home/sam/Flat"),
-        ]
-        .map(|(name, path)| Opened {
-            name: name.into(),
-            path: path.into(),
-        });
+        let opened = [("Sam's Home", "/home/sam"), ("Flat (Sam)", "/home/sam/Flat")]
+            .map(|(name, path)| Opened { name: name.into(), path: path.into() });
         let home = Some((PathBuf::from("/home/u"), "u's Home".to_string()));
         let shares = [share()];
-        let listed = build_computer(
-            Vec::new(),
-            &Snapshot::default(),
-            &shares,
-            &[],
-            &opened,
-            home,
-        );
-        let groups = [
-            ("Files Stored on This Computer", 0),
-            ("Shared with Me", 1),
-            ("Network Locations", 3),
-        ]
-        .map(|(name, first)| (name.to_string(), first));
+        let listed = build_computer(Vec::new(), &Snapshot::default(), &shares, &[], &opened, home);
+        let groups =
+            [("Files Stored on This Computer", 0), ("Shared with Me", 1), ("Network Locations", 3)]
+                .map(|(name, first)| (name.to_string(), first));
         assert_eq!(listed.groups, groups);
         for (it, opened) in listed.items[1..3].iter().zip(&opened) {
             assert_eq!((&it.name, &it.path), (&opened.name, &opened.path));
@@ -2319,10 +2109,7 @@ mod tests {
             picture: Some(Some(&picture)),
         };
         reprisefs::meta::set_folder_look(&theirs, look).expect("a .directory");
-        let opened = [Opened {
-            name: "Flat (Sam)".into(),
-            path: theirs.clone(),
-        }];
+        let opened = [Opened { name: "Flat (Sam)".into(), path: theirs.clone() }];
         let rows = [opened_row(&opened[0])];
         let read = read_icons(&rows, &opened, [16, 32, 48, 96], 1);
         assert_eq!(read.own, [Some("folder-publicshare".to_string())]);
@@ -2367,11 +2154,7 @@ mod tests {
         };
         Snapshot {
             filesystems: Vec::new(),
-            disks: vec![
-                disk("/stick", true),
-                disk("/ssd", false),
-                disk("/card", true),
-            ],
+            disks: vec![disk("/stick", true), disk("/ssd", false), disk("/card", true)],
             volumes: vec![
                 volume("/dev/sda3", "/ssd", None, &[]),
                 volume("/dev/sdb1", "/stick", Some("KINGSTON"), &[]),
@@ -2385,11 +2168,7 @@ mod tests {
         let mounts = "/dev/sda2 / ext4 rw 0 0\n/dev/sdc1 /run/media/u/CARD vfat rw 0 0\n";
         let removable = |d: &str| d == "sdc1";
         let drives = reprisefs::places::drives_from(mounts, &removable, &|_| None, &|_| {
-            reprisefs::places::Space {
-                total: 1000,
-                free: 500,
-                used: 500,
-            }
+            reprisefs::places::Space { total: 1000, free: 500, used: 500 }
         });
         let listed = build_computer(drives, &udisks_snapshot(), &[], &[], &[], None);
 
@@ -2448,10 +2227,7 @@ mod tests {
             eject_target(&snap, &card).map(|(v, d)| (v.device.as_str(), d.unwrap().path.as_str())),
             Some(("/dev/sdc1", "/card"))
         );
-        assert_eq!(
-            eject_target(&snap, &stick).map(|(v, _)| v.device.as_str()),
-            Some("/dev/sdb1")
-        );
+        assert_eq!(eject_target(&snap, &stick).map(|(v, _)| v.device.as_str()), Some("/dev/sdb1"));
         let listed = volume_item(&snap, snap.unmounted()[0]);
         assert_eq!(
             eject_target(&snap, &listed)
@@ -2459,14 +2235,8 @@ mod tests {
             Some(("/dev/sdb1", "/stick")),
             "an unmounted drive can be ejected again from its row in Computer"
         );
-        assert!(
-            eject_target(&snap, &fixed).is_none(),
-            "a fixed disk has no Eject"
-        );
-        assert!(
-            eject_target(&snap, &folder).is_none(),
-            "a plain folder has no Eject"
-        );
+        assert!(eject_target(&snap, &fixed).is_none(), "a fixed disk has no Eject");
+        assert!(eject_target(&snap, &folder).is_none(), "a plain folder has no Eject");
         assert_eq!(
             eject_target_at(&snap, Path::new("/run/media/u/CARD")).map(|(v, _)| v.device.as_str()),
             Some("/dev/sdc1"),
@@ -2474,10 +2244,7 @@ mod tests {
         );
         assert!(eject_target_at(&snap, Path::new("/")).is_none());
         assert!(unmounted_volume(&snap, &stick).is_some());
-        assert!(
-            unmounted_volume(&snap, &card).is_none(),
-            "the card is mounted"
-        );
+        assert!(unmounted_volume(&snap, &card).is_none(), "the card is mounted");
     }
 
     #[test]
@@ -2498,10 +2265,7 @@ mod tests {
             ..Volume::default()
         });
         let listed = build_computer(snap.image_drives(), &snap, &[], &[], &[], None);
-        assert_eq!(
-            listed.groups,
-            [("Devices with Removable Storage".to_string(), 0)]
-        );
+        assert_eq!(listed.groups, [("Devices with Removable Storage".to_string(), 0)]);
         let row = &listed.items[0];
         assert_eq!(row.drive, Some(DriveKind::Optical));
         let (v, disk) = eject_target(&snap, row).expect("Eject");
@@ -2529,20 +2293,11 @@ mod tests {
 
     #[test]
     fn a_plugged_phone_lists_under_portable_devices_by_its_uri_until_mounted() {
-        let listed = build_computer(
-            Vec::new(),
-            &Snapshot::default(),
-            &[share()],
-            &[phone()],
-            &[],
-            None,
-        );
+        let listed =
+            build_computer(Vec::new(), &Snapshot::default(), &[share()], &[phone()], &[], None);
         assert_eq!(
             listed.groups,
-            vec![
-                ("Portable Devices".to_string(), 0),
-                ("Network Locations".to_string(), 1),
-            ]
+            vec![("Portable Devices".to_string(), 0), ("Network Locations".to_string(), 1),]
         );
         let row = &listed.items[0];
         assert_eq!(row.name, "Pixel 7");
@@ -2552,14 +2307,12 @@ mod tests {
         assert_eq!(row_device(&[phone()], row), Some(&phone()));
         assert_eq!(row_share(&[share()], row), None, "a device is no share");
         assert!(
-            computer_tree_children(&listed)
-                .iter()
-                .any(|(n, p, _)| n == "Pixel 7"
-                    && *p
-                        == Place::Device {
-                            uri: "mtp://Google_Pixel_7_2A0F/".into(),
-                            name: DeviceName("Pixel 7".into())
-                        }),
+            computer_tree_children(&listed).iter().any(|(n, p, _)| n == "Pixel 7"
+                && *p
+                    == Place::Device {
+                        uri: "mtp://Google_Pixel_7_2A0F/".into(),
+                        name: DeviceName("Pixel 7".into())
+                    }),
             "the tree's node is the device at its address"
         );
     }
@@ -2567,14 +2320,8 @@ mod tests {
     #[test]
     fn a_mounted_phone_opens_as_its_fuse_folder_and_leaves_network_locations() {
         let shares = [share(), phone_mount()];
-        let listed = build_computer(
-            Vec::new(),
-            &Snapshot::default(),
-            &shares,
-            &[phone()],
-            &[],
-            None,
-        );
+        let listed =
+            build_computer(Vec::new(), &Snapshot::default(), &shares, &[phone()], &[], None);
         let row = &listed.items[0];
         assert_eq!(row.path, phone_mount().path);
         assert_eq!(listed.items.len(), 2, "the phone's mount shows once");
@@ -2613,43 +2360,25 @@ mod tests {
     fn the_desktop_lists_a_row_per_shell_place_then_its_folder() {
         let dir = desktop_folder();
         let listed = desktop_listing(Some(dir.path()), &reprisefs::apps::MimeDb::empty(), true);
-        let rows: Vec<Place> = (listed.items.iter())
-            .map_while(|it| Place::of_row(&it.path))
-            .collect();
+        let rows: Vec<Place> =
+            (listed.items.iter()).map_while(|it| Place::of_row(&it.path)).collect();
         assert_eq!(rows, desktop_places(), "the rows lead, in the tree's order");
         let names: Vec<&str> = listed.items.iter().map(|it| it.label()).collect();
         let home = home_label();
-        assert_eq!(
-            names[..5],
-            [
-                "Documents",
-                home.as_str(),
-                "Computer",
-                "Network",
-                "Recycle Bin"
-            ]
-        );
+        assert_eq!(names[..5], ["Documents", home.as_str(), "Computer", "Network", "Recycle Bin"]);
         let mut files = names[5..].to_vec();
         files.sort();
         assert_eq!(files, ["Projects", "notes.txt"]);
         for it in &listed.items[..5] {
-            assert!(
-                it.is_folder() && !it.hidden,
-                "{} lists as a folder",
-                it.name
-            );
+            assert!(it.is_folder() && !it.hidden, "{} lists as a folder", it.name);
             assert_eq!(it.kind, "System Folder");
             assert_eq!(Some(Place::from_path(&it.path)), Place::of_row(&it.path));
         }
-        let places: Vec<Place> = (tree_subfolders(&listed, &[], |_| false).into_iter())
-            .map(|(_, p)| p)
-            .collect();
+        let places: Vec<Place> =
+            (tree_subfolders(&listed, &[], |_| false).into_iter()).map(|(_, p)| p).collect();
         let mut tree = desktop_places().to_vec();
         tree.push(Place::from_path(&dir.path().join("Projects")));
-        assert_eq!(
-            places, tree,
-            "the tree's Desktop node holds the view's folders"
-        );
+        assert_eq!(places, tree, "the tree's Desktop node holds the view's folders");
     }
 
     #[test]
@@ -2657,18 +2386,9 @@ mod tests {
         for place in desktop_places() {
             let path = place.row_path().expect("a row");
             let refused = |e: std::io::Error| e.kind() == std::io::ErrorKind::InvalidInput;
-            assert!(
-                std::fs::metadata(&path).is_err_and(refused),
-                "{path:?} is stat'ed"
-            );
-            assert!(
-                std::fs::create_dir_all(&path).is_err_and(refused),
-                "{path:?} is made"
-            );
-            assert!(
-                std::fs::remove_file(&path).is_err_and(refused),
-                "{path:?} is removed"
-            );
+            assert!(std::fs::metadata(&path).is_err_and(refused), "{path:?} is stat'ed");
+            assert!(std::fs::create_dir_all(&path).is_err_and(refused), "{path:?} is made");
+            assert!(std::fs::remove_file(&path).is_err_and(refused), "{path:?} is removed");
         }
         assert_eq!(Place::Desktop.row_path(), None);
         assert_eq!(Place::Folder(PathBuf::from("/tmp")).row_path(), None);
@@ -2681,21 +2401,10 @@ mod tests {
         let listed = desktop_listing(Some(dir.path()), &reprisefs::apps::MimeDb::empty(), true);
         let mut items = listed.items;
         items.reverse();
-        for (field, asc) in [
-            (Field::Name, true),
-            (Field::Name, false),
-            (Field::Size, false),
-        ] {
-            let order = sort_order(
-                &items,
-                field,
-                asc,
-                &Spaces::default(),
-                &MediaProbes::default(),
-            );
-            let rows: Vec<Option<Place>> = (order[..5].iter())
-                .map(|&i| Place::of_row(&items[i].path))
-                .collect();
+        for (field, asc) in [(Field::Name, true), (Field::Name, false), (Field::Size, false)] {
+            let order = sort_order(&items, field, asc, &Spaces::default(), &MediaProbes::default());
+            let rows: Vec<Option<Place>> =
+                (order[..5].iter()).map(|&i| Place::of_row(&items[i].path)).collect();
             assert_eq!(
                 rows,
                 desktop_places().map(Some),
@@ -2703,17 +2412,9 @@ mod tests {
             );
         }
         let by_name = |asc| {
-            let order = sort_order(
-                &items,
-                Field::Name,
-                asc,
-                &Spaces::default(),
-                &MediaProbes::default(),
-            );
-            order[5..]
-                .iter()
-                .map(|&i| items[i].name.clone())
-                .collect::<Vec<_>>()
+            let order =
+                sort_order(&items, Field::Name, asc, &Spaces::default(), &MediaProbes::default());
+            order[5..].iter().map(|&i| items[i].name.clone()).collect::<Vec<_>>()
         };
         assert_eq!(by_name(true), ["Projects", "notes.txt"]);
         assert_eq!(by_name(false), ["notes.txt", "Projects"]);
@@ -2723,10 +2424,7 @@ mod tests {
     fn the_documents_folder_renamed_is_a_folder_by_its_new_name() {
         let docs = Place::Documents.path().expect("a Documents folder");
         let papers = docs.with_file_name("Papers");
-        assert_eq!(
-            Place::Documents.renamed(&docs, &papers),
-            Some(Place::Folder(papers.clone()))
-        );
+        assert_eq!(Place::Documents.renamed(&docs, &papers), Some(Place::Folder(papers.clone())));
         assert_eq!(Place::Documents.renamed(&papers, &docs), None);
     }
 }

@@ -46,24 +46,15 @@ pub fn sharing_page(local: Option<Canvas>, network: Option<Canvas>) -> Form {
         ],
     ));
     items.push(
-        Item::check(
-            "sh_private",
-            70,
-            129,
-            &tr!("filesheet-inert-make-this-folder-private"),
-        )
-        .enabled(false),
+        Item::check("sh_private", 70, 129, &tr!("filesheet-inert-make-this-folder-private"))
+            .enabled(false),
     );
     items.push(Item::group(
         "sh_g1",
         Rect::new(21, 161, 318, 150),
         &tr!("filesheet-inert-network-sharing-and-security"),
     ));
-    items.push(Item::picture(
-        "sh_network",
-        Rect::new(31, 171, ICON_PX, ICON_PX),
-        network,
-    ));
+    items.push(Item::picture("sh_network", Rect::new(31, 171, ICON_PX, ICON_PX), network));
     items.push(Item::lines_at(
         "sh_c0",
         SHARE_X,
@@ -89,9 +80,7 @@ pub fn sharing_page(local: Option<Canvas>, network: Option<Canvas>) -> Form {
         &mut items,
         "sh_more",
         (29, 287, 300),
-        &[&tr!(
-            "filesheet-inert-learn-more-about-sharing-and-security"
-        )],
+        &[&tr!("filesheet-inert-learn-more-about-sharing-and-security")],
     );
     Form::new(items)
 }
@@ -136,16 +125,8 @@ pub fn compat_page() -> Form {
     ));
     for (id, y, label) in [
         ("cp_256", 216, &tr!("filesheet-inert-run-in-256-colors")),
-        (
-            "cp_640",
-            241,
-            &tr!("filesheet-inert-run-in-640-x-480-screen"),
-        ),
-        (
-            "cp_themes",
-            265,
-            &tr!("filesheet-inert-disable-visual-themes"),
-        ),
+        ("cp_640", 241, &tr!("filesheet-inert-run-in-640-x-480-screen")),
+        ("cp_themes", 265, &tr!("filesheet-inert-disable-visual-themes")),
     ] {
         items.push(Item::check(id, 37, y, label).enabled(false));
     }
@@ -167,9 +148,7 @@ pub fn compat_page() -> Form {
         &mut items,
         "cp_more",
         (22, 365, 300),
-        &[&tr!(
-            "filesheet-inert-learn-more-about-program-compatibility"
-        )],
+        &[&tr!("filesheet-inert-learn-more-about-program-compatibility")],
     );
     Form::new(items)
 }

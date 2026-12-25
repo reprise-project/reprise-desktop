@@ -135,12 +135,7 @@ impl Form {
             let Control::Tree(tv) = &it.control else {
                 return None;
             };
-            Some((
-                k,
-                treeview::layout_without_text(tv, self.at(it), &self.controls()),
-                x,
-                y,
-            ))
+            Some((k, treeview::layout_without_text(tv, self.at(it), &self.controls()), x, y))
         });
         let mut changed = false;
         for (k, it) in self.items.iter_mut().enumerate() {
@@ -203,19 +198,14 @@ impl Form {
 
     /// `Redraw` when what shows lit differs from `before`.
     fn redraw_if(&self, before: Lit<(usize, Light)>) -> Event {
-        if self.light_shown() == before {
-            Event::None
-        } else {
-            Event::Redraw
-        }
+        if self.light_shown() == before { Event::None } else { Event::Redraw }
     }
 
     pub fn hit(&self, x: i32, y: i32, text: &TextRenderer, px: u32) -> Option<Hit> {
         if let Some(h) = self.completion_hit(x, y).or_else(|| self.popup_hit(x, y)) {
             return Some(h);
         }
-        self.sweep_hit(x, y, text, px)
-            .or_else(|| self.control_hit(x, y, text, px))
+        self.sweep_hit(x, y, text, px).or_else(|| self.control_hit(x, y, text, px))
     }
 
     /// While a selection sweep runs in a line field, a point above or below it counts at its x.
@@ -243,36 +233,20 @@ impl Form {
                     match combo::hit(c, &lay, x, y) {
                         Some(combo::Hit::Field | combo::Hit::Drop) if clipped => {}
                         Some(h) => {
-                            return Some(Hit {
-                                item: i,
-                                part: Part::Combo(h),
-                                x,
-                            });
+                            return Some(Hit { item: i, part: Part::Combo(h), x });
                         }
                         None => {}
                     }
                 }
                 Control::Color(b) => match colorbutton::hit_popup(self.at(it), b, x, y) {
                     Some(colorbutton::PopupHit::Swatch(k)) => {
-                        return Some(Hit {
-                            item: i,
-                            part: Part::Swatch(k),
-                            x,
-                        });
+                        return Some(Hit { item: i, part: Part::Swatch(k), x });
                     }
                     Some(colorbutton::PopupHit::Other) => {
-                        return Some(Hit {
-                            item: i,
-                            part: Part::Other,
-                            x,
-                        });
+                        return Some(Hit { item: i, part: Part::Other, x });
                     }
                     Some(colorbutton::PopupHit::Face) => {
-                        return Some(Hit {
-                            item: i,
-                            part: Part::Popup,
-                            x,
-                        });
+                        return Some(Hit { item: i, part: Part::Popup, x });
                     }
                     None => {}
                 },
@@ -416,11 +390,7 @@ impl Form {
                     match bar {
                         Some((bar, hit, span)) => {
                             let to = view.press_bar(text, &m, &memo.edit, &lay, bar, hit);
-                            Part::MemoBar {
-                                to: self.memo_view_device(memo, to),
-                                hit,
-                                span,
-                            }
+                            Part::MemoBar { to: self.memo_view_device(memo, to), hit, span }
                         }
                         None => {
                             let at = multiedit::pos_at(text, &m, &memo.edit, &lay, view, x, y, 1);
@@ -428,11 +398,7 @@ impl Form {
                         }
                     }
                 }
-                Control::Edit {
-                    edit,
-                    first,
-                    enabled,
-                } => {
+                Control::Edit { edit, first, enabled } => {
                     if !self.at(it).contains(x, y) {
                         continue;
                     }
@@ -447,11 +413,7 @@ impl Form {
                         let dx = (x - inner_x).max(0);
                         let at = crate::textedit::field_index_at(text, shown.text(), from, dx, px);
                         // Through the bullets and back, so `click` places the caret in the value.
-                        Part::Edit(if edit.is_masked() {
-                            unmasked_index(edit, at)
-                        } else {
-                            at
-                        })
+                        Part::Edit(if edit.is_masked() { unmasked_index(edit, at) } else { at })
                     }
                 }
                 Control::Label { .. }
@@ -513,14 +475,7 @@ impl Form {
             return false;
         };
         let takes = match (&self.items[item].control, part) {
-            (
-                Control::Edit {
-                    edit,
-                    enabled: true,
-                    ..
-                },
-                Part::Edit(_),
-            ) => !edit.is_read_only(),
+            (Control::Edit { edit, enabled: true, .. }, Part::Edit(_)) => !edit.is_read_only(),
             (Control::Memo(m), Part::Memo(_)) => m.enabled && !m.edit.is_read_only(),
             (Control::UpDown(u), Part::UpDown(updown::Hit::Edit(_))) => u.enabled,
             (Control::Combo(c), Part::Edit(_)) => c.enabled,
@@ -571,8 +526,7 @@ impl Form {
     /// A combo's list or a colour popup is open and `hit` is off that control: a press only closes
     /// it, and the pointer lights nothing.
     fn off_popup(&self, hit: Option<Hit>) -> bool {
-        self.open_combo()
-            .is_some_and(|open| hit.is_none_or(|h| h.item != open))
+        self.open_combo().is_some_and(|open| hit.is_none_or(|h| h.item != open))
     }
 
     /// A left press on `hit` at `at`, for a host that pairs no clicks itself; `extend` (Shift
@@ -610,21 +564,13 @@ impl Form {
     }
 
     fn click_now(&mut self, hit: Option<Hit>, extend: bool) -> Event {
-        if let Some(Hit {
-            part: Part::Completion(row),
-            ..
-        }) = hit
-        {
+        if let Some(Hit { part: Part::Completion(row), .. }) = hit {
             return self.take_completion(row);
         }
         // A press anywhere else closes the completion's list, then goes on.
         let closed = self.close_completion();
         let ev = self.press_now(hit, extend);
-        if closed && ev == Event::None {
-            Event::Redraw
-        } else {
-            ev
-        }
+        if closed && ev == Event::None { Event::Redraw } else { ev }
     }
 
     fn press_now(&mut self, hit: Option<Hit>, extend: bool) -> Event {
@@ -634,8 +580,7 @@ impl Form {
             return Event::Redraw;
         }
         let lit = self.light(hit);
-        self.pointer
-            .press(lit, lit.is_some_and(|(_, l)| l.sticky()));
+        self.pointer.press(lit, lit.is_some_and(|(_, l)| l.sticky()));
         let Some(h) = hit else {
             return Event::None;
         };
@@ -667,11 +612,7 @@ impl Form {
                 let mut thumb = ThumbDrag::default();
                 let moved = l.press(h, &lay, &mut thumb);
                 self.grab_bar(i, thumb);
-                if moved && picked {
-                    Event::Changed(self.items[i].id)
-                } else {
-                    Event::Redraw
-                }
+                if moved && picked { Event::Changed(self.items[i].id) } else { Event::Redraw }
             }
             (Control::Arrange(a), Part::Tile { tile, at }) if a.enabled => {
                 let lay = arrange::layout(rect, a);
@@ -695,11 +636,7 @@ impl Form {
                 let mut thumb = ThumbDrag::default();
                 thumb.press(span.axis(), hit);
                 if thumb.holding() {
-                    self.drag = Some(Drag::Memo {
-                        item: i,
-                        thumb,
-                        span,
-                    });
+                    self.drag = Some(Drag::Memo { item: i, thumb, span });
                 }
                 if moved { Event::Redraw } else { Event::None }
             }
@@ -834,11 +771,7 @@ impl Form {
                         false
                     }
                 };
-                if changed {
-                    Event::Changed(id)
-                } else {
-                    Event::Redraw
-                }
+                if changed { Event::Changed(id) } else { Event::Redraw }
             }
             (Control::TrackBar(t), Part::TrackBar(th)) => {
                 let changed = match th {
@@ -849,11 +782,7 @@ impl Form {
                     trackbar::Hit::Left => t.step(-1),
                     trackbar::Hit::Right => t.step(1),
                 };
-                if changed {
-                    Event::Changed(id)
-                } else {
-                    Event::Redraw
-                }
+                if changed { Event::Changed(id) } else { Event::Redraw }
             }
             (Control::Color(b), Part::Body) => {
                 if b.toggle() {
@@ -891,22 +820,14 @@ impl Form {
     fn move_pointer(&mut self, x: i32, y: i32, over: Option<Hit>) -> Event {
         self.point = Some((x, y));
         let before = self.light_shown();
-        let lit = if self.off_popup(over) {
-            None
-        } else {
-            self.light(over)
-        };
+        let lit = if self.off_popup(over) { None } else { self.light(over) };
         self.pointer.motion(lit);
         let lit = self.redraw_if(before);
         let lit = match self.follow_lists(over.map(|h| (h, x, y))) {
             true if lit == Event::None => Event::Redraw,
             _ => lit,
         };
-        if let Some(Hit {
-            item,
-            part: Part::Combo(combo::Hit::Row(r)),
-            ..
-        }) = over
+        if let Some(Hit { item, part: Part::Combo(combo::Hit::Row(r)), .. }) = over
             && self.drag.is_none()
             && let Some(Control::Combo(c)) = self.items.get_mut(item).map(|it| &mut it.control)
             && c.hover(r)
@@ -1013,27 +934,15 @@ impl Form {
     /// On a list box row the default button acts; in an edit field the word under the pointer is
     /// selected, in a number field the whole number. Anywhere else it is a plain press.
     pub fn double_click(&mut self, hit: Option<Hit>) -> Event {
-        if let Some(Hit {
-            item,
-            part: Part::Edit(at),
-            ..
-        }) = hit
-            && let Control::Edit {
-                edit,
-                enabled: true,
-                ..
-            } = &mut self.items[item].control
+        if let Some(Hit { item, part: Part::Edit(at), .. }) = hit
+            && let Control::Edit { edit, enabled: true, .. } = &mut self.items[item].control
         {
             edit.select_word_at(at);
             self.set_focus(Some(item));
             self.drag = None;
             return Event::Redraw;
         }
-        if let Some(Hit {
-            item,
-            part: Part::Edit(at),
-            ..
-        }) = hit
+        if let Some(Hit { item, part: Part::Edit(at), .. }) = hit
             && let Control::Combo(c) = &mut self.items[item].control
             && let Some(edit) = c.edit.as_mut().filter(|_| c.enabled)
         {
@@ -1042,11 +951,7 @@ impl Form {
             self.drag = None;
             return Event::Redraw;
         }
-        if let Some(Hit {
-            item,
-            part: Part::UpDown(updown::Hit::Edit(_)),
-            ..
-        }) = hit
+        if let Some(Hit { item, part: Part::UpDown(updown::Hit::Edit(_)), .. }) = hit
             && matches!(&self.items[item].control, Control::UpDown(u) if u.enabled)
         {
             self.set_focus(Some(item));
@@ -1056,11 +961,7 @@ impl Form {
             self.drag = None;
             return Event::Redraw;
         }
-        if let Some(Hit {
-            item,
-            part: Part::List(listbox::Hit::Row(_)),
-            ..
-        }) = hit
+        if let Some(Hit { item, part: Part::List(listbox::Hit::Row(_)), .. }) = hit
             && matches!(self.items[item].control, Control::ListBox { .. })
         {
             self.click(hit);
@@ -1080,11 +981,7 @@ impl Form {
         if let Some(i) = self.open_combo()
             && let Control::Combo(c) = &mut self.items[i].control
         {
-            return if c.scroll(rows) {
-                Event::Redraw
-            } else {
-                Event::None
-            };
+            return if c.scroll(rows) { Event::Redraw } else { Event::None };
         }
         let Some(h) = hit else {
             return Event::None;
@@ -1105,11 +1002,7 @@ impl Form {
                 for _ in 0..notches.abs() {
                     changed |= c.step(notches > 0);
                 }
-                return if changed {
-                    Event::Changed(self.items[i].id)
-                } else {
-                    Event::None
-                };
+                return if changed { Event::Changed(self.items[i].id) } else { Event::None };
             }
             Control::ListBox { list, .. } if list.enabled => {
                 let visible = listbox::layout(list, rect, &cm).visible;
@@ -1126,10 +1019,7 @@ impl Form {
             }
             Control::Memo(memo) if memo.enabled => {
                 let mut view = memo.view.get();
-                let moved = memo
-                    .lay
-                    .get()
-                    .is_some_and(|lay| view.scroll_lines(rows as i64, &lay));
+                let moved = memo.lay.get().is_some_and(|lay| view.scroll_lines(rows as i64, &lay));
                 memo.view.set(view);
                 moved
             }
@@ -1226,12 +1116,7 @@ impl Form {
             Control::Button { enabled: true, .. } | Control::Link { enabled: true, .. } => {
                 Event::Pressed(id)
             }
-            Control::Check {
-                checked,
-                enabled: true,
-                mixed,
-                ..
-            } => {
+            Control::Check { checked, enabled: true, mixed, .. } => {
                 toggle_check(checked, mixed);
                 Event::Changed(id)
             }

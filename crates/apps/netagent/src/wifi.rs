@@ -15,20 +15,12 @@ use crate::need::{Secret, TlsSecret};
 use crate::remember::{self, Row};
 
 pub fn icon_name(wired: bool) -> &'static str {
-    if wired {
-        "network-wired"
-    } else {
-        "network-wireless"
-    }
+    if wired { "network-wired" } else { "network-wireless" }
 }
 
 /// Best first: themes name a modem's icon in several ways.
-const MOBILE_ICONS: [&str; 4] = [
-    "network-cellular-connected",
-    "network-mobile-available",
-    "modem",
-    "network-wireless",
-];
+const MOBILE_ICONS: [&str; 4] =
+    ["network-cellular-connected", "network-mobile-available", "modem", "network-wireless"];
 
 /// Best first.
 pub fn icon_names(wired: bool, secret: Secret) -> &'static [&'static str] {
@@ -124,22 +116,14 @@ pub fn intro(network: &str, identity: &str, secret: Secret, again: bool) -> Stri
 
 fn paragraph(network: &str, identity: &str, secret: Secret, again: bool) -> String {
     match (again, secret) {
-        (true, _) => tr!(
-            "netagent-wifi-again",
-            network = network,
-            secret = what(secret)
-        ),
+        (true, _) => tr!("netagent-wifi-again", network = network, secret = what(secret)),
         (false, Secret::Psk | Secret::Sae) => tr!("netagent-wifi-intro", network = network),
         (false, Secret::Wep { .. }) => tr!("netagent-wep-intro", network = network),
         (false, Secret::Leap | Secret::Password) if identity.is_empty() => {
             tr!("netagent-eap-intro", network = network)
         }
         (false, Secret::Leap | Secret::Password) => {
-            tr!(
-                "netagent-eap-intro-as",
-                network = network,
-                identity = identity
-            )
+            tr!("netagent-eap-intro-as", network = network, identity = identity)
         }
         (false, Secret::KeyPassword | Secret::Phase2KeyPassword) => {
             tr!("netagent-key-password-intro", network = network)
@@ -209,11 +193,7 @@ pub struct Field {
 }
 
 pub fn field(secret: Secret) -> Field {
-    Field {
-        secret,
-        label: label(secret),
-        keys: 1,
-    }
+    Field { secret, label: label(secret), keys: 1 }
 }
 
 /// The most characters of a card's name a PIN row's label shows.
@@ -234,18 +214,11 @@ pub fn tls_fields(secrets: &[TlsSecret]) -> Vec<Field> {
         .map(|(secret, card, keys)| {
             let label = match card {
                 Some(name) if cards > 1 && !name.is_empty() => {
-                    tr!(
-                        "netagent-card-pin-named",
-                        card = crate::shown(name, CARD_MAX, false)
-                    )
+                    tr!("netagent-card-pin-named", card = crate::shown(name, CARD_MAX, false))
                 }
                 _ => label(secret),
             };
-            Field {
-                secret,
-                label,
-                keys,
-            }
+            Field { secret, label, keys }
         })
         .collect()
 }
@@ -260,12 +233,8 @@ pub fn tls_intro(network: &str, secrets: &[TlsSecret], again: bool) -> String {
     }
 }
 
-const FIELD_IDS: [(&str, &str); 4] = [
-    ("key", "key_l"),
-    ("key1", "key1_l"),
-    ("key2", "key2_l"),
-    ("key3", "key3_l"),
-];
+const FIELD_IDS: [(&str, &str); 4] =
+    [("key", "key_l"), ("key1", "key1_l"), ("key2", "key2_l"), ("key3", "key3_l")];
 const FIELDS_GAP: i32 = 6;
 
 pub struct WifiBox {
@@ -333,33 +302,18 @@ impl WifiBox {
             items.push(Item::new(
                 id,
                 Rect::new(field_x, y, CLIENT_W - MARGIN - field_x, FIELD_H),
-                Control::Edit {
-                    edit,
-                    first: Cell::new(0),
-                    enabled: true,
-                },
+                Control::Edit { edit, first: Cell::new(0), enabled: true },
             ));
         }
-        let what = fields
-            .first()
-            .map_or(remember::PASSWORD, |f| what(f.secret));
+        let what = fields.first().map_or(remember::PASSWORD, |f| what(f.secret));
         items.extend([
             Item::check("show", field_x, check_y, &tr!("netagent-show")),
-            Item::check(
-                "remember",
-                field_x,
-                remember_y,
-                &tr!("netagent-remember", what = what),
-            )
-            .checked(remember.checked)
-            .enabled(remember.greyed.is_none()),
+            Item::check("remember", field_x, remember_y, &tr!("netagent-remember", what = what))
+                .checked(remember.checked)
+                .enabled(remember.greyed.is_none()),
             Item::lines("note", Rect::new(TEXT_X, note_y, INTRO_W, note_h), &note),
-            Item::lines(
-                "status",
-                Rect::new(TEXT_X, status_y, INTRO_W, STATUS_LINES * LINE_H),
-                &[],
-            )
-            .live(),
+            Item::lines("status", Rect::new(TEXT_X, status_y, INTRO_W, STATUS_LINES * LINE_H), &[])
+                .live(),
             Item::button(
                 "connect",
                 Rect::new(CONNECT_X, btn_y, BUTTON_W, BUTTON_H),
@@ -389,10 +343,7 @@ impl WifiBox {
     }
 
     fn ids(&self) -> impl Iterator<Item = &'static str> + use<> {
-        FIELD_IDS
-            .into_iter()
-            .take(self.fields.len())
-            .map(|(id, _)| id)
+        FIELD_IDS.into_iter().take(self.fields.len()).map(|(id, _)| id)
     }
 
     /// `ev` has already been through the form.
@@ -478,10 +429,8 @@ impl WifiBox {
             _ => "typed",
         };
         let retyped = (self.retyped).then(|| tr!("netagent-retype", what = what));
-        let lines: Vec<String> = [caps.then(|| tr!("netagent-caps")), retyped, rule]
-            .into_iter()
-            .flatten()
-            .collect();
+        let lines: Vec<String> =
+            [caps.then(|| tr!("netagent-caps")), retyped, rule].into_iter().flatten().collect();
         self.form.set_lines("status", &lines);
     }
 
@@ -513,15 +462,9 @@ mod tests {
     /// Characters that fit [`INTRO_W`] in the test font, for wrapping without a renderer.
     const INTRO_COLS: usize = 52;
 
-    const WEP: Secret = Secret::Wep {
-        index: 0,
-        kind: crate::need::WepKind::Key,
-    };
+    const WEP: Secret = Secret::Wep { index: 0, kind: crate::need::WepKind::Key };
 
-    const REMEMBERED: Row = Row {
-        checked: true,
-        greyed: None,
-    };
+    const REMEMBERED: Row = Row { checked: true, greyed: None };
 
     fn wifi_box(network: &str, again: bool, secret: Secret) -> WifiBox {
         remembering(network, again, secret, REMEMBERED)
@@ -529,17 +472,9 @@ mod tests {
 
     fn remembering(network: &str, again: bool, secret: Secret, row: Row) -> WifiBox {
         let lines = reprisekit::text::wrap_chars(&intro(network, "", secret, again), INTRO_COLS);
-        let note = row
-            .greyed
-            .map(|g| reprisekit::text::wrap_chars(&note(g, what(secret)), INTRO_COLS));
-        WifiBox::new(
-            title(network),
-            &lines,
-            None,
-            secret,
-            row,
-            &note.unwrap_or_default(),
-        )
+        let note =
+            row.greyed.map(|g| reprisekit::text::wrap_chars(&note(g, what(secret)), INTRO_COLS));
+        WifiBox::new(title(network), &lines, None, secret, row, &note.unwrap_or_default())
     }
 
     fn status(b: &WifiBox) -> Vec<String> {
@@ -579,10 +514,7 @@ mod tests {
             intro("Home", "", Secret::Psk, true),
             "The key for 'Home' was not accepted. Type it again."
         );
-        assert_eq!(
-            intro("Home", "", WEP, false),
-            "The network 'Home' needs a WEP key."
-        );
+        assert_eq!(intro("Home", "", WEP, false), "The network 'Home' needs a WEP key.");
         assert_eq!(
             intro("Home", "", Secret::Leap, true),
             "The password for 'Home' was not accepted. Type it again."
@@ -645,11 +577,7 @@ mod tests {
         );
         let mut b = wifi_box("Office", false, Secret::Password);
         type_into(&mut b, &"p".repeat(1100));
-        assert_eq!(
-            b.form.edit_text("key").len(),
-            1024,
-            "a password stops at 1024 bytes"
-        );
+        assert_eq!(b.form.edit_text("key").len(), 1024, "a password stops at 1024 bytes");
     }
 
     #[test]
@@ -684,10 +612,7 @@ mod tests {
             Control::Check { label, .. } if label == "&Remember this PIN"
         ));
         assert_eq!(icon_names(true, Secret::DslPassword), ["network-wired"]);
-        assert_eq!(
-            icon_names(false, Secret::SimPin)[0],
-            "network-cellular-connected"
-        );
+        assert_eq!(icon_names(false, Secret::SimPin)[0], "network-cellular-connected");
         assert_eq!(icon_names(false, Secret::MobilePassword), MOBILE_ICONS);
     }
 
@@ -725,10 +650,7 @@ mod tests {
         b.form.focus_id("show");
         let ev = b.form.key(form::Key::Space);
         assert!(matches!(b.event(ev), Outcome::Redraw));
-        assert!(
-            edit(&b).is_secret() && !edit(&b).is_masked(),
-            "shown, still secret"
-        );
+        assert!(edit(&b).is_secret() && !edit(&b).is_masked(), "shown, still secret");
         let ev = b.form.key(form::Key::Space);
         b.event(ev);
         assert!(edit(&b).is_masked(), "unchecked, bullets again");
@@ -744,11 +666,7 @@ mod tests {
         b.set_caps_lock(true);
         assert_eq!(status(&b), ["Caps Lock is on.", rule]);
         type_into(&mut b, "er!!");
-        assert_eq!(
-            status(&b),
-            ["Caps Lock is on."],
-            "a valid key needs no rule"
-        );
+        assert_eq!(status(&b), ["Caps Lock is on."], "a valid key needs no rule");
         b.set_caps_lock(false);
         assert!(status(&b).is_empty());
         let mut b = wifi_box("Home", false, Secret::Sae);
@@ -758,16 +676,8 @@ mod tests {
 
     #[test]
     fn the_rows_stack_inside_the_client() {
-        let shared = Row {
-            checked: true,
-            greyed: Some(Greyed::Shared),
-        };
-        let b = remembering(
-            "A network with a rather long name indeed",
-            false,
-            Secret::Psk,
-            shared,
-        );
+        let shared = Row { checked: true, greyed: Some(Greyed::Shared) };
+        let b = remembering("A network with a rather long name indeed", false, Secret::Psk, shared);
         let (w, h) = b.size;
         let intro = rect(&b, "intro");
         let key = rect(&b, "key");
@@ -776,10 +686,7 @@ mod tests {
         assert!(rect(&b, "key_l").right() < key.x);
         assert_eq!(key.right(), w - MARGIN);
         let show = rect(&b, "show");
-        assert!(
-            show.y > key.bottom() && show.x == key.x,
-            "Show sits under the field"
-        );
+        assert!(show.y > key.bottom() && show.x == key.x, "Show sits under the field");
         let remember = rect(&b, "remember");
         assert!(remember.y > show.bottom() && remember.x == key.x);
         let note = rect(&b, "note");
@@ -803,23 +710,13 @@ mod tests {
         b.form.focus_id("remember");
         let ev = b.form.key(form::Key::Space);
         b.event(ev);
-        assert!(matches!(
-            b.event(form::Event::Default),
-            Outcome::Connect(_, false)
-        ));
+        assert!(matches!(b.event(form::Event::Default), Outcome::Connect(_, false)));
 
-        let shared = Row {
-            checked: true,
-            greyed: Some(Greyed::Shared),
-        };
+        let shared = Row { checked: true, greyed: Some(Greyed::Shared) };
         let mut b = remembering("Home", false, Secret::Psk, shared);
         assert!(matches!(
             &b.form.item("remember").unwrap().control,
-            Control::Check {
-                checked: true,
-                enabled: false,
-                ..
-            }
+            Control::Check { checked: true, enabled: false, .. }
         ));
         assert!(
             matches!(&b.form.item("note").unwrap().control, Control::Lines(l) if !l.is_empty()),
@@ -830,18 +727,12 @@ mod tests {
         let ev = b.form.key(form::Key::Tab { back: false });
         b.event(ev);
         assert_ne!(b.form.focus(), b.form.index_of("remember"), "no tab stop");
-        assert!(matches!(
-            b.event(form::Event::Default),
-            Outcome::Connect(_, true)
-        ));
+        assert!(matches!(b.event(form::Event::Default), Outcome::Connect(_, true)));
     }
 
     #[test]
     fn a_network_keys_remember_row_and_its_note_say_key() {
-        let no_keyring = Row {
-            checked: false,
-            greyed: Some(Greyed::NoKeyring),
-        };
+        let no_keyring = Row { checked: false, greyed: Some(Greyed::NoKeyring) };
         let texts = |b: &WifiBox| {
             let Control::Check { label, .. } = &b.form.item("remember").unwrap().control else {
                 panic!("a check box");
@@ -886,11 +777,7 @@ mod tests {
         assert!(connect_enabled(&b));
         let mut b = wifi_box("Home", false, Secret::Psk);
         type_into(&mut b, &"a".repeat(80));
-        assert_eq!(
-            b.form.edit_text("key").len(),
-            64,
-            "the field stops at 64 bytes"
-        );
+        assert_eq!(b.form.edit_text("key").len(), 64, "the field stops at 64 bytes");
     }
 
     #[test]
@@ -901,10 +788,7 @@ mod tests {
             Control::Edit { edit, .. } if edit.is_secret()
         ));
         assert!(matches!(b.event(form::Event::Cancel), Outcome::Cancel));
-        assert!(matches!(
-            b.event(form::Event::Pressed("cancel")),
-            Outcome::Cancel
-        ));
+        assert!(matches!(b.event(form::Event::Pressed("cancel")), Outcome::Cancel));
         type_into(&mut b, "hunter22");
         assert!(!format!("{:?}", b.event(form::Event::Default)).contains("hunter22"));
     }
@@ -935,10 +819,7 @@ mod tests {
                     };
                     let mut lines = wrap(&intro("Home", "", secret, again));
                     lines.extend(wrap(&wps()));
-                    let row = Row {
-                        checked: false,
-                        greyed: Some(why),
-                    };
+                    let row = Row { checked: false, greyed: Some(why) };
                     let note = wrap(&note(why, what(secret)));
                     let mut b = WifiBox::new(title("Home"), &lines, None, secret, row, &note);
                     type_into(&mut b, "short");
@@ -981,109 +862,43 @@ mod tests {
     fn wifi_states() -> Vec<State> {
         vec![
             EMPTY,
-            State {
-                name: "typed",
-                typed: "hunter22",
-                ..EMPTY
-            },
-            State {
-                name: "shown",
-                typed: "hunter22",
-                show: true,
-                ..EMPTY
-            },
-            State {
-                name: "refused",
-                again: true,
-                ..EMPTY
-            },
-            State {
-                name: "wps",
-                wps: true,
-                ..EMPTY
-            },
-            State {
-                name: "caps",
-                typed: "short",
-                caps: true,
-                ..EMPTY
-            },
-            State {
-                name: "wep",
-                secret: WEP,
-                ..EMPTY
-            },
-            State {
-                name: "leap",
-                secret: Secret::Leap,
-                ..EMPTY
-            },
-            State {
-                name: "forget",
-                remember: Row {
-                    checked: false,
-                    greyed: None,
-                },
-                ..EMPTY
-            },
+            State { name: "typed", typed: "hunter22", ..EMPTY },
+            State { name: "shown", typed: "hunter22", show: true, ..EMPTY },
+            State { name: "refused", again: true, ..EMPTY },
+            State { name: "wps", wps: true, ..EMPTY },
+            State { name: "caps", typed: "short", caps: true, ..EMPTY },
+            State { name: "wep", secret: WEP, ..EMPTY },
+            State { name: "leap", secret: Secret::Leap, ..EMPTY },
+            State { name: "forget", remember: Row { checked: false, greyed: None }, ..EMPTY },
             State {
                 name: "shared",
-                remember: Row {
-                    checked: true,
-                    greyed: Some(Greyed::Shared),
-                },
+                remember: Row { checked: true, greyed: Some(Greyed::Shared) },
                 ..EMPTY
             },
             State {
                 name: "no keyring",
-                remember: Row {
-                    checked: false,
-                    greyed: Some(Greyed::NoKeyring),
-                },
+                remember: Row { checked: false, greyed: Some(Greyed::NoKeyring) },
                 ..EMPTY
             },
         ]
     }
 
-    const CARD_CERT: Secret = Secret::CardPin {
-        object: crate::need::CardObject::ClientCert,
-        phase2: false,
-    };
-    const CARD_CA: Secret = Secret::CardPin {
-        object: crate::need::CardObject::CaCert,
-        phase2: false,
-    };
+    const CARD_CERT: Secret =
+        Secret::CardPin { object: crate::need::CardObject::ClientCert, phase2: false };
+    const CARD_CA: Secret =
+        Secret::CardPin { object: crate::need::CardObject::CaCert, phase2: false };
 
     fn eap_states() -> Vec<State> {
-        let password = State {
-            name: "password",
-            secret: Secret::Password,
-            ..EMPTY
-        };
+        let password = State { name: "password", secret: Secret::Password, ..EMPTY };
         let card = State {
             name: "card",
-            secret: Secret::CardPin {
-                object: crate::need::CardObject::Key,
-                phase2: false,
-            },
+            secret: Secret::CardPin { object: crate::need::CardObject::Key, phase2: false },
             ..EMPTY
         };
         vec![
-            State {
-                name: "typed",
-                typed: "hunter22",
-                ..password
-            },
-            State {
-                name: "refused",
-                again: true,
-                ..password
-            },
-            State {
-                name: "key",
-                secret: Secret::KeyPassword,
-                ..EMPTY
-            },
+            State { name: "typed", typed: "hunter22", ..password },
+            State { name: "refused", again: true, ..password },
+            State { name: "key", secret: Secret::KeyPassword, ..EMPTY },
             State {
                 name: "phase2 key",
                 secret: Secret::Phase2KeyPassword,
@@ -1093,23 +908,11 @@ mod tests {
             State {
                 name: "key shared",
                 secret: Secret::KeyPassword,
-                remember: Row {
-                    checked: false,
-                    greyed: Some(Greyed::Shared),
-                },
+                remember: Row { checked: false, greyed: Some(Greyed::Shared) },
                 ..EMPTY
             },
-            State {
-                name: "card typed",
-                typed: "1234",
-                caps: true,
-                ..card
-            },
-            State {
-                name: "card refused",
-                again: true,
-                ..card
-            },
+            State { name: "card typed", typed: "1234", caps: true, ..card },
+            State { name: "card refused", again: true, ..card },
             State {
                 name: "key and card",
                 secret: Secret::KeyPassword,
@@ -1130,53 +933,26 @@ mod tests {
     }
 
     fn ppp_states() -> Vec<State> {
-        let dsl = State {
-            name: "dsl",
-            secret: Secret::DslPassword,
-            ..EMPTY
-        };
-        let pin = State {
-            name: "pin",
-            secret: Secret::SimPin,
-            ..EMPTY
-        };
+        let dsl = State { name: "dsl", secret: Secret::DslPassword, ..EMPTY };
+        let pin = State { name: "pin", secret: Secret::SimPin, ..EMPTY };
         vec![
-            State {
-                name: "dsl refused",
-                again: true,
-                ..dsl
-            },
+            State { name: "dsl refused", again: true, ..dsl },
             State {
                 name: "mobile typed",
                 secret: Secret::MobilePassword,
                 typed: "hunter22",
                 ..EMPTY
             },
-            State {
-                name: "pin short",
-                typed: "12",
-                caps: true,
-                ..pin
-            },
-            State {
-                name: "pin refused",
-                again: true,
-                ..pin
-            },
+            State { name: "pin short", typed: "12", caps: true, ..pin },
+            State { name: "pin refused", again: true, ..pin },
             State {
                 name: "pin shared",
-                remember: Row {
-                    checked: false,
-                    greyed: Some(Greyed::Shared),
-                },
+                remember: Row { checked: false, greyed: Some(Greyed::Shared) },
                 ..pin
             },
             State {
                 name: "pin no keyring",
-                remember: Row {
-                    checked: false,
-                    greyed: Some(Greyed::NoKeyring),
-                },
+                remember: Row { checked: false, greyed: Some(Greyed::NoKeyring) },
                 ..pin
             },
             dsl,
@@ -1192,22 +968,9 @@ mod tests {
             ..EMPTY
         };
         vec![
-            State {
-                name: "macsec short",
-                typed: "0123abcd",
-                caps: true,
-                ..macsec
-            },
-            State {
-                name: "macsec refused",
-                again: true,
-                ..macsec
-            },
-            State {
-                name: "macsec unnamed",
-                identity: "",
-                ..macsec
-            },
+            State { name: "macsec short", typed: "0123abcd", caps: true, ..macsec },
+            State { name: "macsec refused", again: true, ..macsec },
+            State { name: "macsec unnamed", identity: "", ..macsec },
             macsec,
         ]
     }
@@ -1220,10 +983,7 @@ mod tests {
                 ("Blue", Interface::Blue),
                 ("Glass", Interface::Glass),
             ] {
-                let theme = Theme {
-                    access_keys: true,
-                    ..reprisekit::interfaces::theme_for(i)
-                };
+                let theme = Theme { access_keys: true, ..reprisekit::interfaces::theme_for(i) };
                 let text = TextRenderer::load(&theme.fonts);
                 let px = theme.fonts.size_px;
                 let wrap = |s: &str| {
@@ -1232,9 +992,8 @@ mod tests {
                         .map(String::from)
                         .collect::<Vec<_>>()
                 };
-                let tls: Vec<TlsSecret> = (st.tls.iter())
-                    .map(|(s, card)| (*s, card.map(str::to_owned)))
-                    .collect();
+                let tls: Vec<TlsSecret> =
+                    (st.tls.iter()).map(|(s, card)| (*s, card.map(str::to_owned))).collect();
                 let mut lines = match tls.is_empty() {
                     true => wrap(&intro("Home", st.identity, st.secret, st.again)),
                     false => wrap(&tls_intro("Home", &tls, st.again)),
@@ -1242,11 +1001,8 @@ mod tests {
                 if st.wps {
                     lines.extend(wrap(&wps()));
                 }
-                let mut note = st
-                    .remember
-                    .greyed
-                    .map(|g| wrap(&note(g, what(st.secret))))
-                    .unwrap_or_default();
+                let mut note =
+                    st.remember.greyed.map(|g| wrap(&note(g, what(st.secret)))).unwrap_or_default();
                 if st.secret == Secret::MacsecCak {
                     note.extend(wrap(&macsec_note()));
                 }
@@ -1278,9 +1034,8 @@ mod tests {
 
     fn pin(states: Vec<State>, file: &str) {
         reprisekit::pins::fonts();
-        let got: Vec<(String, u64)> = (drawn(states).iter())
-            .map(|(k, c)| (k.clone(), reprisekit::pins::fnv(c)))
-            .collect();
+        let got: Vec<(String, u64)> =
+            (drawn(states).iter()).map(|(k, c)| (k.clone(), reprisekit::pins::fnv(c))).collect();
         let file = reprisekit::crate_dir!().join("tests/pins").join(file);
         reprisekit::pins::check_file(&file, &got);
     }

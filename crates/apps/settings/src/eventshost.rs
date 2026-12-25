@@ -33,10 +33,7 @@ impl SettingsApp {
         };
         self.events.job = None;
         self.events.installed = Some(installed);
-        pages::show_events(
-            &mut self.sheet.pages[Page::Taskbar.index()],
-            Some(installed),
-        );
+        pages::show_events(&mut self.sheet.pages[Page::Taskbar.index()], Some(installed));
         true
     }
 

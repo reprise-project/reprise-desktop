@@ -31,28 +31,21 @@ pub fn draw(
 ) {
     let text = text.dialog(DialogFont::ShellDlg);
     vp.hover.styled.set(theme.look.lights_pointer());
-    let p = &Paint {
-        s: 1,
-        ..theme.paint()
-    };
+    let p = &Paint { s: 1, ..theme.paint() };
     let cs = p.cs;
     let px = theme.fonts.size_px;
     let one;
     let at_1 = if theme.scale == 1 {
         theme
     } else {
-        one = Theme {
-            scale: 1,
-            ..theme.clone()
-        };
+        one = Theme { scale: 1, ..theme.clone() };
         &one
     };
     flyout::draw_shadow(at_1, c, lay.panel);
     flyout::draw_panel(at_1, c, lay.panel, cs.button_face, under);
-    for (dir, label, r) in [
-        (Dir::Output, &output(), lay.output_label),
-        (Dir::Input, &input(), lay.input_label),
-    ] {
+    for (dir, label, r) in
+        [(Dir::Output, &output(), lay.output_label), (Dir::Input, &input(), lay.input_label)]
+    {
         let combo = vp.combo(dir);
         let r = text.line_box(r, false, px);
         if combo.enabled {
@@ -142,10 +135,7 @@ fn draw_combo(
         vp.focus == combo_focus(pick),
         vp.cues,
         Caret::default(),
-        ComboLit {
-            frame: lit,
-            drop: lit,
-        },
+        ComboLit { frame: lit, drop: lit },
         px,
     );
 }
@@ -204,27 +194,15 @@ pub(super) fn draw_column(
         c.blit_over(r.x, r.y, &icon);
     }
     // A row is 13 px at 100%; a face whose line is taller draws in its line, baseline kept.
-    let (label, level_row) = (
-        text.line_box(cl.label, false, px),
-        text.line_box(cl.level, false, px),
-    );
+    let (label, level_row) =
+        (text.line_box(cl.label, false, px), text.line_box(cl.level, false, px));
     let top = cl.icon.map_or(cl.rect.y, |r| r.bottom());
     let room = Rect::new(label.x, top, label.width, label.bottom() - top);
     if !live {
         draw_disabled_label_tall(c, text, p, label, room, &col.label, Align::Center, px, None);
     } else if col.key.is_none() {
         let (ink, align) = (cs.button_text, Align::Center);
-        text.draw_marked_tall(
-            c,
-            label,
-            room,
-            &p.label(&col.label),
-            false,
-            ink,
-            align,
-            px,
-            p.s,
-        );
+        text.draw_marked_tall(c, label, room, &p.label(&col.label), false, ink, align, px, p.s);
     } else {
         // A program's name is plain text: an `&` in it is no access key.
         let name = name.unwrap_or_else(|| text.ellipsize(&col.label, name_room(label), false, px));
@@ -241,15 +219,7 @@ pub(super) fn draw_column(
     }
     let level = level_text(col);
     if live && !col.mute {
-        text.draw(
-            c,
-            level_row,
-            &level,
-            false,
-            cs.button_text,
-            Align::Center,
-            px,
-        );
+        text.draw(c, level_row, &level, false, cs.button_text, Align::Center, px);
     } else {
         draw_disabled_label(c, text, p, level_row, &level, Align::Center, px, None);
     }
@@ -265,11 +235,7 @@ pub(super) fn draw_column(
         peakmeter::draw(c, p, &m.meter(live && !col.mute), &peakmeter::layout(r));
         ask_meter_frame(c, m, r);
     }
-    let glyph = if col.mute {
-        Glyph::SpeakerMuted
-    } else {
-        Glyph::Speaker
-    };
+    let glyph = if col.mute { Glyph::SpeakerMuted } else { Glyph::Speaker };
     draw_glyph_button(
         c,
         text,
@@ -302,10 +268,7 @@ pub fn draw_meters(c: &mut Canvas, theme: &Theme, vp: &VolumePopup, lay: &Layout
     if vp.open_list().is_some() {
         return false;
     }
-    let p = &Paint {
-        s: 1,
-        ..theme.paint()
-    };
+    let p = &Paint { s: 1, ..theme.paint() };
     for (col, cl) in vp.columns.iter().zip(&lay.columns) {
         let (Some(m), Some(r)) = (&col.meter, cl.as_ref().and_then(|cl| cl.meter)) else {
             continue;
@@ -330,9 +293,7 @@ pub(super) fn draw_strip(
     let cs = p.cs;
     let sep = st.separator;
     c.etched_divider_t(sep.x, sep.right() - 1, sep.y, cs, 1);
-    let lines = [(st.title, &np.title)]
-        .into_iter()
-        .chain(st.artist.map(|r| (r, &np.artist)));
+    let lines = [(st.title, &np.title)].into_iter().chain(st.artist.map(|r| (r, &np.artist)));
     for (r, line) in lines {
         let r = text.line_box(r, false, px);
         let cut = text.ellipsize(line, r.width, false, px);

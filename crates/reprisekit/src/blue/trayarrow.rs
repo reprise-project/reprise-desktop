@@ -50,27 +50,11 @@ pub struct Chevron {
     pub(crate) edge: f64,
 }
 
-pub(crate) const BOLD: Chevron = Chevron {
-    tip: 7.5,
-    arm: 11.5,
-    half: 4.0,
-    width: 2.2,
-    edge: 0.0,
-};
+pub(crate) const BOLD: Chevron = Chevron { tip: 7.5, arm: 11.5, half: 4.0, width: 2.2, edge: 0.0 };
 
-pub(crate) const OUTLINED: Chevron = Chevron {
-    width: 2.0,
-    edge: 1.3,
-    ..BOLD
-};
+pub(crate) const OUTLINED: Chevron = Chevron { width: 2.0, edge: 1.3, ..BOLD };
 
-pub(crate) const FINE: Chevron = Chevron {
-    tip: 7.5,
-    arm: 10.5,
-    half: 3.0,
-    width: 1.5,
-    edge: 0.0,
-};
+pub(crate) const FINE: Chevron = Chevron { tip: 7.5, arm: 10.5, half: 3.0, width: 1.5, edge: 0.0 };
 
 impl Chevron {
     fn points(&self, open: bool) -> [(f64, f64); 3] {
@@ -152,10 +136,7 @@ fn paint(recipe: &ArrowRecipe, inks: &ArrowInks, open: bool, side: i32) -> Canva
             0.0
         };
         let glyph = stroke(x, y, &pts, recipe.chevron.width * k);
-        over(
-            scale(solid(inks.glyph), glyph),
-            over(scale(solid(inks.edge), edge), base),
-        )
+        over(scale(solid(inks.glyph), glyph), over(scale(solid(inks.edge), edge), base))
     })
 }
 
@@ -194,28 +175,14 @@ fn face_at(recipe: &ArrowRecipe, inks: &ArrowInks, x: f64, y: f64, v: f64, k: f6
             }
             let top = CENTRE - recipe.radius;
             let body = Stops(&[(0.0, a), (1.0, b)]).at((v - top) / (SPLIT - top));
-            let cap = ellipse(
-                x,
-                y,
-                CENTRE * k,
-                (CENTRE + gloss.2) * k,
-                gloss.0 * k,
-                gloss.1 * k,
-            );
+            let cap = ellipse(x, y, CENTRE * k, (CENTRE + gloss.2) * k, gloss.0 * k, gloss.1 * k);
             mix(body, solid(inks.gloss), cap)
         }
     }
 }
 
 pub(crate) const fn lit(face: [Color; 3], glyph: Color, edge: Color) -> ArrowInks {
-    ArrowInks {
-        face,
-        gloss: face[0],
-        glow: face[0],
-        ring: face[0],
-        glyph,
-        edge,
-    }
+    ArrowInks { face, gloss: face[0], glow: face[0], ring: face[0], glyph, edge }
 }
 
 pub(crate) const fn banded(
@@ -226,28 +193,16 @@ pub(crate) const fn banded(
     ring: Color,
     glyph: Color,
 ) -> ArrowInks {
-    ArrowInks {
-        face: [up[0], up[1], dark],
-        gloss,
-        glow,
-        ring,
-        glyph,
-        edge: glyph,
-    }
+    ArrowInks { face: [up[0], up[1], dark], gloss, glow, ring, glyph, edge: glyph }
 }
 
 /// From the dark top left to the light bottom right.
-pub(crate) const DIAGONAL: (f64, f64) = (
-    std::f64::consts::FRAC_1_SQRT_2,
-    std::f64::consts::FRAC_1_SQRT_2,
-);
+pub(crate) const DIAGONAL: (f64, f64) =
+    (std::f64::consts::FRAC_1_SQRT_2, std::f64::consts::FRAC_1_SQRT_2);
 pub(crate) const DOWN: (f64, f64) = (0.0, 1.0);
 
-pub(crate) const BEAD: Shading = Shading::Banded {
-    ring: Some(6.5),
-    gloss: (5.0, 2.0, -5.5),
-    glow: (5.5, 3.5, 5.0),
-};
+pub(crate) const BEAD: Shading =
+    Shading::Banded { ring: Some(6.5), gloss: (5.0, 2.0, -5.5), glow: (5.5, 3.5, 5.0) };
 
 pub(crate) fn recipe(v: Tone) -> ArrowRecipe {
     v.scheme().tray_arrow
@@ -262,14 +217,7 @@ mod tests {
     use crate::pins::fnv;
 
     fn frames(a: &TrayArrowArt) -> [&Canvas; 6] {
-        [
-            &a.rest,
-            &a.hot,
-            &a.pressed,
-            &a.open_rest,
-            &a.open_hot,
-            &a.open_pressed,
-        ]
+        [&a.rest, &a.hot, &a.pressed, &a.open_rest, &a.open_hot, &a.open_pressed]
     }
 
     fn alpha(c: &Canvas, x: i32, y: i32) -> u32 {
@@ -387,9 +335,8 @@ mod tests {
             let r = recipe(v.into());
             let a = art(&r, 2, 0);
             for (sx, sy) in [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)] {
-                let soft = (0..2 * SIZE)
-                    .flat_map(|y| (0..2 * SIZE).map(move |x| (x, y)))
-                    .any(|(x, y)| {
+                let soft =
+                    (0..2 * SIZE).flat_map(|y| (0..2 * SIZE).map(move |x| (x, y))).any(|(x, y)| {
                         let (u, w) = from_centre(x, y, 2);
                         let on_edge = (u.hypot(w) - r.radius * 2.0).abs() < 1.0;
                         let k = alpha(&a.rest, x, y);
@@ -466,25 +413,15 @@ mod tests {
             let ink = r.states[0].glyph.argb();
             let tip = r.chevron.tip.floor() as i32;
             assert_eq!(a.rest.get(tip, 9), ink, "{v:?}: the ‹'s tip");
-            assert_eq!(
-                a.open_rest.get(SIZE - 1 - tip, 9),
-                ink,
-                "{v:?}: the ›'s tip"
-            );
+            assert_eq!(a.open_rest.get(SIZE - 1 - tip, 9), ink, "{v:?}: the ›'s tip");
             assert_ne!(a.rest.get(SIZE - 1 - tip, 9), ink, "{v:?}: no › on the ‹");
         }
     }
 
     #[test]
     fn tray_arrow_pins_at_scale_1_and_2() {
-        const FRAMES: [&str; 6] = [
-            "rest",
-            "hot",
-            "pressed",
-            "open_rest",
-            "open_hot",
-            "open_pressed",
-        ];
+        const FRAMES: [&str; 6] =
+            ["rest", "hot", "pressed", "open_rest", "open_hot", "open_pressed"];
         let mut got = Vec::new();
         for v in Tone::ALL {
             for d in [1, 2] {

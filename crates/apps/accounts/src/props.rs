@@ -101,11 +101,7 @@ fn secret(id: &'static str, y: i32) -> Item {
     Item::new(
         id,
         Rect::new(FIELD_X, y, FIELD_W, FIELD_H),
-        Control::Edit {
-            edit: TextEdit::secret(),
-            first: Cell::new(0),
-            enabled: true,
-        },
+        Control::Edit { edit: TextEdit::secret(), first: Cell::new(0), enabled: true },
     )
 }
 
@@ -115,20 +111,12 @@ fn general_page(user: &User, face: Canvas, last_admin: bool) -> Form {
         Item::new(
             FACE,
             Rect::new(X, 40, FACE_PX as i32 + 4, FACE_PX as i32 + 4),
-            Control::Picture {
-                canvas: Some(face),
-                frame: 2,
-                sharp: None,
-            },
+            Control::Picture { canvas: Some(face), frame: 2, sharp: None },
         )
         .grows(),
         Item::label_at("login", 84, 50, 290, &user.login),
         Item::label_at(KIND, 84, 50 + LINE_H + 4, 290, &user.kind()),
-        Item::new(
-            "sep",
-            Rect::new(X, 104, CLIENT.0 - 2 * X, 2),
-            Control::Separator,
-        ),
+        Item::new("sep", Rect::new(X, 104, CLIENT.0 - 2 * X, 2), Control::Separator),
         Item::label_at("name_l", X, 122, 120, &tr!("props-full-name")),
         Item::edit(
             NAME,
@@ -138,21 +126,11 @@ fn general_page(user: &User, face: Canvas, last_admin: bool) -> Form {
         ),
         Item::label_at("login_l", X, 148, 80, &tr!("props-user-name")),
         Item::label_at("login_v", FIELD_X - 50, 148, FIELD_W + 50, &user.login),
-        Item::group(
-            "kind_g",
-            Rect::new(X, gy, CLIENT.0 - 2 * X, 98),
-            &tr!("props-account-type"),
-        ),
+        Item::group("kind_g", Rect::new(X, gy, CLIENT.0 - 2 * X, 98), &tr!("props-account-type")),
         Item::radio(STANDARD, X + 12, gy + 20, &tr!("props-standard"), "kind")
             .checked(!user.admin)
             .enabled(!last_admin),
-        Item::lines_at(
-            "standard_d",
-            X + 30,
-            gy + 38,
-            320,
-            &[&tr!("props-standard-desc")],
-        ),
+        Item::lines_at("standard_d", X + 30, gy + 38, 320, &[&tr!("props-standard-desc")]),
         Item::radio(ADMIN, X + 12, gy + 56, &tr!("props-admin"), "kind").checked(user.admin),
         Item::lines_at("admin_d", X + 30, gy + 74, 320, &[&tr!("props-admin-desc")]),
         Item::check(REMOTE, X, gy + 106, &tr!("props-remote"))
@@ -256,13 +234,7 @@ fn login_password(user: &User) -> Vec<Item> {
             PasswordMode::Regular | PasswordMode::AtLogin => tr!("props-password-intro-change"),
         };
         return vec![
-            Item::lines_at(
-                "intro",
-                X,
-                40,
-                CLIENT.0 - 2 * X,
-                &intro.lines().collect::<Vec<_>>(),
-            ),
+            Item::lines_at("intro", X, 40, CLIENT.0 - 2 * X, &intro.lines().collect::<Vec<_>>()),
             Item::label_at(CURRENT_L, X, 84, 130, &tr!("props-current-password")),
             secret(CURRENT, 80),
             Item::label_at("new_l", X, 114, 130, &tr!("props-new-password")),
@@ -277,13 +249,7 @@ fn login_password(user: &User) -> Vec<Item> {
         (false, _) => tr!("props-password-intro-other"),
     };
     vec![
-        Item::lines_at(
-            "intro",
-            X,
-            40,
-            CLIENT.0 - 2 * X,
-            &intro.lines().collect::<Vec<_>>(),
-        ),
+        Item::lines_at("intro", X, 40, CLIENT.0 - 2 * X, &intro.lines().collect::<Vec<_>>()),
         Item::label_at("new_l", X, 98, 130, &tr!("props-new-password")),
         secret(NEW, 94),
         Item::label_at("confirm_l", X, 128, 130, &tr!("props-confirm-new-password")),
@@ -358,16 +324,11 @@ impl Props {
     }
 
     fn pending_name(&self) -> String {
-        self.sheet.pages[TAB_GENERAL]
-            .edit_text(NAME)
-            .trim()
-            .to_string()
+        self.sheet.pages[TAB_GENERAL].edit_text(NAME).trim().to_string()
     }
 
     fn pending_admin(&self) -> bool {
-        self.sheet.pages[TAB_GENERAL]
-            .checked(ADMIN)
-            .unwrap_or(self.user.admin)
+        self.sheet.pages[TAB_GENERAL].checked(ADMIN).unwrap_or(self.user.admin)
     }
 
     fn pending_remote(&self) -> Option<bool> {
@@ -382,9 +343,7 @@ impl Props {
 
     fn password_typed(&self) -> bool {
         let page = &self.sheet.pages[TAB_PASSWORD];
-        [CURRENT, NEW, CONFIRM]
-            .iter()
-            .any(|id| !page.edit_text(id).is_empty())
+        [CURRENT, NEW, CONFIRM].iter().any(|id| !page.edit_text(id).is_empty())
             || page.checked(AT_LOGIN) == Some(true)
     }
 
@@ -500,19 +459,13 @@ impl Props {
             if name.contains([':', ',', '\n']) {
                 return Err(tr!("props-name-chars"));
             }
-            ops.push(Op::RealName {
-                path: path.clone(),
-                name,
-            });
+            ops.push(Op::RealName { path: path.clone(), name });
         }
         if self.pending_admin() != self.user.admin {
             if self.last_admin && !self.pending_admin() {
                 return Err(only_admin());
             }
-            ops.push(Op::Admin {
-                path: path.clone(),
-                admin: self.pending_admin(),
-            });
+            ops.push(Op::Admin { path: path.clone(), admin: self.pending_admin() });
         }
         let login = self.user.login.clone();
         let typed = Zeroizing::new(page.edit_text(NEW).to_string());
@@ -539,25 +492,17 @@ impl Props {
         } else if let Some(password) = new_password
             && !self.user.off
         {
-            ops.push(Op::Password {
-                path: path.clone(),
-                password,
-            });
+            ops.push(Op::Password { path: path.clone(), password });
         }
         // After any new password: setting one marks it changed today.
         if at_login && !self.user.you {
-            ops.push(Op::Expire {
-                path: self.user.path.clone(),
-            });
+            ops.push(Op::Expire { path: self.user.path.clone() });
         }
         // Last, as it asks for a password of its own: a dismissed prompt leaves the rest made.
         if let Some(on) = self.pending_remote()
             && self.user.remote != Some(on)
         {
-            ops.push(Op::RemoteLogOn {
-                login: self.user.login.clone(),
-                on,
-            });
+            ops.push(Op::RemoteLogOn { login: self.user.login.clone(), on });
         }
         if !self.user.off && self.pending_off() {
             ops.push(Op::SwitchOff { path, login });
@@ -571,11 +516,7 @@ impl Props {
         picture_file: impl FnOnce(&Source) -> Result<PathBuf, String>,
     ) -> Outcome {
         if !self.dirty() {
-            return if close {
-                Outcome::Close
-            } else {
-                Outcome::Redraw
-            };
+            return if close { Outcome::Close } else { Outcome::Redraw };
         }
         match self.ops(picture_file) {
             Ok(ops) if close => Outcome::ApplyAndClose(ops),
@@ -866,10 +807,7 @@ mod tests {
                 })
             );
         }
-        p.event(
-            propsheet::Event::Page(tab, form::Event::Changed("x")),
-            no_file,
-        );
+        p.event(propsheet::Event::Page(tab, form::Event::Changed("x")), no_file);
     }
 
     fn click_remote(p: &mut Props) {
@@ -888,10 +826,7 @@ mod tests {
     }
 
     fn remote_note(p: &Props) -> String {
-        match p.sheet.pages[TAB_GENERAL]
-            .item(REMOTE_NOTE)
-            .map(|i| &i.control)
-        {
+        match p.sheet.pages[TAB_GENERAL].item(REMOTE_NOTE).map(|i| &i.control) {
             Some(Control::Lines(lines)) => lines.concat(),
             _ => panic!("no note"),
         }
@@ -900,10 +835,7 @@ mod tests {
     #[test]
     fn the_remote_log_on_box_shows_the_account_and_its_change_is_one_call() {
         for remote in [false, true] {
-            let u = User {
-                remote: Some(remote),
-                ..user(false, false)
-            };
+            let u = User { remote: Some(remote), ..user(false, false) };
             let mut p = Props::new(u, silhouette(), false, TextUnits::ONE);
             assert_eq!(remote_box(&p), (remote, false), "grey until read");
             p.show_log_on(&LogOn::Ready);
@@ -911,15 +843,9 @@ mod tests {
             assert!(!p.dirty());
             click_remote(&mut p);
             assert!(p.dirty());
-            let call = Op::RemoteLogOn {
-                login: "jo".into(),
-                on: !remote,
-            };
+            let call = Op::RemoteLogOn { login: "jo".into(), on: !remote };
             assert_eq!(p.ops(no_file), Ok(vec![call]));
-            p.applied(User {
-                remote: Some(!remote),
-                ..user(false, false)
-            });
+            p.applied(User { remote: Some(!remote), ..user(false, false) });
             assert_eq!(remote_box(&p).0, !remote);
             assert!(!p.dirty());
         }
@@ -933,11 +859,7 @@ mod tests {
         let User { path, login, .. } = user(false, false);
         match on {
             false => Op::SwitchOff { path, login },
-            true => Op::SwitchOn {
-                path,
-                login,
-                password: None,
-            },
+            true => Op::SwitchOn { path, login, password: None },
         }
     }
 
@@ -960,31 +882,15 @@ mod tests {
         assert!(p.dirty());
         p.set_last_admin(true);
         assert!(!p.dirty(), "it became the only administrator");
-        let mut p = sheet_of(
-            User {
-                off: true,
-                ..user(false, false)
-            },
-            false,
-        );
+        let mut p = sheet_of(User { off: true, ..user(false, false) }, false);
         p.sheet.pages[TAB_GENERAL].set_check(OFF, false);
         assert_eq!(p.ops(no_file), Ok(vec![switch(true)]));
     }
 
     #[test]
     fn a_new_password_for_a_switched_off_account_switches_it_on_in_the_same_call() {
-        let mut p = sheet_of(
-            User {
-                off: true,
-                expired: true,
-                ..user(false, false)
-            },
-            false,
-        );
-        assert_eq!(
-            intro(&p)[0],
-            "This account is switched off. Setting a new password"
-        );
+        let mut p = sheet_of(User { off: true, expired: true, ..user(false, false) }, false);
+        assert_eq!(intro(&p)[0], "This account is switched off. Setting a new password");
         type_into(&mut p, TAB_PASSWORD, NEW, "new");
         type_into(&mut p, TAB_PASSWORD, CONFIRM, "new");
         let u = user(false, false);
@@ -1013,18 +919,9 @@ mod tests {
         };
         let locked = "This account's pass&word is locked (a key may still open it)";
         let off = "S&witch this account off, so that nobody can log on with it";
-        let mut p = sheet_of(
-            User {
-                off: true,
-                ..user(false, false)
-            },
-            false,
-        );
+        let mut p = sheet_of(User { off: true, ..user(false, false) }, false);
         assert_eq!(says(&p), (locked.into(), true));
-        assert_eq!(
-            intro(&p)[0],
-            "This account's password is locked. Setting a new one"
-        );
+        assert_eq!(intro(&p)[0], "This account's password is locked. Setting a new one");
         p.set_off(true, true);
         assert_eq!(says(&p), (off.into(), true));
         p.set_off(true, false);
@@ -1070,18 +967,11 @@ mod tests {
     fn an_account_the_helper_refuses_shows_its_remote_log_on_and_that_it_cannot_change_here() {
         for uid in [0, 999, 60000, 60513] {
             for member in [false, true] {
-                let u = User {
-                    uid,
-                    remote: Some(member),
-                    ..user(true, true)
-                };
+                let u = User { uid, remote: Some(member), ..user(true, true) };
                 let mut p = Props::new(u, silhouette(), false, TextUnits::ONE);
                 p.show_log_on(&LogOn::Ready);
                 assert_eq!(remote_box(&p), (member, false), "uid {uid}");
-                assert_eq!(
-                    remote_note(&p),
-                    "User Accounts can't change this for this account."
-                );
+                assert_eq!(remote_note(&p), "User Accounts can't change this for this account.");
             }
         }
     }
@@ -1089,10 +979,7 @@ mod tests {
     #[test]
     fn the_remote_log_on_box_greys_when_who_may_log_on_could_not_be_read() {
         for log_on in [LogOn::Ready, LogOn::Off, LogOn::Missing] {
-            let u = User {
-                remote: None,
-                ..user(false, false)
-            };
+            let u = User { remote: None, ..user(false, false) };
             let mut p = Props::new(u, silhouette(), false, TextUnits::ONE);
             p.show_log_on(&log_on);
             assert_eq!(remote_box(&p), (false, false), "{log_on:?}");
@@ -1156,13 +1043,7 @@ mod tests {
                 ("yours", user(true, true)),
                 ("yours without a password", empty),
                 ("another", user(false, false)),
-                (
-                    "another with a locked password",
-                    User {
-                        off: true,
-                        ..user(false, false)
-                    },
-                ),
+                ("another with a locked password", User { off: true, ..user(false, false) }),
             ]
             .into_iter()
             .flat_map(|(whose, u)| {
@@ -1178,11 +1059,7 @@ mod tests {
                 p.show_log_on(&log_on);
                 p.show_fingers(fingers);
                 let s = p.sheet.clone();
-                let tabs = s
-                    .tabs
-                    .labels
-                    .into_iter()
-                    .map(move |t| format!("{whose} {t}"));
+                let tabs = s.tabs.labels.into_iter().map(move |t| format!("{whose} {t}"));
                 tabs.zip(s.pages)
             })
             .collect()
@@ -1196,17 +1073,13 @@ mod tests {
     fn render_sheet() {
         use reprisekit::text::TextRenderer;
         use reprisekit::theme::{FontConfig, Theme};
-        let theme = Theme {
-            access_keys: true,
-            ..Theme::default()
-        };
+        let theme = Theme { access_keys: true, ..Theme::default() };
         let text = TextRenderer::load(&FontConfig::default());
         let (w, h) = CLIENT;
         let mut out = Canvas::new(5 * w as u32, h as u32);
         let face = userpic::draw(userpic::Picture::Tree, PREVIEW_PX);
-        for (i, (you, tab)) in [(true, 0), (true, 1), (true, 2), (true, 3), (false, 0)]
-            .iter()
-            .enumerate()
+        for (i, (you, tab)) in
+            [(true, 0), (true, 1), (true, 2), (true, 3), (false, 0)].iter().enumerate()
         {
             let mut p = Props::new(user(*you, true), face.clone(), false, TextUnits::ONE);
             p.show_log_on(&LogOn::Ready);
@@ -1221,9 +1094,7 @@ mod tests {
 
     fn picture_size(p: &Props, tab: usize, id: &str) -> (u32, u32) {
         match p.sheet.pages[tab].item(id).map(|i| &i.control) {
-            Some(Control::Picture {
-                canvas: Some(c), ..
-            }) => (c.width, c.height),
+            Some(Control::Picture { canvas: Some(c), .. }) => (c.width, c.height),
             _ => (0, 0),
         }
     }
@@ -1237,9 +1108,7 @@ mod tests {
         let page = &p.sheet.pages[TAB_GENERAL];
         page.drawn_with(&Theme::default().with_text_size(200).paint());
         assert_eq!(page.rect(FACE), Some(Rect::new(2 * X, 80, 100, 100)));
-        p.regrow(TextUnits::ONE, |_, px| {
-            userpic::draw(userpic::Picture::Tree, px)
-        });
+        p.regrow(TextUnits::ONE, |_, px| userpic::draw(userpic::Picture::Tree, px));
         assert_eq!(picture_size(&p, TAB_GENERAL, FACE), (48, 48));
     }
 
@@ -1257,10 +1126,7 @@ mod tests {
         assert_eq!(preview, Rect::new(2 * 268, 160, 196, 196));
         assert_eq!(page.rect(BROWSE).unwrap().y - preview.bottom(), 28);
         let stock = page.rect(STOCK).unwrap();
-        assert!(
-            stock.right() + 40 <= preview.x,
-            "the list clears the preview"
-        );
+        assert!(stock.right() + 40 <= preview.x, "the list clears the preview");
         let Some(Control::IconList(l)) = page.item(STOCK).map(|i| &i.control) else {
             unreachable!()
         };
@@ -1268,21 +1134,13 @@ mod tests {
         assert_eq!(lay.cols, 4);
         let last = l.cell_rect(&lay, 7).unwrap();
         assert!(lay.cells.contains(last.right() - 1, last.bottom() - 1));
-        assert!(
-            l.icons
-                .iter()
-                .all(|c| c.as_ref().is_some_and(|c| c.width == 96))
-        );
+        assert!(l.icons.iter().all(|c| c.as_ref().is_some_and(|c| c.width == 96)));
         assert_eq!(picture_size(&p, TAB_PICTURE, PREVIEW), (192, 192));
 
         p.sheet.pages[TAB_PICTURE].focus_id(STOCK);
         let ev = p.sheet.pages[TAB_PICTURE].key(form::Key::Down);
         p.event(propsheet::Event::Page(TAB_PICTURE, ev), no_file);
-        assert_eq!(
-            picture_size(&p, TAB_PICTURE, PREVIEW),
-            (192, 192),
-            "a stock pick"
-        );
+        assert_eq!(picture_size(&p, TAB_PICTURE, PREVIEW), (192, 192), "a stock pick");
         assert_eq!(picture_size(&p, TAB_GENERAL, FACE), (96, 96));
 
         p.regrow(TextUnits::ONE, |_, px| userpic::silhouette(px));
@@ -1292,11 +1150,7 @@ mod tests {
         else {
             unreachable!()
         };
-        assert!(
-            l.icons
-                .iter()
-                .all(|c| c.as_ref().is_some_and(|c| c.width == 48))
-        );
+        assert!(l.icons.iter().all(|c| c.as_ref().is_some_and(|c| c.width == 48)));
     }
 
     #[test]
@@ -1306,10 +1160,7 @@ mod tests {
             let remote = tallest_remote(&u);
             let mut p = Props::new(u, silhouette(), false, TextUnits::ONE);
             assert!(p.show_remote(remote.clone()));
-            assert!(
-                !p.show_remote(remote),
-                "the same section again changes nothing"
-            );
+            assert!(!p.show_remote(remote), "the same section again changes nothing");
             let page = &p.sheet.pages[TAB_PASSWORD];
             let bottom = page.items.iter().filter(|i| i.id.starts_with("remote_"));
             let bottom = bottom.map(|i| i.rect.bottom()).max().unwrap();
@@ -1325,10 +1176,7 @@ mod tests {
         let mut p = Props::new(u, silhouette(), false, TextUnits::ONE);
         p.show_remote(remote);
         let ev = propsheet::Event::Page(TAB_PASSWORD, form::Event::Pressed(remotepassword::REMOVE));
-        assert_eq!(
-            p.event(ev, no_file),
-            Outcome::RemotePassword(Action::Remove)
-        );
+        assert_eq!(p.event(ev, no_file), Outcome::RemotePassword(Action::Remove));
         assert!(!p.dirty(), "the section is no edit to apply");
     }
 
@@ -1338,10 +1186,7 @@ mod tests {
         let fingers = tallest_fingers(&u);
         let mut p = Props::new(u, silhouette(), false, TextUnits::ONE);
         assert!(p.show_fingers(fingers.clone()));
-        assert!(
-            !p.show_fingers(fingers),
-            "the same page again changes nothing"
-        );
+        assert!(!p.show_fingers(fingers), "the same page again changes nothing");
         let page = &p.sheet.pages[TAB_FINGERS];
         let ok = page.item(propsheet::OK).unwrap().rect;
         let bottom = page.items.iter().filter(|i| i.rect.y < ok.y);
@@ -1379,15 +1224,8 @@ mod tests {
             let ev = propsheet::Event::Page(TAB_FINGERS, form::Event::Pressed(id));
             p.event(ev, no_file)
         };
-        assert_eq!(
-            press(&mut p, fingerprints::ADD),
-            Outcome::Fingers(fingerprints::Action::Add)
-        );
-        assert_eq!(
-            press(&mut p, fingerprints::DELETE),
-            Outcome::Redraw,
-            "no row picked"
-        );
+        assert_eq!(press(&mut p, fingerprints::ADD), Outcome::Fingers(fingerprints::Action::Add));
+        assert_eq!(press(&mut p, fingerprints::DELETE), Outcome::Redraw, "no row picked");
         pick_row(&mut p, 1);
         assert_eq!(
             press(&mut p, fingerprints::DELETE),
@@ -1440,14 +1278,8 @@ mod tests {
         assert_eq!(
             p.event(propsheet::Event::Apply, no_file),
             Outcome::Apply(vec![
-                Op::RealName {
-                    path: "/u/1000".into(),
-                    name: "Jo Doe Jr".into()
-                },
-                Op::Admin {
-                    path: "/u/1000".into(),
-                    admin: true
-                },
+                Op::RealName { path: "/u/1000".into(), name: "Jo Doe Jr".into() },
+                Op::Admin { path: "/u/1000".into(), admin: true },
             ])
         );
     }
@@ -1456,9 +1288,7 @@ mod tests {
     fn the_only_administrator_cannot_be_made_standard() {
         let p = Props::new(user(true, true), silhouette(), true, TextUnits::ONE);
         assert!(matches!(
-            p.sheet.pages[TAB_GENERAL]
-                .item(STANDARD)
-                .map(|i| &i.control),
+            p.sheet.pages[TAB_GENERAL].item(STANDARD).map(|i| &i.control),
             Some(Control::Radio { enabled: false, .. })
         ));
     }
@@ -1470,10 +1300,7 @@ mod tests {
         page.focus_id(STANDARD);
         let ev = page.key(form::Key::Space);
         p.event(propsheet::Event::Page(TAB_GENERAL, ev), no_file);
-        assert!(
-            p.dirty(),
-            "Standard picked while another administrator was there"
-        );
+        assert!(p.dirty(), "Standard picked while another administrator was there");
         p.set_last_admin(true);
         assert_eq!(p.sheet.pages[TAB_GENERAL].checked(ADMIN), Some(true));
         assert!(!p.dirty(), "nothing is left to apply");
@@ -1487,10 +1314,7 @@ mod tests {
         page.set_check(ADMIN, false);
         page.set_check(STANDARD, true);
         p.last_admin = true;
-        assert_eq!(
-            p.event(propsheet::Event::Apply, no_file),
-            Outcome::Refuse(only_admin())
-        );
+        assert_eq!(p.event(propsheet::Event::Apply, no_file), Outcome::Refuse(only_admin()));
     }
 
     #[test]
@@ -1501,15 +1325,9 @@ mod tests {
                 .collect::<Vec<_>>()
         };
         let mut other = Props::new(user(false, false), silhouette(), false, TextUnits::ONE);
-        assert!(
-            shielded(&other).iter().all(|on| !on),
-            "no shield until asked"
-        );
+        assert!(shielded(&other).iter().all(|on| !on), "no shield until asked");
         other.shield_apply(false);
-        assert!(
-            shielded(&other).iter().all(|on| *on),
-            "another account's sheet"
-        );
+        assert!(shielded(&other).iter().all(|on| *on), "another account's sheet");
         other.shield_apply(true);
         assert!(shielded(&other).iter().all(|on| !on), "an administrator's");
 
@@ -1521,14 +1339,8 @@ mod tests {
         let page = &mut own.sheet.pages[TAB_GENERAL];
         page.set_check(STANDARD, false);
         page.set_check(ADMIN, true);
-        own.event(
-            propsheet::Event::Page(TAB_GENERAL, form::Event::Changed(ADMIN)),
-            no_file,
-        );
-        assert!(
-            shielded(&own).iter().all(|on| *on),
-            "their own account type"
-        );
+        own.event(propsheet::Event::Page(TAB_GENERAL, form::Event::Changed(ADMIN)), no_file);
+        assert!(shielded(&own).iter().all(|on| *on), "their own account type");
     }
 
     #[test]
@@ -1538,9 +1350,7 @@ mod tests {
         p.set_busy(true);
         let ok_lit = |p: &Props| {
             matches!(
-                p.sheet.pages[TAB_GENERAL]
-                    .item(propsheet::OK)
-                    .map(|i| &i.control),
+                p.sheet.pages[TAB_GENERAL].item(propsheet::OK).map(|i| &i.control),
                 Some(Control::Button { enabled: true, .. })
             )
         };
@@ -1549,10 +1359,7 @@ mod tests {
         assert_eq!(p.event(propsheet::Event::Apply, no_file), Outcome::None);
         p.set_busy(false);
         assert!(ok_lit(&p));
-        assert!(matches!(
-            p.event(propsheet::Event::Apply, no_file),
-            Outcome::Apply(_)
-        ));
+        assert!(matches!(p.event(propsheet::Event::Apply, no_file), Outcome::Apply(_)));
     }
 
     #[test]
@@ -1618,10 +1425,7 @@ mod tests {
     }
 
     fn intro(p: &Props) -> Vec<String> {
-        match p.sheet.pages[TAB_PASSWORD]
-            .item("intro")
-            .map(|i| &i.control)
-        {
+        match p.sheet.pages[TAB_PASSWORD].item("intro").map(|i| &i.control) {
             Some(Control::Lines(l)) => l.clone(),
             _ => Vec::new(),
         }
@@ -1634,10 +1438,8 @@ mod tests {
         }
     }
 
-    const NO_PASSWORD_INTRO: [&str; 2] = [
-        "Your account has no password. To set one, type the",
-        "new password twice.",
-    ];
+    const NO_PASSWORD_INTRO: [&str; 2] =
+        ["Your account has no password. To set one, type the", "new password twice."];
 
     #[test]
     fn your_account_without_a_password_greys_the_current_one_where_it_stands() {
@@ -1681,18 +1483,12 @@ mod tests {
             Some(NEW),
             "the focus leaves the greyed field"
         );
-        assert_eq!(
-            (page.edit_text(NEW), page.edit_text(CONFIRM)),
-            ("newpass1", "newpass1")
-        );
+        assert_eq!((page.edit_text(NEW), page.edit_text(CONFIRM)), ("newpass1", "newpass1"));
         p.set_password_mode(PasswordMode::Regular);
         assert_eq!(intro(&p), regular);
         assert!(lit(&p, "current_l") && lit(&p, CURRENT));
         let page = &p.sheet.pages[TAB_PASSWORD];
-        assert_eq!(
-            (page.edit_text(NEW), page.edit_text(CONFIRM)),
-            ("newpass1", "newpass1")
-        );
+        assert_eq!((page.edit_text(NEW), page.edit_text(CONFIRM)), ("newpass1", "newpass1"));
         let mut empty = user(true, false);
         empty.password_mode = PasswordMode::Empty;
         p.applied(empty);
@@ -1729,9 +1525,7 @@ mod tests {
         ));
         assert_eq!(
             p.event(propsheet::Event::Apply, no_file),
-            Outcome::Apply(vec![Op::Expire {
-                path: "/u/1000".into()
-            }])
+            Outcome::Apply(vec![Op::Expire { path: "/u/1000".into() }])
         );
     }
 
@@ -1740,43 +1534,28 @@ mod tests {
         let mut p = Props::new(user(false, false), silhouette(), false, TextUnits::ONE);
         type_into(&mut p, TAB_PASSWORD, NEW, "temp-pw1");
         type_into(&mut p, TAB_PASSWORD, CONFIRM, "temp-pw1");
-        let set = Op::Password {
-            path: "/u/1000".into(),
-            password: Zeroizing::new("temp-pw1".into()),
-        };
+        let set =
+            Op::Password { path: "/u/1000".into(), password: Zeroizing::new("temp-pw1".into()) };
         tick_at_login(&mut p);
         assert_eq!(
             p.event(propsheet::Event::Apply, no_file),
-            Outcome::Apply(vec![
-                set.clone(),
-                Op::Expire {
-                    path: "/u/1000".into()
-                }
-            ]),
+            Outcome::Apply(vec![set.clone(), Op::Expire { path: "/u/1000".into() }]),
             "the new password is set first, then made to need changing"
         );
         tick_at_login(&mut p);
-        assert_eq!(
-            p.event(propsheet::Event::Ok, no_file),
-            Outcome::ApplyAndClose(vec![set])
-        );
+        assert_eq!(p.event(propsheet::Event::Ok, no_file), Outcome::ApplyAndClose(vec![set]));
     }
 
     #[test]
     fn the_box_alone_is_refused_on_an_account_that_may_have_no_password() {
-        for (mode, why) in [
-            (PasswordMode::Empty, no_password()),
-            (PasswordMode::AtLogin, maybe_no_password()),
-        ] {
+        for (mode, why) in
+            [(PasswordMode::Empty, no_password()), (PasswordMode::AtLogin, maybe_no_password())]
+        {
             let mut u = user(false, false);
             u.password_mode = mode;
             let mut p = Props::new(u, silhouette(), false, TextUnits::ONE);
             tick_at_login(&mut p);
-            assert_eq!(
-                p.event(propsheet::Event::Apply, no_file),
-                Outcome::Refuse(why),
-                "{mode:?}"
-            );
+            assert_eq!(p.event(propsheet::Event::Apply, no_file), Outcome::Refuse(why), "{mode:?}");
             type_into(&mut p, TAB_PASSWORD, NEW, "temp-pw1");
             type_into(&mut p, TAB_PASSWORD, CONFIRM, "temp-pw1");
             assert!(
@@ -1805,25 +1584,16 @@ mod tests {
     #[test]
     fn a_stock_pick_shows_and_applies_as_a_picture() {
         let mut p = Props::new(user(true, false), silhouette(), false, TextUnits::ONE);
-        if let Some(Control::IconList(l)) = p.sheet.pages[TAB_PICTURE]
-            .item_mut(STOCK)
-            .map(|i| &mut i.control)
+        if let Some(Control::IconList(l)) =
+            p.sheet.pages[TAB_PICTURE].item_mut(STOCK).map(|i| &mut i.control)
         {
             l.selected = Some(4);
         }
-        p.event(
-            propsheet::Event::Page(TAB_PICTURE, form::Event::Changed(STOCK)),
-            no_file,
-        );
+        p.event(propsheet::Event::Page(TAB_PICTURE, form::Event::Changed(STOCK)), no_file);
         assert!(p.dirty());
-        assert_eq!(
-            p.picture,
-            Some(Source::Stock(reprisekit::art::userpic::Picture::Planet))
-        );
+        assert_eq!(p.picture, Some(Source::Stock(reprisekit::art::userpic::Picture::Planet)));
         let shown = match p.sheet.pages[TAB_GENERAL].item(FACE).map(|i| &i.control) {
-            Some(Control::Picture {
-                canvas: Some(c), ..
-            }) => (c.width, c.height),
+            Some(Control::Picture { canvas: Some(c), .. }) => (c.width, c.height),
             _ => (0, 0),
         };
         assert_eq!(shown, (FACE_PX, FACE_PX), "General shows it too");
@@ -1836,9 +1606,6 @@ mod tests {
             }])
         );
         let browse = p.sheet.pages[TAB_PICTURE].item(BROWSE).unwrap().rect;
-        assert!(
-            browse.bottom() < CLIENT.1 - 40,
-            "Browse clears the sheet's buttons"
-        );
+        assert!(browse.bottom() < CLIENT.1 - 40, "Browse clears the sheet's buttons");
     }
 }

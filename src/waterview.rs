@@ -199,28 +199,16 @@ impl PaneState {
 
     /// The steps at `hz` that `now` is due; none while stopped.
     fn due_steps(&mut self, hz: f32, now: Instant) -> u32 {
-        let dt = self
-            .last
-            .map_or(0.0, |l| now.saturating_duration_since(l).as_secs_f32());
+        let dt = self.last.map_or(0.0, |l| now.saturating_duration_since(l).as_secs_f32());
         self.last = Some(now);
-        if self.running {
-            self.clock.steps(dt, hz)
-        } else {
-            0
-        }
+        if self.running { self.clock.steps(dt, hz) } else { 0 }
     }
 
     /// As `due_steps`, without catching up on late frames (`Clock::steps_no_catch_up`).
     fn due_steps_no_catch_up(&mut self, hz: f32, refresh: f32, now: Instant) -> u32 {
-        let dt = self
-            .last
-            .map_or(0.0, |l| now.saturating_duration_since(l).as_secs_f32());
+        let dt = self.last.map_or(0.0, |l| now.saturating_duration_since(l).as_secs_f32());
         self.last = Some(now);
-        if self.running {
-            self.clock.steps_no_catch_up(dt, hz, refresh)
-        } else {
-            0
-        }
+        if self.running { self.clock.steps_no_catch_up(dt, hz, refresh) } else { 0 }
     }
 
     fn ms(&self, now: Instant) -> u32 {
@@ -258,10 +246,7 @@ impl PaneState {
                     .into_iter()
                     .map(|s| {
                         self.energy.add(&s);
-                        Splash {
-                            depth: s.depth * preset.gain,
-                            ..s
-                        }
+                        Splash { depth: s.depth * preset.gain, ..s }
                     })
                     .collect();
                 self.energy.step(step.damping);
@@ -301,19 +286,11 @@ impl PaneState {
         if self.running {
             pool.fit(r, fx, self.size)?;
         }
-        let dt = self
-            .last
-            .map_or(0.0, |l| now.saturating_duration_since(l).as_secs_f32());
+        let dt = self.last.map_or(0.0, |l| now.saturating_duration_since(l).as_secs_f32());
         let n = self.due_steps_no_catch_up(hz, refresh, now);
         let ms = self.ms(now);
         let time_s = now.saturating_duration_since(self.epoch).as_secs_f32();
-        let Sim::Fluid {
-            pool,
-            hands,
-            flavour,
-            last_input,
-        } = &mut self.sim
-        else {
+        let Sim::Fluid { pool, hands, flavour, last_input } = &mut self.sim else {
             return Ok(());
         };
         let look = profile.look();
@@ -345,13 +322,7 @@ impl PaneState {
 
     /// Stop the fluid, drop its grids and show the wallpaper alone; the next stir starts afresh.
     fn still_fluid(&mut self, profile: Profile, now: Instant) {
-        let Sim::Fluid {
-            pool,
-            hands,
-            flavour,
-            last_input,
-        } = &mut self.sim
-        else {
+        let Sim::Fluid { pool, hands, flavour, last_input } = &mut self.sim else {
             return;
         };
         pool.release();
@@ -377,9 +348,7 @@ fn idle_s(last_input: &mut Option<Instant>, holding: bool, now: Instant) -> f32 
     if holding {
         *last_input = Some(now);
     }
-    last_input.map_or(f32::INFINITY, |t| {
-        now.saturating_duration_since(t).as_secs_f32()
-    })
+    last_input.map_or(f32::INFINITY, |t| now.saturating_duration_since(t).as_secs_f32())
 }
 
 fn refresh_hz(output: &Output) -> f32 {
@@ -397,9 +366,7 @@ fn import(r: &mut GlesRenderer, c: &Canvas) -> Result<GlesTexture, GlesError> {
 }
 
 fn seed(n: usize) -> u32 {
-    let t = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.subsec_nanos());
+    let t = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.subsec_nanos());
     t ^ (n as u32).wrapping_mul(0x9E37_79B9)
 }
 
@@ -420,13 +387,12 @@ impl WaterCtx {
     }
 
     pub fn fluid_fx(&self, renderer: &mut GlesRenderer) -> Option<FluidFx> {
-        self.fluid
-            .get(renderer, "water fluid", FluidFx::new, |e| match e {
-                GlesError::GLExtensionNotSupported(needs) => {
-                    log::warn!("water: no fluid, the GPU lacks {}", needs.join(", "))
-                }
-                e => log::warn!("water: no fluid, its GL setup failed: {e}"),
-            })
+        self.fluid.get(renderer, "water fluid", FluidFx::new, |e| match e {
+            GlesError::GLExtensionNotSupported(needs) => {
+                log::warn!("water: no fluid, the GPU lacks {}", needs.join(", "))
+            }
+            e => log::warn!("water: no fluid, its GL setup failed: {e}"),
+        })
     }
 
     /// Store `style` and keep a desktop pane per desktop key, dropping the rest (all of them on a
@@ -456,9 +422,7 @@ impl WaterCtx {
         for k in keep {
             let n = panes.len();
             let sim = Sim::for_pane(style, k.1);
-            panes
-                .entry(k)
-                .or_insert_with(|| PaneState::new(seed(n), sim));
+            panes.entry(k).or_insert_with(|| PaneState::new(seed(n), sim));
         }
         dropped
     }
@@ -478,10 +442,7 @@ impl WaterCtx {
     }
 
     pub fn drop_pane(&self, output_name: &str, pane: Pane) -> Option<CustomId> {
-        self.panes
-            .borrow_mut()
-            .remove(&(output_name.to_string(), pane))?
-            .node
+        self.panes.borrow_mut().remove(&(output_name.to_string(), pane))?.node
     }
 
     pub fn set_rate(&self, rate: Rate) {
@@ -495,10 +456,7 @@ impl WaterCtx {
         match pane {
             Pane::Desktop => style.preset(),
             Pane::Lock if style == Water::Off => None,
-            Pane::Lock => Some(Preset {
-                damping: calm.damping,
-                ..style.preset().unwrap_or(calm)
-            }),
+            Pane::Lock => Some(Preset { damping: calm.damping, ..style.preset().unwrap_or(calm) }),
         }
     }
 
@@ -553,10 +511,7 @@ impl WaterCtx {
         };
         let now = Instant::now();
         let ms = p.ms(now);
-        let Sim::Fluid {
-            hands, last_input, ..
-        } = &mut p.sim
-        else {
+        let Sim::Fluid { hands, last_input, .. } = &mut p.sim else {
             return false;
         };
         feed(hands, ms);
@@ -572,10 +527,7 @@ impl WaterCtx {
 
     /// Hold `field_rects` (field texels) flat in the desktop field of `output_name`.
     pub fn set_obstacles(&self, output_name: &str, field_rects: Vec<Rectangle<i32, Physical>>) {
-        if let Some(p) = self
-            .panes
-            .borrow_mut()
-            .get_mut(&(output_name.to_string(), Pane::Desktop))
+        if let Some(p) = self.panes.borrow_mut().get_mut(&(output_name.to_string(), Pane::Desktop))
         {
             p.obstacles = field_rects;
         }
@@ -619,9 +571,7 @@ impl WaterCtx {
             let rains = *pane == Pane::Desktop && rain.is_some();
             // Until the first step sizes it a drop would land at 0,0.
             if let Some(range) = rain.filter(|_| rains && !p.size.is_empty()) {
-                let dt = p
-                    .last
-                    .map_or(0.0, |l| now.saturating_duration_since(l).as_secs_f32());
+                let dt = p.last.map_or(0.0, |l| now.saturating_duration_since(l).as_secs_f32());
                 let field = field_size((p.size.w, p.size.h));
                 if let Some(s) = p.rain.tick(dt, range, field) {
                     p.queue.push(s);
@@ -655,11 +605,7 @@ impl WaterCtx {
                 let calm = p
                     .stirred
                     .is_none_or(|t| now.saturating_duration_since(t).as_secs_f32() >= STIRRED_SECS);
-                let steps = if rains && calm {
-                    rain_steps_per_frame(p.hz)
-                } else {
-                    1
-                };
+                let steps = if rains && calm { rain_steps_per_frame(p.hz) } else { 1 };
                 let last = p.last.unwrap_or(now);
                 Some(last + Duration::from_secs_f32(p.clock.until_steps(steps, p.hz)))
             })
@@ -731,11 +677,7 @@ impl WaterCtx {
         if fell {
             self.fell.set(true);
         }
-        Stepped {
-            fell,
-            moved,
-            dropped,
-        }
+        Stepped { fell, moved, dropped }
     }
 }
 
@@ -758,11 +700,7 @@ pub struct WaterNode {
 
 impl WaterNode {
     pub fn new(ctx: &Rc<WaterCtx>, key: Key, size: Size<i32, Logical>) -> WaterNode {
-        WaterNode {
-            ctx: ctx.clone(),
-            key,
-            size,
-        }
+        WaterNode { ctx: ctx.clone(), key, size }
     }
 }
 
@@ -791,38 +729,25 @@ impl CustomNode<GlesRenderer> for WaterNode {
         let Some(p) = panes.get(&self.key).filter(|p| !p.failed) else {
             return Vec::new();
         };
-        let geometry = Rectangle::new(
-            location.to_i32_round(),
-            self.size.to_physical_precise_round(scale),
-        );
+        let geometry =
+            Rectangle::new(location.to_i32_round(), self.size.to_physical_precise_round(scale));
         let pool = match &p.sim {
             Sim::Ripples(pool) => pool,
             Sim::Fluid { pool, flavour, .. } => {
-                let (Some(fx), Some(profile), Some(t)) = (
-                    self.ctx.fluid_fx(renderer),
-                    self.ctx.style.get().fluid(),
-                    &p.texture,
-                ) else {
+                let (Some(fx), Some(profile), Some(t)) =
+                    (self.ctx.fluid_fx(renderer), self.ctx.style.get().fluid(), &p.texture)
+                else {
                     return Vec::new();
                 };
                 let look = profile.look();
-                let element = pool.element(
-                    &fx,
-                    &p.id,
-                    t,
-                    p.wall_commit,
-                    geometry,
-                    look,
-                    *flavour,
-                    p.level,
-                );
+                let element =
+                    pool.element(&fx, &p.id, t, p.wall_commit, geometry, look, *flavour, p.level);
                 return vec![CustomElement::new(element)];
             }
         };
-        let (Some(fx), Some(preset)) = (
-            self.ctx.ripples_fx(renderer),
-            self.ctx.preset_for(self.key.1),
-        ) else {
+        let (Some(fx), Some(preset)) =
+            (self.ctx.ripples_fx(renderer), self.ctx.preset_for(self.key.1))
+        else {
             return Vec::new();
         };
         let element = |id: &Id, t: &GlesTexture, a: f32| {
@@ -840,11 +765,7 @@ impl CustomNode<GlesRenderer> for WaterNode {
         let fading = p.previous.as_ref().filter(|_| p.fade < 1.0);
         let mut out = Vec::new();
         if let Some(t) = &p.texture {
-            let a = if fading.is_some() {
-                alpha * p.fade
-            } else {
-                alpha
-            };
+            let a = if fading.is_some() { alpha * p.fade } else { alpha };
             out.extend(element(&p.id, t, a));
         }
         if let Some(t) = fading {
@@ -982,9 +903,7 @@ impl State {
         };
         let panes = self.water.panes.borrow();
         let draws = |out: &Output| {
-            panes
-                .get(&(out.name(), Pane::Desktop))
-                .is_some_and(|p| p.node.is_some() && !p.failed)
+            panes.get(&(out.name(), Pane::Desktop)).is_some_and(|p| p.node.is_some() && !p.failed)
         };
         let mut every = !shown.is_empty();
         for (out, buffer) in &shown {
@@ -1017,9 +936,7 @@ impl State {
     pub(crate) fn water_texture(&self, out: &Output, pane: Pane) -> Option<GlesTexture> {
         let panes = self.water.panes.borrow();
         let p = panes.get(&(out.name(), pane))?;
-        (p.pending.is_none() && p.solid.is_none())
-            .then(|| p.texture.clone())
-            .flatten()
+        (p.pending.is_none() && p.solid.is_none()).then(|| p.texture.clone()).flatten()
     }
 
     /// `canvas` is composed at the output's size; `texture` is the same when the wallpaper already
@@ -1122,11 +1039,7 @@ impl State {
         let b = self.layout_box(Some(&out));
         let scale = out.current_scale().fractional_scale();
         let local = (at.x - f64::from(b.x), at.y - f64::from(b.y));
-        self.water.splash(
-            &out.name(),
-            Pane::Lock,
-            reprisekit::water::click(local, scale),
-        );
+        self.water.splash(&out.name(), Pane::Lock, reprisekit::water::click(local, scale));
         crate::backend::schedule(self, &out);
     }
 
@@ -1156,10 +1069,9 @@ impl State {
                 if let Some(n) = old {
                     self.scene.destroy(n);
                 }
-                let n = self.scene.custom_create(
-                    tree,
-                    Box::new(WaterNode::new(&self.water, key.clone(), size)),
-                );
+                let n = self
+                    .scene
+                    .custom_create(tree, Box::new(WaterNode::new(&self.water, key.clone(), size)));
                 self.scene.set_input(n, Input::Passthrough);
                 self.scene.place_below(n, wall);
                 if let Some(p) = self.water.panes.borrow_mut().get_mut(&key) {
@@ -1255,9 +1167,7 @@ impl State {
                     f64::from(r.height),
                 )
             };
-            reprisekit::water::edge(local(from), local(to), scale, dt)
-                .into_iter()
-                .collect()
+            reprisekit::water::edge(local(from), local(to), scale, dt).into_iter().collect()
         });
     }
 
@@ -1315,10 +1225,7 @@ impl State {
         };
         let b = self.layout_box(Some(&out));
         let at = local(b, pos);
-        if self
-            .water
-            .stir(&out.name(), true, |h, ms| h.moved(s, at, ms))
-        {
+        if self.water.stir(&out.name(), true, |h, ms| h.moved(s, at, ms)) {
             crate::backend::schedule(self, &out);
         }
     }
@@ -1364,8 +1271,7 @@ impl State {
 
     /// Whether an uncovered fluid pane is at `pos` (layout) and draws, and the GPU runs fluids.
     pub fn stir_takes(&self, pos: Point<f64, Logical>) -> bool {
-        self.stir_at(pos)
-            .is_some_and(|(out, _)| self.water.takes_stir(&out.name()))
+        self.stir_at(pos).is_some_and(|(out, _)| self.water.takes_stir(&out.name()))
     }
 
     fn stir_at(&self, pos: Point<f64, Logical>) -> Option<(Output, (f32, f32))> {
@@ -1380,11 +1286,7 @@ impl State {
     fn stirred_output(&self, s: Source) -> Option<Output> {
         let stirs = self.water.stirs.borrow();
         let name = stirs.get(&s)?;
-        self.scene
-            .outputs()
-            .iter()
-            .find(|o| o.name() == *name)
-            .cloned()
+        self.scene.outputs().iter().find(|o| o.name() == *name).cloned()
     }
 
     fn water_wake(&mut self, pane: Pane, from: Point<f64, Logical>, to: Point<f64, Logical>) {
@@ -1441,19 +1343,15 @@ impl EdgeDrag {
     fn settle(&mut self, to: Option<Rect>, now: Instant) -> Option<(Rect, Rect, f32)> {
         let last = self.settled.replace(now);
         let (from, to) = (self.from.take()?, to?);
-        let dt = last.map_or(1.0 / REFERENCE_HZ, |l| {
-            now.saturating_duration_since(l).as_secs_f32()
-        });
+        let dt =
+            last.map_or(1.0 / REFERENCE_HZ, |l| now.saturating_duration_since(l).as_secs_f32());
         Some((from, to, dt))
     }
 }
 
 /// `pos` (layout) in logical px of the output at `b`.
 fn local(b: Rect, pos: Point<f64, Logical>) -> (f32, f32) {
-    (
-        (pos.x - f64::from(b.x)) as f32,
-        (pos.y - f64::from(b.y)) as f32,
-    )
+    ((pos.x - f64::from(b.x)) as f32, (pos.y - f64::from(b.y)) as f32)
 }
 
 fn local_wake(origin: (f64, f64), scale: f64, from: (f64, f64), to: (f64, f64)) -> Option<Splash> {
@@ -1512,27 +1410,18 @@ mod tests {
             reprisekit::pins::skipped("no renderer");
             return;
         };
-        let texture: GlesTexture = renderer
-            .create_buffer(Fourcc::Argb8888, (8, 4).into())
-            .unwrap();
+        let texture: GlesTexture = renderer.create_buffer(Fourcc::Argb8888, (8, 4).into()).unwrap();
         let mut p = PaneState::new(1, Sim::Ripples(Pool::new()));
         p.pending = Some(Picture::Texture(texture.clone()));
         p.import_pending(&mut renderer).unwrap();
         let shown = p.texture.as_ref().expect("the pane's picture");
-        assert_eq!(
-            shown.tex_id(),
-            texture.tex_id(),
-            "the wallpaper's own texture"
-        );
+        assert_eq!(shown.tex_id(), texture.tex_id(), "the wallpaper's own texture");
         assert!(p.pending.is_none());
     }
 
     fn ctx_with(outputs: &[&str]) -> Rc<WaterCtx> {
         let ctx = WaterCtx::new();
-        ctx.configure(
-            Water::Calm,
-            outputs.iter().map(|o| (o.to_string(), Pane::Desktop)),
-        );
+        ctx.configure(Water::Calm, outputs.iter().map(|o| (o.to_string(), Pane::Desktop)));
         ctx
     }
 
@@ -1540,11 +1429,7 @@ mod tests {
     fn icon_cells_become_field_obstacles() {
         let cells = [Rect::new(10, 10, 75, 75), Rect::new(10, 95, 75, 75)];
         let r = obstacle_rects(&cells, &[], (0, 0), 1.0);
-        assert_eq!(
-            r[0],
-            Rectangle::new((2, 2).into(), (20, 20).into()),
-            "rounded outward"
-        );
+        assert_eq!(r[0], Rectangle::new((2, 2).into(), (20, 20).into()), "rounded outward");
         assert_eq!(r.len(), 2);
         let dragged = obstacle_rects(&cells, &[1], (0, 0), 1.0);
         assert_eq!(dragged.len(), 1, "the dragged icon is no obstacle");
@@ -1563,10 +1448,7 @@ mod tests {
     fn panes_follow_outputs() {
         let ctx = ctx_with(&["DP-1", "HDMI-A-1"]);
         assert_eq!(ctx.pane_keys().len(), 2);
-        ctx.configure(
-            Water::Calm,
-            [("DP-1".to_string(), Pane::Desktop)].into_iter(),
-        );
+        ctx.configure(Water::Calm, [("DP-1".to_string(), Pane::Desktop)].into_iter());
         assert_eq!(ctx.pane_keys(), vec![("DP-1".to_string(), Pane::Desktop)]);
     }
 
@@ -1596,10 +1478,7 @@ mod tests {
                 serial_number: String::new(),
             },
         );
-        let mode = smithay::output::Mode {
-            size: (160, 100).into(),
-            refresh: 60_000,
-        };
+        let mode = smithay::output::Mode { size: (160, 100).into(), refresh: 60_000 };
         output.change_current_state(Some(mode), None, None, None);
         ctx.step(&mut renderer, &output);
         assert_eq!(ctx.step(&mut renderer, &output), Stepped::default());
@@ -1642,10 +1521,7 @@ mod tests {
     #[test]
     fn rain_alone_asks_for_frames_at_rain_fps_and_a_splash_for_every_step() {
         let ctx = WaterCtx::new();
-        ctx.configure(
-            Water::Rain,
-            [("DP-1".to_string(), Pane::Desktop)].into_iter(),
-        );
+        ctx.configure(Water::Rain, [("DP-1".to_string(), Pane::Desktop)].into_iter());
         let key = ("DP-1".to_string(), Pane::Desktop);
         let t0 = Instant::now();
         let wait = |ctx: &WaterCtx| {
@@ -1660,10 +1536,7 @@ mod tests {
             at.duration_since(t0).as_secs_f32()
         };
         let rain = wait(&ctx);
-        assert!(
-            (rain - 1.5 / 60.0).abs() < 1e-4,
-            "rain's next frame runs two 60 Hz steps: {rain}"
-        );
+        assert!((rain - 1.5 / 60.0).abs() < 1e-4, "rain's next frame runs two 60 Hz steps: {rain}");
         ctx.splash("DP-1", Pane::Desktop, Splash::disc((1.0, 1.0), 2.0, -0.5));
         let stirred = wait(&ctx);
         assert!(
@@ -1683,11 +1556,7 @@ mod tests {
             e.moved(r(x - 1));
         }
         let (from, to, dt) = e.settle(Some(r(10)), at(16)).expect("one wake");
-        assert_eq!(
-            (from, to),
-            (r(0), r(10)),
-            "from where the last frame left it"
-        );
+        assert_eq!((from, to), (r(0), r(10)), "from where the last frame left it");
         assert!((dt - 0.016).abs() < 1e-6, "over the time since: {dt}");
         assert_eq!(e.settle(Some(r(10)), at(20)), None, "a frame with no move");
         e.moved(r(10));
@@ -1713,10 +1582,7 @@ mod tests {
     #[test]
     fn the_lock_pane_settles_like_calm_under_any_preset() {
         let ctx = WaterCtx::new();
-        ctx.configure(
-            Water::Lively,
-            [("DP-1".to_string(), Pane::Desktop)].into_iter(),
-        );
+        ctx.configure(Water::Lively, [("DP-1".to_string(), Pane::Desktop)].into_iter());
         ctx.add_pane("DP-1", Pane::Lock);
         assert_eq!(
             ctx.preset_for(Pane::Lock).unwrap().damping,
@@ -1732,10 +1598,7 @@ mod tests {
     fn a_lock_pane_outlives_a_refit_and_goes_with_its_cover() {
         let ctx = ctx_with(&["DP-1"]);
         ctx.add_pane("DP-1", Pane::Lock);
-        ctx.configure(
-            Water::Calm,
-            [("DP-1".to_string(), Pane::Desktop)].into_iter(),
-        );
+        ctx.configure(Water::Calm, [("DP-1".to_string(), Pane::Desktop)].into_iter());
         assert!(
             ctx.pane_keys().contains(&("DP-1".to_string(), Pane::Lock)),
             "a slideshow tick or an output change while locked keeps it"
@@ -1770,14 +1633,9 @@ mod tests {
         ctx.configure(Water::Glow, [dp1()].into_iter());
         assert!(is_fluid(&ctx, &dp1()), "ripples to fluid");
         assert_eq!(ctx.pane_keys().len(), 2, "the lock pane stays");
-        ctx.stir("DP-1", true, |h, ms| {
-            h.down(Source::Pointer, (5.0, 5.0), ms)
-        });
+        ctx.stir("DP-1", true, |h, ms| h.down(Source::Pointer, (5.0, 5.0), ms));
         ctx.configure(Water::Neon, [dp1()].into_iter());
-        assert!(
-            !ctx.panes.borrow()[&dp1()].running,
-            "another profile starts from empty"
-        );
+        assert!(!ctx.panes.borrow()[&dp1()].running, "another profile starts from empty");
         ctx.configure(Water::Lively, [dp1()].into_iter());
         assert!(!is_fluid(&ctx, &dp1()), "fluid to ripples");
     }
@@ -1803,9 +1661,7 @@ mod tests {
     fn a_covered_fluid_pane_lets_go_and_drops_stirs() {
         let ctx = WaterCtx::new();
         ctx.configure(Water::Ink, [dp1()].into_iter());
-        ctx.stir("DP-1", true, |h, ms| {
-            h.down(Source::Finger(0), (5.0, 5.0), ms)
-        });
+        ctx.stir("DP-1", true, |h, ms| h.down(Source::Finger(0), (5.0, 5.0), ms));
         wants(&ctx, true);
         let active = |ctx: &WaterCtx| match &ctx.panes.borrow()[&dp1()].sim {
             Sim::Fluid { hands, .. } => hands.active(),
@@ -1820,9 +1676,7 @@ mod tests {
     fn a_powered_off_screens_fluid_stops_at_once() {
         let ctx = WaterCtx::new();
         ctx.configure(Water::Ink, [dp1()].into_iter());
-        ctx.stir("DP-1", true, |h, ms| {
-            h.down(Source::Finger(0), (5.0, 5.0), ms)
-        });
+        ctx.stir("DP-1", true, |h, ms| h.down(Source::Finger(0), (5.0, 5.0), ms));
         let running = |ctx: &WaterCtx| ctx.panes.borrow()[&dp1()].running;
         ctx.powered_off_named("DP-2", Instant::now());
         assert!(running(&ctx), "another screen's");
@@ -1873,19 +1727,12 @@ mod tests {
                 *last_input = Some(now);
                 p.running = true;
             }
-            p.advance_fluid(&mut r, &fx, Profile::Ink, (60.0, 60.0), 1.0, now)
-                .unwrap();
-            let Sim::Fluid { pool, .. } = &p.sim else {
-                unreachable!()
-            };
+            p.advance_fluid(&mut r, &fx, Profile::Ink, (60.0, 60.0), 1.0, now).unwrap();
+            let Sim::Fluid { pool, .. } = &p.sim else { unreachable!() };
             (pool.fitted(), p.running)
         };
         let frame = Duration::from_millis(17);
-        assert_eq!(
-            advance(&mut p, frame, false),
-            (false, false),
-            "not stirred yet"
-        );
+        assert_eq!(advance(&mut p, frame, false), (false, false), "not stirred yet");
         for _ in 0..2 {
             assert_eq!(advance(&mut p, frame, true), (true, true), "stirred");
             let gone = Duration::from_secs(600);
@@ -1918,10 +1765,7 @@ mod tests {
     #[test]
     fn rain_waits_for_the_pane_size() {
         let ctx = WaterCtx::new();
-        ctx.configure(
-            Water::Rain,
-            [("DP-1".to_string(), Pane::Desktop)].into_iter(),
-        );
+        ctx.configure(Water::Rain, [("DP-1".to_string(), Pane::Desktop)].into_iter());
         let key = ("DP-1".to_string(), Pane::Desktop);
         assert!(wants(&ctx, false).is_some(), "rain asks the first step");
         assert!(
@@ -1940,14 +1784,8 @@ mod tests {
     #[test]
     fn rain_pauses_when_covered() {
         let ctx = WaterCtx::new();
-        ctx.configure(
-            Water::Rain,
-            [("DP-1".to_string(), Pane::Desktop)].into_iter(),
-        );
-        assert!(
-            wants(&ctx, false).is_some(),
-            "rain keeps the desktop moving"
-        );
+        ctx.configure(Water::Rain, [("DP-1".to_string(), Pane::Desktop)].into_iter());
+        assert!(wants(&ctx, false).is_some(), "rain keeps the desktop moving");
         assert_eq!(
             wants(&ctx, true),
             None,

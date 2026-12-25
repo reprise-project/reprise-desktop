@@ -151,11 +151,7 @@ fn members_argv<'a>(archive: &Path, entries: impl IntoIterator<Item = &'a Path>)
         .map(OsString::from)
         .into_iter()
         .chain([archive.into()])
-        .chain(
-            entries
-                .into_iter()
-                .map(|e| member(e.as_os_str().as_bytes())),
-        )
+        .chain(entries.into_iter().map(|e| member(e.as_os_str().as_bytes())))
         .collect()
 }
 
@@ -196,9 +192,7 @@ const BATCH_FILES: usize = 128;
 pub(crate) fn batch_name_bytes() -> usize {
     // SAFETY: sysconf only reads a limit.
     let arg_max = usize::try_from(unsafe { libc::sysconf(libc::_SC_ARG_MAX) }).unwrap_or(0);
-    let env: usize = (std::env::vars_os())
-        .map(|(k, v)| k.len() + v.len() + 2 + 8)
-        .sum();
+    let env: usize = (std::env::vars_os()).map(|(k, v)| k.len() + v.len() + 2 + 8).sum();
     let longest = 2 * libc::PATH_MAX as usize + 3 + 8;
     (arg_max.saturating_sub(env) / 4).clamp(longest, 256 << 10)
 }
@@ -233,10 +227,7 @@ pub(crate) fn limit(cmd: &mut std::process::Command, cpu_secs: u64, file_bytes: 
     unsafe {
         cmd.pre_exec(move || {
             let limit = |res, n: u64| {
-                let r = libc::rlimit {
-                    rlim_cur: n as libc::rlim_t,
-                    rlim_max: n as libc::rlim_t,
-                };
+                let r = libc::rlimit { rlim_cur: n as libc::rlim_t, rlim_max: n as libc::rlim_t };
                 match libc::setrlimit(res, &r) {
                     0 => Ok(()),
                     _ => Err(std::io::Error::last_os_error()),
@@ -336,9 +327,7 @@ fn list_with_links(
 
 /// The time to the second of each entry in a zip's central directory `dir`.
 fn zip_times(dir: &[u8]) -> Vec<(PathBuf, i64)> {
-    (zip_records(dir).flatten())
-        .filter_map(|r| Some((clean(r.name)?, zip_time(&r)?)))
-        .collect()
+    (zip_records(dir).flatten()).filter_map(|r| Some((clean(r.name)?, zip_time(&r)?))).collect()
 }
 
 /// Gives `entries`, listed from the zip `zip` by [`list_counting`], the checksums [`list_keyed`]
@@ -351,9 +340,8 @@ pub(crate) fn sum_as_listed(zip: &Path, entries: &mut [Entry]) {
 
 /// Gives each of `entries` its checksum in a zip's central directory `dir`.
 fn set_sums(entries: &mut [Entry], dir: &[u8]) {
-    let sums = (zip_records(dir).flatten())
-        .filter_map(|r| Some((clean(r.name)?, r.crc as u32)))
-        .collect();
+    let sums =
+        (zip_records(dir).flatten()).filter_map(|r| Some((clean(r.name)?, r.crc as u32))).collect();
     set_each(entries, sums, |e, crc| e.crc = Some(crc));
 }
 
@@ -365,12 +353,10 @@ fn set_times(entries: &mut [Entry], times: Vec<(PathBuf, i64)>) {
 /// Calls `set` on each of `entries` named in `values` with its value; a name listed twice takes it
 /// on its last row, the one Extract leaves on disk.
 fn set_each<T: Copy>(entries: &mut [Entry], values: Vec<(PathBuf, T)>, set: fn(&mut Entry, T)) {
-    let at: BTreeMap<&Path, usize> = (entries.iter().enumerate())
-        .map(|(i, e)| (e.path.as_path(), i))
-        .collect();
-    let found: Vec<(usize, T)> = (values.iter())
-        .filter_map(|(p, v)| Some((*at.get(p.as_path())?, *v)))
-        .collect();
+    let at: BTreeMap<&Path, usize> =
+        (entries.iter().enumerate()).map(|(i, e)| (e.path.as_path(), i)).collect();
+    let found: Vec<(usize, T)> =
+        (values.iter()).filter_map(|(p, v)| Some((*at.get(p.as_path())?, *v))).collect();
     for (i, v) in found {
         set(&mut entries[i], v);
     }
@@ -378,13 +364,7 @@ fn set_each<T: Copy>(entries: &mut [Entry], values: Vec<(PathBuf, T)>, set: fn(&
 
 /// Whether `file` starts as a gzip, xz, zstd, bzip2 or lzip stream, by its magic bytes.
 fn compressed(file: &Path) -> bool {
-    const MAGIC: [&[u8]; 5] = [
-        b"\x1f\x8b",
-        b"\xfd7zXZ\x00",
-        b"\x28\xb5\x2f\xfd",
-        b"BZh",
-        b"LZIP",
-    ];
+    const MAGIC: [&[u8]; 5] = [b"\x1f\x8b", b"\xfd7zXZ\x00", b"\x28\xb5\x2f\xfd", b"BZh", b"LZIP"];
     let mut head = [0u8; 6];
     let n = regular(file).and_then(|mut f| f.read(&mut head).ok());
     n.is_some_and(|n| MAGIC.iter().any(|m| head[..n].starts_with(m)))
@@ -394,10 +374,8 @@ fn compressed(file: &Path) -> bool {
 /// name cannot hold the thread at the open.
 fn regular(file: &Path) -> Option<std::fs::File> {
     use std::os::unix::fs::OpenOptionsExt;
-    let f = (std::fs::OpenOptions::new().read(true))
-        .custom_flags(libc::O_NONBLOCK)
-        .open(file)
-        .ok()?;
+    let f =
+        (std::fs::OpenOptions::new().read(true)).custom_flags(libc::O_NONBLOCK).open(file).ok()?;
     f.metadata().ok()?.is_file().then_some(f)
 }
 
@@ -454,17 +432,11 @@ fn seconds(archive: &Path, m: &Meter) -> Option<Vec<(PathBuf, i64)>> {
     }
     let mut at = OsString::from("@");
     at.push(archive);
-    let argv = [
-        "bsdtar",
-        "-cf",
-        "-",
-        "--format=mtree",
-        "--options=!all,time",
-    ]
-    .map(OsString::from)
-    .into_iter()
-    .chain([at])
-    .collect::<Vec<_>>();
+    let argv = ["bsdtar", "-cf", "-", "--format=mtree", "--options=!all,time"]
+        .map(OsString::from)
+        .into_iter()
+        .chain([at])
+        .collect::<Vec<_>>();
     let mut child = spawn(&argv, cpu_secs(archive_bytes(archive)), &[]).ok()?;
     let out = child.stdout.take()?;
     let mut err = child.stderr.take()?;
@@ -552,9 +524,7 @@ fn list_within(
     });
     let status = match read {
         Ok(true) => child.wait().map_err(io),
-        _ => Err(extract::finish(child, &read)
-            .err()
-            .map_or_else(String::new, why)),
+        _ => Err(extract::finish(child, &read).err().map_or_else(String::new, why)),
     };
     let stderr = drain.join().unwrap_or_default();
     if seen > MAX_ENTRIES {
@@ -677,9 +647,7 @@ fn directory_locked(dir: &[u8], most: usize) -> Option<(bool, Vec<Vec<u8>>)> {
 /// Whether the record `r` can vouch for a password: an encrypted regular file with bytes. A link's
 /// target comes out as held whatever the password, and an empty file has nothing to check.
 fn vouches(r: &ZipRecord) -> bool {
-    let regular = r
-        .unix_mode
-        .is_none_or(|m| matches!(m & 0o170000, 0 | 0o100000));
+    let regular = r.unix_mode.is_none_or(|m| matches!(m & 0o170000, 0 | 0o100000));
     r.flags & 1 != 0 && r.size > 0 && regular && !r.name.ends_with(b"/")
 }
 
@@ -706,11 +674,7 @@ pub(crate) struct ZipLocks {
 /// [`ZipLocks`] of the zip `file`, unless its central directory does not read.
 pub(crate) fn zip_locks(file: &Path) -> Option<ZipLocks> {
     let dir = zip_directory(file)?;
-    let mut locks = ZipLocks {
-        all_encrypted: true,
-        all_aes: true,
-        ..ZipLocks::default()
-    };
+    let mut locks = ZipLocks { all_encrypted: true, all_aes: true, ..ZipLocks::default() };
     for r in zip_records(&dir) {
         let r = r?;
         let encrypted = r.flags & 1 != 0;
@@ -754,8 +718,7 @@ const FLAGS_DIRECTORY: u64 = 64 << 10;
 /// which reads it of every zip shown. An encrypted zip flags its first file in practice.
 pub fn zip_flags_encryption(file: &Path) -> bool {
     let dir = zip_directory_upto(file, Some(FLAGS_DIRECTORY));
-    dir.and_then(|d| directory_locked(&d, 0))
-        .is_some_and(|(any, _)| any)
+    dir.and_then(|d| directory_locked(&d, 0)).is_some_and(|(any, _)| any)
 }
 
 /// Whether the zip `file` has its end records and its central directory where they say, as one cut
@@ -1202,9 +1165,8 @@ fn listed_mode(line: &[u8]) -> u32 {
 /// A listing's local date, `Mon D` then `HH:MM` within half a year of `now` or the year further
 /// off, as seconds since the epoch.
 fn listed_time(month: &str, day: &str, third: &str, now: i64) -> Option<i64> {
-    const MONTHS: [&str; 12] = [
-        "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
-    ];
+    const MONTHS: [&str; 12] =
+        ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
     let mon = MONTHS.iter().position(|m| *m == month)? as i32;
     let day: i32 = day.parse().ok()?;
     let at = |year: i32, hour: i32, min: i32| local_time(year, mon, day, (hour, min, 0));
@@ -1213,9 +1175,7 @@ fn listed_time(month: &str, day: &str, third: &str, now: i64) -> Option<i64> {
         Some((h, m)) => {
             let (h, m) = (h.parse().ok()?, m.parse().ok()?);
             let year = crate::locale::localtime(now).tm_year + 1900;
-            (year - 1..=year + 1)
-                .filter_map(|y| at(y, h, m))
-                .min_by_key(|t| (t - now).abs())
+            (year - 1..=year + 1).filter_map(|y| at(y, h, m)).min_by_key(|t| (t - now).abs())
         }
     }
 }
@@ -1243,9 +1203,7 @@ pub(crate) fn unescape(name: &[u8]) -> Vec<u8> {
             i += 1;
             continue;
         }
-        let octal = name
-            .get(i + 1..i + 4)
-            .filter(|d| d.iter().all(|b| (b'0'..=b'7').contains(b)));
+        let octal = name.get(i + 1..i + 4).filter(|d| d.iter().all(|b| (b'0'..=b'7').contains(b)));
         if let Some(d) = octal {
             out.push(d.iter().fold(0u8, |n, b| n.wrapping_mul(8) + (b - b'0')));
             i += 4;
@@ -1350,8 +1308,7 @@ impl ListingsInner {
     /// `archive`'s password while it is as `stamp` says; a password of the zip before it
     /// changed goes.
     fn key(&mut self, archive: &Path, stamp: Option<Stamp>) -> Option<Key> {
-        self.keys
-            .retain(|(p, s, _)| p != archive || Some(*s) == stamp);
+        self.keys.retain(|(p, s, _)| p != archive || Some(*s) == stamp);
         let held = self.keys.iter().find(|(p, ..)| p == archive);
         held.map(|(_, _, k)| k.clone())
     }
@@ -1405,10 +1362,8 @@ impl Flight {
     /// [`Flight::wake`].
     fn wait_unless(&self, stop: &Meter) -> Option<Listed> {
         let landed = self.landed.lock().unwrap_or_else(|e| e.into_inner());
-        let landed = (self
-            .cv
-            .wait_while(landed, |l| l.is_none() && !stop.cancelled()))
-        .unwrap_or_else(|e| e.into_inner());
+        let landed = (self.cv.wait_while(landed, |l| l.is_none() && !stop.cancelled()))
+            .unwrap_or_else(|e| e.into_inner());
         landed.clone().filter(|_| !stop.cancelled())
     }
 
@@ -1429,18 +1384,14 @@ impl Listings {
     /// `wake` there when they land: [`Listings::take_timed`] names the archive, which lists
     /// again with them.
     pub fn waking(wake: impl Fn() + Send + Sync + 'static) -> Listings {
-        let inner = ListingsInner {
-            wake: Some(Arc::new(wake)),
-            ..Default::default()
-        };
+        let inner = ListingsInner { wake: Some(Arc::new(wake)), ..Default::default() };
         Listings(Arc::new(Mutex::new(inner)))
     }
 
     /// `archive`'s entries, listed again only when it changed. A listing started here cancels
     /// the one running, which [`Listings::cancel`] also stops.
     pub fn entries(&self, archive: &Path) -> Listed {
-        self.listing(archive)
-            .unwrap_or_else(|| Err(Failure::Cancelled.why()))
+        self.listing(archive).unwrap_or_else(|| Err(Failure::Cancelled.why()))
     }
 
     /// [`Listings::entries`] for a reader beside the view (a folder tree): a listing the view
@@ -1609,13 +1560,8 @@ impl Listings {
     /// leave out and extracting the whole archive brings out; those with a dot name only with
     /// `hidden`.
     pub fn links_in(&self, archive: &Path, inner: &Path, hidden: bool) -> usize {
-        let dotted = |p: &Path| {
-            p.file_name()
-                .is_some_and(|n| n.as_bytes().starts_with(b"."))
-        };
-        self.count_links(archive, |p| {
-            p.parent() == Some(inner) && (hidden || !dotted(p))
-        })
+        let dotted = |p: &Path| p.file_name().is_some_and(|n| n.as_bytes().starts_with(b"."));
+        self.count_links(archive, |p| p.parent() == Some(inner) && (hidden || !dotted(p)))
     }
 
     /// The links below the entries `picked` of `archive` as last listed, which a copy of those
@@ -1795,9 +1741,7 @@ pub fn runs_as_a_program(copy: &Path, mime: Option<&str>, apps: &[crate::apps::A
     let mut head = [0u8; 4];
     let read = std::fs::File::open(copy).and_then(|mut f| f.read(&mut head));
     let head = &head[..read.unwrap_or(0)];
-    let suffix = copy
-        .extension()
-        .map(|e| e.to_string_lossy().to_ascii_lowercase());
+    let suffix = copy.extension().map(|e| e.to_string_lossy().to_ascii_lowercase());
     let app = mime.and_then(|m| crate::props::default_app_entry(m, apps));
     crate::program::opens_as_a_program(copy, mime, app)
         || mime.is_some_and(|m| RUN_TYPES.contains(&m.to_ascii_lowercase().as_str()))
@@ -1855,18 +1799,10 @@ pub fn children(entries: &[Entry], inner: &Path) -> Vec<Child> {
         };
         let below = steps.next().is_some();
         let child = match below {
-            true => Child {
-                name: name.to_owned(),
-                kind: Kind::Folder,
-                size: 0,
-                modified: None,
-            },
-            false => Child {
-                name: name.to_owned(),
-                kind: e.kind,
-                size: e.size,
-                modified: e.modified,
-            },
+            true => Child { name: name.to_owned(), kind: Kind::Folder, size: 0, modified: None },
+            false => {
+                Child { name: name.to_owned(), kind: e.kind, size: e.size, modified: e.modified }
+            }
         };
         match kids.get_mut(name) {
             None => {
@@ -1921,13 +1857,11 @@ pub fn sweep_at_unmounts(then: impl Fn() + Send + 'static) {
         then();
         left
     };
-    let swept = std::thread::Builder::new()
-        .name("archive-sweep".into())
-        .spawn(|| {
-            if let Err(e) = store::at_each_unmount(sweep) {
-                log::warn!("archive: copies off a locked drive stay until the next one: {e}");
-            }
-        });
+    let swept = std::thread::Builder::new().name("archive-sweep".into()).spawn(|| {
+        if let Err(e) = store::at_each_unmount(sweep) {
+            log::warn!("archive: copies off a locked drive stay until the next one: {e}");
+        }
+    });
     if let Err(e) = swept {
         log::warn!("archive: no sweep of copies off locked drives: {e}");
     }
@@ -1983,10 +1917,7 @@ fn make_temp(base: &Path, template: &str) -> std::io::Result<PathBuf> {
 /// Makes the private scratch folder `base`.
 fn make_base(base: &Path) -> std::io::Result<()> {
     use std::os::unix::fs::DirBuilderExt;
-    std::fs::DirBuilder::new()
-        .recursive(true)
-        .mode(0o700)
-        .create(base)
+    std::fs::DirBuilder::new().recursive(true).mode(0o700).create(base)
 }
 
 /// Makes the private scratch folder `base` and sweeps the folders in it nothing holds. An
@@ -2120,11 +2051,7 @@ impl Scratch {
         let path = make_scratch(base, &format!("{HELD_PREFIX}XXXXXX"), store)?;
         let dir = open_dir(&path).ok_or_else(std::io::Error::last_os_error)?;
         let dir = Locked::try_new(dir, libc::LOCK_SH)?;
-        Ok(Scratch(Arc::new(Held {
-            path,
-            dir: Some(dir),
-            stage: Mutex::new(None),
-        })))
+        Ok(Scratch(Arc::new(Held { path, dir: Some(dir), stage: Mutex::new(None) })))
     }
 
     /// A held folder in `dest` for copies a put takes on into it, gone whole with its last holder,
@@ -2155,11 +2082,7 @@ impl Scratch {
         }
         let path = base.join(name);
         let dir = Locked::try_new(open_dir(&path)?, libc::LOCK_SH).ok()?;
-        Some(Scratch(Arc::new(Held {
-            path,
-            dir: Some(dir),
-            stage: Mutex::new(None),
-        })))
+        Some(Scratch(Arc::new(Held { path, dir: Some(dir), stage: Mutex::new(None) })))
     }
 
     /// Lets go of the folder for a program that may read it at any later time: it goes with the
@@ -2277,10 +2200,9 @@ pub fn copy_job(
         drop(key);
         // A folder that could not be told finished would be erased whole, edits and all.
         let copied = match copied {
-            Ok(copies) if !m.cancelled() => (wrote::finish(into))
-                .map(|()| seal(into))
-                .map(|()| copies)
-                .map_err(io),
+            Ok(copies) if !m.cancelled() => {
+                (wrote::finish(into)).map(|()| seal(into)).map(|()| copies).map_err(io)
+            }
             other => other,
         };
         // Let go before the end is told, so the host's holds decide when the folder goes.
@@ -2289,22 +2211,15 @@ pub fn copy_job(
             Ok(_) if m.cancelled() => {}
             Ok(copies) => {
                 for (index, into) in copies.into_iter().enumerate() {
-                    if !send(ArchiveEvent::Landed {
-                        index,
-                        into,
-                        undo: extract::ForUndo::Nothing,
-                    }) {
+                    if !send(ArchiveEvent::Landed { index, into, undo: extract::ForUndo::Nothing })
+                    {
                         return;
                     }
                 }
             }
             Err(_) if m.cancelled() => {}
             Err(text) => {
-                send(ArchiveEvent::Failed {
-                    index: 0,
-                    text,
-                    why: None,
-                });
+                send(ArchiveEvent::Failed { index: 0, text, why: None });
             }
         }
         send(ArchiveEvent::Finished);
@@ -2378,22 +2293,12 @@ fn copy_out_within(
     into: &Path,
     room: u64,
 ) -> Result<PathBuf, String> {
-    let name = entry
-        .path
-        .file_name()
-        .ok_or_else(|| tr!("archive-unread"))?;
+    let name = entry.path.file_name().ok_or_else(|| tr!("archive-unread"))?;
     if entry.size > room {
         return Err(store::no_room(into, entry.size, room));
     }
     let to = into.join(name);
-    write_entries(
-        archive,
-        into,
-        &[(entry, to.clone())],
-        |_| 0o400,
-        &Meter::default(),
-        |_| {},
-    )?;
+    write_entries(archive, into, &[(entry, to.clone())], |_| 0o400, &Meter::default(), |_| {})?;
     Ok(to)
 }
 
@@ -2437,14 +2342,8 @@ fn write_entries(
     let argv = members_argv(archive, files.iter().map(|(e, _)| e.path.as_path()));
     let keys = key.map_or(&[][..], std::slice::from_ref);
     let mut child = spawn(&argv, budget, keys).map_err(tool)?;
-    let out = child
-        .stdout
-        .take()
-        .ok_or_else(|| tool(extract::no_pipe()))?;
-    let mut err = child
-        .stderr
-        .take()
-        .ok_or_else(|| tool(extract::no_pipe()))?;
+    let out = child.stdout.take().ok_or_else(|| tool(extract::no_pipe()))?;
+    let mut err = child.stderr.take().ok_or_else(|| tool(extract::no_pipe()))?;
     let drain = std::thread::spawn(move || extract::tail(&mut err, STDERR_TAIL));
     let mut wrong = None;
     let read = extract::chunks(
@@ -2539,13 +2438,10 @@ impl Landing<'_> {
             let Some(file) = self.file.as_mut() else {
                 return Err(tr!("archive-more-than-listed"));
             };
-            let n = chunk
-                .len()
-                .min(usize::try_from(self.left).unwrap_or(usize::MAX));
+            let n = chunk.len().min(usize::try_from(self.left).unwrap_or(usize::MAX));
             if let Some(into) = self.memory
-                && let Some(most) = store::room(into)
-                    .map(|(room, _)| room)
-                    .filter(|&room| room < n as u64)
+                && let Some(most) =
+                    store::room(into).map(|(room, _)| room).filter(|&room| room < n as u64)
             {
                 let bytes = self.files.iter().map(|(e, _)| e.size).sum();
                 return Err(store::no_room(into, bytes, most));
@@ -2603,12 +2499,7 @@ fn tree_plan<'a>(
         let parent = p.parent().unwrap_or(Path::new(""));
         names.entry(parent).or_default().insert(name);
     }
-    let mut nodes = vec![Node {
-        name: OsStr::new(""),
-        file: None,
-        folder: None,
-        kids: Vec::new(),
-    }];
+    let mut nodes = vec![Node { name: OsStr::new(""), file: None, folder: None, kids: Vec::new() }];
     let mut named: HashMap<(usize, &OsStr), usize> = HashMap::new();
     let mut bytes = 0u64;
     for (i, e) in entries.iter().enumerate() {
@@ -2645,12 +2536,7 @@ fn tree_plan<'a>(
                     }
                     let file = (last && e.kind == Kind::File).then_some((i, e));
                     bytes = bytes.saturating_add(file.map_or(0, |(_, e)| e.size));
-                    nodes.push(Node {
-                        name,
-                        file,
-                        folder: own,
-                        kids: Vec::new(),
-                    });
+                    nodes.push(Node { name, file, folder: own, kids: Vec::new() });
                     let n = nodes.len() - 1;
                     nodes[at].kids.push(n);
                     named.insert((at, name), n);
@@ -2662,10 +2548,7 @@ fn tree_plan<'a>(
     for p in picked {
         let name = p.file_name().unwrap_or_default();
         if !named.contains_key(&(0, name)) {
-            return Err(tr!(
-                "archive-not-held",
-                name = name.to_string_lossy().into_owned()
-            ));
+            return Err(tr!("archive-not-held", name = name.to_string_lossy().into_owned()));
         }
     }
     Ok(TreePlan { nodes, bytes })
@@ -2752,20 +2635,13 @@ fn copy_tree_within(
     let beside = dest.is_some() && into.parent() == dest;
     let twice = !beside && dest.is_some_and(|d| same_device(into, d));
     let fits_dest = || dest.is_none_or(|d| twice || bytes <= extract::Limits::of(d).bytes);
-    let need = if twice {
-        bytes.saturating_mul(2)
-    } else {
-        bytes
-    };
+    let need = if twice { bytes.saturating_mul(2) } else { bytes };
     let most = make_room(into, need, archive.0);
     if need > most {
         return Err(store::no_room(into, bytes, most));
     }
     if !fits_dest() {
-        return Err(tr!(
-            "archive-no-room",
-            size = crate::props::short_size(bytes)
-        ));
+        return Err(tr!("archive-no-room", size = crate::props::short_size(bytes)));
     }
     m.add_totals(Totals { bytes, items });
     m.set_phase(Phase::Copying);
@@ -2809,9 +2685,7 @@ fn copy_tree_within(
     // first copy.
     let mut listed: std::collections::HashMap<&Path, bool> = Default::default();
     for e in entries {
-        (listed.entry(&e.path))
-            .and_modify(|twice| *twice = true)
-            .or_insert(false);
+        (listed.entry(&e.path)).and_modify(|twice| *twice = true).or_insert(false);
     }
     let twice = |e: &Entry| listed.get(e.path.as_path()).copied().unwrap_or(false);
     let most_names = batch_name_bytes();
@@ -2855,9 +2729,7 @@ fn copy_tree_within(
             set_listed_time(&dir, e);
         }
     }
-    Ok((picked.iter())
-        .filter_map(|p| Some(into.join(p.file_name()?)))
-        .collect())
+    Ok((picked.iter()).filter_map(|p| Some(into.join(p.file_name()?))).collect())
 }
 
 #[cfg(test)]
@@ -2881,23 +2753,12 @@ pub(crate) mod tests {
     }
 
     fn bsdtar(dir: &Path, args: &[&str]) {
-        let st = Command::new("bsdtar")
-            .current_dir(dir)
-            .args(args)
-            .status()
-            .expect("bsdtar runs");
+        let st = Command::new("bsdtar").current_dir(dir).args(args).status().expect("bsdtar runs");
         assert!(st.success(), "bsdtar {args:?}");
     }
 
     fn entry(path: &str, kind: Kind, size: u64) -> Entry {
-        Entry {
-            path: path.into(),
-            kind,
-            size,
-            modified: None,
-            mode: 0o644,
-            crc: None,
-        }
+        Entry { path: path.into(), kind, size, modified: None, mode: 0o644, crc: None }
     }
 
     fn listed(archive: &Path) -> Vec<Entry> {
@@ -2943,10 +2804,7 @@ pub(crate) mod tests {
         for (line, want) in [
             ("lrwxrwxrwx  0 1000 1000 0 Jan  2  2020 x/.. -> t", true),
             ("lrwxrwxrwx  0 1000 1000 0 Jan  2  2020 /l -> t", true),
-            (
-                "hrw-r--r--  0 1000 1000 0 Jan  2  2020 a/../h link to f",
-                true,
-            ),
+            ("hrw-r--r--  0 1000 1000 0 Jan  2  2020 a/../h link to f", true),
             ("lrwxrwxrwx  0 1000 1000 0 Jan  2  2020 l -> ../t", false),
             ("drwxr-xr-x  0 1000 1000 0 Jan  2  2020 ./", false),
         ] {
@@ -2958,22 +2816,10 @@ pub(crate) mod tests {
     fn a_left_out_lines_path_is_its_name_without_the_link_target() {
         let path = |l: &str| left_out_name(l.as_bytes()).and_then(|n| clean(&n));
         for (line, want) in [
-            (
-                "lrwxrwxrwx  0 1000 1000 0 Jan  2  2020 a/l -> /etc",
-                Some("a/l"),
-            ),
-            (
-                "lrwxrwxrwx  0 1000 1000 0 Jan  2  2020 x -> y -> z",
-                Some("x -> y"),
-            ),
-            (
-                "hrw-r--r--  0 1000 1000 0 Jan  2  2020 ./h link to f",
-                Some("h"),
-            ),
-            (
-                "crw-r--r--  0 0    0  1,3 Jan  2  2020 dev/null",
-                Some("dev/null"),
-            ),
+            ("lrwxrwxrwx  0 1000 1000 0 Jan  2  2020 a/l -> /etc", Some("a/l")),
+            ("lrwxrwxrwx  0 1000 1000 0 Jan  2  2020 x -> y -> z", Some("x -> y")),
+            ("hrw-r--r--  0 1000 1000 0 Jan  2  2020 ./h link to f", Some("h")),
+            ("crw-r--r--  0 0    0  1,3 Jan  2  2020 dev/null", Some("dev/null")),
             ("lrwxrwxrwx  0 1000 1000 0 Jan  2  2020 ../up -> x", None),
         ] {
             assert_eq!(path(line), want.map(PathBuf::from), "{line}");
@@ -2998,9 +2844,9 @@ pub(crate) mod tests {
         let tm = crate::locale::localtime(t);
         assert_eq!((tm.tm_year + 1900, tm.tm_mon, tm.tm_mday), (2020, 2, 5));
         let tm = crate::locale::localtime(now);
-        let month = [
-            "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
-        ][tm.tm_mon as usize];
+        let month =
+            ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+                [tm.tm_mon as usize];
         let t = listed_time(month, &tm.tm_mday.to_string(), "00:00", now).expect("a time");
         assert_eq!(year(t), this);
         assert!((now - t).abs() < 2 * 86_400);
@@ -3074,11 +2920,7 @@ pub(crate) mod tests {
                     .unwrap_or_else(|| panic!("{name} lists {n:?}: {entries:?}"));
                 let into = tempfile::tempdir().unwrap();
                 let got = copy_out((&archive, None), e, into.path()).expect("copied");
-                assert_eq!(
-                    std::fs::read_to_string(&got).unwrap(),
-                    format!("<{n}>"),
-                    "{name}"
-                );
+                assert_eq!(std::fs::read_to_string(&got).unwrap(), format!("<{n}>"), "{name}");
                 let mode = std::fs::metadata(&got).unwrap().permissions().mode() & 0o777;
                 assert_eq!(mode, 0o400, "the copy opens read-only");
             }
@@ -3124,17 +2966,10 @@ pub(crate) mod tests {
         let tar = t.path().join("t.tar");
         let end = std::time::Instant::now() + std::time::Duration::from_secs(10);
         let read = |cap| read_head((&tar, None), Path::new("d/notes.txt"), cap, end);
-        assert_eq!(
-            read(64).as_deref(),
-            Ok(&b"0123456789"[..]),
-            "the whole file"
-        );
+        assert_eq!(read(64).as_deref(), Ok(&b"0123456789"[..]), "the whole file");
         assert_eq!(read(4).as_deref(), Ok(&b"0123"[..]), "cut at the cap");
         let missing = read_head((&tar, None), Path::new("d/other"), 64, end);
-        assert!(
-            missing.is_err(),
-            "an entry not held is an error: {missing:?}"
-        );
+        assert!(missing.is_err(), "an entry not held is an error: {missing:?}");
     }
 
     #[test]
@@ -3172,9 +3007,8 @@ pub(crate) mod tests {
         let into = tempfile::tempdir().unwrap();
         let a = copy_out((&tar, None), first("a"), into.path()).unwrap();
         assert_eq!(std::fs::read_to_string(a).unwrap(), "first");
-        let file_b = (entries.iter())
-            .find(|e| e.path == Path::new("b") && e.kind == Kind::File)
-            .unwrap();
+        let file_b =
+            (entries.iter()).find(|e| e.path == Path::new("b") && e.kind == Kind::File).unwrap();
         assert!(
             copy_out((&tar, None), file_b, into.path()).is_err(),
             "the folder `b` is the first match, so the copy comes out short and is refused"
@@ -3220,18 +3054,11 @@ pub(crate) mod tests {
                 "fine",
             ],
         );
-        let raw = Command::new("bsdtar")
-            .args(["-tf", "t.tar"])
-            .current_dir(t.path())
-            .output()
-            .unwrap();
-        assert_eq!(
-            String::from_utf8_lossy(&raw.stdout),
-            "../evil\n/etc/abs\nfine\n"
-        );
-        let names: Vec<PathBuf> = (listed(&t.path().join("t.tar")).into_iter())
-            .map(|e| e.path)
-            .collect();
+        let raw =
+            Command::new("bsdtar").args(["-tf", "t.tar"]).current_dir(t.path()).output().unwrap();
+        assert_eq!(String::from_utf8_lossy(&raw.stdout), "../evil\n/etc/abs\nfine\n");
+        let names: Vec<PathBuf> =
+            (listed(&t.path().join("t.tar")).into_iter()).map(|e| e.path).collect();
         assert_eq!(names, [PathBuf::from("fine")]);
     }
 
@@ -3253,9 +3080,7 @@ pub(crate) mod tests {
         let t = tempfile::tempdir().unwrap();
         let work = t.path().join("work");
         std::fs::create_dir(&work).unwrap();
-        let names: Vec<String> = (0..50)
-            .map(|i| format!("{i:02}{}", "n".repeat(98)))
-            .collect();
+        let names: Vec<String> = (0..50).map(|i| format!("{i:02}{}", "n".repeat(98))).collect();
         for n in &names {
             std::fs::write(work.join(n), "").unwrap();
         }
@@ -3266,10 +3091,7 @@ pub(crate) mod tests {
         bsdtar(&work, &args);
         let archive = t.path().join("many.tar.gz");
         let m = Meter::default();
-        assert_eq!(
-            list_within(&archive, &m, 5000, &mut |_, _| {}).map(|(e, _)| e.len()),
-            Ok(50)
-        );
+        assert_eq!(list_within(&archive, &m, 5000, &mut |_, _| {}).map(|(e, _)| e.len()), Ok(50));
         assert_eq!(
             list_within(&archive, &m, 4000, &mut |_, _| {}).map(|(e, _)| e),
             Err("its names add up to more than 3.90 KB.".into())
@@ -3284,10 +3106,7 @@ pub(crate) mod tests {
         let tar = t.path().join("t.tar");
         let l = Listings::default();
         let one = l.entries(&tar).unwrap();
-        assert!(
-            Arc::ptr_eq(&one, &l.clone().entries(&tar).unwrap()),
-            "listed once"
-        );
+        assert!(Arc::ptr_eq(&one, &l.clone().entries(&tar).unwrap()), "listed once");
         std::fs::write(t.path().join("b"), "b").unwrap();
         bsdtar(t.path(), &["-rf", "t.tar", "b"]);
         let two = l.entries(&tar).unwrap();
@@ -3306,10 +3125,7 @@ pub(crate) mod tests {
         std::fs::hard_link(t.path().join("a"), t.path().join("same")).unwrap();
         let names = ["a", "l", ".dot", "d"];
         bsdtar(t.path(), &[&["-a", "-cf", "t.zip"][..], &names].concat());
-        bsdtar(
-            t.path(),
-            &[&["-cf", "t.tar"][..], &names, &["same"]].concat(),
-        );
+        bsdtar(t.path(), &[&["-cf", "t.tar"][..], &names, &["same"]].concat());
         let (zip, tar) = (t.path().join("t.zip"), t.path().join("t.tar"));
         let l = Listings::default();
         let top = Path::new("");
@@ -3359,17 +3175,10 @@ pub(crate) mod tests {
         let tar = t.path().join("t.tar");
         let l = Listings::default();
         let one = l.entries_beside(&tar).unwrap();
-        assert!(
-            Arc::ptr_eq(&one, &l.clone().entries_beside(&tar).unwrap()),
-            "listed once"
-        );
+        assert!(Arc::ptr_eq(&one, &l.clone().entries_beside(&tar).unwrap()), "listed once");
         std::fs::write(t.path().join("b"), "b").unwrap();
         bsdtar(t.path(), &["-rf", "t.tar", "b"]);
-        assert_eq!(
-            l.entries_beside(&tar).unwrap().len(),
-            2,
-            "a changed archive lists again"
-        );
+        assert_eq!(l.entries_beside(&tar).unwrap().len(), 2, "a changed archive lists again");
     }
 
     /// Listings whose listing of `held` waits until `go` is set or it is cancelled, and the
@@ -3499,11 +3308,7 @@ pub(crate) mod tests {
         let view = view.recv_timeout(ANSWER).unwrap().unwrap();
         assert!(Arc::ptr_eq(&view, &beside), "one listing for both");
         assert_eq!(started.load(SeqCst), 1, "listed once");
-        assert_eq!(
-            kept_where(&l, &tar),
-            (true, false),
-            "kept once, for the view"
-        );
+        assert_eq!(kept_where(&l, &tar), (true, false), "kept once, for the view");
     }
 
     #[test]
@@ -3634,10 +3439,7 @@ pub(crate) mod tests {
             "the failure is kept for a visit back"
         );
         drop(inner);
-        assert_eq!(
-            l.entries(&t.path().join("gone.zip")).unwrap_err(),
-            tr!("archive-missing")
-        );
+        assert_eq!(l.entries(&t.path().join("gone.zip")).unwrap_err(), tr!("archive-missing"));
     }
 
     #[test]
@@ -3664,11 +3466,7 @@ pub(crate) mod tests {
         assert!(runs_as_a_program(&elf, None, &[]));
         assert!(runs_as_a_program(&script, Some("text/plain"), &[]));
         assert!(runs_as_a_program(&note, Some("application/x-desktop"), &[]));
-        assert!(runs_as_a_program(
-            &note,
-            Some("application/x-msdownload"),
-            &[]
-        ));
+        assert!(runs_as_a_program(&note, Some("application/x-msdownload"), &[]));
         assert!(!runs_as_a_program(&note, Some("text/plain"), &[]));
         for name in [
             "tool.py",
@@ -3694,10 +3492,7 @@ pub(crate) mod tests {
             );
             crate::apps::parse_desktop(&text, &id.parse().unwrap()).unwrap()
         };
-        let wine = app(
-            "wine-extension-js.desktop",
-            "wine start /ProgIDOpen JSFile %f",
-        );
+        let wine = app("wine-extension-js.desktop", "wine start /ProgIDOpen JSFile %f");
         let pad = app("pad.desktop", "pad %f");
         assert!(runs_as_a_program(&js, Some("text/javascript"), &[wine]));
         assert!(!runs_as_a_program(&js, Some("text/javascript"), &[pad]));
@@ -3718,10 +3513,7 @@ pub(crate) mod tests {
         assert_ne!(one, two);
         assert!(one.exists(), "a folder opened within the hour stays");
         let old = std::time::SystemTime::now() - std::time::Duration::from_secs(7200);
-        std::fs::File::open(&one)
-            .unwrap()
-            .set_modified(old)
-            .unwrap();
+        std::fs::File::open(&one).unwrap().set_modified(old).unwrap();
         scratch_in(&base, 3600, &Store::Cache).unwrap();
         assert!(!one.exists(), "an older folder goes");
         assert!(two.exists());
@@ -3731,15 +3523,7 @@ pub(crate) mod tests {
     fn locked_zip(dir: &Path, how: &str, extra: &str) -> PathBuf {
         std::fs::write(dir.join("a.txt"), "secret").unwrap();
         let options = format!("zip:encryption={how}{extra}");
-        let args = [
-            "--options",
-            &options,
-            "--passphrase",
-            "pw",
-            "-a",
-            "-cf",
-            "locked.zip",
-        ];
+        let args = ["--options", &options, "--passphrase", "pw", "-a", "-cf", "locked.zip"];
         bsdtar(dir, &[&args[..], &["a.txt"]].concat());
         dir.join("locked.zip")
     }
@@ -3755,15 +3539,9 @@ pub(crate) mod tests {
         let m = Meter::default();
         let mut read = 0;
         let mut seen = |n| read = n;
-        assert_eq!(
-            decrypts_whole(&open, &key("pw"), (60, &mut seen), &m),
-            Ok(true)
-        );
+        assert_eq!(decrypts_whole(&open, &key("pw"), (60, &mut seen), &m), Ok(true));
         assert_eq!(read, 6, "the check counts the bytes it decrypts");
-        assert_eq!(
-            decrypts_whole(&open, &key("nope"), (60, &mut |_| {}), &m),
-            Ok(false)
-        );
+        assert_eq!(decrypts_whole(&open, &key("nope"), (60, &mut |_| {}), &m), Ok(false));
     }
 
     #[test]
@@ -3785,11 +3563,7 @@ pub(crate) mod tests {
                 Err("it is password-protected.".into()),
                 "bsdtar asks for no passphrase ({how})"
             );
-            assert!(
-                started.elapsed().as_secs() < 10,
-                "{how} took {:?}",
-                started.elapsed()
-            );
+            assert!(started.elapsed().as_secs() < 10, "{how} took {:?}", started.elapsed());
             assert!(!into.path().join("a.txt").exists());
         }
     }
@@ -3806,32 +3580,20 @@ pub(crate) mod tests {
             let window = Listings::default();
             assert!(window.wants_key(&zip), "{how}");
             let started = std::time::Instant::now();
-            assert!(
-                matches!(window.check_key(&zip, key("nope")), Ok(None)),
-                "{how}"
-            );
+            assert!(matches!(window.check_key(&zip, key("nope")), Ok(None)), "{how}");
             assert!(
                 started.elapsed().as_secs() < 10,
                 "a wrong password ends bsdtar at once ({how}): {:?}",
                 started.elapsed()
             );
             assert!(window.wants_key(&zip), "{how}");
-            assert_eq!(
-                window.entries(&zip),
-                Err("it is password-protected.".into()),
-                "{how}"
-            );
+            assert_eq!(window.entries(&zip), Err("it is password-protected.".into()), "{how}");
             let opened = window.check_key(&zip, key("pw")).expect("checked");
-            assert!(
-                window.wants_key(&zip),
-                "a check alone keeps nothing ({how})"
-            );
+            assert!(window.wants_key(&zip), "a check alone keeps nothing ({how})");
             window.keep(opened.expect("pw opens it"));
             assert!(!window.wants_key(&zip), "{how}");
             let entries = window.entries(&zip).expect("it lists once opened");
-            let a = (entries.iter())
-                .find(|e| e.path == Path::new("a.txt"))
-                .expect("a.txt");
+            let a = (entries.iter()).find(|e| e.path == Path::new("a.txt")).expect("a.txt");
             let into = tempfile::tempdir().unwrap();
             let held = window.key(&zip);
             let got = copy_out((&zip, held.as_ref()), a, into.path()).expect("copied");
@@ -3846,10 +3608,7 @@ pub(crate) mod tests {
             let later = std::time::SystemTime::now() + std::time::Duration::from_secs(60);
             let f = std::fs::File::options().append(true).open(&zip).unwrap();
             f.set_modified(later).unwrap();
-            assert!(
-                window.key(&zip).is_none(),
-                "a changed zip's password goes ({how})"
-            );
+            assert!(window.key(&zip).is_none(), "a changed zip's password goes ({how})");
             assert!(window.wants_key(&zip), "{how}");
         }
     }
@@ -3861,9 +3620,8 @@ pub(crate) mod tests {
         parts: &[(&OsStr, &str, Option<&str>)],
         out: &str,
     ) -> PathBuf {
-        let zips: Vec<Vec<u8>> = (parts.iter())
-            .map(|&(name, body, pw)| one_zip(dir, name, body, pw))
-            .collect();
+        let zips: Vec<Vec<u8>> =
+            (parts.iter()).map(|&(name, body, pw)| one_zip(dir, name, body, pw)).collect();
         join_zips(dir, &zips, out)
     }
 
@@ -3877,11 +3635,7 @@ pub(crate) mod tests {
         }
         args.extend(["-a", "-cf", "one.zip"].map(OsString::from));
         args.push(name.into());
-        let st = Command::new("bsdtar")
-            .current_dir(dir)
-            .args(&args)
-            .status()
-            .unwrap();
+        let st = Command::new("bsdtar").current_dir(dir).args(&args).status().unwrap();
         assert!(st.success());
         std::fs::remove_file(dir.join(name)).unwrap();
         let zip = std::fs::read(dir.join("one.zip")).unwrap();
@@ -3937,9 +3691,8 @@ pub(crate) mod tests {
         let mut keys = [0x1234_5678u32, 0x2345_6789, 0x3456_7890];
         let update = |keys: &mut [u32; 3], b: u8| {
             keys[0] = crc32(keys[0], b);
-            keys[1] = (keys[1].wrapping_add(keys[0] & 0xff))
-                .wrapping_mul(134_775_813)
-                .wrapping_add(1);
+            keys[1] =
+                (keys[1].wrapping_add(keys[0] & 0xff)).wrapping_mul(134_775_813).wrapping_add(1);
             keys[2] = crc32(keys[2], (keys[1] >> 24) as u8);
         };
         for &b in pw.as_bytes() {
@@ -3990,10 +3743,8 @@ pub(crate) mod tests {
         if let Some(parent) = Path::new(b).parent() {
             std::fs::create_dir_all(dir.join(parent)).unwrap();
         }
-        let parts = [
-            (OsStr::new("a.txt"), "first", Some("pw1")),
-            (OsStr::new(b), "second", Some("pw2")),
-        ];
+        let parts =
+            [(OsStr::new("a.txt"), "first", Some("pw1")), (OsStr::new(b), "second", Some("pw2"))];
         let stderr = |zip: &Path, pw: &str, name: Option<&str>| {
             let out = Command::new("bsdtar")
                 .args(["-xO", "--passphrase", pw, "-f"])
@@ -4040,11 +3791,7 @@ pub(crate) mod tests {
             bytes[at + flags + 1] &= !0x08;
         }
         std::fs::write(&zip, bytes).unwrap();
-        assert_eq!(
-            zip_locked(&zip, KEY_CHECKS),
-            Some((true, vec![])),
-            "no name to check"
-        );
+        assert_eq!(zip_locked(&zip, KEY_CHECKS), Some((true, vec![])), "no name to check");
         assert_eq!(try_key(&zip, &key("nope"), &Meter::default()), Ok(false));
         assert_eq!(try_key(&zip, &key("pw"), &Meter::default()), Ok(true));
         assert!(asked(b"Enter passphrase:"));
@@ -4059,9 +3806,7 @@ pub(crate) mod tests {
         assert_eq!(try_key(&zip, &key("pw1"), &m), Ok(true), "a.txt opens");
         assert_eq!(try_key(&zip, &key("pw2"), &m), Ok(true), "b.txt opens");
         assert_eq!(try_key(&zip, &key("nope"), &m), Ok(false));
-        assert!(garbled(
-            b"a.txt: ZIP decompression failed (-3): Unknown error -1\n"
-        ));
+        assert!(garbled(b"a.txt: ZIP decompression failed (-3): Unknown error -1\n"));
         assert!(garbled(b"a.txt: ZIP bad CRC\n"));
         assert!(!garbled(b"bsdtar: ZIP bad CRC.txt: Not found in archive\n"));
     }
@@ -4098,10 +3843,7 @@ pub(crate) mod tests {
             "ZIP uncompressed data is larger than the declared entry size (read at least 7, expected 6)",
         ];
         for s in said {
-            assert!(
-                garbled(format!("a.txt: {s}: Unknown error -1\n").as_bytes()),
-                "{s}"
-            );
+            assert!(garbled(format!("a.txt: {s}: Unknown error -1\n").as_bytes()), "{s}");
         }
     }
 
@@ -4110,23 +3852,17 @@ pub(crate) mod tests {
         let t = tempfile::tempdir().unwrap();
         let d = t.path();
         // Three small files whose flagged names are not UTF-8, and a larger plain one.
-        let odd: Vec<std::ffi::OsString> = (0..3)
-            .map(|i| OsString::from_vec(vec![b'f', 0xe9, b'0' + i]))
-            .collect();
+        let odd: Vec<std::ffi::OsString> =
+            (0..3).map(|i| OsString::from_vec(vec![b'f', 0xe9, b'0' + i])).collect();
         for n in &odd {
             std::fs::write(d.join(n), "x").unwrap();
         }
         std::fs::write(d.join("plain.txt"), "plain".repeat(100)).unwrap();
-        let mut args: Vec<OsString> = ["--options", "zip:encryption=aes256", "--passphrase"]
-            .map(OsString::from)
-            .to_vec();
+        let mut args: Vec<OsString> =
+            ["--options", "zip:encryption=aes256", "--passphrase"].map(OsString::from).to_vec();
         args.extend(["pw", "-a", "-cf", "odd.zip", "plain.txt"].map(OsString::from));
         args.extend(odd.iter().cloned());
-        let st = Command::new("bsdtar")
-            .current_dir(d)
-            .args(&args)
-            .status()
-            .unwrap();
+        let st = Command::new("bsdtar").current_dir(d).args(&args).status().unwrap();
         assert!(st.success());
         let zip = d.join("odd.zip");
         let (any, names) = zip_locked(&zip, KEY_CHECKS).expect("a zip");
@@ -4186,9 +3922,7 @@ pub(crate) mod tests {
                 .status();
             assert!(made.unwrap().success());
             let mut bytes = std::fs::read(&zip).unwrap();
-            let at = (bytes.windows(4))
-                .rposition(|w| w == b"PK\x01\x02")
-                .unwrap();
+            let at = (bytes.windows(4)).rposition(|w| w == b"PK\x01\x02").unwrap();
             let mut extra = vec![1, 0, 8 * in_zip64.len() as u8, 0];
             for field in in_zip64 {
                 let value = le(&bytes, at + field, 4) as u64;
@@ -4209,11 +3943,7 @@ pub(crate) mod tests {
             };
             assert!(names().is_err(), "{in_zip64:?}: bsdtar refuses its own zip");
             unflag_bad_names(&std::fs::File::options().write(true).open(&zip).unwrap()).unwrap();
-            assert_eq!(
-                names().unwrap(),
-                [Path::new("a"), Path::new(bad)],
-                "{in_zip64:?}"
-            );
+            assert_eq!(names().unwrap(), [Path::new("a"), Path::new(bad)], "{in_zip64:?}");
         }
     }
 
@@ -4234,10 +3964,7 @@ pub(crate) mod tests {
         let fifo = std::ffi::CString::new(t.path().join("fifo.zip").into_os_string().into_vec());
         // SAFETY: a NUL-terminated path.
         assert_eq!(unsafe { libc::mkfifo(fifo.unwrap().as_ptr(), 0o600) }, 0);
-        assert!(
-            !zip_encrypted(&t.path().join("fifo.zip")),
-            "a FIFO is not read"
-        );
+        assert!(!zip_encrypted(&t.path().join("fifo.zip")), "a FIFO is not read");
     }
 
     #[test]
@@ -4255,20 +3982,11 @@ pub(crate) mod tests {
             bsdtar(d, &[&args[..], &["-cf", zip, "a.txt", "e.txt"]].concat());
             d.join(zip)
         };
-        assert!(
-            zip_sealed(&made("aes.zip", Some("aes256"))),
-            "AES, the empty file plain"
-        );
-        assert!(
-            !zip_sealed(&made("crypt.zip", Some("zipcrypt"))),
-            "the traditional encryption"
-        );
+        assert!(zip_sealed(&made("aes.zip", Some("aes256"))), "AES, the empty file plain");
+        assert!(!zip_sealed(&made("crypt.zip", Some("zipcrypt"))), "the traditional encryption");
         assert!(!zip_sealed(&made("plain.zip", None)));
         std::fs::write(d.join("a.txt"), "").unwrap();
-        assert!(
-            !zip_sealed(&made("empty.zip", Some("aes256"))),
-            "nothing with bytes to seal"
-        );
+        assert!(!zip_sealed(&made("empty.zip", Some("aes256"))), "nothing with bytes to seal");
     }
 
     #[test]
@@ -4281,9 +3999,7 @@ pub(crate) mod tests {
         ] {
             assert!(locked(said.as_bytes()), "{said}");
         }
-        assert!(!locked(
-            b"bsdtar: Error opening archive: Unrecognized archive format"
-        ));
+        assert!(!locked(b"bsdtar: Error opening archive: Unrecognized archive format"));
         assert!(!locked(b"x Incorrect passphrase\n"), "an entry's name");
     }
 
@@ -4297,17 +4013,10 @@ pub(crate) mod tests {
         assert_eq!(split("a.zip"), Some((zip.clone(), PathBuf::new())));
         assert_eq!(split("a.zip/"), Some((zip.clone(), PathBuf::new())));
         assert_eq!(split("a.zip/docs"), Some((zip.clone(), "docs".into())));
-        assert_eq!(
-            split("a.zip/docs/./more/"),
-            Some((zip.clone(), "docs/more".into()))
-        );
+        assert_eq!(split("a.zip/docs/./more/"), Some((zip.clone(), "docs/more".into())));
         assert_eq!(split("a.zip/docs/../.."), None, "no step climbs out");
         assert_eq!(split("dir"), None, "a folder is no archive");
-        assert_eq!(
-            split("dir/none/deeper"),
-            None,
-            "the nearest there is a folder"
-        );
+        assert_eq!(split("dir/none/deeper"), None, "the nearest there is a folder");
         assert_eq!(split("gone.zip/docs"), None);
     }
 
@@ -4342,10 +4051,7 @@ pub(crate) mod tests {
         std::fs::write(work.join("docs/a.txt"), "a").unwrap();
         std::fs::write(work.join("docs/deep/-C n\nl"), "odd").unwrap();
         std::fs::write(work.join("top.txt"), "top").unwrap();
-        bsdtar(
-            &work,
-            &["-czf", "../pack.tar.gz", "docs", "top.txt", "empty"],
-        );
+        bsdtar(&work, &["-czf", "../pack.tar.gz", "docs", "top.txt", "empty"]);
         dir.join("pack.tar.gz")
     }
 
@@ -4366,21 +4072,11 @@ pub(crate) mod tests {
         assert_eq!(read("docs/deep/-C n\nl"), "odd");
         assert_eq!(read("top.txt"), "top");
         assert!(into.join("empty").is_dir());
-        let mode = |p: &str| {
-            std::fs::metadata(into.join(p))
-                .unwrap()
-                .permissions()
-                .mode()
-                & 0o777
-        };
+        let mode = |p: &str| std::fs::metadata(into.join(p)).unwrap().permissions().mode() & 0o777;
         assert_eq!(mode("top.txt"), 0o644);
         assert_eq!(mode("docs/deep") & 0o700, 0o700);
         let s = m.snapshot();
-        assert_eq!(
-            (s.items, s.bytes),
-            (6, 7),
-            "three folders and three files, seven bytes"
-        );
+        assert_eq!((s.items, s.bytes), (6, 7), "three folders and three files, seven bytes");
     }
 
     /// Runs the umask test again in a process of its own under each umask, which is process-wide.
@@ -4431,8 +4127,7 @@ pub(crate) mod tests {
         let old = (now() - 400 * 24 * 60 * 60) | 1;
         let f = std::fs::File::create(work.join("old.txt")).unwrap();
         let at = std::time::UNIX_EPOCH + std::time::Duration::from_secs(old as u64);
-        f.set_times(std::fs::FileTimes::new().set_modified(at))
-            .unwrap();
+        f.set_times(std::fs::FileTimes::new().set_modified(at)).unwrap();
         for name in ["old.zip", "old.tar.gz"] {
             bsdtar(&work, &["-a", "-cf", &format!("../{name}"), "old.txt"]);
             let archive = t.path().join(name);
@@ -4449,8 +4144,7 @@ pub(crate) mod tests {
                 false => {
                     let day = entries[0].modified.expect("a date");
                     assert_eq!(day % 60, 0, "the tar lists -tv's date at once");
-                    rx.recv_timeout(std::time::Duration::from_secs(60))
-                        .expect("the seconds land");
+                    rx.recv_timeout(std::time::Duration::from_secs(60)).expect("the seconds land");
                     assert_eq!(l.take_timed(), std::slice::from_ref(&archive));
                     l.entries(&archive).expect("listed")
                 }
@@ -4462,11 +4156,7 @@ pub(crate) mod tests {
             assert_eq!(copied, old, "{name}'s copy keeps the second");
             bsdtar(into.path(), &["-xf", archive.to_str().unwrap()]);
             let extracted = std::fs::metadata(into.path().join("old.txt")).unwrap();
-            assert_eq!(
-                extracted.mtime(),
-                old,
-                "{name} extracts with the same second"
-            );
+            assert_eq!(extracted.mtime(), old, "{name} extracts with the same second");
         }
     }
 
@@ -4479,8 +4169,7 @@ pub(crate) mod tests {
         let name = "ä ñ€\u{1f600}.txt";
         let f = std::fs::File::create(work.join(name)).unwrap();
         let at = std::time::UNIX_EPOCH + std::time::Duration::from_secs(old as u64);
-        f.set_times(std::fs::FileTimes::new().set_modified(at))
-            .unwrap();
+        f.set_times(std::fs::FileTimes::new().set_modified(at)).unwrap();
         bsdtar(&work, &["-czf", "../old.tar.gz", name]);
         let archive = t.path().join("old.tar.gz");
         let (tx, rx) = std::sync::mpsc::channel();
@@ -4488,18 +4177,10 @@ pub(crate) mod tests {
         let l = Listings::waking(move || {
             let _ = tx.lock().unwrap().send(());
         });
-        assert_eq!(
-            l.entries(&archive).expect("listed")[0].path,
-            Path::new(name)
-        );
-        rx.recv_timeout(std::time::Duration::from_secs(60))
-            .expect("the seconds land");
+        assert_eq!(l.entries(&archive).expect("listed")[0].path, Path::new(name));
+        rx.recv_timeout(std::time::Duration::from_secs(60)).expect("the seconds land");
         let entries = l.entries(&archive).expect("listed");
-        assert_eq!(
-            entries[0].modified,
-            Some(old),
-            "the name matched its mtree line"
-        );
+        assert_eq!(entries[0].modified, Some(old), "the name matched its mtree line");
     }
 
     #[test]
@@ -4528,10 +4209,7 @@ pub(crate) mod tests {
         assert!(tar_inside(&real, &Meter::default()));
         let cancelled = Meter::default();
         cancelled.cancel();
-        assert!(
-            !tar_inside(&real, &cancelled),
-            "a cancelled check reads nothing"
-        );
+        assert!(!tar_inside(&real, &cancelled), "a cancelled check reads nothing");
     }
 
     #[test]
@@ -4540,10 +4218,7 @@ pub(crate) mod tests {
         std::fs::write(t.path().join("a.txt"), "a").unwrap();
         let text = t.path().join("text.tar");
         std::fs::write(&text, "#mtree\n./a.txt type=file contents=/dev/zero\n").unwrap();
-        bsdtar(
-            t.path(),
-            &["--format=mtree", "-czf", "text.tar.gz", "a.txt"],
-        );
+        bsdtar(t.path(), &["--format=mtree", "-czf", "text.tar.gz", "a.txt"]);
         bsdtar(t.path(), &["-czf", "real.tar.gz", "a.txt"]);
         let (gz_text, real) = (t.path().join("text.tar.gz"), t.path().join("real.tar.gz"));
         runs();
@@ -4554,10 +4229,7 @@ pub(crate) mod tests {
         assert!(!runs().iter().any(|a| mtree_pass(a)), "no mtree pass ran");
         let times = seconds(&real, &Meter::default()).expect("a tar.gz's seconds");
         assert_eq!(times.len(), 1);
-        assert!(
-            runs().iter().any(|a| mtree_pass(a)),
-            "a real tar.gz takes the pass"
-        );
+        assert!(runs().iter().any(|a| mtree_pass(a)), "a real tar.gz takes the pass");
     }
 
     #[test]
@@ -4594,11 +4266,7 @@ pub(crate) mod tests {
             extra,
         };
         let local = local_time(2020, 0, 2, (3, 4, 4));
-        assert_eq!(
-            zip_time(&record(b"")),
-            local,
-            "MS-DOS time is to two seconds"
-        );
+        assert_eq!(zip_time(&record(b"")), local, "MS-DOS time is to two seconds");
         let ut = b"UT\x05\x00\x01\x45\x5e\x0d\x5e";
         assert_eq!(zip_time(&record(ut)), Some(0x5e0d_5e45));
         let mut ntfs = b"\x0a\x00\x20\x00\0\0\0\0\x01\x00\x18\x00".to_vec();
@@ -4607,11 +4275,7 @@ pub(crate) mod tests {
         ntfs.extend([0; 16]);
         let ntfs: &'static [u8] = ntfs.leak();
         assert_eq!(zip_time(&record(ntfs)), Some(1_577_930_645));
-        assert_eq!(
-            zip_time(&record(b"UT\x09\x00\x01")),
-            local,
-            "a short field reads nothing"
-        );
+        assert_eq!(zip_time(&record(b"UT\x09\x00\x01")), local, "a short field reads nothing");
     }
 
     /// A stored zip of `f.txt` ("hi") dated 2001-02-03 04:05:06 in MS-DOS time, both of its
@@ -4723,17 +4387,12 @@ pub(crate) mod tests {
         let t = tempfile::tempdir().unwrap();
         let work = t.path().join("work");
         std::fs::create_dir_all(work.join("d/inner")).unwrap();
-        let files = [
-            ("d/run.sh", 0o755),
-            ("d/inner/locked.txt", 0o444),
-            ("shared.txt", 0o666),
-        ];
+        let files = [("d/run.sh", 0o755), ("d/inner/locked.txt", 0o444), ("shared.txt", 0o666)];
         let day_ago = now() - 24 * 60 * 60;
         let at = |secs: i64| std::time::UNIX_EPOCH + std::time::Duration::from_secs(secs as u64);
         let date = |p: &str, secs: i64| {
             let f = std::fs::File::open(work.join(p)).unwrap();
-            f.set_times(std::fs::FileTimes::new().set_modified(at(secs)))
-                .unwrap();
+            f.set_times(std::fs::FileTimes::new().set_modified(at(secs))).unwrap();
         };
         for (name, mode) in files {
             std::fs::write(work.join(name), name).unwrap();
@@ -4744,10 +4403,7 @@ pub(crate) mod tests {
         date("d/inner", day_ago - 3600);
         date("d", day_ago - 7200);
         std::fs::set_permissions(work.join("d"), std::fs::Permissions::from_mode(0o750)).unwrap();
-        bsdtar(
-            &work,
-            &["-cf", "../dated.zip", "--format", "zip", "d", "shared.txt"],
-        );
+        bsdtar(&work, &["-cf", "../dated.zip", "--format", "zip", "d", "shared.txt"]);
         let archive = t.path().join("dated.zip");
         let entries = listed(&archive);
         let into = t.path().join("into");
@@ -4758,13 +4414,7 @@ pub(crate) mod tests {
             let e = entries.iter().find(|e| e.path == Path::new(p)).unwrap();
             e.modified.unwrap()
         };
-        for p in [
-            "d",
-            "d/inner",
-            "d/run.sh",
-            "d/inner/locked.txt",
-            "shared.txt",
-        ] {
+        for p in ["d", "d/inner", "d/run.sh", "d/inner/locked.txt", "shared.txt"] {
             let meta = std::fs::metadata(into.join(p)).unwrap();
             assert_eq!(meta.mtime(), listed_at(p), "{p} keeps its listed date");
         }
@@ -4896,21 +4546,12 @@ pub(crate) mod tests {
         let copy = |entries: &[Entry], picked: &str| {
             copy_tree_out(&archive, entries, &[PathBuf::from(picked)], &into, None, &m)
         };
-        assert_eq!(
-            copy(&entries, "gone"),
-            Err("it no longer holds gone.".into())
-        );
+        assert_eq!(copy(&entries, "gone"), Err("it no longer holds gone.".into()));
         let huge = [entry("top.txt", Kind::File, u64::MAX / 2)];
         assert!(copy(&huge, "top.txt").unwrap_err().starts_with("it takes "));
         let short = [entry("top.txt", Kind::File, 2)];
-        assert_eq!(
-            copy(&short, "top.txt"),
-            Err("it holds more than its listing says.".into())
-        );
-        assert!(
-            !into.join("top.txt").exists(),
-            "a refused copy leaves nothing"
-        );
+        assert_eq!(copy(&short, "top.txt"), Err("it holds more than its listing says.".into()));
+        assert!(!into.join("top.txt").exists(), "a refused copy leaves nothing");
         m.cancel();
         assert!(copy(&entries, "docs").is_err(), "a cancelled copy stops");
         assert!(!into.join("docs/a.txt").exists());
@@ -4920,8 +4561,7 @@ pub(crate) mod tests {
     fn job_events(mut job: ArchiveJob, woke: std::sync::mpsc::Receiver<()>) -> Vec<ArchiveEvent> {
         let mut events = Vec::new();
         while !job.is_finished() {
-            woke.recv_timeout(std::time::Duration::from_secs(30))
-                .expect("a wake");
+            woke.recv_timeout(std::time::Duration::from_secs(30)).expect("a wake");
             events.extend(job.poll());
         }
         events
@@ -4978,9 +4618,7 @@ pub(crate) mod tests {
                 | ArchiveEvent::Finished => None,
             })
             .collect();
-        let [top, docs] = &landed[..] else {
-            panic!("{landed:?}")
-        };
+        let [top, docs] = &landed[..] else { panic!("{landed:?}") };
         assert_eq!((top.parent(), docs.parent()), (Some(&*dir), Some(&*dir)));
         let mode = |p: &Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
         assert_eq!((mode(&dir), mode(&base)), (0o700, 0o700));
@@ -5033,10 +4671,7 @@ pub(crate) mod tests {
         assert_eq!(size(), held, "nothing is written while paused");
         assert!(held < 64 << 20, "the file is not out yet");
         m.cancel();
-        assert_eq!(
-            copy.join().unwrap(),
-            Err("the operation was cancelled.".into())
-        );
+        assert_eq!(copy.join().unwrap(), Err("the operation was cancelled.".into()));
         assert!(!into.join("big").exists(), "the part written is removed");
     }
 
@@ -5049,14 +4684,7 @@ pub(crate) mod tests {
         let dir = scratch.path().to_path_buf();
         let picked = vec![PathBuf::from("big")];
         let (wake, woke) = waker();
-        let job = copy_job(
-            (archive, None),
-            entries,
-            picked,
-            (scratch, None),
-            None,
-            wake,
-        );
+        let job = copy_job((archive, None), entries, picked, (scratch, None), None, wake);
         job.meter().set_paused(true);
         for _ in 0..2000 {
             if dir.join("big").exists() {
@@ -5067,10 +4695,7 @@ pub(crate) mod tests {
         assert!(dir.join("big").exists(), "the file is being written");
         job.meter().cancel();
         let events = job_events(job, woke);
-        assert!(
-            matches!(&events[..], [ArchiveEvent::Finished]),
-            "{events:?}"
-        );
+        assert!(matches!(&events[..], [ArchiveEvent::Finished]), "{events:?}");
         until_gone(&dir);
     }
 
@@ -5091,10 +4716,7 @@ pub(crate) mod tests {
         drop(clone);
         assert!(dir.join("docs/a.txt").exists(), "the reader still holds it");
         drop(reader);
-        assert!(
-            !dir.exists(),
-            "the last holder's drop takes it away at once"
-        );
+        assert!(!dir.exists(), "the last holder's drop takes it away at once");
         until_gone(&base.join(format!("{}.gone", dir.file_name().unwrap().display())));
         assert!(
             Scratch::hold_in(&base, &dir.join("docs")).is_none(),
@@ -5112,29 +4734,17 @@ pub(crate) mod tests {
         wrote::finish(&dir).unwrap();
         let reader = Scratch::hold_in(&base, &dir.join("a.txt")).expect("held");
         let day_ago = std::time::SystemTime::now() - std::time::Duration::from_secs(7200);
-        std::fs::File::open(&dir)
-            .unwrap()
-            .set_modified(day_ago)
-            .unwrap();
+        std::fs::File::open(&dir).unwrap().set_modified(day_ago).unwrap();
         owner.hand_over();
         drop(reader);
         assert!(dir.join("a.txt").exists(), "no holder removes it");
         sweep_scratch(&base, 3600).unwrap();
-        assert!(
-            dir.exists(),
-            "its age counts from the hand-over, not its last copy"
-        );
+        assert!(dir.exists(), "its age counts from the hand-over, not its last copy");
         let hour_ago = std::time::SystemTime::now() - std::time::Duration::from_secs(120);
-        std::fs::File::open(&dir)
-            .unwrap()
-            .set_modified(hour_ago)
-            .unwrap();
+        std::fs::File::open(&dir).unwrap().set_modified(hour_ago).unwrap();
         sweep_scratch(&base, 3600).unwrap();
         assert!(dir.exists(), "nor does the sweep of folders nobody holds");
-        std::fs::File::open(&dir)
-            .unwrap()
-            .set_modified(day_ago)
-            .unwrap();
+        std::fs::File::open(&dir).unwrap().set_modified(day_ago).unwrap();
         sweep_scratch(&base, 3600).unwrap();
         assert!(!dir.exists(), "the age sweep takes it");
     }
@@ -5146,9 +4756,7 @@ pub(crate) mod tests {
         let base = t.path().join("archives");
         let archive = pack(t.path());
         let entries = Arc::new(listed(&archive));
-        let top = (entries.iter())
-            .find(|e| e.path == Path::new("top.txt"))
-            .unwrap();
+        let top = (entries.iter()).find(|e| e.path == Path::new("top.txt")).unwrap();
         let opened = scratch_in(&base, 3600, &Store::Cache).unwrap();
         copy_out((&archive, None), top, &opened).unwrap();
         let dragged = Scratch::new_in(&base, &Store::Cache).unwrap();
@@ -5156,10 +4764,7 @@ pub(crate) mod tests {
         let picked = ["top.txt", "docs"].map(PathBuf::from).to_vec();
         let (wake, woke) = waker();
         let to = (dragged.clone(), None);
-        job_events(
-            copy_job((archive, None), entries, picked, to, None, wake),
-            woke,
-        );
+        job_events(copy_job((archive, None), entries, picked, to, None, wake), woke);
         dragged.hand_over();
         assert!(dir.join("docs/a.txt").exists());
         let old = std::time::SystemTime::now() - std::time::Duration::from_secs(7200);
@@ -5208,13 +4813,9 @@ pub(crate) mod tests {
             p
         };
         let firsts: Vec<char> = ('b'..='z').collect();
-        let entries: Vec<Entry> = (firsts.iter())
-            .map(|&c| entry(&chain(c, 1000), Kind::File, 1))
-            .collect();
-        let picked: Vec<PathBuf> = firsts
-            .iter()
-            .map(|c| PathBuf::from(c.to_string()))
-            .collect();
+        let entries: Vec<Entry> =
+            (firsts.iter()).map(|&c| entry(&chain(c, 1000), Kind::File, 1)).collect();
+        let picked: Vec<PathBuf> = firsts.iter().map(|c| PathBuf::from(c.to_string())).collect();
         let plan =
             tree_plan(&entries, &picked, 4000, MAX_ENTRIES, &Meter::default()).expect("planned");
         assert_eq!(
@@ -5223,9 +4824,8 @@ pub(crate) mod tests {
             "each step of each chain once, and the folder itself"
         );
         // 64 KB names, where a plan holding each step's whole path would take 1 GB per entry.
-        let long: Vec<Entry> = (firsts.iter())
-            .map(|&c| entry(&chain(c, 32_000), Kind::File, 1))
-            .collect();
+        let long: Vec<Entry> =
+            (firsts.iter()).map(|&c| entry(&chain(c, 32_000), Kind::File, 1)).collect();
         let into = tempfile::tempdir().unwrap();
         let started = std::time::Instant::now();
         let refused = copy_tree_out(
@@ -5244,15 +4844,10 @@ pub(crate) mod tests {
     #[test]
     fn a_copy_out_plan_stops_at_the_entry_limit() {
         let deep = "/a".repeat(1990);
-        let mut entries: Vec<Entry> = (0..600)
-            .map(|i| entry(&format!("Photos/{i}{deep}/f"), Kind::File, 0))
-            .collect();
+        let mut entries: Vec<Entry> =
+            (0..600).map(|i| entry(&format!("Photos/{i}{deep}/f"), Kind::File, 0)).collect();
         // Refused for its length too, so only a stop at the limit says too many.
-        entries.push(entry(
-            &format!("Photos/{}", "b".repeat(4001)),
-            Kind::File,
-            0,
-        ));
+        entries.push(entry(&format!("Photos/{}", "b".repeat(4001)), Kind::File, 0));
         let picked = [PathBuf::from("Photos")];
         let plan = |n, most| tree_plan(&entries[..n], &picked, 4000, most, &Meter::default());
         // Photos, 0, 1,990 folders and f.
@@ -5285,10 +4880,7 @@ pub(crate) mod tests {
         std::fs::create_dir(&into).unwrap();
         let picked = [PathBuf::from("docs")];
         copy_tree_out(&tar, &entries, &picked, &into, None, &Meter::default()).expect("copied");
-        assert_eq!(
-            std::fs::read_to_string(into.join("docs")).unwrap(),
-            "a file"
-        );
+        assert_eq!(std::fs::read_to_string(into.join("docs")).unwrap(), "a file");
     }
 
     #[test]
@@ -5313,9 +4905,6 @@ pub(crate) mod tests {
         std::fs::create_dir(&beside).unwrap();
         runs();
         let once = copy_tree_out(&archive, &sized, &picked, &beside, Some(&dest), &m);
-        assert!(
-            once.is_err() && !runs().is_empty(),
-            "a put moves it on, so once fits"
-        );
+        assert!(once.is_err() && !runs().is_empty(), "a put moves it on, so once fits");
     }
 }

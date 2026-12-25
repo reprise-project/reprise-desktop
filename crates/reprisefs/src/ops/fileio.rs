@@ -66,13 +66,7 @@ fn sync_stat(dir: std::os::fd::RawFd, path: &Path) {
     let mut st = std::mem::MaybeUninit::<libc::statx>::uninit();
     // SAFETY: `path` is NUL-terminated and `st` has room for the answer, which nothing reads.
     unsafe {
-        libc::statx(
-            dir,
-            path.as_ptr(),
-            flags,
-            libc::STATX_BASIC_STATS,
-            st.as_mut_ptr(),
-        );
+        libc::statx(dir, path.as_ptr(), flags, libc::STATX_BASIC_STATS, st.as_mut_ptr());
     }
 }
 
@@ -91,10 +85,7 @@ fn reopen_held_as(held: OwnedFd, write: bool) -> io::Result<std::fs::File> {
     use std::os::unix::fs::OpenOptionsExt;
     let held = std::fs::File::from(held);
     if !held.metadata()?.is_file() {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidInput,
-            "not a regular file",
-        ));
+        return Err(io::Error::new(io::ErrorKind::InvalidInput, "not a regular file"));
     }
     std::fs::OpenOptions::new()
         .read(true)
@@ -109,10 +100,7 @@ pub(crate) fn read_opened(file: &std::fs::File, max: u64) -> io::Result<Vec<u8>>
     use std::io::Read;
     let meta = file.metadata()?;
     if !meta.is_file() {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidInput,
-            "not a regular file",
-        ));
+        return Err(io::Error::new(io::ErrorKind::InvalidInput, "not a regular file"));
     }
     let too_large = || io::Error::new(io::ErrorKind::FileTooLarge, format!("over {max} bytes"));
     if meta.len() > max {
@@ -223,10 +211,8 @@ pub fn locked_with<T>(path: &Path, f: impl FnOnce() -> T) -> io::Result<T> {
         _ => PathBuf::from("."),
     };
     std::fs::create_dir_all(&dir)?;
-    let name = path
-        .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_else(|| "out".into());
+    let name =
+        path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "out".into());
     let lock = std::fs::File::create(dir.join(format!(".{name}.lock")))?;
     // SAFETY: a valid fd from the open file above; LOCK_EX blocks until the other editor is done.
     if unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_EX) } != 0 {
@@ -307,12 +293,10 @@ pub fn real_path(path: &Path) -> io::Result<PathBuf> {
     match std::fs::canonicalize(path) {
         Err(e) if e.kind() == io::ErrorKind::NotFound => {
             let at = dangling_target(path)?;
-            Ok(
-                match (at.parent().map(std::fs::canonicalize), at.file_name()) {
-                    (Some(Ok(dir)), Some(name)) => dir.join(name),
-                    _ => at,
-                },
-            )
+            Ok(match (at.parent().map(std::fs::canonicalize), at.file_name()) {
+                (Some(Ok(dir)), Some(name)) => dir.join(name),
+                _ => at,
+            })
         }
         found => found,
     }
@@ -434,10 +418,7 @@ fn save(
     }
     let file = meta.is_some_and(|m| m.is_file());
     if file {
-        spot.open(
-            libc::O_WRONLY | libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_NOCTTY,
-            0,
-        )?;
+        spot.open(libc::O_WRONLY | libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_NOCTTY, 0)?;
     }
     #[cfg(test)]
     if let Some(swap) = AFTER_STAT.get() {
@@ -571,9 +552,7 @@ impl Spot {
         if path.starts_with(&root) {
             return Spot::in_document(&root, path);
         }
-        if path
-            .components()
-            .any(|c| c == std::path::Component::ParentDir)
+        if path.components().any(|c| c == std::path::Component::ParentDir)
             && super::lexical(path).starts_with(&root)
         {
             return Err(io::Error::from(io::ErrorKind::PermissionDenied));
@@ -613,9 +592,7 @@ impl Spot {
                 };
                 let mut opened = sub();
                 if make_folders
-                    && opened
-                        .as_ref()
-                        .is_err_and(|e| e.kind() == io::ErrorKind::NotFound)
+                    && opened.as_ref().is_err_and(|e| e.kind() == io::ErrorKind::NotFound)
                 {
                     make_folder(&dir, &name)?;
                     opened = sub();
@@ -631,14 +608,7 @@ impl Spot {
             }
             let at = match open_at(Some(&dir), &name, libc::O_PATH | libc::O_NOFOLLOW, 0) {
                 Err(e) if last && e.kind() == io::ErrorKind::NotFound => {
-                    return Ok(Spot {
-                        dir,
-                        name,
-                        shown: here,
-                        held: None,
-                        meta: None,
-                        linked,
-                    });
+                    return Ok(Spot { dir, name, shown: here, held: None, meta: None, linked });
                 }
                 opened => opened?,
             };
@@ -670,10 +640,7 @@ impl Spot {
             }
             let to = read_link(&at)?;
             linked |= last;
-            for step in Step::all(Path::new(std::ffi::OsStr::from_bytes(&to)))?
-                .into_iter()
-                .rev()
-            {
+            for step in Step::all(Path::new(std::ffi::OsStr::from_bytes(&to)))?.into_iter().rev() {
                 todo.push_front(step);
             }
         }
@@ -705,14 +672,7 @@ impl Spot {
                 (Some(at), Some(meta))
             }
         };
-        Ok(Spot {
-            dir,
-            name,
-            shown: path.to_path_buf(),
-            held,
-            meta,
-            linked: false,
-        })
+        Ok(Spot { dir, name, shown: path.to_path_buf(), held, meta, linked: false })
     }
 
     /// `name` opened with `flags`, never through a link at it when they hold `O_NOFOLLOW`.
@@ -727,12 +687,7 @@ impl Spot {
         mode: Option<std::fs::Permissions>,
     ) -> io::Result<(std::fs::File, Option<std::ffi::CString>)> {
         let first = if mode.is_some() { 0o600 } else { 0o666 };
-        match open_at(
-            Some(&self.dir),
-            c".",
-            libc::O_WRONLY | libc::O_TMPFILE,
-            first,
-        ) {
+        match open_at(Some(&self.dir), c".", libc::O_WRONLY | libc::O_TMPFILE, first) {
             Ok(f) => {
                 if let Some(m) = mode {
                     take_mode(&f, m)?;
@@ -911,14 +866,8 @@ fn open_at(
     use std::os::fd::FromRawFd;
     let dir = dir.map_or(libc::AT_FDCWD, |d| d.as_raw_fd());
     // SAFETY: `name` is NUL-terminated and `dir` is open or AT_FDCWD.
-    let fd = unsafe {
-        libc::openat(
-            dir,
-            name.as_ptr(),
-            flags | libc::O_CLOEXEC,
-            mode as libc::c_uint,
-        )
-    };
+    let fd =
+        unsafe { libc::openat(dir, name.as_ptr(), flags | libc::O_CLOEXEC, mode as libc::c_uint) };
     if fd < 0 {
         return Err(io::Error::last_os_error());
     }
@@ -944,12 +893,7 @@ fn read_link(link: &std::fs::File) -> io::Result<Vec<u8>> {
     // SAFETY: an empty name is the `O_PATH` descriptor's own link (Linux 2.6.39), and `to` holds
     // `to.len()` bytes.
     let n = unsafe {
-        libc::readlinkat(
-            link.as_raw_fd(),
-            c"".as_ptr(),
-            to.as_mut_ptr().cast(),
-            to.len(),
-        )
+        libc::readlinkat(link.as_raw_fd(), c"".as_ptr(), to.as_mut_ptr().cast(), to.len())
     };
     if n < 0 {
         return Err(io::Error::last_os_error());
@@ -1045,10 +989,7 @@ fn rewrite_at(
         return Err(io::Error::from(io::ErrorKind::NotFound).into());
     };
     let f = reopen_held_as(held.try_clone()?.into(), true)?;
-    let (was, now) = (
-        f.metadata()?,
-        spot.open(libc::O_PATH | libc::O_NOFOLLOW, 0)?.metadata()?,
-    );
+    let (was, now) = (f.metadata()?, spot.open(libc::O_PATH | libc::O_NOFOLLOW, 0)?.metadata()?);
     // Another file at the name since the walk: the save may be tried again. The held file keeps
     // its inode number from being reused meanwhile.
     if (was.dev(), was.ino()) != (now.dev(), now.ino()) {
@@ -1177,8 +1118,7 @@ pub(crate) fn copy_meta(
         _ => {}
     }
     let known = |t: io::Result<std::time::SystemTime>| {
-        t.ok()
-            .filter(|&t| gadget.is_none() || t != std::time::UNIX_EPOCH)
+        t.ok().filter(|&t| gadget.is_none() || t != std::time::UNIX_EPOCH)
     };
     let mut times = std::fs::FileTimes::new();
     if let Some(t) = known(from_meta.accessed()) {
@@ -1261,10 +1201,7 @@ fn share_of(name: &std::ffi::OsStr, schemes: &[&str]) -> bool {
 
 /// The process's umask, read from /proc so no thread sees it changed; 077 when unreadable.
 pub fn umask() -> u32 {
-    std::fs::read_to_string("/proc/self/status")
-        .ok()
-        .and_then(|s| umask_in(&s))
-        .unwrap_or(0o077)
+    std::fs::read_to_string("/proc/self/status").ok().and_then(|s| umask_in(&s)).unwrap_or(0o077)
 }
 
 /// The `Umask:` line of /proc/<pid>/status text.
@@ -1411,9 +1348,7 @@ pub(super) fn mounts_for(
     now: Instant,
     read: impl FnOnce() -> Option<Vec<u8>>,
 ) -> Option<Arc<[u8]>> {
-    let mut held = held
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let mut held = held.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     if let Some((at, info)) = held.as_ref()
         && now.saturating_duration_since(*at) < MOUNTS_FRESH
         && crate::places::mount_point_by_id(info, id).is_some()
@@ -1480,22 +1415,14 @@ fn statx(
     // SAFETY: `dir` is open or AT_FDCWD for the call, `path` is NUL-terminated and `st` outlives
     // it.
     let rc = unsafe {
-        libc::statx(
-            dir,
-            path.as_ptr(),
-            flags | libc::AT_STATX_DONT_SYNC,
-            which,
-            &mut st,
-        )
+        libc::statx(dir, path.as_ptr(), flags | libc::AT_STATX_DONT_SYNC, which, &mut st)
     };
     (rc == 0).then_some(st)
 }
 
 /// The mount table [`MOUNTS`] holds, read again when it does not list mount `id`.
 fn mounts_with_id(id: Option<u64>) -> Option<Arc<[u8]>> {
-    mounts_for(&MOUNTS, id?, Instant::now(), || {
-        std::fs::read("/proc/self/mountinfo").ok()
-    })
+    mounts_for(&MOUNTS, id?, Instant::now(), || std::fs::read("/proc/self/mountinfo").ok())
 }
 
 /// Whether `file` is on a drive ([`crate::places::drive_mount_id`]).
@@ -1614,13 +1541,7 @@ fn copy_xattrs_from(src: XattrSource, to: &std::fs::File, from_file: Option<&std
         // SAFETY: the fd is open, `name` is NUL-terminated and `value`
         // is readable for its length.
         unsafe {
-            libc::fsetxattr(
-                to.as_raw_fd(),
-                name.as_ptr(),
-                value.as_ptr().cast(),
-                value.len(),
-                0,
-            )
+            libc::fsetxattr(to.as_raw_fd(), name.as_ptr(), value.as_ptr().cast(), value.len(), 0)
         };
     }
 }

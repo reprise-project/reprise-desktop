@@ -11,11 +11,7 @@ pub(super) fn walk_owned<T: Copy + Eq + std::hash::Hash, S: Copy>(
     mut visit: impl FnMut(T, S) -> S,
 ) {
     let mut seen = std::collections::HashSet::from([root]);
-    let mut stack: Vec<(T, S)> = children(root)
-        .into_iter()
-        .rev()
-        .map(|k| (k, state))
-        .collect();
+    let mut stack: Vec<(T, S)> = children(root).into_iter().rev().map(|k| (k, state)).collect();
     while let Some((w, owner_state)) = stack.pop() {
         if !seen.insert(w) {
             continue;
@@ -157,9 +153,8 @@ impl State {
 
     /// `w` and every window below it in an owner chain, mapped or not.
     pub(crate) fn with_chain_below(&self, w: WindowId) -> Vec<WindowId> {
-        let links: Vec<(WindowId, Handle, Option<Handle>)> = (self.windows.iter())
-            .map(|x| (x.id, x.handle(), x.parent_handle()))
-            .collect();
+        let links: Vec<(WindowId, Handle, Option<Handle>)> =
+            (self.windows.iter()).map(|x| (x.id, x.handle(), x.parent_handle())).collect();
         let handle = |k: WindowId| links.iter().find(|l| l.0 == k).map(|l| l.1.clone());
         let mut all = vec![w];
         walk_owned(
@@ -169,10 +164,7 @@ impl State {
                 let Some(h) = handle(p) else {
                     return Vec::new();
                 };
-                (links.iter())
-                    .filter(|l| l.2.as_ref() == Some(&h))
-                    .map(|l| l.0)
-                    .collect()
+                (links.iter()).filter(|l| l.2.as_ref() == Some(&h)).map(|l| l.0).collect()
             },
             |k, ()| all.push(k),
         );
@@ -209,10 +201,7 @@ impl State {
     /// The newest of [`State::boxes_of`] `w`, whether or not it ever had the keyboard; an X11 menu
     /// or tooltip is none.
     pub(crate) fn newest_box(&self, w: WindowId) -> Option<WindowId> {
-        (self.boxes_of(w))
-            .filter(|d| !d.override_redirect)
-            .max_by_key(|d| d.map_seq)
-            .map(|d| d.id)
+        (self.boxes_of(w)).filter(|d| !d.override_redirect).max_by_key(|d| d.map_seq).map(|d| d.id)
     }
 
     /// The windows `w` owns, directly or not, that can take the keyboard from it: left out is one
@@ -260,11 +249,7 @@ impl State {
         let branch = |c: &[WindowId], other: &[WindowId]| {
             let top = c[c.iter().rposition(|x| !other.contains(x)).unwrap_or(0)];
             let (rank, seq) = (self.prompt_rank(top), self.branch_seq(top));
-            let seq = if rank == PromptRank::Waits {
-                u64::MAX - seq
-            } else {
-                seq
-            };
+            let seq = if rank == PromptRank::Waits { u64::MAX - seq } else { seq };
             (rank, seq)
         };
         let seq = |w| self.win(w).map_or(0, |x| x.map_seq);

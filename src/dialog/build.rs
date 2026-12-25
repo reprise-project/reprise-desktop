@@ -27,12 +27,7 @@ impl TemplateBox {
     fn confirm_delete(text: String) -> TemplateBox {
         TemplateBox {
             badge: true,
-            ..TemplateBox::new(
-                Template::ShellNotice,
-                text,
-                vec![kit_tr!("yes"), kit_tr!("no")],
-                0,
-            )
+            ..TemplateBox::new(Template::ShellNotice, text, vec![kit_tr!("yes"), kit_tr!("no")], 0)
         }
     }
 }
@@ -61,10 +56,7 @@ pub(super) fn message(
     t: TemplateBox,
     answers: Vec<Outcome>,
 ) -> Dialog {
-    let t = TemplateBox {
-        icon: icon.is_some(),
-        ..t
-    };
+    let t = TemplateBox { icon: icon.is_some(), ..t };
     Dialog {
         icon: icon.map(Into::into),
         text: t.text.clone(),
@@ -109,14 +101,7 @@ fn field_box(
 }
 
 pub(super) fn button(label: &str, action: DialogAction, default: bool) -> DialogButton {
-    DialogButton {
-        label: label.into(),
-        action,
-        default,
-        choice: None,
-        enabled: true,
-        tip: None,
-    }
+    DialogButton { label: label.into(), action, default, choice: None, enabled: true, tip: None }
 }
 
 impl Dialog {
@@ -137,10 +122,7 @@ impl Dialog {
         // It opens beside the question that has the keyboard, so the click that takes it over counts.
         form.form.set_armed();
         let style = Style::Form(Box::new(form));
-        Dialog {
-            icon: Some(icon.into()),
-            ..Dialog::new(fields.title(), style, Placement::Center)
-        }
+        Dialog { icon: Some(icon.into()), ..Dialog::new(fields.title(), style, Placement::Center) }
     }
 
     pub fn location_prompt(
@@ -190,10 +172,8 @@ impl Dialog {
     pub fn run(history: &[String]) -> Dialog {
         let items: Vec<&str> = history.iter().map(String::as_str).collect();
         let mut combo = Combo::new(&items, 0, LIST_ROWS);
-        combo.edit = Some(TextEdit::new(
-            history.first().cloned().unwrap_or_default(),
-            !history.is_empty(),
-        ));
+        combo.edit =
+            Some(TextEdit::new(history.first().cloned().unwrap_or_default(), !history.is_empty()));
         let buttons = vec![kit_tr!("ok"), kit_tr!("cancel"), tr!("dlg-run-browse")];
         let field = (tr!("dlg-run-open"), combo, Some(Scope::Shell));
         Dialog {
@@ -243,9 +223,8 @@ impl Dialog {
             if let Some((pc, _)) = f.form.completion_mut() {
                 pc.set_names(names.clone());
             }
-            if let Some(Measured::Template(TemplateBox {
-                field: Some(field), ..
-            })) = &mut f.measured
+            if let Some(Measured::Template(TemplateBox { field: Some(field), .. })) =
+                &mut f.measured
                 && let Some(pc) = &mut field.complete
             {
                 pc.set_names(names);
@@ -256,11 +235,7 @@ impl Dialog {
     pub fn tray_customize(t: TrayCustomize) -> Dialog {
         Dialog {
             help: true,
-            ..Dialog::new(
-                t.words().title(),
-                Style::TrayCustomize(Box::new(t)),
-                Placement::Center,
-            )
+            ..Dialog::new(t.words().title(), Style::TrayCustomize(Box::new(t)), Placement::Center)
         }
     }
 
@@ -293,10 +268,7 @@ impl Dialog {
                 tr!("dlg-confirm-delete-title"),
                 Some("folder-documents"),
                 TemplateBox::confirm_delete(text),
-                vec![
-                    Outcome::HideSystemIcon(place.config_name().into()),
-                    Outcome::Close,
-                ],
+                vec![Outcome::HideSystemIcon(place.config_name().into()), Outcome::Close],
             )
         }
     }
@@ -319,10 +291,7 @@ impl Dialog {
         } else {
             tr!("dlg-icons-restore-files")
         };
-        let no = Outcome::DeleteIcons {
-            hide: Vec::new(),
-            files: files.clone(),
-        };
+        let no = Outcome::DeleteIcons { hide: Vec::new(), files: files.clone() };
         message(
             tr!("dlg-confirm-delete-title"),
             Some("folder"),
@@ -439,11 +408,7 @@ impl Dialog {
             &path,
             open,
             q,
-            Outcome::AllowRun {
-                path: path.clone(),
-                open,
-                shown,
-            },
+            Outcome::AllowRun { path: path.clone(), open, shown },
         )
     }
 
@@ -451,11 +416,7 @@ impl Dialog {
     /// [`Dialog::ask_allow`]'s for one that lacks the execute bit.
     pub fn ask_open_in(documents: super::InImage, q: &reprisefs::program::Question) -> Dialog {
         use reprisefs::program::Asked;
-        let run = |allow| Outcome::OpenIn {
-            open: documents.clone(),
-            allow,
-            how: q.answered(),
-        };
+        let run = |allow| Outcome::OpenIn { open: documents.clone(), allow, how: q.answered() };
         let (image, open) = (&documents.image, Default::default());
         match q.asked {
             Asked::CannotRun { .. } => {
@@ -556,10 +517,7 @@ impl Dialog {
             vec![kit_tr!("yes"), kit_tr!("no")],
             1,
         );
-        let no = Outcome::RetypeName {
-            path: path.clone(),
-            typed,
-        };
+        let no = Outcome::RetypeName { path: path.clone(), typed };
         let answers = vec![Outcome::RenameFile { path, name }, no];
         message(tr!("dlg-edit-rename"), Some("dialog-warning"), t, answers)
     }
@@ -567,12 +525,8 @@ impl Dialog {
     pub fn ask_mount(path: std::path::PathBuf) -> Dialog {
         use reprisefs::udisks::{mount_buttons, mount_text, mount_title};
         let name = path.file_name().unwrap_or_default().to_string_lossy();
-        let t = TemplateBox::new(
-            Template::MessageBox,
-            mount_text(&name),
-            mount_buttons().into(),
-            1,
-        );
+        let t =
+            TemplateBox::new(Template::MessageBox, mount_text(&name), mount_buttons().into(), 1);
         let answers = vec![Outcome::MountImage(path.clone()), Outcome::Close];
         message(mount_title(), Some("dialog-warning"), t, answers)
     }
@@ -582,12 +536,7 @@ impl Dialog {
         let (text, buttons) = reprisefs::appimage::gone_question(&path);
         let t = TemplateBox::new(Template::MessageBox, text, buttons.into(), 1);
         let answers = vec![Outcome::RemoveFromStart(path), Outcome::Close];
-        message(
-            reprisefs::program::ask_title(),
-            Some("dialog-warning"),
-            t,
-            answers,
-        )
+        message(reprisefs::program::ask_title(), Some("dialog-warning"), t, answers)
     }
 
     pub fn file_gone(path: &std::path::Path) -> Dialog {
@@ -608,21 +557,11 @@ impl Dialog {
             reprisefs::apps::Gone::File(file) => {
                 let file = file.file_name().unwrap_or_default().to_string_lossy();
                 let file = reprisefs::names::shown_line(&file, usize::MAX);
-                tr!(
-                    "dlg-pin-file-gone",
-                    name = name.as_str(),
-                    file = file,
-                    pin = pinned
-                )
+                tr!("dlg-pin-file-gone", name = name.as_str(), file = file, pin = pinned)
             }
             reprisefs::apps::Gone::Folder(dir) => {
                 let dir = reprisefs::names::shown_line(&dir.to_string_lossy(), usize::MAX);
-                tr!(
-                    "dlg-pin-folder-gone",
-                    name = name.as_str(),
-                    folder = dir,
-                    pin = pinned
-                )
+                tr!("dlg-pin-folder-gone", name = name.as_str(), folder = dir, pin = pinned)
             }
         };
         Dialog::remove_pin_box(name, text, pin)
@@ -635,24 +574,14 @@ impl Dialog {
         let name = shown_program(name);
         let text = match &pin {
             Pin::Leftovers(left) => {
-                let names: Vec<String> = (left.iter().take(NAMED))
-                    .map(|l| shown_program(&l.name))
-                    .collect();
+                let names: Vec<String> =
+                    (left.iter().take(NAMED)).map(|l| shown_program(&l.name)).collect();
                 let more = left.len() - names.len();
                 let names = reprisekit::controls::msgbox::Message::list(&names, more).text;
-                tr!(
-                    "dlg-pin-wine-left",
-                    name = name.as_str(),
-                    count = left.len(),
-                    names = names
-                )
+                tr!("dlg-pin-wine-left", name = name.as_str(), count = left.len(), names = names)
             }
             Pin::Button(_) | Pin::Icon(_) | Pin::Entry(_) => {
-                tr!(
-                    "dlg-pin-wine-gone",
-                    name = name.as_str(),
-                    pin = pinned(&pin)
-                )
+                tr!("dlg-pin-wine-gone", name = name.as_str(), pin = pinned(&pin))
             }
         };
         Dialog::remove_pin_box(name, text, pin)
@@ -687,12 +616,7 @@ impl Dialog {
             RunButton::labels(&buttons),
             answers.len() - 1,
         );
-        message(
-            reprisefs::program::ask_title(),
-            Some("dialog-warning"),
-            t,
-            answers,
-        )
+        message(reprisefs::program::ask_title(), Some("dialog-warning"), t, answers)
     }
 
     /// A restart target held a power action back (`text`): `go` goes ahead with `again` anyway.
@@ -732,10 +656,7 @@ impl Dialog {
     /// A command line and a desktop entry's `Exec` hold text only, so a program whose name is not
     /// UTF-8 cannot be run from one.
     pub fn not_utf8_program(title: &str, path: &std::path::Path) -> Dialog {
-        Dialog::error(
-            title,
-            tr!("dlg-not-utf8", path = path.display().to_string()),
-        )
+        Dialog::error(title, tr!("dlg-not-utf8", path = path.display().to_string()))
     }
 
     /// Log Off runs the `exit` action and holds the focus.
@@ -764,24 +685,15 @@ impl Dialog {
         let first = if disconnect {
             First::Disconnect
         } else {
-            First::StandBy {
-                live: set(&power.standby),
-                hibernate: set(&power.hibernate),
-            }
+            First::StandBy { live: set(&power.standby), hibernate: set(&power.hibernate) }
         };
         Dialog::welcome(
             Welcome {
                 panel: Panel::turn_off(first),
                 actions: vec![
                     (Choice::Disconnect, DialogAction::Disconnect),
-                    (
-                        Choice::StandBy,
-                        DialogAction::StandBy(power.standby.clone()),
-                    ),
-                    (
-                        Choice::Hibernate,
-                        DialogAction::Hibernate(power.hibernate.clone()),
-                    ),
+                    (Choice::StandBy, DialogAction::StandBy(power.standby.clone())),
+                    (Choice::Hibernate, DialogAction::Hibernate(power.hibernate.clone())),
                     (
                         Choice::TurnOff,
                         DialogAction::EndSession(Goal::TurnOff, power.poweroff.clone()),
@@ -804,19 +716,10 @@ impl Dialog {
         use repriselogin::greeter::PowerAction;
         Dialog::welcome(
             Welcome {
-                panel: Panel::turn_off(First::StandBy {
-                    live: false,
-                    hibernate: false,
-                }),
+                panel: Panel::turn_off(First::StandBy { live: false, hibernate: false }),
                 actions: vec![
-                    (
-                        Choice::TurnOff,
-                        DialogAction::GreeterPower(PowerAction::PowerOff),
-                    ),
-                    (
-                        Choice::Restart,
-                        DialogAction::GreeterPower(PowerAction::Reboot),
-                    ),
+                    (Choice::TurnOff, DialogAction::GreeterPower(PowerAction::PowerOff)),
+                    (Choice::Restart, DialogAction::GreeterPower(PowerAction::Reboot)),
                 ],
                 always_blue: false,
                 updates: false,
@@ -869,8 +772,5 @@ fn shortcut_prompt(
         ..TemplateBox::new(Template::KeyAid, text, buttons, 0)
     };
     let answers = vec![yes, Outcome::Close, Outcome::Spawn(argv)];
-    Dialog {
-        placement: Placement::CenterAs(180),
-        ..message(title, None, t, answers)
-    }
+    Dialog { placement: Placement::CenterAs(180), ..message(title, None, t, answers) }
 }

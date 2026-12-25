@@ -37,16 +37,7 @@ fn text() -> TextRenderer {
 fn glass_lays_out_a_sheet_and_classic_a_balloon() {
     let item = Item::Note(note(1, "Mail"));
     let lay = |t: &Theme| {
-        lay_out(
-            t,
-            &text(),
-            &item,
-            false,
-            Edge::Bottom,
-            SheetShape::Lozenge,
-            false,
-            "now",
-        )
+        lay_out(t, &text(), &item, false, Edge::Bottom, SheetShape::Lozenge, false, "now")
     };
     assert!(matches!(lay(&theme_for(Interface::Glass)), Drawn::Sheet(_)));
     assert!(matches!(lay(&Theme::default()), Drawn::Balloon(_)));
@@ -56,40 +47,23 @@ fn glass_lays_out_a_sheet_and_classic_a_balloon() {
 fn a_lozenge_pane_is_its_footprint_at_the_tree_origin() {
     let t = theme_for(Interface::Glass).scaled(2);
     let item = Item::Note(note(1, "Mail"));
-    let Drawn::Sheet(lay) = lay_out(
-        &t,
-        &text(),
-        &item,
-        false,
-        Edge::Bottom,
-        SheetShape::Lozenge,
-        false,
-        "now",
-    ) else {
+    let Drawn::Sheet(lay) =
+        lay_out(&t, &text(), &item, false, Edge::Bottom, SheetShape::Lozenge, false, "now")
+    else {
         panic!()
     };
     let pane = sheet_glass(&lay, t.look.style().unwrap().notify.as_ref().unwrap(), 2);
     assert_eq!(pane.shapes.len(), 1);
-    assert_eq!(
-        pane.shapes[0].rect,
-        Rect::new(0, 0, 360, lay.footprint.height / 2)
-    );
+    assert_eq!(pane.shapes[0].rect, Rect::new(0, 0, 360, lay.footprint.height / 2));
     assert_eq!(pane.shapes[0].corner.len(), 25);
 }
 
 fn halo_sheet_layout(scale: i32) -> (SheetLayout, NotifyLook) {
     let t = theme_for(Interface::Glass).scaled(scale);
     let item = Item::Note(note(1, "Mail"));
-    let Drawn::Sheet(lay) = lay_out(
-        &t,
-        &text(),
-        &item,
-        false,
-        Edge::Bottom,
-        SheetShape::Halo,
-        false,
-        "now",
-    ) else {
+    let Drawn::Sheet(lay) =
+        lay_out(&t, &text(), &item, false, Edge::Bottom, SheetShape::Halo, false, "now")
+    else {
         panic!()
     };
     (lay, t.look.style().unwrap().notify.unwrap())
@@ -110,38 +84,23 @@ fn the_halo_pane_covers_the_breakout_without_overlap() {
 fn the_halo_pane_is_the_well_top_and_the_sheet_in_logical_px() {
     let (lay, look) = halo_sheet_layout(2);
     let pane = sheet_glass(&lay, &look, 2);
-    let [well, sheet] = &pane.shapes[..] else {
-        panic!("{pane:?}")
-    };
+    let [well, sheet] = &pane.shapes[..] else { panic!("{pane:?}") };
     assert_eq!(
         (well.rect, well.corner.len(), well.square_bottom),
         (Rect::new(9, 0, 50, 25), WELL_CORNER.len(), true)
     );
     assert_eq!(
         (sheet.rect, sheet.corner.len(), sheet.square_bottom),
-        (
-            Rect::new(0, 25, 360, lay.sheet.height / 2),
-            HALO_CORNER.len(),
-            false
-        )
+        (Rect::new(0, 25, 360, lay.sheet.height / 2), HALO_CORNER.len(), false)
     );
 }
 
 #[test]
 fn a_coloured_app_icon_tints_its_sheet_and_a_grey_one_does_not() {
     fn sent(icon: &[IconSource]) -> NoticeIcon<'_> {
-        NoticeIcon {
-            sent: icon,
-            art: None,
-        }
+        NoticeIcon { sent: icon, art: None }
     }
-    let icon = |px: u32| {
-        [IconSource {
-            width: 48,
-            height: 48,
-            pixels: vec![px; 48 * 48],
-        }]
-    };
+    let icon = |px: u32| [IconSource { width: 48, height: 48, pixels: vec![px; 48 * 48] }];
     let glass = theme_for(Interface::Glass);
     assert_eq!(
         sheet_tint(&glass, sent(&icon(0xFFD0_3030)), 2),
@@ -149,18 +108,11 @@ fn a_coloured_app_icon_tints_its_sheet_and_a_grey_one_does_not() {
     );
     assert_eq!(sheet_tint(&glass, sent(&icon(0xFF80_8080)), 1), Some(None));
     assert_eq!(sheet_tint(&glass, sent(&[]), 1), Some(None));
-    assert_eq!(
-        sheet_tint(&Theme::default(), sent(&icon(0xFFD0_3030)), 1),
-        None
-    );
+    assert_eq!(sheet_tint(&Theme::default(), sent(&icon(0xFFD0_3030)), 1), None);
 }
 
 fn red_icon() -> Vec<IconSource> {
-    vec![IconSource {
-        width: 48,
-        height: 48,
-        pixels: vec![0xFFD0_3030; 48 * 48],
-    }]
+    vec![IconSource { width: 48, height: 48, pixels: vec![0xFFD0_3030; 48 * 48] }]
 }
 
 #[test]
@@ -176,17 +128,9 @@ fn a_burst_takes_its_tint_from_its_first_app_icon() {
     join_burst(&mut b, &red, &glass);
     assert_eq!(b.tint, Some(Some(Color::rgb(0xD0, 0x30, 0x30))));
     let mut blue = note(4, "Mail");
-    blue.app_icon = vec![IconSource {
-        width: 48,
-        height: 48,
-        pixels: vec![0xFF30_60D0; 48 * 48],
-    }];
+    blue.app_icon = vec![IconSource { width: 48, height: 48, pixels: vec![0xFF30_60D0; 48 * 48] }];
     join_burst(&mut b, &blue, &glass);
-    assert_eq!(
-        b.tint,
-        Some(Some(Color::rgb(0xD0, 0x30, 0x30))),
-        "the first icon's"
-    );
+    assert_eq!(b.tint, Some(Some(Color::rgb(0xD0, 0x30, 0x30))), "the first icon's");
 }
 
 #[test]
@@ -229,10 +173,7 @@ fn a_tinted_balloon_keeps_its_tint_through_a_reposition_under_glass() {
 #[test]
 fn relative_time_reads_now_then_minutes_then_hours() {
     let s = |n| relative(Duration::from_secs(n));
-    assert_eq!(
-        [s(0), s(59), s(61), s(3601)],
-        ["now", "now", "1 min ago", "1 h ago"]
-    );
+    assert_eq!([s(0), s(59), s(61), s(3601)], ["now", "now", "1 min ago", "1 h ago"]);
 }
 
 fn note(id: u32, app: &str) -> Notification {
@@ -256,17 +197,12 @@ fn a_program_takes_its_resident_news_out_of_the_history_after_the_user_closed_it
         show(&mut h.state, from(id, resident));
         close(&mut h.state, id, REASON_DISMISSED);
         take_back(&mut h.state, id, ":1.8");
-        assert!(
-            h.state.notify.log.get(id).is_some(),
-            "another program's word is nothing"
-        );
+        assert!(h.state.notify.log.get(id).is_some(), "another program's word is nothing");
         if id != 3 {
             take_back(&mut h.state, id, ":1.7");
         }
     }
-    let left: Vec<u32> = (h.state.notify.log.entries.iter())
-        .map(|e| e.n.id)
-        .collect();
+    let left: Vec<u32> = (h.state.notify.log.entries.iter()).map(|e| e.n.id).collect();
     assert_eq!(left, [3, 2], "the first went, the ordinary one stays");
 }
 
@@ -279,20 +215,10 @@ fn a_balloon_with_buttons_counts_down_only_while_the_user_gives_input_after_it_s
     n.actions = vec![("button0".into(), "Open".into())];
     show(&mut h.state, n);
     let b = &h.state.notify.stack[0];
-    assert_eq!(
-        b.clock.due(),
-        None,
-        "input before it showed leaves it waiting"
-    );
-    assert_eq!(
-        b.clock.left(Instant::now()),
-        Some(Duration::from_millis(DEFAULT_MS as u64))
-    );
+    assert_eq!(b.clock.due(), None, "input before it showed leaves it waiting");
+    assert_eq!(b.clock.left(Instant::now()), Some(Duration::from_millis(DEFAULT_MS as u64)));
     input(&mut h.state);
-    assert!(
-        h.state.notify.stack[0].clock.due().is_some(),
-        "input runs it"
-    );
+    assert!(h.state.notify.stack[0].clock.due().is_some(), "input runs it");
     let idle = Instant::now() - INPUT_RUNS - Duration::from_millis(1);
     h.state.notify.last_input = Some(idle);
     h.state.notify.stack[0].shown_at = idle;
@@ -342,10 +268,7 @@ fn a_focused_full_screen_window_holds_balloons_unless_auto_dnd_is_off() {
         if !shown {
             let off = crate::config::Config::parse("[notifications]\nauto_dnd = false\n");
             crate::configwatch::reload(&mut h.state, off.unwrap());
-            assert!(
-                balloon_up(&h.state),
-                "turning auto_dnd off shows the held balloon"
-            );
+            assert!(balloon_up(&h.state), "turning auto_dnd off shows the held balloon");
             assert!(h.state.notify.log.held.is_empty());
         }
     }
@@ -379,10 +302,7 @@ fn a_full_screen_window_on_another_screen_holds_balloons_until_it_goes() {
     assert!(!balloon_up(&h.state), "held while the editor is focused");
     assert_eq!(h.state.notify.log.entries.len(), 1, "listed at once");
     show(&mut h.state, from_tray(2, "reprise-power", true));
-    assert!(
-        matches!(&h.state.notify.stack[..], [b] if b.item.is(2)),
-        "an urgent one shows"
-    );
+    assert!(matches!(&h.state.notify.stack[..], [b] if b.item.is(2)), "an urgent one shows");
     drop_balloon(&mut h.state, 2);
     h.state.set_minimized(full.id, true);
     h.roundtrip(&mut c);
@@ -411,11 +331,7 @@ fn shown_and_queued_notes_are_held_when_fullscreen_starts() {
     assert!(h.state.notify.queue.is_empty(), "the chip counts nothing");
     show(&mut h.state, note(3, "News"));
     let held: Vec<u32> = h.state.notify.log.held.iter().map(|n| n.id).collect();
-    assert_eq!(
-        held,
-        [1, 2, 3],
-        "the shown note leads, the queued one ahead of a newer one"
-    );
+    assert_eq!(held, [1, 2, 3], "the shown note leads, the queued one ahead of a newer one");
     h.state.set_fullscreen(t.id, false);
     h.roundtrip(&mut c);
     suppress_changed(&mut h.state);
@@ -494,9 +410,8 @@ fn a_share_holds_the_shown_balloons_with_their_time_left_and_a_critical_one_stay
         Clock::start(Some(4000), Instant::now() - Duration::from_millis(1000));
     crate::captureborder::set_shared(&mut h.state, true);
     suppress_changed(&mut h.state);
-    let shown: Vec<u32> = (h.state.notify.stack.iter())
-        .filter_map(|b| b.item.note().map(|n| n.id))
-        .collect();
+    let shown: Vec<u32> =
+        (h.state.notify.stack.iter()).filter_map(|b| b.item.note().map(|n| n.id)).collect();
     assert_eq!(shown, [1], "the critical balloon stays");
     let held = &h.state.notify.log.held;
     assert_eq!(held.len(), 1, "the other is held");
@@ -553,25 +468,14 @@ fn over_a_focused_modal_dialog_queued_balloons_wait_and_a_shown_one_updates_in_p
     let mut update = note(1, "App1");
     update.summary = "updated".into();
     show(&mut h.state, update);
-    let summary_of_1 = (h.state.notify.stack.iter()).find_map(|b| {
-        b.item
-            .note()
-            .filter(|n| n.id == 1)
-            .map(|n| n.summary.clone())
-    });
+    let summary_of_1 = (h.state.notify.stack.iter())
+        .find_map(|b| b.item.note().filter(|n| n.id == 1).map(|n| n.summary.clone()));
     assert_eq!(summary_of_1.as_deref(), Some("updated"), "updated in place");
     assert!(h.state.notify.log.held.is_empty());
     close(&mut h.state, 1, REASON_EXPIRED);
-    assert_eq!(
-        h.state.notify.queue.len(),
-        1,
-        "the queued one stays queued over the dialog"
-    );
+    assert_eq!(h.state.notify.queue.len(), 1, "the queued one stays queued over the dialog");
     h.state.focus_window(other.id);
-    assert!(
-        h.state.notify.queue.is_empty(),
-        "it comes up once the dialog loses the focus"
-    );
+    assert!(h.state.notify.queue.is_empty(), "it comes up once the dialog loses the focus");
 }
 
 #[test]
@@ -616,10 +520,7 @@ fn a_critical_note_shows_before_the_normal_ones_queued_ahead_of_it() {
     show(&mut h.state, crit);
     assert!(h.state.notify.stack[0].item.is(1), "a shown balloon stays");
     close(&mut h.state, 1, REASON_DISMISSED);
-    assert!(
-        h.state.notify.stack[0].item.is(3),
-        "the critical one comes next"
-    );
+    assert!(h.state.notify.stack[0].item.is(3), "the critical one comes next");
     close(&mut h.state, 3, REASON_DISMISSED);
     assert!(h.state.notify.stack[0].item.is(2));
 }
@@ -646,11 +547,7 @@ fn a_burst_that_pushes_a_transient_note_out_of_the_queue_closes_it() {
     }
     show(&mut h.state, note(200, "Mail"));
     assert!(
-        h.state
-            .notify
-            .queue
-            .back()
-            .is_some_and(|q| q.burst_of("Mail")),
+        h.state.notify.queue.back().is_some_and(|q| q.burst_of("Mail")),
         "the fourth from Mail queues a burst"
     );
     let closed: Vec<(u32, u32)> = std::iter::from_fn(|| heard.try_recv().ok())
@@ -701,10 +598,7 @@ fn a_note_behind_a_timed_critical_balloon_in_classic_waits_only_for_its_timeout(
     let v = &h.state.notify;
     assert!(v.stack.len() == 1 && v.stack[0].item.is(1));
     assert!(v.queue.len() == 1 && v.queue[0].is(2), "Mail waits");
-    let due = v.stack[0]
-        .clock
-        .due()
-        .expect("the critical balloon times out");
+    let due = v.stack[0].clock.due().expect("the critical balloon times out");
     assert!(due <= Instant::now() + Duration::from_secs(30));
 }
 
@@ -723,11 +617,7 @@ fn a_critical_balloon_steps_aside_only_from_a_full_stack_of_untimed_critical_one
     assert_eq!(yielder(&[(&timed, ago(21))], 1, now), None, "it times out");
     assert_eq!(yielder(&[(&crit, ago(21))], 3, now), None, "a slot is free");
     let glass = [(&crit, ago(25)), (&mail, ago(1)), (&old, ago(60))];
-    assert_eq!(
-        yielder(&glass, 3, now),
-        None,
-        "the normal one frees its slot"
-    );
+    assert_eq!(yielder(&glass, 3, now), None, "the normal one frees its slot");
     let glass = [(&crit, ago(25)), (&old, ago(60)), (&crit, ago(2))];
     assert_eq!(yielder(&glass, 3, now), Some(1), "the one shown longest");
 }
@@ -740,10 +630,7 @@ fn a_critical_balloon_up_20_s_steps_aside_for_the_queue_and_comes_back_after_it(
     crit.urgency = Urgency::Critical;
     show(&mut h.state, crit);
     show(&mut h.state, note(2, "Mail"));
-    assert!(
-        h.state.notify.stack[0].item.is(1),
-        "it holds the screen at first"
-    );
+    assert!(h.state.notify.stack[0].item.is(1), "it holds the screen at first");
     let held = Duration::from_millis(CRITICAL_YIELD_MS as u64);
     let due = h.state.notify.stack[0].clock.due();
     assert!(due.is_some_and(|d| d <= Instant::now() + held), "{due:?}");
@@ -760,10 +647,7 @@ fn a_critical_balloon_up_20_s_steps_aside_for_the_queue_and_comes_back_after_it(
     show(&mut h.state, update);
     let v = &h.state.notify;
     assert!(v.stack.len() == 1 && v.stack[0].item.is(2), "Mail stays up");
-    assert_eq!(
-        v.parked[0].summary, "Battery at 2%",
-        "the parked note takes the update"
-    );
+    assert_eq!(v.parked[0].summary, "Battery at 2%", "the parked note takes the update");
     h.state.notify.stack[0].clock = Clock::start(Some(1), past);
     clock::due(&mut h.state);
     let v = &h.state.notify;
@@ -771,10 +655,7 @@ fn a_critical_balloon_up_20_s_steps_aside_for_the_queue_and_comes_back_after_it(
     assert!(v.parked.is_empty() && v.queue.is_empty());
     h.state.notify.stack[0].up_since = past;
     show(&mut h.state, note(3, "Chat"));
-    assert!(
-        h.state.notify.stack[0].item.is(3),
-        "a later one shows at once"
-    );
+    assert!(h.state.notify.stack[0].item.is(3), "a later one shows at once");
     assert!(drop_balloon(&mut h.state, 1), "a parked one is its own");
     assert!(h.state.notify.parked.is_empty());
 }
@@ -825,10 +706,7 @@ fn an_idle_reply_row_collapses_unless_the_pointer_is_in_the_balloon() {
 
 #[test]
 fn reply_brings_back_its_notifications_draft_focused() {
-    let typed = |t: &str| ReplyField {
-        edit: TextEdit::new(t, false),
-        focused: false,
-    };
+    let typed = |t: &str| ReplyField { edit: TextEdit::new(t, false), focused: false };
     let mut drafts = vec![(1, typed("see you")), (2, typed("ok"))];
     let back = take_draft(&mut drafts, 1);
     assert_eq!((back.edit.text(), back.focused), ("see you", true));
@@ -881,31 +759,20 @@ fn the_switcher_unlights_the_reply_field_until_it_closes_and_a_picked_window_tak
     h.key(ALT, false);
     assert!(!h.state.switcher.is_open());
     h.until("lit again once the switcher closes unpicked", keyed);
-    assert_eq!(
-        selected(&h.state).as_deref(),
-        Some("a"),
-        "the selection waits"
-    );
+    assert_eq!(selected(&h.state).as_deref(), Some("a"), "the selection waits");
 
     h.key(ALT, true);
     h.key(TAB, true);
     h.key(TAB, false);
     h.key(ALT, false);
     assert!(h.state.focused.is_some(), "the release picks a window");
-    assert!(
-        !reply_focused(&h.state),
-        "the picked window takes the keyboard"
-    );
+    assert!(!reply_focused(&h.state), "the picked window takes the keyboard");
     h.until("drawn unlit under the window", |s| !keyed(s));
     h.key(B, true);
     h.key(B, false);
     let v = &h.state.notify;
     let typed = (replying(v).and_then(|i| v.stack[i].reply.as_ref())).map(|r| r.edit.text());
-    assert_eq!(
-        typed,
-        Some("a"),
-        "the reply row stays open, its text untouched"
-    );
+    assert_eq!(typed, Some("a"), "the reply row stays open, its text untouched");
 }
 
 #[test]
@@ -939,24 +806,14 @@ fn super_tab_opens_the_3d_switcher_over_the_reply_field_and_its_pick_takes_the_k
     h.key(SUPER, true);
     h.key(TAB, true);
     h.key(TAB, false);
-    assert!(
-        h.state.switcher.stack.is_some(),
-        "Super+Tab opens the stack"
-    );
-    assert_eq!(
-        typed(&h.state).as_deref(),
-        Some("a"),
-        "the Tab is not typed"
-    );
+    assert!(h.state.switcher.stack.is_some(), "Super+Tab opens the stack");
+    assert_eq!(typed(&h.state).as_deref(), Some("a"), "the Tab is not typed");
     h.until("drawn unlit under the stack", |s| !keyed(s));
     h.key(ESC, true);
     h.key(ESC, false);
     h.key(SUPER, false);
     assert!(h.state.switcher.stack.is_none());
-    assert!(
-        reply_focused(&h.state),
-        "Escape leaves the row open and focused"
-    );
+    assert!(reply_focused(&h.state), "Escape leaves the row open and focused");
     h.until("lit again once the stack closes unpicked", keyed);
 
     h.key(SUPER, true);
@@ -966,20 +823,13 @@ fn super_tab_opens_the_3d_switcher_over_the_reply_field_and_its_pick_takes_the_k
     h.until("the stack shows", shown);
     h.key(SUPER, false);
     assert!(h.state.focused.is_some(), "the release picks a window");
-    assert!(
-        !reply_focused(&h.state),
-        "the picked window takes the keyboard"
-    );
+    assert!(!reply_focused(&h.state), "the picked window takes the keyboard");
     h.until("drawn unlit under the window", |s| !keyed(s));
     h.key(B, true);
     h.key(B, false);
     let v = &h.state.notify;
     let text = (replying(v).and_then(|i| v.stack[i].reply.as_ref())).map(|r| r.edit.text());
-    assert_eq!(
-        text,
-        Some("a"),
-        "the reply row stays open, its text untouched"
-    );
+    assert_eq!(text, Some("a"), "the reply row stays open, its text untouched");
 }
 
 #[test]
@@ -1006,22 +856,14 @@ fn a_window_mapping_with_the_focus_takes_the_keyboard_from_the_reply_field() {
 
     let dialog = h.map_toplevel(&mut c, "test.a", 200, 100);
     h.dispatch();
-    assert_eq!(
-        h.state.focused,
-        Some(dialog.id),
-        "the focused program's window takes the focus"
-    );
+    assert_eq!(h.state.focused, Some(dialog.id), "the focused program's window takes the focus");
     assert!(!reply_focused(&h.state), "and the keyboard");
     h.until("drawn unlit under the window", |s| !keyed(s));
     h.key(B, true);
     h.key(B, false);
     let v = &h.state.notify;
     let text = (replying(v).and_then(|i| v.stack[i].reply.as_ref())).map(|r| r.edit.text());
-    assert_eq!(
-        text,
-        Some("a"),
-        "the reply row stays open, its text untouched"
-    );
+    assert_eq!(text, Some("a"), "the reply row stays open, its text untouched");
 }
 
 fn reply_note(id: u32, app: &str) -> Notification {
@@ -1072,10 +914,7 @@ fn a_reply_queued_behind_a_balloon_opens_its_field_and_sends_once_shown() {
     assert!(h.state.notify.queue.front().is_some_and(|q| q.is(2)));
     close(&mut h.state, 1, REASON_DISMISSED);
     h.until("the reply note shows", |s| {
-        s.notify
-            .stack
-            .first()
-            .is_some_and(|b| b.item.is(2) && b.drawn.is_some())
+        s.notify.stack.first().is_some_and(|b| b.item.is(2) && b.drawn.is_some())
     });
     let (x, y) = button_spot(&h.state.notify, 0, 0);
     h.click(x, y);
@@ -1108,18 +947,10 @@ fn a_classic_balloon_under_the_pointer_keeps_its_time_left_until_the_pointer_lea
     let mut h = crate::harness::Harness::new();
     h.output("TEST-1", 1024, 768);
     show(&mut h.state, note(1, "Mail"));
-    h.until("the balloon is drawn", |s| {
-        s.notify.stack.first().is_some_and(|b| b.drawn.is_some())
-    });
-    assert_eq!(
-        timeout_ms(h.state.notify.stack[0].item.note().unwrap()),
-        Some(DEFAULT_MS)
-    );
+    h.until("the balloon is drawn", |s| s.notify.stack.first().is_some_and(|b| b.drawn.is_some()));
+    assert_eq!(timeout_ms(h.state.notify.stack[0].item.note().unwrap()), Some(DEFAULT_MS));
     let b = &h.state.notify.stack[0];
-    let (r, (x, y)) = (
-        b.drawn.as_ref().unwrap().parts().body,
-        b.hit_at(Instant::now()),
-    );
+    let (r, (x, y)) = (b.drawn.as_ref().unwrap().parts().body, b.hit_at(Instant::now()));
     let at = |o: i32, p: i32, len: i32| f64::from(o + (p + len / 2) / b.target.scale());
     let (cx, cy) = (at(x, r.x, r.width), at(y, r.y, r.height));
     h.pointer_to(cx, cy);
@@ -1174,10 +1005,7 @@ fn the_fourth_from_one_program_in_the_window_bursts() {
     for s in [12, 13, 14] {
         r.arrived("Mail", at(s));
     }
-    assert!(
-        r.arrived("Mail", at(15)),
-        "a flood keeps the last four, still in the window"
-    );
+    assert!(r.arrived("Mail", at(15)), "a flood keeps the last four, still in the window");
 }
 
 #[test]
@@ -1196,15 +1024,11 @@ fn programs_with_no_arrival_in_the_window_are_forgotten() {
 
 #[test]
 fn a_burst_takes_its_programs_queued_balloons() {
-    let mut q: VecDeque<Item> = [
-        note(1, "Chat"),
-        note(2, "Mail"),
-        note(3, "Chat"),
-        note(4, "Mail"),
-    ]
-    .into_iter()
-    .map(Item::Note)
-    .collect();
+    let mut q: VecDeque<Item> =
+        [note(1, "Chat"), note(2, "Mail"), note(3, "Chat"), note(4, "Mail")]
+            .into_iter()
+            .map(Item::Note)
+            .collect();
     let (taken, at) = take_queued(&mut q, "Mail");
     assert_eq!(taken.iter().map(|n| n.id).collect::<Vec<_>>(), [2, 4]);
     assert_eq!(at, Some(1));
@@ -1241,11 +1065,7 @@ fn a_burst_counts_and_lists_its_newest() {
 
 #[test]
 fn a_burst_keeps_the_first_app_icon_and_has_no_picture() {
-    let src = |w: u32| IconSource {
-        width: w,
-        height: w,
-        pixels: vec![0; (w * w) as usize],
-    };
+    let src = |w: u32| IconSource { width: w, height: w, pixels: vec![0; (w * w) as usize] };
     let mut first = note(1, "Mail");
     first.image = vec![src(32)];
     let mut second = note(2, "Mail");
@@ -1256,11 +1076,7 @@ fn a_burst_keeps_the_first_app_icon_and_has_no_picture() {
     b.add(&second);
     let item = Item::Burst(b);
     assert_eq!(item.app_icon().sent[0].width, 16);
-    assert_eq!(
-        item.icon().sent[0].width,
-        32,
-        "Classic draws the first picture"
-    );
+    assert_eq!(item.icon().sent[0].width, 32, "Classic draws the first picture");
     assert!(item.image().is_empty());
 }
 
@@ -1302,17 +1118,10 @@ fn a_critical_note_jumps_the_queue_once_per_program_at_a_time() {
     }
     let came = fill(0, 5, &mut q);
     let ids: Vec<u32> = came.iter().filter_map(|i| i.note().map(|n| n.id)).collect();
-    assert_eq!(
-        ids,
-        [6, 8, 7, 4, 5],
-        "Power's second moves up once its first is out"
-    );
+    assert_eq!(ids, [6, 8, 7, 4, 5], "Power's second moves up once its first is out");
     enqueue(&mut q, Item::Note(note(10, "Mail")));
     enqueue(&mut q, critical(9, "Power"));
-    assert!(
-        q[0].is(9),
-        "with none of its own ahead, Power's next jumps again"
-    );
+    assert!(q[0].is(9), "with none of its own ahead, Power's next jumps again");
 }
 
 fn queued_ids(q: &VecDeque<Item>) -> Vec<u32> {
@@ -1373,10 +1182,7 @@ fn over_a_modal_dialog_a_critical_note_comes_before_a_transient_one() {
     assert!(came.len() == 1 && came[0].is(6));
     let came = fill_over_modal(0, 1, &mut q);
     assert!(came.len() == 1 && came[0].is(5));
-    assert!(
-        fill_over_modal(0, 1, &mut q).is_empty(),
-        "a normal note waits"
-    );
+    assert!(fill_over_modal(0, 1, &mut q).is_empty(), "a normal note waits");
 }
 
 #[test]
@@ -1405,10 +1211,7 @@ fn a_critical_clock_never_runs() {
 #[test]
 fn the_chip_counts_the_queue() {
     use reprisekit::controls::notifysheet::chip_label;
-    assert_eq!(
-        (chip_count(5, 3), chip_count(0, 3), chip_count(5, 1)),
-        (Some(5), None, None)
-    );
+    assert_eq!((chip_count(5, 3), chip_count(0, 3), chip_count(5, 1)), (Some(5), None, None));
     assert_eq!(chip_label(5), "+5 more");
 }
 
@@ -1427,10 +1230,7 @@ fn a_burst_takes_every_same_app_sheet_but_a_reply() {
         Item::Note(note(3, "Mail")),
         Item::Note(note(4, "Mail")),
     );
-    assert_eq!(
-        fold_from(&[(&a, false), (&b, false), (&c, true), (&d, false)], "Mail"),
-        vec![0, 3]
-    );
+    assert_eq!(fold_from(&[(&a, false), (&b, false), (&c, true), (&d, false)], "Mail"), vec![0, 3]);
 }
 
 fn balloon(scene: &mut crate::compositor::DeskScene, id: u32) -> Balloon {
@@ -1474,39 +1274,16 @@ fn warm_layers(b: &Balloon) -> (Option<WarmLayers>, impl Fn(&mut Balloon) -> boo
 /// A warm job for `b`'s Droplet, and whether `b` would still send it.
 fn warm_job(b: &Balloon) -> (WarmJob, impl Fn(&mut Balloon) -> bool + use<>) {
     let (theme, text) = (theme_for(Interface::Glass), text());
-    let ends = droplet_ends(
-        &theme,
-        &text,
-        &b.item,
-        false,
-        Edge::Bottom,
-        SheetShape::Droplet,
-        "now",
-    );
+    let ends =
+        droplet_ends(&theme, &text, &b.item, false, Edge::Bottom, SheetShape::Droplet, "now");
     let [shut, open] = ends.unwrap();
     let icons = SheetIcons::default();
     let job = SheetOpening::default()
-        .warm_job(
-            &SheetGlass::default(),
-            &theme,
-            &shut,
-            &open,
-            icons,
-            None,
-            true,
-        )
+        .warm_job(&SheetGlass::default(), &theme, &shut, &open, icons, None, true)
         .unwrap();
     let wants = move |b: &mut Balloon| {
         b.opening
-            .warm_job(
-                &b.glass,
-                &theme,
-                &shut,
-                &open,
-                SheetIcons::default(),
-                None,
-                true,
-            )
+            .warm_job(&b.glass, &theme, &shut, &open, SheetIcons::default(), None, true)
             .is_some()
     };
     (job, wants)
@@ -1535,10 +1312,7 @@ fn a_fonts_redraw_drops_the_opening_layers_and_the_job_out_for_them() {
     let (out, _) = warm_layers(&stack[0]);
     forget_openings(&mut stack);
     assert!(wants(&mut stack[0]), "the layers went");
-    assert!(
-        !land_warm(&mut stack, 1, 1, out),
-        "a job sent before is dropped"
-    );
+    assert!(!land_warm(&mut stack, 1, 1, out), "a job sent before is dropped");
 }
 
 #[test]
@@ -1571,24 +1345,12 @@ fn a_switch_away_from_droplets_frees_the_layers_and_glass_the_new_look_leaves_un
         );
         (built, b.opening.builds(), b.glass.builds())
     };
-    assert_eq!(
-        warm(&mut stack[0], true),
-        (true, 1, 2),
-        "layers and the lit ends"
-    );
+    assert_eq!(warm(&mut stack[0], true), (true, 1, 2), "layers and the lit ends");
     assert_eq!(warm(&mut stack[0], false), (true, 2, 4), "the plain ends");
     shed(&mut stack, true, true);
-    assert_eq!(
-        warm(&mut stack[0], true),
-        (false, 2, 4),
-        "Droplets keep both"
-    );
+    assert_eq!(warm(&mut stack[0], true), (false, 2, 4), "Droplets keep both");
     shed(&mut stack, true, false);
-    assert_eq!(
-        warm(&mut stack[0], true),
-        (true, 1, 4),
-        "the layers went; sheets keep their glass"
-    );
+    assert_eq!(warm(&mut stack[0], true), (true, 1, 4), "the layers went; sheets keep their glass");
     shed(&mut stack, false, false);
     assert_eq!(warm(&mut stack[0], true), (true, 1, 2), "both went");
 }
@@ -1600,14 +1362,8 @@ fn a_warm_job_that_panics_is_landed_as_none_and_not_sent_again() {
     let (tx, jobs) = std::sync::mpsc::channel();
     for serial in [1, 2] {
         let job = warm_job(&stack[0]).0;
-        tx.send(WarmSend {
-            serial,
-            generation: 1,
-            fonts_landed: 0,
-            target: Target::plain(1),
-            job,
-        })
-        .unwrap();
+        tx.send(WarmSend { serial, generation: 1, fonts_landed: 0, target: Target::plain(1), job })
+            .unwrap();
     }
     drop(tx);
     let calls = std::cell::Cell::new(0);
@@ -1628,25 +1384,15 @@ fn a_warm_job_that_panics_is_landed_as_none_and_not_sent_again() {
     );
     let mut landed = landed.into_inner();
     let ok: Vec<_> = landed.iter().map(|(s, _, b)| (*s, b.is_some())).collect();
-    assert_eq!(
-        ok,
-        [(1, false), (2, true)],
-        "the painter outlives the panic"
-    );
+    assert_eq!(ok, [(1, false), (2, true)], "the painter outlives the panic");
     let (_, wants) = warm_job(&stack[0]);
     stack[0].warm_gen = 1;
     assert!(wants(&mut stack[0]), "the job is out");
     let (serial, generation, built) = landed.remove(0);
     assert!(!land_warm(&mut stack, serial, generation, built));
-    assert!(
-        !wants(&mut stack[0]),
-        "its content paints in frame from now on"
-    );
+    assert!(!wants(&mut stack[0]), "its content paints in frame from now on");
     forget_openings(&mut stack);
-    assert!(
-        !wants(&mut stack[0]),
-        "a fonts redraw does not send it again"
-    );
+    assert!(!wants(&mut stack[0]), "a fonts redraw does not send it again");
 }
 
 #[test]
@@ -1688,10 +1434,7 @@ fn sheets_at(scene: &mut crate::compositor::DeskScene) -> (NotifyView, i32) {
         b.at = (100, 600 - i as i32 * pitch);
         b.drawn = Some(d);
     }
-    let v = NotifyView {
-        stack,
-        ..NotifyView::default()
-    };
+    let v = NotifyView { stack, ..NotifyView::default() };
     (v, pitch)
 }
 
@@ -1699,19 +1442,14 @@ fn sheets_at(scene: &mut crate::compositor::DeskScene) -> (NotifyView, i32) {
 fn a_lit_icon_button_tips_its_actions_label_and_a_labelled_one_none() {
     let mut scene = crate::compositor::DeskScene::new();
     let mut b = balloon(&mut scene, 4);
-    let Item::Note(n) = &mut b.item else {
-        unreachable!()
-    };
+    let Item::Note(n) = &mut b.item else { unreachable!() };
     n.actions = vec![
         ("default".into(), "Open".into()),
         ("archive".into(), "Archive".into()),
         ("reply".into(), "Reply".into()),
     ];
     n.action_icons.insert("archive".into(), red_icon());
-    let mut v = NotifyView {
-        stack: vec![b],
-        ..NotifyView::default()
-    };
+    let mut v = NotifyView { stack: vec![b], ..NotifyView::default() };
     v.stack[0].hot = Some(NotifyHit::Button(0));
     assert_eq!(icon_tip(&v), Some((4, 0, "Archive".to_string())));
     v.stack[0].hot = Some(NotifyHit::Button(1));
@@ -1744,10 +1482,7 @@ fn a_sheet_sliding_into_a_closed_slot_keeps_the_stack_held() {
     v.stack[1].at.1 += pitch;
     v.stack[1].motion.slide_by(-f64::from(pitch), now, 250);
     assert!(!hold_at(&mut v, x, y, now));
-    assert!(
-        hovered(&v),
-        "held while the older sheet slides under the pointer"
-    );
+    assert!(hovered(&v), "held while the older sheet slides under the pointer");
 }
 
 #[test]
@@ -1756,10 +1491,7 @@ fn a_halo_breakout_holds_the_stack_and_the_corner_beside_it_does_not() {
     let mut b = balloon(&mut scene, 1);
     b.at = (100, 600);
     b.drawn = Some(Drawn::Sheet(halo_sheet_layout(1).0));
-    let mut v = NotifyView {
-        stack: vec![b],
-        ..NotifyView::default()
-    };
+    let mut v = NotifyView { stack: vec![b], ..NotifyView::default() };
     let now = Instant::now();
     let (well, beside) = ((130.0, 610.0), (400.0, 610.0));
     point_at(&mut v, well.0, well.1, true, now);
@@ -1784,10 +1516,7 @@ fn a_sheet_sliding_away_from_a_still_pointer_lets_the_stack_go_once_settled() {
     assert!(!hold_at(&mut v, x, y, now));
     assert!(hovered(&v), "held while a sheet is drawn under the pointer");
     assert!(hold_at(&mut v, x, y, now + Duration::from_millis(300)));
-    assert!(
-        !hovered(&v),
-        "let go once the sheets settle clear of the pointer"
-    );
+    assert!(!hovered(&v), "let go once the sheets settle clear of the pointer");
 }
 
 #[test]
@@ -1814,10 +1543,7 @@ fn close_spot(v: &NotifyView, i: usize) -> (f64, f64) {
     let b = &v.stack[i];
     let d = b.drawn.as_ref().unwrap();
     let (c, (ox, oy)) = (d.parts().close, d.origin());
-    (
-        f64::from(b.at.0 + c.x - ox + 2),
-        f64::from(b.at.1 + c.y - oy + 2),
-    )
+    (f64::from(b.at.0 + c.x - ox + 2), f64::from(b.at.1 + c.y - oy + 2))
 }
 
 /// The newest sheet closes: the others ease down a slot over 250 ms.
@@ -1835,18 +1561,9 @@ fn a_step_before_a_slide_ends_runs_once_more_to_re_check_the_pointer() {
     let (mut v, pitch) = sheets_at(&mut scene);
     let now = Instant::now();
     close_newest(&mut v, pitch, now);
-    let (step, later) = (
-        now + Duration::from_millis(249),
-        now + Duration::from_millis(251),
-    );
-    assert!(
-        keeps_stepping(&v, still(&v, step), later),
-        "settled after the step began"
-    );
-    assert!(
-        !keeps_stepping(&v, still(&v, later), later),
-        "the next step ends it"
-    );
+    let (step, later) = (now + Duration::from_millis(249), now + Duration::from_millis(251));
+    assert!(keeps_stepping(&v, still(&v, step), later), "settled after the step began");
+    assert!(!keeps_stepping(&v, still(&v, later), later), "the next step ends it");
 }
 
 #[test]
@@ -1858,11 +1575,7 @@ fn a_sheet_slid_out_from_under_a_still_pointer_loses_its_lit_close() {
     point_at(&mut v, x, y, true, now);
     assert_eq!(v.stack[1].hot, Some(NotifyHit::Close));
     close_newest(&mut v, pitch, now);
-    assert_eq!(
-        rest_point(&mut v, x, y, true, now),
-        None,
-        "kept while sliding"
-    );
+    assert_eq!(rest_point(&mut v, x, y, true, now), None, "kept while sliding");
     let settled = now + Duration::from_millis(300);
     assert_eq!(rest_point(&mut v, x, y, true, settled), Some((true, false)));
     assert_eq!(v.stack[0].hot, None, "the sheet slid away is dark");
@@ -1944,18 +1657,12 @@ fn a_droplet_opening_under_a_still_pointer_stays_open_once_its_neighbours_move()
     let now = Instant::now();
     let settled = now + Duration::from_millis(300);
     let mut tried = 0;
-    for (lx, ly) in (0..w)
-        .step_by(3)
-        .flat_map(|lx| (0..h).step_by(3).map(move |ly| (lx, ly)))
-    {
+    for (lx, ly) in (0..w).step_by(3).flat_map(|lx| (0..h).step_by(3).map(move |ly| (lx, ly))) {
         if d.hit(lx, ly).is_none() {
             continue;
         }
         tried += 1;
-        let (x, y) = (
-            f64::from(at.0 + lx - ox) + 0.5,
-            f64::from(at.1 + ly - oy) + 0.5,
-        );
+        let (x, y) = (f64::from(at.0 + lx - ox) + 0.5, f64::from(at.1 + ly - oy) + 0.5);
         place(&mut v, &shut);
         for b in &mut v.stack {
             b.motion = Motion::settled_at(now);
@@ -1965,10 +1672,7 @@ fn a_droplet_opening_under_a_still_pointer_stays_open_once_its_neighbours_move()
         assert_eq!(v.stack[1].motion.open.target(), 1.0, "opens at ({x}, {y})");
         place(&mut v, &open);
         assert!(rest_point(&mut v, x, y, true, settled).is_some());
-        assert!(
-            !aim_stack(&mut v.stack, &e, settled),
-            "nothing turns at ({x}, {y})"
-        );
+        assert!(!aim_stack(&mut v.stack, &e, settled), "nothing turns at ({x}, {y})");
         assert!(v.stack[1].pointer_in, "still on it at ({x}, {y})");
     }
     assert!(tried > 100, "{tried} points on the shut sheet");
@@ -1978,11 +1682,7 @@ fn a_droplet_opening_under_a_still_pointer_stays_open_once_its_neighbours_move()
 fn a_picture_beside_the_slot_leaves_the_slot_to_the_stock_icon() {
     let theme = theme_for(Interface::Glass);
     let mut n = note(1, "Music");
-    n.image = vec![IconSource {
-        width: 48,
-        height: 48,
-        pixels: vec![0xFF00_00FF; 48 * 48],
-    }];
+    n.image = vec![IconSource { width: 48, height: 48, pixels: vec![0xFF00_00FF; 48 * 48] }];
     let lay = |shape| match lay_out(
         &theme,
         &text(),
@@ -2012,26 +1712,13 @@ fn a_droplet_opening_under_a_still_pointer_keeps_the_stack_held() {
         n.body = "Lunch at noon? The usual place by the river. Bring the photos.".into();
     }
     let lay = |t| {
-        lay_out_open(
-            &theme,
-            &text(),
-            &b.item,
-            false,
-            Edge::Bottom,
-            SheetShape::Droplet,
-            "now",
-            t,
-        )
-        .0
+        lay_out_open(&theme, &text(), &b.item, false, Edge::Bottom, SheetShape::Droplet, "now", t).0
     };
     let (shut, half) = (lay(0.0), lay(0.5));
     let bottom = 1000;
     b.at = (1550, bottom - shut.footprint().1);
     b.drawn = Some(shut);
-    let mut v = NotifyView {
-        stack: vec![b],
-        ..NotifyView::default()
-    };
+    let mut v = NotifyView { stack: vec![b], ..NotifyView::default() };
     let (x, y) = (1700.0, f64::from(bottom - 10));
     let now = Instant::now();
     point_at(&mut v, x, y, true, now);
@@ -2039,10 +1726,7 @@ fn a_droplet_opening_under_a_still_pointer_keeps_the_stack_held() {
     v.stack[0].drawn = Some(half);
     assert!(!hold_at(&mut v, x, y, now));
     assert!(hovered(&v), "held while the sheet grows away from the bar");
-    assert!(matches!(
-        press_target(&mut v, x, y, now),
-        Some((0, _, NotifyHit::Body, _))
-    ));
+    assert!(matches!(press_target(&mut v, x, y, now), Some((0, _, NotifyHit::Body, _))));
 }
 
 #[test]
@@ -2053,10 +1737,7 @@ fn a_close_press_on_an_opening_droplet_is_taken() {
     let began = now - Duration::from_millis(100);
     v.stack[0].motion.open = Tween::new(0.0, 1.0, began, 250, Ease::OutCubic);
     let (x, y) = close_spot(&v, 0);
-    assert!(matches!(
-        press_target(&mut v, x, y, now),
-        Some((0, _, NotifyHit::Close, _))
-    ));
+    assert!(matches!(press_target(&mut v, x, y, now), Some((0, _, NotifyHit::Close, _))));
 }
 
 #[test]
@@ -2087,24 +1768,15 @@ fn a_close_press_on_a_sliding_sheet_is_ignored_and_its_body_still_takes_one() {
     let (mut v, _) = sheets_at(&mut scene);
     let now = Instant::now();
     let (x, y) = close_spot(&v, 0);
-    assert!(matches!(
-        press_target(&mut v, x, y, now),
-        Some((0, _, NotifyHit::Close, _))
-    ));
+    assert!(matches!(press_target(&mut v, x, y, now), Some((0, _, NotifyHit::Close, _))));
     v.stack[0].motion.slide_by(-10.0, now, 250);
     let y = y - 10.0;
     assert!(press_target(&mut v, x, y, now).is_none());
-    assert!(matches!(
-        press_target(&mut v, 200.0, y + 20.0, now),
-        Some((0, _, NotifyHit::Body, _))
-    ));
+    assert!(matches!(press_target(&mut v, 200.0, y + 20.0, now), Some((0, _, NotifyHit::Body, _))));
 }
 
 fn ids(items: &[Item]) -> Vec<u32> {
-    items
-        .iter()
-        .filter_map(|i| i.note().map(|n| n.id))
-        .collect()
+    items.iter().filter_map(|i| i.note().map(|n| n.id)).collect()
 }
 
 #[test]
@@ -2141,23 +1813,12 @@ fn a_replace_redraws_in_its_slot_and_leaves_the_others() {
     let mut n = note(2, "Mail");
     n.summary = "edited".into();
     renew(&mut stack[1], n, 9, None);
-    let ids: Vec<u32> = stack
-        .iter()
-        .filter_map(|b| b.item.note())
-        .map(|n| n.id)
-        .collect();
+    let ids: Vec<u32> = stack.iter().filter_map(|b| b.item.note()).map(|n| n.id).collect();
     assert_eq!(ids, [1, 2, 3]);
-    assert_eq!(
-        stack.iter().map(|b| b.tree).collect::<Vec<_>>(),
-        trees,
-        "same trees, no arrival"
-    );
+    assert_eq!(stack.iter().map(|b| b.tree).collect::<Vec<_>>(), trees, "same trees, no arrival");
     assert_eq!(stack[1].item.note().unwrap().summary, "edited");
     assert_eq!(stack[1].serial, 9);
-    assert!(
-        stack[1].shown_at.elapsed() < Duration::from_secs(60),
-        "its age starts over"
-    );
+    assert!(stack[1].shown_at.elapsed() < Duration::from_secs(60), "its age starts over");
     assert_eq!((stack[0].serial, stack[2].serial), (1, 3));
 }
 
@@ -2186,10 +1847,7 @@ fn glass_effects() -> EffectsConfig {
 #[test]
 fn with_window_animations_off_sheets_appear_settled() {
     let t0 = Instant::now();
-    let off = EffectsConfig {
-        window_animation: false,
-        ..glass_effects()
-    };
+    let off = EffectsConfig { window_animation: false, ..glass_effects() };
     let m = Motion::arrive(&off, t0);
     assert!(m.settled(t0));
     assert_eq!(m.k.value(t0), 1.0);
@@ -2246,23 +1904,9 @@ fn a_repaint_in_the_same_slot_starts_no_slide_and_no_step() {
     let mut scene = crate::compositor::DeskScene::new();
     let mut v = NotifyView::default();
     v.stack.push(balloon(&mut scene, 1));
-    follow_slot(
-        &mut v.stack[0].motion,
-        (400, 100),
-        (400, 100),
-        false,
-        t0,
-        250,
-    );
+    follow_slot(&mut v.stack[0].motion, (400, 100), (400, 100), false, t0, 250);
     assert!(still(&v, t0), "settled, so nothing steps");
-    follow_slot(
-        &mut v.stack[0].motion,
-        (400, 100),
-        (296, 100),
-        false,
-        t0,
-        250,
-    );
+    follow_slot(&mut v.stack[0].motion, (400, 100), (296, 100), false, t0, 250);
     assert!(!still(&v, t0));
     assert_eq!(v.stack[0].motion.offset(t0), 104.0);
 }
@@ -2283,11 +1927,7 @@ fn a_sheet_growing_in_place_keeps_its_anchored_edge_still() {
 #[test]
 fn a_hovered_droplet_opens_and_a_replying_one_stays_open() {
     assert_eq!(
-        [
-            open_target(true, false),
-            open_target(false, true),
-            open_target(false, false)
-        ],
+        [open_target(true, false), open_target(false, true), open_target(false, false)],
         [1.0, 1.0, 0.0]
     );
 }
@@ -2299,10 +1939,7 @@ fn a_droplet_arrives_over_the_drip_time() {
     assert!(
         !m.settled(t0 + Duration::from_millis(599)) && m.settled(t0 + Duration::from_millis(600))
     );
-    let off = EffectsConfig {
-        window_animation: false,
-        ..e
-    };
+    let off = EffectsConfig { window_animation: false, ..e };
     assert!(Motion::drip(&off, t0).settled(t0));
 }
 
@@ -2328,10 +1965,7 @@ fn a_droplet_opens_over_the_open_time_and_closes_over_the_close_time() {
     m.aim_open(0.0, &e, t1);
     assert!(!m.settled(t1 + ms(199)));
     assert_eq!(m.open.value(t1 + ms(200)), 0.0);
-    let off = EffectsConfig {
-        window_animation: false,
-        ..e
-    };
+    let off = EffectsConfig { window_animation: false, ..e };
     let mut m = Motion::settled_at(t0);
     m.aim_open(1.0, &off, t0);
     assert!(m.settled(t0));
@@ -2354,9 +1988,7 @@ fn droplet_at(t: f64, shape: SheetShape) -> (SheetLayout, Option<[SheetLayout; 2
         "now",
         t,
     );
-    let Drawn::Sheet(lay) = drawn else {
-        panic!("a sheet")
-    };
+    let Drawn::Sheet(lay) = drawn else { panic!("a sheet") };
     (lay, ends)
 }
 
@@ -2412,10 +2044,7 @@ fn a_droplet_pane_is_its_footprint_with_the_droplet_corner() {
     let pane = sheet_glass(&lay, t.look.style().unwrap().notify.as_ref().unwrap(), 2);
     assert_eq!(pane.shapes.len(), 1);
     assert_eq!(pane.shapes[0].rect, Rect::new(0, 0, 360, 68));
-    assert_eq!(
-        pane.shapes[0].corner,
-        &reprisekit::glass::notify::DROPLET_CORNER[..]
-    );
+    assert_eq!(pane.shapes[0].corner, &reprisekit::glass::notify::DROPLET_CORNER[..]);
 }
 
 #[test]
@@ -2431,10 +2060,7 @@ fn critical_and_unnamed_notifications_never_fold() {
 /// Each tree's index among the scene root's children, bottom first.
 fn depth(scene: &crate::compositor::DeskScene, b: &Balloon) -> usize {
     let root = scene.root();
-    let at = scene
-        .children(root)
-        .iter()
-        .position(|c| *c == b.tree.into());
+    let at = scene.children(root).iter().position(|c| *c == b.tree.into());
     at.expect("a sheet's tree under the root")
 }
 
@@ -2465,10 +2091,7 @@ fn a_foreign_overlay_node_between_sheets_keeps_its_index() {
     let stack = vec![new, stack.into_iter().next().unwrap()];
     restack(&mut scene, &stack, &[gone], now);
     let root = scene.root();
-    let at = scene
-        .children(root)
-        .iter()
-        .position(|c| *c == foreign.into());
+    let at = scene.children(root).iter().position(|c| *c == foreign.into());
     assert_eq!(at, Some(1), "the foreign node stays second from the bottom");
 }
 
@@ -2483,15 +2106,9 @@ fn an_arriving_sheet_sits_under_resting_ones_and_over_leaving_ones() {
     new.motion = Motion::arrive(&glass_effects(), now);
     stack.insert(0, new);
     restack(&mut scene, &stack, &leaving, now);
-    let order: Vec<usize> = [&leaving[0], &stack[0], &stack[1], &stack[2]]
-        .iter()
-        .map(|b| depth(&scene, b))
-        .collect();
-    assert_eq!(
-        order,
-        vec![0, 1, 2, 3],
-        "leaving, arriving, then the resting two"
-    );
+    let order: Vec<usize> =
+        [&leaving[0], &stack[0], &stack[1], &stack[2]].iter().map(|b| depth(&scene, b)).collect();
+    assert_eq!(order, vec![0, 1, 2, 3], "leaving, arriving, then the resting two");
     let done = now + Duration::from_secs(10);
     assert_eq!(band(&stack[0].motion, false, done), Band::Resting);
 }
@@ -2663,11 +2280,8 @@ fn a_notification_click_grants_its_senders_own_program_and_not_the_one_its_key_n
 
 #[test]
 fn a_notification_click_lets_its_program_raise_its_window_without_the_token() {
-    let raised = raise_without_token(
-        "org.example.Mail.desktop",
-        "org.example.Mail",
-        "org.example.Mail",
-    );
+    let raised =
+        raise_without_token("org.example.Mail.desktop", "org.example.Mail", "org.example.Mail");
     assert_eq!(raised, (true, false), "raised once");
 }
 
@@ -2683,11 +2297,8 @@ fn a_notification_from_an_app_id_ending_in_desktop_grants_its_own_file_the_raise
 
 #[test]
 fn a_notification_click_grants_the_raise_to_a_file_named_in_another_case() {
-    let raised = raise_without_token(
-        "org.example.Mail.desktop",
-        "org.example.mail",
-        "org.example.mail",
-    );
+    let raised =
+        raise_without_token("org.example.Mail.desktop", "org.example.mail", "org.example.mail");
     assert_eq!(raised, (true, false), "raised once");
 }
 
@@ -2753,11 +2364,7 @@ fn a_notification_clicks_sender_maps_its_next_window_behind_after_a_click_elsewh
 
     let mut sender = h.connect_as(SENDER);
     let mail = h.map_toplevel(&mut sender, "mail", 300, 200);
-    assert_eq!(
-        h.state.focused,
-        Some(typing.id),
-        "the editor keeps the keyboard"
-    );
+    assert_eq!(h.state.focused, Some(typing.id), "the editor keeps the keyboard");
     let flashing = h.state.win(mail.id).is_some_and(|w| w.attention.is_some());
     assert!(flashing, "the mail window's task button flashes");
 }
@@ -2777,18 +2384,13 @@ fn a_sheet_draws_and_asks_for_frames_only_on_its_output() {
     let beside = reprisescene::output_rect(&b).expect("TEST-2's place");
     let (at, _) = scene.coords(buffer).expect("the sheet's place");
     let size = scene.buffer_size(buffer).expect("the sheet's canvas");
-    assert!(
-        Rectangle::new(at, size).overlaps(beside),
-        "the shadow reaches past TEST-1's edge"
-    );
+    assert!(Rectangle::new(at, size).overlaps(beside), "the shadow reaches past TEST-1's edge");
     let shown = scene.extents(tree).expect("the sheet shows");
     assert!(!shown.overlaps(beside), "cut at TEST-1's edge: {shown:?}");
     assert_eq!(scene.outputs_of(tree), vec![a]);
     crate::backend::take_asks();
     h.state.redraw_changed(|s| s.scene.set_opacity(tree, 0.5));
-    let asked: Vec<String> = (crate::backend::take_asks().into_iter())
-        .map(|(o, _)| o)
-        .collect();
+    let asked: Vec<String> = (crate::backend::take_asks().into_iter()).map(|(o, _)| o).collect();
     assert!(
         !asked.is_empty() && asked.iter().all(|o| o == "TEST-1"),
         "a change to the sheet asks TEST-1 alone: {asked:?}"
@@ -2800,10 +2402,7 @@ fn a_low_urgency_balloon_and_the_sound_key_off_are_silent() {
     let mut n = note(1, "Mail");
     n.sound = Some(repriseaudio::sounds::Sound::Name("bell".into()));
     let on = crate::config::NotificationsConfig::default();
-    let off = crate::config::NotificationsConfig {
-        sound: false,
-        ..on.clone()
-    };
+    let off = crate::config::NotificationsConfig { sound: false, ..on.clone() };
     assert_eq!(balloon_sound(&n, &on), n.sound.as_ref());
     assert_eq!(balloon_sound(&n, &off), None);
     n.urgency = Urgency::Critical;
@@ -2817,16 +2416,10 @@ fn a_program_with_sounds_off_is_silent_even_when_critical() {
     let mut n = note(1, "Mail");
     n.sound = Some(repriseaudio::sounds::Sound::Name("bell".into()));
     n.urgency = Urgency::Critical;
-    let cfg = crate::config::NotificationsConfig {
-        no_sounds: vec!["mail".into()],
-        ..Default::default()
-    };
+    let cfg =
+        crate::config::NotificationsConfig { no_sounds: vec!["mail".into()], ..Default::default() };
     assert_eq!(balloon_sound(&n, &cfg), None);
-    assert_eq!(
-        balloon_sound(&note(2, "Chat"), &cfg),
-        None,
-        "Chat sent no sound"
-    );
+    assert_eq!(balloon_sound(&note(2, "Chat"), &cfg), None, "Chat sent no sound");
     let mut chat = note(3, "Chat");
     chat.sound = n.sound.clone();
     assert_eq!(balloon_sound(&chat, &cfg), chat.sound.as_ref());
@@ -2839,14 +2432,8 @@ fn a_program_with_balloons_off_goes_to_the_history_and_its_critical_ones_show() 
     h.output("TEST-1", 1024, 768);
     show(&mut h.state, note(1, "Mail"));
     assert!(!balloon_up(&h.state), "no balloon for Mail");
-    assert!(
-        h.state.notify.log.get(1).is_some_and(|e| e.open),
-        "in the history, open"
-    );
-    assert!(
-        h.state.notify.log.held.is_empty(),
-        "not waiting to show later"
-    );
+    assert!(h.state.notify.log.get(1).is_some_and(|e| e.open), "in the history, open");
+    assert!(h.state.notify.log.held.is_empty(), "not waiting to show later");
     let mut crit = note(2, "Mail");
     crit.urgency = Urgency::Critical;
     show(&mut h.state, crit);
@@ -2863,10 +2450,7 @@ fn a_burst_counts_only_the_balloons_shown() {
     for id in 1..=6 {
         show(&mut h.state, note(id, "Mail"));
     }
-    assert!(
-        h.state.notify.recent.is_empty(),
-        "hidden ones count for no burst"
-    );
+    assert!(h.state.notify.recent.is_empty(), "hidden ones count for no burst");
     assert!(!balloon_up(&h.state));
 }
 
@@ -2942,10 +2526,7 @@ fn shown_icon(h: &mut crate::harness::Harness) -> (Option<Canvas>, bool) {
 fn a_cold_information_icon_lands_on_an_open_sheet() {
     let root = crate::icon::svg_theme(&["dialog-information"], &[]);
     let mut h = shown_with_icons(GLASS_STILL, &root);
-    assert!(matches!(
-        h.state.notify.stack[0].drawn,
-        Some(Drawn::Sheet(_))
-    ));
+    assert!(matches!(h.state.notify.stack[0].drawn, Some(Drawn::Sheet(_))));
     let (blank, waited) = shown_icon(&mut h);
     assert!(waited, "the icon is cold");
     assert!(blank.is_some_and(|c| c.pixels.iter().all(|&p| p == 0)));
@@ -2983,10 +2564,7 @@ fn a_critical_note_without_an_icon_shows_the_warning_sign() {
         let root = crate::icon::svg_theme(&["dialog-warning"], &[]);
         let mut h = critical_with_icons(config, &root);
         let (icon, _) = shown_icon(&mut h);
-        assert!(
-            icon.is_some_and(|c| crate::icon::red(&c)),
-            "{config:?}: dialog-warning shows"
-        );
+        assert!(icon.is_some_and(|c| crate::icon::red(&c)), "{config:?}: dialog-warning shows");
         std::fs::remove_dir_all(&root).unwrap();
     }
 }
@@ -2998,10 +2576,7 @@ fn a_critical_note_draws_reprises_warning_sign_where_the_theme_has_none() {
         let mut h = critical_with_icons(config, &root);
         let icon = shown_icon(&mut h).0.expect("an icon");
         let sign = reprisekit::art::standin::draw(&["dialog-warning"], icon.width as i32, 1);
-        assert_eq!(
-            icon, sign,
-            "{config:?}: the warning art, not the information icon"
-        );
+        assert_eq!(icon, sign, "{config:?}: the warning art, not the information icon");
         std::fs::remove_dir_all(&root).unwrap();
     }
 }
@@ -3014,10 +2589,7 @@ fn a_toast_whose_information_icon_never_decodes_shows_help_about() {
         crate::icon::land(&mut h);
         let (icon, waited) = shown_icon(&mut h);
         assert!(!waited, "{config:?}: nothing left to wait on");
-        assert!(
-            icon.is_some_and(|c| crate::icon::red(&c)),
-            "{config:?}: help-about shows"
-        );
+        assert!(icon.is_some_and(|c| crate::icon::red(&c)), "{config:?}: help-about shows");
         std::fs::remove_dir_all(&root).unwrap();
     }
 }
@@ -3032,9 +2604,7 @@ fn a_droplets_warm_up_that_alone_asks_a_cold_icon_warms_again_once_it_lands() {
     h.dispatch();
     assert!(!shown_icon(&mut h).1, "the shut droplet has its icon");
     // A theme read again drops its icons and leaves the drawn sheets as they are.
-    h.state
-        .icons
-        .set_theme(IconTheme::load("test", std::slice::from_ref(&root)));
+    h.state.icons.set_theme(IconTheme::load("test", std::slice::from_ref(&root)));
     let waits = h.state.icons.waits();
     paint(&mut h.state);
     assert_eq!(h.state.icons.waits(), waits, "the paint draws nothing new");
@@ -3043,10 +2613,7 @@ fn a_droplets_warm_up_that_alone_asks_a_cold_icon_warms_again_once_it_lands() {
     let asked = h.state.notify.stack[0].warm_gen;
     crate::icon::land(&mut h);
     h.dispatch();
-    assert!(
-        h.state.notify.stack[0].warm_gen > asked,
-        "the landing warms the opening again"
-    );
+    assert!(h.state.notify.stack[0].warm_gen > asked, "the landing warms the opening again");
     let b = &h.state.notify.stack[0];
     let theme = h.state.config.theme.scaled(b.target.scale());
     let ends = droplet_ends(
@@ -3061,11 +2628,7 @@ fn a_droplets_warm_up_that_alone_asks_a_cold_icon_warms_again_once_it_lands() {
     let [_, open] = ends.expect("droplet ends");
     let waits = h.state.icons.waits();
     let (icon, _) = sheet_icons(&mut h.state.icons, b, &open, Interface::Glass);
-    assert_eq!(
-        h.state.icons.waits(),
-        waits,
-        "the open droplet's icon is in"
-    );
+    assert_eq!(h.state.icons.waits(), waits, "the open droplet's icon is in");
     assert!(icon.is_some_and(|c| crate::icon::red(&c)));
     std::fs::remove_dir_all(&root).unwrap();
 }
@@ -3082,10 +2645,7 @@ fn a_toast_open_across_an_icon_theme_change_shows_the_new_themes_icon() {
         crate::icon::land(&mut h);
         assert!(shown_icon(&mut h).0.is_some_and(|c| crate::icon::red(&c)));
 
-        crate::iconwatch::apply(
-            &mut h.state,
-            IconTheme::load("test", std::slice::from_ref(&blue)),
-        );
+        crate::iconwatch::apply(&mut h.state, IconTheme::load("test", std::slice::from_ref(&blue)));
         assert!(
             crate::icon::waits_on(&h, crate::icon::IconWaiter::Notify),
             "{config:?}: the balloon draws again, with a stand-in for the new theme's icon"
@@ -3113,16 +2673,8 @@ fn an_own_notice_runs_the_action_its_button_names() {
     h.output("TEST-1", 1024, 768);
     let run = |argv: &str| OwnAction::Run(vec![argv.into()]);
     let actions = vec![
-        (
-            "open".to_string(),
-            "Open".to_string(),
-            run("reprise-notepad"),
-        ),
-        (
-            "folder".to_string(),
-            "Show in Folder".to_string(),
-            run("reprise-explorer"),
-        ),
+        ("open".to_string(), "Open".to_string(), run("reprise-notepad")),
+        ("folder".to_string(), "Show in Folder".to_string(), run("reprise-explorer")),
     ];
     notice_with_actions(&mut h.state, Own::Recording, "Saved", "a.mp4", actions);
     let shown = h.state.notify.stack[0].item.note().unwrap().actions.clone();
@@ -3137,24 +2689,14 @@ fn an_own_notice_runs_the_action_its_button_names() {
     notice(&mut h.state, Own::Recording, "Plain", "");
     let plain = last_own(&h.state);
     assert_ne!(saved, plain, "each recording has its own id");
-    assert!(
-        h.state.notify.log.get(saved).is_some(),
-        "the earlier one stays"
-    );
+    assert!(h.state.notify.log.get(saved).is_some(), "the earlier one stays");
     assert!(h.state.notify.log.get(plain).is_some());
-    let up: Vec<u32> = (h.state.notify.stack.iter())
-        .filter_map(|b| b.item.note().map(|n| n.id))
-        .collect();
-    assert!(
-        !up.contains(&saved),
-        "its balloon gave way to the new one: {up:?}"
-    );
+    let up: Vec<u32> =
+        (h.state.notify.stack.iter()).filter_map(|b| b.item.note().map(|n| n.id)).collect();
+    assert!(!up.contains(&saved), "its balloon gave way to the new one: {up:?}");
     crate::spawn::record();
     invoke(&mut h.state, plain, "folder");
-    assert!(
-        crate::spawn::recorded().is_empty(),
-        "the plain notice has none"
-    );
+    assert!(crate::spawn::recorded().is_empty(), "the plain notice has none");
     invoke(&mut h.state, saved, "folder");
     assert_eq!(
         crate::spawn::recorded(),
@@ -3195,16 +2737,8 @@ fn a_flood_from_the_bus_paints_the_stack_and_the_bar_once_per_wake() {
         panic!("the flood folds into one burst");
     };
     assert_eq!(b.title(), "20 new from Mail", "the ones the history keeps");
-    assert!(
-        v.paints - paints_before <= wakes,
-        "{} paints",
-        v.paints - paints_before
-    );
-    assert!(
-        draws(&h) - bar_before <= wakes,
-        "{} bar draws",
-        draws(&h) - bar_before
-    );
+    assert!(v.paints - paints_before <= wakes, "{} paints", v.paints - paints_before);
+    assert!(draws(&h) - bar_before <= wakes, "{} bar draws", draws(&h) - bar_before);
     assert_eq!(wakes, 16, "64 notifications a wake");
 }
 
@@ -3248,17 +2782,11 @@ fn a_classic_balloon_shows_the_picture_under_its_text_and_the_app_icon_above_it(
     };
     let r = lay.picture.expect("a picture area");
     assert_eq!(r.height, r.width * 1080 / 3360, "its shape kept: {r:?}");
-    assert!(
-        r.right() <= lay.bubble_w && r.bottom() <= lay.bubble_h,
-        "inside: {r:?}"
-    );
+    assert!(r.right() <= lay.bubble_w && r.bottom() <= lay.bubble_h, "inside: {r:?}");
     let header = balloon_icon(&mut h.state.icons, b, 16, Interface::Classic).expect("an icon");
     let red = crate::tray::closest(&red_icon(), 16).unwrap();
     assert_eq!(header.pixels, red.pixels, "the app icon heads it");
-    assert!(
-        h.state.notify.log.get(1).unwrap().n.picture.is_none(),
-        "the history keeps no picture"
-    );
+    assert!(h.state.notify.log.get(1).unwrap().n.picture.is_none(), "the history keeps no picture");
 
     let mut plain = note(2, "Mail");
     plain.image = red_icon();
@@ -3287,9 +2815,7 @@ fn a_menu_opened_over_a_balloon_takes_its_pixels_and_the_pointer() {
     assert_eq!(owner(&h.state), Some(SceneOwner::Notification));
     let menu = h.state.scene.tree_create(h.state.layers.menu);
     h.state.scene.set_data(menu, Some(SceneOwner::StartPanel));
-    h.state
-        .scene
-        .rect_create(menu, (1024, 768), [0.0, 0.0, 0.0, 1.0]);
+    h.state.scene.rect_create(menu, (1024, 768), [0.0, 0.0, 0.0, 1.0]);
     assert_eq!(owner(&h.state), Some(SceneOwner::StartPanel));
 }
 
@@ -3304,9 +2830,7 @@ fn an_own_notice_of_a_replacing_kind_takes_the_last_ones_entry() {
     assert_eq!(last_own(&h.state), first, "one id per replacing kind");
     let entry = h.state.notify.log.get(first).expect("the config entry");
     assert_eq!(entry.n.body, "line 9");
-    let own = (h.state.notify.log.entries.iter())
-        .filter(|e| is_own(e.n.id))
-        .count();
+    let own = (h.state.notify.log.entries.iter()).filter(|e| is_own(e.n.id)).count();
     assert_eq!(own, 2, "the config error once and the screenshot");
 }
 
@@ -3318,17 +2842,12 @@ fn a_program_named_late_is_renamed_in_the_history_and_its_balloon() {
     show(&mut h.state, note(2, "Mail"));
     let names = [("reprise-updates".into(), "Software Updates".into())];
     rename(&mut h.state, &names);
-    let apps: Vec<&str> = (h.state.notify.log.entries.iter())
-        .map(|e| e.n.app.as_str())
-        .collect();
+    let apps: Vec<&str> = (h.state.notify.log.entries.iter()).map(|e| e.n.app.as_str()).collect();
     assert!(apps.contains(&"Software Updates") && apps.contains(&"Mail"));
     assert!(!apps.contains(&"reprise-updates"));
     let shown = h.state.notify.stack.iter().filter_map(|b| b.item.note());
     let shown: Vec<&str> = shown.map(|n| n.app.as_str()).collect();
-    assert!(
-        shown.contains(&"Software Updates"),
-        "the balloon: {shown:?}"
-    );
+    assert!(shown.contains(&"Software Updates"), "the balloon: {shown:?}");
 }
 
 #[test]
@@ -3336,9 +2855,7 @@ fn a_balloon_takes_its_outputs_order_after_the_output_turns() {
     use crate::raster::Lcd;
     let (mut h, out) = crate::harness::Harness::subpixel_rgb();
     show(&mut h.state, note(1, "Mail"));
-    h.until("the balloon is drawn", |s| {
-        s.notify.stack.first().is_some_and(|b| b.drawn.is_some())
-    });
+    h.until("the balloon is drawn", |s| s.notify.stack.first().is_some_and(|b| b.drawn.is_some()));
     let lcd = |h: &crate::harness::Harness| h.state.notify.stack[0].target.lcd();
     assert_eq!(lcd(&h), Some(Lcd::Rgb), "opened on an RGB output");
     let drawn = |h: &crate::harness::Harness| {
@@ -3359,9 +2876,7 @@ fn a_balloon_carried_to_another_output_takes_its_order() {
     let bgr = h.output("TEST-2", 1024, 768);
     crate::output::set_panel_order(&bgr, Order::Bgr);
     show(&mut h.state, note(1, "Mail"));
-    h.until("the balloon is drawn", |s| {
-        s.notify.stack.first().is_some_and(|b| b.drawn.is_some())
-    });
+    h.until("the balloon is drawn", |s| s.notify.stack.first().is_some_and(|b| b.drawn.is_some()));
     assert_eq!(h.state.first_output(), Some(rgb.clone()));
     assert_eq!(h.state.notify.stack[0].target.lcd(), Some(Lcd::Rgb));
     h.state.scene.remove_output(&rgb);
@@ -3376,9 +2891,7 @@ fn a_balloon_draws_grey_while_its_output_is_magnified() {
     use crate::magnifier::ZoomStep;
     let (mut h, _) = crate::harness::Harness::subpixel_rgb();
     show(&mut h.state, note(1, "Mail"));
-    h.until("the balloon is drawn", |s| {
-        s.notify.stack.first().is_some_and(|b| b.drawn.is_some())
-    });
+    h.until("the balloon is drawn", |s| s.notify.stack.first().is_some_and(|b| b.drawn.is_some()));
     let drawn = |h: &crate::harness::Harness| {
         (h.state.scene.buffer_canvas(h.state.notify.stack[0].buffer)).expect("drawn")
     };
@@ -3402,13 +2915,7 @@ fn a_warm_job_paints_for_its_balloons_target() {
         let job = warm_job(&stack[0]).0;
         let generation = 1;
         let fonts_landed = 0;
-        let send = WarmSend {
-            serial,
-            generation,
-            fonts_landed,
-            target,
-            job,
-        };
+        let send = WarmSend { serial, generation, fonts_landed, target, job };
         tx.send(send).unwrap();
     }
     drop(tx);
@@ -3419,15 +2926,7 @@ fn a_warm_job_paints_for_its_balloons_target() {
             let mut c = Canvas::new(60, 16);
             c.pixels.fill(0xFFFF_FFFF);
             let black = Color::rgb(0, 0, 0);
-            text.draw(
-                &mut c,
-                Rect::new(0, 0, 60, 16),
-                "Mail",
-                false,
-                black,
-                Align::Left,
-                12,
-            );
+            text.draw(&mut c, Rect::new(0, 0, 60, 16), "Mail", false, black, Align::Left, 12);
             lines.borrow_mut().push(c.pixels);
             build_warm(job, text)
         },
@@ -3435,10 +2934,7 @@ fn a_warm_job_paints_for_its_balloons_target() {
     );
     let lines = lines.into_inner();
     assert_eq!(lines.len(), 2);
-    assert_ne!(
-        lines[0], lines[1],
-        "the second job's text draws per subpixel"
-    );
+    assert_ne!(lines[0], lines[1], "the second job's text draws per subpixel");
 }
 
 #[test]
@@ -3448,10 +2944,7 @@ fn a_timed_out_balloon_leaves_its_notification_open_and_a_button_on_its_row_runs
     let (_tx, _wake, heard) = crate::tray::headless(&mut h.state);
     let mut n = note(1, "Backup");
     n.sender = ":1.40".into();
-    n.actions = vec![
-        ("ok".into(), "Open".into()),
-        ("later".into(), "Remind me later".into()),
-    ];
+    n.actions = vec![("ok".into(), "Open".into()), ("later".into(), "Remind me later".into())];
     show(&mut h.state, n);
     assert!(balloon_up(&h.state));
     h.state.notify.stack[0].clock =
@@ -3471,11 +2964,7 @@ fn a_timed_out_balloon_leaves_its_notification_open_and_a_button_on_its_row_runs
     let (x, y) = crate::notifycenter::action_spot(&h.state, 1, 1).expect("Remind me later");
     crate::notifycenter::hover(&mut h.state, Some((x, y)));
     crate::notifycenter::press(&mut h.state, x, y, crate::input::BTN_LEFT);
-    assert_eq!(
-        signals_to(&heard, 1),
-        Vec::<String>::new(),
-        "a press runs nothing yet"
-    );
+    assert_eq!(signals_to(&heard, 1), Vec::<String>::new(), "a press runs nothing yet");
     crate::notifycenter::release(&mut h.state, x, y);
     assert_eq!(signals_to(&heard, 1), ["later", "closed 2"]);
     assert!(!crate::notifycenter::is_open(&h.state));
@@ -3489,12 +2978,6 @@ fn a_screenshot_still_leaves_the_balloons_out_and_puts_them_back() {
     let tree = h.state.notify.stack[0].tree;
     let shown = |s: &State| s.scene.coords(tree).is_some_and(|(_, on)| on);
     assert!(shown(&h.state), "the balloon is on screen");
-    assert!(
-        !without_balloons(&mut h.state, |s| shown(s)),
-        "the still has no balloon"
-    );
-    assert!(
-        shown(&h.state),
-        "the balloon is back on screen after the still"
-    );
+    assert!(!without_balloons(&mut h.state, |s| shown(s)), "the still has no balloon");
+    assert!(shown(&h.state), "the balloon is back on screen after the still");
 }

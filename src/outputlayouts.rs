@@ -102,9 +102,8 @@ fn first_file() -> std::path::PathBuf {
 /// `heads`' monitor `ids` paired with their connectors, sorted: two monitors that swapped
 /// connectors make another set, whose saved layout maps by connector anew.
 fn connected_set(heads: &[HeadState], ids: &[String]) -> Vec<(String, String)> {
-    let mut set: Vec<_> = (ids.iter().cloned())
-        .zip(heads.iter().map(|h| h.output.name()))
-        .collect();
+    let mut set: Vec<_> =
+        (ids.iter().cloned()).zip(heads.iter().map(|h| h.output.name())).collect();
     set.sort();
     set
 }
@@ -117,9 +116,7 @@ fn ids_of(heads: &[HeadState]) -> Vec<String> {
 
 /// `outputs`' monitor ids (`displays::monitor_ids`), in their order.
 pub fn monitor_ids(outputs: &[&Output]) -> Vec<String> {
-    let props: Vec<_> = (outputs.iter())
-        .map(|o| (o.name(), o.physical_properties()))
-        .collect();
+    let props: Vec<_> = (outputs.iter()).map(|o| (o.name(), o.physical_properties())).collect();
     let monitors: Vec<Monitor> = (props.iter())
         .map(|(name, p)| Monitor {
             connector: name,
@@ -184,9 +181,7 @@ pub fn seeded(
             right += *width;
         }
     }
-    Some(Layout::new(
-        monitors.into_iter().map(|(id, m, ..)| (id, m)).collect(),
-    ))
+    Some(Layout::new(monitors.into_iter().map(|(id, m, ..)| (id, m)).collect()))
 }
 
 /// `layout`'s monitors by connector, given the connected `connectors` and their `ids` alike.
@@ -331,18 +326,15 @@ impl State {
         let layouts = Layouts::parse(&text.unwrap_or_default());
         let connectors: Vec<String> = heads.iter().map(|h| h.output.name()).collect();
         let found = layouts.find(&ids, &seen);
-        let seed = (found.is_none() && answered)
-            .then(|| self.first_layout(&heads, &ids))
-            .flatten();
+        let seed = (found.is_none() && answered).then(|| self.first_layout(&heads, &ids)).flatten();
         if let Some(layout) = &seed {
             log::info!("monitors {connectors:?}: the login screen's layout, for a first start");
             self.save_seed(layout.clone(), seen.clone());
         }
         let active = (found.or(seed.as_ref())).map(|l| by_connector(&connectors, &ids, l));
         self.saved_layouts.active = active.clone();
-        self.saved_layouts.primary = (active.iter().flatten())
-            .find(|(_, m)| m.primary)
-            .map(|(c, _)| c.clone());
+        self.saved_layouts.primary =
+            (active.iter().flatten()).find(|(_, m)| m.primary).map(|(c, _)| c.clone());
         let Some(active) = active else {
             log::info!("monitors {connectors:?}: no saved layout");
             return false;
@@ -373,10 +365,7 @@ impl State {
             }
         }
         for head in &heads {
-            let on = self
-                .saved_layouts
-                .get(&head.output.name())
-                .is_some_and(|m| m.enabled);
+            let on = self.saved_layouts.get(&head.output.name()).is_some_and(|m| m.enabled);
             if on && !self.scene.outputs().contains(&head.output) {
                 self.set_in_layout(&head.output, true);
             }
@@ -454,9 +443,7 @@ impl State {
             .unwrap_or_else(|| displays::outputs_fingerprint(&self.config.outputs));
         let text = crate::startread::file_within(self.saved_layouts.path.clone());
         let layouts = Layouts::parse(&text.unwrap_or_default());
-        let extended = (layouts.find(&ids, &seen))
-            .and_then(Layout::extended)
-            .unwrap_or_default();
+        let extended = (layouts.find(&ids, &seen)).and_then(Layout::extended).unwrap_or_default();
         projection::homes(extended, &ids, &connectors, &self.config.outputs)
     }
 
@@ -548,8 +535,7 @@ impl State {
                 if l.outputs_seen != expected {
                     l.list.clear();
                 }
-                l.list
-                    .retain(|layout| !layout.monitors.iter().map(|(id, _)| id).eq(set.iter()));
+                l.list.retain(|layout| !layout.monitors.iter().map(|(id, _)| id).eq(set.iter()));
                 l.outputs_seen = now;
                 Ok::<_, std::convert::Infallible>(l.render())
             });
@@ -613,10 +599,7 @@ impl State {
             .filter(|o| reprisescene::output_rect(o).is_some())
             .cloned()
             .collect();
-        let shown: Vec<_> = on_screen
-            .iter()
-            .filter_map(reprisescene::output_rect)
-            .collect();
+        let shown: Vec<_> = on_screen.iter().filter_map(reprisescene::output_rect).collect();
         let places = crate::output::chosen_places(&on_screen);
         let right = (shown.iter())
             .max_by_key(|r| r.loc.x + r.size.w)
@@ -640,9 +623,7 @@ impl State {
                     .or_else(|| self.saved_layouts.get(&name).and_then(|m| m.mode));
                 let at = o.current_location();
                 let position = if h.enabled {
-                    (places.iter())
-                        .find(|(n, _)| *n == name)
-                        .map_or((at.x, at.y), |(_, p)| *p)
+                    (places.iter()).find(|(n, _)| *n == name).map_or((at.x, at.y), |(_, p)| *p)
                 } else if lid_held {
                     (self.output_places.back(&name, None, &shown)).unwrap_or(right)
                 } else {
@@ -661,9 +642,8 @@ impl State {
             .collect();
         let layout = Layout::new(monitors);
         let connectors: Vec<String> = heads.iter().map(|h| h.output.name()).collect();
-        self.saved_layouts.primary = (heads.iter())
-            .find(|h| primary.as_ref() == Some(&h.output))
-            .map(|h| h.output.name());
+        self.saved_layouts.primary =
+            (heads.iter()).find(|h| primary.as_ref() == Some(&h.output)).map(|h| h.output.name());
         let expected = (self.saved_layouts.seen.take())
             .unwrap_or_else(|| displays::outputs_fingerprint(&self.config.outputs));
         let now = displays::outputs_fingerprint(&self.config.outputs);
@@ -704,10 +684,7 @@ fn read_capped(path: &std::path::Path) -> Option<String> {
         return None;
     }
     if text.len() as u64 > MAX_FIRST_LAYOUT {
-        log::warn!(
-            "{}: past {MAX_FIRST_LAYOUT} bytes; left out",
-            path.display()
-        );
+        log::warn!("{}: past {MAX_FIRST_LAYOUT} bytes; left out", path.display());
         return None;
     }
     Some(text)
@@ -720,12 +697,7 @@ mod tests {
     use smithay::utils::Transform;
 
     fn mode(width: i32, height: i32, refresh_mhz: i32, preferred: bool) -> ModeInfo {
-        ModeInfo {
-            width,
-            height,
-            refresh_mhz,
-            preferred,
-        }
+        ModeInfo { width, height, refresh_mhz, preferred }
     }
 
     fn modes() -> Vec<ModeInfo> {
@@ -783,11 +755,7 @@ mod tests {
 
     #[test]
     fn a_saved_off_monitor_asks_to_leave() {
-        let off = MonitorLayout {
-            enabled: false,
-            mode: None,
-            ..saved("1920x1080", 0)
-        };
+        let off = MonitorLayout { enabled: false, mode: None, ..saved("1920x1080", 0) };
         assert!(!head_request(&off, &modes(), Some(0), true).enabled);
     }
 
@@ -811,10 +779,7 @@ mod tests {
     fn one_head() -> (crate::harness::Harness, Output) {
         let mut h = crate::harness::Harness::new();
         let out = h.head("DP-9", 1280, 800);
-        out.add_mode(smithay::output::Mode {
-            size: (1920, 1080).into(),
-            refresh: 60_000,
-        });
+        out.add_mode(smithay::output::Mode { size: (1920, 1080).into(), refresh: 60_000 });
         assert!(!h.state.monitors_changed(), "nothing saved yet");
         (h, out)
     }
@@ -870,11 +835,7 @@ mod tests {
         h.state.turn_panels(Transform::_90);
         assert_eq!(panel.current_transform(), Transform::_90);
         h.state.save_layout();
-        assert_eq!(
-            saved_transform(&h),
-            Some(T::Normal),
-            "the turn is not saved"
-        );
+        assert_eq!(saved_transform(&h), Some(T::Normal), "the turn is not saved");
 
         let req = HeadRequest {
             enabled: true,
@@ -891,10 +852,7 @@ mod tests {
             "asking the chosen transform forgets the turn"
         );
         h.state.turn_panels(Transform::_90);
-        let turn = HeadRequest {
-            transform: Transform::_90,
-            ..req
-        };
+        let turn = HeadRequest { transform: Transform::_90, ..req };
         assert!(h.state.apply_head(&panel, &turn));
         assert_eq!(
             panel.current_transform(),
@@ -904,11 +862,7 @@ mod tests {
 
         h.state.config.auto_rotate = false;
         crate::autorotate::config_changed(&mut h.state);
-        assert_eq!(
-            saved_transform(&h),
-            Some(T::Rotate90),
-            "the lock keeps the panel as turned"
-        );
+        assert_eq!(saved_transform(&h), Some(T::Rotate90), "the lock keeps the panel as turned");
     }
 
     #[test]
@@ -949,10 +903,7 @@ mod tests {
     fn a_reload_whose_mode_is_refused_saves_no_layout() {
         let (h, out) = refused();
         assert_eq!(h.state.saved_layout_of(&out), None);
-        assert!(
-            !saved_under_outputs(&h),
-            "no layout under the new [[outputs]]"
-        );
+        assert!(!saved_under_outputs(&h), "no layout under the new [[outputs]]");
     }
 
     #[test]
@@ -962,11 +913,7 @@ mod tests {
         let ids = ids_of(&crate::backend::heads(&h.state));
         let start = displays::outputs_fingerprint(&[]);
         let mut layouts = Layouts::parse("");
-        layouts.put(
-            Layout::new(vec![(ids[0].clone(), saved("1280x800@60", 0))]),
-            &start,
-            &start,
-        );
+        layouts.put(Layout::new(vec![(ids[0].clone(), saved("1280x800@60", 0))]), &start, &start);
         std::fs::write(&h.state.saved_layouts.path, layouts.render()).unwrap();
         h.state.layouts_landed();
         assert_eq!(
@@ -1014,10 +961,7 @@ mod tests {
         h.dispatch();
         crate::state::flush();
         assert_eq!(h.state.saved_layout_of(&out), None);
-        assert!(
-            !saved_under_outputs(&h),
-            "no layout under the newest [[outputs]]"
-        );
+        assert!(!saved_under_outputs(&h), "no layout under the newest [[outputs]]");
     }
 
     #[test]
@@ -1029,10 +973,7 @@ mod tests {
         h.dispatch();
         crate::state::flush();
         assert!(h.state.saved_layout_of(&out).is_some());
-        assert!(
-            saved_under_outputs(&h),
-            "the layout under the newest [[outputs]]"
-        );
+        assert!(saved_under_outputs(&h), "the layout under the newest [[outputs]]");
     }
 
     #[test]
@@ -1048,10 +989,7 @@ mod tests {
         };
         assert!(h.state.apply_head(&out, &req(false)), "turned off");
         h.dispatch();
-        assert!(
-            h.state.apply_head(&out, &req(true)),
-            "turned on in 1280x800"
-        );
+        assert!(h.state.apply_head(&out, &req(true)), "turned on in 1280x800");
         assert!(!h.state.mode_refused("DP-9"));
     }
 
@@ -1059,19 +997,12 @@ mod tests {
     fn a_saved_mode_the_busy_display_refuses_is_set_once_it_is_idle() {
         let mut h = crate::harness::Harness::new();
         let a = h.head("DP-1", 1920, 1080);
-        a.add_mode(smithay::output::Mode {
-            size: (2560, 1440).into(),
-            refresh: 60_000,
-        });
+        a.add_mode(smithay::output::Mode { size: (2560, 1440).into(), refresh: 60_000 });
         let b = h.head("DP-2", 1920, 1080);
         let ids = ids_of(&crate::backend::heads(&h.state));
         let start = displays::outputs_fingerprint(&[]);
         let mut layouts = Layouts::parse("");
-        let flat = |m, x| MonitorLayout {
-            scale: 1.0,
-            transform: T::Normal,
-            ..saved(m, x)
-        };
+        let flat = |m, x| MonitorLayout { scale: 1.0, transform: T::Normal, ..saved(m, x) };
         let monitors = vec![
             (ids[0].clone(), flat("2560x1440@60", 0)),
             (ids[1].clone(), flat("1920x1080@60", 2560)),
@@ -1113,10 +1044,7 @@ mod tests {
         assert!(saved_under_outputs(&h), "DP-9 alone saved");
         let dp5 = h.head("DP-5", 1280, 800);
         assert!(h.state.monitors_changed(), "the docked layout is restored");
-        assert_eq!(
-            h.state.saved_layout_of(&dp5).map(|m| m.position),
-            Some((1280, 0))
-        );
+        assert_eq!(h.state.saved_layout_of(&dp5).map(|m| m.position), Some((1280, 0)));
     }
 
     /// A monitor whose EDID carries `serial`, parked on connector `name` as a scan's plug
@@ -1143,10 +1071,7 @@ mod tests {
                 serial_number: serial.into(),
             },
         );
-        o.set_preferred(smithay::output::Mode {
-            size: mode.into(),
-            refresh: 60_000,
-        });
+        o.set_preferred(smithay::output::Mode { size: mode.into(), refresh: 60_000 });
         let _global = o.create_global::<State>(&h.state.dh);
         h.state.test_heads.push(o.clone());
         o
@@ -1182,11 +1107,8 @@ mod tests {
             let ids = displays::monitor_ids(&named);
             let placed = (ids.into_iter().zip(monitors.iter()))
                 .map(|(id, &(_, _, x, scale))| {
-                    let m = MonitorLayout {
-                        scale,
-                        transform: T::Normal,
-                        ..saved("1920x1080@60", x)
-                    };
+                    let m =
+                        MonitorLayout { scale, transform: T::Normal, ..saved("1920x1080@60", x) };
                     (id, m)
                 })
                 .collect();
@@ -1277,9 +1199,8 @@ mod tests {
         changes.plugged(b.clone());
         h.state.connectors_changed(changes);
         assert_eq!(h.state.test_layouts, [set_of(&h)], "one layout, B's");
-        let names: Vec<String> = (crate::backend::heads(&h.state).iter())
-            .map(|h| h.output.name())
-            .collect();
+        let names: Vec<String> =
+            (crate::backend::heads(&h.state).iter()).map(|h| h.output.name()).collect();
         assert_eq!(names, ["DP-1"], "one output on the connector");
         assert!(h.state.scene.outputs().contains(&b));
         assert!(!h.state.scene.outputs().contains(&a));
@@ -1305,11 +1226,7 @@ mod tests {
         changes.plugged(b_on_1.clone());
         changes.plugged(a_on_2.clone());
         h.state.connectors_changed(changes);
-        assert_eq!(
-            h.state.test_layouts,
-            [set_of(&h)],
-            "one layout, the final set's"
-        );
+        assert_eq!(h.state.test_layouts, [set_of(&h)], "one layout, the final set's");
         assert_eq!(a_on_2.current_location().x, 0, "A stays left on DP-2");
         assert_eq!(b_on_1.current_location().x, 1920, "B stays right on DP-1");
         assert!(h.state.test_mode_retries.is_empty(), "no mode retried");
@@ -1317,8 +1234,7 @@ mod tests {
 
     /// The desktop shown on `only` alone, which is head `k`.
     fn show_only(h: &mut crate::harness::Harness, k: usize, only: &Output) {
-        h.state
-            .project(repriseconf::projection::Projection::Only(k));
+        h.state.project(repriseconf::projection::Projection::Only(k));
         h.dispatch();
         crate::state::flush();
         assert_eq!(h.state.scene.outputs(), std::slice::from_ref(only));
@@ -1494,10 +1410,7 @@ mod tests {
             scale: 1.0,
             adaptive_sync: None,
         };
-        assert!(crate::outputmgmt::apply(
-            &mut h.state,
-            vec![(name.into(), req)]
-        ));
+        assert!(crate::outputmgmt::apply(&mut h.state, vec![(name.into(), req)]));
         h.dispatch();
         crate::state::flush();
     }
@@ -1515,9 +1428,7 @@ mod tests {
 
     /// The connector displays.toml saves as primary in the connected set's layout.
     fn primary_on_file(h: &crate::harness::Harness) -> Option<String> {
-        (on_file(h).into_iter())
-            .find(|(_, m)| m.primary)
-            .map(|(c, _)| c)
+        (on_file(h).into_iter()).find(|(_, m)| m.primary).map(|(c, _)| c)
     }
 
     /// The mode displays.toml saves for `connector` in the connected set's layout.
@@ -1530,10 +1441,7 @@ mod tests {
 
     /// 1280x720 at 60 Hz, which [`with_hd`] lists as mode 1 beside the preferred 1920x1080.
     fn hd() -> smithay::output::Mode {
-        smithay::output::Mode {
-            size: (1280, 720).into(),
-            refresh: 60_000,
-        }
+        smithay::output::Mode { size: (1280, 720).into(), refresh: 60_000 }
     }
 
     fn with_hd(o: &Output) -> &Output {
@@ -1618,19 +1526,14 @@ mod tests {
                 transform: T::Normal,
                 ..saved("1920x1080", x)
             };
-            let layout = Layout::new(vec![
-                (ids[0].clone(), at(0, false)),
-                (ids[1].clone(), at(1920, true)),
-            ]);
+            let layout =
+                Layout::new(vec![(ids[0].clone(), at(0, false)), (ids[1].clone(), at(1920, true))]);
             let mut file = Layouts::parse("");
             file.put(layout, &fingerprint, &fingerprint);
             std::fs::write(&h.state.saved_layouts.path, file.render()).unwrap();
             h.state.saved_layouts.set.clear();
             h.state.saved_layouts.seen = None;
-            assert!(
-                h.state.monitors_changed(),
-                "{pin:?}: the saved layout is taken"
-            );
+            assert!(h.state.monitors_changed(), "{pin:?}: the saved layout is taken");
             h.dispatch();
             assert!(!h.state.scene.outputs().contains(&a), "{pin:?}: DP-1 off");
             turn(&mut h, "DP-1", Some(0));
@@ -1700,11 +1603,7 @@ mod tests {
         h.state.test_enable = vec![(1, Enable::Refused)];
         h.state.set_in_layout(&out, true);
         assert!(h.state.scene.outputs().contains(&out), "driven");
-        assert_eq!(
-            out.current_scale().fractional_scale(),
-            1.0,
-            "in the preferred mode at scale 1"
-        );
+        assert_eq!(out.current_scale().fractional_scale(), 1.0, "in the preferred mode at scale 1");
     }
 
     #[test]
@@ -1712,15 +1611,8 @@ mod tests {
         let (mut h, out) = parked_at_scale_2();
         h.state.test_enable = vec![(1, Enable::Queued)];
         h.state.set_in_layout(&out, true);
-        assert!(
-            !h.state.scene.outputs().contains(&out),
-            "not in the layout yet"
-        );
-        assert_eq!(
-            out.current_scale().fractional_scale(),
-            2.0,
-            "keeps the configured scale 2"
-        );
+        assert!(!h.state.scene.outputs().contains(&out), "not in the layout yet");
+        assert_eq!(out.current_scale().fractional_scale(), 2.0, "keeps the configured scale 2");
     }
 
     fn login_output(name: &str, mode: &str) -> repriselogin::machine::LoginOutput {
@@ -1756,10 +1648,7 @@ mod tests {
             Some(OutputMode::parse("1920x1080@60").unwrap())
         );
         crate::state::flush();
-        assert!(
-            saved_under_outputs(&h),
-            "the seed is saved as the set's layout"
-        );
+        assert!(saved_under_outputs(&h), "the seed is saved as the set's layout");
     }
 
     #[test]
@@ -1846,10 +1735,7 @@ mod tests {
             crate::compositor::Host::Greeter,
         );
         let screen = g.head("DP-9", 1280, 800);
-        screen.add_mode(smithay::output::Mode {
-            size: (1920, 1080).into(),
-            refresh: 60_000,
-        });
+        screen.add_mode(smithay::output::Mode { size: (1920, 1080).into(), refresh: 60_000 });
         login_layout(&mut g, &[first]);
         assert!(!g.state.monitors_changed(), "the login screen");
         assert_eq!(g.state.saved_layout_of(&screen), None);
@@ -1864,10 +1750,7 @@ mod tests {
         assert!(!h.state.monitors_changed());
         assert_eq!(h.state.saved_layout_of(&out), None);
         crate::state::flush();
-        assert_eq!(
-            std::fs::read_to_string(&h.state.saved_layouts.path).unwrap(),
-            "[[layout]\n"
-        );
+        assert_eq!(std::fs::read_to_string(&h.state.saved_layouts.path).unwrap(), "[[layout]\n");
     }
 
     #[test]
@@ -1887,12 +1770,7 @@ mod tests {
     #[test]
     fn login_outputs_without_a_place_go_right_of_the_others() {
         use repriselogin::machine::Transform as LT;
-        let modes = || {
-            vec![
-                mode(2560, 1440, 59_951, true),
-                mode(1920, 1080, 60_000, false),
-            ]
-        };
+        let modes = || vec![mode(2560, 1440, 59_951, true), mode(1920, 1080, 60_000, false)];
         let connected = [
             ("DP-1".to_string(), "A".to_string(), modes()),
             ("DP-2".to_string(), "B".to_string(), modes()),
@@ -1922,14 +1800,7 @@ mod tests {
         ];
         let layout = seeded(&first, &connected).unwrap();
         let got: Vec<_> = (layout.monitors.iter())
-            .map(|(id, m)| {
-                (
-                    id.as_str(),
-                    m.mode.unwrap().to_string(),
-                    m.position,
-                    m.primary,
-                )
-            })
+            .map(|(id, m)| (id.as_str(), m.mode.unwrap().to_string(), m.position, m.primary))
             .collect();
         assert_eq!(
             got,

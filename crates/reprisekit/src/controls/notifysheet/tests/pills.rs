@@ -23,15 +23,10 @@ fn long_pills_show_whole_on_wrapped_rows_on_every_shape_and_scale() {
                 let lay = sheet_layout(&theme, &t, shape, &c, true).unwrap();
                 let at = format!("{shape:?} x{s}, {n} pills");
                 let shown = n.min(NOTIFY_BUTTONS);
-                let whole: Vec<Option<String>> = LONG_PILLS[..shown]
-                    .iter()
-                    .map(|a| Some(a.to_string()))
-                    .collect();
+                let whole: Vec<Option<String>> =
+                    LONG_PILLS[..shown].iter().map(|a| Some(a.to_string())).collect();
                 assert_eq!(
-                    lay.labels
-                        .iter()
-                        .map(|l| l.clone().map(String::from))
-                        .collect::<Vec<_>>(),
+                    lay.labels.iter().map(|l| l.clone().map(String::from)).collect::<Vec<_>>(),
                     whole,
                     "{at}"
                 );
@@ -53,10 +48,7 @@ fn long_pills_show_whole_on_wrapped_rows_on_every_shape_and_scale() {
                 }
                 assert!(rows >= rows_before, "{at}: {rows} rows");
                 if rows > rows_before {
-                    assert!(
-                        lay.sheet.height > h_before,
-                        "{at}: a new row grows the sheet"
-                    );
+                    assert!(lay.sheet.height > h_before, "{at}: a new row grows the sheet");
                 }
                 (rows_before, h_before) = (rows, lay.sheet.height);
             }
@@ -77,30 +69,18 @@ fn a_pill_wider_than_the_text_column_shows_whole_out_to_the_padding() {
                 .map(|n| &sentence[..n])
                 .find(|l| t.measure(l, true, px) / s + 2 * 14 > 274)
                 .expect("the sentence overruns the column");
-            let c = SheetContent {
-                actions: &[label],
-                ..content("Music", "Now playing", "A song")
-            };
+            let c = SheetContent { actions: &[label], ..content("Music", "Now playing", "A song") };
             let lay = sheet_layout(&glass(false, s), &t, shape, &c, true).unwrap();
             assert_eq!(
-                lay.labels
-                    .iter()
-                    .map(|l| l.clone().map(String::from))
-                    .collect::<Vec<_>>(),
+                lay.labels.iter().map(|l| l.clone().map(String::from)).collect::<Vec<_>>(),
                 [Some(label.to_string())],
                 "{shape:?} x{s}"
             );
             let pill = lay.parts.buttons[0];
             assert!(pill.x >= lay.sheet.x + 14 * s, "{shape:?} x{s}: {pill:?}");
-            assert!(
-                pill.y >= lay.icon.bottom(),
-                "{shape:?} x{s}: under the icon"
-            );
+            assert!(pill.y >= lay.icon.bottom(), "{shape:?} x{s}: under the icon");
             if shape == SheetShape::Lozenge {
-                assert!(
-                    pill.x < lay.parts.body.x,
-                    "{shape:?} x{s}: wider than the text"
-                );
+                assert!(pill.x < lay.parts.body.x, "{shape:?} x{s}: wider than the text");
             }
         }
     }
@@ -110,24 +90,14 @@ fn a_pill_wider_than_the_text_column_shows_whole_out_to_the_padding() {
 fn a_reply_takes_the_first_pill_row_and_the_sheet_keeps_its_height() {
     let t = text();
     let theme = glass(false, 1);
-    let pills = SheetContent {
-        actions: &LONG_PILLS[..3],
-        ..content("Chat", "Ana", "Lunch?")
-    };
-    let replying = SheetContent {
-        reply: Some(REPLY),
-        ..pills
-    };
+    let pills = SheetContent { actions: &LONG_PILLS[..3], ..content("Chat", "Ana", "Lunch?") };
+    let replying = SheetContent { reply: Some(REPLY), ..pills };
     for shape in SHAPES {
         let row = sheet_layout(&theme, &t, shape, &pills, true).unwrap();
         let lay = sheet_layout(&theme, &t, shape, &replying, true).unwrap();
         assert_eq!(pill_rows(&row).1, 2, "{shape:?}");
         assert_eq!(lay.sheet.height, row.sheet.height, "{shape:?}");
-        assert_eq!(
-            lay.parts.send.map(|b| b.y),
-            Some(row.parts.buttons[0].y),
-            "{shape:?}"
-        );
+        assert_eq!(lay.parts.send.map(|b| b.y), Some(row.parts.buttons[0].y), "{shape:?}");
     }
 }
 
@@ -150,16 +120,7 @@ fn wrapped_pill_rows_pins() {
             };
             let lay = sheet_layout(&theme, &t, shape, &c, true).unwrap();
             let hot = Some(NotifyHit::Button(2));
-            let drawn = draw_sheet(
-                &theme,
-                &t,
-                &lay,
-                SheetIcons::default(),
-                None,
-                None,
-                hot,
-                None,
-            );
+            let drawn = draw_sheet(&theme, &t, &lay, SheetIcons::default(), None, None, hot, None);
             got.push((format!("{shape:?} x{s}"), fnv(&drawn)));
         }
     }

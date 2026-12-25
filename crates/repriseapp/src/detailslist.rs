@@ -51,11 +51,7 @@ pub fn typed_char(k: &KeyInput, typed: &TypeAhead) -> Option<char> {
 impl<R: Rows + Default> List<R> {
     pub fn new(columns: Vec<Column>) -> List<R> {
         List {
-            view: ListView {
-                columns,
-                frame: false,
-                ..Default::default()
-            },
+            view: ListView { columns, frame: false, ..Default::default() },
             box_paste: BoxPaste::default(),
         }
     }
@@ -188,11 +184,7 @@ impl<R: Rows + Default> List<R> {
         match hit {
             listview::Hit::Row(i) => {
                 self.view.select(Some(i), &lay);
-                if activated {
-                    Press::Activate(i)
-                } else {
-                    Press::Row(i)
-                }
+                if activated { Press::Activate(i) } else { Press::Row(i) }
             }
             listview::Hit::Background => {
                 self.view.select(None, &lay);
@@ -250,11 +242,7 @@ impl<R: Rows + Default> List<R> {
         let column = self.view.header.release();
         let moved = self.view.drop_header();
         let bars = self.let_go();
-        Released {
-            redraw: held || (bars && ctx.styled()),
-            column,
-            moved,
-        }
+        Released { redraw: held || (bars && ctx.styled()), column, moved }
     }
 
     /// For a window that will not see the release. True when a lit part let go.
@@ -283,17 +271,11 @@ impl<R: Rows + Default> List<R> {
     pub fn follow_pointer(&mut self, ev: &PointerInput, r: Rect, ctx: &Ctx) -> Released {
         let redraw = match *ev {
             PointerInput::Motion { x, y } => self.motion(x, y, r, ctx),
-            PointerInput::Release {
-                button: BTN_LEFT, ..
-            } => return self.release(ctx),
+            PointerInput::Release { button: BTN_LEFT, .. } => return self.release(ctx),
             PointerInput::Leave => self.leave(ctx),
             _ => false,
         };
-        Released {
-            redraw,
-            column: None,
-            moved: None,
-        }
+        Released { redraw, column: None, moved: None }
     }
 
     pub fn wheel(&mut self, rows: i32, r: Rect, ctx: &Ctx) -> bool {
@@ -369,10 +351,7 @@ impl<R: Rows + Default> List<R> {
         listview::draw(
             c,
             &ctx.text,
-            &Paint {
-                s: 1,
-                ..ctx.theme.paint()
-            },
+            &Paint { s: 1, ..ctx.theme.paint() },
             &self.view,
             &lay,
             self.view.bars.lit(),
@@ -408,12 +387,8 @@ mod tests {
     fn the_keyboard_menu_of_a_scrolled_list_that_grew_opens_under_the_selected_row() {
         let ctx = ctx();
         let mut l: List = List::new(vec![Column::new("Name", 120)]);
-        l.view.rows = (0..40)
-            .map(|i| Row {
-                icon: None,
-                cells: vec![format!("row {i}")],
-            })
-            .collect();
+        l.view.rows =
+            (0..40).map(|i| Row { icon: None, cells: vec![format!("row {i}")] }).collect();
         l.view.selection.set_only(Some(39));
         let small = l.layout(Rect::new(0, 0, 200, 100), &ctx);
         l.view.follow(&small);
@@ -433,12 +408,8 @@ mod tests {
         let ctx = ctx();
         let r = Rect::new(0, 0, 200, 100);
         let mut l: List = List::new(vec![Column::new("Name", 120)]);
-        l.view.rows = (0..40)
-            .map(|i| Row {
-                icon: None,
-                cells: vec![format!("row {i}")],
-            })
-            .collect();
+        l.view.rows =
+            (0..40).map(|i| Row { icon: None, cells: vec![format!("row {i}")] }).collect();
         let lay = l.layout(r, &ctx);
         let sb = lay.scrollbar.expect("a vertical bar");
         let p = scrollbar_parts(sb, 1, 0, lay.rows, l.view.slots(), false, lay.thumb_min);
@@ -456,26 +427,13 @@ mod tests {
             Press::None,
             "grabbing the thumb scrolls nothing"
         );
-        assert!(
-            l.motion(x + 40, sb.bottom(), r, &ctx),
-            "off the bar's side it still steers"
-        );
+        assert!(l.motion(x + 40, sb.bottom(), r, &ctx), "off the bar's side it still steers");
         let end = l.view.top;
         assert_eq!(end, 40 - lay.rows);
-        let right = PointerInput::Release {
-            x,
-            y,
-            button: BTN_RIGHT,
-            mods: Default::default(),
-        };
+        let right = PointerInput::Release { x, y, button: BTN_RIGHT, mods: Default::default() };
         l.follow_pointer(&right, r, &ctx);
         assert!(l.view.thumb.holding(), "a right release holds on");
-        let left = PointerInput::Release {
-            x,
-            y,
-            button: BTN_LEFT,
-            mods: Default::default(),
-        };
+        let left = PointerInput::Release { x, y, button: BTN_LEFT, mods: Default::default() };
         l.follow_pointer(&left, r, &ctx);
         assert!(!l.motion(x, sb.y, r, &ctx), "the release lets go");
         assert_eq!(l.view.top, end);
@@ -507,12 +465,7 @@ mod tests {
         let at = ctx.theme.metrics.click(80, y, 0);
         assert_eq!(l.press(at, BTN_LEFT, r, ctx), Press::Column(1));
         l.motion(to, y, r, ctx);
-        let up = PointerInput::Release {
-            x: to,
-            y,
-            button: BTN_LEFT,
-            mods: Default::default(),
-        };
+        let up = PointerInput::Release { x: to, y, button: BTN_LEFT, mods: Default::default() };
         l.follow_pointer(&up, r, ctx)
     }
 
@@ -561,12 +514,7 @@ mod tests {
     }
 
     fn esc() -> KeyInput {
-        KeyInput {
-            sym: keysym::ESCAPE,
-            utf8: None,
-            mods: Default::default(),
-            edit: None,
-        }
+        KeyInput { sym: keysym::ESCAPE, utf8: None, mods: Default::default(), edit: None }
     }
 
     #[test]

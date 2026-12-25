@@ -9,9 +9,7 @@ pub(super) use repriseapp::print::cups::{own_default_in, system_lpoptions_text};
 /// The folders whose lpoptions name a default: the user's, then the system's.
 pub fn lpoptions_folders() -> Vec<PathBuf> {
     let user = lpoptions_path().and_then(|p| p.parent().map(|d| d.to_path_buf()));
-    user.into_iter()
-        .chain([PathBuf::from(SYSTEM_LPOPTIONS)])
-        .collect()
+    user.into_iter().chain([PathBuf::from(SYSTEM_LPOPTIONS)]).collect()
 }
 
 /// `text` with its `Default` line naming `name`. Other lines, other
@@ -63,8 +61,5 @@ pub(super) fn edit_lpoptions(path: &Path, edit: impl FnOnce(&str) -> String) -> 
 }
 
 fn not_saved(e: &io::Error) -> Error {
-    Error::Refused(tr!(
-        "cups-default-not-saved",
-        why = reprisekit::ioerr::why(e)
-    ))
+    Error::Refused(tr!("cups-default-not-saved", why = reprisekit::ioerr::why(e)))
 }

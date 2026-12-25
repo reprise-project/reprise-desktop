@@ -61,11 +61,7 @@ mod tests {
     fn the_state_round_trips_and_a_partial_file_keeps_the_rest() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("reprise").join("taskmgr.toml");
-        assert_eq!(
-            repriseconf::statefile::load::<State>(&path),
-            State::default(),
-            "no file yet"
-        );
+        assert_eq!(repriseconf::statefile::load::<State>(&path), State::default(), "no file yet");
         let s = State {
             on_top: true,
             speed: Speed::Low,
@@ -94,18 +90,12 @@ mod tests {
         std::fs::write(&path, "speed = \"paused\"\n").unwrap();
         assert_eq!(
             repriseconf::statefile::load::<State>(&path),
-            State {
-                speed: Speed::Paused,
-                ..State::default()
-            }
+            State { speed: Speed::Paused, ..State::default() }
         );
         std::fs::write(&path, "page = \"later\"\nspeed = \"low\"\n").unwrap();
         assert_eq!(
             repriseconf::statefile::load::<State>(&path),
-            State {
-                speed: Speed::Low,
-                ..State::default()
-            },
+            State { speed: Speed::Low, ..State::default() },
             "a tab this build does not know opens Applications and keeps the rest"
         );
         std::fs::write(&path, "speed = 3\n").unwrap();

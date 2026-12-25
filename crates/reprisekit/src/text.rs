@@ -134,10 +134,7 @@ pub fn shown_exact(text: &str) -> String {
 /// At most `n` grapheme clusters, so no cut splits a flag, an emoji sequence or a letter from its
 /// accent.
 pub fn first_graphemes(text: &str, n: usize) -> &str {
-    let end = text
-        .grapheme_indices(true)
-        .nth(n)
-        .map_or(text.len(), |(i, _)| i);
+    let end = text.grapheme_indices(true).nth(n).map_or(text.len(), |(i, _)| i);
     &text[..end]
 }
 
@@ -232,12 +229,7 @@ impl Glyph {
     /// pixel (`x`, `y`). Faint antialiased fringes don't count.
     fn ink_cut(&self, x: i32, y: i32, keep: Rect) -> (u32, u32) {
         let mut cut = (0, 0);
-        for (row, line) in self
-            .bitmap
-            .chunks(self.width.max(1))
-            .take(self.height)
-            .enumerate()
-        {
+        for (row, line) in self.bitmap.chunks(self.width.max(1)).take(self.height).enumerate() {
             let py = y + row as i32;
             for (col, &cov) in line.iter().enumerate() {
                 let px = x + col as i32;
@@ -360,12 +352,7 @@ impl Glyph {
             return self;
         }
         let (bitmap, width, lo) = lcd::shear(&self.bitmap, self.width, self.height, self.top, 1);
-        Glyph {
-            bitmap,
-            width,
-            left: self.left + lo,
-            ..self
-        }
+        Glyph { bitmap, width, left: self.left + lo, ..self }
     }
 }
 
@@ -472,10 +459,7 @@ impl<'t> Shaped<'t> {
         let k = self.next;
         let &(cluster, gid) = self.glyphs.get(k)?;
         self.next += 1;
-        let piece = Piece::Shaped {
-            face: self.face,
-            gid,
-        };
+        let piece = Piece::Shaped { face: self.face, gid };
         let start = if k == 0 { 0 } else { cluster as usize };
         if k > 0 && self.glyphs[k - 1].0 == cluster {
             return Some((self.at + start, &self.run[start..start], piece));
@@ -504,23 +488,15 @@ impl<'t> Iterator for Pieces<'t, '_> {
             let len = shape::run_len(self.rest);
             let run = &self.rest[..len];
             if let Some((face, glyphs)) = self.r.shaped(run, self.bold) {
-                self.shaped = Some(Shaped {
-                    run,
-                    at: self.at,
-                    face,
-                    glyphs,
-                    next: 0,
-                });
+                self.shaped = Some(Shaped { run, at: self.at, face, glyphs, next: 0 });
                 self.rest = &self.rest[len..];
                 self.at += len;
                 return self.next();
             }
             self.plain = len;
         }
-        let sequence = chars
-            .next()
-            .filter(|&next| crate::emoji::continues(ch, next))
-            .and_then(|_| {
+        let sequence =
+            chars.next().filter(|&next| crate::emoji::continues(ch, next)).and_then(|_| {
                 let cluster = self.rest.graphemes(true).next()?;
                 let gid = self.r.emoji_font()?.sequence(cluster)?;
                 Some((cluster, Piece::Emoji(gid)))
@@ -604,9 +580,8 @@ impl Carets {
         }
         let mut spans = Vec::with_capacity(drawn.len());
         for ((a, b), l, r, rtl) in drawn {
-            let starts: Vec<usize> = (text[a..b].grapheme_indices(true))
-                .map(|(i, _)| a + i)
-                .collect();
+            let starts: Vec<usize> =
+                (text[a..b].grapheme_indices(true)).map(|(i, _)| a + i).collect();
             let n = starts.len().max(1) as i32;
             let edge = |k: i32| match rtl {
                 true => r - k * (r - l) / n,
@@ -676,8 +651,7 @@ pub fn highlight_by<'h, 'a>(hls: &'h [Highlight<'a>], bar: Rect) -> Option<&'h H
     if let [only] = hls {
         return Some(only);
     }
-    hls.iter()
-        .find(|h| bar.x == h.rect.x || bar.x == h.rect.right())
+    hls.iter().find(|h| bar.x == h.rect.x || bar.x == h.rect.right())
 }
 
 impl Highlight<'_> {
@@ -767,15 +741,7 @@ impl CaretBar {
             .intersect(&Rect::new(0, 0, dw as i32, dh as i32));
         let ground = rows(area).map(|(x, y)| pixel(c, x, y)).collect();
         let hl = hl.map_or_else(Rect::default, |h| h.dev);
-        CaretBar {
-            bar,
-            x,
-            s,
-            want,
-            area,
-            ground,
-            hl,
-        }
+        CaretBar { bar, x, s, want, area, ground, hl }
     }
 
     /// Whether the text drew this pixel since [`CaretBar::ground`].
@@ -785,10 +751,7 @@ impl CaretBar {
     }
 
     fn place(&self, c: &Canvas) -> Rect {
-        let b = Rect {
-            x: self.x,
-            ..self.bar.scaled(self.s)
-        };
+        let b = Rect { x: self.x, ..self.bar.scaled(self.s) };
         let cost = |x: i32| {
             let (mut ink, mut lit) = (0, 0);
             for (x, y) in rows(Rect { x, ..b }) {
@@ -803,11 +766,7 @@ impl CaretBar {
         let a = self.area;
         let x = (a.x..=a.right() - b.width).min_by_key(|&x| cost(x));
         let (dw, dh) = c.device_size();
-        Rect {
-            x: x.unwrap_or(b.x),
-            ..b
-        }
-        .intersect(&Rect::new(0, 0, dw as i32, dh as i32))
+        Rect { x: x.unwrap_or(b.x), ..b }.intersect(&Rect::new(0, 0, dw as i32, dh as i32))
     }
 
     /// Inverts the paper; on the highlight it takes the inverse of `lit`, the selected text's
@@ -818,11 +777,7 @@ impl CaretBar {
         let px: Vec<(i32, i32, Color)> = rows(self.place(c))
             .filter(|&(x, y)| !self.inked(c, x, y))
             .map(|(x, y)| {
-                let color = if self.hl.contains(x, y) {
-                    on_hl
-                } else {
-                    inverse(pixel(c, x, y))
-                };
+                let color = if self.hl.contains(x, y) { on_hl } else { inverse(pixel(c, x, y)) };
                 (x, y, color)
             })
             .collect();
@@ -837,10 +792,7 @@ impl CaretBar {
     /// reads the ink that picks the place.
     pub fn reach(&self) -> Rect {
         let s = self.s;
-        let b = Rect {
-            x: self.x,
-            ..self.bar.scaled(s)
-        };
+        let b = Rect { x: self.x, ..self.bar.scaled(s) };
         let dev = self.area.join(&b);
         let (x0, x1) = (dev.x.div_euclid(s), (dev.right() + s - 1).div_euclid(s));
         Rect::new(x0, self.bar.y, x1 - x0, self.bar.height)
@@ -885,11 +837,7 @@ impl Faces {
                 None
             }
         };
-        let style = if cfg.italic {
-            fontdb::Style::Italic
-        } else {
-            fontdb::Style::Normal
-        };
+        let style = if cfg.italic { fontdb::Style::Italic } else { fontdb::Style::Normal };
         let (regular, bold) = match &library {
             Some(lib) => {
                 if cfg.full_hinting {
@@ -904,16 +852,9 @@ impl Faces {
             log::warn!("no usable font found; text will not be drawn");
         }
         let face_scale = regular.as_ref().and_then(|f| {
-            (cfg.face_scale.iter())
-                .find(|(family, _)| *family == f.family)
-                .map(|&(_, k)| k)
+            (cfg.face_scale.iter()).find(|(family, _)| *family == f.family).map(|&(_, k)| k)
         });
-        let mut faces = Faces {
-            regular,
-            bold,
-            shell_dlg: None,
-            face_scale,
-        };
+        let mut faces = Faces { regular, bold, shell_dlg: None, face_scale };
         if let Some(second) = (cfg.shell_dlg.as_deref()).and_then(|spec| load_shell_dlg(spec, cfg))
         {
             faces.add_shell_dlg(second);
@@ -995,11 +936,8 @@ fn coverage(bm: &freetype::Bitmap) -> Vec<u8> {
     let buf = bm.buffer();
     let mut out = vec![0u8; w * h];
     for y in 0..h {
-        let row_start = if pitch >= 0 {
-            y * pitch as usize
-        } else {
-            (h - 1 - y) * (-pitch) as usize
-        };
+        let row_start =
+            if pitch >= 0 { y * pitch as usize } else { (h - 1 - y) * (-pitch) as usize };
         for x in 0..w {
             let at = |i: usize| buf.get(row_start + i).copied().unwrap_or(0);
             out[y * w + x] = if bits == 32 {
@@ -1032,11 +970,7 @@ impl TextRenderer {
             face_scale: Vec::new(),
         };
         let mono = TextRenderer::load(&cfg(false));
-        if mono.has_face("Lucida Console") {
-            mono
-        } else {
-            TextRenderer::load(&cfg(true))
-        }
+        if mono.has_face("Lucida Console") { mono } else { TextRenderer::load(&cfg(true)) }
     }
 
     pub fn load(cfg: &FontConfig) -> TextRenderer {
@@ -1080,11 +1014,7 @@ impl TextRenderer {
         antialias: bool,
     ) -> TextRenderer {
         TextRenderer {
-            faces: OnceCell::from(Faces {
-                regular,
-                bold,
-                ..Faces::default()
-            }),
+            faces: OnceCell::from(Faces { regular, bold, ..Faces::default() }),
             antialias,
             cache: Rc::default(),
             lcd: Rc::default(),
@@ -1135,8 +1065,7 @@ impl TextRenderer {
         if scale <= 1 || self.prescaled {
             return self;
         }
-        self.for_output
-            .get_or_init(|| Box::new(self.prescaled_copy()))
+        self.for_output.get_or_init(|| Box::new(self.prescaled_copy()))
     }
 
     /// [`TextRenderer::for_output`], and on a target with a subpixel order, smoothed text on an
@@ -1259,10 +1188,9 @@ impl TextRenderer {
     pub(crate) fn cjk_stub(plain: i32, hinted: i32) -> TextRenderer {
         let r = TextRenderer::stub(11, |_| 5);
         for ch in ['漢', '字', 'の'] {
-            for (piece, advance) in [
-                (Piece::Char(ch), plain),
-                (Piece::Hinted(ch, Lang::Ja), hinted),
-            ] {
+            for (piece, advance) in
+                [(Piece::Char(ch), plain), (Piece::Hinted(ch, Lang::Ja), hinted)]
+            {
                 let g = Glyph {
                     bitmap: vec![255],
                     width: 1,
@@ -1317,10 +1245,7 @@ impl TextRenderer {
         };
         self.italic
             .get_or_init(|| {
-                let cfg = FontConfig {
-                    italic: true,
-                    ..cfg.clone()
-                };
+                let cfg = FontConfig { italic: true, ..cfg.clone() };
                 let mut t = TextRenderer::load(&cfg);
                 t.sheared = !t.faces().regular.as_ref().is_some_and(|f| f.italic);
                 t.ink_emoji = self.ink_emoji;
@@ -1392,9 +1317,7 @@ impl TextRenderer {
         let Some(face) = self.face(false) else {
             return Vec::new();
         };
-        face.chars()
-            .filter_map(|(code, _)| char::from_u32(code as u32))
-            .collect()
+        face.chars().filter_map(|(code, _)| char::from_u32(code as u32)).collect()
     }
 
     pub fn has_face(&self, family: &str) -> bool {
@@ -1424,9 +1347,7 @@ impl TextRenderer {
         if face.is_scalable() {
             return Some((face, None));
         }
-        let strike = strike_ppems(face)
-            .filter(|&p| p > 0 && size_px.is_multiple_of(p))
-            .max();
+        let strike = strike_ppems(face).filter(|&p| p > 0 && size_px.is_multiple_of(p)).max();
         Some(match (strike, &self.line_faces) {
             (Some(p), _) => (face, Some(p)),
             (None, Some((regular, b))) => (if bold { b } else { regular }, None),
@@ -1455,11 +1376,7 @@ impl TextRenderer {
             None => (self.face_px(size_px), 1),
         };
         face.set_pixel_sizes(0, load_px).ok()?;
-        let target = if smooth {
-            LoadFlag::TARGET_NORMAL
-        } else {
-            LoadFlag::TARGET_MONO
-        };
+        let target = if smooth { LoadFlag::TARGET_NORMAL } else { LoadFlag::TARGET_MONO };
         face.load_glyph(index, LoadFlag::RENDER | target).ok()?;
         let slot = face.glyph();
         let bm = slot.bitmap();
@@ -1474,17 +1391,9 @@ impl TextRenderer {
             advance: (slot.advance().x >> 6) as i32,
             smooth,
             colour: None,
-            source: outline.then(|| lcd::Source {
-                face: face.clone(),
-                index,
-                px: load_px,
-            }),
+            source: outline.then(|| lcd::Source { face: face.clone(), index, px: load_px }),
         };
-        Some(if k > 1 {
-            glyph.scaled(k as usize)
-        } else {
-            glyph
-        })
+        Some(if k > 1 { glyph.scaled(k as usize) } else { glyph })
     }
 
     fn with_glyph<R>(
@@ -1572,13 +1481,7 @@ impl TextRenderer {
         let glyph = match fallback {
             Some(g) => g,
             None => self
-                .rasterize(
-                    face,
-                    index.unwrap_or(0),
-                    size_px * scale,
-                    strike,
-                    self.antialias,
-                )
+                .rasterize(face, index.unwrap_or(0), size_px * scale, strike, self.antialias)
                 .unwrap_or(Glyph::EMPTY),
         };
         let glyph = if self.sheared { glyph.sheared() } else { glyph };
@@ -1616,10 +1519,7 @@ impl TextRenderer {
             if planes.len() >= LCD_CAP {
                 planes.clear();
             }
-            let plane = g
-                .source
-                .as_ref()
-                .and_then(|src| lcd::rasterize_lcd(src, self.sheared));
+            let plane = g.source.as_ref().and_then(|src| lcd::rasterize_lcd(src, self.sheared));
             planes.insert(key, plane);
         }
         let Some(Some(l)) = planes.get(&key) else {
@@ -1704,16 +1604,7 @@ impl TextRenderer {
     ) -> Pieces<'t, '_> {
         #[cfg(test)]
         scanned(text.len());
-        Pieces {
-            r: self,
-            lang,
-            whole: text,
-            rest: text,
-            at: 0,
-            bold,
-            shaped: None,
-            plain: 0,
-        }
+        Pieces { r: self, lang, whole: text, rest: text, at: 0, bold, shaped: None, plain: 0 }
     }
 
     /// The slot of the face that draws all of `run`, and its glyphs there
@@ -1761,16 +1652,9 @@ impl TextRenderer {
             let c = &clusters[k];
             let (start, end) = (c.bytes.start, c.bytes.end);
             if !c.rtl {
-                out.extend(
-                    self.pieces_in(&text[start..end], lang, bold)
-                        .map(|(at, s, piece)| Drawn {
-                            at: start + at,
-                            text: s,
-                            cluster: (start, end),
-                            piece,
-                            rtl: false,
-                        }),
-                );
+                out.extend(self.pieces_in(&text[start..end], lang, bold).map(|(at, s, piece)| {
+                    Drawn { at: start + at, text: s, cluster: (start, end), piece, rtl: false }
+                }));
                 k += 1;
                 continue;
             }
@@ -1805,9 +1689,7 @@ impl TextRenderer {
                     }
                     _ => groups.push((at, at + s.len(), vec![(at, s, piece)])),
                 }
-                open = ends
-                    .binary_search(&groups.last().map_or(lo, |g| g.1))
-                    .is_err();
+                open = ends.binary_search(&groups.last().map_or(lo, |g| g.1)).is_err();
             }
             for (a, b, pieces) in groups.into_iter().rev() {
                 out.extend(pieces.into_iter().map(|(at, s, piece)| Drawn {
@@ -1857,8 +1739,7 @@ impl TextRenderer {
     }
 
     fn piece_advance(&self, piece: Piece, bold: bool, size_px: u32) -> i32 {
-        self.with_piece(piece, bold, size_px, 1, |g| g.advance)
-            .unwrap_or(0)
+        self.with_piece(piece, bold, size_px, 1, |g| g.advance).unwrap_or(0)
     }
 
     /// The block's previous face if it has `ch`, else the one fontconfig names for `lang` (bitmap
@@ -1885,10 +1766,7 @@ impl TextRenderer {
             return None;
         }
         self.face(bold)?;
-        let lib = self
-            .fallback_lib
-            .get_or_init(|| Library::init().ok())
-            .as_ref()?;
+        let lib = self.fallback_lib.get_or_init(|| Library::init().ok()).as_ref()?;
         let open = |(path, index): &FaceFile| {
             let face = match fonts::open_face(lib, path, *index) {
                 Ok(face) => face,
@@ -1906,11 +1784,7 @@ impl TextRenderer {
             Ok(Some(face))
         };
         let has = |f: &Face, c: char| f.get_char_index(c as usize).is_some();
-        let cache = if bitmap {
-            &self.fallback_mono
-        } else {
-            &self.fallback
-        };
+        let cache = if bitmap { &self.fallback_mono } else { &self.fallback };
         let find = |c: char, b: bool| fontconfig_face_for(c, b, bitmap, lang);
         let mut cache = cache.borrow_mut();
         let (file, face) = cache.pick_keyed(ch, bold, lang, has, find, open)?;
@@ -1927,11 +1801,7 @@ impl TextRenderer {
         }?;
         face.set_pixel_sizes(0, self.face_px(size_px)).ok()?;
         let m = face.size_metrics()?;
-        let m = (
-            (m.ascender >> 6) as i32,
-            (m.descender >> 6) as i32,
-            (m.height >> 6) as i32,
-        );
+        let m = ((m.ascender >> 6) as i32, (m.descender >> 6) as i32, (m.height >> 6) as i32);
         self.metrics.borrow_mut().insert((bold, size_px), m);
         Some(m)
     }
@@ -1952,9 +1822,7 @@ impl TextRenderer {
     }
 
     pub fn measure(&self, text: &str, bold: bool, size_px: u32) -> i32 {
-        self.pieces(text, bold)
-            .map(|(_, _, p)| self.piece_advance(p, bold, size_px))
-            .sum()
+        self.pieces(text, bold).map(|(_, _, p)| self.piece_advance(p, bold, size_px)).sum()
     }
 
     /// How many px `text`'s first glyph inks left of the pen at scale 1, as a hooked J does.
@@ -1973,11 +1841,7 @@ impl TextRenderer {
     /// [`TextRenderer::ink_before`] while the ink still ends inside `width`, else 0.
     pub fn hook_room(&self, text: &str, bold: bool, size_px: u32, width: i32) -> i32 {
         let lead = self.ink_before(text, bold, size_px);
-        if lead > 0 && self.ink_width(text, bold, size_px) + lead <= width {
-            lead
-        } else {
-            0
-        }
+        if lead > 0 && self.ink_width(text, bold, size_px) + lead <= width { lead } else { 0 }
     }
 
     /// How far right of the pen the ink reaches: [`TextRenderer::measure`] less the last glyph's
@@ -1990,11 +1854,7 @@ impl TextRenderer {
         let pen = self.measure(text, bold, size_px) - advance;
         let ink = self
             .with_piece(last, bold, size_px, 1, |g| {
-                if g.width == 0 {
-                    0
-                } else {
-                    g.left + g.width as i32
-                }
+                if g.width == 0 { 0 } else { g.left + g.width as i32 }
             })
             .unwrap_or(0);
         pen + ink.min(advance)
@@ -2019,8 +1879,7 @@ impl TextRenderer {
     }
 
     pub fn advance(&self, ch: char, bold: bool, size_px: u32) -> i32 {
-        self.with_glyph(ch, bold, size_px, 1, |g| g.advance)
-            .unwrap_or(0)
+        self.with_glyph(ch, bold, size_px, 1, |g| g.advance).unwrap_or(0)
     }
 
     pub fn baseline(&self, rect: Rect, bold: bool, size_px: u32) -> Option<i32> {
@@ -2104,8 +1963,7 @@ impl TextRenderer {
         let (mut above, mut below) = (0, 0);
         for (_, _, piece) in self.pieces(text, bold) {
             let rows = self.with_piece(piece, bold, size_px, s as u32, |g| {
-                g.ink_rows()
-                    .map(|(t, b)| (baseline * s - g.top + t, baseline * s - g.top + b))
+                g.ink_rows().map(|(t, b)| (baseline * s - g.top + t, baseline * s - g.top + b))
             });
             if let Some(Some((top, bottom))) = rows {
                 above = above.max(rect.y * s - top);
@@ -2137,9 +1995,8 @@ impl TextRenderer {
             let byte = text.char_indices().nth(idx).map(|(b, _)| b);
             let placed = self.pens(text, bold, size_px, 1, 0);
             let hit = byte.and_then(|b| placed.into_iter().find(|g| g.holds(b)));
-            let (x, w) = hit.map_or((total, 0), |g| {
-                (g.pen, self.piece_advance(g.piece, bold, size_px))
-            });
+            let (x, w) =
+                hit.map_or((total, 0), |g| (g.pen, self.piece_advance(g.piece, bold, size_px)));
             return (x, w, total);
         }
         let (mut hit, mut total, mut i) = (None, 0, 0);
@@ -2316,9 +2173,7 @@ impl TextRenderer {
             end = at + s.len();
         }
         let start = head[..cluster_floor(head, end)].trim_end_matches(['.', ' ']);
-        let start = self
-            .fit(start, room, true, bold, size_px)
-            .trim_end_matches(['.', ' ']);
+        let start = self.fit(start, room, true, bold, size_px).trim_end_matches(['.', ' ']);
         if !start.is_empty() {
             return format!("{start}...{tail}").into();
         }
@@ -2335,13 +2190,7 @@ impl TextRenderer {
             .map(|(i, _)| i)
             .find(|&i| i >= from)
             .unwrap_or(text.len());
-        let end = self.fit(
-            text[from..].trim_start(),
-            width - dots,
-            false,
-            bold,
-            size_px,
-        );
+        let end = self.fit(text[from..].trim_start(), width - dots, false, bold, size_px);
         format!("...{end}").into()
     }
 
@@ -2377,10 +2226,7 @@ impl TextRenderer {
             .filter(|&i| i > 0 && name.len() - i <= NAME_EXT_MAX && !name[i..].contains(' '))
             .unwrap_or(name.len());
         // A tail of the extension alone would follow the dots with its own dot.
-        let stem_end = name[..ext]
-            .grapheme_indices(true)
-            .next_back()
-            .map_or(ext, |(i, _)| i);
+        let stem_end = name[..ext].grapheme_indices(true).next_back().map_or(ext, |(i, _)| i);
         let from = from.min(if ext < name.len() { stem_end } else { ext });
         let from = from + (name[from..].len() - name[from..].trim_start().len());
         self.ellipsize_keeping(name, name.len() - from, width, bold, size_px)
@@ -2400,10 +2246,7 @@ impl TextRenderer {
         let r = self.pinned(lang);
         let wide = |s: &str| r.measure(s, bold, size_px);
         if !r.cuts(&whole, width, bold, size_px) {
-            return Cut {
-                text: whole.into(),
-                lang,
-            };
+            return Cut { text: whole.into(), lang };
         }
         let room = (width - wide(mark)).max(0);
         let first_w = match (wide(first), wide(second)) {
@@ -2413,10 +2256,7 @@ impl TextRenderer {
         };
         let cut = |s, w| r.ellipsize_name(s, w, bold, size_px).text.into_owned();
         let text = [&cut(first, first_w), mark, &cut(second, room - first_w)].concat();
-        Cut {
-            text: text.into(),
-            lang,
-        }
+        Cut { text: text.into(), lang }
     }
 
     /// [`TextRenderer::ellipsize`] for side-by-side `labels` (text, width) that must stay told
@@ -2440,9 +2280,7 @@ impl TextRenderer {
                 .max()?;
             self.ellipsize_from(text, cluster_floor(text, shared), width, bold, size_px)
         };
-        (0..labels.len())
-            .map(|i| apart(i).unwrap_or_else(|| ends[i].clone()))
-            .collect()
+        (0..labels.len()).map(|i| apart(i).unwrap_or_else(|| ends[i].clone())).collect()
     }
 
     /// Shows `text` from byte `at` on: whole after a cut start, else cut itself and led by "...".
@@ -2470,10 +2308,7 @@ impl TextRenderer {
         if rest.trim_end_matches('.').is_empty() {
             return None;
         }
-        Some(Cut {
-            text: format!("...{rest}").into(),
-            lang,
-        })
+        Some(Cut { text: format!("...{rest}").into(), lang })
     }
 
     /// A left-aligned first glyph that inks left of its pen starts that much right
@@ -2512,9 +2347,7 @@ impl TextRenderer {
             return;
         }
         let pen = self.pen(rect, text, bold, align, size_px);
-        self.draw_line(
-            canvas, pen, baseline, clip, rect, text, bold, color, size_px,
-        );
+        self.draw_line(canvas, pen, baseline, clip, rect, text, bold, color, size_px);
     }
 
     /// The ink is cut at `clip` above and below instead of at `rect`, so a glyph taller than its
@@ -2540,9 +2373,7 @@ impl TextRenderer {
             return;
         }
         let pen = self.pen(rect, text, bold, align, size_px);
-        self.draw_line(
-            canvas, pen, baseline, clip, line, text, bold, color, size_px,
-        );
+        self.draw_line(canvas, pen, baseline, clip, line, text, bold, color, size_px);
     }
 
     /// Left-aligned, past a first glyph's ink left of its pen ([`TextRenderer::hook_room`]).
@@ -2573,9 +2404,7 @@ impl TextRenderer {
         };
         let clip = line.intersect(&clip);
         if !clip.is_empty() {
-            self.draw_line(
-                canvas, rect.x, baseline, clip, line, text, bold, color, size_px,
-            );
+            self.draw_line(canvas, rect.x, baseline, clip, line, text, bold, color, size_px);
         }
     }
 
@@ -2665,13 +2494,9 @@ impl TextRenderer {
         if self.with_piece(p, bold, size_px, scaled, |g| g.boxed_in(dx, s, line)) != Some(false) {
             return 0;
         }
-        let one = self
-            .with_piece(p, bold, size_px, 1, |g| g.ink_span())
-            .flatten();
-        self.with_piece(p, bold, size_px, scaled, |g| {
-            g.nudge_into(one, pen, dx, s, line)
-        })
-        .unwrap_or(0)
+        let one = self.with_piece(p, bold, size_px, 1, |g| g.ink_span()).flatten();
+        self.with_piece(p, bold, size_px, scaled, |g| g.nudge_into(one, pen, dx, s, line))
+            .unwrap_or(0)
     }
 
     /// Each piece with its logical and device pen. A word spans `s` times its logical width, its
@@ -2706,10 +2531,7 @@ impl TextRenderer {
         let blank = |p: &Placed| matches!(p.piece, Piece::Char(c) | Piece::Hinted(c, _) if c.is_whitespace());
         let mut a = 0;
         while a < placed.len() {
-            let b = placed[a..]
-                .iter()
-                .position(blank)
-                .map_or(placed.len(), |n| a + n);
+            let b = placed[a..].iter().position(blank).map_or(placed.len(), |n| a + n);
             let (start, end) = (placed[a].pen, placed.get(b).map_or(x, |p| p.pen));
             let span = i64::from(s * (end - start));
             let room: i64 = placed[a..b].iter().map(|p| device(p.piece)).sum();
@@ -2753,10 +2575,7 @@ impl TextRenderer {
 
     /// [`TextRenderer::pen_at`] for each byte of `at` in bidi text, laid out once.
     pub(crate) fn pens_at(&self, text: &str, at: &[usize], bold: bool, size_px: u32) -> Vec<i32> {
-        debug_assert!(
-            self.bidi(text),
-            "a prefix measure serves text in its own order"
-        );
+        debug_assert!(self.bidi(text), "a prefix measure serves text in its own order");
         let placed = self.pens(text, bold, size_px, 1, 0);
         let carets = Carets::new(text, &placed, self.measure(text, bold, size_px), |g| g.pen);
         at.iter().map(|&i| carets.at(i)).collect()
@@ -2772,11 +2591,7 @@ impl TextRenderer {
     ) -> Vec<(usize, i32, i32)> {
         let placed = self.pens(text, bold, size_px, 1, 0);
         let carets = Carets::new(text, &placed, self.measure(text, bold, size_px), |g| g.pen);
-        carets
-            .0
-            .into_iter()
-            .map(|(at, l, r, _)| (at, l, r))
-            .collect()
+        carets.0.into_iter().map(|(at, l, r, _)| (at, l, r)).collect()
     }
 
     /// The width of what stands before byte `at` as it draws in `text`, a shaped run in its joined
@@ -2804,12 +2619,9 @@ impl TextRenderer {
         }
         let placed = self.pens(text, bold, size_px, 1, 0);
         let carets = Carets::new(text, &placed, self.measure(text, bold, size_px), |g| g.pen);
-        let ends: Vec<usize> = (carets.0.iter().skip(1).map(|c| c.0))
-            .chain([text.len()])
-            .collect();
-        let mut spans: Vec<_> = (carets.0.iter().zip(ends))
-            .map(|(&(at, l, r, _), end)| (at..end, l, r))
-            .collect();
+        let ends: Vec<usize> = (carets.0.iter().skip(1).map(|c| c.0)).chain([text.len()]).collect();
+        let mut spans: Vec<_> =
+            (carets.0.iter().zip(ends)).map(|(&(at, l, r, _), end)| (at..end, l, r)).collect();
         spans.sort_by_key(|s| (s.1, s.2));
         let mut boxes: Vec<(std::ops::Range<usize>, i32, i32)> = Vec::new();
         let mut last = None;
@@ -2885,30 +2697,17 @@ impl TextRenderer {
         };
         let placed = self.pens(text, bold, size_px, s, pen);
         let shift = |g: &Placed| {
-            if s > 1 {
-                self.nudge(g.piece, bold, size_px, s, g.pen, g.dx, line)
-            } else {
-                0
-            }
+            if s > 1 { self.nudge(g.piece, bold, size_px, s, g.pen, g.dx, line) } else { 0 }
         };
         let (mut one, mut ink, mut rows) = (None, None, None);
         // A ligature whose letters are selected in part keeps its ink to the highlight's box.
         let part_of = |g: &Placed| {
             let drawn = &text[g.at..g.at + g.len];
-            drawn
-                .grapheme_indices(true)
-                .skip(1)
-                .any(|(i, _)| g.at + i == b)
+            drawn.grapheme_indices(true).skip(1).any(|(i, _)| g.at + i == b)
         };
-        for g in placed
-            .iter()
-            .filter(|g| (a..b).contains(&g.at) && !part_of(g))
-        {
+        for g in placed.iter().filter(|g| (a..b).contains(&g.at) && !part_of(g)) {
             let (p, at) = (g.piece, g.pen);
-            if let Some((l, r)) = self
-                .with_piece(p, bold, size_px, 1, |g| g.ink_span())
-                .flatten()
-            {
+            if let Some((l, r)) = self.with_piece(p, bold, size_px, 1, |g| g.ink_span()).flatten() {
                 one = join(one, (at + l, at + r));
             }
             let dx = g.dx + shift(g);
@@ -2935,15 +2734,9 @@ impl TextRenderer {
         let last = placed.iter().rposition(|g| (a..b).contains(&g.at));
         let (before, after) = match (first, last) {
             (Some(i), Some(j)) => (i.checked_sub(1).map(|k| &placed[k]), placed.get(j + 1)),
-            _ => (
-                placed.iter().rev().find(|g| g.at < a),
-                placed.iter().find(|g| g.at >= b),
-            ),
+            _ => (placed.iter().rev().find(|g| g.at < a), placed.iter().find(|g| g.at >= b)),
         };
-        h.beside = (
-            before.and_then(drawn).map(|(_, r)| r),
-            after.and_then(drawn).map(|(l, _)| l),
-        );
+        h.beside = (before.and_then(drawn).map(|(_, r)| r), after.and_then(drawn).map(|(l, _)| l));
         if let (Some(base), Some((t, b))) = (h.baseline, rows) {
             h.ink_rows = Some((s * base + t, s * base + b));
             let y0 = h.dev.y.min((s * base + t).max(s * line.y));
@@ -2971,9 +2764,7 @@ impl TextRenderer {
     /// At scale 1; a highlight from that pen then widens a pixel left of it.
     #[cfg(test)]
     pub(crate) fn inks_at_pen(&self, ch: char, px: u32) -> bool {
-        self.with_glyph(ch, false, px, 1, |g| g.ink_span())
-            .flatten()
-            .is_some_and(|(l, _)| l == 0)
+        self.with_glyph(ch, false, px, 1, |g| g.ink_span()).flatten().is_some_and(|(l, _)| l == 0)
     }
 
     /// Draws `h`'s selected glyphs in `color` where their ink passes `h.rect` into `h.dev`. Only
@@ -3018,9 +2809,7 @@ impl TextRenderer {
         color: Color,
         size_px: u32,
     ) {
-        self.draw_line(
-            canvas, pen, baseline, clip, clip, text, bold, color, size_px,
-        );
+        self.draw_line(canvas, pen, baseline, clip, clip, text, bold, color, size_px);
     }
 
     /// Glyphs stay inside `line`, the rect the text was laid in, and ink outside it is noted for
@@ -3040,9 +2829,7 @@ impl TextRenderer {
         size_px: u32,
     ) -> bool {
         let all = 0..text.len();
-        self.draw_part(
-            canvas, pen, baseline, clip, line, text, all, bold, color, size_px,
-        )
+        self.draw_part(canvas, pen, baseline, clip, line, text, all, bold, color, size_px)
     }
 
     /// Only the glyphs of `text` starting at bytes `part`, each where the whole line places it.
@@ -3075,11 +2862,8 @@ impl TextRenderer {
                 continue;
             }
             let p = at.piece;
-            let nudge = if s > 1 {
-                self.nudge(p, bold, size_px, s, at.pen, at.dx, line)
-            } else {
-                0
-            };
+            let nudge =
+                if s > 1 { self.nudge(p, bold, size_px, s, at.pen, at.dx, line) } else { 0 };
             self.with_piece(p, bold, size_px, s as u32, |g| {
                 let gx = at.dx + g.left + nudge;
                 let gy = baseline * s - g.top;

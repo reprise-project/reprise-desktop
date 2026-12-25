@@ -103,10 +103,7 @@ pub struct GraphLook {
 impl Graph<'_> {
     /// The rate at the graph's top, with room above the fastest seen.
     pub fn peak(&self) -> f64 {
-        let seen = self
-            .samples
-            .iter()
-            .fold(0.0f64, |m, &s| m.max(f64::from(s)));
+        let seen = self.samples.iter().fold(0.0f64, |m, &s| m.max(f64::from(s)));
         (seen.max(self.rate) * 1.25).max(1.0)
     }
 
@@ -141,12 +138,7 @@ struct Layer {
 impl Layer {
     fn new(w: i32, h: i32, d: i32) -> Layer {
         let (w, h) = (w * d, h * d);
-        Layer {
-            w,
-            h,
-            d: f64::from(d),
-            px: vec![shape::CLEAR; (w * h).max(0) as usize],
-        }
+        Layer { w, h, d: f64::from(d), px: vec![shape::CLEAR; (w * h).max(0) as usize] }
     }
 
     /// The box is in design px; `f` takes a pixel's top-left corner in device px.
@@ -198,17 +190,9 @@ fn sheet_corners(c: (f64, f64), (w, h): (f64, f64), a: f64, k: f64, d: f64) -> [
 }
 
 fn bbox(pts: &[(f64, f64)], d: f64, m: f64) -> (f64, f64, f64, f64) {
-    pts.iter().fold(
-        (f64::MAX, f64::MAX, f64::MIN, f64::MIN),
-        |(x0, y0, x1, y1), &(x, y)| {
-            (
-                x0.min(x / d - m),
-                y0.min(y / d - m),
-                x1.max(x / d + m),
-                y1.max(y / d + m),
-            )
-        },
-    )
+    pts.iter().fold((f64::MAX, f64::MAX, f64::MIN, f64::MIN), |(x0, y0, x1, y1), &(x, y)| {
+        (x0.min(x / d - m), y0.min(y / d - m), x1.max(x / d + m), y1.max(y / d + m))
+    })
 }
 
 /// Centre, turn and size at `t` (0..1) of the trip from folder to folder.
@@ -227,10 +211,7 @@ fn mouth(e: End) -> f64 {
 
 fn path_at(t: f64, w: i32, from: End, to: End) -> ((f64, f64), f64, f64) {
     let u = shape::smooth(t);
-    let (x0, x1) = (
-        FOLDER_X + FOLDER.0 / 2.0,
-        f64::from(w) - FOLDER_X - FOLDER.0 / 2.0,
-    );
+    let (x0, x1) = (FOLDER_X + FOLDER.0 / 2.0, f64::from(w) - FOLDER_X - FOLDER.0 / 2.0);
     let (y0, y1) = (mouth(from), mouth(to));
     let x = x0 + (x1 - x0) * u;
     let y = y0 + (y1 - y0) * u - 4.0 * LIFT * u * (1.0 - u);
@@ -261,26 +242,17 @@ fn paint_sheet(l: &mut Layer, centre: (f64, f64), turn: f64, k: f64, a: f64, pal
         });
     }
     let rim = sheet_corners(centre, SHEET, turn, k, d);
-    l.paint(bbox(&rim, d, 1.0), |x, y| {
-        ink(pal.paper_rim, 255, polygon(x, y, &rim) * a)
-    });
+    l.paint(bbox(&rim, d, 1.0), |x, y| ink(pal.paper_rim, 255, polygon(x, y, &rim) * a));
     let body = sheet_corners(centre, (SHEET.0 - 2.0, SHEET.1 - 2.0), turn, k, d);
-    l.paint(bbox(&body, d, 1.0), |x, y| {
-        ink(pal.paper, 255, polygon(x, y, &body) * a)
-    });
+    l.paint(bbox(&body, d, 1.0), |x, y| ink(pal.paper, 255, polygon(x, y, &body) * a));
     let (s, co) = turn.sin_cos();
     for row in [-3.5, -0.5, 2.5] {
         let at = |x: f64| {
             let (x, y) = (x * k, row * k);
-            (
-                (centre.0 + x * co - y * s) * d,
-                (centre.1 + x * s + y * co) * d,
-            )
+            ((centre.0 + x * co - y * s) * d, (centre.1 + x * s + y * co) * d)
         };
         let pts = [at(-3.5), at(3.5)];
-        l.paint(bbox(&pts, d, 1.0), |x, y| {
-            ink(pal.ink, 200, stroke(x, y, &pts, d) * a)
-        });
+        l.paint(bbox(&pts, d, 1.0), |x, y| ink(pal.ink, 200, stroke(x, y, &pts, d) * a));
     }
 }
 
@@ -304,11 +276,7 @@ fn paint_folder_back(l: &mut Layer, x0: f64, n: usize, lift: f64, pal: &Palette)
         let reach = (bx.0, bx.1, bx.0 + bx.2, bx.1 + bx.3);
         l.paint(reach, |x, y| {
             let cov = rrect(x, y, bx, d);
-            if filled {
-                shape::scale(back(x, y), cov)
-            } else {
-                ink(pal.rim, 255, cov)
-            }
+            if filled { shape::scale(back(x, y), cov) } else { ink(pal.rim, 255, cov) }
         });
     }
     for i in 0..n {
@@ -326,10 +294,7 @@ fn paint_folder_back(l: &mut Layer, x0: f64, n: usize, lift: f64, pal: &Palette)
         });
         if top {
             for row in [4.0, 7.0] {
-                let pts = [
-                    ((sx + 6.0) * d, (y + row) * d),
-                    ((sx + 24.0) * d, (y + row) * d),
-                ];
+                let pts = [((sx + 6.0) * d, (y + row) * d), ((sx + 24.0) * d, (y + row) * d)];
                 l.paint((sx, y, sx + 32.0, y + 10.0), |px, py| {
                     ink(pal.ink, 200, stroke(px, py, &pts, d))
                 });
@@ -354,20 +319,12 @@ fn paint_folder_front(l: &mut Layer, x0: f64, pal: &Palette) {
         (x0 + w, y0 + h - 1.0),
         (x0, y0 + h - 1.0),
     ]);
-    l.paint(bbox(&rim, d, 0.0), |x, y| {
-        ink(pal.rim, 255, polygon(x, y, &rim))
-    });
+    l.paint(bbox(&rim, d, 0.0), |x, y| ink(pal.rim, 255, polygon(x, y, &rim)));
     l.paint(bbox(&body, d, 0.0), |x, y| {
-        shape::scale(
-            down(pal.front, y0 + 16.0, y0 + h, y, d),
-            polygon(x, y, &body),
-        )
+        shape::scale(down(pal.front, y0 + 16.0, y0 + h, y, d), polygon(x, y, &body))
     });
     if pal.gloss {
-        let pts = [
-            ((x0 - 1.0) * d, (y0 + 17.0) * d),
-            ((x0 + w + 1.0) * d, (y0 + 17.0) * d),
-        ];
+        let pts = [((x0 - 1.0) * d, (y0 + 17.0) * d), ((x0 + w + 1.0) * d, (y0 + 17.0) * d)];
         l.paint((x0 - 2.0, y0 + 16.0, x0 + w + 2.0, y0 + 18.0), |x, y| {
             ink(Color::rgb(0xFF, 0xFF, 0xFF), 150, stroke(x, y, &pts, d))
         });
@@ -386,14 +343,8 @@ const BIN_RIBS: i32 = 2;
 const BIN_RIB_GAP: (f64, f64) = (6.5, 5.0);
 /// A crumpled sheet's radius, and the sheets' places about the mouth's centre, bottom first.
 const BALL: f64 = 4.5;
-const HEAP: [(f64, f64); 6] = [
-    (-8.0, 2.5),
-    (7.0, 2.5),
-    (-1.0, 0.5),
-    (11.0, -0.5),
-    (-11.5, -1.0),
-    (2.0, -3.5),
-];
+const HEAP: [(f64, f64); 6] =
+    [(-8.0, 2.5), (7.0, 2.5), (-1.0, 0.5), (11.0, -0.5), (-11.5, -1.0), (2.0, -3.5)];
 
 fn bin_centre(x0: f64) -> (f64, f64) {
     (x0 + FOLDER.0 / 2.0, FOLDER_Y + BIN_RIM_Y)
@@ -440,9 +391,7 @@ fn paint_bin_back(l: &mut Layer, x0: f64, n: usize, lift: f64, pal: &Palette) {
             ((c.0 + 0.8) * d, (c.1 - 0.4) * d),
             ((c.0 + 2.2) * d, (c.1 + 0.6) * d),
         ];
-        l.paint(bbox(&crease, d, 1.0), |x, y| {
-            ink(pal.paper_rim, 110, stroke(x, y, &crease, d))
-        });
+        l.paint(bbox(&crease, d, 1.0), |x, y| ink(pal.paper_rim, 110, stroke(x, y, &crease, d)));
     }
 }
 
@@ -454,12 +403,8 @@ fn paint_bin_front(l: &mut Layer, x0: f64, pal: &Palette) {
     let (ox, oy) = BIN_OPENING;
     let foot = FOLDER_Y + BIN_FOOT_Y;
     let at = |pts: [(f64, f64); 4]| pts.map(|(x, y)| (x * d, y * d));
-    let wall = at([
-        (cx - BIN_TOP, cy),
-        (cx + BIN_TOP, cy),
-        (cx + BIN_FOOT, foot),
-        (cx - BIN_FOOT, foot),
-    ]);
+    let wall =
+        at([(cx - BIN_TOP, cy), (cx + BIN_TOP, cy), (cx + BIN_FOOT, foot), (cx - BIN_FOOT, foot)]);
     let fill = at([
         (cx - BIN_TOP + 1.0, cy),
         (cx + BIN_TOP - 1.0, cy),
@@ -477,10 +422,7 @@ fn paint_bin_front(l: &mut Layer, x0: f64, pal: &Palette) {
         let o = (polygon(x, y, &wall) - hole).max(0.0);
         let inner = (polygon(x, y, &fill) - hole).max(0.0);
         let t = (shape::centre(x as i32, d as i32) - left) / (right - left);
-        shape::shares(&[
-            (premul(pal.bin_rim, 255), o - inner),
-            (Stops(&stops).at(t), inner),
-        ])
+        shape::shares(&[(premul(pal.bin_rim, 255), o - inner), (Stops(&stops).at(t), inner)])
     });
     for i in -BIN_RIBS..=BIN_RIBS {
         let i = f64::from(i);
@@ -488,9 +430,7 @@ fn paint_bin_front(l: &mut Layer, x0: f64, pal: &Palette) {
             ((cx + i * BIN_RIB_GAP.0) * d, (cy + 7.0) * d),
             ((cx + i * BIN_RIB_GAP.1) * d, (foot - 4.0) * d),
         ];
-        l.paint(bbox(&pts, d, 1.0), |x, y| {
-            ink(pal.bin_rib, 255, stroke(x, y, &pts, d))
-        });
+        l.paint(bbox(&pts, d, 1.0), |x, y| ink(pal.bin_rib, 255, stroke(x, y, &pts, d)));
         if pal.gloss {
             let lit = pts.map(|(x, y)| (x + d, y));
             l.paint(bbox(&lit, d, 1.0), |x, y| {
@@ -535,31 +475,15 @@ pub fn paint_flight(f: &Flight, pal: &Palette, w: i32, d: i32) -> Canvas {
     let (src, dst) = match f.stage {
         Stage::Preparing => (SHEETS, 0.0),
         Stage::Finishing => (if f.moving { 0.0 } else { SHEETS }, SHEETS),
-        Stage::Flying => (
-            if f.moving {
-                (1.0 - frac) * SHEETS
-            } else {
-                SHEETS
-            },
-            frac * SHEETS,
-        ),
+        Stage::Flying => (if f.moving { (1.0 - frac) * SHEETS } else { SHEETS }, frac * SHEETS),
     };
     if let (Some(glow), Stage::Finishing, End::Folder) = (pal.trail, f.stage, f.to) {
         let pulse = 0.5 + 0.5 * (f.ms as f64 / 400.0).sin();
         let (cx, cy) = ((right + FOLDER.0 / 2.0) * dd, (FOLDER_Y + 20.0) * dd);
-        let stops = [
-            (0.0, premul(glow, (90.0 + 60.0 * pulse) as u8)),
-            (1.0, shape::CLEAR),
-        ];
-        l.paint(
-            (
-                right - 14.0,
-                0.0,
-                right + FOLDER.0 + 14.0,
-                f64::from(STRIP_H),
-            ),
-            |x, y| shape::radial(x, y, cx, cy, 36.0 * dd, 26.0 * dd, &Stops(&stops)),
-        );
+        let stops = [(0.0, premul(glow, (90.0 + 60.0 * pulse) as u8)), (1.0, shape::CLEAR)];
+        l.paint((right - 14.0, 0.0, right + FOLDER.0 + 14.0, f64::from(STRIP_H)), |x, y| {
+            shape::radial(x, y, cx, cy, 36.0 * dd, 26.0 * dd, &Stops(&stops))
+        });
     }
     if let (Some(trail), Stage::Flying) = (pal.trail, f.stage) {
         for k in 1..16 {
@@ -613,22 +537,11 @@ mod tests {
     };
 
     fn flight(stage: Stage, fraction: f64, moving: bool) -> Flight {
-        Flight {
-            ms: 200,
-            fraction,
-            moving,
-            stage,
-            ..Flight::default()
-        }
+        Flight { ms: 200, fraction, moving, stage, ..Flight::default() }
     }
 
     fn trip(stage: Stage, fraction: f64, from: End, to: End) -> Flight {
-        Flight {
-            moving: true,
-            from,
-            to,
-            ..flight(stage, fraction, true)
-        }
+        Flight { moving: true, from, to, ..flight(stage, fraction, true) }
     }
 
     fn paper_on_right(c: &Canvas, d: i32) -> usize {
@@ -642,12 +555,8 @@ mod tests {
     #[test]
     fn a_bin_fills_with_sheets_as_the_delete_goes() {
         let at = |fraction| {
-            let c = paint_flight(
-                &trip(Stage::Flying, fraction, End::Folder, End::Bin),
-                &PAL,
-                340,
-                1,
-            );
+            let c =
+                paint_flight(&trip(Stage::Flying, fraction, End::Folder, End::Bin), &PAL, 340, 1);
             paper_on_right(&c, 1)
         };
         let (empty, half, full) = (at(0.0), at(0.5), at(1.0));
@@ -699,12 +608,7 @@ mod tests {
 
     #[test]
     fn the_bins_edges_are_smooth_at_2() {
-        let c = paint_flight(
-            &trip(Stage::Preparing, 0.0, End::Bin, End::Bin),
-            &PAL,
-            340,
-            2,
-        );
+        let c = paint_flight(&trip(Stage::Preparing, 0.0, End::Bin, End::Bin), &PAL, 340, 2);
         let partial = (0..FOLDER.0 as i32 * 2)
             .flat_map(|x| (0..STRIP_H * 2).map(move |y| (FOLDER_X as i32 * 2 + x, y)))
             .filter(|&(x, y)| (1..255).contains(&(c.get(x, y) >> 24)))
@@ -728,11 +632,7 @@ mod tests {
         for d in [1, 2] {
             let c = paint_flight(&flight(Stage::Preparing, 0.0, false), &PAL, 340, d);
             assert_eq!(c.device_size(), (340 * d as u32, 60 * d as u32));
-            assert_eq!(
-                c.get(170, 30) >> 24,
-                0,
-                "nothing flies while preparing at {d}"
-            );
+            assert_eq!(c.get(170, 30) >> 24, 0, "nothing flies while preparing at {d}");
             assert_eq!(c.get(0, 0) >> 24, 0);
         }
     }
@@ -749,11 +649,7 @@ mod tests {
     #[test]
     fn the_sheets_edges_are_smooth_at_2() {
         let c = paint_flight(&flight(Stage::Flying, 0.5, false), &PAL, 340, 2);
-        let partial = c
-            .pixels
-            .iter()
-            .filter(|&&p| (1..255).contains(&(p >> 24)))
-            .count();
+        let partial = c.pixels.iter().filter(|&&p| (1..255).contains(&(p >> 24))).count();
         assert!(partial > 40, "{partial} partly covered pixels");
     }
 }

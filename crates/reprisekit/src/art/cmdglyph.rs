@@ -180,10 +180,7 @@ fn paint(g: CmdGlyph, p: &Pen) -> Px {
             l.extend(boxed(p, (1.0, 1.0, 9.0, 11.0), 0.0, PAGE_EDGE, PAGE));
             l.extend(boxed(p, (6.0, 4.5, 9.0, 11.0), 0.0, PAGE_EDGE, PAGE));
             for i in 0..3 {
-                l.push((
-                    p.edge(PAGE_LINE),
-                    p.rect((8.0, 7.5 + 2.0 * f64::from(i), 5.0, 1.0), 0.0),
-                ));
+                l.push((p.edge(PAGE_LINE), p.rect((8.0, 7.5 + 2.0 * f64::from(i), 5.0, 1.0), 0.0)));
             }
         }
         CmdGlyph::Paste => {
@@ -191,10 +188,7 @@ fn paint(g: CmdGlyph, p: &Pen) -> Px {
             l.push((p.edge(CLIP), p.rect((4.5, 1.0, 5.0, 3.0), 1.0)));
             l.extend(boxed(p, (7.0, 6.0, 8.5, 9.5), 0.0, PAGE_EDGE, PAGE));
             for i in 0..3 {
-                l.push((
-                    p.edge(PAGE_LINE),
-                    p.rect((9.0, 8.5 + 2.0 * f64::from(i), 4.5, 1.0), 0.0),
-                ));
+                l.push((p.edge(PAGE_LINE), p.rect((9.0, 8.5 + 2.0 * f64::from(i), 4.5, 1.0), 0.0)));
             }
         }
         CmdGlyph::Delete => {
@@ -264,10 +258,7 @@ fn paint(g: CmdGlyph, p: &Pen) -> Px {
             l.extend(boxed(p, (2.5, 1.0, 11.0, 14.0), 0.0, PAGE_EDGE, PAGE));
             let y = |v: f64| if g == CmdGlyph::PageUp { v } else { UNIT - v };
             let mark = p.edge(ZOOM_MARK);
-            l.push((
-                mark,
-                p.poly(&[(8.0, y(2.5)), (12.5, y(7.5)), (3.5, y(7.5))]),
-            ));
+            l.push((mark, p.poly(&[(8.0, y(2.5)), (12.5, y(7.5)), (3.5, y(7.5))])));
             let shaft = (y(7.0)).min(y(13.0));
             l.push((mark, p.rect((6.5, shaft, 3.0, 6.0), 0.0)));
         }
@@ -309,11 +300,7 @@ fn paint(g: CmdGlyph, p: &Pen) -> Px {
         }
         CmdGlyph::RotateLeft | CmdGlyph::RotateRight => {
             let x = |v: f64| {
-                if g == CmdGlyph::RotateRight {
-                    v
-                } else {
-                    UNIT - v
-                }
+                if g == CmdGlyph::RotateRight { v } else { UNIT - v }
             };
             let page = x(4.0).min(x(10.5));
             l.extend(boxed(p, (page, 7.0, 6.5, 8.0), 0.0, PAGE_EDGE, PAGE));
@@ -325,10 +312,7 @@ fn paint(g: CmdGlyph, p: &Pen) -> Px {
                 })
                 .collect();
             l.push((mark, p.line(&arc, 1.6)));
-            l.push((
-                mark,
-                p.poly(&[(x(11.2), 8.0), (x(15.8), 8.0), (x(13.5), 11.5)]),
-            ));
+            l.push((mark, p.poly(&[(x(11.2), 8.0), (x(15.8), 8.0), (x(13.5), 11.5)])));
         }
     }
     layered(&l)
@@ -436,21 +420,14 @@ mod tests {
             CmdGlyph::ActualSize,
         ] {
             let c = canvas(g, 16, 1);
-            assert_eq!(
-                c.get(15, 0) >> 24,
-                0,
-                "{g:?}: the top right corner is clear"
-            );
+            assert_eq!(c.get(15, 0) >> 24, 0, "{g:?}: the top right corner is clear");
         }
     }
 
     #[test]
     fn page_down_is_page_up_upside_down() {
         for s in [1, 2] {
-            let (up, down) = (
-                canvas(CmdGlyph::PageUp, 16, s),
-                canvas(CmdGlyph::PageDown, 16, s),
-            );
+            let (up, down) = (canvas(CmdGlyph::PageUp, 16, s), canvas(CmdGlyph::PageDown, 16, s));
             let side = 16 * s as usize;
             let rows = |c: &Canvas| -> Vec<Vec<u32>> {
                 c.pixels.chunks(side).map(<[u32]>::to_vec).collect()
@@ -464,10 +441,8 @@ mod tests {
     #[test]
     fn rotate_left_is_rotate_right_mirrored_within_rounding() {
         for s in [1, 2] {
-            let (left, right) = (
-                canvas(CmdGlyph::RotateLeft, 16, s),
-                canvas(CmdGlyph::RotateRight, 16, s),
-            );
+            let (left, right) =
+                (canvas(CmdGlyph::RotateLeft, 16, s), canvas(CmdGlyph::RotateRight, 16, s));
             let side = 16 * s as usize;
             let mirrored = (right.pixels.chunks(side)).flat_map(|row| row.iter().rev());
             for (i, (&a, &b)) in left.pixels.iter().zip(mirrored).enumerate() {
@@ -479,16 +454,9 @@ mod tests {
 
     #[test]
     fn curved_and_slanted_edges_are_partly_covered_at_scale_2() {
-        for g in [
-            CmdGlyph::Cut,
-            CmdGlyph::Delete,
-            CmdGlyph::ZoomIn,
-            CmdGlyph::RotateRight,
-        ] {
+        for g in [CmdGlyph::Cut, CmdGlyph::Delete, CmdGlyph::ZoomIn, CmdGlyph::RotateRight] {
             let c = canvas(g, 16, 2);
-            let partial = (c.pixels.iter())
-                .filter(|&&v| (1..0xFF).contains(&(v >> 24)))
-                .count();
+            let partial = (c.pixels.iter()).filter(|&&v| (1..0xFF).contains(&(v >> 24))).count();
             assert!(partial > 20, "{g:?}: {partial} partly covered pixels");
         }
     }

@@ -48,45 +48,21 @@ fn press(ex: &mut Explorer, ctx: &mut Ctx, at: (i32, i32), button: u32) {
 }
 
 fn press_with(ex: &mut Explorer, ctx: &mut Ctx, at: (i32, i32), button: u32, mods: SeatMods) {
-    ex.pointer(
-        PointerInput::Press {
-            x: at.0,
-            y: at.1,
-            button,
-            time: 5000,
-            mods,
-        },
-        ctx,
-    );
+    ex.pointer(PointerInput::Press { x: at.0, y: at.1, button, time: 5000, mods }, ctx);
 }
 
 fn ctrl() -> SeatMods {
-    SeatMods {
-        ctrl: true,
-        shift: false,
-        alt: false,
-    }
+    SeatMods { ctrl: true, shift: false, alt: false }
 }
 
 fn selected(ex: &Explorer) -> Vec<String> {
-    ex.sv
-        .selection
-        .set
-        .iter()
-        .filter_map(|&i| ex.items.get(i).map(|it| it.name.clone()))
-        .collect()
+    ex.sv.selection.set.iter().filter_map(|&i| ex.items.get(i).map(|it| it.name.clone())).collect()
 }
 
 fn select(ex: &mut Explorer, names: &[&str]) {
     for (n, name) in names.iter().enumerate() {
         let i = index_of(ex, name);
-        ex.sv.selection.click(
-            i,
-            Mods {
-                ctrl: n > 0,
-                shift: false,
-            },
-        );
+        ex.sv.selection.click(i, Mods { ctrl: n > 0, shift: false });
     }
 }
 
@@ -95,15 +71,7 @@ fn motion(ex: &mut Explorer, ctx: &mut Ctx, at: (i32, i32)) -> Reply {
 }
 
 fn release(ex: &mut Explorer, ctx: &mut Ctx, at: (i32, i32), button: u32, mods: SeatMods) {
-    ex.pointer(
-        PointerInput::Release {
-            x: at.0,
-            y: at.1,
-            button,
-            mods,
-        },
-        ctx,
-    );
+    ex.pointer(PointerInput::Release { x: at.0, y: at.1, button, mods }, ctx);
 }
 
 fn start(ex: &mut Explorer, ctx: &mut Ctx, from: &str, button: u32) -> Reply {
@@ -112,11 +80,7 @@ fn start(ex: &mut Explorer, ctx: &mut Ctx, from: &str, button: u32) -> Reply {
     motion(ex, ctx, (at.0 + THRESHOLD + 1, at.1))
 }
 
-const FILES: Offered = Offered {
-    files: true,
-    link: false,
-    text: true,
-};
+const FILES: Offered = Offered { files: true, link: false, text: true };
 
 /// A drop of `paths` at `at` from a source allowing every action, then the put run to its end.
 fn drop_at(
@@ -127,14 +91,7 @@ fn drop_at(
     action: DragAction,
 ) -> Reply {
     ex.drag_landed(at.0, at.1, DropId(0), ctx);
-    let reply = ex.drag_drop(
-        at,
-        Dropped::Files(paths),
-        action,
-        Actions::ALL,
-        DropId(0),
-        ctx,
-    );
+    let reply = ex.drag_drop(at, Dropped::Files(paths), action, Actions::ALL, DropId(0), ctx);
     reply.and(ex.finish_puts(ctx))
 }
 
@@ -213,11 +170,8 @@ fn a_covered_window_ends_an_armed_drag_with_no_drop() {
 fn a_drag_over_the_window_lights_only_a_folder_it_can_enter() {
     let mut ctx = test_ctx();
     let (_dir, mut ex) = explorer(&mut ctx);
-    let (file, box_, crate_) = (
-        index_of(&ex, "a.txt"),
-        index_of(&ex, "Box"),
-        index_of(&ex, "Crate"),
-    );
+    let (file, box_, crate_) =
+        (index_of(&ex, "a.txt"), index_of(&ex, "Box"), index_of(&ex, "Crate"));
     start(&mut ex, &mut ctx, "Box", BTN_LEFT);
     let own = centre(&ex, &ctx, box_);
     let r = ex.drag_enter(own.0, own.1, FILES, true, &ctx);
@@ -226,10 +180,7 @@ fn a_drag_over_the_window_lights_only_a_folder_it_can_enter() {
 
     let at = centre(&ex, &ctx, file);
     let r = ex.drag_over(at.0, at.1, &ctx);
-    assert!(
-        r.drag_accept.flatten().is_some(),
-        "a file's row takes it for the folder shown"
-    );
+    assert!(r.drag_accept.flatten().is_some(), "a file's row takes it for the folder shown");
     assert_eq!(ex.sv.drop_target, None, "and lights nothing");
 
     let at = centre(&ex, &ctx, crate_);
@@ -241,10 +192,7 @@ fn a_drag_over_the_window_lights_only_a_folder_it_can_enter() {
 
     let at = background(&ex, &ctx);
     let r = ex.drag_over(at.0, at.1, &ctx);
-    assert!(
-        r.drag_accept.flatten().is_some(),
-        "the folder shown takes it"
-    );
+    assert!(r.drag_accept.flatten().is_some(), "the folder shown takes it");
     assert_eq!(ex.sv.drop_target, None, "and lights nothing");
 
     ex.drag_leave();
@@ -285,40 +233,22 @@ fn another_programs_drag_is_answered_once_its_files_arrive() {
     let r = ex.drag_files(vec![dir.path().to_path_buf()], &ctx);
     assert_eq!(r.drag_accept, Some(None));
 
-    let text = Offered {
-        files: false,
-        link: false,
-        text: true,
-    };
+    let text = Offered { files: false, link: false, text: true };
     let r = ex.drag_enter(at.0, at.1, text, false, &ctx);
     assert_eq!(r.drag_accept, Some(None), "text is refused");
 }
 
 #[test]
 fn what_a_drag_drops_as() {
-    let link = Offered {
-        files: true,
-        link: true,
-        text: true,
-    };
+    let link = Offered { files: true, link: true, text: true };
     assert_eq!(drop_kind(link), Some(DropKind::Web));
     assert_eq!(drop_kind(FILES), Some(DropKind::Web));
-    let text = Offered {
-        text: true,
-        ..Offered::default()
-    };
+    let text = Offered { text: true, ..Offered::default() };
     assert_eq!(drop_kind(text), None);
     // A browser's link is only a copy, as is a URI list whose files came back empty.
-    let copy = Actions {
-        copy: true,
-        move_: false,
-        ask: false,
-    };
+    let copy = Actions { copy: true, move_: false, ask: false };
     let x = [PathBuf::from("/tmp/x")];
-    let near = Facts {
-        on_device: true,
-        ..Facts::default()
-    };
+    let near = Facts { on_device: true, ..Facts::default() };
     assert_eq!(accept_for(link, None, near).actions, copy);
     let a = accept_for(link, Some(&x), near);
     assert_eq!(a.actions, copy);
@@ -334,18 +264,12 @@ fn a_plain_drop_moves_only_when_every_file_is_on_the_drive() {
     std::fs::write(&here, "x").expect("write");
     let dir = home.path();
     assert!(all_on_device(std::slice::from_ref(&here), dir));
-    let near = Facts {
-        on_device: true,
-        ..Facts::default()
-    };
+    let near = Facts { on_device: true, ..Facts::default() };
     let a = accept_for(FILES, Some(std::slice::from_ref(&here)), near);
     assert_eq!(a.preferred, Some(DragAction::Move));
     let mixed = [here.clone(), PathBuf::from("/proc/version")];
     assert!(!all_on_device(&mixed, dir));
-    assert_eq!(
-        accept_for(FILES, Some(&mixed), Facts::default()).preferred,
-        Some(DragAction::Copy)
-    );
+    assert_eq!(accept_for(FILES, Some(&mixed), Facts::default()).preferred, Some(DragAction::Copy));
     assert!(!all_on_device(&[], dir));
 }
 
@@ -393,14 +317,7 @@ fn only_a_move_into_the_folder_it_came_from_does_nothing() {
 
     // Move Here from the menu does nothing too, and tells the source it copied.
     ex.drag_landed(bg.0, bg.1, DropId(0), &ctx);
-    ex.drag_drop(
-        bg,
-        Dropped::Files(paths),
-        DragAction::Ask,
-        Actions::ALL,
-        DropId(0),
-        &mut ctx,
-    );
+    ex.drag_drop(bg, Dropped::Files(paths), DragAction::Ask, Actions::ALL, DropId(0), &mut ctx);
     let r = ex.run(Command::Drop(DropOp::Move), &mut ctx);
     assert_eq!(r.answer_drop, Some(Some(DragAction::Copy)));
     ex.finish_puts(&mut ctx);
@@ -422,10 +339,7 @@ fn a_drop_on_the_background_lands_in_the_folder_shown() {
     assert!(dir.path().join("far.txt").is_file());
     assert!(src.is_file());
     assert_eq!(selected(&ex), ["far.txt"]);
-    assert!(
-        ex.dropped_at.is_none(),
-        "a drop that asked nothing leaves no box to come up"
-    );
+    assert!(ex.dropped_at.is_none(), "a drop that asked nothing leaves no box to come up");
 }
 
 #[test]
@@ -449,10 +363,8 @@ fn launchers(ctx: &mut Ctx) -> (tempfile::TempDir, tempfile::TempDir, PathBuf, E
     let dir = tempfile::tempdir().expect("a temp dir");
     let bin = tempfile::tempdir().expect("a temp dir");
     let editor = crate::tests::program_in(bin.path(), "editor");
-    for (name, exec) in [
-        ("editor", format!("{} %f", editor.display())),
-        ("clock", "clock".into()),
-    ] {
+    for (name, exec) in [("editor", format!("{} %f", editor.display())), ("clock", "clock".into())]
+    {
         let text = format!("[Desktop Entry]\nType=Application\nName={name}\nExec={exec}\n");
         reprisefs::apps::write_launcher(&dir.path().join(format!("{name}.desktop")), &text)
             .expect("write");
@@ -479,14 +391,7 @@ fn files_dropped_on_a_launcher_open_in_its_program() {
 
     let r = ex.drag_enter(at.0, at.1, FILES, false, &ctx);
     let accept = r.drag_accept.flatten().expect("the launcher takes files");
-    assert_eq!(
-        accept.actions,
-        Actions {
-            copy: true,
-            move_: false,
-            ask: false
-        }
-    );
+    assert_eq!(accept.actions, Actions { copy: true, move_: false, ask: false });
     assert_eq!(ex.sv.drop_target, Some(launcher), "the launcher is lit");
     let reply = drop_at(&mut ex, &mut ctx, at, vec![src.clone()], DragAction::Copy);
     let argv: Vec<std::ffi::OsString> = vec![editor.into(), src.clone().into()];
@@ -501,10 +406,7 @@ fn files_dropped_on_a_launcher_open_in_its_program() {
         assert_eq!(ex.sv.drop_target, None, "{name} is not lit");
         let reply = drop_at(&mut ex, &mut ctx, at, vec![src.clone()], DragAction::Copy);
         assert!(reply.spawn.is_empty(), "{name}: {:?}", reply.spawn);
-        assert!(
-            !dir.path().join("far.txt").exists(),
-            "nothing lands by {name}"
-        );
+        assert!(!dir.path().join("far.txt").exists(), "nothing lands by {name}");
     }
 }
 
@@ -522,10 +424,7 @@ fn a_launcher_takes_neither_itself_nor_web_addresses() {
     assert!(reply.spawn.is_empty(), "{:?}", reply.spawn);
 
     let r = ex.drag_enter(at.0, at.1, FILES, false, &ctx);
-    assert!(
-        r.drag_accept.flatten().is_some(),
-        "taken before the list is read"
-    );
+    assert!(r.drag_accept.flatten().is_some(), "taken before the list is read");
     let r = ex.drag_files(Vec::new(), &ctx);
     assert_eq!(r.drag_accept, Some(None));
     assert_eq!(ex.sv.drop_target, None);
@@ -580,13 +479,7 @@ fn a_launcher_dropped_on_itself_through_a_link_opens_only_the_other_files() {
     ex.drag_enter(at.0, at.1, FILES, false, &ctx);
     let r = ex.drag_files(vec![own.clone(), src.clone()], &ctx);
     assert!(r.drag_accept.flatten().is_some(), "taken with another file");
-    let reply = drop_at(
-        &mut ex,
-        &mut ctx,
-        at,
-        vec![own, src.clone()],
-        DragAction::Copy,
-    );
+    let reply = drop_at(&mut ex, &mut ctx, at, vec![own, src.clone()], DragAction::Copy);
     let argv: Vec<std::ffi::OsString> = vec![editor.into(), src.into()];
     assert_eq!(reply.spawn, [argv]);
 }
@@ -600,10 +493,7 @@ fn a_drop_onto_a_name_already_taken_asks_to_replace() {
 
     drag_onto(&mut ex, &mut ctx, "a.txt", "Box", DragAction::Copy);
 
-    assert!(matches!(
-        ex.dialog(),
-        Some(crate::dialogs::Dialog::Replace(_))
-    ));
+    assert!(matches!(ex.dialog(), Some(crate::dialogs::Dialog::Replace(_))));
     let kept = std::fs::read_to_string(dir.path().join("Box/a.txt")).expect("read");
     assert_eq!(kept, "older", "nothing written yet");
 }
@@ -628,15 +518,9 @@ fn the_replace_prompt_of_a_drop_asks_to_come_up() {
         &mut ctx,
     );
     let finished = ex.finish_puts(&mut ctx);
-    assert!(matches!(
-        ex.dialog(),
-        Some(crate::dialogs::Dialog::Replace(_))
-    ));
+    assert!(matches!(ex.dialog(), Some(crate::dialogs::Dialog::Replace(_))));
     let win = ex.dialog_win();
-    assert!(
-        [dropped.raise, finished.raise].contains(&Some(win)),
-        "the prompt asks to come up"
-    );
+    assert!([dropped.raise, finished.raise].contains(&Some(win)), "the prompt asks to come up");
     assert!(ex.dropped_at.is_none(), "the drop's ask is spent");
     let kept = std::fs::read_to_string(dir.path().join("a.txt")).expect("read");
     assert_eq!(kept, "hello", "nothing written yet");
@@ -793,10 +677,8 @@ fn another_programs_ask_leads_with_the_plain_op() {
     let r = ex.run(Command::Drop(DropOp::Shortcut), &mut ctx);
     assert_eq!(r.answer_drop, Some(Some(DragAction::Copy)));
     ex.finish_puts(&mut ctx);
-    let made: Vec<_> = std::fs::read_dir(dir.path().join("Box"))
-        .expect("list")
-        .filter_map(|e| e.ok())
-        .collect();
+    let made: Vec<_> =
+        std::fs::read_dir(dir.path().join("Box")).expect("list").filter_map(|e| e.ok()).collect();
     assert_eq!(made.len(), 1, "one shortcut");
     assert!(dir.path().join("a.txt").is_file());
 
@@ -869,13 +751,7 @@ fn a_drop_menu_without_the_keyboard_closes_when_the_pointer_stays_off() {
     assert_eq!(ex.drop_left_tick(asked), (false, true));
     assert!(ex.popup.is_some(), "up inside the grace");
 
-    ex.pointer(
-        PointerInput::Motion {
-            x: onto.0,
-            y: onto.1,
-        },
-        &mut ctx,
-    );
+    ex.pointer(PointerInput::Motion { x: onto.0, y: onto.1 }, &mut ctx);
     let past = asked + crate::drag::DROP_MENU_GRACE;
     assert_eq!(ex.drop_left_tick(past), (false, false));
     assert!(ex.popup.is_some(), "the pointer came back onto the menu");
@@ -931,22 +807,11 @@ fn a_drop_menu_closed_without_a_row_cancels_the_drop() {
 /// A row answers with an action the source allows; a shortcut falls back to a move for a move-only source.
 #[test]
 fn a_menu_row_answers_with_what_the_source_allows() {
-    let copy_only = Actions {
-        copy: true,
-        move_: false,
-        ask: false,
-    };
-    let move_only = Actions {
-        copy: false,
-        move_: true,
-        ask: false,
-    };
+    let copy_only = Actions { copy: true, move_: false, ask: false };
+    let move_only = Actions { copy: false, move_: true, ask: false };
     assert_eq!(answer_for(DropOp::Copy, copy_only), Some(DragAction::Copy));
     assert_eq!(answer_for(DropOp::Move, copy_only), None);
-    assert_eq!(
-        answer_for(DropOp::Shortcut, move_only),
-        Some(DragAction::Move)
-    );
+    assert_eq!(answer_for(DropOp::Shortcut, move_only), Some(DragAction::Move));
     assert_eq!(answer_for(DropOp::Shortcut, Actions::default()), None);
 }
 
@@ -958,12 +823,9 @@ fn the_drop_menus_rows() {
             .items()
             .iter()
             .map(|i| match i {
-                reprisekit::controls::menu::MenuItem::Entry {
-                    label,
-                    bold,
-                    enabled,
-                    ..
-                } => (label.clone(), *bold, *enabled),
+                reprisekit::controls::menu::MenuItem::Entry { label, bold, enabled, .. } => {
+                    (label.clone(), *bold, *enabled)
+                }
                 reprisekit::controls::menu::MenuItem::Separator
                 | reprisekit::controls::menu::MenuItem::Heading(_) => {
                     ("-".to_string(), false, true)
@@ -981,11 +843,7 @@ fn the_drop_menus_rows() {
             ("Cancel".to_string(), false, true),
         ]
     );
-    let copy_only = Actions {
-        copy: true,
-        move_: false,
-        ask: true,
-    };
+    let copy_only = Actions { copy: true, move_: false, ask: true };
     let rows = labels(DropOp::Shortcut, copy_only);
     assert!(rows[2].1, "Create Shortcuts Here is the default");
     assert!(!rows[1].2, "Move Here is greyed");
@@ -1006,10 +864,8 @@ fn a_dropped_link_becomes_a_link_file() {
     let other = tempfile::tempdir().expect("a temp dir");
     let far = other.path().join("far.txt");
     std::fs::write(&far, "x").expect("write");
-    let link = Uri::Url {
-        url: "https://example.org/page".into(),
-        title: Some("Example Page".into()),
-    };
+    let link =
+        Uri::Url { url: "https://example.org/page".into(), title: Some("Example Page".into()) };
     let bg = background(&ex, &ctx);
     ex.drag_landed(bg.0, bg.1, DropId(0), &ctx);
     let r = ex.drag_drop(
@@ -1046,11 +902,7 @@ fn a_browsers_link_to_a_file_is_only_copied() {
     let other = tempfile::tempdir_in(dir.path()).expect("a temp dir");
     let far = other.path().join("far.txt");
     std::fs::write(&far, "x").expect("write");
-    let link = Offered {
-        files: true,
-        link: true,
-        text: true,
-    };
+    let link = Offered { files: true, link: true, text: true };
     let bg = background(&ex, &ctx);
     ex.drag_enter(bg.0, bg.1, link, false, &ctx);
     ex.drag_files(vec![far.clone()], &ctx);
@@ -1109,10 +961,7 @@ fn a_browsers_picture_becomes_a_file_and_a_drop_of_nothing_says_so() {
         ex.drag_drop(bg, data, copy, source, DropId(0), &mut ctx);
         ex.finish_puts(&mut ctx);
     };
-    let picture = Uri::Picture {
-        name: "cat.png".into(),
-        bytes: b"theirs"[..].into(),
-    };
+    let picture = Uri::Picture { name: "cat.png".into(), bytes: b"theirs"[..].into() };
     drop(&mut ex, vec![picture]);
     let read = |name: &str| std::fs::read(dir.path().join(name)).expect(name);
     assert_eq!(read("cat.png"), b"mine");
@@ -1143,14 +992,8 @@ fn undo_after_a_dropped_picture_and_link_takes_them_and_not_the_move_before() {
     let bg = background(&ex, &ctx);
     ex.drag_landed(bg.0, bg.1, DropId(0), &ctx);
     let data = Dropped::Uris(vec![
-        Uri::Picture {
-            name: "cat.png".into(),
-            bytes: b"theirs"[..].into(),
-        },
-        Uri::Url {
-            url: "https://a.org/".into(),
-            title: None,
-        },
+        Uri::Picture { name: "cat.png".into(), bytes: b"theirs"[..].into() },
+        Uri::Url { url: "https://a.org/".into(), title: None },
     ]);
     let (copy, source) = (DragAction::Copy, Actions::ALL);
     ex.drag_drop(bg, data, copy, source, DropId(0), &mut ctx);
@@ -1198,18 +1041,11 @@ fn a_move_only_source_writes_no_link() {
     let mut ctx = test_ctx();
     let (dir, mut ex) = explorer(&mut ctx);
     let bg = background(&ex, &ctx);
-    let move_only = Actions {
-        copy: false,
-        move_: true,
-        ask: true,
-    };
+    let move_only = Actions { copy: false, move_: true, ask: true };
     ex.drag_landed(bg.0, bg.1, DropId(0), &ctx);
     let r = ex.drag_drop(
         bg,
-        Dropped::Uris(vec![Uri::Url {
-            url: "https://example.org/".into(),
-            title: None,
-        }]),
+        Dropped::Uris(vec![Uri::Url { url: "https://example.org/".into(), title: None }]),
         DragAction::Ask,
         move_only,
         DropId(0),
@@ -1224,16 +1060,11 @@ fn a_move_only_source_writes_no_link() {
 fn a_dropped_web_link_is_a_trusted_link() {
     let dir = tempfile::tempdir().expect("a temp dir");
     if let Err(e) = reprisefs::apps::write_launcher(&dir.path().join("probe"), "x") {
-        eprintln!(
-            "SKIPPED: {} takes no user xattrs ({e})",
-            dir.path().display()
-        );
+        eprintln!("SKIPPED: {} takes no user xattrs ({e})", dir.path().display());
         return;
     }
-    let links = [Uri::Url {
-        url: "https://example.org/page".into(),
-        title: Some("Example Page".into()),
-    }];
+    let links =
+        [Uri::Url { url: "https://example.org/page".into(), title: Some("Example Page".into()) }];
     let file = dir.path().join("Example Page.desktop");
     let (made, result) = write_links(&links, dir.path());
     assert_eq!(result, Ok(()));
@@ -1249,24 +1080,15 @@ fn a_dropped_web_link_is_a_trusted_link() {
 fn write_links_keeps_going_past_a_failure() {
     let dir = tempfile::tempdir().expect("a temp dir");
     let links = [
-        Uri::Url {
-            url: "https://a.org/".into(),
-            title: Some("..hidden".into()),
-        },
-        Uri::Url {
-            url: "https://b.org/".into(),
-            title: None,
-        },
+        Uri::Url { url: "https://a.org/".into(), title: Some("..hidden".into()) },
+        Uri::Url { url: "https://b.org/".into(), title: None },
     ];
     let (made, result) = write_links(&links, dir.path());
     assert_eq!((made.len(), result), (2, Ok(())));
     assert!(dir.path().join("hidden.desktop").is_file());
     assert!(dir.path().join("b.org.desktop").is_file());
     let gone = dir.path().join("gone");
-    let picture = Uri::Picture {
-        name: "cat.png".into(),
-        bytes: b"x"[..].into(),
-    };
+    let picture = Uri::Picture { name: "cat.png".into(), bytes: b"x"[..].into() };
     let (made, result) = write_links(&[picture], &gone);
     assert!(made.is_empty());
     let err = result.expect_err("no folder");
@@ -1284,17 +1106,11 @@ fn the_drag_image_stacks_every_dragged_icon() {
         ex.sv.mode = mode;
         // The test theme has no 48 px icons; a tile draws only the icon it wears.
         for e in &mut ex.sv.entries {
-            e.icon48 = Some(std::rc::Rc::new(Canvas::from_pixels(
-                48,
-                48,
-                vec![!0; 48 * 48],
-            )));
+            e.icon48 = Some(std::rc::Rc::new(Canvas::from_pixels(48, 48, vec![!0; 48 * 48])));
         }
         select(&mut ex, &["a.txt", "Box", "Crate"]);
-        let cells: Vec<Rect> = ["a.txt", "Box", "Crate"]
-            .iter()
-            .map(|n| cell(&ex, &ctx, index_of(&ex, n)))
-            .collect();
+        let cells: Vec<Rect> =
+            ["a.txt", "Box", "Crate"].iter().map(|n| cell(&ex, &ctx, index_of(&ex, n))).collect();
         let at = centre(&ex, &ctx, index_of(&ex, "a.txt"));
         press(&mut ex, &mut ctx, at, BTN_LEFT);
         let (img, grab) = ex.drag_image(&mut ctx, 1).expect("an image");
@@ -1387,10 +1203,7 @@ fn the_drag_image_draws_again_at_another_scale() {
     assert_eq!(two.scale(), 2);
     assert_eq!((two.width, two.height), (one.width, one.height));
     // The folder icon's middle, in the image's logical px.
-    let (x, y) = (
-        c.x - (at.0 - grab.0) + 21 + 16,
-        c.y - (at.1 - grab.1) + 2 + 16,
-    );
+    let (x, y) = (c.x - (at.0 - grab.0) + 21 + 16, c.y - (at.1 - grab.1) + 2 + 16);
     let rgb = |img: &Canvas, s: i32| {
         let dw = img.device_size().0 as i32;
         let [_, r, _, b] = img.pixels[(y * s * dw + x * s) as usize].to_be_bytes();
@@ -1399,17 +1212,11 @@ fn the_drag_image_draws_again_at_another_scale() {
     let (r, b) = rgb(&one, 1);
     assert!(r > b, "scale 1 wears the 32 px folder");
     let (r, b) = rgb(&two, 2);
-    assert!(
-        r > b,
-        "until it lands scale 2 wears the 32 px folder resampled"
-    );
+    assert!(r > b, "until it lands scale 2 wears the 32 px folder resampled");
 
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
     while !ex.wake(&mut ctx).redraw_drag {
-        assert!(
-            std::time::Instant::now() < deadline,
-            "the decode asks for the image again"
-        );
+        assert!(std::time::Instant::now() < deadline, "the decode asks for the image again");
         std::thread::sleep(std::time::Duration::from_millis(10));
     }
     let (two, _) = ex.drag_image(&mut ctx, 2).expect("an image at scale 2");
@@ -1450,10 +1257,7 @@ fn a_dragged_icon_file_is_decoded_again_at_another_scale() {
     let started = motion(&mut ex, &mut ctx, (at.0 + THRESHOLD + 1, at.1));
     let grab = started.start_drag.expect("the drag started").grab;
     // A device pixel of the folder icon and its right neighbour.
-    let (x, y) = (
-        c.x - (at.0 - grab.0) + 21 + 16,
-        c.y - (at.1 - grab.1) + 2 + 16,
-    );
+    let (x, y) = (c.x - (at.0 - grab.0) + 21 + 16, c.y - (at.1 - grab.1) + 2 + 16);
     let pair = |img: &Canvas| {
         let s = img.scale();
         let dw = img.device_size().0 as i32;
@@ -1463,23 +1267,14 @@ fn a_dragged_icon_file_is_decoded_again_at_another_scale() {
 
     let (one, _) = ex.drag_image(&mut ctx, 1).expect("an image");
     let (a, b) = pair(&one);
-    assert_eq!(
-        a, b,
-        "scale 1 wears the checks decoded to 32 px, an even grey"
-    );
+    assert_eq!(a, b, "scale 1 wears the checks decoded to 32 px, an even grey");
     let (stretched, _) = ex.drag_image(&mut ctx, 2).expect("an image at scale 2");
     let (a, b) = pair(&stretched);
-    assert_eq!(
-        a, b,
-        "until the decode lands scale 2 wears the 32 px grey resampled"
-    );
+    assert_eq!(a, b, "until the decode lands scale 2 wears the 32 px grey resampled");
 
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
     while !ex.wake(&mut ctx).redraw_drag {
-        assert!(
-            std::time::Instant::now() < deadline,
-            "the decode asks for the image again"
-        );
+        assert!(std::time::Instant::now() < deadline, "the decode asks for the image again");
         std::thread::sleep(std::time::Duration::from_millis(10));
     }
     let (two, _) = ex.drag_image(&mut ctx, 2).expect("an image at scale 2");
@@ -1511,11 +1306,7 @@ fn a_thumbnails_drag_image_carries_the_picture() {
     let mut faded = Canvas::from_pixels(1, 1, vec![PICTURE]);
     faded.fade(1, 2);
     // The 96 px frame sits 17 px in and 3 px down; the picture is centred in it.
-    assert_eq!(
-        img.get(17 + 48, 3 + 48),
-        faded.pixels[0],
-        "the picture, faded"
-    );
+    assert_eq!(img.get(17 + 48, 3 + 48), faded.pixels[0], "the picture, faded");
     assert_ne!(img.get(17 + 2, 3 + 2) >> 24, 0, "the frame's white");
 }
 
@@ -1553,11 +1344,7 @@ fn the_drag_image_grows_with_the_text_size() {
                 (bounds.width, bounds.height),
                 "{mode:?} at {pct}%"
             );
-            assert_eq!(
-                grab,
-                (at.0 - bounds.x, at.1 - bounds.y),
-                "{mode:?} at {pct}%"
-            );
+            assert_eq!(grab, (at.0 - bounds.x, at.1 - bounds.y), "{mode:?} at {pct}%");
         }
     }
 }
@@ -1576,20 +1363,13 @@ fn a_rows_drag_image_carries_every_dragged_row() {
                 .iter()
                 .map(|n| cell(&ex, &ctx, index_of(&ex, n)))
                 .collect();
-            assert!(
-                rows[0].y < rows[1].y && rows[1].y < rows[2].y,
-                "{mode:?}: one row each"
-            );
+            assert!(rows[0].y < rows[1].y && rows[1].y < rows[2].y, "{mode:?}: one row each");
             select(&mut ex, &["Box", "a.txt"]);
             let at = centre(&ex, &ctx, index_of(&ex, "a.txt"));
             press(&mut ex, &mut ctx, at, BTN_LEFT);
             let (img, grab) = ex.drag_image(&mut ctx, 1).expect("an image");
             let top = rows[0].y;
-            assert_eq!(
-                img.height as i32,
-                rows[2].bottom() - top,
-                "{mode:?} at {pct}%"
-            );
+            assert_eq!(img.height as i32, rows[2].bottom() - top, "{mode:?} at {pct}%");
             assert_eq!(grab.1, at.1 - top, "{mode:?} at {pct}%");
             // The test theme has no icons: a row is drawn when its name's ink is.
             let inked = |r: &Rect| {
@@ -1612,11 +1392,7 @@ fn a_press_on_a_selected_entry_drags_the_whole_selection() {
 
     let r = start(&mut ex, &mut ctx, "a.txt", BTN_LEFT);
     let out = r.start_drag.expect("started");
-    assert_eq!(
-        out.paths.len(),
-        2,
-        "the press did not collapse the selection"
-    );
+    assert_eq!(out.paths.len(), 2, "the press did not collapse the selection");
     assert_eq!(selected(&ex).len(), 2);
 }
 
@@ -1629,11 +1405,7 @@ fn a_release_without_a_drag_applies_the_click_the_press_held_back() {
     let at = centre(&ex, &ctx, index_of(&ex, "a.txt"));
 
     press(&mut ex, &mut ctx, at, BTN_LEFT);
-    assert_eq!(
-        selected(&ex).len(),
-        2,
-        "still both while the button is down"
-    );
+    assert_eq!(selected(&ex).len(), 2, "still both while the button is down");
     release(&mut ex, &mut ctx, at, BTN_LEFT, SeatMods::default());
 
     assert_eq!(selected(&ex), ["a.txt"]);
@@ -1694,10 +1466,7 @@ fn a_right_press_without_a_drag_still_opens_the_item_menu() {
 
     assert!(ex.popup.is_some(), "the item menu opened on the release");
     assert!(ex.drag.is_none());
-    assert_eq!(
-        ex.sv.selection.set.iter().copied().collect::<Vec<_>>(),
-        [file]
-    );
+    assert_eq!(ex.sv.selection.set.iter().copied().collect::<Vec<_>>(), [file]);
 }
 
 /// A read-only place arms no drag, so its entries' menu opens on the press.
@@ -1772,10 +1541,7 @@ fn a_press_that_arms_no_drag_applies_its_click_at_once() {
         },
     ];
     let plain = SeatMods::default();
-    let shift = SeatMods {
-        shift: true,
-        ..plain
-    };
+    let shift = SeatMods { shift: true, ..plain };
     let click = |place: Option<&Place>, mods: SeatMods, release_too: bool| {
         let mut ctx = test_ctx();
         let (_dir, mut ex) = explorer(&mut ctx);
@@ -1795,11 +1561,7 @@ fn a_press_that_arms_no_drag_applies_its_click_at_once() {
     };
     for mods in [plain, ctrl(), shift] {
         let (_, want) = click(None, mods, true);
-        assert_ne!(
-            want,
-            ["Box", "Crate", "a.txt"],
-            "{mods:?} changes the selection in a folder"
-        );
+        assert_ne!(want, ["Box", "Crate", "a.txt"], "{mods:?} changes the selection in a folder");
         for place in &places {
             assert_eq!(
                 click(Some(place), mods, false),
@@ -1823,10 +1585,7 @@ fn a_read_only_place_is_no_drop_target() {
     let mut ex = crate::tests::test_explorer(Place::Computer, &mut ctx);
     ex.sv.mode = Mode::Icons;
     assert!(!ex.items.is_empty(), "Computer lists something");
-    assert!(
-        ex.items[0].is_dir,
-        "and its first entry looks like a folder"
-    );
+    assert!(ex.items[0].is_dir, "and its first entry looks like a folder");
     let at = centre(&ex, &ctx, 0);
     assert_eq!(ex.drag_target(at.0, at.1, &[], &ctx), None);
     let bg = background(&ex, &ctx);
@@ -1838,11 +1597,7 @@ fn a_drop_on_the_address_bar_goes_into_its_field() {
     let mut ctx = test_ctx();
     let (_dir, mut ex) = explorer(&mut ctx);
     let r = ex.layout(&ctx).address.expect("the address bar shows");
-    let text = Offered {
-        files: false,
-        link: false,
-        text: true,
-    };
+    let text = Offered { files: false, link: false, text: true };
     let at = (r.x + r.width / 2, r.y + r.height / 2);
     let a = ex.drag_enter(at.0, at.1, text, false, &ctx);
     let a = a.drag_accept.flatten().expect("the field takes text");
@@ -1850,10 +1605,7 @@ fn a_drop_on_the_address_bar_goes_into_its_field() {
     assert!(ex.address.combo.drop_x.is_some(), "the drop caret shows");
     ex.address.combo.edit = Some(reprisekit::textedit::TextEdit::new("", false));
     ex.drag_landed(at.0, at.1, DropId(0), &ctx);
-    assert!(
-        ex.address.combo.drop_x.is_none(),
-        "the landing ends the drag"
-    );
+    assert!(ex.address.combo.drop_x.is_none(), "the landing ends the drag");
     let bg = background(&ex, &ctx);
     ex.drag_enter(bg.0, bg.1, FILES, false, &ctx);
     ex.drag_gone(None, &mut ctx);
@@ -1909,10 +1661,7 @@ fn a_drop_on_a_closed_tab_lands_in_its_folder() {
     ex.drag_over(at.0, at.1, &ctx);
     drop_at(&mut ex, &mut ctx, at, paths, DragAction::Move);
     ex.drag_ended();
-    assert!(
-        dir.path().join("Box/a.txt").exists(),
-        "the file moved into Box"
-    );
+    assert!(dir.path().join("Box/a.txt").exists(), "the file moved into Box");
     assert!(!dir.path().join("a.txt").exists());
     assert_eq!(ex.tabs.strip.open, 0, "the window stays on its tab");
     assert_eq!(ex.tabs.strip.hot, None);
@@ -1928,10 +1677,7 @@ fn a_drag_resting_on_a_closed_tab_opens_it() {
 
     let open = tab_centre(&ex, &ctx, 0);
     let r = ex.drag_enter(open.0, open.1, FILES, true, &ctx);
-    assert!(
-        !r.tick && ex.drop_tab.is_none(),
-        "the open tab waits for nothing"
-    );
+    assert!(!r.tick && ex.drop_tab.is_none(), "the open tab waits for nothing");
 
     let at = tab_centre(&ex, &ctx, 1);
     let r = ex.drag_over(at.0, at.1, &ctx);
@@ -1945,19 +1691,13 @@ fn a_drag_resting_on_a_closed_tab_opens_it() {
     assert_eq!(ex.tabs.strip.open, 1, "the tab opened");
     assert_eq!(ex.place, Place::Folder(boxed.clone()));
     assert!(ex.drop_tab.is_none() && !r.tick);
-    assert!(
-        r.drag_accept.flatten().is_some(),
-        "the drag is answered for the folder it opened"
-    );
+    assert!(r.drag_accept.flatten().is_some(), "the drag is answered for the folder it opened");
 
     let paths = ex.drag.as_ref().expect("still dragging").paths.clone();
     let bg = background(&ex, &ctx);
     drop_at(&mut ex, &mut ctx, bg, paths, DragAction::Move);
     ex.drag_ended();
-    assert!(
-        boxed.join("a.txt").exists(),
-        "the drop landed in the opened tab's folder"
-    );
+    assert!(boxed.join("a.txt").exists(), "the drop landed in the opened tab's folder");
 }
 
 #[test]
@@ -1994,11 +1734,7 @@ fn a_drag_resting_on_a_tab_opens_that_tab_after_another_closes() {
     ex.close_tab(1, &mut ctx);
     ex.drop_tab_tick(since + TAB_OPENS_AFTER, &mut ctx);
     assert_eq!(ex.tabs.strip.open, 1);
-    assert_eq!(
-        ex.place,
-        Place::Folder(crate_dir),
-        "the tab rested on opened"
-    );
+    assert_eq!(ex.place, Place::Folder(crate_dir), "the tab rested on opened");
 }
 
 #[test]
@@ -2032,14 +1768,7 @@ fn a_closed_tab_whose_folder_goes_before_the_data_comes_takes_no_drop() {
     ex.drag_landed(at.0, at.1, DropId(0), &ctx);
     std::fs::rename(dir.path().join("Box"), dir.path().join("Bin")).expect("rename");
     let data = Dropped::Files(paths);
-    ex.drag_drop(
-        at,
-        data,
-        DragAction::Move,
-        Actions::ALL,
-        DropId(0),
-        &mut ctx,
-    );
+    ex.drag_drop(at, data, DragAction::Move, Actions::ALL, DropId(0), &mut ctx);
     ex.finish_puts(&mut ctx);
     ex.drag_ended();
     assert!(dir.path().join("a.txt").exists(), "the file stayed");
@@ -2127,12 +1856,7 @@ fn a_details_drag_with_the_name_column_scrolled_out_still_carries_its_rows() {
     press(&mut ex, &mut ctx, at, BTN_LEFT);
     assert!(ex.drag.is_some(), "a press on the row arms a drag");
     let (img, grab) = ex.drag_image(&mut ctx, 1).expect("an image");
-    assert!(
-        img.width > 0 && img.height > 0,
-        "got {}x{}",
-        img.width,
-        img.height
-    );
+    assert!(img.width > 0 && img.height > 0, "got {}x{}", img.width, img.height);
     assert!(
         (0..img.height as i32).any(|y| (0..img.width as i32).any(|x| img.get(x, y) >> 24 > 0)),
         "the name is drawn"
@@ -2173,10 +1897,8 @@ fn a_link_drop_past_its_deadline_writes_nothing() {
     let gate = std::sync::Arc::new(std::sync::RwLock::new(()));
     let closed = gate.write().expect("lock");
     ex.held = Some(gate.clone());
-    let link = Uri::Url {
-        url: "https://example.org/page".into(),
-        title: Some("Example Page".into()),
-    };
+    let link =
+        Uri::Url { url: "https://example.org/page".into(), title: Some("Example Page".into()) };
     let bg = background(&ex, &ctx);
     ex.drag_landed(bg.0, bg.1, DropId(0), &ctx);
     ex.drag_drop(
@@ -2207,10 +1929,8 @@ fn a_link_drop_past_its_deadline_writes_nothing() {
 fn a_link_drop_is_in_the_history_before_the_window_takes_its_answer() {
     let dir = tempfile::tempdir().expect("a temp dir");
     let undos = reprisefs::undo::SharedUndo::default();
-    let link = Uri::Url {
-        url: "https://example.org/page".into(),
-        title: Some("Example Page".into()),
-    };
+    let link =
+        Uri::Url { url: "https://example.org/page".into(), title: Some("Example Page".into()) };
     let (made, result) = write_links_undoably(&[link], dir.path(), &undos);
     assert_eq!(result, Ok(()));
     assert_eq!(made, [dir.path().join("Example Page.desktop")]);
@@ -2229,15 +1949,9 @@ fn a_right_press_on_the_rename_boxs_frame_keeps_it_in_every_mode() {
         ex.run(crate::commands::Command::Rename, &mut ctx);
         let sl = ex.view_layout(ex.layout(&ctx).view, &ctx);
         let r = shellview::rename_rect(&ex.sv, &sl, a, &ctx.text, px).expect("the box is up");
-        for at in [
-            (r.x, r.y + r.height / 2),
-            (r.right() - 1, r.y + r.height / 2),
-        ] {
+        for at in [(r.x, r.y + r.height / 2), (r.right() - 1, r.y + r.height / 2)] {
             press(&mut ex, &mut ctx, at, BTN_RIGHT);
-            assert!(
-                ex.sv.edit.is_some(),
-                "{mode:?}: a press at {at:?} keeps the box"
-            );
+            assert!(ex.sv.edit.is_some(), "{mode:?}: a press at {at:?} keeps the box");
         }
         ex.commit_rename(&mut ctx);
     }
@@ -2254,25 +1968,14 @@ fn a_right_press_in_the_rename_box_keeps_it_and_one_in_the_address_field_focuses
     let sl = ex.view_layout(ex.layout(&ctx).view, &ctx);
     let r = shellview::label_rect(&ex.sv, &sl, a, &ctx.text, px);
     press(&mut ex, &mut ctx, (r.x + 2, r.y + r.height / 2), BTN_RIGHT);
-    let (_, ed) = ex
-        .sv
-        .edit
-        .clone()
-        .expect("the box stays up for its edit menu");
-    assert_eq!(
-        ed.selection(),
-        0.."a".len(),
-        "the selection stays for the menu"
-    );
+    let (_, ed) = ex.sv.edit.clone().expect("the box stays up for its edit menu");
+    assert_eq!(ed.selection(), 0.."a".len(), "the selection stays for the menu");
 
     let band = ex.layout(&ctx).address.expect("the address bar shows");
     let al = addressbar::layout(&ex.address, &ctx.text, px, band, &ctx.theme.controls());
     let at = (al.field.x + 4, al.field.y + al.field.height / 2);
     press(&mut ex, &mut ctx, at, BTN_RIGHT);
-    assert!(
-        ex.sv.edit.is_none(),
-        "a press off the box commits the rename"
-    );
+    assert!(ex.sv.edit.is_none(), "a press off the box commits the rename");
     press(&mut ex, &mut ctx, at, BTN_RIGHT);
     assert_eq!(ex.focus, crate::Focus::Address);
     let edit = ex.address.combo.edit.as_ref().expect("the field edits");
@@ -2292,17 +1995,8 @@ fn a_right_press_in_the_rename_box_past_its_selection_moves_the_caret_there() {
     let px = ctx.theme.fonts.size_px;
     let sl = ex.view_layout(ex.layout(&ctx).view, &ctx);
     let r = shellview::label_rect(&ex.sv, &sl, a, &ctx.text, px);
-    press(
-        &mut ex,
-        &mut ctx,
-        (r.right() - 1, r.y + r.height / 2),
-        BTN_RIGHT,
-    );
-    let (_, ed) = ex
-        .sv
-        .edit
-        .clone()
-        .expect("the box stays up for its edit menu");
+    press(&mut ex, &mut ctx, (r.right() - 1, r.y + r.height / 2), BTN_RIGHT);
+    let (_, ed) = ex.sv.edit.clone().expect("the box stays up for its edit menu");
     assert!(!ed.has_selection(), "the stem's selection is dropped");
     assert_eq!(ed.caret(), "a.txt".len(), "the caret is at the press");
 }
@@ -2315,10 +2009,7 @@ fn left_press_at(ex: &mut Explorer, ctx: &mut Ctx, at: (i32, i32), time: u32, sh
             y: at.1,
             button: BTN_LEFT,
             time,
-            mods: SeatMods {
-                shift,
-                ..SeatMods::default()
-            },
+            mods: SeatMods { shift, ..SeatMods::default() },
         },
         ctx,
     );
@@ -2352,20 +2043,12 @@ fn a_left_press_in_the_rename_box_places_the_caret_and_a_drag_or_double_click_se
         let caret = |ex: &Explorer| ex.sv.edit.as_ref().expect("the box stays up").1.clone();
 
         left_press_at(&mut ex, &mut ctx, pts[2], 1000, false);
-        assert_eq!(
-            caret(&ex).selection(),
-            2..2,
-            "{mode:?}: the caret is at the press"
-        );
+        assert_eq!(caret(&ex).selection(), 2..2, "{mode:?}: the caret is at the press");
         motion(&mut ex, &mut ctx, pts[7]);
         assert_eq!(caret(&ex).selection(), 2..7, "{mode:?}: the drag selects");
         release(&mut ex, &mut ctx, pts[7], BTN_LEFT, SeatMods::default());
         motion(&mut ex, &mut ctx, pts[9]);
-        assert_eq!(
-            caret(&ex).selection(),
-            2..7,
-            "{mode:?}: the release ends the drag"
-        );
+        assert_eq!(caret(&ex).selection(), 2..7, "{mode:?}: the release ends the drag");
 
         left_press_at(&mut ex, &mut ctx, pts[9], 3000, true);
         assert_eq!(caret(&ex).selection(), 2..9, "{mode:?}: Shift extends");
@@ -2399,10 +2082,7 @@ fn the_address_field_and_the_rename_box_copy_and_paste_text() {
     let ctrl = |ch: u8| repriseapp::KeyInput {
         sym: u32::from(ch),
         utf8: None,
-        mods: SeatMods {
-            ctrl: true,
-            ..SeatMods::default()
-        },
+        mods: SeatMods { ctrl: true, ..SeatMods::default() },
         edit: reprisekit::textedit::key_for(u32::from(ch), true, false, None),
     };
     ex.focus = crate::Focus::Address;
@@ -2410,16 +2090,9 @@ fn the_address_field_and_the_rename_box_copy_and_paste_text() {
     ex.key(ctrl(b'a'), &mut ctx);
     let copied = ex.key(ctrl(b'c'), &mut ctx).copy;
     assert_eq!(copied.as_deref(), Some("/srv/data"));
-    assert!(
-        ex.key(ctrl(b'v'), &mut ctx).paste,
-        "Ctrl+V asks for the clipboard"
-    );
+    assert!(ex.key(ctrl(b'v'), &mut ctx).paste, "Ctrl+V asks for the clipboard");
     ex.paste_text("/srv/other\nmore");
-    assert_eq!(
-        ex.address.text(),
-        "/srv/other",
-        "the paste replaces the selection"
-    );
+    assert_eq!(ex.address.text(), "/srv/other", "the paste replaces the selection");
 
     let a = index_of(&ex, "a.txt");
     ex.sv.selection.set_only(Some(a));
@@ -2441,12 +2114,7 @@ fn ctrl_v() -> repriseapp::KeyInput {
 }
 
 fn bare(sym: u32) -> repriseapp::KeyInput {
-    repriseapp::KeyInput {
-        sym,
-        utf8: None,
-        mods: SeatMods::default(),
-        edit: None,
-    }
+    repriseapp::KeyInput { sym, utf8: None, mods: SeatMods::default(), edit: None }
 }
 
 fn f2() -> repriseapp::KeyInput {
@@ -2466,11 +2134,7 @@ fn a_paste_asked_in_the_address_field_lands_there_after_a_click_and_f2_open_a_re
     ex.key(f2(), &mut ctx);
     assert!(ex.sv.edit.is_some(), "F2 opened the rename box");
 
-    ex.event(
-        repriseapp::MAIN,
-        repriseapp::Event::Pasted("XPASTE".into()),
-        &mut ctx,
-    );
+    ex.event(repriseapp::MAIN, repriseapp::Event::Pasted("XPASTE".into()), &mut ctx);
     let (_, ed) = ex.sv.edit.clone().expect("the box is still up");
     assert_eq!(ed.text(), "a.txt");
     assert_eq!(ex.address.text(), "/srv/dataXPASTE");
@@ -2483,10 +2147,7 @@ fn a_rename_pick_is_the_primary_selection_and_a_middle_click_pastes_into_the_add
     let (_dir, mut ex) = explorer(&mut ctx);
     ex.sv.selection.set_only(Some(index_of(&ex, "a.txt")));
     ex.key(f2(), &mut ctx);
-    let shift = SeatMods {
-        shift: true,
-        ..SeatMods::default()
-    };
+    let shift = SeatMods { shift: true, ..SeatMods::default() };
     let end = repriseapp::KeyInput {
         sym: keysym::END,
         utf8: None,
@@ -2496,23 +2157,14 @@ fn a_rename_pick_is_the_primary_selection_and_a_middle_click_pastes_into_the_add
     ex.key(end, &mut ctx);
     let up = repriseapp::Event::KeyUp(bare(keysym::SHIFT_L));
     let r = ex.event(repriseapp::MAIN, up, &mut ctx);
-    assert_eq!(
-        r.copy_primary.as_deref(),
-        Some("a.txt"),
-        "letting Shift go offers the pick"
-    );
+    assert_eq!(r.copy_primary.as_deref(), Some("a.txt"), "letting Shift go offers the pick");
     ex.key(bare(keysym::ESCAPE), &mut ctx);
     assert!(ex.sv.edit.is_none());
 
     let place = ex.address.text().to_string();
     let al = ex.address_layout(&ctx).expect("the Address bar shows");
     let t = al.combo.text;
-    press(
-        &mut ex,
-        &mut ctx,
-        (t.x + 1, t.y + t.height / 2),
-        crate::tabs::BTN_MIDDLE,
-    );
+    press(&mut ex, &mut ctx, (t.x + 1, t.y + t.height / 2), crate::tabs::BTN_MIDDLE);
     assert_eq!(ex.focus, crate::Focus::Address);
     assert!(repriseapp::keys::take_clipboard_for_tests().paste_primary);
     let pasted = repriseapp::Event::PastedPrimary("X".into());
@@ -2532,10 +2184,7 @@ fn a_middle_click_in_a_folders_rename_box_pastes_at_the_press_and_opens_no_tab()
     let r = reprisekit::controls::shellview::rename_rect(&ex.sv, &sl, i, &ctx.text, px)
         .expect("the rename box is up");
     let at = (r.x + 1, r.y + r.height / 2);
-    assert!(
-        cell(&ex, &ctx, i).contains(at.0, at.1),
-        "the box sits over the folder"
-    );
+    assert!(cell(&ex, &ctx, i).contains(at.0, at.1), "the box sits over the folder");
     press(&mut ex, &mut ctx, at, crate::tabs::BTN_MIDDLE);
     assert!(repriseapp::keys::take_clipboard_for_tests().paste_primary);
     assert_eq!(ex.tabs.strip.labels.len(), 1, "no tab opened behind");
@@ -2560,12 +2209,7 @@ fn a_middle_click_in_the_search_field_pastes_at_the_press_in_the_toolbar_and_the
             None => crate::window::search_field(&ex, &ctx).expect("the toolbar's search field"),
         };
         assert_eq!(ex.shell_layout(&ctx).is_some(), shell);
-        press(
-            &mut ex,
-            &mut ctx,
-            (f.x + 1, f.y + f.height / 2),
-            crate::tabs::BTN_MIDDLE,
-        );
+        press(&mut ex, &mut ctx, (f.x + 1, f.y + f.height / 2), crate::tabs::BTN_MIDDLE);
         assert_eq!(ex.focus, crate::Focus::Search, "shell {shell}");
         assert!(repriseapp::keys::take_clipboard_for_tests().paste_primary);
         let pasted = repriseapp::Event::PastedPrimary("x".into());
@@ -2585,11 +2229,7 @@ fn a_paste_asked_in_a_rename_box_since_closed_reaches_neither_the_next_box_nor_t
     ex.commit_rename(&mut ctx);
     ex.key(f2(), &mut ctx);
 
-    ex.event(
-        repriseapp::MAIN,
-        repriseapp::Event::Pasted("XPASTE".into()),
-        &mut ctx,
-    );
+    ex.event(repriseapp::MAIN, repriseapp::Event::Pasted("XPASTE".into()), &mut ctx);
     let (_, ed) = ex.sv.edit.clone().expect("the second box is up");
     assert_eq!(ed.text(), "a.txt");
     assert_eq!(ex.address.text(), place);
@@ -2605,11 +2245,7 @@ fn a_paste_asked_in_the_address_field_is_dropped_once_escape_puts_the_place_back
     ex.key(bare(reprisekit::textedit::keysym::ESCAPE), &mut ctx);
     ex.focus = crate::Focus::Address;
 
-    ex.event(
-        repriseapp::MAIN,
-        repriseapp::Event::Pasted("XPASTE".into()),
-        &mut ctx,
-    );
+    ex.event(repriseapp::MAIN, repriseapp::Event::Pasted("XPASTE".into()), &mut ctx);
     assert_eq!(ex.address.text(), place);
 }
 
@@ -2686,10 +2322,7 @@ fn a_folder_on_the_files_disk_moves_while_another_folders_facts_are_out() {
         if r.drag_accept.flatten().and_then(|a| a.preferred) == Some(DragAction::Move) {
             break;
         }
-        assert!(
-            std::time::Instant::now() < end,
-            "Box moves once its read lands"
-        );
+        assert!(std::time::Instant::now() < end, "Box moves once its read lands");
         std::thread::sleep(std::time::Duration::from_millis(10));
     }
 }
@@ -2727,10 +2360,8 @@ fn a_rows_drag_image_wears_the_grown_icon_at_200_percent() {
                 .flat_map(|y| (0..w).map(move |x| (x, y)))
                 .map(|(x, y)| (x, y, img.get(x, y)))
                 .collect();
-            let lit: Vec<(i32, i32)> = (px.iter())
-                .filter(|p| only(p.2, ink))
-                .map(|p| (p.0, p.1))
-                .collect();
+            let lit: Vec<(i32, i32)> =
+                (px.iter()).filter(|p| only(p.2, ink)).map(|p| (p.0, p.1)).collect();
             let xs = lit.iter().map(|p| p.0);
             let ys = lit.iter().map(|p| p.1);
             let size = (
@@ -2794,11 +2425,7 @@ fn a_rows_dragged_icon_file_is_decoded_at_the_grown_column() {
                 xs.clone().max().unwrap_or(-1) - xs.min().unwrap_or(0) + 1,
                 ys.clone().max().unwrap_or(-1) - ys.min().unwrap_or(0) + 1,
             );
-            assert_eq!(
-                size,
-                (2 * side, 2 * side),
-                "{mode:?} at {pct}%: the icon's device size"
-            );
+            assert_eq!(size, (2 * side, 2 * side), "{mode:?} at {pct}%: the icon's device size");
         }
     }
 }
@@ -2815,19 +2442,11 @@ fn single_click_opens_on_a_release_without_a_drag() {
     assert!(r.start_drag.is_some());
     ex.drag_ended();
     release(&mut ex, &mut ctx, at, BTN_LEFT, SeatMods::default());
-    assert_eq!(
-        ex.place,
-        Place::Folder(dir.path().to_path_buf()),
-        "a drag opens nothing"
-    );
+    assert_eq!(ex.place, Place::Folder(dir.path().to_path_buf()), "a drag opens nothing");
 
     press_with(&mut ex, &mut ctx, at, BTN_LEFT, ctrl());
     release(&mut ex, &mut ctx, at, BTN_LEFT, ctrl());
-    assert_eq!(
-        ex.place,
-        Place::Folder(dir.path().to_path_buf()),
-        "Ctrl only selects"
-    );
+    assert_eq!(ex.place, Place::Folder(dir.path().to_path_buf()), "Ctrl only selects");
 
     press(&mut ex, &mut ctx, at, BTN_LEFT);
     release(&mut ex, &mut ctx, at, BTN_LEFT, SeatMods::default());
@@ -2846,11 +2465,7 @@ fn a_press_beside_an_icon_draws_a_selection_box_and_opens_the_folders_menu() {
     let (_dir, mut ex) = explorer(&mut ctx);
     let at = beside(&ex, &ctx, index_of(&ex, "Crate"));
     press(&mut ex, &mut ctx, at, BTN_LEFT);
-    let r = motion(
-        &mut ex,
-        &mut ctx,
-        (at.0 + THRESHOLD + 1, at.1 + THRESHOLD + 1),
-    );
+    let r = motion(&mut ex, &mut ctx, (at.0 + THRESHOLD + 1, at.1 + THRESHOLD + 1));
     assert!(r.start_drag.is_none() && ex.drag.is_none());
     assert!(ex.sv.marquee.is_some());
     assert_eq!(selected(&ex), [""; 0], "it touches no icon yet");
@@ -2871,10 +2486,7 @@ fn a_drop_beside_a_folders_icon_goes_into_the_folder() {
     let folder = index_of(&ex, "Box");
     let (x, y) = beside(&ex, &ctx, folder);
     let paths = [PathBuf::from("/elsewhere/far.txt")];
-    assert_eq!(
-        ex.drag_target(x, y, &paths, &ctx),
-        Some(Target::ViewEntry(folder))
-    );
+    assert_eq!(ex.drag_target(x, y, &paths, &ctx), Some(Target::ViewEntry(folder)));
 }
 
 /// Lists `name`, a new folder that sorts above the ones shown.
@@ -3012,11 +2624,7 @@ fn a_folder_opens_in_a_window_of_its_own_under_new_window() {
     let argv: Vec<std::ffi::OsString> =
         vec!["reprise-explorer".into(), dir.path().join("Box").into()];
     assert_eq!(r.spawn, [argv]);
-    assert_eq!(
-        ex.place,
-        Place::Folder(dir.path().to_path_buf()),
-        "this window stays"
-    );
+    assert_eq!(ex.place, Place::Folder(dir.path().to_path_buf()), "this window stays");
 }
 
 /// The data of a drop that comes after the window opened another folder goes where the drop
@@ -3044,14 +2652,8 @@ fn a_slow_drop_lands_in_the_folder_under_the_drop() {
         &mut ctx,
     );
     ex.finish_puts(&mut ctx);
-    assert!(
-        dir.path().join("far.txt").is_file(),
-        "the copy is in the folder dropped on"
-    );
-    assert!(
-        !dir.path().join("Box/far.txt").exists(),
-        "Box, opened since, has none"
-    );
+    assert!(dir.path().join("far.txt").is_file(), "the copy is in the folder dropped on");
+    assert!(!dir.path().join("Box/far.txt").exists(), "Box, opened since, has none");
 }
 
 /// A drop on a folder's icon goes into that folder when the listing moved before its data came.
@@ -3073,11 +2675,7 @@ fn a_slow_drop_on_a_folder_follows_it_through_a_relist() {
         ex.items.iter().any(|it| it.name == "Aardvark")
     });
     ex.draw_list_icons(&mut ctx);
-    assert_eq!(
-        centre(&ex, &ctx, index_of(&ex, "Aardvark")),
-        on_box,
-        "Aardvark sits where Box was"
-    );
+    assert_eq!(centre(&ex, &ctx, index_of(&ex, "Aardvark")), on_box, "Aardvark sits where Box was");
     ex.drag_drop(
         on_box,
         Dropped::Files(vec![far]),
@@ -3087,14 +2685,8 @@ fn a_slow_drop_on_a_folder_follows_it_through_a_relist() {
         &mut ctx,
     );
     ex.finish_puts(&mut ctx);
-    assert!(
-        dir.path().join("Box/far.txt").is_file(),
-        "the copy is in Box"
-    );
-    assert!(
-        !dir.path().join("Aardvark/far.txt").exists(),
-        "none in Aardvark"
-    );
+    assert!(dir.path().join("Box/far.txt").is_file(), "the copy is in Box");
+    assert!(!dir.path().join("Aardvark/far.txt").exists(), "none in Aardvark");
 }
 
 /// Drops whose data is still on its way each go where they landed, whatever other drags pass
@@ -3123,10 +2715,7 @@ fn overlapping_slow_drops_each_land_where_they_were_dropped() {
     let band = ex.layout(&ctx).address.expect("the address bar shows");
     let field = (band.x + band.width / 2, band.y + band.height / 2);
     ex.drag_enter(field.0, field.1, FILES, false, &ctx);
-    assert!(
-        ex.address.combo.drop_x.is_some(),
-        "a third drag rests on the address field"
-    );
+    assert!(ex.address.combo.drop_x.is_some(), "a third drag rests on the address field");
     let typed = ex.address.text().to_string();
     for (file, drop, at) in [(one, DropId(1), on_box), (two, DropId(2), bg)] {
         let data = Dropped::Files(vec![file]);
@@ -3141,10 +2730,7 @@ fn overlapping_slow_drops_each_land_where_they_were_dropped() {
     assert!(dir.path().join("Box/one.txt").is_file(), "one is in Box");
     assert!(dir.path().join("two.txt").is_file(), "two is in the folder");
     assert!(!dir.path().join("one.txt").exists(), "one is only in Box");
-    assert!(
-        !dir.path().join("Box/two.txt").exists(),
-        "two is not in Box"
-    );
+    assert!(!dir.path().join("Box/two.txt").exists(), "two is not in Box");
     assert!(ex.landed.is_empty(), "both drops are done");
 }
 
@@ -3166,14 +2752,7 @@ fn a_drop_whose_data_failed_is_forgotten() {
     ex.dismiss_up(&mut ctx);
 
     let data = Dropped::Files(vec![far]);
-    ex.drag_drop(
-        bg,
-        data,
-        DragAction::Copy,
-        Actions::ALL,
-        DropId(3),
-        &mut ctx,
-    );
+    ex.drag_drop(bg, data, DragAction::Copy, Actions::ALL, DropId(3), &mut ctx);
     ex.finish_puts(&mut ctx);
     assert!(!dir.path().join("far.txt").exists(), "nothing was copied");
 }
@@ -3220,13 +2799,7 @@ fn drag_out(
 ) -> Box<repriseapp::DragOut> {
     let (x, y) = at;
     let mods = SeatMods::default();
-    let press = PointerInput::Press {
-        x,
-        y,
-        button: BTN_LEFT,
-        time,
-        mods,
-    };
+    let press = PointerInput::Press { x, y, button: BTN_LEFT, time, mods };
     ex.pointer(press, ctx);
     let r = motion(ex, ctx, (at.0 + THRESHOLD + 1, at.1));
     r.start_drag.expect("the drag started")
@@ -3263,9 +2836,7 @@ fn a_drag_out_of_a_compressed_folder_ended_while_copying_stops_and_sends_nothing
     staged.end(false);
     assert_eq!(read_all(read), "", "the target gets nothing");
     crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.drag_copies.is_empty());
-    crate::tests::wake_until(&mut ex, &mut ctx, |_| {
-        !out.paths[0].parent().unwrap().exists()
-    });
+    crate::tests::wake_until(&mut ex, &mut ctx, |_| !out.paths[0].parent().unwrap().exists());
 }
 
 #[test]
@@ -3286,16 +2857,10 @@ fn every_read_of_a_drag_out_of_a_compressed_folder_gets_its_copies_once_out_and_
     });
     assert_eq!(read_all(early), uri, "the early read waited for the copies");
     assert_eq!(read_all(late), uri);
-    assert_eq!(
-        std::fs::read_to_string(&out.paths[0]).expect("copied"),
-        "inside"
-    );
+    assert_eq!(std::fs::read_to_string(&out.paths[0]).expect("copied"), "inside");
     staged.end(true);
     crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.drag_copies.is_empty());
-    assert!(
-        out.paths[0].exists(),
-        "the drop's copies stay for its target"
-    );
+    assert!(out.paths[0].exists(), "the drop's copies stay for its target");
     ex.drag_ended();
 
     // A second drop leaves the first one's copies to the target that took them.
@@ -3371,14 +2936,8 @@ fn closing_during_a_drag_copy_out_keeps_the_program_until_its_target_took_the_co
     assert_eq!(read_all(read), uri, "the drop's read got the copies");
     assert!(!ex.wake(&mut ctx).quit, "the drag has not ended");
     staged.end(true);
-    assert!(
-        ex.wake(&mut ctx).quit,
-        "the drag ended, nothing holds the window"
-    );
-    assert_eq!(
-        std::fs::read_to_string(&out.paths[0]).expect("copied"),
-        "inside"
-    );
+    assert!(ex.wake(&mut ctx).quit, "the drag ended, nothing holds the window");
+    assert_eq!(std::fs::read_to_string(&out.paths[0]).expect("copied"), "inside");
 }
 
 #[test]
@@ -3443,10 +3002,7 @@ fn a_drag_resting_on_a_collapsed_folders_node_expands_it() {
     let (_, since) = ex.drop_node.clone().expect("resting on Box");
     ex.tree.node_mut(&node).expect("Box's node").expanded = true;
     ex.drop_node_tick(since + TAB_OPENS_AFTER, &mut ctx);
-    assert!(
-        expanded(&ex),
-        "a node opened while the drag rested stays open"
-    );
+    assert!(expanded(&ex), "a node opened while the drag rested stays open");
     ex.tree.node_mut(&node).expect("Box's node").expanded = false;
     ex.drag_leave();
 
@@ -3475,11 +3031,7 @@ fn files_dropped_on_the_trees_recycle_bin_get_deletes_question() {
     let (at, row) = tree_point(&mut ex, &ctx, &Place::RecycleBin);
     let file = dir.path().join("a.txt");
 
-    let link = Offered {
-        files: false,
-        link: true,
-        text: true,
-    };
+    let link = Offered { files: false, link: true, text: true };
     let r = ex.drag_enter(at.0, at.1, link, false, &ctx);
     assert_eq!(r.drag_accept, Some(None), "a link has no file to delete");
     assert_eq!(ex.tree.drop_hilight, None);
@@ -3487,11 +3039,7 @@ fn files_dropped_on_the_trees_recycle_bin_get_deletes_question() {
 
     let r = ex.drag_enter(at.0, at.1, FILES, false, &ctx);
     let accept = r.drag_accept.flatten().expect("the bin takes files");
-    let move_only = Actions {
-        copy: false,
-        move_: true,
-        ask: false,
-    };
+    let move_only = Actions { copy: false, move_: true, ask: false };
     assert_eq!(accept.actions, move_only);
     assert_eq!(accept.preferred, Some(DragAction::Move));
     assert_eq!(ex.tree.drop_hilight, Some(row), "the bin's node is lit");

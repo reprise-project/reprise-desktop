@@ -10,11 +10,7 @@ fn b(s: &str) -> Builtin {
 fn every_variant_draws_its_pinned_picture() {
     let got: Vec<_> = Design::ALL
         .iter()
-        .flat_map(|d| {
-            d.variants()
-                .iter()
-                .map(move |v| format!("{}/{v}", d.name()))
-        })
+        .flat_map(|d| d.variants().iter().map(move |v| format!("{}/{v}", d.name())))
         .map(|name| {
             let h = fnv(&render(b(&name), 160, 90, SEED));
             (name, h)
@@ -82,11 +78,7 @@ fn the_picture_is_the_same_at_any_thread_count() {
 fn another_seed_draws_another_picture() {
     for d in Design::ALL {
         let x = Builtin::named(d, d.variants()[0]).unwrap();
-        assert_ne!(
-            fnv(&render(x, 96, 54, SEED)),
-            fnv(&render(x, 96, 54, SEED + 1)),
-            "{x}"
-        );
+        assert_ne!(fnv(&render(x, 96, 54, SEED)), fnv(&render(x, 96, 54, SEED + 1)), "{x}");
     }
 }
 
@@ -112,14 +104,8 @@ fn the_cache_name_changes_with_every_input() {
     for o in &others {
         assert_ne!(*o, base);
     }
-    assert_ne!(
-        cache_name(b("flow/hue-10"), 9, 9, 7),
-        cache_name(b("flow/hue-10-dark"), 9, 9, 7)
-    );
-    assert_ne!(
-        cache_name(b("flow/hue-10"), 9, 9, 7),
-        cache_name(b("flow/hue-11"), 9, 9, 7)
-    );
+    assert_ne!(cache_name(b("flow/hue-10"), 9, 9, 7), cache_name(b("flow/hue-10-dark"), 9, 9, 7));
+    assert_ne!(cache_name(b("flow/hue-10"), 9, 9, 7), cache_name(b("flow/hue-11"), 9, 9, 7));
 }
 
 #[test]
@@ -161,41 +147,20 @@ fn bad_names_say_what_is_wrong() {
 fn glass_resolves_to_the_glass_hue() {
     let g = b("caustic/glass");
     assert_eq!(g.resolve(Some(200), false).to_string(), "caustic/hue-200");
-    assert_eq!(
-        g.resolve(Some(200), true).to_string(),
-        "caustic/hue-200-dark"
-    );
+    assert_eq!(g.resolve(Some(200), true).to_string(), "caustic/hue-200-dark");
     assert_eq!(g.resolve(None, true).to_string(), "caustic/grey-dark");
-    assert_eq!(
-        b("flow/glass").resolve(Some(200), true).to_string(),
-        "flow/night"
-    );
-    assert_eq!(
-        b("flow/glass").resolve(Some(200), false).to_string(),
-        "flow/hue-200"
-    );
-    assert_eq!(
-        b("flow/glass").resolve(None, false).to_string(),
-        "flow/grey"
-    );
+    assert_eq!(b("flow/glass").resolve(Some(200), true).to_string(), "flow/night");
+    assert_eq!(b("flow/glass").resolve(Some(200), false).to_string(), "flow/hue-200");
+    assert_eq!(b("flow/glass").resolve(None, false).to_string(), "flow/grey");
 }
 
 #[test]
 fn a_grey_glass_colour_has_no_hue_and_its_picture_no_chroma() {
-    for (rgb, what) in [
-        (0x535353, "Slate"),
-        (0xFCFBFC, "Frost"),
-        (0x80808C, "blue-grey"),
-    ] {
+    for (rgb, what) in [(0x535353, "Slate"), (0xFCFBFC, "Frost"), (0x80808C, "blue-grey")] {
         assert_eq!(glass_hue(rgb), None, "{what}");
     }
     assert_eq!(glass_hue(0x4C1D1A), Some(tone::hue_of(tone::hex(0x4C1D1A))));
-    for name in [
-        "flow/grey",
-        "caustic/grey",
-        "reeded/grey-dark",
-        "panes/grey",
-    ] {
+    for name in ["flow/grey", "caustic/grey", "reeded/grey-dark", "panes/grey"] {
         let c = render(b(name), 96, 54, SEED);
         let neutral = |p: &u32| (p >> 16) & 0xFF == p & 0xFF && (p >> 8) & 0xFF == p & 0xFF;
         assert!(c.pixels.iter().all(neutral), "{name}");

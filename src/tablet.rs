@@ -117,19 +117,11 @@ impl TabletSeatHandler for State {
 
 impl State {
     fn tool(&self, desc: &TabletToolDescriptor) -> Option<&Tool> {
-        self.devices
-            .tablet
-            .tools
-            .iter()
-            .find(|t| t.handle.descriptor() == desc)
+        self.devices.tablet.tools.iter().find(|t| t.handle.descriptor() == desc)
     }
 
     fn tool_mut(&mut self, desc: &TabletToolDescriptor) -> Option<&mut Tool> {
-        self.devices
-            .tablet
-            .tools
-            .iter_mut()
-            .find(|t| t.handle.descriptor() == desc)
+        self.devices.tablet.tools.iter_mut().find(|t| t.handle.descriptor() == desc)
     }
 
     fn tool_handle(&mut self, desc: &TabletToolDescriptor) -> TabletToolHandle<State> {
@@ -148,11 +140,7 @@ impl State {
 
     /// Its size serves `keep_aspect`.
     pub fn tablet_added(&mut self, device: &impl Device) {
-        let mm = |key| {
-            crate::touch::udev_property(device, key)?
-                .parse::<f64>()
-                .ok()
-        };
+        let mm = |key| crate::touch::udev_property(device, key)?.parse::<f64>().ok();
         let size = mm("ID_INPUT_WIDTH_MM").zip(mm("ID_INPUT_HEIGHT_MM"));
         let id = device.id();
         let sizes = &mut self.devices.tablet.sizes;
@@ -169,13 +157,8 @@ impl State {
         if tablets.count_tablets() > 0 {
             return;
         }
-        let descs: Vec<TabletToolDescriptor> = self
-            .devices
-            .tablet
-            .tools
-            .iter()
-            .map(|t| t.handle.descriptor().clone())
-            .collect();
+        let descs: Vec<TabletToolDescriptor> =
+            self.devices.tablet.tools.iter().map(|t| t.handle.descriptor().clone()).collect();
         for d in &descs {
             self.release_emulated(d, InputTime::now());
         }
@@ -207,10 +190,7 @@ impl State {
         let names: Vec<&str> = outputs.iter().map(|(n, ..)| n.as_str()).collect();
         let (transform, mut area) = tablet_output(entry.and_then(|e| e.output.as_deref()), &names)
             .and_then(|t| outputs.iter().find(|(n, ..)| n == t))
-            .map_or_else(
-                || (Transform::Normal, self.absolute_area()),
-                |(_, t, r)| (*t, *r),
-            );
+            .map_or_else(|| (Transform::Normal, self.absolute_area()), |(_, t, r)| (*t, *r));
         if entry.is_some_and(|e| e.keep_aspect) {
             let id = device.id();
             let sizes = &self.devices.tablet.sizes;
@@ -223,9 +203,7 @@ impl State {
     }
 
     fn accepts_tool(&self, tool: &TabletToolHandle<State>, surface: &WlSurface) -> bool {
-        self.dh
-            .get_client(surface.id())
-            .is_ok_and(|c| tool.client_tools(&c).next().is_some())
+        self.dh.get_client(surface.id()).is_ok_and(|c| tool.client_tools(&c).next().is_some())
     }
 
     /// Without a pointer focus, as the tool's client gets tablet events instead.
@@ -234,11 +212,7 @@ impl State {
             pointer.motion(
                 self,
                 None,
-                &PointerMotion {
-                    location: pos,
-                    serial: SERIAL_COUNTER.next_serial(),
-                    time,
-                },
+                &PointerMotion { location: pos, serial: SERIAL_COUNTER.next_serial(), time },
             );
             pointer.frame(self);
         }
@@ -260,20 +234,14 @@ impl State {
         let handle = tool.handle.clone();
         let emulating = !tool.emulated.is_empty();
         let focused = tool.focused.clone();
-        let motion = MotionEvent {
-            location: pos,
-            serial: SERIAL_COUNTER.next_serial(),
-            time,
-        };
+        let motion = MotionEvent { location: pos, serial: SERIAL_COUNTER.next_serial(), time };
         if !emulating && self.clients_may_have_tool() {
             if handle.is_grabbed() && focused.is_some() {
                 self.cursor_to(pos, time);
                 handle.motion(self, None, &motion);
                 return;
             }
-            if let Hit::Surface {
-                surface, origin, ..
-            } = self.scene_hit(pos)
+            if let Hit::Surface { surface, origin, .. } = self.scene_hit(pos)
                 && self.accepts_tool(&handle, &surface)
             {
                 // A new surface starts from the arrow until its client sets a cursor.
@@ -309,15 +277,7 @@ impl State {
         if handle.is_grabbed() {
             handle.unset_grab(self, serial, time);
         }
-        handle.motion(
-            self,
-            None,
-            &MotionEvent {
-                location: pos,
-                serial,
-                time,
-            },
-        );
+        handle.motion(self, None, &MotionEvent { location: pos, serial, time });
         self.set_cursor("default");
     }
 
@@ -364,10 +324,7 @@ impl State {
                 self.release_emulated(&desc, time);
                 handle.proximity_out(
                     self,
-                    &ProximityOutEvent {
-                        serial: SERIAL_COUNTER.next_serial(),
-                        time,
-                    },
+                    &ProximityOutEvent { serial: SERIAL_COUNTER.next_serial(), time },
                 );
                 if let Some(t) = self.tool_mut(&desc)
                     && t.focused.take().is_some()
@@ -427,11 +384,7 @@ impl State {
         down: bool,
         time: InputTime,
     ) {
-        if !down
-            && self
-                .tool(desc)
-                .is_some_and(|t| t.emulated.contains(&BTN_LEFT))
-        {
+        if !down && self.tool(desc).is_some_and(|t| t.emulated.contains(&BTN_LEFT)) {
             self.emulate(desc, BTN_LEFT, false, time);
             return;
         }
@@ -459,9 +412,7 @@ impl State {
         if self.consent_refuses_button(BTN_TOUCH, true, pos) {
             return;
         }
-        if let Hit::Surface {
-            window, surface, ..
-        } = self.scene_hit(pos)
+        if let Hit::Surface { window, surface, .. } = self.scene_hit(pos)
             && !self.focus_for_press(&surface, window)
         {
             return;
@@ -492,10 +443,8 @@ impl State {
         let Some(tool) = self.tool(desc) else {
             return;
         };
-        let (focused, emulated_up) = (
-            tool.focused.is_some(),
-            as_pointer.filter(|b| !pressed && tool.emulated.contains(b)),
-        );
+        let (focused, emulated_up) =
+            (tool.focused.is_some(), as_pointer.filter(|b| !pressed && tool.emulated.contains(b)));
         let pos = self.pointer_location();
         if let Some(b) = emulated_up {
             self.emulate(desc, b, false, time);
@@ -513,15 +462,7 @@ impl State {
                 false => ButtonState::Released,
             };
             let serial = SERIAL_COUNTER.next_serial();
-            handle.button(
-                self,
-                &ButtonEvent {
-                    serial,
-                    button,
-                    state,
-                    time,
-                },
-            );
+            handle.button(self, &ButtonEvent { serial, button, state, time });
             if pressed {
                 self.tool_heard(desc, serial);
             }
@@ -536,8 +477,7 @@ impl State {
     /// A press another client heard is over.
     fn tool_pressed(&mut self, desc: &TabletToolDescriptor) {
         let client = self.tool_client(desc);
-        self.last_press
-            .input_to(client.as_ref().map(|c| c.id()).as_ref());
+        self.last_press.input_to(client.as_ref().map(|c| c.id()).as_ref());
         self.pressed_into(client.as_ref());
     }
 
@@ -548,9 +488,7 @@ impl State {
     }
 
     fn tool_client(&self, desc: &TabletToolDescriptor) -> Option<Client> {
-        (self.tool(desc))
-            .and_then(|t| t.focused.as_ref())
-            .and_then(|s| s.client())
+        (self.tool(desc)).and_then(|t| t.focused.as_ref()).and_then(|s| s.client())
     }
 
     /// Remembered until its release.
@@ -652,10 +590,7 @@ mod tests {
             capabilities: TabletToolCapabilities::empty(),
         };
         let handle = l.h.state.tool_handle(&desc);
-        let busy = (l.h.state.win(l.busy.1.id))
-            .expect("busy")
-            .wl_surface()
-            .clone();
+        let busy = (l.h.state.win(l.busy.1.id)).expect("busy").wl_surface().clone();
         l.h.state.tool_mut(&desc).expect("the pen").focused = Some(busy);
         let (x, y) = l.busy_point();
         l.h.pointer_to(x, y);
@@ -675,10 +610,7 @@ mod tests {
             capabilities: TabletToolCapabilities::empty(),
         };
         let handle = l.h.state.tool_handle(&desc);
-        let busy = (l.h.state.win(l.busy.1.id))
-            .expect("busy")
-            .wl_surface()
-            .clone();
+        let busy = (l.h.state.win(l.busy.1.id)).expect("busy").wl_surface().clone();
         l.h.state.tool_mut(&desc).expect("the pen").focused = Some(busy);
         let (x, y) = l.busy_point();
         l.h.pointer_to(x, y);
@@ -701,31 +633,23 @@ mod tests {
             capabilities: TabletToolCapabilities::empty(),
         };
         let handle = l.h.state.tool_handle(&desc);
-        let busy = (l.h.state.win(l.busy.1.id))
-            .expect("busy")
-            .wl_surface()
-            .clone();
+        let busy = (l.h.state.win(l.busy.1.id)).expect("busy").wl_surface().clone();
         let client = busy.client().expect("busy's client").id();
         l.h.state.tool_mut(&desc).expect("the pen").focused = Some(busy);
         let (x, y) = l.busy_point();
         l.h.pointer_to(x, y);
         l.h.state.last_press.end();
-        l.h.state
-            .stylus_button(&desc, BTN_STYLUS, true, InputTime::now());
+        l.h.state.stylus_button(&desc, BTN_STYLUS, true, InputTime::now());
         let later = SERIAL_COUNTER.next_serial();
         assert!(
             (l.h.state.last_press).heard_by(&client, later, Instant::now()),
             "the stylus button"
         );
-        l.h.state
-            .stylus_button(&desc, BTN_STYLUS, false, InputTime::now());
+        l.h.state.stylus_button(&desc, BTN_STYLUS, false, InputTime::now());
         l.h.state.last_press.end();
         l.h.state.tip(&desc, &handle, true, InputTime::now());
         let later = SERIAL_COUNTER.next_serial();
-        assert!(
-            (l.h.state.last_press).heard_by(&client, later, Instant::now()),
-            "the tip"
-        );
+        assert!((l.h.state.last_press).heard_by(&client, later, Instant::now()), "the tip");
     }
 
     #[test]
@@ -752,10 +676,7 @@ mod tests {
         h.pointer_to(5.0, 5.0);
         h.state.tip(&desc, &handle, false, now);
         h.state.stylus_button(&desc, BTN_STYLUS2, false, now);
-        assert!(
-            h.state.inputproto.consent_held.is_empty(),
-            "their ups off the prompt are let go"
-        );
+        assert!(h.state.inputproto.consent_held.is_empty(), "their ups off the prompt are let go");
     }
 
     #[test]

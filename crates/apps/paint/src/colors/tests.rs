@@ -36,11 +36,7 @@ fn edit_colors_defines_a_custom_colour_that_ok_sets_and_paint_keeps() {
     p.command(menu::title::COLORS, menu::row::EDIT_COLORS, &ctx);
     let lay = shown(&mut p, &ctx);
     let d = &p.edit_colors.as_ref().unwrap().0;
-    assert_eq!(
-        d.dlg.color(),
-        Color::rgb(0, 0, 0),
-        "it opens on the first colour"
-    );
+    assert_eq!(d.dlg.color(), Color::rgb(0, 0, 0), "it opens on the first colour");
     assert!(d.dlg.picked().is_some_and(|w| w.grid == Grid::Basic));
     assert!(lay.field.is_none(), "narrow until Define");
     let at = button(&p, colordlg::DEFINE);
@@ -49,23 +45,13 @@ fn edit_colors_defines_a_custom_colour_that_ok_sets_and_paint_keeps() {
     let bar = lay.bar.unwrap();
     click(&mut p, &mut ctx, COLORS, mid(bar), BTN_LEFT);
     let field = lay.field.unwrap().inset(2);
-    click(
-        &mut p,
-        &mut ctx,
-        COLORS,
-        (field.x + 60, field.y + 30),
-        BTN_LEFT,
-    );
+    click(&mut p, &mut ctx, COLORS, (field.x + 60, field.y + 30), BTN_LEFT);
     let picked = p.edit_colors.as_ref().unwrap().0.dlg.color();
     assert_ne!(picked, Color::rgb(0, 0, 0));
     let at = button(&p, colordlg::ADD);
     click(&mut p, &mut ctx, COLORS, at, BTN_LEFT);
     assert_eq!(p.custom[0], picked);
-    assert_eq!(
-        state::custom_colors(&path)[0],
-        picked,
-        "kept as it is added"
-    );
+    assert_eq!(state::custom_colors(&path)[0], picked, "kept as it is added");
     let at = button(&p, colordlg::OK);
     click(&mut p, &mut ctx, COLORS, at, BTN_LEFT);
     assert!(p.edit_colors.is_none());
@@ -92,34 +78,16 @@ fn a_right_double_click_on_a_well_edits_it_as_the_second_colour() {
     assert!(p.edit_colors.is_none(), "one click only picks");
     click(&mut p, &mut ctx, MAIN, at, BTN_RIGHT);
     let (d, target) = p.edit_colors.as_ref().unwrap();
-    assert_eq!(
-        *target,
-        Target {
-            secondary: true,
-            well: Some(red)
-        }
-    );
+    assert_eq!(*target, Target { secondary: true, well: Some(red) });
     assert_eq!(d.dlg.color(), Color::rgb(0xFF, 0, 0));
     let lay = shown(&mut p, &ctx);
-    let blue = BASIC
-        .iter()
-        .position(|&c| c == Color::rgb(0, 0, 0xFF))
-        .unwrap();
-    click(
-        &mut p,
-        &mut ctx,
-        COLORS,
-        mid(lay.cell(Grid::Basic, blue)),
-        BTN_LEFT,
-    );
+    let blue = BASIC.iter().position(|&c| c == Color::rgb(0, 0, 0xFF)).unwrap();
+    click(&mut p, &mut ctx, COLORS, mid(lay.cell(Grid::Basic, blue)), BTN_LEFT);
     let right = Event::Key(repriseapp::KeyInput {
         sym: keysym::RIGHT,
         utf8: None,
         mods: Default::default(),
-        edit: Some(reprisekit::textedit::EditKey::Right {
-            select: false,
-            word: false,
-        }),
+        edit: Some(reprisekit::textedit::EditKey::Right { select: false, word: false }),
     });
     p.event(COLORS, right, &mut ctx);
     let next = BASIC[blue + 1];
@@ -136,13 +104,7 @@ fn cancel_changes_nothing() {
     let mut p = Paint::new(None);
     p.command(menu::title::COLORS, menu::row::EDIT_COLORS, &ctx);
     let lay = shown(&mut p, &ctx);
-    click(
-        &mut p,
-        &mut ctx,
-        COLORS,
-        mid(lay.cell(Grid::Basic, 8)),
-        BTN_LEFT,
-    );
+    click(&mut p, &mut ctx, COLORS, mid(lay.cell(Grid::Basic, 8)), BTN_LEFT);
     p.event(COLORS, key(keysym::ESCAPE, false), &mut ctx);
     assert!(p.edit_colors.is_none());
     assert_eq!(p.doc.primary, 0xFF00_0000);
@@ -171,16 +133,9 @@ fn custom_colours_that_land_while_the_dialog_is_open_are_kept_on_disk() {
     p.event(COLORS, key(keysym::TAB, false), &mut ctx);
     p.event(COLORS, key(keysym::ESCAPE, false), &mut ctx);
     assert!(p.edit_colors.is_none());
-    assert_eq!(
-        p.custom[0], red,
-        "the file's colours are taken once it closes"
-    );
+    assert_eq!(p.custom[0], red, "the file's colours are taken once it closes");
     let until = std::time::Instant::now() + std::time::Duration::from_secs(30);
-    while p
-        .home()
-        .ask(std::time::Duration::from_secs(1), || ())
-        .is_none()
-    {
+    while p.home().ask(std::time::Duration::from_secs(1), || ()).is_none() {
         assert!(std::time::Instant::now() < until, "home never answered");
     }
     assert_eq!(state::custom_colors(&path)[0], red, "paint.toml keeps red");

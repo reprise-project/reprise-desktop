@@ -147,13 +147,7 @@ impl ThumbDrag {
         let grab = self.grab(axis)?;
         let horizontal = axis == Axis::Horizontal;
         let at = if horizontal { x } else { y };
-        Some(scrollbar_pos_at(
-            parts,
-            at - grab,
-            visible,
-            total,
-            horizontal,
-        ))
+        Some(scrollbar_pos_at(parts, at - grab, visible, total, horizontal))
     }
 }
 
@@ -295,18 +289,11 @@ pub struct PageScroll {
 impl PageScroll {
     /// A page scrolled sideways under a bar along the view's bottom.
     pub fn across() -> PageScroll {
-        PageScroll {
-            horizontal: true,
-            ..PageScroll::default()
-        }
+        PageScroll { horizontal: true, ..PageScroll::default() }
     }
 
     fn axis(&self) -> Axis {
-        if self.horizontal {
-            Axis::Horizontal
-        } else {
-            Axis::Vertical
-        }
+        if self.horizontal { Axis::Horizontal } else { Axis::Vertical }
     }
 
     /// The top it asks for. A held arrow then repeats on [`PageScroll::tick`].
@@ -325,9 +312,7 @@ impl PageScroll {
         visible: i32,
         total: i32,
     ) -> Option<i32> {
-        let pos = self
-            .drag
-            .pos(self.axis(), parts, at, visible as usize, total as usize)?;
+        let pos = self.drag.pos(self.axis(), parts, at, visible as usize, total as usize)?;
         Some(pos as i32)
     }
 
@@ -453,11 +438,7 @@ mod tests {
         let thumb = p.thumb.unwrap();
         let mut b = RowBar::default();
         assert_eq!(b.press(bar_hit(&p, 8, thumb.y + 5, false), 6), 0);
-        assert_eq!(
-            b.drag(&p, 500, 6, 20),
-            Some(14),
-            "past the end holds the last page"
-        );
+        assert_eq!(b.drag(&p, 500, 6, 20), Some(14), "past the end holds the last page");
         assert_eq!(b.drag(&p, -500, 6, 20), Some(0));
         assert!(b.release());
         assert_eq!(b.drag(&p, 500, 6, 20), None, "released");
@@ -473,14 +454,8 @@ mod tests {
         assert_eq!(d.press(Axis::Vertical, hit), Press::Grab);
         assert_eq!(d.pos(Axis::Vertical, &p, (8, thumb.y + 5), 6, 20), Some(0));
         // Half the 54 px span down is half the 14 rows past the first.
-        assert_eq!(
-            d.pos(Axis::Vertical, &p, (8, thumb.y + 5 + 27), 6, 20),
-            Some(7)
-        );
-        assert_eq!(
-            d.pos(Axis::Vertical, &p, (8, thumb.y + 5 + 54), 6, 20),
-            Some(14)
-        );
+        assert_eq!(d.pos(Axis::Vertical, &p, (8, thumb.y + 5 + 27), 6, 20), Some(7));
+        assert_eq!(d.pos(Axis::Vertical, &p, (8, thumb.y + 5 + 54), 6, 20), Some(14));
         assert_eq!(d.grab(Axis::Vertical), Some(5));
         assert_eq!(d.grab(Axis::Horizontal), None, "only the bar it grabbed");
         assert_eq!(d.pos(Axis::Horizontal, &p, (8, 60), 6, 20), None);
@@ -492,10 +467,7 @@ mod tests {
         let mut d = ThumbDrag::default();
         d.press(Axis::Vertical, BarHit::Thumb(5));
         // Off to the side the pointer still steers; past an end it holds the thumb there.
-        assert_eq!(
-            d.pos(Axis::Vertical, &p, (300, 16 + 5 + 27), 6, 20),
-            Some(7)
-        );
+        assert_eq!(d.pos(Axis::Vertical, &p, (300, 16 + 5 + 27), 6, 20), Some(7));
         assert_eq!(d.pos(Axis::Vertical, &p, (-40, 900), 6, 20), Some(14));
         assert_eq!(d.pos(Axis::Vertical, &p, (-40, -900), 6, 20), Some(0));
         assert!(d.holding());
@@ -514,10 +486,7 @@ mod tests {
         assert_eq!(d.press(Axis::Vertical, before), Press::Pages(-1));
         assert_eq!(d.press(Axis::Vertical, after), Press::Pages(1));
         assert_eq!(Press::Pages(1).by(1, 6), 6, "a page is the rows in view");
-        assert_eq!(
-            d.press(Axis::Vertical, bar_hit(&p, 8, 3, false)),
-            Press::Lines(-1)
-        );
+        assert_eq!(d.press(Axis::Vertical, bar_hit(&p, 8, 3, false)), Press::Lines(-1));
         assert_eq!(Press::Lines(-1).by(1, 6), -1);
         assert_eq!(Press::Grab.by(1, 6), 0, "the thumb moves nothing");
         assert!(!d.holding(), "no press but the thumb's grabs");
@@ -528,11 +497,7 @@ mod tests {
         assert_eq!(PageScroll::reveal((100, 300), (120, 140)), 0, "in view");
         assert_eq!(PageScroll::reveal((100, 300), (80, 120)), -20, "above");
         assert_eq!(PageScroll::reveal((100, 300), (280, 330)), 30, "below");
-        assert_eq!(
-            PageScroll::reveal((100, 300), (150, 500)),
-            50,
-            "taller: its top"
-        );
+        assert_eq!(PageScroll::reveal((100, 300), (150, 500)), 50, "taller: its top");
     }
 
     #[test]

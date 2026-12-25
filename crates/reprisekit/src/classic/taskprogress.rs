@@ -14,10 +14,7 @@ pub fn paint(p: &TaskProgress, cs: &ColorScheme, w: i32, h: i32, d: i32) -> Canv
     let ink = if p.paused { cs.gray_text } else { cs.hilight };
     let span = (w - 2 * INSET_X).max(0);
     let filled = (f64::from(span) * p.fraction.clamp(0.0, 1.0)).round() as i32;
-    c.fill_rect(
-        Rect::new(INSET_X * d, (h - BOTTOM) * d, filled * d, BAR_H * d),
-        ink,
-    );
+    c.fill_rect(Rect::new(INSET_X * d, (h - BOTTOM) * d, filled * d, BAR_H * d), ink);
     c
 }
 
@@ -35,12 +32,7 @@ mod tests {
     use crate::pins::fnv;
 
     fn looks() -> Vec<(String, Theme, ProgressPainter)> {
-        let styled = |t: &Theme| {
-            t.look
-                .style()
-                .and_then(|s| s.task_progress.clone())
-                .unwrap()
-        };
+        let styled = |t: &Theme| t.look.style().and_then(|s| s.task_progress.clone()).unwrap();
         let classic: ProgressPainter = std::sync::Arc::new(super::paint);
         let mut v = vec![("classic".to_string(), Theme::default(), classic)];
         for b in Variant::ALL {
@@ -49,10 +41,7 @@ mod tests {
             v.push((format!("blue {b:?}"), t, p));
         }
         for mode in [crate::glass::Mode::Light, crate::glass::Mode::Dark] {
-            let settings = crate::glass::Settings {
-                mode,
-                ..crate::glass::Settings::default()
-            };
+            let settings = crate::glass::Settings { mode, ..crate::glass::Settings::default() };
             let t = theme_with(Interface::Glass, Variant::default(), false, &settings);
             let p = styled(&t);
             v.push((format!("glass {mode:?}"), t, p));
@@ -82,21 +71,14 @@ mod tests {
                 }
             }
             let distinct: std::collections::HashSet<_> = drawn.iter().collect();
-            assert_eq!(
-                distinct.len(),
-                drawn.len(),
-                "{name}: every state draws apart"
-            );
+            assert_eq!(distinct.len(), drawn.len(), "{name}: every state draws apart");
         }
         crate::pins::check("task_progress", &got);
     }
 
     #[test]
     fn the_art_keeps_off_the_button_edge_and_rounds_its_ends_at_2() {
-        let p = TaskProgress {
-            fraction: 0.6,
-            paused: false,
-        };
+        let p = TaskProgress { fraction: 0.6, paused: false };
         for (name, theme, paint) in looks() {
             let d = 2;
             let c = paint(&p, &theme.colors, W, H, d);
@@ -113,11 +95,7 @@ mod tests {
                     }
                 }
             }
-            let soft = c
-                .pixels
-                .iter()
-                .filter(|&&px| (1..255).contains(&(px >> 24)))
-                .count();
+            let soft = c.pixels.iter().filter(|&&px| (1..255).contains(&(px >> 24))).count();
             if !name.starts_with("classic") {
                 assert!(soft > 4, "{name}: {soft} partly covered pixels");
             }

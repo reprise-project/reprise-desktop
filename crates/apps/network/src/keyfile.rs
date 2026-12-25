@@ -62,9 +62,8 @@ impl KeyFile {
             if trimmed.is_empty() || trimmed.starts_with('#') {
                 continue;
             }
-            if let Some(name) = trimmed
-                .strip_prefix('[')
-                .and_then(|s| s.trim_end().strip_suffix(']'))
+            if let Some(name) =
+                trimmed.strip_prefix('[').and_then(|s| s.trim_end().strip_suffix(']'))
             {
                 if name.contains(['[', ']']) || name.chars().any(char::is_control) {
                     return Err(Bad::Line(n + 1));
@@ -113,9 +112,7 @@ impl KeyFile {
         let Some(raw) = self.raw(group, key) else {
             return Ok(None);
         };
-        unescape(raw)
-            .map(Some)
-            .ok_or_else(|| Bad::Escape(group.to_owned(), key.to_owned()))
+        unescape(raw).map(Some).ok_or_else(|| Bad::Escape(group.to_owned(), key.to_owned()))
     }
 
     /// `true`/`1` or `false`/`0`, as GLib reads them; None for anything else.
@@ -168,15 +165,9 @@ mod tests {
               [password]\nValue=\nIsSecret=true\n[cert-pass]\nValue=p w \n",
         )
         .unwrap();
-        assert_eq!(
-            k.groups().collect::<Vec<_>>(),
-            ["VPN Plugin UI", "password", "cert-pass"]
-        );
+        assert_eq!(k.groups().collect::<Vec<_>>(), ["VPN Plugin UI", "password", "cert-pass"]);
         assert_eq!(k.integer("VPN Plugin UI", "Version"), Some(2));
-        assert_eq!(
-            text(&k, "VPN Plugin UI", "Title").as_deref(),
-            Some("Authenticate VPN Office")
-        );
+        assert_eq!(text(&k, "VPN Plugin UI", "Title").as_deref(), Some("Authenticate VPN Office"));
         assert_eq!(text(&k, "password", "Value").as_deref(), Some(""));
         assert_eq!(
             text(&k, "cert-pass", "Value").as_deref(),
@@ -190,10 +181,7 @@ mod tests {
     fn glibs_escapes_are_undone_and_an_unknown_one_is_refused() {
         let k = KeyFile::parse(b"[g]\na=\\sx\\ty\\nz\\\\\nb=bad\\q\n").unwrap();
         assert_eq!(text(&k, "g", "a").as_deref(), Some(" x\ty\nz\\"));
-        assert_eq!(
-            k.string("g", "b").err(),
-            Some(Bad::Escape("g".into(), "b".into()))
-        );
+        assert_eq!(k.string("g", "b").err(), Some(Bad::Escape("g".into(), "b".into())));
         let trailing = KeyFile::parse(b"[g]\nc=x\\\n").unwrap();
         assert!(trailing.string("g", "c").is_err(), "a lone backslash");
     }
@@ -224,11 +212,7 @@ mod tests {
 
     #[test]
     fn what_is_no_key_file_is_refused() {
-        assert_eq!(
-            KeyFile::parse(b"a=1\n").err(),
-            Some(Bad::Line(1)),
-            "no group yet"
-        );
+        assert_eq!(KeyFile::parse(b"a=1\n").err(), Some(Bad::Line(1)), "no group yet");
         assert_eq!(KeyFile::parse(b"[g]\njunk\n").err(), Some(Bad::Line(2)));
         assert_eq!(KeyFile::parse(b"[g]\n=1\n").err(), Some(Bad::Line(2)));
         assert_eq!(KeyFile::parse(b"[g]]\n").err(), Some(Bad::Line(1)));
@@ -243,10 +227,7 @@ mod tests {
         }
         assert!(KeyFile::parse(many.as_bytes()).is_ok());
         many.push_str("[one more]\n");
-        assert_eq!(
-            KeyFile::parse(many.as_bytes()).err(),
-            Some(Bad::TooManyGroups)
-        );
+        assert_eq!(KeyFile::parse(many.as_bytes()).err(), Some(Bad::TooManyGroups));
     }
 
     #[test]

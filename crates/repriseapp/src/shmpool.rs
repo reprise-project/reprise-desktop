@@ -19,10 +19,7 @@ pub(crate) fn whole_pages(bytes: usize) -> usize {
 fn page_size() -> usize {
     // SAFETY: sysconf only reads a system value.
     let page = unsafe { libc::sysconf(libc::_SC_PAGESIZE) };
-    usize::try_from(page)
-        .ok()
-        .filter(|&p| p > 0)
-        .unwrap_or(4096)
+    usize::try_from(page).ok().filter(|&p| p > 0).unwrap_or(4096)
 }
 
 pub(crate) fn new_pool(
@@ -71,12 +68,7 @@ mod tests {
         let qh = queue.handle();
         let registry = conn.display().get_registry(&qh, ());
         let shm = registry.bind::<wl_shm::WlShm, _, _>(1, 1, &qh, ());
-        Client {
-            conn,
-            _queue: queue,
-            shm: SimpleGlobal::from_bound(shm),
-            peer,
-        }
+        Client { conn, _queue: queue, shm: SimpleGlobal::from_bound(shm), peer }
     }
 
     /// A request as its object id, opcode and argument words.
@@ -93,10 +85,7 @@ mod tests {
         loop {
             let mut buf = [0u8; 4096];
             let mut control = [0u64; 32];
-            let mut iov = libc::iovec {
-                iov_base: buf.as_mut_ptr().cast(),
-                iov_len: buf.len(),
-            };
+            let mut iov = libc::iovec { iov_base: buf.as_mut_ptr().cast(), iov_len: buf.len() };
             // SAFETY: msghdr is plain data; the pointers set below outlive the recvmsg call.
             let mut msg: libc::msghdr = unsafe { std::mem::zeroed() };
             msg.msg_iov = &mut iov;
@@ -128,12 +117,8 @@ mod tests {
                 }
             }
         }
-        let words: Vec<u32> = bytes
-            .as_chunks::<4>()
-            .0
-            .iter()
-            .map(|w| u32::from_ne_bytes(*w))
-            .collect();
+        let words: Vec<u32> =
+            bytes.as_chunks::<4>().0.iter().map(|w| u32::from_ne_bytes(*w)).collect();
         let mut requests = Vec::new();
         let mut at = 0;
         while at + 2 <= words.len() {
@@ -188,20 +173,13 @@ mod tests {
         let mut buffers = Vec::new();
         for (w, h) in [(100, 30), (100, 30), (333, 77), (7, 3)] {
             let (buffer, pixels) = create_buffer(&mut pool, w, h).expect("buffer");
-            assert_eq!(
-                pixels.len(),
-                (w * h * 4) as usize,
-                "the pixels of a {w}x{h} buffer"
-            );
+            assert_eq!(pixels.len(), (w * h * 4) as usize, "the pixels of a {w}x{h} buffer");
             buffers.push(buffer);
         }
         let (requests, fds) = sent(&c);
         let (sizes, made) = layout(&c, &requests);
         let first = whole_pages(100 * 30 * 4);
-        assert_eq!(
-            sizes[0], first,
-            "the pool starts at the first buffer's pages"
-        );
+        assert_eq!(sizes[0], first, "the pool starts at the first buffer's pages");
         for size in &sizes {
             assert_eq!(size % page, 0, "pool size {size} is whole pages");
         }
@@ -214,10 +192,7 @@ mod tests {
         );
         let end = sizes.last().copied().unwrap_or_default();
         for (offset, len) in made {
-            assert!(
-                offset + len <= end,
-                "{offset} + {len} lies inside the pool's {end} bytes"
-            );
+            assert!(offset + len <= end, "{offset} + {len} lies inside the pool's {end} bytes");
         }
         let [fd] = &fds[..] else {
             panic!("one pool passes one fd, got {}", fds.len());
@@ -240,14 +215,7 @@ mod tests {
         );
         // SAFETY: F_GET_SEALS takes no argument and only reads the fd's seals.
         let seals = unsafe { libc::fcntl(fd.as_raw_fd(), libc::F_GET_SEALS) };
-        assert!(
-            seals >= 0 && seals & libc::F_SEAL_SHRINK != 0,
-            "shrink is sealed: {seals:#x}"
-        );
-        assert_eq!(
-            seals & (libc::F_SEAL_WRITE | libc::F_SEAL_FUTURE_WRITE),
-            0,
-            "writes stay open"
-        );
+        assert!(seals >= 0 && seals & libc::F_SEAL_SHRINK != 0, "shrink is sealed: {seals:#x}");
+        assert_eq!(seals & (libc::F_SEAL_WRITE | libc::F_SEAL_FUTURE_WRITE), 0, "writes stay open");
     }
 }

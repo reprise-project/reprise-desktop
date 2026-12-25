@@ -52,13 +52,7 @@ impl SaverDialog {
         };
         if kind != Kind::Photos {
             items.push(label("speed_label", y, &tr!("saverdlg-speed")));
-            items.push(Item::label_at(
-                "slow",
-                FIELD_X,
-                y,
-                26,
-                &tr!("saverdlg-slow"),
-            ));
+            items.push(Item::label_at("slow", FIELD_X, y, 26, &tr!("saverdlg-slow")));
             let steps = (Options::SPEED.1 - Options::SPEED.0 + 1) as usize;
             items.push(
                 Item::new(
@@ -68,13 +62,7 @@ impl SaverDialog {
                 )
                 .named(tr!("saverdlg-speed-slider")),
             );
-            items.push(Item::label_at(
-                "fast",
-                FIELD_X + 142,
-                y,
-                26,
-                &tr!("saverdlg-fast"),
-            ));
+            items.push(Item::label_at("fast", FIELD_X + 142, y, 26, &tr!("saverdlg-fast")));
             y += 36;
         }
         match kind {
@@ -95,13 +83,8 @@ impl SaverDialog {
             }
             Kind::Logo => {
                 items.push(
-                    Item::check(
-                        CYCLE,
-                        MARGIN,
-                        y,
-                        &tr!("saverdlg-change-colour-at-each-bounce"),
-                    )
-                    .checked(o.cycle_colors),
+                    Item::check(CYCLE, MARGIN, y, &tr!("saverdlg-change-colour-at-each-bounce"))
+                        .checked(o.cycle_colors),
                 );
                 y += 24;
             }
@@ -164,11 +147,7 @@ impl SaverDialog {
         let mut form = Form::new(items);
         form.set_focus(Some(0));
         form.focus_id(if kind == Kind::Photos { FOLDER } else { SPEED });
-        SaverDialog {
-            form,
-            kind,
-            client: (W, h),
-        }
+        SaverDialog { form, kind, client: (W, h) }
     }
 
     pub fn title(&self) -> String {
@@ -282,10 +261,7 @@ mod tests {
         d.form.set_check(CYCLE, false);
         let mut got = s.clone();
         d.apply(&mut got);
-        assert_eq!(
-            (got.saver_speed, got.saver_shapes, got.saver_cycle),
-            (10, 4, false)
-        );
+        assert_eq!((got.saver_speed, got.saver_shapes, got.saver_cycle), (10, 4, false));
         assert_eq!(got.saver_stars, s.saver_stars, "Starfield's count stays");
         assert_eq!(d.event(form::Event::Default), Outcome::Accept);
         assert_eq!(d.event(form::Event::Cancel), Outcome::Cancel);

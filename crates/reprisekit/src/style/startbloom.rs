@@ -53,10 +53,7 @@ impl std::fmt::Debug for StartBloom {
 
 impl StartBloom {
     pub(crate) fn new(paint: BloomPainter) -> StartBloom {
-        StartBloom {
-            paint,
-            kept: Mutex::new(Vec::new()),
-        }
+        StartBloom { paint, kept: Mutex::new(Vec::new()) }
     }
 
     /// `strength` is percent; `icon()` runs only when the bloom is not kept.
@@ -86,9 +83,7 @@ impl StartBloom {
 
     pub(crate) fn states(&self) -> Vec<(State, u8)> {
         let kept = lock(&self.kept);
-        (kept.iter())
-            .map(|&((_, _, state, strength), _)| (state, strength))
-            .collect()
+        (kept.iter()).map(|&((_, _, state, strength), _)| (state, strength)).collect()
     }
 
     pub(crate) fn keeps(&self, key: IconKey, d: i32, state: State, strength: u8) -> bool {
@@ -106,11 +101,7 @@ mod tests {
 
     fn counting(icon: &Canvas, _: State, _: i32, _: u8) -> Bloom {
         PAINTED.fetch_add(1, Ordering::SeqCst);
-        Bloom {
-            canvas: icon.clone(),
-            x: 0,
-            y: 0,
-        }
+        Bloom { canvas: icon.clone(), x: 0, y: 0 }
     }
 
     #[test]
@@ -130,11 +121,7 @@ mod tests {
         assert_eq!(PAINTED.load(Ordering::SeqCst), 4, "a new key paints once");
         let half = b.get(IconKey::Mark(24), 2, State::Hot, 50, || icon.clone());
         assert!(!Arc::ptr_eq(&first, &half), "50 is not 100's bloom");
-        assert_eq!(
-            PAINTED.load(Ordering::SeqCst),
-            5,
-            "the strength paints once"
-        );
+        assert_eq!(PAINTED.load(Ordering::SeqCst), 5, "the strength paints once");
         let full = b.get(IconKey::Mark(24), 2, State::Hot, 100, || icon.clone());
         assert!(Arc::ptr_eq(&first, &full), "100's bloom is still kept");
         assert_eq!(PAINTED.load(Ordering::SeqCst), 5);

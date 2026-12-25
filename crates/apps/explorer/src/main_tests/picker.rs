@@ -6,11 +6,7 @@ fn the_picker_resizes() {
     let mut ctx = test_ctx();
     let (_dir, mut ex) = browse_fixture(&mut ctx);
     ex.open_browse(crate::browse::Pick::Move, &mut ctx);
-    let child = ex
-        .children()
-        .into_iter()
-        .find(|c| c.id == DIALOG)
-        .expect("the picker's window");
+    let child = ex.children().into_iter().find(|c| c.id == DIALOG).expect("the picker's window");
     assert!(!child.fixed, "it resizes");
     assert_eq!(child.size, CLIENT);
     assert_eq!(ex.min_size(DIALOG), Some(MIN));
@@ -37,19 +33,10 @@ fn the_status_bars_grip_resizes_the_window() {
         time: 0,
         mods: repriseapp::Mods::default(),
     };
-    assert!(
-        ex.pointer(press(w - 4, h - 4), &mut ctx).resize,
-        "on the grip"
-    );
-    assert!(
-        !ex.pointer(press(w - 60, h - 4), &mut ctx).resize,
-        "on the panel beside it"
-    );
+    assert!(ex.pointer(press(w - 4, h - 4), &mut ctx).resize, "on the grip");
+    assert!(!ex.pointer(press(w - 60, h - 4), &mut ctx).resize, "on the panel beside it");
     ctx.maximized = true;
-    assert!(
-        !ex.pointer(press(w - 4, h - 4), &mut ctx).resize,
-        "no grip while maximized"
-    );
+    assert!(!ex.pointer(press(w - 4, h - 4), &mut ctx).resize, "no grip while maximized");
     assert!(!ex.status.grip, "nor one drawn");
 }
 
@@ -59,11 +46,7 @@ fn the_picker_has_the_help_caption() {
     let (_dir, mut ex) = browse_fixture(&mut ctx);
     ex.open_browse(crate::browse::Pick::Move, &mut ctx);
     assert_eq!(ex.caption(DIALOG), repriseapp::Caption::Help);
-    assert_eq!(
-        ex.caption(MAIN),
-        repriseapp::Caption::Window,
-        "the main window keeps its own"
-    );
+    assert_eq!(ex.caption(MAIN), repriseapp::Caption::Window, "the main window keeps its own");
 }
 
 #[test]
@@ -95,10 +78,7 @@ fn the_dialog_opens_on_the_items_folder() {
         panic!("the Browse dialog is what is up");
     };
     let picked =
-        b.bf.tree
-            .selected
-            .as_deref()
-            .and_then(|p| foldertree::place_of(&b.bf.tree, &b.places, p));
+        b.bf.tree.selected.as_deref().and_then(|p| foldertree::place_of(&b.bf.tree, &b.places, p));
     assert_eq!(picked, Some(Place::Folder(dir.path().to_path_buf())));
     assert_eq!(b.bf.accept, "Move");
     assert!(!b.bf.accept_enabled, "a move into its own folder is greyed");
@@ -198,20 +178,13 @@ fn the_picker_opens_on_home_for_an_item_in_home() {
     let mut ctx = test_ctx();
     let dir = tempfile::tempdir().expect("a temp dir");
     let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
-    ex.browse_items(
-        crate::browse::Pick::Move,
-        vec![home.join("a.txt")],
-        &mut ctx,
-    );
+    ex.browse_items(crate::browse::Pick::Move, vec![home.join("a.txt")], &mut ctx);
 
     let Some(Dialog::Browse(b)) = ex.dialog() else {
         panic!("the Browse dialog is what is up");
     };
     let picked =
-        b.bf.tree
-            .selected
-            .as_deref()
-            .and_then(|p| foldertree::place_of(&b.bf.tree, &b.places, p));
+        b.bf.tree.selected.as_deref().and_then(|p| foldertree::place_of(&b.bf.tree, &b.places, p));
     assert_eq!(picked, Some(Place::Home));
     assert!(!b.bf.accept_enabled, "a move into its own folder is greyed");
 }
@@ -219,33 +192,19 @@ fn the_picker_opens_on_home_for_an_item_in_home() {
 #[test]
 fn the_picker_focuses_the_tree_when_the_items_folder_is_hidden() {
     let mut ctx = test_ctx();
-    let dir = tempfile::Builder::new()
-        .prefix("browse")
-        .tempdir()
-        .expect("a temp dir");
+    let dir = tempfile::Builder::new().prefix("browse").tempdir().expect("a temp dir");
     let hidden = dir.path().join(".stash");
     std::fs::create_dir(&hidden).expect("mkdir");
     let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
     ex.folders.show_hidden = false;
-    ex.browse_items(
-        crate::browse::Pick::Move,
-        vec![hidden.join("a.txt")],
-        &mut ctx,
-    );
+    ex.browse_items(crate::browse::Pick::Move, vec![hidden.join("a.txt")], &mut ctx);
 
     let Some(Dialog::Browse(b)) = ex.dialog() else {
         panic!("the Browse dialog is what is up");
     };
     let picked =
-        b.bf.tree
-            .selected
-            .as_deref()
-            .and_then(|p| foldertree::place_of(&b.bf.tree, &b.places, p));
-    assert_ne!(
-        picked,
-        Some(Place::Folder(hidden)),
-        "the hidden folder has no row"
-    );
+        b.bf.tree.selected.as_deref().and_then(|p| foldertree::place_of(&b.bf.tree, &b.places, p));
+    assert_ne!(picked, Some(Place::Folder(hidden)), "the hidden folder has no row");
     assert_eq!(
         b.bf.focus,
         reprisekit::controls::browsefolder::Focus::Tree,
@@ -257,19 +216,12 @@ fn the_picker_focuses_the_tree_when_the_items_folder_is_hidden() {
 fn the_picker_tree_wears_a_folder_icon_set_while_it_is_open() {
     const OWN: u32 = 0xff20_80a0;
     let mut ctx = test_ctx();
-    let dir = tempfile::Builder::new()
-        .prefix("browse")
-        .tempdir()
-        .expect("a temp dir");
+    let dir = tempfile::Builder::new().prefix("browse").tempdir().expect("a temp dir");
     let sub = dir.path().join("sub");
     std::fs::create_dir(&sub).expect("mkdir");
     std::fs::write(dir.path().join("a.txt"), "").expect("write");
     let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
-    ex.browse_items(
-        crate::browse::Pick::Move,
-        vec![dir.path().join("a.txt")],
-        &mut ctx,
-    );
+    ex.browse_items(crate::browse::Pick::Move, vec![dir.path().join("a.txt")], &mut ctx);
     let worn = |ex: &Explorer| {
         let Some(Dialog::Browse(b)) = ex.dialog() else {
             panic!("the Browse dialog is what is up");
@@ -309,11 +261,7 @@ fn make_new_folder_refills_the_folders_pane() {
             .unwrap_or_default()
     };
     assert_eq!(labels(&ex), ["sub"]);
-    let a = ex
-        .items
-        .iter()
-        .position(|it| it.name == "a.txt")
-        .expect("a.txt");
+    let a = ex.items.iter().position(|it| it.name == "a.txt").expect("a.txt");
     ex.sv.selection.set_only(Some(a));
     ex.open_browse(crate::browse::Pick::Copy, &mut ctx);
     let pick = |ex: &Explorer| match ex.dialog() {
@@ -370,13 +318,7 @@ fn make_new_folder_keeps_open_subfolders_and_undoes() {
             .and_then(|p| b.bf.tree.node(&p).map(|n| n.expanded)),
         _ => panic!("the picker is up"),
     };
-    for k in [
-        keysym::TAB,
-        keysym::TAB,
-        keysym::DOWN,
-        keysym::RIGHT,
-        keysym::UP,
-    ] {
+    for k in [keysym::TAB, keysym::TAB, keysym::DOWN, keysym::RIGHT, keysym::UP] {
         ex.dialog_event(Event::Key(key_in(k)), &mut ctx);
     }
     assert_eq!(sub_open(&ex), Some(true), "sub is open before");
@@ -387,11 +329,7 @@ fn make_new_folder_keeps_open_subfolders_and_undoes() {
     assert!(made.is_dir());
     assert_eq!(sub_open(&ex), Some(true), "sub stays open");
     ex.finish_puts(&mut ctx);
-    assert_eq!(
-        ex.undo,
-        Some(reprisefs::undo::Label::New),
-        "Edit's first row offers the undo"
-    );
+    assert_eq!(ex.undo, Some(reprisefs::undo::Label::New), "Edit's first row offers the undo");
     ex.undo_last(&mut ctx);
     ex.finish_puts(&mut ctx);
     assert!(!made.exists(), "Undo takes the new folder back");
@@ -427,9 +365,7 @@ fn a_folder_move_refills_the_folders_panes_source_and_target() {
         ex.tree_follow(&Place::Folder(d.clone()), &mut ctx);
     }
     let labels = |ex: &Explorer, d: &Path| -> Vec<String> {
-        let path = ex
-            .tree_path_of(&Place::Folder(d.to_path_buf()))
-            .expect("the folder's node");
+        let path = ex.tree_path_of(&Place::Folder(d.to_path_buf())).expect("the folder's node");
         ex.tree
             .node(&path)
             .map(|n| n.children.iter().map(|c| c.label.clone()).collect())
@@ -448,11 +384,7 @@ fn a_folder_move_refills_the_folders_panes_source_and_target() {
     ex.undo_last(&mut ctx);
     ex.finish_puts(&mut ctx);
     assert!(from.join("moved").is_dir());
-    assert_eq!(
-        labels(&ex, &from),
-        ["moved"],
-        "Undo puts it back under the source"
-    );
+    assert_eq!(labels(&ex, &from), ["moved"], "Undo puts it back under the source");
     assert!(labels(&ex, &to).is_empty(), "and takes it from the target");
 }
 
@@ -460,11 +392,8 @@ fn a_folder_move_refills_the_folders_panes_source_and_target() {
 fn the_pickers_tree_leaves_out_the_recycle_bin_and_network() {
     let mut ctx = test_ctx();
     let (_dir, mut ex) = browse_fixture(&mut ctx);
-    for pick in [
-        crate::browse::Pick::Extract,
-        crate::browse::Pick::Copy,
-        crate::browse::Pick::Move,
-    ] {
+    for pick in [crate::browse::Pick::Extract, crate::browse::Pick::Copy, crate::browse::Pick::Move]
+    {
         ex.open_browse(pick, &mut ctx);
         wake_until(
             &mut ex,
@@ -474,14 +403,10 @@ fn the_pickers_tree_leaves_out_the_recycle_bin_and_network() {
         let Some(Dialog::Browse(b)) = ex.dialog() else {
             panic!("the Browse dialog is what is up");
         };
-        let desktop: Vec<&Place> = (b.bf.tree.roots[0].children.iter())
-            .map(|n| &b.places[n.id as usize])
-            .collect();
+        let desktop: Vec<&Place> =
+            (b.bf.tree.roots[0].children.iter()).map(|n| &b.places[n.id as usize]).collect();
         assert!(desktop.contains(&&Place::Computer), "{pick:?}: {desktop:?}");
-        assert!(
-            desktop.contains(&&Place::Documents),
-            "{pick:?}: {desktop:?}"
-        );
+        assert!(desktop.contains(&&Place::Documents), "{pick:?}: {desktop:?}");
         assert!(
             !(desktop.iter()).any(|p| matches!(p, Place::RecycleBin | Place::Network(_))),
             "{pick:?}: {desktop:?}"

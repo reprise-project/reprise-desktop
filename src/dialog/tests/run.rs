@@ -27,9 +27,7 @@ fn focused(d: &Dialog) -> Option<&'static str> {
 }
 
 fn edit(d: &Dialog) -> TextEdit {
-    field_combo(d)
-        .and_then(|c| c.edit.clone())
-        .expect("a field")
+    field_combo(d).and_then(|c| c.edit.clone()).expect("a field")
 }
 
 fn mid(r: Rect) -> (i32, i32) {
@@ -52,43 +50,18 @@ fn press(d: &mut Dialog, i: usize) -> Outcome {
 
 fn field_item(d: &Dialog) -> usize {
     let form = &d.form().expect("a form").form;
-    form.items
-        .iter()
-        .position(|it| it.id == form::FIELD)
-        .expect("a field")
+    form.items.iter().position(|it| it.id == form::FIELD).expect("a field")
 }
 
 fn draw(theme: &Theme, text: &TextRenderer, l: &Laid, d: &Dialog, active: bool) -> Canvas {
-    draw_at(
-        theme,
-        text,
-        l,
-        None,
-        None,
-        d,
-        Lit::default(),
-        Cues::ALL,
-        active,
-        None,
-        None,
-    )
+    draw_at(theme, text, l, None, None, d, Lit::default(), Cues::ALL, active, None, None)
 }
 
 /// The completion's listing of the folder `d` asked for: `names`, folders when `dir`.
 fn list(d: &mut Dialog, names: &[(&str, bool)]) {
-    let (pc, e) = d
-        .form_mut()
-        .unwrap()
-        .form
-        .completion_mut()
-        .expect("a completion");
+    let (pc, e) = d.form_mut().unwrap().form.completion_mut().expect("a completion");
     let want = pc.take_want().expect("Run lists the typed folder");
-    let entries = (names.iter())
-        .map(|&(n, dir)| Entry {
-            name: n.into(),
-            dir,
-        })
-        .collect();
+    let entries = (names.iter()).map(|&(n, dir)| Entry { name: n.into(), dir }).collect();
     pc.set_listing(e, &want, entries);
 }
 
@@ -111,11 +84,7 @@ fn run_opens_by_the_start_button() {
     let area = Rect::new(0, 30, 1920, 1050);
     assert_eq!(by_start(area, Edge::Top, (347, 179)), (0, 30));
     let area = Rect::new(60, 0, 1860, 1080);
-    assert_eq!(
-        by_start(area, Edge::Left, (347, 179)),
-        (60, 0),
-        "Start tops a left bar"
-    );
+    assert_eq!(by_start(area, Edge::Left, (347, 179)), (60, 0), "Start tops a left bar");
     let area = Rect::new(0, 0, 1860, 1080);
     assert_eq!(by_start(area, Edge::Right, (347, 179)), (1860 - 347, 0));
 }
@@ -185,9 +154,8 @@ fn run_highlights_its_command_from_5_px_in_and_a_row_past_its_descender() {
     // The text starts 6 px in; notepad's n inks its pen's column, so the highlight holds a pixel
     // left of it.
     assert_eq!(first, Some(f.x + 5), "the highlight's first column");
-    let rows: Vec<i32> = (f.y..f.bottom())
-        .filter(|&y| (f.x..f.right()).any(|x| c.get(x, y) == hl))
-        .collect();
+    let rows: Vec<i32> =
+        (f.y..f.bottom()).filter(|&y| (f.x..f.right()).any(|x| c.get(x, y) == hl)).collect();
     // The line's 13 rows, and one under the p's descender, which inks the last of them.
     assert_eq!(rows, (f.y + 3..f.y + 17).collect::<Vec<_>>(), "14 rows");
     let px = theme.fonts.size_px;
@@ -202,26 +170,16 @@ fn run_highlights_its_command_from_5_px_in_and_a_row_past_its_descender() {
 #[test]
 fn run_dialog_edits_and_runs_the_field() {
     let mut d = run(&[]);
-    assert_eq!(
-        d.key(Key::Edit(EditKey::Insert("b".into()))),
-        Outcome::Redraw
-    );
+    assert_eq!(d.key(Key::Edit(EditKey::Insert("b".into()))), Outcome::Redraw);
     assert_eq!(press(&mut d, 2), Outcome::BrowseRun);
     assert_eq!(d.set_field("'/usr/bin/foot'"), Outcome::Redraw);
     assert_eq!(d.key(Key::Enter), Outcome::Run("'/usr/bin/foot'".into()));
     let mut d = run(&[]);
-    assert_eq!(
-        d.key(Key::Enter),
-        Outcome::Nothing,
-        "empty field stays open"
-    );
+    assert_eq!(d.key(Key::Enter), Outcome::Nothing, "empty field stays open");
     typed(&mut d, "xterm");
     assert_eq!(d.key(Key::Backspace), Outcome::Redraw);
     assert_eq!(d.key(Key::Backspace), Outcome::Redraw);
-    assert_eq!(
-        d.key(Key::Edit(EditKey::Insert("rm ".into()))),
-        Outcome::Redraw
-    );
+    assert_eq!(d.key(Key::Edit(EditKey::Insert("rm ".into()))), Outcome::Redraw);
     assert_eq!(d.key(Key::Enter), Outcome::Run("xterm".into()));
     assert_eq!(press(&mut d, 1), Outcome::Close);
     assert_eq!(d.key(Key::Escape), Outcome::Close);
@@ -273,11 +231,7 @@ fn run_s_tab_walks_the_field_and_its_buttons() {
     tab(&mut d, false);
     assert_eq!(focused(&d), Some(form::FIELD), "and round to the field");
     assert_eq!(tab(&mut d, true), Outcome::Redraw);
-    assert_eq!(
-        focused(&d),
-        Some("btn2"),
-        "Shift+Tab from the field is Browse..."
-    );
+    assert_eq!(focused(&d), Some("btn2"), "Shift+Tab from the field is Browse...");
     tab(&mut d, true);
     assert_eq!(focused(&d), Some("btn1"), "then Cancel");
     let before = edit(&d);
@@ -286,16 +240,8 @@ fn run_s_tab_walks_the_field_and_its_buttons() {
     assert_eq!(d.key(Key::Enter), Outcome::Close, "Enter presses Cancel");
     tab(&mut d, false);
     d.key(Key::Down);
-    assert_eq!(
-        edit(&d),
-        before,
-        "Down on a button leaves the history alone"
-    );
-    assert_eq!(
-        d.key(Key::Enter),
-        Outcome::BrowseRun,
-        "Enter presses Browse..."
-    );
+    assert_eq!(edit(&d), before, "Down on a button leaves the history alone");
+    assert_eq!(d.key(Key::Enter), Outcome::BrowseRun, "Enter presses Browse...");
     assert_eq!(focused(&d), Some(form::FIELD));
     d.key(Key::Edit(EditKey::End { select: false }));
     d.key(Key::Edit(EditKey::Insert(" x".into())));
@@ -305,18 +251,8 @@ fn run_s_tab_walks_the_field_and_its_buttons() {
 #[test]
 fn run_s_arrows_walk_its_buttons_and_stop_at_the_ends() {
     let mut d = run(&history());
-    let left = || {
-        Key::Edit(EditKey::Left {
-            select: false,
-            word: false,
-        })
-    };
-    let right = || {
-        Key::Edit(EditKey::Right {
-            select: false,
-            word: false,
-        })
-    };
+    let left = || Key::Edit(EditKey::Left { select: false, word: false });
+    let right = || Key::Edit(EditKey::Right { select: false, word: false });
     let before = edit(&d);
     assert_eq!(d.key(Key::Down), Outcome::Redraw);
     assert_ne!(edit(&d), before, "Down on the field steps the history");
@@ -365,22 +301,14 @@ fn run_s_field_has_the_focus_after_browse_returns() {
     d.key(Key::Tab { back: true });
     assert_eq!(d.key(Key::Space), Outcome::BrowseRun);
     d.set_field("'/usr/bin/foot'");
-    assert_eq!(
-        focused(&d),
-        Some(form::FIELD),
-        "the field has the focus once the pick lands"
-    );
+    assert_eq!(focused(&d), Some(form::FIELD), "the field has the focus once the pick lands");
     assert_eq!(
         d.key(Key::Enter),
         Outcome::Run("'/usr/bin/foot'".into()),
         "Enter runs the picked path"
     );
     let mut d = run(&[]);
-    assert_eq!(
-        d.key(Key::Access('b')),
-        Outcome::BrowseRun,
-        "Alt+B presses Browse..."
-    );
+    assert_eq!(d.key(Key::Access('b')), Outcome::BrowseRun, "Alt+B presses Browse...");
     d.key(Key::Tab { back: false });
     assert_eq!(focused(&d), Some("btn0"));
     d.key(Key::Access('o'));
@@ -440,10 +368,7 @@ fn run_focuses_its_labelled_field_and_names_its_buttons() {
     let label = t.get(combo.labelled_by()[0]).unwrap();
     assert_eq!(label.value(), Some("Open:"), "the field is labelled");
     for name in ["OK", "Cancel", "Browse..."] {
-        assert!(
-            t.nodes().any(|(_, n)| n.label() == Some(name)),
-            "{name} is a button"
-        );
+        assert!(t.nodes().any(|(_, n)| n.label() == Some(name)), "{name} is a button");
     }
 }
 
@@ -472,26 +397,14 @@ fn default_button_has_a_black_ring_and_field_shows_a_caret() {
     let black = theme.colors.button_text.argb();
     let ok = l.buttons[0];
     assert_eq!(c.get(ok.x, ok.y + ok.height / 2), black);
-    assert_eq!(
-        c.get(ok.x + 1, ok.y + ok.height / 2),
-        theme.colors.button_hilight.argb()
-    );
+    assert_eq!(c.get(ok.x + 1, ok.y + ok.height / 2), theme.colors.button_hilight.argb());
     let cancel = l.buttons[1];
-    assert_eq!(
-        c.get(cancel.x, cancel.y + cancel.height / 2),
-        theme.colors.button_hilight.argb()
-    );
+    assert_eq!(c.get(cancel.x, cancel.y + cancel.height / 2), theme.colors.button_hilight.argb());
     let f = l.field.unwrap();
     let inner = f.inset(3);
     let caret_x = f.x + combo::EDIT_TEXT_X + text.measure("ab", false, theme.fonts.size_px);
-    assert_eq!(
-        c.get(caret_x, inner.y + inner.height / 2),
-        theme.colors.button_text.argb()
-    );
-    assert_eq!(
-        c.get(l.drop.unwrap().x - 3, inner.y + 2),
-        theme.colors.window.argb()
-    );
+    assert_eq!(c.get(caret_x, inner.y + inner.height / 2), theme.colors.button_text.argb());
+    assert_eq!(c.get(l.drop.unwrap().x - 3, inner.y + 2), theme.colors.window.argb());
     d.form_mut().unwrap().form.caret = false;
     let off = draw(&theme, &text, &l, &d, true);
     assert_eq!(
@@ -514,14 +427,8 @@ fn the_run_field_hides_its_selection_while_run_lacks_the_keyboard() {
     let lit = |c: &Canvas| {
         (field.y..field.bottom()).any(|y| (field.x..field.right()).any(|x| c.get(x, y) == hl))
     };
-    assert!(
-        lit(&draw(&theme, &text, &l, &d, true)),
-        "with the keyboard the selection shows"
-    );
-    assert!(
-        !lit(&draw(&theme, &text, &l, &d, false)),
-        "without it the selection hides"
-    );
+    assert!(lit(&draw(&theme, &text, &l, &d, true)), "with the keyboard the selection shows");
+    assert!(!lit(&draw(&theme, &text, &l, &d, false)), "without it the selection hides");
 }
 
 /// The open list's bottom frame pixel sits under the third row: it is no row, not the hidden
@@ -547,10 +454,7 @@ fn run_opens_on_the_last_command_selected_and_typing_replaces_it() {
     let mut d = run(&history());
     assert_eq!(edit(&d).text(), "notepad");
     assert!(edit(&d).all_selected());
-    assert_eq!(
-        d.key(Key::Edit(EditKey::Insert("x".into()))),
-        Outcome::Redraw
-    );
+    assert_eq!(d.key(Key::Edit(EditKey::Insert("x".into()))), Outcome::Redraw);
     assert_eq!((edit(&d).text(), edit(&d).has_selection()), ("x", false));
     let mut d = run(&history());
     assert_eq!(d.key(Key::Backspace), Outcome::Redraw);
@@ -594,11 +498,7 @@ fn up_and_down_walk_the_history_and_f4_opens_the_list() {
     let mut plain = run(&[]);
     plain.key(Key::Drop);
     plain.key(Key::Down);
-    assert_eq!(
-        field_combo(&plain).unwrap().open,
-        None,
-        "no history, no list"
-    );
+    assert_eq!(field_combo(&plain).unwrap().open, None, "no history, no list");
     assert_eq!(plain.key(Key::Escape), Outcome::Close);
 }
 
@@ -632,10 +532,7 @@ fn text_dropped_on_runs_field_lands_at_the_drop_caret_and_takes_the_keyboard() {
     d.key(Key::Tab { back: false });
     let field = l.field.unwrap();
     let ok = l.buttons[0];
-    assert!(
-        !d.drag_over(ok.x + 5, ok.y + 5, &text, px),
-        "a button takes no drop"
-    );
+    assert!(!d.drag_over(ok.x + 5, ok.y + 5, &text, px), "a button takes no drop");
     let x = field.x + combo::EDIT_TEXT_X + text.measure("fo", false, px);
     assert!(d.drag_over(x, field.y + 5, &text, px));
     assert_eq!(
@@ -683,18 +580,10 @@ fn combo_layout_and_clicks() {
     let sb = Rect::new(list.right() - 17, list.y + 1, 16, 39);
     click_at(&mut d, &l, (sb.x + 8, sb.bottom() - 3));
     d.release(None);
-    assert_eq!(
-        field_combo(&d).unwrap().top,
-        1,
-        "the down arrow scrolls a row"
-    );
+    assert_eq!(field_combo(&d).unwrap().top, 1, "the down arrow scrolls a row");
     click_at(&mut d, &l, (list.x + 5, list.y + 1 + 13 + 6));
     assert_eq!(
-        (
-            edit(&d).text(),
-            field_combo(&d).unwrap().open,
-            edit(&d).all_selected()
-        ),
+        (edit(&d).text(), field_combo(&d).unwrap().open, edit(&d).all_selected()),
         ("calc", None, true)
     );
     click_at(&mut d, &l, mid(drop));
@@ -736,10 +625,7 @@ fn combo_draws_help_button_selection_and_list() {
     let dr = l.drop.unwrap();
     assert_eq!(c.get(dr.x + 8, dr.y + 7), cs.button_text.argb());
     assert_eq!(c.get(dr.x + 4, dr.y + 7), cs.button_face.argb());
-    assert!(
-        draw_drop(&theme, &text, &d).is_none(),
-        "no list while closed"
-    );
+    assert!(draw_drop(&theme, &text, &d).is_none(), "no list while closed");
     d.key(Key::Drop);
     let c = draw(&theme, &text, &l, &d, true);
     let (list_c, list) = draw_drop(&theme, &text, &d).unwrap();
@@ -769,14 +655,7 @@ fn combo_draws_help_button_selection_and_list() {
 fn run_completes_a_typed_path_in_a_list_inside_the_dialog() {
     let (mut d, l) = shown(Dialog::run(&["notepad".into()]));
     typed(&mut d, "~/Do");
-    list(
-        &mut d,
-        &[
-            ("Documents", true),
-            ("Downloads", true),
-            ("Docs.txt", false),
-        ],
-    );
+    list(&mut d, &[("Documents", true), ("Downloads", true), ("Docs.txt", false)]);
     d.key(Key::Edit(EditKey::Insert("w".into())));
     assert_eq!(edit(&d).text(), "~/Downloads/");
 
@@ -792,11 +671,7 @@ fn run_completes_a_typed_path_in_a_list_inside_the_dialog() {
         "the list's first row is under the field: {hit:?}"
     );
     assert_eq!(d.key(Key::Down), Outcome::Redraw, "the list takes Down");
-    assert_eq!(
-        d.key(Key::Enter),
-        Outcome::Redraw,
-        "Enter takes the row, not OK"
-    );
+    assert_eq!(d.key(Key::Enter), Outcome::Redraw, "Enter takes the row, not OK");
     assert_eq!(edit(&d).text(), "~/Documents/");
 }
 
@@ -825,18 +700,11 @@ fn a_press_off_runs_field_while_its_folder_reads_keeps_the_late_list_shut() {
             }
             None => assert_eq!(click_at(&mut d, &l, (2, l.size.1 - 4)), Outcome::Nothing),
         }
-        let entries = ["Documents", "Downloads"]
-            .map(|n| Entry {
-                name: n.into(),
-                dir: true,
-            })
-            .to_vec();
+        let entries =
+            ["Documents", "Downloads"].map(|n| Entry { name: n.into(), dir: true }).to_vec();
         let (pc, e) = d.form_mut().unwrap().form.completion_mut().unwrap();
         pc.set_listing(e, &want, entries);
-        assert!(
-            !pc.is_open(),
-            "a press on {on}: the listing that lands leaves the list shut"
-        );
+        assert!(!pc.is_open(), "a press on {on}: the listing that lands leaves the list shut");
         d.cancel_press();
         if button.is_some() {
             // The press gave Browse... the focus; Tab wraps back to the field.
@@ -867,11 +735,7 @@ fn the_wheel_scrolls_runs_completion_list_when_it_has_a_scrollbar() {
         "three rows down: {hit:?}"
     );
     typed(&mut d, "1");
-    assert_eq!(
-        d.wheel(None, 3),
-        Outcome::Nothing,
-        "every row shown: the wheel goes on"
-    );
+    assert_eq!(d.wheel(None, 3), Outcome::Nothing, "every row shown: the wheel goes on");
 }
 
 #[test]
@@ -905,10 +769,7 @@ fn rename_desktop_takes_a_name_with_a_no_break_space() {
         d.form_mut().unwrap().form.completion_mut().is_none(),
         "a desktop name completes no path"
     );
-    assert_eq!(
-        d.key(Key::Enter),
-        Outcome::RenameDesktop(0, "Work\u{a0}2 ~/".into())
-    );
+    assert_eq!(d.key(Key::Enter), Outcome::RenameDesktop(0, "Work\u{a0}2 ~/".into()));
 }
 
 fn shows_selection(c: &Canvas, field: Rect, theme: &Theme) -> bool {
@@ -921,10 +782,7 @@ fn shows_selection(c: &Canvas, field: Rect, theme: &Theme) -> bool {
 fn run_s_field_hides_its_selection_while_a_button_has_the_focus() {
     let theme = Theme::default();
     let text = text();
-    for d in [
-        Dialog::run(&history()),
-        Dialog::rename_desktop(0, Some(&"Work".into())),
-    ] {
+    for d in [Dialog::run(&history()), Dialog::rename_desktop(0, Some(&"Work".into()))] {
         let (mut d, l) = shown(d);
         let drawn = |d: &Dialog| {
             let c = draw(&theme, &text, &l, d, true);
@@ -936,10 +794,7 @@ fn run_s_field_hides_its_selection_while_a_button_has_the_focus() {
         assert!(!drawn(&d), "OK has the focus: the selection is hidden");
         d.key(Key::Tab { back: true });
         assert_eq!(focused(&d), Some(form::FIELD));
-        assert!(
-            drawn(&d),
-            "the field has the focus back: so has the selection"
-        );
+        assert!(drawn(&d), "the field has the focus back: so has the selection");
         click_at(&mut d, &l, mid(l.buttons[1]));
         assert_eq!(focused(&d), Some("btn1"));
         assert!(!drawn(&d), "a press on Cancel hides it");
@@ -961,11 +816,7 @@ fn run_draws_its_own_picture_in_the_icon_slot_sharp_at_1_and_2() {
         Some(reprisekit::icontheme::RUN_ICON),
         "the caption wears the Run picture"
     );
-    assert_eq!(
-        sized(RUN, 64).pixels,
-        RUN_64.canvas().pixels,
-        "scale 2 takes the 64 px drawing"
-    );
+    assert_eq!(sized(RUN, 64).pixels, RUN_64.canvas().pixels, "scale 2 takes the 64 px drawing");
     for i in [Interface::Classic, Interface::Glass] {
         let theme = reprisekit::interfaces::theme_for(i);
         for s in [1, 2] {
@@ -1045,22 +896,11 @@ fn a_press_on_a_button_beside_the_open_list_only_closes_it() {
     d.release(None);
     assert!(field_combo(&d).unwrap().open.is_some());
     click_at(&mut d, &l, ok);
-    assert_eq!(
-        field_combo(&d).unwrap().open,
-        None,
-        "the press closes the list"
-    );
+    assert_eq!(field_combo(&d).unwrap().open, None, "the press closes the list");
     assert_eq!(focused(&d), Some(form::FIELD), "the field keeps the focus");
-    assert_eq!(
-        d.release(at(&d, &l, ok)),
-        Outcome::Nothing,
-        "OK is not pressed"
-    );
+    assert_eq!(d.release(at(&d, &l, ok)), Outcome::Nothing, "OK is not pressed");
     click_at(&mut d, &l, ok);
-    assert!(
-        matches!(d.release(at(&d, &l, ok)), Outcome::Run(_)),
-        "with the list closed OK runs"
-    );
+    assert!(matches!(d.release(at(&d, &l, ok)), Outcome::Run(_)), "with the list closed OK runs");
 }
 
 #[test]
@@ -1095,21 +935,15 @@ fn a_box_kept_clear_of_another_stays_centred_when_it_can_and_goes_beside_it_else
     assert_eq!(clear(centre).1, (760, 113), "above");
     let high = Rect::new(710, 200, 500, 200);
     assert_eq!(clear(high).1, (760, 412), "below");
-    for other in [
-        Rect::new(710, 300, 500, 200),
-        Rect::new(500, 100, 500, 900),
-        Rect::new(900, 0, 900, 1050),
-    ] {
+    for other in
+        [Rect::new(710, 300, 500, 200), Rect::new(500, 100, 500, 900), Rect::new(900, 0, 900, 1050)]
+    {
         let (b, at) = clear(other);
         assert!(!b.intersects(other), "{at:?} over {other:?}");
         assert_eq!(b.intersect(&area), b, "{at:?} off the desktop");
     }
     let all = clear(area).0;
-    assert_eq!(
-        all.intersect(&area),
-        all,
-        "with no room it stays on the desktop"
-    );
+    assert_eq!(all.intersect(&area), all, "with no room it stays on the desktop");
 }
 
 #[test]

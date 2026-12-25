@@ -110,9 +110,7 @@ impl Views {
                 Some(layout),
             )?),
             Some(_) => {
-                return Err(EncodeError(
-                    "the views are drawn for VA-API and CUDA only".into(),
-                ));
+                return Err(EncodeError("the views are drawn for VA-API and CUDA only".into()));
             }
             None => Route::Cpu {
                 main: frame::Video::new(Pixel::NV12, view.0, view.1),
@@ -123,13 +121,7 @@ impl Views {
                 },
             },
         };
-        Ok(Views {
-            size,
-            target,
-            fourcc,
-            layout,
-            route,
-        })
+        Ok(Views { size, target, fourcc, layout, route })
     }
 
     /// `None` on the CPU.
@@ -153,9 +145,7 @@ impl Views {
     /// `read` only; outside it a V1 view repeats the main view.
     pub fn split(&mut self, frame: &Frame, read: Rect) -> Result<Split, EncodeError> {
         match &mut self.route {
-            Route::Gpu {
-                main, aux, split, ..
-            } => {
+            Route::Gpu { main, aux, split, .. } => {
                 let flat = split.draw(frame, read)?;
                 referenced(main, aux, flat)
             }
@@ -169,12 +159,7 @@ impl Views {
                 let mut flat = None;
                 let (target, fourcc, layout) = (self.target, self.fourcc, self.layout);
                 let views = |data: &[u8], stride: u32| {
-                    let src = avc444::Rgb {
-                        data,
-                        stride: stride as usize,
-                        size: target,
-                        fourcc,
-                    };
+                    let src = avc444::Rgb { data, stride: stride as usize, size: target, fourcc };
                     flat = Some(avc444::views(src, nv12(main), nv12(aux), read, layout));
                 };
                 match rescale {
@@ -191,11 +176,7 @@ impl Views {
 }
 
 fn referenced(main: &frame::Video, aux: &frame::Video, flat: Flat) -> Result<Split, EncodeError> {
-    Ok(Split {
-        main: reference(main)?,
-        aux: reference(aux)?,
-        flat,
-    })
+    Ok(Split { main: reference(main)?, aux: reference(aux)?, flat })
 }
 
 pub struct CudaViews {
@@ -285,10 +266,7 @@ fn nv12(f: &mut frame::Video) -> avc444::Nv12Mut<'_> {
             avc444::PlaneMut { data, stride }
         };
         let rows = (*p).height as usize;
-        avc444::Nv12Mut {
-            y: plane(0, rows),
-            uv: plane(1, rows / 2),
-        }
+        avc444::Nv12Mut { y: plane(0, rows), uv: plane(1, rows / 2) }
     }
 }
 
@@ -339,11 +317,7 @@ struct Layout {
 impl Layout {
     fn of((w, h): (u32, u32)) -> Layout {
         let luma_rows = h.next_multiple_of(TILE_ROWS);
-        Layout {
-            width: w.next_multiple_of(PITCH_ALIGN),
-            rows: luma_rows + h / 2,
-            luma_rows,
-        }
+        Layout { width: w.next_multiple_of(PITCH_ALIGN), rows: luma_rows + h / 2, luma_rows }
     }
 
     /// `stride` is what the allocator reports.
@@ -353,11 +327,7 @@ impl Layout {
                 "view buffer pitch {stride} is not a multiple of {PITCH_ALIGN}"
             )));
         }
-        let plane = |offset| Plane {
-            object: 0,
-            offset,
-            stride,
-        };
+        let plane = |offset| Plane { object: 0, offset, stride };
         Ok([plane(0), plane(stride * self.luma_rows)])
     }
 }
@@ -408,9 +378,7 @@ impl GpuSplit {
         layout: AuxLayout,
     ) -> Result<GpuSplit, EncodeError> {
         if origin != (0, 0) && source != size {
-            return Err(EncodeError(
-                "a part of a frame is read unscaled only".into(),
-            ));
+            return Err(EncodeError("a part of a frame is read unscaled only".into()));
         }
         let mut split = GpuSplit {
             programs: Vec::new(),
@@ -432,9 +400,7 @@ impl GpuSplit {
             for pass in 0..PASSES {
                 let p = program(gl, pass, origin, size, source != size, layout)?;
                 split.programs.push(p);
-                split
-                    .read_rects
-                    .push(gl.get_uniform_location(p, "read_rect"));
+                split.read_rects.push(gl.get_uniform_location(p, "read_rect"));
             }
             split.vertices = Some(gl.create_vertex_array().map_err(gl_err("vertex array"))?);
             split.blocks = Some(own_texture(gl, (w / 4, h / 2))?);
@@ -471,28 +437,19 @@ impl GpuSplit {
         let texels = self.passes(frame, read, PASSES)?;
         Ok(Flat {
             columns: avc444::view_size(self.size).0 / MACROBLOCK,
-            blocks: (texels.as_chunks::<4>().0.iter())
-                .map(|t| t[0] > 127)
-                .collect(),
+            blocks: (texels.as_chunks::<4>().0.iter()).map(|t| t[0] > 127).collect(),
         })
     }
 
     /// Without the flags. The CUDA map waits for this GL work, so it ends with a flush only.
     fn draw_main(&mut self, frame: &Frame) -> Result<(), EncodeError> {
-        self.passes(frame, Rect::full((0, 0)), PASSES - 1)
-            .map(|_| ())
+        self.passes(frame, Rect::full((0, 0)), PASSES - 1).map(|_| ())
     }
 
     /// The first `count` passes over `frame`, which must cover the split's size, and the last
     /// pass's texels once all are.
     fn passes(&mut self, frame: &Frame, read: Rect, count: usize) -> Result<Vec<u8>, EncodeError> {
-        let FrameBuffer::Dmabuf {
-            objects,
-            fourcc,
-            modifier,
-            planes,
-        } = &frame.buffer
-        else {
+        let FrameBuffer::Dmabuf { objects, fourcc, modifier, planes } = &frame.buffer else {
             return Err(EncodeError("a shared-memory frame cannot be mapped".into()));
         };
         let (x, y) = self.origin;
@@ -687,18 +644,9 @@ unsafe fn own_texture(gl: &glow::Context, size: (u32, u32)) -> Result<Texture, E
     unsafe {
         let texture = gl.create_texture().map_err(gl_err("texture"))?;
         gl.bind_texture(glow::TEXTURE_2D, Some(texture));
-        gl.tex_storage_2d(
-            glow::TEXTURE_2D,
-            1,
-            glow::RGBA8,
-            size.0 as i32,
-            size.1 as i32,
-        );
+        gl.tex_storage_2d(glow::TEXTURE_2D, 1, glow::RGBA8, size.0 as i32, size.1 as i32);
         nearest(gl);
-        Ok(Texture {
-            image: None,
-            texture,
-        })
+        Ok(Texture { image: None, texture })
     }
 }
 
@@ -724,39 +672,22 @@ unsafe fn dmabuf_view(gl: &Gl, size: (u32, u32)) -> Result<View, EncodeError> {
             bo.ok().map(|bo| (bo, modifier))
         })
         .ok_or_else(|| EncodeError("no view buffer".into()))?;
-    let fd = Arc::new(
-        bo.fd()
-            .map_err(|e| EncodeError(format!("view buffer: {e}")))?,
-    );
+    let fd = Arc::new(bo.fd().map_err(|e| EncodeError(format!("view buffer: {e}")))?);
     let planes = layout.planes(bo.stride())?;
     let objects = std::slice::from_ref(&fd);
     let texture = |plane: &Plane, size: (u32, u32)| {
-        let image = gl.import(
-            objects,
-            ABGR8888,
-            modifier,
-            std::slice::from_ref(plane),
-            size,
-        )?;
+        let image = gl.import(objects, ABGR8888, modifier, std::slice::from_ref(plane), size)?;
         // SAFETY: GL calls on the caller's current context.
         unsafe {
             let texture = gl.gl.create_texture().map_err(gl_err("texture"))?;
             gl.bind_image(texture, image);
-            Ok::<_, EncodeError>(Texture {
-                image: Some(image),
-                texture,
-            })
+            Ok::<_, EncodeError>(Texture { image: Some(image), texture })
         }
     };
     Ok(View {
         luma: texture(&planes[0], (w / 4, h))?,
         chroma: texture(&planes[1], (w / 4, h / 2))?,
-        buffer: Some(ViewBuffer {
-            bo,
-            fd,
-            planes,
-            modifier,
-        }),
+        buffer: Some(ViewBuffer { bo, fd, planes, modifier }),
     })
 }
 
@@ -807,11 +738,7 @@ pub(crate) mod tests {
                 objects: vec![Arc::new(bo.fd().unwrap())],
                 fourcc: XRGB8888,
                 modifier: DRM_FORMAT_MOD_LINEAR,
-                planes: vec![Plane {
-                    object: 0,
-                    offset: 0,
-                    stride,
-                }],
+                planes: vec![Plane { object: 0, offset: 0, stride }],
             },
             size,
         );
@@ -877,10 +804,7 @@ pub(crate) mod tests {
                 "a {width}-wide picture's view rows are {} bytes, a multiple of 256",
                 layout.width
             );
-            assert_eq!(
-                layout.luma_rows, 1408,
-                "luma rows rounded up to whole tiles"
-            );
+            assert_eq!(layout.luma_rows, 1408, "luma rows rounded up to whole tiles");
             assert_eq!(layout.rows, 1408 + 696, "chroma rows below them");
             // A driver padding R8 rows no further than asked, as Intel's does.
             let stride = layout.width;
@@ -894,11 +818,7 @@ pub(crate) mod tests {
             let padded = stride * 2;
             assert_eq!(
                 layout.planes(padded).unwrap()[1],
-                Plane {
-                    object: 0,
-                    offset: padded * 1408,
-                    stride: padded,
-                },
+                Plane { object: 0, offset: padded * 1408, stride: padded },
                 "a driver's wider pitch is passed through"
             );
         }
@@ -921,18 +841,10 @@ pub(crate) mod tests {
                 (seed >> 24) as u8
             })
             .collect();
-        let buffer = FrameBuffer::Shm {
-            data: data.clone().into(),
-            fourcc: XRGB8888,
-            stride: stride as u32,
-        };
+        let buffer =
+            FrameBuffer::Shm { data: data.clone().into(), fourcc: XRGB8888, stride: stride as u32 };
         let frame = Frame::unleased(buffer, size);
-        let read = Rect {
-            x: 16,
-            y: 16,
-            width: 48,
-            height: 32,
-        };
+        let read = Rect { x: 16, y: 16, width: 48, height: 32 };
         let planes = Planes444::from_rgb(&data, stride, size, XRGB8888);
         for layout in [AuxLayout::V1, AuxLayout::V2] {
             let node = Path::new(RENDER_NODE);
@@ -986,14 +898,9 @@ pub(crate) mod tests {
             return;
         }
         let size = (100, 50);
-        let gbm = gbm::Device::new(
-            File::options()
-                .read(true)
-                .write(true)
-                .open(RENDER_NODE)
-                .unwrap(),
-        )
-        .unwrap();
+        let gbm =
+            gbm::Device::new(File::options().read(true).write(true).open(RENDER_NODE).unwrap())
+                .unwrap();
         // Random colours, greys in the top right, a coloured 1-px column and row, and the
         // picture's edge cutting macroblocks.
         let mut seed = 0x9E37_79B9_7F4A_7C15_u64;
@@ -1016,12 +923,7 @@ pub(crate) mod tests {
             _ => random[(y * 100 + x) as usize],
         };
         let (frame, data, _bo) = dmabuf_frame(&gbm, size, pixel);
-        let read = Rect {
-            x: 16,
-            y: 16,
-            width: 48,
-            height: 32,
-        };
+        let read = Rect { x: 16, y: 16, width: 48, height: 32 };
         let stride = data.len() / 50;
         let planes = Planes444::from_rgb(&data, stride, size, XRGB8888);
         for layout in [AuxLayout::V1, AuxLayout::V2] {
@@ -1100,10 +1002,7 @@ pub(crate) mod tests {
             split.draw(&frame, Rect::full(half)).unwrap();
             let view = avc444::view_size(half);
             assert_eq!(view, (960, 544));
-            let (main, aux) = (
-                read_back(&split.views[0], view),
-                read_back(&split.views[1], view),
-            );
+            let (main, aux) = (read_back(&split.views[0], view), read_back(&split.views[1], view));
             let back = avc444::tests::crop(&avc444::combine(layout, &main, &aux), half);
             let error = patch_error(shown_444(&back), 2);
             assert!(error <= 3, "{layout:?}: a patch is off by {error}");

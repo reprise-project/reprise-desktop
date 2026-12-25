@@ -86,11 +86,9 @@ pub fn name_line(mime: &str, bytes: &[u8]) -> DropLine {
     let names: Vec<String> = dropdata::decode(mime, bytes)
         .into_iter()
         .map(|d| match d {
-            Dropped::File(p) => p
-                .file_name()
-                .unwrap_or(p.as_os_str())
-                .to_string_lossy()
-                .into_owned(),
+            Dropped::File(p) => {
+                p.file_name().unwrap_or(p.as_os_str()).to_string_lossy().into_owned()
+            }
             Dropped::Url { url, .. } => url,
             Dropped::Picture { name, .. } => name,
         })
@@ -143,12 +141,10 @@ impl State {
         }
         let field = match *hit {
             Hit::Dialog { index, .. } => self.dialog_field_under(index, pos)?,
-            Hit::Launcher {
-                hit: reprisekit::controls::launcher::Hit::Field,
-            } => Field::Launcher,
-            Hit::StartPanel {
-                spot: Some(reprisekit::startpanel::Spot::Search),
-            } => Field::StartPanel,
+            Hit::Launcher { hit: reprisekit::controls::launcher::Hit::Field } => Field::Launcher,
+            Hit::StartPanel { spot: Some(reprisekit::startpanel::Spot::Search) } => {
+                Field::StartPanel
+            }
             Hit::Desktop { .. } => self.rename_field_under(pos)?,
             _ => return None,
         };
@@ -199,11 +195,7 @@ impl State {
 
     /// The drag timer: a drag resting at a dialog field's edge scrolls it a step.
     pub fn field_tick(&mut self) {
-        let Some(FieldOver {
-            field: Field::Dialog(id),
-            ..
-        }) = self.dnd.drops.field
-        else {
+        let Some(FieldOver { field: Field::Dialog(id), .. }) = self.dnd.drops.field else {
             return;
         };
         let Some(i) = self.dialog_index(id) else {
@@ -224,8 +216,7 @@ impl State {
         };
         if dropped {
             let source = source.clone();
-            self.handle
-                .insert_idle(move |state| state.field_released(source, over));
+            self.handle.insert_idle(move |state| state.field_released(source, over));
         } else {
             self.field_let_go(over);
         }
@@ -242,11 +233,7 @@ impl State {
                 }
             }
             Field::Rename(_) => {
-                if self
-                    .desktop
-                    .as_mut()
-                    .is_some_and(|d| d.rename_drop.take().is_some())
-                {
+                if self.desktop.as_mut().is_some_and(|d| d.rename_drop.take().is_some()) {
                     self.relayout_desktop();
                 }
             }
@@ -259,11 +246,9 @@ impl State {
             Field::Dialog(id) => self.dialog_index(id).is_some(),
             Field::Launcher => self.launcher.is_some(),
             Field::StartPanel => self.start_panel.is_some(),
-            Field::Rename(i) => self
-                .desktop
-                .as_ref()
-                .and_then(|d| d.rename.as_ref())
-                .is_some_and(|(r, _)| *r == i),
+            Field::Rename(i) => {
+                self.desktop.as_ref().and_then(|d| d.rename.as_ref()).is_some_and(|(r, _)| *r == i)
+            }
         }
     }
 
@@ -347,9 +332,8 @@ impl State {
         if refused
             && source.alive()
             && let Some(meta) = source.metadata()
-            && let Some(mime) = TEXT_MIMES
-                .into_iter()
-                .find(|t| meta.mime_types.iter().any(|m| m == t))
+            && let Some(mime) =
+                TEXT_MIMES.into_iter().find(|t| meta.mime_types.iter().any(|m| m == t))
         {
             return self.field_read(source, FieldOver { mime, ..over });
         }
@@ -415,17 +399,8 @@ mod tests {
     fn a_file_managers_drag_reads_as_paths_and_anything_else_with_text_as_text() {
         let files = [dropdata::URI_LIST, dropdata::TEXT_UTF8];
         assert_eq!(field_mime(&files), Some(dropdata::URI_LIST));
-        let link = [
-            dropdata::MOZ_URL,
-            dropdata::URI_LIST,
-            dropdata::HTML,
-            "text/plain",
-        ];
-        assert_eq!(
-            field_mime(&link),
-            Some("text/plain"),
-            "a link drops its text"
-        );
+        let link = [dropdata::MOZ_URL, dropdata::URI_LIST, dropdata::HTML, "text/plain"];
+        assert_eq!(field_mime(&link), Some("text/plain"), "a link drops its text");
         assert_eq!(field_mime(&["UTF8_STRING", "TEXT"]), Some("UTF8_STRING"));
         assert_eq!(field_mime(&["image/png"]), None);
     }
@@ -462,9 +437,6 @@ mod tests {
             name_line(dropdata::URI_LIST, list),
             DropLine::Paths("foot my notes.txt".into())
         );
-        assert_eq!(
-            name_line(dropdata::TEXT_UTF8, b"a/b"),
-            DropLine::Text("a/b".into())
-        );
+        assert_eq!(name_line(dropdata::TEXT_UTF8, b"a/b"), DropLine::Text("a/b".into()));
     }
 }

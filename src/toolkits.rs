@@ -79,12 +79,7 @@ pub fn qt_tools_installed() -> Vec<&'static str> {
 pub fn refresh(state: &mut crate::compositor::State) -> bool {
     let icons = state.icons.theme();
     let dirs = Dirs::from_env();
-    update(
-        &mut state.toolkits,
-        &state.config,
-        icons.toolkit_theme(),
-        &dirs,
-    );
+    update(&mut state.toolkits, &state.config, icons.toolkit_theme(), &dirs);
     state.env.set_qt(
         &state.config.toolkits.qt_platform_theme,
         state.toolkits.qt(),
@@ -263,11 +258,7 @@ mod tests {
         let first = d.data_home.join("themes/Reprise/gtk-3.0/gtk.css");
         assert_eq!(
             std::fs::read_to_string(&first).unwrap(),
-            toolkit::gtk3_css(
-                &cfg.theme.colors,
-                cfg.interface,
-                cfg.accessibility.text_size
-            )
+            toolkit::gtk3_css(&cfg.theme.colors, cfg.interface, cfg.accessibility.text_size)
         );
         assert_eq!(
             std::fs::read_to_string(d.data_home.join("themes/Reprise/gtk-4.0/gtk.css")).ok(),
@@ -287,11 +278,9 @@ mod tests {
             )),
             "and under a dark colour scheme"
         );
-        for (rel, bytes) in toolkit::gtk3_assets(
-            &cfg.theme.colors,
-            cfg.interface,
-            cfg.accessibility.text_size,
-        ) {
+        for (rel, bytes) in
+            toolkit::gtk3_assets(&cfg.theme.colors, cfg.interface, cfg.accessibility.text_size)
+        {
             let file = d.data_home.join("themes/Reprise/gtk-3.0").join(&rel);
             assert_eq!(std::fs::read(&file).ok(), Some(bytes), "{rel}");
         }
@@ -311,11 +300,7 @@ mod tests {
         cfg.interface = reprisekit::interface::Interface::Classic;
         cfg.accessibility.text_size = 200;
         update(&mut g, &cfg, "hicolor", &d);
-        assert_eq!(
-            g.gtk_theme(),
-            Some("Reprise-alt"),
-            "a text size is a new look"
-        );
+        assert_eq!(g.gtk_theme(), Some("Reprise-alt"), "a text size is a new look");
         assert!(
             std::fs::read_to_string(d.data_home.join("themes/Reprise-alt/gtk-3.0/gtk.css"))
                 .unwrap()
@@ -345,9 +330,7 @@ mod tests {
         let file = d.config_home.join("gtk-4.0/gtk.css");
         let edged = |cfg: &Config| {
             update(&mut Generated::default(), cfg, "hicolor", &d);
-            std::fs::read_to_string(&file)
-                .unwrap()
-                .contains("data:image/png;base64,")
+            std::fs::read_to_string(&file).unwrap().contains("data:image/png;base64,")
         };
         let mut cfg =
             Config::parse("[toolkits]\ngtk_theme = \"reprise\"\ngtk4_colors = true\n").unwrap();
@@ -376,10 +359,7 @@ mod tests {
         for name in ["High Contrast #1", "High Contrast White"] {
             let hc = reprisekit::schemes::scheme(name).unwrap();
             assert!(writes_qt_palette("auto", &hc), "{name}");
-            assert!(
-                !writes_qt_palette("qt6ct", &hc),
-                "{name}: a named theme stands"
-            );
+            assert!(!writes_qt_palette("qt6ct", &hc), "{name}: a named theme stands");
         }
         assert!(!writes_qt_palette("auto", &standard));
         assert!(writes_qt_palette("reprise", &standard));
@@ -394,10 +374,7 @@ mod tests {
         update(&mut g, &cfg, "hicolor", &dirs(tmp.path(), &["qt6ct"]));
         assert_eq!(g.qt(), Some("qt6ct"));
         let colors = tmp.path().join("config/qt6ct/colors/Reprise.conf");
-        assert_eq!(
-            std::fs::read_to_string(colors).unwrap(),
-            toolkit::qt_colors(&cfg.theme.colors)
-        );
+        assert_eq!(std::fs::read_to_string(colors).unwrap(), toolkit::qt_colors(&cfg.theme.colors));
         update(&mut g, &cfg, "hicolor", &dirs(tmp.path(), &[]));
         assert_eq!(g.qt(), None, "without a tool Qt keeps the portal's theme");
     }

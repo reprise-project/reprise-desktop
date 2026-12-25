@@ -44,22 +44,10 @@ pub enum SumsState {
 /// With nothing calculated.
 pub fn checksums_page() -> Form {
     Form::new(vec![
-        Item::label_at(
-            "sums_l0",
-            X,
-            SHA_Y,
-            BUTTON_X - X,
-            &tr!("filesheet-checksums-sha256"),
-        ),
+        Item::label_at("sums_l0", X, SHA_Y, BUTTON_X - X, &tr!("filesheet-checksums-sha256")),
         Item::lines_at(SUMS_SHA256, X, SHA_Y + VALUE_DY, W, &["", ""]),
         copy(SUMS_COPY_SHA256, SHA_Y, &tr!("filesheet-checksums-copy")),
-        Item::label_at(
-            "sums_l1",
-            X,
-            MD5_Y,
-            BUTTON_X - X,
-            &tr!("filesheet-checksums-md5"),
-        ),
+        Item::label_at("sums_l1", X, MD5_Y, BUTTON_X - X, &tr!("filesheet-checksums-md5")),
         Item::lines_at(SUMS_MD5, X, MD5_Y + VALUE_DY, W, &[""]),
         copy(SUMS_COPY_MD5, MD5_Y, &tr!("filesheet-checksums-copy-md5")),
         Item::label_at(SUMS_STATUS, X, STATUS_Y, BUTTON_X - X - 8, ""),
@@ -70,30 +58,14 @@ pub fn checksums_page() -> Form {
             true,
         ),
         sep("sums_sep", SEP_Y, X + W),
-        Item::label_at(
-            "sums_l2",
-            X,
-            COMPARE_Y,
-            W,
-            &tr!("filesheet-checksums-compare-with"),
-        ),
-        Item::edit(
-            SUMS_COMPARE,
-            Rect::new(X, COMPARE_Y + FIELD_DY, W, FIELD_H),
-            "",
-            true,
-        ),
+        Item::label_at("sums_l2", X, COMPARE_Y, W, &tr!("filesheet-checksums-compare-with")),
+        Item::edit(SUMS_COMPARE, Rect::new(X, COMPARE_Y + FIELD_DY, W, FIELD_H), "", true),
         Item::label_at(SUMS_VERDICT, X, COMPARE_Y + FIELD_DY + VERDICT_DY, W, ""),
     ])
 }
 
 fn copy(id: &'static str, y: i32, label: &str) -> Item {
-    button(
-        id,
-        Rect::new(BUTTON_X, y + BUTTON_DY, BUTTON_W, BUTTON_H),
-        label,
-        false,
-    )
+    button(id, Rect::new(BUTTON_X, y + BUTTON_DY, BUTTON_W, BUTTON_H), label, false)
 }
 
 /// A SHA-256 goes on two lines of 32 digits, which the page's width fits.
@@ -101,10 +73,7 @@ pub fn show_sums(page: &mut Form, state: &SumsState) {
     let (sha, md5) = match state {
         SumsState::Done { sha256, md5 } => {
             let cut = sha256.len().min(32);
-            (
-                vec![sha256[..cut].to_string(), sha256[cut..].to_string()],
-                md5.clone(),
-            )
+            (vec![sha256[..cut].to_string(), sha256[cut..].to_string()], md5.clone())
         }
         _ => (vec![String::new(), String::new()], String::new()),
     };

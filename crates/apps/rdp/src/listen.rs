@@ -125,10 +125,7 @@ const LOCK_MODE: u8 = 2;
 
 impl Ending {
     pub fn new(replaces: bool) -> Ending {
-        Ending(Arc::new(Marks {
-            replaces,
-            ..Marks::default()
-        }))
+        Ending(Arc::new(Marks { replaces, ..Marks::default() }))
     }
 
     pub fn replaces(&self) -> bool {
@@ -463,11 +460,7 @@ where
 /// TLS with the accept another process ran.
 enum Incoming {
     Fresh(TcpStream, tokio_rustls::TlsAcceptor),
-    Resumed {
-        stream: Box<KtlsStream>,
-        local: SocketAddr,
-        resumed: Resumed,
-    },
+    Resumed { stream: Box<KtlsStream>, local: SocketAddr, resumed: Resumed },
 }
 
 impl Incoming {
@@ -486,38 +479,23 @@ fn resume(tcp: std::net::TcpStream, handover: HandOver) -> io::Result<Incoming> 
     tcp.set_nonblocking(true)?;
     let tcp = TcpStream::from_std(tcp)?;
     let local = tcp.local_addr()?;
-    let HandOver {
-        security,
-        steps,
-        tls,
-        ..
-    } = handover;
+    let HandOver { security, steps, tls, .. } = handover;
     let resumed = Resumed {
         security: SecurityProtocol::from_bits_truncate(security),
         steps: steps.into_iter().map(replay_step).collect(),
     };
     let stream = Box::new(KtlsStream::new(tcp, tls));
-    Ok(Incoming::Resumed {
-        stream,
-        local,
-        resumed,
-    })
+    Ok(Incoming::Resumed { stream, local, resumed })
 }
 
 fn replay_step(step: Step) -> ReplayStep {
     match step {
-        Step::Pdu {
-            mut input,
-            mut output,
-        } => ReplayStep::Pdu {
+        Step::Pdu { mut input, mut output } => ReplayStep::Pdu {
             input: std::mem::take(&mut *input),
             output: std::mem::take(&mut *output),
         },
         Step::SecurityUpgradeDone => ReplayStep::SecurityUpgradeDone,
-        Step::CredsspDone { user } => ReplayStep::CredsspDone {
-            username: user,
-            domain: None,
-        },
+        Step::CredsspDone { user } => ReplayStep::CredsspDone { username: user, domain: None },
     }
 }
 
@@ -531,14 +509,10 @@ struct Shared<L> {
 
 impl<L> Shared<L> {
     fn refused(&self, peer: SocketAddr, why: Refusal) {
-        let at = SystemTime::now()
-            .duration_since(SystemTime::UNIX_EPOCH)
-            .map_or(0, |d| d.as_secs());
-        let refused = reprisebus::remote::Refused {
-            address: peer.ip().to_canonical().to_string(),
-            at,
-            why,
-        };
+        let at =
+            SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+        let refused =
+            reprisebus::remote::Refused { address: peer.ip().to_canonical().to_string(), at, why };
         self.status.send_if_modified(|s| {
             let changed = s.last_refused.as_ref() != Some(&refused);
             s.last_refused = Some(refused);
@@ -583,28 +557,13 @@ async fn run<L: Leave + 'static, C: Login, S>(
 ) where
     S: AsyncRead + AsyncWrite + Send + Sync + Unpin,
 {
-    let Viewer {
-        id,
-        peer,
-        kicked,
-        ending,
-        alive,
-    } = viewer;
+    let Viewer { id, peer, kicked, ending, alive } = viewer;
     log::debug!("{peer}: connected");
     let arrived = Rc::new(Cell::new(false));
-    let _unwound = Unwound {
-        shared: shared.clone(),
-        arrived: arrived.clone(),
-        id,
-        peer,
-    };
+    let _unwound = Unwound { shared: shared.clone(), arrived: arrived.clone(), id, peer };
     let seen = Arc::new(Mutex::new(Seen::default()));
     let closing = Arc::new(Flag::default());
-    let stream = Recorded {
-        inner: stream,
-        seen: seen.clone(),
-        closing: closing.clone(),
-    };
+    let stream = Recorded { inner: stream, seen: seen.clone(), closing: closing.clone() };
     let arrive = || {
         shared.viewers.borrow_mut().shown(id);
         shared.leave.arrived();
@@ -622,15 +581,10 @@ async fn run<L: Leave + 'static, C: Login, S>(
                 arrive();
             }
         }
-        let since = SystemTime::now()
-            .duration_since(SystemTime::UNIX_EPOCH)
-            .map_or(0, |d| d.as_secs());
+        let since =
+            SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map_or(0, |d| d.as_secs());
         shared.status.send_modify(|s| {
-            s.clients.push(Client {
-                address: peer.to_string(),
-                user: shared.user.clone(),
-                since,
-            })
+            s.clients.push(Client { address: peer.to_string(), user: shared.user.clone(), since })
         });
         if shown(on_shown).await && !arrived.get() {
             arrive();
@@ -872,11 +826,9 @@ impl fmt::Display for Expired {
             Expired::NoHello => {
                 write!(f, "no TLS ClientHello within {} s", RDP_HELLO.as_secs())
             }
-            Expired::NoLogin => write!(
-                f,
-                "no login within {} s of its TLS ClientHello",
-                RDP_HANDSHAKE.as_secs()
-            ),
+            Expired::NoLogin => {
+                write!(f, "no login within {} s of its TLS ClientHello", RDP_HANDSHAKE.as_secs())
+            }
         }
     }
 }

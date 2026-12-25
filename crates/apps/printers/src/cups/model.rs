@@ -43,11 +43,7 @@ impl Printer {
             message: (repriseapp::print::cups::state_message(g).split_whitespace())
                 .collect::<Vec<_>>()
                 .join(" "),
-            reasons: g
-                .strs("printer-state-reasons")
-                .into_iter()
-                .filter(|r| r != "none")
-                .collect(),
+            reasons: g.strs("printer-state-reasons").into_iter().filter(|r| r != "none").collect(),
             accepting: g.bool("printer-is-accepting-jobs").unwrap_or(true),
             shared: g.bool("printer-is-shared").unwrap_or(false),
             queued: g.int("queued-job-count").unwrap_or(0).max(0) as u32,
@@ -129,10 +125,7 @@ impl JobState {
     }
 
     pub fn done(self) -> bool {
-        matches!(
-            self,
-            JobState::Canceled | JobState::Aborted | JobState::Completed
-        )
+        matches!(self, JobState::Canceled | JobState::Aborted | JobState::Completed)
     }
 }
 
@@ -157,11 +150,7 @@ impl Job {
         let printer_uri = g.string("job-printer-uri");
         Job {
             id: g.int("job-id").unwrap_or(0),
-            printer: printer_uri
-                .rsplit('/')
-                .next()
-                .map(unescape)
-                .unwrap_or_default(),
+            printer: printer_uri.rsplit('/').next().map(unescape).unwrap_or_default(),
             name: g.string("job-name"),
             owner: g.string("job-originating-user-name"),
             state: JobState::from_enum(g.int("job-state").unwrap_or(3)),
@@ -200,9 +189,7 @@ fn unescape(s: &str) -> String {
     let mut i = 0;
     while i < b.len() {
         if b[i] == b'%'
-            && let Some(v) = s
-                .get(i + 1..i + 3)
-                .and_then(|h| u8::from_str_radix(h, 16).ok())
+            && let Some(v) = s.get(i + 1..i + 3).and_then(|h| u8::from_str_radix(h, 16).ok())
         {
             out.push(v);
             i += 3;
@@ -239,10 +226,7 @@ impl Snapshot {
     /// The unfinished jobs and the aborted ones CUPS keeps, for the folder and the queue window
     /// alike.
     pub fn documents_of<'a>(&'a self, printer: &'a str) -> impl Iterator<Item = &'a Job> {
-        self.jobs
-            .iter()
-            .chain(&self.aborted)
-            .filter(move |j| j.printer == printer)
+        self.jobs.iter().chain(&self.aborted).filter(move |j| j.printer == printer)
     }
 
     /// The documents a printer's queue window lists, oldest first.
@@ -316,9 +300,7 @@ fn printers(c: &Client) -> Result<Vec<Printer>> {
 
 fn server_default(c: &Client) -> Result<Option<String>> {
     let req = Request::new(CUPS_GET_DEFAULT).requested(&["printer-name"]);
-    let name = c
-        .find("/", req)?
-        .and_then(|r| r.first(PRINTER).map(|g| g.string("printer-name")));
+    let name = c.find("/", req)?.and_then(|r| r.first(PRINTER).map(|g| g.string("printer-name")));
     Ok(name.filter(|n| !n.is_empty()))
 }
 
@@ -367,11 +349,7 @@ pub fn finished_after(c: &Client, after: i32) -> Result<Vec<Job>> {
         .op_attr("first-job-id", Value::Int(after.saturating_add(1)))
         .requested(&JOB_ATTRS);
     match c.call("/", req) {
-        Ok(r) => Ok(r
-            .groups(JOB)
-            .map(Job::from_group)
-            .filter(|j| j.id > after)
-            .collect()),
+        Ok(r) => Ok(r.groups(JOB).map(Job::from_group).filter(|j| j.id > after).collect()),
         Err(Error::Refused(_)) => Ok(Vec::new()),
         Err(e) => Err(e),
     }

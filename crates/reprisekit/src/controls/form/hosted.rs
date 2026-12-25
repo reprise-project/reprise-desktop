@@ -108,10 +108,7 @@ impl Hosted for Form {
                 );
             }
             Control::Color(b) => {
-                let b = ColorButton {
-                    at: b.at.map(|(x, y)| (x + by.0, y + by.1)),
-                    ..b.clone()
-                };
+                let b = ColorButton { at: b.at.map(|(x, y)| (x + by.0, y + by.1)), ..b.clone() };
                 colorbutton::draw_popup(c, text, &p, moved(self.at(it)), &b, px);
             }
             _ => {}

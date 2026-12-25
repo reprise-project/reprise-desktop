@@ -7,11 +7,7 @@ fn a_top_bar_mirrors_every_rect_across_its_height() {
     let flip = |r: Rect| Rect::new(r.x, 28 - r.y - r.height, r.width, r.height);
     let all = |v: &[Rect]| v.iter().copied().map(flip).collect::<Vec<_>>();
     assert_eq!(top.edge, Edge::Top);
-    assert_eq!(
-        top.start,
-        Rect::new(2, 2, 54, 22),
-        "Start 2 px from the top"
-    );
+    assert_eq!(top.start, Rect::new(2, 2, 54, 22), "Start 2 px from the top");
     assert_eq!(top.start, flip(bottom.start));
     assert_eq!(top.grips, all(&bottom.grips));
     assert_eq!(top.quick, all(&bottom.quick));
@@ -23,37 +19,13 @@ fn a_top_bar_mirrors_every_rect_across_its_height() {
     assert_eq!(top.notification, flip(bottom.notification));
     assert_eq!(top.show_desktop, bottom.show_desktop.map(flip));
     assert_eq!(
-        (
-            top.width,
-            top.height,
-            top.tasks_x(),
-            top.tasks_limit(),
-            top.bands
-        ),
-        (
-            bottom.width,
-            bottom.height,
-            bottom.tasks_x(),
-            bottom.tasks_limit(),
-            bottom.bands
-        ),
+        (top.width, top.height, top.tasks_x(), top.tasks_limit(), top.bands),
+        (bottom.width, bottom.height, bottom.tasks_x(), bottom.tasks_limit(), bottom.bands),
         "along the bar nothing moves"
     );
-    assert_eq!(
-        top.to_along(top.start),
-        bottom.start,
-        "to_along maps a Top rect back"
-    );
-    assert_eq!(
-        bottom.to_along(bottom.start),
-        bottom.start,
-        "a Bottom bar keeps its rects"
-    );
-    assert_eq!(
-        top.on_edge(Edge::Bottom),
-        bottom,
-        "back on the foot it is the Bottom bar"
-    );
+    assert_eq!(top.to_along(top.start), bottom.start, "to_along maps a Top rect back");
+    assert_eq!(bottom.to_along(bottom.start), bottom.start, "a Bottom bar keeps its rects");
+    assert_eq!(top.on_edge(Edge::Bottom), bottom, "back on the foot it is the Bottom bar");
 }
 
 #[test]
@@ -76,11 +48,7 @@ fn lay_tasks_on_a_top_bar_keeps_the_row_mirrored() {
     top.lay_tasks(&m, &TaskbarShape::CLASSIC, &[1, 0, 1], TaskRow::Icons);
     assert_eq!(
         top.tasks,
-        vec![
-            Rect::new(59, 2, 22, 22),
-            Rect::new(84, 2, 22, 22),
-            Rect::new(109, 2, 22, 22),
-        ],
+        vec![Rect::new(59, 2, 22, 22), Rect::new(84, 2, 22, 22), Rect::new(109, 2, 22, 22),],
         "22 px squares 2 px from the top"
     );
     assert_eq!(top.stacks, vec![1, 0, 1]);
@@ -98,26 +66,15 @@ fn a_scaled_top_bar_stays_on_the_top() {
     let top = classic_row(2).on_edge(Edge::Top);
     let s = top.scaled(2);
     assert_eq!(s.edge, Edge::Top);
-    assert_eq!(
-        s.start,
-        Rect::new(4, 4, 108, 44),
-        "Start 4 device px from the top at scale 2"
-    );
+    assert_eq!(s.start, Rect::new(4, 4, 108, 44), "Start 4 device px from the top at scale 2");
     assert_eq!(s.tasks[1], top.tasks[1].scaled(2));
     assert_eq!(s.to_along(s.start), classic_row(2).scaled(2).start);
 }
 
 #[test]
 fn an_edge_goes_by_its_config_name() {
-    assert_eq!(
-        Edge::default(),
-        Edge::Bottom,
-        "a bar runs along the foot by default"
-    );
-    assert_eq!(
-        Edge::ALL.map(Edge::name),
-        ["bottom", "top", "left", "right"]
-    );
+    assert_eq!(Edge::default(), Edge::Bottom, "a bar runs along the foot by default");
+    assert_eq!(Edge::ALL.map(Edge::name), ["bottom", "top", "left", "right"]);
     assert!(Edge::Left.is_side() && Edge::Right.is_side());
     assert!(!Edge::Bottom.is_side() && !Edge::Top.is_side());
     for e in Edge::ALL {
@@ -129,10 +86,7 @@ fn an_edge_goes_by_its_config_name() {
 #[test]
 fn a_top_glass_bar_hangs_its_orb_below_the_bar() {
     let theme = crate::interfaces::theme_for(crate::interface::Interface::Glass);
-    let m = Metrics {
-        taskbar_height: 30,
-        ..theme.metrics.clone()
-    };
+    let m = Metrics { taskbar_height: 30, ..theme.metrics.clone() };
     let small = crate::glass::small_bar_style(&Default::default()).taskbar;
     let bottom = TaskbarLayout::compute(&m, &small, 1920, true, counts(0, 2, 0), 30);
     let l = bottom.clone().on_edge(Edge::Top);
@@ -154,19 +108,12 @@ fn a_top_glass_bar_hangs_its_orb_below_the_bar() {
     );
     assert_eq!(
         (l.start_orb(false), l.start_orb(true)),
-        (
-            Some(Rect::new(0, 30, 54, 13)),
-            Some(Rect::new(0, 0, 54, 43))
-        ),
+        (Some(Rect::new(0, 30, 54, 13)), Some(Rect::new(0, 0, 54, 43))),
         "the orb's own buffer: the rows below, held with Start's 30 rows too"
     );
     // The art is upright and lowered by 5 rows: 26 px of Start against the bar, 14 in the art's
     // last row. The box's 36th row, which runs off a Bottom bar's foot, has no art and no Start.
-    let across = |y: i32| {
-        (0..54)
-            .filter(|&x| l.hit(x, y) == TaskbarHit::Start)
-            .count()
-    };
+    let across = |y: i32| (0..54).filter(|&x| l.hit(x, y) == TaskbarHit::Start).count();
     for y in 30..35 {
         let upright = (0..54).filter(|&x| bottom.on_disc(x, y - 5)).count();
         assert_eq!(across(y), upright, "row {y} is as wide as row {}", y - 5);
@@ -174,16 +121,8 @@ fn a_top_glass_bar_hangs_its_orb_below_the_bar() {
     assert_eq!(across(30), 26, "the row against the bar is 26 px of Start");
     assert_eq!(across(34), 14, "the art's last row is 14 px of Start");
     assert_eq!(across(35), 0, "no Start below the art, 0 px");
-    assert_eq!(
-        l.hit(10, 30),
-        TaskbarHit::Nothing,
-        "(10, 30), beside the disc, is Nothing"
-    );
-    assert_eq!(
-        l.hit(26, 38),
-        TaskbarHit::Nothing,
-        "(26, 38), on the lit glow's rows, is Nothing"
-    );
+    assert_eq!(l.hit(10, 30), TaskbarHit::Nothing, "(10, 30), beside the disc, is Nothing");
+    assert_eq!(l.hit(26, 38), TaskbarHit::Nothing, "(26, 38), on the lit glow's rows, is Nothing");
     assert_eq!(
         l.hit(26, -1),
         TaskbarHit::Nothing,
@@ -205,29 +144,18 @@ fn a_top_glass_bar_hangs_its_orb_below_the_bar() {
         (Some(Rect::new(0, 40, 54, 6)), None),
         "the 40 px bar has 54x6 rows below it and no disc below it"
     );
-    assert_eq!(
-        full.hit(26, 40),
-        TaskbarHit::Nothing,
-        "(26, 40) below the 40 px bar is Nothing"
-    );
+    assert_eq!(full.hit(26, 40), TaskbarHit::Nothing, "(26, 40) below the 40 px bar is Nothing");
 }
 
 #[test]
 fn a_top_small_glass_orbs_access_bounds_take_in_its_disc_below_the_bar() {
     let theme = crate::interfaces::theme_for(crate::interface::Interface::Glass);
-    let m = Metrics {
-        taskbar_height: 30,
-        ..theme.metrics.clone()
-    };
+    let m = Metrics { taskbar_height: 30, ..theme.metrics.clone() };
     let shape = crate::glass::small_bar_style(&Default::default()).taskbar;
     let l = TaskbarLayout::compute(&m, &shape, 1920, true, counts(0, 2, 0), 30).on_edge(Edge::Top);
     let mut t = Tree::window("Taskbar", (l.width, l.height));
     access(&l, &TaskbarNames::default(), &mut t, access::ROOT);
-    let b = t
-        .get(t.find(Role::Button, "Start").unwrap())
-        .unwrap()
-        .bounds()
-        .unwrap();
+    let b = t.get(t.find(Role::Button, "Start").unwrap()).unwrap().bounds().unwrap();
     assert_eq!(
         (b.x0, b.y0, b.x1, b.y1),
         (0.0, 0.0, 54.0, 35.0),
@@ -246,11 +174,7 @@ fn the_reveal_line_is_the_bars_inner_two_rows() {
         40,
     );
     let h = l.height;
-    assert_eq!(
-        l.reveal_line(),
-        Rect::new(0, 0, 800, REVEAL_LINE),
-        "a Bottom bar's top rows"
-    );
+    assert_eq!(l.reveal_line(), Rect::new(0, 0, 800, REVEAL_LINE), "a Bottom bar's top rows");
     let top = l.on_edge(Edge::Top);
     assert_eq!(
         top.reveal_line(),
@@ -258,32 +182,20 @@ fn the_reveal_line_is_the_bars_inner_two_rows() {
         "a Top bar's foot rows"
     );
     let thin = TaskbarLayout { height: 1, ..top };
-    assert_eq!(
-        thin.reveal_line(),
-        Rect::new(0, 0, 800, 1),
-        "a 1 px bar is all line"
-    );
+    assert_eq!(thin.reveal_line(), Rect::new(0, 0, 800, 1), "a 1 px bar is all line");
 }
 
 #[test]
 fn an_edge_turns_a_rect_between_along_across_and_x_y_and_back() {
     let r = Rect::new(59, 4, 160, 22);
-    assert_eq!(
-        Edge::Bottom.to_xy(r, 28),
-        r,
-        "a Bottom bar is its own along/across form"
-    );
+    assert_eq!(Edge::Bottom.to_xy(r, 28), r, "a Bottom bar is its own along/across form");
     assert_eq!(
         Edge::Top.to_xy(r, 28),
         Rect::new(59, 2, 160, 22),
         "a Top bar mirrors it across its 28 rows"
     );
     for e in Edge::ALL {
-        assert_eq!(
-            e.to_xy(e.to_xy(r, 28), 28),
-            r,
-            "{e:?}: twice is where it started"
-        );
+        assert_eq!(e.to_xy(e.to_xy(r, 28), 28), r, "{e:?}: twice is where it started");
     }
     assert_eq!(
         Edge::Left.to_xy(r, 60),
@@ -301,21 +213,9 @@ fn along_a_top_bar_is_along_x_as_on_a_bottom_one() {
         assert_eq!((l.length(), l.thickness()), (800, 28), "{edge:?}");
         assert_eq!(l.along(r.x + 5, r.y + 3), r.x + 5, "{edge:?}");
         assert_eq!(l.along_f(12.5, 3.0), 12.5, "{edge:?}");
-        assert_eq!(
-            l.quick_drag(5.0, -40.0),
-            5.0,
-            "{edge:?}: only along the bar"
-        );
-        assert_eq!(
-            l.moved_along(r, 7),
-            Rect::new(r.x + 7, r.y, r.width, r.height),
-            "{edge:?}"
-        );
-        assert_eq!(
-            l.placed_along(r, 300),
-            Rect::new(300, r.y, r.width, r.height),
-            "{edge:?}"
-        );
+        assert_eq!(l.quick_drag(5.0, -40.0), 5.0, "{edge:?}: only along the bar");
+        assert_eq!(l.moved_along(r, 7), Rect::new(r.x + 7, r.y, r.width, r.height), "{edge:?}");
+        assert_eq!(l.placed_along(r, 300), Rect::new(300, r.y, r.width, r.height), "{edge:?}");
         assert_eq!(l.along_rects(&l.tasks)[1].x, r.x, "{edge:?}");
         assert_eq!(l.to_xy(l.to_along(r)), r, "{edge:?}: there and back");
     }
@@ -333,11 +233,7 @@ fn a_top_span_lays_the_bottom_bar_turned_over() {
         chevron: true,
         ..TaskbarCounts::default()
     };
-    let span = BarSpan {
-        edge: Edge::Top,
-        length: 800,
-        thickness: 28,
-    };
+    let span = BarSpan { edge: Edge::Top, length: 800, thickness: 28 };
     let clock = ClockText { time: 30, date: 30 };
     let top = TaskbarLayout::compute_on(
         &m,
@@ -357,11 +253,7 @@ fn a_two_line_clock_is_as_wide_as_its_wider_line() {
     let theme = crate::interfaces::theme_for(crate::interface::Interface::Glass);
     let shape = theme.taskbar_shape();
     let lay = |thickness| {
-        let span = BarSpan {
-            edge: Edge::Bottom,
-            length: 1920,
-            thickness,
-        };
+        let span = BarSpan { edge: Edge::Bottom, length: 1920, thickness };
         let clock = ClockText { time: 40, date: 70 };
         TaskbarLayout::compute_on(
             &theme.metrics,
@@ -378,11 +270,7 @@ fn a_two_line_clock_is_as_wide_as_its_wider_line() {
         70 + shape.clock.pad,
         "two lines on the 40 px bar: the date's width"
     );
-    assert_eq!(
-        lay(30).clock.width,
-        40 + shape.clock.pad,
-        "one line on a 30 px bar: the time's"
-    );
+    assert_eq!(lay(30).clock.width, 40 + shape.clock.pad, "one line on a 30 px bar: the time's");
 }
 
 #[test]
@@ -391,11 +279,7 @@ fn a_top_bar_drops_a_quick_launch_button_where_a_bottom_one_does() {
     let top = classic_full(Edge::Top);
     for x in [0, 66, 70, 80, 95, 118, 300] {
         assert_eq!(top.drop_slot(x, 20), bottom.drop_slot(x, 7), "x {x}");
-        assert_eq!(
-            top.on_quick_band(x, 20),
-            bottom.on_quick_band(x, 7),
-            "x {x}"
-        );
+        assert_eq!(top.on_quick_band(x, 20), bottom.on_quick_band(x, 7), "x {x}");
     }
 }
 
@@ -406,11 +290,7 @@ fn draw_art_turns_a_bottom_picture_to_each_edge() {
     let art = |c: &mut Canvas, at: Rect| c.fill_rect(Rect::new(at.x, at.y, 3, 1), ink);
     let mut b = Canvas::new(6, 4);
     Edge::Bottom.draw_art(&mut b, Rect::new(0, 0, 6, 4), art);
-    assert_eq!(
-        (b.get(2, 0), b.get(3, 0), b.get(0, 1)),
-        (px, 0, 0),
-        "Bottom: as drawn"
-    );
+    assert_eq!((b.get(2, 0), b.get(3, 0), b.get(0, 1)), (px, 0, 0), "Bottom: as drawn");
     let mut t = Canvas::new(6, 4);
     Edge::Top.draw_art(&mut t, Rect::new(0, 0, 6, 4), art);
     assert_eq!((t.get(0, 3), t.get(0, 0)), (px, 0), "Top: on the foot row");

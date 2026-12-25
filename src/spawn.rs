@@ -55,12 +55,8 @@ fn held_in_test(_: &[String]) -> bool {
 }
 
 #[cfg(test)]
-const USER_MANAGER_PROGRAMS: [&str; 4] = [
-    "systemctl",
-    "systemd-run",
-    "loginctl",
-    "dbus-update-activation-environment",
-];
+const USER_MANAGER_PROGRAMS: [&str; 4] =
+    ["systemctl", "systemd-run", "loginctl", "dbus-update-activation-environment"];
 
 /// Looks at every word, so no wrapper (`env`, `setsid`, `sh -c`, `xterm -e`) gets one past.
 #[cfg(test)]
@@ -270,12 +266,8 @@ pub struct X11Env {
 
 /// Set by the login manager and pam_systemd. Units outside our process tree need them:
 /// localsearch's start only under `XDG_SESSION_CLASS=user`.
-const FORWARDED: [&str; 4] = [
-    "XDG_SESSION_DESKTOP",
-    "XDG_SESSION_CLASS",
-    "XDG_SEAT",
-    "XDG_SEAT_PATH",
-];
+const FORWARDED: [&str; 4] =
+    ["XDG_SESSION_DESKTOP", "XDG_SESSION_CLASS", "XDG_SEAT", "XDG_SEAT_PATH"];
 
 impl SessionEnv {
     /// The proxy file is read only within its wait ([`crate::proxywatch::at_start`]).
@@ -430,26 +422,14 @@ impl SessionEnv {
             (reprisekit::interface::ENV, self.interface.as_str().into()),
             (reprisekit::blue::ENV, self.blue_variant.as_str().into()),
             (reprisekit::interface::MODE_ENV, self.mode.as_str().into()),
-            (
-                reprisekit::glass::MATERIAL_ENV,
-                self.glass_material.as_str().into(),
-            ),
-            (
-                reprisekit::glass::STYLE_ENV,
-                self.glass_style.as_str().into(),
-            ),
-            (
-                reprisekit::glass::OPAQUE_MAX_ENV,
-                self.opaque_max.to_string(),
-            ),
+            (reprisekit::glass::MATERIAL_ENV, self.glass_material.as_str().into()),
+            (reprisekit::glass::STYLE_ENV, self.glass_style.as_str().into()),
+            (reprisekit::glass::OPAQUE_MAX_ENV, self.opaque_max.to_string()),
             (reprisekit::icontheme::ENV, self.icons.clone()),
             ("XCURSOR_THEME", self.cursor.0.clone()),
             ("XCURSOR_SIZE", self.cursor.1.to_string()),
             (reprisefs::sysinfo::RENDERER_ENV, self.renderer.into()),
-            (
-                reprisefs::sysinfo::GL_RENDERER_ENV,
-                self.gl_renderer.clone(),
-            ),
+            (reprisefs::sysinfo::GL_RENDERER_ENV, self.gl_renderer.clone()),
             (reprisefs::sysinfo::VERSION_ENV, crate::version().into()),
             (reprisefs::sysinfo::EXE_ENV, crate::exe().into()),
             (reprisefs::configfile::ENV, self.config.clone()),
@@ -473,12 +453,8 @@ impl SessionEnv {
 
     /// `QT_QPA_PLATFORMTHEME`; None leaves the session's own value alone.
     pub(crate) fn qt_published(&self) -> Option<&str> {
-        crate::config::resolve_qt(
-            &self.qt_platform_theme,
-            self.qt_generated,
-            self.qt_inherited,
-        )
-        .filter(|t| !t.is_empty())
+        crate::config::resolve_qt(&self.qt_platform_theme, self.qt_generated, self.qt_inherited)
+            .filter(|t| !t.is_empty())
     }
 
     /// Qt 6 under Wayland draws at `dpi / 96` on top of the output scale. Under X11 this replaces
@@ -530,15 +506,7 @@ pub fn unpublish_x11(env: &SessionEnv) {
 }
 
 fn unset_x11_argv() -> Vec<String> {
-    [
-        "systemctl",
-        "--user",
-        "unset-environment",
-        "DISPLAY",
-        "XAUTHORITY",
-    ]
-    .map(String::from)
-    .to_vec()
+    ["systemctl", "--user", "unset-environment", "DISPLAY", "XAUTHORITY"].map(String::from).to_vec()
 }
 
 /// May set the user manager's variables and start its units. A text login gives way to a login
@@ -569,25 +537,18 @@ fn publish(env: &SessionEnv, argv: Vec<String>, given_way: impl FnOnce(GivesWay)
     c.args(&argv[1..]);
     // Not waited on: the tool round-trips the bus, and the event loop calls this.
     if let Err(e) = start(c, &argv[0], None, None) {
-        log::warn!(
-            "{}: {e}; bus-activated services may miss the change",
-            argv[0]
-        );
+        log::warn!("{}: {e}; bus-activated services may miss the change", argv[0]);
     }
 }
 
 fn export_argv(env: &SessionEnv) -> Vec<String> {
-    let mut argv = vec![
-        "dbus-update-activation-environment".to_string(),
-        "--systemd".into(),
-    ];
+    let mut argv = vec!["dbus-update-activation-environment".to_string(), "--systemd".into()];
     argv.extend(env.pairs().into_iter().map(|(k, v)| format!("{k}={v}")));
     // The user manager keeps what it read from /etc/locale.conf through any `unset-environment`;
     // setlocale takes an empty value as unset, so that masks it.
     if !env.locale.is_empty() {
-        let absent = reprisefs::region::VARS
-            .iter()
-            .filter(|k| !env.locale.iter().any(|(set, _)| set == *k));
+        let absent =
+            reprisefs::region::VARS.iter().filter(|k| !env.locale.iter().any(|(set, _)| set == *k));
         argv.extend(absent.map(|k| format!("{k}=")));
     }
     // Qt reads an empty value as unset: takes back one published at a larger text size.
@@ -613,12 +574,7 @@ pub fn begin_commands(env: &SessionEnv, desktop_beside: impl FnOnce() -> bool) -
         // so the start that follows would keep it and its units running.
         let stop: &[&str] = match desktop_beside() {
             true => &["stop", SESSION_TARGET],
-            false => &[
-                "stop",
-                SESSION_TARGET,
-                "graphical-session.target",
-                A11Y_REGISTRY,
-            ],
+            false => &["stop", SESSION_TARGET, "graphical-session.target", A11Y_REGISTRY],
         };
         let start = ["--no-block", "start", SESSION_TARGET];
         for args in [stop, &start[..]] {
@@ -701,11 +657,7 @@ pub(crate) fn unset_unpublished(env: &SessionEnv) -> Option<Vec<String>> {
         .map(String::from)
         .collect();
     (!stale.is_empty()).then(|| {
-        let mut c = vec![
-            "systemctl".into(),
-            "--user".into(),
-            "unset-environment".into(),
-        ];
+        let mut c = vec!["systemctl".into(), "--user".into(), "unset-environment".into()];
         c.extend(stale);
         c
     })
@@ -765,13 +717,7 @@ struct RerunState {
 
 impl Rerun {
     const fn new(job: fn()) -> Self {
-        Self {
-            job,
-            state: Mutex::new(RerunState {
-                running: false,
-                again: false,
-            }),
-        }
+        Self { job, state: Mutex::new(RerunState { running: false, again: false }) }
     }
 
     /// Returns the thread when one started.
@@ -814,15 +760,10 @@ pub(crate) fn portal_gtk_drop_in(env: &SessionEnv, theme: &str) -> bool {
 
 /// True when the file changed.
 fn write_portal_gtk_drop_in(runtime: &std::path::Path, theme: &str) -> std::io::Result<bool> {
-    let dir = runtime
-        .join("systemd/user")
-        .join(format!("{PORTAL_GTK_UNIT}.d"));
+    let dir = runtime.join("systemd/user").join(format!("{PORTAL_GTK_UNIT}.d"));
     let path = dir.join("reprise.conf");
     // systemd unquotes quoted assignments and expands % specifiers.
-    let value = theme
-        .replace('\\', "\\\\")
-        .replace('"', "\\\"")
-        .replace('%', "%%");
+    let value = theme.replace('\\', "\\\\").replace('"', "\\\"").replace('%', "%%");
     let text = format!("[Service]\nEnvironment=\"GTK_THEME={value}\"\n");
     if std::fs::read_to_string(&path).is_ok_and(|t| t == text) {
         return Ok(false);
@@ -857,10 +798,8 @@ fn owned_names(env: &SessionEnv) -> Vec<&'static str> {
 
 /// Empty without `LANG`.
 fn session_locale(get: impl Fn(&str) -> Option<String>) -> Vec<(&'static str, String)> {
-    let set: Vec<(&'static str, String)> = reprisefs::region::VARS
-        .iter()
-        .filter_map(|&k| Some((k, get(k)?)))
-        .collect();
+    let set: Vec<(&'static str, String)> =
+        reprisefs::region::VARS.iter().filter_map(|&k| Some((k, get(k)?))).collect();
     match set.iter().any(|(k, _)| *k == "LANG") {
         true => set,
         false => Vec::new(),
@@ -905,9 +844,7 @@ fn with_user_bin(
     bin: &std::path::Path,
     exists: bool,
 ) -> Option<std::ffi::OsString> {
-    let path = path
-        .filter(|p| !p.is_empty())
-        .unwrap_or_else(|| DEFAULT_PATH.into());
+    let path = path.filter(|p| !p.is_empty()).unwrap_or_else(|| DEFAULT_PATH.into());
     let dirs: Vec<std::path::PathBuf> = std::env::split_paths(&path).collect();
     if !exists || !bin.is_absolute() || dirs.iter().any(|d| d == bin) {
         return None;
@@ -927,9 +864,8 @@ fn parent_session(
         |var: &str| get(var).is_some_and(|v| display_live(var, &v, runtime.as_deref(), own, d));
     let (wayland, x) = (live("WAYLAND_DISPLAY"), live("DISPLAY"));
     if !wayland && !x {
-        if let Some((var, v)) = ["WAYLAND_DISPLAY", "DISPLAY"]
-            .into_iter()
-            .find_map(|var| Some((var, get(var)?)))
+        if let Some((var, v)) =
+            ["WAYLAND_DISPLAY", "DISPLAY"].into_iter().find_map(|var| Some((var, get(var)?)))
         {
             log::info!("{var}={v} names no other live display; not nested");
         }
@@ -1032,9 +968,8 @@ fn display_live(
 ) -> bool {
     use std::path::{Path, PathBuf};
     if var != "WAYLAND_DISPLAY" {
-        let remote = value
-            .rsplit_once(':')
-            .is_some_and(|(host, _)| !host.is_empty() && host != "unix");
+        let remote =
+            value.rsplit_once(':').is_some_and(|(host, _)| !host.is_empty() && host != "unix");
         let Some(n) = local_x_display(value) else {
             return remote;
         };
@@ -1084,9 +1019,8 @@ pub(crate) const PORTAL_UNITS: [&str; 2] = ["reprise-portal.service", "xdg-deskt
 /// Left by an ended Reprise session to a nested run whose parent still runs. `frontend`: it serves
 /// that session too.
 pub(crate) fn stop_left_units(frontend: bool) -> Vec<String> {
-    let mut c: Vec<String> = ["systemctl", "--user", "--no-block", "stop"]
-        .map(String::from)
-        .to_vec();
+    let mut c: Vec<String> =
+        ["systemctl", "--user", "--no-block", "stop"].map(String::from).to_vec();
     c.extend([SESSION_TARGET, PORTAL_UNITS[0]].map(String::from));
     if frontend {
         c.push(PORTAL_UNITS[1].into());
@@ -1117,14 +1051,8 @@ const X11_VARS: [&str; 2] = ["DISPLAY", "XAUTHORITY"];
 
 /// As opposed to one another desktop on the seat shares (`XDG_SESSION_TYPE`, `XCURSOR_*`, `QT_*`).
 fn names_session(k: &str) -> bool {
-    [
-        "WAYLAND_DISPLAY",
-        "DISPLAY",
-        "XAUTHORITY",
-        "XDG_CURRENT_DESKTOP",
-        "XDG_SESSION_DESKTOP",
-    ]
-    .contains(&k)
+    ["WAYLAND_DISPLAY", "DISPLAY", "XAUTHORITY", "XDG_CURRENT_DESKTOP", "XDG_SESSION_DESKTOP"]
+        .contains(&k)
         || k.starts_with("REPRISE_")
 }
 
@@ -1169,19 +1097,11 @@ static REPLACED: Mutex<Option<Vec<(String, String)>>> = Mutex::new(None);
 /// None while the variables are a Reprise session's, crashed or running: they are not the other
 /// desktop's to get back.
 fn replaced(manager: &[(String, String)]) -> Option<Vec<(String, String)>> {
-    if manager
-        .iter()
-        .any(|(k, _)| k == reprisefs::sysinfo::VERSION_ENV)
-    {
+    if manager.iter().any(|(k, _)| k == reprisefs::sysinfo::VERSION_ENV) {
         return None;
     }
     let exported = exported_names();
-    Some(
-        (manager.iter())
-            .filter(|(k, _)| exported.contains(&k.as_str()))
-            .cloned()
-            .collect(),
-    )
+    Some((manager.iter()).filter(|(k, _)| exported.contains(&k.as_str())).cloned().collect())
 }
 
 /// None when it does not answer, and in a test build.
@@ -1280,11 +1200,7 @@ pub fn end_commands(env: &SessionEnv, end_processes: bool, beside: &Beside) -> V
         && !nested
         && let Some(id) = &env.logind_session
     {
-        out.push(vec![
-            "loginctl".into(),
-            "terminate-session".into(),
-            id.clone(),
-        ]);
+        out.push(vec!["loginctl".into(), "terminate-session".into(), id.clone()]);
     }
     out
 }
@@ -1353,14 +1269,7 @@ impl Proc {
             .flatten()
             .collect();
         (!crate::hang::exited(pidfd)).then_some(())?;
-        Some(Proc {
-            pid,
-            comm,
-            uid,
-            cgroup,
-            stat,
-            open,
-        })
+        Some(Proc { pid, comm, uid, cgroup, stat, open })
     }
 }
 
@@ -1387,9 +1296,7 @@ fn parent_in_stat(stat: &str) -> Option<u32> {
 
 /// State Z or X: exited and waiting to be reaped.
 fn stat_exited(stat: &str) -> bool {
-    let state = stat
-        .rsplit_once(')')
-        .and_then(|(_, rest)| rest.split_whitespace().next());
+    let state = stat.rsplit_once(')').and_then(|(_, rest)| rest.split_whitespace().next());
     matches!(state, Some("Z" | "X"))
 }
 
@@ -1434,10 +1341,7 @@ impl Own {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Run<'a> {
     /// `started` is None when its listing does not parse.
-    Session {
-        id: &'a str,
-        started: Option<Started>,
-    },
+    Session { id: &'a str, started: Option<Started> },
     /// Outside every session scope.
     Unscoped(Started),
 }
@@ -1493,10 +1397,7 @@ fn run_of<'a>(p: &'a Proc, own: &Own, online: &[&str]) -> Option<Run<'a>> {
         && !stat_exited(&p.stat)
         && Some(id) != own.session.as_deref()
         && online.contains(&id);
-    counts.then(|| Run::Session {
-        id,
-        started: start_of(p.pid, &p.stat),
-    })
+    counts.then(|| Run::Session { id, started: start_of(p.pid, &p.stat) })
 }
 
 fn runs_elsewhere(
@@ -1575,9 +1476,7 @@ fn running_reprise(sessions: &[&str]) -> HashSet<String> {
     let Ok(dir) = std::fs::read_dir("/proc") else {
         return HashSet::new();
     };
-    let pids = dir
-        .flatten()
-        .filter_map(|e| e.file_name().to_str()?.parse::<u32>().ok());
+    let pids = dir.flatten().filter_map(|e| e.file_name().to_str()?.parse::<u32>().ok());
     pids.filter(|&pid| pid != me)
         .filter_map(|pid| {
             let cgroup = read(&format!("/proc/{pid}/cgroup"));
@@ -1615,9 +1514,7 @@ fn runs_given_way_to(
     if only_own && to != GivesWay::LoginManagerOrOlder {
         return false;
     }
-    runs_elsewhere(own, online, &procs(own), |run| {
-        gives_way_to(to, run, &record_of, own.started)
-    })
+    runs_elsewhere(own, online, &procs(own), |run| gives_way_to(to, run, &record_of, own.started))
 }
 
 /// Only a session's record can say a login manager opened it.
@@ -1651,12 +1548,7 @@ fn started_before(other: Option<Started>, own: Option<Started>) -> bool {
 fn reprise_runs_in_another(own: &Own, counts: impl Fn(&Run) -> bool) -> bool {
     let record = reprisebus::logind::own_user_record();
     let procs = procs_like(std::path::Path::new("/proc"), own);
-    runs_elsewhere(
-        own,
-        &reprisebus::logind::online_sessions(&record),
-        &procs,
-        counts,
-    )
+    runs_elsewhere(own, &reprisebus::logind::online_sessions(&record), &procs, counts)
 }
 
 /// By their `comm`, without `own`.
@@ -1707,20 +1599,13 @@ fn beside_at_end(env: &SessionEnv) -> Beside {
     let (tx, rx) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
         let frontend = crate::takeback::frontend_display();
-        let _ = tx.send((
-            manager_environment(),
-            frontend.as_deref() == Some(display.as_str()),
-        ));
+        let _ = tx.send((manager_environment(), frontend.as_deref() == Some(display.as_str())));
     });
     let (manager, frontend_ours) = rx.recv_timeout(WAIT).unwrap_or_else(|_| {
         log::warn!("the user manager did not answer within {WAIT:?}");
         (None, false)
     });
-    Beside::Desktop(DesktopBeside {
-        manager,
-        replaced: lock(&REPLACED).clone(),
-        frontend_ours,
-    })
+    Beside::Desktop(DesktopBeside { manager, replaced: lock(&REPLACED).clone(), frontend_ours })
 }
 
 /// Only a display manager's session other than reprise-login's, with `end_processes` and not
@@ -1777,8 +1662,7 @@ pub(crate) fn cgroup_tree_procs(dir: &std::path::Path) -> Vec<u32> {
 }
 
 fn within_cgroup(path: &str, scope: &str) -> bool {
-    path.strip_prefix(scope)
-        .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+    path.strip_prefix(scope).is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
 }
 
 /// Sent SIGTERM; held by pidfd so a later SIGKILL cannot reach a reused pid.
@@ -1801,10 +1685,7 @@ impl Leftovers {
                 Some(fd)
             })
             .collect();
-        Self {
-            fds,
-            deadline: std::time::Instant::now() + grace,
-        }
+        Self { fds, deadline: std::time::Instant::now() + grace }
     }
 
     /// Waits for the grace at most, then sends SIGKILL to the rest.
@@ -1817,10 +1698,7 @@ impl Leftovers {
             std::thread::sleep(std::time::Duration::from_millis(20));
         }
         if !self.fds.is_empty() {
-            log::warn!(
-                "killing {} leftover processes that outlived SIGTERM",
-                self.fds.len()
-            );
+            log::warn!("killing {} leftover processes that outlived SIGTERM", self.fds.len());
         }
         for fd in &self.fds {
             let _ = crate::screenrecord::signal(fd, libc::SIGKILL);
@@ -1840,10 +1718,7 @@ fn leftovers(
         kept.push(up);
         at = up;
     }
-    scope
-        .into_iter()
-        .filter(|&p| p > 1 && !kept.contains(&p))
-        .collect()
+    scope.into_iter().filter(|&p| p > 1 && !kept.contains(&p)).collect()
 }
 
 fn parent_of(pid: u32) -> Option<u32> {
@@ -1862,26 +1737,15 @@ pub fn stale_scopes_command(
 ) -> Option<Vec<String>> {
     let others = others.may_run() || env.defers_user_units;
     (end_processes && env.parent.is_empty() && !others && !after_crash).then(|| {
-        [
-            "systemctl",
-            "--user",
-            "--no-block",
-            "stop",
-            reprisefs::scope::PATTERN,
-        ]
-        .map(String::from)
-        .to_vec()
+        ["systemctl", "--user", "--no-block", "stop", reprisefs::scope::PATTERN]
+            .map(String::from)
+            .to_vec()
     })
 }
 
 /// Waited on, so the pattern matches only scopes that existed before.
 pub fn stop_stale_scopes(env: &SessionEnv, end_processes: bool, others: Others, after_crash: bool) {
-    run_waited(Vec::from_iter(stale_scopes_command(
-        env,
-        end_processes,
-        others,
-        after_crash,
-    )));
+    run_waited(Vec::from_iter(stale_scopes_command(env, end_processes, others, after_crash)));
 }
 
 /// By the owner of `org.reprise.Tray`, so ask before this compositor's tray requests it. None
@@ -1889,19 +1753,11 @@ pub fn stop_stale_scopes(env: &SessionEnv, end_processes: bool, others: Others, 
 pub fn another_session_on_bus() -> Option<bool> {
     const TIMEOUT: std::time::Duration = std::time::Duration::from_secs(1);
     let owned = async || -> zbus::Result<bool> {
-        let conn = zbus::connection::Builder::session()
-            .method_timeout(TIMEOUT)
-            .build()
-            .await?;
+        let conn = zbus::connection::Builder::session().method_timeout(TIMEOUT).build().await?;
         let name = zbus::names::BusName::try_from(reprisebus::tray::NAME)?;
-        Ok(zbus::fdo::DBusProxy::new(&conn)
-            .await?
-            .name_has_owner(name)
-            .await?)
+        Ok(zbus::fdo::DBusProxy::new(&conn).await?.name_has_owner(name).await?)
     };
-    zbus::block_on(owned())
-        .inspect_err(|e| log::debug!("{}: {e}", reprisebus::tray::NAME))
-        .ok()
+    zbus::block_on(owned()).inspect_err(|e| log::debug!("{}: {e}", reprisebus::tray::NAME)).ok()
 }
 
 /// The user's other Reprise sessions, as a start found them.
@@ -1976,13 +1832,7 @@ pub struct Launch {
 impl Launch {
     /// No token: the first window takes the keyboard only until the user turns.
     pub fn bare(turns: u64) -> Launch {
-        Launch {
-            token: None,
-            by_key: false,
-            turns,
-            output: None,
-            tells: None,
-        }
+        Launch { token: None, by_key: false, turns, output: None, tells: None }
     }
 
     /// For a start no user act made, whenever it runs.
@@ -2053,10 +1903,7 @@ pub fn spawn(cmd: &str, env: &SessionEnv, launch: Option<&Launch>) -> bool {
 
 /// In an app scope, as [`spawn_argv_in`].
 pub fn spawn_in(cmd: &str, app: Option<&AppId>, env: &SessionEnv, launch: Option<&Launch>) -> bool {
-    let name = log_name(
-        app,
-        &crate::session::program(cmd).unwrap_or_else(|| "sh".into()),
-    );
+    let name = log_name(app, &crate::session::program(cmd).unwrap_or_else(|| "sh".into()));
     let argv = reprisefs::scope::in_scope(&["/bin/sh", "-c", cmd], AppId::new(&name).as_ref());
     let Some(c) = command_argv(&name, &argv[0], &argv[1..], env, launch) else {
         return false;
@@ -2079,13 +1926,13 @@ pub fn spawn_argv_in<S: AsRef<std::ffi::OsStr> + std::fmt::Debug>(
     env: &SessionEnv,
     launch: Option<&Launch>,
 ) -> std::io::Result<()> {
-    try_spawn_argv_in(argv, scope_app(argv, app).as_ref(), dir, env, launch)
-        .map(drop)
-        .inspect_err(|e| {
+    try_spawn_argv_in(argv, scope_app(argv, app).as_ref(), dir, env, launch).map(drop).inspect_err(
+        |e| {
             let program = argv.first().map(|p| p.as_ref().to_string_lossy());
             // Not the arguments: they may hold text the user typed.
             log::error!("spawn {}: {e}", program.unwrap_or_default());
-        })
+        },
+    )
 }
 
 /// The app whose scope [`spawn_argv_in`] starts `argv` in.
@@ -2242,8 +2089,7 @@ pub fn command_app(cmd: &str, apps: &[reprisefs::apps::AppEntry]) -> Option<AppI
     }
     let named = AppId::new(program)?;
     let entry = reprisefs::apps::entry_for_app_id(apps, &named, |_| true).or_else(|| {
-        apps.iter()
-            .find(|e| crate::session::program(&e.exec_line).as_deref() == Some(program))
+        apps.iter().find(|e| crate::session::program(&e.exec_line).as_deref() == Some(program))
     });
     Some(entry.map_or(named, |e| e.id.app_id()))
 }
@@ -2469,10 +2315,7 @@ fn started(
         }
     };
     #[cfg(test)]
-    if RECORDED
-        .with_borrow_mut(|r| r.as_mut().map(|r| r.push(what.to_string())))
-        .is_some()
-    {
+    if RECORDED.with_borrow_mut(|r| r.as_mut().map(|r| r.push(what.to_string()))).is_some() {
         let pid = RECORDED_PID.get();
         grant(pid);
         return Ok(pid as u32);
@@ -2535,10 +2378,7 @@ fn spawn_detached(
             cstr(&kv)
         })
         .collect::<std::io::Result<Vec<_>>>()?;
-    let dir = c
-        .get_current_dir()
-        .map(|d| cstr(d.as_os_str()))
-        .transpose()?;
+    let dir = c.get_current_dir().map(|d| cstr(d.as_os_str())).transpose()?;
     let ptrs = |v: &[CString]| -> Vec<*mut libc::c_char> {
         (v.iter().map(|s| s.as_ptr().cast_mut()))
             .chain(std::iter::once(std::ptr::null_mut()))
@@ -2568,10 +2408,7 @@ fn spawn_detached(
                 }
             }
             if let Some(dir) = &dir {
-                check(libc::posix_spawn_file_actions_addchdir_np(
-                    &mut actions,
-                    dir.as_ptr(),
-                ))?;
+                check(libc::posix_spawn_file_actions_addchdir_np(&mut actions, dir.as_ptr()))?;
             }
             let mut set: libc::sigset_t = std::mem::zeroed();
             libc::sigemptyset(&mut set);
@@ -2588,14 +2425,7 @@ fn spawn_detached(
                 true => libc::posix_spawn,
                 false => libc::posix_spawnp,
             };
-            check(spawn(
-                &mut pid,
-                program.as_ptr(),
-                &actions,
-                &attr,
-                argv.as_ptr(),
-                envp.as_ptr(),
-            ))
+            check(spawn(&mut pid, program.as_ptr(), &actions, &attr, argv.as_ptr(), envp.as_ptr()))
         })();
         libc::posix_spawn_file_actions_destroy(&mut actions);
         libc::posix_spawnattr_destroy(&mut attr);
@@ -2633,9 +2463,7 @@ pub(crate) fn detach(c: &mut std::process::Command) {
 
 /// Spawned here and not reaped yet.
 pub fn running(pid: u32) -> bool {
-    lock(&CHILDREN)
-        .iter()
-        .any(|&(p, _)| p == pid as libc::pid_t)
+    lock(&CHILDREN).iter().any(|&(p, _)| p == pid as libc::pid_t)
 }
 
 /// Leaves a child spawned elsewhere, and not waited for, to [`reap_children`].
@@ -2719,10 +2547,7 @@ pub fn reap_children() -> Vec<Ended> {
             r if r > 0 => {
                 let end = ended_with(*pid, status);
                 if libc::WIFEXITED(status) && !end.clean {
-                    log::warn!(
-                        "child {pid} ({what:?}) exited with {}",
-                        libc::WEXITSTATUS(status)
-                    );
+                    log::warn!("child {pid} ({what:?}) exited with {}", libc::WEXITSTATUS(status));
                 } else if libc::WIFSIGNALED(status) {
                     log::warn!(
                         "child {pid} ({what:?}) killed by signal {}",
@@ -2736,12 +2561,7 @@ pub fn reap_children() -> Vec<Ended> {
             }
             // ECHILD or similar: nothing left to wait for.
             _ => {
-                ended.push(Ended {
-                    pid: *pid as u32,
-                    clean: false,
-                    code: None,
-                    signal: None,
-                });
+                ended.push(Ended { pid: *pid as u32, clean: false, code: None, signal: None });
                 false
             }
         }
@@ -2765,9 +2585,7 @@ pub fn end_signal_pending() -> bool {
     unsafe {
         let mut set: libc::sigset_t = std::mem::zeroed();
         libc::sigpending(&mut set) == 0
-            && TERM_SIGNALS
-                .iter()
-                .any(|&sig| libc::sigismember(&set, sig) == 1)
+            && TERM_SIGNALS.iter().any(|&sig| libc::sigismember(&set, sig) == 1)
     }
 }
 
@@ -2796,10 +2614,7 @@ mod tests {
 
     use super::*;
 
-    const ALONE: Others = Others {
-        on_bus: Some(false),
-        elsewhere: false,
-    };
+    const ALONE: Others = Others { on_bus: Some(false), elsewhere: false };
     use std::ffi::OsStr;
 
     fn env_of(c: &std::process::Command, key: &str) -> Option<Option<String>> {
@@ -2912,22 +2727,14 @@ mod tests {
             let mut info: libc::siginfo_t = unsafe { std::mem::zeroed() };
             // SAFETY: `info` is a valid out-param; `pid` is this test's child, left unreaped.
             let r = unsafe {
-                libc::waitid(
-                    libc::P_PID,
-                    pid as _,
-                    &mut info,
-                    libc::WEXITED | libc::WNOWAIT,
-                )
+                libc::waitid(libc::P_PID, pid as _, &mut info, libc::WEXITED | libc::WNOWAIT)
             };
             assert_eq!(r, 0, "the child exited before the spawn returned");
             Ok(pid as u32)
         });
         assert_eq!(started.ok(), Some(pid as u32));
         let raised = LISTED_AT_RAISE.take();
-        assert!(
-            raised.len() == 1 && raised[0].contains(&pid),
-            "listed when SIGCHLD went"
-        );
+        assert!(raised.len() == 1 && raised[0].contains(&pid), "listed when SIGCHLD went");
         lock(&CHILDREN).retain(|c| c.0 != pid);
         let mut status = 0;
         // SAFETY: `status` is a valid out-param; a reap in another test may have taken `pid` first.
@@ -2948,29 +2755,17 @@ mod tests {
             libc::raise(libc::SIGINT);
             assert!(end_signal_pending());
             assert!(end_signal_pending(), "still pending");
-            let zero = libc::timespec {
-                tv_sec: 0,
-                tv_nsec: 0,
-            };
-            assert_eq!(
-                libc::sigtimedwait(&set, std::ptr::null_mut(), &zero),
-                libc::SIGINT
-            );
+            let zero = libc::timespec { tv_sec: 0, tv_nsec: 0 };
+            assert_eq!(libc::sigtimedwait(&set, std::ptr::null_mut(), &zero), libc::SIGINT);
             libc::pthread_sigmask(libc::SIG_SETMASK, &old, std::ptr::null_mut());
         }
     }
     #[test]
     fn a_spawned_program_logs_under_its_entry_id_else_its_file_name() {
         let sound: reprisefs::apps::DesktopId = "reprise-sound.desktop".parse().unwrap();
+        assert_eq!(log_name(Some(&sound.app_id()), "/usr/bin/reprise-sound"), "reprise-sound");
         assert_eq!(
-            log_name(Some(&sound.app_id()), "/usr/bin/reprise-sound"),
-            "reprise-sound"
-        );
-        assert_eq!(
-            log_name(
-                Some(&AppId::from_static("org.gnome.Calculator")),
-                "gnome-calculator"
-            ),
+            log_name(Some(&AppId::from_static("org.gnome.Calculator")), "gnome-calculator"),
             "org.gnome.Calculator"
         );
         assert_eq!(log_name(None, "/usr/bin/foot"), "foot");
@@ -2994,10 +2789,7 @@ mod tests {
         assert_eq!(app("'/usr/bin/foot'").as_deref(), Some("foot"));
         let spaced = app("'/srv/my tools/foot'");
         assert_eq!(spaced.as_deref(), Some("foot"), "a folder with a space");
-        assert_eq!(
-            app("firefox https://example.org").as_deref(),
-            Some("firefox")
-        );
+        assert_eq!(app("firefox https://example.org").as_deref(), Some("firefox"));
         assert_eq!(app("sh -c 'foot; foot'"), None);
         assert_eq!(
             app("wine game.exe").as_deref(),
@@ -3009,10 +2801,7 @@ mod tests {
             app("gtk-launch org.deskflow.deskflow").as_deref(),
             Some("org.deskflow.deskflow")
         );
-        assert_eq!(
-            app("/usr/bin/gtk-launch -v foot.desktop /tmp/a").as_deref(),
-            Some("foot")
-        );
+        assert_eq!(app("/usr/bin/gtk-launch -v foot.desktop /tmp/a").as_deref(), Some("foot"));
         assert_eq!(app("gtk-launch missing"), None);
         assert_eq!(
             app("gtk-launch FOOT").as_deref(),
@@ -3037,10 +2826,7 @@ mod tests {
     fn a_login_session_begins_by_publishing_then_restarting_the_session_target() {
         let cmds = begin_commands(&env(None), || false);
         assert_eq!(cmds.len(), 3);
-        assert_eq!(
-            &cmds[0][..2],
-            &argv(&["dbus-update-activation-environment", "--systemd"])[..]
-        );
+        assert_eq!(&cmds[0][..2], &argv(&["dbus-update-activation-environment", "--systemd"])[..]);
         assert!(cmds[0].contains(&"WAYLAND_DISPLAY=wayland-9".to_string()));
         assert_eq!(
             cmds[1],
@@ -3055,18 +2841,10 @@ mod tests {
         );
         assert_eq!(
             cmds[2],
-            argv(&[
-                "systemctl",
-                "--user",
-                "--no-block",
-                "start",
-                "reprise-session.target"
-            ])
+            argv(&["systemctl", "--user", "--no-block", "start", "reprise-session.target"])
         );
-        let nested = SessionEnv {
-            parent: vec![("WAYLAND_DISPLAY", "wayland-0".into())],
-            ..env(None)
-        };
+        let nested =
+            SessionEnv { parent: vec![("WAYLAND_DISPLAY", "wayland-0".into())], ..env(None) };
         assert_eq!(
             begin_commands(&nested, || panic!("a nested run reads no logind")),
             vec![export_argv(&nested)]
@@ -3081,13 +2859,7 @@ mod tests {
             cmds[1..],
             [
                 argv(&["systemctl", "--user", "stop", "reprise-session.target"]),
-                argv(&[
-                    "systemctl",
-                    "--user",
-                    "--no-block",
-                    "start",
-                    "reprise-session.target"
-                ]),
+                argv(&["systemctl", "--user", "--no-block", "start", "reprise-session.target"]),
             ]
         );
     }
@@ -3118,22 +2890,13 @@ mod tests {
         };
         assert!(beside(None, &["1", "2"]), "a local Plasma session");
         assert!(beside(None, &["1", "3"]), "a remote X11 session");
-        assert!(
-            beside(None, &["1", "8"]),
-            "a compositor that set its text login's type"
-        );
+        assert!(beside(None, &["1", "8"]), "a compositor that set its text login's type");
         assert!(!beside(None, &["1"]), "its own session");
         assert!(!beside(None, &["1", "4", "5"]), "ssh and text logins");
         assert!(!beside(None, &["1", "6"]), "a session running Reprise");
-        assert!(
-            !beside(None, &["1", "7"]),
-            "a Reprise session whose compositor is gone"
-        );
+        assert!(!beside(None, &["1", "7"]), "a Reprise session whose compositor is gone");
         assert!(!beside(Some("2"), &["1", "2"]), "the session given way to");
-        assert!(
-            !beside(None, &["1", "9"]),
-            "a session logind has no record of"
-        );
+        assert!(!beside(None, &["1", "9"]), "a session logind has no record of");
         assert_eq!(
             asked.into_inner(),
             ["2", "3", "8", "6"],
@@ -3157,10 +2920,7 @@ mod tests {
         assert_eq!(own_session_id(unit, Some("4"), record), Some("4"));
         assert_eq!(own_session_id(unit, None, record), None);
         let own = own_session_id(unit, Some("2"), record);
-        assert_eq!(
-            own, None,
-            "a Plasma session's id inherited from the user manager"
-        );
+        assert_eq!(own, None, "a Plasma session's id inherited from the user manager");
         assert!(
             other_desktop(own, None, &["2"], record, |_| HashSet::new()),
             "so Plasma still counts as another desktop"
@@ -3171,19 +2931,11 @@ mod tests {
     #[test]
     fn a_session_with_a_locale_publishes_it_and_empties_the_rest() {
         let de = SessionEnv {
-            locale: vec![
-                ("LANG", "de_DE.UTF-8".into()),
-                ("LC_TIME", "C.UTF-8".into()),
-            ],
+            locale: vec![("LANG", "de_DE.UTF-8".into()), ("LC_TIME", "C.UTF-8".into())],
             ..env(None)
         };
         let export = &begin_commands(&de, || false)[0];
-        for set in [
-            "LANG=de_DE.UTF-8",
-            "LC_TIME=C.UTF-8",
-            "LC_NUMERIC=",
-            "LANGUAGE=",
-        ] {
+        for set in ["LANG=de_DE.UTF-8", "LC_TIME=C.UTF-8", "LC_NUMERIC=", "LANGUAGE="] {
             assert!(export.contains(&set.to_string()), "{set}");
         }
         assert!(!export.contains(&"LANG=".to_string()));
@@ -3193,22 +2945,14 @@ mod tests {
         );
         let mut c = std::process::Command::new("true");
         with_session_env(&mut c, &de, None);
-        assert_eq!(
-            env_of(&c, "LC_NUMERIC"),
-            None,
-            "nothing set empty for a child"
-        );
+        assert_eq!(env_of(&c, "LC_NUMERIC"), None, "nothing set empty for a child");
         assert!(
             !end_commands(&de, true, &Beside::Nothing)[0].contains(&"LANG".to_string()),
             "the user manager keeps a locale after the session"
         );
 
         let get = |vars: &'static [(&'static str, &'static str)]| {
-            move |k: &str| {
-                vars.iter()
-                    .find(|(n, _)| *n == k)
-                    .map(|(_, v)| v.to_string())
-            }
+            move |k: &str| vars.iter().find(|(n, _)| *n == k).map(|(_, v)| v.to_string())
         };
         assert_eq!(
             session_locale(get(&[("LANG", "de_DE.UTF-8"), ("PATH", "/bin")])),
@@ -3243,11 +2987,7 @@ mod tests {
             None,
             "already on PATH"
         );
-        assert_eq!(
-            with_user_bin(path("/usr/bin"), bin, false),
-            None,
-            "no folder"
-        );
+        assert_eq!(with_user_bin(path("/usr/bin"), bin, false), None, "no folder");
         assert_eq!(
             with_user_bin(path("/usr/bin"), std::path::Path::new(".local/bin"), true),
             None,
@@ -3335,21 +3075,14 @@ mod tests {
             end_commands(&e, true, &Beside::Nothing).last(),
             Some(&argv(&["loginctl", "terminate-session", "3"]))
         );
-        let nested = SessionEnv {
-            parent: vec![("WAYLAND_DISPLAY", "wayland-0".into())],
-            ..e
-        };
+        let nested = SessionEnv { parent: vec![("WAYLAND_DISPLAY", "wayland-0".into())], ..e };
         assert!(
-            !end_commands(&nested, true, &Beside::Nothing)
-                .iter()
-                .any(|c| c[0] == "loginctl"),
+            !end_commands(&nested, true, &Beside::Nothing).iter().any(|c| c[0] == "loginctl"),
             "a nested run leaves its session's processes alone"
         );
         assert_eq!(leftovers_session(&nested, true), None);
         assert!(
-            !end_commands(&env(None), true, &Beside::Nothing)
-                .iter()
-                .any(|c| c[0] == "loginctl"),
+            !end_commands(&env(None), true, &Beside::Nothing).iter().any(|c| c[0] == "loginctl"),
             "no session, nothing terminated"
         );
     }
@@ -3366,11 +3099,7 @@ mod tests {
         let own = own_session(SESSION_3, 1000, session_3_record(remote));
         assert_eq!(own.as_deref(), Some("3"), "reprise-login's remote session");
         let app = "0::/user.slice/user-1000.slice/user@1000.service/app.slice/x.scope\n";
-        assert_eq!(
-            own_session(app, 1000, |_| unreachable!()),
-            None,
-            "no session"
-        );
+        assert_eq!(own_session(app, 1000, |_| unreachable!()), None, "no session");
     }
 
     /// logind's record of a text login stays typed "tty" under the "login" service, even when a
@@ -3399,22 +3128,14 @@ mod tests {
     /// The display manager's helper sits in the session's scope and must see the compositor exit.
     #[test]
     fn another_display_managers_session_ends_its_leftovers_and_is_not_terminated() {
-        let sddm = SessionEnv {
-            logind_session: Some("3".into()),
-            ..env(None)
-        };
+        let sddm = SessionEnv { logind_session: Some("3".into()), ..env(None) };
         assert!(
-            !end_commands(&sddm, true, &Beside::Nothing)
-                .iter()
-                .any(|c| c[0] == "loginctl"),
+            !end_commands(&sddm, true, &Beside::Nothing).iter().any(|c| c[0] == "loginctl"),
             "the session is not terminated"
         );
         assert_eq!(leftovers_session(&sddm, true), Some("3"));
         assert_eq!(leftovers_session(&sddm, false), None, "end_processes off");
-        let login = SessionEnv {
-            reprise_login: true,
-            ..sddm
-        };
+        let login = SessionEnv { reprise_login: true, ..sddm };
         assert_eq!(leftovers_session(&login, true), None, "reprise-login");
         assert_eq!(leftovers_session(&env(None), true), None, "a TTY start");
     }
@@ -3431,10 +3152,7 @@ mod tests {
             _ => None,
         };
         assert_eq!(leftovers([0, 1, 10, 20, 30, 40], 20, parent), vec![30, 40]);
-        assert_eq!(
-            parent_of(std::process::id()),
-            Some(std::os::unix::process::parent_id())
-        );
+        assert_eq!(parent_of(std::process::id()), Some(std::os::unix::process::parent_id()));
     }
 
     fn sleeper(ignores_term: bool) -> std::process::Child {
@@ -3507,28 +3225,19 @@ mod tests {
         let _ = below.kill();
         let _ = below.wait();
         assert_eq!(ended, Some(libc::SIGTERM));
-        assert!(!within_cgroup(
-            "/u.slice/session-3.scope2",
-            "/u.slice/session-3.scope"
-        ));
+        assert!(!within_cgroup("/u.slice/session-3.scope2", "/u.slice/session-3.scope"));
     }
 
     #[test]
     fn the_sweep_reads_every_cgroup_below_the_session_scope() {
         let path = "/user.slice/user-1000.slice/session-3.scope/payload";
-        assert_eq!(
-            session_scope(path),
-            Some("/user.slice/user-1000.slice/session-3.scope")
-        );
+        assert_eq!(session_scope(path), Some("/user.slice/user-1000.slice/session-3.scope"));
         let app = "/user.slice/user-1000.slice/user@1000.service/app.slice/x.scope";
         assert_eq!(session_scope(app), None);
         let root = std::env::temp_dir().join(format!("reprise-cgroup-tree-{}", std::process::id()));
-        for (dir, procs) in [
-            ("", "10\n"),
-            ("payload", "20\n"),
-            ("sibling", "30\n31\n"),
-            ("sibling/deeper", "40\n"),
-        ] {
+        for (dir, procs) in
+            [("", "10\n"), ("payload", "20\n"), ("sibling", "30\n31\n"), ("sibling/deeper", "40\n")]
+        {
             let at = root.join(dir);
             std::fs::create_dir_all(&at).unwrap();
             std::fs::write(at.join("cgroup.procs"), procs).unwrap();
@@ -3541,10 +3250,7 @@ mod tests {
 
     #[test]
     fn without_end_processes_the_app_scopes_and_session_outlive_the_end() {
-        let e = SessionEnv {
-            logind_session: Some("3".into()),
-            ..env(None)
-        };
+        let e = SessionEnv { logind_session: Some("3".into()), ..env(None) };
         let cmds = end_commands(&e, false, &Beside::Nothing);
         assert!(!cmds.iter().any(|c| c[0] == "loginctl"));
         assert_eq!(
@@ -3567,18 +3273,10 @@ mod tests {
     fn a_session_starts_by_stopping_app_scopes_left_by_the_last() {
         assert_eq!(
             stale_scopes_command(&env(None), true, ALONE, false),
-            Some(argv(&[
-                "systemctl",
-                "--user",
-                "--no-block",
-                "stop",
-                "app-reprise-*.scope",
-            ]))
+            Some(argv(&["systemctl", "--user", "--no-block", "stop", "app-reprise-*.scope",]))
         );
-        let nested = SessionEnv {
-            parent: vec![("WAYLAND_DISPLAY", "wayland-0".into())],
-            ..env(None)
-        };
+        let nested =
+            SessionEnv { parent: vec![("WAYLAND_DISPLAY", "wayland-0".into())], ..env(None) };
         assert_eq!(stale_scopes_command(&nested, true, ALONE, false), None);
         assert!(
             !end_commands(&nested, true, &Beside::Nothing)
@@ -3589,10 +3287,7 @@ mod tests {
 
     #[test]
     fn a_text_login_beside_another_reprise_session_publishes_and_restarts_nothing() {
-        let e = SessionEnv {
-            defers_user_units: true,
-            ..env(None)
-        };
+        let e = SessionEnv { defers_user_units: true, ..env(None) };
         assert_eq!(
             begin_commands(&e, || panic!("a deferring session reads no logind")),
             Vec::<Vec<String>>::new()
@@ -3603,41 +3298,22 @@ mod tests {
     fn a_text_login_stops_publishing_once_a_login_managers_reprise_session_runs() {
         user_manager_calls();
         let publishes = |e: &SessionEnv, taken_over: bool| {
-            publish(e, export_argv(e), |to| {
-                taken_over && to == GivesWay::LoginManager
-            });
+            publish(e, export_argv(e), |to| taken_over && to == GivesWay::LoginManager);
             user_manager_calls() == [export_argv(e)]
         };
         let tty = env(None);
         assert!(publishes(&tty, false), "alone, a text login publishes");
-        assert!(
-            !publishes(&tty, true),
-            "taken over, it leaves the variables"
-        );
-        let dm = SessionEnv {
-            logind_session: Some("7".into()),
-            ..env(None)
-        };
-        assert!(
-            publishes(&dm, true),
-            "a login manager's session publishes beside an older one"
-        );
-        publish(&dm, export_argv(&dm), |to| {
-            to == GivesWay::NewerLoginManager
-        });
+        assert!(!publishes(&tty, true), "taken over, it leaves the variables");
+        let dm = SessionEnv { logind_session: Some("7".into()), ..env(None) };
+        assert!(publishes(&dm, true), "a login manager's session publishes beside an older one");
+        publish(&dm, export_argv(&dm), |to| to == GivesWay::NewerLoginManager);
         assert!(
             user_manager_calls().is_empty(),
             "a newer login manager's session owns the variables"
         );
         let parent = vec![("WAYLAND_DISPLAY", "wayland-0".into())];
-        let nested_tty = SessionEnv {
-            parent: parent.clone(),
-            ..tty
-        };
-        assert!(
-            publishes(&nested_tty, false),
-            "alone, a nested run publishes"
-        );
+        let nested_tty = SessionEnv { parent: parent.clone(), ..tty };
+        assert!(publishes(&nested_tty, false), "alone, a nested run publishes");
         assert!(
             !publishes(&nested_tty, true),
             "nested in a text login, it gives way as that text login would"
@@ -3658,10 +3334,7 @@ mod tests {
         };
         let guarded: [(&str, &[&str]); 9] = [
             ("systemctl", &["--user", "unset-environment", "DISPLAY"]),
-            (
-                "/usr/bin/dbus-update-activation-environment",
-                &["--systemd"],
-            ),
+            ("/usr/bin/dbus-update-activation-environment", &["--systemd"]),
             ("loginctl", &["terminate-session", "7"]),
             ("sh", &["-c", "true && systemctl --user daemon-reload"]),
             ("env", &["FOO=1", "systemctl", "--user", "start", "x"]),
@@ -3701,10 +3374,7 @@ mod tests {
         unpublish_x11(&e);
         run_to_end(&argv(&["systemctl", "--user", "daemon-reload"]));
         end_session_env(&e, false);
-        let mut expected = vec![
-            unset_x11_argv(),
-            argv(&["systemctl", "--user", "daemon-reload"]),
-        ];
+        let mut expected = vec![unset_x11_argv(), argv(&["systemctl", "--user", "daemon-reload"])];
         expected.extend(end_commands(&e, false, &beside_at_end(&e)));
         assert_eq!(user_manager_calls(), expected);
     }
@@ -3720,41 +3390,20 @@ mod tests {
         assert_eq!(
             end_commands(&dm, true, &Beside::Reprise),
             vec![
-                argv(&[
-                    "systemctl",
-                    "--user",
-                    "--no-block",
-                    "stop",
-                    "app-reprise-*-s7x*.scope"
-                ]),
+                argv(&["systemctl", "--user", "--no-block", "stop", "app-reprise-*-s7x*.scope"]),
                 argv(&["loginctl", "terminate-session", "7"]),
             ]
         );
-        let tty = SessionEnv {
-            session_id: Some("9".into()),
-            defers_user_units: true,
-            ..env(None)
-        };
+        let tty = SessionEnv { session_id: Some("9".into()), defers_user_units: true, ..env(None) };
         assert_eq!(
             end_commands(&tty, true, &Beside::Reprise),
-            vec![argv(&[
-                "systemctl",
-                "--user",
-                "--no-block",
-                "stop",
-                "app-reprise-*-s9x*.scope"
-            ])]
+            vec![argv(&["systemctl", "--user", "--no-block", "stop", "app-reprise-*-s9x*.scope"])]
         );
-        assert_eq!(
-            end_commands(&tty, false, &Beside::Reprise),
-            Vec::<Vec<String>>::new()
-        );
+        assert_eq!(end_commands(&tty, false, &Beside::Reprise), Vec::<Vec<String>>::new());
     }
 
     fn owned_vars(v: &[(&str, &str)]) -> Vec<(String, String)> {
-        v.iter()
-            .map(|(k, v)| (k.to_string(), v.to_string()))
-            .collect()
+        v.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect()
     }
 
     /// The frontend stays unless it runs with this session's display.
@@ -3804,19 +3453,12 @@ mod tests {
                 set,
                 unset,
                 argv(
-                    &[
-                        &stop[..],
-                        &session_units,
-                        &["xdg-desktop-portal.service", scopes]
-                    ]
-                    .concat()
+                    &[&stop[..], &session_units, &["xdg-desktop-portal.service", scopes]].concat()
                 ),
             ]
         );
-        let nested = SessionEnv {
-            parent: vec![("WAYLAND_DISPLAY", "wayland-0".into())],
-            ..env(None)
-        };
+        let nested =
+            SessionEnv { parent: vec![("WAYLAND_DISPLAY", "wayland-0".into())], ..env(None) };
         assert_eq!(
             end_commands(&nested, true, &desktop(true)),
             end_commands(&nested, true, &Beside::Nothing),
@@ -3840,11 +3482,7 @@ mod tests {
                 ("QT_QPA_PLATFORMTHEME", "kde"),
             ]))
         );
-        let reprise = [
-            desktop,
-            owned_vars(&[(reprisefs::sysinfo::VERSION_ENV, "1")]),
-        ]
-        .concat();
+        let reprise = [desktop, owned_vars(&[(reprisefs::sysinfo::VERSION_ENV, "1")])].concat();
         assert_eq!(replaced(&reprise), None);
     }
 
@@ -3909,16 +3547,11 @@ mod tests {
     #[test]
     fn a_session_ending_beside_a_silent_manager_with_nothing_saved_unsets_only_its_own() {
         let e = env(None);
-        let beside = Beside::Desktop(DesktopBeside {
-            manager: None,
-            replaced: None,
-            frontend_ours: false,
-        });
+        let beside =
+            Beside::Desktop(DesktopBeside { manager: None, replaced: None, frontend_ours: false });
         let mut unset = argv(&["systemctl", "--user", "unset-environment"]);
         unset.extend(
-            (owned_names(&e).into_iter())
-                .filter(|k| k.starts_with("REPRISE_"))
-                .map(String::from),
+            (owned_names(&e).into_iter()).filter(|k| k.starts_with("REPRISE_")).map(String::from),
         );
         assert_eq!(end_commands(&e, false, &beside), vec![unset, stop_beside()]);
     }
@@ -4010,10 +3643,7 @@ mod tests {
             cgroup: cgroup.into(),
             stat: stat(pid, "S", ticks),
             open: vec![
-                Open {
-                    path: "/dev/dri/card0".into(),
-                    id: None,
-                },
+                Open { path: "/dev/dri/card0".into(), id: None },
                 display_lock(pid, lock_id(pid)),
             ],
         }
@@ -4024,10 +3654,7 @@ mod tests {
     }
 
     fn display_lock(n: u32, id: FileId) -> Open {
-        Open {
-            path: format!("{RUNTIME}/wayland-{n}.lock").into(),
-            id: Some(id),
-        }
+        Open { path: format!("{RUNTIME}/wayland-{n}.lock").into(), id: Some(id) }
     }
 
     /// Outside a session it launches into session 2's scopes, whose `XDG_SESSION_ID` it inherited.
@@ -4073,23 +3700,12 @@ mod tests {
         let own = own_of(&compositor(1, &in_session("8"), 10));
         let runs = |p: Proc| runs_elsewhere(&own, &["3", "8"], &[p], |_| true);
         assert!(runs(compositor(2, &in_session("3"), 10)));
-        assert!(
-            !runs(compositor(2, &in_session("8"), 10)),
-            "its own session"
-        );
-        assert!(
-            !runs(compositor(2, &in_session("5"), 10)),
-            "a session that is closing"
-        );
-        let portal = Proc {
-            comm: "reprise-portal\n".into(),
-            ..compositor(2, &in_session("3"), 10)
-        };
+        assert!(!runs(compositor(2, &in_session("8"), 10)), "its own session");
+        assert!(!runs(compositor(2, &in_session("5"), 10)), "a session that is closing");
+        let portal =
+            Proc { comm: "reprise-portal\n".into(), ..compositor(2, &in_session("3"), 10) };
         assert!(!runs(portal), "another program");
-        let zombie = Proc {
-            stat: stat(2, "Z", 10),
-            ..compositor(2, &in_session("3"), 10)
-        };
+        let zombie = Proc { stat: stat(2, "Z", 10), ..compositor(2, &in_session("3"), 10) };
         assert!(!runs(zombie), "a compositor that exited");
     }
 
@@ -4099,20 +3715,14 @@ mod tests {
         let runs = |p: Proc| runs_elsewhere(&own, &ONLINE, &[p], |_| true);
         let unscoped = || compositor(2, KONSOLE, 10);
         assert!(runs(unscoped()));
-        assert!(
-            runs(compositor(2, &launched_from("5"), 10)),
-            "launched from another session"
-        );
+        assert!(runs(compositor(2, &launched_from("5"), 10)), "launched from another session");
         assert!(
             !runs(compositor(2, &launched_from("3"), 10)),
             "launched from this session, whose end stops it"
         );
         let greeter = Proc {
             uid: 967,
-            open: vec![Open {
-                path: "/run/user/967/wayland-2.lock".into(),
-                id: Some((40, 9672)),
-            }],
+            open: vec![Open { path: "/run/user/967/wayland-2.lock".into(), id: Some((40, 9672)) }],
             ..unscoped()
         };
         assert!(!runs(greeter), "the login screen's compositor");
@@ -4120,10 +3730,7 @@ mod tests {
             stat: stat(2, "S", 10).replacen(" 9999 ", " 1 ", 1),
             ..compositor(2, KONSOLE, 10)
         };
-        let own_unscoped = Own {
-            session: None,
-            ..own.clone()
-        };
+        let own_unscoped = Own { session: None, ..own.clone() };
         assert_eq!(parent_in_stat(&fork.stat), Some(1));
         assert!(
             !runs_elsewhere(&own_unscoped, &ONLINE, &[fork], |_| true),
@@ -4132,48 +3739,22 @@ mod tests {
         for open in [
             Vec::new(),
             vec![display_lock(2, (41, 2))],
-            vec![Open {
-                path: format!("{RUNTIME}/wayland-2.lock").into(),
-                id: None,
-            }],
+            vec![Open { path: format!("{RUNTIME}/wayland-2.lock").into(), id: None }],
         ] {
-            let test = Proc {
-                open: open.clone(),
-                ..unscoped()
-            };
+            let test = Proc { open: open.clone(), ..unscoped() };
             assert!(!runs(test), "no display lock of the user: {open:?}");
         }
-        let other_name = Proc {
-            open: vec![display_lock(9, lock_id(2))],
-            ..unscoped()
-        };
+        let other_name = Proc { open: vec![display_lock(9, lock_id(2))], ..unscoped() };
         assert!(runs(other_name), "the lock is told by its identity");
-        let zombie = Proc {
-            stat: stat(2, "Z", 10),
-            ..unscoped()
-        };
+        let zombie = Proc { stat: stat(2, "Z", 10), ..unscoped() };
         assert!(!runs(zombie), "a compositor that exited");
-        let renamed = Proc {
-            comm: "reprise-test\n".into(),
-            ..unscoped()
-        };
+        let renamed = Proc { comm: "reprise-test\n".into(), ..unscoped() };
         assert!(!runs(renamed), "another program");
-        let unparsed = Proc {
-            stat: "2 (reprise) S".into(),
-            ..unscoped()
-        };
+        let unparsed = Proc { stat: "2 (reprise) S".into(), ..unscoped() };
         assert!(!runs(unparsed), "a start time that does not parse");
-        assert!(
-            !runs_elsewhere(&own_of(&unscoped()), &ONLINE, &[unscoped()], |_| true),
-            "itself"
-        );
-        let no_locks = Own {
-            locks: Vec::new(),
-            ..own.clone()
-        };
-        assert!(!runs_elsewhere(&no_locks, &ONLINE, &[unscoped()], |_| {
-            true
-        }));
+        assert!(!runs_elsewhere(&own_of(&unscoped()), &ONLINE, &[unscoped()], |_| true), "itself");
+        let no_locks = Own { locks: Vec::new(), ..own.clone() };
+        assert!(!runs_elsewhere(&no_locks, &ONLINE, &[unscoped()], |_| { true }));
     }
 
     #[test]
@@ -4181,12 +3762,7 @@ mod tests {
         use std::os::unix::fs::MetadataExt;
         let dir = crate::harness::scratch().join("display-locks");
         std::fs::create_dir_all(&dir).unwrap();
-        for f in [
-            "wayland-1.lock",
-            "wayland-1",
-            "wayland-x.lock",
-            "settings.lock",
-        ] {
+        for f in ["wayland-1.lock", "wayland-1", "wayland-x.lock", "settings.lock"] {
             std::fs::write(dir.join(f), "").unwrap();
         }
         let m = std::fs::metadata(dir.join("wayland-1.lock")).unwrap();
@@ -4236,10 +3812,7 @@ mod tests {
         let unit = "reprise-headless.service";
         assert!(found(&fake_proc("walk-host", unit, &real)));
         let copy = private.join("wayland-1.lock");
-        assert!(
-            !found(&fake_proc("walk-copy", unit, &copy)),
-            "a private copy of the lock's path"
-        );
+        assert!(!found(&fake_proc("walk-copy", unit, &copy)), "a private copy of the lock's path");
         let flatpak = "app-flatpak-org.example.App-4242.scope";
         let sandboxed = fake_proc("walk-flatpak", flatpak, &real);
         let pid = std::process::id();
@@ -4253,13 +3826,7 @@ mod tests {
     #[test]
     fn a_start_time_is_field_22_of_the_stat_listing() {
         let listing = stat(7, "S", 4242).replace("(reprise)", "(a) S (b)");
-        assert_eq!(
-            start_of(7, &listing),
-            Some(Started {
-                ticks: 4242,
-                pid: 7
-            })
-        );
+        assert_eq!(start_of(7, &listing), Some(Started { ticks: 4242, pid: 7 }));
         assert!(!stat_exited(&listing));
         assert!(stat_exited(&stat(7, "X", 1)));
         assert_eq!(start_of(7, "7 (reprise) S 1"), None);
@@ -4284,13 +3851,9 @@ mod tests {
                     ..env(None)
                 },
             ),
-            Kind::TextLogin => (
-                in_session("5"),
-                SessionEnv {
-                    session_id: Some("5".into()),
-                    ..env(None)
-                },
-            ),
+            Kind::TextLogin => {
+                (in_session("5"), SessionEnv { session_id: Some("5".into()), ..env(None) })
+            }
             Kind::LoginManager => (
                 in_session("3"),
                 SessionEnv {
@@ -4305,11 +3868,7 @@ mod tests {
 
     /// With another Reprise run beside it or none.
     fn end_of(env: &SessionEnv, beside_reprise: bool) -> Vec<String> {
-        let beside = if beside_reprise {
-            Beside::Reprise
-        } else {
-            Beside::Nothing
-        };
+        let beside = if beside_reprise { Beside::Reprise } else { Beside::Nothing };
         end_commands(env, true, &beside).concat()
     }
 
@@ -4334,19 +3893,14 @@ mod tests {
                     && !first
                     && sees(p, std::slice::from_ref(if p.pid == 100 { &o } else { &u }))
             };
-            let published = match (
-                defers(&u, &u_env, unscoped_first),
-                defers(&o, &o_env, !unscoped_first),
-            ) {
-                (false, false) => "both",
-                (false, true) => "unscoped",
-                (true, false) => "other",
-                (true, true) => "neither",
-            };
-            assert_eq!(
-                published, publishes,
-                "{kind:?} unscoped first: {unscoped_first}"
-            );
+            let published =
+                match (defers(&u, &u_env, unscoped_first), defers(&o, &o_env, !unscoped_first)) {
+                    (false, false) => "both",
+                    (false, true) => "unscoped",
+                    (true, false) => "other",
+                    (true, true) => "neither",
+                };
+            assert_eq!(published, publishes, "{kind:?} unscoped first: {unscoped_first}");
             let owns = match (gives_way(&u, &o), gives_way(&o, &u)) {
                 (false, true) => "unscoped",
                 (true, false) => "other",
@@ -4368,11 +3922,8 @@ mod tests {
                 }
                 assert!(!sees(last, &[]), "{case}");
                 let end = end_of(last_env, false);
-                let undone = if last_env.parent.is_empty() {
-                    SESSION_TARGET
-                } else {
-                    "set-environment"
-                };
+                let undone =
+                    if last_env.parent.is_empty() { SESSION_TARGET } else { "set-environment" };
                 assert!(end.iter().any(|a| a == undone), "{case}: {end:?}");
             }
         }
@@ -4457,10 +4008,7 @@ mod tests {
                 };
                 let takes_over = !theirs.is_text_login();
                 for ticks in [100, 300] {
-                    let run = Run::Session {
-                        id: "3",
-                        started: Some(Started { ticks, pid: 3 }),
-                    };
+                    let run = Run::Session { id: "3", started: Some(Started { ticks, pid: 3 }) };
                     let older = ticks < 200;
                     let record_of = |_: &str| record.to_string();
                     assert_eq!(
@@ -4484,24 +4032,9 @@ mod tests {
         }
         let unscoped = Run::Unscoped(Started { ticks: 100, pid: 3 });
         let no_record = |_: &str| unreachable!("an unscoped run has no session record");
-        assert!(!gives_way_to(
-            GivesWay::LoginManager,
-            &unscoped,
-            no_record,
-            own
-        ));
-        assert!(gives_way_to(
-            GivesWay::LoginManagerOrOlder,
-            &unscoped,
-            no_record,
-            own
-        ));
-        assert!(!gives_way_to(
-            GivesWay::NewerLoginManager,
-            &unscoped,
-            no_record,
-            own
-        ));
+        assert!(!gives_way_to(GivesWay::LoginManager, &unscoped, no_record, own));
+        assert!(gives_way_to(GivesWay::LoginManagerOrOlder, &unscoped, no_record, own));
+        assert!(!gives_way_to(GivesWay::NewerLoginManager, &unscoped, no_record, own));
     }
 
     #[test]
@@ -4533,10 +4066,7 @@ mod tests {
 
     #[test]
     fn taking_back_unsets_what_another_session_published_and_this_one_does_not() {
-        let tty = SessionEnv {
-            login: vec![("XDG_SEAT", "seat0".into())],
-            ..SessionEnv::default()
-        };
+        let tty = SessionEnv { login: vec![("XDG_SEAT", "seat0".into())], ..SessionEnv::default() };
         assert_eq!(
             unset_unpublished(&tty),
             Some(argv(&[
@@ -4571,10 +4101,7 @@ mod tests {
         assert_eq!(cmds.len(), 2, "{cmds:?}");
         assert!(cmds[0].iter().any(|a| a == "DISPLAY"), "{:?}", cmds[0]);
         assert_eq!(cmds[1], export_argv(&env));
-        assert_eq!(
-            cmds[1][..2],
-            argv(&["dbus-update-activation-environment", "--systemd"])[..]
-        );
+        assert_eq!(cmds[1][..2], argv(&["dbus-update-activation-environment", "--systemd"])[..]);
         for set in ["WAYLAND_DISPLAY=wayland-1", "XDG_CURRENT_DESKTOP=Reprise"] {
             assert!(cmds[1].iter().any(|a| a == set), "{set}: {:?}", cmds[1]);
         }
@@ -4610,10 +4137,7 @@ mod tests {
 
     #[test]
     fn a_deferring_session_leaves_the_scopes_running() {
-        let e = SessionEnv {
-            defers_user_units: true,
-            ..env(None)
-        };
+        let e = SessionEnv { defers_user_units: true, ..env(None) };
         assert_eq!(stale_scopes_command(&e, true, ALONE, false), None);
     }
 
@@ -4647,10 +4171,7 @@ mod tests {
     }
 
     fn users(sockets: &[&'static str]) -> FakeDisplays {
-        FakeDisplays {
-            user: sockets.to_vec(),
-            ..FakeDisplays::default()
-        }
+        FakeDisplays { user: sockets.to_vec(), ..FakeDisplays::default() }
     }
 
     /// With `XDG_RUNTIME_DIR` as /run/user/1000.
@@ -4658,11 +4179,7 @@ mod tests {
         move |k: &str| {
             (k == "XDG_RUNTIME_DIR")
                 .then(|| "/run/user/1000".to_string())
-                .or_else(|| {
-                    set.iter()
-                        .find(|(n, _)| *n == k)
-                        .map(|(_, v)| v.to_string())
-                })
+                .or_else(|| set.iter().find(|(n, _)| *n == k).map(|(_, v)| v.to_string()))
         }
     }
 
@@ -4670,10 +4187,7 @@ mod tests {
     #[test]
     fn a_nested_session_ends_by_restoring_its_parent() {
         let parent = parent_session(
-            vars(&[
-                ("WAYLAND_DISPLAY", "wayland-0"),
-                ("XDG_CURRENT_DESKTOP", "KDE"),
-            ]),
+            vars(&[("WAYLAND_DISPLAY", "wayland-0"), ("XDG_CURRENT_DESKTOP", "KDE")]),
             "wayland-1",
             &users(&["/run/user/1000/wayland-0"]),
         );
@@ -4684,10 +4198,7 @@ mod tests {
                 ("XDG_CURRENT_DESKTOP", "KDE".to_string()),
             ]
         );
-        let e = SessionEnv {
-            parent,
-            ..env(None)
-        };
+        let e = SessionEnv { parent, ..env(None) };
         let cmds = end_commands(&e, true, &Beside::Nothing);
         assert_eq!(
             cmds[0],
@@ -4699,21 +4210,12 @@ mod tests {
                 "XDG_CURRENT_DESKTOP=KDE",
             ])
         );
-        assert_eq!(
-            &cmds[1][..3],
-            &argv(&["systemctl", "--user", "unset-environment"])[..]
-        );
+        assert_eq!(&cmds[1][..3], &argv(&["systemctl", "--user", "unset-environment"])[..]);
         assert!(!cmds[1].contains(&"WAYLAND_DISPLAY".to_string()));
         assert!(cmds[1].contains(&"XDG_SESSION_TYPE".to_string()));
         assert_eq!(
             cmds[2],
-            argv(&[
-                "systemctl",
-                "--user",
-                "--no-block",
-                "stop",
-                "reprise-portal.service"
-            ])
+            argv(&["systemctl", "--user", "--no-block", "stop", "reprise-portal.service"])
         );
     }
 
@@ -4737,34 +4239,16 @@ mod tests {
             !nested(&[("WAYLAND_DISPLAY", "wayland-0")], users(&[])),
             "a profile's WAYLAND_DISPLAY of a gone compositor"
         );
-        assert!(nested(
-            &[("WAYLAND_DISPLAY", "wayland-0")],
-            users(&["/run/user/1000/wayland-0"])
-        ));
+        assert!(nested(&[("WAYLAND_DISPLAY", "wayland-0")], users(&["/run/user/1000/wayland-0"])));
         let own = users(&["/run/user/1000/wayland-1"]);
-        assert!(
-            !nested(&[("WAYLAND_DISPLAY", "wayland-1")], own),
-            "this compositor's own socket"
-        );
+        assert!(!nested(&[("WAYLAND_DISPLAY", "wayland-1")], own), "this compositor's own socket");
         let own = users(&["/run/user/1000/wayland-1"]);
-        assert!(!nested(
-            &[("WAYLAND_DISPLAY", "/run/user/1000/wayland-1")],
-            own
-        ));
+        assert!(!nested(&[("WAYLAND_DISPLAY", "/run/user/1000/wayland-1")], own));
         assert!(
-            nested(
-                &[("WAYLAND_DISPLAY", "wayland-0"), ("DISPLAY", ":0")],
-                users(&[x0])
-            ),
+            nested(&[("WAYLAND_DISPLAY", "wayland-0"), ("DISPLAY", ":0")], users(&[x0])),
             "either display being live is enough"
         );
-        assert!(display_live(
-            "WAYLAND_DISPLAY",
-            "wayland-0",
-            None,
-            "wayland-1",
-            &users(&[])
-        ));
+        assert!(display_live("WAYLAND_DISPLAY", "wayland-0", None, "wayland-1", &users(&[])));
     }
 
     /// A display manager's X server runs as root.
@@ -4780,10 +4264,7 @@ mod tests {
         };
         assert!(nested(root(&[0])), "the user's X11 desktop on :0");
         assert!(!nested(root(&[])), "the login screen's X server");
-        assert!(
-            !nested(root(&[1])),
-            "a session of the user's on another display"
-        );
+        assert!(!nested(root(&[1])), "a session of the user's on another display");
         let other = FakeDisplays {
             other: vec!["/tmp/.X11-unix/X0"],
             x_sessions: vec![0],
@@ -4809,14 +4290,8 @@ mod tests {
             "a Wayland session the display manager recorded :0 for"
         );
         assert!(!x11_session_on(0, &["3"], records), "a text login");
-        assert!(
-            !x11_session_on(0, &["2", "3", "4"], records),
-            "an X11 session on :1"
-        );
-        assert!(
-            x11_session_on(0, &["2", "5"], records),
-            "the X11 desktop on :0"
-        );
+        assert!(!x11_session_on(0, &["2", "3", "4"], records), "an X11 session on :1");
+        assert!(x11_session_on(0, &["2", "5"], records), "the X11 desktop on :0");
         assert!(!x11_session_on(0, &["9"], records), "an unreadable record");
     }
 
@@ -4856,23 +4331,13 @@ mod tests {
     #[test]
     fn a_parent_is_live_only_through_its_display_variables() {
         let runtime = Some(std::path::Path::new("/run/user/1000"));
-        let nested = |parent: Vec<(&'static str, String)>| SessionEnv {
-            parent,
-            ..env(Some(":1"))
-        };
+        let nested = |parent: Vec<(&'static str, String)>| SessionEnv { parent, ..env(Some(":1")) };
         let gone = nested(vec![
             ("WAYLAND_DISPLAY", "wayland-5".into()),
             ("XDG_CURRENT_DESKTOP", "ubuntu:GNOME".into()),
         ]);
-        assert!(
-            !parent_live_in(&gone, runtime, &users(&[])),
-            "XDG_CURRENT_DESKTOP is no display"
-        );
-        assert!(parent_live_in(
-            &gone,
-            runtime,
-            &users(&["/run/user/1000/wayland-5"])
-        ));
+        assert!(!parent_live_in(&gone, runtime, &users(&[])), "XDG_CURRENT_DESKTOP is no display");
+        assert!(parent_live_in(&gone, runtime, &users(&["/run/user/1000/wayland-5"])));
         for own in [":1", "unix:1", ":1.0"] {
             let e = nested(vec![("DISPLAY", own.into())]);
             assert!(
@@ -4886,22 +4351,12 @@ mod tests {
 
     #[test]
     fn a_nested_run_that_took_the_target_ends_as_a_top_level_session() {
-        let nested = SessionEnv {
-            parent: vec![("WAYLAND_DISPLAY", "wayland-5".into())],
-            ..env(None)
-        };
-        let took = SessionEnv {
-            took_target: true,
-            ..nested.clone()
-        };
-        assert_eq!(
-            begin_commands(&took, || false),
-            begin_commands(&env(None), || false)
-        );
+        let nested =
+            SessionEnv { parent: vec![("WAYLAND_DISPLAY", "wayland-5".into())], ..env(None) };
+        let took = SessionEnv { took_target: true, ..nested.clone() };
+        assert_eq!(begin_commands(&took, || false), begin_commands(&env(None), || false));
         let stop = |e: &SessionEnv| {
-            end_commands(e, true, &Beside::Nothing)
-                .into_iter()
-                .find(|c| c[2] == "--no-block")
+            end_commands(e, true, &Beside::Nothing).into_iter().find(|c| c[2] == "--no-block")
         };
         assert!(!stop(&nested).unwrap().contains(&SESSION_TARGET.to_string()));
         let stopped = stop(&took).unwrap();
@@ -4912,10 +4367,7 @@ mod tests {
             "the app scopes stay the parent's"
         );
         let first = &end_commands(&took, true, &Beside::Nothing)[0];
-        assert_eq!(
-            &first[..3],
-            &argv(&["systemctl", "--user", "unset-environment"])[..]
-        );
+        assert_eq!(&first[..3], &argv(&["systemctl", "--user", "unset-environment"])[..]);
         assert!(
             first.contains(&"WAYLAND_DISPLAY".to_string()),
             "the gone parent's display is not put back"
@@ -4932,14 +4384,8 @@ mod tests {
             ..env(None)
         };
         for defers in [false, true] {
-            let e = SessionEnv {
-                defers_user_units: defers,
-                ..e.clone()
-            };
-            assert_eq!(
-                end_commands(&e, true, &Beside::Reprise),
-                Vec::<Vec<String>>::new()
-            );
+            let e = SessionEnv { defers_user_units: defers, ..e.clone() };
+            assert_eq!(end_commands(&e, true, &Beside::Reprise), Vec::<Vec<String>>::new());
         }
     }
 
@@ -4948,12 +4394,7 @@ mod tests {
         let mut e = env(None);
         let classic = reprisekit::interface::Interface::Classic;
         let navy = reprisekit::blue::Variant::Blue;
-        let light = (
-            reprisekit::glass::Mode::Light,
-            Default::default(),
-            Default::default(),
-            false,
-        );
+        let light = (reprisekit::glass::Mode::Light, Default::default(), Default::default(), false);
         let arrow = || ("default".to_string(), 24);
         assert!(
             !e.set_look("k=v".into(), classic, navy, light, "retro-icons", arrow()),
@@ -4974,46 +4415,22 @@ mod tests {
         );
         assert_eq!(e.icons, "hicolor");
         assert!(
-            e.set_look(
-                "k=w".into(),
-                classic,
-                navy,
-                light,
-                "hicolor",
-                ("Adwaita".into(), 32)
-            ),
+            e.set_look("k=w".into(), classic, navy, light, "hicolor", ("Adwaita".into(), 32)),
             "a new cursor"
         );
         assert!(e.pairs().contains(&("XCURSOR_THEME", "Adwaita".into())));
         assert!(e.pairs().contains(&("XCURSOR_SIZE", "32".into())));
         let blue = reprisekit::interface::Interface::Blue;
         assert!(
-            e.set_look(
-                "k=w".into(),
-                blue,
-                navy,
-                light,
-                "hicolor",
-                ("Adwaita".into(), 32)
-            ),
+            e.set_look("k=w".into(), blue, navy, light, "hicolor", ("Adwaita".into(), 32)),
             "a new interface"
         );
         let silver = reprisekit::blue::Variant::Silver;
         assert!(
-            e.set_look(
-                "k=w".into(),
-                blue,
-                silver,
-                light,
-                "hicolor",
-                ("Adwaita".into(), 32)
-            ),
+            e.set_look("k=w".into(), blue, silver, light, "hicolor", ("Adwaita".into(), 32)),
             "a new Blue variant"
         );
-        assert!(
-            e.pairs()
-                .contains(&(reprisekit::blue::ENV, "silver".into()))
-        );
+        assert!(e.pairs().contains(&(reprisekit::blue::ENV, "silver".into())));
     }
 
     #[test]
@@ -5061,15 +4478,9 @@ mod tests {
             tells: None,
         };
         let c = command("true", &env(None), Some(&launch)).unwrap();
-        assert_eq!(
-            env_of(&c, "XDG_ACTIVATION_TOKEN"),
-            Some(Some("tok-1".into()))
-        );
+        assert_eq!(env_of(&c, "XDG_ACTIVATION_TOKEN"), Some(Some("tok-1".into())));
         assert_eq!(env_of(&c, "DESKTOP_STARTUP_ID"), Some(Some("tok-1".into())));
-        assert_eq!(
-            env_of(&c, "WAYLAND_DISPLAY"),
-            Some(Some("wayland-9".into()))
-        );
+        assert_eq!(env_of(&c, "WAYLAND_DISPLAY"), Some(Some("wayland-9".into())));
         // Without X11 they are removed, not inherited.
         assert_eq!(env_of(&c, "DISPLAY"), Some(None));
         assert_eq!(env_of(&c, "XAUTHORITY"), Some(None));
@@ -5078,9 +4489,7 @@ mod tests {
     #[test]
     fn a_child_gets_the_proxy_file_and_loses_what_it_stopped_setting() {
         let vars = |v: &[(&str, &str)]| -> Vec<(String, String)> {
-            v.iter()
-                .map(|(k, v)| (k.to_string(), v.to_string()))
-                .collect()
+            v.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect()
         };
         let mut e = env(None);
         let http = ("http_proxy", "http://a:1");
@@ -5089,11 +4498,7 @@ mod tests {
         let c = command("true", &e, None).unwrap();
         assert_eq!(env_of(&c, "http_proxy"), Some(Some("http://a:1".into())));
         assert_eq!(env_of(&c, "no_proxy"), Some(Some("localhost".into())));
-        assert_eq!(
-            env_of(&c, "HTTPS_PROXY"),
-            None,
-            "one never set is inherited"
-        );
+        assert_eq!(env_of(&c, "HTTPS_PROXY"), None, "one never set is inherited");
 
         assert!(e.set_proxy(vars(&[http])));
         assert!(e.set_proxy(Vec::new()));
@@ -5111,24 +4516,15 @@ mod tests {
     #[test]
     fn command_marks_only_a_start_by_key() {
         let key = |by_key| {
-            let launch = Launch {
-                token: Some("t".into()),
-                by_key,
-                turns: 0,
-                output: None,
-                tells: None,
-            };
+            let launch =
+                Launch { token: Some("t".into()), by_key, turns: 0, output: None, tells: None };
             env_of(
                 &command("true", &env(None), Some(&launch)).unwrap(),
                 reprisebus::instance::KEYBOARD_LAUNCH_ENV,
             )
         };
         assert_eq!(key(true), Some(Some("1".into())));
-        assert_eq!(
-            key(false),
-            Some(None),
-            "a click start removes an inherited mark"
-        );
+        assert_eq!(key(false), Some(None), "a click start removes an inherited mark");
         assert_eq!(
             env_of(
                 &command("true", &env(None), None).unwrap(),
@@ -5146,28 +4542,16 @@ mod tests {
         assert_eq!(env_of(&c, "XDG_ACTIVATION_TOKEN"), Some(None));
         assert_eq!(env_of(&c, "DESKTOP_STARTUP_ID"), Some(None));
         assert_eq!(env_of(&c, "DISPLAY"), Some(Some(":1".into())));
-        assert_eq!(
-            env_of(&c, "XAUTHORITY"),
-            Some(Some("/run/user/1000/xauth_reprise-1".into()))
-        );
+        assert_eq!(env_of(&c, "XAUTHORITY"), Some(Some("/run/user/1000/xauth_reprise-1".into())));
     }
 
     /// Through the command, not the process environment.
     #[test]
     fn command_carries_the_desktop_and_colours() {
         let c = command("true", &env(None), None).unwrap();
-        assert_eq!(
-            env_of(&c, "XDG_CURRENT_DESKTOP"),
-            Some(Some("reprise".into()))
-        );
-        assert_eq!(
-            env_of(&c, reprisekit::theme::COLORS_ENV),
-            Some(Some("k=v".into()))
-        );
-        assert_eq!(
-            env_of(&c, reprisekit::interface::ENV),
-            Some(Some("classic".into()))
-        );
+        assert_eq!(env_of(&c, "XDG_CURRENT_DESKTOP"), Some(Some("reprise".into())));
+        assert_eq!(env_of(&c, reprisekit::theme::COLORS_ENV), Some(Some("k=v".into())));
+        assert_eq!(env_of(&c, reprisekit::interface::ENV), Some(Some("classic".into())));
         assert_eq!(env_of(&c, reprisekit::blue::ENV), Some(Some("blue".into())));
         assert_eq!(
             env_of(&c, reprisefs::configfile::ENV),
@@ -5185,44 +4569,20 @@ mod tests {
     fn qt_takes_the_portal_under_any_look_unless_the_session_names_a_theme() {
         use reprisekit::theme::{Color, ColorScheme};
         let light = command("true", &env(None), None).unwrap();
+        assert_eq!(env_of(&light, "QT_QPA_PLATFORMTHEME"), Some(Some("xdgdesktopportal".into())));
+        let inherited = SessionEnv { qt_inherited: true, ..env(None) };
         assert_eq!(
-            env_of(&light, "QT_QPA_PLATFORMTHEME"),
-            Some(Some("xdgdesktopportal".into()))
-        );
-        let inherited = SessionEnv {
-            qt_inherited: true,
-            ..env(None)
-        };
-        assert_eq!(
-            env_of(
-                &command("true", &inherited, None).unwrap(),
-                "QT_QPA_PLATFORMTHEME"
-            ),
+            env_of(&command("true", &inherited, None).unwrap(), "QT_QPA_PLATFORMTHEME"),
             None,
             "the child keeps the session's own value"
         );
-        let dark_scheme = ColorScheme {
-            window: Color::rgb(32, 32, 32),
-            ..ColorScheme::default()
-        };
-        let e = SessionEnv {
-            colors: dark_scheme.to_env(),
-            ..env(None)
-        };
+        let dark_scheme = ColorScheme { window: Color::rgb(32, 32, 32), ..ColorScheme::default() };
+        let e = SessionEnv { colors: dark_scheme.to_env(), ..env(None) };
         let dark = command("true", &e, None).unwrap();
+        assert_eq!(env_of(&dark, "QT_QPA_PLATFORMTHEME"), Some(Some("xdgdesktopportal".into())));
+        let qt6ct = SessionEnv { qt_platform_theme: "qt6ct".into(), ..env(None) };
         assert_eq!(
-            env_of(&dark, "QT_QPA_PLATFORMTHEME"),
-            Some(Some("xdgdesktopportal".into()))
-        );
-        let qt6ct = SessionEnv {
-            qt_platform_theme: "qt6ct".into(),
-            ..env(None)
-        };
-        assert_eq!(
-            env_of(
-                &command("true", &qt6ct, None).unwrap(),
-                "QT_QPA_PLATFORMTHEME"
-            ),
+            env_of(&command("true", &qt6ct, None).unwrap(), "QT_QPA_PLATFORMTHEME"),
             Some(Some("qt6ct".into()))
         );
         let reprise = SessionEnv {
@@ -5231,10 +4591,7 @@ mod tests {
             ..env(None)
         };
         assert_eq!(
-            env_of(
-                &command("true", &reprise, None).unwrap(),
-                "QT_QPA_PLATFORMTHEME"
-            ),
+            env_of(&command("true", &reprise, None).unwrap(), "QT_QPA_PLATFORMTHEME"),
             Some(Some("qt5ct".into())),
             "\"reprise\" takes the tool holding the generated palette"
         );
@@ -5248,35 +4605,23 @@ mod tests {
                 .collect::<Vec<_>>()
         };
         assert_eq!(qt(&env(None)), ["QT_QPA_PLATFORMTHEME=xdgdesktopportal"]);
-        let qt6ct = SessionEnv {
-            qt_platform_theme: "qt6ct".into(),
-            ..env(None)
-        };
+        let qt6ct = SessionEnv { qt_platform_theme: "qt6ct".into(), ..env(None) };
         assert_eq!(qt(&qt6ct), ["QT_QPA_PLATFORMTHEME=qt6ct"]);
-        let inherited = SessionEnv {
-            qt_inherited: true,
-            ..env(None)
-        };
+        let inherited = SessionEnv { qt_inherited: true, ..env(None) };
         assert_eq!(qt(&inherited), Vec::<String>::new());
         let unsets_qt = |e: &SessionEnv| {
             end_commands(e, false, &Beside::Nothing)[0]
                 .contains(&"QT_QPA_PLATFORMTHEME".to_string())
         };
         assert!(unsets_qt(&env(None)), "the published value goes at the end");
-        assert!(
-            !unsets_qt(&inherited),
-            "the user manager keeps a value Reprise never published"
-        );
+        assert!(!unsets_qt(&inherited), "the user manager keeps a value Reprise never published");
     }
 
     #[test]
     fn set_qt_reports_a_change_only_when_the_published_value_moves() {
         let mut e = env(None);
         assert!(!e.set_qt("auto", None, 100));
-        assert!(
-            !e.set_qt("reprise", None, 100),
-            "\"reprise\" with no tool stays on the portal"
-        );
+        assert!(!e.set_qt("reprise", None, 100), "\"reprise\" with no tool stays on the portal");
         assert!(e.set_qt("reprise", Some("qt6ct"), 100));
         assert_eq!(e.qt_published(), Some("qt6ct"));
         assert!(!e.set_qt("reprise", Some("qt6ct"), 100));
@@ -5284,10 +4629,7 @@ mod tests {
         assert_eq!(e.qt_published(), Some("xdgdesktopportal"));
         assert!(e.set_qt("auto", None, 150), "the text size moves");
         assert!(!e.set_qt("auto", None, 150));
-        assert!(
-            e.set_qt("reprise", Some("qt6ct"), 150),
-            "the generated conf takes the size over"
-        );
+        assert!(e.set_qt("reprise", Some("qt6ct"), 150), "the generated conf takes the size over");
         assert!(
             !e.set_qt("auto", Some("qt6ct"), 150),
             "a palette written under auto is the same tool"
@@ -5303,11 +4645,7 @@ mod tests {
                 .collect::<Vec<_>>()
         };
         let mut e = env(None);
-        assert_eq!(
-            dpi(&e),
-            ["QT_FONT_DPI="],
-            "100% takes back a published value"
-        );
+        assert_eq!(dpi(&e), ["QT_FONT_DPI="], "100% takes back a published value");
         e.set_qt("auto", None, 200);
         assert_eq!(dpi(&e), ["QT_FONT_DPI=192"]);
         assert!(e.pairs().contains(&("QT_FONT_DPI", "192".into())));
@@ -5323,11 +4661,7 @@ mod tests {
         assert_eq!(dpi(&e), ["QT_FONT_DPI="], "qt6ct.conf's font has the size");
         assert_eq!(e.qt_font_dpi(), None);
         e.set_qt("reprise", Some("qt5ct"), 150);
-        assert_eq!(
-            dpi(&e),
-            ["QT_FONT_DPI=144"],
-            "Qt 6 programs cannot load qt5ct"
-        );
+        assert_eq!(dpi(&e), ["QT_FONT_DPI=144"], "Qt 6 programs cannot load qt5ct");
         assert!(e.set_x11_scaled(true));
         assert_eq!(
             dpi(&e),
@@ -5337,20 +4671,13 @@ mod tests {
         assert!(!e.set_x11_scaled(true));
         assert!(e.set_x11_scaled(false));
 
-        let inherited = SessionEnv {
-            text_size: 200,
-            qt_font_dpi_inherited: true,
-            ..env(None)
-        };
+        let inherited = SessionEnv { text_size: 200, qt_font_dpi_inherited: true, ..env(None) };
         assert_eq!(dpi(&inherited), Vec::<String>::new());
         let unsets = |e: &SessionEnv| {
             end_commands(e, false, &Beside::Nothing)[0].contains(&"QT_FONT_DPI".to_string())
         };
         assert!(unsets(&env(None)), "the published value goes at the end");
-        assert!(
-            !unsets(&inherited),
-            "the user manager keeps a value Reprise never published"
-        );
+        assert!(!unsets(&inherited), "the user manager keeps a value Reprise never published");
     }
 
     #[test]
@@ -5360,10 +4687,7 @@ mod tests {
         let file = runtime.join("systemd/user/xdg-desktop-portal-gtk.service.d/reprise.conf");
         let read = || std::fs::read_to_string(&file).unwrap();
         assert!(write_portal_gtk_drop_in(&runtime, "Adwaita-dark").unwrap());
-        assert_eq!(
-            read(),
-            "[Service]\nEnvironment=\"GTK_THEME=Adwaita-dark\"\n"
-        );
+        assert_eq!(read(), "[Service]\nEnvironment=\"GTK_THEME=Adwaita-dark\"\n");
         assert!(
             !write_portal_gtk_drop_in(&runtime, "Adwaita-dark").unwrap(),
             "the same theme leaves the backend running"
@@ -5405,10 +4729,7 @@ mod tests {
         let mut c = command_argv(
             "sh",
             &"sh",
-            &[
-                "-c",
-                "cut -d' ' -f6 /proc/self/stat; readlink /proc/self/fd/0",
-            ],
+            &["-c", "cut -d' ' -f6 /proc/self/stat; readlink /proc/self/fd/0"],
             &env(None),
             None,
         )
@@ -5458,11 +4779,7 @@ mod tests {
         let ours = unsafe { libc::getsid(0) };
         assert_ne!(sid, ours, "the child's session is not the test's");
         assert_eq!(lines.next(), Some("/dev/null"), "stdin is /dev/null");
-        assert_eq!(
-            lines.next(),
-            Some("yes unset"),
-            "LAUNCHED set, HOME removed"
-        );
+        assert_eq!(lines.next(), Some("yes unset"), "LAUNCHED set, HOME removed");
         assert_eq!(lines.next(), Some("/"), "runs in /");
     }
 
@@ -5496,11 +4813,7 @@ mod tests {
             u64::from_str_radix(line[key.len()..].trim(), 16).unwrap()
         };
         assert_eq!(mask("SigBlk:"), 0, "no signal is blocked");
-        assert_eq!(
-            mask("SigIgn:") & (1 << (libc::SIGINT - 1)),
-            0,
-            "SIGINT is not ignored"
-        );
+        assert_eq!(mask("SigIgn:") & (1 << (libc::SIGINT - 1)), 0, "SIGINT is not ignored");
     }
 
     #[test]
@@ -5536,26 +4849,17 @@ mod tests {
             assert!(status.success(), "the test passes in a process of its own");
             return;
         }
-        let mut ours = libc::rlimit {
-            rlim_cur: 0,
-            rlim_max: 0,
-        };
+        let mut ours = libc::rlimit { rlim_cur: 0, rlim_max: 0 };
         // SAFETY: `ours` is a valid rlimit for getrlimit to fill.
         let r = unsafe { libc::getrlimit(libc::RLIMIT_NOFILE, &mut ours) };
         assert_eq!(r, 0);
-        let original = libc::rlimit {
-            rlim_cur: 200.min(ours.rlim_cur),
-            rlim_max: ours.rlim_max,
-        };
+        let original = libc::rlimit { rlim_cur: 200.min(ours.rlim_cur), rlim_max: ours.rlim_max };
         crate::fdlimit::set_original(original);
 
         let mut c = std::process::Command::new("sleep");
         c.arg("30");
         let pid = start(c, "sleep", None, None).unwrap() as libc::pid_t;
-        let mut child = libc::rlimit {
-            rlim_cur: 0,
-            rlim_max: 0,
-        };
+        let mut child = libc::rlimit { rlim_cur: 0, rlim_max: 0 };
         // SAFETY: `child` is a valid out-param; a null new limit only reads.
         let r = unsafe { libc::prlimit(pid, libc::RLIMIT_NOFILE, std::ptr::null(), &mut child) };
         // SAFETY: `pid` is this test's own child.
@@ -5571,8 +4875,7 @@ mod tests {
         );
 
         let mut c = std::process::Command::new("sh");
-        c.args(["-c", "ulimit -Sn"])
-            .stdout(std::process::Stdio::piped());
+        c.args(["-c", "ulimit -Sn"]).stdout(std::process::Stdio::piped());
         detach(&mut c);
         let out = c.spawn().unwrap().wait_with_output().unwrap();
         assert_eq!(
@@ -5602,35 +4905,19 @@ mod tests {
         let free = answer.recv_timeout(std::time::Duration::from_secs(10));
         release.send(()).expect("the start waits");
         assert!(start.join().expect("no panic").is_err());
-        assert_eq!(
-            free,
-            Ok(false),
-            "the loop's reaping reads the children meanwhile"
-        );
+        assert_eq!(free, Ok(false), "the loop's reaping reads the children meanwhile");
     }
 
     #[test]
     fn a_launch_refused_by_the_env_reaches_no_start() {
-        let refusing = SessionEnv {
-            refuses_programs: true,
-            ..env(None)
-        };
+        let refusing = SessionEnv { refuses_programs: true, ..env(None) };
         record();
         assert!(!spawn("true", &refusing, None));
         let argv = ["true"];
+        assert_eq!(try_spawn_argv_in(&argv, None, None, &refusing, None).unwrap(), None);
         assert_eq!(
-            try_spawn_argv_in(&argv, None, None, &refusing, None).unwrap(),
-            None
-        );
-        assert_eq!(
-            try_spawn_held(
-                &argv,
-                Some(&AppId::from_static("true")),
-                None,
-                &refusing,
-                None
-            )
-            .unwrap(),
+            try_spawn_held(&argv, Some(&AppId::from_static("true")), None, &refusing, None)
+                .unwrap(),
             None
         );
         assert!(command("true", &refusing, None).is_none());
@@ -5650,10 +4937,7 @@ mod tests {
         c.stdout.take().unwrap().read_to_string(&mut out).unwrap();
         assert!(c.wait().unwrap().success());
         assert_eq!(out, "got hi\n");
-        let refusing = SessionEnv {
-            refuses_programs: true,
-            ..env(None)
-        };
+        let refusing = SessionEnv { refuses_programs: true, ..env(None) };
         assert!(spawn_piped(&["true"], &refusing, 0).unwrap().is_none());
     }
 
@@ -5666,14 +4950,9 @@ mod tests {
 
     #[test]
     fn detached_child_does_not_inherit_an_ignored_interrupt() {
-        let mut c = command_argv(
-            "sh",
-            &"sh",
-            &["-c", "grep SigIgn /proc/self/status"],
-            &env(None),
-            None,
-        )
-        .unwrap();
+        let mut c =
+            command_argv("sh", &"sh", &["-c", "grep SigIgn /proc/self/status"], &env(None), None)
+                .unwrap();
         c.stdout(std::process::Stdio::piped());
         // SAFETY: between fork and exec; signal is async-signal-safe. It ignores SIGINT in the
         // child only, as a compositor started with `&` would.

@@ -150,13 +150,8 @@ impl FileDlg {
         let toolbar_y = r.y + u(TOOLBAR_Y) + (lookin_h - toolbar_h) / 2;
 
         // An item's width does not depend on the rect: lay out at x 0, then shift into place.
-        let mut toolbar_rects = toolbar::layout(
-            &self.toolbar,
-            text,
-            px,
-            Rect::new(0, toolbar_y, 0, toolbar_h),
-            cm,
-        );
+        let mut toolbar_rects =
+            toolbar::layout(&self.toolbar, text, px, Rect::new(0, toolbar_y, 0, toolbar_h), cm);
         let toolbar_w = toolbar_rects.last().map_or(0, |b| b.right());
         let toolbar_margin = (u(TOOLBAR_MARGIN) - tight).max(u(MARGIN));
         let toolbar_x = r.right() - toolbar_margin - toolbar_w;
@@ -189,11 +184,7 @@ impl FileDlg {
         let places_rects = placesbar::layout(&self.places, places, cm);
 
         let label_w = text
-            .measure(
-                &split_mnemonic(&filename_label(self.fields.mode)).0,
-                false,
-                px,
-            )
+            .measure(&split_mnemonic(&filename_label(self.fields.mode)).0, false, px)
             .max(text.measure(&split_mnemonic(&filetype_label()).0, false, px));
         let field_x = r.x + u(FIELD_X) + shift;
         // Accept and Cancel share a width that fits both labels.
@@ -205,22 +196,14 @@ impl FileDlg {
         let field_w = (accept_x - Self::field_gap(tight, cm) - field_x).max(0);
 
         let filename_y = r.y + dy + u(FILENAME_Y);
-        let filename_label = Rect::new(
-            r.x + u(ROW_LABEL_X) + shift,
-            filename_y + label_dy,
-            label_w,
-            label_h,
-        );
+        let filename_label =
+            Rect::new(r.x + u(ROW_LABEL_X) + shift, filename_y + label_dy, label_w, label_h);
         let filename = Rect::new(field_x, filename_y, field_w, u(FILENAME_H));
         let accept = Rect::new(accept_x, filename_y, button_w, button_h);
 
         let filetype_y = r.y + dy + u(FILETYPE_Y);
-        let filetype_label = Rect::new(
-            r.x + u(ROW_LABEL_X) + shift,
-            filetype_y + label_dy - 2,
-            label_w,
-            label_h,
-        );
+        let filetype_label =
+            Rect::new(r.x + u(ROW_LABEL_X) + shift, filetype_y + label_dy - 2, label_w, label_h);
         let filetype_field = Rect::new(field_x, filetype_y, field_w, u(FILETYPE_H));
         let filetype = self.filetype_layout(filetype_field, client, text, px, cm);
         let cancel = Rect::new(accept_x, filetype_y + CANCEL_DY, button_w, button_h);
@@ -281,10 +264,7 @@ impl FileDlg {
 
     pub(super) fn shell_layout(&self, r: Rect, cm: &ControlMetrics) -> Rc<shellview::Layout> {
         if self.glass() {
-            return self
-                .drawn
-                .2
-                .get(&self.shell, self.chrome_frame(r, cm).view, cm);
+            return self.drawn.2.get(&self.shell, self.chrome_frame(r, cm).view, cm);
         }
         let dy = self.grow(r, cm);
         let shift = self.places_shift(r, cm);
@@ -301,9 +281,7 @@ impl FileDlg {
         views_items()
             .iter()
             .map(|(label, mode)| {
-                MenuItem::entry(label)
-                    .radio(true)
-                    .checked(*mode == self.shell.mode)
+                MenuItem::entry(label).radio(true).checked(*mode == self.shell.mode)
             })
             .collect()
     }

@@ -23,22 +23,14 @@ fn soft_shadow() -> Shadow {
         color: Color::rgb(0, 0, 0),
         dx: 1,
         dy: 1,
-        soft: Some(SoftShadow {
-            size: 4,
-            gain: (3, 2),
-        }),
+        soft: Some(SoftShadow { size: 4, gain: (3, 2) }),
     }
 }
 
 fn block(alpha: &[u8], w: usize, value: u8) -> (usize, usize, usize, usize) {
-    let lit: Vec<(usize, usize)> = (0..alpha.len())
-        .filter(|&i| alpha[i] != 0)
-        .map(|i| (i % w, i / w))
-        .collect();
-    assert!(
-        lit.iter().all(|&(x, y)| alpha[y * w + x] == value),
-        "every lit pixel is {value}"
-    );
+    let lit: Vec<(usize, usize)> =
+        (0..alpha.len()).filter(|&i| alpha[i] != 0).map(|i| (i % w, i / w)).collect();
+    assert!(lit.iter().all(|&(x, y)| alpha[y * w + x] == value), "every lit pixel is {value}");
     let xs = lit.iter().map(|p| p.0);
     let ys = lit.iter().map(|p| p.1);
     let (x0, x1) = (xs.clone().min().unwrap(), xs.max().unwrap());
@@ -76,10 +68,7 @@ fn a_soft_shadow_at_2_device_pixels_a_pixel_is_twice_as_far_and_wide() {
 fn a_hard_shadow_is_the_coverage_moved_by_its_offset() {
     let mut mask = vec![0u8; 6 * 6];
     mask[2 * 6 + 1] = 200;
-    let sh = Shadow {
-        soft: None,
-        ..soft_shadow()
-    };
+    let sh = Shadow { soft: None, ..soft_shadow() };
     let alpha = sh.alpha(&mask, 6, 6, 1);
     assert_eq!(block(&alpha, 6, 200), (2, 2, 3, 3));
     let alpha = sh.alpha(&mask, 6, 6, 2);
@@ -89,11 +78,7 @@ fn a_hard_shadow_is_the_coverage_moved_by_its_offset() {
 #[test]
 fn an_ink_gamma_of_one_half_takes_the_square_root_of_the_coverage() {
     let mut c = [0, 64, 128, 255];
-    TextSpec {
-        ink_gamma: 0.5,
-        ..spec()
-    }
-    .weigh(&mut c);
+    TextSpec { ink_gamma: 0.5, ..spec() }.weigh(&mut c);
     assert_eq!(c, [0, 128, 181, 255]);
     let mut c = [0, 64, 128, 255];
     spec().weigh(&mut c);
@@ -183,10 +168,7 @@ fn a_picked_text_color_is_picked_once_on_first_ask() {
     });
     assert_eq!(PICKS.load(Ordering::Relaxed), 0);
     assert_eq!(s.text_color(Part::StartPanel, State::Normal), Some(ink));
-    assert_eq!(
-        s.clone().text_color(Part::StartPanel, State::Normal),
-        Some(ink)
-    );
+    assert_eq!(s.clone().text_color(Part::StartPanel, State::Normal), Some(ink));
     assert_eq!(s.text_color(Part::StartPanel, State::Hot), None);
     assert_eq!(PICKS.load(Ordering::Relaxed), 1);
 }
@@ -206,11 +188,7 @@ fn a_repeated_state_keeps_one_frame_per_button() {
         Rect::new(0, 2, 2, 2),
         "past the last: the state's first"
     );
-    assert_eq!(
-        p.frame_nth(State::Normal, 1),
-        Rect::new(0, 0, 2, 2),
-        "a state listed once"
-    );
+    assert_eq!(p.frame_nth(State::Normal, 1), Rect::new(0, 0, 2, 2), "a state listed once");
     assert_eq!(
         p.frame_nth(State::Pressed, 1),
         Rect::new(0, 0, 2, 2),
@@ -225,13 +203,7 @@ fn draw_nine_grids_the_frame_into_the_rect() {
     s.draw(&mut c, Rect::new(0, 0, 10, 3), Part::Caption, State::Hot, 1);
     assert_eq!(c.get(0, 0), 0);
     assert_eq!(c.get(5, 1), 0xFF00_FF00);
-    s.draw(
-        &mut c,
-        Rect::new(0, 0, 10, 3),
-        Part::Taskbar,
-        State::Normal,
-        1,
-    );
+    s.draw(&mut c, Rect::new(0, 0, 10, 3), Part::Taskbar, State::Normal, 1);
     assert_eq!(c.get(0, 0), 0);
 }
 
@@ -291,24 +263,11 @@ fn a_radio_has_eight_frames_and_mixed_falls_back_to_unchecked_normal() {
 
 #[test]
 fn draw_check_paints_the_frame_for_the_check_and_state() {
-    let s = style().with_part(
-        Part::CheckBox,
-        check_part(&[Check::Unchecked, Check::Checked, Check::Mixed]),
-    );
+    let s = style()
+        .with_part(Part::CheckBox, check_part(&[Check::Unchecked, Check::Checked, Check::Mixed]));
     let mut c = Canvas::new(4, 4);
-    s.draw_check(
-        &mut c,
-        Rect::new(0, 0, 4, 4),
-        Part::CheckBox,
-        Check::Checked,
-        State::Hot,
-        1,
-    );
-    assert_eq!(
-        c.get(1, 1),
-        Color::rgb(5, 0, 0).argb(),
-        "Checked Hot paints frame 5"
-    );
+    s.draw_check(&mut c, Rect::new(0, 0, 4, 4), Part::CheckBox, Check::Checked, State::Hot, 1);
+    assert_eq!(c.get(1, 1), Color::rgb(5, 0, 0).argb(), "Checked Hot paints frame 5");
 }
 
 #[test]
@@ -333,16 +292,8 @@ fn clipped_ends_keep_their_pixels_in_a_narrow_rect() {
     );
     let row = |w: i32| {
         let mut c = Canvas::new(w as u32, 1);
-        s.draw(
-            &mut c,
-            Rect::new(0, 0, w, 1),
-            Part::Taskbar,
-            State::Normal,
-            1,
-        );
-        (0..w)
-            .map(|x| (c.get(x, 0) >> 16) & 0xFF)
-            .collect::<Vec<u32>>()
+        s.draw(&mut c, Rect::new(0, 0, w, 1), Part::Taskbar, State::Normal, 1);
+        (0..w).map(|x| (c.get(x, 0) >> 16) & 0xFF).collect::<Vec<u32>>()
     };
     assert_eq!(row(6), vec![10, 20, 30, 30, 40, 50], "wide: a nine-grid");
     assert_eq!(row(3), vec![10, 40, 50], "the left end, then the right");
@@ -364,23 +315,11 @@ fn split_ends_share_a_narrow_rect() {
     );
     let row = |w: i32| {
         let mut c = Canvas::new(w as u32, 1);
-        s.draw(
-            &mut c,
-            Rect::new(0, 0, w, 1),
-            Part::Taskbar,
-            State::Normal,
-            1,
-        );
-        (0..w)
-            .map(|x| (c.get(x, 0) >> 16) & 0xFF)
-            .collect::<Vec<u32>>()
+        s.draw(&mut c, Rect::new(0, 0, w, 1), Part::Taskbar, State::Normal, 1);
+        (0..w).map(|x| (c.get(x, 0) >> 16) & 0xFF).collect::<Vec<u32>>()
     };
     assert_eq!(row(5), vec![10, 20, 30, 40, 50], "wide: a nine-grid");
-    assert_eq!(
-        row(3),
-        vec![10, 20, 50],
-        "the left end's first 2, the right's last 1"
-    );
+    assert_eq!(row(3), vec![10, 20, 50], "the left end's first 2, the right's last 1");
     assert_eq!(row(2), vec![10, 50], "one column of each");
 }
 
@@ -397,10 +336,7 @@ fn ramp_atlas(frames: i32) -> Canvas {
     let mut a = Canvas::new(6, 5 * frames as u32);
     for y in 0..5 * frames {
         for x in 0..6 {
-            a.fill_rect(
-                Rect::new(x, y, 1, 1),
-                Color::rgb(40 * x as u8 + 1, 12 * y as u8 + 1, 7),
-            );
+            a.fill_rect(Rect::new(x, y, 1, 1), Color::rgb(40 * x as u8 + 1, 12 * y as u8 + 1, 7));
         }
     }
     for f in 0..frames {
@@ -428,19 +364,15 @@ fn a_part_painted_at_2_lands_pixel_for_pixel_on_a_scale_2_canvas() {
         let mut compositor = Canvas::new(20, 16);
         let dev = r.scaled(2);
         match clip {
-            Some(cl) => compositor.with_clip(cl.scaled(2), |c| {
-                s.draw(c, dev, Part::Taskbar, State::Normal, 2)
-            }),
+            Some(cl) => compositor
+                .with_clip(cl.scaled(2), |c| s.draw(c, dev, Part::Taskbar, State::Normal, 2)),
             None => s.draw(&mut compositor, dev, Part::Taskbar, State::Normal, 2),
         }
         match clip {
             Some(cl) => program.with_clip(cl, |c| s.draw(c, r, Part::Taskbar, State::Normal, 1)),
             None => s.draw(&mut program, r, Part::Taskbar, State::Normal, 1),
         }
-        assert!(
-            compositor.pixels.iter().any(|&p| p != 0),
-            "{clip:?}: the draw paints something"
-        );
+        assert!(compositor.pixels.iter().any(|&p| p != 0), "{clip:?}: the draw paints something");
         assert!(
             program.pixels == compositor.pixels,
             "{clip:?}: the program's device pixels are the compositor's"
@@ -480,27 +412,16 @@ fn warm_paints_on_another_thread_the_parts_drawn_at_scale_1_and_no_others() {
             }
         };
         let k = 2 * (n as usize - 1);
-        style()
-            .with_painted(Part::Caption, art(k))
-            .with_painted(Part::Taskbar, art(k + 1))
+        style().with_painted(Part::Caption, art(k)).with_painted(Part::Taskbar, art(k + 1))
     };
     let st = Arc::new(painted(1).with_rescale(painted));
-    assert!(
-        st.warm(2, None).is_none(),
-        "nothing drawn yet: nothing to paint"
-    );
+    assert!(st.warm(2, None).is_none(), "nothing drawn yet: nothing to paint");
     st.part(Part::Caption);
     assert!(st.warm(1, None).is_none(), "scale 1 is the style itself");
-    let warm = st
-        .warm(2, None)
-        .expect("the caption drawn at scale 1 is unpainted at scale 2");
+    let warm = st.warm(2, None).expect("the caption drawn at scale 1 is unpainted at scale 2");
     std::thread::spawn(move || warm.paint()).join().unwrap();
     let count = |slot: usize| PAINTS[slot].load(Ordering::SeqCst);
-    assert_eq!(
-        (count(2), count(3)),
-        (1, 0),
-        "scale 2: the caption, not the taskbar"
-    );
+    assert_eq!((count(2), count(3)), (1, 0), "scale 2: the caption, not the taskbar");
     st.at_scale(2).part(Part::Caption);
     assert_eq!(count(2), 1, "a draw at scale 2 finds the caption painted");
     assert!(st.warm(2, None).is_none(), "scale 2 is warm");
@@ -518,19 +439,13 @@ fn warm_parts_paints_the_named_parts_unpainted_at_each_scale_and_no_others() {
             }
         };
         let k = 2 * (n as usize - 1);
-        style()
-            .with_painted(Part::SwitcherFrame, art(k))
-            .with_painted(Part::Taskbar, art(k + 1))
+        style().with_painted(Part::SwitcherFrame, art(k)).with_painted(Part::Taskbar, art(k + 1))
     };
     let st = Arc::new(painted(1).with_rescale(painted));
     let named = [Part::SwitcherFrame, Part::SnapFrame];
-    let warm: Vec<Warm> = [1, 2]
-        .iter()
-        .map(|&n| st.warm_parts(n, &named).expect("the frame is unpainted"))
-        .collect();
-    std::thread::spawn(move || warm.iter().for_each(Warm::paint))
-        .join()
-        .unwrap();
+    let warm: Vec<Warm> =
+        [1, 2].iter().map(|&n| st.warm_parts(n, &named).expect("the frame is unpainted")).collect();
+    std::thread::spawn(move || warm.iter().for_each(Warm::paint)).join().unwrap();
     let count = |slot: usize| PAINTS[slot].load(Ordering::SeqCst);
     assert_eq!(
         [count(0), count(1), count(2), count(3)],
@@ -539,11 +454,7 @@ fn warm_parts_paints_the_named_parts_unpainted_at_each_scale_and_no_others() {
     );
     st.part(Part::SwitcherFrame);
     st.at_scale(2).part(Part::SwitcherFrame);
-    assert_eq!(
-        (count(0), count(2)),
-        (1, 1),
-        "a draw finds the frame painted"
-    );
+    assert_eq!((count(0), count(2)), (1, 1), "a draw finds the frame painted");
     assert!(st.warm_parts(1, &named).is_none(), "scale 1 is warm");
     assert!(st.warm_parts(2, &named).is_none(), "scale 2 is warm");
 }
@@ -556,10 +467,7 @@ fn a_scale_no_longer_kept_builds_its_style_again() {
     st.keep_scales(|n| n == 2);
     assert!(Arc::ptr_eq(&two, &st.at_scale(2)), "still in use");
     st.keep_scales(|n| n == 1);
-    assert!(
-        !Arc::ptr_eq(&two, &st.at_scale(2)),
-        "dropped, then built again"
-    );
+    assert!(!Arc::ptr_eq(&two, &st.at_scale(2)), "dropped, then built again");
 }
 
 #[test]
@@ -656,26 +564,15 @@ fn a_check_at_scale_2_doubles_the_checked_hot_frame() {
     );
     let r = Rect::new(1, 1, 9, 7);
     assert_doubles("Checked Hot", 11, 9, |c, k| {
-        s.draw_check(
-            c,
-            r.scaled(k),
-            Part::CheckBox,
-            Check::Checked,
-            State::Hot,
-            k,
-        )
+        s.draw_check(c, r.scaled(k), Part::CheckBox, Check::Checked, State::Hot, k)
     });
 }
 
 #[test]
 fn the_nth_frame_at_scale_2_doubles_the_scale_1_frame() {
     let s = with_taskbar(
-        PartImage::new(
-            ramp_atlas(3),
-            &[State::Normal, State::Hot, State::Hot],
-            Layout::Vertical,
-        )
-        .sizing(Insets::new(2, 1, 1, 2)),
+        PartImage::new(ramp_atlas(3), &[State::Normal, State::Hot, State::Hot], Layout::Vertical)
+            .sizing(Insets::new(2, 1, 1, 2)),
     );
     let r = Rect::new(1, 2, 13, 9);
     assert_doubles("second Hot frame", 15, 12, |c, k| {

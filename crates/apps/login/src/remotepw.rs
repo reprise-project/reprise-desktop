@@ -54,10 +54,7 @@ fn parse(line: &str) -> Option<StoredPassword> {
 
 pub fn save(path: &Path, all: &[StoredPassword]) -> io::Result<()> {
     // Sized for a 10-digit uid up front: a reallocation would free an unzeroed copy of the hashes.
-    let len = all
-        .iter()
-        .map(|p| p.user.len() + 2 + 10 + p.nt_hash.len() + 1 + 20 + 1)
-        .sum();
+    let len = all.iter().map(|p| p.user.len() + 2 + 10 + p.nt_hash.len() + 1 + 20 + 1).sum();
     let mut text = Zeroizing::new(String::with_capacity(len));
     for p in all {
         text.push_str(&format!("{} {} ", p.user, p.uid));
@@ -85,10 +82,7 @@ pub fn current(
             false
         }
         Err(e) => {
-            log::warn!(
-                "looking up {}: {e}; keeping their Remote Desktop password",
-                p.user
-            );
+            log::warn!("looking up {}: {e}; keeping their Remote Desktop password", p.user);
             true
         }
     };
@@ -122,28 +116,19 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let dir = root.path().join("reprise-login");
         let path = dir.join("remote-passwords");
-        let all = vec![
-            stored("anna", 1001, "anna-remote"),
-            stored("bert", 1002, "b"),
-        ];
+        let all = vec![stored("anna", 1001, "anna-remote"), stored("bert", 1002, "b")];
         save(&path, &all).unwrap();
         assert_eq!(load(&path).unwrap(), all);
         assert_eq!(mode(&dir), 0o700, "the directory");
         assert_eq!(mode(&path), 0o600, "the file");
         assert_eq!(
             std::fs::read_to_string(&path).unwrap(),
-            format!(
-                "anna 1001 {} 12\nbert 1002 {} 12\n",
-                *nt_hash("anna-remote"),
-                *nt_hash("b")
-            )
+            format!("anna 1001 {} 12\nbert 1002 {} 12\n", *nt_hash("anna-remote"), *nt_hash("b"))
         );
         save(&path, &all[1..]).unwrap();
         assert_eq!(load(&path).unwrap(), all[1..]);
-        let names: Vec<_> = std::fs::read_dir(&dir)
-            .unwrap()
-            .map(|e| e.unwrap().file_name())
-            .collect();
+        let names: Vec<_> =
+            std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().file_name()).collect();
         assert_eq!(names, ["remote-passwords"]);
     }
 
@@ -172,10 +157,7 @@ mod tests {
         .unwrap();
         assert_eq!(
             load(&path).unwrap(),
-            vec![
-                stored("anna", 1001, "password"),
-                stored("gina", 1007, "password")
-            ]
+            vec![stored("anna", 1001, "password"), stored("gina", 1007, "password")]
         );
     }
 
@@ -186,10 +168,7 @@ mod tests {
         std::fs::write(&path, format!("anna 1001 {}\n", *nt_hash("password"))).unwrap();
         assert_eq!(
             load(&path).unwrap(),
-            vec![StoredPassword {
-                min_len: 8,
-                ..stored("anna", 1001, "password")
-            }]
+            vec![StoredPassword { min_len: 8, ..stored("anna", 1001, "password") }]
         );
     }
 
@@ -230,10 +209,8 @@ mod tests {
         std::fs::create_dir(&path).unwrap();
         std::fs::write(path.join("keep"), "").unwrap();
         assert!(save(&path, &[stored("anna", 1001, "anna-remote")]).is_err());
-        let names: Vec<_> = std::fs::read_dir(dir.path())
-            .unwrap()
-            .map(|e| e.unwrap().file_name())
-            .collect();
+        let names: Vec<_> =
+            std::fs::read_dir(dir.path()).unwrap().map(|e| e.unwrap().file_name()).collect();
         assert_eq!(names, ["remote-passwords"]);
     }
 

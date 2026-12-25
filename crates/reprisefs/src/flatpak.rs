@@ -17,9 +17,7 @@ use std::process::Command;
 /// writes `?` for `…` and the no-break space of a size, and it colours its errors by its stdout.
 pub fn command(flatpak: &Path) -> Command {
     let mut cmd = Command::new(flatpak);
-    cmd.env("LC_ALL", "C.UTF-8")
-        .env_remove("LANGUAGE")
-        .env("FLATPAK_FANCY_OUTPUT", "0");
+    cmd.env("LC_ALL", "C.UTF-8").env_remove("LANGUAGE").env("FLATPAK_FANCY_OUTPUT", "0");
     cmd
 }
 
@@ -41,11 +39,8 @@ pub fn verdict(action: &str) -> Verdict {
 
 /// The system one, the user's, and those `/etc/flatpak/installations.d` adds.
 pub fn installations() -> Vec<PathBuf> {
-    let mut out = own_installations(|k| {
-        std::env::var_os(k)
-            .filter(|v| !v.is_empty())
-            .map(PathBuf::from)
-    });
+    let mut out =
+        own_installations(|k| std::env::var_os(k).filter(|v| !v.is_empty()).map(PathBuf::from));
     out.extend(added_installations().into_iter().map(|a| a.path));
     out
 }
@@ -74,9 +69,7 @@ fn added_in(dir: &Path) -> Vec<Added> {
         .collect();
     confs.sort();
     let mut out: Vec<Added> = Vec::new();
-    for a in (confs.iter())
-        .filter_map(|c| std::fs::read_to_string(c).ok())
-        .flat_map(|t| added(&t))
+    for a in (confs.iter()).filter_map(|c| std::fs::read_to_string(c).ok()).flat_map(|t| added(&t))
     {
         if good_id(&a.id) && !out.iter().any(|o| o.id == a.id) {
             out.push(a);
@@ -105,11 +98,8 @@ fn own_installations(var: impl Fn(&str) -> Option<PathBuf>) -> Vec<PathBuf> {
 
 /// Each `[Installation "ID"]` group with a `Path` in an `installations.d` file.
 fn added(conf: &str) -> Vec<Added> {
-    let ids = (conf.lines()).filter_map(|l| {
-        l.trim()
-            .strip_prefix("[Installation \"")?
-            .strip_suffix("\"]")
-    });
+    let ids = (conf.lines())
+        .filter_map(|l| l.trim().strip_prefix("[Installation \"")?.strip_suffix("\"]"));
     ids.filter_map(|id| {
         let group = format!("Installation \"{id}\"");
         Some(Added {
@@ -168,8 +158,7 @@ pub fn valid_app_id(id: &str) -> bool {
         && elements.clone().count() >= 3
         && elements.into_iter().all(|e| {
             e.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_')
-                && e.bytes()
-                    .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+                && e.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
         })
 }
 
@@ -209,31 +198,11 @@ mod tests {
         let app = |id: &str, sockets: &str| {
             format!("[Application]\nname={id}\nruntime=r\n\n[Context]\nsockets={sockets}\n")
         };
-        install(
-            system.path(),
-            "org.example.Pass",
-            &app("org.example.Pass", "x11;wayland;"),
-        );
-        install(
-            system.path(),
-            "org.example.Old",
-            &app("org.example.Old", "x11;"),
-        );
-        install(
-            user.path(),
-            "org.example.Notes",
-            &app("org.example.Notes", "wayland"),
-        );
-        install(
-            user.path(),
-            "org.example.Pass",
-            &app("org.example.Pass", "wayland;"),
-        );
-        install(
-            system.path(),
-            "org.example.Bare",
-            "[Application]\nname=org.example.Bare\n",
-        );
+        install(system.path(), "org.example.Pass", &app("org.example.Pass", "x11;wayland;"));
+        install(system.path(), "org.example.Old", &app("org.example.Old", "x11;"));
+        install(user.path(), "org.example.Notes", &app("org.example.Notes", "wayland"));
+        install(user.path(), "org.example.Pass", &app("org.example.Pass", "wayland;"));
+        install(system.path(), "org.example.Bare", "[Application]\nname=org.example.Bare\n");
         let missing = system.path().join("no-such-installation");
         assert_eq!(
             wayland_apps(&[system.path().into(), user.path().into(), missing]),
@@ -259,25 +228,15 @@ mod tests {
         let conf = |id: &str, path: &str| format!("[Installation \"{id}\"]\nPath={path}\n");
         let write = |name: &str, text: &str| std::fs::write(dir.path().join(name), text).unwrap();
         write("a.conf", &conf("extra", "/srv/a"));
-        write(
-            "b.conf",
-            &(conf("extra", "/srv/b") + &conf("default", "/srv/d")),
-        );
+        write("b.conf", &(conf("extra", "/srv/b") + &conf("default", "/srv/d")));
         write("c.conf", &conf("bad id", "/srv/c"));
         write("d.conf.bak", &conf("backup", "/srv/bak"));
         write("e.conf.d", "");
         std::fs::create_dir(dir.path().join("f.conf")).unwrap();
         write("g.conf", &conf("second", "/srv/g"));
-        let ids: Vec<(String, PathBuf)> = (added_in(dir.path()).into_iter())
-            .map(|a| (a.id, a.path))
-            .collect();
-        assert_eq!(
-            ids,
-            [
-                ("extra".into(), "/srv/a".into()),
-                ("second".into(), "/srv/g".into())
-            ]
-        );
+        let ids: Vec<(String, PathBuf)> =
+            (added_in(dir.path()).into_iter()).map(|a| (a.id, a.path)).collect();
+        assert_eq!(ids, [("extra".into(), "/srv/a".into()), ("second".into(), "/srv/g".into())]);
     }
 
     #[test]
@@ -294,11 +253,7 @@ mod tests {
                     path: "/run/media/extra/flatpak".into(),
                     display_name: Some("Extra".into()),
                 },
-                Added {
-                    id: "bare".into(),
-                    path: "/srv/flatpak".into(),
-                    display_name: None,
-                },
+                Added { id: "bare".into(), path: "/srv/flatpak".into(), display_name: None },
             ]
         );
     }
@@ -310,17 +265,8 @@ mod tests {
             "FLATPAK_USER_DIR" => Some("/data/user-flatpak".into()),
             _ => None,
         });
-        assert_eq!(
-            moved,
-            [
-                PathBuf::from("/srv/flatpak"),
-                PathBuf::from("/data/user-flatpak")
-            ]
-        );
-        assert_eq!(
-            own_installations(|_| None).first(),
-            Some(&PathBuf::from("/var/lib/flatpak"))
-        );
+        assert_eq!(moved, [PathBuf::from("/srv/flatpak"), PathBuf::from("/data/user-flatpak")]);
+        assert_eq!(own_installations(|_| None).first(), Some(&PathBuf::from("/var/lib/flatpak")));
     }
 
     #[test]

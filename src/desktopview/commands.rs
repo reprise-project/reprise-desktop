@@ -59,9 +59,8 @@ impl State {
         folder: bool,
     ) {
         use reprisefs::sendto::SendTo;
-        let Some(dest) = (self.desktop.as_ref())
-            .and_then(|v| v.send_to.get(row))
-            .map(|r| r.dest.clone())
+        let Some(dest) =
+            (self.desktop.as_ref()).and_then(|v| v.send_to.get(row)).map(|r| r.dest.clone())
         else {
             return;
         };
@@ -207,10 +206,7 @@ impl State {
     }
 
     fn allow_failed(&mut self, path: &Path, e: &std::io::Error) {
-        let name = path
-            .file_name()
-            .unwrap_or(path.as_os_str())
-            .to_string_lossy();
+        let name = path.file_name().unwrap_or(path.as_os_str()).to_string_lossy();
         let text = tr!(
             "desk-allow-launching-failed",
             name = name.as_ref(),
@@ -247,9 +243,8 @@ impl State {
             Target::Launch(app) => {
                 let (app, pin) = (app.clone(), crate::dialog::Pin::Icon(entry.path.clone()));
                 let start = app.clone();
-                return self.start_pin(*app, pin, move |state: &mut State| {
-                    state.launch_launcher(*start)
-                });
+                return self
+                    .start_pin(*app, pin, move |state: &mut State| state.launch_launcher(*start));
             }
             Target::Uri(_) => match desktop::place_argv(entry) {
                 Some(argv) => argv.into_iter().map(Into::into).collect(),
@@ -304,10 +299,7 @@ impl State {
                     state.open_dialog(Dialog::file_gone(&doc.file))
                 });
             }
-            let doc = match with
-                .is_none()
-                .then(|| apps::reached(doc.clone(), &terminal))
-            {
+            let doc = match with.is_none().then(|| apps::reached(doc.clone(), &terminal)) {
                 Some(apps::Reached::File(doc)) => doc,
                 Some(apps::Reached::Shortcut(opening)) => {
                     return Box::new(move |state: &mut State| match opening {
@@ -374,11 +366,7 @@ impl State {
                         Confirm::Answered(_) => Confirm::Ask,
                         how => how,
                     };
-                    let open = InImage {
-                        image,
-                        docs: vec![path],
-                        recent,
-                    };
+                    let open = InImage { image, docs: vec![path], recent };
                     return state.open_in_image(open, how);
                 }
                 let terminal = &state.config.terminal;
@@ -443,9 +431,8 @@ impl State {
     }
 
     fn open_in_program(&mut self, index: usize) {
-        let path = (self.desktop.as_ref())
-            .and_then(|v| v.entries.get(index))
-            .map(|e| e.path.clone());
+        let path =
+            (self.desktop.as_ref()).and_then(|v| v.entries.get(index)).map(|e| e.path.clone());
         if let Some(path) = path {
             self.open_image_in_program(&path);
         }
@@ -512,9 +499,7 @@ impl State {
     /// Opens the documents of `open` in its AppImage ([`reprisefs::appimage::open_in`]), its
     /// question first as `how` says.
     pub(crate) fn open_in_image(&mut self, open: InImage, how: Confirm) {
-        self.start_in_image(open, move |image, docs| {
-            reprisefs::appimage::open_in(image, docs, how)
-        })
+        self.start_in_image(open, move |image, docs| reprisefs::appimage::open_in(image, docs, how))
     }
 
     /// [`State::open_in_image`] after Allow and Run on the AppImage as it was `shown`.
@@ -699,11 +684,7 @@ impl State {
     /// A pasted picture landed at `path`: on the desktop it takes `cell` and New's selection.
     fn pasted_landed(&mut self, path: &Path, cell: Option<DeskCell>) {
         let name = path.file_name().unwrap_or_default().to_string_lossy();
-        let Some(view) = self
-            .desktop
-            .as_mut()
-            .filter(|v| path.parent() == Some(&*v.dir))
-        else {
+        let Some(view) = self.desktop.as_mut().filter(|v| path.parent() == Some(&*v.dir)) else {
             return;
         };
         view.made = Some(name.to_string());
@@ -828,11 +809,7 @@ impl State {
         };
         if let Some(image) = reprisefs::appimage::of_entry(&app) {
             let how = Confirm::on_open(self.config.confirm_scripts);
-            let open = InImage {
-                image,
-                docs: paths,
-                recent: true,
-            };
+            let open = InImage { image, docs: paths, recent: true };
             return self.open_in_image(open, how);
         }
         for path in &paths {
@@ -857,11 +834,7 @@ impl State {
                     Ok(None) => return,
                     Ok(Some(a)) => Dialog::notice(
                         &tr!("desk-start-menu-added-title"),
-                        tr!(
-                            "desk-start-menu-added",
-                            name = a.name.as_str(),
-                            folder = a.folder
-                        ),
+                        tr!("desk-start-menu-added", name = a.name.as_str(), folder = a.folder),
                     ),
                     Err(e) => {
                         let (title, text) = reprisefs::appimage::failed_box(&path, &e);
@@ -948,10 +921,7 @@ impl State {
         use DesktopCommand as Dc;
         let target = match &aim {
             Some(id) => {
-                let found = self
-                    .desktop
-                    .as_ref()
-                    .and_then(|v| desktop::find(&v.entries, id));
+                let found = self.desktop.as_ref().and_then(|v| desktop::find(&v.entries, id));
                 if found.is_none() {
                     return;
                 }
@@ -1079,23 +1049,23 @@ impl State {
                 }
             }
             Dc::PasteInto => {
-                let into = target
-                    .and_then(|i| self.desktop.as_ref()?.entries.get(i))
-                    .map(|e| match e.zip {
+                let into = target.and_then(|i| self.desktop.as_ref()?.entries.get(i)).map(|e| {
+                    match e.zip {
                         Some(_) => DropTarget::Zip(e.path.clone()),
                         None => DropTarget::Folder(e.path.clone()),
-                    });
+                    }
+                });
                 if let Some(into) = into {
                     self.paste_files(into, false);
                 }
             }
             Dc::PasteOpen => {
-                let app = target
-                    .and_then(|i| self.desktop.as_ref()?.entries.get(i))
-                    .and_then(|e| match &e.target {
+                let app = target.and_then(|i| self.desktop.as_ref()?.entries.get(i)).and_then(
+                    |e| match &e.target {
                         Target::Launch(app) => Some((**app).clone()),
                         _ => None,
-                    });
+                    },
+                );
                 if let Some(app) = app {
                     self.paste_open(app);
                 }
@@ -1225,9 +1195,9 @@ enum LauncherFound {
 /// the file, so off the loop.
 fn launcher_found(path: &Path, terminal: &str) -> Option<LauncherFound> {
     match apps::launchable(path) {
-        apps::Launchable::Asks(found) => Some(LauncherFound::Ask(Box::new(LauncherAsk::new(
-            path, &found, terminal,
-        )))),
+        apps::Launchable::Asks(found) => {
+            Some(LauncherFound::Ask(Box::new(LauncherAsk::new(path, &found, terminal))))
+        }
         apps::Launchable::Refused => Some(LauncherFound::Refused),
         apps::Launchable::No => None,
     }

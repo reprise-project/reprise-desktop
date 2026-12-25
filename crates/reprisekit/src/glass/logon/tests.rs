@@ -13,11 +13,7 @@ fn users(n: usize) -> Vec<LogonUser> {
     (0..n)
         .map(|i| LogonUser {
             name: format!("user{i}"),
-            real_name: if i == 0 {
-                "Alice Liddell".into()
-            } else {
-                String::new()
-            },
+            real_name: if i == 0 { "Alice Liddell".into() } else { String::new() },
             picture: (i == 0).then(|| userpic::draw(userpic::ALL[3], 128)),
             note: (i == 1).then_some(UserNote::LoggedOn),
             stock: i,
@@ -32,17 +28,7 @@ fn a_label_follows_the_text_contrast() {
         let r = Rect::new(0, 0, 120, 30);
         let mut c = Canvas::new(120, 30);
         c.fill_rect(r, Color::rgb(0x80, 0x80, 0x80));
-        inked(
-            &mut c,
-            &text.with_contrast(level),
-            r,
-            10,
-            "Welcome",
-            false,
-            15,
-            Ink::haloed(ink),
-            1,
-        );
+        inked(&mut c, &text.with_contrast(level), r, 10, "Welcome", false, 15, Ink::haloed(ink), 1);
         c.pixels
     });
 }
@@ -134,10 +120,7 @@ fn drawn_in(
     preedit: Option<Preedit>,
     mode: crate::glass::Mode,
 ) -> (Canvas, LogonLayout) {
-    let g = crate::glass::Settings {
-        mode,
-        ..Default::default()
-    };
+    let g = crate::glass::Settings { mode, ..Default::default() };
     let theme =
         crate::interfaces::theme_with(Interface::Glass, Default::default(), false, &g).scaled(s);
     let text = TextRenderer::load(&theme.fonts);
@@ -152,10 +135,7 @@ fn drawn_in(
 fn glass_logon_pins_at_scale_1_and_2() {
     crate::pins::fonts();
     let mut got = Vec::new();
-    for (name, m) in states()
-        .into_iter()
-        .chain([("tile after ok", tile_after_ok())])
-    {
+    for (name, m) in states().into_iter().chain([("tile after ok", tile_after_ok())]) {
         for s in [1, 2] {
             got.push((format!("{name} @{s}"), fnv(&drawn(&m, s).0)));
         }
@@ -165,10 +145,8 @@ fn glass_logon_pins_at_scale_1_and_2() {
 
 #[test]
 fn glass_states_are_distinct() {
-    let hashes: Vec<(&str, u64)> = states()
-        .into_iter()
-        .map(|(name, m)| (name, fnv(&drawn(&m, 1).0)))
-        .collect();
+    let hashes: Vec<(&str, u64)> =
+        states().into_iter().map(|(name, m)| (name, fnv(&drawn(&m, 1).0))).collect();
     for (i, a) in hashes.iter().enumerate() {
         for b in &hashes[i + 1..] {
             assert_ne!(a.1, b.1, "{} and {} draw alike", a.0, b.0);
@@ -198,21 +176,14 @@ fn glass_typed_name_field_draws_a_preedit() {
             .map(|(x, y)| c.get(x, y))
             .collect()
     };
-    assert_ne!(
-        inside(&plain),
-        inside(&composing),
-        "the name field shows the preedit"
-    );
+    assert_ne!(inside(&plain), inside(&composing), "the name field shows the preedit");
 }
 
 #[test]
 fn logon_column_is_glass_fit_for_glass_and_the_default_for_classic() {
     use crate::interfaces::logon::logon_column;
     let theme = crate::interfaces::theme_for(Interface::Glass);
-    assert_eq!(
-        logon_column(&tile(), &theme, OUTPUT),
-        column(&theme, OUTPUT)
-    );
+    assert_eq!(logon_column(&tile(), &theme, OUTPUT), column(&theme, OUTPUT));
     let m = Logon::new(Interface::Classic, users(2), true, None);
     assert_eq!(logon_column(&m, &theme, OUTPUT), crate::logon::COLUMN);
 }
@@ -220,16 +191,9 @@ fn logon_column_is_glass_fit_for_glass_and_the_default_for_classic() {
 #[test]
 fn glass_frames_have_partial_alpha_on_curves_at_2() {
     let (c, l) = drawn(&tile(), 2);
-    assert_eq!(
-        c.get(0, 0),
-        0,
-        "the wallpaper is the host's: the corner stays clear"
-    );
+    assert_eq!(c.get(0, 0), 0, "the wallpaper is the host's: the corner stays clear");
     for part in [Part::Tile(0), Part::Submit, Part::SwitchUser, Part::Power] {
-        let r = l
-            .rect(part)
-            .unwrap_or_else(|| panic!("{part:?} is laid out"))
-            .scaled(2);
+        let r = l.rect(part).unwrap_or_else(|| panic!("{part:?} is laid out")).scaled(2);
         let corner: Vec<u32> = (0..12)
             .flat_map(|y| (0..12).map(move |x| (x, y)))
             .map(|(x, y)| c.get(r.x + x, r.y + y) >> 24)
@@ -250,47 +214,19 @@ fn glass_hit_finds_arrow_switch_user_and_power() {
         let r = l.rect(p).unwrap_or_else(|| panic!("{p:?} is laid out"));
         (r.x + r.width / 2, r.y + r.height / 2)
     };
-    for part in [
-        Part::Password,
-        Part::Submit,
-        Part::SwitchUser,
-        Part::Power,
-        Part::PowerMenu,
-    ] {
+    for part in [Part::Password, Part::Submit, Part::SwitchUser, Part::Power, Part::PowerMenu] {
         let (x, y) = centre(part);
         assert_eq!(hit(&l, x, y), Some(part), "{part:?} at its centre");
     }
     assert_eq!(hit(&l, 2, 2), None, "the wallpaper is nothing");
-    let (field, arrow) = (
-        l.rect(Part::Password).unwrap(),
-        l.rect(Part::Submit).unwrap(),
-    );
-    assert!(
-        arrow.x >= field.right(),
-        "the arrow sits right of the field"
-    );
-    assert!(
-        (centre(Part::Submit).1 - centre(Part::Password).1).abs() <= 1,
-        "and on its line"
-    );
+    let (field, arrow) = (l.rect(Part::Password).unwrap(), l.rect(Part::Submit).unwrap());
+    assert!(arrow.x >= field.right(), "the arrow sits right of the field");
+    assert!((centre(Part::Submit).1 - centre(Part::Password).1).abs() <= 1, "and on its line");
     let switch = l.rect(Part::SwitchUser).unwrap();
-    assert!(
-        switch.y > field.bottom(),
-        "Switch User comes under the field"
-    );
-    assert!(
-        (centre(Part::SwitchUser).0 - OUTPUT.width / 2).abs() <= 1,
-        "centred across"
-    );
-    let (power, menu) = (
-        l.rect(Part::Power).unwrap(),
-        l.rect(Part::PowerMenu).unwrap(),
-    );
-    assert_eq!(
-        menu.x,
-        power.right(),
-        "the options arrow joins the power button"
-    );
+    assert!(switch.y > field.bottom(), "Switch User comes under the field");
+    assert!((centre(Part::SwitchUser).0 - OUTPUT.width / 2).abs() <= 1, "centred across");
+    let (power, menu) = (l.rect(Part::Power).unwrap(), l.rect(Part::PowerMenu).unwrap());
+    assert_eq!(menu.x, power.right(), "the options arrow joins the power button");
     assert!(
         menu.right() < OUTPUT.right() && power.bottom() < OUTPUT.bottom(),
         "both inside the screen, bottom right"
@@ -305,15 +241,9 @@ fn glass_hit_finds_arrow_switch_user_and_power() {
         l.rect(Part::Tile(1)).unwrap(),
         l.rect(Part::OtherUser).unwrap(),
     );
-    assert!(
-        a.right() <= b.x && b.right() <= other.x,
-        "one row, in order"
-    );
+    assert!(a.right() <= b.x && b.right() <= other.x, "one row, in order");
     assert_eq!((a.y, a.y), (b.y, other.y), "on one line");
-    assert_eq!(
-        hit(&l, b.x + b.width / 2, b.y + b.height / 2),
-        Some(Part::Tile(1))
-    );
+    assert_eq!(hit(&l, b.x + b.width / 2, b.y + b.height / 2), Some(Part::Tile(1)));
     assert_eq!(l.rect(Part::Password), None, "no field on the tiles");
 }
 
@@ -346,10 +276,7 @@ fn locked_states() -> Vec<(&'static str, Logon)> {
         ("locked arrow focused", arrow),
         ("locked remote", remote),
         ("locked remote on another day with caps lock", remote_caps),
-        (
-            "locked remote from three computers with caps lock",
-            remote_from,
-        ),
+        ("locked remote from three computers with caps lock", remote_from),
         ("locked typed with caps lock and badge", typed),
         ("locked failed", failed),
         ("locked busy", busy),
@@ -413,9 +340,8 @@ fn the_remote_lock_notice_fits_whole_under_caps_lock() {
             for (dated, caps, clients) in crate::logon::tests::remote_notices() {
                 m.remote_since = Some(remote_since(dated, clients));
                 m.caps_lock = caps;
-                let theme = crate::interfaces::theme_for(Interface::Glass)
-                    .with_text_size(pct)
-                    .scaled(s);
+                let theme =
+                    crate::interfaces::theme_for(Interface::Glass).with_text_size(pct).scaled(s);
                 let text = TextRenderer::load(&theme.fonts);
                 let l = layout(&m, &theme, &text, OUTPUT);
                 let laid = laid(&theme, &l);
@@ -440,9 +366,8 @@ fn the_reason_for_a_new_password_fits_whole_beside_its_question() {
     let typed = Logon::new(Interface::Glass, Vec::new(), false, Some("jo"));
     for pct in [100, 125, 150] {
         for s in [1, 2] {
-            let theme = crate::interfaces::theme_for(Interface::Glass)
-                .with_text_size(pct)
-                .scaled(s);
+            let theme =
+                crate::interfaces::theme_for(Interface::Glass).with_text_size(pct).scaled(s);
             let text = TextRenderer::load(&theme.fonts);
             let asked = [&listed, &typed]
                 .into_iter()
@@ -526,10 +451,7 @@ fn the_lock_field_inks_its_password_dark_in_both_modes() {
             .map(|(x, y)| (c.get(x, y) >> 8) as u8)
             .min()
             .unwrap();
-        assert!(
-            darkest < 0x20,
-            "{mode:?}: the dots ink in black, darkest {darkest:#x}"
-        );
+        assert!(darkest < 0x20, "{mode:?}: the dots ink in black, darkest {darkest:#x}");
     }
 }
 
@@ -586,19 +508,12 @@ fn the_glass_lock_shows_switch_user_only_when_offered_and_keeps_power() {
     assert_eq!(without.rect(Part::SwitchUser), None);
     for l in [&with, &without] {
         assert!(l.rect(Part::Power).is_some() && l.rect(Part::PowerMenu).is_some());
-        assert_eq!(
-            l.rect(Part::Tile(0)),
-            with.rect(Part::Tile(0)),
-            "the tile stays put"
-        );
+        assert_eq!(l.rect(Part::Tile(0)), with.rect(Part::Tile(0)), "the tile stays put");
     }
     let mut login = tile();
     login.users.truncate(1);
     let (lc, _) = drawn(&login, 1);
-    assert!(
-        c != lc,
-        "the Locked line sets the lock apart from the login tile"
-    );
+    assert!(c != lc, "the Locked line sets the lock apart from the login tile");
     let hashes: Vec<u64> = states.iter().map(|(_, m)| fnv(&drawn(m, 1).0)).collect();
     for (i, a) in hashes.iter().enumerate() {
         assert!(!hashes[i + 1..].contains(a), "{} repeats", states[i].0);
@@ -664,19 +579,13 @@ fn the_ring_alone_redraws_to_the_whole_screens_pixels() {
     let mut m = busy();
     m.spin = 7;
     draw_spinner(&mut c, &m, &l, &theme, text.for_output(2), 2);
-    assert!(
-        c.pixels == drawn(&m, 2).0.pixels,
-        "step 7 drawn alone equals step 7 drawn whole"
-    );
+    assert!(c.pixels == drawn(&m, 2).0.pixels, "step 7 drawn alone equals step 7 drawn whole");
     let r = spinner_rect(&m, &l, &theme, text.for_output(2), 2).unwrap();
     let alpha: Vec<u32> = (r.y..r.bottom())
         .flat_map(|y| (r.x..r.right()).map(move |x| (x, y)))
         .map(|(x, y)| c.get(x, y) >> 24)
         .collect();
-    assert!(
-        alpha.iter().any(|a| (1..255).contains(a)),
-        "the ring's edge is anti-aliased at 2"
-    );
+    assert!(alpha.iter().any(|a| (1..255).contains(a)), "the ring's edge is anti-aliased at 2");
     assert_eq!(alpha[0], 0, "the ring's corner is clear");
 }
 
@@ -687,11 +596,7 @@ fn the_ring_steps_with_time_and_comes_round() {
     assert_eq!(step(0), 0);
     assert_eq!(step(u64::from(SPIN_STEP_MS) - 1), 0);
     assert_eq!(step(u64::from(SPIN_STEP_MS)), 1);
-    assert_eq!(
-        step(u64::from(SPIN_STEP_MS * SPIN_STEPS)),
-        0,
-        "a whole turn"
-    );
+    assert_eq!(step(u64::from(SPIN_STEP_MS * SPIN_STEPS)), 0, "a whole turn");
     let theme = crate::interfaces::theme_for(Interface::Glass);
     let text = TextRenderer::load(&theme.fonts);
     let (_, l) = drawn(&tile(), 1);
@@ -728,15 +633,9 @@ fn a_frame_drawn_over_all_but_it_gives_the_whole_screen() {
             let theme = crate::interfaces::theme_for(Interface::Glass).scaled(s);
             let (mut c, l) = shown(&m, s, Show::AllBut(part));
             let whole = drawn(&m, s).0;
-            assert!(
-                c.pixels != whole.pixels,
-                "{name} @{s}: the frame is left out"
-            );
+            assert!(c.pixels != whole.pixels, "{name} @{s}: the frame is left out");
             draw_frame(&mut c, &m, &l, &theme, s, part);
-            assert!(
-                c.pixels == whole.pixels,
-                "{name} @{s}: the frame completes the screen"
-            );
+            assert!(c.pixels == whole.pixels, "{name} @{s}: the frame completes the screen");
         }
     }
 }
@@ -764,11 +663,7 @@ fn the_chrome_is_the_same_on_every_screen_and_holds_no_block() {
         }
     }
     let power = l.rect(Part::Power).unwrap();
-    assert_ne!(
-        chrome.get(power.x + 4, power.y + 4),
-        0,
-        "the power button is chrome"
-    );
+    assert_ne!(chrome.get(power.x + 4, power.y + 4), 0, "the power button is chrome");
 }
 
 /// The reference order: glow, whole glass box, then every picture pixel.
@@ -843,16 +738,11 @@ fn a_flying_frame_draws_as_its_glow_box_and_picture_laid_in_turn() {
                 let u = crate::anim::Ease::OutCubic.apply(i as f32 * 16.0 / PICK_MS as f32);
                 let at = Pose::between(&from, &to, f64::from(u.min(1.0)));
                 let r = at.rect;
-                let off = Pose {
-                    rect: Rect::new(-r.width / 2, r.y, r.width, r.height),
-                    ..at
-                };
+                let off = Pose { rect: Rect::new(-r.width / 2, r.y, r.width, r.height), ..at };
                 let half = Rect::new(0, 0, r.x + r.width / 2, under.height as i32);
-                for (how, pose, clip) in [
-                    ("whole", at, None),
-                    ("clipped", at, Some(half)),
-                    ("past the edge", off, None),
-                ] {
+                for (how, pose, clip) in
+                    [("whole", at, None), ("clipped", at, Some(half)), ("past the edge", off, None)]
+                {
                     let draw_in = |f: fn(&mut Canvas, &Logon, Part, &Pose, i32)| {
                         let mut c = under.clone();
                         match clip {
@@ -878,10 +768,8 @@ fn glass_lock_now_playing_pins_at_scale_1_and_2() {
     for (name, m) in crate::logon::media::tests::states(Interface::Glass) {
         for s in [1, 2] {
             let (mut c, l) = drawn(&m, s);
-            let g = crate::glass::Settings {
-                mode: crate::glass::Mode::Light,
-                ..Default::default()
-            };
+            let g =
+                crate::glass::Settings { mode: crate::glass::Mode::Light, ..Default::default() };
             let theme =
                 crate::interfaces::theme_with(Interface::Glass, Default::default(), false, &g)
                     .scaled(s);
@@ -899,10 +787,7 @@ fn drawn_contrast(
     k: crate::glass::contrast::Contrast,
     s: i32,
 ) -> (Canvas, LogonLayout, Theme) {
-    let g = crate::glass::Settings {
-        contrast: Some(k),
-        ..Default::default()
-    };
+    let g = crate::glass::Settings { contrast: Some(k), ..Default::default() };
     let theme =
         crate::interfaces::theme_with(Interface::Glass, Default::default(), false, &g).scaled(s);
     let text = TextRenderer::load(&theme.fonts);
@@ -933,9 +818,8 @@ fn contrast_states() -> Vec<(&'static str, Logon)> {
 
 /// As where a rounded outline meets its fill and the ground.
 fn mixes_three(cs: &ColorScheme, argb: u32) -> bool {
-    let mut inks: Vec<[f64; 3]> = (cs.pairs().into_iter())
-        .map(|(_, c)| [c.r, c.g, c.b].map(f64::from))
-        .collect();
+    let mut inks: Vec<[f64; 3]> =
+        (cs.pairs().into_iter()).map(|(_, c)| [c.r, c.g, c.b].map(f64::from)).collect();
     inks.sort_by(|a, b| a.partial_cmp(b).unwrap());
     inks.dedup();
     let p = [16, 8, 0].map(|k| f64::from((argb >> k) & 0xFF));
@@ -945,11 +829,7 @@ fn mixes_three(cs: &ColorScheme, argb: u32) -> bool {
     (0..n).any(|i| {
         (i + 1..n).any(|j| {
             (j + 1..n).any(|k| {
-                let (u, v, w) = (
-                    sub(inks[i], inks[k]),
-                    sub(inks[j], inks[k]),
-                    sub(p, inks[k]),
-                );
+                let (u, v, w) = (sub(inks[i], inks[k]), sub(inks[j], inks[k]), sub(p, inks[k]));
                 let (uu, uv, vv) = (dot(u, u), dot(u, v), dot(v, v));
                 let det = uu * vv - uv * uv;
                 if det.abs() < 1e-6 {
@@ -973,10 +853,8 @@ fn under_high_contrast_the_lock_and_login_draw_in_the_scheme() {
         for (state, m) in contrast_states() {
             let (c, l, theme) = drawn_contrast(&m, k, 1);
             let g = geometry(&m, &theme, l.output, laid(&theme, &l));
-            let pictures: Vec<Rect> = (frames(&g).iter())
-                .map(|f| f.rect.inset(f.pad))
-                .chain(g.message)
-                .collect();
+            let pictures: Vec<Rect> =
+                (frames(&g).iter()).map(|f| f.rect.inset(f.pad)).chain(g.message).collect();
             for y in 0..c.height as i32 {
                 for x in 0..c.width as i32 {
                     if pictures.iter().any(|r| r.contains(x, y)) {
@@ -1035,12 +913,7 @@ fn under_high_contrast_switch_user_and_ok_are_push_buttons_on_the_desktop_colour
                 cs.button_face.argb(),
                 "{k:?} {part:?}: inside the bevel and the focus ring is the button face"
             );
-            for (x, y) in [
-                (r.x - 1, cy),
-                (r.right(), cy),
-                (cx, r.y - 1),
-                (cx, r.bottom()),
-            ] {
+            for (x, y) in [(r.x - 1, cy), (r.right(), cy), (cx, r.y - 1), (cx, r.bottom())] {
                 assert_eq!(
                     c.get(x, y),
                     cs.background.argb(),
@@ -1061,15 +934,7 @@ fn the_note_under_a_name_reads_on_a_pale_wallpaper() {
     let mut c = Canvas::new(120, 16);
     c.fill_rect(r, sand);
     let words = UserNote::Locked.text();
-    label(
-        &mut c,
-        &text,
-        r,
-        &words,
-        ui_px(&theme),
-        Ink::haloed(NOTE_INK),
-        1,
-    );
+    label(&mut c, &text, r, &words, ui_px(&theme), Ink::haloed(NOTE_INK), 1);
     let darkest = (0..r.height)
         .flat_map(|y| (0..r.width).map(move |x| (x, y)))
         .map(|(x, y)| (c.get(x, y) >> 8) & 0xFF)
@@ -1095,15 +960,7 @@ fn under_high_contrast_white_the_name_is_flat_text_without_a_halo() {
     let mut flat = Canvas::new(c.width, c.height);
     flat.fill_rect(r, cs.background);
     let px = theme.text.px(NAME_PX);
-    label(
-        &mut flat,
-        &text,
-        r,
-        m.users[0].shown(),
-        px,
-        Ink::flat(cs.window_text),
-        1,
-    );
+    label(&mut flat, &text, r, m.users[0].shown(), px, Ink::flat(cs.window_text), 1);
     for y in r.y..r.bottom() {
         for x in r.x..r.right() {
             assert_eq!(

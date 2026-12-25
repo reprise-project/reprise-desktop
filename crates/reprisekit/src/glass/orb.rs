@@ -38,33 +38,9 @@ struct Lift {
 }
 
 const LIFTS: [(State, Lift); 3] = [
-    (
-        State::Normal,
-        Lift {
-            gloss: 1.0,
-            bowl: 1.0,
-            body: 1.0,
-            value: 0.0,
-        },
-    ),
-    (
-        State::Hot,
-        Lift {
-            gloss: 1.15,
-            bowl: 1.35,
-            body: 1.0,
-            value: 0.04,
-        },
-    ),
-    (
-        State::Pressed,
-        Lift {
-            gloss: 1.05,
-            bowl: 1.25,
-            body: 1.3,
-            value: -0.04,
-        },
-    ),
+    (State::Normal, Lift { gloss: 1.0, bowl: 1.0, body: 1.0, value: 0.0 }),
+    (State::Hot, Lift { gloss: 1.15, bowl: 1.35, body: 1.0, value: 0.04 }),
+    (State::Pressed, Lift { gloss: 1.05, bowl: 1.25, body: 1.3, value: -0.04 }),
 ];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -139,10 +115,7 @@ struct Inks {
 impl Inks {
     fn new(s: &Settings) -> Inks {
         let (hue, sat) = hue_of(s.color);
-        Inks {
-            hue,
-            sat: (sat * SATURATION_GAIN).min(1.0),
-        }
+        Inks { hue, sat: (sat * SATURATION_GAIN).min(1.0) }
     }
 
     fn at(&self, turn: f64, share: f64, value: f64, alpha: u8) -> Px {
@@ -248,30 +221,9 @@ struct Spread {
 }
 
 const SPREADS: [(State, Spread); 3] = [
-    (
-        State::Normal,
-        Spread {
-            sigma: 1.5,
-            reach: 1.2,
-            gain: 0.35,
-        },
-    ),
-    (
-        State::Hot,
-        Spread {
-            sigma: 2.5,
-            reach: 1.75,
-            gain: 1.5,
-        },
-    ),
-    (
-        State::Pressed,
-        Spread {
-            sigma: 2.5,
-            reach: 1.7,
-            gain: 1.3,
-        },
-    ),
+    (State::Normal, Spread { sigma: 1.5, reach: 1.2, gain: 0.35 }),
+    (State::Hot, Spread { sigma: 2.5, reach: 1.75, gain: 1.5 }),
+    (State::Pressed, Spread { sigma: 2.5, reach: 1.7, gain: 1.3 }),
 ];
 
 const BLOOM_SIZE: i32 = WIDTH;
@@ -298,10 +250,7 @@ fn light_share(icon: &Canvas) -> f64 {
 /// The glow of `icon` (device px, premultiplied, centred on the disc) at `strength` percent of the
 /// state's gain. Premultiplied throughout, so edges carry no dark fringe.
 pub fn bloom(icon: &Canvas, state: State, d: i32, strength: u8) -> Bloom {
-    let spread = SPREADS
-        .iter()
-        .find(|(st, _)| *st == state)
-        .map_or(SPREADS[0].1, |&(_, sp)| sp);
+    let spread = SPREADS.iter().find(|(st, _)| *st == state).map_or(SPREADS[0].1, |&(_, sp)| sp);
     let gain = spread.gain * light_share(icon) * f64::from(strength) / 100.0;
     let n = (BLOOM_SIZE * d) as usize;
     let (iw, ih) = icon.device_size();
@@ -320,10 +269,7 @@ pub fn bloom(icon: &Canvas, state: State, d: i32, strength: u8) -> Bloom {
         }
     }
     gaussian(&mut buf, n, spread.sigma * f64::from(d));
-    let (cx, cy) = (
-        f64::from(ox) + f64::from(iw) / 2.0,
-        f64::from(oy) + f64::from(ih) / 2.0,
-    );
+    let (cx, cy) = (f64::from(ox) + f64::from(iw) / 2.0, f64::from(oy) + f64::from(ih) / 2.0);
     let k = f64::from(d);
     let mut out = Canvas::new(n as u32, n as u32);
     for y in 0..n {
@@ -353,37 +299,26 @@ pub fn bloom(icon: &Canvas, state: State, d: i32, strength: u8) -> Bloom {
             out.put_raw(x as i32, y as i32, pack(px));
         }
     }
-    Bloom {
-        canvas: out,
-        x: -ox,
-        y: -oy,
-    }
+    Bloom { canvas: out, x: -ox, y: -oy }
 }
 
 fn gaussian(buf: &mut [[f64; 4]], n: usize, sigma: f64) {
     let r = (sigma * 3.0).ceil() as i32;
-    let weights: Vec<f64> = (-r..=r)
-        .map(|i| (-(f64::from(i) * f64::from(i)) / (2.0 * sigma * sigma)).exp())
-        .collect();
+    let weights: Vec<f64> =
+        (-r..=r).map(|i| (-(f64::from(i) * f64::from(i)) / (2.0 * sigma * sigma)).exp()).collect();
     let total: f64 = weights.iter().sum();
     let weights: Vec<f64> = weights.iter().map(|w| w / total).collect();
     let mut tmp = vec![[0.0; 4]; n * n];
     for pass in 0..2 {
-        let (src, dst): (&[[f64; 4]], &mut [[f64; 4]]) = if pass == 0 {
-            (&*buf, &mut tmp)
-        } else {
-            (&tmp, &mut *buf)
-        };
+        let (src, dst): (&[[f64; 4]], &mut [[f64; 4]]) =
+            if pass == 0 { (&*buf, &mut tmp) } else { (&tmp, &mut *buf) };
         for y in 0..n {
             for x in 0..n {
                 let mut acc = [0.0; 4];
                 for (j, w) in weights.iter().enumerate() {
                     let o = j as i32 - r;
-                    let (sx, sy) = if pass == 0 {
-                        (x as i32 + o, y as i32)
-                    } else {
-                        (x as i32, y as i32 + o)
-                    };
+                    let (sx, sy) =
+                        if pass == 0 { (x as i32 + o, y as i32) } else { (x as i32, y as i32 + o) };
                     if sx < 0 || sy < 0 || sx >= n as i32 || sy >= n as i32 {
                         continue;
                     }
@@ -408,12 +343,7 @@ fn read_between(buf: &[[f64; 4]], n: usize, x: f64, y: f64) -> [f64; 4] {
             buf[py as usize * n + px as usize]
         }
     };
-    let (a, b, c, e) = (
-        at(x0, y0),
-        at(x0 + 1.0, y0),
-        at(x0, y0 + 1.0),
-        at(x0 + 1.0, y0 + 1.0),
-    );
+    let (a, b, c, e) = (at(x0, y0), at(x0 + 1.0, y0), at(x0, y0 + 1.0), at(x0 + 1.0, y0 + 1.0));
     std::array::from_fn(|i| {
         let top = a[i] + (b[i] - a[i]) * fx;
         let bottom = c[i] + (e[i] - c[i]) * fx;
@@ -478,11 +408,7 @@ mod tests {
                 assert!(rgb.iter().all(|&c| c < 80), "{st:?} rim {p:#010x} at {d}");
             }
             for (x, y) in [(0, 0), (53, 0), (0, 39), (53, 39), (27, 0), (27, 39)] {
-                assert_eq!(
-                    alpha(&o, State::Normal, x * d, y * d),
-                    0,
-                    "({x}, {y}) at {d}"
-                );
+                assert_eq!(alpha(&o, State::Normal, x * d, y * d), 0, "({x}, {y}) at {d}");
             }
             let a = above(&s, Bar::Full, d);
             for st in STATES {
@@ -510,11 +436,7 @@ mod tests {
     #[test]
     fn every_state_differs_and_held_deepens_the_body() {
         let s = Settings::default();
-        let parts = [
-            orb(&s, Bar::Full, 1),
-            orb(&s, Bar::Small, 1),
-            above(&s, Bar::Small, 1),
-        ];
+        let parts = [orb(&s, Bar::Full, 1), orb(&s, Bar::Small, 1), above(&s, Bar::Small, 1)];
         for img in parts {
             let f = STATES.map(|st| frame_pixels(&img, st));
             assert_ne!(f[0], f[1], "lit differs from rest");
@@ -522,10 +444,7 @@ mod tests {
             assert_ne!(f[1], f[2], "lit differs from held");
         }
         let o = orb(&s, Bar::Full, 1);
-        let (rest, held) = (
-            alpha(&o, State::Normal, 15, 20),
-            alpha(&o, State::Pressed, 15, 20),
-        );
+        let (rest, held) = (alpha(&o, State::Normal, 15, 20), alpha(&o, State::Pressed, 15, 20));
         assert!(held > rest, "held {held}, rest {rest}");
     }
 
@@ -572,21 +491,14 @@ mod tests {
         for d in [1, 2] {
             let icon = mark(d);
             let share = |st| outside_share(&bloom(&icon, st, d, 100), 20 * d, d);
-            let (rest, hot, held) = (
-                share(State::Normal),
-                share(State::Hot),
-                share(State::Pressed),
-            );
+            let (rest, hot, held) =
+                (share(State::Normal), share(State::Hot), share(State::Pressed));
             assert!(rest < 0.05, "rest {rest} at {d}");
             assert!(hot > 0.09, "hot {hot} at {d}");
             assert!(held > 0.07, "held {held} at {d}");
             let sum = |st| {
                 let b = bloom(&icon, st, d, 100);
-                b.canvas
-                    .pixels
-                    .iter()
-                    .map(|&p| u64::from(p >> 24))
-                    .sum::<u64>()
+                b.canvas.pixels.iter().map(|&p| u64::from(p >> 24)).sum::<u64>()
             };
             assert!(sum(State::Hot) > 3 * sum(State::Normal), "at {d}");
         }
@@ -597,25 +509,16 @@ mod tests {
         let icon = mark(1);
         let light = |strength| {
             let b = bloom(&icon, State::Hot, 1, strength);
-            (b.canvas.pixels.iter())
-                .map(|&p| u64::from(p >> 24))
-                .sum::<u64>()
+            (b.canvas.pixels.iter()).map(|&p| u64::from(p >> 24)).sum::<u64>()
         };
         assert!(
-            bloom(&icon, State::Hot, 1, 0)
-                .canvas
-                .pixels
-                .iter()
-                .all(|&p| p == 0),
+            bloom(&icon, State::Hot, 1, 0).canvas.pixels.iter().all(|&p| p == 0),
             "0 draws no glow"
         );
         let (half, full) = (light(50), light(100));
         assert!(half > 0, "50 glows");
         assert!(half < full, "50 ({half}) is weaker than 100 ({full})");
-        assert!(
-            half.abs_diff(full / 2) < full / 50,
-            "50 ({half}) is half of 100 ({full})"
-        );
+        assert!(half.abs_diff(full / 2) < full / 50, "50 ({half}) is half of 100 ({full})");
     }
 
     #[test]
@@ -633,10 +536,7 @@ mod tests {
         let c = -b.x + 12;
         let at = |dx: i32, dy: i32| b.canvas.get(c + dx, c + dy);
         let tl = at(-15, -13);
-        assert!(
-            tl >> 24 > 20 && (tl >> 16) & 0xFF > 20,
-            "top left {tl:#010x}"
-        );
+        assert!(tl >> 24 > 20 && (tl >> 16) & 0xFF > 20, "top left {tl:#010x}");
         assert_eq!(at(15, 13), 0, "bottom right");
     }
 
@@ -721,14 +621,8 @@ mod tests {
                 }
             }
             let (lit, calm) = (lit / count, calm / count);
-            assert!(
-                lit > calm + 10.0,
-                "lit lightens the glass: {lit} over {calm} at {d}"
-            );
-            assert!(
-                lit < 150.0,
-                "the body stays well under the white letter: {lit} at {d}"
-            );
+            assert!(lit > calm + 10.0, "lit lightens the glass: {lit} over {calm} at {d}");
+            assert!(lit < 150.0, "the body stays well under the white letter: {lit} at {d}");
         }
     }
 
@@ -753,13 +647,8 @@ mod tests {
     #[test]
     fn the_orb_takes_the_glass_colours_hue() {
         let ruby = SWATCHES.iter().find(|w| w.name == "ruby").unwrap();
-        let (sky, red) = (
-            Settings::default(),
-            Settings {
-                color: ruby.color,
-                ..Settings::default()
-            },
-        );
+        let (sky, red) =
+            (Settings::default(), Settings { color: ruby.color, ..Settings::default() });
         let mid = |s: &Settings| {
             let o = orb(s, Bar::Full, 1);
             let p = o.atlas.get(27, 26);
@@ -768,24 +657,15 @@ mod tests {
         let ([r0, _, b0], [r1, _, b1]) = (mid(&sky), mid(&red));
         assert!(b0 > r0 + 60, "Sky's orb is blue");
         assert!(r1 > b1 + 60, "Ruby's orb is red");
-        let grey = Settings {
-            color: Color::rgb(128, 128, 128),
-            ..Settings::default()
-        };
+        let grey = Settings { color: Color::rgb(128, 128, 128), ..Settings::default() };
         let [r, g, b] = mid(&grey);
         assert!(r == g && g == b, "grey orb: {r} {g} {b}");
     }
 
     #[test]
     fn the_orb_pins_at_scale_1_and_2() {
-        let dark = Settings {
-            mode: Mode::Dark,
-            ..Settings::default()
-        };
-        let smoked = Settings {
-            material: Material::Smoked,
-            ..Settings::default()
-        };
+        let dark = Settings { mode: Mode::Dark, ..Settings::default() };
+        let smoked = Settings { material: Material::Smoked, ..Settings::default() };
         let hashes = |s: &Settings| {
             let mut got = Vec::new();
             for d in [1, 2] {
@@ -815,10 +695,7 @@ mod tests {
     #[test]
     fn hsv_round_trips_the_glass_hue() {
         let (h, s) = hue_of(Color::rgb(116, 184, 252));
-        assert!(
-            (h - 210.0).abs() < 0.5 && (s - 0.54).abs() < 0.01,
-            "{h} {s}"
-        );
+        assert!((h - 210.0).abs() < 0.5 && (s - 0.54).abs() < 0.01, "{h} {s}");
         assert_eq!(hsv(0.0, 1.0, 1.0), Color::rgb(255, 0, 0));
         assert_eq!(hsv(240.0, 0.0, 0.5), Color::rgb(128, 128, 128));
     }

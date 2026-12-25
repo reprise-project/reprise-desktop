@@ -67,9 +67,8 @@ fn resize_primary<T>(term: &mut Term<T>, size: TermSize, held: Option<Held>) -> 
         move_selection(term, up);
     } else if row < 0 {
         let grid = term.grid_mut();
-        let back = (row.unsigned_abs() as usize)
-            .min(blank_below_cursor(grid))
-            .min(grid.history_size());
+        let back =
+            (row.unsigned_abs() as usize).min(blank_below_cursor(grid)).min(grid.history_size());
         if back > 0 {
             // Growing pulls rows down from the scrollback; shrinking drops the blank rows at the
             // bottom.
@@ -99,14 +98,9 @@ struct Anchor {
 impl Anchor {
     /// The screen's first row.
     fn of(grid: &Grid<Cell>) -> Anchor {
-        let below = (1..=grid.cursor.point.line.0)
-            .filter(|&r| starts(grid, Line(r)))
-            .count();
+        let below = (1..=grid.cursor.point.line.0).filter(|&r| starts(grid, Line(r))).count();
         let first = start_of(grid, Line(0));
-        Anchor {
-            below,
-            into: (first.0..0).map(|r| cells(grid, Line(r))).sum(),
-        }
+        Anchor { below, into: (first.0..0).map(|r| cells(grid, Line(r))).sum() }
     }
 
     /// Negative in the scrollback; None once the row is gone.
@@ -143,13 +137,7 @@ fn mark(grid: &Grid<Cell>, anchor: &Anchor) -> Option<u64> {
     let top = anchor.row_in(grid)?.min(0);
     let cursor = grid.cursor.point.line;
     let mut h = DefaultHasher::new();
-    (
-        cursor.0,
-        grid.history_size(),
-        grid.display_offset(),
-        grid.columns(),
-    )
-        .hash(&mut h);
+    (cursor.0, grid.history_size(), grid.display_offset(), grid.columns()).hash(&mut h);
     for r in top..start_of(grid, cursor).0 {
         for cell in &grid[Line(r)] {
             (cell.c, cell.flags.bits()).hash(&mut h);
@@ -168,9 +156,7 @@ fn cells(grid: &Grid<Cell>, line: Line) -> usize {
 /// Whether `line` starts a logical line: the row above does not wrap into it.
 fn starts(grid: &Grid<Cell>, line: Line) -> bool {
     line <= grid.topmost_line()
-        || !grid[line - 1i32][grid.last_column()]
-            .flags
-            .contains(Flags::WRAPLINE)
+        || !grid[line - 1i32][grid.last_column()].flags.contains(Flags::WRAPLINE)
 }
 
 fn start_of(grid: &Grid<Cell>, mut line: Line) -> Line {
@@ -182,10 +168,7 @@ fn start_of(grid: &Grid<Cell>, mut line: Line) -> Line {
 
 fn blank_below_cursor(grid: &Grid<Cell>) -> usize {
     let cursor = grid.cursor.point.line.0;
-    (cursor + 1..grid.screen_lines() as i32)
-        .rev()
-        .take_while(|&r| grid[Line(r)].is_clear())
-        .count()
+    (cursor + 1..grid.screen_lines() as i32).rev().take_while(|&r| grid[Line(r)].is_clear()).count()
 }
 
 #[cfg(test)]
@@ -217,9 +200,7 @@ mod tests {
         }
 
         fn screen(&self) -> (Vec<String>, Line, usize) {
-            let rows = (0..self.t.screen_lines() as i32)
-                .map(|r| self.row(r))
-                .collect();
+            let rows = (0..self.t.screen_lines() as i32).map(|r| self.row(r)).collect();
             (rows, self.t.grid().cursor.point.line, self.t.history_size())
         }
     }
@@ -247,10 +228,7 @@ mod tests {
     fn a_narrower_screen_grows_its_rewrapped_line_into_the_blank_rows_below() {
         let line = seq(30);
         let mut t = tab(30, 10, &format!("{line}\r\n$ "));
-        assert_eq!(
-            (t.t.history_size(), t.t.grid().cursor.point.line),
-            (0, Line(3))
-        );
+        assert_eq!((t.t.history_size(), t.t.grid().cursor.point.line), (0, Line(3)));
         t.resize(20, 10);
         assert_eq!(t.t.history_size(), 0, "nothing went into the scrollback");
         assert_eq!(t.row(0), &line[..20]);
@@ -305,20 +283,13 @@ mod tests {
         // Scroll the screen up two rows and put the cursor back on the prompt.
         let mut t = tab(30, 4, &format!("{}{line}\r\n$ \x1b[2S\x1b[2;3H", old(6)));
         let before = t.screen();
-        assert_eq!(
-            before.0[0],
-            "b".repeat(30),
-            "the screen starts inside the line"
-        );
+        assert_eq!(before.0[0], "b".repeat(30), "the screen starts inside the line");
         drag(&mut t, 20);
         assert_eq!(t.screen(), before, "with blank rows below the prompt");
 
         let mut t = tab(30, 4, &format!("{}{}\r\n$ ", old(6), seq(60)));
         let before = t.screen();
-        assert!(
-            !starts(t.t.grid(), Line(0)),
-            "the screen starts inside the line"
-        );
+        assert!(!starts(t.t.grid(), Line(0)), "the screen starts inside the line");
         drag(&mut t, 20);
         assert_eq!(t.screen(), before, "a full screen");
     }
@@ -326,11 +297,8 @@ mod tests {
     #[test]
     fn the_selection_moves_with_the_text_it_covers() {
         let mut t = tab(30, 4, &format!("{}\x1b[H\x1b[2Jhello\r\n$ ", old(12)));
-        let mut s = Selection::new(
-            SelectionType::Simple,
-            Point::new(Line(0), Column(0)),
-            Side::Left,
-        );
+        let mut s =
+            Selection::new(SelectionType::Simple, Point::new(Line(0), Column(0)), Side::Left);
         s.update(Point::new(Line(0), Column(4)), Side::Right);
         t.t.selection = Some(s);
         t.resize(30, 6);
@@ -387,11 +355,7 @@ mod tests {
         let line = "a".repeat(90) + &"b".repeat(30);
         // Scroll the screen up two rows and put the cursor back on the prompt.
         let mut t = tab(30, 4, &format!("{}{line}\r\n$ \x1b[2S\x1b[2;3H", old(6)));
-        assert_eq!(
-            t.row(0),
-            "b".repeat(30),
-            "the screen starts on the line's fourth row"
-        );
+        assert_eq!(t.row(0), "b".repeat(30), "the screen starts on the line's fourth row");
         t.resize(15, 4);
         assert_eq!(t.row(0), "b".repeat(15));
         assert_eq!(t.row(1), "b".repeat(15));
@@ -413,11 +377,8 @@ mod tests {
     #[test]
     fn a_resize_to_the_same_size_keeps_a_full_screen_programs_selection() {
         let mut t = tab(30, 6, "$ \x1b[?1049h\x1b[Hxyz");
-        let mut s = Selection::new(
-            SelectionType::Simple,
-            Point::new(Line(0), Column(0)),
-            Side::Left,
-        );
+        let mut s =
+            Selection::new(SelectionType::Simple, Point::new(Line(0), Column(0)), Side::Left);
         s.update(Point::new(Line(0), Column(2)), Side::Right);
         t.t.selection = Some(s);
         t.resize(30, 6);
@@ -429,18 +390,10 @@ mod tests {
         // Each row holds four wide characters and an `a`; the next wide character wraps.
         let line = "中中中中a".repeat(6);
         let mut t = tab(10, 4, &format!("{}{line}\r\n$ \x1b[2S\x1b[2;3H", old(6)));
-        assert_eq!(
-            t.row(0),
-            "中 中 中 中 a",
-            "the screen starts on the line's last row"
-        );
+        assert_eq!(t.row(0), "中 中 中 中 a", "the screen starts on the line's last row");
         t.resize(7, 4);
         assert_eq!(t.row(-1), "中 a中 中");
-        assert_eq!(
-            t.row(0),
-            "中 中 a中",
-            "the row holding the old first row's first cell"
-        );
+        assert_eq!(t.row(0), "中 中 a中", "the row holding the old first row's first cell");
         assert_eq!(t.row(1), "中 中 中 a");
         assert_eq!(t.row(2), "$");
     }

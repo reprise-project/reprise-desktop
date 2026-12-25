@@ -84,10 +84,7 @@ enum Balloon {
     Queue(String),
     /// A click opens the PDF a cups-pdf queue wrote, else the printer's queue; its buttons open
     /// the PDF or its folder.
-    Pdf {
-        printer: String,
-        written: pdfout::Written,
-    },
+    Pdf { printer: String, written: pdfout::Written },
 }
 
 fn pdf_body(name: &str, printer: &str, w: &pdfout::Written) -> String {
@@ -236,10 +233,7 @@ impl PrintersApp {
         let labels: Vec<String> = written.buttons().iter().map(|b| button_label(*b)).collect();
         let labels: Vec<&str> = labels.iter().map(String::as_str).collect();
         let tag = self.balloons.len() as u32;
-        self.balloons.push(Balloon::Pdf {
-            printer: printer.to_string(),
-            written,
-        });
+        self.balloons.push(Balloon::Pdf { printer: printer.to_string(), written });
         t.notify_buttons(&tr!("balloon-printed-title"), &body, tag, &labels);
     }
 
@@ -254,9 +248,7 @@ impl PrintersApp {
 
     /// On a thread, as the folder may sit on a mount that stops answering.
     fn open_written(&self, written: pdfout::Written, button: pdfout::Button) {
-        let handoff = (self.tray.as_ref())
-            .and_then(|t| t.take_handoff())
-            .unwrap_or_default();
+        let handoff = (self.tray.as_ref()).and_then(|t| t.take_handoff()).unwrap_or_default();
         // SAFETY: getuid has no preconditions and cannot fail.
         let uid = unsafe { libc::getuid() };
         std::thread::spawn(move || {
@@ -286,14 +278,13 @@ impl PrintersApp {
     fn withdraw_orphans(&mut self) {
         let (queues, props) = (&self.queues, &self.props);
         let mut orphans = Vec::new();
-        self.sheet_over
-            .retain(|&sheet, queue| match queues.get(*queue) {
-                None => {
-                    orphans.push(sheet);
-                    false
-                }
-                Some(_) => props.get(sheet).is_some(),
-            });
+        self.sheet_over.retain(|&sheet, queue| match queues.get(*queue) {
+            None => {
+                orphans.push(sheet);
+                false
+            }
+            Some(_) => props.get(sheet).is_some(),
+        });
         for &sheet in &orphans {
             self.props.close(sheet);
         }
@@ -301,8 +292,7 @@ impl PrintersApp {
             self.sync_watching();
         }
         let (queues, props) = (&self.queues, &self.props);
-        self.note
-            .withdraw(|w| w != MAIN && queues.get(w).is_none() && props.get(w).is_none());
+        self.note.withdraw(|w| w != MAIN && queues.get(w).is_none() && props.get(w).is_none());
     }
 
     fn snapshot_in(&mut self, s: Snapshot) {
@@ -312,11 +302,7 @@ impl PrintersApp {
             let mine = s.jobs_of(&p.name).any(|j| j.owner == self.user);
             if broken && mine && self.announced.insert(p.name.clone()) {
                 let body = if p.message.is_empty() {
-                    tr!(
-                        "balloon-problem",
-                        name = p.name.as_str(),
-                        status = p.status_word()
-                    )
+                    tr!("balloon-problem", name = p.name.as_str(), status = p.status_word())
                 } else {
                     tr!(
                         "balloon-problem-message",
@@ -330,14 +316,12 @@ impl PrintersApp {
                 self.announced.remove(&p.name);
             }
         }
-        self.announced
-            .retain(|n| s.printers.iter().any(|p| &p.name == n));
+        self.announced.retain(|n| s.printers.iter().any(|p| &p.name == n));
         self.snapshot = s;
         let snap = &self.snapshot;
         self.renaming.retain(|n| snap.printer(n).is_none());
         if snap.running {
-            self.confirm
-                .withdraw(|ask| snap.printer(ask.printer()).is_none());
+            self.confirm.withdraw(|ask| snap.printer(ask.printer()).is_none());
         }
         self.folder.refresh(&self.snapshot, self.row_icon.as_ref());
         self.refit = true;
@@ -372,11 +356,7 @@ impl PrintersApp {
         if j.owner != self.user {
             return;
         }
-        let name = if j.name.is_empty() {
-            tr!("queue-untitled")
-        } else {
-            j.name.clone()
-        };
+        let name = if j.name.is_empty() { tr!("queue-untitled") } else { j.name.clone() };
         match j.state {
             JobState::Completed if let Some(w) = written => self.pdf_balloon(&name, &j.printer, w),
             JobState::Completed => self.balloon(
@@ -386,11 +366,7 @@ impl PrintersApp {
             ),
             JobState::Aborted => self.balloon(
                 &tr!("balloon-not-printed-title"),
-                &tr!(
-                    "balloon-not-printed",
-                    name = name,
-                    printer = j.printer.as_str()
-                ),
+                &tr!("balloon-not-printed", name = name, printer = j.printer.as_str()),
                 &j.printer,
             ),
             _ => {}
@@ -453,17 +429,11 @@ impl PrintersApp {
             match m {
                 Msg::Snapshot(s) => latest = Some(s),
                 Msg::JobEnded(j, written) => ended.push((j, written)),
-                Msg::Failed {
-                    title,
-                    body,
-                    printer,
-                } => self.notify(printer.as_deref(), &title, body),
+                Msg::Failed { title, body, printer } => {
+                    self.notify(printer.as_deref(), &title, body)
+                }
                 Msg::Renamed { old, new, made } => self.renamed(old, new, made),
-                Msg::Modified {
-                    printer,
-                    change,
-                    ok,
-                } => {
+                Msg::Modified { printer, change, ok } => {
                     if let Some(p) = self.props.by_printer_mut(&printer) {
                         p.modified(&change, ok);
                     }
@@ -492,11 +462,7 @@ impl PrintersApp {
                         w.ppds_in(r, &self.snapshot);
                     }
                 }
-                Msg::Added {
-                    wizard,
-                    name,
-                    result,
-                } => self.added(wizard, name, result),
+                Msg::Added { wizard, name, result } => self.added(wizard, name, result),
                 Msg::TestPage(p) => {
                     let body = tr!("balloon-test-page", printer = p.as_str());
                     self.inform(&p, &tr!("balloon-test-page-title"), body);
@@ -532,10 +498,7 @@ impl PrintersApp {
                     shown = Some(repriseapp::MAIN);
                 }
                 tray::TrayMsg::Open => {
-                    match tray::busy_printers(&self.snapshot, &self.user)
-                        .first()
-                        .cloned()
-                    {
+                    match tray::busy_printers(&self.snapshot, &self.user).first().cloned() {
                         Some(p) => shown = Some(self.open_queue(&p).id()),
                         None => {
                             self.hidden = false;
@@ -544,9 +507,7 @@ impl PrintersApp {
                     }
                 }
                 tray::TrayMsg::Queue(i) => {
-                    if let Some(p) = tray::busy_printers(&self.snapshot, &self.user)
-                        .get(i)
-                        .cloned()
+                    if let Some(p) = tray::busy_printers(&self.snapshot, &self.user).get(i).cloned()
                     {
                         shown = Some(self.open_queue(&p).id());
                     }
@@ -657,10 +618,8 @@ impl PrintersApp {
         from: WinId,
         ctx: &mut Ctx,
     ) {
-        let hidden = self
-            .snapshot
-            .printer(&old)
-            .is_some_and(|p| cups::may_hide_password(&p.device_uri));
+        let hidden =
+            self.snapshot.printer(&old).is_some_and(|p| cups::may_hide_password(&p.device_uri));
         if device_uri.is_some() || !hidden {
             return self.rename(old, new, device_uri);
         }
@@ -680,11 +639,7 @@ impl PrintersApp {
     }
 
     fn rename(&self, old: String, new: String, device_uri: Option<String>) {
-        self.send(Cmd::Rename {
-            old,
-            new,
-            device_uri: device_uri.map(cups::DeviceUri),
-        });
+        self.send(Cmd::Rename { old, new, device_uri: device_uri.map(cups::DeviceUri) });
     }
 
     /// The windows of `old` take the name `new` once cupsd `made` it; else a sheet's name field
@@ -746,10 +701,7 @@ impl PrintersApp {
     }
 
     fn quit(&mut self) -> Reply {
-        Reply {
-            quit: true,
-            ..Reply::none()
-        }
+        Reply { quit: true, ..Reply::none() }
     }
 
     fn close_main(&mut self) -> Reply {
@@ -767,11 +719,7 @@ impl PrintersApp {
     fn read_icons(&mut self, ctx: &mut Ctx) {
         let printer = printer_icon(&ctx.theme);
         self.folder.shell.nav.follow(&[printer], ctx);
-        let at = (
-            listview::icon_px(ctx.theme.text),
-            ctx.icons.scale(),
-            printer,
-        );
+        let at = (listview::icon_px(ctx.theme.text), ctx.icons.scale(), printer);
         if self.icons_at == at {
             return;
         }
@@ -791,10 +739,7 @@ impl PrintersApp {
         self.icons_at = at;
         let px = at.0;
         self.row_icon = ctx.icons.get(printer, px);
-        self.folder.scanner_icon = ctx
-            .icons
-            .get("scanner", px)
-            .or_else(|| self.row_icon.clone());
+        self.folder.scanner_icon = ctx.icons.get("scanner", px).or_else(|| self.row_icon.clone());
         self.folder.refresh(&self.snapshot, self.row_icon.as_ref());
         self.refit = true;
     }
@@ -815,10 +760,7 @@ impl PrintersApp {
             }
             O::Open(p) => {
                 let raise = self.open_queue(&p).raise();
-                Reply {
-                    raise,
-                    ..Reply::redraw_all()
-                }
+                Reply { raise, ..Reply::redraw_all() }
             }
             O::SetDefault(p) => {
                 self.send(Cmd::SetDefault(p));
@@ -859,15 +801,11 @@ impl PrintersApp {
                 self.notify(None, &tr!("balloon-rename-title"), why);
                 Reply::redraw_all()
             }
-            O::Spawn(argv) => Reply {
-                spawn: vec![argv],
-                ..Reply::none()
-            },
+            O::Spawn(argv) => Reply { spawn: vec![argv], ..Reply::none() },
             O::NotFound(typed) => {
                 let text = repriseapp::navrow::panel::not_found(&typed);
                 let nav = &mut self.folder.shell.nav;
-                self.note
-                    .show_over(MAIN, &tray::title(), text, nav.error_icon());
+                self.note.show_over(MAIN, &tray::title(), text, nav.error_icon());
                 nav.retype(&typed);
                 Reply::redraw_all()
             }
@@ -884,10 +822,7 @@ impl PrintersApp {
             self.sheet_over.insert(sheet, from);
         }
         let raise = opened.and_then(Opened::raise);
-        Reply {
-            raise,
-            ..Reply::redraw_all()
-        }
+        Reply { raise, ..Reply::redraw_all() }
     }
 
     fn main_event(&mut self, ev: Event, ctx: &mut Ctx) -> Reply {
@@ -937,11 +872,9 @@ impl PrintersApp {
                 folder::Outcome::Redraw
             }
             Event::Key(k) => self.folder.key(&k, s, ctx),
-            Event::Pointer(PointerInput::Press {
-                x, y, button, time, ..
-            }) => self
-                .folder
-                .press(ctx.theme.metrics.click(x, y, time), button, s, ctx),
+            Event::Pointer(PointerInput::Press { x, y, button, time, .. }) => {
+                self.folder.press(ctx.theme.metrics.click(x, y, time), button, s, ctx)
+            }
             Event::Pointer(PointerInput::Motion { x, y }) => self.folder.motion(x, y, ctx),
             Event::Pointer(PointerInput::Release { button, .. }) => {
                 self.folder.release(button, ctx)
@@ -970,9 +903,7 @@ impl PrintersApp {
             }
             Event::Key(k) => q.key(&k, s, ctx),
             Event::KeyUp(k) => q.key_up(&k, ctx),
-            Event::Pointer(PointerInput::Press {
-                x, y, button, time, ..
-            }) => {
+            Event::Pointer(PointerInput::Press { x, y, button, time, .. }) => {
                 if button == BTN_LEFT && q.on_grip(x, y, ctx) {
                     return Reply::resize();
                 }
@@ -1040,17 +971,10 @@ impl PrintersApp {
                 self.send(Cmd::TestPage(printer));
                 Reply::redraw()
             }
-            props::Outcome::Apply {
-                change,
-                rename,
-                close,
-            } => {
+            props::Outcome::Apply { change, rename, close } => {
                 let typed_uri = change.device_uri.clone();
                 if !change.is_empty() {
-                    self.send(Cmd::Modify {
-                        printer: printer.clone(),
-                        change,
-                    });
+                    self.send(Cmd::Modify { printer: printer.clone(), change });
                 }
                 if let Some(new) = rename {
                     self.start_rename(printer, new, typed_uri, win, ctx);
@@ -1144,18 +1068,8 @@ impl PrintersApp {
                 self.browse = Some((host, dlg));
                 Reply::redraw_all()
             }
-            addwiz::Outcome::Add {
-                wizard,
-                printer,
-                default,
-                test_page,
-            } => {
-                self.send(Cmd::Add {
-                    wizard,
-                    printer,
-                    default,
-                    test_page,
-                });
+            addwiz::Outcome::Add { wizard, printer, default, test_page } => {
+                self.send(Cmd::Add { wizard, printer, default, test_page });
                 Reply::redraw()
             }
             addwiz::Outcome::Close => {
@@ -1338,10 +1252,7 @@ impl App for PrintersApp {
         self.text = Some(ctx.text.clone());
         let forms = ctx.forms();
         let px = forms.fonts.size_px;
-        let paint = Paint {
-            s: 1,
-            ..forms.paint()
-        };
+        let paint = Paint { s: 1, ..forms.paint() };
         match win {
             _ if let Some(q) = self.queues.get_mut(win) => {
                 if self.refit_queues.remove(&win) {
@@ -1362,17 +1273,8 @@ impl App for PrintersApp {
             BROWSE => {
                 if let Some((_, d)) = &self.browse {
                     let (w, h) = d.client();
-                    let paint = Paint {
-                        s: 1,
-                        ..forms.paint()
-                    };
-                    d.draw(
-                        c,
-                        &ctx.text,
-                        &paint,
-                        Rect::new(0, 0, w, h),
-                        forms.fonts.size_px,
-                    );
+                    let paint = Paint { s: 1, ..forms.paint() };
+                    d.draw(c, &ctx.text, &paint, Rect::new(0, 0, w, h), forms.fonts.size_px);
                 }
             }
             w if self.confirm.owns(w) => self.confirm.draw(c, &forms, &ctx.text),
@@ -1455,12 +1357,7 @@ impl repriseapp::Extended for PrintersApp {
             BROWSE => {
                 if let Some((_, d)) = &self.browse {
                     let (w, h) = d.client();
-                    d.access(
-                        tree,
-                        Rect::new(0, 0, w, h),
-                        &ctx.text,
-                        ctx.forms().fonts.size_px,
-                    );
+                    d.access(tree, Rect::new(0, 0, w, h), &ctx.text, ctx.forms().fonts.size_px);
                 }
             }
             w if self.confirm.owns(w) => self.confirm.access(tree, &ctx.text, &forms),
@@ -1540,20 +1437,11 @@ mod tests {
     fn form_windows_open_at_the_text_size() {
         let mut app = PrintersApp::default();
         app.open_wizard();
-        app.snapshot.printers.push(cups::Printer {
-            name: "Laser".into(),
-            ..Default::default()
-        });
+        app.snapshot.printers.push(cups::Printer { name: "Laser".into(), ..Default::default() });
         let props = app.open_props("Laser", props::GENERAL).unwrap().id();
         let mut ctx = test_ctx(folder::CLIENT).with_text_size(150);
         app.event(repriseapp::MAIN, Event::Blink, &mut ctx);
-        let size = |id| {
-            app.children()
-                .into_iter()
-                .find(|c| c.id == id)
-                .unwrap()
-                .size
-        };
+        let size = |id| app.children().into_iter().find(|c| c.id == id).unwrap().size;
         assert_eq!(size(WIZARD), (768, 556));
         assert_eq!(size(props), (587, 680));
     }
@@ -1614,11 +1502,7 @@ mod tests {
         app.event(WIZARD, Event::Blink, &mut ctx);
         let page = &app.wizard.as_ref().unwrap().page;
         assert_eq!(page.fit.client(), (994, 470), "the resize refit the page");
-        assert_eq!(
-            page.fit.offset().1,
-            0,
-            "the refit keeps the body at its top"
-        );
+        assert_eq!(page.fit.offset().1, 0, "the refit keeps the body at its top");
 
         let w = app.wizard.as_mut().unwrap();
         w.say("A printer named Office_Jet already exists.".into());
@@ -1632,10 +1516,7 @@ mod tests {
         let mut app = PrintersApp {
             snapshot: Snapshot {
                 running: true,
-                printers: vec![cups::Printer {
-                    name: "Office_Jet".into(),
-                    ..Default::default()
-                }],
+                printers: vec![cups::Printer { name: "Office_Jet".into(), ..Default::default() }],
                 ..Default::default()
             },
             ..Default::default()
@@ -1672,14 +1553,8 @@ mod tests {
         let form = &page.form;
         let at = |id| form.units().rect(form.flowed(form.item(id).unwrap()));
         let (name, r, clip) = (at(addwiz::NAME), at(addwiz::ERROR), page.fit.clip(form));
-        assert!(
-            r.bottom() - name.y > clip.height,
-            "the name and the error never both show"
-        );
-        assert!(
-            clip.intersect(&r).height > 0,
-            "the error {r:?} shows in {clip:?}"
-        );
+        assert!(r.bottom() - name.y > clip.height, "the name and the error never both show");
+        assert!(clip.intersect(&r).height > 0, "the error {r:?} shows in {clip:?}");
     }
 
     #[test]
@@ -1724,10 +1599,7 @@ mod tests {
             theme: &reprisekit::theme::Theme,
             text: &reprisekit::text::TextRenderer,
         ) -> Vec<(String, &'static str, i32)> {
-            let p = reprisekit::look::Paint {
-                s: 1,
-                ..theme.paint()
-            };
+            let p = reprisekit::look::Paint { s: 1, ..theme.paint() };
             let r = reprisekit::raster::Rect::new(0, 0, 900, 400);
             let lay = listview::layout(view, r, &theme.controls());
             let over = listview::header_overflows(view, &lay, text, &p, theme.fonts.size_px);
@@ -1747,12 +1619,7 @@ mod tests {
     /// A theme with the printer icon as a flat square at 16, 24, 32 and 48 px.
     fn printer_theme(root: &std::path::Path) -> reprisekit::icontheme::IconCache {
         let theme = root.join("flat");
-        let dirs = [
-            "16x16/devices",
-            "24x24/devices",
-            "32x32/devices",
-            "48x48/devices",
-        ];
+        let dirs = ["16x16/devices", "24x24/devices", "32x32/devices", "48x48/devices"];
         let mut index = format!("[Icon Theme]\nName=Flat\nDirectories={}\n", dirs.join(","));
         for (d, px) in dirs.iter().zip([16u32, 24, 32, 48]) {
             index += &format!("\n[{d}]\nSize={px}\nType=Fixed\n");
@@ -1774,10 +1641,7 @@ mod tests {
         let root = tempfile::tempdir().expect("a temp dir");
         let mut app = PrintersApp::default();
         app.snapshot.running = true;
-        app.snapshot.printers.push(cups::Printer {
-            name: "Laser".into(),
-            ..Default::default()
-        });
+        app.snapshot.printers.push(cups::Printer { name: "Laser".into(), ..Default::default() });
         let mut ctx = test_ctx(folder::CLIENT);
         ctx.icons = printer_theme(root.path());
         let row = |app: &PrintersApp| app.folder.list.view.rows[0].icon.as_ref().map(|c| c.width);
@@ -1788,17 +1652,10 @@ mod tests {
         app.follow_scale(MAIN, 1, &mut ctx);
         let field = reprisekit::controls::addressbar::field_icon_px(ctx.theme.text) as u32;
         assert_eq!(row(&app), Some(32), "the rows grow with the text");
-        assert_eq!(
-            crumb(&app),
-            Some(field),
-            "the crumbs' icon grows with its field"
-        );
+        assert_eq!(crumb(&app), Some(field), "the crumbs' icon grows with its field");
         ctx.icons.set_scale(2);
         app.follow_scale(MAIN, 2, &mut ctx);
-        let scale = app.folder.list.view.rows[0]
-            .icon
-            .as_ref()
-            .map(|c| c.scale());
+        let scale = app.folder.list.view.rows[0].icon.as_ref().map(|c| c.scale());
         assert_eq!(scale, Some(2), "fetched again at the new scale");
     }
 
@@ -1808,10 +1665,7 @@ mod tests {
         use reprisekit::interface::Interface;
         let mut app = PrintersApp::default();
         app.snapshot.running = true;
-        app.snapshot.printers.push(cups::Printer {
-            name: "Laser".into(),
-            ..Default::default()
-        });
+        app.snapshot.printers.push(cups::Printer { name: "Laser".into(), ..Default::default() });
         let mut ctx = test_ctx(folder::CLIENT);
         let shown = |app: &PrintersApp| {
             (
@@ -1824,35 +1678,20 @@ mod tests {
             let field = reprisekit::controls::addressbar::field_icon_px(ctx.theme.text);
             let row = listview::icon_px(ctx.theme.text);
             let big = reprisekit::controls::detailspane::ICON;
-            (
-                ctx.icons.get(name, big),
-                ctx.icons.get(name, field),
-                ctx.icons.get(name, row),
-            )
+            (ctx.icons.get(name, big), ctx.icons.get(name, field), ctx.icons.get(name, row))
         };
         app.follow_scale(MAIN, 1, &mut ctx);
-        assert_eq!(
-            shown(&app),
-            asked(&mut ctx, PRINTER_ICON),
-            "Classic's printer"
-        );
+        assert_eq!(shown(&app), asked(&mut ctx, PRINTER_ICON), "Classic's printer");
         ctx.theme = reprisekit::interfaces::theme_for(Interface::Glass);
         app.follow_scale(MAIN, 1, &mut ctx);
         let glass = asked(&mut ctx, GLASS_PRINTER_ICON);
         assert_ne!(glass, asked(&mut ctx, PRINTER_ICON));
-        assert_eq!(
-            shown(&app),
-            glass,
-            "Glass's printer once the look turns Glass"
-        );
+        assert_eq!(shown(&app), glass, "Glass's printer once the look turns Glass");
     }
 
     #[test]
     fn the_handoff_waits_for_the_wake_that_shows_the_window() {
-        let handoff = reprisebus::instance::Handoff {
-            token: Some("t".into()),
-            by_key: true,
-        };
+        let handoff = reprisebus::instance::Handoff { token: Some("t".into()), by_key: true };
         let (tx, rx) = std::sync::mpsc::channel();
         let mut app = PrintersApp {
             tray: Some(reprisetray::TrayHandle::holding(handoff.clone())),
@@ -1867,10 +1706,7 @@ mod tests {
 
     #[test]
     fn the_folder_looks_for_scanners_again_each_time_it_shows() {
-        let handoff = reprisebus::instance::Handoff {
-            token: None,
-            by_key: false,
-        };
+        let handoff = reprisebus::instance::Handoff { token: None, by_key: false };
         let (tx, rx) = std::sync::mpsc::channel();
         let mut app = PrintersApp {
             tray: Some(reprisetray::TrayHandle::holding(handoff)),
@@ -1888,10 +1724,7 @@ mod tests {
 
     #[test]
     fn a_raise_that_opens_a_queue_hands_its_token_to_the_queue_window() {
-        let handoff = reprisebus::instance::Handoff {
-            token: Some("t".into()),
-            by_key: false,
-        };
+        let handoff = reprisebus::instance::Handoff { token: Some("t".into()), by_key: false };
         let (tx, rx) = std::sync::mpsc::channel();
         let mut app = PrintersApp {
             tray: Some(reprisetray::TrayHandle::holding(handoff.clone())),
@@ -1899,10 +1732,7 @@ mod tests {
             hidden: true,
             user: "u".into(),
             snapshot: cups::Snapshot {
-                printers: vec![cups::Printer {
-                    name: "Laser".into(),
-                    ..Default::default()
-                }],
+                printers: vec![cups::Printer { name: "Laser".into(), ..Default::default() }],
                 jobs: vec![cups::Job {
                     printer: "Laser".into(),
                     owner: "u".into(),
@@ -1919,10 +1749,7 @@ mod tests {
     }
 
     pub(crate) fn two_printers() -> PrintersApp {
-        let printer = |name: &str| cups::Printer {
-            name: name.into(),
-            ..Default::default()
-        };
+        let printer = |name: &str| cups::Printer { name: name.into(), ..Default::default() };
         PrintersApp {
             snapshot: cups::Snapshot {
                 printers: vec![printer("Laser"), printer("Inkjet")],
@@ -1937,11 +1764,7 @@ mod tests {
     fn a_problem_balloon_goes_out_after_the_tray_shows_the_job() {
         use reprisetray::Seen;
         let (tray, sent) = reprisetray::TrayHandle::recording();
-        let mut app = PrintersApp {
-            tray: Some(tray),
-            user: "me".into(),
-            ..two_printers()
-        };
+        let mut app = PrintersApp { tray: Some(tray), user: "me".into(), ..two_printers() };
         app.push_tray();
         sent.stream();
         let mut s = app.snapshot.clone();
@@ -1963,11 +1786,7 @@ mod tests {
     #[test]
     fn a_document_a_cups_pdf_queue_wrote_gets_a_balloon_naming_the_pdf_with_its_buttons() {
         let (tray, sent) = reprisetray::TrayHandle::recording();
-        let mut app = PrintersApp {
-            tray: Some(tray),
-            user: "me".into(),
-            ..two_printers()
-        };
+        let mut app = PrintersApp { tray: Some(tray), user: "me".into(), ..two_printers() };
         let job = cups::Job {
             printer: "PDF".into(),
             name: "list.txt".into(),
@@ -1989,20 +1808,13 @@ mod tests {
             pdf_body("list.txt", "PDF", &written),
             "list.txt was printed on PDF as /var/spool/cups-pdf/me/list.pdf."
         );
-        let folder = pdfout::Written {
-            file: None,
-            ..written
-        };
+        let folder = pdfout::Written { file: None, ..written };
         assert_eq!(
             pdf_body("list.txt", "PDF", &folder),
             "list.txt was printed on PDF into /var/spool/cups-pdf/me."
         );
         assert_eq!(
-            tray::translate(
-                reprisetray::Msg::BalloonButton(0, 1),
-                &app.snapshot,
-                &app.user
-            ),
+            tray::translate(reprisetray::Msg::BalloonButton(0, 1), &app.snapshot, &app.user),
             Some(tray::TrayMsg::BalloonButton(0, 1))
         );
         app.job_ended(job, None);
@@ -2027,11 +1839,7 @@ mod tests {
                 let mut tree = Tree::window("Printers", ctx.size);
                 Extended::access(&mut app, win, &mut tree, &ctx);
                 assert!(tree.pushed() > 1, "{i:?} {win:?} pushes its controls");
-                found.extend(
-                    tree.unnamed()
-                        .into_iter()
-                        .map(|n| format!("{i:?} {win:?}: {n}")),
-                );
+                found.extend(tree.unnamed().into_iter().map(|n| format!("{i:?} {win:?}: {n}")));
             }
         }
         assert_eq!(found, Vec::<String>::new());
@@ -2063,20 +1871,10 @@ mod tests {
         app.text = Some(ctx.text.clone());
         app.folder.set_scanners(vec![d], &snapshot);
         app.folder_outcome(folder::Outcome::Scanner("gone:1".into()), &mut ctx);
-        assert_eq!(
-            app.note.win(),
-            None,
-            "a scanner no longer listed opens nothing"
-        );
+        assert_eq!(app.note.win(), None, "a scanner no longer listed opens nothing");
         app.folder_outcome(folder::Outcome::Scanner("test:0".into()), &mut ctx);
-        let box_ = app
-            .children()
-            .into_iter()
-            .find(|c| Some(c.id) == app.note.win());
-        assert_eq!(
-            box_.map(|c| c.title),
-            Some("frontend-tester Properties".to_string())
-        );
+        let box_ = app.children().into_iter().find(|c| Some(c.id) == app.note.win());
+        assert_eq!(box_.map(|c| c.title), Some("frontend-tester Properties".to_string()));
     }
 
     #[test]
@@ -2084,24 +1882,11 @@ mod tests {
         let mut app = two_printers();
         let mut ctx = test_ctx(folder::CLIENT);
         let open = |app: &mut PrintersApp, out, ctx: &mut Ctx| app.folder_outcome(out, ctx).raise;
-        assert_eq!(
-            open(&mut app, folder::Outcome::Open("Laser".into()), &mut ctx),
-            None
-        );
-        assert_eq!(
-            open(&mut app, folder::Outcome::Open("Inkjet".into()), &mut ctx),
-            None
-        );
+        assert_eq!(open(&mut app, folder::Outcome::Open("Laser".into()), &mut ctx), None);
+        assert_eq!(open(&mut app, folder::Outcome::Open("Inkjet".into()), &mut ctx), None);
         let laser = app.queues.of("Laser");
-        assert_eq!(
-            open(&mut app, folder::Outcome::Open("Laser".into()), &mut ctx),
-            laser
-        );
-        open(
-            &mut app,
-            folder::Outcome::Properties("Laser".into()),
-            &mut ctx,
-        );
+        assert_eq!(open(&mut app, folder::Outcome::Open("Laser".into()), &mut ctx), laser);
+        open(&mut app, folder::Outcome::Properties("Laser".into()), &mut ctx);
         let sheet = app.props.of("Laser");
         let again = open(&mut app, folder::Outcome::Sharing("Laser".into()), &mut ctx);
         assert_eq!(again, sheet);
@@ -2130,10 +1915,8 @@ mod tests {
         let (worker, sent) = worker::Handle::channel();
         app.worker = Some(worker);
         let mut ctx = test_ctx(folder::CLIENT);
-        let rename = |old: &str| folder::Outcome::Rename {
-            old: old.into(),
-            new: format!("{old}_2"),
-        };
+        let rename =
+            |old: &str| folder::Outcome::Rename { old: old.into(), new: format!("{old}_2") };
         app.folder_outcome(rename("Inkjet"), &mut ctx);
         assert!(app.confirm.is_empty(), "an address without a password");
         app.folder_outcome(rename("Laser"), &mut ctx);
@@ -2162,16 +1945,9 @@ mod tests {
         assert_eq!(renames(&sent), ["Laser_2"]);
         let mut s = app.snapshot.clone();
         s.printers[0].name = "Laser_2".into();
-        let renamed = Msg::Renamed {
-            old: "Laser".into(),
-            new: "Laser_2".into(),
-            made: true,
-        };
+        let renamed = Msg::Renamed { old: "Laser".into(), new: "Laser_2".into(), made: true };
         worker_says(&mut app, [renamed, Msg::Snapshot(s)]);
-        let sheet = app
-            .props
-            .by_printer_mut("Laser_2")
-            .expect("Properties opened");
+        let sheet = app.props.by_printer_mut("Laser_2").expect("Properties opened");
         assert_eq!(sheet.sheet.tabs.open, props::PORTS);
         assert_eq!(app.ports_after, None);
     }
@@ -2201,18 +1977,12 @@ mod tests {
     fn apply_is_shielded_on_open_and_new_sheets_once_changes_ask_for_an_administrator() {
         let mut app = two_printers();
         let shielded = |app: &PrintersApp, printer: &str| {
-            let p = app
-                .props
-                .get(app.props.of(printer).expect("sheet"))
-                .expect("sheet");
+            let p = app.props.get(app.props.of(printer).expect("sheet")).expect("sheet");
             (p.sheet.pages.iter()).all(|pg| pg.item(propsheet::APPLY).expect("Apply").shield)
         };
         app.open_props("Laser", props::GENERAL);
         assert!(!shielded(&app, "Laser"), "no shield until the worker says");
-        let any = cups::Prompts {
-            any: true,
-            ..Default::default()
-        };
+        let any = cups::Prompts { any: true, ..Default::default() };
         worker_says(&mut app, [Msg::AdminPrompts(any)]);
         assert!(shielded(&app, "Laser"), "the open sheet");
         app.open_props("Inkjet", props::GENERAL);
@@ -2227,10 +1997,7 @@ mod tests {
         app.ask_delete("Laser".into());
         let yes = |app: &PrintersApp| app.confirm.up().expect("the question").0.fields.shield[0];
         assert!(!yes(&app));
-        let any = cups::Prompts {
-            any: true,
-            ..Default::default()
-        };
+        let any = cups::Prompts { any: true, ..Default::default() };
         worker_says(&mut app, [Msg::AdminPrompts(any)]);
         assert!(yes(&app));
     }
@@ -2247,9 +2014,7 @@ mod tests {
         assert!(question(&app).is_none(), "the worker checks first");
         let sent = move || sent.try_iter().collect::<Vec<Cmd>>();
         assert!(
-            sent()
-                .iter()
-                .any(|c| matches!(c, Cmd::AskDelete(p) if p == "Laser")),
+            sent().iter().any(|c| matches!(c, Cmd::AskDelete(p) if p == "Laser")),
             "Delete asks the worker whether the account may change printers"
         );
         worker_says(&mut app, [Msg::AskDelete("Laser".into())]);
@@ -2268,18 +2033,11 @@ mod tests {
         assert_eq!(app.parent(win), Some(repriseapp::MAIN));
         sent();
         app.event(win, enter(), &mut ctx);
-        assert!(
-            matches!(&sent()[..], [Cmd::Delete(p)] if p == "Laser"),
-            "Yes deletes Laser alone"
-        );
+        assert!(matches!(&sent()[..], [Cmd::Delete(p)] if p == "Laser"), "Yes deletes Laser alone");
 
         let (ask, win) = question(&app).expect("Rename is up after Delete's answer");
         assert!(matches!(ask, Ask::Rename { old, new, .. } if old == "Inkjet" && new == "Office"));
-        assert_eq!(
-            app.parent(win),
-            Some(sheet),
-            "Rename covers the sheet it came from"
-        );
+        assert_eq!(app.parent(win), Some(sheet), "Rename covers the sheet it came from");
         app.event(win, enter(), &mut ctx);
         assert!(matches!(
             &sent()[..],
@@ -2291,13 +2049,7 @@ mod tests {
     #[test]
     fn a_question_about_a_printer_that_is_gone_is_withdrawn() {
         let mut app = two_printers();
-        worker_says(
-            &mut app,
-            [
-                Msg::AskDelete("Laser".into()),
-                Msg::AskDelete("Inkjet".into()),
-            ],
-        );
+        worker_says(&mut app, [Msg::AskDelete("Laser".into()), Msg::AskDelete("Inkjet".into())]);
         let mut s = app.snapshot.clone();
         s.printers.retain(|p| p.name != "Laser");
         app.snapshot_in(s);
@@ -2310,10 +2062,7 @@ mod tests {
     fn a_second_delete_question_about_a_printer_already_asked_is_dropped() {
         let mut app = two_printers();
         let laser = || Msg::AskDelete("Laser".into());
-        worker_says(
-            &mut app,
-            [laser(), laser(), Msg::AskDelete("Inkjet".into())],
-        );
+        worker_says(&mut app, [laser(), laser(), Msg::AskDelete("Inkjet".into())]);
         let asked: Vec<&str> = (app.confirm.iter()).map(|(_, k)| k.printer()).collect();
         assert_eq!(asked, ["Laser", "Inkjet"]);
     }
@@ -2355,10 +2104,7 @@ mod tests {
         let finish = |app: &mut PrintersApp| {
             app.open_wizard();
             let service = avahi::announced("Lab", "_ipp._tcp", &[], 0);
-            worker_says(
-                app,
-                [Msg::Network(avahi::device(&service).map(|d| vec![d]))],
-            );
+            worker_says(app, [Msg::Network(avahi::device(&service).map(|d| vec![d]))]);
             let w = app.wizard.as_mut().unwrap();
             for _ in 0..2 {
                 let next = reprisekit::controls::form::Event::Pressed(wizard::NEXT);
@@ -2369,11 +2115,7 @@ mod tests {
         };
         let answer = |app: &mut PrintersApp, wizard: u64, result: cups::Result<()>| {
             let name = "Lab".to_string();
-            let added = Msg::Added {
-                wizard,
-                name,
-                result,
-            };
+            let added = Msg::Added { wizard, name, result };
             worker_says(app, [added]);
         };
         let refused = || Err(cups::Error::Refused("No such device.".into()));
@@ -2383,10 +2125,7 @@ mod tests {
         app.event(WIZARD, Event::CloseRequest, &mut test_ctx((512, 364)));
         assert!(app.wizard.is_none());
         answer(&mut app, closed, Err(cups::Error::Dismissed));
-        assert!(
-            !app.note.is_shown(),
-            "a dismissed prompt has nothing to tell"
-        );
+        assert!(!app.note.is_shown(), "a dismissed prompt has nothing to tell");
         answer(&mut app, closed, refused());
         let shown = app.note.shown().expect("the failure is told");
         assert_eq!(shown.title, "Could not add the printer");
@@ -2427,10 +2166,7 @@ mod tests {
         assert_eq!(boxes, 1, "one box");
         let shown = app.note.shown().expect("the box is up");
         assert_eq!(shown.title, "Could not print drop");
-        assert_eq!(
-            shown.fields.text,
-            "drop is not a regular file, and only files print."
-        );
+        assert_eq!(shown.fields.text, "drop is not a regular file, and only files print.");
         assert!(shown.fields.icon.is_some(), "the warning icon");
         assert_eq!(notice_over(&app), Some(MAIN), "over the folder");
         assert!(r.raise.is_some(), "the box takes the keyboard");
@@ -2443,11 +2179,8 @@ mod tests {
         let notice = |body: String| {
             let mut app = two_printers();
             let sheet = app.open_props("Laser", props::GENERAL).unwrap().id();
-            let failed = Msg::Failed {
-                title: "Rename".into(),
-                body,
-                printer: Some("Laser".into()),
-            };
+            let failed =
+                Msg::Failed { title: "Rename".into(), body, printer: Some("Laser".into()) };
             worker_says(&mut app, [failed]);
             assert_eq!(notice_over(&app), Some(sheet));
             app.note.child(&ctx.text, &ctx.forms()).unwrap().size
@@ -2499,18 +2232,10 @@ mod tests {
         let mut s = app.snapshot.clone();
         s.printers.retain(|p| p.name != "Laser");
         app.snapshot_in(s);
-        assert_eq!(
-            app.note.boxes().count(),
-            2,
-            "Laser's notice left with its sheet"
-        );
+        assert_eq!(app.note.boxes().count(), 2, "Laser's notice left with its sheet");
         assert_eq!(notice_over(&app), Some(queue), "Inkjet's notice is up");
         app.event(queue, Event::CloseRequest, &mut ctx);
-        assert_eq!(
-            app.note.boxes().count(),
-            1,
-            "Inkjet's notice left with its queue"
-        );
+        assert_eq!(app.note.boxes().count(), 1, "Inkjet's notice left with its queue");
         assert_eq!(notice_over(&app), Some(MAIN), "Office's notice stays");
     }
 
@@ -2524,17 +2249,9 @@ mod tests {
         let laser = app.props.of("Laser").expect("Laser's sheet opened");
         app.folder_outcome(folder::Outcome::Properties("Inkjet".into()), &mut ctx);
         let inkjet = app.props.of("Inkjet").expect("Inkjet's sheet opened");
-        assert_eq!(
-            app.parent(laser),
-            Some(laser_queue),
-            "the queue window it opened from"
-        );
+        assert_eq!(app.parent(laser), Some(laser_queue), "the queue window it opened from");
         assert_eq!(app.parent(inkjet), Some(MAIN), "opened from the folder");
-        assert_eq!(
-            app.parent(laser_queue),
-            Some(MAIN),
-            "a queue window is the folder's"
-        );
+        assert_eq!(app.parent(laser_queue), Some(MAIN), "a queue window is the folder's");
 
         app.folder_outcome(folder::Outcome::Properties("Laser".into()), &mut ctx);
         app.queue_outcome(inkjet_queue, queue::Outcome::Sharing, &mut ctx);
@@ -2543,18 +2260,10 @@ mod tests {
             Some(laser_queue),
             "its queue window, raised from the folder"
         );
-        assert_eq!(
-            app.parent(inkjet),
-            Some(MAIN),
-            "the folder, raised from its queue"
-        );
+        assert_eq!(app.parent(inkjet), Some(MAIN), "the folder, raised from its queue");
 
         worker_says(&mut app, [Msg::TestPage("Laser".into())]);
-        assert_eq!(
-            notice_over(&app),
-            Some(laser),
-            "the notice covers the sheet"
-        );
+        assert_eq!(notice_over(&app), Some(laser), "the notice covers the sheet");
         app.event(laser_queue, Event::CloseRequest, &mut ctx);
         assert_eq!(app.props.of("Laser"), None, "left with its queue window");
         assert!(!app.note.is_shown(), "the notice left with the sheet");
@@ -2569,11 +2278,7 @@ mod tests {
             body: cups::Error::NotRunning.text(),
             printer: Some("Laser".into()),
         };
-        let not_made = || Msg::Renamed {
-            old: "Laser".into(),
-            new: "Office".into(),
-            made: false,
-        };
+        let not_made = || Msg::Renamed { old: "Laser".into(), new: "Office".into(), made: false };
         let down = Msg::Snapshot(Snapshot::default());
         let cases = [
             ("cupsd down", vec![not_made(), refused, down]),
@@ -2616,10 +2321,7 @@ mod tests {
         assert_eq!(app.queues.of("Laser"), None);
         assert_eq!(app.props.of("Laser"), None);
         assert_eq!(app.queues.of("Inkjet"), Some(inkjet));
-        assert!(
-            !app.refit_queues.contains(&laser),
-            "the queue's fit goes with it"
-        );
+        assert!(!app.refit_queues.contains(&laser), "the queue's fit goes with it");
         assert!(app.refit_queues.contains(&inkjet));
     }
 }

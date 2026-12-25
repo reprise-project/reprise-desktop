@@ -61,8 +61,7 @@ impl Answered {
 
     pub fn repeated(&self, uuid: &str, slot: &Slot, now: Instant) -> bool {
         let all = self.0.lock().unwrap_or_else(|e| e.into_inner());
-        all.get(&(uuid.to_owned(), slot.clone()))
-            .is_some_and(|until| now <= *until)
+        all.get(&(uuid.to_owned(), slot.clone())).is_some_and(|until| now <= *until)
     }
 
     pub fn clear(&self, uuid: &str, slot: &Slot) {
@@ -87,15 +86,9 @@ mod tests {
         assert!(!a.repeated("u", &other, t), "another slot");
         assert!(!a.repeated("v", &key, t), "another profile");
         assert!(a.repeated("u", &key, t + REPEAT_WITHIN));
-        assert!(
-            a.repeated("u", &key, t),
-            "a repeat left unanswered stays one"
-        );
+        assert!(a.repeated("u", &key, t), "a repeat left unanswered stays one");
         a.clear("u", &key);
-        assert!(
-            !a.repeated("u", &key, t),
-            "cleared once its activation took it"
-        );
+        assert!(!a.repeated("u", &key, t), "cleared once its activation took it");
         a.note("u", &key, t, REPEAT_WITHIN);
         let late = t + REPEAT_WITHIN + Duration::from_secs(1);
         assert!(!a.repeated("u", &key, late), "a later connect");

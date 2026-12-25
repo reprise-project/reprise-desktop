@@ -36,18 +36,10 @@ fn stream(body: &str) -> Vec<u8> {
 /// Objects 1 to 3 + 2n: the catalog (with `catalog_extra`), the page tree, the font, then each
 /// page and its contents. Page i is object 4 + 2i.
 fn document(sizes: &[(u32, u32)], catalog_extra: &str) -> Vec<Vec<u8>> {
-    let kids: Vec<String> = (0..sizes.len())
-        .map(|i| format!("{} 0 R", 4 + 2 * i))
-        .collect();
+    let kids: Vec<String> = (0..sizes.len()).map(|i| format!("{} 0 R", 4 + 2 * i)).collect();
     let mut o = vec![
-        obj(&format!(
-            "<< /Type /Catalog /Pages 2 0 R {catalog_extra} >>"
-        )),
-        obj(&format!(
-            "<< /Type /Pages /Kids [{}] /Count {} >>",
-            kids.join(" "),
-            sizes.len()
-        )),
+        obj(&format!("<< /Type /Catalog /Pages 2 0 R {catalog_extra} >>")),
+        obj(&format!("<< /Type /Pages /Kids [{}] /Count {} >>", kids.join(" "), sizes.len())),
         obj("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"),
     ];
     for (i, (w, h)) in sizes.iter().enumerate() {
@@ -118,12 +110,10 @@ pub fn type3(matrix: &str, glyphs: &[(u32, &str)], content: &str) -> Vec<u8> {
         "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F3 6 0 R >> >> /Contents 5 0 R >>",
     );
     o[4] = stream(content);
-    let names: Vec<String> = (0..glyphs.len())
-        .map(|k| char::from(b'a' + k as u8).to_string())
-        .collect();
-    let procs: String = (names.iter().enumerate())
-        .map(|(k, n)| format!("/{n} {} 0 R ", 7 + k))
-        .collect();
+    let names: Vec<String> =
+        (0..glyphs.len()).map(|k| char::from(b'a' + k as u8).to_string()).collect();
+    let procs: String =
+        (names.iter().enumerate()).map(|(k, n)| format!("/{n} {} 0 R ", 7 + k)).collect();
     let widths: String = glyphs.iter().map(|(w, _)| format!("{w} ")).collect();
     o.push(obj(&format!(
         "<< /Type /Font /Subtype /Type3 /FontBBox [0 0 0 0] /FontMatrix [{matrix}] /CharProcs << {procs}>> /Encoding << /Type /Encoding /Differences [97 /{}] >> /FirstChar 97 /LastChar {} /Widths [{widths}] >>",
@@ -181,19 +171,11 @@ pub fn with_outline() -> Vec<u8> {
     ));
     o.push(item(b"(Section by name)", "/Dest /sec3 /Next 14 0 R"));
     o.push(item(b"(Section by tree)", "/Dest (tree2) /Next 18 0 R"));
-    o.push(item(
-        b"(By action)",
-        "/A << /S /GoTo /D [8 0 R /Fit] >> /Next 16 0 R",
-    ));
-    o.push(item(
-        b"(Nowhere)",
-        "/A << /S /URI /URI (https://example.org) >>",
-    ));
+    o.push(item(b"(By action)", "/A << /S /GoTo /D [8 0 R /Fit] >> /Next 16 0 R"));
+    o.push(item(b"(Nowhere)", "/A << /S /URI /URI (https://example.org) >>"));
     o.push(obj("<< /Kids [19 0 R] >>"));
     o.push(item(b"<FEFF00C9007400E9>", "/Dest [8 0 R /Fit]"));
-    o.push(obj(
-        "<< /Names [(tree1) [4 0 R /Fit] (tree2) << /D [6 0 R /Fit] >>] >>",
-    ));
+    o.push(obj("<< /Names [(tree1) [4 0 R /Fit] (tree2) << /D [6 0 R /Fit] >>] >>"));
     file(&o, 1, "")
 }
 
@@ -210,9 +192,7 @@ pub fn looped_outline() -> Vec<u8> {
 pub fn encrypted() -> Vec<u8> {
     let mut o = document(&[(612, 792)], "");
     let pad = "<".to_string() + &"28BF4E5E4E758A41".repeat(4) + ">";
-    o.push(obj(&format!(
-        "<< /Filter /Standard /V 1 /R 2 /O {pad} /U {pad} /P -4 >>"
-    )));
+    o.push(obj(&format!("<< /Filter /Standard /V 1 /R 2 /O {pad} /U {pad} /P -4 >>")));
     file(
         &o,
         1,
@@ -239,9 +219,7 @@ pub fn protected() -> Vec<u8> {
     o[4] = body;
     let owner = "28BF4E5E4E758A41".repeat(4);
     let user = "CECB3A3F12EAAF0C922DE4C649290D81A7973AD34BD27056B99EB32E2F298499";
-    o.push(obj(&format!(
-        "<< /Filter /Standard /V 1 /R 2 /O <{owner}> /U <{user}> /P -4 >>"
-    )));
+    o.push(obj(&format!("<< /Filter /Standard /V 1 /R 2 /O <{owner}> /U <{user}> /P -4 >>")));
     file(
         &o,
         1,

@@ -24,12 +24,7 @@ pub fn draw(c: &mut Canvas, theme: &Theme, text: &TextRenderer, r: Rect) {
         let mut lv: ListView = ListView {
             columns: vec![
                 Column::new("Name", 180),
-                Column {
-                    title: "Size".into(),
-                    width: 96,
-                    right: true,
-                    figure: None,
-                },
+                Column { title: "Size".into(), width: 96, right: true, figure: None },
                 Column::new("Type", 120),
                 Column::new("Date Modified", 120),
             ],
@@ -41,26 +36,13 @@ pub fn draw(c: &mut Canvas, theme: &Theme, text: &TextRenderer, r: Rect) {
         if held.is_some() {
             lv.header.press(held, false);
         }
-        let box_r = Rect::new(
-            r.x + 4,
-            r.y + 4 + i as i32 * ROW,
-            r.width - 8,
-            cm.list_header + 2,
-        );
+        let box_r = Rect::new(r.x + 4, r.y + 4 + i as i32 * ROW, r.width - 8, cm.list_header + 2);
         let lay = listview::layout(&lv, box_r, &cm);
         if i == 3 {
             lv.reorder = true;
             lv.press_header(1, box_r.x + 230);
             lv.drag_header(&lay, box_r.x + 390);
         }
-        listview::draw(
-            c,
-            text,
-            &theme.paint(),
-            &lv,
-            &lay,
-            None,
-            theme.fonts.size_px,
-        );
+        listview::draw(c, text, &theme.paint(), &lv, &lay, None, theme.fonts.size_px);
     }
 }

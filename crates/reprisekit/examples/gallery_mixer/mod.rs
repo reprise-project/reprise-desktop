@@ -30,29 +30,17 @@ fn icon(colour: Color) -> Canvas {
 }
 
 pub fn render(scale: i32) -> Canvas {
-    let looks: Vec<Theme> = [
-        reprisekit::glass::Mode::Light,
-        reprisekit::glass::Mode::Dark,
-    ]
-    .into_iter()
-    .map(|mode| {
-        let g = reprisekit::glass::Settings {
-            mode,
-            ..Default::default()
-        };
-        interfaces::theme_with(Interface::Glass, Default::default(), false, &g)
-    })
-    .collect();
+    let looks: Vec<Theme> = [reprisekit::glass::Mode::Light, reprisekit::glass::Mode::Dark]
+        .into_iter()
+        .map(|mode| {
+            let g = reprisekit::glass::Settings { mode, ..Default::default() };
+            interfaces::theme_with(Interface::Glass, Default::default(), false, &g)
+        })
+        .collect();
     let playback = [
         line("master", "Speakers", 42, Check::MuteAll, false),
         line("app:a", "Firefox", 50, Check::Mute, false),
-        line(
-            "app:b",
-            "speech-dispatcher-espeak-ng",
-            30,
-            Check::Mute,
-            true,
-        ),
+        line("app:b", "speech-dispatcher-espeak-ng", 30, Check::Mute, true),
     ];
     let recording = [
         line("source:a", "Microphone", 36, Check::Select, true),

@@ -51,12 +51,7 @@ pub fn confine(limits: &Limits, filter: Option<&[libc::sock_filter]>) -> io::Res
     if unsafe { libc::prctl(libc::PR_SET_DUMPABLE, 0, 0, 0, 0) } != 0 {
         return Err(io::Error::last_os_error());
     }
-    limit(
-        "RLIMIT_AS",
-        libc::RLIMIT_AS,
-        limits.address_space,
-        limits.address_space,
-    )?;
+    limit("RLIMIT_AS", libc::RLIMIT_AS, limits.address_space, limits.address_space)?;
     limit(
         "RLIMIT_CPU",
         libc::RLIMIT_CPU,
@@ -84,10 +79,7 @@ fn threads() -> io::Result<usize> {
 /// Sets `resource` (named `name`) to `soft` and `hard`, each held at the current hard limit; a
 /// held limit is said on stderr, so a failure past it is not read as the helper's own budget.
 fn limit(name: &str, resource: libc::__rlimit_resource_t, soft: u64, hard: u64) -> io::Result<()> {
-    let mut r = libc::rlimit {
-        rlim_cur: 0,
-        rlim_max: 0,
-    };
+    let mut r = libc::rlimit { rlim_cur: 0, rlim_max: 0 };
     // SAFETY: r is a live rlimit.
     if unsafe { libc::getrlimit(resource, &mut r) } != 0 {
         return Err(io::Error::last_os_error());
@@ -112,10 +104,7 @@ fn clamped(soft: u64, hard: u64, current_hard: u64) -> (u64, u64) {
 
 /// RLIMIT_STACK's soft limit, `otherwise` when it sets none.
 pub fn stack_size(otherwise: u64) -> u64 {
-    let mut r = libc::rlimit {
-        rlim_cur: 0,
-        rlim_max: 0,
-    };
+    let mut r = libc::rlimit { rlim_cur: 0, rlim_max: 0 };
     // SAFETY: r is a live rlimit.
     let read = unsafe { libc::getrlimit(libc::RLIMIT_STACK, &mut r) } == 0;
     match read && r.rlim_cur != libc::RLIM_INFINITY {

@@ -215,18 +215,12 @@ impl Layout {
 }
 
 pub fn rebar(settings: &Settings, cm: &ControlMetrics) -> rebar::Rebar {
-    let mut bands = vec![rebar::Band {
-        height: menubar::bar_h(cm) + 2,
-    }];
+    let mut bands = vec![rebar::Band { height: menubar::bar_h(cm) + 2 }];
     if settings.toolbars {
-        bands.push(rebar::Band {
-            height: toolbar::height(true, cm),
-        });
+        bands.push(rebar::Band { height: toolbar::height(true, cm) });
     }
     if settings.address_bar {
-        bands.push(rebar::Band {
-            height: addressbar::height(cm.text),
-        });
+        bands.push(rebar::Band { height: addressbar::height(cm.text) });
     }
     rebar::Rebar { bands }
 }
@@ -243,12 +237,7 @@ pub fn layout(
 
     let rb = rebar(settings, cm);
     let rm = &cm.rebar;
-    let rebar_rect = Rect::new(
-        client.x,
-        client.y + rm.top,
-        client.width,
-        rebar::height(&rb, rm),
-    );
+    let rebar_rect = Rect::new(client.x, client.y + rm.top, client.width, rebar::height(&rb, rm));
     let rects = rebar::layout(&rb, rebar_rect, rm);
     let menu = rects[0];
     let mut next = 1;
@@ -298,12 +287,7 @@ pub fn layout(
         let lay = explorerbar::layout(&eb, frame, cm);
         // Reaches 1 px left over the ring's highlight column when the look draws one.
         let over = (lay.body.x - frame.x).min(1);
-        let tree = Rect::new(
-            lay.body.x - over,
-            lay.body.y,
-            lay.body.width + over,
-            lay.body.height,
-        );
+        let tree = Rect::new(lay.body.x - over, lay.body.y, lay.body.width + over, lay.body.height);
         let x = lay.splitter.right();
         (Some(lay), Some(tree), None, x)
     };
@@ -377,10 +361,7 @@ impl MenuMinW {
         const WIDE: i32 = 4096;
         let menu = layout((WIDE, WIDE), settings, 0, 0, 0, cm).menu;
         let titles = bar.layout(text, px, menu, cm);
-        self.w = titles
-            .frames
-            .last()
-            .map_or(0, |f| f.right() + WIDE - menu.right());
+        self.w = titles.frames.last().map_or(0, |f| f.right() + WIDE - menu.right());
         self.key = Some(MenuKey {
             cm: *cm,
             px,
@@ -433,10 +414,7 @@ pub fn draw(ex: &Explorer, c: &mut Canvas, ctx: &Ctx) {
     shellview::draw(
         c,
         &ctx.text,
-        &Paint {
-            s: 1,
-            ..ctx.theme.paint()
-        },
+        &Paint { s: 1, ..ctx.theme.paint() },
         &ex.sv,
         &sl,
         ex.sv.bars.lit(),
@@ -452,10 +430,7 @@ pub fn draw(ex: &Explorer, c: &mut Canvas, ctx: &Ctx) {
         explorerbar::draw(
             c,
             &ctx.text,
-            &Paint {
-                s: 1,
-                ..ctx.theme.paint()
-            },
+            &Paint { s: 1, ..ctx.theme.paint() },
             &ex.explorer_bar,
             bl,
             px,
@@ -465,10 +440,7 @@ pub fn draw(ex: &Explorer, c: &mut Canvas, ctx: &Ctx) {
             treeview::draw(
                 c,
                 &ctx.text,
-                &Paint {
-                    s: 1,
-                    ..ctx.theme.paint()
-                },
+                &Paint { s: 1, ..ctx.theme.paint() },
                 &ex.tree,
                 &tl,
                 ex.tree.bars.lit(),
@@ -478,67 +450,31 @@ pub fn draw(ex: &Explorer, c: &mut Canvas, ctx: &Ctx) {
     }
     if let Some(tasks) = lay.tasks {
         let tl = taskpane::layout(&ex.taskpane, &ctx.text, px, tasks, &ctx.theme.controls());
-        taskpane::draw(
-            c,
-            &ctx.text,
-            &Paint {
-                s: 1,
-                ..ctx.theme.paint()
-            },
-            &ex.taskpane,
-            &tl,
-            px,
-        );
+        taskpane::draw(c, &ctx.text, &Paint { s: 1, ..ctx.theme.paint() }, &ex.taskpane, &tl, px);
         // Carries the pane's background over the view's left ring.
         let body = lay.view.inset(FIELD_PAD);
         taskpane::draw_gap(
             c,
-            &Paint {
-                s: 1,
-                ..ctx.theme.paint()
-            },
+            &Paint { s: 1, ..ctx.theme.paint() },
             &tl,
             Rect::new(tasks.right(), tasks.y, body.x - tasks.right(), tasks.height),
         );
     }
 
     let rb = rebar(&ex.settings, &ctx.theme.controls());
-    rebar::draw(
-        c,
-        &Paint {
-            s: 1,
-            ..ctx.theme.paint()
-        },
-        &rb,
-        lay.rebar,
-    );
+    rebar::draw(c, &Paint { s: 1, ..ctx.theme.paint() }, &rb, lay.rebar);
     let glass_top = ex.glass_top(ctx);
     let glass = glass_top > 0;
     if glass {
         c.clear_rect(lay.rebar);
         c.report_glass_top(glass_top);
     }
-    let paint = Paint {
-        s: 1,
-        ..ctx.theme.paint()
-    };
-    let glass_ink = glass
-        .then(|| reprisekit::look::ink_on_glass(&ctx.theme))
-        .flatten();
+    let paint = Paint { s: 1, ..ctx.theme.paint() };
+    let glass_ink = glass.then(|| reprisekit::look::ink_on_glass(&ctx.theme)).flatten();
     let toolbar = lay.toolbar.map(|r| {
         let fit = toolbar_fit(ex, r, ctx);
         let held = ex.more_held();
-        toolbar::draw_fit(
-            c,
-            &ctx.text,
-            &paint,
-            &ex.toolbar,
-            r,
-            &fit,
-            held,
-            glass_ink,
-            px,
-        );
+        toolbar::draw_fit(c, &ctx.text, &paint, &ex.toolbar, r, &fit, held, glass_ink, px);
         fit.rects
     });
     let address = lay.address.map(|r| {
@@ -575,27 +511,14 @@ pub fn draw(ex: &Explorer, c: &mut Canvas, ctx: &Ctx) {
     ex.draw_tabs(c, glass, ctx);
     rebar::draw_closing_line(
         c,
-        &Paint {
-            s: 1,
-            ..ctx.theme.paint()
-        },
+        &Paint { s: 1, ..ctx.theme.paint() },
         lay.client.x,
         lay.client.right(),
         lay.etch_y,
     );
 
     if let Some(r) = lay.status.filter(|r| c.reaches(*r)) {
-        statusbar::draw(
-            c,
-            &ctx.text,
-            &Paint {
-                s: 1,
-                ..ctx.theme.paint()
-            },
-            &ex.status,
-            r,
-            px,
-        );
+        statusbar::draw(c, &ctx.text, &Paint { s: 1, ..ctx.theme.paint() }, &ex.status, r, px);
     }
 
     if glass {
@@ -608,10 +531,7 @@ pub fn draw(ex: &Explorer, c: &mut Canvas, ctx: &Ctx) {
         addressbar::draw_list(
             c,
             &ctx.text,
-            &Paint {
-                s: 1,
-                ..ctx.theme.paint()
-            },
+            &Paint { s: 1, ..ctx.theme.paint() },
             &ex.address,
             &al,
             px,
@@ -627,10 +547,7 @@ fn draws_bar(ex: &Explorer, c: &Canvas, bl: &explorerbar::Layout) -> bool {
 
 fn draw_shell(ex: &Explorer, c: &mut Canvas, ctx: &Ctx, lay: &Layout, sl: &ShellLayout) {
     let px = ctx.theme.fonts.size_px;
-    let paint = Paint {
-        s: 1,
-        ..ctx.theme.paint()
-    };
+    let paint = Paint { s: 1, ..ctx.theme.paint() };
     let cm = ctx.theme.controls();
     let editing = ex.focus == crate::Focus::Address;
     let focus = match ex.focus {
@@ -641,18 +558,7 @@ fn draw_shell(ex: &Explorer, c: &mut Canvas, ctx: &Ctx, lay: &Layout, sl: &Shell
     let caret = reprisekit::textedit::Caret::new(ex.keyboard, ctx.caret_on);
     let field = editing.then_some(&ex.address);
     let nr = &ex.navrow;
-    navrow::draw(
-        c,
-        &ctx.text,
-        &paint,
-        nr,
-        &sl.navrow(),
-        field,
-        focus,
-        caret,
-        px,
-        &cm,
-    );
+    navrow::draw(c, &ctx.text, &paint, nr, &sl.navrow(), field, focus, caret, px, &cm);
     if let (Some(bl), Some(tree)) = (&lay.bar, lay.tree)
         && draws_bar(ex, c, bl)
     {
@@ -737,14 +643,7 @@ pub fn access(ex: &Explorer, tree: &mut Tree, ctx: &Ctx) {
     let mut address = None;
     if let Some(r) = lay.address {
         let al = addressbar::layout(&ex.address, &ctx.text, px, r, &ctx.theme.controls());
-        address = Some(addressbar::access(
-            &ex.address,
-            &al,
-            &ctx.text,
-            px,
-            tree,
-            ROOT,
-        ));
+        address = Some(addressbar::access(&ex.address, &al, &ctx.text, px, tree, ROOT));
     }
     ex.access_tabs(tree, ctx);
     let (mut folders, mut tasks) = (None, None);
@@ -777,10 +676,7 @@ pub fn access(ex: &Explorer, tree: &mut Tree, ctx: &Ctx) {
     if let Some((title, body, at, _)) = rename_balloon(ex, &sl, ctx) {
         tooltip::access_balloon_tip("rename", at, &title, body, tree, ROOT);
     }
-    let popup = ex
-        .popup
-        .as_ref()
-        .map(|p| p.chain.access(tree, ROOT, "popup"));
+    let popup = ex.popup.as_ref().map(|p| p.chain.access(tree, ROOT, "popup"));
     let focus = popup.or(menus).or(match ex.focus {
         crate::Focus::Address => address,
         crate::Focus::Search => search,
@@ -794,9 +690,7 @@ pub fn access(ex: &Explorer, tree: &mut Tree, ctx: &Ctx) {
 fn access_shell(ex: &Explorer, tree: &mut Tree, ctx: &Ctx, sl: &ShellLayout) {
     let px = ctx.theme.fonts.size_px;
     let cm = ctx.theme.controls();
-    let menus = sl
-        .menu
-        .and_then(|_| ex.bar.access(&ex.bar_layout(ctx), tree, ROOT));
+    let menus = sl.menu.and_then(|_| ex.bar.access(&ex.bar_layout(ctx), tree, ROOT));
     let field = (ex.focus == crate::Focus::Address).then_some(&ex.address);
     let (nr, row) = (&ex.navrow, sl.navrow());
     let nodes = navrow::access(nr, &row, field, &ctx.text, px, &cm, tree, ROOT);
@@ -836,10 +730,7 @@ fn access_shell(ex: &Explorer, tree: &mut Tree, ctx: &Ctx, sl: &ShellLayout) {
     if let Some((title, body, at, _)) = rename_balloon(ex, &vl, ctx) {
         tooltip::access_balloon_tip("rename", at, &title, body, tree, ROOT);
     }
-    let popup = ex
-        .popup
-        .as_ref()
-        .map(|p| p.chain.access(tree, ROOT, "popup"));
+    let popup = ex.popup.as_ref().map(|p| p.chain.access(tree, ROOT, "popup"));
     let focus = popup.or(menus).unwrap_or(match ex.focus {
         crate::Focus::Address => address,
         crate::Focus::Search => search,
@@ -854,10 +745,7 @@ fn access_shell(ex: &Explorer, tree: &mut Tree, ctx: &Ctx, sl: &ShellLayout) {
 
 /// A reader's ScrollIntoView, or Focus on a row out of view. True when a list scrolled.
 pub fn reader(ex: &mut Explorer, act: repriseapp::Reader, ctx: &Ctx) -> bool {
-    let repriseapp::Reader::Reveal {
-        at: (x, y), row, ..
-    } = act
-    else {
+    let repriseapp::Reader::Reveal { at: (x, y), row, .. } = act else {
         return false;
     };
     let lay = ex.layout(ctx);
@@ -937,25 +825,15 @@ impl Popup {
 
     /// [`Popup::waiting`], each command in `named` wearing the first of its names that lands.
     pub fn named(self, waits: IconWaits, named: Vec<(Command, Vec<String>)>) -> Popup {
-        Popup {
-            waits,
-            named,
-            ..self
-        }
+        Popup { waits, named, ..self }
     }
 
     pub fn for_tool(self, part: toolbar::Hit) -> Popup {
-        Popup {
-            from_tool: Some(part),
-            ..self
-        }
+        Popup { from_tool: Some(part), ..self }
     }
 
     pub fn for_bar(self, part: reprisekit::controls::commandbar::Hit) -> Popup {
-        Popup {
-            from_bar: Some(part),
-            ..self
-        }
+        Popup { from_bar: Some(part), ..self }
     }
 
     /// `names` gives each row's icon names by its command, alternatives tried in
@@ -989,9 +867,7 @@ impl Popup {
 
     #[cfg(test)]
     pub fn named_icons(&self, cmd: &Command) -> Option<&[String]> {
-        (self.named.iter())
-            .find(|(c, _)| c == cmd)
-            .map(|(_, n)| &n[..])
+        (self.named.iter()).find(|(c, _)| c == cmd).map(|(_, n)| &n[..])
     }
 
     #[cfg(test)]
@@ -1022,8 +898,7 @@ impl Popup {
     }
 
     pub fn draw(&self, c: &mut Canvas, ctx: &Ctx) {
-        self.chain
-            .draw(c, &ctx.theme, &ctx.text, ctx.theme.access_keys);
+        self.chain.draw(c, &ctx.theme, &ctx.text, ctx.theme.access_keys);
     }
 }
 
@@ -1083,10 +958,7 @@ pub fn status_panels(
 pub fn bin_status_text(it: &Item, is_12h: bool) -> String {
     let mut facts = Vec::new();
     if let Some(dir) = it.trashed.as_ref().and_then(|t| t.original.parent()) {
-        facts.push(tr!(
-            "status-bin-original-location",
-            dir = crate::place::shown(dir)
-        ));
+        facts.push(tr!("status-bin-original-location", dir = crate::place::shown(dir)));
     }
     facts.push(tr!("status-bin-type", kind = it.kind.as_str()));
     if let Some(secs) = it.modified {
@@ -1173,18 +1045,8 @@ pub fn details_text(
             }
         }
         many => {
-            out.push((
-                tr!(
-                    "status-details-items-selected",
-                    count = many.len().to_string()
-                ),
-                true,
-            ));
-            let bytes: u64 = many
-                .iter()
-                .filter(|i| crate::place::sized(i))
-                .map(|i| i.size)
-                .sum();
+            out.push((tr!("status-details-items-selected", count = many.len().to_string()), true));
+            let bytes: u64 = many.iter().filter(|i| crate::place::sized(i)).map(|i| i.size).sum();
             out.push((String::new(), false));
             out.push((tr!("status-details-size", size = short_size(bytes)), false));
         }
@@ -1264,11 +1126,7 @@ pub fn folder_tip_text(
         if more {
             names.push("...".to_string());
         }
-        lines.push(tr!(
-            "status-folder-tip-names",
-            label = label,
-            names = names.join(", ")
-        ));
+        lines.push(tr!("status-folder-tip-names", label = label, names = names.join(", ")));
     }
     lines
 }
@@ -1308,18 +1166,8 @@ mod tests {
 
     #[test]
     fn the_full_window_with_the_folders_bar_and_no_status_bar() {
-        let s = Settings {
-            status_bar: false,
-            ..Settings::default()
-        };
-        let lay = layout(
-            client(),
-            &s,
-            200,
-            statusbar::HEIGHT,
-            0,
-            &ControlMetrics::CLASSIC,
-        );
+        let s = Settings { status_bar: false, ..Settings::default() };
+        let lay = layout(client(), &s, 200, statusbar::HEIGHT, 0, &ControlMetrics::CLASSIC);
         assert_eq!(lay.rebar, Rect::new(0, 1, 792, 80));
         assert_eq!(lay.menu, Rect::new(0, 3, 792, 22));
         assert_eq!(lay.toolbar, Some(Rect::new(0, 27, 792, 30)));
@@ -1339,18 +1187,8 @@ mod tests {
 
     #[test]
     fn the_status_bar_takes_its_height_off_the_bottom() {
-        let s = Settings {
-            status_bar: true,
-            ..Settings::default()
-        };
-        let lay = layout(
-            client(),
-            &s,
-            200,
-            statusbar::HEIGHT,
-            0,
-            &ControlMetrics::CLASSIC,
-        );
+        let s = Settings { status_bar: true, ..Settings::default() };
+        let lay = layout(client(), &s, 200, statusbar::HEIGHT, 0, &ControlMetrics::CLASSIC);
         assert_eq!(lay.status, Some(Rect::new(0, 551, 792, 22)));
         assert_eq!(lay.view.inset(FIELD_PAD).bottom(), 551);
         assert_eq!(lay.bar.expect("bar").frame.bottom(), 551);
@@ -1358,10 +1196,7 @@ mod tests {
 
     #[test]
     fn the_bands_and_bars_grow_with_the_text_size() {
-        let s = Settings {
-            status_bar: true,
-            ..Settings::default()
-        };
+        let s = Settings { status_bar: true, ..Settings::default() };
         let cm = ControlMetrics::CLASSIC.grown(reprisekit::theme::TextUnits::new(22, 11));
         let lay = layout(client(), &s, 200, statusbar::height(&cm), 0, &cm);
         assert_eq!(lay.menu, Rect::new(0, 3, 792, 42));
@@ -1373,19 +1208,8 @@ mod tests {
 
     #[test]
     fn dropping_a_band_lifts_everything_under_it() {
-        let s = Settings {
-            toolbars: false,
-            status_bar: false,
-            ..Settings::default()
-        };
-        let lay = layout(
-            client(),
-            &s,
-            200,
-            statusbar::HEIGHT,
-            0,
-            &ControlMetrics::CLASSIC,
-        );
+        let s = Settings { toolbars: false, status_bar: false, ..Settings::default() };
+        let lay = layout(client(), &s, 200, statusbar::HEIGHT, 0, &ControlMetrics::CLASSIC);
         assert_eq!(lay.rebar.height, 2 + 22 + 2 + 22);
         assert_eq!(lay.toolbar, None);
         assert_eq!(lay.address, Some(Rect::new(0, 27, 792, 22)));
@@ -1398,14 +1222,7 @@ mod tests {
             status_bar: false,
             ..Settings::default()
         };
-        let lay = layout(
-            client(),
-            &bare,
-            200,
-            statusbar::HEIGHT,
-            0,
-            &ControlMetrics::CLASSIC,
-        );
+        let lay = layout(client(), &bare, 200, statusbar::HEIGHT, 0, &ControlMetrics::CLASSIC);
         assert_eq!(lay.rebar.height, 24);
         assert_eq!(lay.address, None);
         assert_eq!(lay.etch_y, 25);
@@ -1413,19 +1230,8 @@ mod tests {
 
     #[test]
     fn without_the_tree_the_task_pane_takes_the_left_two_hundred() {
-        let s = Settings {
-            folders: false,
-            status_bar: false,
-            ..Settings::default()
-        };
-        let lay = layout(
-            client(),
-            &s,
-            200,
-            statusbar::HEIGHT,
-            0,
-            &ControlMetrics::CLASSIC,
-        );
+        let s = Settings { folders: false, status_bar: false, ..Settings::default() };
+        let lay = layout(client(), &s, 200, statusbar::HEIGHT, 0, &ControlMetrics::CLASSIC);
         assert!(lay.bar.is_none() && lay.tree.is_none());
         assert_eq!(lay.tasks, Some(Rect::new(0, 83, 200, 490)));
         // Past the pane's 10 px of white.
@@ -1434,11 +1240,7 @@ mod tests {
 
     #[test]
     fn the_task_pane_and_its_gap_widen_with_the_text_size() {
-        let s = Settings {
-            folders: false,
-            status_bar: false,
-            ..Settings::default()
-        };
+        let s = Settings { folders: false, status_bar: false, ..Settings::default() };
         for (px, w, view_x) in [(17, 309, 324), (22, 400, 420)] {
             let cm = ControlMetrics::CLASSIC.grown(reprisekit::theme::TextUnits::new(px, 11));
             let lay = layout(client(), &s, 200, statusbar::HEIGHT, 0, &cm);
@@ -1449,39 +1251,20 @@ mod tests {
 
     #[test]
     fn the_task_pane_folds_away_in_a_window_too_narrow_for_it() {
-        let s = Settings {
-            folders: false,
-            status_bar: false,
-            ..Settings::default()
-        };
+        let s = Settings { folders: false, status_bar: false, ..Settings::default() };
         let cm = ControlMetrics::CLASSIC.grown(reprisekit::theme::TextUnits::new(22, 11));
         let lay = |w| layout((w, 573), &s, 200, statusbar::HEIGHT, 0, &cm);
         let narrow = lay(480);
-        assert_eq!(
-            narrow.tasks, None,
-            "a 480 px window at 22 px text has no task pane"
-        );
-        assert_eq!(
-            narrow.view.inset(FIELD_PAD).x,
-            0,
-            "the list takes the whole width"
-        );
-        assert_eq!(
-            lay(740).tasks.map(|r| r.width),
-            Some(400),
-            "a 740 px window keeps it"
-        );
+        assert_eq!(narrow.tasks, None, "a 480 px window at 22 px text has no task pane");
+        assert_eq!(narrow.view.inset(FIELD_PAD).x, 0, "the list takes the whole width");
+        assert_eq!(lay(740).tasks.map(|r| r.width), Some(400), "a 740 px window keeps it");
         assert_eq!(lay(739).tasks, None);
     }
 
     #[test]
     fn under_blue_the_bands_and_the_pane_start_higher() {
         let blue = reprisekit::interfaces::blue_theme(reprisekit::blue::Variant::Blue);
-        let s = Settings {
-            folders: false,
-            status_bar: true,
-            ..Settings::default()
-        };
+        let s = Settings { folders: false, status_bar: true, ..Settings::default() };
         let lay = layout((792, 566), &s, 200, 23, 0, &blue.look.controls_at_100());
         assert_eq!(lay.rebar, Rect::new(0, 0, 792, 86));
         assert_eq!(lay.menu, Rect::new(0, 0, 792, 22));
@@ -1495,11 +1278,7 @@ mod tests {
     #[test]
     fn under_glass_the_pane_starts_under_the_closing_line() {
         let glass = reprisekit::interfaces::theme_for(reprisekit::interface::Interface::Glass);
-        let s = Settings {
-            folders: false,
-            status_bar: false,
-            ..Settings::default()
-        };
+        let s = Settings { folders: false, status_bar: false, ..Settings::default() };
         let lay = layout((792, 566), &s, 200, 23, 0, &glass.look.controls_at_100());
         assert_eq!(lay.rebar, Rect::new(0, 0, 792, 78));
         assert_eq!(lay.menu, Rect::new(0, 0, 792, 22));
@@ -1525,9 +1304,7 @@ mod tests {
 
     #[test]
     fn the_folders_bar_width_grows_with_the_text_size() {
-        let cm = reprisekit::theme::Theme::default()
-            .with_text_size(200)
-            .controls();
+        let cm = reprisekit::theme::Theme::default().with_text_size(200).controls();
         let lay = layout((1600, 900), &Settings::default(), 150, 23, 0, &cm);
         let bar = lay.bar.expect("bar");
         assert_eq!(bar.header.width, 300, "150 at 100% draws 300 px at 200%");
@@ -1584,10 +1361,7 @@ mod tests {
     #[test]
     fn a_folder_tip_names_three_folders_and_three_files() {
         let names = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
-        let size = |size| reprisefs::props::FolderTotals {
-            size,
-            ..Default::default()
-        };
+        let size = |size| reprisefs::props::FolderTotals { size, ..Default::default() };
         assert_eq!(
             folder_tip_text(
                 size(2_400_000_000),
@@ -1606,32 +1380,16 @@ mod tests {
                 names(&["docs"]),
                 names(&["readme.txt", "list.csv", "notes.txt"])
             ),
-            [
-                "Size: 11 bytes",
-                "Folders: docs",
-                "Files: list.csv, notes.txt, readme.txt"
-            ]
+            ["Size: 11 bytes", "Folders: docs", "Files: list.csv, notes.txt, readme.txt"]
         );
         assert_eq!(
             folder_tip_text(size(0), names(&["b", "a"]), Vec::new()),
             ["Size: 0 bytes", "Folders: a, b"]
         );
-        assert_eq!(
-            folder_tip_text(size(0), Vec::new(), Vec::new()),
-            ["Folder is Empty"]
-        );
-        let denied = reprisefs::props::FolderTotals {
-            denied: true,
-            ..size(0)
-        };
-        assert_eq!(
-            folder_tip_text(denied, Vec::new(), Vec::new()),
-            ["Access is denied"]
-        );
-        let cut = reprisefs::props::FolderTotals {
-            partial: true,
-            ..size(2_400_000_000)
-        };
+        assert_eq!(folder_tip_text(size(0), Vec::new(), Vec::new()), ["Folder is Empty"]);
+        let denied = reprisefs::props::FolderTotals { denied: true, ..size(0) };
+        assert_eq!(folder_tip_text(denied, Vec::new(), Vec::new()), ["Access is denied"]);
+        let cut = reprisefs::props::FolderTotals { partial: true, ..size(2_400_000_000) };
         assert_eq!(
             folder_tip_text(cut, names(&["a"]), Vec::new()),
             ["Size: at least 2.24 GB", "Folders: a"]
@@ -1648,10 +1406,7 @@ mod tests {
         std::fs::write(d.join(".hidden"), "").expect("write");
         let go = std::sync::atomic::AtomicBool::new(false);
         let lines = |show_hidden| folder_tip_lines(d, show_hidden, &go).expect("not stopped");
-        assert_eq!(
-            lines(false),
-            ["Size: 11 bytes", "Folders: docs", "Files: notes.txt"]
-        );
+        assert_eq!(lines(false), ["Size: 11 bytes", "Folders: docs", "Files: notes.txt"]);
         assert_eq!(lines(true)[2], "Files: .hidden, notes.txt");
     }
 
@@ -1666,10 +1421,7 @@ mod tests {
         let go = std::sync::atomic::AtomicBool::new(false);
         let lines = |show_hidden| folder_tip_lines(d, show_hidden, &go).expect("not stopped");
         assert_eq!(lines(false)[1..], ["Files: notes.txt"]);
-        assert_eq!(
-            lines(true)[1..],
-            ["Folders: private", "Files: .hidden, notes.txt, secret.txt"]
-        );
+        assert_eq!(lines(true)[1..], ["Folders: private", "Files: .hidden, notes.txt, secret.txt"]);
     }
 
     #[test]

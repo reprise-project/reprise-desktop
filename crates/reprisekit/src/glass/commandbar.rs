@@ -13,19 +13,12 @@ pub(super) const BAR_TOP: i32 = 15;
 pub(super) const BAR_BOTTOM: i32 = 3;
 pub(super) const BAR_W: i32 = 3;
 
-const BAR_TOP_STOPS: [(f64, Color); 2] = [
-    (0.0, Color::rgb(0xFA, 0xFC, 0xFD)),
-    (14.0, Color::rgb(0xE6, 0xF0, 0xFA)),
-];
-const BAR_FLAT_STOPS: [(f64, Color); 2] = [
-    (15.0, Color::rgb(0xDC, 0xE6, 0xF4)),
-    (27.0, Color::rgb(0xDD, 0xE9, 0xF7)),
-];
-const BAR_EDGE_ROWS: [Color; 3] = [
-    Color::rgb(0xE4, 0xEF, 0xFB),
-    Color::rgb(0xCD, 0xDA, 0xEA),
-    FOOT_LINE,
-];
+const BAR_TOP_STOPS: [(f64, Color); 2] =
+    [(0.0, Color::rgb(0xFA, 0xFC, 0xFD)), (14.0, Color::rgb(0xE6, 0xF0, 0xFA))];
+const BAR_FLAT_STOPS: [(f64, Color); 2] =
+    [(15.0, Color::rgb(0xDC, 0xE6, 0xF4)), (27.0, Color::rgb(0xDD, 0xE9, 0xF7))];
+const BAR_EDGE_ROWS: [Color; 3] =
+    [Color::rgb(0xE4, 0xEF, 0xFB), Color::rgb(0xCD, 0xDA, 0xEA), FOOT_LINE];
 /// A document strip under the band stands its tabs on it too.
 pub(super) const FOOT_LINE: Color = Color::rgb(0xA0, 0xAF, 0xC3);
 /// White over the band in its end columns, above the edge rows.
@@ -92,11 +85,7 @@ const DOT_Y: f64 = 11.9;
 const DOT_RADIUS: f64 = 1.0;
 
 pub fn parts(d: i32) -> [(Part, PartImage); 3] {
-    [
-        (Part::CommandBar, band(d)),
-        (Part::CommandButton, boxes(d)),
-        (Part::CommandHelp, help(d)),
-    ]
+    [(Part::CommandBar, band(d)), (Part::CommandButton, boxes(d)), (Part::CommandHelp, help(d))]
 }
 
 fn c(v: Color) -> Px {
@@ -113,11 +102,8 @@ fn band(d: i32) -> PartImage {
             let i = (row.round() as i32 - edge_from).clamp(0, BAR_BOTTOM - 1);
             return c(BAR_EDGE_ROWS[i as usize]);
         }
-        let face = if row < f64::from(BAR_TOP) - 0.5 {
-            Stops(&top).at(row)
-        } else {
-            Stops(&flat).at(row)
-        };
+        let face =
+            if row < f64::from(BAR_TOP) - 0.5 { Stops(&top).at(row) } else { Stops(&flat).at(row) };
         let col = centre(x as i32, d);
         if col < 0.5 || col > f64::from(BAR_W) - 1.5 {
             crate::shape::over(premul(Color::rgb(0xFF, 0xFF, 0xFF), BAR_END_LIGHT), face)
@@ -154,21 +140,12 @@ fn boxes(d: i32) -> PartImage {
         let between =
             |pair: [Color; 2], t: f64| Stops(&[(0.0, c(pair[0])), (1.0, c(pair[1]))]).at(t);
         let outer = rounded(x, y, w, h, BOX_RADIUS * k);
-        let inner = rounded(
-            x - k,
-            y - k,
-            w - 2.0 * k,
-            h - 2.0 * k,
-            (BOX_RADIUS - 1.0) * k,
-        );
+        let inner = rounded(x - k, y - k, w - 2.0 * k, h - 2.0 * k, (BOX_RADIUS - 1.0) * k);
         let body = rounded(x - 2.0 * k, y - 2.0 * k, w - 4.0 * k, h - 4.0 * k, 0.0);
         let face = if row < BOX_STEP - 0.5 {
             between(ink.upper, (row - 2.0) / (BOX_STEP - 3.0))
         } else {
-            between(
-                ink.lower,
-                (row - BOX_STEP) / (f64::from(BOX_H) - 3.0 - BOX_STEP),
-            )
+            between(ink.lower, (row - BOX_STEP) / (f64::from(BOX_H) - 3.0 - BOX_STEP))
         };
         let shaded = (row.round() as i32 - 1).try_into().ok();
         let face = match shaded.and_then(|i: usize| ink.shade.get(i)) {
@@ -176,11 +153,7 @@ fn boxes(d: i32) -> PartImage {
             None => face,
         };
         let inner_ink = ink.inner.map_or(face, |pair| between(pair, t));
-        shares(&[
-            (between(ink.outline, t), outer - inner),
-            (inner_ink, inner - body),
-            (face, body),
-        ])
+        shares(&[(between(ink.outline, t), outer - inner), (inner_ink, inner - body), (face, body)])
     });
     PartImage::new(atlas, &BOX_STATES, Layout::Vertical)
         .sizing(Insets::new(BOX_END, BOX_TOP, BOX_END, BOX_BOTTOM))
@@ -206,11 +179,7 @@ pub(super) fn help(d: i32) -> PartImage {
     let mid = f64::from(HELP) / 2.0;
     let hook: Vec<(f64, f64)> = hook().into_iter().map(|(x, y)| (x * k, y * k)).collect();
     let rim = [(0.0, c(HELP_RIM[0])), (1.0, c(HELP_RIM[1]))];
-    let body = [
-        (0.0, c(HELP_BODY_LIT)),
-        (0.55, c(HELP_BODY)),
-        (1.0, c(HELP_BODY_DEEP)),
-    ];
+    let body = [(0.0, c(HELP_BODY_LIT)), (0.55, c(HELP_BODY)), (1.0, c(HELP_BODY_DEEP))];
     let atlas = draw(HELP, HELP, d, |x, y| {
         let disc = |r: f64| ellipse(x, y, mid * k, mid * k, r * k, r * k);
         let (outer, ring, inside) = (disc(mid), disc(mid - 1.0), disc(mid - 2.0));
@@ -220,14 +189,7 @@ pub(super) fn help(d: i32) -> PartImage {
         let face = crate::shape::over(premul(Color::rgb(0xFF, 0xFF, 0xFF), HELP_GLOSS), lit);
         let face = crate::shape::mix(lit, face, gloss);
         let mark = stroke(x, y, &hook, HOOK_WIDTH * k)
-            .max(ellipse(
-                x,
-                y,
-                mid * k,
-                DOT_Y * k,
-                DOT_RADIUS * k,
-                DOT_RADIUS * k,
-            ))
+            .max(ellipse(x, y, mid * k, DOT_Y * k, DOT_RADIUS * k, DOT_RADIUS * k))
             .min(1.0);
         let face = crate::shape::mix(face, c(HELP_MARK), mark);
         shares(&[
@@ -248,11 +210,7 @@ mod tests {
     use crate::raster::{Canvas, Rect};
 
     fn frame(part: Part, mode: Mode, state: State, d: i32) -> Canvas {
-        let st = style(&Settings {
-            mode,
-            ..Settings::default()
-        })
-        .at_scale(d);
+        let st = style(&Settings { mode, ..Settings::default() }).at_scale(d);
         let img = st.part(part).expect("the part is built");
         let r = img.frame(state);
         let mut c = Canvas::new(r.width as u32, r.height as u32);
@@ -296,11 +254,7 @@ mod tests {
         assert_eq!(c.get(1, 14), 0xFFE6_F0FA, "the gradient's last row");
         assert_eq!(c.get(1, 15), 0xFFDC_E6F4, "the flat rows start");
         assert_eq!(c.get(1, 30), 0xFFA0_AFC3, "the bottom line");
-        assert_eq!(
-            c.get(0, 30),
-            0xFFA0_AFC3,
-            "the bottom line runs under the ends"
-        );
+        assert_eq!(c.get(0, 30), 0xFFA0_AFC3, "the bottom line runs under the ends");
         assert!(
             c.get(0, 20) & 0xFF > c.get(1, 20) & 0xFF,
             "an end column is lighter than the band"
@@ -316,14 +270,9 @@ mod tests {
         use crate::glass::tint::split;
         use crate::shape::{over, pack};
         for mode in [Mode::Light, Mode::Dark] {
-            let st = style(&Settings {
-                mode,
-                ..Settings::default()
-            });
+            let st = style(&Settings { mode, ..Settings::default() });
             let glass = st.part(Part::MaxClientGlass).unwrap();
-            let edge = st
-                .part(Part::ClientTopEdge)
-                .expect("Glass closes its glass off");
+            let edge = st.part(Part::ClientTopEdge).expect("Glass closes its glass off");
             let on_glass = |row: i32| {
                 let (g, e) = (glass.frame(State::Normal), edge.frame(State::Normal));
                 let under = split(glass.atlas.get(g.x, g.y));
@@ -331,28 +280,19 @@ mod tests {
             };
             let top = frame(Part::CommandBar, mode, State::Normal, 1).get(1, 0);
             let (light, dark) = (sum(on_glass(0)), sum(on_glass(1)));
-            assert!(
-                dark + 0x60 <= light,
-                "{mode:?}: the dark row under the light one"
-            );
+            assert!(dark + 0x60 <= light, "{mode:?}: the dark row under the light one");
             // A pale band meets the dark row; a dark band, the light row over it.
             let parted = match mode {
                 Mode::Light => dark + 0x60 <= sum(top),
                 Mode::Dark => sum(top) + 0x60 <= light,
             };
-            assert!(
-                parted,
-                "{mode:?}: the edge parts the glass from the band's top {top:08x}"
-            );
+            assert!(parted, "{mode:?}: the edge parts the glass from the band's top {top:08x}");
         }
     }
 
     #[test]
     fn onyx_keeps_its_own_band_top_and_no_client_top_edge() {
-        let st = style(&Settings {
-            style: crate::glass::Style::Onyx,
-            ..Settings::default()
-        });
+        let st = style(&Settings { style: crate::glass::Style::Onyx, ..Settings::default() });
         assert!(st.part(Part::ClientTopEdge).is_none());
     }
 
@@ -360,29 +300,15 @@ mod tests {
     fn a_box_is_clear_at_rest_and_its_corners_are_clear() {
         for d in [1, 2] {
             let rest = frame(Part::CommandButton, Mode::Light, State::Normal, d);
-            assert!(
-                rest.pixels.iter().all(|&p| p == 0),
-                "nothing at rest at {d}"
-            );
+            assert!(rest.pixels.iter().all(|&p| p == 0), "nothing at rest at {d}");
             for state in [State::Hot, State::Pressed] {
                 let c = frame(Part::CommandButton, Mode::Light, state, d);
                 let (r, b) = (BOX_W * d - 1, BOX_H * d - 1);
                 for (x, y) in [(0, 0), (r, 0), (0, b), (r, b)] {
-                    assert!(
-                        c.get(x, y) >> 24 < 0x80,
-                        "{state:?} at {d}: corner ({x}, {y})"
-                    );
+                    assert!(c.get(x, y) >> 24 < 0x80, "{state:?} at {d}: corner ({x}, {y})");
                 }
-                assert_eq!(
-                    c.get(0, 10 * d) >> 24,
-                    0xFF,
-                    "{state:?} at {d}: the side line"
-                );
-                assert_eq!(
-                    c.get(3 * d, 10 * d) >> 24,
-                    0xFF,
-                    "{state:?} at {d}: the face"
-                );
+                assert_eq!(c.get(0, 10 * d) >> 24, 0xFF, "{state:?} at {d}: the side line");
+                assert_eq!(c.get(3 * d, 10 * d) >> 24, 0xFF, "{state:?} at {d}: the face");
             }
         }
     }
@@ -392,20 +318,11 @@ mod tests {
         let hot = frame(Part::CommandButton, Mode::Light, State::Hot, 1);
         let held = frame(Part::CommandButton, Mode::Light, State::Pressed, 1);
         let sum = |p: u32| (p & 0xFF) + (p >> 8 & 0xFF) + (p >> 16 & 0xFF);
-        assert!(
-            sum(held.get(3, 4)) < sum(hot.get(3, 4)),
-            "a deeper upper face"
-        );
-        assert!(
-            sum(held.get(1, 10)) < sum(hot.get(1, 10)),
-            "no light line inside"
-        );
+        assert!(sum(held.get(3, 4)) < sum(hot.get(3, 4)), "a deeper upper face");
+        assert!(sum(held.get(1, 10)) < sum(hot.get(1, 10)), "no light line inside");
         assert_eq!(held.get(3, 1), 0xFFC9_D4E4, "shade under its top");
         assert_eq!(held.get(0, 10), hot.get(0, 10), "the same outline");
-        assert!(
-            sum(hot.get(3, 11)) - sum(hot.get(3, 12)) > 40,
-            "the face steps down at row 12"
-        );
+        assert!(sum(hot.get(3, 11)) - sum(hot.get(3, 12)) > 40, "the face steps down at row 12");
     }
 
     #[test]
@@ -418,15 +335,9 @@ mod tests {
                 a > 0 && a < 0xFF
             })
             .count();
-        assert!(
-            partial >= 2,
-            "the box's corner fades in over {partial} pixels"
-        );
+        assert!(partial >= 2, "the box's corner fades in over {partial} pixels");
         let help = frame(Part::CommandHelp, Mode::Light, State::Normal, 2);
-        let rim = (0..32)
-            .map(|x| help.get(x, 2) >> 24)
-            .filter(|&a| a > 0 && a < 0xFF)
-            .count();
+        let rim = (0..32).map(|x| help.get(x, 2) >> 24).filter(|&a| a > 0 && a < 0xFF).count();
         assert!(rim >= 2, "the disc's top is smooth");
     }
 
@@ -444,10 +355,7 @@ mod tests {
                 .map(|p| (p & 0xFF).min(p >> 8 & 0xFF).min(p >> 16 & 0xFF))
                 .max()
                 .unwrap();
-            assert!(
-                lightest > 0xD0,
-                "{mode:?}: the mark's dot is white: {lightest:02x}"
-            );
+            assert!(lightest > 0xD0, "{mode:?}: the mark's dot is white: {lightest:02x}");
         }
     }
 
@@ -466,17 +374,7 @@ mod tests {
             assert_eq!(a.sizing, b.sizing, "{part:?}: design insets");
         }
         let mut c = Canvas::new(80, BAR_H as u32);
-        one.draw(
-            &mut c,
-            Rect::new(0, 0, 80, BAR_H),
-            Part::CommandBar,
-            State::Normal,
-            1,
-        );
-        assert_eq!(
-            c.get(40, BAR_H - 1),
-            0xFFA0_AFC3,
-            "a wide band keeps its bottom line"
-        );
+        one.draw(&mut c, Rect::new(0, 0, 80, BAR_H), Part::CommandBar, State::Normal, 1);
+        assert_eq!(c.get(40, BAR_H - 1), 0xFFA0_AFC3, "a wide band keeps its bottom line");
     }
 }

@@ -186,13 +186,7 @@ pub fn build_form(
         (input.grant_label.as_deref()).map_or_else(|| tr!("allow"), dialog::mnemonic),
         (input.deny_label.as_deref()).map_or_else(|| tr!("deny"), dialog::mnemonic),
     ];
-    labels.extend(
-        input
-            .more
-            .iter()
-            .take(MORE.len())
-            .map(|l| dialog::mnemonic(l)),
-    );
+    labels.extend(input.more.iter().take(MORE.len()).map(|l| dialog::mnemonic(l)));
     dialog::key_row(&mut labels);
     let more = labels.split_off(2);
     let default = if more.is_empty() { "deny" } else { "allow" };
@@ -219,13 +213,7 @@ pub fn build_form(
         items.push(Item::lines(id, Rect::new(TEXT_X, y, col, h), &refs).lang(lang));
         *bottom = Some(y + h);
     };
-    lines(
-        "subtitle",
-        &input.subtitle,
-        SUBTITLE_LINES,
-        &mut items,
-        &mut bottom,
-    );
+    lines("subtitle", &input.subtitle, SUBTITLE_LINES, &mut items, &mut bottom);
     if let Some(p) = &input.person {
         let y = next_y(bottom);
         bottom = Some(y + person_rows(p, y, col, &mut items));
@@ -236,15 +224,8 @@ pub fn build_form(
     }
     lines("body", &input.body, BODY_LINES, &mut items, &mut bottom);
     if !input.choices.is_empty() {
-        let (rows, end) = choices::choice_rows(
-            &input.choices,
-            (TEXT_X, next_y(bottom)),
-            col,
-            col,
-            text,
-            px,
-            u,
-        );
+        let (rows, end) =
+            choices::choice_rows(&input.choices, (TEXT_X, next_y(bottom)), col, col, text, px, u);
         items.extend(rows);
         bottom = Some(end);
     }
@@ -294,11 +275,7 @@ fn wide_buttons(
             let x = if end == 0 { 0 } else { end + BUTTON_GAP };
             let w = BUTTON_W.max(label_w(&label, text, px, u) + 2 * BUTTON_PAD);
             end = x + w;
-            let button = Control::Button {
-                label,
-                enabled: true,
-                default: id == default,
-            };
+            let button = Control::Button { label, enabled: true, default: id == default };
             Item::new(id, Rect::new(x, 0, w, BUTTON_H), button)
         })
         .collect();
@@ -333,11 +310,7 @@ fn person_rows(p: &Person, y: i32, col: i32, items: &mut Vec<Item>) -> i32 {
 /// `l`'s icon at `y` with the "Name:" label over its edit field beside it, or the name alone when
 /// it can't be changed; the height they take.
 fn launcher_rows(l: &Launcher, y: i32, col: i32, items: &mut Vec<Item>) -> i32 {
-    let rows_h = if l.editable {
-        LINE_H + LABEL_GAP + EDIT_H
-    } else {
-        LINE_H
-    };
+    let rows_h = if l.editable { LINE_H + LABEL_GAP + EDIT_H } else { LINE_H };
     let (dx, h) = if l.icon.is_empty() {
         (0, rows_h)
     } else {
@@ -382,10 +355,7 @@ impl Input {
             grant_label: string("grant_label"),
             deny_label: string("deny_label"),
             more: Vec::new(),
-            choices: options
-                .get("choices")
-                .map(choices::parse_choices)
-                .unwrap_or_default(),
+            choices: options.get("choices").map(choices::parse_choices).unwrap_or_default(),
             person: None,
             launcher: None,
             opens: false,
@@ -399,11 +369,7 @@ impl Input {
 pub(crate) fn ask(input: &Input, asker: Option<&str>, cancel: Arc<AtomicBool>) -> Output {
     let asks = asker.map(|a| crate::inputlink::Asks::Permission(a.into()));
     dialog::run_toml(&["--access"], input, asks, &cancel)
-        .and_then(|out| {
-            toml::from_str(&out)
-                .map_err(|e| log::warn!("access answer: {e}"))
-                .ok()
-        })
+        .and_then(|out| toml::from_str(&out).map_err(|e| log::warn!("access answer: {e}")).ok())
         .unwrap_or_default()
 }
 
@@ -411,22 +377,15 @@ pub(crate) fn ask(input: &Input, asker: Option<&str>, cancel: Arc<AtomicBool>) -
 /// nothing for a call that failed.
 fn reply(out: &Output) -> zbus::fdo::Result<(u32, HashMap<String, OwnedVariant>)> {
     if !out.granted && !out.denied {
-        return Err(zbus::fdo::Error::Failed(
-            "the prompt closed without an answer".into(),
-        ));
+        return Err(zbus::fdo::Error::Failed("the prompt closed without an answer".into()));
     }
     let mut r = HashMap::new();
     if !out.choices.is_empty() {
-        let v = Variant::new(out.choices.clone())
-            .try_to_owned()
-            .expect("choices are plain strings");
+        let v =
+            Variant::new(out.choices.clone()).try_to_owned().expect("choices are plain strings");
         r.insert("choices".to_string(), v);
     }
-    let code = if out.granted {
-        crate::RESPONSE_OK
-    } else {
-        crate::RESPONSE_CANCELLED
-    };
+    let code = if out.granted { crate::RESPONSE_OK } else { crate::RESPONSE_CANCELLED };
     Ok((code, r))
 }
 
@@ -455,9 +414,7 @@ pub fn run_dialog() {
         form.set_picture("picture", c);
     }
     let mut icons = dialog::icons();
-    let icon = icon_names(input.icon.as_deref())
-        .iter()
-        .find_map(|n| icons.get(n, dialog::ICON_PX));
+    let icon = icon_names(input.icon.as_deref()).iter().find_map(|n| icons.get(n, dialog::ICON_PX));
     let out = Arc::new(Mutex::new(Output::default()));
     repriseapp::run(Box::new(prompt(&input, form, size, icon, out.clone())))
         .unwrap_or_else(|e| e.exit());
@@ -474,12 +431,8 @@ fn account_picture(path: &str) -> Option<Canvas> {
     let picture = repriseapp::thumbs::picture(std::path::Path::new(path), (max, max))?;
     let (w, h) = (picture.width, picture.height);
     let side = w.min(h);
-    let square = Rect::new(
-        ((w - side) / 2) as i32,
-        ((h - side) / 2) as i32,
-        side as i32,
-        side as i32,
-    );
+    let square =
+        Rect::new(((w - side) / 2) as i32, ((h - side) / 2) as i32, side as i32, side as i32);
     let px = PICTURE_PX as u32;
     Some(picture.copy_rect(square).resample_box(px, px))
 }
@@ -526,12 +479,8 @@ fn prompt(
     let others = (MORE.into_iter().enumerate().take(input.more.len()))
         .map(|(i, id)| -> dialog::Other {
             let out = out.clone();
-            let record = move || {
-                *out.lock().unwrap() = Output {
-                    more: Some(i),
-                    ..Default::default()
-                }
-            };
+            let record =
+                move || *out.lock().unwrap() = Output { more: Some(i), ..Default::default() };
             (id, Box::new(record))
         })
         .collect();
@@ -595,10 +544,7 @@ mod tests {
     }
 
     fn base() -> Input {
-        Input {
-            subtitle: "Portal Test wants to use the camera.".into(),
-            ..Default::default()
-        }
+        Input { subtitle: "Portal Test wants to use the camera.".into(), ..Default::default() }
     }
 
     #[test]
@@ -661,10 +607,7 @@ mod tests {
         let field = u.rect(f.item("choice0").unwrap().rect);
         let cm = ControlMetrics::CLASSIC.grown(u);
         let list = reprisekit::controls::combo::list_rect(c, field, &cm);
-        assert!(
-            list.bottom() <= u.len(size.1),
-            "the open list ends inside the window"
-        );
+        assert!(list.bottom() <= u.len(size.1), "the open list ends inside the window");
     }
 
     #[test]
@@ -679,13 +622,8 @@ mod tests {
         assert_eq!(input.icon.as_deref(), Some("camera-web-symbolic"));
         assert_eq!(input.deny_label.as_deref(), Some("_No"));
         assert_eq!(input.grant_label, None);
-        let input = Input::from_call(
-            Some("h".into()),
-            "T".into(),
-            "S".into(),
-            "B".into(),
-            &HashMap::new(),
-        );
+        let input =
+            Input::from_call(Some("h".into()), "T".into(), "S".into(), "B".into(), &HashMap::new());
         assert_eq!(input.parent.as_deref(), Some("h"));
         assert!(input.modal, "modal defaults to true");
     }
@@ -704,17 +642,11 @@ mod tests {
 
     #[test]
     fn a_deny_answers_the_caller_and_a_dead_child_fails_the_call() {
-        let denied = Output {
-            denied: true,
-            ..Default::default()
-        };
+        let denied = Output { denied: true, ..Default::default() };
         let (code, r) = reply(&denied).unwrap();
         assert_eq!(code, crate::RESPONSE_CANCELLED);
         assert!(r.is_empty());
-        assert!(
-            reply(&Output::default()).is_err(),
-            "nothing to keep as a no"
-        );
+        assert!(reply(&Output::default()).is_err(), "nothing to keep as a no");
     }
 
     #[test]
@@ -735,10 +667,7 @@ mod tests {
             (out.granted, out.denied)
         };
         let key = |sym: u32, ch: &str, alt| {
-            let mods = Mods {
-                alt,
-                ..Default::default()
-            };
+            let mods = Mods { alt, ..Default::default() };
             Event::Key(KeyInput {
                 sym,
                 utf8: Some(ch.into()),
@@ -758,18 +687,11 @@ mod tests {
     }
 
     /// The labels the frontend sends for location, background, and screenshots and wallpaper.
-    const LABELS: [(&str, &str); 3] = [
-        ("Grant Access", "Deny Access"),
-        ("Allow", "Don't allow"),
-        ("Allow", "Deny"),
-    ];
+    const LABELS: [(&str, &str); 3] =
+        [("Grant Access", "Deny Access"), ("Allow", "Don't allow"), ("Allow", "Deny")];
 
     fn labelled((grant, deny): (&str, &str)) -> Input {
-        Input {
-            grant_label: Some(grant.into()),
-            deny_label: Some(deny.into()),
-            ..base()
-        }
+        Input { grant_label: Some(grant.into()), deny_label: Some(deny.into()), ..base() }
     }
 
     #[test]
@@ -777,10 +699,7 @@ mod tests {
         use reprisekit::controls::form::{Event, Key};
         for (labels, grant) in LABELS.into_iter().zip(['g', 'a', 'a']) {
             let input = labelled(labels);
-            assert_eq!(
-                form(&input).0.key(Key::Access(grant)),
-                Event::Pressed("allow")
-            );
+            assert_eq!(form(&input).0.key(Key::Access(grant)), Event::Pressed("allow"));
             assert_eq!(form(&input).0.key(Key::Access('d')), Event::Pressed("deny"));
             for on in ["allow", "deny"] {
                 for key in [Key::Char(grant), Key::Enter, Key::Space] {
@@ -811,9 +730,8 @@ mod tests {
 
     #[test]
     fn a_combo_list_fits_inside_the_prompt() {
-        let options: Vec<(String, String)> = (0..12)
-            .map(|i| (format!("o{i}"), format!("Option {i}")))
-            .collect();
+        let options: Vec<(String, String)> =
+            (0..12).map(|i| (format!("o{i}"), format!("Option {i}"))).collect();
         let (f, (_, h)) = form(&Input {
             choices: vec![Choice {
                 id: "m".into(),
@@ -838,20 +756,13 @@ mod tests {
     #[test]
     fn a_capped_subtitle_and_body_keep_the_language_of_their_whole_text() {
         let long = format!("漢字 {}の", "word ".repeat(400));
-        let (f, _) = form(&Input {
-            subtitle: long.clone(),
-            body: long,
-            ..base()
-        });
+        let (f, _) = form(&Input { subtitle: long.clone(), body: long, ..base() });
         for id in ["subtitle", "body"] {
             let it = f.item(id).unwrap();
             let Control::Lines(lines) = &it.control else {
                 panic!("{id} is a note");
             };
-            assert!(
-                !lines.concat().contains('の'),
-                "{id}'s kana is past its cap"
-            );
+            assert!(!lines.concat().contains('の'), "{id}'s kana is past its cap");
             assert_eq!(it.lang, Some(reprisekit::text::Lang::Ja), "{id}");
         }
     }
@@ -874,17 +785,9 @@ mod tests {
         use reprisekit::controls::form::Indent;
         let (f, (_, h)) = form(&jane(true));
         let picture = f.item("picture").unwrap();
-        assert_eq!(
-            picture.rect,
-            Rect::new(TEXT_X, 38, 48, 48),
-            "a line under the subtitle"
-        );
+        assert_eq!(picture.rect, Rect::new(TEXT_X, 38, 48, 48), "a line under the subtitle");
         let (name, login) = (f.item("name").unwrap(), f.item("login").unwrap());
-        assert_eq!(
-            (name.rect.y, login.rect.y),
-            (49, 62),
-            "centred on the picture"
-        );
+        assert_eq!((name.rect.y, login.rect.y), (49, 62), "centred on the picture");
         assert_eq!(name.indent, Indent::Px(56), "8 px right of the picture");
         assert_eq!(f.item("body").unwrap().rect.y, 38 + 48 + LINE_H);
         assert!(f.item("allow").unwrap().rect.y > 38 + 48 + LINE_H);
@@ -908,21 +811,13 @@ mod tests {
         same.person.as_mut().unwrap().name = "jane".into();
         let (f, _) = form(&same);
         assert!(f.item("login").is_none(), "the login is the name");
-        assert_eq!(
-            f.item("body").unwrap().rect.y,
-            38 + 2 * LINE_H,
-            "one line, then a gap"
-        );
+        assert_eq!(f.item("body").unwrap().rect.y, 38 + 2 * LINE_H, "one line, then a gap");
         let line = |f: &Form| match &f.item("name").unwrap().control {
             Control::Label { text, .. } => text.clone(),
             _ => panic!("the name is a label"),
         };
         same.person.as_mut().unwrap().name = "Tom & Jerry\nTwo".into();
-        assert_eq!(
-            line(&form(&same).0),
-            "Tom && Jerry Two",
-            "one line, no access key"
-        );
+        assert_eq!(line(&form(&same).0), "Tom && Jerry Two", "one line, no access key");
     }
 
     #[test]
@@ -946,10 +841,7 @@ mod tests {
         let ink = theme.colors.button_text.argb();
         let inked =
             |x0: i32, y0: i32| (y0..y0 + LINE_H).any(|y| (x0..x0 + 40).any(|x| c.get(x, y) == ink));
-        assert!(
-            inked(TEXT_X + 56, 49),
-            "the name inked from x 110 on the row at y 49"
-        );
+        assert!(inked(TEXT_X + 56, 49), "the name inked from x 110 on the row at y 49");
         assert!(inked(TEXT_X + 56, 62), "the login inked on the row at y 62");
     }
 
@@ -960,11 +852,7 @@ mod tests {
             launcher: Some(Launcher {
                 name: "Maps".into(),
                 editable,
-                icon: if icon {
-                    b"\x89PNG".to_vec()
-                } else {
-                    Vec::new()
-                },
+                icon: if icon { b"\x89PNG".to_vec() } else { Vec::new() },
             }),
             ..base()
         }
@@ -974,10 +862,7 @@ mod tests {
     fn a_launcher_shows_its_icon_beside_the_name_field_over_the_address() {
         use reprisekit::controls::form::Indent;
         let (f, (_, h)) = form(&maps(true, true));
-        assert_eq!(
-            f.item("picture").unwrap().rect,
-            Rect::new(TEXT_X, 38, 48, 48)
-        );
+        assert_eq!(f.item("picture").unwrap().rect, Rect::new(TEXT_X, 38, 48, 48));
         let label = f.item("name_label").unwrap();
         assert_eq!(label.rect.y, 43, "label and field centred on the icon");
         assert_eq!(label.indent, Indent::Px(56), "8 px right of the icon");
@@ -1003,10 +888,7 @@ mod tests {
         assert!(f.item("picture").is_none());
         assert!(f.item("name_label").is_none());
         let name = f.item(LAUNCHER_NAME).unwrap();
-        assert!(
-            matches!(name.control, Control::Label { .. }),
-            "not editable"
-        );
+        assert!(matches!(name.control, Control::Label { .. }), "not editable");
         assert_eq!((name.rect.x, name.rect.y), (TEXT_X, 38));
         assert_eq!(f.item("body").unwrap().rect.y, 38 + 2 * LINE_H);
         let (f, _) = form(&maps(true, false));
@@ -1031,11 +913,7 @@ mod tests {
         assert_eq!(c.get(TEXT_X, 38), red.argb(), "the icon fills its square");
         assert_eq!(c.get(TEXT_X + 47, 38 + 47), red.argb());
         let field = f.item(LAUNCHER_NAME).unwrap().rect;
-        assert_eq!(
-            c.get(field.x, field.y),
-            cs.button_shadow.argb(),
-            "the field's sunken edge"
-        );
+        assert_eq!(c.get(field.x, field.y), cs.button_shadow.argb(), "the field's sunken edge");
         assert_eq!(
             c.get(field.right() - 4, field.y + 10),
             cs.window.argb(),
@@ -1119,16 +997,8 @@ mod tests {
         };
         let (f, size) = form(&input);
         let body = f.item("body").unwrap().rect;
-        assert_eq!(
-            (body.y, body.height),
-            (38, 39),
-            "body from line 38, three 13 px rows"
-        );
-        assert_eq!(
-            f.item("choice0").unwrap().rect.y,
-            90,
-            "choices a blank line under the body"
-        );
+        assert_eq!((body.y, body.height), (38, 39), "body from line 38, three 13 px rows");
+        assert_eq!(f.item("choice0").unwrap().rect.y, 90, "choices a blank line under the body");
         assert_eq!(
             f.item("allow").unwrap().rect.y,
             151,
@@ -1154,11 +1024,7 @@ mod tests {
         assert!(
             matches!(&f.item("deny").unwrap().control, Control::Button { label, default: true, .. } if label == "&Deny")
         );
-        assert_eq!(
-            f.default_button(),
-            f.index_of("deny"),
-            "Deny is the default button"
-        );
+        assert_eq!(f.default_button(), f.index_of("deny"), "Deny is the default button");
         assert_eq!(f.focus(), f.index_of("deny"), "Deny has the focus");
     }
 
@@ -1179,17 +1045,8 @@ mod tests {
 
     #[test]
     fn a_long_subtitle_and_body_stop_at_their_line_caps() {
-        let many = |n: usize| {
-            (0..n)
-                .map(|i| format!("line {i}"))
-                .collect::<Vec<_>>()
-                .join("\n")
-        };
-        let (f, (_, h)) = form(&Input {
-            subtitle: many(9),
-            body: many(40),
-            ..Default::default()
-        });
+        let many = |n: usize| (0..n).map(|i| format!("line {i}")).collect::<Vec<_>>().join("\n");
+        let (f, (_, h)) = form(&Input { subtitle: many(9), body: many(40), ..Default::default() });
         let lines = |id| match &f.item(id).unwrap().control {
             Control::Lines(lines) => lines.clone(),
             c => panic!("{id} is text lines, got {c:?}"),
@@ -1318,10 +1175,7 @@ mod tests {
     fn a_further_button_that_opens_a_window_answers_with_its_activation_token() {
         use repriseapp::{App, Event::Handoff};
         use reprisekit::controls::form::Event;
-        let input = Input {
-            opens: true,
-            ..with_more()
-        };
+        let input = Input { opens: true, ..with_more() };
         let asked = || {
             let out = Arc::new(Mutex::new(Output::default()));
             let (f, size) = form(&input);
@@ -1335,10 +1189,7 @@ mod tests {
                 let late = p.decide(late);
                 assert_eq!((late.handoffs, late.quit), (0, false), "{id} waits");
             }
-            let handoff = reprisebus::instance::Handoff {
-                token: Some("t".into()),
-                by_key: false,
-            };
+            let handoff = reprisebus::instance::Handoff { token: Some("t".into()), by_key: false };
             let mut ctx = crate::dialog::test_ctx(100);
             assert!(p.event(repriseapp::MAIN, Handoff(handoff), &mut ctx).quit);
             let out = out.lock().unwrap().clone();
@@ -1363,11 +1214,7 @@ mod tests {
         assert!(over.is_empty(), "{}", over.join("\n"));
         let (f, (w, _)) = form(&with_more());
         let rects = ["more0", "more1", "allow", "deny"].map(|id| f.item(id).unwrap().rect);
-        assert!(
-            rects
-                .windows(2)
-                .all(|r| r[0].right() + BUTTON_GAP == r[1].x)
-        );
+        assert!(rects.windows(2).all(|r| r[0].right() + BUTTON_GAP == r[1].x));
         assert!(rects[0].x >= MARGIN && rects[3].right() == w - MARGIN);
     }
 
@@ -1387,10 +1234,7 @@ mod tests {
             }
             let closed = p.decide(Event::Cancel);
             assert!(!closed.quit, "the prompt waits for the token");
-            let handoff = reprisebus::instance::Handoff {
-                token: Some("t".into()),
-                by_key: false,
-            };
+            let handoff = reprisebus::instance::Handoff { token: Some("t".into()), by_key: false };
             let mut ctx = crate::dialog::test_ctx(100);
             assert!(p.event(repriseapp::MAIN, Handoff(handoff), &mut ctx).quit);
             let out = out.lock().unwrap().clone();
@@ -1418,10 +1262,7 @@ mod tests {
         let out = Arc::new(Mutex::new(Output::default()));
         let (f, size) = form(&input);
         let mut p = prompt(&input, f, size, None, out.clone());
-        assert!(
-            p.decide(Event::Pressed("deny")).quit,
-            "Deny closes the prompt"
-        );
+        assert!(p.decide(Event::Pressed("deny")).quit, "Deny closes the prompt");
         let allow = p.decide(Event::Pressed("allow"));
         assert!(!allow.quit, "an Allow after it answers nothing");
         assert!(!out.lock().unwrap().granted, "the Deny stands");
@@ -1435,11 +1276,7 @@ mod tests {
             ..Default::default()
         });
         assert!(f.item("subtitle").is_none());
-        assert_eq!(
-            f.item("body").unwrap().rect.y,
-            12,
-            "the body takes the first line"
-        );
+        assert_eq!(f.item("body").unwrap().rect.y, 12, "the body takes the first line");
     }
 
     #[test]
@@ -1448,21 +1285,14 @@ mod tests {
             icon_names(Some("camera-web-symbolic")),
             vec!["camera-web", "camera-web-symbolic", "dialog-question"]
         );
-        assert_eq!(
-            icon_names(Some("camera-web")),
-            vec!["camera-web", "dialog-question"]
-        );
+        assert_eq!(icon_names(Some("camera-web")), vec!["camera-web", "dialog-question"]);
         assert_eq!(icon_names(None), vec!["dialog-question"]);
     }
 
     #[test]
     fn access_input_survives_the_pipe() {
-        let input = Input {
-            parent: Some("h".into()),
-            modal: true,
-            body: "a\nb & _c".into(),
-            ..base()
-        };
+        let input =
+            Input { parent: Some("h".into()), modal: true, body: "a\nb & _c".into(), ..base() };
         let back: Input = toml::from_str(&toml::to_string(&input).unwrap()).unwrap();
         assert_eq!(back, input);
     }
@@ -1497,11 +1327,7 @@ mod tests {
             ..base()
         };
         let (f, (w, h)) = build_form(&input, &text, px, TextUnits::ONE, &ControlMetrics::CLASSIC);
-        assert_eq!(
-            (w, h),
-            (391, 172),
-            "client 172 tall: buttons at 138 + 23 + 11"
-        );
+        assert_eq!((w, h), (391, 172), "client 172 tall: buttons at 138 + 23 + 11");
         let mut c = Canvas::new(w as u32, h as u32);
         c.fill_rect(c.bounds(), cs.button_face);
         form::draw(&mut c, &text, &theme.paint(), &f, true, px);
@@ -1514,28 +1340,12 @@ mod tests {
         assert!(inked(51), "second body line inked on the row from y 51");
         assert!(!inked(64), "a blank row at y 64 before the choices");
         // The check box at (54, 77): sunken edge, white well.
-        assert_eq!(
-            c.get(54, 77),
-            cs.button_shadow.argb(),
-            "check box outer edge at (54, 77)"
-        );
-        assert_eq!(
-            c.get(60, 83),
-            cs.window.argb(),
-            "unchecked well is the window colour"
-        );
+        assert_eq!(c.get(54, 77), cs.button_shadow.argb(), "check box outer edge at (54, 77)");
+        assert_eq!(c.get(60, 83), cs.window.argb(), "unchecked well is the window colour");
         // The combo from y 97: sunken field, raised drop button at its right.
         let combo = f.item("choice1").unwrap().rect;
-        assert_eq!(
-            (combo.y, combo.right()),
-            (97, 380),
-            "combo field at y 97, ending at x 380"
-        );
-        assert_eq!(
-            c.get(combo.x, combo.y),
-            cs.button_shadow.argb(),
-            "combo outer edge"
-        );
+        assert_eq!((combo.y, combo.right()), (97, 380), "combo field at y 97, ending at x 380");
+        assert_eq!(c.get(combo.x, combo.y), cs.button_shadow.argb(), "combo outer edge");
         // 100 px in, past "Built-in": at x + 5 the text's first glyph is inked.
         assert_eq!(
             c.get(combo.x + 100, combo.y + 10),
@@ -1543,21 +1353,9 @@ mod tests {
             "combo field is the window colour"
         );
         // Buttons from y 138, 20 under the combo: Allow raised, Deny ringed.
-        assert_eq!(
-            c.get(224, 143),
-            cs.button_hilight.argb(),
-            "Allow's raised edge at (224, 143)"
-        );
-        assert_eq!(
-            c.get(305, 143),
-            cs.button_text.argb(),
-            "Deny's default ring at (305, 143)"
-        );
-        assert_eq!(
-            c.get(306, 143),
-            cs.button_hilight.argb(),
-            "Deny's bevel inside its ring"
-        );
+        assert_eq!(c.get(224, 143), cs.button_hilight.argb(), "Allow's raised edge at (224, 143)");
+        assert_eq!(c.get(305, 143), cs.button_text.argb(), "Deny's default ring at (305, 143)");
+        assert_eq!(c.get(306, 143), cs.button_hilight.argb(), "Deny's bevel inside its ring");
     }
 
     #[test]
@@ -1565,10 +1363,7 @@ mod tests {
     fn render_access() {
         use reprisekit::controls::form;
         use reprisekit::theme::Theme;
-        let theme = Theme {
-            access_keys: true,
-            ..Theme::default()
-        };
+        let theme = Theme { access_keys: true, ..Theme::default() };
         let text = TextRenderer::load(&FontConfig::default());
         let input = Input {
             body: "It will see what your camera sees.\nYou can change this in Settings.".into(),
@@ -1629,15 +1424,7 @@ mod tests {
             let handle = format!("{}{}/a", crate::REQUEST_PREFIX, sender.replace('.', "_"));
             let path = ObjectPath::try_from(handle.as_str()).unwrap();
             let none: HashMap<&str, Variant<'_>> = HashMap::new();
-            let body = (
-                path,
-                "org.example.App",
-                "x11:3a00007",
-                "Title",
-                "",
-                "",
-                none,
-            );
+            let body = (path, "org.example.App", "x11:3a00007", "Title", "", "", none);
             let call = crate::tests::call_portal(&client, &portal, "Access", "AccessDialog", &body);
             let close = async {
                 let wait = std::time::Duration::from_secs(5);
@@ -1646,10 +1433,7 @@ mod tests {
                 crate::tests::close_request(&client, &portal, &handle).await
             };
             let (reply, closed) = futures_lite::future::zip(call, close).await;
-            assert!(
-                closed.is_ok(),
-                "the Close lands on the served request: {closed:?}"
-            );
+            assert!(closed.is_ok(), "the Close lands on the served request: {closed:?}");
             assert!(
                 matches!(&reply, Err(zbus::Error::FDO(e)) if matches!(**e, zbus::fdo::Error::Failed(_))),
                 "a prompt taken back is no refusal to keep: {reply:?}"

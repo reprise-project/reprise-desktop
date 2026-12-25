@@ -26,15 +26,8 @@ const EFFECTS: u32 = 3007;
 const WELL_COLS: usize = 10;
 
 /// Image menu rows.
-const EFFECT_ROWS: [usize; 7] = [
-    row::INVERT,
-    row::GRAYSCALE,
-    row::SEPIA,
-    row::BRIGHTNESS,
-    row::BLUR,
-    row::SHARPEN,
-    row::HUE,
-];
+const EFFECT_ROWS: [usize; 7] =
+    [row::INVERT, row::GRAYSCALE, row::SEPIA, row::BRIGHTNESS, row::BLUR, row::SHARPEN, row::HUE];
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum SelectRow {
@@ -105,11 +98,8 @@ pub(crate) struct Icons {
     clip: Option<(i32, Vec<Canvas>)>,
 }
 
-const CLIP: [(CmdGlyph, i32); 3] = [
-    (CmdGlyph::Paste, 32),
-    (CmdGlyph::Cut, 16),
-    (CmdGlyph::Copy, 16),
-];
+const CLIP: [(CmdGlyph, i32); 3] =
+    [(CmdGlyph::Paste, 32), (CmdGlyph::Cut, 16), (CmdGlyph::Copy, 16)];
 
 impl Icons {
     pub(crate) fn load(&mut self, icons: &mut reprisekit::icontheme::IconCache) {
@@ -130,10 +120,7 @@ impl Icons {
             let drawn = (CLIP.iter()).map(|&(g, px)| cmdglyph::canvas(g, px, s));
             self.clip = Some((s, drawn.collect()));
         }
-        self.clip
-            .as_ref()
-            .map(|(_, c)| c.clone())
-            .unwrap_or_default()
+        self.clip.as_ref().map(|(_, c)| c.clone()).unwrap_or_default()
     }
 
     fn loaded(&self) -> usize {
@@ -157,9 +144,7 @@ impl Paint {
 
     /// Menu row (`t`, `r`)'s command, greyed as the row is.
     fn row_cmd(&self, t: usize, r: usize, label: String, kind: Kind, tip: String) -> Command {
-        Command::new(row_id(t, r), label, kind)
-            .enabled(self.live(t, r))
-            .tip(tip)
+        Command::new(row_id(t, r), label, kind).enabled(self.live(t, r)).tip(tip)
     }
 
     /// Large with its picture, or small without one when the theme has none.
@@ -172,14 +157,10 @@ impl Paint {
 
     fn tool_cmd(&self, t: Tool, glyphs: &[Canvas], tip: String) -> Command {
         let i = TOOLS.iter().position(|&x| x == t).unwrap_or(0);
-        Command::new(
-            TOOL + i as u32,
-            view::tool_name(t),
-            Kind::Toggle(self.tool == t),
-        )
-        .size(Size::Bare)
-        .icon(Icon::Mask(glyphs[i].clone()))
-        .tip(tip)
+        Command::new(TOOL + i as u32, view::tool_name(t), Kind::Toggle(self.tool == t))
+            .size(Size::Bare)
+            .icon(Icon::Mask(glyphs[i].clone()))
+            .tip(tip)
     }
 
     /// For the Size or Fill menu, the picked one checked.
@@ -190,10 +171,7 @@ impl Paint {
         let (choices, picked, _) = self.choices(1, ctx);
         (choices.into_iter().enumerate())
             .map(|(i, c)| {
-                MenuItem::entry(c.name)
-                    .radio(true)
-                    .checked(picked == Some(i))
-                    .keyless(true)
+                MenuItem::entry(c.name).radio(true).checked(picked == Some(i)).keyless(true)
             })
             .collect()
     }
@@ -226,9 +204,7 @@ impl Paint {
             wells: self.wells.clone(),
             rows: (self.bar.menus.iter().flat_map(|t| t.items()))
                 .map(|m| match m {
-                    MenuItem::Entry {
-                        enabled, checked, ..
-                    } => (*enabled, *checked),
+                    MenuItem::Entry { enabled, checked, .. } => (*enabled, *checked),
                     _ => (false, false),
                 })
                 .collect(),
@@ -238,10 +214,7 @@ impl Paint {
 
     /// At scale `s` or the last drawn one; rebuilds only when what the ribbon shows changed.
     pub(crate) fn sync_ribbon(&mut self, ctx: &Ctx, s: Option<i32>) {
-        let s = s
-            .or(self.ribbon_seen.as_ref().map(|k| k.scale))
-            .unwrap_or(1)
-            .max(1);
+        let s = s.or(self.ribbon_seen.as_ref().map(|k| k.scale)).unwrap_or(1).max(1);
         let inputs = self.ribbon_inputs(s);
         if self.ribbon_seen.as_ref() == Some(&inputs) {
             return;
@@ -259,27 +232,9 @@ impl Paint {
         };
         let tool = |t, tip| self.tool_cmd(t, &glyphs, tip);
         let quick = vec![
-            self.row_cmd(
-                title::FILE,
-                row::SAVE,
-                tr!("ribbon-save"),
-                Kind::Button,
-                tr!("tip-save"),
-            ),
-            self.row_cmd(
-                title::EDIT,
-                row::UNDO,
-                tr!("ribbon-undo"),
-                Kind::Button,
-                tr!("tip-undo"),
-            ),
-            self.row_cmd(
-                title::EDIT,
-                row::REDO,
-                tr!("ribbon-redo"),
-                Kind::Button,
-                tr!("tip-redo"),
-            ),
+            self.row_cmd(title::FILE, row::SAVE, tr!("ribbon-save"), Kind::Button, tr!("tip-save")),
+            self.row_cmd(title::EDIT, row::UNDO, tr!("ribbon-undo"), Kind::Button, tr!("tip-undo")),
+            self.row_cmd(title::EDIT, row::REDO, tr!("ribbon-redo"), Kind::Button, tr!("tip-redo")),
         ]
         .into_iter()
         .zip(["save", "undo", "redo"])
@@ -335,9 +290,8 @@ impl Paint {
             })
             .collect();
         let select_at = TOOLS.iter().position(|&t| t == Tool::Select).unwrap_or(0);
-        let effects = (EFFECT_ROWS.iter())
-            .map(|&r| self.bar.menus[title::IMAGE][r].clone())
-            .collect();
+        let effects =
+            (EFFECT_ROWS.iter()).map(|&r| self.bar.menus[title::IMAGE][r].clone()).collect();
         let image = vec![
             Command::new(SELECT, tr!("ribbon-select"), Kind::Menu(select_rows))
                 .icon(Icon::Mask(glyphs[select_at].clone()))
@@ -375,20 +329,11 @@ impl Paint {
             ),
         ]
         .into_iter()
-        .zip([
-            None,
-            Some("crop"),
-            Some("resize"),
-            Some("rotate"),
-            None,
-            None,
-        ])
-        .map(
-            |(c, key)| match key.and_then(|k| self.ribbon_icons.get(k)) {
-                Some(pic) => c.icon(Icon::Picture(pic)),
-                None => c,
-            },
-        )
+        .zip([None, Some("crop"), Some("resize"), Some("rotate"), None, None])
+        .map(|(c, key)| match key.and_then(|k| self.ribbon_icons.get(k)) {
+            Some(pic) => c.icon(Icon::Picture(pic)),
+            None => c,
+        })
         .collect();
         let tools = vec![
             tool(Tool::Pencil, tr!("tip-pencil")),
@@ -398,10 +343,8 @@ impl Paint {
             tool(Tool::Picker, tr!("tip-picker")),
             tool(Tool::Magnifier, tr!("tip-magnifier")),
         ];
-        let brushes = vec![
-            tool(Tool::Brush, tr!("tip-brush")),
-            tool(Tool::Airbrush, tr!("tip-airbrush")),
-        ];
+        let brushes =
+            vec![tool(Tool::Brush, tr!("tip-brush")), tool(Tool::Airbrush, tr!("tip-airbrush"))];
         let fills = self.option_rows(ctx, |o| matches!(o, Options::Fills));
         let mut shapes = vec![
             tool(Tool::Line, tr!("tip-line")),
@@ -442,10 +385,7 @@ impl Paint {
             Command::new(
                 WELLS,
                 tr!("ribbon-colors"),
-                Kind::Swatches {
-                    colors: pal.swatches.clone(),
-                    cols: WELL_COLS,
-                },
+                Kind::Swatches { colors: pal.swatches.clone(), cols: WELL_COLS },
             ),
             self.themed(
                 self.row_cmd(
@@ -479,36 +419,11 @@ impl Paint {
                     dev(CmdGlyph::Paste),
                     clipboard,
                 ),
-                group(
-                    tr!("ribbon-image"),
-                    tr!("tip-group-image"),
-                    mask(Tool::Select),
-                    image,
-                ),
-                group(
-                    tr!("ribbon-tools"),
-                    tr!("tip-group-tools"),
-                    mask(Tool::Pencil),
-                    tools,
-                ),
-                group(
-                    tr!("ribbon-brushes"),
-                    tr!("tip-group-brushes"),
-                    mask(Tool::Brush),
-                    brushes,
-                ),
-                group(
-                    tr!("ribbon-shapes"),
-                    tr!("tip-group-shapes"),
-                    mask(Tool::Rect),
-                    shapes,
-                ),
-                group(
-                    tr!("ribbon-size"),
-                    tr!("tip-group-size"),
-                    mask(Tool::Line),
-                    size,
-                ),
+                group(tr!("ribbon-image"), tr!("tip-group-image"), mask(Tool::Select), image),
+                group(tr!("ribbon-tools"), tr!("tip-group-tools"), mask(Tool::Pencil), tools),
+                group(tr!("ribbon-brushes"), tr!("tip-group-brushes"), mask(Tool::Brush), brushes),
+                group(tr!("ribbon-shapes"), tr!("tip-group-shapes"), mask(Tool::Rect), shapes),
+                group(tr!("ribbon-size"), tr!("tip-group-size"), mask(Tool::Line), size),
                 group(
                     tr!("ribbon-colors"),
                     tr!("tip-group-colors"),
@@ -539,13 +454,7 @@ impl Paint {
                 Kind::Button,
                 tr!("tip-actual-size"),
             ),
-            self.row_cmd(
-                title::VIEW,
-                row::FIT,
-                tr!("ribbon-fit"),
-                Kind::Button,
-                tr!("tip-fit"),
-            ),
+            self.row_cmd(title::VIEW, row::FIT, tr!("ribbon-fit"), Kind::Button, tr!("tip-fit")),
         ]
         .into_iter()
         .zip(["zoom-in", "zoom-out", "actual", "fit"])
@@ -555,18 +464,8 @@ impl Paint {
             self.row_cmd(t, r, label, Kind::Check(self.ticked(t, r)), tip)
         };
         let show = vec![
-            check(
-                title::VIEW,
-                row::STATUS_BAR,
-                tr!("ribbon-status-bar"),
-                tr!("tip-status-bar"),
-            ),
-            check(
-                title::VIEW,
-                row::GRID,
-                tr!("ribbon-gridlines"),
-                tr!("tip-gridlines"),
-            ),
+            check(title::VIEW, row::STATUS_BAR, tr!("ribbon-status-bar"), tr!("tip-status-bar")),
+            check(title::VIEW, row::GRID, tr!("ribbon-gridlines"), tr!("tip-gridlines")),
             check(
                 title::VIEW,
                 row::TEXT_TOOLBAR,
@@ -578,12 +477,7 @@ impl Paint {
             label: tr!("ribbon-view"),
             tip: tr!("tip-view"),
             groups: vec![
-                group(
-                    tr!("ribbon-zoom"),
-                    tr!("tip-group-zoom"),
-                    mask(Tool::Magnifier),
-                    zoom,
-                ),
+                group(tr!("ribbon-zoom"), tr!("tip-group-zoom"), mask(Tool::Magnifier), zoom),
                 group(
                     tr!("ribbon-show-hide"),
                     tr!("tip-group-show-hide"),
@@ -617,9 +511,7 @@ impl Paint {
                 Some((t, r)) => self.command(t, r, ctx),
                 None => Reply::redraw(),
             },
-            Action::Swatch {
-                index, secondary, ..
-            } => {
+            Action::Swatch { index, secondary, .. } => {
                 let Some(c) = self.wells.get(index).map(|c| c.argb()) else {
                     return Reply::none();
                 };
@@ -710,16 +602,14 @@ impl Paint {
         let cx = Paint::menu_ctx(ctx);
         let over = |x: i32, y: i32, rb: &Ribbon| r.contains(x, y) || rb.hit(&rl, x, y).is_some();
         match p {
-            PointerInput::Press {
-                x, y, button, time, ..
-            } if button == BTN_LEFT || button == BTN_RIGHT => {
+            PointerInput::Press { x, y, button, time, .. }
+                if button == BTN_LEFT || button == BTN_RIGHT =>
+            {
                 let mine = over(x, y, &self.ribbon);
                 let click = ctx.theme.metrics.click(x, y, time);
                 let in_drawer =
                     (self.ribbon.drawer.as_ref()).is_some_and(|d| d.rect.contains(x, y));
-                let a = self
-                    .ribbon
-                    .press(&rl, x, y, button == BTN_RIGHT, click, &cx);
+                let a = self.ribbon.press(&rl, x, y, button == BTN_RIGHT, click, &cx);
                 if a == Action::None && !mine {
                     let second = self.drawer_clicks.press(button, click);
                     self.drawer_clicks.reset();
@@ -731,9 +621,7 @@ impl Paint {
                     self.drawer_clicks.reset();
                 }
                 let reply = self.ribbon_act(a, ctx).and(Reply::redraw());
-                if let Action::Swatch {
-                    index, secondary, ..
-                } = a
+                if let Action::Swatch { index, secondary, .. } = a
                     && self.well_clicks.press((index, button), click)
                 {
                     self.commit_text();

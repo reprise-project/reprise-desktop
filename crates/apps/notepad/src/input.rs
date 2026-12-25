@@ -35,26 +35,20 @@ impl Notepad {
             return r;
         }
         let key = match k.sym {
-            keysym::UP | keysym::KP_UP => Some(MultiKey::Up {
-                select: k.mods.shift,
-            }),
-            keysym::DOWN | keysym::KP_DOWN => Some(MultiKey::Down {
-                select: k.mods.shift,
-            }),
-            keysym::PAGE_UP | keysym::KP_PAGE_UP => Some(MultiKey::PageUp {
-                select: k.mods.shift,
-                rows: self.edit_layout(ctx).rows,
-            }),
-            keysym::PAGE_DOWN | keysym::KP_PAGE_DOWN => Some(MultiKey::PageDown {
-                select: k.mods.shift,
-                rows: self.edit_layout(ctx).rows,
-            }),
-            keysym::HOME | keysym::KP_HOME if k.mods.ctrl => Some(MultiKey::DocHome {
-                select: k.mods.shift,
-            }),
-            keysym::END | keysym::KP_END if k.mods.ctrl => Some(MultiKey::DocEnd {
-                select: k.mods.shift,
-            }),
+            keysym::UP | keysym::KP_UP => Some(MultiKey::Up { select: k.mods.shift }),
+            keysym::DOWN | keysym::KP_DOWN => Some(MultiKey::Down { select: k.mods.shift }),
+            keysym::PAGE_UP | keysym::KP_PAGE_UP => {
+                Some(MultiKey::PageUp { select: k.mods.shift, rows: self.edit_layout(ctx).rows })
+            }
+            keysym::PAGE_DOWN | keysym::KP_PAGE_DOWN => {
+                Some(MultiKey::PageDown { select: k.mods.shift, rows: self.edit_layout(ctx).rows })
+            }
+            keysym::HOME | keysym::KP_HOME if k.mods.ctrl => {
+                Some(MultiKey::DocHome { select: k.mods.shift })
+            }
+            keysym::END | keysym::KP_END if k.mods.ctrl => {
+                Some(MultiKey::DocEnd { select: k.mods.shift })
+            }
             keysym::RETURN | keysym::KP_ENTER => Some(MultiKey::Enter),
             keysym::TAB => Some(MultiKey::Tab),
             // An Alt+letter no menu title owns types nothing.
@@ -88,10 +82,7 @@ impl Notepad {
     fn key_up(&mut self, k: KeyInput, ctx: &Ctx) -> Reply {
         if keysym::is_shift(k.sym) {
             self.alt_arm.interrupt();
-            return Reply {
-                copy_primary: self.edit.settle_pick(),
-                ..Reply::none()
-            };
+            return Reply { copy_primary: self.edit.settle_pick(), ..Reply::none() };
         }
         // A release whose press never arrived is a key the compositor grabbed (Alt+space opens its
         // window menu): the Alt that follows means nothing here.
@@ -103,13 +94,7 @@ impl Notepad {
             return Reply::none();
         }
         let lay = self.bar_layout(ctx);
-        self.bar.key(
-            Key::Activate,
-            &lay,
-            &ctx.text,
-            &ctx.theme,
-            ctx.theme.fonts.size_px,
-        );
+        self.bar.key(Key::Activate, &lay, &ctx.text, &ctx.theme, ctx.theme.fonts.size_px);
         Reply::redraw()
     }
 
@@ -125,21 +110,12 @@ impl Notepad {
         let m = &ctx.theme;
         let px = ctx.theme.fonts.size_px;
         match p {
-            PointerInput::Press {
-                x,
-                y,
-                button: BTN_LEFT,
-                time,
-                mods,
-            } => {
+            PointerInput::Press { x, y, button: BTN_LEFT, time, mods } => {
                 match self.bar.press(x, y, &lay, &ctx.text, m, px) {
                     Action::Chosen { title, path, .. } => return self.chosen(title, &path, ctx),
                     Action::Redraw => return Reply::redraw(),
                     Action::Passed => {
-                        return Reply {
-                            redraw: true,
-                            ..self.pointer(p, ctx)
-                        };
+                        return Reply { redraw: true, ..self.pointer(p, ctx) };
                     }
                     Action::Ignored => {}
                 }
@@ -200,12 +176,7 @@ impl Notepad {
                 }
                 if lit { Reply::redraw() } else { Reply::none() }
             }
-            PointerInput::Press {
-                x,
-                y,
-                button: BTN_MIDDLE,
-                ..
-            } => {
+            PointerInput::Press { x, y, button: BTN_MIDDLE, .. } => {
                 let el = self.edit_layout(ctx);
                 if !el.inner.contains(x, y) {
                     return Reply::none();
@@ -222,18 +193,9 @@ impl Notepad {
                     y,
                     1,
                 );
-                Reply {
-                    redraw: true,
-                    paste_primary: self.edit.press_middle(pos),
-                    ..Reply::none()
-                }
+                Reply { redraw: true, paste_primary: self.edit.press_middle(pos), ..Reply::none() }
             }
-            PointerInput::Press {
-                x,
-                y,
-                button: BTN_RIGHT,
-                ..
-            } => {
+            PointerInput::Press { x, y, button: BTN_RIGHT, .. } => {
                 let el = self.edit_layout(ctx);
                 if !el.inner.contains(x, y) {
                     return Reply::none();
@@ -293,11 +255,7 @@ impl Notepad {
                     None => multiedit::shape(&el, x, y),
                 };
                 let r = self.drag_motion(x, y, ctx);
-                Reply {
-                    redraw: r.redraw || lit,
-                    pointer,
-                    ..r
-                }
+                Reply { redraw: r.redraw || lit, pointer, ..r }
             }
             PointerInput::Scroll { rows, .. } => {
                 if self.scroll(rows as i64, ctx) {
@@ -329,16 +287,8 @@ impl Notepad {
         if !ctx.styled() {
             return None;
         }
-        multiedit::bar_hit(
-            self.mono.get(),
-            &self.metrics,
-            &self.edit,
-            el,
-            self.view,
-            x,
-            y,
-        )
-        .and_then(|(bar, hit)| Some((bar.axis(), hit.part()?)))
+        multiedit::bar_hit(self.mono.get(), &self.metrics, &self.edit, el, self.view, x, y)
+            .and_then(|(bar, hit)| Some((bar.axis(), hit.part()?)))
     }
 
     fn drag_motion(&mut self, x: i32, y: i32, ctx: &Ctx) -> Reply {
@@ -381,11 +331,7 @@ impl Notepad {
             1,
             tick,
         );
-        Reply {
-            redraw: step.changed,
-            tick: step.scrolling,
-            ..Reply::none()
-        }
+        Reply { redraw: step.changed, tick: step.scrolling, ..Reply::none() }
     }
 
     pub(crate) fn main_event(&mut self, ev: Event, ctx: &mut Ctx) -> Reply {

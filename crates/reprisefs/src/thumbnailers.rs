@@ -80,10 +80,8 @@ impl Thumbnailer {
 
     /// Its `TryExec`, else its first argument, is an executable file, absolute or on `path`.
     fn runnable(&self, path: Option<&std::ffi::OsStr>) -> bool {
-        let program = self
-            .try_exec
-            .clone()
-            .or_else(|| crate::apps::exec_argv(&self.exec).into_iter().next());
+        let program =
+            self.try_exec.clone().or_else(|| crate::apps::exec_argv(&self.exec).into_iter().next());
         program.is_some_and(|p| resolve(&p, path).is_some())
     }
 
@@ -112,9 +110,7 @@ fn resolve(program: &str, path: Option<&std::ffi::OsStr>) -> Option<PathBuf> {
     if program.is_empty() {
         return None;
     }
-    std::env::split_paths(path?)
-        .map(|dir| dir.join(program))
-        .find(|p| p.is_absolute() && is_exe(p))
+    std::env::split_paths(path?).map(|dir| dir.join(program)).find(|p| p.is_absolute() && is_exe(p))
 }
 
 /// The runnable ones, the user's folder first, then each of `$XDG_DATA_DIRS`.
@@ -269,18 +265,13 @@ pub fn installed() -> Arc<Thumbnailers> {
     *lock(&HOME_READ) = Arc::downgrade(&read);
     let ends = Ends(read);
     let late = move |(stamps, list)| {
-        *lock(&LANDED) = Some(Installed {
-            stamps,
-            checked: Instant::now(),
-            list,
-        });
+        *lock(&LANDED) = Some(Installed { stamps, checked: Instant::now(), list });
         drop(ends);
     };
     let job = move || {
         let dirs = dirs();
-        let stamps: Vec<_> = (dirs.iter())
-            .map(|d| std::fs::metadata(d).and_then(|m| m.modified()).ok())
-            .collect();
+        let stamps: Vec<_> =
+            (dirs.iter()).map(|d| std::fs::metadata(d).and_then(|m| m.modified()).ok()).collect();
         let list = match last {
             Some((was, list)) if was == stamps => list,
             _ => Arc::new(Thumbnailers::load(&dirs)),
@@ -289,11 +280,7 @@ pub fn installed() -> Arc<Thumbnailers> {
     };
     match READS.ask_or_leave("installed", WAIT, job, late) {
         Some((stamps, list)) => {
-            *held = Some(Installed {
-                stamps,
-                checked: Instant::now(),
-                list: list.clone(),
-            });
+            *held = Some(Installed { stamps, checked: Instant::now(), list: list.clone() });
             list
         }
         None => fallback(&mut held),
@@ -340,10 +327,7 @@ pub enum Jail {
     /// bubblewrap in a systemd user scope capped at [`MEMORY_MAX`]: no network, only the scratch
     /// folder writable. The inputs of a [`Runner::stdout_each`] batch share the scope, each in a
     /// bubblewrap of its own.
-    Bwrap {
-        bwrap: PathBuf,
-        systemd_run: PathBuf,
-    },
+    Bwrap { bwrap: PathBuf, systemd_run: PathBuf },
     /// None: the program runs as the user. For tests of the run itself.
     Bare,
 }
@@ -378,10 +362,7 @@ impl Jail {
         out.extend(["--user", "--scope", "--quiet", "--collect"].map(os));
         out.push(os("--expand-environment=no"));
         // The user manager logs the description, which defaults to this whole command line.
-        out.extend([
-            os("--description"),
-            os(format!("Reprise thumbnailer {name}")),
-        ]);
+        out.extend([os("--description"), os(format!("Reprise thumbnailer {name}"))]);
         out.extend([os("-p"), os(format!("MemoryMax={MEMORY_MAX}"))]);
         out.extend([os("-p"), os("MemorySwapMax=0"), os("--")]);
         out
@@ -401,15 +382,7 @@ impl Jail {
         let (program, args) = argv.split_first()?;
         let program = resolve(program.to_str()?, std::env::var_os("PATH").as_deref())?;
         let mut out = vec![os(bwrap)];
-        out.extend(
-            [
-                "--unshare-all",
-                "--die-with-parent",
-                "--new-session",
-                "--clearenv",
-            ]
-            .map(os),
-        );
+        out.extend(["--unshare-all", "--die-with-parent", "--new-session", "--clearenv"].map(os));
         out.extend(["--ro-bind", "/usr", "/usr"].map(os));
         for top in ["/bin", "/sbin", "/lib", "/lib64", "/lib32"] {
             match std::fs::symlink_metadata(top) {
@@ -421,12 +394,7 @@ impl Jail {
                 _ => {}
             }
         }
-        for shared in [
-            "/opt",
-            "/etc/ld.so.cache",
-            "/etc/fonts",
-            "/var/cache/fontconfig",
-        ] {
+        for shared in ["/opt", "/etc/ld.so.cache", "/etc/fonts", "/var/cache/fontconfig"] {
             out.extend(["--ro-bind-try", shared, shared].map(os));
         }
         out.extend(["--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp"].map(os));
@@ -756,15 +724,9 @@ one() {{
 
 /// At idle CPU and disk priority.
 fn idle(argv: &[OsString], dir: &Path, stdout: Stdio) -> Result<Command, Waited> {
-    let (program, args) = argv
-        .split_first()
-        .ok_or_else(|| Waited::Failed("no Exec".into()))?;
+    let (program, args) = argv.split_first().ok_or_else(|| Waited::Failed("no Exec".into()))?;
     let mut cmd = Command::new(program);
-    cmd.args(args)
-        .current_dir(dir)
-        .stdin(Stdio::null())
-        .stdout(stdout)
-        .stderr(Stdio::null());
+    cmd.args(args).current_dir(dir).stdin(Stdio::null()).stdout(stdout).stderr(Stdio::null());
     // SAFETY: runs between fork and exec; setpriority and ioprio_set are plain system calls,
     // async-signal-safe, and nothing allocates.
     unsafe {
@@ -901,12 +863,7 @@ fn sweep(parent: &Path, owner: u32, most: usize) {
         .into_iter()
         .flatten()
         .flatten()
-        .filter(|e| {
-            e.file_name()
-                .to_str()
-                .and_then(scratch_pid)
-                .is_some_and(gone)
-        })
+        .filter(|e| e.file_name().to_str().and_then(scratch_pid).is_some_and(gone))
         .filter(|e| remove(&e.path(), owner))
         .take(most)
         .for_each(drop);

@@ -3,26 +3,10 @@ use super::*;
 #[test]
 fn a_side_bars_reveal_line_is_its_inner_two_columns() {
     let row = classic_row(1);
-    let left = TaskbarLayout {
-        edge: Edge::Left,
-        width: 60,
-        height: 600,
-        ..row.clone()
-    };
-    assert_eq!(
-        left.reveal_line(),
-        Rect::new(58, 0, 2, 600),
-        "a Left bar's right columns"
-    );
-    let right = TaskbarLayout {
-        edge: Edge::Right,
-        ..left.clone()
-    };
-    assert_eq!(
-        right.reveal_line(),
-        Rect::new(0, 0, 2, 600),
-        "a Right bar's left columns"
-    );
+    let left = TaskbarLayout { edge: Edge::Left, width: 60, height: 600, ..row.clone() };
+    assert_eq!(left.reveal_line(), Rect::new(58, 0, 2, 600), "a Left bar's right columns");
+    let right = TaskbarLayout { edge: Edge::Right, ..left.clone() };
+    assert_eq!(right.reveal_line(), Rect::new(0, 0, 2, 600), "a Right bar's left columns");
     assert_eq!((left.length(), left.thickness()), (600, 60));
 }
 
@@ -46,10 +30,7 @@ fn a_side_bar_is_starts_width_or_one_slot_by_default_widened_for_its_clock_and_c
         (60, 60),
         "Glass: one 60 px slot"
     );
-    let small_m = Metrics {
-        taskbar_height: 30,
-        ..glass.metrics.clone()
-    };
+    let small_m = Metrics { taskbar_height: 30, ..glass.metrics.clone() };
     let small = crate::glass::small_bar_style(&Default::default()).taskbar;
     assert_eq!(
         (small.side_slot(&small_m), small.side_default(&small_m)),
@@ -59,16 +40,8 @@ fn a_side_bar_is_starts_width_or_one_slot_by_default_widened_for_its_clock_and_c
     assert_eq!(c.side_width(&m, 0, 1920, 39), 60, "0: the default");
     assert_eq!(c.side_width(&m, 10, 1920, 39), 28, "never under a slot");
     assert_eq!(c.side_width(&m, 200, 1920, 39), 200);
-    assert_eq!(
-        c.side_width(&m, 2000, 1920, 39),
-        640,
-        "never past a third of the output"
-    );
-    assert_eq!(
-        c.side_width(&m, 0, 60, 39),
-        28,
-        "an output too narrow for the default: a slot"
-    );
+    assert_eq!(c.side_width(&m, 2000, 1920, 39), 640, "never past a third of the output");
+    assert_eq!(c.side_width(&m, 0, 60, 39), 28, "an output too narrow for the default: a slot");
     assert_eq!(
         c.side_width(&m, 0, 1920, 82),
         92,
@@ -102,11 +75,7 @@ fn a_left_classic_column_stacks_start_its_bands_tray_clock_and_strip() {
     );
     assert_eq!(
         l.quick,
-        vec![
-            Rect::new(2, 54, 23, 23),
-            Rect::new(25, 54, 23, 23),
-            Rect::new(2, 77, 23, 23),
-        ],
+        vec![Rect::new(2, 54, 23, 23), Rect::new(25, 54, 23, 23), Rect::new(2, 77, 23, 23),],
         "two cells a row, 4 px under the pager"
     );
     assert_eq!(
@@ -115,11 +84,7 @@ fn a_left_classic_column_stacks_start_its_bands_tray_clock_and_strip() {
         "one 22 px button a row, 3 px apart, labelled"
     );
     assert!(!l.icons_only);
-    assert_eq!(
-        l.chevron,
-        Some(Rect::new(4, 513, 50, 16)),
-        "the arrow across the well's top"
-    );
+    assert_eq!(l.chevron, Some(Rect::new(4, 513, 50, 16)), "the arrow across the well's top");
     assert_eq!(
         l.tray,
         vec![Rect::new(7, 530, 16, 16), Rect::new(27, 530, 16, 16)],
@@ -128,11 +93,7 @@ fn a_left_classic_column_stacks_start_its_bands_tray_clock_and_strip() {
     assert_eq!(l.clock, Rect::new(2, 552, 54, 22));
     assert_eq!(l.clock_lines, None, "no room across for the date");
     assert_eq!(l.notification, Rect::new(2, 512, 54, 62));
-    assert_eq!(
-        l.show_desktop,
-        Some(Rect::new(2, 576, 54, 22)),
-        "last, 2 px off the foot"
-    );
+    assert_eq!(l.show_desktop, Some(Rect::new(2, 576, 54, 22)), "last, 2 px off the foot");
     assert_eq!((l.tasks_x(), l.tasks_limit()), (104, 509));
     assert_eq!(l.more, None);
     let r = classic_column(Edge::Right, 60, c, true);
@@ -150,18 +111,9 @@ fn along_down_a_side_bar_is_along_y() {
     assert_eq!(l.along(r.x + 5, r.y + 3), r.y + 3);
     assert_eq!(l.along_f(12.0, 300.5), 300.5);
     assert_eq!(l.quick_drag(5.0, -2.0), 5.0, "either way over the grid");
-    assert_eq!(
-        l.moved_along(r, 7),
-        Rect::new(r.x, r.y + 7, r.width, r.height)
-    );
-    assert_eq!(
-        l.placed_along(r, 300),
-        Rect::new(r.x, 300, r.width, r.height)
-    );
-    assert_eq!(
-        l.along_rects(&l.tasks)[1],
-        Rect::new(r.y, r.x, r.height, r.width)
-    );
+    assert_eq!(l.moved_along(r, 7), Rect::new(r.x, r.y + 7, r.width, r.height));
+    assert_eq!(l.placed_along(r, 300), Rect::new(r.x, 300, r.width, r.height));
+    assert_eq!(l.along_rects(&l.tasks)[1], Rect::new(r.y, r.x, r.height, r.width));
 }
 
 #[test]
@@ -170,10 +122,7 @@ fn along_tasks_names_the_button_across_the_bar_or_the_gap_between_two() {
     let [a, b] = [l.tasks[0], l.tasks[1]];
     assert!(b.y > a.bottom(), "a gap between the buttons");
     assert_eq!(l.along_tasks(0, a.y), Some(AlongTasks::Button(0)));
-    assert_eq!(
-        l.along_tasks(59, b.bottom() - 1),
-        Some(AlongTasks::Button(1))
-    );
+    assert_eq!(l.along_tasks(59, b.bottom() - 1), Some(AlongTasks::Button(1)));
     assert_eq!(l.along_tasks(30, a.bottom()), Some(AlongTasks::Gap));
     assert_eq!(l.along_tasks(30, a.y - 1), None);
     assert_eq!(l.along_tasks(30, b.bottom()), None);
@@ -184,11 +133,7 @@ fn a_column_labels_its_buttons_once_it_is_wide_enough() {
     let glass = crate::interfaces::theme_for(crate::interface::Interface::Glass);
     let shape = glass.taskbar_shape();
     let lay = |m: &Metrics, s: &TaskbarShape, t: i32| {
-        let span = BarSpan {
-            edge: Edge::Left,
-            length: 800,
-            thickness: t,
-        };
+        let span = BarSpan { edge: Edge::Left, length: 800, thickness: t };
         TaskbarLayout::compute_on(
             m,
             s,
@@ -199,24 +144,15 @@ fn a_column_labels_its_buttons_once_it_is_wide_enough() {
             Bands::default(),
         )
     };
-    assert!(
-        lay(&glass.metrics, &shape, 60).icons_only,
-        "Glass's 60 px slot: icons only"
-    );
+    assert!(lay(&glass.metrics, &shape, 60).icons_only, "Glass's 60 px slot: icons only");
     assert!(lay(&glass.metrics, &shape, 69).icons_only);
     assert!(
         !lay(&glass.metrics, &shape, 70).icons_only,
         "70 px: 24 px of title after the icon's 46"
     );
     let m = Metrics::default();
-    assert!(
-        lay(&m, &TaskbarShape::CLASSIC, 59).icons_only,
-        "a 53 px button row"
-    );
-    assert!(
-        !lay(&m, &TaskbarShape::CLASSIC, 60).icons_only,
-        "Classic's default: labelled"
-    );
+    assert!(lay(&m, &TaskbarShape::CLASSIC, 59).icons_only, "a 53 px button row");
+    assert!(!lay(&m, &TaskbarShape::CLASSIC, 60).icons_only, "Classic's default: labelled");
     let mut l = lay(&m, &TaskbarShape::CLASSIC, 60);
     l.lay_tasks(&m, &TaskbarShape::CLASSIC, &[1, 1], TaskRow::Icons);
     assert!(l.icons_only, "Combine stays icons only however wide");
@@ -228,11 +164,7 @@ fn an_open_column_adds_every_hidden_cell_to_its_grid() {
     let shut = classic_column(Edge::Left, 60, arrow_counts(5, 3, 0), true);
     let open = classic_column(Edge::Left, 60, arrow_counts(5, 3, 1), true);
     assert_eq!((shut.tray.len(), shut.tray_hidden), (5, 0));
-    assert_eq!(
-        (open.tray.len(), open.tray_hidden),
-        (8, 3),
-        "any open px shows the whole run"
-    );
+    assert_eq!((open.tray.len(), open.tray_hidden), (8, 3), "any open px shows the whole run");
     // The grid grows up from the clock: its last row stays where it was.
     // Cells are numbered from the top-left, so the shown ones may change
     // column.
@@ -242,17 +174,9 @@ fn an_open_column_adds_every_hidden_cell_to_its_grid() {
 
 #[test]
 fn a_column_wraps_its_tray_into_rows_above_the_clock() {
-    let c = TaskbarCounts {
-        tray: 5,
-        chevron: true,
-        ..TaskbarCounts::default()
-    };
+    let c = TaskbarCounts { tray: 5, chevron: true, ..TaskbarCounts::default() };
     let l = classic_column(Edge::Left, 60, c, true);
-    assert_eq!(
-        l.clock,
-        Rect::new(2, 576, 54, 22),
-        "no strip: 2 px off the foot"
-    );
+    assert_eq!(l.clock, Rect::new(2, 576, 54, 22), "no strip: 2 px off the foot");
     assert_eq!(l.chevron, Some(Rect::new(4, 497, 50, 16)));
     assert_eq!(
         l.tray,
@@ -278,11 +202,7 @@ fn glass_column(edge: Edge, t: i32, small: bool, counts: TaskbarCounts) -> Taskb
     if small {
         crate::interfaces::small_bar(&mut glass, &Default::default());
     }
-    let span = BarSpan {
-        edge,
-        length: 700,
-        thickness: t,
-    };
+    let span = BarSpan { edge, length: 700, thickness: t };
     TaskbarLayout::compute_on(
         &glass.metrics,
         &glass.taskbar_shape(),
@@ -296,11 +216,7 @@ fn glass_column(edge: Edge, t: i32, small: bool, counts: TaskbarCounts) -> Taskb
 
 #[test]
 fn an_orb_column_keeps_its_tray_grid_2_px_off_both_sides() {
-    let c = TaskbarCounts {
-        tray: 7,
-        chevron: true,
-        ..TaskbarCounts::default()
-    };
+    let c = TaskbarCounts { tray: 7, chevron: true, ..TaskbarCounts::default() };
     for (t, small, per_row) in [(60, false, 3), (44, true, 2), (140, false, 7)] {
         for edge in [Edge::Left, Edge::Right] {
             let l = glass_column(edge, t, small, c);
@@ -314,22 +230,14 @@ fn an_orb_column_keeps_its_tray_grid_2_px_off_both_sides() {
             }
             let (x0, x1) = (cells[0].x, cells[per_row - 1].right());
             assert_eq!(cells[per_row].x, x0, "{edge:?} at {t} px: {per_row} a row");
-            assert_eq!(
-                x0,
-                t - x1,
-                "{edge:?} at {t} px: the grid centred across the column"
-            );
+            assert_eq!(x0, t - x1, "{edge:?} at {t} px: the grid centred across the column");
         }
     }
 }
 
 #[test]
 fn an_orb_column_centres_its_quick_launch_and_pager_grids() {
-    let c = TaskbarCounts {
-        quick: 1,
-        pager: 4,
-        ..TaskbarCounts::default()
-    };
+    let c = TaskbarCounts { quick: 1, pager: 4, ..TaskbarCounts::default() };
     for edge in [Edge::Left, Edge::Right] {
         let l = glass_column(edge, 60, false, c);
         assert_eq!(l.quick[0].x, 18, "{edge:?}: one 23 px cell, centred");
@@ -337,11 +245,7 @@ fn an_orb_column_centres_its_quick_launch_and_pager_grids() {
         assert_eq!(xs, [7, 30, 7, 30], "{edge:?}: two cells a row, centred");
         let wide = glass_column(edge, 140, false, c);
         let xs: Vec<i32> = wide.pager.iter().map(|r| r.x).collect();
-        assert_eq!(
-            xs,
-            [24, 47, 70, 93],
-            "{edge:?} at 140 px: the four cells on one row, centred"
-        );
+        assert_eq!(xs, [24, 47, 70, 93], "{edge:?} at 140 px: the four cells on one row, centred");
     }
 }
 
@@ -350,17 +254,8 @@ fn a_column_wraps_the_pager_and_quick_launch_into_rows_of_its_width() {
     let blue = crate::interfaces::theme_for(crate::interface::Interface::Blue);
     let shape = blue.taskbar_shape();
     let t = shape.side_default(&blue.metrics);
-    let span = BarSpan {
-        edge: Edge::Left,
-        length: 700,
-        thickness: t,
-    };
-    let c = TaskbarCounts {
-        quick: 5,
-        pager: 6,
-        tasks: 1,
-        ..TaskbarCounts::default()
-    };
+    let span = BarSpan { edge: Edge::Left, length: 700, thickness: t };
+    let c = TaskbarCounts { quick: 5, pager: 6, tasks: 1, ..TaskbarCounts::default() };
     let l = TaskbarLayout::compute_on(
         &blue.metrics,
         &shape,
@@ -370,24 +265,12 @@ fn a_column_wraps_the_pager_and_quick_launch_into_rows_of_its_width() {
         ClockText::default(),
         Bands::default(),
     );
-    assert_eq!(
-        l.start,
-        Rect::new(0, 0, t, 30),
-        "Start across the whole column"
-    );
+    assert_eq!(l.start, Rect::new(0, 0, t, 30), "Start across the whole column");
     let xs: Vec<i32> = l.pager.iter().map(|r| r.x).collect();
-    assert_eq!(
-        xs,
-        [2, 25, 48, 71, 2, 25],
-        "four 23 px cells a row, from the left"
-    );
+    assert_eq!(xs, [2, 25, 48, 71, 2, 25], "four 23 px cells a row, from the left");
     assert_eq!(l.pager[0].y, 37, "7 px under Start");
     assert_eq!(l.pager[4], Rect::new(2, l.pager[0].y + 23, 23, 23));
-    assert_eq!(
-        l.quick[0].y,
-        l.pager[5].bottom() + 4,
-        "Quick Launch 4 px under the pager"
-    );
+    assert_eq!(l.quick[0].y, l.pager[5].bottom() + 4, "Quick Launch 4 px under the pager");
     assert_eq!(l.quick[4].y, l.quick[0].y + 23);
     assert_eq!(l.tasks_x(), l.quick[4].bottom() + 4);
 }
@@ -395,11 +278,7 @@ fn a_column_wraps_the_pager_and_quick_launch_into_rows_of_its_width() {
 #[test]
 fn a_column_sets_the_date_under_the_time_once_it_fits_across() {
     let lay = |t: i32| {
-        let span = BarSpan {
-            edge: Edge::Right,
-            length: 600,
-            thickness: t,
-        };
+        let span = BarSpan { edge: Edge::Right, length: 600, thickness: t };
         let clock = ClockText { time: 40, date: 60 };
         TaskbarLayout::compute_on(
             &Metrics::default(),
@@ -412,34 +291,18 @@ fn a_column_sets_the_date_under_the_time_once_it_fits_across() {
         )
     };
     let narrow = lay(60);
-    assert_eq!(
-        narrow.clock_lines, None,
-        "the date needs 76 px, the row has 54"
-    );
+    assert_eq!(narrow.clock_lines, None, "the date needs 76 px, the row has 54");
     assert_eq!(narrow.clock, Rect::new(4, 576, 54, 22));
     let wide = lay(82);
     assert_eq!(wide.clock_lines.map(|c| c.baselines), Some([17, 34]));
-    assert_eq!(
-        wide.clock,
-        Rect::new(4, 558, 76, 40),
-        "two lines take 40 rows"
-    );
-    assert_eq!(
-        classic_row(1).clock_lines,
-        None,
-        "a 28 px bottom bar keeps one line"
-    );
+    assert_eq!(wide.clock, Rect::new(4, 558, 76, 40), "two lines take 40 rows");
+    assert_eq!(classic_row(1).clock_lines, None, "a 28 px bottom bar keeps one line");
 }
 
 #[test]
 fn a_blue_or_glass_column_runs_its_well_and_strip_across_the_column() {
     use crate::interface::Interface;
-    let c = TaskbarCounts {
-        tasks: 1,
-        tray: 2,
-        show_desktop: true,
-        ..TaskbarCounts::default()
-    };
+    let c = TaskbarCounts { tasks: 1, tray: 2, show_desktop: true, ..TaskbarCounts::default() };
     let clock = ClockText { time: 40, date: 0 };
     let lay = |i, edge, t| look_column(i, edge, (t, 600), c, clock, Bands::default());
     let blue = lay(Interface::Blue, Edge::Left, 100);
@@ -448,11 +311,7 @@ fn a_blue_or_glass_column_runs_its_well_and_strip_across_the_column() {
         Some(Rect::new(0, 575, 100, 25)),
         "Blue: a button's height across the column, last"
     );
-    assert_eq!(
-        blue.clock,
-        Rect::new(2, 538, 95, 25),
-        "12 px over the strip"
-    );
+    assert_eq!(blue.clock, Rect::new(2, 538, 95, 25), "12 px over the strip");
     assert_eq!(
         blue.tray,
         vec![Rect::new(2, 516, 16, 16), Rect::new(20, 516, 16, 16)],
@@ -489,38 +348,13 @@ fn a_blue_or_glass_column_runs_its_well_and_strip_across_the_column() {
 fn a_blue_or_glass_column_sets_the_date_under_the_time_once_it_fits_across() {
     use crate::interface::Interface;
     let clock = ClockText { time: 40, date: 60 };
-    let lay = |i, t| {
-        look_column(
-            i,
-            Edge::Left,
-            (t, 600),
-            counts(0, 1, 0),
-            clock,
-            Bands::default(),
-        )
-    };
+    let lay = |i, t| look_column(i, Edge::Left, (t, 600), counts(0, 1, 0), clock, Bands::default());
     let blue = lay(Interface::Blue, 100);
-    assert_eq!(
-        blue.clock_lines.map(|c| c.baselines),
-        Some([17, 34]),
-        "Blue: 62 px in 95"
-    );
-    assert_eq!(
-        blue.clock,
-        Rect::new(2, 548, 95, 40),
-        "two lines take 40 rows"
-    );
-    assert_eq!(
-        lay(Interface::Blue, 60).clock_lines,
-        None,
-        "62 px in 55: one line"
-    );
+    assert_eq!(blue.clock_lines.map(|c| c.baselines), Some([17, 34]), "Blue: 62 px in 95");
+    assert_eq!(blue.clock, Rect::new(2, 548, 95, 40), "two lines take 40 rows");
+    assert_eq!(lay(Interface::Blue, 60).clock_lines, None, "62 px in 55: one line");
     let glass = lay(Interface::Glass, 120);
-    assert_eq!(
-        glass.clock_lines.map(|c| c.baselines),
-        Some([17, 34]),
-        "Glass: 76 px in 120"
-    );
+    assert_eq!(glass.clock_lines.map(|c| c.baselines), Some([17, 34]), "Glass: 76 px in 120");
     assert_eq!(glass.clock, Rect::new(0, 558, 120, 40));
     assert_eq!(lay(Interface::Glass, 60).clock_lines, None, "76 px in 60");
 }
@@ -529,34 +363,17 @@ fn a_blue_or_glass_column_sets_the_date_under_the_time_once_it_fits_across() {
 fn a_column_with_the_tasks_first_lays_them_above_quick_launch() {
     use crate::interface::Interface;
     let lay = |tasks, first_width| {
-        let bands = Bands {
-            tasks_first: true,
-            first_width,
-        };
+        let bands = Bands { tasks_first: true, first_width };
         let clock = ClockText { time: 30, date: 0 };
-        look_column(
-            Interface::Classic,
-            Edge::Left,
-            (60, 600),
-            counts(3, tasks, 0),
-            clock,
-            bands,
-        )
+        look_column(Interface::Classic, Edge::Left, (60, 600), counts(3, tasks, 0), clock, bands)
     };
     let l = lay(2, Some(100));
     assert_eq!(l.tasks_x(), 27, "the task row first, 3 px under Start");
-    assert_eq!(
-        l.tasks,
-        vec![Rect::new(2, 27, 54, 22), Rect::new(2, 52, 54, 22)]
-    );
+    assert_eq!(l.tasks, vec![Rect::new(2, 27, 54, 22), Rect::new(2, 52, 54, 22)]);
     assert_eq!(l.tasks_limit(), 127, "the band 100 px long");
     assert_eq!(
         l.quick,
-        vec![
-            Rect::new(2, 131, 23, 23),
-            Rect::new(25, 131, 23, 23),
-            Rect::new(2, 154, 23, 23),
-        ],
+        vec![Rect::new(2, 131, 23, 23), Rect::new(25, 131, 23, 23), Rect::new(2, 154, 23, 23),],
         "Quick Launch 4 px after it, two cells a row"
     );
     let natural = lay(1, None);
@@ -588,11 +405,7 @@ fn a_column_a_third_of_a_1920_output_wide_labels_its_buttons_across_it() {
     assert_eq!(l.tasks[0], Rect::new(2, 27, 634, 22), "across the row");
     assert_eq!(l.clock, Rect::new(2, 1038, 634, 40));
     assert!(l.clock_lines.is_some(), "the date fits across");
-    assert!(
-        l.tray.iter().all(|r| r.y == l.tray[0].y),
-        "the tray on one row: {:?}",
-        l.tray
-    );
+    assert!(l.tray.iter().all(|r| r.y == l.tray[0].y), "the tray on one row: {:?}", l.tray);
 }
 
 #[test]
@@ -609,10 +422,7 @@ fn a_side_bars_grips_lie_across_the_column() {
     assert_eq!(l.hit(25, 67), TaskbarHit::Grip(1));
     assert_eq!(
         l.drag_band(Bands::default(), Band::Tasks, 300),
-        Bands {
-            tasks_first: false,
-            first_width: Some(300 - 6 - 36)
-        },
+        Bands { tasks_first: false, first_width: Some(300 - 6 - 36) },
         "dragged down the column"
     );
 }
@@ -622,20 +432,12 @@ fn a_column_drops_a_quick_launch_button_in_reading_order() {
     let l = classic_column(Edge::Left, 60, counts(3, 0, 0), true);
     assert_eq!(
         l.quick,
-        vec![
-            Rect::new(2, 27, 23, 23),
-            Rect::new(25, 27, 23, 23),
-            Rect::new(2, 50, 23, 23),
-        ]
+        vec![Rect::new(2, 27, 23, 23), Rect::new(25, 27, 23, 23), Rect::new(2, 50, 23, 23),]
     );
     assert_eq!(l.drop_slot(10, 30), 0, "left of the first cell's middle");
     assert_eq!(l.drop_slot(20, 30), 1);
     assert_eq!(l.drop_slot(40, 30), 2, "past the second");
-    assert_eq!(
-        l.drop_slot(5, 55),
-        2,
-        "the next row, before its first cell's middle"
-    );
+    assert_eq!(l.drop_slot(5, 55), 2, "the next row, before its first cell's middle");
     assert_eq!(l.drop_slot(30, 60), 3);
     assert_eq!(l.drop_slot(5, 300), 3, "under the band");
     assert!(l.on_quick_band(30, 60) && !l.on_quick_band(30, l.tasks_x()));
@@ -644,18 +446,11 @@ fn a_column_drops_a_quick_launch_button_in_reading_order() {
 #[test]
 fn a_side_glass_bar_keeps_its_orb_inside_the_column() {
     let theme = crate::interfaces::theme_for(crate::interface::Interface::Glass);
-    let small_m = Metrics {
-        taskbar_height: 30,
-        ..theme.metrics.clone()
-    };
+    let small_m = Metrics { taskbar_height: 30, ..theme.metrics.clone() };
     let small = crate::glass::small_bar_style(&Default::default()).taskbar;
     let full = theme.taskbar_shape();
     let lay = |m: &Metrics, s: &TaskbarShape, edge| {
-        let span = BarSpan {
-            edge,
-            length: 600,
-            thickness: s.side_default(m),
-        };
+        let span = BarSpan { edge, length: 600, thickness: s.side_default(m) };
         TaskbarLayout::compute_on(
             m,
             s,
@@ -668,11 +463,7 @@ fn a_side_glass_bar_keeps_its_orb_inside_the_column() {
     };
     for edge in [Edge::Left, Edge::Right] {
         let l = lay(&theme.metrics, &full, edge);
-        assert_eq!(
-            l.start,
-            Rect::new(3, 0, 54, 40),
-            "{edge:?}: the orb centred in 60 px"
-        );
+        assert_eq!(l.start, Rect::new(3, 0, 54, 40), "{edge:?}: the orb centred in 60 px");
         assert_eq!(
             (l.start_above, l.start_disc, l.disc_past_bar()),
             (None, Some(Rect::new(12, 2, 36, 36)), None)
@@ -685,10 +476,7 @@ fn a_side_glass_bar_keeps_its_orb_inside_the_column() {
         );
         assert_eq!(s.start_disc, Some(Rect::new(4, 2, 36, 36)));
         for h in [60, 120] {
-            let tall = Metrics {
-                taskbar_height: h,
-                ..theme.metrics.clone()
-            };
+            let tall = Metrics { taskbar_height: h, ..theme.metrics.clone() };
             let t = lay(&tall, &full, edge);
             assert_eq!(
                 (t.start, t.start_disc),
@@ -696,11 +484,7 @@ fn a_side_glass_bar_keeps_its_orb_inside_the_column() {
                 "{edge:?}: Start keeps the orb's own height in {h} px rows"
             );
         }
-        assert_eq!(
-            s.disc_past_bar(),
-            None,
-            "{edge:?}: the disc stays inside the column"
-        );
+        assert_eq!(s.disc_past_bar(), None, "{edge:?}: the disc stays inside the column");
         assert_eq!(s.start_orb(true), None, "{edge:?}: no buffer of its own");
         assert_eq!(s.hit(22, 2), TaskbarHit::Start);
         assert_eq!(s.hit(22, -1), TaskbarHit::Nothing);
@@ -719,42 +503,14 @@ fn every_edges_rects_take_their_own_hits() {
         ..TaskbarCounts::default()
     };
     for edge in Edge::ALL {
-        let l = if edge.is_side() {
-            classic_column(edge, 60, c, false)
-        } else {
-            classic_full(edge)
-        };
+        let l =
+            if edge.is_side() { classic_column(edge, 60, c, false) } else { classic_full(edge) };
         let mut want = vec![(l.start, TaskbarHit::Start), (l.clock, TaskbarHit::Clock)];
-        want.extend(
-            l.grips
-                .iter()
-                .enumerate()
-                .map(|(i, r)| (*r, TaskbarHit::Grip(i))),
-        );
-        want.extend(
-            l.quick
-                .iter()
-                .enumerate()
-                .map(|(i, r)| (*r, TaskbarHit::Quick(i))),
-        );
-        want.extend(
-            l.pager
-                .iter()
-                .enumerate()
-                .map(|(i, r)| (*r, TaskbarHit::Pager(i))),
-        );
-        want.extend(
-            l.tasks
-                .iter()
-                .enumerate()
-                .map(|(i, r)| (*r, TaskbarHit::Task(i))),
-        );
-        want.extend(
-            l.tray
-                .iter()
-                .enumerate()
-                .map(|(i, r)| (*r, TaskbarHit::Tray(i))),
-        );
+        want.extend(l.grips.iter().enumerate().map(|(i, r)| (*r, TaskbarHit::Grip(i))));
+        want.extend(l.quick.iter().enumerate().map(|(i, r)| (*r, TaskbarHit::Quick(i))));
+        want.extend(l.pager.iter().enumerate().map(|(i, r)| (*r, TaskbarHit::Pager(i))));
+        want.extend(l.tasks.iter().enumerate().map(|(i, r)| (*r, TaskbarHit::Task(i))));
+        want.extend(l.tray.iter().enumerate().map(|(i, r)| (*r, TaskbarHit::Tray(i))));
         want.extend(l.chevron.map(|r| (r, TaskbarHit::Chevron)));
         want.extend(l.show_desktop.map(|r| (r, TaskbarHit::ShowDesktop)));
         for (r, hit) in want {
@@ -776,11 +532,7 @@ fn past_what_fits_a_column_shrinks_its_buttons_then_hides_the_rest_behind_more()
     let glass = crate::interfaces::theme_for(crate::interface::Interface::Glass);
     let (m, shape) = (&glass.metrics, glass.taskbar_shape());
     let lay = |n: usize| {
-        let span = BarSpan {
-            edge: Edge::Left,
-            length: 400,
-            thickness: 60,
-        };
+        let span = BarSpan { edge: Edge::Left, length: 400, thickness: 60 };
         TaskbarLayout::compute_on(
             m,
             &shape,
@@ -804,35 +556,15 @@ fn past_what_fits_a_column_shrinks_its_buttons_then_hides_the_rest_behind_more()
     assert_eq!(eight.tasks[5], Rect::new(0, 245, 60, 38));
     assert_eq!(eight.hit(30, 330), TaskbarHit::More);
     assert_eq!(eight.scaled(2).more, Some(Rect::new(0, 628, 120, 76)));
-    assert_eq!(
-        eight.least_button(62),
-        40,
-        "a full button decides grouping on a side bar"
-    );
-    assert_eq!(
-        classic_row(1).least_button(62),
-        62,
-        "the row's own least on a bottom bar"
-    );
-    assert_eq!(
-        eight.icon_step(&shape),
-        (40, 42),
-        "an icon button is a full row"
-    );
+    assert_eq!(eight.least_button(62), 40, "a full button decides grouping on a side bar");
+    assert_eq!(classic_row(1).least_button(62), 62, "the row's own least on a bottom bar");
+    assert_eq!(eight.icon_step(&shape), (40, 42), "an icon button is a full row");
 }
 
 #[test]
 fn a_column_too_short_for_its_tray_lays_no_buttons_and_no_more() {
-    let span = BarSpan {
-        edge: Edge::Left,
-        length: 120,
-        thickness: 60,
-    };
-    let c = TaskbarCounts {
-        tray: 12,
-        live: 12,
-        ..TaskbarCounts::default()
-    };
+    let span = BarSpan { edge: Edge::Left, length: 120, thickness: 60 };
+    let c = TaskbarCounts { tray: 12, live: 12, ..TaskbarCounts::default() };
     let l = TaskbarLayout::compute_on(
         &Metrics::default(),
         &TaskbarShape::CLASSIC,
@@ -842,27 +574,16 @@ fn a_column_too_short_for_its_tray_lays_no_buttons_and_no_more() {
         ClockText::default(),
         Bands::default(),
     );
-    assert!(
-        l.tasks_limit() < l.tasks_x(),
-        "the tray reaches past the bands"
-    );
+    assert!(l.tasks_limit() < l.tasks_x(), "the tray reaches past the bands");
     assert_eq!((l.tasks.len(), l.more), (0, None));
     let mut l = l;
-    l.lay_tasks(
-        &Metrics::default(),
-        &TaskbarShape::CLASSIC,
-        &[1, 1],
-        TaskRow::Shared,
-    );
+    l.lay_tasks(&Metrics::default(), &TaskbarShape::CLASSIC, &[1, 1], TaskRow::Shared);
     assert_eq!((l.tasks.len(), l.more), (0, None), "no room for a » either");
 }
 
 #[test]
 fn a_column_too_short_for_its_clock_leaves_it_and_the_strip_out() {
-    let c = TaskbarCounts {
-        show_desktop: true,
-        ..TaskbarCounts::default()
-    };
+    let c = TaskbarCounts { show_desktop: true, ..TaskbarCounts::default() };
     let l = look_column(
         crate::interface::Interface::Glass,
         Edge::Left,
@@ -887,25 +608,14 @@ fn the_more_cell_is_two_centred_right_chevrons() {
         let col = |x: i32| (0..22 * s).filter(|&y| alpha(x, y) != 0).count();
         for back in [25, 31] {
             let mid = 7 * s + 7 * s / 2;
-            assert_eq!(
-                alpha(back * s, mid),
-                0xFF,
-                "a chevron's back is solid at {s}"
-            );
-            assert_eq!(
-                alpha(back * s - 1, mid),
-                0,
-                "nothing left of a chevron at {s}"
-            );
+            assert_eq!(alpha(back * s, mid), 0xFF, "a chevron's back is solid at {s}");
+            assert_eq!(alpha(back * s - 1, mid), 0, "nothing left of a chevron at {s}");
         }
         assert!(
             col(28 * s) > 0 && (29 * s..31 * s).all(|x| col(x) == 0),
             "the first tip ends 2 px short of the second chevron at {s}"
         );
-        assert!(
-            (35 * s..60 * s).all(|x| col(x) == 0),
-            "nothing past the box at {s}"
-        );
+        assert!((35 * s..60 * s).all(|x| col(x) == 0), "nothing past the box at {s}");
         let soft = (0..60 * s)
             .flat_map(|x| (0..22 * s).map(move |y| (x, y)))
             .any(|(x, y)| (1..0xFF).contains(&alpha(x, y)));
@@ -927,11 +637,7 @@ fn the_more_cell_is_two_centred_right_chevrons() {
 }
 
 fn left_side_bar() -> TaskbarLayout {
-    let span = BarSpan {
-        edge: Edge::Left,
-        length: 600,
-        thickness: 60,
-    };
+    let span = BarSpan { edge: Edge::Left, length: 600, thickness: 60 };
     TaskbarLayout::compute_on(
         &Metrics::default(),
         &TaskbarShape::CLASSIC,
@@ -978,16 +684,8 @@ fn beside_a_right_bar_a_start_menu_on_its_edge_casts_no_shadow() {
 fn a_side_bars_toolbars_are_vertical_and_its_more_cell_opens_a_menu_and_reads_attention() {
     let glass = crate::interfaces::theme_for(crate::interface::Interface::Glass);
     let shape = glass.taskbar_shape();
-    let span = BarSpan {
-        edge: Edge::Left,
-        length: 400,
-        thickness: 60,
-    };
-    let c = TaskbarCounts {
-        quick: 2,
-        tasks: 9,
-        ..TaskbarCounts::default()
-    };
+    let span = BarSpan { edge: Edge::Left, length: 400, thickness: 60 };
+    let c = TaskbarCounts { quick: 2, tasks: 9, ..TaskbarCounts::default() };
     let l = TaskbarLayout::compute_on(
         &glass.metrics,
         &shape,
@@ -1008,22 +706,12 @@ fn a_side_bars_toolbars_are_vertical_and_its_more_cell_opens_a_menu_and_reads_at
     let mut t = Tree::window("Taskbar", (l.width, l.height));
     access(&l, &names, &mut t, access::ROOT);
     let quick = t.find(Role::Toolbar, "Quick Launch").unwrap();
-    assert_eq!(
-        t.get(quick).unwrap().orientation(),
-        Some(Orientation::Vertical)
-    );
+    assert_eq!(t.get(quick).unwrap().orientation(), Some(Orientation::Vertical));
     let tasks = t.find(Role::Toolbar, "Running Applications").unwrap();
-    assert_eq!(
-        t.get(tasks).unwrap().orientation(),
-        Some(Orientation::Vertical)
-    );
+    assert_eq!(t.get(tasks).unwrap().orientation(), Some(Orientation::Vertical));
     let more = t.find(Role::Button, "Show more windows").unwrap();
     assert_eq!(t.get(more).unwrap().has_popup(), Some(HasPopup::Menu));
-    assert_eq!(
-        t.get(more).unwrap().is_expanded(),
-        Some(true),
-        "its menu is open"
-    );
+    assert_eq!(t.get(more).unwrap().is_expanded(), Some(true), "its menu is open");
     assert_eq!(
         t.get(more).unwrap().description(),
         Some("Wants attention"),
@@ -1031,21 +719,11 @@ fn a_side_bars_toolbars_are_vertical_and_its_more_cell_opens_a_menu_and_reads_at
     );
     let row = classic_full(Edge::Bottom);
     let mut b = Tree::window("Taskbar", (row.width, row.height));
-    let names = TaskbarNames {
-        quick: vec!["A".into(), "B".into()],
-        ..TaskbarNames::default()
-    };
+    let names = TaskbarNames { quick: vec!["A".into(), "B".into()], ..TaskbarNames::default() };
     access(&row, &names, &mut b, access::ROOT);
     let q = b.find(Role::Toolbar, "Quick Launch").unwrap();
-    assert_eq!(
-        b.get(q).unwrap().orientation(),
-        None,
-        "a bottom bar's toolbars stay as they were"
-    );
-    assert!(
-        b.find(Role::Button, "Show more windows").is_none(),
-        "a bottom bar has no » cell"
-    );
+    assert_eq!(b.get(q).unwrap().orientation(), None, "a bottom bar's toolbars stay as they were");
+    assert!(b.find(Role::Button, "Show more windows").is_none(), "a bottom bar has no » cell");
 }
 
 #[test]
@@ -1060,17 +738,9 @@ fn an_unlocked_side_bar_takes_width_drags_on_its_inner_edge_over_its_buttons() {
         ..TaskbarCounts::default()
     };
     let left = classic_column(Edge::Left, 60, c, false);
-    assert_eq!(
-        left.resize,
-        Some(Rect::new(57, 0, RESIZE_W, 600)),
-        "down the right edge"
-    );
+    assert_eq!(left.resize, Some(Rect::new(57, 0, RESIZE_W, 600)), "down the right edge");
     let right = classic_column(Edge::Right, 60, c, false);
-    assert_eq!(
-        right.resize,
-        Some(Rect::new(0, 0, RESIZE_W, 600)),
-        "down the left edge"
-    );
+    assert_eq!(right.resize, Some(Rect::new(0, 0, RESIZE_W, 600)), "down the left edge");
     let t = left.tasks[0];
     assert_eq!(left.hit(59, t.y + 2), TaskbarHit::Resize);
     assert_eq!(left.hit(t.x + 1, t.y + 2), TaskbarHit::Task(0));
@@ -1079,11 +749,7 @@ fn an_unlocked_side_bar_takes_width_drags_on_its_inner_edge_over_its_buttons() {
     // Glass's strip spans the whole column: the edge wins over it.
     let glass = crate::interfaces::theme_for(crate::interface::Interface::Glass);
     let (m, shape) = (&glass.metrics, glass.taskbar_shape());
-    let span = BarSpan {
-        edge: Edge::Left,
-        length: 600,
-        thickness: 60,
-    };
+    let span = BarSpan { edge: Edge::Left, length: 600, thickness: 60 };
     let clock = ClockText { time: 30, date: 0 };
     let g = TaskbarLayout::compute_on(m, &shape, span, false, c, clock, Bands::default());
     let sd = g.show_desktop.expect("a strip");
@@ -1097,21 +763,11 @@ fn an_unlocked_side_bar_takes_width_drags_on_its_inner_edge_over_its_buttons() {
 
 #[test]
 fn a_turn_between_a_row_and_a_column_drops_the_first_bands_width() {
-    let b = Bands {
-        tasks_first: true,
-        first_width: Some(300),
-    };
-    assert_eq!(
-        b.turned(Edge::Bottom, Edge::Top),
-        b,
-        "the same axis keeps it"
-    );
+    let b = Bands { tasks_first: true, first_width: Some(300) };
+    assert_eq!(b.turned(Edge::Bottom, Edge::Top), b, "the same axis keeps it");
     assert_eq!(b.turned(Edge::Left, Edge::Right), b);
     assert_eq!(b.turned(Edge::Left, Edge::Left), b);
-    let natural = Bands {
-        tasks_first: true,
-        first_width: None,
-    };
+    let natural = Bands { tasks_first: true, first_width: None };
     assert_eq!(b.turned(Edge::Bottom, Edge::Left), natural);
     assert_eq!(b.turned(Edge::Right, Edge::Top), natural);
 }

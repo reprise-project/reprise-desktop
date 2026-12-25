@@ -59,10 +59,7 @@ pub(super) fn scan_connectors(
     let Some(d) = b.devices.get_mut(node) else {
         return;
     };
-    let dev = Probed {
-        drm: &d.drm,
-        infos: probed,
-    };
+    let dev = Probed { drm: &d.drm, infos: probed };
     let events = match d.scanner.scan_connectors(&dev) {
         Ok(events) => events,
         Err(e) => {
@@ -98,14 +95,7 @@ pub(super) fn scan_connectors(
         }
     }
     for (connector, head) in unheld(state, node) {
-        apply_scan(
-            state,
-            Scan::Connected,
-            connector,
-            head,
-            &edids,
-            &mut changes,
-        );
+        apply_scan(state, Scan::Connected, connector, head, &edids, &mut changes);
     }
     state.connectors_changed(changes);
 }
@@ -139,12 +129,7 @@ fn replaced(
         };
         let connected = now.state() == connector::State::Connected;
         let edid = edids.get(&now.handle());
-        if replaced_monitor(
-            &output.physical_properties(),
-            connected,
-            plugged(now.handle()),
-            edid,
-        ) {
+        if replaced_monitor(&output.physical_properties(), connected, plugged(now.handle()), edid) {
             log::info!("{}: another monitor took its place", output.name());
             replaced.push((now.clone(), Some(head.crtc)));
         }
@@ -210,11 +195,7 @@ pub(super) enum ScanAction {
 }
 
 pub(super) fn scan_action(driven: bool, parked: bool, scan: Scan, modes: bool) -> ScanAction {
-    let new = if modes {
-        ScanAction::Connect
-    } else {
-        ScanAction::Park
-    };
+    let new = if modes { ScanAction::Connect } else { ScanAction::Park };
     match scan {
         Scan::Disconnected => ScanAction::Disconnect,
         Scan::Changed if driven || parked => ScanAction::Refresh,
@@ -341,17 +322,8 @@ fn connector_connected(
     let output = Output::new(name, props);
     crate::output::set_panel_order(&output, drm);
     set_preferred(&output, &connector);
-    output
-        .user_data()
-        .insert_if_missing(|| OutputScreen(Screen::Monitor(head)));
-    b.parked.insert(
-        head,
-        Parked {
-            output: output.clone(),
-            connector,
-            vrr_capable: false,
-        },
-    );
+    output.user_data().insert_if_missing(|| OutputScreen(Screen::Monitor(head)));
+    b.parked.insert(head, Parked { output: output.clone(), connector, vrr_capable: false });
     if !b.devices.is_primary(head.node) {
         log::info!(
             "{} on {}: parked; only the GPU that renders drives monitors",
@@ -425,10 +397,7 @@ fn connector_changed(
         });
         s.pending_mode = None;
         if let Some(i) = switch {
-            log::warn!(
-                "{}: its mode is gone from the connector; taking another",
-                output.name()
-            );
+            log::warn!("{}: its mode is gone from the connector; taking another", output.name());
             if set_mode(state, &output, i) {
                 state.update_layout();
             } else {
@@ -480,10 +449,7 @@ pub fn heads(state: &State) -> Vec<HeadState> {
     };
     let current = |output: &Output, connector: &connector::Info| {
         let mode = output.current_mode()?;
-        connector
-            .modes()
-            .iter()
-            .position(|m| WlMode::from(*m) == mode)
+        connector.modes().iter().position(|m| WlMode::from(*m) == mode)
     };
     let mut heads: Vec<HeadState> = b
         .surfaces
@@ -496,18 +462,16 @@ pub fn heads(state: &State) -> Vec<HeadState> {
             vrr_capable: s.vrr_capable,
             vrr_on: s.vrr_on,
         })
-        .chain(
-            (b.parked.iter())
-                .filter(|(h, _)| b.devices.is_primary(h.node))
-                .map(|(_, p)| HeadState {
-                    output: p.output.clone(),
-                    enabled: false,
-                    modes: mode_infos(&p.connector),
-                    current: current(&p.output, &p.connector),
-                    vrr_capable: p.vrr_capable,
-                    vrr_on: false,
-                }),
-        )
+        .chain((b.parked.iter()).filter(|(h, _)| b.devices.is_primary(h.node)).map(|(_, p)| {
+            HeadState {
+                output: p.output.clone(),
+                enabled: false,
+                modes: mode_infos(&p.connector),
+                current: current(&p.output, &p.connector),
+                vrr_capable: p.vrr_capable,
+                vrr_on: false,
+            }
+        }))
         .collect();
     heads.sort_by_key(|h| h.output.name());
     heads
@@ -545,10 +509,7 @@ pub fn enable(state: &mut State, output: &Output, index: usize) -> Enable {
         return Enable::Refused;
     }
     if b.retiring.contains_key(&head) {
-        log::warn!(
-            "{}: its last commit has not returned; enabling it once it does",
-            output.name()
-        );
+        log::warn!("{}: its last commit has not returned; enabling it once it does", output.name());
         b.reenable.insert(head);
         return Enable::Queued;
     }
@@ -587,29 +548,19 @@ pub fn enable(state: &mut State, output: &Output, index: usize) -> Enable {
                 return failed;
             }
         };
-    let vrr_capable = compositor
-        .vrr_supported(connector)
-        .is_ok_and(|v| v != VrrSupport::NotSupported);
+    let vrr_capable =
+        compositor.vrr_supported(connector).is_ok_and(|v| v != VrrSupport::NotSupported);
     let vrr_on = compositor.vrr_enabled();
     let compositor = Arc::new(Mutex::new(Scanout::new(compositor)));
-    let delay = b
-        .delay
-        .as_deref()
-        .and_then(|v| commit::Delay::parse(v, &name));
+    let delay = b.delay.as_deref().and_then(|v| commit::Delay::parse(v, &name));
     if let Some(d) = delay {
-        log::warn!(
-            "{name}: {} makes each commit wait {d:?}",
-            commit::Delay::VAR
-        );
+        log::warn!("{name}: {} makes each commit wait {d:?}", commit::Delay::VAR);
     }
     let Some(d) = b.devices.of(head) else {
         return Enable::Refused;
     };
-    let kms = Kms {
-        compositor: Arc::clone(&compositor),
-        fd: d.drm.device_fd().clone(),
-        crtc: head.crtc,
-    };
+    let kms =
+        Kms { compositor: Arc::clone(&compositor), fd: d.drm.device_fd().clone(), crtc: head.crtc };
     let gamma = find_gamma(&d.drm, head.crtc);
     let lut = gamma.and_then(|g| read_lut(&d.drm, head.crtc, &g, None));
     let thread = match commit::Thread::spawn(&name, head, kms, delay, b.replies.clone()) {
@@ -671,13 +622,7 @@ pub fn enable(state: &mut State, output: &Output, index: usize) -> Enable {
             counted_from: None,
             stats: Default::default(),
             damage_seen: None,
-            hw: Hw {
-                unlit: true,
-                unseen: true,
-                gamma,
-                lut,
-                ..Hw::default()
-            },
+            hw: Hw { unlit: true, unseen: true, gamma, lut, ..Hw::default() },
             pending_mode: None,
             plane_feedback: None,
             implicit_modifiers,
@@ -719,10 +664,8 @@ fn new_compositor(
 ) -> Result<(Compositor, bool), String> {
     let d = b.devices.get_mut(head.node).ok_or("its GPU is gone")?;
     let mut new = |implicit: bool| {
-        let surface = d
-            .drm
-            .create_surface(head.crtc, mode, &[connector])
-            .map_err(|e| e.to_string())?;
+        let surface =
+            d.drm.create_surface(head.crtc, mode, &[connector]).map_err(|e| e.to_string())?;
         let formats = b
             .render_formats
             .iter()
@@ -775,28 +718,15 @@ pub fn disable(state: &mut State, output: &Output) -> bool {
         ..
     } = s;
     if track.busy() {
-        log::info!(
-            "{}: disabled with a commit out; its thread finishes it first",
-            output.name()
-        );
+        log::info!("{}: disabled with a commit out; its thread finishes it first", output.name());
     }
     // The thread then holds the last reference: it drops the compositor (a blocking clear).
     drop(compositor);
     if let Some(h) = thread.exit() {
         b.retiring.insert(head, h);
     }
-    b.parked.insert(
-        head,
-        Parked {
-            output: output.clone(),
-            connector,
-            vrr_capable,
-        },
-    );
-    for t in [render_timer, frame_timer.map(|(t, _, _)| t)]
-        .into_iter()
-        .flatten()
-    {
+    b.parked.insert(head, Parked { output: output.clone(), connector, vrr_capable });
+    for t in [render_timer, frame_timer.map(|(t, _, _)| t)].into_iter().flatten() {
         state.handle.remove(t);
     }
     state.scene.remove_output(&output);
@@ -890,10 +820,7 @@ pub fn retry_mode(state: &mut State, output: &Output, index: usize) {
     let Some(&mode) = s.connector.modes().get(index) else {
         return;
     };
-    log::info!(
-        "{}: mode change tried again once the display is idle",
-        output.name()
-    );
+    log::info!("{}: mode change tried again once the display is idle", output.name());
     s.pending_mode = Some(PendingMode::new(mode));
     on_quiet(state);
 }
@@ -902,10 +829,7 @@ pub fn set_vrr(state: &mut State, output: &Output, on: bool) -> bool {
     match try_vrr(state, output, on) {
         VrrSet::Done => true,
         VrrSet::Busy => {
-            log::warn!(
-                "output {}: display busy, adaptive sync unchanged",
-                output.name()
-            );
+            log::warn!("output {}: display busy, adaptive sync unchanged", output.name());
             false
         }
         VrrSet::Refused => false,
@@ -940,10 +864,7 @@ pub fn try_vrr(state: &mut State, output: &Output, on: bool) -> VrrSet {
         return VrrSet::Done;
     }
     if on && !s.vrr_capable {
-        log::warn!(
-            "output {}: adaptive sync asked for, not supported",
-            output.name()
-        );
+        log::warn!("output {}: adaptive sync asked for, not supported", output.name());
         return VrrSet::Refused;
     }
     if !quiet || s.track.busy() {

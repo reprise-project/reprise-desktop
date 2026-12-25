@@ -32,11 +32,7 @@ pub struct OutputKeys {
 const MAX_POSITION: i32 = 1 << 24;
 
 fn mode_text((w, h, mhz): (i32, i32, i32)) -> String {
-    if mhz > 0 {
-        format!("{w}x{h}@{}", hz_string(mhz))
-    } else {
-        format!("{w}x{h}")
-    }
+    if mhz > 0 { format!("{w}x{h}@{}", hz_string(mhz)) } else { format!("{w}x{h}") }
 }
 
 /// Err for a value the compositor's parser would refuse, which would make it reject the whole file on reload.
@@ -59,28 +55,19 @@ fn check_keys(keys: &OutputKeys) -> Result<(), String> {
     if let Some((x, y)) = keys.position
         && [x, y].iter().any(|v| v.abs() > MAX_POSITION)
     {
-        return Err(tr!(
-            "outputwrite-position-out-of-range",
-            x = x.to_string(),
-            y = y.to_string()
-        ));
+        return Err(tr!("outputwrite-position-out-of-range", x = x.to_string(), y = y.to_string()));
     }
     if let Some(Some(p)) = &keys.icc_profile
         && (!p.is_absolute() || p.to_str().is_none())
     {
-        return Err(tr!(
-            "outputwrite-not-absolute-path",
-            path = p.display().to_string()
-        ));
+        return Err(tr!("outputwrite-not-absolute-path", path = p.display().to_string()));
     }
     Ok(())
 }
 
 pub fn read_wallpapers(doc: &DocumentMut) -> Vec<OutputWallpaper> {
     let text = |t: &dyn TableLike, k: &str| {
-        (t.get(k).and_then(Item::as_str))
-            .unwrap_or_default()
-            .to_string()
+        (t.get(k).and_then(Item::as_str)).unwrap_or_default().to_string()
     };
     entries(doc)
         .into_iter()
@@ -97,11 +84,9 @@ pub fn read_wallpapers(doc: &DocumentMut) -> Vec<OutputWallpaper> {
 
 /// The desktop takes an output's picture from the first entry of its name that sets one.
 fn sets_wallpaper(t: &dyn TableLike) -> bool {
-    ["wallpaper", "wallpaper_position"].iter().any(|k| {
-        t.get(k)
-            .and_then(Item::as_str)
-            .is_some_and(|v| !v.is_empty())
-    })
+    ["wallpaper", "wallpaper_position"]
+        .iter()
+        .any(|k| t.get(k).and_then(Item::as_str).is_some_and(|v| !v.is_empty()))
 }
 
 /// Writes the keys that moved from `base` to `want` into the entry the desktop reads them from. An
@@ -114,18 +99,13 @@ pub fn write_wallpapers(
     let of = |list: &[OutputWallpaper], name: &str| {
         (list.iter().find(|o| o.name == name))
             .cloned()
-            .unwrap_or_else(|| OutputWallpaper {
-                name: name.to_string(),
-                ..Default::default()
-            })
+            .unwrap_or_else(|| OutputWallpaper { name: name.to_string(), ..Default::default() })
     };
     let mut names: Vec<&str> = want.iter().map(|o| o.name.as_str()).collect();
     names.extend(base.iter().map(|o| o.name.as_str()));
     names.dedup();
-    let moved: Vec<(OutputWallpaper, OutputWallpaper)> = (names.iter())
-        .map(|n| (of(want, n), of(base, n)))
-        .filter(|(w, b)| w != b)
-        .collect();
+    let moved: Vec<(OutputWallpaper, OutputWallpaper)> =
+        (names.iter()).map(|n| (of(want, n), of(base, n))).filter(|(w, b)| w != b).collect();
     if moved.is_empty() {
         return Ok(());
     }
@@ -234,9 +214,7 @@ pub struct SavedVrr {
 
 impl SavedVrr {
     pub fn of(&self, name: &str) -> VrrPolicy {
-        (self.outputs.iter())
-            .find(|(n, _)| n == name)
-            .map_or(self.top, |(_, p)| *p)
+        (self.outputs.iter()).find(|(n, _)| n == name).map_or(self.top, |(_, p)| *p)
     }
 
     pub fn set(&mut self, name: &str, p: VrrPolicy) {
@@ -247,9 +225,7 @@ impl SavedVrr {
 
 fn vrr_policy(item: Option<&Item>) -> Option<VrrPolicy> {
     let v = item?.as_value()?;
-    v.as_bool()
-        .map(VrrPolicy::of)
-        .or_else(|| VrrPolicy::word(v.as_str()?))
+    v.as_bool().map(VrrPolicy::of).or_else(|| VrrPolicy::word(v.as_str()?))
 }
 
 /// Off for a file that does not parse.
@@ -263,10 +239,7 @@ pub fn read_vrr(text: &str) -> SavedVrr {
             Some((name.to_string(), vrr_policy(t.get("adaptive_sync"))?))
         })
         .collect();
-    SavedVrr {
-        top: vrr_policy(doc.get("adaptive_sync")).unwrap_or_default(),
-        outputs,
-    }
+    SavedVrr { top: vrr_policy(doc.get("adaptive_sync")).unwrap_or_default(), outputs }
 }
 
 /// The first when several are; None for a file that does not parse.
@@ -281,12 +254,7 @@ pub fn read_primary(text: &str) -> Option<String> {
 /// The saved side-by-side arrangement in `layouts` first, else the `[[outputs]]` entry.
 pub fn homes(connected: &[Head], layouts: &str, config: &str) -> Vec<(String, Home)> {
     let monitors: Vec<Monitor<'_>> = (connected.iter())
-        .map(|h| Monitor {
-            connector: &h.name,
-            make: &h.make,
-            model: &h.model,
-            serial: &h.serial,
-        })
+        .map(|h| Monitor { connector: &h.name, make: &h.make, model: &h.model, serial: &h.serial })
         .collect();
     let ids = monitor_ids(&monitors);
     let outputs = (repriseconf::config::Config::parse_lenient(config))
@@ -304,12 +272,7 @@ pub fn homes(connected: &[Head], layouts: &str, config: &str) -> Vec<(String, Ho
 /// The one the saved layout for the `connected` monitors marks, else the one `config` marks.
 pub fn session_primary(connected: &[Head], layouts: &str, config: &str) -> Option<String> {
     let monitors: Vec<Monitor<'_>> = (connected.iter())
-        .map(|h| Monitor {
-            connector: &h.name,
-            make: &h.make,
-            model: &h.model,
-            serial: &h.serial,
-        })
+        .map(|h| Monitor { connector: &h.name, make: &h.make, model: &h.model, serial: &h.serial })
         .collect();
     let ids = monitor_ids(&monitors);
     let outputs = (repriseconf::config::Config::parse_lenient(config))
@@ -352,10 +315,7 @@ pub fn save(path: &Path, name: &str, keys: &OutputKeys) -> Result<(), String> {
     match repriseconf::edit(path, |text| set_output(text, name, keys)) {
         Ok(Ok(_)) => Ok(()),
         Ok(Err(Unsaved::Parse(e))) => {
-            log::warn!(
-                "{} does not parse, refusing to rewrite it: {e}",
-                path.display()
-            );
+            log::warn!("{} does not parse, refusing to rewrite it: {e}", path.display());
             Err(tr!("outputwrite-config-toml-does-not-parse-the"))
         }
         Ok(Err(Unsaved::Refused(why))) => {
@@ -382,10 +342,7 @@ mod tests {
         let mut doc: DocumentMut = "[[outputs]]\nname = \"DP-1\"\nwallpaper = \"/a.png\"\n\n[[outputs]]\nname = \"DP-1\"\nscale = 2\n".parse().unwrap();
         let base = read_wallpapers(&doc);
         write_wallpapers(&mut doc, &[], &base).unwrap();
-        assert_eq!(
-            doc.to_string().trim_start(),
-            "[[outputs]]\nname = \"DP-1\"\nscale = 2\n"
-        );
+        assert_eq!(doc.to_string().trim_start(), "[[outputs]]\nname = \"DP-1\"\nscale = 2\n");
     }
 
     #[test]
@@ -393,9 +350,7 @@ mod tests {
         let mut doc: DocumentMut = "[[outputs]]\nname = \"DP-1\"\nscale = 2\n\n[[outputs]]\nname = \"DP-1\"\nwallpaper = \"/a.png\"\n".parse().unwrap();
         let base = read_wallpapers(&doc);
         assert_eq!(
-            (base.iter())
-                .map(|o| (o.name.as_str(), o.wallpaper.as_str()))
-                .collect::<Vec<_>>(),
+            (base.iter()).map(|o| (o.name.as_str(), o.wallpaper.as_str())).collect::<Vec<_>>(),
             [("DP-1", "/a.png")]
         );
         write_wallpapers(&mut doc, &[], &base).unwrap();
@@ -404,25 +359,12 @@ mod tests {
 
     #[test]
     fn a_mode_without_a_refresh_is_written_without_hz() {
-        let out = set_output(
-            "",
-            "Virtual-1",
-            &OutputKeys {
-                mode: Some((1280, 800, 0)),
-                ..keys()
-            },
-        )
-        .unwrap();
+        let out = set_output("", "Virtual-1", &OutputKeys { mode: Some((1280, 800, 0)), ..keys() })
+            .unwrap();
         assert!(out.contains("mode = \"1280x800\"\n"), "{out}");
-        let out = set_output(
-            "",
-            "Virtual-1",
-            &OutputKeys {
-                mode: Some((1920, 1080, 59_940)),
-                ..keys()
-            },
-        )
-        .unwrap();
+        let out =
+            set_output("", "Virtual-1", &OutputKeys { mode: Some((1920, 1080, 59_940)), ..keys() })
+                .unwrap();
         assert!(out.contains("mode = \"1920x1080@59.94\"\n"), "{out}");
     }
 
@@ -450,15 +392,9 @@ mod tests {
     #[test]
     fn an_inline_outputs_array_is_edited_not_refused() {
         let text = "outputs = [{ name = \"DP-1\", scale = 2 }, { name = \"DP-2\" }]\n";
-        let out = set_output(
-            text,
-            "DP-1",
-            &OutputKeys {
-                mode: Some((1920, 1080, 60_000)),
-                ..keys()
-            },
-        )
-        .unwrap();
+        let out =
+            set_output(text, "DP-1", &OutputKeys { mode: Some((1920, 1080, 60_000)), ..keys() })
+                .unwrap();
         let doc: DocumentMut = out.parse().unwrap();
         let outputs = doc["outputs"].as_array_of_tables().expect("block form now");
         assert_eq!(outputs.len(), 2);
@@ -475,29 +411,17 @@ mod tests {
     fn adaptive_sync_is_written_as_a_bool_or_fullscreen_and_read_back() {
         let mut text = "adaptive_sync = true\n".to_string();
         for (name, p) in [("DP-1", VrrPolicy::Fullscreen), ("DP-2", VrrPolicy::Off)] {
-            let vrr = OutputKeys {
-                adaptive_sync: Some(p),
-                ..OutputKeys::default()
-            };
+            let vrr = OutputKeys { adaptive_sync: Some(p), ..OutputKeys::default() };
             text = set_output(&text, name, &vrr).unwrap();
         }
-        assert!(
-            text.contains("name = \"DP-1\"\nadaptive_sync = \"fullscreen\"\n"),
-            "{text}"
-        );
-        assert!(
-            text.contains("name = \"DP-2\"\nadaptive_sync = false\n"),
-            "{text}"
-        );
+        assert!(text.contains("name = \"DP-1\"\nadaptive_sync = \"fullscreen\"\n"), "{text}");
+        assert!(text.contains("name = \"DP-2\"\nadaptive_sync = false\n"), "{text}");
         let saved = read_vrr(&text);
         assert_eq!(saved.of("DP-1"), VrrPolicy::Fullscreen);
         assert_eq!(saved.of("DP-2"), VrrPolicy::Off);
         assert_eq!(saved.of("HDMI-A-1"), VrrPolicy::On, "the top-level key");
         let c = repriseconf::config::Config::parse(&text).unwrap();
-        assert_eq!(
-            c.adaptive_sync_for_output_name("DP-1"),
-            VrrPolicy::Fullscreen
-        );
+        assert_eq!(c.adaptive_sync_for_output_name("DP-1"), VrrPolicy::Fullscreen);
     }
 
     #[test]
@@ -522,10 +446,7 @@ mod tests {
     #[test]
     fn a_scale_is_written_into_the_entry_100_percent_included() {
         let text = "[[outputs]]\nname = \"Virtual-1\"\nmode = \"1920x1080@60\"\n";
-        let at = |s: f64| OutputKeys {
-            scale: Some(s),
-            ..keys()
-        };
+        let at = |s: f64| OutputKeys { scale: Some(s), ..keys() };
         let out = set_output(text, "Virtual-1", &at(1.5)).unwrap();
         assert_eq!(
             out,
@@ -534,33 +455,17 @@ mod tests {
         let out = set_output(&out, "Virtual-1", &at(2.0)).unwrap();
         assert!(out.contains("scale = 2\n"), "{out}");
         let out = set_output(&out, "Virtual-1", &at(1.0)).unwrap();
-        assert_eq!(
-            out,
-            format!("{text}scale = 1\n"),
-            "100% is written like any other"
-        );
+        assert_eq!(out, format!("{text}scale = 1\n"), "100% is written like any other");
     }
 
     #[test]
     fn values_the_compositor_refuses_are_not_written() {
         let text = "[[outputs]]\nname = \"DP-1\"\n";
         let bad = |k: OutputKeys| set_output(text, "DP-1", &k).unwrap_err();
-        bad(OutputKeys {
-            scale: Some(5.0),
-            ..keys()
-        });
-        bad(OutputKeys {
-            scale: Some(f64::NAN),
-            ..keys()
-        });
-        bad(OutputKeys {
-            mode: Some((0, 800, 60_000)),
-            ..keys()
-        });
-        bad(OutputKeys {
-            mode: Some((1920, 1080, 1_000_001)),
-            ..keys()
-        });
+        bad(OutputKeys { scale: Some(5.0), ..keys() });
+        bad(OutputKeys { scale: Some(f64::NAN), ..keys() });
+        bad(OutputKeys { mode: Some((0, 800, 60_000)), ..keys() });
+        bad(OutputKeys { mode: Some((1920, 1080, 1_000_001)), ..keys() });
     }
 
     #[test]
@@ -571,10 +476,7 @@ mod tests {
         assert_eq!(doc.to_string(), text);
         let text = "[idle]\nlock_after = 0\n# end\n";
         let mut doc: DocumentMut = text.parse().unwrap();
-        let bad = OutputKeys {
-            scale: Some(9.0),
-            ..keys()
-        };
+        let bad = OutputKeys { scale: Some(9.0), ..keys() };
         assert!(set_output_in(&mut doc, "DP-1", &bad).is_err());
         assert_eq!(doc.to_string(), text);
     }
@@ -584,10 +486,7 @@ mod tests {
         let out = set_output(
             "[idle]\nlock_after = 0\n# note\n",
             "DP-1",
-            &OutputKeys {
-                adaptive_sync: Some(VrrPolicy::On),
-                ..keys()
-            },
+            &OutputKeys { adaptive_sync: Some(VrrPolicy::On), ..keys() },
         )
         .unwrap();
         assert_eq!(
@@ -603,10 +502,7 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("config.toml");
         std::fs::write(&path, "# mine\n").unwrap();
-        let vrr = OutputKeys {
-            adaptive_sync: Some(VrrPolicy::On),
-            ..keys()
-        };
+        let vrr = OutputKeys { adaptive_sync: Some(VrrPolicy::On), ..keys() };
         assert_eq!(save(&path, "DP-1", &vrr), Ok(()));
         assert_eq!(
             std::fs::read_to_string(&path).unwrap(),
@@ -630,18 +526,12 @@ mod tests {
 
     #[test]
     fn a_place_is_written_as_two_numbers() {
-        let at = OutputKeys {
-            position: Some((-1280, 56)),
-            ..OutputKeys::default()
-        };
+        let at = OutputKeys { position: Some((-1280, 56)), ..OutputKeys::default() };
         assert_eq!(
             set_output("", "DP-1", &at).unwrap(),
             "[[outputs]]\nname = \"DP-1\"\nposition = [-1280, 56]\n"
         );
-        let far = OutputKeys {
-            position: Some((1 << 25, 0)),
-            ..OutputKeys::default()
-        };
+        let far = OutputKeys { position: Some((1 << 25, 0)), ..OutputKeys::default() };
         assert!(set_output("", "DP-1", &far).is_err());
     }
 
@@ -656,29 +546,17 @@ mod tests {
     #[test]
     fn a_profile_is_written_read_back_and_removed() {
         let set = |text: &str, p: Option<&str>| {
-            let keys = OutputKeys {
-                icc_profile: Some(p.map(PathBuf::from)),
-                ..keys()
-            };
+            let keys = OutputKeys { icc_profile: Some(p.map(PathBuf::from)), ..keys() };
             set_output(text, "DP-1", &keys).unwrap()
         };
-        let text = set(
-            "[[outputs]]\nname = \"DP-1\"\nscale = 2\n",
-            Some("/a b/x.icc"),
-        );
+        let text = set("[[outputs]]\nname = \"DP-1\"\nscale = 2\n", Some("/a b/x.icc"));
         assert!(text.contains("icc_profile = \"/a b/x.icc\"\n"), "{text}");
         assert!(text.contains("scale = 2\n"), "the rest stays: {text}");
-        assert_eq!(
-            read_profiles(&text, None),
-            [("DP-1".to_string(), PathBuf::from("/a b/x.icc"))]
-        );
+        assert_eq!(read_profiles(&text, None), [("DP-1".to_string(), PathBuf::from("/a b/x.icc"))]);
         let gone = set(&text, None);
         assert!(!gone.contains("icc_profile"), "{gone}");
         assert!(read_profiles(&gone, None).is_empty());
-        let keys = OutputKeys {
-            icc_profile: Some(Some(PathBuf::from("x.icc"))),
-            ..keys()
-        };
+        let keys = OutputKeys { icc_profile: Some(Some(PathBuf::from("x.icc"))), ..keys() };
         assert!(set_output("", "DP-1", &keys).is_err(), "a relative path");
         let home = "[[outputs]]\nname = \"DP-1\"\nicc_profile = \"~/icc/x.icc\"\n";
         assert_eq!(

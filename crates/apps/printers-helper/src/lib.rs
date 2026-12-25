@@ -125,13 +125,7 @@ impl Verb {
     pub fn args(&self) -> Vec<String> {
         let s = |v: &[&str]| v.iter().map(|a| a.to_string()).collect::<Vec<_>>();
         match self {
-            Verb::Add {
-                name,
-                uri,
-                driver,
-                info,
-                location,
-            } => {
+            Verb::Add { name, uri, driver, info, location } => {
                 let driver = match driver {
                     Driver::Everywhere => "everywhere".to_string(),
                     Driver::Ppd(p) => format!("ppd:{p}"),
@@ -167,24 +161,12 @@ impl Verb {
     }
 
     pub fn reads_stdin(&self) -> bool {
-        matches!(
-            self,
-            Verb::Add {
-                driver: Driver::Stdin,
-                ..
-            }
-        )
+        matches!(self, Verb::Add { driver: Driver::Stdin, .. })
     }
 
     pub fn check(&self) -> Result<(), Refused> {
         match self {
-            Verb::Add {
-                name,
-                uri,
-                driver,
-                info,
-                location,
-            } => {
+            Verb::Add { name, uri, driver, info, location } => {
                 check_name(name)?;
                 check_uri(uri)?;
                 if let Driver::Ppd(p) = driver {
@@ -270,13 +252,7 @@ impl Verb {
         let lpadmin = |v: &[&str]| ("lpadmin", s(v));
         let job = |j: &i32, how: &str| ("lp", s(&["-i", &j.to_string(), "-H", how]));
         match self {
-            Verb::Add {
-                name,
-                uri,
-                driver,
-                info,
-                location,
-            } => {
+            Verb::Add { name, uri, driver, info, location } => {
                 let mut a = vec!["-p", name, "-v", uri];
                 match driver {
                     Driver::Everywhere => a.extend(["-m", "everywhere"]),
@@ -284,15 +260,7 @@ impl Verb {
                     Driver::Stdin => a.extend(["-P", STDIN]),
                     Driver::Raw => {}
                 }
-                a.extend([
-                    "-D",
-                    info,
-                    "-L",
-                    location,
-                    "-o",
-                    "printer-is-shared=false",
-                    "-E",
-                ]);
+                a.extend(["-D", info, "-L", location, "-o", "printer-is-shared=false", "-E"]);
                 lpadmin(&a)
             }
             Verb::Delete(n) => lpadmin(&["-x", n]),
@@ -444,9 +412,7 @@ fn check_uri(u: &str) -> Result<(), Refused> {
     check_text(u).map_err(|_| Refused::Uri)?;
     let scheme = u.split_once(':').map(|(s, _)| s).unwrap_or_default();
     let scheme_ok = scheme.starts_with(|c: char| c.is_ascii_alphabetic())
-        && scheme
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b"+.-".contains(&b))
+        && scheme.bytes().all(|b| b.is_ascii_alphanumeric() || b"+.-".contains(&b))
         && !scheme.eq_ignore_ascii_case("file");
     if !scheme_ok {
         return Err(Refused::Uri);
@@ -483,8 +449,7 @@ fn check_key(k: &str) -> Result<(), Refused> {
     let ok = !k.is_empty()
         && k.len() <= 63
         && k.starts_with(|c: char| c.is_ascii_alphanumeric())
-        && k.bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b"_.-".contains(&b));
+        && k.bytes().all(|b| b.is_ascii_alphanumeric() || b"_.-".contains(&b));
     if ok { Ok(()) } else { Err(Refused::Option) }
 }
 

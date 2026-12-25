@@ -18,11 +18,7 @@ pub fn mask(ch: char, w: i32, h: i32, scale: i32) -> Option<Vec<u8>> {
     if !covers(ch) || w <= 0 || h <= 0 {
         return None;
     }
-    let mut m = Mask {
-        w,
-        h,
-        px: vec![0; (w * h) as usize],
-    };
+    let mut m = Mask { w, h, px: vec![0; (w * h) as usize] };
     let c = ch as u32;
     let light = light(h, scale);
     match c {
@@ -125,14 +121,7 @@ fn lines(m: &mut Mask, [up, right, down, left]: [W; 4], lt: i32) {
             span(len, 3 * lt)
         } else {
             let t = thick(a).max(thick(b));
-            span(
-                len,
-                if t > 0 {
-                    t
-                } else {
-                    thick(across.0).max(thick(across.1))
-                },
-            )
+            span(len, if t > 0 { t } else { thick(across.0).max(thick(across.1)) })
         }
     };
     let vx = core(m.w, up, down, (left, right));
@@ -240,12 +229,7 @@ fn diagonal(m: &mut Mask, c: u32, lt: i32) {
         0x2572 => &[falling],
         _ => &[rising, falling],
     };
-    m.paint(|x, y| {
-        lines
-            .iter()
-            .map(|l| shape::stroke(x, y, l, lt))
-            .fold(0.0, f64::max)
-    });
+    m.paint(|x, y| lines.iter().map(|l| shape::stroke(x, y, l, lt)).fold(0.0, f64::max));
 }
 
 /// U+2580..U+259F.
@@ -313,9 +297,7 @@ mod tests {
     #[test]
     fn light_horizontal_runs_edge_to_edge_on_one_row() {
         let m = mask('─', 8, 16, 1).unwrap();
-        let rows: Vec<i32> = (0..16)
-            .filter(|&y| (0..8).all(|x| at(&m, 8, x, y) == 255))
-            .collect();
+        let rows: Vec<i32> = (0..16).filter(|&y| (0..8).all(|x| at(&m, 8, x, y) == 255)).collect();
         assert_eq!(rows, vec![7], "one full row through the middle");
         assert_eq!(m.iter().filter(|&&p| p > 0).count(), 8, "and nothing else");
     }
@@ -328,11 +310,7 @@ mod tests {
         assert_eq!(at(&m, 9, x0, y0), 255, "outer corner");
         assert_eq!(at(&m, 9, x0 + 1, y0 + 1), 0, "gap between the strokes");
         assert_eq!(at(&m, 9, x0 + 2, y0 + 2), 255, "inner corner");
-        assert_eq!(
-            at(&m, 9, x0 + 1, y0 + 3),
-            0,
-            "the inner stroke does not cross the gap"
-        );
+        assert_eq!(at(&m, 9, x0 + 1, y0 + 3), 0, "the inner stroke does not cross the gap");
     }
 
     #[test]
@@ -341,9 +319,7 @@ mod tests {
             let up = mask('▀', 8, h, 1).unwrap();
             let down = mask('▄', 8, h, 1).unwrap();
             assert!(
-                up.iter()
-                    .zip(&down)
-                    .all(|(a, b)| a.max(b) == &255 && a.min(b) == &0),
+                up.iter().zip(&down).all(|(a, b)| a.max(b) == &255 && a.min(b) == &0),
                 "every pixel in exactly one half at height {h}"
             );
         }
@@ -358,9 +334,6 @@ mod tests {
         let right = w - 1;
         assert!((0..h).all(|y| at(&arc, w, right, y) == at(&line, w, right, y)));
         assert!((0..w).all(|x| at(&arc, w, x, h - 1) == at(&bar, w, x, h - 1)));
-        assert!(
-            arc.iter().any(|&p| p > 0 && p < 255),
-            "the curve is smoothed"
-        );
+        assert!(arc.iter().any(|&p| p > 0 && p < 255), "the curve is smoothed");
     }
 }

@@ -17,9 +17,7 @@ pub fn refresh_hz(conn: &Connection, output: &str) -> Option<u32> {
     }
     queue.roundtrip(&mut state).ok()?;
     let found = (state.outputs.iter()).find(|(_, name, _)| name == output);
-    let hz = found
-        .map(|&(_, _, mhz)| mhz_to_hz(mhz))
-        .filter(|&hz| hz > 0);
+    let hz = found.map(|&(_, _, mhz)| mhz_to_hz(mhz)).filter(|&hz| hz > 0);
     for (out, _, _) in state.outputs {
         out.release();
     }
@@ -62,11 +60,11 @@ impl Dispatch<wl_output::WlOutput, ()> for Outputs {
         };
         match event {
             wl_output::Event::Name { name: n } => *name = n,
-            wl_output::Event::Mode {
-                refresh: r,
-                flags: WEnum::Value(f),
-                ..
-            } if f.contains(wl_output::Mode::Current) => *refresh = r,
+            wl_output::Event::Mode { refresh: r, flags: WEnum::Value(f), .. }
+                if f.contains(wl_output::Mode::Current) =>
+            {
+                *refresh = r
+            }
             _ => {}
         }
     }
@@ -78,9 +76,6 @@ mod tests {
 
     #[test]
     fn millihertz_round_to_whole_hertz() {
-        assert_eq!(
-            [59_940, 60_000, 143_856, 0, -1].map(mhz_to_hz),
-            [60, 60, 144, 0, 0]
-        );
+        assert_eq!([59_940, 60_000, 143_856, 0, -1].map(mhz_to_hz), [60, 60, 144, 0, 0]);
     }
 }

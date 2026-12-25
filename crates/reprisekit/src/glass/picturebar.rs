@@ -147,10 +147,7 @@ fn strip(d: i32) -> PartImage {
             0 => c(STRIP_EDGE),
             1 => c(STRIP_SHINE),
             _ if row < STRIP_STEP - 0.5 => between(STRIP_UPPER, (row - 2.0) / (STRIP_STEP - 3.0)),
-            _ => between(
-                STRIP_LOWER,
-                (row - STRIP_STEP) / (f64::from(STRIP_H) - 1.0 - STRIP_STEP),
-            ),
+            _ => between(STRIP_LOWER, (row - STRIP_STEP) / (f64::from(STRIP_H) - 1.0 - STRIP_STEP)),
         }
     });
     PartImage::new(atlas, &[State::Normal], Layout::Vertical).at_scale(d)
@@ -161,13 +158,7 @@ fn capsule(x: f64, y: f64, w: i32, h: i32, d: i32) -> (f64, f64) {
     let k = f64::from(d);
     let (w, h) = (f64::from(w), f64::from(h));
     let outer = rounded(x, y, w * k, h * k, h / 2.0 * k);
-    let inner = rounded(
-        x - k,
-        y - k,
-        (w - 2.0) * k,
-        (h - 2.0) * k,
-        (h / 2.0 - 1.0) * k,
-    );
+    let inner = rounded(x - k, y - k, (w - 2.0) * k, (h - 2.0) * k, (h / 2.0 - 1.0) * k);
     (outer - inner, inner)
 }
 
@@ -216,10 +207,7 @@ fn step(d: i32) -> PartImage {
         } else if row < STEP_SPLIT {
             between(ink.upper, (row - 1.0) / (STEP_SPLIT - 1.5))
         } else {
-            between(
-                ink.lower,
-                (row - STEP_SPLIT - 0.5) / (last - STEP_SPLIT - 1.5),
-            )
+            between(ink.lower, (row - STEP_SPLIT - 0.5) / (last - STEP_SPLIT - 1.5))
         };
         let edge = between(ink.line, row / f64::from(STEP_H - 1));
         shares(&[(edge, line), (face, inside)])
@@ -251,11 +239,7 @@ pub(super) fn slide_show(inks: impl Fn(State) -> Orb, d: i32) -> PartImage {
         let (cx, cy) = (centre(x as i32, d), centre(y as i32, d));
         let t = cy / (size - 1.0);
         let (upper, lower) = (o.upper.map(along), o.lower.map(along));
-        let mut body = if t < ORB_SPLIT {
-            Stops(&upper).at(t)
-        } else {
-            Stops(&lower).at(t)
-        };
+        let mut body = if t < ORB_SPLIT { Stops(&upper).at(t) } else { Stops(&lower).at(t) };
         if let Some(rim) = o.rim {
             let from_edge = r - 0.5 - (cx - (r - 0.5)).hypot(cy - (r - 0.5));
             let low = ((t - 0.52) / 0.32).clamp(0.0, 1.0);
@@ -336,19 +320,11 @@ fn turn(left: bool) -> Mark {
         (end.0 - tx * 1.0 - nx * 2.8, end.1 - ty * 1.0 - ny * 2.8),
     ]
     .map(flip);
-    Mark {
-        lines: vec![(arc, 1.8)],
-        solids: vec![head.to_vec()],
-        rings: Vec::new(),
-    }
+    Mark { lines: vec![(arc, 1.8)], solids: vec![head.to_vec()], rings: Vec::new() }
 }
 
 fn mark(g: Glyph) -> Mark {
-    let lines = |lines: Vec<(Vec<Pt>, f64)>| Mark {
-        lines,
-        solids: Vec::new(),
-        rings: Vec::new(),
-    };
+    let lines = |lines: Vec<(Vec<Pt>, f64)>| Mark { lines, solids: Vec::new(), rings: Vec::new() };
     match g {
         Glyph::ZoomIn => {
             let mut m = lens();
@@ -369,8 +345,7 @@ fn mark(g: Glyph) -> Mark {
                 (vec![(2.0, 10.0), (2.0, 13.0), (5.0, 13.0)], w),
                 (vec![(11.0, 13.0), (14.0, 13.0), (14.0, 10.0)], w),
             ]);
-            m.solids
-                .push(vec![(5.5, 6.0), (10.5, 6.0), (10.5, 10.0), (5.5, 10.0)]);
+            m.solids.push(vec![(5.5, 6.0), (10.5, 6.0), (10.5, 10.0), (5.5, 10.0)]);
             m
         }
         Glyph::ActualSize => {
@@ -382,11 +357,7 @@ fn mark(g: Glyph) -> Mark {
         }
         Glyph::Previous | Glyph::Next => {
             let flip = |(x, y): Pt| {
-                if g == Glyph::Next {
-                    (16.0 - x, y)
-                } else {
-                    (x, y)
-                }
+                if g == Glyph::Next { (16.0 - x, y) } else { (x, y) }
             };
             Mark {
                 lines: vec![(vec![flip((3.5, 4.0)), flip((3.5, 12.0))], 2.0)],
@@ -416,10 +387,8 @@ fn glyph_ink(g: Glyph, state: State) -> (Color, u8) {
 fn glyphs(d: i32) -> PartImage {
     let k = f64::from(d);
     let fh = GLYPH * d;
-    let frames: Vec<(Glyph, State)> = Glyph::ALL
-        .iter()
-        .flat_map(|&g| GLYPH_STATES.map(|s| (g, s)))
-        .collect();
+    let frames: Vec<(Glyph, State)> =
+        Glyph::ALL.iter().flat_map(|&g| GLYPH_STATES.map(|s| (g, s))).collect();
     let marks: Vec<Mark> = Glyph::ALL.iter().map(|&g| mark(g)).collect();
     let atlas = draw(GLYPH, GLYPH * frames.len() as i32, d, |x, y| {
         let i = (y as i32 / fh) as usize;
@@ -437,12 +406,7 @@ fn glyphs(d: i32) -> PartImage {
 }
 
 fn ground(d: i32) -> PartImage {
-    PartImage::new(
-        draw(1, 1, d, |_, _| c(GROUND)),
-        &[State::Normal],
-        Layout::Vertical,
-    )
-    .at_scale(d)
+    PartImage::new(draw(1, 1, d, |_, _| c(GROUND)), &[State::Normal], Layout::Vertical).at_scale(d)
 }
 
 #[cfg(test)]
@@ -452,11 +416,7 @@ mod tests {
     use crate::raster::{Canvas, Rect};
 
     fn frame_nth(part: Part, mode: Mode, state: State, n: usize, d: i32) -> Canvas {
-        let st = style(&Settings {
-            mode,
-            ..Settings::default()
-        })
-        .at_scale(d);
+        let st = style(&Settings { mode, ..Settings::default() }).at_scale(d);
         let img = st.part(part).expect("the part is built");
         let r = img.frame_nth(state, n);
         let mut c = Canvas::new(r.width as u32, r.height as u32);
@@ -510,20 +470,14 @@ mod tests {
         assert_eq!(s.get(0, 0), 0xFF8B_A3BD, "the top line");
         assert_eq!(s.get(0, 1), 0xFFF5_F9FD, "the shine");
         let blue = |p: u32| p & 0xFF;
-        assert!(
-            blue(s.get(0, 30)) > blue(s.get(0, 31)),
-            "the glass steps down at row 31"
-        );
+        assert!(blue(s.get(0, 30)) > blue(s.get(0, 31)), "the glass steps down at row 31");
     }
 
     #[test]
     fn the_round_button_has_clear_corners_a_white_mark_and_states_apart() {
         for d in [1, 2] {
             let rest = frame(Part::SlideShow, Mode::Light, State::Normal, d);
-            assert_eq!(
-                (rest.width, rest.height),
-                ((ORB * d) as u32, (ORB * d) as u32)
-            );
+            assert_eq!((rest.width, rest.height), ((ORB * d) as u32, (ORB * d) as u32));
             let e = ORB * d - 1;
             for (x, y) in [(0, 0), (e, 0), (0, e), (e, e)] {
                 assert_eq!(rest.get(x, y) >> 24, 0, "a clear corner at {d}");
@@ -538,10 +492,8 @@ mod tests {
                 assert!(edge >= 2, "the ball's edge is smooth at scale 2");
             }
         }
-        let frames: Vec<Vec<u32>> = ORB_STATES
-            .iter()
-            .map(|&s| frame(Part::SlideShow, Mode::Light, s, 1).pixels)
-            .collect();
+        let frames: Vec<Vec<u32>> =
+            ORB_STATES.iter().map(|&s| frame(Part::SlideShow, Mode::Light, s, 1).pixels).collect();
         for (i, a) in frames.iter().enumerate() {
             for b in &frames[i + 1..] {
                 assert_ne!(a, b, "each state of the round button differs");
@@ -559,10 +511,7 @@ mod tests {
         assert!(sum(strip(Mode::Dark)) < sum(strip(Mode::Light)) / 2);
         let ground = |m| frame(Part::PictureGround, m, State::Normal, 1).get(0, 0);
         assert_eq!(ground(Mode::Light), 0xFFEE_F3FA, "a pale ground");
-        assert!(
-            sum(ground(Mode::Dark)) < 0x180,
-            "a dark ground in dark mode"
-        );
+        assert!(sum(ground(Mode::Dark)) < 0x180, "a dark ground in dark mode");
     }
 
     #[test]
@@ -580,10 +529,7 @@ mod tests {
         }
         let x = frame_nth(Part::PictureGlyph, Mode::Light, State::Normal, 8, 1);
         let p = x.get(8, 8);
-        assert!(
-            (p >> 16 & 0xFF) > (p & 0xFF) + 0x60,
-            "Delete's cross is red: {p:08x}"
-        );
+        assert!((p >> 16 & 0xFF) > (p & 0xFF) + 0x60, "Delete's cross is red: {p:08x}");
     }
 
     #[test]
@@ -601,13 +547,7 @@ mod tests {
             assert_eq!(a.sizing, b.sizing, "{part:?}: design insets");
         }
         let mut c = Canvas::new(120, PILL_H as u32);
-        one.draw(
-            &mut c,
-            Rect::new(0, 0, 120, PILL_H),
-            Part::PicturePill,
-            State::Normal,
-            1,
-        );
+        one.draw(&mut c, Rect::new(0, 0, 120, PILL_H), Part::PicturePill, State::Normal, 1);
         assert_eq!(c.get(0, 0) >> 24, 0, "a wide pill keeps its round ends");
         assert!(c.get(60, 0) >> 24 > 0x80, "and its top line");
     }

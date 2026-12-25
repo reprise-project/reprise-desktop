@@ -144,10 +144,8 @@ impl Queues {
     /// none takes the plain name another one is known by.
     pub fn add_driverless(&mut self, found: &[Service]) {
         let rank = |s: &Service| IPP_TYPES.iter().position(|t| *t == s.kind);
-        let mut found: Vec<&Service> = found
-            .iter()
-            .filter(|s| rank(s).is_some() && !s.own_queue())
-            .collect();
+        let mut found: Vec<&Service> =
+            found.iter().filter(|s| rank(s).is_some() && !s.own_queue()).collect();
         found.sort_by_key(|s| rank(s));
         let mut printers: Vec<Vec<&Service>> = Vec::new();
         for s in found {
@@ -167,10 +165,7 @@ impl Queues {
         for p in printers.iter().filter(|p| !p.iter().any(served)) {
             let base = queue_name(&p[0].name);
             if base.is_empty() {
-                log::debug!(
-                    "print: no queue name for the network printer {:?}",
-                    p[0].name
-                );
+                log::debug!("print: no queue name for the network printer {:?}", p[0].name);
             } else if !self.taken.contains(&base.to_lowercase()) {
                 by_name.entry(base).or_default().push(p[0]);
             }
@@ -210,10 +205,7 @@ impl Queues {
             ..Default::default()
         });
         self.taken.push(name.to_lowercase());
-        let printer = Driverless {
-            uri: s.uri(),
-            info: s.name.clone(),
-        };
+        let printer = Driverless { uri: s.uri(), info: s.name.clone() };
         self.driverless.insert(name, printer);
     }
 }
@@ -261,10 +253,7 @@ fn call_read(
         return Ok(resp);
     }
     Err(match resp.message() {
-        Some(m) => Error::Server {
-            status: resp.status,
-            why: m.into(),
-        },
+        Some(m) => Error::Server { status: resp.status, why: m.into() },
         None => Error::Status(resp.status),
     })
 }
@@ -286,40 +275,23 @@ pub fn queues(server: &Server, user: &str) -> Result<Queues, Error> {
     let list = Request::new(CUPS_GET_PRINTERS).requested(&[QUEUE_ATTRS, OPTION_ATTRS].concat());
     let resp = match call(server, user, "/", list, &[], LIST_TIMEOUT) {
         Ok(r) => r,
-        Err(
-            Error::Status(NOT_FOUND)
-            | Error::Server {
-                status: NOT_FOUND, ..
-            },
-        ) => return Ok(Queues::default()),
+        Err(Error::Status(NOT_FOUND) | Error::Server { status: NOT_FOUND, .. }) => {
+            return Ok(Queues::default());
+        }
         Err(e) => return Err(e),
     };
-    let taken = resp
-        .groups(PRINTER)
-        .map(|g| g.string("printer-name").to_lowercase())
-        .collect();
-    let printers: Vec<&ipp::Group> = resp
-        .groups(PRINTER)
-        .filter(|g| g.int("printer-type").unwrap_or(0) & 1 == 0)
-        .collect();
+    let taken = resp.groups(PRINTER).map(|g| g.string("printer-name").to_lowercase()).collect();
+    let printers: Vec<&ipp::Group> =
+        resp.groups(PRINTER).filter(|g| g.int("printer-type").unwrap_or(0) & 1 == 0).collect();
     let served = printers
         .iter()
         .filter_map(|g| avahi::service_of(g.str("device-uri")?, &PRINTER_TYPES))
         .collect();
-    let mut list: Vec<Dest> = printers
-        .into_iter()
-        .map(dest)
-        .filter(|d| !d.name.is_empty())
-        .collect();
+    let mut list: Vec<Dest> =
+        printers.into_iter().map(dest).filter(|d| !d.name.is_empty()).collect();
     list.sort_by_key(|d| d.name.to_lowercase());
     let default = default_of(server, user, |n| list.iter().any(|d| d.name == n));
-    Ok(Queues {
-        list,
-        default,
-        driverless: BTreeMap::new(),
-        served,
-        taken,
-    })
+    Ok(Queues { list, default, driverless: BTreeMap::new(), served, taken })
 }
 
 /// As libcups names its temporary queues: each run of anything but ASCII letters and digits is one
@@ -381,10 +353,7 @@ fn unreachable(e: Error, name: &str) -> Error {
     match e {
         Error::TimedOut
         | Error::Status(DEVICE_ERROR)
-        | Error::Server {
-            status: DEVICE_ERROR,
-            ..
-        } => Error::Unreachable(name.into()),
+        | Error::Server { status: DEVICE_ERROR, .. } => Error::Unreachable(name.into()),
         e => e,
     }
 }
@@ -411,10 +380,7 @@ fn same_device(a: &str, b: &str) -> bool {
     }
     let uuid = |u: &str| {
         let query = u.split_once('?')?.1;
-        query
-            .split('&')
-            .find_map(|kv| kv.strip_prefix("uuid="))
-            .map(str::to_lowercase)
+        query.split('&').find_map(|kv| kv.strip_prefix("uuid=")).map(str::to_lowercase)
     };
     let uuids_agree = match (uuid(a), uuid(b)) {
         (Some(x), Some(y)) => x == y,
@@ -510,15 +476,7 @@ pub fn print(server: &Server, user: &str, queue: &str, mut job: Job) -> Result<i
     let req = print_request(queue, &job);
     let resource = format!("/printers/{}", escape(queue));
     let len = spooled(&mut job.pdf).map_err(|e| Error::Spool(e.to_string()))?;
-    let r = call_read(
-        server,
-        user,
-        &resource,
-        req,
-        &mut job.pdf,
-        len,
-        http::TIMEOUT,
-    )?;
+    let r = call_read(server, user, &resource, req, &mut job.pdf, len, http::TIMEOUT)?;
     Ok(r.first(JOB).and_then(|g| g.int("job-id")).unwrap_or(0))
 }
 
@@ -527,11 +485,7 @@ fn print_request(queue: &str, job: &Job) -> Request {
         .op_attr("printer-uri", Value::uri(&printer_uri(queue)))
         .op_attr("job-name", Value::name(&ipp_name(&job.title)))
         .op_attr("document-format", Value::mime("application/pdf"))
-        .add(
-            JOB,
-            "copies",
-            vec![Value::Int(job.copies.clamp(1, i32::MAX as u32) as i32)],
-        )
+        .add(JOB, "copies", vec![Value::Int(job.copies.clamp(1, i32::MAX as u32) as i32)])
         .add(JOB, "media", vec![Value::keyword(&job.media)]);
     for (k, v) in &job.asks {
         let value = match k {
@@ -635,11 +589,7 @@ pub fn refusal_text(why: &Refused, path: &std::path::Path) -> String {
     match why {
         Refused::Folder => tr!("print-refused-folder", file = file),
         Refused::NotFile => tr!("print-refused-not-file", file = file),
-        Refused::TooBig => tr!(
-            "print-refused-too-big",
-            file = file,
-            mb = MAX_DOCUMENT >> 20
-        ),
+        Refused::TooBig => tr!("print-refused-too-big", file = file, mb = MAX_DOCUMENT >> 20),
         Refused::Unreadable(why) => {
             tr!("print-refused-unreadable", file = file, why = why.as_str())
         }
@@ -652,18 +602,11 @@ pub fn failed_title(first: &std::path::Path, count: usize) -> String {
 
 pub fn sent_text(files: &[std::path::PathBuf], printer: &str) -> String {
     let file = files.first().map_or_else(String::new, |p| file_name(p));
-    tr!(
-        "print-sent-anyway",
-        count = files.len(),
-        file = file,
-        printer = printer
-    )
+    tr!("print-sent-anyway", count = files.len(), file = file, printer = printer)
 }
 
 pub fn file_name(path: &std::path::Path) -> String {
-    path.file_name()
-        .map_or_else(|| path.to_string_lossy(), |n| n.to_string_lossy())
-        .into_owned()
+    path.file_name().map_or_else(|| path.to_string_lossy(), |n| n.to_string_lossy()).into_owned()
 }
 
 /// At most [`MAX_DOCUMENT`] bytes, however the file grows. The open never waits: a FIFO, device or
@@ -687,9 +630,7 @@ fn document_below(root: &std::path::Path, path: &std::path::Path) -> Result<Vec<
         return Err(Refused::TooBig);
     }
     let mut data = Vec::with_capacity(meta.len() as usize);
-    f.take(MAX_DOCUMENT + 1)
-        .read_to_end(&mut data)
-        .map_err(unreadable)?;
+    f.take(MAX_DOCUMENT + 1).read_to_end(&mut data).map_err(unreadable)?;
     if data.len() as u64 > MAX_DOCUMENT {
         return Err(Refused::TooBig);
     }
@@ -772,9 +713,7 @@ pub fn own_default_in(user: &str, system: &str) -> Option<String> {
 }
 
 pub fn lpoptions_text() -> String {
-    lpoptions_path()
-        .and_then(|p| std::fs::read_to_string(p).ok())
-        .unwrap_or_default()
+    lpoptions_path().and_then(|p| std::fs::read_to_string(p).ok()).unwrap_or_default()
 }
 
 #[cfg(test)]
@@ -783,22 +722,10 @@ mod tests {
 
     fn job_attrs(asks: Vec<(Kind, String)>) -> Vec<(String, Value)> {
         let pdf = tempfile::tempfile().expect("a temporary file");
-        let job = Job {
-            title: "t".into(),
-            pdf,
-            copies: 2,
-            media: "iso_a4_210x297mm".into(),
-            asks,
-        };
+        let job = Job { title: "t".into(), pdf, copies: 2, media: "iso_a4_210x297mm".into(), asks };
         let req = print_request("Laser", &job);
-        let g = req
-            .groups
-            .iter()
-            .find(|g| g.tag == JOB)
-            .expect("a job group");
-        (g.attrs.iter())
-            .map(|a| (a.name.clone(), a.values[0].clone()))
-            .collect()
+        let g = req.groups.iter().find(|g| g.tag == JOB).expect("a job group");
+        (g.attrs.iter()).map(|a| (a.name.clone(), a.values[0].clone())).collect()
     }
 
     #[test]
@@ -845,10 +772,7 @@ mod tests {
         let names = |n: &'static [&'static str]| n.iter().copied();
         assert_eq!(target(Some("PDF"), names(&["Laser", "PDF"])), Ok("PDF"));
         assert_eq!(target(None, names(&["PDF"])), Ok("PDF"));
-        assert_eq!(
-            target(None, names(&["Laser", "PDF"])),
-            Err(NoTarget::NoDefault)
-        );
+        assert_eq!(target(None, names(&["Laser", "PDF"])), Err(NoTarget::NoDefault));
         assert_eq!(target(None, names(&[])), Err(NoTarget::NoPrinter));
     }
 
@@ -857,42 +781,24 @@ mod tests {
         let one = ["/home/ann/hello.txt".into()];
         assert_eq!(sent_text(&one, "PDF"), "hello.txt was sent to PDF.");
         let three = ["/a/1.txt".into(), "/a/2.txt".into(), "/a/3.txt".into()];
-        assert_eq!(
-            sent_text(&three, "Laser"),
-            "The other 3 files were sent to Laser."
-        );
+        assert_eq!(sent_text(&three, "Laser"), "The other 3 files were sent to Laser.");
     }
 
     #[test]
     fn a_driverless_printer_that_cupsd_cannot_reach_is_named_unreachable() {
         let unreachable_as = |e| unreachable(e, "Office Jet");
         let gone = Error::Unreachable("Office Jet".into());
-        assert_eq!(
-            unreachable_as(Error::TimedOut),
-            gone,
-            "cupsd still waiting on it"
-        );
+        assert_eq!(unreachable_as(Error::TimedOut), gone, "cupsd still waiting on it");
         let device = Error::Server {
             status: DEVICE_ERROR,
             why: "Unable to connect to officejet.local:631".into(),
         };
         assert_eq!(unreachable_as(device), gone);
         assert_eq!(unreachable_as(Error::Status(DEVICE_ERROR)), gone);
-        assert_eq!(
-            unreachable_as(Error::Broken),
-            Error::Broken,
-            "cupsd itself broke off"
-        );
+        assert_eq!(unreachable_as(Error::Broken), Error::Broken, "cupsd itself broke off");
         assert_eq!(unreachable_as(Error::Denied), Error::Denied);
-        assert!(
-            gone.text().starts_with("Office Jet cannot be reached."),
-            "{}",
-            gone.text()
-        );
-        assert_eq!(
-            Error::from(http::Error::TimedOut("os error 11".into())),
-            Error::TimedOut
-        );
+        assert!(gone.text().starts_with("Office Jet cannot be reached."), "{}", gone.text());
+        assert_eq!(Error::from(http::Error::TimedOut("os error 11".into())), Error::TimedOut);
     }
 
     #[test]
@@ -907,14 +813,8 @@ mod tests {
         std::fs::remove_dir_all(&dir).ok();
         assert_eq!(read, Ok(b"abc".to_vec()));
         assert_eq!(folder, Err(Refused::Folder));
-        assert_eq!(
-            document(std::path::Path::new("/dev/zero")),
-            Err(Refused::NotFile)
-        );
-        assert!(
-            matches!(missing, Err(Refused::Unreadable(_))),
-            "{missing:?}"
-        );
+        assert_eq!(document(std::path::Path::new("/dev/zero")), Err(Refused::NotFile));
+        assert!(matches!(missing, Err(Refused::Unreadable(_))), "{missing:?}");
     }
 
     #[test]
@@ -928,16 +828,10 @@ mod tests {
         std::fs::write(dir.join("a.txt"), b"abc").unwrap();
         symlink(t.path(), dir.join("link")).unwrap();
         symlink(t.path().join("key"), dir.join("key")).unwrap();
-        assert_eq!(
-            document_below(&root, &dir.join("a.txt")),
-            Ok(b"abc".to_vec())
-        );
+        assert_eq!(document_below(&root, &dir.join("a.txt")), Ok(b"abc".to_vec()));
         for linked in [dir.join("link/key"), dir.join("key")] {
             let read = document_below(&root, &linked);
-            assert!(
-                matches!(read, Err(Refused::Unreadable(_))),
-                "{linked:?}: {read:?}"
-            );
+            assert!(matches!(read, Err(Refused::Unreadable(_))), "{linked:?}: {read:?}");
         }
         assert_eq!(
             document_below(&root, &t.path().join("key")),
@@ -961,19 +855,13 @@ mod tests {
             kind: kind.into(),
             domain: "local".into(),
             host: host.into(),
-            txt: txt
-                .iter()
-                .map(|(k, v)| (k.to_string(), v.to_string()))
-                .collect(),
+            txt: txt.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect(),
             ..Default::default()
         }
     }
 
     fn queue(name: &str) -> Dest {
-        Dest {
-            name: name.into(),
-            ..Dest::default()
-        }
+        Dest { name: name.into(), ..Dest::default() }
     }
 
     fn names(q: &Queues) -> Vec<&str> {
@@ -982,10 +870,7 @@ mod tests {
 
     #[test]
     fn a_service_name_becomes_a_queue_name_as_libcups_makes_it() {
-        assert_eq!(
-            queue_name("HP OfficeJet 5200 [A1B2]"),
-            "HP_OfficeJet_5200_A1B2"
-        );
+        assert_eq!(queue_name("HP OfficeJet 5200 [A1B2]"), "HP_OfficeJet_5200_A1B2");
         assert_eq!(queue_name("H\u{e9}-llo.v2"), "H_llo_v2");
         assert_eq!(queue_name("a__b x"), "a_b_x");
         assert_eq!(queue_name(" Lead"), "_Lead");
@@ -1004,47 +889,25 @@ mod tests {
         };
         let jet = "jet.local";
         q.add_driverless(&[
-            found(
-                "Office Jet",
-                "_ipp._tcp",
-                jet,
-                &[("note", "Room 4"), ("uuid", "U1")],
-            ),
-            found(
-                "Office Jet",
-                "_ipps._tcp",
-                jet,
-                &[("uuid", "u1"), ("note", "Room 4")],
-            ),
+            found("Office Jet", "_ipp._tcp", jet, &[("note", "Room 4"), ("uuid", "U1")]),
+            found("Office Jet", "_ipps._tcp", jet, &[("uuid", "u1"), ("note", "Room 4")]),
             found("Attic Laser", "_ipps._tcp", "attic.local", &[]),
             found("hall", "_ipp._tcp", "hall.local", &[]),
             found("Lab", "_ipp._tcp", "lab.local", &[]),
             Service {
                 flags: avahi::LOCAL,
-                ..found(
-                    "Desk",
-                    "_ipp._tcp",
-                    "me.local",
-                    &[("printer-type", "0x809046")],
-                )
+                ..found("Desk", "_ipp._tcp", "me.local", &[("printer-type", "0x809046")])
             },
             found("Plotter", "_pdl-datastream._tcp", "plot.local", &[]),
         ]);
-        assert_eq!(
-            names(&q),
-            ["Hall", "Office_Jet", "PDF"],
-            "Lab is the name of a class"
-        );
+        assert_eq!(names(&q), ["Hall", "Office_Jet", "PDF"], "Lab is the name of a class");
         let jet = &q.list[1];
         assert_eq!(
             (jet.info.as_str(), jet.location.as_str()),
             ("Office Jet on jet.local", "Room 4")
         );
         let made = &q.driverless["Office_Jet"];
-        assert_eq!(
-            made.uri, "dnssd://Office%20Jet._ipps._tcp.local/?uuid=u1",
-            "over IPPS"
-        );
+        assert_eq!(made.uri, "dnssd://Office%20Jet._ipps._tcp.local/?uuid=u1", "over IPPS");
         assert_eq!(made.info, "Office Jet");
         assert_eq!(q.driverless.len(), 1);
     }
@@ -1069,10 +932,7 @@ mod tests {
             "the printer announced over IPP alone stays listed, numbered by its host"
         );
         assert!(uri("Office_Jet_2").contains("._ipps._tcp"));
-        assert!(
-            uri("Lab_2").contains("._ipps._tcp"),
-            "a uuid of its own is another printer"
-        );
+        assert!(uri("Lab_2").contains("._ipps._tcp"), "a uuid of its own is another printer");
     }
 
     #[test]
@@ -1105,14 +965,8 @@ mod tests {
         let group = |uri: &str, state: i32| ipp::Group {
             tag: PRINTER,
             attrs: vec![
-                ipp::Attr {
-                    name: "device-uri".into(),
-                    values: vec![Value::uri(uri)],
-                },
-                ipp::Attr {
-                    name: "printer-state".into(),
-                    values: vec![Value::Enum(state)],
-                },
+                ipp::Attr { name: "device-uri".into(), values: vec![Value::uri(uri)] },
+                ipp::Attr { name: "printer-state".into(), values: vec![Value::Enum(state)] },
             ],
         };
         let jet = "dnssd://Office%20Jet._ipps._tcp.local/?uuid=u1";
@@ -1124,10 +978,7 @@ mod tests {
             Ok(true),
             "case, encoding and a trailing dot name the same printer"
         );
-        let silent = ipp::Group {
-            tag: PRINTER,
-            attrs: Vec::new(),
-        };
+        let silent = ipp::Group { tag: PRINTER, attrs: Vec::new() };
         assert_eq!(
             made_ready(&silent, "Jet", jet),
             Ok(true),
@@ -1151,10 +1002,7 @@ mod tests {
         let stopped = |message: &str| ipp::Group {
             tag: PRINTER,
             attrs: vec![
-                ipp::Attr {
-                    name: "printer-state".into(),
-                    values: vec![Value::Enum(STOPPED)],
-                },
+                ipp::Attr { name: "printer-state".into(), values: vec![Value::Enum(STOPPED)] },
                 ipp::Attr {
                     name: "printer-state-message".into(),
                     values: vec![Value::text(message)],
@@ -1163,27 +1011,14 @@ mod tests {
         };
         assert_eq!(state_message(&stopped("Paused")), "");
         assert_eq!(dest(&stopped("Paused")).status(), "Paused");
-        assert_eq!(
-            dest(&stopped("Out of paper")).status(),
-            "Paused: Out of paper"
-        );
+        assert_eq!(dest(&stopped("Out of paper")).status(), "Paused: Out of paper");
     }
 
     #[test]
     fn a_made_queue_is_named_by_its_printer_uri() {
-        assert_eq!(
-            queue_of("ipp://localhost/printers/Office_Jet").as_deref(),
-            Some("Office_Jet")
-        );
-        assert_eq!(
-            queue_of("ipp://localhost/printers/a%20b").as_deref(),
-            Some("a b")
-        );
-        for bad in [
-            "ipp://localhost/",
-            "ipp://localhost/printers/",
-            "ipp://h/printers/a%2Fb",
-        ] {
+        assert_eq!(queue_of("ipp://localhost/printers/Office_Jet").as_deref(), Some("Office_Jet"));
+        assert_eq!(queue_of("ipp://localhost/printers/a%20b").as_deref(), Some("a b"));
+        for bad in ["ipp://localhost/", "ipp://localhost/printers/", "ipp://h/printers/a%2Fb"] {
             assert_eq!(queue_of(bad), None, "{bad}");
         }
     }

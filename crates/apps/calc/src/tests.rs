@@ -17,10 +17,7 @@ fn key(sym: u32, ch: Option<char>, ctrl: bool) -> Event {
         sym,
         edit: reprisekit::textedit::key_for(sym, ctrl, false, utf8.as_deref()),
         utf8,
-        mods: Mods {
-            ctrl,
-            ..Default::default()
-        },
+        mods: Mods { ctrl, ..Default::default() },
     })
 }
 
@@ -62,10 +59,7 @@ fn a_middle_click_on_the_display_pastes_the_primary_selection() {
         })
     };
     let key = app.form.rect("7").expect("the 7 key");
-    assert!(
-        !app.event(MAIN, middle(key), &mut ctx).paste_primary,
-        "a key takes no paste"
-    );
+    assert!(!app.event(MAIN, middle(key), &mut ctx).paste_primary, "a key takes no paste");
     let display = app.form.rect(calculator::DISPLAY).expect("the display");
     assert!(app.event(MAIN, middle(display), &mut ctx).paste_primary);
     app.event(MAIN, Event::PastedPrimary("42".into()), &mut ctx);
@@ -131,10 +125,7 @@ fn a_window_held_short_draws_every_key_inside_it() {
     ctx.size = (whole.0, whole.1 * 4 / 5);
     assert!(lowest_key(&mut app, &ctx) <= ctx.size.1);
     let (units, base) = (app.form.units(), ctx.base_px());
-    assert!(
-        units.px(base) < 2 * base && units.px(base) > base,
-        "{units:?}"
-    );
+    assert!(units.px(base) < 2 * base && units.px(base) > base, "{units:?}");
     let w = units.size(calculator::client(Mode::Standard, false)).0;
     assert_eq!(app.form.origin.0, (whole.0 - w) / 2);
     app.event(MAIN, Event::Resized, &mut ctx);
@@ -154,10 +145,7 @@ fn help_about_opens_the_about_box_and_esc_closes_it() {
         sym: 0x68,
         edit: None,
         utf8: Some("h".into()),
-        mods: Mods {
-            alt: true,
-            ..Default::default()
-        },
+        mods: Mods { alt: true, ..Default::default() },
     });
     app.event(MAIN, alt_h, &mut ctx);
     app.event(MAIN, key(0x61, Some('a'), false), &mut ctx);
@@ -176,11 +164,7 @@ fn the_view_and_the_history_pane_come_back_at_the_next_start() {
     let path = dir.path().join("reprise").join("calc.toml");
     let (mut app, mut ctx) = (Calculator::new(), test_ctx());
     app.restore(path.clone());
-    assert_eq!(
-        (app.calc.mode, app.history),
-        (Mode::Standard, false),
-        "no file yet"
-    );
+    assert_eq!((app.calc.mode, app.history), (Mode::Standard, false), "no file yet");
     app.command(title::VIEW, row::SCIENTIFIC);
     app.event(MAIN, key(0x68, Some('h'), true), &mut ctx);
     let mut next = Calculator::new();

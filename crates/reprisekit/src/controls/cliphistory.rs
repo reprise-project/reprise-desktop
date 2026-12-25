@@ -132,11 +132,7 @@ impl ClipHistory {
                 .map(|r| (std::iter::once(&r.label).chain(&r.searched)).map(String::as_str));
             crate::fuzzy::rank_any(query, texts)
         };
-        let items = self
-            .shown
-            .iter()
-            .map(|&i| self.rows[i].label.clone())
-            .collect();
+        let items = self.shown.iter().map(|&i| self.rows[i].label.clone()).collect();
         let selected = (!self.shown.is_empty()).then_some(0);
         self.list = ListBox::new(items, selected);
         if self.rows.iter().any(|r| r.image) {
@@ -146,11 +142,7 @@ impl ClipHistory {
     }
 
     fn sync_icons(&mut self) {
-        self.icons = self
-            .shown
-            .iter()
-            .map(|&i| self.rows[i].icon.clone())
-            .collect();
+        self.icons = self.shown.iter().map(|&i| self.rows[i].icon.clone()).collect();
     }
 
     /// An icon that arrived after the popup opened.
@@ -254,8 +246,7 @@ impl ClipHistory {
     /// list moved.
     pub fn drag(&mut self, x: i32, y: i32, cm: &ControlMetrics) -> bool {
         let ll = listbox::layout(&self.list, layout(self, cm).list, cm);
-        self.bar
-            .hover(listbox::hit(&self.list, &ll, x, y).and_then(listbox::Hit::bar));
+        self.bar.hover(listbox::hit(&self.list, &ll, x, y).and_then(listbox::Hit::bar));
         let Some(grab) = self.bar.grab() else {
             return false;
         };
@@ -307,23 +298,9 @@ pub fn layout(m: &ClipHistory, cm: &ControlMetrics) -> Layout {
     let pad = PAD + cm.flyout_border - flyout::EDGE;
     let w = width(cm);
     let field = Rect::new(pad, pad, w - 2 * pad, cm.text.len(FIELD_H));
-    let rows = m
-        .rows
-        .iter()
-        .map(Row::span)
-        .sum::<usize>()
-        .clamp(1, VISIBLE) as i32;
-    let list = Rect::new(
-        pad,
-        field.bottom() + PAD,
-        w - 2 * pad,
-        rows * cm.list_row + 4,
-    );
-    Layout {
-        field,
-        list,
-        height: list.bottom() + pad,
-    }
+    let rows = m.rows.iter().map(Row::span).sum::<usize>().clamp(1, VISIBLE) as i32;
+    let list = Rect::new(pad, field.bottom() + PAD, w - 2 * pad, rows * cm.list_row + 4);
+    Layout { field, list, height: list.bottom() + pad }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -366,32 +343,10 @@ pub fn draw(
     let mut c = Canvas::new((width(&cm) * s) as u32, (lay.height * s) as u32);
     c.set_preedit(preedit.cloned());
     let all = c.bounds();
-    flyout::draw_panel(
-        theme,
-        &mut c,
-        all,
-        cs.button_face,
-        flyout::Backdrop::Blurred,
-    );
-    let inner = draw_edit_field(
-        &mut c,
-        p,
-        lay.field.scaled(s),
-        cs.window,
-        true,
-        Interaction::Idle,
-    );
+    flyout::draw_panel(theme, &mut c, all, cs.button_face, flyout::Backdrop::Blurred);
+    let inner = draw_edit_field(&mut c, p, lay.field.scaled(s), cs.window, true, Interaction::Idle);
     let first = edit_first_visible(text, &m.edit, inner.width, px, 0);
-    draw_edit_text(
-        &mut c,
-        text,
-        &m.edit,
-        inner,
-        px,
-        p,
-        Caret::new(true, caret),
-        first,
-    );
+    draw_edit_text(&mut c, text, &m.edit, inner, px, p, Caret::new(true, caret), first);
     let ll = listbox::layout(&m.list, lay.list, &cm);
     listbox::draw(&mut c, text, p, &m.list, &ll, &m.icons, None, px);
     if m.rows.is_empty() {
@@ -449,9 +404,7 @@ mod tests {
         let mut got = Vec::new();
         for look in [Interface::Classic, Interface::Blue, Interface::Glass] {
             for scale in [1, 2] {
-                let theme = crate::interfaces::theme_for(look)
-                    .with_text_size(200)
-                    .scaled(scale);
+                let theme = crate::interfaces::theme_for(look).with_text_size(200).scaled(scale);
                 let text = TextRenderer::load(&theme.fonts);
                 let c = draw(&theme, &text, &m, true, None);
                 got.push((format!("{look:?}@{scale}"), crate::pins::fnv(&c)));
@@ -465,27 +418,14 @@ mod tests {
         let text = TextRenderer::load(&FontConfig::default());
         let m = ClipHistory::new(rows(&["newest", "older"]));
         let mut t = crate::access::Tree::window("", (W, 200));
-        let focus = access(
-            &m,
-            &text,
-            11,
-            &mut t,
-            crate::access::ROOT,
-            &ControlMetrics::CLASSIC,
-        );
+        let focus = access(&m, &text, 11, &mut t, crate::access::ROOT, &ControlMetrics::CLASSIC);
         assert_eq!(t.get(focus).unwrap().label(), Some("newest"));
         let list = t.find(crate::access::accesskit::Role::ListBox, "Clipboard items");
         assert!(list.is_some(), "a reader hears the list's name");
         let empty = ClipHistory::new(Vec::new());
         let mut t = crate::access::Tree::window("", (W, 200));
-        let focus = access(
-            &empty,
-            &text,
-            11,
-            &mut t,
-            crate::access::ROOT,
-            &ControlMetrics::CLASSIC,
-        );
+        let focus =
+            access(&empty, &text, 11, &mut t, crate::access::ROOT, &ControlMetrics::CLASSIC);
         assert_eq!(
             t.get(focus).unwrap().role(),
             crate::access::accesskit::Role::TextInput,
@@ -493,8 +433,7 @@ mod tests {
         );
         assert_eq!(t.get(focus).unwrap().label(), Some(filter().as_str()));
         assert!(
-            t.nodes()
-                .any(|(_, n)| n.value() == Some(super::empty().as_str())),
+            t.nodes().any(|(_, n)| n.value() == Some(super::empty().as_str())),
             "the empty history's label is there"
         );
     }
@@ -615,37 +554,16 @@ mod tests {
         let refs: Vec<&str> = labels.iter().map(String::as_str).collect();
         let mut m = ClipHistory::new(rows(&refs));
         let lay = layout(&m, &ControlMetrics::CLASSIC);
+        assert_eq!(hit(&m, 40, lay.list.y + 2 + 3, &ControlMetrics::CLASSIC), Hit::Row(0));
         assert_eq!(
-            hit(&m, 40, lay.list.y + 2 + 3, &ControlMetrics::CLASSIC),
-            Hit::Row(0)
-        );
-        assert_eq!(
-            hit(
-                &m,
-                40,
-                lay.list.y + 2 + listbox::ROW_H + 3,
-                &ControlMetrics::CLASSIC
-            ),
+            hit(&m, 40, lay.list.y + 2 + listbox::ROW_H + 3, &ControlMetrics::CLASSIC),
             Hit::Row(1)
         );
-        assert_eq!(
-            hit(&m, 40, lay.field.y + 5, &ControlMetrics::CLASSIC),
-            Hit::Field
-        );
+        assert_eq!(hit(&m, 40, lay.field.y + 5, &ControlMetrics::CLASSIC), Hit::Field);
         assert_eq!(hit(&m, 1, 1, &ControlMetrics::CLASSIC), Hit::Panel);
-        let arrow = hit(
-            &m,
-            lay.list.right() - 6,
-            lay.list.y + 5,
-            &ControlMetrics::CLASSIC,
-        );
+        let arrow = hit(&m, lay.list.right() - 6, lay.list.y + 5, &ControlMetrics::CLASSIC);
         assert_eq!(arrow, Hit::Bar(BarHit::Back));
-        let down = hit(
-            &m,
-            lay.list.right() - 6,
-            lay.list.bottom() - 5,
-            &ControlMetrics::CLASSIC,
-        );
+        let down = hit(&m, lay.list.right() - 6, lay.list.bottom() - 5, &ControlMetrics::CLASSIC);
         assert_eq!(down, Hit::Bar(BarHit::Forward));
         assert_eq!(m.click(down), Event::None);
         assert_eq!(m.list.top, 1);
@@ -667,10 +585,7 @@ mod tests {
         assert!(matches!(press, Hit::Bar(BarHit::Thumb(_))), "{press:?}");
         assert_eq!(m.click(press), Event::None);
         assert!(m.holding());
-        assert!(
-            m.drag(x - 300, sb.bottom() + 40, &cm),
-            "off the bar it still steers"
-        );
+        assert!(m.drag(x - 300, sb.bottom() + 40, &cm), "off the bar it still steers");
         assert_eq!(m.list.top, 25 - VISIBLE, "the last row shows");
         assert!(m.release());
         assert!(!m.drag(x, y, &cm), "released: the list stays");
@@ -713,15 +628,7 @@ mod tests {
 
     #[test]
     fn an_image_row_is_three_rows_high_and_page_down_counts_its_height() {
-        let mut r = rows(&[
-            "a",
-            "Image, 800x600",
-            "b",
-            "Image, 1920x1080",
-            "c",
-            "d",
-            "e",
-        ]);
+        let mut r = rows(&["a", "Image, 800x600", "b", "Image, 1920x1080", "c", "d", "e"]);
         r[1].image = true;
         r[3].image = true;
         let mut m = ClipHistory::new(r);
@@ -734,11 +641,7 @@ mod tests {
         m.key(Key::PageDown);
         assert_eq!(m.selected(), Some(105), "d's top is 9 rows under a's");
         typed(&mut m, "Image");
-        assert_eq!(
-            m.list.spans,
-            [IMAGE_SPAN, IMAGE_SPAN],
-            "a filter keeps each row's height"
-        );
+        assert_eq!(m.list.spans, [IMAGE_SPAN, IMAGE_SPAN], "a filter keeps each row's height");
         let three = ClipHistory::new(rows(&["a", "b", "c"]));
         assert!(three.list.spans.is_empty());
     }
@@ -758,24 +661,15 @@ mod tests {
         assert_eq!(one.list, Rect::new(4, 29, 352, 17 + 4));
         assert_eq!(one.height, 29 + 21 + 4);
         let three = ClipHistory::new(rows(&["a", "b", "c"]));
-        assert_eq!(
-            layout(&three, &ControlMetrics::CLASSIC).list.height,
-            3 * 17 + 4
-        );
+        assert_eq!(layout(&three, &ControlMetrics::CLASSIC).list.height, 3 * 17 + 4);
         assert_eq!(layout(&three, &ControlMetrics::CLASSIC).height, 88);
         let many: Vec<String> = (0..25).map(|i| i.to_string()).collect();
         let refs: Vec<&str> = many.iter().map(String::as_str).collect();
         let mut m = ClipHistory::new(rows(&refs));
-        assert_eq!(
-            layout(&m, &ControlMetrics::CLASSIC).list.height,
-            10 * 17 + 4
-        );
+        assert_eq!(layout(&m, &ControlMetrics::CLASSIC).list.height, 10 * 17 + 4);
         typed(&mut m, "24");
         assert_eq!(m.list.items.len(), 1);
-        assert_eq!(
-            layout(&m, &ControlMetrics::CLASSIC).list.height,
-            10 * 17 + 4
-        );
+        assert_eq!(layout(&m, &ControlMetrics::CLASSIC).list.height, 10 * 17 + 4);
     }
 
     #[test]
@@ -800,10 +694,7 @@ mod tests {
         assert_eq!(c.get(4, 29), cs.button_shadow.argb());
         assert_eq!(c.get(26, 31 + 2), cs.hilight.argb());
         assert_eq!(c.get(26, 31 + 17 + 2), cs.window.argb());
-        assert_eq!(
-            c.get(9 + 8, 31 + 17 + 8),
-            crate::theme::Color::rgb(0, 128, 0).argb()
-        );
+        assert_eq!(c.get(9 + 8, 31 + 17 + 8), crate::theme::Color::rgb(0, 128, 0).argb());
     }
 
     #[test]

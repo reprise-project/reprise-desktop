@@ -270,10 +270,7 @@ fn listed(
         Ok(live) => live,
         Err(e) => return Some(Err(e)),
     };
-    let own = |f: &PathBuf| {
-        f.file_name()
-            .is_some_and(|name| !beside.live.contains(name))
-    };
+    let own = |f: &PathBuf| f.file_name().is_some_and(|name| !beside.live.contains(name));
     pictures.extend(films.into_iter().filter(own));
     pictures.sort();
     Some(Ok((pictures, beside)))
@@ -306,11 +303,7 @@ pub(crate) fn folders(
             return None;
         }
         match listed(&dir, LIST_WITHIN, Some(of), Unread::Alone, globs, stop)? {
-            Ok((pictures, beside)) => out.push(Folder {
-                dir,
-                pictures,
-                beside,
-            }),
+            Ok((pictures, beside)) => out.push(Folder { dir, pictures, beside }),
             Err(e) => return Some(Err((dir, e))),
         }
     }
@@ -336,10 +329,7 @@ fn read(
     if let Some(picked) = &picked {
         let picked: HashSet<&OsStr> = picked.iter().filter_map(|(p, _)| p.file_name()).collect();
         let files = beside.files.iter();
-        beside.unpicked = files
-            .filter(|f| !picked.contains(f.as_os_str()))
-            .cloned()
-            .collect();
+        beside.unpicked = files.filter(|f| !picked.contains(f.as_os_str())).cloned().collect();
     }
     let mut files: Vec<PathBuf> = match picked {
         Some(picked) => (picked.into_iter())
@@ -364,8 +354,7 @@ fn read(
     let downloads = bydate::downloads(&beside);
     for p in &mut photos {
         let name = p.path.file_name();
-        p.taken
-            .take_if(|_| name.is_some_and(|name| downloads.contains_key(name)));
+        p.taken.take_if(|_| name.is_some_and(|name| downloads.contains_key(name)));
     }
     for name in bydate::folder_names(&photos) {
         let at = dir.join(&name);
@@ -386,12 +375,8 @@ fn clashes(dir: &Path, moves: &[Move]) -> Vec<Option<Found>> {
         if std::fs::symlink_metadata(dir.join(sub)).is_err() {
             continue;
         }
-        let at: Vec<usize> = (0..moves.len())
-            .filter(|&i| moves[i].folder == sub)
-            .collect();
-        let items = at
-            .iter()
-            .map(|&i| (moves[i].path.as_path(), DropOp::Move, false));
+        let at: Vec<usize> = (0..moves.len()).filter(|&i| moves[i].folder == sub).collect();
+        let items = at.iter().map(|&i| (moves[i].path.as_path(), DropOp::Move, false));
         for (&i, found) in at.iter().zip(replace::clashes(items, &dir.join(sub))) {
             out[i] = found;
         }
@@ -571,21 +556,15 @@ impl Explorer {
                 let (choice, dir) = (sortbox::choice(&s.form), s.dir.clone());
                 let kept = &mut self.settings;
                 let mut now = (choice.by_month, !choice.along, choice.changed);
-                let last = (
-                    kept.sort_photos_by_month,
-                    kept.sort_photos_alone,
-                    kept.sort_photos_by_change,
-                );
+                let last =
+                    (kept.sort_photos_by_month, kept.sort_photos_alone, kept.sort_photos_by_change);
                 // Without photos there was no other date to choose.
                 if !s.photos {
                     now.2 = last.2;
                 }
                 self.settings_dirty |= now != last;
-                (
-                    kept.sort_photos_by_month,
-                    kept.sort_photos_alone,
-                    kept.sort_photos_by_change,
-                ) = now;
+                (kept.sort_photos_by_month, kept.sort_photos_alone, kept.sort_photos_by_change) =
+                    now;
                 self.take_up();
                 let at = dir.clone();
                 let check = move || -> JobDone {
@@ -697,11 +676,8 @@ pub(crate) mod tests {
         file.set_modified(when).unwrap();
     }
 
-    const BY_YEAR: sortbox::Choice = sortbox::Choice {
-        changed: false,
-        by_month: false,
-        along: true,
-    };
+    const BY_YEAR: sortbox::Choice =
+        sortbox::Choice { changed: false, by_month: false, along: true };
 
     /// The dialog's form set to `choice`, as clicks on `id` leave it.
     fn choose(ex: &mut Explorer, choice: sortbox::Choice, id: &'static str, ctx: &mut Ctx) {
@@ -728,9 +704,8 @@ pub(crate) mod tests {
     }
 
     fn pick(ex: &mut Explorer, names: &[&str]) {
-        ex.sv.selection.set = (0..ex.items.len())
-            .filter(|&i| names.contains(&ex.items[i].name.as_str()))
-            .collect();
+        ex.sv.selection.set =
+            (0..ex.items.len()).filter(|&i| names.contains(&ex.items[i].name.as_str())).collect();
     }
 
     /// The dialog's rows once `cmd` has read the photos' dates; it is cancelled then.
@@ -771,14 +746,7 @@ pub(crate) mod tests {
     }
 
     const UNDATED: &str = "undated.jpg: no date, stays";
-    const BEFORE: [&str; 6] = [
-        "a.jpg",
-        "b.jpg",
-        "c.jpg",
-        "link.jpg",
-        "notes.txt",
-        "undated.jpg",
-    ];
+    const BEFORE: [&str; 6] = ["a.jpg", "b.jpg", "c.jpg", "link.jpg", "notes.txt", "undated.jpg"];
 
     #[test]
     fn the_folders_photos_move_into_a_folder_a_month_and_one_undo_takes_folders_and_moves_back() {
@@ -786,42 +754,20 @@ pub(crate) mod tests {
         let (t, mut ex) = folder(&mut ctx);
         assert!(ex.offers_sort_photos_here());
         ex.run(Command::SortPhotosHere, &mut ctx);
-        wake_until(&mut ex, &mut ctx, |ex| {
-            shown(ex).is_some_and(|r| !r.is_empty())
-        });
-        assert_eq!(
-            shown(&ex).unwrap(),
-            ["2023: 1 file", "2024: 2 files", UNDATED]
-        );
-        let by_month = sortbox::Choice {
-            by_month: true,
-            ..BY_YEAR
-        };
+        wake_until(&mut ex, &mut ctx, |ex| shown(ex).is_some_and(|r| !r.is_empty()));
+        assert_eq!(shown(&ex).unwrap(), ["2023: 1 file", "2024: 2 files", UNDATED]);
+        let by_month = sortbox::Choice { by_month: true, ..BY_YEAR };
         choose(&mut ex, by_month, sortbox::MONTH, &mut ctx);
         assert_eq!(
             shown(&ex).unwrap(),
-            [
-                "2023-01: 1 file",
-                "2024-07: 1 file",
-                "2024-12: 1 file",
-                UNDATED
-            ]
+            ["2023-01: 1 file", "2024-07: 1 file", "2024-12: 1 file", UNDATED]
         );
         assert_eq!(listed(t.path()), BEFORE, "nothing moves before Sort");
         ex.dialog_outcome(form::Event::Default, &mut ctx);
-        wake_until(&mut ex, &mut ctx, |ex| {
-            ex.undo == Some(reprisefs::undo::Label::Sort)
-        });
+        wake_until(&mut ex, &mut ctx, |ex| ex.undo == Some(reprisefs::undo::Label::Sort));
         assert_eq!(
             listed(t.path()),
-            [
-                "2023-01",
-                "2024-07",
-                "2024-12",
-                "link.jpg",
-                "notes.txt",
-                "undated.jpg"
-            ]
+            ["2023-01", "2024-07", "2024-12", "link.jpg", "notes.txt", "undated.jpg"]
         );
         assert_eq!(listed(&t.path().join("2024-12")), ["b.jpg"]);
         std::fs::write(t.path().join("2024-07/kept.txt"), "kept").unwrap();
@@ -842,9 +788,7 @@ pub(crate) mod tests {
             std::fs::write(at(n), "").unwrap();
             std::fs::write(at(n).with_extension("mov"), film(1_600_000_000, 3)).unwrap();
         }
-        let globs = Arc::new(MimeDb::parse([
-            "50:image/jpeg:*.jpg\n50:video/quicktime:*.mov\n",
-        ]));
+        let globs = Arc::new(MimeDb::parse(["50:image/jpeg:*.jpg\n50:video/quicktime:*.mov\n"]));
         let picked = [at("a.jpg"), at("b.jpg.xmp")];
         let of = stems(picked.iter().map(PathBuf::as_path));
         let stop = Arc::new(AtomicBool::new(false));
@@ -897,37 +841,24 @@ pub(crate) mod tests {
         pick(&mut ex, &["a.jpg", "b.jpg"]);
         assert!(ex.offers_sort_photos());
         ex.run(Command::SortPhotos, &mut ctx);
-        wake_until(&mut ex, &mut ctx, |ex| {
-            shown(ex).is_some_and(|r| !r.is_empty())
-        });
+        wake_until(&mut ex, &mut ctx, |ex| shown(ex).is_some_and(|r| !r.is_empty()));
         assert_eq!(shown(&ex).unwrap(), ["2024: 2 files"], "the picked ones");
         ex.dialog_outcome(form::Event::Default, &mut ctx);
-        wake_until(&mut ex, &mut ctx, |ex| {
-            matches!(ex.dialog(), Some(Dialog::Replace(_)))
-        });
+        wake_until(&mut ex, &mut ctx, |ex| matches!(ex.dialog(), Some(Dialog::Replace(_))));
         let Some(Dialog::Replace(ask)) = ex.dialog() else {
             unreachable!("waited for above");
         };
         assert_eq!(ask.fields.folder.as_deref(), Some("2024"));
-        assert!(
-            t.path().join("a.jpg").exists(),
-            "nothing moves before the answer"
-        );
+        assert!(t.path().join("a.jpg").exists(), "nothing moves before the answer");
         ex.dialog_outcome(form::Event::Pressed(replacebox::KEEP_BOTH), &mut ctx);
-        wake_until(&mut ex, &mut ctx, |ex| {
-            ex.undo == Some(reprisefs::undo::Label::Sort)
-        });
+        wake_until(&mut ex, &mut ctx, |ex| ex.undo == Some(reprisefs::undo::Label::Sort));
         let names = listed(&t.path().join("2024"));
         assert_eq!(names, ["a.jpg", "b (2).jpg", "b.jpg"]);
         let there = std::fs::read(t.path().join("2024/b.jpg")).unwrap();
         assert_eq!(there, b"other");
         ex.run(Command::Undo, &mut ctx);
         wake_until(&mut ex, &mut ctx, |ex| ex.undo.is_none() && !ex.busy());
-        assert_eq!(
-            listed(&t.path().join("2024")),
-            ["b.jpg"],
-            "a folder there before stays"
-        );
+        assert_eq!(listed(&t.path().join("2024")), ["b.jpg"], "a folder there before stays");
     }
 
     #[test]
@@ -938,14 +869,9 @@ pub(crate) mod tests {
             ex.focus = focus;
             pick(&mut ex, names);
             let offered = ex.offers_sort_photos();
-            (
-                offered,
-                sorted_by(&mut ex, Command::SortPhotosHere, &mut ctx),
-            )
+            (offered, sorted_by(&mut ex, Command::SortPhotosHere, &mut ctx))
         };
-        let all = ["2023: 1 file", "2024: 2 files", UNDATED]
-            .map(String::from)
-            .to_vec();
+        let all = ["2023: 1 file", "2024: 2 files", UNDATED].map(String::from).to_vec();
         let (view, tree) = (crate::Focus::View, crate::Focus::Tree);
         let mixed = ["b.jpg", "link.jpg", "notes.txt"];
         assert_eq!(sorted(&mixed, view), (true, vec!["2024: 1 file".into()]));
@@ -962,9 +888,7 @@ pub(crate) mod tests {
             for _ in ["being read", "read"] {
                 let all = "All photos and films of this folder go into these &folders:";
                 assert_eq!(says(&ex, all), whole, "{picked:?}");
-                wake_until(&mut ex, &mut ctx, |ex| {
-                    shown(ex).is_some_and(|r| !r.is_empty())
-                });
+                wake_until(&mut ex, &mut ctx, |ex| shown(ex).is_some_and(|r| !r.is_empty()));
             }
             ex.dialog_outcome(form::Event::Cancel, &mut ctx);
         }
@@ -983,9 +907,7 @@ pub(crate) mod tests {
         for picked in [&["a.pdf", "b.pdf", "c.mkv.part", "mail.desktop"][..], &[]] {
             pick(&mut ex, picked);
             ex.run(Command::SortPhotosHere, &mut ctx);
-            wake_until(&mut ex, &mut ctx, |ex| {
-                shown(ex).is_some_and(|r| !r.is_empty())
-            });
+            wake_until(&mut ex, &mut ctx, |ex| shown(ex).is_some_and(|r| !r.is_empty()));
             assert_eq!(shown(&ex).unwrap(), ["2020: 2 files"], "{picked:?}");
             assert!(says(&ex, "1 download is not finished. It stays."));
             ex.dialog_outcome(form::Event::Cancel, &mut ctx);
@@ -1003,10 +925,7 @@ pub(crate) mod tests {
         let mut ex = opened(t.path(), &mut ctx);
         assert_eq!(
             sorted_by(&mut ex, Command::SortPhotosHere, &mut ctx),
-            [
-                "2022: 1 file".to_string(),
-                format!("{name}: no date, stays")
-            ]
+            ["2022: 1 file".to_string(), format!("{name}: no date, stays")]
         );
     }
 
@@ -1049,10 +968,7 @@ pub(crate) mod tests {
         ex.roots.pictures = vec![t.path().into()];
         pick(&mut ex, &["Holiday"]);
         assert!(ex.offers_sort_photos() && ex.offers_sort_photos_here());
-        assert_eq!(
-            sorted_by(&mut ex, Command::SortPhotos, &mut ctx),
-            ["2022: 1 file"]
-        );
+        assert_eq!(sorted_by(&mut ex, Command::SortPhotos, &mut ctx), ["2022: 1 file"]);
         assert_eq!(
             sorted_by(&mut ex, Command::SortPhotosHere, &mut ctx),
             ["2023: 1 file", "2024: 2 files", UNDATED]
@@ -1100,18 +1016,12 @@ pub(crate) mod tests {
         let (_t, mut ex) = folder(&mut ctx);
         let mut by_month_then = |out| {
             ex.run(Command::SortPhotosHere, &mut ctx);
-            wake_until(&mut ex, &mut ctx, |ex| {
-                shown(ex).is_some_and(|r| !r.is_empty())
-            });
+            wake_until(&mut ex, &mut ctx, |ex| shown(ex).is_some_and(|r| !r.is_empty()));
             let Some(Dialog::SortPhotos(s)) = ex.dialogs.up_mut() else {
                 panic!("the dialog is up");
             };
             let opened = sortbox::choice(&s.form);
-            let choice = sortbox::Choice {
-                by_month: true,
-                along: false,
-                ..BY_YEAR
-            };
+            let choice = sortbox::Choice { by_month: true, along: false, ..BY_YEAR };
             s.form = sortbox::form(choice, true);
             ex.dialog_outcome(out, &mut ctx);
             wake_until(&mut ex, &mut ctx, |ex| !ex.busy());
@@ -1144,20 +1054,13 @@ pub(crate) mod tests {
         let mut ex = opened(t.path(), &mut ctx);
         assert!(ex.offers_sort_files_here() && !ex.offers_sort_photos_here());
         ex.run(Command::SortPhotosHere, &mut ctx);
-        wake_until(&mut ex, &mut ctx, |ex| {
-            shown(ex).is_some_and(|r| !r.is_empty())
-        });
+        wake_until(&mut ex, &mut ctx, |ex| shown(ex).is_some_and(|r| !r.is_empty()));
         assert_eq!(shown(&ex).unwrap(), ["2020: 2 files", "2021: 1 file"]);
         let all = "All files of this folder go into these &folders:";
         assert!(says(&ex, all) && says(&ex, "1 file goes along with the one it belongs to."));
         ex.dialog_outcome(form::Event::Default, &mut ctx);
-        wake_until(&mut ex, &mut ctx, |ex| {
-            ex.undo == Some(reprisefs::undo::Label::Sort)
-        });
-        assert_eq!(
-            listed(t.path()),
-            [".b.pdf", "2020", "2021", "link.pdf", "mail.desktop"]
-        );
+        wake_until(&mut ex, &mut ctx, |ex| ex.undo == Some(reprisefs::undo::Label::Sort));
+        assert_eq!(listed(t.path()), [".b.pdf", "2020", "2021", "link.pdf", "mail.desktop"]);
         assert_eq!(listed(&t.path().join("2020")), ["a.pdf", "a.xmp"]);
         assert!(!ex.settings_dirty, "a folder of photos opens as before");
         ex.run(Command::Undo, &mut ctx);
@@ -1179,10 +1082,7 @@ pub(crate) mod tests {
         wake_until(&mut ex, &mut ctx, filled);
         let taken = ["2023: 1 file", "2024: 3 files", UNDATED];
         assert_eq!(shown(&ex).unwrap(), taken);
-        let by_change = sortbox::Choice {
-            changed: true,
-            ..BY_YEAR
-        };
+        let by_change = sortbox::Choice { changed: true, ..BY_YEAR };
         choose(&mut ex, by_change, sortbox::CHANGED, &mut ctx);
         assert_eq!(shown(&ex).unwrap(), [""; 0], "being read");
         ex.dialog_outcome(form::Event::Default, &mut ctx);
@@ -1193,9 +1093,7 @@ pub(crate) mod tests {
         assert_eq!(shown(&ex).unwrap(), taken, "read before");
         choose(&mut ex, by_change, sortbox::CHANGED, &mut ctx);
         ex.dialog_outcome(form::Event::Default, &mut ctx);
-        wake_until(&mut ex, &mut ctx, |ex| {
-            ex.undo == Some(reprisefs::undo::Label::Sort)
-        });
+        wake_until(&mut ex, &mut ctx, |ex| ex.undo == Some(reprisefs::undo::Label::Sort));
         assert_eq!(listed(t.path()), ["2021", "2022", "link.jpg"]);
         assert!(ex.settings.sort_photos_by_change);
     }
@@ -1209,17 +1107,10 @@ pub(crate) mod tests {
             std::fs::write(t.path().join(edits), "edits").unwrap();
         }
         ex.run(Command::SortPhotosHere, &mut ctx);
-        wake_until(&mut ex, &mut ctx, |ex| {
-            shown(ex).is_some_and(|r| !r.is_empty())
-        });
-        assert_eq!(
-            shown(&ex).unwrap(),
-            ["2023: 2 files", "2024: 2 stay, name in use", UNDATED]
-        );
+        wake_until(&mut ex, &mut ctx, |ex| shown(ex).is_some_and(|r| !r.is_empty()));
+        assert_eq!(shown(&ex).unwrap(), ["2023: 2 files", "2024: 2 stay, name in use", UNDATED]);
         ex.dialog_outcome(form::Event::Default, &mut ctx);
-        wake_until(&mut ex, &mut ctx, |ex| {
-            ex.undo == Some(reprisefs::undo::Label::Sort)
-        });
+        wake_until(&mut ex, &mut ctx, |ex| ex.undo == Some(reprisefs::undo::Label::Sort));
         assert_eq!(listed(&t.path().join("2023")), ["c.jpg", "c.xmp"]);
         assert!(t.path().join("a.jpg").exists() && t.path().join("a.xmp").exists());
     }
@@ -1302,11 +1193,9 @@ pub(crate) mod tests {
         [before, after]: [&BTreeMap<String, Vec<u8>>; 2],
         ctx: &mut Ctx,
     ) {
-        for (cmd, want) in [
-            (Command::Undo, before),
-            (Command::Redo, after),
-            (Command::Undo, before),
-        ] {
+        for (cmd, want) in
+            [(Command::Undo, before), (Command::Redo, after), (Command::Undo, before)]
+        {
             ex.run(cmd.clone(), ctx);
             wake_until(ex, ctx, |ex| !ex.busy());
             assert!(ex.dialog().is_none(), "{cmd:?}");
@@ -1320,21 +1209,9 @@ pub(crate) mod tests {
         let edited = ["a.jpg", "a.jpg.xmp", "a.nef", "a.nef.xmp"];
         for (files, taken, asks, number, alone) in [
             // Only the raw file's name is taken: `DSC_1.jpg` is another.
-            (
-                &raw[..],
-                &["DSC_1.jpg", "DSC_1.NEF"][..],
-                ("DSC_1.NEF", (1, 0)),
-                ("DSC_1", 2),
-                None,
-            ),
+            (&raw[..], &["DSC_1.jpg", "DSC_1.NEF"][..], ("DSC_1.NEF", (1, 0)), ("DSC_1", 2), None),
             // 2 is free for the photo alone.
-            (
-                &edited,
-                &["a.jpg", "a (2).nef"],
-                ("a.jpg", (3, 0)),
-                ("a", 3),
-                None,
-            ),
+            (&edited, &["a.jpg", "a (2).nef"], ("a.jpg", (3, 0)), ("a", 3), None),
             // Two photos with one raw file: it goes with the first.
             (
                 &["a.jpg", "a.nef", "a.png"],
@@ -1370,10 +1247,9 @@ pub(crate) mod tests {
     fn skip_and_yes_are_for_a_photo_and_its_files_alike() {
         let _turn = reprisebus::mutex::lock(&crate::tests::TRASH_ENV);
         let files = ["DSC_1.JPG", "DSC_1.NEF", "b.jpg", "b.xmp"];
-        for (button, moved) in [
-            (replacebox::NO, &["b.jpg", "b.xmp"][..]),
-            (replacebox::YES, &files),
-        ] {
+        for (button, moved) in
+            [(replacebox::NO, &["b.jpg", "b.xmp"][..]), (replacebox::YES, &files)]
+        {
             let mut ctx = test_ctx();
             let (t, mut ex) = sorted((&files, &["DSC_1.jpg", "DSC_1.NEF"], &[]), &mut ctx);
             assert_eq!(question(&ex), Some(("DSC_1.NEF".into(), (1, 0))));
@@ -1445,9 +1321,7 @@ pub(crate) mod tests {
                 ex.dialog_outcome(form::Event::Pressed(replacebox::YES), &mut ctx);
                 assert_eq!(question(&ex).is_none(), late, "{next}");
                 drop(shut);
-                wake_until(&mut ex, &mut ctx, |ex| {
-                    question(ex).is_some_and(|q| q.0 == next)
-                });
+                wake_until(&mut ex, &mut ctx, |ex| question(ex).is_some_and(|q| q.0 == next));
                 focused.push(match ex.dialog() {
                     Some(Dialog::Replace(r)) => r.focus,
                     _ => None,
@@ -1463,17 +1337,8 @@ pub(crate) mod tests {
 
     #[test]
     fn a_photo_skipped_as_the_same_has_its_missing_files_put_beside_the_one_there() {
-        let files = [
-            "a.jpg",
-            "b.jpg",
-            "b.nef",
-            "b.nef.xmp",
-            "c.jpg",
-            "c.nef",
-            "d.jpg",
-            "d.nef",
-            "d.xmp",
-        ];
+        let files =
+            ["a.jpg", "b.jpg", "b.nef", "b.nef.xmp", "c.jpg", "c.nef", "d.jpg", "d.nef", "d.xmp"];
         let there = ["b.jpg", "c.jpg", "c.nef", "d.nef"];
         let mut ctx = test_ctx();
         let taken = [&["a.jpg"][..], &there].concat();
@@ -1484,9 +1349,7 @@ pub(crate) mod tests {
         let before = held(t.path());
         ex.dialog_outcome(form::Event::Changed(replacebox::SAME), &mut ctx);
         ex.dialog_outcome(form::Event::Pressed(replacebox::NO), &mut ctx);
-        wake_until(&mut ex, &mut ctx, |ex| {
-            matches!(ex.dialog(), Some(Dialog::Message { .. }))
-        });
+        wake_until(&mut ex, &mut ctx, |ex| matches!(ex.dialog(), Some(Dialog::Message { .. })));
         let Some(Dialog::Message { title, text, .. }) = ex.dialog() else {
             panic!("a box");
         };
@@ -1525,9 +1388,7 @@ pub(crate) mod tests {
         let before = listed(t.path());
         let mut ex = opened(t.path(), &mut ctx);
         ex.run(Command::SortPhotosHere, &mut ctx);
-        wake_until(&mut ex, &mut ctx, |ex| {
-            shown(ex).is_some_and(|r| !r.is_empty())
-        });
+        wake_until(&mut ex, &mut ctx, |ex| shown(ex).is_some_and(|r| !r.is_empty()));
         ex.dialog_outcome(form::Event::Default, &mut ctx);
         wake_until(&mut ex, &mut ctx, |ex| ex.undo.is_some() && !ex.busy());
         assert_eq!(listed(t.path()), ["2024", "b.MOV"]);
@@ -1549,17 +1410,11 @@ pub(crate) mod tests {
         let mut ex = opened(t.path(), &mut ctx);
         ex.globs = Arc::new(MimeDb::parse(["50:image/jpeg:*.jpg\n50:video/mp4:*.mp4\n"]));
         ex.run(Command::SortPhotosHere, &mut ctx);
-        wake_until(&mut ex, &mut ctx, |ex| {
-            shown(ex).is_some_and(|r| !r.is_empty())
-        });
+        wake_until(&mut ex, &mut ctx, |ex| shown(ex).is_some_and(|r| !r.is_empty()));
         assert_eq!(shown(&ex).unwrap(), ["2020: 1 file", "2023: 2 files"]);
-        let Some(Dialog::SortPhotos(s)) = ex.dialog() else {
-            unreachable!()
-        };
+        let Some(Dialog::SortPhotos(s)) = ex.dialog() else { unreachable!() };
         let list = s.form.items.iter().find(|i| i.id == sortbox::FOLDERS);
-        let Some(Control::ListBox { list, .. }) = list.map(|i| &i.control) else {
-            unreachable!()
-        };
+        let Some(Control::ListBox { list, .. }) = list.map(|i| &i.control) else { unreachable!() };
         let tip = "2023\nDate from the name: IMG-20230501-WA0001.jpg";
         assert_eq!(list.tips, ["", tip]);
         ex.dialog_outcome(form::Event::Default, &mut ctx);
@@ -1576,10 +1431,7 @@ pub(crate) mod tests {
         assert!(ex.dialog().is_none());
         let after = held(t.path());
         let names: Vec<_> = after.keys().map(String::as_str).collect();
-        assert_eq!(
-            names,
-            ["2024/a.jpg", "2024/a.nef", "2024/a.nef.xmp", "b.jpg"]
-        );
+        assert_eq!(names, ["2024/a.jpg", "2024/a.nef", "2024/a.nef.xmp", "b.jpg"]);
         let mut before = after.clone();
         for n in &files[..3] {
             let bytes = before.remove(&format!("2024/{n}")).unwrap();
@@ -1615,11 +1467,7 @@ pub(crate) mod tests {
                  files it belongs with, because a name was taken in the meantime.",
             ),
             (
-                vec![
-                    renamed(1, "a (2).nef"),
-                    renamed(2, "a (2).nef.xmp"),
-                    PutEvent::Finished,
-                ],
+                vec![renamed(1, "a (2).nef"), renamed(2, "a (2).nef.xmp"), PutEvent::Finished],
                 "2 files were moved, but their names are no longer those of the files they belong \
                  with, because names were taken in the meantime\n{dir}/2024/a (2).nef\n{dir}/2024/a (2).nef.xmp",
             ),
@@ -1631,10 +1479,7 @@ pub(crate) mod tests {
                 folder: "2024".into(),
                 with: (n != "a.jpg").then(|| t.path().join("a.jpg")),
             });
-            let found = Clashes {
-                found: vec![None; 4],
-                ..Clashes::default()
-            };
+            let found = Clashes { found: vec![None; 4], ..Clashes::default() };
             ex.sort_photos(t.path().into(), moves.into(), found, &mut ctx);
             ex.put.as_mut().unwrap().job = PutJob::replaying(4, events);
             wake_until(&mut ex, &mut ctx, |ex| ex.dialog().is_some());
@@ -1688,9 +1533,7 @@ pub(crate) mod tests {
         let mut ctx = test_ctx();
         let (t, mut ex) = folder(&mut ctx);
         ex.run(Command::SortPhotosHere, &mut ctx);
-        wake_until(&mut ex, &mut ctx, |ex| {
-            shown(ex).is_some_and(|r| !r.is_empty())
-        });
+        wake_until(&mut ex, &mut ctx, |ex| shown(ex).is_some_and(|r| !r.is_empty()));
         let gate = Arc::new(std::sync::RwLock::new(()));
         let shut = gate.write().unwrap();
         ex.held = Some(gate.clone());
@@ -1726,10 +1569,7 @@ pub(crate) mod tests {
         let id = |p: &Path| reprisefs::undo::file_id(p);
         let events = vec![
             PutEvent::Finished,
-            PutEvent::Made {
-                sub: "2022".into(),
-                id: id(&sub).unwrap(),
-            },
+            PutEvent::Made { sub: "2022".into(), id: id(&sub).unwrap() },
             PutEvent::Landed {
                 index: 0,
                 landed: "2022/late.jpg".into(),
@@ -1745,9 +1585,7 @@ pub(crate) mod tests {
         ];
         ex.put.as_mut().unwrap().job = PutJob::replaying(1, events);
         ex.poll_put(&mut ctx);
-        wake_until(&mut ex, &mut ctx, |ex| {
-            ex.undo == Some(reprisefs::undo::Label::Sort)
-        });
+        wake_until(&mut ex, &mut ctx, |ex| ex.undo == Some(reprisefs::undo::Label::Sort));
         ex.take_up();
         ex.run(Command::Undo, &mut ctx);
         wake_until(&mut ex, &mut ctx, |ex| ex.undo.is_none() && !ex.busy());

@@ -39,10 +39,7 @@ const BOX_NORMAL: BoxInks = BoxInks {
     border: rgb(0x8B8C8C),
     ring: Some(rgb(0xF3F4F4)),
     well: Bevel {
-        edges: Some((
-            [rgb(0xACB0B7), rgb(0xC4C6C8)],
-            [rgb(0xBFC1C3), rgb(0xE8E7E9)],
-        )),
+        edges: Some(([rgb(0xACB0B7), rgb(0xC4C6C8)], [rgb(0xBFC1C3), rgb(0xE8E7E9)])),
         fill: Fill::Ramp([rgb(0xC9CDD4), rgb(0xF5F6F6)]),
     },
     tick: rgb(0x445590),
@@ -54,10 +51,7 @@ const BOX_HOT: BoxInks = BoxInks {
     border: rgb(0x537FA0),
     ring: Some(rgb(0xDDF7FA)),
     well: Bevel {
-        edges: Some((
-            [rgb(0x75BEF9), rgb(0x86CAF9)],
-            [rgb(0x7FC6F9), rgb(0xCDE9FD)],
-        )),
+        edges: Some(([rgb(0x75BEF9), rgb(0x86CAF9)], [rgb(0x7FC6F9), rgb(0xCDE9FD)])),
         fill: Fill::Ramp([rgb(0xAEDAFD), rgb(0xE6F6FE)]),
     },
     tick: rgb(0x041C6E),
@@ -69,10 +63,7 @@ const BOX_PRESSED: BoxInks = BoxInks {
     border: rgb(0x2B5B87),
     ring: Some(rgb(0xC0E0F6)),
     well: Bevel {
-        edges: Some((
-            [rgb(0x5AACF7), rgb(0x6CBAF7)],
-            [rgb(0x65B7F7), rgb(0xBFE2FC)],
-        )),
+        edges: Some(([rgb(0x5AACF7), rgb(0x6CBAF7)], [rgb(0x65B7F7), rgb(0xBFE2FC)])),
         fill: Fill::Ramp([rgb(0x9ACFFC), rgb(0xE0F2FE)]),
     },
     tick: rgb(0x2D4E92),
@@ -83,25 +74,16 @@ const BOX_PRESSED: BoxInks = BoxInks {
 const BOX_DISABLED: BoxInks = BoxInks {
     border: rgb(0xAEAFAF),
     ring: None,
-    well: Bevel {
-        edges: None,
-        fill: Fill::Ramp([rgb(0xEFEEEF), rgb(0xFAFBFB)]),
-    },
+    well: Bevel { edges: None, fill: Fill::Ramp([rgb(0xEFEEEF), rgb(0xFAFBFB)]) },
     tick: super::GREYED_CHOICE_TEXT,
     halo: 0x60,
     mark: &MARK_DISABLED,
 };
 
 const MARK_NORMAL: Bevel = Bevel {
-    edges: Some((
-        [rgb(0x285B89), rgb(0x214A71)],
-        [rgb(0x1D4161), rgb(0x183652)],
-    )),
+    edges: Some(([rgb(0x285B89), rgb(0x214A71)], [rgb(0x1D4161), rgb(0x183652)])),
     fill: Fill::Inset(&Bevel {
-        edges: Some((
-            [rgb(0x7BC1E3), rgb(0x538FBB)],
-            [rgb(0x4E8AB8), rgb(0x245288)],
-        )),
+        edges: Some(([rgb(0x7BC1E3), rgb(0x538FBB)], [rgb(0x4E8AB8), rgb(0x245288)])),
         fill: Fill::Ramp([rgb(0x2B9ED4), rgb(0x1D618B)]),
     }),
 };
@@ -109,38 +91,23 @@ const MARK_NORMAL: Bevel = Bevel {
 const MARK_HOT: Bevel = Bevel {
     edges: MARK_NORMAL.edges,
     fill: Fill::Inset(&Bevel {
-        edges: Some((
-            [rgb(0x7DDCF1), rgb(0x54A8D2)],
-            [rgb(0x51A6D1), rgb(0x2568AC)],
-        )),
+        edges: Some(([rgb(0x7DDCF1), rgb(0x54A8D2)], [rgb(0x51A6D1), rgb(0x2568AC)])),
         fill: Fill::Ramp([rgb(0x2ECDED), rgb(0x1F88CA)]),
     }),
 };
 
 const MARK_PRESSED: Bevel = Bevel {
-    edges: Some((
-        [rgb(0x183652), rgb(0x224A71)],
-        [rgb(0x234F75), rgb(0x285B89)],
-    )),
+    edges: Some(([rgb(0x183652), rgb(0x224A71)], [rgb(0x234F75), rgb(0x285B89)])),
     fill: Fill::Inset(&Bevel {
-        edges: Some((
-            [rgb(0x163D77), rgb(0x3671A2)],
-            [rgb(0x3A7CB1), rgb(0x2A86C3)],
-        )),
+        edges: Some(([rgb(0x163D77), rgb(0x3671A2)], [rgb(0x3A7CB1), rgb(0x2A86C3)])),
         fill: Fill::Ramp([rgb(0x135075), rgb(0x2080BF)]),
     }),
 };
 
 const MARK_DISABLED: Bevel = Bevel {
-    edges: Some((
-        [rgb(0xB7B8B8), rgb(0xB0B1B1)],
-        [rgb(0xB2B3B3), rgb(0xA9AAAA)],
-    )),
+    edges: Some(([rgb(0xB7B8B8), rgb(0xB0B1B1)], [rgb(0xB2B3B3), rgb(0xA9AAAA)])),
     fill: Fill::Inset(&Bevel {
-        edges: Some((
-            [rgb(0xDFE0E0), rgb(0xCACBCB)],
-            [rgb(0xC9CACA), rgb(0xB4B5B5)],
-        )),
+        edges: Some(([rgb(0xDFE0E0), rgb(0xCACBCB)], [rgb(0xC9CACA), rgb(0xB4B5B5)])),
         fill: Fill::Ramp([rgb(0xCDCCCD), rgb(0xB7B8B8)]),
     }),
 };
@@ -175,11 +142,7 @@ fn bevel(b: &Bevel, at: i32, n: i32, (cx, cy): (i32, i32), (u, v): (f64, f64)) -
             return ramp(br, t);
         }
     }
-    let (at, n) = if b.edges.is_some() {
-        (at + 1, n - 2)
-    } else {
-        (at, n)
-    };
+    let (at, n) = if b.edges.is_some() { (at + 1, n - 2) } else { (at, n) };
     match &b.fill {
         Fill::Ramp(c) => {
             let span = 2.0 * f64::from(n - 1);
@@ -246,33 +209,21 @@ const RADIO_NORMAL: RadioInks = RadioInks {
     rim: rgb(0x8E8F90),
     ring: rgb(0xF2F1F2),
     well: [rgb(0xB1B5BB), rgb(0xF4F5F5)],
-    dot: Dot {
-        rim: rgb(0x19364D),
-        body: [rgb(0x178CCC), rgb(0x0C74BF)],
-        gloss: rgb(0xC5E7FD),
-    },
+    dot: Dot { rim: rgb(0x19364D), body: [rgb(0x178CCC), rgb(0x0C74BF)], gloss: rgb(0xC5E7FD) },
 };
 
 const RADIO_HOT: RadioInks = RadioInks {
     rim: rgb(0x5783A2),
     ring: rgb(0xDAF4F8),
     well: [rgb(0x7CC2F9), rgb(0xE4F4FE)],
-    dot: Dot {
-        rim: rgb(0x162F46),
-        body: [rgb(0x19B1FF), rgb(0x0D92F0)],
-        gloss: rgb(0xE8F6FE),
-    },
+    dot: Dot { rim: rgb(0x162F46), body: [rgb(0x19B1FF), rgb(0x0D92F0)], gloss: rgb(0xE8F6FE) },
 };
 
 const RADIO_PRESSED: RadioInks = RadioInks {
     rim: rgb(0x345E81),
     ring: rgb(0xC8EEF4),
     well: [rgb(0x56A9F6), rgb(0xD8EFFD)],
-    dot: Dot {
-        rim: rgb(0x142E46),
-        body: [rgb(0x0F5689), rgb(0x094E80)],
-        gloss: rgb(0x92D2FC),
-    },
+    dot: Dot { rim: rgb(0x142E46), body: [rgb(0x0F5689), rgb(0x094E80)], gloss: rgb(0x92D2FC) },
 };
 
 const RADIO_DISABLED: RadioInks = RadioInks {
@@ -299,10 +250,7 @@ const GLOSS: (f64, f64, f64, f64) = (5.3, 4.9, 1.4, 1.0);
 /// The rim and pale ring stay 1 px as the button grows; the dot grows with it.
 fn radio(ink: &RadioInks, checked: bool, side: i32, d: i32) -> Canvas {
     let k = f64::from(d);
-    let (grow, g) = (
-        f64::from(side - DISC) / 2.0,
-        f64::from(side) / f64::from(DISC),
-    );
+    let (grow, g) = (f64::from(side - DISC) / 2.0, f64::from(side) / f64::from(DISC));
     let c = f64::from(side) / 2.0 * k;
     let disc = |x: f64, y: f64, r: f64| ellipse(x, y, c, c, r * k, r * k);
     let (rim_r, ring_r, well_r) = (RIM + grow, RING + grow, WELL + grow);
@@ -327,19 +275,13 @@ fn radio(ink: &RadioInks, checked: bool, side: i32, d: i32) -> Canvas {
             return base;
         }
         let dot = &ink.dot;
-        let middle = Stops(&[
-            (0.0, premul(dot.body[0], 255)),
-            (1.0, premul(dot.body[1], 255)),
-        ]);
+        let middle = Stops(&[(0.0, premul(dot.body[0], 255)), (1.0, premul(dot.body[1], 255))]);
         let from = ((u - 6.0 * g).powi(2) + (v - 6.6 * g).powi(2)).sqrt() / (DOT_BODY * g);
         let (gx, gy, rx, ry) = GLOSS;
         let gk = g * k;
         let gloss = ellipse(x, y, gx * gk, gy * gk, rx * gk, ry * gk);
         let lit = over(scale(premul(dot.gloss, 0xE0), gloss), middle.at(from));
-        over(
-            shares(&[(premul(dot.rim, 255), outer - body), (lit, body)]),
-            base,
-        )
+        over(shares(&[(premul(dot.rim, 255), outer - body), (lit, body)]), base)
     })
 }
 
@@ -403,11 +345,7 @@ mod tests {
 
     #[track_caller]
     fn pin(c: &Canvas, dx: i32, dy: i32, x: i32, y: i32, rgb: u32, what: &str) {
-        assert_eq!(
-            c.get(dx + x, dy + y),
-            0xFF00_0000 | rgb,
-            "{what}: ({x}, {y}) is {rgb:06X}"
-        );
+        assert_eq!(c.get(dx + x, dy + y), 0xFF00_0000 | rgb, "{what}: ({x}, {y}) is {rgb:06X}");
     }
 
     use crate::pins::fnv;
@@ -434,14 +372,8 @@ mod tests {
 
     #[test]
     fn check_and_radio_pin_at_scale_1_and_2() {
-        let smoked = Settings {
-            material: crate::glass::Material::Smoked,
-            ..Settings::default()
-        };
-        let dark = Settings {
-            mode: Mode::Dark,
-            ..Settings::default()
-        };
+        let smoked = Settings { material: crate::glass::Material::Smoked, ..Settings::default() };
+        let dark = Settings { mode: Mode::Dark, ..Settings::default() };
         let mut got = Vec::new();
         for (name, s) in [("sky", Settings::default()), ("dark", dark)] {
             for d in [1, 2] {
@@ -490,11 +422,10 @@ mod tests {
     fn the_box_border_is_one_design_pixel_at_every_scale() {
         for d in [1, 2, 3] {
             let [(_, check), _] = parts(d);
-            for (f, ink) in frames(&check).iter().zip(
-                [BOX_NORMAL, BOX_HOT, BOX_PRESSED, BOX_DISABLED]
-                    .iter()
-                    .cycle(),
-            ) {
+            for (f, ink) in frames(&check)
+                .iter()
+                .zip([BOX_NORMAL, BOX_HOT, BOX_PRESSED, BOX_DISABLED].iter().cycle())
+            {
                 let border = ink.border.argb();
                 let n = BOX * d;
                 for i in 0..n {
@@ -516,11 +447,7 @@ mod tests {
         let solid = one.pixels.iter().filter(|&&p| p == tick).count();
         assert!(solid >= 6, "{solid} solid tick pixels");
         let two = check_box(&BOX_NORMAL, Check::Checked, BOX, 2);
-        let soft = two
-            .pixels
-            .iter()
-            .filter(|&&p| p != tick && lum(p) < lum(0xFF_9D9E9E))
-            .count();
+        let soft = two.pixels.iter().filter(|&&p| p != tick && lum(p) < lum(0xFF_9D9E9E)).count();
         assert!(soft > 8, "{soft} blended tick edge pixels at 2");
     }
 
@@ -533,33 +460,19 @@ mod tests {
                 for (x, y) in [(0, 0), (n - 1, 0), (0, n - 1), (n - 1, n - 1)] {
                     assert_eq!(f.get(x, y), 0, "frame {i} corner ({x}, {y}) at {d}");
                 }
-                let partial: Vec<u32> = f
-                    .pixels
-                    .iter()
-                    .copied()
-                    .filter(|p| (1..0xFF).contains(&(p >> 24)))
-                    .collect();
-                assert!(
-                    partial.len() >= 8 * d as usize,
-                    "frame {i}: soft rim at {d}"
-                );
+                let partial: Vec<u32> =
+                    f.pixels.iter().copied().filter(|p| (1..0xFF).contains(&(p >> 24))).collect();
+                assert!(partial.len() >= 8 * d as usize, "frame {i}: soft rim at {d}");
                 // Unpremultiplied, a soft rim pixel is the rim's colour, never darker.
-                let rim = [
-                    RADIO_NORMAL.rim,
-                    RADIO_HOT.rim,
-                    RADIO_PRESSED.rim,
-                    RADIO_DISABLED.rim,
-                ][i % 4];
+                let rim =
+                    [RADIO_NORMAL.rim, RADIO_HOT.rim, RADIO_PRESSED.rim, RADIO_DISABLED.rim][i % 4];
                 for p in partial.into_iter().filter(|p| p >> 24 >= 0x40) {
                     let a = p >> 24;
                     let straight = (((p >> 16) & 0xFF) * 255 / a)
                         + (((p >> 8) & 0xFF) * 255 / a)
                         + ((p & 0xFF) * 255 / a);
                     let want = u32::from(rim.r) + u32::from(rim.g) + u32::from(rim.b);
-                    assert!(
-                        straight + 6 >= want,
-                        "frame {i}: {p:08X} darker than the rim at {d}"
-                    );
+                    assert!(straight + 6 >= want, "frame {i}: {p:08X} darker than the rim at {d}");
                 }
             }
         }
@@ -569,15 +482,9 @@ mod tests {
     fn the_checked_radio_shows_a_dark_rimmed_dot() {
         let off = radio(&RADIO_NORMAL, false, DISC, 1);
         let on = radio(&RADIO_NORMAL, true, DISC, 1);
-        assert!(
-            lum(on.get(6, 6)) < lum(off.get(6, 6)),
-            "the dot is darker than the well"
-        );
+        assert!(lum(on.get(6, 6)) < lum(off.get(6, 6)), "the dot is darker than the well");
         assert_eq!(on.get(0, 6), off.get(0, 6), "the rim is the same");
-        assert!(
-            lum(on.get(5, 4)) > lum(on.get(6, 7)),
-            "the gloss lights the top-left"
-        );
+        assert!(lum(on.get(5, 4)) > lum(on.get(6, 7)), "the gloss lights the top-left");
     }
 
     #[test]
@@ -637,24 +544,14 @@ mod tests {
     fn a_glass_choice_label_starts_16_px_past_its_box() {
         use crate::controls::form::{self, Form, Item};
         let text = crate::text::TextRenderer::load(&crate::theme::FontConfig::default());
-        let theme = crate::theme::Theme {
-            access_keys: true,
-            ..theme_for(Interface::Glass)
-        };
+        let theme = crate::theme::Theme { access_keys: true, ..theme_for(Interface::Glass) };
         let f = Form::new(vec![
             Item::check("check", 10, 10, "&Override"),
             Item::radio("radio", 11, 40, "&Accept", "g"),
         ]);
         let mut c = Canvas::new(120, 60);
         c.fill_rect(c.bounds(), crate::theme::Color::rgb(0xEF, 0xEE, 0xEF));
-        form::draw(
-            &mut c,
-            &text,
-            &theme.paint(),
-            &f,
-            false,
-            theme.fonts.size_px,
-        );
+        form::draw(&mut c, &text, &theme.paint(), &f, false, theme.fonts.size_px);
         for (what, top) in [("the check box's", 10), ("the radio's", 40)] {
             let ink = (24..60).find(|&x| (top..top + 13).any(|y| c.get(x, y) & 0xFF < 0xC0));
             assert_eq!(ink, Some(10 + 16), "{what} label ink starts 16 px in");
@@ -693,10 +590,7 @@ mod tests {
         pin(&c, 2, 2, 12, 6, FACE, "nothing past 12 px");
         for (x, y) in [(3, 0), (2, 1)] {
             let v = c.get(2 + x, 2 + y) & 0xFF;
-            assert!(
-                (0x92..0xF0).contains(&v),
-                "({x}, {y}) is part rim, part face: {v:02X}"
-            );
+            assert!((0x92..0xF0).contains(&v), "({x}, {y}) is part rim, part face: {v:02X}");
         }
         let greyed = glass(|c, r| draw_radio_disabled(c, &p.paint(), r, true));
         let m = greyed.get(2 + 6, 2 + 6);

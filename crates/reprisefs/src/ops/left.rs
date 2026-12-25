@@ -69,11 +69,7 @@ impl Why {
             Why::Kept => tr!("left-out-kept-many", count = count),
             Why::Failed(why) => tr!("left-out-failed-many", count = count, why = why.as_str()),
             Why::Unfinished(why) => {
-                tr!(
-                    "left-out-unfinished-many",
-                    count = count,
-                    why = why.as_str()
-                )
+                tr!("left-out-unfinished-many", count = count, why = why.as_str())
             }
             Why::LinkedBack => tr!("left-out-linked-many", count = count),
         }
@@ -118,10 +114,7 @@ impl LeftOut {
 
     /// A move that left its whole source, for `why`.
     pub(crate) fn whole(why: Why) -> LeftOut {
-        let mut left = LeftOut {
-            stayed: Stayed::Whole,
-            ..LeftOut::default()
-        };
+        let mut left = LeftOut { stayed: Stayed::Whole, ..LeftOut::default() };
         left.add(PathBuf::new(), why);
         left
     }
@@ -166,12 +159,8 @@ impl LeftOut {
             match why {
                 Why::Changed => return tr!("left-out-kept-changed", name = shown.as_str()).into(),
                 Why::Stuck(why) => {
-                    return tr!(
-                        "left-out-kept-stuck",
-                        name = shown.as_str(),
-                        why = why.as_str()
-                    )
-                    .into();
+                    return tr!("left-out-kept-stuck", name = shown.as_str(), why = why.as_str())
+                        .into();
                 }
                 Why::LinkedBack => {
                     return tr!("left-out-kept-linked", name = shown.as_str()).into();
@@ -410,10 +399,7 @@ impl ByReason {
                 }
                 _ => s.line.clone(),
             };
-            msgbox::Reason {
-                line: on_a_line(&line),
-                ..Default::default()
-            }
+            msgbox::Reason { line: on_a_line(&line), ..Default::default() }
         }));
         Message::reasons(&reasons, more)
     }
@@ -508,14 +494,8 @@ impl Told {
         let name = name.to_string_lossy();
         let (path_, name) = (path.as_str(), name.as_ref());
         let (line, reason) = match changed {
-            true => (
-                tr!("not-replaced", path = path_, name = name),
-                Reason::Beside,
-            ),
-            false => (
-                tr!("not-replaced-with", path = path_, name = name),
-                Reason::BesideWith,
-            ),
+            true => (tr!("not-replaced", path = path_, name = name), Reason::Beside),
+            false => (tr!("not-replaced-with", path = path_, name = name), Reason::BesideWith),
         };
         self.failed((tr!("not-replaced-title"), line), &path, reason);
     }
@@ -540,11 +520,8 @@ impl Told {
             }
             Apart::Renamed(landed) => {
                 let landed = crate::netshare::shown_path(&dir.join(landed));
-                let line = tr!(
-                    "photo-file-renamed",
-                    path = path.as_str(),
-                    landed = landed.as_str()
-                );
+                let line =
+                    tr!("photo-file-renamed", path = path.as_str(), landed = landed.as_str());
                 (line, landed, Reason::Renamed)
             }
         };
@@ -588,18 +565,12 @@ mod tests {
         assert_eq!(left.named.len(), LeftOut::KEPT);
         assert_eq!(left.more, BTreeMap::from([(Why::Special, 3)]));
         let text = left.text("proj", false);
-        assert!(
-            text.starts_with("These items of proj were not copied:"),
-            "{text}"
-        );
+        assert!(text.starts_with("These items of proj were not copied:"), "{text}");
         assert!(
             text.contains("10,003 items (they are not files or folders)\nproj/pipe0\nproj/pipe1\n"),
             "{text}"
         );
-        assert!(
-            text.ends_with("\nproj/pipe63\nand 9,939 more items"),
-            "{text}"
-        );
+        assert!(text.ends_with("\nproj/pipe63\nand 9,939 more items"), "{text}");
         assert!(text.whole.ends_with("\nproj/pipe9999\nand 3 more items"));
     }
 
@@ -615,10 +586,7 @@ mod tests {
         left.add("sub/big.bin".into(), Why::Unfinished("gone".into()));
         let text = left.text("proj", false);
         for whole in [&text.text, &text.whole] {
-            assert!(
-                whole.contains("\n\n3 items (they are not files or folders)\n\n"),
-                "{whole}"
-            );
+            assert!(whole.contains("\n\n3 items (they are not files or folders)\n\n"), "{whole}");
             assert!(
                 whole.ends_with("\nproj/sub/big.bin (an unfinished copy is left there: gone)"),
                 "{whole}"
@@ -628,9 +596,8 @@ mod tests {
 
     #[test]
     fn a_names_control_characters_are_written_out_in_the_box_and_its_copy() {
-        let (_, text) = told([("a\nb", "no"), ("c\u{202e}gpj", "no"), ("d\u{1b}", "gone")])
-            .into_box()
-            .unwrap();
+        let (_, text) =
+            told([("a\nb", "no"), ("c\u{202e}gpj", "no"), ("d\u{1b}", "gone")]).into_box().unwrap();
         assert_eq!(
             text,
             "Cannot copy 2 items: no\na\\u{a}b\nc\\u{202e}gpj\n\nCannot copy 'd\\u{1b}': gone."
@@ -704,12 +671,7 @@ mod tests {
         ]);
         let mut left = LeftOut::default();
         left.add("pipe".into(), Why::Special);
-        told.left_out(
-            DropOp::Copy.left_out("proj", &left),
-            "proj",
-            &left,
-            copy_failed,
-        );
+        told.left_out(DropOp::Copy.left_out("proj", &left), "proj", &left, copy_failed);
         let (title, text) = told.into_box().unwrap();
         assert_eq!(title, "Error Copying File or Folder");
         assert_eq!(
@@ -740,10 +702,7 @@ mod tests {
         };
         let items = names.iter().enumerate().map(|(n, name)| (&**name, why(n)));
         let (_, text) = told(items.take(296)).into_box().unwrap();
-        assert_eq!(
-            text.lines().filter(|l| l.starts_with('f')).count(),
-            LeftOut::NAMED - 1
-        );
+        assert_eq!(text.lines().filter(|l| l.starts_with('f')).count(), LeftOut::NAMED - 1);
         for part in [
             "Cannot copy 200 items: Access is denied.\nf0\n",
             "\nf28\nand 171 more items\n\nCannot copy 90 items: It is gone.\nf200\n",
@@ -774,27 +733,12 @@ mod tests {
         left.add("a".into(), Why::Failed("no".into()));
         left.add("b".into(), Why::Failed("no".into()));
         let mut one = Told::default();
-        one.left_out(
-            DropOp::Copy.left_out("proj", &left),
-            "proj",
-            &left,
-            copy_failed,
-        );
+        one.left_out(DropOp::Copy.left_out("proj", &left), "proj", &left, copy_failed);
         assert_eq!(one.into_box(), Some(DropOp::Copy.left_out("proj", &left)));
 
         let mut told = told([("first", "gone"), ("last", "no")]);
-        told.left_out(
-            DropOp::Copy.left_out("proj", &left),
-            "proj",
-            &left,
-            copy_failed,
-        );
-        told.left_out(
-            DropOp::Copy.left_out("docs", &left),
-            "docs",
-            &left,
-            copy_failed,
-        );
+        told.left_out(DropOp::Copy.left_out("proj", &left), "proj", &left, copy_failed);
+        told.left_out(DropOp::Copy.left_out("docs", &left), "docs", &left, copy_failed);
         let (_, text) = told.into_box().unwrap();
         assert_eq!(
             text,
@@ -848,10 +792,7 @@ mod tests {
     #[test]
     fn a_whole_item_kept_is_told_in_one_sentence() {
         let text = LeftOut::whole(Why::Changed).text("report.odt", true);
-        assert!(
-            text.starts_with("report.odt changed while it was moved"),
-            "{text}"
-        );
+        assert!(text.starts_with("report.odt changed while it was moved"), "{text}");
     }
 
     #[test]
@@ -859,14 +800,8 @@ mod tests {
         let mut left = LeftOut::whole(Why::Stuck("gone".into()));
         left.stayed = Stayed::Part((0, 0));
         let text = left.text("proj", true);
-        assert!(
-            text.starts_with("This item of proj stays where it was:"),
-            "{text}"
-        );
-        assert!(
-            !text.contains("proj was copied but stays where it was"),
-            "{text}"
-        );
+        assert!(text.starts_with("This item of proj stays where it was:"), "{text}");
+        assert!(!text.contains("proj was copied but stays where it was"), "{text}");
     }
 
     #[test]
@@ -878,11 +813,7 @@ mod tests {
         inner.add(PathBuf::new(), Why::Special);
         left.absorb(Path::new("sub"), inner);
         assert_eq!(left.named[0].path, Path::new("sub/a"));
-        assert_eq!(
-            left.named[1].path,
-            Path::new("sub"),
-            "the folder itself, no slash after"
-        );
+        assert_eq!(left.named[1].path, Path::new("sub"), "the folder itself, no slash after");
         assert_eq!(left.more, BTreeMap::from([(Why::Special, 2)]));
     }
 }

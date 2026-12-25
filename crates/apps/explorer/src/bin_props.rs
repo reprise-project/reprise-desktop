@@ -53,18 +53,11 @@ pub(crate) struct Saves {
 
 impl BinProps {
     pub(crate) fn id(&self) -> SheetId {
-        SheetId {
-            win: BIN_PROPS,
-            opened: self.opened,
-        }
+        SheetId { win: BIN_PROPS, opened: self.opened }
     }
 
     pub(crate) fn icon(&self) -> &'static str {
-        if self.full {
-            "user-trash-full"
-        } else {
-            "user-trash"
-        }
+        if self.full { "user-trash-full" } else { "user-trash" }
     }
 }
 
@@ -150,11 +143,7 @@ impl Explorer {
             }
         });
         let drives = (b.home.iter().cloned())
-            .chain(
-                found
-                    .iter()
-                    .filter_map(|t| b.tabs.get(t).cloned().flatten()),
-            )
+            .chain(found.iter().filter_map(|t| b.tabs.get(t).cloned().flatten()))
             .collect();
         let shown = b.sheet.show_drives(drives);
         if shown {
@@ -185,10 +174,7 @@ impl Explorer {
         let forms = ctx.forms();
         c.fill_rect(c.bounds(), forms.colors.button_face);
         if let Some(b) = &self.bin_props {
-            let p = Paint {
-                s: 1,
-                ..forms.paint()
-            };
+            let p = Paint { s: 1, ..forms.paint() };
             propsheet::draw(c, &ctx.text, &p, &b.sheet.sheet, true, forms.fonts.size_px);
         }
     }
@@ -252,38 +238,30 @@ impl Explorer {
             let saved = repriseconf::edit(&path, |text| policy.write(text));
             saved.map_err(|e| e.to_string()).and_then(|r| r.map(drop))
         };
-        let reply = self.act(
-            ctx,
-            Action::changes(title()).of(sheet),
-            work,
-            move |ex, saved, ctx| match saved {
-                Ok(()) => Reply::none(),
-                Err(e) => {
-                    log::error!("recycle bin: settings not saved: {e}");
-                    let text = tr!(
-                        "bin-props-save-bin-settings-cannot-save-the-recycle-bin-settings",
-                        e = e.to_string()
-                    );
-                    ex.message_over(Some(sheet), &title(), text, ctx)
+        let reply =
+            self.act(ctx, Action::changes(title()).of(sheet), work, move |ex, saved, ctx| {
+                match saved {
+                    Ok(()) => Reply::none(),
+                    Err(e) => {
+                        log::error!("recycle bin: settings not saved: {e}");
+                        let text = tr!(
+                            "bin-props-save-bin-settings-cannot-save-the-recycle-bin-settings",
+                            e = e.to_string()
+                        );
+                        ex.message_over(Some(sheet), &title(), text, ctx)
+                    }
                 }
-            },
-        );
+            });
         closed.and(reply).and(Reply::redraw_all())
     }
 }
 
 fn rule_of(r: bincap::Rule) -> Rule {
-    Rule {
-        remove_immediately: r.remove_immediately,
-        max_percent: r.max_percent,
-    }
+    Rule { remove_immediately: r.remove_immediately, max_percent: r.max_percent }
 }
 
 fn bincap_rule(r: Rule) -> bincap::Rule {
-    bincap::Rule {
-        remove_immediately: r.remove_immediately,
-        max_percent: r.max_percent,
-    }
+    bincap::Rule { remove_immediately: r.remove_immediately, max_percent: r.max_percent }
 }
 
 pub(crate) fn settings_of(p: &Policy) -> Settings {
@@ -291,9 +269,7 @@ pub(crate) fn settings_of(p: &Policy) -> Settings {
         confirm: p.confirm,
         independent: p.independent,
         global: rule_of(p.global),
-        drives: (p.drives.iter())
-            .map(|(k, r)| (k.clone(), rule_of(*r)))
-            .collect(),
+        drives: (p.drives.iter()).map(|(k, r)| (k.clone(), rule_of(*r))).collect(),
         older_than_days: p.older_than_days,
     }
 }
@@ -303,9 +279,7 @@ pub(crate) fn policy_of(s: &Settings) -> Policy {
         confirm: s.confirm,
         independent: s.independent,
         global: bincap_rule(s.global),
-        drives: (s.drives.iter())
-            .map(|(k, r)| (k.clone(), bincap_rule(*r)))
-            .collect(),
+        drives: (s.drives.iter()).map(|(k, r)| (k.clone(), bincap_rule(*r))).collect(),
         older_than_days: s.older_than_days,
     }
 }
@@ -333,11 +307,7 @@ pub(crate) fn drive_tab(bins: &Bins, top: &Path) -> Option<Drive> {
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_else(|| top.display().to_string());
-    Some(Drive {
-        key: bins.drive_key(top),
-        label,
-        size,
-    })
+    Some(Drive { key: bins.drive_key(top), label, size })
 }
 
 fn fs_size(path: &Path) -> Option<u64> {
@@ -540,20 +510,10 @@ mod tests {
 
     #[test]
     fn the_settings_carry_every_field_of_the_policy() {
-        let mut p = Policy {
-            confirm: false,
-            independent: true,
-            older_than_days: 12,
-            ..Policy::default()
-        };
+        let mut p =
+            Policy { confirm: false, independent: true, older_than_days: 12, ..Policy::default() };
         p.global.max_percent = 25;
-        p.drives.insert(
-            "5A1F".into(),
-            bincap::Rule {
-                remove_immediately: true,
-                max_percent: 3,
-            },
-        );
+        p.drives.insert("5A1F".into(), bincap::Rule { remove_immediately: true, max_percent: 3 });
         assert_eq!(policy_of(&settings_of(&p)), p);
     }
 }

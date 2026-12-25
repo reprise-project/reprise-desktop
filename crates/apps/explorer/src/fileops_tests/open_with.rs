@@ -12,24 +12,13 @@ fn open_with_runs_the_program_as_its_entry_on_the_entry_the_menu_was_built_for()
     for it in &mut ex.items {
         it.mime = Some("text/plain".into());
     }
-    let b = ex
-        .items
-        .iter()
-        .position(|it| it.name == "b.txt")
-        .expect("b.txt is listed");
+    let b = ex.items.iter().position(|it| it.name == "b.txt").expect("b.txt is listed");
     ex.sv.selection.set = (0..ex.items.len()).collect();
-    assert_eq!(
-        ex.build_open_with(b, &mut Default::default(), &mut ctx)
-            .len(),
-        1
-    );
+    assert_eq!(ex.build_open_with(b, &mut Default::default(), &mut ctx).len(), 1);
 
     let reply = ex.run(Command::OpenWith(0), &mut ctx);
     let argv = reply.spawn.first().expect("the program runs");
-    assert_eq!(
-        argv.last(),
-        Some(&dir.path().join("b.txt").into_os_string())
-    );
+    assert_eq!(argv.last(), Some(&dir.path().join("b.txt").into_os_string()));
     assert_eq!(
         reply.spawn_app.as_ref().map(|a| a.as_str()),
         Some("editor"),
@@ -43,11 +32,7 @@ fn open_with_runs_the_program_as_its_entry_on_the_entry_the_menu_was_built_for()
     }
     match ex.dialog() {
         Some(Dialog::ChooseProgram(c)) => {
-            assert_eq!(
-                c.row_icons.len(),
-                c.ow.list.rows.len(),
-                "one icon slot per row"
-            );
+            assert_eq!(c.row_icons.len(), c.ow.list.rows.len(), "one icon slot per row");
             assert!(c.ow.always.enabled, "Open With leaves the box live");
         }
         other => panic!("expected the chooser, got {:?}", other.is_some()),
@@ -114,9 +99,7 @@ fn open_with_builds_while_the_programs_scan_has_not_landed() {
         vec![app("Editor", "editor", &["text/plain"])]
     });
     let start = Instant::now();
-    let rows = ex
-        .build_open_with(0, &mut Default::default(), &mut ctx)
-        .len();
+    let rows = ex.build_open_with(0, &mut Default::default(), &mut ctx).len();
     ex.choose_program_for(&file, None, &mut ctx);
     assert!(start.elapsed() < HANG / 4, "Open With waited on the scan");
     assert_eq!(rows, 0, "no program yet");
@@ -129,9 +112,7 @@ fn open_with_builds_while_the_programs_scan_has_not_landed() {
         ex.wake(&mut ctx);
         std::thread::yield_now();
     }
-    let rows = ex
-        .build_open_with(0, &mut Default::default(), &mut ctx)
-        .len();
+    let rows = ex.build_open_with(0, &mut Default::default(), &mut ctx).len();
     assert_eq!(rows, 1, "the scanned program is offered");
 }
 
@@ -171,10 +152,7 @@ fn a_read_of_the_lists_that_panicked_lets_the_next_ask_read_again() {
     ex.defaults_read = Some(panicked);
     let until = Instant::now() + Duration::from_secs(30);
     while ex.defaults_read.is_some() {
-        assert!(
-            Instant::now() < until,
-            "the panicked read is still waited for"
-        );
+        assert!(Instant::now() < until, "the panicked read is still waited for");
         ex.defaults(&ctx);
         std::thread::yield_now();
     }
@@ -212,8 +190,7 @@ fn chooser_ok_runs_the_program_on_release() {
     ex.choose_program_for(&path, None, &mut ctx);
     let ok = match ex.dialog() {
         Some(Dialog::ChooseProgram(c)) => {
-            c.ow.layout(&ex.dialog_text, ex.dialog_px, (0, 0), &ctx.theme.controls())
-                .ok
+            c.ow.layout(&ex.dialog_text, ex.dialog_px, (0, 0), &ctx.theme.controls()).ok
         }
         other => panic!("expected the chooser, got {:?}", other.is_some()),
     };
@@ -267,10 +244,7 @@ fn ok_on_a_browsed_program_runs_it_on_the_file() {
     let list = dir.path().join("config/mimeapps.list");
     let until = std::time::Instant::now() + std::time::Duration::from_secs(30);
     while !std::fs::read_to_string(&list).is_ok_and(|t| t.contains("=reprise-userapp-nano")) {
-        assert!(
-            std::time::Instant::now() < until,
-            "the default never landed"
-        );
+        assert!(std::time::Instant::now() < until, "the default never landed");
         std::thread::yield_now();
     }
 }
@@ -315,14 +289,10 @@ fn browse_opens_the_program_picker_over_the_chooser() {
     ex.chooser_event(key_event_alt('b'), &mut ctx);
     let kids = ex.children();
     assert!(
-        kids.iter()
-            .any(|k| k.id == crate::dialogs::PROGRAM_BROWSE && k.modal),
+        kids.iter().any(|k| k.id == crate::dialogs::PROGRAM_BROWSE && k.modal),
         "the picker is a modal child"
     );
-    assert!(
-        kids.iter().any(|k| k.id == crate::dialogs::DIALOG),
-        "the chooser stays up under it"
-    );
+    assert!(kids.iter().any(|k| k.id == crate::dialogs::DIALOG), "the chooser stays up under it");
 }
 
 #[test]
@@ -333,14 +303,8 @@ fn the_program_picker_has_the_plain_caption_of_a_file_dialog() {
     let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
     ex.choose_program_for(&dir.path().join("b.txt"), None, &mut ctx);
     ex.chooser_event(key_event_alt('b'), &mut ctx);
-    assert_eq!(
-        ex.caption(crate::dialogs::DIALOG),
-        repriseapp::Caption::Help
-    );
-    assert_eq!(
-        ex.caption(crate::dialogs::PROGRAM_BROWSE),
-        repriseapp::Caption::Window
-    );
+    assert_eq!(ex.caption(crate::dialogs::DIALOG), repriseapp::Caption::Help);
+    assert_eq!(ex.caption(crate::dialogs::PROGRAM_BROWSE), repriseapp::Caption::Window);
 }
 
 #[test]
@@ -350,11 +314,9 @@ fn open_with_a_program_whose_folder_is_gone_says_so() {
     let gone = dir.path().join("gone");
     let mut ctx = test_ctx();
     let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
-    ex.app_index = vec![AppEntry {
-        path: Some(gone.clone()),
-        ..app("Editor", "editor", &["text/plain"])
-    }]
-    .into();
+    ex.app_index =
+        vec![AppEntry { path: Some(gone.clone()), ..app("Editor", "editor", &["text/plain"]) }]
+            .into();
     for it in &mut ex.items {
         it.mime = Some("text/plain".into());
     }
@@ -411,10 +373,7 @@ fn a_document_shortcut_opens_its_file_as_the_files_icon_does() {
             let i = (ex.items.iter().position(|it| it.name == file)).expect("listed");
             ex.sv.selection.set_only(Some(i));
             let reply = ex.run(Command::Open, &mut ctx);
-            assert!(
-                reply.spawn.is_empty() && reply.handoffs == 0,
-                "{file}: nothing runs yet"
-            );
+            assert!(reply.spawn.is_empty() && reply.handoffs == 0, "{file}: nothing runs yet");
             match ex.dialog() {
                 Some(Dialog::Confirm(c)) => {
                     assert_eq!(c.script.as_ref().map(|s| s.1.asked), Some(asked), "{file}");
@@ -441,9 +400,7 @@ fn a_shortcut_to_an_allowed_launcher_launches_it() {
     let mut ctx = test_ctx();
     for name in ["Tool.desktop", "To.desktop"] {
         let mut ex = crate::tests::test_explorer(Place::Folder(real.clone()), &mut ctx);
-        let i = (ex.items.iter())
-            .position(|it| it.path.ends_with(name))
-            .expect("listed");
+        let i = (ex.items.iter()).position(|it| it.path.ends_with(name)).expect("listed");
         ex.sv.selection.set_only(Some(i));
         let reply = ex.run(Command::Open, &mut ctx);
         assert_eq!(reply.spawn, [["/bin/sh", "--go"]], "{name}");
@@ -459,10 +416,7 @@ fn a_shortcut_to_a_folder_opens_explorer_and_one_to_another_computer_is_refused(
     std::fs::create_dir(real.join("x")).expect("mkdir");
     std::fs::write(real.join("x/usr"), "MZ").expect("write");
     let text = |exec: &str| {
-        format!(
-            "[Desktop Entry]\nType=Application\nName=T\nPath={}\nExec={exec}\n",
-            real.display()
-        )
+        format!("[Desktop Entry]\nType=Application\nName=T\nPath={}\nExec={exec}\n", real.display())
     };
     let folder = text(&format!("xdg-open {}", real.join("x").display()));
     if reprisefs::apps::write_launcher(&real.join("Folder.desktop"), &folder).is_err() {
@@ -474,9 +428,7 @@ fn a_shortcut_to_a_folder_opens_explorer_and_one_to_another_computer_is_refused(
     let mut ctx = test_ctx();
     let mut open = |name: &str| {
         let mut ex = crate::tests::test_explorer(Place::Folder(real.clone()), &mut ctx);
-        let i = (ex.items.iter())
-            .position(|it| it.path.ends_with(name))
-            .expect("listed");
+        let i = (ex.items.iter()).position(|it| it.path.ends_with(name)).expect("listed");
         ex.sv.selection.set_only(Some(i));
         let reply = ex.run(Command::Open, &mut ctx);
         assert_eq!(reply.handoffs, 0, "{name}");
@@ -496,23 +448,15 @@ fn a_picture_paint_saves_edits_in_paint_and_offers_the_background() {
     let mut ctx = test_ctx();
     let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
     let at = |ex: &Explorer, name: &str| {
-        (ex.items.iter())
-            .position(|it| it.name == name)
-            .expect("listed")
+        (ex.items.iter()).position(|it| it.name == name).expect("listed")
     };
     let (shot, gif) = (at(&ex, "shot.png"), at(&ex, "anim.gif"));
     ex.sv.selection.set_only(Some(shot));
     assert!(ex.offers_edit(shot));
     assert!(ex.offers_background(shot));
     let reply = ex.run(Command::Edit, &mut ctx);
-    assert_eq!(
-        reply.spawn,
-        [reprisefs::program::paint_argv(&dir.path().join("shot.png"))]
-    );
-    assert_eq!(
-        reply.spawn_app.as_ref().map(|a| a.as_str()),
-        Some("reprise-paint")
-    );
+    assert_eq!(reply.spawn, [reprisefs::program::paint_argv(&dir.path().join("shot.png"))]);
+    assert_eq!(reply.spawn_app.as_ref().map(|a| a.as_str()), Some("reprise-paint"));
     ex.sv.selection.set_only(Some(gif));
     assert!(!ex.offers_edit(gif), "Paint does not save a GIF");
     assert!(!ex.offers_background(gif), "nor does the desktop show one");
@@ -541,12 +485,9 @@ fn rotate_turns_the_picked_jpegs_and_names_the_other_picture() {
     }
     let at = |name: &str| (ex.items.iter().position(|it| it.name == name)).expect("listed");
     let [a, b, svg, txt] = ["a.jpe", "b.jpg", "c.svg", "d.txt"].map(at);
-    for (picked, offered) in [
-        (vec![a], true),
-        (vec![a, b, svg], true),
-        (vec![svg], false),
-        (vec![a, txt], false),
-    ] {
+    for (picked, offered) in
+        [(vec![a], true), (vec![a, b, svg], true), (vec![svg], false), (vec![a, txt], false)]
+    {
         ex.sv.selection.set = picked.iter().copied().collect();
         assert_eq!(ex.offers_rotate(), offered, "{picked:?}");
     }
@@ -695,13 +636,7 @@ fn a_rotate_in_another_window_holds_undo_off_until_it_ends_is_cancelled_or_its_w
         let mut ex = renamed_picture(dir.path(), &mut ctx);
         let place = Place::Folder(dir.path().to_path_buf());
         let mut other = crate::tests::test_explorer(place, &mut other_ctx);
-        ex.undos
-            .take()
-            .expect("its entry")
-            .0
-            .steps()
-            .iter()
-            .for_each(|u| history.push(u.clone()));
+        ex.undos.take().expect("its entry").0.steps().iter().for_each(|u| history.push(u.clone()));
         (ex.undos, other.undos) = (history.clone(), history.clone());
         other.sync_undo();
         assert_eq!(other.undo, Some(Label::Rename));
@@ -709,20 +644,13 @@ fn a_rotate_in_another_window_holds_undo_off_until_it_ends_is_cancelled_or_its_w
         let gone = dir.path().join("gone.txt");
         std::fs::write(&gone, "text").expect("write");
         let plan = vec![(gone, reprisefs::bincap::Plan::Erase)];
-        ex.remove(
-            crate::removing::PendingRemoval::delete(plan, None, String::new()),
-            &ctx,
-        );
+        ex.remove(crate::removing::PendingRemoval::delete(plan, None, String::new()), &ctx);
         rotate_one(&mut ex, "a.jpg", &mut ctx);
         assert_eq!(history.held(), None, "it has not started");
         crate::tests::wake_until(&mut ex, &mut ctx, |_| history.held().is_some());
         let entry = history.head().expect("the rename").0;
         other.sync_undo();
-        assert_eq!(
-            (other.undo, other.undo_entry),
-            (None, None),
-            "the row greys"
-        );
+        assert_eq!((other.undo, other.undo_entry), (None, None), "the row greys");
         other.run(Command::Undo, &mut other_ctx);
         assert!(other.dialog().is_some(), "a box says why");
         assert!(dir.path().join("a.jpg").exists(), "the rename stays");
@@ -812,10 +740,7 @@ fn wait_for_flock_waiter(lock: &Path) {
         if locks.lines().any(waits) {
             return;
         }
-        assert!(
-            std::time::Instant::now() < end,
-            "the work waits on the config lock"
-        );
+        assert!(std::time::Instant::now() < end, "the work waits on the config lock");
         std::thread::sleep(std::time::Duration::from_millis(10));
     }
 }
@@ -837,9 +762,7 @@ fn edit_leaves_out_a_picked_file_without_an_editor() {
         };
         it.mime = Some(mime.into());
     }
-    let shot = (ex.items.iter())
-        .position(|it| it.name == "shot.png")
-        .expect("listed");
+    let shot = (ex.items.iter()).position(|it| it.name == "shot.png").expect("listed");
     ex.sv.selection.set = (0..ex.items.len()).collect();
     assert!(ex.offers_edit(shot));
     let reply = ex.run(Command::Edit, &mut ctx);
@@ -871,17 +794,8 @@ fn a_chooser_held_short_by_the_work_area_keeps_ok_and_cancel_inside() {
     let Some(Dialog::ChooseProgram(cp)) = ex.dialog() else {
         panic!("no chooser");
     };
-    let lay = (cp.ow).layout(
-        &ex.dialog_text,
-        ex.forms.fonts.size_px,
-        (0, 0),
-        &ex.forms.controls(),
-    );
-    for (r, what) in [
-        (lay.ok, "OK"),
-        (lay.cancel, "Cancel"),
-        (lay.check, "the box"),
-    ] {
+    let lay = (cp.ow).layout(&ex.dialog_text, ex.forms.fonts.size_px, (0, 0), &ex.forms.controls());
+    for (r, what) in [(lay.ok, "OK"), (lay.cancel, "Cancel"), (lay.check, "the box")] {
         assert!(r.bottom() <= h - 41, "{what} ends inside the client: {r:?}");
     }
 }
@@ -926,9 +840,8 @@ fn play_all_starts_the_player_once_on_the_folders_songs_in_the_shown_order() {
     let reply = ex.run(Command::PlayAll, &mut ctx);
     assert_eq!(reply.spawn.len(), 1, "one start");
     let uri = |name: &str| format!("file://{}", dir.path().join(name).display());
-    let argv: Vec<String> = (reply.spawn[0].iter())
-        .map(|a| a.to_string_lossy().into_owned())
-        .collect();
+    let argv: Vec<String> =
+        (reply.spawn[0].iter()).map(|a| a.to_string_lossy().into_owned()).collect();
     assert_eq!(
         argv[1..],
         std::iter::once("--enqueue".to_string())
@@ -947,43 +860,31 @@ fn the_desktops_play_and_add_to_playlist_hand_the_player_every_song_in_their_ord
     ex.app_index = vec![player].into();
     let songs = ["a9.mp3", "a10.mp3"].map(|n| dir.path().join(n));
     let uris = songs.each_ref().map(|p| format!("file://{}", p.display()));
-    for (enqueue, switches) in [
-        (false, &[][..]),
-        (true, &["--one-instance", "--playlist-enqueue"]),
-    ] {
+    for (enqueue, switches) in [(false, &[][..]), (true, &["--one-instance", "--playlist-enqueue"])]
+    {
         let reply = ex.play_paths(songs.to_vec(), enqueue, &mut ctx);
         assert_eq!(reply.spawn.len(), 1, "one start");
-        let argv: Vec<_> = (reply.spawn[0][1..].iter())
-            .map(|a| a.to_string_lossy().into_owned())
-            .collect();
-        let want: Vec<_> = (switches.iter().map(|s| s.to_string()))
-            .chain(uris.clone())
-            .collect();
+        let argv: Vec<_> =
+            (reply.spawn[0][1..].iter()).map(|a| a.to_string_lossy().into_owned()).collect();
+        let want: Vec<_> = (switches.iter().map(|s| s.to_string())).chain(uris.clone()).collect();
         assert_eq!(argv, want);
     }
 
     ex.alone = true;
     let reply = ex.play_paths(songs.to_vec(), false, &mut ctx);
-    assert_eq!(
-        (reply.spawn.len(), reply.handoffs),
-        (0, 1),
-        "started before Explorer quits"
-    );
+    assert_eq!((reply.spawn.len(), reply.handoffs), (0, 1), "started before Explorer quits");
 
     ex.app_index = Vec::new().into();
     ex.play_paths(songs.to_vec(), true, &mut ctx);
-    assert!(
-        matches!(ex.dialog(), Some(Dialog::Message { title, text, .. })
-            if title == "Add to Playlist" && text.starts_with("No installed program plays"))
-    );
+    assert!(matches!(ex.dialog(), Some(Dialog::Message { title, text, .. })
+            if title == "Add to Playlist" && text.starts_with("No installed program plays")));
 }
 
 #[test]
 fn a_music_folder_without_songs_greys_play_all_and_leaves_it_off_the_command_bar() {
     let mut ctx = test_ctx();
     let (_dir, mut ex) = music_folder(&mut ctx);
-    ex.items
-        .retain(|it| !it.name.ends_with(".ogg") && !it.name.ends_with(".mp3"));
+    ex.items.retain(|it| !it.name.ends_with(".ogg") && !it.name.ends_with(".mp3"));
     ex.pane_key = None;
     ex.refresh_chrome(&mut ctx);
     assert_eq!(ex.taskpane.sections[0].title, "Music Tasks");
@@ -1004,10 +905,7 @@ fn a_player_that_takes_no_playlist_plays_only_the_first_song() {
     ex.app_index = vec![player].into();
     let reply = ex.run(Command::PlayAll, &mut ctx);
     assert_eq!(reply.spawn.len(), 1, "one start");
-    assert_eq!(
-        reply.spawn[0].last().map(PathBuf::from),
-        Some(dir.path().join("a9.mp3"))
-    );
+    assert_eq!(reply.spawn[0].last().map(PathBuf::from), Some(dir.path().join("a9.mp3")));
 }
 
 #[test]
@@ -1019,16 +917,13 @@ fn a_player_whose_command_takes_no_file_starts_bare() {
     ex.app_index = vec![player].into();
     let reply = ex.run(Command::PlayAll, &mut ctx);
     assert_eq!(reply.spawn.len(), 1, "one start");
-    let argv: Vec<String> = (reply.spawn[0].iter())
-        .map(|a| a.to_string_lossy().into_owned())
-        .collect();
+    let argv: Vec<String> =
+        (reply.spawn[0].iter()).map(|a| a.to_string_lossy().into_owned()).collect();
     assert_eq!(argv[1..], ["--library"]);
 }
 
 fn args(argv: &[std::ffi::OsString]) -> Vec<String> {
-    (argv.iter().skip(1))
-        .map(|a| a.to_string_lossy().into_owned())
-        .collect()
+    (argv.iter().skip(1)).map(|a| a.to_string_lossy().into_owned()).collect()
 }
 
 #[test]
@@ -1042,10 +937,7 @@ fn a_player_that_takes_many_files_gets_the_songs_themselves_though_it_takes_play
     let [argv] = &argvs[..] else {
         panic!("one start: {argvs:?}");
     };
-    assert_eq!(
-        args(argv),
-        ["--enqueue", "file:///m/01%20a.mp3", "file:///m/02%20b.mp3"]
-    );
+    assert_eq!(args(argv), ["--enqueue", "file:///m/01%20a.mp3", "file:///m/02%20b.mp3"]);
 }
 
 #[test]
@@ -1133,9 +1025,7 @@ fn play_all_in_a_music_folder_of_albums_plays_the_songs_below_by_path() {
     player.exec_line = "/bin/sh %F".into();
     ex.app_index = vec![player].into();
     let reply = ex.run(Command::PlayAll, &mut ctx);
-    let played: Vec<_> = (reply.spawn.iter().flatten().skip(1))
-        .map(PathBuf::from)
-        .collect();
+    let played: Vec<_> = (reply.spawn.iter().flatten().skip(1)).map(PathBuf::from).collect();
     let expected = [
         "Album 2/01 First.mp3",
         "Album 2/02 Second.mp3",
@@ -1165,10 +1055,7 @@ fn a_videos_folder_of_folders_plays_the_videos_below() {
 #[test]
 fn a_music_folder_with_no_songs_below_either_greys_play_all() {
     let mut ctx = test_ctx();
-    let (_dir, mut ex) = albums(
-        &mut ctx,
-        &["Album/notes.txt", "Album/.hidden/01 Hidden.mp3"],
-    );
+    let (_dir, mut ex) = albums(&mut ctx, &["Album/notes.txt", "Album/.hidden/01 Hidden.mp3"]);
     let reprisekit::controls::taskpane::Body::Links(rows) = &ex.taskpane.sections[0].body else {
         panic!("links");
     };
@@ -1182,10 +1069,7 @@ fn a_relist_keeps_the_songs_below_only_while_the_subfolders_stand() {
     let (dir, mut ex) = albums(&mut ctx, &["Album/01 First.mp3"]);
     assert!(ex.playable_below_here().is_some(), "the album's song");
     ex.read_playable_below(&mut ctx);
-    assert!(
-        ex.reads.is_empty(),
-        "the same subfolders are not walked again"
-    );
+    assert!(ex.reads.is_empty(), "the same subfolders are not walked again");
     assert!(ex.playable_below_here().is_some(), "and keep their songs");
 
     std::fs::remove_dir_all(dir.path().join("Album")).expect("rm");
@@ -1245,10 +1129,8 @@ fn a_walk_a_newer_listing_superseded_lands_nothing() {
 
 #[test]
 fn songs_below_leave_out_links_to_folders() {
-    let (dir, elsewhere) = (
-        tempfile::tempdir().expect("a temp dir"),
-        tempfile::tempdir().expect("a temp dir"),
-    );
+    let (dir, elsewhere) =
+        (tempfile::tempdir().expect("a temp dir"), tempfile::tempdir().expect("a temp dir"));
     std::fs::create_dir(dir.path().join("Album")).expect("mkdir");
     std::fs::write(dir.path().join("Album/01.mp3"), "x").expect("write");
     std::fs::write(elsewhere.path().join("02.mp3"), "x").expect("write");
@@ -1289,23 +1171,14 @@ fn songs_below_stop_at_their_caps_keeping_the_first_by_name() {
     }
     assert!(below().more, "z.mp3 may be a song");
     let (_, songs) = below().files.expect("songs");
-    assert_eq!(
-        songs,
-        [notes.join("0.mp3")],
-        "the entries read stop before z.mp3"
-    );
+    assert_eq!(songs, [notes.join("0.mp3")], "the entries read stop before z.mp3");
 }
 
 #[test]
 fn a_folder_that_does_not_play_whole_says_why() {
     use std::os::unix::fs::PermissionsExt;
     let mut ctx = test_ctx();
-    let files = [
-        "Shut/a.mp3",
-        "Holds/Shut/a.mp3",
-        "Notes/a.txt",
-        "Deep/z.mp3",
-    ];
+    let files = ["Shut/a.mp3", "Holds/Shut/a.mp3", "Notes/a.txt", "Deep/z.mp3"];
     let (dir, mut ex) = albums(&mut ctx, &files);
     let mut player = app("Audacious", "audacious", &["audio/mpeg"]);
     player.exec_line = "/bin/sh %F".into();
@@ -1452,10 +1325,7 @@ fn watching_apps_scanned(
     for it in &mut ex.items {
         it.mime = Some("text/plain".into());
     }
-    let wine = crate::WineLookup {
-        folders: Box::new(Vec::new),
-        entry: Box::new(|| None),
-    };
+    let wine = crate::WineLookup { folders: Box::new(Vec::new), entry: Box::new(|| None) };
     let watch = crate::AppsWatch::new(apps_dirs, scan, wine).expect("inotify");
     ex.app_index = crate::AppIndex::watching(&ctx.wake, watch);
     (dir, ex)
@@ -1469,10 +1339,7 @@ fn offers(ex: &mut Explorer, ctx: &mut Ctx, want: usize) {
         if n == want {
             return;
         }
-        assert!(
-            std::time::Instant::now() < until,
-            "{n} programs offered, not {want}"
-        );
+        assert!(std::time::Instant::now() < until, "{n} programs offered, not {want}");
         std::thread::sleep(std::time::Duration::from_millis(5));
     }
 }
@@ -1527,10 +1394,8 @@ fn scan_holding(dir: &Path) -> reprisefs::apps::DirApps {
 
 #[test]
 fn a_wine_installed_while_the_window_is_open_is_offered_and_goes_once_removed() {
-    let (apps, bin) = (
-        tempfile::tempdir().expect("a temp dir"),
-        tempfile::tempdir().expect("a temp dir"),
-    );
+    let (apps, bin) =
+        (tempfile::tempdir().expect("a temp dir"), tempfile::tempdir().expect("a temp dir"));
     let exe = bin.path().join("wine");
     let (folder, installed) = (bin.path().to_path_buf(), exe.clone());
     let wine = crate::WineLookup {
@@ -1613,10 +1478,7 @@ fn offers_names(ex: &mut Explorer, ctx: &mut Ctx, want: &[&str]) {
         if names == want {
             return;
         }
-        assert!(
-            std::time::Instant::now() < until,
-            "{names:?} offered, not {want:?}"
-        );
+        assert!(std::time::Instant::now() < until, "{names:?} offered, not {want:?}");
         std::thread::sleep(std::time::Duration::from_millis(5));
     }
 }
@@ -1627,11 +1489,7 @@ fn a_user_folder_scanned_last_still_overrides_and_masks_the_system_s_programs() 
     let (user, system) = (root.path().join("user"), root.path().join("system"));
     install_editor(&system, "Firefox");
     install_editor(&system, "Gedit");
-    std::fs::rename(
-        system.join("Firefox.desktop"),
-        system.join("firefox.desktop"),
-    )
-    .expect("mv");
+    std::fs::rename(system.join("Firefox.desktop"), system.join("firefox.desktop")).expect("mv");
     std::fs::create_dir_all(&user).expect("mkdir");
     std::fs::write(
         user.join("firefox.desktop"),
@@ -1723,17 +1581,12 @@ fn play_selection_plays_only_the_picked_songs_in_the_shown_order() {
     let mut player = app("Player", "player", &["audio/ogg", "audio/mpeg"]);
     player.exec_line = "/bin/sh --enqueue %U".into();
     ex.app_index = vec![player].into();
-    pick_names(
-        &mut ex,
-        &["notes.txt", "b.ogg", "list.m3u", "a10.mp3"],
-        &mut ctx,
-    );
+    pick_names(&mut ex, &["notes.txt", "b.ogg", "list.m3u", "a10.mp3"], &mut ctx);
     let reply = ex.run(Command::PlaySelection, &mut ctx);
     assert_eq!(reply.spawn.len(), 1, "one start");
     let uri = |name: &str| format!("file://{}", dir.path().join(name).display());
-    let argv: Vec<String> = (reply.spawn[0].iter())
-        .map(|a| a.to_string_lossy().into_owned())
-        .collect();
+    let argv: Vec<String> =
+        (reply.spawn[0].iter()).map(|a| a.to_string_lossy().into_owned()).collect();
     assert_eq!(
         argv[1..],
         std::iter::once("--enqueue".to_string())
@@ -1749,9 +1602,7 @@ fn menu_rows(ex: &mut Explorer, picked: &[&str], ctx: &mut Ctx) -> Vec<Command> 
     let state = ex.item_menu_state(i, &mut Default::default(), ctx);
     let item = state.item.as_ref().expect("an item");
     let menu = crate::menus::item_menu(&state, item.kind, &[], &[]);
-    (0..menu.items().len())
-        .map(|r| menu.command(&[r]))
-        .collect()
+    (0..menu.items().len()).map(|r| menu.command(&[r])).collect()
 }
 
 #[test]
@@ -1768,14 +1619,7 @@ fn the_menu_plays_picked_songs_in_any_folder_and_adds_them_only_where_the_player
     ex.items[first].path = dir.path().join(songs[0]);
     for picked in [&songs[..1], &songs] {
         let rows = menu_rows(&mut ex, picked, &mut ctx);
-        assert_eq!(
-            rows[..3],
-            [
-                Command::Open,
-                Command::PlaySelection,
-                Command::AddToPlaylist
-            ]
-        );
+        assert_eq!(rows[..3], [Command::Open, Command::PlaySelection, Command::AddToPlaylist]);
     }
     let uris: Vec<String> = (ex.picked().map(|(_, it)| &it.path))
         .map(|p| format!("file://{}", reprisefs::trash::percent_encode(p)))
@@ -1794,11 +1638,7 @@ fn the_menu_plays_picked_songs_in_any_folder_and_adds_them_only_where_the_player
     for (picked, offered) in [(&songs[..1], true), (&songs, false)] {
         let rows = menu_rows(&mut ex, picked, &mut ctx);
         assert!(rows.contains(&Command::PlaySelection));
-        assert_eq!(
-            rows.contains(&Command::AddToPlaylist),
-            offered,
-            "{picked:?}"
-        );
+        assert_eq!(rows.contains(&Command::AddToPlaylist), offered, "{picked:?}");
     }
 
     player.id = "player.desktop".parse().expect("an id");
@@ -1840,48 +1680,30 @@ fn an_albums_menu_plays_its_songs_with_its_cover_picked() {
 #[test]
 fn a_folder_in_music_plays_and_adds_its_songs_from_its_menu() {
     let mut ctx = test_ctx();
-    let files = [
-        "Album/02 Two.mp3",
-        "Album/01 One.mp3",
-        "Album/cover.txt",
-        "Notes/a.txt",
-    ];
+    let files = ["Album/02 Two.mp3", "Album/01 One.mp3", "Album/cover.txt", "Notes/a.txt"];
     let (dir, mut ex) = albums(&mut ctx, &files);
     let mut player = app("Audacious", "audacious", &["audio/mpeg"]);
     player.exec_line = "/bin/sh %F".into();
     ex.app_index = vec![player].into();
     let songs = ["Album/01 One.mp3", "Album/02 Two.mp3"];
     let songs = songs.map(|n| dir.path().join(n).display().to_string());
-    for (run, switch) in [
-        (Command::PlaySelection, None),
-        (Command::AddToPlaylist, Some("--enqueue")),
-    ] {
-        assert!(
-            menu_rows(&mut ex, &["Album"], &mut ctx).contains(&run),
-            "{run:?}"
-        );
+    for (run, switch) in
+        [(Command::PlaySelection, None), (Command::AddToPlaylist, Some("--enqueue"))]
+    {
+        assert!(menu_rows(&mut ex, &["Album"], &mut ctx).contains(&run), "{run:?}");
         let reply = ex.run(run, &mut ctx);
-        let want: Vec<_> = switch
-            .map(String::from)
-            .into_iter()
-            .chain(songs.clone())
-            .collect();
+        let want: Vec<_> = switch.map(String::from).into_iter().chain(songs.clone()).collect();
         assert_eq!(args(&reply.spawn[0]), want);
     }
     menu_rows(&mut ex, &["Notes"], &mut ctx);
     ex.run(Command::PlaySelection, &mut ctx);
-    assert!(
-        matches!(ex.dialog(), Some(Dialog::Message { title, text, .. })
-            if title == "Play" && text == "There are no songs in 'Notes'.")
-    );
+    assert!(matches!(ex.dialog(), Some(Dialog::Message { title, text, .. })
+            if title == "Play" && text == "There are no songs in 'Notes'."));
 
     let (_dir, mut ex) = albums(&mut ctx, &files);
     ex.roots.music.clear();
     let rows = menu_rows(&mut ex, &["Album"], &mut ctx);
-    assert!(
-        !rows.contains(&Command::PlaySelection),
-        "a folder outside Music"
-    );
+    assert!(!rows.contains(&Command::PlaySelection), "a folder outside Music");
 }
 
 #[test]
@@ -1902,20 +1724,8 @@ fn a_player_adds_files_by_its_enqueue_action_or_its_own_switch() {
     let vlc = "/usr/bin/vlc --started-from-file";
     let strawberry = "org.strawberrymusicplayer.strawberry";
     for (id, exec, origin, action, expected) in [
-        (
-            "audacious",
-            "audacious %U",
-            None,
-            None,
-            Some("audacious --enqueue %U"),
-        ),
-        (
-            strawberry,
-            "strawberry %U",
-            None,
-            None,
-            Some("strawberry --append %U"),
-        ),
+        ("audacious", "audacious %U", None, None, Some("audacious --enqueue %U")),
+        (strawberry, "strawberry %U", None, None, Some("strawberry --append %U")),
         (
             "vlc",
             &format!("{vlc} %U"),
@@ -1923,20 +1733,8 @@ fn a_player_adds_files_by_its_enqueue_action_or_its_own_switch() {
             None,
             Some(&*format!("{vlc} --one-instance --playlist-enqueue %U")),
         ),
-        (
-            "org.gnome.Rhythmbox3",
-            "rhythmbox %U",
-            None,
-            None,
-            Some("rhythmbox-client --enqueue %U"),
-        ),
-        (
-            "any",
-            "any %U",
-            None,
-            Some("any --add %U"),
-            Some("any --add %U"),
-        ),
+        ("org.gnome.Rhythmbox3", "rhythmbox %U", None, None, Some("rhythmbox-client --enqueue %U")),
+        ("any", "any %U", None, Some("any --add %U"), Some("any --add %U")),
         (
             "any",
             "flatpak run any @@u %U @@",
@@ -1947,19 +1745,9 @@ fn a_player_adds_files_by_its_enqueue_action_or_its_own_switch() {
         ("any", "any %U", None, Some("any --pause"), None),
         ("any", "any %U", None, None, None),
         ("audacious", "audacious", None, None, None),
-        (
-            strawberry,
-            "flatpak run s @@u %U @@",
-            Some(Origin::Flatpak),
-            None,
-            None,
-        ),
+        (strawberry, "flatpak run s @@u %U @@", Some(Origin::Flatpak), None, None),
     ] {
-        assert_eq!(
-            line(id, exec, origin, action).as_deref(),
-            expected,
-            "{id}: {exec}"
-        );
+        assert_eq!(line(id, exec, origin, action).as_deref(), expected, "{id}: {exec}");
     }
 }
 
@@ -1977,10 +1765,7 @@ fn a_playlist_lists_each_song_on_a_line_of_its_own() {
     ];
     let list = crate::fileops::write_playlist(dir.path(), &paths).expect("written");
     assert_eq!(list.parent(), Some(dir.path()));
-    assert_eq!(
-        std::fs::read_to_string(&list).expect("read"),
-        "#EXTM3U\n/m/a.ogg\n/m/b c.mp3\n"
-    );
+    assert_eq!(std::fs::read_to_string(&list).expect("read"), "#EXTM3U\n/m/a.ogg\n/m/b c.mp3\n");
     let mode = std::fs::metadata(&list).expect("stat").permissions().mode();
     assert_eq!(mode & 0o777, 0o600);
     let unlisted = [PathBuf::from("/m/odd\nname.ogg"), not_utf8];
@@ -2005,9 +1790,8 @@ fn each_playlist_has_a_name_of_its_own_and_only_the_newest_four_stay() {
         "#EXTM3U\n/m/4.ogg\n",
         "a later list leaves an earlier one alone"
     );
-    let mut left: Vec<PathBuf> = (std::fs::read_dir(dir.path()).expect("list"))
-        .map(|e| e.expect("entry").path())
-        .collect();
+    let mut left: Vec<PathBuf> =
+        (std::fs::read_dir(dir.path()).expect("list")).map(|e| e.expect("entry").path()).collect();
     left.sort();
     let mut kept = lists[2..].to_vec();
     kept.push(other);
@@ -2018,21 +1802,16 @@ fn each_playlist_has_a_name_of_its_own_and_only_the_newest_four_stay() {
 #[test]
 fn a_list_written_after_the_clock_stepped_back_stays_and_the_old_single_list_goes() {
     let dir = tempfile::tempdir().expect("a temp dir");
-    let later: Vec<PathBuf> = (0..4)
-        .map(|i| {
-            dir.path()
-                .join(format!("reprise-play-all-9{i:018}-1-{i}.m3u8"))
-        })
-        .collect();
+    let later: Vec<PathBuf> =
+        (0..4).map(|i| dir.path().join(format!("reprise-play-all-9{i:018}-1-{i}.m3u8"))).collect();
     let single = dir.path().join("reprise-play-all.m3u8");
     for list in later.iter().chain([&single]) {
         std::fs::write(list, "#EXTM3U\n").expect("write");
     }
     let song = PathBuf::from("/m/a.ogg");
     let new = crate::fileops::write_playlist(dir.path(), &[song]).expect("written");
-    let mut left: Vec<PathBuf> = (std::fs::read_dir(dir.path()).expect("list"))
-        .map(|e| e.expect("entry").path())
-        .collect();
+    let mut left: Vec<PathBuf> =
+        (std::fs::read_dir(dir.path()).expect("list")).map(|e| e.expect("entry").path()).collect();
     left.sort();
     let mut kept = later[1..].to_vec();
     kept.push(new);
@@ -2089,10 +1868,7 @@ fn ok_on_the_twin_of_a_hidden_default_runs_the_default_or_the_twin_once_it_is_go
     ex.app_index = vec![hidden, app("Mail", "mail_snap", &[])].into();
     let until = std::time::Instant::now() + std::time::Duration::from_secs(30);
     while !ex.defaults_landed {
-        assert!(
-            std::time::Instant::now() < until,
-            "the lists were never read"
-        );
+        assert!(std::time::Instant::now() < until, "the lists were never read");
         ex.defaults(&ctx);
         std::thread::yield_now();
     }

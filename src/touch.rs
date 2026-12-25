@@ -150,11 +150,7 @@ impl TouchGrab<State> for EachFinger {
         data.pressed_into(to.as_ref());
         handle.down(data, focus.clone(), event);
         (data.last_press).heard(to.map(|c| c.id()), event.serial);
-        let start = GrabStartData {
-            focus,
-            slot: event.slot,
-            location: event.location,
-        };
+        let start = GrabStartData { focus, slot: event.slot, location: event.location };
         handle.set_grab(self, data, event.serial, FirstFinger(EachFinger(start)));
     }
 
@@ -296,8 +292,7 @@ fn hand_to_pointer(
 pub(crate) fn udev_property(device: &impl Device, key: &str) -> Option<String> {
     let path = device.syspath()?;
     let dev = smithay::reexports::udev::Device::from_syspath(&path).ok()?;
-    dev.property_value(key)
-        .map(|v| v.to_string_lossy().into_owned())
+    dev.property_value(key).map(|v| v.to_string_lossy().into_owned())
 }
 
 /// The output udev tags `device` with (`WL_OUTPUT`).
@@ -361,10 +356,7 @@ impl State {
         let configured = self.config.touchscreen.output.as_deref();
         let (transform, area) = target_output(configured, tagged, &names)
             .and_then(|t| outputs.iter().find(|(n, ..)| n == t))
-            .map_or_else(
-                || (Transform::Normal, self.absolute_area()),
-                |(_, t, r)| (*t, *r),
-            );
+            .map_or_else(|| (Transform::Normal, self.absolute_area()), |(_, t, r)| (*t, *r));
         let norm = ev.position_transformed((1, 1).into());
         self.zoom_absolute(place(transform, (norm.x, norm.y), area))
     }
@@ -414,15 +406,7 @@ impl State {
         };
         let time = InputTime::now();
         // Smithay cancels only points that had an event since the last frame.
-        touch.motion(
-            self,
-            None,
-            &MotionEvent {
-                slot: start.slot,
-                location: at,
-                time,
-            },
-        );
+        touch.motion(self, None, &MotionEvent { slot: start.slot, location: at, time });
         self.cancel_client_touch(time);
         self.pointer_to(at, time);
         true
@@ -437,29 +421,18 @@ impl State {
     }
 
     fn route(&self, slot: TouchSlot) -> Option<Route> {
-        self.devices
-            .touch
-            .points
-            .iter()
-            .find(|(s, _)| *s == slot)
-            .map(|&(_, r)| r)
+        self.devices.touch.points.iter().find(|(s, _)| *s == slot).map(|&(_, r)| r)
     }
 
     pub(crate) fn accepts_touch(&self, surface: &WlSurface) -> bool {
         let Some(touch) = self.seat.get_touch() else {
             return false;
         };
-        self.dh
-            .get_client(surface.id())
-            .is_ok_and(|c| touch.client_touch(&c).next().is_some())
+        self.dh.get_client(surface.id()).is_ok_and(|c| touch.client_touch(&c).next().is_some())
     }
 
     fn touch_button(&mut self, pressed: bool, time: InputTime) {
-        let state = if pressed {
-            ButtonState::Pressed
-        } else {
-            ButtonState::Released
-        };
+        let state = if pressed { ButtonState::Pressed } else { ButtonState::Released };
         self.handle_button(BTN_LEFT, state, time);
         crate::access::touch(self);
     }
@@ -477,17 +450,11 @@ impl State {
         let first = (self.devices.touch.points.iter()).all(|(_, r)| *r == Route::Stir);
         self.last_press.end();
         // Under a capture the input belongs to the other machine.
-        let hit = if self.inputproto.gated() {
-            Hit::Nothing
-        } else {
-            self.scene_hit(pos)
-        };
+        let hit = if self.inputproto.gated() { Hit::Nothing } else { self.scene_hit(pos) };
         let r = match hit {
-            Hit::Surface {
-                surface,
-                origin,
-                window,
-            } if self.clients_may_have_touch() && self.accepts_touch(&surface) => {
+            Hit::Surface { surface, origin, window }
+                if self.clients_may_have_touch() && self.accepts_touch(&surface) =>
+            {
                 // Counted before the focus, as a click is: a finger on a window under its modal
                 // dialog reaches no grab.
                 self.pressed_into(surface.client().as_ref());
@@ -541,12 +508,7 @@ impl State {
                     return;
                 }
                 let pos = self.touch_point(ev);
-                if let Some((_, r)) = self
-                    .devices
-                    .touch
-                    .points
-                    .iter_mut()
-                    .find(|(s, _)| *s == slot)
+                if let Some((_, r)) = self.devices.touch.points.iter_mut().find(|(s, _)| *s == slot)
                 {
                     *r = Route::Client { at: pos };
                 }
@@ -589,14 +551,7 @@ impl State {
                 self.x11_drag_pointer(slot, at, time);
                 self.x11_drag_release(slot, at, time);
                 if let Some(touch) = self.seat.get_touch() {
-                    touch.up(
-                        self,
-                        &UpEvent {
-                            slot,
-                            serial: SERIAL_COUNTER.next_serial(),
-                            time,
-                        },
-                    );
+                    touch.up(self, &UpEvent { slot, serial: SERIAL_COUNTER.next_serial(), time });
                     self.devices.touch.frame_due = true;
                 }
             }
@@ -659,15 +614,7 @@ impl State {
             .collect();
         for &(slot, at) in &clients {
             let at = self.x11_drag_aside(slot, time).unwrap_or(at);
-            touch.motion(
-                self,
-                None,
-                &MotionEvent {
-                    slot,
-                    location: at,
-                    time,
-                },
-            );
+            touch.motion(self, None, &MotionEvent { slot, location: at, time });
         }
         touch.cancel(self);
         for &(slot, at) in &clients {
@@ -694,20 +641,12 @@ impl State {
 
     /// Every finger is gone at once (its device was unplugged).
     fn release_all_fingers(&mut self, time: InputTime) {
-        if self
-            .devices
-            .touch
-            .points
-            .iter()
-            .any(|(_, r)| matches!(r, Route::Client { .. }))
-        {
+        if self.devices.touch.points.iter().any(|(_, r)| matches!(r, Route::Client { .. })) {
             self.cancel_client_touch(time);
         }
         let points = &mut self.devices.touch.points;
-        let stirring: Vec<TouchSlot> = (points.iter())
-            .filter(|(_, r)| *r == Route::Stir)
-            .map(|(s, _)| *s)
-            .collect();
+        let stirring: Vec<TouchSlot> =
+            (points.iter()).filter(|(_, r)| *r == Route::Stir).map(|(s, _)| *s).collect();
         points.retain(|(_, r)| *r != Route::Stir);
         for slot in stirring {
             self.drop_stir(slot);
@@ -762,9 +701,7 @@ mod tests {
     }
 
     fn client(x: f64) -> Route {
-        Route::Client {
-            at: Point::from((x, 5.0)),
-        }
+        Route::Client { at: Point::from((x, 5.0)) }
     }
 
     #[test]
@@ -804,11 +741,7 @@ mod tests {
     fn a_finger_off_the_clients_is_not_handed_over() {
         let mut points = vec![(slot(0), Route::Ignored)];
         assert_eq!(hand_to_pointer(&mut points, slot(0)), None);
-        assert_eq!(
-            hand_to_pointer(&mut points, slot(3)),
-            None,
-            "no such finger"
-        );
+        assert_eq!(hand_to_pointer(&mut points, slot(3)), None, "no such finger");
     }
 
     #[test]
@@ -835,15 +768,10 @@ mod tests {
 
     #[test]
     fn style_change_ignores_stirring_fingers() {
-        let mut points = vec![
-            (slot(0), Route::Stir),
-            (slot(1), client(20.0)),
-            (slot(2), Route::Stir),
-        ];
-        let mut moved = vec![
-            (slot(0), Point::from((1.0, 2.0))),
-            (slot(2), Point::from((3.0, 4.0))),
-        ];
+        let mut points =
+            vec![(slot(0), Route::Stir), (slot(1), client(20.0)), (slot(2), Route::Stir)];
+        let mut moved =
+            vec![(slot(0), Point::from((1.0, 2.0))), (slot(2), Point::from((3.0, 4.0)))];
         ignore_stirs(&mut points, &mut moved);
         assert_eq!(points[0].1, Route::Ignored);
         assert_eq!(points[1].1, client(20.0), "a client finger stays");
@@ -860,31 +788,19 @@ mod tests {
     #[test]
     fn the_configured_output_wins_when_present() {
         let outs = ["eDP-1", "DP-1"];
-        assert_eq!(
-            target_output(Some("DP-1"), Some("eDP-1"), &outs),
-            Some("DP-1")
-        );
-        assert_eq!(
-            target_output(Some("HDMI-A-1"), Some("DP-1"), &outs),
-            Some("DP-1")
-        );
+        assert_eq!(target_output(Some("DP-1"), Some("eDP-1"), &outs), Some("DP-1"));
+        assert_eq!(target_output(Some("HDMI-A-1"), Some("DP-1"), &outs), Some("DP-1"));
     }
 
     #[test]
     fn udev_names_the_output_next() {
-        assert_eq!(
-            target_output(None, Some("DP-1"), &["eDP-1", "DP-1"]),
-            Some("DP-1")
-        );
+        assert_eq!(target_output(None, Some("DP-1"), &["eDP-1", "DP-1"]), Some("DP-1"));
     }
 
     #[test]
     fn a_lone_laptop_panel_is_the_fallback() {
         assert_eq!(target_output(None, None, &["eDP-1", "DP-1"]), Some("eDP-1"));
-        assert_eq!(
-            target_output(None, Some("DP-9"), &["DP-1", "LVDS-1"]),
-            Some("LVDS-1")
-        );
+        assert_eq!(target_output(None, Some("DP-9"), &["DP-1", "LVDS-1"]), Some("LVDS-1"));
     }
 
     #[test]

@@ -174,8 +174,7 @@ impl ButtonWindow {
             app: w.app_id(),
             parent: w.parent_handle().is_some(),
             host: w.xdg().is_some()
-                && w.wl_client()
-                    .is_some_and(|c| !crate::sandbox::client_sandboxed(&c)),
+                && w.wl_client().is_some_and(|c| !crate::sandbox::client_sandboxed(&c)),
         }
     }
 }
@@ -297,19 +296,13 @@ impl std::fmt::Debug for DragSource {
             Origin::Own(_) => "Own".into(),
             Origin::X11 { .. } => "X11".into(),
         };
-        f.debug_struct("DragSource")
-            .field("origin", &origin)
-            .field("learnt", &self.learnt)
-            .finish()
+        f.debug_struct("DragSource").field("origin", &origin).field("learnt", &self.learnt).finish()
     }
 }
 
 impl DragSource {
     pub fn new(origin: Origin) -> DragSource {
-        DragSource {
-            origin,
-            learnt: Arc::default(),
-        }
+        DragSource { origin, learnt: Arc::default() }
     }
 
     /// An X11 program's drag of `source`, marked `mark` as it starts.
@@ -676,15 +669,14 @@ impl WaylandDndGrabHandler for State {
             may_start(busy, focus.is_some_and(|f| source.same_client_as(f)), shut)
         };
         match type_ {
-            GrabType::Pointer => match seat
-                .get_pointer()
-                .and_then(|p| crate::popupgrab::press_start(&p))
-            {
-                Some(start) if ok(start.focus.as_ref().and_then(|(f, _)| f.surface())) => {
-                    return self.start_drag(source, icon, start, serial);
+            GrabType::Pointer => {
+                match seat.get_pointer().and_then(|p| crate::popupgrab::press_start(&p)) {
+                    Some(start) if ok(start.focus.as_ref().and_then(|(f, _)| f.surface())) => {
+                        return self.start_drag(source, icon, start, serial);
+                    }
+                    _ => {}
                 }
-                _ => {}
-            },
+            }
             GrabType::Touch => match seat.get_touch().and_then(|t| t.grab_start_data()) {
                 Some(start) if ok(start.focus.as_ref().and_then(|(f, _)| f.surface())) => {
                     return self.start_touch_drag(source, icon, start, serial);
@@ -744,10 +736,7 @@ impl State {
     /// Runs in the window manager's grab, under the pointer's or the touch's lock, so the action
     /// is asked for from an idle.
     pub(crate) fn x11_drag_started(&mut self, source: DragSource) -> DragSource {
-        log::debug!(
-            "an X11 program's drag offers {:?}",
-            source.metadata().map(|m| m.mime_types)
-        );
+        log::debug!("an X11 program's drag offers {:?}", source.metadata().map(|m| m.mime_types));
         let finger = self.dnd.x11_finger;
         self.begin_drag(source.clone(), None, BTN_LEFT, finger, None);
         self.key_input.chord.spoil();
@@ -854,30 +843,18 @@ impl State {
         touch: Option<(TouchSlot, Point<f64, Logical>)>,
         pressed_in: Option<(WindowId, Serial)>,
     ) {
-        let mods = self
-            .seat
-            .get_keyboard()
-            .map_or(0, |k| keys::mask(&k.modifier_state()));
+        let mods = self.seat.get_keyboard().map_or(0, |k| keys::mask(&k.modifier_state()));
         let icon = icon.map(|surface| {
-            let node = self
-                .scene
-                .surface_create(self.layers.overlay, surface.clone());
+            let node = self.scene.surface_create(self.layers.overlay, surface.clone());
             self.scene.set_input(node, Input::Passthrough);
             let hook = add_post_commit_hook::<State, _>(&surface, |state, _, surface| {
                 state.drag_icon_committed(surface)
             });
-            Icon {
-                surface,
-                node,
-                offset: Point::default(),
-                hook,
-            }
+            Icon { surface, node, offset: Point::default(), hook }
         });
         let timer = self
             .handle
-            .insert_source(Timer::from_duration(CURSOR_TICK), |_, _, state| {
-                state.drag_tick()
-            })
+            .insert_source(Timer::from_duration(CURSOR_TICK), |_, _, state| state.drag_tick())
             .ok();
         log::debug!("drag started: {source:?}");
         let at = touch.map_or_else(|| self.pointer_location(), |(_, at)| at);
@@ -891,21 +868,14 @@ impl State {
             focus: None,
             action: NONE,
             shortcut: false,
-            mods: DragMods {
-                held: mods,
-                spent: 0,
-            },
+            mods: DragMods { held: mods, spent: 0 },
             mods_at_start: mods,
             rest: None,
             over: None,
             timer,
         });
-        if let Some(surface) = self
-            .dnd
-            .drag
-            .as_ref()
-            .and_then(|d| d.icon.as_ref())
-            .map(|i| i.surface.clone())
+        if let Some(surface) =
+            self.dnd.drag.as_ref().and_then(|d| d.icon.as_ref()).map(|i| i.surface.clone())
         {
             self.drag_icon_committed(&surface);
         }
@@ -956,11 +926,7 @@ impl State {
             touch.motion(
                 self,
                 focus.map(|(s, origin)| (s.into(), origin)),
-                &TouchMotion {
-                    slot,
-                    location: pos,
-                    time,
-                },
+                &TouchMotion { slot, location: pos, time },
             );
             touch.frame(self);
         }
@@ -999,18 +965,12 @@ impl State {
             return false;
         };
         let x11 = self.x11_drag_from(slot).is_some();
-        let focus = x11
-            .then(|| self.drag_focus(&self.scene_hit(pos), pos))
-            .flatten();
+        let focus = x11.then(|| self.drag_focus(&self.scene_hit(pos), pos)).flatten();
         self.dnd.x11_finger = x11.then_some((slot, pos));
         touch.motion(
             self,
             focus.map(|(s, origin)| (s.into(), origin)),
-            &TouchMotion {
-                slot,
-                location: pos,
-                time,
-            },
+            &TouchMotion { slot, location: pos, time },
         );
         self.dnd.x11_finger = None;
         true
@@ -1035,11 +995,7 @@ impl State {
         pointer.motion(
             self,
             Some(from),
-            &MotionEvent {
-                location: pos,
-                serial: SERIAL_COUNTER.next_serial(),
-                time,
-            },
+            &MotionEvent { location: pos, serial: SERIAL_COUNTER.next_serial(), time },
         );
         if !pressed {
             self.dnd.x11_press = Some(slot);
@@ -1080,11 +1036,7 @@ impl State {
         self.dnd.x11_press.filter(|s| *s == slot)?;
         let location = self.beside_x11_windows()?;
         let serial = SERIAL_COUNTER.next_serial();
-        let to = MotionEvent {
-            location,
-            serial,
-            time,
-        };
+        let to = MotionEvent { location, serial, time };
         self.seat.get_pointer()?.motion(self, None, &to);
         Some(location)
     }
@@ -1194,11 +1146,7 @@ impl State {
         };
         d.rest = match (d.rest, spot) {
             (Some(r), Some(spot)) if r.spot == spot => Some(r),
-            (_, Some(spot)) => Some(Rest {
-                spot,
-                since: now,
-                sprung: false,
-            }),
+            (_, Some(spot)) => Some(Rest { spot, since: now, sprung: false }),
             (_, None) => None,
         };
     }
@@ -1235,8 +1183,7 @@ impl State {
             Hit::TaskPreview { cell } => {
                 self.taskbar_hover(None, TaskbarHit::Nothing);
                 crate::taskpreview::hover_panel(self, cell);
-                cell.and_then(|c| crate::taskpreview::cell_window(self, c))
-                    .map(Spot::Thumb)
+                cell.and_then(|c| crate::taskpreview::cell_window(self, c)).map(Spot::Thumb)
             }
             _ => {
                 self.taskbar_hover(None, TaskbarHit::Nothing);
@@ -1254,13 +1201,8 @@ impl State {
         pos: Point<f64, Logical>,
     ) -> Option<(WlSurface, Point<f64, Logical>)> {
         let focus = match hit {
-            Hit::Surface {
-                surface, origin, ..
-            } => Some((surface.clone(), *origin)),
-            Hit::Taskbar {
-                bar,
-                hit: TaskbarHit::Task(i),
-            } => self.button_drop(*bar, *i, hit, pos),
+            Hit::Surface { surface, origin, .. } => Some((surface.clone(), *origin)),
+            Hit::Taskbar { bar, hit: TaskbarHit::Task(i) } => self.button_drop(*bar, *i, hit, pos),
             _ => None,
         };
         focus.filter(|(s, _)| !self.keyring_refuses_drop(s))
@@ -1318,11 +1260,7 @@ impl State {
         pointer.motion(
             self,
             focus,
-            &MotionEvent {
-                location: pos,
-                serial: SERIAL_COUNTER.next_serial(),
-                time,
-            },
+            &MotionEvent { location: pos, serial: SERIAL_COUNTER.next_serial(), time },
         );
         pointer.frame(self);
     }
@@ -1414,10 +1352,7 @@ impl State {
             // An X11 program ends its own side of its drag on the button's
             // release: while the button is held, the press's grab keeps
             // the pointer on its window so the release reaches it.
-            match pointer
-                .grab_start_data()
-                .filter(|_| x11 && self.buttons_down > 0)
-            {
+            match pointer.grab_start_data().filter(|_| x11 && self.buttons_down > 0) {
                 Some(start) => {
                     let grab = smithay::input::SeatHandler::click_grab(self, start);
                     pointer.set_grab(self, grab, serial, Focus::Keep);
@@ -1456,11 +1391,7 @@ impl State {
                     d.focus = None;
                 }
                 if let Some(touch) = self.seat.get_touch() {
-                    let ev = TouchMotion {
-                        slot,
-                        location: at,
-                        time,
-                    };
+                    let ev = TouchMotion { slot, location: at, time };
                     touch.motion(self, None, &ev);
                 }
             }
@@ -1481,21 +1412,13 @@ impl State {
     }
 
     fn drag_icon_committed(&mut self, surface: &WlSurface) {
-        let Some(icon) = self
-            .dnd
-            .drag
-            .as_mut()
-            .and_then(|d| d.icon.as_mut())
-            .filter(|i| &i.surface == surface)
+        let Some(icon) =
+            self.dnd.drag.as_mut().and_then(|d| d.icon.as_mut()).filter(|i| &i.surface == surface)
         else {
             return;
         };
         let delta = with_states(surface, |s| {
-            s.cached_state
-                .get::<SurfaceAttributes>()
-                .current()
-                .buffer_delta
-                .take()
+            s.cached_state.get::<SurfaceAttributes>().current().buffer_delta.take()
         });
         if let Some(delta) = delta {
             icon.offset += delta;
@@ -1520,11 +1443,7 @@ impl State {
         let Some(d) = self.dnd.drag.as_ref().filter(|d| d.touch.is_none()) else {
             return;
         };
-        if d.source.is_x11()
-            && d.focus
-                .as_ref()
-                .is_some_and(|f| self.x11_window_of(f).is_some())
-        {
+        if d.source.is_x11() && d.focus.as_ref().is_some_and(|f| self.x11_window_of(f).is_some()) {
             if self.cursors.drag.take().is_some() {
                 self.redraw_cursor();
             }
@@ -1542,11 +1461,7 @@ impl State {
                 cursor_for(accepted, action, d.shortcut)
             }
         };
-        let name = names
-            .iter()
-            .copied()
-            .find(|n| self.cursors.has(n))
-            .unwrap_or("default");
+        let name = names.iter().copied().find(|n| self.cursors.has(n)).unwrap_or("default");
         if self.cursors.drag != Some(name) {
             log::debug!("drag cursor {name}");
             self.cursors.drag = Some(name);
@@ -1584,15 +1499,9 @@ impl State {
         let still = match (&hit, focus) {
             (Hit::Surface { surface, .. }, Some(f)) => *surface == f,
             (Hit::Surface { .. }, None) => false,
-            (
-                Hit::Taskbar {
-                    bar,
-                    hit: TaskbarHit::Task(i),
-                },
-                Some(f),
-            ) => self
-                .button_drop(*bar, *i, &hit, pos)
-                .is_some_and(|(s, _)| s == f),
+            (Hit::Taskbar { bar, hit: TaskbarHit::Task(i) }, Some(f)) => {
+                self.button_drop(*bar, *i, &hit, pos).is_some_and(|(s, _)| s == f)
+            }
             (_, f) => f.is_none() && self.drag_finger().is_some(),
         };
         if still {
@@ -1624,9 +1533,8 @@ impl State {
     /// The drag rested on task button `button` of bar `bar`: its window comes up as a click
     /// brings it, a group's next one without previews.
     fn spring_button(&mut self, bar: TreeId, button: usize) {
-        let Some(windows) = self
-            .bar(bar)
-            .and_then(|b| b.slots.get(button).map(|s| s.windows.clone()))
+        let Some(windows) =
+            self.bar(bar).and_then(|b| b.slots.get(button).map(|s| s.windows.clone()))
         else {
             return;
         };
@@ -1671,8 +1579,7 @@ impl State {
         // that cancelled it among them); the key route keeps their
         // releases from it too (`KeyInput::taken`).
         let mods_changed = d.mods.held != d.mods_at_start;
-        self.handle
-            .insert_idle(move |state| state.after_drag(mods_changed));
+        self.handle.insert_idle(move |state| state.after_drag(mods_changed));
     }
 
     fn after_drag(&mut self, mods_changed: bool) {
@@ -1720,8 +1627,7 @@ mod tests {
             .and_then(|(f, _)| f.surface())
             .expect("the press is on the window");
         let source = DragSource::new(Origin::Local(ours.clone()));
-        h.state
-            .start_drag(source, None, start, SERIAL_COUNTER.next_serial());
+        h.state.start_drag(source, None, start, SERIAL_COUNTER.next_serial());
         assert!(h.state.dnd.running());
         let _menu = h.map_popup(&mut c, t, 100, 80);
         assert!(h.state.dnd.holds_popup(), "the drag holds the menu's grab");
@@ -1798,28 +1704,16 @@ mod tests {
     #[test]
     fn the_target_takes_the_asked_action_when_both_sides_allow_it() {
         let all = WlDndAction::Copy | WlDndAction::Move | WlDndAction::Ask;
-        assert_eq!(
-            choose_action(COPY, all, WlDndAction::Move),
-            WlDndAction::Copy
-        );
+        assert_eq!(choose_action(COPY, all, WlDndAction::Move), WlDndAction::Copy);
         assert_eq!(choose_action(ASK, all, WlDndAction::Copy), WlDndAction::Ask);
     }
 
     #[test]
     fn with_nothing_asked_or_the_asked_action_missing_the_target_prefers() {
         let copy_move = WlDndAction::Copy | WlDndAction::Move;
-        assert_eq!(
-            choose_action(NONE, copy_move, WlDndAction::Move),
-            WlDndAction::Move
-        );
-        assert_eq!(
-            choose_action(ASK, copy_move, WlDndAction::Move),
-            WlDndAction::Move
-        );
-        assert_eq!(
-            choose_action(MOVE, WlDndAction::Copy, WlDndAction::Copy),
-            WlDndAction::Copy
-        );
+        assert_eq!(choose_action(NONE, copy_move, WlDndAction::Move), WlDndAction::Move);
+        assert_eq!(choose_action(ASK, copy_move, WlDndAction::Move), WlDndAction::Move);
+        assert_eq!(choose_action(MOVE, WlDndAction::Copy, WlDndAction::Copy), WlDndAction::Copy);
         assert_eq!(
             choose_action(COPY, WlDndAction::empty(), WlDndAction::Copy),
             WlDndAction::empty()
@@ -1844,10 +1738,7 @@ mod tests {
         assert_eq!(host_mark(&m(&[FILE_TRANSFER, URI_LIST]), false), Some(true));
         assert_eq!(host_mark(&m(&[FILE_TRANSFER, HOST_FILES]), false), None);
         assert_eq!(host_mark(&m(&[URI_LIST]), false), None);
-        assert_eq!(
-            host_mark(&m(&[FILE_TRANSFER, HOST_FILES]), true),
-            Some(false)
-        );
+        assert_eq!(host_mark(&m(&[FILE_TRANSFER, HOST_FILES]), true), Some(false));
         assert_eq!(host_mark(&m(&[FILE_TRANSFER, URI_LIST]), true), None);
     }
 
@@ -1883,10 +1774,7 @@ mod tests {
             "a host program's forged app"
         );
         assert_eq!(
-            marked(
-                m(&[&forged, URI_LIST]),
-                &Mark::Sandboxed(Some("org.example.App".into()))
-            ),
+            marked(m(&[&forged, URI_LIST]), &Mark::Sandboxed(Some("org.example.App".into()))),
             m(&[URI_LIST, SANDBOXED, &own]),
             "a sandboxed program's forged app gives way to its own"
         );
@@ -1907,15 +1795,9 @@ mod tests {
             Mark::of(&source.metadata().unwrap().mime_types)
         };
         let mut flatpak = h.connect_in_flatpak("org.example.App");
-        assert_eq!(
-            offered(&mut flatpak, &mut h),
-            Mark::Sandboxed(Some("org.example.App".into()))
-        );
+        assert_eq!(offered(&mut flatpak, &mut h), Mark::Sandboxed(Some("org.example.App".into())));
         let mut snap = h.connect_in_snap("chat_chat");
-        assert_eq!(
-            offered(&mut snap, &mut h),
-            Mark::Sandboxed(Some("snap.chat".into()))
-        );
+        assert_eq!(offered(&mut snap, &mut h), Mark::Sandboxed(Some("snap.chat".into())));
         let mut unnamed = h.connect_sandboxed();
         assert_eq!(offered(&mut unnamed, &mut h), Mark::Sandboxed(None));
         let mut host = h.connect();
@@ -1952,10 +1834,7 @@ mod tests {
         assert!(m.held(ctrl | alt, false));
         assert!(m.spend(alt));
         assert_eq!(m.picking(), ctrl, "the Alt of Alt+Tab picks nothing");
-        assert!(
-            !m.spend(keys::MOD_SHIFT),
-            "a modifier not held is not spent"
-        );
+        assert!(!m.spend(keys::MOD_SHIFT), "a modifier not held is not spent");
         assert!(!m.held(ctrl, false));
         assert!(m.held(ctrl | alt, false));
         assert_eq!(m.picking(), ctrl | alt);
@@ -1972,36 +1851,23 @@ mod tests {
 
     #[test]
     fn a_drag_over_a_task_button_goes_only_to_the_printers_folder_window() {
-        let win = |app: &str, parent, host| ButtonWindow {
-            app: app.into(),
-            parent,
-            host,
-        };
-        let queue_then_folder = || {
-            [
-                win("reprise.printers", true, true),
-                win("reprise.printers", false, true),
-            ]
-        };
+        let win = |app: &str, parent, host| ButtonWindow { app: app.into(), parent, host };
+        let queue_then_folder =
+            || [win("reprise.printers", true, true), win("reprise.printers", false, true)];
         assert_eq!(button_drop_window(false, queue_then_folder()), Some(1));
         assert_eq!(
             button_drop_window(true, queue_then_folder()),
             None,
             "a program pinned onto the row stays Reprise's"
         );
-        let impostor_first = [
-            win("reprise.printers", false, false),
-            win("reprise.printers", false, true),
-        ];
+        let impostor_first =
+            [win("reprise.printers", false, false), win("reprise.printers", false, true)];
         assert_eq!(
             button_drop_window(false, impostor_first),
             Some(1),
             "a sandboxed client's app id is not taken at its word"
         );
-        let others = [
-            win("reprise.explorer", false, true),
-            win("reprise.notepad", false, true),
-        ];
+        let others = [win("reprise.explorer", false, true), win("reprise.notepad", false, true)];
         assert_eq!(button_drop_window(false, others), None);
     }
 
@@ -2079,10 +1945,7 @@ mod tests {
         assert!(!source.sandboxed() && !marked());
         source.x11_refuse();
         source.x11_clear();
-        assert!(
-            source.sandboxed() && marked(),
-            "a refused read keeps it marked"
-        );
+        assert!(source.sandboxed() && marked(), "a refused read keeps it marked");
         let (_read, write) = std::io::pipe().unwrap();
         source.send(dropdata::URI_LIST, write.into());
         assert!(
@@ -2133,10 +1996,7 @@ mod spring_tests {
         h.state.focus_window(source.id);
         let w = h.state.win(source.id).expect("the window");
         let (g, x, y) = (w.geom.client, w.x, w.y);
-        h.pointer_to(
-            f64::from(x + g.x + g.width / 2),
-            f64::from(y + g.y + g.height / 2),
-        );
+        h.pointer_to(f64::from(x + g.x + g.width / 2), f64::from(y + g.y + g.height / 2));
         h.button(BTN_LEFT, true);
         h.roundtrip(c);
         c.start_text_drag(source.shell);
@@ -2150,10 +2010,7 @@ mod spring_tests {
         let origin = h.state.bar_drawn(&bar.output).shown;
         let i = (bar.slots.iter().position(|s| s.windows.contains(&w))).expect("its task button");
         let r = bar.layout.tasks[i];
-        (
-            f64::from(origin.x + r.x + r.width / 2),
-            f64::from(origin.y + r.y + r.height / 2),
-        )
+        (f64::from(origin.x + r.x + r.width / 2), f64::from(origin.y + r.y + r.height / 2))
     }
 
     fn rest(h: &mut Harness) {
@@ -2168,11 +2025,7 @@ mod spring_tests {
         h.state.focus_window(source.id);
         let w = h.state.win(source.id).expect("the window");
         let (g, x, y) = (w.geom.client, w.x, w.y);
-        h.finger_down(
-            0,
-            f64::from(x + g.x + g.width / 2),
-            f64::from(y + g.y + g.height / 2),
-        );
+        h.finger_down(0, f64::from(x + g.x + g.width / 2), f64::from(y + g.y + g.height / 2));
         h.roundtrip(c);
         c.start_touch_text_drag(source.shell);
         h.roundtrip(c);
@@ -2242,10 +2095,7 @@ mod spring_tests {
         let centre = |h: &Harness, id| {
             let w = h.state.win(id).expect("the window");
             let g = w.geom.client;
-            (
-                f64::from(w.x + g.x + g.width / 2),
-                f64::from(w.y + g.y + g.height / 2),
-            )
+            (f64::from(w.x + g.x + g.width / 2), f64::from(w.y + g.y + g.height / 2))
         };
         let (sx, sy) = centre(&h, source.id);
         let (tx, ty) = centre(&h, target.id);
@@ -2316,11 +2166,8 @@ mod spring_tests {
         let drag_serial = c.side.touch_down_serial;
         h.finger_down(1, x + 30.0, y);
         h.roundtrip(&mut c);
-        let Some(&TouchHeard::Down(second, _)) = c
-            .side
-            .touch_heard
-            .iter()
-            .rfind(|e| matches!(e, TouchHeard::Down(..)))
+        let Some(&TouchHeard::Down(second, _)) =
+            c.side.touch_heard.iter().rfind(|e| matches!(e, TouchHeard::Down(..)))
         else {
             panic!("the second finger went down: {:?}", c.side.touch_heard);
         };
@@ -2335,9 +2182,7 @@ mod spring_tests {
         assert!(h.state.drag_running(), "the drag goes on");
         let heard = &c.side.touch_heard;
         assert!(
-            heard
-                .iter()
-                .any(|e| matches!(e, TouchHeard::Motion(id, _) if *id == second)),
+            heard.iter().any(|e| matches!(e, TouchHeard::Motion(id, _) if *id == second)),
             "the second finger's motion reaches its client: {heard:?}"
         );
         assert!(
@@ -2408,9 +2253,7 @@ mod spring_tests {
         });
         h.roundtrip(&mut c);
         assert!(
-            !warnings
-                .iter()
-                .any(|w| w.contains("frame called without prior events")),
+            !warnings.iter().any(|w| w.contains("frame called without prior events")),
             "no touch frame is sent with nothing in it: {warnings:?}"
         );
         assert!(
@@ -2438,29 +2281,16 @@ mod spring_tests {
         let edge = f64::from(h.state.bar_drawn(&h.state.bars[0].output).shown.y);
         let hit = h.state.scene_hit(Point::from((x, edge)));
         assert!(
-            matches!(
-                hit,
-                Hit::Taskbar {
-                    hit: TaskbarHit::Nothing,
-                    ..
-                }
-            ),
+            matches!(hit, Hit::Taskbar { hit: TaskbarHit::Nothing, .. }),
             "the bar's edge above the button is bare"
         );
         h.finger_to(0, x, edge);
-        assert!(
-            h.state.task_preview.is_shown(),
-            "the panel stays over the bar's edge"
-        );
+        assert!(h.state.task_preview.is_shown(), "the panel stays over the bar's edge");
         let (cx, cy) = crate::taskpreview::cell_centre(&h.state, under.id).expect("its thumbnail");
         h.finger_to(0, cx, cy);
         rest(&mut h);
         h.settle_animations();
-        assert_eq!(
-            h.state.focused,
-            Some(under.id),
-            "the thumbnail's window came forward"
-        );
+        assert_eq!(h.state.focused, Some(under.id), "the thumbnail's window came forward");
         assert!(!h.state.task_preview.is_shown(), "the panel went");
         assert!(h.state.drag_running(), "the drag goes on");
     }
@@ -2552,15 +2382,8 @@ mod spring_tests {
             Some((tree, gi)),
             "the group's panel stays"
         );
-        assert_eq!(
-            h.state.bars[0].task_hot, None,
-            "the crossed button stays plain"
-        );
-        assert_eq!(
-            h.state.dnd.drag.as_ref().unwrap().focus,
-            None,
-            "nor does it take the drop"
-        );
+        assert_eq!(h.state.bars[0].task_hot, None, "the crossed button stays plain");
+        assert_eq!(h.state.dnd.drag.as_ref().unwrap().focus, None, "nor does it take the drop");
         rest(&mut h);
         assert_eq!(h.state.focused, Some(group[1].id), "nothing came forward");
         let (cx, cy) =
@@ -2568,11 +2391,7 @@ mod spring_tests {
         h.pointer_to(cx, cy);
         rest(&mut h);
         h.settle_animations();
-        assert_eq!(
-            h.state.focused,
-            Some(group[0].id),
-            "the thumbnail's window came forward"
-        );
+        assert_eq!(h.state.focused, Some(group[0].id), "the thumbnail's window came forward");
         assert!(h.state.drag_running(), "the drag goes on");
     }
 
@@ -2607,11 +2426,7 @@ mod spring_tests {
         h.pointer_to(x + 3.0, y + 1.0);
         h.run_for(250);
         assert_eq!(h.state.focused, Some(under.id), "a nudge keeps the rest");
-        assert_eq!(
-            h.state.focus_order.last(),
-            Some(&under.id),
-            "it came forward"
-        );
+        assert_eq!(h.state.focus_order.last(), Some(&under.id), "it came forward");
         assert!(h.state.drag_running(), "the drag goes on");
         assert_ne!(h.state.focused, Some(over.id));
     }
@@ -2651,20 +2466,12 @@ mod spring_tests {
         rest(&mut h);
         h.settle_animations();
         assert!(h.state.task_preview.is_shown(), "the group's panel opened");
-        assert_eq!(
-            h.state.focused,
-            Some(over.id),
-            "the button alone raises nothing"
-        );
+        assert_eq!(h.state.focused, Some(over.id), "the button alone raises nothing");
         let (cx, cy) = crate::taskpreview::cell_centre(&h.state, under.id).expect("its thumbnail");
         h.pointer_to(cx, cy);
         rest(&mut h);
         h.settle_animations();
-        assert_eq!(
-            h.state.focused,
-            Some(under.id),
-            "the thumbnail's window came forward"
-        );
+        assert_eq!(h.state.focused, Some(under.id), "the thumbnail's window came forward");
         assert!(!h.state.task_preview.is_shown(), "the panel went");
         assert!(h.state.drag_running(), "the drag goes on");
     }
@@ -2677,11 +2484,7 @@ mod spring_tests {
         h.pointer_to(x, y);
         rest(&mut h);
         assert!(!h.state.task_preview.is_shown());
-        assert_eq!(
-            h.state.focused,
-            Some(under.id),
-            "the group's next window came forward"
-        );
+        assert_eq!(h.state.focused, Some(under.id), "the group's next window came forward");
         assert!(h.state.drag_running());
     }
 }

@@ -195,19 +195,12 @@ pub struct PasswordLogins {
 
 impl PasswordLogins {
     pub fn new(user: String) -> PasswordLogins {
-        PasswordLogins {
-            user,
-            helper: helper(),
-            throttle: Arc::default(),
-        }
+        PasswordLogins { user, helper: helper(), throttle: Arc::default() }
     }
 
     #[cfg(test)]
     pub fn sharing(user: String, throttle: Arc<Mutex<Throttle>>) -> PasswordLogins {
-        PasswordLogins {
-            throttle,
-            ..PasswordLogins::new(user)
-        }
+        PasswordLogins { throttle, ..PasswordLogins::new(user) }
     }
 }
 
@@ -229,10 +222,7 @@ impl Logins for PasswordLogins {
     }
 
     fn refused(&self, level: Level, peer: SocketAddr, kind: &'static str, why: impl Display) {
-        self.throttle
-            .lock()
-            .unwrap()
-            .refused(level, peer, kind, why);
+        self.throttle.lock().unwrap().refused(level, peer, kind, why);
     }
 
     fn refusals_report(&self) -> Option<String> {
@@ -319,10 +309,8 @@ impl PasswordCheck {
         let attempt = self.throttle.lock().unwrap().failed(peer.ip());
         // The typed name stays out of the log: it may be a password typed into the name field.
         if repriselogin::account_name(&credentials.username) != self.user {
-            let why = format_args!(
-                "refused a login as another user; only {} can log in",
-                self.user
-            );
+            let why =
+                format_args!("refused a login as another user; only {} can log in", self.user);
             self.refused(Level::Warn, peer, "another user", why);
             self.refuse(Refusal::OtherUser);
             return Ok(false);
@@ -341,12 +329,7 @@ impl PasswordCheck {
             return Ok(false);
         }
         if credentials.password.contains('\n') {
-            self.refused(
-                Level::Warn,
-                peer,
-                "line break",
-                "refused a password with a line break",
-            );
+            self.refused(Level::Warn, peer, "line break", "refused a password with a line break");
             self.refuse(Refusal::WrongPassword);
             return Ok(false);
         }
@@ -379,10 +362,7 @@ impl PasswordCheck {
                 self.refuse(Refusal::NotAllowed);
             }
             Verdict::Prompted => {
-                log::warn!(
-                    "{peer}: refused {}: PAM asks for more than the password",
-                    self.user
-                );
+                log::warn!("{peer}: refused {}: PAM asks for more than the password", self.user);
                 self.refuse(Refusal::NotAllowed);
             }
         }
@@ -392,9 +372,7 @@ impl PasswordCheck {
 
 impl Login for PasswordCheck {
     async fn logged_in(&self) {
-        let _ = (self.login.subscribe())
-            .wait_for(|l| *l == Stage::Accepted)
-            .await;
+        let _ = (self.login.subscribe()).wait_for(|l| *l == Stage::Accepted).await;
     }
 
     fn accepted(&self) -> bool {
@@ -403,17 +381,11 @@ impl Login for PasswordCheck {
 
     async fn settled(&self) -> bool {
         let mut login = self.login.subscribe();
-        login
-            .wait_for(|l| *l != Stage::Checking)
-            .await
-            .is_ok_and(|l| *l == Stage::Accepted)
+        login.wait_for(|l| *l != Stage::Checking).await.is_ok_and(|l| *l == Stage::Accepted)
     }
 
     fn refused(&self, level: Level, peer: SocketAddr, kind: &'static str, why: impl Display) {
-        self.throttle
-            .lock()
-            .unwrap()
-            .refused(level, peer, kind, why);
+        self.throttle.lock().unwrap().refused(level, peer, kind, why);
     }
 
     fn refusal(&self) -> Option<Refusal> {
@@ -438,11 +410,7 @@ fn converse(helper: &Path, user: &str, line: &[u8], limit: Duration) -> io::Resu
         .arg("--rdp-password-conversation")
         .arg(user)
         .env_clear()
-        .envs(
-            KEPT_ENV
-                .iter()
-                .filter_map(|k| Some((k, std::env::var_os(k)?))),
-        )
+        .envs(KEPT_ENV.iter().filter_map(|k| Some((k, std::env::var_os(k)?))))
         // Otherwise the helper moves its stdout, which carries the verdict, onto a journal stream.
         .env("REPRISE_LOG_STDERR", "1")
         .stdin(Stdio::piped())
@@ -492,10 +460,7 @@ fn converse(helper: &Path, user: &str, line: &[u8], limit: Duration) -> io::Resu
         )));
     }
     if !ended {
-        return Err(io::Error::other(format!(
-            "{} gave no verdict ({status})",
-            helper.display()
-        )));
+        return Err(io::Error::other(format!("{} gave no verdict ({status})", helper.display())));
     }
     Ok(helper_verdict(&out))
 }
@@ -510,21 +475,13 @@ impl CredentialValidator for PasswordCheck {
         // Another connection from this address may have failed since this one was let in.
         let backoff = self.delay();
         if !backoff.is_zero() {
-            let why = format_args!(
-                "refused; {} s of back-off left",
-                backoff.as_secs_f32().ceil()
-            );
+            let why = format_args!("refused; {} s of back-off left", backoff.as_secs_f32().ceil());
             self.refused(Level::Info, self.peer, "backed off", why);
             self.refuse(Refusal::BackedOff);
             return Ok(CredentialDecision::Reject);
         }
         if self.throttle.lock().unwrap().paused() {
-            self.refused(
-                Level::Info,
-                self.peer,
-                "paused",
-                "refused; logins are paused",
-            );
+            self.refused(Level::Info, self.peer, "paused", "refused; logins are paused");
             self.refuse(Refusal::Paused);
             return Ok(CredentialDecision::Reject);
         }
@@ -662,15 +619,8 @@ pub(crate) mod tests {
     #[test]
     fn the_helper_is_the_reprise_beside_the_server() {
         let helper = |server: &str| helper_beside(Path::new(server));
-        assert_eq!(
-            helper("/usr/local/bin/reprise-rdp"),
-            Path::new("/usr/local/bin/reprise")
-        );
-        for server in [
-            "/usr/bin/reprise-rdp",
-            "/home/x/target/debug/reprise-rdp",
-            "",
-        ] {
+        assert_eq!(helper("/usr/local/bin/reprise-rdp"), Path::new("/usr/local/bin/reprise"));
+        for server in ["/usr/bin/reprise-rdp", "/home/x/target/debug/reprise-rdp", ""] {
             assert_eq!(helper(server), Path::new("/usr/bin/reprise"), "{server:?}");
         }
     }
@@ -693,10 +643,7 @@ pub(crate) mod tests {
             Verdict::Refused("Your account has expired. Ask the admin.".into())
         );
         assert_eq!(helper_verdict("? Verification code:\n"), Verdict::Prompted);
-        assert_eq!(
-            helper_verdict("? Verification code:\n= 0\n"),
-            Verdict::Prompted
-        );
+        assert_eq!(helper_verdict("? Verification code:\n= 0\n"), Verdict::Prompted);
         assert_eq!(helper_verdict(""), Verdict::Rejected);
     }
 
@@ -739,11 +686,7 @@ pub(crate) mod tests {
     }
 
     pub(crate) fn credentials(username: &str, password: &str) -> Credentials {
-        Credentials {
-            username: username.into(),
-            password: password.into(),
-            domain: None,
-        }
+        Credentials { username: username.into(), password: password.into(), domain: None }
     }
 
     async fn validate(dir: &Path, username: &str, password: &str) -> CredentialDecision {
@@ -763,10 +706,7 @@ pub(crate) mod tests {
             SocketAddr::new(A, 50000),
             throttle.clone(),
         );
-        let decision = check
-            .validate(&credentials(username, password))
-            .await
-            .unwrap();
+        let decision = check.validate(&credentials(username, password)).await.unwrap();
         assert_eq!(check.accepted(), decision == CredentialDecision::Accept);
         decision
     }
@@ -774,10 +714,7 @@ pub(crate) mod tests {
     #[tokio::test(start_paused = true)]
     async fn another_user_is_rejected_without_the_helper() {
         let dir = tempfile::tempdir().unwrap();
-        assert_eq!(
-            validate(dir.path(), "root", "secret").await,
-            CredentialDecision::Reject
-        );
+        assert_eq!(validate(dir.path(), "root", "secret").await, CredentialDecision::Reject);
         assert!(!dir.path().join("args").exists(), "the helper must not run");
     }
 
@@ -785,10 +722,7 @@ pub(crate) mod tests {
     async fn an_empty_password_is_refused_without_the_helper_and_named() {
         crate::listen::tests::capture_log();
         let dir = tempfile::tempdir().unwrap();
-        assert_eq!(
-            validate(dir.path(), "alice", "").await,
-            CredentialDecision::Reject
-        );
+        assert_eq!(validate(dir.path(), "alice", "").await, CredentialDecision::Reject);
         assert!(!dir.path().join("args").exists(), "the helper must not run");
         assert!(crate::listen::tests::logged_containing("sent no password"));
     }
@@ -798,10 +732,7 @@ pub(crate) mod tests {
         crate::listen::tests::capture_log();
         let dir = tempfile::tempdir().unwrap();
         let typed = "hunter2-typed-as-a-name";
-        assert_eq!(
-            validate(dir.path(), typed, "secret").await,
-            CredentialDecision::Reject
-        );
+        assert_eq!(validate(dir.path(), typed, "secret").await, CredentialDecision::Reject);
         assert!(crate::listen::tests::logged(
             "192.0.2.1:50000: refused a login as another user; only alice can log in"
         ));
@@ -811,20 +742,14 @@ pub(crate) mod tests {
     #[tokio::test(start_paused = true)]
     async fn the_user_name_is_case_sensitive() {
         let dir = tempfile::tempdir().unwrap();
-        assert_eq!(
-            validate(dir.path(), "Alice", "secret").await,
-            CredentialDecision::Reject
-        );
+        assert_eq!(validate(dir.path(), "Alice", "secret").await, CredentialDecision::Reject);
         assert!(!dir.path().join("args").exists(), "the helper must not run");
     }
 
     #[tokio::test]
     async fn a_domain_prefix_is_ignored() {
         let dir = tempfile::tempdir().unwrap();
-        assert_eq!(
-            validate(dir.path(), "WORK\\alice", "secret").await,
-            CredentialDecision::Accept
-        );
+        assert_eq!(validate(dir.path(), "WORK\\alice", "secret").await, CredentialDecision::Accept);
         let args = std::fs::read_to_string(dir.path().join("args")).unwrap();
         assert_eq!(args, "--rdp-password-conversation alice 1 no-home\n");
     }
@@ -837,29 +762,12 @@ pub(crate) mod tests {
         std::fs::write(&path, "#!/bin/sh\nexit 2\n").unwrap();
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
         let throttle = Arc::<Mutex<Throttle>>::default();
-        let check = PasswordCheck::new(
-            "alice".into(),
-            &path,
-            SocketAddr::new(A, 50000),
-            throttle.clone(),
-        );
+        let check =
+            PasswordCheck::new("alice".into(), &path, SocketAddr::new(A, 50000), throttle.clone());
         let started = Instant::now();
-        assert!(
-            check
-                .validate(&credentials("alice", "secret"))
-                .await
-                .is_err()
-        );
-        assert_eq!(
-            started.elapsed(),
-            REFUSE_DELAY,
-            "answered like a wrong password"
-        );
-        assert_eq!(
-            throttle.lock().unwrap().failures(A),
-            1,
-            "counted like a wrong password"
-        );
+        assert!(check.validate(&credentials("alice", "secret")).await.is_err());
+        assert_eq!(started.elapsed(), REFUSE_DELAY, "answered like a wrong password");
+        assert_eq!(throttle.lock().unwrap().failures(A), 1, "counted like a wrong password");
     }
 
     #[test]
@@ -869,14 +777,8 @@ pub(crate) mod tests {
         let path = script(dir.path(), "read -r pw\nexec sleep 60\n");
         let started = std::time::Instant::now();
         let e = converse(&path, "alice", b"secret\n", Duration::from_millis(200)).unwrap_err();
-        assert!(
-            started.elapsed() < Duration::from_secs(10),
-            "killed, not waited for"
-        );
-        assert!(
-            e.to_string().ends_with("gave no verdict within 200ms"),
-            "{e}"
-        );
+        assert!(started.elapsed() < Duration::from_secs(10), "killed, not waited for");
+        assert!(e.to_string().ends_with("gave no verdict within 200ms"), "{e}");
     }
 
     #[test]
@@ -886,14 +788,8 @@ pub(crate) mod tests {
         let path = script(dir.path(), "read -r pw\nsleep 60 &\nexec sleep 60\n");
         let started = std::time::Instant::now();
         let e = converse(&path, "alice", b"secret\n", Duration::from_millis(200)).unwrap_err();
-        assert!(
-            started.elapsed() < Duration::from_secs(10),
-            "the background sleep is killed too"
-        );
-        assert!(
-            e.to_string().ends_with("gave no verdict within 200ms"),
-            "{e}"
-        );
+        assert!(started.elapsed() < Duration::from_secs(10), "the background sleep is killed too");
+        assert!(e.to_string().ends_with("gave no verdict within 200ms"), "{e}");
     }
 
     #[tokio::test]
@@ -903,16 +799,9 @@ pub(crate) mod tests {
         let _scripts = SCRIPTS.lock().await;
         let path = script(dir.path(), "read -r pw\necho '= 12'\n");
         let throttle = Arc::<Mutex<Throttle>>::default();
-        let check = PasswordCheck::new(
-            "alice".into(),
-            &path,
-            SocketAddr::new(A, 50000),
-            throttle.clone(),
-        );
-        let decision = check
-            .validate(&credentials("alice", "secret"))
-            .await
-            .unwrap();
+        let check =
+            PasswordCheck::new("alice".into(), &path, SocketAddr::new(A, 50000), throttle.clone());
+        let decision = check.validate(&credentials("alice", "secret")).await.unwrap();
         assert_eq!(decision, CredentialDecision::Accept);
         assert_eq!(throttle.lock().unwrap().failures(A), 0, "not a failure");
         assert!(crate::listen::tests::logged(
@@ -925,20 +814,11 @@ pub(crate) mod tests {
         crate::listen::tests::capture_log();
         let dir = tempfile::tempdir().unwrap();
         let _scripts = SCRIPTS.lock().await;
-        let path = script(
-            dir.path(),
-            "read -r pw\necho 'E Your account has expired.'\necho '= 7'\n",
-        );
-        let check = PasswordCheck::new(
-            "alice".into(),
-            &path,
-            SocketAddr::new(A, 50000),
-            Arc::default(),
-        );
-        let decision = check
-            .validate(&credentials("alice", "secret"))
-            .await
-            .unwrap();
+        let path =
+            script(dir.path(), "read -r pw\necho 'E Your account has expired.'\necho '= 7'\n");
+        let check =
+            PasswordCheck::new("alice".into(), &path, SocketAddr::new(A, 50000), Arc::default());
+        let decision = check.validate(&credentials("alice", "secret")).await.unwrap();
         assert_eq!(decision, CredentialDecision::Reject);
         assert!(crate::listen::tests::logged(
             "192.0.2.1:50000: refused alice: Your account has expired."
@@ -954,10 +834,7 @@ pub(crate) mod tests {
         let _scripts = SCRIPTS.lock().await;
         let peer = SocketAddr::new(A, 50000);
         let check = PasswordCheck::new("alice".into(), &helper(dir), peer, throttle.clone());
-        check
-            .validate(&credentials(username, password))
-            .await
-            .unwrap();
+        check.validate(&credentials(username, password)).await.unwrap();
         check.refusal()
     }
 
@@ -983,10 +860,7 @@ pub(crate) mod tests {
     #[tokio::test(start_paused = true)]
     async fn a_wrong_password_is_rejected() {
         let dir = tempfile::tempdir().unwrap();
-        assert_eq!(
-            validate(dir.path(), "alice", "guess").await,
-            CredentialDecision::Reject
-        );
+        assert_eq!(validate(dir.path(), "alice", "guess").await, CredentialDecision::Reject);
     }
 
     #[tokio::test]
@@ -1022,23 +896,16 @@ pub(crate) mod tests {
         );
         assert_eq!(started.elapsed(), Duration::ZERO, "no wait is served");
         assert!(!dir.path().join("args").exists(), "the helper must not run");
-        assert_eq!(
-            throttle.lock().unwrap().failures(A),
-            4,
-            "no failure is added"
-        );
+        assert_eq!(throttle.lock().unwrap().failures(A), 4, "no failure is added");
     }
 
     #[tokio::test(start_paused = true)]
     async fn a_wrong_name_is_refused_as_late_as_a_wrong_password_and_counts() {
         let dir = tempfile::tempdir().unwrap();
         let throttle = Arc::<Mutex<Throttle>>::default();
-        for (name, password) in [
-            ("root", "secret"),
-            ("alice", "a\nb"),
-            ("alice", ""),
-            ("alice", "guess"),
-        ] {
+        for (name, password) in
+            [("root", "secret"), ("alice", "a\nb"), ("alice", ""), ("alice", "guess")]
+        {
             let started = Instant::now();
             assert_eq!(
                 validate_from(dir.path(), &throttle, name, password).await,
@@ -1152,31 +1019,20 @@ pub(crate) mod tests {
             validate_from(dir.path(), &throttle, "alice", "secret").await,
             CredentialDecision::Accept
         );
-        assert!(
-            !throttle.lock().unwrap().paused(),
-            "a success is no failure"
-        );
-        throttle
-            .lock()
-            .unwrap()
-            .failed(IpAddr::V4(Ipv4Addr::new(203, 0, 113, 1)));
+        assert!(!throttle.lock().unwrap().paused(), "a success is no failure");
+        throttle.lock().unwrap().failed(IpAddr::V4(Ipv4Addr::new(203, 0, 113, 1)));
         assert!(throttle.lock().unwrap().paused());
     }
     const B: SocketAddr = SocketAddr::new(A, 50000);
 
     async fn decide(check: &HandedOverCheck, username: &str, password: &str) -> CredentialDecision {
-        check
-            .validate(&credentials(username, password))
-            .await
-            .unwrap()
+        check.validate(&credentials(username, password)).await.unwrap()
     }
 
     #[tokio::test]
     async fn a_handed_over_login_is_accepted_at_its_replayed_check_for_the_session_user() {
         let logins = HandedOverLogins::new("anna".into());
-        let admission = Admission::HandedOver {
-            user: "anna".into(),
-        };
+        let admission = Admission::HandedOver { user: "anna".into() };
         let check = logins.check(B, admission);
         assert_eq!(logins.backoff(A), Duration::ZERO);
         assert!(!check.accepted(), "not before the replay reaches its check");
@@ -1189,30 +1045,18 @@ pub(crate) mod tests {
             .expect("logged in at the check");
         assert!(check.accepted());
         assert!(check.settled().await);
-        assert_eq!(
-            decide(&check, "DOM\\anna", "").await,
-            CredentialDecision::Accept
-        );
+        assert_eq!(decide(&check, "DOM\\anna", "").await, CredentialDecision::Accept);
         assert_eq!(decide(&check, "bert", "").await, CredentialDecision::Reject);
-        assert_eq!(
-            decide(&check, "anna", "x").await,
-            CredentialDecision::Reject
-        );
+        assert_eq!(decide(&check, "anna", "x").await, CredentialDecision::Reject);
     }
 
     #[tokio::test]
     async fn a_hand_over_takes_the_session_user_in_upn_form() {
         let logins = HandedOverLogins::new("anna".into());
-        let admission = Admission::HandedOver {
-            user: "anna".into(),
-        };
+        let admission = Admission::HandedOver { user: "anna".into() };
         let check = logins.check(B, admission);
         for other in ["bert@host", "@host", "annabel@host"] {
-            assert_eq!(
-                decide(&check, other, "").await,
-                CredentialDecision::Reject,
-                "{other}"
-            );
+            assert_eq!(decide(&check, other, "").await, CredentialDecision::Reject, "{other}");
         }
         for upn in ["anna@host", "anna@"] {
             assert_eq!(
@@ -1226,17 +1070,13 @@ pub(crate) mod tests {
     #[tokio::test]
     async fn a_hand_over_for_another_user_or_a_password_login_is_refused() {
         let logins = HandedOverLogins::new("anna".into());
-        let other = Admission::HandedOver {
-            user: "bert".into(),
-        };
+        let other = Admission::HandedOver { user: "bert".into() };
         for admission in [other, Admission::Password] {
             let check = logins.check(B, admission.clone());
             assert!(!check.accepted(), "{admission:?}");
             assert!(!check.settled().await, "{admission:?}");
             assert!(
-                tokio::time::timeout(Duration::from_millis(50), check.logged_in())
-                    .await
-                    .is_err(),
+                tokio::time::timeout(Duration::from_millis(50), check.logged_in()).await.is_err(),
                 "{admission:?} never logs in"
             );
             assert_eq!(decide(&check, "anna", "").await, CredentialDecision::Reject);

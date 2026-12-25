@@ -108,12 +108,7 @@ pub(crate) enum Entry {
 
 impl Made {
     fn new(id: Ident) -> Made {
-        Made {
-            id,
-            entries: HashMap::new(),
-            left: Vec::new(),
-            cut: Vec::new(),
-        }
+        Made { id, entries: HashMap::new(), left: Vec::new(), cut: Vec::new() }
     }
 
     /// Removes what the skipped entries of the whole tree left unfinished, now that the copy is
@@ -285,16 +280,8 @@ pub(crate) fn build_dir(
     to.made_as(made_here.as_fd(), here);
     let mut made = Made::new(id);
     let gadget = super::fileio::gadget_umask(src);
-    let (held_from, held_to) = (
-        Held {
-            dir: &from,
-            path: src,
-        },
-        Held {
-            dir: &made_here,
-            path: dest,
-        },
-    );
+    let (held_from, held_to) =
+        (Held { dir: &from, path: src }, Held { dir: &made_here, path: dest });
     copy_entries(held_from, held_to, entries, 0, stop, gadget, &mut made)
         .and_then(|()| still_at(parent.as_fd(), &name, here))
         .and_then(|()| made.settle(dest, Ok(made_here.as_fd()), stop))
@@ -333,10 +320,8 @@ pub(crate) fn open_source(path: &Path, flags: libc::c_int) -> io::Result<std::os
 }
 
 fn listing(dir: BorrowedFd) -> io::Result<Vec<CString>> {
-    let mut names: Vec<_> = (super::erase::entries_at(dir)?)
-        .into_iter()
-        .map(|(name, _)| name)
-        .collect();
+    let mut names: Vec<_> =
+        (super::erase::entries_at(dir)?).into_iter().map(|(name, _)| name).collect();
     names.sort();
     Ok(names)
 }
@@ -371,14 +356,8 @@ fn copy_entries(
             hook(&to_path);
             BEFORE_ENTRY.set(Some(hook));
         }
-        let entry_from = Held {
-            dir: from.dir,
-            path: &from_path,
-        };
-        let entry_to = Held {
-            dir: to.dir,
-            path: &to_path,
-        };
+        let entry_from = Held { dir: from.dir, path: &from_path };
+        let entry_to = Held { dir: to.dir, path: &to_path };
         let mut cut: Option<Cut> = None;
         loop {
             let cleared = (cut.as_ref()).map_or(Ok(()), |c| c.remove(to.dir.as_fd()));
@@ -423,10 +402,7 @@ fn copy_entries(
 /// Fails with `Interrupted` once `stop` is set.
 fn unless_cancelled(stop: &AtomicBool) -> io::Result<()> {
     match stop.load(Ordering::Relaxed) {
-        true => Err(io::Error::new(
-            io::ErrorKind::Interrupted,
-            tr!("copy-cancelled"),
-        )),
+        true => Err(io::Error::new(io::ErrorKind::Interrupted, tr!("copy-cancelled"))),
         false => Ok(()),
     }
 }
@@ -489,16 +465,8 @@ fn copy_entry(
                 .map_err(twin_name)?;
             let dst = File::from(dst);
             let mut made = Made::new(id);
-            let (from, to) = (
-                Held {
-                    dir: &src,
-                    path: from.path,
-                },
-                Held {
-                    dir: &dst,
-                    path: to.path,
-                },
-            );
+            let (from, to) =
+                (Held { dir: &src, path: from.path }, Held { dir: &dst, path: to.path });
             copy_entries(from, to, entries, depth + 1, stop, gadget, &mut made)?;
             made.clear_cut(dst.as_fd(), stop);
             // Once its entries have landed: each one landing moves the folder's mtime.
@@ -543,22 +511,15 @@ pub(crate) fn in_tree(under: &Path, e: io::Error) -> io::Error {
     let kind = e.kind();
     let named = match e.get_ref() {
         _ if under.as_os_str().is_empty() => return e,
-        None => InTree {
-            under: under.to_path_buf(),
-            error: e,
-        },
+        None => InTree { under: under.to_path_buf(), error: e },
         Some(inner) if inner.is::<InTree>() => {
             let inner = e.into_inner().and_then(|i| i.downcast::<InTree>().ok());
             let InTree { under: rest, error } = *inner.expect("checked above");
-            InTree {
-                under: under.join(rest),
-                error,
-            }
+            InTree { under: under.join(rest), error }
         }
-        Some(inner) if inner.is::<OfEntry>() || crate::netshare::is_silent(&e) => InTree {
-            under: under.to_path_buf(),
-            error: e,
-        },
+        Some(inner) if inner.is::<OfEntry>() || crate::netshare::is_silent(&e) => {
+            InTree { under: under.to_path_buf(), error: e }
+        }
         Some(_) => return e,
     };
     io::Error::new(kind, named)
@@ -716,10 +677,7 @@ fn copy_file(
             None => io::copy(&mut src, &mut dst)?,
         };
         super::fileio::copy_meta(&src, &src.metadata()?, &dst, true, gadget)?;
-        Ok(Ident {
-            size,
-            ..Ident::of(&opened)
-        })
+        Ok(Ident { size, ..Ident::of(&opened) })
     })();
     if copied.is_err() {
         // gvfs's FUSE folder of a phone sends an open file's data to the device before it
@@ -840,11 +798,7 @@ fn copy_metered(
                     len = start;
                     out.seek(SeekFrom::Start(len))?;
                     // The last stretch goes on to the end of what can be read.
-                    until = if start < end && end < size {
-                        end
-                    } else {
-                        u64::MAX
-                    };
+                    until = if start < end && end < size { end } else { u64::MAX };
                 }
                 Ok(None) => {
                     meter.wrote(size - len)?;

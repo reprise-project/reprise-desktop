@@ -45,11 +45,9 @@ pub fn outputs_mut(doc: &mut DocumentMut) -> &mut ArrayOfTables {
 pub fn entries(doc: &DocumentMut) -> Vec<&dyn TableLike> {
     match doc.get("outputs") {
         Some(Item::ArrayOfTables(a)) => a.iter().map(|t| t as &dyn TableLike).collect(),
-        Some(Item::Value(Value::Array(a))) => a
-            .iter()
-            .filter_map(Value::as_inline_table)
-            .map(|t| t as &dyn TableLike)
-            .collect(),
+        Some(Item::Value(Value::Array(a))) => {
+            a.iter().filter_map(Value::as_inline_table).map(|t| t as &dyn TableLike).collect()
+        }
         _ => Vec::new(),
     }
 }
@@ -58,18 +56,14 @@ pub fn entries(doc: &DocumentMut) -> Vec<&dyn TableLike> {
 /// must have passed.
 pub fn entry_mut<'a>(doc: &'a mut DocumentMut, name: &str) -> &'a mut Table {
     // Trailing comments are the document's and would print after a new entry: they go in front.
-    let listed = entries(doc)
-        .iter()
-        .any(|t| t.get("name").and_then(Item::as_str) == Some(name));
+    let listed = entries(doc).iter().any(|t| t.get("name").and_then(Item::as_str) == Some(name));
     let mut tail = String::new();
     if !listed {
         tail = doc.trailing().as_str().unwrap_or_default().to_string();
         doc.set_trailing("");
     }
     let outputs = outputs_mut(doc);
-    let found = outputs
-        .iter()
-        .position(|t| t.get("name").and_then(Item::as_str) == Some(name));
+    let found = outputs.iter().position(|t| t.get("name").and_then(Item::as_str) == Some(name));
     let index = found.unwrap_or_else(|| {
         let mut t = Table::new();
         t["name"] = value(name);
@@ -79,7 +73,5 @@ pub fn entry_mut<'a>(doc: &'a mut DocumentMut, name: &str) -> &'a mut Table {
         outputs.push(t);
         outputs.len() - 1
     });
-    outputs
-        .get_mut(index)
-        .expect("a found entry or the one just pushed")
+    outputs.get_mut(index).expect("a found entry or the one just pushed")
 }

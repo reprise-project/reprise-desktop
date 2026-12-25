@@ -25,11 +25,7 @@ fn landscape_letter() -> PageSetup {
 }
 
 fn with_headers() -> PageSetup {
-    PageSetup {
-        header: "&f".into(),
-        footer: "Page &p".into(),
-        ..PageSetup::default()
-    }
+    PageSetup { header: "&f".into(), footer: "Page &p".into(), ..PageSetup::default() }
 }
 
 #[test]
@@ -55,10 +51,7 @@ fn the_dialog_pins_its_pixels_portrait_and_landscape_in_every_look() {
             ("A4 with header and footer", with_headers(), Kind::Text),
         ] {
             for scale in [1, 2] {
-                got.push((
-                    format!("{look} {state} {scale}"),
-                    hash(&base, &form(&s, kind), scale),
-                ));
+                got.push((format!("{look} {state} {scale}"), hash(&base, &form(&s, kind), scale)));
             }
         }
     }
@@ -82,15 +75,8 @@ fn the_preview_lays_the_page_on_its_side_for_landscape() {
         let h = at.iter().map(|a| a.1).max().unwrap() - at.iter().map(|a| a.1).min().unwrap();
         (w, h)
     };
-    let tall = ink(&PageSetup {
-        margins: [0; 4],
-        ..PageSetup::default()
-    });
-    let wide = ink(&PageSetup {
-        margins: [0; 4],
-        landscape: true,
-        ..PageSetup::default()
-    });
+    let tall = ink(&PageSetup { margins: [0; 4], ..PageSetup::default() });
+    let wide = ink(&PageSetup { margins: [0; 4], landscape: true, ..PageSetup::default() });
     assert!(tall.0 < tall.1, "portrait is taller than wide: {tall:?}");
     assert!(wide.0 > wide.1, "landscape is wider than tall: {wide:?}");
 }
@@ -169,10 +155,7 @@ fn margins_read_in_millimetres_to_a_hundredth() {
 fn letter_is_the_paper_of_the_americas_and_a4_of_the_rest() {
     assert_eq!(paper_for_locale("en_US.UTF-8").media, "na_letter_8.5x11in");
     assert_eq!(paper_for_locale("fr_CA").media, "na_letter_8.5x11in");
-    assert_eq!(
-        paper_for_locale("de_DE.UTF-8@euro").media,
-        "iso_a4_210x297mm"
-    );
+    assert_eq!(paper_for_locale("de_DE.UTF-8@euro").media, "iso_a4_210x297mm");
     assert_eq!(paper_for_locale("C").media, "iso_a4_210x297mm");
 }
 
@@ -185,20 +168,10 @@ fn hundredths_of_a_millimetre_land_on_device_pixels_and_points() {
 
 #[test]
 fn margins_out_of_range_never_fit_and_never_overflow() {
-    let wide = PageSetup {
-        margins: [21_474_836, 21_474_836, 0, 0],
-        ..PageSetup::default()
-    };
+    let wide = PageSetup { margins: [21_474_836, 21_474_836, 0, 0], ..PageSetup::default() };
     assert!(!wide.fits(), "a margin past a metre");
-    assert_eq!(
-        wide.body().width,
-        0,
-        "the body saturates instead of wrapping"
-    );
-    let negative = PageSetup {
-        margins: [-1, 0, 0, 0],
-        ..PageSetup::default()
-    };
+    assert_eq!(wide.body().width, 0, "the body saturates instead of wrapping");
+    let negative = PageSetup { margins: [-1, 0, 0, 0], ..PageSetup::default() };
     assert!(!negative.fits());
 }
 
@@ -209,19 +182,13 @@ fn a_picture_reads_its_scaling_back_and_a_text_keeps_actual_size() {
     f.set_check(ACTUAL, false);
     f.set_check(FIT, true);
     assert_eq!(read(&f).unwrap().scaling, Scaling::Fit);
-    let fitted = PageSetup {
-        scaling: Scaling::Fit,
-        ..PageSetup::default()
-    };
+    let fitted = PageSetup { scaling: Scaling::Fit, ..PageSetup::default() };
     assert_eq!(
         form(&fitted, Kind::Picture).checked(FIT),
         Some(true),
         "the dialog opens on the scaling set"
     );
-    assert_eq!(
-        read(&form(&fitted, Kind::Text)).unwrap().scaling,
-        Scaling::Actual
-    );
+    assert_eq!(read(&form(&fitted, Kind::Text)).unwrap().scaling, Scaling::Actual);
 }
 
 #[test]

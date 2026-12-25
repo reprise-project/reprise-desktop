@@ -9,13 +9,7 @@ const LANDSCAPE: (f32, f32) = (792.0, 612.0);
 
 #[test]
 fn pages_stack_centred_with_margin_and_gap_and_round_their_corners() {
-    let col = pages(
-        &[(100.0, 200.0), (50.0, 100.0)],
-        Spread::One,
-        1.5,
-        10.0,
-        5.0,
-    );
+    let col = pages(&[(100.0, 200.0), (50.0, 100.0)], Spread::One, 1.5, 10.0, 5.0);
     assert_eq!(col.size, (165, 480), "(5+100+5) x (5+200+10+100+5) at 1.5");
     assert_eq!(col.rects[0], Rect::new(8, 8, 150, 300), "7.5 rounds to 8");
     assert_eq!(
@@ -44,11 +38,7 @@ fn an_empty_column_is_its_margins() {
 #[test]
 fn thumbs_fit_each_page_into_the_box_and_sit_on_its_foot() {
     let col = thumbs(&[LETTER, LANDSCAPE, (1000.0, 1.0)], 120, 100, 20, 8);
-    assert_eq!(
-        col.rects[0],
-        Rect::new(21, 8, 77, 100),
-        "612/792 of 100 is 77"
-    );
+    assert_eq!(col.rects[0], Rect::new(21, 8, 77, 100), "612/792 of 100 is 77");
     assert_eq!(
         col.rects[1],
         Rect::new(10, 136 + 100 - 77, 100, 77),
@@ -82,11 +72,7 @@ fn at_finds_a_page_by_its_rect_and_slop_and_the_upper_one_where_slop_overlaps() 
     assert_eq!(at(&col, r[1].x, r[1].bottom(), 0), None, "in the gap");
     assert_eq!(at(&col, r[1].x - 1, r[1].y, 0), None);
     assert_eq!(at(&col, r[1].x - 3, r[1].bottom() + 2, 3), Some(1));
-    assert_eq!(
-        at(&col, r[1].x, r[1].bottom() + 5, 6),
-        Some(1),
-        "both grown rects hold it"
-    );
+    assert_eq!(at(&col, r[1].x, r[1].bottom() + 5, 6), Some(1), "both grown rects hold it");
     assert_eq!(at(&col, r[1].x, r[1].bottom() + 6, 6), Some(2));
     assert_eq!(at(&col, r[1].x, r[2].y - 1, 1), Some(2));
     assert_eq!(at(&col, r[1].x, r[2].y - 2, 1), None);
@@ -97,24 +83,10 @@ fn at_finds_a_page_by_its_rect_and_slop_and_the_upper_one_where_slop_overlaps() 
 fn fit_width_and_fit_page_take_the_widest_and_tallest_page_with_margins() {
     let sizes = [(100.0, 200.0), (50.0, 250.0)];
     assert_eq!(fit_width(&sizes, Spread::One, 220, 0.0, 5.0), 2.0);
-    let col = pages(
-        &sizes,
-        Spread::One,
-        fit_width(&sizes, Spread::One, 220, 0.0, 5.0),
-        10.0,
-        5.0,
-    );
+    let col = pages(&sizes, Spread::One, fit_width(&sizes, Spread::One, 220, 0.0, 5.0), 10.0, 5.0);
     assert_eq!(col.size.0, 220);
-    assert_eq!(
-        fit_page(&sizes, Spread::One, (440, 260), 0.0, 5.0),
-        1.0,
-        "260 over 250 + 10"
-    );
-    assert_eq!(
-        fit_page(&sizes, Spread::One, (110, 1000), 0.0, 5.0),
-        1.0,
-        "110 over 100 + 10"
-    );
+    assert_eq!(fit_page(&sizes, Spread::One, (440, 260), 0.0, 5.0), 1.0, "260 over 250 + 10");
+    assert_eq!(fit_page(&sizes, Spread::One, (110, 1000), 0.0, 5.0), 1.0, "110 over 100 + 10");
     assert_eq!(fit_page(&sizes, Spread::One, (55, 1000), 0.0, 5.0), 0.5);
     assert_eq!(fit_width(&[], Spread::One, 220, 0.0, 5.0), 1.0);
     assert_eq!(fit_page(&sizes, Spread::One, (0, 100), 0.0, 5.0), 1.0);
@@ -125,48 +97,18 @@ fn two_pages_meet_at_the_spine_a_row_as_tall_as_its_taller_page() {
     let sizes = [(100.0, 200.0), (50.0, 100.0), (80.0, 150.0)];
     let col = pages(&sizes, Spread::Two, 1.0, 10.0, 5.0);
     assert_eq!(col.size, (220, 370), "(5+100+10+100+5) x (5+200+10+150+5)");
-    assert_eq!(
-        col.rects[0],
-        Rect::new(5, 5, 100, 200),
-        "against the spine at 105"
-    );
-    assert_eq!(
-        col.rects[1],
-        Rect::new(115, 5, 50, 100),
-        "the gap past the spine, at the top"
-    );
-    assert_eq!(
-        col.rects[2],
-        Rect::new(25, 215, 80, 150),
-        "the odd last page on the left"
-    );
-    assert_eq!(
-        fit_width(&sizes, Spread::Two, 440, 10.0, 5.0),
-        2.0,
-        "440 over 220"
-    );
-    assert_eq!(
-        fit_page(&sizes, Spread::Two, (440, 210), 10.0, 5.0),
-        1.0,
-        "210 over 200 + 10"
-    );
+    assert_eq!(col.rects[0], Rect::new(5, 5, 100, 200), "against the spine at 105");
+    assert_eq!(col.rects[1], Rect::new(115, 5, 50, 100), "the gap past the spine, at the top");
+    assert_eq!(col.rects[2], Rect::new(25, 215, 80, 150), "the odd last page on the left");
+    assert_eq!(fit_width(&sizes, Spread::Two, 440, 10.0, 5.0), 2.0, "440 over 220");
+    assert_eq!(fit_page(&sizes, Spread::Two, (440, 210), 10.0, 5.0), 1.0, "210 over 200 + 10");
 }
 
 #[test]
 fn a_row_of_two_shows_whole_while_either_page_is_in_view_and_near_picks_by_side() {
-    let col = pages(
-        &[(100.0, 200.0), (50.0, 100.0), (80.0, 150.0)],
-        Spread::Two,
-        1.0,
-        10.0,
-        5.0,
-    );
+    let col = pages(&[(100.0, 200.0), (50.0, 100.0), (80.0, 150.0)], Spread::Two, 1.0, 10.0, 5.0);
     let r = &col.rects;
-    assert_eq!(
-        visible(&col, 150, 10),
-        0..2,
-        "below the short right page, beside the tall left"
-    );
+    assert_eq!(visible(&col, 150, 10), 0..2, "below the short right page, beside the tall left");
     assert_eq!(visible(&col, 205, 10), 2..2, "the gap only");
     assert_eq!(visible(&col, 0, col.size.1), 0..3);
     assert_eq!(at(&col, r[1].x + 1, 150, 0), None, "under the short page");
@@ -213,16 +155,10 @@ fn drawn(
 #[expect(clippy::type_complexity)]
 fn page_scenes(
     s: i32,
-) -> Vec<(
-    &'static str,
-    Box<dyn Fn(&mut Canvas, &Paint, &TextRenderer, u32)>,
-)> {
+) -> Vec<(&'static str, Box<dyn Fn(&mut Canvas, &Paint, &TextRenderer, u32)>)> {
     let r = PAGE.scaled(s);
     vec![
-        (
-            "blank",
-            Box::new(move |c, p, _, _| draw_page(c, p, r, None, None)),
-        ),
+        ("blank", Box::new(move |c, p, _, _| draw_page(c, p, r, None, None))),
         (
             "picture",
             Box::new(move |c, p, _, _| {
@@ -340,10 +276,7 @@ fn page_and_thumb_pins_at_scale_1_and_2() {
     for (name, theme) in looks() {
         for s in [1, 2] {
             for (scene, draw) in page_scenes(s) {
-                got.push((
-                    format!("{name} page {scene} {s}"),
-                    fnv(&drawn(&theme, s, draw)),
-                ));
+                got.push((format!("{name} page {scene} {s}"), fnv(&drawn(&theme, s, draw))));
             }
             for (state, sel, focus) in thumb_states() {
                 let c = drawn(&theme, s, |c, p, t, px| thumb(c, p, t, px, s, sel, focus));
@@ -367,9 +300,8 @@ fn a_page_is_white_inside_its_frame_and_its_picture_stays_inside_it() {
                 big.height as u32,
                 vec![solid.pixels[0]; (big.width * big.height) as usize],
             );
-            let pictured = drawn(&theme, s, |c, p, _, _| {
-                draw_page(c, p, r, Some((&black, big)), None)
-            });
+            let pictured =
+                drawn(&theme, s, |c, p, _, _| draw_page(c, p, r, Some((&black, big)), None));
             assert_eq!(blank.get(r.x, r.y), 0xFFFF_FFFF, "{name} {s}: paper");
             assert_eq!(pictured.get(r.x, r.y), 0xFF00_0000, "{name} {s}: picture");
             let outside = blank.differing_rect(&pictured);
@@ -392,11 +324,7 @@ fn a_page_is_white_inside_its_frame_and_its_picture_stays_inside_it() {
                 r.height + g.top + g.bottom,
             );
             let edge = blank.differing_rect(&drawn(&theme, s, |_, _, _, _| ()));
-            assert_eq!(
-                edge.union(&bound),
-                bound,
-                "{name} {s}: reach bounds the edge"
-            );
+            assert_eq!(edge.union(&bound), bound, "{name} {s}: reach bounds the edge");
         }
     }
 }
@@ -406,9 +334,7 @@ fn a_smaller_picture_stretches_over_its_rect_nearest_pixel() {
     let theme = Theme::default();
     let r = PAGE;
     let pic = lines(r.width / 2, r.height / 2);
-    let c = drawn(&theme, 1, |c, p, _, _| {
-        draw_page(c, p, r, Some((&pic, r)), None)
-    });
+    let c = drawn(&theme, 1, |c, p, _, _| draw_page(c, p, r, Some((&pic, r)), None));
     for (x, y) in [(3, 4), (10, 5), (5, 10), (19, 25)] {
         let want = match pic.get(x, y) {
             0 => 0xFFFF_FFFF,
@@ -450,10 +376,7 @@ fn each_thumb_state_draws_differently() {
             .collect();
         for i in 0..drawn.len() {
             for j in i + 1..drawn.len() {
-                assert_ne!(
-                    drawn[i].pixels, drawn[j].pixels,
-                    "{name}: states {i} and {j}"
-                );
+                assert_ne!(drawn[i].pixels, drawn[j].pixels, "{name}: states {i} and {j}");
             }
         }
     }
@@ -465,14 +388,9 @@ fn a_soft_shadow_fades_out_and_classic_keeps_its_scheme_colours() {
     let c = drawn(&theme, 1, |c, p, _, _| draw_page(c, p, PAGE, None, None));
     let cs = &theme.colors;
     assert_eq!(c.get(PAGE.x - 1, PAGE.y + 5), cs.window_frame.argb());
-    assert_eq!(
-        c.get(PAGE.right() + 2, PAGE.bottom() + 2),
-        cs.button_dk_shadow.argb()
-    );
+    assert_eq!(c.get(PAGE.right() + 2, PAGE.bottom() + 2), cs.button_dk_shadow.argb());
     let glass = theme_for(Interface::Glass);
-    let c = drawn(&glass, 2, |c, p, _, _| {
-        draw_page(c, p, PAGE.scaled(2), None, None)
-    });
+    let c = drawn(&glass, 2, |c, p, _, _| draw_page(c, p, PAGE.scaled(2), None, None));
     let r = PAGE.scaled(2);
     let dark = |x, y| {
         let v = c.get(x, y);
@@ -480,16 +398,9 @@ fn a_soft_shadow_fades_out_and_classic_keeps_its_scheme_colours() {
     };
     let mid = r.y + r.height / 2;
     let fall: Vec<u32> = (1..14).map(|d| dark(r.right() + 2 + d, mid)).collect();
-    assert!(
-        fall.windows(2).all(|w| w[0] <= w[1]),
-        "lightens outward: {fall:?}"
-    );
+    assert!(fall.windows(2).all(|w| w[0] <= w[1]), "lightens outward: {fall:?}");
     assert!(fall[0] < fall[12], "{fall:?}");
-    assert_eq!(
-        c.get(r.right() + 20, mid),
-        c.get(0, 0),
-        "gone past its reach"
-    );
+    assert_eq!(c.get(r.right() + 20, mid), c.get(0, 0), "gone past its reach");
 }
 
 #[test]
@@ -506,22 +417,13 @@ fn the_ground_is_the_looks_work_area_or_the_button_shadow() {
 fn access_names_the_document_and_each_shown_page() {
     let mut tree = Tree::new(access::node(Role::Window, Rect::new(0, 0, 200, 200)));
     let shown = [(2, Rect::new(5, 0, 50, 60)), (3, Rect::new(5, 70, 50, 60))];
-    let doc = access(
-        &mut tree,
-        access::ROOT,
-        Rect::new(0, 0, 100, 150),
-        "Report",
-        &shown,
-        |i| format!("Page {}", i + 1),
-    );
+    let doc = access(&mut tree, access::ROOT, Rect::new(0, 0, 100, 150), "Report", &shown, |i| {
+        format!("Page {}", i + 1)
+    });
     let node = tree.get(doc).unwrap();
     assert_eq!(node.role(), Role::Document);
     assert_eq!(node.label(), Some("Report"));
-    let kids: Vec<_> = node
-        .children()
-        .iter()
-        .map(|&k| tree.get(k).unwrap())
-        .collect();
+    let kids: Vec<_> = node.children().iter().map(|&k| tree.get(k).unwrap()).collect();
     assert_eq!(kids.len(), 2);
     assert_eq!(kids[0].role(), Role::Image);
     assert_eq!(kids[0].label(), Some("Page 3"));
@@ -530,22 +432,14 @@ fn access_names_the_document_and_each_shown_page() {
 
 #[test]
 fn a_message_stays_dark_on_the_paper_under_a_light_window_text() {
-    let g = crate::glass::Settings {
-        mode: crate::glass::Mode::Dark,
-        ..Default::default()
-    };
+    let g = crate::glass::Settings { mode: crate::glass::Mode::Dark, ..Default::default() };
     let dark = crate::interfaces::theme_with(Interface::Glass, Default::default(), false, &g);
     assert!(dark.colors.window_text.luminance() > 0.5);
-    let c = drawn(&dark, 1, |c, p, t, px| {
-        draw_page(c, p, PAGE, None, Some((t, "Not shown", px)))
-    });
+    let c = drawn(&dark, 1, |c, p, t, px| draw_page(c, p, PAGE, None, Some((t, "Not shown", px))));
     let darkest = (PAGE.y..PAGE.bottom())
         .flat_map(|y| (PAGE.x..PAGE.right()).map(move |x| (x, y)))
         .map(|(x, y)| c.get(x, y) & 0xFF)
         .min()
         .unwrap();
-    assert!(
-        darkest < 0x40,
-        "dark glyphs on the white page, darkest {darkest:#x}"
-    );
+    assert!(darkest < 0x40, "dark glyphs on the white page, darkest {darkest:#x}");
 }

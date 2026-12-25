@@ -48,11 +48,7 @@ fn a_hovered_submenu_opens_only_once_the_hover_delay_has_passed() {
     assert_eq!(p.depth(), 1, "the submenu waits");
     assert_eq!(p.due(), Some(now + delay));
     assert!(!p.motion_at(&t, x + 1, y, &cx, now + delay / 2));
-    assert_eq!(
-        p.due(),
-        Some(now + delay),
-        "moving along the row keeps the wait"
-    );
+    assert_eq!(p.due(), Some(now + delay), "moving along the row keeps the wait");
     assert!(!p.settle(now + delay / 2));
     assert!(p.settle(now + delay));
     assert_eq!(p.depth(), 2);
@@ -78,11 +74,7 @@ fn crossing_a_row_on_the_way_to_an_open_submenu_keeps_it_open() {
     p.motion_at(&t, cxp, cyp, &cx, now + delay + delay / 2);
     assert!(!p.settle(now + delay * 3));
     assert_eq!(p.depth(), 2, "reaching the submenu drops the pending close");
-    assert_eq!(
-        p.levels()[0].hovered,
-        Some(1),
-        "the row it hangs off stays lit"
-    );
+    assert_eq!(p.levels()[0].hovered, Some(1), "the row it hangs off stays lit");
 }
 
 #[test]
@@ -106,11 +98,7 @@ fn a_cascade_lights_the_leads_under_the_pointers_menu_only() {
         [(0, 4), (2, 2)],
         "menus 0 and 2 light their leads; menu 1's child hangs off no row"
     );
-    assert_eq!(
-        cascade_leads(&leads, 0).count(),
-        0,
-        "the root menu lights only the pointer's row"
-    );
+    assert_eq!(cascade_leads(&leads, 0).count(), 0, "the root menu lights only the pointer's row");
 }
 
 #[test]
@@ -123,28 +111,18 @@ fn a_retreed_chain_keeps_its_open_submenu_and_lit_rows() {
     p.key(&t, MenuKey::Down, &cx);
     p.key(&t, MenuKey::Right, &cx);
     p.key(&t, MenuKey::Down, &cx);
-    assert_eq!(
-        (p.depth(), p.levels()[0].hovered, p.hovered()),
-        (2, Some(1), Some(1))
-    );
+    assert_eq!((p.depth(), p.levels()[0].hovered, p.hovered()), (2, Some(1), Some(1)));
 
     let mut more = MenuTree::new();
     more.push(MenuItem::item("&Open"));
     more.push(MenuItem::item("Status &Bar"));
     let arrange = ["&Name", "Si&ze", "T&ype", "&Date"].map(MenuItem::item);
-    more.push_sub(
-        MenuItem::item("Arrange &Icons by"),
-        MenuTree::flat(arrange.to_vec()),
-    );
+    more.push_sub(MenuItem::item("Arrange &Icons by"), MenuTree::flat(arrange.to_vec()));
     more.push(MenuItem::Separator);
     more.push(MenuItem::item("R&efresh"));
     p.retree(&more, &cx);
     assert_eq!(p.depth(), 2, "the submenu stays open");
-    assert_eq!(
-        p.levels()[1].path,
-        [2],
-        "on its row, moved down by the new one"
-    );
+    assert_eq!(p.levels()[1].path, [2], "on its row, moved down by the new one");
     assert_eq!(p.levels()[1].items.len(), 4, "with its new row");
     assert_eq!((p.levels()[0].hovered, p.hovered()), (Some(2), Some(1)));
 

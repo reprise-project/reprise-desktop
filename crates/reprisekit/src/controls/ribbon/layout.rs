@@ -175,11 +175,8 @@ fn group_at(
                     })
                     .collect();
                 let w = cols * pitch - SWATCH_GAP;
-                slots[i] = Slot {
-                    main: Rect::new(at, top, w, content_h),
-                    drop: None,
-                    swatches: cells,
-                };
+                slots[i] =
+                    Slot { main: Rect::new(at, top, w, content_h), drop: None, swatches: cells };
                 at += w + gap;
             }
             (_, Size::Large) => {
@@ -192,10 +189,7 @@ fn group_at(
                         drop: Some(Rect::new(at, top + main_h, w, content_h - main_h)),
                         swatches: Vec::new(),
                     },
-                    _ => Slot {
-                        main: Rect::new(at, top, w, content_h),
-                        ..Slot::default()
-                    },
+                    _ => Slot { main: Rect::new(at, top, w, content_h), ..Slot::default() },
                 };
                 at += w + gap;
             }
@@ -254,12 +248,10 @@ pub fn groups(
 ) -> Option<Vec<GroupLayout>> {
     let u = cm.text;
     let (lead, top, h, between) = (u.len(LEAD), u.len(GROUP_TOP), group_h(u), u.len(GROUP_GAP));
-    let full: Vec<i32> = (tab.groups.iter())
-        .map(|g| group_at(g, (0, 0), h, text, px, u).bounds.width)
-        .collect();
-    let narrow: Vec<i32> = (tab.groups.iter())
-        .map(|g| folded_at(g, (0, 0), h, text, px, u).bounds.width)
-        .collect();
+    let full: Vec<i32> =
+        (tab.groups.iter()).map(|g| group_at(g, (0, 0), h, text, px, u).bounds.width).collect();
+    let narrow: Vec<i32> =
+        (tab.groups.iter()).map(|g| folded_at(g, (0, 0), h, text, px, u).bounds.width).collect();
     let n = full.len();
     let room = width - 2 * lead;
     let need = |folded: usize| -> i32 {
@@ -327,12 +319,7 @@ pub fn layout(rb: &Ribbon, r: Rect, text: &TextRenderer, px: u32, cm: &ControlMe
                 Icon::None => text.measure(&c.label, false, px) + 2 * u.len(PAD),
                 _ => u.len(QUICK_W),
             };
-            let w = face
-                + if menu_arrow(c) {
-                    u.len(QUICK_MENU_W)
-                } else {
-                    0
-                };
+            let w = face + if menu_arrow(c) { u.len(QUICK_MENU_W) } else { 0 };
             let b = Rect::new(x, quick_row.y + 1, w, quick_row.height - 2);
             x += w;
             b
@@ -357,9 +344,7 @@ pub fn layout(rb: &Ribbon, r: Rect, text: &TextRenderer, px: u32, cm: &ControlMe
         Some(tab) if !rb.minimized && fits => fit(tab),
         _ => None,
     };
-    let panel = fitted
-        .is_some()
-        .then(|| Rect::new(r.x, tab_row.bottom(), r.width, panel_h(cm)));
+    let panel = fitted.is_some().then(|| Rect::new(r.x, tab_row.bottom(), r.width, panel_h(cm)));
     let groups = match (panel, fitted) {
         (Some(p), Some(gs)) => gs.iter().map(|g| g.moved(p.x, p.y)).collect(),
         _ => Vec::new(),

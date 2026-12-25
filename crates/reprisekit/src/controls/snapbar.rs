@@ -66,10 +66,7 @@ impl SnapBar {
 
     /// The bar moves between stages at once instead of sliding.
     pub fn still(self) -> SnapBar {
-        SnapBar {
-            still: true,
-            ..self
-        }
+        SnapBar { still: true, ..self }
     }
 
     pub fn stage(&self) -> Stage {
@@ -166,14 +163,8 @@ mod tests {
 
     #[test]
     fn collapsed_shows_eleven_px_and_expanded_hangs_24_down() {
-        assert_eq!(
-            rect(WORK, SIZE, Stage::Collapsed),
-            Rect::new(513, -79, 894, 90)
-        );
-        assert_eq!(
-            rect(WORK, SIZE, Stage::Expanded),
-            Rect::new(513, 24, 894, 90)
-        );
+        assert_eq!(rect(WORK, SIZE, Stage::Collapsed), Rect::new(513, -79, 894, 90));
+        assert_eq!(rect(WORK, SIZE, Stage::Expanded), Rect::new(513, 24, 894, 90));
         assert_eq!(rect(WORK, SIZE, Stage::Hidden).bottom(), 0);
     }
 
@@ -217,11 +208,7 @@ mod tests {
         assert_eq!(b.no_drop(t1), Rect::new(513, 0, 894, 11), "the peek");
         b.motion(900, 3, t1);
         let t2 = t1 + Duration::from_millis(500);
-        assert_eq!(
-            b.no_drop(t2),
-            Rect::new(513, 24, 894, 90),
-            "the panel, not the strip above it"
-        );
+        assert_eq!(b.no_drop(t2), Rect::new(513, 24, 894, 90), "the panel, not the strip above it");
         b.end(t2);
         let t3 = t2 + Duration::from_millis(500);
         assert!(b.no_drop(t3).is_empty(), "slid out");

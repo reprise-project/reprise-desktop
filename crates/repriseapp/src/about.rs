@@ -66,11 +66,7 @@ struct Open {
 
 impl AboutBox {
     pub fn open(&mut self, title: String, product: &str, icon: Option<Canvas>) {
-        self.0 = Some(Open {
-            title,
-            fields: fields(product, icon),
-            shown: Shown::default(),
-        });
+        self.0 = Some(Open { title, fields: fields(product, icon), shown: Shown::default() });
     }
 
     pub fn is_open(&self) -> bool {
@@ -141,18 +137,16 @@ impl Machine {
     pub fn read() -> Self {
         let read = |p: &str| std::fs::read_to_string(p).unwrap_or_default();
         let kernel = escape_mnemonic(read("/proc/sys/kernel/osrelease").trim());
-        let cpu = cpu_model(&read("/proc/cpuinfo"))
-            .map(|c| escape_mnemonic(&c))
-            .unwrap_or_default();
+        let cpu =
+            cpu_model(&read("/proc/cpuinfo")).map(|c| escape_mnemonic(&c)).unwrap_or_default();
         let video = video_driver()
             .map(|d| tr!("about-video", driver = escape_mnemonic(&d)))
             .unwrap_or_default();
         let free = reprisefs::places::statvfs_totals(std::path::Path::new("/"))
             .map(|(_, b)| tr!("about-free-space", size = format_gb(b)))
             .unwrap_or_default();
-        let memory = mem_total_kb(&read("/proc/meminfo"))
-            .map(|kb| format_kb(kb * 1024))
-            .unwrap_or_default();
+        let memory =
+            mem_total_kb(&read("/proc/meminfo")).map(|kb| format_kb(kb * 1024)).unwrap_or_default();
         Machine {
             version: version_line(env!("CARGO_PKG_VERSION"), BUILD.get().copied(), &kernel),
             facts: [cpu, video, free],
@@ -225,9 +219,7 @@ impl SystemFacts {
             version: env!("CARGO_PKG_VERSION").into(),
             build: BUILD.get().copied().map(str::to_string),
             interface: String::new(),
-            renderer: std::env::var(si::RENDERER_ENV)
-                .ok()
-                .and_then(|k| renderer_name(&k)),
+            renderer: std::env::var(si::RENDERER_ENV).ok().and_then(|k| renderer_name(&k)),
             software: std::env::var(si::GL_RENDERER_ENV)
                 .ok()
                 .and_then(|r| software_rasteriser(&r))
@@ -243,10 +235,7 @@ impl SystemFacts {
             cores,
             threads,
             mhz: facts.mhz,
-            gpus: si::gpus()
-                .into_iter()
-                .filter_map(|g| g.name.or(g.driver))
-                .collect(),
+            gpus: si::gpus().into_iter().filter_map(|g| g.name.or(g.driver)).collect(),
             ram: facts.ram,
             ram_free: si::mem_available_kb(&meminfo).map(|kb| kb * 1024),
             disk: reprisefs::places::statvfs_totals(std::path::Path::new("/")),
@@ -262,20 +251,16 @@ impl SystemFacts {
         let some = |s: &str| (!s.is_empty()).then(|| s.to_string());
         let reprise = [
             Some(match &self.build {
-                Some(b) => tr!(
-                    "system-version-build",
-                    version = self.version.as_str(),
-                    build = b.as_str()
-                ),
+                Some(b) => {
+                    tr!("system-version-build", version = self.version.as_str(), build = b.as_str())
+                }
                 None => tr!("system-version", version = self.version.as_str()),
             }),
             some(&self.interface).map(|i| tr!("system-interface", interface = i)),
             (self.renderer.as_ref()).map(|r| match &self.software {
-                Some(s) => tr!(
-                    "system-renderer-software",
-                    renderer = r.as_str(),
-                    software = s.as_str()
-                ),
+                Some(s) => {
+                    tr!("system-renderer-software", renderer = r.as_str(), software = s.as_str())
+                }
                 None => tr!("system-renderer", renderer = r.as_str()),
             }),
         ];
@@ -301,55 +286,28 @@ impl SystemFacts {
                 .and(self.ram_free)
                 .map(|f| tr!("system-memory-available", memory = format_kb(f))),
         ];
-        let disk = self.disk.map(|(t, f)| {
-            tr!(
-                "system-disk-free",
-                total = format_gb(t),
-                free = format_gb(f)
-            )
-        });
+        let disk = self
+            .disk
+            .map(|(t, f)| tr!("system-disk-free", total = format_gb(t), free = format_gb(f)));
         let user = match (self.user.as_str(), self.login.as_str()) {
             ("", l) => some(l),
             (u, l) if l.is_empty() || u == l => Some(u.to_string()),
             (u, l) => Some(tr!("system-user-login", user = u, login = l)),
         };
-        let session = [
-            user,
-            (self.uptime).map(|s| tr!("system-uptime", duration = uptime_words(s))),
-        ];
+        let session =
+            [user, (self.uptime).map(|s| tr!("system-uptime", duration = uptime_words(s)))];
         let groups = [
-            (
-                tr!("system-reprise"),
-                reprise.into_iter().flatten().collect(),
-            ),
-            (
-                tr!("system-os"),
-                [some(&self.os), kernel].into_iter().flatten().collect(),
-            ),
-            (
-                tr!("system-computer"),
-                computer.into_iter().flatten().collect(),
-            ),
-            (
-                tr!("system-processor"),
-                processor.into_iter().flatten().collect(),
-            ),
+            (tr!("system-reprise"), reprise.into_iter().flatten().collect()),
+            (tr!("system-os"), [some(&self.os), kernel].into_iter().flatten().collect()),
+            (tr!("system-computer"), computer.into_iter().flatten().collect()),
+            (tr!("system-processor"), processor.into_iter().flatten().collect()),
             (tr!("system-graphics"), self.gpus.clone()),
             (tr!("system-memory"), memory.into_iter().flatten().collect()),
             (tr!("system-disk"), disk.into_iter().collect()),
-            (
-                tr!("system-displays", count = self.displays.len()),
-                self.displays.clone(),
-            ),
-            (
-                tr!("system-session"),
-                session.into_iter().flatten().collect::<Vec<_>>(),
-            ),
+            (tr!("system-displays", count = self.displays.len()), self.displays.clone()),
+            (tr!("system-session"), session.into_iter().flatten().collect::<Vec<_>>()),
         ];
-        groups
-            .into_iter()
-            .filter(|(_, lines): &(_, Vec<String>)| !lines.is_empty())
-            .collect()
+        groups.into_iter().filter(|(_, lines): &(_, Vec<String>)| !lines.is_empty()).collect()
     }
 
     fn cpu_line(&self) -> Option<String> {
@@ -383,12 +341,7 @@ impl SystemFacts {
 
     pub fn copy_text(&self) -> String {
         let table = self.table();
-        let w = table
-            .iter()
-            .map(|(l, _)| l.chars().count())
-            .max()
-            .unwrap_or(0)
-            + 1;
+        let w = table.iter().map(|(l, _)| l.chars().count()).max().unwrap_or(0) + 1;
         let mut out = String::new();
         for (label, lines) in &table {
             for (i, line) in lines.iter().enumerate() {
@@ -426,26 +379,18 @@ pub fn software_rasteriser(gl_renderer: &str) -> Option<&'static str> {
     if r.contains("software rasterizer") {
         return Some("swrast");
     }
-    ["llvmpipe", "softpipe", "lavapipe", "swrast"]
-        .into_iter()
-        .find(|name| r.contains(name))
+    ["llvmpipe", "softpipe", "lavapipe", "swrast"].into_iter().find(|name| r.contains(name))
 }
 
 pub fn display_lines(heads: &[Head]) -> Vec<String> {
-    let running: Vec<_> = heads
-        .iter()
-        .filter(|h| h.enabled)
-        .filter_map(|h| Some((h, h.current_mode()?)))
-        .collect();
+    let running: Vec<_> =
+        heads.iter().filter(|h| h.enabled).filter_map(|h| Some((h, h.current_mode()?))).collect();
     let named = running.len() > 1;
     running
         .into_iter()
         .map(|(h, m)| {
-            let mut s = tr!(
-                "display-mode",
-                width = m.width.to_string(),
-                height = m.height.to_string()
-            );
+            let mut s =
+                tr!("display-mode", width = m.width.to_string(), height = m.height.to_string());
             if m.refresh_mhz > 0 {
                 let hz = (m.refresh_mhz as f64 / 1000.0).round();
                 s = tr!("display-refresh", mode = s, hz = hz);
@@ -488,11 +433,7 @@ pub fn uptime_words(secs: u64) -> String {
         .filter(|(_, n)| *n > 0)
         .map(|(size, n)| words(size, n))
         .collect();
-    if parts.is_empty() {
-        tr!("uptime-under-a-minute")
-    } else {
-        parts.join(", ")
-    }
+    if parts.is_empty() { tr!("uptime-under-a-minute") } else { parts.join(", ") }
 }
 
 pub fn drm_driver(uevent: &str) -> Option<String> {
@@ -517,12 +458,7 @@ pub fn format_gb(bytes: u64) -> String {
 /// With no build id the whole parenthetical goes.
 pub fn version_line(pkg: &str, build: Option<&str>, kernel: &str) -> String {
     match build {
-        Some(b) => tr!(
-            "about-version-build",
-            version = pkg,
-            build = b,
-            kernel = kernel
-        ),
+        Some(b) => tr!("about-version-build", version = pkg, build = b, kernel = kernel),
         None => tr!("about-version", version = pkg),
     }
 }
@@ -585,10 +521,7 @@ mod tests {
             version_line("0.1.0", Some("a1b2c3d"), "6.9.0-generic"),
             "Version 0.1.0 (Build a1b2c3d : 6.9.0-generic)"
         );
-        assert_eq!(
-            version_line("0.1.0", None, "6.9.0-generic"),
-            "Version 0.1.0"
-        );
+        assert_eq!(version_line("0.1.0", None, "6.9.0-generic"), "Version 0.1.0");
     }
 
     fn facts() -> SystemFacts {
@@ -626,30 +559,13 @@ mod tests {
         let want: Vec<(&str, Vec<&str>)> = vec![
             (
                 "Reprise:",
-                vec![
-                    "Version 0.1.0 (build a1b2c3d)",
-                    "Classic interface",
-                    "Vulkan renderer",
-                ],
+                vec!["Version 0.1.0 (build a1b2c3d)", "Classic interface", "Vulkan renderer"],
             ),
-            (
-                "Operating system:",
-                vec!["Arch Linux", "Linux 6.9.0-1-cachyos (x86_64)"],
-            ),
-            (
-                "Computer:",
-                vec![
-                    "den",
-                    "Kitchen & Den",
-                    "QEMU Standard PC (Q35 + ICH9, 2009)",
-                ],
-            ),
+            ("Operating system:", vec!["Arch Linux", "Linux 6.9.0-1-cachyos (x86_64)"]),
+            ("Computer:", vec!["den", "Kitchen & Den", "QEMU Standard PC (Q35 + ICH9, 2009)"]),
             (
                 "Processor:",
-                vec![
-                    "Intel Core i5-8250U CPU @ 1.60GHz",
-                    "4 cores, 8 threads, up to 3.40 GHz",
-                ],
+                vec!["Intel Core i5-8250U CPU @ 1.60GHz", "4 cores, 8 threads, up to 3.40 GHz"],
             ),
             ("Graphics:", vec!["Red Hat Virtio 1.0 GPU"]),
             ("Memory:", vec!["16,777,216 KB", "9,542,041 KB available"]),
@@ -657,23 +573,15 @@ mod tests {
             ("Display:", vec!["1920x1080 at 60 Hz"]),
             ("Session:", vec!["Jo Doe (jo)", "Up 3 hours, 12 minutes"]),
         ];
-        let got: Vec<(&str, Vec<&str>)> = t
-            .iter()
-            .map(|(l, ls)| (l.as_str(), ls.iter().map(|s| s.as_str()).collect()))
-            .collect();
+        let got: Vec<(&str, Vec<&str>)> =
+            t.iter().map(|(l, ls)| (l.as_str(), ls.iter().map(|s| s.as_str()).collect())).collect();
         assert_eq!(got, want);
     }
 
     #[test]
     fn an_unread_fact_leaves_no_line() {
-        let bare = SystemFacts {
-            version: "0.1.0".into(),
-            ..SystemFacts::default()
-        };
-        assert_eq!(
-            bare.table(),
-            vec![("Reprise:".to_string(), vec!["Version 0.1.0".to_string()])]
-        );
+        let bare = SystemFacts { version: "0.1.0".into(), ..SystemFacts::default() };
+        assert_eq!(bare.table(), vec![("Reprise:".to_string(), vec!["Version 0.1.0".to_string()])]);
         let f = SystemFacts {
             pretty: "den".into(),
             cores: Some(4),
@@ -722,16 +630,10 @@ mod tests {
             ("llvmpipe (LLVM 19.1.7, 256 bits)", Some("llvmpipe")),
             ("softpipe", Some("softpipe")),
             ("Software Rasterizer", Some("swrast")),
-            (
-                "zink Vulkan 1.3(llvmpipe (LLVM 19.1.7, 256 bits) (LLVMPIPE))",
-                Some("llvmpipe"),
-            ),
+            ("zink Vulkan 1.3(llvmpipe (LLVM 19.1.7, 256 bits) (LLVMPIPE))", Some("llvmpipe")),
             ("Mesa Intel(R) Graphics (ADL GT2)", None),
             ("virgl (Mesa Intel(R) Graphics (ADL GT2))", None),
-            (
-                "AMD Radeon 780M (radeonsi, gfx1103_r1, LLVM 19.1.7, DRM 3.61)",
-                None,
-            ),
+            ("AMD Radeon 780M (radeonsi, gfx1103_r1, LLVM 19.1.7, DRM 3.61)", None),
             ("", None),
         ];
         for (gl, want) in cases {
@@ -749,10 +651,7 @@ mod tests {
             };
             f.table()[0].1[2].clone()
         };
-        assert_eq!(
-            line(Some("llvmpipe")),
-            "OpenGL ES renderer (software: llvmpipe)"
-        );
+        assert_eq!(line(Some("llvmpipe")), "OpenGL ES renderer (software: llvmpipe)");
         assert_eq!(line(None), "OpenGL ES renderer");
     }
 
@@ -770,10 +669,7 @@ mod tests {
         assert_eq!(uptime_words(60), "1 minute");
         assert_eq!(uptime_words(2 * 3600 + 5 * 60), "2 hours, 5 minutes");
         assert_eq!(uptime_words(86_400 + 59), "1 day");
-        assert_eq!(
-            uptime_words(3 * 86_400 + 4 * 3600 + 7 * 60),
-            "3 days, 4 hours"
-        );
+        assert_eq!(uptime_words(3 * 86_400 + 4 * 3600 + 7 * 60), "3 days, 4 hours");
     }
 
     #[test]
@@ -781,12 +677,7 @@ mod tests {
         use crate::heads::HeadMode;
         let head = |name: &str, w, h, mhz, scale, enabled| Head {
             name: name.into(),
-            modes: vec![HeadMode {
-                width: w,
-                height: h,
-                refresh_mhz: mhz,
-                preferred: true,
-            }],
+            modes: vec![HeadMode { width: w, height: h, refresh_mhz: mhz, preferred: true }],
             current: Some(0),
             enabled,
             scale,
@@ -797,14 +688,9 @@ mod tests {
             head("DP-1", 2560, 1440, 165_000, 1.0, false),
         ];
         assert_eq!(display_lines(&one), vec!["1920x1200 at 60 Hz, 125%"]);
-        let two = [
-            head("eDP-1", 1920, 1200, 60_001, 1.0, true),
-            head("DP-1", 2560, 1440, 0, 1.0, true),
-        ];
-        assert_eq!(
-            display_lines(&two),
-            vec!["1920x1200 at 60 Hz (eDP-1)", "2560x1440 (DP-1)"]
-        );
+        let two =
+            [head("eDP-1", 1920, 1200, 60_001, 1.0, true), head("DP-1", 2560, 1440, 0, 1.0, true)];
+        assert_eq!(display_lines(&two), vec!["1920x1200 at 60 Hz (eDP-1)", "2560x1440 (DP-1)"]);
     }
 
     #[test]

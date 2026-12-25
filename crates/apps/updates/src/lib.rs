@@ -246,10 +246,7 @@ impl UpdatesApp {
 
     /// The checked updates, and the checked rows Flatpak installs along with them.
     fn picked(&self) -> (Vec<Update>, Vec<model::Op>) {
-        let picked = (self.updates.iter())
-            .filter(|u| self.window.wanted(u))
-            .cloned()
-            .collect();
+        let picked = (self.updates.iter()).filter(|u| self.window.wanted(u)).cloned().collect();
         let allowed = (self.brought.iter())
             .filter(|(_, row)| self.window.wanted(row))
             .map(|(op, _)| op.clone())
@@ -262,11 +259,8 @@ impl UpdatesApp {
         if self.phase.busy() || self.hold || picked.is_empty() {
             return;
         }
-        self.phase = Phase::Installing {
-            fraction: None,
-            doing: tr!("install-preparing"),
-            request: None,
-        };
+        self.phase =
+            Phase::Installing { fraction: None, doing: tr!("install-preparing"), request: None };
         if let Some(j) = &self.jobs {
             j.send(worker::Job::Install(picked, allowed));
         }
@@ -325,12 +319,7 @@ impl UpdatesApp {
                 }
             }
             worker::Msg::Progress { fraction, doing } => {
-                if let Phase::Installing {
-                    fraction: f,
-                    doing: d,
-                    ..
-                } = &mut self.phase
-                {
+                if let Phase::Installing { fraction: f, doing: d, .. } = &mut self.phase {
                     *f = fraction.or(*f);
                     *d = doing;
                 }
@@ -470,10 +459,8 @@ impl UpdatesApp {
             return;
         }
         self.icon_loaded = true;
-        if let Some(i) = ctx
-            .icons
-            .get(ICON, 32)
-            .or_else(|| ctx.icons.get("software-update-available", 32))
+        if let Some(i) =
+            ctx.icons.get(ICON, 32).or_else(|| ctx.icons.get("software-update-available", 32))
         {
             self.window.set_icon(i);
         }
@@ -499,16 +486,9 @@ impl UpdatesApp {
     }
 
     fn sync_window(&mut self, ctx: &Ctx) {
-        self.window
-            .fit(ctx.size, ctx.forms().text, &ctx.theme.controls());
+        self.window.fit(ctx.size, ctx.forms().text, &ctx.theme.controls());
         self.window.brought = self.brought_keys();
-        self.window.sync(
-            &self.phase,
-            &self.rows(),
-            self.hold,
-            &ctx.text,
-            &ctx.forms(),
-        );
+        self.window.sync(&self.phase, &self.rows(), self.hold, &ctx.text, &ctx.forms());
     }
 
     fn list_input(&mut self, ev: &Event, ctx: &Ctx) -> Option<window::Outcome> {
@@ -516,19 +496,13 @@ impl UpdatesApp {
         let cm = ctx.theme.controls();
         let input = match *ev {
             Event::Key(ref k) => return self.window.list_key(&dialog_key(k)?, &cm),
-            Event::Pointer(PointerInput::Press {
-                x,
-                y,
-                button: BTN_LEFT,
-                ..
-            }) => ListInput::Press(x, y),
+            Event::Pointer(PointerInput::Press { x, y, button: BTN_LEFT, .. }) => {
+                ListInput::Press(x, y)
+            }
             Event::Pointer(PointerInput::Motion { x, y }) => ListInput::Motion(x, y),
-            Event::Pointer(PointerInput::Release {
-                x,
-                y,
-                button: BTN_LEFT,
-                ..
-            }) => ListInput::Release(x, y),
+            Event::Pointer(PointerInput::Release { x, y, button: BTN_LEFT, .. }) => {
+                ListInput::Release(x, y)
+            }
             Event::Pointer(PointerInput::Scroll { x, y, rows }) => ListInput::Scroll(x, y, rows),
             _ => return None,
         };
@@ -608,8 +582,7 @@ impl App for UpdatesApp {
 
     fn draw(&mut self, _win: WinId, c: &mut Canvas, ctx: &Ctx) {
         self.sync_window(ctx);
-        self.window
-            .draw(c, &ctx.text, &ctx.theme, &ctx.forms(), &self.phase);
+        self.window.draw(c, &ctx.text, &ctx.theme, &ctx.forms(), &self.phase);
     }
 }
 
@@ -623,12 +596,7 @@ impl repriseapp::Extended for UpdatesApp {
     }
 
     fn access(&mut self, _win: WinId, tree: &mut Tree, ctx: &Ctx) {
-        self.window.access(
-            tree,
-            &ctx.text,
-            ctx.forms().fonts.size_px,
-            &ctx.theme.controls(),
-        );
+        self.window.access(tree, &ctx.text, ctx.forms().fonts.size_px, &ctx.theme.controls());
     }
 
     fn reader(&mut self, _win: WinId, act: repriseapp::Reader, ctx: &Ctx) -> bool {
@@ -773,17 +741,10 @@ mod tests {
             fraction: Some(0.25),
             doing: "Installing a".into(),
         });
-        app.worker_msg(worker::Msg::Progress {
-            fraction: None,
-            doing: "Installing b".into(),
-        });
+        app.worker_msg(worker::Msg::Progress { fraction: None, doing: "Installing b".into() });
         assert_eq!(
             app.phase,
-            Phase::Installing {
-                fraction: Some(0.25),
-                doing: "Installing b".into(),
-                request: None,
-            }
+            Phase::Installing { fraction: Some(0.25), doing: "Installing b".into(), request: None }
         );
         app.worker_msg(installed(Restart::None));
         app.worker_msg(worker::Msg::Checking);
@@ -802,8 +763,7 @@ mod tests {
         app.worker_msg(installed(Restart::None));
         let (text, theme) = window_env();
         let act = |app: &mut UpdatesApp| {
-            app.window
-                .sync(&app.phase, &app.updates, app.hold, &text, &theme);
+            app.window.sync(&app.phase, &app.updates, app.hold, &text, &theme);
             app.window.event(Pressed("act"))
         };
         assert_eq!(act(&mut app), window::Outcome::None, "the list is stale");
@@ -837,17 +797,10 @@ mod tests {
         app.install();
         app.worker_msg(found(Ok(vec![update("b")])));
         assert!(app.phase.busy(), "still installing, not {:?}", app.phase);
-        app.worker_msg(worker::Msg::Progress {
-            fraction: Some(0.5),
-            doing: "Installing b".into(),
-        });
+        app.worker_msg(worker::Msg::Progress { fraction: Some(0.5), doing: "Installing b".into() });
         assert_eq!(
             app.phase,
-            Phase::Installing {
-                fraction: Some(0.5),
-                doing: "Installing b".into(),
-                request: None,
-            }
+            Phase::Installing { fraction: Some(0.5), doing: "Installing b".into(), request: None }
         );
     }
 
@@ -902,11 +855,7 @@ mod tests {
             if watched {
                 app.worker_msg(worker::Msg::RestartDue(Some(restart::Due::System)));
             }
-            let restart = if watched {
-                Restart::None
-            } else {
-                Restart::System
-            };
+            let restart = if watched { Restart::None } else { Restart::System };
             app.worker_msg(worker::Msg::Installed(worker::Outcome {
                 installed: Some(restart),
                 failures: vec!["No network.".into()],
@@ -948,10 +897,7 @@ mod tests {
             "{:?}",
             app.phase
         );
-        app.worker_msg(worker::Msg::Request(Some(model::Request {
-            now: false,
-            ..replug
-        })));
+        app.worker_msg(worker::Msg::Request(Some(model::Request { now: false, ..replug })));
         assert!(
             model::headline(&app.phase, &app.updates, 1).starts_with("Installing updates."),
             "a request for afterwards goes to a balloon"
@@ -1000,17 +946,13 @@ mod tests {
         assert_eq!(app.phase, Phase::RestartDue(restart::Due::System));
         assert_eq!(app.updates.len(), 1);
         let (text, theme) = window_env();
-        app.window
-            .sync(&app.phase, &app.updates, app.hold, &text, &theme);
+        app.window.sync(&app.phase, &app.updates, app.hold, &text, &theme);
         assert_eq!(
             app.window.event(Pressed("act")),
             window::Outcome::Install,
             "the update found later can be installed"
         );
-        assert_eq!(
-            app.window.event(Pressed("restart")),
-            window::Outcome::Restart
-        );
+        assert_eq!(app.window.event(Pressed("restart")), window::Outcome::Restart);
         let look = model::tray_look(&app.phase, &app.updates, app.window.skipped);
         assert_eq!(look.icon, "system-reboot");
         app.worker_msg(worker::Msg::RestartDue(Some(restart::Due::Reprise)));
@@ -1051,10 +993,8 @@ mod tests {
             app.window.sync(&app.phase, &rows, app.hold, &text, &theme);
         };
         sync(&mut app);
-        app.window
-            .list_key(&reprisekit::controls::form::Key::Down, &cm);
-        app.window
-            .list_key(&reprisekit::controls::form::Key::Space, &cm);
+        app.window.list_key(&reprisekit::controls::form::Key::Down, &cm);
+        app.window.list_key(&reprisekit::controls::form::Key::Space, &cm);
         assert!(!app.window.wanted(&platform), "only Telegram is picked");
 
         app.install();
@@ -1068,10 +1008,8 @@ mod tests {
             access: BTreeSet::new(),
         };
         let locale = op("org.gnome.Platform.Locale", "org.gnome.Platform.Locale");
-        let needs = worker::Msg::Needs(vec![
-            locale.clone(),
-            op("org.gnome.Platform", "GNOME Platform"),
-        ]);
+        let needs =
+            worker::Msg::Needs(vec![locale.clone(), op("org.gnome.Platform", "GNOME Platform")]);
         app.worker_msg(needs);
         assert_eq!(app.phase, Phase::Needs(2, 0));
         sync(&mut app);
@@ -1082,24 +1020,14 @@ mod tests {
             "the unlisted one is a row of its own, the listed one is not repeated"
         );
         let locale_row = app.brought[0].1.clone();
-        assert!(
-            app.window.wanted(&platform),
-            "the runtime's row is checked again"
-        );
+        assert!(app.window.wanted(&platform), "the runtime's row is checked again");
         assert!(app.window.wanted(&locale_row), "the brought row is checked");
         let (picked, allowed) = app.picked();
         assert_eq!(picked, [telegram.clone(), platform.clone()]);
-        assert_eq!(
-            allowed,
-            std::slice::from_ref(&locale),
-            "Install brings it along"
-        );
+        assert_eq!(allowed, std::slice::from_ref(&locale), "Install brings it along");
 
         app.worker_msg(worker::Msg::RestartDue(Some(restart::Due::Reprise)));
-        assert!(
-            matches!(app.phase, Phase::Needs(..)),
-            "a restart waiting leaves the headline up"
-        );
+        assert!(matches!(app.phase, Phase::Needs(..)), "a restart waiting leaves the headline up");
         let same = app.updates.clone();
         app.worker_msg(worker::Msg::Checking);
         app.worker_msg(worker::Msg::Checked(vec![(Group::Flatpak, Ok(same))]));
@@ -1110,21 +1038,12 @@ mod tests {
         assert_eq!(app.brought.len(), 1, "and the brought row");
 
         sync(&mut app);
-        app.window
-            .list_key(&reprisekit::controls::form::Key::Down, &cm);
-        app.window
-            .list_key(&reprisekit::controls::form::Key::Space, &cm);
+        app.window.list_key(&reprisekit::controls::form::Key::Down, &cm);
+        app.window.list_key(&reprisekit::controls::form::Key::Space, &cm);
         assert!(!app.window.wanted(&locale_row));
-        assert!(
-            app.picked().1.is_empty(),
-            "an unchecked brought row stays behind"
-        );
+        assert!(app.picked().1.is_empty(), "an unchecked brought row stays behind");
         app.worker_msg(worker::Msg::Needs(vec![locale.clone()]));
-        assert_eq!(
-            app.brought.len(),
-            1,
-            "asking again does not add a second row"
-        );
+        assert_eq!(app.brought.len(), 1, "asking again does not add a second row");
         assert!(app.window.wanted(&locale_row), "and checks the row again");
 
         sync(&mut app);
@@ -1136,10 +1055,7 @@ mod tests {
         app.phase = Phase::Needs(1, 0);
         app.brought = vec![(locale.clone(), model::brought_row(&locale, "Locale".into()))];
         app.worker_msg(worker::Msg::Checked(vec![(Group::Flatpak, Ok(Vec::new()))]));
-        assert!(
-            !matches!(app.phase, Phase::Needs(..)),
-            "a changed list drops the headline"
-        );
+        assert!(!matches!(app.phase, Phase::Needs(..)), "a changed list drops the headline");
         assert!(app.brought.is_empty(), "and the brought rows");
         let _ = std::fs::remove_dir_all(dir);
     }
@@ -1178,10 +1094,7 @@ mod tests {
         let (text, theme) = window_env();
         // The source may answer each Install with other access.
         for (access, says) in [
-            (
-                Windows,
-                "Tool: It can read and control the windows of X11 programs.",
-            ),
+            (Windows, "Tool: It can read and control the windows of X11 programs."),
             (Files, "Tool: It can read and change all your files."),
         ] {
             let needs = left(&app, access);
@@ -1209,10 +1122,7 @@ mod tests {
             origin: Origin::App(system),
             ..update("Old")
         };
-        app.worker_msg(worker::Msg::Checked(vec![(
-            Group::Flatpak,
-            Ok(vec![old.clone()]),
-        )]));
+        app.worker_msg(worker::Msg::Checked(vec![(Group::Flatpak, Ok(vec![old.clone()]))]));
         let op = |id: &str, name: &str, change, other: &str| model::Op {
             install: system,
             id: id.into(),
@@ -1253,10 +1163,7 @@ mod tests {
 
     fn window_env() -> (reprisekit::text::TextRenderer, reprisekit::theme::Theme) {
         let fonts = reprisekit::theme::FontConfig::default();
-        (
-            reprisekit::text::TextRenderer::load(&fonts),
-            reprisekit::theme::Theme::default(),
-        )
+        (reprisekit::text::TextRenderer::load(&fonts), reprisekit::theme::Theme::default())
     }
 
     #[test]
@@ -1276,15 +1183,11 @@ mod tests {
         let text = std::rc::Rc::new(reprisekit::text::TextRenderer::deferred(&theme.fonts));
         let mut ctx = Ctx::new(theme, text, icons, repriseapp::Waker::noop());
         let (tx, rx) = std::sync::mpsc::channel();
-        let mut app = UpdatesApp {
-            msgs: Some(rx),
-            ..UpdatesApp::new(true)
-        };
+        let mut app = UpdatesApp { msgs: Some(rx), ..UpdatesApp::new(true) };
         app.worker_msg(found(Ok(vec![update("a")])));
         app.event(repriseapp::MAIN, Event::Wake, &mut ctx);
         assert!(!ctx.text.has_read_fonts() && !read.load(Ordering::Relaxed));
-        tx.send(reprisetray::Rows::clicked(&tray::TrayMsg::Open))
-            .unwrap();
+        tx.send(reprisetray::Rows::clicked(&tray::TrayMsg::Open)).unwrap();
         app.event(repriseapp::MAIN, Event::Wake, &mut ctx);
         assert!(ctx.text.has_read_fonts() && read.load(Ordering::Relaxed));
     }
@@ -1304,10 +1207,7 @@ mod tests {
         app.install();
         app.worker_msg(refused("No network."));
         app.worker_msg(found(Ok(vec![update("b")])));
-        assert!(
-            matches!(app.phase, Phase::Failed(_)),
-            "the failure shows first"
-        );
+        assert!(matches!(app.phase, Phase::Failed(_)), "the failure shows first");
         app.worker_msg(found(Ok(vec![update("b")])));
         assert_eq!(app.phase, Phase::Installed(Restart::System));
     }
@@ -1336,23 +1236,13 @@ mod tests {
         assert_eq!(held.wait(std::time::Duration::ZERO), None);
         let start = std::time::Instant::now();
         app.worker_msg(worker::Msg::RestartDue(Some(restart::Due::System)));
-        assert!(
-            start.elapsed() < reprisexdg::worker::WAIT,
-            "the loop waited on the mark"
-        );
+        assert!(start.elapsed() < reprisexdg::worker::WAIT, "the loop waited on the mark");
         assert_eq!(app.phase, Phase::RestartDue(restart::Due::System));
         assert!(!marked(&app));
 
         go.send(()).unwrap();
-        let owed = app
-            .late_balloons
-            .1
-            .recv_timeout(std::time::Duration::from_secs(60));
-        assert_eq!(
-            owed,
-            Ok(restart::Due::System),
-            "the balloon is owed once marked"
-        );
+        let owed = app.late_balloons.1.recv_timeout(std::time::Duration::from_secs(60));
+        assert_eq!(owed, Ok(restart::Due::System), "the balloon is owed once marked");
         assert!(marked(&app));
         std::fs::remove_dir_all(&dir).unwrap();
     }
@@ -1381,17 +1271,12 @@ mod tests {
     #[test]
     fn restart_now_on_the_balloon_asks_the_compositor_and_later_does_not() {
         let (tx, rx) = std::sync::mpsc::channel();
-        let mut app = UpdatesApp {
-            msgs: Some(rx),
-            restarter: counted_restart,
-            ..UpdatesApp::new(true)
-        };
-        tx.send(reprisetray::Msg::BalloonButton(tray::RESTART_BALLOON, 1))
-            .unwrap();
+        let mut app =
+            UpdatesApp { msgs: Some(rx), restarter: counted_restart, ..UpdatesApp::new(true) };
+        tx.send(reprisetray::Msg::BalloonButton(tray::RESTART_BALLOON, 1)).unwrap();
         app.wake();
         assert_eq!(RESTARTS.load(std::sync::atomic::Ordering::SeqCst), 0);
-        tx.send(reprisetray::Msg::BalloonButton(tray::RESTART_BALLOON, 0))
-            .unwrap();
+        tx.send(reprisetray::Msg::BalloonButton(tray::RESTART_BALLOON, 0)).unwrap();
         app.wake();
         assert_eq!(RESTARTS.load(std::sync::atomic::Ordering::SeqCst), 1);
     }
@@ -1401,10 +1286,7 @@ mod tests {
         use reprisekit::trayart::{TrayArt, Updates};
         use reprisetray::Seen;
         let (tray, sent) = reprisetray::TrayHandle::recording();
-        let mut app = UpdatesApp {
-            tray: Some(tray),
-            ..UpdatesApp::new(true)
-        };
+        let mut app = UpdatesApp { tray: Some(tray), ..UpdatesApp::new(true) };
         app.worker_msg(installed(Restart::System));
         assert_eq!(
             sent.stream(),
@@ -1419,15 +1301,10 @@ mod tests {
     fn the_ready_balloon_is_withdrawn_once_no_update_is_left() {
         use reprisetray::Seen;
         let (tray, sent) = reprisetray::TrayHandle::recording();
-        let mut app = UpdatesApp {
-            tray: Some(tray),
-            ..UpdatesApp::new(true)
-        };
+        let mut app = UpdatesApp { tray: Some(tray), ..UpdatesApp::new(true) };
         app.worker_msg(found(Ok(vec![update("a"), update("b")])));
         let balloons = |sent: &reprisetray::Sent| -> Vec<Seen> {
-            (sent.stream().into_iter())
-                .filter(|s| !matches!(s, Seen::State(_)))
-                .collect()
+            (sent.stream().into_iter()).filter(|s| !matches!(s, Seen::State(_))).collect()
         };
         let news = model::news_balloon(&app.updates).0;
         assert_eq!(balloons(&sent), [Seen::Resident(news)]);
@@ -1437,10 +1314,7 @@ mod tests {
         app.worker_msg(found(Ok(Vec::new())));
         assert_eq!(
             balloons(&sent),
-            [
-                Seen::Balloon(tr!("balloon-installed-title")),
-                Seen::Withdrawn(tray::NEWS_BALLOON)
-            ]
+            [Seen::Balloon(tr!("balloon-installed-title")), Seen::Withdrawn(tray::NEWS_BALLOON)]
         );
     }
 
@@ -1448,24 +1322,13 @@ mod tests {
     fn the_security_ready_balloon_is_withdrawn_once_no_security_update_is_left() {
         use reprisetray::Seen;
         let (tray, sent) = reprisetray::TrayHandle::recording();
-        let mut app = UpdatesApp {
-            tray: Some(tray),
-            ..UpdatesApp::new(true)
-        };
+        let mut app = UpdatesApp { tray: Some(tray), ..UpdatesApp::new(true) };
         let balloons = |sent: &reprisetray::Sent| -> Vec<Seen> {
-            (sent.stream().into_iter())
-                .filter(|s| !matches!(s, Seen::State(_)))
-                .collect()
+            (sent.stream().into_iter()).filter(|s| !matches!(s, Seen::State(_))).collect()
         };
-        let fix = Update {
-            kind: Kind::Security,
-            ..update("a")
-        };
+        let fix = Update { kind: Kind::Security, ..update("a") };
         app.worker_msg(found(Ok(vec![fix, update("b")])));
-        assert_eq!(
-            balloons(&sent),
-            [Seen::Resident(tr!("balloon-news-security"))]
-        );
+        assert_eq!(balloons(&sent), [Seen::Resident(tr!("balloon-news-security"))]);
         app.worker_msg(found(Ok(vec![update("b")])));
         assert_eq!(balloons(&sent), [Seen::Withdrawn(tray::NEWS_BALLOON)]);
         app.worker_msg(found(Ok(vec![update("b"), update("c")])));
@@ -1473,10 +1336,7 @@ mod tests {
         app.worker_msg(found(Ok(vec![update("b"), update("c"), update("d")])));
         assert_eq!(
             balloons(&sent),
-            [
-                Seen::Withdrawn(tray::NEWS_BALLOON),
-                Seen::Resident(tr!("balloon-news"))
-            ],
+            [Seen::Withdrawn(tray::NEWS_BALLOON), Seen::Resident(tr!("balloon-news"))],
             "a newer ready balloon replaces the open one"
         );
         app.worker_msg(found(Ok(Vec::new())));
@@ -1489,18 +1349,13 @@ mod tests {
     fn the_ready_balloon_counts_only_the_updates_the_account_installs() {
         use reprisetray::Seen;
         let (tray, sent) = reprisetray::TrayHandle::recording();
-        let mut app = UpdatesApp {
-            tray: Some(tray),
-            ..UpdatesApp::new(true)
-        };
+        let mut app = UpdatesApp { tray: Some(tray), ..UpdatesApp::new(true) };
         app.worker_msg(worker::Msg::Rights(model::Rights {
             packages: false,
             ..model::Rights::ALL
         }));
         let balloons = |sent: &reprisetray::Sent| -> Vec<Seen> {
-            (sent.stream().into_iter())
-                .filter(|s| !matches!(s, Seen::State(_)))
-                .collect()
+            (sent.stream().into_iter()).filter(|s| !matches!(s, Seen::State(_))).collect()
         };
         app.worker_msg(found(Ok(vec![update("a")])));
         assert_eq!(balloons(&sent), [], "a package needs an administrator");
@@ -1518,10 +1373,7 @@ mod tests {
 
     #[test]
     fn the_handoff_waits_for_the_wake_that_shows_the_window() {
-        let handoff = reprisebus::instance::Handoff {
-            token: Some("t".into()),
-            by_key: true,
-        };
+        let handoff = reprisebus::instance::Handoff { token: Some("t".into()), by_key: true };
         let (tx, rx) = std::sync::mpsc::channel();
         let mut app = UpdatesApp {
             tray: Some(reprisetray::TrayHandle::holding(handoff.clone())),
@@ -1529,8 +1381,7 @@ mod tests {
             ..UpdatesApp::new(true)
         };
         assert_eq!(app.wake().activate, None);
-        tx.send(reprisetray::Rows::clicked(&tray::TrayMsg::Open))
-            .unwrap();
+        tx.send(reprisetray::Rows::clicked(&tray::TrayMsg::Open)).unwrap();
         assert_eq!(app.wake().activate, Some((repriseapp::MAIN, handoff)));
     }
 }

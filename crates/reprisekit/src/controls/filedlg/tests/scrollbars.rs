@@ -92,9 +92,8 @@ fn the_places_bars_thumb_follows_the_pointer() {
 #[test]
 fn the_dropped_lists_thumbs_follow_the_pointer() {
     let t = text();
-    let rows: Vec<ListItem> = (0..40)
-        .map(|i| ListItem::shell(format!("row {i}"), None, 0))
-        .collect();
+    let rows: Vec<ListItem> =
+        (0..40).map(|i| ListItem::shell(format!("row {i}"), None, 0)).collect();
     let mut d = multi(DlgMode::Open, false);
     (d.lookin.items, d.filetype.items) = (rows.clone(), rows);
     d.filetype.rows = 8;

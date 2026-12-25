@@ -276,9 +276,7 @@ fn default_face() -> String {
 
 /// The question a multi-line paste asks, with its first lines as they would arrive.
 fn paste_question(text: &str) -> Message {
-    let clean = keys::pasteable(text)
-        .replace("\r\n", "\n")
-        .replace('\r', "\n");
+    let clean = keys::pasteable(text).replace("\r\n", "\n").replace('\r', "\n");
     let lines: Vec<&str> = clean.lines().collect();
     let (rows, width) = PASTE_SHOWN;
     let shown: Vec<String> = lines
@@ -295,10 +293,7 @@ fn paste_question(text: &str) -> Message {
 
 /// `s` with its text size inside [`SIZE_PT`].
 fn in_range(s: Settings) -> Settings {
-    Settings {
-        size: s.size.clamp(SIZE_PT.0, SIZE_PT.1),
-        ..s
-    }
+    Settings { size: s.size.clamp(SIZE_PT.0, SIZE_PT.1), ..s }
 }
 
 impl Terminal {
@@ -404,18 +399,13 @@ impl Terminal {
     /// write the windows are hidden, and the program ends on the wake that finds it written.
     fn quit(&mut self) -> Reply {
         if self.window.is_some() && !self.state_unread && !self.closing {
-            let state = State {
-                window: self.window,
-            };
+            let state = State { window: self.window };
             self.home.save_state(&self.state_path, state);
         }
         if self.home.idle() {
             self.take_failed();
             if self.tells.is_empty() {
-                return Reply {
-                    quit: true,
-                    ..Default::default()
-                };
+                return Reply { quit: true, ..Default::default() };
             }
             // The window stays, or comes back, under the box that tells.
             self.closing = false;
@@ -469,10 +459,7 @@ impl Terminal {
             }
             Some(o) => Some(o.front()),
         };
-        Reply {
-            raise,
-            ..Reply::redraw_all()
-        }
+        Reply { raise, ..Reply::redraw_all() }
     }
 
     /// Take `change` for every open tab and the window, and keep it in the settings file. Before
@@ -690,11 +677,7 @@ impl Terminal {
         let mut pane = Pane::new(id, true, Some(leader));
         (pane.size, pane.fitted) = (self.w.size, self.w.fitted);
         self.parked.push((id, pane));
-        let at = self
-            .order
-            .iter()
-            .position(|&w| w == leader)
-            .map_or(0, |i| i + 1);
+        let at = self.order.iter().position(|&w| w == leader).map_or(0, |i| i + 1);
         self.order.insert(at, id);
         self.enter(id);
         if let Err(e) = self.spawn_tab(launch, cwd) {
@@ -725,31 +708,23 @@ impl Terminal {
     fn pane_mut(&mut self, win: WinId) -> Option<&mut Pane> {
         match win == self.cur {
             true => self.order.contains(&win).then_some(&mut self.w),
-            false => self
-                .parked
-                .iter_mut()
-                .find(|(id, _)| *id == win)
-                .map(|(_, p)| p),
+            false => self.parked.iter_mut().find(|(id, _)| *id == win).map(|(_, p)| p),
         }
     }
 
     fn pane(&self, win: WinId) -> Option<&Pane> {
         match win == self.cur {
             true => self.order.contains(&win).then_some(&self.w),
-            false => self
-                .parked
-                .iter()
-                .find(|(id, _)| *id == win)
-                .map(|(_, p)| p),
+            false => self.parked.iter().find(|(id, _)| *id == win).map(|(_, p)| p),
         }
     }
 
     /// The window whose tabs include the one running `pid`.
     fn pane_of_pid(&self, pid: u32) -> Option<WinId> {
-        self.order.iter().copied().find(|&id| {
-            self.pane(id)
-                .is_some_and(|p| p.tabs.list.iter().any(|t| t.pid() == pid))
-        })
+        self.order
+            .iter()
+            .copied()
+            .find(|&id| self.pane(id).is_some_and(|p| p.tabs.list.iter().any(|t| t.pid() == pid)))
     }
 
     /// Close the window at hand, and the boxes over it: another one comes to hand and takes over
@@ -808,17 +783,11 @@ impl Terminal {
     }
 
     fn copy(&self) -> Reply {
-        Reply {
-            copy: self.w.tabs.current().and_then(Tab::selection),
-            ..Default::default()
-        }
+        Reply { copy: self.w.tabs.current().and_then(Tab::selection), ..Default::default() }
     }
 
     fn paste(&self) -> Reply {
-        Reply {
-            paste: true,
-            ..Default::default()
-        }
+        Reply { paste: true, ..Default::default() }
     }
 
     fn zoom(&mut self, px: u32, ctx: &Ctx) -> Reply {
@@ -910,10 +879,7 @@ impl Terminal {
             ..Default::default()
         };
         let shown = MsgBox::new(title, fields).sounding(repriseapp::sound::Event::Error);
-        let sheet = self
-            .options
-            .as_ref()
-            .filter(|_| self.options_on == self.cur);
+        let sheet = self.options.as_ref().filter(|_| self.options_on == self.cur);
         match sheet.map(Options::front) {
             Some(front) => (self.w.asks).ask_over(front, shown, Asking::Told),
             None => (self.w.asks).ask(shown, Asking::Told),
@@ -1040,11 +1006,7 @@ impl Terminal {
             again |= t.checks_fg();
         }
         self.sync_labels();
-        Reply {
-            redraw: self.w.chrome.dirty,
-            tick: again,
-            ..Reply::none()
-        }
+        Reply { redraw: self.w.chrome.dirty, tick: again, ..Reply::none() }
     }
 
     /// Close the tabs whose program exited; their programs and exit codes.
@@ -1081,12 +1043,7 @@ impl Terminal {
         let bracketed = tab.mode().contains(TermMode::BRACKETED_PASTE);
         if self.settings.confirm_multiline_paste && !bracketed && text.contains(['\n', '\r']) {
             let (pid, question) = (tab.pid(), paste_question(&text));
-            self.ask(
-                Asking::Paste { pid, text },
-                question,
-                &tr!("paste-yes"),
-                ctx,
-            );
+            self.ask(Asking::Paste { pid, text }, question, &tr!("paste-yes"), ctx);
             return Reply::redraw();
         }
         tab.scroll(Scroll::Bottom);
@@ -1120,10 +1077,9 @@ impl Terminal {
         match s {
             Shortcut::NewTab => self.new_tab(&Choice::Shell, ctx),
             Shortcut::CloseTab => self.ask_close(self.w.tabs.strip.open, ctx),
-            Shortcut::NextTab | Shortcut::PrevTab if self.w.caption => Reply {
-                raise: self.sibling(s == Shortcut::PrevTab),
-                ..Default::default()
-            },
+            Shortcut::NextTab | Shortcut::PrevTab if self.w.caption => {
+                Reply { raise: self.sibling(s == Shortcut::PrevTab), ..Default::default() }
+            }
             Shortcut::NextTab | Shortcut::PrevTab => {
                 match self.w.tabs.strip.cycle(s == Shortcut::PrevTab) {
                     true => self.switched(),
@@ -1132,11 +1088,7 @@ impl Terminal {
             }
             Shortcut::NewWindow => {
                 let (argv, cwd) = self.new_window();
-                Reply {
-                    spawn: vec![argv],
-                    spawn_dir: cwd,
-                    ..Reply::none()
-                }
+                Reply { spawn: vec![argv], spawn_dir: cwd, ..Reply::none() }
             }
             Shortcut::Copy => self.copy(),
             Shortcut::Paste => self.paste(),
@@ -1257,16 +1209,10 @@ impl Terminal {
         if full || self.w.bar_drawn != Some(bar) {
             self.w.bar_drawn = Some(bar);
             let light_look = theme.look.style().is_some() && !theme.colors.is_dark();
-            let dark = (light_look && scheme.bg.luminance() < 0.5)
-                .then(self.dark_theme)
-                .flatten();
+            let dark = (light_look && scheme.bg.luminance() < 0.5).then(self.dark_theme).flatten();
             let bar_theme = dark.as_ref().unwrap_or(theme);
-            let paint = Paint {
-                s: 1,
-                cs: &bar_theme.colors,
-                look: &bar_theme.look,
-                ..theme.paint()
-            };
+            let paint =
+                Paint { s: 1, cs: &bar_theme.colors, look: &bar_theme.look, ..theme.paint() };
             termgrid::draw_bar(c, &paint, lay.bar, bar.0, bar.1);
             rects.push(lay.bar);
         }
@@ -1407,11 +1353,7 @@ impl App for Terminal {
         let cmd = self.cmd.take();
         let from_settings = cmd.is_none() && !self.settings.shell.is_empty();
         let launch = match cmd {
-            Some(_) => Launch {
-                argv: cmd,
-                runs: Runs::Command,
-                ..Launch::default()
-            },
+            Some(_) => Launch { argv: cmd, runs: Runs::Command, ..Launch::default() },
             None => newtab::launch(&Choice::Shell, &self.settings),
         };
         let dir = self.dir.take().and_then(cwd::folder);
@@ -1504,9 +1446,7 @@ impl repriseapp::Extended for Terminal {
     }
 
     fn reader(&mut self, win: WinId, act: repriseapp::Reader, ctx: &Ctx) -> bool {
-        if let repriseapp::Reader::Reveal {
-            at: (x, y), row, ..
-        } = act
+        if let repriseapp::Reader::Reveal { at: (x, y), row, .. } = act
             && self.enter(win)
             && self.reveal_tab(x, y, row, ctx)
         {
@@ -1547,9 +1487,7 @@ impl repriseapp::Extended for Terminal {
         match win {
             OPTIONS => Some(Box::new(&mut self.options.as_mut()?.sheet)),
             PROFILE => Some(Box::new(&mut self.options.as_mut()?.editing.as_mut()?.form)),
-            FONT => Some(Box::new(
-                &mut self.options.as_mut()?.font_box.as_mut()?.form,
-            )),
+            FONT => Some(Box::new(&mut self.options.as_mut()?.font_box.as_mut()?.form)),
             _ => Some(Box::new(&mut self.pane_mut(win)?.chrome.menu)),
         }
     }
@@ -1641,10 +1579,7 @@ impl Terminal {
             Event::Pasted(text) | Event::PastedPrimary(text) => self.paste_text(text, ctx),
             Event::DragEnter { .. } => Reply::drag_accept(drop::enter(&ev)),
             Event::DragDrop { data, action, .. } => {
-                let reply = Reply {
-                    raise: Some(win),
-                    ..self.paste_text(drop::typed(&data), ctx)
-                };
+                let reply = Reply { raise: Some(win), ..self.paste_text(drop::typed(&data), ctx) };
                 drop::answered(reply, action)
             }
             Event::Focus(f) => {
@@ -1668,10 +1603,7 @@ impl Terminal {
 
     /// The box over the Options sheet, when `win` is its window.
     fn options_told(&self, win: WinId) -> Option<&NoticeBox> {
-        self.options
-            .as_ref()
-            .map(|o| &o.told)
-            .filter(|told| told.owns(win))
+        self.options.as_ref().map(|o| &o.told).filter(|told| told.owns(win))
     }
 
     fn options_event(&mut self, win: WinId, ev: Event, ctx: &mut Ctx) -> Reply {
@@ -1690,11 +1622,7 @@ impl Terminal {
                     o.profile_event(form::Event::Cancel);
                     Reply::redraw_all()
                 }
-                _ => match o
-                    .editing
-                    .as_mut()
-                    .and_then(|p| form_input(&mut p.form, &ev, ctx))
-                {
+                _ => match o.editing.as_mut().and_then(|p| form_input(&mut p.form, &ev, ctx)) {
                     Some(fev) => {
                         o.profile_event(fev);
                         Reply::redraw_all()
@@ -1740,11 +1668,7 @@ impl Terminal {
                 }
             }
         };
-        Reply {
-            copy: clip.copy,
-            paste: clip.paste,
-            ..reply
-        }
+        Reply { copy: clip.copy, paste: clip.paste, ..reply }
     }
 
     fn access_options(&self, win: WinId, tree: &mut Tree, ctx: &Ctx) {
@@ -1777,10 +1701,7 @@ impl Terminal {
             return;
         };
         let forms = ctx.forms();
-        let paint = Paint {
-            s: 1,
-            ..forms.paint()
-        };
+        let paint = Paint { s: 1, ..forms.paint() };
         let px = forms.fonts.size_px;
         c.fill_rect(c.bounds(), forms.colors.button_face);
         match win {
@@ -1815,8 +1736,7 @@ fn panes_mut<'a>(
 
 /// A window's title: its open tab's.
 fn pane_title(p: Option<&Pane>) -> String {
-    p.and_then(|p| p.tabs.current())
-        .map_or_else(|| tr!("title"), |t| t.title().to_owned())
+    p.and_then(|p| p.tabs.current()).map_or_else(|| tr!("title"), |t| t.title().to_owned())
 }
 
 /// Runs the program; `args` are the command line after the program's name.

@@ -169,25 +169,18 @@ impl State {
         let started = self.spawn_job(move || {
             let paths: Vec<PathBuf> = want.iter().map(|p| p.path.clone()).collect();
             let mut want = want.into_iter();
-            fetch(
-                helper_command,
-                &paths,
-                px as u32,
-                &stop,
-                ANSWER_WITHIN,
-                |path, thumb| {
-                    let Some(picture) = want.find(|p| p.path == path) else {
-                        return;
-                    };
-                    let canvas = thumb.map(|t| match picture.whole {
-                        true => whole_icon(&t, scale),
-                        false => icon_of(&t, scale),
-                    });
-                    let _ = to_loop.send(Box::new(move |state: &mut State| {
-                        state.desktop_picture_landed(picture, px, canvas)
-                    }));
-                },
-            );
+            fetch(helper_command, &paths, px as u32, &stop, ANSWER_WITHIN, |path, thumb| {
+                let Some(picture) = want.find(|p| p.path == path) else {
+                    return;
+                };
+                let canvas = thumb.map(|t| match picture.whole {
+                    true => whole_icon(&t, scale),
+                    false => icon_of(&t, scale),
+                });
+                let _ = to_loop.send(Box::new(move |state: &mut State| {
+                    state.desktop_picture_landed(picture, px, canvas)
+                }));
+            });
             Box::new(|state: &mut State| {
                 if let Some(view) = state.desktop.as_mut() {
                     view.pictures.round = None;
@@ -255,10 +248,7 @@ fn fetch(
             // A path the pipe cannot carry (a NUL in it) was never sent.
             Err(e) if e.kind() == io::ErrorKind::InvalidInput => each(path.clone(), None),
             Err(e) => {
-                log::warn!(
-                    "desktop pictures: the helper failed on {}: {e}",
-                    path.display()
-                );
+                log::warn!("desktop pictures: the helper failed on {}: {e}", path.display());
                 if let Some(h) = helper.take() {
                     h.stop(true);
                 }
@@ -304,15 +294,8 @@ impl Helper {
             reap(child);
             return Err(io::ErrorKind::BrokenPipe.into());
         };
-        let stdout = Deadline {
-            out: stdout,
-            until: Instant::now(),
-        };
-        Ok(Helper {
-            child,
-            stdin,
-            stdout: BufReader::new(stdout),
-        })
+        let stdout = Deadline { out: stdout, until: Instant::now() };
+        Ok(Helper { child, stdin, stdout: BufReader::new(stdout) })
     }
 
     /// `path`'s thumbnail, failing with `TimedOut` when the answer takes longer than `within`.
@@ -330,9 +313,7 @@ impl Helper {
     /// Closes the helper's stdin, which ends it between pictures, `kill` also SIGKILLs it, and a
     /// thread of its own waits for it: one blocked on a dead mount may outlive SIGKILL a while.
     fn stop(self, kill: bool) {
-        let Helper {
-            mut child, stdin, ..
-        } = self;
+        let Helper { mut child, stdin, .. } = self;
         drop(stdin);
         if kill {
             let _ = child.kill();
@@ -359,11 +340,7 @@ struct Deadline {
 impl Read for Deadline {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
         let left = self.until.saturating_duration_since(Instant::now());
-        let mut fd = libc::pollfd {
-            fd: self.out.as_raw_fd(),
-            events: libc::POLLIN,
-            revents: 0,
-        };
+        let mut fd = libc::pollfd { fd: self.out.as_raw_fd(), events: libc::POLLIN, revents: 0 };
         let ms = i32::try_from(left.as_millis()).unwrap_or(i32::MAX);
         // SAFETY: `fd` is one valid pollfd that outlives the call.
         match unsafe { libc::poll(&mut fd, 1, ms) } {

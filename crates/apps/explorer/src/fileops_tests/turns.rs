@@ -35,15 +35,8 @@ fn a_clash_asked_after_an_answer_is_in_the_other_window() {
     let (_t, _dest, mut ex) = super::replace::paste_onto_taken_names(&mut ctx);
     let first = box_win(&ex).expect("the prompt's window");
     ex.event(first, key_event_alt('y'), &mut ctx);
-    assert_eq!(
-        asked(&ex),
-        Some(("Confirm File Replace".to_string(), "b.txt".to_string()))
-    );
-    assert_ne!(
-        box_win(&ex),
-        Some(first),
-        "the next clash maps a window of its own"
-    );
+    assert_eq!(asked(&ex), Some(("Confirm File Replace".to_string(), "b.txt".to_string())));
+    assert_ne!(box_win(&ex), Some(first), "the next clash maps a window of its own");
 }
 
 #[test]
@@ -97,17 +90,8 @@ fn a_pastes_replace_prompt_comes_up_over_a_busy_connect_to_server() {
     let mut ex = crate::tests::test_explorer(Place::Folder(dest.clone()), &mut ctx);
     let _steps = crate::shares::tests::connect_in(&mut ex, "sftp://nas", &mut ctx);
     ex.run(Command::Paste, &mut ctx);
-    ex.pasted(
-        FileClip {
-            cut: false,
-            paths: vec![src.join("a.txt")],
-        },
-        &mut ctx,
-    );
-    assert_eq!(
-        asked(&ex),
-        Some(("Confirm File Replace".to_string(), "a.txt".to_string()))
-    );
+    ex.pasted(FileClip { cut: false, paths: vec![src.join("a.txt")] }, &mut ctx);
+    assert_eq!(asked(&ex), Some(("Confirm File Replace".to_string(), "a.txt".to_string())));
 
     let prompt = box_win(&ex).expect("the prompt's window");
     ex.event(prompt, key_event_escape(), &mut ctx);
@@ -157,10 +141,8 @@ fn a_jobs_question_raised_while_an_address_is_typed_comes_up_when_connect_is_pre
 #[test]
 fn a_message_raised_while_an_address_is_typed_waits_behind_the_busy_connect_to_server() {
     let mut ctx = test_ctx();
-    let (ex, _) = press_connect_with(
-        |ex, ctx| drop(ex.message_box("Explorer", "plain", ctx)),
-        &mut ctx,
-    );
+    let (ex, _) =
+        press_connect_with(|ex, ctx| drop(ex.message_box("Explorer", "plain", ctx)), &mut ctx);
     assert!(ex.connecting_up(), "Connect to Server stays up, connecting");
     assert_eq!(ex.boxes_waiting(), 1);
 }
@@ -181,14 +163,10 @@ fn a_jobs_question_raised_over_a_connections_box_comes_up_when_it_is_answered() 
         steps.send(step).expect("the step");
         ex.poll_connection(&mut ctx);
         if let Some(Dialog::Login(b)) = ex.dialogs.up_mut() {
-            b.form
-                .show_edit_text(reprisekit::controls::netconnect::PASSWORD, "secret");
+            b.form.show_edit_text(reprisekit::controls::netconnect::PASSWORD, "secret");
         }
         ask_failed(&mut ex, &mut ctx);
-        assert!(
-            !ex.holds_a_job(),
-            "the failure box waits behind the connection's box"
-        );
+        assert!(!ex.holds_a_job(), "the failure box waits behind the connection's box");
 
         let asked = box_win(&ex).expect("the connection's box window");
         match ex.box_form(ctx.size) {

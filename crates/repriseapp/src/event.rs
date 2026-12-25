@@ -47,12 +47,7 @@ pub struct Mods {
 /// `Mods` does not carry Super, so `logo` is up.
 impl From<Mods> for hotkey::Mods {
     fn from(m: Mods) -> hotkey::Mods {
-        hotkey::Mods {
-            logo: false,
-            ctrl: m.ctrl,
-            alt: m.alt,
-            shift: m.shift,
-        }
+        hotkey::Mods { logo: false, ctrl: m.ctrl, alt: m.alt, shift: m.shift }
     }
 }
 
@@ -292,10 +287,7 @@ mod tests {
             assert!(key(sym, false, true, false).is_delete(), "Shift+Delete");
             for (ctrl, alt) in [(true, true), (true, false), (false, true)] {
                 for shift in [false, true] {
-                    assert!(
-                        !key(sym, ctrl, shift, alt).is_delete(),
-                        "{ctrl} {shift} {alt}"
-                    );
+                    assert!(!key(sym, ctrl, shift, alt).is_delete(), "{ctrl} {shift} {alt}");
                 }
             }
         }

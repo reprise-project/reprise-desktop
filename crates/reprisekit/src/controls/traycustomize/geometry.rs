@@ -69,10 +69,7 @@ impl Geometry {
         let down = |r: Rect| Rect::new(r.x, r.y + dy, r.width, r.height);
         Geometry {
             client: (self.client.0, self.client.1 + dy),
-            intro: Rect {
-                height: self.intro.height + dy,
-                ..self.intro
-            },
+            intro: Rect { height: self.intro.height + dy, ..self.intro },
             prompt: down(self.prompt),
             list: down(self.list),
             check: self.check.map(|(x, y)| (x, y + dy)),
@@ -89,10 +86,7 @@ impl Geometry {
         let up = |r: Rect| Rect::new(r.x, r.y - dy, r.width, r.height);
         Geometry {
             client: (self.client.0, self.client.1 - dy),
-            list: Rect {
-                height: self.list.height - dy,
-                ..self.list
-            },
+            list: Rect { height: self.list.height - dy, ..self.list },
             system: up(self.system),
             restore: up(self.restore),
             ok: up(self.ok),
@@ -256,20 +250,12 @@ impl PageGeo {
     }
 
     pub(super) fn row_h(&self) -> i32 {
-        if self.stacked() {
-            PAGE_STACKED_ROW_H
-        } else {
-            GLASS.row_h
-        }
+        if self.stacked() { PAGE_STACKED_ROW_H } else { GLASS.row_h }
     }
 
     /// Within its row.
     pub(super) fn combo_y(&self) -> i32 {
-        if self.stacked() {
-            PAGE_STACKED_COMBO_Y
-        } else {
-            PAGE_COMBO.y
-        }
+        if self.stacked() { PAGE_STACKED_COMBO_Y } else { PAGE_COMBO.y }
     }
 
     /// How far the page is narrower than [`PAGE_WIDE_MIN_W`].
@@ -325,12 +311,7 @@ impl PageGeo {
     }
 
     pub(super) fn list(&self) -> Rect {
-        Rect::new(
-            self.margin(),
-            GLASS.list.y + self.dy,
-            self.list_w(),
-            GLASS.list.height,
-        )
+        Rect::new(self.margin(), GLASS.list.y + self.dy, self.list_w(), GLASS.list.height)
     }
 
     pub(super) fn prompt(&self) -> Rect {
@@ -340,12 +321,7 @@ impl PageGeo {
 
     pub(super) fn intro(&self, lines: i32) -> Rect {
         let r = GLASS.intro;
-        Rect::new(
-            self.margin(),
-            r.y + self.head_dy,
-            self.list_w(),
-            r.height + (lines - 1) * LINE_H,
-        )
+        Rect::new(self.margin(), r.y + self.head_dy, self.list_w(), r.height + (lines - 1) * LINE_H)
     }
 
     pub(super) fn restore(&self) -> Rect {
@@ -365,8 +341,7 @@ impl PageGeo {
     }
 
     pub(super) fn band(&self) -> Rect {
-        self.u
-            .rect(Rect::new(0, self.view_h(), self.width, PAGE_BAND_H))
+        self.u.rect(Rect::new(0, self.view_h(), self.width, PAGE_BAND_H))
     }
 
     pub(super) fn view(&self) -> Rect {
@@ -417,9 +392,7 @@ impl TrayCustomize {
     pub(super) fn page_geo(&self) -> PageGeo {
         let u = self.metrics.text;
         let full = GLASS.client.0;
-        let width = self
-            .room
-            .map_or(full, |r| u.within(r.0).clamp(PAGE_STACKED_MIN_W, full));
+        let width = self.room.map_or(full, |r| u.within(r.0).clamp(PAGE_STACKED_MIN_W, full));
         let lines = self.intro.len().max(1) as i32;
         let head_dy = (self.heading.len().max(1) as i32 - 1) * PAGE_HEADING_LINE_H;
         PageGeo {
@@ -455,9 +428,7 @@ impl TrayCustomize {
             let own = u.len(CLASSIC.columns[1]);
             let field = Rect::new(0, 0, own, u.len(combo::COMBO_H));
             let chrome = own - combo::layout(&self.combo, field, &self.metrics).text.width;
-            let widest = (w.choices().iter())
-                .map(|&b| text.measure(&w.label(b), false, px))
-                .max();
+            let widest = (w.choices().iter()).map(|&b| text.measure(&w.label(b), false, px)).max();
             let need = u.design(widest.unwrap_or(0) + chrome);
             self.behaviour_w = Some(need.clamp(CLASSIC.columns[1], CLASSIC.columns[0]));
             return;

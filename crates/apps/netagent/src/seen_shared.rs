@@ -22,9 +22,7 @@ pub fn unkeyed(folder: &Arc<Folder>) -> StateFile {
 fn writable(uuid: &str) -> bool {
     !uuid.is_empty()
         && uuid.len() <= crate::model::UUID_MAX
-        && uuid
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+        && uuid.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
 }
 
 fn parse(text: &str) -> Vec<&str> {
@@ -267,11 +265,7 @@ mod tests {
     fn the_marks_are_the_users_alone_and_a_line_that_isnt_a_uuid_is_skipped() {
         let file = statefile::scratch("shared-private", "netagent-shared");
         assert!(write(&file, &uuids(&["u 1", "u-1"]), &[]).is_ok());
-        assert_eq!(
-            load(&file).unwrap(),
-            ["u-1"],
-            "a uuid with a space is never written"
-        );
+        assert_eq!(load(&file).unwrap(), ["u-1"], "a uuid with a space is never written");
         let dir =
             std::env::temp_dir().join(format!("netagent-{}-shared-private", std::process::id()));
         std::fs::write(dir.join("netagent-shared"), "u-1\n../x\n\nu-2\n").unwrap();
@@ -333,11 +327,7 @@ mod tests {
         let done = w.queue(uuids(&["u-new"]));
         w.open(Some(file.clone()));
         assert!(done.recv_blocking().is_err());
-        assert_eq!(
-            load(&file).unwrap(),
-            ["u-old", "u-new"],
-            "merged with what was there"
-        );
+        assert_eq!(load(&file).unwrap(), ["u-old", "u-new"], "merged with what was there");
         let off = Writer::pending();
         let dropped = off.queue(uuids(&["u-x"]));
         off.open(None);

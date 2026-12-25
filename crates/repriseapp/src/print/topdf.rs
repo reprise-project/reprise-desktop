@@ -52,10 +52,7 @@ pub fn file_name(title: &str) -> String {
         .unwrap_or_else(|| title.to_string());
     let pdf = (path.extension()).is_some_and(|e| e.eq_ignore_ascii_case("pdf"));
     if pdf {
-        format!(
-            "{}.pdf",
-            tr!("print-pdf-printed-name", name = stem.as_str())
-        )
+        format!("{}.pdf", tr!("print-pdf-printed-name", name = stem.as_str()))
     } else {
         format!("{stem}.pdf")
     }
@@ -85,9 +82,7 @@ pub fn input(title: &str, start: Option<PathBuf>, parent: Option<String>) -> Inp
             label: tr!("print-pdf-files"),
             patterns: vec![Pattern::Glob("*.pdf".into())],
         }],
-        start: start
-            .map(|d| d.into_os_string().into_vec())
-            .unwrap_or_default(),
+        start: start.map(|d| d.into_os_string().into_vec()).unwrap_or_default(),
         name: file_name(title),
         ..Default::default()
     }
@@ -97,9 +92,7 @@ pub fn input(title: &str, start: Option<PathBuf>, parent: Option<String>) -> Inp
 /// on a cancel. Blocks until the dialog closes; the dialog closes with this program.
 pub fn ask(input: &Input, handoff: &Handoff) -> Result<Option<PathBuf>, Failure> {
     let mut cmd = Command::new("reprise-portal");
-    cmd.arg("--file")
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped());
+    cmd.arg("--file").stdin(Stdio::piped()).stdout(Stdio::piped());
     handoff.apply(&mut cmd);
     reprisefs::subprocess::die_with_thread(&mut cmd);
     let mut child = cmd.spawn().map_err(|e| {
@@ -144,11 +137,8 @@ pub struct Saved {
 /// Starts `reprise-portal --saved-pdf` for document `name` saved at `path` as program `app`, and
 /// returns: the helper has the portal show the balloon and run its buttons, or does so itself.
 pub fn announce(app: &str, name: &str, path: &Path) {
-    let saved = Saved {
-        app: app.into(),
-        name: name.into(),
-        path: path.as_os_str().as_bytes().to_vec(),
-    };
+    let saved =
+        Saved { app: app.into(), name: name.into(), path: path.as_os_str().as_bytes().to_vec() };
     let text = match toml::to_string(&saved) {
         Ok(t) => t,
         Err(e) => return log::warn!("save as pdf: balloon input: {e}"),
@@ -180,11 +170,7 @@ pub fn follow_saved(app: &str, name: &str, path: &Path) {
     let body = tr!(
         "print-pdf-saved",
         name = name,
-        file = path
-            .file_name()
-            .unwrap_or_default()
-            .to_string_lossy()
-            .into_owned(),
+        file = path.file_name().unwrap_or_default().to_string_lossy().into_owned(),
         folder = UserDirs::read().shown(path.parent().unwrap_or(path))
     );
     let summary = tr!("print-pdf-saved-title");
@@ -195,16 +181,7 @@ pub fn follow_saved(app: &str, name: &str, path: &Path) {
         body: &body,
         actions: &[(OPEN, open.as_str()), (FOLDER, folder.as_str())],
     };
-    let shown = notify::follow(&b, |key, token| {
-        run(
-            key,
-            path,
-            &Handoff {
-                token,
-                by_key: false,
-            },
-        )
-    });
+    let shown = notify::follow(&b, |key, token| run(key, path, &Handoff { token, by_key: false }));
     if let Err(e) = shown {
         log::warn!("save as pdf: balloon: {e}");
     }
@@ -256,11 +233,7 @@ mod tests {
         std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o555)).unwrap();
         assert!(write(&laid, Range::All, &dir.path().join("new.pdf")).is_err());
         std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o755)).unwrap();
-        assert_eq!(
-            std::fs::read_dir(dir.path()).unwrap().count(),
-            1,
-            "nothing left beside it"
-        );
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1, "nothing left beside it");
     }
 
     #[test]
@@ -315,11 +288,7 @@ mod tests {
         }
         assert_eq!(std::fs::read(&kept).unwrap(), b"old");
         assert!(!fresh.exists(), "no file where none was");
-        assert_eq!(
-            std::fs::read_dir(dir.path()).unwrap().count(),
-            3,
-            "nothing left beside them"
-        );
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 3, "nothing left beside them");
     }
 
     #[test]
@@ -333,10 +302,7 @@ mod tests {
         std::os::unix::fs::symlink("report.pdf", &link).unwrap();
         let laid = Laid::new(text_doc(), crate::print::locale_setup(), "report.txt");
         write(&laid, Range::All, &link).expect("the PDF is written");
-        assert!(
-            link.symlink_metadata().unwrap().is_symlink(),
-            "the link stays"
-        );
+        assert!(link.symlink_metadata().unwrap().is_symlink(), "the link stays");
         let written = std::fs::read(&target).unwrap();
         assert!(written.starts_with(b"%PDF"), "the link's file is replaced");
         let mode = std::fs::metadata(&target).unwrap().permissions().mode();
@@ -353,11 +319,7 @@ mod tests {
         assert_eq!(start(Some(&last), Some(&doc)), Some(last.clone()));
         assert_eq!(start(None, Some(&doc)), Some(doc.clone()));
         let gone = dir.path().join("gone");
-        assert_eq!(
-            start(Some(&gone), Some(&doc)),
-            Some(doc),
-            "a removed folder is passed over"
-        );
+        assert_eq!(start(Some(&gone), Some(&doc)), Some(doc), "a removed folder is passed over");
     }
 
     #[test]
@@ -365,10 +327,7 @@ mod tests {
         let input = input("a.txt", None, Some("h".into()));
         assert_eq!(input.parent.as_deref(), Some("h"));
         assert!(input.modal);
-        assert!(
-            !super::input("a.txt", None, None).modal,
-            "no owner, nothing to block"
-        );
+        assert!(!super::input("a.txt", None, None).modal, "no owner, nothing to block");
     }
 
     #[test]
@@ -388,10 +347,7 @@ mod tests {
 
     #[test]
     fn save_offers_the_document_name_with_pdf_in_place_of_its_extension() {
-        assert_eq!(
-            file_name("Letter to Mr Smith.txt"),
-            "Letter to Mr Smith.pdf"
-        );
+        assert_eq!(file_name("Letter to Mr Smith.txt"), "Letter to Mr Smith.pdf");
         assert_eq!(file_name("Untitled"), "Untitled.pdf");
         assert_eq!(file_name("photo.final.png"), "photo.final.pdf");
     }

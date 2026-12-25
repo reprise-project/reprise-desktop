@@ -99,11 +99,7 @@ fn arrive<K: PartialEq>(tracks: &mut Vec<Track<K>>, key: K, now: Instant) {
             t.sustained = now.duration_since(t.last) <= SUSTAIN;
             t.last = now;
         }
-        None => tracks.push(Track {
-            key,
-            last: now,
-            sustained: false,
-        }),
+        None => tracks.push(Track { key, last: now, sustained: false }),
     }
 }
 
@@ -156,22 +152,13 @@ fn edges<O, W: Copy>(
     let mut out: Vec<Edge> = Vec::new();
     for t in targets {
         let edge = match t {
-            Captured::Output(o) => output_rect(o).map(|rect| Edge {
-                rect,
-                outside: false,
-            }),
+            Captured::Output(o) => output_rect(o).map(|rect| Edge { rect, outside: false }),
             Captured::Window(w) => window(*w)
                 .filter(|v| v.mapped && !v.minimized && v.on_current_desktop)
-                .map(|v| Edge {
-                    rect: v.frame,
-                    outside: true,
-                }),
+                .map(|v| Edge { rect: v.frame, outside: true }),
             Captured::Region(o, r) => output_rect(o).and_then(|geo| {
                 let rect = Rectangle::new(geo.loc + r.loc, r.size).intersection(geo)?;
-                Some(Edge {
-                    rect,
-                    outside: true,
-                })
+                Some(Edge { rect, outside: true })
             }),
         };
         if let Some(e) = edge
@@ -366,10 +353,7 @@ pub fn refresh(state: &mut State) {
 pub fn wlr_frame(state: &mut State, key: WlrKey) {
     arrive(&mut state.capture_border.tracks, key, Instant::now());
     if state.capture_border.tick.is_none() {
-        match state
-            .handle
-            .insert_source(Timer::from_duration(TICK), |_, _, state| tick(state))
-        {
+        match state.handle.insert_source(Timer::from_duration(TICK), |_, _, state| tick(state)) {
             Ok(t) => state.capture_border.tick = Some(t),
             Err(e) => log::warn!("capture border: timer: {e}"),
         }
@@ -421,24 +405,13 @@ mod tests {
     }
 
     fn view(frame: Rectangle<i32, Logical>) -> WindowView {
-        WindowView {
-            frame,
-            mapped: true,
-            minimized: false,
-            on_current_desktop: true,
-        }
+        WindowView { frame, mapped: true, minimized: false, on_current_desktop: true }
     }
 
     #[test]
     fn an_output_is_bordered_inside_its_edge() {
         let e = edges(&[Captured::<u8, u8>::Output(1)], output, |_| None);
-        assert_eq!(
-            e,
-            [Edge {
-                rect: rect(1920, 0, 1280, 1024),
-                outside: false
-            }]
-        );
+        assert_eq!(e, [Edge { rect: rect(1920, 0, 1280, 1024), outside: false }]);
     }
 
     #[test]
@@ -446,46 +419,21 @@ mod tests {
         let e = edges(&[Captured::<u8, u8>::Window(7)], output, |_| {
             Some(view(rect(100, 80, 640, 480)))
         });
-        assert_eq!(
-            e,
-            [Edge {
-                rect: rect(100, 80, 640, 480),
-                outside: true
-            }]
-        );
+        assert_eq!(e, [Edge { rect: rect(100, 80, 640, 480), outside: true }]);
     }
 
     #[test]
     fn a_region_is_bordered_outside_it_in_global_pixels() {
-        let e = edges(
-            &[Captured::<u8, u8>::Region(1, rect(10, 20, 300, 200))],
-            output,
-            |_| None,
-        );
-        assert_eq!(
-            e,
-            [Edge {
-                rect: rect(1930, 20, 300, 200),
-                outside: true
-            }]
-        );
+        let e = edges(&[Captured::<u8, u8>::Region(1, rect(10, 20, 300, 200))], output, |_| None);
+        assert_eq!(e, [Edge { rect: rect(1930, 20, 300, 200), outside: true }]);
     }
 
     #[test]
     fn a_minimized_or_other_desktop_or_unmapped_window_has_no_border() {
         let hidden = [
-            WindowView {
-                minimized: true,
-                ..view(rect(0, 0, 10, 10))
-            },
-            WindowView {
-                on_current_desktop: false,
-                ..view(rect(0, 0, 10, 10))
-            },
-            WindowView {
-                mapped: false,
-                ..view(rect(0, 0, 10, 10))
-            },
+            WindowView { minimized: true, ..view(rect(0, 0, 10, 10)) },
+            WindowView { on_current_desktop: false, ..view(rect(0, 0, 10, 10)) },
+            WindowView { mapped: false, ..view(rect(0, 0, 10, 10)) },
         ];
         for v in hidden {
             let one = std::cell::Cell::new(Some(v));
@@ -495,11 +443,7 @@ mod tests {
 
     #[test]
     fn the_same_target_twice_is_bordered_once() {
-        let e = edges(
-            &[Captured::<u8, u8>::Output(0), Captured::Output(0)],
-            output,
-            |_| None,
-        );
+        let e = edges(&[Captured::<u8, u8>::Output(0), Captured::Output(0)], output, |_| None);
         assert_eq!(e.len(), 1);
     }
 
@@ -513,11 +457,7 @@ mod tests {
         let at = |ms| t0 + Duration::from_millis(ms);
         assert_eq!(live_wlr(&tracks, &[], at(40)).collect::<Vec<_>>(), [&'a']);
         assert_eq!(live_wlr(&tracks, &[], at(40) + HOLD).count(), 1, "held");
-        assert_eq!(
-            live_wlr(&tracks, &[], at(100) + HOLD).count(),
-            0,
-            "hold over"
-        );
+        assert_eq!(live_wlr(&tracks, &[], at(100) + HOLD).count(), 0, "hold over");
     }
 
     #[test]
@@ -526,10 +466,7 @@ mod tests {
         let mut tracks = Vec::new();
         arrive(&mut tracks, 'a', t0);
         arrive(&mut tracks, 'a', t0 + Duration::from_secs(3));
-        assert_eq!(
-            live_wlr(&tracks, &[], t0 + Duration::from_secs(3)).count(),
-            0
-        );
+        assert_eq!(live_wlr(&tracks, &[], t0 + Duration::from_secs(3)).count(), 0);
     }
 
     #[test]
@@ -573,50 +510,31 @@ mod tests {
     #[test]
     fn strips_at_scale_1_inside_an_output() {
         let geo = rect(1920, 0, 1280, 1024);
-        let edge = Edge {
-            rect: geo,
-            outside: false,
-        };
+        let edge = Edge { rect: geo, outside: false };
         let s = strips(edge, rect(0, 0, 3200, 1080), geo, 1.0).unwrap();
         let p = |x, y, w, h| Rectangle::<i32, Physical>::new((x, y).into(), (w, h).into());
         assert_eq!(
             s,
-            [
-                p(0, 0, 1280, 3),
-                p(0, 1021, 1280, 3),
-                p(0, 3, 3, 1018),
-                p(1277, 3, 3, 1018),
-            ]
+            [p(0, 0, 1280, 3), p(0, 1021, 1280, 3), p(0, 3, 3, 1018), p(1277, 3, 3, 1018),]
         );
     }
 
     #[test]
     fn strips_at_scale_2_are_six_pixels_outside_the_window() {
         let geo = rect(0, 0, 960, 540);
-        let edge = Edge {
-            rect: rect(100, 50, 200, 100),
-            outside: true,
-        };
+        let edge = Edge { rect: rect(100, 50, 200, 100), outside: true };
         let s = strips(edge, geo, geo, 2.0).unwrap();
         let p = |x, y, w, h| Rectangle::<i32, Physical>::new((x, y).into(), (w, h).into());
         assert_eq!(
             s,
-            [
-                p(194, 94, 412, 6),
-                p(194, 300, 412, 6),
-                p(194, 100, 6, 200),
-                p(600, 100, 6, 200),
-            ]
+            [p(194, 94, 412, 6), p(194, 300, 412, 6), p(194, 100, 6, 200), p(600, 100, 6, 200),]
         );
     }
 
     #[test]
     fn a_maximized_window_keeps_its_border_on_screen() {
         let geo = rect(0, 0, 1920, 1080);
-        let edge = Edge {
-            rect: rect(0, 0, 1920, 1050),
-            outside: true,
-        };
+        let edge = Edge { rect: rect(0, 0, 1920, 1050), outside: true };
         let s = strips(edge, geo, geo, 1.0).unwrap();
         assert_eq!(s[0].loc, (0, 0).into());
         assert_eq!(s[1].loc.y, 1050, "below the frame, above the taskbar");
@@ -658,10 +576,7 @@ mod tests {
         let size = (64, 48);
         let mut h = crate::harness::Harness::new();
         h.output("TEST-1", size.0, size.1);
-        let screen = [Edge {
-            rect: rect(0, 0, size.0, size.1),
-            outside: false,
-        }];
+        let screen = [Edge { rect: rect(0, 0, size.0, size.1), outside: false }];
         let mut rdp = h.connect_remote_capture(size);
         let mut s = rdp.ext_session(&mut h);
         rdp.ext_frame(&mut h, &mut s);
@@ -675,11 +590,7 @@ mod tests {
         let mut t = other.ext_session(&mut h);
         other.ext_frame(&mut h, &mut t);
         other.ext_frame(&mut h, &mut t);
-        assert_eq!(
-            current_edges(&h.state),
-            screen,
-            "another capture is bordered"
-        );
+        assert_eq!(current_edges(&h.state), screen, "another capture is bordered");
     }
 
     #[test]
@@ -692,25 +603,14 @@ mod tests {
         let mut s = rec.ext_session(&mut h);
         rec.ext_frame(&mut h, &mut s);
         rec.ext_frame(&mut h, &mut s);
-        let screen = Edge {
-            rect: rect(0, 0, size.0, size.1),
-            outside: false,
-        };
-        assert_eq!(
-            current_edges(&h.state),
-            [screen],
-            "a whole-screen recording"
-        );
-        h.state.recording = Some(crate::screenrecord::Recording::running(
-            crate::screenrecord::Target {
+        let screen = Edge { rect: rect(0, 0, size.0, size.1), outside: false };
+        assert_eq!(current_edges(&h.state), [screen], "a whole-screen recording");
+        h.state.recording =
+            Some(crate::screenrecord::Recording::running(crate::screenrecord::Target {
                 output,
                 area: Some(crate::raster::Rect::new(8, 4, 20, 10)),
-            },
-        ));
-        let area = Edge {
-            rect: rect(8, 4, 20, 10),
-            outside: true,
-        };
+            }));
+        let area = Edge { rect: rect(8, 4, 20, 10), outside: true };
         assert_eq!(current_edges(&h.state), [area]);
         let mut other = h.connect_capture(size);
         let mut t = other.ext_session(&mut h);
@@ -725,10 +625,7 @@ mod tests {
 
     #[test]
     fn a_border_off_this_output_draws_nothing_here() {
-        let edge = Edge {
-            rect: rect(2000, 10, 100, 100),
-            outside: true,
-        };
+        let edge = Edge { rect: rect(2000, 10, 100, 100), outside: true };
         let here = rect(0, 0, 1920, 1080);
         assert!(strips(edge, rect(0, 0, 3200, 1080), here, 1.0).is_none());
     }

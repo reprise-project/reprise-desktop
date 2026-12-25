@@ -55,20 +55,11 @@ pub fn preview_rect(a: Area) -> Rect {
     Rect::new(a.gright() - w, TOP + 16, w, 2 * CELL.1 + 4)
 }
 
-const INTENSITY: [&str; 3] = [
-    "cf_intensity_label",
-    "color_filter_intensity",
-    "cf_intensity_value",
-];
+const INTENSITY: [&str; 3] = ["cf_intensity_label", "color_filter_intensity", "cf_intensity_value"];
 
 pub fn page(a: Area) -> Form {
     let gw = a.gw();
-    let track = Rect::new(
-        GX + 64,
-        TOP + 52,
-        a.track(Area::MIN.gw() - 64 - 48),
-        trackbar::HEIGHT,
-    );
+    let track = Rect::new(GX + 64, TOP + 52, a.track(Area::MIN.gw() - 64 - 48), trackbar::HEIGHT);
     Form::new(vec![
         group(a, "cf_group", TOP, 110, &tr!("magnifierpage-color-filter")),
         Item::label_at(
@@ -78,42 +69,20 @@ pub fn page(a: Area) -> Form {
             70,
             &tr!("magnifierpage-color-filter-2"),
         ),
-        choice(
-            "color_filter",
-            GX + 74,
-            TOP + 18,
-            150 - a.under_min(),
-            FILTERS,
-        ),
+        choice("color_filter", GX + 74, TOP + 18, 150 - a.under_min(), FILTERS),
         Item::new(
             PREVIEW,
             preview_rect(a),
-            Control::Picture {
-                canvas: Some(swatch(Filter::None, 1.0)),
-                frame: 2,
-                sharp: None,
-            },
+            Control::Picture { canvas: Some(swatch(Filter::None, 1.0)), frame: 2, sharp: None },
         ),
-        Item::label_at(
-            "cf_intensity_label",
-            GX,
-            TOP + 58,
-            60,
-            &tr!("magnifierpage-intensity"),
-        ),
-        Item::new(
-            "color_filter_intensity",
-            track,
-            Control::TrackBar(TrackBar::new(0, 101)),
-        )
-        .valued_by("cf_intensity_value"),
+        Item::label_at("cf_intensity_label", GX, TOP + 58, 60, &tr!("magnifierpage-intensity")),
+        Item::new("color_filter_intensity", track, Control::TrackBar(TrackBar::new(0, 101)))
+            .valued_by("cf_intensity_value"),
         Item::value_at("cf_intensity_value", track.right() + 4, TOP + 58, 44, ""),
         Item::new(
             "cf_note",
             Rect::new(GX, TOP + 88, gw, LINE_H),
-            Control::Lines(vec![tr!(
-                "magnifierpage-screenshots-and-screen-sharing-see-the"
-            )]),
+            Control::Lines(vec![tr!("magnifierpage-screenshots-and-screen-sharing-see-the")]),
         ),
         group(a, "mag_group", MAG_TOP, 93, &tr!("magnifierpage-magnifier")),
         Item::check(
@@ -128,13 +97,7 @@ pub fn page(a: Area) -> Form {
             Control::Lines(Vec::new()),
         )
         .shrinks(),
-        group(
-            a,
-            "motion_group",
-            MOTION_TOP,
-            62,
-            &tr!("magnifierpage-motion"),
-        ),
+        group(a, "motion_group", MOTION_TOP, 62, &tr!("magnifierpage-motion")),
         Item::check(
             REDUCE_MOTION,
             GX,
@@ -146,19 +109,8 @@ pub fn page(a: Area) -> Form {
             Rect::new(GX, MOTION_TOP + 38, gw, LINE_H),
             Control::Lines(vec![tr!("magnifierpage-gtk-programs-stop-animating-too")]),
         ),
-        group(
-            a,
-            "reader_group",
-            READER_TOP,
-            97,
-            &tr!("magnifierpage-screen-reader"),
-        ),
-        Item::check(
-            READER,
-            GX,
-            READER_TOP + 20,
-            &tr!("magnifierpage-use-the-screen-reader"),
-        ),
+        group(a, "reader_group", READER_TOP, 97, &tr!("magnifierpage-screen-reader")),
+        Item::check(READER, GX, READER_TOP + 20, &tr!("magnifierpage-use-the-screen-reader")),
         Item::check(
             READER_LOGON,
             GX,
@@ -191,9 +143,7 @@ pub fn show_reader(page: &mut Form, installed: bool, running: bool, at_logon: bo
         false => vec![tr!("magnifierpage-install-orca-to-use-the-screen")],
     };
     page.set_lines(READER_MISSING, &missing);
-    !ids.iter()
-        .map(|id| page.item(id))
-        .eq(before.iter().map(Option::as_ref))
+    !ids.iter().map(|id| page.item(id)).eq(before.iter().map(Option::as_ref))
 }
 
 const MAG_NOTE: &str = "mag_note";
@@ -218,14 +168,10 @@ fn zoom_note(binds: &[Shortcut]) -> (String, Option<String>) {
     let keyed: [(&str, Note); 3] = [
         ("zoom-in", |k| tr!("magnifierpage-keys-zoom-in", keys = k)),
         ("zoom-out", |k| tr!("magnifierpage-keys-zoom-out", keys = k)),
-        ("zoom-reset", |k| {
-            tr!("magnifierpage-keys-zoom-reset", keys = k)
-        }),
+        ("zoom-reset", |k| tr!("magnifierpage-keys-zoom-reset", keys = k)),
     ];
-    let parts: Vec<String> = keyed
-        .into_iter()
-        .filter_map(|(action, does)| keys_for(binds, action).map(does))
-        .collect();
+    let parts: Vec<String> =
+        keyed.into_iter().filter_map(|(action, does)| keys_for(binds, action).map(does)).collect();
     let Some(sentence) = and_list(&parts) else {
         return (tr!("magnifierpage-no-keys-zoom"), None);
     };
@@ -299,9 +245,8 @@ mod tests {
 
     #[test]
     fn the_zoom_note_names_the_default_keys() {
-        let binds: Vec<Shortcut> = (repriseconf::keybind::DEFAULTS.iter())
-            .map(|(k, a)| Shortcut::new(k, a, ""))
-            .collect();
+        let binds: Vec<Shortcut> =
+            (repriseconf::keybind::DEFAULTS.iter()).map(|(k, a)| Shortcut::new(k, a, "")).collect();
         let sentence = "Super+= zooms in, up to 8x, Super+- zooms out and Super+0 goes back to 1x";
         assert_eq!(
             zoom_note(&binds),
@@ -314,17 +259,10 @@ mod tests {
 
     #[test]
     fn the_reader_note_names_its_keys() {
-        let binds: Vec<Shortcut> = (repriseconf::keybind::DEFAULTS.iter())
-            .map(|(k, a)| Shortcut::new(k, a, ""))
-            .collect();
-        assert_eq!(
-            reader_note(&binds),
-            "Super+Alt+S turns it on and off anywhere."
-        );
-        assert_eq!(
-            reader_note(&[]),
-            "No key turns it on. The Shortcuts page binds one."
-        );
+        let binds: Vec<Shortcut> =
+            (repriseconf::keybind::DEFAULTS.iter()).map(|(k, a)| Shortcut::new(k, a, "")).collect();
+        assert_eq!(reader_note(&binds), "Super+Alt+S turns it on and off anywhere.");
+        assert_eq!(reader_note(&[]), "No key turns it on. The Shortcuts page binds one.");
     }
 
     #[test]
@@ -341,10 +279,7 @@ mod tests {
         );
         assert_eq!(
             zoom_note(&[Shortcut::new("Super+Return", "terminal", "")]),
-            (
-                "No keys zoom. The Shortcuts page binds them.".to_string(),
-                None
-            )
+            ("No keys zoom. The Shortcuts page binds them.".to_string(), None)
         );
     }
 }

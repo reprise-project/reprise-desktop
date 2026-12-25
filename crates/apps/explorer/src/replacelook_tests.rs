@@ -7,11 +7,7 @@ use std::path::Path;
 
 fn png(rgb: [u8; 3]) -> Vec<u8> {
     let pixels = [rgb[0], rgb[1], rgb[2], 255].repeat(800);
-    let picture = reprisefs::thumbnails::Rgba {
-        width: 40,
-        height: 20,
-        pixels: &pixels,
-    };
+    let picture = reprisefs::thumbnails::Rgba { width: 40, height: 20, pixels: &pixels };
     reprisefs::thumbnails::encode(&picture, &[]).expect("a PNG")
 }
 
@@ -28,9 +24,7 @@ fn asked(name: &str, there: &[u8], coming: &[u8], ctx: &mut Ctx) -> (tempfile::T
     ex.globs_landed = true;
     let copy = |_: &Path| Some(DropOp::Copy);
     ex.put_all(&[src.join(name)], &dest, &copy, false, ctx);
-    wake_until(&mut ex, ctx, |ex| {
-        matches!(ex.dialog(), Some(Dialog::Replace(_)))
-    });
+    wake_until(&mut ex, ctx, |ex| matches!(ex.dialog(), Some(Dialog::Replace(_))));
     (t, ex)
 }
 
@@ -63,9 +57,7 @@ fn the_prompt_shows_each_files_picture() {
     let (red, blue) = (png([255, 0, 0]), png([0, 0, 255]));
     let (_t, mut ex) = asked("a.png", &red, &blue, &mut ctx);
     assert!(fields(&ex).pictures, "room for them from the start");
-    wake_until(&mut ex, &mut ctx, |ex| {
-        pictures(ex).iter().all(Option::is_some)
-    });
+    wake_until(&mut ex, &mut ctx, |ex| pictures(ex).iter().all(Option::is_some));
     assert_eq!(pictures(&ex), [Some(0xffff0000), Some(0xff0000ff)]);
     wake_until(&mut ex, &mut ctx, read_out);
     assert!(!fields(&ex).same);
@@ -93,14 +85,8 @@ fn the_prompt_shows_each_pictures_width_and_height() {
     std::os::unix::fs::symlink(dest.join("a.png"), src.join("a.png")).expect("a link");
     let copy = |_: &Path| Some(DropOp::Copy);
     ex.put_all(&[src.join("a.png")], &dest, &copy, false, &mut ctx);
-    wake_until(&mut ex, &mut ctx, |ex| {
-        matches!(ex.dialog(), Some(Dialog::Replace(_)))
-    });
-    assert_eq!(
-        measured(&mut ex, &mut ctx),
-        [Some((40, 20)), None],
-        "a link"
-    );
+    wake_until(&mut ex, &mut ctx, |ex| matches!(ex.dialog(), Some(Dialog::Replace(_))));
+    assert_eq!(measured(&mut ex, &mut ctx), [Some((40, 20)), None], "a link");
 }
 
 #[test]

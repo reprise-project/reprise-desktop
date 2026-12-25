@@ -60,16 +60,9 @@ fn a_secret_edit_leaves_no_copy_of_its_text_in_freed_memory() {
         let mut form = Form::new(vec![form::Item::new(
             "pw",
             Rect::new(0, 0, 100, 20),
-            form::Control::Edit {
-                edit: TextEdit::secret(),
-                first: Cell::new(0),
-                enabled: true,
-            },
+            form::Control::Edit { edit: TextEdit::secret(), first: Cell::new(0), enabled: true },
         )]);
         form.paste(String::from("qZ7 pasted\nnext"));
     }
-    assert!(
-        !LEAKED.load(Ordering::SeqCst),
-        "no freed block holds the secret"
-    );
+    assert!(!LEAKED.load(Ordering::SeqCst), "no freed block holds the secret");
 }

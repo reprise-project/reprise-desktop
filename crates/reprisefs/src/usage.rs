@@ -92,10 +92,7 @@ pub struct Tree {
 impl Tree {
     fn new(root: PathBuf) -> Tree {
         let name = root.file_name().unwrap_or(root.as_os_str()).to_os_string();
-        Tree {
-            root,
-            nodes: vec![Node::new(name, None, Kind::Dir, 0)],
-        }
+        Tree { root, nodes: vec![Node::new(name, None, Kind::Dir, 0)] }
     }
 
     pub fn node(&self, id: NodeId) -> &Node {
@@ -325,9 +322,8 @@ impl Scan {
         let work = Arc::new(Work::new(root, mounts, probe, notify));
         for _ in 0..threads.max(1) {
             let w = work.clone();
-            let spawned = std::thread::Builder::new()
-                .name("usage-scan".into())
-                .spawn(move || run(&w));
+            let spawned =
+                std::thread::Builder::new().name("usage-scan".into()).spawn(move || run(&w));
             if let Err(e) = spawned {
                 log::warn!("usage: no scan thread: {e}");
             }
@@ -401,10 +397,7 @@ fn list(w: &Work, id: NodeId, path: &Path, mut dev: u64) -> Vec<Job> {
             Ok(m) => {
                 dev = m.dev();
                 lock(&w.seen).insert((m.dev(), m.ino()));
-                *lock(&w.root) = Some(Root {
-                    dev,
-                    fsid: btrfs_fsid(path).ok().flatten(),
-                });
+                *lock(&w.root) = Some(Root { dev, fsid: btrfs_fsid(path).ok().flatten() });
             }
             Err(_) => {
                 let mut t = lock(&w.tree);
@@ -529,10 +522,7 @@ fn subvolume(path: &Path) -> std::io::Result<Option<Subvolume>> {
     if r != 0 {
         return Ok(None);
     }
-    Ok(fs_info(&dir).map(|fsid| Subvolume {
-        fsid,
-        read_only: flags & BTRFS_SUBVOL_RDONLY != 0,
-    }))
+    Ok(fs_info(&dir).map(|fsid| Subvolume { fsid, read_only: flags & BTRFS_SUBVOL_RDONLY != 0 }))
 }
 
 /// None on another file system, an error when `path` cannot be opened.
@@ -548,14 +538,7 @@ mod tests {
 
     fn scan(root: &Path, mounts: &[PathBuf]) -> Tree {
         let other = mounts.iter().cloned().collect();
-        scan_with(
-            root,
-            Mounts {
-                other,
-                own: HashMap::new(),
-            },
-            no_subvolumes,
-        )
+        scan_with(root, Mounts { other, own: HashMap::new() }, no_subvolumes)
     }
 
     fn no_subvolumes(_: &Path) -> std::io::Result<Option<Subvolume>> {
@@ -587,8 +570,7 @@ mod tests {
     }
 
     fn named(t: &Tree, path: &str) -> NodeId {
-        t.find(&t.root.join(path))
-            .unwrap_or_else(|| panic!("{path} found"))
+        t.find(&t.root.join(path)).unwrap_or_else(|| panic!("{path} found"))
     }
 
     #[test]
@@ -734,10 +716,7 @@ mod tests {
                 ("/mnt/top", true),
             ])
         );
-        assert_eq!(
-            root.other,
-            set(&["/proc", "/tmp", "/run", "/boot", "/mnt/my back"])
-        );
+        assert_eq!(root.other, set(&["/proc", "/tmp", "/run", "/boot", "/mnt/my back"]));
         let tmp = Mounts::grouped(table, Path::new("/tmp/x"));
         assert!(tmp.own.is_empty(), "tmpfs shares no device: {:?}", tmp.own);
     }
@@ -750,10 +729,7 @@ mod tests {
         fs::write(r.join("home/me/f"), vec![1u8; 9000]).unwrap();
         let t = scan_with(
             r,
-            Mounts {
-                other: HashSet::new(),
-                own: [(r.join("home"), true)].into(),
-            },
+            Mounts { other: HashSet::new(), own: [(r.join("home"), true)].into() },
             no_subvolumes,
         );
         let home = named(&t, "home");
@@ -771,10 +747,7 @@ mod tests {
         fs::write(r.join("srv/www/f"), vec![1u8; 9000]).unwrap();
         let t = scan_with(
             r,
-            Mounts {
-                other: HashSet::new(),
-                own: [(r.join("srv/www"), false)].into(),
-            },
+            Mounts { other: HashSet::new(), own: [(r.join("srv/www"), false)].into() },
             no_subvolumes,
         );
         let www = named(&t, "srv/www");
@@ -791,10 +764,7 @@ mod tests {
                 Some("closed") => return Err(std::io::ErrorKind::PermissionDenied.into()),
                 _ => return Ok(None),
             };
-            Ok(Some(Subvolume {
-                fsid: [7; 16],
-                read_only,
-            }))
+            Ok(Some(Subvolume { fsid: [7; 16], read_only }))
         }
         let d = tempfile::tempdir().unwrap();
         let r = d.path();
@@ -803,14 +773,7 @@ mod tests {
             fs::write(r.join(sub).join("f"), vec![1u8; 9000]).unwrap();
         }
         let own = ["home", "snapshot", "closed"].map(|s| (r.join(s), false));
-        let t = scan_with(
-            r,
-            Mounts {
-                other: HashSet::new(),
-                own: own.into(),
-            },
-            probe,
-        );
+        let t = scan_with(r, Mounts { other: HashSet::new(), own: own.into() }, probe);
         assert_eq!(t.node(named(&t, "home")).kind, Kind::Dir);
         assert_eq!(t.node(named(&t, "snapshot")).kind, Kind::Mount);
         assert_eq!(t.node(named(&t, "closed")).kind, Kind::Mount);
@@ -829,19 +792,11 @@ mod tests {
         fs::write(r.join("d/2"), b"2").unwrap();
         let t = scan(r, &[]);
         let names = |ids: Vec<NodeId>| -> Vec<String> {
-            ids.iter()
-                .map(|&i| t.node(i).name.to_string_lossy().into_owned())
-                .collect()
+            ids.iter().map(|&i| t.node(i).name.to_string_lossy().into_owned()).collect()
         };
         assert_eq!(names(t.sorted(ROOT, Sort::Size, false))[..2], ["a", "b"]);
-        assert_eq!(
-            names(t.sorted(ROOT, Sort::Name, false)),
-            ["a", "b", "C", "d"]
-        );
-        assert_eq!(
-            names(t.sorted(ROOT, Sort::Name, true)),
-            ["d", "C", "b", "a"]
-        );
+        assert_eq!(names(t.sorted(ROOT, Sort::Name, false)), ["a", "b", "C", "d"]);
+        assert_eq!(names(t.sorted(ROOT, Sort::Name, true)), ["d", "C", "b", "a"]);
         assert_eq!(names(t.sorted(ROOT, Sort::Files, false))[0], "d");
         let size_up = names(t.sorted(ROOT, Sort::Size, true));
         assert_eq!(&size_up[2..], ["b", "a"], "smallest first");
@@ -879,13 +834,7 @@ mod tests {
         for i in 0..50 {
             fs::create_dir_all(d.path().join(format!("{i}/x/y"))).unwrap();
         }
-        let s = Scan::start_with(
-            d.path(),
-            2,
-            Mounts::default(),
-            no_subvolumes,
-            Box::new(|| {}),
-        );
+        let s = Scan::start_with(d.path(), 2, Mounts::default(), no_subvolumes, Box::new(|| {}));
         let work = Arc::downgrade(&s.work);
         drop(s);
         let until = Instant::now() + Duration::from_secs(5);

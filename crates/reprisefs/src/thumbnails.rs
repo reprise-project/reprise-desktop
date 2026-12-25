@@ -21,19 +21,11 @@ use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime};
 
-const SIZES: [(&str, u32); 4] = [
-    ("normal", 128),
-    ("large", 256),
-    ("x-large", 512),
-    ("xx-large", 1024),
-];
+const SIZES: [(&str, u32); 4] =
+    [("normal", 128), ("large", 256), ("x-large", 512), ("xx-large", 1024)];
 
 pub fn edge_for(px: u32) -> u32 {
-    SIZES
-        .iter()
-        .map(|&(_, edge)| edge)
-        .find(|&edge| edge >= px)
-        .unwrap_or(SIZES[3].1)
+    SIZES.iter().map(|&(_, edge)| edge).find(|&edge| edge >= px).unwrap_or(SIZES[3].1)
 }
 
 /// Raw pixels plus an allowance for the text. A larger file is a miss without being read in.
@@ -120,11 +112,7 @@ impl Thumbnails {
         let num = |k: &str| key_of(&text, k).and_then(|v| v.parse().ok());
         let dims = num("Thumb::Image::Width").zip(num("Thumb::Image::Height"));
         let software = key_of(&text, "Software").map(str::to_string);
-        Some(Hit {
-            png,
-            dims,
-            software,
-        })
+        Some(Hit { png, dims, software })
     }
 
     /// The entry of the largest thumbnail up to 256 px.
@@ -173,10 +161,7 @@ impl Thumbnails {
         let text: Vec<_> = dims
             .into_iter()
             .flat_map(|(w, h)| {
-                [
-                    ("Thumb::Image::Width", w.to_string()),
-                    ("Thumb::Image::Height", h.to_string()),
-                ]
+                [("Thumb::Image::Width", w.to_string()), ("Thumb::Image::Height", h.to_string())]
             })
             .collect();
         self.store(&entry, path, meta, thumb, &text, max_entry(edge));
@@ -186,11 +171,7 @@ impl Thumbnails {
         let Some(entry) = self.fail_entry(path) else {
             return;
         };
-        let clear = Rgba {
-            width: 1,
-            height: 1,
-            pixels: &[0; 4],
-        };
+        let clear = Rgba { width: 1, height: 1, pixels: &[0; 4] };
         self.store(&entry, path, meta, clear, &[], max_entry(1));
     }
 
@@ -241,17 +222,9 @@ impl Thumbnails {
     fn write(&mut self, entry: &Path, bytes: &[u8]) -> std::io::Result<()> {
         let dir = entry.parent().unwrap_or(&self.root);
         // The standard wants 0700 on each directory this makes.
-        std::fs::DirBuilder::new()
-            .recursive(true)
-            .mode(0o700)
-            .create(dir)?;
+        std::fs::DirBuilder::new().recursive(true).mode(0o700).create(dir)?;
         self.seq += 1;
-        let tmp = dir.join(format!(
-            ".{}-{}-{}.tmp",
-            self.program,
-            std::process::id(),
-            self.seq
-        ));
+        let tmp = dir.join(format!(".{}-{}-{}.tmp", self.program, std::process::id(), self.seq));
         let written = std::fs::File::options()
             .write(true)
             .create_new(true)
@@ -278,13 +251,8 @@ impl Thumbnails {
             .filter(|e| e.path().extension().is_some_and(|x| x == "png"))
             .filter_map(|e| {
                 let m = e.metadata().ok()?;
-                m.is_file().then(|| {
-                    (
-                        m.modified().unwrap_or(SystemTime::UNIX_EPOCH),
-                        m.len(),
-                        e.path(),
-                    )
-                })
+                m.is_file()
+                    .then(|| (m.modified().unwrap_or(SystemTime::UNIX_EPOCH), m.len(), e.path()))
             })
             .collect()
     }
@@ -345,9 +313,7 @@ pub struct Cleared {
 pub fn clear_written_by(root: &Path, program: &str) -> Cleared {
     let ours = |entry: &Path| {
         let mut head = Vec::new();
-        std::fs::File::open(entry)
-            .and_then(|f| f.take(HEAD).read_to_end(&mut head))
-            .is_ok()
+        std::fs::File::open(entry).and_then(|f| f.take(HEAD).read_to_end(&mut head)).is_ok()
             && text_chunks(&head)
                 .is_some_and(|t| key_of(&t, "Software").is_some_and(|v| v.starts_with(program)))
     };
@@ -385,11 +351,7 @@ pub fn clear_written_by(root: &Path, program: &str) -> Cleared {
 /// The picture's size, not the PNG's, where a thumbnailer wrote it.
 pub fn image_dims(png: &[u8]) -> Option<(u32, u32)> {
     let text = text_chunks(png)?;
-    let num = |k: &str| {
-        key_of(&text, k)
-            .and_then(|v| v.parse().ok())
-            .filter(|&v: &u32| v > 0)
-    };
+    let num = |k: &str| key_of(&text, k).and_then(|v| v.parse().ok()).filter(|&v: &u32| v > 0);
     num("Thumb::Image::Width").zip(num("Thumb::Image::Height"))
 }
 
@@ -454,10 +416,7 @@ fn volume_uuid(dev: u64) -> Option<String> {
     type Volumes = Option<(Instant, Vec<(u64, String)>)>;
     static VOLUMES: std::sync::Mutex<Volumes> = std::sync::Mutex::new(None);
     let mut held = reprisebus::mutex::lock(&VOLUMES);
-    if held
-        .as_ref()
-        .is_none_or(|(at, _)| at.elapsed() > VOLUMES_FOR)
-    {
+    if held.as_ref().is_none_or(|(at, _)| at.elapsed() > VOLUMES_FOR) {
         let list = std::fs::read_dir("/dev/disk/by-uuid")
             .into_iter()
             .flatten()
@@ -501,15 +460,10 @@ fn vouches(text: &[(String, String)], uri: &str, meta: &Metadata) -> bool {
 fn text_chunks(bytes: &[u8]) -> Option<Text> {
     /// Past any URI's length, so a compressed chunk cannot inflate without bound.
     const LIMIT: usize = 64 << 10;
-    let reader = png::Decoder::new(std::io::Cursor::new(bytes))
-        .read_info()
-        .ok()?;
+    let reader = png::Decoder::new(std::io::Cursor::new(bytes)).read_info().ok()?;
     let info = reader.info();
-    let mut out: Text = info
-        .uncompressed_latin1_text
-        .iter()
-        .map(|t| (t.keyword.clone(), t.text.clone()))
-        .collect();
+    let mut out: Text =
+        info.uncompressed_latin1_text.iter().map(|t| (t.keyword.clone(), t.text.clone())).collect();
     for t in &info.compressed_latin1_text {
         let mut t = t.clone();
         if t.decompress_text_with_limit(LIMIT).is_ok()
@@ -558,11 +512,7 @@ mod tests {
     }
 
     fn rgba(w: u32, h: u32, pixels: &[u8]) -> Rgba<'_> {
-        Rgba {
-            width: w,
-            height: h,
-            pixels,
-        }
+        Rgba { width: w, height: h, pixels }
     }
 
     fn setup(max_bytes: u64) -> (tempfile::TempDir, PathBuf, Thumbnails) {
@@ -574,10 +524,7 @@ mod tests {
     }
 
     fn keys(path: &Path) -> std::collections::BTreeMap<String, String> {
-        text_chunks(&std::fs::read(path).unwrap())
-            .unwrap()
-            .into_iter()
-            .collect()
+        text_chunks(&std::fs::read(path).unwrap()).unwrap().into_iter().collect()
     }
 
     fn put(cache: &mut Thumbnails, src: &Path, meta: &Metadata) {
@@ -595,10 +542,7 @@ mod tests {
         assert!(cache.get(&src, &meta, EDGE).is_some());
         assert!(cache.failed(&src, &meta));
         cache.volume = |_| Some("BBBB-0002".into());
-        assert!(
-            cache.get(&src, &meta, EDGE).is_none(),
-            "another stick mounted at the same path"
-        );
+        assert!(cache.get(&src, &meta, EDGE).is_none(), "another stick mounted at the same path");
         assert!(!cache.failed(&src, &meta));
         cache.volume = |_| None;
         assert!(cache.get(&src, &meta, EDGE).is_none());
@@ -629,10 +573,7 @@ mod tests {
             file_uri(Path::new("/a b/ü#%?;[x].png")),
             "file:///a%20b/%C3%BC%23%25%3F%3B%5Bx%5D.png"
         );
-        assert_eq!(
-            file_uri(Path::new("/!$&'()*+,-.:=@_~")),
-            "file:///!$&'()*+,-.:=@_~"
-        );
+        assert_eq!(file_uri(Path::new("/!$&'()*+,-.:=@_~")), "file:///!$&'()*+,-.:=@_~");
     }
 
     #[test]
@@ -649,22 +590,13 @@ mod tests {
         put(&mut theirs, &other, &other_meta);
         theirs.put_failed(&other, &other_meta);
 
-        assert_eq!(
-            clear_written_by(&cache.root, "reprise-"),
-            Cleared {
-                files: 2,
-                bytes: ours
-            }
-        );
+        assert_eq!(clear_written_by(&cache.root, "reprise-"), Cleared { files: 2, bytes: ours });
         assert!(cache.get(&src, &meta, EDGE).is_none());
         assert!(!cache.failed(&src, &meta));
         assert!(!cache.fail_dir().exists(), "the empty failure folder goes");
         assert!(theirs.get(&other, &other_meta, EDGE).is_some());
         assert!(theirs.failed(&other, &other_meta));
-        assert_eq!(
-            clear_written_by(&cache.root, "reprise-"),
-            Cleared::default()
-        );
+        assert_eq!(clear_written_by(&cache.root, "reprise-"), Cleared::default());
     }
 
     #[test]
@@ -688,9 +620,7 @@ mod tests {
 
         let entry = cache.entry(&src, EDGE).unwrap();
         assert_eq!(hit.png, std::fs::read(&entry).unwrap());
-        let mut reader = png::Decoder::new(std::io::Cursor::new(&hit.png))
-            .read_info()
-            .unwrap();
+        let mut reader = png::Decoder::new(std::io::Cursor::new(&hit.png)).read_info().unwrap();
         let mut buf = vec![0; reader.output_buffer_size().unwrap()];
         reader.next_frame(&mut buf).unwrap();
         assert_eq!(buf, px);
@@ -719,8 +649,7 @@ mod tests {
         let meta = std::fs::metadata(&src).unwrap();
         put(&mut cache, &src, &meta);
         let f = std::fs::File::options().write(true).open(&src).unwrap();
-        f.set_modified(meta.modified().unwrap() + Duration::from_secs(1))
-            .unwrap();
+        f.set_modified(meta.modified().unwrap() + Duration::from_secs(1)).unwrap();
         let touched = std::fs::metadata(&src).unwrap();
         assert!(cache.get(&src, &touched, EDGE).is_none());
         std::fs::write(&src, b"a different, longer picture").unwrap();
@@ -747,29 +676,14 @@ mod tests {
             ("Thumb::Image::Height", "600".to_string()),
         ];
         let stamp = |uri: String, mtime: String| [("Thumb::URI", uri), ("Thumb::MTime", mtime)];
-        write(
-            &[
-                stamp(file_uri(&src), meta.mtime().to_string()),
-                dims.clone(),
-            ]
-            .concat(),
-        );
-        assert_eq!(
-            cache.get(&src, &meta, EDGE).expect("a hit").dims,
-            Some(DIMS)
-        );
+        write(&[stamp(file_uri(&src), meta.mtime().to_string()), dims.clone()].concat());
+        assert_eq!(cache.get(&src, &meta, EDGE).expect("a hit").dims, Some(DIMS));
         // GLib writes a fraction after the seconds.
         write(&stamp(file_uri(&src), format!("{}.25", meta.mtime())));
         assert_eq!(cache.get(&src, &meta, EDGE).expect("a hit").dims, None);
         // One for another URI hashing to the same name is not taken.
         let other = dir.path().join("b.png");
-        write(
-            &[
-                stamp(file_uri(&other), meta.mtime().to_string()),
-                dims.clone(),
-            ]
-            .concat(),
-        );
+        write(&[stamp(file_uri(&other), meta.mtime().to_string()), dims.clone()].concat());
         assert!(cache.get(&src, &meta, EDGE).is_none());
         // Nor one without a URI or an mtime.
         write(&[("Thumb::URI", file_uri(&src))]);
@@ -811,11 +725,7 @@ mod tests {
             std::fs::write(p, "x").unwrap();
             let meta = std::fs::metadata(p).unwrap();
             for (_, edge) in SIZES {
-                let thumb = Rgba {
-                    width: 1,
-                    height: 1,
-                    pixels: &[1; 4],
-                };
+                let thumb = Rgba { width: 1, height: 1, pixels: &[1; 4] };
                 cache.put_made(p, &meta, edge, thumb, None);
             }
             cache.put_failed(p, &meta);
@@ -887,10 +797,8 @@ mod tests {
             std::fs::write(&p, b"x").unwrap();
             let m = std::fs::metadata(&p).unwrap();
             put(&mut cache, &p, &m);
-            let f = std::fs::File::options()
-                .write(true)
-                .open(cache.entry(&p, EDGE).unwrap())
-                .unwrap();
+            let f =
+                std::fs::File::options().write(true).open(cache.entry(&p, EDGE).unwrap()).unwrap();
             f.set_modified(old + Duration::from_secs(i as u64)).unwrap();
             srcs.push((p, m));
         }

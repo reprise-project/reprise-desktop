@@ -150,16 +150,9 @@ mod tests {
     use crate::raster::Rect;
 
     fn view(n: usize, mode: Mode) -> ShellView {
-        let mut sv = ShellView {
-            mode,
-            ..ShellView::default()
-        };
-        sv.entries = (0..n)
-            .map(|i| Entry {
-                name: format!("{i:02}.txt"),
-                ..Entry::default()
-            })
-            .collect();
+        let mut sv = ShellView { mode, ..ShellView::default() };
+        sv.entries =
+            (0..n).map(|i| Entry { name: format!("{i:02}.txt"), ..Entry::default() }).collect();
         sv
     }
 
@@ -185,11 +178,7 @@ mod tests {
         assert_eq!(sv.selection.set, BTreeSet::from([0, 1]));
         m.release(&mut sv);
         assert!(sv.marquee.is_none());
-        assert_eq!(
-            sv.selection.set,
-            BTreeSet::from([0, 1]),
-            "the selection stays"
-        );
+        assert_eq!(sv.selection.set, BTreeSet::from([0, 1]), "the selection stays");
     }
 
     #[test]
@@ -214,11 +203,7 @@ mod tests {
         let mut m = MarqueeDrag::press(&sv, &l, (1, 1), true);
         let c1 = l.cells[1];
         motion(&mut m, &mut sv, &l, (c1.x + 30, c1.y + 10));
-        assert_eq!(
-            sv.selection.set,
-            BTreeSet::from([1, 5]),
-            "0 toggled off, 1 on"
-        );
+        assert_eq!(sv.selection.set, BTreeSet::from([1, 5]), "0 toggled off, 1 on");
         m.cancel(&mut sv);
         assert_eq!(sv.selection.set, BTreeSet::from([0, 5]));
         assert!(sv.marquee.is_none());
@@ -267,12 +252,7 @@ mod tests {
         motion(&mut m, &mut sv, &l, (c0.x + 2, c0.y + 2));
         m.cancel(&mut sv);
         assert_eq!((sv.selection.focus, sv.selection.picked()), (Some(0), None));
-        assert!(step(
-            &mut sv,
-            IconMove::Down,
-            &l,
-            selection::Mods::default()
-        ));
+        assert!(step(&mut sv, IconMove::Down, &l, selection::Mods::default()));
         assert_eq!(sv.selection.picked(), Some(1));
     }
 
@@ -289,20 +269,10 @@ mod tests {
         assert!(m.scroll_step(&mut sv, &l));
         let l = lay(&sv);
         m.follow(&mut sv, &l, &TextRenderer::stub(11, |_| 6), 11);
-        assert!(
-            sv.selection.set.contains(&0),
-            "the press's entry stays in the band"
-        );
-        assert!(
-            sv.selection.set.len() > before,
-            "the band takes the rows scrolled in"
-        );
+        assert!(sv.selection.set.contains(&0), "the press's entry stays in the band");
+        assert!(sv.selection.set.len() > before, "the band takes the rows scrolled in");
         let band = sv.marquee.unwrap();
-        assert_eq!(
-            band.y,
-            l.cells[0].y + 1,
-            "the corner moved with the content"
-        );
+        assert_eq!(band.y, l.cells[0].y + 1, "the corner moved with the content");
     }
 
     #[test]

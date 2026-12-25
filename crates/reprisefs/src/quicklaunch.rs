@@ -17,11 +17,7 @@ pub const SHOW_DESKTOP_ACTION: &str = "showdesktop";
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Button {
     App(crate::apps::AppEntry),
-    Action {
-        name: String,
-        icon: Option<String>,
-        action: String,
-    },
+    Action { name: String, icon: Option<String>, action: String },
 }
 
 /// Whether the `.desktop` file `text` (named `id`) is a button, and which: a shown program's entry,
@@ -62,11 +58,7 @@ fn button_in(
 }
 
 pub fn dir() -> Option<PathBuf> {
-    Some(
-        reprisexdg::config_home()?
-            .join("reprise")
-            .join("quicklaunch"),
-    )
+    Some(reprisexdg::config_home()?.join("reprise").join("quicklaunch"))
 }
 
 pub fn files(dir: &Path) -> Vec<String> {
@@ -84,13 +76,7 @@ pub fn files(dir: &Path) -> Vec<String> {
 
 pub fn read_order(dir: &Path) -> Option<Vec<String>> {
     let text = std::fs::read_to_string(dir.join(ORDER)).ok()?;
-    Some(
-        text.lines()
-            .map(str::trim)
-            .filter(|l| !l.is_empty())
-            .map(str::to_string)
-            .collect(),
-    )
+    Some(text.lines().map(str::trim).filter(|l| !l.is_empty()).map(str::to_string).collect())
 }
 
 /// Write the order file atomically, so a reader never sees half of it.
@@ -121,17 +107,11 @@ pub fn slug(label: &str) -> String {
         }
     }
     let out = out.trim_matches('-').to_string();
-    if out.is_empty() {
-        "shortcut".into()
-    } else {
-        out
-    }
+    if out.is_empty() { "shortcut".into() } else { out }
 }
 
 pub fn unique_name(dir: &Path, name: &str) -> String {
-    crate::names::first_free(name.as_ref(), |c| dir.join(c).exists())
-        .to_string_lossy()
-        .into_owned()
+    crate::names::first_free(name.as_ref(), |c| dir.join(c).exists()).to_string_lossy().into_owned()
 }
 
 #[cfg(test)]
@@ -162,24 +142,14 @@ mod tests {
         };
         assert_eq!(
             button(&action("terminal"), &"a.desktop".parse().unwrap(), known),
-            Some(Button::Action {
-                name: "Go".into(),
-                icon: None,
-                action: "terminal".into()
-            })
+            Some(Button::Action { name: "Go".into(), icon: None, action: "terminal".into() })
         );
-        assert_eq!(
-            button(&action("bogus"), &"a.desktop".parse().unwrap(), known),
-            None
-        );
+        assert_eq!(button(&action("bogus"), &"a.desktop".parse().unwrap(), known), None);
         let app = "[Desktop Entry]\nType=Application\nName=Ed\nExec=ed\n";
         assert!(
             matches!(button(app, &"ed.desktop".parse().unwrap(), known), Some(Button::App(a)) if a.name == "Ed")
         );
-        assert_eq!(
-            button("[Desktop Entry]\n", &"x.desktop".parse().unwrap(), known),
-            None
-        );
+        assert_eq!(button("[Desktop Entry]\n", &"x.desktop".parse().unwrap(), known), None);
     }
 
     #[test]

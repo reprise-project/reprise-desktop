@@ -84,10 +84,7 @@ pub fn parse_cpu(s: &str) -> Option<(CpuTimes, Vec<CpuTimes>)> {
         if v.len() < 5 {
             continue;
         }
-        let t = CpuTimes {
-            total: v.iter().sum(),
-            idle: v[3] + v[4],
-        };
+        let t = CpuTimes { total: v.iter().sum(), idle: v[3] + v[4] };
         if name == "cpu" {
             all = Some(t);
         } else {
@@ -125,11 +122,7 @@ pub fn parse_meminfo(s: &str) -> MemInfo {
         let Some((key, rest)) = line.split_once(':') else {
             continue;
         };
-        let v = rest
-            .split_whitespace()
-            .next()
-            .and_then(|v| v.parse().ok())
-            .unwrap_or(0);
+        let v = rest.split_whitespace().next().and_then(|v| v.parse().ok()).unwrap_or(0);
         match key {
             "MemTotal" => m.total = v,
             "MemAvailable" => m.available = v,
@@ -153,9 +146,7 @@ pub struct Cmdline {
 
 pub fn parse_cmdline(b: &[u8], comm: &str) -> Cmdline {
     let s = String::from_utf8_lossy(b);
-    let line = (s.split('\0').filter(|a| !a.is_empty()))
-        .collect::<Vec<_>>()
-        .join(" ");
+    let line = (s.split('\0').filter(|a| !a.is_empty())).collect::<Vec<_>>().join(" ");
     let args = args(&s, comm);
     let words: Vec<&str> = (args.first().into_iter())
         .chain(args.iter().skip(1).filter(|a| !a.is_empty()))
@@ -209,10 +200,7 @@ fn split_title(title: &str) -> Vec<&str> {
             _ => words.push((start, end)),
         }
     }
-    words
-        .into_iter()
-        .map(|(from, to)| &title[from..to])
-        .collect()
+    words.into_iter().map(|(from, to)| &title[from..to]).collect()
 }
 
 /// The bytes of a `comm` the kernel keeps (`TASK_COMM_LEN` less its NUL).
@@ -221,11 +209,7 @@ const COMM_MAX: usize = 15;
 /// The `comm`, or where the kernel cut that short, the longer file name of `argv0` it begins.
 pub fn image_name(comm: &str, argv0: &str) -> String {
     let file = argv0.rsplit('/').next().unwrap_or_default();
-    if cut_to(comm, file) {
-        file.to_string()
-    } else {
-        comm.to_string()
-    }
+    if cut_to(comm, file) { file.to_string() } else { comm.to_string() }
 }
 
 /// Whether `comm` is the program `path` names, whole or as the kernel cut it short.
@@ -298,8 +282,7 @@ pub fn pids(root: &Path) -> Vec<i32> {
     let Ok(dir) = std::fs::read_dir(root) else {
         return Vec::new();
     };
-    dir.filter_map(|e| e.ok()?.file_name().to_str()?.parse().ok())
-        .collect()
+    dir.filter_map(|e| e.ok()?.file_name().to_str()?.parse().ok()).collect()
 }
 
 /// None once it is gone.
@@ -329,10 +312,7 @@ pub fn parse_io(s: &str) -> Option<IoBytes> {
             .find_map(|l| l.strip_prefix(name)?.strip_prefix(':'))
             .and_then(|v| v.trim().parse::<u64>().ok())
     };
-    Some(IoBytes {
-        read: field("read_bytes")?,
-        write: field("write_bytes")?,
-    })
+    Some(IoBytes { read: field("read_bytes")?, write: field("write_bytes")? })
 }
 
 /// None where the file is unreadable, as another user's is.
@@ -370,9 +350,7 @@ const BINARIES: [&str; 7] = [
 
 /// The package's, the local override's and the one this program runs from.
 pub fn install_dirs() -> Vec<PathBuf> {
-    let own = std::env::current_exe()
-        .ok()
-        .and_then(|e| Some(e.parent()?.to_path_buf()));
+    let own = std::env::current_exe().ok().and_then(|e| Some(e.parent()?.to_path_buf()));
     let mut dirs: Vec<PathBuf> = ["/usr/bin", "/usr/local/bin"].map(PathBuf::from).into();
     dirs.extend(own.filter(|d| !dirs.contains(d)));
     dirs
@@ -381,9 +359,8 @@ pub fn install_dirs() -> Vec<PathBuf> {
 /// A binary replaced since the process started still counts; one outside `dirs` does not.
 pub fn is_reprise(link: &Path, dirs: &[PathBuf]) -> bool {
     let bytes = link.as_os_str().as_bytes();
-    let path = Path::new(std::ffi::OsStr::from_bytes(
-        bytes.strip_suffix(b" (deleted)").unwrap_or(bytes),
-    ));
+    let path =
+        Path::new(std::ffi::OsStr::from_bytes(bytes.strip_suffix(b" (deleted)").unwrap_or(bytes)));
     let named = (path.file_name()).is_some_and(|n| BINARIES.iter().any(|b| n == *b));
     named && path.parent().is_some_and(|d| dirs.iter().any(|x| x == d))
 }
@@ -399,9 +376,7 @@ pub fn read_cpu(root: &Path) -> Option<(CpuTimes, Vec<CpuTimes>)> {
 }
 
 pub fn read_meminfo(root: &Path) -> MemInfo {
-    std::fs::read_to_string(root.join("meminfo"))
-        .map(|s| parse_meminfo(&s))
-        .unwrap_or_default()
+    std::fs::read_to_string(root.join("meminfo")).map(|s| parse_meminfo(&s)).unwrap_or_default()
 }
 
 #[cfg(test)]
@@ -417,20 +392,11 @@ mod tests {
         let dirs = [PathBuf::from("/usr/bin"), PathBuf::from("/opt/reprise/bin")];
         let is = |l: &str| is_reprise(Path::new(l), &dirs);
         assert!(is("/usr/bin/reprise"));
-        assert!(
-            is("/usr/bin/reprise-apps"),
-            "every program runs the shared binary"
-        );
+        assert!(is("/usr/bin/reprise-apps"), "every program runs the shared binary");
         assert!(is("/opt/reprise/bin/reprise-portal"));
         assert!(is("/usr/bin/reprise (deleted)"), "replaced by an update");
-        assert!(
-            !is("/home/u/bin/reprise-apps"),
-            "outside the install directories"
-        );
-        assert!(
-            !is("/usr/bin/reprise-sound"),
-            "a program's link resolves to the shared binary"
-        );
+        assert!(!is("/home/u/bin/reprise-apps"), "outside the install directories");
+        assert!(!is("/usr/bin/reprise-sound"), "a program's link resolves to the shared binary");
         assert!(!is("/usr/bin/Xwayland"));
         assert!(!is("/usr/bin/sub/reprise"));
     }
@@ -468,13 +434,7 @@ mod tests {
                     cpu1 40 0 25 400 10 1 1 0 0 0\n\
                     intr 12345\n";
         let (all, cores) = parse_cpu(text).unwrap();
-        assert_eq!(
-            all,
-            CpuTimes {
-                total: 980,
-                idle: 820
-            }
-        );
+        assert_eq!(all, CpuTimes { total: 980, idle: 820 });
         assert_eq!(cores.len(), 2);
         assert_eq!(cores[1].idle, 410);
         assert_eq!(parse_cpu("intr 1\n"), None);
@@ -498,11 +458,7 @@ mod tests {
         let c = parse_cmdline(b"/usr/bin/foo\0x y\0--bar\0", "foo");
         assert_eq!(c.line, "/usr/bin/foo x y --bar");
         assert_eq!(c.argv0, "/usr/bin/foo");
-        assert_eq!(
-            c.hint.as_deref(),
-            Some("x y"),
-            "an argument keeps its spaces"
-        );
+        assert_eq!(c.hint.as_deref(), Some("x y"), "an argument keeps its spaces");
         assert_eq!(parse_cmdline(b"", "foo"), Cmdline::default());
         assert_eq!(
             parse_cmdline(b"foo\0\0file.txt\0", "foo").hint.as_deref(),
@@ -541,28 +497,17 @@ mod tests {
         assert_eq!(c.line, line, "the column keeps the title as it is");
         assert_eq!(c.argv0, "/usr/lib/chromium/chromium");
         assert_eq!(c.role, Some(Role::Renderer));
-        let c = parse_cmdline(
-            b"/opt/Mattermost/mattermost-desktop --no-sandbox\0",
-            "mattermost-desk",
-        );
+        let c =
+            parse_cmdline(b"/opt/Mattermost/mattermost-desktop --no-sandbox\0", "mattermost-desk");
         assert_eq!(
             image_name("mattermost-desk", &c.argv0),
             "mattermost-desktop",
             "a long name cut short is taken whole from the split title"
         );
         for (title, comm) in [
-            (
-                r"C:\Program Files (x86)\Steam\steam.exe -silent",
-                "steam.exe",
-            ),
-            (
-                "sshd: /usr/bin/sshd -D [listener] 0 of 10-100 startups",
-                "sshd",
-            ),
-            (
-                "nginx: master process /usr/bin/nginx -g daemon on;",
-                "nginx",
-            ),
+            (r"C:\Program Files (x86)\Steam\steam.exe -silent", "steam.exe"),
+            ("sshd: /usr/bin/sshd -D [listener] 0 of 10-100 startups", "sshd"),
+            ("nginx: master process /usr/bin/nginx -g daemon on;", "nginx"),
         ] {
             let c = parse_cmdline(format!("{title}\0").as_bytes(), comm);
             assert_eq!(c.argv0, title, "{comm}'s title stays one argument");
@@ -597,13 +542,7 @@ mod tests {
     fn io_reads_the_bytes_read_from_and_written_to_storage() {
         let text = "rchar: 900\nwchar: 800\nsyscr: 3\nsyscw: 2\nread_bytes: 4096\n\
                     write_bytes: 8192\ncancelled_write_bytes: 0\n";
-        assert_eq!(
-            parse_io(text),
-            Some(IoBytes {
-                read: 4096,
-                write: 8192
-            })
-        );
+        assert_eq!(parse_io(text), Some(IoBytes { read: 4096, write: 8192 }));
         assert_eq!(parse_io("rchar: 900\n"), None);
     }
 
@@ -625,10 +564,7 @@ mod tests {
         assert_eq!(pids(root.path()), [4242]);
         let p = read_process(root.path(), 4242).unwrap();
         assert_eq!(p.stat.comm, "Web Content (x)");
-        assert_eq!(
-            read_cmdline(root.path(), 4242, "Web Content (x)").line,
-            "firefox -contentproc"
-        );
+        assert_eq!(read_cmdline(root.path(), 4242, "Web Content (x)").line, "firefox -contentproc");
         assert_eq!(read_process(root.path(), 1), None);
     }
 
@@ -648,10 +584,7 @@ mod tests {
         cmdline.resize(1 << 20, b'x');
         std::fs::write(dir.join("cmdline"), cmdline).unwrap();
         let c = read_cmdline(root.path(), 42, "java");
-        assert_eq!(
-            c.line, "/usr/bin/java -cp",
-            "an argument the cap cuts is dropped"
-        );
+        assert_eq!(c.line, "/usr/bin/java -cp", "an argument the cap cuts is dropped");
     }
 
     #[test]
@@ -663,16 +596,9 @@ mod tests {
             parse_stat(&stat_text(&b)).unwrap()
         };
         let s = line(b"caf\xe9");
-        assert_eq!(
-            (s.pid, s.comm.as_str(), s.start),
-            (42, "caf\u{FFFD}", 98765)
-        );
+        assert_eq!((s.pid, s.comm.as_str(), s.start), (42, "caf\u{FFFD}", 98765));
         let cut = &"программа".as_bytes()[..COMM_MAX];
-        assert_eq!(
-            line(cut).comm,
-            "програм",
-            "a letter the kernel cut at 15 bytes is dropped"
-        );
+        assert_eq!(line(cut).comm, "програм", "a letter the kernel cut at 15 bytes is dropped");
         assert_eq!(line(b"\xff\xfebad").comm, "\u{FFFD}\u{FFFD}bad");
     }
 
@@ -690,10 +616,6 @@ mod tests {
             "a name shorter than the cut is its own"
         );
         let args = args("/tmp/программа --x\0", "програм");
-        assert_eq!(
-            args,
-            ["/tmp/программа", "--x"],
-            "a retitle by the cut name is split"
-        );
+        assert_eq!(args, ["/tmp/программа", "--x"], "a retitle by the cut name is split");
     }
 }

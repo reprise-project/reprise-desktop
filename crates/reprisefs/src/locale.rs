@@ -40,8 +40,7 @@ pub fn strftime(tm: &libc::tm, fmt: &CStr) -> String {
 
 fn env_locale() -> Option<&'static TimeLocale> {
     static ENV: OnceLock<Option<TimeLocale>> = OnceLock::new();
-    ENV.get_or_init(|| TimeLocale::load(c"").or_else(|| TimeLocale::load(c"C")))
-        .as_ref()
+    ENV.get_or_init(|| TimeLocale::load(c"").or_else(|| TimeLocale::load(c"C"))).as_ref()
 }
 
 /// The locale's `%x`: "11/14/2026" in en_US, "14.11.2026" in de_DE.
@@ -103,9 +102,7 @@ const NARROW_DAYS: [(&str, [&str; 7]); 19] = [
 
 fn capitalised(name: &str) -> String {
     let mut chars = name.chars();
-    chars
-        .next()
-        .map_or_else(String::new, |c| c.to_uppercase().chain(chars).collect())
+    chars.next().map_or_else(String::new, |c| c.to_uppercase().chain(chars).collect())
 }
 
 /// Months in their standalone form (`%OB`, which differs from `%B` where a date declines them). A
@@ -121,10 +118,7 @@ fn date_names_in(loc: Option<&TimeLocale>, locale: &str) -> DateNames {
         strftime_in(loc, &tm, fmt)
     };
     let lang = locale.split(['_', '.', '@']).next().unwrap_or_default();
-    let narrow = NARROW_DAYS
-        .iter()
-        .find(|(l, _)| *l == lang)
-        .map(|(_, days)| days);
+    let narrow = NARROW_DAYS.iter().find(|(l, _)| *l == lang).map(|(_, days)| days);
     DateNames {
         months: std::array::from_fn(|m| name(m as i32, 0, c"%OB")),
         weekdays: std::array::from_fn(|d| name(0, d as i32, c"%A")),
@@ -134,12 +128,7 @@ fn date_names_in(loc: Option<&TimeLocale>, locale: &str) -> DateNames {
                 .map_or_else(String::new, |c| c.to_uppercase().collect()),
         }),
         year_first: langinfo(loc, NL_DATE_FMT).and_then(|f| year_first(&f)),
-        order: match date_order(
-            langinfo(loc, libc::D_FMT)
-                .as_deref()
-                .unwrap_or("%D")
-                .as_bytes(),
-        ) {
+        order: match date_order(langinfo(loc, libc::D_FMT).as_deref().unwrap_or("%D").as_bytes()) {
             "dmy" => DateOrder::Dmy,
             "ymd" => DateOrder::Ymd,
             _ => DateOrder::Mdy,
@@ -288,11 +277,8 @@ fn date_part(date_fmt: &str) -> Option<String> {
             Some(before) => {
                 let after = lit.trim_start_matches(trim);
                 let before = before.unwrap_or_default();
-                let gap = if before.is_empty() && after.is_empty() && !out.is_empty() {
-                    " "
-                } else {
-                    ""
-                };
+                let gap =
+                    if before.is_empty() && after.is_empty() && !out.is_empty() { " " } else { "" };
                 out.extend([before.as_str(), gap, after]);
             }
             None => out.push_str(&lit),
@@ -496,8 +482,7 @@ fn week_start(week1: usize, first: u8) -> u32 {
 }
 
 fn fmt_is_12h(fmt: &[u8]) -> bool {
-    fmt.windows(2)
-        .any(|w| w[0] == b'%' && matches!(w[1], b'I' | b'r' | b'p'))
+    fmt.windows(2).any(|w| w[0] == b'%' && matches!(w[1], b'I' | b'r' | b'p'))
 }
 
 #[cfg(test)]
@@ -552,10 +537,7 @@ mod tests {
         let c = TimeLocale::load(c"C").expect("the C locale");
         assert_eq!(&date_names_in(Some(&c), "C"), DateNames::english());
         if let Some(us) = TimeLocale::load(c"en_US.UTF-8") {
-            assert_eq!(
-                &date_names_in(Some(&us), "en_US.UTF-8"),
-                DateNames::english()
-            );
+            assert_eq!(&date_names_in(Some(&us), "en_US.UTF-8"), DateNames::english());
         }
         if let Some(hu) = TimeLocale::load(c"hu_HU.UTF-8") {
             let names = date_names_in(Some(&hu), "hu_HU.UTF-8");
@@ -580,32 +562,17 @@ mod tests {
         assert_eq!(heads("cy_GB"), "S Ll M M I G S");
         assert_eq!(heads("ca_ES@valencia"), "Dg. Dl. Dt. Dc. Dj. Dv. Ds.");
         assert_eq!(heads("sq_AL.UTF-8"), "D H M M E P Sh", "capitalised");
-        assert_eq!(
-            heads("hi_IN"),
-            "र सो मं बु गु शु श",
-            "a vowel sign stays on its letter"
-        );
-        assert_eq!(
-            heads("de_DE.UTF-8"),
-            "S M T W T F S",
-            "the abbreviations' first letters"
-        );
+        assert_eq!(heads("hi_IN"), "र सो मं बु गु शु श", "a vowel sign stays on its letter");
+        assert_eq!(heads("de_DE.UTF-8"), "S M T W T F S", "the abbreviations' first letters");
         assert_eq!(heads("ka_GE"), "S M T W T F S", "kab's row is not ka's");
     }
 
     #[test]
     fn the_year_goes_first_only_where_the_date_format_writes_it_before_the_month() {
-        assert_eq!(
-            year_first("%Y. %b. %-e., %A, %H:%M:%S %Z").as_deref(),
-            Some(". ")
-        );
+        assert_eq!(year_first("%Y. %b. %-e., %A, %H:%M:%S %Z").as_deref(), Some(". "));
         assert_eq!(year_first("%Y年 %b %e日 %A").as_deref(), Some("年 "));
         assert_eq!(year_first("%Y-%m-%d").as_deref(), Some("-"));
-        assert_eq!(
-            year_first("%Y %A %B").as_deref(),
-            Some(" "),
-            "up to the next field"
-        );
+        assert_eq!(year_first("%Y %A %B").as_deref(), Some(" "), "up to the next field");
         assert_eq!(year_first("%a %b %e %H:%M:%S %Z %Y"), None, "C");
         assert_eq!(year_first("%a %d %b %Y %r %Z"), None);
         assert_eq!(year_first("%A %Y"), None, "no month");
@@ -631,21 +598,13 @@ mod tests {
     fn the_long_date_names_the_month_in_the_short_dates_order() {
         assert_eq!(long_pattern("mdy"), "%A, %B %-d, %Y");
         assert_eq!(long_pattern("dmy"), "%A %-d %B %Y");
-        assert_eq!(
-            long_pattern("ymd"),
-            "%A, %x",
-            "a year-first locale keeps its short date"
-        );
+        assert_eq!(long_pattern("ymd"), "%A, %x", "a year-first locale keeps its short date");
     }
 
     #[test]
     fn a_year_first_locale_writes_its_long_date_from_its_date_command_format() {
         let long = |d_fmt, date_fmt| long_format_for(d_fmt, Some(date_fmt));
-        assert_eq!(
-            long("%Y-%m-%d", "%Y. %b. %-e., %A, %H:%M:%S %Z"),
-            "%Y. %B %-e., %A",
-            "hu_HU"
-        );
+        assert_eq!(long("%Y-%m-%d", "%Y. %b. %-e., %A, %H:%M:%S %Z"), "%Y. %B %-e., %A", "hu_HU");
         assert_eq!(
             long("%Y年%m月%d日", "%Y年 %b %e日 %A %H:%M:%S %Z"),
             "%Y年 %B %-e日 %A",
@@ -676,16 +635,8 @@ mod tests {
             "%A, %Y. gada %-e. %B",
             "lv_LV"
         );
-        assert_eq!(
-            long("%Y.%m.%d", "%Z %Y оны %B %e, %a %H:%M:%S"),
-            "%Y оны %B %-e, %A",
-            "mn_MN"
-        );
-        assert_eq!(
-            long("%Y-%m-%d", "%a %e %b %Y %H:%M:%S %Z"),
-            "%A %-e %B %Y",
-            "sv_SE"
-        );
+        assert_eq!(long("%Y.%m.%d", "%Z %Y оны %B %e, %a %H:%M:%S"), "%Y оны %B %-e, %A", "mn_MN");
+        assert_eq!(long("%Y-%m-%d", "%a %e %b %Y %H:%M:%S %Z"), "%A %-e %B %Y", "sv_SE");
         assert_eq!(
             long(
                 "%Oy/%Om/%Od",
@@ -694,11 +645,7 @@ mod tests {
             "%A, %x",
             "fa_IR's word for the hour leads into the clock"
         );
-        assert_eq!(
-            long("%Y-%m-%d", "%a %d %b %Y %r %Z"),
-            "%A %-d %B %Y",
-            "en_CA"
-        );
+        assert_eq!(long("%Y-%m-%d", "%a %d %b %Y %r %Z"), "%A %-d %B %Y", "en_CA");
         assert_eq!(
             long("%Y-%m-%d", "%a %b %e %H:%M:%S %Z %Y"),
             "%A, %x",
@@ -723,27 +670,18 @@ mod tests {
 
     #[test]
     fn bidi_marks_line_breaks_and_stray_percents_do_not_reach_the_long_date() {
-        assert_eq!(
-            date_part("\u{200F}%Y %B %e %A%n%H:%M").as_deref(),
-            Some("%Y %B %-e %A")
-        );
+        assert_eq!(date_part("\u{200F}%Y %B %e %A%n%H:%M").as_deref(), Some("%Y %B %-e %A"));
         assert_eq!(
             date_part("%Y%年 %B %e日 %A %:z").as_deref(),
             Some("%Y%年 %B %-e日 %A"),
             "a percent before a non-ASCII letter is text"
         );
-        assert_eq!(
-            date_part("%Y %B %e %A %E\u{00E9}").as_deref(),
-            Some("%Y %B %-e %A %E\u{00E9}")
-        );
+        assert_eq!(date_part("%Y %B %e %A %E\u{00E9}").as_deref(), Some("%Y %B %-e %A %E\u{00E9}"));
     }
 
     #[test]
     fn a_clock_between_date_parts_leaves_a_space() {
-        assert_eq!(
-            date_part("%Y %b %e %H:%M %A").as_deref(),
-            Some("%Y %B %-e %A")
-        );
+        assert_eq!(date_part("%Y %b %e %H:%M %A").as_deref(), Some("%Y %B %-e %A"));
         assert_eq!(
             date_part("%Y. %b.%e").as_deref(),
             Some("%Y. %B.%-e, %A"),

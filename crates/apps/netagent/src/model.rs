@@ -60,10 +60,7 @@ pub struct Ask {
 
 pub enum Answer {
     /// One typed value per asked key, in its order, and the Remember row as the box closed.
-    Secrets {
-        values: Vec<Zeroizing<String>>,
-        remember: bool,
-    },
+    Secrets { values: Vec<Zeroizing<String>>, remember: bool },
     /// Cancel or Esc in the box, or the deadline: NetworkManager stops asking.
     UserCanceled,
     /// The box closed under a lock: NetworkManager stops asking, as no agent may ask under it.
@@ -92,14 +89,8 @@ impl PartialEq for Answer {
     fn eq(&self, other: &Answer) -> bool {
         match (self, other) {
             (
-                Answer::Secrets {
-                    values: a,
-                    remember: r,
-                },
-                Answer::Secrets {
-                    values: b,
-                    remember: s,
-                },
+                Answer::Secrets { values: a, remember: r },
+                Answer::Secrets { values: b, remember: s },
             ) => a == b && r == s,
             (Answer::NoSecrets(a), Answer::NoSecrets(b)) => a == b,
             (a, b) => std::mem::discriminant(a) == std::mem::discriminant(b),
@@ -259,12 +250,8 @@ impl Requests {
     }
 
     fn withdraw(&mut self, key: &Key) -> Replies {
-        let mut gone: Vec<Id> = self
-            .open
-            .take_if(|a| a.key == *key)
-            .map(|a| a.id)
-            .into_iter()
-            .collect();
+        let mut gone: Vec<Id> =
+            self.open.take_if(|a| a.key == *key).map(|a| a.id).into_iter().collect();
         self.queue.retain(|a| {
             let same = a.key == *key;
             if same {
@@ -272,9 +259,7 @@ impl Requests {
             }
             !same
         });
-        gone.into_iter()
-            .map(|id| (id, Answer::AgentCanceled))
-            .collect()
+        gone.into_iter().map(|id| (id, Answer::AgentCanceled)).collect()
     }
 
     fn advance(&mut self) -> Replies {
@@ -336,8 +321,7 @@ impl Expected {
 
     /// The box's rule ([`Facts::allow`]), with whether the session expects `uuid`.
     pub fn may_prompt(&self, uuid: &str, now: Instant) -> bool {
-        self.facts
-            .is_some_and(|f| f.allow(self.expects(uuid, now)).is_ok())
+        self.facts.is_some_and(|f| f.allow(self.expects(uuid, now)).is_ok())
     }
 
     /// Whether `ask`'s box takes the focus as it opens.
@@ -351,17 +335,10 @@ impl Expected {
     pub fn expect(&mut self, uuid: &str, now: Instant) {
         self.prune(now);
         if !self.set.contains_key(uuid) && self.set.len() >= EXPECTED_MAX {
-            let stalest = self
-                .set
-                .iter()
-                .min_by_key(|(_, e)| e.until)
-                .map(|(u, _)| u.clone());
+            let stalest = self.set.iter().min_by_key(|(_, e)| e.until).map(|(u, _)| u.clone());
             stalest.map(|u| self.set.remove(&u));
         }
-        let e = Expectation {
-            until: now + EXPECT_FOR,
-            activating: false,
-        };
+        let e = Expectation { until: now + EXPECT_FOR, activating: false };
         self.set.insert(uuid.to_owned(), e);
     }
 
@@ -420,14 +397,11 @@ impl Expected {
     pub fn typed(&mut self, uuid: &str, digests: Vec<String>, now: Instant) {
         self.prune(now);
         if !self.typed.contains_key(uuid) && self.typed.len() >= EXPECTED_MAX {
-            let stalest = (self.typed.iter())
-                .min_by_key(|(_, (until, _))| *until)
-                .map(|(u, _)| u.clone());
+            let stalest =
+                (self.typed.iter()).min_by_key(|(_, (until, _))| *until).map(|(u, _)| u.clone());
             stalest.map(|u| self.typed.remove(&u));
         }
-        let (until, all) = (self.typed)
-            .entry(uuid.to_owned())
-            .or_insert_with(|| (now, Vec::new()));
+        let (until, all) = (self.typed).entry(uuid.to_owned()).or_insert_with(|| (now, Vec::new()));
         *until = now + TYPED_FOR;
         all.retain(|d| !digests.contains(d));
         all.extend(digests);
@@ -450,10 +424,7 @@ impl Expected {
         let Some((_, all)) = self.typed.get_mut(uuid) else {
             return Vec::new();
         };
-        let taken: Vec<String> = (carried.iter())
-            .filter(|d| all.contains(d))
-            .cloned()
-            .collect();
+        let taken: Vec<String> = (carried.iter()).filter(|d| all.contains(d)).cloned().collect();
         all.retain(|d| !taken.contains(d));
         if all.is_empty() {
             self.typed.remove(uuid);
@@ -505,10 +476,7 @@ mod tests {
     use crate::need::Secret;
 
     fn key(path: &str) -> Key {
-        Key {
-            path: path.into(),
-            setting: "802-11-wireless-security".into(),
-        }
+        Key { path: path.into(), setting: "802-11-wireless-security".into() }
     }
 
     fn ask(id: Id, path: &str) -> Ask {
@@ -529,30 +497,15 @@ mod tests {
     }
 
     fn expected(id: Id, path: &str) -> Ask {
-        Ask {
-            expected: true,
-            ..ask(id, path)
-        }
+        Ask { expected: true, ..ask(id, path) }
     }
 
-    const FRONT: Facts = Facts {
-        locked: false,
-        active: true,
-        in_front: true,
-        view: None,
-    };
+    const FRONT: Facts = Facts { locked: false, active: true, in_front: true, view: None };
 
-    const SEEN: View = View {
-        viewed: true,
-        locked: false,
-    };
+    const SEEN: View = View { viewed: true, locked: false };
     /// A remote desktop session on its own VT with a client: logind has it locked and inactive.
-    const BACKGROUND: Facts = Facts {
-        locked: true,
-        active: false,
-        in_front: false,
-        view: Some(SEEN),
-    };
+    const BACKGROUND: Facts =
+        Facts { locked: true, active: false, in_front: false, view: Some(SEEN) };
 
     fn requests() -> Requests {
         let mut r = Requests::default();
@@ -561,10 +514,7 @@ mod tests {
     }
 
     fn ids(r: &Requests) -> (Option<Id>, Vec<Id>) {
-        (
-            r.open().map(|a| a.id),
-            r.queue.iter().map(|a| a.id).collect(),
-        )
+        (r.open().map(|a| a.id), r.queue.iter().map(|a| a.id).collect())
     }
 
     #[test]
@@ -576,11 +526,7 @@ mod tests {
         e.typed("u-1", x.clone(), t0);
         assert_eq!(e.take_typed("u-2", &x, t0), none);
         assert_eq!(e.take_typed("u-1", &y, t0), none, "another value");
-        assert_eq!(
-            e.take_typed("u-1", &x, t0),
-            x,
-            "a save of another value left it"
-        );
+        assert_eq!(e.take_typed("u-1", &x, t0), x, "a save of another value left it");
         assert_eq!(e.take_typed("u-1", &x, t0), none, "one save takes it");
         e.typed("u-1", x.clone(), t0);
         let late = t0 + TYPED_FOR + Duration::from_secs(1);
@@ -595,11 +541,7 @@ mod tests {
         let both = vec![x.clone(), y.clone()];
         e.typed("u-1", both.clone(), t0);
         e.untyped("u-1", &both[..1]);
-        assert_eq!(
-            e.take_typed("u-1", &both, t0),
-            [y],
-            "only the withdrawn value is gone"
-        );
+        assert_eq!(e.take_typed("u-1", &both, t0), [y], "only the withdrawn value is gone");
     }
 
     #[test]
@@ -635,10 +577,7 @@ mod tests {
             Err(Refusal::NotUserRequested),
             "autoconnect"
         );
-        assert_eq!(
-            interactive(rules::USER_REQUESTED),
-            Err(Refusal::NoInteraction)
-        );
+        assert_eq!(interactive(rules::USER_REQUESTED), Err(Refusal::NoInteraction));
         assert_eq!(interactive(0), Err(Refusal::NotUserRequested));
     }
 
@@ -646,29 +585,15 @@ mod tests {
     fn a_box_needs_an_unlocked_active_session_in_front_of_its_seat() {
         let front = FRONT;
         assert_eq!(front.allow(false), Ok(()));
-        let locked = Facts {
-            locked: true,
-            ..front
-        };
+        let locked = Facts { locked: true, ..front };
         assert_eq!(locked.allow(false), Err(Refusal::Locked));
         assert_eq!(locked.allow(true), Err(Refusal::Locked));
-        let inactive = Facts {
-            active: false,
-            in_front: false,
-            ..front
-        };
+        let inactive = Facts { active: false, in_front: false, ..front };
         assert_eq!(inactive.allow(false), Err(Refusal::Inactive));
         assert_eq!(inactive.allow(true), Err(Refusal::Inactive));
-        let seatless = Facts {
-            in_front: false,
-            ..front
-        };
+        let seatless = Facts { in_front: false, ..front };
         assert_eq!(seatless.allow(false), Err(Refusal::NotInFront));
-        assert_eq!(
-            seatless.allow(true),
-            Ok(()),
-            "a connection the session started"
-        );
+        assert_eq!(seatless.allow(true), Ok(()), "a connection the session started");
     }
 
     #[test]
@@ -683,12 +608,7 @@ mod tests {
                 (view(false, true), locked),
                 (view(false, false), unseen),
             ] {
-                let facts = Facts {
-                    locked: logind_locked,
-                    active,
-                    in_front: true,
-                    view: seen,
-                };
+                let facts = Facts { locked: logind_locked, active, in_front: true, view: seen };
                 assert_eq!(facts.allow(true), want, "{facts:?}");
                 assert_eq!(facts.allow(false), want, "{facts:?}");
             }
@@ -699,40 +619,20 @@ mod tests {
     fn a_seen_remote_session_boxes_what_it_expected_and_the_seats_front_keeps_the_rest() {
         assert_eq!(BACKGROUND.allow(true), Ok(()));
         assert_eq!(BACKGROUND.allow(false), Err(Refusal::NotInFront));
-        let lock_mode = Facts {
-            locked: true,
-            active: true,
-            in_front: true,
-            view: Some(SEEN),
-        };
+        let lock_mode = Facts { locked: true, active: true, in_front: true, view: Some(SEEN) };
         assert_eq!(lock_mode.allow(true), Ok(()), "the remote side unlocked");
         assert_eq!(lock_mode.allow(false), Ok(()));
-        let disconnected = Facts {
-            view: Some(View {
-                viewed: false,
-                locked: true,
-            }),
-            ..BACKGROUND
-        };
+        let disconnected = Facts { view: Some(View { viewed: false, locked: true }), ..BACKGROUND };
         assert_eq!(disconnected.allow(true), Err(Refusal::Locked));
     }
 
     #[test]
     fn without_a_view_logind_decides() {
-        let lock_mode = Facts {
-            locked: true,
-            ..FRONT
-        };
+        let lock_mode = Facts { locked: true, ..FRONT };
         assert_eq!(lock_mode.allow(true), Err(Refusal::Locked));
-        let background = Facts {
-            view: None,
-            ..BACKGROUND
-        };
+        let background = Facts { view: None, ..BACKGROUND };
         assert_eq!(background.allow(true), Err(Refusal::Locked));
-        let behind = Facts {
-            active: false,
-            ..FRONT
-        };
+        let behind = Facts { active: false, ..FRONT };
         assert_eq!(behind.allow(true), Err(Refusal::Inactive));
     }
 
@@ -742,32 +642,14 @@ mod tests {
         r.session(Some(BACKGROUND));
         r.get(expected(1, "/a"));
         assert_eq!(ids(&r), (Some(1), vec![]), "the box is up");
-        let locked = Facts {
-            view: Some(View {
-                viewed: true,
-                locked: true,
-            }),
-            ..BACKGROUND
-        };
+        let locked = Facts { view: Some(View { viewed: true, locked: true }), ..BACKGROUND };
         assert_eq!(r.session(Some(locked)), [(1, Answer::Locked)]);
 
         r.session(Some(BACKGROUND));
         r.get(expected(2, "/b"));
-        let gone = Facts {
-            view: Some(View {
-                viewed: false,
-                locked: false,
-            }),
-            ..BACKGROUND
-        };
-        assert_eq!(
-            r.session(Some(gone)),
-            [(2, Answer::NoSecrets(Refusal::Unseen))]
-        );
-        assert_eq!(
-            r.get(expected(3, "/c")),
-            [(3, Answer::NoSecrets(Refusal::Unseen))]
-        );
+        let gone = Facts { view: Some(View { viewed: false, locked: false }), ..BACKGROUND };
+        assert_eq!(r.session(Some(gone)), [(2, Answer::NoSecrets(Refusal::Unseen))]);
+        assert_eq!(r.get(expected(3, "/c")), [(3, Answer::NoSecrets(Refusal::Unseen))]);
     }
 
     #[test]
@@ -779,23 +661,11 @@ mod tests {
         assert_eq!(ids(&r), (Some(1), vec![2, 3]));
         let key = Zeroizing::new("hunter22".to_owned());
         assert_eq!(
-            r.answered(Answer::Secrets {
-                values: vec![key.clone()],
-                remember: true
-            }),
-            [(
-                1,
-                Answer::Secrets {
-                    values: vec![key],
-                    remember: true
-                }
-            )]
+            r.answered(Answer::Secrets { values: vec![key.clone()], remember: true }),
+            [(1, Answer::Secrets { values: vec![key], remember: true })]
         );
         assert_eq!(ids(&r), (Some(2), vec![3]));
-        assert_eq!(
-            r.answered(Answer::UserCanceled),
-            [(2, Answer::UserCanceled)]
-        );
+        assert_eq!(r.answered(Answer::UserCanceled), [(2, Answer::UserCanceled)]);
         assert_eq!(ids(&r), (Some(3), vec![]));
     }
 
@@ -809,10 +679,7 @@ mod tests {
         assert_eq!(ids(&r), (Some(1), vec![3]));
         assert_eq!(r.cancel(&key("/a")), [(1, Answer::AgentCanceled)]);
         assert_eq!(ids(&r), (Some(3), vec![]));
-        assert!(
-            r.cancel(&key("/zzz")).is_empty(),
-            "an unknown key is no error"
-        );
+        assert!(r.cancel(&key("/zzz")).is_empty(), "an unknown key is no error");
     }
 
     #[test]
@@ -831,10 +698,7 @@ mod tests {
         let mut r = requests();
         r.get(ask(1, "/a"));
         r.get(ask(2, "/b"));
-        assert_eq!(
-            r.cancel_all(),
-            [(1, Answer::AgentCanceled), (2, Answer::AgentCanceled)]
-        );
+        assert_eq!(r.cancel_all(), [(1, Answer::AgentCanceled), (2, Answer::AgentCanceled)]);
         assert_eq!(ids(&r), (None, vec![]));
     }
 
@@ -860,34 +724,22 @@ mod tests {
             assert!(r.get(ask(i, &format!("/{i}"))).is_empty());
         }
         assert_eq!(r.queue.len(), QUEUE_MAX);
-        assert_eq!(
-            r.get(ask(99, "/late")),
-            [(99, Answer::NoSecrets(Refusal::QueueFull))]
-        );
+        assert_eq!(r.get(ask(99, "/late")), [(99, Answer::NoSecrets(Refusal::QueueFull))]);
         assert_eq!(r.queue.len(), QUEUE_MAX);
     }
 
     #[test]
     fn nothing_boxes_before_logind_gives_the_sessions_state() {
         let mut r = Requests::default();
-        assert_eq!(
-            r.get(ask(1, "/a")),
-            [(1, Answer::NoSecrets(Refusal::NoSession))]
-        );
+        assert_eq!(r.get(ask(1, "/a")), [(1, Answer::NoSecrets(Refusal::NoSession))]);
         assert_eq!(ids(&r), (None, vec![]));
     }
 
     #[test]
     fn a_request_while_the_session_is_locked_is_handed_on_at_once() {
         let mut r = requests();
-        r.session(Some(Facts {
-            locked: true,
-            ..FRONT
-        }));
-        assert_eq!(
-            r.get(ask(1, "/a")),
-            [(1, Answer::NoSecrets(Refusal::Locked))]
-        );
+        r.session(Some(Facts { locked: true, ..FRONT }));
+        assert_eq!(r.get(ask(1, "/a")), [(1, Answer::NoSecrets(Refusal::Locked))]);
         assert_eq!(ids(&r), (None, vec![]));
     }
 
@@ -897,10 +749,7 @@ mod tests {
         r.get(ask(1, "/a"));
         r.get(ask(2, "/b"));
         r.get(ask(3, "/c"));
-        let locked = Facts {
-            locked: true,
-            ..FRONT
-        };
+        let locked = Facts { locked: true, ..FRONT };
         assert_eq!(
             r.session(Some(locked)),
             [
@@ -919,43 +768,21 @@ mod tests {
     fn leaving_the_front_unlocked_hands_the_open_box_on() {
         let mut r = requests();
         r.get(ask(1, "/a"));
-        let behind = Facts {
-            in_front: false,
-            ..FRONT
-        };
-        assert_eq!(
-            r.session(Some(behind)),
-            [(1, Answer::NoSecrets(Refusal::NotInFront))]
-        );
-        assert!(
-            r.session(Some(behind)).is_empty(),
-            "an unchanged state ends nothing more"
-        );
+        let behind = Facts { in_front: false, ..FRONT };
+        assert_eq!(r.session(Some(behind)), [(1, Answer::NoSecrets(Refusal::NotInFront))]);
+        assert!(r.session(Some(behind)).is_empty(), "an unchanged state ends nothing more");
         r.session(Some(FRONT));
         r.get(ask(2, "/b"));
-        let away = Facts {
-            active: false,
-            in_front: false,
-            ..FRONT
-        };
-        assert_eq!(
-            r.session(Some(away)),
-            [(2, Answer::NoSecrets(Refusal::Inactive))]
-        );
+        let away = Facts { active: false, in_front: false, ..FRONT };
+        assert_eq!(r.session(Some(away)), [(2, Answer::NoSecrets(Refusal::Inactive))]);
     }
 
     #[test]
     fn a_failed_read_closes_the_open_box_and_hands_on_new_requests() {
         let mut r = requests();
         r.get(ask(1, "/a"));
-        assert_eq!(
-            r.session(None),
-            [(1, Answer::NoSecrets(Refusal::NoSession))]
-        );
-        assert_eq!(
-            r.get(ask(2, "/b")),
-            [(2, Answer::NoSecrets(Refusal::NoSession))]
-        );
+        assert_eq!(r.session(None), [(1, Answer::NoSecrets(Refusal::NoSession))]);
+        assert_eq!(r.get(ask(2, "/b")), [(2, Answer::NoSecrets(Refusal::NoSession))]);
         r.session(Some(FRONT));
         assert!(r.get(ask(3, "/c")).is_empty(), "a good read boxes again");
     }
@@ -972,25 +799,13 @@ mod tests {
     #[test]
     fn a_seatless_session_boxes_only_what_it_expected() {
         let mut r = Requests::default();
-        let seatless = Facts {
-            in_front: false,
-            ..FRONT
-        };
+        let seatless = Facts { in_front: false, ..FRONT };
         r.session(Some(seatless));
-        assert_eq!(
-            r.get(ask(1, "/a")),
-            [(1, Answer::NoSecrets(Refusal::NotInFront))]
-        );
+        assert_eq!(r.get(ask(1, "/a")), [(1, Answer::NoSecrets(Refusal::NotInFront))]);
         assert!(r.get(expected(2, "/b")).is_empty());
         assert_eq!(ids(&r), (Some(2), vec![]));
-        assert!(
-            r.session(Some(seatless)).is_empty(),
-            "an expected box stays up behind no seat"
-        );
-        let locked = Facts {
-            locked: true,
-            ..seatless
-        };
+        assert!(r.session(Some(seatless)).is_empty(), "an expected box stays up behind no seat");
+        let locked = Facts { locked: true, ..seatless };
         assert_eq!(r.session(Some(locked)), [(2, Answer::Locked)]);
     }
 
@@ -999,17 +814,11 @@ mod tests {
         let mut r = requests();
         r.get(expected(1, "/a"));
         r.get(ask(2, "/b"));
-        let behind = Facts {
-            in_front: false,
-            ..FRONT
-        };
+        let behind = Facts { in_front: false, ..FRONT };
         assert!(r.session(Some(behind)).is_empty());
         assert_eq!(
             r.answered(Answer::UserCanceled),
-            [
-                (1, Answer::UserCanceled),
-                (2, Answer::NoSecrets(Refusal::NotInFront))
-            ]
+            [(1, Answer::UserCanceled), (2, Answer::NoSecrets(Refusal::NotInFront))]
         );
     }
 
@@ -1024,10 +833,7 @@ mod tests {
         assert!(!e.expects("u", t));
         e.expect("u", t);
         assert!(e.expects("u", at(t, 119)));
-        assert!(
-            e.request("u", at(t, 100)),
-            "a request in its time is expected"
-        );
+        assert!(e.request("u", at(t, 100)), "a request in its time is expected");
         assert!(!e.expects("u", at(t, 121)), "and does not renew it");
         assert!(!e.request("u", at(t, 121)), "gone once its time passed");
         assert!(e.uuids().is_empty());
@@ -1049,23 +855,14 @@ mod tests {
         let t = Instant::now();
         let mut e = Expected::default();
         e.expect("u-1", t);
-        let ask = Ask {
-            at: t,
-            ..expected(1, "/a")
-        };
+        let ask = Ask { at: t, ..expected(1, "/a") };
         assert!(e.tags(&ask, at(t, 5)));
         assert!(!e.tags(&ask, at(t, 6)), "it waited behind another box");
-        let untagged = Ask {
-            expected: false,
-            ..ask.clone()
-        };
+        let untagged = Ask { expected: false, ..ask.clone() };
         assert!(!e.tags(&untagged, t), "nobody expected the request");
         e.read(&HashSet::from(["u-1".to_owned()]), t);
         e.read(&HashSet::new(), at(t, 1));
-        assert!(
-            !e.tags(&ask, at(t, 1)),
-            "its connection is no longer expected"
-        );
+        assert!(!e.tags(&ask, at(t, 1)), "its connection is no longer expected");
     }
 
     #[test]
@@ -1074,10 +871,7 @@ mod tests {
         let mut e = Expected::default();
         e.expect("u-1", t);
         e.read(&HashSet::from(["u-1".to_owned()]), t);
-        let ask = Ask {
-            at: t,
-            ..expected(1, "/a")
-        };
+        let ask = Ask { at: t, ..expected(1, "/a") };
         e.read_failed();
         assert!(e.expects("u-1", t), "still routed here");
         assert!(!e.tags(&ask, t), "its activation may have ended unseen");
@@ -1089,29 +883,14 @@ mod tests {
     fn an_expected_box_may_open_only_in_an_unlocked_active_session() {
         let mut e = Expected::default();
         assert!(!e.may_box(), "before logind gives the state");
-        e.facts = Some(Facts {
-            in_front: false,
-            ..FRONT
-        });
+        e.facts = Some(Facts { in_front: false, ..FRONT });
         assert!(e.may_box(), "a session behind no seat");
         e.facts = Some(BACKGROUND);
         assert!(e.may_box(), "a remote session its client sees");
         for facts in [
-            Facts {
-                view: Some(View {
-                    viewed: false,
-                    locked: false,
-                }),
-                ..BACKGROUND
-            },
-            Facts {
-                active: false,
-                ..FRONT
-            },
-            Facts {
-                locked: true,
-                ..FRONT
-            },
+            Facts { view: Some(View { viewed: false, locked: false }), ..BACKGROUND },
+            Facts { active: false, ..FRONT },
+            Facts { locked: true, ..FRONT },
         ] {
             e.facts = Some(facts);
             assert!(!e.may_box(), "{facts:?}");
@@ -1123,50 +902,26 @@ mod tests {
         let t = Instant::now();
         let mut e = Expected::default();
         assert!(!e.may_prompt("u", t), "no facts yet");
-        e.facts = Some(Facts {
-            in_front: false,
-            ..FRONT
-        });
+        e.facts = Some(Facts { in_front: false, ..FRONT });
         assert!(!e.may_prompt("u", t), "behind, not expected");
         e.expect("u", t);
         assert!(e.may_prompt("u", t), "behind, expected");
         e.facts = Some(FRONT);
         assert!(e.may_prompt("v", t), "in front");
-        e.facts = Some(Facts {
-            locked: true,
-            ..FRONT
-        });
+        e.facts = Some(Facts { locked: true, ..FRONT });
         assert!(!e.may_prompt("u", t), "locked");
     }
 
     #[test]
     fn a_remote_desktop_session_its_client_sees_unlocked_may_show_the_keyrings_prompt() {
         let t = Instant::now();
-        let mut e = Expected {
-            facts: Some(BACKGROUND),
-            ..Default::default()
-        };
+        let mut e = Expected { facts: Some(BACKGROUND), ..Default::default() };
         assert!(!e.may_prompt("u", t), "behind, not expected");
         e.expect("u", t);
-        assert!(
-            e.may_prompt("u", t),
-            "logind's lock and activity are left aside"
-        );
-        e.facts = Some(Facts {
-            view: Some(View {
-                viewed: true,
-                locked: true,
-            }),
-            ..BACKGROUND
-        });
+        assert!(e.may_prompt("u", t), "logind's lock and activity are left aside");
+        e.facts = Some(Facts { view: Some(View { viewed: true, locked: true }), ..BACKGROUND });
         assert!(!e.may_prompt("u", t), "the remote side locked");
-        e.facts = Some(Facts {
-            view: Some(View {
-                viewed: false,
-                locked: false,
-            }),
-            ..BACKGROUND
-        });
+        e.facts = Some(Facts { view: Some(View { viewed: false, locked: false }), ..BACKGROUND });
         assert!(!e.may_prompt("u", t), "nobody sees it");
     }
 
@@ -1181,10 +936,7 @@ mod tests {
         e.read(&activating, at(t, 100));
         assert!(e.expects("u", at(t, 210)), "activating renews its time");
         e.read(&HashSet::new(), at(t, 101));
-        assert!(
-            !e.expects("u", at(t, 101)),
-            "activated: a reauth after it is no longer expected"
-        );
+        assert!(!e.expects("u", at(t, 101)), "activated: a reauth after it is no longer expected");
     }
 
     #[test]
@@ -1195,10 +947,7 @@ mod tests {
         e.read(&HashSet::from(["u".to_owned()]), t);
         e.expect("u", at(t, 5));
         e.read(&HashSet::new(), at(t, 6));
-        assert!(
-            e.expects("u", at(t, 6)),
-            "the old activation's end is not the new one's"
-        );
+        assert!(e.expects("u", at(t, 6)), "the old activation's end is not the new one's");
     }
 
     #[test]

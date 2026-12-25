@@ -37,10 +37,7 @@ pub fn open_on(state: &State) -> Option<Output> {
 
 fn panel_size(model: &ClipHistory, theme: &reprisekit::theme::Theme) -> (i32, i32) {
     let cm = theme.controls();
-    (
-        cliphistory::width(&cm),
-        cliphistory::layout(model, &cm).height,
-    )
+    (cliphistory::width(&cm), cliphistory::layout(model, &cm).height)
 }
 
 /// Shrunk to fit an image row's picture; the row centres it.
@@ -102,10 +99,7 @@ impl State {
                 id: e.id,
                 label,
                 searched: e.kind.searched(),
-                icon: e
-                    .thumb
-                    .as_ref()
-                    .map(|t| row_picture(t, theme, target.scale())),
+                icon: e.thumb.as_ref().map(|t| row_picture(t, theme, target.scale())),
                 image: matches!(e.kind, crate::cliphistory::Kind::Image { .. }),
             })
             .collect();
@@ -197,11 +191,7 @@ impl State {
                 if v.model.tick(now) {
                     state.redraw_clipview();
                 }
-                state
-                    .panels
-                    .clipview
-                    .as_ref()
-                    .is_some_and(|v| v.model.holding())
+                state.panels.clipview.as_ref().is_some_and(|v| v.model.holding())
             });
         }
         self.restart_caret();
@@ -213,10 +203,7 @@ impl State {
         let Some(v) = self.panels.clipview.as_mut() else {
             return;
         };
-        let (x, y) = (
-            lx.floor() as i32 - v.origin.0,
-            ly.floor() as i32 - v.origin.1,
-        );
+        let (x, y) = (lx.floor() as i32 - v.origin.0, ly.floor() as i32 - v.origin.1);
         if v.model.drag(x, y, &cm) {
             self.redraw_clipview();
         }
@@ -338,15 +325,7 @@ impl State {
             return;
         };
         let preedit = self.ime_field_preedit(crate::caret::Editor::ClipView);
-        let State {
-            panels,
-            config,
-            scene,
-            text,
-            caret,
-            glass: glass_ctx,
-            ..
-        } = self;
+        let State { panels, config, scene, text, caret, glass: glass_ctx, .. } = self;
         let Some(v) = panels.clipview.as_mut() else {
             return;
         };
@@ -399,11 +378,7 @@ mod tests {
     #[test]
     fn shift_delete_removes_a_copy_and_ctrl_x_cuts() {
         let of = |sym| {
-            let key = DialogKey {
-                syms: vec![sym],
-                mods: 0,
-                edit: Some(EditKey::Cut),
-            };
+            let key = DialogKey { syms: vec![sym], mods: 0, edit: Some(EditKey::Cut) };
             key_of(&key)
         };
         let delete = Some(Key::Char(EditKey::Delete { word: false }));
@@ -419,10 +394,7 @@ mod tests {
         let mut h = crate::harness::Harness::new();
         h.state.config.clipboard.history = true;
         let history = &mut h.state.panels.history.history;
-        let image = Kind::Image {
-            width: 1600,
-            height: 900,
-        };
+        let image = Kind::Image { width: 1600, height: 900 };
         let id = history.push(image, Arc::from(&b"png"[..]), Vec::new(), Mark::Host);
         let text = Kind::Text("hello".into());
         history.push(text, Arc::from(&b"hello"[..]), Vec::new(), Mark::Host);
@@ -435,19 +407,11 @@ mod tests {
         let theme = reprisekit::theme::Theme::default();
         assert_eq!(cliphistory::picture_px(&theme.controls()), (83, 47));
         let pic = row_picture(&wide, &theme, 2);
-        assert_eq!(
-            (pic.width, pic.height),
-            (166, 93),
-            "16:9 fills the width at scale 2"
-        );
+        assert_eq!((pic.width, pic.height), (166, 93), "16:9 fills the width at scale 2");
         let pic = row_picture(&Canvas::new(1024, 768), &theme, 2);
         assert_eq!((pic.width, pic.height), (125, 94), "4:3 fills the height");
         let pic = row_picture(&Canvas::new(20, 10), &theme, 2);
-        assert_eq!(
-            (pic.width, pic.height),
-            (20, 10),
-            "a small picture is not grown"
-        );
+        assert_eq!((pic.width, pic.height), (20, 10), "a small picture is not grown");
     }
 
     #[test]
@@ -456,11 +420,7 @@ mod tests {
         h.state.send_paste();
         h.roundtrip(&mut c);
         assert_eq!(c.side.keys, [(EVDEV_V, true), (EVDEV_V, false)]);
-        assert_eq!(
-            h.layout_heard(&mut c),
-            (1, 1, 1),
-            "de, and the client hears it"
-        );
+        assert_eq!(h.layout_heard(&mut c), (1, 1, 1), "de, and the client hears it");
     }
 
     #[test]
@@ -482,12 +442,7 @@ mod tests {
             h.roundtrip(&mut c);
             assert_eq!(
                 c.side.key_log,
-                [
-                    Mods(0b100),
-                    Key(EVDEV_V, true),
-                    Key(EVDEV_V, false),
-                    Mods(0)
-                ],
+                [Mods(0b100), Key(EVDEV_V, true), Key(EVDEV_V, false), Mods(0)],
                 "Control held for V alone (input method: {ime})"
             );
             if let Some(m) = m.as_mut() {

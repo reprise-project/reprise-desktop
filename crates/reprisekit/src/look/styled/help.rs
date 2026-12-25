@@ -94,10 +94,7 @@ mod tests {
             NO_CLOSE,
             1
         ));
-        assert!(
-            c == before,
-            "a style with no help button part leaves the canvas untouched"
-        );
+        assert!(c == before, "a style with no help button part leaves the canvas untouched");
     }
 
     fn lit(v: Variant, active: bool, ptr: Interaction, s: i32) -> Canvas {
@@ -115,9 +112,7 @@ mod tests {
         let mut c = Canvas::new(side as u32, side as u32);
         let r = Rect::new(0, 0, side, side);
         c.fill_rect(r, FACE);
-        crate::blue::style_for(v)
-            .at_scale(s)
-            .draw(&mut c, r, Part::HelpButton, state, s);
+        crate::blue::style_for(v).at_scale(s).draw(&mut c, r, Part::HelpButton, state, s);
         c
     }
 
@@ -155,10 +150,8 @@ mod tests {
     #[test]
     fn a_blue_help_button_at_scale_2_is_drawn_at_2() {
         for v in Variant::ALL {
-            let (one, two) = (
-                lit(v, true, Interaction::Idle, 1),
-                lit(v, true, Interaction::Idle, 2),
-            );
+            let (one, two) =
+                (lit(v, true, Interaction::Idle, 1), lit(v, true, Interaction::Idle, 2));
             assert_eq!((two.width, two.height), (42, 42));
             let doubled = (0..42).all(|y| (0..42).all(|x| two.get(x, y) == one.get(x / 2, y / 2)));
             assert!(!doubled, "{v:?}: the scale-2 box is its own drawing");

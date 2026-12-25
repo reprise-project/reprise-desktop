@@ -88,9 +88,7 @@ fn wanted_now(state: &State) -> bool {
 }
 
 fn monitors(state: &State) -> usize {
-    (state.scene.outputs().iter())
-        .filter(|o| !crate::backend::is_virtual(o))
-        .count()
+    (state.scene.outputs().iter()).filter(|o| !crate::backend::is_virtual(o)).count()
 }
 
 fn add(state: &mut State) -> Output {
@@ -152,11 +150,7 @@ pub fn monitor_added(state: &mut State, output: &Output) -> Option<Output> {
         return None;
     }
     let standby = state.standby.output.take()?;
-    log::info!(
-        "standby: {} takes over from {}",
-        output.name(),
-        standby.name()
-    );
+    log::info!("standby: {} takes over from {}", output.name(), standby.name());
     crate::output::inherit_box(output, &standby);
     state.inherit_homes(output, &standby);
     crate::virtualout::remove(state, &standby);

@@ -39,8 +39,7 @@ impl Viewer {
     }
 
     pub(crate) fn strip_layout(&self, ctx: &Ctx) -> Option<picturebar::Layout> {
-        self.glass(ctx)
-            .then(|| picturebar::layout(self.client(ctx)))
+        self.glass(ctx).then(|| picturebar::layout(self.client(ctx)))
     }
 
     fn fitted(&self) -> bool {
@@ -52,9 +51,7 @@ impl Viewer {
     }
 
     fn strip_button(&self, i: usize) -> Option<Button> {
-        Button::ALL
-            .into_iter()
-            .find(|&b| self.strip_index(b) == Some(i))
+        Button::ALL.into_iter().find(|&b| self.strip_index(b) == Some(i))
     }
 
     pub(crate) fn strip_model(&self) -> PictureBar {
@@ -77,10 +74,7 @@ impl Viewer {
     /// A greyed button takes no pointer.
     pub(crate) fn strip_at(&self, l: &picturebar::Layout, x: i32, y: i32) -> Option<usize> {
         let b = picturebar::hit(l, x, y)?;
-        self.strip_model()
-            .is_live(b)
-            .then(|| self.strip_index(b))
-            .flatten()
+        self.strip_model().is_live(b).then(|| self.strip_index(b)).flatten()
     }
 
     pub(crate) fn draw_strip(&self, c: &mut Canvas, paint: &Paint, l: &picturebar::Layout) {
@@ -143,14 +137,9 @@ impl Viewer {
         let mut bar = self.strip_model();
         let run = bar.key(step, &l);
         self.strip_focus = bar.focus;
-        let row = run
-            .and_then(|b| self.strip_index(b))
-            .and_then(Viewer::button_row);
+        let row = run.and_then(|b| self.strip_index(b)).and_then(Viewer::button_row);
         Some(match row {
-            Some((t, r)) => Reply {
-                redraw: true,
-                ..self.command(t, r, ctx)
-            },
+            Some((t, r)) => Reply { redraw: true, ..self.command(t, r, ctx) },
             None => Reply::redraw(),
         })
     }

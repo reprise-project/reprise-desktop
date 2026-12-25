@@ -15,15 +15,7 @@ pub fn draw_layout(
     let mut c = Canvas::new(px as u32, px as u32);
     let r = c.bounds();
     c.fill_rect(r, cs.hilight);
-    text.draw(
-        &mut c,
-        r,
-        label,
-        false,
-        cs.hilight_text,
-        Align::Center,
-        size_px,
-    );
+    text.draw(&mut c, r, label, false, cs.hilight_text, Align::Center, size_px);
     c
 }
 

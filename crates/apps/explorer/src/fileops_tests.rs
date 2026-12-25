@@ -43,11 +43,7 @@ fn key_event_escape() -> repriseapp::Event {
     repriseapp::Event::Key(repriseapp::KeyInput {
         sym: reprisekit::textedit::keysym::ESCAPE,
         utf8: None,
-        mods: repriseapp::Mods {
-            ctrl: false,
-            shift: false,
-            alt: false,
-        },
+        mods: repriseapp::Mods { ctrl: false, shift: false, alt: false },
         edit: None,
     })
 }
@@ -59,11 +55,7 @@ fn key_event_alt(c: char) -> repriseapp::Event {
     repriseapp::Event::Key(repriseapp::KeyInput {
         sym: c as u32,
         utf8: Some(utf8),
-        mods: repriseapp::Mods {
-            ctrl: false,
-            shift: false,
-            alt: true,
-        },
+        mods: repriseapp::Mods { ctrl: false, shift: false, alt: true },
         edit,
     })
 }
@@ -96,14 +88,8 @@ pub(crate) struct DataHome(Vec<(&'static str, Option<std::ffi::OsString>)>);
 impl DataHome {
     pub(crate) fn set(dir: &Path) -> Self {
         crate::tests::test_env();
-        let vars = [
-            ("XDG_DATA_HOME", dir.to_path_buf()),
-            ("XDG_CONFIG_HOME", dir.join("config")),
-        ];
-        let was = vars
-            .iter()
-            .map(|(name, _)| (*name, std::env::var_os(name)))
-            .collect();
+        let vars = [("XDG_DATA_HOME", dir.to_path_buf()), ("XDG_CONFIG_HOME", dir.join("config"))];
+        let was = vars.iter().map(|(name, _)| (*name, std::env::var_os(name))).collect();
         for (name, value) in vars {
             // SAFETY: std serialises its own env access and only `TRASH_ENV` holders read these variables.
             unsafe { std::env::set_var(name, value) };
@@ -157,10 +143,7 @@ fn key_event_plain(sym: u32, edit: Option<reprisekit::textedit::EditKey>) -> rep
 fn right() -> repriseapp::Event {
     key_event_plain(
         reprisekit::textedit::keysym::RIGHT,
-        Some(reprisekit::textedit::EditKey::Right {
-            select: false,
-            word: false,
-        }),
+        Some(reprisekit::textedit::EditKey::Right { select: false, word: false }),
     )
 }
 

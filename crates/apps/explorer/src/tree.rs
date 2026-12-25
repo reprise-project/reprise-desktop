@@ -93,14 +93,10 @@ impl Explorer {
     /// or not it is there: nothing here stats a mount.
     pub(crate) fn nav_places(&self) -> (foldertree::Named, foldertree::Named) {
         let named = |p: Place| (self.title_of(&p), p);
-        let downloads = crate::place::user_dirs()
-            .dir("DOWNLOAD", "Downloads")
-            .map(|d| Place::from_path(&d));
-        let mut favorites: foldertree::Named = [Some(Place::Desktop), downloads]
-            .into_iter()
-            .flatten()
-            .map(named)
-            .collect();
+        let downloads =
+            crate::place::user_dirs().dir("DOWNLOAD", "Downloads").map(|d| Place::from_path(&d));
+        let mut favorites: foldertree::Named =
+            [Some(Place::Desktop), downloads].into_iter().flatten().map(named).collect();
         for f in self.favorites().iter() {
             if f.target.is_place() {
                 let p = Place::of_target(&f.target, &self.shares.shares);
@@ -109,12 +105,7 @@ impl Explorer {
                 }
             }
         }
-        let groups = [
-            Place::Home,
-            Place::Computer,
-            Place::network(),
-            Place::RecycleBin,
-        ];
+        let groups = [Place::Home, Place::Computer, Place::network(), Place::RecycleBin];
         (favorites, groups.into_iter().map(named).collect())
     }
 
@@ -264,16 +255,9 @@ impl Explorer {
     ) -> impl FnOnce() -> Kids + Send + 'static {
         let held: Vec<(Place, foldertree::Held)> = tree
             .node(path)
-            .map(|n| {
-                foldertree::held_children(n, places)
-                    .map(|(p, h)| (p.clone(), h))
-                    .collect()
-            })
+            .map(|n| foldertree::held_children(n, places).map(|(p, h)| (p.clone(), h)).collect())
             .unwrap_or_default();
-        let world = foldertree::World {
-            targets_only: places.targets_only,
-            ..self.tree_world()
-        };
+        let world = foldertree::World { targets_only: places.targets_only, ..self.tree_world() };
         move || {
             let held: Vec<(&Place, foldertree::Held)> = held.iter().map(|(p, h)| (p, *h)).collect();
             foldertree::read_kids(
@@ -293,10 +277,7 @@ impl Explorer {
         places: &foldertree::Places,
         chain: Vec<Place>,
     ) -> impl FnOnce() -> foldertree::Chain + Send + 'static {
-        let world = foldertree::World {
-            targets_only: places.targets_only,
-            ..self.tree_world()
-        };
+        let world = foldertree::World { targets_only: places.targets_only, ..self.tree_world() };
         move || {
             let inp = world.inputs();
             chain
@@ -349,10 +330,7 @@ impl Explorer {
             shares: &self.shares.shares,
             drive_mounts: &self.drive_mounts,
             portable: &self.portable,
-            archives: Some(foldertree::Archives {
-                globs: &self.globs,
-                listings: &self.archives,
-            }),
+            archives: Some(foldertree::Archives { globs: &self.globs, listings: &self.archives }),
         };
         let art = foldertree::fill_with(
             &mut self.tree,
@@ -474,10 +452,7 @@ impl Explorer {
             let paths = vec![dir];
             self.spawn_read(ctx, move || crate::extracting::zip_target(&paths))
         });
-        self.node_reads = Some(NodeMenuReads {
-            zip,
-            compress: None,
-        });
+        self.node_reads = Some(NodeMenuReads { zip, compress: None });
         let (menu, waits) = self.node_menu(ctx);
         self.popup = Some(Popup::new(at, menu, ctx, by_keyboard).waiting(waits));
         if let Some(p) = self.popup.as_mut() {
@@ -558,10 +533,8 @@ impl Explorer {
             return None;
         };
         let mounted = self.drive_mounts.contains(at);
-        (mounted || self.unmounted_at(place).is_some()).then(|| menus::DriveRows {
-            disk_usage: mounted,
-            eject: self.leaves_as_share(at),
-        })
+        (mounted || self.unmounted_at(place).is_some())
+            .then(|| menus::DriveRows { disk_usage: mounted, eject: self.leaves_as_share(at) })
     }
 
     /// `None` for a node that is no drive.
@@ -600,10 +573,9 @@ impl Explorer {
                 self.menu_paste = Some(PasteTo::Folder(dir));
                 self.begin_paste_on_item()
             }
-            Verb::CopyAsPath => Reply {
-                copy: Some(reprisefs::ops::shell_paths([dir.as_path()])),
-                ..Reply::none()
-            },
+            Verb::CopyAsPath => {
+                Reply { copy: Some(reprisefs::ops::shell_paths([dir.as_path()])), ..Reply::none() }
+            }
             Verb::CreateShortcut => match dir.parent().map(Path::to_path_buf) {
                 Some(parent) => {
                     let shortcut = |_: &Path| Some(DropOp::Shortcut);
@@ -640,10 +612,7 @@ impl Explorer {
     pub(crate) fn subject_node(&self) -> Option<Vec<usize>> {
         let (subject, at) = self.node_subject.as_ref()?;
         let stands = |p: &&Vec<usize>| self.place_of(p).as_ref() == Some(subject);
-        match Some(at)
-            .filter(stands)
-            .or(self.tree.selected.as_ref().filter(stands))
-        {
+        match Some(at).filter(stands).or(self.tree.selected.as_ref().filter(stands)) {
             Some(path) => Some(path.clone()),
             None => foldertree::landing(&self.tree, &self.tree_places, subject, at),
         }
@@ -783,10 +752,7 @@ impl Explorer {
             shares: &self.shares.shares,
             drive_mounts: &self.drive_mounts,
             portable: &self.portable,
-            archives: Some(foldertree::Archives {
-                globs: &self.globs,
-                listings: &self.archives,
-            }),
+            archives: Some(foldertree::Archives { globs: &self.globs, listings: &self.archives }),
         };
         let (tree, places, icons) = (&mut self.tree, &mut self.tree_places, &mut ctx.icons);
         let (filled, unread) = foldertree::follow_read(tree, places, place, &inp, icons, read);
@@ -840,13 +806,7 @@ impl Explorer {
     pub(crate) fn tree_layout(&self, ctx: &Ctx) -> Option<treeview::Layout> {
         let frame = self.layout(ctx).tree?;
         let px = ctx.theme.fonts.size_px;
-        Some(treeview::layout(
-            &self.tree,
-            &ctx.text,
-            px,
-            frame,
-            &ctx.theme.controls(),
-        ))
+        Some(treeview::layout(&self.tree, &ctx.text, px, frame, &ctx.theme.controls()))
     }
 
     pub(crate) fn tree_into_view(&mut self, ctx: &Ctx) {

@@ -11,9 +11,7 @@ use reprisekit::tr;
 use std::collections::HashSet;
 
 fn columns(cols: &[(Label, i32)]) -> Vec<Column> {
-    cols.iter()
-        .map(|(title, w)| Column::new(&title(), *w))
-        .collect()
+    cols.iter().map(|(title, w)| Column::new(&title(), *w)).collect()
 }
 
 fn keep_in_rows<R: Rows>(lv: &mut ListView<R>) {
@@ -65,11 +63,7 @@ pub fn fill_list(
 }
 
 pub fn new_shortcut_list() -> ListView<IconRows> {
-    ListView {
-        columns: columns(&SHORTCUT_COLUMNS),
-        inactive: true,
-        ..ListView::default()
-    }
+    ListView { columns: columns(&SHORTCUT_COLUMNS), inactive: true, ..ListView::default() }
 }
 
 /// The list that scrolls grows no horizontal bar.
@@ -89,10 +83,7 @@ pub fn fill_shortcuts(
     held: &[Shortcut],
     name: &dyn Fn(&str) -> String,
 ) {
-    let row = |keys: String, what: String| Row {
-        icon: None,
-        cells: vec![keys, what],
-    };
+    let row = |keys: String, what: String| Row { icon: None, cells: vec![keys, what] };
     let taken = |keys: &str, what: String| {
         let by = Chord::parse(keys).and_then(|chord| {
             (held.iter()).find(|h| Chord::parse(&h.keys).is_some_and(|c| c.same(&chord)))
@@ -117,27 +108,16 @@ pub fn fill_shortcuts(
         } else {
             crate::model::chord_text(&p.keys)
         };
-        row(
-            keys,
-            taken(&p.keys, crate::model::program_text(p, &name(&p.app))),
-        )
+        row(keys, taken(&p.keys, crate::model::program_text(p, &name(&p.app))))
     });
-    let denied = (s.denied.iter()).map(|app| {
-        row(
-            String::new(),
-            tr!("pages-lists-not-allowed", name = name(app)),
-        )
-    });
+    let denied = (s.denied.iter())
+        .map(|app| row(String::new(), tr!("pages-lists-not-allowed", name = name(app))));
     lv.rows = binds.chain(programs).chain(denied).collect();
     keep_in_rows(lv);
 }
 
 pub fn new_permission_list() -> ListView<IconRows> {
-    ListView {
-        columns: columns(&PERMISSION_COLUMNS),
-        inactive: true,
-        ..ListView::default()
-    }
+    ListView { columns: columns(&PERMISSION_COLUMNS), inactive: true, ..ListView::default() }
 }
 
 pub fn fit_permission_columns(
@@ -156,11 +136,7 @@ pub fn fill_permissions(lv: &mut ListView<IconRows>, answers: &[(String, String,
             cells: vec![
                 name.clone(),
                 what.clone(),
-                if *allow {
-                    tr!("pages-lists-allowed")
-                } else {
-                    tr!("pages-lists-denied")
-                },
+                if *allow { tr!("pages-lists-allowed") } else { tr!("pages-lists-denied") },
             ],
         })
         .collect();

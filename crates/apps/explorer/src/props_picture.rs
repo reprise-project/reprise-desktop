@@ -35,9 +35,7 @@ type OwnIcon = (Picture, Canvas);
 impl PicturePick {
     /// The picture picked here that `Icon=` names by `icon`, for the write that keeps it.
     pub(crate) fn own_icon(&self, icon: Option<&str>) -> Option<Picture> {
-        (self.icons.iter())
-            .find(|p| Some(p.icon()) == icon)
-            .cloned()
+        (self.icons.iter()).find(|p| Some(p.icon()) == icon).cloned()
     }
 }
 
@@ -77,13 +75,8 @@ pub(crate) fn load_picture(p: &mut Props, picture: Option<PathBuf>, ctx: &Ctx) {
 }
 
 fn filters() -> Vec<String> {
-    let globs: Vec<String> = (repriseapp::decode::EXTS.iter())
-        .map(|e| format!("*.{e}"))
-        .collect();
-    vec![
-        tr!("props-picture-all-pictures", globs = globs.join(";")),
-        tr!("props-picture-all-files"),
-    ]
+    let globs: Vec<String> = (repriseapp::decode::EXTS.iter()).map(|e| format!("*.{e}")).collect();
+    vec![tr!("props-picture-all-pictures", globs = globs.join(";")), tr!("props-picture-all-files")]
 }
 
 impl Explorer {
@@ -164,13 +157,9 @@ impl Explorer {
     pub(crate) fn draw_picture_browse(&self, c: &mut Canvas) {
         if let Some(b) = self.picture_browse() {
             let (w, h) = b.dlg.client();
-            let paint = Paint {
-                s: 1,
-                ..self.forms.paint()
-            };
+            let paint = Paint { s: 1, ..self.forms.paint() };
             let px = self.forms.fonts.size_px;
-            b.dlg
-                .draw(c, &self.dialog_text, &paint, Rect::new(0, 0, w, h), px);
+            b.dlg.draw(c, &self.dialog_text, &paint, Rect::new(0, 0, w, h), px);
         }
     }
 
@@ -178,8 +167,7 @@ impl Explorer {
         if let Some(b) = self.picture_browse() {
             let (w, h) = b.dlg.client();
             let at = Rect::new(0, 0, w, h);
-            b.dlg
-                .access(tree, at, &self.dialog_text, self.forms.fonts.size_px);
+            b.dlg.access(tree, at, &self.dialog_text, self.forms.fonts.size_px);
         }
     }
 
@@ -242,10 +230,7 @@ impl Explorer {
         p.picks.picture.job = None;
         p.picks.picture.canvas = landed;
         crate::props_host::wear_picks(p, ctx);
-        Some(Reply {
-            redraw_wins: vec![PROPS],
-            ..Reply::none()
-        })
+        Some(Reply { redraw_wins: vec![PROPS], ..Reply::none() })
     }
 }
 

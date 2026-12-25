@@ -79,10 +79,7 @@ fn keyboard_window(h: &Harness) -> Option<WindowId> {
 
 fn assert_lock_mode_over(h: &Harness) {
     assert!(!remote_side(&h.state), "lock mode ends");
-    assert!(
-        crate::virtualout::remote_outputs(&h.state).is_empty(),
-        "the remote screens go"
-    );
+    assert!(crate::virtualout::remote_outputs(&h.state).is_empty(), "the remote screens go");
 }
 
 #[test]
@@ -97,10 +94,7 @@ fn a_console_unlock_mid_drag_cancels_it_and_returns_the_windows() {
     h.remote_key(A, true);
     let w = h.state.win(t.id).unwrap();
     let (cap, wx, wy) = (w.geom.caption, w.x, w.y);
-    let (cx, cy) = (
-        f64::from(wx + cap.x + cap.width / 2),
-        f64::from(wy + cap.y + cap.height / 2),
-    );
+    let (cx, cy) = (f64::from(wx + cap.x + cap.width / 2), f64::from(wy + cap.y + cap.height / 2));
     h.remote_pointer_to(cx, cy);
     h.from(InputSource::Remote, |s| {
         s.handle_button(BTN_LEFT, ButtonState::Pressed, InputTime::now())
@@ -115,10 +109,7 @@ fn a_console_unlock_mid_drag_cancels_it_and_returns_the_windows() {
     assert!(!h.state.console_locked());
     assert_lock_mode_over(&h);
     assert_eq!(ended(&lock), [Reason::ConsoleUnlocked as u32]);
-    assert!(
-        matches!(h.state.interaction, Interaction::Idle),
-        "the move is cancelled"
-    );
+    assert!(matches!(h.state.interaction, Interaction::Idle), "the move is cancelled");
     assert!(on_edp(&h, t.id), "the window is back on eDP-1");
     assert_eq!(keys_heard(&c), [(A, false)], "the remote's key is released");
     let keyboard = h.state.seat.get_keyboard().unwrap();
@@ -206,10 +197,7 @@ fn the_computers_input_stays_off_clients_in_lock_mode_even_with_the_console_unlo
     // Breaks "lock mode means the console is locked" on purpose: each gate checks the source.
     h.state.lock.console = None;
     h.from(InputSource::Physical, |s| {
-        assert!(
-            s.console_holds_input(),
-            "the console keeps the computer's input"
-        );
+        assert!(s.console_holds_input(), "the console keeps the computer's input");
         assert!(!s.clients_may_have_touch(), "no finger reaches a client");
         assert!(!s.clients_may_have_tool(), "no pen reaches a client");
         s.pad_action(&Action::Desktop(Step::Next));
@@ -217,10 +205,7 @@ fn the_computers_input_stays_off_clients_in_lock_mode_even_with_the_console_unlo
     assert_eq!(h.state.desktops.current, 0, "a pad action runs nothing");
     h.from(InputSource::Remote, |s| {
         assert!(!s.console_holds_input());
-        assert!(
-            s.clients_may_have_touch(),
-            "the remote's fingers reach clients"
-        );
+        assert!(s.clients_may_have_touch(), "the remote's fingers reach clients");
     });
 }
 
@@ -239,11 +224,7 @@ fn keys_held_at_the_computer_across_a_console_unlock_reach_no_client() {
     h.key(SHIFT, false);
     tap(&mut h, &[A]);
     h.roundtrip(&mut c);
-    assert_eq!(
-        keys_heard(&c),
-        [(A, true), (A, false)],
-        "no stray Shift release"
-    );
+    assert_eq!(keys_heard(&c), [(A, true), (A, false)], "no stray Shift release");
     assert!(
         !(c.side.key_log.iter()).any(|k| matches!(k, KeyHeard::Mods(m) if m & 1 != 0)),
         "no Shift is stuck: {:?}",
@@ -269,9 +250,7 @@ fn a_key_held_through_a_console_unlock_is_not_reported_at_its_release() {
     assert!(!remote_side(&h.state), "the password ends lock mode");
     h.key(last, false);
     tap(&mut h, &[A]);
-    let heard: Vec<_> = (reports.try_iter())
-        .map(|r| (r.key.keycode - 8, r.key.pressed))
-        .collect();
+    let heard: Vec<_> = (reports.try_iter()).map(|r| (r.key.keycode - 8, r.key.pressed)).collect();
     assert_eq!(heard, [(A, true), (A, false)], "only the key after unlock");
 }
 
@@ -287,11 +266,7 @@ fn a_console_unlock_focuses_the_window_the_remote_side_was_using() {
     h.remote_click(x, y);
     assert_eq!(keyboard_window(&h), Some(b.id));
     unlock_at_the_computer(&mut h);
-    assert_eq!(
-        keyboard_window(&h),
-        Some(b.id),
-        "not the window from before lock mode"
-    );
+    assert_eq!(keyboard_window(&h), Some(b.id), "not the window from before lock mode");
     assert_eq!(h.state.focused, Some(b.id));
 }
 
@@ -445,10 +420,7 @@ fn a_console_unlock_cuts_every_remote_desktop_session_off() {
     h.state.keys_key(keys, SHIFT, true);
     unlock_at_the_computer(&mut h);
     assert_lock_mode_over(&h);
-    assert!(
-        h.state.inputproto.eis.get(peer.id).is_none(),
-        "the session's EIS client is gone"
-    );
+    assert!(h.state.inputproto.eis.get(peer.id).is_none(), "the session's EIS client is gone");
     h.ei_hear(&mut peer);
     assert!(
         (peer.heard.iter()).any(|e| matches!(e, EiEvent::Disconnected(_))),
@@ -485,22 +457,13 @@ fn a_sender_asked_for_before_the_portal_heard_the_console_unlock_is_refused() {
     assert!(h.state.inputproto.eis.is_empty(), "no sender is made");
     // A child another test forks may hold the compositor's end until it execs.
     let ceiling = std::time::Duration::from_secs(10);
-    theirs
-        .set_read_timeout(Some(ceiling))
-        .expect("read timeout");
-    assert_eq!(
-        theirs.read(&mut [0; 64]).ok(),
-        Some(0),
-        "the libei client's socket is closed"
-    );
+    theirs.set_read_timeout(Some(ceiling)).expect("read timeout");
+    assert_eq!(theirs.read(&mut [0; 64]).ok(), Some(0), "the libei client's socket is closed");
     lock.object.destroy();
     h.roundtrip(&mut portal);
     let _theirs = portal.connect_eis(Kind::RemoteSession, DEVICE_KEYBOARD | DEVICE_POINTER);
     h.roundtrip(&mut portal);
-    assert!(
-        !h.state.inputproto.eis.is_empty(),
-        "a sender asked for after the object went is made"
-    );
+    assert!(!h.state.inputproto.eis.is_empty(), "a sender asked for after the object went is made");
 }
 
 #[test]
@@ -515,19 +478,13 @@ fn a_locker_taking_the_lock_mid_run_cuts_every_sender_off() {
     h.roundtrip(&mut portal);
     assert_lock_mode_over(&h);
     assert_eq!(ended(&lock), [Reason::Replaced as u32]);
-    assert!(
-        h.state.inputproto.eis.get(peer.id).is_none(),
-        "the session's EIS client is gone"
-    );
+    assert!(h.state.inputproto.eis.get(peer.id).is_none(), "the session's EIS client is gone");
     h.ei_hear(&mut peer);
     assert!(
         (peer.heard.iter()).any(|e| matches!(e, EiEvent::Disconnected(_))),
         "the session hears it is disconnected"
     );
-    assert!(
-        !h.state.inputproto.keys.exists(keys),
-        "the keys object is revoked"
-    );
+    assert!(!h.state.inputproto.keys.exists(keys), "the keys object is revoked");
 }
 
 #[test]
@@ -544,14 +501,8 @@ fn a_console_unlock_cuts_a_permitted_remote_desktop_session_off() {
     let capture = h.ei_keyboard(Kind::Receiver);
     unlock_at_the_computer(&mut h);
     assert_lock_mode_over(&h);
-    assert!(
-        h.state.inputproto.eis.get(peer.id).is_none(),
-        "the sender is gone"
-    );
-    assert!(
-        h.state.inputproto.eis.get(capture.id).is_some(),
-        "the input capture receiver stays"
-    );
+    assert!(h.state.inputproto.eis.get(peer.id).is_none(), "the sender is gone");
+    assert!(h.state.inputproto.eis.get(capture.id).is_some(), "the input capture receiver stays");
     h.ei_hear(&mut peer);
     assert!(
         (peer.heard.iter()).any(|e| matches!(e, EiEvent::Disconnected(_))),
@@ -564,16 +515,8 @@ fn a_console_unlock_cuts_a_permitted_remote_desktop_session_off() {
     let (x, y) = centre(&h, t.id);
     ei_type_and_click(&mut h, &peer, x as f32, y as f32);
     h.roundtrip(&mut c);
-    assert_eq!(
-        keys_heard(&c),
-        [],
-        "no key from the sender reaches the window"
-    );
-    assert_eq!(
-        c.side.buttons,
-        [],
-        "no click from the sender reaches the window"
-    );
+    assert_eq!(keys_heard(&c), [], "no key from the sender reaches the window");
+    assert_eq!(c.side.buttons, [], "no click from the sender reaches the window");
     assert_eq!(h.state.pointer_location(), pointer, "the pointer stays put");
 }
 
@@ -632,12 +575,7 @@ fn a_session_that_lost_its_seat_takes_a_client_in_lock_mode_and_brings_its_windo
     let edp = h.state.first_output().expect("eDP-1");
     let home_area = h.state.usable_area(Some(&edp));
     let mut c = h.connect();
-    let t = h.map_toplevel(
-        &mut c,
-        "test.app",
-        home_area.width / 2,
-        home_area.height / 2,
-    );
+    let t = h.map_toplevel(&mut c, "test.app", home_area.width / 2, home_area.height / 2);
     let (x, y) = (home_area.width / 4, home_area.height / 4);
     h.state.move_to(t.id, home_area.x + x, home_area.y + y);
     h.roundtrip(&mut c);
@@ -651,10 +589,7 @@ fn a_session_that_lost_its_seat_takes_a_client_in_lock_mode_and_brings_its_windo
     lock.set_layout(&[(0, 0, 1600, 900, 100)]);
     h.roundtrip(&mut portal);
     h.roundtrip(&mut c);
-    assert!(
-        remote_side(&h.state),
-        "the client takes the session in lock mode"
-    );
+    assert!(remote_side(&h.state), "the client takes the session in lock mode");
     assert!(h.state.console_locked(), "the console stays locked");
     let remote = crate::virtualout::remote_outputs(&h.state);
     let want = rel.at(h.state.usable_area(remote.first()));
@@ -663,11 +598,7 @@ fn a_session_that_lost_its_seat_takes_a_client_in_lock_mode_and_brings_its_windo
         (got.x - want.x).abs() <= 1 && (got.y - want.y).abs() <= 1,
         "{got:?} is at {want:?}'s place on the Remote output"
     );
-    assert_eq!(
-        (got.width, got.height),
-        (home.width, home.height),
-        "the size stays"
-    );
+    assert_eq!((got.width, got.height), (home.width, home.height), "the size stays");
 
     crate::power::report(&mut h.state, crate::power::Report::Unlock);
     crate::backend::activate_session(&mut h.state);

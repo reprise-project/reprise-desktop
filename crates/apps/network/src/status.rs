@@ -75,10 +75,7 @@ pub struct Status {
 impl Status {
     pub fn new(d: &nm::Device, interface: Interface) -> Status {
         let wifi = d.kind == nm::Kind::Wifi;
-        let pages = vec![
-            general_page(wifi).set_in(DialogFont::ShellDlg),
-            support_page(),
-        ];
+        let pages = vec![general_page(wifi).set_in(DialogFont::ShellDlg), support_page()];
         let mut s = Status {
             sheet: propsheet::close_only(&tabs().each_ref().map(String::as_str), pages, CLIENT),
             device_path: d.path.clone(),
@@ -132,11 +129,7 @@ impl Status {
             }
         }
         let (addr, mask, gateway) = match &d.ip4 {
-            Some(ip) => (
-                ip.addr.clone(),
-                nm::subnet_mask(ip.prefix),
-                ip.gateway.clone(),
-            ),
+            Some(ip) => (ip.addr.clone(), nm::subnet_mask(ip.prefix), ip.gateway.clone()),
             None => (String::new(), String::new(), String::new()),
         };
         let p = &mut self.sheet.pages[TAB_SUPPORT];
@@ -195,19 +188,12 @@ pub fn tcp_ip_profile(d: &nm::Device) -> Option<(&nm::Profile, &nm::ProfileIp4)>
 
 /// `icon`, with the padlock when `vpn`, as interface `i` draws it in the notification area.
 pub fn net_picture(i: Interface, icon: NetIcon, vpn: bool, px: i32) -> Canvas {
-    let art = TrayArt::Net {
-        icon,
-        vpn,
-        limited: false,
-    };
+    let art = TrayArt::Net { icon, vpn, limited: false };
     interfaces::tray_art(i, art, px)
 }
 
 fn pictures(i: Interface, icon: NetIcon) -> (Canvas, Canvas) {
-    (
-        net_picture(i, icon, false, 32),
-        net_picture(i, icon, false, 64),
-    )
+    (net_picture(i, icon, false, 32), net_picture(i, icon, false, 64))
 }
 
 pub fn device_icon(d: &nm::Device) -> NetIcon {
@@ -224,19 +210,12 @@ pub fn device_icon(d: &nm::Device) -> NetIcon {
 }
 
 pub fn duration_text(since: Option<Instant>, now: Instant) -> String {
-    since
-        .map(|t| elapsed_text(now.saturating_duration_since(t).as_secs()))
-        .unwrap_or_default()
+    since.map(|t| elapsed_text(now.saturating_duration_since(t).as_secs())).unwrap_or_default()
 }
 
 pub fn elapsed_text(secs: u64) -> String {
     let (days, rest) = (secs / 86_400, secs % 86_400);
-    let hms = format!(
-        "{:02}:{:02}:{:02}",
-        rest / 3600,
-        (rest % 3600) / 60,
-        rest % 60
-    );
+    let hms = format!("{:02}:{:02}:{:02}", rest / 3600, (rest % 3600) / 60, rest % 60);
     match days {
         0 => hms,
         d => tr!("status-elapsed-days", days = d, time = hms),
@@ -295,23 +274,14 @@ fn general_page(wifi: bool) -> Form {
             Item::value_at(vid, VALUE_X, ROWS[i], VALUE_W, ""),
         ]
     };
-    let mut items = vec![Item::group(
-        "conn_g",
-        Rect::new(GX, GY, GW, 135),
-        &tr!("status-connection"),
-    )];
+    let mut items =
+        vec![Item::group("conn_g", Rect::new(GX, GY, GW, 135), &tr!("status-connection"))];
     let [status_l, status] = row(0, "status_l", "status", &tr!("status-status"));
     items.extend([status_l, status.live()]);
     items.extend(row(1, "duration_l", "duration", &tr!("status-duration")));
     items.extend(row(2, "speed_l", "speed", &tr!("status-speed")));
     if wifi {
-        items.push(Item::label_at(
-            "signal_l",
-            ROW_X,
-            ROWS[3],
-            LABEL_W,
-            &tr!("status-signal"),
-        ));
+        items.push(Item::label_at("signal_l", ROW_X, ROWS[3], LABEL_W, &tr!("status-signal")));
         items.push(Item::picture(
             "signal",
             Rect::new(
@@ -325,32 +295,18 @@ fn general_page(wifi: bool) -> Form {
         items.push(Item::value_at("hotspot", VALUE_X, ROWS[3], VALUE_W, ""));
     }
     items.extend([
-        Item::group(
-            "activity_g",
-            Rect::new(GX, 195, GW, 135),
-            &tr!("status-activity"),
-        ),
+        Item::group("activity_g", Rect::new(GX, 195, GW, 135), &tr!("status-activity")),
         Item::value_at("sent_l", 93, 222, 60, &tr!("status-sent")),
         Item::label_at("received_l", 279, 222, 62, &tr!("status-received")),
         Item::picture("activity_icon", Rect::new(PIC.0, PIC.1, 32, 32), None),
-        Item::rule(
-            "divider",
-            Rect::new(DIVIDER.0, DIVIDER.1, DIVIDER.2, DIVIDER.3),
-        ),
+        Item::rule("divider", Rect::new(DIVIDER.0, DIVIDER.1, DIVIDER.2, DIVIDER.3)),
         Item::label_at("bytes_l", ROW_X, 269, 60, &tr!("status-bytes")),
         Item::value_at("sent", 103, 269, 80, ""),
         Item::value_at("received", 246, 269, 80, ""),
         Item::label_at("rate_l", ROW_X, 291, 64, &tr!("status-per-second")),
         Item::value_at("rate_sent", 103, 291, 80, ""),
         Item::value_at("rate_received", 246, 291, 80, ""),
-        Item::button_at(
-            "properties",
-            GX,
-            BTN_Y,
-            75,
-            &tr!("status-properties"),
-            false,
-        ),
+        Item::button_at("properties", GX, BTN_Y, 75, &tr!("status-properties"), false),
         Item::button_at("disable", 100, BTN_Y, BTN_W, &tr!("status-disable"), true),
     ]);
     if wifi {
@@ -374,19 +330,10 @@ fn support_page() -> Form {
         ]
     };
     let mut items = vec![
-        Item::group(
-            "status_g",
-            Rect::new(GX, GY, GW, 150),
-            &tr!("status-connection-status"),
-        ),
+        Item::group("status_g", Rect::new(GX, GY, GW, 150), &tr!("status-connection-status")),
         Item::picture("conn_icon", Rect::new(GX + 12, 64, 32, 32), None),
     ];
-    items.extend(row(
-        0,
-        "address_type_l",
-        "address_type",
-        &tr!("status-address-type"),
-    ));
+    items.extend(row(0, "address_type_l", "address_type", &tr!("status-address-type")));
     items.extend(row(1, "ip_l", "ip", &tr!("status-ip")));
     items.extend(row(2, "mask_l", "mask", &tr!("status-mask")));
     items.extend(row(3, "gateway_l", "gateway", &tr!("status-gateway")));
@@ -450,11 +397,7 @@ mod tests {
     }
 
     fn hotspot() -> nm::Device {
-        nm::Device {
-            hotspot: Some("Desk".into()),
-            hotspot_clients: Some(2),
-            ..wireless()
-        }
+        nm::Device { hotspot: Some("Desk".into()), hotspot_clients: Some(2), ..wireless() }
     }
 
     fn text(page: &Form, id: &str) -> String {
@@ -485,21 +428,17 @@ mod tests {
     #[test]
     fn the_status_window_without_tahoma_fits_the_text_it_fits_with_tahoma() {
         let found = reprisekit::interfaces::sheets_unfit_without_tahoma(|_| {
-            [
-                ("wired", wired()),
-                ("wireless", wireless()),
-                ("hotspot", hotspot()),
-            ]
-            .into_iter()
-            .map(|(kind, d)| {
-                let mut s = Status::new(&d, Interface::Classic);
-                let t = Instant::now();
-                let c = |n| Counters { rx: n, tx: n / 3 };
-                s.counters(t, c(1_888_391_552));
-                s.counters(t + std::time::Duration::from_secs(1), c(1_999_391_552));
-                (kind.to_string(), s.sheet)
-            })
-            .collect()
+            [("wired", wired()), ("wireless", wireless()), ("hotspot", hotspot())]
+                .into_iter()
+                .map(|(kind, d)| {
+                    let mut s = Status::new(&d, Interface::Classic);
+                    let t = Instant::now();
+                    let c = |n| Counters { rx: n, tx: n / 3 };
+                    s.counters(t, c(1_888_391_552));
+                    s.counters(t + std::time::Duration::from_secs(1), c(1_999_391_552));
+                    (kind.to_string(), s.sheet)
+                })
+                .collect()
         });
         let path = reprisekit::crate_dir!().join("tests/pins/text_fit_without_tahoma.txt");
         reprisekit::pins::check_list(&path, &found, "lines DejaVu Sans cuts and Tahoma does not");
@@ -508,22 +447,14 @@ mod tests {
     #[test]
     fn the_status_pages_fit_their_text() {
         let over = reprisekit::interfaces::form_overflows(|_, _, _| {
-            [
-                ("wired", wired()),
-                ("wireless", wireless()),
-                ("hotspot", hotspot()),
-            ]
-            .into_iter()
-            .flat_map(|(kind, d)| {
-                let s = Status::new(&d, Interface::Classic).sheet;
-                let tabs = s
-                    .tabs
-                    .labels
-                    .into_iter()
-                    .map(move |t| format!("{kind} {t}"));
-                tabs.zip(s.pages)
-            })
-            .collect()
+            [("wired", wired()), ("wireless", wireless()), ("hotspot", hotspot())]
+                .into_iter()
+                .flat_map(|(kind, d)| {
+                    let s = Status::new(&d, Interface::Classic).sheet;
+                    let tabs = s.tabs.labels.into_iter().map(move |t| format!("{kind} {t}"));
+                    tabs.zip(s.pages)
+                })
+                .collect()
         });
         assert!(over.is_empty(), "{}", over.join("\n"));
     }
@@ -536,10 +467,7 @@ mod tests {
         assert_eq!(elapsed_text(0), "00:00:00");
         assert_eq!(elapsed_text(45), "00:00:45");
         assert_eq!(elapsed_text(12 * 3600 + 34 * 60 + 56), "12:34:56");
-        assert_eq!(
-            elapsed_text(6 * 86400 + 23 * 3600 + 25 * 60 + 34),
-            "6 days 23:25:34"
-        );
+        assert_eq!(elapsed_text(6 * 86400 + 23 * 3600 + 25 * 60 + 34), "6 days 23:25:34");
         assert_eq!(elapsed_text(86400 + 61), "1 day 00:01:01");
     }
 
@@ -551,11 +479,7 @@ mod tests {
         assert_eq!(status_word(&d), "Acquiring network address");
         d.state = nm::State::Failed;
         assert_eq!(status_word(&d), "Limited or no connectivity");
-        for s in [
-            nm::State::Disconnected,
-            nm::State::Unavailable,
-            nm::State::Unmanaged,
-        ] {
+        for s in [nm::State::Disconnected, nm::State::Unavailable, nm::State::Unmanaged] {
             d.state = s;
             assert_eq!(status_word(&d), "Not connected", "{s:?}");
         }
@@ -574,10 +498,7 @@ mod tests {
     fn address_type_reads_dhcp() {
         let d = wired();
         assert_eq!(address_type(&d.ip4), "Assigned by DHCP");
-        let manual = Some(nm::Ip4 {
-            dhcp: false,
-            ..d.ip4.clone().unwrap()
-        });
+        let manual = Some(nm::Ip4 { dhcp: false, ..d.ip4.clone().unwrap() });
         assert_eq!(address_type(&manual), "Manually Configured");
         assert_eq!(address_type(&None), "");
     }
@@ -588,11 +509,7 @@ mod tests {
         let p = &s.sheet.pages[TAB_GENERAL];
         assert_eq!(rect(p, "conn_g"), Rect::new(21, 47, 320, 135));
         assert_eq!(rect(p, "activity_g"), Rect::new(21, 195, 320, 135));
-        for (l, v) in [
-            ("status_l", "status"),
-            ("duration_l", "duration"),
-            ("speed_l", "speed"),
-        ] {
+        for (l, v) in [("status_l", "status"), ("duration_l", "duration"), ("speed_l", "speed")] {
             assert!(rect(p, v).x > rect(p, l).right(), "{v} right of {l}");
             assert_eq!(rect(p, v).right(), 326, "{v} ends on x 326");
             assert_eq!(rect(p, v).y, rect(p, l).y, "{v} shares {l}'s row");
@@ -672,19 +589,11 @@ mod tests {
         let after = picture_of(&s.sheet.pages[TAB_SUPPORT], "conn_icon");
         assert_ne!(before, after, "the icon follows the state");
         let art = |px| {
-            let art = TrayArt::Net {
-                icon: NetIcon::WiredUnplugged,
-                vpn: false,
-                limited: false,
-            };
+            let art = TrayArt::Net { icon: NetIcon::WiredUnplugged, vpn: false, limited: false };
             Some(interfaces::tray_art(Interface::Classic, art, px))
         };
         assert_eq!(Some(after), art(32));
-        let sharp = match &s.sheet.pages[TAB_SUPPORT]
-            .item("conn_icon")
-            .unwrap()
-            .control
-        {
+        let sharp = match &s.sheet.pages[TAB_SUPPORT].item("conn_icon").unwrap().control {
             Control::Picture { sharp, .. } => sharp.clone(),
             other => panic!("conn_icon is {other:?}"),
         };
@@ -694,11 +603,7 @@ mod tests {
     #[test]
     fn under_glass_the_pictures_are_the_notification_areas() {
         let glass = |icon| {
-            let art = TrayArt::Net {
-                icon,
-                vpn: false,
-                limited: false,
-            };
+            let art = TrayArt::Net { icon, vpn: false, limited: false };
             let at = |px| Some(interfaces::tray_art(Interface::Glass, art, px));
             (at(32), at(64))
         };
@@ -717,10 +622,7 @@ mod tests {
             glass(NetIcon::WiredUnplugged),
             "the device's state at 32 px and for scale 2"
         );
-        assert_eq!(
-            sharp(&s.sheet.pages[TAB_GENERAL], "activity_icon"),
-            glass(NetIcon::Wired)
-        );
+        assert_eq!(sharp(&s.sheet.pages[TAB_GENERAL], "activity_icon"), glass(NetIcon::Wired));
         s.follow_interface(Interface::Classic, &wired());
         assert_eq!(sharp(&s.sheet.pages[TAB_SUPPORT], "conn_icon"), classic);
     }
@@ -736,10 +638,7 @@ mod tests {
         assert_eq!(text(p, "ip"), "192.168.1.241");
         assert_eq!(text(p, "mask"), "255.255.255.0");
         assert_eq!(text(p, "gateway"), "192.168.1.1");
-        assert_eq!(
-            note_lines(p)[0],
-            "Reprise did not detect problems with this"
-        );
+        assert_eq!(note_lines(p)[0], "Reprise did not detect problems with this");
 
         let mut d = wired();
         d.state = nm::State::Disconnected;
@@ -775,23 +674,13 @@ mod tests {
         let mut s = Status::new(&wired(), Interface::Classic);
         let g = &s.sheet.pages[TAB_GENERAL];
         assert_eq!(text(g, "received"), "", "nothing read yet");
-        s.counters(
-            Instant::now(),
-            Counters {
-                rx: 1234,
-                tx: 394_394,
-            },
-        );
+        s.counters(Instant::now(), Counters { rx: 1234, tx: 394_394 });
         let g = &s.sheet.pages[TAB_GENERAL];
         assert_eq!(text(g, "received"), "1,234");
         assert_eq!(text(g, "sent"), "394,394");
         s.refresh(&wired());
         let g = &s.sheet.pages[TAB_GENERAL];
-        assert_eq!(
-            text(g, "received"),
-            "1,234",
-            "a snapshot leaves the counters"
-        );
+        assert_eq!(text(g, "received"), "1,234", "a snapshot leaves the counters");
     }
 
     #[test]
@@ -830,13 +719,7 @@ mod tests {
         let g = &s.sheet.pages[TAB_GENERAL];
         assert_eq!(text(g, "rate_received"), "");
         let later = t + std::time::Duration::from_secs(1);
-        s.counters(
-            later,
-            Counters {
-                rx: 2_400_000,
-                tx: 120_000,
-            },
-        );
+        s.counters(later, Counters { rx: 2_400_000, tx: 120_000 });
         let g = &s.sheet.pages[TAB_GENERAL];
         assert_eq!(text(g, "rate_received"), "2.4 MB/s");
         assert_eq!(text(g, "rate_sent"), "120 KB/s");
@@ -888,60 +771,38 @@ mod tests {
         for (d, want, why) in [
             (wired(), false, "no profile"),
             (
-                nm::Device {
-                    profile: Some(profile(false, dhcp.clone())),
-                    ..wired()
-                },
+                nm::Device { profile: Some(profile(false, dhcp.clone())), ..wired() },
                 true,
                 "a saved DHCP profile",
             ),
             (
-                nm::Device {
-                    profile: Some(profile(true, dhcp.clone())),
-                    ..wired()
-                },
+                nm::Device { profile: Some(profile(true, dhcp.clone())), ..wired() },
                 false,
                 "a profile held in memory",
             ),
             (
-                nm::Device {
-                    profile: Some(profile(false, None)),
-                    ..wired()
-                },
+                nm::Device { profile: Some(profile(false, None)), ..wired() },
                 false,
                 "a method the sheet does not edit",
             ),
             (
-                nm::Device {
-                    profile: Some(profile(false, dhcp.clone())),
-                    ..wireless()
-                },
+                nm::Device { profile: Some(profile(false, dhcp.clone())), ..wireless() },
                 false,
                 "a radio's row profile",
             ),
             (
-                nm::Device {
-                    active_wifi: Some(profile(false, dhcp.clone())),
-                    ..wireless()
-                },
+                nm::Device { active_wifi: Some(profile(false, dhcp.clone())), ..wireless() },
                 true,
                 "the profile a radio runs",
             ),
             (
-                nm::Device {
-                    active_wifi: Some(profile(true, dhcp.clone())),
-                    ..wireless()
-                },
+                nm::Device { active_wifi: Some(profile(true, dhcp.clone())), ..wireless() },
                 false,
                 "a radio's profile held in memory",
             ),
         ] {
             let s = Status::new(&d, Interface::Classic);
-            assert_eq!(
-                live(&s.sheet.pages[TAB_GENERAL], "properties"),
-                want,
-                "{why}"
-            );
+            assert_eq!(live(&s.sheet.pages[TAB_GENERAL], "properties"), want, "{why}");
         }
     }
 
@@ -958,10 +819,7 @@ mod tests {
     fn the_buttons_become_outcomes() {
         let mut s = Status::new(&wireless(), Interface::Classic);
         let press = |s: &mut Status, id| {
-            s.event(propsheet::Event::Page(
-                s.sheet.tabs.open,
-                form::Event::Pressed(id),
-            ))
+            s.event(propsheet::Event::Page(s.sheet.tabs.open, form::Event::Pressed(id)))
         };
         assert_eq!(press(&mut s, "disable"), Outcome::Disable);
         assert_eq!(press(&mut s, "view_wireless"), Outcome::ViewWireless);
@@ -972,39 +830,26 @@ mod tests {
         assert_eq!(s.event(propsheet::Event::Cancel), Outcome::Close);
         assert_eq!(s.event(propsheet::Event::Redraw), Outcome::Redraw);
         assert_eq!(s.event(propsheet::Event::None), Outcome::None);
-        assert_eq!(
-            Status::window_title(&wired()),
-            "Local Area Connection 2 Status"
-        );
+        assert_eq!(Status::window_title(&wired()), "Local Area Connection 2 Status");
         assert_eq!(s.device_path, wired().path);
     }
 
     #[test]
     #[ignore = "preview for scripts/pixels-unchanged.sh"]
     fn render_status() {
-        let theme = reprisekit::theme::Theme {
-            access_keys: true,
-            ..reprisekit::theme::Theme::default()
-        };
+        let theme =
+            reprisekit::theme::Theme { access_keys: true, ..reprisekit::theme::Theme::default() };
         let text = reprisekit::text::TextRenderer::load(&reprisekit::theme::FontConfig::default());
         let mut d = wired();
         d.connected_since = None;
-        for (tab, name) in [
-            (TAB_GENERAL, "status-general.png"),
-            (TAB_SUPPORT, "status-support.png"),
-        ] {
+        for (tab, name) in
+            [(TAB_GENERAL, "status-general.png"), (TAB_SUPPORT, "status-support.png")]
+        {
             let mut s = Status::new(&d, Interface::Classic);
             s.sheet.tabs.open = tab;
             let mut c = Canvas::new(CLIENT.0 as u32, CLIENT.1 as u32);
             c.fill_rect(c.bounds(), theme.colors.button_face);
-            propsheet::draw(
-                &mut c,
-                &text,
-                &theme.paint(),
-                &s.sheet,
-                false,
-                theme.fonts.size_px,
-            );
+            propsheet::draw(&mut c, &text, &theme.paint(), &s.sheet, false, theme.fonts.size_px);
             reprisekit::raster::write_preview(&c, name);
         }
     }

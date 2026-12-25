@@ -68,10 +68,7 @@ fn raise(i: usize) -> Option<Raised> {
             let (ex, tx) = crate::shares::tests::connecting("smb://nas/private", &mut ctx);
             (ex, Some(tx))
         }
-        _ => (
-            crate::tests::test_explorer(Place::Folder(dest.clone()), &mut ctx),
-            None,
-        ),
+        _ => (crate::tests::test_explorer(Place::Folder(dest.clone()), &mut ctx), None),
     };
     let (mut meter, mut kept) = (None, None);
     let subject = reprisekit::controls::filesheet::Subject::Folder;
@@ -84,13 +81,7 @@ fn raise(i: usize) -> Option<Raised> {
             meter = Some(m);
         }
         2 => {
-            ex.put_all(
-                &[src.join("a.txt")],
-                &dest,
-                &|_| Some(DropOp::Copy),
-                false,
-                &mut ctx,
-            );
+            ex.put_all(&[src.join("a.txt")], &dest, &|_| Some(DropOp::Copy), false, &mut ctx);
             crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.dialog().is_some());
             kept = Some(dest.join("a.txt"));
         }
@@ -117,11 +108,7 @@ fn raise(i: usize) -> Option<Raised> {
         6 => {
             let list = reprisekit::controls::iconlist::IconList::new(Vec::new(), Vec::new(), None);
             let form = reprisekit::controls::filesheet::change_icon_form("hicolor", list, true);
-            ex.raise(Dialog::ChangeIcon {
-                form,
-                name: "sub".into(),
-                waits: Default::default(),
-            });
+            ex.raise(Dialog::ChangeIcon { form, name: "sub".into(), waits: Default::default() });
         }
         7 => drop(ex.about_box(&mut ctx)),
         8 => {
@@ -130,10 +117,7 @@ fn raise(i: usize) -> Option<Raised> {
         }
         9 => {
             let u = repriseapp::unlock::Unlock::open("/dev/sdz1".into(), "Stick", &mut ctx);
-            ex.raise(Dialog::Unlock(
-                Box::new(u),
-                crate::zipkey::Unlocks::Drive(None),
-            ));
+            ex.raise(Dialog::Unlock(Box::new(u), crate::zipkey::Unlocks::Drive(None)));
         }
         10 => {
             ex.run(Command::SelectAll, &mut ctx);
@@ -142,11 +126,7 @@ fn raise(i: usize) -> Option<Raised> {
         11 => drop(ex.open_connect(&mut ctx)),
         12 => {
             let step = reprisefs::netshare::mount::Step::Login(crate::shares::tests::login(false));
-            steps
-                .as_ref()
-                .expect("a connection")
-                .send(step)
-                .expect("send");
+            steps.as_ref().expect("a connection").send(step).expect("send");
             ex.poll_connection(&mut ctx);
         }
         13 => {
@@ -168,31 +148,20 @@ fn raise(i: usize) -> Option<Raised> {
     }
     ex.answered = false;
     assert!(ex.dialog().is_some(), "row {i} raises a box");
-    Some(Raised {
-        _dir: dir,
-        ex,
-        ctx,
-        meter,
-        kept,
-        _steps: steps,
-    })
+    Some(Raised { _dir: dir, ex, ctx, meter, kept, _steps: steps })
 }
 
 fn exit(mut r: Raised, ev: repriseapp::Event) -> Left {
     r.ex.event(crate::DIALOG, ev, &mut r.ctx);
     Left {
-        up: (r.ex.children().into_iter())
-            .find(|c| c.id == crate::DIALOG)
-            .map(|c| c.title),
+        up: (r.ex.children().into_iter()).find(|c| c.id == crate::DIALOG).map(|c| c.title),
         boxes: r.ex.dialogs.len(),
         undo: r.ex.undo,
         browse_left: r.ex.browse_left.len(),
         connection: r.ex.connection.is_some(),
         put: r.ex.put.is_some(),
         job_waits: r.meter.map(|m| m.asking()),
-        kept: r
-            .kept
-            .map(|p| std::fs::read_to_string(p).unwrap_or_default()),
+        kept: r.kept.map(|p| std::fs::read_to_string(p).unwrap_or_default()),
     }
 }
 
@@ -203,11 +172,7 @@ fn every_box_leaves_the_same_by_its_close_box_as_by_escape() {
         let Some(r) = raise(i) else {
             break;
         };
-        assert_eq!(
-            r.ex.dialog().and_then(row),
-            Some(i),
-            "row {i} raises its kind"
-        );
+        assert_eq!(r.ex.dialog().and_then(row), Some(i), "row {i} raises its kind");
         let closed = exit(r, repriseapp::Event::CloseRequest);
         let escaped = exit(raise(i).expect("the row again"), key_event_escape());
         assert_eq!(closed, escaped, "row {i}");

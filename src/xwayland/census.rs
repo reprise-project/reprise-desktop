@@ -58,10 +58,7 @@ pub struct Limits {
 
 impl Limits {
     /// A paste's own wait, and a few dozen reads at once.
-    pub const DEFAULT: Limits = Limits {
-        parked: 64,
-        wait: Duration::from_secs(5),
-    };
+    pub const DEFAULT: Limits = Limits { parked: 64, wait: Duration::from_secs(5) };
 }
 
 /// Where asks go; cloned into each X11 drag, which asks again when its files are read. The
@@ -73,10 +70,7 @@ pub struct Census<T> {
 
 impl<T> Clone for Census<T> {
     fn clone(&self) -> Self {
-        Census {
-            shared: Arc::clone(&self.shared),
-            _handles: Arc::clone(&self._handles),
-        }
+        Census { shared: Arc::clone(&self.shared), _handles: Arc::clone(&self._handles) }
     }
 }
 
@@ -132,11 +126,7 @@ impl<T: Send + 'static> Census<T> {
         A: FnMut(bool, T) + Send + 'static,
     {
         let shared = Arc::new(Shared {
-            queue: Mutex::new(Queue {
-                last: 0,
-                parked: Vec::new(),
-                closed: false,
-            }),
+            queue: Mutex::new(Queue { last: 0, parked: Vec::new(), closed: false }),
             changed: Condvar::new(),
             limits,
         });
@@ -165,13 +155,7 @@ impl<T: Send + 'static> Census<T> {
         q.last += 1;
         let ticket = q.last;
         let until = Instant::now() + self.shared.limits.wait;
-        q.parked.push(Parked {
-            ticket,
-            owner,
-            then,
-            until,
-            taken: false,
-        });
+        q.parked.push(Parked { ticket, owner, then, until, taken: false });
         drop(q);
         self.shared.changed.notify_all();
     }
@@ -183,12 +167,7 @@ fn serve<T, S: Server>(
     place: &impl Fn(Option<u32>) -> X11Client,
     mut answer: impl FnMut(bool, T),
 ) {
-    let mut link = Link {
-        connect,
-        server: None,
-        retry_at: Instant::now(),
-        retry: RETRY_FIRST,
-    };
+    let mut link = Link { connect, server: None, retry_at: Instant::now(), retry: RETRY_FIRST };
     loop {
         let batch: Vec<(u64, Owner)> = {
             let mut q = shared.queue();
@@ -220,9 +199,7 @@ fn serve<T, S: Server>(
                 .into_iter()
                 .partition(|p| tickets.contains(&p.ticket));
             q.parked = rest;
-            done.into_iter()
-                .map(|p: Parked<T>| (p.owner, p.then))
-                .collect()
+            done.into_iter().map(|p: Parked<T>| (p.owner, p.then)).collect()
         };
         for (owner, then) in answered {
             let clears = (verdicts.iter().flatten()).any(|&(o, clears)| o == owner && clears);
@@ -238,9 +215,8 @@ fn expire<T>(shared: &Shared<T>) {
             return;
         }
         let now = Instant::now();
-        let (gone, kept) = std::mem::take(&mut q.parked)
-            .into_iter()
-            .partition(|p: &Parked<T>| p.until <= now);
+        let (gone, kept) =
+            std::mem::take(&mut q.parked).into_iter().partition(|p: &Parked<T>| p.until <= now);
         q.parked = kept;
         if !gone.is_empty() {
             drop(q);
@@ -252,11 +228,7 @@ fn expire<T>(shared: &Shared<T>) {
         q = match q.parked.iter().map(|p| p.until).min() {
             Some(until) => {
                 let wait = until.saturating_duration_since(now);
-                shared
-                    .changed
-                    .wait_timeout(q, wait)
-                    .unwrap_or_else(|e| e.into_inner())
-                    .0
+                shared.changed.wait_timeout(q, wait).unwrap_or_else(|e| e.into_inner()).0
             }
             None => shared.changed.wait(q).unwrap_or_else(|e| e.into_inner()),
         };
@@ -339,16 +311,11 @@ impl Xserver {
     pub fn connect(display: u32, cookie: [u8; 16], base: &AtomicU32) -> Result<Xserver, Error> {
         let conn = super::helper::connect(display, cookie)?;
         base.store(conn.setup().resource_id_base, Ordering::Relaxed);
-        if conn
-            .extension_information(res::X11_EXTENSION_NAME)?
-            .is_none()
-        {
+        if conn.extension_information(res::X11_EXTENSION_NAME)?.is_none() {
             return Err("the server has no X-Resource".into());
         }
         let mut atoms = [0; 3];
-        for (atom, name) in atoms
-            .iter_mut()
-            .zip([&b"CLIPBOARD"[..], b"PRIMARY", b"XdndSelection"])
+        for (atom, name) in atoms.iter_mut().zip([&b"CLIPBOARD"[..], b"PRIMARY", b"XdndSelection"])
         {
             *atom = conn.intern_atom(false, name)?.reply()?.atom;
         }
@@ -359,10 +326,7 @@ impl Xserver {
 impl Server for Xserver {
     fn pids(&mut self) -> Result<Vec<Option<u32>>, Error> {
         let clients = self.conn.res_query_clients()?.reply()?.clients;
-        let every = res::ClientIdSpec {
-            client: NONE,
-            mask: res::ClientIdMask::LOCAL_CLIENT_PID,
-        };
+        let every = res::ClientIdSpec { client: NONE, mask: res::ClientIdMask::LOCAL_CLIENT_PID };
         let ids = self.conn.res_query_client_ids(&[every])?.reply()?.ids;
         Ok((clients.iter())
             .filter(|c| c.resource_base != 0)
@@ -373,9 +337,7 @@ impl Server for Xserver {
     fn owner_pid(&mut self, owner: Owner) -> Result<Option<u32>, Error> {
         let atom = self.atoms[owner as usize];
         let window = self.conn.get_selection_owner(atom)?.reply()?.owner;
-        Ok((window != NONE)
-            .then(|| client_pid(&self.conn, window))
-            .flatten())
+        Ok((window != NONE).then(|| client_pid(&self.conn, window)).flatten())
     }
 }
 
@@ -446,19 +408,12 @@ mod tests {
     }
 
     fn fake(pids: Option<Vec<Option<u32>>>) -> Fake {
-        Fake {
-            pids,
-            gate: None,
-            censuses: Arc::default(),
-        }
+        Fake { pids, gate: None, censuses: Arc::default() }
     }
 
     type Answers<T = u32> = mpsc::Receiver<(bool, T)>;
 
-    const ROOMY: Limits = Limits {
-        parked: 1000,
-        wait: Duration::from_secs(60),
-    };
+    const ROOMY: Limits = Limits { parked: 1000, wait: Duration::from_secs(60) };
 
     fn spawn_with<T: Send + 'static>(
         limits: Limits,
@@ -479,11 +434,9 @@ mod tests {
     }
 
     /// A gated server, the census start signal and the go.
-    fn gated() -> (
-        impl FnMut() -> Result<Fake, Error> + Send + 'static,
-        mpsc::Receiver<()>,
-        mpsc::Sender<()>,
-    ) {
+    fn gated()
+    -> (impl FnMut() -> Result<Fake, Error> + Send + 'static, mpsc::Receiver<()>, mpsc::Sender<()>)
+    {
         let (started_tx, started) = mpsc::channel();
         let (go, gate) = mpsc::channel();
         let gate = Arc::new(Mutex::new(gate));
@@ -543,10 +496,7 @@ mod tests {
         for n in 1..200 {
             census.ask(Owner::Clipboard, n);
         }
-        assert!(
-            asking.elapsed() < Duration::from_secs(1),
-            "asking never waits"
-        );
+        assert!(asking.elapsed() < Duration::from_secs(1), "asking never waits");
         assert!(answers.try_recv().is_err(), "no verdict before its census");
         go.send(()).unwrap();
         assert_eq!(next(&answers), (true, 0));
@@ -555,11 +505,7 @@ mod tests {
         for n in 1..200 {
             assert_eq!(next(&answers), (true, n));
         }
-        assert_eq!(
-            *censuses.lock().unwrap(),
-            2,
-            "one census for the asks that waited"
-        );
+        assert_eq!(*censuses.lock().unwrap(), 2, "one census for the asks that waited");
     }
 
     #[test]
@@ -582,11 +528,7 @@ mod tests {
         assert_eq!(next(&answers), (false, 1), "killed, and not back at once");
         census.ask(Owner::Xdnd, 2);
         assert_eq!(next(&answers), (false, 2), "inside the backoff");
-        assert_eq!(
-            *connects.lock().unwrap(),
-            2,
-            "no connection tried inside it"
-        );
+        assert_eq!(*connects.lock().unwrap(), 2, "no connection tried inside it");
         std::thread::sleep(RETRY_FIRST * 2);
         census.ask(Owner::Xdnd, 3);
         assert_eq!(next(&answers), (true, 3), "connected again");
@@ -595,10 +537,7 @@ mod tests {
     #[test]
     fn asks_past_the_cap_are_refused_at_once() {
         let (connect, started, go) = gated();
-        let limits = Limits {
-            parked: 3,
-            wait: Duration::from_secs(60),
-        };
+        let limits = Limits { parked: 3, wait: Duration::from_secs(60) };
         let (census, answers) = spawn_with(limits, connect);
         let (dropped_tx, dropped) = mpsc::channel();
         census.ask(Owner::Clipboard, Probe(1, dropped_tx.clone()));
@@ -606,11 +545,7 @@ mod tests {
         for n in 2..=4 {
             census.ask(Owner::Clipboard, Probe(n, dropped_tx.clone()));
         }
-        assert_eq!(
-            dropped.recv_timeout(Duration::from_secs(10)),
-            Ok(4),
-            "the fourth"
-        );
+        assert_eq!(dropped.recv_timeout(Duration::from_secs(10)), Ok(4), "the fourth");
         go.send(()).unwrap();
         let (clears, probe) = answers.recv_timeout(Duration::from_secs(10)).unwrap();
         assert!(clears && probe.0 == 1);
@@ -619,10 +554,7 @@ mod tests {
     #[test]
     fn asks_a_stalled_census_holds_past_their_wait_are_refused() {
         let (connect, started, go) = gated();
-        let limits = Limits {
-            parked: 10,
-            wait: Duration::from_millis(100),
-        };
+        let limits = Limits { parked: 10, wait: Duration::from_millis(100) };
         let (census, answers) = spawn_with(limits, connect);
         let (dropped_tx, dropped) = mpsc::channel();
         census.ask(Owner::Clipboard, Probe(1, dropped_tx.clone()));
@@ -635,9 +567,6 @@ mod tests {
         gone.sort();
         assert_eq!(gone, [1, 2], "both dropped while the census stalls");
         go.send(()).unwrap();
-        assert!(
-            answers.recv_timeout(Duration::from_millis(500)).is_err(),
-            "nothing answered late"
-        );
+        assert!(answers.recv_timeout(Duration::from_millis(500)).is_err(), "nothing answered late");
     }
 }

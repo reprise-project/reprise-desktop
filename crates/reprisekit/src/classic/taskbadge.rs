@@ -40,10 +40,7 @@ mod tests {
             v.push((format!("blue {b:?}"), t, p));
         }
         for mode in [crate::glass::Mode::Light, crate::glass::Mode::Dark] {
-            let settings = crate::glass::Settings {
-                mode,
-                ..crate::glass::Settings::default()
-            };
+            let settings = crate::glass::Settings { mode, ..crate::glass::Settings::default() };
             let t = theme_with(Interface::Glass, Variant::default(), false, &settings);
             let p = styled(&t);
             v.push((format!("glass {mode:?}"), t, p));
@@ -70,11 +67,7 @@ mod tests {
                 }
             }
             let distinct: std::collections::HashSet<_> = drawn.iter().collect();
-            assert_eq!(
-                distinct.len(),
-                drawn.len(),
-                "{name}: every count draws apart"
-            );
+            assert_eq!(distinct.len(), drawn.len(), "{name}: every count draws apart");
         }
         crate::pins::check("task_badge", &got);
     }

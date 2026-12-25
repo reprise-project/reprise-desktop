@@ -113,9 +113,7 @@ pub fn parse(xml: &str) -> Vec<Layout> {
 pub fn describe(reg: &[Layout], layout: &str, variant: &str) -> Described {
     let found = reg.iter().find(|l| l.name == layout);
     let var = found.and_then(|l| {
-        (!variant.is_empty())
-            .then(|| l.variants.iter().find(|v| v.name == variant))
-            .flatten()
+        (!variant.is_empty()).then(|| l.variants.iter().find(|v| v.name == variant)).flatten()
     });
     let short = var
         .map(|v| v.short.as_str())
@@ -128,10 +126,7 @@ pub fn describe(reg: &[Layout], layout: &str, variant: &str) -> Described {
         _ if variant.is_empty() => layout.to_string(),
         _ => format!("{layout} ({variant})"),
     };
-    Described {
-        short: short.to_uppercase(),
-        description,
-    }
+    Described { short: short.to_uppercase(), description }
 }
 
 /// Pairs by position. An empty layout has none.
@@ -151,19 +146,11 @@ pub fn split(layout: &str, variant: &str) -> Vec<(String, String)> {
 
 /// The inverse of [`split`]; with no variant anywhere the variant string is empty, not a row of commas.
 pub fn join(pairs: &[(String, String)]) -> (String, String) {
-    let layout = pairs
-        .iter()
-        .map(|(l, _)| l.as_str())
-        .collect::<Vec<_>>()
-        .join(",");
+    let layout = pairs.iter().map(|(l, _)| l.as_str()).collect::<Vec<_>>().join(",");
     let variant = if pairs.iter().all(|(_, v)| v.is_empty()) {
         String::new()
     } else {
-        pairs
-            .iter()
-            .map(|(_, v)| v.as_str())
-            .collect::<Vec<_>>()
-            .join(",")
+        pairs.iter().map(|(_, v)| v.as_str()).collect::<Vec<_>>().join(",")
     };
     (layout, variant)
 }
@@ -267,10 +254,7 @@ mod tests {
     fn the_model_list_parses_apart_from_the_layouts() {
         assert_eq!(
             parse_models(XML),
-            [Model {
-                name: "pc105".into(),
-                description: "Generic 105-key PC".into()
-            }]
+            [Model { name: "pc105".into(), description: "Generic 105-key PC".into() }]
         );
         assert_eq!(parse(XML).len(), 2, "no model among the layouts");
         assert_eq!(parse_models("<xkbConfigRegistry/>"), []);
@@ -287,14 +271,8 @@ mod tests {
         assert_eq!(
             parse_models(xml),
             [
-                Model {
-                    name: "bare".into(),
-                    description: String::new()
-                },
-                Model {
-                    name: "empty".into(),
-                    description: String::new()
-                },
+                Model { name: "bare".into(), description: String::new() },
+                Model { name: "empty".into(), description: String::new() },
             ]
         );
     }
@@ -308,10 +286,7 @@ mod tests {
         assert_eq!(reg[0].description, "English (US)");
         assert_eq!(reg[0].variants.len(), 2);
         assert_eq!(reg[0].variants[0].name, "intl");
-        assert_eq!(
-            reg[0].variants[0].short, "",
-            "a variant's short name is its own"
-        );
+        assert_eq!(reg[0].variants[0].short, "", "a variant's short name is its own");
         assert_eq!(reg[0].variants[1].description, "Cherokee <x> & y");
         assert_eq!(reg[1].name, "hu");
         assert!(reg[1].variants.is_empty());
@@ -321,10 +296,7 @@ mod tests {
     fn describe_takes_the_variant_first_and_falls_back_to_the_code() {
         let reg = parse(XML);
         let d = describe(&reg, "us", "");
-        assert_eq!(
-            (d.short.as_str(), d.description.as_str()),
-            ("EN", "English (US)")
-        );
+        assert_eq!((d.short.as_str(), d.description.as_str()), ("EN", "English (US)"));
         let d = describe(&reg, "us", "intl");
         assert_eq!(d.short, "EN", "no short name of its own: the layout's");
         assert_eq!(d.description, "English (US, intl., with dead keys)");
@@ -345,10 +317,7 @@ mod tests {
                 ("hu".to_string(), "102_qwerty_dot_dead".to_string())
             ]
         );
-        assert_eq!(
-            join(&pairs),
-            ("us,hu".to_string(), ",102_qwerty_dot_dead".to_string())
-        );
+        assert_eq!(join(&pairs), ("us,hu".to_string(), ",102_qwerty_dot_dead".to_string()));
         let plain = split("us,hu", "");
         assert_eq!(join(&plain), ("us,hu".to_string(), String::new()));
         assert_eq!(join(&[]), (String::new(), String::new()));

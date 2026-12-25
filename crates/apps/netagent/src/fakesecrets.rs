@@ -51,34 +51,20 @@ pub struct State {
 impl State {
     pub fn with(items: &[Stored], locked: bool) -> State {
         let items: BTreeMap<u32, Stored> = (0..).zip(items.iter().cloned()).collect();
-        State {
-            next_item: items.len() as u32,
-            items,
-            locked,
-            ..State::default()
-        }
+        State { next_item: items.len() as u32, items, locked, ..State::default() }
     }
 
     /// Making a collection then needs a prompt.
     pub fn without_default(self) -> State {
-        State {
-            no_default: true,
-            ..self
-        }
+        State { no_default: true, ..self }
     }
 
     pub fn gated(self, gate: async_channel::Receiver<()>) -> State {
-        State {
-            gate: Some(gate),
-            ..self
-        }
+        State { gate: Some(gate), ..self }
     }
 
     pub fn hanging(self) -> State {
-        State {
-            shown: Shown::Hangs,
-            ..self
-        }
+        State { shown: Shown::Hangs, ..self }
     }
 
     fn path(n: u32) -> OwnedObjectPath {
@@ -92,11 +78,8 @@ impl State {
     }
 
     fn create(&mut self, item: Stored, replace: bool) -> u32 {
-        let same = self
-            .items
-            .iter()
-            .find(|(_, i)| i.attributes == item.attributes)
-            .map(|(n, _)| *n);
+        let same =
+            self.items.iter().find(|(_, i)| i.attributes == item.attributes).map(|(n, _)| *n);
         if let (true, Some(n)) = (replace, same) {
             self.items.insert(n, item);
             return n;
@@ -162,11 +145,7 @@ impl Service {
         let found: Vec<OwnedObjectPath> = s
             .items
             .iter()
-            .filter(|(_, i)| {
-                attributes
-                    .iter()
-                    .all(|(k, v)| i.attributes.get(k) == Some(v))
-            })
+            .filter(|(_, i)| attributes.iter().all(|(k, v)| i.attributes.get(k) == Some(v)))
             .map(|(n, _)| State::path(*n))
             .collect();
         match s.locked {
@@ -276,10 +255,7 @@ impl Item {
     #[zbus(property)]
     fn attributes(&self) -> HashMap<String, String> {
         let s = self.0.lock();
-        s.items
-            .get(&self.1)
-            .map(|i| i.attributes.clone())
-            .unwrap_or_default()
+        s.items.get(&self.1).map(|i| i.attributes.clone()).unwrap_or_default()
     }
 }
 

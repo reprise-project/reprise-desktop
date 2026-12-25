@@ -57,10 +57,7 @@ pub fn draw(
     };
     shape::draw(side as i32, side as i32, d, |x, y| {
         let mut p = part(x, y, TAB, [TAB_R, TAB_R, 0.0, 0.0], solid(BACK));
-        p = over(
-            part(x, y, BACK_PANEL, [0.0, TAB_R, FOOT_R, FOOT_R], solid(BACK)),
-            p,
-        );
+        p = over(part(x, y, BACK_PANEL, [0.0, TAB_R, FOOT_R, FOOT_R], solid(BACK)), p);
         let (ix, iy) = (x as i32 - px0, y as i32 - py0);
         if (0..pw as i32).contains(&ix) && (0..ph as i32).contains(&iy) {
             p = over(unpack(picture.get(ix, iy)), p);
@@ -77,22 +74,14 @@ mod tests {
 
     fn picture() -> Canvas {
         let mut c = Canvas::new(40, 30);
-        c.fill_rect(
-            crate::raster::Rect::new(0, 0, 40, 15),
-            Color::rgb(0, 0, 255),
-        );
-        c.fill_rect(
-            crate::raster::Rect::new(0, 15, 40, 15),
-            Color::rgb(255, 0, 0),
-        );
+        c.fill_rect(crate::raster::Rect::new(0, 0, 40, 15), Color::rgb(0, 0, 255));
+        c.fill_rect(crate::raster::Rect::new(0, 15, 40, 15), Color::rgb(255, 0, 0));
         c
     }
 
     fn worn(side: u32, scale: i32) -> Canvas {
         let p = picture();
-        draw(side, scale, (40, 30), (40, 30), |x, y| {
-            p.get(x as i32, y as i32)
-        })
+        draw(side, scale, (40, 30), (40, 30), |x, y| p.get(x as i32, y as i32))
     }
 
     #[test]
@@ -111,10 +100,7 @@ mod tests {
             let n = (side as i32) * d;
             assert_eq!(c.width as i32, n, "{side} @{d}: device pixels");
             let at = |gx: f64, gy: f64| {
-                c.get(
-                    (gx * f64::from(n) / GRID) as i32,
-                    (gy * f64::from(n) / GRID) as i32,
-                )
+                c.get((gx * f64::from(n) / GRID) as i32, (gy * f64::from(n) / GRID) as i32)
             };
             assert_eq!(
                 at(16.0, 12.0) & 0xff_ffff,
@@ -156,11 +142,7 @@ mod tests {
         let mut q = Canvas::new(4, 4);
         q.fill_rect(q.bounds(), Color::rgb(0, 255, 0));
         let c = draw(94, 1, (4, 4), (4, 4), |x, y| q.get(x as i32, y as i32));
-        let green = c
-            .pixels
-            .iter()
-            .filter(|&&px| px & 0xff_ffff == 0x00ff00)
-            .count();
+        let green = c.pixels.iter().filter(|&&px| px & 0xff_ffff == 0x00ff00).count();
         assert_eq!(green, 16, "a 4 x 4 picture stays 4 x 4");
     }
 }

@@ -89,15 +89,10 @@ impl Form {
             let kept = self.view.is_some_and(|v| v.keep.contains(&it.id));
             let up = (groups.iter().rev())
                 .find(|(g, _)| !kept && within(g))
-                .map_or(
-                    if kept { parent } else { view.unwrap_or(parent) },
-                    |(_, id)| *id,
-                );
+                .map_or(if kept { parent } else { view.unwrap_or(parent) }, |(_, id)| *id);
             let key = (it.id, i);
             let (target, bare) = match &it.control {
-                Control::Label {
-                    text: t, enabled, ..
-                } => {
+                Control::Label { text: t, enabled, .. } => {
                     let n = match &it.tip {
                         Some(whole) => access::static_text(r, whole, *enabled),
                         None => access::label(r, t, *enabled),
@@ -146,12 +141,7 @@ impl Form {
                 | Control::PieKey(_)
                 | Control::Sample { .. }
                 | Control::Clock(_) => continue,
-                Control::Check {
-                    label: l,
-                    checked,
-                    enabled,
-                    mixed,
-                } => {
+                Control::Check { label: l, checked, enabled, mixed } => {
                     let b = choice_area(check_parts(
                         it,
                         i,
@@ -171,12 +161,7 @@ impl Form {
                     }
                     (tree.push(up, key, renamed(it, n)), None)
                 }
-                Control::Radio {
-                    label: l,
-                    checked,
-                    enabled,
-                    ..
-                } => {
+                Control::Radio { label: l, checked, enabled, .. } => {
                     let b = choice_area(radio_parts(
                         it,
                         i,
@@ -188,18 +173,14 @@ impl Form {
                     let n = access::toggle(Role::RadioButton, b, l, (*checked).into(), *enabled);
                     (tree.push(up, key, renamed(it, n)), None)
                 }
-                Control::Button {
-                    label: l, enabled, ..
-                } => {
+                Control::Button { label: l, enabled, .. } => {
                     let mut n = access::button(r, l, *enabled, self.ringed(i));
                     if it.shield {
                         n.set_description(tr!("shield-button-description"));
                     }
                     (tree.push(up, key, renamed(it, n)), None)
                 }
-                Control::Link {
-                    label: l, enabled, ..
-                } => {
+                Control::Link { label: l, enabled, .. } => {
                     let mut n = access::titled(Role::Link, r, l);
                     access::focusable(&mut n, *enabled);
                     if it.shield {
@@ -232,11 +213,7 @@ impl Form {
                     );
                     (id, Some(id))
                 }
-                Control::Edit {
-                    edit,
-                    first,
-                    enabled,
-                } => {
+                Control::Edit { edit, first, enabled } => {
                     // A secret field reads out its bullets, never the value, even while drawn
                     // shown; `first` then counts in the value, so it moves onto the bullets.
                     let (shown, from) = if edit.is_secret() {

@@ -80,9 +80,7 @@ impl Target {
         elements: &[E],
     ) -> Result<Vec<Rectangle<i32, Buffer>>, String> {
         let age = usize::from(self.drawn);
-        let mut fb = renderer
-            .bind(&mut self.texture)
-            .map_err(|e| e.to_string())?;
+        let mut fb = renderer.bind(&mut self.texture).map_err(|e| e.to_string())?;
         let result = self
             .tracker
             .render_output(renderer, &mut fb, age, elements, self.clear)
@@ -102,15 +100,9 @@ impl Target {
 
     pub fn read(&mut self, renderer: &mut GlesRenderer) -> Result<Canvas, String> {
         let size = self.texture_size();
-        let fb = renderer
-            .bind(&mut self.texture)
-            .map_err(|e| e.to_string())?;
+        let fb = renderer.bind(&mut self.texture).map_err(|e| e.to_string())?;
         let mapping = renderer
-            .copy_framebuffer(
-                &fb,
-                Rectangle::from_size((size.w, size.h).into()),
-                Fourcc::Argb8888,
-            )
+            .copy_framebuffer(&fb, Rectangle::from_size((size.w, size.h).into()), Fourcc::Argb8888)
             .map_err(|e| e.to_string())?;
         drop(fb);
         // Mapping a read the GPU has not finished waits in the driver for as long as it takes.
@@ -125,12 +117,8 @@ impl Target {
             return Err("short texture read".into());
         }
         // Argb8888 lays out B, G, R, A bytes: 0xAARRGGBB as a little-endian u32.
-        let pixels = bytes[..count * 4]
-            .as_chunks::<4>()
-            .0
-            .iter()
-            .map(|&p| u32::from_le_bytes(p))
-            .collect();
+        let pixels =
+            bytes[..count * 4].as_chunks::<4>().0.iter().map(|&p| u32::from_le_bytes(p)).collect();
         Ok(Canvas::from_pixels(size.w as u32, size.h as u32, pixels))
     }
 
@@ -231,16 +219,8 @@ pub(crate) fn clamp_to_edge(
             // that context, and the 2D binding goes back to none, as the renderer leaves it.
             unsafe {
                 gl.BindTexture(ffi::TEXTURE_2D, id);
-                gl.TexParameteri(
-                    ffi::TEXTURE_2D,
-                    ffi::TEXTURE_WRAP_S,
-                    ffi::CLAMP_TO_EDGE as i32,
-                );
-                gl.TexParameteri(
-                    ffi::TEXTURE_2D,
-                    ffi::TEXTURE_WRAP_T,
-                    ffi::CLAMP_TO_EDGE as i32,
-                );
+                gl.TexParameteri(ffi::TEXTURE_2D, ffi::TEXTURE_WRAP_S, ffi::CLAMP_TO_EDGE as i32);
+                gl.TexParameteri(ffi::TEXTURE_2D, ffi::TEXTURE_WRAP_T, ffi::CLAMP_TO_EDGE as i32);
                 gl.BindTexture(ffi::TEXTURE_2D, 0);
             }
         })
@@ -347,9 +327,7 @@ mod tests {
         let live = |r: &mut GlesRenderer| {
             r.with_context(|gl| {
                 // SAFETY: the context is current; names alone are asked about.
-                (1..256)
-                    .filter(|&id| unsafe { gl.IsTexture(id) } == ffi::TRUE)
-                    .count()
+                (1..256).filter(|&id| unsafe { gl.IsTexture(id) } == ffi::TRUE).count()
             })
             .unwrap()
         };
@@ -387,10 +365,7 @@ mod tests {
             ]
         };
         assert!(!t.render(&mut r, &frame(commit, red)).unwrap().is_empty());
-        assert!(
-            t.render(&mut r, &frame(commit, red)).unwrap().is_empty(),
-            "nothing changed"
-        );
+        assert!(t.render(&mut r, &frame(commit, red)).unwrap().is_empty(), "nothing changed");
         commit.increment();
         assert_eq!(
             t.render(&mut r, &frame(commit, blue)).unwrap(),

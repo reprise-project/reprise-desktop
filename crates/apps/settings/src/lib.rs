@@ -209,12 +209,8 @@ fn qt_tools() -> bool {
 fn gtk_themes() -> Vec<String> {
     let home = std::env::var_os("HOME").map(PathBuf::from);
     let user = reprisexdg::data_home().map(|d| d.join("themes"));
-    let system = reprisexdg::data_dirs()
-        .into_iter()
-        .map(|d| d.join("themes"));
-    let roots = (user.into_iter())
-        .chain(home.map(|h| h.join(".themes")))
-        .chain(system);
+    let system = reprisexdg::data_dirs().into_iter().map(|d| d.join("themes"));
+    let roots = (user.into_iter()).chain(home.map(|h| h.join(".themes"))).chain(system);
     let mut out = vec!["Adwaita".to_string()];
     for root in roots {
         let Ok(rd) = std::fs::read_dir(&root) else {
@@ -238,10 +234,7 @@ fn gtk_themes() -> Vec<String> {
 }
 
 fn program_ids(s: &model::Settings) -> Vec<String> {
-    (s.programs.iter().map(|p| &p.app))
-        .chain(&s.denied)
-        .cloned()
-        .collect()
+    (s.programs.iter().map(|p| &p.app)).chain(&s.denied).cloned().collect()
 }
 
 /// From their `.desktop` files, which may lie under home; one without shows as its app id.
@@ -265,10 +258,7 @@ fn read_config(path: &Path, text: std::io::Result<String>) -> (String, Option<St
         Ok(t) => t,
         Err(e) => {
             log::warn!("read {}: {e}", path.display());
-            return (
-                String::new(),
-                Some(tr!("lib-config-unreadable", why = e.to_string())),
-            );
+            return (String::new(), Some(tr!("lib-config-unreadable", why = e.to_string())));
         }
     };
     let err = text.parse::<toml_edit::DocumentMut>().err().map(|e| {
@@ -276,17 +266,8 @@ fn read_config(path: &Path, text: std::io::Result<String>) -> (String, Option<St
             .span()
             .and_then(|r| text.get(..r.start))
             .map_or(1, |before| before.matches('\n').count() + 1);
-        let what = e
-            .message()
-            .lines()
-            .next()
-            .unwrap_or("")
-            .trim_end_matches('.');
-        tr!(
-            "lib-config-does-not-parse",
-            line = line.to_string(),
-            what = what.to_string()
-        )
+        let what = e.message().lines().next().unwrap_or("").trim_end_matches('.');
+        tr!("lib-config-does-not-parse", line = line.to_string(), what = what.to_string())
     });
     (text, err)
 }
@@ -348,9 +329,7 @@ enum Usage {
 fn usage_arg(args: &[String]) -> Option<Usage> {
     let mut it = args.iter();
     while let Some(a) = it.next() {
-        let (flag, joined) = a
-            .split_once('=')
-            .map_or((a.as_str(), false), |(f, _)| (f, true));
+        let (flag, joined) = a.split_once('=').map_or((a.as_str(), false), |(f, _)| (f, true));
         match flag {
             "--help" | "-h" => return Some(Usage::Help),
             "--page" | "--focus" | "--export" | "--import" => {
@@ -765,9 +744,7 @@ impl SettingsApp {
         let text = &self.config_text;
         let home = std::env::var_os("HOME").map(std::path::PathBuf::from);
         (self.display.model).set_profiles_saved(outputwrite::read_profiles(text, home.as_deref()));
-        self.display
-            .model
-            .set_vrr_saved(outputwrite::read_vrr(text));
+        self.display.model.set_vrr_saved(outputwrite::read_vrr(text));
     }
 
     fn area(&self) -> Area {
@@ -839,10 +816,7 @@ impl SettingsApp {
         self.units = forms.text;
         self.dialog_px = ctx.base_px();
         self.text_size = ctx.text_size;
-        self.sheet.drawn_with(&Paint {
-            s: 1,
-            ..forms.paint()
-        });
+        self.sheet.drawn_with(&Paint { s: 1, ..forms.paint() });
         self.sheet.fit_list(&ctx.text, forms.fonts.size_px);
         let smooth_w = pages::smooth_w(&ctx.text, &forms);
         if smooth_w != self.smooth_w {
@@ -851,8 +825,7 @@ impl SettingsApp {
             let offset = self.sheet.page_offset();
             self.sheet.pages[Page::FontsAndIcons.index()].take_layout(&page, offset);
         }
-        self.sheet
-            .set_row(navhost::glass(&ctx.theme), &forms.controls());
+        self.sheet.set_row(navhost::glass(&ctx.theme), &forms.controls());
     }
 
     /// At 100%: the pages at [`Area::MIN`] beside the list.
@@ -885,10 +858,7 @@ impl SettingsApp {
         let open = [
             (self.add.is_some(), ADD_WIN),
             (self.chooser.is_some(), CHOOSER_WIN),
-            (
-                self.display.flow.question.is_some(),
-                displayhost::MONITOR_WIN,
-            ),
+            (self.display.flow.question.is_some(), displayhost::MONITOR_WIN),
             (self.color_dlg.is_some(), COLOR_WIN),
             (self.shortcut.is_some(), SHORTCUT_WIN),
             (self.add_layout.is_some(), LAYOUT_WIN),
@@ -939,13 +909,9 @@ impl SettingsApp {
         let late = homeread::LateReads::default();
         let config = {
             let path = path.clone();
-            homeread::ask(
-                &home,
-                "config",
-                homeread::HOME_WAIT,
-                &late.config,
-                move || (0, config_text(&path)),
-            )
+            homeread::ask(&home, "config", homeread::HOME_WAIT, &late.config, move || {
+                (0, config_text(&path))
+            })
         };
         let config_unread = config.is_none();
         let (text, open_error) = match config {
@@ -1155,10 +1121,7 @@ impl SettingsApp {
             preview_for: None,
             pointers: None,
             face_picked: false,
-            display: displayhost::DisplayHost {
-                layouts: layouts_file(),
-                ..Default::default()
-            },
+            display: displayhost::DisplayHost { layouts: layouts_file(), ..Default::default() },
             wallpapers,
             picture: None,
             wallpaper_icons: None,
@@ -1228,13 +1191,8 @@ impl SettingsApp {
     }
 
     fn refresh_preview(&mut self, ground: (Color, Color), scale: i32) {
-        let key = (
-            self.want.cursor_theme.clone(),
-            self.want.cursor_size,
-            ground,
-            scale,
-            self.units,
-        );
+        let key =
+            (self.want.cursor_theme.clone(), self.want.cursor_size, ground, scale, self.units);
         if self.preview_for.as_ref() == Some(&key) {
             return;
         }
@@ -1409,14 +1367,8 @@ impl App for SettingsApp {
                 modal: true,
             });
         }
-        kids.extend(
-            self.asking
-                .child(&self.dialog_text, &self.dialog_theme(&Theme::default())),
-        );
-        kids.extend(
-            self.error
-                .child(&self.dialog_text, &self.dialog_theme(&Theme::default())),
-        );
+        kids.extend(self.asking.child(&self.dialog_text, &self.dialog_theme(&Theme::default())));
+        kids.extend(self.error.child(&self.dialog_text, &self.dialog_theme(&Theme::default())));
         kids
     }
 
@@ -1517,15 +1469,11 @@ impl App for SettingsApp {
         }
         let w = waker.clone();
         let touched = self.config_touched.clone();
-        configwatch::spawn("reprise-settings-config", &self.path, touched, move || {
-            w.wake()
-        });
+        configwatch::spawn("reprise-settings-config", &self.path, touched, move || w.wake());
         let w = waker.clone();
         let touched = self.layouts_touched.clone();
         let layouts = &self.display.layouts;
-        configwatch::spawn("reprise-settings-layouts", layouts, touched, move || {
-            w.wake()
-        });
+        configwatch::spawn("reprise-settings-layouts", layouts, touched, move || w.wake());
         if let Some(path) = &self.compositor_state {
             let w = waker.clone();
             let moved = self.slide_moved.clone();
@@ -1548,10 +1496,7 @@ impl App for SettingsApp {
         }
         let had = self.wallpapers.clone();
         self.scan = Some(self.spawn(move || {
-            wallpapers::merge(
-                wallpapers::scan(&wallpapers::dirs(), &wallpapers::skipped()),
-                &had,
-            )
+            wallpapers::merge(wallpapers::scan(&wallpapers::dirs(), &wallpapers::skipped()), &had)
         }));
         self.want_preview();
         self.scan_profiles();
@@ -1562,9 +1507,7 @@ impl App for SettingsApp {
 impl repriseapp::Extended for SettingsApp {
     /// The page the sheet shows.
     fn reopen(&self, win: WinId) -> Option<String> {
-        let page = Page::all()
-            .nth(self.sheet.tabs.open)
-            .filter(|_| win == repriseapp::MAIN)?;
+        let page = Page::all().nth(self.sheet.tabs.open).filter(|_| win == repriseapp::MAIN)?;
         Some(format!("--page={}", page.slug()))
     }
 
@@ -1637,10 +1580,7 @@ impl repriseapp::Extended for SettingsApp {
     }
 
     fn shortcuts_inhibited(&self) -> Option<WinId> {
-        self.shortcut
-            .as_ref()
-            .filter(|d| d.capturing())
-            .map(|_| SHORTCUT_WIN)
+        self.shortcut.as_ref().filter(|d| d.capturing()).map(|_| SHORTCUT_WIN)
     }
 
     fn output_management(&self) -> bool {
@@ -1688,10 +1628,7 @@ impl repriseapp::Extended for SettingsApp {
     }
 
     fn drop_file_dialog(&mut self, win: WinId) -> Option<FileDrop<'_>> {
-        (win == ADD_WIN).then_some(FileDrop {
-            dlg: self.add.as_mut()?,
-            host: &mut self.add_host,
-        })
+        (win == ADD_WIN).then_some(FileDrop { dlg: self.add.as_mut()?, host: &mut self.add_host })
     }
 
     /// The side lists let go too, the Add Layout dialog's form and the Color dialog.
@@ -1724,10 +1661,7 @@ impl repriseapp::Extended for SettingsApp {
 
 pub fn main(args: Vec<std::ffi::OsString>) {
     reprisebus::journal::init_logger(reprisebus::journal::PROGRAM_FILTER);
-    let args: Vec<String> = args
-        .into_iter()
-        .map(|a| a.to_string_lossy().into_owned())
-        .collect();
+    let args: Vec<String> = args.into_iter().map(|a| a.to_string_lossy().into_owned()).collect();
     match usage_arg(&args) {
         Some(Usage::Help) => {
             println!("{}", usage());
@@ -1782,10 +1716,8 @@ fn absent_pages() -> Vec<Page> {
 /// In tests a file of the test process's own.
 fn layouts_file() -> std::path::PathBuf {
     #[cfg(test)]
-    return std::env::temp_dir().join(format!(
-        "reprise-settings-displays-{}.toml",
-        std::process::id()
-    ));
+    return std::env::temp_dir()
+        .join(format!("reprise-settings-displays-{}.toml", std::process::id()));
     #[cfg(not(test))]
     repriseconf::displays::path()
 }

@@ -128,28 +128,12 @@ pub fn tool_glyph(tool: Tool, d: i32) -> Canvas {
             ],
             1.5,
         ),
-        Tool::Select => dashed(
-            &[
-                (2.5, 2.5),
-                (13.5, 2.5),
-                (13.5, 13.5),
-                (2.5, 13.5),
-                (2.5, 2.5),
-            ],
-            1.5,
-        ),
+        Tool::Select => {
+            dashed(&[(2.5, 2.5), (13.5, 2.5), (13.5, 13.5), (2.5, 13.5), (2.5, 2.5)], 1.5)
+        }
         Tool::Eraser => vec![
             Mark::Fill(vec![(2.0, 11.0), (8.0, 5.0), (14.0, 5.0), (8.0, 11.0)]),
-            Mark::Line(
-                vec![
-                    (2.0, 11.0),
-                    (2.0, 13.0),
-                    (8.0, 13.0),
-                    (14.0, 7.0),
-                    (14.0, 5.0),
-                ],
-                1.0,
-            ),
+            Mark::Line(vec![(2.0, 11.0), (2.0, 13.0), (8.0, 13.0), (14.0, 7.0), (14.0, 5.0)], 1.0),
             Mark::Line(vec![(8.0, 11.0), (8.0, 13.0)], 1.0),
         ],
         Tool::Fill => vec![
@@ -166,30 +150,17 @@ pub fn tool_glyph(tool: Tool, d: i32) -> Canvas {
             Mark::Ring(6.5, 6.5, 5.0, 5.0, 1.5),
             Mark::Line(vec![(10.0, 10.0), (14.5, 14.5)], 2.5),
         ],
-        Tool::Pencil => vec![Mark::Fill(vec![
-            (10.5, 1.5),
-            (14.5, 5.5),
-            (5.5, 14.5),
-            (1.5, 14.5),
-            (1.5, 10.5),
-        ])],
+        Tool::Pencil => {
+            vec![Mark::Fill(vec![(10.5, 1.5), (14.5, 5.5), (5.5, 14.5), (1.5, 14.5), (1.5, 10.5)])]
+        }
         Tool::Brush => vec![
             Mark::Line(vec![(14.5, 1.5), (7.5, 8.5)], 2.0),
-            Mark::Fill(vec![
-                (6.0, 7.0),
-                (9.0, 10.0),
-                (5.0, 14.5),
-                (1.5, 14.5),
-                (2.0, 11.0),
-            ]),
+            Mark::Fill(vec![(6.0, 7.0), (9.0, 10.0), (5.0, 14.5), (1.5, 14.5), (2.0, 11.0)]),
         ],
         Tool::Airbrush => vec![
             Mark::Fill(vec![(9.0, 6.0), (13.0, 6.0), (13.0, 15.0), (9.0, 15.0)]),
             Mark::Line(vec![(11.0, 6.0), (11.0, 3.5), (8.5, 3.5)], 1.0),
-            Mark::Dots(
-                vec![(5.5, 2.5), (3.5, 4.5), (6.0, 5.5), (2.5, 7.0), (4.5, 8.0)],
-                0.75,
-            ),
+            Mark::Dots(vec![(5.5, 2.5), (3.5, 4.5), (6.0, 5.5), (2.5, 7.0), (4.5, 8.0)], 0.75),
         ],
         Tool::Text => vec![
             Mark::Line(vec![(2.5, 14.0), (8.0, 2.0), (13.5, 14.0)], 2.0),
@@ -217,24 +188,11 @@ pub fn tool_glyph(tool: Tool, d: i32) -> Canvas {
             )]
         }
         Tool::Rect => vec![Mark::Line(
-            vec![
-                (2.0, 3.5),
-                (14.0, 3.5),
-                (14.0, 12.5),
-                (2.0, 12.5),
-                (2.0, 3.5),
-            ],
+            vec![(2.0, 3.5), (14.0, 3.5), (14.0, 12.5), (2.0, 12.5), (2.0, 3.5)],
             1.5,
         )],
         Tool::Polygon => vec![Mark::Line(
-            vec![
-                (3.0, 2.0),
-                (13.0, 5.0),
-                (9.0, 8.5),
-                (14.0, 14.0),
-                (2.0, 13.0),
-                (3.0, 2.0),
-            ],
+            vec![(3.0, 2.0), (13.0, 5.0), (9.0, 8.5), (14.0, 14.0), (2.0, 13.0), (3.0, 2.0)],
             1.5,
         )],
         Tool::Ellipse => vec![Mark::Ring(8.0, 8.0, 6.5, 5.0, 1.5)],
@@ -261,12 +219,7 @@ pub fn tool_glyph(tool: Tool, d: i32) -> Canvas {
 /// A bar `w` px thick in a 32x8 cell.
 pub fn width_glyph(w: i32, d: i32) -> Canvas {
     let t = f64::from(w);
-    mask(
-        32,
-        8,
-        d,
-        &[Mark::Box(6.0, 4.0 - (t / 2.0).floor(), 20.0, t, 1.0)],
-    )
+    mask(32, 8, d, &[Mark::Box(6.0, 4.0 - (t / 2.0).floor(), 20.0, t, 1.0)])
 }
 
 /// A brush tip in a 12x12 cell.
@@ -275,22 +228,12 @@ pub fn tip_glyph(tip: Tip, size: i32, d: i32) -> Canvas {
     let c = 6.0;
     let marks = match tip {
         Tip::Round => vec![Mark::Oval(c, c, n / 2.0, n / 2.0)],
-        Tip::Square => vec![Mark::Box(
-            c - (n / 2.0).floor(),
-            c - (n / 2.0).floor(),
-            n,
-            n,
-            1.0,
-        )],
-        Tip::Slash => vec![Mark::Line(
-            vec![(c - n / 2.0, c + n / 2.0), (c + n / 2.0, c - n / 2.0)],
-            1.0,
-        )],
+        Tip::Square => vec![Mark::Box(c - (n / 2.0).floor(), c - (n / 2.0).floor(), n, n, 1.0)],
+        Tip::Slash => {
+            vec![Mark::Line(vec![(c - n / 2.0, c + n / 2.0), (c + n / 2.0, c - n / 2.0)], 1.0)]
+        }
         Tip::Backslash => {
-            vec![Mark::Line(
-                vec![(c - n / 2.0, c - n / 2.0), (c + n / 2.0, c + n / 2.0)],
-                1.0,
-            )]
+            vec![Mark::Line(vec![(c - n / 2.0, c - n / 2.0), (c + n / 2.0, c + n / 2.0)], 1.0)]
         }
     };
     mask(12, 12, d, &marks)
@@ -299,12 +242,7 @@ pub fn tip_glyph(tip: Tip, size: i32, d: i32) -> Canvas {
 /// A square `n` px wide in a 16x14 cell.
 pub fn eraser_glyph(n: i32, d: i32) -> Canvas {
     let n = f64::from(n);
-    mask(
-        16,
-        14,
-        d,
-        &[Mark::Box(8.0 - n / 2.0, 7.0 - n / 2.0, n, n, 1.0)],
-    )
+    mask(16, 14, d, &[Mark::Box(8.0 - n / 2.0, 7.0 - n / 2.0, n, n, 1.0)])
 }
 
 /// Dots in a 20x20 cell, in a disc three quarters of radius `r`.
@@ -320,16 +258,8 @@ pub fn spray_glyph(r: i32, d: i32) -> Canvas {
 
 /// A fill style in a 32x14 cell: the outline alone, outline over a half-tone fill, the fill.
 pub fn fill_glyph(f: FillStyle, d: i32) -> Canvas {
-    let outline = Mark::Line(
-        vec![
-            (5.5, 2.5),
-            (26.5, 2.5),
-            (26.5, 11.5),
-            (5.5, 11.5),
-            (5.5, 2.5),
-        ],
-        1.0,
-    );
+    let outline =
+        Mark::Line(vec![(5.5, 2.5), (26.5, 2.5), (26.5, 11.5), (5.5, 11.5), (5.5, 2.5)], 1.0);
     let marks = match f {
         FillStyle::Outline => vec![outline],
         FillStyle::Both => vec![outline, Mark::Box(6.0, 3.0, 20.0, 8.0, 0.5)],
@@ -344,16 +274,7 @@ pub fn opaque_glyph(opaque: bool, d: i32) -> Canvas {
         Mark::Oval(13.0, 14.0, 5.0, 5.0),
         Mark::Fill(vec![(16.0, 4.0), (24.0, 18.0), (8.0, 18.0)]),
     ];
-    marks.extend(dashed(
-        &[
-            (4.5, 2.5),
-            (27.5, 2.5),
-            (27.5, 21.5),
-            (4.5, 21.5),
-            (4.5, 2.5),
-        ],
-        1.5,
-    ));
+    marks.extend(dashed(&[(4.5, 2.5), (27.5, 2.5), (27.5, 21.5), (4.5, 21.5), (4.5, 2.5)], 1.5));
     if opaque {
         marks.push(Mark::Box(5.0, 3.0, 22.0, 18.0, 0.35));
     }
@@ -376,10 +297,7 @@ mod tests {
             assert_eq!((one.width, one.height, two.scale()), (16, 16, 2));
             assert!(inked(&one) >= 6, "{t:?} has ink");
             let ratio = inked(&two) as f64 / inked(&one) as f64;
-            assert!(
-                (2.5..6.0).contains(&ratio),
-                "{t:?} at scale 2 is drawn again, {ratio}"
-            );
+            assert!((2.5..6.0).contains(&ratio), "{t:?} at scale 2 is drawn again, {ratio}");
         }
         assert!(inked(&width_glyph(5, 1)) > inked(&width_glyph(1, 1)));
         assert!(inked(&eraser_glyph(10, 1)) > inked(&eraser_glyph(4, 1)));

@@ -66,15 +66,9 @@ pub struct Flow {
 /// entry with a place and no scale means 100%.
 fn keys(back: HeadConfig, asked: HeadConfig) -> OutputKeys {
     let looks = asked.mode.is_some() || asked.transform.is_some() || asked.scale.is_some();
-    let mut k = OutputKeys {
-        position: asked.position,
-        ..OutputKeys::default()
-    };
+    let mut k = OutputKeys { position: asked.position, ..OutputKeys::default() };
     if looks {
-        k.mode = asked
-            .mode
-            .or(back.mode)
-            .map(|m| (m.width, m.height, m.refresh_mhz));
+        k.mode = asked.mode.or(back.mode).map(|m| (m.width, m.height, m.refresh_mhz));
         k.transform = asked.transform.or(back.transform);
     }
     if looks || asked.position.is_some() {
@@ -118,31 +112,20 @@ impl Flow {
                 d.profiles_written();
             }
             for (head, p) in ch.profiles {
-                let keys = OutputKeys {
-                    icc_profile: Some(p),
-                    ..OutputKeys::default()
-                };
+                let keys = OutputKeys { icc_profile: Some(p), ..OutputKeys::default() };
                 out.push(Effect::Save(head, keys));
             }
             for (head, p) in ch.vrr {
                 // The compositor takes only on or off; "fullscreen" reaches it through the file.
                 if p == VrrPolicy::Fullscreen {
                     d.vrr_written(&head, p);
-                    let keys = OutputKeys {
-                        adaptive_sync: Some(p),
-                        ..OutputKeys::default()
-                    };
+                    let keys = OutputKeys { adaptive_sync: Some(p), ..OutputKeys::default() };
                     out.push(Effect::Save(head, keys));
                     continue;
                 }
                 let on = p == VrrPolicy::On;
-                let was = d
-                    .head_named(&head)
-                    .is_some_and(|h| h.adaptive_sync == AdaptiveSync::On);
-                let cfg = HeadConfig {
-                    adaptive_sync: Some(on),
-                    ..HeadConfig::default()
-                };
+                let was = d.head_named(&head).is_some_and(|h| h.adaptive_sync == AdaptiveSync::On);
+                let cfg = HeadConfig { adaptive_sync: Some(on), ..HeadConfig::default() };
                 self.vrr.push((req.configure(&head, cfg), head, on, was));
             }
             if !ch.set.is_empty() {
@@ -183,17 +166,12 @@ impl Flow {
         if let Some(i) = self.vrr.iter().position(|v| v.0 == serial) {
             let (_, head, on, was) = self.vrr.remove(i);
             if ok && self.discard {
-                let cfg = HeadConfig {
-                    adaptive_sync: Some(was),
-                    ..HeadConfig::default()
-                };
+                let cfg = HeadConfig { adaptive_sync: Some(was), ..HeadConfig::default() };
                 self.vrr_back.push((req.configure(&head, cfg), head));
             } else if ok {
                 d.vrr_written(&head, VrrPolicy::of(on));
-                let keys = OutputKeys {
-                    adaptive_sync: Some(VrrPolicy::of(on)),
-                    ..OutputKeys::default()
-                };
+                let keys =
+                    OutputKeys { adaptive_sync: Some(VrrPolicy::of(on)), ..OutputKeys::default() };
                 out.push(Effect::Save(head, keys));
             } else {
                 d.reset_vrr(&head);
@@ -227,9 +205,7 @@ impl Flow {
                 }
                 _ if !ok && !self.discard => {
                     self.close = false;
-                    out.push(Effect::Fail(tr!(
-                        "displayflow-the-display-settings-could-not-be"
-                    )));
+                    out.push(Effect::Fail(tr!("displayflow-the-display-settings-could-not-be")));
                 }
                 _ => {}
             }
@@ -349,12 +325,8 @@ mod tests {
         (d, HeadRequests::default())
     }
 
-    const HD: HeadMode = HeadMode {
-        width: 1280,
-        height: 720,
-        refresh_mhz: 60_000,
-        preferred: false,
-    };
+    const HD: HeadMode =
+        HeadMode { width: 1280, height: 720, refresh_mhz: 60_000, preferred: false };
 
     #[test]
     fn yes_writes_mode_orientation_and_scale() {
@@ -371,16 +343,10 @@ mod tests {
         assert_eq!((name.as_str(), cfg.mode), ("DP-1", Some(HD)));
         assert_eq!(
             req.take_trial(),
-            [TrialAsk::Begin {
-                serial,
-                seconds: KEEP_SECONDS
-            }],
+            [TrialAsk::Begin { serial, seconds: KEEP_SECONDS }],
             "the mode goes on trial"
         );
-        assert_eq!(
-            flow.applied(serial, true, &mut d, &mut req, Instant::now()),
-            vec![]
-        );
+        assert_eq!(flow.applied(serial, true, &mut d, &mut req, Instant::now()), vec![]);
         assert!(flow.question.is_some(), "the question is up");
         assert_eq!(
             flow.answer(true, &mut req),
@@ -410,15 +376,9 @@ mod tests {
     fn a_moved_screen_keeps_the_scale_it_runs_at() {
         let mut head = test_head("eDP-1");
         head.scale = 2.0;
-        let asked = HeadConfig {
-            position: Some((0, 0)),
-            ..HeadConfig::default()
-        };
-        let moved = OutputKeys {
-            position: Some((0, 0)),
-            scale: Some(2.0),
-            ..OutputKeys::default()
-        };
+        let asked = HeadConfig { position: Some((0, 0)), ..HeadConfig::default() };
+        let moved =
+            OutputKeys { position: Some((0, 0)), scale: Some(2.0), ..OutputKeys::default() };
         assert_eq!(keys(head.state(), asked), moved);
     }
 
@@ -473,20 +433,10 @@ mod tests {
         let began = Instant::now();
         flow.apply(&mut d, &mut req, false, began);
         let serial = take(&mut req)[0].0;
-        flow.applied(
-            serial,
-            true,
-            &mut d,
-            &mut req,
-            began + Duration::from_secs(4),
-        );
+        flow.applied(serial, true, &mut d, &mut req, began + Duration::from_secs(4));
         let q = flow.question.as_ref().unwrap();
         assert_eq!(q.opened, began);
-        assert_eq!(
-            q.dialog.left,
-            KEEP_SECONDS - 4,
-            "the seconds the trial has left"
-        );
+        assert_eq!(q.dialog.left, KEEP_SECONDS - 4, "the seconds the trial has left");
     }
 
     #[test]
@@ -515,10 +465,7 @@ mod tests {
             req.take_trial();
             let out = flow.trial_ended(TrialEnd::Reverted);
             let quit = if ok { vec![Effect::Quit] } else { vec![] };
-            assert_eq!(
-                out, quit,
-                "nothing written; OK closes the sheet as after No"
-            );
+            assert_eq!(out, quit, "nothing written; OK closes the sheet as after No");
             assert!(flow.question.is_none() && !flow.busy());
             assert!(req.take_trial().is_empty(), "nothing left to revert");
         }
@@ -536,9 +483,7 @@ mod tests {
         assert_eq!(flow.trial_ended(TrialEnd::Reverted), vec![]);
         assert_eq!(
             flow.applied(serial, false, &mut d, &mut req, Instant::now()),
-            vec![Effect::Fail(
-                "The display settings could not be applied.".into()
-            )]
+            vec![Effect::Fail("The display settings could not be applied.".into())]
         );
         assert!(flow.question.is_none() && !flow.busy());
     }
@@ -563,11 +508,7 @@ mod tests {
         flow.apply(&mut d, &mut req, true, Instant::now());
         let serial = take(&mut req)[0].0;
         flow.applied(serial, true, &mut d, &mut req, Instant::now());
-        assert_eq!(
-            flow.answer(false, &mut req),
-            vec![],
-            "the revert is still out"
-        );
+        assert_eq!(flow.answer(false, &mut req), vec![], "the revert is still out");
         assert_eq!(flow.trial_ended(TrialEnd::Reverted), vec![Effect::Quit]);
     }
 
@@ -577,10 +518,7 @@ mod tests {
         let mut req = HeadRequests::default();
         let mut flow = Flow::default();
         assert_eq!(flow.apply(&mut d, &mut req, false, Instant::now()), vec![]);
-        assert_eq!(
-            flow.apply(&mut d, &mut req, true, Instant::now()),
-            vec![Effect::Quit]
-        );
+        assert_eq!(flow.apply(&mut d, &mut req, true, Instant::now()), vec![Effect::Quit]);
         assert!(take(&mut req).is_empty());
     }
 
@@ -592,12 +530,7 @@ mod tests {
         let serial = take(&mut req)[0].0;
         req.take_trial();
         let out = flow.applied(serial, false, &mut d, &mut req, Instant::now());
-        assert_eq!(
-            out,
-            vec![Effect::Fail(
-                "The display settings could not be applied.".into()
-            )]
-        );
+        assert_eq!(out, vec![Effect::Fail("The display settings could not be applied.".into())]);
         assert!(flow.question.is_none() && !flow.busy());
         assert!(d.dirty(), "the picks stay, Apply stays lit");
         assert_eq!(
@@ -605,11 +538,7 @@ mod tests {
             [TrialAsk::Revert],
             "what part of it took goes back, without waiting"
         );
-        assert_eq!(
-            flow.trial_ended(TrialEnd::Failed),
-            vec![],
-            "a trial no longer ours"
-        );
+        assert_eq!(flow.trial_ended(TrialEnd::Failed), vec![], "a trial no longer ours");
     }
 
     #[test]
@@ -624,10 +553,8 @@ mod tests {
             assert_eq!(asked[0].2.adaptive_sync, Some(true));
             let out = flow.applied(asked[0].0, ok, &mut d, &mut req, Instant::now());
             if ok {
-                let keys = OutputKeys {
-                    adaptive_sync: Some(VrrPolicy::On),
-                    ..OutputKeys::default()
-                };
+                let keys =
+                    OutputKeys { adaptive_sync: Some(VrrPolicy::On), ..OutputKeys::default() };
                 assert_eq!(out, vec![Effect::Save("DP-1".into(), keys)]);
             } else {
                 assert_eq!(
@@ -635,11 +562,7 @@ mod tests {
                     vec![Effect::Fail(vrr_refused())],
                     "a refusal writes nothing and says so"
                 );
-                assert_eq!(
-                    d.pick().unwrap().vrr,
-                    VrrPolicy::Off,
-                    "and goes back to Off"
-                );
+                assert_eq!(d.pick().unwrap().vrr, VrrPolicy::Off, "and goes back to Off");
             }
         }
     }
@@ -650,10 +573,8 @@ mod tests {
         let mut req = HeadRequests::default();
         let mut flow = Flow::default();
         d.set_vrr(VrrPolicy::Fullscreen);
-        let keys = OutputKeys {
-            adaptive_sync: Some(VrrPolicy::Fullscreen),
-            ..OutputKeys::default()
-        };
+        let keys =
+            OutputKeys { adaptive_sync: Some(VrrPolicy::Fullscreen), ..OutputKeys::default() };
         assert_eq!(
             flow.apply(&mut d, &mut req, false, Instant::now()),
             vec![Effect::Save("DP-1".into(), keys)]
@@ -671,14 +592,8 @@ mod tests {
         flow.apply(&mut d, &mut req, true, Instant::now());
         let asked = take(&mut req);
         assert_eq!(asked.len(), 2);
-        assert_eq!(
-            (asked[0].2.adaptive_sync, asked[0].2.mode),
-            (Some(true), None)
-        );
-        assert_eq!(
-            (asked[1].2.adaptive_sync, asked[1].2.mode),
-            (None, Some(HD))
-        );
+        assert_eq!((asked[0].2.adaptive_sync, asked[0].2.mode), (Some(true), None));
+        assert_eq!((asked[1].2.adaptive_sync, asked[1].2.mode), (None, Some(HD)));
         assert_eq!(
             flow.applied(asked[0].0, false, &mut d, &mut req, Instant::now()),
             vec![Effect::Fail(vrr_refused())]
@@ -686,10 +601,7 @@ mod tests {
         flow.applied(asked[1].0, true, &mut d, &mut req, Instant::now());
         flow.answer(true, &mut req);
         let out = flow.trial_ended(TrialEnd::Kept);
-        assert!(
-            !out.contains(&Effect::Quit),
-            "a refused VRR keeps the sheet open: {out:?}"
-        );
+        assert!(!out.contains(&Effect::Quit), "a refused VRR keeps the sheet open: {out:?}");
     }
 
     #[test]
@@ -701,11 +613,7 @@ mod tests {
         flow.applied(serial, true, &mut d, &mut req, Instant::now());
         req.take_trial();
         assert_eq!(flow.close(&mut req), vec![]);
-        assert_eq!(
-            req.take_trial(),
-            [TrialAsk::Revert],
-            "the old mode is asked back"
-        );
+        assert_eq!(req.take_trial(), [TrialAsk::Revert], "the old mode is asked back");
         assert_eq!(flow.trial_ended(TrialEnd::Reverted), vec![Effect::Quit]);
     }
 
@@ -754,10 +662,7 @@ mod tests {
     fn a_mode_that_lands_after_cancel_goes_straight_back() {
         let (mut d, mut req, mut flow, asked) = cancelled(false, true);
         req.take_trial();
-        assert_eq!(
-            flow.applied(asked[0].0, true, &mut d, &mut req, Instant::now()),
-            vec![]
-        );
+        assert_eq!(flow.applied(asked[0].0, true, &mut d, &mut req, Instant::now()), vec![]);
         assert!(flow.question.is_none(), "no question");
         assert_eq!(req.take_trial(), [TrialAsk::Revert]);
         assert_eq!(flow.trial_ended(TrialEnd::Reverted), vec![Effect::Quit]);
@@ -810,9 +715,7 @@ mod tests {
         flow.answer(false, &mut req);
         assert_eq!(
             flow.trial_ended(TrialEnd::Failed),
-            vec![Effect::Fail(
-                "The old display settings could not be put back.".into()
-            )],
+            vec![Effect::Fail("The old display settings could not be put back.".into())],
             "no Quit over the box"
         );
         assert!(!flow.busy());

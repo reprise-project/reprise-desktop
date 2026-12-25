@@ -80,10 +80,7 @@ async fn accept_installed(
 ) -> (tokio::net::TcpStream, TlsState) {
     let (tcp, _) = listener.accept().await.unwrap();
     let (config, secrets) = fixture::logged_server_config();
-    let tls = tokio_rustls::TlsAcceptor::from(config)
-        .accept(Cork::new(tcp))
-        .await
-        .unwrap();
+    let tls = tokio_rustls::TlsAcceptor::from(config).accept(Cork::new(tcp)).await.unwrap();
     let (cork, conn) = tls.into_inner();
     let traffic = secrets
         .get("CLIENT_TRAFFIC_SECRET_0")
@@ -101,9 +98,7 @@ async fn accept_installed(
 fn client_rx(stream: StreamOwned<ClientConnection, TcpStream>) -> DirectionKeys {
     #[allow(deprecated)]
     let (seq, secrets) = stream.conn.dangerous_extract_secrets().unwrap().rx;
-    ktls::keys_from_rustls(ProtocolVersion::TLSv1_3, seq, secrets, None)
-        .unwrap()
-        .1
+    ktls::keys_from_rustls(ProtocolVersion::TLSv1_3, seq, secrets, None).unwrap().1
 }
 
 fn updated_tx(tls: &TlsState) -> (Zeroizing<Vec<u8>>, Zeroizing<Vec<u8>>) {
@@ -193,12 +188,7 @@ async fn a_client_close_notify_ends_the_stream_cleanly() {
         timeout(LIMIT, async {
             let (mut stream, _) = accept(&listener, installed).await;
             let mut buf = [0; 64];
-            assert_eq!(
-                stream.read(&mut buf).await.unwrap(),
-                0,
-                "{:?}",
-                suite.suite()
-            );
+            assert_eq!(stream.read(&mut buf).await.unwrap(), 0, "{:?}", suite.suite());
             assert_eq!(stream.read(&mut buf).await.unwrap(), 0, "EOF stays");
         })
         .await
@@ -232,10 +222,7 @@ async fn shutdown_sends_close_notify_after_the_data() {
             let (mut stream, _) = accept(&listener, installed).await;
             stream.write_all(&seeded(ECHOED)).await.unwrap();
             stream.shutdown().await.unwrap();
-            assert!(
-                stream.write(b"late").await.is_err(),
-                "nothing is sent after close_notify"
-            );
+            assert!(stream.write(b"late").await.is_err(), "nothing is sent after close_notify");
         })
         .await
         .unwrap_or_else(|_| panic!("{:?} shuts down within {LIMIT:?}", suite.suite()));
@@ -271,12 +258,7 @@ async fn one_byte_reads_get_every_byte_in_order() {
                 stream.read_exact(&mut byte).await.unwrap();
                 got.push(byte[0]);
             }
-            assert_eq!(
-                got,
-                seeded(SENT),
-                "{:?} reads the records in order",
-                suite.suite()
-            );
+            assert_eq!(got, seeded(SENT), "{:?} reads the records in order", suite.suite());
             stream.write_all(b"k").await.unwrap();
         })
         .await
@@ -385,12 +367,7 @@ async fn the_sender_rekeys_before_the_limit() {
             let mut stream = client(addr, suite, ready);
             let mut got = vec![0; WRITES];
             stream.read_exact(&mut got).unwrap();
-            assert_eq!(
-                got,
-                seeded(WRITES),
-                "{:?} receives every byte",
-                suite.suite()
-            );
+            assert_eq!(got, seeded(WRITES), "{:?} receives every byte", suite.suite());
             client_rx(stream)
         });
         let tls = timeout(LIMIT, async {
@@ -447,12 +424,7 @@ async fn a_tls12_sender_closes_before_the_limit() {
                 stream.write_all(&[byte]).await.unwrap();
             }
             let err = stream.write_all(&bytes[1024..]).await.unwrap_err();
-            assert_eq!(
-                err.kind(),
-                std::io::ErrorKind::ConnectionReset,
-                "{:?}",
-                suite.suite()
-            );
+            assert_eq!(err.kind(), std::io::ErrorKind::ConnectionReset, "{:?}", suite.suite());
         })
         .await
         .unwrap_or_else(|_| panic!("{:?} closes within {LIMIT:?}", suite.suite()));

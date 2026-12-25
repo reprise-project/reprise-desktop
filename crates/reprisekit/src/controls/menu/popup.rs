@@ -43,8 +43,7 @@ impl MenuTree {
 
     /// None of `items` opens a submenu.
     pub fn splice(&mut self, range: std::ops::Range<usize>, items: Vec<MenuItem>) {
-        self.children
-            .splice(range.clone(), items.iter().map(|_| None));
+        self.children.splice(range.clone(), items.iter().map(|_| None));
         self.items.splice(range, items);
     }
 
@@ -118,23 +117,13 @@ pub struct Level {
 
 impl Level {
     pub fn rect(&self) -> Rect {
-        Rect::new(
-            self.origin.0,
-            self.origin.1,
-            self.layout.width,
-            self.layout.height,
-        )
+        Rect::new(self.origin.0, self.origin.1, self.layout.width, self.layout.height)
     }
 
     /// In screen px.
     fn row_rect(&self, row: usize) -> Option<Rect> {
         let r = self.layout.rows.get(row)?;
-        Some(Rect::new(
-            self.origin.0 + r.x,
-            self.origin.1 + r.y,
-            r.width,
-            r.height,
-        ))
+        Some(Rect::new(self.origin.0 + r.x, self.origin.1 + r.y, r.width, r.height))
     }
 
     /// `Some(None)` over a separator or the border, `None` off the menu.
@@ -146,14 +135,7 @@ impl Level {
     }
 
     fn opens_submenu(&self, row: usize) -> bool {
-        matches!(
-            self.items.get(row),
-            Some(MenuItem::Entry {
-                submenu: true,
-                enabled: true,
-                ..
-            })
-        )
+        matches!(self.items.get(row), Some(MenuItem::Entry { submenu: true, enabled: true, .. }))
     }
 }
 
@@ -165,10 +147,7 @@ fn same_row(was: &[MenuItem], now: &[MenuItem], i: usize) -> Option<usize> {
     };
     let labelled = |r: &MenuItem| matches!(r, MenuItem::Entry { label: l, .. } if l == label);
     let nth = was[..i].iter().filter(|r| labelled(r)).count();
-    (now.iter().enumerate())
-        .filter(|(_, r)| labelled(r))
-        .nth(nth)
-        .map(|(j, _)| j)
+    (now.iter().enumerate()).filter(|(_, r)| labelled(r)).nth(nth).map(|(j, _)| j)
 }
 
 fn greyed(item: Option<&MenuItem>) -> bool {
@@ -215,20 +194,11 @@ impl PopupMenu {
         let items = tree.items.clone();
         let layout = level_layout(&items, cx);
         let x = at.0.min(cx.within.right() - layout.width).max(cx.within.x);
-        let y =
-            at.1.min(cx.within.bottom() - layout.height)
-                .max(cx.within.y);
-        let hovered = by_keyboard
-            .then(|| step_selection(&items, None, 1, KeyStops::of(cx.theme)))
-            .flatten();
+        let y = at.1.min(cx.within.bottom() - layout.height).max(cx.within.y);
+        let hovered =
+            by_keyboard.then(|| step_selection(&items, None, 1, KeyStops::of(cx.theme))).flatten();
         PopupMenu {
-            levels: vec![Level {
-                path: Vec::new(),
-                items,
-                origin: (x, y),
-                layout,
-                hovered,
-            }],
+            levels: vec![Level { path: Vec::new(), items, origin: (x, y), layout, hovered }],
             pending: None,
             keys: by_keyboard,
             anchor: Anchor::Point(at.0, at.1),
@@ -312,11 +282,7 @@ impl PopupMenu {
     /// The deepest menu wins, as a child overlaps its parent. `Some((level, None))` is the border
     /// or a separator; `None` is off the chain.
     pub fn hit(&self, x: i32, y: i32) -> Option<(usize, Option<usize>)> {
-        self.levels
-            .iter()
-            .enumerate()
-            .rev()
-            .find_map(|(i, l)| l.hit(x, y).map(|row| (i, row)))
+        self.levels.iter().enumerate().rev().find_map(|(i, l)| l.hit(x, y).map(|row| (i, row)))
     }
 
     pub fn contains(&self, x: i32, y: i32) -> bool {
@@ -338,22 +304,11 @@ impl PopupMenu {
         let row_abs = parent.row_rect(row)?;
         let items = child.items.clone();
         let layout = level_layout(&items, cx);
-        let (x, y) = place_submenu(
-            parent.rect(),
-            row_abs,
-            (layout.width, layout.height),
-            cx.within,
-        );
-        let hovered = by_keyboard
-            .then(|| step_selection(&items, None, 1, KeyStops::of(cx.theme)))
-            .flatten();
-        Some(Level {
-            path,
-            items,
-            origin: (x, y),
-            layout,
-            hovered,
-        })
+        let (x, y) =
+            place_submenu(parent.rect(), row_abs, (layout.width, layout.height), cx.within);
+        let hovered =
+            by_keyboard.then(|| step_selection(&items, None, 1, KeyStops::of(cx.theme))).flatten();
+        Some(Level { path, items, origin: (x, y), layout, hovered })
     }
 
     fn open_child(
@@ -404,9 +359,7 @@ impl PopupMenu {
             self.levels[level].hovered = row;
             dirty = true;
         }
-        let leads: Vec<_> = (self.levels[1..].iter())
-            .map(|l| l.path.last().copied())
-            .collect();
+        let leads: Vec<_> = (self.levels[1..].iter()).map(|l| l.path.last().copied()).collect();
         for (i, lead) in cascade_leads(&leads, level) {
             if self.levels[i].hovered != Some(lead) {
                 self.levels[i].hovered = Some(lead);
@@ -418,10 +371,7 @@ impl PopupMenu {
             return dirty;
         }
         let opens = row.filter(|&r| self.levels[level].opens_submenu(r));
-        let waiting = self
-            .pending
-            .as_ref()
-            .is_some_and(|p| p.level == level && p.opens == opens);
+        let waiting = self.pending.as_ref().is_some_and(|p| p.level == level && p.opens == opens);
         if !waiting {
             let open = opens.and_then(|r| self.child_level(tree, level, r, cx, false));
             let ms = cx.theme.metrics.menu_hover_ms.max(0) as u64;
@@ -441,10 +391,7 @@ impl PopupMenu {
             self.scrolling = None;
             return false;
         };
-        if self
-            .scrolling
-            .is_some_and(|(l, a, _)| (l, a) == (level, arrow))
-        {
+        if self.scrolling.is_some_and(|(l, a, _)| (l, a) == (level, arrow)) {
             return false;
         }
         self.scrolling = Some((level, arrow, now + SCROLL_REPEAT));
@@ -477,12 +424,7 @@ impl PopupMenu {
     /// When to call [`PopupMenu::settle`]; None while nothing waits.
     pub fn due(&self) -> Option<Instant> {
         let scroll = self.scrolling.map(|(_, _, at)| at);
-        self.pending
-            .as_ref()
-            .map(|p| p.at)
-            .into_iter()
-            .chain(scroll)
-            .min()
+        self.pending.as_ref().map(|p| p.at).into_iter().chain(scroll).min()
     }
 
     /// Does what was due by `now`; true when the chain changed.
@@ -586,11 +528,7 @@ impl PopupMenu {
         let Some(row) = row else {
             return MenuAction::Redraw;
         };
-        if !self.levels[level]
-            .items
-            .get(row)
-            .is_some_and(MenuItem::selectable)
-        {
+        if !self.levels[level].items.get(row).is_some_and(MenuItem::selectable) {
             return MenuAction::None;
         }
         if self.levels[level].opens_submenu(row) {

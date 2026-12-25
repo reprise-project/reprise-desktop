@@ -62,10 +62,8 @@ struct PendingAxis {
 
 impl PendingAxis {
     fn update(&mut self, time: u32, f: impl FnOnce(AxisFrame) -> AxisFrame) {
-        let frame = self
-            .frame
-            .take()
-            .unwrap_or_else(|| AxisFrame::new(InputTime::from_millis(time)));
+        let frame =
+            self.frame.take().unwrap_or_else(|| AxisFrame::new(InputTime::from_millis(time)));
         self.frame = Some(f(frame));
     }
 
@@ -130,14 +128,8 @@ impl Dispatch2<ZwlrVirtualPointerManagerV1, State> for ManagerData {
             zwlr_virtual_pointer_manager_v1::Request::Destroy => return,
             _ => unreachable!(),
         };
-        data_init.init(
-            id,
-            PointerData {
-                output,
-                pending: Mutex::default(),
-                held: Mutex::default(),
-            },
-        );
+        data_init
+            .init(id, PointerData { output, pending: Mutex::default(), held: Mutex::default() });
     }
 }
 
@@ -165,24 +157,13 @@ impl Dispatch2<ZwlrVirtualPointerV1, State> for PointerData {
         let pointer = VirtualPointer(resource.clone());
         match request {
             zwlr_virtual_pointer_v1::Request::Motion { time, dx, dy } => {
-                let event = MotionEvent {
-                    pointer,
-                    time,
-                    dx,
-                    dy,
-                };
+                let event = MotionEvent { pointer, time, dx, dy };
                 state.process_input_from(
                     InputSource::Other,
                     InputEvent::<VirtualPointerBackend>::PointerMotion { event },
                 );
             }
-            zwlr_virtual_pointer_v1::Request::MotionAbsolute {
-                time,
-                x,
-                y,
-                x_extent,
-                y_extent,
-            } => {
+            zwlr_virtual_pointer_v1::Request::MotionAbsolute { time, x, y, x_extent, y_extent } => {
                 let layout = state.layout_box(None);
                 let target = self
                     .output
@@ -194,22 +175,13 @@ impl Dispatch2<ZwlrVirtualPointerV1, State> for PointerData {
                 else {
                     return;
                 };
-                let event = MotionAbsoluteEvent {
-                    pointer,
-                    time,
-                    x,
-                    y,
-                };
+                let event = MotionAbsoluteEvent { pointer, time, x, y };
                 state.process_input_from(
                     InputSource::Other,
                     InputEvent::<VirtualPointerBackend>::PointerMotionAbsolute { event },
                 );
             }
-            zwlr_virtual_pointer_v1::Request::Button {
-                time,
-                button,
-                state: pressed,
-            } => {
+            zwlr_virtual_pointer_v1::Request::Button { time, button, state: pressed } => {
                 // wlroots reads the state as a C boolean: anything but released presses.
                 let pressed = match pressed {
                     WEnum::Value(wl_pointer::ButtonState::Released) => ButtonState::Released,
@@ -228,12 +200,7 @@ impl Dispatch2<ZwlrVirtualPointerV1, State> for PointerData {
                     held.push(button);
                 }
                 drop(held);
-                let event = ButtonEvent {
-                    pointer,
-                    time,
-                    button,
-                    state: pressed,
-                };
+                let event = ButtonEvent { pointer, time, button, state: pressed };
                 state.process_input_from(
                     InputSource::Other,
                     InputEvent::<VirtualPointerBackend>::PointerButton { event },
@@ -245,17 +212,11 @@ impl Dispatch2<ZwlrVirtualPointerV1, State> for PointerData {
                     p.update(time, |f| f.value(axis, value));
                 }
             }
-            zwlr_virtual_pointer_v1::Request::AxisDiscrete {
-                time,
-                axis,
-                value,
-                discrete,
-            } => {
+            zwlr_virtual_pointer_v1::Request::AxisDiscrete { time, axis, value, discrete } => {
                 if let Some(axis) = axis_of(resource, axis) {
                     let mut p = self.pending.lock().unwrap();
                     p.update(time, |f| {
-                        f.value(axis, value)
-                            .v120(axis, discrete.saturating_mul(120))
+                        f.value(axis, value).v120(axis, discrete.saturating_mul(120))
                     });
                 }
             }
@@ -519,10 +480,7 @@ mod tests {
 
     #[test]
     fn an_unbound_pointer_spans_the_layout() {
-        assert_eq!(
-            layout_fraction((50, 25), (100, 100), LAYOUT, LAYOUT),
-            Some((0.5, 0.25))
-        );
+        assert_eq!(layout_fraction((50, 25), (100, 100), LAYOUT, LAYOUT), Some((0.5, 0.25)));
     }
 
     #[test]
@@ -536,18 +494,12 @@ mod tests {
     #[test]
     fn an_empty_extent_moves_nothing() {
         assert_eq!(layout_fraction((1, 1), (0, 10), LAYOUT, LAYOUT), None);
-        assert_eq!(
-            layout_fraction((1, 1), (10, 10), LAYOUT, Rect::default()),
-            None
-        );
+        assert_eq!(layout_fraction((1, 1), (10, 10), LAYOUT, Rect::default()), None);
     }
 
     #[test]
     fn a_scroll_source_sent_first_reaches_the_frame() {
-        let mut p = PendingAxis {
-            source: Some(AxisSource::Finger),
-            ..Default::default()
-        };
+        let mut p = PendingAxis { source: Some(AxisSource::Finger), ..Default::default() };
         p.update(5, |f| f.value(Axis::Vertical, 3.0));
         let f = p.finish().unwrap();
         assert_eq!(f.source, Some(AxisSource::Finger));

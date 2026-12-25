@@ -30,10 +30,7 @@ pub(crate) struct SlotAccess {
 impl SlotAccess {
     pub fn new(win: WinId, tx: Option<&Sender<Msg>>) -> SlotAccess {
         let state = AccessState::new();
-        SlotAccess {
-            adapter: tx.map(|tx| adapter(win, tx, &state.published)),
-            state,
-        }
+        SlotAccess { adapter: tx.map(|tx| adapter(win, tx, &state.published)), state }
     }
 
     /// Makes the adapter of a window that opened before the accessibility bus answered.
@@ -60,9 +57,8 @@ impl SlotAccess {
         let state = &mut self.state;
         adapter.update_if_active(|| {
             let tree = build();
-            state.secret = tree
-                .get(tree.focus())
-                .is_some_and(|n| n.role() == accesskit::Role::PasswordInput);
+            state.secret =
+                tree.get(tree.focus()).is_some_and(|n| n.role() == accesskit::Role::PasswordInput);
             state.published.update(tree)
         });
         self.window_focus(focused);
@@ -180,12 +176,7 @@ pub enum Reader {
     /// Scroll row `row` of the list at `at` into view, picking nothing; the row is counted as
     /// `reprisekit::access::Reveal` counts it. `node` is the row's rect, which a window that
     /// scrolls a view around the list scrolls to; with `view` the list is that view.
-    Reveal {
-        at: (i32, i32),
-        row: usize,
-        node: Rect,
-        view: bool,
-    },
+    Reveal { at: (i32, i32), row: usize, node: Rect, view: bool },
     /// As Tab would, pressing nothing.
     Focus((i32, i32)),
 }
@@ -201,12 +192,7 @@ impl ReaderForm<'_> {
     pub fn act(self, act: Reader, text: &TextRenderer, base: u32) -> bool {
         match (self, act) {
             (ReaderForm::Form(_), Reader::Reveal { view: true, .. }) => false,
-            (
-                ReaderForm::Form(d),
-                Reader::Reveal {
-                    at: (x, y), row, ..
-                },
-            ) => {
+            (ReaderForm::Form(d), Reader::Reveal { at: (x, y), row, .. }) => {
                 let px = d.px.unwrap_or_else(|| d.form.units().px(base));
                 d.form.reveal(x, y, row, text, px) != form::Event::None
             }
@@ -214,15 +200,7 @@ impl ReaderForm<'_> {
                 let px = d.px.unwrap_or_else(|| d.form.units().px(base));
                 d.form.focus_at(x, y, text, px) != form::Event::None
             }
-            (
-                ReaderForm::Sheet(s),
-                Reader::Reveal {
-                    at: (x, y),
-                    row,
-                    node,
-                    view,
-                },
-            ) => {
+            (ReaderForm::Sheet(s), Reader::Reveal { at: (x, y), row, node, view }) => {
                 let px = s.open().units().px(base);
                 (!view && s.reveal(x, y, row, text, px) != propsheet::Event::None) || s.show(node)
             }
@@ -240,23 +218,14 @@ pub(crate) fn reader_input(g: Gesture, time: u32) -> Vec<PointerInput> {
         let (x, y) = (x as i32, y as i32);
         let mods = Mods::default();
         vec![
-            PointerInput::Press {
-                x,
-                y,
-                button,
-                time,
-                mods,
-            },
+            PointerInput::Press { x, y, button, time, mods },
             PointerInput::Release { x, y, button, mods },
         ]
     };
     match g {
         Gesture::Click(at) => click(at, BTN_LEFT),
         Gesture::RightClick(at) => click(at, BTN_RIGHT),
-        Gesture::Hover((x, y)) => vec![PointerInput::Motion {
-            x: x as i32,
-            y: y as i32,
-        }],
+        Gesture::Hover((x, y)) => vec![PointerInput::Motion { x: x as i32, y: y as i32 }],
         Gesture::Focus(_) => Vec::new(),
     }
 }
@@ -270,11 +239,7 @@ impl Host {
         if !s.access.state.take_rebuild(s.owes_frame()) {
             return;
         }
-        let title = if s.title.is_empty() {
-            self.app.title()
-        } else {
-            s.title.clone()
-        };
+        let title = if s.title.is_empty() { self.app.title() } else { s.title.clone() };
         let (size, modal) = (s.size, s.modal);
         self.ctx.aim(s);
         let box_owner = crate::filebox::owner(&self.file_box, id);
@@ -313,8 +278,7 @@ impl Host {
                     s.access.state.dirty = true;
                     s.dirty = true;
                 }
-                self.key_echo
-                    .get_or_insert_with(reprisebus::a11y::KeyEcho::spawn);
+                self.key_echo.get_or_insert_with(reprisebus::a11y::KeyEcho::spawn);
                 self.publish(win);
             }
             Msg::Deactivate(win) => {
@@ -367,15 +331,7 @@ impl Host {
         let node = Rect::new(x, y, n.x1.ceil() as i32 - x, n.y1.ceil() as i32 - y);
         let row = r.row;
         let view = r.view;
-        self.reader_act(
-            win,
-            Reader::Reveal {
-                at,
-                row,
-                node,
-                view,
-            },
-        );
+        self.reader_act(win, Reader::Reveal { at, row, node, view });
     }
 
     fn reader_focus(&mut self, win: WinId, at: (f64, f64)) {
@@ -410,27 +366,13 @@ mod tests {
         assert_eq!(
             reader_input(Gesture::Click((40.5, 12.0)), 7),
             [
-                PointerInput::Press {
-                    x: 40,
-                    y: 12,
-                    button: BTN_LEFT,
-                    time: 7,
-                    mods
-                },
-                PointerInput::Release {
-                    x: 40,
-                    y: 12,
-                    button: BTN_LEFT,
-                    mods
-                },
+                PointerInput::Press { x: 40, y: 12, button: BTN_LEFT, time: 7, mods },
+                PointerInput::Release { x: 40, y: 12, button: BTN_LEFT, mods },
             ]
         );
         assert!(matches!(
             reader_input(Gesture::RightClick((1.0, 2.0)), 0)[0],
-            PointerInput::Press {
-                button: BTN_RIGHT,
-                ..
-            }
+            PointerInput::Press { button: BTN_RIGHT, .. }
         ));
         assert_eq!(
             reader_input(Gesture::Hover((3.0, 4.0)), 0),
@@ -460,10 +402,7 @@ mod tests {
     #[test]
     fn a_tree_rebuilt_while_a_draw_is_owed_is_rebuilt_after_that_draw() {
         let mut a = AccessState::new();
-        assert!(
-            a.take_rebuild(true),
-            "a dirty tree is rebuilt before the draw"
-        );
+        assert!(a.take_rebuild(true), "a dirty tree is rebuilt before the draw");
         a.after_draw(true);
         assert!(a.take_rebuild(false), "and again after it");
         assert!(!a.take_rebuild(false), "then it is clean");
@@ -486,18 +425,10 @@ mod tests {
             let at = (self.tree, 0.0);
             match self.hidden {
                 true => Route::Reveal {
-                    reveal: Reveal {
-                        at,
-                        row: 0,
-                        node: accesskit::Rect::default(),
-                        view: false,
-                    },
+                    reveal: Reveal { at, row: 0, node: accesskit::Rect::default(), view: false },
                     then: true,
                 },
-                false => Route::Act(Target {
-                    role: accesskit::Role::Button,
-                    at,
-                }),
+                false => Route::Act(Target { role: accesskit::Role::Button, at }),
             }
         }
 
@@ -508,39 +439,20 @@ mod tests {
     }
 
     fn click() -> Request {
-        Request {
-            node: accesskit::NodeId(1),
-            act: reprisekit::access::Act::Click,
-        }
+        Request { node: accesskit::NodeId(1), act: reprisekit::access::Act::Click }
     }
 
     #[test]
     fn a_readers_click_routes_on_the_tree_of_the_moved_model() {
-        let mut w = Moved {
-            model: 2.0,
-            tree: 1.0,
-            hidden: false,
-        };
+        let mut w = Moved { model: 2.0, tree: 1.0, hidden: false };
         let at = reader_target(&mut w, click()).map(|t| t.at);
-        assert_eq!(
-            at,
-            Some((2.0, 0.0)),
-            "the click lands where the control is now"
-        );
+        assert_eq!(at, Some((2.0, 0.0)), "the click lands where the control is now");
     }
 
     #[test]
     fn a_readers_click_after_a_reveal_routes_on_the_scrolled_model() {
-        let mut w = Moved {
-            model: 1.0,
-            tree: 1.0,
-            hidden: true,
-        };
+        let mut w = Moved { model: 1.0, tree: 1.0, hidden: true };
         let at = reader_target(&mut w, click()).map(|t| t.at);
-        assert_eq!(
-            at,
-            Some((11.0, 0.0)),
-            "the click lands where the reveal scrolled it"
-        );
+        assert_eq!(at, Some((11.0, 0.0)), "the click lands where the reveal scrolled it");
     }
 }

@@ -21,10 +21,7 @@ pub struct Row {
 
 impl Row {
     pub fn new(label: &str, value: impl Into<String>) -> Row {
-        Row {
-            label: label.into(),
-            value: value.into(),
-        }
+        Row { label: label.into(), value: value.into() }
     }
 }
 
@@ -69,14 +66,7 @@ pub fn draw(theme: &Theme, text: &TextRenderer, p: &StatsPanel) -> Canvas {
     let (w, h) = size(p.rows.len(), u);
     if let Some((style, spec)) = panel::glass(theme) {
         return panel::draw_inked(style, spec, w, h, s, |c| {
-            body(
-                c,
-                paint,
-                text,
-                theme.fonts.size_px,
-                p,
-                Some(panel::ink(paint)),
-            )
+            body(c, paint, text, theme.fonts.size_px, p, Some(panel::ink(paint)))
         });
     }
     let mut c = Canvas::new((w * s) as u32, (h * s) as u32);
@@ -102,12 +92,10 @@ fn body(
         match ink {
             Some(ink) => {
                 let base = text.baseline(r, bold, px).unwrap_or(r.bottom());
-                text.pinned(t.lang)
-                    .draw_run(c, r.x, base, r, &t.text, bold, ink, px);
+                text.pinned(t.lang).draw_run(c, r.x, base, r, &t.text, bold, ink, px);
             }
             None => {
-                text.pinned(t.lang)
-                    .draw(c, r, &t.text, bold, paint.cs.button_text, Align::Left, px)
+                text.pinned(t.lang).draw(c, r, &t.text, bold, paint.cs.button_text, Align::Left, px)
             }
         }
     };
@@ -119,10 +107,7 @@ fn body(
 }
 
 pub fn hit(p: &StatsPanel, at: (i32, i32), u: TextUnits, x: i32, y: i32) -> Option<usize> {
-    layout(p, at, u)
-        .rows
-        .iter()
-        .position(|(l, v)| l.contains(x, y) || v.contains(x, y))
+    layout(p, at, u).rows.iter().position(|(l, v)| l.contains(x, y) || v.contains(x, y))
 }
 
 pub fn access(
@@ -150,10 +135,7 @@ mod tests {
     fn sample() -> StatsPanel {
         StatsPanel {
             title: "Virtual-1".into(),
-            rows: vec![
-                Row::new("Renders/s", "60"),
-                Row::new("Render CPU", "1.2 ms avg, 3.4 max"),
-            ],
+            rows: vec![Row::new("Renders/s", "60"), Row::new("Render CPU", "1.2 ms avg, 3.4 max")],
         }
     }
 

@@ -242,13 +242,9 @@ fn run(rx: Receiver<Cmd>, tx: Sender<Cmd>, poster: Poster) {
         },
     );
     let socket = lp.clone();
-    lpwatch::watch(
-        lpwatch::LPOPTIONS.as_ref(),
-        &cups::lpoptions_folders(),
-        move || {
-            let _ = lp.send(Cmd::Changed);
-        },
-    );
+    lpwatch::watch(lpwatch::LPOPTIONS.as_ref(), &cups::lpoptions_folders(), move || {
+        let _ = lp.send(Cmd::Changed);
+    });
     let socket_watched = Server::socket_path().is_some_and(|path| {
         let (Some(folder), Some(name)) = (path.parent(), path.file_name()) else {
             return false;
@@ -336,19 +332,10 @@ fn title(cmd: &Cmd) -> String {
         Cmd::Rename { .. } => tr!("fail-rename"),
         Cmd::Modify { .. } => tr!("fail-modify"),
         Cmd::TestPage(_) => tr!("fail-test-page"),
-        Cmd::Job {
-            op: JobOp::Cancel | JobOp::Remove,
-            ..
-        } => tr!("fail-cancel-job"),
-        Cmd::Job {
-            op: JobOp::Pause, ..
-        } => tr!("fail-pause-job"),
-        Cmd::Job {
-            op: JobOp::Resume, ..
-        } => tr!("fail-resume-job"),
-        Cmd::Job {
-            op: JobOp::Restart, ..
-        } => tr!("fail-restart-job"),
+        Cmd::Job { op: JobOp::Cancel | JobOp::Remove, .. } => tr!("fail-cancel-job"),
+        Cmd::Job { op: JobOp::Pause, .. } => tr!("fail-pause-job"),
+        Cmd::Job { op: JobOp::Resume, .. } => tr!("fail-resume-job"),
+        Cmd::Job { op: JobOp::Restart, .. } => tr!("fail-restart-job"),
         Cmd::Add { .. } => tr!("fail-add"),
         Cmd::Refresh
         | Cmd::Changed
@@ -555,9 +542,8 @@ impl State {
                 return;
             }
         };
-        let mut ended = self.jobs.read(self.last.as_ref(), &snap, finished, |id| {
-            cups::job(client, id)
-        });
+        let mut ended =
+            self.jobs.read(self.last.as_ref(), &snap, finished, |id| cups::job(client, id));
         self.missed = snap.running && self.jobs.untold(&snap);
         ended.sort_by_key(|j| (j.completed, j.id));
         for j in ended {
@@ -576,9 +562,7 @@ impl State {
                         completed: j.completed,
                     };
                     let poster = self.poster.clone();
-                    self.pdfs.find(lookup, move |written| {
-                        poster.post(Msg::JobEnded(j, written))
-                    });
+                    self.pdfs.find(lookup, move |written| poster.post(Msg::JobEnded(j, written)));
                 }
                 _ => self.poster.post(Msg::JobEnded(j, None)),
             }
@@ -645,11 +629,7 @@ impl State {
                 }
                 r
             }
-            Cmd::Rename {
-                old,
-                new,
-                device_uri,
-            } => {
+            Cmd::Rename { old, new, device_uri } => {
                 // The old queue is copied and deleted: the last read may be out of date.
                 let now = cups::snapshot(c);
                 let r = (now.as_ref().map_err(Clone::clone))
@@ -658,11 +638,7 @@ impl State {
                 let was_free = now.is_ok_and(|s| cups::name_clash(old, new, &s).is_none());
                 let made = r.is_ok()
                     || was_free && cups::snapshot(c).is_ok_and(|s| s.printer(new).is_some());
-                self.poster.post(Msg::Renamed {
-                    old: old.clone(),
-                    new: new.clone(),
-                    made,
-                });
+                self.poster.post(Msg::Renamed { old: old.clone(), new: new.clone(), made });
                 if let Err(e) = r {
                     log::warn!("{cmd:?}: {e:?}");
                     let about = if made { new } else { old };
@@ -732,12 +708,7 @@ impl State {
                 std::thread::spawn(move || poster.post(Msg::Ppds(cups::ppds(&c))));
                 return false;
             }
-            Cmd::Add {
-                wizard,
-                printer,
-                default,
-                test_page,
-            } => {
+            Cmd::Add { wizard, printer, default, test_page } => {
                 // cupsd takes an add under a name in use as a change of that queue.
                 let r = cups::snapshot(c).and_then(|now| {
                     match cups::name_clash("", &printer.name, &now) {
@@ -774,11 +745,7 @@ impl State {
                     let unfinished = tr!(
                         "cups-add-unfinished",
                         name = name.as_str(),
-                        dismissed = if why == cups::Error::Dismissed {
-                            "yes"
-                        } else {
-                            "no"
-                        },
+                        dismissed = if why == cups::Error::Dismissed { "yes" } else { "no" },
                         why = why.text()
                     );
                     let skipped = match (*default, *test_page) {
@@ -788,18 +755,12 @@ impl State {
                         (true, true) => Some("both"),
                     };
                     let body = match skipped {
-                        Some(skipped) => tr!(
-                            "cups-add-skipped",
-                            unfinished = unfinished,
-                            skipped = skipped
-                        ),
+                        Some(skipped) => {
+                            tr!("cups-add-skipped", unfinished = unfinished, skipped = skipped)
+                        }
                         None => unfinished,
                     };
-                    self.poster.post(Msg::Failed {
-                        title: title(&cmd),
-                        body,
-                        printer: Some(name),
-                    });
+                    self.poster.post(Msg::Failed { title: title(&cmd), body, printer: Some(name) });
                 }
                 return true;
             }
@@ -880,10 +841,7 @@ fn print_files(
 
 /// Cancels job `id`, unless Cancel All did.
 fn cancel_sent(c: &Client, poster: &Poster, printer: &str, id: i32) {
-    let cancel = Cmd::Job {
-        id,
-        op: JobOp::Cancel,
-    };
+    let cancel = Cmd::Job { id, op: JobOp::Cancel };
     let Err(e) = cups::job_op(c, id, JobOp::Cancel) else {
         return;
     };
@@ -1022,22 +980,11 @@ fn ended(was: &Job, read: Option<Job>, last: Option<&Snapshot>, snap: &Snapshot)
     let Some(read) = read else {
         let deleted = last.is_some_and(|l| l.printer(&was.printer).is_some())
             && snap.printer(&was.printer).is_none();
-        let state = if deleted {
-            cups::JobState::Canceled
-        } else {
-            cups::JobState::Completed
-        };
-        return Job {
-            state,
-            ..was.clone()
-        };
+        let state = if deleted { cups::JobState::Canceled } else { cups::JobState::Completed };
+        return Job { state, ..was.clone() };
     };
     Job {
-        printer: if read.printer.is_empty() {
-            was.printer.clone()
-        } else {
-            read.printer
-        },
+        printer: if read.printer.is_empty() { was.printer.clone() } else { read.printer },
         ..read
     }
 }
@@ -1058,33 +1005,17 @@ mod tests {
         };
         let with_office = Snapshot {
             running: true,
-            printers: vec![cups::Printer {
-                name: "Office".into(),
-                ..Default::default()
-            }],
+            printers: vec![cups::Printer { name: "Office".into(), ..Default::default() }],
             ..Snapshot::default()
         };
-        let deleted = Snapshot {
-            running: true,
-            ..Snapshot::default()
-        };
+        let deleted = Snapshot { running: true, ..Snapshot::default() };
         let last = Some(&with_office);
         assert_eq!(ended(&was, None, last, &deleted).state, JobState::Canceled);
-        assert_eq!(
-            ended(&was, None, last, &with_office).state,
-            JobState::Completed
-        );
+        assert_eq!(ended(&was, None, last, &with_office).state, JobState::Completed);
 
-        let read = Job {
-            printer: String::new(),
-            state: JobState::Canceled,
-            ..was.clone()
-        };
+        let read = Job { printer: String::new(), state: JobState::Canceled, ..was.clone() };
         let back = ended(&was, Some(read), last, &with_office);
-        assert_eq!(
-            (back.state, back.printer.as_str()),
-            (JobState::Canceled, "Office")
-        );
+        assert_eq!((back.state, back.printer.as_str()), (JobState::Canceled, "Office"));
     }
 
     #[test]
@@ -1097,16 +1028,10 @@ mod tests {
         };
         let printers = Snapshot {
             running: true,
-            printers: vec![cups::Printer {
-                name: "Office".into(),
-                ..Default::default()
-            }],
+            printers: vec![cups::Printer { name: "Office".into(), ..Default::default() }],
             ..Snapshot::default()
         };
-        assert_eq!(
-            ended(&was, None, Some(&printers), &printers).state,
-            cups::JobState::Completed
-        );
+        assert_eq!(ended(&was, None, Some(&printers), &printers).state, cups::JobState::Completed);
     }
 
     #[test]
@@ -1121,10 +1046,7 @@ mod tests {
         };
         let queue = |jobs: Vec<Job>| Snapshot {
             running: true,
-            printers: vec![cups::Printer {
-                name: "Office".into(),
-                ..Default::default()
-            }],
+            printers: vec![cups::Printer { name: "Office".into(), ..Default::default() }],
             jobs,
             ..Snapshot::default()
         };
@@ -1142,20 +1064,12 @@ mod tests {
 
         let fast = vec![job(5, JobState::Completed), job(6, JobState::Completed)];
         assert_eq!(
-            ids(jobs.read(None, &queue(vec![]), fast, |id| Ok(Some(job(
-                id,
-                JobState::Completed
-            ))))),
+            ids(jobs.read(None, &queue(vec![]), fast, |id| Ok(Some(job(id, JobState::Completed))))),
             [(5, JobState::Completed), (6, JobState::Completed)],
             "the job that left the queue and the one never seen in it both ended"
         );
         assert_eq!(
-            ids(jobs.read(
-                None,
-                &queue(vec![]),
-                vec![job(6, JobState::Completed)],
-                none
-            )),
+            ids(jobs.read(None, &queue(vec![]), vec![job(6, JobState::Completed)], none)),
             [],
             "a job ends once"
         );
@@ -1171,15 +1085,9 @@ mod tests {
         );
 
         let asked = |id: i32| -> cups::Result<Option<Job>> { panic!("asked about {id}") };
+        assert_eq!(ids(jobs.read(None, &Snapshot::default(), vec![], asked)), []);
         assert_eq!(
-            ids(jobs.read(None, &Snapshot::default(), vec![], asked)),
-            []
-        );
-        assert_eq!(
-            ids(jobs.read(None, &queue(vec![]), vec![], |id| Ok(Some(job(
-                id,
-                JobState::Aborted
-            ))))),
+            ids(jobs.read(None, &queue(vec![]), vec![], |id| Ok(Some(job(id, JobState::Aborted))))),
             [(8, JobState::Aborted)],
             "a cupsd that was down in between forgets no job"
         );
@@ -1205,9 +1113,7 @@ mod tests {
         };
         let cupsd = FakeCupsd::start(move |r| {
             let state = STATE.load(Ordering::SeqCst);
-            let which = r
-                .first(crate::ipp::OPERATION)
-                .and_then(|g| g.str("which-jobs"));
+            let which = r.first(crate::ipp::OPERATION).and_then(|g| g.str("which-jobs"));
             match (r.status, which) {
                 (op, _) if op == DROPPED.load(Ordering::SeqCst) => None,
                 (GET_PRINTERS, _) => {
@@ -1223,11 +1129,9 @@ mod tests {
             st.refresh();
             (rx.try_iter())
                 .filter_map(|m| match m {
-                    Msg::Snapshot(s) => Some(format!(
-                        "{} printers, {} jobs",
-                        s.printers.len(),
-                        s.jobs.len()
-                    )),
+                    Msg::Snapshot(s) => {
+                        Some(format!("{} printers, {} jobs", s.printers.len(), s.jobs.len()))
+                    }
                     Msg::JobEnded(j, _) => Some(format!("{} {:?}", j.id, j.state)),
                     _ => None,
                 })
@@ -1242,11 +1146,7 @@ mod tests {
             assert!(st.missed && st.polling());
         }
         DROPPED.store(GET_JOB, Ordering::SeqCst);
-        assert_eq!(
-            told(&mut st),
-            ["1 printers, 0 jobs"],
-            "not known how 7 ended"
-        );
+        assert_eq!(told(&mut st), ["1 printers, 0 jobs"], "not known how 7 ended");
         assert!(st.missed);
         DROPPED.store(0, Ordering::SeqCst);
         assert_eq!(told(&mut st), ["7 Completed"]);
@@ -1269,10 +1169,13 @@ mod tests {
             let cupsd = FakeCupsd::start(move |r| match r.status {
                 op if op == dropped => None,
                 ADD => Some(refused(0x0400)),
-                GET_PRINTERS => Some(
-                    ok().add(PRINTER, "printer-name", vec![Value::name(listed)])
-                        .add(PRINTER, "printer-location", vec![Value::text("Attic")]),
-                ),
+                GET_PRINTERS => {
+                    Some(ok().add(PRINTER, "printer-name", vec![Value::name(listed)]).add(
+                        PRINTER,
+                        "printer-location",
+                        vec![Value::text("Attic")],
+                    ))
+                }
                 _ => Some(ok()),
             });
             let (mut st, rx) = state(cupsd.client());
@@ -1285,11 +1188,7 @@ mod tests {
                 }],
                 ..Snapshot::default()
             });
-            st.handle(Cmd::Rename {
-                old: "Laser".into(),
-                new: "Office".into(),
-                device_uri: None,
-            });
+            st.handle(Cmd::Rename { old: "Laser".into(), new: "Office".into(), device_uri: None });
             let case = format!("{listed}, 0x{dropped:04x} dropped");
             let posted: Vec<Msg> = rx.try_iter().collect();
             assert!(
@@ -1300,11 +1199,7 @@ mod tests {
                 ),
                 "{case}: {posted:?}"
             );
-            assert_eq!(
-                cupsd.requests().contains(&"add Office".into()),
-                adds,
-                "{case}"
-            );
+            assert_eq!(cupsd.requests().contains(&"add Office".into()), adds, "{case}");
             if adds {
                 let add = cupsd.sent(ADD);
                 let made = add.first(PRINTER).and_then(|g| g.str("printer-location"));
@@ -1352,20 +1247,12 @@ mod tests {
                         ..Default::default()
                     })
                     .collect(),
-                jobs: vec![Job {
-                    printer: "Laser".into(),
-                    state,
-                    ..Job::default()
-                }],
+                jobs: vec![Job { printer: "Laser".into(), state, ..Job::default() }],
                 ..Snapshot::default()
             };
             for (heard, idle) in [(Heard::Nothing, SLOW), (Heard::Other, CONTEST)] {
                 let want = if moves { FAST } else { idle };
-                assert_eq!(
-                    schedule(false, heard, &snap),
-                    (want, true),
-                    "{state:?} on {printer:?}"
-                );
+                assert_eq!(schedule(false, heard, &snap), (want, true), "{state:?} on {printer:?}");
             }
         }
     }
@@ -1417,18 +1304,12 @@ mod tests {
 
     #[test]
     fn while_another_programs_notifier_is_heard_cupsd_is_read_on_the_timer() {
-        let heard = |member: &str, hears_ours| notifier::Signal {
-            member: member.into(),
-            hears_ours,
-        };
+        let heard =
+            |member: &str, hears_ours| notifier::Signal { member: member.into(), hears_ours };
         let (mut st, _rx) = state(Client::new());
         st.last = Some(read(false));
         st.listening = true;
-        st.lease = Some(Lease {
-            id: 1,
-            granted: None,
-            since: SystemTime::UNIX_EPOCH,
-        });
+        st.lease = Some(Lease { id: 1, granted: None, since: SystemTime::UNIX_EPOCH });
         assert_eq!(st.schedule(), (LEASE_CHECK, false));
         let now = Instant::now();
         let lease_check = now + LEASE_CHECK;
@@ -1452,18 +1333,11 @@ mod tests {
 
     #[test]
     fn after_a_few_cupsd_starts_lost_the_idle_worker_stops_starting_it() {
-        let lost = notifier::Signal {
-            member: "ServerStarted".into(),
-            hears_ours: false,
-        };
+        let lost = notifier::Signal { member: "ServerStarted".into(), hears_ours: false };
         let (mut st, _rx) = state(Client::new());
         st.last = Some(read(false));
         st.listening = true;
-        st.lease = Some(Lease {
-            id: 1,
-            granted: None,
-            since: SystemTime::UNIX_EPOCH,
-        });
+        st.lease = Some(Lease { id: 1, granted: None, since: SystemTime::UNIX_EPOCH });
         for _ in 1..CONTESTS {
             st.hear(&lost);
             assert_eq!(st.schedule(), (CONTEST, true), "idle, still contesting");
@@ -1474,10 +1348,7 @@ mod tests {
         assert_eq!(st.schedule(), (FAST, true), "a window up still reads");
         st.watching = false;
 
-        st.hear(&notifier::Signal {
-            member: "JobState".into(),
-            hears_ours: true,
-        });
+        st.hear(&notifier::Signal { member: "JobState".into(), hears_ours: true });
         st.hear(&lost);
         assert_eq!(st.schedule(), (CONTEST, true), "ours won a start since");
     }
@@ -1491,42 +1362,21 @@ mod tests {
             (
                 "dismissed",
                 0x0403,
-                Fake {
-                    installed: true,
-                    answer: Some(cups::Error::Dismissed),
-                    ..Fake::default()
-                },
+                Fake { installed: true, answer: Some(cups::Error::Dismissed), ..Fake::default() },
                 false,
             ),
         ];
         for (case, status, helper, boxed) in cases {
             let cupsd = FakeCupsd::start(move |_| refused(status));
-            let (mut st, rx) = state(Client {
-                helper: std::sync::Arc::new(helper),
-                ..cupsd.client()
-            });
-            let change = Change {
-                info: Some("Second floor".into()),
-                ..Change::default()
-            };
-            st.handle(Cmd::Modify {
-                printer: "Office".into(),
-                change: change.clone(),
-            });
+            let (mut st, rx) =
+                state(Client { helper: std::sync::Arc::new(helper), ..cupsd.client() });
+            let change = Change { info: Some("Second floor".into()), ..Change::default() };
+            st.handle(Cmd::Modify { printer: "Office".into(), change: change.clone() });
             let posted: Vec<Msg> = rx.try_iter().collect();
-            let Some(Msg::Modified {
-                printer,
-                change: sent,
-                ok,
-            }) = posted.first()
-            else {
+            let Some(Msg::Modified { printer, change: sent, ok }) = posted.first() else {
                 panic!("{case}: Modified is posted first, got {posted:?}");
             };
-            assert_eq!(
-                (printer.as_str(), sent, *ok),
-                ("Office", &change, false),
-                "{case}"
-            );
+            assert_eq!((printer.as_str(), sent, *ok), ("Office", &change, false), "{case}");
             assert_eq!(
                 posted.len(),
                 1 + usize::from(boxed),
@@ -1557,22 +1407,13 @@ mod tests {
                 ok().add(PRINTER, "printer-name", vec![Value::name(listed)])
             });
             let (mut st, rx) = state(cupsd.client());
-            st.handle(Cmd::Add {
-                wizard: 1,
-                printer: lab(),
-                default: false,
-                test_page: false,
-            });
+            st.handle(Cmd::Add { wizard: 1, printer: lab(), default: false, test_page: false });
             let posted: Vec<Msg> = rx.try_iter().collect();
             assert!(
                 matches!(posted.as_slice(), [Msg::Added { result, .. }] if result.is_ok() == adds),
                 "{listed}: {posted:?}"
             );
-            assert_eq!(
-                cupsd.requests().contains(&"add Lab".into()),
-                adds,
-                "{listed}"
-            );
+            assert_eq!(cupsd.requests().contains(&"add Lab".into()), adds, "{listed}");
         }
     }
 
@@ -1600,11 +1441,8 @@ mod tests {
             match posted.as_slice() {
                 [Msg::Modified { ok: true, .. }, Msg::Options(_, Ok(_))] if taken && readable => {}
                 [Msg::Modified { ok: true, .. }] if !readable => {}
-                [
-                    Msg::Modified { ok: false, .. },
-                    Msg::Options(_, Ok(_)),
-                    Msg::Failed { .. },
-                ] if !taken => {}
+                [Msg::Modified { ok: false, .. }, Msg::Options(_, Ok(_)), Msg::Failed { .. }]
+                    if !taken => {}
                 other => panic!("taken {taken}, readable {readable}: {other:?}"),
             }
         }
@@ -1618,11 +1456,7 @@ mod tests {
                     may be shared, paused or not accepting documents.";
         let cases = [
             (false, false, String::new()),
-            (
-                true,
-                false,
-                " It was not set as the default printer.".into(),
-            ),
+            (true, false, " It was not set as the default printer.".into()),
             (false, true, " Its test page was not printed.".into()),
             (
                 true,
@@ -1644,21 +1478,10 @@ mod tests {
                 }),
                 ..cupsd.client()
             });
-            st.handle(Cmd::Add {
-                wizard: 3,
-                printer: lab(),
-                default,
-                test_page,
-            });
+            st.handle(Cmd::Add { wizard: 3, printer: lab(), default, test_page });
             let posted: Vec<Msg> = rx.try_iter().collect();
-            let [
-                Msg::Added {
-                    wizard: 3,
-                    name,
-                    result: Ok(()),
-                },
-                Msg::Failed { body, printer, .. },
-            ] = posted.as_slice()
+            let [Msg::Added { wizard: 3, name, result: Ok(()) }, Msg::Failed { body, printer, .. }] =
+                posted.as_slice()
             else {
                 panic!("the add then a box, got {posted:?}");
             };
@@ -1675,19 +1498,12 @@ mod tests {
     fn deleting_the_default_passes_it_on_only_to_a_lone_printer_left() {
         let snap = |names: &[&str]| Snapshot {
             printers: (names.iter())
-                .map(|n| cups::Printer {
-                    name: (*n).into(),
-                    ..Default::default()
-                })
+                .map(|n| cups::Printer { name: (*n).into(), ..Default::default() })
                 .collect(),
             ..Snapshot::default()
         };
         assert_eq!(heir(&snap(&["PDF"]), "CUPS-PDF"), Some("PDF"));
-        assert_eq!(
-            heir(&snap(&["PDF", "Office"]), "CUPS-PDF"),
-            None,
-            "two left"
-        );
+        assert_eq!(heir(&snap(&["PDF", "Office"]), "CUPS-PDF"), None, "two left");
         assert_eq!(heir(&snap(&[]), "CUPS-PDF"), None);
         assert_eq!(
             heir(&snap(&["CUPS-PDF"]), "CUPS-PDF"),
@@ -1715,11 +1531,8 @@ mod tests {
         let delete = Cmd::Delete("Office".into());
         let about = printer(&delete, None);
         assert!(failed(&delete, about, &cups::Error::Dismissed).is_none());
-        let Some(Msg::Failed {
-            title,
-            body,
-            printer,
-        }) = failed(&delete, about, &cups::Error::NotAuthorized)
+        let Some(Msg::Failed { title, body, printer }) =
+            failed(&delete, about, &cups::Error::NotAuthorized)
         else {
             panic!("a refused password is told");
         };
@@ -1799,21 +1612,14 @@ mod tests {
         let reads = cupsd.requests().len();
         st.client.helper = Arc::new(Fake::installed());
         assert!(!st.handle(Cmd::Services), "no read");
-        let helper = cups::Prompts {
-            any: true,
-            set_default: true,
-            cancel_all: false,
-        };
+        let helper = cups::Prompts { any: true, set_default: true, cancel_all: false };
         assert_eq!(posted(), [helper], "the helper came");
         st.client.helper = Arc::new(Fake::default());
         st.post_prompts();
         assert_eq!(posted(), [cups::Prompts::default()], "and went");
         assert_eq!(cupsd.requests().len(), reads, "an idle tick reads no cupsd");
 
-        st.hear(&notifier::Signal {
-            member: "ServerStarted".into(),
-            hears_ours: true,
-        });
+        st.hear(&notifier::Signal { member: "ServerStarted".into(), hears_ours: true });
         st.post_prompts();
         assert_eq!((posted().len(), asked()), (0, 1));
         st.refresh();
@@ -1941,18 +1747,12 @@ mod tests {
         let (mut st, _rx) = state(slow.client());
         let (cmds, asked) = channel();
         st.cmds = cmds;
-        let read = st.handle(Cmd::PrintFiles {
-            printer: "Laser".into(),
-            paths: vec![path],
-        });
+        let read = st.handle(Cmd::PrintFiles { printer: "Laser".into(), paths: vec![path] });
         assert!(!read, "nothing to read before the drop is through");
         assert!(asked.try_recv().is_err());
         let quick = FakeCupsd::start(|_| ok());
         st.client = quick.client();
-        st.handle(Cmd::Job {
-            id: 7,
-            op: JobOp::Cancel,
-        });
+        st.handle(Cmd::Job { id: 7, op: JobOp::Cancel });
         assert_eq!(quick.requests().len(), 1);
         drop(release);
         assert!(matches!(asked.recv_timeout(LONG), Ok(Cmd::Refresh)));
@@ -1970,17 +1770,11 @@ mod tests {
         for p in [&a, &b, &c] {
             std::fs::write(p, b"text\n").unwrap();
         }
-        let all = [
-            "print a.txt on Laser",
-            "print b.txt on Laser",
-            "print c.txt on Laser",
-        ];
+        let all = ["print a.txt on Laser", "print b.txt on Laser", "print c.txt on Laser"];
         let ended = ["print a.txt on Laser", "0x0008"];
-        for (cancelled, status, prints) in [
-            ("Laser", 0, &ended[..]),
-            ("Laser", 0x0400, &all[..]),
-            ("Inkjet", 0, &all[..]),
-        ] {
+        for (cancelled, status, prints) in
+            [("Laser", 0, &ended[..]), ("Laser", 0x0400, &all[..]), ("Inkjet", 0, &all[..])]
+        {
             let (release, held) = channel::<()>();
             let (sending, first) = channel();
             let slow = FakeCupsd::start(move |r| {
@@ -1994,10 +1788,7 @@ mod tests {
             let (cmds, through) = channel();
             st.cmds = cmds;
             for paths in [vec![a.clone(), b.clone()], vec![c.clone()]] {
-                st.handle(Cmd::PrintFiles {
-                    printer: "Laser".into(),
-                    paths,
-                });
+                st.handle(Cmd::PrintFiles { printer: "Laser".into(), paths });
             }
             first.recv_timeout(LONG).expect("a.txt is on its way");
             let quick = FakeCupsd::start(move |_| match status {
@@ -2016,22 +1807,13 @@ mod tests {
 
     #[test]
     fn another_account_s_document_without_the_helper_names_the_document() {
-        let cancel = Cmd::Job {
-            id: 7,
-            op: JobOp::Cancel,
-        };
+        let cancel = Cmd::Job { id: 7, op: JobOp::Cancel };
         let Some(Msg::Failed { body, .. }) = failed(&cancel, None, &cups::Error::NeedsHelper)
         else {
             panic!("a refused cancel is told");
         };
-        assert!(
-            body.starts_with("You are not allowed to change this document."),
-            "{body}"
-        );
-        assert!(
-            body.ends_with("Ask an administrator to make the change for you."),
-            "{body}"
-        );
+        assert!(body.starts_with("You are not allowed to change this document."), "{body}");
+        assert!(body.ends_with("Ask an administrator to make the change for you."), "{body}");
     }
 
     #[test]
@@ -2049,17 +1831,10 @@ mod tests {
     #[test]
     fn a_failed_job_request_names_the_job_s_printer() {
         let last = Snapshot {
-            jobs: vec![Job {
-                id: 7,
-                printer: "Laser".into(),
-                ..Default::default()
-            }],
+            jobs: vec![Job { id: 7, printer: "Laser".into(), ..Default::default() }],
             ..Default::default()
         };
-        let cancel = |id| Cmd::Job {
-            id,
-            op: JobOp::Cancel,
-        };
+        let cancel = |id| Cmd::Job { id, op: JobOp::Cancel };
         assert_eq!(printer(&cancel(7), Some(&last)), Some("Laser"));
         assert_eq!(printer(&cancel(8), Some(&last)), None, "a job gone");
     }

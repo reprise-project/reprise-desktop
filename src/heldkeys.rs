@@ -69,18 +69,14 @@ impl HeldKeys {
     /// The pointer took `code` from the client while down. The input method and global shortcuts
     /// keep theirs.
     pub fn hold_back(&mut self, code: u32) {
-        if !matches!(
-            self.0.get(&code),
-            Some(Owner::Ime | Owner::Parked | Owner::Global(_))
-        ) {
+        if !matches!(self.0.get(&code), Some(Owner::Ime | Owner::Parked | Owner::Global(_))) {
             self.0.insert(code, Owner::Drag);
         }
     }
 
     /// The seat let go of every key.
     pub fn forget_held_back(&mut self) {
-        self.0
-            .retain(|_, o| !matches!(o, Owner::Taken | Owner::Drag));
+        self.0.retain(|_, o| !matches!(o, Owner::Taken | Owner::Drag));
     }
 
     pub fn is_taken(&self, code: u32) -> bool {
@@ -98,10 +94,7 @@ mod tests {
     use super::*;
 
     fn hit(id: &str) -> GlobalHit {
-        GlobalHit {
-            app: "talk".into(),
-            id: id.into(),
-        }
+        GlobalHit { app: "talk".into(), id: id.into() }
     }
 
     #[test]
@@ -162,15 +155,8 @@ mod tests {
     fn a_repeated_press_fires_only_the_global_shortcuts_not_held() {
         let mut h = HeldKeys::default();
         assert_eq!(h.press_global(40, vec![hit("ptt")]), [hit("ptt")]);
-        assert_eq!(
-            h.press_global(40, vec![hit("ptt")]),
-            [],
-            "a repeat fires nothing"
-        );
-        assert_eq!(
-            h.press_global(40, vec![hit("ptt"), hit("mute")]),
-            [hit("mute")]
-        );
+        assert_eq!(h.press_global(40, vec![hit("ptt")]), [], "a repeat fires nothing");
+        assert_eq!(h.press_global(40, vec![hit("ptt"), hit("mute")]), [hit("mute")]);
         assert_eq!(
             h.release(40),
             Some(Owner::Global(vec![hit("ptt"), hit("mute")])),
@@ -186,10 +172,7 @@ mod tests {
         h.press(40, Owner::Taken);
         h.press(40, Owner::Global(vec![hit("ptt")]));
         h.press(40, Owner::Client);
-        assert_eq!(
-            h.release(40),
-            Some(Owner::Global(vec![hit("mute"), hit("ptt")]))
-        );
+        assert_eq!(h.release(40), Some(Owner::Global(vec![hit("mute"), hit("ptt")])));
         assert_eq!(h.release(40), None);
         assert_eq!(h.release(41), Some(Owner::Global(vec![hit("deafen")])));
     }

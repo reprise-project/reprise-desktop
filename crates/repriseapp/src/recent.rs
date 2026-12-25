@@ -186,10 +186,7 @@ pub struct MenuFiles {
 
 impl MenuFiles {
     pub fn new(first: usize) -> MenuFiles {
-        MenuFiles {
-            first,
-            files: Vec::new(),
-        }
+        MenuFiles { first, files: Vec::new() }
     }
 
     /// The row Exit is on.
@@ -242,10 +239,7 @@ impl MenuFiles {
 /// The last part of `p` as a menu shows it, without control characters.
 fn shown(p: &Path) -> String {
     let last = p.file_name().unwrap_or(p.as_os_str());
-    last.to_string_lossy()
-        .chars()
-        .filter(|c| !c.is_control())
-        .collect()
+    last.to_string_lossy().chars().filter(|c| !c.is_control()).collect()
 }
 
 impl Drop for Recent {
@@ -260,51 +254,48 @@ type ReadsTo = (mpsc::Sender<Vec<PathBuf>>, Arc<OnceLock<Waker>>);
 fn spawn(xbel: PathBuf, desktop: DesktopId, (reads, waker): ReadsTo) -> Option<Worker> {
     let (jobs, queued) = mpsc::channel::<Job>();
     let (ended, done) = mpsc::channel::<()>();
-    let spawned = std::thread::Builder::new()
-        .name("recent files".into())
-        .spawn(move || {
-            let _ended = ended;
-            let entry = own_entry(&desktop);
-            let mut globs = None;
-            let mut list = RecentFiles::at(Some(xbel.clone()));
-            while let Ok(first) = queued.recv() {
-                let mut batch: Vec<PathBuf> = Vec::new();
-                for job in std::iter::once(first).chain(queued.try_iter()) {
-                    match job {
-                        Job::Record(p) => {
-                            batch.retain(|q| *q != p);
-                            batch.push(p);
-                        }
-                        Job::Read => {}
-                        Job::Watch(add) => {
-                            let dir = xbel.parent().map(Path::to_path_buf).unwrap_or_default();
-                            add.run(&[(dir, xbel.file_name().map(Into::into))]);
-                        }
+    let spawned = std::thread::Builder::new().name("recent files".into()).spawn(move || {
+        let _ended = ended;
+        let entry = own_entry(&desktop);
+        let mut globs = None;
+        let mut list = RecentFiles::at(Some(xbel.clone()));
+        while let Ok(first) = queued.recv() {
+            let mut batch: Vec<PathBuf> = Vec::new();
+            for job in std::iter::once(first).chain(queued.try_iter()) {
+                match job {
+                    Job::Record(p) => {
+                        batch.retain(|q| *q != p);
+                        batch.push(p);
                     }
-                }
-                if !batch.is_empty() {
-                    let globs = globs.get_or_insert_with(reprisefs::apps::mime_globs);
-                    let mimes: Vec<_> = (batch.iter())
-                        .map(|p| reprisefs::apps::mime_of_in(globs, p))
-                        .collect();
-                    let opened: Vec<_> = (batch.iter().zip(&mimes))
-                        .map(|(p, m)| (p.as_path(), Some(&entry), m.as_deref()))
-                        .collect();
-                    if let Err(e) = reprisefs::recent::record_at(&xbel, &opened) {
-                        log::warn!("recent files: could not record {batch:?}: {e}");
+                    Job::Read => {}
+                    Job::Watch(add) => {
+                        let dir = xbel.parent().map(Path::to_path_buf).unwrap_or_default();
+                        add.run(&[(dir, xbel.file_name().map(Into::into))]);
                     }
-                }
-                let files = match repriseconf::current().recent_files {
-                    true => list.for_app(MENU_FILES, &entry),
-                    false => Vec::new(),
-                };
-                if reads.send(files).is_ok()
-                    && let Some(w) = waker.get()
-                {
-                    w.wake();
                 }
             }
-        });
+            if !batch.is_empty() {
+                let globs = globs.get_or_insert_with(reprisefs::apps::mime_globs);
+                let mimes: Vec<_> =
+                    (batch.iter()).map(|p| reprisefs::apps::mime_of_in(globs, p)).collect();
+                let opened: Vec<_> = (batch.iter().zip(&mimes))
+                    .map(|(p, m)| (p.as_path(), Some(&entry), m.as_deref()))
+                    .collect();
+                if let Err(e) = reprisefs::recent::record_at(&xbel, &opened) {
+                    log::warn!("recent files: could not record {batch:?}: {e}");
+                }
+            }
+            let files = match repriseconf::current().recent_files {
+                true => list.for_app(MENU_FILES, &entry),
+                false => Vec::new(),
+            };
+            if reads.send(files).is_ok()
+                && let Some(w) = waker.get()
+            {
+                w.wake();
+            }
+        }
+    });
     match spawned {
         Ok(_) => Some(Worker { jobs, done }),
         Err(e) => {
@@ -392,19 +383,10 @@ mod tests {
         ]);
         let mut rows = MenuFiles::new(2);
         assert!(rows.show(&mut menu, &newest[..2]));
-        assert_eq!(
-            labels(&menu),
-            ["Open", "-", "1 e & f.txt", "2 d.txt", "-", "Exit"]
-        );
-        assert_eq!(
-            (rows.exit_row(), rows.file_at(3)),
-            (5, Some(newest[1].as_path()))
-        );
+        assert_eq!(labels(&menu), ["Open", "-", "1 e & f.txt", "2 d.txt", "-", "Exit"]);
+        assert_eq!((rows.exit_row(), rows.file_at(3)), (5, Some(newest[1].as_path())));
         assert_eq!(rows.file_at(4), None);
-        assert!(
-            !rows.show(&mut menu, &newest[..2]),
-            "the same files leave the rows"
-        );
+        assert!(!rows.show(&mut menu, &newest[..2]), "the same files leave the rows");
         rows.show(&mut menu, &[]);
         assert_eq!(labels(&menu), ["Open", "-", "Exit"]);
         assert_eq!(rows.exit_row(), 2);
@@ -460,32 +442,17 @@ mod tests {
     #[test]
     fn two_files_of_one_name_show_their_folders_and_no_control_characters() {
         let mut menu = MenuTree::flat(vec![MenuItem::item("E&xit")]);
-        let files = [
-            "/home/u/a/notes.txt",
-            "/home/u/b/notes.txt",
-            "/tmp/x\ty.txt",
-        ];
+        let files = ["/home/u/a/notes.txt", "/home/u/b/notes.txt", "/tmp/x\ty.txt"];
         let files: Vec<PathBuf> = files.iter().map(PathBuf::from).collect();
         MenuFiles::new(0).show(&mut menu, &files);
-        assert_eq!(
-            labels(&menu),
-            [
-                "1 notes.txt (a)",
-                "2 notes.txt (b)",
-                "3 xy.txt",
-                "-",
-                "Exit"
-            ]
-        );
+        assert_eq!(labels(&menu), ["1 notes.txt (a)", "2 notes.txt (b)", "3 xy.txt", "-", "Exit"]);
     }
 
     #[test]
     fn a_record_queued_as_the_program_ends_lands() {
         let dir = tempfile::tempdir().unwrap();
         let xbel = dir.path().join("recently-used.xbel");
-        let docs: Vec<_> = (0..20)
-            .map(|i| dir.path().join(format!("{i}.txt")))
-            .collect();
+        let docs: Vec<_> = (0..20).map(|i| dir.path().join(format!("{i}.txt"))).collect();
         let mut recent = Recent::at("reprise-notepad.desktop", Some(xbel.clone()));
         for d in &docs {
             std::fs::write(d, "").unwrap();

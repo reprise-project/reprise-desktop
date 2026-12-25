@@ -32,15 +32,9 @@ pub fn paint(cs: &ColorScheme, time: (u32, u32, u32), seconds: bool, side: i32, 
     let way = |t: f64| ((t * TAU).sin(), -(t * TAU).cos());
     let hand = |(reach, _): (f64, f64), t: f64| {
         let (ux, uy) = way(t);
-        [
-            (mid, mid),
-            (mid + ux * dial * reach, mid + uy * dial * reach),
-        ]
+        [(mid, mid), (mid + ux * dial * reach, mid + uy * dial * reach)]
     };
-    let hands = [
-        (hand(HOUR_HAND, hour), HOUR_HAND.1),
-        (hand(MINUTE_HAND, minute), MINUTE_HAND.1),
-    ];
+    let hands = [(hand(HOUR_HAND, hour), HOUR_HAND.1), (hand(MINUTE_HAND, minute), MINUTE_HAND.1)];
     let sweep = hand(SECOND_HAND, second);
     let solid = |c: Color| premul(c, 255);
     draw(side, side, d, |x, y| {
@@ -65,16 +59,10 @@ pub fn paint(cs: &ColorScheme, time: (u32, u32, u32), seconds: bool, side: i32, 
         px = over(scale(solid(cs.window), on_dial), px);
         px = over(tick(cs.window_text, x, y, mid, dial - TICK_IN * k, k), px);
         for (pts, width) in &hands {
-            px = over(
-                scale(solid(cs.window_text), stroke(x, y, pts, width * k)),
-                px,
-            );
+            px = over(scale(solid(cs.window_text), stroke(x, y, pts, width * k)), px);
         }
         if seconds {
-            px = over(
-                scale(solid(cs.hilight), stroke(x, y, &sweep, SECOND_HAND.1 * k)),
-                px,
-            );
+            px = over(scale(solid(cs.hilight), stroke(x, y, &sweep, SECOND_HAND.1 * k)), px);
         }
         over(scale(solid(cs.window_text), disc(HUB * k)), px)
     })
@@ -84,11 +72,7 @@ pub fn paint(cs: &ColorScheme, time: (u32, u32, u32), seconds: bool, side: i32, 
 fn tick(ink: Color, x: f64, y: f64, mid: f64, from: f64, k: f64) -> Px {
     let (cx, cy) = (x + 0.5 - mid, y + 0.5 - mid);
     let n = (cx.atan2(-cy) / TAU * 12.0).round().rem_euclid(12.0) as u32;
-    let (len, width) = if n.is_multiple_of(3) {
-        QUARTER_TICK
-    } else {
-        HOUR_TICK
-    };
+    let (len, width) = if n.is_multiple_of(3) { QUARTER_TICK } else { HOUR_TICK };
     let t = f64::from(n) / 12.0;
     let (ux, uy) = ((t * TAU).sin(), -(t * TAU).cos());
     let (a, b) = (from, from - len * k);
@@ -110,10 +94,7 @@ mod tests {
     fn out(c: &Canvas, turn: f64, r: f64, d: i32) -> u32 {
         let mid = f64::from(SIDE * d) / 2.0;
         let k = f64::from(d);
-        let (x, y) = (
-            mid + (turn * TAU).sin() * r * k,
-            mid - (turn * TAU).cos() * r * k,
-        );
+        let (x, y) = (mid + (turn * TAU).sin() * r * k, mid - (turn * TAU).cos() * r * k);
         c.get(x.floor() as i32, y.floor() as i32)
     }
 
@@ -124,21 +105,9 @@ mod tests {
         for d in [1, 2] {
             let c = paint(&cs, (3, 30, 45), true, SIDE, d);
             let (hour, minute, second) = turns((3, 30, 45));
-            assert_eq!(
-                out(&c, hour, dial * 0.35, d),
-                cs.window_text.argb(),
-                "hour at {d}"
-            );
-            assert_eq!(
-                out(&c, minute, dial * 0.6, d),
-                cs.window_text.argb(),
-                "minute at {d}"
-            );
-            assert_eq!(
-                out(&c, second, dial * 0.6, d),
-                cs.hilight.argb(),
-                "second at {d}"
-            );
+            assert_eq!(out(&c, hour, dial * 0.35, d), cs.window_text.argb(), "hour at {d}");
+            assert_eq!(out(&c, minute, dial * 0.6, d), cs.window_text.argb(), "minute at {d}");
+            assert_eq!(out(&c, second, dial * 0.6, d), cs.hilight.argb(), "second at {d}");
             let plain = paint(&cs, (3, 30, 45), false, SIDE, d);
             assert_eq!(
                 out(&plain, second, dial * 0.6, d),
@@ -155,11 +124,7 @@ mod tests {
         assert_eq!((c.width, c.height), (101, 101));
         assert_eq!(c.get(0, 0), 0, "a clear corner");
         assert_eq!(c.get(50, 0), cs.button_shadow.argb(), "dark rim at the top");
-        assert_eq!(
-            c.get(50, 100),
-            cs.button_hilight.argb(),
-            "light rim at the foot"
-        );
+        assert_eq!(c.get(50, 100), cs.button_hilight.argb(), "light rim at the foot");
         assert_eq!(
             out(&c, 0.25, 50.0 - 2.0 - TICK_IN - 3.0, 1),
             cs.window_text.argb(),
@@ -168,9 +133,6 @@ mod tests {
         let two = paint(&cs, (10, 10, 0), false, SIDE, 2);
         assert_eq!((two.width, two.height), (202, 202));
         let row: Vec<u32> = (0..60).map(|x| two.get(x, 30) >> 24).collect();
-        assert!(
-            row.iter().any(|&a| a > 0x20 && a < 0xE0),
-            "a soft edge at 2: {row:x?}"
-        );
+        assert!(row.iter().any(|&a| a > 0x20 && a < 0xE0), "a soft edge at 2: {row:x?}");
     }
 }

@@ -52,13 +52,9 @@ impl GammaControlState {
     {
         dh.create_global::<D, ZwlrGammaControlManagerV1, _>(
             VERSION,
-            ManagerGlobal {
-                filter: Box::new(filter),
-            },
+            ManagerGlobal { filter: Box::new(filter) },
         );
-        GammaControlState {
-            controls: Vec::new(),
-        }
+        GammaControlState { controls: Vec::new() }
     }
 
     pub fn held(&self, output: &Output) -> bool {
@@ -162,12 +158,7 @@ fn read_ramp(fd: BorrowedFd, gamma_size: u32) -> Result<Vec<u16>, String> {
         return Err("the ramp is too short".into());
     }
     bytes.truncate(len);
-    Ok(bytes
-        .as_chunks::<2>()
-        .0
-        .iter()
-        .map(|&b| u16::from_ne_bytes(b))
-        .collect())
+    Ok(bytes.as_chunks::<2>().0.iter().map(|&b| u16::from_ne_bytes(b)).collect())
 }
 
 impl<D> Dispatch2<ZwlrGammaControlV1, D> for ControlData
@@ -186,10 +177,8 @@ where
         match request {
             zwlr_gamma_control_v1::Request::SetGamma { fd } => {
                 let controls = &state.gamma_control_state().controls;
-                let Some(output) = controls
-                    .iter()
-                    .find(|(_, c)| c == resource)
-                    .map(|(o, _)| o.clone())
+                let Some(output) =
+                    controls.iter().find(|(_, c)| c == resource).map(|(o, _)| o.clone())
                 else {
                     return;
                 };
@@ -202,10 +191,7 @@ where
                 };
                 if !took {
                     resource.failed();
-                    state
-                        .gamma_control_state()
-                        .controls
-                        .retain(|(_, c)| c != resource);
+                    state.gamma_control_state().controls.retain(|(_, c)| c != resource);
                     state.set_gamma(&output, None);
                 }
             }

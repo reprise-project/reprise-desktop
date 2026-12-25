@@ -50,10 +50,7 @@ pub enum Outcome {
     StopDiscovery,
     SearchAgain,
     Pair(String),
-    Cancel {
-        discovery: bool,
-        pairing: Option<String>,
-    },
+    Cancel { discovery: bool, pairing: Option<String> },
 }
 
 pub struct AddWizard {
@@ -129,16 +126,13 @@ impl AddWizard {
     }
 
     fn target_name(&self) -> String {
-        self.target
-            .as_ref()
-            .map(|d| (crate::bz::one_line(&d.alias), &d.address))
-            .map_or_else(
-                || tr!("wizard-the-device"),
-                |(alias, address)| match alias.is_empty() {
-                    true => address.clone(),
-                    false => alias,
-                },
-            )
+        self.target.as_ref().map(|d| (crate::bz::one_line(&d.alias), &d.address)).map_or_else(
+            || tr!("wizard-the-device"),
+            |(alias, address)| match alias.is_empty() {
+                true => address.clone(),
+                false => alias,
+            },
+        )
     }
 
     pub fn reason(&self) -> Option<&str> {
@@ -234,33 +228,21 @@ impl AddWizard {
                 );
                 w.set_back_enabled(false);
                 // A typed code goes straight into the field.
-                if self
-                    .ask
-                    .as_ref()
-                    .is_some_and(|r| matches!(r.ask, Ask::PinCode | Ask::Passkey))
-                {
+                if self.ask.as_ref().is_some_and(|r| matches!(r.ask, Ask::PinCode | Ask::Passkey)) {
                     w.form.focus_id(passkey::CODE);
                 }
-                let ready = self
-                    .ask
-                    .as_ref()
-                    .is_some_and(|r| passkey::ready(&r.ask, &w.form));
+                let ready = self.ask.as_ref().is_some_and(|r| passkey::ready(&r.ask, &w.form));
                 w.set_next_enabled(ready);
                 w
             }
             Step::Finish => {
                 let name = self.target_name();
                 let lines: Vec<String> = match &self.result {
-                    Some(Ok(None)) => vec![
-                        tr!("wizard-added", name = name.as_str()),
-                        tr!("wizard-added-ready"),
-                    ],
+                    Some(Ok(None)) => {
+                        vec![tr!("wizard-added", name = name.as_str()), tr!("wizard-added-ready")]
+                    }
                     Some(Ok(Some(e))) => vec![
-                        tr!(
-                            "wizard-added-unconnected",
-                            name = name.as_str(),
-                            error = e.as_str()
-                        ),
+                        tr!("wizard-added-unconnected", name = name.as_str(), error = e.as_str()),
                         tr!("wizard-added-unconnected-hint"),
                     ],
                     Some(Err(reason)) => vec![
@@ -344,9 +326,8 @@ impl AddWizard {
                 self.sync_search();
             }
             Step::Pairing => {
-                if let Some(d) = self
-                    .target_path()
-                    .and_then(|p| s.devices.iter().find(|d| d.path == p))
+                if let Some(d) =
+                    self.target_path().and_then(|p| s.devices.iter().find(|d| d.path == p))
                 {
                     self.target = Some(d.clone());
                 }
@@ -415,11 +396,7 @@ impl AddWizard {
                 Outcome::StartDiscovery
             }
             Step::Search => {
-                let Some(d) = self
-                    .list
-                    .selected_row()
-                    .and_then(|i| self.found.get(i))
-                    .cloned()
+                let Some(d) = self.list.selected_row().and_then(|i| self.found.get(i)).cloned()
                 else {
                     return Outcome::None;
                 };
@@ -508,9 +485,7 @@ impl AddWizard {
         match self.list.press(self.list_rect(), at, cm) {
             Press::None => Outcome::None,
             Press::Redraw => Outcome::Redraw,
-            Press::Row {
-                changed, activate, ..
-            } => {
+            Press::Row { changed, activate, .. } => {
                 self.sync_search();
                 if activate {
                     self.next(text, forms)
@@ -566,12 +541,7 @@ impl AddWizard {
             focus = Some(tilelist::access(
                 &self.list,
                 &lay,
-                |i| {
-                    (
-                        self.found[i].alias.clone(),
-                        self.found[i].kind.name().to_string(),
-                    )
-                },
+                |i| (self.found[i].alias.clone(), self.found[i].kind.name().to_string()),
                 tree,
                 view.unwrap_or(ROOT),
                 "found",
@@ -600,10 +570,7 @@ impl AddWizard {
         let back = wizard::draw(
             c,
             &ctx.text,
-            &Paint {
-                s: 1,
-                ..forms.paint()
-            },
+            &Paint { s: 1, ..forms.paint() },
             &self.page,
             true,
             forms.fonts.size_px,
@@ -614,34 +581,22 @@ impl AddWizard {
         }
         let px = ctx.theme.fonts.size_px;
         let lay = tilelist::layout(&self.list, self.list_rect(), &ctx.theme.controls());
-        let paint = Paint {
-            s: 1,
-            back,
-            ..ctx.theme.paint()
-        };
+        let paint = Paint { s: 1, back, ..ctx.theme.paint() };
         let clip = self.list_clip().unwrap_or(c.bounds());
         c.with_clip(clip, |c| {
-            tilelist::draw(
-                c,
-                &ctx.text,
-                &paint,
-                &self.list,
-                &lay,
-                px,
-                |c, r, i, sel| {
-                    let d = &self.found[i];
-                    let icon = icons.tile(d.kind, lay.text);
-                    let tile = Tile {
-                        icon: Some(&icon),
-                        title: &d.alias,
-                        tag: "",
-                        detail: "",
-                        caption: &d.kind.name(),
-                        greyed: false,
-                    };
-                    tilelist::draw_tile(c, &ctx.text, &paint, r, &tile, sel, px, lay.text);
-                },
-            );
+            tilelist::draw(c, &ctx.text, &paint, &self.list, &lay, px, |c, r, i, sel| {
+                let d = &self.found[i];
+                let icon = icons.tile(d.kind, lay.text);
+                let tile = Tile {
+                    icon: Some(&icon),
+                    title: &d.alias,
+                    tag: "",
+                    detail: "",
+                    caption: &d.kind.name(),
+                    greyed: false,
+                };
+                tilelist::draw_tile(c, &ctx.text, &paint, r, &tile, sel, px, lay.text);
+            });
         });
     }
 }
@@ -659,10 +614,7 @@ mod tests {
     }
 
     fn t() -> T {
-        T {
-            text: TextRenderer::load(&FontConfig::default()),
-            forms: Theme::default(),
-        }
+        T { text: TextRenderer::load(&FontConfig::default()), forms: Theme::default() }
     }
 
     fn dev(path: &str, name: Option<&str>, paired: bool, heard: bool) -> Device {
@@ -716,10 +668,7 @@ mod tests {
             .collect();
         w.refresh(&s, &t.text, &t.forms);
         let forms = t.forms.with_form_text(150);
-        w.page.form.drawn_with(&Paint {
-            s: 1,
-            ..forms.paint()
-        });
+        w.page.form.drawn_with(&Paint { s: 1, ..forms.paint() });
         let client = (forms.text.len(wizard::CLIENT.0), 464);
         let px = forms.fonts.size_px;
         w.page.fit.fit(&mut w.page.form, client, &t.text, px);
@@ -730,10 +679,7 @@ mod tests {
     #[test]
     fn under_glass_the_header_wears_the_notification_areas_bluetooth() {
         let header = |w: &AddWizard| w.page.header.icon.clone();
-        let glass = T {
-            forms: reprisekit::interfaces::theme_for(Interface::Glass),
-            ..t()
-        };
+        let glass = T { forms: reprisekit::interfaces::theme_for(Interface::Glass), ..t() };
         let mut w = at_search(&glass);
         let art = TrayArt::Bluetooth { on: true };
         let drawn = Some(interfaces::tray_art(Interface::Glass, art, 32));
@@ -754,21 +700,11 @@ mod tests {
         assert!(w.page.fit.wheel(&mut w.page.form, 1000));
         let dy = w.page.fit.offset().1;
         let r = w.list_rect();
-        assert_eq!(
-            r.y,
-            u.rect(Rect {
-                y: LIST.y - dy,
-                ..LIST
-            })
-            .y
-        );
+        assert_eq!(r.y, u.rect(Rect { y: LIST.y - dy, ..LIST }).y);
         assert_eq!(r.height, top.height, "the list keeps its height");
         let clip = w.page.fit.clip(&w.page.form);
         assert!(r.y < clip.y, "{r:?} starts under the header {clip:?}");
-        assert!(
-            !w.on_list(r.x + 4, r.y + 1),
-            "the hidden top takes no press"
-        );
+        assert!(!w.on_list(r.x + 4, r.y + 1), "the hidden top takes no press");
         assert!(w.on_list(r.x + 4, clip.y + 1));
     }
 
@@ -777,10 +713,7 @@ mod tests {
         let t = t();
         let (mut w, forms) = cut_short_search(&t, 12);
         let cm = forms.controls();
-        assert!(
-            w.list_key(&form::Key::Down, &cm),
-            "the first key selects a row"
-        );
+        assert!(w.list_key(&form::Key::Down, &cm), "the first key selects a row");
         assert!(w.list_key(&form::Key::End, &cm));
         assert!(w.page.fit.wheel(&mut w.page.form, 1000));
         let end = w.page.fit.offset().1;
@@ -800,9 +733,7 @@ mod tests {
     fn the_list_cut_short_is_read_inside_the_bodys_view() {
         let t = t();
         let (w, forms) = cut_short_search(&t, 12);
-        let ctx = crate::tests::test_ctx()
-            .with_text_size(150)
-            .with_size(w.page.fit.client());
+        let ctx = crate::tests::test_ctx().with_text_size(150).with_size(w.page.fit.client());
         let mut tree = Tree::window("wizard", ctx.size);
         w.access(&mut tree, &ctx);
         let view = (tree.nodes())
@@ -815,12 +746,8 @@ mod tests {
             .expect("the device list");
         let under = tree.get(view.0).unwrap().children().contains(&list);
         assert!(under, "the list hangs under the view");
-        let next = forms
-            .text
-            .rect(w.page.form.item(wizard::NEXT).unwrap().rect);
-        let rows = tree
-            .nodes()
-            .filter(|(_, n)| n.role() == Role::ListBoxOption);
+        let next = forms.text.rect(w.page.form.item(wizard::NEXT).unwrap().rect);
+        let rows = tree.nodes().filter(|(_, n)| n.role() == Role::ListBoxOption);
         let mut cut = 0;
         for (_, n) in rows {
             let b = n.bounds().unwrap();
@@ -870,17 +797,8 @@ mod tests {
         check("searched", &w);
         w.event(form::Event::Default, &text, &forms);
         check("connecting", &w);
-        for ask in [
-            Ask::PinCode,
-            Ask::Passkey,
-            Ask::ShowPin("0000".into()),
-            Ask::Confirm(1),
-        ] {
-            let req = AgentRequest {
-                device: "/a/pad".into(),
-                ask: ask.clone(),
-                done: None,
-            };
+        for ask in [Ask::PinCode, Ask::Passkey, Ask::ShowPin("0000".into()), Ask::Confirm(1)] {
+            let req = AgentRequest { device: "/a/pad".into(), ask: ask.clone(), done: None };
             w.agent(req, &text, &forms).unwrap();
             check(&format!("{ask:?}"), &w);
         }
@@ -918,11 +836,7 @@ mod tests {
             w.event(form::Event::Default, text, forms);
             pages.push(("connecting".into(), w.page.form.clone()));
             for ask in &asks {
-                let req = AgentRequest {
-                    device: "/a/pad".into(),
-                    ask: ask.clone(),
-                    done: None,
-                };
+                let req = AgentRequest { device: "/a/pad".into(), ask: ask.clone(), done: None };
                 w.agent(req, text, forms).unwrap();
                 pages.push((format!("{ask:?}"), w.page.form.clone()));
             }
@@ -958,10 +872,7 @@ mod tests {
         );
         w.page.form.set_check(READY, true);
         w.event(form::Event::Changed(READY), &t.text, &t.forms);
-        assert_eq!(
-            w.event(form::Event::Default, &t.text, &t.forms),
-            Outcome::StartDiscovery
-        );
+        assert_eq!(w.event(form::Event::Default, &t.text, &t.forms), Outcome::StartDiscovery);
         assert_eq!(w.step, Step::Search);
         assert_eq!(
             w.event(form::Event::Pressed(wizard::BACK), &t.text, &t.forms),
@@ -975,11 +886,7 @@ mod tests {
         let t = t();
         let w = at_search(&t);
         let names: Vec<&str> = w.found.iter().map(|d| d.alias.as_str()).collect();
-        assert_eq!(
-            names,
-            ["Pad"],
-            "paired, nameless and out-of-range devices are left out"
-        );
+        assert_eq!(names, ["Pad"], "paired, nameless and out-of-range devices are left out");
         assert_eq!(w.status(), "Searching for Bluetooth devices...");
     }
 
@@ -994,19 +901,13 @@ mod tests {
         let cm = ControlMetrics::CLASSIC;
         let picked = |w: &AddWizard| w.list.selected_row().map(|i| w.found[i].path.clone());
         assert!(
-            w.list_key(
-                &form::Key::Edit(reprisekit::textedit::EditKey::Insert("b".into())),
-                &cm
-            ),
+            w.list_key(&form::Key::Edit(reprisekit::textedit::EditKey::Insert("b".into())), &cm),
             "B is Buds, not < Back"
         );
         assert_eq!(w.step, Step::Search);
         assert_eq!(picked(&w).as_deref(), Some("/a/buds"));
         assert!(
-            w.list_key(
-                &form::Key::Edit(reprisekit::textedit::EditKey::Insert("n".into())),
-                &cm
-            ),
+            w.list_key(&form::Key::Edit(reprisekit::textedit::EditKey::Insert("n".into())), &cm),
             "no device starts with N"
         );
         assert_eq!(
@@ -1054,22 +955,11 @@ mod tests {
         pick_first(&mut w, &t);
         w.event(form::Event::Default, &t.text, &t.forms);
         let (done, wait) = async_channel::bounded(1);
-        let other = AgentRequest {
-            device: "/a/else".into(),
-            ask: Ask::Authorize,
-            done: None,
-        };
+        let other = AgentRequest { device: "/a/else".into(), ask: Ask::Authorize, done: None };
         assert!(w.agent(other, &t.text, &t.forms).is_err());
-        let mine = AgentRequest {
-            device: "/a/pad".into(),
-            ask: Ask::Confirm(1),
-            done: Some(done),
-        };
+        let mine = AgentRequest { device: "/a/pad".into(), ask: Ask::Confirm(1), done: Some(done) };
         assert!(w.agent(mine, &t.text, &t.forms).is_ok());
-        assert_eq!(
-            w.event(form::Event::Default, &t.text, &t.forms),
-            Outcome::Redraw
-        );
+        assert_eq!(w.event(form::Event::Default, &t.text, &t.forms), Outcome::Redraw);
         assert_eq!(wait.try_recv(), Ok(Answer::Accept));
         assert!(w.ask.is_none(), "back to Connecting");
     }
@@ -1081,11 +971,7 @@ mod tests {
         pick_first(&mut w, &t);
         w.event(form::Event::Default, &t.text, &t.forms);
         let (done, wait) = async_channel::bounded(1);
-        let req = AgentRequest {
-            device: "/a/pad".into(),
-            ask: Ask::Passkey,
-            done: Some(done),
-        };
+        let req = AgentRequest { device: "/a/pad".into(), ask: Ask::Passkey, done: Some(done) };
         assert!(w.agent(req, &t.text, &t.forms).is_ok());
         for ch in "123456".chars() {
             let ev = w.page.form.key(form::Key::Char(ch));
@@ -1103,20 +989,10 @@ mod tests {
         pick_first(&mut w, &t);
         w.event(form::Event::Default, &t.text, &t.forms);
         let (done, _wait) = async_channel::bounded(1);
-        let req = AgentRequest {
-            device: "/a/pad".into(),
-            ask: Ask::Confirm(7),
-            done: Some(done),
-        };
+        let req = AgentRequest { device: "/a/pad".into(), ask: Ask::Confirm(7), done: Some(done) };
         assert!(w.agent(req, &t.text, &t.forms).is_ok());
-        assert_eq!(
-            w.page.form.key(form::Key::Access('d')),
-            form::Event::Changed(passkey::NO)
-        );
-        assert_eq!(
-            w.page.form.key(form::Key::Access('n')),
-            form::Event::Pressed(wizard::NEXT)
-        );
+        assert_eq!(w.page.form.key(form::Key::Access('d')), form::Event::Changed(passkey::NO));
+        assert_eq!(w.page.form.key(form::Key::Access('n')), form::Event::Pressed(wizard::NEXT));
     }
 
     #[test]
@@ -1125,23 +1001,13 @@ mod tests {
         let mut w = at_search(&t);
         pick_first(&mut w, &t);
         w.event(form::Event::Default, &t.text, &t.forms);
-        let shown = AgentRequest {
-            device: "/a/pad".into(),
-            ask: Ask::ShowPasskey(123456),
-            done: None,
-        };
+        let shown =
+            AgentRequest { device: "/a/pad".into(), ask: Ask::ShowPasskey(123456), done: None };
         assert!(w.agent(shown, &t.text, &t.forms).is_ok());
-        assert!(
-            !w.agent_cancel(&t.text, &t.forms),
-            "a shown code is not claimed"
-        );
+        assert!(!w.agent_cancel(&t.text, &t.forms), "a shown code is not claimed");
         assert!(w.ask.is_some(), "and stays up");
         let (done, _wait) = async_channel::bounded(1);
-        let waiting = AgentRequest {
-            device: "/a/pad".into(),
-            ask: Ask::Passkey,
-            done: Some(done),
-        };
+        let waiting = AgentRequest { device: "/a/pad".into(), ask: Ask::Passkey, done: Some(done) };
         assert!(w.agent(waiting, &t.text, &t.forms).is_ok());
         assert!(w.agent_cancel(&t.text, &t.forms));
         assert!(w.ask.is_none());
@@ -1153,12 +1019,7 @@ mod tests {
         let mut w = at_search(&t);
         pick_first(&mut w, &t);
         w.event(form::Event::Default, &t.text, &t.forms);
-        w.pair_failed(
-            "/a/pad",
-            "The device did not accept the pairing.".into(),
-            &t.text,
-            &t.forms,
-        );
+        w.pair_failed("/a/pad", "The device did not accept the pairing.".into(), &t.text, &t.forms);
         assert_eq!(w.step, Step::Finish);
         assert_eq!(
             w.event(form::Event::Pressed(wizard::BACK), &t.text, &t.forms),
@@ -1170,14 +1031,8 @@ mod tests {
         w.event(form::Event::Default, &t.text, &t.forms);
         w.paired("/a/pad", None, &t.text, &t.forms);
         assert_eq!(w.step, Step::Finish);
-        assert_eq!(
-            w.page.header.subtitle, None,
-            "the band shows only the title"
-        );
-        assert_eq!(
-            w.event(form::Event::Default, &t.text, &t.forms),
-            Outcome::Close
-        );
+        assert_eq!(w.page.header.subtitle, None, "the band shows only the title");
+        assert_eq!(w.event(form::Event::Default, &t.text, &t.forms), Outcome::Close);
     }
 
     #[test]
@@ -1198,20 +1053,14 @@ mod tests {
         let mut w = at_search(&t);
         assert_eq!(
             w.event(form::Event::Cancel, &t.text, &t.forms),
-            Outcome::Cancel {
-                discovery: true,
-                pairing: None
-            }
+            Outcome::Cancel { discovery: true, pairing: None }
         );
         let mut w = at_search(&t);
         pick_first(&mut w, &t);
         w.event(form::Event::Default, &t.text, &t.forms);
         assert_eq!(
             w.event(form::Event::Cancel, &t.text, &t.forms),
-            Outcome::Cancel {
-                discovery: false,
-                pairing: Some("/a/pad".into())
-            }
+            Outcome::Cancel { discovery: false, pairing: Some("/a/pad".into()) }
         );
     }
 }

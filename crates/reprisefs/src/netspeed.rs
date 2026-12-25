@@ -75,16 +75,9 @@ pub fn read_iface(root: &Path, name: &str) -> Option<Counters> {
 
 fn stats(at: &Path) -> Option<Counters> {
     let stat = |f: &str| -> Option<u64> {
-        std::fs::read_to_string(at.join("statistics").join(f))
-            .ok()?
-            .trim()
-            .parse()
-            .ok()
+        std::fs::read_to_string(at.join("statistics").join(f)).ok()?.trim().parse().ok()
     };
-    Some(Counters {
-        rx: stat("rx_bytes")?,
-        tx: stat("tx_bytes")?,
-    })
+    Some(Counters { rx: stat("rx_bytes")?, tx: stat("tx_bytes")? })
 }
 
 /// The interfaces holding a default route in the main IPv4 or IPv6 table.
@@ -120,10 +113,7 @@ impl Meter {
     pub fn sample(&mut self, now: Instant, counters: &[(String, Counters)]) -> Option<Rate> {
         let (secs, moved) = self.moved(now, counters)?;
         let (down, up) = (moved.iter()).fold((0, 0), |(d, u), (_, m)| (d + m.rx, u + m.tx));
-        Some(Rate {
-            down: per_sec(down, secs),
-            up: per_sec(up, secs),
-        })
+        Some(Rate { down: per_sec(down, secs), up: per_sec(up, secs) })
     }
 
     /// In `counters`' order; an interface new since the previous sample is left out.
@@ -137,10 +127,7 @@ impl Meter {
             moved
                 .into_iter()
                 .map(|(name, m)| {
-                    let r = Rate {
-                        down: per_sec(m.rx, secs),
-                        up: per_sec(m.tx, secs),
-                    };
+                    let r = Rate { down: per_sec(m.rx, secs), up: per_sec(m.tx, secs) };
                     (name, r)
                 })
                 .collect(),
@@ -162,10 +149,7 @@ impl Meter {
         let moved = (counters.iter())
             .filter_map(|(name, c)| {
                 let p = prev.get(name)?;
-                let m = Counters {
-                    rx: c.rx.saturating_sub(p.rx),
-                    tx: c.tx.saturating_sub(p.tx),
-                };
+                let m = Counters { rx: c.rx.saturating_sub(p.rx), tx: c.tx.saturating_sub(p.tx) };
                 Some((name.clone(), m))
             })
             .collect();
@@ -190,20 +174,13 @@ pub fn format(bps: u64) -> String {
         v /= 1000.0;
         unit += 1;
     }
-    let places = if unit > 0 && v < 9.95 {
-        "tenths"
-    } else {
-        "whole"
-    };
+    let places = if unit > 0 && v < 9.95 { "tenths" } else { "whole" };
     tr!("rate", n = v, places = places, unit = UNITS[unit])
 }
 
 /// "↓ 2.4 MB/s", "↑ 120 KB/s".
 pub fn lines(r: Rate) -> [String; 2] {
-    [
-        format!("\u{2193} {}", format(r.down)),
-        format!("\u{2191} {}", format(r.up)),
-    ]
+    [format!("\u{2193} {}", format(r.down)), format!("\u{2191} {}", format(r.up))]
 }
 
 /// "↓ 2.4 MB/s ↑ 120 KB/s".
@@ -226,17 +203,8 @@ mod tests {
         let mut m = Meter::default();
         let t = Instant::now();
         assert_eq!(m.sample(t, &[c("eth0", 1000, 50)]), None);
-        let r = m.sample(
-            t + Duration::from_millis(500),
-            &[c("eth0", 2_201_000, 60_050)],
-        );
-        assert_eq!(
-            r,
-            Some(Rate {
-                down: 4_400_000,
-                up: 120_000
-            })
-        );
+        let r = m.sample(t + Duration::from_millis(500), &[c("eth0", 2_201_000, 60_050)]);
+        assert_eq!(r, Some(Rate { down: 4_400_000, up: 120_000 }));
     }
 
     #[test]
@@ -261,10 +229,8 @@ mod tests {
         let mut m = Meter::default();
         let t = Instant::now();
         assert_eq!(m.sample_each(t, &[c("eth0", 0, 0)]), None);
-        let r = m.sample_each(
-            t + Duration::from_millis(500),
-            &[c("eth0", 100, 10), c("wlan0", 7, 7)],
-        );
+        let r =
+            m.sample_each(t + Duration::from_millis(500), &[c("eth0", 100, 10), c("wlan0", 7, 7)]);
         assert_eq!(r, Some(vec![("eth0".into(), Rate { down: 200, up: 20 })]));
     }
 
@@ -285,10 +251,7 @@ mod tests {
         let t = Instant::now();
         m.sample(t, &[c("eth0", 0, 0)]);
         m.clear();
-        assert_eq!(
-            m.sample(t + Duration::from_secs(1), &[c("eth0", 9, 9)]),
-            None
-        );
+        assert_eq!(m.sample(t + Duration::from_secs(1), &[c("eth0", 9, 9)]), None);
     }
 
     #[test]
@@ -314,21 +277,14 @@ mod tests {
 
     #[test]
     fn the_line_puts_down_before_up() {
-        let r = Rate {
-            down: 2_400_000,
-            up: 120_000,
-        };
+        let r = Rate { down: 2_400_000, up: 120_000 };
         assert_eq!(line(r), "\u{2193} 2.4 MB/s \u{2191} 120 KB/s");
     }
 
     #[test]
     fn traffic_counts_at_the_card_and_at_a_virtual_interface_only_without_one() {
-        let card = |name: &str, up| Iface {
-            name: name.into(),
-            physical: true,
-            up,
-            default_route: false,
-        };
+        let card =
+            |name: &str, up| Iface { name: name.into(), physical: true, up, default_route: false };
         let link = |name: &str, default_route| Iface {
             name: name.into(),
             physical: false,
@@ -337,19 +293,10 @@ mod tests {
         };
         for (mut all, want) in [
             (vec![link("lo", true), link("docker0", false)], vec![]),
-            (
-                vec![card("enp3s0", true), link("wg0", true)],
-                vec!["enp3s0"],
-            ),
+            (vec![card("enp3s0", true), link("wg0", true)], vec!["enp3s0"]),
             (vec![link("br0", true), card("eth9", true)], vec!["eth9"]),
-            (
-                vec![card("enp4s0", false), link("ppp0", true)],
-                vec!["ppp0"],
-            ),
-            (
-                vec![card("enp3s0", true), card("wlan0", true)],
-                vec!["enp3s0", "wlan0"],
-            ),
+            (vec![card("enp4s0", false), link("ppp0", true)], vec!["ppp0"]),
+            (vec![card("enp3s0", true), card("wlan0", true)], vec!["enp3s0", "wlan0"]),
         ] {
             counted(&mut all);
             let names: Vec<&str> = all.iter().map(|i| i.name.as_str()).collect();
@@ -400,10 +347,7 @@ mod tests {
             std::fs::write(net.join(card).join("operstate"), "down\n").unwrap();
         }
         assert_eq!(read(root.path()), vec![c("wg0", 70, 80)]);
-        assert_eq!(
-            read_iface(root.path(), "virbr0"),
-            Some(Counters { rx: 50, tx: 60 })
-        );
+        assert_eq!(read_iface(root.path(), "virbr0"), Some(Counters { rx: 50, tx: 60 }));
         assert_eq!(read_iface(root.path(), "eth7"), None);
     }
 }

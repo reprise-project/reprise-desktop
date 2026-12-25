@@ -17,11 +17,8 @@ use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::mpsc::TryRecvError;
 use std::time::Duration;
 
-pub(crate) const WRITE_WAIT: Duration = if cfg!(test) {
-    Duration::from_secs(2)
-} else {
-    Duration::from_secs(3)
-};
+pub(crate) const WRITE_WAIT: Duration =
+    if cfg!(test) { Duration::from_secs(2) } else { Duration::from_secs(3) };
 
 pub(crate) type ConfigEdit = Box<dyn FnOnce(&str) -> Result<String, String> + Send>;
 
@@ -249,10 +246,7 @@ impl SettingsApp {
             }
             Some(Ok(Err(Unwritten::GaveUp))) => ok = false,
             Some(Ok(Err(Unwritten::Parse(e)))) => {
-                log::warn!(
-                    "{} does not parse, refusing to rewrite it: {e}",
-                    self.path.display()
-                );
+                log::warn!("{} does not parse, refusing to rewrite it: {e}", self.path.display());
                 self.fail(&tr!("apply-config-toml-does-not-parse-nothing"));
                 ok = false;
             }

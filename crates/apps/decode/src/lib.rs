@@ -73,22 +73,16 @@ pub fn serve(input: &mut impl Read, output: &mut impl Write, limits: Limits) -> 
             }
             input.take(r.len).read_to_end(&mut bytes)?;
             let (decoded, name) = match r.format {
-                Format::Jxl => (
-                    jxl::first_frame(&bytes, limits.pixels, limits.deadline),
-                    "a JPEG XL",
-                ),
-                Format::Avif => (
-                    avif::first_frame(&bytes, limits.pixels, limits.deadline),
-                    "an AVIF",
-                ),
-                Format::Heic => (
-                    hevc::first_frame(&bytes, limits.pixels, limits.deadline),
-                    "a HEIC",
-                ),
-                Format::Photo => (
-                    photo::first_frame(&bytes, limits.pixels),
-                    "a TIFF, WebP or GIF",
-                ),
+                Format::Jxl => {
+                    (jxl::first_frame(&bytes, limits.pixels, limits.deadline), "a JPEG XL")
+                }
+                Format::Avif => {
+                    (avif::first_frame(&bytes, limits.pixels, limits.deadline), "an AVIF")
+                }
+                Format::Heic => {
+                    (hevc::first_frame(&bytes, limits.pixels, limits.deadline), "a HEIC")
+                }
+                Format::Photo => (photo::first_frame(&bytes, limits.pixels), "a TIFF, WebP or GIF"),
             };
             drop(bytes);
             match decoded {
@@ -121,11 +115,8 @@ mod tests {
     use super::*;
     use std::time::Duration;
 
-    const LIMITS: Limits = Limits {
-        file: 1 << 20,
-        pixels: 1 << 20,
-        deadline: Duration::from_secs(60),
-    };
+    const LIMITS: Limits =
+        Limits { file: 1 << 20, pixels: 1 << 20, deadline: Duration::from_secs(60) };
 
     fn ask(head: [u8; REQUEST_LEN], file: &[u8], limits: Limits) -> Reply {
         let mut input = head.to_vec();
@@ -136,31 +127,19 @@ mod tests {
     }
 
     fn jxl(file: &[u8]) -> [u8; REQUEST_LEN] {
-        Request {
-            format: Format::Jxl,
-            len: file.len() as u64,
-        }
-        .to_bytes()
+        Request { format: Format::Jxl, len: file.len() as u64 }.to_bytes()
     }
 
     #[test]
     fn a_request_gets_the_picture_or_why_not() {
         let px: Vec<u8> = (0..8 * 6 * 4).map(|i| (i * 5) as u8).collect();
         let file = pictures::encode(8, 6, &[&px], false);
-        let Reply::Picture(p) = ask(jxl(&file), &file, LIMITS) else {
-            panic!("a picture")
-        };
+        let Reply::Picture(p) = ask(jxl(&file), &file, LIMITS) else { panic!("a picture") };
         assert_eq!((p.width, p.height), (8, 6));
         assert_eq!(p.rgba(), px);
-        let small = Limits {
-            pixels: 8 * 6 * 4 - 1,
-            ..LIMITS
-        };
+        let small = Limits { pixels: 8 * 6 * 4 - 1, ..LIMITS };
         assert_eq!(ask(jxl(&file), &file, small), Reply::TooLarge);
-        let short = Limits {
-            file: file.len() as u64 - 1,
-            ..LIMITS
-        };
+        let short = Limits { file: file.len() as u64 - 1, ..LIMITS };
         assert_eq!(
             ask(jxl(&file), &[], short),
             Reply::TooLarge,
@@ -175,21 +154,11 @@ mod tests {
         use crate::avif_pictures::*;
         let rgb = noise_rgb(8, 6, 8);
         let file = single(av1_rgb(8, 6, &rgb, Coding::EXACT), vec![ispe(8, 6)]);
-        let avif = |file: &[u8]| {
-            Request {
-                format: Format::Avif,
-                len: file.len() as u64,
-            }
-            .to_bytes()
-        };
-        let Reply::Picture(p) = ask(avif(&file), &file, LIMITS) else {
-            panic!("a picture")
-        };
+        let avif =
+            |file: &[u8]| Request { format: Format::Avif, len: file.len() as u64 }.to_bytes();
+        let Reply::Picture(p) = ask(avif(&file), &file, LIMITS) else { panic!("a picture") };
         assert_eq!((p.width, p.height), (8, 6));
-        let small = Limits {
-            pixels: 8 * 6 * 4 - 1,
-            ..LIMITS
-        };
+        let small = Limits { pixels: 8 * 6 * 4 - 1, ..LIMITS };
         assert_eq!(ask(avif(&file), &file, small), Reply::TooLarge);
         let cut = &file[..file.len() / 2];
         assert_eq!(
@@ -202,13 +171,8 @@ mod tests {
     fn a_request_of_another_version_or_format_fails_saying_so() {
         let mut newer = jxl(b"");
         newer[0] = PROTOCOL + 1;
-        let Reply::Failed(why) = ask(newer, b"", LIMITS) else {
-            panic!("failed")
-        };
-        assert!(
-            why.starts_with("reprise-decode is from another version"),
-            "{why}"
-        );
+        let Reply::Failed(why) = ask(newer, b"", LIMITS) else { panic!("failed") };
+        assert!(why.starts_with("reprise-decode is from another version"), "{why}");
         let mut other = jxl(b"");
         other[1] = 9;
         assert_eq!(

@@ -26,13 +26,7 @@ pub fn install(filter: &[libc::sock_filter]) -> io::Result<()> {
     let program = program(filter);
     // SAFETY: program points at `filter`, which outlives the call; the kernel copies it.
     let set = unsafe {
-        libc::prctl(
-            libc::PR_SET_SECCOMP,
-            libc::SECCOMP_MODE_FILTER,
-            &raw const program,
-            0,
-            0,
-        )
+        libc::prctl(libc::PR_SET_SECCOMP, libc::SECCOMP_MODE_FILTER, &raw const program, 0, 0)
     };
     if set != 0 {
         return Err(io::Error::last_os_error());
@@ -56,9 +50,7 @@ pub fn install_on_every_thread(filter: &[libc::sock_filter]) -> io::Result<()> {
     match set {
         0 => Ok(()),
         -1 => Err(io::Error::last_os_error()),
-        tid => Err(io::Error::other(format!(
-            "thread {tid} cannot take the seccomp filter"
-        ))),
+        tid => Err(io::Error::other(format!("thread {tid} cannot take the seccomp filter"))),
     }
 }
 
@@ -86,12 +78,7 @@ pub fn nr(call: libc::c_long) -> u32 {
 }
 
 pub fn statement(code: u32, k: u32) -> libc::sock_filter {
-    libc::sock_filter {
-        code: code as u16,
-        jt: 0,
-        jf: 0,
-        k,
-    }
+    libc::sock_filter { code: code as u16, jt: 0, jf: 0, k }
 }
 
 pub fn load(offset: u32) -> libc::sock_filter {
@@ -100,12 +87,7 @@ pub fn load(offset: u32) -> libc::sock_filter {
 
 /// Skips `jt` instructions when `op` holds against `k`, else `jf`.
 pub fn jump(op: u32, k: u32, jt: u8, jf: u8) -> libc::sock_filter {
-    libc::sock_filter {
-        code: (libc::BPF_JMP | op | libc::BPF_K) as u16,
-        jt,
-        jf,
-        k,
-    }
+    libc::sock_filter { code: (libc::BPF_JMP | op | libc::BPF_K) as u16, jt, jf, k }
 }
 
 fn ret(action: u32) -> libc::sock_filter {
@@ -147,15 +129,8 @@ pub fn allow_masked_in(call: u32, n: u32, mask: u32, values: &[u32]) -> Vec<libc
     let k = values.len();
     let and =
         (mask != u32::MAX).then(|| statement(libc::BPF_ALU | libc::BPF_AND | libc::BPF_K, mask));
-    let mut f = vec![
-        jump(
-            libc::BPF_JEQ,
-            call,
-            0,
-            skip(k + 3 + usize::from(and.is_some())),
-        ),
-        load(arg(n)),
-    ];
+    let mut f =
+        vec![jump(libc::BPF_JEQ, call, 0, skip(k + 3 + usize::from(and.is_some()))), load(arg(n))];
     f.extend(and);
     for (i, &v) in values.iter().enumerate() {
         let jf = if i + 1 == k { 1 } else { 0 };
@@ -191,11 +166,7 @@ pub fn allow_words(call: u32, words: &[(u32, &[u32])]) -> Vec<libc::sock_filter>
         body.push(load(offset));
         for (i, &v) in values.iter().enumerate() {
             let last = i + 1 == values.len();
-            let jf = if last {
-                skip(kill_at - body.len() - 1)
-            } else {
-                0
-            };
+            let jf = if last { skip(kill_at - body.len() - 1) } else { 0 };
             body.push(jump(libc::BPF_JEQ, v, skip(values.len() - 1 - i), jf));
         }
     }
@@ -245,21 +216,13 @@ pub fn pipe_helper(pid: u32, handled: &[u32]) -> Vec<libc::sock_filter> {
     // Rust's handler meets a fault outside a stack guard by restoring SIG_DFL and returning
     // through rt_sigreturn, so the process dies of the signal itself.
     let signals = [libc::SIGSEGV as u32, libc::SIGBUS as u32];
-    f.extend(allow_first_in(
-        nr(libc::SYS_rt_sigaction),
-        &[&signals[..], handled].concat(),
-    ));
+    f.extend(allow_first_in(nr(libc::SYS_rt_sigaction), &[&signals[..], handled].concat()));
     f.extend(allow_masked_in(
         nr(libc::SYS_futex),
         1,
         libc::FUTEX_CMD_MASK as u32,
-        &[
-            libc::FUTEX_WAIT,
-            libc::FUTEX_WAKE,
-            libc::FUTEX_WAIT_BITSET,
-            libc::FUTEX_WAKE_BITSET,
-        ]
-        .map(|op| op as u32),
+        &[libc::FUTEX_WAIT, libc::FUTEX_WAKE, libc::FUTEX_WAIT_BITSET, libc::FUTEX_WAKE_BITSET]
+            .map(|op| op as u32),
     ));
     // glibc reads /proc/sys/vm/overcommit_memory the first time a thread's arena shrinks and does
     // without it when the open fails.
@@ -332,10 +295,7 @@ mod tests {
 
     #[test]
     fn a_words_check_wants_every_word_in_its_values() {
-        let f = filter(&allow_words(
-            7,
-            &[(arg(1), &[9, 15]), (arg(2), &[0]), (arg_high(2), &[0])],
-        ));
+        let f = filter(&allow_words(7, &[(arg(1), &[9, 15]), (arg(2), &[0]), (arg_high(2), &[0])]));
         let call = |a1: u64, a2: u64| decide(&f, 7, [3, a1, a2, 0, 0, 0]);
         assert_eq!(call(9, 0), libc::SECCOMP_RET_ALLOW);
         assert_eq!(call(15, 0), libc::SECCOMP_RET_ALLOW);
@@ -388,11 +348,7 @@ mod tests {
         ] {
             assert_eq!(futex(op), libc::SECCOMP_RET_ALLOW, "op {op:#x}");
         }
-        for op in [
-            libc::FUTEX_REQUEUE,
-            libc::FUTEX_CMP_REQUEUE,
-            libc::FUTEX_LOCK_PI | private,
-        ] {
+        for op in [libc::FUTEX_REQUEUE, libc::FUTEX_CMP_REQUEUE, libc::FUTEX_LOCK_PI | private] {
             assert_eq!(futex(op), libc::SECCOMP_RET_KILL_PROCESS, "op {op:#x}");
         }
     }

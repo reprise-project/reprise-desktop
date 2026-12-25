@@ -269,8 +269,7 @@ fn greeter_reader_env(
         // Without WAYLAND_DISPLAY libatspi would watch keys through X11, which isn't there.
         ("ATSPI_USE_LEGACY_DEVICE", "1".into()),
     ];
-    kept.chain(given.into_iter().map(|(k, v)| (k.to_owned(), v)))
-        .collect()
+    kept.chain(given.into_iter().map(|(k, v)| (k.to_owned(), v))).collect()
 }
 
 #[cfg(test)]
@@ -283,10 +282,7 @@ mod tests {
         crate::fsjobs::setup(&mut h.state);
         h.state.fsjobs.refuse_threads = true;
         h.state.toggle_screen_reader();
-        assert!(
-            !h.state.screen_reader_busy,
-            "a refused thread frees the key"
-        );
+        assert!(!h.state.screen_reader_busy, "a refused thread frees the key");
         h.state.screen_reader_busy = true;
         h.state.toggle_screen_reader();
         assert!(h.state.screen_reader_busy, "no second switch was tried");
@@ -346,10 +342,7 @@ mod tests {
             ("DISPLAY", ":0"),
             ("LD_PRELOAD", "/tmp/x.so"),
         ];
-        let env = greeter_reader_env(
-            own.into_iter().map(|(k, v)| (k.to_owned(), v.to_owned())),
-            7,
-        );
+        let env = greeter_reader_env(own.into_iter().map(|(k, v)| (k.to_owned(), v.to_owned())), 7);
         let keys: Vec<&str> = env.iter().map(|(k, _)| k.as_str()).collect();
         assert_eq!(
             keys,

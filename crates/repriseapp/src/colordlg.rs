@@ -18,10 +18,7 @@ pub struct ColorDialog {
 impl ColorDialog {
     pub fn new(color: Color, custom: [Color; CUSTOM]) -> ColorDialog {
         let dlg = ColorDlg::new(color, custom);
-        ColorDialog {
-            form: colordlg::form(&dlg),
-            dlg,
-        }
+        ColorDialog { form: colordlg::form(&dlg), dlg }
     }
 
     pub fn child(&self, id: WinId, units: TextUnits) -> Child {
@@ -43,12 +40,7 @@ impl ColorDialog {
                     return o;
                 }
             }
-            Event::Pointer(PointerInput::Press {
-                x,
-                y,
-                button: BTN_LEFT,
-                ..
-            }) => {
+            Event::Pointer(PointerInput::Press { x, y, button: BTN_LEFT, .. }) => {
                 if let Some(o) = dlg.press(f, *x, *y) {
                     return o;
                 }
@@ -58,9 +50,9 @@ impl ColorDialog {
                     return o;
                 }
             }
-            Event::Pointer(PointerInput::Release {
-                button: BTN_LEFT, ..
-            }) if dlg.release() => return Outcome::Redraw,
+            Event::Pointer(PointerInput::Release { button: BTN_LEFT, .. }) if dlg.release() => {
+                return Outcome::Redraw;
+            }
             _ => {}
         }
         match form_input(f, ev, ctx) {

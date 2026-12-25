@@ -106,18 +106,10 @@ fn channel(profile: Grad, upright: bool, d: i32) -> Canvas {
         let lit = (0.5 + along + (c - wide / 2.0) / (wide / 2.0)).clamp(0.0, 1.0);
         mix(shadow, light, lit)
     };
-    let (w, h) = if upright {
-        (TRACK_H, TRACK_W)
-    } else {
-        (TRACK_W, TRACK_H)
-    };
+    let (w, h) = if upright { (TRACK_H, TRACK_W) } else { (TRACK_W, TRACK_H) };
     let px = ringed(w, h, TRACK_R, 1, d, |x, y, ring| {
         let (x, y) = (x + 0.5, y + 0.5);
-        if upright {
-            paint(y, x, ring)
-        } else {
-            paint(x, y, ring)
-        }
+        if upright { paint(y, x, ring) } else { paint(x, y, ring) }
     });
     draw(w, h, d, |x, y| px[(y as i32 * w * d + x as i32) as usize])
 }
@@ -152,10 +144,7 @@ fn pointer(f: &Face, d: i32) -> Canvas {
     let band = pointer_path(1.0, THUMB_SIDE - THUMB_BAND, k);
     let rim = premul(f.rim, 255);
     let dark = f.across.last().map_or(rim, |&(_, c)| premul(c, 255));
-    let cap = [
-        (1.5, at(f.down, 1.5 / h)),
-        (THUMB_CAP - 0.5, at(f.down, (THUMB_CAP - 0.5) / h)),
-    ];
+    let cap = [(1.5, at(f.down, 1.5 / h)), (THUMB_CAP - 0.5, at(f.down, (THUMB_CAP - 0.5) / h))];
     let body = stops(f.across);
     let mark = f.mark.map(|c| premul(c, 255));
     draw(THUMB_W, THUMB_H, d, |x, y| {
@@ -170,11 +159,7 @@ fn pointer(f: &Face, d: i32) -> Canvas {
         let lit = (px / w).clamp(0.0, 1.0) * (py / 2.0).clamp(0.0, 1.0);
         let line = mix(rim, dark, lit);
         let face = Stops(&body).at(px / w);
-        let fill = if py < THUMB_CAP {
-            Stops(&cap).at(py)
-        } else {
-            face
-        };
+        let fill = if py < THUMB_CAP { Stops(&cap).at(py) } else { face };
         let edge = match mark {
             Some(m) => mix(cap[1].1, m, px / w),
             None => mix(line, face, 0.25),
@@ -206,9 +191,7 @@ fn box_thumb(f: &Face, d: i32) -> Canvas {
             Stops(&body).at(y / h)
         }
     });
-    draw(BOX_W, BOX_H, d, |x, y| {
-        px[(y as i32 * BOX_W * d + x as i32) as usize]
-    })
+    draw(BOX_W, BOX_H, d, |x, y| px[(y as i32 * BOX_W * d + x as i32) as usize])
 }
 
 #[cfg(test)]
@@ -242,12 +225,8 @@ mod tests {
 
     use crate::pins::fnv;
 
-    const ALL: [Part; 4] = [
-        Part::TrackbarTrack,
-        Part::TrackbarThumb,
-        Part::TrackbarTrackV,
-        Part::TrackbarThumbV,
-    ];
+    const ALL: [Part; 4] =
+        [Part::TrackbarTrack, Part::TrackbarThumb, Part::TrackbarTrackV, Part::TrackbarThumbV];
 
     fn size(p: Part) -> (i32, i32) {
         match p {
@@ -265,10 +244,7 @@ mod tests {
                 let (one, two) = (part(v, 1, p), part(v, 2, p));
                 let (w, h) = size(p);
                 let n = one.states.len() as u32;
-                assert_eq!(
-                    (one.atlas.width, one.atlas.height),
-                    (w as u32, h as u32 * n)
-                );
+                assert_eq!((one.atlas.width, one.atlas.height), (w as u32, h as u32 * n));
                 assert_eq!(
                     (two.atlas.width, two.atlas.height),
                     (2 * w as u32, 2 * h as u32 * n),
@@ -338,10 +314,7 @@ mod tests {
                 "{v:?} point's right edge"
             );
             let b = frame(&part(v, 2, Part::TrackbarThumbV), 0);
-            assert!(
-                partial(b.get(0, 0)) || partial(b.get(1, 0)),
-                "{v:?} box corner"
-            );
+            assert!(partial(b.get(0, 0)) || partial(b.get(1, 0)), "{v:?} box corner");
             let ch = frame(&part(v, 2, Part::TrackbarTrack), 0);
             assert!(partial(ch.get(0, 0)), "{v:?} channel corner");
         }
@@ -354,16 +327,14 @@ mod tests {
             for d in [1, 2] {
                 let c = frame(&part(v, d, Part::TrackbarTrack), 0);
                 for y in 0..TRACK_H * d {
-                    let row: Vec<_> = (TRACK_END * d..(TRACK_END + 1) * d)
-                        .map(|x| c.get(x, y))
-                        .collect();
+                    let row: Vec<_> =
+                        (TRACK_END * d..(TRACK_END + 1) * d).map(|x| c.get(x, y)).collect();
                     assert!(row.iter().all(|&p| p == row[0]), "{v:?} at {d}: row {y}");
                 }
                 let c = frame(&part(v, d, Part::TrackbarTrackV), 0);
                 for x in 0..TRACK_H * d {
-                    let col: Vec<_> = (TRACK_END * d..(TRACK_END + 1) * d)
-                        .map(|y| c.get(x, y))
-                        .collect();
+                    let col: Vec<_> =
+                        (TRACK_END * d..(TRACK_END + 1) * d).map(|y| c.get(x, y)).collect();
                     assert!(col.iter().all(|&p| p == col[0]), "{v:?} at {d}: column {x}");
                 }
                 let mid = TRACK_END * d;
@@ -420,9 +391,7 @@ mod tests {
     #[test]
     fn a_blue_upright_trackbar_lays_out_round_its_22_px_thumb() {
         use crate::trackbar::{TrackBar, layout_vertical, layout_vertical_with, vertical_ticks};
-        let cm = crate::interfaces::blue_theme(Variant::Blue)
-            .look
-            .controls_at_100();
+        let cm = crate::interfaces::blue_theme(Variant::Blue).look.controls_at_100();
         assert_eq!(cm.vtrack_thumb, 22);
         let tb = TrackBar::new(4, 11);
         let lay = layout_vertical_with(&tb, 10, 10, 81, cm.vtrack_thumb, 1);
@@ -431,20 +400,9 @@ mod tests {
         assert_eq!(lay.thumb.width, 22, "the thumb is 22 wide");
         assert_eq!(lay.channel.x, 24, "the channel runs 9 px into the thumb");
         let ticks = vertical_ticks(&lay, 1, 3, 4);
-        assert_eq!(
-            ticks[0].right(),
-            14,
-            "the left end tick ends a pixel clear of the thumb"
-        );
-        assert_eq!(
-            ticks[1].x, 38,
-            "the right end tick starts a pixel clear of the thumb"
-        );
-        assert_eq!(
-            ticks[1].right(),
-            lay.bounds.right(),
-            "the right end tick ends at the edge"
-        );
+        assert_eq!(ticks[0].right(), 14, "the left end tick ends a pixel clear of the thumb");
+        assert_eq!(ticks[1].x, 38, "the right end tick starts a pixel clear of the thumb");
+        assert_eq!(ticks[1].right(), lay.bounds.right(), "the right end tick ends at the edge");
         let classic = layout_vertical(&tb, 10, 10, 81);
         assert_eq!(
             (classic.bounds.width, classic.channel.x, classic.thumb.width),
@@ -469,10 +427,7 @@ mod tests {
         for v in Tone::ALL {
             for d in [1, 2] {
                 let img = part(v, d, Part::TrackbarThumbV);
-                assert!(
-                    box_in(v, BOX_W, BOX_H, d).pixels == img.atlas.pixels,
-                    "{v:?} at {d}"
-                );
+                assert!(box_in(v, BOX_W, BOX_H, d).pixels == img.atlas.pixels, "{v:?} at {d}");
             }
         }
     }
@@ -490,10 +445,7 @@ mod tests {
                 assert!(alpha(c.get(0, 0)) < 255, "{v:?} at {d}: a rounded corner");
                 assert!(px(1, 7) != px(3, 7), "{v:?} at {d}: the left cap");
                 assert!(px(24, 7) != px(22, 7), "{v:?} at {d}: the right cap");
-                assert!(
-                    px(3, 7) == px(22, 7),
-                    "{v:?} at {d}: one body between the caps"
-                );
+                assert!(px(3, 7) == px(22, 7), "{v:?} at {d}: one body between the caps");
             }
         }
     }

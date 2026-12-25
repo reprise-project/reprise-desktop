@@ -42,10 +42,7 @@ mod tests {
     #[test]
     fn the_front_entry_has_the_focus_and_undrawn_ones_no_bounds() {
         let area = Rect::new(0, 0, 1000, 800);
-        let g = Geometry {
-            shown: 2,
-            ..GEOMETRY
-        };
+        let g = Geometry { shown: 2, ..GEOMETRY };
         let cards = layout(area, &[(400, 300); 4], 0.0, &g);
         let titles = ["One", "Two", "Three", "Four"];
         let mut t = Tree::window("", (area.width, area.height));
@@ -53,16 +50,8 @@ mod tests {
         let n = t.get(focus).unwrap();
         assert_eq!(n.label(), Some("One"));
         assert_eq!(n.is_selected(), Some(true));
-        assert_eq!(
-            n.bounds(),
-            Some(access::bounds(cards[1].bounds)),
-            "One is the front card"
-        );
-        let bounds = |title| {
-            t.get(t.find(Role::ListBoxOption, title).unwrap())
-                .unwrap()
-                .bounds()
-        };
+        assert_eq!(n.bounds(), Some(access::bounds(cards[1].bounds)), "One is the front card");
+        let bounds = |title| t.get(t.find(Role::ListBoxOption, title).unwrap()).unwrap().bounds();
         assert!(bounds("Two").is_some(), "Two is drawn behind");
         assert_eq!(bounds("Four"), None, "Four is past the shown cards");
     }

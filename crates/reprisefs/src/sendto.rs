@@ -33,12 +33,7 @@ pub struct SendToRow {
 
 /// A theme without the action names often carries `mail-forward` or the mail program's
 /// `internet-mail`.
-pub const MAIL_ICONS: &[&str] = &[
-    "mail-send",
-    "mail-message-new",
-    "mail-forward",
-    "internet-mail",
-];
+pub const MAIL_ICONS: &[&str] = &["mail-send", "mail-message-new", "mail-forward", "internet-mail"];
 
 /// `desktop`: whether the desktop folder is there. Touches no file, so a folder on a mount that
 /// stopped answering cannot hold it.
@@ -53,31 +48,19 @@ pub fn rows(desktop: bool, documents: Option<PathBuf>, drives: &[PathBuf]) -> Ve
         row(&tr!("compressed-folder"), &["application-zip"], SendTo::Zip),
         SendToRow {
             enabled: desktop,
-            ..row(
-                "Desktop (create shortcut)",
-                &["user-desktop"],
-                SendTo::DesktopShortcut,
-            )
+            ..row("Desktop (create shortcut)", &["user-desktop"], SendTo::DesktopShortcut)
         },
         row("Mail Recipient", MAIL_ICONS, SendTo::Mail),
     ];
     if let Some(docs) = documents {
-        rows.push(row(
-            "Documents",
-            &["folder-documents"],
-            SendTo::Folder(docs),
-        ));
+        rows.push(row("Documents", &["folder-documents"], SendTo::Folder(docs)));
     }
     for d in drives {
         let label = d
             .file_name()
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_else(|| d.display().to_string());
-        rows.push(row(
-            &label,
-            &["drive-removable-media"],
-            SendTo::Folder(d.clone()),
-        ));
+        rows.push(row(&label, &["drive-removable-media"], SendTo::Folder(d.clone())));
     }
     rows
 }
@@ -93,10 +76,7 @@ pub struct Dirs {
 impl Dirs {
     /// Blocks for as long as `desktop`'s mount does not answer.
     pub fn read(desktop: Option<PathBuf>, documents: Option<PathBuf>) -> Dirs {
-        Dirs {
-            desktop: desktop.filter(|d| d.is_dir()),
-            documents,
-        }
+        Dirs { desktop: desktop.filter(|d| d.is_dir()), documents }
     }
 
     pub fn desktop(&self) -> Option<&Path> {
@@ -155,10 +135,8 @@ impl Drives {
     ) -> (bool, Vec<PathBuf>) {
         self.scanner = Some(scanner);
         self.usable.retain(|t, _| listed.contains(t));
-        let stat = (listed.iter())
-            .filter(|t| self.stats.insert(t.to_path_buf()))
-            .cloned()
-            .collect();
+        let stat =
+            (listed.iter()).filter(|t| self.stats.insert(t.to_path_buf())).cloned().collect();
         self.listed = listed;
         self.refind();
         (std::mem::take(&mut self.again), stat)
@@ -167,19 +145,13 @@ impl Drives {
     /// The drives to stat again, now counted as under way, so one that stops answering shows as
     /// such.
     pub fn restat(&mut self) -> Vec<PathBuf> {
-        (self.listed.iter())
-            .filter(|t| self.stats.insert(t.to_path_buf()))
-            .cloned()
-            .collect()
+        (self.listed.iter()).filter(|t| self.stats.insert(t.to_path_buf())).cloned().collect()
     }
 
     /// For a send to `dir`. None: no listed drive, send at once. Some(true): its stat starts, send
     /// once it answers. Some(false): its stat is still under way, send nothing.
     pub fn send_stat(&mut self, dir: &Path) -> Option<bool> {
-        self.listed
-            .iter()
-            .any(|t| t == dir)
-            .then(|| self.stats.insert(dir.to_path_buf()))
+        self.listed.iter().any(|t| t == dir).then(|| self.stats.insert(dir.to_path_buf()))
     }
 
     /// `folder`: the selection holds one.
@@ -209,10 +181,8 @@ impl Drives {
     }
 
     fn refind(&mut self) {
-        self.found = (self.listed.iter())
-            .filter(|t| self.usable.get(*t) == Some(&true))
-            .cloned()
-            .collect();
+        self.found =
+            (self.listed.iter()).filter(|t| self.usable.get(*t) == Some(&true)).cloned().collect();
     }
 }
 
@@ -258,28 +228,20 @@ pub fn phone_balloon(name: &str, urls: &[String], taken: bool) -> (String, Strin
 
 /// Works on a thread of its own and reports in a balloon.
 pub fn send_to_phone(id: String, paths: &[PathBuf]) {
-    let name = (lock(&PHONES).iter())
-        .find(|d| d.id == id)
-        .map_or_else(|| id.clone(), |d| d.name.clone());
-    let urls: Vec<String> = paths
-        .iter()
-        .map(|p| crate::thumbnails::file_uri(p))
-        .collect();
-    let sent = std::thread::Builder::new()
-        .name("reprise-send-phone".into())
-        .spawn(move || {
-            let result = reprisebus::session()
-                .and_then(|conn| reprisebus::wait(kdeconnect::share(&conn, &id, &urls)));
-            if let Err(e) = &result {
-                log::warn!("send to phone {id}: {e}");
-            }
-            let (title, body) = phone_balloon(&name, &urls, result.is_ok());
-            if let Err(e) =
-                reprisebus::notify::notify(&tr!("send-phone-app"), "phone", &title, &body)
-            {
-                log::warn!("send to phone {id}: balloon: {e}");
-            }
-        });
+    let name =
+        (lock(&PHONES).iter()).find(|d| d.id == id).map_or_else(|| id.clone(), |d| d.name.clone());
+    let urls: Vec<String> = paths.iter().map(|p| crate::thumbnails::file_uri(p)).collect();
+    let sent = std::thread::Builder::new().name("reprise-send-phone".into()).spawn(move || {
+        let result = reprisebus::session()
+            .and_then(|conn| reprisebus::wait(kdeconnect::share(&conn, &id, &urls)));
+        if let Err(e) = &result {
+            log::warn!("send to phone {id}: {e}");
+        }
+        let (title, body) = phone_balloon(&name, &urls, result.is_ok());
+        if let Err(e) = reprisebus::notify::notify(&tr!("send-phone-app"), "phone", &title, &body) {
+            log::warn!("send to phone {id}: balloon: {e}");
+        }
+    });
     if let Err(e) = sent {
         log::warn!("send to phone: {e}");
     }
@@ -312,11 +274,7 @@ pub fn attaches_files(app: &AppEntry) -> bool {
 /// `handler` is the default program for [`MAILTO`]. None: the host has not read the defaults yet,
 /// so xdg-email picks one.
 pub fn mail(handler: Option<Option<&AppEntry>>, paths: &[PathBuf]) -> Mail {
-    mail_if(
-        crate::autostart::find_program(MAIL_PROGRAM).is_some(),
-        handler,
-        paths,
-    )
+    mail_if(crate::autostart::find_program(MAIL_PROGRAM).is_some(), handler, paths)
 }
 
 fn mail_if(installed: bool, handler: Option<Option<&AppEntry>>, paths: &[PathBuf]) -> Mail {
@@ -435,10 +393,7 @@ mod tests {
     fn mail_with_a_browser_or_no_mail_program_runs_nothing() {
         let paths = ["/a".into()];
         let firefox = handler("Firefox", "Network;WebBrowser;");
-        assert_eq!(
-            mail_if(true, Some(Some(&firefox)), &paths),
-            Mail::WebBrowser("Firefox".into())
-        );
+        assert_eq!(mail_if(true, Some(Some(&firefox)), &paths), Mail::WebBrowser("Firefox".into()));
         assert_eq!(mail_if(true, Some(None), &paths), Mail::NoMailProgram);
         assert!(!attaches_files(&firefox));
         assert!(attaches_files(&handler("Mutt", "Network;Email;")));
@@ -460,10 +415,7 @@ mod tests {
         let drives = Drives::new(places::MountedDrives::new());
         let mail = |folder| {
             let rows = drives.send_to_rows(&Dirs::default(), folder, true);
-            rows.iter()
-                .find(|r| r.dest == SendTo::Mail)
-                .unwrap()
-                .enabled
+            rows.iter().find(|r| r.dest == SendTo::Mail).unwrap().enabled
         };
         assert!(mail(false), "files alone send");
         assert!(!mail(true), "a folder greys the row");
@@ -484,10 +436,7 @@ mod tests {
         let (again, stat) = drives.land(scanner, listed);
         assert!(again, "the table changed during the scan");
         assert_eq!(stat, [root.join("STICK")]);
-        assert!(
-            drives.found().is_empty(),
-            "nothing listed before its stat lands"
-        );
+        assert!(drives.found().is_empty(), "nothing listed before its stat lands");
         drives.land_stat(root.join("STICK"), true);
         assert_eq!(drives.found(), [root.join("STICK")]);
         let scanner = drives.start().unwrap();
@@ -508,19 +457,13 @@ mod tests {
         let (card, stick) = (PathBuf::from("/media/CARD"), PathBuf::from("/media/STICK"));
         let mut drives = drives_listing(&[card.clone(), stick.clone()]);
         assert!(drives.land_stat(card.clone(), true), "CARD answered");
-        assert!(
-            !drives.land_stat(stick.clone(), false),
-            "STICK is not usable"
-        );
+        assert!(!drives.land_stat(stick.clone(), false), "STICK is not usable");
         let scanner = drives.start().unwrap();
         let (_, stat) = drives.land(scanner, vec![card.clone(), stick.clone()]);
         assert_eq!(stat, [card.clone(), stick.clone()]);
         assert!(!drives.land_stat(card.clone(), true), "the same answer");
         assert!(drives.land_stat(stick.clone(), true), "STICK became usable");
-        assert!(
-            !drives.land_stat("/media/GONE".into(), true),
-            "a drive not listed"
-        );
+        assert!(!drives.land_stat("/media/GONE".into(), true), "a drive not listed");
     }
 
     #[test]
@@ -565,11 +508,7 @@ mod tests {
         assert_eq!(drives.send_stat(Path::new("/home/u/Documents")), None);
         assert_eq!(drives.send_stat(&dead), Some(true), "a fresh stat starts");
         assert_eq!(drives.send_stat(&dead), Some(false), "its stat is out");
-        assert_eq!(
-            drives.restat(),
-            Vec::<PathBuf>::new(),
-            "the send's stat counts"
-        );
+        assert_eq!(drives.restat(), Vec::<PathBuf>::new(), "the send's stat counts");
     }
 
     #[test]
@@ -582,11 +521,7 @@ mod tests {
 
         let scanner = drives.start().unwrap();
         let (_, stat) = drives.land(scanner, vec![card.clone(), dead.clone()]);
-        assert_eq!(
-            stat,
-            std::slice::from_ref(&card),
-            "DEAD's stat is still out: no second one"
-        );
+        assert_eq!(stat, std::slice::from_ref(&card), "DEAD's stat is still out: no second one");
         drives.land_stat(card.clone(), true);
         assert_eq!(drives.found(), std::slice::from_ref(&card));
 
@@ -595,16 +530,8 @@ mod tests {
         let scanner = drives.start().unwrap();
         let (_, stat) = drives.land(scanner, vec![card.clone()]);
         assert_eq!(stat, std::slice::from_ref(&card));
-        assert_eq!(
-            drives.found(),
-            std::slice::from_ref(&card),
-            "DEAD unmounted"
-        );
+        assert_eq!(drives.found(), std::slice::from_ref(&card), "DEAD unmounted");
         drives.land_stat(dead, true);
-        assert_eq!(
-            drives.found(),
-            [card],
-            "a stat landing after its unmount lists nothing"
-        );
+        assert_eq!(drives.found(), [card], "a stat landing after its unmount lists nothing");
     }
 }

@@ -219,16 +219,9 @@ impl Cleanup {
             Item::new(
                 LIST,
                 Rect::new(MARGIN, LIST_Y, inner, list_h(n)),
-                Control::ListBox {
-                    list,
-                    icons: vec![None; n],
-                },
+                Control::ListBox { list, icons: vec![None; n] },
             )
-            .named(
-                reprisekit::text::split_mnemonic(&files)
-                    .0
-                    .trim_end_matches([':', ' ']),
-            ),
+            .named(reprisekit::text::split_mnemonic(&files).0.trim_end_matches([':', ' '])),
         ];
         let total_y = LIST_Y + list_h(n) + 8;
         items.push(Item::label_at(TOTAL, MARGIN, total_y, inner, ""));
@@ -286,12 +279,7 @@ impl Cleanup {
         }
     }
 
-    fn list_mut(
-        &mut self,
-    ) -> (
-        &mut ListBox,
-        &mut Vec<Option<Rc<reprisekit::raster::Canvas>>>,
-    ) {
+    fn list_mut(&mut self) -> (&mut ListBox, &mut Vec<Option<Rc<reprisekit::raster::Canvas>>>) {
         match self.form.item_mut(LIST).map(|it| &mut it.control) {
             Some(Control::ListBox { list, icons }) => (list, icons),
             _ => unreachable!("the box holds its list"),
@@ -299,9 +287,7 @@ impl Cleanup {
     }
 
     fn row(&self, part: Part) -> usize {
-        (self.parts.iter())
-            .position(|(p, _)| *p == part)
-            .expect("an offered part")
+        (self.parts.iter()).position(|(p, _)| *p == part).expect("an offered part")
     }
 
     /// The part row `i` is, or is a cache of.
@@ -343,10 +329,7 @@ impl Cleanup {
         let rows = 0..self.list().items.len();
         let parts: Vec<Part> = rows.filter_map(|i| self.part_at(i)).collect();
         let (_, icons) = self.list_mut();
-        *icons = parts
-            .iter()
-            .map(|p| cache.get(icon_name(*p), px).map(Rc::new))
-            .collect();
+        *icons = parts.iter().map(|p| cache.get(icon_name(*p), px).map(Rc::new)).collect();
     }
 
     /// Program caches' count adds a row per cache, checked as its own row is.

@@ -73,10 +73,7 @@ mod tests {
         assert!(!c.motion(HotCorner::TopLeft, (5.0, 5.0), B));
         assert!(c.motion(HotCorner::TopLeft, (0.0, 0.3), B));
         assert!(!c.motion(HotCorner::TopLeft, (0.0, 0.0), B), "resting");
-        assert!(
-            !c.motion(HotCorner::TopLeft, (4.0, 4.0), B),
-            "not far enough"
-        );
+        assert!(!c.motion(HotCorner::TopLeft, (4.0, 4.0), B), "not far enough");
         assert!(!c.motion(HotCorner::TopLeft, (0.0, 0.0), B));
         assert!(!c.motion(HotCorner::TopLeft, (20.0, 0.0), B), "rearms");
         assert!(c.motion(HotCorner::TopLeft, (0.0, 0.0), B));
@@ -91,10 +88,7 @@ mod tests {
         ];
         for (corner, pos) in at {
             let mut c = Corner::default();
-            assert!(
-                !c.motion(corner, (0.0, 0.0), B),
-                "{corner:?} not at top-left"
-            );
+            assert!(!c.motion(corner, (0.0, 0.0), B), "{corner:?} not at top-left");
             assert!(c.motion(corner, pos, B), "{corner:?}");
         }
         let mut c = Corner::default();
@@ -117,10 +111,7 @@ mod tests {
         assert_eq!(at(HotCorner::BottomLeft), (0.0, 1079.0));
         assert_eq!(at(HotCorner::TopRight), (3199.0, 0.0));
         let stacked = &[Rect::new(0, 0, 1920, 1080), Rect::new(0, 1080, 1280, 1024)];
-        assert_eq!(
-            point(HotCorner::BottomRight, stacked),
-            Some((1279.0, 2103.0))
-        );
+        assert_eq!(point(HotCorner::BottomRight, stacked), Some((1279.0, 2103.0)));
         let mut c = Corner::default();
         assert!(c.motion(HotCorner::BottomRight, (3199.0, 1023.0), outputs));
         assert_eq!(point(HotCorner::TopLeft, &[]), None);

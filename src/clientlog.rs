@@ -36,9 +36,7 @@ pub struct SocketEnd {
 pub fn socket_end(fd: BorrowedFd) -> SocketEnd {
     let mut fds = [PollFd::from_borrowed_fd(fd, PollFlags::RDHUP)];
     let hung_up = poll(&mut fds, Some(&Timespec::default())).is_ok()
-        && fds[0]
-            .revents()
-            .intersects(PollFlags::RDHUP | PollFlags::HUP | PollFlags::ERR);
+        && fds[0].revents().intersects(PollFlags::RDHUP | PollFlags::HUP | PollFlags::ERR);
     let mut queued: libc::c_int = 0;
     // SAFETY: SIOCOUTQ (TIOCOUTQ's number) writes one c_int through the
     // pointer, which outlives the call.
@@ -46,11 +44,7 @@ pub fn socket_end(fd: BorrowedFd) -> SocketEnd {
         0 => queued.max(0) as usize,
         _ => 0,
     };
-    SocketEnd {
-        hung_up,
-        queued,
-        send_buffer: sockopt::socket_send_buffer_size(fd).unwrap_or(0),
-    }
+    SocketEnd { hung_up, queued, send_buffer: sockopt::socket_send_buffer_size(fd).unwrap_or(0) }
 }
 
 /// A close while the client still held its end (a full send queue) is a warning.
@@ -82,10 +76,9 @@ pub fn line(
         }
     }
     match reason {
-        DisconnectReason::ProtocolError(e) => (
-            log::Level::Warn,
-            format!("client {who} dropped: {e} (code {})", e.code),
-        ),
+        DisconnectReason::ProtocolError(e) => {
+            (log::Level::Warn, format!("client {who} dropped: {e} (code {})", e.code))
+        }
         DisconnectReason::ConnectionClosed => match end {
             Some(end) if end.hung_up => (log::Level::Info, format!("client {who} disconnected")),
             Some(end) => (
@@ -157,44 +150,24 @@ mod tests {
         let (level, text) = line(&signal(), Some("signal-desktop"), &reason, None);
         assert_eq!(level, log::Level::Warn);
         assert!(text.contains("pid 42 (signal-desktop)"), "{text}");
-        assert!(
-            text.contains("sandbox org.flatpak org.signal.Signal"),
-            "{text}"
-        );
+        assert!(text.contains("sandbox org.flatpak org.signal.Signal"), "{text}");
         assert!(text.contains("xdg_toplevel_icon_v1@30"), "{text}");
         assert!(text.contains("no buffer"), "{text}");
     }
 
     #[test]
     fn a_close_while_the_client_held_its_end_is_a_warning_with_the_queue() {
-        let end = SocketEnd {
-            hung_up: false,
-            queued: 212_000,
-            send_buffer: 212_992,
-        };
-        let (level, text) = line(
-            &signal(),
-            None,
-            &DisconnectReason::ConnectionClosed,
-            Some(end),
-        );
+        let end = SocketEnd { hung_up: false, queued: 212_000, send_buffer: 212_992 };
+        let (level, text) = line(&signal(), None, &DisconnectReason::ConnectionClosed, Some(end));
         assert_eq!(level, log::Level::Warn);
         assert!(text.contains("212000 of 212992 bytes unread"), "{text}");
     }
 
     #[test]
     fn a_client_that_hung_up_is_an_info_line() {
-        let end = SocketEnd {
-            hung_up: true,
-            queued: 0,
-            send_buffer: 212_992,
-        };
-        let (level, _) = line(
-            &ClientSandbox::default(),
-            None,
-            &DisconnectReason::ConnectionClosed,
-            Some(end),
-        );
+        let end = SocketEnd { hung_up: true, queued: 0, send_buffer: 212_992 };
+        let (level, _) =
+            line(&ClientSandbox::default(), None, &DisconnectReason::ConnectionClosed, Some(end));
         assert_eq!(level, log::Level::Info);
     }
 }

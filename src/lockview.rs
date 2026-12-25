@@ -102,11 +102,7 @@ impl LockScreen {
     /// The lock whose cover is on `output`.
     pub fn covering(&self, output: &Output) -> Option<&Lock> {
         let l = self.on(crate::console::side_of(output))?;
-        l.view
-            .covers
-            .iter()
-            .any(|c| c.output == *output)
-            .then_some(l)
+        l.view.covers.iter().any(|c| c.output == *output).then_some(l)
     }
 }
 
@@ -220,18 +216,14 @@ impl Drop for Helper {
 
 /// Turn `lockfinger::reap_ended` until every ended conversation is reaped or killed.
 fn reap_later(handle: &LoopHandle<'static, State>) {
-    let armed = handle.insert_source(
-        Timer::from_duration(lockfinger::RELEASE_GRACE),
-        |_, _, _| match lockfinger::reap_ended(Instant::now()) {
+    let armed = handle.insert_source(Timer::from_duration(lockfinger::RELEASE_GRACE), |_, _, _| {
+        match lockfinger::reap_ended(Instant::now()) {
             Some(due) => TimeoutAction::ToInstant(due),
             None => TimeoutAction::Drop,
-        },
-    );
+        }
+    });
     if let Err(e) = armed {
-        log::warn!(
-            "lock: cannot time the end of a PAM conversation: {}",
-            e.error
-        );
+        log::warn!("lock: cannot time the end of a PAM conversation: {}", e.error);
     }
 }
 
@@ -268,10 +260,9 @@ fn watch(
     let token = fd.ok().and_then(|fd| {
         state
             .handle
-            .insert_source(
-                Generic::new(fd, Interest::READ, Mode::Level),
-                move |_, _, state| Ok(on_read(state)),
-            )
+            .insert_source(Generic::new(fd, Interest::READ, Mode::Level), move |_, _, state| {
+                Ok(on_read(state))
+            })
             .ok()
     });
     let Some(token) = token else {
@@ -281,10 +272,7 @@ fn watch(
         return None;
     };
     Some(Helper {
-        source: Source {
-            token: Some(token),
-            handle: state.handle.clone(),
-        },
+        source: Source { token: Some(token), handle: state.handle.clone() },
         conversation,
     })
 }
@@ -328,9 +316,7 @@ fn on_finger(state: &mut State) -> PostAction {
         }
     }
     let ended = eof || result || absent;
-    let accepted = lines
-        .into_iter()
-        .any(|line| lock::finger(&mut l.view.model, line));
+    let accepted = lines.into_iter().any(|line| lock::finger(&mut l.view.model, line));
     if accepted || ended {
         // This callback's Remove takes the source down; the child is reaped here.
         if let Some(mut f) = l.finger.take() {
@@ -365,11 +351,7 @@ fn on_finger(state: &mut State) -> PostAction {
         }
     }
     update(state);
-    if ended {
-        PostAction::Remove
-    } else {
-        PostAction::Continue
-    }
+    if ended { PostAction::Remove } else { PostAction::Continue }
 }
 
 /// Start the fingerprint conversation again after the lock's `finger_delay`, which then doubles up to
@@ -380,25 +362,15 @@ fn arm_finger_retry(state: &mut State) {
     };
     let delay = l.finger_delay;
     l.finger_delay = (delay * 2).min(FINGER_RETRY_MAX);
-    let armed = state
-        .handle
-        .insert_source(Timer::from_duration(delay), |_, _, state| {
-            if let Some(mut t) = state
-                .lock
-                .console
-                .as_mut()
-                .and_then(|l| l.finger_retry.take())
-            {
-                t.disarm();
-            }
-            start_screen_finger(state);
-            TimeoutAction::Drop
-        });
+    let armed = state.handle.insert_source(Timer::from_duration(delay), |_, _, state| {
+        if let Some(mut t) = state.lock.console.as_mut().and_then(|l| l.finger_retry.take()) {
+            t.disarm();
+        }
+        start_screen_finger(state);
+        TimeoutAction::Drop
+    });
     l.finger_retry = match armed {
-        Ok(token) => Some(Source {
-            token: Some(token),
-            handle: state.handle.clone(),
-        }),
+        Ok(token) => Some(Source { token: Some(token), handle: state.handle.clone() }),
         Err(e) => {
             log::warn!("lock: cannot time the fingerprint retry: {}", e.error);
             None
@@ -535,10 +507,7 @@ pub fn hide_for_switch(state: &mut State) {
         TimeoutAction::Drop
     });
     l.switching = match armed {
-        Ok(token) => Some(Source {
-            token: Some(token),
-            handle,
-        }),
+        Ok(token) => Some(Source { token: Some(token), handle }),
         Err(e) => {
             log::warn!("lock: cannot time Switch User's wait: {}", e.error);
             None
@@ -799,21 +768,14 @@ fn let_go(state: &mut State, output: Output, tree: TreeId) {
     for n in leaves {
         state.scene.set_input(n, reprisescene::Input::Passthrough);
     }
-    let timer = state
-        .handle
-        .insert_source(Timer::from_duration(STALLED), |_, _, state| {
-            let_go_stalled(state);
-            TimeoutAction::Drop
-        });
+    let timer = state.handle.insert_source(Timer::from_duration(STALLED), |_, _, state| {
+        let_go_stalled(state);
+        TimeoutAction::Drop
+    });
     if let Err(e) = timer {
         log::warn!("lock: cannot time the unlock fade: {}", e.error);
     }
-    state.lock.leaving.push(Leaving {
-        output,
-        tree,
-        at: logonview::now(),
-        since: None,
-    });
+    state.lock.leaving.push(Leaving { output, tree, at: logonview::now(), since: None });
 }
 
 /// How long a cover let go may wait for its first frame of fading.
@@ -1025,10 +987,7 @@ impl State {
     pub fn view(&self) -> reprisebus::view::View {
         let viewed =
             crate::console::remote_side(self) || !self.lock.seat_away || self.remote_controlled();
-        reprisebus::view::View {
-            viewed,
-            locked: self.desktop_locked(),
-        }
+        reprisebus::view::View { viewed, locked: self.desktop_locked() }
     }
 
     /// The lock of `output`'s side.
@@ -1202,12 +1161,12 @@ fn paint_wall(state: &mut State, output: &Output, tree: TreeId, wall: BufferId) 
     let water = state.water_on() && !matches!(shown, LockWall::None);
     let picture = match shown {
         LockWall::Shown(t) => Some(Picture::Texture(t)),
-        LockWall::Shared(_) if water => (state.water_texture(output, Pane::Desktop))
-            .map(Picture::Texture)
-            .or_else(|| {
+        LockWall::Shared(_) if water => {
+            (state.water_texture(output, Pane::Desktop)).map(Picture::Texture).or_else(|| {
                 let scale = state.draw_scale_at(Some(output));
                 state.wallpaper_canvas(output, scale).map(Picture::Canvas)
-            }),
+            })
+        }
         LockWall::Composed(c) => Some(Picture::Canvas(c)),
         LockWall::Shared(_) | LockWall::Composing | LockWall::None => None,
     };
@@ -1355,10 +1314,7 @@ pub fn user_read(state: &mut State) {
     let picture = state.start_pictures.largest();
     let name = lock::real_name();
     let mut changed = false;
-    for l in [state.lock.console.as_mut(), state.lock.remote.as_mut()]
-        .into_iter()
-        .flatten()
-    {
+    for l in [state.lock.console.as_mut(), state.lock.remote.as_mut()].into_iter().flatten() {
         if l.view.model.users[0].picture != picture {
             l.view.model.users[0].picture = picture.clone();
             changed = true;
@@ -1388,10 +1344,7 @@ fn verify_timer(state: &State, side: Side) -> Option<Source> {
         )
         .map_err(|e| log::warn!("lock: cannot time the password check: {}", e.error))
         .ok()
-        .map(|token| Source {
-            token: Some(token),
-            handle: state.handle.clone(),
-        })
+        .map(|token| Source { token: Some(token), handle: state.handle.clone() })
 }
 
 /// Hand `side`'s field to PAM: the password starts a conversation; under a further prompt the field
@@ -1447,13 +1400,7 @@ fn submit(state: &mut State, side: Side) {
     let timer = helper.as_ref().and_then(|_| verify_timer(state, side));
     if let Some(l) = state.lock.on_mut(side) {
         match helper {
-            Some(helper) => {
-                l.pending = Some(Pending {
-                    helper,
-                    answer: Default::default(),
-                    timer,
-                })
-            }
+            Some(helper) => l.pending = Some(Pending { helper, answer: Default::default(), timer }),
             None => l.view.model.fail(lock::unavailable()),
         }
     }
@@ -1651,10 +1598,7 @@ impl Lock {
 
     pub fn set_input(&mut self, text: &str) {
         self.view.model.password.wipe();
-        self.view
-            .model
-            .password
-            .key(reprisekit::textedit::EditKey::Insert(text.into()));
+        self.view.model.password.key(reprisekit::textedit::EditKey::Insert(text.into()));
     }
 
     pub fn verifying(&self) -> bool {
@@ -1671,10 +1615,7 @@ impl Lock {
 
     /// The outputs whose cover holds the screen.
     pub fn screens(&self) -> Vec<String> {
-        (self.view.covers.iter())
-            .filter(|c| c.screen.is_some())
-            .map(|c| c.output.name())
-            .collect()
+        (self.view.covers.iter()).filter(|c| c.screen.is_some()).map(|c| c.output.name()).collect()
     }
 
     /// The middle of `part` on the screen, in layout coordinates.
@@ -1705,10 +1646,7 @@ mod tests {
             1,
             crate::crash::locked(),
         );
-        assert!(
-            argv.contains(&"--locked".into()),
-            "restart argv {argv:?} carries --locked"
-        );
+        assert!(argv.contains(&"--locked".into()), "restart argv {argv:?} carries --locked");
     }
 
     #[test]
@@ -1729,11 +1667,7 @@ mod tests {
     fn locked(password: fn(&str, lockfinger::PasswordFor) -> Command) -> crate::harness::Harness {
         let mut h = crate::harness::Harness::new();
         h.output("TEST-1", 1024, 768);
-        h.state.lock.helpers = Helpers {
-            password,
-            finger: |_| None,
-            ..Helpers::default()
-        };
+        h.state.lock.helpers = Helpers { password, finger: |_| None, ..Helpers::default() };
         lock(&mut h.state);
         h
     }
@@ -1787,24 +1721,14 @@ mod tests {
             logonview::DRAW_PANICS.set(true);
             check(&mut h, "hunter1");
             logonview::DRAW_PANICS.set(false);
-            assert_eq!(
-                message(&h).as_deref(),
-                Some(lock::incorrect().as_str()),
-                "{interface}"
-            );
+            assert_eq!(message(&h).as_deref(), Some(lock::incorrect().as_str()), "{interface}");
             let o = h.state.scene.outputs()[0].clone();
-            let (b, s) = (
-                h.state.layout_box(Some(&o)),
-                h.state.draw_scale_at(Some(&o)),
-            );
+            let (b, s) = (h.state.layout_box(Some(&o)), h.state.draw_scale_at(Some(&o)));
             let theme = h.state.config.theme.scaled(s);
             let v = &h.state.lock.console.as_ref().unwrap().view;
             let whole = logonview::screen(&mut v.model.clone(), &theme, &h.state.text, b, s).1;
             let shown = v.shown.as_ref().expect("the screen was drawn");
-            assert!(
-                shown.pixels == whole.pixels,
-                "{interface}: the screen is a whole redraw's"
-            );
+            assert!(shown.pixels == whole.pixels, "{interface}: the screen is a whole redraw's");
         }
     }
 
@@ -1848,16 +1772,11 @@ mod tests {
         let l = h.state.lock.console.as_mut().expect("locked");
         l.set_input("hunter2");
         submit(&mut h.state, Side::Console);
-        turn_until(&mut h, "the prompt arrives", |l| {
-            l.view.model.prompt.is_some()
-        });
+        turn_until(&mut h, "the prompt arrives", |l| l.view.model.prompt.is_some());
         let l = h.state.lock.console.as_ref().unwrap();
         assert_eq!(
             l.view.model.prompt,
-            Some(lock::Prompt {
-                text: "Verification code:".into(),
-                echo: true
-            })
+            Some(lock::Prompt { text: "Verification code:".into(), echo: true })
         );
         assert!(!l.verifying());
         assert_eq!(l.input(), "", "the field is cleared for the answer");
@@ -1876,9 +1795,7 @@ mod tests {
         let l = h.state.lock.console.as_mut().expect("locked");
         l.set_input("hunter2");
         submit(&mut h.state, Side::Console);
-        turn_until(&mut h, "the prompt arrives", |l| {
-            l.view.model.prompt.is_some()
-        });
+        turn_until(&mut h, "the prompt arrives", |l| l.view.model.prompt.is_some());
         let l = h.state.lock.console.as_ref().unwrap();
         assert_eq!(l.message().as_deref(), Some("Code sent to your phone"));
         unlock(&mut h.state);
@@ -1890,24 +1807,14 @@ mod tests {
         let l = h.state.lock.console.as_mut().expect("locked");
         l.set_input("hunter2");
         submit(&mut h.state, Side::Console);
-        turn_until(&mut h, "the prompt arrives", |l| {
-            l.view.model.prompt.is_some()
-        });
+        turn_until(&mut h, "the prompt arrives", |l| l.view.model.prompt.is_some());
         logonview::key(&mut h.state, &CONSOLE, Some(logonview::Typed::Escape));
         let l = h.state.lock.console.as_ref().unwrap();
         assert!(l.pending.is_none());
         assert_eq!(l.view.model.prompt, None);
         check(&mut h, "hunter2");
         assert!(
-            h.state
-                .lock
-                .console
-                .as_ref()
-                .unwrap()
-                .view
-                .model
-                .prompt
-                .is_some(),
+            h.state.lock.console.as_ref().unwrap().view.model.prompt.is_some(),
             "the next password starts a new conversation"
         );
     }
@@ -1932,15 +1839,7 @@ mod tests {
     fn a_layout_switch_while_locked_redraws_the_badge() {
         let mut h = locked(|_, _| sh("exit 0"));
         let badge = |h: &crate::harness::Harness| {
-            h.state
-                .lock
-                .console
-                .as_ref()
-                .unwrap()
-                .view
-                .model
-                .layout
-                .clone()
+            h.state.lock.console.as_ref().unwrap().view.model.layout.clone()
         };
         assert_eq!(badge(&h), None, "one layout shows no badge");
         h.state.config.keyboard.layout = "us,hu".into();
@@ -1983,10 +1882,7 @@ mod tests {
         let start = std::time::Instant::now();
         unlock(&mut h.state);
         assert!(!h.state.console_locked());
-        assert!(
-            !crate::lockfinger::tests::ended(pid),
-            "unlock returns while the child runs"
-        );
+        assert!(!crate::lockfinger::tests::ended(pid), "unlock returns while the child runs");
         let end = start + std::time::Duration::from_secs(5);
         while !crate::lockfinger::tests::ended(pid) {
             assert!(std::time::Instant::now() < end, "the child is killed");
@@ -2010,10 +1906,7 @@ mod tests {
         c.hang_up();
         h.run_for(50);
         assert!(h.state.lock.console.as_ref().unwrap().screen_shown());
-        assert!(
-            finger(&h),
-            "the screen that replaces a gone locker starts one"
-        );
+        assert!(finger(&h), "the screen that replaces a gone locker starts one");
         unlock(&mut h.state);
         lock(&mut h.state);
         assert!(finger(&h), "the screen's own lock starts one");
@@ -2033,15 +1926,10 @@ mod tests {
         };
         h.state.lock.console.as_mut().unwrap().finger_delay = Duration::from_millis(20);
         start_screen_finger(&mut h.state);
-        h.until("the conversation starts again", |_| {
-            STARTS.load(Ordering::SeqCst) >= 3
-        });
+        h.until("the conversation starts again", |_| STARTS.load(Ordering::SeqCst) >= 3);
         let l = h.state.lock.console.as_ref().unwrap();
         assert_eq!(l.message().as_deref(), Some("Failed to match fingerprint"));
-        assert!(
-            l.finger_delay >= Duration::from_millis(80),
-            "each retry doubles the wait"
-        );
+        assert!(l.finger_delay >= Duration::from_millis(80), "each retry doubles the wait");
         unlock(&mut h.state);
     }
 
@@ -2056,9 +1944,7 @@ mod tests {
         };
         h.state.lock.console.as_mut().unwrap().finger_delay = Duration::from_millis(1);
         start_screen_finger(&mut h.state);
-        turn_until(&mut h, "the retries give up", |l| {
-            l.finger_lost >= FINGER_LOST_MAX
-        });
+        turn_until(&mut h, "the retries give up", |l| l.finger_lost >= FINGER_LOST_MAX);
         h.wait_out(200);
         assert_eq!(STARTS.load(Ordering::SeqCst), FINGER_LOST_MAX);
         let l = h.state.lock.console.as_ref().unwrap();
@@ -2088,15 +1974,7 @@ mod tests {
         h.state.lock.helpers.finger = |_| Some(sh("echo '-'"));
         start_screen_finger(&mut h.state);
         turn_until(&mut h, "the conversation ends", |l| l.finger.is_none());
-        assert!(
-            h.state
-                .lock
-                .console
-                .as_ref()
-                .unwrap()
-                .finger_retry
-                .is_none()
-        );
+        assert!(h.state.lock.console.as_ref().unwrap().finger_retry.is_none());
     }
 
     #[test]
@@ -2178,11 +2056,7 @@ mod tests {
         assert_eq!(l.input(), "", "Alt+U, Alt+P and Alt+S");
         assert_eq!(l.view.model.focus, logon::Part::Password);
         chord(&mut h, KEY_RIGHTALT, KEY_Q);
-        assert_eq!(
-            h.state.lock.console.as_ref().unwrap().input(),
-            "@",
-            "AltGr+Q"
-        );
+        assert_eq!(h.state.lock.console.as_ref().unwrap().input(), "@", "AltGr+Q");
     }
 
     const DEAD_CIRCUMFLEX: u32 = 41;
@@ -2216,10 +2090,7 @@ mod tests {
         assert!(!console(&mut h).view.model.underlined);
         tap(&mut h, DEAD_CIRCUMFLEX);
         tap(&mut h, KEY_LEFTALT);
-        assert!(
-            console(&mut h).view.model.underlined,
-            "Alt brings out the underlines"
-        );
+        assert!(console(&mut h).view.model.underlined, "Alt brings out the underlines");
         assert_eq!(console(&mut h).input(), "");
     }
 
@@ -2235,11 +2106,7 @@ mod tests {
         alt(&mut h, KEY_E);
         assert_eq!(console(&mut h).input(), "", "^ then Alt+E");
         tap(&mut h, KEY_E);
-        assert_eq!(
-            console(&mut h).input(),
-            "ê",
-            "the dead key still waits for a plain E"
-        );
+        assert_eq!(console(&mut h).input(), "ê", "the dead key still waits for a plain E");
         alt(&mut h, DEAD_CIRCUMFLEX);
         tap(&mut h, KEY_E);
         assert_eq!(console(&mut h).input(), "êe", "Alt+^ starts no sequence");
@@ -2374,15 +2241,8 @@ mod tests {
         let (scene, layers) = (&h.state.scene, &h.state.layers);
         let top = scene.children(scene.root());
         let lock_layer = reprisescene::NodeId::from(layers.lock);
-        let at = top
-            .iter()
-            .position(|&n| n == lock_layer)
-            .expect("the lock layer");
-        assert_eq!(
-            top[at + 1..],
-            [layers.saver.into()],
-            "only the saver is above it"
-        );
+        let at = top.iter().position(|&n| n == lock_layer).expect("the lock layer");
+        assert_eq!(top[at + 1..], [layers.saver.into()], "only the saver is above it");
         assert!(scene.enabled(layers.lock));
         let l = h.state.lock.console.as_ref().unwrap();
         assert_eq!(l.covered(), ["TEST-1", "TEST-2"]);
@@ -2392,10 +2252,7 @@ mod tests {
                 crate::console::tests::under_lock_layer(&h, c.tree.into()),
                 "{name} is covered in the lock layer"
             );
-            assert!(
-                scene.enabled(c.tree) && scene.enabled(c.rect),
-                "{name}'s cover shows"
-            );
+            assert!(scene.enabled(c.tree) && scene.enabled(c.rect), "{name}'s cover shows");
             let alpha = scene.rect_color(c.rect).map(|c| c[3]);
             assert_eq!(alpha, Some(1.0), "{name}'s backdrop is opaque");
             let b = h.state.layout_box(Some(&c.output));
@@ -2413,9 +2270,7 @@ mod tests {
         let l = h.state.lock.console.as_mut().expect("locked");
         l.set_input("hunter2");
         submit(&mut h.state, Side::Console);
-        turn_until(&mut h, "the prompt arrives", |l| {
-            l.view.model.prompt.is_some()
-        });
+        turn_until(&mut h, "the prompt arrives", |l| l.view.model.prompt.is_some());
         h.state.config.interface = Interface::Blue;
         redraw(&mut h.state);
         let m = &h.state.lock.console.as_ref().unwrap().view.model;
@@ -2453,13 +2308,7 @@ mod tests {
     #[test]
     fn a_hidden_screen_takes_no_press() {
         let mut h = locked(|_, _| sh("exit 0"));
-        let at = h
-            .state
-            .lock
-            .console
-            .as_ref()
-            .unwrap()
-            .part(logon::Part::Cancel);
+        let at = h.state.lock.console.as_ref().unwrap().part(logon::Part::Cancel);
         let at = at.expect("Cancel shows");
         h.state.lock.console.as_mut().unwrap().awaiting = true;
         redraw(&mut h.state);
@@ -2527,8 +2376,7 @@ mod tests {
         let config = "[appearance]\ninterface = \"glass\"\n[effects]\nreduce_motion = true\n[wallpaper]\nwater = \"rain\"\n";
         let mut h = Harness::with_config(crate::config::Config::parse(config).unwrap());
         h.output("TEST-1", 320, 200);
-        h.state
-            .set_wallpaper(Some(std::path::Path::new("reprise:tarn/blue")));
+        h.state.set_wallpaper(Some(std::path::Path::new("reprise:tarn/blue")));
         let o = h.state.scene.outputs()[0].clone();
         h.until("the lock wallpaper composes", |s| {
             !matches!(s.lock_wallpaper(&o), LockWall::None | LockWall::Composing)
@@ -2538,14 +2386,8 @@ mod tests {
         assert!(asks(&mut h, &mut c, t), "shown");
         lock(&mut h.state);
         let lock_pane = ("TEST-1".to_string(), Pane::Lock);
-        assert!(
-            h.state.water.pane_keys().contains(&lock_pane),
-            "the cover has water"
-        );
-        assert!(
-            !asks(&mut h, &mut c, t),
-            "under the water over the cover's opaque backdrop"
-        );
+        assert!(h.state.water.pane_keys().contains(&lock_pane), "the cover has water");
+        assert!(!asks(&mut h, &mut c, t), "under the water over the cover's opaque backdrop");
     }
 
     /// The asks the frame about to render on TEST-1 makes.
@@ -2553,9 +2395,7 @@ mod tests {
         let o = h.state.scene.outputs()[0].clone();
         crate::backend::take_asks();
         crate::backend::advance(&mut h.state, &o);
-        (crate::backend::take_asks().into_iter())
-            .map(|(o, _)| o)
-            .collect()
+        (crate::backend::take_asks().into_iter()).map(|(o, _)| o).collect()
     }
 
     fn middle(h: &crate::harness::Harness) -> Point<f64, Logical> {
@@ -2570,9 +2410,7 @@ mod tests {
         assert!(l.view.covers[0].wall.is_some(), "Glass shows its wallpaper");
         let h = locked_glass_with("color_scheme = \"High Contrast Black\"\n");
         let background = h.state.config.theme.colors.background;
-        assert!(reprisekit::schemes::is_high_contrast(
-            &h.state.config.theme.colors
-        ));
+        assert!(reprisekit::schemes::is_high_contrast(&h.state.config.theme.colors));
         let l = h.state.lock.console.as_ref().unwrap();
         for c in &l.view.covers {
             assert!(c.wall.is_none(), "no wallpaper under High Contrast");
@@ -2592,11 +2430,7 @@ mod tests {
         assert_eq!(p.t.change, logon::Change::Enter);
         assert!(p.since.is_none());
         let c = &l.view.covers[0];
-        assert_eq!(
-            h.state.scene.opacity(c.tree),
-            Some(1.0),
-            "the cover is whole"
-        );
+        assert_eq!(h.state.scene.opacity(c.tree), Some(1.0), "the cover is whole");
         assert_eq!(next_frame(&mut h), ["TEST-1"]);
         let l = h.state.lock.console.as_ref().unwrap();
         assert!(l.view.play.as_ref().unwrap().since.is_some());
@@ -2618,10 +2452,7 @@ mod tests {
         h.state.lock.leaving[0].since = Some(logonview::now() - Duration::from_millis(100));
         next_frame(&mut h);
         let half = h.state.scene.opacity(tree).unwrap();
-        assert!(
-            half > 0.3 && half < 0.7,
-            "half way it is half faded: {half}"
-        );
+        assert!(half > 0.3 && half < 0.7, "half way it is half faded: {half}");
         h.state.lock.leaving[0].since =
             Some(logonview::now() - Duration::from_millis(UNLOCK_MS + 1));
         assert_eq!(next_frame(&mut h), Vec::<String>::new());
@@ -2649,9 +2480,7 @@ mod tests {
         lock(&mut h.state);
         check(&mut h, "hunter2");
         next_frame(&mut h);
-        h.until("the first unlock's timer is due", |_| {
-            first.elapsed() > STALLED
-        });
+        h.until("the first unlock's timer is due", |_| first.elapsed() > STALLED);
         h.dispatch();
         assert_eq!(
             h.state.lock.leaving.len(),
@@ -2736,10 +2565,7 @@ mod tests {
         assert_eq!(h.state.interaction, Interaction::Idle, "the drag ends");
         assert_eq!(h.state.buttons_down, 0, "no button counts as down");
         let focus = h.state.seat.get_pointer().and_then(|p| p.current_focus());
-        assert!(
-            focus.is_none_or(|f| f.surface().is_none()),
-            "no client has the pointer"
-        );
+        assert!(focus.is_none_or(|f| f.surface().is_none()), "no client has the pointer");
         h.button(LEFT, false);
         h.state.settle_moves();
         h.roundtrip(&mut c);

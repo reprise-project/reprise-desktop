@@ -44,9 +44,7 @@ pub fn items(x: i32, y: i32, face: Canvas, u: TextUnits) -> Vec<Item> {
             STOCK,
             Rect::new(x, y, list_w, list_h),
             Control::IconList(Box::new(IconList {
-                flow: Flow::Grid {
-                    icon: STOCK_PX as i32,
-                },
+                flow: Flow::Grid { icon: STOCK_PX as i32 },
                 ..IconList::new(names, stock_icons(u), None)
             })),
         )
@@ -54,21 +52,10 @@ pub fn items(x: i32, y: i32, face: Canvas, u: TextUnits) -> Vec<Item> {
         Item::new(
             PREVIEW,
             Rect::new(right, y, px, px),
-            Control::Picture {
-                canvas: Some(face),
-                frame: 2,
-                sharp: None,
-            },
+            Control::Picture { canvas: Some(face), frame: 2, sharp: None },
         )
         .grows(),
-        Item::button_at(
-            BROWSE,
-            right,
-            y + px + 12,
-            px,
-            &tr!("userpicture-browse"),
-            true,
-        ),
+        Item::button_at(BROWSE, right, y + px + 12, px, &tr!("userpicture-browse"), true),
     ]
 }
 

@@ -72,13 +72,7 @@ pub fn watch(waker: repriseapp::Waker) -> (Receiver<BzMsg>, BzHandle) {
         log::warn!("could not start the BlueZ thread: {e}");
         cmd_tx.close();
     }
-    (
-        rx,
-        BzHandle {
-            cmds: cmd_tx,
-            done: done_rx,
-        },
-    )
+    (rx, BzHandle { cmds: cmd_tx, done: done_rx })
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -115,10 +109,7 @@ async fn run(poster: Poster, cmds: async_channel::Receiver<Cmd>, done: Sender<()
         Ok(c) => c,
         Err(e) => {
             log::info!("no system bus ({e}); no Bluetooth to show");
-            poster.post(BzMsg::Snapshot {
-                snapshot: Snapshot::default(),
-                answered: 0,
-            });
+            poster.post(BzMsg::Snapshot { snapshot: Snapshot::default(), answered: 0 });
             while let Ok(cmd) = cmds.recv().await {
                 if cmd == Cmd::Quit {
                     let _ = done.send(());
@@ -157,10 +148,7 @@ async fn follow(
     let mut airplane = reprisebus::airplane::read(conn).await;
     let seen = answered.load(Ordering::SeqCst);
     let mut last = snapshot(conn, airplane).await;
-    poster.post(BzMsg::Snapshot {
-        snapshot: last.clone(),
-        answered: seen,
-    });
+    poster.post(BzMsg::Snapshot { snapshot: last.clone(), answered: seen });
     let mut read_at = Instant::now();
     loop {
         let mut woke = Vec::new();
@@ -192,10 +180,7 @@ async fn follow(
         let next = snapshot(conn, airplane).await;
         read_at = Instant::now();
         if next != last {
-            poster.post(BzMsg::Snapshot {
-                snapshot: next.clone(),
-                answered: seen,
-            });
+            poster.post(BzMsg::Snapshot { snapshot: next.clone(), answered: seen });
             last = next;
         }
     }
@@ -209,9 +194,8 @@ async fn snapshot(conn: &Connection, airplane: Option<reprisebus::airplane::Mode
 
 /// Read again on every rfkill change, which airplane mode and a radio switched elsewhere make.
 fn follow_switches(wakes: async_channel::Sender<Wake>) {
-    let spawned = std::thread::Builder::new()
-        .name("reprise-bluetooth-rfkill".into())
-        .spawn(move || {
+    let spawned =
+        std::thread::Builder::new().name("reprise-bluetooth-rfkill".into()).spawn(move || {
             if let Err(e) = reprisebus::rfkill::follow(|| wakes.send_blocking(Wake::Switch).is_ok())
             {
                 log::info!("radio switches are not followed: {e}");
@@ -239,10 +223,7 @@ async fn read(conn: &Connection) -> Snapshot {
         Ok(objects) => fold(&objects),
         Err(e) => {
             log::debug!("no BlueZ objects ({e})");
-            Snapshot {
-                no_bluez: !present(conn, NAME).await,
-                ..Snapshot::default()
-            }
+            Snapshot { no_bluez: !present(conn, NAME).await, ..Snapshot::default() }
         }
     }
 }
@@ -253,16 +234,10 @@ pub(super) async fn present(conn: &Connection, name: &str) -> bool {
     if reprisebus::name_owner(conn, name).await.is_some() {
         return true;
     }
-    conn.call_method(
-        Some(DBUS),
-        "/org/freedesktop/DBus",
-        Some(DBUS),
-        "ListActivatableNames",
-        &(),
-    )
-    .await
-    .and_then(|m| m.body().deserialize::<Vec<String>>())
-    .is_ok_and(|names| names.iter().any(|n| n == name))
+    conn.call_method(Some(DBUS), "/org/freedesktop/DBus", Some(DBUS), "ListActivatableNames", &())
+        .await
+        .and_then(|m| m.body().deserialize::<Vec<String>>())
+        .is_ok_and(|names| names.iter().any(|n| n == name))
 }
 
 fn quiet(cmd: &Cmd) -> bool {
@@ -408,10 +383,7 @@ async fn in_turn(bus: &Connection, cmd: Cmd, poster: &Poster, answered: &AtomicU
     if let Err(e) = command(bus, &cmd).await {
         log::warn!("{cmd:?} failed: {e}");
         if !quiet(&cmd) {
-            poster.post(BzMsg::Failed {
-                body: error_of(&e),
-                cmd: cmd.clone(),
-            });
+            poster.post(BzMsg::Failed { body: error_of(&e), cmd: cmd.clone() });
         }
     }
     let answer = answered.fetch_add(1, Ordering::SeqCst) + 1;
@@ -428,10 +400,7 @@ async fn pair(
     serial: u64,
 ) {
     if let Err(e) = call0(conn, device, DEVICE_IFACE, "Pair").await {
-        poster.post(BzMsg::PairFailed {
-            device: device.into(),
-            reason: error_of(&e),
-        });
+        poster.post(BzMsg::PairFailed { device: device.into(), reason: error_of(&e) });
         return;
     }
     let connected = async {
@@ -468,15 +437,9 @@ async fn remove_paired(conn: &Connection, device: &str) {
 
 async fn remove(conn: &Connection, adapter: &str, device: &str) -> zbus::Result<()> {
     let dev = ObjectPath::try_from(device)?;
-    conn.call_method(
-        Some(NAME),
-        adapter,
-        Some(ADAPTER_IFACE),
-        "RemoveDevice",
-        &(dev,),
-    )
-    .await
-    .map(|_| ())
+    conn.call_method(Some(NAME), adapter, Some(ADAPTER_IFACE), "RemoveDevice", &(dev,))
+        .await
+        .map(|_| ())
 }
 
 async fn command(conn: &Connection, cmd: &Cmd) -> zbus::Result<()> {
@@ -499,14 +462,7 @@ async fn command(conn: &Connection, cmd: &Cmd) -> zbus::Result<()> {
             r
         }
         Cmd::SetDiscoverable { adapter, on } => {
-            set(
-                conn,
-                adapter,
-                ADAPTER_IFACE,
-                "Discoverable",
-                Variant::from(*on),
-            )
-            .await
+            set(conn, adapter, ADAPTER_IFACE, "Discoverable", Variant::from(*on)).await
         }
         Cmd::StartDiscovery(a) => call0(conn, a, ADAPTER_IFACE, "StartDiscovery").await,
         Cmd::StopDiscovery(a) => call0(conn, a, ADAPTER_IFACE, "StopDiscovery").await,
@@ -516,14 +472,7 @@ async fn command(conn: &Connection, cmd: &Cmd) -> zbus::Result<()> {
             set(conn, device, DEVICE_IFACE, "Trusted", Variant::from(*on)).await
         }
         Cmd::SetAlias { device, alias } => {
-            set(
-                conn,
-                device,
-                DEVICE_IFACE,
-                "Alias",
-                Variant::from(alias.as_str()),
-            )
-            .await
+            set(conn, device, DEVICE_IFACE, "Alias", Variant::from(alias.as_str())).await
         }
         Cmd::Remove { adapter, device } => remove(conn, adapter, device).await,
         Cmd::Pair(_)
@@ -552,9 +501,7 @@ async fn adapters(conn: &Connection) -> Vec<String> {
 }
 
 async fn call0(conn: &Connection, path: &str, iface: &str, method: &str) -> zbus::Result<()> {
-    conn.call_method(Some(NAME), path, Some(iface), method, &())
-        .await
-        .map(|_| ())
+    conn.call_method(Some(NAME), path, Some(iface), method, &()).await.map(|_| ())
 }
 
 async fn set(
@@ -593,17 +540,11 @@ async fn pump(
 
 /// Only the [`FOLDED`] interfaces: a GATT notification or a media player's track wakes nothing.
 async fn subscribe(conn: &Connection) -> futures_util::stream::BoxStream<'static, Wake> {
-    let signal = || {
-        zbus::MatchRule::builder()
-            .msg_type(zbus::message::Type::Signal)
-            .sender(NAME)
-    };
+    let signal = || zbus::MatchRule::builder().msg_type(zbus::message::Type::Signal).sender(NAME);
     let objects = ["InterfacesAdded", "InterfacesRemoved"]
         .map(|member| signal().interface(OBJECT_MANAGER).member(member).build());
     let changes = FOLDED.map(|iface| {
-        (signal().interface(PROPERTIES).member("PropertiesChanged"))
-            .add_arg(iface)
-            .build()
+        (signal().interface(PROPERTIES).member("PropertiesChanged")).add_arg(iface).build()
     });
     let mut rules = Vec::new();
     for rule in objects.into_iter().chain(changes) {
@@ -632,12 +573,7 @@ fn wake_of(m: &zbus::Message) -> Option<Wake> {
     let path = hdr.path()?.to_string();
     let (iface, changed, invalidated): (String, HashMap<String, OwnedVariant>, Vec<String>) =
         m.body().deserialize().ok()?;
-    Some(Wake::Changed(Change {
-        path,
-        iface,
-        changed: changed.into_keys().collect(),
-        invalidated,
-    }))
+    Some(Wake::Changed(Change { path, iface, changed: changed.into_keys().collect(), invalidated }))
 }
 
 #[cfg(test)]
@@ -672,14 +608,8 @@ mod tests {
             ]);
             let path = |p: &str| zbus::OwnedObjectPath::try_from(p).unwrap();
             Objects::from([
-                (
-                    path("/org/bluez/hci0"),
-                    HashMap::from([(ADAPTER_IFACE.to_string(), adapter)]),
-                ),
-                (
-                    path(DEVICE),
-                    HashMap::from([(DEVICE_IFACE.to_string(), device)]),
-                ),
+                (path("/org/bluez/hci0"), HashMap::from([(ADAPTER_IFACE.to_string(), adapter)])),
+                (path(DEVICE), HashMap::from([(DEVICE_IFACE.to_string(), device)])),
             ])
         }
     }
@@ -715,24 +645,17 @@ mod tests {
             let obex = super::super::obex::start(hung, conn.clone(), poster.clone());
             let (p, a) = (poster.clone(), answered.clone());
             let _commands = commands(&conn, cmds, wakes_tx, p, obex, a);
-            let receive = Cmd::Receive {
-                on: true,
-                asked: true,
-            };
+            let receive = Cmd::Receive { on: true, asked: true };
             cmds_tx.send(receive).await.unwrap();
             let gone = Cmd::Disconnect("/gone".into());
             cmds_tx.send(gone).await.unwrap();
-            let drive = until("the disconnect is answered", || {
-                answered.load(Ordering::SeqCst) == 1
-            });
+            let drive =
+                until("the disconnect is answered", || answered.load(Ordering::SeqCst) == 1);
             let followed = follow(&conn, &wakes, &poster, &answered);
             future::select(pin!(followed), pin!(drive)).await;
         });
         let first = posted.recv_timeout(reprisebus::testbus::CEILING);
-        assert!(matches!(
-            first,
-            Ok(BzMsg::Snapshot { .. } | BzMsg::Failed { .. })
-        ));
+        assert!(matches!(first, Ok(BzMsg::Snapshot { .. } | BzMsg::Failed { .. })));
     }
 
     #[test]
@@ -763,10 +686,7 @@ mod tests {
         let (poster, posted) = Poster::channel(repriseapp::Waker::noop());
         let (reads_quiet, reads_end) = zbus::block_on(async {
             let bluez = connect(&bus.1).await;
-            let manager = FakeManager {
-                connected: connected.clone(),
-                reads: reads.clone(),
-            };
+            let manager = FakeManager { connected: connected.clone(), reads: reads.clone() };
             reprisebus::testbus::serve(&bluez, "/", manager).await;
             bluez.request_name(NAME).await.unwrap();
             let conn = connect(&bus.1).await;
@@ -776,43 +696,21 @@ mod tests {
                 until("the first read", || reads.load(Ordering::Relaxed) == 1).await;
                 for i in 0..50_i16 {
                     changed(&bluez, DEVICE, DEVICE_IFACE, "RSSI", Variant::from(-40 - i)).await;
-                    changed(
-                        &bluez,
-                        DEVICE,
-                        DEVICE_IFACE,
-                        "ManufacturerData",
-                        Variant::from(i),
-                    )
-                    .await;
+                    changed(&bluez, DEVICE, DEVICE_IFACE, "ManufacturerData", Variant::from(i))
+                        .await;
                     let gatt = format!("{DEVICE}/service0001/char0002");
                     let value = Variant::from(vec![i as u8]);
-                    changed(
-                        &bluez,
-                        &gatt,
-                        "org.bluez.GattCharacteristic1",
-                        "Value",
-                        value,
-                    )
-                    .await;
+                    changed(&bluez, &gatt, "org.bluez.GattCharacteristic1", "Value", value).await;
                 }
                 pause(300).await;
                 let quiet = reads.load(Ordering::Relaxed);
                 *connected.lock().unwrap() = true;
                 for _ in 0..5 {
-                    changed(
-                        &bluez,
-                        DEVICE,
-                        DEVICE_IFACE,
-                        "Connected",
-                        Variant::from(true),
-                    )
-                    .await;
+                    changed(&bluez, DEVICE, DEVICE_IFACE, "Connected", Variant::from(true)).await;
                 }
                 pause(500).await;
-                until("the read after the device connects", || {
-                    reads.load(Ordering::Relaxed) >= 2
-                })
-                .await;
+                until("the read after the device connects", || reads.load(Ordering::Relaxed) >= 2)
+                    .await;
                 tx.send(Wake::Quit).await.unwrap();
                 quiet
             };
@@ -821,10 +719,7 @@ mod tests {
             let ((), quiet) = futures_util::future::join(following, drive).await;
             (quiet, reads.load(Ordering::Relaxed))
         });
-        assert_eq!(
-            reads_quiet, 1,
-            "only the first read before the device connects"
-        );
+        assert_eq!(reads_quiet, 1, "only the first read before the device connects");
         assert!(
             reads_end <= 3,
             "the burst of five reads at most twice, {READ_GAP:?} apart: {reads_end}"
@@ -865,10 +760,7 @@ mod tests {
                     path("/org/bluez/hci0"),
                     HashMap::from([(ADAPTER_IFACE.to_string(), Props::new())]),
                 ),
-                (
-                    path(DEVICE),
-                    HashMap::from([(DEVICE_IFACE.to_string(), device)]),
-                ),
+                (path(DEVICE), HashMap::from([(DEVICE_IFACE.to_string(), device)])),
             ])
         }
     }
@@ -908,11 +800,7 @@ mod tests {
             let trusted = Arc::new(Mutex::new(false));
             let reads = Arc::new(AtomicUsize::new(0));
             let (gate_tx, gate) = async_channel::unbounded();
-            let manager = HeldManager {
-                trusted: trusted.clone(),
-                gate,
-                reads: reads.clone(),
-            };
+            let manager = HeldManager { trusted: trusted.clone(), gate, reads: reads.clone() };
             reprisebus::testbus::serve(&bluez, "/", manager).await;
             reprisebus::testbus::serve(&bluez, DEVICE, TrustedDevice(trusted)).await;
             bluez.request_name(NAME).await.unwrap();
@@ -931,19 +819,10 @@ mod tests {
             let drive = async {
                 gate_tx.send(()).await.unwrap();
                 wakes_tx.send(Wake::Objects).await.unwrap();
-                until("the second read is held", || {
-                    reads.load(Ordering::SeqCst) == 2
-                })
-                .await;
-                let trust = Cmd::SetTrusted {
-                    device: DEVICE.into(),
-                    on: true,
-                };
+                until("the second read is held", || reads.load(Ordering::SeqCst) == 2).await;
+                let trust = Cmd::SetTrusted { device: DEVICE.into(), on: true };
                 cmds_tx.send(trust).await.unwrap();
-                until("the set is answered", || {
-                    answered.load(Ordering::SeqCst) == 1
-                })
-                .await;
+                until("the set is answered", || answered.load(Ordering::SeqCst) == 1).await;
                 gate_tx.send(()).await.unwrap();
                 gate_tx.send(()).await.unwrap();
                 wakes_tx.send(Wake::Objects).await.unwrap();
@@ -1039,19 +918,11 @@ mod tests {
         let (mut seen, mut paired) = zbus::block_on(async {
             let bluez = connect(&bus.1).await;
             let server = bluez.object_server();
-            let adapter = FakeAdapter {
-                calls: calls_tx.clone(),
-                powered: true,
-            };
+            let adapter = FakeAdapter { calls: calls_tx.clone(), powered: true };
             reprisebus::testbus::serve(&bluez, "/org/bluez/hci0", adapter).await;
             for (path, hang) in [(DEVICE, true), (OTHER, false)] {
                 let calls = calls_tx.clone();
-                let device = FakeDevice {
-                    path,
-                    hang,
-                    trusted: false,
-                    calls,
-                };
+                let device = FakeDevice { path, hang, trusted: false, calls };
                 reprisebus::testbus::serve(&bluez, path, device).await;
             }
             bluez.request_name(NAME).await.unwrap();
@@ -1092,11 +963,7 @@ mod tests {
             "the cancelled device goes and the other stays"
         );
         paired.extend(std::iter::from_fn(|| posted.try_recv().ok()).filter_map(paired_of));
-        assert_eq!(
-            paired,
-            [OTHER],
-            "only the pairing left alone reports Paired"
-        );
+        assert_eq!(paired, [OTHER], "only the pairing left alone reports Paired");
     }
 
     #[test]
@@ -1108,17 +975,9 @@ mod tests {
         let (poster, posted) = Poster::channel(repriseapp::Waker::noop());
         let mut seen = zbus::block_on(async {
             let bluez = connect(&bus.1).await;
-            let adapter = FakeAdapter {
-                calls: calls_tx.clone(),
-                powered: true,
-            };
+            let adapter = FakeAdapter { calls: calls_tx.clone(), powered: true };
             reprisebus::testbus::serve(&bluez, "/org/bluez/hci0", adapter).await;
-            let device = FakeDevice {
-                path: DEVICE,
-                hang: false,
-                trusted: false,
-                calls: calls_tx,
-            };
+            let device = FakeDevice { path: DEVICE, hang: false, trusted: false, calls: calls_tx };
             reprisebus::testbus::serve(&bluez, DEVICE, device).await;
             bluez.request_name(NAME).await.unwrap();
             let conn = connect(&bus.1).await;
@@ -1145,13 +1004,7 @@ mod tests {
             seen
         });
         seen.extend(calls.try_iter());
-        assert_eq!(
-            seen,
-            [
-                format!("Connect {DEVICE}"),
-                format!("RemoveDevice {DEVICE}")
-            ]
-        );
+        assert_eq!(seen, [format!("Connect {DEVICE}"), format!("RemoveDevice {DEVICE}")]);
     }
 
     #[test]
@@ -1166,19 +1019,14 @@ mod tests {
             reprisebus::testbus::serve(&bluez, "/", zbus::fdo::ObjectManager).await;
             for path in ADAPTERS {
                 let (calls, _) = std::sync::mpsc::channel();
-                let adapter = FakeAdapter {
-                    calls,
-                    powered: true,
-                };
+                let adapter = FakeAdapter { calls, powered: true };
                 reprisebus::testbus::serve(&bluez, path, adapter).await;
             }
             bluez.request_name(NAME).await.unwrap();
             let conn = connect(&bus.1).await;
             for on in [false, true] {
                 let adapter = ADAPTERS[1].to_string();
-                command(&conn, &Cmd::SetPowered { adapter, on })
-                    .await
-                    .unwrap();
+                command(&conn, &Cmd::SetPowered { adapter, on }).await.unwrap();
                 for path in ADAPTERS {
                     let iface = server.interface::<_, FakeAdapter>(path).await.unwrap();
                     assert_eq!(iface.get().await.powered, on, "{path}");
@@ -1190,10 +1038,7 @@ mod tests {
     #[test]
     fn a_method_error_reads_through_plain_error() {
         let e = reprisebus::error::reply("org.bluez.Error.NotReady", "Resource Not Ready");
-        assert_eq!(
-            error_of(&e),
-            "Bluetooth is not ready. Make sure it is turned on."
-        );
+        assert_eq!(error_of(&e), "Bluetooth is not ready. Make sure it is turned on.");
         let denied = reprisebus::error::reply(
             "org.freedesktop.DBus.Error.AccessDenied",
             "Rejected send message",

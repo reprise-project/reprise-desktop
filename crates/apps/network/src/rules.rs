@@ -69,9 +69,7 @@ pub fn owned_by(permissions: &[String], user: &str) -> bool {
     let [only] = permissions else {
         return false;
     };
-    let name = only
-        .strip_prefix("user:")
-        .and_then(|rest| rest.split(':').next());
+    let name = only.strip_prefix("user:").and_then(|rest| rest.split(':').next());
     !user.is_empty() && name == Some(user)
 }
 
@@ -108,9 +106,7 @@ mod tests {
         assert!(psk_valid("12345678"));
         assert!(psk_valid(&"x".repeat(63)));
         assert!(!psk_valid(&"x".repeat(64)));
-        assert!(psk_valid(
-            &"aB0".repeat(21).chars().chain(['f']).collect::<String>()
-        ));
+        assert!(psk_valid(&"aB0".repeat(21).chars().chain(['f']).collect::<String>()));
         assert!(!psk_valid(&"a".repeat(65)));
         assert!(psk_valid("ééééé"), "five two-byte characters are ten bytes");
     }

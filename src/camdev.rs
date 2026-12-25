@@ -32,19 +32,17 @@ pub struct Holder {
 /// The thread sends the holders once at the start and each time they change. It starts the watch
 /// again when that fails.
 pub fn start(tx: Sender<Vec<Holder>>) {
-    let spawned = std::thread::Builder::new()
-        .name("camera-devices".into())
-        .spawn(move || {
-            let mut backoff = crate::privacy::Backoff::new();
-            loop {
-                let began = Instant::now();
-                match watch(&tx) {
-                    Ok(()) => return,
-                    Err(e) => log::info!("privacy: camera device watch failed ({e}); retrying"),
-                }
-                std::thread::sleep(backoff.after(began.elapsed()));
+    let spawned = std::thread::Builder::new().name("camera-devices".into()).spawn(move || {
+        let mut backoff = crate::privacy::Backoff::new();
+        loop {
+            let began = Instant::now();
+            match watch(&tx) {
+                Ok(()) => return,
+                Err(e) => log::info!("privacy: camera device watch failed ({e}); retrying"),
             }
-        });
+            std::thread::sleep(backoff.after(began.elapsed()));
+        }
+    });
     if let Err(e) = spawned {
         log::warn!("privacy: camera device thread: {e}");
     }
@@ -56,9 +54,8 @@ fn is_camera_node(name: &OsStr) -> bool {
         .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
 }
 
-const DEVICE_MASK: WatchMask = WatchMask::OPEN
-    .union(WatchMask::CLOSE_WRITE)
-    .union(WatchMask::CLOSE_NOWRITE);
+const DEVICE_MASK: WatchMask =
+    WatchMask::OPEN.union(WatchMask::CLOSE_WRITE).union(WatchMask::CLOSE_NOWRITE);
 
 struct Nodes {
     ino: Inotify,
@@ -180,10 +177,7 @@ pub fn scan(proc: &Path, sys: &Path) -> Vec<Holder> {
                 .ok()
                 .and_then(|p| Some(p.file_name()?.to_str()?.to_string()))
                 .unwrap_or(comm);
-            Some(Holder {
-                chain: chain(proc, pid),
-                exe,
-            })
+            Some(Holder { chain: chain(proc, pid), exe })
         })
         .collect()
 }
@@ -192,8 +186,7 @@ pub fn scan(proc: &Path, sys: &Path) -> Vec<Holder> {
 fn runs_in_skipped_unit(pid_dir: &Path) -> bool {
     let cgroup = read_trim(&pid_dir.join("cgroup"));
     let path = cgroup.lines().find_map(|l| l.strip_prefix("0::"));
-    path.and_then(|p| p.rsplit('/').next())
-        .is_some_and(|unit| SKIPPED_UNITS.contains(&unit))
+    path.and_then(|p| p.rsplit('/').next()).is_some_and(|unit| SKIPPED_UNITS.contains(&unit))
 }
 
 /// Each once.
@@ -222,9 +215,7 @@ fn is_loopback(sys: &Path, node: &OsStr) -> bool {
 }
 
 fn read_trim(path: &Path) -> String {
-    std::fs::read_to_string(path)
-        .map(|s| s.trim_end().to_string())
-        .unwrap_or_default()
+    std::fs::read_to_string(path).map(|s| s.trim_end().to_string()).unwrap_or_default()
 }
 
 /// `pid` and its parents, nearest first, up to `CHAIN` long, without init.
@@ -302,10 +293,7 @@ mod tests {
 
         let second = locked("video1");
         allow(&second);
-        assert!(
-            opened(&mut nodes, &second),
-            "one made while the events settled is watched too"
-        );
+        assert!(opened(&mut nodes, &second), "one made while the events settled is watched too");
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
@@ -317,11 +305,7 @@ mod tests {
         std::fs::create_dir_all(dir.join("fd")).unwrap();
         std::fs::write(dir.join("comm"), format!("{comm}\n")).unwrap();
         std::fs::write(dir.join("cgroup"), format!("{USER}/{unit}\n")).unwrap();
-        std::fs::write(
-            dir.join("stat"),
-            format!("{pid} ({comm} x) S {ppid} 1 1 0 -1\n"),
-        )
-        .unwrap();
+        std::fs::write(dir.join("stat"), format!("{pid} ({comm} x) S {ppid} 1 1 0 -1\n")).unwrap();
         symlink(format!("/usr/lib/{comm}/{comm}"), dir.join("exe")).unwrap();
         for (i, t) in fds.iter().enumerate() {
             symlink(t, dir.join("fd").join(i.to_string())).unwrap();
@@ -346,11 +330,7 @@ mod tests {
         std::fs::create_dir_all(&class).unwrap();
         let usb = "../../devices/pci0000:00/0000:00:14.0/usb1/1-1/1-1:1.0/video4linux/video0";
         symlink(usb, class.join("video0")).unwrap();
-        symlink(
-            "../../devices/virtual/video4linux/video9",
-            class.join("video9"),
-        )
-        .unwrap();
+        symlink("../../devices/virtual/video4linux/video9", class.join("video9")).unwrap();
         root.join("sys")
     }
 
@@ -360,25 +340,12 @@ mod tests {
         let r = root.as_path();
         process(r, 100, "firefox", 1, &["/dev/null"]);
         process(r, 120, "Isolated", 100, &["/dev/video0", "/dev/null"]);
-        process_in(
-            r,
-            "session.slice/pipewire.service",
-            200,
-            "pipewire",
-            1,
-            &["/dev/video0"],
-        );
+        process_in(r, "session.slice/pipewire.service", 200, "pipewire", 1, &["/dev/video0"]);
         process(r, 300, "foot", 1, &["/dev/pts/0", "/dev/videos"]);
         std::fs::create_dir_all(r.join("self")).unwrap();
         let found = scan(r, &sysfs(r));
         let _ = std::fs::remove_dir_all(&root);
-        assert_eq!(
-            found,
-            vec![Holder {
-                chain: vec![120, 100],
-                exe: "Isolated".into()
-            }]
-        );
+        assert_eq!(found, vec![Holder { chain: vec![120, 100], exe: "Isolated".into() }]);
     }
 
     #[test]
@@ -392,11 +359,7 @@ mod tests {
         process_in(r, daemon, 120, "wireplumber", 1, &["/dev/video0"]);
         let pids: Vec<i32> = scan(r, &sysfs(r)).into_iter().map(|h| h.chain[0]).collect();
         let _ = std::fs::remove_dir_all(&root);
-        assert_eq!(
-            pids,
-            [100, 110],
-            "only the daemon in wireplumber.service is left out"
-        );
+        assert_eq!(pids, [100, 110], "only the daemon in wireplumber.service is left out");
     }
 
     #[test]

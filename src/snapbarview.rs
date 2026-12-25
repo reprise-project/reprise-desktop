@@ -159,9 +159,7 @@ pub fn holds(state: &State, out: &Output, x: f64, y: f64) -> bool {
 
 pub fn take_pick(state: &mut State) -> Option<(Output, PickCell, usize)> {
     let b = state.snap_bar.shown.as_ref()?;
-    let pick = b
-        .hot
-        .and_then(|(l, z)| Some((b.output.clone(), b.picks.get(l)?.clone(), z)));
+    let pick = b.hot.and_then(|(l, z)| Some((b.output.clone(), b.picks.get(l)?.clone(), z)));
     end(state);
     pick
 }
@@ -215,12 +213,7 @@ pub fn end(state: &mut State) {
 /// maximize, snap or lock) slides out here.
 pub fn frame(state: &mut State, output: &Output) {
     frame_leaving(state, output);
-    let Some(b) = state
-        .snap_bar
-        .shown
-        .as_ref()
-        .filter(|b| b.output == *output)
-    else {
+    let Some(b) = state.snap_bar.shown.as_ref().filter(|b| b.output == *output) else {
         return;
     };
     let moving =
@@ -281,11 +274,7 @@ pub fn forget_window(state: &mut State, w: WindowId) {
 fn create(state: &mut State, w: WindowId, out: &Output, now: Instant) {
     let work = state.usable_area(Some(out));
     if work.width <= 0 || work.height <= 0 {
-        log::debug!(
-            "no bar on {}: usable area {} is empty",
-            out.name(),
-            area(work)
-        );
+        log::debug!("no bar on {}: usable area {} is empty", out.name(), area(work));
         return;
     }
     let (picks, specs): (Vec<PickCell>, Vec<CellSpec>) = cells_for(state, w, out, work, true);
@@ -394,11 +383,7 @@ fn place_bar(state: &mut State, b: &mut Bar) {
     scene.buffer_set_source_box(
         buffer,
         Some(Rectangle::new(
-            (
-                f64::from(visible.x - r.x) * f,
-                f64::from(visible.y - r.y) * f,
-            )
-                .into(),
+            (f64::from(visible.x - r.x) * f, f64::from(visible.y - r.y) * f).into(),
             (f64::from(visible.width) * f, f64::from(visible.height) * f).into(),
         )),
     );

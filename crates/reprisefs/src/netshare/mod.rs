@@ -97,35 +97,19 @@ impl Address {
         if host.is_empty() || host.starts_with('-') || host.contains(char::is_whitespace) {
             return None;
         }
-        Some(Address {
-            scheme,
-            user,
-            password,
-            host,
-            port,
-            path: path.to_string(),
-        })
+        Some(Address { scheme, user, password, host, port, path: path.to_string() })
     }
 
     pub fn uri(&self) -> String {
-        let user = self
-            .user
-            .as_ref()
-            .map_or(String::new(), |u| format!("{u}@"));
+        let user = self.user.as_ref().map_or(String::new(), |u| format!("{u}@"));
         let port = self.port.map_or(String::new(), |p| format!(":{p}"));
-        let path = if self.path.is_empty() {
-            "/"
-        } else {
-            &self.path
-        };
+        let path = if self.path.is_empty() { "/" } else { &self.path };
         format!("{}://{user}{}{port}{path}", self.scheme, self.host)
     }
 
     /// An SMB share's name: the path's first segment.
     pub fn share(&self) -> Option<&str> {
-        (self.scheme == "smb")
-            .then(|| self.path.split('/').find(|s| !s.is_empty()))
-            .flatten()
+        (self.scheme == "smb").then(|| self.path.split('/').find(|s| !s.is_empty())).flatten()
     }
 
     /// The domain, empty but for SMB's `DOMAIN;user`, and the user that it logs on as, their
@@ -234,10 +218,7 @@ impl Address {
     /// name in small letters as gvfs writes it in the address of a mounted share.
     fn secret_attributes(&self) -> HashMap<&'static str, String> {
         let mut a = HashMap::from([
-            (
-                "xdg:schema",
-                "org.gnome.keyring.NetworkPassword".to_string(),
-            ),
+            ("xdg:schema", "org.gnome.keyring.NetworkPassword".to_string()),
             ("protocol", self.scheme.clone()),
             ("server", self.host.to_ascii_lowercase()),
         ]);
@@ -324,9 +305,7 @@ pub(crate) fn gio() -> Option<&'static Path> {
     static GIO: OnceLock<Option<PathBuf>> = OnceLock::new();
     GIO.get_or_init(|| {
         let path = std::env::var_os("PATH")?;
-        std::env::split_paths(&path)
-            .map(|d| d.join("gio"))
-            .find(|p| p.is_absolute() && p.is_file())
+        std::env::split_paths(&path).map(|d| d.join("gio")).find(|p| p.is_absolute() && p.is_file())
     })
     .as_deref()
 }
@@ -409,10 +388,7 @@ pub(crate) fn run_gio(args: &[impl AsRef<OsStr>], wait: Duration) -> Result<Stri
     let Some(mut cmd) = gio_command() else {
         return Err(Problem::NoGio);
     };
-    cmd.args(args)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
+    cmd.args(args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
     match crate::subprocess::run(&mut cmd, wait) {
         Ok(ran) if ran.status.success() => Ok(ran.stdout),
         Ok(ran) => Err(Problem::of_gio(&ran.stderr)),
@@ -429,22 +405,16 @@ pub(crate) fn rename_in_place(path: &Path, to: &Path) -> Option<std::io::Result<
     let Some(name) = to.file_name().and_then(OsStr::to_str) else {
         return Some(Err(ErrorKind::InvalidFilename.into()));
     };
-    cmd.args([
-        "rename".as_ref(),
-        "--".as_ref(),
-        path.as_os_str(),
-        name.as_ref(),
-    ])
-    .stdin(Stdio::null())
-    .stdout(Stdio::null())
-    .stderr(Stdio::piped());
+    cmd.args(["rename".as_ref(), "--".as_ref(), path.as_os_str(), name.as_ref()])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped());
     Some(match crate::subprocess::run(&mut cmd, GIO_WAIT) {
         Ok(ran) if ran.status.success() => Ok(()),
         Ok(ran) => Err(Error::other(gio_error(&ran.stderr))),
-        Err(crate::subprocess::Error::Timeout) => Err(Error::new(
-            ErrorKind::TimedOut,
-            tr!("not-responding-may-change"),
-        )),
+        Err(crate::subprocess::Error::Timeout) => {
+            Err(Error::new(ErrorKind::TimedOut, tr!("not-responding-may-change")))
+        }
         Err(e) => Err(Error::other(e.to_string())),
     })
 }
@@ -577,8 +547,7 @@ pub fn folder_of(uri: &str, shares: &[Share]) -> Option<PathBuf> {
         path.extend(want.below(&at)?);
         Some((at.user != want.user, path))
     });
-    on.min_by_key(|(other_user, _)| *other_user)
-        .map(|(_, path)| path)
+    on.min_by_key(|(other_user, _)| *other_user).map(|(_, path)| path)
 }
 
 fn unmount_uri(uri: &str) -> Result<(), Problem> {
@@ -589,13 +558,7 @@ fn unmount_uri(uri: &str) -> Result<(), Problem> {
 pub fn unmount(path: &Path, force: bool) -> Result<(), Problem> {
     let path = path.as_os_str();
     let args: &[&OsStr] = match force {
-        true => &[
-            "mount".as_ref(),
-            "-f".as_ref(),
-            "-u".as_ref(),
-            "--".as_ref(),
-            path,
-        ],
+        true => &["mount".as_ref(), "-f".as_ref(), "-u".as_ref(), "--".as_ref(), path],
         false => &["mount".as_ref(), "-u".as_ref(), "--".as_ref(), path],
     };
     run_gio(args, GIO_WAIT).map(|_| ())
@@ -617,10 +580,7 @@ async fn run(mut post: impl FnMut(Snapshot) -> bool) {
         Ok(conn) => run_on(&conn, post).await,
         Err(e) => {
             log::info!("no session bus ({e}); no network shares to follow");
-            post(Snapshot {
-                gio: gio().is_some(),
-                ..Snapshot::default()
-            });
+            post(Snapshot { gio: gio().is_some(), ..Snapshot::default() });
         }
     }
 }
@@ -648,10 +608,7 @@ async fn run_on(conn: &zbus::Connection, mut post: impl FnMut(Snapshot) -> bool)
     {
         let failed = read.is_none();
         shares = read.unwrap_or(shares);
-        if !post(Snapshot {
-            gio,
-            shares: shares.clone(),
-        }) {
+        if !post(Snapshot { gio, shares: shares.clone() }) {
             return;
         }
         if !again && !reading.due(&mut signals, failed).await {
@@ -684,13 +641,7 @@ type Mount = (
 async fn read(conn: &zbus::Connection) -> Option<Vec<Share>> {
     let bus = "org.freedesktop.DBus";
     let owned = conn
-        .call_method(
-            Some(bus),
-            "/org/freedesktop/DBus",
-            Some(bus),
-            "NameHasOwner",
-            &(DAEMON,),
-        )
+        .call_method(Some(bus), "/org/freedesktop/DBus", Some(bus), "NameHasOwner", &(DAEMON,))
         .await;
     match owned.and_then(|m| m.body().deserialize::<bool>()) {
         Ok(true) => {}
@@ -700,15 +651,8 @@ async fn read(conn: &zbus::Connection) -> Option<Vec<Share>> {
             return None;
         }
     }
-    let reply = conn
-        .call_method(
-            Some(DAEMON),
-            TRACKER_PATH,
-            Some(TRACKER),
-            "ListMounts2",
-            &(true,),
-        )
-        .await;
+    let reply =
+        conn.call_method(Some(DAEMON), TRACKER_PATH, Some(TRACKER), "ListMounts2", &(true,)).await;
     match reply.and_then(|m| m.body().deserialize::<Vec<Mount>>()) {
         Ok(mounts) => Some(shares(mounts)),
         Err(e) => {
@@ -740,10 +684,7 @@ fn shares(mounts: Vec<Mount>) -> Vec<Share> {
 
 /// A mount spec's `key`: gvfs sends each value as a NUL-terminated byte string.
 fn spec_value(spec: &HashMap<String, OwnedVariant>, key: &str) -> String {
-    let Some(bytes) = spec
-        .get(key)
-        .and_then(|v| Vec::<u8>::try_from(v.clone()).ok())
-    else {
+    let Some(bytes) = spec.get(key).and_then(|v| Vec::<u8>::try_from(v.clone()).ok()) else {
         return String::new();
     };
     let bytes = bytes.split(|&b| b == 0).next().unwrap_or_default();
@@ -837,16 +778,10 @@ mod tests {
         assert_eq!(shown(sftp), "ann on localhost");
         let backup = format!("{sftp}/srv/nas/Backup/a.part");
         assert_eq!(shown(&backup), "ann on localhost/srv/nas/Backup/a.part");
-        assert_eq!(
-            shown("smb-share:server=nas,share=my%20files/x"),
-            "my files on nas/x"
-        );
+        assert_eq!(shown("smb-share:server=nas,share=my%20files/x"), "my files on nas/x");
         assert_eq!(shown("sftp:host=nas/etc"), "nas/etc");
         assert_eq!(shown_path(Path::new("/srv/a b")), "/srv/a b");
-        assert_eq!(
-            shown_path(Path::new("/srv/sftp:host=nas")),
-            "/srv/sftp:host=nas"
-        );
+        assert_eq!(shown_path(Path::new("/srv/sftp:host=nas")), "/srv/sftp:host=nas");
 
         let phone = gvfs.join("mtp:host=Shown_Phone_1");
         assert_eq!(shown_path(&phone), phone.display().to_string());
@@ -861,10 +796,7 @@ mod tests {
 
         assert_eq!(shown_location(&phone), "Computer");
         assert_eq!(shown_location(&gvfs.join(sftp)), "Computer");
-        assert_eq!(
-            shown_location(&gvfs.join(&backup)),
-            "ann on localhost/srv/nas/Backup"
-        );
+        assert_eq!(shown_location(&gvfs.join(&backup)), "ann on localhost/srv/nas/Backup");
         assert_eq!(shown_location(Path::new("/srv/a b")), "/srv");
     }
 
@@ -908,40 +840,17 @@ mod tests {
                 "A b/c",
                 "smb://WG;bob@nas:1445/my%20docs/A%20b/c",
             ),
-            (
-                "sftp:host=box,port=2222,user=bob",
-                "home/ann",
-                "sftp://bob@box:2222/home/ann",
-            ),
-            (
-                "dav:host=cloud,ssl=true,prefix=%2Fremote",
-                "x",
-                "davs://cloud/remote/x",
-            ),
-            (
-                "sftp:host=%5Bfe80%3A%3A1%5D,user=bob",
-                "srv",
-                "sftp://bob@[fe80::1]/srv",
-            ),
-            (
-                "smb-share:server=%3A%3A1,share=public",
-                "",
-                "smb://[::1]/public",
-            ),
+            ("sftp:host=box,port=2222,user=bob", "home/ann", "sftp://bob@box:2222/home/ann"),
+            ("dav:host=cloud,ssl=true,prefix=%2Fremote", "x", "davs://cloud/remote/x"),
+            ("sftp:host=%5Bfe80%3A%3A1%5D,user=bob", "srv", "sftp://bob@[fe80::1]/srv"),
+            ("smb-share:server=%3A%3A1,share=public", "", "smb://[::1]/public"),
         ] {
             let s = share(folder);
-            let path: PathBuf = s
-                .path
-                .components()
-                .chain(Path::new(below).components())
-                .collect();
+            let path: PathBuf = s.path.components().chain(Path::new(below).components()).collect();
             assert_eq!(address_of(&path).as_deref(), Some(uri));
             assert_eq!(folder_of(uri, &[s]), Some(path), "{uri}");
         }
-        assert_eq!(
-            address_of(Path::new("/run/user/1000/gvfs/mtp:host=Pixel")),
-            None
-        );
+        assert_eq!(address_of(Path::new("/run/user/1000/gvfs/mtp:host=Pixel")), None);
         assert_eq!(address_of(Path::new("/home/u/a:b/c")), None);
         let other = share("sftp:host=nas%2Fx%40box").path;
         assert_eq!(address_of(&other), None, "no host");
@@ -964,11 +873,9 @@ mod tests {
             "" => share("smb-share:server=nas,share=public"),
             user => share(&format!("smb-share:server=nas,share=public,user={user}")),
         });
-        for (uri, i) in [
-            ("smb://nas/public", 2),
-            ("smb://bob@nas/public", 1),
-            ("smb://ann@nas/public", 0),
-        ] {
+        for (uri, i) in
+            [("smb://nas/public", 2), ("smb://bob@nas/public", 1), ("smb://ann@nas/public", 0)]
+        {
             let path = Some(ann_bob_guest[i].path.clone());
             assert_eq!(folder_of(uri, &ann_bob_guest), path, "{uri}");
         }
@@ -977,13 +884,7 @@ mod tests {
     #[test]
     fn an_address_that_climbs_out_of_its_share_is_no_folder() {
         let nas = [share("smb-share:server=nas,share=public")];
-        for path in [
-            "%2Fetc",
-            "..%2F..%2Fx",
-            "a/%2e%2e/%2E%2E/x",
-            "a%00b",
-            "x%2Fy",
-        ] {
+        for path in ["%2Fetc", "..%2F..%2Fx", "a/%2e%2e/%2E%2E/x", "a%00b", "x%2Fy"] {
             let uri = format!("smb://nas/public/{path}");
             assert_eq!(folder_of(&uri, &nas), None, "{uri}");
             assert_eq!(at(&uri).folder_name(), None, "{uri}");
@@ -1022,20 +923,12 @@ mod tests {
             (r"\\bob:pw@nas\a", "smb://bob@nas/a"),
             ("sftp://bob:p%40w@host:22/a b", "sftp://bob@host:22/a b"),
             ("https://bob:p@w@host?a=b:c@d", "https://bob@host?a=b:c@d"),
-            (
-                "curl 'ftp://a:b@c/d' https://e:f@g",
-                "curl 'ftp://a@c/d' https://e@g",
-            ),
+            ("curl 'ftp://a:b@c/d' https://e:f@g", "curl 'ftp://a@c/d' https://e@g"),
         ] {
             assert_eq!(without_password(line), kept);
             assert_eq!(without_password(kept), kept);
         }
-        for line in [
-            r"\\nas\a",
-            "ssh://bob@host",
-            "https://host:8080/@user",
-            "notepad a:b@c",
-        ] {
+        for line in [r"\\nas\a", "ssh://bob@host", "https://host:8080/@user", "notepad a:b@c"] {
             assert_eq!(without_password(line), line);
         }
     }
@@ -1050,15 +943,9 @@ mod tests {
 
     #[test]
     fn an_address_is_named_by_its_last_folder_else_its_user() {
-        assert_eq!(
-            at("sftp://localhost/home/user").named().as_deref(),
-            Some("user")
-        );
+        assert_eq!(at("sftp://localhost/home/user").named().as_deref(), Some("user"));
         assert_eq!(at("smb://nas/public/").named().as_deref(), Some("public"));
-        assert_eq!(
-            at("smb://nas/My%20Music").named().as_deref(),
-            Some("My Music")
-        );
+        assert_eq!(at("smb://nas/My%20Music").named().as_deref(), Some("My Music"));
         assert_eq!(at("sftp://bob@host/").named().as_deref(), Some("bob"));
         let mail = at("davs://ann%40x.org@cloud/");
         assert_eq!(mail.named().as_deref(), Some("ann@x.org"));
@@ -1106,16 +993,9 @@ mod tests {
             (a.remove("domain"), a.remove("user"))
         };
         let some = |s: &str| Some(s.to_string());
-        assert_eq!(
-            login("davs://ann%40x.org@cloud/"),
-            (None, some("ann@x.org"))
-        );
+        assert_eq!(login("davs://ann%40x.org@cloud/"), (None, some("ann@x.org")));
         assert_eq!(login("smb://WORK;bob@nas/s"), (some("WORK"), some("bob")));
-        assert_eq!(
-            login("sftp://a;b%00@nas/"),
-            (None, some("a;b")),
-            "SMB's alone"
-        );
+        assert_eq!(login("sftp://a;b%00@nas/"), (None, some("a;b")), "SMB's alone");
     }
 
     #[test]
@@ -1131,11 +1011,7 @@ mod tests {
             ("sftp://nas/", ("authtype", "publickey"), false),
         ] {
             let attributes = HashMap::from([(kept.0.to_string(), kept.1.to_string())]);
-            assert_eq!(
-                at(address).takes_login(&attributes),
-                taken,
-                "{address} {kept:?}"
-            );
+            assert_eq!(at(address).takes_login(&attributes), taken, "{address} {kept:?}");
         }
     }
 
@@ -1163,27 +1039,12 @@ mod tests {
             of("Error resolving \u{201c}h\u{201d}: Name or service not known"),
             Problem::UnknownHost
         );
-        assert_eq!(
-            of("Failed to mount Windows share: Connection refused"),
-            Problem::Refused
-        );
-        assert_eq!(
-            of("Failed to mount Windows share: Connection timed out"),
-            Problem::NoAnswer
-        );
-        assert_eq!(
-            of("Failed to mount Windows share: Permission denied"),
-            Problem::Denied
-        );
+        assert_eq!(of("Failed to mount Windows share: Connection refused"), Problem::Refused);
+        assert_eq!(of("Failed to mount Windows share: Connection timed out"), Problem::NoAnswer);
+        assert_eq!(of("Failed to mount Windows share: Permission denied"), Problem::Denied);
         let busy_de = Problem::of_gio("gio: /run/user/1000/gvfs/x: Dateisystem ist beschäftigt\n");
-        assert_eq!(
-            busy_de,
-            Problem::Other("Dateisystem ist beschäftigt".into())
-        );
-        assert!(
-            busy_de.may_be_in_use(),
-            "a daemon's German busy error still offers force"
-        );
+        assert_eq!(busy_de, Problem::Other("Dateisystem ist beschäftigt".into()));
+        assert!(busy_de.may_be_in_use(), "a daemon's German busy error still offers force");
         assert!(!Problem::NoGio.may_be_in_use() && !Problem::NoAnswer.may_be_in_use());
         assert_eq!(
             of("Failed to mount Windows share: No such file or directory"),
@@ -1216,17 +1077,12 @@ mod tests {
     }
 
     fn bytes(b: &[u8]) -> OwnedVariant {
-        zbus::Variant::from(b.to_vec())
-            .try_into()
-            .expect("a byte string")
+        zbus::Variant::from(b.to_vec()).try_into().expect("a byte string")
     }
 
     #[test]
     fn an_icon_is_read_from_its_themed_form_or_as_a_lone_name() {
-        assert_eq!(
-            themed_icon(". GThemedIcon phone multimedia-player"),
-            Some("phone")
-        );
+        assert_eq!(themed_icon(". GThemedIcon phone multimedia-player"), Some("phone"));
         assert_eq!(themed_icon("camera-photo"), Some("camera-photo"));
         assert_eq!(themed_icon(". GFileIcon file:///x.png"), None);
         assert_eq!(themed_icon("two words"), None);

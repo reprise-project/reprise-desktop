@@ -24,10 +24,7 @@ pub fn chip_label(more: usize) -> String {
 pub fn chip_layout(theme: &Theme, text: &TextRenderer, more: usize) -> (i32, i32) {
     let s = theme.scale.max(1);
     let label = text.measure(&chip_label(more), false, chip_px(theme));
-    (
-        ((label + s - 1) / s + 2 * CHIP_PAD) * s,
-        theme.text.len(CHIP_H) * s,
-    )
+    (((label + s - 1) / s + 2 * CHIP_PAD) * s, theme.text.len(CHIP_H) * s)
 }
 
 fn chip_px(theme: &Theme) -> u32 {
@@ -68,27 +65,12 @@ pub fn place_stack(
         Edge::Left => (true, false),
         Edge::Top => (false, true),
     };
-    let mut y = if down {
-        usable.y + STACK_INSET
-    } else {
-        usable.bottom() - STACK_INSET
-    };
+    let mut y = if down { usable.y + STACK_INSET } else { usable.bottom() - STACK_INSET };
     let mut place = |(w, h): (i32, i32)| {
-        let x = if left {
-            usable.x + STACK_INSET
-        } else {
-            usable.right() - STACK_INSET - w
-        };
+        let x = if left { usable.x + STACK_INSET } else { usable.right() - STACK_INSET - w };
         let top = if down { y } else { y - h };
-        y = if down {
-            y + h + STACK_GAP
-        } else {
-            y - h - STACK_GAP
-        };
-        (
-            x.min(usable.right() - w).max(usable.x),
-            top.min(usable.bottom() - h).max(usable.y),
-        )
+        y = if down { y + h + STACK_GAP } else { y - h - STACK_GAP };
+        (x.min(usable.right() - w).max(usable.x), top.min(usable.bottom() - h).max(usable.y))
     };
     let at = footprints.iter().map(|&f| place(f)).collect();
     (at, chip.map(place))
@@ -101,20 +83,13 @@ pub const RISE: i32 = 14;
 pub fn pose(k: f64, rest: Rect, rise: i32, toward_tray: i32, scale_from: f64) -> (Rect, f32) {
     let k = k.clamp(0.0, 1.0);
     let f = scale_from + (1.0 - scale_from) * k;
-    let (w, h) = (
-        (f64::from(rest.width) * f).round(),
-        (f64::from(rest.height) * f).round(),
-    );
+    let (w, h) = ((f64::from(rest.width) * f).round(), (f64::from(rest.height) * f).round());
     let cx = f64::from(rest.x) + f64::from(rest.width) / 2.0;
     let cy = f64::from(rest.y)
         + f64::from(rest.height) / 2.0
         + f64::from(rise) * (1.0 - k) * f64::from(toward_tray);
-    let r = Rect::new(
-        (cx - w / 2.0).round() as i32,
-        (cy - h / 2.0).round() as i32,
-        w as i32,
-        h as i32,
-    );
+    let r =
+        Rect::new((cx - w / 2.0).round() as i32, (cy - h / 2.0).round() as i32, w as i32, h as i32);
     (r, k as f32)
 }
 

@@ -650,17 +650,12 @@ impl Daemon {
     }
 
     pub fn session_uids(&self) -> HashMap<String, u32> {
-        (self.sessions.iter())
-            .map(|e| (e.id.clone(), e.uid))
-            .collect()
+        (self.sessions.iter()).map(|e| (e.id.clone(), e.uid)).collect()
     }
 
     /// The next run of the daemon recovers these as background.
     pub fn background_ids(&self) -> BTreeSet<String> {
-        (self.sessions.iter())
-            .filter(|e| e.background)
-            .map(|e| e.id.clone())
-            .collect()
+        (self.sessions.iter()).filter(|e| e.background).map(|e| e.id.clone()).collect()
     }
 
     /// The last run's [`Daemon::background_ids`], for `recover` and sessions read late.
@@ -714,9 +709,7 @@ impl Daemon {
     }
 
     pub fn stalled_vt(&self, worker: WorkerId) -> Option<u16> {
-        (self.stalled.iter())
-            .find(|s| s.worker == worker)
-            .map(|s| s.vt)
+        (self.stalled.iter()).find(|s| s.worker == worker).map(|s| s.vt)
     }
 
     /// Rebuilds the table from logind and ends orphaned greeters; see [`table_entry`] for which
@@ -728,10 +721,7 @@ impl Daemon {
             if let Some(entry) = table_entry(&s, seat_active, self.background_before.as_ref()) {
                 self.sessions.insert(entry);
             } else if s.class == "greeter" && s.service == Mode::Greeter.service() {
-                self.orphans.push(Orphan {
-                    id: s.id.clone(),
-                    failed: 0,
-                });
+                self.orphans.push(Orphan { id: s.id.clone(), failed: 0 });
                 out.push(Effect::TerminateSession(s.id));
             }
         }
@@ -775,20 +765,16 @@ impl Daemon {
                         out.push(Effect::LockSession(id));
                     } else {
                         let worker = self.next_worker();
-                        out.push(Effect::Spawn {
-                            worker,
-                            job: self.job(Mode::Autologin, &user),
-                        });
+                        out.push(Effect::Spawn { worker, job: self.job(Mode::Autologin, &user) });
                         out.extend(ends);
                         send_start(worker, vt, None, out);
                         self.autologin = Some(Autologin { worker, user, vt });
                         return;
                     }
                 }
-                (true, None) => out.push(Effect::Log(
-                    Level::Warn,
-                    format!("autologin of {user}: {NO_VT}"),
-                )),
+                (true, None) => {
+                    out.push(Effect::Log(Level::Warn, format!("autologin of {user}: {NO_VT}")))
+                }
                 (false, _) => out.push(Effect::Log(
                     Level::Info,
                     format!(
@@ -833,11 +819,9 @@ impl Daemon {
                 self.account_worker_exited(worker, &mut out)
             }
             Input::WorkerExited(worker) => self.worker_exited(worker, &mut out),
-            Input::Session {
-                id,
-                request,
-                seat_active,
-            } => self.session_request(world, &id, request, seat_active, &mut out),
+            Input::Session { id, request, seat_active } => {
+                self.session_request(world, &id, request, seat_active, &mut out)
+            }
             Input::SessionRemoved { id, seat_active } => {
                 self.session_removed(now, world, &id, seat_active, &mut out)
             }
@@ -845,10 +829,9 @@ impl Daemon {
                 self.session_closed(world, &id, seat_active, &mut out)
             }
             Input::SeatShows { id, vt } => self.shown = Some((id, vt)),
-            Input::SessionRead {
-                session,
-                seat_active,
-            } => self.session_read(session, seat_active.as_deref(), &mut out),
+            Input::SessionRead { session, seat_active } => {
+                self.session_read(session, seat_active.as_deref(), &mut out)
+            }
             Input::SessionOrphaned { id, uid } => self.session_orphaned(&id, uid, &mut out),
             Input::Unlocked { id } => {
                 let resuming = matches!(&self.conversation, Some(Conversation {
@@ -899,10 +882,7 @@ impl Daemon {
             }
             Input::PowerDone(Ok(())) => out.push(Effect::Reply(GreeterReply::Success)),
             Input::PowerDone(Err(text)) => {
-                out.push(Effect::Log(
-                    Level::Warn,
-                    format!("turning off or restarting: {text}"),
-                ));
+                out.push(Effect::Log(Level::Warn, format!("turning off or restarting: {text}")));
                 out.push(Effect::Reply(error(ErrorKind::Failed, POWER_FAILED.into())));
             }
             Input::Timer(Timer::Refuse(conn)) => self.refuse_delay_over(now, conn, &mut out),
@@ -921,30 +901,18 @@ impl Daemon {
             Input::Front(request) => self.front_request(now, request, &mut out),
             Input::FrontReady { conn, user, peer } => self.front_ready(conn, &user, peer, &mut out),
             Input::Resolved { id, uid, failed } => self.resolved(now, id, uid, failed, &mut out),
-            Input::Member {
-                key: LookUpKey::Conn { conn, generation },
-                uid,
-                member,
-                failed,
-            } => self.member(now, conn, generation, uid, member, failed, &mut out),
-            Input::Member {
-                key: LookUpKey::Account(link),
-                uid,
-                member,
-                failed,
-            } => self.account_member(link, uid, member, failed, &mut out),
-            Input::Member {
-                key: LookUpKey::Admin(worker),
-                uid,
-                member,
-                ..
-            } => self.admin_member(now, worker, uid, member, &mut out),
-            Input::Member {
-                key: LookUpKey::Link(uid),
-                uid: found,
-                member,
-                failed,
-            } => self.link_member(uid, found, member, failed, &mut out),
+            Input::Member { key: LookUpKey::Conn { conn, generation }, uid, member, failed } => {
+                self.member(now, conn, generation, uid, member, failed, &mut out)
+            }
+            Input::Member { key: LookUpKey::Account(link), uid, member, failed } => {
+                self.account_member(link, uid, member, failed, &mut out)
+            }
+            Input::Member { key: LookUpKey::Admin(worker), uid, member, .. } => {
+                self.admin_member(now, worker, uid, member, &mut out)
+            }
+            Input::Member { key: LookUpKey::Link(uid), uid: found, member, failed } => {
+                self.link_member(uid, found, member, failed, &mut out)
+            }
             Input::Member {
                 key: LookUpKey::Listed { uid, generation },
                 uid: found,
@@ -957,12 +925,9 @@ impl Daemon {
             Input::Forwarded { conn, ok } => self.forwarded(now, world, conn, ok, &mut out),
             Input::ConfigReloaded(config) => self.config_reloaded(now, config, &mut out),
             Input::AccountsChanged => self.look_up_listed(&mut out),
-            Input::Account {
-                link,
-                uid,
-                user,
-                request,
-            } => self.account_request(link, uid, user, request, &mut out),
+            Input::Account { link, uid, user, request } => {
+                self.account_request(link, uid, user, request, &mut out)
+            }
             Input::Stored { ok } => self.stored(ok, &mut out),
         }
         self.update_inhibit(&mut out);
@@ -995,11 +960,7 @@ impl Daemon {
             .any(|s| s.id == session_id && s.uid == want && vt.is_none_or(|vt| s.vt == vt));
         let acted = self.acts_on_started(worker);
         if listed && (acted || self.authed.contains_key(&worker)) {
-            out.push(Effect::SessionOf {
-                worker,
-                id: session_id.clone(),
-                uid: want,
-            });
+            out.push(Effect::SessionOf { worker, id: session_id.clone(), uid: want });
         }
         if listed || !acted {
             return Input::Worker(worker, FromWorker::Started { session_id, uid });
@@ -1015,13 +976,7 @@ impl Daemon {
         ));
         out.push(Effect::Kill(worker));
         let text = UNCONFIRMED.into();
-        Input::Worker(
-            worker,
-            FromWorker::Failed {
-                kind: ErrorKind::Failed,
-                text,
-            },
-        )
+        Input::Worker(worker, FromWorker::Failed { kind: ErrorKind::Failed, text })
     }
 
     fn acts_on_started(&self, worker: WorkerId) -> bool {
@@ -1034,11 +989,8 @@ impl Daemon {
     }
 
     fn session_vt(&self, worker: WorkerId) -> Option<u16> {
-        if let Some(Conversation {
-            worker: Some(w),
-            phase: Phase::Starting { vt },
-            ..
-        }) = &self.conversation
+        if let Some(Conversation { worker: Some(w), phase: Phase::Starting { vt }, .. }) =
+            &self.conversation
             && *w == worker
         {
             return Some(*vt);
@@ -1103,10 +1055,7 @@ impl Daemon {
                     if response.is_some() && !*changing {
                         attempts.push(self.console_throttle.failed(key.clone(), now));
                     }
-                    out.push(Effect::ToWorker {
-                        worker: *worker,
-                        msg: ToWorker::Answer(response),
-                    });
+                    out.push(Effect::ToWorker { worker: *worker, msg: ToWorker::Answer(response) });
                 }
                 _ => out.push(refused(NOT_ASKED)),
             },
@@ -1160,10 +1109,7 @@ impl Daemon {
         self.high_contrast_at = Some(now);
         self.high_contrast_warned = false;
         self.remembered.high_contrast = next;
-        log::info!(
-            "login screen: High Contrast turned {}",
-            if on { "on" } else { "off" }
-        );
+        log::info!("login screen: High Contrast turned {}", if on { "on" } else { "off" });
         out.push(Effect::Remember(self.remembered.clone()));
         self.regreet = true;
     }
@@ -1179,14 +1125,8 @@ impl Daemon {
         out: &mut Vec<Effect>,
     ) {
         let worker = self.next_worker();
-        out.push(Effect::Spawn {
-            worker,
-            job: self.job(mode, &user),
-        });
-        out.push(Effect::Arm {
-            timer: Timer::Auth(worker),
-            after: AUTH_WAIT,
-        });
+        out.push(Effect::Spawn { worker, job: self.job(mode, &user) });
+        out.push(Effect::Arm { timer: Timer::Auth(worker), after: AUTH_WAIT });
         self.conversation = Some(Conversation {
             worker: Some(worker),
             greeter: self.greeter.as_ref().map(|g| g.worker),
@@ -1223,16 +1163,8 @@ impl Daemon {
     ) {
         self.resolves = self.resolves.wrapping_add(1);
         let id = self.resolves;
-        out.push(Effect::ResolveName {
-            id,
-            name: user.clone(),
-        });
-        self.resolving = Some(Resolving {
-            id,
-            user,
-            purpose,
-            from_full_name,
-        });
+        out.push(Effect::ResolveName { id, name: user.clone() });
+        self.resolving = Some(Resolving { id, user, purpose, from_full_name });
     }
 
     /// For Classic's login screen, when `typed` is no user name. None while `show_users` is off:
@@ -1256,12 +1188,8 @@ impl Daemon {
         failed: bool,
         out: &mut Vec<Effect>,
     ) {
-        let Some(Resolving {
-            user,
-            purpose,
-            from_full_name,
-            ..
-        }) = self.resolving.take_if(|r| r.id == id)
+        let Some(Resolving { user, purpose, from_full_name, .. }) =
+            self.resolving.take_if(|r| r.id == id)
         else {
             return;
         };
@@ -1356,10 +1284,7 @@ impl Daemon {
                 .unwrap_or(Interface::Classic),
             show_users,
             users: (listed.iter())
-                .map(|u| UserEntry {
-                    note: notes.get(&u.name).copied(),
-                    ..u.clone()
-                })
+                .map(|u| UserEntry { note: notes.get(&u.name).copied(), ..u.clone() })
                 .collect(),
             last_user: (self.remembered.last_user.clone())
                 .filter(|u| self.sessions.by_user(u).is_none()),
@@ -1368,9 +1293,7 @@ impl Daemon {
             keyboard: world.keyboard.clone(),
             notice: None,
             outputs: if self.config.outputs.is_empty() {
-                (self.remembered.last_outputs.iter())
-                    .map(ShownOutput::login)
-                    .collect()
+                (self.remembered.last_outputs.iter()).map(ShownOutput::login).collect()
             } else {
                 self.config.outputs.clone()
             },
@@ -1392,11 +1315,7 @@ impl Daemon {
     }
 
     fn listed<'w>(&self, world: &'w World) -> &'w [UserEntry] {
-        let cap = if self.config.login.show_users {
-            MAX_USERS
-        } else {
-            0
-        };
+        let cap = if self.config.login.show_users { MAX_USERS } else { 0 };
         &world.users[..world.users.len().min(cap)]
     }
 
@@ -1471,10 +1390,7 @@ impl Daemon {
         let s = live?;
         out.push(Effect::Log(
             Level::Info,
-            format!(
-                "{user}'s session {} was not in the table; taking it in",
-                s.id
-            ),
+            format!("{user}'s session {} was not in the table; taking it in", s.id),
         ));
         self.sessions.insert(SessionEntry {
             id: s.id.clone(),
@@ -1496,11 +1412,7 @@ impl Daemon {
         msg: FromWorker,
         out: &mut Vec<Effect>,
     ) {
-        if self
-            .conversation
-            .as_ref()
-            .is_some_and(|c| c.worker == Some(worker))
-        {
+        if self.conversation.as_ref().is_some_and(|c| c.worker == Some(worker)) {
             return self.conversation_message(now, worker, msg, out);
         }
         if let Some(s) = self.stalled.iter().find(|s| s.worker == worker) {
@@ -1526,10 +1438,9 @@ impl Daemon {
             return;
         }
         match msg {
-            FromWorker::Prompt { .. } => out.push(Effect::ToWorker {
-                worker,
-                msg: ToWorker::Answer(None),
-            }),
+            FromWorker::Prompt { .. } => {
+                out.push(Effect::ToWorker { worker, msg: ToWorker::Answer(None) })
+            }
             FromWorker::Authenticated { user, .. } if autologin => {
                 self.autologin.as_mut().expect("autologin worker").user = user;
             }
@@ -1552,14 +1463,11 @@ impl Daemon {
                 g.started = true;
                 g.session = Some(session_id);
             }
-            FromWorker::Failed { text, .. } if is_greeter => out.push(Effect::Log(
-                Level::Warn,
-                format!("the login screen did not start: {text}"),
-            )),
-            FromWorker::Failed { text, .. } if autologin => out.push(Effect::Log(
-                Level::Warn,
-                format!("autologin did not start: {text}"),
-            )),
+            FromWorker::Failed { text, .. } if is_greeter => out
+                .push(Effect::Log(Level::Warn, format!("the login screen did not start: {text}"))),
+            FromWorker::Failed { text, .. } if autologin => {
+                out.push(Effect::Log(Level::Warn, format!("autologin did not start: {text}")))
+            }
             _ => {}
         }
     }
@@ -1578,10 +1486,7 @@ impl Daemon {
                     c.phase = Phase::Authenticating { asked: true };
                     out.push(Effect::Reply(GreeterReply::AuthMessage { kind, text }));
                 }
-                _ => out.push(Effect::ToWorker {
-                    worker,
-                    msg: ToWorker::Answer(None),
-                }),
+                _ => out.push(Effect::ToWorker { worker, msg: ToWorker::Answer(None) }),
             },
             FromWorker::Changing => {
                 if let Phase::Authenticating { .. } = c.phase {
@@ -1645,25 +1550,15 @@ impl Daemon {
         uid: u32,
         out: &mut Vec<Effect>,
     ) {
-        if let Some(Conversation {
-            purpose: Purpose::Power(_),
-            ..
-        }) = self.conversation
-        {
+        if let Some(Conversation { purpose: Purpose::Power(_), .. }) = self.conversation {
             return self.admin_authenticated(now, worker, user, uid, out);
         }
         if uid == 0 {
-            out.push(Effect::Log(
-                Level::Warn,
-                "a login as root was refused".into(),
-            ));
+            out.push(Effect::Log(Level::Warn, "a login as root was refused".into()));
             return self.fail_conversation(ErrorKind::Auth, AUTH_FAILED.into(), out);
         }
         let route = match self.sessions.by_uid(uid) {
-            Some(e) => Route::Resume {
-                id: e.id.clone(),
-                vt: e.vt,
-            },
+            Some(e) => Route::Resume { id: e.id.clone(), vt: e.vt },
             None => Route::Start,
         };
         if let (Route::Start, Some(id)) = (&route, self.unread_of(uid)) {
@@ -1702,22 +1597,12 @@ impl Daemon {
         greeter: Option<WorkerId>,
         out: &mut Vec<Effect>,
     ) {
-        self.session_workers.push(SessionWorker {
-            worker,
-            vt: entry.vt,
-        });
+        self.session_workers.push(SessionWorker { worker, vt: entry.vt });
         let told = self.greeter_runs(greeter);
-        if let Some(at) = self
-            .removed_early
-            .iter()
-            .position(|(id, _)| *id == entry.id)
-        {
+        if let Some(at) = self.removed_early.iter().position(|(id, _)| *id == entry.id) {
             let (_, seat_active) = self.removed_early.remove(at);
             if told {
-                out.push(Effect::Reply(error(
-                    ErrorKind::Failed,
-                    SESSION_ENDED.into(),
-                )));
+                out.push(Effect::Reply(error(ErrorKind::Failed, SESSION_ENDED.into())));
             } else {
                 self.notice = Some(Notice::SessionEndedEarly);
             }
@@ -1727,19 +1612,13 @@ impl Daemon {
             return;
         }
         if let Some(existing) = self.sessions.by_uid(entry.uid) {
-            let route = Route::Resume {
-                id: existing.id.clone(),
-                vt: existing.vt,
-            };
+            let route = Route::Resume { id: existing.id.clone(), vt: existing.vt };
             let id = existing.id.clone();
             out.push(Effect::TerminateSession(entry.id));
             if greeter.is_none() {
                 out.push(Effect::Log(
                     Level::Warn,
-                    format!(
-                        "autologin of {}: the account has a session already",
-                        entry.user
-                    ),
+                    format!("autologin of {}: the account has a session already", entry.user),
                 ));
                 return self.bring_greeter(out);
             }
@@ -1779,10 +1658,7 @@ impl Daemon {
         self.autologin.is_some()
             || matches!(
                 &self.conversation,
-                Some(Conversation {
-                    phase: Phase::Starting { .. },
-                    ..
-                })
+                Some(Conversation { phase: Phase::Starting { .. }, .. })
             )
     }
 
@@ -1815,10 +1691,8 @@ impl Daemon {
         if let Some(worker) = c.worker {
             out.push(Effect::Kill(worker));
         }
-        let checked = matches!(
-            c.phase,
-            Phase::Authenticating { asked: false } | Phase::Refusing { .. }
-        );
+        let checked =
+            matches!(c.phase, Phase::Authenticating { asked: false } | Phase::Refusing { .. });
         if checked && !c.attempts.is_empty() {
             self.cancelled = Some(c.heard + REFUSE_DELAY);
         }
@@ -1830,11 +1704,11 @@ impl Daemon {
     fn start_timed_out(&mut self, worker: WorkerId, out: &mut Vec<Effect>) {
         let text = format!("the session did not start within {START_WAIT:?}");
         let starting = match &self.conversation {
-            Some(Conversation {
-                worker: Some(w),
-                phase: Phase::Starting { vt },
-                ..
-            }) if *w == worker => Some(*vt),
+            Some(Conversation { worker: Some(w), phase: Phase::Starting { vt }, .. })
+                if *w == worker =>
+            {
+                Some(*vt)
+            }
             _ => None,
         };
         if let Some(vt) = starting {
@@ -1843,22 +1717,13 @@ impl Daemon {
         } else if self.autologin.as_ref().is_some_and(|a| a.worker == worker) {
             let a = self.autologin.take().expect("autologin worker");
             out.push(Effect::Kill(worker));
-            out.push(Effect::Log(
-                Level::Warn,
-                format!("autologin of {}: {text}", a.user),
-            ));
+            out.push(Effect::Log(Level::Warn, format!("autologin of {}: {text}", a.user)));
             self.stalled.push(Stalled { worker, vt: a.vt });
             self.bring_greeter(out);
         } else if (self.greeter.as_ref()).is_some_and(|g| g.worker == worker && !g.started) {
             out.push(Effect::Kill(worker));
-            out.push(Effect::Log(
-                Level::Warn,
-                format!("the login screen: {text}"),
-            ));
-            self.stalled.push(Stalled {
-                worker,
-                vt: GREETER_VT,
-            });
+            out.push(Effect::Log(Level::Warn, format!("the login screen: {text}")));
+            self.stalled.push(Stalled { worker, vt: GREETER_VT });
             self.greeter_exited(out);
         }
     }
@@ -1866,10 +1731,7 @@ impl Daemon {
     /// A PAM module that blocks without asking would leave the login screen on "Verifying".
     fn auth_wait(&mut self, now: Instant, worker: WorkerId, out: &mut Vec<Effect>) {
         let Some(Conversation {
-            worker: Some(w),
-            phase: Phase::Authenticating { .. },
-            heard,
-            ..
+            worker: Some(w), phase: Phase::Authenticating { .. }, heard, ..
         }) = &self.conversation
         else {
             return;
@@ -1879,10 +1741,7 @@ impl Daemon {
         }
         let waited = now.saturating_duration_since(*heard);
         if waited < AUTH_WAIT {
-            return out.push(Effect::Arm {
-                timer: Timer::Auth(worker),
-                after: AUTH_WAIT - waited,
-            });
+            return out.push(Effect::Arm { timer: Timer::Auth(worker), after: AUTH_WAIT - waited });
         }
         self.fail_conversation(ErrorKind::Failed, AUTH_TIMED_OUT.into(), out);
     }
@@ -1905,17 +1764,10 @@ impl Daemon {
             }
             return;
         }
-        if let Some(c) = self
-            .conversation
-            .as_mut()
-            .filter(|c| c.worker == Some(worker))
-        {
+        if let Some(c) = self.conversation.as_mut().filter(|c| c.worker == Some(worker)) {
             c.worker = None;
             let reauthed = matches!(c.route, Route::Resume { .. })
-                && matches!(
-                    c.phase,
-                    Phase::Authenticated { .. } | Phase::Unlocking { .. }
-                );
+                && matches!(c.phase, Phase::Authenticated { .. } | Phase::Unlocking { .. });
             let checked = matches!(c.phase, Phase::Admin { .. });
             if !reauthed && !checked {
                 self.fail_conversation(ErrorKind::Failed, WORKER_ENDED.into(), out);
@@ -1924,10 +1776,7 @@ impl Daemon {
         }
         if self.autologin.as_ref().is_some_and(|a| a.worker == worker) {
             let a = self.autologin.take().expect("autologin worker");
-            out.push(Effect::Log(
-                Level::Warn,
-                format!("autologin of {}: {WORKER_ENDED}", a.user),
-            ));
+            out.push(Effect::Log(Level::Warn, format!("autologin of {}: {WORKER_ENDED}", a.user)));
             return self.bring_greeter(out);
         }
         if let Some(at) = self.session_workers.iter().position(|s| s.worker == worker) {
@@ -2037,10 +1886,7 @@ impl Daemon {
             out.push(Effect::Disallocate(entry.vt));
         }
         if seat_active.is_none() {
-            if entry
-                .started
-                .is_some_and(|t| now.duration_since(t) < EARLY_END)
-            {
+            if entry.started.is_some_and(|t| now.duration_since(t) < EARLY_END) {
                 self.notice = Some(Notice::SessionEndedEarly);
             }
             self.bring_greeter(out);
@@ -2114,10 +1960,7 @@ impl Daemon {
         o.failed += 1;
         if o.failed < TERMINATE_TRIES {
             let after = TERMINATE_RETRY * 2u32.pow(o.failed - 1);
-            return out.push(Effect::Arm {
-                timer: Timer::Terminate(id),
-                after,
-            });
+            return out.push(Effect::Arm { timer: Timer::Terminate(id), after });
         }
         out.push(Effect::Log(
             Level::Warn,
@@ -2146,10 +1989,7 @@ impl Daemon {
         }
         let after = TERMINATE_RETRY * 2u32.pow(e.failed - 1);
         match e.reason {
-            EndReason::Orphaned => out.push(Effect::Arm {
-                timer: Timer::Terminate(id),
-                after,
-            }),
+            EndReason::Orphaned => out.push(Effect::Arm { timer: Timer::Terminate(id), after }),
             EndReason::Unviewed => self.end_unviewed_again(now, &id, after, out),
         }
     }
@@ -2166,23 +2006,14 @@ impl Daemon {
     fn unlock(&mut self, id: String, out: &mut Vec<Effect>) -> Phase {
         self.unlocks += 1;
         out.push(Effect::UnlockSession(id));
-        out.push(Effect::Arm {
-            timer: Timer::UnlockAck(self.unlocks),
-            after: UNLOCK_WAIT,
-        });
-        Phase::Unlocking {
-            generation: self.unlocks,
-        }
+        out.push(Effect::Arm { timer: Timer::UnlockAck(self.unlocks), after: UNLOCK_WAIT });
+        Phase::Unlocking { generation: self.unlocks }
     }
 
     /// Ends an `Unlocking` resume once the session dropped its lock or `UNLOCK_WAIT` ran out.
     fn finish_resume(&mut self, timed_out: bool, out: &mut Vec<Effect>) {
-        let Some(Conversation {
-            route: Route::Resume { id, vt },
-            greeter,
-            user,
-            ..
-        }) = self.conversation.take()
+        let Some(Conversation { route: Route::Resume { id, vt }, greeter, user, .. }) =
+            self.conversation.take()
         else {
             return;
         };
@@ -2248,10 +2079,7 @@ impl Daemon {
             Some(g) if g.leaving => {
                 if !std::mem::replace(&mut g.relaunch, true) {
                     out.push(Effect::Kill(g.worker));
-                    out.push(Effect::Arm {
-                        timer: Timer::GreeterKill(g.worker),
-                        after: KILL_WAIT,
-                    });
+                    out.push(Effect::Arm { timer: Timer::GreeterKill(g.worker), after: KILL_WAIT });
                 }
             }
             Some(_) => {
@@ -2278,10 +2106,7 @@ impl Daemon {
 
     fn spawn_greeter(&mut self, out: &mut Vec<Effect>) {
         let worker = self.next_worker();
-        out.push(Effect::Spawn {
-            worker,
-            job: self.job(Mode::Greeter, GREETER_USER),
-        });
+        out.push(Effect::Spawn { worker, job: self.job(Mode::Greeter, GREETER_USER) });
         send_start(worker, GREETER_VT, None, out);
         self.greeter = Some(Greeter {
             worker,
@@ -2334,24 +2159,15 @@ fn user_service(service: &str) -> bool {
 }
 
 fn remote_service(service: &str) -> bool {
-    [Mode::Remote, Mode::RemoteNla]
-        .iter()
-        .any(|m| m.service() == service)
+    [Mode::Remote, Mode::RemoteNla].iter().any(|m| m.service() == service)
 }
 
 fn send_start(worker: WorkerId, vt: u16, interface: Option<Interface>, out: &mut Vec<Effect>) {
     out.push(Effect::ToWorker {
         worker,
-        msg: ToWorker::Start {
-            vt,
-            background: false,
-            interface,
-        },
+        msg: ToWorker::Start { vt, background: false, interface },
     });
-    out.push(Effect::Arm {
-        timer: Timer::Start(worker),
-        after: START_WAIT,
-    });
+    out.push(Effect::Arm { timer: Timer::Start(worker), after: START_WAIT });
 }
 
 #[cfg(test)]

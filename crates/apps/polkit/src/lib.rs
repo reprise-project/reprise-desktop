@@ -176,11 +176,7 @@ impl PolkitApp {
                 self.enqueue(r);
             }
             Msg::Cancel(cookie) => {
-                if self
-                    .active
-                    .as_ref()
-                    .is_some_and(|a| a.request.cookie == cookie)
-                {
+                if self.active.as_ref().is_some_and(|a| a.request.cookie == cookie) {
                     self.finish(Outcome::Withdrawn);
                 } else if let Some(i) = self.queue.iter().position(|r| r.cookie == cookie)
                     && let Some(r) = self.queue.remove(i)
@@ -296,10 +292,7 @@ impl PolkitApp {
             }
             Report::Prompt { text, echo } => {
                 a.prompts += 1;
-                let tag = Tag {
-                    n: a.prompts,
-                    prompt: Prompt { text, echo },
-                };
+                let tag = Tag { n: a.prompts, prompt: Prompt { text, echo } };
                 if tag.n == 1
                     && let Some((_, user)) = &a.session
                 {
@@ -396,11 +389,8 @@ impl PolkitApp {
         while let Some(m) = self.msgs.as_ref().and_then(|rx| rx.try_recv().ok()) {
             self.handle(m);
         }
-        while let Some(r) = self
-            .active
-            .as_ref()
-            .and_then(|a| a.reports.as_ref())
-            .and_then(|rx| rx.try_recv().ok())
+        while let Some(r) =
+            self.active.as_ref().and_then(|a| a.reports.as_ref()).and_then(|rx| rx.try_recv().ok())
         {
             self.report(r);
         }
@@ -448,11 +438,7 @@ impl PolkitApp {
                 self.finish(Outcome::Cancelled);
                 Reply::redraw_all()
             }
-            dialog::Outcome::Submit {
-                user,
-                tag,
-                password,
-            } => {
+            dialog::Outcome::Submit { user, tag, password } => {
                 self.submit(user, tag, password);
                 Reply::redraw()
             }
@@ -486,11 +472,7 @@ fn title(purpose: agent::Purpose) -> String {
 
 impl App for PolkitApp {
     fn title(&self) -> String {
-        title(
-            self.active
-                .as_ref()
-                .map_or(agent::Purpose::Admin, |a| a.request.purpose),
-        )
+        title(self.active.as_ref().map_or(agent::Purpose::Admin, |a| a.request.purpose))
     }
 
     fn app_id(&self) -> String {
@@ -498,9 +480,7 @@ impl App for PolkitApp {
     }
 
     fn initial_size(&self) -> (i32, i32) {
-        self.active
-            .as_ref()
-            .map_or(dialog::CLIENT, |a| self.units.size(a.dialog.size))
+        self.active.as_ref().map_or(dialog::CLIENT, |a| self.units.size(a.dialog.size))
     }
 
     fn children(&self) -> Vec<Child> {
@@ -568,10 +548,7 @@ impl App for PolkitApp {
             form::draw(
                 c,
                 &ctx.text,
-                &Paint {
-                    s: 1,
-                    ..forms.paint()
-                },
+                &Paint { s: 1, ..forms.paint() },
                 &a.dialog.form,
                 true,
                 forms.fonts.size_px,
@@ -638,10 +615,7 @@ mod tests {
         let ev = a.dialog.form.paste(text.into());
         a.dialog.event(ev);
         let out = a.dialog.event(reprisekit::controls::form::Event::Default);
-        assert!(
-            matches!(out, dialog::Outcome::Submit { .. }),
-            "OK submits {text:?}, got {out:?}"
-        );
+        assert!(matches!(out, dialog::Outcome::Submit { .. }), "OK submits {text:?}, got {out:?}");
         app.dialog_outcome(out);
     }
 
@@ -663,10 +637,7 @@ mod tests {
 
     /// Answers that reached the conversation: the tag each was typed under, and the text.
     fn sent(answers: &std::sync::mpsc::Receiver<helper::Answer>) -> Vec<(u32, String, String)> {
-        answers
-            .try_iter()
-            .map(|a| (a.tag.n, a.tag.prompt.text, a.text.to_string()))
-            .collect()
+        answers.try_iter().map(|a| (a.tag.n, a.tag.prompt.text, a.text.to_string())).collect()
     }
 
     /// A detached conversation for `user` in place of the helper's.
@@ -685,17 +656,11 @@ mod tests {
     }
 
     fn code(echo: bool) -> Prompt {
-        Prompt {
-            text: "Verification code:".into(),
-            echo,
-        }
+        Prompt { text: "Verification code:".into(), echo }
     }
 
     fn prompt(p: &Prompt) -> Report {
-        Report::Prompt {
-            text: p.text.clone(),
-            echo: p.echo,
-        }
+        Report::Prompt { text: p.text.clone(), echo: p.echo }
     }
 
     fn request(cookie: &str) -> (Request, async_channel::Receiver<Outcome>) {
@@ -795,9 +760,7 @@ mod tests {
     #[test]
     fn a_helper_that_hangs_up_without_an_error_shows_it_cannot_be_reached() {
         let mut app = two_users();
-        app.report(Report::Info(
-            "Place your finger on the fingerprint reader".into(),
-        ));
+        app.report(Report::Info("Place your finger on the fingerprint reader".into()));
         type_ok(&mut app, "hunter2");
         app.report(Report::Done(Verdict::Unreachable));
         let act = app.active.as_ref().expect("still open");
@@ -823,16 +786,11 @@ mod tests {
         let (a, _a_rx) = request("a");
         app.handle(Msg::Begin(a));
         open(&mut app);
-        app.report(Report::Info(
-            "The account is locked due to 3 failed logins.".into(),
-        ));
+        app.report(Report::Info("The account is locked due to 3 failed logins.".into()));
         app.report(Report::Info("(10 minutes left to unlock)".into()));
         app.report(Report::Done(Verdict::Failed));
         let act = app.active.as_ref().expect("still open");
-        assert_eq!(
-            act.dialog.status(),
-            "The account is locked due to 3 failed logins."
-        );
+        assert_eq!(act.dialog.status(), "The account is locked due to 3 failed logins.");
     }
 
     /// The reader's text before the password prompt is not why the
@@ -843,17 +801,12 @@ mod tests {
         let (a, _a_rx) = request("a");
         app.handle(Msg::Begin(a));
         open(&mut app);
-        app.report(Report::Info(
-            "Place your finger on the fingerprint reader".into(),
-        ));
+        app.report(Report::Info("Place your finger on the fingerprint reader".into()));
         assert_eq!(
             app.active.as_ref().unwrap().dialog.status(),
             "Place your finger on the fingerprint reader"
         );
-        app.report(Report::Prompt {
-            text: "Password:".into(),
-            echo: false,
-        });
+        app.report(Report::Prompt { text: "Password:".into(), echo: false });
         app.report(Report::Done(Verdict::Failed));
         let act = app.active.as_ref().expect("still open");
         assert_eq!(act.dialog.status(), dialog::failed());
@@ -867,23 +820,12 @@ mod tests {
         let (a, _a_rx) = request("a");
         app.handle(Msg::Begin(a));
         open(&mut app);
-        app.report(Report::Prompt {
-            text: "Password:".into(),
-            echo: false,
-        });
+        app.report(Report::Prompt { text: "Password:".into(), echo: false });
         app.report(Report::Done(Verdict::Failed));
-        app.report(Report::Info(
-            "Place your finger on the fingerprint reader".into(),
-        ));
-        assert_eq!(
-            app.active.as_ref().unwrap().dialog.status(),
-            dialog::failed()
-        );
+        app.report(Report::Info("Place your finger on the fingerprint reader".into()));
+        assert_eq!(app.active.as_ref().unwrap().dialog.status(), dialog::failed());
         app.report(Report::Error("Failed to match fingerprint".into()));
-        assert_eq!(
-            app.active.as_ref().unwrap().dialog.status(),
-            "Failed to match fingerprint"
-        );
+        assert_eq!(app.active.as_ref().unwrap().dialog.status(), "Failed to match fingerprint");
     }
 
     /// A password submitted while the reader still waits shows the
@@ -894,30 +836,18 @@ mod tests {
         let (a, _a_rx) = request("a");
         app.handle(Msg::Begin(a));
         open(&mut app);
-        app.report(Report::Prompt {
-            text: "Password:".into(),
-            echo: false,
-        });
+        app.report(Report::Prompt { text: "Password:".into(), echo: false });
         app.report(Report::Done(Verdict::Failed));
         // The next conversation, now on the reader step.
         let (session, passwords) = helper::Session::detached();
         app.active.as_mut().unwrap().session = Some((session, "root".into()));
-        app.report(Report::Info(
-            "Place your finger on the fingerprint reader".into(),
-        ));
+        app.report(Report::Info("Place your finger on the fingerprint reader".into()));
         type_ok(&mut app, "hunter2");
         let act = app.active.as_ref().unwrap();
-        assert_eq!(
-            act.dialog.status(),
-            "Place your finger on the fingerprint reader"
-        );
+        assert_eq!(act.dialog.status(), "Place your finger on the fingerprint reader");
         // The password waits in the conversation for its prompt.
         assert_eq!(
-            passwords
-                .try_recv()
-                .ok()
-                .map(|a| a.text.to_string())
-                .as_deref(),
+            passwords.try_recv().ok().map(|a| a.text.to_string()).as_deref(),
             Some("hunter2")
         );
         assert_eq!(act.attempts, 1);
@@ -933,16 +863,10 @@ mod tests {
         open(&mut app);
         let (session, answers) = helper::Session::detached();
         app.active.as_mut().unwrap().session = Some((session, "root".into()));
-        app.report(Report::Prompt {
-            text: "Password:".into(),
-            echo: false,
-        });
+        app.report(Report::Prompt { text: "Password:".into(), echo: false });
         assert_eq!(label(&app), "&Password:");
         type_ok(&mut app, "hunter2");
-        app.report(Report::Prompt {
-            text: "Verification code:".into(),
-            echo: false,
-        });
+        app.report(Report::Prompt { text: "Verification code:".into(), echo: false });
         assert_eq!(label(&app), "Verification code:");
         assert_eq!(app.active.as_ref().unwrap().dialog.password(), "");
         type_ok(&mut app, "123456");
@@ -961,10 +885,7 @@ mod tests {
         app.handle(Msg::Begin(a));
         open(&mut app);
         attach(&mut app, "root");
-        app.report(Report::Prompt {
-            text: "Passcode:".into(),
-            echo: true,
-        });
+        app.report(Report::Prompt { text: "Passcode:".into(), echo: true });
         assert_eq!(
             app.active.as_ref().unwrap().dialog.label(),
             "Passcode:",
@@ -972,10 +893,7 @@ mod tests {
         );
         assert!(!secret(&app));
         app.report(Report::Done(Verdict::Failed));
-        assert!(
-            secret(&app),
-            "the retry opens hidden on the shown first prompt"
-        );
+        assert!(secret(&app), "the retry opens hidden on the shown first prompt");
         assert_eq!(app.active.as_ref().unwrap().dialog.label(), "Passcode:");
     }
 
@@ -990,15 +908,9 @@ mod tests {
         let (session, answers) = helper::Session::detached();
         app.active.as_mut().unwrap().session = Some((session, "root".into()));
         type_ok(&mut app, "hunter2");
-        app.report(Report::Prompt {
-            text: "Verification code:".into(),
-            echo: true,
-        });
+        app.report(Report::Prompt { text: "Verification code:".into(), echo: true });
         type_ok(&mut app, "424242");
-        app.report(Report::Prompt {
-            text: "Password:".into(),
-            echo: false,
-        });
+        app.report(Report::Prompt { text: "Password:".into(), echo: false });
         type_ok(&mut app, "hunter2");
         assert_eq!(
             sent(&answers),
@@ -1027,10 +939,7 @@ mod tests {
         assert_eq!(label(&app), "Verification code:");
         let act = app.active.as_ref().unwrap();
         assert_eq!(act.dialog.password(), "");
-        assert_eq!(
-            act.dialog.form.focus(),
-            act.dialog.form.index_of("password")
-        );
+        assert_eq!(act.dialog.form.focus(), act.dialog.form.index_of("password"));
         type_ok(&mut app, "424242");
         app.report(prompt(&Prompt::password()));
         assert_eq!(label(&app), "Password:");
@@ -1045,18 +954,8 @@ mod tests {
         );
         assert_eq!(app.first.get("root"), code(false));
         app.report(Report::Done(Verdict::Failed));
-        assert_eq!(
-            label(&app),
-            "Verification code:",
-            "the retry opens on the code"
-        );
-        assert_eq!(
-            *app.active.as_ref().unwrap().dialog.tag(),
-            Tag {
-                n: 1,
-                prompt: code(false)
-            }
-        );
+        assert_eq!(label(&app), "Verification code:", "the retry opens on the code");
+        assert_eq!(*app.active.as_ref().unwrap().dialog.tag(), Tag { n: 1, prompt: code(false) });
     }
 
     /// With a shown code prompt remembered, the box opens on it in a hidden field and what is
@@ -1077,20 +976,9 @@ mod tests {
             app.active.as_ref().unwrap().dialog.busy(),
             "the code went to its prompt: still busy"
         );
-        let got: Vec<(Tag, String)> = answers
-            .try_iter()
-            .map(|a| (a.tag, a.text.to_string()))
-            .collect();
-        assert_eq!(
-            got,
-            [(
-                Tag {
-                    n: 1,
-                    prompt: code(true)
-                },
-                "424242".into()
-            )]
-        );
+        let got: Vec<(Tag, String)> =
+            answers.try_iter().map(|a| (a.tag, a.text.to_string())).collect();
+        assert_eq!(got, [(Tag { n: 1, prompt: code(true) }, "424242".into())]);
     }
 
     /// A state file naming "Password:" as a shown first prompt opens the field hidden; PAM's
@@ -1102,10 +990,7 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("polkit.toml");
         std::fs::write(&path, "[root]\ntext = \"Password:\"\necho = true\n").unwrap();
-        let mut app = PolkitApp {
-            first: FirstPrompts::load(path.clone()),
-            ..PolkitApp::default()
-        };
+        let mut app = PolkitApp { first: FirstPrompts::load(path.clone()), ..PolkitApp::default() };
         let (a, _a_rx) = request("a");
         app.handle(Msg::Begin(a));
         open(&mut app);
@@ -1130,15 +1015,8 @@ mod tests {
     /// another.
     #[test]
     fn nothing_typed_hidden_is_shown_plain() {
-        let passcode = Prompt {
-            text: "Passcode:".into(),
-            echo: true,
-        };
-        for (asked, kept) in [
-            (code(true), true),
-            (passcode, false),
-            (Prompt::password(), false),
-        ] {
+        let passcode = Prompt { text: "Passcode:".into(), echo: true };
+        for (asked, kept) in [(code(true), true), (passcode, false), (Prompt::password(), false)] {
             let mut app = PolkitApp::default();
             app.first.learn("root", &code(true));
             let (a, _a_rx) = request("a");
@@ -1194,20 +1072,14 @@ mod tests {
         open(&mut app);
         attach(&mut app, "root");
         assert_eq!(label(&app), "&Password:");
-        let password = Tag {
-            n: 1,
-            prompt: Prompt::password(),
-        };
+        let password = Tag { n: 1, prompt: Prompt::password() };
         assert_eq!(ok_tag(&mut app, "hunter2"), password);
         let d = &mut app.active.as_mut().unwrap().dialog;
         d.form.set_combo("user", 1);
         let out = d.event(reprisekit::controls::form::Event::Changed("user"));
         app.dialog_outcome(out);
         assert_eq!(label(&app), "Verification code:");
-        let alices = Tag {
-            n: 1,
-            prompt: code(false),
-        };
+        let alices = Tag { n: 1, prompt: code(false) };
         assert_eq!(ok_tag(&mut app, "424242"), alices);
     }
 
@@ -1287,13 +1159,7 @@ mod tests {
         assert_eq!(label(&app), "Verification code:");
         let alices = attach(&mut app, "alice");
         type_ok(&mut app, "424242");
-        assert_eq!(
-            tags(&alices),
-            [Tag {
-                n: 1,
-                prompt: code(false)
-            }]
-        );
+        assert_eq!(tags(&alices), [Tag { n: 1, prompt: code(false) }]);
     }
 
     /// What was typed for the first user after their helper went must not wait in the field
@@ -1315,13 +1181,7 @@ mod tests {
         assert_eq!(label(&app), "Verification code:");
         let alices = attach(&mut app, "alice");
         type_ok(&mut app, "424242");
-        assert_eq!(
-            tags(&alices),
-            [Tag {
-                n: 1,
-                prompt: code(false)
-            }]
-        );
+        assert_eq!(tags(&alices), [Tag { n: 1, prompt: code(false) }]);
     }
 
     #[test]
@@ -1335,10 +1195,7 @@ mod tests {
         let mut app = two_users();
         app.report(prompt(&Prompt::password()));
         app.report(Report::Done(Verdict::Failed));
-        assert_eq!(
-            app.active.as_ref().unwrap().dialog.status(),
-            dialog::failed()
-        );
+        assert_eq!(app.active.as_ref().unwrap().dialog.status(), dialog::failed());
         pick(&mut app, 1);
         let act = app.active.as_ref().unwrap();
         assert_eq!(act.dialog.status(), "");
@@ -1382,10 +1239,7 @@ mod tests {
 
     fn type_keys(app: &mut PolkitApp, text: &str) {
         for ch in text.chars() {
-            press(
-                app,
-                form::Key::Edit(reprisekit::textedit::EditKey::Insert(ch.into())),
-            );
+            press(app, form::Key::Edit(reprisekit::textedit::EditKey::Insert(ch.into())));
         }
     }
 
@@ -1437,11 +1291,7 @@ mod tests {
             assert_eq!(d.password(), "in2pass", "{how}");
             assert_eq!(d.user(), user, "{how}");
             press(&mut app, form::Key::Enter);
-            assert_eq!(
-                sent(&answers),
-                [(1, "Password:".into(), "in2pass".into())],
-                "{how}"
-            );
+            assert_eq!(sent(&answers), [(1, "Password:".into(), "in2pass".into())], "{how}");
         }
     }
 
@@ -1469,9 +1319,7 @@ mod tests {
         let (a, a_rx) = request("a");
         app.handle(Msg::Begin(a));
         open(&mut app);
-        app.report(Report::Info(
-            "Place your finger on the fingerprint reader".into(),
-        ));
+        app.report(Report::Info("Place your finger on the fingerprint reader".into()));
         app.report(Report::Done(Verdict::Success));
         assert!(app.active.is_none());
         assert_eq!(a_rx.try_recv(), Ok(Outcome::Success));
@@ -1548,13 +1396,7 @@ mod tests {
             a.dialog.form.focus_id("password");
             let armed = std::time::Instant::now() - reprisekit::controls::form::CONSENT_ARM;
             a.dialog.form.consent_focused(armed);
-            Seat {
-                app,
-                wait: Default::default(),
-                ctx: test_ctx(),
-                asked: Vec::new(),
-                first,
-            }
+            Seat { app, wait: Default::default(), ctx: test_ctx(), asked: Vec::new(), first }
         }
 
         fn send(&mut self, ev: Event) {
@@ -1573,16 +1415,8 @@ mod tests {
 
         fn key(&mut self, sym: u32, ctrl: bool) {
             let edit = ctrl.then_some(reprisekit::textedit::EditKey::Paste);
-            let mods = repriseapp::Mods {
-                ctrl,
-                ..Default::default()
-            };
-            self.press(repriseapp::KeyInput {
-                sym,
-                utf8: None,
-                mods,
-                edit,
-            });
+            let mods = repriseapp::Mods { ctrl, ..Default::default() };
+            self.press(repriseapp::KeyInput { sym, utf8: None, mods, edit });
         }
 
         fn typed(&mut self, ch: char) {
@@ -1666,11 +1500,7 @@ mod tests {
         s.assert_next_request_empty(Outcome::Withdrawn);
         s.answer("pasted");
         let b = s.app.active.as_ref().unwrap();
-        assert_eq!(
-            b.dialog.form.edit_text("password"),
-            "",
-            "nothing lands later"
-        );
+        assert_eq!(b.dialog.form.edit_text("password"), "", "nothing lands later");
         assert!(!b.dialog.busy(), "the next request is not submitted");
     }
 
@@ -1716,19 +1546,11 @@ mod tests {
         s.key(reprisekit::textedit::keysym::RETURN, true);
         assert!(s.asked.is_empty(), "a refused Ctrl+V asks for no clipboard");
         let pasted = Event::Pasted("secret".into());
-        assert!(
-            s.app.holds_back(s.app.runas(), &pasted),
-            "nor takes a paste"
-        );
+        assert!(s.app.holds_back(s.app.runas(), &pasted), "nor takes a paste");
         let primary = Event::PastedPrimary("secret".into());
-        assert!(
-            s.app.holds_back(s.app.runas(), &primary),
-            "nor a primary paste"
-        );
+        assert!(s.app.holds_back(s.app.runas(), &primary), "nor a primary paste");
         let field = |s: &Seat| {
-            (s.app.active.as_ref().unwrap().dialog.form)
-                .edit_text("password")
-                .to_string()
+            (s.app.active.as_ref().unwrap().dialog.form).edit_text("password").to_string()
         };
         let before = field(&s);
         s.send(primary);
@@ -1744,10 +1566,7 @@ mod tests {
         assert_eq!(a.dialog.status(), tr!("run-as-retype"));
         s.typed('z');
         s.key(reprisekit::textedit::keysym::RETURN, false);
-        assert!(
-            s.app.active.as_ref().unwrap().dialog.busy(),
-            "the next Enter submits"
-        );
+        assert!(s.app.active.as_ref().unwrap().dialog.busy(), "the next Enter submits");
     }
 
     #[test]
@@ -1769,11 +1588,7 @@ mod tests {
     /// Request `cookie`, which goes on from a password box of process `pid`.
     fn following(cookie: &str, pid: u32) -> Request {
         let mut r = request(cookie).0;
-        r.asked = Some(agent::Asked {
-            pid,
-            typed: true,
-            unlock: false,
-        });
+        r.asked = Some(agent::Asked { pid, typed: true, unlock: false });
         r
     }
 

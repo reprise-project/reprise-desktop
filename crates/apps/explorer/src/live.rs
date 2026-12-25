@@ -153,8 +153,7 @@ impl Explorer {
             let keep = |p: &Path| bare.iter().any(|b| b == p);
             (self.thumbs).retain(|p, _| self.selected_thumb.as_deref() == Some(p) || keep(p));
             for path in bare {
-                self.thumbs
-                    .request(path, self.generation, ctx.icons.scale());
+                self.thumbs.request(path, self.generation, ctx.icons.scale());
             }
             self.thumbs.follow_thumbnailers();
             return;
@@ -180,9 +179,8 @@ impl Explorer {
                 needed.then_some(path)
             })
             .collect();
-        let keep: HashSet<&Path> = (wanted.iter().chain(&self.selected_thumb))
-            .map(PathBuf::as_path)
-            .collect();
+        let keep: HashSet<&Path> =
+            (wanted.iter().chain(&self.selected_thumb)).map(PathBuf::as_path).collect();
         self.thumbs.retain(|p, s| s == scale && keep.contains(p));
         for path in wanted {
             let Some((archive, _)) = &zip else {
@@ -231,13 +229,7 @@ impl Explorer {
             self.tree_follow(&place, ctx);
         }
         let sizes = shellview::listing_px(self.sv.mode, ctx.theme.text);
-        self.list_icons.follow(
-            scale,
-            sizes,
-            &mut ctx.icons,
-            &mut self.sv.entries,
-            &ctx.wake,
-        );
+        self.list_icons.follow(scale, sizes, &mut ctx.icons, &mut self.sv.entries, &ctx.wake);
         self.draw_list_icons(ctx);
         let theme = std::sync::Arc::downgrade(&ctx.icons.theme());
         let rethemed = (self.drawn_theme.replace(theme.clone())).is_some_and(|t| !t.ptr_eq(&theme));
@@ -272,11 +264,7 @@ impl Explorer {
         }
         self.follow_look(ctx);
         let panes = (self.shell_on, ctx.theme.text);
-        if self
-            .panes_drawn
-            .replace(panes)
-            .is_some_and(|was| was != panes)
-        {
+        if self.panes_drawn.replace(panes).is_some_and(|was| was != panes) {
             if let Some(p) = self.pane.as_mut() {
                 p.follow_text(ctx);
             }
@@ -330,10 +318,8 @@ impl Explorer {
     /// Icon files a drag's image missed at its scale arrived: the host asks for the image again.
     fn take_drag_art(&mut self, ctx: &mut Ctx) -> Option<Reply> {
         let landed = self.list_icons.take_misses(&mut ctx.icons);
-        (landed && self.drag.as_ref().is_some_and(|d| d.started)).then(|| Reply {
-            redraw_drag: true,
-            ..Reply::none()
-        })
+        (landed && self.drag.as_ref().is_some_and(|d| d.started))
+            .then(|| Reply { redraw_drag: true, ..Reply::none() })
     }
 
     /// Theme icons decoded off the loop landed in `ctx.icons`: the list, the details pane, the
@@ -377,10 +363,7 @@ impl Explorer {
         let removed = self.poll_removal(ctx);
         let extracted = self.poll_extract(ctx);
         self.release_put_holds();
-        if self
-            .mounts_moved
-            .swap(false, std::sync::atomic::Ordering::AcqRel)
-        {
+        if self.mounts_moved.swap(false, std::sync::atomic::Ordering::AcqRel) {
             // Letting go of copies whose drive went erases them.
             drop(self.clip_scratch.0.take_if(|copies| copies.drive_went()));
         }
@@ -555,9 +538,8 @@ impl Explorer {
         }
         let due = self.relist.take();
         let metadata = self.gvfs.take();
-        let holders: BTreeSet<PathBuf> = (metadata.iter())
-            .filter_map(|f| f.parent().map(Path::to_path_buf))
-            .collect();
+        let holders: BTreeSet<PathBuf> =
+            (metadata.iter()).filter_map(|f| f.parent().map(Path::to_path_buf)).collect();
         // A subfolder made or removed outside the window under an open Folders node.
         let regrown = match self.undoing_node_renames() {
             true => Vec::new(),
@@ -587,9 +569,7 @@ impl Explorer {
         let relisted = broken
             || retimed
             || homes
-            || shown
-                .as_ref()
-                .is_some_and(|p| due.contains(p) || holders.contains(p));
+            || shown.as_ref().is_some_and(|p| due.contains(p) || holders.contains(p));
         // A folder made or removed here gives or takes its Folders node's +; the refresh reads
         // the node again itself.
         if (watched || relisted) && !self.search.hold_change() {
@@ -613,11 +593,7 @@ impl Explorer {
             return r.and(drawn(dirty));
         }
         // Rewrite a tip written before the dimensions were known.
-        if let Some(crate::Hover {
-            on: HoverOn::Entry(i),
-            ..
-        }) = self.hover
-        {
+        if let Some(crate::Hover { on: HoverOn::Entry(i), .. }) = self.hover {
             let hovered = self.items.get(i).map(|it| it.path.clone());
             if self.tip.is_some() && hovered.is_some_and(|p| arrived.contains(&p)) {
                 self.show_tip(ctx);
@@ -757,27 +733,17 @@ impl Explorer {
             pointed = true;
         }
         if !h.due(now, HOVER) {
-            return Reply {
-                redraw: pointed,
-                tick: self.tip_pending(ctx),
-                ..Reply::none()
-            };
+            return Reply { redraw: pointed, tick: self.tip_pending(ctx), ..Reply::none() };
         }
         if let HoverOn::Entry(i) = h.on {
             if self.folders.tips {
                 self.walk_folder_tip(i, ctx);
             } else if self.cut_name(i, ctx).is_none() {
-                return Reply {
-                    redraw: pointed,
-                    ..Reply::none()
-                };
+                return Reply { redraw: pointed, ..Reply::none() };
             }
         }
         self.show_tip(ctx);
-        Reply {
-            redraw: pointed || self.tip.is_some(),
-            ..Reply::none()
-        }
+        Reply { redraw: pointed || self.tip.is_some(), ..Reply::none() }
     }
 
     /// Writes and places the tip for what the pointer rests on: an entry's
@@ -815,11 +781,7 @@ impl Explorer {
                     )
                 };
                 let name = self.cut_name(i, ctx);
-                let lines = name
-                    .into_iter()
-                    .chain(self.hit_folder(it))
-                    .chain(lines)
-                    .collect();
+                let lines = name.into_iter().chain(self.hit_folder(it)).chain(lines).collect();
                 (lines, false)
             }
             HoverOn::Pane(i, j) => match self.pane_tip(i, j) {
@@ -868,9 +830,8 @@ impl Explorer {
         let (tx, rx) = std::sync::mpsc::channel();
         let wake = ctx.wake.clone();
         let (dir, flag) = (path.clone(), stop.clone());
-        let spawned = std::thread::Builder::new()
-            .name("reprise-explorer-tip".into())
-            .spawn(move || {
+        let spawned =
+            std::thread::Builder::new().name("reprise-explorer-tip".into()).spawn(move || {
                 if let Some(lines) = window::folder_tip_lines(&dir, show_hidden, &flag)
                     && tx.send(lines).is_ok()
                 {
@@ -881,11 +842,7 @@ impl Explorer {
             log::warn!("explorer: cannot spawn a tip thread ({e})");
             return;
         }
-        self.tip_walk = Some(TipWalk {
-            path,
-            stop,
-            rx: Some(rx),
-        });
+        self.tip_walk = Some(TipWalk { path, stop, rx: Some(rx) });
     }
 
     /// Takes the walk's lines if it has answered, showing them if the hover
@@ -961,10 +918,9 @@ impl Explorer {
                     None => ex.titles.remove(&path),
                 };
                 let hovered = match ex.hover {
-                    Some(crate::Hover {
-                        on: HoverOn::Entry(i),
-                        ..
-                    }) => ex.items.get(i).is_some_and(|it| it.path == path),
+                    Some(crate::Hover { on: HoverOn::Entry(i), .. }) => {
+                        ex.items.get(i).is_some_and(|it| it.path == path)
+                    }
                     _ => false,
                 };
                 if hovered && ex.tip.is_some() {
@@ -1142,14 +1098,8 @@ pub(crate) mod tests {
         assert!(ex.tip.is_none(), "motion alone never shows a tip");
         assert!(ex.tip_pending(&ctx), "the window asks for ticks");
 
-        let early = ex.tip_tick(
-            since + Duration::from_millis(EXPECTED_HOVER_MS - 1),
-            &mut ctx,
-        );
-        assert!(
-            early.tick && !early.redraw,
-            "too soon: wait for the next tick"
-        );
+        let early = ex.tip_tick(since + Duration::from_millis(EXPECTED_HOVER_MS - 1), &mut ctx);
+        assert!(early.tick && !early.redraw, "too soon: wait for the next tick");
         assert!(ex.tip.is_none());
 
         let on_time = ex.tip_tick(since + Duration::from_millis(EXPECTED_HOVER_MS), &mut ctx);
@@ -1172,12 +1122,8 @@ pub(crate) mod tests {
         settle(&mut ex, &mut ctx);
         assert!(ex.tip.is_some());
         let lay = ex.layout(&ctx);
-        let dirty = ex.hover_view(
-            lay.view.x + lay.view.width / 2,
-            lay.view.bottom() - 4,
-            &lay,
-            &ctx,
-        );
+        let dirty =
+            ex.hover_view(lay.view.x + lay.view.width / 2, lay.view.bottom() - 4, &lay, &ctx);
         assert!(dirty, "the tip that went has to be painted out");
         assert!(ex.tip.is_none() && ex.hover.is_none());
 
@@ -1218,10 +1164,7 @@ pub(crate) mod tests {
         ex.event(crate::MAIN, Event::Focus(true), &mut ctx);
         hover(&mut ex, &ctx, i);
         settle(&mut ex, &mut ctx);
-        assert!(
-            ex.tip.is_some(),
-            "the keyboard back, the rest shows the tip"
-        );
+        assert!(ex.tip.is_some(), "the keyboard back, the rest shows the tip");
     }
 
     #[test]
@@ -1236,9 +1179,7 @@ pub(crate) mod tests {
         let reply = ex.tip_tick(since + HOVER, &mut ctx);
         assert!(!reply.redraw && ex.tip.is_none());
 
-        let waited = Instant::now()
-            .checked_sub(HOVER)
-            .expect("a clock past HOVER");
+        let waited = Instant::now().checked_sub(HOVER).expect("a clock past HOVER");
         ex.hover.as_mut().expect("armed").since = waited;
         ex.finish_puts(&mut ctx);
         let lines = &ex.tip.as_ref().expect("the answer shows it").lines;
@@ -1300,13 +1241,7 @@ pub(crate) mod tests {
         let (_dir, mut ex) = with_long_name(&mut ctx);
         for pct in [100, 150] {
             ctx.theme = reprisekit::theme::Theme::default().with_text_size(pct);
-            for mode in [
-                Mode::Icons,
-                Mode::List,
-                Mode::Details,
-                Mode::Tiles,
-                Mode::Thumbnails,
-            ] {
+            for mode in [Mode::Icons, Mode::List, Mode::Details, Mode::Tiles, Mode::Thumbnails] {
                 ex.sv.set_mode(mode);
                 for (name, whole) in [(LONG, true), ("b.txt", false)] {
                     let lines = tip_on_label(&mut ex, &mut ctx, name)
@@ -1327,10 +1262,7 @@ pub(crate) mod tests {
         let (_dir, mut ex) = with_long_name(&mut ctx);
         ex.folders.tips = false;
         ex.sv.set_mode(Mode::List);
-        assert_eq!(
-            tip_on_label(&mut ex, &mut ctx, LONG),
-            Some(vec![LONG.to_string()])
-        );
+        assert_eq!(tip_on_label(&mut ex, &mut ctx, LONG), Some(vec![LONG.to_string()]));
         assert_eq!(tip_on_label(&mut ex, &mut ctx, "b.txt"), None);
     }
 
@@ -1381,11 +1313,7 @@ pub(crate) mod tests {
             assert_eq!(chrome_tip_on(&mut ex, &mut ctx, r).as_deref(), Some(want));
         }
         let organize = bar.items[0].main;
-        assert_eq!(
-            chrome_tip_on(&mut ex, &mut ctx, organize),
-            None,
-            "a labelled command"
-        );
+        assert_eq!(chrome_tip_on(&mut ex, &mut ctx, organize), None, "a labelled command");
     }
 
     /// The Standard Buttons toolbar's buttons name themselves in a tip, the picture-only and
@@ -1398,10 +1326,7 @@ pub(crate) mod tests {
         let (px, cm) = (ctx.theme.fonts.size_px, ctx.theme.controls());
         let rects = toolbar::layout(&ex.toolbar, &ctx.text, px, r, &cm);
         for (i, want) in [(0, "Back"), (1, "Forward"), (2, "Up"), (6, "Views")] {
-            assert_eq!(
-                chrome_tip_on(&mut ex, &mut ctx, rects[i]).as_deref(),
-                Some(want)
-            );
+            assert_eq!(chrome_tip_on(&mut ex, &mut ctx, rects[i]).as_deref(), Some(want));
         }
     }
 
@@ -1450,10 +1375,7 @@ pub(crate) mod tests {
         assert!(!ex.busy(), "a tip walk is no work to wait for");
 
         hover(&mut ex, &ctx, txt);
-        assert!(
-            stop.load(Ordering::Relaxed),
-            "leaving the folder stops its walk"
-        );
+        assert!(stop.load(Ordering::Relaxed), "leaving the folder stops its walk");
         assert!(ex.tip_walk.is_none());
 
         hover(&mut ex, &ctx, sub);
@@ -1559,10 +1481,7 @@ pub(crate) mod tests {
             taskpane::Body::Lines(lines) => lines.clone(),
             taskpane::Body::Links(_) => panic!("Details holds lines"),
         };
-        assert!(
-            details.contains(&("Dimensions: 800 x 600".to_string(), false)),
-            "{details:?}"
-        );
+        assert!(details.contains(&("Dimensions: 800 x 600".to_string(), false)), "{details:?}");
     }
 
     /// Waits up to five seconds for every [`Explorer::spawn_read_job`] read to answer.
@@ -1593,20 +1512,14 @@ pub(crate) mod tests {
         ex.build_taskpane(&mut ctx);
         assert!(reads_answer(&mut ex, &mut ctx), "the read answers");
         let title = shown(&ex).expect("a title");
-        assert!(
-            title.starts_with("Lake") && !title.contains('\n'),
-            "{title:?}"
-        );
+        assert!(title.starts_with("Lake") && !title.contains('\n'), "{title:?}");
         let details = format!("{:?}", ex.taskpane.sections.last());
         assert!(details.contains(&format!("Title: {title}")), "{details}");
         let it = &ex.items[index_of(&ex, "a.png")];
         let tip = window::infotip_lines(it, None, Some(&title), true);
         assert_eq!(tip[0], format!("Title: {title}"));
         let long = window::infotip_lines(it, None, Some(&"word ".repeat(40)), true);
-        assert!(
-            long[0].ends_with("word...") && long[0].len() < 90,
-            "{long:?}"
-        );
+        assert!(long[0].ends_with("word...") && long[0].len() < 90, "{long:?}");
 
         reprisefs::meta::set(&path, key, None).expect("cleared");
         ex.refresh(&mut ctx);
@@ -1654,10 +1567,7 @@ pub(crate) mod tests {
         assert!(!stop.load(std::sync::atomic::Ordering::Relaxed));
 
         ex.props = None;
-        assert!(
-            stop.load(std::sync::atomic::Ordering::Relaxed),
-            "the walk's stop flag is set"
-        );
+        assert!(stop.load(std::sync::atomic::Ordering::Relaxed), "the walk's stop flag is set");
     }
 
     #[test]
@@ -1696,10 +1606,7 @@ pub(crate) mod tests {
         let picture = trip.join("cover.png");
         reprisefs::meta::set_folder_look(
             &trip,
-            reprisefs::meta::FolderLook {
-                picture: Some(Some(&picture)),
-                ..Default::default()
-            },
+            reprisefs::meta::FolderLook { picture: Some(Some(&picture)), ..Default::default() },
         )
         .expect("a picture");
         let mut ctx = test_ctx();
@@ -1727,10 +1634,7 @@ pub(crate) mod tests {
         let _ = ex.refresh(&mut ctx);
         ex.finish_puts(&mut ctx);
         let trip_at = index_of(&ex, "trip");
-        assert!(
-            ex.sv.entries[trip_at].thumb.is_some(),
-            "kept, not asked again"
-        );
+        assert!(ex.sv.entries[trip_at].thumb.is_some(), "kept, not asked again");
     }
 
     #[test]
@@ -1853,10 +1757,7 @@ pub(crate) mod tests {
             let cell = sl.cells[index_of(&ex, "sub")];
             let mut c = Canvas::with_scale(792, 573, s);
             ctx.at_scale(s, |ctx| crate::window::draw(&ex, &mut c, ctx));
-            let (dw, y) = (
-                c.device_size().0 as i32,
-                (cell.y + shellview::THUMB_FRAME / 2) * s,
-            );
+            let (dw, y) = (c.device_size().0 as i32, (cell.y + shellview::THUMB_FRAME / 2) * s);
             let inked = ((cell.x * s)..(cell.right() * s))
                 .filter(|&x| c.pixels[(y * dw + x) as usize] == INK)
                 .count() as i32;
@@ -1946,15 +1847,9 @@ pub(crate) mod tests {
         assert!(ex.sv.entries[a].thumb.is_some());
 
         let (_, b_path) = pick(&mut ex, &mut ctx, "b.png");
-        assert!(
-            ex.sv.entries[a].thumb.is_none(),
-            "the last one's thumbnail goes"
-        );
+        assert!(ex.sv.entries[a].thumb.is_none(), "the last one's thumbnail goes");
         let (_, c_path) = pick(&mut ex, &mut ctx, "c.png");
-        assert!(
-            !ex.thumbs.asked(&b_path, 1),
-            "a row passed over is not decoded"
-        );
+        assert!(!ex.thumbs.asked(&b_path, 1), "a row passed over is not decoded");
         assert!(ex.thumbs.asked(&c_path, 1));
     }
 
@@ -2032,12 +1927,7 @@ pub(crate) mod tests {
     fn chrome_scales(ex: &Explorer) -> Vec<i32> {
         fn tree(nodes: &[reprisekit::controls::treeview::Node], out: &mut Vec<i32>) {
             for n in nodes {
-                out.extend(
-                    [&n.icon, &n.open_icon]
-                        .into_iter()
-                        .flatten()
-                        .map(Canvas::scale),
-                );
+                out.extend([&n.icon, &n.open_icon].into_iter().flatten().map(Canvas::scale));
                 tree(&n.children, out);
             }
         }
@@ -2050,34 +1940,13 @@ pub(crate) mod tests {
             }
         }
         let a = &ex.address;
-        out.extend(
-            a.combo
-                .items
-                .iter()
-                .filter_map(|i| i.icon.as_ref())
-                .map(Canvas::scale),
-        );
-        out.extend(
-            [&a.combo.icon, &a.go_icon]
-                .into_iter()
-                .flatten()
-                .map(Canvas::scale),
-        );
+        out.extend(a.combo.items.iter().filter_map(|i| i.icon.as_ref()).map(Canvas::scale));
+        out.extend([&a.combo.icon, &a.go_icon].into_iter().flatten().map(Canvas::scale));
         tree(&ex.tree.roots, &mut out);
-        out.extend(
-            ex.status
-                .panels
-                .iter()
-                .filter_map(|p| p.icon.as_ref())
-                .map(Canvas::scale),
-        );
+        out.extend(ex.status.panels.iter().filter_map(|p| p.icon.as_ref()).map(Canvas::scale));
         for s in &ex.taskpane.sections {
             if let taskpane::Body::Links(rows) = &s.body {
-                out.extend(
-                    rows.iter()
-                        .filter_map(|r| r.icon.as_ref())
-                        .map(Canvas::scale),
-                );
+                out.extend(rows.iter().filter_map(|r| r.icon.as_ref()).map(Canvas::scale));
             }
         }
         out
@@ -2176,11 +2045,7 @@ pub(crate) mod tests {
             let w = worn(&ex, name);
             assert!(!w.is_empty() && w.iter().all(|&p| p == 0), "{name}: {w:x?}");
         }
-        assert_eq!(
-            node(&ex),
-            Some(0),
-            "the tree's music wears a blank stand-in"
-        );
+        assert_eq!(node(&ex), Some(0), "the tree's music wears a blank stand-in");
 
         let landed = |ex: &Explorer| {
             let w = worn(ex, "music");
@@ -2195,10 +2060,7 @@ pub(crate) mod tests {
             }
             std::thread::sleep(std::time::Duration::from_millis(10));
         }
-        assert!(
-            landed(&ex),
-            "music wears the plain folder in the list and the tree"
-        );
+        assert!(landed(&ex), "music wears the plain folder in the list and the tree");
         let w = worn(&ex, "notes.zzq");
         assert!(!w.is_empty() && w.iter().all(|&p| p == TEXT), "{w:x?}");
     }
@@ -2229,8 +2091,7 @@ pub(crate) mod tests {
 
     /// The middle pixel of `icon`.
     pub(crate) fn mid(icon: &Option<Canvas>) -> Option<u32> {
-        icon.as_ref()
-            .map(|c| c.get(c.width as i32 / 2, c.height as i32 / 2))
+        icon.as_ref().map(|c| c.get(c.width as i32 / 2, c.height as i32 / 2))
     }
 
     /// Decodes what `ctx.icons` wanted and wakes `ex`, until `done` holds, for at most 5 s.
@@ -2260,12 +2121,8 @@ pub(crate) mod tests {
         let (art, dir) = (tempfile::tempdir(), tempfile::tempdir());
         let (art, dir) = (art.expect("a temp dir"), dir.expect("a temp dir"));
         let mut ctx = test_ctx();
-        let drawn = [
-            ("go-previous", BACK),
-            ("go-next", NEXT),
-            ("computer", COMPUTER),
-            ("folder", FOLDER),
-        ];
+        let drawn =
+            [("go-previous", BACK), ("go-next", NEXT), ("computer", COMPUTER), ("folder", FOLDER)];
         ctx.icons = svg_theme(art.path(), &drawn, &["go-jump"]);
         let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().into()), &mut ctx);
         let worn = |ex: &Explorer| {
@@ -2277,11 +2134,7 @@ pub(crate) mod tests {
             let address = (mid(&ex.address.combo.icon), mid(&ex.address.go_icon));
             (back, address, zone)
         };
-        assert_eq!(
-            worn(&ex),
-            (Some(0), (Some(0), Some(0)), Some(0)),
-            "blank stand-ins"
-        );
+        assert_eq!(worn(&ex), (Some(0), (Some(0), Some(0)), Some(0)), "blank stand-ins");
         let want = (Some(BACK), (Some(FOLDER), Some(NEXT)), Some(COMPUTER));
         land_until(&mut ex, &mut ctx, |ex| worn(ex) == want);
         assert_eq!(worn(&ex), want);
@@ -2335,9 +2188,7 @@ pub(crate) mod tests {
             _ => Vec::new(),
         };
         assert!(names(&ex).iter().any(|n| n == "folder-pictures"));
-        land_until(&mut ex, &mut ctx, |ex| {
-            !names(ex).iter().any(|n| n == "folder-pictures")
-        });
+        land_until(&mut ex, &mut ctx, |ex| !names(ex).iter().any(|n| n == "folder-pictures"));
         assert_eq!(names(&ex), ["folder-music", "folder"], "the pick stays");
     }
 
@@ -2358,19 +2209,14 @@ pub(crate) mod tests {
 
         ctx.icons = svg_theme(cold.path(), &[("folder", FOLDER)], &[]);
         let p = ex.props.as_mut().expect("the sheet");
-        if let Some(Item {
-            control: Control::Edit { edit, .. },
-            ..
-        }) = p.sheet.open_mut().item_mut(filesheet::NAME)
+        if let Some(Item { control: Control::Edit { edit, .. }, .. }) =
+            p.sheet.open_mut().item_mut(filesheet::NAME)
         {
             *edit = reprisekit::textedit::TextEdit::new("tunes", false);
         }
         ex.props_outcome(propsheet::Event::Apply, &mut ctx);
         crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.props_due.is_some());
-        assert!(
-            dir.path().join("tunes").is_dir(),
-            "Apply renamed the folder"
-        );
+        assert!(dir.path().join("tunes").is_dir(), "Apply renamed the folder");
 
         ex.props_outcome(propsheet::Event::Cancel, &mut ctx);
         assert!(!ex.sheets_left(), "the read went with its sheet");
@@ -2530,10 +2376,7 @@ pub(crate) mod tests {
         crate::tests::wake_until(&mut ex, &mut ctx, |ex| {
             drawn(ex)[0].is_some_and(|(scale, ..)| scale == 2)
         });
-        assert_eq!(
-            drawn(&ex),
-            [Some((2, 32, OWN)), Some((2, 64, OWN)), Some((2, 96, OWN))]
-        );
+        assert_eq!(drawn(&ex), [Some((2, 32, OWN)), Some((2, 64, OWN)), Some((2, 96, OWN))]);
         assert_eq!(ex.selected_paths(), [sub], "the folder is not listed again");
     }
 
@@ -2559,9 +2402,7 @@ pub(crate) mod tests {
 
         ctx.theme = reprisekit::theme::Theme::default().with_text_size(150);
         ex.follow_scale(1, &mut ctx);
-        crate::tests::wake_until(&mut ex, &mut ctx, |ex| {
-            list(ex).is_some_and(|(w, _)| w == 25)
-        });
+        crate::tests::wake_until(&mut ex, &mut ctx, |ex| list(ex).is_some_and(|(w, _)| w == 25));
         assert_eq!(list(&ex), Some((25, OWN)));
     }
 
@@ -2700,17 +2541,11 @@ pub(crate) mod tests {
         ex.refresh(&mut ctx);
 
         let a = index_of(&ex, "a.png");
-        assert!(
-            ex.sv.entries[a].thumb.is_some(),
-            "a.png keeps its thumbnail"
-        );
+        assert!(ex.sv.entries[a].thumb.is_some(), "a.png keeps its thumbnail");
         assert_eq!(ex.sv.entries[a].detail[0], "800 x 600");
         assert!(ex.image_dims.contains_key(&dir.path().join("a.png")));
         let c = index_of(&ex, "c.png");
-        assert!(
-            ex.sv.entries[c].thumb.is_none(),
-            "c.png changed, so it has no thumbnail"
-        );
+        assert!(ex.sv.entries[c].thumb.is_none(), "c.png changed, so it has no thumbnail");
         assert!(!ex.image_dims.contains_key(&dir.path().join("c.png")));
     }
 
@@ -2752,9 +2587,7 @@ pub(crate) mod tests {
     /// The entries whose cells the view shows.
     fn on_view(ex: &Explorer, ctx: &Ctx) -> usize {
         let sl = ex.view_layout(ex.layout(ctx).view, ctx);
-        (sl.cells.iter())
-            .filter(|c| !c.intersect(&sl.body).is_empty())
-            .count()
+        (sl.cells.iter()).filter(|c| !c.intersect(&sl.body).is_empty()).count()
     }
 
     #[test]
@@ -2769,19 +2602,13 @@ pub(crate) mod tests {
         let paths: Vec<PathBuf> = ex.items.iter().map(|it| it.path.clone()).collect();
         assert_eq!(paths.len(), 5000);
         let asked = |ex: &Explorer| -> Vec<PathBuf> {
-            (paths.iter())
-                .filter(|p| ex.thumbs.asked(p, 1))
-                .cloned()
-                .collect()
+            (paths.iter()).filter(|p| ex.thumbs.asked(p, 1)).cloned().collect()
         };
         let shown = on_view(&ex, &ctx);
         let near = 4 * shown;
         assert!(shown > 0);
         assert!(asked(&ex).len() <= near, "{} asked", asked(&ex).len());
-        assert!(
-            ex.thumbs.asked(&paths[0], 1),
-            "the first picture is asked for"
-        );
+        assert!(ex.thumbs.asked(&paths[0], 1), "the first picture is asked for");
         assert!(!ex.thumbs.asked(&paths[4999], 1), "the last one waits");
 
         let mut held_most = 0;
@@ -2799,14 +2626,8 @@ pub(crate) mod tests {
             let now = asked(&ex);
             assert!(now.len() <= near, "{} asked after a scroll", now.len());
         }
-        assert!(
-            ex.sv.entries[4999].thumb.is_some(),
-            "the last picture shows"
-        );
-        assert!(
-            held_most <= shellview::THUMB_BUDGET,
-            "{held_most} bytes of thumbnails held"
-        );
+        assert!(ex.sv.entries[4999].thumb.is_some(), "the last picture shows");
+        assert!(held_most <= shellview::THUMB_BUDGET, "{held_most} bytes of thumbnails held");
         assert!(ex.sv.entries[0].thumb.is_none(), "the first picture's went");
     }
 
@@ -2842,16 +2663,10 @@ pub(crate) mod tests {
         ex.wake(&mut ctx);
 
         let a = index_of(&ex, "a.png");
-        assert!(
-            ex.sv.entries[a].thumb.is_none(),
-            "Tiles draws the 48 px icon"
-        );
+        assert!(ex.sv.entries[a].thumb.is_none(), "Tiles draws the 48 px icon");
         assert_eq!(ex.sv.entries[a].detail[0], "800 x 600");
         ex.request_thumbs(&ctx);
-        assert!(
-            !ex.thumbs.asked(&path, 1),
-            "the size is not asked for again"
-        );
+        assert!(!ex.thumbs.asked(&path, 1), "the size is not asked for again");
     }
 
     #[test]
@@ -2890,8 +2705,7 @@ pub(crate) mod tests {
         assert!(!ex.thumbs.asked(&tool, 1), "it holds no icon");
 
         let f = std::fs::File::options().write(true).open(&tool).unwrap();
-        f.set_modified(std::time::UNIX_EPOCH + Duration::from_secs(1))
-            .unwrap();
+        f.set_modified(std::time::UNIX_EPOCH + Duration::from_secs(1)).unwrap();
         ex.refresh(&mut ctx);
         crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.reading.is_none());
         ex.request_thumbs(&ctx);
@@ -2920,10 +2734,7 @@ pub(crate) mod tests {
         ex.sv.selection.set = [a].into();
         ex.refresh_chrome(&mut ctx);
         ex.show_mode(Mode::Tiles, &mut ctx);
-        assert!(
-            ex.sv.entries[a].thumb.is_some(),
-            "the details pane's picture stays"
-        );
+        assert!(ex.sv.entries[a].thumb.is_some(), "the details pane's picture stays");
         assert!(!ex.thumbs.asked(&path, 1), "it is not decoded again");
     }
 }

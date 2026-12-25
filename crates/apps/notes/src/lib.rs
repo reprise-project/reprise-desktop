@@ -41,11 +41,8 @@ const NOTE_SIZE: (i32, i32) = (200, 180);
 const MIN_NOTE: (i32, i32) = (120, 80);
 /// How long the loop waits on the notes folder, which may lie on a mount that stopped answering.
 /// Tests wait as long as it takes.
-const HOME_WAIT: Duration = if cfg!(test) {
-    Duration::from_secs(60)
-} else {
-    reprisexdg::worker::WAIT
-};
+const HOME_WAIT: Duration =
+    if cfg!(test) { Duration::from_secs(60) } else { reprisexdg::worker::WAIT };
 /// At 100% text size.
 const TEXT_PX: u32 = 13;
 /// The "..." included.
@@ -114,12 +111,7 @@ impl Note {
     }
 
     fn title(&self) -> String {
-        let first = self
-            .edit
-            .lines()
-            .iter()
-            .map(|l| l.trim())
-            .find(|l| !l.is_empty());
+        let first = self.edit.lines().iter().map(|l| l.trim()).find(|l| !l.is_empty());
         match first {
             Some(l) => reprisekit::elide::shorten(l.to_string(), TITLE_CHARS),
             None => tr!("untitled"),
@@ -196,12 +188,7 @@ impl Notes {
         Notes {
             notes: Vec::new(),
             next_win: 0,
-            metrics: Metrics {
-                bars_always: false,
-                flat: true,
-                wrap: true,
-                ..Metrics::default()
-            },
+            metrics: Metrics { bars_always: false, flat: true, wrap: true, ..Metrics::default() },
             menu: None,
             menu_win: MAIN,
             failing: false,
@@ -256,10 +243,8 @@ impl Notes {
     fn loaded(&mut self, saved: Vec<Saved>) -> Reply {
         let mut kept = (self.kept_ids.lock().unwrap_or_else(PoisonError::into_inner)).clone();
         kept.extend(saved.iter().map(|s| s.id.clone()));
-        let clashing: Vec<WinId> = (self.notes.iter())
-            .filter(|n| kept.contains(&n.id))
-            .map(|n| n.win)
-            .collect();
+        let clashing: Vec<WinId> =
+            (self.notes.iter()).filter(|n| kept.contains(&n.id)).map(|n| n.win).collect();
         for n in &mut self.notes {
             n.unchecked = false;
         }
@@ -274,10 +259,7 @@ impl Notes {
         for s in saved {
             self.add(s);
         }
-        Reply {
-            quit: self.restoring && self.notes.is_empty(),
-            ..Reply::redraw_all()
-        }
+        Reply { quit: self.restoring && self.notes.is_empty(), ..Reply::redraw_all() }
     }
 
     /// Takes what landed past the loop's wait.
@@ -345,10 +327,7 @@ impl Notes {
     /// maps with the keyboard only with one ([`Notes::handed`]).
     fn new_note_raised(&mut self, colour: Colour) -> Reply {
         self.asked.push_back(colour);
-        Reply {
-            handoffs: 1,
-            ..Reply::none()
-        }
+        Reply { handoffs: 1, ..Reply::none() }
     }
 
     /// The token is for the oldest note asked for.
@@ -357,10 +336,7 @@ impl Notes {
             return Reply::none();
         };
         let win = self.new_note(colour);
-        Reply {
-            activate: Some((win, handoff)),
-            ..Reply::redraw_all()
-        }
+        Reply { activate: Some((win, handoff)), ..Reply::redraw_all() }
     }
 
     /// Written at once, so it is kept even if nothing is typed.
@@ -368,12 +344,7 @@ impl Notes {
         // An id is the clock's milliseconds, so one kept but not shown is older than now, unless
         // the clock stepped back while the kept notes are unread.
         let id = self.fresh_id(|_| false);
-        let win = self.add(Saved {
-            id,
-            text: String::new(),
-            colour,
-            size: None,
-        });
+        let win = self.add(Saved { id, text: String::new(), colour, size: None });
         let unchecked = self.loading;
         if let Some(n) = self.note_mut(win) {
             n.unchecked = unchecked;
@@ -404,8 +375,7 @@ impl Notes {
                 return;
             };
             let mut late = late.lock().unwrap_or_else(PoisonError::into_inner);
-            late.written
-                .push((landed, written.map_err(|e| e.to_string())));
+            late.written.push((landed, written.map_err(|e| e.to_string())));
         };
         let key = format!("note-{id}");
         let kept_ids = self.kept_ids.clone();
@@ -451,9 +421,8 @@ impl Notes {
 
     /// Writes every note whose pause came; whether any still waits.
     fn save_due(&mut self, now: Instant) -> bool {
-        let due: Vec<WinId> = (self.notes.iter_mut())
-            .filter_map(|n| n.save.due(now).then_some(n.win))
-            .collect();
+        let due: Vec<WinId> =
+            (self.notes.iter_mut()).filter_map(|n| n.save.due(now).then_some(n.win)).collect();
         for w in due {
             self.write(w);
         }
@@ -462,9 +431,8 @@ impl Notes {
 
     /// Writes every note with a change waiting, now.
     fn save_all(&mut self) {
-        let waiting: Vec<WinId> = (self.notes.iter_mut())
-            .filter_map(|n| n.save.flush().then_some(n.win))
-            .collect();
+        let waiting: Vec<WinId> =
+            (self.notes.iter_mut()).filter_map(|n| n.save.flush().then_some(n.win)).collect();
         for w in waiting {
             self.write(w);
         }
@@ -542,10 +510,7 @@ impl Notes {
         }
         // In this order: a write that failed since the last wake is told once `home` is idle.
         if self.home.idle() && self.late().written.is_empty() {
-            return Reply {
-                quit: true,
-                ..Reply::none()
-            };
+            return Reply { quit: true, ..Reply::none() };
         }
         log::warn!("the notes folder does not answer; Notes ends once its notes are written");
         self.closing = true;
@@ -577,19 +542,12 @@ impl Notes {
     fn requests(&mut self) -> Reply {
         let mut reply = Reply::none();
         while let Some(req) = self.requests.as_ref().and_then(instance::Requests::next) {
-            if req
-                .action
-                .as_ref()
-                .is_some_and(|(a, _)| a == RESTORE_ACTION)
-            {
+            if req.action.as_ref().is_some_and(|(a, _)| a == RESTORE_ACTION) {
                 continue;
             }
             let colour = self.notes.last().map_or(Colour::default(), |n| n.colour);
             let win = self.new_note(colour);
-            reply = Reply {
-                activate: Some((win, req.handoff)),
-                ..Reply::redraw_all()
-            };
+            reply = Reply { activate: Some((win, req.handoff)), ..Reply::redraw_all() };
         }
         reply
     }
@@ -666,12 +624,7 @@ impl Notes {
         let theme = light.as_ref().unwrap_or(&ctx.theme);
         let look = theme.look.at_scale(c.scale());
         let cs = stickynote::scheme(&theme.colors, n.colour);
-        let paint = Paint {
-            s: 1,
-            cs: &cs,
-            look: &look,
-            ..ctx.theme.paint()
-        };
+        let paint = Paint { s: 1, cs: &cs, look: &look, ..ctx.theme.paint() };
         stickynote::draw(c, &paint, Notes::client(ctx), n.colour, n.strip);
         let el = self.edit_layout(n, ctx);
         multiedit::draw(
@@ -694,39 +647,21 @@ impl Notes {
         let Some(n) = self.note(win) else {
             return;
         };
-        stickynote::access(
-            &stickynote::layout(Notes::client(ctx), ctx.theme.text),
-            tree,
-            ROOT,
-        );
+        stickynote::access(&stickynote::layout(Notes::client(ctx), ctx.theme.text), tree, ROOT);
         let el = self.edit_layout(n, ctx);
-        let edit = multiedit::access(
-            &n.edit,
-            n.view,
-            &el,
-            &self.metrics,
-            &ctx.text,
-            tree,
-            ROOT,
-            "edit",
-        );
+        let edit =
+            multiedit::access(&n.edit, n.view, &el, &self.metrics, &ctx.text, tree, ROOT, "edit");
         if let Some(n) = tree.get_mut(edit) {
             n.set_label(tr!("note-text"));
         }
-        let menu = (self.menu.as_ref())
-            .filter(|_| self.menu_win == win)
-            .map(|m| m.access(tree, ROOT));
+        let menu =
+            (self.menu.as_ref()).filter(|_| self.menu_win == win).map(|m| m.access(tree, ROOT));
         tree.set_focus(menu.unwrap_or(edit));
     }
 
     /// An event for a box over a note: its error, or a question.
     fn ask_event(&mut self, win: WinId, ev: Event) -> Reply {
-        let Notes {
-            notes,
-            dialog_text: text,
-            forms,
-            ..
-        } = self;
+        let Notes { notes, dialog_text: text, forms, .. } = self;
         let Some(n) = (notes.iter_mut()).find(|n| n.asks.owns(win) || n.error.owns(win)) else {
             return Reply::none();
         };
@@ -827,10 +762,7 @@ impl App for Notes {
                 let quit = late.quit && asked.activate.is_none();
                 match self.closing && self.home.idle() {
                     true => self.end(),
-                    false => Reply {
-                        quit,
-                        ..asked.and(late)
-                    },
+                    false => Reply { quit, ..asked.and(late) },
                 }
             }
             (_, Event::Handoff(handoff)) => self.handed(handoff),
@@ -891,11 +823,7 @@ impl Extended for Notes {
         if self.note(win).is_none() || self.menu_on(win) {
             return None;
         }
-        stickynote::grip(
-            &stickynote::layout(Rect::new(0, 0, w, h), self.forms.text),
-            x,
-            y,
-        )
+        stickynote::grip(&stickynote::layout(Rect::new(0, 0, w, h), self.forms.text), x, y)
     }
 
     fn place_tag(&self, win: WinId) -> Option<String> {

@@ -35,10 +35,7 @@ pub struct Order {
 impl Order {
     #[cfg(test)]
     pub fn new(keys: Vec<String>) -> Self {
-        Order {
-            seen: keys.clone(),
-            row: keys,
-        }
+        Order { seen: keys.clone(), row: keys }
     }
 
     /// The order a state file keeps, and whether it has one from before `tray_row`: its row is
@@ -57,10 +54,7 @@ impl Order {
     /// `row`, with `seen` cut down to the keys `row` holds and the rest of `row` seen last.
     fn with_seen(row: Vec<String>, mut seen: Vec<String>) -> Self {
         seen.retain(|k| row.contains(k));
-        let unseen: Vec<String> = (row.iter())
-            .filter(|k| !seen.contains(k))
-            .cloned()
-            .collect();
+        let unseen: Vec<String> = (row.iter()).filter(|k| !seen.contains(k)).cloned().collect();
         seen.extend(unseen);
         Order { row, seen }
     }
@@ -74,10 +68,7 @@ impl Order {
     }
 
     pub fn rank(&self, key: &str) -> usize {
-        self.row
-            .iter()
-            .position(|k| k == key)
-            .unwrap_or(self.row.len())
+        self.row.iter().position(|k| k == key).unwrap_or(self.row.len())
     }
 
     /// Adds `key` if new: last when `ours`, else in front of the Reprise items that end the row.
@@ -132,10 +123,7 @@ pub fn overflow_enabled(config: &crate::config::Config) -> bool {
 }
 
 pub fn chevron_shown(state: &State) -> bool {
-    shows_chevron(
-        &state.config,
-        state.tray.as_ref().map_or(0, |t| t.hidden.len()),
-    )
+    shows_chevron(&state.config, state.tray.as_ref().map_or(0, |t| t.hidden.len()))
 }
 
 pub(super) fn shows_chevron(config: &crate::config::Config, hidden: usize) -> bool {
@@ -151,9 +139,7 @@ pub enum Place {
 }
 
 pub fn behaviour_of(choices: &BTreeMap<String, Remembered>, item: &TrayItem) -> Behaviour {
-    choices
-        .get(&item.key)
-        .map_or(Behaviour::Auto, |r| r.behaviour)
+    choices.get(&item.key).map_or(Behaviour::Auto, |r| r.behaviour)
 }
 
 pub(super) fn calls(item: &TrayItem, behaviour: Behaviour) -> bool {

@@ -79,24 +79,9 @@ struct Hand {
     tip: f64,
 }
 
-const HOUR_HAND: Hand = Hand {
-    reach: 0.52,
-    tail: 0.12,
-    base: 5.0,
-    tip: 3.0,
-};
-const MINUTE_HAND: Hand = Hand {
-    reach: 0.8,
-    tail: 0.14,
-    base: 4.0,
-    tip: 2.0,
-};
-const SECOND_HAND: Hand = Hand {
-    reach: 0.86,
-    tail: 0.22,
-    base: 1.0,
-    tip: 1.0,
-};
+const HOUR_HAND: Hand = Hand { reach: 0.52, tail: 0.12, base: 5.0, tip: 3.0 };
+const MINUTE_HAND: Hand = Hand { reach: 0.8, tail: 0.14, base: 4.0, tip: 2.0 };
+const SECOND_HAND: Hand = Hand { reach: 0.86, tail: 0.22, base: 1.0, tip: 1.0 };
 
 /// The hub under the second hand and the pin on it: radii, design px.
 const HUB: f64 = 4.0;
@@ -147,11 +132,7 @@ impl Round {
             outer,
             face: outer - BEZEL * k,
             bezel: [(0.0, opaque(ink.bezel.0)), (1.0, opaque(ink.bezel.1))],
-            fill: [
-                (0.0, opaque(ink.face.0)),
-                (0.6, opaque(ink.face.0)),
-                (1.0, opaque(ink.face.1)),
-            ],
+            fill: [(0.0, opaque(ink.face.0)), (0.6, opaque(ink.face.0)), (1.0, opaque(ink.face.1))],
         }
     }
 
@@ -172,24 +153,15 @@ impl Round {
         }
         px = over(scale(opaque(ink.rim), on_bezel), px);
         let down = (cy + outer) / (2.0 * outer);
-        px = over(
-            scale(Stops(&self.bezel).at(down), self.disc(x, y, outer - k)),
-            px,
-        );
-        px = over(
-            scale(opaque(ink.bezel_inner), self.disc(x, y, face + k)),
-            px,
-        );
+        px = over(scale(Stops(&self.bezel).at(down), self.disc(x, y, outer - k)), px);
+        px = over(scale(opaque(ink.bezel_inner), self.disc(x, y, face + k)), px);
         let on_face = self.disc(x, y, face);
         if on_face == 0.0 {
             return (px, 0.0);
         }
         let fill = radial(x, y, mid, mid, face, face, &Stops(&self.fill));
         px = over(scale(fill, on_face), px);
-        (
-            over(tick(ink, x, y, mid, face - TICK_IN * k, k), px),
-            on_face,
-        )
+        (over(tick(ink, x, y, mid, face - TICK_IN * k, k), px), on_face)
     }
 
     /// Over `px`, a face pixel `on_face` covers.
@@ -198,19 +170,9 @@ impl Round {
         let sheen_top = mid - face * 0.95;
         let sheen_h = face * 1.0;
         let t = (y + 0.5 - sheen_top) / sheen_h;
-        let lit = ellipse(
-            x,
-            y,
-            mid,
-            sheen_top + sheen_h / 2.0,
-            face * 0.86,
-            sheen_h / 2.0,
-        );
+        let lit = ellipse(x, y, mid, sheen_top + sheen_h / 2.0, face * 0.86, sheen_h / 2.0);
         let white = premul(Color::rgb(0xFF, 0xFF, 0xFF), self.ink.sheen);
-        over(
-            scale(white, lit * on_face * (1.0 - t).clamp(0.0, 1.0).powi(2)),
-            px,
-        )
+        over(scale(white, lit * on_face * (1.0 - t).clamp(0.0, 1.0).powi(2)), px)
     }
 }
 
@@ -242,14 +204,8 @@ impl Hands {
         Hands {
             hands: [hand(&HOUR_HAND, hour), hand(&MINUTE_HAND, minute)],
             sweep: [
-                (
-                    mid - sx * face * SECOND_HAND.tail,
-                    mid - sy * face * SECOND_HAND.tail,
-                ),
-                (
-                    mid + sx * face * SECOND_HAND.reach,
-                    mid + sy * face * SECOND_HAND.reach,
-                ),
+                (mid - sx * face * SECOND_HAND.tail, mid - sy * face * SECOND_HAND.tail),
+                (mid + sx * face * SECOND_HAND.reach, mid + sy * face * SECOND_HAND.reach),
             ],
             seconds,
         }
@@ -343,11 +299,7 @@ impl Dial {
             for x in 0..n {
                 let (fx, fy) = (f64::from(x), f64::from(y));
                 let (px, on_face) = r.under(fx, fy);
-                let shown = if on_face == 0.0 {
-                    px
-                } else {
-                    r.sheen(fx, fy, on_face, px)
-                };
+                let shown = if on_face == 0.0 { px } else { r.sheen(fx, fy, on_face, px) };
                 under[(y * n + x) as usize] = px;
                 bare.put_raw(x, y, pack(shown));
             }
@@ -449,10 +401,7 @@ mod tests {
     fn out(c: &Canvas, turn: f64, r: f64, d: i32) -> u32 {
         let mid = f64::from(SIDE * d) / 2.0;
         let k = f64::from(d);
-        let (x, y) = (
-            mid + (turn * TAU).sin() * r * k,
-            mid - (turn * TAU).cos() * r * k,
-        );
+        let (x, y) = (mid + (turn * TAU).sin() * r * k, mid - (turn * TAU).cos() * r * k);
         c.get(x.floor() as i32, y.floor() as i32)
     }
 
@@ -464,18 +413,9 @@ mod tests {
         for d in [1, 2] {
             let c = light((9, 30, 15), d);
             let (hour, minute, second) = turns((9, 30, 15));
-            assert!(
-                near(out(&c, hour, face * 0.4, d), LIGHT.hand),
-                "hour at {d}"
-            );
-            assert!(
-                near(out(&c, minute, face * 0.65, d), LIGHT.hand),
-                "minute at {d}"
-            );
-            assert!(
-                near(out(&c, second, face * 0.7, d), LIGHT.second),
-                "second at {d}"
-            );
+            assert!(near(out(&c, hour, face * 0.4, d), LIGHT.hand), "hour at {d}");
+            assert!(near(out(&c, minute, face * 0.65, d), LIGHT.hand), "minute at {d}");
+            assert!(near(out(&c, second, face * 0.7, d), LIGHT.second), "second at {d}");
             for (what, turn) in [("hour", hour), ("minute", minute), ("second", second)] {
                 let back = out(&c, turn + 0.5, face * 0.45, d);
                 assert!(
@@ -496,18 +436,11 @@ mod tests {
         assert_eq!(quarter, rgb(LIGHT.hour_tick), "the 3 o'clock tick");
         let minute = out(&c, 16.0 / 60.0, face - TICK_IN - 1.0, 1);
         assert_ne!(minute, rgb(LIGHT.hour_tick), "a minute tick is lighter");
-        assert_ne!(
-            out(&c, 16.0 / 60.0, face - TICK_IN - 5.0, 1),
-            minute,
-            "and shorter"
-        );
+        assert_ne!(out(&c, 16.0 / 60.0, face - TICK_IN - 5.0, 1), minute, "and shorter");
         let two = light((10, 9, 30), 2);
         assert_eq!((two.width, two.height), (258, 258));
         let row: Vec<u32> = (0..20).map(|x| two.get(x, 129) >> 24).collect();
-        assert!(
-            row.iter().any(|&a| a > 0x20 && a < 0xE0),
-            "a soft edge at 2: {row:x?}"
-        );
+        assert!(row.iter().any(|&a| a > 0x20 && a < 0xE0), "a soft edge at 2: {row:x?}");
     }
 
     #[test]
@@ -544,17 +477,11 @@ mod tests {
         use crate::raster::Rect;
         let mut got = Vec::new();
         for mode in [Mode::Light, Mode::Dark] {
-            let g = crate::glass::Settings {
-                mode,
-                ..Default::default()
-            };
+            let g = crate::glass::Settings { mode, ..Default::default() };
             let theme = theme_with(Interface::Glass, Default::default(), false, &g);
             for d in [1, 2] {
                 let mut c = Canvas::new((132 * d) as u32, (100 * d) as u32);
-                let p = crate::look::Paint {
-                    s: d,
-                    ..theme.paint()
-                };
+                let p = crate::look::Paint { s: d, ..theme.paint() };
                 let face = Face { h: 10, m: 9, s: 30 };
                 draw_sheet_clock(&mut c, &p, Rect::new(0, 0, 132, 100), face);
                 let mut alone = Canvas::new((132 * d) as u32, (100 * d) as u32);
@@ -565,10 +492,7 @@ mod tests {
                 got.push((format!("{mode:?} {d}"), fnv(&c)));
                 let mut empty = Canvas::new(4, 4);
                 draw_sheet_clock(&mut empty, &p, Rect::new(0, 0, 0, 100), face);
-                assert!(
-                    empty.pixels.iter().all(|&px| px == 0),
-                    "a 0 px rect draws nothing"
-                );
+                assert!(empty.pixels.iter().all(|&px| px == 0), "a 0 px rect draws nothing");
             }
         }
         crate::pins::check("glass/sheet_clock", &got);

@@ -126,8 +126,7 @@ mod tests {
         assert_eq!(old.note(&old, Family::Arch), None);
         let both = vec![runtime("org.kde.Platform"), runtime("org.gnome.Platform")];
         assert_eq!(
-            old.note(&Unneeded::Runtimes(both, 3 << 30), Family::Arch)
-                .unwrap(),
+            old.note(&Unneeded::Runtimes(both, 3 << 30), Family::Arch).unwrap(),
             "2.00 GB of Flatpak runtimes that no program uses now stay. Clean Up in Disk Usage \
              removes them."
         );
@@ -140,9 +139,6 @@ mod tests {
                    The following packages will be REMOVED:\n  libfilezilla47 libpugixml1v5\n\
                    Remv libfilezilla47 [0.50.0-1]\n\
                    Remv libpugixml1v5 [1.14-2] [filezilla:amd64 ]\n";
-        assert_eq!(
-            removed(out),
-            ["libfilezilla47", "libpugixml1v5"].map(String::from).into()
-        );
+        assert_eq!(removed(out), ["libfilezilla47", "libpugixml1v5"].map(String::from).into());
     }
 }

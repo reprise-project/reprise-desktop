@@ -78,11 +78,7 @@ impl LoginLink {
     /// With no uid check.
     #[cfg(test)]
     pub fn from_stream(stream: UnixStream) -> LoginLink {
-        LoginLink {
-            stream: Some(stream),
-            path: None,
-            ..LoginLink::at(PathBuf::new(), ROOT)
-        }
+        LoginLink { stream: Some(stream), path: None, ..LoginLink::at(PathBuf::new(), ROOT) }
     }
 }
 
@@ -127,10 +123,7 @@ fn seat_path(socket: Option<OsString>, seat: Option<OsString>) -> Option<String>
 }
 
 pub fn greeter_seat_path() -> Option<String> {
-    seat_path(
-        std::env::var_os(repriselogin::SOCKET_ENV),
-        std::env::var_os("XDG_SEAT_PATH"),
-    )
+    seat_path(std::env::var_os(repriselogin::SOCKET_ENV), std::env::var_os("XDG_SEAT_PATH"))
 }
 
 /// By reprise-login's login screen, or the display manager's.
@@ -244,15 +237,13 @@ fn retry(state: &mut State) {
     if link.retry.is_some() {
         return;
     }
-    let token = state
-        .handle
-        .insert_source(Timer::from_duration(RETRY), |_, _, state| {
-            if let Some(link) = state.login_link.as_mut() {
-                link.retry = None;
-            }
-            call(state);
-            TimeoutAction::Drop
-        });
+    let token = state.handle.insert_source(Timer::from_duration(RETRY), |_, _, state| {
+        if let Some(link) = state.login_link.as_mut() {
+            link.retry = None;
+        }
+        call(state);
+        TimeoutAction::Drop
+    });
     match token {
         Ok(t) => link.retry = Some(t),
         Err(e) => log::warn!("reprise-login: cannot time the next call: {}", e.error),
@@ -268,9 +259,7 @@ fn on_linked(state: &mut State) {
     let Some(stream) = link.stream.as_ref() else {
         return;
     };
-    let watched = stream
-        .set_nonblocking(true)
-        .and_then(|()| stream.try_clone());
+    let watched = stream.set_nonblocking(true).and_then(|()| stream.try_clone());
     let watched = match watched {
         Ok(s) => s,
         Err(e) => {
@@ -345,12 +334,8 @@ pub fn outputs_changed(state: &mut State) {
     if outputs.is_empty() || link.is_some_and(|l| l.shown.as_ref() == Some(&outputs)) {
         return;
     }
-    if send(
-        state,
-        &SessionRequest::Outputs {
-            outputs: outputs.clone(),
-        },
-    ) && let Some(link) = state.login_link.as_mut()
+    if send(state, &SessionRequest::Outputs { outputs: outputs.clone() })
+        && let Some(link) = state.login_link.as_mut()
     {
         link.shown = Some(outputs);
     }
@@ -531,13 +516,7 @@ mod tests {
     /// On the Log Off panel `open` opens.
     fn offers_on(h: &mut Harness, open: fn(&mut State)) -> bool {
         open(&mut h.state);
-        let d = &h
-            .state
-            .dialogs
-            .views
-            .last()
-            .expect("Log Off is open")
-            .dialog;
+        let d = &h.state.dialogs.views.last().expect("Log Off is open").dialog;
         let offered = (d.buttons.iter())
             .any(|b| b.enabled && b.choice == Some(reprisekit::powerpanel::Choice::SwitchUser));
         h.state.apply_dialog(crate::dialog::Outcome::Close);
@@ -553,10 +532,7 @@ mod tests {
         let listener = UnixListener::bind(&path).unwrap();
         let mut h = Harness::new();
         setup_at(&mut h.state, path);
-        assert!(
-            h.state.login_link.is_some(),
-            "the session runs under reprise-login"
-        );
+        assert!(h.state.login_link.is_some(), "the session runs under reprise-login");
         assert!(!connected(&h.state));
         let (mut theirs, _) = listener.accept().unwrap();
         theirs.set_read_timeout(Some(CEILING)).unwrap();
@@ -588,11 +564,7 @@ mod tests {
         SENT_LOCKED.with_borrow_mut(Vec::clear);
         switch_user(&mut h.state, Origin::Desktop);
         assert_eq!(heard(&mut theirs), SessionRequest::SwitchUser);
-        assert_eq!(
-            SENT_LOCKED.take(),
-            [true],
-            "the console was locked as the request went out"
-        );
+        assert_eq!(SENT_LOCKED.take(), [true], "the console was locked as the request went out");
     }
 
     #[test]
@@ -638,11 +610,7 @@ mod tests {
         let layout = |quarters| SessionRequest::Outputs {
             outputs: vec![ShownOutput {
                 name: "DP-1".into(),
-                mode: LoginMode {
-                    width: 1920,
-                    height: 1080,
-                    refresh_mhz: Some(60_000),
-                },
+                mode: LoginMode { width: 1920, height: 1080, refresh_mhz: Some(60_000) },
                 quarters,
                 monitor: "Reprise|Test|0".into(),
             }],
@@ -672,19 +640,13 @@ mod tests {
         let (ours, mut theirs) = UnixStream::pair().unwrap();
         install(&mut h.state, LoginLink::from_stream(ours));
         assert_eq!(heard(&mut theirs), hello(Interface::Classic));
-        assert!(
-            !log_off_offers(&mut h),
-            "the remote's Log Off offers Disconnect instead"
-        );
+        assert!(!log_off_offers(&mut h), "the remote's Log Off offers Disconnect instead");
         crate::lockview::lock_remote(&mut h.state);
         let switch_on = |side| {
             let l = h.state.lock.on(side).expect("locked");
             l.part(reprisekit::logon::Part::SwitchUser).is_some()
         };
-        assert!(
-            switch_on(Side::Console),
-            "the computer's own lock offers it"
-        );
+        assert!(switch_on(Side::Console), "the computer's own lock offers it");
         assert!(!switch_on(Side::Remote));
     }
 
@@ -698,19 +660,13 @@ mod tests {
         assert!(!shown(&h), "the login screen comes next, not the lock");
         crate::lockview::seat_away(&mut h.state, true);
         crate::lockview::seat_away(&mut h.state, false);
-        assert!(
-            shown(&h),
-            "back on the seat, the lock asks for the password"
-        );
+        assert!(shown(&h), "back on the seat, the lock asks for the password");
 
         let (mut h, _theirs) = linked();
         h.state.lock.helpers.switch_wait = std::time::Duration::from_millis(50);
         switch_user(&mut h.state, Origin::Desktop);
         h.run_for(100);
-        assert!(
-            shown(&h),
-            "no login screen came: the lock shows after the wait"
-        );
+        assert!(shown(&h), "no login screen came: the lock shows after the wait");
     }
 
     #[test]
@@ -770,17 +726,11 @@ mod tests {
         let (mut h, _theirs) = linked();
         born(&mut h.state, false);
         assert!(h.state.console_locked());
-        assert!(
-            h.state.lock.seat_away,
-            "the lock starts no reader conversation"
-        );
+        assert!(h.state.lock.seat_away, "the lock starts no reader conversation");
 
         let (mut h, _theirs) = linked();
         born(&mut h.state, true);
-        assert!(
-            !h.state.console_locked(),
-            "a session born on the monitor opens"
-        );
+        assert!(!h.state.console_locked(), "a session born on the monitor opens");
     }
 
     #[test]
@@ -792,10 +742,7 @@ mod tests {
             h.state.console_locked(),
             "a VT switched to before the compositor started shows the lock"
         );
-        assert!(
-            !h.state.lock.seat_away,
-            "on the monitor, the lock starts its reader conversation"
-        );
+        assert!(!h.state.lock.seat_away, "on the monitor, the lock starts its reader conversation");
     }
 
     #[test]
@@ -807,10 +754,7 @@ mod tests {
             calls.try_recv(),
             Ok(crate::power::Call::Hint(crate::power::Hint::Locked(true)))
         );
-        assert_eq!(
-            calls.try_recv(),
-            Ok(crate::power::Call::Hint(crate::power::Hint::Idle(false)))
-        );
+        assert_eq!(calls.try_recv(), Ok(crate::power::Call::Hint(crate::power::Hint::Idle(false))));
         crate::lockview::lock(&mut h.state);
         assert!(calls.try_recv().is_err(), "still locked: nothing new");
     }
@@ -844,10 +788,7 @@ mod tests {
         h.dispatch();
         assert!(!connected(&h.state), "the daemon went");
         crate::backend::pause_session(&mut h.state);
-        assert!(
-            h.state.console_locked(),
-            "under reprise-login the session locks"
-        );
+        assert!(h.state.console_locked(), "under reprise-login the session locks");
     }
 
     #[test]
@@ -911,29 +852,20 @@ mod tests {
         assert!(offers_on(&mut h, State::blue_log_off));
         crate::lockview::lock(&mut h.state);
         let l = h.state.lock.console.as_ref().unwrap();
-        assert!(
-            l.part(reprisekit::logon::Part::SwitchUser).is_some(),
-            "the lock offers it too"
-        );
+        assert!(l.part(reprisekit::logon::Part::SwitchUser).is_some(), "the lock offers it too");
     }
 
     #[test]
     fn a_remote_viewer_is_never_offered_the_display_managers_switch_user() {
         let (mut h, _portal, _lock) = crate::console::tests::in_lock_mode();
         crate::power::report(&mut h.state, crate::power::Report::GreeterSwitch);
-        assert!(
-            !log_off_offers(&mut h),
-            "the remote's Log Off offers Disconnect instead"
-        );
+        assert!(!log_off_offers(&mut h), "the remote's Log Off offers Disconnect instead");
         crate::lockview::lock_remote(&mut h.state);
         let switch_on = |side| {
             let l = h.state.lock.on(side).expect("locked");
             l.part(reprisekit::logon::Part::SwitchUser).is_some()
         };
-        assert!(
-            switch_on(Side::Console),
-            "the computer's own lock offers it"
-        );
+        assert!(switch_on(Side::Console), "the computer's own lock offers it");
         assert!(!switch_on(Side::Remote));
     }
 
@@ -949,10 +881,7 @@ mod tests {
             "the remote's desktop asks for nothing"
         );
         switch_user(&mut h.state, Origin::Console);
-        assert_eq!(
-            crate::power::calls_but_hints(&calls),
-            [Call::SwitchToGreeter]
-        );
+        assert_eq!(crate::power::calls_but_hints(&calls), [Call::SwitchToGreeter]);
     }
 
     #[test]
@@ -973,10 +902,7 @@ mod tests {
         );
         assert!(!shown(&h), "the login screen comes next, not the lock");
         h.run_for(100);
-        assert!(
-            shown(&h),
-            "no login screen came: the lock shows after the wait"
-        );
+        assert!(shown(&h), "no login screen came: the lock shows after the wait");
     }
 
     #[test]
@@ -986,10 +912,7 @@ mod tests {
         hang_up(theirs);
         h.dispatch();
         assert!(!connected(&h.state));
-        assert_eq!(
-            crate::power::calls_but_hints(&calls),
-            [crate::power::Call::State]
-        );
+        assert_eq!(crate::power::calls_but_hints(&calls), [crate::power::Call::State]);
     }
 
     #[test]
@@ -1059,10 +982,7 @@ mod tests {
         let (ours, _theirs) = UnixStream::pair().unwrap();
         install(&mut h.state, LoginLink::from_stream(ours));
         assert!(h.state.console_locked());
-        assert!(
-            !h.state.desktop_locked(),
-            "the connected client keeps its desktop"
-        );
+        assert!(!h.state.desktop_locked(), "the connected client keeps its desktop");
     }
 
     #[test]
@@ -1086,10 +1006,7 @@ mod tests {
         h.dispatch();
         assert!(!connected(&h.state), "the daemon went");
         assert!(h.state.console_locked());
-        assert!(
-            !h.state.desktop_locked(),
-            "the connected client keeps its desktop"
-        );
+        assert!(!h.state.desktop_locked(), "the connected client keeps its desktop");
     }
 
     #[test]
@@ -1109,10 +1026,7 @@ mod tests {
         h.dispatch();
         assert!(!connected(&h.state), "the daemon went");
         crate::power::report(&mut h.state, crate::power::Report::Unlock);
-        assert!(
-            h.state.console_locked(),
-            "no daemon is resuming the session"
-        );
+        assert!(h.state.console_locked(), "no daemon is resuming the session");
 
         let (mut h, _theirs) = linked();
         crate::backend::pause_session(&mut h.state);
@@ -1139,10 +1053,7 @@ mod tests {
 
         let listener = UnixListener::bind(&path).unwrap();
         h.run_for(1000);
-        assert!(
-            !connected(&h.state) || gone.elapsed() >= RETRY,
-            "no call before 2 s"
-        );
+        assert!(!connected(&h.state) || gone.elapsed() >= RETRY, "no call before 2 s");
         h.until("the link calls again", connected);
         assert!(gone.elapsed() >= RETRY, "no call before 2 s");
         let (mut second, _) = listener.accept().unwrap();

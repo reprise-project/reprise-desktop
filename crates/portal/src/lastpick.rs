@@ -7,17 +7,11 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 fn path() -> PathBuf {
-    reprisexdg::state_home()
-        .unwrap_or_default()
-        .join("reprise-portal")
-        .join("lastpick.toml")
+    reprisexdg::state_home().unwrap_or_default().join("reprise-portal").join("lastpick.toml")
 }
 
 fn read(p: &Path) -> BTreeMap<String, String> {
-    std::fs::read_to_string(p)
-        .ok()
-        .and_then(|t| toml::from_str(&t).ok())
-        .unwrap_or_default()
+    std::fs::read_to_string(p).ok().and_then(|t| toml::from_str(&t).ok()).unwrap_or_default()
 }
 
 pub fn encode(t: &Target) -> String {
@@ -31,8 +25,7 @@ pub fn decode(s: &str) -> Option<Target> {
     if let Some(n) = s.strip_prefix("output:") {
         return Some(Target::Output(n.to_string()));
     }
-    s.strip_prefix("toplevel:")
-        .map(|i| Target::Toplevel(i.to_string()))
+    s.strip_prefix("toplevel:").map(|i| Target::Toplevel(i.to_string()))
 }
 
 pub fn load(app_id: &str) -> Option<Target> {
@@ -69,10 +62,7 @@ mod tests {
 
     #[test]
     fn targets_round_trip() {
-        for t in [
-            Target::Output("Virtual-1".into()),
-            Target::Toplevel("abc:1".into()),
-        ] {
+        for t in [Target::Output("Virtual-1".into()), Target::Toplevel("abc:1".into())] {
             assert_eq!(decode(&encode(&t)), Some(t));
         }
         assert_eq!(decode("junk"), None);

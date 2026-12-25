@@ -43,12 +43,7 @@ type Seen = (u64, u64, Duration);
 impl Pdf {
     #[cfg(test)]
     pub fn at(path: impl Into<PathBuf>) -> Pdf {
-        Pdf {
-            path: path.into(),
-            dev: 0,
-            ino: 0,
-            modified: Duration::ZERO,
-        }
+        Pdf { path: path.into(), dev: 0, ino: 0, modified: Duration::ZERO }
     }
 
     fn seen(&self) -> Seen {
@@ -121,10 +116,7 @@ pub struct Config {
 
 impl Default for Config {
     fn default() -> Config {
-        Config {
-            out: DEFAULT_OUT.into(),
-            extension: DEFAULT_EXTENSION.into(),
-        }
+        Config { out: DEFAULT_OUT.into(), extension: DEFAULT_EXTENSION.into() }
     }
 }
 
@@ -177,12 +169,7 @@ impl Config {
                 let m = std::fs::symlink_metadata(e.path()).ok()?;
                 let modified = m.modified().ok()?.duration_since(UNIX_EPOCH).ok()?;
                 let secs = modified.as_secs() as i64;
-                let pdf = Pdf {
-                    path: e.path(),
-                    dev: m.dev(),
-                    ino: m.ino(),
-                    modified,
-                };
+                let pdf = Pdf { path: e.path(), dev: m.dev(), ino: m.ino(), modified };
                 (m.is_file()
                     && m.uid() == uid
                     && (from..=to).contains(&secs)
@@ -279,10 +266,7 @@ fn find(job: &Lookup, named: &HashSet<Seen>) -> Option<Written> {
     let config = match std::fs::read_to_string(&conf) {
         Ok(text) => Config::parse(&text),
         Err(e) => {
-            log::info!(
-                "{}: {e}; taking cups-pdf's default output folder",
-                conf.display()
-            );
+            log::info!("{}: {e}; taking cups-pdf's default output folder", conf.display());
             Config::default()
         }
     };
@@ -298,20 +282,12 @@ fn find(job: &Lookup, named: &HashSet<Seen>) -> Option<Written> {
         }
     };
     if !kept(&meta, uid) {
-        log::info!(
-            "{}: others may write there; naming no file",
-            folder.display()
-        );
+        log::info!("{}: others may write there; naming no file", folder.display());
         return Some(Written { folder, file: None });
     }
-    let now = std::time::SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs() as i64);
-    let to = if job.completed > 0 {
-        job.completed
-    } else {
-        now
-    };
+    let now =
+        std::time::SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64);
+    let to = if job.completed > 0 { job.completed } else { now };
     let file = config.written_in(&folder, uid, job.created, to, named);
     Some(Written { folder, file })
 }
@@ -325,18 +301,9 @@ mod tests {
     #[test]
     fn a_cups_pdf_queue_reads_its_instance_config_else_the_shared_one() {
         let conf = |u| config_file(u).map(|p| p.display().to_string());
-        assert_eq!(
-            conf("cups-pdf:/").as_deref(),
-            Some("/etc/cups/cups-pdf.conf")
-        );
-        assert_eq!(
-            conf("cups-pdf:").as_deref(),
-            Some("/etc/cups/cups-pdf.conf")
-        );
-        assert_eq!(
-            conf("cups-pdf:/work").as_deref(),
-            Some("/etc/cups/cups-pdf-work.conf")
-        );
+        assert_eq!(conf("cups-pdf:/").as_deref(), Some("/etc/cups/cups-pdf.conf"));
+        assert_eq!(conf("cups-pdf:").as_deref(), Some("/etc/cups/cups-pdf.conf"));
+        assert_eq!(conf("cups-pdf:/work").as_deref(), Some("/etc/cups/cups-pdf-work.conf"));
         assert_eq!(conf("ipp://host/printers/a"), None);
         assert_eq!(conf("usb://HP/LaserJet"), None);
     }
@@ -354,10 +321,7 @@ mod tests {
     #[test]
     fn the_folder_fills_in_home_and_user() {
         let home = Path::new("/home/ann");
-        assert_eq!(
-            Config::default().folder(home, "ann"),
-            PathBuf::from("/var/spool/cups-pdf/ann")
-        );
+        assert_eq!(Config::default().folder(home, "ann"), PathBuf::from("/var/spool/cups-pdf/ann"));
         let c = Config::parse("Out ${HOME}/PDF/${USER}\n");
         assert_eq!(c.folder(home, "ann"), PathBuf::from("/home/ann/PDF/ann"));
     }
@@ -398,14 +362,8 @@ mod tests {
         touch(dir.path(), "later.pdf", 2_100);
         let named_first =
             HashSet::from([found(dir.path(), &c, 2_000, 2_010, &none).unwrap().seen()]);
-        assert_eq!(
-            found_path(dir.path(), &c, 2_000, 2_010, &none),
-            Some(first.clone())
-        );
-        assert_eq!(
-            found_path(dir.path(), &c, 2_000, 2_010, &named_first),
-            Some(second.clone())
-        );
+        assert_eq!(found_path(dir.path(), &c, 2_000, 2_010, &none), Some(first.clone()));
+        assert_eq!(found_path(dir.path(), &c, 2_000, 2_010, &named_first), Some(second.clone()));
         assert_eq!(
             found_path(dir.path(), &c, 2_002, 2_009, &none),
             None,
@@ -414,11 +372,7 @@ mod tests {
         assert_eq!(found_path(dir.path(), &c, 3_000, 3_010, &none), None);
         assert_eq!(c.written_in(dir.path(), uid + 1, 2_000, 2_010, &none), None);
         let ps = Config::parse("OutExtension ps\n");
-        assert!(
-            found_path(dir.path(), &ps, 2_000, 2_011, &none)
-                .unwrap()
-                .ends_with("notes.ps")
-        );
+        assert!(found_path(dir.path(), &ps, 2_000, 2_011, &none).unwrap().ends_with("notes.ps"));
     }
 
     #[test]
@@ -432,11 +386,7 @@ mod tests {
             f.set_times(FileTimes::new().set_modified(t)).unwrap();
             path
         };
-        let files = [
-            at("a.pdf", 100),
-            at("b.pdf", 400_000_000),
-            at("c.pdf", 900_000_000),
-        ];
+        let files = [at("a.pdf", 100), at("b.pdf", 400_000_000), at("c.pdf", 900_000_000)];
         let mut named = HashSet::new();
         for (job, file) in files.iter().enumerate() {
             let got = found(dir.path(), &c, 5_000, 5_000, &named).unwrap();
@@ -471,9 +421,8 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let uid = std::fs::metadata(dir.path()).unwrap().uid();
         let path = touch(dir.path(), "a.pdf", 2_000);
-        let pdf = Config::default()
-            .written_in(dir.path(), uid, 2_000, 2_000, &HashSet::new())
-            .unwrap();
+        let pdf =
+            Config::default().written_in(dir.path(), uid, 2_000, 2_000, &HashSet::new()).unwrap();
         assert!(pdf.unchanged(uid));
         assert!(!pdf.unchanged(uid + 1));
         let other = touch(dir.path(), "b.pdf", 2_000);
@@ -493,18 +442,11 @@ mod tests {
             folder: dir.path().into(),
             file: Config::default().written_in(dir.path(), uid, 2_000, 2_000, &HashSet::new()),
         };
-        assert_eq!(
-            w.opening(Button::OpenFolder, uid),
-            reprisefs::props::shown_in_folder(&path)
-        );
+        assert_eq!(w.opening(Button::OpenFolder, uid), reprisefs::props::shown_in_folder(&path));
         std::fs::remove_file(&path).unwrap();
         let folder = reprisefs::apps::open_folder_argv(dir.path());
         assert_eq!(w.opening(Button::OpenFolder, uid).argv, folder);
-        assert_eq!(
-            w.opening(Button::Open, uid).argv,
-            folder,
-            "a PDF gone since"
-        );
+        assert_eq!(w.opening(Button::Open, uid).argv, folder, "a PDF gone since");
     }
 
     #[test]
@@ -526,14 +468,8 @@ mod tests {
 
     #[test]
     fn a_found_file_offers_open_and_its_folder_else_the_folder_alone() {
-        let w = |file: Option<&str>| Written {
-            folder: "/f".into(),
-            file: file.map(Pdf::at),
-        };
-        assert_eq!(
-            w(Some("/f/a.pdf")).buttons(),
-            [Button::Open, Button::OpenFolder]
-        );
+        let w = |file: Option<&str>| Written { folder: "/f".into(), file: file.map(Pdf::at) };
+        assert_eq!(w(Some("/f/a.pdf")).buttons(), [Button::Open, Button::OpenFolder]);
         assert_eq!(w(None).buttons(), [Button::OpenFolder]);
     }
 }

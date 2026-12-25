@@ -123,10 +123,7 @@ pub struct Scanout<C> {
 
 impl<C: Frames> Scanout<C> {
     pub fn new(compositor: C) -> Self {
-        Scanout {
-            compositor,
-            pending: false,
-        }
+        Scanout { compositor, pending: false }
     }
 
     /// Fails while the last frame waits for its vblank.
@@ -165,11 +162,7 @@ impl<C: Frames> Scanout<C> {
 }
 
 fn off_main() {
-    debug_assert_ne!(
-        std::thread::current().name(),
-        Some("main"),
-        "main committed a frame"
-    );
+    debug_assert_ne!(std::thread::current().name(), Some("main"), "main committed a frame");
 }
 
 impl<C> Deref for Scanout<C> {
@@ -207,10 +200,7 @@ impl Delay {
             Some("modeset") => true,
             Some(_) => return None,
         };
-        parts.next().is_none().then_some(Delay {
-            wait: Duration::from_millis(ms),
-            modeset_only,
-        })
+        parts.next().is_none().then_some(Delay { wait: Duration::from_millis(ms), modeset_only })
     }
 
     fn applies(&self, kind: Kind) -> bool {
@@ -241,9 +231,8 @@ impl<P: Send + 'static> Thread<P> {
     {
         let (jobs, queue) = mpsc::channel::<Job<P>>();
         let connector = name.to_owned();
-        let handle = std::thread::Builder::new()
-            .name(format!("commit-{name}"))
-            .spawn(move || {
+        let handle =
+            std::thread::Builder::new().name(format!("commit-{name}")).spawn(move || {
                 let mut committer = committer;
                 while let Ok(Job::Run(kind, payload)) = queue.recv() {
                     let delayed = delay.filter(|d| d.applies(kind));
@@ -261,13 +250,8 @@ impl<P: Send + 'static> Thread<P> {
                             "{connector}: delayed commit {kind:?} ends after {ms} ms, ok {ok}"
                         );
                     }
-                    let done = Done {
-                        kind,
-                        result,
-                        started,
-                        ended: Instant::now(),
-                        on_main: false,
-                    };
+                    let done =
+                        Done { kind, result, started, ended: Instant::now(), on_main: false };
                     if replies.send((id, Reply::Done(done))).is_err() {
                         break;
                     }
@@ -275,12 +259,7 @@ impl<P: Send + 'static> Thread<P> {
                 drop(committer);
                 let _ = replies.send((id, Reply::Exited));
             })?;
-        Ok(Thread {
-            jobs,
-            handle: Some(handle),
-            delay,
-            main_slow: false,
-        })
+        Ok(Thread { jobs, handle: Some(handle), delay, main_slow: false })
     }
 
     /// False when the thread is gone.
@@ -330,13 +309,7 @@ pub fn commit_here<C: Frames, M, O: Default>(
     let started = Instant::now();
     track.sent(kind, started);
     let result = scanout.queue_cursor_frame().map(|()| O::default());
-    Done {
-        kind,
-        result,
-        started,
-        ended: Instant::now(),
-        on_main: true,
-    }
+    Done { kind, result, started, ended: Instant::now(), on_main: true }
 }
 
 /// Waits for `threads` for `deadline` in total and returns how many still run.
@@ -368,15 +341,9 @@ pub fn tail(times: &[Times]) -> Times {
     let p99 = |f: fn(&Times) -> Duration| {
         let mut v: Vec<Duration> = times.iter().map(f).collect();
         v.sort_unstable();
-        v.get((v.len() * 99).div_ceil(100).saturating_sub(1))
-            .copied()
-            .unwrap_or_default()
+        v.get((v.len() * 99).div_ceil(100).saturating_sub(1)).copied().unwrap_or_default()
     };
-    Times {
-        to_thread: p99(|t| t.to_thread),
-        ioctl: p99(|t| t.ioctl),
-        to_main: p99(|t| t.to_main),
-    }
+    Times { to_thread: p99(|t| t.to_thread), ioctl: p99(|t| t.ioctl), to_main: p99(|t| t.to_main) }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -522,11 +489,7 @@ impl<M> Track<M> {
         if vblank.is_some() {
             self.phase = Phase::Idle;
         }
-        After {
-            off: std::mem::take(&mut self.off),
-            vblank,
-            backoff,
-        }
+        After { off: std::mem::take(&mut self.off), vblank, backoff }
     }
 
     /// None when it waits for the `Done`.
@@ -637,11 +600,7 @@ mod tests {
         assert!(t.power_off(), "no job out while flipping");
         t.sent(Kind::Clear, Instant::now());
         assert_eq!(t.vblank(7), None);
-        assert_eq!(
-            t.done(false, Instant::now()).vblank,
-            Some(7),
-            "even when the clear failed"
-        );
+        assert_eq!(t.done(false, Instant::now()).vblank, Some(7), "even when the clear failed");
         assert!(t.idle());
         t.sent(Kind::Clear, Instant::now());
         t.done(true, Instant::now());
@@ -654,23 +613,9 @@ mod tests {
         assert!(!t.reset(), "not while the thread has the compositor");
         assert!(!t.power_off());
         let after = t.done(true, Instant::now());
-        assert_eq!(
-            after,
-            After {
-                off: true,
-                vblank: None,
-                backoff: None
-            }
-        );
+        assert_eq!(after, After { off: true, vblank: None, backoff: None });
         assert!(t.idle(), "a flip from before the reset is not waited for");
-        assert_eq!(
-            t.done(true, Instant::now()),
-            After {
-                off: false,
-                vblank: None,
-                backoff: None
-            }
-        );
+        assert_eq!(t.done(true, Instant::now()), After { off: false, vblank: None, backoff: None });
     }
 
     #[test]
@@ -747,10 +692,7 @@ mod tests {
         s.queue_frame().unwrap();
         t.done(true, Instant::now());
         assert!(t.idle(), "its flip is forgotten");
-        assert!(
-            s.queue_frame().is_err(),
-            "the compositor still waits for it"
-        );
+        assert!(s.queue_frame().is_err(), "the compositor still waits for it");
         s.frame_submitted().unwrap();
         t.sent(MODESET, Instant::now());
         s.queue_frame().unwrap();
@@ -789,10 +731,7 @@ mod tests {
         assert!(t.stalled());
         t.done(true, t0 + secs(6.0));
         assert!(!t.stalled(), "the Done ends it");
-        assert!(
-            !t.stall(t0 + secs(7.0)),
-            "a flip just queued is not stalled"
-        );
+        assert!(!t.stall(t0 + secs(7.0)), "a flip just queued is not stalled");
         assert!(t.stall(t0 + secs(8.1)), "a flip 2 s without its vblank is");
         t.vblank(7);
         assert!(!t.stalled());
@@ -803,10 +742,7 @@ mod tests {
         let t0 = Instant::now();
         let idle = Track::<u32>::default();
         assert!(quiet([&idle], false, t0));
-        assert!(
-            !quiet([&idle], true, t0),
-            "a thread dropping its compositor"
-        );
+        assert!(!quiet([&idle], true, t0), "a thread dropping its compositor");
         for kind in [MODESET, Kind::Clear, Kind::Gamma, Kind::Retrain] {
             let mut t = Track::<u32>::default();
             t.sent(kind, t0);
@@ -816,14 +752,8 @@ mod tests {
         }
         let mut flip = Track::<u32>::default();
         flip.sent(FLIP, t0);
-        assert!(
-            quiet([&flip], false, t0 + secs(1.0)),
-            "a page flip in the ioctl"
-        );
-        assert!(
-            !quiet([&flip], false, t0 + secs(2.5)),
-            "a page flip 2 s in the ioctl"
-        );
+        assert!(quiet([&flip], false, t0 + secs(1.0)), "a page flip in the ioctl");
+        assert!(!quiet([&flip], false, t0 + secs(2.5)), "a page flip 2 s in the ioctl");
         flip.done(true, t0);
         for (at, want) in [(1.9, true), (2.1, false), (10.9, false), (11.1, true)] {
             assert_eq!(
@@ -852,10 +782,7 @@ mod tests {
         assert!(modeset.stall(t0 + secs(5.1)), "its flip lost a vblank");
         assert!(held(&idle, &modeset, 5.1), "a stalled flip holds it too");
         assert!(held(&modeset, &idle, 14.1));
-        assert!(
-            !held(&idle, &modeset, 14.1),
-            "a lost flip no longer holds the others"
-        );
+        assert!(!held(&idle, &modeset, 14.1), "a lost flip no longer holds the others");
     }
 
     #[test]
@@ -869,14 +796,7 @@ mod tests {
         assert!(device.stall(t0 + secs(2.1)));
         assert!(held(&output, &[&output, &device], false, t0 + secs(2.1)));
         let after = device.done(true, t0 + secs(3.0));
-        assert_eq!(
-            after,
-            After {
-                off: false,
-                vblank: None,
-                backoff: None
-            }
-        );
+        assert_eq!(after, After { off: false, vblank: None, backoff: None });
         assert!(device.idle(), "a reset leaves no flip waiting");
         assert!(quiet([&output, &device], false, t0 + secs(3.0)));
     }
@@ -913,13 +833,7 @@ mod tests {
     #[test]
     fn only_a_page_flip_is_nonblocking() {
         assert!(!FLIP.blocking());
-        for k in [
-            MODESET,
-            Kind::Clear,
-            Kind::Gamma,
-            Kind::Retrain,
-            Kind::Reset,
-        ] {
+        for k in [MODESET, Kind::Clear, Kind::Gamma, Kind::Retrain, Kind::Reset] {
             assert!(k.blocking(), "{k:?}");
         }
     }
@@ -929,17 +843,11 @@ mod tests {
         let d = |v| Delay::parse(v, "HDMI-A-1");
         assert_eq!(
             d("HDMI-A-1:1500"),
-            Some(Delay {
-                wait: Duration::from_millis(1500),
-                modeset_only: false
-            })
+            Some(Delay { wait: Duration::from_millis(1500), modeset_only: false })
         );
         assert_eq!(
             d("HDMI-A-1:20:modeset"),
-            Some(Delay {
-                wait: Duration::from_millis(20),
-                modeset_only: true
-            })
+            Some(Delay { wait: Duration::from_millis(20), modeset_only: true })
         );
         for other in [
             "HDMI-A-2:1500",
@@ -967,13 +875,7 @@ mod tests {
         );
         assert!(main_commits(FLIP, d("HDMI-A-1:20:modeset"), true));
         assert!(!main_commits(FLIP, d("HDMI-A-1:20"), true));
-        for kind in [
-            MODESET,
-            Kind::Clear,
-            Kind::Gamma,
-            Kind::Retrain,
-            Kind::Reset,
-        ] {
+        for kind in [MODESET, Kind::Clear, Kind::Gamma, Kind::Retrain, Kind::Reset] {
             assert!(!main_commits(kind, None, true), "{kind:?}");
         }
     }
@@ -988,10 +890,7 @@ mod tests {
         assert!(!t.main_commits(FLIP, true));
         assert!(!t.main_took(Duration::from_secs(1)), "it is reported once");
         assert!(!t.main_took(Duration::ZERO));
-        assert!(
-            !t.main_commits(FLIP, true),
-            "for as long as the thread runs"
-        );
+        assert!(!t.main_commits(FLIP, true), "for as long as the thread runs");
     }
 
     #[test]
@@ -1019,20 +918,9 @@ mod tests {
     fn the_tail_is_the_99th_percentile() {
         let us = Duration::from_micros;
         let times: Vec<_> = (1..=200)
-            .map(|i| Times {
-                to_thread: us(i),
-                ioctl: us(1000 + i),
-                to_main: us(401 - i),
-            })
+            .map(|i| Times { to_thread: us(i), ioctl: us(1000 + i), to_main: us(401 - i) })
             .collect();
-        assert_eq!(
-            tail(&times),
-            Times {
-                to_thread: us(198),
-                ioctl: us(1198),
-                to_main: us(398)
-            }
-        );
+        assert_eq!(tail(&times), Times { to_thread: us(198), ioctl: us(1198), to_main: us(398) });
         assert_eq!(tail(&[]), Times::default());
     }
 
@@ -1089,18 +977,12 @@ mod tests {
             })
             .unwrap();
         ev.handle()
-            .insert_source(
-                Timer::from_duration(Duration::from_millis(2)),
-                |_, _, data| {
-                    data.ticks += 1;
-                    TimeoutAction::ToDuration(Duration::from_millis(2))
-                },
-            )
+            .insert_source(Timer::from_duration(Duration::from_millis(2)), |_, _, data| {
+                data.ticks += 1;
+                TimeoutAction::ToDuration(Duration::from_millis(2))
+            })
             .unwrap();
-        let mut data = Loop {
-            resend: Some(to_quick),
-            ..Loop::default()
-        };
+        let mut data = Loop { resend: Some(to_quick), ..Loop::default() };
         assert!(stuck.send(Job::Run(MODESET, ())));
         assert!(quick.send(Job::Run(FLIP, ())));
         let end = Instant::now() + Duration::from_secs(10);
@@ -1162,10 +1044,7 @@ mod tests {
         assert_eq!(dropped_on.recv().unwrap(), worker);
         let mut got = Vec::new();
         ev.dispatch(Duration::from_millis(50), &mut got).unwrap();
-        assert!(
-            matches!(got.as_slice(), [Reply::Done(_), Reply::Exited]),
-            "{got:?}"
-        );
+        assert!(matches!(got.as_slice(), [Reply::Done(_), Reply::Exited]), "{got:?}");
     }
 
     #[test]
@@ -1185,10 +1064,7 @@ mod tests {
         let start = Instant::now();
         assert_eq!(join_until(handles, Duration::from_millis(100)), 1);
         let took = start.elapsed();
-        assert!(
-            took >= Duration::from_millis(100) && took < Duration::from_secs(2),
-            "{took:?}"
-        );
+        assert!(took >= Duration::from_millis(100) && took < Duration::from_secs(2), "{took:?}");
         release.send(()).unwrap();
     }
 }

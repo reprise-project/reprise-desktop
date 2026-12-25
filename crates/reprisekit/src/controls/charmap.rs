@@ -41,11 +41,7 @@ pub fn blocks_of(chars: &[char]) -> Vec<Block> {
             continue;
         }
         if let Some(b) = unicode_blocks::find_unicode_block(c) {
-            out.push(Block {
-                name: b.name(),
-                start: b.start(),
-                end: b.end(),
-            });
+            out.push(Block { name: b.name(), start: b.start(), end: b.end() });
         }
     }
     out
@@ -77,18 +73,9 @@ impl Search {
             (Some(q), None) => Some(q),
             _ => None,
         };
-        let hex = query
-            .strip_prefix("U+")
-            .or_else(|| query.strip_prefix("u+"))
-            .unwrap_or(query);
-        let code = (hex.len() >= 2)
-            .then(|| u32::from_str_radix(hex, 16).ok())
-            .flatten();
-        let words = query
-            .to_uppercase()
-            .split_whitespace()
-            .map(str::to_owned)
-            .collect();
+        let hex = query.strip_prefix("U+").or_else(|| query.strip_prefix("u+")).unwrap_or(query);
+        let code = (hex.len() >= 2).then(|| u32::from_str_radix(hex, 16).ok()).flatten();
+        let words = query.to_uppercase().split_whitespace().map(str::to_owned).collect();
         Search { one, code, words }
     }
 
@@ -326,15 +313,7 @@ impl Layout {
     }
 
     pub fn bar_parts(&self, map: &CharMap, thumb_min: i32) -> ScrollParts {
-        scrollbar_parts(
-            self.bar,
-            1,
-            map.top,
-            self.rows,
-            map.rows(),
-            false,
-            thumb_min,
-        )
+        scrollbar_parts(self.bar, 1, map.top, self.rows, map.rows(), false, thumb_min)
     }
 }
 
@@ -346,12 +325,7 @@ pub enum Hit {
 
 pub fn hit(map: &CharMap, lay: &Layout, cm: &ControlMetrics, x: i32, y: i32) -> Option<Hit> {
     if lay.bar.contains(x, y) {
-        return Some(Hit::Bar(bar_hit(
-            &lay.bar_parts(map, cm.thumb_min),
-            x,
-            y,
-            false,
-        )));
+        return Some(Hit::Bar(bar_hit(&lay.bar_parts(map, cm.thumb_min), x, y, false)));
     }
     if !lay.cells.contains(x, y) {
         return None;
@@ -399,20 +373,9 @@ pub fn draw(
             let inside = Rect::new(r.x, r.y, r.width - s, r.height - s);
             let picked = map.selected == Some(i);
             if picked {
-                c.fill_rect(
-                    inside,
-                    if focused {
-                        p.cs.hilight
-                    } else {
-                        p.cs.button_face
-                    },
-                );
+                c.fill_rect(inside, if focused { p.cs.hilight } else { p.cs.button_face });
             }
-            let ink = if picked && focused {
-                p.cs.hilight_text
-            } else {
-                p.cs.window_text
-            };
+            let ink = if picked && focused { p.cs.hilight_text } else { p.cs.window_text };
             glyphs.draw(c, inside, &ch.to_string(), false, ink, Align::Center, px);
             if picked && focused {
                 draw_focus_ring(c, p, inside, p.cs.hilight_text);
@@ -428,15 +391,7 @@ pub fn draw_preview(c: &mut Canvas, glyphs: &TextRenderer, p: &Paint, r: Rect, c
     draw_field_frame(c, p, r, p.cs.window);
     if let Some(ch) = ch {
         let px = (r.height * 2 / 3).max(1) as u32;
-        glyphs.draw(
-            c,
-            r,
-            &ch.to_string(),
-            false,
-            p.cs.window_text,
-            Align::Center,
-            px,
-        );
+        glyphs.draw(c, r, &ch.to_string(), false, p.cs.window_text, Align::Center, px);
     }
 }
 

@@ -137,11 +137,7 @@ impl Scan {
         };
         s.start(Phase::Looking, move |b, out, _| {
             let found = (b.list)();
-            let first = found
-                .as_ref()
-                .ok()
-                .and_then(|d| d.first())
-                .map(|d| d.name.clone());
+            let first = found.as_ref().ok().and_then(|d| d.first()).map(|d| d.name.clone());
             out.send(Landed::Devices(found, (b.cameras)()));
             if let Some(name) = first {
                 out.send(Landed::Caps((b.caps)(&name)));
@@ -157,10 +153,7 @@ impl Scan {
     ) {
         let (tx, rx) = mpsc::channel();
         let cancel = Arc::new(AtomicBool::new(false));
-        let out = Out {
-            tx,
-            waker: self.waker.clone(),
-        };
+        let out = Out { tx, waker: self.waker.clone() };
         let (b, stop) = (self.backend, cancel.clone());
         std::thread::spawn(move || {
             run(b, &out, &stop);
@@ -209,11 +202,7 @@ impl Scan {
     }
 
     pub fn run(&mut self, req: Request, preview: bool) {
-        let phase = if preview {
-            Phase::Previewing
-        } else {
-            Phase::Scanning
-        };
+        let phase = if preview { Phase::Previewing } else { Phase::Scanning };
         self.start(phase, move |b, out, cancel| {
             let cap = Budget::viewer().file as usize;
             let bytes = (b.scan)(&req, cap, cancel).map_err(|e| worded(&e));
@@ -296,12 +285,7 @@ impl Scan {
         let dpis = self.caps.resolutions.offered();
         let rows: Vec<String> = dpis.iter().map(|&d| tr!("scan-dpi", dpi = d)).collect();
         let at = dpis.iter().position(|&d| d >= sane::DEFAULT_DPI);
-        f.set_combo_rows(
-            DPI,
-            &rows,
-            at.unwrap_or(dpis.len().saturating_sub(1)),
-            DROP_ROWS,
-        );
+        f.set_combo_rows(DPI, &rows, at.unwrap_or(dpis.len().saturating_sub(1)), DROP_ROWS);
     }
 
     /// A picked camera greys the scanner's choices and turns Scan into Open....
@@ -309,10 +293,7 @@ impl Scan {
         let camera = self.camera(f).map(|c| c.name.clone());
         let ready = self.phase == Phase::Ready;
         let scanner = ready && camera.is_none() && !self.devices.is_empty();
-        let idle = !matches!(
-            self.phase,
-            Phase::Previewing | Phase::Scanning | Phase::Opening
-        );
+        let idle = !matches!(self.phase, Phase::Previewing | Phase::Scanning | Phase::Opening);
         f.set_enabled(DEVICE, idle && self.devices.len() + self.cameras.len() > 1);
         f.set_enabled(SOURCE, scanner && !self.caps.sources.is_empty());
         f.set_enabled(MODE, scanner && !self.caps.modes.is_empty());
@@ -374,10 +355,8 @@ fn camera_problem(p: &Problem) -> String {
 
 /// White until a preview lands.
 fn blank() -> Canvas {
-    let mut c = Canvas::new(
-        (PICTURE_AT.width - 2 * FRAME) as u32,
-        (PICTURE_AT.height - 2 * FRAME) as u32,
-    );
+    let mut c =
+        Canvas::new((PICTURE_AT.width - 2 * FRAME) as u32, (PICTURE_AT.height - 2 * FRAME) as u32);
     c.fill_rect(c.bounds(), reprisekit::theme::Color::rgb(0xFF, 0xFF, 0xFF));
     c
 }
@@ -387,10 +366,7 @@ fn fitted(pic: &Canvas) -> Canvas {
     let mut out = blank();
     let (w, h) = reprisekit::raster::fit_size(pic.width, pic.height, (out.width, out.height));
     let small = pic.resample_box(w.max(1), h.max(1));
-    let (x, y) = (
-        (out.width - small.width) / 2,
-        (out.height - small.height) / 2,
-    );
+    let (x, y) = ((out.width - small.width) / 2, (out.height - small.height) / 2);
     out.blit_over(x as i32, y as i32, &small);
     out
 }
@@ -399,29 +375,14 @@ pub fn form() -> Form {
     let combo = |id, y| {
         let mut c = Combo::new(&[], 0, DROP_ROWS);
         c.elide = true;
-        Item::new(
-            id,
-            Rect::new(COMBO_X, y, COMBO_W, COMBO_H),
-            Control::Combo(c),
-        )
-        .enabled(false)
+        Item::new(id, Rect::new(COMBO_X, y, COMBO_W, COMBO_H), Control::Combo(c)).enabled(false)
     };
     let (w, h) = CLIENT;
     let button = |id, i: i32, label: &str, default| {
         let x = w - 8 - BUTTON_W - i * (BUTTON_W + 6);
-        Item::button(
-            id,
-            Rect::new(x, h - 8 - BUTTON_H, BUTTON_W, BUTTON_H),
-            label,
-            false,
-            default,
-        )
+        Item::button(id, Rect::new(x, h - 8 - BUTTON_H, BUTTON_W, BUTTON_H), label, false, default)
     };
-    let picture = Control::Picture {
-        canvas: Some(blank()),
-        frame: FRAME,
-        sharp: None,
-    };
+    let picture = Control::Picture { canvas: Some(blank()), frame: FRAME, sharp: None };
     Form::new(vec![
         Item::label_at("device-label", 10, 14, 80, &tr!("scan-scanner")),
         combo(DEVICE, 10),
@@ -431,11 +392,7 @@ pub fn form() -> Form {
         combo(MODE, 70),
         Item::label_at("dpi-label", 10, 104, 80, &tr!("scan-resolution")),
         combo(DPI, 100),
-        Item::new(
-            NOTE,
-            Rect::new(10, 136, 252, 58),
-            Control::Lines(Vec::new()),
-        ),
+        Item::new(NOTE, Rect::new(10, 136, 252, 58), Control::Lines(Vec::new())),
         Item::new(PICTURE, PICTURE_AT, picture),
         button(PREVIEW, 2, &tr!("scan-preview"), false),
         button(SCAN, 1, &tr!("scan-scan"), true),
@@ -482,9 +439,8 @@ impl Paint {
             }
             Some(form::Event::Pressed(PREVIEW)) => {
                 let dpi = scan.caps.resolutions.preview();
-                if let Some(req) = (scan.phase == Phase::Ready)
-                    .then(|| scan.request(f, dpi))
-                    .flatten()
+                if let Some(req) =
+                    (scan.phase == Phase::Ready).then(|| scan.request(f, dpi)).flatten()
                 {
                     scan.run(req, true);
                 }
@@ -497,9 +453,8 @@ impl Paint {
                 Reply::redraw()
             }
             Some(form::Event::Default | form::Event::Pressed(SCAN)) => {
-                if let Some(req) = (scan.phase == Phase::Ready)
-                    .then(|| scan.request(f, None))
-                    .flatten()
+                if let Some(req) =
+                    (scan.phase == Phase::Ready).then(|| scan.request(f, None)).flatten()
                 {
                     scan.run(req, false);
                 }
@@ -551,20 +506,13 @@ mod tests {
     }
 
     fn two() -> Result<Vec<Device>, Error> {
-        Ok(vec![
-            device("acme:0", "Flat 100"),
-            device("acme:1", "Feeder 200"),
-        ])
+        Ok(vec![device("acme:0", "Flat 100"), device("acme:1", "Feeder 200")])
     }
 
     fn caps(name: &str) -> Result<Caps, Error> {
         let feeder = name == "acme:1";
         Ok(Caps {
-            sources: if feeder {
-                vec!["ADF".into()]
-            } else {
-                vec!["Flatbed".into(), "ADF".into()]
-            },
+            sources: if feeder { vec!["ADF".into()] } else { vec!["Flatbed".into(), "ADF".into()] },
             modes: vec![(Mode::Grey, "Gray".into()), (Mode::Colour, "Color".into())],
             resolutions: Resolutions::List(vec![75, 150, 300]),
         })
@@ -590,13 +538,8 @@ mod tests {
         Err(Error::Missing)
     }
 
-    const FAKE: Backend = Backend {
-        list: two,
-        caps,
-        scan: red,
-        cameras: no_cameras,
-        mount: no_mount,
-    };
+    const FAKE: Backend =
+        Backend { list: two, caps, scan: red, cameras: no_cameras, mount: no_mount };
 
     const CAMERA_URI: &str = "gphoto2://%5Busb%3A001%2C004%5D/";
 
@@ -733,10 +676,7 @@ mod tests {
         assert!(p.dialog.is_none() && p.scan.is_none(), "the dialog closes");
         assert_eq!((p.doc.img.w, p.doc.img.h), (6, 4));
         assert_eq!(p.doc.img.get(0, 0), Some(0xFFFF_0000));
-        assert!(
-            p.doc.dirty && p.path.is_none(),
-            "an unsaved Untitled picture"
-        );
+        assert!(p.doc.dirty && p.path.is_none(), "an unsaved Untitled picture");
     }
 
     #[test]
@@ -761,10 +701,9 @@ mod tests {
             Ok(Vec::new())
         }
         let mut ctx = test_ctx();
-        for (list, note) in [
-            (none as fn() -> _, tr!("scan-none-found")),
-            (missing, tr!("scan-missing")),
-        ] {
+        for (list, note) in
+            [(none as fn() -> _, tr!("scan-none-found")), (missing, tr!("scan-missing"))]
+        {
             let p = opened(Backend { list, ..FAKE }, &mut ctx);
             let f = form(&p);
             assert!(!enabled(f, SCAN) && !enabled(f, PREVIEW) && !enabled(f, DEVICE));
@@ -778,10 +717,7 @@ mod tests {
     #[test]
     fn a_camera_follows_the_scanners_and_turns_scan_into_open() {
         let mut ctx = test_ctx();
-        let backend = Backend {
-            cameras: a_camera,
-            ..FAKE
-        };
+        let backend = Backend { cameras: a_camera, ..FAKE };
         let mut p = opened(backend, &mut ctx);
         let (scan, Some((_, f))) = (p.scan.as_mut().unwrap(), p.dialog.as_mut()) else {
             unreachable!()
@@ -805,12 +741,7 @@ mod tests {
     #[test]
     fn without_scanimage_the_camera_is_listed_and_opens_in_open_s_dialog() {
         let mut ctx = test_ctx();
-        let backend = Backend {
-            list: missing,
-            cameras: a_camera,
-            mount: mounted,
-            ..FAKE
-        };
+        let backend = Backend { list: missing, cameras: a_camera, mount: mounted, ..FAKE };
         let mut p = opened(backend, &mut ctx);
         let f = form(&p);
         assert_eq!(rows(f), ["PowerShot"]);
@@ -829,11 +760,7 @@ mod tests {
     #[test]
     fn a_camera_that_does_not_mount_says_so_and_stays_picked() {
         let mut ctx = test_ctx();
-        let backend = Backend {
-            list: missing,
-            cameras: a_camera,
-            ..FAKE
-        };
+        let backend = Backend { list: missing, cameras: a_camera, ..FAKE };
         let mut p = opened(backend, &mut ctx);
         p.event(DIALOG, key(keysym::RETURN, false), &mut ctx);
         land(&mut p, &mut ctx);
@@ -845,13 +772,9 @@ mod tests {
 
     #[test]
     fn a_camera_problem_says_what_is_missing() {
-        let worded = [
-            Problem::NoGio,
-            Problem::NoAnswer,
-            Problem::NoFolder,
-            Problem::Other("busy".into()),
-        ]
-        .map(|p| camera_problem(&p));
+        let worded =
+            [Problem::NoGio, Problem::NoAnswer, Problem::NoFolder, Problem::Other("busy".into())]
+                .map(|p| camera_problem(&p));
         assert_eq!(worded[0], tr!("scan-camera-no-gio"));
         assert_eq!(worded[1], tr!("scan-camera-no-answer"));
         assert_eq!(worded[2], tr!("scan-camera-failed"));
@@ -869,15 +792,7 @@ mod tests {
         let mut ctx = test_ctx();
         let mut p = opened(Backend { scan: hang, ..FAKE }, &mut ctx);
         p.event(DIALOG, key(keysym::RETURN, false), &mut ctx);
-        let cancel = p
-            .scan
-            .as_ref()
-            .unwrap()
-            .job
-            .as_ref()
-            .unwrap()
-            .cancel
-            .clone();
+        let cancel = p.scan.as_ref().unwrap().job.as_ref().unwrap().cancel.clone();
         p.event(DIALOG, key(keysym::ESCAPE, false), &mut ctx);
         assert!(p.dialog.is_none() && p.scan.is_none());
         assert!(cancel.load(Ordering::Relaxed), "the scan is told to stop");
@@ -897,27 +812,14 @@ mod tests {
         for look in [Interface::Classic, Interface::Blue, Interface::Glass] {
             let mut ctx = test_ctx();
             ctx.theme = reprisekit::interfaces::theme_for(look);
-            let mut p = opened(
-                Backend {
-                    caps: feeder,
-                    ..FAKE
-                },
-                &mut ctx,
-            );
-            let size = (p.children().into_iter())
-                .find(|c| c.id == DIALOG)
-                .unwrap()
-                .size;
+            let mut p = opened(Backend { caps: feeder, ..FAKE }, &mut ctx);
+            let size = (p.children().into_iter()).find(|c| c.id == DIALOG).unwrap().size;
             ctx.size = size;
             p.draw(DIALOG, &mut Canvas::new(size.0 as u32, size.1 as u32), &ctx);
             let f = form(&p);
-            let rights: Vec<i32> = [DEVICE, SOURCE, MODE, DPI]
-                .map(|id| f.rect(id).unwrap().right())
-                .to_vec();
-            assert!(
-                rights.iter().all(|&r| r == rights[0]),
-                "{look:?}: {rights:?}"
-            );
+            let rights: Vec<i32> =
+                [DEVICE, SOURCE, MODE, DPI].map(|id| f.rect(id).unwrap().right()).to_vec();
+            assert!(rights.iter().all(|&r| r == rights[0]), "{look:?}: {rights:?}");
         }
     }
 
@@ -955,18 +857,10 @@ mod tests {
                 unreachable!()
             };
             let mut pic = Canvas::new(60, 80);
-            pic.fill_rect(
-                pic.bounds(),
-                reprisekit::theme::Color::rgb(0x40, 0x80, 0xC0),
-            );
+            pic.fill_rect(pic.bounds(), reprisekit::theme::Color::rgb(0x40, 0x80, 0xC0));
             scan.preview = Some(fitted(&pic));
             scan.sync(f);
-            let size = p
-                .children()
-                .into_iter()
-                .find(|c| c.id == DIALOG)
-                .unwrap()
-                .size;
+            let size = p.children().into_iter().find(|c| c.id == DIALOG).unwrap().size;
             ctx.size = size;
             for s in [1, 2] {
                 let mut c = Canvas::with_scale(size.0 as u32, size.1 as u32, s);

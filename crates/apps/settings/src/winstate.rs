@@ -11,10 +11,7 @@ use toml_edit::{Array, DocumentMut, value};
 pub const DEFAULT: (i32, i32) = (760, 680);
 
 pub fn path() -> PathBuf {
-    reprisexdg::state_home()
-        .unwrap_or_default()
-        .join("reprise")
-        .join("settings.toml")
+    reprisexdg::state_home().unwrap_or_default().join("reprise").join("settings.toml")
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -33,10 +30,7 @@ impl Kept {
                     let k = (i64::from(v) * i64::from(text_size) / i64::from(pct)) as i32;
                     v.min(k.max(natural))
                 };
-                (
-                    shrink(self.size.0, DEFAULT.0),
-                    shrink(self.size.1, DEFAULT.1),
-                )
+                (shrink(self.size.0, DEFAULT.0), shrink(self.size.1, DEFAULT.1))
             }
             None => self.size,
         };
@@ -161,8 +155,7 @@ pub fn slideshow(path: &Path) -> String {
 }
 
 fn slideshow_in(doc: Option<&DocumentMut>) -> String {
-    doc.and_then(|doc| Some(doc.get("slideshow")?.as_str()?.to_string()))
-        .unwrap_or_default()
+    doc.and_then(|doc| Some(doc.get("slideshow")?.as_str()?.to_string())).unwrap_or_default()
 }
 
 #[cfg(test)]
@@ -263,11 +256,7 @@ mod tests {
         save(&path, (900, 700), 100);
         save_page(&path, Page::TextKeys);
         assert_eq!(page(&path), Some(Page::TextKeys));
-        assert!(
-            std::fs::read_to_string(&path)
-                .unwrap()
-                .contains("page = \"text-and-keys\"")
-        );
+        assert!(std::fs::read_to_string(&path).unwrap().contains("page = \"text-and-keys\""));
         assert_eq!(load(&path, (544, 528), 100), (900, 700), "the size stays");
         std::fs::write(&path, "page = \"gone\"\n").unwrap();
         assert_eq!(page(&path), None, "a page no longer known");
@@ -282,27 +271,11 @@ mod tests {
         let path = dir.join("settings.toml");
         let min = (544, 528);
         save(&path, (1088, 1056), 200);
-        assert_eq!(
-            load(&path, min, 100),
-            DEFAULT,
-            "200% to 100%: the opening size"
-        );
-        assert_eq!(
-            load(&path, (816, 792), 150),
-            (816, 792),
-            "150%: its smallest"
-        );
-        assert_eq!(
-            load(&path, (1088, 1056), 200),
-            (1088, 1056),
-            "the same size"
-        );
+        assert_eq!(load(&path, min, 100), DEFAULT, "200% to 100%: the opening size");
+        assert_eq!(load(&path, (816, 792), 150), (816, 792), "150%: its smallest");
+        assert_eq!(load(&path, (1088, 1056), 200), (1088, 1056), "the same size");
         save(&path, (1800, 1000), 200);
-        assert_eq!(
-            load(&path, min, 100),
-            (900, 680),
-            "halved, no less than the opening size"
-        );
+        assert_eq!(load(&path, min, 100), (900, 680), "halved, no less than the opening size");
         save(&path, (900, 700), 100);
         assert_eq!(
             load(&path, (1088, 1056), 200),
@@ -310,11 +283,7 @@ mod tests {
             "a smaller one grows to the smallest"
         );
         std::fs::write(&path, "window = [1000, 900]\n").unwrap();
-        assert_eq!(
-            load(&path, min, 100),
-            (1000, 900),
-            "no text size kept: as it is"
-        );
+        assert_eq!(load(&path, min, 100), (1000, 900), "no text size kept: as it is");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -334,10 +303,7 @@ mod tests {
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).unwrap();
         if unreadable {
             assert!(written.is_err(), "the write says it did not happen");
-            assert_eq!(
-                std::fs::read_to_string(&path).unwrap(),
-                "page = \"display\"\n"
-            );
+            assert_eq!(std::fs::read_to_string(&path).unwrap(), "page = \"display\"\n");
         }
         let _ = std::fs::remove_dir_all(&dir);
     }

@@ -86,12 +86,7 @@ const KEYS: [&str; 19] = [
 ];
 
 pub fn families(value: &str) -> Vec<String> {
-    value
-        .split(',')
-        .map(str::trim)
-        .filter(|f| !f.is_empty())
-        .map(String::from)
-        .collect()
+    value.split(',').map(str::trim).filter(|f| !f.is_empty()).map(String::from).collect()
 }
 
 /// Calls `changed(key, value)` from its own thread for each key of [`NAMESPACE`], first with the
@@ -102,10 +97,7 @@ pub fn watch(mut changed: impl FnMut(&str, String) + Send + 'static) {
             log::info!("appearance: {e}; the look stays as the program started");
         }
     };
-    if let Err(e) = std::thread::Builder::new()
-        .name("appearance".into())
-        .spawn(run)
-    {
+    if let Err(e) = std::thread::Builder::new().name("appearance".into()).spawn(run) {
         log::warn!("appearance thread: {e}");
     }
 }
@@ -169,14 +161,8 @@ mod tests {
         ) -> HashMap<String, Props> {
             self.0.send(namespaces).unwrap();
             let dark = zbus::Variant::from("dark");
-            Backend::setting_changed(&at, NAMESPACE, MODE, dark)
-                .await
-                .unwrap();
-            let value = |key: &str| {
-                zbus::Variant::from(format!("{key} now"))
-                    .try_into()
-                    .unwrap()
-            };
+            Backend::setting_changed(&at, NAMESPACE, MODE, dark).await.unwrap();
+            let value = |key: &str| zbus::Variant::from(format!("{key} now")).try_into().unwrap();
             let look = KEYS.map(|key| (key.to_string(), value(key)));
             HashMap::from([(NAMESPACE.to_string(), look.into())])
         }

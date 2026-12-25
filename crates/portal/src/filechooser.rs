@@ -51,8 +51,7 @@ fn asked_folders_under(o: &HashMap<String, Variant<'_>>, home: Option<&Path>) ->
 /// Whether `p` is `home/snap/<name>/<revision>` or `home/snap/<name>/common`: a strict snap
 /// passes that as its home folder, and it holds only the snap's own dot folders.
 fn snap_home(p: &Path, home: &Path) -> bool {
-    p.strip_prefix(home.join("snap"))
-        .is_ok_and(|rest| rest.components().count() == 2)
+    p.strip_prefix(home.join("snap")).is_ok_and(|rest| rest.components().count() == 2)
 }
 
 /// The first of `asked` that is a folder, as bytes; empty when none is. Blocking: a caller's
@@ -95,10 +94,7 @@ fn save_files_names_ok(files: &[Vec<u8>]) -> bool {
         let name = f.strip_suffix(b"\0").unwrap_or(f);
         let ok = plain_name(name);
         if !ok {
-            log::warn!(
-                "SaveFiles: refused the name {:?}",
-                String::from_utf8_lossy(name)
-            );
+            log::warn!("SaveFiles: refused the name {:?}", String::from_utf8_lossy(name));
         }
         ok
     })
@@ -109,24 +105,16 @@ fn reply(out: &Output, filters: &[Filter]) -> (u32, HashMap<String, OwnedVariant
     if out.paths.is_empty() {
         return (crate::RESPONSE_CANCELLED, r);
     }
-    let uris: Vec<String> = out
-        .paths
-        .iter()
-        .map(|p| uri(Path::new(OsStr::from_bytes(p))))
-        .collect();
-    r.insert(
-        "uris".into(),
-        Variant::new(uris).try_to_owned().expect("strings"),
-    );
+    let uris: Vec<String> =
+        out.paths.iter().map(|p| uri(Path::new(OsStr::from_bytes(p)))).collect();
+    r.insert("uris".into(), Variant::new(uris).try_to_owned().expect("strings"));
     if let Some(f) = out.filter.and_then(|i| filters.get(i)) {
         r.insert("current_filter".into(), filters::to_value(f));
     }
     if !out.choices.is_empty() {
         r.insert(
             "choices".into(),
-            Variant::new(out.choices.clone())
-                .try_to_owned()
-                .expect("strings"),
+            Variant::new(out.choices.clone()).try_to_owned().expect("strings"),
         );
     }
     (crate::RESPONSE_OK, r)
@@ -199,9 +187,7 @@ fn base_input(kind: Kind, title: String, o: &HashMap<String, Variant<'_>>) -> In
         _ => title,
     };
     let (filters, filter) = filters::with_current(
-        o.get("filters")
-            .map(filters::parse_filters)
-            .unwrap_or_default(),
+        o.get("filters").map(filters::parse_filters).unwrap_or_default(),
         o.get("current_filter").and_then(filters::parse_filter),
     );
     Input {
@@ -220,10 +206,7 @@ fn base_input(kind: Kind, title: String, o: &HashMap<String, Variant<'_>>) -> In
         name: String::new(),
         name_raw: None,
         files: Vec::new(),
-        choices: o
-            .get("choices")
-            .map(choices::parse_choices)
-            .unwrap_or_default(),
+        choices: o.get("choices").map(choices::parse_choices).unwrap_or_default(),
         exec_icon: false,
     }
 }
@@ -255,9 +238,7 @@ impl FileChooser {
                 input.start = start_in(asked);
                 dialog::run_toml(&["--file"], &input, None, &cancel)
                     .and_then(|s| {
-                        toml::from_str(&s)
-                            .map_err(|e| log::warn!("file answer: {e}"))
-                            .ok()
+                        toml::from_str(&s).map_err(|e| log::warn!("file answer: {e}")).ok()
                     })
                     .unwrap_or_default()
             },
@@ -284,15 +265,7 @@ impl FileChooser {
         log::info!("OpenFile for {app_id:?}");
         let mut input = base_input(Kind::Open, title, &options);
         input.parent = Some(parent_window);
-        self.run(
-            server,
-            &handle,
-            &asker,
-            input,
-            asked_folders(&options),
-            app_id,
-        )
-        .await
+        self.run(server, &handle, &asker, input, asked_folders(&options), app_id).await
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -311,15 +284,7 @@ impl FileChooser {
         let mut input = base_input(Kind::Save, title, &options);
         (input.name, input.name_raw) = start_name(&options);
         input.parent = Some(parent_window);
-        self.run(
-            server,
-            &handle,
-            &asker,
-            input,
-            asked_folders(&options),
-            app_id,
-        )
-        .await
+        self.run(server, &handle, &asker, input, asked_folders(&options), app_id).await
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -359,15 +324,7 @@ impl FileChooser {
         }
         input.files = files;
         input.parent = Some(parent_window);
-        self.run(
-            server,
-            &handle,
-            &asker,
-            input,
-            asked_folders(&options),
-            app_id,
-        )
-        .await
+        self.run(server, &handle, &asker, input, asked_folders(&options), app_id).await
     }
 }
 
@@ -401,11 +358,8 @@ mod tests {
 
     #[test]
     fn output_paths_round_trip_non_utf8() {
-        let out = Output {
-            paths: vec![b"/tmp/caf\xe9".to_vec()],
-            filter: Some(1),
-            choices: vec![],
-        };
+        let out =
+            Output { paths: vec![b"/tmp/caf\xe9".to_vec()], filter: Some(1), choices: vec![] };
         let back: Output = toml::from_str(&toml::to_string(&out).unwrap()).unwrap();
         assert_eq!(back, out);
     }
@@ -446,14 +400,8 @@ mod tests {
         let input = Input {
             kind: Some(Kind::Open),
             filters: vec![
-                Filter {
-                    label: "Programs".into(),
-                    patterns: vec![Pattern::Exec],
-                },
-                Filter {
-                    label: "All Files".into(),
-                    patterns: vec![Pattern::Glob("*".into())],
-                },
+                Filter { label: "Programs".into(), patterns: vec![Pattern::Exec] },
+                Filter { label: "All Files".into(), patterns: vec![Pattern::Glob("*".into())] },
             ],
             exec_icon: true,
             ..Default::default()
@@ -477,14 +425,8 @@ mod tests {
     fn the_current_files_folder_is_asked_before_the_current_folder() {
         let mut o: HashMap<String, Variant<'_>> = HashMap::new();
         o.insert("current_folder".into(), Variant::new(b"/srv\0".to_vec()));
-        o.insert(
-            "current_file".into(),
-            Variant::new(b"/tmp/a.txt\0".to_vec()),
-        );
-        assert_eq!(
-            asked_folders(&o),
-            [PathBuf::from("/tmp"), PathBuf::from("/srv")]
-        );
+        o.insert("current_file".into(), Variant::new(b"/tmp/a.txt\0".to_vec()));
+        assert_eq!(asked_folders(&o), [PathBuf::from("/tmp"), PathBuf::from("/srv")]);
         assert!(asked_folders(&HashMap::new()).is_empty());
     }
 
@@ -494,17 +436,11 @@ mod tests {
         assert!(snap_home(Path::new("/home/u/snap/chromium/3614"), home));
         assert!(snap_home(Path::new("/home/u/snap/firefox/common/"), home));
         assert!(!snap_home(Path::new("/home/u/snap/chromium"), home));
-        assert!(!snap_home(
-            Path::new("/home/u/snap/chromium/common/Downloads"),
-            home
-        ));
+        assert!(!snap_home(Path::new("/home/u/snap/chromium/common/Downloads"), home));
         assert!(!snap_home(Path::new("/home/u/Documents/snap/a/b"), home));
 
         let mut o: HashMap<String, Variant<'_>> = HashMap::new();
-        o.insert(
-            "current_folder".into(),
-            Variant::new(b"/home/u/snap/chromium/3614\0".to_vec()),
-        );
+        o.insert("current_folder".into(), Variant::new(b"/home/u/snap/chromium/3614\0".to_vec()));
         assert!(asked_folders_under(&o, Some(home)).is_empty());
         o.insert(
             "current_file".into(),
@@ -534,21 +470,10 @@ mod tests {
         std::fs::write(t.join("a.txt"), "").unwrap();
         let got = save_files_paths(
             &t,
-            &[
-                b"a.txt\0".to_vec(),
-                b"a.txt\0".to_vec(),
-                b"a (2).txt\0".to_vec(),
-            ],
+            &[b"a.txt\0".to_vec(), b"a.txt\0".to_vec(), b"a (2).txt\0".to_vec()],
         )
         .unwrap();
-        assert_eq!(
-            got,
-            vec![
-                t.join("a (2).txt"),
-                t.join("a (3).txt"),
-                t.join("a (2) (2).txt")
-            ]
-        );
+        assert_eq!(got, vec![t.join("a (2).txt"), t.join("a (3).txt"), t.join("a (2) (2).txt")]);
         let mut unique = got.clone();
         unique.dedup();
         assert_eq!(unique.len(), 3, "no two answers share a path");
@@ -558,10 +483,7 @@ mod tests {
     #[test]
     fn a_start_name_that_is_not_utf8_keeps_its_bytes() {
         let mut o: HashMap<String, Variant<'_>> = HashMap::new();
-        o.insert(
-            "current_file".into(),
-            Variant::new(b"/tmp/caf\xe9.pdf\0".to_vec()),
-        );
+        o.insert("current_file".into(), Variant::new(b"/tmp/caf\xe9.pdf\0".to_vec()));
         let (shown, raw) = start_name(&o);
         assert_eq!(shown, "caf\u{FFFD}.pdf");
         assert_eq!(raw, Some(b"caf\xe9.pdf".to_vec()));
@@ -593,12 +515,7 @@ mod tests {
     fn save_files_refuses_path_names() {
         let t = std::env::temp_dir();
         for bad in [&b"../x"[..], b"a/b", b".", b"..", b"", b"a\0b"] {
-            assert_eq!(
-                save_files_paths(&t, &[bad.to_vec()]),
-                None,
-                "{:?} is refused",
-                bad
-            );
+            assert_eq!(save_files_paths(&t, &[bad.to_vec()]), None, "{:?} is refused", bad);
         }
     }
 
@@ -616,10 +533,7 @@ mod tests {
         let (code, r) = reply(&out, &filters);
         assert_eq!(code, crate::RESPONSE_OK);
         assert_eq!(r["uris"].value_signature().to_string(), "as");
-        assert_eq!(
-            r["current_filter"].value_signature().to_string(),
-            "(sa(us))"
-        );
+        assert_eq!(r["current_filter"].value_signature().to_string(), "(sa(us))");
         assert_eq!(r["choices"].value_signature().to_string(), "a(ss)");
         let (code, r) = reply(&Output::default(), &filters);
         assert_eq!(code, crate::RESPONSE_CANCELLED);
@@ -630,11 +544,7 @@ mod tests {
     fn a_call_without_filters_gets_no_filter_back() {
         let input = base_input(Kind::Open, "Open".into(), &HashMap::new());
         assert!(input.filters.is_empty(), "no filter is made up");
-        let out = Output {
-            paths: vec![b"/tmp/a".to_vec()],
-            filter: Some(0),
-            choices: vec![],
-        };
+        let out = Output { paths: vec![b"/tmp/a".to_vec()], filter: Some(0), choices: vec![] };
         let (code, r) = reply(&out, &input.filters);
         assert_eq!(code, crate::RESPONSE_OK);
         assert!(!r.contains_key("current_filter"));

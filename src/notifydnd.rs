@@ -68,12 +68,7 @@ fn menu(on: bool, until: Option<i64>) -> (Vec<MenuItem>, Vec<Option<Row>>) {
         MenuItem::item(&tr!("dnd-menu-hour")),
         MenuItem::item(&tr!("dnd-menu-tomorrow")),
     ];
-    let rows = vec![
-        Some(toggle),
-        None,
-        Some(Row::For(Span::Hour)),
-        Some(Row::For(Span::Tomorrow)),
-    ];
+    let rows = vec![Some(toggle), None, Some(Row::For(Span::Hour)), Some(Row::For(Span::Tomorrow))];
     (items, rows)
 }
 
@@ -99,15 +94,7 @@ pub fn open_from_bell(state: &mut State, output: &Output, cell: Rect) {
         usable,
     );
     let kind = MenuKind::Dnd(rows);
-    state.push_menu(
-        0,
-        (x, y),
-        layout,
-        items,
-        output.clone(),
-        kind,
-        MenuFrom::Bar,
-    );
+    state.push_menu(0, (x, y), layout, items, output.clone(), kind, MenuFrom::Bar);
     state.redraw_menu(0);
 }
 
@@ -121,12 +108,7 @@ pub fn open_at(state: &mut State, at: (i32, i32)) {
     let usable = state.usable_area(Some(&output));
     let style = MenuStyle::context_for(&state.config.theme, &items)
         .at_scale(state.draw_scale_at(Some(&output)))
-        .fit(
-            &state.text,
-            &items,
-            state.config.theme.fonts.size_px,
-            usable.width,
-        );
+        .fit(&state.text, &items, state.config.theme.fonts.size_px, usable.width);
     let layout = MenuLayout::compute_styled(&style, &items, usize::MAX);
     let pos = place_popup(at, (layout.width, layout.height), usable);
     let kind = MenuKind::Dnd(rows);
@@ -197,12 +179,7 @@ mod tests {
     fn labels(items: &[MenuItem]) -> Vec<(String, bool, bool)> {
         (items.iter())
             .map(|i| match i {
-                MenuItem::Entry {
-                    label,
-                    checked,
-                    bold,
-                    ..
-                } => (label.clone(), *checked, *bold),
+                MenuItem::Entry { label, checked, bold, .. } => (label.clone(), *checked, *bold),
                 _ => ("-".into(), false, false),
             })
             .collect()
@@ -222,21 +199,12 @@ mod tests {
         );
         assert_eq!(
             rows,
-            [
-                Some(Row::On),
-                None,
-                Some(Row::For(Span::Hour)),
-                Some(Row::For(Span::Tomorrow))
-            ]
+            [Some(Row::On), None, Some(Row::For(Span::Hour)), Some(Row::For(Span::Tomorrow))]
         );
         let (items, rows) = menu(true, Some(0));
         assert_eq!(
             labels(&items)[0],
-            (
-                format!("Do not disturb until {}", crate::taskbar::time_text(0)),
-                true,
-                false
-            )
+            (format!("Do not disturb until {}", crate::taskbar::time_text(0)), true, false)
         );
         assert_eq!(rows[0], Some(Row::Off), "the checked row turns it off");
         let (items, rows) = menu(true, None);
@@ -253,11 +221,7 @@ mod tests {
         assert!((until - crate::nightlight::now() - 3600).abs() <= 2);
         let cfg = h.state.config.clone();
         crate::configwatch::reload(&mut h.state, cfg);
-        assert_eq!(
-            h.state.notify.log.dnd_until,
-            Some(until),
-            "a reload keeps it"
-        );
+        assert_eq!(h.state.notify.log.dnd_until, Some(until), "a reload keeps it");
         pick(&mut h.state, Row::Off);
         assert!(!h.state.notify.log.dnd);
         assert_eq!(h.state.notify.log.dnd_until, None, "turned off early");
@@ -268,9 +232,6 @@ mod tests {
         assert_eq!(h.state.notify.log.dnd_until, None);
         pick(&mut h.state, Row::For(Span::Tomorrow));
         crate::notifyview::set_dnd(&mut h.state, false);
-        assert_eq!(
-            h.state.notify.log.dnd_until, None,
-            "the keybind's plain toggle ends it"
-        );
+        assert_eq!(h.state.notify.log.dnd_until, None, "the keybind's plain toggle ends it");
     }
 }

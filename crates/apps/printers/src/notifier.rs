@@ -60,11 +60,7 @@ pub struct Lease {
 
 impl Lease {
     fn new(id: i32, granted: i32, since: SystemTime) -> Lease {
-        Lease {
-            id,
-            granted: (granted > 0).then(|| Duration::from_secs(granted as u64)),
-            since,
-        }
+        Lease { id, granted: (granted > 0).then(|| Duration::from_secs(granted as u64)), since }
     }
 
     /// Renew once half the lease is gone. The wall clock, as cupsd counts it: a suspend
@@ -87,26 +83,10 @@ fn server_uri() -> Value {
 pub fn create_request() -> Request {
     Request::new(CREATE_PRINTER_SUBSCRIPTIONS)
         .op_attr("printer-uri", server_uri())
-        .add(
-            SUBSCRIPTION,
-            "notify-recipient-uri",
-            vec![Value::uri(RECIPIENT)],
-        )
-        .add(
-            SUBSCRIPTION,
-            "notify-events",
-            EVENTS.iter().map(|e| Value::keyword(e)).collect(),
-        )
-        .add(
-            SUBSCRIPTION,
-            "notify-lease-duration",
-            vec![Value::Int(LEASE)],
-        )
-        .add(
-            SUBSCRIPTION,
-            "notify-user-data",
-            vec![Value::Octets(USER_DATA.to_vec())],
-        )
+        .add(SUBSCRIPTION, "notify-recipient-uri", vec![Value::uri(RECIPIENT)])
+        .add(SUBSCRIPTION, "notify-events", EVENTS.iter().map(|e| Value::keyword(e)).collect())
+        .add(SUBSCRIPTION, "notify-lease-duration", vec![Value::Int(LEASE)])
+        .add(SUBSCRIPTION, "notify-user-data", vec![Value::Octets(USER_DATA.to_vec())])
 }
 
 pub fn renew_request(id: i32) -> Request {
@@ -156,10 +136,7 @@ pub fn ours(groups: &[crate::ipp::Group]) -> (Option<i32>, Vec<i32>) {
 
 /// Renew the subscription a previous run left, else create one.
 pub fn subscribe(c: &Client, now: SystemTime) -> Result<Lease> {
-    let (left, stale) = c
-        .call("/", mine_request())
-        .map(|r| ours(&r.groups))
-        .unwrap_or_default();
+    let (left, stale) = c.call("/", mine_request()).map(|r| ours(&r.groups)).unwrap_or_default();
     for id in stale {
         if let Err(e) = c.call("/", cancel_request(id)) {
             log::info!("cancelling printer events {id}: {e:?}");
@@ -171,9 +148,8 @@ pub fn subscribe(c: &Client, now: SystemTime) -> Result<Lease> {
         return Ok(l);
     }
     let resp = c.call("/", create_request())?;
-    let g = resp
-        .first(SUBSCRIPTION)
-        .ok_or_else(|| Error::Refused(tr!("notify-no-subscription")))?;
+    let g =
+        resp.first(SUBSCRIPTION).ok_or_else(|| Error::Refused(tr!("notify-no-subscription")))?;
     if let Some(status) = g.int("notify-status-code").filter(|s| *s != 0) {
         return Err(Error::Refused(tr!(
             "notify-subscription-refused",
@@ -183,19 +159,13 @@ pub fn subscribe(c: &Client, now: SystemTime) -> Result<Lease> {
     let id = g
         .int("notify-subscription-id")
         .ok_or_else(|| Error::Refused(tr!("notify-no-subscription")))?;
-    Ok(Lease::new(
-        id,
-        g.int("notify-lease-duration").unwrap_or(LEASE),
-        now,
-    ))
+    Ok(Lease::new(id, g.int("notify-lease-duration").unwrap_or(LEASE), now))
 }
 
 pub fn renew(c: &Client, id: i32, now: SystemTime) -> Result<Lease> {
     let resp = c.call("/", renew_request(id))?;
-    let granted = resp
-        .first(SUBSCRIPTION)
-        .and_then(|g| g.int("notify-lease-duration"))
-        .unwrap_or(LEASE);
+    let granted =
+        resp.first(SUBSCRIPTION).and_then(|g| g.int("notify-lease-duration")).unwrap_or(LEASE);
     Ok(Lease::new(id, granted, now))
 }
 
@@ -326,10 +296,7 @@ fn signals(
 ) -> zbus::Result<impl Stream<Item = zbus::Result<zbus::Message>> + Unpin + use<>> {
     let [cupsd, services] = rules()?;
     let follow = |rule| reprisebus::wait(zbus::MessageStream::for_match_rule(rule, conn, None));
-    Ok(futures_util::stream::select(
-        follow(cupsd)?,
-        follow(services)?,
-    ))
+    Ok(futures_util::stream::select(follow(cupsd)?, follow(services)?))
 }
 
 /// Call `heard` for each cupsd signal on the system bus, and `services` when the services the bus
@@ -383,10 +350,7 @@ pub fn listen(
                         .or_insert_with(|| sender_origin(&dbus, sender));
                     holder.hear(&member, sender.as_str(), origin, |n| on_bus(&dbus, n));
                 }
-                heard(Signal {
-                    member,
-                    hears_ours: !holder.other,
-                });
+                heard(Signal { member, hears_ours: !holder.other });
             }
             log::warn!("the system bus closed; printer events stop");
         })
@@ -399,10 +363,7 @@ mod tests {
     use crate::ipp::{self, Attr, Group, OPERATION};
 
     fn attr(name: &str, values: Vec<Value>) -> Attr {
-        Attr {
-            name: name.into(),
-            values,
-        }
+        Attr { name: name.into(), values }
     }
 
     #[test]
@@ -418,10 +379,7 @@ mod tests {
         assert_eq!(heard(":1.5", PATH, IFACE, "JobCreated"), Some(true));
         let bus = "org.freedesktop.DBus";
         let bus_path = "/org/freedesktop/DBus";
-        assert_eq!(
-            heard(bus, bus_path, bus, "ActivatableServicesChanged"),
-            Some(false)
-        );
+        assert_eq!(heard(bus, bus_path, bus, "ActivatableServicesChanged"), Some(false));
         assert_eq!(heard(bus, bus_path, bus, "NameOwnerChanged"), None);
     }
 
@@ -463,10 +421,7 @@ mod tests {
         assert!(!l.due(t0));
         assert!(!l.due(t0 + Duration::from_secs(43199)));
         assert!(l.due(t0 + Duration::from_secs(43200)));
-        assert!(
-            l.due(t0 - Duration::from_secs(1)),
-            "a clock set back renews"
-        );
+        assert!(l.due(t0 - Duration::from_secs(1)), "a clock set back renews");
         let forever = Lease::new(7, 0, t0);
         assert!(!forever.due(t0 + Duration::from_secs(10 * 86400)));
     }
@@ -477,10 +432,7 @@ mod tests {
             let mut attrs = vec![
                 attr("notify-subscription-id", vec![Value::Int(id)]),
                 attr("notify-recipient-uri", vec![Value::uri(recipient)]),
-                attr(
-                    "notify-events",
-                    events.iter().map(|e| Value::keyword(e)).collect(),
-                ),
+                attr("notify-events", events.iter().map(|e| Value::keyword(e)).collect()),
                 attr("notify-user-data", vec![Value::Octets(data.to_vec())]),
             ];
             if printer {
@@ -489,10 +441,7 @@ mod tests {
                     vec![Value::uri("ipp://localhost/printers/Laser")],
                 ));
             }
-            Group {
-                tag: SUBSCRIPTION,
-                attrs,
-            }
+            Group { tag: SUBSCRIPTION, attrs }
         };
         let sub = |id: i32, recipient: &str, data: &[u8], printer: bool| {
             sub_with(
@@ -512,13 +461,7 @@ mod tests {
         assert_eq!(ours(&groups), (Some(4), vec![]));
         assert_eq!(ours(&groups[..3]), (None, vec![]));
 
-        let older = sub_with(
-            5,
-            "dbus://",
-            USER_DATA,
-            false,
-            &["job-created", "job-progress"],
-        );
+        let older = sub_with(5, "dbus://", USER_DATA, false, &["job-created", "job-progress"]);
         assert_eq!(
             ours(&[older.clone(), groups[3].clone()]),
             (Some(4), vec![5]),
@@ -584,10 +527,7 @@ mod tests {
         assert!(!h.other, "both started together");
 
         h.hear("ServerStarted", ":1.9", Origin::Other, gone);
-        assert!(
-            h.other,
-            "ours exited with the last cupsd and another won this start"
-        );
+        assert!(h.other, "ours exited with the last cupsd and another won this start");
         assert_eq!(h.ours, None);
     }
 }

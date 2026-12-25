@@ -19,10 +19,8 @@ pub const MAX_BARRIERS: usize = 64;
 
 /// Remembered Allows: the app id maps to `yes` and the devices granted (see [`grant`]), and
 /// `sandboxed` for a sandboxed app's, in table and id `input-capture`.
-const STORE: crate::permit::Store = crate::permit::Store {
-    table: "input-capture",
-    id: "input-capture",
-};
+const STORE: crate::permit::Store =
+    crate::permit::Store { table: "input-capture", id: "input-capture" };
 
 /// Ask for `app_id`'s consent, offering Remember when `offer_remember`, and keep an Allow with
 /// Remember. Blocking.
@@ -99,9 +97,7 @@ impl InputCapture {
                 .await;
                 let (parent, id) = (owner.handle.clone(), app_id.to_string());
                 request
-                    .ask(None, move |c| {
-                        permit(&id, sandboxed, caps, parent, offer_remember, c)
-                    })
+                    .ask(None, move |c| permit(&id, sandboxed, caps, parent, offer_remember, c))
                     .await
             }
         };
@@ -110,21 +106,14 @@ impl InputCapture {
 }
 
 pub fn validate(barriers: &[Barrier], zones: &[Zone]) -> Vec<u32> {
-    barriers
-        .iter()
-        .filter(|b| !barrier_ok(b, zones))
-        .map(|b| b.id)
-        .collect()
+    barriers.iter().filter(|b| !barrier_ok(b, zones)).map(|b| b.id).collect()
 }
 
 /// The barriers to forward and the ids that failed: the invalid ones and any past `MAX_BARRIERS`.
 pub fn accept(barriers: &[Barrier], zones: &[Zone]) -> (Vec<Barrier>, Vec<u32>) {
     let mut failed = validate(barriers, zones);
-    let mut good: Vec<Barrier> = barriers
-        .iter()
-        .filter(|b| !failed.contains(&b.id))
-        .copied()
-        .collect();
+    let mut good: Vec<Barrier> =
+        barriers.iter().filter(|b| !failed.contains(&b.id)).copied().collect();
     if good.len() > MAX_BARRIERS {
         failed.extend(good.split_off(MAX_BARRIERS).iter().map(|b| b.id));
     }
@@ -151,9 +140,7 @@ fn barrier_ok(b: &Barrier, zones: &[Zone]) -> bool {
         on_edge
             && y1 >= z.y
             && y2 < zy2
-            && !zones
-                .iter()
-                .any(|o| touches(far, (y1, y2), (o.x, o.width), (o.y, o.height)))
+            && !zones.iter().any(|o| touches(far, (y1, y2), (o.x, o.width), (o.y, o.height)))
     } else {
         let y = b.y1;
         let (x1, x2) = (b.x1.min(b.x2), b.x1.max(b.x2));
@@ -162,9 +149,7 @@ fn barrier_ok(b: &Barrier, zones: &[Zone]) -> bool {
         on_edge
             && x1 >= z.x
             && x2 < zx2
-            && !zones
-                .iter()
-                .any(|o| touches(far, (x1, x2), (o.y, o.height), (o.x, o.width)))
+            && !zones.iter().any(|o| touches(far, (x1, x2), (o.y, o.height), (o.x, o.width)))
     }
 }
 
@@ -213,10 +198,7 @@ impl InputCapture {
         let Some(link) = live(&self.link) else {
             return Ok((RESPONSE_OTHER, HashMap::new()));
         };
-        let wanted = options
-            .get("capabilities")
-            .and_then(|v| u32::try_from(v).ok())
-            .unwrap_or(0);
+        let wanted = options.get("capabilities").and_then(|v| u32::try_from(v).ok()).unwrap_or(0);
         let caps = wanted & (CAP_KEYBOARD | CAP_POINTER);
         if caps == 0 {
             return Ok((RESPONSE_OTHER, HashMap::new()));
@@ -258,23 +240,14 @@ impl InputCapture {
         )
         .await;
         server
-            .at(
-                session_handle.clone(),
-                crate::Session {
-                    path,
-                    sessions: self.sessions.clone(),
-                },
-            )
+            .at(session_handle.clone(), crate::Session { path, sessions: self.sessions.clone() })
             .await?;
         let (owner, key) = (crate::sender(&hdr), session_handle.as_str());
         if crate::frontend_left(conn, &self.frontend, &self.sessions, &owner, key).await {
             return Ok((RESPONSE_OTHER, HashMap::new()));
         }
         let mut r = HashMap::new();
-        r.insert(
-            "capabilities".into(),
-            Variant::from(caps).try_to_owned().expect("u32"),
-        );
+        r.insert("capabilities".into(), Variant::from(caps).try_to_owned().expect("u32"));
         Ok((RESPONSE_OK, r))
     }
 
@@ -302,23 +275,12 @@ impl InputCapture {
             return Ok((RESPONSE_OTHER, HashMap::new()));
         }
         let (zones, set) = link.zones();
-        let tuples: Vec<(u32, u32, i32, i32)> = zones
-            .iter()
-            .map(|z| (z.width, z.height, z.x, z.y))
-            .collect();
-        log::info!(
-            "InputCapture.GetZones {}: {tuples:?} set {set}",
-            session_handle.as_str()
-        );
+        let tuples: Vec<(u32, u32, i32, i32)> =
+            zones.iter().map(|z| (z.width, z.height, z.x, z.y)).collect();
+        log::info!("InputCapture.GetZones {}: {tuples:?} set {set}", session_handle.as_str());
         let mut r = HashMap::new();
-        r.insert(
-            "zones".into(),
-            Variant::from(tuples).try_to_owned().expect("zones"),
-        );
-        r.insert(
-            "zone_set".into(),
-            Variant::from(set).try_to_owned().expect("u32"),
-        );
+        r.insert("zones".into(), Variant::from(tuples).try_to_owned().expect("zones"));
+        r.insert("zone_set".into(), Variant::from(set).try_to_owned().expect("u32"));
         Ok((RESPONSE_OK, r))
     }
 
@@ -371,10 +333,7 @@ impl InputCapture {
             failed
         );
         let mut r = HashMap::new();
-        r.insert(
-            "failed_barriers".into(),
-            Variant::from(failed).try_to_owned().expect("au"),
-        );
+        r.insert("failed_barriers".into(), Variant::from(failed).try_to_owned().expect("au"));
         Ok((RESPONSE_OK, r))
     }
 
@@ -410,16 +369,11 @@ impl InputCapture {
         options: HashMap<String, Variant<'_>>,
     ) -> zbus::fdo::Result<(u32, HashMap<String, OwnedVariant>)> {
         self.frontend.check(&hdr).await?;
-        let id = options
-            .get("activation_id")
-            .and_then(|v| u32::try_from(v).ok());
+        let id = options.get("activation_id").and_then(|v| u32::try_from(v).ok());
         let pos = options
             .get("cursor_position")
             .and_then(|v| <(f64, f64)>::try_from(v.try_to_owned().ok()?).ok());
-        log::info!(
-            "InputCapture.Release {} activation {id:?} at {pos:?}",
-            session_handle.as_str()
-        );
+        log::info!("InputCapture.Release {} activation {id:?} at {pos:?}", session_handle.as_str());
         self.with_capture(&session_handle, |c| c.release(id, pos))
     }
 
@@ -485,11 +439,7 @@ impl InputCapture {
             return Ok((RESPONSE_OTHER, HashMap::new()));
         }
         let sessions = self.sessions.lock().unwrap();
-        match sessions
-            .get(session.as_str())
-            .and_then(SessionData::capture)
-            .map(|s| &s.capture)
-        {
+        match sessions.get(session.as_str()).and_then(SessionData::capture).map(|s| &s.capture) {
             Some(c) => {
                 f(c);
                 Ok((RESPONSE_OK, HashMap::new()))
@@ -511,20 +461,12 @@ async fn relay(
     while let Ok(ev) = events.recv().await {
         let mut opts: HashMap<String, OwnedVariant> = HashMap::new();
         let r = match ev {
-            CaptureEvent::Activated {
-                activation_id,
-                barrier_id,
-                x,
-                y,
-            } => {
+            CaptureEvent::Activated { activation_id, barrier_id, x, y } => {
                 opts.insert(
                     "activation_id".into(),
                     Variant::from(activation_id).try_to_owned().unwrap(),
                 );
-                opts.insert(
-                    "barrier_id".into(),
-                    Variant::from(barrier_id).try_to_owned().unwrap(),
-                );
+                opts.insert("barrier_id".into(), Variant::from(barrier_id).try_to_owned().unwrap());
                 opts.insert(
                     "cursor_position".into(),
                     Variant::from((x, y)).try_to_owned().unwrap(),
@@ -566,18 +508,8 @@ mod tests {
 
     fn two_screens() -> Vec<Zone> {
         vec![
-            Zone {
-                width: 1920,
-                height: 1080,
-                x: 0,
-                y: 0,
-            },
-            Zone {
-                width: 1920,
-                height: 1080,
-                x: 1920,
-                y: 0,
-            },
+            Zone { width: 1920, height: 1080, x: 0, y: 0 },
+            Zone { width: 1920, height: 1080, x: 1920, y: 0 },
         ]
     }
     fn b(id: u32, x1: i32, y1: i32, x2: i32, y2: i32) -> Barrier {
@@ -613,18 +545,8 @@ mod tests {
     #[test]
     fn an_edge_a_shorter_zone_touches_in_its_middle_fails() {
         let z = [
-            Zone {
-                width: 1920,
-                height: 2160,
-                x: 0,
-                y: 0,
-            },
-            Zone {
-                width: 1920,
-                height: 1080,
-                x: 1920,
-                y: 500,
-            },
+            Zone { width: 1920, height: 2160, x: 0, y: 0 },
+            Zone { width: 1920, height: 1080, x: 1920, y: 500 },
         ];
         let edges = [
             b(1, 1920, 0, 1920, 2159),   // right of the tall zone, beside the short one
@@ -640,16 +562,11 @@ mod tests {
     #[test]
     fn barriers_past_the_compositors_limit_fail() {
         let z = two_screens();
-        let many: Vec<Barrier> = (0..70)
-            .map(|i| b(i, i as i32 * 10, 0, i as i32 * 10 + 5, 0))
-            .collect();
+        let many: Vec<Barrier> =
+            (0..70).map(|i| b(i, i as i32 * 10, 0, i as i32 * 10 + 5, 0)).collect();
         let (good, failed) = accept(&many, &z);
         assert_eq!(good.len(), MAX_BARRIERS, "64 barriers are forwarded");
-        assert_eq!(
-            failed,
-            (64..70).collect::<Vec<u32>>(),
-            "the last 6 ids fail"
-        );
+        assert_eq!(failed, (64..70).collect::<Vec<u32>>(), "the last 6 ids fail");
     }
 
     #[test]

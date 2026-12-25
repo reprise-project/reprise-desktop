@@ -65,9 +65,7 @@ impl Face {
     }
 
     pub fn from_name(name: &str) -> Option<Face> {
-        [Face::Analog, Face::Digital]
-            .into_iter()
-            .find(|f| f.name() == name)
+        [Face::Analog, Face::Digital].into_iter().find(|f| f.name() == name)
     }
 }
 
@@ -87,9 +85,7 @@ impl MeterStyle {
     }
 
     pub fn from_name(name: &str) -> Option<MeterStyle> {
-        [MeterStyle::Bars, MeterStyle::Graph]
-            .into_iter()
-            .find(|f| f.name() == name)
+        [MeterStyle::Bars, MeterStyle::Graph].into_iter().find(|f| f.name() == name)
     }
 }
 
@@ -111,20 +107,12 @@ impl Clock {
         let (h, m, s) = time;
         let s = if seconds { s.min(59) } else { 0 };
         match face {
-            Face::Analog => Clock {
-                face,
-                seconds,
-                time: (h, m, s),
-                text: String::new(),
-                date: String::new(),
-            },
-            Face::Digital => Clock {
-                face,
-                seconds,
-                time: (0, 0, 0),
-                text: text.into(),
-                date: date.into(),
-            },
+            Face::Analog => {
+                Clock { face, seconds, time: (h, m, s), text: String::new(), date: String::new() }
+            }
+            Face::Digital => {
+                Clock { face, seconds, time: (0, 0, 0), text: text.into(), date: date.into() }
+            }
         }
     }
 }
@@ -162,10 +150,7 @@ impl CpuTimes {
         }
         let total: u64 = fields.iter().sum();
         let idle = fields[3] + fields.get(4).copied().unwrap_or(0);
-        Some(CpuTimes {
-            busy: total - idle,
-            total,
-        })
+        Some(CpuTimes { busy: total - idle, total })
     }
 }
 
@@ -200,10 +185,7 @@ pub struct Meter {
 
 impl Meter {
     pub fn new(style: MeterStyle) -> Meter {
-        Meter {
-            style,
-            ..Meter::default()
-        }
+        Meter { style, ..Meter::default() }
     }
 
     /// Shares are 0..=1; a missing one repeats the last.
@@ -326,12 +308,7 @@ impl Spot {
     /// Centred in [`Spot::rect`].
     pub fn panel(self, grid: Cell, area: Rect, size: (i32, i32)) -> Rect {
         let r = self.rect(grid, area);
-        Rect::new(
-            r.x + (r.width - size.0) / 2,
-            r.y + (r.height - size.1) / 2,
-            size.0,
-            size.1,
-        )
+        Rect::new(r.x + (r.width - size.0) / 2, r.y + (r.height - size.1) / 2, size.0, size.1)
     }
 }
 
@@ -342,10 +319,7 @@ pub fn span(grid: Cell, size: (i32, i32)) -> (i32, i32) {
 
 /// Columns and rows.
 pub fn dims(grid: Cell, area: Rect) -> (i32, i32) {
-    (
-        iconview::columns(grid, area) as i32,
-        iconview::rows_per_column(grid, area) as i32,
-    )
+    (iconview::columns(grid, area) as i32, iconview::rows_per_column(grid, area) as i32)
 }
 
 /// The top-left cell nearest `want` for a widget covering `span` on a grid of `dims`: inside it,
@@ -365,17 +339,11 @@ pub fn place(
         .filter(|s| others.iter().all(|o| !s.overlaps(*o)))
         .collect();
     let nearest = |spots: &mut dyn Iterator<Item = &Spot>| {
-        spots
-            .min_by_key(|s| (distance(s.cell), s.cell.1, -s.cell.0))
-            .map(|s| s.cell)
+        spots.min_by_key(|s| (distance(s.cell), s.cell.1, -s.cell.0)).map(|s| s.cell)
     };
-    nearest(
-        &mut free
-            .iter()
-            .filter(|s| s.cells().all(|c| !avoid.contains(&c))),
-    )
-    .or_else(|| nearest(&mut free.iter()))
-    .unwrap_or(inside)
+    nearest(&mut free.iter().filter(|s| s.cells().all(|c| !avoid.contains(&c))))
+        .or_else(|| nearest(&mut free.iter()))
+        .unwrap_or(inside)
 }
 
 /// A widget takes every press on its panel, none on its shadow. `size` and the point are at scale
@@ -391,9 +359,7 @@ pub fn draw(theme: &Theme, text: &TextRenderer, content: &Content) -> Canvas {
     let s = p.s;
     let (w, h) = size(content, &theme.controls());
     if let Some((style, spec)) = panel::glass(theme) {
-        return panel::draw(style, spec, w, h, s, |c| {
-            body(c, theme, p, text, content, true)
-        });
+        return panel::draw(style, spec, w, h, s, |c| body(c, theme, p, text, content, true));
     }
     let mut c = Canvas::new((w * s) as u32, (h * s) as u32);
     c.fill_rect(c.bounds(), cs.button_face);
@@ -437,11 +403,7 @@ fn body(
     glass: bool,
 ) {
     let s = p.s;
-    let ink = if glass {
-        panel::ink(p)
-    } else {
-        p.cs.button_text
-    };
+    let ink = if glass { panel::ink(p) } else { p.cs.button_text };
     let px = theme.fonts.size_px;
     let cm = theme.controls();
     let (w, h) = size(content, &cm);
@@ -456,17 +418,7 @@ fn body(
                 let (time_h, date_h) = (cm.text.len(TIME_H), cm.text.len(DATE_H));
                 let time = Rect::new(inner.x, inner.y, inner.width, time_h).scaled(s);
                 let size = cm.text.px(TIME_PX) * s as u32;
-                put_text(
-                    c,
-                    text,
-                    glass,
-                    time,
-                    &clock.text,
-                    false,
-                    ink,
-                    Align::Center,
-                    size,
-                );
+                put_text(c, text, glass, time, &clock.text, false, ink, Align::Center, size);
                 let date = Rect::new(inner.x, inner.y + time_h, inner.width, date_h).scaled(s);
                 let date_text = text.ellipsize(&clock.date, date.width, false, px);
                 put_text(
@@ -485,35 +437,13 @@ fn body(
         Content::Calendar(cal) => {
             let title_h = cm.text.len(TITLE_H);
             let title = Rect::new(inner.x, inner.y, inner.width, title_h).scaled(s);
-            put_text(
-                c,
-                text,
-                glass,
-                title,
-                &cal.title(),
-                true,
-                ink,
-                Align::Center,
-                px,
-            );
+            put_text(c, text, glass, title, &cal.title(), true, ink, Align::Center, px);
             let (gw, gh) = calendar::size(&cm);
             let grid = Rect::new(inner.x, inner.y + title_h + TITLE_GAP, gw, gh);
-            calendar::draw(
-                c,
-                text,
-                p,
-                cal,
-                &calendar::layout(grid, &cm),
-                false,
-                None,
-                px,
-            );
+            calendar::draw(c, text, p, cal, &calendar::layout(grid, &cm), false, None, px);
         }
         Content::Meter(m) => {
-            let rows = [
-                (tr!("deskwidget-cpu"), &m.cpu),
-                (tr!("deskwidget-memory"), &m.memory),
-            ];
+            let rows = [(tr!("deskwidget-cpu"), &m.cpu), (tr!("deskwidget-memory"), &m.memory)];
             match m.style {
                 MeterStyle::Bars => {
                     let u = cm.text;
@@ -529,17 +459,7 @@ fn body(
                         let share = f64::from(now.unwrap_or(0)) / 100.0;
                         draw_progress(c, p, bar, share, true);
                         let r = Rect::new(bar.right(), y, percent_w, bar_h).scaled(s);
-                        put_text(
-                            c,
-                            text,
-                            glass,
-                            r,
-                            &percent(now),
-                            false,
-                            ink,
-                            Align::Right,
-                            px,
-                        );
+                        put_text(c, text, glass, r, &percent(now), false, ink, Align::Right, px);
                     }
                 }
                 MeterStyle::Graph => {
@@ -609,20 +529,12 @@ fn draw_graph(c: &mut Canvas, p: &Paint, r: Rect, values: &[u8], glass: bool) {
         area.extend([(x1, ih), (x0, ih)]);
     }
     let lit = shape::premul(line, 255);
-    let fill_stops = [
-        (0.0, shape::premul(line, GRAPH_FILL)),
-        (1.0, shape::premul(line, GRAPH_FILL / 2)),
-    ];
+    let fill_stops =
+        [(0.0, shape::premul(line, GRAPH_FILL)), (1.0, shape::premul(line, GRAPH_FILL / 2))];
     let art = shape::draw(inside.width, inside.height, s, |x, y| {
-        let under = shape::scale(
-            Stops(&fill_stops).at((y + 0.5) / ih),
-            shape::polygon(x, y, &area),
-        );
-        let on = if pts.len() > 1 {
-            shape::stroke(x, y, &pts, k)
-        } else {
-            0.0
-        };
+        let under =
+            shape::scale(Stops(&fill_stops).at((y + 0.5) / ih), shape::polygon(x, y, &area));
+        let on = if pts.len() > 1 { shape::stroke(x, y, &pts, k) } else { 0.0 };
         shape::over(shape::scale(lit, on), under)
     });
     c.blit_over(dev.x + edge * s, dev.y + edge * s, &art);
@@ -658,21 +570,12 @@ pub fn access(
             let title_h = cm.text.len(TITLE_H);
             let (gw, gh) = calendar::size(cm);
             let grid = Rect::new(inner.x, inner.y + title_h + TITLE_GAP, gw, gh);
-            calendar::access(
-                cal,
-                &calendar::layout(grid, cm),
-                text,
-                px,
-                tree,
-                id,
-                "month",
-            );
+            calendar::access(cal, &calendar::layout(grid, cm), text, px, tree, id, "month");
         }
         Content::Meter(m) => {
-            for (label, now) in [
-                (tr!("deskwidget-cpu"), m.cpu_now()),
-                (tr!("deskwidget-memory"), m.memory_now()),
-            ] {
+            for (label, now) in
+                [(tr!("deskwidget-cpu"), m.cpu_now()), (tr!("deskwidget-memory"), m.memory_now())]
+            {
                 let mut n = access::range(
                     Role::ProgressIndicator,
                     inner,

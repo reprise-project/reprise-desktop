@@ -275,9 +275,7 @@ fn glass_frag() -> String {
         ("SHADE", SHADE),
     ]
     .iter()
-    .fold(GLASS_SRC.to_string(), |src, (name, v)| {
-        src.replace(name, &format!("{v:.4}"))
-    })
+    .fold(GLASS_SRC.to_string(), |src, (name, v)| src.replace(name, &format!("{v:.4}")))
 }
 
 /// A picture laid on a plane in perspective. The quad drawn is the card's bounds on screen; each
@@ -534,10 +532,7 @@ pub(crate) fn compile_water(
     )?;
     let normals = renderer.compile_custom_texture_shader(
         with_pack(WATER_NORMALS_FRAG),
-        &[
-            UniformName::new("size", UniformType::_2f),
-            UniformName::new("gain", UniformType::_1f),
-        ],
+        &[UniformName::new("size", UniformType::_2f), UniformName::new("gain", UniformType::_1f)],
     )?;
     let draw = renderer.compile_custom_texture_shader(
         WATER_DRAW_FRAG,
@@ -705,11 +700,7 @@ impl Programs {
                 UniformName::new("along", UniformType::_3f),
             ],
         )?;
-        Ok(Programs {
-            blur,
-            glass,
-            streak,
-        })
+        Ok(Programs { blur, glass, streak })
     }
 }
 

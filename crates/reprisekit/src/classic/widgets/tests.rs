@@ -11,22 +11,14 @@ use crate::pins::fnv;
 
 fn grown_button(pct: u32, d: i32, g: Glyph, pressed: bool) -> Canvas {
     let t = Theme::default().with_text_size(pct).scaled(d);
-    let (w, h) = (
-        t.metrics.caption_button_width,
-        t.metrics.caption_button_height,
-    );
+    let (w, h) = (t.metrics.caption_button_width, t.metrics.caption_button_height);
     let mut c = Canvas::new(w as u32, h as u32);
     draw_caption_button(&mut c, &t.colors, Rect::new(0, 0, w, h), g, pressed, d);
     c
 }
 
-const GLYPHS: [Glyph; 5] = [
-    Glyph::Minimize,
-    Glyph::Maximize,
-    Glyph::Restore,
-    Glyph::Close,
-    Glyph::Help,
-];
+const GLYPHS: [Glyph; 5] =
+    [Glyph::Minimize, Glyph::Maximize, Glyph::Restore, Glyph::Close, Glyph::Help];
 
 #[test]
 fn a_grown_maximize_box_has_even_sides() {
@@ -34,22 +26,14 @@ fn a_grown_maximize_box_has_even_sides() {
     for pct in [150, 200] {
         let c = grown_button(pct, 1, Glyph::Maximize, false);
         let mid = c.height as i32 / 2;
-        let cols: Vec<i32> = (0..c.width as i32)
-            .filter(|&x| c.get(x, mid) == ink)
-            .collect();
+        let cols: Vec<i32> = (0..c.width as i32).filter(|&x| c.get(x, mid) == ink).collect();
         let (l, r) = (cols[0], cols[cols.len() - 1]);
-        let run = |from: i32, step: i32| {
-            (0..)
-                .take_while(|i| c.get(from + i * step, mid) == ink)
-                .count()
-        };
+        let run =
+            |from: i32, step: i32| (0..).take_while(|i| c.get(from + i * step, mid) == ink).count();
         assert_eq!(run(l, 1), run(r, -1), "{pct}%: left and right sides alike");
         let left = l;
         let right = c.width as i32 - 1 - r;
-        assert!(
-            (left - right).abs() <= 1,
-            "{pct}%: centred, {left} and {right}"
-        );
+        assert!((left - right).abs() <= 1, "{pct}%: centred, {left} and {right}");
     }
 }
 
@@ -78,36 +62,19 @@ fn a_grown_tab_label_keeps_its_descenders() {
     let px = theme.fonts.size_px;
     let ink_rows = |c: &Canvas| {
         let ink = theme.colors.button_text.argb();
-        (0..c.height as i32)
-            .filter(|&y| (0..c.width as i32).any(|x| c.get(x, y) == ink))
-            .count()
+        (0..c.height as i32).filter(|&y| (0..c.width as i32).any(|x| c.get(x, y) == ink)).count()
     };
     let mut free = Canvas::new(120, 80);
     free.fill_rect(free.bounds(), theme.colors.button_face);
     let r = Rect::new(0, 0, 120, 80);
-    text.draw(
-        &mut free,
-        r,
-        "gyp",
-        false,
-        theme.colors.button_text,
-        Align::Center,
-        px,
-    );
+    text.draw(&mut free, r, "gyp", false, theme.colors.button_text, Align::Center, px);
     let want = ink_rows(&free);
     let tab_h = theme.text.len(18);
     let page = Rect::new(0, tab_h + 4, 120, 30);
-    for (open, r) in [
-        (false, Rect::new(4, 4, 80, tab_h)),
-        (true, Rect::new(2, 2, 84, tab_h + 2)),
-    ] {
+    for (open, r) in [(false, Rect::new(4, 4, 80, tab_h)), (true, Rect::new(2, 2, 84, tab_h + 2))] {
         let mut c = Canvas::new(120, 80);
         draw_tab(&mut c, &text, &p, r, "gyp", open, true, page, px);
-        assert_eq!(
-            ink_rows(&c),
-            want,
-            "open {open}: every row of the label shows"
-        );
+        assert_eq!(ink_rows(&c), want, "open {open}: every row of the label shows");
     }
 }
 
@@ -157,10 +124,7 @@ fn focus_rings_treat_scale_zero_as_one() {
         c
     };
     assert!(plain(0) == plain(1), "scale 0 draws the scale-1 ring");
-    assert!(
-        screen(0) == screen(1),
-        "scale 0 draws the scale-1 screen ring"
-    );
+    assert!(screen(0) == screen(1), "scale 0 draws the scale-1 screen ring");
     assert_eq!(plain(1).get(0, 0), ink.argb());
 }
 
@@ -194,11 +158,7 @@ fn an_xor_ring_flips_each_dot_once() {
     let flipped = bg.argb() ^ (ink.argb() & 0x00FF_FFFF);
     let row: Vec<u32> = (0..6).map(|x| c.get(x, 0)).collect();
     let (b, f) = (bg.argb(), flipped);
-    assert_eq!(
-        row,
-        [b, f, b, f, b, f],
-        "odd columns flip once, even ones keep the background"
-    );
+    assert_eq!(row, [b, f, b, f, b, f], "odd columns flip once, even ones keep the background");
 }
 
 #[test]
@@ -216,10 +176,7 @@ fn aligned_label_underlines_its_key_under_the_placed_text() {
         let (dx, w) = text.span("Search", 4, false, px);
         let baseline = text.baseline(r, false, px).unwrap();
         want.fill_rect(Rect::new(start + dx, baseline + 1, w, 1), ink);
-        assert!(
-            got == want,
-            "the {align:?} label matches its plain text plus the underline"
-        );
+        assert!(got == want, "the {align:?} label matches its plain text plus the underline");
     }
 }
 
@@ -230,18 +187,7 @@ fn default_button_wears_a_ring_and_the_focused_one_dots() {
     let px = theme.fonts.size_px;
     let r = Rect::new(10, 10, BUTTON_W, BUTTON_H);
     let mut c = Canvas::new(100, 50);
-    draw_button(
-        &mut c,
-        &text,
-        &classic_paint(cs, 1),
-        r,
-        "OK",
-        true,
-        false,
-        true,
-        true,
-        px,
-    );
+    draw_button(&mut c, &text, &classic_paint(cs, 1), r, "OK", true, false, true, true, px);
     assert_eq!(c.get(r.x, r.y + 5), cs.button_text.argb());
     assert_eq!(c.get(r.x + 1, r.y + 5), cs.button_hilight.argb());
     let ring = r.inset(4);
@@ -249,18 +195,7 @@ fn default_button_wears_a_ring_and_the_focused_one_dots() {
     assert_eq!(c.get(ring.x + 1, ring.y), cs.button_text.argb());
     assert_eq!(c.get(ring.x, ring.y + 1), cs.button_text.argb());
     let mut d = Canvas::new(100, 50);
-    draw_button(
-        &mut d,
-        &text,
-        &classic_paint(cs, 1),
-        r,
-        "Cancel",
-        false,
-        false,
-        false,
-        false,
-        px,
-    );
+    draw_button(&mut d, &text, &classic_paint(cs, 1), r, "Cancel", false, false, false, false, px);
     assert_eq!(d.get(r.x, r.y + 5), cs.button_hilight.argb());
     assert!((r.x..r.right()).any(|x| d.get(x, r.y + 11) == cs.button_shadow.argb()));
     assert!((r.x..r.right()).all(|x| (r.y..r.bottom()).all(|y| d.get(x, y) != 0)));
@@ -274,16 +209,7 @@ fn group_box_corners_take_the_right_ls_colour() {
     let mut c = Canvas::new(w as u32 + 4, h as u32 + 4);
     let g = Rect::new(2, 2, w, h);
     let lr = Rect::new(g.x + 60, g.y, 40, 12);
-    draw_group_box(
-        &mut c,
-        &text,
-        &classic_paint(cs, 1),
-        g,
-        lr,
-        "G",
-        true,
-        theme.fonts.size_px,
-    );
+    draw_group_box(&mut c, &text, &classic_paint(cs, 1), g, lr, "G", true, theme.fonts.size_px);
     let at = |x: i32, y: i32| c.get(g.x + x, g.y + y);
     let (s, hl) = (cs.button_shadow.argb(), cs.button_hilight.argb());
     assert_eq!((at(0, 0), at(1, 0), at(0, 1)), (s, s, s));
@@ -303,20 +229,9 @@ fn group_box_label_gap_counts_the_access_key() {
     let lr = Rect::new(g.x + 9, g.y - 5, plain, 13);
     let mut c = Canvas::new(400, 160);
     c.fill_rect(Rect::new(0, 0, 400, 160), cs.button_face);
-    draw_group_box(
-        &mut c,
-        &text,
-        &classic_paint(cs, 1),
-        g,
-        lr,
-        "&Programs",
-        true,
-        px,
-    );
+    draw_group_box(&mut c, &text, &classic_paint(cs, 1), g, lr, "&Programs", true, px);
     let face = cs.button_face.argb();
-    let gap: Vec<i32> = (g.x..g.right())
-        .filter(|&x| c.get(x, g.y) == face)
-        .collect();
+    let gap: Vec<i32> = (g.x..g.right()).filter(|&x| c.get(x, g.y) == face).collect();
     assert_eq!(
         (gap[0], *gap.last().unwrap()),
         (19, 74),
@@ -405,15 +320,7 @@ fn radio_draws_its_circle() {
         ]
     );
     draw_radio(&mut c, &classic_paint(cs, 1), b, true);
-    assert_eq!(
-        read(&c)[4..8],
-        [
-            "sdhhhkkhhh.h",
-            "sdhhkkkkhh.h",
-            "sdhhkkkkhh.h",
-            "sdhhhkkhhh.h"
-        ]
-    );
+    assert_eq!(read(&c)[4..8], ["sdhhhkkhhh.h", "sdhhkkkkhh.h", "sdhhkkkkhh.h", "sdhhhkkhhh.h"]);
 }
 
 #[test]
@@ -504,11 +411,7 @@ fn a_doubled_indeterminate_checkbox_dithers_in_scaled_cells() {
         (4, 6, cs.button_face),
         (6, 6, cs.window),
     ] {
-        assert_eq!(
-            c.get(b.x + dx, b.y + dy),
-            want.argb(),
-            "cell at +({dx}, {dy})"
-        );
+        assert_eq!(c.get(b.x + dx, b.y + dy), want.argb(), "cell at +({dx}, {dy})");
     }
     for i in 0..40 {
         assert_eq!(c.get(b.right(), i), 0, "nothing right of the box at y {i}");
@@ -546,65 +449,26 @@ fn a_held_button_wears_its_pushed_frame_and_shifts_its_label() {
     let r = Rect::new(0, 0, BUTTON_W, BUTTON_H);
     let mut c = Canvas::new(80, 30);
     c.fill_rect(c.bounds(), cs.button_face);
-    draw_button(
-        &mut c,
-        &text,
-        &classic_paint(cs, 1),
-        r,
-        "Cancel",
-        false,
-        true,
-        true,
-        false,
-        11,
-    );
+    draw_button(&mut c, &text, &classic_paint(cs, 1), r, "Cancel", false, true, true, false, 11);
     for (x, y) in [(40, 0), (40, 22), (0, 11), (74, 11)] {
         assert_eq!(c.get(x, y), cs.window_frame.argb(), "outer ring at {x},{y}");
     }
     for (x, y) in [(40, 1), (40, 21), (1, 11), (73, 11)] {
-        assert_eq!(
-            c.get(x, y),
-            cs.button_shadow.argb(),
-            "inner ring at {x},{y}"
-        );
+        assert_eq!(c.get(x, y), cs.button_shadow.argb(), "inner ring at {x},{y}");
     }
     let mut up = Canvas::new(80, 30);
     up.fill_rect(up.bounds(), cs.button_face);
-    draw_button(
-        &mut up,
-        &text,
-        &classic_paint(cs, 1),
-        r,
-        "Cancel",
-        false,
-        false,
-        true,
-        false,
-        11,
-    );
+    draw_button(&mut up, &text, &classic_paint(cs, 1), r, "Cancel", false, false, true, false, 11);
     assert_eq!(up.get(40, 0), cs.button_hilight.argb());
     assert_eq!(up.get(40, 22), cs.button_dk_shadow.argb());
     assert_eq!(up.get(40, 21), cs.button_shadow.argb());
     let ink = |c: &Canvas| {
-        (3..20)
-            .find(|&y| (5..70).any(|x| c.get(x, y) == cs.button_text.argb()))
-            .unwrap()
+        (3..20).find(|&y| (5..70).any(|x| c.get(x, y) == cs.button_text.argb())).unwrap()
     };
     assert_eq!(ink(&c), ink(&up) + 1);
     let mut def = Canvas::new(80, 30);
     def.fill_rect(def.bounds(), cs.button_face);
-    draw_button(
-        &mut def,
-        &text,
-        &classic_paint(cs, 1),
-        r,
-        "Cancel",
-        true,
-        true,
-        true,
-        false,
-        11,
-    );
+    draw_button(&mut def, &text, &classic_paint(cs, 1), r, "Cancel", true, true, true, false, 11);
     assert_eq!(def.get(40, 0), cs.window_frame.argb());
     assert_eq!(def.get(40, 1), cs.button_shadow.argb());
     assert_eq!(def.get(40, 2), cs.button_face.argb());
@@ -616,20 +480,12 @@ fn a_bar_shorter_than_two_arrows_halves_them() {
         for (len, arrow) in [(20, 10), (10, 5)] {
             let v = scrollbar_parts(Rect::new(3, 7, thick, len), 1, 0, 5, 20, false, 8);
             assert_eq!(v.back, Rect::new(3, 7, thick, arrow), "{thick}x{len} up");
-            assert_eq!(
-                v.forward,
-                Rect::new(3, 7 + arrow, thick, arrow),
-                "{thick}x{len} down"
-            );
+            assert_eq!(v.forward, Rect::new(3, 7 + arrow, thick, arrow), "{thick}x{len} down");
             assert!(v.track.is_empty(), "{thick}x{len}: no track");
             assert_eq!(v.thumb, None, "{thick}x{len}: no thumb");
             let h = scrollbar_parts(Rect::new(7, 3, len, thick), 1, 0, 5, 20, true, 8);
             assert_eq!(h.back, Rect::new(7, 3, arrow, thick), "{len}x{thick} left");
-            assert_eq!(
-                h.forward,
-                Rect::new(7 + arrow, 3, arrow, thick),
-                "{len}x{thick} right"
-            );
+            assert_eq!(h.forward, Rect::new(7 + arrow, 3, arrow, thick), "{len}x{thick} right");
             assert_eq!(h.thumb, None, "{len}x{thick}: no thumb");
         }
     }
@@ -658,17 +514,11 @@ fn scrollbar_splits_the_track_into_thumb_and_page_areas() {
     assert_eq!(scrollbar_hit(&p, 285, 262, false), Some(ScrollHit::Back));
     assert_eq!(scrollbar_hit(&p, 285, 360, false), Some(ScrollHit::Forward));
     assert_eq!(scrollbar_hit(&p, 285, 280, false), Some(ScrollHit::Thumb));
-    assert_eq!(
-        scrollbar_hit(&p, 285, 320, false),
-        Some(ScrollHit::PageForward)
-    );
+    assert_eq!(scrollbar_hit(&p, 285, 320, false), Some(ScrollHit::PageForward));
     assert_eq!(scrollbar_hit(&p, 200, 320, false), None);
     let end = scrollbar_parts(sb, 1, 14, 6, 20, false, 8);
     assert_eq!(end.thumb, Some(Rect::new(277, 329, 16, 23)));
-    assert_eq!(
-        scrollbar_hit(&end, 285, 280, false),
-        Some(ScrollHit::PageBack)
-    );
+    assert_eq!(scrollbar_hit(&end, 285, 280, false), Some(ScrollHit::PageBack));
     assert_eq!(scrollbar_pos_at(&p, 275, 6, 20, false), 0);
     assert_eq!(scrollbar_pos_at(&p, 329, 6, 20, false), 14);
     assert_eq!(scrollbar_pos_at(&p, 500, 6, 20, false), 14);
@@ -696,11 +546,7 @@ fn scrollbar_wears_soft_edges_and_sizes_the_thumb() {
     assert_eq!(c.get(1, ty + 1), cs.button_hilight.argb());
     assert_eq!(c.get(15, ty), cs.button_dk_shadow.argb());
     assert_eq!(c.get(14, ty + 449 - 1), cs.button_dk_shadow.argb());
-    assert_eq!(
-        c.get(14, ty + 449),
-        cs.button_face.argb(),
-        "the down button"
-    );
+    assert_eq!(c.get(14, ty + 449), cs.button_face.argb(), "the down button");
     assert_ne!(c.get(15, ty - 1), cs.button_dk_shadow.argb());
 }
 
@@ -756,19 +602,11 @@ fn small_arrow_is_rows_of_five_three_and_one() {
     let ink = Color::rgb(0, 0, 0);
     let mut c = Canvas::new(9, 6);
     draw_small_arrow(&mut c, 2, 1, 1, ink);
-    let inked: Vec<Vec<i32>> = (0..6)
-        .map(|y| (0..9).filter(|&x| c.get(x, y) == ink.argb()).collect())
-        .collect();
+    let inked: Vec<Vec<i32>> =
+        (0..6).map(|y| (0..9).filter(|&x| c.get(x, y) == ink.argb()).collect()).collect();
     assert_eq!(
         inked,
-        [
-            vec![],
-            vec![2, 3, 4, 5, 6],
-            vec![3, 4, 5],
-            vec![4],
-            vec![],
-            vec![]
-        ],
+        [vec![], vec![2, 3, 4, 5, 6], vec![3, 4, 5], vec![4], vec![], vec![]],
         "rows 1..=3 hold columns 2..=6, 3..=5 and 4"
     );
 }
@@ -812,22 +650,11 @@ fn an_inactive_caption_ramps_grey_with_grey_ink() {
         1,
     );
     let grey = |v: u8| Color::rgb(v, v, v).argb();
-    for (x, v) in [
-        (0, 128),
-        (25, 132),
-        (51, 137),
-        (191, 161),
-        (291, 179),
-        (361, 191),
-        (362, 192),
-    ] {
+    for (x, v) in [(0, 128), (25, 132), (51, 137), (191, 161), (291, 179), (361, 191), (362, 192)] {
         assert_eq!(c.get(x, 16), grey(v), "grey {v} at x {x}");
     }
     let ink = Color::rgb(212, 208, 200).argb();
-    assert!(
-        (0..120).any(|x| (0..18).any(|y| c.get(x, y) == ink)),
-        "title ink 212,208,200"
-    );
+    assert!((0..120).any(|x| (0..18).any(|y| c.get(x, y) == ink)), "title ink 212,208,200");
 }
 
 #[test]
@@ -851,10 +678,7 @@ fn caption_has_the_gradient_title_and_buttons() {
         1,
     );
     assert_eq!(c.get(0, 9), cs.active_title.argb());
-    assert!(
-        (0..200).any(|x| c.get(x, 9) == cs.title_text.argb()),
-        "title ink"
-    );
+    assert!((0..200).any(|x| c.get(x, 9) == cs.title_text.argb()), "title ink");
     assert_eq!(c.get(close.x, close.y), cs.button_hilight.argb());
     assert_eq!(c.get(help.x + 7, help.y + 2), cs.button_text.argb());
 }
@@ -909,11 +733,8 @@ fn the_scroll_matches_remeasuring_every_start() {
         "áéíóú日本語テキストáéíóú\u{301}x\u{10FFFF}ÿ",
     ] {
         let mut e = TextEdit::new(value, false);
-        let bounds: Vec<usize> = value
-            .char_indices()
-            .map(|(i, _)| i)
-            .chain([value.len(), 1])
-            .collect();
+        let bounds: Vec<usize> =
+            value.char_indices().map(|(i, _)| i).chain([value.len(), 1]).collect();
         for w in [-1, 0, 5, 40, 120, 1000] {
             for &caret in bounds.iter().filter(|&&i| value.is_char_boundary(i)) {
                 e.set_selection(caret, caret);
@@ -951,16 +772,7 @@ fn a_scrolled_field_paints_nothing_past_its_right_edge() {
     let mut e = TextEdit::new("wwwwwwwwwwwwwwwwwwwwwwwwwwww", false);
     e.set_selection(e.text().len(), e.text().len());
     let first = edit_first_visible(&text, &e, inner.width, px, 0);
-    draw_edit(
-        &mut c,
-        &text,
-        &e,
-        inner,
-        px,
-        &classic_paint(cs, 1),
-        Caret::Unfocused,
-        first,
-    );
+    draw_edit(&mut c, &text, &e, inner, px, &classic_paint(cs, 1), Caret::Unfocused, first);
     for x in inner.right()..120 {
         for y in inner.y..inner.bottom() {
             assert_eq!(c.get(x, y), cs.button_face.argb(), "ink at {x},{y}");
@@ -979,25 +791,13 @@ fn a_preedit_draws_underlined_at_the_caret_and_the_spot_leaves_it_out() {
     let mut c = Canvas::new(150, 40);
     c.fill_rect(c.bounds(), cs.window);
     c.set_preedit(crate::textedit::Preedit::new("hao".into(), 2, 2));
-    draw_edit(
-        &mut c,
-        &text,
-        &e,
-        inner,
-        px,
-        &classic_paint(cs, 1),
-        Caret::Shown,
-        0,
-    );
+    draw_edit(&mut c, &text, &e, inner, px, &classic_paint(cs, 1), Caret::Shown, 0);
     let x0 = inner.x + text.measure("ni", false, px);
     let x1 = x0 + text.measure("hao", false, px);
     let ul = text.baseline(inner, false, px).unwrap() + 1;
     let ink = cs.button_text.argb();
     let caret_x = inner.x + text.measure("niha", false, px);
-    assert!(
-        (x0..x1).all(|x| c.get(x, ul) == ink),
-        "underline under hao, the caret leaving it"
-    );
+    assert!((x0..x1).all(|x| c.get(x, ul) == ink), "underline under hao, the caret leaving it");
     assert_ne!(c.get(x0 - 1, ul), ink, "not under ni");
     assert_ne!(c.get(x1, ul), ink, "not under ma");
     let spot = c.take_spot().expect("a focused field reports");
@@ -1007,28 +807,10 @@ fn a_preedit_draws_underlined_at_the_caret_and_the_spot_leaves_it_out() {
     assert_eq!((sur.text.as_str(), sur.cursor, sur.anchor), ("nima", 2, 2));
     let mut off = Canvas::new(150, 40);
     off.set_preedit(crate::textedit::Preedit::new("hao".into(), 2, 2));
-    draw_edit(
-        &mut off,
-        &text,
-        &e,
-        inner,
-        px,
-        &classic_paint(cs, 1),
-        Caret::Unfocused,
-        0,
-    );
+    draw_edit(&mut off, &text, &e, inner, px, &classic_paint(cs, 1), Caret::Unfocused, 0);
     assert_eq!(off.take_spot(), None);
     let mut plain = Canvas::new(150, 40);
-    draw_edit(
-        &mut plain,
-        &text,
-        &e,
-        inner,
-        px,
-        &classic_paint(cs, 1),
-        Caret::Unfocused,
-        0,
-    );
+    draw_edit(&mut plain, &text, &e, inner, px, &classic_paint(cs, 1), Caret::Unfocused, 0);
     assert_eq!(off.pixels, plain.pixels);
 }
 
@@ -1043,16 +825,7 @@ fn a_preedit_range_draws_only_underlined_with_the_caret_at_its_end() {
     let mut c = Canvas::new(150, 40);
     c.fill_rect(c.bounds(), cs.window);
     c.set_preedit(crate::textedit::Preedit::new("hao".into(), 1, 3));
-    draw_edit(
-        &mut c,
-        &text,
-        &e,
-        inner,
-        px,
-        &classic_paint(cs, 1),
-        Caret::Shown,
-        0,
-    );
+    draw_edit(&mut c, &text, &e, inner, px, &classic_paint(cs, 1), Caret::Shown, 0);
     let x0 = inner.x + text.measure("ni", false, px);
     let x1 = inner.x + text.measure("nihao", false, px);
     let hl = cs.hilight.argb();
@@ -1061,10 +834,7 @@ fn a_preedit_range_draws_only_underlined_with_the_caret_at_its_end() {
     let ink = cs.button_text.argb();
     assert!((x0..x1).all(|x| c.get(x, ul) == ink), "underline under hao");
     let row = text.line(inner, false, px).unwrap().0;
-    assert!(
-        (x1 - 1..=x1).any(|x| c.get(x, row) == ink),
-        "the caret bar after hao"
-    );
+    assert!((x1 - 1..=x1).any(|x| c.get(x, row) == ink), "the caret bar after hao");
     let spot = c.take_spot().expect("a focused field reports");
     assert_eq!(spot.caret.x, x1, "the caret ends the range");
 }
@@ -1081,25 +851,12 @@ fn a_selection_and_the_caret_cover_13_rows_from_the_text_area_s_top() {
         e.set_selection(0, 2);
         let mut c = Canvas::new(130, 40);
         c.fill_rect(c.bounds(), cs.window);
-        draw_edit(
-            &mut c,
-            &text,
-            &e,
-            inner,
-            px,
-            &classic_paint(cs, 1),
-            Caret::Shown,
-            0,
-        );
+        draw_edit(&mut c, &text, &e, inner, px, &classic_paint(cs, 1), Caret::Shown, 0);
         let lit = |x: i32, color: Color| -> Vec<i32> {
             (0..40).filter(|&y| c.get(x, y) == color.argb()).collect()
         };
         let rows: Vec<i32> = (10..23).collect();
-        assert_eq!(
-            lit(inner.x + 1, cs.hilight),
-            rows,
-            "{h}-row area: selection"
-        );
+        assert_eq!(lit(inner.x + 1, cs.hilight), rows, "{h}-row area: selection");
         let caret_x = inner.x + text.measure("  ", false, px);
         assert_eq!(lit(caret_x, cs.button_text), rows, "{h}-row area: caret");
     }
@@ -1112,16 +869,7 @@ fn a_hidden_caret_still_reports_its_spot() {
     let e = TextEdit::new("abc", false);
     let inner = Rect::new(0, 0, 60, 15);
     let mut shown = Canvas::new(60, 15);
-    draw_edit(
-        &mut shown,
-        &text,
-        &e,
-        inner,
-        px,
-        &classic_paint(&theme.colors, 1),
-        Caret::Shown,
-        0,
-    );
+    draw_edit(&mut shown, &text, &e, inner, px, &classic_paint(&theme.colors, 1), Caret::Shown, 0);
     let mut hidden = Canvas::new(60, 15);
     draw_edit(
         &mut hidden,
@@ -1147,24 +895,12 @@ fn a_scrolled_multibyte_value_stays_on_char_boundaries() {
     let mut e = TextEdit::new("áéíóú€…‰€…‰€áéíóú".repeat(4), false);
     e.set_selection(e.text().len(), e.text().len());
     let first = edit_first_visible(&text, &e, 40, px, 0);
-    assert!(
-        e.text().is_char_boundary(first),
-        "first ({first}) split a multi-byte character"
-    );
+    assert!(e.text().is_char_boundary(first), "first ({first}) split a multi-byte character");
     assert!(first > 0, "the view scrolled off the left");
     let _visible = &e.text()[first..];
     let mut c = Canvas::new(60, 40);
     let inner = Rect::new(10, 10, 40, 13);
-    draw_edit(
-        &mut c,
-        &text,
-        &e,
-        inner,
-        px,
-        &classic_paint(cs, 1),
-        Caret::Unfocused,
-        first,
-    );
+    draw_edit(&mut c, &text, &e, inner, px, &classic_paint(cs, 1), Caret::Unfocused, first);
     e.set_selection(0, 0);
     let home = edit_first_visible(&text, &e, 40, px, first);
     assert_eq!(home, 0);
@@ -1184,31 +920,16 @@ fn the_caret_stands_off_a_stem_on_its_pen() {
     let draw = |caret| {
         let mut c = Canvas::new(80, 35);
         c.fill_rect(c.bounds(), cs.window);
-        draw_edit(
-            &mut c,
-            &text,
-            &e,
-            inner,
-            px,
-            &classic_paint(cs, 1),
-            caret,
-            0,
-        );
+        draw_edit(&mut c, &text, &e, inner, px, &classic_paint(cs, 1), caret, 0);
         c
     };
     let (off, on) = (draw(Caret::Hidden), draw(Caret::Shown));
     let (top, h) = text.line(inner, false, px).unwrap();
     let (ink, paper) = (cs.button_text.argb(), cs.window.argb());
-    let stem: Vec<i32> = (top..top + h)
-        .filter(|&y| off.get(inner.x, y) == ink)
-        .collect();
+    let stem: Vec<i32> = (top..top + h).filter(|&y| off.get(inner.x, y) == ink).collect();
     assert!(!stem.is_empty(), "the A's foot sits in the pen's column");
     for y in top..top + h {
-        assert_eq!(
-            off.get(inner.x - 1, y),
-            paper,
-            "nothing inks left of the pen"
-        );
+        assert_eq!(off.get(inner.x - 1, y), paper, "nothing inks left of the pen");
         assert_eq!(on.get(inner.x - 1, y), ink, "caret row {y}");
     }
     for y in 0..35 {
@@ -1279,14 +1000,10 @@ fn a_field_selection_at_scale_2_recolours_its_text_in_place() {
                     let o = 0..t.len() - 1;
                     let ink = cs.button_text;
                     text.draw_part(&mut c, inner.x, base, room, room, &t, o, false, ink, px);
-                    c.pixels
-                        .iter()
-                        .map(|&p| p == cs.button_text.argb())
-                        .collect::<Vec<_>>()
+                    c.pixels.iter().map(|&p| p == cs.button_text.argb()).collect::<Vec<_>>()
                 };
-                let inked: Vec<i32> = (0..80)
-                    .filter(|&y| (0..300).any(|x| own[(y * 300 + x) as usize]))
-                    .collect();
+                let inked: Vec<i32> =
+                    (0..80).filter(|&y| (0..300).any(|x| own[(y * 300 + x) as usize])).collect();
                 let (top, bottom) = (inked[0], inked[inked.len() - 1] + 1);
                 let y0 = hl.y.min(top.max(2 * inner.y));
                 let y1 = hl.bottom().max(bottom.min(2 * inner.bottom()));
@@ -1337,9 +1054,8 @@ fn a_fields_first_glyph_at_scale_2_draws_where_it_draws_with_a_char_before_it() 
     crate::pins::fonts();
     let cs = &Theme::default().colors;
     let mut moved = Vec::new();
-    for (family, antialias) in ["Tahoma", "DejaVu Sans"]
-        .into_iter()
-        .flat_map(|f| [(f, false), (f, true)])
+    for (family, antialias) in
+        ["Tahoma", "DejaVu Sans"].into_iter().flat_map(|f| [(f, false), (f, true)])
     {
         let text = TextRenderer::load(&FontConfig {
             family: vec![family.into()],
@@ -1404,12 +1120,7 @@ fn a_field_selection_at_scale_2_lights_its_glyph_whole_and_leaves_its_neighbour(
             faults.extend(found.map(|f| format!("{family} {px} px: {f}")));
         }
     }
-    assert!(
-        faults.is_empty(),
-        "{} faults\n{}",
-        faults.len(),
-        faults.join("\n")
-    );
+    assert!(faults.is_empty(), "{} faults\n{}", faults.len(), faults.join("\n"));
 }
 
 #[test]
@@ -1542,12 +1253,7 @@ fn a_caret_beside_glyphs_leaves_their_ink_as_it_was() {
             }
         }
     }
-    assert!(
-        faults.is_empty(),
-        "{} faults\n{}",
-        faults.len(),
-        faults.join("\n")
-    );
+    assert!(faults.is_empty(), "{} faults\n{}", faults.len(), faults.join("\n"));
 }
 
 /// A drop button 16 x `h` grown for text size `pct` at scale `d`, and its arrow's ink size in
@@ -1576,16 +1282,8 @@ fn drop_button(pct: u32, d: i32, h: i32) -> (Canvas, (i32, i32)) {
 fn the_drop_arrow_grows_with_the_text_as_far_as_the_button_holds_it() {
     assert_eq!(drop_button(100, 1, 17).1, (7, 4), "100%");
     assert_eq!(drop_button(125, 1, 20).1, (9, 5), "125%");
-    assert_eq!(
-        drop_button(150, 1, 23).1,
-        (9, 5),
-        "150%: a unit clear inside the face"
-    );
-    assert_eq!(
-        drop_button(200, 1, 34).1,
-        (14, 8),
-        "200%: twice the 100% arrow"
-    );
+    assert_eq!(drop_button(150, 1, 23).1, (9, 5), "150%: a unit clear inside the face");
+    assert_eq!(drop_button(200, 1, 34).1, (14, 8), "200%: twice the 100% arrow");
     assert_eq!(drop_button(150, 2, 23).1, (18, 10), "150% at scale 2");
 }
 
@@ -1606,27 +1304,12 @@ fn a_scrolled_field_s_text_starts_where_its_line_lays_out_the_hidden_part() {
     let e = TextEdit::new("漢字の", false);
     let mut t = access::Tree::window("Run", (200, 40));
     let r = Rect::new(10, 10, 100, 21);
-    access_edit(
-        &e,
-        3,
-        false,
-        r,
-        true,
-        &text,
-        11,
-        &mut t,
-        access::ROOT,
-        "field",
-    );
+    access_edit(&e, 3, false, r, true, &text, 11, &mut t, access::ROOT, "field");
     let x0 = (t.nodes())
         .filter(|(_, n)| n.role() == accesskit::Role::TextRun)
         .filter_map(|(_, n)| n.bounds().map(|b| b.x0))
         .fold(f64::MAX, f64::min);
-    assert_eq!(
-        x0,
-        f64::from(r.inset(FIELD_PAD).x - 12),
-        "漢 drawn 12 px wide"
-    );
+    assert_eq!(x0, f64::from(r.inset(FIELD_PAD).x - 12), "漢 drawn 12 px wide");
 }
 
 #[test]
@@ -1644,15 +1327,8 @@ fn dark_high_contrast_menus_popups_buttons_and_fields_show_all_four_edges() {
             off(mx, r.bottom() - 1) || off(mx, r.bottom() - 2),
         ]
     };
-    for name in [
-        "High Contrast #1",
-        "High Contrast #2",
-        "High Contrast Black",
-    ] {
-        let theme = Theme {
-            colors: crate::schemes::scheme(name).unwrap(),
-            ..Theme::default()
-        };
+    for name in ["High Contrast #1", "High Contrast #2", "High Contrast Black"] {
+        let theme = Theme { colors: crate::schemes::scheme(name).unwrap(), ..Theme::default() };
         let cs = &theme.colors;
         let ground = cs.background;
         assert_eq!(ground, cs.button_face, "{name}: the face is the ground");
@@ -1665,18 +1341,7 @@ fn dark_high_contrast_menus_popups_buttons_and_fields_show_all_four_edges() {
             c
         };
         let mut button = fresh();
-        draw_button(
-            &mut button,
-            &text,
-            &p,
-            r,
-            "OK",
-            false,
-            false,
-            true,
-            false,
-            px,
-        );
+        draw_button(&mut button, &text, &p, r, "OK", false, false, true, false, px);
         let mut field = fresh();
         draw_sunken_field(&mut field, &p, r, cs.window);
         let mut drop = fresh();
@@ -1734,10 +1399,7 @@ fn thin_edges_show_all_four_sides_on_the_face_in_every_scheme() {
             }
         }
     }
-    assert!(
-        flat.is_empty(),
-        "every side differs from the face: {flat:#?}"
-    );
+    assert!(flat.is_empty(), "every side differs from the face: {flat:#?}");
 }
 
 #[test]
@@ -1766,10 +1428,7 @@ fn a_held_button_shows_all_four_sides_on_the_face_in_every_scheme() {
             }
         }
     }
-    assert!(
-        flat.is_empty(),
-        "every side differs from the face: {flat:#?}"
-    );
+    assert!(flat.is_empty(), "every side differs from the face: {flat:#?}");
 }
 
 #[test]
@@ -1782,10 +1441,8 @@ fn greyed_text_and_arrows_are_solid_grey_text_on_a_dark_face_and_etched_on_a_lig
         &Default::default(),
     )
     .colors;
-    let schemes = (crate::schemes::SCHEMES
-        .iter()
-        .map(|(n, cs)| (*n, cs.clone())))
-    .chain([("Glass dark", glass_dark)]);
+    let schemes = (crate::schemes::SCHEMES.iter().map(|(n, cs)| (*n, cs.clone())))
+        .chain([("Glass dark", glass_dark)]);
     for (name, cs) in schemes {
         let p = classic_paint(&cs, 1);
         let on_face = |draw: &dyn Fn(&mut Canvas)| {
@@ -1801,23 +1458,13 @@ fn greyed_text_and_arrows_are_solid_grey_text_on_a_dark_face_and_etched_on_a_lig
         let glyphs = [
             on_face(&|c| draw_arrow_button(c, &p, Rect::new(2, 2, 16, 16), Arrow::Down, false)),
             on_face(&|c| {
-                draw_spin_buttons(
-                    c,
-                    &p,
-                    Rect::new(2, 2, 15, 9),
-                    Rect::new(2, 11, 15, 9),
-                    false,
-                )
+                draw_spin_buttons(c, &p, Rect::new(2, 2, 15, 9), Rect::new(2, 11, 15, 9), false)
             }),
             on_face(&|c| draw_checkbox_disabled(c, &p, Rect::new(2, 2, 13, 13), true)),
         ];
         let has = |c: &Canvas, ink: Color| c.pixels.contains(&ink.argb());
         let dark_face = cs.button_face.luminance() <= DARK_FACE;
-        assert_eq!(
-            dark_face,
-            cs.is_dark(),
-            "{name}: a dark scheme has a dark face"
-        );
+        assert_eq!(dark_face, cs.is_dark(), "{name}: a dark scheme has a dark face");
         let (ink, etch) = match dark_face {
             true => (cs.gray_text, None),
             false => (cs.button_shadow, Some(cs.button_hilight)),
@@ -1830,10 +1477,9 @@ fn greyed_text_and_arrows_are_solid_grey_text_on_a_dark_face_and_etched_on_a_lig
             Some(hi) if hi != cs.button_face => {
                 assert!(has(&label, hi), "{name}: the label is etched")
             }
-            None if cs.button_hilight != cs.gray_text => assert!(
-                !has(&label, cs.button_hilight),
-                "{name}: the label carries no etch"
-            ),
+            None if cs.button_hilight != cs.gray_text => {
+                assert!(!has(&label, cs.button_hilight), "{name}: the label carries no etch")
+            }
             Some(_) | None => {}
         }
     }
@@ -1894,9 +1540,7 @@ fn high_contrast_sheet(cs: &ColorScheme, text: &TextRenderer, s: i32) -> (Canvas
     let bar = at(200, 34, 16, 100);
     draw_scrollbar(&mut c, &p, bar, 0, 10, 30);
     let thumb_min = p.small_k() * p.look.controls_at_100().thumb_min;
-    let thumb = scrollbar_parts(bar, s, 0, 10, 30, false, thumb_min)
-        .thumb
-        .expect("a thumb");
+    let thumb = scrollbar_parts(bar, s, 0, 10, 30, false, thumb_min).thumb.expect("a thumb");
     let track = crate::trackbar::layout(&crate::trackbar::TrackBar::new(9, 10), 4, 90, 120);
     super::super::trackbar::draw(&mut c, &p, &track, true);
     let slider = track.thumb.scaled(s);
@@ -1912,11 +1556,7 @@ fn high_contrast_sheet(cs: &ColorScheme, text: &TextRenderer, s: i32) -> (Canvas
         ("group box", group, ALL),
         ("page", page, ALL),
         ("scrollbar thumb", thumb, ALL),
-        (
-            "slider channel",
-            track.channel.scaled(s),
-            &["top", "bottom"],
-        ),
+        ("slider channel", track.channel.scaled(s), &["top", "bottom"]),
         ("slider thumb", body, &["top", "left", "right"]),
     ];
     (c, parts)
@@ -1949,10 +1589,7 @@ fn every_high_contrast_control_shows_all_four_sides_and_a_scrollbar_track() {
             got.push((format!("{name} @{s}"), crate::pins::fnv(&c)));
         }
     }
-    assert!(
-        flat.is_empty(),
-        "every side differs from the face: {flat:#?}"
-    );
+    assert!(flat.is_empty(), "every side differs from the face: {flat:#?}");
     crate::pins::check("classic/high_contrast_controls", &got);
 }
 
@@ -1973,10 +1610,7 @@ fn a_tree_box_ring_stands_off_the_window_in_every_scheme() {
             got.push((format!("{name} @{s}"), fnv(&c)));
         }
     }
-    assert!(
-        lost.is_empty(),
-        "the box's top edge differs from the window: {lost:?}"
-    );
+    assert!(lost.is_empty(), "the box's top edge differs from the window: {lost:?}");
     crate::pins::check("classic/tree_box", &got);
 }
 
@@ -1992,17 +1626,10 @@ fn calendar_weekday_letters_read_at_4_5_to_1_on_the_band_in_every_scheme() {
             true,
         );
         let band = c.get(5, 5);
-        let ratio = ink.contrast(Color::rgb(
-            (band >> 16) as u8,
-            (band >> 8) as u8,
-            band as u8,
-        ));
+        let ratio = ink.contrast(Color::rgb((band >> 16) as u8, (band >> 8) as u8, band as u8));
         if ratio < 4.5 {
             faint.push(format!("{name}: {ratio:.2}"));
         }
     }
-    assert!(
-        faint.is_empty(),
-        "letters reach 4.5:1 on the band: {faint:#?}"
-    );
+    assert!(faint.is_empty(), "letters reach 4.5:1 on the band: {faint:#?}");
 }

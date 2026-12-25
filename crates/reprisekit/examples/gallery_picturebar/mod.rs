@@ -14,11 +14,7 @@ const LABEL_W: i32 = 120;
 const GROUND_H: i32 = 10;
 
 fn live() -> PictureBar {
-    PictureBar {
-        live: [true; 9],
-        fitted: true,
-        ..PictureBar::default()
-    }
+    PictureBar { live: [true; 9], fitted: true, ..PictureBar::default() }
 }
 
 fn states() -> Vec<(&'static str, PictureBar, i32)> {
@@ -29,41 +25,13 @@ fn states() -> Vec<(&'static str, PictureBar, i32)> {
     };
     vec![
         ("rest", live(), STRIP_W),
-        (
-            "Zoom In hot",
-            with(&|b| b.hot = Some(Button::ZoomIn)),
-            STRIP_W,
-        ),
-        (
-            "Zoom In held",
-            with(&|b| b.pressed = Some(Button::ZoomIn)),
-            STRIP_W,
-        ),
-        (
-            "Previous hot",
-            with(&|b| b.hot = Some(Button::Previous)),
-            STRIP_W,
-        ),
-        (
-            "Next held",
-            with(&|b| b.pressed = Some(Button::Next)),
-            STRIP_W,
-        ),
-        (
-            "Slide Show hot",
-            with(&|b| b.hot = Some(Button::SlideShow)),
-            STRIP_W,
-        ),
-        (
-            "Slide Show held",
-            with(&|b| b.pressed = Some(Button::SlideShow)),
-            STRIP_W,
-        ),
-        (
-            "keyboard",
-            with(&|b| b.focus = Some(Button::Delete)),
-            STRIP_W,
-        ),
+        ("Zoom In hot", with(&|b| b.hot = Some(Button::ZoomIn)), STRIP_W),
+        ("Zoom In held", with(&|b| b.pressed = Some(Button::ZoomIn)), STRIP_W),
+        ("Previous hot", with(&|b| b.hot = Some(Button::Previous)), STRIP_W),
+        ("Next held", with(&|b| b.pressed = Some(Button::Next)), STRIP_W),
+        ("Slide Show hot", with(&|b| b.hot = Some(Button::SlideShow)), STRIP_W),
+        ("Slide Show held", with(&|b| b.pressed = Some(Button::SlideShow)), STRIP_W),
+        ("keyboard", with(&|b| b.focus = Some(Button::Delete)), STRIP_W),
         ("zoomed", with(&|b| b.fitted = false), STRIP_W),
         (
             "one picture",
@@ -82,10 +50,7 @@ fn looks() -> Vec<(String, Theme)> {
     reprisekit::glass::Mode::ALL
         .into_iter()
         .map(|mode| {
-            let g = reprisekit::glass::Settings {
-                mode,
-                ..Default::default()
-            };
+            let g = reprisekit::glass::Settings { mode, ..Default::default() };
             let t = interfaces::theme_with(Interface::Glass, Default::default(), false, &g);
             (format!("Glass {mode:?}"), t)
         })
@@ -113,10 +78,7 @@ pub fn render(s: i32) -> Canvas {
             let r = Rect::new(x0 + 4, y + GROUND_H + 22, LABEL_W - 8, 16).scaled(s);
             head.draw(&mut c, r, label, true, white, Align::Left, 11 * s as u32);
             let area = Rect::new(x0 + LABEL_W, y, *bar_w, GROUND_H + picturebar::HEIGHT);
-            c.fill_rect(
-                Rect::new(area.x, area.y, area.width, GROUND_H).scaled(s),
-                ground,
-            );
+            c.fill_rect(Rect::new(area.x, area.y, area.width, GROUND_H).scaled(s), ground);
             let l = picturebar::layout(area);
             picturebar::draw(&mut c, &p, bar, &l);
         }

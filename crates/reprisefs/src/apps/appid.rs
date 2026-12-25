@@ -87,13 +87,7 @@ pub fn entry_for_app_id<'a>(
     (app_id.desktop_ids().iter())
         .find_map(|id| take(&|e| e.id == *id))
         .or_else(|| take(&|e| app_id.is_like(e.id.stem())))
-        .or_else(|| {
-            take(&|e| {
-                e.startup_wm_class
-                    .as_deref()
-                    .is_some_and(|c| app_id.is_like(c))
-            })
-        })
+        .or_else(|| take(&|e| e.startup_wm_class.as_deref().is_some_and(|c| app_id.is_like(c))))
 }
 
 #[cfg(test)]
@@ -133,10 +127,7 @@ mod tests {
         }
         assert!(AppId::new(&"a".repeat(255)).is_some());
         assert_eq!(AppId::new(&"a".repeat(256)), None, "256 bytes");
-        assert_eq!(
-            AppId::from_static("org.kde.kdeconnect.app"),
-            id("org.kde.kdeconnect.app")
-        );
+        assert_eq!(AppId::from_static("org.kde.kdeconnect.app"), id("org.kde.kdeconnect.app"));
         assert!(id("Firefox").is_like("firefox"));
         assert_ne!(id("Firefox"), id("firefox"), "equality is exact");
     }
@@ -144,11 +135,7 @@ mod tests {
     #[test]
     fn an_app_id_ending_in_desktop_names_its_own_file_second() {
         let ids = |s: &str| -> Vec<String> {
-            id(s)
-                .desktop_ids()
-                .iter()
-                .map(ToString::to_string)
-                .collect()
+            id(s).desktop_ids().iter().map(ToString::to_string).collect()
         };
         assert_eq!(
             ids("org.telegram.desktop"),
@@ -170,23 +157,11 @@ mod tests {
         ];
         let found = |s: &str| entry_for_app_id(&entries, &id(s), |_| true).map(|e| e.id.as_str());
         assert_eq!(found("calc"), Some("calc.desktop"));
-        assert_eq!(
-            found("CALC"),
-            Some("Calc.desktop"),
-            "first case-insensitive stem"
-        );
-        assert_eq!(
-            found("x.desktop"),
-            Some("x.desktop"),
-            "a program naming its file"
-        );
+        assert_eq!(found("CALC"), Some("Calc.desktop"), "first case-insensitive stem");
+        assert_eq!(found("x.desktop"), Some("x.desktop"), "a program naming its file");
         assert_eq!(found("CODE"), Some("code.desktop"));
         assert_eq!(found("nothing"), None);
         let none = entry_for_app_id(&entries, &id("calc"), |e| e.id != "calc.desktop");
-        assert_eq!(
-            none.map(|e| e.id.as_str()),
-            Some("Calc.desktop"),
-            "want filters first"
-        );
+        assert_eq!(none.map(|e| e.id.as_str()), Some("Calc.desktop"), "want filters first");
     }
 }

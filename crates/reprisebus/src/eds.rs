@@ -44,10 +44,7 @@ async fn names(conn: &Connection) -> Option<Names> {
     for listed in [dbus.list_names().await, dbus.list_activatable_names().await] {
         all.extend(listed.ok().into_iter().flatten().map(|n| n.to_string()));
     }
-    Some(Names {
-        sources: newest(&all, SOURCES)?,
-        calendars: newest(&all, CALENDARS)?,
-    })
+    Some(Names { sources: newest(&all, SOURCES)?, calendars: newest(&all, CALENDARS)? })
 }
 
 /// The one that is `prefix` and the highest version number.
@@ -79,9 +76,7 @@ pub async fn day(conn: &Connection, date: (i32, u32, u32)) -> Result<Option<Day>
     let (start, end) = ical::day_bounds(date, &local).ok_or("the day has no bounds here")?;
     let shown = calendars(conn, &names.sources).await?;
     let query = occur_query(start, end, local.iana_name());
-    let read = shown
-        .iter()
-        .map(|uid| objects(conn, &names.calendars, uid, &query));
+    let read = shown.iter().map(|uid| objects(conn, &names.calendars, uid, &query));
     let mut objects = Vec::new();
     for (uid, got) in shown.iter().zip(join_all(read).await) {
         match got {
@@ -101,10 +96,7 @@ fn occur_query(start: i64, end: i64, zone: Option<&str>) -> String {
             .unwrap_or_default()
     };
     let zone = zone
-        .filter(|z| {
-            z.chars()
-                .all(|c| c.is_ascii_alphanumeric() || "/_+-".contains(c))
-        })
+        .filter(|z| z.chars().all(|c| c.is_ascii_alphanumeric() || "/_+-".contains(c)))
         .map(|z| format!(" \"{z}\""))
         .unwrap_or_default();
     format!(
@@ -117,13 +109,7 @@ fn occur_query(start: i64, end: i64, zone: Option<&str>) -> String {
 /// UIDs, as [`shown_calendars`] picks them.
 async fn calendars(conn: &Connection, registry: &str) -> Result<Vec<String>, String> {
     let reply = conn
-        .call_method(
-            Some(registry),
-            SOURCE_MANAGER,
-            Some(OBJECT_MANAGER),
-            "GetManagedObjects",
-            &(),
-        )
+        .call_method(Some(registry), SOURCE_MANAGER, Some(OBJECT_MANAGER), "GetManagedObjects", &())
         .await
         .map_err(|e| e.to_string())?;
     let sources: SourceFiles = decode(&reply)?;
@@ -137,9 +123,8 @@ fn decode<T: serde::de::DeserializeOwned + Type>(m: &Message) -> Result<T, Strin
 /// Of `sources` (UID, key file), those with a selected `[Calendar]` group, enabled along with every
 /// parent.
 fn shown_calendars<'a>(sources: &'a [(String, String)]) -> Vec<String> {
-    let files: HashMap<&'a str, KeyFile<'a>> = (sources.iter())
-        .map(|(uid, data)| (uid.as_str(), KeyFile::parse(data)))
-        .collect();
+    let files: HashMap<&'a str, KeyFile<'a>> =
+        (sources.iter()).map(|(uid, data)| (uid.as_str(), KeyFile::parse(data))).collect();
     let enabled = |mut uid: &'a str| {
         for _ in 0..files.len() + 1 {
             let Some(f) = files.get(uid) else {
@@ -172,13 +157,7 @@ async fn objects(
     query: &str,
 ) -> Result<Vec<String>, String> {
     let opened = conn
-        .call_method(
-            Some(factory),
-            FACTORY_PATH,
-            Some(FACTORY),
-            "OpenCalendar",
-            &(uid,),
-        )
+        .call_method(Some(factory), FACTORY_PATH, Some(FACTORY), "OpenCalendar", &(uid,))
         .await
         .map_err(|e| e.to_string())?;
     let (path, bus): (String, String) = decode(&opened)?;
@@ -193,13 +172,7 @@ async fn objects(
     };
     let got = match call("Open").await {
         Ok(_) => conn
-            .call_method(
-                Some(bus.as_str()),
-                &path,
-                Some(CALENDAR),
-                "GetObjectList",
-                &(query,),
-            )
+            .call_method(Some(bus.as_str()), &path, Some(CALENDAR), "GetObjectList", &(query,))
             .await
             .map_err(|e| e.to_string())
             .and_then(|m| decode::<Vec<String>>(&m)),
@@ -236,9 +209,7 @@ impl<'a> KeyFile<'a> {
     }
 
     fn get(&self, group: &str, key: &str) -> Option<&'a str> {
-        (self.0.iter())
-            .find(|(g, k, _)| *g == group && *k == key)
-            .map(|(.., v)| *v)
+        (self.0.iter()).find(|(g, k, _)| *g == group && *k == key).map(|(.., v)| *v)
     }
 }
 
@@ -350,9 +321,8 @@ impl<'de> Deserialize<'de> for Text {
             }
 
             fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Text, A::Error> {
-                let sig: Signature = seq
-                    .next_element()?
-                    .ok_or_else(|| de::Error::invalid_length(0, &self))?;
+                let sig: Signature =
+                    seq.next_element()?.ok_or_else(|| de::Error::invalid_length(0, &self))?;
                 let text = if sig == Signature::Str {
                     seq.next_element::<String>()?
                 } else {
@@ -396,10 +366,7 @@ mod tests {
     fn shown_calendars_are_selected_and_enabled_up_the_chain() {
         let s = |uid: &str, data: &str| (uid.to_string(), data.to_string());
         let sources = [
-            s(
-                "local-stub",
-                "[Data Source]\nDisplayName=On This Computer\nEnabled=true\n",
-            ),
+            s("local-stub", "[Data Source]\nDisplayName=On This Computer\nEnabled=true\n"),
             s(
                 "system-calendar",
                 "[Data Source]\nDisplayName=Personal\nDisplayName[de]=Persönlich\nParent=local-stub\n\n[Calendar]\nBackendName=local\nSelected=true\n",
@@ -408,19 +375,10 @@ mod tests {
                 "birthdays",
                 "[Data Source]\nParent=contacts-stub\n[Calendar]\nBackendName=contacts\n",
             ),
-            s(
-                "hidden",
-                "[Data Source]\nParent=local-stub\n[Calendar]\nSelected=false\n",
-            ),
-            s(
-                "off",
-                "[Data Source]\nParent=off-stub\n[Calendar]\nSelected=true\n",
-            ),
+            s("hidden", "[Data Source]\nParent=local-stub\n[Calendar]\nSelected=false\n"),
+            s("off", "[Data Source]\nParent=off-stub\n[Calendar]\nSelected=true\n"),
             s("off-stub", "[Data Source]\nEnabled=false\n"),
-            s(
-                "contacts",
-                "[Data Source]\nParent=local-stub\n[Address Book]\nBackendName=local\n",
-            ),
+            s("contacts", "[Data Source]\nParent=local-stub\n[Address Book]\nBackendName=local\n"),
         ];
         assert_eq!(shown_calendars(&sources), ["birthdays", "system-calendar"]);
     }
@@ -452,16 +410,11 @@ mod tests {
         let objects = HashMap::from([
             (
                 path("/s/1"),
-                HashMap::from([
-                    (SOURCE, props("a", "[Calendar]\n")),
-                    (other, props("x", "y")),
-                ]),
+                HashMap::from([(SOURCE, props("a", "[Calendar]\n")), (other, props("x", "y"))]),
             ),
             (path("/s/2"), HashMap::from([(other, props("b", "z"))])),
         ]);
-        let msg = Message::method_call("/a", "GetManagedObjects")
-            .build(&(objects,))
-            .unwrap();
+        let msg = Message::method_call("/a", "GetManagedObjects").build(&(objects,)).unwrap();
         let got: SourceFiles = decode(&msg).unwrap();
         assert_eq!(got.0, [("a".to_string(), "[Calendar]\n".to_string())]);
     }

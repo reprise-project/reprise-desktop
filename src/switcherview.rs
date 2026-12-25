@@ -158,10 +158,7 @@ fn scaled(ms: u32, part: f64) -> u32 {
 }
 
 fn input_rect(r: Rect) -> Input {
-    Input::Rect(Rectangle::new(
-        (r.x, r.y).into(),
-        (r.width, r.height).into(),
-    ))
+    Input::Rect(Rectangle::new((r.x, r.y).into(), (r.width, r.height).into()))
 }
 
 impl State {
@@ -228,10 +225,7 @@ impl State {
         for out in outs {
             let area = self.usable_area(out.as_ref());
             let well = match (thumbnails, icons) {
-                (true, _) => SwitcherLayout::thumbnails(1, 0, area, grid)
-                    .wells
-                    .first()
-                    .copied(),
+                (true, _) => SwitcherLayout::thumbnails(1, 0, area, grid).wells.first().copied(),
                 (false, Some(icons)) => {
                     SwitcherLayout::thumbnails_with_well(1, 0, area, icons).preview
                 }
@@ -257,9 +251,8 @@ impl State {
 
     /// The focused window first; empty when its app id is empty.
     pub fn app_switch_entries(&self) -> Vec<Entry> {
-        let Some(app) = (self.focused.and_then(|w| self.win(w)))
-            .map(|w| w.app_id())
-            .filter(|a| !a.is_empty())
+        let Some(app) =
+            (self.focused.and_then(|w| self.win(w))).map(|w| w.app_id()).filter(|a| !a.is_empty())
         else {
             return Vec::new();
         };
@@ -380,12 +373,7 @@ impl State {
             self.flip_select(i);
             return;
         }
-        if self
-            .switcher
-            .panel
-            .as_ref()
-            .is_some_and(|p| i < p.entries.len())
-        {
+        if self.switcher.panel.as_ref().is_some_and(|p| i < p.entries.len()) {
             self.switcher_move(i);
         }
     }
@@ -496,10 +484,7 @@ impl State {
         else {
             return;
         };
-        let held = self
-            .seat
-            .get_keyboard()
-            .map_or(0, |k| keys::mask(&k.modifier_state()));
+        let held = self.seat.get_keyboard().map_or(0, |k| keys::mask(&k.modifier_state()));
         if held & mods == 0 {
             self.switcher_commit();
         }
@@ -625,9 +610,7 @@ impl State {
         } else {
             self.destroy_redrawn(sw.tree);
         }
-        let pictures = (sw.thumb.into_iter())
-            .chain(sw.thumbs.into_iter().flatten())
-            .collect();
+        let pictures = (sw.thumb.into_iter()).chain(sw.thumbs.into_iter().flatten()).collect();
         self.drop_switcher_pictures(pictures);
         crate::access::touch(self);
         crate::autohideview::poke(self);
@@ -846,16 +829,11 @@ impl State {
             _ => None,
         };
         self.place_switcher_thumb(well_window, scale);
-        let has_thumb = self
-            .switcher
-            .panel
-            .as_ref()
-            .is_some_and(|sw| sw.thumb.is_some());
+        let has_thumb = self.switcher.panel.as_ref().is_some_and(|sw| sw.thumb.is_some());
         let (well_icon, well_still) = match (well_rect.filter(|_| !has_thumb), selected) {
-            (Some(r), Some(Entry::Desktop)) => (
-                None,
-                (self.desktop_still(out.as_ref(), r, scale)).map(|(_, still)| still),
-            ),
+            (Some(r), Some(Entry::Desktop)) => {
+                (None, (self.desktop_still(out.as_ref(), r, scale)).map(|(_, still)| still))
+            }
             (Some(_), Some(e)) => (self.switcher_icon(e, px), None),
             _ => (None, None),
         };
@@ -940,8 +918,7 @@ impl State {
             holes: Vec::new(),
         });
         let glass_tree = sw.glass_tree;
-        sw.backdrop
-            .set(&mut self.scene, &self.glass, glass_tree, pane);
+        sw.backdrop.set(&mut self.scene, &self.glass, glass_tree, pane);
         let Some(sw) = self.switcher.panel.as_ref() else {
             return;
         };
@@ -1005,21 +982,15 @@ impl State {
                     (_, _, Some((d, pic, still))) if *d == k => (Some(*pic), Some(&**still)),
                     _ => (None, None),
                 };
-                ThumbCell {
-                    icon: icons[k].as_ref(),
-                    picture,
-                    still,
-                }
+                ThumbCell { icon: icons[k].as_ref(), picture, still }
             })
             .collect();
         let well = sw.layout.preview.map(|r| {
             let window = well_window.filter(|_| well_shown).and_then(|w| self.win(w));
             match &well_still {
-                Some((pic, still)) => ThumbCell {
-                    icon: None,
-                    picture: Some(*pic),
-                    still: Some(&**still),
-                },
+                Some((pic, still)) => {
+                    ThumbCell { icon: None, picture: Some(*pic), still: Some(&**still) }
+                }
                 None => ThumbCell {
                     icon: well_icon.as_ref(),
                     picture: window.map(|x| fit_framed(x, r).scaled(scale)),
@@ -1068,11 +1039,7 @@ impl State {
         let on = on.map(|r| Rect::new(r.x - area.x, r.y - area.y, r.width, r.height));
         let selected = sw.entries.get(sw.selected).copied();
         if let (Some(on), Some(playing)) = (on, self.switcher_media(selected)) {
-            let c = if badges.is_some() {
-                &mut over
-            } else {
-                &mut canvas
-            };
+            let c = if badges.is_some() { &mut over } else { &mut canvas };
             switcher::draw_media(c, &theme, on, playing);
         }
         self.scene.set_position(buffer, at.x, at.y);
@@ -1144,12 +1111,7 @@ impl State {
         let count = windows().count();
         match windows().position(|&x| x == e) {
             Some(i) if sw.entries.len() > sw.layout.cells.len() => {
-                tr!(
-                    "bar-switcher-paged-title",
-                    n = i + 1,
-                    count = count,
-                    title = title
-                )
+                tr!("bar-switcher-paged-title", n = i + 1, count = count, title = title)
             }
             _ => title,
         }
@@ -1246,12 +1208,10 @@ impl State {
                 .and_then(|v| v.dialog.icon.clone())
                 .and_then(|name| crate::icon::unread(&mut self.icons, &name, px))
                 .map(std::sync::Arc::unwrap_or_clone),
-            Entry::Desktop => crate::icon::unread(
-                &mut self.icons,
-                reprisekit::icontheme::SHOW_DESKTOP_ICON,
-                px,
-            )
-            .map(std::sync::Arc::unwrap_or_clone),
+            Entry::Desktop => {
+                crate::icon::unread(&mut self.icons, reprisekit::icontheme::SHOW_DESKTOP_ICON, px)
+                    .map(std::sync::Arc::unwrap_or_clone)
+            }
         }
     }
 }
@@ -1355,20 +1315,14 @@ mod tests {
             let from = Instant::now();
             assert!(!h.state.switcher.is_open(), "{look}: closed at once");
             assert!(
-                !matches!(
-                    h.state.scene_hit(centre.into()),
-                    crate::input::Hit::Switcher { .. }
-                ),
+                !matches!(h.state.scene_hit(centre.into()), crate::input::Hit::Switcher { .. }),
                 "{look}: the fading picture takes no press"
             );
             assert!(opacity(&h, tree) > 0.9, "{look}: the fade out starts whole");
             let end = from + Duration::from_secs(1);
             assert_steps_until(&mut h.state, Anim::SwitcherFade, &["TEST-1"], from, end);
             assert!(h.state.switcher.fading.is_none());
-            assert!(
-                h.state.scene.opacity(tree).is_none(),
-                "{look}: its picture goes"
-            );
+            assert!(h.state.scene.opacity(tree).is_none(), "{look}: its picture goes");
         }
     }
 
@@ -1384,10 +1338,7 @@ mod tests {
         let tree = h.state.switcher.panel.as_ref().unwrap().tree;
         assert!(h.state.switcher.fading.is_none(), "the old picture goes");
         assert!(h.state.scene.opacity(old).is_none());
-        assert!(
-            opacity(&h, tree) > 0.9,
-            "the new panel starts as whole as the old one was"
-        );
+        assert!(opacity(&h, tree) > 0.9, "the new panel starts as whole as the old one was");
     }
 
     #[test]
@@ -1398,11 +1349,7 @@ mod tests {
             h.state.open_switcher(crate::keys::MOD_ALT);
             let tree = h.state.switcher.panel.as_ref().unwrap().tree;
             assert_eq!(opacity(&h, tree), 1.0, "{fx}: whole at once");
-            assert!(
-                !h.state
-                    .anim_clock
-                    .running(crate::animclock::Anim::SwitcherFade)
-            );
+            assert!(!h.state.anim_clock.running(crate::animclock::Anim::SwitcherFade));
             h.state.switcher_cancel();
             assert!(h.state.switcher.fading.is_none(), "{fx}: gone at once");
             assert!(h.state.scene.opacity(tree).is_none());
@@ -1474,25 +1421,14 @@ mod tests {
             h.map_toplevel(&mut c, "one", 300, 200);
             h.pointer_to(500.0, 400.0);
             h.state.open_switcher(crate::keys::MOD_ALT);
-            let last = h
-                .state
-                .switcher
-                .panel
-                .as_ref()
-                .expect("the panel")
-                .entries
-                .len()
-                - 1;
+            let last = h.state.switcher.panel.as_ref().expect("the panel").entries.len() - 1;
             h.state.switcher_select(last);
             let sw = h.state.switcher.panel.as_ref().expect("the panel");
             assert_eq!(sw.entries[last], super::Entry::Desktop);
             let (pic, still) =
                 (sw.desktop_still.clone()).unwrap_or_else(|| panic!("{look} x{scale}: the still"));
             let area = sw.layout.scaled(scale).canvas();
-            let (x, y) = (
-                pic.x - area.x + pic.width / 2,
-                pic.y - area.y + pic.height / 2,
-            );
+            let (x, y) = (pic.x - area.x + pic.width / 2, pic.y - area.y + pic.height / 2);
             assert_eq!(
                 panel_canvas(&h)[(y * area.width + x) as usize],
                 still.get(pic.width / 2, pic.height / 2),
@@ -1527,10 +1463,7 @@ mod tests {
             let before = panel_canvas(&h);
             let from = Instant::now();
             h.state.switcher_move_at(next(&h), from);
-            assert!(
-                h.state.switcher_glide_step(half_glide(from)),
-                "{look}: glides on past midway"
-            );
+            assert!(h.state.switcher_glide_step(half_glide(from)), "{look}: glides on past midway");
             let midway = panel_canvas(&h);
             assert!(midway != before, "{look}: the box has left");
             let end = from + Duration::from_secs(1);
@@ -1544,10 +1477,7 @@ mod tests {
                 "{look}: without the glide the selection moves at once"
             );
             assert!(off.state.switcher.panel.as_ref().unwrap().glide.is_none());
-            assert!(
-                landed == panel_canvas(&off),
-                "{look}: lands as drawn without it"
-            );
+            assert!(landed == panel_canvas(&off), "{look}: lands as drawn without it");
         }
     }
 
@@ -1580,10 +1510,7 @@ mod tests {
                     assert_eq!(a, b, "{look}: pixel {k} outside the title band");
                 }
             }
-            assert!(
-                mixed > 20,
-                "{look}: the band holds both titles, {mixed} px differ"
-            );
+            assert!(mixed > 20, "{look}: the band holds both titles, {mixed} px differ");
         }
     }
 
@@ -1619,11 +1546,7 @@ mod tests {
         let from = Instant::now();
         h.state.switcher_move_at(next(&h), from);
         let sw = h.state.switcher.panel.as_ref().unwrap();
-        let gone = *sw
-            .entries
-            .iter()
-            .find(|&&e| e != sw.entries[sw.selected])
-            .unwrap();
+        let gone = *sw.entries.iter().find(|&&e| e != sw.entries[sw.selected]).unwrap();
         h.state.switcher_forget(gone);
         let sw = h.state.switcher.panel.as_ref().unwrap();
         assert!(sw.glide.is_none(), "no glide toward a cell that moved");
@@ -1644,10 +1567,7 @@ mod tests {
             assert_eq!(entries.len(), 3);
             h.state.switcher_forget(entries[gone]);
             let sw = h.state.switcher.panel.as_ref().unwrap();
-            assert_eq!(
-                sw.entries[sw.selected], entries[chosen],
-                "entry {gone} closed"
-            );
+            assert_eq!(sw.entries[sw.selected], entries[chosen], "entry {gone} closed");
         }
     }
 
@@ -1684,11 +1604,7 @@ mod tests {
         h.state.open_switcher(crate::keys::MOD_ALT);
         h.state.switcher_step(false);
         assert!(h.state.switcher.panel.as_ref().unwrap().glide.is_none());
-        assert!(
-            !h.state
-                .anim_clock
-                .running(crate::animclock::Anim::SwitcherGlide)
-        );
+        assert!(!h.state.anim_clock.running(crate::animclock::Anim::SwitcherGlide));
     }
 
     #[test]
@@ -1770,8 +1686,7 @@ mod tests {
             let heard = &c.side.shells[low.shell].suspended;
             assert_eq!(heard.last(), Some(&false), "its cell wakes it");
             let heard = heard.len();
-            h.state
-                .run_action(&crate::config::Action::Cycle, crate::keys::MOD_ALT);
+            h.state.run_action(&crate::config::Action::Cycle, crate::keys::MOD_ALT);
             h.roundtrip(&mut c);
             assert!(h.state.overview.view.is_none(), "the switcher takes over");
             assert!(h.state.live_previews.shows(low.id), "the switcher shows it");
@@ -1878,23 +1793,14 @@ mod tests {
         h.key(GRAVE, true);
         h.key(SHIFT, true);
         h.key(GRAVE, true);
-        let panel = h
-            .state
-            .switcher
-            .panel
-            .as_ref()
-            .expect("the panel stays open");
+        let panel = h.state.switcher.panel.as_ref().expect("the panel stays open");
         assert_eq!(panel.selected, 0, "Shift steps back to the first");
         h.key(GRAVE, false);
         h.key(SHIFT, false);
         h.key(ALT, false);
         assert_eq!(h.state.focused, Some(n1));
         alt_grave(&mut h, 1, false);
-        assert_eq!(
-            h.state.focused,
-            Some(n3),
-            "forward again: the one focused before"
-        );
+        assert_eq!(h.state.focused, Some(n3), "forward again: the one focused before");
     }
 
     #[test]
@@ -1935,10 +1841,7 @@ mod tests {
         h.state.focus_window(other.id);
         let said = |h: &mut Harness, status: &str| {
             let mut p = reprisebus::mpris::Players::default();
-            let about = reprisebus::mpris::About {
-                pid: Some(PID as u32),
-                ..Default::default()
-            };
+            let about = reprisebus::mpris::About { pid: Some(PID as u32), ..Default::default() };
             let props = crate::previewmedia::tests::status(status, true);
             p.add("org.mpris.MediaPlayer2.mpv", &props, about);
             h.state.preview_players.players = p;
@@ -1952,11 +1855,7 @@ mod tests {
         h.state.open_switcher(crate::keys::MOD_ALT);
         assert_eq!(said(&mut h, "Playing").as_deref(), Some("Playing"));
         assert_eq!(said(&mut h, "Paused").as_deref(), Some("Paused"));
-        assert_eq!(
-            said(&mut h, "Stopped"),
-            None,
-            "a stopped player says nothing"
-        );
+        assert_eq!(said(&mut h, "Stopped"), None, "a stopped player says nothing");
     }
 
     #[test]
@@ -1982,18 +1881,12 @@ mod tests {
     /// On a 1024x768 output.
     fn three_tabs_and_another(
         text: &str,
-    ) -> (
-        Harness,
-        TestClient,
-        Vec<crate::harness::Toplevel>,
-        crate::harness::Toplevel,
-    ) {
+    ) -> (Harness, TestClient, Vec<crate::harness::Toplevel>, crate::harness::Toplevel) {
         let mut h = Harness::with_config(crate::config::Config::parse(text).unwrap());
         h.output("TEST-1", 1024, 768);
         let mut c = h.connect();
-        let tabs: Vec<crate::harness::Toplevel> = (0..3)
-            .map(|i| h.map_toplevel(&mut c, &format!("tab{i}"), 300, 200))
-            .collect();
+        let tabs: Vec<crate::harness::Toplevel> =
+            (0..3).map(|i| h.map_toplevel(&mut c, &format!("tab{i}"), 300, 200)).collect();
         for t in &tabs[1..] {
             h.state.join_tabs(t.id, tabs[0].id, usize::MAX, false);
         }
@@ -2012,11 +1905,7 @@ mod tests {
             let (mut h, mut c, tabs, other) = three_tabs_and_another(&text);
             let shown = h.state.tabs.groups.shown_of(tabs[0].id);
             let windows = [super::Entry::Window(other.id), super::Entry::Window(shown)];
-            assert_eq!(
-                h.state.switch_entries(),
-                windows,
-                "{style}: one entry per group"
-            );
+            assert_eq!(h.state.switch_entries(), windows, "{style}: one entry per group");
             h.state.open_switcher(crate::keys::MOD_ALT);
             h.roundtrip(&mut c);
             for backwards in [false, true, true] {
@@ -2047,16 +1936,8 @@ mod tests {
         h.state.open_switcher(crate::keys::MOD_ALT);
         h.state.switcher_commit();
         h.roundtrip(&mut c);
-        assert_eq!(
-            h.state.focused,
-            Some(next),
-            "the shown tab has the keyboard"
-        );
-        assert_eq!(
-            h.state.tabs.groups.shown_of(tabs[0].id),
-            next,
-            "it still shows"
-        );
+        assert_eq!(h.state.focused, Some(next), "the shown tab has the keyboard");
+        assert_eq!(h.state.tabs.groups.shown_of(tabs[0].id), next, "it still shows");
     }
 
     #[test]
@@ -2094,10 +1975,7 @@ mod tests {
                 [super::Entry::Window(other.id), super::Entry::Window(heir)],
                 "flip {flip}: the group keeps one entry, the tab shown now"
             );
-            assert_eq!(
-                now, selected,
-                "flip {flip}: the selection stays on the group"
-            );
+            assert_eq!(now, selected, "flip {flip}: the selection stays on the group");
         }
     }
 }

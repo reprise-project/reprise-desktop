@@ -58,10 +58,8 @@ impl Remap {
         rows: impl Fn(usize, &C) -> Option<(Vec<String>, Option<usize>)>,
         list_rows: usize,
     ) -> Remap {
-        let moved: Vec<Option<usize>> = old
-            .iter()
-            .map(|o| new.iter().position(|c| c.key() == o.key()))
-            .collect();
+        let moved: Vec<Option<usize>> =
+            old.iter().map(|o| new.iter().position(|c| c.key() == o.key())).collect();
         if let Some((i, bar)) = held
             && let Some(j) = moved.get(i).copied().flatten()
         {
@@ -79,11 +77,7 @@ impl Remap {
             }
         }
         let combo = new.iter_mut().map(|c| c.output().is_some()).collect();
-        Remap {
-            moved,
-            rebuilt,
-            combo,
-        }
+        Remap { moved, rebuilt, combo }
     }
 
     pub fn get(&self, i: usize) -> Option<usize> {
@@ -98,8 +92,7 @@ impl Remap {
     /// Where old column `i`'s output combo went while it kept its rows: a part held or lit on
     /// it stays.
     pub fn combo_kept(&self, i: usize) -> Option<usize> {
-        self.get(i)
-            .filter(|&j| self.has_combo(j) && !self.rebuilt[j])
+        self.get(i).filter(|&j| self.has_combo(j) && !self.rebuilt[j])
     }
 }
 
@@ -150,8 +143,7 @@ pub(crate) trait Strip {
     fn bar(&self, lay: &Self::Layout) -> Option<ScrollParts>;
 
     fn open_list(&self) -> Option<Self::Pick> {
-        self.picks()
-            .find(|&p| self.pick(p).is_some_and(|c| c.open.is_some()))
+        self.picks().find(|&p| self.pick(p).is_some_and(|c| c.open.is_some()))
     }
 
     fn close_list(&mut self) {
@@ -260,10 +252,8 @@ pub(crate) trait Strip {
         }
         *self.first_mut() = first;
         // A list scrolled out of view would go on taking the keys unseen.
-        if let Some(a) = self
-            .open_list()
-            .and_then(Self::pick_column)
-            .and_then(|i| i.checked_sub(Self::PINNED))
+        if let Some(a) =
+            self.open_list().and_then(Self::pick_column).and_then(|i| i.checked_sub(Self::PINNED))
             && !(first..first + self.shown(lay)).contains(&a)
         {
             self.close_list();
@@ -317,11 +307,7 @@ pub(crate) trait Strip {
         let cued = !*self.cues_mut();
         *self.cues_mut() = true;
         if *self.focus_mut() == f {
-            return if cued {
-                Self::Event::REDRAW
-            } else {
-                Self::Event::NONE
-            };
+            return if cued { Self::Event::REDRAW } else { Self::Event::NONE };
         }
         self.close_list();
         *self.focus_mut() = f;
@@ -413,11 +399,7 @@ mod tests {
     }
 
     fn col(key: &'static str, pos: usize) -> Col {
-        Col {
-            key,
-            volume: TrackBar::new(pos, 21),
-            output: None,
-        }
+        Col { key, volume: TrackBar::new(pos, 21), output: None }
     }
 
     fn sync(old: &mut [Col], new: &mut [Col], held: usize) -> Remap {
@@ -430,10 +412,7 @@ mod tests {
         let mut new = [col("b", 5), col("c", 7)];
         let r = sync(&mut old, &mut new, 1);
         assert_eq!((r.get(0), r.get(1)), (None, Some(0)));
-        assert_eq!(
-            new[0].volume.pos, 15,
-            "b's held thumb keeps its own position"
-        );
+        assert_eq!(new[0].volume.pos, 15, "b's held thumb keeps its own position");
         assert_eq!(new[1].volume.pos, 7);
 
         let mut old = [col("a", 3), col("b", 15)];

@@ -17,11 +17,7 @@ impl State {
     /// Held on empty bar space: an edge drag once the pointer moves `desktop::DRAG_PX`.
     pub(crate) fn begin_bar_move(&mut self, tree: TreeId) {
         let p = self.pointer_location();
-        self.interaction = Interaction::BarMove {
-            bar: tree,
-            p0: (p.x, p.y),
-            target: None,
-        };
+        self.interaction = Interaction::BarMove { bar: tree, p0: (p.x, p.y), target: None };
     }
 
     pub(crate) fn bar_drag_moved(&mut self) {
@@ -49,11 +45,7 @@ impl State {
         };
         let b = self.layout_box(Some(&out));
         let edge = crate::barplace::edge_for(b, p.x, p.y);
-        self.interaction = Interaction::BarMove {
-            bar,
-            p0,
-            target: Some(edge),
-        };
+        self.interaction = Interaction::BarMove { bar, p0, target: Some(edge) };
         if target.is_none() {
             self.set_cursor("move");
         }
@@ -100,10 +92,7 @@ impl State {
         let b = self.layout_box(Some(&output));
         let placed = self.bar_placement(&output);
         let depth = crate::barplace::depth(self.config.taskbar.position, b, p.x as i32, p.y as i32);
-        self.interaction = Interaction::BarSize {
-            bar: tree,
-            grab: placed.thickness - depth,
-        };
+        self.interaction = Interaction::BarSize { bar: tree, grab: placed.thickness - depth };
         self.set_cursor(crate::taskbar::size_cursor(self.config.taskbar.position));
     }
 
@@ -112,9 +101,9 @@ impl State {
     pub(crate) fn end_bar_drag(&mut self, was: Interaction) {
         self.hide_bar_outline();
         match was {
-            Interaction::BarMove {
-                target: Some(edge), ..
-            } if edge != self.config.taskbar.position => {
+            Interaction::BarMove { target: Some(edge), .. }
+                if edge != self.config.taskbar.position =>
+            {
                 self.set_taskbar("position", Value::from(edge.name()), |t| t.position = edge);
             }
             Interaction::BarSize { bar, .. } => {
@@ -138,9 +127,7 @@ impl State {
                 if self.bar_placement(&output).thickness == live {
                     self.redraw_taskbars();
                 } else if tb.position.is_side() {
-                    self.set_taskbar("side_width", Value::from(i64::from(w)), |t| {
-                        t.side_width = w
-                    });
+                    self.set_taskbar("side_width", Value::from(i64::from(w)), |t| t.side_width = w);
                 } else {
                     self.set_taskbar("rows", Value::from(i64::from(rows)), |t| t.rows = rows);
                 }
@@ -177,9 +164,8 @@ impl State {
             return;
         }
         self.hide_bar_outline();
-        self.bar_shared.outline = self
-            .outline_tree(r, reprisekit::classic::snapframe::BAR_BAND)
-            .map(|t| (t, r));
+        self.bar_shared.outline =
+            self.outline_tree(r, reprisekit::classic::snapframe::BAR_BAND).map(|t| (t, r));
         self.redraw_all();
     }
 
@@ -239,15 +225,8 @@ mod tests {
         drag_edge_to(&mut h, &out, f64::from(600 - ROW - ROW / 2 + 1));
         assert_eq!(drawn_height(&h, &out), ROW, "short of half a row");
         h.pointer_to(400.0, f64::from(600 - 2 * ROW - ROW / 2 - 1));
-        assert_eq!(
-            drawn_height(&h, &out),
-            3 * ROW,
-            "the bar follows, in whole rows"
-        );
-        assert_eq!(
-            h.state.config.taskbar.rows, 1,
-            "nothing applies before the release"
-        );
+        assert_eq!(drawn_height(&h, &out), 3 * ROW, "the bar follows, in whole rows");
+        assert_eq!(h.state.config.taskbar.rows, 1, "nothing applies before the release");
         h.button(BTN_LEFT, false);
         assert_eq!(h.state.config.taskbar.rows, 3);
         crate::configwrite::flush();
@@ -297,11 +276,7 @@ mod tests {
         h.button(BTN_LEFT, false);
         assert_eq!(h.state.config.taskbar.rows, 3);
         let shown = h.state.bar_placement(&out).shown;
-        assert_eq!(
-            (shown.y, shown.height),
-            (0, 3 * ROW),
-            "still on the top edge"
-        );
+        assert_eq!((shown.y, shown.height), (0, 3 * ROW), "still on the top edge");
     }
 
     #[test]
@@ -311,11 +286,7 @@ mod tests {
         assert_eq!(drawn_height(&h, &short), ROW);
         drag_edge_to(&mut h, &out, f64::from(600 - 5 * ROW));
         assert_eq!(drawn_height(&h, &out), 5 * ROW);
-        assert_eq!(
-            drawn_height(&h, &short),
-            3 * ROW,
-            "three rows fit in half of 200 px"
-        );
+        assert_eq!(drawn_height(&h, &short), 3 * ROW, "three rows fit in half of 200 px");
         h.button(BTN_LEFT, false);
         assert_eq!(h.state.config.taskbar.rows, 5);
         assert_eq!(drawn_height(&h, &out), 5 * ROW);
@@ -338,10 +309,7 @@ mod tests {
         assert_eq!(h.state.bar_hide.drawn(&out), 0.0);
         h.button(BTN_LEFT, false);
         h.run_for(wait);
-        assert!(
-            h.state.bar_hide.headed_out(&out),
-            "it hides after the release"
-        );
+        assert!(h.state.bar_hide.headed_out(&out), "it hides after the release");
     }
 
     #[test]
@@ -363,10 +331,6 @@ mod tests {
         h.roundtrip(&mut c);
         h.roundtrip(&mut c);
         assert_eq!(usable(&h).height, 600 - 4 * ROW);
-        assert_eq!(
-            frame(&h).bottom(),
-            600 - 4 * ROW,
-            "the window fits the new reserve"
-        );
+        assert_eq!(frame(&h).bottom(), 600 - 4 * ROW, "the window fits the new reserve");
     }
 }

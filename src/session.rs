@@ -57,27 +57,18 @@ const GUESS_SETTLE: Duration = Duration::from_secs(10);
 
 /// How long a restore waits for the app index's first scan: about a login's length, after which
 /// the user is working and the last session's apps would start unasked.
-pub const RESTORE_HOLD: Duration = if cfg!(test) {
-    Duration::from_secs(1)
-} else {
-    Duration::from_secs(60)
-};
+pub const RESTORE_HOLD: Duration =
+    if cfg!(test) { Duration::from_secs(1) } else { Duration::from_secs(60) };
 
 /// How long after a change (`Session::owe`) the running session's list is taken again, written
 /// only when it differs.
-pub const SAVE_EVERY: Duration = if cfg!(test) {
-    Duration::from_millis(20)
-} else {
-    Duration::from_secs(5)
-};
+pub const SAVE_EVERY: Duration =
+    if cfg!(test) { Duration::from_millis(20) } else { Duration::from_secs(5) };
 
 /// How long after a new title the list is taken again when nothing else changed: a spinner or an
 /// elapsed time in a title would else have the state file written every `SAVE_EVERY`.
-const TITLES_EVERY: Duration = if cfg!(test) {
-    Duration::from_millis(200)
-} else {
-    Duration::from_secs(60)
-};
+const TITLES_EVERY: Duration =
+    if cfg!(test) { Duration::from_millis(200) } else { Duration::from_secs(60) };
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SavedApp {
@@ -208,10 +199,7 @@ impl SavedApp {
     /// Its windows, or for an older session's entry that kept none, one on `desktop`.
     fn saved_windows(&self) -> Vec<SavedWindow> {
         match self.windows.is_empty() {
-            true => vec![SavedWindow {
-                desktop: self.desktop,
-                ..SavedWindow::default()
-            }],
+            true => vec![SavedWindow { desktop: self.desktop, ..SavedWindow::default() }],
             false => self.windows.clone(),
         }
     }
@@ -239,9 +227,7 @@ fn saves(shown: bool, cgroup: impl FnOnce() -> String, own: &str) -> bool {
     let Some(path) = path_of(&cgroup) else {
         return true;
     };
-    let unit = path
-        .rsplit('/')
-        .find(|p| p.ends_with(".service") || p.ends_with(".scope"));
+    let unit = path.rsplit('/').find(|p| p.ends_with(".service") || p.ends_with(".scope"));
     let Some(unit) = unit else {
         return true;
     };
@@ -287,10 +273,7 @@ const TEST_UNITS: [(i32, &str); 5] = [
     (TEST_SCOPED_PID, "app-reprise-gimp-s2x1ax2x0.scope"),
     (TEST_BUS_APP_PID, TEST_BUS_APP_UNIT),
     (TEST_FILE_MANAGER_PID, "reprise-file-manager.service"),
-    (
-        TEST_RESTORED_DEMO_PID,
-        r"app-reprise-gtk3\x2ddemo-s2x1ax2x0.scope",
-    ),
+    (TEST_RESTORED_DEMO_PID, r"app-reprise-gtk3\x2ddemo-s2x1ax2x0.scope"),
 ];
 
 /// The apps to save from the `open` windows, as (app_id, window) oldest first: one per app, in
@@ -425,9 +408,7 @@ pub fn to_start<'a>(
     exclude: &[String],
     autostarted: &[Entry],
 ) -> Vec<(&'a SavedApp, &'a AppEntry)> {
-    installed(saved, apps, exclude)
-        .filter(|(_, e)| !autostarted_by(e, autostarted))
-        .collect()
+    installed(saved, apps, exclude).filter(|(_, e)| !autostarted_by(e, autostarted)).collect()
 }
 
 /// The saved apps still installed and not excluded, each with its entry.
@@ -533,10 +514,7 @@ pub struct Back {
 
 impl Back {
     fn of(s: &SavedWindow) -> Back {
-        Back {
-            task: s.task,
-            active: s.active,
-        }
+        Back { task: s.task, active: s.active }
     }
 }
 
@@ -664,11 +642,7 @@ impl Pending {
         }
         if let Some((i, sure)) = self.taken(app_id, w, now) {
             let s = &self.windows[i].saved;
-            return Some(Placed {
-                desktop: s.desktop,
-                frame: s.frame.as_ref(),
-                sure,
-            });
+            return Some(Placed { desktop: s.desktop, frame: s.frame.as_ref(), sure });
         }
         if !first || self.landed(app_id) {
             return None;
@@ -768,10 +742,7 @@ impl Pending {
         let theirs = std::mem::replace(&mut self.windows[j].saved, mine);
         self.windows[i].saved = theirs;
         self.windows[i].guessed = None;
-        [i, j]
-            .iter()
-            .filter_map(|&k| self.windows[k].window)
-            .collect()
+        [i, j].iter().filter_map(|&k| self.windows[k].window).collect()
     }
 
     /// The saved window that `w` came back as.
@@ -804,8 +775,7 @@ impl Pending {
 
     /// `app_id` has started again plainly `n` times for its missing windows.
     pub fn restarted(&mut self, app_id: &str, n: usize) {
-        self.restarts
-            .extend(std::iter::repeat_n(app_id.to_string(), n));
+        self.restarts.extend(std::iter::repeat_n(app_id.to_string(), n));
     }
 
     /// Whether a start of a restored app is still awaited at `now`.
@@ -823,11 +793,7 @@ pub enum Claim<T> {
     First,
     /// It joins `target`'s group in front of `before` (at the end when
     /// None); `show` is the tab to show then, when it is back.
-    Join {
-        target: T,
-        before: Option<T>,
-        show: Option<T>,
-    },
+    Join { target: T, before: Option<T>, show: Option<T> },
 }
 
 #[derive(Debug)]
@@ -937,9 +903,7 @@ impl<T: Copy + Eq> PendingTabs<T> {
 
     fn free_slots(&self, app_id: &str) -> usize {
         let slots = self.groups.iter().flat_map(|r| &r.slots);
-        slots
-            .filter(|s| s.window.is_none() && s.app == app_id)
-            .count()
+        slots.filter(|s| s.window.is_none() && s.app == app_id).count()
     }
 
     /// `app_id`'s windows still missing: its empty slots and loose windows not back.
@@ -977,11 +941,7 @@ impl<T: Copy + Eq> PendingTabs<T> {
     /// settle waits for its next window.
     pub fn restart(&mut self, app_id: &str, now: Instant) -> usize {
         let (open, missing) = (self.open(now), self.missing(app_id));
-        let Some(i) = self
-            .restarts
-            .iter()
-            .position(|r| r.armed && r.app == app_id)
-        else {
+        let Some(i) = self.restarts.iter().position(|r| r.armed && r.app == app_id) else {
             return 0;
         };
         let r = &mut self.restarts[i];
@@ -1016,8 +976,7 @@ impl<T: Copy + Eq> PendingTabs<T> {
     fn slot_for(&self, app_id: &str, mark: TitleMark, now: Instant) -> Option<(usize, usize)> {
         self.titled(app_id, mark, now, None).or_else(|| {
             let loose = self.is_loose(app_id, mark);
-            self.slots(app_id)
-                .find(|&(g, s)| !loose && self.groups[g].slots[s].window.is_none())
+            self.slots(app_id).find(|&(g, s)| !loose && self.groups[g].slots[s].window.is_none())
         })
     }
 
@@ -1025,11 +984,7 @@ impl<T: Copy + Eq> PendingTabs<T> {
         let app = app_id.to_string();
         self.groups.iter().enumerate().flat_map(move |(g, r)| {
             let app = app.clone();
-            let mine = r
-                .slots
-                .iter()
-                .enumerate()
-                .filter(move |(_, s)| s.app == app);
+            let mine = r.slots.iter().enumerate().filter(move |(_, s)| s.app == app);
             mine.map(move |(s, _)| (g, s))
         })
     }
@@ -1047,13 +1002,10 @@ impl<T: Copy + Eq> PendingTabs<T> {
             return None;
         }
         let at = |&(g, s): &(usize, usize)| &self.groups[g].slots[s];
-        let named: Vec<(usize, usize)> = self
-            .slots(app_id)
-            .filter(|gs| Some(*gs) != but && at(gs).mark == mark)
-            .collect();
+        let named: Vec<(usize, usize)> =
+            self.slots(app_id).filter(|gs| Some(*gs) != but && at(gs).mark == mark).collect();
         let free = named.iter().find(|gs| at(gs).window.is_none());
-        free.or_else(|| named.iter().find(|gs| settling(at(gs).guessed, now)))
-            .copied()
+        free.or_else(|| named.iter().find(|gs| settling(at(gs).guessed, now))).copied()
     }
 
     fn is_loose(&self, app_id: &str, mark: TitleMark) -> bool {
@@ -1091,9 +1043,7 @@ impl<T: Copy + Eq> PendingTabs<T> {
             return;
         };
         let app = slot.app.clone();
-        let free = self
-            .slots(&app)
-            .find(|&(g, s)| self.groups[g].slots[s].window.is_none());
+        let free = self.slots(&app).find(|&(g, s)| self.groups[g].slots[s].window.is_none());
         if let Some((g, s)) = free {
             let slot = &mut self.groups[g].slots[s];
             slot.window = Some(o);
@@ -1123,8 +1073,7 @@ impl<T: Copy + Eq> PendingTabs<T> {
         if !self.open(now) {
             return None;
         }
-        self.slot_for(app_id, mark, now)
-            .map(|(g, _)| self.groups[g].desktop)
+        self.slot_for(app_id, mark, now).map(|(g, _)| self.groups[g].desktop)
     }
 
     /// The frame the next window of `app_id` with title mark `mark` opens in, when
@@ -1485,13 +1434,9 @@ pub fn save(state: &mut State) {
                 let shown = state.win(g.shown())?;
                 let members = g.members.iter().map(|&m| state.win(m));
                 let members: Vec<_> = members.map(|m| m.filter(|m| saving(m))).collect();
-                let apps = members
-                    .iter()
-                    .map(|m| m.map(|m| m.app()).unwrap_or_default());
-                let marks = (members.iter()).map(|m| {
-                    m.map(|m| state.session.mark(&m.title()))
-                        .unwrap_or_default()
-                });
+                let apps = members.iter().map(|m| m.map(|m| m.app()).unwrap_or_default());
+                let marks = (members.iter())
+                    .map(|m| m.map(|m| state.session.mark(&m.title())).unwrap_or_default());
                 Some(SavedTabs {
                     apps: apps.collect(),
                     marks: marks.collect(),
@@ -1507,10 +1452,7 @@ pub fn save(state: &mut State) {
         }
         groups.extend(short_tabs.iter().map(|(g, windows)| {
             let marks = g.marks.iter().zip(windows).map(|(m, w)| mark_now(*m, *w));
-            SavedTabs {
-                marks: marks.collect(),
-                ..g.clone()
-            }
+            SavedTabs { marks: marks.collect(), ..g.clone() }
         }));
         let tabs = pick_tabs(&groups, &saved);
         let mut groups = state.snap_arrangements(|w| kept.contains(&w) && !in_short_snaps(w));
@@ -1519,10 +1461,7 @@ pub fn save(state: &mut State) {
             let members = (g.members.into_iter().zip(windows))
                 .filter(|(_, w)| w.is_none_or(|w| snapped.contains(&w)));
             g.members = members
-                .map(|(z, w)| crate::sessionsnap::SavedZone {
-                    mark: mark_now(z.mark, w),
-                    ..z
-                })
+                .map(|(z, w)| crate::sessionsnap::SavedZone { mark: mark_now(z.mark, w), ..z })
                 .collect();
             g
         }));
@@ -1542,11 +1481,7 @@ pub fn save(state: &mut State) {
             saved.iter().map(|s| &s.app_id).collect::<Vec<_>>(),
             tabs.iter().map(|t| &t.apps).collect::<Vec<_>>(),
             (snaps.iter())
-                .map(|g| g
-                    .members
-                    .iter()
-                    .map(|m| (m.zone, &m.app))
-                    .collect::<Vec<_>>())
+                .map(|g| g.members.iter().map(|m| (m.zone, &m.app)).collect::<Vec<_>>())
                 .collect::<Vec<_>>()
         );
         crate::state::save_session(read, state.session.salt, &saved, &tabs, &snaps);
@@ -1594,21 +1529,19 @@ pub fn settle(state: &mut State) {
     }
     s.save_soon = s.owed;
     let wait = if s.owed { SAVE_EVERY } else { TITLES_EVERY };
-    let armed = state
-        .handle
-        .insert_source(Timer::from_duration(wait), |_, _, state| {
-            if state.session.restoring.waiting(Instant::now()) {
-                return TimeoutAction::ToDuration(SAVE_EVERY);
-            }
-            state.session.save_timer = None;
-            if std::mem::take(&mut state.session.restore_marked) {
-                crate::state::save_session_restoring(false);
-            }
-            if !state.session.kept {
-                save(state);
-            }
-            TimeoutAction::Drop
-        });
+    let armed = state.handle.insert_source(Timer::from_duration(wait), |_, _, state| {
+        if state.session.restoring.waiting(Instant::now()) {
+            return TimeoutAction::ToDuration(SAVE_EVERY);
+        }
+        state.session.save_timer = None;
+        if std::mem::take(&mut state.session.restore_marked) {
+            crate::state::save_session_restoring(false);
+        }
+        if !state.session.kept {
+            save(state);
+        }
+        TimeoutAction::Drop
+    });
     match armed {
         Ok(token) => state.session.save_timer = Some(token),
         Err(e) => {
@@ -1699,11 +1632,7 @@ fn offer_skipped(state: &mut State, why: &str) {
         return;
     }
     use crate::notifyview::{Own, OwnAction, notice_with_actions};
-    let open = (
-        "open".to_string(),
-        tr!("pow-open-them"),
-        OwnAction::LastSession,
-    );
+    let open = ("open".to_string(), tr!("pow-open-them"), OwnAction::LastSession);
     let title = tr!("pow-not-opened");
     notice_with_actions(state, Own::Restore, &title, why, vec![open]);
 }
@@ -1733,10 +1662,8 @@ pub(crate) fn open_skipped(state: &mut State) {
 /// `s` less one saved window per window of its app already open (`open`: app id and argument):
 /// the one naming the same argument, else its last. None once no window is left to start.
 fn without_open(s: &SavedApp, open: &[(String, Option<String>)]) -> Option<SavedApp> {
-    let open: Vec<&Option<String>> = (open.iter())
-        .filter(|(app, _)| *app == s.app_id)
-        .map(|(_, reopen)| reopen)
-        .collect();
+    let open: Vec<&Option<String>> =
+        (open.iter()).filter(|(app, _)| *app == s.app_id).map(|(_, reopen)| reopen).collect();
     if open.is_empty() {
         return Some(s.clone());
     }
@@ -1745,10 +1672,7 @@ fn without_open(s: &SavedApp, open: &[(String, Option<String>)]) -> Option<Saved
         let at = windows.iter().position(|w| w.reopen == *reopen);
         windows.remove(at.or(windows.len().checked_sub(1))?);
     }
-    (!windows.is_empty()).then(|| SavedApp {
-        windows,
-        ..s.clone()
-    })
+    (!windows.is_empty()).then(|| SavedApp { windows, ..s.clone() })
 }
 
 fn restore_now(state: &mut State, autostarted: &[Entry]) {
@@ -1835,10 +1759,7 @@ pub(crate) fn bring_back(state: &mut State) {
         let snaps = (s.snaps.iter()).filter(|g| g.members.iter().all(|m| closed(&m.app)));
         let (tabs, snaps) = (tabs.cloned().collect(), snaps.cloned().collect());
         let s = &mut state.session;
-        let saved = (
-            std::mem::replace(&mut s.tabs, tabs),
-            std::mem::replace(&mut s.snaps, snaps),
-        );
+        let saved = (std::mem::replace(&mut s.tabs, tabs), std::mem::replace(&mut s.snaps, snaps));
         start_missing(state, &[], |s| {
             let mut s = without_open(&s, &theirs)?;
             let of_app = || back.iter().filter(|r| r.app_id == s.app_id);
@@ -1867,15 +1788,11 @@ fn start_missing(
         .filter(|w| w.mapped && w.placeable())
         .map(|w| (w.app(), w.reopen.clone()))
         .collect();
-    let start: Vec<(SavedApp, &AppEntry)> = to_start(
-        &state.session.apps,
-        &state.app_index,
-        &state.config.session.exclude,
-        autostarted,
-    )
-    .into_iter()
-    .filter_map(|(s, e)| Some((which(without_open(s, &open)?)?, e)))
-    .collect();
+    let start: Vec<(SavedApp, &AppEntry)> =
+        to_start(&state.session.apps, &state.app_index, &state.config.session.exclude, autostarted)
+            .into_iter()
+            .filter_map(|(s, e)| Some((which(without_open(s, &open)?)?, e)))
+            .collect();
     if !start.is_empty() && !state.session.started {
         state.session.restore_marked = true;
         crate::state::save_session_restoring(true);
@@ -1883,18 +1800,14 @@ fn start_missing(
     }
     let now = Instant::now();
     let mut left = MAX_RESTORE_STARTS;
-    let start: Vec<(SavedApp, &AppEntry)> = (start.into_iter())
-        .filter_map(|(s, e)| Some((capped(&s, &mut left)?, e)))
-        .collect();
+    let start: Vec<(SavedApp, &AppEntry)> =
+        (start.into_iter()).filter_map(|(s, e)| Some((capped(&s, &mut left)?, e))).collect();
     let started: Vec<SavedApp> = start.iter().map(|(s, _)| s.clone()).collect();
-    let own: Vec<SavedApp> = (installed(
-        &state.session.apps,
-        &state.app_index,
-        &state.config.session.exclude,
-    ))
-    .filter(|(_, e)| autostarted_by(e, autostarted))
-    .map(|(s, _)| s.clone())
-    .collect();
+    let own: Vec<SavedApp> =
+        (installed(&state.session.apps, &state.app_index, &state.config.session.exclude))
+            .filter(|(_, e)| autostarted_by(e, autostarted))
+            .map(|(s, _)| s.clone())
+            .collect();
     let argvs: Vec<_> = (start.iter())
         .map(|(s, e)| {
             let argvs = start_argvs(s, e, &state.config.terminal);
@@ -2193,9 +2106,7 @@ mod tests {
     use super::*;
 
     fn app(id: &str, exec: &str, class: Option<&str>) -> AppEntry {
-        let class = class
-            .map(|c| format!("StartupWMClass={c}\n"))
-            .unwrap_or_default();
+        let class = class.map(|c| format!("StartupWMClass={c}\n")).unwrap_or_default();
         reprisefs::apps::parse_desktop(
             &format!("[Desktop Entry]\nType=Application\nName={id}\nExec={exec}\n{class}"),
             &format!("{id}.desktop").parse().unwrap(),
@@ -2208,34 +2119,20 @@ mod tests {
     }
 
     fn window(reopen: Option<&str>, desktop: usize) -> SavedWindow {
-        SavedWindow {
-            reopen: reopen.map(String::from),
-            desktop,
-            ..SavedWindow::default()
-        }
+        SavedWindow { reopen: reopen.map(String::from), desktop, ..SavedWindow::default() }
     }
 
     /// A window titled `title` outside the tab groups, naming nothing.
     fn loose(title: &str) -> SavedWindow {
-        SavedWindow {
-            mark: mark(title),
-            ..SavedWindow::default()
-        }
+        SavedWindow { mark: mark(title), ..SavedWindow::default() }
     }
 
     fn open(v: &[(&str, usize)]) -> Vec<(String, SavedWindow)> {
-        v.iter()
-            .map(|&(a, d)| (a.to_string(), window(None, d)))
-            .collect()
+        v.iter().map(|&(a, d)| (a.to_string(), window(None, d))).collect()
     }
 
     fn saved(app_id: &str, entry: &str, desktop: usize) -> SavedApp {
-        SavedApp {
-            app_id: app_id.into(),
-            entry: entry.into(),
-            desktop,
-            windows: Vec::new(),
-        }
+        SavedApp { app_id: app_id.into(), entry: entry.into(), desktop, windows: Vec::new() }
     }
 
     /// `saved` with a window naming nothing on each of `desktops`.
@@ -2288,26 +2185,10 @@ mod tests {
             (in_app("dbus.service"), false, false),
             (in_app("dbus-broker.service"), false, false),
             (in_app("helper.service/payload"), false, false),
-            (
-                format!("{user}/session.slice/xdg-desktop-portal-gtk.service\n"),
-                false,
-                false,
-            ),
-            (
-                in_app("app-reprise-reprise\\x2dfonts-s2x1ax2x0.scope"),
-                false,
-                true,
-            ),
-            (
-                "0::/user.slice/user-1000.slice/session-2.scope\n".to_string(),
-                false,
-                true,
-            ),
-            (
-                in_app("app-gnome-org.gnome.Evince@12345.service"),
-                false,
-                true,
-            ),
+            (format!("{user}/session.slice/xdg-desktop-portal-gtk.service\n"), false, false),
+            (in_app("app-reprise-reprise\\x2dfonts-s2x1ax2x0.scope"), false, true),
+            ("0::/user.slice/user-1000.slice/session-2.scope\n".to_string(), false, true),
+            (in_app("app-gnome-org.gnome.Evince@12345.service"), false, true),
             (own.clone(), false, true),
             (legacy.to_string(), false, true),
             ("0::/\n".to_string(), false, true),
@@ -2326,14 +2207,9 @@ mod tests {
             pick(&open(&[("foot", 0), ("gimp", 0)]), &apps, &exclude),
             [saved_on("gimp", "gimp.desktop", &[0])]
         );
-        let list = [
-            saved("foot", "foot.desktop", 0),
-            saved("gimp", "gimp.desktop", 0),
-        ];
-        let ids: Vec<&str> = to_start(&list, &apps, &exclude, &[])
-            .iter()
-            .map(|(s, _)| s.app_id.as_str())
-            .collect();
+        let list = [saved("foot", "foot.desktop", 0), saved("gimp", "gimp.desktop", 0)];
+        let ids: Vec<&str> =
+            to_start(&list, &apps, &exclude, &[]).iter().map(|(s, _)| s.app_id.as_str()).collect();
         assert_eq!(ids, ["gimp"]);
     }
 
@@ -2378,17 +2254,12 @@ mod tests {
         title: &str,
         first: bool,
     ) -> Option<usize> {
-        p.place(app, &shown(reopen, title), first, Instant::now())
-            .map(|p| p.desktop)
+        p.place(app, &shown(reopen, title), first, Instant::now()).map(|p| p.desktop)
     }
 
     /// A window naming `reopen`, titled `title`, in no group, its client asking nothing.
     fn shown<'a>(reopen: Option<&'a str>, title: &str) -> Shown<'a> {
-        Shown {
-            reopen,
-            mark: mark(title),
-            ..Shown::default()
-        }
+        Shown { reopen, mark: mark(title), ..Shown::default() }
     }
 
     #[test]
@@ -2444,18 +2315,10 @@ mod tests {
     fn only_an_app_with_two_or_more_windows_keeps_their_titles() {
         let apps = [app("ed", "ed %f", None), app("foot", "foot", None)];
         let titled = |a: &str, t: &str| (a.to_string(), loose(t));
-        let got = pick(
-            &[titled("ed", "a"), titled("foot", "~"), titled("ed", "b")],
-            &apps,
-            &[],
-        );
+        let got = pick(&[titled("ed", "a"), titled("foot", "~"), titled("ed", "b")], &apps, &[]);
         let marks = |s: &SavedApp| s.windows.iter().map(|w| w.mark).collect::<Vec<_>>();
         assert_eq!(marks(&got[0]), [mark("a"), mark("b")]);
-        assert_eq!(
-            marks(&got[1]),
-            [mark("")],
-            "a lone window's title leaves none"
-        );
+        assert_eq!(marks(&got[1]), [mark("")], "a lone window's title leaves none");
     }
 
     #[test]
@@ -2474,108 +2337,57 @@ mod tests {
         let b = capped(&many("b"), &mut left).unwrap();
         assert_eq!(b.starts().len(), MAX_STARTS);
         assert_eq!(left, 0);
-        assert_eq!(
-            capped(&many("c"), &mut left),
-            None,
-            "the restore's starts are spent"
-        );
+        assert_eq!(capped(&many("c"), &mut left), None, "the restore's starts are spent");
         let mut left = 1;
         let one = capped(&many("d"), &mut left).unwrap();
         assert_eq!(one.starts(), [None], "the one start left is the plain one");
         let mut left = 3;
         let old = capped(&saved("e", "e.desktop", 2), &mut left).unwrap();
-        assert_eq!(
-            (old.starts(), left),
-            (vec![None], 2),
-            "an older entry starts once"
-        );
+        assert_eq!((old.starts(), left), (vec![None], 2), "an older entry starts once");
     }
 
     #[test]
     fn a_window_back_in_or_out_of_a_group_takes_a_saved_window_alike_before_its_title() {
-        let titled = |title: &str, d: usize| SavedWindow {
-            mark: mark(title),
-            ..window(None, d)
-        };
+        let titled = |title: &str, d: usize| SavedWindow { mark: mark(title), ..window(None, d) };
         let ed = SavedApp {
             windows: vec![
                 titled("Untitled", 0),
-                SavedWindow {
-                    snapped: true,
-                    ..titled("Untitled", 1)
-                },
-                SavedWindow {
-                    tabbed: true,
-                    ..titled("x", 2)
-                },
+                SavedWindow { snapped: true, ..titled("Untitled", 1) },
+                SavedWindow { tabbed: true, ..titled("x", 2) },
             ],
             ..saved("ed", "ed.desktop", 2)
         };
         let t = Instant::now();
         let mut p = Pending::new(&[&ed], &[], t);
         let at = |p: &Pending, w: Shown| p.place("ed", &w, true, t).map(|p| p.desktop);
-        let snapped = Shown {
-            snapped: true,
-            ..shown(None, "Untitled")
-        };
-        assert_eq!(
-            at(&p, snapped),
-            Some(1),
-            "the snapped one, both titled alike"
-        );
+        let snapped = Shown { snapped: true, ..shown(None, "Untitled") };
+        assert_eq!(at(&p, snapped), Some(1), "the snapped one, both titled alike");
         assert_eq!(at(&p, shown(None, "Untitled")), Some(0));
-        let tabbed = Shown {
-            tabbed: true,
-            ..shown(None, "y")
-        };
-        assert_eq!(
-            at(&p, tabbed),
-            Some(2),
-            "no title matches: the tab member's"
-        );
+        let tabbed = Shown { tabbed: true, ..shown(None, "y") };
+        assert_eq!(at(&p, tabbed), Some(2), "no title matches: the tab member's");
         p.mapped("ed", &snapped, Instant::now());
-        assert_eq!(
-            at(&p, shown(None, "Untitled")),
-            Some(0),
-            "the loose one is left"
-        );
+        assert_eq!(at(&p, shown(None, "Untitled")), Some(0), "the loose one is left");
     }
 
     #[test]
     fn a_window_matched_by_order_takes_a_saved_window_maximized_as_its_client_asks_and_is_unsure() {
-        let max = Remembered {
-            maximized: true,
-            ..frame("DP-1", 0, false)
-        };
+        let max = Remembered { maximized: true, ..frame("DP-1", 0, false) };
         let framed = |title: &str, f: Remembered| SavedWindow {
             mark: mark(title),
             frame: Some(f),
             ..window(None, 0)
         };
         let browser = SavedApp {
-            windows: vec![
-                framed("news", frame("DP-1", 10, false)),
-                framed("mail", max),
-            ],
+            windows: vec![framed("news", frame("DP-1", 10, false)), framed("mail", max)],
             ..saved("web", "web.desktop", 0)
         };
         let t = Instant::now();
         let p = Pending::new(&[&browser], &[], t);
-        let asks = Shown {
-            maximized: true,
-            ..shown(None, "New Tab")
-        };
+        let asks = Shown { maximized: true, ..shown(None, "New Tab") };
         let got = p.place("web", &asks, true, t).unwrap();
-        assert_eq!(
-            (got.frame.map(|f| f.maximized), got.sure),
-            (Some(true), false)
-        );
+        assert_eq!((got.frame.map(|f| f.maximized), got.sure), (Some(true), false));
         let got = p.place("web", &shown(None, "news"), true, t).unwrap();
-        assert_eq!(
-            (got.frame.map(|f| f.x), got.sure),
-            (Some(10), true),
-            "by its title"
-        );
+        assert_eq!((got.frame.map(|f| f.x), got.sure), (Some(10), true), "by its title");
     }
 
     /// A `cgroup()` for [`Pending::app_of`]: a client in app scope `unit`.
@@ -2636,12 +2448,7 @@ mod tests {
         let in_foot = in_unit(r"app-reprise-foot-s2x1ax2x0.scope");
         let names = |id: &'static str| move |e: &reprisefs::apps::AppId| *e == id;
         assert_eq!(
-            p.app_of(
-                "org.gnome.TextEditor",
-                names("org.gnome.TextEditor"),
-                in_foot,
-                t
-            ),
+            p.app_of("org.gnome.TextEditor", names("org.gnome.TextEditor"), in_foot, t),
             "org.gnome.TextEditor",
             "a program started from the restored terminal"
         );
@@ -2670,17 +2477,11 @@ mod tests {
         let mut p = Pending::new(&[&x11, &native], &[], t);
         let scoped = in_unit(GTK3_DEMO_SCOPE);
         let first = p.app_of("gtk3-demo", |_| true, scoped, t).to_string();
-        assert_eq!(
-            first, "gtk3-demo",
-            "two saved apps of one entry: its own first"
-        );
+        assert_eq!(first, "gtk3-demo", "two saved apps of one entry: its own first");
         assert_eq!(desk(&p, &first, None, "", true), Some(1));
         p.mapped(&first, &shown(None, ""), t);
         let second = p.app_of("gtk3-demo", |_| true, scoped, t).to_string();
-        assert_eq!(
-            second, "Gtk3-demo",
-            "then the other with a window still out"
-        );
+        assert_eq!(second, "Gtk3-demo", "then the other with a window still out");
         assert_eq!(desk(&p, &second, None, "", true), Some(3));
     }
 
@@ -2692,21 +2493,15 @@ mod tests {
         p.mapped("calc", &shown(None, ""), t);
         let soon = t + RESTART_SETTLE;
         assert_eq!(
-            p.place("calc", &shown(None, ""), false, soon)
-                .map(|p| p.desktop),
+            p.place("calc", &shown(None, ""), false, soon).map(|p| p.desktop),
             Some(1),
             "a window the app brings back itself, soon after"
         );
         let later = soon + Duration::from_millis(1);
-        assert_eq!(
-            p.place("calc", &shown(None, ""), false, later),
-            None,
-            "one opened by hand"
-        );
+        assert_eq!(p.place("calc", &shown(None, ""), false, later), None, "one opened by hand");
         p.restarted("calc", 1);
         assert_eq!(
-            p.place("calc", &shown(None, ""), false, later)
-                .map(|p| p.desktop),
+            p.place("calc", &shown(None, ""), false, later).map(|p| p.desktop),
             Some(1),
             "a restart's window"
         );
@@ -2715,25 +2510,13 @@ mod tests {
     #[test]
     fn each_restored_window_goes_back_to_the_desktop_saved_with_its_argument() {
         let ed = SavedApp {
-            windows: vec![
-                window(Some("/a"), 1),
-                window(None, 2),
-                window(Some("/b"), 3),
-            ],
+            windows: vec![window(Some("/a"), 1), window(None, 2), window(Some("/b"), 3)],
             ..saved("ed", "ed.desktop", 3)
         };
         let t = Instant::now();
         let mut p = Pending::new(&[&ed], &[], t);
-        assert_eq!(
-            desk(&p, "ed", Some("/b"), "", false),
-            Some(3),
-            "by its argument"
-        );
-        assert_eq!(
-            desk(&p, "ed", None, "", false),
-            Some(2),
-            "a second window naming none"
-        );
+        assert_eq!(desk(&p, "ed", Some("/b"), "", false), Some(3), "by its argument");
+        assert_eq!(desk(&p, "ed", None, "", false), Some(2), "a second window naming none");
         p.mapped("ed", &shown(Some("/b"), ""), Instant::now());
         p.mapped("ed", &shown(Some("/a"), ""), Instant::now());
         assert_eq!(
@@ -2756,22 +2539,10 @@ mod tests {
         let t = Instant::now();
         for [one, two] in [[None, Some("/a")], [Some("/a"), None]] {
             let mut p = Pending::new(&[&ed], &[], t);
-            assert_eq!(
-                desk(&p, "ed", one, "", true),
-                Some(want(one)),
-                "{one:?} first"
-            );
-            assert_eq!(
-                desk(&p, "ed", two, "", true),
-                Some(want(two)),
-                "{two:?} both unmapped"
-            );
+            assert_eq!(desk(&p, "ed", one, "", true), Some(want(one)), "{one:?} first");
+            assert_eq!(desk(&p, "ed", two, "", true), Some(want(two)), "{two:?} both unmapped");
             p.mapped("ed", &shown(one, ""), Instant::now());
-            assert_eq!(
-                desk(&p, "ed", two, "", false),
-                Some(want(two)),
-                "{two:?} after {one:?}"
-            );
+            assert_eq!(desk(&p, "ed", two, "", false), Some(want(two)), "{two:?} after {one:?}");
             p.mapped("ed", &shown(two, ""), Instant::now());
             assert!(!p.waiting(t), "{one:?} then {two:?}: both back");
         }
@@ -2800,10 +2571,7 @@ mod tests {
 
     #[test]
     fn windows_naming_nothing_go_back_by_title_then_in_order_each_in_its_frame() {
-        let max = Remembered {
-            maximized: true,
-            ..frame("DP-1", 40, false)
-        };
+        let max = Remembered { maximized: true, ..frame("DP-1", 40, false) };
         let ed = SavedApp {
             windows: vec![
                 SavedWindow {
@@ -2811,27 +2579,21 @@ mod tests {
                     frame: Some(frame("DP-1", 10, false)),
                     ..window(None, 0)
                 },
-                SavedWindow {
-                    mark: mark("b"),
-                    frame: Some(max.clone()),
-                    ..window(None, 1)
-                },
+                SavedWindow { mark: mark("b"), frame: Some(max.clone()), ..window(None, 1) },
             ],
             ..saved("ed", "ed.desktop", 1)
         };
         let t = Instant::now();
         let mut p = Pending::new(&[&ed], &[], t);
         assert_eq!(
-            p.place("ed", &shown(None, "b"), true, t)
-                .map(|p| (p.desktop, p.frame)),
+            p.place("ed", &shown(None, "b"), true, t).map(|p| (p.desktop, p.frame)),
             Some((1, Some(&max))),
             "by its title"
         );
         p.mapped("ed", &shown(None, "b"), Instant::now());
         assert!(!p.waiting(t), "the one start is back");
         assert_eq!(
-            p.place("ed", &shown(None, "Untitled"), false, t)
-                .map(|p| (p.desktop, p.frame)),
+            p.place("ed", &shown(None, "Untitled"), false, t).map(|p| (p.desktop, p.frame)),
             Some((0, Some(&frame("DP-1", 10, false)))),
             "the next in order"
         );
@@ -2842,13 +2604,11 @@ mod tests {
     #[test]
     fn pick_keeps_at_most_32_starts_the_rest_plain() {
         let apps = [app("ed", "ed %f", None)];
-        let open: Vec<(String, SavedWindow)> = (0..40)
-            .map(|i| ("ed".to_string(), window(Some(&format!("/{i}")), i)))
-            .collect();
+        let open: Vec<(String, SavedWindow)> =
+            (0..40).map(|i| ("ed".to_string(), window(Some(&format!("/{i}")), i))).collect();
         let got = pick(&open, &apps, &[]);
-        let mut want: Vec<SavedWindow> = (0..MAX_STARTS - 1)
-            .map(|i| window(Some(&format!("/{i}")), i))
-            .collect();
+        let mut want: Vec<SavedWindow> =
+            (0..MAX_STARTS - 1).map(|i| window(Some(&format!("/{i}")), i)).collect();
         want.extend((MAX_STARTS - 1..40).map(|i| window(None, i)));
         assert_eq!(got[0].windows, want, "the rest start once plainly");
         assert_eq!(got[0].starts().len(), MAX_STARTS);
@@ -2879,10 +2639,7 @@ mod tests {
         let mut p = PendingTabs::<u32>::new(&group, &[], t);
         p.started("ed", 3);
         p.claim("ed", mark(""), 1, t);
-        assert!(
-            !p.settle("ed", t),
-            "no restart: three starts for three slots"
-        );
+        assert!(!p.settle("ed", t), "no restart: three starts for three slots");
         let mut p = PendingTabs::<u32>::new(&group, &[], t);
         p.started("ed", 2);
         p.claim("ed", mark(""), 1, t);
@@ -2921,10 +2678,7 @@ mod tests {
 
     #[test]
     fn pick_tabs_keeps_saved_apps_in_order_and_drops_groups_of_one() {
-        let saved = [
-            saved("foot", "foot.desktop", 0),
-            saved("gimp", "gimp.desktop", 1),
-        ];
+        let saved = [saved("foot", "foot.desktop", 0), saved("gimp", "gimp.desktop", 1)];
         let got = pick_tabs(
             &[
                 SavedTabs {
@@ -2968,10 +2722,7 @@ mod tests {
     fn an_app_that_brings_back_one_window_is_started_for_the_rest() {
         let t = Instant::now();
         let later = t + RESTART_SETTLE;
-        let saved = [
-            tabs(&["foot", "foot", "gimp"], 0, 0),
-            tabs(&["foot", "x"], 0, 0),
-        ];
+        let saved = [tabs(&["foot", "foot", "gimp"], 0, 0), tabs(&["foot", "x"], 0, 0)];
         let mut p = PendingTabs::new(&saved, &[], t);
         p.started("foot", 1);
         p.started("gimp", 1);
@@ -2997,10 +2748,7 @@ mod tests {
     fn a_window_back_outside_the_group_leaves_a_start_for_each_slot() {
         let t = Instant::now();
         let later = t + RESTART_SETTLE;
-        let ed = SavedApp {
-            windows: vec![loose("notes.txt")],
-            ..saved("ed", "ed.desktop", 0)
-        };
+        let ed = SavedApp { windows: vec![loose("notes.txt")], ..saved("ed", "ed.desktop", 0) };
         let group = [titled(&["a.txt", "b.txt"])];
         let mut p = PendingTabs::new(&group, std::slice::from_ref(&ed), t);
         p.started("ed", 1);
@@ -3015,10 +2763,7 @@ mod tests {
     }
 
     fn tt() -> (SavedApp, [SavedTabs; 1]) {
-        let tt = SavedApp {
-            windows: vec![loose("Charlie")],
-            ..saved("ed", "ed.desktop", 0)
-        };
+        let tt = SavedApp { windows: vec![loose("Charlie")], ..saved("ed", "ed.desktop", 0) };
         (tt, [titled(&["Alpha", "Bravo"])])
     }
 
@@ -3059,11 +2804,7 @@ mod tests {
         p.claim("ed", mark("Bravo"), 2, t);
         p.settle("ed", t);
         assert!(p.retitle("ed", mark("Charlie"), 1, t));
-        assert_eq!(
-            p.restart("ed", t + RESTART_SETTLE),
-            1,
-            "Alpha's slot is empty"
-        );
+        assert_eq!(p.restart("ed", t + RESTART_SETTLE), 1, "Alpha's slot is empty");
     }
 
     #[test]
@@ -3077,11 +2818,7 @@ mod tests {
         p.claim("ed", mark("Bravo"), 2, t);
         p.settle("ed", t);
         assert_eq!(p.restart("ed", t + RESTART_SETTLE), 1);
-        assert_eq!(
-            p.restart("ed", t + RESTART_SETTLE * 2),
-            0,
-            "no window mapped: no settle"
-        );
+        assert_eq!(p.restart("ed", t + RESTART_SETTLE * 2), 0, "no window mapped: no settle");
         assert_eq!(p.claim("ed", mark("Alpha"), 3, t), Claim::None);
         assert!(!p.settle("ed", t), "a second Alpha leaves nothing missing");
         assert_eq!(p.restart("ed", t + RESTART_SETTLE * 3), 0);
@@ -3113,43 +2850,24 @@ mod tests {
     #[test]
     fn windows_regroup_in_tab_order_as_they_come_back() {
         let t = Instant::now();
-        let mut p = PendingTabs::new(
-            &[tabs(&["a", "b", "c"], 1, 2), tabs(&["b", "d"], 0, 0)],
-            &[],
-            t,
-        );
+        let mut p =
+            PendingTabs::new(&[tabs(&["a", "b", "c"], 1, 2), tabs(&["b", "d"], 0, 0)], &[], t);
         assert_eq!(p.desktop("c", mark(""), t), Some(2));
         assert_eq!(p.desktop("d", mark(""), t), Some(0));
         assert_eq!(p.claim("x", mark(""), 9, t), Claim::None);
         assert_eq!(p.claim("c", mark(""), 3, t), Claim::First);
         assert_eq!(
             p.claim("a", mark(""), 1, t),
-            Claim::Join {
-                target: 3,
-                before: Some(3),
-                show: None
-            },
+            Claim::Join { target: 3, before: Some(3), show: None },
             "before the later tab; the shown one is not back yet"
         );
         assert_eq!(
             p.claim("b", mark(""), 2, t),
-            Claim::Join {
-                target: 1,
-                before: Some(3),
-                show: Some(2)
-            }
+            Claim::Join { target: 1, before: Some(3), show: Some(2) }
         );
-        assert_eq!(
-            p.desktop("b", mark(""), t),
-            Some(0),
-            "the next b is the second group's"
-        );
+        assert_eq!(p.desktop("b", mark(""), t), Some(0), "the next b is the second group's");
         assert_eq!(p.claim("b", mark(""), 4, t), Claim::First);
-        assert_eq!(
-            p.desktop("a", mark(""), t),
-            None,
-            "the first group is complete"
-        );
+        assert_eq!(p.desktop("a", mark(""), t), None, "the first group is complete");
         assert_eq!(p.claim("a", mark(""), 5, t), Claim::None);
     }
 
@@ -3161,10 +2879,7 @@ mod tests {
             frame: Some(frame("DP-1", frame_x, false)),
             ..tabs(&["ed", "ed"], 0, 0)
         };
-        let saved = [
-            titled(&["a.txt", "b.txt"], 10),
-            titled(&["c.txt", "d.txt"], 300),
-        ];
+        let saved = [titled(&["a.txt", "b.txt"], 10), titled(&["c.txt", "d.txt"], 300)];
         let mut p = PendingTabs::new(&saved, &[], t);
         assert_eq!(p.frame("ed", mark("d.txt"), t).map(|f| f.x), Some(300));
         assert_eq!(p.claim("ed", mark("d.txt"), 4, t), Claim::First);
@@ -3175,20 +2890,12 @@ mod tests {
         );
         assert_eq!(
             p.claim("ed", mark("c.txt"), 3, t),
-            Claim::Join {
-                target: 4,
-                before: Some(4),
-                show: Some(3)
-            },
+            Claim::Join { target: 4, before: Some(4), show: Some(3) },
             "c.txt joins d.txt, though the first group still has a free slot"
         );
         assert_eq!(
             p.claim("ed", mark(""), 2, t),
-            Claim::Join {
-                target: 1,
-                before: None,
-                show: Some(1)
-            }
+            Claim::Join { target: 1, before: None, show: Some(1) }
         );
     }
 
@@ -3204,43 +2911,19 @@ mod tests {
         let t = Instant::now();
         let mut p = PendingTabs::new(&[titled(&["a.txt", "b.txt", "c.txt"])], &[], t);
         assert_eq!(p.claim("ed", mark("Editor"), 1, t), Claim::First);
-        assert!(matches!(
-            p.claim("ed", mark("Editor"), 2, t),
-            Claim::Join { .. }
-        ));
+        assert!(matches!(p.claim("ed", mark("Editor"), 2, t), Claim::Join { .. }));
         assert!(p.retitle("ed", mark("c.txt"), 1, t));
         assert_eq!(p.moved(), [1]);
-        assert_eq!(
-            p.placing(1),
-            Claim::Join {
-                target: 2,
-                before: None,
-                show: None
-            }
-        );
+        assert_eq!(p.placing(1), Claim::Join { target: 2, before: None, show: None });
         assert!(p.retitle("ed", mark("a.txt"), 2, t));
         assert_eq!(p.moved(), [2]);
-        assert_eq!(
-            p.placing(2),
-            Claim::Join {
-                target: 1,
-                before: Some(1),
-                show: Some(2)
-            }
-        );
+        assert_eq!(p.placing(2), Claim::Join { target: 1, before: Some(1), show: Some(2) });
         assert_eq!(
             p.claim("ed", mark("b.txt"), 3, t),
-            Claim::Join {
-                target: 2,
-                before: Some(1),
-                show: Some(2)
-            },
+            Claim::Join { target: 2, before: Some(1), show: Some(2) },
             "the slot the guess left"
         );
-        assert!(
-            !p.retitle("ed", mark("b.txt"), 1, t),
-            "a window moved by its title stays"
-        );
+        assert!(!p.retitle("ed", mark("b.txt"), 1, t), "a window moved by its title stays");
     }
 
     #[test]
@@ -3249,10 +2932,7 @@ mod tests {
         let mut p = PendingTabs::new(&[titled(&["a.txt", "b.txt"])], &[], t);
         p.claim("ed", mark("Editor"), 1, t);
         p.claim("ed", mark("Editor"), 2, t);
-        assert!(
-            !p.retitle("ed", mark("a.txt"), 1, t),
-            "its own slot's title"
-        );
+        assert!(!p.retitle("ed", mark("a.txt"), 1, t), "its own slot's title");
         assert!(!p.retitle("ed", mark("b.txt"), 1, t), "and then it stays");
         let late = t + GUESS_SETTLE + Duration::from_secs(1);
         assert!(!p.retitle("ed", mark("a.txt"), 2, late));
@@ -3267,20 +2947,12 @@ mod tests {
         assert_eq!(p.claim("ed", mark("Editor"), 1, t), Claim::First);
         assert_eq!(
             p.claim("ed", mark("a.txt"), 2, t),
-            Claim::Join {
-                target: 1,
-                before: Some(1),
-                show: Some(2)
-            }
+            Claim::Join { target: 1, before: Some(1), show: Some(2) }
         );
         assert_eq!(p.moved(), [1]);
         assert_eq!(
             p.placing(1),
-            Claim::Join {
-                target: 2,
-                before: None,
-                show: Some(2)
-            },
+            Claim::Join { target: 2, before: None, show: Some(2) },
             "the guess moves to the free slot"
         );
     }
@@ -3288,10 +2960,7 @@ mod tests {
     #[test]
     fn a_loose_windows_title_keeps_its_window_out_of_the_group() {
         let t = Instant::now();
-        let ed = SavedApp {
-            windows: vec![loose("notes.txt")],
-            ..saved("ed", "ed.desktop", 0)
-        };
+        let ed = SavedApp { windows: vec![loose("notes.txt")], ..saved("ed", "ed.desktop", 0) };
         let group = [titled(&["a.txt", "b.txt"])];
         let mut p = PendingTabs::new(&group, std::slice::from_ref(&ed), t);
         assert_eq!(p.desktop("ed", mark("notes.txt"), t), None);
@@ -3307,11 +2976,7 @@ mod tests {
         assert!(p.retitle("ed", mark("notes.txt"), 1, t));
         assert_eq!(p.moved(), [1]);
         assert_eq!(p.placing(1), Claim::None);
-        assert_eq!(
-            p.desktop("ed", mark("Editor"), t),
-            Some(0),
-            "its slot is free again"
-        );
+        assert_eq!(p.desktop("ed", mark("Editor"), t), Some(0), "its slot is free again");
     }
 
     #[test]
@@ -3331,34 +2996,19 @@ mod tests {
         assert_eq!(p.claim("a", mark(""), 1, t), Claim::First);
         p.forget(1);
         assert_eq!(p.claim("b", mark(""), 2, t), Claim::First);
-        assert_eq!(
-            p.claim("a", mark(""), 7, t),
-            Claim::None,
-            "a's slot is gone"
-        );
+        assert_eq!(p.claim("a", mark(""), 7, t), Claim::None, "a's slot is gone");
         assert_eq!(
             p.claim("c", mark(""), 3, t),
-            Claim::Join {
-                target: 2,
-                before: None,
-                show: None
-            }
+            Claim::Join { target: 2, before: None, show: None }
         );
-        assert_eq!(
-            p.claim("c", mark(""), 4, t),
-            Claim::None,
-            "the group is done"
-        );
+        assert_eq!(p.claim("c", mark(""), 4, t), Claim::None, "the group is done");
     }
 
     #[test]
     fn each_group_opens_in_its_own_frame() {
         let t = Instant::now();
         let saved = [
-            SavedTabs {
-                frame: Some(frame("DP-1", 10, false)),
-                ..tabs(&["foot", "foot"], 0, 0)
-            },
+            SavedTabs { frame: Some(frame("DP-1", 10, false)), ..tabs(&["foot", "foot"], 0, 0) },
             SavedTabs {
                 frame: Some(frame("HDMI-A-1", 300, true)),
                 ..tabs(&["foot", "foot"], 1, 1)
@@ -3366,10 +3016,7 @@ mod tests {
             tabs(&["gimp", "foot"], 0, 0),
         ];
         let mut p = PendingTabs::new(&saved, &[], t);
-        assert_eq!(
-            p.frame("foot", mark(""), t),
-            Some(&frame("DP-1", 10, false))
-        );
+        assert_eq!(p.frame("foot", mark(""), t), Some(&frame("DP-1", 10, false)));
         p.claim("foot", mark(""), 1, t);
         p.claim("foot", mark(""), 2, t);
         assert_eq!(
@@ -3379,11 +3026,7 @@ mod tests {
         );
         p.claim("foot", mark(""), 3, t);
         p.claim("foot", mark(""), 4, t);
-        assert_eq!(
-            p.frame("foot", mark(""), t),
-            None,
-            "a group saved without a frame"
-        );
+        assert_eq!(p.frame("foot", mark(""), t), None, "a group saved without a frame");
         assert_eq!(p.frame("gimp", mark(""), t), None);
         let late = t + DESKTOP_WINDOW + Duration::from_secs(1);
         let p = PendingTabs::<u32>::new(&saved, &[], t);
@@ -3411,10 +3054,7 @@ mod tests {
         assert_eq!(p.claim("a", mark(""), 1, t), Claim::First);
         assert_eq!(p.desktop("b", mark(""), late), None);
         assert_eq!(p.claim("b", mark(""), 2, late), Claim::None);
-        assert_eq!(
-            PendingTabs::<u32>::default().claim("a", mark(""), 1, t),
-            Claim::None
-        );
+        assert_eq!(PendingTabs::<u32>::default().claim("a", mark(""), 1, t), Claim::None);
     }
 
     #[test]
@@ -3423,9 +3063,7 @@ mod tests {
         struct Wrap {
             session: Vec<SavedApp>,
         }
-        let w = Wrap {
-            session: vec![saved("foot", "foot.desktop", 2)],
-        };
+        let w = Wrap { session: vec![saved("foot", "foot.desktop", 2)] };
         let text = toml::to_string(&w).unwrap();
         assert_eq!(toml::from_str::<Wrap>(&text).unwrap(), w);
         let old: Wrap =
@@ -3456,20 +3094,12 @@ mod tests {
         h.state.session.started = true;
         h.state.session.owe();
         h.run_for(100);
-        assert!(
-            h.state.session.apps.is_empty(),
-            "nothing is saved while foot is awaited"
-        );
+        assert!(h.state.session.apps.is_empty(), "nothing is saved while foot is awaited");
 
-        h.state
-            .session
-            .restoring
-            .mapped("foot", &shown(None, ""), Instant::now());
+        h.state.session.restoring.mapped("foot", &shown(None, ""), Instant::now());
         let queued = crate::state::QUEUED.with(|n| n.get());
         h.run_for(100);
-        let ids: Vec<&str> = (h.state.session.apps.iter())
-            .map(|a| a.app_id.as_str())
-            .collect();
+        let ids: Vec<&str> = (h.state.session.apps.iter()).map(|a| a.app_id.as_str()).collect();
         assert_eq!(ids, [foot.app_id.as_str()]);
         assert_eq!(
             crate::state::QUEUED.with(|n| n.get()),
@@ -3484,10 +3114,7 @@ mod tests {
         h.state.config.session.restore = false;
         restore(&mut h.state, &[]);
         settle(&mut h.state);
-        assert!(
-            h.state.session.save_timer.is_none(),
-            "restore off arms nothing"
-        );
+        assert!(h.state.session.save_timer.is_none(), "restore off arms nothing");
         h.state.config.session.restore = true;
         restore_changed(&mut h.state);
         settle(&mut h.state);
@@ -3496,11 +3123,7 @@ mod tests {
         let passes = h.state.session.passes;
         restore_changed(&mut h.state);
         assert!(h.state.session.save_timer.is_none(), "turned off, it stops");
-        assert_eq!(
-            h.state.session.passes,
-            passes + 1,
-            "turned off, the list is emptied at once"
-        );
+        assert_eq!(h.state.session.passes, passes + 1, "turned off, the list is emptied at once");
     }
 
     #[test]
@@ -3518,9 +3141,7 @@ mod tests {
         let mut c = h.connect();
         h.map_toplevel(&mut c, "foot", 300, 200);
         h.run_for(100);
-        let ids: Vec<&str> = (h.state.session.apps.iter())
-            .map(|a| a.app_id.as_str())
-            .collect();
+        let ids: Vec<&str> = (h.state.session.apps.iter()).map(|a| a.app_id.as_str()).collect();
         assert_eq!(ids, ["foot"]);
         let passes = h.state.session.passes;
         h.run_for(200);
@@ -3611,9 +3232,7 @@ mod tests {
         let mut c = h.connect();
         h.map_toplevel(&mut c, "calc", 300, 200);
         end(&mut h.state);
-        let ids: Vec<&str> = (h.state.session.apps.iter())
-            .map(|a| a.app_id.as_str())
-            .collect();
+        let ids: Vec<&str> = (h.state.session.apps.iter()).map(|a| a.app_id.as_str()).collect();
         assert_eq!(ids, ["calc"], "a log off saves the window open then");
     }
 
@@ -3631,9 +3250,7 @@ mod tests {
         h.run_for(200);
         end(&mut h.state);
         let ids = |h: &crate::harness::Harness| -> Vec<String> {
-            (h.state.session.apps.iter())
-                .map(|a| a.app_id.clone())
-                .collect()
+            (h.state.session.apps.iter()).map(|a| a.app_id.clone()).collect()
         };
         assert_eq!(ids(&h), ["foot"], "no window open keeps the last list");
         let mut c = h.connect();
@@ -3643,10 +3260,7 @@ mod tests {
         c.destroy(calc);
         h.roundtrip(&mut c);
         end(&mut h.state);
-        assert!(
-            ids(&h).is_empty(),
-            "once a window was saved, none open saves none"
-        );
+        assert!(ids(&h).is_empty(), "once a window was saved, none open saves none");
     }
 
     #[test]
@@ -3658,11 +3272,8 @@ mod tests {
             windows: vec![window(Some("/a"), 0), window(Some("/b"), 0)],
             ..saved("ed", "ed.desktop", 0)
         };
-        h.state.session.apps = vec![
-            saved("foot", "foot.desktop", 0),
-            saved("calc", "calc.desktop", 0),
-            ed,
-        ];
+        h.state.session.apps =
+            vec![saved("foot", "foot.desktop", 0), saved("calc", "calc.desktop", 0), ed];
         crate::spawn::record();
         restore(&mut h.state, &[]);
         let mut c = h.connect();
@@ -3697,18 +3308,12 @@ mod tests {
         crate::fsjobs::setup(&mut h.state);
         h.state.env.refuses_programs = true;
         let id = "reprise-test-restore-in-folder";
-        h.state.app_index = vec![AppEntry {
-            path: Some(std::env::temp_dir()),
-            ..app(id, id, None)
-        }];
+        h.state.app_index =
+            vec![AppEntry { path: Some(std::env::temp_dir()), ..app(id, id, None) }];
         h.state.session.apps = vec![saved(id, &format!("{id}.desktop"), 0)];
         h.state.fsjobs.hold_folder_start_threads(true);
         restore_now(&mut h.state, &[]);
-        assert_eq!(
-            h.state.fsjobs.folder_starts_waiting(),
-            1,
-            "it waits for a thread"
-        );
+        assert_eq!(h.state.fsjobs.folder_starts_waiting(), 1, "it waits for a thread");
         assert!(!crate::spawn::refused(id), "it was not started on the loop");
         h.state.fsjobs.hold_folder_start_threads(false);
         h.until("the start", |_| crate::spawn::refused(id));
@@ -3724,20 +3329,11 @@ mod tests {
         let queued = crate::state::QUEUED.with(|n| n.get());
         crate::spawn::record();
         restore(&mut h.state, &[]);
-        assert!(
-            !h.state.session.restoring.waiting(Instant::now()),
-            "foot is not started"
-        );
+        assert!(!h.state.session.restoring.waiting(Instant::now()), "foot is not started");
         assert!(!h.state.session.restore_marked);
-        assert_eq!(
-            crate::state::QUEUED.with(|n| n.get()),
-            queued,
-            "the mark stays with the list"
-        );
+        assert_eq!(crate::state::QUEUED.with(|n| n.get()), queued, "the mark stays with the list");
         let ids = |h: &crate::harness::Harness| -> Vec<String> {
-            (h.state.session.apps.iter())
-                .map(|a| a.app_id.clone())
-                .collect()
+            (h.state.session.apps.iter()).map(|a| a.app_id.clone()).collect()
         };
         save(&mut h.state);
         assert_eq!(ids(&h), ["foot"], "the list outlives an empty desktop");
@@ -3761,10 +3357,8 @@ mod tests {
         let mut h = crate::harness::Harness::new();
         h.output("TEST-1", 1024, 768);
         h.state.app_index = vec![app("foot", "foot", None), app("calc", "calc", None)];
-        h.state.session.apps = vec![
-            saved_on("foot", "foot.desktop", &[0]),
-            saved_on("calc", "calc.desktop", &[1]),
-        ];
+        h.state.session.apps =
+            vec![saved_on("foot", "foot.desktop", &[0]), saved_on("calc", "calc.desktop", &[1])];
         h.state.session.tabs = vec![tabs(&["foot", "calc"], 0, 0)];
         let zone = |zone, app: &str| crate::sessionsnap::SavedZone {
             zone,
@@ -3812,10 +3406,7 @@ mod tests {
         h.state.session.owe();
         h.run_for(60);
         assert!(h.state.session.restore_marked, "kept while foot is awaited");
-        h.state
-            .session
-            .restoring
-            .mapped("foot", &shown(None, ""), Instant::now());
+        h.state.session.restoring.mapped("foot", &shown(None, ""), Instant::now());
         h.run_for(60);
         assert!(!h.state.session.restore_marked);
     }
@@ -3875,11 +3466,7 @@ mod tests {
         h.roundtrip(&mut c);
         h.until("the fade", |s| s.session_fade.darkens());
         h.run_for(100);
-        assert_eq!(
-            saved_ids(),
-            ["foot"],
-            "foot closed for the signal and stays"
-        );
+        assert_eq!(saved_ids(), ["foot"], "foot closed for the signal and stays");
     }
 
     #[test]
@@ -3900,10 +3487,7 @@ mod tests {
         h.roundtrip(&mut c);
         // SAFETY: as above.
         let taken = unsafe {
-            let zero = libc::timespec {
-                tv_sec: 0,
-                tv_nsec: 0,
-            };
+            let zero = libc::timespec { tv_sec: 0, tv_nsec: 0 };
             let taken = libc::sigtimedwait(&set, std::ptr::null_mut(), &zero);
             libc::pthread_sigmask(libc::SIG_SETMASK, &old, std::ptr::null_mut());
             taken

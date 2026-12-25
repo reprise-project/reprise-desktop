@@ -4,10 +4,7 @@ use super::Canvas;
 /// the gallery.
 pub fn write_preview(canvas: &Canvas, name: &str) {
     let manifest = crate::pins::crate_dir(env!("CARGO_MANIFEST_DIR"));
-    let root = manifest
-        .ancestors()
-        .find(|p| p.join("target").is_dir())
-        .unwrap_or(&manifest);
+    let root = manifest.ancestors().find(|p| p.join("target").is_dir()).unwrap_or(&manifest);
     let path = root.join("target").join(name);
     crate::textlog::page(name);
     std::fs::write(&path, to_png(canvas)).unwrap();
@@ -34,9 +31,7 @@ pub fn is_opaque(canvas: &Canvas) -> bool {
 
 /// Alpha is dropped.
 pub fn opaque_rgb(canvas: &Canvas) -> Vec<u8> {
-    (canvas.pixels.iter())
-        .flat_map(|p| [(p >> 16) as u8, (p >> 8) as u8, *p as u8])
-        .collect()
+    (canvas.pixels.iter()).flat_map(|p| [(p >> 16) as u8, (p >> 8) as u8, *p as u8]).collect()
 }
 
 /// Red, green, blue and straight alpha bytes.
@@ -48,12 +43,7 @@ pub fn straight_rgba(canvas: &Canvas) -> Vec<u8> {
                 0 => 0,
                 _ => ((c * 255 + a / 2) / a).min(255) as u8,
             };
-            [
-                un((p >> 16) & 0xFF),
-                un((p >> 8) & 0xFF),
-                un(p & 0xFF),
-                a as u8,
-            ]
+            [un((p >> 16) & 0xFF), un((p >> 8) & 0xFF), un(p & 0xFF), a as u8]
         })
         .collect()
 }

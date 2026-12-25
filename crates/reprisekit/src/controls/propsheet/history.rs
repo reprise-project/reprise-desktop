@@ -34,10 +34,7 @@ impl History {
     }
 
     pub fn forget(&mut self, open: usize) {
-        *self = History {
-            at: open,
-            ..History::default()
-        };
+        *self = History { at: open, ..History::default() };
     }
 
     pub fn can_back(&self) -> bool {

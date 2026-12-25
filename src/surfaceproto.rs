@@ -134,21 +134,14 @@ pub fn on_new_surface(surface: &WlSurface) {
         let mut acquire = None;
         let dmabuf = with_states(surface, |data| {
             acquire.clone_from(
-                &data
-                    .cached_state
-                    .get::<DrmSyncobjCachedState>()
-                    .pending()
-                    .acquire_point,
+                &data.cached_state.get::<DrmSyncobjCachedState>().pending().acquire_point,
             );
-            data.cached_state
-                .get::<SurfaceAttributes>()
-                .pending()
-                .buffer
-                .as_ref()
-                .and_then(|a| match a {
+            data.cached_state.get::<SurfaceAttributes>().pending().buffer.as_ref().and_then(|a| {
+                match a {
                     BufferAssignment::NewBuffer(b) => get_dmabuf(b).cloned().ok(),
                     _ => None,
-                })
+                }
+            })
         });
         let Some(dmabuf) = dmabuf else {
             return;
@@ -241,9 +234,7 @@ where
     let inserted = state.handle.insert_source(source, move |_, _, state| {
         state.sync_sources.fired(&client.id(), id);
         let dh = state.dh.clone();
-        state
-            .client_compositor_state(&client)
-            .blocker_cleared(state, &dh);
+        state.client_compositor_state(&client).blocker_cleared(state, &dh);
         Ok(())
     });
     let Ok(token) = inserted else {
@@ -379,10 +370,8 @@ fn ask_frame(state: &mut State, output: &Output, at: Duration) {
 
 /// The fastest output's refresh interval; 60 Hz with no output.
 fn refresh(state: &State) -> Duration {
-    let fastest = (state.scene.outputs().iter())
-        .filter_map(|o| o.current_mode())
-        .map(|m| m.refresh)
-        .max();
+    let fastest =
+        (state.scene.outputs().iter()).filter_map(|o| o.current_mode()).map(|m| m.refresh).max();
     crate::framepace::interval(fastest.unwrap_or(0))
 }
 
@@ -415,9 +404,7 @@ fn next_timer(surface: &WlSurface) -> Option<Duration> {
 fn deadline(t: Timestamp) -> Option<Duration> {
     let tp = Timespec::from(Time::<Monotonic>::from(t));
     let secs = u64::try_from(tp.tv_sec).ok()?;
-    let nanos = u32::try_from(tp.tv_nsec)
-        .ok()
-        .filter(|n| *n < 1_000_000_000)?;
+    let nanos = u32::try_from(tp.tv_nsec).ok().filter(|n| *n < 1_000_000_000)?;
     Some(Duration::new(secs, nanos))
 }
 
@@ -441,18 +428,14 @@ fn on_tick(shown: bool, fifo: bool, now: Duration) -> Release {
     if shown {
         return Release::default();
     }
-    Release {
-        fifo,
-        timers_by: Some(now),
-    }
+    Release { fifo, timers_by: Some(now) }
 }
 
 /// Release `pick`'s choice on each waiting surface, given its root's primary output, then let
 /// the commits that waited apply.
 fn release(state: &mut State, mut pick: impl FnMut(&State, &WlSurface, Option<Output>) -> Release) {
-    let surfaces: Vec<WlSurface> = (state.surface_protos.waiting.iter())
-        .filter_map(|w| w.surface.upgrade().ok())
-        .collect();
+    let surfaces: Vec<WlSurface> =
+        (state.surface_protos.waiting.iter()).filter_map(|w| w.surface.upgrade().ok()).collect();
     #[allow(clippy::mutable_key_type)]
     let mut clients: HashMap<ClientId, Client> = HashMap::new();
     for surface in surfaces {
@@ -462,9 +445,8 @@ fn release(state: &mut State, mut pick: impl FnMut(&State, &WlSurface, Option<Ou
             let mut freed = false;
             if r.fifo
                 && data.cached_state.has::<FifoBarrierCachedState>()
-                && let Some(b) = (data.cached_state.get::<FifoBarrierCachedState>().current())
-                    .barrier
-                    .take()
+                && let Some(b) =
+                    (data.cached_state.get::<FifoBarrierCachedState>().current()).barrier.take()
             {
                 b.signal();
                 freed = true;
@@ -483,9 +465,7 @@ fn release(state: &mut State, mut pick: impl FnMut(&State, &WlSurface, Option<Ou
     }
     let dh = state.dh.clone();
     for client in clients.into_values() {
-        state
-            .client_compositor_state(&client)
-            .blocker_cleared(state, &dh);
+        state.client_compositor_state(&client).blocker_cleared(state, &dh);
     }
     state.surface_protos.waiting.retain_mut(|w| {
         let Ok(s) = w.surface.upgrade() else {
@@ -573,10 +553,7 @@ mod tests {
     fn harness() -> (Harness, Output) {
         let mut h = Harness::new();
         let output = h.output("A", 800, 600);
-        let mode = Mode {
-            size: (800, 600).into(),
-            refresh: 1_000,
-        };
+        let mode = Mode { size: (800, 600).into(), refresh: 1_000 };
         output.change_current_state(Some(mode), None, None, None);
         (h, output)
     }
@@ -588,12 +565,7 @@ mod tests {
     }
 
     fn buffer_scale(surface: &WlSurface) -> i32 {
-        with_states(surface, |d| {
-            d.cached_state
-                .get::<SurfaceAttributes>()
-                .current()
-                .buffer_scale
-        })
+        with_states(surface, |d| d.cached_state.get::<SurfaceAttributes>().current().buffer_scale)
     }
 
     fn commit_behind_barrier(h: &mut Harness, c: &mut TestClient, surface: &ClientSurface) {
@@ -611,12 +583,7 @@ mod tests {
 
     fn commit_timed(h: &mut Harness, c: &mut TestClient, surface: &ClientSurface, at: Duration) {
         let secs = at.as_secs();
-        commit_timed_raw(
-            h,
-            c,
-            surface,
-            ((secs >> 32) as u32, secs as u32, at.subsec_nanos()),
-        );
+        commit_timed_raw(h, c, surface, ((secs >> 32) as u32, secs as u32, at.subsec_nanos()));
         h.roundtrip(c);
     }
 
@@ -702,23 +669,12 @@ mod tests {
         let t = h.map_toplevel(&mut c, "fifo", 200, 150);
         let surface = c.side.shells[t.shell].surface.clone();
         let server = server_side(&h, &c, &surface);
-        assert_eq!(
-            h.state.scene.surface_primary_output(&server).as_ref(),
-            Some(&output)
-        );
+        assert_eq!(h.state.scene.surface_primary_output(&server).as_ref(), Some(&output));
         commit_behind_barrier(&mut h, &mut c, &surface);
         tick(&mut h.state);
-        assert_eq!(
-            buffer_scale(&server),
-            1,
-            "the tick leaves a shown surface to its output"
-        );
+        assert_eq!(buffer_scale(&server), 1, "the tick leaves a shown surface to its output");
         frame_done(&mut h.state, &output);
-        assert_eq!(
-            buffer_scale(&server),
-            2,
-            "the output's frame passes the barrier"
-        );
+        assert_eq!(buffer_scale(&server), 2, "the output's frame passes the barrier");
     }
 
     #[test]
@@ -733,11 +689,7 @@ mod tests {
         h.draw_opaque(&mut c, f, 0xff00_0000);
         let surface = c.side.shells[t.shell].surface.clone();
         let server = server_side(&h, &c, &surface);
-        assert_eq!(
-            h.state.scene.surface_primary_output(&server),
-            None,
-            "covered"
-        );
+        assert_eq!(h.state.scene.surface_primary_output(&server), None, "covered");
         let am: WpAlphaModifierV1 = c.bind("wp_alpha_modifier_v1", 1);
         let fs = c.side.shells[f.shell].surface.clone();
         let ams = am.get_surface(&fs, &c.qh(), ());
@@ -833,10 +785,7 @@ mod tests {
         assert_eq!(crate::virtualout::armed(&h.state, &output), None, "idle");
         let surface = c.side.shells[t.shell].surface.clone();
         let server = server_side(&h, &c, &surface);
-        assert_eq!(
-            h.state.scene.surface_primary_output(&server).as_ref(),
-            Some(&output)
-        );
+        assert_eq!(h.state.scene.surface_primary_output(&server).as_ref(), Some(&output));
         (h, output, c, t, server)
     }
 
@@ -941,11 +890,7 @@ mod tests {
         assert_eq!(buffer_scale(&server), 1, "too early");
         std::thread::sleep(Duration::from_millis(250));
         crate::virtualout::tick_now(&mut h.state, &output);
-        assert_eq!(
-            buffer_scale(&server),
-            2,
-            "the tick past its time applies it"
-        );
+        assert_eq!(buffer_scale(&server), 2, "the tick past its time applies it");
     }
 
     /// Under a commit timer already gone by, so the standby's next tick applies it.
@@ -977,9 +922,7 @@ mod tests {
         last: std::time::Instant,
     ) -> std::time::Instant {
         let o = output.clone();
-        h.until("the standby's tick", move |s| {
-            crate::virtualout::last_tick(s, &o) != Some(last)
-        });
+        h.until("the standby's tick", move |s| crate::virtualout::last_tick(s, &o) != Some(last));
         crate::virtualout::last_tick(&h.state, output).expect("the standby ticked")
     }
 
@@ -1134,21 +1077,14 @@ mod tests {
         present(&mut h, &mut c, &surface, (&fifo, &timer), now, 3);
         assert_eq!(buffer_scale(&server), 2, "the covered commit waits");
         tick(&mut h.state);
-        assert_eq!(
-            buffer_scale(&server),
-            3,
-            "the tick passes barrier and timer"
-        );
+        assert_eq!(buffer_scale(&server), 3, "the tick passes barrier and timer");
         assert_eq!(take_asks(), vec![], "neither commit nor apply asks a frame");
     }
 
     #[test]
     fn a_tick_frees_a_hidden_surface_and_leaves_a_shown_one_to_its_output() {
         let now = Duration::from_secs(100);
-        let all = Release {
-            fifo: true,
-            timers_by: Some(now),
-        };
+        let all = Release { fifo: true, timers_by: Some(now) };
         assert_eq!(on_tick(false, true, now), all);
         assert_eq!(on_tick(true, true, now), Release::default());
     }
@@ -1164,10 +1100,7 @@ mod tests {
         let config = Config::parse(&format!("[windows]\nhidden_frame_rate = {rate}\n"));
         let mut h = Harness::with_config(config.expect("the config"));
         let output = h.output("A", 800, 600);
-        let mode = Mode {
-            size: (800, 600).into(),
-            refresh: 100_000,
-        };
+        let mode = Mode { size: (800, 600).into(), refresh: 100_000 };
         output.change_current_state(Some(mode), None, None, None);
         h
     }
@@ -1244,11 +1177,7 @@ mod tests {
             let surface = c.side.shells[t.shell].surface.clone();
             let server = server_side(&h, &c, &surface);
             commit_behind_barrier(&mut h, &mut c, &surface);
-            assert_eq!(
-                buffer_scale(&server),
-                1,
-                "{how}: no output's frame passes it"
-            );
+            assert_eq!(buffer_scale(&server), 1, "{how}: no output's frame passes it");
             assert_eq!(
                 applies_within(&mut h, &server, Duration::from_millis(limit_ms)),
                 how != "nothing",
@@ -1324,11 +1253,7 @@ mod tests {
                 let _ = callback((), &mut ());
                 fired = true;
             })?;
-            Ok(if fired {
-                PostAction::Remove
-            } else {
-                PostAction::Continue
-            })
+            Ok(if fired { PostAction::Remove } else { PostAction::Continue })
         }
 
         fn register(
@@ -1397,9 +1322,7 @@ mod tests {
     }
 
     fn connected(h: &Harness, c: &TestClient) -> bool {
-        (h.state.dh.backend_handle())
-            .get_client_data(c.server.id())
-            .is_ok()
+        (h.state.dh.backend_handle()).get_client_data(c.server.id()).is_ok()
     }
 
     fn commit_n(h: &mut Harness, c: &mut TestClient, surface: &ClientSurface, n: usize) {
@@ -1435,11 +1358,7 @@ mod tests {
         parent.set_buffer_scale(2);
         parent.commit();
         h.roundtrip(&mut c);
-        assert_eq!(
-            buffer_scale(&parent_server),
-            1,
-            "held on the child's source"
-        );
+        assert_eq!(buffer_scale(&parent_server), 1, "held on the child's source");
         subsurface.destroy();
         child.destroy();
         h.roundtrip(&mut c);
@@ -1480,11 +1399,7 @@ mod tests {
             assert!(connected(&h, &c), "connected in round {round}");
             assert_eq!(waiting(&h, &c), MAX_SYNC_SOURCES);
             ping_all(&mut h, &pings);
-            assert_eq!(
-                waiting(&h, &c),
-                0,
-                "every fired source left in round {round}"
-            );
+            assert_eq!(waiting(&h, &c), 0, "every fired source left in round {round}");
             assert_eq!(sources(&live), 0);
         }
     }
@@ -1506,11 +1421,7 @@ mod tests {
         hold_commits(&server, &live, &pings);
         let count = applied(&server);
         commit_n(&mut h, &mut c, &last, 1);
-        assert_eq!(
-            count.load(Ordering::Relaxed),
-            0,
-            "the commit past the cap is discarded"
-        );
+        assert_eq!(count.load(Ordering::Relaxed), 0, "the commit past the cap is discarded");
         h.dispatch();
         assert!(!connected(&h, &c), "disconnected past the cap");
         assert_eq!(sources(&live), 0, "the gone client's sources are removed");
@@ -1522,11 +1433,7 @@ mod tests {
         let error = wayland_client::Connection::from_backend(backend).protocol_error();
         assert_eq!(
             error.map(|e| (e.object_interface, e.object_id, e.code)),
-            Some((
-                "wl_surface".to_string(),
-                last.id().protocol_id(),
-                OVER_SYNC_CAP
-            )),
+            Some(("wl_surface".to_string(), last.id().protocol_id(), OVER_SYNC_CAP)),
             "the client gets the error on the surface past the cap"
         );
     }

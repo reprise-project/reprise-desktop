@@ -62,10 +62,8 @@ const PORTAL_GLOBALS: &[&str] = &["reprise_input_v1", "reprise_framed_source_man
 /// `[clipboard] trusted_apps` opens these to the sandboxed apps it names. A password manager in
 /// Flatpak copies through them (arboard); its fallback, an X11 selection, is refused while a
 /// Wayland window has the focus.
-const DATA_CONTROL_GLOBALS: &[&str] = &[
-    "zwlr_data_control_manager_v1",
-    "ext_data_control_manager_v1",
-];
+const DATA_CONTROL_GLOBALS: &[&str] =
+    &["zwlr_data_control_manager_v1", "ext_data_control_manager_v1"];
 
 /// As Flatpak names itself in its security contexts. Another engine's app id means what that engine
 /// says it means, so only Flatpak's is matched against `trusted_apps`.
@@ -96,10 +94,7 @@ pub struct Sandbox {
 
 impl From<&SecurityContext> for Sandbox {
     fn from(c: &SecurityContext) -> Sandbox {
-        Sandbox {
-            engine: c.sandbox_engine.clone(),
-            app_id: c.app_id.clone(),
-        }
+        Sandbox { engine: c.sandbox_engine.clone(), app_id: c.app_id.clone() }
     }
 }
 
@@ -145,14 +140,7 @@ impl ClientSandbox {
             (Some(p), Some(fd)) => inspect(fd.as_fd(), p),
             _ => (Process::Unknown, None),
         };
-        let mut sandbox = ClientSandbox {
-            context,
-            process,
-            app_id,
-            pid,
-            pidfd,
-            comm: None,
-        };
+        let mut sandbox = ClientSandbox { context, process, app_id, pid, pidfd, comm: None };
         sandbox.comm = sandbox.read_live(|pid| {
             let comm = std::fs::read_to_string(format!("/proc/{pid}/comm")).ok()?;
             Some(comm.trim_end().to_string())
@@ -162,8 +150,7 @@ impl ClientSandbox {
 
     /// None once the process that connected exited: the number may name another process.
     pub fn live_pid(&self) -> Option<i32> {
-        self.pid
-            .filter(|_| (self.pidfd.as_ref()).is_some_and(|fd| !crate::hang::exited(fd)))
+        self.pid.filter(|_| (self.pidfd.as_ref()).is_some_and(|fd| !crate::hang::exited(fd)))
     }
 
     /// What `read` finds under `/proc`, kept only when the process still runs after the read.
@@ -179,11 +166,8 @@ impl ClientSandbox {
     /// The Flatpak app id of its sandbox: its context's when Flatpak opened that, else the one
     /// its scope and `/.flatpak-info` agreed on as it connected.
     pub fn flatpak_app(&self) -> Option<String> {
-        (self.context_flatpak_app()).or_else(|| {
-            self.app_id
-                .clone()
-                .filter(|_| self.process == Process::Flatpak)
-        })
+        (self.context_flatpak_app())
+            .or_else(|| self.app_id.clone().filter(|_| self.process == Process::Flatpak))
     }
 
     /// The app id the document portal lends it documents under: a snap's is `snap.<instance name>`.
@@ -214,10 +198,9 @@ impl ClientSandbox {
         if self.pid == Some(TEST_PORTAL_PID) {
             return true;
         }
-        self.read_live(|pid| std::fs::read_link(format!("/proc/{pid}/exe")).ok())
-            .is_some_and(|exe| {
-                is_portal_exe(std::os::unix::ffi::OsStrExt::as_bytes(exe.as_os_str()))
-            })
+        self.read_live(|pid| std::fs::read_link(format!("/proc/{pid}/exe")).ok()).is_some_and(
+            |exe| is_portal_exe(std::os::unix::ffi::OsStrExt::as_bytes(exe.as_os_str())),
+        )
     }
 }
 
@@ -227,10 +210,9 @@ fn inspect(pidfd: std::os::fd::BorrowedFd<'_>, pid: i32) -> (Process, Option<Str
     let proc = std::path::Path::new("/proc");
     match placement(pidfd, pid, proc) {
         Placement::Host { .. } => (Process::Host, None),
-        Placement::Flatpak { .. } => (
-            Process::Flatpak,
-            reprisebus::peer::scoped_flatpak_app(pidfd, pid, proc),
-        ),
+        Placement::Flatpak { .. } => {
+            (Process::Flatpak, reprisebus::peer::scoped_flatpak_app(pidfd, pid, proc))
+        }
         Placement::Snap { app_id } => (Process::Snap, app_id),
         Placement::Unknown => (Process::Unknown, None),
     }
@@ -452,10 +434,7 @@ impl SecurityContextHandler for State {
 /// The app id Flatpak's security context gave the client of Wayland window `win`.
 pub fn window_context_app(win: &crate::window::Window) -> Option<String> {
     let client = win.wl_client()?;
-    client
-        .get_data::<ClientState>()?
-        .sandbox
-        .context_flatpak_app()
+    client.get_data::<ClientState>()?.sandbox.context_flatpak_app()
 }
 
 /// The Flatpak app id of the sandbox `win`'s client runs in; an X11 window's is its X client's,
@@ -467,9 +446,9 @@ pub fn window_app(win: &crate::window::Window) -> Result<Option<String>, ()> {
             win.x11_live_pid().ok_or(())?;
             Ok(app)
         }
-        None => Ok(win
-            .wl_client()
-            .and_then(|c| c.get_data::<ClientState>()?.sandbox.flatpak_app())),
+        None => {
+            Ok(win.wl_client().and_then(|c| c.get_data::<ClientState>()?.sandbox.flatpak_app()))
+        }
     }
 }
 
@@ -547,9 +526,7 @@ pub fn client_mark(client: &Client) -> Mark {
 }
 
 pub fn client_sandboxed(client: &Client) -> bool {
-    client
-        .get_data::<ClientState>()
-        .is_some_and(|d| d.sandbox.sandboxed())
+    client.get_data::<ClientState>().is_some_and(|d| d.sandbox.sandboxed())
 }
 
 #[cfg(test)]
@@ -558,10 +535,7 @@ mod tests {
 
     fn in_sandbox(engine: &str, app_id: &str) -> ClientSandbox {
         ClientSandbox {
-            context: Some(Sandbox {
-                engine: Some(engine.into()),
-                app_id: Some(app_id.into()),
-            }),
+            context: Some(Sandbox { engine: Some(engine.into()), app_id: Some(app_id.into()) }),
             process: Process::Host,
             app_id: None,
             pid: None,
@@ -637,9 +611,7 @@ mod tests {
         let s = ClientSandbox::of_stream(&stream, None);
         assert!(s.pid.is_some(), "the kernel still names the peer's pid");
         assert!(s.sandboxed(), "a reaped peer can't be inspected");
-        assert!(!visible("zwp_virtual_keyboard_manager_v1", &s, &[], || {
-            false
-        }));
+        assert!(!visible("zwp_virtual_keyboard_manager_v1", &s, &[], || { false }));
     }
 
     #[test]
@@ -693,12 +665,7 @@ mod tests {
     fn unprivileged_globals_are_shown_to_everyone() {
         let s = in_sandbox("org.flatpak", "org.example.App");
         assert!(visible("wl_compositor", &s, &[], || false));
-        assert!(visible(
-            "xdg_wm_base",
-            &ClientSandbox::default(),
-            &[],
-            || false
-        ));
+        assert!(visible("xdg_wm_base", &ClientSandbox::default(), &[], || false));
     }
 
     #[test]
@@ -711,16 +678,8 @@ mod tests {
 
     #[test]
     fn a_flatpak_without_a_context_is_sandboxed_too() {
-        let s = ClientSandbox {
-            process: Process::Flatpak,
-            ..ClientSandbox::default()
-        };
-        assert!(!visible(
-            "ext_image_copy_capture_manager_v1",
-            &s,
-            &[],
-            || false
-        ));
+        let s = ClientSandbox { process: Process::Flatpak, ..ClientSandbox::default() };
+        assert!(!visible("ext_image_copy_capture_manager_v1", &s, &[], || false));
     }
 
     #[test]
@@ -745,37 +704,18 @@ mod tests {
     fn trusted_apps_open_data_control_and_nothing_else() {
         let trusted = vec!["org.keepassxc.KeePassXC".to_string()];
         let s = in_sandbox("org.flatpak", "org.keepassxc.KeePassXC");
-        assert!(visible("ext_data_control_manager_v1", &s, &trusted, || {
-            false
-        }));
-        assert!(visible(
-            "zwlr_data_control_manager_v1",
-            &s,
-            &trusted,
-            || false
-        ));
-        assert!(!visible("zwlr_screencopy_manager_v1", &s, &trusted, || {
-            false
-        }));
+        assert!(visible("ext_data_control_manager_v1", &s, &trusted, || { false }));
+        assert!(visible("zwlr_data_control_manager_v1", &s, &trusted, || false));
+        assert!(!visible("zwlr_screencopy_manager_v1", &s, &trusted, || { false }));
         let other = in_sandbox("org.flatpak", "org.example.App");
-        assert!(!visible(
-            "ext_data_control_manager_v1",
-            &other,
-            &trusted,
-            || false
-        ));
+        assert!(!visible("ext_data_control_manager_v1", &other, &trusted, || false));
     }
 
     #[test]
     fn only_flatpaks_app_id_is_trusted() {
         let trusted = vec!["org.keepassxc.KeePassXC".to_string()];
         let s = in_sandbox("org.example.engine", "org.keepassxc.KeePassXC");
-        assert!(!visible(
-            "ext_data_control_manager_v1",
-            &s,
-            &trusted,
-            || false
-        ));
+        assert!(!visible("ext_data_control_manager_v1", &s, &trusted, || false));
         assert!(!sandbox_may_bind(
             "ext_data_control_manager_v1",
             Some("org.flatpak"),
@@ -806,16 +746,9 @@ mod tests {
         let me = std::process::id();
         let info = "[Application]\nname=org.example.Pass\n";
         let pass = test_proc("app-flatpak-org.example.Pass-7.scope", Some(info));
-        assert_eq!(
-            x11_owner_app(me, &pass).as_deref(),
-            Some("org.example.Pass")
-        );
+        assert_eq!(x11_owner_app(me, &pass).as_deref(), Some("org.example.Pass"));
         let claimed = test_proc("app-foot.scope", Some(info));
-        assert_eq!(
-            x11_owner_app(me, &claimed),
-            None,
-            "a .flatpak-info alone names no app"
-        );
+        assert_eq!(x11_owner_app(me, &claimed), None, "a .flatpak-info alone names no app");
         assert_eq!(
             x11_owner_app(u32::MAX, &pass),
             None,
@@ -866,10 +799,7 @@ mod tests {
         assert!(x11_claims(Some(me), &id("foot.desktop"), &host));
         let proc = std::path::Path::new("/proc");
         assert!(!x11_claims(None, &id("foot.desktop"), proc), "over TCP");
-        assert!(
-            !x11_claims(Some(i32::MAX), &id("foot.desktop"), proc),
-            "gone since it connected"
-        );
+        assert!(!x11_claims(Some(i32::MAX), &id("foot.desktop"), proc), "gone since it connected");
     }
 
     #[test]
@@ -912,21 +842,12 @@ mod tests {
     fn only_a_census_of_host_clients_and_a_host_owner_clears_the_mark() {
         use X11Client::*;
         assert!(x11_census_clears(&[Ours, Host, Ours], Host));
-        assert!(
-            !x11_census_clears(&[Ours, Host, Sandboxed], Host),
-            "a Flatpak runs"
-        );
+        assert!(!x11_census_clears(&[Ours, Host, Sandboxed], Host), "a Flatpak runs");
         assert!(
             !x11_census_clears(&[Ours, Host, Unplaced], Host),
             "a Flatpak's zombie connector hides it"
         );
-        assert!(
-            !x11_census_clears(&[Ours, Host], Ours),
-            "the window manager's window"
-        );
-        assert!(
-            !x11_census_clears(&[Ours, Host], Unplaced),
-            "an owner gone or none"
-        );
+        assert!(!x11_census_clears(&[Ours, Host], Ours), "the window manager's window");
+        assert!(!x11_census_clears(&[Ours, Host], Unplaced), "an owner gone or none");
     }
 }

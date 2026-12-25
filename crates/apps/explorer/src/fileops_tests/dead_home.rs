@@ -154,9 +154,7 @@ fn always_use_writes_the_default_off_the_loop() {
 /// How many of this process's fds are open on `path`.
 fn opened(path: &Path) -> usize {
     let entries = std::fs::read_dir("/proc/self/fd").expect("the fd table");
-    (entries.flatten())
-        .filter(|e| std::fs::read_link(e.path()).is_ok_and(|p| p == path))
-        .count()
+    (entries.flatten()).filter(|e| std::fs::read_link(e.path()).is_ok_and(|p| p == path)).count()
 }
 
 /// The first write waits on the list's lock, which the test holds; the lock file then moves
@@ -192,10 +190,7 @@ fn always_use_twice_on_a_slow_home_keeps_the_last_choice() {
     ex.choose_program_ok(*c, first.clone(), true, &mut ctx);
     let until = Instant::now() + HANG;
     while opened(&lock_at) < 2 {
-        assert!(
-            Instant::now() < until,
-            "the first write never took the lock"
-        );
+        assert!(Instant::now() < until, "the first write never took the lock");
         std::thread::yield_now();
     }
     std::fs::rename(&lock_at, lock_at.with_extension("held")).expect("move the lock");
@@ -240,10 +235,7 @@ fn a_window_opens_and_lists_its_places_while_user_dirs_does_not_answer() {
     std::fs::write(&file, "XDG_MUSIC_DIR=\"$HOME/Musik\"\n").expect("answer the read");
     let until = Instant::now() + HANG;
     while !ex.specials.iter().any(|(p, _)| p.ends_with("Musik")) {
-        assert!(
-            Instant::now() < until,
-            "the special folders kept the fallback"
-        );
+        assert!(Instant::now() < until, "the special folders kept the fallback");
         ex.wake(&mut ctx);
         std::thread::yield_now();
     }
@@ -260,9 +252,7 @@ fn a_folder_lists_while_the_templates_folder_does_not_answer() {
     std::fs::write(home.join("Templates/Letter.txt"), "").expect("write");
     let dir = tempfile::tempdir().expect("a temp dir");
     std::fs::write(dir.path().join("a.txt"), "1").expect("write");
-    let held = crate::place::TEMPLATES_HELD
-        .write()
-        .expect("the templates' gate");
+    let held = crate::place::TEMPLATES_HELD.write().expect("the templates' gate");
     let mut ctx = test_ctx();
     let start = Instant::now();
     let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
@@ -278,10 +268,7 @@ fn a_folder_lists_while_the_templates_folder_does_not_answer() {
     drop(held);
     let until = Instant::now() + HANG;
     while ex.templates.is_empty() {
-        assert!(
-            Instant::now() < until,
-            "the next listing never took the templates"
-        );
+        assert!(Instant::now() < until, "the next listing never took the templates");
         ex.refresh(&mut ctx);
         ex.wake(&mut ctx);
         std::thread::yield_now();
@@ -315,10 +302,7 @@ fn a_window_reads_and_writes_its_settings_off_the_loop_while_the_state_file_does
     assert!(!closed.quit, "the close waits for the write");
     // The read gave up on the file, so the write's own job waits for nothing.
     std::thread::sleep(Duration::from_millis(200));
-    assert!(
-        !ex.wake(&mut ctx).quit,
-        "the close still waits for the write"
-    );
+    assert!(!ex.wake(&mut ctx).quit, "the close still waits for the write");
 }
 
 #[test]
@@ -328,9 +312,7 @@ fn a_window_lists_while_the_users_mime_globs_do_not_answer() {
     };
     // The test session points the data home at a folder of its own.
     let mut ctx = test_ctx();
-    let globs2 = reprisexdg::data_home()
-        .expect("a data home")
-        .join("mime/globs2");
+    let globs2 = reprisexdg::data_home().expect("a data home").join("mime/globs2");
     std::fs::create_dir_all(globs2.parent().expect("a mime dir")).expect("mkdir");
     let made = std::process::Command::new("mkfifo").arg(&globs2).status();
     assert!(made.is_ok_and(|s| s.success()), "mkfifo");
@@ -347,10 +329,7 @@ fn a_window_lists_while_the_users_mime_globs_do_not_answer() {
     };
     let until = Instant::now() + HANG;
     while !typed(&ex) {
-        assert!(
-            Instant::now() < until,
-            "the items kept the fallback's types"
-        );
+        assert!(Instant::now() < until, "the items kept the fallback's types");
         ex.wake(&mut ctx);
         std::thread::yield_now();
     }
@@ -485,10 +464,7 @@ fn properties_of_a_local_file_open_while_the_mime_apps_list_does_not_answer() {
     let named = |ex: &Explorer| ex.props.as_ref().and_then(|p| p.info.opens_with.clone());
     let until = Instant::now() + HANG;
     while named(&ex).as_deref() != Some("Editor") {
-        assert!(
-            Instant::now() < until,
-            "the open sheet never named the program"
-        );
+        assert!(Instant::now() < until, "the open sheet never named the program");
         ex.wake(&mut ctx);
         std::thread::yield_now();
     }
@@ -505,9 +481,7 @@ fn home_typed_window(dir: &Path, ctx: &mut Ctx) -> (Explorer, PathBuf) {
     let data_home = reprisexdg::data_home().expect("a data home");
     let described = data_home.join("mime/application/x-reprise-test.xml");
     std::fs::create_dir_all(described.parent().expect("a type dir")).expect("mkdir");
-    let made = std::process::Command::new("mkfifo")
-        .arg(&described)
-        .status();
+    let made = std::process::Command::new("mkfifo").arg(&described).status();
     assert!(made.is_ok_and(|s| s.success()), "mkfifo");
     let files = dir.join("files");
     std::fs::create_dir(&files).expect("mkdir");
@@ -576,10 +550,7 @@ fn properties_of_a_file_only_the_users_mime_database_types_open_while_it_does_no
     answer(&described);
     let until = Instant::now() + HANG;
     while sheet_label(&ex, "v_type") != "R&&D Report" {
-        assert!(
-            Instant::now() < until,
-            "the open sheet never named the type"
-        );
+        assert!(Instant::now() < until, "the open sheet never named the type");
         ex.wake(&mut ctx);
         std::thread::yield_now();
     }
@@ -598,38 +569,21 @@ fn properties_of_paths_and_a_symlink_open_while_home_alone_types_them() {
     let (mut ex, described) = home_typed_window(dir.path(), &mut ctx);
     let files = dir.path().join("files");
     let both = [files.join("a.rpt"), files.join("b.rpt")];
-    sheet_of(&mut ex, &mut ctx, |ex, ctx| {
-        drop(ex.open_paths_properties(&both, ctx))
-    });
-    let set = ex
-        .props
-        .as_ref()
-        .and_then(|p| p.set.clone())
-        .expect("a set");
+    sheet_of(&mut ex, &mut ctx, |ex, ctx| drop(ex.open_paths_properties(&both, ctx)));
+    let set = ex.props.as_ref().and_then(|p| p.set.clone()).expect("a set");
     assert_eq!(set.type_text(), "All of type RPT File", "the generic type");
 
-    sheet_of(&mut ex, &mut ctx, |ex, ctx| {
-        drop(ex.open_path_properties(&files.join("a.rpt"), ctx))
-    });
+    sheet_of(&mut ex, &mut ctx, |ex, ctx| drop(ex.open_path_properties(&files.join("a.rpt"), ctx)));
     assert_eq!(sheet_label(&ex, "v_type"), "", "blank before home answers");
 
-    sheet_of(&mut ex, &mut ctx, |ex, ctx| {
-        drop(ex.open_path_properties(&files.join("link"), ctx))
-    });
+    sheet_of(&mut ex, &mut ctx, |ex, ctx| drop(ex.open_path_properties(&files.join("link"), ctx)));
     assert_eq!(sheet_label(&ex, "v_type"), "Shortcut");
-    assert_eq!(
-        sheet_label(&ex, "sc_type"),
-        "",
-        "the target's type is blank"
-    );
+    assert_eq!(sheet_label(&ex, "sc_type"), "", "the target's type is blank");
 
     answer(&described);
     let until = Instant::now() + HANG;
     while sheet_label(&ex, "sc_type") != "R&&D Report" {
-        assert!(
-            Instant::now() < until,
-            "the open sheet never named the target's type"
-        );
+        assert!(Instant::now() < until, "the open sheet never named the target's type");
         ex.wake(&mut ctx);
         std::thread::yield_now();
     }
@@ -659,11 +613,7 @@ fn a_folder_lists_at_once_while_home_alone_types_its_files_and_fills_the_type_in
     let start = Instant::now();
     drop(ex.refresh(&mut ctx));
     quick(start, "Listing a folder home alone types");
-    assert_eq!(
-        listed_type(&ex, "a.rpt"),
-        pair("RPT File"),
-        "the generic type"
-    );
+    assert_eq!(listed_type(&ex, "a.rpt"), pair("RPT File"), "the generic type");
     assert_eq!(listed_type(&ex, "b.rpt"), pair("RPT File"));
     assert_eq!(listed_type(&ex, "link"), pair("Shortcut"));
     for _ in 0..3 {
@@ -686,11 +636,7 @@ fn a_folder_lists_at_once_while_home_alone_types_its_files_and_fills_the_type_in
     ex.resort();
     let b = (ex.items.iter().position(|it| it.name == "b.rpt")).expect("b.rpt");
     ex.sv.selection.set_only(Some(b));
-    assert_eq!(
-        names(&ex),
-        ["x.rbz", "a.rpt", "b.rpt", "link"],
-        "RBZ File first"
-    );
+    assert_eq!(names(&ex), ["x.rbz", "a.rpt", "b.rpt", "link"], "RBZ File first");
 
     answer(&described);
     crate::tests::wake_until(&mut ex, &mut ctx, |ex| {
@@ -698,17 +644,9 @@ fn a_folder_lists_at_once_while_home_alone_types_its_files_and_fills_the_type_in
     });
     assert_eq!(listed_type(&ex, "a.rpt"), pair("R&D Report"));
     assert!(ex.items.iter().all(|it| it.describing.is_none()));
-    assert_eq!(
-        names(&ex),
-        ["a.rpt", "b.rpt", "x.rbz", "link"],
-        "sorted again"
-    );
+    assert_eq!(names(&ex), ["a.rpt", "b.rpt", "x.rbz", "link"], "sorted again");
     let b = files.join("b.rpt");
-    assert_eq!(
-        ex.selection_paths(),
-        std::slice::from_ref(&b),
-        "the pick stays on b.rpt"
-    );
+    assert_eq!(ex.selection_paths(), std::slice::from_ref(&b), "the pick stays on b.rpt");
     assert_eq!(ex.focused_path(), Some(b));
 }
 
@@ -724,9 +662,7 @@ fn names(ex: &Explorer) -> Vec<String> {
 fn narrow_to(ex: &mut Explorer, text: &str, ctx: &mut Ctx) {
     ex.search_focus();
     ex.navrow.search.clear();
-    ex.navrow
-        .search
-        .key(reprisekit::textedit::EditKey::Insert(text.into()));
+    ex.navrow.search.key(reprisekit::textedit::EditKey::Insert(text.into()));
     let t0 = Instant::now();
     ex.follow_search_text(t0, ctx);
     drop(ex.follow_search_text(t0 + crate::search::NARROW_AFTER, ctx));
@@ -750,10 +686,7 @@ fn a_row_the_search_field_hides_takes_its_type_once_home_answers() {
     });
     let whole = &ex.whole.as_ref().expect("the whole listing").listed.items;
     let b = whole.iter().find(|it| it.name == "b.rpt").expect("b.rpt");
-    assert_eq!(
-        (b.kind.as_str(), b.describing.as_deref()),
-        ("R&D Report", None)
-    );
+    assert_eq!((b.kind.as_str(), b.describing.as_deref()), ("R&D Report", None));
 
     narrow_to(&mut ex, "", &mut ctx);
     assert_eq!(listed_type(&ex, "b.rpt"), pair("R&D Report"));
@@ -772,26 +705,14 @@ fn a_recycle_bin_row_and_its_sheet_take_their_type_once_home_answers() {
     ex.delete_now(&[dir.path().join("files/a.rpt")], &[], &mut ctx);
     ex.finish_puts(&mut ctx);
     drop(ex.run(Command::GoTo(Place::RecycleBin), &mut ctx));
-    assert_eq!(
-        listed_type(&ex, "a.rpt"),
-        pair("RPT File"),
-        "the generic type"
-    );
+    assert_eq!(listed_type(&ex, "a.rpt"), pair("RPT File"), "the generic type");
     let a = (ex.items.iter().position(|it| it.name == "a.rpt")).expect("a.rpt");
     ex.sv.selection.set_only(Some(a));
-    sheet_of(&mut ex, &mut ctx, |ex, ctx| {
-        drop(ex.run(Command::Properties, ctx))
-    });
-    assert_eq!(
-        sheet_label(&ex, "v_type"),
-        "RPT File",
-        "the sheet waits too"
-    );
+    sheet_of(&mut ex, &mut ctx, |ex, ctx| drop(ex.run(Command::Properties, ctx)));
+    assert_eq!(sheet_label(&ex, "v_type"), "RPT File", "the sheet waits too");
 
     answer(&described);
-    crate::tests::wake_until(&mut ex, &mut ctx, |ex| {
-        sheet_label(ex, "v_type") == "R&D Report"
-    });
+    crate::tests::wake_until(&mut ex, &mut ctx, |ex| sheet_label(ex, "v_type") == "R&D Report");
     assert_eq!(listed_type(&ex, "a.rpt"), pair("R&D Report"));
 }
 
@@ -815,11 +736,7 @@ fn a_compressed_folder_lists_at_once_while_home_alone_types_its_files() {
     let start = Instant::now();
     drop(ex.show(Place::Archive(zip, PathBuf::new()), &mut ctx));
     quick(start, "Listing a compressed folder home alone types");
-    assert_eq!(
-        listed_type(&ex, "a.rpt"),
-        pair("RPT File"),
-        "the generic type"
-    );
+    assert_eq!(listed_type(&ex, "a.rpt"), pair("RPT File"), "the generic type");
 
     answer(&described);
     crate::tests::wake_until(&mut ex, &mut ctx, |ex| {

@@ -50,16 +50,14 @@ pub fn own(pictures: &Path, name: &str) -> Own {
 
 /// FNV-1a.
 pub fn fnv(bytes: &[u8]) -> u64 {
-    (bytes.iter()).fold(0xcbf2_9ce4_8422_2325, |h, b| {
-        (h ^ u64::from(*b)).wrapping_mul(0x0100_0000_01b3)
-    })
+    (bytes.iter())
+        .fold(0xcbf2_9ce4_8422_2325, |h, b| (h ^ u64::from(*b)).wrapping_mul(0x0100_0000_01b3))
 }
 
 /// The picture the user name `name` gives, whatever other accounts show.
 fn named(name: &str) -> usize {
-    let hash = (name.bytes()).fold(0x811c_9dc5_u32, |h, b| {
-        (h ^ u32::from(b)).wrapping_mul(0x0100_0193)
-    });
+    let hash =
+        (name.bytes()).fold(0x811c_9dc5_u32, |h, b| (h ^ u32::from(b)).wrapping_mul(0x0100_0193));
     hash as usize % COUNT
 }
 
@@ -98,9 +96,7 @@ impl Stock {
 
     /// [`Stock::stored`] with the accounts added since, as reprise-login will store them.
     pub fn now() -> Stock {
-        Stock::stored().with(&Source::read().listed(), |name| {
-            own(Path::new(PICTURES), name)
-        })
+        Stock::stored().with(&Source::read().listed(), |name| own(Path::new(PICTURES), name))
     }
 
     pub fn of(&self, name: &str) -> usize {
@@ -162,18 +158,13 @@ mod tests {
     }
 
     fn accounts(names: &[&str]) -> Vec<PasswdEntry> {
-        (names.iter().zip(1000..))
-            .map(|(name, uid)| account(name, uid))
-            .collect()
+        (names.iter().zip(1000..)).map(|(name, uid)| account(name, uid)).collect()
     }
 
     /// `count` user names that all give the same picture.
     fn alike(count: usize) -> Vec<String> {
         let names = (0..).map(|i| format!("user{i}"));
-        names
-            .filter(|n| named(n) == named("user0"))
-            .take(count)
-            .collect()
+        names.filter(|n| named(n) == named("user0")).take(count).collect()
     }
 
     fn none(_: &str) -> Own {

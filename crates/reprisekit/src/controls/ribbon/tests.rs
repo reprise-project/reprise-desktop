@@ -24,10 +24,7 @@ const UNDO: u32 = 21;
 
 fn square(side: i32, s: i32) -> Icon {
     let mut g = Canvas::with_scale(side as u32, side as u32, s);
-    g.fill_rect(
-        Rect::new(3, 3, side - 6, side - 6),
-        Color::rgb(0xFF, 0xFF, 0xFF),
-    );
+    g.fill_rect(Rect::new(3, 3, side - 6, side - 6), Color::rgb(0xFF, 0xFF, 0xFF));
     Icon::Mask(g)
 }
 
@@ -38,14 +35,10 @@ fn swatch(v: u8) -> Icon {
 fn sample(s: i32) -> Ribbon {
     let b = |id, label: &str, kind| Command::new(id, label, kind);
     let tool = |id, label: &str, on, tip: &str| {
-        b(id, label, Kind::Toggle(on))
-            .size(Size::Bare)
-            .icon(square(16, s))
-            .tip(tip)
+        b(id, label, Kind::Toggle(on)).size(Size::Bare).icon(square(16, s)).tip(tip)
     };
-    let colors = (0..12u8)
-        .map(|i| (Color::rgb(20 * i, 255 - 20 * i, 128), format!("Colour {i}")))
-        .collect();
+    let colors =
+        (0..12u8).map(|i| (Color::rgb(20 * i, 255 - 20 * i, 128), format!("Colour {i}"))).collect();
     let home = Tab {
         label: "Home".into(),
         tip: "H".into(),
@@ -55,14 +48,10 @@ fn sample(s: i32) -> Ribbon {
                 icon: swatch(0x80),
                 tip: "ZC".into(),
                 commands: vec![
-                    b(
-                        PASTE,
-                        "Paste",
-                        Kind::Split(vec![MenuItem::item("Paste from")]),
-                    )
-                    .size(Size::Large)
-                    .icon(square(32, s))
-                    .tip("V"),
+                    b(PASTE, "Paste", Kind::Split(vec![MenuItem::item("Paste from")]))
+                        .size(Size::Large)
+                        .icon(square(32, s))
+                        .tip("V"),
                     b(CUT, "Cut", Kind::Button).icon(square(16, s)).tip("X"),
                     b(COPY, "Copy", Kind::Button).icon(square(16, s)).tip("C"),
                 ],
@@ -138,25 +127,17 @@ fn sample(s: i32) -> Ribbon {
                 tip: "ZH".into(),
                 commands: vec![
                     b(STATUS, "Status bar", Kind::Check(true)).tip("S"),
-                    b(TEXT_BAR, "Text toolbar", Kind::Check(false))
-                        .enabled(false)
-                        .tip("T"),
+                    b(TEXT_BAR, "Text toolbar", Kind::Check(false)).enabled(false).tip("T"),
                 ],
             },
         ],
     };
-    let mut rb = Ribbon::new(
-        "File",
-        vec![MenuItem::item("New"), MenuItem::item("Open")],
-        vec![home, view],
-    );
+    let mut rb =
+        Ribbon::new("File", vec![MenuItem::item("New"), MenuItem::item("Open")], vec![home, view]);
     rb.app_tip = "F".into();
     rb.quick = vec![
         b(SAVE, "Save", Kind::Button).icon(square(16, s)).tip("1"),
-        b(UNDO, "Undo", Kind::Button)
-            .icon(square(16, s))
-            .tip("2")
-            .enabled(false),
+        b(UNDO, "Undo", Kind::Button).icon(square(16, s)).tip("2").enabled(false),
     ];
     rb
 }
@@ -178,10 +159,7 @@ impl Bench {
     }
 
     fn plain() -> Bench {
-        Bench {
-            theme: Theme::default(),
-            text: TextRenderer::load(&FontConfig::default()),
-        }
+        Bench { theme: Theme::default(), text: TextRenderer::load(&FontConfig::default()) }
     }
 
     fn cx(&self) -> MenuCtx<'_> {
@@ -201,12 +179,7 @@ impl Bench {
 }
 
 fn click(x: i32, y: i32, time: u32) -> Click {
-    Click {
-        x,
-        y,
-        time,
-        double_ms: 500,
-    }
+    Click { x, y, time, double_ms: 500 }
 }
 
 fn mid(r: Rect) -> (i32, i32) {
@@ -246,13 +219,7 @@ fn key_tips_walk_from_the_tabs_to_a_command_and_escape_steps_back() {
     let top: Vec<Target> = rb.badges(&l).into_iter().map(|b| b.0).collect();
     assert_eq!(
         top,
-        [
-            Target::App,
-            Target::Quick(0),
-            Target::Quick(1),
-            Target::Tab(0),
-            Target::Tab(1)
-        ]
+        [Target::App, Target::Quick(0), Target::Quick(1), Target::Tab(0), Target::Tab(1)]
     );
     assert_eq!(keys(&mut rb, &b, &l, &[Key::Char('h')]), Action::Redraw);
     assert_eq!(rb.tips, Tips::Tab);
@@ -260,11 +227,7 @@ fn key_tips_walk_from_the_tabs_to_a_command_and_escape_steps_back() {
     assert_eq!(rb.tips, Tips::Off);
     rb.alt();
     keys(&mut rb, &b, &l, &[Key::Char('v')]);
-    assert_eq!(
-        (rb.current, rb.tips),
-        (1, Tips::Tab),
-        "V at the top is View, not Paste"
-    );
+    assert_eq!((rb.current, rb.tips), (1, Tips::Tab), "V at the top is View, not Paste");
     let l = b.lay(&rb, WIDE);
     keys(&mut rb, &b, &l, &[Key::Escape]);
     assert_eq!(rb.tips, Tips::Top);
@@ -281,20 +244,15 @@ fn a_two_letter_tip_narrows_the_badges_then_opens_its_menu() {
     rb.alt();
     keys(&mut rb, &b, &l, &[Key::Char('h'), Key::Char('s')]);
     assert_eq!(rb.typed, "S");
-    let shown: Vec<&str> = (rb.badges(&l).into_iter())
-        .filter(|(_, t)| rb.badge_shown(t))
-        .map(|(_, t)| t)
-        .collect();
+    let shown: Vec<&str> =
+        (rb.badges(&l).into_iter()).filter(|(_, t)| rb.badge_shown(t)).map(|(_, t)| t).collect();
     assert_eq!(shown, ["SZ"]);
     keys(&mut rb, &b, &l, &[Key::Char('q')]);
     assert_eq!(rb.typed, "S", "a letter no tip continues is dropped");
     keys(&mut rb, &b, &l, &[Key::Char('z')]);
     assert!(rb.menu_open(), "Size opens its menu");
     assert_eq!(rb.pressed, Some(cmd(2, 0)));
-    assert_eq!(
-        keys(&mut rb, &b, &l, &[Key::Down, Key::Enter]),
-        Action::Pick(SIZE, 1)
-    );
+    assert_eq!(keys(&mut rb, &b, &l, &[Key::Down, Key::Enter]), Action::Pick(SIZE, 1));
     assert!(!rb.menu_open());
 }
 
@@ -308,10 +266,7 @@ fn a_greyed_command_shows_a_tip_that_presses_nothing() {
     keys(&mut rb, &b, &l, &[Key::Char('v')]);
     assert!(rb.badges(&l).iter().any(|(_, t)| *t == "T"));
     assert_eq!(keys(&mut rb, &b, &l, &[Key::Char('t')]), Action::Redraw);
-    assert_eq!(
-        keys(&mut rb, &b, &l, &[Key::Char('s')]),
-        Action::Run(STATUS)
-    );
+    assert_eq!(keys(&mut rb, &b, &l, &[Key::Char('s')]), Action::Run(STATUS));
 }
 
 #[test]
@@ -325,10 +280,7 @@ fn a_narrow_ribbon_folds_its_groups_from_the_right() {
         let l = b.lay(&rb, w);
         let folded: Vec<bool> = l.groups.iter().map(|g| g.folded).collect();
         let n = folded.iter().filter(|&&f| f).count();
-        assert!(
-            folded.iter().skip_while(|f| !**f).all(|f| *f),
-            "{w}: a suffix folds"
-        );
+        assert!(folded.iter().skip_while(|f| !**f).all(|f| *f), "{w}: a suffix folds");
         if l.panel.is_none() {
             assert!(l.groups.is_empty() && l.bounds.height < wide.bounds.height);
             assert!(w < NARROW, "{w}: only a cramped ribbon drops its panel");
@@ -387,10 +339,7 @@ fn a_ribbon_too_narrow_for_one_tab_shows_no_panel_on_any_and_does_not_minimize()
     let view = b.lay(&rb, CRAMPED);
     assert_eq!(view.bounds, home.bounds, "the height stays");
     assert!(view.panel.is_none() && view.groups.is_empty());
-    assert_ne!(
-        rb.press(&view, x, y, false, click(x, y, 1100), &b.cx()),
-        Action::Relaid
-    );
+    assert_ne!(rb.press(&view, x, y, false, click(x, y, 1100), &b.cx()), Action::Relaid);
     assert!(!rb.minimized, "a double click leaves it");
     assert_eq!(rb.toggle_minimized(&view), Action::None);
     assert!(!rb.minimized);
@@ -404,14 +353,8 @@ fn a_double_click_on_a_tab_minimizes_and_a_tab_then_opens_a_drawer() {
     let l = b.lay(&rb, WIDE);
     let full = l.bounds.height;
     let (x, y) = mid(l.tabs[1]);
-    assert_eq!(
-        rb.press(&l, x, y, false, click(x, y, 100), &b.cx()),
-        Action::Redraw
-    );
-    assert_eq!(
-        rb.press(&l, x, y, false, click(x, y, 200), &b.cx()),
-        Action::Relaid
-    );
+    assert_eq!(rb.press(&l, x, y, false, click(x, y, 100), &b.cx()), Action::Redraw);
+    assert_eq!(rb.press(&l, x, y, false, click(x, y, 200), &b.cx()), Action::Relaid);
     assert!(rb.minimized && rb.current == 1);
     let l = b.lay(&rb, WIDE);
     assert!(l.panel.is_none() && l.groups.is_empty());
@@ -435,10 +378,7 @@ fn a_double_click_on_a_tab_restores_a_minimized_ribbon_with_its_drawer_open() {
     let (x, y) = mid(l.tabs[0]);
     rb.press(&l, x, y, false, click(x, y, 1000), &b.cx());
     assert!(rb.drawer.is_some());
-    assert_eq!(
-        rb.press(&l, x, y, false, click(x, y, 1100), &b.cx()),
-        Action::Relaid
-    );
+    assert_eq!(rb.press(&l, x, y, false, click(x, y, 1100), &b.cx()), Action::Relaid);
     assert!(!rb.minimized && rb.drawer.is_none());
 }
 
@@ -451,20 +391,14 @@ fn a_press_on_another_part_acts_on_it_while_a_drawer_or_menu_is_open() {
     press_at(&mut rb, &b, &l, l.tabs[0]);
     let (x, y) = mid(l.tabs[1]);
     rb.press(&l, x, y, false, click(x, y, 9000), &b.cx());
-    let d = rb
-        .drawer
-        .clone()
-        .expect("the other tab's drawer opens at once");
+    let d = rb.drawer.clone().expect("the other tab's drawer opens at once");
     assert_eq!((rb.current, d.group), (1, None));
 
     let mut rb = sample(1);
     let l = b.lay(&rb, WIDE);
     let (g, i) = (rb.tabs[0].groups.iter().enumerate())
         .find_map(|(g, gr)| {
-            let i = gr
-                .commands
-                .iter()
-                .position(|c| matches!(c.kind, Kind::Menu(_)))?;
+            let i = gr.commands.iter().position(|c| matches!(c.kind, Kind::Menu(_)))?;
             Some((g, i))
         })
         .expect("a menu command");
@@ -475,10 +409,7 @@ fn a_press_on_another_part_acts_on_it_while_a_drawer_or_menu_is_open() {
     let from = rb.menu.as_ref().map(|m| m.from);
     assert_eq!(from, Some(Target::App), "the app menu opens at once");
     press_at(&mut rb, &b, &l, l.app);
-    assert!(
-        !rb.menu_open(),
-        "a press on the menu's own button closes it"
-    );
+    assert!(!rb.menu_open(), "a press on the menu's own button closes it");
 }
 
 #[test]
@@ -492,10 +423,7 @@ fn a_minimized_tab_s_drawer_lays_every_group_unfolded() {
         press_at(&mut rb, &b, &l, l.tabs[0]);
         let d = rb.drawer.clone().expect("the tab's drawer");
         assert_eq!(d.groups.len(), rb.tabs[0].groups.len());
-        assert!(
-            d.groups.iter().all(|(_, g)| !g.folded),
-            "{w}: nothing folds"
-        );
+        assert!(d.groups.iter().all(|(_, g)| !g.folded), "{w}: nothing folds");
         let right = d.groups.last().unwrap().1.bounds.right();
         assert!(d.rect.width > right, "{w}: the drawer holds its groups");
     }
@@ -515,11 +443,7 @@ fn hit_maps_each_part_back_and_skips_a_greyed_command() {
     }
     for (g, gl) in l.groups.iter().enumerate() {
         for (i, slot) in gl.slots.iter().enumerate() {
-            let piece = |piece| Target::Command {
-                group: g,
-                command: i,
-                piece,
-            };
+            let piece = |piece| Target::Command { group: g, command: i, piece };
             for (k, r) in slot.swatches.iter().enumerate() {
                 assert_eq!(rb.hit(&l, r.x, r.y), Some(piece(Piece::Swatch(k))));
             }
@@ -533,11 +457,7 @@ fn hit_maps_each_part_back_and_skips_a_greyed_command() {
     }
     rb.current = 1;
     let l = b.lay(&rb, WIDE);
-    assert_eq!(
-        hit(&rb, &l, l.groups[1].slots[1].main),
-        None,
-        "Text toolbar is greyed"
-    );
+    assert_eq!(hit(&rb, &l, l.groups[1].slots[1].main), None, "Text toolbar is greyed");
 }
 
 #[test]
@@ -551,39 +471,23 @@ fn a_button_runs_on_its_release_over_it_and_a_split_arrow_opens_its_menu() {
     assert_eq!(rb.release(&l, 1, 1), Action::Redraw, "let go off it");
     assert_eq!(rb.pressed, None);
     assert_eq!(tap(&mut rb, &b, &l, cut), Action::Run(CUT));
-    assert_eq!(
-        tap(&mut rb, &b, &l, l.groups[0].slots[0].main),
-        Action::Run(PASTE)
-    );
-    assert_eq!(
-        tap(&mut rb, &b, &l, l.groups[1].slots[1].main),
-        Action::Run(FILL)
-    );
+    assert_eq!(tap(&mut rb, &b, &l, l.groups[0].slots[0].main), Action::Run(PASTE));
+    assert_eq!(tap(&mut rb, &b, &l, l.groups[1].slots[1].main), Action::Run(FILL));
     let drop = l.groups[0].slots[0].drop.unwrap();
     press_at(&mut rb, &b, &l, drop);
     assert_eq!(rb.menu_rows().map(|r| r.len()), Some(1));
     let spot = rb.spots()[0];
     assert_eq!(spot.anchor, crate::controls::hosted::Anchor::Below(drop));
     let (x, y) = (spot.rect.x + 10, spot.rect.y + spot.rect.height / 2);
-    assert_eq!(
-        rb.press(&l, x, y, false, click(x, y, 0), &b.cx()),
-        Action::Pick(PASTE, 0)
-    );
+    assert_eq!(rb.press(&l, x, y, false, click(x, y, 0), &b.cx()), Action::Pick(PASTE, 0));
     let (x, y) = mid(l.groups[3].slots[2].swatches[4]);
     assert_eq!(
         rb.press(&l, x, y, true, click(x, y, 0), &b.cx()),
-        Action::Swatch {
-            id: SWATCHES,
-            index: 4,
-            secondary: true
-        }
+        Action::Swatch { id: SWATCHES, index: 4, secondary: true }
     );
     press_at(&mut rb, &b, &l, l.app);
     assert_eq!(rb.menu_rows().map(|r| r.len()), Some(2));
-    assert_eq!(
-        rb.press(&l, 2000, 2000, false, click(0, 0, 0), &b.cx()),
-        Action::Redraw
-    );
+    assert_eq!(rb.press(&l, 2000, 2000, false, click(0, 0, 0), &b.cx()), Action::Redraw);
     assert!(!rb.menu_open());
 }
 
@@ -608,11 +512,7 @@ fn arrows_and_tab_walk_the_buttons_and_enter_presses_one() {
     keys(&mut rb, &b, &l, &[Key::Escape]);
     assert_eq!(
         rb.focus,
-        Some(Target::Command {
-            group: 0,
-            command: 0,
-            piece: Piece::Drop
-        }),
+        Some(Target::Command { group: 0, command: 0, piece: Piece::Drop }),
         "the focus comes back from the menu to its arrow"
     );
     rb.focus = Some(cmd(0, 0));
@@ -645,9 +545,7 @@ fn access_names_each_part_by_its_role_and_state() {
     let mut tree = Tree::new(crate::access::node(Role::Window, l.bounds));
     let focus = access(&rb, &l, &mut tree, crate::access::ROOT);
     let node = |role, name: &str| {
-        let id = tree
-            .find(role, name)
-            .unwrap_or_else(|| panic!("{role:?} {name}"));
+        let id = tree.find(role, name).unwrap_or_else(|| panic!("{role:?} {name}"));
         tree.get(id).unwrap().clone()
     };
     assert_eq!(Some(focus), tree.find(Role::Button, "Pencil"));
@@ -689,17 +587,11 @@ fn access_names_each_part_by_its_role_and_state() {
 }
 
 fn looks() -> Vec<(&'static str, Theme)> {
-    let dark = crate::glass::Settings {
-        mode: crate::glass::Mode::Dark,
-        ..Default::default()
-    };
+    let dark = crate::glass::Settings { mode: crate::glass::Mode::Dark, ..Default::default() };
     vec![
         ("classic", Theme::default()),
         ("glass", theme_for(Interface::Glass)),
-        (
-            "glass dark",
-            theme_with(Interface::Glass, Default::default(), false, &dark),
-        ),
+        ("glass dark", theme_with(Interface::Glass, Default::default(), false, &dark)),
     ]
 }
 
@@ -708,21 +600,9 @@ fn render(base: &Theme, rb: &Ribbon, w: i32, s: i32) -> Canvas {
     let l = b.lay(rb, w);
     let mut h = l.bounds.bottom();
     h = h.max(rb.drawer.as_ref().map_or(0, |d| d.rect.bottom()));
-    h = h.max(
-        rb.spots()
-            .iter()
-            .map(|sp| sp.rect.bottom())
-            .max()
-            .unwrap_or(0),
-    );
+    h = h.max(rb.spots().iter().map(|sp| sp.rect.bottom()).max().unwrap_or(0));
     let mut cw = w.max(rb.drawer.as_ref().map_or(0, |d| d.rect.right()));
-    cw = cw.max(
-        rb.spots()
-            .iter()
-            .map(|sp| sp.rect.right())
-            .max()
-            .unwrap_or(0),
-    );
+    cw = cw.max(rb.spots().iter().map(|sp| sp.rect.right()).max().unwrap_or(0));
     let theme = base.scaled(s);
     let text = TextRenderer::load(&theme.fonts);
     let mut c = Canvas::new((cw * s) as u32, (h * s) as u32);
@@ -783,10 +663,7 @@ fn each_state_is_pinned_in_every_look_at_scale_1_and_2() {
     crate::pins::fonts();
     let mut got = Vec::new();
     let mut looks = looks();
-    looks.push((
-        "glass 150%",
-        theme_for(Interface::Glass).with_form_text(150),
-    ));
+    looks.push(("glass 150%", theme_for(Interface::Glass).with_form_text(150)));
     for (name, base) in looks {
         for s in [1, 2] {
             for (state, rb, w) in states(&base, s) {
@@ -819,11 +696,7 @@ fn a_lit_command_the_latched_tool_and_the_open_tab_draw_apart_from_rest() {
         let lit = render(&base, &hot, WIDE, 1);
         assert_ne!(cell(&lit, cut), cell(&at_rest, cut), "{name}: hot Cut");
         let (pencil, fill) = (l.groups[1].slots[0].main, l.groups[1].slots[1].main);
-        assert_ne!(
-            cell(&at_rest, pencil),
-            cell(&at_rest, fill),
-            "{name}: the latched tool"
-        );
+        assert_ne!(cell(&at_rest, pencil), cell(&at_rest, fill), "{name}: the latched tool");
         let strip = |r: Rect| Rect::new(r.x + 4, r.y, 4, 1);
         assert_ne!(
             cell(&at_rest, strip(l.tabs[0])),
@@ -845,11 +718,9 @@ fn a_dark_symbolic_picture_takes_the_label_ink_on_a_dark_ribbon() {
     let mut got = Vec::new();
     for (name, base) in grounds {
         for s in [1, 2] {
-            for (which, at, side, enabled) in [
-                ("large", 0, 32, true),
-                ("small", 1, 16, true),
-                ("greyed", 2, 16, false),
-            ] {
+            for (which, at, side, enabled) in
+                [("large", 0, 32, true), ("small", 1, 16, true), ("greyed", 2, 16, false)]
+            {
                 let with = |pic: Canvas| {
                     let mut rb = sample(s);
                     let cmd = &mut rb.tabs[0].groups[0].commands[at];

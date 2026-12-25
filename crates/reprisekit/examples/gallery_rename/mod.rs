@@ -14,19 +14,10 @@ use reprisekit::theme::{Color, FontConfig, Theme};
 fn looks() -> Vec<(String, Theme)> {
     let mut out = vec![
         ("Classic".to_string(), interfaces::classic()),
-        (
-            "Blue".to_string(),
-            interfaces::blue_theme(reprisekit::blue::Variant::ALL[0]),
-        ),
+        ("Blue".to_string(), interfaces::blue_theme(reprisekit::blue::Variant::ALL[0])),
     ];
-    for mode in [
-        reprisekit::glass::Mode::Light,
-        reprisekit::glass::Mode::Dark,
-    ] {
-        let g = reprisekit::glass::Settings {
-            mode,
-            ..Default::default()
-        };
+    for mode in [reprisekit::glass::Mode::Light, reprisekit::glass::Mode::Dark] {
+        let g = reprisekit::glass::Settings { mode, ..Default::default() };
         let t = interfaces::theme_with(Interface::Glass, Default::default(), false, &g);
         out.push((format!("Glass {mode:?}"), t));
     }
@@ -58,10 +49,7 @@ fn forms() -> Vec<form::Form> {
         })
         .collect();
     batchrename::set_preview(&mut replace, &rows, false);
-    let mut number = batchrename::form(&Fields {
-        scheme: Scheme::Number,
-        ..fields.clone()
-    });
+    let mut number = batchrename::form(&Fields { scheme: Scheme::Number, ..fields.clone() });
     let rows: Vec<Row> = names
         .iter()
         .enumerate()
@@ -77,10 +65,7 @@ fn forms() -> Vec<form::Form> {
         })
         .collect();
     batchrename::set_preview(&mut number, &rows, true);
-    let mut front = batchrename::form(&Fields {
-        scheme: Scheme::Front,
-        ..fields.clone()
-    });
+    let mut front = batchrename::form(&Fields { scheme: Scheme::Front, ..fields.clone() });
     let rows = names.map(|old| Row {
         old: old.to_string(),
         new: format!("2024 {old}"),
@@ -89,10 +74,7 @@ fn forms() -> Vec<form::Form> {
         undated: false,
     });
     batchrename::set_preview(&mut front, &rows, true);
-    let mut date = batchrename::form(&Fields {
-        scheme: Scheme::Date,
-        ..fields.clone()
-    });
+    let mut date = batchrename::form(&Fields { scheme: Scheme::Date, ..fields.clone() });
     let rows = names.map(|old| {
         let dated = old != "notes.txt" && old != names[0];
         let ext = old.rsplit_once('.').map_or("", |(_, e)| e);
@@ -124,11 +106,7 @@ fn forms() -> Vec<form::Form> {
         })
         .collect();
     batchrename::set_preview(&mut long, &rows, false);
-    let by_month = |changed| sortphotos::Choice {
-        changed,
-        by_month: true,
-        along: true,
-    };
+    let by_month = |changed| sortphotos::Choice { changed, by_month: true, along: true };
     let mut bills = sortphotos::form(by_month(true), false);
     let plan = sortphotos::Plan {
         folders: vec![("2024-07".into(), 12), ("2024-08".into(), 9)],
@@ -145,9 +123,7 @@ fn forms() -> Vec<form::Form> {
         by_name: vec![("2024-08".into(), vec!["IMG-20240801-WA0001.jpg".into()])],
         along: 5,
         companions: 1,
-        undated: ["IMG_0001.jpg", "scan.png", "clip.avi"]
-            .map(String::from)
-            .into(),
+        undated: ["IMG_0001.jpg", "scan.png", "clip.avi"].map(String::from).into(),
         placed: 0,
         loading: 0,
     };
@@ -184,10 +160,8 @@ pub fn render(s: i32) -> Canvas {
             form::draw(&mut d, &text, &p, f, true, theme.fonts.size_px);
             c.blit_canvas((label_w + j as i32 * (cw + 10)) * s, y * s, &d);
         }
-        let (title, body) = (
-            "Name too long",
-            "This drive's name can be at most 11 characters long.",
-        );
+        let (title, body) =
+            ("Name too long", "This drive's name can be at most 11 characters long.");
         let mut by = y;
         for stem in [Stem::Up, Stem::Down] {
             let b = tooltip::draw_balloon_tip_at(&theme, &text, title, body, 1, stem);

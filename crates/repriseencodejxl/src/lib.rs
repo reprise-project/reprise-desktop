@@ -75,26 +75,13 @@ pub unsafe extern "C" fn reprise_encode_jxl_v3(
             // SAFETY: the caller's.
             n => unsafe { std::slice::from_raw_parts(profile, n) },
         };
-        let s = Settings {
-            lossless,
-            quality,
-            effort,
-        };
+        let s = Settings { lossless, quality, effort };
         let budget = usize::try_from(budget).unwrap_or(usize::MAX);
-        let pic = Picture {
-            px,
-            channels,
-            w,
-            h,
-            profile,
-        };
+        let pic = Picture { px, channels, w, h, profile };
         std::panic::catch_unwind(|| match encode(pic, s, budget, threads as usize) {
             // libjxl may fail on the profile as it is set or as the pixels are converted from it.
             Err(Failed::Codec(_)) if profile_len > 0 => {
-                let plain = Picture {
-                    profile: &[],
-                    ..pic
-                };
+                let plain = Picture { profile: &[], ..pic };
                 encode(plain, s, budget, threads as usize).map(|file| (UNTAGGED, file))
             }
             coded => coded.map(|file| (FILE, file)),
@@ -212,10 +199,7 @@ fn encode_through(
         info.alpha_bits = if has_alpha { 8 } else { 0 };
         // libjxl refuses a lossless frame unless the original colour profile is kept.
         info.uses_original_profile = s.lossless.into();
-        e.ok(
-            enc::JxlEncoderSetBasicInfo(e.0, &info),
-            "the picture's size",
-        )?;
+        e.ok(enc::JxlEncoderSetBasicInfo(e.0, &info), "the picture's size")?;
         if !pic.profile.is_empty() {
             let set = enc::JxlEncoderSetICCProfile(e.0, pic.profile.as_ptr(), pic.profile.len());
             e.ok(set, "the color profile")?;
@@ -274,27 +258,13 @@ mod tests {
     }
 
     fn three(px: &[u8], w: u32, h: u32) -> Picture<'_> {
-        Picture {
-            px,
-            channels: 3,
-            w,
-            h,
-            profile: &[],
-        }
+        Picture { px, channels: 3, w, h, profile: &[] }
     }
 
-    const LOSSLESS: Settings = Settings {
-        lossless: true,
-        quality: 90,
-        effort: 7,
-    };
+    const LOSSLESS: Settings = Settings { lossless: true, quality: 90, effort: 7 };
 
     fn lossy(quality: u8) -> Settings {
-        Settings {
-            lossless: false,
-            quality,
-            effort: 1,
-        }
+        Settings { lossless: false, quality, effort: 1 }
     }
 
     #[test]
@@ -302,10 +272,7 @@ mod tests {
         let rgb = test_rgb(64, 48);
         let bytes = encode(three(&rgb, 64, 48), LOSSLESS, 256 << 20, 2).unwrap();
         let dec = jpegxl_rs::decoder_builder()
-            .pixel_format(jpegxl_rs::decode::PixelFormat {
-                num_channels: 3,
-                ..Default::default()
-            })
+            .pixel_format(jpegxl_rs::decode::PixelFormat { num_channels: 3, ..Default::default() })
             .build()
             .unwrap();
         let (meta, px) = dec.decode_with::<u8>(&bytes).unwrap();
@@ -318,19 +285,10 @@ mod tests {
         let rgba: Vec<u8> = (test_rgb(64, 48).chunks(3).enumerate())
             .flat_map(|(i, p)| [p[0], p[1], p[2], (i * 7) as u8])
             .collect();
-        let pic = Picture {
-            px: &rgba,
-            channels: 4,
-            w: 64,
-            h: 48,
-            profile: &[],
-        };
+        let pic = Picture { px: &rgba, channels: 4, w: 64, h: 48, profile: &[] };
         let bytes = encode(pic, LOSSLESS, 256 << 20, 2).unwrap();
         let dec = jpegxl_rs::decoder_builder()
-            .pixel_format(jpegxl_rs::decode::PixelFormat {
-                num_channels: 4,
-                ..Default::default()
-            })
+            .pixel_format(jpegxl_rs::decode::PixelFormat { num_channels: 4, ..Default::default() })
             .build()
             .unwrap();
         let (meta, px) = dec.decode_with::<u8>(&bytes).unwrap();
@@ -342,16 +300,10 @@ mod tests {
     fn a_lossless_jxl_holds_its_profile_byte_for_byte_and_its_pixels_unturned() {
         let rgb = test_rgb(64, 48);
         let icc = crate::pictures::tabled_srgb_icc();
-        let tagged = Picture {
-            profile: &icc,
-            ..three(&rgb, 64, 48)
-        };
+        let tagged = Picture { profile: &icc, ..three(&rgb, 64, 48) };
         let bytes = encode(tagged, LOSSLESS, 256 << 20, 2).unwrap();
         let dec = jpegxl_rs::decoder_builder()
-            .pixel_format(jpegxl_rs::decode::PixelFormat {
-                num_channels: 3,
-                ..Default::default()
-            })
+            .pixel_format(jpegxl_rs::decode::PixelFormat { num_channels: 3, ..Default::default() })
             .icc_profile(true)
             .build()
             .unwrap();
@@ -359,10 +311,7 @@ mod tests {
         assert_eq!(px, rgb);
         assert_eq!(meta.icc_profile, Some(icc.clone()));
         assert!(encode(tagged, lossy(90), 256 << 20, 2).is_ok());
-        let broken = Picture {
-            profile: &icc[..200],
-            ..tagged
-        };
+        let broken = Picture { profile: &icc[..200], ..tagged };
         let refused = encode(broken, LOSSLESS, 256 << 20, 2);
         assert!(matches!(refused, Err(Failed::Codec(_))), "cut short");
     }
@@ -379,10 +328,7 @@ mod tests {
     fn a_jxl_encode_past_its_memory_budget_fails_as_memory() {
         let rgb = test_rgb(256, 256);
         assert!(encode(three(&rgb, 256, 256), lossy(90), 256 << 20, 2).is_ok());
-        assert_eq!(
-            encode(three(&rgb, 256, 256), lossy(90), 1 << 20, 2),
-            Err(Failed::Memory)
-        );
+        assert_eq!(encode(three(&rgb, 256, 256), lossy(90), 1 << 20, 2), Err(Failed::Memory));
     }
 
     #[test]
@@ -441,10 +387,7 @@ mod tests {
         );
         assert_eq!(call(3, &[], 4096), (MEMORY, Vec::new()));
         assert_eq!(call(3, &icc, 4096), (MEMORY, Vec::new()));
-        assert_eq!(
-            call(5, &[], 256 << 20),
-            (CODEC, b"no pixels of 5 channels".to_vec())
-        );
+        assert_eq!(call(5, &[], 256 << 20), (CODEC, b"no pixels of 5 channels".to_vec()));
     }
 
     /// Refuses allocation number `nth` (from 0) and hands every other to malloc.
@@ -455,10 +398,7 @@ mod tests {
 
     impl FailAt {
         fn new(nth: usize) -> FailAt {
-            FailAt {
-                nth,
-                seen: AtomicUsize::new(0),
-            }
+            FailAt { nth, seen: AtomicUsize::new(0) }
         }
 
         fn refused(&self) -> bool {
@@ -495,11 +435,7 @@ mod tests {
     /// two groups wide.
     fn sweep_shots(efforts: &[u8]) -> impl Iterator<Item = Settings> {
         efforts.iter().flat_map(|&effort| {
-            [false, true].map(|lossless| Settings {
-                lossless,
-                quality: 90,
-                effort,
-            })
+            [false, true].map(|lossless| Settings { lossless, quality: 90, effort })
         })
     }
 

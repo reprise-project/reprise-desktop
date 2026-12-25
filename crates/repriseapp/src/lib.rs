@@ -193,17 +193,11 @@ struct Activation {
 impl Activation {
     /// A new toplevel counts as active until a configure after its first buffer says otherwise:
     /// focus is decided after that buffer.
-    const NEW: Self = Self {
-        activated: true,
-        keys_away: false,
-    };
+    const NEW: Self = Self { activated: true, keys_away: false };
 
     fn configured(&mut self, activated: bool) {
         if activated != self.activated {
-            *self = Self {
-                activated,
-                keys_away: false,
-            };
+            *self = Self { activated, keys_away: false };
         }
     }
 
@@ -547,10 +541,8 @@ struct Host {
     /// An inhibitor and a resize from a size grip name it.
     seat: Option<wl_seat::WlSeat>,
     /// For `Extended::shortcuts_inhibited`, with the window it is on.
-    inhibitor: Option<(
-        WinId,
-        zwp_keyboard_shortcuts_inhibitor_v1::ZwpKeyboardShortcutsInhibitorV1,
-    )>,
+    inhibitor:
+        Option<(WinId, zwp_keyboard_shortcuts_inhibitor_v1::ZwpKeyboardShortcutsInhibitorV1)>,
     idle_manager: Option<zwp_idle_inhibit_manager_v1::ZwpIdleInhibitManagerV1>,
     /// Held while `Extended::keeps_awake` says so, dropped with the window (`sync_main`).
     awake: Option<zwp_idle_inhibitor_v1::ZwpIdleInhibitorV1>,
@@ -611,10 +603,7 @@ struct Host {
 
 impl Host {
     fn slot_of(&self, surface: &wl_surface::WlSurface) -> Option<WinId> {
-        self.slots
-            .iter()
-            .find(|s| s.window.wl_surface() == surface)
-            .map(|s| s.id)
+        self.slots.iter().find(|s| s.window.wl_surface() == surface).map(|s| s.id)
     }
 
     fn slot_mut(&mut self, id: WinId) -> Option<&mut Slot> {

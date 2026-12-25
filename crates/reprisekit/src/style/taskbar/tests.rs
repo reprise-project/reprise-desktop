@@ -97,10 +97,7 @@ fn glass_bar_in(
 
 fn draw_glass(s: &Style, height: i32, st: &TaskbarState) -> (Canvas, TaskbarLayout) {
     let theme = theme_for(Interface::Glass);
-    let metrics = crate::theme::Metrics {
-        taskbar_height: height,
-        ..theme.metrics.clone()
-    };
+    let metrics = crate::theme::Metrics { taskbar_height: height, ..theme.metrics.clone() };
     let layout = TaskbarLayout::compute(
         &metrics,
         &s.taskbar,
@@ -147,17 +144,8 @@ fn label_in(c: &mut Canvas, s: &Style, frame: Rect, state: State, sc: i32) {
     let lit = s.task_spot().filter(|_| is_lit(state));
     match lit.and_then(|t| Some(&t.fit).zip(t.labelled.as_ref())) {
         Some((fit, f)) => {
-            let span = Span {
-                x: frame.x,
-                right: frame.right(),
-                pointer: None,
-                strength: 1.0,
-            };
-            let spot = Spot {
-                fit,
-                span,
-                glow: None,
-            };
+            let span = Span { x: frame.x, right: frame.right(), pointer: None, strength: 1.0 };
+            let spot = Spot { fit, span, glow: None };
             draw_spot(c, &spot, f, frame, state, 0, sc);
         }
         None => s.draw(c, frame, Part::TaskLabel, state, sc),
@@ -209,9 +197,7 @@ fn glass_pager(
 
 fn turned(c: &Canvas, r: Rect, edge: Edge, f: impl FnOnce(&mut Canvas, Rect)) -> Canvas {
     let mut c = c.clone();
-    c.with_transposed(r, edge == Edge::Left, |p| {
-        f(p, Rect::new(0, 0, r.height, r.width))
-    });
+    c.with_transposed(r, edge == Edge::Left, |p| f(p, Rect::new(0, 0, r.height, r.width)));
     c
 }
 
@@ -250,17 +236,9 @@ fn pager_bar_with(
     set: impl FnOnce(&mut TaskbarState),
 ) -> (Canvas, Vec<Rect>, Canvas) {
     let s = theme.look.style().unwrap();
-    let counts = TaskbarCounts {
-        pager: 4,
-        ..TaskbarCounts::default()
-    };
+    let counts = TaskbarCounts { pager: 4, ..TaskbarCounts::default() };
     let mut layout = TaskbarLayout::compute(&theme.metrics, &s.taskbar, 800, true, counts, 60);
-    layout.lay_tasks(
-        &theme.metrics,
-        &s.taskbar,
-        &[],
-        crate::taskbar::TaskRow::Icons,
-    );
+    layout.lay_tasks(&theme.metrics, &s.taskbar, &[], crate::taskbar::TaskRow::Icons);
     let text = TextRenderer::load(&theme.fonts);
     let start = TextRenderer::load(&s.start_text.font());
     let mut st = state_with_tasks(&[]);
@@ -277,13 +255,7 @@ fn pager_bar_with(
     let mut c = Canvas::new(800, h as u32);
     draw_taskbar(&mut c, s, theme, &text, &start, &layout, &st);
     let mut bar = Canvas::new(800, h as u32);
-    s.draw(
-        &mut bar,
-        Rect::new(0, 0, 800, h),
-        Part::Taskbar,
-        State::Normal,
-        1,
-    );
+    s.draw(&mut bar, Rect::new(0, 0, 800, h), Part::Taskbar, State::Normal, 1);
     (c, layout.pager.clone(), bar)
 }
 
@@ -316,10 +288,7 @@ fn a_lit_attention_button_takes_its_attention_frame_and_a_dark_half_its_rest() {
             let mut st = state_with_tasks(&["One", "Two"]);
             st.tasks[0].attention = attention;
             st.tasks[0].active = active;
-            let counts = TaskbarCounts {
-                tasks: 2,
-                ..TaskbarCounts::default()
-            };
+            let counts = TaskbarCounts { tasks: 2, ..TaskbarCounts::default() };
             let layout = TaskbarLayout::compute(&theme.metrics, &s.taskbar, 1280, true, counts, 60);
             let mut c = Canvas::new(1280, theme.metrics.taskbar_height as u32);
             draw_taskbar(&mut c, s, &theme, &text, &start, &layout, &st);
@@ -327,22 +296,10 @@ fn a_lit_attention_button_takes_its_attention_frame_and_a_dark_half_its_rest() {
         };
         let rest = draw(Attention::None, false);
         let lit = draw(Attention::FlashOn, false);
-        assert_eq!(
-            draw(Attention::FlashOff, false),
-            rest,
-            "{interface:?} dark half"
-        );
-        assert_eq!(
-            draw(Attention::Steady, false),
-            lit,
-            "{interface:?} steady is lit"
-        );
+        assert_eq!(draw(Attention::FlashOff, false), rest, "{interface:?} dark half");
+        assert_eq!(draw(Attention::Steady, false), lit, "{interface:?} steady is lit");
         assert_ne!(lit, rest, "{interface:?} lit differs from rest");
-        assert_ne!(
-            lit,
-            draw(Attention::None, true),
-            "{interface:?} lit differs from active"
-        );
+        assert_ne!(lit, draw(Attention::None, true), "{interface:?} lit differs from active");
         assert_eq!(
             draw(Attention::Steady, true),
             draw(Attention::None, true),

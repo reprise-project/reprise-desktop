@@ -40,11 +40,7 @@ fn fixed_nights(from: u32, to: u32, now: i64, clock: &dyn LocalClock) -> Vec<(i6
             let date = clock.date(now + k * DAY);
             let start = clock.at(date, from);
             // Noon plus a day is the next date even across a DST change.
-            let end_date = if to > from {
-                date
-            } else {
-                clock.date(clock.at(date, 12 * 60) + DAY)
-            };
+            let end_date = if to > from { date } else { clock.date(clock.at(date, 12 * 60) + DAY) };
             (start, clock.at(end_date, to))
         })
         .collect();
@@ -105,35 +101,21 @@ const MORNING: u32 = 6 * 60;
 /// When a pause until tomorrow taken at `now` ends: once the night now fading in or on (else the
 /// next one) has faded out; with no night ahead, the next local 06:00.
 pub fn pause_until(now: i64, nights: &[(i64, i64)], clock: &dyn LocalClock) -> i64 {
-    nights
-        .iter()
-        .map(|&(_, end)| end + HALF)
-        .find(|&t| t > now)
-        .unwrap_or_else(|| {
-            let today = clock.at(clock.date(now), MORNING);
-            if today > now {
-                today
-            } else {
-                clock.at(clock.date(now + DAY), MORNING)
-            }
-        })
+    nights.iter().map(|&(_, end)| end + HALF).find(|&t| t > now).unwrap_or_else(|| {
+        let today = clock.at(clock.date(now), MORNING);
+        if today > now { today } else { clock.at(clock.date(now + DAY), MORNING) }
+    })
 }
 
 /// Whether `now` lies inside one of `nights`, edges taken sharp, and the next edge after `now`.
 pub fn inside(now: i64, nights: &[(i64, i64)]) -> (bool, Option<i64>) {
     let on = nights.iter().any(|&(start, end)| start <= now && now < end);
-    let next = (nights.iter())
-        .flat_map(|&(start, end)| [start, end])
-        .filter(|&t| t > now)
-        .min();
+    let next = (nights.iter()).flat_map(|&(start, end)| [start, end]).filter(|&t| t > now).min();
     (on, next)
 }
 
 pub fn next_start(now: i64, nights: &[(i64, i64)]) -> Option<i64> {
-    nights
-        .iter()
-        .map(|&(start, _)| start)
-        .find(|&t| t - HALF > now)
+    nights.iter().map(|&(start, _)| start).find(|&t| t - HALF > now)
 }
 
 #[cfg(test)]
@@ -166,10 +148,7 @@ mod tests {
     fn fixed_times_cross_midnight() {
         let now = MIDNIGHT + 12 * H;
         let n = fixed(21 * 60, 7 * 60, now);
-        assert!(
-            n.contains(&(MIDNIGHT + 21 * H, MIDNIGHT + DAY + 7 * H)),
-            "{n:?}"
-        );
+        assert!(n.contains(&(MIDNIGHT + 21 * H, MIDNIGHT + DAY + 7 * H)), "{n:?}");
         assert!(n.contains(&(MIDNIGHT - 3 * H, MIDNIGHT + 7 * H)), "{n:?}");
         let n = fixed(13 * 60, 14 * 60, now);
         assert!(n.contains(&(MIDNIGHT + 13 * H, MIDNIGHT + 14 * H)), "{n:?}");
@@ -194,9 +173,8 @@ mod tests {
     #[test]
     fn a_night_shorter_than_the_fade_never_reaches_full() {
         let n = fixed(21 * 60, 21 * 60 + 10, MIDNIGHT + 12 * H);
-        let peak = (0..60)
-            .map(|m| level(MIDNIGHT + 20 * H + 30 * 60 + m * 60, &n))
-            .fold(0.0, f64::max);
+        let peak =
+            (0..60).map(|m| level(MIDNIGHT + 20 * H + 30 * 60 + m * 60, &n)).fold(0.0, f64::max);
         assert!((peak - (0.5 + 5.0 / 30.0)).abs() < 1e-9, "{peak}");
     }
 
@@ -212,15 +190,9 @@ mod tests {
         let n = fixed(21 * 60, 7 * 60, MIDNIGHT + 12 * H);
         let tomorrow_7 = MIDNIGHT + DAY + 7 * H + 15 * 60;
         assert_eq!(pause_until(MIDNIGHT + 23 * H, &n, &CLOCK), tomorrow_7);
-        assert_eq!(
-            pause_until(MIDNIGHT + 20 * H + 50 * 60, &n, &CLOCK),
-            tomorrow_7
-        );
+        assert_eq!(pause_until(MIDNIGHT + 20 * H + 50 * 60, &n, &CLOCK), tomorrow_7);
         assert_eq!(pause_until(MIDNIGHT + 12 * H, &n, &CLOCK), tomorrow_7);
-        assert_eq!(
-            pause_until(MIDNIGHT + 3 * H, &n, &CLOCK),
-            MIDNIGHT + 7 * H + 15 * 60
-        );
+        assert_eq!(pause_until(MIDNIGHT + 3 * H, &n, &CLOCK), MIDNIGHT + 7 * H + 15 * 60);
     }
 
     #[test]
@@ -235,20 +207,14 @@ mod tests {
             MIDNIGHT + DAY + 6 * H,
             "06:00 itself waits for tomorrow's"
         );
-        assert_eq!(
-            pause_until(MIDNIGHT + 15 * H, &[], &CLOCK),
-            MIDNIGHT + DAY + 6 * H
-        );
+        assert_eq!(pause_until(MIDNIGHT + 15 * H, &[], &CLOCK), MIDNIGHT + DAY + 6 * H);
     }
 
     #[test]
     fn the_next_start_is_the_coming_edge() {
         let n = fixed(21 * 60, 7 * 60, MIDNIGHT + 12 * H);
         assert_eq!(next_start(MIDNIGHT + 12 * H, &n), Some(MIDNIGHT + 21 * H));
-        assert_eq!(
-            next_start(MIDNIGHT + 21 * H, &n),
-            Some(MIDNIGHT + DAY + 21 * H)
-        );
+        assert_eq!(next_start(MIDNIGHT + 21 * H, &n), Some(MIDNIGHT + DAY + 21 * H));
     }
 
     #[test]
@@ -276,11 +242,7 @@ mod tests {
         let Sun::Normal { set, .. } = sun(day_of(now, lon), lat, lon) else {
             panic!("London has a sunset");
         };
-        assert_eq!(
-            inside(now, &n),
-            (false, Some(set)),
-            "noon: light until sunset"
-        );
+        assert_eq!(inside(now, &n), (false, Some(set)), "noon: light until sunset");
         let (on, next) = inside(set, &n);
         assert!(on && next.is_some_and(|rise| rise > set), "{next:?}");
     }

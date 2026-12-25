@@ -17,14 +17,8 @@ const SELECTED_DIM: LightBox = items::opaque(0xD9D9D9, (0xFAFAFB, 0xF0F0F0), (0x
 const PRESSED: LightBox = items::opaque(0x7ECCF3, (0xE2EFF7, 0xCAE8F9), (0xCEE8F5, 0xAADAF9));
 const FOCUS: LightBox = LightBox {
     outline: (Color::rgb(0x7E, 0xCC, 0xF3), 255),
-    line: Some((
-        (Color::rgb(0xFF, 0xFF, 0xFF), 128),
-        (Color::rgb(0xFF, 0xFF, 0xFF), 128),
-    )),
-    fill: (
-        (Color::rgb(0xFF, 0xFF, 0xFF), 0),
-        (Color::rgb(0xFF, 0xFF, 0xFF), 0),
-    ),
+    line: Some(((Color::rgb(0xFF, 0xFF, 0xFF), 128), (Color::rgb(0xFF, 0xFF, 0xFF), 128))),
+    fill: ((Color::rgb(0xFF, 0xFF, 0xFF), 0), (Color::rgb(0xFF, 0xFF, 0xFF), 0)),
     radius: 3.0,
     fade: Fade::Ring,
 };
@@ -36,10 +30,7 @@ const DARK_SELECTED_HOT: LightBox =
     items::opaque(0x52B8E6, (0x2F6383, 0x285875), (0x2A5D7C, 0x23516D));
 const DARK_FOCUS: LightBox = LightBox {
     outline: (Color::rgb(0x52, 0xB8, 0xE6), 255),
-    line: Some((
-        (Color::rgb(0xFF, 0xFF, 0xFF), 24),
-        (Color::rgb(0xFF, 0xFF, 0xFF), 24),
-    )),
+    line: Some(((Color::rgb(0xFF, 0xFF, 0xFF), 24), (Color::rgb(0xFF, 0xFF, 0xFF), 24))),
     ..FOCUS
 };
 
@@ -99,18 +90,9 @@ pub fn page_inks(mode: Mode) -> PageInks {
     let glass = super::page::inks(mode);
     let (pane, detail) = match mode {
         Mode::Light => (PANE, DETAIL),
-        Mode::Dark => (
-            PANE.map(|c| shaded(c, DARK_PANE_SHADE)),
-            dark::remap_color(DETAIL),
-        ),
+        Mode::Dark => (PANE.map(|c| shaded(c, DARK_PANE_SHADE)), dark::remap_color(DETAIL)),
     };
-    PageInks {
-        detail,
-        task: TASK,
-        pane,
-        pane_text: Some(PANE_TEXT),
-        ..glass
-    }
+    PageInks { detail, task: TASK, pane, pane_text: Some(PANE_TEXT), ..glass }
 }
 
 const BAR: BarInks = BarInks {
@@ -135,20 +117,8 @@ const TITLE_HOT: Title = Title {
         (12.0, 0xB3E4F9),
         (17.0, 0xB3E4F9),
     ],
-    line: [
-        (1.0, 0xF0F7FB),
-        (4.0, 0xEEF6FB),
-        (8.0, 0xEAF5FB),
-        (12.0, 0xE6F4FC),
-        (16.0, 0xE3F3FC),
-    ],
-    fill: [
-        (2.0, 0xE5F3FA),
-        (5.0, 0xE0F1FA),
-        (8.5, 0xDAEFFB),
-        (12.0, 0xD5EEFB),
-        (15.0, 0xD0ECFC),
-    ],
+    line: [(1.0, 0xF0F7FB), (4.0, 0xEEF6FB), (8.0, 0xEAF5FB), (12.0, 0xE6F4FC), (16.0, 0xE3F3FC)],
+    fill: [(2.0, 0xE5F3FA), (5.0, 0xE0F1FA), (8.5, 0xDAEFFB), (12.0, 0xD5EEFB), (15.0, 0xD0ECFC)],
     shadow: 0.0,
 };
 
@@ -160,20 +130,8 @@ const TITLE_OPEN: Title = Title {
         (12.0, 0x7ECCF3),
         (17.0, 0x7ECCF3),
     ],
-    line: [
-        (1.0, 0xE2EFF7),
-        (4.0, 0xDCEDF8),
-        (8.0, 0xD4EBF8),
-        (12.0, 0xCFE9F9),
-        (16.0, 0xCAE8F9),
-    ],
-    fill: [
-        (2.0, 0xCEE8F5),
-        (5.0, 0xC4E4F6),
-        (8.5, 0xBAE0F7),
-        (12.0, 0xB2DDF8),
-        (15.0, 0xAADAF9),
-    ],
+    line: [(1.0, 0xE2EFF7), (4.0, 0xDCEDF8), (8.0, 0xD4EBF8), (12.0, 0xCFE9F9), (16.0, 0xCAE8F9)],
+    fill: [(2.0, 0xCEE8F5), (5.0, 0xC4E4F6), (8.5, 0xBAE0F7), (12.0, 0xB2DDF8), (15.0, 0xAADAF9)],
     shadow: 0.2,
 };
 
@@ -203,11 +161,7 @@ mod tests {
     use crate::style::State;
 
     fn settings(style: Style, mode: Mode) -> Settings {
-        Settings {
-            style,
-            mode,
-            ..Settings::default()
-        }
+        Settings { style, mode, ..Settings::default() }
     }
 
     fn frame_of(s: &Settings, part: Part, state: State, d: i32) -> Canvas {
@@ -227,24 +181,11 @@ mod tests {
         frame_of(&settings(Style::Onyx, mode), part, state, d)
     }
 
-    const ITEM_STATES: [State; 5] = [
-        State::Hot,
-        State::Checked,
-        State::CheckedHot,
-        State::Inactive,
-        State::Focused,
-    ];
+    const ITEM_STATES: [State; 5] =
+        [State::Hot, State::Checked, State::CheckedHot, State::Inactive, State::Focused];
     const PARTS: [(Part, &[State]); 4] = [
         (Part::ListItem, &ITEM_STATES),
-        (
-            Part::PlacesTile,
-            &[
-                State::Hot,
-                State::Checked,
-                State::CheckedHot,
-                State::Pressed,
-            ],
-        ),
+        (Part::PlacesTile, &[State::Hot, State::Checked, State::CheckedHot, State::Pressed]),
         (Part::MenuBar, &[State::Normal]),
         (Part::MenuBarItem, &[State::Hot, State::Pressed]),
     ];
@@ -290,10 +231,8 @@ mod tests {
     fn each_state_draws_its_own_face() {
         for mode in Mode::ALL {
             for (part, states) in PARTS {
-                let drawn: Vec<u64> = states
-                    .iter()
-                    .map(|&s| fnv(&frame(mode, part, s, 1)))
-                    .collect();
+                let drawn: Vec<u64> =
+                    states.iter().map(|&s| fnv(&frame(mode, part, s, 1))).collect();
                 for i in 0..drawn.len() {
                     assert!(
                         !drawn[i + 1..].contains(&drawn[i]),
@@ -312,10 +251,7 @@ mod tests {
             let c = frame(Mode::Dark, Part::ListItem, State::Focused, d);
             let outline = c.get(c.width as i32 / 2, 0);
             assert_eq!(outline >> 24, 0xFF, "the outline is opaque at {d}");
-            assert!(
-                lum(outline) > 3 * 0x35 + 240,
-                "outline {outline:08X} is light at {d}"
-            );
+            assert!(lum(outline) > 3 * 0x35 + 240, "outline {outline:08X} is light at {d}");
             assert!(
                 outline & 0xFF > (outline >> 16 & 0xFF) + 80,
                 "outline {outline:08X} is cyan at {d}"
@@ -339,9 +275,7 @@ mod tests {
                     }
                     let curved = (0..6).flat_map(|y| (0..6).map(move |x| (x, y)));
                     assert!(
-                        curved
-                            .map(|(x, y)| c.get(x, y) >> 24)
-                            .any(|a| a > 0 && a < 0xFF),
+                        curved.map(|(x, y)| c.get(x, y) >> 24).any(|a| a > 0 && a < 0xFF),
                         "{mode:?} {part:?} {state:?}: the corner has partly covered pixels"
                     );
                 }
@@ -357,11 +291,7 @@ mod tests {
             let (a, b) = (one.part(part).unwrap(), two.part(part).unwrap());
             assert_eq!(a.sizing, b.sizing, "{part:?}: insets are design pixels");
             let (fa, fb) = (a.frame(states[0]), b.frame(states[0]));
-            assert_eq!(
-                (fb.width, fb.height),
-                (2 * fa.width, 2 * fa.height),
-                "{part:?}"
-            );
+            assert_eq!((fb.width, fb.height), (2 * fa.width, 2 * fa.height), "{part:?}");
         }
     }
 
@@ -370,10 +300,7 @@ mod tests {
         for mode in Mode::ALL {
             let inks = style(&settings(Style::Onyx, mode)).page.unwrap();
             let (top, foot) = (inks.pane[0], inks.pane[3]);
-            assert!(
-                top.b > top.g && foot.g > foot.b,
-                "{mode:?}: {top:?} to {foot:?}"
-            );
+            assert!(top.b > top.g && foot.g > foot.b, "{mode:?}: {top:?} to {foot:?}");
             assert_eq!(inks.task, Color::rgb(0xFF, 0xFF, 0xFF));
             let text = inks.pane_text.expect("Onyx bullets its open page");
             assert_eq!(text.label, inks.task, "{mode:?}: labels read white");

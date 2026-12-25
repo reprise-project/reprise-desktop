@@ -36,27 +36,11 @@ fn states() -> Vec<(&'static str, Commandbar, i32)> {
     vec![
         ("rest", sample(), BAR_W),
         ("Organize hot", with(&|b| b.hot = Some(Hit::Item(0))), BAR_W),
-        (
-            "Organize open",
-            with(&|b| b.pressed = Some(Hit::Item(0))),
-            BAR_W,
-        ),
-        (
-            "Open drop hot",
-            with(&|b| b.hot = Some(Hit::ItemDrop(1))),
-            BAR_W,
-        ),
-        (
-            "Open held",
-            with(&|b| b.pressed = Some(Hit::Item(1))),
-            BAR_W,
-        ),
+        ("Organize open", with(&|b| b.pressed = Some(Hit::Item(0))), BAR_W),
+        ("Open drop hot", with(&|b| b.hot = Some(Hit::ItemDrop(1))), BAR_W),
+        ("Open held", with(&|b| b.pressed = Some(Hit::Item(1))), BAR_W),
         ("Views hot", with(&|b| b.hot = Some(Hit::ViewsCycle)), BAR_W),
-        (
-            "Views list",
-            with(&|b| b.pressed = Some(Hit::ViewsDrop)),
-            BAR_W,
-        ),
+        ("Views list", with(&|b| b.pressed = Some(Hit::ViewsDrop)), BAR_W),
         ("keyboard", with(&|b| b.focus = Some(Hit::Item(2))), BAR_W),
         ("pane hot", with(&|b| b.hot = Some(Hit::PreviewPane)), BAR_W),
         ("pane shown", with(&|b| b.pane_shown = true), BAR_W),
@@ -73,11 +57,7 @@ fn looks(style: reprisekit::glass::Style) -> Vec<(String, Theme)> {
     reprisekit::glass::Mode::ALL
         .into_iter()
         .map(|mode| {
-            let g = reprisekit::glass::Settings {
-                mode,
-                style,
-                ..Default::default()
-            };
+            let g = reprisekit::glass::Settings { mode, style, ..Default::default() };
             let t = interfaces::theme_with(Interface::Glass, Default::default(), false, &g);
             (format!("{name} {mode:?}"), t)
         })
@@ -129,13 +109,9 @@ pub fn render_menus(s: i32) -> Canvas {
     let organize = vec![
         MenuItem::entry("Cut").icon(glyph(CmdGlyph::Cut)),
         MenuItem::entry("Copy").icon(glyph(CmdGlyph::Copy)),
-        MenuItem::entry("Paste")
-            .icon(glyph(CmdGlyph::Paste))
-            .enabled(false),
+        MenuItem::entry("Paste").icon(glyph(CmdGlyph::Paste)).enabled(false),
         MenuItem::Separator,
-        MenuItem::entry("Layout")
-            .icon(glyph(CmdGlyph::Layout))
-            .submenu(true),
+        MenuItem::entry("Layout").icon(glyph(CmdGlyph::Layout)).submenu(true),
         MenuItem::entry("Details pane").checked(true),
         MenuItem::entry("Preview pane").icon(glyph(CmdGlyph::PreviewPane)),
         MenuItem::entry("Navigation pane").icon(glyph(CmdGlyph::NavPane)),
@@ -151,10 +127,7 @@ pub fn render_menus(s: i32) -> Canvas {
         ("Details", CmdGlyph::Details),
     ]
     .map(|(label, g)| {
-        MenuItem::entry(label)
-            .icon(glyph(g))
-            .radio(true)
-            .checked(g == CmdGlyph::Details)
+        MenuItem::entry(label).icon(glyph(g)).radio(true).checked(g == CmdGlyph::Details)
     })
     .to_vec();
     let looks = looks(reprisekit::glass::Style::Glass);
@@ -169,10 +142,7 @@ pub fn render_menus(s: i32) -> Canvas {
         head.draw(&mut c, r, name, true, white, Align::Left, 11 * s as u32);
         let theme = base.scaled(s);
         let text = TextRenderer::load(&base.fonts);
-        let style = MenuStyle {
-            width: 180,
-            ..MenuStyle::context(base, ContextBitmaps::Icons)
-        };
+        let style = MenuStyle { width: 180, ..MenuStyle::context(base, ContextBitmaps::Icons) };
         let mut x = x0;
         for items in [&organize, &views] {
             let l = MenuLayout::compute_styled(&style, items, usize::MAX).scaled(s);

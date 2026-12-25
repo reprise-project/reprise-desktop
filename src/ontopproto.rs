@@ -10,13 +10,7 @@ use crate::window::WindowId;
 
 use proto::reprise_on_top_v1::{self, RepriseOnTopV1};
 
-#[allow(
-    dead_code,
-    non_camel_case_types,
-    non_upper_case_globals,
-    unused_imports,
-    clippy::all
-)]
+#[allow(dead_code, non_camel_case_types, non_upper_case_globals, unused_imports, clippy::all)]
 pub mod proto {
     // The scanner macros open the XML with File::open, which leaves cargo no
     // dependency edge; this keeps an edit to the protocol rebuilding us.
@@ -98,10 +92,7 @@ impl Dispatch2<RepriseOnTopV1, State> for OnTopData {
 
 impl State {
     pub(crate) fn window_of_toplevel(&self, t: &XdgToplevel) -> Option<WindowId> {
-        self.windows
-            .iter()
-            .find(|w| w.xdg().is_some_and(|x| x.xdg_toplevel() == t))
-            .map(|w| w.id)
+        self.windows.iter().find(|w| w.xdg().is_some_and(|x| x.xdg_toplevel() == t)).map(|w| w.id)
     }
 
     /// Tell `w`'s client whether `w` is on top, through each manager it bound.
@@ -139,18 +130,11 @@ mod tests {
         assert_eq!(c.side.on_top, [false], "the map tells the state");
         m.set(&c.side.shells[t.shell].toplevel, 1);
         h.roundtrip(&mut c);
-        assert!(
-            h.state.win(t.id).is_some_and(|w| w.on_top),
-            "the ask puts it on top"
-        );
+        assert!(h.state.win(t.id).is_some_and(|w| w.on_top), "the ask puts it on top");
         assert_eq!(c.side.on_top, [false, true]);
         h.state.set_on_top(t.id, false);
         h.roundtrip(&mut c);
-        assert_eq!(
-            c.side.on_top,
-            [false, true, false],
-            "the window menu's change is heard"
-        );
+        assert_eq!(c.side.on_top, [false, true, false], "the window menu's change is heard");
     }
 
     #[test]
@@ -211,10 +195,7 @@ mod tests {
         );
         let root = h.state.scene.children(h.state.scene.root());
         let at = |t| root.iter().position(|&n| n == NodeId::from(t));
-        assert!(
-            at(l.prompts) > at(l.on_top),
-            "prompts sit over on-top windows"
-        );
+        assert!(at(l.prompts) > at(l.on_top), "prompts sit over on-top windows");
     }
 
     #[test]
@@ -228,10 +209,7 @@ mod tests {
         let w = h.state.win(fake.id).unwrap();
         assert!(!w.consent);
         assert_eq!(h.state.scene.parent(w.tree), Some(h.state.layers.windows));
-        assert_eq!(
-            h.state.client_pid(fake.id),
-            Some(crate::mapfocus::TEST_PROMPT_PID)
-        );
+        assert_eq!(h.state.client_pid(fake.id), Some(crate::mapfocus::TEST_PROMPT_PID));
         assert_eq!(h.state.prompt_pid(fake.id), None, "no prompt rights");
         assert!(h.state.prompt_pid(app.id).is_some());
     }

@@ -40,10 +40,7 @@ mod tests {
     }
 
     fn shaded(v: Variant) -> bool {
-        matches!(
-            v,
-            Variant::Blue | Variant::Olive | Variant::Silver | Variant::Steel
-        )
+        matches!(v, Variant::Blue | Variant::Olive | Variant::Silver | Variant::Steel)
     }
 
     #[test]

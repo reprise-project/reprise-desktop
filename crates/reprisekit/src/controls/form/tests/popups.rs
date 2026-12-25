@@ -100,22 +100,12 @@ fn a_hosted_combo_list_draws_alone_as_in_the_form_and_is_hit_where_it_was_put() 
     f.host();
     let mut bare = Canvas::new(200, 120);
     draw(&mut bare, &t, &p, &f, false, PX);
-    assert_eq!(
-        bare.get(r.x + 5, r.y + 5),
-        0,
-        "the form leaves the list out"
-    );
+    assert_eq!(bare.get(r.x + 5, r.y + 5), 0, "the form leaves the list out");
     f.place(0, (300, 400));
     let row = (r.height - 2) / 3;
     f.click(at(&f, 310, 401 + row + row / 2));
-    let Control::Combo(c) = &f.items[0].control else {
-        unreachable!()
-    };
-    assert_eq!(
-        (c.selected, c.open),
-        (1, None),
-        "the second row, where it was put"
-    );
+    let Control::Combo(c) = &f.items[0].control else { unreachable!() };
+    assert_eq!((c.selected, c.open), (1, None), "the second row, where it was put");
 }
 
 #[test]
@@ -130,11 +120,8 @@ fn a_hosted_colour_popup_draws_alone_as_in_the_form_and_is_hit_where_it_was_put(
         let blue = Color::rgb(0, 0, 255);
         let palette = vec![red, blue, Color::rgb(0, 255, 0)];
         let button = Rect::new(10, 10, 75, 21);
-        let mut f = Form::new(vec![Item::new(
-            "c",
-            button,
-            Control::Color(ColorButton::new(red, palette)),
-        )]);
+        let mut f =
+            Form::new(vec![Item::new("c", button, Control::Color(ColorButton::new(red, palette)))]);
         assert!(f.spots().is_empty(), "nothing to show while closed");
         f.click(at(&f, 20, 15));
         let p = theme.paint();
@@ -153,26 +140,16 @@ fn a_hosted_colour_popup_draws_alone_as_in_the_form_and_is_hit_where_it_was_put(
         f.draw_level(0, &mut own, (-r.x, -r.y), &theme, &t);
         for y in 0..r.height {
             for x in 0..r.width {
-                assert_eq!(
-                    own.get(x, y),
-                    whole.get(r.x + x, r.y + y),
-                    "{look:?} ({x}, {y})"
-                );
+                assert_eq!(own.get(x, y), whole.get(r.x + x, r.y + y), "{look:?} ({x}, {y})");
             }
         }
         f.host();
         let mut bare = Canvas::new(200, 200);
         draw(&mut bare, &t, &p, &f, false, PX);
-        assert_eq!(
-            bare.get(r.x + 30, r.y + 30),
-            0,
-            "{look:?}: the form leaves the popup out"
-        );
+        assert_eq!(bare.get(r.x + 30, r.y + 30), 0, "{look:?}: the form leaves the popup out");
         f.place(0, (300, 400));
         f.click(at(&f, 300 + 5 + 23 + 9, 400 + 5 + 9));
-        let Control::Color(b) = &f.items[0].control else {
-            unreachable!()
-        };
+        let Control::Color(b) = &f.items[0].control else { unreachable!() };
         assert_eq!(
             (b.color, b.open),
             (blue, false),
@@ -189,9 +166,7 @@ fn the_wheel_scrolls_an_open_combo_list() {
     f.click(on);
     assert!(f.popup_open());
     assert_eq!(f.wheel(None, 2), Event::Redraw);
-    let Control::Combo(c) = &f.items[0].control else {
-        unreachable!()
-    };
+    let Control::Combo(c) = &f.items[0].control else { unreachable!() };
     assert_eq!((c.top, c.selected), (2, 0));
     assert_eq!(f.wheel(None, WHEEL_ROWS), Event::Redraw);
     assert_eq!(f.wheel(None, WHEEL_ROWS), Event::None, "at the bottom");
@@ -216,11 +191,7 @@ fn an_open_combo_highlight_follows_the_pointer() {
     let (x, y) = row(1);
     assert_eq!(f.motion(x, y, at(&f, x, y)), Event::Redraw);
     assert_eq!(open(&f), (Some(1), 0));
-    assert_eq!(
-        f.motion(x, y + 1, at(&f, x, y + 1)),
-        Event::None,
-        "same row"
-    );
+    assert_eq!(f.motion(x, y + 1, at(&f, x, y + 1)), Event::None, "same row");
     let (x, y) = row(2);
     f.motion(x, y, at(&f, x, y));
     assert_eq!(open(&f), (Some(1), 0), "the greyed row is passed over");
@@ -235,13 +206,7 @@ fn an_open_combo_highlight_follows_the_pointer() {
 fn only_a_row_picked_from_the_open_list_is_chosen() {
     let mut f = Form::new(vec![Item::combo("c", 10, 10, 120, &["a", "b", "c"], 3)]);
     f.focus_id("c");
-    let row = |r| {
-        Some(Hit {
-            item: 0,
-            part: Part::Combo(combo::Hit::Row(r)),
-            x: 20,
-        })
-    };
+    let row = |r| Some(Hit { item: 0, part: Part::Combo(combo::Hit::Row(r)), x: 20 });
     assert_eq!(f.key(Key::Down), Event::Changed("c"));
     assert_eq!(f.key(Key::End), Event::Changed("c"));
     assert_eq!(f.key(Key::Char('a')), Event::Changed("c"));
@@ -270,18 +235,10 @@ fn only_a_row_picked_from_the_open_list_is_chosen() {
 fn alt_o_in_an_open_colour_popup_presses_other() {
     let red = Color::rgb(255, 0, 0);
     let mut f = Form::new(vec![
-        Item::new(
-            "c",
-            Rect::new(10, 10, 75, 21),
-            Control::Color(ColorButton::new(red, vec![red])),
-        ),
+        Item::new("c", Rect::new(10, 10, 75, 21), Control::Color(ColorButton::new(red, vec![red]))),
         Item::button("open", Rect::new(120, 10, 75, 23), "&Open", true, false),
     ]);
-    assert_eq!(
-        f.key(Key::Access('o')),
-        Event::Pressed("open"),
-        "closed, Alt+O is the form's"
-    );
+    assert_eq!(f.key(Key::Access('o')), Event::Pressed("open"), "closed, Alt+O is the form's");
     for key in [Key::Access('O'), Key::Char('o')] {
         f.click(at(&f, 20, 15));
         assert!(f.popup_open());
@@ -303,11 +260,7 @@ fn a_press_off_an_open_list_only_closes_it() {
     for (x, y) in [(15, 45), (190, 190)] {
         f.click(at(&f, 70, 15));
         assert!(f.popup_open());
-        assert_eq!(
-            f.click(at(&f, x, y)),
-            Event::Redraw,
-            "({x}, {y}) closes the list"
-        );
+        assert_eq!(f.click(at(&f, x, y)), Event::Redraw, "({x}, {y}) closes the list");
         assert!(!f.popup_open());
         assert_eq!(f.release(), Event::None, "({x}, {y}) presses nothing");
         assert_eq!(checked(&f), Some(false));
@@ -332,11 +285,7 @@ fn an_open_list_alone_lights_under_the_pointer() {
     f.release();
     assert!(f.popup_open());
     f.motion(15, 45, at(&f, 15, 45));
-    assert_eq!(
-        f.lit(check, Light::Body),
-        Interaction::Idle,
-        "the check box stays cold"
-    );
+    assert_eq!(f.lit(check, Light::Body), Interaction::Idle, "the check box stays cold");
     f.motion(20, 155, at(&f, 20, 155));
     f.tip_tick();
     assert_eq!(f.label_tip(), None, "the cut label tips nothing");
@@ -353,11 +302,7 @@ fn an_open_list_alone_lights_under_the_pointer() {
 
     f.click(at(&f, 190, 190));
     f.motion(15, 45, at(&f, 15, 45));
-    assert_eq!(
-        f.lit(check, Light::Body),
-        Interaction::Hot,
-        "with the list closed"
-    );
+    assert_eq!(f.lit(check, Light::Body), Interaction::Hot, "with the list closed");
     f.motion(20, 155, at(&f, 20, 155));
     f.tip_tick();
     assert_eq!(f.label_tip().as_deref(), Some(LONG), "with the list closed");
@@ -404,8 +349,7 @@ fn an_open_form_combo_list_takes_its_longest_row_inside_the_canvas() {
             );
             let row = (list.height - 2) / 2;
             assert_eq!(
-                f.popup_hit(edge - 2, list.y + 1 + row + row / 2)
-                    .map(|h| h.part),
+                f.popup_hit(edge - 2, list.y + 1 + row + row / 2).map(|h| h.part),
                 Some(Part::Combo(combo::Hit::Row(1))),
                 "scale {s}: the long row is hit at its far end"
             );

@@ -17,9 +17,7 @@ pub const TIMEOUT: Duration = Duration::from_secs(2);
 
 /// `stem` is a desktop file id without `.desktop`; None when it is no bus name.
 pub fn bus_name(stem: &str) -> Option<String> {
-    zbus::names::WellKnownName::try_from(stem)
-        .ok()
-        .map(|n| n.to_string())
+    zbus::names::WellKnownName::try_from(stem).ok().map(|n| n.to_string())
 }
 
 /// The Desktop Entry spec's: `/` and the name, `.` as `/` and `-` as `_`.
@@ -103,16 +101,8 @@ async fn activate_under(
     let flags = MethodFlags::NO_AUTO_START;
     let call = async {
         match uris.is_empty() {
-            true => {
-                proxy
-                    .call_with_flags::<_, _, ()>("Activate", flags, &(data,))
-                    .await
-            }
-            false => {
-                proxy
-                    .call_with_flags::<_, _, ()>("Open", flags, &(uris, data))
-                    .await
-            }
+            true => proxy.call_with_flags::<_, _, ()>("Activate", flags, &(data,)).await,
+            false => proxy.call_with_flags::<_, _, ()>("Open", flags, &(uris, data)).await,
         }
     };
     match crate::within(timeout, call).await {
@@ -165,10 +155,7 @@ mod tests {
 
     #[test]
     fn a_desktop_id_is_its_bus_name_and_its_path_swaps_dots_and_dashes() {
-        assert_eq!(
-            bus_name("org.gnome.TextEditor").as_deref(),
-            Some("org.gnome.TextEditor")
-        );
+        assert_eq!(bus_name("org.gnome.TextEditor").as_deref(), Some("org.gnome.TextEditor"));
         assert_eq!(object_path("org.gnome.TextEditor"), "/org/gnome/TextEditor");
         assert_eq!(object_path("org.example.my-app_2"), "/org/example/my_app_2");
         for not_a_name in ["firefox", "org..x", "org.3d.app", "org.x y.z", ":1.2", ""] {
@@ -186,10 +173,7 @@ mod tests {
     }
 
     fn handoff(token: &str) -> Handoff {
-        Handoff {
-            token: Some(token.into()),
-            by_key: false,
-        }
+        Handoff { token: Some(token.into()), by_key: false }
     }
 
     /// Method, URIs, token and the name each call was sent to.
@@ -224,12 +208,7 @@ mod tests {
             #[zbus(connection)] conn: &Connection,
             data: HashMap<String, zbus::OwnedVariant>,
         ) -> zbus::fdo::Result<()> {
-            let call = (
-                "Activate".into(),
-                Vec::new(),
-                token_of(&data),
-                sent_to(&hdr),
-            );
+            let call = ("Activate".into(), Vec::new(), token_of(&data), sent_to(&hdr));
             self.calls.lock().unwrap().push(call);
             match self.answer {
                 Answer::Done => Ok(()),
@@ -266,10 +245,7 @@ mod tests {
 
     fn flatpak(app_id: &str) -> tempfile::TempDir {
         crate::peer::tests::proc_showing(&[
-            (
-                "root/.flatpak-info",
-                &format!("[Application]\nname={app_id}\n"),
-            ),
+            ("root/.flatpak-info", &format!("[Application]\nname={app_id}\n")),
             ("cgroup", &format!("{USER}/app-flatpak-{app_id}-42.scope\n")),
             ("status", "NSpid:\t4242\t2\n"),
         ])
@@ -288,15 +264,7 @@ mod tests {
         zbus::block_on(async {
             let app = connect(&bus.1).await;
             let calls = Calls::default();
-            serve(
-                &app,
-                path,
-                FakeApp {
-                    calls: calls.clone(),
-                    answer,
-                },
-            )
-            .await;
+            serve(&app, path, FakeApp { calls: calls.clone(), answer }).await;
             app.request_name(NAME).await.unwrap();
             let unique = app.unique_name().unwrap().to_string();
             body(connect(&bus.1).await, unique, calls).await;
@@ -305,66 +273,48 @@ mod tests {
 
     #[test]
     fn a_host_owner_gets_activate_or_open_with_the_token_on_its_unique_name() {
-        with_app(
-            "/org/example/my_app",
-            Answer::Done,
-            |conn, unique, calls| async move {
-                let proc = host();
-                let uris = ["file:///tmp/a.txt".to_string()];
-                for (uris, token) in [(&[][..], "t1"), (&uris[..], "t2")] {
-                    let got =
-                        activate_under(&conn, NAME, uris, &handoff(token), proc.path(), TIMEOUT)
-                            .await;
-                    assert_eq!(got, Outcome::Handed);
-                }
-                assert_eq!(
-                    *calls.lock().unwrap(),
-                    [
-                        ("Activate".into(), vec![], Some("t1".into()), unique.clone()),
-                        ("Open".into(), uris.to_vec(), Some("t2".into()), unique),
-                    ]
-                );
-            },
-        );
+        with_app("/org/example/my_app", Answer::Done, |conn, unique, calls| async move {
+            let proc = host();
+            let uris = ["file:///tmp/a.txt".to_string()];
+            for (uris, token) in [(&[][..], "t1"), (&uris[..], "t2")] {
+                let got =
+                    activate_under(&conn, NAME, uris, &handoff(token), proc.path(), TIMEOUT).await;
+                assert_eq!(got, Outcome::Handed);
+            }
+            assert_eq!(
+                *calls.lock().unwrap(),
+                [
+                    ("Activate".into(), vec![], Some("t1".into()), unique.clone()),
+                    ("Open".into(), uris.to_vec(), Some("t2".into()), unique),
+                ]
+            );
+        });
     }
 
     #[test]
     fn a_sandboxed_owner_of_another_app_gets_nothing() {
-        with_app(
-            "/org/example/my_app",
-            Answer::Done,
-            |conn, _, calls| async move {
-                let proc = flatpak("org.example.Squatter");
-                let got =
-                    activate_under(&conn, NAME, &[], &handoff("t"), proc.path(), TIMEOUT).await;
-                assert_eq!(got, Outcome::NotThere, "the caller starts it by Exec");
-                assert!(calls.lock().unwrap().is_empty());
-            },
-        );
+        with_app("/org/example/my_app", Answer::Done, |conn, _, calls| async move {
+            let proc = flatpak("org.example.Squatter");
+            let got = activate_under(&conn, NAME, &[], &handoff("t"), proc.path(), TIMEOUT).await;
+            assert_eq!(got, Outcome::NotThere, "the caller starts it by Exec");
+            assert!(calls.lock().unwrap().is_empty());
+        });
     }
 
     #[test]
     fn the_entrys_own_sandboxed_app_gets_activate_but_no_files() {
-        with_app(
-            "/org/example/my_app",
-            Answer::Done,
-            |conn, _, calls| async move {
-                let proc = flatpak(NAME);
-                let uris = ["file:///tmp/a.txt".to_string()];
-                let open =
-                    activate_under(&conn, NAME, &uris, &handoff("t1"), proc.path(), TIMEOUT).await;
-                assert_eq!(
-                    open,
-                    Outcome::NotThere,
-                    "files go by Exec and the document portal"
-                );
-                let plain =
-                    activate_under(&conn, NAME, &[], &handoff("t2"), proc.path(), TIMEOUT).await;
-                assert_eq!(plain, Outcome::Handed);
-                let methods: Vec<_> = calls.lock().unwrap().iter().map(|c| c.0.clone()).collect();
-                assert_eq!(methods, ["Activate"]);
-            },
-        );
+        with_app("/org/example/my_app", Answer::Done, |conn, _, calls| async move {
+            let proc = flatpak(NAME);
+            let uris = ["file:///tmp/a.txt".to_string()];
+            let open =
+                activate_under(&conn, NAME, &uris, &handoff("t1"), proc.path(), TIMEOUT).await;
+            assert_eq!(open, Outcome::NotThere, "files go by Exec and the document portal");
+            let plain =
+                activate_under(&conn, NAME, &[], &handoff("t2"), proc.path(), TIMEOUT).await;
+            assert_eq!(plain, Outcome::Handed);
+            let methods: Vec<_> = calls.lock().unwrap().iter().map(|c| c.0.clone()).collect();
+            assert_eq!(methods, ["Activate"]);
+        });
     }
 
     #[test]
@@ -388,47 +338,33 @@ mod tests {
 
     #[test]
     fn an_error_reply_of_the_app_counts_as_handed() {
-        with_app(
-            "/org/example/my_app",
-            Answer::Fails,
-            |conn, _, calls| async move {
-                let proc = host();
-                let got =
-                    activate_under(&conn, NAME, &[], &handoff("t"), proc.path(), TIMEOUT).await;
-                assert_eq!(got, Outcome::Handed, "the app saw it; Exec could act twice");
-                assert_eq!(calls.lock().unwrap().len(), 1);
-            },
-        );
+        with_app("/org/example/my_app", Answer::Fails, |conn, _, calls| async move {
+            let proc = host();
+            let got = activate_under(&conn, NAME, &[], &handoff("t"), proc.path(), TIMEOUT).await;
+            assert_eq!(got, Outcome::Handed, "the app saw it; Exec could act twice");
+            assert_eq!(calls.lock().unwrap().len(), 1);
+        });
     }
 
     #[test]
     fn no_answer_in_time_counts_as_handed() {
-        with_app(
-            "/org/example/my_app",
-            Answer::Never,
-            |conn, _, calls| async move {
-                let proc = host();
-                let short = Duration::from_millis(50);
-                let got = activate_under(&conn, NAME, &[], &handoff("t"), proc.path(), short).await;
-                assert_eq!(got, Outcome::Handed, "the app may still act on it");
-                crate::testbus::until("the app got the call", || !calls.lock().unwrap().is_empty());
-                assert_eq!(calls.lock().unwrap().len(), 1);
-            },
-        );
+        with_app("/org/example/my_app", Answer::Never, |conn, _, calls| async move {
+            let proc = host();
+            let short = Duration::from_millis(50);
+            let got = activate_under(&conn, NAME, &[], &handoff("t"), proc.path(), short).await;
+            assert_eq!(got, Outcome::Handed, "the app may still act on it");
+            crate::testbus::until("the app got the call", || !calls.lock().unwrap().is_empty());
+            assert_eq!(calls.lock().unwrap().len(), 1);
+        });
     }
 
     #[test]
     fn an_owner_leaving_without_an_answer_is_not_there() {
-        with_app(
-            "/org/example/my_app",
-            Answer::Leaves,
-            |conn, _, calls| async move {
-                let proc = host();
-                let got =
-                    activate_under(&conn, NAME, &[], &handoff("t"), proc.path(), TIMEOUT).await;
-                assert_eq!(got, Outcome::NotThere, "the caller starts it by Exec");
-                assert_eq!(calls.lock().unwrap().len(), 1);
-            },
-        );
+        with_app("/org/example/my_app", Answer::Leaves, |conn, _, calls| async move {
+            let proc = host();
+            let got = activate_under(&conn, NAME, &[], &handoff("t"), proc.path(), TIMEOUT).await;
+            assert_eq!(got, Outcome::NotThere, "the caller starts it by Exec");
+            assert_eq!(calls.lock().unwrap().len(), 1);
+        });
     }
 }

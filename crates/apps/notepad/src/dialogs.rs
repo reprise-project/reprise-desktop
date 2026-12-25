@@ -63,20 +63,12 @@ pub(crate) fn goto_form(value: &str) -> Form {
         Item::new(
             GOTO_OK,
             Rect::new(GOTO_OK_X, 56, widgets::BUTTON_W, widgets::BUTTON_H),
-            Control::Button {
-                label: reprisekit::kit_tr!("ok"),
-                enabled: true,
-                default: true,
-            },
+            Control::Button { label: reprisekit::kit_tr!("ok"), enabled: true, default: true },
         ),
         Item::new(
             GOTO_CANCEL,
             Rect::new(GOTO_CANCEL_X, 56, widgets::BUTTON_W, widgets::BUTTON_H),
-            Control::Button {
-                label: reprisekit::kit_tr!("cancel"),
-                enabled: true,
-                default: false,
-            },
+            Control::Button { label: reprisekit::kit_tr!("cancel"), enabled: true, default: false },
         ),
     ])
 }
@@ -111,13 +103,7 @@ impl Notepad {
             self.line_past_end();
             return false;
         }
-        self.edit.place(
-            multiedit::Pos {
-                line: n - 1,
-                col: 0,
-            },
-            false,
-        );
+        self.edit.place(multiedit::Pos { line: n - 1, col: 0 }, false);
         true
     }
 
@@ -159,11 +145,8 @@ impl Notepad {
                 Reply::redraw_all()
             }
             form::Event::Default | form::Event::Pressed(GOTO_OK) => {
-                let value = self
-                    .goto
-                    .as_ref()
-                    .map(|f| Notepad::field(f, GOTO_LINE))
-                    .unwrap_or_default();
+                let value =
+                    self.goto.as_ref().map(|f| Notepad::field(f, GOTO_LINE)).unwrap_or_default();
                 if self.go_to_line(&value) {
                     self.scroll_to_caret(ctx);
                     self.goto = None;

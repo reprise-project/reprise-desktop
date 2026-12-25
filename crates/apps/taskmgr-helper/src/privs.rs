@@ -128,20 +128,12 @@ const SECUREBITS: libc::c_ulong = 0b1110_1111;
 
 /// Two 32-bit words for `capset`, nothing inheritable.
 fn sets(kept: u64) -> [Data; 2] {
-    let word = |w: u64| Data {
-        effective: w as u32,
-        permitted: w as u32,
-        inheritable: 0,
-    };
+    let word = |w: u64| Data { effective: w as u32, permitted: w as u32, inheritable: 0 };
     [word(kept), word(kept >> 32)]
 }
 
 fn check(r: libc::c_long) -> io::Result<()> {
-    if r < 0 {
-        Err(io::Error::last_os_error())
-    } else {
-        Ok(())
-    }
+    if r < 0 { Err(io::Error::last_os_error()) } else { Ok(()) }
 }
 
 fn prctl(op: libc::c_int, a: libc::c_ulong, b: libc::c_ulong) -> io::Result<libc::c_long> {
@@ -152,19 +144,12 @@ fn prctl(op: libc::c_int, a: libc::c_ulong, b: libc::c_ulong) -> io::Result<libc
 
 /// Effective, permitted and inheritable, as masks.
 pub fn current() -> io::Result<[u64; 3]> {
-    let mut h = Header {
-        version: CAPABILITY_VERSION_3,
-        pid: 0,
-    };
+    let mut h = Header { version: CAPABILITY_VERSION_3, pid: 0 };
     let mut d = [Data::default(); 2];
     // SAFETY: capget writes two Data words for version 3, which `d` holds.
     check(unsafe { libc::syscall(libc::SYS_capget, &raw mut h, d.as_mut_ptr()) })?;
     let mask = |f: fn(&Data) -> u32| u64::from(f(&d[0])) | (u64::from(f(&d[1])) << 32);
-    Ok([
-        mask(|d| d.effective),
-        mask(|d| d.permitted),
-        mask(|d| d.inheritable),
-    ])
+    Ok([mask(|d| d.effective), mask(|d| d.permitted), mask(|d| d.inheritable)])
 }
 
 /// Also empties the inheritable and ambient sets, sets [`SECUREBITS`], and reads it all back.
@@ -182,15 +167,8 @@ pub fn drop_all_but(kept: u64) -> io::Result<()> {
         }
     }
     prctl(libc::PR_SET_SECUREBITS, SECUREBITS, 0)?;
-    prctl(
-        libc::PR_CAP_AMBIENT,
-        libc::PR_CAP_AMBIENT_CLEAR_ALL as libc::c_ulong,
-        0,
-    )?;
-    let mut h = Header {
-        version: CAPABILITY_VERSION_3,
-        pid: 0,
-    };
+    prctl(libc::PR_CAP_AMBIENT, libc::PR_CAP_AMBIENT_CLEAR_ALL as libc::c_ulong, 0)?;
+    let mut h = Header { version: CAPABILITY_VERSION_3, pid: 0 };
     let d = sets(kept);
     // SAFETY: capset reads two Data words for version 3, which `d` holds.
     check(unsafe { libc::syscall(libc::SYS_capset, &raw mut h, d.as_ptr()) })?;
@@ -216,10 +194,7 @@ pub fn lock_down() -> io::Result<()> {
 pub fn confined(status: &str, mode: Mode) -> bool {
     let kept = mode.kept();
     let field = |key: &str| {
-        status
-            .lines()
-            .find_map(|l| l.strip_prefix(key)?.strip_prefix(':'))
-            .map(str::trim)
+        status.lines().find_map(|l| l.strip_prefix(key)?.strip_prefix(':')).map(str::trim)
     };
     let caps = |key: &str| field(key).and_then(|v| u64::from_str_radix(v, 16).ok());
     [("CapEff", kept), ("CapPrm", kept), ("CapBnd", kept)]
@@ -288,16 +263,7 @@ mod tests {
             assert_eq!(parsed.mode(), Mode::End);
             assert_eq!(parsed.args(), args, "{args:?} reads back as written");
         }
-        let three = run(&[
-            "--end-process",
-            "KILL",
-            "812",
-            "4567",
-            "813",
-            "4568",
-            "900",
-            "0",
-        ]);
+        let three = run(&["--end-process", "KILL", "812", "4567", "813", "4568", "900", "0"]);
         let Some(Run::End(ends)) = three else {
             panic!("three targets");
         };
@@ -346,10 +312,7 @@ mod tests {
         let inspect = Mode::Inspect;
         assert!(confined(&status(ptrace, none, "1", "2"), inspect));
         assert!(!confined(&status(ptrace, none, "1", "2"), Mode::End));
-        assert!(!confined(
-            &status("000001ffffffffff", none, "1", "2"),
-            inspect
-        ));
+        assert!(!confined(&status("000001ffffffffff", none, "1", "2"), inspect));
         assert!(!confined(&status(ptrace, ptrace, "1", "2"), inspect));
         assert!(!confined(&status(ptrace, none, "0", "2"), inspect));
         assert!(!confined(&status(ptrace, none, "1", "0"), inspect));
@@ -363,14 +326,8 @@ mod tests {
     #[test]
     fn the_sets_split_a_mask_into_capsets_two_words_with_nothing_inheritable() {
         let [low, high] = sets((1 << 19) | (1 << 40));
-        assert_eq!(
-            (low.effective, low.permitted, low.inheritable),
-            (1 << 19, 1 << 19, 0)
-        );
-        assert_eq!(
-            (high.effective, high.permitted, high.inheritable),
-            (1 << 8, 1 << 8, 0)
-        );
+        assert_eq!((low.effective, low.permitted, low.inheritable), (1 << 19, 1 << 19, 0));
+        assert_eq!((high.effective, high.permitted, high.inheritable), (1 << 8, 1 << 8, 0));
     }
 
     #[test]

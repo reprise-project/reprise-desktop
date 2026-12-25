@@ -65,15 +65,8 @@ pub struct Barrier {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum CaptureEvent {
-    Activated {
-        activation_id: u32,
-        barrier_id: u32,
-        x: f64,
-        y: f64,
-    },
-    Deactivated {
-        activation_id: u32,
-    },
+    Activated { activation_id: u32, barrier_id: u32, x: f64, y: f64 },
+    Deactivated { activation_id: u32 },
     ZonesChanged,
 }
 
@@ -164,12 +157,7 @@ enum Cmd {
     ActiveWindow(u32, async_channel::Sender<Option<String>>),
     ExportX11(u32, u32, u32, async_channel::Sender<Option<String>>),
     DestroyPick(u32),
-    LockScreen(
-        u32,
-        Vec<u8>,
-        async_channel::Sender<LockEvent>,
-        Arc<AtomicBool>,
-    ),
+    LockScreen(u32, Vec<u8>, async_channel::Sender<LockEvent>, Arc<AtomicBool>),
     SetLayout(u32, Vec<u8>),
     SetClients(u32, String),
     DestroyLockScreen(u32),
@@ -272,12 +260,8 @@ impl CaptureHandle {
     /// A receiver on `fd` offered only the `devices` (keyboard and pointer bits) the session holds.
     pub fn connect_receiver(&self, fd: OwnedFd, devices: u32) -> EisHandle {
         let id = self.link.alloc();
-        self.link
-            .send(Cmd::ConnectReceiver(self.id, fd, id, devices));
-        EisHandle {
-            link: self.link.clone(),
-            id,
-        }
+        self.link.send(Cmd::ConnectReceiver(self.id, fd, id, devices));
+        EisHandle { link: self.link.clone(), id }
     }
 
     pub fn set_barriers(&self, b: &[Barrier]) {
@@ -294,8 +278,7 @@ impl CaptureHandle {
 
     /// None ends whatever is active: the frontend may call Release with no activation_id.
     pub fn release(&self, activation_id: Option<u32>, pos: Option<(f64, f64)>) {
-        self.link
-            .send(Cmd::Release(self.id, activation_id.unwrap_or(0), pos));
+        self.link.send(Cmd::Release(self.id, activation_id.unwrap_or(0), pos));
     }
 
     pub fn events(&self) -> async_channel::Receiver<CaptureEvent> {
@@ -416,8 +399,7 @@ impl LockScreenHandle {
     }
 
     pub fn set_layout(&self, layout: &[Monitor]) {
-        self.link
-            .send(Cmd::SetLayout(self.id, layout_bytes(layout)));
+        self.link.send(Cmd::SetLayout(self.id, layout_bytes(layout)));
     }
 
     /// Name the clients' IP addresses for the console's lock; nothing before v16.
@@ -495,9 +477,8 @@ impl Link {
         let (globals, mut queue) =
             registry_queue_init::<State>(&conn).map_err(|e| format!("registry: {e}"))?;
         let qh = queue.handle();
-        let input: RepriseInputV1 = globals
-            .bind(&qh, 2..=18, ())
-            .map_err(|e| format!("reprise_input_v1: {e}"))?;
+        let input: RepriseInputV1 =
+            globals.bind(&qh, 2..=18, ()).map_err(|e| format!("reprise_input_v1: {e}"))?;
         let shortcuts = input.version() >= 3;
         let keys = input.version() >= 4;
         let pointer = input.version() >= 12;
@@ -508,13 +489,10 @@ impl Link {
         let lock_clients = input.version() >= 16;
         let tells_stops = input.version() >= 17;
         let prompts = input.version() >= 18;
-        let xdg: ZxdgOutputManagerV1 = globals
-            .bind(&qh, 3..=3, ())
-            .map_err(|e| format!("xdg_output: {e}"))?;
-        let data_control = (globals
-            .bind::<ExtDataControlManagerV1, _, _>(&qh, 1..=1, ())
-            .ok())
-        .zip(globals.bind::<WlSeat, _, _>(&qh, 1..=1, ()).ok());
+        let xdg: ZxdgOutputManagerV1 =
+            globals.bind(&qh, 3..=3, ()).map_err(|e| format!("xdg_output: {e}"))?;
+        let data_control = (globals.bind::<ExtDataControlManagerV1, _, _>(&qh, 1..=1, ()).ok())
+            .zip(globals.bind::<WlSeat, _, _>(&qh, 1..=1, ()).ok());
         let clipboard = data_control.is_some();
         let shared = Arc::new(Mutex::new(Shared {
             zones: Vec::new(),
@@ -567,9 +545,7 @@ impl Link {
         {
             state.bind_output(&qh, g.name, g.version.min(4));
         }
-        queue
-            .roundtrip(&mut state)
-            .map_err(|e| format!("roundtrip: {e}"))?;
+        queue.roundtrip(&mut state).map_err(|e| format!("roundtrip: {e}"))?;
         state.publish_zones();
         let (tx, rx) = channel::<Cmd>();
         let (r, w) = wake_pair().map_err(|e| format!("wake socket: {e}"))?;
@@ -678,27 +654,18 @@ impl Link {
     pub fn connect_sender(&self, fd: OwnedFd, devices: u32, owner: Owner) -> EisHandle {
         let id = self.alloc();
         self.send(Cmd::ConnectSender(fd, id, devices, owner));
-        EisHandle {
-            link: self.clone(),
-            id,
-        }
+        EisHandle { link: self.clone(), id }
     }
 
     /// A capture object, or None while `MAX_CAPTURES` are live.
     pub fn create_capture(&self) -> Option<CaptureHandle> {
         self.live_captures
-            .try_update(Ordering::SeqCst, Ordering::SeqCst, |n| {
-                (n < MAX_CAPTURES).then_some(n + 1)
-            })
+            .try_update(Ordering::SeqCst, Ordering::SeqCst, |n| (n < MAX_CAPTURES).then_some(n + 1))
             .ok()?;
         let id = self.alloc();
         let (tx, rx) = async_channel::unbounded();
         self.send(Cmd::CreateCapture(id, tx));
-        Some(CaptureHandle {
-            link: self.clone(),
-            id,
-            events: rx,
-        })
+        Some(CaptureHandle { link: self.clone(), id, events: rx })
     }
 
     pub fn has_shortcuts(&self) -> bool {
@@ -716,11 +683,7 @@ impl Link {
         let id = self.alloc();
         let (tx, rx) = async_channel::unbounded();
         self.send(Cmd::CreateShortcuts(id, app_id.to_string(), tx));
-        Some(ShortcutsHandle {
-            link: self.clone(),
-            id,
-            events: rx,
-        })
+        Some(ShortcutsHandle { link: self.clone(), id, events: rx })
     }
 
     /// Whether keys objects drive the pointer.
@@ -734,10 +697,7 @@ impl Link {
         }
         let id = self.alloc();
         self.send(Cmd::CreateKeys(id, owner));
-        Some(KeysHandle {
-            link: self.clone(),
-            id,
-        })
+        Some(KeysHandle { link: self.clone(), id })
     }
 
     /// Whether a session can be let answer permission prompts.
@@ -757,10 +717,7 @@ impl Link {
         self.prompts.then(|| {
             let id = self.alloc();
             self.send(Cmd::DescribePrompt(id, pid, asks));
-            PromptHandle {
-                link: self.clone(),
-                id,
-            }
+            PromptHandle { link: self.clone(), id }
         })
     }
 
@@ -797,11 +754,7 @@ impl Link {
         let id = self.alloc();
         let (tx, rx) = async_channel::bounded(1);
         self.send(cmd(id, tx));
-        PickHandle {
-            link: self.clone(),
-            id,
-            answer: rx,
-        }
+        PickHandle { link: self.clone(), id, answer: rx }
     }
 
     /// Ask for lock mode with `layout`; None before v9.
@@ -813,12 +766,7 @@ impl Link {
         let (tx, rx) = async_channel::unbounded();
         let ended = Arc::new(AtomicBool::new(false));
         self.send(Cmd::LockScreen(id, layout_bytes(layout), tx, ended.clone()));
-        Some(LockScreenHandle {
-            link: self.clone(),
-            id,
-            events: rx,
-            ended,
-        })
+        Some(LockScreenHandle { link: self.clone(), id, events: rx, ended })
     }
 
     pub fn has_clipboard(&self) -> bool {
@@ -833,11 +781,7 @@ impl Link {
         let id = self.alloc();
         let (tx, rx) = async_channel::bounded(CLIP_EVENTS);
         self.send(Cmd::CreateClipboard(id, tx));
-        Some(ClipboardHandle {
-            link: self.clone(),
-            id,
-            events: rx,
-        })
+        Some(ClipboardHandle { link: self.clone(), id, events: rx })
     }
 
     fn alloc(&self) -> u32 {
@@ -907,26 +851,12 @@ impl State {
     fn bind_output(&mut self, qh: &QueueHandle<State>, name: u32, version: u32) {
         let out: wl_output::WlOutput = self.registry.bind(name, version, qh, name);
         let xo = self.xdg.get_xdg_output(&out, qh, name);
-        self.outputs.push((
-            out,
-            xo,
-            Zone {
-                width: 0,
-                height: 0,
-                x: 0,
-                y: 0,
-            },
-            false,
-        ));
+        self.outputs.push((out, xo, Zone { width: 0, height: 0, x: 0, y: 0 }, false));
     }
 
     fn publish_zones(&mut self) {
-        let zones: Vec<Zone> = self
-            .outputs
-            .iter()
-            .filter(|o| o.3 && o.2.width > 0)
-            .map(|o| o.2.clone())
-            .collect();
+        let zones: Vec<Zone> =
+            self.outputs.iter().filter(|o| o.3 && o.2.width > 0).map(|o| o.2.clone()).collect();
         let mut s = self.shared.lock().unwrap();
         if s.zones != zones {
             s.zones = zones;
@@ -944,8 +874,7 @@ impl State {
                 let v = self.input.version();
                 let c = match owner {
                     Owner::App(app) if v >= 10 => {
-                        self.input
-                            .connect_app_sender(fd.as_fd(), devices, app, qh, ())
+                        self.input.connect_app_sender(fd.as_fd(), devices, app, qh, ())
                     }
                     Owner::Server if v >= 7 => (self.input).connect_eis(
                         fd.as_fd(),
@@ -1109,12 +1038,7 @@ impl State {
             Cmd::LockScreen(id, layout, events, ended) => {
                 let object = self.input.lock_screen(qh, id);
                 object.set_layout(layout);
-                let lock = LockScreen {
-                    object,
-                    screens: Vec::new(),
-                    events,
-                    ended,
-                };
+                let lock = LockScreen { object, screens: Vec::new(), events, ended };
                 self.locks.insert(id, lock);
             }
             Cmd::SetLayout(id, layout) => {
@@ -1136,13 +1060,8 @@ impl State {
             Cmd::CreateClipboard(id, events) => {
                 if let Some((manager, seat)) = &self.data_control {
                     let device = manager.get_data_device(seat, qh, id);
-                    let clip = Clip {
-                        device,
-                        offer: None,
-                        source: None,
-                        echoes: VecDeque::new(),
-                        events,
-                    };
+                    let clip =
+                        Clip { device, offer: None, source: None, echoes: VecDeque::new(), events };
                     self.clips.insert(id, clip);
                 }
             }
@@ -1223,10 +1142,8 @@ fn offered(offer: &ExtDataControlOfferV1) -> Vec<String> {
         return Vec::new();
     };
     let mimes = mimes.lock().unwrap();
-    let mut offered: Vec<String> = (mimes.iter())
-        .filter(|m| !crate::clipboard::reprise_mark(m))
-        .cloned()
-        .collect();
+    let mut offered: Vec<String> =
+        (mimes.iter()).filter(|m| !crate::clipboard::reprise_mark(m)).cloned().collect();
     offered.sort();
     offered
 }
@@ -1271,22 +1188,14 @@ fn send_pointer(k: &RepriseKeysV1, input: Pointer) {
         Pointer::Button(button, pressed) => k.pointer_button(button, key_state(pressed)),
         Pointer::Axis(dx, dy) => k.pointer_axis(dx, dy),
         Pointer::Wheel { vertical, steps } => {
-            let axis = if vertical {
-                Axis::Vertical
-            } else {
-                Axis::Horizontal
-            };
+            let axis = if vertical { Axis::Vertical } else { Axis::Horizontal };
             k.pointer_axis_discrete(axis, steps);
         }
     }
 }
 
 fn key_state(pressed: bool) -> KeyState {
-    if pressed {
-        KeyState::Pressed
-    } else {
-        KeyState::Released
-    }
+    if pressed { KeyState::Pressed } else { KeyState::Released }
 }
 
 fn run(
@@ -1329,18 +1238,10 @@ fn run(
         let mut fds = [
             libc::pollfd {
                 fd: guard.connection_fd().as_raw_fd(),
-                events: if unflushed {
-                    libc::POLLIN | libc::POLLOUT
-                } else {
-                    libc::POLLIN
-                },
+                events: if unflushed { libc::POLLIN | libc::POLLOUT } else { libc::POLLIN },
                 revents: 0,
             },
-            libc::pollfd {
-                fd: wake.as_raw_fd(),
-                events: libc::POLLIN,
-                revents: 0,
-            },
+            libc::pollfd { fd: wake.as_raw_fd(), events: libc::POLLIN, revents: 0 },
         ];
         // SAFETY: `fds` holds the two pollfds the count names, and both fds stay open for the call: the
         // guard holds the connection's, `wake` is owned here.
@@ -1489,10 +1390,7 @@ impl Dispatch<ExtDataControlSourceV1, u32> for State {
         match event {
             ext_data_control_source_v1::Event::Send { mime_type, fd } => {
                 if let Some(c) = clip.filter(|c| c.source.as_ref() == Some(source)) {
-                    let paste = ClipEvent::Paste {
-                        mime: mime_type,
-                        sink: fd,
-                    };
+                    let paste = ClipEvent::Paste { mime: mime_type, sink: fd };
                     let _ = c.events.try_send(paste);
                 }
             }
@@ -1517,18 +1415,13 @@ impl Dispatch<wl_registry::WlRegistry, GlobalListContents> for State {
         qh: &QueueHandle<Self>,
     ) {
         match ev {
-            wl_registry::Event::Global {
-                name,
-                interface,
-                version,
-            } if interface == wl_output::WlOutput::interface().name => {
+            wl_registry::Event::Global { name, interface, version }
+                if interface == wl_output::WlOutput::interface().name =>
+            {
                 state.bind_output(qh, name, version.min(4));
             }
             wl_registry::Event::GlobalRemove { name } => {
-                if let Some(i) = state
-                    .outputs
-                    .iter()
-                    .position(|o| o.0.data::<u32>() == Some(&name))
+                if let Some(i) = state.outputs.iter().position(|o| o.0.data::<u32>() == Some(&name))
                 {
                     let (o, xo, _, _) = state.outputs.remove(i);
                     xo.destroy();
@@ -1600,17 +1493,9 @@ impl Dispatch<RepriseInputCaptureV1, u32> for State {
             return;
         };
         let e = match ev {
-            reprise_input_capture_v1::Event::Activated {
-                activation_id,
-                barrier_id,
-                x,
-                y,
-            } => CaptureEvent::Activated {
-                activation_id,
-                barrier_id,
-                x,
-                y,
-            },
+            reprise_input_capture_v1::Event::Activated { activation_id, barrier_id, x, y } => {
+                CaptureEvent::Activated { activation_id, barrier_id, x, y }
+            }
             reprise_input_capture_v1::Event::Deactivated { activation_id } => {
                 CaptureEvent::Deactivated { activation_id }
             }
@@ -1652,12 +1537,9 @@ impl Dispatch<RepriseAreaPickV1, u32> for State {
             return;
         };
         let _ = tx.try_send(match ev {
-            reprise_area_pick_v1::Event::Picked {
-                x,
-                y,
-                width,
-                height,
-            } => Some(Rect::new(x, y, width, height)),
+            reprise_area_pick_v1::Event::Picked { x, y, width, height } => {
+                Some(Rect::new(x, y, width, height))
+            }
             reprise_area_pick_v1::Event::Cancelled => None,
         });
     }
@@ -1764,15 +1646,11 @@ impl Dispatch<RepriseShortcutsV1, u32> for State {
             return;
         };
         let e = match ev {
-            reprise_shortcuts_v1::Event::Activated { id, time_msec } => ShortcutEvent::Activated {
-                id,
-                time: time_msec,
-            },
+            reprise_shortcuts_v1::Event::Activated { id, time_msec } => {
+                ShortcutEvent::Activated { id, time: time_msec }
+            }
             reprise_shortcuts_v1::Event::Deactivated { id, time_msec } => {
-                ShortcutEvent::Deactivated {
-                    id,
-                    time: time_msec,
-                }
+                ShortcutEvent::Deactivated { id, time: time_msec }
             }
             reprise_shortcuts_v1::Event::Changed => ShortcutEvent::Changed,
         };
@@ -1847,10 +1725,7 @@ pub(crate) mod tests {
     ) -> Bound {
         let mut answered = 0;
         let mut registry = 0;
-        let mut bound = Bound {
-            input: 0,
-            data_control: 0,
-        };
+        let mut bound = Bound { input: 0, data_control: 0 };
         while answered < syncs {
             let (object, opcode, body) = request(sock).unwrap();
             let new_id = || u32::from_ne_bytes(body[..4].try_into().unwrap());
@@ -1922,15 +1797,9 @@ pub(crate) mod tests {
     #[test]
     fn only_a_v4_compositor_gets_keys_objects() {
         let (link, _hang_up, _fake) = start_with_fake(3);
-        assert!(
-            link.create_keys(Owner::Server).is_none(),
-            "a v3 global has no create_keys"
-        );
+        assert!(link.create_keys(Owner::Server).is_none(), "a v3 global has no create_keys");
         let (link, _hang_up, _fake) = start_with_fake(4);
-        assert!(
-            link.create_keys(Owner::Server).is_some(),
-            "a v4 global has create_keys"
-        );
+        assert!(link.create_keys(Owner::Server).is_some(), "a v4 global has create_keys");
     }
 
     #[test]
@@ -1957,20 +1826,11 @@ pub(crate) mod tests {
     fn the_link_keeps_no_more_capture_objects_than_the_compositor_takes() {
         let (link, _hang_up, _fake) = start_with_fake(2);
         let mut held: Vec<CaptureHandle> = (0..MAX_CAPTURES)
-            .map(|i| {
-                link.create_capture()
-                    .unwrap_or_else(|| panic!("capture {i} is made"))
-            })
+            .map(|i| link.create_capture().unwrap_or_else(|| panic!("capture {i} is made")))
             .collect();
-        assert!(
-            link.create_capture().is_none(),
-            "one past {MAX_CAPTURES} is refused"
-        );
+        assert!(link.create_capture().is_none(), "one past {MAX_CAPTURES} is refused");
         held.pop();
-        assert!(
-            link.create_capture().is_some(),
-            "a dropped capture frees its place"
-        );
+        assert!(link.create_capture().is_some(), "a dropped capture frees its place");
     }
 
     #[test]
@@ -1978,9 +1838,7 @@ pub(crate) mod tests {
         let (ours, mut theirs) = UnixStream::pair().unwrap();
         let compositor = std::thread::spawn(move || {
             let input = fake_compositor(&mut theirs, 2, 3);
-            theirs
-                .set_read_timeout(Some(Duration::from_secs(5)))
-                .unwrap();
+            theirs.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
             let (shortcuts, app_id) = loop {
                 let (object, opcode, body) = request(&mut theirs).unwrap();
                 if (object, opcode) == (input, 3) {
@@ -2013,24 +1871,15 @@ pub(crate) mod tests {
         assert_eq!(
             got,
             [
-                ShortcutEvent::Activated {
-                    id: "toggle".into(),
-                    time: 10
-                },
-                ShortcutEvent::Deactivated {
-                    id: "toggle".into(),
-                    time: 20
-                },
+                ShortcutEvent::Activated { id: "toggle".into(), time: 10 },
+                ShortcutEvent::Deactivated { id: "toggle".into(), time: 20 },
                 ShortcutEvent::Changed,
             ],
             "the press, the release and the config change arrive in order"
         );
         drop(handle);
         let (app_id, destroyed) = compositor.join().unwrap();
-        assert_eq!(
-            app_id, "org.example.Player",
-            "create_shortcuts carries the app id"
-        );
+        assert_eq!(app_id, "org.example.Player", "create_shortcuts carries the app id");
         assert!(destroyed, "dropping the handle destroys the object");
     }
 
@@ -2039,9 +1888,7 @@ pub(crate) mod tests {
         let (ours, mut theirs) = UnixStream::pair().unwrap();
         let compositor = std::thread::spawn(move || {
             let input = fake_compositor(&mut theirs, 2, 6);
-            theirs
-                .set_read_timeout(Some(Duration::from_secs(5)))
-                .unwrap();
+            theirs.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
             let pick = loop {
                 let (object, opcode, body) = request(&mut theirs).unwrap();
                 if (object, opcode) == (input, 6) {
@@ -2056,15 +1903,9 @@ pub(crate) mod tests {
         let handle = link.pick_color("").unwrap();
         assert_eq!(zbus::block_on(handle.answer()), Some(0x0080_00ff));
         drop(handle);
-        assert!(
-            compositor.join().unwrap(),
-            "dropping the handle destroys the object"
-        );
+        assert!(compositor.join().unwrap(), "dropping the handle destroys the object");
         let (link, _hang_up, _fake) = start_with_fake(5);
-        assert!(
-            link.pick_color("").is_none(),
-            "a v5 global has no pick_color"
-        );
+        assert!(link.pick_color("").is_none(), "a v5 global has no pick_color");
     }
 
     /// A v13 compositor that answers the first `pick_area` with `area` (cancelled when None) and
@@ -2077,9 +1918,7 @@ pub(crate) mod tests {
     ) -> std::thread::JoinHandle<(String, bool)> {
         std::thread::spawn(move || {
             let input = fake_compositor(&mut theirs, 2, 13);
-            theirs
-                .set_read_timeout(Some(Duration::from_secs(5)))
-                .unwrap();
+            theirs.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
             let (mut app, mut objects, mut destroyed) = (String::new(), Vec::new(), Vec::new());
             while objects.len() < 2 {
                 let (object, opcode, body) = request(&mut theirs).unwrap();
@@ -2141,9 +1980,7 @@ pub(crate) mod tests {
             let mut body = Vec::new();
             put_string(&mut body, window);
             send(&mut theirs, query, 0, &body);
-            theirs
-                .set_read_timeout(Some(Duration::from_secs(5)))
-                .unwrap();
+            theirs.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
             loop {
                 match request(&mut theirs) {
                     Ok((o, 0, _)) if o == query => return true,
@@ -2160,10 +1997,7 @@ pub(crate) mod tests {
         let compositor = fake_answers(theirs, Some([10, 20, 300, 200]), "w7");
         let link = link_on(ours);
         let area = link.pick_area("Paint", "").unwrap();
-        assert_eq!(
-            zbus::block_on(area.answer()),
-            Some(Rect::new(10, 20, 300, 200))
-        );
+        assert_eq!(zbus::block_on(area.answer()), Some(Rect::new(10, 20, 300, 200)));
         let window = link.active_window().unwrap();
         assert_eq!(zbus::block_on(window.answer()).as_deref(), Some("w7"));
         drop((area, window));
@@ -2184,10 +2018,7 @@ pub(crate) mod tests {
         drop((area, window));
         compositor.join().unwrap();
         let (link, _hang_up, _fake) = start_with_fake(12);
-        assert!(
-            link.pick_area("Paint", "").is_none(),
-            "a v12 global has no pick_area"
-        );
+        assert!(link.pick_area("Paint", "").is_none(), "a v12 global has no pick_area");
         assert!(link.active_window().is_none(), "nor active_window");
     }
 
@@ -2199,9 +2030,7 @@ pub(crate) mod tests {
     ) -> std::thread::JoinHandle<Vec<u32>> {
         std::thread::spawn(move || {
             let input = fake_compositor(&mut theirs, 2, 14);
-            theirs
-                .set_read_timeout(Some(Duration::from_secs(5)))
-                .unwrap();
+            theirs.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
             let mut windows = Vec::new();
             while let Ok((object, opcode, body)) = request(&mut theirs) {
                 if (object, opcode) == (input, 14) {
@@ -2224,9 +2053,7 @@ pub(crate) mod tests {
     ) -> std::thread::JoinHandle<(u32, u32, bool)> {
         std::thread::spawn(move || {
             let input = fake_compositor(&mut theirs, 2, 14);
-            theirs
-                .set_read_timeout(Some(Duration::from_secs(5)))
-                .unwrap();
+            theirs.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
             let (export, window, pid) = loop {
                 let (object, opcode, body) = request(&mut theirs).unwrap();
                 if (object, opcode) == (input, 14) {
@@ -2258,10 +2085,7 @@ pub(crate) mod tests {
             "dropping the handle destroys the export"
         );
         let (link, _hang_up, _fake) = start_with_fake(13);
-        assert!(
-            link.export_x11(1, 1).is_none(),
-            "a v13 global exports no X11 window"
-        );
+        assert!(link.export_x11(1, 1).is_none(), "a v13 global exports no X11 window");
     }
 
     #[test]
@@ -2307,9 +2131,7 @@ pub(crate) mod tests {
         let (ours, mut theirs) = UnixStream::pair().unwrap();
         let compositor = std::thread::spawn(move || {
             let input = fake_compositor(&mut theirs, 2, version);
-            theirs
-                .set_read_timeout(Some(Duration::from_secs(5)))
-                .unwrap();
+            theirs.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
             let mut seen = Vec::new();
             loop {
                 let (object, opcode, body) = request(&mut theirs).unwrap();
@@ -2340,9 +2162,7 @@ pub(crate) mod tests {
         let (ours, mut theirs) = UnixStream::pair().unwrap();
         let compositor = std::thread::spawn(move || {
             let input = fake_compositor(&mut theirs, 2, version);
-            theirs
-                .set_read_timeout(Some(Duration::from_secs(5)))
-                .unwrap();
+            theirs.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
             let (mut keys, mut seen) = (None, Vec::new());
             loop {
                 let (object, opcode, body) = request(&mut theirs).unwrap();
@@ -2371,10 +2191,7 @@ pub(crate) mod tests {
             let keys = keys.unwrap();
             keys.pointer(Pointer::Motion(1.5, -2.0));
             keys.pointer(Pointer::Button(0x110, true));
-            keys.pointer(Pointer::Wheel {
-                vertical: true,
-                steps: -1,
-            });
+            keys.pointer(Pointer::Wheel { vertical: true, steps: -1 });
         };
         let words = |ws: &[i32]| ws.iter().flat_map(|w| w.to_ne_bytes()).collect::<Vec<u8>>();
         let seen = keys_requests(12, drive);
@@ -2387,11 +2204,7 @@ pub(crate) mod tests {
                 (2, Vec::new()),
             ]
         );
-        assert_eq!(
-            keys_requests(11, drive),
-            [(2, Vec::new())],
-            "v11 hears no pointer"
-        );
+        assert_eq!(keys_requests(11, drive), [(2, Vec::new())], "v11 hears no pointer");
     }
 
     #[test]
@@ -2416,11 +2229,7 @@ pub(crate) mod tests {
         let named = Some("org.example.Remote".to_string());
         assert_eq!(
             seen,
-            [
-                (CREATE_KEYS, None),
-                (CONNECT_APP_SENDER, named.clone()),
-                (CREATE_APP_KEYS, named)
-            ]
+            [(CREATE_KEYS, None), (CONNECT_APP_SENDER, named.clone()), (CREATE_APP_KEYS, named)]
         );
         let seen = named_requests(9, CREATE_KEYS, at, |link| {
             let (fd, _peer) = UnixStream::pair().unwrap();
@@ -2445,9 +2254,7 @@ pub(crate) mod tests {
             let (ours, mut theirs) = UnixStream::pair().unwrap();
             let compositor = std::thread::spawn(move || {
                 let input = fake_compositor(&mut theirs, 2, version);
-                theirs
-                    .set_read_timeout(Some(Duration::from_secs(5)))
-                    .unwrap();
+                theirs.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
                 loop {
                     let (object, opcode, body) = request(&mut theirs).unwrap();
                     if (object, opcode) == (input, 0) {
@@ -2468,16 +2275,11 @@ pub(crate) mod tests {
 
     #[test]
     fn a_receiver_is_offered_only_the_devices_its_session_holds() {
-        for devices in [
-            Device::Pointer as u32,
-            Device::Keyboard as u32 | Device::Pointer as u32,
-        ] {
+        for devices in [Device::Pointer as u32, Device::Keyboard as u32 | Device::Pointer as u32] {
             let (ours, mut theirs) = UnixStream::pair().unwrap();
             let compositor = std::thread::spawn(move || {
                 let input = fake_compositor(&mut theirs, 2, 10);
-                theirs
-                    .set_read_timeout(Some(Duration::from_secs(5)))
-                    .unwrap();
+                theirs.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
                 loop {
                     let (object, opcode, body) = request(&mut theirs).unwrap();
                     if (object, opcode) == (input, 0) {
@@ -2500,9 +2302,7 @@ pub(crate) mod tests {
         let (ours, mut theirs) = UnixStream::pair().unwrap();
         let compositor = std::thread::spawn(move || {
             let input = fake_compositor(&mut theirs, 2, 2);
-            theirs
-                .set_read_timeout(Some(Duration::from_secs(5)))
-                .unwrap();
+            theirs.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
             // The capture made after the shortcuts object marks the end of what the link sent for it.
             let mut sent_shortcuts = false;
             loop {
@@ -2520,10 +2320,7 @@ pub(crate) mod tests {
         let capture = link.create_capture().unwrap();
         let (sent_shortcuts, _theirs) = compositor.join().unwrap();
         assert!(!sent_shortcuts, "a v2 compositor gets no create_shortcuts");
-        assert!(
-            handle.events().is_closed(),
-            "the handle's events end on a v2 compositor"
-        );
+        assert!(handle.events().is_closed(), "the handle's events end on a v2 compositor");
         let link = Some(link);
         assert!(live(&link).is_some(), "the link is still live");
         drop((handle, capture));
@@ -2567,9 +2364,7 @@ pub(crate) mod tests {
         let compositor = std::thread::spawn(move || {
             fake_compositor(&mut theirs, 2, 4);
             drain_rx.recv().unwrap();
-            theirs
-                .set_read_timeout(Some(Duration::from_secs(2)))
-                .unwrap();
+            theirs.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
             let mut received = 0;
             while received < REQUESTS && request(&mut theirs).is_ok() {
                 received += 1;
@@ -2602,17 +2397,13 @@ pub(crate) mod tests {
         let (manager_tx, manager) = channel();
         let (heard, hear) = channel();
         std::thread::spawn(move || {
-            manager_tx
-                .send(fake_compositor_with(&mut theirs, 2, 4, true).data_control)
-                .unwrap();
+            manager_tx.send(fake_compositor_with(&mut theirs, 2, 4, true).data_control).unwrap();
             while let Ok(r) = request(&mut theirs) {
                 let _ = heard.send(r);
             }
         });
         let link = link_on(ours);
-        let clip = link
-            .create_clipboard()
-            .expect("the compositor offers data control");
+        let clip = link.create_clipboard().expect("the compositor offers data control");
         let manager = manager.recv().unwrap();
         let device = loop {
             let (object, opcode, body) = hear.recv_timeout(Duration::from_secs(5)).unwrap();
@@ -2640,10 +2431,7 @@ pub(crate) mod tests {
         };
 
         let secret = copied(SECRET, &["text/plain", "x-kde-passwordManagerHint"]);
-        assert!(
-            secret.is_empty(),
-            "a password manager's copy shows no types"
-        );
+        assert!(secret.is_empty(), "a password manager's copy shows no types");
         let mut unread = receive("text/plain");
         let shown = copied(COPY, &["text/plain", "application/x-reprise-sandboxed"]);
         assert_eq!(shown, ["text/plain"]);

@@ -185,17 +185,12 @@ impl SettingsApp {
         let scale = ctx.icons.scale();
         if self.click_test.due(px, scale) {
             let page = &mut self.sheet.pages[Page::Mouse.index()];
-            self.click_test
-                .show(page, px, scale, |name| ctx.icons.get(name, px));
+            self.click_test.show(page, px, scale, |name| ctx.icons.get(name, px));
         }
         let mut get = |name: &str| ctx.icons.get(name, grouplist::icon_px(u));
         if let Some(c) = self.chooser.as_mut().filter(|c| c.icons_due) {
             c.row_icons =
-                c.ow.list
-                    .rows
-                    .iter()
-                    .map(|r| openwith::icon_name(r).and_then(&mut get))
-                    .collect();
+                c.ow.list.rows.iter().map(|r| openwith::icon_name(r).and_then(&mut get)).collect();
             c.icon = ctx.icons.get(openwith::ICON, 32);
             c.icons_due = false;
         }
@@ -266,11 +261,7 @@ impl SettingsApp {
         let done = match id {
             quickpage::REMOVE => {
                 self.quick.remove(i);
-                pick = self
-                    .quick
-                    .get(i)
-                    .or(self.quick.last())
-                    .map(|l| l.file.clone());
+                pick = self.quick.get(i).or(self.quick.last()).map(|l| l.file.clone());
                 quickpage::remove(&dir, &file).and_then(|()| quickpage::store(&dir, &self.quick))
             }
             quickpage::UP if i > 0 => {

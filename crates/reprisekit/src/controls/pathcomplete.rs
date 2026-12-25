@@ -162,20 +162,11 @@ impl PathComplete {
     /// Whether the text, the selection or the list changed.
     pub fn edit(&mut self, edit: &mut TextEdit, ek: EditKey) -> bool {
         self.sync(edit);
-        let before = (
-            edit.text().to_string(),
-            edit.selection(),
-            self.rows().to_vec(),
-        );
+        let before = (edit.text().to_string(), edit.selection(), self.rows().to_vec());
         self.typed = matches!(ek, EditKey::Insert(_));
         self.inline.key(edit, ek);
         self.refresh(edit);
-        before
-            != (
-                edit.text().to_string(),
-                edit.selection(),
-                self.rows().to_vec(),
-            )
+        before != (edit.text().to_string(), edit.selection(), self.rows().to_vec())
     }
 
     pub fn paste(&mut self, edit: &mut TextEdit, text: &str) {
@@ -328,20 +319,16 @@ impl PathComplete {
             return;
         };
         let (dir, stem) = match self.scope {
-            Scope::Shell => match (
-                shell_word(&query[dir_at..stem_at]),
-                shell_word(&query[stem_at..]),
-            ) {
-                (Some(d), Some(s)) => (d, s),
-                _ => {
-                    self.inline.drop_tail(edit);
-                    return;
+            Scope::Shell => {
+                match (shell_word(&query[dir_at..stem_at]), shell_word(&query[stem_at..])) {
+                    (Some(d), Some(s)) => (d, s),
+                    _ => {
+                        self.inline.drop_tail(edit);
+                        return;
+                    }
                 }
-            },
-            _ => (
-                query[dir_at..stem_at].to_string(),
-                query[stem_at..].to_string(),
-            ),
+            }
+            _ => (query[dir_at..stem_at].to_string(), query[stem_at..].to_string()),
         };
         let (dir, stem) = (dir.as_str(), stem.as_str());
         let entries = match &self.listing {
@@ -377,8 +364,7 @@ impl PathComplete {
         if labels.iter().all(|l| l == stem) {
             return;
         }
-        self.list
-            .set_rows(labels.into_iter().take(MAX_ROWS).collect());
+        self.list.set_rows(labels.into_iter().take(MAX_ROWS).collect());
     }
 
     /// No list when the names match only `query` itself.
@@ -388,14 +374,12 @@ impl PathComplete {
         if query.is_empty() {
             return;
         }
-        let labels: Vec<&String> = (self.names.iter())
-            .filter(|n| folded(n).starts_with(&query))
-            .collect();
+        let labels: Vec<&String> =
+            (self.names.iter()).filter(|n| folded(n).starts_with(&query)).collect();
         if labels.iter().all(|n| folded(n) == query) {
             return;
         }
-        self.list
-            .set_rows(labels.into_iter().take(MAX_ROWS).cloned().collect());
+        self.list.set_rows(labels.into_iter().take(MAX_ROWS).cloned().collect());
         self.naming = self.is_open();
     }
 }
@@ -450,10 +434,7 @@ pub fn shell_escape(name: &str) -> String {
     let mut out = String::with_capacity(name.len());
     for c in name.chars() {
         let plain = c.is_ascii_alphanumeric()
-            || matches!(
-                c,
-                '/' | '.' | '_' | '-' | '+' | ',' | ':' | '@' | '%' | '=' | '~'
-            )
+            || matches!(c, '/' | '.' | '_' | '-' | '+' | ',' | ':' | '@' | '%' | '=' | '~')
             || (!c.is_ascii() && !c.is_whitespace());
         if !plain {
             out.push('\\');

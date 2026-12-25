@@ -17,13 +17,8 @@ const LABEL_W: i32 = 110;
 
 fn trail() -> NavRow {
     let mut nr = NavRow::default();
-    let crumb = |label: &str| Crumb {
-        label: label.into(),
-        target: label.into(),
-    };
-    let crumbs = ["Control Panel", "Network", "Network Connections"]
-        .map(crumb)
-        .to_vec();
+    let crumb = |label: &str| Crumb { label: label.into(), target: label.into() };
+    let crumbs = ["Control Panel", "Network", "Network Connections"].map(crumb).to_vec();
     nr.crumbs.set_place(crumbs, None, "Network Connections");
     nr.crumbs.leaf = true;
     nr.search.set_cue("Network Connections");
@@ -57,21 +52,14 @@ fn states() -> Vec<(&'static str, NavRow, Option<Focus>, bool)> {
 }
 
 fn looks(style: reprisekit::glass::Style) -> Vec<(String, Theme)> {
-    [
-        reprisekit::glass::Mode::Light,
-        reprisekit::glass::Mode::Dark,
-    ]
-    .into_iter()
-    .map(|mode| {
-        let g = reprisekit::glass::Settings {
-            mode,
-            style,
-            ..Default::default()
-        };
-        let t = interfaces::theme_with(Interface::Glass, Default::default(), false, &g);
-        (format!("{style:?} {mode:?}"), t)
-    })
-    .collect()
+    [reprisekit::glass::Mode::Light, reprisekit::glass::Mode::Dark]
+        .into_iter()
+        .map(|mode| {
+            let g = reprisekit::glass::Settings { mode, style, ..Default::default() };
+            let t = interfaces::theme_with(Interface::Glass, Default::default(), false, &g);
+            (format!("{style:?} {mode:?}"), t)
+        })
+        .collect()
 }
 
 pub fn render(style: reprisekit::glass::Style, s: i32) -> Canvas {
@@ -98,22 +86,13 @@ pub fn render(style: reprisekit::glass::Style, s: i32) -> Canvas {
             let y = 20 + i as i32 * row_h;
             let r = Rect::new(x0 + 4, y + 8, LABEL_W - 8, 16).scaled(s);
             head.draw(&mut c, r, label, true, white, Align::Left, 11 * s as u32);
-            let win_w = if *least {
-                navrow::min_width(&cm)
-            } else {
-                WINDOW_W
-            };
+            let win_w = if *least { navrow::min_width(&cm) } else { WINDOW_W };
             let row = Rect::new(0, 0, win_w, navrow::height(&cm));
             let l = navrow::layout(row, &cm);
             let band = Rect::new(x0 + LABEL_W, y, win_w, row.height + cm.rebar.closing);
             look::draw_client_glass(&mut c, &theme, band.scaled(s), band.height * s, false);
             let mut top = Canvas::new((win_w * s) as u32, (top_h * s) as u32);
-            let bar_r = Rect::new(
-                0,
-                row.bottom() + cm.rebar.closing,
-                win_w,
-                top_h - row.bottom(),
-            );
+            let bar_r = Rect::new(0, row.bottom() + cm.rebar.closing, win_w, top_h - row.bottom());
             top.fill_rect(bar_r.scaled(s), theme.colors.window);
             let caret = Caret::new(true, true);
             let px = base.fonts.size_px;

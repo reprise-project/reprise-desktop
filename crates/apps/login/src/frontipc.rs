@@ -125,11 +125,7 @@ async fn accept(
         let serial = f.serials;
         let (tx, rx) = mpsc::channel(LINK_QUEUE);
         let close = Rc::new(Notify::new());
-        f.link = Some(Link {
-            serial,
-            tx,
-            close: close.clone(),
-        });
+        f.link = Some(Link { serial, tx, close: close.clone() });
         drop(f);
         let (input, front) = (input.clone(), front.clone());
         tokio::task::spawn_local(link(stream, serial, rx, close, input, front));
@@ -203,9 +199,7 @@ fn admit(body: &[u8], fd: Option<OwnedFd>, front: &RefCell<Front>) -> io::Result
     match (request, fd) {
         (FrontRequest::Ready { conn, handover }, Some(fd)) => {
             if handover.conn != conn {
-                return Err(io::Error::other(
-                    "a Ready whose hand-over names another conn",
-                ));
+                return Err(io::Error::other("a Ready whose hand-over names another conn"));
             }
             let mut f = front.borrow_mut();
             if f.ready.contains_key(&conn) {
@@ -265,12 +259,7 @@ mod tests {
         let (tx, rx) = mpsc::channel(ipc::QUEUE);
         let front = Rc::new(RefCell::new(Front::default()));
         serve(listener, front_uid, tx, front.clone()).unwrap();
-        Served {
-            path,
-            rx,
-            front,
-            _dir: dir,
-        }
+        Served { path, rx, front, _dir: dir }
     }
 
     async fn next(rx: &mut Receiver<Input>) -> Input {
@@ -305,10 +294,7 @@ mod tests {
     }
 
     fn ready(conn: u64) -> FrontRequest {
-        FrontRequest::Ready {
-            conn,
-            handover: Box::new(hand_over(conn)),
-        }
+        FrontRequest::Ready { conn, handover: Box::new(hand_over(conn)) }
     }
 
     #[tokio::test]
@@ -319,10 +305,7 @@ mod tests {
                 let mut s = serve_for(own_uid() + 1);
                 let mut stream = UnixStream::connect(&s.path).await.unwrap();
                 send(&stream, &FrontRequest::Hello, None).await;
-                assert!(
-                    closed(&mut stream).await,
-                    "a link from another uid is closed"
-                );
+                assert!(closed(&mut stream).await, "a link from another uid is closed");
                 nothing_within(&mut s.rx, Duration::from_millis(200)).await;
             })
             .await;
@@ -410,17 +393,10 @@ mod tests {
                 for (conn, named) in [(7, from), (8, elsewhere)] {
                     let mut handover = hand_over(conn);
                     handover.peer = named;
-                    let request = FrontRequest::Ready {
-                        conn,
-                        handover: Box::new(handover),
-                    };
+                    let request = FrontRequest::Ready { conn, handover: Box::new(handover) };
                     send(&stream, &request, Some(&accepted)).await;
                 }
-                let want = |conn, peer| Input::FrontReady {
-                    conn,
-                    user: "anna".into(),
-                    peer,
-                };
+                let want = |conn, peer| Input::FrontReady { conn, user: "anna".into(), peer };
                 assert_eq!(next(&mut s.rx).await, want(7, Some(from.ip())));
                 assert_eq!(
                     next(&mut s.rx).await,
@@ -446,11 +422,7 @@ mod tests {
                 send(&stream, &ready(8), Some(&kept)).await;
                 drop((taken, kept));
                 for conn in [7, 8] {
-                    let want = Input::FrontReady {
-                        conn,
-                        user: "anna".into(),
-                        peer: None,
-                    };
+                    let want = Input::FrontReady { conn, user: "anna".into(), peer: None };
                     assert_eq!(next(&mut s.rx).await, want);
                 }
                 let (fd, handover) = s.front.borrow_mut().take(7).expect("conn 7 is held");
@@ -461,10 +433,7 @@ mod tests {
 
                 s.front.borrow_mut().send(&FrontEvent::Accepted { conn: 8 });
                 let mut got = vec![0u8; 64];
-                let n = tokio::time::timeout(WAIT, stream.read(&mut got))
-                    .await
-                    .unwrap()
-                    .unwrap();
+                let n = tokio::time::timeout(WAIT, stream.read(&mut got)).await.unwrap().unwrap();
                 let body = &got[4..n];
                 assert_eq!(
                     frame::decode::<FrontEvent>(body).unwrap(),

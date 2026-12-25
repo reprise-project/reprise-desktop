@@ -40,11 +40,7 @@ pub(crate) fn proc(pid: i32, name: &str, uid: u32, cpu: f64, mem_kb: u64) -> Pro
         start: 100 + pid as u64,
         name: name.into(),
         uid,
-        user: if uid == UID {
-            "u".into()
-        } else {
-            "root".into()
-        },
+        user: if uid == UID { "u".into() } else { "root".into() },
         cpu,
         mem_kb,
         threads: 2,
@@ -145,22 +141,14 @@ pub(crate) fn loaded(ctx: &mut Ctx) -> TaskMgr {
 }
 
 pub(crate) fn key(sym: u32) -> Event {
-    Event::Key(KeyInput {
-        sym,
-        utf8: None,
-        mods: Mods::default(),
-        edit: None,
-    })
+    Event::Key(KeyInput { sym, utf8: None, mods: Mods::default(), edit: None })
 }
 
 fn alt_key(c: char) -> KeyInput {
     KeyInput {
         sym: c as u32,
         utf8: Some(c.to_string()),
-        mods: Mods {
-            alt: true,
-            ..Mods::default()
-        },
+        mods: Mods { alt: true, ..Mods::default() },
         edit: Some(reprisekit::textedit::EditKey::Insert(c.to_string())),
     }
 }
@@ -179,12 +167,7 @@ pub(crate) fn click(t: &mut TaskMgr, ctx: &mut Ctx, (x, y): (i32, i32)) {
     );
     t.event(
         MAIN,
-        Event::Pointer(PointerInput::Release {
-            x,
-            y,
-            button: BTN_LEFT,
-            mods: Mods::default(),
-        }),
+        Event::Pointer(PointerInput::Release { x, y, button: BTN_LEFT, mods: Mods::default() }),
         ctx,
     );
 }
@@ -192,12 +175,7 @@ pub(crate) fn click(t: &mut TaskMgr, ctx: &mut Ctx, (x, y): (i32, i32)) {
 fn click_release(t: &mut TaskMgr, ctx: &mut Ctx, (x, y): (i32, i32)) {
     t.event(
         MAIN,
-        Event::Pointer(PointerInput::Release {
-            x,
-            y,
-            button: BTN_LEFT,
-            mods: Mods::default(),
-        }),
+        Event::Pointer(PointerInput::Release { x, y, button: BTN_LEFT, mods: Mods::default() }),
         ctx,
     );
 }
@@ -217,9 +195,8 @@ fn row_point(t: &TaskMgr, ctx: &Ctx, i: usize) -> (i32, i32) {
     };
     let l = t.procs.layout(r, ctx);
     let x = l.body.x + 20;
-    let ys: Vec<i32> = (l.body.y..l.body.bottom())
-        .filter(|&y| hit(x, y) == listview::Hit::Row(i))
-        .collect();
+    let ys: Vec<i32> =
+        (l.body.y..l.body.bottom()).filter(|&y| hit(x, y) == listview::Hit::Row(i)).collect();
     (x, ys[ys.len() / 2])
 }
 
@@ -228,17 +205,12 @@ fn app_names(t: &TaskMgr) -> Vec<&str> {
 }
 
 fn select_app(t: &mut TaskMgr, ctx: &mut Ctx, name: &str) {
-    let i = app_names(t)
-        .iter()
-        .position(|n| *n == name)
-        .expect("a row of that name");
+    let i = app_names(t).iter().position(|n| *n == name).expect("a row of that name");
     click_row(t, ctx, i);
 }
 
 fn program<'a>(t: &'a TaskMgr, name: &str) -> &'a apptree::Program {
-    (t.forest.programs.iter())
-        .find(|p| p.name == name)
-        .expect("a program of that name")
+    (t.forest.programs.iter()).find(|p| p.name == name).expect("a program of that name")
 }
 
 pub(crate) fn click_row(t: &mut TaskMgr, ctx: &mut Ctx, i: usize) {
@@ -273,22 +245,14 @@ fn each_app_scope_is_one_program_named_by_its_desktop_entry() {
 fn a_window_belongs_to_the_program_its_entry_or_id_names() {
     let entries = vec![entry("reprise-notepad", "Notepad", Some("reprise.notepad"))];
     assert!(
-        window_of(
-            &AppId::from_static("reprise-notepad"),
-            &entries,
-            "reprise.notepad"
-        ),
+        window_of(&AppId::from_static("reprise-notepad"), &entries, "reprise.notepad"),
         "by StartupWMClass"
     );
     assert!(
         window_of(&AppId::from_static("org.kde.Ark"), &entries, "org.kde.ark"),
         "by id, any case"
     );
-    assert!(!window_of(
-        &AppId::from_static("reprise-notepad"),
-        &entries,
-        "firefox"
-    ));
+    assert!(!window_of(&AppId::from_static("reprise-notepad"), &entries, "firefox"));
 }
 
 #[test]
@@ -336,11 +300,7 @@ fn only_your_own_processes_show_until_all_users_is_ticked() {
     open(&mut t, &mut ctx, Page::Processes);
     let count = |t: &TaskMgr, ctx: &Ctx| pages::status_bar(t, ctx).panels[0].text.clone();
     assert_eq!(t.proc_rows.len(), 3);
-    assert_eq!(
-        count(&t, &ctx),
-        "Your processes: 3",
-        "the status counts the rows shown"
-    );
+    assert_eq!(count(&t, &ctx), "Your processes: 3", "the status counts the rows shown");
     let check = t.form.rect(pages::ALL_USERS).unwrap();
     click(&mut t, &mut ctx, (check.x + 5, check.y + 5));
     assert!(t.all_users);
@@ -349,10 +309,7 @@ fn only_your_own_processes_show_until_all_users_is_ticked() {
     let sys = t.proc_rows.iter().position(|p| p.uid == 0).unwrap();
     click_row(&mut t, &mut ctx, sys);
     pages::follow_form(&mut t, &ctx);
-    assert!(
-        !enabled(&t, pages::END_PROCESS),
-        "another user's process cannot be ended"
-    );
+    assert!(!enabled(&t, pages::END_PROCESS), "another user's process cannot be ended");
     t.event(MAIN, key(keysym::DELETE), &mut ctx);
     assert!(t.asks.is_empty());
 }
@@ -369,29 +326,17 @@ fn processes_sort_by_cpu_first_and_a_column_title_sorts_by_it() {
     let mut ctx = ctx();
     let mut t = loaded(&mut ctx);
     open(&mut t, &mut ctx, Page::Processes);
-    let names = |t: &TaskMgr| {
-        t.proc_rows
-            .iter()
-            .map(|p| p.name.clone())
-            .collect::<Vec<_>>()
-    };
+    let names = |t: &TaskMgr| t.proc_rows.iter().map(|p| p.name.clone()).collect::<Vec<_>>();
     assert_eq!(names(&t), ["ark", "notepad", "helper"]);
     let r = pages::layout(&t, &ctx).list.unwrap();
     let l = t.procs.layout(r, &ctx);
     let header_y = l.body.y - 5;
     click(&mut t, &mut ctx, (r.x + 20, header_y));
-    assert_eq!(
-        names(&t),
-        ["ark", "helper", "notepad"],
-        "Image Name ascending"
-    );
+    assert_eq!(names(&t), ["ark", "helper", "notepad"], "Image Name ascending");
     assert_eq!(t.procs.view.sort, Some((0, true)));
     click(&mut t, &mut ctx, (r.x + 20, header_y));
     assert_eq!(names(&t), ["notepad", "helper", "ark"], "and descending");
-    assert_eq!(
-        t.procs.view.rows[0].cells,
-        ["notepad", "40", "u", "03", "40,960 K"]
-    );
+    assert_eq!(t.procs.view.rows[0].cells, ["notepad", "40", "u", "03", "40,960 K"]);
 }
 
 #[test]
@@ -439,10 +384,7 @@ fn end_process_asks_first_and_offers_end_now_once_it_outlives_the_wait() {
     s.procs[3].start = 999;
     t.wait_for(Target::Processes(vec![held(42, 142)]), "helper".into());
     t.take(s, &mut ctx);
-    assert!(
-        t.ending.is_empty(),
-        "a reused pid is another process: the first one ended"
-    );
+    assert!(t.ending.is_empty(), "a reused pid is another process: the first one ended");
 }
 
 #[test]
@@ -453,10 +395,7 @@ fn end_process_asks_nothing_for_a_process_gone_since_the_sample() {
     open(&mut t, &mut ctx, Page::Processes);
     click_row(&mut t, &mut ctx, 2);
     t.event(MAIN, key(keysym::DELETE), &mut ctx);
-    assert!(
-        t.asks.is_empty(),
-        "no box for a pid that names another process now"
-    );
+    assert!(t.asks.is_empty(), "no box for a pid that names another process now");
 }
 
 #[test]
@@ -529,10 +468,7 @@ fn tab_steps_from_the_list_through_the_page_controls_to_the_tab_strip() {
     open(&mut t, &mut ctx, Page::Processes);
     click_row(&mut t, &mut ctx, 0);
     t.event(MAIN, key(keysym::TAB), &mut ctx);
-    assert_eq!(
-        focused(&mut t, &ctx).1.as_deref(),
-        Some("Show processes from all users")
-    );
+    assert_eq!(focused(&mut t, &ctx).1.as_deref(), Some("Show processes from all users"));
     t.event(MAIN, typed(' '), &mut ctx);
     assert!(t.all_users, "Space ticks the focused box");
     t.event(MAIN, key(keysym::TAB), &mut ctx);
@@ -553,11 +489,7 @@ fn tab_steps_from_the_list_through_the_page_controls_to_the_tab_strip() {
     assert_eq!(t.form.focus(), t.form.index_of(pages::END_PROCESS));
     let (x, y) = row_point(&t, &ctx, 0);
     click(&mut t, &mut ctx, (x, y));
-    assert_eq!(
-        t.form.focus(),
-        None,
-        "a click on the list takes the keyboard"
-    );
+    assert_eq!(t.form.focus(), None, "a click on the list takes the keyboard");
     assert_eq!(t.keys, crate::focus::Stop::List);
 }
 
@@ -567,11 +499,7 @@ fn a_list_given_the_keyboard_lands_on_its_first_row_and_rings_it_once_keys_show(
     repriseapp::fake_focus_cues(false);
     let mut t = loaded(&mut ctx);
     let v = &t.apps.view;
-    assert_eq!(
-        v.selection.focus,
-        Some(0),
-        "the open page's list is on its first row"
-    );
+    assert_eq!(v.selection.focus, Some(0), "the open page's list is on its first row");
     assert!(v.selection.is_empty(), "with nothing picked");
     assert!(!v.focus_ring, "opened with the pointer, no ring");
 
@@ -579,10 +507,7 @@ fn a_list_given_the_keyboard_lands_on_its_first_row_and_rings_it_once_keys_show(
     let ctrl_tab = Event::Key(KeyInput {
         sym: keysym::TAB,
         utf8: None,
-        mods: Mods {
-            ctrl: true,
-            ..Mods::default()
-        },
+        mods: Mods { ctrl: true, ..Mods::default() },
         edit: None,
     });
     t.event(MAIN, ctrl_tab, &mut ctx);
@@ -687,17 +612,12 @@ fn a_focused_button_that_greys_hands_the_keyboard_on() {
     }
     assert_eq!(t.form.focus(), t.form.index_of(pages::START));
     t.event(MAIN, key(keysym::RETURN), &mut ctx);
-    assert_eq!(
-        JOBS.take(),
-        [job(Manager::User, "sync.service", Verb::Start)]
-    );
+    assert_eq!(JOBS.take(), [job(Manager::User, "sync.service", Verb::Start)]);
     pages::follow_form(&mut t, &ctx);
     assert!(!enabled(&t, pages::START));
     assert_ne!(t.form.focus(), t.form.index_of(pages::START));
     assert!(
-        t.form
-            .focus()
-            .is_some_and(|i| t.form.can_focus(t.form.items[i].id)),
+        t.form.focus().is_some_and(|i| t.form.can_focus(t.form.items[i].id)),
         "the focus moves to a live control"
     );
     assert_eq!(t.keys, crate::focus::Stop::Form);
@@ -747,11 +667,7 @@ fn sampling_stops_while_the_window_is_suspended_and_follows_the_update_speed() {
     assert_eq!(t.menu_act(2, &[1, 3]), Some(Act::Speed(Speed::Paused)));
     t.act(Act::Speed(Speed::Paused));
     t.event(MAIN, key(keysym::F5), &mut ctx);
-    assert_eq!(
-        sent(&cmds),
-        [Sent::Every(None), Sent::Now],
-        "F5 samples while paused"
-    );
+    assert_eq!(sent(&cmds), [Sent::Every(None), Sent::Now], "F5 samples while paused");
 }
 
 #[test]
@@ -761,23 +677,10 @@ fn the_view_menu_marks_the_speed_and_graph_picked() {
         let tree = t.bar.menus[2].at(path).unwrap();
         tree.items()
             .iter()
-            .map(|i| {
-                matches!(
-                    i,
-                    MenuItem::Entry {
-                        checked: true,
-                        radio: true,
-                        ..
-                    }
-                )
-            })
+            .map(|i| matches!(i, MenuItem::Entry { checked: true, radio: true, .. }))
             .collect()
     };
-    assert_eq!(
-        marked(&t, &[1]),
-        [false, true, false, false],
-        "Normal at start"
-    );
+    assert_eq!(marked(&t, &[1]), [false, true, false, false], "Normal at start");
     t.act(Act::Speed(Speed::Low));
     t.act(Act::PerCore(true));
     assert_eq!(marked(&t, &[1]), [false, false, true, false]);
@@ -795,26 +698,16 @@ fn edges(t: &TaskMgr, l: &listview::Layout) -> Vec<i32> {
 }
 
 fn titles(t: &TaskMgr) -> Vec<String> {
-    t.procs
-        .view
-        .columns
-        .iter()
-        .map(|c| c.title.clone())
-        .collect()
+    t.procs.view.columns.iter().map(|c| c.title.clone()).collect()
 }
 
 fn set_proc_columns(t: &mut TaskMgr, ctx: &mut Ctx, cols: Vec<ProcColumn>) {
-    t.set_cols(
-        Page::Processes,
-        cols.into_iter().map(PickCol::Proc).collect(),
-        ctx,
-    );
+    t.set_cols(Page::Processes, cols.into_iter().map(PickCol::Proc).collect(), ctx);
 }
 
 pub(crate) fn pick_columns(t: &mut TaskMgr, ctx: &mut Ctx, keys: &[&str]) {
-    let cols: Vec<PickCol> = (keys.iter())
-        .map(|k| PickCol::Proc(columns::by_key(k).expect("a column key")))
-        .collect();
+    let cols: Vec<PickCol> =
+        (keys.iter()).map(|k| PickCol::Proc(columns::by_key(k).expect("a column key"))).collect();
     tick_columns(t, ctx, &cols);
 }
 
@@ -870,35 +763,16 @@ fn picked_columns_show_in_table_order_with_command_line_last() {
     pick_columns(&mut t, &mut ctx, &["command_line", "threads"]);
     assert_eq!(
         titles(&t),
-        [
-            "Image Name",
-            "PID",
-            "User Name",
-            "CPU",
-            "Mem Usage",
-            "Threads",
-            "Command Line"
-        ]
+        ["Image Name", "PID", "User Name", "CPU", "Mem Usage", "Threads", "Command Line"]
     );
     assert_eq!(
         t.procs.view.rows[0].cells,
-        [
-            "ark",
-            "41",
-            "u",
-            "12",
-            "80,000 K",
-            "2",
-            "/usr/bin/ark --flag"
-        ]
+        ["ark", "41", "u", "12", "80,000 K", "2", "/usr/bin/ark --flag"]
     );
     assert_eq!(t.procs.view.rows[1].cells[6], "[notepad]");
     let r = pages::layout(&t, &ctx).list.unwrap();
     let l = t.procs.layout(r, &ctx);
-    assert_eq!(
-        t.procs.view.columns[6].width, 200,
-        "Command Line keeps its own width"
-    );
+    assert_eq!(t.procs.view.columns[6].width, 200, "Command Line keeps its own width");
     assert!(
         t.procs.view.columns[0].width >= columns::spec(ProcColumn::Name).width,
         "Image Name fills what the others leave"
@@ -924,25 +798,16 @@ fn the_disk_column_turns_the_io_reading_on_and_off() {
         "Applications read them all; Processes only for its columns"
     );
     pick_columns(&mut t, &mut ctx, &["disk"]);
-    assert_eq!(
-        sent(&cmds),
-        [Sent::Disk(true), Sent::Gpu(false), Sent::Programs(false)]
-    );
+    assert_eq!(sent(&cmds), [Sent::Disk(true), Sent::Gpu(false), Sent::Programs(false)]);
     let mut s = snapshot();
     s.procs[2].disk = Some(2048);
     t.take(s, &mut ctx);
     assert_eq!(t.procs.view.rows[0].cells[5], "2 KB/s");
     assert_eq!(t.procs.view.rows[1].cells[5], "", "blank where unreadable");
     set_proc_columns(&mut t, &mut ctx, columns::defaults());
-    assert_eq!(
-        sent(&cmds),
-        [Sent::Disk(false), Sent::Gpu(false), Sent::Programs(false)]
-    );
+    assert_eq!(sent(&cmds), [Sent::Disk(false), Sent::Gpu(false), Sent::Programs(false)]);
     open(&mut t, &mut ctx, Page::Applications);
-    assert_eq!(
-        sent(&cmds),
-        [Sent::Disk(true), Sent::Gpu(true), Sent::Programs(true)]
-    );
+    assert_eq!(sent(&cmds), [Sent::Disk(true), Sent::Gpu(true), Sent::Programs(true)]);
 }
 
 #[test]
@@ -955,10 +820,7 @@ fn the_gpu_column_turns_the_gpu_client_reading_on_and_off() {
     open(&mut t, &mut ctx, Page::Processes);
     sent(&cmds);
     pick_columns(&mut t, &mut ctx, &["gpu"]);
-    assert_eq!(
-        sent(&cmds),
-        [Sent::Disk(false), Sent::Gpu(true), Sent::Programs(false)]
-    );
+    assert_eq!(sent(&cmds), [Sent::Disk(false), Sent::Gpu(true), Sent::Programs(false)]);
     let mut s = snapshot();
     s.procs[2].gpu = Some(0.25);
     t.take(s, &mut ctx);
@@ -966,10 +828,7 @@ fn the_gpu_column_turns_the_gpu_client_reading_on_and_off() {
     assert_eq!(t.procs.view.rows[0].cells[5], "25");
     assert_eq!(t.procs.view.rows[1].cells[5], "", "blank without a client");
     set_proc_columns(&mut t, &mut ctx, columns::defaults());
-    assert_eq!(
-        sent(&cmds),
-        [Sent::Disk(false), Sent::Gpu(false), Sent::Programs(false)]
-    );
+    assert_eq!(sent(&cmds), [Sent::Disk(false), Sent::Gpu(false), Sent::Programs(false)]);
 }
 
 #[test]
@@ -982,10 +841,7 @@ fn the_gpu_memory_column_reads_the_gpu_clients_and_shows_each_process_s_memory()
     open(&mut t, &mut ctx, Page::Processes);
     sent(&cmds);
     pick_columns(&mut t, &mut ctx, &["gpu_memory"]);
-    assert_eq!(
-        sent(&cmds),
-        [Sent::Disk(false), Sent::Gpu(true), Sent::Programs(false)]
-    );
+    assert_eq!(sent(&cmds), [Sent::Disk(false), Sent::Gpu(true), Sent::Programs(false)]);
     let mut s = snapshot();
     s.procs[2].gpu_mem = Some(3 << 20);
     t.take(s, &mut ctx);
@@ -1005,26 +861,15 @@ fn a_split_disk_column_turns_the_io_reading_on_and_shows_each_direction() {
     open(&mut t, &mut ctx, Page::Processes);
     sent(&cmds);
     pick_columns(&mut t, &mut ctx, &["disk_write", "disk_read_total"]);
-    assert_eq!(
-        sent(&cmds),
-        [Sent::Disk(true), Sent::Gpu(false), Sent::Programs(false)]
-    );
+    assert_eq!(sent(&cmds), [Sent::Disk(true), Sent::Gpu(false), Sent::Programs(false)]);
     let mut s = snapshot();
-    s.procs[2].io = Some(sample::Io {
-        read_rate: 0,
-        write_rate: 3072,
-        read: 5 << 20,
-        write: 0,
-    });
+    s.procs[2].io = Some(sample::Io { read_rate: 0, write_rate: 3072, read: 5 << 20, write: 0 });
     t.take(s, &mut ctx);
     assert_eq!(titles(&t)[5..], ["Disk Write/s", "Disk Read Total"]);
     assert_eq!(t.procs.view.rows[0].cells[5..], ["3 KB/s", "5,120 K"]);
     assert_eq!(t.procs.view.rows[1].cells[5], "", "blank where unreadable");
     set_proc_columns(&mut t, &mut ctx, columns::defaults());
-    assert_eq!(
-        sent(&cmds),
-        [Sent::Disk(false), Sent::Gpu(false), Sent::Programs(false)]
-    );
+    assert_eq!(sent(&cmds), [Sent::Disk(false), Sent::Gpu(false), Sent::Programs(false)]);
 }
 
 #[test]
@@ -1037,45 +882,26 @@ fn image_name_takes_the_spare_width_and_a_narrowed_column_gives_it_more() {
     let r = pages::layout(&t, &ctx).list.unwrap();
     let l = t.procs.layout(r, &ctx);
     assert!(l.hscroll.is_none());
-    let widths = |t: &TaskMgr| {
-        t.procs
-            .view
-            .columns
-            .iter()
-            .map(|c| c.width)
-            .collect::<Vec<_>>()
-    };
+    let widths = |t: &TaskMgr| t.procs.view.columns.iter().map(|c| c.width).collect::<Vec<_>>();
     let own_width = |c: ProcColumn| match c {
         ProcColumn::Pid => pid_width(&ctx),
         _ => columns::spec(c).width,
     };
     let own: Vec<i32> = t.columns.iter().map(|&c| own_width(c)).collect();
     let before = widths(&t);
-    assert_eq!(
-        before[1..],
-        own[1..],
-        "every column but Image Name keeps its own width"
-    );
+    assert_eq!(before[1..], own[1..], "every column but Image Name keeps its own width");
     assert!(before[0] > own[0], "Image Name takes the rest: {before:?}");
     let last = t.columns.len() - 1;
     let edge = edges(&t, &l)[last];
     let y = l.header.y + 4;
     press_at(&mut t, &mut ctx, (edge, y));
-    t.event(
-        MAIN,
-        Event::Pointer(PointerInput::Motion { x: edge - 10, y }),
-        &mut ctx,
-    );
+    t.event(MAIN, Event::Pointer(PointerInput::Motion { x: edge - 10, y }), &mut ctx);
     click_release(&mut t, &mut ctx, (edge - 10, y));
     pages::follow_form(&mut t, &ctx);
     let after = widths(&t);
     assert_eq!(after[last], own[last] - 10, "the drag holds");
     assert_eq!(after[0], before[0] + 10, "Image Name takes what it gave up");
-    assert_eq!(
-        t.widths.get(&t.columns[last]),
-        Some(&(own[last] - 10)),
-        "and it is kept"
-    );
+    assert_eq!(t.widths.get(&t.columns[last]), Some(&(own[last] - 10)), "and it is kept");
 }
 
 #[test]
@@ -1097,17 +923,10 @@ fn a_column_dragged_to_its_own_width_under_a_wider_title_stays_there() {
     let (edge, y) = (edges(&t, &l)[last], l.header.y + 4);
     let to = edge - (wide - own);
     press_at(&mut t, &mut ctx, (edge, y));
-    t.event(
-        MAIN,
-        Event::Pointer(PointerInput::Motion { x: to, y }),
-        &mut ctx,
-    );
+    t.event(MAIN, Event::Pointer(PointerInput::Motion { x: to, y }), &mut ctx);
     click_release(&mut t, &mut ctx, (to, y));
     pages::follow_form(&mut t, &ctx);
-    assert_eq!(
-        t.procs.view.columns[last].width, own,
-        "no bounce to the title"
-    );
+    assert_eq!(t.procs.view.columns[last].width, own, "no bounce to the title");
 }
 
 #[test]
@@ -1129,11 +948,7 @@ fn a_cpu_figure_reads_with_its_unit_and_draws_as_two_digits() {
     let row = described(&mut t, &ctx, "Ark");
     assert!(row.contains("CPU: 12%"), "{row}");
     open(&mut t, &mut ctx, Page::Processes);
-    let cpu = t
-        .columns
-        .iter()
-        .position(|&c| c == ProcColumn::Cpu)
-        .unwrap();
+    let cpu = t.columns.iter().position(|&c| c == ProcColumn::Cpu).unwrap();
     assert_eq!(t.procs.view.rows[0].cells[cpu], "12");
     let row = described(&mut t, &ctx, "ark");
     assert!(row.contains("CPU: 12%") && row.contains("PID: 41"), "{row}");
@@ -1171,10 +986,7 @@ fn a_last_column_past_the_lists_width_keeps_its_width_and_the_list_scrolls_acros
         columns::spec(last).width
     );
     let r = pages::layout(&t, &ctx).list_area;
-    assert!(
-        t.procs.layout(r, &ctx).hscroll.is_some(),
-        "the list scrolls across to it"
-    );
+    assert!(t.procs.layout(r, &ctx).hscroll.is_some(), "the list scrolls across to it");
     t.event(MAIN, Event::Pointer(PointerInput::Leave), &mut ctx);
     let mut got = Vec::new();
     for d in [1, 2] {
@@ -1232,22 +1044,12 @@ fn a_seven_digit_pid_and_a_sorted_title_show_whole() {
     let pid = col(&t, TreeCol::Pid);
     let need = listview::cells_width(&t.apps.view.rows, pid, &ctx.text, px, u);
     let width = t.apps.view.columns[pid].width;
-    assert!(
-        width >= need,
-        "Applications: PID is {width} wide and its cells need {need}"
-    );
+    assert!(width >= need, "Applications: PID is {width} wide and its cells need {need}");
     open(&mut t, &mut ctx, Page::Processes);
-    let pid = t
-        .columns
-        .iter()
-        .position(|&c| c == ProcColumn::Pid)
-        .unwrap();
+    let pid = t.columns.iter().position(|&c| c == ProcColumn::Pid).unwrap();
     let need = listview::cells_width(&t.procs.view.rows, pid, &ctx.text, px, u);
     let width = t.procs.view.columns[pid].width;
-    assert!(
-        width >= need,
-        "Processes: PID is {width} wide and its cells need {need}"
-    );
+    assert!(width >= need, "Processes: PID is {width} wide and its cells need {need}");
 }
 
 #[test]
@@ -1278,26 +1080,16 @@ fn columns_widths_and_view_picks_persist_in_the_state_file() {
         }),
         &mut ctx,
     );
-    t.event(
-        MAIN,
-        Event::Pointer(PointerInput::Motion { x: edge + 30, y }),
-        &mut ctx,
-    );
+    t.event(MAIN, Event::Pointer(PointerInput::Motion { x: edge + 30, y }), &mut ctx);
     click_release(&mut t, &mut ctx, (edge + 30, y));
-    assert_eq!(
-        t.procs.view.columns[1].width, dragged,
-        "the divider drag widened PID"
-    );
+    assert_eq!(t.procs.view.columns[1].width, dragged, "the divider drag widened PID");
     let mut again = loaded(&mut ctx);
     again.restore(path.clone());
     assert_eq!(titles(&again), titles(&t));
     assert_eq!(again.procs.view.columns[1].width, dragged);
     assert_eq!((again.speed, again.per_core), (Speed::Low, true));
     let kept = std::fs::read_to_string(&path).unwrap();
-    assert!(
-        kept.contains("command_line") && kept.contains(&format!("pid = {dragged}")),
-        "{kept}"
-    );
+    assert!(kept.contains("command_line") && kept.contains(&format!("pid = {dragged}")), "{kept}");
 }
 
 #[test]
@@ -1339,23 +1131,14 @@ fn a_dragged_processes_title_moves_its_column_and_the_order_is_kept() {
     t.sort_by(4);
     let sorted = t.sort;
     drag_title(&mut t, &mut ctx, 4, 1, true);
-    assert_eq!(
-        titles(&t),
-        ["Image Name", "PID", "Mem Usage", "User Name", "CPU"]
-    );
+    assert_eq!(titles(&t), ["Image Name", "PID", "Mem Usage", "User Name", "CPU"]);
     assert_eq!(t.sort, sorted, "the release sorts nothing");
-    assert_eq!(
-        t.procs.view.sort,
-        Some((2, sorted.1)),
-        "the sort follows Mem Usage"
-    );
+    assert_eq!(t.procs.view.sort, Some((2, sorted.1)), "the sort follows Mem Usage");
     let mem = columns::text(ProcColumn::Memory, &t.proc_rows[0]);
     assert_eq!(t.procs.view.rows[0].cells[2], mem, "cells follow the order");
     t.act(Act::SelectColumns);
-    let shown: Vec<PickCol> = (t.pick.as_mut().unwrap().rows().into_iter())
-        .take_while(|r| r.1)
-        .map(|r| r.0)
-        .collect();
+    let shown: Vec<PickCol> =
+        (t.pick.as_mut().unwrap().rows().into_iter()).take_while(|r| r.1).map(|r| r.0).collect();
     let shown: Vec<ProcColumn> = shown.into_iter().filter_map(PickCol::proc).collect();
     assert_eq!(shown, t.columns, "Select Columns lists the dragged order");
     t.event(PICK, key(keysym::ESCAPE), &mut ctx);
@@ -1390,37 +1173,23 @@ fn select_columns_move_up_and_down_set_the_order_ok_applies() {
     t.pick.as_mut().unwrap().form.focus_id(selectcols::LIST);
     t.event(PICK, key(keysym::RETURN), &mut ctx);
     assert!(t.pick.is_none());
-    assert_eq!(
-        titles(&t),
-        ["Image Name", "CPU", "User Name", "PID", "Mem Usage"]
-    );
+    assert_eq!(titles(&t), ["Image Name", "CPU", "User Name", "PID", "Mem Usage"]);
     let kept = std::fs::read_to_string(&path).unwrap();
-    assert!(
-        kept.contains(r#"columns = ["name", "cpu", "user", "pid", "memory"]"#),
-        "{kept}"
-    );
+    assert!(kept.contains(r#"columns = ["name", "cpu", "user", "pid", "memory"]"#), "{kept}");
 }
 
 #[test]
 fn a_state_file_in_table_order_loads_as_before() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("taskmgr.toml");
-    std::fs::write(
-        &path,
-        "columns = [\"name\", \"pid\", \"threads\", \"command_line\"]\n",
-    )
-    .unwrap();
+    std::fs::write(&path, "columns = [\"name\", \"pid\", \"threads\", \"command_line\"]\n")
+        .unwrap();
     let mut ctx = ctx();
     let mut t = loaded(&mut ctx);
     t.restore(path);
     assert_eq!(
         t.columns,
-        [
-            ProcColumn::Name,
-            ProcColumn::Pid,
-            ProcColumn::Threads,
-            ProcColumn::CommandLine
-        ]
+        [ProcColumn::Name, ProcColumn::Pid, ProcColumn::Threads, ProcColumn::CommandLine]
     );
 }
 
@@ -1429,29 +1198,16 @@ fn a_program_whose_window_stopped_answering_reads_not_responding() {
     let mut ctx = ctx();
     let mut t = loaded(&mut ctx);
     t.set_hung(vec![("org.kde.ark".into(), 42)], &mut ctx);
-    assert_eq!(
-        app_names(&t),
-        ["Ark (Not Responding)", "mystery", "Notepad"]
-    );
+    assert_eq!(app_names(&t), ["Ark (Not Responding)", "mystery", "Notepad"]);
     t.set_hung(Vec::new(), &mut ctx);
-    assert_eq!(
-        app_names(&t),
-        ["Ark", "mystery", "Notepad"],
-        "an answer clears it"
-    );
+    assert_eq!(app_names(&t), ["Ark", "mystery", "Notepad"], "an answer clears it");
 }
 
 #[test]
 fn every_scope_is_a_program_and_a_window_outside_them_is_one_of_its_own() {
     let mut ctx = ctx();
     let mut t = mgr();
-    t.take(
-        Snapshot {
-            windows: Some(vec![window("org.kde.ark", 41)]),
-            ..snapshot()
-        },
-        &mut ctx,
-    );
+    t.take(Snapshot { windows: Some(vec![window("org.kde.ark", 41)]), ..snapshot() }, &mut ctx);
     assert_eq!(
         app_names(&t),
         ["Ark", "mystery", "Notepad"],
@@ -1459,15 +1215,11 @@ fn every_scope_is_a_program_and_a_window_outside_them_is_one_of_its_own() {
     );
     assert_eq!(program(&t, "Ark").windows.len(), 1);
     t.take(
-        Snapshot {
-            windows: Some(vec![window("reprise.notepad", 8888)]),
-            ..snapshot()
-        },
+        Snapshot { windows: Some(vec![window("reprise.notepad", 8888)]), ..snapshot() },
         &mut ctx,
     );
-    let keys: Vec<(&apptree::ProgramKey, usize)> = (t.forest.programs.iter())
-        .map(|p| (&p.key, p.windows.len()))
-        .collect();
+    let keys: Vec<(&apptree::ProgramKey, usize)> =
+        (t.forest.programs.iter()).map(|p| (&p.key, p.windows.len())).collect();
     assert_eq!(
         keys[3],
         (&apptree::ProgramKey::App("reprise.notepad".into()), 1),
@@ -1481,10 +1233,7 @@ const LONE_PID: u32 = 4_194_400;
 
 fn lone_snapshot(start: u64, windows: Vec<AppWindow>) -> Snapshot {
     let mut s = snapshot();
-    s.procs.push(ProcRow {
-        start,
-        ..proc(LONE_PID as i32, "calc", UID, 0.0, 1_024)
-    });
+    s.procs.push(ProcRow { start, ..proc(LONE_PID as i32, "calc", UID, 0.0, 1_024) });
     s.windows = Some(windows);
     s
 }
@@ -1497,50 +1246,24 @@ fn calculator() -> AppWindow {
 fn applications_lists_a_window_whose_client_runs_in_no_app_scope() {
     let mut ctx = ctx();
     let mut t = mgr();
-    let about = AppWindow {
-        button: false,
-        ..titled(8, "reprise.calc", LONE_PID, "About")
-    };
-    let nameless = AppWindow {
-        app_id: String::new(),
-        ..titled(9, "", LONE_PID, "")
-    };
-    let unknown = AppWindow {
-        app_id: String::new(),
-        ..titled(10, "", 0, "")
-    };
+    let about = AppWindow { button: false, ..titled(8, "reprise.calc", LONE_PID, "About") };
+    let nameless = AppWindow { app_id: String::new(), ..titled(9, "", LONE_PID, "") };
+    let unknown = AppWindow { app_id: String::new(), ..titled(10, "", 0, "") };
     t.take(
         lone_snapshot(
             1,
-            vec![
-                titled(1, "org.kde.ark", 41, ""),
-                calculator(),
-                about,
-                nameless,
-                unknown,
-            ],
+            vec![titled(1, "org.kde.ark", 41, ""), calculator(), about, nameless, unknown],
         ),
         &mut ctx,
     );
     t.event(MAIN, Event::Resized, &mut ctx);
     assert_eq!(
         app_names(&t),
-        [
-            "Ark",
-            "calc",
-            "reprise.calc",
-            "Untitled window",
-            "mystery",
-            "Notepad"
-        ],
+        ["Ark", "calc", "reprise.calc", "Untitled window", "mystery", "Notepad"],
         "by app id, else by its process's name, else as untitled; a box has no row; the scopes \
          showing no window last"
     );
-    assert_eq!(
-        program(&t, "reprise.calc").procs.len(),
-        1,
-        "it holds its client"
-    );
+    assert_eq!(program(&t, "reprise.calc").procs.len(), 1, "it holds its client");
 }
 
 thread_local! {
@@ -1591,10 +1314,7 @@ fn end_now_on_a_window_in_no_app_scope_signals_the_client_first_seen_through_a_p
         "a pidfd for the pid and start time sampled with the window up"
     );
     t.take(lone_snapshot(900, Vec::new()), &mut ctx);
-    assert!(
-        t.asks.is_empty() && t.ending.is_empty(),
-        "done once it closed"
-    );
+    assert!(t.asks.is_empty() && t.ending.is_empty(), "done once it closed");
 }
 
 #[test]
@@ -1625,10 +1345,7 @@ fn a_window_whose_client_was_gone_when_first_seen_is_never_offered_end_now() {
 #[test]
 fn a_program_that_answers_end_task_with_a_box_is_offered_end_now_only_once_it_stops_answering() {
     let mut ctx = ctx();
-    let save = || AppWindow {
-        button: false,
-        ..titled(11, "reprise.calc", LONE_PID, "Calculator")
-    };
+    let save = || AppWindow { button: false, ..titled(11, "reprise.calc", LONE_PID, "Calculator") };
     let answering = |ctx: &mut Ctx| {
         let mut t = mgr();
         t.on_window = record_act;
@@ -1647,10 +1364,7 @@ fn a_program_that_answers_end_task_with_a_box_is_offered_end_now_only_once_it_st
     assert!(t.asks.is_empty(), "no End Now while its box is up");
     t.set_hung(vec![("reprise.calc".into(), LONE_PID)], &mut ctx);
     assert!(
-        matches!(
-            t.asks.up(),
-            Some((_, Ask::EndNow(Target::Client { window: 7, .. })))
-        ),
+        matches!(t.asks.up(), Some((_, Ask::EndNow(Target::Client { window: 7, .. })))),
         "End Now once it stops answering"
     );
 
@@ -1668,14 +1382,8 @@ fn a_program_that_answers_end_task_with_a_box_is_offered_end_now_only_once_it_st
 #[test]
 fn end_task_waits_on_a_box_across_a_second_press_and_afresh_once_a_window_closed_with_it() {
     let mut ctx = ctx();
-    let ark = |id: u64, button: bool| AppWindow {
-        button,
-        ..titled(id, "org.kde.ark", 41, "Ark")
-    };
-    let with = |windows: Vec<AppWindow>| Snapshot {
-        windows: Some(windows),
-        ..snapshot()
-    };
+    let ark = |id: u64, button: bool| AppWindow { button, ..titled(id, "org.kde.ark", 41, "Ark") };
+    let with = |windows: Vec<AppWindow>| Snapshot { windows: Some(windows), ..snapshot() };
     let mut t = loaded(&mut ctx);
     let unit = program(&t, "Ark").unit.clone().unwrap();
     let asked = |t: &TaskMgr| t.asks.iter().any(|(_, a)| matches!(a, Ask::EndNow(_)));
@@ -1683,41 +1391,25 @@ fn end_task_waits_on_a_box_across_a_second_press_and_afresh_once_a_window_closed
     MAPPED.set(Some(vec![1, 2]));
     t.take(with(vec![ark(1, true), ark(2, true)]), &mut ctx);
     t.wait_for(Target::Scope(unit.clone()), "Ark".into());
-    t.take(
-        with(vec![ark(1, true), ark(2, true), ark(3, false)]),
-        &mut ctx,
-    );
+    t.take(with(vec![ark(1, true), ark(2, true), ark(3, false)]), &mut ctx);
     t.wait_for(Target::Scope(unit.clone()), "Ark".into());
     t.ending[0].since -= END_WAIT;
-    t.take(
-        with(vec![ark(1, true), ark(2, true), ark(3, false)]),
-        &mut ctx,
-    );
+    t.take(with(vec![ark(1, true), ark(2, true), ark(3, false)]), &mut ctx);
     assert!(!asked(&t), "End Task again while its box is up");
 
     t.take(with(vec![ark(1, true)]), &mut ctx);
-    assert_eq!(
-        t.ending.len(),
-        1,
-        "its box went with a window: it is ending"
-    );
+    assert_eq!(t.ending.len(), 1, "its box went with a window: it is ending");
     t.ending[0].since -= END_WAIT;
     t.take(with(vec![ark(1, true)]), &mut ctx);
     assert!(asked(&t), "End Now once it outlives the wait");
 }
 
 fn ark(id: u64, button: bool) -> AppWindow {
-    AppWindow {
-        button,
-        ..titled(id, "org.kde.ark", 41, "Ark")
-    }
+    AppWindow { button, ..titled(id, "org.kde.ark", 41, "Ark") }
 }
 
 fn showing(windows: Vec<AppWindow>) -> Snapshot {
-    Snapshot {
-        windows: Some(windows),
-        ..snapshot()
-    }
+    Snapshot { windows: Some(windows), ..snapshot() }
 }
 
 fn end_now_up(t: &TaskMgr) -> bool {
@@ -1730,10 +1422,7 @@ fn end_now_wears_the_warning_icon() {
     t.event(MAIN, Event::Focus(true), &mut ctx());
     let warning = reprisekit::art::standin::draw(&["dialog-warning"], 32, 1);
     t.offer_end_now(Target::Scope("app-ark.scope".into()), "Ark");
-    assert_eq!(
-        t.asks.up().and_then(|(b, _)| b.fields.icon.clone()),
-        Some(warning)
-    );
+    assert_eq!(t.asks.up().and_then(|(b, _)| b.fields.icon.clone()), Some(warning));
 }
 
 #[test]
@@ -1747,24 +1436,15 @@ fn a_box_opened_before_end_task_never_counts_as_its_answer() {
     t.take(showing(vec![ark(1, true), ark(2, false)]), &mut ctx);
     t.ending[0].since -= END_WAIT;
     t.take(showing(vec![ark(1, true), ark(2, false)]), &mut ctx);
-    assert!(
-        end_now_up(&t),
-        "box 2 was up before the close, though the last sample missed it"
-    );
+    assert!(end_now_up(&t), "box 2 was up before the close, though the last sample missed it");
 
     let mut t = loaded(&mut ctx);
     t.take(showing(vec![ark(1, true)]), &mut ctx);
     MAPPED.set(Some(vec![1]));
     t.wait_for(Target::Scope(unit), "Ark".into());
-    t.take(
-        showing(vec![ark(1, true), ark(2, false), ark(3, false)]),
-        &mut ctx,
-    );
+    t.take(showing(vec![ark(1, true), ark(2, false), ark(3, false)]), &mut ctx);
     t.ending[0].since -= END_WAIT;
-    t.take(
-        showing(vec![ark(1, true), ark(2, false), ark(3, false)]),
-        &mut ctx,
-    );
+    t.take(showing(vec![ark(1, true), ark(2, false), ark(3, false)]), &mut ctx);
     assert!(!end_now_up(&t), "boxes 2 and 3 came after the close");
     t.take(showing(vec![ark(1, true), ark(3, false)]), &mut ctx);
     assert!(
@@ -1808,18 +1488,12 @@ fn a_window_list_asked_before_the_wait_was_up_never_offers_end_now() {
         !end_now_up(&t) && t.ending[0].look_again.is_some(),
         "a list asked before End Task misses its box: a newer one is sampled"
     );
-    let asked_at = |at: Instant, windows| Snapshot {
-        listed: Some(at),
-        ..showing(windows)
-    };
+    let asked_at = |at: Instant, windows| Snapshot { listed: Some(at), ..showing(windows) };
     t.take(asked_at(began, vec![ark(1, true)]), &mut ctx);
     assert!(!end_now_up(&t), "nor one asked before the wait was up");
     let late = began + wait_up;
     t.take(asked_at(late, vec![ark(1, true), ark(3, false)]), &mut ctx);
-    assert!(
-        t.ending[0].answered && !end_now_up(&t),
-        "one asked since shows its box"
-    );
+    assert!(t.ending[0].answered && !end_now_up(&t), "one asked since shows its box");
 }
 
 #[test]
@@ -1835,12 +1509,7 @@ fn a_failed_window_list_offers_end_now_only_where_the_compositor_never_lists_win
         t.wait_for(Target::Scope(unit), "Ark".into());
         t.ending[0].since -= END_WAIT;
         t.take(snapshot(), &mut ctx);
-        assert_eq!(
-            end_now_up(&t),
-            offered,
-            "windows read before the close: {}",
-            !offered
-        );
+        assert_eq!(end_now_up(&t), offered, "windows read before the close: {}", !offered);
     }
 }
 
@@ -1852,10 +1521,7 @@ fn a_cancel_reads_against_the_windows_still_up_while_the_box_was() {
     t.take(showing(vec![ark(1, true), ark(2, true)]), &mut ctx);
     MAPPED.set(Some(vec![1, 2]));
     t.wait_for(Target::Scope(unit), "Ark".into());
-    t.take(
-        showing(vec![ark(1, true), ark(2, true), ark(3, false)]),
-        &mut ctx,
-    );
+    t.take(showing(vec![ark(1, true), ark(2, true), ark(3, false)]), &mut ctx);
     t.take(showing(vec![ark(2, true), ark(3, false)]), &mut ctx);
     t.take(showing(vec![ark(2, true)]), &mut ctx);
     assert!(
@@ -1866,11 +1532,8 @@ fn a_cancel_reads_against_the_windows_still_up_while_the_box_was() {
 
 #[test]
 fn a_save_through_another_process_s_file_chooser_keeps_the_answer_and_a_cancel_settles() {
-    let chooser = AppWindow {
-        owner: 1,
-        button: false,
-        ..titled(4, "reprise.portal", 777, "Save As")
-    };
+    let chooser =
+        AppWindow { owner: 1, button: false, ..titled(4, "reprise.portal", 777, "Save As") };
     let mut ctx = ctx();
     let mut t = loaded(&mut ctx);
     let unit = program(&t, "Ark").unit.clone().unwrap();
@@ -1880,11 +1543,7 @@ fn a_save_through_another_process_s_file_chooser_keeps_the_answer_and_a_cancel_s
     t.take(showing(vec![ark(1, true), ark(3, false)]), &mut ctx);
     assert!(t.ending[0].answered, "its save box is its answer");
     t.take(showing(vec![ark(1, true)]), &mut ctx);
-    assert_eq!(
-        t.ending.len(),
-        1,
-        "the box went: Cancel only once it settles"
-    );
+    assert_eq!(t.ending.len(), 1, "the box went: Cancel only once it settles");
     t.take(showing(vec![ark(1, true), chooser.clone()]), &mut ctx);
     t.ending[0].since -= END_WAIT;
     t.take(showing(vec![ark(1, true), chooser]), &mut ctx);
@@ -1905,11 +1564,8 @@ fn a_save_through_another_process_s_file_chooser_keeps_the_answer_and_a_cancel_s
 
 #[test]
 fn a_hung_file_chooser_from_another_client_never_offers_end_now_for_the_program_it_answers_for() {
-    let chooser = AppWindow {
-        owner: 1,
-        button: false,
-        ..titled(4, "reprise.portal", 777, "Save As")
-    };
+    let chooser =
+        AppWindow { owner: 1, button: false, ..titled(4, "reprise.portal", 777, "Save As") };
     let mut ctx = ctx();
     let mut t = loaded(&mut ctx);
     let unit = program(&t, "Ark").unit.clone().unwrap();
@@ -1920,10 +1576,7 @@ fn a_hung_file_chooser_from_another_client_never_offers_end_now_for_the_program_
     t.set_hung(vec![("reprise.portal".into(), 777)], &mut ctx);
     t.ending[0].since -= END_WAIT;
     t.take(showing(vec![ark(1, true), chooser]), &mut ctx);
-    assert!(
-        t.ending[0].answered && !end_now_up(&t),
-        "the chooser hangs, Ark answers"
-    );
+    assert!(t.ending[0].answered && !end_now_up(&t), "the chooser hangs, Ark answers");
     t.set_hung(vec![("org.kde.ark".into(), 41)], &mut ctx);
     assert!(end_now_up(&t), "Ark's own window hangs");
 }
@@ -1972,14 +1625,8 @@ fn a_failed_read_of_the_windows_before_the_close_judges_boxes_by_the_last_sample
     t.take(showing(vec![ark(1, true), ark(2, false)]), &mut ctx);
     t.wait_for(Target::Scope(unit), "Ark".into());
     t.ending[0].since -= END_WAIT;
-    t.take(
-        showing(vec![ark(1, true), ark(2, false), ark(3, false)]),
-        &mut ctx,
-    );
-    assert!(
-        t.ending[0].answered && !end_now_up(&t),
-        "box 3 came after it"
-    );
+    t.take(showing(vec![ark(1, true), ark(2, false), ark(3, false)]), &mut ctx);
+    assert!(t.ending[0].answered && !end_now_up(&t), "box 3 came after it");
 }
 
 #[test]
@@ -2015,10 +1662,7 @@ fn window_lists_late_past_the_wait_offer_end_now_only_where_the_read_before_the_
         };
         t.ending[0].since -= END_WAIT;
         t.take(old(&t), &mut ctx);
-        assert!(
-            !end_now_up(&t),
-            "a list asked before End Task decides nothing"
-        );
+        assert!(!end_now_up(&t), "a list asked before End Task decides nothing");
         t.ending[0].since -= LIST_LATE;
         t.take(old(&t), &mut ctx);
         assert_eq!(end_now_up(&t), offered, "read failed: {offered}");
@@ -2033,10 +1677,7 @@ fn a_wait_begun_afresh_samples_again_once_its_wait_is_up() {
     t.take(showing(vec![ark(1, true), ark(2, true)]), &mut ctx);
     MAPPED.set(Some(vec![1, 2]));
     t.wait_for(Target::Scope(unit), "Ark".into());
-    t.take(
-        showing(vec![ark(1, true), ark(2, true), ark(3, false)]),
-        &mut ctx,
-    );
+    t.take(showing(vec![ark(1, true), ark(2, true), ark(3, false)]), &mut ctx);
     let later = Instant::now() + Duration::from_secs(3600);
     t.ending[0].look_again = Some(later);
     t.take(showing(vec![ark(1, true)]), &mut ctx);
@@ -2062,18 +1703,12 @@ fn end_task_on_two_windows_judges_both_against_the_windows_up_before_the_first_c
     let mut ctx = ctx();
     let mut t = mgr();
     t.on_window = close_raises_a_box;
-    t.take(
-        lone_snapshot(900, vec![calc(7, true), calc(8, true)]),
-        &mut ctx,
-    );
+    t.take(lone_snapshot(900, vec![calc(7, true), calc(8, true)]), &mut ctx);
     t.event(MAIN, Event::Resized, &mut ctx);
     select_app(&mut t, &mut ctx, "reprise.calc");
     MAPPED.set(Some(vec![7, 8]));
     t.event(MAIN, key(keysym::DELETE), &mut ctx);
-    assert_eq!(
-        ACTED.take(),
-        [(7, WindowAct::EndTask), (8, WindowAct::EndTask)]
-    );
+    assert_eq!(ACTED.take(), [(7, WindowAct::EndTask), (8, WindowAct::EndTask)]);
     let up = vec![calc(7, true), calc(8, true), calc(9, false)];
     t.take(lone_snapshot(900, up.clone()), &mut ctx);
     for e in &mut t.ending {
@@ -2121,26 +1756,15 @@ fn a_window_in_no_app_scope_is_offered_end_now_only_for_the_users_own_process_ou
         "no pid: Reprise itself or an unknown client; End Program is left to the desktop"
     );
     assert_eq!(ask(LONE_PID, 0, false), closed(), "another user's process");
-    assert_eq!(
-        ask(LONE_PID, UID, true),
-        closed(),
-        "a portal or other service"
-    );
+    assert_eq!(ask(LONE_PID, UID, true), closed(), "a portal or other service");
 }
 
 fn titled(id: u64, app_id: &str, pid: u32, title: &str) -> AppWindow {
-    AppWindow {
-        id,
-        title: title.into(),
-        ..window(app_id, pid)
-    }
+    AppWindow { id, title: title.into(), ..window(app_id, pid) }
 }
 
 fn notepads() -> Snapshot {
-    let save = AppWindow {
-        button: false,
-        ..titled(3, "reprise.notepad", 40, "Save As")
-    };
+    let save = AppWindow { button: false, ..titled(3, "reprise.notepad", 40, "Save As") };
     Snapshot {
         windows: Some(vec![
             titled(1, "reprise.notepad", 40, "a.txt - Notepad"),
@@ -2155,10 +1779,7 @@ fn notepads() -> Snapshot {
 fn with_others(mut s: Snapshot) -> Snapshot {
     s.procs[3].ppid = 41;
     s.procs.push(proc(60, "bash", UID, 1.0, 5_120));
-    s.procs.push(ProcRow {
-        ppid: 60,
-        ..proc(61, "vim", UID, 0.0, 9_216)
-    });
+    s.procs.push(ProcRow { ppid: 60, ..proc(61, "vim", UID, 0.0, 9_216) });
     s
 }
 
@@ -2174,11 +1795,7 @@ fn a_program_holds_its_windows_with_task_buttons_and_stays_selected_across_sampl
     let mut t = mgr();
     t.take(notepads(), &mut ctx);
     t.event(MAIN, Event::Resized, &mut ctx);
-    let ids: Vec<u64> = program(&t, "Notepad")
-        .windows
-        .iter()
-        .map(|w| w.id)
-        .collect();
+    let ids: Vec<u64> = program(&t, "Notepad").windows.iter().map(|w| w.id).collect();
     assert_eq!(ids, [1, 2], "an owned box is not one of them");
     select_app(&mut t, &mut ctx, "Notepad");
     let mut s = notepads();
@@ -2205,11 +1822,7 @@ fn switch_to_minimize_and_maximize_act_on_the_programs_first_window() {
     t.take(notepads(), &mut ctx);
     t.event(MAIN, Event::Resized, &mut ctx);
     select_app(&mut t, &mut ctx, "Notepad");
-    for act in [
-        WindowAct::Minimize,
-        WindowAct::Maximize,
-        WindowAct::Activate,
-    ] {
+    for act in [WindowAct::Minimize, WindowAct::Maximize, WindowAct::Activate] {
         t.on_app_window(act);
         assert_eq!(ACTED.take(), [(1, act)], "{act:?} goes to a.txt's window");
     }
@@ -2243,11 +1856,7 @@ fn delete_with_ctrl_or_alt_held_ends_no_task_and_asks_nothing() {
     assert!(ACTED.take().is_empty(), "no window is asked to close");
     assert!(t.ending.is_empty());
     t.event(MAIN, key(keysym::DELETE), &mut ctx);
-    assert_eq!(
-        ACTED.take(),
-        [(7, WindowAct::EndTask)],
-        "a bare Delete ends it"
-    );
+    assert_eq!(ACTED.take(), [(7, WindowAct::EndTask)], "a bare Delete ends it");
 
     let mut t = loaded(&mut ctx);
     t.open_process = |_, _| reprisebus::pidfd::open(std::process::id());
@@ -2269,23 +1878,13 @@ fn end_task_on_windows_outside_every_scope_asks_each_to_close() {
     let mut ctx = ctx();
     let mut t = mgr();
     t.on_window = record_act;
-    let two = vec![
-        calculator(),
-        titled(8, "reprise.calc", LONE_PID, "Calculator"),
-    ];
+    let two = vec![calculator(), titled(8, "reprise.calc", LONE_PID, "Calculator")];
     t.take(lone_snapshot(900, two), &mut ctx);
     t.event(MAIN, Event::Resized, &mut ctx);
     select_app(&mut t, &mut ctx, "reprise.calc");
     t.event(MAIN, key(keysym::DELETE), &mut ctx);
-    assert_eq!(
-        ACTED.take(),
-        [(7, WindowAct::EndTask), (8, WindowAct::EndTask)]
-    );
-    let client = Target::Client {
-        window: 7,
-        pid: LONE_PID as i32,
-        start: 900,
-    };
+    assert_eq!(ACTED.take(), [(7, WindowAct::EndTask), (8, WindowAct::EndTask)]);
+    let client = Target::Client { window: 7, pid: LONE_PID as i32, start: 900 };
     assert_eq!(t.ending.first().map(|e| &e.target), Some(&client));
 }
 
@@ -2298,23 +1897,11 @@ fn a_window_is_its_program_by_pid_and_a_sandboxed_one_by_app_id() {
     ];
     let sandboxed = HashSet::from([9999]);
     let shows = |sc: usize, id: &str, pid: u32| {
-        has_window(
-            &s.scopes[sc],
-            &s.scopes,
-            &entries,
-            &[window(id, pid)],
-            &sandboxed,
-        )
+        has_window(&s.scopes[sc], &s.scopes, &entries, &[window(id, pid)], &sandboxed)
     };
     assert!(shows(0, "anything", 41), "its client runs in the scope");
-    assert!(
-        !shows(0, "org.kde.ark", 40),
-        "a client in another scope is that program's"
-    );
-    assert!(
-        shows(1, "reprise.notepad", 9999),
-        "a sandboxed client in no scope goes by its app id"
-    );
+    assert!(!shows(0, "org.kde.ark", 40), "a client in another scope is that program's");
+    assert!(shows(1, "reprise.notepad", 9999), "a sandboxed client in no scope goes by its app id");
     assert!(shows(1, "reprise.notepad", 0), "so does one with no pid");
     assert!(!shows(0, "reprise.notepad", 9999));
     assert!(
@@ -2404,11 +1991,7 @@ fn end_task_on_a_program_listed_for_a_sandboxed_window_closes_it_and_spares_the_
         [(9999, WindowAct::EndTask)],
         "the sandboxed window is asked to close"
     );
-    let client = Target::Client {
-        window: 9999,
-        pid: 9999,
-        start: 100 + 9999,
-    };
+    let client = Target::Client { window: 9999, pid: 9999, start: 100 + 9999 };
     assert!(matches!(&t.ending[..], [e] if e.target == client));
     t.ending[0].since -= END_WAIT;
     t.take(sandboxed_ark(), &mut ctx);
@@ -2439,10 +2022,7 @@ fn end_now_on_one_of_two_same_named_programs_names_it_by_its_window_title() {
     t.set_hung(vec![("reprise.notepad".into(), 43)], &mut ctx);
     select_app(&mut t, &mut ctx, "b.txt - Notepad (Not Responding)");
     t.event(MAIN, key(keysym::DELETE), &mut ctx);
-    assert_eq!(
-        t.asks.up().map(|(b, _)| b.title.as_str()),
-        Some("End Program - b.txt - Notepad")
-    );
+    assert_eq!(t.asks.up().map(|(b, _)| b.title.as_str()), Some("End Program - b.txt - Notepad"));
 }
 
 #[test]
@@ -2456,10 +2036,7 @@ fn end_task_on_a_sandboxed_program_not_responding_offers_end_now_for_its_client(
     click_row(&mut t, &mut ctx, 0);
     t.event(MAIN, key(keysym::DELETE), &mut ctx);
     assert!(
-        matches!(
-            t.asks.up(),
-            Some((_, Ask::EndNow(Target::Client { pid: 9999, .. })))
-        ),
+        matches!(t.asks.up(), Some((_, Ask::EndNow(Target::Client { pid: 9999, .. })))),
         "End Now names the hung client"
     );
     assert_eq!(t.asks.len(), 1, "and nothing ends the scope");
@@ -2472,15 +2049,9 @@ fn end_task_on_a_program_of_two_clients_not_responding_offers_end_now_for_each()
     t.on_window = record_act;
     let mut s = lone_snapshot(
         900,
-        vec![
-            calculator(),
-            titled(8, "reprise.calc", LONE_PID + 1, "Calculator"),
-        ],
+        vec![calculator(), titled(8, "reprise.calc", LONE_PID + 1, "Calculator")],
     );
-    s.procs.push(ProcRow {
-        start: 901,
-        ..proc(LONE_PID as i32 + 1, "calc", UID, 0.0, 1_024)
-    });
+    s.procs.push(ProcRow { start: 901, ..proc(LONE_PID as i32 + 1, "calc", UID, 0.0, 1_024) });
     t.take(s, &mut ctx);
     t.event(MAIN, Event::Resized, &mut ctx);
     select_app(&mut t, &mut ctx, "reprise.calc");
@@ -2505,10 +2076,7 @@ fn end_task_on_a_program_of_two_clients_not_responding_offers_end_now_for_each()
 fn end_task_on_a_scoped_program_with_a_window_of_no_known_client_offers_end_now_for_the_scope() {
     let mut ctx = ctx();
     let mut t = mgr();
-    let nameless = AppWindow {
-        id: 2,
-        ..window("org.kde.ark", 0)
-    };
+    let nameless = AppWindow { id: 2, ..window("org.kde.ark", 0) };
     let s = Snapshot {
         windows: Some(vec![titled(1, "org.kde.ark", 41, "Ark"), nameless]),
         ..snapshot()
@@ -2528,10 +2096,7 @@ fn end_task_on_a_scoped_program_with_a_window_of_no_known_client_offers_end_now_
 
 #[test]
 fn end_task_is_done_once_the_program_shows_no_window_though_it_keeps_running() {
-    let showing = |windows: Vec<AppWindow>| Snapshot {
-        windows: Some(windows),
-        ..snapshot()
-    };
+    let showing = |windows: Vec<AppWindow>| Snapshot { windows: Some(windows), ..snapshot() };
     let mut ctx = ctx();
     let mut t = mgr();
     t.end_task = record_end;
@@ -2542,10 +2107,7 @@ fn end_task_is_done_once_the_program_shows_no_window_though_it_keeps_running() {
     ENDED.take();
     t.ending[0].since -= END_WAIT;
     t.take(showing(Vec::new()), &mut ctx);
-    assert!(
-        t.ending.is_empty(),
-        "its window closed, so End Task is done"
-    );
+    assert!(t.ending.is_empty(), "its window closed, so End Task is done");
     assert!(t.asks.is_empty(), "no End Now for a program left running");
 
     t.take(showing(vec![window("org.kde.ark", 41)]), &mut ctx);
@@ -2566,11 +2128,7 @@ fn end_now_lets_go_of_the_processes_it_ended_at_once() {
     let mut ctx = ctx();
     let mut t = loaded(&mut ctx);
     let fd = Rc::new(OwnedFd::from(std::fs::File::open("/dev/null").unwrap()));
-    let held = Held {
-        pid: 42,
-        start: 0,
-        fd: fd.clone(),
-    };
+    let held = Held { pid: 42, start: 0, fd: fd.clone() };
     t.wait_for(Target::Processes(vec![held.clone()]), "helper".into());
     t.answered(Ask::EndNow(Target::Processes(vec![held])), Some(0), &ctx);
     assert!(t.ending.is_empty(), "nothing waits on it");
@@ -2591,10 +2149,7 @@ fn end_task_on_a_program_not_responding_offers_end_now_at_once() {
     t.event(MAIN, key(keysym::DELETE), &mut ctx);
     let unit = program(&t, "Ark").unit.clone().unwrap();
     assert!(matches!(t.asks.up(), Some((_, Ask::EndNow(Target::Scope(u)))) if *u == unit));
-    assert!(
-        t.ending.is_empty(),
-        "nothing waits on a request it cannot answer"
-    );
+    assert!(t.ending.is_empty(), "nothing waits on a request it cannot answer");
     assert!(ENDED.take().is_empty(), "no window is asked to close");
 }
 
@@ -2605,12 +2160,8 @@ fn always_on_top_is_ticked_kept_and_follows_the_window_menu() {
     let mut ctx = ctx();
     let mut t = loaded(&mut ctx);
     t.restore(path.clone());
-    let ticked = |t: &TaskMgr| {
-        matches!(
-            t.bar.menus[1].items()[0],
-            MenuItem::Entry { checked: true, .. }
-        )
-    };
+    let ticked =
+        |t: &TaskMgr| matches!(t.bar.menus[1].items()[0], MenuItem::Entry { checked: true, .. });
     assert_eq!(t.on_top(), Some(false));
     assert!(!ticked(&t));
     let act = t.menu_act(1, &[0]).expect("Options > Always On Top");
@@ -2648,18 +2199,13 @@ fn a_process_list_that_scrolls_has_no_horizontal_bar() {
     let mut ctx = ctx();
     let mut t = mgr();
     let mut snap = snapshot();
-    snap.procs = (100..160)
-        .map(|pid| proc(pid, "busy", UID, 0.0, 1_024))
-        .collect();
+    snap.procs = (100..160).map(|pid| proc(pid, "busy", UID, 0.0, 1_024)).collect();
     t.event(MAIN, Event::Resized, &mut ctx);
     t.take(snap, &mut ctx);
     open(&mut t, &mut ctx, Page::Processes);
     let r = pages::layout(&t, &ctx).list_area;
     let lay = t.procs.layout(r, &ctx);
-    assert!(
-        lay.scrollbar.is_some(),
-        "sixty rows that came after the window sized scroll"
-    );
+    assert!(lay.scrollbar.is_some(), "sixty rows that came after the window sized scroll");
     assert!(lay.hscroll.is_none(), "the columns fit beside the bar");
 }
 
@@ -2701,10 +2247,7 @@ fn long_unit_mgr(ctx: &mut Ctx) -> (TaskMgr, i32) {
     pages::follow_form(&mut t, ctx);
     let (px, u) = (ctx.theme.fonts.size_px, ctx.theme.controls().text);
     let whole = listview::cells_width(&t.svc.list.view.rows, 0, &ctx.text, px, u);
-    assert!(
-        whole > SvcCol::Name.width(),
-        "the name runs past 150: {whole}"
-    );
+    assert!(whole > SvcCol::Name.width(), "the name runs past 150: {whole}");
     (t, whole)
 }
 
@@ -2742,11 +2285,7 @@ fn services_name_shows_a_long_unit_whole_where_the_list_has_room() {
     ctx.size = (640, 500);
     t.event(MAIN, Event::Resized, &mut ctx);
     pages::follow_form(&mut t, &ctx);
-    assert_eq!(
-        svc_widths(&t),
-        narrow,
-        "a smaller window takes Name's room back"
-    );
+    assert_eq!(svc_widths(&t), narrow, "a smaller window takes Name's room back");
 }
 
 #[test]
@@ -2819,20 +2358,10 @@ fn the_services_filter_label_holds_its_text_and_the_field_follows_it_in_every_in
             let advance = ctx.text.measure(&shown, false, px);
             let at = f.rect(pages::FILTER_LABEL).expect("the filter label");
             let field = f.rect(pages::FILTER).expect("the filter field");
-            assert!(
-                advance <= at.width,
-                "{i:?} {label:?}: {advance} px fit in {at:?}"
-            );
-            assert!(
-                field.x >= at.x + advance + 4,
-                "{i:?} {label:?}: field at {field:?}"
-            );
+            assert!(advance <= at.width, "{i:?} {label:?}: {advance} px fit in {at:?}");
+            assert!(field.x >= at.x + advance + 4, "{i:?} {label:?}: field at {field:?}");
             if label == english {
-                assert_eq!(
-                    (at.width, field.x),
-                    (40, 42),
-                    "{i:?}: English keeps its row"
-                );
+                assert_eq!((at.width, field.x), (40, 42), "{i:?}: English keeps its row");
             }
         }
     }
@@ -2857,17 +2386,10 @@ fn the_services_filter_row_stays_inside_the_page_at_the_least_size_in_every_inte
             format!("{english} {english} {english}"),
         ];
         // Three times as long runs past the least size's page at 150% even on its own line.
-        let checks = if size == 100 {
-            &longer[..]
-        } else {
-            &longer[..2]
-        };
+        let checks = if size == 100 { &longer[..] } else { &longer[..2] };
         for (k, check) in checks.iter().enumerate() {
             let row = pages::FilterRow::new(inner, &label, check, &ctx);
-            let svc = pages::RowLabels {
-                failed: check.clone(),
-                ..pages::RowLabels::shown()
-            };
+            let svc = pages::RowLabels { failed: check.clone(), ..pages::RowLabels::shown() };
             let list = pages::layout_with(&t, &ctx, Some(&svc)).svc().list;
             let f = Form::new(row.items(inner, &label, check, "").into());
             let mut c = Canvas::new(pages::MIN.0 as u32, pages::MIN.1 as u32);
@@ -2907,14 +2429,8 @@ fn the_services_filter_row_stays_inside_the_page_at_the_least_size_in_every_inte
             continue;
         }
         let shown = lay.svc().list.y - lay.inner.y;
-        assert_eq!(
-            shown, 27,
-            "{i:?}: in English the list starts under the one-line row"
-        );
-        let svc = pages::RowLabels {
-            failed: longer[2].clone(),
-            ..pages::RowLabels::shown()
-        };
+        assert_eq!(shown, 27, "{i:?}: in English the list starts under the one-line row");
+        let svc = pages::RowLabels { failed: longer[2].clone(), ..pages::RowLabels::shown() };
         let wrapped = pages::layout_with(&t, &ctx, Some(&svc)).svc().list;
         assert_eq!(
             (wrapped.y - lay.svc().list.y, wrapped.bottom()),
@@ -2938,10 +2454,7 @@ fn the_system_services_check_box_takes_a_line_above_the_buttons_when_they_would_
         let english = pages::RowLabels::shown().system;
         let longer = format!("{english} {english}");
         for label in [&english, &longer] {
-            let svc = pages::RowLabels {
-                system: label.clone(),
-                ..pages::RowLabels::shown()
-            };
+            let svc = pages::RowLabels { system: label.clone(), ..pages::RowLabels::shown() };
             let wide = pages::layout_with(&t, &ctx, Some(&svc));
             let (x, y) = wide.svc().system.check;
             let f = Form::new(vec![form::Item::check(pages::SYSTEM, x, y, label)]);
@@ -2951,24 +2464,16 @@ fn the_system_services_check_box_takes_a_line_above_the_buttons_when_they_would_
                 .flat_map(|y| (0..c.width as i32).map(move |x| (x, y)))
                 .filter(|&(x, y)| c.get(x, y) >> 24 != 0)
                 .collect();
-            let right = inked
-                .iter()
-                .map(|&(x, _)| x)
-                .max()
-                .expect("the check box's ink");
-            let (top, bottom) = inked
-                .iter()
-                .fold((i32::MAX, 0), |(lo, hi), &(_, y)| (lo.min(y), hi.max(y)));
+            let right = inked.iter().map(|&(x, _)| x).max().expect("the check box's ink");
+            let (top, bottom) =
+                inked.iter().fold((i32::MAX, 0), |(lo, hi), &(_, y)| (lo.min(y), hi.max(y)));
             if *label == english {
                 assert_eq!(
                     ((x, y), wide.svc().system.lift, wide.svc().list),
                     ((lay.inner.x, start.y + 5), 0, lay.svc().list),
                     "{i:?}: English keeps its check box beside the buttons"
                 );
-                assert!(
-                    right < start.x,
-                    "{i:?}: the label ends at {right}, left of {start:?}"
-                );
+                assert!(right < start.x, "{i:?}: the label ends at {right}, left of {start:?}");
             } else {
                 assert!(
                     wide.svc().system.lift == 19
@@ -3005,10 +2510,7 @@ fn the_status_panels_hold_their_text_at_the_least_size_in_every_interface() {
             let longer = |s: &str| format!("{s} {}", "x".repeat(n));
             let shown = ["Your processes: 312", "CPU Usage: 7%", "Memory: 42%"].map(longer);
             let widest = [
-                vec![
-                    longer("Your processes: 9999"),
-                    longer("All processes: 9999"),
-                ],
+                vec![longer("Your processes: 9999"), longer("All processes: 9999")],
                 vec![longer("CPU Usage: 100%")],
                 vec![longer("Memory: 100%")],
             ];
@@ -3020,23 +2522,9 @@ fn the_status_panels_hold_their_text_at_the_least_size_in_every_interface() {
         let sb = narrowed.expect("a text long enough to narrow the panels");
         let rects = statusbar::layout(&sb, r, u);
         for (k, (panel, rect)) in sb.panels.iter().zip(&rects).enumerate() {
-            let grip = if k + 1 == rects.len() {
-                statusbar::GRIP_ROOM
-            } else {
-                0
-            };
-            let need = u.len(statusbar::fit_width(
-                &ctx.text,
-                &panel.text,
-                px,
-                panel.pad,
-                u,
-            )) + grip;
-            assert!(
-                need <= rect.width,
-                "{i:?}: {:?} needs {need} px of {rect:?}",
-                panel.text
-            );
+            let grip = if k + 1 == rects.len() { statusbar::GRIP_ROOM } else { 0 };
+            let need = u.len(statusbar::fit_width(&ctx.text, &panel.text, px, panel.pad, u)) + grip;
+            assert!(need <= rect.width, "{i:?}: {:?} needs {need} px of {rect:?}", panel.text);
         }
     }
 }
@@ -3054,27 +2542,19 @@ fn the_page_buttons_widen_for_their_labels_along_the_right_at_the_least_size_in_
             (pages::SWITCH_TO, 75, tr!("switch-to")),
             (pages::NEW_TASK, 75, tr!("new-task")),
         ];
-        let longer = english
-            .clone()
-            .map(|(id, least, label)| (id, least, format!("{label} xxxxx")));
+        let longer =
+            english.clone().map(|(id, least, label)| (id, least, format!("{label} xxxxx")));
         for buttons in [english.clone(), longer] {
             let f = Form::new(pages::button_row(&ctx, inner, inner.x, 300, 0, &buttons));
             f.drawn_with(&p);
             let over = f.overflows(&ctx.text, px);
             assert!(over.is_empty(), "{i:?}: every label fits: {over:?}");
             let rects: Vec<Rect> = buttons.iter().map(|b| f.rect(b.0).unwrap()).collect();
-            assert_eq!(
-                rects[3].right(),
-                inner.right(),
-                "{i:?}: the row ends at the right"
-            );
+            assert_eq!(rects[3].right(), inner.right(), "{i:?}: the row ends at the right");
             for pair in rects.windows(2) {
                 assert_eq!(pair[1].x - pair[0].right(), 6, "{i:?}: {pair:?} 6 px apart");
             }
-            assert!(
-                rects[0].x > inner.x,
-                "{i:?}: the row stays inside {inner:?}"
-            );
+            assert!(rects[0].x > inner.x, "{i:?}: the row stays inside {inner:?}");
             if buttons[0].2 == english[0].2 {
                 let widths: Vec<i32> = rects.iter().map(|r| r.width).collect();
                 assert_eq!(widths, [90, 75, 75, 75], "{i:?}: English keeps its widths");
@@ -3103,14 +2583,8 @@ fn doubled_page_button_labels_narrow_the_row_to_its_bound_at_the_least_size_in_e
             .map(|(id, least, label)| (id, least, doubled(label)));
         let all = doubled(tr!("all-users"));
         let rows = [
-            (
-                inner.x,
-                pages::button_row(&ctx, inner, inner.x, 300, 0, &apps),
-            ),
-            (
-                inner.x,
-                pages::button_row(&ctx, inner, inner.x, 300, 0, &svc),
-            ),
+            (inner.x, pages::button_row(&ctx, inner, inner.x, 300, 0, &apps)),
+            (inner.x, pages::button_row(&ctx, inner, inner.x, 300, 0, &svc)),
             (
                 inner.x + pages::check_w(&ctx, &all),
                 pages::processes_row(&ctx, inner, 300, &all, doubled(tr!("end-process"))),
@@ -3124,10 +2598,8 @@ fn doubled_page_button_labels_narrow_the_row_to_its_bound_at_the_least_size_in_e
             0,
             &pages::svc_buttons(&pages::RowLabels::shown()),
         );
-        let spans: Vec<(i32, i32)> = english
-            .iter()
-            .map(|it| (it.rect.x - inner.right(), it.rect.width))
-            .collect();
+        let spans: Vec<(i32, i32)> =
+            english.iter().map(|it| (it.rect.x - inner.right(), it.rect.width)).collect();
         assert_eq!(
             spans,
             [(-237, 75), (-156, 75), (-75, 75)],
@@ -3203,11 +2675,7 @@ fn the_networking_check_boxes_take_lines_above_the_buttons_when_their_labels_do_
         let over = f.overflows(&ctx.text, px);
         assert!(over.is_empty(), "{i:?}: every label fits: {over:?}");
         let ys: std::collections::BTreeSet<i32> = net.checks.at.iter().map(|a| a.1).collect();
-        assert!(
-            ys.len() > 1,
-            "{i:?}: the check boxes wrap at {:?}",
-            net.checks.at
-        );
+        assert!(ys.len() > 1, "{i:?}: the check boxes wrap at {:?}", net.checks.at);
         let lines = ys.len() as i32 - 1;
         assert_eq!(
             (net.checks.lift, net.list.bottom()),
@@ -3215,10 +2683,7 @@ fn the_networking_check_boxes_take_lines_above_the_buttons_when_their_labels_do_
             "{i:?}: the list ends a 19 px line higher for each line above the buttons"
         );
         let top = *ys.first().unwrap();
-        assert!(
-            top > net.list.bottom(),
-            "{i:?}: the top line under the list"
-        );
+        assert!(top > net.list.bottom(), "{i:?}: the top line under the list");
     }
 }
 
@@ -3245,15 +2710,10 @@ fn tabs_that_wrap_to_two_rows_push_the_page_under_their_lower_row_in_every_inter
             lay.page
         );
         let top = lay.tabs.iter().map(|r| r.y).min().expect("tabs");
-        let upper = (0..lay.tabs.len())
-            .find(|&k| lay.tabs[k].y == top)
-            .expect("a tab on the upper row");
+        let upper =
+            (0..lay.tabs.len()).find(|&k| lay.tabs[k].y == top).expect("a tab on the upper row");
         let at = lay.tabs[upper];
-        press_at(
-            &mut t,
-            &mut ctx,
-            (at.x + at.width / 2, at.y + at.height / 2),
-        );
+        press_at(&mut t, &mut ctx, (at.x + at.width / 2, at.y + at.height / 2));
         let opened = pages::layout(&t, &ctx);
         assert_eq!(
             (t.tabs.open, opened.page.y),
@@ -3276,16 +2736,9 @@ fn services_name_the_user_sized_keeps_its_width_through_rereads_and_resizes() {
     assert_eq!(svc_widths(&t)[0], whole);
     let r = pages::layout(&t, &ctx).svc().list;
     let l = t.svc.list.layout(r, &ctx);
-    let (edge, y) = (
-        l.header.x + l.col_w(&t.svc.list.view.columns[0]),
-        l.header.y + 4,
-    );
+    let (edge, y) = (l.header.x + l.col_w(&t.svc.list.view.columns[0]), l.header.y + 4);
     press_at(&mut t, &mut ctx, (edge, y));
-    t.event(
-        MAIN,
-        Event::Pointer(PointerInput::Motion { x: edge - 60, y }),
-        &mut ctx,
-    );
+    t.event(MAIN, Event::Pointer(PointerInput::Motion { x: edge - 60, y }), &mut ctx);
     click_release(&mut t, &mut ctx, (edge - 60, y));
     pages::follow_form(&mut t, &ctx);
     let dragged = svc_widths(&t)[0];
@@ -3313,13 +2766,8 @@ fn a_maximized_window_keeps_short_cells_beside_their_figures_on_every_list() {
         };
         cols.iter().map(|c| c.width).collect()
     };
-    let pages = [
-        Page::Applications,
-        Page::Processes,
-        Page::Networking,
-        Page::Services,
-        Page::Users,
-    ];
+    let pages =
+        [Page::Applications, Page::Processes, Page::Networking, Page::Services, Page::Users];
     let mut before = Vec::new();
     for page in pages {
         open(&mut t, &mut ctx, page);
@@ -3332,10 +2780,7 @@ fn a_maximized_window_keeps_short_cells_beside_their_figures_on_every_list() {
         open(&mut t, &mut ctx, page);
         pages::follow_form(&mut t, &ctx);
         let now = widths(&t, page);
-        assert_eq!(
-            now, was,
-            "{page:?} keeps the widths it has at its first size"
-        );
+        assert_eq!(now, was, "{page:?} keeps the widths it has at its first size");
         let list = pages::layout(&t, &ctx).list.unwrap();
         let used: i32 = now.iter().map(|&w| ctx.theme.text.len(w)).sum();
         assert!(
@@ -3375,27 +2820,16 @@ fn a_maximized_services_list_widens_description_only_as_far_as_its_widest_cell()
     let mut ctx = ctx();
     let (mut t, whole) = long_description_mgr(&mut ctx, 8);
     let first = svc_widths(&t);
-    assert!(
-        first[1] < whole,
-        "the first size cuts the long description: {first:?}, {whole}"
-    );
+    assert!(first[1] < whole, "the first size cuts the long description: {first:?}, {whole}");
     ctx.size = (1900, 1000);
     t.event(MAIN, Event::Resized, &mut ctx);
     pages::follow_form(&mut t, &ctx);
     let wide = svc_widths(&t);
     assert_eq!(wide[1], whole, "Description shows it whole: {wide:?}");
-    assert_eq!(
-        [&wide[..1], &wide[2..]],
-        [&first[..1], &first[2..]],
-        "the rest keep their widths"
-    );
+    assert_eq!([&wide[..1], &wide[2..]], [&first[..1], &first[2..]], "the rest keep their widths");
     let list = pages::layout(&t, &ctx).svc().list;
     let used: i32 = wide.iter().map(|&w| ctx.theme.text.len(w)).sum();
-    assert!(
-        list.width - used >= 500,
-        "the room past Group stays empty: {used} of {}",
-        list.width
-    );
+    assert!(list.width - used >= 500, "the room past Group stays empty: {used} of {}", list.width);
 }
 
 #[test]
@@ -3425,9 +2859,7 @@ pub(crate) use reprisekit::pins::fnv;
 
 #[track_caller]
 pub(crate) fn pins(name: &str, got: &[(String, u64)]) {
-    let path = reprisekit::crate_dir!()
-        .join("tests/pins")
-        .join(format!("{name}.txt"));
+    let path = reprisekit::crate_dir!().join("tests/pins").join(format!("{name}.txt"));
     reprisekit::pins::check_file(&path, got);
 }
 
@@ -3443,13 +2875,9 @@ fn the_lists_of_a_wide_window_are_pinned_in_every_interface_at_1_and_2() {
         t.users.own = Some("2".into());
         crate::userpage::tests::list_users(&mut t, &mut ctx, true);
         list_services(&mut t, &mut ctx, long_description_rows(8), true);
-        for page in [
-            Page::Applications,
-            Page::Processes,
-            Page::Networking,
-            Page::Users,
-            Page::Services,
-        ] {
+        for page in
+            [Page::Applications, Page::Processes, Page::Networking, Page::Users, Page::Services]
+        {
             open(&mut t, &mut ctx, page);
             click_row(&mut t, &mut ctx, 0);
             t.event(MAIN, Event::Pointer(PointerInput::Leave), &mut ctx);
@@ -3599,10 +3027,7 @@ fn the_pages_are_pinned_in_every_interface_at_1_and_2() {
         t.open_log(&ctx);
         let log = t.svc.log.as_mut().unwrap();
         // An entry's time follows the local time zone, which the pin environment leaves alone.
-        log.show(Err(services::LogError::Exited(
-            1,
-            "No journal files were found.".into(),
-        )));
+        log.show(Err(services::LogError::Exited(1, "No journal files were found.".into())));
         ctx.size = ctx.forms().text.size(servicelog::CLIENT);
         for d in [1, 2] {
             let (w, h) = ctx.size;
@@ -3613,17 +3038,8 @@ fn the_pages_are_pinned_in_every_interface_at_1_and_2() {
         ctx.size = main;
         t.take(crate::netpage::tests::with_net(snapshot()), &mut ctx);
         open(&mut t, &mut ctx, Page::Applications);
-        let app_net = [
-            TreeCol::Name,
-            TreeCol::Connections,
-            TreeCol::TcpIn,
-            TreeCol::TcpOut,
-        ];
-        t.set_cols(
-            Page::Applications,
-            app_net.map(PickCol::App).into(),
-            &mut ctx,
-        );
+        let app_net = [TreeCol::Name, TreeCol::Connections, TreeCol::TcpIn, TreeCol::TcpOut];
+        t.set_cols(Page::Applications, app_net.map(PickCol::App).into(), &mut ctx);
         t.event(MAIN, Event::Pointer(PointerInput::Leave), &mut ctx);
         for d in [1, 2] {
             t.follow_scale(MAIN, d, &mut ctx);
@@ -3646,11 +3062,7 @@ fn the_pages_are_pinned_in_every_interface_at_1_and_2() {
             NetCol::SendQueue,
             NetCol::RecvQueue,
         ];
-        t.set_cols(
-            Page::Networking,
-            optional.map(PickCol::Net).into(),
-            &mut ctx,
-        );
+        t.set_cols(Page::Networking, optional.map(PickCol::Net).into(), &mut ctx);
         t.event(MAIN, Event::Pointer(PointerInput::Leave), &mut ctx);
         for d in [1, 2] {
             t.follow_scale(MAIN, d, &mut ctx);
@@ -3739,9 +3151,7 @@ fn right_click(t: &mut TaskMgr, ctx: &mut Ctx, (x, y): (i32, i32)) {
 
 fn view_marks(t: &TaskMgr) -> Vec<bool> {
     let view = t.bar.menus[2].at(&[3]).unwrap();
-    (view.items().iter())
-        .map(|i| matches!(i, MenuItem::Entry { checked: true, .. }))
-        .collect()
+    (view.items().iter()).map(|i| matches!(i, MenuItem::Entry { checked: true, .. })).collect()
 }
 
 #[test]
@@ -3752,10 +3162,7 @@ fn the_cpu_graph_menu_picks_the_same_view_as_the_view_menu() {
     let lay = pages::layout(&t, &ctx).perf.unwrap();
     right_click(&mut t, &mut ctx, centre(perf::cpu_graph(&lay).unwrap()));
     assert!(t.popup.is_some());
-    assert!(
-        t.popup(MAIN, &ctx).is_some(),
-        "the menu is hosted on a popup"
-    );
+    assert!(t.popup(MAIN, &ctx).is_some(), "the menu is hosted on a popup");
     for k in [keysym::DOWN, keysym::DOWN, keysym::RETURN] {
         t.event(MAIN, key(k), &mut ctx);
     }
@@ -3764,10 +3171,7 @@ fn the_cpu_graph_menu_picks_the_same_view_as_the_view_menu() {
     assert_eq!(view_marks(&t), [false, true], "View > CPU History follows");
 
     t.event(MAIN, key(keysym::MENU), &mut ctx);
-    assert!(
-        t.popup.is_some(),
-        "the Menu key opens it on the Performance page"
-    );
+    assert!(t.popup.is_some(), "the Menu key opens it on the Performance page");
     t.event(MAIN, key(keysym::RETURN), &mut ctx);
     assert!(!t.per_core, "by keyboard its first row is picked");
     assert_eq!(view_marks(&t), [true, false]);
@@ -3788,10 +3192,7 @@ fn shift_f10_opens_the_graph_menu_and_f10_still_opens_the_menu_bar() {
     let shift_f10 = Event::Key(KeyInput {
         sym: keysym::F10,
         utf8: None,
-        mods: Mods {
-            shift: true,
-            ..Mods::default()
-        },
+        mods: Mods { shift: true, ..Mods::default() },
         edit: None,
     });
     t.event(MAIN, shift_f10, &mut ctx);
@@ -3804,10 +3205,7 @@ fn shift_f10_opens_the_graph_menu_and_f10_still_opens_the_menu_bar() {
     t.event(MAIN, key(keysym::ESCAPE), &mut ctx);
     open(&mut t, &mut ctx, Page::Processes);
     t.event(MAIN, key(keysym::MENU), &mut ctx);
-    assert!(
-        t.popup.is_none(),
-        "on Processes the menu is a selected process's"
-    );
+    assert!(t.popup.is_none(), "on Processes the menu is a selected process's");
 }
 
 thread_local! {
@@ -3852,26 +3250,14 @@ fn a_process_menu_opens_its_files_folder_or_its_properties_and_ends_it() {
     assert_eq!(t.proc_rows[0].pid, 41);
     let at = row_point(&t, &ctx, 0);
     right_click(&mut t, &mut ctx, at);
-    assert_eq!(
-        t.selected_proc().map(|p| p.pid),
-        Some(41),
-        "the click selects"
-    );
+    assert_eq!(t.selected_proc().map(|p| p.pid), Some(41), "the click selects");
     assert!(t.popup.is_some());
     assert_eq!(
         live_rows(&t),
-        [
-            Some(Act::OpenLocation),
-            Some(Act::EndProcess),
-            Some(Act::Details),
-            Some(Act::Properties)
-        ]
+        [Some(Act::OpenLocation), Some(Act::EndProcess), Some(Act::Details), Some(Act::Properties)]
     );
     let r = t.event(MAIN, key(keysym::RETURN), &mut ctx);
-    assert!(
-        r.spawn.is_empty(),
-        "a pointer-opened menu has no row picked"
-    );
+    assert!(r.spawn.is_empty(), "a pointer-opened menu has no row picked");
     t.popup = None;
     t.event(MAIN, key(keysym::MENU), &mut ctx);
     let r = t.event(MAIN, key(keysym::RETURN), &mut ctx);
@@ -3906,35 +3292,20 @@ fn overflowing_processes(ctx: &mut Ctx) -> (TaskMgr, (i32, i32), reprisekit::ras
     use reprisekit::classic::widgets::scrollbar_parts;
     let mut t = mgr();
     let mut s = snapshot();
-    s.procs
-        .extend((100..160).map(|pid| proc(pid, "worker", UID, 0.0, 1_024)));
+    s.procs.extend((100..160).map(|pid| proc(pid, "worker", UID, 0.0, 1_024)));
     t.take(s, ctx);
     t.event(MAIN, Event::Resized, ctx);
     open(&mut t, ctx, Page::Processes);
     let r = pages::layout(&t, ctx).list.unwrap();
     let lay = t.procs.layout(r, ctx);
     let sb = lay.scrollbar.expect("the processes overflow the list");
-    let p = scrollbar_parts(
-        sb,
-        1,
-        0,
-        lay.rows,
-        t.procs.view.slots(),
-        false,
-        lay.thumb_min,
-    );
+    let p = scrollbar_parts(sb, 1, 0, lay.rows, t.procs.view.slots(), false, lay.thumb_min);
     let thumb = p.thumb.expect("a thumb");
     (t, (thumb.x + 2, thumb.y + 3), sb)
 }
 
 fn press_at(t: &mut TaskMgr, ctx: &mut Ctx, (x, y): (i32, i32)) {
-    let press = PointerInput::Press {
-        x,
-        y,
-        button: BTN_LEFT,
-        time: 0,
-        mods: Mods::default(),
-    };
+    let press = PointerInput::Press { x, y, button: BTN_LEFT, time: 0, mods: Mods::default() };
     t.event(MAIN, Event::Pointer(press), ctx);
 }
 
@@ -3960,11 +3331,7 @@ fn a_covered_window_lets_go_of_a_held_thumb_and_divider() {
         t.procs.view.columns[1].width, dragged,
         "PID stays where the drag left it before the cover"
     );
-    assert_eq!(
-        t.widths.get(&ProcColumn::Pid),
-        Some(&dragged),
-        "and it is kept"
-    );
+    assert_eq!(t.widths.get(&ProcColumn::Pid), Some(&dragged), "and it is kept");
 }
 
 #[test]
@@ -3975,21 +3342,11 @@ fn a_thumb_held_across_a_page_switch_lets_go_at_the_release() {
         Event::Key(KeyInput {
             sym: keysym::TAB,
             utf8: None,
-            mods: Mods {
-                ctrl: true,
-                shift,
-                alt: false,
-            },
+            mods: Mods { ctrl: true, shift, alt: false },
             edit: None,
         })
     };
-    let press = PointerInput::Press {
-        x,
-        y,
-        button: BTN_LEFT,
-        time: 0,
-        mods: Mods::default(),
-    };
+    let press = PointerInput::Press { x, y, button: BTN_LEFT, time: 0, mods: Mods::default() };
     t.event(MAIN, Event::Pointer(press), &mut ctx);
     t.event(MAIN, ctrl_tab(false), &mut ctx);
     assert_ne!(t.page(), Page::Processes);
@@ -3998,10 +3355,7 @@ fn a_thumb_held_across_a_page_switch_lets_go_at_the_release() {
     assert_eq!(t.page(), Page::Processes);
     let motion = PointerInput::Motion { x, y: sb.bottom() };
     t.event(MAIN, Event::Pointer(motion), &mut ctx);
-    assert_eq!(
-        t.procs.view.top, 0,
-        "a motion with no button down drags nothing"
-    );
+    assert_eq!(t.procs.view.top, 0, "a motion with no button down drags nothing");
 }
 
 #[test]
@@ -4048,10 +3402,7 @@ fn at_200_percent_text_the_page_buttons_and_the_performance_heading_land_inside_
             _ => &["heading"],
         };
         for id in ids {
-            let r = t
-                .form
-                .rect(id)
-                .unwrap_or_else(|| panic!("{id} is on the form"));
+            let r = t.form.rect(id).unwrap_or_else(|| panic!("{id} is on the form"));
             assert!(
                 lay.inner.contains(r.x, r.y)
                     && r.right() <= lay.inner.right()
@@ -4070,11 +3421,7 @@ fn the_process_tip_comes_up_under_the_pointer_at_scale_2() {
     let mut t = loaded(&mut ctx);
     open(&mut t, &mut ctx, Page::Processes);
     let at = row_point(&t, &ctx, 1);
-    t.event(
-        MAIN,
-        Event::Pointer(PointerInput::Motion { x: at.0, y: at.1 }),
-        &mut ctx,
-    );
+    t.event(MAIN, Event::Pointer(PointerInput::Motion { x: at.0, y: at.1 }), &mut ctx);
     t.tip.as_mut().expect("a tip rests on the row").shown = true;
     t.follow_scale(MAIN, 2, &mut ctx);
     let (w, h) = ctx.size;
@@ -4088,11 +3435,7 @@ fn the_process_tip_comes_up_under_the_pointer_at_scale_2() {
         "the tip's corner sits under the pointer in logical px"
     );
     let drawn = bare.differing_rect(&c);
-    assert_eq!(
-        (drawn.x, drawn.y),
-        (r.x, r.y),
-        "the tip's pixels start at its corner"
-    );
+    assert_eq!((drawn.x, drawn.y), (r.x, r.y), "the tip's pixels start at its corner");
     assert!(
         drawn.width < r.width + 10 && drawn.height < r.height + 10,
         "the tip is drawn at its logical size plus its shadow, got {drawn:?} for {r:?}"
@@ -4105,11 +3448,7 @@ fn the_process_tip_closes_when_another_process_sorts_under_the_pointer() {
     let mut t = loaded(&mut ctx);
     open(&mut t, &mut ctx, Page::Processes);
     let at = row_point(&t, &ctx, 0);
-    t.event(
-        MAIN,
-        Event::Pointer(PointerInput::Motion { x: at.0, y: at.1 }),
-        &mut ctx,
-    );
+    t.event(MAIN, Event::Pointer(PointerInput::Motion { x: at.0, y: at.1 }), &mut ctx);
     t.tip.as_mut().expect("a tip rests on ark's row").shown = true;
     let tip = |t: &mut TaskMgr, ctx: &mut Ctx| {
         let (w, h) = ctx.size;
@@ -4165,35 +3504,16 @@ fn service(
 fn service_rows() -> Vec<services::Service> {
     use services::{Startup, Status};
     vec![
-        service(
-            "pipewire.service",
-            Manager::User,
-            Status::Running,
-            Startup::Automatic,
-        ),
-        service(
-            "sync.service",
-            Manager::User,
-            Status::Stopped,
-            Startup::Manual,
-        ),
-        service(
-            "sshd.service",
-            Manager::System,
-            Status::Stopped,
-            Startup::Manual,
-        ),
+        service("pipewire.service", Manager::User, Status::Running, Startup::Automatic),
+        service("sync.service", Manager::User, Status::Stopped, Startup::Manual),
+        service("sshd.service", Manager::System, Status::Stopped, Startup::Manual),
     ]
 }
 
 fn list_services(t: &mut TaskMgr, ctx: &mut Ctx, rows: Vec<services::Service>, manage: bool) {
     t.svc
         .tx
-        .send(services::Msg::Listed {
-            rows,
-            system: t.svc.system,
-            manage_system: manage,
-        })
+        .send(services::Msg::Listed { rows, system: t.svc.system, manage_system: manage })
         .unwrap();
     t.event(MAIN, Event::Wake, ctx);
 }
@@ -4213,11 +3533,7 @@ pub(crate) fn services_mgr(ctx: &mut Ctx) -> TaskMgr {
 }
 
 fn job(manager: Manager, name: &str, verb: Verb) -> services::Job {
-    services::Job {
-        manager,
-        name: name.into(),
-        verb,
-    }
+    services::Job { manager, name: name.into(), verb }
 }
 
 fn service_menu_rows(t: &TaskMgr) -> Vec<Option<Act>> {
@@ -4231,18 +3547,10 @@ fn service_menu_rows(t: &TaskMgr) -> Vec<Option<Act>> {
 fn the_services_page_shows_each_service_by_name_with_its_status_and_startup() {
     let mut ctx = ctx();
     let t = services_mgr(&mut ctx);
-    let cells: Vec<Vec<String>> = (t.svc.list.view.rows.iter())
-        .map(|r| r.cells.clone())
-        .collect();
+    let cells: Vec<Vec<String>> = (t.svc.list.view.rows.iter()).map(|r| r.cells.clone()).collect();
     assert_eq!(
         cells[0],
-        [
-            "pipewire",
-            "pipewire.service described",
-            "Running",
-            "Automatic",
-            "User"
-        ]
+        ["pipewire", "pipewire.service described", "Running", "Automatic", "User"]
     );
     assert_eq!(
         cells.iter().map(|c| c[0].as_str()).collect::<Vec<_>>(),
@@ -4283,31 +3591,19 @@ fn start_and_restart_run_at_once_and_stop_asks_first() {
     assert!(enabled(&t, pages::START));
     assert!(!enabled(&t, pages::STOP));
     t.form_event(form::Event::Pressed(pages::START), &mut ctx);
-    assert_eq!(
-        JOBS.take(),
-        [job(Manager::User, "sync.service", Verb::Start)]
-    );
+    assert_eq!(JOBS.take(), [job(Manager::User, "sync.service", Verb::Start)]);
     pages::follow_form(&mut t, &ctx);
-    assert!(
-        !enabled(&t, pages::START),
-        "a service a job is under way on takes no other"
-    );
+    assert!(!enabled(&t, pages::START), "a service a job is under way on takes no other");
     t.svc
         .tx
-        .send(services::Msg::Done(
-            job(Manager::User, "sync.service", Verb::Start),
-            Ok(()),
-        ))
+        .send(services::Msg::Done(job(Manager::User, "sync.service", Verb::Start), Ok(())))
         .unwrap();
     t.event(MAIN, Event::Wake, &mut ctx);
     assert!(t.svc.busy.is_empty());
 
     click_row(&mut t, &mut ctx, 0);
     t.form_event(form::Event::Pressed(pages::RESTART), &mut ctx);
-    assert_eq!(
-        JOBS.take(),
-        [job(Manager::User, "pipewire.service", Verb::Restart)]
-    );
+    assert_eq!(JOBS.take(), [job(Manager::User, "pipewire.service", Verb::Restart)]);
     t.svc.busy.clear();
     t.form_event(form::Event::Pressed(pages::STOP), &mut ctx);
     assert!(JOBS.take().is_empty(), "Stop waits for the answer");
@@ -4332,11 +3628,9 @@ fn stop_wears_the_shield_for_a_standard_account_on_a_system_service_only() {
         r.status = services::Status::Running;
     }
     list_services(&mut t, &mut ctx, rows, true);
-    for (row, admin, want) in [
-        (1, false, [true, false, false]),
-        (1, true, [false; 3]),
-        (0, false, [false; 3]),
-    ] {
+    for (row, admin, want) in
+        [(1, false, [true, false, false]), (1, true, [false; 3]), (0, false, [false; 3])]
+    {
         t.admin = admin;
         click_row(&mut t, &mut ctx, row);
         let manager = t.selected_service().unwrap().manager;
@@ -4367,10 +3661,7 @@ fn a_system_service_s_buttons_and_menu_rows_wear_the_shield_for_a_standard_accou
             })
             .collect();
         assert_eq!(rows[..3], [want; 3], "{manager:?}, admin: {admin}");
-        assert!(
-            rows[3..].iter().all(|on| !on),
-            "Start at Login and Open Log ask no one"
-        );
+        assert!(rows[3..].iter().all(|on| !on), "Start at Login and Open Log ask no one");
     }
 }
 
@@ -4384,10 +3675,7 @@ fn shielded_buttons_fit_and_stay_in_place_as_the_selection_moves_in_every_interf
             let mut t = services_mgr(&mut ctx);
             crate::userpage::tests::list_users(&mut t, &mut ctx, true);
             for (page, ids) in [
-                (
-                    Page::Services,
-                    &[pages::START, pages::STOP, pages::RESTART][..],
-                ),
+                (Page::Services, &[pages::START, pages::STOP, pages::RESTART][..]),
                 (Page::Users, &[pages::DISCONNECT, pages::LOG_OFF][..]),
             ] {
                 open(&mut t, &mut ctx, page);
@@ -4418,12 +3706,7 @@ fn a_system_service_takes_no_job_polkit_refuses() {
     assert!(enabled(&t, pages::START));
     assert_eq!(
         service_menu_rows(&t),
-        [
-            Some(Act::Service(Verb::Start)),
-            None,
-            None,
-            Some(Act::OpenLog)
-        ],
+        [Some(Act::Service(Verb::Start)), None, None, Some(Act::OpenLog)],
         "no Start at Login for a system service"
     );
     list_services(&mut t, &mut ctx, service_rows(), false);
@@ -4459,10 +3742,7 @@ fn start_at_login_enables_or_disables_a_user_service() {
     for k in [keysym::DOWN, keysym::RETURN] {
         t.event(MAIN, key(k), &mut ctx);
     }
-    assert_eq!(
-        JOBS.take(),
-        [job(Manager::User, "sync.service", Verb::Enable)]
-    );
+    assert_eq!(JOBS.take(), [job(Manager::User, "sync.service", Verb::Enable)]);
 }
 
 #[test]
@@ -4487,10 +3767,7 @@ fn turning_off_start_at_login_for_a_service_every_user_starts_says_why() {
     let mut ctx = ctx();
     let mut t = services_mgr(&mut ctx);
     let off = job(Manager::User, "pipewire.service", Verb::Disable);
-    t.svc
-        .tx
-        .send(services::Msg::Done(off, Err(Failed::Unchanged)))
-        .unwrap();
+    t.svc.tx.send(services::Msg::Done(off, Err(Failed::Unchanged))).unwrap();
     t.event(MAIN, Event::Wake, &mut ctx);
     let text = t.errors.shown().map(|b| b.fields.text.clone()).unwrap();
     assert!(
@@ -4515,11 +3792,7 @@ fn a_list_read_before_the_box_changed_is_dropped() {
     t.set_system_services(false);
     t.svc
         .tx
-        .send(services::Msg::Listed {
-            rows: service_rows(),
-            system: true,
-            manage_system: true,
-        })
+        .send(services::Msg::Listed { rows: service_rows(), system: true, manage_system: true })
         .unwrap();
     t.event(MAIN, Event::Wake, &mut ctx);
     assert!(
@@ -4534,19 +3807,13 @@ fn open_log_shows_the_journal_lines_of_the_one_service() {
     let mut t = services_mgr(&mut ctx);
     click_row(&mut t, &mut ctx, 0);
     t.event(MAIN, key(keysym::RETURN), &mut ctx);
-    assert_eq!(
-        LOGS.take(),
-        [(Manager::User, "pipewire.service".to_string())]
-    );
+    assert_eq!(LOGS.take(), [(Manager::User, "pipewire.service".to_string())]);
     let log = t.svc.log.as_ref().expect("the log window");
     assert_eq!(log.text(), "Reading the journal...");
     assert!(t.children().iter().any(|c| c.id == LOG));
     t.event(MAIN, key(keysym::RETURN), &mut ctx);
     let refresh = form::Event::Pressed(servicelog::REFRESH);
-    assert!(matches!(
-        t.svc.log.as_mut().unwrap().event(refresh),
-        servicelog::Outcome::None
-    ));
+    assert!(matches!(t.svc.log.as_mut().unwrap().event(refresh), servicelog::Outcome::None));
     assert!(LOGS.take().is_empty(), "one read at a time");
     let us = 1_764_219_292_000_000u64;
     let when = reprisefs::listing::date_text((us / 1_000_000) as i64, reprisefs::locale::is_12h());
@@ -4560,36 +3827,21 @@ fn open_log_shows_the_journal_lines_of_the_one_service() {
         name: name.into(),
         read,
     };
-    t.svc
-        .tx
-        .send(post("other.service", Ok("x".into())))
-        .unwrap();
-    t.svc
-        .tx
-        .send(post("pipewire.service", Ok(json.clone())))
-        .unwrap();
+    t.svc.tx.send(post("other.service", Ok("x".into()))).unwrap();
+    t.svc.tx.send(post("pipewire.service", Ok(json.clone()))).unwrap();
     t.event(MAIN, Event::Wake, &mut ctx);
     assert_eq!(
         t.svc.log.as_ref().unwrap().text(),
         format!("{when} one\n{when} two"),
         "each entry as its time and message"
     );
-    t.svc
-        .tx
-        .send(post("pipewire.service", Ok(String::new())))
-        .unwrap();
+    t.svc.tx.send(post("pipewire.service", Ok(String::new()))).unwrap();
     t.event(MAIN, Event::Wake, &mut ctx);
     assert_eq!(
         t.svc.log.as_ref().unwrap().text(),
         "The journal holds no lines for this service that you may read."
     );
-    t.svc
-        .tx
-        .send(post(
-            "pipewire.service",
-            Err(services::LogError::TookTooLong),
-        ))
-        .unwrap();
+    t.svc.tx.send(post("pipewire.service", Err(services::LogError::TookTooLong))).unwrap();
     t.event(MAIN, Event::Wake, &mut ctx);
     assert_eq!(
         t.svc.log.as_ref().unwrap().text(),
@@ -4605,10 +3857,7 @@ fn hiding_system_services_drops_their_rows_at_once() {
     let mut t = services_mgr(&mut ctx);
     t.svc.system = true;
     t.set_system_services(false);
-    assert!(
-        (t.svc.rows.iter()).all(|s| s.manager == Manager::User),
-        "only user services stay"
-    );
+    assert!((t.svc.rows.iter()).all(|s| s.manager == Manager::User), "only user services stay");
 }
 
 #[test]
@@ -4620,10 +3869,7 @@ fn a_manager_change_reads_the_services_again_while_the_page_shows() {
     let mut t = loaded(&mut ctx);
     let (reads, asked) = std::sync::mpsc::channel();
     t.svc.reader = Some(reads);
-    t.svc.post = Some(services::Post {
-        tx: t.svc.tx.clone(),
-        wake: repriseapp::Waker::noop(),
-    });
+    t.svc.post = Some(services::Post { tx: t.svc.tx.clone(), wake: repriseapp::Waker::noop() });
     t.svc.follow = |_| FOLLOWS.set(FOLLOWS.get() + 1);
     let reread = |t: &mut TaskMgr, ctx: &mut Ctx, r| {
         t.svc.tx.send(services::Msg::Reread(r)).unwrap();
@@ -4653,12 +3899,8 @@ fn a_service_shows_its_unescaped_name_and_its_jobs_keep_the_real_one() {
     let mut ctx = ctx();
     let mut t = services_mgr(&mut ctx);
     let real = "app-reprise\\x2dbluetooth@1.service";
-    let rows = vec![service(
-        real,
-        Manager::User,
-        services::Status::Stopped,
-        services::Startup::Manual,
-    )];
+    let rows =
+        vec![service(real, Manager::User, services::Status::Stopped, services::Startup::Manual)];
     list_services(&mut t, &mut ctx, rows, true);
     assert_eq!(t.svc.list.view.rows[0].cells[0], "app-reprise-bluetooth@1");
     click_row(&mut t, &mut ctx, 0);
@@ -4666,10 +3908,7 @@ fn a_service_shows_its_unescaped_name_and_its_jobs_keep_the_real_one() {
     assert_eq!(JOBS.take(), [job(Manager::User, real, Verb::Start)]);
     t.event(MAIN, key(keysym::RETURN), &mut ctx);
     assert_eq!(LOGS.take(), [(Manager::User, real.to_string())]);
-    assert_eq!(
-        t.svc.log.as_ref().unwrap().title(),
-        "app-reprise-bluetooth@1 - Log"
-    );
+    assert_eq!(t.svc.log.as_ref().unwrap().title(), "app-reprise-bluetooth@1 - Log");
 }
 
 fn backspace() -> Event {
@@ -4685,10 +3924,7 @@ pub(crate) fn shift_tab() -> Event {
     Event::Key(KeyInput {
         sym: keysym::ISO_LEFT_TAB,
         utf8: None,
-        mods: Mods {
-            shift: true,
-            ..Default::default()
-        },
+        mods: Mods { shift: true, ..Default::default() },
         edit: None,
     })
 }
@@ -4716,18 +3952,13 @@ pub(crate) fn alt(ch: char) -> Event {
     Event::Key(KeyInput {
         sym: ch as u32,
         utf8: Some(ch.to_string()),
-        mods: Mods {
-            alt: true,
-            ..Mods::default()
-        },
+        mods: Mods { alt: true, ..Mods::default() },
         edit: Some(reprisekit::textedit::EditKey::Insert(ch.to_string())),
     })
 }
 
 fn shown_names(t: &TaskMgr) -> Vec<String> {
-    (t.svc.list.view.rows.iter())
-        .map(|r| r.cells[0].clone())
-        .collect()
+    (t.svc.list.view.rows.iter()).map(|r| r.cells[0].clone()).collect()
 }
 
 #[test]
@@ -4751,33 +3982,19 @@ fn the_filter_field_narrows_the_services_and_keys_go_back_to_the_list() {
     for ch in "SY".chars() {
         t.event(MAIN, typed(ch), &mut ctx);
     }
-    assert_eq!(
-        shown_names(&t),
-        ["sync"],
-        "sshd's description holds no \"sy\""
-    );
+    assert_eq!(shown_names(&t), ["sync"], "sshd's description holds no \"sy\"");
     assert_eq!(t.svc.filter, "SY");
-    assert_eq!(
-        t.selected_service().unwrap().name,
-        "sync.service",
-        "the selection stays"
-    );
+    assert_eq!(t.selected_service().unwrap().name, "sync.service", "the selection stays");
     t.event(MAIN, key(keysym::ESCAPE), &mut ctx);
     assert!(!t.filter_focused(), "Esc goes back to the list");
     t.form_event(form::Event::Pressed(pages::START), &mut ctx);
-    assert_eq!(
-        JOBS.take(),
-        [job(Manager::User, "sync.service", Verb::Start)]
-    );
+    assert_eq!(JOBS.take(), [job(Manager::User, "sync.service", Verb::Start)]);
     t.event(MAIN, alt('i'), &mut ctx);
     t.event(MAIN, backspace(), &mut ctx);
     t.event(MAIN, backspace(), &mut ctx);
     assert_eq!(shown_names(&t), ["pipewire", "sshd", "sync"]);
     click_row(&mut t, &mut ctx, 0);
-    assert!(
-        !t.filter_focused(),
-        "a click in the list takes the keyboard back"
-    );
+    assert!(!t.filter_focused(), "a click in the list takes the keyboard back");
 }
 
 #[test]
@@ -4793,10 +4010,7 @@ fn down_from_the_filter_picks_the_first_result_or_keeps_the_pick() {
     let picked = |t: &TaskMgr| t.svc.list.selected().map(|i| shown_names(t).remove(i));
     assert_eq!(picked(&t), Some(first.clone()), "the first result");
     pages::follow_form(&mut t, &ctx);
-    assert!(
-        [pages::START, pages::STOP].iter().any(|id| enabled(&t, id)),
-        "its buttons are live"
-    );
+    assert!([pages::START, pages::STOP].iter().any(|id| enabled(&t, id)), "its buttons are live");
     t.event(MAIN, alt('i'), &mut ctx);
     t.event(MAIN, key(keysym::DOWN), &mut ctx);
     assert_eq!(picked(&t), Some(first), "the pick stays");
@@ -4820,11 +4034,7 @@ fn tab_passes_the_filter_row_before_the_services_list_both_ways() {
             })
             .collect()
     };
-    assert_eq!(
-        walk(shift_tab, 3),
-        [pages::FAILED, pages::FILTER, "strip"],
-        "back from the list"
-    );
+    assert_eq!(walk(shift_tab, 3), [pages::FAILED, pages::FILTER, "strip"], "back from the list");
     assert_eq!(
         walk(|| key(keysym::TAB), 4),
         [pages::FILTER, pages::FAILED, "list", pages::SYSTEM],
@@ -4837,10 +4047,7 @@ fn ctrl_key(sym: u32) -> Event {
     Event::Key(KeyInput {
         sym,
         utf8: None,
-        mods: Mods {
-            ctrl: true,
-            ..Mods::default()
-        },
+        mods: Mods { ctrl: true, ..Mods::default() },
         edit: None,
     })
 }
@@ -4909,10 +4116,7 @@ fn a_filter_pick_is_the_primary_selection_and_a_middle_click_pastes_into_the_fie
     for ch in "sy".chars() {
         t.event(MAIN, typed(ch), &mut ctx);
     }
-    let shift = Mods {
-        shift: true,
-        ..Mods::default()
-    };
+    let shift = Mods { shift: true, ..Mods::default() };
     let home = KeyInput {
         sym: keysym::HOME,
         utf8: None,
@@ -4923,11 +4127,7 @@ fn a_filter_pick_is_the_primary_selection_and_a_middle_click_pastes_into_the_fie
     repriseapp::keys::take_clipboard_for_tests();
     t.event(MAIN, key_up(keysym::SHIFT_L), &mut ctx);
     let offered = repriseapp::keys::take_clipboard_for_tests().copy_primary;
-    assert_eq!(
-        offered.as_deref(),
-        Some("sy"),
-        "letting Shift go offers the pick"
-    );
+    assert_eq!(offered.as_deref(), Some("sy"), "letting Shift go offers the pick");
     click_row(&mut t, &mut ctx, 0);
     assert!(!t.filter_focused());
     let r = t.form.rect(pages::FILTER).expect("the filter field");
@@ -4939,10 +4139,7 @@ fn a_filter_pick_is_the_primary_selection_and_a_middle_click_pastes_into_the_fie
         mods: Mods::default(),
     };
     t.event(MAIN, Event::Pointer(press), &mut ctx);
-    assert!(
-        t.filter_focused(),
-        "the middle click takes the keyboard to the field"
-    );
+    assert!(t.filter_focused(), "the middle click takes the keyboard to the field");
     assert!(repriseapp::keys::take_clipboard_for_tests().paste_primary);
     t.event(MAIN, Event::PastedPrimary("nc".into()), &mut ctx);
     assert_eq!(t.svc.filter, "sync");
@@ -4955,12 +4152,7 @@ fn show_only_failed_lists_the_failed_services() {
     let mut ctx = ctx();
     let mut t = services_mgr(&mut ctx);
     let mut rows = service_rows();
-    rows.push(service(
-        "broken.service",
-        Manager::User,
-        Status::Failed,
-        Startup::Manual,
-    ));
+    rows.push(service("broken.service", Manager::User, Status::Failed, Startup::Manual));
     list_services(&mut t, &mut ctx, rows, true);
     t.event(MAIN, alt('a'), &mut ctx);
     assert_eq!(t.form.checked(pages::FAILED), Some(true));
@@ -4982,13 +4174,7 @@ fn app_live_rows(t: &TaskMgr) -> Vec<Option<Act>> {
 fn an_application_menu_offers_what_its_row_supports() {
     let mut ctx = ctx();
     let mut t = mgr();
-    t.take(
-        Snapshot {
-            windows: Some(vec![window("org.kde.ark", 42)]),
-            ..snapshot()
-        },
-        &mut ctx,
-    );
+    t.take(Snapshot { windows: Some(vec![window("org.kde.ark", 42)]), ..snapshot() }, &mut ctx);
     t.event(MAIN, Event::Resized, &mut ctx);
     let at = row_point(&t, &ctx, 0);
     right_click(&mut t, &mut ctx, at);
@@ -5011,14 +4197,7 @@ fn an_application_menu_offers_what_its_row_supports() {
     assert!(t.popup.is_some(), "the menu key opens it");
     assert_eq!(
         app_live_rows(&t),
-        [
-            None,
-            None,
-            None,
-            Some(Act::EndTask),
-            Some(Act::GoToProcess),
-            Some(Act::Details)
-        ],
+        [None, None, None, Some(Act::EndTask), Some(Act::GoToProcess), Some(Act::Details)],
         "a program showing no window has nothing to switch to, minimize or maximize"
     );
 }
@@ -5028,18 +4207,12 @@ fn an_application_menu_offers_what_its_row_supports() {
 fn with_background() -> Snapshot {
     let mut s = snapshot();
     s.procs[1].reprise = true;
-    let reprise = |pid, ppid, name: &str| ProcRow {
-        ppid,
-        reprise: true,
-        ..proc(pid, name, UID, 0.0, 4_096)
-    };
+    let reprise =
+        |pid, ppid, name: &str| ProcRow { ppid, reprise: true, ..proc(pid, name, UID, 0.0, 4_096) };
     s.procs.push(reprise(60, 1, "reprise-sound"));
     s.procs.push(reprise(70, 1, "reprise"));
     s.procs.push(reprise(71, 1, "reprise-portal"));
-    s.procs.push(ProcRow {
-        ppid: 70,
-        ..proc(72, "Xwayland", UID, 0.0, 4_096)
-    });
+    s.procs.push(ProcRow { ppid: 70, ..proc(72, "Xwayland", UID, 0.0, 4_096) });
     s.procs.push(proc(73, "reprise-sound", UID, 0.0, 4_096));
     s.scopes.push(Scope {
         unit: "app-reprise-reprise\\x2dsound-4ax1x0.scope".into(),
@@ -5057,17 +4230,11 @@ fn background_programs_and_reprise_processes_are_listed_apart_and_end_task_greys
     t.end_task = record_end;
     t.take(with_background(), &mut ctx);
     t.event(MAIN, Event::Resized, &mut ctx);
-    let groups: Vec<(&str, usize)> = (t.apps.view.groups.iter())
-        .map(|g| (g.title.as_str(), g.first))
-        .collect();
+    let groups: Vec<(&str, usize)> =
+        (t.apps.view.groups.iter()).map(|g| (g.title.as_str(), g.first)).collect();
     assert_eq!(
         groups,
-        [
-            ("Applications", 0),
-            ("Background", 1),
-            ("Reprise processes", 3),
-            ("Processes", 6)
-        ]
+        [("Applications", 0), ("Background", 1), ("Reprise processes", 3), ("Processes", 6)]
     );
     assert_eq!(
         app_names(&t),
@@ -5088,31 +4255,18 @@ fn background_programs_and_reprise_processes_are_listed_apart_and_end_task_greys
 
     select_app(&mut t, &mut ctx, "reprise-sound");
     pages::follow_form(&mut t, &ctx);
-    assert!(
-        !enabled(&t, pages::END_TASK),
-        "the sound applet is Reprise's own"
-    );
+    assert!(!enabled(&t, pages::END_TASK), "the sound applet is Reprise's own");
     t.event(MAIN, key(keysym::DELETE), &mut ctx);
     assert!(ENDED.take().is_empty() && t.ending.is_empty());
-    assert!(
-        !enabled(&t, pages::SWITCH_TO),
-        "the sound applet shows no window"
-    );
+    assert!(!enabled(&t, pages::SWITCH_TO), "the sound applet shows no window");
     t.event(MAIN, key(keysym::MENU), &mut ctx);
-    assert_eq!(
-        app_live_rows(&t)[0],
-        None,
-        "Switch To greys in the menu too"
-    );
+    assert_eq!(app_live_rows(&t)[0], None, "Switch To greys in the menu too");
     assert_eq!(app_live_rows(&t)[3], None, "End Task greys in the menu too");
     t.popup = None;
 
     select_app(&mut t, &mut ctx, "Ark");
     pages::follow_form(&mut t, &ctx);
-    assert!(
-        enabled(&t, pages::END_TASK),
-        "another background program may end"
-    );
+    assert!(enabled(&t, pages::END_TASK), "another background program may end");
 }
 
 #[test]
@@ -5140,13 +4294,7 @@ fn end_task_on_a_helper_showing_a_window_closes_it_and_never_signals_the_helper(
 fn go_to_process_selects_the_window_client_on_processes() {
     let mut ctx = ctx();
     let mut t = mgr();
-    t.take(
-        Snapshot {
-            windows: Some(vec![window("org.kde.ark", 42)]),
-            ..snapshot()
-        },
-        &mut ctx,
-    );
+    t.take(Snapshot { windows: Some(vec![window("org.kde.ark", 42)]), ..snapshot() }, &mut ctx);
     t.event(MAIN, Event::Resized, &mut ctx);
     click_row(&mut t, &mut ctx, 0);
     t.event(MAIN, key(keysym::MENU), &mut ctx);
@@ -5181,15 +4329,7 @@ fn a_branch_opens_and_closes_by_its_expander_and_the_arrow_keys() {
     let at = expander_point(&t, &ctx, 3);
     click(&mut t, &mut ctx, at);
     assert_eq!(app_names(&t), ["Ark", "mystery", "Notepad", "bash", "vim"]);
-    assert_eq!(
-        t.apps
-            .view
-            .groups
-            .iter()
-            .map(|g| g.first)
-            .collect::<Vec<_>>(),
-        [0, 3]
-    );
+    assert_eq!(t.apps.view.groups.iter().map(|g| g.first).collect::<Vec<_>>(), [0, 3]);
     select_app(&mut t, &mut ctx, "Ark");
     let selected = |t: &TaskMgr| t.selected_line().map(|l| l.name.clone());
     for (sym, names, on) in [
@@ -5210,11 +4350,7 @@ fn a_branch_opens_and_closes_by_its_expander_and_the_arrow_keys() {
     t.event(MAIN, key(keysym::DOWN), &mut ctx);
     let at = expander_point(&t, &ctx, 0);
     click(&mut t, &mut ctx, at);
-    assert_eq!(
-        selected(&t).as_deref(),
-        Some("Ark"),
-        "closing hands the selection up"
-    );
+    assert_eq!(selected(&t).as_deref(), Some("Ark"), "closing hands the selection up");
 }
 
 #[test]
@@ -5244,23 +4380,12 @@ fn the_headers_carry_the_machines_totals_and_the_summary_counts_programs_and_pro
     let names: Vec<&str> = cols.iter().map(|c| c.title.as_str()).collect();
     assert_eq!(
         names,
-        [
-            "Name", "PID", "CPU", "Memory", "Swap", "Disk", "GPU", "GPU Mem"
-        ],
+        ["Name", "PID", "CPU", "Memory", "Swap", "Disk", "GPU", "GPU Mem"],
         "a reader names each column alone"
     );
     assert_eq!(
         headers,
-        [
-            "Name",
-            "PID",
-            "CPU 25%",
-            "Memory 25%",
-            "Swap 0%",
-            "Disk",
-            "GPU",
-            "GPU Mem"
-        ],
+        ["Name", "PID", "CPU 25%", "Memory 25%", "Swap 0%", "Disk", "GPU", "GPU Mem"],
         "a total the machine does not give is left out"
     );
     assert_eq!(t.summary(), "3 programs and 5 processes running");
@@ -5277,13 +4402,7 @@ fn end_process_tree_asks_once_for_the_process_and_those_under_it() {
     open_ark(&mut t, &mut ctx);
     assert_eq!(
         app_live_rows(&t),
-        [
-            None,
-            Some(Act::EndProcess),
-            Some(Act::EndProcessTree),
-            Some(Act::Details),
-            None
-        ],
+        [None, Some(Act::EndProcess), Some(Act::EndProcessTree), Some(Act::Details), None],
         "a process row's menu, its file rows grey"
     );
     t.popup = None;
@@ -5298,19 +4417,12 @@ fn end_process_tree_asks_once_for_the_process_and_those_under_it() {
 /// A process End Process holds, by a pidfd of the test itself, which no test signals.
 fn held(pid: i32, start: u64) -> Held {
     let fd = reprisebus::pidfd::open(std::process::id()).unwrap();
-    Held {
-        pid,
-        start,
-        fd: Rc::new(fd),
-    }
+    Held { pid, start, fd: Rc::new(fd) }
 }
 
 /// Spawns `sh -c script` and returns it once its process runs `sleep`, with its start time.
 fn sleeper(script: &str) -> (std::process::Child, u64) {
-    let mut child = std::process::Command::new("sh")
-        .args(["-c", script])
-        .spawn()
-        .unwrap();
+    let mut child = std::process::Command::new("sh").args(["-c", script]).spawn().unwrap();
     let pid = child.id();
     for _ in 0..500 {
         let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).unwrap();
@@ -5331,11 +4443,7 @@ fn end_process_tree_waits_for_a_child_that_ignores_sigterm_and_end_now_kills_it(
     let (mut root, root_start) = sleeper("exec sleep 30");
     let (mut stub, stub_start) = sleeper("trap '' TERM; exec sleep 30");
     let (rp, sp) = (root.id() as i32, stub.id() as i32);
-    let row = |pid, ppid, start| ProcRow {
-        ppid,
-        start,
-        ..proc(pid, "sleep", UID, 0.0, 512)
-    };
+    let row = |pid, ppid, start| ProcRow { ppid, start, ..proc(pid, "sleep", UID, 0.0, 512) };
     let with = |rows: Vec<ProcRow>| {
         let mut s = snapshot();
         s.procs.extend(rows);
@@ -5344,10 +4452,7 @@ fn end_process_tree_waits_for_a_child_that_ignores_sigterm_and_end_now_kills_it(
     let mut ctx = ctx();
     let mut t = mgr();
     t.open_process = worker::open_process;
-    t.take(
-        with(vec![row(rp, 1, root_start), row(sp, rp, stub_start)]),
-        &mut ctx,
-    );
+    t.take(with(vec![row(rp, 1, root_start), row(sp, rp, stub_start)]), &mut ctx);
     t.event(MAIN, Event::Resized, &mut ctx);
     let i = t.lines.iter().position(|l| l.pid == Some(rp)).unwrap();
     click_row(&mut t, &mut ctx, i);
@@ -5379,10 +4484,7 @@ fn select_columns_on_applications_adds_the_command_line_and_a_restart_keeps_it()
     t.restore(path.clone());
     assert_eq!(t.page(), Page::Applications);
     t.act(t.menu_act(2, &[4]).expect("Select Columns..."));
-    let p = t
-        .pick
-        .as_mut()
-        .expect("Select Columns opens on Applications");
+    let p = t.pick.as_mut().expect("Select Columns opens on Applications");
     let rows = p.rows();
     assert_eq!(rows[0], (PickCol::App(TreeCol::Name), true, None));
     assert_eq!(
@@ -5395,39 +4497,23 @@ fn select_columns_on_applications_adds_the_command_line_and_a_restart_keeps_it()
     t.event(PICK, key(keysym::RETURN), &mut ctx);
     assert!(t.pick.is_none(), "OK closes it");
     let titles = |t: &TaskMgr| -> Vec<String> {
-        (t.apps.view.columns.iter())
-            .map(|c| c.title.clone())
-            .collect()
+        (t.apps.view.columns.iter()).map(|c| c.title.clone()).collect()
     };
-    let want = [
-        "Name",
-        "PID",
-        "CPU",
-        "Memory",
-        "Disk",
-        "GPU",
-        "GPU Mem",
-        "Command Line",
-    ];
+    let want = ["Name", "PID", "CPU", "Memory", "Disk", "GPU", "GPU Mem", "Command Line"];
     assert_eq!(titles(&t), want);
     open_ark(&mut t, &mut ctx);
     let row = &t.apps.view.rows[t.apps.selected().unwrap()].0;
     assert_eq!(row.cells.last().unwrap(), "/usr/bin/ark --flag");
     assert_eq!(t.apps.view.rows[0].0.cells.last().unwrap(), "");
     let kept = std::fs::read_to_string(&path).unwrap();
-    assert!(
-        kept.contains("command_line") && !kept.contains("swap"),
-        "{kept}"
-    );
+    assert!(kept.contains("command_line") && !kept.contains("swap"), "{kept}");
     let mut again = loaded(&mut ctx);
     again.restore(path);
     assert_eq!(titles(&again), want, "a restart keeps them");
 }
 
 fn key_up(sym: u32) -> Event {
-    let Event::Key(k) = key(sym) else {
-        unreachable!()
-    };
+    let Event::Key(k) = key(sym) else { unreachable!() };
     Event::KeyUp(k)
 }
 
@@ -5447,17 +4533,11 @@ fn escape_closes_the_window_once_nothing_else_takes_it() {
     let k = KeyInput {
         sym: keysym::ESCAPE,
         utf8: None,
-        mods: Mods {
-            alt: true,
-            ..Mods::default()
-        },
+        mods: Mods { alt: true, ..Mods::default() },
         edit: None,
     };
     assert!(!t.event(MAIN, Event::Key(k.clone()), &mut ctx).quit);
-    assert!(
-        !t.event(MAIN, Event::KeyUp(k), &mut ctx).quit,
-        "Alt+Esc never closes it"
-    );
+    assert!(!t.event(MAIN, Event::KeyUp(k), &mut ctx).quit, "Alt+Esc never closes it");
     t.event(MAIN, alt('i'), &mut ctx);
     assert!(t.filter_focused());
     assert!(!esc(&mut t, &mut ctx), "the filter field takes it");
@@ -5479,17 +4559,10 @@ fn escape_closes_the_window_once_nothing_else_takes_it() {
     let (edge, y) = (edges(&t, &l)[2], l.header.y + 4);
     let width = t.procs.view.columns[2].width;
     press_at(&mut t, &mut ctx, (edge, y));
-    t.event(
-        MAIN,
-        Event::Pointer(PointerInput::Motion { x: edge + 30, y }),
-        &mut ctx,
-    );
+    t.event(MAIN, Event::Pointer(PointerInput::Motion { x: edge + 30, y }), &mut ctx);
     assert_ne!(t.procs.view.columns[2].width, width);
     assert!(!esc(&mut t, &mut ctx), "a divider drag takes it");
-    assert_eq!(
-        t.procs.view.columns[2].width, width,
-        "and the column takes its width back"
-    );
+    assert_eq!(t.procs.view.columns[2].width, width, "and the column takes its width back");
     click_release(&mut t, &mut ctx, (edge + 30, y));
     t.focus(focus::Stop::List);
     assert!(esc(&mut t, &mut ctx), "on the list it closes the window");
@@ -5505,10 +4578,7 @@ fn a_held_esc_that_closed_a_menu_or_a_box_never_closes_the_window() {
     t.event(MAIN, key(keysym::F10), &mut ctx);
     assert!(t.bar.active.is_some());
     for _ in 0..4 {
-        assert!(
-            !t.event(MAIN, key(keysym::ESCAPE), &mut ctx).quit,
-            "its repeats"
-        );
+        assert!(!t.event(MAIN, key(keysym::ESCAPE), &mut ctx).quit, "its repeats");
     }
     assert!(t.bar.active.is_none());
     assert!(!t.event(MAIN, key_up(keysym::ESCAPE), &mut ctx).quit);
@@ -5539,20 +4609,14 @@ fn esc_closes_the_window_after_a_box_a_menu_opened_mid_press() {
     for k in [keysym::DOWN, keysym::RETURN] {
         t.event(MAIN, key(k), &mut ctx);
     }
-    assert!(
-        matches!(t.asks.up(), Some((_, Ask::EndProcess { .. }))),
-        "End Process asks"
-    );
+    assert!(matches!(t.asks.up(), Some((_, Ask::EndProcess { .. }))), "End Process asks");
     // The host hands the box the pointer: the window never sees the right button's release.
     t.cancel_pointer(MAIN);
     t.event(ASK, key(keysym::ESCAPE), &mut ctx);
     t.event(ASK, key_up(keysym::ESCAPE), &mut ctx);
     assert!(t.asks.is_empty(), "Esc closes the box");
     t.focus(focus::Stop::List);
-    assert!(
-        esc(&mut t, &mut ctx),
-        "Esc on the list then closes the window"
-    );
+    assert!(esc(&mut t, &mut ctx), "Esc on the list then closes the window");
 }
 
 #[test]
@@ -5576,17 +4640,9 @@ fn show_details_checks_while_the_helper_runs_and_unchecks_when_it_is_refused_or_
         let _ = tx.send(Err(elevated::Failure::Dismissed));
     };
     t.act(Act::AllDetails(true));
-    assert_eq!(
-        t.all_details,
-        AllDetails::Starting,
-        "checked while the prompt is up"
-    );
+    assert_eq!(t.all_details, AllDetails::Starting, "checked while the prompt is up");
     t.event(MAIN, Event::Wake, &mut ctx);
-    assert_eq!(
-        t.all_details,
-        AllDetails::Off,
-        "a dismissed prompt unchecks it"
-    );
+    assert_eq!(t.all_details, AllDetails::Off, "a dismissed prompt unchecks it");
     assert!(t.errors.shown().is_none(), "and says nothing");
     t.start_details = |tx, _| {
         let _ = tx.send(Ok(elevated::tests::served(std::path::Path::new("/proc"))));
@@ -5600,11 +4656,7 @@ fn show_details_checks_while_the_helper_runs_and_unchecks_when_it_is_refused_or_
     let mut s = snapshot();
     s.helper_lost = true;
     t.take(s, &mut ctx);
-    assert_eq!(
-        t.all_details,
-        AllDetails::Off,
-        "a helper that ended unchecks it"
-    );
+    assert_eq!(t.all_details, AllDetails::Off, "a helper that ended unchecks it");
     t.start_details = |tx, _| {
         let _ = tx.send(Err(elevated::Failure::NotAllowed));
     };
@@ -5656,17 +4708,10 @@ fn end_process_on_another_users_process_goes_through_the_helper_for_an_administr
     t.asks.close();
     t.answered(ask, Some(0), &ctx);
     assert_eq!(END_ELEVATED.take(), [(vec![(300, 400)], libc::SIGTERM)]);
-    assert!(
-        t.ending.is_empty(),
-        "nothing is waited on until the prompt is answered"
-    );
+    assert!(t.ending.is_empty(), "nothing is waited on until the prompt is answered");
     t.signalled.0.send((0, (300, 400), true)).unwrap();
     t.take_signalled();
-    assert_eq!(
-        t.ending.len(),
-        1,
-        "once signalled, End Now is offered if it outlives the wait"
-    );
+    assert_eq!(t.ending.len(), 1, "once signalled, End Now is offered if it outlives the wait");
 }
 
 #[test]
@@ -5676,24 +4721,10 @@ fn end_process_tree_waits_on_what_the_helper_signalled_as_one() {
     t.admin = true;
     t.end_elevated = |_, procs, sig, _, _| END_ELEVATED.with_borrow_mut(|e| e.push((procs, sig)));
     // Init's pidfd: the test may not signal it, as it may not signal root's processes.
-    let root = |pid, start| Held {
-        pid,
-        start,
-        fd: Rc::new(reprisebus::pidfd::open(1).unwrap()),
-    };
+    let root = |pid, start| Held { pid, start, fd: Rc::new(reprisebus::pidfd::open(1).unwrap()) };
     let tree = vec![root(300, 400), root(301, 401)];
-    t.answered(
-        Ask::EndProcess {
-            name: "sshd".into(),
-            procs: tree.clone(),
-        },
-        Some(0),
-        &ctx,
-    );
-    assert_eq!(
-        END_ELEVATED.take(),
-        [(vec![(300, 400), (301, 401)], libc::SIGTERM)]
-    );
+    t.answered(Ask::EndProcess { name: "sshd".into(), procs: tree.clone() }, Some(0), &ctx);
+    assert_eq!(END_ELEVATED.take(), [(vec![(300, 400), (301, 401)], libc::SIGTERM)]);
     t.signalled.0.send((7, (301, 401), true)).unwrap();
     t.signalled.0.send((0, (300, 400), true)).unwrap();
     t.take_signalled();
@@ -5756,10 +4787,7 @@ fn a_dismissed_prompt_for_another_users_process_ends_its_end_process_quietly() {
         e.since -= END_WAIT;
     }
     t.take(s.clone(), &mut ctx);
-    assert!(
-        !end_now_up(&t),
-        "no End Now while the password prompt is up"
-    );
+    assert!(!end_now_up(&t), "no End Now while the password prompt is up");
     t.signalled.0.send((0, (300, 400), false)).unwrap();
     t.take_signalled();
     assert!(t.ending.is_empty() && t.ending_elevated.is_empty());
@@ -5787,11 +4815,7 @@ fn every_control_on_every_page_and_in_select_columns_has_a_name() {
         let mut tree = Tree::window("Task Manager", ctx.size);
         Extended::access(&mut t, c.id, &mut tree, &ctx);
         assert!(tree.pushed() > 1, "{:?} pushes its controls", c.id);
-        found.extend(
-            tree.unnamed()
-                .into_iter()
-                .map(|n| format!("{:?}: {n}", c.id)),
-        );
+        found.extend(tree.unnamed().into_iter().map(|n| format!("{:?}: {n}", c.id)));
     }
     assert_eq!(found, Vec::<String>::new());
 }
@@ -5814,8 +4838,5 @@ fn help_about_opens_the_about_box_and_esc_closes_it() {
         "Help > About opens the About box"
     );
     t.event(about, key(keysym::ESCAPE), &mut ctx);
-    assert!(
-        t.children().iter().all(|k| k.id != about),
-        "Esc closes the About box"
-    );
+    assert!(t.children().iter().all(|k| k.id != about), "Esc closes the About box");
 }

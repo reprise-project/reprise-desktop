@@ -85,10 +85,7 @@ fn every_route_gives_up_at_the_one_deadline_and_its_folder_then_answers_at_once(
             again.elapsed() < Duration::from_millis(100),
             "{route:?}: the marked folder answers at once"
         );
-        assert!(
-            !sampled.load(Ordering::SeqCst),
-            "{route:?}: the sampler never ran"
-        );
+        assert!(!sampled.load(Ordering::SeqCst), "{route:?}: the sampler never ran");
         drop(closed);
     }
 }
@@ -114,24 +111,10 @@ fn a_stalled_open_through_a_link_marks_only_the_links_folder() {
         ..Parts::installed()
     };
     let mut marks = Marks::default();
-    read(
-        &parts,
-        &mut marks,
-        &request(&links.join("dead.txt"), Route::Text),
-    );
-    assert!(
-        marks.holds(&links, Instant::now()),
-        "the link's folder is marked"
-    );
-    assert!(
-        !marks.holds(root.path(), Instant::now()),
-        "not the mount it lives on"
-    );
-    let got = read(
-        &parts,
-        &mut marks,
-        &request(&other.join("b.txt"), Route::Text),
-    );
+    read(&parts, &mut marks, &request(&links.join("dead.txt"), Route::Text));
+    assert!(marks.holds(&links, Instant::now()), "the link's folder is marked");
+    assert!(!marks.holds(root.path(), Instant::now()), "not the mount it lives on");
+    let got = read(&parts, &mut marks, &request(&other.join("b.txt"), Route::Text));
     assert_eq!(text_of(&got), Some("beside\n"), "a folder beside it reads");
 }
 
@@ -158,11 +141,7 @@ fn a_read_slow_after_its_open_marks_nothing() {
     let first = read(&parts, &mut marks, &request(&path, Route::Text));
     assert!(matches!(first, Loaded::Nothing), "the slow read gave up");
     let again = read(&parts, &mut marks, &request(&path, Route::Text));
-    assert_eq!(
-        text_of(&again),
-        Some("slow\n"),
-        "read again, nothing marked"
-    );
+    assert_eq!(text_of(&again), Some("slow\n"), "read again, nothing marked");
 }
 
 #[test]
@@ -196,18 +175,13 @@ fn a_mark_expires() {
     let dir = tempfile::tempdir().expect("a temp dir");
     let path = dir.path().join("a.txt");
     std::fs::write(&path, "back\n").expect("write");
-    let parts = Parts {
-        cache: false,
-        ..Parts::unhurried()
-    };
+    let parts = Parts { cache: false, ..Parts::unhurried() };
     let mut marks = Marks::default();
     let now = Instant::now();
     marks.mark(dir.path().to_path_buf(), now);
     let got = read(&parts, &mut marks, &request(&path, Route::Text));
     assert!(matches!(got, Loaded::Nothing), "marked: no read");
-    let then = now
-        .checked_sub(MARK_FOR + Duration::from_secs(1))
-        .expect("an earlier instant");
+    let then = now.checked_sub(MARK_FOR + Duration::from_secs(1)).expect("an earlier instant");
     marks.mark(dir.path().to_path_buf(), then);
     let got = read(&parts, &mut marks, &request(&path, Route::Text));
     assert_eq!(text_of(&got), Some("back\n"), "the mark lapsed");
@@ -269,12 +243,8 @@ fn a_font_is_sampled_from_a_copy_the_reader_removes() {
 #[test]
 fn the_sweep_removes_copies_of_explorers_no_longer_running_and_long_extensions_are_dropped() {
     let dir = tempfile::tempdir().expect("a temp dir");
-    let dead = dir
-        .path()
-        .join(format!("{SCRATCH_PREFIX}{}-0.ttf", u32::MAX - 1));
-    let mine = dir
-        .path()
-        .join(format!("{SCRATCH_PREFIX}{}-0.ttf", std::process::id()));
+    let dead = dir.path().join(format!("{SCRATCH_PREFIX}{}-0.ttf", u32::MAX - 1));
+    let mine = dir.path().join(format!("{SCRATCH_PREFIX}{}-0.ttf", std::process::id()));
     let other = dir.path().join("keep.txt");
     for p in [&dead, &mine, &other] {
         std::fs::write(p, "x").expect("write");

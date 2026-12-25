@@ -70,10 +70,7 @@ impl Daemon {
     ) {
         let (login_password, nt_hash) = match request {
             AccountRequest::Status => return self.account_status(link, uid, user, out),
-            AccountRequest::SetRemotePassword {
-                login_password,
-                remote_password,
-            } => {
+            AccountRequest::SetRemotePassword { login_password, remote_password } => {
                 if let Some(why) = refusal(&login_password, &remote_password) {
                     return refuse(link, why, out);
                 }
@@ -150,10 +147,7 @@ impl Daemon {
             Some(p) if p.min_len < MIN_REMOTE_PASSWORD => RemotePassword::TooShort,
             Some(_) => RemotePassword::Set,
         };
-        AccountReply::Status {
-            remote_password,
-            access,
-        }
+        AccountReply::Status { remote_password, access }
     }
 
     pub(super) fn account_member(
@@ -171,9 +165,7 @@ impl Daemon {
             let access = if member && uid == Some(peer) {
                 RemoteAccess::Allowed
             } else {
-                RemoteAccess::NotInGroup {
-                    group: self.config.remote.group.clone(),
-                }
+                RemoteAccess::NotInGroup { group: self.config.remote.group.clone() }
             };
             return answer(link, self.status(peer, &user, access), out);
         }
@@ -209,10 +201,7 @@ impl Daemon {
         let c = self.remote.accounts.changes.get_mut(&link).expect("change");
         c.step = Step::Checking(worker);
         out.push(Effect::Spawn { worker, job });
-        out.push(Effect::Arm {
-            timer: Timer::Account(worker),
-            after: ACCOUNT_WAIT,
-        });
+        out.push(Effect::Arm { timer: Timer::Account(worker), after: ACCOUNT_WAIT });
     }
 
     pub(super) fn account_deadline(&mut self, worker: WorkerId, out: &mut Vec<Effect>) {
@@ -233,20 +222,11 @@ impl Daemon {
         };
         let c = self.remote.accounts.changes.get_mut(&link).expect("change");
         match msg {
-            FromWorker::Prompt {
-                kind: AuthKind::Info | AuthKind::Error,
-                ..
-            } => out.push(Effect::ToWorker {
-                worker,
-                msg: ToWorker::Answer(None),
-            }),
-            FromWorker::Prompt {
-                kind: AuthKind::Secret,
-                ..
-            } if c.login_password.is_some() => out.push(Effect::ToWorker {
-                worker,
-                msg: ToWorker::Answer(c.login_password.take()),
-            }),
+            FromWorker::Prompt { kind: AuthKind::Info | AuthKind::Error, .. } => {
+                out.push(Effect::ToWorker { worker, msg: ToWorker::Answer(None) })
+            }
+            FromWorker::Prompt { kind: AuthKind::Secret, .. } if c.login_password.is_some() => out
+                .push(Effect::ToWorker { worker, msg: ToWorker::Answer(c.login_password.take()) }),
             FromWorker::Prompt { .. } => {
                 out.push(Effect::Kill(worker));
                 self.account_failed(link, ASKED_MORE, out);
@@ -266,10 +246,7 @@ impl Daemon {
                 c.step = Step::Store;
                 self.store_next(out);
             }
-            FromWorker::Failed {
-                kind: ErrorKind::Auth,
-                ..
-            } => {
+            FromWorker::Failed { kind: ErrorKind::Auth, .. } => {
                 out.push(Effect::Log(
                     Level::Info,
                     format!(
@@ -344,10 +321,8 @@ impl Daemon {
     }
 
     fn with_change(&self, c: &Change) -> Vec<StoredPassword> {
-        let mut all: Vec<_> = (self.remote.passwords.iter())
-            .filter(|p| p.uid != c.uid)
-            .cloned()
-            .collect();
+        let mut all: Vec<_> =
+            (self.remote.passwords.iter()).filter(|p| p.uid != c.uid).cloned().collect();
         all.extend(c.nt_hash.clone().map(|nt_hash| StoredPassword {
             user: c.user.clone(),
             uid: c.uid,
@@ -391,11 +366,7 @@ impl Daemon {
         };
         if let Some(c) = self.remote.accounts.changes.remove(&link) {
             if ok {
-                let what = if c.nt_hash.is_some() {
-                    "set"
-                } else {
-                    "cleared"
-                };
+                let what = if c.nt_hash.is_some() { "set" } else { "cleared" };
                 out.push(Effect::Log(
                     Level::Info,
                     format!("{} {what} their Remote Desktop password", c.user),

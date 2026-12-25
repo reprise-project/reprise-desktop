@@ -34,11 +34,8 @@ pub(super) fn listed(
     system: impl FnMut(&str) -> Option<DesktopEntry>,
     files: impl FnOnce() -> Vec<DesktopEntry>,
 ) -> Vec<DesktopEntry> {
-    let mut entries: Vec<DesktopEntry> = system_icons
-        .iter()
-        .map(String::as_str)
-        .filter_map(system)
-        .collect();
+    let mut entries: Vec<DesktopEntry> =
+        system_icons.iter().map(String::as_str).filter_map(system).collect();
     if show_files {
         entries.extend(files());
     }
@@ -164,9 +161,8 @@ pub(super) fn keep_cells(
     parked: &mut HashMap<String, (i32, i32)>,
     parked_screens: &mut HashMap<String, MonitorId>,
 ) -> bool {
-    let mut files = (positions.keys().chain(screens.keys()))
-        .filter(|k| !k.starts_with('/'))
-        .peekable();
+    let mut files =
+        (positions.keys().chain(screens.keys())).filter(|k| !k.starts_with('/')).peekable();
     if files.peek().is_some() && !files.any(|k| present.contains(k)) {
         return false;
     }
@@ -286,11 +282,7 @@ pub(super) const TRASH_MASK: WatchMask = WatchMask::CREATE
 pub(super) fn home_trash_wants(root: &Path) -> Vec<Want> {
     places::trash_watches(root)
         .into_iter()
-        .map(|(dir, only)| Want {
-            dir,
-            mask: TRASH_MASK,
-            only: only.into_iter().collect(),
-        })
+        .map(|(dir, only)| Want { dir, mask: TRASH_MASK, only: only.into_iter().collect() })
         .collect()
 }
 
@@ -360,12 +352,7 @@ impl State {
         if self.config.system_icons.iter().any(|n| n == "recycle-bin") {
             self.read_drive_bins();
         }
-        let State {
-            desktop: Some(view),
-            config,
-            ..
-        } = self
-        else {
+        let State { desktop: Some(view), config, .. } = self else {
             return;
         };
         if view.scanning || view.renaming > 0 {
@@ -374,11 +361,7 @@ impl State {
         }
         view.scanning = true;
         view.rescanned = Some(Instant::now());
-        let (dir, mime, names) = (
-            view.dir.clone(),
-            view.mime.clone(),
-            view.system_names.clone(),
-        );
+        let (dir, mime, names) = (view.dir.clone(), view.mime.clone(), view.system_names.clone());
         let (system_icons, show_files, shown, show_hidden, drive_bins_full) = (
             config.system_icons.clone(),
             config.desktop_icons,
@@ -415,10 +398,8 @@ impl State {
             let mut elsewhere = picture_wants(&entries);
             elsewhere.extend(templates.as_deref().into_iter().flat_map(templates_wants));
             let art = reads.read(&entries, &pxs, late.as_ref());
-            let send_dirs = sendto::Dirs::read(
-                Some(dir.clone()),
-                places::user_dir("DOCUMENTS", "Documents"),
-            );
+            let send_dirs =
+                sendto::Dirs::read(Some(dir.clone()), places::user_dir("DOCUMENTS", "Documents"));
             Box::new(move |state| {
                 if let Some(view) = state.desktop.as_mut() {
                     view.send_dirs = send_dirs;
@@ -493,12 +474,7 @@ impl State {
         elsewhere: Vec<Want>,
         added: Option<dirwatch::Added>,
     ) {
-        let State {
-            desktop: Some(view),
-            config,
-            ..
-        } = self
-        else {
+        let State { desktop: Some(view), config, .. } = self else {
             return;
         };
         let tried = want.len();
@@ -517,10 +493,7 @@ impl State {
         // A folder of the rescan's own that is missing was just looked for.
         let tried: Vec<&Path> = want[..tried].iter().map(|w| w.dir.as_path()).collect();
         let adds = w.plan(&want);
-        let adds = w.send(
-            adds.each()
-                .filter(|(dir, _)| !tried.contains(&dir.as_path())),
-        );
+        let adds = w.send(adds.each().filter(|(dir, _)| !tried.contains(&dir.as_path())));
         self.spawn_watch_adds(
             adds,
             |s| s.desktop.as_mut()?.watch.as_mut(),
@@ -542,12 +515,7 @@ impl State {
     /// Names `refused` turned out to decode at no size: the files wearing one wear the next name
     /// the theme has, and their cells draw again.
     pub(crate) fn desktop_names_refused(&mut self, refused: &[String]) {
-        let State {
-            desktop: Some(view),
-            icons,
-            ..
-        } = self
-        else {
+        let State { desktop: Some(view), icons, .. } = self else {
             return;
         };
         if !view.entries.iter().any(|e| refused.contains(&e.icon)) {
@@ -593,12 +561,7 @@ impl State {
     ) {
         let desks = self.desks();
         let primary = desks.first().map(|d| d.screen.clone());
-        let State {
-            desktop: Some(view),
-            icons,
-            ..
-        } = self
-        else {
+        let State { desktop: Some(view), icons, .. } = self else {
             return;
         };
         view.scanning = false;
@@ -643,10 +606,7 @@ impl State {
             None => None,
         };
         // The rename follows its file; it ends only when the file is gone.
-        view.rename = view
-            .rename
-            .take()
-            .and_then(|(i, edit)| Some((remap(&i)?, edit)));
+        view.rename = view.rename.take().and_then(|(i, edit)| Some((remap(&i)?, edit)));
         view.last_click.reset();
         let mut save = migrate_launcher_keys(&view.entries, &mut view.positions);
         // Before the relayout, which saves system keys, and on a whole listing only: a name the

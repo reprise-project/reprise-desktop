@@ -57,10 +57,7 @@ pub(crate) fn draw_drop_shadow(c: &mut Canvas, shadow: &DropShadow, r: Rect, s: 
     let (w, h) = (r.width / s, r.height / s);
     let n = DropShadow::N as i32;
     let dev = r.scaled(k);
-    let strips = [
-        (dev.right(), dev.y, n, h + n, w, 0),
-        (dev.x, dev.bottom(), w, n, 0, h),
-    ];
+    let strips = [(dev.right(), dev.y, n, h + n, w, 0), (dev.x, dev.bottom(), w, n, 0, h)];
     for (x, y, sw, sh, ox, oy) in strips {
         let (mw, mh) = ((sw * unit) as usize, (sh * unit) as usize);
         let mut mask = vec![0u8; mw * mh];
@@ -150,21 +147,9 @@ mod tests {
             look_draw_combo_drop(&mut c, &theme.paint(), r, enabled, ptr, false);
             c
         };
-        assert_drawn_from(
-            &draw(true, Interaction::Idle),
-            r,
-            State::Normal,
-            &cols,
-            &rows,
-        );
+        assert_drawn_from(&draw(true, Interaction::Idle), r, State::Normal, &cols, &rows);
         assert_drawn_from(&draw(true, Interaction::Hot), r, State::Hot, &cols, &rows);
-        assert_drawn_from(
-            &draw(true, Interaction::Pressed),
-            r,
-            State::Pressed,
-            &cols,
-            &rows,
-        );
+        assert_drawn_from(&draw(true, Interaction::Pressed), r, State::Pressed, &cols, &rows);
         for ptr in [Interaction::Hot, Interaction::Pressed] {
             assert_drawn_from(&draw(false, ptr), r, State::Disabled, &cols, &rows);
         }
@@ -179,10 +164,7 @@ mod tests {
 
     /// Every pixel of `r` is the frame's at (`cols[x]`, `rows[y]`).
     fn assert_drawn_from(c: &Canvas, r: Rect, state: State, cols: &[i32], rows: &[i32]) {
-        assert_eq!(
-            (cols.len(), rows.len()),
-            (r.width as usize, r.height as usize)
-        );
+        assert_eq!((cols.len(), rows.len()), (r.width as usize, r.height as usize));
         for (dy, &sy) in rows.iter().enumerate() {
             for (dx, &sx) in cols.iter().enumerate() {
                 let (x, y) = (r.x + dx as i32, r.y + dy as i32);
@@ -204,11 +186,7 @@ mod tests {
     fn a_taller_drop_at_100_percent_text_pins() {
         let mut got = Vec::new();
         for (name, theme, h) in [
-            (
-                "Silver",
-                crate::interfaces::blue_theme(crate::blue::Variant::Silver),
-                18,
-            ),
+            ("Silver", crate::interfaces::blue_theme(crate::blue::Variant::Silver), 18),
             ("Glass", theme_for(Interface::Glass), 22),
         ] {
             for s in [1, 2] {

@@ -150,39 +150,23 @@ pub fn rows_for(s: &nm::Snapshot) -> (Vec<Row>, Vec<listview::Row>, Vec<listview
         return (rows, cells, groups);
     }
     if !s.devices.is_empty() {
-        groups.push(listview::Group {
-            title: type_lan(),
-            first: 0,
-        });
+        groups.push(listview::Group { title: type_lan(), first: 0 });
     }
     for d in &s.devices {
         rows.push(Row::Device(d.path.clone()));
         cells.push(listview::Row {
             icon: None,
-            cells: vec![
-                d.name().to_string(),
-                type_lan(),
-                device_status(d),
-                d.product.clone(),
-            ],
+            cells: vec![d.name().to_string(), type_lan(), device_status(d), d.product.clone()],
         });
     }
     if !s.vpns.is_empty() {
-        groups.push(listview::Group {
-            title: type_vpn(),
-            first: s.devices.len(),
-        });
+        groups.push(listview::Group { title: type_vpn(), first: s.devices.len() });
     }
     for v in &s.vpns {
         rows.push(Row::Vpn(v.conn_path.clone()));
         cells.push(listview::Row {
             icon: None,
-            cells: vec![
-                v.name.clone(),
-                type_vpn(),
-                vpn_status(v),
-                nm::vpn_kind_label(&v.kind),
-            ],
+            cells: vec![v.name.clone(), type_vpn(), vpn_status(v), nm::vpn_kind_label(&v.kind)],
         });
     }
     (rows, cells, groups)
@@ -213,14 +197,7 @@ pub fn context_menu(row: &Row, s: &nm::Snapshot) -> (Vec<MenuItem>, Vec<Option<O
             };
             let live = d.managed;
             let mut items = vec![
-                item(
-                    &if live {
-                        tr!("folder-disable")
-                    } else {
-                        tr!("folder-enable")
-                    },
-                    true,
-                ),
+                item(&if live { tr!("folder-disable") } else { tr!("folder-enable") }, true),
                 item(&tr!("folder-status"), live),
                 item(&tr!("folder-repair"), live),
                 MenuItem::Separator,
@@ -251,11 +228,7 @@ pub fn context_menu(row: &Row, s: &nm::Snapshot) -> (Vec<MenuItem>, Vec<Option<O
             (items, actions)
         }
         Row::Vpn(conn) => {
-            let active = s
-                .vpns
-                .iter()
-                .find(|v| &v.conn_path == conn)
-                .is_some_and(nm::Vpn::live);
+            let active = s.vpns.iter().find(|v| &v.conn_path == conn).is_some_and(nm::Vpn::live);
             let (label, out) = if active {
                 (tr!("folder-disconnect"), Outcome::VpnDown(conn.clone()))
             } else {
@@ -291,10 +264,7 @@ fn item(label: &str, enabled: bool) -> MenuItem {
 fn tasks(row: Option<&Row>, s: &nm::Snapshot) -> Vec<(String, Option<Outcome>)> {
     let on = |live: bool, o: Outcome| live.then_some(o);
     let mut t = vec![
-        (
-            tr!("folder-task-wireguard"),
-            on(s.nm_running, Outcome::NewWireGuard),
-        ),
+        (tr!("folder-task-wireguard"), on(s.nm_running, Outcome::NewWireGuard)),
         (tr!("folder-task-import"), on(s.nm_running, Outcome::Import)),
         (
             tr!("folder-task-hotspot"),
@@ -315,44 +285,20 @@ fn tasks(row: Option<&Row>, s: &nm::Snapshot) -> Vec<(String, Option<Outcome>)> 
             t.push((toggle, Some(Outcome::Toggle(p()))));
             t.push((tr!("folder-task-repair"), on(live, Outcome::Repair(p()))));
             if d.kind == nm::Kind::Wifi {
-                t.push((
-                    tr!("folder-task-wireless"),
-                    on(live, Outcome::ViewWireless(p())),
-                ));
+                t.push((tr!("folder-task-wireless"), on(live, Outcome::ViewWireless(p()))));
             }
-            t.push((
-                tr!("folder-task-rename"),
-                d.renamable().map(|_| Outcome::Rename(p())),
-            ));
-            t.push((
-                tr!("folder-task-status"),
-                on(live, Outcome::OpenStatus(p())),
-            ));
-            t.push((
-                tr!("folder-task-properties"),
-                on(live, Outcome::OpenStatus(p())),
-            ));
+            t.push((tr!("folder-task-rename"), d.renamable().map(|_| Outcome::Rename(p()))));
+            t.push((tr!("folder-task-status"), on(live, Outcome::OpenStatus(p()))));
+            t.push((tr!("folder-task-properties"), on(live, Outcome::OpenStatus(p()))));
         }
         Some(Row::Vpn(conn)) => {
             let active = (s.vpns.iter()).any(|v| &v.conn_path == conn && v.live());
             t.push(match active {
-                true => (
-                    tr!("folder-task-disconnect"),
-                    Some(Outcome::VpnDown(conn.clone())),
-                ),
-                false => (
-                    tr!("folder-task-connect"),
-                    Some(Outcome::VpnUp(conn.clone())),
-                ),
+                true => (tr!("folder-task-disconnect"), Some(Outcome::VpnDown(conn.clone()))),
+                false => (tr!("folder-task-connect"), Some(Outcome::VpnUp(conn.clone()))),
             });
-            t.push((
-                tr!("folder-task-delete"),
-                Some(Outcome::VpnDelete(conn.clone())),
-            ));
-            t.push((
-                tr!("folder-task-properties"),
-                Some(Outcome::VpnProperties(conn.clone())),
-            ));
+            t.push((tr!("folder-task-delete"), Some(Outcome::VpnDelete(conn.clone()))));
+            t.push((tr!("folder-task-properties"), Some(Outcome::VpnProperties(conn.clone()))));
         }
         None => {}
     }
@@ -372,14 +318,9 @@ fn task_links(row: Option<&Row>, s: &nm::Snapshot) -> Vec<taskpane::Row> {
 
 /// Other Places' rows get their icons from [`Folder::wear_icons`].
 fn pane_sections() -> Vec<Section> {
-    let other = (OTHER_PLACES.iter())
-        .map(|(_, o)| taskpane::Row::new(o.label(), None))
-        .collect();
+    let other = (OTHER_PLACES.iter()).map(|(_, o)| taskpane::Row::new(o.label(), None)).collect();
     vec![
-        Section::links(
-            tr!("folder-tasks"),
-            task_links(None, &nm::Snapshot::default()),
-        ),
+        Section::links(tr!("folder-tasks"), task_links(None, &nm::Snapshot::default())),
         Section::links(tr!("folder-other-places"), other),
         Section::lines(tr!("folder-details"), folder_lines()),
     ]
@@ -411,10 +352,7 @@ fn details_lines(row: Option<&Row>, s: &nm::Snapshot) -> Vec<(String, bool)> {
 }
 
 fn folder_lines() -> Vec<(String, bool)> {
-    vec![
-        (tr!("folder-name"), true),
-        (tr!("folder-system-folder"), false),
-    ]
+    vec![(tr!("folder-name"), true), (tr!("folder-system-folder"), false)]
 }
 
 /// Nothing here reads the bus: the host owns the snapshot and acts on the [`Outcome`]s.
@@ -451,10 +389,7 @@ impl Folder {
         let mut shell = shell::Shell::default();
         repriseapp::navrow::panel::set_place(&mut shell.nav, ME);
         Folder {
-            pane: TaskPane {
-                sections: pane_sections(),
-                ..Default::default()
-            },
+            pane: TaskPane { sections: pane_sections(), ..Default::default() },
             list: List::new(vec![
                 Column::new(&tr!("folder-column-name"), NAME_W),
                 Column::new(&tr!("folder-column-type"), TYPE_W),
@@ -505,9 +440,7 @@ impl Folder {
                     Some(d) => art(status::device_icon(d), false),
                     None => art(NetIcon::Wired, false),
                 },
-                Row::Vpn(_) => vpn_icon
-                    .clone()
-                    .unwrap_or_else(|| art(NetIcon::Wired, true)),
+                Row::Vpn(_) => vpn_icon.clone().unwrap_or_else(|| art(NetIcon::Wired, true)),
             }));
         }
         if let Some(key) = &self.popup_for
@@ -599,10 +532,7 @@ impl Folder {
         if list_r.contains(x, y) {
             self.pane.focus = None;
             let press = self.list.press(at, button, list_r, ctx);
-            if matches!(
-                press,
-                Press::Row(_) | Press::Activate(_) | Press::Background
-            ) {
+            if matches!(press, Press::Row(_) | Press::Activate(_) | Press::Background) {
                 self.set_details(s);
             }
             return match press {
@@ -634,9 +564,9 @@ impl Folder {
 
     fn pane_event(&mut self, ev: taskpane::Event, s: &nm::Snapshot) -> Outcome {
         match ev {
-            taskpane::Event::Row(OTHER, i) => OTHER_PLACES
-                .get(i)
-                .map_or(Outcome::None, |(_, o)| Outcome::Spawn(o.argv())),
+            taskpane::Event::Row(OTHER, i) => {
+                OTHER_PLACES.get(i).map_or(Outcome::None, |(_, o)| Outcome::Spawn(o.argv()))
+            }
             taskpane::Event::None => Outcome::None,
             taskpane::Event::Row(TASKS, i) => {
                 let row = self.list.selected().and_then(|i| self.rows.get(i));
@@ -751,10 +681,7 @@ impl Folder {
             return Outcome::None;
         };
         let lay = self.list.layout(list_r, ctx);
-        let r = self
-            .list
-            .view
-            .name_rect(&lay, i, &ctx.text, ctx.theme.fonts.size_px);
+        let r = self.list.view.name_rect(&lay, i, &ctx.text, ctx.theme.fonts.size_px);
         self.open_popup(i, r.x, r.bottom(), s, ctx, true);
         redraw(self.popup.is_some())
     }
@@ -780,21 +707,13 @@ impl Folder {
         // pane's sections and up to the list's first column.
         c.fill_rect(c.bounds(), cs.window);
         let pl = taskpane::layout(&self.pane, &ctx.text, px, pane_r, &ctx.theme.controls());
-        let paint = Paint {
-            s: 1,
-            ..ctx.theme.paint()
-        };
+        let paint = Paint { s: 1, ..ctx.theme.paint() };
         taskpane::draw(c, &ctx.text, &paint, &self.pane, &pl, px);
         taskpane::draw_gap(
             c,
             &paint,
             &pl,
-            Rect::new(
-                pane_r.right(),
-                pane_r.y,
-                list_r.x - pane_r.right(),
-                pane_r.height,
-            ),
+            Rect::new(pane_r.right(), pane_r.y, list_r.x - pane_r.right(), pane_r.height),
         );
         self.list.draw(c, list_r, ctx);
         if let Some(p) = &self.popup {
@@ -892,11 +811,7 @@ impl Folder {
         if name.is_empty() || name == shown {
             return Outcome::Redraw;
         }
-        Outcome::RenameProfile {
-            device,
-            conn_path: profile.path,
-            name: name.to_string(),
-        }
+        Outcome::RenameProfile { device, conn_path: profile.path, name: name.to_string() }
     }
 
     pub fn editing(&self) -> bool {
@@ -914,16 +829,9 @@ impl Folder {
         match self.rows.get(i) {
             Some(Row::Device(path)) => Outcome::OpenStatus(path.clone()),
             Some(Row::Vpn(conn)) => {
-                let active = s
-                    .vpns
-                    .iter()
-                    .find(|v| &v.conn_path == conn)
-                    .is_some_and(nm::Vpn::live);
-                if active {
-                    Outcome::VpnDown(conn.clone())
-                } else {
-                    Outcome::VpnUp(conn.clone())
-                }
+                let active =
+                    s.vpns.iter().find(|v| &v.conn_path == conn).is_some_and(nm::Vpn::live);
+                if active { Outcome::VpnDown(conn.clone()) } else { Outcome::VpnUp(conn.clone()) }
             }
             None => Outcome::None,
         }
@@ -943,11 +851,7 @@ impl Folder {
 }
 
 fn redraw(changed: bool) -> Outcome {
-    if changed {
-        Outcome::Redraw
-    } else {
-        Outcome::None
-    }
+    if changed { Outcome::Redraw } else { Outcome::None }
 }
 
 #[cfg(test)]
@@ -967,22 +871,12 @@ mod tests {
     const OWN: usize = 4;
 
     fn one(x: i32, y: i32) -> Click {
-        Click {
-            x,
-            y,
-            time: 0,
-            double_ms: 0,
-        }
+        Click { x, y, time: 0, double_ms: 0 }
     }
 
     /// A press that completes a double click after a press on the same row.
     fn two(x: i32, y: i32) -> Click {
-        Click {
-            x,
-            y,
-            time: 1,
-            double_ms: 500,
-        }
+        Click { x, y, time: 1, double_ms: 500 }
     }
 
     const SECTION_X: i32 = 12;
@@ -1093,28 +987,14 @@ mod tests {
     #[test]
     fn the_thumb_drags_the_rows_until_the_release_and_the_track_pages() {
         let ctx = crate::tests::test_ctx((420, 200));
-        let vpns = (0..30).map(|i| nm::Vpn {
-            conn_path: format!("/settings/{i}"),
-            ..vpn()
-        });
-        let s = nm::Snapshot {
-            vpns: vpns.collect(),
-            ..snapshot()
-        };
+        let vpns = (0..30).map(|i| nm::Vpn { conn_path: format!("/settings/{i}"), ..vpn() });
+        let s = nm::Snapshot { vpns: vpns.collect(), ..snapshot() };
         let mut f = Folder::new();
         f.refresh(&s, None);
         let (_, list_r) = f.layout(&ctx);
         let lay = listview::layout(&f.list.view, list_r, &ctx.theme.controls());
         let sb = lay.scrollbar.expect("the VPNs overflow the list");
-        let p = scrollbar_parts(
-            sb,
-            1,
-            0,
-            lay.rows,
-            f.list.view.slots(),
-            false,
-            lay.thumb_min,
-        );
+        let p = scrollbar_parts(sb, 1, 0, lay.rows, f.list.view.slots(), false, lay.thumb_min);
         let thumb = p.thumb.expect("a thumb");
         let (x, y) = (thumb.x + 2, thumb.y + 3);
 
@@ -1128,11 +1008,7 @@ mod tests {
         assert!(end > lay.rows, "the drag reaches the end");
         assert_eq!(f.wheel(1, &ctx), Outcome::None, "nothing lies past the end");
         f.release(BTN_LEFT, &ctx);
-        assert_eq!(
-            f.motion(x, sb.y, &ctx),
-            Outcome::None,
-            "the release lets go"
-        );
+        assert_eq!(f.motion(x, sb.y, &ctx), Outcome::None, "the release lets go");
         assert_eq!(f.list.view.top, end);
 
         // Scrolled past its group titles, the body fits one more row.
@@ -1141,11 +1017,7 @@ mod tests {
         f.press(one(x, back), BTN_LEFT, &s, &ctx);
         assert_eq!(f.list.view.top, end - page, "the track pages back");
         f.press(one(x, back), BTN_RIGHT, &s, &ctx);
-        assert_eq!(
-            f.list.view.top,
-            end - page,
-            "only the left button works the bar"
-        );
+        assert_eq!(f.list.view.top, end - page, "only the left button works the bar");
     }
 
     #[test]
@@ -1163,29 +1035,17 @@ mod tests {
         assert_eq!(
             groups,
             vec![
-                listview::Group {
-                    title: type_lan(),
-                    first: 0
-                },
-                listview::Group {
-                    title: type_vpn(),
-                    first: 2
-                },
+                listview::Group { title: type_lan(), first: 0 },
+                listview::Group { title: type_vpn(), first: 2 },
             ]
         );
-        let s = nm::Snapshot {
-            vpns: vec![],
-            ..snapshot()
-        };
+        let s = nm::Snapshot { vpns: vec![], ..snapshot() };
         let (rows, _, groups) = rows_for(&s);
         assert_eq!(rows.len(), 2);
         assert_eq!(groups.len(), 1);
         let (rows, cells, groups) = rows_for(&nm::Snapshot::default());
         assert!(rows.is_empty() && cells.is_empty() && groups.is_empty());
-        let gone = nm::Snapshot {
-            nm_running: false,
-            ..snapshot()
-        };
+        let gone = nm::Snapshot { nm_running: false, ..snapshot() };
         let (rows, cells, groups) = rows_for(&gone);
         assert!(rows.is_empty() && cells.is_empty() && groups.is_empty());
     }
@@ -1213,12 +1073,7 @@ mod tests {
         );
         assert_eq!(
             cells[2].cells,
-            vec![
-                "Work VPN",
-                "Virtual Private Network",
-                "Disconnected",
-                "OpenVPN"
-            ]
+            vec!["Work VPN", "Virtual Private Network", "Disconnected", "OpenVPN"]
         );
         let mut s = snapshot();
         s.vpns[0].state = nm::VpnState::Up;
@@ -1241,10 +1096,7 @@ mod tests {
                 .collect()
         };
         let (items, actions) = context_menu(&Row::Device("/dev/1".into()), &s);
-        assert_eq!(
-            labels(&items),
-            ["Disable", "Status", "Repair", "-", "Rename", "Properties"]
-        );
+        assert_eq!(labels(&items), ["Disable", "Status", "Repair", "-", "Rename", "Properties"]);
         assert_eq!(
             actions,
             vec![
@@ -1283,10 +1135,7 @@ mod tests {
         let mut off = s.clone();
         off.devices[0].managed = false;
         let (items, actions) = context_menu(&Row::Device("/dev/1".into()), &off);
-        assert_eq!(
-            labels(&items),
-            ["Enable", "Status", "Repair", "-", "Rename", "Properties"]
-        );
+        assert_eq!(labels(&items), ["Enable", "Status", "Repair", "-", "Rename", "Properties"]);
         assert!(matches!(items[1], MenuItem::Entry { enabled: false, .. }));
         assert!(matches!(items[2], MenuItem::Entry { enabled: false, .. }));
         assert!(matches!(items[5], MenuItem::Entry { enabled: false, .. }));
@@ -1317,10 +1166,7 @@ mod tests {
         let f = folder();
         let (pane_r, list_r) = f.layout(&ctx);
         assert_eq!(pane_r, Rect::new(0, 0, PANE_W, CLIENT.1));
-        assert_eq!(
-            list_r,
-            Rect::new(LIST_X, LIST_Y, CLIENT.0 - LIST_X, CLIENT.1 - LIST_Y)
-        );
+        assert_eq!(list_r, Rect::new(LIST_X, LIST_Y, CLIENT.0 - LIST_X, CLIENT.1 - LIST_Y));
         let pl = taskpane::layout(
             &f.pane,
             &ctx.text,
@@ -1341,13 +1187,7 @@ mod tests {
         assert_eq!(rule, GROUP_RULE_Y);
         let first_row = ll.body.y + listview::GROUP_H;
         assert_eq!(first_row, ROW_Y);
-        let titles: Vec<&str> = f
-            .list
-            .view
-            .columns
-            .iter()
-            .map(|c| c.title.as_str())
-            .collect();
+        let titles: Vec<&str> = f.list.view.columns.iter().map(|c| c.title.as_str()).collect();
         assert_eq!(titles, ["Name", "Type", "Status", "Device Name"]);
         let mut edges = Vec::new();
         let mut x = ll.body.x;
@@ -1396,10 +1236,7 @@ mod tests {
         };
         assert_eq!(
             lines(&f),
-            vec![
-                ("Network Connections".to_string(), true),
-                ("System Folder".to_string(), false)
-            ]
+            vec![("Network Connections".to_string(), true), ("System Folder".to_string(), false)]
         );
         f.list.view.selection.set_only(Some(1));
         f.set_details(&snapshot());
@@ -1449,10 +1286,7 @@ mod tests {
         f.refresh(&nm::Snapshot::default(), None);
         assert_eq!(f.list.view.selection.single(), None);
         assert!(f.list.view.rows.is_empty());
-        assert_eq!(
-            lines(&f),
-            vec![("NetworkManager is not running".to_string(), true)]
-        );
+        assert_eq!(lines(&f), vec![("NetworkManager is not running".to_string(), true)]);
     }
 
     #[test]
@@ -1464,17 +1298,9 @@ mod tests {
         assert_eq!(f.press(one(x, y), BTN_RIGHT, &s, &ctx), Outcome::Redraw);
         assert_eq!(f.list.view.selection.single(), Some(1));
         assert!(f.popup.is_some(), "the menu is open");
-        let key = |sym| KeyInput {
-            sym,
-            utf8: None,
-            mods: repriseapp::Mods::default(),
-            edit: None,
-        };
+        let key = |sym| KeyInput { sym, utf8: None, mods: repriseapp::Mods::default(), edit: None };
         assert_eq!(f.key(&key(keysym::DOWN), &s, &ctx), Outcome::Redraw);
-        assert_eq!(
-            f.key(&key(keysym::RETURN), &s, &ctx),
-            Outcome::Toggle("/dev/2".into())
-        );
+        assert_eq!(f.key(&key(keysym::RETURN), &s, &ctx), Outcome::Toggle("/dev/2".into()));
         assert!(f.popup.is_none(), "picking a row closes the menu");
         f.press(one(x, y), BTN_RIGHT, &s, &ctx);
         assert_eq!(f.key(&key(keysym::ESCAPE), &s, &ctx), Outcome::Redraw);
@@ -1482,11 +1308,7 @@ mod tests {
         f.press(one(x, y), BTN_RIGHT, &s, &ctx);
         assert_eq!(f.press(one(4, 4), BTN_LEFT, &s, &ctx), Outcome::Redraw);
         assert!(f.popup.is_none());
-        assert_eq!(
-            f.list.view.selection.single(),
-            Some(1),
-            "the click did not land"
-        );
+        assert_eq!(f.list.view.selection.single(), Some(1), "the click did not land");
     }
 
     #[test]
@@ -1497,10 +1319,7 @@ mod tests {
         let key = |sym, shift| KeyInput {
             sym,
             utf8: None,
-            mods: repriseapp::Mods {
-                shift,
-                ..Default::default()
-            },
+            mods: repriseapp::Mods { shift, ..Default::default() },
             edit: None,
         };
         let picked = |f: &Folder| f.popup.as_ref().map(|p| p.chain().levels()[0].hovered);
@@ -1513,16 +1332,9 @@ mod tests {
         assert_eq!(picked(&f), None, "F10 alone opens no menu");
         assert_eq!(f.key(&key(keysym::F10, true), &s, &ctx), Outcome::Redraw);
         assert_eq!(picked(&f), Some(Some(0)), "Shift+F10 picks the first row");
-        assert_eq!(
-            f.key(&key(keysym::RETURN, false), &s, &ctx),
-            Outcome::Toggle("/dev/2".into())
-        );
+        assert_eq!(f.key(&key(keysym::RETURN, false), &s, &ctx), Outcome::Toggle("/dev/2".into()));
         assert_eq!(f.key(&key(keysym::MENU, false), &s, &ctx), Outcome::Redraw);
-        assert_eq!(
-            picked(&f),
-            Some(Some(0)),
-            "the Menu key picks the first row"
-        );
+        assert_eq!(picked(&f), Some(Some(0)), "the Menu key picks the first row");
         f.key(&key(keysym::ESCAPE, false), &s, &ctx);
         f.press(one(x, y), BTN_RIGHT, &s, &ctx);
         assert_eq!(picked(&f), Some(None), "a right click picks no row");
@@ -1536,37 +1348,20 @@ mod tests {
         let (x, y) = row_point(&f, &ctx, 0);
         assert_eq!(f.press(one(x, y), BTN_LEFT, &s, &ctx), Outcome::Redraw);
         assert_eq!(f.list.view.selection.single(), Some(0));
-        assert_eq!(
-            f.press(two(x, y), BTN_LEFT, &s, &ctx),
-            Outcome::OpenStatus("/dev/1".into())
-        );
+        assert_eq!(f.press(two(x, y), BTN_LEFT, &s, &ctx), Outcome::OpenStatus("/dev/1".into()));
         let (x, y) = row_point(&f, &ctx, 2);
         f.press(one(x, y), BTN_LEFT, &s, &ctx);
-        assert_eq!(
-            f.press(two(x, y), BTN_LEFT, &s, &ctx),
-            Outcome::VpnUp("/settings/7".into())
-        );
+        assert_eq!(f.press(two(x, y), BTN_LEFT, &s, &ctx), Outcome::VpnUp("/settings/7".into()));
         s.vpns[0].state = nm::VpnState::Up;
         f.refresh(&s, None);
         f.press(one(x, y), BTN_LEFT, &s, &ctx);
-        assert_eq!(
-            f.press(two(x, y), BTN_LEFT, &s, &ctx),
-            Outcome::VpnDown("/settings/7".into())
-        );
-        let key = |sym| KeyInput {
-            sym,
-            utf8: None,
-            mods: repriseapp::Mods::default(),
-            edit: None,
-        };
+        assert_eq!(f.press(two(x, y), BTN_LEFT, &s, &ctx), Outcome::VpnDown("/settings/7".into()));
+        let key = |sym| KeyInput { sym, utf8: None, mods: repriseapp::Mods::default(), edit: None };
         f.list.view.selection.set_only(None);
         f.list.view.selection.focus = None;
         assert_eq!(f.key(&key(keysym::DOWN), &s, &ctx), Outcome::Redraw);
         assert_eq!(f.list.view.selection.single(), Some(0));
-        assert_eq!(
-            f.key(&key(keysym::RETURN), &s, &ctx),
-            Outcome::OpenStatus("/dev/1".into())
-        );
+        assert_eq!(f.key(&key(keysym::RETURN), &s, &ctx), Outcome::OpenStatus("/dev/1".into()));
         assert_eq!(f.key(&key(keysym::DELETE), &s, &ctx), Outcome::None);
     }
 
@@ -1603,22 +1398,13 @@ mod tests {
         let alt_enter = KeyInput {
             sym: keysym::RETURN,
             utf8: None,
-            mods: repriseapp::Mods {
-                alt: true,
-                ..Default::default()
-            },
+            mods: repriseapp::Mods { alt: true, ..Default::default() },
             edit: None,
         };
         select(&mut f, &s, 2);
-        assert_eq!(
-            f.key(&alt_enter, &s, &ctx),
-            Outcome::VpnProperties("/settings/7".into())
-        );
+        assert_eq!(f.key(&alt_enter, &s, &ctx), Outcome::VpnProperties("/settings/7".into()));
         select(&mut f, &s, 0);
-        assert_eq!(
-            f.key(&alt_enter, &s, &ctx),
-            Outcome::OpenStatus("/dev/1".into())
-        );
+        assert_eq!(f.key(&alt_enter, &s, &ctx), Outcome::OpenStatus("/dev/1".into()));
         s.devices[0].managed = false;
         f.refresh(&s, None);
         select(&mut f, &s, 0);
@@ -1643,10 +1429,7 @@ mod tests {
             &ctx.theme.look.controls_at_100(),
         );
         let mut click = |r: Rect| f.press(one(r.x + 2, r.y + 2), BTN_LEFT, &s, &ctx);
-        assert_eq!(
-            click(lay.rows[TASKS][TASK_WIREGUARD]),
-            Outcome::NewWireGuard
-        );
+        assert_eq!(click(lay.rows[TASKS][TASK_WIREGUARD]), Outcome::NewWireGuard);
         assert_eq!(click(lay.rows[TASKS][TASK_IMPORT]), Outcome::Import);
         assert_eq!(
             click(lay.rows[TASKS][TASK_HOTSPOT]),
@@ -1671,18 +1454,12 @@ mod tests {
             &f.pane.sections[TASKS].body,
             Body::Links(rows) if !rows[TASK_HOTSPOT].enabled
         ));
-        assert_eq!(
-            f.list.view.rows[1].cells[2], "Hotspot: Desk",
-            "the radio's Status cell"
-        );
+        assert_eq!(f.list.view.rows[1].cells[2], "Hotspot: Desk", "the radio's Status cell");
         on.devices[1].hotspot_clients = Some(2);
         f.refresh(&on, None);
         assert_eq!(f.list.view.rows[1].cells[2], "Hotspot: Desk (2 devices)");
         let head = lay.headers[0];
-        assert_eq!(
-            f.press(one(head.x + 2, head.y + 2), BTN_LEFT, &s, &ctx),
-            Outcome::Redraw
-        );
+        assert_eq!(f.press(one(head.x + 2, head.y + 2), BTN_LEFT, &s, &ctx), Outcome::Redraw);
         assert!(!f.pane.sections[0].open, "the header folded the section");
     }
 
@@ -1696,10 +1473,7 @@ mod tests {
             let k = KeyInput {
                 sym,
                 utf8: None,
-                mods: repriseapp::Mods {
-                    shift,
-                    ..Default::default()
-                },
+                mods: repriseapp::Mods { shift, ..Default::default() },
                 edit: None,
             };
             f.key(&k, &s, &ctx)
@@ -1716,29 +1490,19 @@ mod tests {
         };
         assert_eq!(press(&mut f, keysym::TAB, false), Outcome::Redraw);
         assert_eq!(f.pane.focus, Some(Stop::Header(TASKS)));
-        assert!(
-            greyed(&mut f),
-            "the list greys while the pane holds the keyboard"
-        );
+        assert!(greyed(&mut f), "the list greys while the pane holds the keyboard");
         let title = f.pane.sections[TASKS].title.clone();
         assert_eq!(focused(&f), (Role::Group, Some(title)));
         press(&mut f, keysym::DOWN, false);
         assert_eq!(f.pane.focus, Some(Stop::Row(TASKS, TASK_WIREGUARD)));
         let link = task_texts(&f)[TASK_WIREGUARD].0.clone();
         assert_eq!(focused(&f), (Role::Link, Some(link)));
-        assert_eq!(
-            f.list.selected(),
-            None,
-            "Down in the pane leaves the list unselected"
-        );
+        assert_eq!(f.list.selected(), None, "Down in the pane leaves the list unselected");
         assert_eq!(press(&mut f, keysym::RETURN, false), Outcome::NewWireGuard);
         press(&mut f, keysym::TAB, true);
         assert_eq!(f.pane.focus, Some(Stop::Header(TASKS)));
         press(&mut f, keysym::TAB, true);
-        assert_eq!(
-            f.pane.focus, None,
-            "Shift+Tab past the first stop gives the list back"
-        );
+        assert_eq!(f.pane.focus, None, "Shift+Tab past the first stop gives the list back");
         assert!(!greyed(&mut f));
         press(&mut f, keysym::DOWN, false);
         assert_eq!(f.list.selected(), Some(0), "the list takes Down again");
@@ -1769,10 +1533,7 @@ mod tests {
         assert_eq!(details_lines(Some(&row), &s)[2].0, "Connecting");
         assert_eq!(
             tasks(Some(&row), &s)[OWN],
-            (
-                "Disconnect this VPN".to_string(),
-                Some(Outcome::VpnDown("/settings/7".into()))
-            )
+            ("Disconnect this VPN".to_string(), Some(Outcome::VpnDown("/settings/7".into())))
         );
         let (_, actions) = context_menu(&row, &s);
         assert_eq!(actions[0], Some(Outcome::VpnDown("/settings/7".into())));
@@ -1785,11 +1546,7 @@ mod tests {
         s.devices[0] = named(wired(), "Office");
         let mut f = folder();
         f.refresh(&s, None);
-        assert_eq!(
-            task_texts(&f).len(),
-            OWN,
-            "nothing selected: the folder's own"
-        );
+        assert_eq!(task_texts(&f).len(), OWN, "nothing selected: the folder's own");
         select(&mut f, &s, 0);
         let names: Vec<String> = task_texts(&f)[OWN..].iter().map(|t| t.0.clone()).collect();
         assert_eq!(
@@ -1804,13 +1561,7 @@ mod tests {
         );
         let (pane_r, _) = f.layout(&ctx);
         let controls = ctx.theme.look.controls_at_100();
-        let lay = taskpane::layout(
-            &f.pane,
-            &ctx.text,
-            ctx.theme.fonts.size_px,
-            pane_r,
-            &controls,
-        );
+        let lay = taskpane::layout(&f.pane, &ctx.text, ctx.theme.fonts.size_px, pane_r, &controls);
         let click = |f: &mut Folder, j: usize| {
             let r = lay.rows[TASKS][j];
             f.press(one(r.x + 2, r.y + 2), BTN_LEFT, &s, &ctx)
@@ -1819,11 +1570,7 @@ mod tests {
         assert_eq!(click(&mut f, OWN), Outcome::Toggle(dev()));
         assert_eq!(click(&mut f, OWN + 1), Outcome::Repair(dev()));
         assert_eq!(click(&mut f, OWN + 3), Outcome::OpenStatus(dev()));
-        assert_eq!(
-            click(&mut f, OWN + 4),
-            Outcome::OpenStatus(dev()),
-            "Properties"
-        );
+        assert_eq!(click(&mut f, OWN + 4), Outcome::OpenStatus(dev()), "Properties");
         assert_eq!(click(&mut f, OWN + 2), Outcome::Redraw);
         assert!(f.list.view.edit.is_some(), "Rename opens the name's edit");
         f.list.view.edit = None;
@@ -1842,13 +1589,7 @@ mod tests {
                 ("Change settings of this connection".to_string(), true)
             ]
         );
-        let lay = taskpane::layout(
-            &f.pane,
-            &ctx.text,
-            ctx.theme.fonts.size_px,
-            pane_r,
-            &controls,
-        );
+        let lay = taskpane::layout(&f.pane, &ctx.text, ctx.theme.fonts.size_px, pane_r, &controls);
         let r = lay.rows[TASKS][OWN + 2];
         assert_eq!(
             f.press(one(r.x + 2, r.y + 2), BTN_LEFT, &s, &ctx),
@@ -1886,10 +1627,7 @@ mod tests {
                 for d in [1, 2] {
                     let mut c = Canvas::with_scale(CLIENT.0 as u32, CLIENT.1 as u32, d);
                     ctx.at_scale(d, |ctx| f.draw(&mut c, ctx));
-                    got.push((
-                        format!("{} {name} @{d}", i.as_str()),
-                        reprisekit::pins::fnv(&c),
-                    ));
+                    got.push((format!("{} {name} @{d}", i.as_str()), reprisekit::pins::fnv(&c)));
                 }
             }
         }
@@ -1920,11 +1658,7 @@ mod tests {
                 c.fill_rect(c.bounds(), reprisekit::theme::Color::rgb(shade, 0x80, 0x40));
                 (name != PLACE_ICON).then_some(c)
             });
-            assert_eq!(
-                asked[..OTHER_PLACES.len()],
-                [32; 4],
-                "Other Places' icons are 32 px"
-            );
+            assert_eq!(asked[..OTHER_PLACES.len()], [32; 4], "Other Places' icons are 32 px");
             f.icon_px = listview::icon_px(ctx.theme.text);
             f.refresh(&s, None);
             for d in [1, 2] {
@@ -1943,10 +1677,7 @@ mod tests {
         let mut f = Folder::new();
         let mut s = snapshot();
         for i in 0..8 {
-            s.devices.push(nm::Device {
-                path: format!("/dev/x{i}"),
-                ..wired()
-            });
+            s.devices.push(nm::Device { path: format!("/dev/x{i}"), ..wired() });
         }
         f.refresh(&s, None);
         f.fit_columns(&ctx);
@@ -1963,25 +1694,14 @@ mod tests {
             Outcome::None,
             "the up arrow at the top scrolls nothing"
         );
-        assert_eq!(
-            f.press(one(sb.x + 2, sb.bottom() - 3), BTN_LEFT, &s, &ctx),
-            Outcome::Redraw
-        );
+        assert_eq!(f.press(one(sb.x + 2, sb.bottom() - 3), BTN_LEFT, &s, &ctx), Outcome::Redraw);
         assert_eq!(f.list.view.top, 1);
         let below = f.list.view.top;
-        assert_eq!(
-            f.press(one(sb.x + 2, sb.bottom() - 30), BTN_LEFT, &s, &ctx),
-            Outcome::Redraw
-        );
+        assert_eq!(f.press(one(sb.x + 2, sb.bottom() - 30), BTN_LEFT, &s, &ctx), Outcome::Redraw);
         assert!(f.list.view.top > below + 1, "the trough paged down");
         let paged = f.list.view.top;
         assert_eq!(
-            f.press(
-                one(sb.x + 2, sb.y + ControlMetrics::CLASSIC.scroll + 1),
-                BTN_LEFT,
-                &s,
-                &ctx
-            ),
+            f.press(one(sb.x + 2, sb.y + ControlMetrics::CLASSIC.scroll + 1), BTN_LEFT, &s, &ctx),
             Outcome::Redraw
         );
         assert!(f.list.view.top < paged, "and back up above the thumb");
@@ -2030,19 +1750,9 @@ mod tests {
         let mut f = Folder::new();
         f.refresh(&s, None);
         f.list.view.selection.set_only(Some(0));
-        let key = |sym| KeyInput {
-            sym,
-            utf8: None,
-            mods: repriseapp::Mods::default(),
-            edit: None,
-        };
+        let key = |sym| KeyInput { sym, utf8: None, mods: repriseapp::Mods::default(), edit: None };
         assert_eq!(f.key(&key(keysym::PAGE_DOWN), &s, &ctx), Outcome::Redraw);
-        let at = f
-            .list
-            .view
-            .selection
-            .single()
-            .expect("a row stays selected");
+        let at = f.list.view.selection.single().expect("a row stays selected");
         assert!(at > 1, "PageDown moves past the next row, to row {at}");
         let Body::Lines(lines) = &f.pane.sections[DETAILS].body else {
             panic!("Details shows lines");
@@ -2078,12 +1788,7 @@ mod tests {
         sym: u32,
         edit: Option<reprisekit::textedit::EditKey>,
     ) -> Outcome {
-        let k = KeyInput {
-            sym,
-            utf8: None,
-            mods: repriseapp::Mods::default(),
-            edit,
-        };
+        let k = KeyInput { sym, utf8: None, mods: repriseapp::Mods::default(), edit };
         f.key(&k, s, ctx)
     }
 
@@ -2101,16 +1806,8 @@ mod tests {
             out = key_in(&mut f, &s, &ctx, keysym::DOWN, None);
         }
         assert_eq!(out, Outcome::Redraw);
-        assert_eq!(
-            key_in(&mut f, &s, &ctx, keysym::RETURN, None),
-            Outcome::Redraw
-        );
-        let (_, ed) = f
-            .list
-            .view
-            .edit
-            .as_ref()
-            .expect("the name opens for editing");
+        assert_eq!(key_in(&mut f, &s, &ctx, keysym::RETURN, None), Outcome::Redraw);
+        let (_, ed) = f.list.view.edit.as_ref().expect("the name opens for editing");
         assert_eq!(ed.text(), "Wired connection 1");
         let typed = reprisekit::textedit::EditKey::Insert("Office".into());
         key_in(&mut f, &s, &ctx, 0, Some(typed));
@@ -2133,33 +1830,21 @@ mod tests {
         let ctrl = |edit| KeyInput {
             sym: 0,
             utf8: None,
-            mods: repriseapp::Mods {
-                ctrl: true,
-                ..Default::default()
-            },
+            mods: repriseapp::Mods { ctrl: true, ..Default::default() },
             edit: Some(edit),
         };
         fn edit(f: &mut Folder) -> &mut TextEdit {
             &mut f.list.view.edit.as_mut().unwrap().1
         }
         edit(&mut f).set_selection(0, 5);
-        assert_eq!(
-            f.clipboard(&ctrl(EditKey::Copy), &ctx).copy.as_deref(),
-            Some("Wired")
-        );
-        assert_eq!(
-            f.clipboard(&ctrl(EditKey::Cut), &ctx).copy.as_deref(),
-            Some("Wired")
-        );
+        assert_eq!(f.clipboard(&ctrl(EditKey::Copy), &ctx).copy.as_deref(), Some("Wired"));
+        assert_eq!(f.clipboard(&ctrl(EditKey::Cut), &ctx).copy.as_deref(), Some("Wired"));
         assert!(f.clipboard(&ctrl(EditKey::Paste), &ctx).paste);
         assert_eq!(f.paste("Office\nmore", &s), Outcome::Redraw);
         assert_eq!(edit(&mut f).text(), "Office connection 1");
 
         edit(&mut f).key(EditKey::Home { select: false });
-        edit(&mut f).key(EditKey::Right {
-            select: true,
-            word: false,
-        });
+        edit(&mut f).key(EditKey::Right { select: true, word: false });
         f.key_up(&KeyInput {
             sym: keysym::SHIFT_L,
             utf8: None,
@@ -2182,15 +1867,9 @@ mod tests {
 
         let (_, list_r) = f.layout(&ctx);
         let lay = f.list.layout(list_r, &ctx);
-        let box_r = f
-            .list
-            .view
-            .edit_rect(&lay, 0, &ctx.text, ctx.theme.fonts.size_px);
+        let box_r = f.list.view.edit_rect(&lay, 0, &ctx.text, ctx.theme.fonts.size_px);
         let at = (box_r.x + 2, box_r.y + box_r.height / 2);
-        assert_eq!(
-            f.press(one(at.0, at.1), BTN_MIDDLE, &s, &ctx),
-            Outcome::Redraw
-        );
+        assert_eq!(f.press(one(at.0, at.1), BTN_MIDDLE, &s, &ctx), Outcome::Redraw);
         assert!(repriseapp::keys::take_clipboard_for_tests().paste_primary);
         assert_eq!(f.paste("Big ", &s), Outcome::Redraw);
         assert_eq!(edit(&mut f).text(), "Big Office connection 1");
@@ -2255,10 +1934,7 @@ mod tests {
     #[test]
     fn an_external_or_volatile_profile_greys_rename_and_f2_opens_nothing() {
         assert!(nm::transient(0x8) && nm::transient(0x4 | 0x2));
-        assert!(
-            !nm::transient(0x2),
-            "NetworkManager's own generated profile renames"
-        );
+        assert!(!nm::transient(0x2), "NetworkManager's own generated profile renames");
         let (mut f, mut s, ctx) = renaming();
         s.devices[0].profile.as_mut().unwrap().transient = true;
         f.refresh(&s, None);
@@ -2267,10 +1943,7 @@ mod tests {
         assert_eq!(actions[4], None);
         assert_eq!(key_in(&mut f, &s, &ctx, keysym::F2, None), Outcome::None);
         assert!(!f.editing());
-        assert_eq!(
-            f.list.view.rows[0].cells[0], "Wired connection 1",
-            "still named by it"
-        );
+        assert_eq!(f.list.view.rows[0].cells[0], "Wired connection 1", "still named by it");
     }
 
     #[test]
@@ -2278,16 +1951,10 @@ mod tests {
         let (mut f, s, ctx) = renaming();
         key_in(&mut f, &s, &ctx, keysym::F2, None);
         assert!(f.editing());
-        assert_eq!(
-            key_in(&mut f, &s, &ctx, keysym::ESCAPE, None),
-            Outcome::Redraw
-        );
+        assert_eq!(key_in(&mut f, &s, &ctx, keysym::ESCAPE, None), Outcome::Redraw);
         assert!(!f.editing());
         key_in(&mut f, &s, &ctx, keysym::F2, None);
-        assert_eq!(
-            key_in(&mut f, &s, &ctx, keysym::RETURN, None),
-            Outcome::Redraw
-        );
+        assert_eq!(key_in(&mut f, &s, &ctx, keysym::RETURN, None), Outcome::Redraw);
         let mut bare = s.clone();
         bare.devices[0] = wired();
         f.refresh(&bare, None);

@@ -18,10 +18,7 @@ fn no_two_labels_side_by_side_share_an_access_key() {
     sources(&root.join("crates"), &mut files);
     sources(&root.join("src"), &mut files);
     let mut langs = vec![None];
-    for entry in std::fs::read_dir(root.join("data/locale"))
-        .unwrap()
-        .flatten()
-    {
+    for entry in std::fs::read_dir(root.join("data/locale")).unwrap().flatten() {
         langs.push(Some(entry.file_name().to_string_lossy().into_owned()));
     }
     let mut clashes = Vec::new();
@@ -40,16 +37,9 @@ fn no_two_labels_side_by_side_share_an_access_key() {
             let lang = lang.as_deref().unwrap_or("en");
             clashes.extend(found.into_iter().map(|c| format!("{lang} {rel}: {c}")));
         }
-        assert!(
-            labels > 1000,
-            "the scan finds the labels in {lang:?}: {labels}"
-        );
+        assert!(labels > 1000, "the scan finds the labels in {lang:?}: {labels}");
     }
-    assert!(
-        clashes.is_empty(),
-        "labels side by side share an access key:\n{}",
-        clashes.join("\n")
-    );
+    assert!(clashes.is_empty(), "labels side by side share an access key:\n{}", clashes.join("\n"));
 }
 
 #[test]
@@ -141,9 +131,7 @@ fn locale_strings(root: &Path, dir: &Path, lang: Option<&str>) -> BTreeMap<Strin
     if let Some(lang) = lang
         && let Some(domain) = domain(dir)
     {
-        all.extend(strings(
-            &root.join(format!("data/locale/{lang}/{domain}.ftl")),
-        ));
+        all.extend(strings(&root.join(format!("data/locale/{lang}/{domain}.ftl"))));
     }
     all
 }
@@ -280,8 +268,7 @@ fn is_ident(c: u8) -> bool {
 }
 
 fn has_word(s: &str, word: &str) -> bool {
-    s.split(|c: char| !c.is_alphanumeric() && c != '_')
-        .any(|w| w == word)
+    s.split(|c: char| !c.is_alphanumeric() && c != '_').any(|w| w == word)
 }
 
 /// What a `{` after `head` (its statement so far) opens.
@@ -321,10 +308,7 @@ fn receiver(head: &str) -> Option<String> {
         .join(" ");
     let call = head.find('(')?;
     let path: Vec<&str> = head[..call].trim().split('.').collect();
-    let ok = path.len() > 1
-        && path
-            .iter()
-            .all(|s| !s.is_empty() && s.bytes().all(is_ident));
+    let ok = path.len() > 1 && path.iter().all(|s| !s.is_empty() && s.bytes().all(is_ident));
     ok.then(|| path[..path.len() - 1].join("."))
 }
 

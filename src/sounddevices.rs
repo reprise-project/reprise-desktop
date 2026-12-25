@@ -73,22 +73,12 @@ impl SoundDevices {
     /// Adds the default device's name when `r` has none.
     pub fn named(&self, r: Report) -> Report {
         match r {
-            Report::Volume {
-                level,
-                muted,
-                device: None,
-            } => Report::Volume {
-                level,
-                muted,
-                device: self.output_label.clone(),
-            },
-            Report::Mic {
-                muted,
-                device: None,
-            } => Report::Mic {
-                muted,
-                device: self.input_label.clone(),
-            },
+            Report::Volume { level, muted, device: None } => {
+                Report::Volume { level, muted, device: self.output_label.clone() }
+            }
+            Report::Mic { muted, device: None } => {
+                Report::Mic { muted, device: self.input_label.clone() }
+            }
             r => r,
         }
     }
@@ -110,10 +100,7 @@ pub(crate) fn on_loop(handle: &LoopHandle<'static, State>) -> Option<Sender<Sent
             state.show_osd(&r);
         }
     });
-    added
-        .inspect_err(|e| log::warn!("sound devices: {}", e.error))
-        .ok()
-        .map(|_| tx)
+    added.inspect_err(|e| log::warn!("sound devices: {}", e.error)).ok().map(|_| tx)
 }
 
 /// Of one PipeWire connection.
@@ -231,9 +218,8 @@ impl Nodes {
             }
         }
         if let Some(sink) = snap.monitored_default().cloned() {
-            let (volume, mute) = (self.nodes.get(&sink.id))
-                .and_then(|n| n.monitor)
-                .unwrap_or((0.0, false));
+            let (volume, mute) =
+                (self.nodes.get(&sink.id)).and_then(|n| n.monitor).unwrap_or((0.0, false));
             let monitor = Device::monitor_of(&sink, volume, mute, Channels::default());
             snap.sources.push(monitor);
         }
@@ -272,10 +258,7 @@ fn levels_of(props: &Value) -> (Option<Level>, Option<Level>) {
             (shown, mute.unwrap_or(false))
         })
     };
-    (
-        level(channels, volume, mute),
-        level(monitor_channels, None, monitor_mute),
-    )
+    (level(channels, volume, mute), level(monitor_channels, None, monitor_mute))
 }
 
 #[cfg(test)]
@@ -322,11 +305,7 @@ mod tests {
 
     impl Feed {
         fn new() -> Feed {
-            Feed {
-                devices: SoundDevices::default(),
-                start: Instant::now(),
-                run: 1,
-            }
+            Feed { devices: SoundDevices::default(), start: Instant::now(), run: 1 }
         }
 
         /// Speakers are the default, past the start-up window.
@@ -345,34 +324,18 @@ mod tests {
     const LATER: u64 = 6;
 
     fn volume(level: f64, muted: bool, device: &str) -> Option<Report> {
-        Some(Report::Volume {
-            level,
-            muted,
-            device: Some(device.into()),
-        })
+        Some(Report::Volume { level, muted, device: Some(device.into()) })
     }
 
     #[test]
     fn the_first_default_and_the_same_one_again_show_no_panel() {
         let mut f = Feed::new();
         assert_eq!(f.take(0, &Snapshot::default()), None, "PipeWire not up yet");
-        assert_eq!(
-            f.take(0, &snap("speakers", "mic")),
-            None,
-            "the session's first default"
-        );
-        assert_eq!(
-            f.take(LATER, &snap("speakers", "mic")),
-            None,
-            "announced again"
-        );
+        assert_eq!(f.take(0, &snap("speakers", "mic")), None, "the session's first default");
+        assert_eq!(f.take(LATER, &snap("speakers", "mic")), None, "announced again");
         let mut louder = snap("speakers", "mic");
         louder.sinks[0].volume = 0.9;
-        assert_eq!(
-            f.take(LATER, &louder),
-            None,
-            "a level change on the same output"
-        );
+        assert_eq!(f.take(LATER, &louder), None, "a level change on the same output");
     }
 
     #[test]
@@ -385,19 +348,13 @@ mod tests {
             "a headset taking both devices shows the output's panel"
         );
         assert_eq!(f.take(LATER, &headset), None, "once");
-        assert!(
-            f.take(LATER, &snap("speakers", "mic")).is_some(),
-            "and back"
-        );
+        assert!(f.take(LATER, &snap("speakers", "mic")).is_some(), "and back");
     }
 
     #[test]
     fn a_new_default_input_alone_shows_no_panel() {
         let mut f = Feed::settled();
-        assert_eq!(
-            f.take(LATER, &snap("speakers", "bluez_input.headset")),
-            None
-        );
+        assert_eq!(f.take(LATER, &snap("speakers", "bluez_input.headset")), None);
     }
 
     #[test]
@@ -416,11 +373,7 @@ mod tests {
         f.run = 2;
         let back = 60;
         assert_eq!(f.take(back, &Snapshot::default()), None, "PipeWire gone");
-        assert_eq!(
-            f.take(back + 1, &snap("speakers", "mic")),
-            None,
-            "a stand-in default"
-        );
+        assert_eq!(f.take(back + 1, &snap("speakers", "mic")), None, "a stand-in default");
         let headset = snap("bluez_output.headset", "mic");
         assert_eq!(f.take(back + 4, &headset), None, "the headset back");
         assert_eq!(
@@ -443,41 +396,21 @@ mod tests {
         let mut f = Feed::settled();
         assert_eq!(f.take(LATER, &snap(repriseaudio::REMOTE_SINK, "mic")), None);
         assert_eq!(f.take(LATER + 30, &snap("speakers", "mic")), None);
-        assert!(
-            f.take(LATER + 30, &snap("bluez_output.headset", "mic"))
-                .is_some()
-        );
+        assert!(f.take(LATER + 30, &snap("bluez_output.headset", "mic")).is_some());
     }
 
     #[test]
     fn key_reports_name_the_exact_default_output_and_input() {
         let mut f = Feed::new();
-        let unnamed = Report::Volume {
-            level: 0.5,
-            muted: false,
-            device: None,
-        };
-        assert_eq!(
-            f.devices.named(unnamed.clone()),
-            unnamed,
-            "no devices known"
-        );
+        let unnamed = Report::Volume { level: 0.5, muted: false, device: None };
+        assert_eq!(f.devices.named(unnamed.clone()), unnamed, "no devices known");
         f.take(0, &snap("bluez_output.headset", "mic"));
-        assert_eq!(
-            f.devices.named(unnamed.clone()),
-            volume(0.5, false, "WH-1000XM4").unwrap()
-        );
-        let mic = |device: Option<&str>| Report::Mic {
-            muted: true,
-            device: device.map(str::to_string),
-        };
+        assert_eq!(f.devices.named(unnamed.clone()), volume(0.5, false, "WH-1000XM4").unwrap());
+        let mic =
+            |device: Option<&str>| Report::Mic { muted: true, device: device.map(str::to_string) };
         assert_eq!(f.devices.named(mic(None)), mic(Some("Built-in Microphone")));
         f.take(0, &snap("gone", "gone"));
-        assert_eq!(
-            f.devices.named(unnamed.clone()),
-            unnamed,
-            "no first-sink stand-in"
-        );
+        assert_eq!(f.devices.named(unnamed.clone()), unnamed, "no first-sink stand-in");
         assert_eq!(f.devices.named(mic(None)), mic(None));
         let kbd = Report::Kbd { level: 0.5 };
         assert_eq!(f.devices.named(kbd.clone()), kbd);
@@ -536,10 +469,7 @@ mod tests {
                 ("node.nick", "WH-1000XM4"),
                 ("node.description", ""),
             ],
-            &[
-                ("node.name", "denoised"),
-                ("node.description", "Noise\tCanceling\n"),
-            ],
+            &[("node.name", "denoised"), ("node.description", "Noise\tCanceling\n")],
             &[("node.name", &long)],
         ];
         let channels = [0.125, 0.262144];
@@ -558,17 +488,9 @@ mod tests {
         assert_eq!(native.len(), 4);
         for (n, d) in native.iter().zip(&dumped) {
             assert_eq!((&n.name, &n.label, n.mute), (&d.name, &d.label, d.mute));
-            assert!(
-                (n.volume - d.volume).abs() < 1e-6,
-                "{} against {}",
-                n.volume,
-                d.volume
-            );
+            assert!((n.volume - d.volume).abs() < 1e-6, "{} against {}", n.volume, d.volume);
         }
-        assert_eq!(
-            native[1].label, "WH-1000XM4",
-            "an empty description gives way to the nick"
-        );
+        assert_eq!(native[1].label, "WH-1000XM4", "an empty description gives way to the nick");
     }
 
     #[test]
@@ -620,9 +542,7 @@ mod tests {
             _ => None,
         };
         nodes.node(5, &[Direction::Output], get);
-        let Value::Object(mut props) = props_pod(&[1.0, 1.0], None, false) else {
-            unreachable!()
-        };
+        let Value::Object(mut props) = props_pod(&[1.0, 1.0], None, false) else { unreachable!() };
         props.properties.extend([
             Property::new(
                 spa_sys::SPA_PROP_monitorVolumes,
@@ -631,31 +551,18 @@ mod tests {
             Property::new(spa_sys::SPA_PROP_monitorMute, Value::Bool(true)),
         ]);
         nodes.props(5, &Value::Object(props));
-        nodes.metadata(
-            Some("default.audio.source"),
-            Some(r#"{ "name": "speakers" }"#),
-        );
+        nodes.metadata(Some("default.audio.source"), Some(r#"{ "name": "speakers" }"#));
         let snap = nodes.changed().unwrap();
         let monitor = snap.default_input().unwrap();
         assert_eq!(monitor.id, repriseaudio::monitor_id(5));
-        assert!(
-            (monitor.volume - 0.5).abs() < 1e-6,
-            "volume {}",
-            monitor.volume
-        );
+        assert!((monitor.volume - 0.5).abs() < 1e-6, "volume {}", monitor.volume);
         assert!(monitor.mute, "the monitor's mute");
         assert_eq!((snap.sinks[0].volume, snap.sinks[0].mute), (1.0, false));
 
         let mut f = Feed::new();
         f.take(0, &snap);
-        let mic = Report::Mic {
-            muted: true,
-            device: None,
-        };
-        let named = Report::Mic {
-            muted: true,
-            device: Some("Monitor of Speakers".into()),
-        };
+        let mic = Report::Mic { muted: true, device: None };
+        let named = Report::Mic { muted: true, device: Some("Monitor of Speakers".into()) };
         assert_eq!(f.devices.named(mic), named);
         assert_eq!(f.devices.input_monitor(), Some(repriseaudio::monitor_id(5)));
         f.take(0, &self::snap("bluez_output.headset", "mic"));
@@ -674,10 +581,7 @@ mod tests {
         let mut nodes = Nodes::default();
         let get = |k: &str| (k == "node.name").then_some("speakers");
         nodes.node(5, &[Direction::Output], get);
-        nodes.metadata(
-            Some("default.audio.sink"),
-            Some(r#"{ "name": "speakers" }"#),
-        );
+        nodes.metadata(Some("default.audio.sink"), Some(r#"{ "name": "speakers" }"#));
         nodes.metadata(Some("default.audio.source"), Some(r#"{ "name": "mic" }"#));
         let snap = nodes.changed().expect("the defaults are news");
         assert_eq!(snap.default_sink.as_deref(), Some("speakers"));
@@ -695,9 +599,7 @@ mod tests {
     #[test]
     fn a_node_that_settles_without_props_is_listed_at_volume_0() {
         let mut nodes = Nodes::default();
-        nodes.node(7, &[Direction::Output], |k| {
-            (k == "node.name").then_some("filter")
-        });
+        nodes.node(7, &[Direction::Output], |k| (k == "node.name").then_some("filter"));
         assert!(nodes.snapshot().sinks.is_empty());
         nodes.settled(7);
         let sinks = nodes.snapshot().sinks;

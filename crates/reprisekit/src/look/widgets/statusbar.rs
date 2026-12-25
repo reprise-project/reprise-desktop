@@ -55,10 +55,7 @@ pub fn draw_pane(
         };
     }
     c.edge_t(pane, EdgeStyle::ThinSunken, p.cs, p.s);
-    PaneBox {
-        text: pane,
-        icon: pane,
-    }
+    PaneBox { text: pane, icon: pane }
 }
 
 pub fn draw_grip(c: &mut Canvas, p: &Paint, bar: Rect, g: Rect) {

@@ -13,12 +13,7 @@ fn set_size_takes_a_client_smaller_and_larger_than_the_opening_one() {
 
 fn six_places(d: &mut FileDlg) {
     d.places.places = (0..6)
-        .map(|i| Place {
-            label: format!("Place {i}"),
-            icon: None,
-            enabled: true,
-            pinned: false,
-        })
+        .map(|i| Place { label: format!("Place {i}"), icon: None, enabled: true, pinned: false })
         .collect();
 }
 
@@ -31,10 +26,7 @@ fn a_window_shorter_than_the_minimum_keeps_every_row_inside_it() {
     six_places(&mut d);
     d.set_text(u);
     let cs = ColorScheme::default();
-    d.drawn_with(&Paint {
-        text: u,
-        ..classic_paint(&cs, 1)
-    });
+    d.drawn_with(&Paint { text: u, ..classic_paint(&cs, 1) });
     let (w, h) = d.min_client();
     let base = d.layout(&t, 22, Rect::new(0, 0, w, h), &cm);
     let short = Rect::new(0, 0, w, h - 150);
@@ -46,10 +38,7 @@ fn a_window_shorter_than_the_minimum_keeps_every_row_inside_it() {
     assert_eq!(lay.filetype.field.y, base.filetype.field.y - 150);
     assert_eq!(lay.cancel.y, base.cancel.y - 150);
     let hit = d.hit(&t, 22, short, 2 * FIELD_X + 5, 2 * (EXTRA_Y + 20) - 150 + 5);
-    assert!(
-        matches!(hit, Some(Hit::Extra(h)) if h.item == 1),
-        "got {hit:?}"
-    );
+    assert!(matches!(hit, Some(Hit::Extra(h)) if h.item == 1), "got {hit:?}");
 
     let lay = d.layout(&t, 22, Rect::new(0, 0, w, 100), &cm);
     assert_eq!(
@@ -87,10 +76,7 @@ fn a_dialog_held_under_its_places_tiles_scrolls_them_and_fits_its_rows() {
     let field_x = FIELD_X + cm.scroll;
     assert_eq!(lay.filename.x, field_x, "right of the wider places bar");
     let hit = d.hit(&t, 11, fitted, field_x + 5, EXTRA_Y + 20 - dy + 5);
-    assert!(
-        matches!(hit, Some(Hit::Extra(h)) if h.item == 1),
-        "got {hit:?}"
-    );
+    assert!(matches!(hit, Some(Hit::Extra(h)) if h.item == 1), "got {hit:?}");
 }
 
 #[test]
@@ -104,9 +90,7 @@ fn a_shortened_dialogs_extra_rows_report_where_they_draw() {
     d.set_size((w, 396));
     let mut tree = Tree::window("Open", (w, 396));
     d.access(&mut tree, fitted, &t, 11);
-    let check = tree
-        .find(Role::CheckBox, "Open read-only")
-        .expect("the extra check box");
+    let check = tree.find(Role::CheckBox, "Open read-only").expect("the extra check box");
     let b = tree.get(check).and_then(|n| n.bounds()).expect("bounds");
     assert_eq!(b.y0 as i32, EXTRA_Y - (h - 396));
 }
@@ -153,18 +137,10 @@ fn a_grown_dialog_stretches_the_view_and_keeps_its_rows_to_the_corner() {
     let moved = |r: Rect, x: i32, y: i32| Rect::new(r.x + x, r.y + y, r.width, r.height);
     let grown = |r: Rect, x: i32, y: i32| Rect::new(r.x, r.y, r.width + x, r.height + y);
     assert_eq!(lay.places, grown(base.places, 0, dh), "places bar");
-    assert_eq!(
-        lay.shell.frame,
-        grown(base.shell.frame, dw, dh),
-        "shell view"
-    );
+    assert_eq!(lay.shell.frame, grown(base.shell.frame, dw, dh), "shell view");
     assert_eq!(lay.lookin.field, grown(base.lookin.field, dw, 0), "Look in");
     assert_eq!(lay.toolbar, moved(base.toolbar, dw, 0), "toolbar");
-    assert_eq!(
-        lay.filename,
-        moved(grown(base.filename, dw, 0), 0, dh),
-        "File name"
-    );
+    assert_eq!(lay.filename, moved(grown(base.filename, dw, 0), 0, dh), "File name");
     assert_eq!(
         lay.filetype.field,
         moved(grown(base.filetype.field, dw, 0), 0, dh),
@@ -187,59 +163,26 @@ fn a_grown_text_size_grows_the_dialog() {
     let (w, h) = d.client();
     let r = Rect::new(0, 0, w, h);
     let cs = ColorScheme::default();
-    let p = Paint {
-        text: u,
-        ..classic_paint(&cs, 1)
-    };
+    let p = Paint { text: u, ..classic_paint(&cs, 1) };
     let mut c = Canvas::new(w as u32, h as u32);
     d.draw(&mut c, &t, &p, r, 22);
     let lay = d.layout(&t, 22, r, &ControlMetrics::CLASSIC.grown(u));
-    assert_eq!(
-        lay.lookin.field,
-        Rect::new(198, 16, lay.lookin.field.width, 44)
-    );
-    assert_eq!(
-        lay.toolbar,
-        Rect::new(lay.toolbar.x, 16, lay.toolbar.width, 44)
-    );
-    assert_eq!(
-        lay.toolbar_rects[0].width,
-        2 * toolbar::BUTTON,
-        "a toolbar button doubles"
-    );
+    assert_eq!(lay.lookin.field, Rect::new(198, 16, lay.lookin.field.width, 44));
+    assert_eq!(lay.toolbar, Rect::new(lay.toolbar.x, 16, lay.toolbar.width, 44));
+    assert_eq!(lay.toolbar_rects[0].width, 2 * toolbar::BUTTON, "a toolbar button doubles");
     let pm = ControlMetrics::CLASSIC.grown(u).places;
-    assert_eq!(
-        (pm.tile, pm.icon),
-        (3 + 2 * 62, 64),
-        "a places tile and its icon"
-    );
-    assert_eq!(
-        lay.places,
-        Rect::new(12, 74, 2 * placesbar::WIDTH, 2 * PLACES_H)
-    );
+    assert_eq!((pm.tile, pm.icon), (3 + 2 * 62, 64), "a places tile and its icon");
+    assert_eq!(lay.places, Rect::new(12, 74, 2 * placesbar::WIDTH, 2 * PLACES_H));
     assert_eq!(lay.shell.frame.x, 2 * SHELL_X);
-    assert_eq!(
-        lay.filename,
-        Rect::new(390, 788, w - 12 - 150 - 66 - 390, 44)
-    );
+    assert_eq!(lay.filename, Rect::new(390, 788, w - 12 - 150 - 66 - 390, 44));
     assert_eq!(lay.accept, Rect::new(w - 12 - 150, 788, 150, 46));
     assert_eq!(lay.cancel.y, 2 * FILETYPE_Y + CANCEL_DY);
     let (bx, by) = (2 * FIELD_X, 2 * EXTRA_Y);
-    assert_eq!(
-        c.get(bx, by + 6),
-        cs.button_shadow.argb(),
-        "the extra check box's corner"
-    );
+    assert_eq!(c.get(bx, by + 6), cs.button_shadow.argb(), "the extra check box's corner");
     let hit = d.hit(&t, 22, r, bx + 5, by + 6 + 5);
-    assert!(
-        matches!(hit, Some(Hit::Extra(h)) if h.item == 0),
-        "got {hit:?}"
-    );
+    assert!(matches!(hit, Some(Hit::Extra(h)) if h.item == 0), "got {hit:?}");
     let hit = d.hit(&t, 22, r, bx + 5, 2 * (EXTRA_Y + 20) + 5);
-    assert!(
-        matches!(hit, Some(Hit::Extra(h)) if h.item == 1),
-        "got {hit:?}"
-    );
+    assert!(matches!(hit, Some(Hit::Extra(h)) if h.item == 1), "got {hit:?}");
 }
 
 #[test]
@@ -271,14 +214,8 @@ fn a_grown_dialog_draws_its_corner_unchanged() {
 fn the_size_grip_follows_the_corner_and_asks_for_a_resize() {
     let t = text();
     let mut d = sample();
-    assert_eq!(
-        d.hit(&t, 11, R, CLIENT.0 - 4, CLIENT.1 - 4),
-        Some(Hit::Grip)
-    );
-    assert_eq!(
-        d.hit(&t, 11, R, CLIENT.0 - 10, CLIENT.1 - 10),
-        Some(Hit::Cancel)
-    );
+    assert_eq!(d.hit(&t, 11, R, CLIENT.0 - 4, CLIENT.1 - 4), Some(Hit::Grip));
+    assert_eq!(d.hit(&t, 11, R, CLIENT.0 - 10, CLIENT.1 - 10), Some(Hit::Cancel));
     d.set_size((CLIENT.0 + 100, CLIENT.1 + 100));
     let big = Rect::new(0, 0, CLIENT.0 + 100, CLIENT.1 + 100);
     let hit = d.hit(&t, 11, big, big.right() - 4, big.bottom() - 4);
@@ -305,10 +242,7 @@ fn cancel_draws_whole_over_the_size_grips_square_in_every_look() {
             let lay = d.layout(&t, px, r, &d.drawn.0.get());
             let b = lay.cancel.scaled(s);
             let over = b.intersect(&lay.grip.scaled(s));
-            assert!(
-                !over.is_empty(),
-                "{i:?}@{s}: Cancel reaches into the grip's square"
-            );
+            assert!(!over.is_empty(), "{i:?}@{s}: Cancel reaches into the grip's square");
             let mut alone = shot();
             let label = cancel_label();
             let p = theme.paint();
@@ -345,15 +279,8 @@ fn choice_combo_list_fits_the_grown_dialog() {
     let d = with_extra();
     let (_, h) = d.client();
     let it = d.extra().unwrap().item("extra-combo").unwrap();
-    let form::Control::Combo(c) = &it.control else {
-        panic!("combo")
-    };
-    assert!(
-        combo::layout(c, it.rect, &ControlMetrics::CLASSIC)
-            .list
-            .bottom()
-            <= h
-    );
+    let form::Control::Combo(c) = &it.control else { panic!("combo") };
+    assert!(combo::layout(c, it.rect, &ControlMetrics::CLASSIC).list.bottom() <= h);
 }
 
 #[test]
@@ -371,10 +298,7 @@ fn at_200_percent_the_look_in_icon_grows() {
     let (w, h) = d.client();
     let r = Rect::new(0, 0, w, h);
     let cs = ColorScheme::default();
-    let p = Paint {
-        text: u,
-        ..classic_paint(&cs, 1)
-    };
+    let p = Paint { text: u, ..classic_paint(&cs, 1) };
     let mut c = Canvas::new(w as u32, h as u32);
     d.draw(&mut c, &t, &p, r, 22);
     let lay = d.layout(&t, 22, r, &ControlMetrics::CLASSIC.grown(u));
@@ -412,10 +336,7 @@ fn the_text_keeps_its_ink_at_every_text_size_and_scale() {
         let r = Rect::new(0, 0, w, h);
         for (s, by_canvas) in [(1, false), (2, false), (2, true)] {
             let (ps, scale) = if by_canvas { (1, s) } else { (s, 1) };
-            let p = Paint {
-                text: u,
-                ..classic_paint(&cs, ps)
-            };
+            let p = Paint { text: u, ..classic_paint(&cs, ps) };
             let mut c = Canvas::with_scale((w * ps) as u32, (h * ps) as u32, scale);
             let ((), cuts) = crate::pins::clipped_ink(|| d.draw(&mut c, &t, &p, r, px * ps as u32));
             cut.extend(
@@ -425,11 +346,7 @@ fn the_text_keeps_its_ink_at_every_text_size_and_scale() {
             );
         }
     }
-    assert_eq!(
-        cut,
-        Vec::new(),
-        "(text size, scale, by the canvas, line, ink rows cut)"
-    );
+    assert_eq!(cut, Vec::new(), "(text size, scale, by the canvas, line, ink rows cut)");
 }
 
 #[test]
@@ -440,10 +357,7 @@ fn a_focused_blue_look_in_rings_right_of_its_icon() {
     let mut d = sample();
     let mut f = folder(1, None, vec![]);
     let mut icon = Canvas::new(16, 16);
-    icon.fill_rect(
-        Rect::new(0, 0, 16, 16),
-        crate::theme::Color::rgb(0x20, 0x80, 0x20),
-    );
+    icon.fill_rect(Rect::new(0, 0, 16, 16), crate::theme::Color::rgb(0x20, 0x80, 0x20));
     f.crumbs[0].icon = Some(icon);
     d.set_listing(f);
     let draw = |d: &FileDlg| {
@@ -456,10 +370,7 @@ fn a_focused_blue_look_in_rings_right_of_its_icon() {
     d.key(R, form::Key::Tab { back: true }, None, Mods::default());
     assert_eq!(d.focus, Focus::LookIn);
     let focused = draw(&d);
-    let field = d
-        .layout(&text, 11, R, &theme.look.controls_at_100())
-        .lookin
-        .field;
+    let field = d.layout(&text, 11, R, &theme.look.controls_at_100()).lookin.field;
     let changed: Vec<i32> = (field.y..field.bottom())
         .flat_map(|y| (field.x..field.right()).map(move |x| (x, y)))
         .filter(|&(x, y)| plain.get(x, y) != focused.get(x, y))
@@ -467,38 +378,24 @@ fn a_focused_blue_look_in_rings_right_of_its_icon() {
         .collect();
     let left = changed.iter().copied().min().expect("a ring");
     let icon_right = field.x + LOOKIN_ICON_X + LOOKIN_ICON_PX;
-    assert!(
-        left > icon_right,
-        "the ring starts at {left}, right of the icon"
-    );
+    assert!(left > icon_right, "the ring starts at {left}, right of the icon");
 }
 
 #[test]
 fn blues_rows_sit_a_pixel_higher() {
     let text = text();
     let mut d = multi(DlgMode::Open, false);
-    let place = |l: &str| Place {
-        label: l.into(),
-        icon: None,
-        enabled: true,
-        pinned: false,
-    };
+    let place = |l: &str| Place { label: l.into(), icon: None, enabled: true, pinned: false };
     d.places.places = vec![place("Desktop"), place("My Computer")];
     let blue = crate::interfaces::blue_theme(crate::blue::Variant::Blue);
     let c = d.layout(&text, 11, R, &ControlMetrics::CLASSIC);
     let b = d.layout(&text, 11, R, &blue.look.controls_at_100());
     let up = |r: Rect| Rect::new(r.x, r.y - 1, r.width, r.height);
-    assert_eq!(
-        b.lookin.field,
-        Rect::new(R.x + LOOKIN_X, 7, c.lookin.field.width, 22)
-    );
+    assert_eq!(b.lookin.field, Rect::new(R.x + LOOKIN_X, 7, c.lookin.field.width, 22));
     assert_eq!(b.lookin_label, up(c.lookin_label));
     assert_eq!(b.toolbar, up(c.toolbar));
     assert_eq!(b.places, Rect::new(MARGIN, 36, placesbar::WIDTH, PLACES_H));
-    assert_eq!(
-        b.places_rects[1],
-        Rect::new(MARGIN, 36 + 67, placesbar::WIDTH, 67)
-    );
+    assert_eq!(b.places_rects[1], Rect::new(MARGIN, 36 + 67, placesbar::WIDTH, 67));
     assert_eq!(b.shell.frame, up(c.shell.frame));
     assert_eq!(b.filename, up(c.filename));
     assert_eq!(b.filename_label, up(c.filename_label));
@@ -527,12 +424,7 @@ fn long_inputs(mode: DlgMode, accept: &str, label: &str, filters: &[&str]) -> Fi
         },
         places
             .iter()
-            .map(|l| Place {
-                label: l.to_string(),
-                icon: None,
-                enabled: true,
-                pinned: false,
-            })
+            .map(|l| Place { label: l.to_string(), icon: None, enabled: true, pinned: false })
             .collect(),
     );
     let mut f = folder(1, Some(0), vec![dir("Drafts"), file("notes.txt")]);
@@ -555,15 +447,9 @@ fn every_file_dialog_fits_its_text_under_every_interface() {
             "Quarterly report for the northern region, second draft with comments.odt",
         );
         let dialogs = [
-            (
-                "Open",
-                long_inputs(DlgMode::Open, "&Open", folder, &filters),
-            ),
+            ("Open", long_inputs(DlgMode::Open, "&Open", folder, &filters)),
             ("Save", save),
-            (
-                "Folder",
-                long_inputs(DlgMode::Folder, "Select Folder", folder, &[]),
-            ),
+            ("Folder", long_inputs(DlgMode::Folder, "Select Folder", folder, &[])),
         ];
         let mut over = Vec::new();
         for (name, mut d) in dialogs {
@@ -583,22 +469,14 @@ fn the_lists_widen_to_their_widest_row_up_to_the_right_margin() {
     let t = text();
     let cm = ControlMetrics::CLASSIC;
     let images = "Images (*.png, *.jpg, *.jpeg, *.gif, *.bmp, *.webp, *.svg)";
-    let d = long_inputs(
-        DlgMode::Open,
-        "Open",
-        "Reports",
-        &[images, "All Files (*.*)"],
-    );
+    let d = long_inputs(DlgMode::Open, "Open", "Reports", &[images, "All Files (*.*)"]);
     let lay = d.layout(&t, 11, R, &cm);
     let list = lay.filetype.list;
     assert_eq!(lay.filetype.field.width, field_w(CLIENT.0));
     assert_eq!(list.x, FIELD_X);
     assert_eq!(list.width, 1 + 2 + t.measure(images, false, 11) + 3);
     assert!(list.right() < CLIENT.0 - MARGIN);
-    assert_eq!(
-        lay.lookin.list.width, lay.lookin.field.width,
-        "a short folder name"
-    );
+    assert_eq!(lay.lookin.list.width, lay.lookin.field.width, "a short folder name");
 
     let longer = format!("{images} {images}");
     let d = long_inputs(DlgMode::Open, "Open", &longer, &[&longer]);
@@ -630,16 +508,10 @@ fn every_file_dialog_fits_a_small_screen_with_large_text_under_every_interface()
         let mut over = Vec::new();
         for (sw, sh) in [(1024, 768), (800, 600), (640, 480)] {
             let client = (sw - 8, sh - theme.text.len(40));
-            for (name, mode) in [
-                ("Open", DlgMode::Open),
-                ("Save", DlgMode::Save),
-                ("Folder", DlgMode::Folder),
-            ] {
-                let filters: &[&str] = if mode == DlgMode::Folder {
-                    &[]
-                } else {
-                    &filters
-                };
+            for (name, mode) in
+                [("Open", DlgMode::Open), ("Save", DlgMode::Save), ("Folder", DlgMode::Folder)]
+            {
+                let filters: &[&str] = if mode == DlgMode::Folder { &[] } else { &filters };
                 let mut d = long_inputs(mode, name, "Reports", filters);
                 let x = ROW_LABEL_X;
                 let label = form::Item::label_at("l", x, EXTRA_Y + 3, FIELD_X - x, "Encoding:");
@@ -675,10 +547,7 @@ fn the_view_gives_way_before_the_places_bar() {
     let cs = ColorScheme::default();
     let mut d = with_extra();
     six_places(&mut d);
-    d.drawn_with(&Paint {
-        text: u,
-        ..classic_paint(&cs, 1)
-    });
+    d.drawn_with(&Paint { text: u, ..classic_paint(&cs, 1) });
     d.set_text(u);
     let at = |d: &mut FileDlg, w: i32| {
         d.set_size((w, 700));
@@ -699,8 +568,5 @@ fn the_view_gives_way_before_the_places_bar() {
     d.focus = Focus::Cancel;
     d.key(R, form::Key::Tab { back: false }, None, Mods::default());
     assert_eq!(d.focus, Focus::Shell);
-    assert!(
-        !at(&mut d, 792).places.is_empty(),
-        "it is back with the room"
-    );
+    assert!(!at(&mut d, 792).places.is_empty(), "it is back with the room");
 }

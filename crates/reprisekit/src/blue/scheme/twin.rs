@@ -41,60 +41,35 @@ enum Chrome {
     Kept,
 }
 
-const NAVY_TUNING: Tuning = Tuning {
-    chrome: Chrome::Night(1.0),
-    tint: None,
-};
+const NAVY_TUNING: Tuning = Tuning { chrome: Chrome::Night(1.0), tint: None };
 
 /// At more green the ground reads as army rather than olive.
-const OLIVE_TUNING: Tuning = Tuning {
-    chrome: Chrome::Night(OLIVE_CHROME),
-    tint: Some((OLIVE_HUE, 0.8)),
-};
+const OLIVE_TUNING: Tuning =
+    Tuning { chrome: Chrome::Night(OLIVE_CHROME), tint: Some((OLIVE_HUE, 0.8)) };
 const OLIVE_CHROME: f32 = 0.72;
 const OLIVE_HUE: Color = Color::rgb(0x68, 0x7B, 0x4F);
 
 /// The lavender at a low share keeps the ground from going neutral.
-const SILVER_TUNING: Tuning = Tuning {
-    chrome: Chrome::Night(SILVER_CHROME),
-    tint: Some((SILVER_HUE, 0.55)),
-};
+const SILVER_TUNING: Tuning =
+    Tuning { chrome: Chrome::Night(SILVER_CHROME), tint: Some((SILVER_HUE, 0.55)) };
 const SILVER_CHROME: f32 = 0.72;
 const SILVER_HUE: Color = Color::rgb(0x8C, 0x88, 0xB0);
 
-const SAPPHIRE_TUNING: Tuning = Tuning {
-    chrome: Chrome::Night(0.8),
-    tint: None,
-};
+const SAPPHIRE_TUNING: Tuning = Tuning { chrome: Chrome::Night(0.8), tint: None };
 
 /// One share serves a deep caption and a pale taskbar.
-const COBALT_TUNING: Tuning = Tuning {
-    chrome: Chrome::Night(0.85),
-    tint: None,
-};
+const COBALT_TUNING: Tuning = Tuning { chrome: Chrome::Night(0.85), tint: None };
 
-const STEEL_TUNING: Tuning = Tuning {
-    chrome: Chrome::Night(0.82),
-    tint: None,
-};
+const STEEL_TUNING: Tuning = Tuning { chrome: Chrome::Night(0.82), tint: None };
 
-const OBSIDIAN_TUNING: Tuning = Tuning {
-    chrome: Chrome::Kept,
-    tint: None,
-};
+const OBSIDIAN_TUNING: Tuning = Tuning { chrome: Chrome::Kept, tint: None };
 
 /// The Start pill's orange at a low share makes the neutral ground a warm charcoal.
-const EMBER_TUNING: Tuning = Tuning {
-    chrome: Chrome::Kept,
-    tint: Some((EMBER_HUE, 0.5)),
-};
+const EMBER_TUNING: Tuning = Tuning { chrome: Chrome::Kept, tint: Some((EMBER_HUE, 0.5)) };
 const EMBER_HUE: Color = Color::rgb(0xE3, 0x76, 0x33);
 
 /// At a larger share the ground turns brown.
-const CARBON_TUNING: Tuning = Tuning {
-    chrome: Chrome::Kept,
-    tint: Some((CARBON_HUE, 0.5)),
-};
+const CARBON_TUNING: Tuning = Tuning { chrome: Chrome::Kept, tint: Some((CARBON_HUE, 0.5)) };
 const CARBON_HUE: Color = Color::rgb(0xA4, 0x63, 0x13);
 
 fn tuning(v: Variant) -> Tuning {
@@ -266,11 +241,9 @@ impl Dusk {
 
     fn grad(self, g: Grad, inactive: bool) -> Grad {
         match self.chrome {
-            Chrome::Night(_) => leak(
-                g.iter()
-                    .map(|&(t, c)| (t, self.color(c, inactive)))
-                    .collect(),
-            ),
+            Chrome::Night(_) => {
+                leak(g.iter().map(|&(t, c)| (t, self.color(c, inactive))).collect())
+            }
             Chrome::Kept => g,
         }
     }
@@ -280,13 +253,7 @@ impl Dusk {
         if let Chrome::Kept = self.chrome {
             return *f;
         }
-        let mark = f.mark.map(|m| {
-            if lab_of(m)[0] >= body(f) {
-                m
-            } else {
-                ink(m, self.tint)
-            }
-        });
+        let mark = f.mark.map(|m| if lab_of(m)[0] >= body(f) { m } else { ink(m, self.tint) });
         Face {
             rim: self.color(f.rim, inactive),
             inner: self.color(f.inner, inactive),
@@ -334,11 +301,7 @@ impl Dusk {
             edge: n(i.edge),
             ..*i
         };
-        ArrowRecipe {
-            rim: r.rim.map(n),
-            states: r.states.each_ref().map(inks),
-            ..*r
-        }
+        ArrowRecipe { rim: r.rim.map(n), states: r.states.each_ref().map(inks), ..*r }
     }
 }
 
@@ -353,11 +316,7 @@ const SELECTION: f32 = 0.48;
 
 /// A pale selection goes down to [`SELECTION`], under light text.
 fn selection(c: Color) -> Color {
-    if lab_of(c)[0] > PALE_SELECTION {
-        relit(c, (SELECTION, 1.0))
-    } else {
-        c
-    }
+    if lab_of(c)[0] > PALE_SELECTION { relit(c, (SELECTION, 1.0)) } else { c }
 }
 
 const CHROME_INK: f32 = 0.96;
@@ -366,11 +325,7 @@ const CHROME_INK: f32 = 0.96;
 const LIGHT_INK: f32 = 0.5;
 
 fn lit(c: Color, t: Tint) -> Color {
-    if lab_of(c)[0] < LIGHT_INK {
-        ink(c, t)
-    } else {
-        c
-    }
+    if lab_of(c)[0] < LIGHT_INK { ink(c, t) } else { c }
 }
 
 trait Night {
@@ -499,11 +454,7 @@ fn body(f: &Face) -> f32 {
 
 /// A glyph lighter than its light face stays light.
 fn glyph(f: &Face, c: Color, t: Tint) -> Color {
-    if lab_of(c)[0] > body(f) {
-        c
-    } else {
-        mark_color(c, t)
-    }
+    if lab_of(c)[0] > body(f) { c } else { mark_color(c, t) }
 }
 
 fn face(f: &Face, p: Part) -> Face {
@@ -541,10 +492,7 @@ fn greyed(f: &Face, t: Tint) -> Face {
         if c == f.rim || l < BODY_FROM {
             at(c, GREYED_RIM)
         } else {
-            at(
-                c,
-                GREYED.0 + (GREYED.1 - GREYED.0) * (l - BODY_FROM) / (1.0 - BODY_FROM),
-            )
+            at(c, GREYED.0 + (GREYED.1 - GREYED.0) * (l - BODY_FROM) / (1.0 - BODY_FROM))
         }
     };
     map_face(f, body, |c| at(c, GREYED_MARK))
@@ -563,30 +511,18 @@ fn held(f: &Face, t: Tint) -> Face {
 
 fn arrow(f: &LitGreyedFaces, t: Tint) -> LitGreyedFaces {
     let d = greyed_glyph(f.darken(Part(t, RAISED)), t);
-    LitGreyedFaces {
-        pressed: held(&f.pressed, t),
-        ..d
-    }
+    LitGreyedFaces { pressed: held(&f.pressed, t), ..d }
 }
 
 /// The painter shades a disabled arrow from the face, which would vanish on the dark one.
 fn greyed_glyph(f: LitGreyedFaces, t: Tint) -> LitGreyedFaces {
     let glyph = grey(f.disabled.inner, GREYED_MARK, t);
-    LitGreyedFaces {
-        disabled: Face {
-            mark: f.disabled.mark.or(Some(glyph)),
-            ..f.disabled
-        },
-        ..f
-    }
+    LitGreyedFaces { disabled: Face { mark: f.disabled.mark.or(Some(glyph)), ..f.disabled }, ..f }
 }
 
 /// `across` is a tint the body is multiplied by, so it is kept.
 fn tab(f: &Face, p: Part) -> Face {
-    Face {
-        across: f.across,
-        ..face(f, p)
-    }
+    Face { across: f.across, ..face(f, p) }
 }
 
 /// Lit states as part `p`, disabled ones [`greyed`] unless they repeat the normal face.
@@ -643,19 +579,12 @@ fn darken(s: &Scheme, k: Tuning) -> Scheme {
     let sys = &s.system;
     let i = &s.inks;
     let t = Tint::tuned(s, k);
-    let d = Dusk {
-        chrome: k.chrome,
-        tint: t,
-    };
+    let d = Dusk { chrome: k.chrome, tint: t };
     let p = |r| Part(t, r);
     let ink = |c| ink(c, t);
     let n = |c| d.color(c, false);
     let [_, a, b] = lab_of(s.task_pane.normal.inner);
-    let h = if a.hypot(b) < HUE_FULL {
-        t.0
-    } else {
-        hue(s.task_pane.normal.inner)
-    };
+    let h = if a.hypot(b) < HUE_FULL { t.0 } else { hue(s.task_pane.normal.inner) };
     let title = Dusk {
         chrome: match k.chrome {
             Chrome::Kept => Chrome::Night(1.0),
@@ -732,14 +661,10 @@ fn darken(s: &Scheme, k: Tuning) -> Scheme {
         restore_button: s.restore_button.night(d),
         close_button: s.close_button.night(d),
         help_button: s.help_button.night(d),
-        taskbar: RestFaces {
-            normal: d.face(&s.taskbar.normal, false),
-        },
+        taskbar: RestFaces { normal: d.face(&s.taskbar.normal, false) },
         start_button: d.lit(&s.start_button),
         task_button: s.task_button.night(d),
-        tray_area: RestFaces {
-            normal: d.face(&s.tray_area.normal, false),
-        },
+        tray_area: RestFaces { normal: d.face(&s.tray_area.normal, false) },
         tray_arrow: d.arrow(&s.tray_arrow),
         calendar_band: GreyedFaces {
             normal: title.face(&s.calendar_band.normal, false),
@@ -789,23 +714,15 @@ fn darken(s: &Scheme, k: Tuning) -> Scheme {
         status_pane: s.status_pane.darken(p(PANE)),
         explorer_bar_header: s.explorer_bar_header.darken(p(PANE)),
         explorer_bar_close: s.explorer_bar_close.darken(p(RAISED)),
-        task_pane: RestFaces {
-            normal: deep_face(&s.task_pane.normal, h),
-        },
-        task_group_header: RestFaces {
-            normal: deep_face(&s.task_group_header.normal, h),
-        },
-        task_group_body: RestFaces {
-            normal: deep_face(&s.task_group_body.normal, h),
-        },
+        task_pane: RestFaces { normal: deep_face(&s.task_pane.normal, h) },
+        task_group_header: RestFaces { normal: deep_face(&s.task_group_header.normal, h) },
+        task_group_body: RestFaces { normal: deep_face(&s.task_group_body.normal, h) },
         task_collapse: LitFaces {
             normal: disc(&c.normal, h, TASK_INK),
             hot: disc(&c.hot, h, TASK_INK_HOT),
             pressed: disc(&c.pressed, h, TASK_INK_HOT),
         },
-        task_expand: RestFaces {
-            normal: disc(&x.normal, h, TASK_INK),
-        },
+        task_expand: RestFaces { normal: disc(&x.normal, h, TASK_INK) },
         places_bar: s.places_bar.darken(p(SUNK)),
         start_menu: StartMenu {
             band: d.grad(m.band, false),
@@ -868,10 +785,7 @@ mod tests {
                 ("menu", s.menu),
                 ("menu_bar", s.menu_bar),
             ] {
-                assert!(
-                    (0.18..0.3).contains(&l(c)),
-                    "{v:?} {what} is deep, got {c:?}"
-                );
+                assert!((0.18..0.3).contains(&l(c)), "{v:?} {what} is deep, got {c:?}");
                 assert!(chroma(c) > 0.015, "{v:?} {what} is tinted, got {c:?}");
                 assert!(
                     (angle(c) - hue).abs() < 0.3,
@@ -887,14 +801,8 @@ mod tests {
                 assert!(l(c) > 0.85, "{v:?} {what} is light, got {c:?}");
                 assert!(chroma(c) < 0.02, "{v:?} {what} is near white, got {c:?}");
             }
-            assert!(
-                l(s.window) < l(s.button_face),
-                "{v:?}: a list is darker than its dialog"
-            );
-            assert!(
-                l(s.menu) > l(s.button_face),
-                "{v:?}: a menu stands above the dialog"
-            );
+            assert!(l(s.window) < l(s.button_face), "{v:?}: a list is darker than its dialog");
+            assert!(l(s.menu) > l(s.button_face), "{v:?}: a menu stands above the dialog");
             let grey = l(s.gray_text);
             assert!(
                 grey > l(s.button_face) + 0.25 && grey < l(s.button_text) - 0.2,
@@ -922,11 +830,7 @@ mod tests {
                     for (what, a, b) in [
                         ("caption", &light.caption.normal, &dark.caption.normal),
                         ("taskbar", &light.taskbar.normal, &dark.taskbar.normal),
-                        (
-                            "task button",
-                            &light.task_button.normal,
-                            &dark.task_button.normal,
-                        ),
+                        ("task button", &light.task_button.normal, &dark.task_button.normal),
                     ] {
                         for (x, y) in pairs(a, b) {
                             assert!(
@@ -937,24 +841,15 @@ mod tests {
                     }
                 }
             }
-            for (what, f) in [
-                ("caption", &dark.caption.normal),
-                ("taskbar", &dark.taskbar.normal),
-            ] {
-                assert!(
-                    mid(f) < 0.47,
-                    "{v:?}: the {what} is a night chrome, got {}",
-                    mid(f)
-                );
+            for (what, f) in [("caption", &dark.caption.normal), ("taskbar", &dark.taskbar.normal)]
+            {
+                assert!(mid(f) < 0.47, "{v:?}: the {what} is a night chrome, got {}", mid(f));
             }
             let i = &dark.inks;
             let caption = dark.caption.normal.down[dark.caption.normal.down.len() / 2].1;
             assert!(i.title.contrast(caption) >= 4.5, "{v:?}: the title reads");
             let bar = dark.task_button.normal.down[dark.task_button.normal.down.len() / 2].1;
-            assert!(
-                i.task_normal.contrast(bar) >= 4.5,
-                "{v:?}: a task label reads"
-            );
+            assert!(i.task_normal.contrast(bar) >= 4.5, "{v:?}: a task label reads");
             let off = dark.caption.inactive.down[dark.caption.inactive.down.len() / 2].1;
             assert!(
                 i.title_inactive.contrast(off) >= 3.0,
@@ -971,34 +866,16 @@ mod tests {
             ("caption", &light.caption.normal, &dark.caption.normal),
             ("frame", &light.frame_left.normal, &dark.frame_left.normal),
             ("taskbar", &light.taskbar.normal, &dark.taskbar.normal),
-            (
-                "task button",
-                &light.task_button.normal,
-                &dark.task_button.normal,
-            ),
+            ("task button", &light.task_button.normal, &dark.task_button.normal),
             ("tray", &light.tray_area.normal, &dark.tray_area.normal),
-            (
-                "Start",
-                &light.start_button.normal,
-                &dark.start_button.normal,
-            ),
-            (
-                "close",
-                &light.close_button.normal,
-                &dark.close_button.normal,
-            ),
+            ("Start", &light.start_button.normal, &dark.start_button.normal),
+            ("close", &light.close_button.normal, &dark.close_button.normal),
         ] {
             for (x, y) in pairs(a, b).chain([(a.inner, b.inner)]) {
                 assert!(l(y) < l(x), "the {what}'s {x:?} goes deeper, got {y:?}");
-                assert!(
-                    chroma(y) <= chroma(x) + 1e-4,
-                    "the {what}'s {x:?} greys, got {y:?}"
-                );
+                assert!(chroma(y) <= chroma(x) + 1e-4, "the {what}'s {x:?} greys, got {y:?}");
                 if chroma(x) > 0.08 {
-                    assert!(
-                        chroma(y) > 0.04,
-                        "the {what}'s {x:?} keeps colour, got {y:?}"
-                    );
+                    assert!(chroma(y) > 0.04, "the {what}'s {x:?} keeps colour, got {y:?}");
                     let turn = (angle(x) - angle(y)).abs();
                     assert!(turn < 0.05, "the {what}'s {x:?} keeps its hue, got {y:?}");
                 }
@@ -1009,10 +886,7 @@ mod tests {
         let (on, off) = (body(&dark.caption.normal), body(&dark.caption.inactive));
         assert!(l(off) <= l(on) + 0.01, "an inactive caption sinks");
         assert!(chroma(off) < chroma(on) / 2.0, "an inactive caption greys");
-        assert!(
-            light.inks.title.contrast(on) >= 4.5,
-            "the title reads on the caption"
-        );
+        assert!(light.inks.title.contrast(on) >= 4.5, "the title reads on the caption");
         let (ls, ds) = (&light.system, &dark.system);
         for (what, a, b) in [
             ("hilight", ls.hilight, ds.hilight),
@@ -1038,25 +912,11 @@ mod tests {
     fn disabled_is_flat(d: &Scheme) {
         let face = l(d.system.button_face);
         let b = &d.push_button;
-        for c in b
-            .disabled
-            .down
-            .iter()
-            .map(|s| s.1)
-            .filter(|&c| c != b.disabled.rim)
-        {
-            assert!(
-                (l(c) - face).abs() < 0.05,
-                "{}: {c:?} is flat near the dialog",
-                d.name
-            );
+        for c in b.disabled.down.iter().map(|s| s.1).filter(|&c| c != b.disabled.rim) {
+            assert!((l(c) - face).abs() < 0.05, "{}: {c:?} is flat near the dialog", d.name);
         }
         let rim = l(b.disabled.rim);
-        assert!(
-            rim > face + 0.08,
-            "{}: the disabled rim still shows",
-            d.name
-        );
+        assert!(rim > face + 0.08, "{}: the disabled rim still shows", d.name);
         let top = |f: &Face| f.down.iter().map(|s| l(s.1)).fold(0.0, f32::max);
         assert!(
             top(&b.disabled) < top(&b.normal) - 0.1,
@@ -1064,10 +924,7 @@ mod tests {
             d.name
         );
         let k = &d.check_box;
-        let (on, off) = (
-            k.normal_checked.mark.unwrap(),
-            k.disabled_checked.mark.unwrap(),
-        );
+        let (on, off) = (k.normal_checked.mark.unwrap(), k.disabled_checked.mark.unwrap());
         let well = k.disabled_checked.down[k.disabled_checked.down.len() / 2].1;
         assert!(l(off) > l(well) + 0.12, "{}: a greyed tick shows", d.name);
         assert!(
@@ -1084,9 +941,7 @@ mod tests {
     }
 
     fn near(a: Color, b: Color) -> bool {
-        [(a.r, b.r), (a.g, b.g), (a.b, b.b)]
-            .iter()
-            .all(|&(x, y)| x.abs_diff(y) <= 2)
+        [(a.r, b.r), (a.g, b.g), (a.b, b.b)].iter().all(|&(x, y)| x.abs_diff(y) <= 2)
     }
 
     #[test]
@@ -1105,14 +960,8 @@ mod tests {
             assert!(near(got, accent), "{accent:?} is kept, got {got:?}");
         }
         for (a, b) in [
-            (
-                light.check_box.normal_checked.mark,
-                dark.check_box.normal_checked.mark,
-            ),
-            (
-                light.radio.normal_checked.mark,
-                dark.radio.normal_checked.mark,
-            ),
+            (light.check_box.normal_checked.mark, dark.check_box.normal_checked.mark),
+            (light.radio.normal_checked.mark, dark.radio.normal_checked.mark),
             (light.tab_item.checked.mark, dark.tab_item.checked.mark),
         ] {
             let (a, b) = (a.unwrap(), b.unwrap());
@@ -1205,14 +1054,8 @@ mod tests {
             assert!(l(c) < 0.36, "{c:?} is deep");
             assert!((angle(c) - hue).abs() < 0.05, "{c:?} keeps the pane's hue");
         }
-        assert!(
-            l(header.across[0].1) > l(top),
-            "a title band stands above the pane"
-        );
-        assert!(
-            l(body.inner) > l(top),
-            "a group's body stands above the pane"
-        );
+        assert!(l(header.across[0].1) > l(top), "a title band stands above the pane");
+        assert!(l(body.inner) > l(top), "a group's body stands above the pane");
         let i = &d.inks;
         for bg in [header.across[0].1, header.across[2].1, body.inner] {
             for (what, ink) in [("title", i.task_title), ("link", i.task_link)] {
@@ -1221,10 +1064,7 @@ mod tests {
         }
         assert!(l(i.task_link_hot) > l(i.task_link), "a lit link brightens");
         let c = &d.task_collapse;
-        assert!(
-            l(c.normal.inner) > l(header.across[0].1),
-            "the disc stands on its band"
-        );
+        assert!(l(c.normal.inner) > l(header.across[0].1), "the disc stands on its band");
         assert!(l(c.normal.rim) > l(c.normal.inner), "the disc's rim is lit");
         assert_eq!(c.normal.mark, Some(i.task_title));
         assert_eq!(c.hot.mark, Some(i.task_title_hot));
@@ -1241,10 +1081,7 @@ mod tests {
             let mid = |f: &Face| f.down[f.down.len() / 2].1;
             let (was, held, rest) = (mid(&lf.pressed), mid(&df.pressed), mid(&df.normal));
             assert!(l(held) <= HELD.1 + 0.005, "{held:?} is dark, was {was:?}");
-            assert!(
-                l(held) > l(rest) - 0.08,
-                "{held:?} stands near its raised face"
-            );
+            assert!(l(held) > l(rest) - 0.08, "{held:?} stands near its raised face");
             assert!(chroma(held) > 0.05, "{held:?} stays blue");
         }
     }
@@ -1257,39 +1094,24 @@ mod tests {
         for c in [p.rim, p.inner, p.down[2].1] {
             assert!(l(c) < face, "{c:?} sits under the dialog");
         }
-        assert!(
-            d.system.window_text.contrast(p.inner) >= 4.5,
-            "a place's label reads"
-        );
+        assert!(d.system.window_text.contrast(p.inner) >= 4.5, "a place's label reads");
         let (lm, dm) = (&light.start_menu, &d.start_menu);
         for ((_, a), (_, b)) in lm.band.iter().zip(dm.band) {
             assert!(l(*b) < l(*a), "the band goes deeper");
-            assert!(
-                (angle(*a) - angle(*b)).abs() < 0.05,
-                "the band keeps its hue"
-            );
+            assert!((angle(*a) - angle(*b)).abs() < 0.05, "the band keeps its hue");
         }
         assert_eq!(dm.band_ink, lm.band_ink);
-        assert!(
-            l(dm.places) > l(d.system.window),
-            "the places column stands above the programs"
-        );
+        assert!(l(dm.places) > l(d.system.window), "the places column stands above the programs");
         assert!(dm.places_ink.contrast(dm.places) >= 4.5, "a place reads");
         let rule = l(dm.rule);
-        assert!(
-            rule > l(d.system.window) && rule < l(d.system.gray_text),
-            "a faint rule"
-        );
+        assert!(rule > l(d.system.window) && rule < l(d.system.gray_text), "a faint rule");
     }
 
     #[test]
     fn tips_stand_above_the_window_and_the_welcome_screen_goes_deeper() {
         let (light, d) = (&NAVY, navy());
         let s = &d.system;
-        assert!(
-            l(s.info_bk) > l(s.window) + 0.05,
-            "a tip stands off the window"
-        );
+        assert!(l(s.info_bk) > l(s.window) + 0.05, "a tip stands off the window");
         assert!(s.info_text.contrast(s.info_bk) >= 7.0);
         for (what, a, b) in [
             ("band", light.welcome_band, d.welcome_band),
@@ -1298,26 +1120,13 @@ mod tests {
             ("hot tile", light.welcome_tile_hot, d.welcome_tile_hot),
         ] {
             assert!(l(b) < l(a), "the {what} is deeper");
-            assert!(
-                (angle(a) - angle(b)).abs() < 0.05,
-                "the {what} keeps its hue"
-            );
-            assert!(
-                d.welcome_text.contrast(b) >= 4.5,
-                "text reads on the {what}"
-            );
+            assert!((angle(a) - angle(b)).abs() < 0.05, "the {what} keeps its hue");
+            assert!(d.welcome_text.contrast(b) >= 4.5, "text reads on the {what}");
         }
-        assert!(
-            l(d.welcome_glow) > l(d.welcome_field),
-            "the glow still lights the field"
-        );
+        assert!(l(d.welcome_glow) > l(d.welcome_field), "the glow still lights the field");
         assert_eq!(
             (d.welcome_text, d.welcome_rule, d.welcome_tile_frame),
-            (
-                light.welcome_text,
-                light.welcome_rule,
-                light.welcome_tile_frame
-            )
+            (light.welcome_text, light.welcome_rule, light.welcome_tile_frame)
         );
     }
 }

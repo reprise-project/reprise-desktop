@@ -61,23 +61,15 @@ pub fn themes(dirs: &[PathBuf]) -> Vec<String> {
 
 /// From `theme`'s first `index.theme` in `dirs`.
 fn inherits(dirs: &[PathBuf], theme: &str) -> Vec<String> {
-    let Some(text) = dirs
-        .iter()
-        .find_map(|d| std::fs::read_to_string(d.join(theme).join("index.theme")).ok())
+    let Some(text) =
+        dirs.iter().find_map(|d| std::fs::read_to_string(d.join(theme).join("index.theme")).ok())
     else {
         return Vec::new();
     };
-    let Some(line) = text
-        .lines()
-        .find_map(|l| l.trim().strip_prefix("Inherits="))
-    else {
+    let Some(line) = text.lines().find_map(|l| l.trim().strip_prefix("Inherits=")) else {
         return Vec::new();
     };
-    line.split([',', ';'])
-        .map(str::trim)
-        .filter(|t| safe_name(t))
-        .map(String::from)
-        .collect()
+    line.split([',', ';']).map(str::trim).filter(|t| safe_name(t)).map(String::from).collect()
 }
 
 /// Ends a cycle or a deep chain.
@@ -279,20 +271,15 @@ pub fn wait_quiet(max: Duration) {
 
 fn spawn_player(find: impl FnOnce() -> Option<PathBuf> + Send + 'static) {
     let started = Instant::now();
-    if !take_slot(
-        &mut PLAYING.lock().unwrap_or_else(|e| e.into_inner()),
-        started,
-    ) {
+    if !take_slot(&mut PLAYING.lock().unwrap_or_else(|e| e.into_inner()), started) {
         return;
     }
-    let spawned = std::thread::Builder::new()
-        .name("reprise-sound".into())
-        .spawn(move || {
-            if let Some(path) = find() {
-                run(&path);
-            }
-            free_slot(started);
-        });
+    let spawned = std::thread::Builder::new().name("reprise-sound".into()).spawn(move || {
+        if let Some(path) = find() {
+            run(&path);
+        }
+        free_slot(started);
+    });
     if spawned.is_err() {
         free_slot(started);
     }
@@ -461,10 +448,7 @@ mod tests {
             let (_, path) = event_file(&dirs, theme, event)?;
             Some(path.strip_prefix(&*root).unwrap().to_path_buf())
         };
-        assert_eq!(
-            got("ocean", Event::Login),
-            Some("sys/ocean/stereo/desktop-login.oga".into())
-        );
+        assert_eq!(got("ocean", Event::Login), Some("sys/ocean/stereo/desktop-login.oga".into()));
         assert_eq!(
             got("freedesktop", Event::Login),
             Some("sys/freedesktop/stereo/service-login.oga".into())
@@ -495,10 +479,7 @@ mod tests {
             (resolve(&dirs, theme, name).file())
                 .map(|p| p.strip_prefix(&*root).unwrap().to_path_buf())
         };
-        assert_eq!(
-            got("ocean", "bell"),
-            Some("user/ocean/stereo/bell.oga".into())
-        );
+        assert_eq!(got("ocean", "bell"), Some("user/ocean/stereo/bell.oga".into()));
         assert_eq!(
             got("ocean", "message-new-instant"),
             Some("sys/freedesktop/stereo/message-new-instant.oga".into()),

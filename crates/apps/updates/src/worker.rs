@@ -103,11 +103,7 @@ impl From<Result<Restart, Failure>> for Ended {
             Ok(restart) => (Some(restart), None),
             Err(why) => (None, Some(why)),
         };
-        Ended {
-            installed,
-            failed,
-            late: Vec::new(),
-        }
+        Ended { installed, failed, late: Vec::new() }
     }
 }
 
@@ -127,11 +123,7 @@ pub fn start(waker: repriseapp::Waker, check_now: bool) -> (Receiver<Msg>, Jobs)
     let (jobs_tx, jobs_rx) = channel();
     let (poster, rx) = Poster::channel(waker);
     let restart_poster = poster.clone();
-    let first = if check_now {
-        Duration::ZERO
-    } else {
-        FIRST_CHECK
-    };
+    let first = if check_now { Duration::ZERO } else { FIRST_CHECK };
     let jobs = Jobs(jobs_tx);
     let rerun = jobs.clone();
     if let Err(e) = std::thread::Builder::new()
@@ -149,9 +141,8 @@ pub fn start(waker: repriseapp::Waker, check_now: bool) -> (Receiver<Msg>, Jobs)
     }
     if let Some(paths) = crate::restart::Paths::system() {
         let poster = restart_poster;
-        let spawned = std::thread::Builder::new()
-            .name("reprise-updates-restart".into())
-            .spawn(move || {
+        let spawned =
+            std::thread::Builder::new().name("reprise-updates-restart".into()).spawn(move || {
                 let posted = crate::restart::watch(&paths, |due| poster.post(Msg::RestartDue(due)));
                 if let Err(e) = posted {
                     log::warn!("the restart watch stopped: {e}");
@@ -210,16 +201,10 @@ fn takes_change(read: &Read, group: Group, at: Instant, snaps: &mut Option<Vec<U
 
 /// Time since boot, suspend included, so six hours asleep count toward the next check.
 fn boot_clock() -> Duration {
-    let mut ts = libc::timespec {
-        tv_sec: 0,
-        tv_nsec: 0,
-    };
+    let mut ts = libc::timespec { tv_sec: 0, tv_nsec: 0 };
     // SAFETY: `ts` is a valid timespec for the call to fill.
     unsafe { libc::clock_gettime(libc::CLOCK_BOOTTIME, &mut ts) };
-    Duration::new(
-        ts.tv_sec.max(0) as u64,
-        ts.tv_nsec.clamp(0, 999_999_999) as u32,
-    )
+    Duration::new(ts.tv_sec.max(0) as u64, ts.tv_nsec.clamp(0, 999_999_999) as u32)
 }
 
 /// How long to wait for a job before looking again, or `None` once the check at `next` is due;
@@ -257,11 +242,7 @@ fn run_jobs(rx: Receiver<Job>, jobs: Jobs, poster: Poster, first: Duration) {
             match job {
                 Job::Check(asked) => {
                     let step = plan(asked, checked, metered);
-                    let wait = if step.skipped {
-                        LOOK_EVERY
-                    } else {
-                        CHECK_EVERY
-                    };
+                    let wait = if step.skipped { LOOK_EVERY } else { CHECK_EVERY };
                     next_check = boot_clock() + wait;
                     poster.post(Msg::Skipped(step.skipped));
                     if step.skipped && !skipping {
@@ -380,19 +361,14 @@ async fn ask_metered(conn: &Connection) -> bool {
         )
         .await;
     let value = reply.and_then(|r| r.body().deserialize::<zbus::OwnedVariant>());
-    value
-        .ok()
-        .and_then(|v| u32::try_from(v).ok())
-        .is_some_and(is_metered)
+    value.ok().and_then(|v| u32::try_from(v).ok()).is_some_and(is_metered)
 }
 
 /// The polkit actions that let an account install each source's updates without a password,
 /// for one that is not an administrator.
 const PACKAGES_ACTIONS: &[&str] = &["org.freedesktop.packagekit.system-update"];
-const FLATPAK_ACTIONS: &[&str] = &[
-    "org.freedesktop.Flatpak.app-update",
-    "org.freedesktop.Flatpak.runtime-update",
-];
+const FLATPAK_ACTIONS: &[&str] =
+    &["org.freedesktop.Flatpak.app-update", "org.freedesktop.Flatpak.runtime-update"];
 const SNAP_ACTIONS: &[&str] = &["io.snapcraft.snapd.manage"];
 
 /// What this account installs: everything for an administrator or with no system bus, else each
@@ -544,11 +520,7 @@ fn stages(updates: Vec<Update>) -> Vec<Stage> {
     if !packages.is_empty() {
         out.push(Stage::Packages(packages));
     }
-    out.extend(
-        flatpak
-            .into_iter()
-            .map(|(at, refs)| Stage::Flatpak(at, refs)),
-    );
+    out.extend(flatpak.into_iter().map(|(at, refs)| Stage::Flatpak(at, refs)));
     if !snaps.is_empty() {
         out.push(Stage::Snap(snaps));
     }
@@ -597,10 +569,7 @@ async fn install(
     let stages = stages(updates);
     let n = stages.len().max(1) as f64;
     let mut doing = tr!("install-preparing");
-    poster.post(Msg::Progress {
-        fraction: None,
-        doing: doing.clone(),
-    });
+    poster.post(Msg::Progress { fraction: None, doing: doing.clone() });
     let mut done_stages = Vec::new();
     for (i, stage) in stages.into_iter().enumerate() {
         let mut report = |fraction: Option<f64>, line: Option<String>| {
@@ -635,9 +604,7 @@ async fn install(
                 Ended {
                     installed: ran.some.then_some(Restart::None),
                     failed,
-                    late: (ran.late.into_iter())
-                        .map(|(id, access)| (name(id), access))
-                        .collect(),
+                    late: (ran.late.into_iter()).map(|(id, access)| (name(id), access)).collect(),
                 }
             }
             (Stage::Snap(snaps), _) => {
@@ -815,10 +782,7 @@ mod tests {
         forget_snaps(&[update("Editor", Origin::App(Install::User))], &mut last);
         assert_eq!(last, kept, "a Flatpak install keeps it");
         forget_snaps(
-            &[
-                update("Editor", Origin::App(Install::User)),
-                update("core24", Origin::Snap),
-            ],
+            &[update("Editor", Origin::App(Install::User)), update("core24", Origin::Snap)],
             &mut last,
         );
         assert_eq!(last, None);
@@ -829,19 +793,9 @@ mod tests {
         let failed = |why: &str| Err(Failure::Text(why.into()));
         let dismissed = || Err(Failure::Dismissed);
         for (stages, installed, dismissed, failures) in [
-            (
-                vec![dismissed(), Ok(Restart::System)],
-                Some(Restart::System),
-                true,
-                &[][..],
-            ),
+            (vec![dismissed(), Ok(Restart::System)], Some(Restart::System), true, &[][..]),
             (vec![dismissed(), dismissed()], None, true, &[]),
-            (
-                vec![dismissed(), failed("No network.")],
-                None,
-                true,
-                &["No network."],
-            ),
+            (vec![dismissed(), failed("No network.")], None, true, &["No network."]),
             (
                 vec![Ok(Restart::System), Ok(Restart::None), failed("Busy.")],
                 Some(Restart::System),
@@ -891,12 +845,7 @@ mod tests {
         let signals = signals.chain(futures_util::stream::pending()).boxed();
         let jobs = Jobs(tx);
         std::thread::spawn(move || {
-            zbus::block_on(bursts(
-                signals,
-                Group::Packages,
-                Duration::from_millis(200),
-                &jobs,
-            ))
+            zbus::block_on(bursts(signals, Group::Packages, Duration::from_millis(200), &jobs))
         });
         let Ok(Job::Changed(Group::Packages, at)) = rx.recv_timeout(Duration::from_secs(60)) else {
             panic!("no change");
@@ -912,10 +861,7 @@ mod tests {
         assert_eq!(step(Asked::Due, true, true), skip(None));
         assert_eq!(step(Asked::Due, true, false).run, Some(Fetch::Due));
         for metered in [false, true] {
-            let now = Step {
-                run: Some(Fetch::All),
-                skipped: false,
-            };
+            let now = Step { run: Some(Fetch::All), skipped: false };
             assert_eq!(step(Asked::Now, true, metered), now, "Check Now runs");
         }
         let metered: Vec<u32> = (0..5).filter(|&v| is_metered(v)).collect();
@@ -966,10 +912,7 @@ mod tests {
         read.insert(Group::Flatpak, at(12));
         read.insert(Group::Firmware, at(5));
         assert!(seen(&read, Group::Flatpak, at(10)));
-        assert!(
-            !seen(&read, Group::Firmware, at(10)),
-            "read before the change"
-        );
+        assert!(!seen(&read, Group::Firmware, at(10)), "read before the change");
         assert!(
             seen(&read, Group::Flatpak, at(12) + HEARD_LATE / 2),
             "the check's own change, heard just after it read"
@@ -978,11 +921,8 @@ mod tests {
 
         let jobs = fold(
             Job::Changed(Group::Flatpak, at(1)),
-            vec![
-                Job::Install(Vec::new(), Vec::new()),
-                Job::Changed(Group::Firmware, at(2)),
-            ]
-            .into_iter(),
+            vec![Job::Install(Vec::new(), Vec::new()), Job::Changed(Group::Firmware, at(2))]
+                .into_iter(),
         );
         assert!(matches!(jobs[0], Job::Install(..)));
         assert!(matches!(jobs[1], Job::Changed(Group::Flatpak, _)));
@@ -1027,18 +967,11 @@ mod tests {
                 Stage::Flatpak(at, refs) => format!(
                     "{} {}",
                     at.label(),
-                    refs.iter()
-                        .map(|u| u.id.as_str())
-                        .collect::<Vec<_>>()
-                        .join(" ")
+                    refs.iter().map(|u| u.id.as_str()).collect::<Vec<_>>().join(" ")
                 ),
                 Stage::Snap(snaps) => format!(
                     "snaps {}",
-                    snaps
-                        .iter()
-                        .map(|u| u.id.as_str())
-                        .collect::<Vec<_>>()
-                        .join(" ")
+                    snaps.iter().map(|u| u.id.as_str()).collect::<Vec<_>>().join(" ")
                 ),
                 Stage::Firmware(u) => format!("firmware {}", u.id),
             })

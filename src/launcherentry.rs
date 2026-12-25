@@ -24,12 +24,7 @@ const MAX_ENTRIES: usize = 256;
 
 #[derive(Clone, Debug, PartialEq)]
 enum Msg {
-    Update {
-        sender: String,
-        pid: u32,
-        app: String,
-        props: Props,
-    },
+    Update { sender: String, pid: u32, app: String, props: Props },
     Gone(String),
 }
 
@@ -120,12 +115,7 @@ impl Entries {
 
     fn apply(&mut self, msg: Msg) -> Applied {
         match msg {
-            Msg::Update {
-                sender,
-                pid,
-                app,
-                props,
-            } => {
+            Msg::Update { sender, pid, app, props } => {
                 let key = (sender, app.clone());
                 if !self.by_sender.contains_key(&key) {
                     let theirs = self.by_sender.keys().filter(|(s, _)| *s == key.0).count();
@@ -159,10 +149,7 @@ impl Entries {
             Msg::Gone(sender) => {
                 let before = self.by_sender.len();
                 self.by_sender.retain(|(s, _), _| *s != sender);
-                Applied {
-                    redraw: self.by_sender.len() != before,
-                    urgent: None,
-                }
+                Applied { redraw: self.by_sender.len() != before, urgent: None }
             }
         }
     }
@@ -205,10 +192,7 @@ impl Entries {
             }
             latest(windowless.filter(|((_, app), _)| apps.contains(app)))
         })?;
-        Some(TaskProgress {
-            fraction: e.progress,
-            paused: e.paused,
-        })
+        Some(TaskProgress { fraction: e.progress, paused: e.paused })
     }
 }
 
@@ -216,13 +200,10 @@ impl Entries {
 pub fn app_keys(app_id: &str, desktop_id: Option<&str>, index: &[AppEntry]) -> Vec<String> {
     let app = AppId::new(app_id);
     let file = desktop_id.and_then(DesktopId::from_file_name);
-    let found = app
-        .as_ref()
-        .and_then(|a| reprisefs::apps::entry_for_app_id(index, a, |_| true));
+    let found = app.as_ref().and_then(|a| reprisefs::apps::entry_for_app_id(index, a, |_| true));
     let mut keys = Vec::new();
-    let ids = (app.iter().cloned())
-        .chain(file.map(|d| d.app_id()))
-        .chain(found.map(|e| e.id.app_id()));
+    let ids =
+        (app.iter().cloned()).chain(file.map(|d| d.app_id())).chain(found.map(|e| e.id.app_id()));
     for k in ids.map(|a| key(&a)) {
         if !keys.contains(&k) {
             keys.push(k);
@@ -245,9 +226,7 @@ fn update_of(msg: &zbus::Message) -> Option<(String, String, Props)> {
 fn props_of(props: &Dict) -> Props {
     let get = |k| props.get(k);
     Props {
-        progress: get("progress")
-            .and_then(Value::float)
-            .filter(|p| p.is_finite()),
+        progress: get("progress").and_then(Value::float).filter(|p| p.is_finite()),
         visible: get("progress-visible").and_then(Value::bool),
         paused: get("progress-paused").and_then(Value::bool),
         // The convention's int64, or any other integer a sender picks; a negative one is 0.
@@ -328,12 +307,7 @@ async fn follow(conn: &zbus::Connection, send: impl Fn(Msg) -> bool) -> zbus::Re
                         }
                     },
                 };
-                Msg::Update {
-                    sender,
-                    pid,
-                    app,
-                    props,
-                }
+                Msg::Update { sender, pid, app, props }
             }
         };
         if !send(msg) {
@@ -376,37 +350,20 @@ mod tests {
             sender: sender.into(),
             pid,
             app: app.into(),
-            props: Props {
-                progress,
-                visible,
-                paused: None,
-                ..Props::default()
-            },
+            props: Props { progress, visible, paused: None, ..Props::default() },
         }
     }
 
     fn props(sender: &str, app: &str, props: Props) -> Msg {
-        Msg::Update {
-            sender: sender.into(),
-            pid: 1,
-            app: app.into(),
-            props,
-        }
+        Msg::Update { sender: sender.into(), pid: 1, app: app.into(), props }
     }
 
     fn counted(count: Option<u32>, count_visible: Option<bool>) -> Props {
-        Props {
-            count,
-            count_visible,
-            ..Props::default()
-        }
+        Props { count, count_visible, ..Props::default() }
     }
 
     fn shown(fraction: f64) -> Option<TaskProgress> {
-        Some(TaskProgress {
-            fraction,
-            paused: false,
-        })
+        Some(TaskProgress { fraction, paused: false })
     }
 
     fn no_windows(_: u32) -> bool {
@@ -427,16 +384,10 @@ mod tests {
     #[test]
     fn progress_shows_while_visible_keeps_left_out_keys_and_leaves_with_its_sender() {
         let mut e = Entries::default();
-        assert!(
-            !e.apply(update(":1.5", 50, "app", Some(0.3), None)).redraw,
-            "not visible yet"
-        );
+        assert!(!e.apply(update(":1.5", 50, "app", Some(0.3), None)).redraw, "not visible yet");
         assert!(e.apply(update(":1.5", 50, "app", None, Some(true))).redraw);
         assert_eq!(e.progress(None, "App", &[], no_windows), shown(0.3));
-        assert!(
-            !e.apply(Msg::Gone(":1.9".into())).redraw,
-            "another sender left"
-        );
+        assert!(!e.apply(Msg::Gone(":1.9".into())).redraw, "another sender left");
         assert!(e.apply(Msg::Gone(":1.5".into())).redraw);
         assert_eq!(e.progress(None, "app", &[], no_windows), None);
     }
@@ -554,11 +505,7 @@ mod tests {
     fn a_sender_keeps_at_most_8_apps_and_a_long_uri_is_dropped() {
         let mut e = Entries::default();
         for i in 0..MAX_APPS_PER_SENDER + 2 {
-            e.apply(props(
-                ":1.5",
-                &format!("app{i}"),
-                counted(Some(1), Some(true)),
-            ));
+            e.apply(props(":1.5", &format!("app{i}"), counted(Some(1), Some(true))));
         }
         let shown = |e: &Entries, app: &str| e.badge(&[app.to_string()]).is_some();
         assert!(shown(&e, "app7"));
@@ -574,36 +521,18 @@ mod tests {
         let mut e = Entries::default();
         e.apply(props(":1.5", "mail", counted(Some(3), None)));
         assert_eq!(e.badge(&keys(&["mail"])), None, "not visible yet");
-        assert!(
-            e.apply(props(":1.5", "mail", counted(None, Some(true))))
-                .redraw
-        );
+        assert!(e.apply(props(":1.5", "mail", counted(None, Some(true)))).redraw);
         assert_eq!(e.badge(&keys(&["other", "mail"])), Some(3));
         assert!(e.any_badge());
         e.apply(props(":1.5", "mail", counted(Some(0), None)));
         assert_eq!(e.badge(&keys(&["mail"])), None, "0 shows no badge");
         e.apply(props(":1.5", "mail", counted(Some(4), None)));
         e.apply(props(":1.6", "mail", counted(Some(9), Some(true))));
-        assert_eq!(
-            e.badge(&keys(&["mail"])),
-            Some(9),
-            "the newer sender's count"
-        );
+        assert_eq!(e.badge(&keys(&["mail"])), Some(9), "the newer sender's count");
         e.apply(Msg::Gone(":1.6".into()));
-        assert_eq!(
-            e.badge(&keys(&["mail"])),
-            Some(4),
-            "the other sender's count stays"
-        );
-        assert!(
-            e.apply(props(":1.7", "mail", counted(None, Some(false))))
-                .redraw
-        );
-        assert_eq!(
-            e.badge(&keys(&["mail"])),
-            None,
-            "a newer sender hiding the count hides it"
-        );
+        assert_eq!(e.badge(&keys(&["mail"])), Some(4), "the other sender's count stays");
+        assert!(e.apply(props(":1.7", "mail", counted(None, Some(false)))).redraw);
+        assert_eq!(e.badge(&keys(&["mail"])), None, "a newer sender hiding the count hides it");
         assert!(
             !e.apply(props(":1.7", "mail", Props::default())).redraw,
             "an update without count keys leaves the badge alone"
@@ -614,23 +543,15 @@ mod tests {
     #[test]
     fn urgent_reports_its_app_only_when_it_turns_on() {
         let mut e = Entries::default();
-        let urgent = |on| Props {
-            urgent: Some(on),
-            ..Props::default()
-        };
+        let urgent = |on| Props { urgent: Some(on), ..Props::default() };
         let a = e.apply(props(":1.5", "chat", urgent(true)));
         assert_eq!(a.urgent.as_deref(), Some("chat"));
         assert!(!a.redraw, "urgency alone redraws nothing");
         assert_eq!(e.apply(props(":1.5", "chat", urgent(true))).urgent, None);
-        assert_eq!(
-            e.apply(props(":1.5", "chat", Props::default())).urgent,
-            None
-        );
+        assert_eq!(e.apply(props(":1.5", "chat", Props::default())).urgent, None);
         e.apply(props(":1.5", "chat", urgent(false)));
         assert_eq!(
-            e.apply(props(":1.5", "chat", urgent(true)))
-                .urgent
-                .as_deref(),
+            e.apply(props(":1.5", "chat", urgent(true))).urgent.as_deref(),
             Some("chat"),
             "urgent again after clearing flashes again"
         );
@@ -639,10 +560,7 @@ mod tests {
     #[test]
     fn app_keys_take_the_id_the_desktop_file_and_drop_duplicates() {
         assert_eq!(app_keys("Mail", None, &[]), ["mail"]);
-        assert_eq!(
-            app_keys("mail", Some("org.Mail.desktop"), &[]),
-            ["mail", "org.mail"]
-        );
+        assert_eq!(app_keys("mail", Some("org.Mail.desktop"), &[]), ["mail", "org.mail"]);
         assert_eq!(app_keys("", Some("mail.desktop"), &[]), ["mail"]);
     }
 

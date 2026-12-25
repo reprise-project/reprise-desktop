@@ -91,23 +91,14 @@ fn click(
 fn asked_first(what: &str, redraws: bool) {
     let asked = crate::backend::take_asks();
     let on = outputs(&asked);
-    assert!(
-        on.iter().all(|&o| o == "TEST-1"),
-        "{what} asks only TEST-1: {asked:?}"
-    );
-    assert!(
-        !redraws || on.contains(&"TEST-1"),
-        "{what} asks TEST-1: {asked:?}"
-    );
+    assert!(on.iter().all(|&o| o == "TEST-1"), "{what} asks only TEST-1: {asked:?}");
+    assert!(!redraws || on.contains(&"TEST-1"), "{what} asks TEST-1: {asked:?}");
 }
 
 /// An open menu's row whose item `want` takes.
 fn row(want: impl Fn(&str, bool) -> bool) -> impl Fn(&State, &Hit) -> bool {
     move |s, hit| match hit {
-        Hit::Menu {
-            depth,
-            row: Some(r),
-        } => matches!(
+        Hit::Menu { depth, row: Some(r) } => matches!(
             s.menus.get(*depth).and_then(|m| m.items.get(*r)),
             Some(reprisekit::controls::menu::MenuItem::Entry { label, checked, .. }) if want(label, *checked)
         ),
@@ -144,59 +135,16 @@ fn clicks_ask_only_their_output(interface: &str) {
     use crate::dialog::DialogHit;
     use reprisekit::startpanel::Spot;
     let (mut h, mut c, a) = on_first_of_two(interface);
-    let frame = |part: FrameHit| {
-        hit(move |h| {
-            *h == Hit::Frame {
-                window: a,
-                hit: part,
-            }
-        })
-    };
-    click(
-        &mut h,
-        &mut c,
-        "the caption",
-        LEFT,
-        false,
-        frame(FrameHit::Title),
-    );
-    let client = hit(|h| {
-        matches!(
-            h,
-            Hit::Surface {
-                window: Some(_),
-                ..
-            }
-        )
-    });
+    let frame = |part: FrameHit| hit(move |h| *h == Hit::Frame { window: a, hit: part });
+    click(&mut h, &mut c, "the caption", LEFT, false, frame(FrameHit::Title));
+    let client = hit(|h| matches!(h, Hit::Surface { window: Some(_), .. }));
     click(&mut h, &mut c, "the client", LEFT, false, client);
     let max = frame(FrameHit::Button(CaptionButton::Maximize));
     click(&mut h, &mut c, "Maximize", LEFT, true, max);
-    click(
-        &mut h,
-        &mut c,
-        "the window menu",
-        BTN_RIGHT,
-        true,
-        frame(FrameHit::Title),
-    );
-    click(
-        &mut h,
-        &mut c,
-        "its Restore row",
-        LEFT,
-        true,
-        row(|l, _| l == "Restore"),
-    );
+    click(&mut h, &mut c, "the window menu", BTN_RIGHT, true, frame(FrameHit::Title));
+    click(&mut h, &mut c, "its Restore row", LEFT, true, row(|l, _| l == "Restore"));
     let task = bar(|t| matches!(t, TaskbarHit::Task(_)));
-    click(
-        &mut h,
-        &mut c,
-        "a task button's menu",
-        BTN_RIGHT,
-        true,
-        task,
-    );
+    click(&mut h, &mut c, "a task button's menu", BTN_RIGHT, true, task);
     h.state.close_menu();
 
     h.state.focus_desktop();
@@ -206,90 +154,28 @@ fn clicks_ask_only_their_output(interface: &str) {
     click(&mut h, &mut c, "a desktop icon", LEFT, true, &icon);
     click(&mut h, &mut c, "the empty desktop", LEFT, true, &desktop);
     click(&mut h, &mut c, "the icon's menu", BTN_RIGHT, true, &icon);
-    click(
-        &mut h,
-        &mut c,
-        "its Rename row",
-        LEFT,
-        true,
-        row(|l, _| l == "Rename"),
-    );
-    click(
-        &mut h,
-        &mut c,
-        "the desktop menu",
-        BTN_RIGHT,
-        true,
-        &desktop,
-    );
-    click(
-        &mut h,
-        &mut c,
-        "its Refresh row",
-        LEFT,
-        true,
-        row(|l, _| l == "Refresh"),
-    );
+    click(&mut h, &mut c, "its Rename row", LEFT, true, row(|l, _| l == "Rename"));
+    click(&mut h, &mut c, "the desktop menu", BTN_RIGHT, true, &desktop);
+    click(&mut h, &mut c, "its Refresh row", LEFT, true, row(|l, _| l == "Refresh"));
 
-    click(
-        &mut h,
-        &mut c,
-        "Start",
-        LEFT,
-        true,
-        bar(|t| *t == TaskbarHit::Start),
-    );
+    click(&mut h, &mut c, "Start", LEFT, true, bar(|t| *t == TaskbarHit::Start));
     let programs = row(|l, _| l.contains("Programs"));
     let all = |s: &State, h: &Hit| {
-        *h == Hit::StartPanel {
-            spot: Some(Spot::AllPrograms),
-        } || programs(s, h)
+        *h == Hit::StartPanel { spot: Some(Spot::AllPrograms) } || programs(s, h)
     };
     click(&mut h, &mut c, "All Programs", LEFT, true, all);
     let tray = bar(|t| matches!(t, TaskbarHit::Tray(_)));
     click(&mut h, &mut c, "the layout cell", LEFT, true, tray);
-    click(
-        &mut h,
-        &mut c,
-        "its checked row",
-        LEFT,
-        true,
-        row(|_, checked| checked),
-    );
+    click(&mut h, &mut c, "its checked row", LEFT, true, row(|_, checked| checked));
     // Before the calendar: a dialog that takes the keyboard closes it.
     h.state.open_dialog(crate::dialog::Dialog::run(&[]));
     h.run_for(400);
-    click(
-        &mut h,
-        &mut c,
-        "the clock",
-        LEFT,
-        true,
-        bar(|t| *t == TaskbarHit::Clock),
-    );
-    let next = hit(|h| {
-        *h == Hit::Calendar {
-            hit: reprisekit::controls::calendar::PopupHit::Next,
-        }
-    });
-    click(
-        &mut h,
-        &mut c,
-        "the calendar's next month",
-        LEFT,
-        true,
-        next,
-    );
+    click(&mut h, &mut c, "the clock", LEFT, true, bar(|t| *t == TaskbarHit::Clock));
+    let next = hit(|h| *h == Hit::Calendar { hit: reprisekit::controls::calendar::PopupHit::Next });
+    click(&mut h, &mut c, "the calendar's next month", LEFT, true, next);
 
     let sheet = hit(|h| matches!(h, Hit::Dialog { button: None, .. }));
-    click(
-        &mut h,
-        &mut c,
-        "a sheet, closing the calendar",
-        LEFT,
-        true,
-        sheet,
-    );
+    click(&mut h, &mut c, "a sheet, closing the calendar", LEFT, true, sheet);
     let field = |h: &Hit| {
         matches!(
             h,
@@ -299,20 +185,12 @@ fn clicks_ask_only_their_output(interface: &str) {
             } if matches!(c.part, reprisekit::controls::form::Part::Edit(_))
         )
     };
-    click(
-        &mut h,
-        &mut c,
-        "a sheet's focused field",
-        LEFT,
-        false,
-        hit(field),
-    );
+    click(&mut h, &mut c, "a sheet's focused field", LEFT, false, hit(field));
     let button = |s: &State, h: &Hit| match h {
-        Hit::Dialog {
-            index,
-            button: Some(DialogHit::Control(c)),
-        } => (s.dialogs.views[*index].dialog.form())
-            .is_some_and(|f| f.form.items[c.item].id.starts_with("btn")),
+        Hit::Dialog { index, button: Some(DialogHit::Control(c)) } => {
+            (s.dialogs.views[*index].dialog.form())
+                .is_some_and(|f| f.form.items[c.item].id.starts_with("btn"))
+        }
         _ => false,
     };
     let (x, y) = find(&h, button);
@@ -328,14 +206,7 @@ fn a_right_click_on_start_offers_the_programs_folder_and_start_menu_settings_in_
     for look in ["classic", "blue", "glass"] {
         let (mut h, mut c, _) = on_first_of_two(look);
         crate::spawn::record();
-        click(
-            &mut h,
-            &mut c,
-            "Start's menu",
-            BTN_RIGHT,
-            true,
-            bar(|t| *t == TaskbarHit::Start),
-        );
+        click(&mut h, &mut c, "Start's menu", BTN_RIGHT, true, bar(|t| *t == TaskbarHit::Start));
         assert!(h.state.start_panel.is_none(), "{look}: no Start menu");
         let labels: Vec<&str> = (h.state.menus.first().expect("a menu").items.iter())
             .filter_map(|i| match i {
@@ -344,14 +215,7 @@ fn a_right_click_on_start_offers_the_programs_folder_and_start_menu_settings_in_
             })
             .collect();
         assert_eq!(labels, ["Open", "Explore", "Properties"], "{look}");
-        click(
-            &mut h,
-            &mut c,
-            "Properties",
-            LEFT,
-            true,
-            row(|l, _| l == "Properties"),
-        );
+        click(&mut h, &mut c, "Properties", LEFT, true, row(|l, _| l == "Properties"));
         assert!(h.state.menus.is_empty(), "{look}: the menu closes");
         assert_eq!(crate::spawn::recorded(), ["reprise-settings"], "{look}");
     }
@@ -368,22 +232,8 @@ fn a_program_started_from_starts_menu_takes_the_keyboard_from_the_window_clicked
     h.roundtrip(&mut c);
     assert_eq!(h.state.focused, Some(a), "the click lands on the window");
     crate::spawn::record_as(PID);
-    click(
-        &mut h,
-        &mut c,
-        "Start's menu",
-        BTN_RIGHT,
-        true,
-        bar(|t| *t == TaskbarHit::Start),
-    );
-    click(
-        &mut h,
-        &mut c,
-        "Properties",
-        LEFT,
-        true,
-        row(|l, _| l == "Properties"),
-    );
+    click(&mut h, &mut c, "Start's menu", BTN_RIGHT, true, bar(|t| *t == TaskbarHit::Start));
+    click(&mut h, &mut c, "Properties", LEFT, true, row(|l, _| l == "Properties"));
     assert_eq!(crate::spawn::recorded(), ["reprise-settings"]);
     let mut settings = h.connect_as(PID);
     let new = h.map_toplevel(&mut settings, "test.settings", 300, 200);
@@ -505,9 +355,7 @@ fn window_menu(h: &Harness) -> Option<WindowId> {
 fn a_program_with_its_own_title_bar_gets_the_window_menu_at_its_right_click() {
     let (mut h, mut c, t) = one_window();
     // A shadow of 20 px around the window, drawn by the program.
-    c.side.shells[t.shell]
-        .xdg
-        .set_window_geometry(20, 20, 160, 160);
+    c.side.shells[t.shell].xdg.set_window_geometry(20, 20, 160, 160);
     c.side.shells[t.shell].surface.commit();
     h.roundtrip(&mut c);
     h.dispatch();
@@ -523,22 +371,14 @@ fn a_program_with_its_own_title_bar_gets_the_window_menu_at_its_right_click() {
     assert_eq!((m.x, m.y), (x, y), "the menu opens at the point");
     h.button(BTN_RIGHT, false);
     h.roundtrip(&mut c);
-    assert_eq!(
-        window_menu(&h),
-        Some(t.id),
-        "the held button's release leaves it open"
-    );
+    assert_eq!(window_menu(&h), Some(t.id), "the held button's release leaves it open");
     assert_eq!(h.state.windows.len(), 1);
 
     h.state.close_menu();
     ask_window_menu(&mut h, &mut c, t.shell, serial, (-500, i32::MAX));
     let f = h.state.win(t.id).expect("the window").frame_rect();
     let m = &h.state.menus[0];
-    assert_eq!(
-        (m.x, m.y),
-        (f.x, f.bottom() - 1),
-        "a point outside goes to the frame's edge"
-    );
+    assert_eq!((m.x, m.y), (f.x, f.bottom() - 1), "a point outside goes to the frame's edge");
 }
 
 #[test]
@@ -618,27 +458,18 @@ fn a_press_no_program_hears_closes_the_focused_windows_lists_without_a_grab() {
     c.take_no_input(&tooltip);
     let list = h.map_popup_ungrabbed(&mut c, t, (100, 80));
     h.click_into(&mut c, t);
-    assert!(
-        c.side.popups_done.is_empty(),
-        "the program hears a press on itself"
-    );
+    assert!(c.side.popups_done.is_empty(), "the program hears a press on itself");
     c.hide_popup(&list);
 
     let frame = |want: fn(&FrameHit) -> bool| {
-        find(
-            &h,
-            hit(move |x| matches!(x, Hit::Frame { hit, .. } if want(hit))),
-        )
+        find(&h, hit(move |x| matches!(x, Hit::Frame { hit, .. } if want(hit))))
     };
     let title = frame(|f| *f == FrameHit::Title);
     let border = frame(|f| matches!(f, FrameHit::Resize(_)));
     let bar = find(&h, bar(|b| *b == TaskbarHit::Nothing));
     let w = h.state.win(t.id).expect("the window");
     let r = w.geom.client;
-    let inside = (
-        f64::from(w.x + r.x + r.width / 2),
-        f64::from(w.y + r.y + r.height / 2),
-    );
+    let inside = (f64::from(w.x + r.x + r.width / 2), f64::from(w.y + r.y + r.height / 2));
     let presses = [
         ("the title bar", title, false),
         ("the border", border, false),
@@ -655,11 +486,7 @@ fn a_press_no_program_hears_closes_the_focused_windows_lists_without_a_grab() {
         }
         h.button(LEFT, true);
         h.roundtrip(&mut c);
-        assert_eq!(
-            c.side.popups_done,
-            std::slice::from_ref(&list.popup),
-            "{what}"
-        );
+        assert_eq!(c.side.popups_done, std::slice::from_ref(&list.popup), "{what}");
         assert_eq!(c.side.buttons, [], "{what}");
         assert_eq!(c.side.keyboard_focus.as_ref(), Some(&window), "{what}");
         h.button(LEFT, false);

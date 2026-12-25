@@ -112,11 +112,9 @@ impl Form {
         let text = text.dialog(*font);
         let item = |(i, it): (usize, &Item)| {
             let (enabled, value) = match &it.control {
-                Control::Edit {
-                    edit,
-                    first,
-                    enabled,
-                } => (*enabled, Value::line(edit, first.get())),
+                Control::Edit { edit, first, enabled } => {
+                    (*enabled, Value::line(edit, first.get()))
+                }
                 Control::Memo(memo) => {
                     let caret = Caret::new(*focus == Some(i) && memo.enabled, *caret);
                     let m = memo.metrics(px, &self.controls(), self.units());
@@ -127,12 +125,7 @@ impl Form {
                 }
                 _ => return ItemShown::Other(Box::new(it.clone())),
             };
-            ItemShown::Field {
-                at: self.at(it),
-                clip: self.clip_of(it),
-                enabled,
-                value,
-            }
+            ItemShown::Field { at: self.at(it), clip: self.clip_of(it), enabled, value }
         };
         Some(Shown {
             items: items.iter().enumerate().map(item).collect(),
@@ -196,18 +189,8 @@ impl Shown {
             let (at, clip, value, was_value) = match (a, b) {
                 (ItemShown::Other(a), ItemShown::Other(b)) if a == b && !whole => continue,
                 (
-                    ItemShown::Field {
-                        at: a_at,
-                        clip: a_clip,
-                        enabled: a_enabled,
-                        value: a,
-                    },
-                    ItemShown::Field {
-                        at,
-                        clip,
-                        enabled,
-                        value: b,
-                    },
+                    ItemShown::Field { at: a_at, clip: a_clip, enabled: a_enabled, value: a },
+                    ItemShown::Field { at, clip, enabled, value: b },
                 ) if (a_at, a_clip, a_enabled) == (at, clip, enabled) => (*at, *clip, b, a),
                 _ => return None,
             };

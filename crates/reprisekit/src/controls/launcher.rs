@@ -414,10 +414,7 @@ impl Launcher {
         let changed = refill(self.calc.iter_mut().map(|r| &mut r.icon), vec![icons.calc])
             | refill(self.windows.iter_mut().map(|r| &mut r.icon), icons.windows)
             | refill(self.apps.iter_mut().map(|r| &mut r.icon), icons.apps)
-            | refill(
-                self.settings.iter_mut().map(|r| &mut r.icon),
-                icons.settings,
-            )
+            | refill(self.settings.iter_mut().map(|r| &mut r.icon), icons.settings)
             | (self.found.iter_mut().zip(icons.found)).fold(false, |c, (s, icons)| {
                 c | refill(s.rows.iter_mut().map(|f| &mut f.icon), icons)
             });
@@ -445,9 +442,7 @@ impl Launcher {
     pub fn set_found(&mut self, found: Vec<Section>) {
         let picked = self.picked();
         let row = |f: &[Section], s: usize, i: usize| {
-            f.get(s)
-                .and_then(|x| x.rows.get(i))
-                .map(|r| (r.name.clone(), r.detail.clone()))
+            f.get(s).and_then(|x| x.rows.get(i)).map(|r| (r.name.clone(), r.detail.clone()))
         };
         let old = match picked {
             Some(Pick::Found(s, i)) => row(&self.found, s, i),
@@ -455,10 +450,7 @@ impl Launcher {
         };
         self.found = found
             .into_iter()
-            .map(|s| Section {
-                rows: s.rows.into_iter().take(MAX_FILES).collect(),
-                ..s
-            })
+            .map(|s| Section { rows: s.rows.into_iter().take(MAX_FILES).collect(), ..s })
             .collect();
         let same = match picked {
             Some(Pick::Found(s, i)) => old.is_some() && row(&self.found, s, i) == old,
@@ -531,11 +523,7 @@ impl Launcher {
     pub fn paste(&mut self, text: &str) -> Event {
         let before = self.query().to_string();
         self.inline.paste(&mut self.edit, text);
-        if self.query() != before {
-            Event::QueryChanged
-        } else {
-            Event::None
-        }
+        if self.query() != before { Event::QueryChanged } else { Event::None }
     }
 
     /// The text's first line becomes the query.
@@ -657,10 +645,7 @@ fn box_rows(l: &Launcher, theme: &Theme) -> usize {
 }
 
 fn headings(l: &Launcher) -> Vec<bool> {
-    l.lines()
-        .iter()
-        .map(|line| matches!(line, Line::Heading(_)))
-        .collect()
+    l.lines().iter().map(|line| matches!(line, Line::Heading(_))).collect()
 }
 
 /// Under glass, the lines from `top` the room holds, at least one: a group gap goes over each
@@ -695,9 +680,7 @@ fn shown(l: &Launcher, theme: &Theme, heads: &[bool], top: usize) -> usize {
 /// The first top that shows the last line.
 fn last_top(l: &Launcher, theme: &Theme, heads: &[bool]) -> usize {
     let n = heads.len();
-    (0..n)
-        .find(|&t| t + shown(l, theme, heads, t) >= n)
-        .unwrap_or(0)
+    (0..n).find(|&t| t + shown(l, theme, heads, t) >= n).unwrap_or(0)
 }
 
 /// Call before laying the panel out: scrolls to a highlight that moved (a group's first row with
@@ -733,11 +716,7 @@ pub fn wheel(l: &mut Launcher, theme: &Theme, rows: i32) -> bool {
 /// Counts lines.
 fn glass_scroll(l: &Launcher, theme: &Theme) -> RowScroll {
     let heads = headings(l);
-    RowScroll {
-        top: l.list.top,
-        visible: shown(l, theme, &heads, l.list.top),
-        total: heads.len(),
-    }
+    RowScroll { top: l.list.top, visible: shown(l, theme, &heads, l.list.top), total: heads.len() }
 }
 
 /// A held arrow repeats through [`bar_tick`], a held thumb follows [`bar_drag`]. True when the
@@ -758,10 +737,7 @@ pub fn bar_drag(l: &mut Launcher, theme: &Theme, x: i32, y: i32) -> bool {
         (Some(sb), _) => {
             let rows = glass_scroll(l, theme);
             let hit = sb.contains(x, y).then(|| rows.hit(sb, cm.thumb_min, x, y));
-            (
-                hit.flatten(),
-                grab.map(|g| rows.top_at(sb, cm.thumb_min, y, g)),
-            )
+            (hit.flatten(), grab.map(|g| rows.top_at(sb, cm.thumb_min, y, g)))
         }
         (None, Some(frame)) => {
             let ll = listbox::layout(&l.list, frame, &cm);
@@ -799,12 +775,7 @@ impl Launcher {
 }
 
 fn icon_rect(u: TextUnits) -> Rect {
-    Rect::new(
-        u.len(PAD + ICON / 2) - ICON / 2,
-        u.len(HEAD_H / 2) - ICON / 2,
-        ICON,
-        ICON,
-    )
+    Rect::new(u.len(PAD + ICON / 2) - ICON / 2, u.len(HEAD_H / 2) - ICON / 2, ICON, ICON)
 }
 
 /// The 100% panel grown by the text size, then `cut` narrower; the icon keeps its size. Lines
@@ -840,12 +811,7 @@ fn glass_layout(l: &Launcher, theme: &Theme, cut: i32) -> Layout {
     let pane = list.map(grown);
     let bar = pane.filter(|_| end - top < n).map(|pane| {
         let (w, pad) = (controls(theme).scroll, u.len(PANE_PAD));
-        Rect::new(
-            pane.right() - pad - w,
-            pane.y + pad,
-            w,
-            pane.height - 2 * pad,
-        )
+        Rect::new(pane.right() - pad - w, pane.y + pad, w, pane.height - 2 * pad)
     });
     let beside = bar.map_or(0, |b| b.width);
     let row = |r: Rect| match r.width {
@@ -909,12 +875,7 @@ pub fn row_rect(l: &Launcher, i: usize, theme: &Theme) -> Option<Rect> {
     let ll = listbox::layout(&l.list, lay.list?, &controls(theme));
     let shown = i.checked_sub(l.list.top)?;
     (i < l.list.items.len() && shown < ll.visible).then(|| {
-        Rect::new(
-            ll.inner.x,
-            ll.inner.y + shown as i32 * ll.row_h,
-            ll.inner.width,
-            ll.row_h,
-        )
+        Rect::new(ll.inner.x, ll.inner.y + shown as i32 * ll.row_h, ll.inner.width, ll.row_h)
     })
 }
 
@@ -984,16 +945,7 @@ fn glass_body(
             let size = g.px(search::TEXT_PX);
             let x = r.x + (r.width - face.measure(&no_results(), false, size)) / 2;
             let y = r.y + g.len(search::at::RESULT_BASE);
-            search::line(
-                c,
-                &face,
-                x,
-                y,
-                r,
-                &no_results(),
-                style.pane_inks.greyed,
-                size,
-            );
+            search::line(c, &face, x, y, r, &no_results(), style.pane_inks.greyed, size);
             continue;
         }
         let (name, lit) = (&l.list.items[i], l.list.selected == Some(i));
@@ -1007,17 +959,13 @@ fn glass_body(
 /// Start menu's search field stands on. The bottom half is the top half turned
 /// upside down, the pane's rings being the same along both.
 fn draw_pane(c: &mut Canvas, style: &Style, r: Rect, s: i32) {
-    let band = style
-        .part(Part::StartPane)
-        .map_or(0, |img| img.sizing.bottom * s / img.scale);
+    let band = style.part(Part::StartPane).map_or(0, |img| img.sizing.bottom * s / img.scale);
     let top = Rect::new(r.x, r.y, r.width, r.height - r.height / 2);
     let bottom = Rect::new(r.x, top.bottom(), r.width, r.height / 2);
     for half in [top, bottom] {
         let tall = Rect::new(r.x, half.y, r.width, r.height + band);
         let pane = |c: &mut Canvas| {
-            c.with_clip(half, |c| {
-                style.draw(c, tall, Part::StartPane, State::Normal, s)
-            })
+            c.with_clip(half, |c| style.draw(c, tall, Part::StartPane, State::Normal, s))
         };
         if half == top {
             pane(c);
@@ -1045,25 +993,9 @@ fn body(
         c.blit_over(at.0, at.1, &ic);
     }
     // The field always holds the focus.
-    let inner = draw_edit_field(
-        c,
-        p,
-        lay.field.scaled(s),
-        cs.window,
-        true,
-        Interaction::Idle,
-    );
+    let inner = draw_edit_field(c, p, lay.field.scaled(s), cs.window, true, Interaction::Idle);
     let first = edit_first_visible(text, &l.edit, inner.width, px, 0);
-    draw_edit_text(
-        c,
-        text,
-        &l.edit,
-        inner,
-        px,
-        p,
-        Caret::new(true, caret),
-        first,
-    );
+    draw_edit_text(c, text, &l.edit, inner, px, p, Caret::new(true, caret), first);
     if let Some(frame) = lay.list {
         let ll = listbox::layout(&l.list, frame, &controls(theme));
         listbox::draw(c, text, p, &l.list, &ll, &l.icons, None, px);
@@ -1102,10 +1034,7 @@ pub fn access(
         parent,
     );
     let list = crate::access::Tree::id_of(parent, "rows");
-    let rows: Vec<_> = tree
-        .get(list)
-        .map(|n| n.children().to_vec())
-        .unwrap_or_default();
+    let rows: Vec<_> = tree.get(list).map(|n| n.children().to_vec()).unwrap_or_default();
     for (&id, &r) in rows.iter().zip(&lay.rows) {
         if let Some(n) = tree.get_mut(id) {
             n.set_bounds(crate::access::bounds(r));
@@ -1204,18 +1133,11 @@ mod tests {
         assert_eq!(at(f.x + 100, f.y + 11), white, "white inside");
 
         let pane = lay.list.expect("rows");
-        assert_eq!(
-            pane,
-            Rect::new(8, 48, 404, 4 + 2 * 21 + 11 + 21 + 21 + 1 + 4)
-        );
+        assert_eq!(pane, Rect::new(8, 48, 404, 4 + 2 * 21 + 11 + 21 + 21 + 1 + 4));
         assert_eq!(lay.height, pane.bottom() + 8);
         let a = at(4, pane.y + pane.height / 2) >> 24;
         assert!(a > 0 && a < 0xFF, "glass beside the pane: alpha {a:#x}");
-        assert_eq!(
-            at(W / 2, pane.bottom() - 4),
-            white,
-            "the pane's foot is white"
-        );
+        assert_eq!(at(W / 2, pane.bottom() - 4), white, "the pane's foot is white");
 
         assert_eq!(lay.rows[0], Rect::new(12, 52, 396, 21));
         let lit = lay.rows[1];
@@ -1234,11 +1156,7 @@ mod tests {
         let rule = part_px(style, Part::StartSearchRule, 1, 1, 0, 0);
         assert_eq!(at(x0, rule_y), rule, "the rule starts 8 px past the label");
         assert_eq!(at(x0 - 1, rule_y), white);
-        assert_eq!(
-            at(head.right(), rule_y),
-            rule,
-            "and runs a pixel past the header"
-        );
+        assert_eq!(at(head.right(), rule_y), rule, "and runs a pixel past the header");
         assert_eq!(at(head.right() + 1, rule_y), white);
         assert_eq!(at(x0, rule_y + 1), white, "1 px tall");
 
@@ -1253,10 +1171,7 @@ mod tests {
         let mut t = crate::access::Tree::window("", (W, 300));
         let focus = access(&l, &text, 11, &mut t, crate::access::ROOT, &theme);
         assert_eq!(t.get(focus).unwrap().label(), Some("Notion"));
-        assert_eq!(
-            t.get(focus).unwrap().bounds(),
-            Some(crate::access::bounds(lit))
-        );
+        assert_eq!(t.get(focus).unwrap().bounds(), Some(crate::access::bounds(lit)));
     }
 
     #[test]
@@ -1268,9 +1183,7 @@ mod tests {
         l.set_rows(apps(&["Notepad", "Notion"]));
         set_files(&mut l, files(&[("notes.txt", "~/Documents")]));
         let n = l.list.items.len() as i32;
-        let heading = (0..l.list.items.len())
-            .find(|&i| l.heading(i).is_some())
-            .unwrap();
+        let heading = (0..l.list.items.len()).find(|&i| l.heading(i).is_some()).unwrap();
         let plain = (0..2).find(|&i| l.list.selected != Some(i)).unwrap();
         for iface in [Interface::Classic, Interface::Blue] {
             let base = crate::interfaces::theme_for(iface);
@@ -1287,30 +1200,18 @@ mod tests {
             assert_eq!(lay.height, list.bottom() + 16, "{iface:?}");
             for i in 0..n as usize {
                 let r = row_rect(&l, i, &big).unwrap();
-                let want = Rect::new(
-                    list.x + 2,
-                    list.y + 2 + i as i32 * row_h,
-                    list.width - 4,
-                    row_h,
-                );
+                let want =
+                    Rect::new(list.x + 2, list.y + 2 + i as i32 * row_h, list.width - 4, row_h);
                 assert_eq!(r, want, "{iface:?} row {i}");
                 let at = hit(&l, r.x + 40, r.y + row_h / 2, &big);
-                assert_eq!(
-                    at,
-                    l.pick(i).map_or(Hit::Panel, Hit::Row),
-                    "{iface:?} row {i}"
-                );
+                assert_eq!(at, l.pick(i).map_or(Hit::Panel, Hit::Row), "{iface:?} row {i}");
             }
 
             let c = draw(&big, &text, &l, None, false, None);
             assert_eq!((c.width as i32, c.height as i32), (lay.width, lay.height));
             let rule = row_rect(&l, heading, &big).unwrap();
             let (x, y) = (rule.right() - 20, rule.y + row_h / 2 - 1);
-            assert_ne!(
-                c.get(x, y),
-                c.get(x, y - 4),
-                "{iface:?}: the rule on the row's middle"
-            );
+            assert_ne!(c.get(x, y), c.get(x, y - 4), "{iface:?}: the rule on the row's middle");
 
             let ink_rows = |c: &Canvas, r: Rect| {
                 (r.y..r.bottom())
@@ -1361,16 +1262,8 @@ mod tests {
         let at = |x: i32, y: i32| c.get(m.left + x, m.top + y);
         let white = 0xFFFF_FFFF;
         let lit = lay.rows[1];
-        assert_ne!(
-            at(lit.x + 1, lit.bottom() - 4),
-            white,
-            "the box runs down the row"
-        );
-        assert_eq!(
-            at(lit.x + 1, lay.rows[0].bottom() - 4),
-            white,
-            "Notepad is not lit"
-        );
+        assert_ne!(at(lit.x + 1, lit.bottom() - 4), white, "the box runs down the row");
+        assert_eq!(at(lit.x + 1, lay.rows[0].bottom() - 4), white, "Notepad is not lit");
 
         let ink_rows = |c: &Canvas, m: crate::raster::Insets, r: Rect| {
             (r.y..r.bottom())
@@ -1401,14 +1294,7 @@ mod tests {
         let text = TextRenderer::load(&crate::theme::FontConfig::default());
         let mut l = Launcher::new();
         let mut t = crate::access::Tree::window("", (W, 100));
-        let focus = access(
-            &l,
-            &text,
-            11,
-            &mut t,
-            crate::access::ROOT,
-            &Theme::default(),
-        );
+        let focus = access(&l, &text, 11, &mut t, crate::access::ROOT, &Theme::default());
         assert_eq!(
             t.get(focus).unwrap().role(),
             accesskit::Role::TextInput,
@@ -1419,21 +1305,10 @@ mod tests {
         l.set_rows(apps(&["Notepad", "Notion"]));
         set_files(
             &mut l,
-            vec![FoundRow {
-                name: "notes.txt".into(),
-                detail: "~".into(),
-                icon: None,
-            }],
+            vec![FoundRow { name: "notes.txt".into(), detail: "~".into(), icon: None }],
         );
         let mut t = crate::access::Tree::window("", (W, 300));
-        let focus = access(
-            &l,
-            &text,
-            11,
-            &mut t,
-            crate::access::ROOT,
-            &Theme::default(),
-        );
+        let focus = access(&l, &text, 11, &mut t, crate::access::ROOT, &Theme::default());
         assert_eq!(t.get(focus).unwrap().label(), Some("Notepad"));
         assert!(t.find(accesskit::Role::ListBoxOption, FILES).is_none());
         let heading = t.find(accesskit::Role::Group, FILES).unwrap();
@@ -1444,16 +1319,10 @@ mod tests {
                 && !h.supports_action(accesskit::Action::Focus),
             "the heading offers no click or focus"
         );
-        let under: Vec<_> = (h.children().iter())
-            .map(|&id| t.get(id).unwrap().label())
-            .collect();
+        let under: Vec<_> = (h.children().iter()).map(|&id| t.get(id).unwrap().label()).collect();
         assert_eq!(under, [Some("notes.txt")]);
         let file = t.get(h.children()[0]).unwrap();
-        assert_eq!(
-            file.row_index(),
-            Some(3),
-            "its row in the list, the heading counted"
-        );
+        assert_eq!(file.row_index(), Some(3), "its row in the list, the heading counted");
         assert_eq!(t.unnamed(), Vec::<String>::new());
     }
 
@@ -1465,14 +1334,7 @@ mod tests {
         l.set_windows(rows(&["Calculator"]), true);
         l.set_rows(apps(&["Calculator"]));
         let mut t = crate::access::Tree::window("", (W, 300));
-        access(
-            &l,
-            &text,
-            11,
-            &mut t,
-            crate::access::ROOT,
-            &Theme::default(),
-        );
+        access(&l, &text, 11, &mut t, crate::access::ROOT, &Theme::default());
         let list = crate::access::Tree::id_of(crate::access::ROOT, "rows");
         let shape: Vec<_> = (t.get(list).unwrap().children().iter())
             .map(|&id| {
@@ -1492,13 +1354,7 @@ mod tests {
     use crate::theme::{FontConfig, Theme};
 
     fn rows(names: &[&str]) -> Vec<Row> {
-        names
-            .iter()
-            .map(|n| Row {
-                name: n.to_string(),
-                icon: None,
-            })
-            .collect()
+        names.iter().map(|n| Row { name: n.to_string(), icon: None }).collect()
     }
 
     fn apps(names: &[&str]) -> Vec<FoundRow> {
@@ -1507,11 +1363,7 @@ mod tests {
 
     fn settings(names: &[&str]) -> Vec<FoundRow> {
         (names.iter())
-            .map(|n| FoundRow {
-                name: n.to_string(),
-                detail: String::new(),
-                icon: None,
-            })
+            .map(|n| FoundRow { name: n.to_string(), detail: String::new(), icon: None })
             .collect()
     }
 
@@ -1528,14 +1380,7 @@ mod tests {
         l.set_rows(apps(&["Xa", "Xb"]));
         l.key(Key::Down);
         let selected = l.list.selected;
-        set_files(
-            &mut l,
-            vec![FoundRow {
-                name: "x.txt".into(),
-                detail: "~".into(),
-                icon: None,
-            }],
-        );
+        set_files(&mut l, vec![FoundRow { name: "x.txt".into(), detail: "~".into(), icon: None }]);
         let refill = || Refill {
             calc: Some(Canvas::new(2, 2)),
             apps: vec![None, Some(Canvas::new(16, 16))],
@@ -1544,11 +1389,8 @@ mod tests {
             ..Refill::default()
         };
         assert!(l.refill_icons(refill()));
-        let widths: Vec<Option<u32>> = l
-            .icons
-            .iter()
-            .map(|c| c.as_ref().map(|c| c.width))
-            .collect();
+        let widths: Vec<Option<u32>> =
+            l.icons.iter().map(|c| c.as_ref().map(|c| c.width)).collect();
         let at = |name: &str| l.list.items.iter().position(|n| n == name).unwrap();
         assert_eq!(widths[at("Xa")], None);
         assert_eq!(widths[at("Xb")], Some(16));
@@ -1584,17 +1426,9 @@ mod tests {
         l.set_loose(true);
         l.set_rows(apps(&["Import from Another Desktop"]));
         assert_eq!(l.list.items, ["Import from Another Desktop"]);
-        let files = || Section {
-            heading: "Files".into(),
-            rows: apps(&["todo.txt"]),
-        };
+        let files = || Section { heading: "Files".into(), rows: apps(&["todo.txt"]) };
         l.set_found(vec![files()]);
-        let lines = [
-            "Files",
-            "todo.txt",
-            "Programs",
-            "Import from Another Desktop",
-        ];
+        let lines = ["Files", "todo.txt", "Programs", "Import from Another Desktop"];
         assert_eq!(l.list.items, lines);
         assert_eq!(l.picked(), Some(Pick::Found(0, 0)));
         l.key(Key::Down);
@@ -1622,10 +1456,7 @@ mod tests {
         let mut l = Launcher::new();
         typed(&mut l, "no");
         l.set_rows(apps(&["Notepad"]));
-        assert_eq!(
-            l.key(Key::Char(EditKey::Backspace { word: false })),
-            Event::QueryChanged
-        );
+        assert_eq!(l.key(Key::Char(EditKey::Backspace { word: false })), Event::QueryChanged);
         assert_eq!(l.edit.text(), "no");
         assert_eq!(l.query(), "no");
         l.set_rows(apps(&["Notepad"]));
@@ -1687,11 +1518,7 @@ mod tests {
         assert_eq!(l.key(Key::Enter), Event::Close);
         l.set_found(vec![Section {
             heading: "Files".into(),
-            rows: vec![FoundRow {
-                name: "zzqx.txt".into(),
-                detail: "~".into(),
-                icon: None,
-            }],
+            rows: vec![FoundRow { name: "zzqx.txt".into(), detail: "~".into(), icon: None }],
         }]);
         assert_eq!(l.list.items, ["Files", "zzqx.txt"], "found rows replace it");
     }
@@ -1707,10 +1534,7 @@ mod tests {
         let mut got = Vec::new();
         for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
             for scale in [1, 2] {
-                let theme = Theme {
-                    scale,
-                    ..crate::interfaces::theme_for(i)
-                };
+                let theme = Theme { scale, ..crate::interfaces::theme_for(i) };
                 assert!(layout(&l, &theme).list.is_some(), "{i:?} shows the list");
                 assert_eq!(hit_rows(&l, &theme), 0, "{i:?}: the line is not a row");
                 let c = draw(&theme, &text, &l, None, false, None);
@@ -1736,10 +1560,7 @@ mod tests {
         let mut got = Vec::new();
         for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
             for scale in [1, 2] {
-                let theme = Theme {
-                    scale,
-                    ..crate::interfaces::theme_for(i)
-                };
+                let theme = Theme { scale, ..crate::interfaces::theme_for(i) };
                 let c = draw(&theme, &text, &l, None, false, None);
                 got.push((format!("{i:?} {scale}"), fnv(&c)));
             }
@@ -1776,10 +1597,7 @@ mod tests {
         let mut l = Launcher::new();
         typed(&mut l, "n");
         l.set_rows(apps(&["Notepad"]));
-        l.key(Key::Char(EditKey::Left {
-            select: false,
-            word: false,
-        }));
+        l.key(Key::Char(EditKey::Left { select: false, word: false }));
         assert_eq!(typed(&mut l, "x"), Event::QueryChanged);
         assert_eq!(l.edit.text(), "nxotepad");
         assert_eq!(l.query(), "nxotepad");
@@ -1801,21 +1619,12 @@ mod tests {
     fn backspace_over_a_plain_selection_is_not_mistaken_for_a_completion_tail() {
         let mut l = Launcher::new();
         typed(&mut l, "note");
-        l.key(Key::Char(EditKey::Left {
-            select: false,
-            word: false,
-        }));
-        l.key(Key::Char(EditKey::Left {
-            select: false,
-            word: false,
-        }));
+        l.key(Key::Char(EditKey::Left { select: false, word: false }));
+        l.key(Key::Char(EditKey::Left { select: false, word: false }));
         assert_eq!(l.edit.caret(), 2);
         l.key(Key::Char(EditKey::End { select: true }));
         assert_eq!(l.edit.selection(), 2..4);
-        assert_eq!(
-            l.key(Key::Char(EditKey::Backspace { word: false })),
-            Event::QueryChanged
-        );
+        assert_eq!(l.key(Key::Char(EditKey::Backspace { word: false })), Event::QueryChanged);
         assert_eq!(l.edit.text(), "no");
     }
 
@@ -1833,10 +1642,7 @@ mod tests {
         typed(&mut l, "n");
         l.inline.offer(&mut l.edit, "n", "");
         assert_eq!(l.drop_query("foot\nbar"), Event::QueryChanged);
-        assert_eq!(
-            (l.query(), l.edit.text(), l.inline.tail()),
-            ("foot", "foot", None)
-        );
+        assert_eq!((l.query(), l.edit.text(), l.inline.tail()), ("foot", "foot", None));
         assert_eq!(l.drop_query("foot"), Event::None, "the same query");
         assert_eq!(l.drop_query(""), Event::None, "nothing to drop");
         assert_eq!(l.query(), "foot");
@@ -1849,10 +1655,7 @@ mod tests {
         typed(&mut l, "hxxxxÉyo");
         l.key(Key::Char(EditKey::Home { select: false }));
         for _ in 0..4 {
-            l.key(Key::Char(EditKey::Right {
-                select: true,
-                word: false,
-            }));
+            l.key(Key::Char(EditKey::Right { select: true, word: false }));
         }
         // An undo checkpoint, then "i" over the 4-byte selection.
         typed(&mut l, "i");
@@ -1922,35 +1725,16 @@ mod tests {
         l.set_rows(apps(&["Notepad", "Notion"]));
         let lay = layout(&l, &theme);
         let list = lay.list.unwrap();
-        assert_eq!(
-            list,
-            Rect::new(8, HEAD_H, W - 16, 2 * crate::controls::listbox::ROW_H + 4)
-        );
+        assert_eq!(list, Rect::new(8, HEAD_H, W - 16, 2 * crate::controls::listbox::ROW_H + 4));
         assert_eq!(lay.height, HEAD_H + list.height + 8);
         let c = draw(&theme, &text, &l, None, false, None);
         assert_eq!(c.height, lay.height as u32);
-        let row0 = Rect::new(
-            list.x + 2 + 22,
-            list.y + 2,
-            10,
-            crate::controls::listbox::ROW_H,
-        );
+        let row0 = Rect::new(list.x + 2 + 22, list.y + 2, 10, crate::controls::listbox::ROW_H);
         assert_eq!(c.get(row0.x, row0.y + 2), cs.hilight.argb());
+        assert_eq!(c.get(row0.x, row0.y + crate::controls::listbox::ROW_H + 2), cs.window.argb());
+        assert_eq!(hit(&l, list.x + 30, list.y + 3, &Theme::default()), Hit::Row(Pick::App(0)));
         assert_eq!(
-            c.get(row0.x, row0.y + crate::controls::listbox::ROW_H + 2),
-            cs.window.argb()
-        );
-        assert_eq!(
-            hit(&l, list.x + 30, list.y + 3, &Theme::default()),
-            Hit::Row(Pick::App(0))
-        );
-        assert_eq!(
-            hit(
-                &l,
-                list.x + 30,
-                list.y + 3 + crate::controls::listbox::ROW_H,
-                &Theme::default()
-            ),
+            hit(&l, list.x + 30, list.y + 3 + crate::controls::listbox::ROW_H, &Theme::default()),
             Hit::Row(Pick::App(1))
         );
         let c = draw(&theme, &text, &l, None, true, None);
@@ -1967,10 +1751,7 @@ mod tests {
         let mut l = Launcher::new();
         typed(&mut l, "no");
         l.set_rows(apps(&["Notepad", "Notion", "Gnome Terminal"]));
-        set_files(
-            &mut l,
-            files(&[("notes.txt", "~/Documents"), ("nothing.md", "~")]),
-        );
+        set_files(&mut l, files(&[("notes.txt", "~/Documents"), ("nothing.md", "~")]));
         crate::raster::write_preview(
             &draw(&theme, &text, &l, None, true, None),
             "launcher-preview.png",
@@ -1980,19 +1761,12 @@ mod tests {
     const FILES: &str = "Files";
 
     fn set_files(l: &mut Launcher, rows: Vec<FoundRow>) {
-        l.set_found(vec![Section {
-            heading: FILES.into(),
-            rows,
-        }]);
+        l.set_found(vec![Section { heading: FILES.into(), rows }]);
     }
 
     fn files(rows: &[(&str, &str)]) -> Vec<FoundRow> {
         rows.iter()
-            .map(|(n, f)| FoundRow {
-                name: n.to_string(),
-                detail: f.to_string(),
-                icon: None,
-            })
+            .map(|(n, f)| FoundRow { name: n.to_string(), detail: f.to_string(), icon: None })
             .collect()
     }
 
@@ -2001,24 +1775,13 @@ mod tests {
         let mut l = Launcher::new();
         typed(&mut l, "no");
         l.set_rows(apps(&["Notepad"]));
-        set_files(
-            &mut l,
-            files(&[("notes.txt", "~/Documents"), ("nothing.md", "~")]),
-        );
+        set_files(&mut l, files(&[("notes.txt", "~/Documents"), ("nothing.md", "~")]));
         assert_eq!(l.list.items, ["Notepad", FILES, "notes.txt", "nothing.md"]);
         assert_eq!(l.list.greyed, [false, true, false, false]);
         assert_eq!(l.list.detail[2], "~/Documents");
-        assert_eq!(
-            l.picked(),
-            Some(Pick::App(0)),
-            "files keep the app highlight"
-        );
+        assert_eq!(l.picked(), Some(Pick::App(0)), "files keep the app highlight");
         l.key(Key::Down);
-        assert_eq!(
-            l.picked(),
-            Some(Pick::Found(0, 0)),
-            "Down steps over the heading"
-        );
+        assert_eq!(l.picked(), Some(Pick::Found(0, 0)), "Down steps over the heading");
         assert_eq!(l.key(Key::Enter), Event::Launch(Pick::Found(0, 0)));
         assert_eq!(l.key(Key::CtrlEnter), Event::OpenContainer(0, 0));
         l.key(Key::Up);
@@ -2034,10 +1797,7 @@ mod tests {
         typed(&mut l, "no");
         l.set_rows(apps(&["Notepad"]));
         l.set_found(vec![
-            Section {
-                heading: FILES.into(),
-                rows: files(&[("notes.txt", "~/Documents")]),
-            },
+            Section { heading: FILES.into(), rows: files(&[("notes.txt", "~/Documents")]) },
             Section {
                 heading: CONTENTS.into(),
                 rows: files(&[("minutes.pdf", "~/Documents"), ("plan.odt", "~")]),
@@ -2051,14 +1811,7 @@ mod tests {
         let mut l = with_two_sections();
         assert_eq!(
             l.list.items,
-            [
-                "Notepad",
-                FILES,
-                "notes.txt",
-                CONTENTS,
-                "minutes.pdf",
-                "plan.odt"
-            ]
+            ["Notepad", FILES, "notes.txt", CONTENTS, "minutes.pdf", "plan.odt"]
         );
         assert_eq!(l.list.greyed, [false, true, false, true, false, false]);
         assert_eq!(l.list.detail[4], "~/Documents");
@@ -2070,10 +1823,7 @@ mod tests {
         assert_eq!(l.key(Key::Menu), Event::Context(Pick::Found(1, 0)));
         let empty_names = |l: &mut Launcher| {
             l.set_found(vec![
-                Section {
-                    heading: FILES.into(),
-                    rows: Vec::new(),
-                },
+                Section { heading: FILES.into(), rows: Vec::new() },
                 Section {
                     heading: CONTENTS.into(),
                     rows: files(&[("minutes.pdf", "~/Documents")]),
@@ -2086,11 +1836,7 @@ mod tests {
             ["Notepad", CONTENTS, "minutes.pdf"],
             "an empty section shows no heading"
         );
-        assert_eq!(
-            l.pick(2),
-            Some(Pick::Found(1, 0)),
-            "the next keeps its number"
-        );
+        assert_eq!(l.pick(2), Some(Pick::Found(1, 0)), "the next keeps its number");
     }
 
     #[test]
@@ -2108,11 +1854,7 @@ mod tests {
         );
         contents[0].rows = files(&[("nothing.md", "~")]);
         l.set_found(contents);
-        assert_eq!(
-            l.picked(),
-            Some(Pick::App(0)),
-            "its row changed: back to the top"
-        );
+        assert_eq!(l.picked(), Some(Pick::App(0)), "its row changed: back to the top");
     }
 
     #[test]
@@ -2126,10 +1868,7 @@ mod tests {
         let mut got = Vec::new();
         for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
             for scale in [1, 2] {
-                let theme = Theme {
-                    scale,
-                    ..crate::interfaces::theme_for(i)
-                };
+                let theme = Theme { scale, ..crate::interfaces::theme_for(i) };
                 let c = draw(&theme, &text, &l, None, false, None);
                 let lay = layout(&l, &theme);
                 let m = panel::margin(&theme);
@@ -2178,25 +1917,16 @@ mod tests {
             let px = |(x, y): (i32, i32)| c.pixels[(y * w + x) as usize];
             let pane = lay.list.expect("rows");
             let foot = Rect::new(pane.x + pane.width / 2, pane.bottom() - 4, 1, 1);
-            assert_eq!(
-                px(dev(foot).next().unwrap()),
-                window,
-                "the pane's foot at {scale}"
-            );
+            assert_eq!(px(dev(foot).next().unwrap()), window, "the pane's foot at {scale}");
             assert_eq!(
                 dev(pane).filter(|&p| px(p) == 0xFFFF_FFFF).count(),
                 0,
                 "no white on the pane at {scale}"
             );
             let row = lay.rows[lit];
-            let v = px(dev(Rect::new(row.right() - 4, row.y + 11, 1, 1))
-                .next()
-                .unwrap());
+            let v = px(dev(Rect::new(row.right() - 4, row.y + 11, 1, 1)).next().unwrap());
             let fill = crate::theme::Color::rgb((v >> 16) as u8, (v >> 8) as u8, v as u8);
-            assert!(
-                fill.b >= fill.r + 0x30,
-                "the lit row is blue at {scale}, got {fill:?}"
-            );
+            assert!(fill.b >= fill.r + 0x30, "the lit row is blue at {scale}, got {fill:?}");
             let near = |v: u32| {
                 [16, 8, 0]
                     .iter()
@@ -2218,10 +1948,7 @@ mod tests {
         let text = TextRenderer::load(&FontConfig::default());
         let mut l = with_two_sections();
         let mut found = l.found.clone();
-        found.push(Section {
-            heading: "Calculator".into(),
-            rows: files(&[("14", "2 + 3 * 4")]),
-        });
+        found.push(Section { heading: "Calculator".into(), rows: files(&[("14", "2 + 3 * 4")]) });
         l.set_found(found);
         assert_eq!(l.list.items[6..], ["Calculator", "14"]);
         assert_eq!(l.list.detail[7], "2 + 3 * 4");
@@ -2233,10 +1960,7 @@ mod tests {
         let mut got = Vec::new();
         for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
             for scale in [1, 2] {
-                let theme = Theme {
-                    scale,
-                    ..crate::interfaces::theme_for(i)
-                };
+                let theme = Theme { scale, ..crate::interfaces::theme_for(i) };
                 let c = draw(&theme, &text, &l, None, false, None);
                 got.push((format!("{i:?} {scale}"), fnv(&c)));
             }
@@ -2249,10 +1973,7 @@ mod tests {
         let mut l = Launcher::new();
         typed(&mut l, "no");
         let names: Vec<String> = (1..=8).map(|i| format!("Notes {i}")).collect();
-        l.set_settings(
-            settings(&["Notifications", "Network", "Mouse", "Sounds"]),
-            false,
-        );
+        l.set_settings(settings(&["Notifications", "Network", "Mouse", "Sounds"]), false);
         l.set_rows(apps(&names.iter().map(String::as_str).collect::<Vec<_>>()));
         let names: Vec<String> = (1..=8).map(|i| format!("note{i}.txt")).collect();
         let found: Vec<(&str, &str)> = names.iter().map(|n| (n.as_str(), "~")).collect();
@@ -2278,9 +1999,8 @@ mod tests {
                 let lay = layout(&l, &big);
                 assert_eq!(lay.width, (2 * W).min(room.0), "{at}");
                 assert!(lay.height <= room.1, "{at}: {} tall", lay.height);
-                let shown: Vec<usize> = (0..22)
-                    .filter(|&k| row_rect(&l, k, &big).is_some())
-                    .collect();
+                let shown: Vec<usize> =
+                    (0..22).filter(|&k| row_rect(&l, k, &big).is_some()).collect();
                 let n = shown.len();
                 assert!((6..22).contains(&n), "{at}: {n} lines show");
                 assert_eq!(shown.first(), Some(&0), "{at}: from the top");
@@ -2297,10 +2017,7 @@ mod tests {
                 assert!(!in_panel(&l, 0), "{at}: the first scrolled out");
                 if room == (720, 420) {
                     for scale in [1, 2] {
-                        let theme = Theme {
-                            scale,
-                            ..big.clone()
-                        };
+                        let theme = Theme { scale, ..big.clone() };
                         let c = draw(&theme, &text, &l, None, false, None);
                         let m = panel::margin(&theme);
                         let size = (lay.width + m.left + m.right, lay.height + m.top + m.bottom);
@@ -2314,18 +2031,11 @@ mod tests {
                 assert_eq!(l.list.top, top - 1, "{at}: a line up");
                 assert!(wheel(&mut l, &big, 1), "{at}");
                 assert_eq!(l.list.top, top, "{at}");
-                assert!(
-                    !wheel(&mut l, &big, 1),
-                    "{at}: no further than the last line"
-                );
+                assert!(!wheel(&mut l, &big, 1), "{at}: no further than the last line");
                 assert!(wheel(&mut l, &big, -100), "{at}");
                 assert_eq!(l.list.top, 0, "{at}");
                 settle(&mut l, &big);
-                assert_eq!(
-                    (l.list.top, l.picked()),
-                    (0, Some(Pick::Found(0, 7))),
-                    "{at}: kept"
-                );
+                assert_eq!((l.list.top, l.picked()), (0, Some(Pick::Found(0, 7))), "{at}: kept");
                 l.key(Key::Down);
                 settle(&mut l, &big);
                 assert!(in_panel(&l, 21), "{at}: a key brings the highlight back");
@@ -2334,10 +2044,7 @@ mod tests {
                 }
                 settle(&mut l, &big);
                 assert_eq!(l.picked(), Some(Pick::Found(0, 0)), "{at}");
-                assert!(
-                    in_panel(&l, 13),
-                    "{at}: the Files heading over its first row"
-                );
+                assert!(in_panel(&l, 13), "{at}: the Files heading over its first row");
                 if i != Interface::Glass {
                     let list = layout(&l, &big).list.unwrap();
                     let (x, y) = (list.right() - 4, list.y + 6);
@@ -2371,10 +2078,7 @@ mod tests {
                 };
                 let (x, y) = (sb.x + sb.width / 2, sb.y + sb.width + 2);
                 let press = hit(&l, x, y, &big);
-                assert!(
-                    matches!(press, Hit::Bar(BarHit::Thumb(_))),
-                    "{at}: {press:?}"
-                );
+                assert!(matches!(press, Hit::Bar(BarHit::Thumb(_))), "{at}: {press:?}");
                 let Hit::Bar(b) = press else { unreachable!() };
                 assert!(!bar_press(&mut l, &big, b), "{at}: the grab moves nothing");
                 assert!(l.bar_held(), "{at}");
@@ -2414,11 +2118,7 @@ mod tests {
         assert!(bar_tick(&mut l, &big, t0 + REPEAT_AFTER + REPEAT_EVERY));
         assert_eq!(l.list.top, 2);
         assert!(l.bar_release());
-        assert!(!bar_tick(
-            &mut l,
-            &big,
-            t0 + REPEAT_AFTER + 3 * REPEAT_EVERY
-        ));
+        assert!(!bar_tick(&mut l, &big, t0 + REPEAT_AFTER + 3 * REPEAT_EVERY));
     }
 
     use crate::pins::fnv;
@@ -2431,11 +2131,7 @@ mod tests {
         set_files(&mut l, files(&[("zq.txt", "~")]));
         assert_eq!(l.picked(), Some(Pick::Found(0, 0)));
         l.key(Key::Up);
-        assert_eq!(
-            l.picked(),
-            Some(Pick::Found(0, 0)),
-            "nothing above but the heading"
-        );
+        assert_eq!(l.picked(), Some(Pick::Found(0, 0)), "nothing above but the heading");
         set_files(&mut l, Vec::new());
         assert_eq!(l.list.items, [no_results()], "no files, no heading");
         assert_eq!(l.key(Key::Enter), Event::Close);
@@ -2459,21 +2155,9 @@ mod tests {
         let rule_y = inner_y + crate::controls::listbox::ROW_H + 7;
         let label_w = text.measure(FILES, false, theme.fonts.size_px);
         let x0 = list.x + 2 + crate::controls::listbox::TEXT_X + label_w + 6;
-        assert_eq!(
-            c.get(x0, rule_y),
-            cs.button_shadow.argb(),
-            "the rule's shadow"
-        );
-        assert_eq!(
-            c.get(x0, rule_y + 1),
-            cs.button_hilight.argb(),
-            "over its hilight"
-        );
-        assert_eq!(
-            c.get(x0 - 1, rule_y),
-            cs.window.argb(),
-            "starting 6 px past the label"
-        );
+        assert_eq!(c.get(x0, rule_y), cs.button_shadow.argb(), "the rule's shadow");
+        assert_eq!(c.get(x0, rule_y + 1), cs.button_hilight.argb(), "over its hilight");
+        assert_eq!(c.get(x0 - 1, rule_y), cs.window.argb(), "starting 6 px past the label");
         let heading = Rect::new(
             list.x + 2 + crate::controls::listbox::TEXT_X,
             inner_y + crate::controls::listbox::ROW_H,
@@ -2483,10 +2167,7 @@ mod tests {
         let inks = (heading.y..heading.bottom())
             .any(|y| (heading.x..heading.right()).any(|x| c.get(x, y) == cs.gray_text.argb()));
         assert!(inks, "the heading inks in gray_text");
-        assert_eq!(
-            hit(&l, list.x + 30, heading.y + 3, &Theme::default()),
-            Hit::Panel
-        );
+        assert_eq!(hit(&l, list.x + 30, heading.y + 3, &Theme::default()), Hit::Panel);
         assert_eq!(
             hit(
                 &l,
@@ -2513,14 +2194,7 @@ mod tests {
         let mut l = with_every_kind();
         assert_eq!(
             l.list.items,
-            [
-                "= 14",
-                "2048",
-                &settings_heading(),
-                "Mouse",
-                FILES,
-                "2+3*4.txt"
-            ]
+            ["= 14", "2048", &settings_heading(), "Mouse", FILES, "2+3*4.txt"]
         );
         assert_eq!(l.list.greyed, [false, false, true, false, true, false]);
         assert_eq!(l.picked(), Some(Pick::Calc), "the answer is highlighted");
@@ -2551,12 +2225,7 @@ mod tests {
         l.set_rows(apps(&["Firefox"]));
         assert_eq!(
             l.list.items,
-            [
-                &windows_heading(),
-                "Mozilla Firefox",
-                &programs_heading(),
-                "Firefox"
-            ]
+            [&windows_heading(), "Mozilla Firefox", &programs_heading(), "Firefox"]
         );
         assert_eq!(l.list.greyed, [true, false, true, false]);
         assert_eq!(l.picked(), Some(Pick::Window(0)));
@@ -2580,12 +2249,7 @@ mod tests {
         l.set_rows(apps(&["Display Tool"]));
         assert_eq!(
             l.list.items,
-            [
-                &settings_heading(),
-                "Display",
-                &programs_heading(),
-                "Display Tool"
-            ]
+            [&settings_heading(), "Display", &programs_heading(), "Display Tool"]
         );
         assert_eq!(l.picked(), Some(Pick::Setting(0)));
         assert_eq!(l.edit.text(), "dis", "no completion while a setting leads");
@@ -2602,13 +2266,7 @@ mod tests {
         l.set_rows(apps(&["Terminal"]));
         assert_eq!(
             l.list.items,
-            [
-                "Terminal",
-                &windows_heading(),
-                "notes.txt - Editor",
-                &settings_heading(),
-                "Keyboard"
-            ]
+            ["Terminal", &windows_heading(), "notes.txt - Editor", &settings_heading(), "Keyboard"]
         );
         assert_eq!(l.picked(), Some(Pick::App(0)));
         assert_eq!(l.edit.text(), "terminal", "completed in the typed casing");
@@ -2616,10 +2274,7 @@ mod tests {
         assert_eq!(l.picked(), Some(Pick::Window(0)));
         l.set_windows(Vec::new(), true);
         assert!(
-            !l.list
-                .items
-                .iter()
-                .any(|i| i == &windows_heading() || i == &programs_heading()),
+            !l.list.items.iter().any(|i| i == &windows_heading() || i == &programs_heading()),
             "no window rows, no headings for them"
         );
     }
@@ -2639,15 +2294,8 @@ mod tests {
         assert_eq!(l.key(Key::Menu), Event::None, "the answer has no menu");
         l.key(Key::Down);
         assert_eq!(l.key(Key::Menu), Event::Context(Pick::App(0)));
-        assert_eq!(
-            l.right_press(Pick::Found(0, 0)),
-            Event::Context(Pick::Found(0, 0))
-        );
-        assert_eq!(
-            l.picked(),
-            Some(Pick::Found(0, 0)),
-            "the pressed row is lit"
-        );
+        assert_eq!(l.right_press(Pick::Found(0, 0)), Event::Context(Pick::Found(0, 0)));
+        assert_eq!(l.picked(), Some(Pick::Found(0, 0)), "the pressed row is lit");
         assert_eq!(l.right_press(Pick::Setting(0)), Event::None);
         assert_eq!(l.picked(), Some(Pick::Setting(0)));
         assert_eq!(l.right_press(Pick::Found(0, 3)), Event::None, "no such row");
@@ -2657,10 +2305,9 @@ mod tests {
 
     #[test]
     fn a_rows_rect_is_where_it_hits() {
-        for theme in [
-            Theme::default(),
-            crate::interfaces::theme_for(crate::interface::Interface::Glass),
-        ] {
+        for theme in
+            [Theme::default(), crate::interfaces::theme_for(crate::interface::Interface::Glass)]
+        {
             let l = with_every_kind();
             for i in [0, 1, 3, 5] {
                 let r = row_rect(&l, i, &theme).expect("a shown row");
@@ -2724,22 +2371,14 @@ mod tests {
         let c = draw(theme, &text, &l, None, false, None);
         let inner = (list.x + 2, list.y + 2);
         let text_x = inner.0 + crate::controls::listbox::TEXT_X;
-        assert_eq!(
-            c.get(text_x, inner.1 + 2),
-            cs.hilight.argb(),
-            "the answer is highlighted"
-        );
+        assert_eq!(c.get(text_x, inner.1 + 2), cs.hilight.argb(), "the answer is highlighted");
         assert_eq!(c.get(text_x, inner.1 + row_h + 2), cs.window.argb());
         let rule_y = inner.1 + 2 * row_h + 7;
         let label_w = text.measure(&settings_heading(), false, theme.fonts.size_px);
         let x0 = text_x + label_w + 6;
         assert_eq!(c.get(x0, rule_y), cs.button_shadow.argb(), "the rule");
         assert_eq!(c.get(x0, rule_y + 1), cs.button_hilight.argb());
-        assert_eq!(
-            c.get(x0 - 1, rule_y),
-            cs.window.argb(),
-            "6 px past the label"
-        );
+        assert_eq!(c.get(x0 - 1, rule_y), cs.window.argb(), "6 px past the label");
         let heading = Rect::new(text_x, inner.1 + 2 * row_h, label_w, row_h);
         let inks = (heading.y..heading.bottom())
             .any(|y| (heading.x..heading.right()).any(|x| c.get(x, y) == cs.gray_text.argb()));
@@ -2758,9 +2397,7 @@ mod tests {
 
     #[test]
     fn blue_draws_the_answer_and_the_settings_heading_as_list_rows() {
-        check_list_rows(&crate::interfaces::theme_for(
-            crate::interface::Interface::Blue,
-        ));
+        check_list_rows(&crate::interfaces::theme_for(crate::interface::Interface::Blue));
     }
 
     #[test]

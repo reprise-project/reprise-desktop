@@ -47,12 +47,7 @@ enum Step {
 
 impl Lives {
     pub(super) fn new(screens: Vec<Live>, held: Option<Ending>) -> Lives {
-        Lives {
-            screens,
-            session: None,
-            held,
-            again: None,
-        }
+        Lives { screens, session: None, held, again: None }
     }
 
     pub(super) fn keeping(mut self, session: Session) -> Lives {
@@ -200,8 +195,7 @@ impl Joint {
     /// The client takes pointers up to `size` pixels a side from this activation on; a pointer
     /// is never smaller than 1 pixel.
     pub(super) fn set_max_pointer(&self, size: u16) {
-        self.max_pointer
-            .store(usize::from(size.max(1)), Ordering::Relaxed);
+        self.max_pointer.store(usize::from(size.max(1)), Ordering::Relaxed);
     }
 
     /// Every screen sends its last frame again, whole.
@@ -218,23 +212,14 @@ impl Joint {
 
     /// The client owns the screens now; they lay out again when that moved them.
     pub(super) fn unfix(&self) {
-        if self
-            .desk
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .unfix()
-        {
+        if self.desk.lock().unwrap_or_else(PoisonError::into_inner).unfix() {
             self.relaid.send_modify(|n| *n += 1);
         }
     }
 
     /// One screen that has not streamed yet, and no client monitors.
     pub(super) fn alone() -> Joint {
-        let unknown = ScreenRect {
-            position: (0, 0),
-            logical: (0, 0),
-            pixels: (0, 0),
-        };
+        let unknown = ScreenRect { position: (0, 0), logical: (0, 0), pixels: (0, 0) };
         Joint::new(Desk::new(vec![unknown], &[], Pairing::ByPlace))
     }
 }
@@ -281,17 +266,9 @@ mod tests {
     fn fitted(fits: &Fits, refused: Option<Backend>) -> impl FnOnce() -> Switch + Send + use<> {
         let fits = fits.clone();
         move || {
-            Switch::new(Box::new(move |backend, _, _| {
-                match Some(backend) == refused {
-                    true => Err(crate::encode::EncodeError(
-                        "no encoding session left".into(),
-                    )),
-                    false => Ok(Box::new(Fitted {
-                        backend,
-                        target: None,
-                        fits: fits.clone(),
-                    })),
-                }
+            Switch::new(Box::new(move |backend, _, _| match Some(backend) == refused {
+                true => Err(crate::encode::EncodeError("no encoding session left".into())),
+                false => Ok(Box::new(Fitted { backend, target: None, fits: fits.clone() })),
             }))
         }
     }
@@ -315,10 +292,7 @@ mod tests {
         switch: impl Fn(usize) -> S,
     ) -> Screens {
         let joint = Joint::new(Desk::new(screens.to_vec(), client, Pairing::InOrder));
-        let told = Told::new(Arc::new(Mutex::new(DesktopSize {
-            width: told.0,
-            height: told.1,
-        })));
+        let told = Told::new(Arc::new(Mutex::new(DesktopSize { width: told.0, height: told.1 })));
         let links = links().0;
         let (mut lives, mut frames, mut sizes) = (Vec::new(), Vec::new(), Vec::new());
         for screen in 0..screens.len() {
@@ -344,40 +318,18 @@ mod tests {
             frames.push(frames_tx);
             sizes.push(sizes_tx);
         }
-        Screens {
-            lives,
-            frames,
-            _sizes: sizes,
-            told: told.size,
-            joint,
-        }
+        Screens { lives, frames, _sizes: sizes, told: told.size, joint }
     }
 
     fn screen(x: i32, y: i32, w: u32, h: u32) -> ScreenRect {
-        ScreenRect {
-            position: (x, y),
-            logical: (w, h),
-            pixels: (w, h),
-        }
+        ScreenRect { position: (x, y), logical: (w, h), pixels: (w, h) }
     }
 
     fn two_monitors() -> Vec<ironrdp_pdu::gcc::Monitor> {
         use ironrdp_pdu::gcc::{Monitor, MonitorFlags};
         vec![
-            Monitor {
-                left: 0,
-                top: 0,
-                right: 799,
-                bottom: 399,
-                flags: MonitorFlags::PRIMARY,
-            },
-            Monitor {
-                left: 800,
-                top: 0,
-                right: 1199,
-                bottom: 199,
-                flags: MonitorFlags::empty(),
-            },
+            Monitor { left: 0, top: 0, right: 799, bottom: 399, flags: MonitorFlags::PRIMARY },
+            Monitor { left: 800, top: 0, right: 1199, bottom: 199, flags: MonitorFlags::empty() },
         ]
     }
 
@@ -426,30 +378,17 @@ mod tests {
             })
             .collect();
         assert_eq!(made, [(0, 400, 200), (1, 800, 400)]);
-        assert_eq!(
-            surfaces_drawn(&pdus),
-            [0, 1],
-            "screen 1 first, then screen 0"
-        );
+        assert_eq!(surfaces_drawn(&pdus), [0, 1], "screen 1 first, then screen 0");
         assert_eq!(
             *fits.lock().unwrap(),
-            [
-                (Backend::Software, None),
-                (Backend::Software, Some((800, 400)))
-            ],
+            [(Backend::Software, None), (Backend::Software, Some((800, 400)))],
             "each screen is coded at its target, a target of its own size unscaled"
         );
         assert!(
             c.lives.iter().all(|l| l.queue.is_empty()),
             "a paired client keeps the desktop its monitors span"
         );
-        assert_eq!(
-            *c.told.lock().unwrap(),
-            DesktopSize {
-                width: 1200,
-                height: 400
-            }
-        );
+        assert_eq!(*c.told.lock().unwrap(), DesktopSize { width: 1200, height: 400 });
     }
 
     #[tokio::test]
@@ -496,13 +435,9 @@ mod tests {
 
     #[tokio::test]
     async fn a_screen_whose_stream_ends_leaves_the_others_running() {
-        let mut c = screens(
-            &[screen(0, 0, 4, 2), screen(4, 0, 4, 2)],
-            &[],
-            (8, 2),
-            None,
-            |_| Switch::bitmaps,
-        );
+        let mut c = screens(&[screen(0, 0, 4, 2), screen(4, 0, 4, 2)], &[], (8, 2), None, |_| {
+            Switch::bitmaps
+        });
         let mut lives = Lives::new(std::mem::take(&mut c.lives), None);
         drop(c.frames.pop());
         let mut sent = 0;
@@ -522,9 +457,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_lock_mode_grants_screens_all_gone_end_once_its_run_releases_them() {
-        let mut c = screens(&[screen(0, 0, 4, 2)], &[], (4, 2), None, |_| {
-            Switch::bitmaps
-        });
+        let mut c = screens(&[screen(0, 0, 4, 2)], &[], (4, 2), None, |_| Switch::bitmaps);
         let ending = lock_mode();
         let mut lives = Lives::new(std::mem::take(&mut c.lives), Some(ending.clone()));
         ending.screen_gone();
@@ -538,9 +471,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_lock_mode_grants_streams_ending_while_their_screens_stay_end_at_once() {
-        let mut c = screens(&[screen(0, 0, 4, 2)], &[], (4, 2), None, |_| {
-            Switch::bitmaps
-        });
+        let mut c = screens(&[screen(0, 0, 4, 2)], &[], (4, 2), None, |_| Switch::bitmaps);
         let mut lives = Lives::new(std::mem::take(&mut c.lives), Some(lock_mode()));
         c.frames.clear();
         let ended = tokio::time::timeout(Duration::from_millis(200), lives.next()).await;
@@ -570,24 +501,16 @@ mod tests {
         let ending = Ending::default();
         let gone = gone_with_all(ending.clone(), 2, Arc::new(Mutex::new(true)));
         gone();
-        assert_eq!(
-            ending.end(),
-            crate::listen::End::Left,
-            "one screen still streams"
-        );
+        assert_eq!(ending.end(), crate::listen::End::Left, "one screen still streams");
         gone();
         assert_eq!(ending.end(), crate::listen::End::ScreenGone);
     }
 
     #[tokio::test]
     async fn bitmap_clients_get_each_screen_at_its_offset() {
-        let mut c = screens(
-            &[screen(0, 0, 4, 2), screen(4, 0, 2, 2)],
-            &[],
-            (6, 2),
-            None,
-            |_| Switch::bitmaps,
-        );
+        let mut c = screens(&[screen(0, 0, 4, 2), screen(4, 0, 2, 2)], &[], (6, 2), None, |_| {
+            Switch::bitmaps
+        });
         c.frames[1].send(frame((2, 2), Rect::full((2, 2)))).unwrap();
         match c.lives[1].next().await {
             Some(DisplayUpdate::Bitmap(b)) => {
@@ -616,10 +539,7 @@ mod tests {
         code(&mut c.lives[0], frame((400, 200), SMALL)).await;
         code(&mut c.lives[1], frame((400, 200), SMALL)).await;
         assert_eq!(c.lives[1].using, None, "screen 1 has no H.264 left");
-        let whole = DesktopSize {
-            width: 800,
-            height: 200,
-        };
+        let whole = DesktopSize { width: 800, height: 200 };
         assert!(
             matches!(
                 c.lives[1].queue.pop_front(),
@@ -630,10 +550,7 @@ mod tests {
         assert!(c.lives[1].queue.is_empty());
         assert_eq!(*c.told.lock().unwrap(), whole);
         assert_eq!(c.joint.desk.lock().unwrap().layout().kind, Kind::Whole);
-        assert!(
-            c.lives[0].relaid.has_changed().unwrap(),
-            "the other screen paints again"
-        );
+        assert!(c.lives[0].relaid.has_changed().unwrap(), "the other screen paints again");
     }
 
     #[tokio::test]
@@ -657,10 +574,7 @@ mod tests {
         crate::gfx::tests::client_opens(&server);
         live.next_at = Instant::now();
         live.start(Instant::now());
-        assert!(
-            live.busy,
-            "the frame goes as H.264 once the pipeline is open"
-        );
+        assert!(live.busy, "the frame goes as H.264 once the pipeline is open");
     }
 
     #[tokio::test]
@@ -678,10 +592,7 @@ mod tests {
         let next = tokio::time::timeout(Duration::from_secs(5), c.lives[0].next());
         assert!(matches!(
             next.await.expect("an update"),
-            Some(DisplayUpdate::Resize(DesktopSize {
-                width: 1400,
-                height: 400
-            }))
+            Some(DisplayUpdate::Resize(DesktopSize { width: 1400, height: 400 }))
         ));
         assert!(c.lives[1].next().now_or_never().is_none(), "told once");
     }
@@ -704,25 +615,16 @@ mod tests {
         }
         crate::gfx::tests::client_opens(&server);
         c.lives[0].opened();
-        let whole = DesktopSize {
-            width: 800,
-            height: 200,
-        };
+        let whole = DesktopSize { width: 800, height: 200 };
         assert!(matches!(
             c.lives[0].queue.front(),
             Some(DisplayUpdate::Resize(size)) if *size == whole
         ));
         c.lives.iter_mut().for_each(Live::activate);
-        assert!(
-            c.lives[1].pending.is_none(),
-            "screen 1 still holds its resize"
-        );
+        assert!(c.lives[1].pending.is_none(), "screen 1 still holds its resize");
         c.lives[1].opened();
         assert!(c.lives[1].queue.is_empty(), "the client was told already");
-        assert!(
-            c.lives[1].pending.is_some(),
-            "screen 1 paints the frame it held back"
-        );
+        assert!(c.lives[1].pending.is_some(), "screen 1 paints the frame it held back");
     }
 
     #[tokio::test]
@@ -737,22 +639,15 @@ mod tests {
         c.frames[0].send(frame((400, 200), SMALL)).unwrap();
         assert!(matches!(
             c.lives[0].next().await,
-            Some(DisplayUpdate::Resize(DesktopSize {
-                width: 800,
-                height: 200
-            }))
+            Some(DisplayUpdate::Resize(DesktopSize { width: 800, height: 200 }))
         ));
     }
 
     #[tokio::test]
     async fn the_pointer_shows_from_the_screen_it_is_over() {
-        let mut c = screens(
-            &[screen(0, 0, 4, 2), screen(4, 0, 4, 2)],
-            &[],
-            (8, 2),
-            None,
-            |_| Switch::bitmaps,
-        );
+        let mut c = screens(&[screen(0, 0, 4, 2), screen(4, 0, 4, 2)], &[], (8, 2), None, |_| {
+            Switch::bitmaps
+        });
         let image = CursorImage {
             width: 1,
             height: 1,
@@ -761,31 +656,19 @@ mod tests {
         };
         let at = |position, image: Option<&CursorImage>| {
             let mut f = frame((4, 2), SMALL);
-            f.cursor = Some(stream::Cursor {
-                position,
-                image: image.cloned(),
-            });
+            f.cursor = Some(stream::Cursor { position, image: image.cloned() });
             f
         };
         c.lives[1].pointer_updates(&at((1, 1), Some(&image)));
-        assert!(matches!(
-            c.lives[1].queue.pop_front(),
-            Some(DisplayUpdate::RGBAPointer(_))
-        ));
+        assert!(matches!(c.lives[1].queue.pop_front(), Some(DisplayUpdate::RGBAPointer(_))));
         assert!(matches!(
             c.lives[1].queue.pop_front(),
             Some(DisplayUpdate::PointerPosition(p)) if (p.x, p.y) == (5, 1)
         ));
         c.lives[0].pointer_updates(&at((9, 1), None));
-        assert!(
-            c.lives[0].queue.is_empty(),
-            "a screen the pointer is not over leaves it shown"
-        );
+        assert!(c.lives[0].queue.is_empty(), "a screen the pointer is not over leaves it shown");
         c.lives[1].pointer_updates(&at((5, 1), None));
-        assert!(matches!(
-            c.lives[1].queue.pop_front(),
-            Some(DisplayUpdate::HidePointer)
-        ));
+        assert!(matches!(c.lives[1].queue.pop_front(), Some(DisplayUpdate::HidePointer)));
     }
 
     struct Lost;
@@ -806,12 +689,8 @@ mod tests {
 
     #[tokio::test]
     async fn a_frame_one_screen_gives_up_leaves_the_last_free_slot_to_the_other() {
-        for way in [
-            GivenUp::OlderEpoch,
-            GivenUp::EncodeError,
-            GivenUp::Unreadable,
-            GivenUp::Ended,
-        ] {
+        for way in [GivenUp::OlderEpoch, GivenUp::EncodeError, GivenUp::Unreadable, GivenUp::Ended]
+        {
             let (gfx, _client) = ready_gfx();
             let fits = Fits::default();
             let mut c = screens(
@@ -862,10 +741,7 @@ mod tests {
             second.take(frame((400, 200), SMALL));
             second.next_at = Instant::now();
             second.start(Instant::now());
-            assert!(
-                second.busy,
-                "{way:?}: the second screen codes in the freed slot"
-            );
+            assert!(second.busy, "{way:?}: the second screen codes in the freed slot");
             let done = second.worker.done.recv().await.unwrap();
             second.finish(done);
         }

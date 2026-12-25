@@ -48,10 +48,7 @@ struct Listed {
 
 impl Sockets {
     pub fn new(list: fn() -> io::Result<Vec<Socket>>) -> Sockets {
-        Sockets {
-            list,
-            listed: OnceLock::new(),
-        }
+        Sockets { list, listed: OnceLock::new() }
     }
 
     /// A call made while another thread lists the sockets waits for that list.
@@ -162,10 +159,7 @@ impl Watcher {
         match spawned {
             Ok(handle) => {
                 self.refused = false;
-                Some(Thread {
-                    ask: Some(ask),
-                    handle,
-                })
+                Some(Thread { ask: Some(ask), handle })
             }
             Err(e) if std::mem::replace(&mut self.refused, true) => {
                 log::debug!("no thread to read process {}: {e}", key.0);
@@ -187,9 +181,9 @@ impl Watcher {
             let next = match self.got.try_recv() {
                 Ok(r) => Some(r),
                 Err(_) if waiting.is_empty() => None,
-                Err(_) => (self.got)
-                    .recv_timeout(until.saturating_duration_since(Instant::now()))
-                    .ok(),
+                Err(_) => {
+                    (self.got).recv_timeout(until.saturating_duration_since(Instant::now())).ok()
+                }
             };
             let Some((key, r)) = next else { break };
             waiting.retain(|k| *k != key);
@@ -228,10 +222,7 @@ mod tests {
         w.start = start_thread;
         let asked = w.ask(asks());
         assert_eq!(asked.len(), 2);
-        assert!(
-            !w.refused,
-            "a thread started, so the next refusal warns again"
-        );
+        assert!(!w.refused, "a thread started, so the next refusal warns again");
         assert_eq!(w.collect(&asked, Instant::now() + WAIT).len(), 2);
     }
 }

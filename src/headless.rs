@@ -56,19 +56,10 @@ mod tests {
         assert_eq!(super::refused(none, || Some(false), || false), None);
         assert_eq!(super::refused(none, || None, || false), None, "no bus");
         for var in ["WAYLAND_DISPLAY", "XDG_SESSION_ID"] {
-            assert!(
-                super::refused(only(var), || None, || false).is_some(),
-                "{var}"
-            );
+            assert!(super::refused(only(var), || None, || false).is_some(), "{var}");
         }
-        assert!(
-            super::refused(none, || Some(true), || false).is_some(),
-            "on the bus"
-        );
-        assert!(
-            super::refused(none, || Some(false), || true).is_some(),
-            "in logind"
-        );
+        assert!(super::refused(none, || Some(true), || false).is_some(), "on the bus");
+        assert!(super::refused(none, || Some(false), || true).is_some(), "in logind");
     }
 
     #[test]
@@ -79,10 +70,7 @@ mod tests {
         assert_eq!(h.state.scene.outputs().to_vec(), vec![output.clone()]);
         let mut c = h.connect();
         let top = h.map_toplevel(&mut c, "reprise-notepad", 300, 200);
-        assert!(
-            h.state.win(top.id).is_some_and(|w| w.mapped),
-            "the window maps"
-        );
+        assert!(h.state.win(top.id).is_some_and(|w| w.mapped), "the window maps");
         let ticked = crate::virtualout::last_tick(&h.state, &output);
         let surface = c.side.shells[top.shell].surface.clone();
         let done = c.frame(&surface);
@@ -90,13 +78,7 @@ mod tests {
         h.roundtrip(&mut c);
         h.run_for(1_100);
         h.roundtrip(&mut c);
-        assert!(
-            done.load(Ordering::Relaxed),
-            "the frame callback is answered within a second"
-        );
-        assert!(
-            crate::virtualout::last_tick(&h.state, &output) > ticked,
-            "by a tick"
-        );
+        assert!(done.load(Ordering::Relaxed), "the frame callback is answered within a second");
+        assert!(crate::virtualout::last_tick(&h.state, &output) > ticked, "by a tick");
     }
 }

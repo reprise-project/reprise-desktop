@@ -45,10 +45,7 @@ impl Prepared {
         for (d, s) in mem.as_chunks_mut::<4>().0.iter_mut().zip(pixels) {
             *d = s.to_le_bytes();
         }
-        Prepared(
-            MemoryRenderBuffer::from_memory(mem, 1, Transform::Normal, None),
-            size,
-        )
+        Prepared(MemoryRenderBuffer::from_memory(mem, 1, Transform::Normal, None), size)
     }
 
     pub fn size(&self) -> (i32, i32) {
@@ -98,11 +95,7 @@ impl<R: Renderer, D> Default for Scene<R, D> {
 impl<R: Renderer, D> Scene<R, D> {
     pub fn new() -> Self {
         let tag = NEXT_SCENE.fetch_add(1, Ordering::Relaxed);
-        let root = NodeId {
-            scene: tag,
-            index: 0,
-            generation: 0,
-        };
+        let root = NodeId { scene: tag, index: 0, generation: 0 };
         Scene {
             tag,
             slots: vec![Slot {
@@ -287,16 +280,9 @@ impl<R: Renderer, D> Scene<R, D> {
 
     pub(crate) fn live(&self) -> impl Iterator<Item = (NodeId, &Node<R, D>)> {
         self.slots.iter().enumerate().filter_map(|(i, s)| {
-            s.node.as_ref().map(|n| {
-                (
-                    NodeId {
-                        scene: self.tag,
-                        index: i as u32,
-                        generation: s.generation,
-                    },
-                    n,
-                )
-            })
+            s.node
+                .as_ref()
+                .map(|n| (NodeId { scene: self.tag, index: i as u32, generation: s.generation }, n))
         })
     }
 
@@ -337,22 +323,11 @@ impl<R: Renderer, D> Scene<R, D> {
             Some(index) => {
                 let slot = &mut self.slots[index as usize];
                 slot.node = Some(node);
-                NodeId {
-                    scene: self.tag,
-                    index,
-                    generation: slot.generation,
-                }
+                NodeId { scene: self.tag, index, generation: slot.generation }
             }
             None => {
-                self.slots.push(Slot {
-                    generation: 0,
-                    node: Some(node),
-                });
-                NodeId {
-                    scene: self.tag,
-                    index: self.slots.len() as u32 - 1,
-                    generation: 0,
-                }
+                self.slots.push(Slot { generation: 0, node: Some(node) });
+                NodeId { scene: self.tag, index: self.slots.len() as u32 - 1, generation: 0 }
             }
         };
         if let Some(c) = self.children_mut(parent.0) {
@@ -398,13 +373,9 @@ impl<R: Renderer, D> Scene<R, D> {
     /// The surface's origin is at the node's position: an xdg toplevel's window geometry offset is
     /// the host's to apply, and popups are separate nodes.
     pub fn surface_create(&mut self, parent: TreeId, surface: WlSurface) -> SurfaceId {
-        SurfaceId(self.insert(
-            parent,
-            Content::Surface(SurfaceNode {
-                surface,
-                entered: Vec::new(),
-            }),
-        ))
+        SurfaceId(
+            self.insert(parent, Content::Surface(SurfaceNode { surface, entered: Vec::new() })),
+        )
     }
 
     pub fn custom_create(&mut self, parent: TreeId, custom: Box<dyn CustomNode<R>>) -> CustomId {
@@ -459,11 +430,7 @@ impl<R: Renderer, D> Scene<R, D> {
     }
 
     pub fn set_enabled(&mut self, node: impl Into<NodeId>, enabled: bool) {
-        self.set_if(
-            node.into(),
-            |n| n.enabled == enabled,
-            |n| n.enabled = enabled,
-        );
+        self.set_if(node.into(), |n| n.enabled == enabled, |n| n.enabled = enabled);
     }
 
     pub fn enabled(&self, node: impl Into<NodeId>) -> bool {
@@ -473,21 +440,13 @@ impl<R: Renderer, D> Scene<R, D> {
     /// Off leaves the subtree out of [`Scene::backdrop_elements`]: chrome over glass, and popups.
     /// On by default.
     pub fn set_in_backdrop(&mut self, node: impl Into<NodeId>, shown: bool) {
-        self.set_if(
-            node.into(),
-            |n| n.in_backdrop == shown,
-            |n| n.in_backdrop = shown,
-        );
+        self.set_if(node.into(), |n| n.in_backdrop == shown, |n| n.in_backdrop = shown);
     }
 
     /// Off leaves the subtree out of [`Scene::render_elements_of`]: what only the screen shows,
     /// such as a dimmed window's shade. On by default.
     pub fn set_in_pictures(&mut self, node: impl Into<NodeId>, shown: bool) {
-        self.set_if(
-            node.into(),
-            |n| n.in_pictures == shown,
-            |n| n.in_pictures = shown,
-        );
+        self.set_if(node.into(), |n| n.in_pictures == shown, |n| n.in_pictures = shown);
     }
 
     pub fn in_backdrop(&self, node: impl Into<NodeId>) -> bool {
@@ -497,11 +456,7 @@ impl<R: Renderer, D> Scene<R, D> {
     /// From 0 to 1. A tree's multiplies into each leaf under it (no group opacity).
     pub fn set_opacity(&mut self, node: impl Into<NodeId>, opacity: f32) {
         let opacity = opacity.clamp(0.0, 1.0);
-        self.set_if(
-            node.into(),
-            |n| n.opacity == opacity,
-            |n| n.opacity = opacity,
-        );
+        self.set_if(node.into(), |n| n.opacity == opacity, |n| n.opacity = opacity);
     }
 
     pub fn opacity(&self, node: impl Into<NodeId>) -> Option<f32> {
@@ -695,10 +650,7 @@ impl<R: Renderer, D> Scene<R, D> {
         let Some(parent) = nodes.first().and_then(|n| self.node(*n)?.parent) else {
             return;
         };
-        if nodes
-            .iter()
-            .any(|n| self.node(*n).and_then(|n| n.parent) != Some(parent))
-        {
+        if nodes.iter().any(|n| self.node(*n).and_then(|n| n.parent) != Some(parent)) {
             return;
         }
         let s = self.children_of(parent.0);
@@ -888,11 +840,7 @@ impl<R: Renderer, D> Scene<R, D> {
             return Vec::new();
         }
         if width <= 0 || height <= 0 || pixels.len() != (width * height) as usize {
-            debug_assert!(
-                false,
-                "a {width}x{height} canvas with {} pixels",
-                pixels.len()
-            );
+            debug_assert!(false, "a {width}x{height} canvas with {} pixels", pixels.len());
             return Vec::new();
         }
         let size = Size::<i32, BufferCoords>::from((width, height));
@@ -926,11 +874,7 @@ impl<R: Renderer, D> Scene<R, D> {
             .buffer_ref(buffer)
             .is_some_and(|b| matches!(b.pixels, Pixels::Canvas(_)) && b.shared.is_none());
         let rows = width > 0 && pixels.len().is_multiple_of(width as usize);
-        debug_assert!(
-            own && rows,
-            "a patch of {} pixels {width} wide",
-            pixels.len()
-        );
+        debug_assert!(own && rows, "a patch of {} pixels {width} wide", pixels.len());
         if !own || !rows {
             return Rectangle::default();
         }
@@ -1116,8 +1060,7 @@ impl<R: Renderer, D> Scene<R, D> {
     }
 
     pub fn buffer_has_pixels(&self, buffer: BufferId) -> bool {
-        self.buffer_ref(buffer)
-            .is_some_and(|b| !matches!(b.pixels, Pixels::None))
+        self.buffer_ref(buffer).is_some_and(|b| !matches!(b.pixels, Pixels::None))
     }
 
     /// As [`Scene::buffer_set_canvas`] took it; `None` for a texture or no pixels.
@@ -1171,9 +1114,7 @@ pub(crate) fn meet(
 ) -> Rectangle<i32, Logical> {
     match clip {
         None => r,
-        Some(c) => c
-            .intersection(r)
-            .unwrap_or_else(|| Rectangle::new(c.loc, Size::default())),
+        Some(c) => c.intersection(r).unwrap_or_else(|| Rectangle::new(c.loc, Size::default())),
     }
 }
 
@@ -1187,10 +1128,7 @@ fn copy_changed(
     origin: Point<i32, BufferCoords>,
     within: Rectangle<i32, BufferCoords>,
 ) -> Option<Rectangle<i32, BufferCoords>> {
-    let (left, right) = (
-        within.loc.x as usize,
-        (within.loc.x + within.size.w) as usize,
-    );
+    let (left, right) = (within.loc.x as usize, (within.loc.x + within.size.w) as usize);
     let top = within.loc.y as usize;
     let (mut x0, mut x1, mut y0, mut y1) = (mem_width, 0, usize::MAX, 0);
     let from_x = (within.loc.x - origin.x) as usize;
@@ -1216,9 +1154,6 @@ fn copy_changed(
         (y0, y1) = (y0.min(y), y + 1);
     }
     (y0 != usize::MAX).then(|| {
-        Rectangle::new(
-            (x0 as i32, y0 as i32).into(),
-            ((x1 - x0) as i32, (y1 - y0) as i32).into(),
-        )
+        Rectangle::new((x0 as i32, y0 as i32).into(), ((x1 - x0) as i32, (y1 - y0) as i32).into())
     })
 }

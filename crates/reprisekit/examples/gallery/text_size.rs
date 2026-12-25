@@ -18,10 +18,8 @@ use reprisekit::theme::{Color, Theme};
 /// out for 100% text and drawn at `pct`.
 pub fn render_text_size(pct: u32) -> Canvas {
     let looks = [Interface::Classic, Interface::Blue, Interface::Glass];
-    let themes: Vec<Theme> = looks
-        .iter()
-        .map(|&i| cued(interfaces::theme_for(i)).with_text_size(pct))
-        .collect();
+    let themes: Vec<Theme> =
+        looks.iter().map(|&i| cued(interfaces::theme_for(i)).with_text_size(pct)).collect();
     let u = themes[0].text;
     let notice = msgbox::Fields {
         text: "Reprise cannot find 'zzzzq'.\nCheck the spelling and try again.".into(),
@@ -73,19 +71,11 @@ pub fn render_text_size(pct: u32) -> Canvas {
     let col = col.max(cw + 10).max(pw + 10).max(vw + 10);
     let fh = themes
         .iter()
-        .map(|t| {
-            FrameGeometry::layout(&t.metrics, 100, 20, false, Chrome::WINDOW)
-                .total
-                .1
-        })
+        .map(|t| FrameGeometry::layout(&t.metrics, 100, 20, false, Chrome::WINDOW).total.1)
         .max()
         .unwrap_or(0);
     let bars_top = mh + sh + ch + ph + vh + 2 * fh + 80;
-    let bar_h = themes
-        .iter()
-        .map(|t| t.metrics.taskbar_height)
-        .max()
-        .unwrap_or(0);
+    let bar_h = themes.iter().map(|t| t.metrics.taskbar_height).max().unwrap_or(0);
     let mut c = Canvas::new(
         (themes.len() as i32 * col + 10) as u32,
         (bars_top + themes.len() as i32 * (bar_h + 10)) as u32,
@@ -114,10 +104,7 @@ pub fn render_text_size(pct: u32) -> Canvas {
             |st| TextRenderer::load(&st.caption_text.font()),
         );
         let top = mh + sh + ch + ph + vh + 60;
-        for (row, chrome) in [Chrome::WINDOW, Chrome::HELP_DIALOG]
-            .into_iter()
-            .enumerate()
-        {
+        for (row, chrome) in [Chrome::WINDOW, Chrome::HELP_DIALOG].into_iter().enumerate() {
             let g = FrameGeometry::layout(&theme.metrics, col - 10, 20, false, chrome)
                 .translated(-x, -(top + row as i32 * (fh + 10)));
             let st = FrameState {
@@ -145,20 +132,11 @@ fn text_size_taskbar(theme: &Theme, text: &TextRenderer, width: i32) -> Canvas {
         || TextRenderer::load(&theme.fonts),
         |st| TextRenderer::load(&st.start_text.font()),
     );
-    let counts = TaskbarCounts {
-        tasks: 4,
-        tray: 1,
-        ..TaskbarCounts::default()
-    };
+    let counts = TaskbarCounts { tasks: 4, tray: 1, ..TaskbarCounts::default() };
     let clock_w = text.measure("3:45 PM", false, theme.fonts.size_px);
     let shape = theme.taskbar_shape();
     let layout = TaskbarLayout::compute(&theme.metrics, &shape, width, true, counts, clock_w);
-    let titles = [
-        "Reprise Settings",
-        "Sounds and Audio",
-        "Date and Time",
-        "Notepad",
-    ];
+    let titles = ["Reprise Settings", "Sounds and Audio", "Date and Time", "Notepad"];
     let state = TaskbarState {
         start_pressed: false,
         start_focus: false,
@@ -261,12 +239,7 @@ fn text_size_views(theme: &Theme, text: &TextRenderer) -> Canvas {
     let vw = (w - 4 * 4) / 3;
     for (i, (mode, grouped)) in views.into_iter().enumerate() {
         let sv = shellview::sample(mode, grouped);
-        let r = Rect::new(
-            4 + i as i32 * (vw + 4),
-            strip.bottom() + 4,
-            vw,
-            h - strip.bottom() - 8,
-        );
+        let r = Rect::new(4 + i as i32 * (vw + 4), strip.bottom() + 4, vw, h - strip.bottom() - 8);
         let lay = shellview::layout(&sv, r, &cm);
         shellview::draw(&mut c, text, &p, &sv, &lay, None, px);
     }
@@ -293,28 +266,15 @@ fn text_size_panes(theme: &Theme, text: &TextRenderer) -> Canvas {
     list.select_row(Some(1));
     let lr = Rect::new(4, 4, u.len(220), u.len(31 + 2 * TILE_H + 4));
     let lay = tilelist::layout(&list, lr, &cm);
-    let rows = [
-        ("Headphones", "Connected", "80%"),
-        ("Speaker", "Not connected", ""),
-    ];
+    let rows = [("Headphones", "Connected", "80%"), ("Speaker", "Not connected", "")];
     tilelist::draw(&mut c, text, &p, &list, &lay, px, |c, rr, i, sel| {
         let (title, caption, tag) = rows[i];
-        let tile = Tile {
-            icon: None,
-            title,
-            tag,
-            detail: "",
-            caption,
-            greyed: false,
-        };
+        let tile = Tile { icon: None, title, tag, detail: "", caption, greyed: false };
         tilelist::draw_tile(c, text, &p, rr, &tile, sel, px, lay.text);
     });
     let tp = TaskPane {
         sections: vec![
-            Section::links(
-                "Network Tasks",
-                vec![Row::new("View available networks", None)],
-            ),
+            Section::links("Network Tasks", vec![Row::new("View available networks", None)]),
             Section::lines("Details", vec![("Local Area Connection".into(), true)]),
         ],
         ..Default::default()
@@ -363,28 +323,15 @@ fn text_size_controls(theme: &Theme, text: &TextRenderer) -> Canvas {
     let p = theme.paint();
     let mut lv = listview::sample();
     lv.edit = None;
-    lv.groups = vec![listview::Group {
-        title: "Documents".into(),
-        first: 2,
-    }];
+    lv.groups = vec![listview::Group { title: "Documents".into(), first: 2 }];
     let top = menubar::bar_h(&cm);
     let lr = Rect::new(4, top + 4, w - 8, u.len(130));
-    listview::draw(
-        &mut c,
-        text,
-        &p,
-        &lv,
-        &listview::layout(&lv, lr, &cm),
-        None,
-        px,
-    );
+    listview::draw(&mut c, text, &p, &lv, &listview::layout(&lv, lr, &cm), None, px);
     let mut docs = Node::new("My Documents", true);
     docs.expanded = true;
     docs.children = vec![Node::new("Letters", false), Node::new("Photos", true)];
-    let mut tv = TreeView::new(
-        vec![docs, Node::new("Recycle Bin", false)],
-        treeview::Style::Classic,
-    );
+    let mut tv =
+        TreeView::new(vec![docs, Node::new("Recycle Bin", false)], treeview::Style::Classic);
     tv.selected = Some(vec![0, 1]);
     let tr = Rect::new(4, lr.bottom() + 6, u.len(190), u.len(130));
     let tl = treeview::layout(&tv, text, px, tr, &cm);
@@ -420,18 +367,12 @@ pub fn render_menu_icons(pct: u32) -> Canvas {
     use reprisekit::controls::menu::{ContextBitmaps, MenuLayout, MenuStyle, draw_menu_at};
     let looks = [Interface::Classic, Interface::Blue, Interface::Glass];
     let (cell_w, cell_h) = (330, 160);
-    let mut c = Canvas::new(
-        (6 * cell_w) as u32,
-        (looks.len() as i32 * cell_h * 2) as u32,
-    );
+    let mut c = Canvas::new((6 * cell_w) as u32, (looks.len() as i32 * cell_h * 2) as u32);
     c.fill_rect(c.bounds(), Color::rgb(58, 110, 165));
     for (row, &look) in looks.iter().enumerate() {
         let base = interfaces::theme_for(look).with_text_size(pct);
         let text = TextRenderer::load(&base.fonts);
-        let styles = [
-            MenuStyle::submenu(&base),
-            MenuStyle::context(&base, ContextBitmaps::Icons),
-        ];
+        let styles = [MenuStyle::submenu(&base), MenuStyle::context(&base, ContextBitmaps::Icons)];
         for (k, style) in styles.into_iter().enumerate() {
             for (j, s) in [1, 2].into_iter().enumerate() {
                 let square = |rgb: Color| {
@@ -443,19 +384,14 @@ pub fn render_menu_icons(pct: u32) -> Canvas {
                 let folder = Color::rgb(230, 200, 90);
                 let program = Color::rgb(40, 120, 220);
                 let items = [
-                    MenuItem::entry("Accessories")
-                        .icon(Some(square(folder)))
-                        .submenu(true),
+                    MenuItem::entry("Accessories").icon(Some(square(folder))).submenu(true),
                     MenuItem::entry("Calculator").icon(Some(square(program))),
                     MenuItem::Separator,
                     MenuItem::entry("Notepad").icon(Some(square(program))),
                 ];
                 let style = style.fit(&text, &items, base.fonts.size_px, cell_w - 20);
                 let l = MenuLayout::compute_styled(&style, &items, usize::MAX).scaled(s);
-                let at = (
-                    (3 * k + j) as i32 * cell_w + 10,
-                    row as i32 * cell_h * 2 + 10,
-                );
+                let at = ((3 * k + j) as i32 * cell_w + 10, row as i32 * cell_h * 2 + 10);
                 let theme = base.scaled(s);
                 let text = text.for_output(s);
                 draw_menu_at(&mut c, at, &theme, text, &l, &items, Some(1), "", false);
@@ -470,10 +406,7 @@ pub fn render_menu_columns(pct: u32) -> Canvas {
     use reprisekit::controls::menu::{MenuStyle, draw_menu_at};
     let looks = [Interface::Classic, Interface::Blue, Interface::Glass];
     let room = (720, 410);
-    let mut c = Canvas::new(
-        (room.0 + 20) as u32,
-        (looks.len() as i32 * (room.1 + 10) + 10) as u32,
-    );
+    let mut c = Canvas::new((room.0 + 20) as u32, (looks.len() as i32 * (room.1 + 10) + 10) as u32);
     c.fill_rect(c.bounds(), Color::rgb(58, 110, 165));
     for (row, &look) in looks.iter().enumerate() {
         let theme = interfaces::theme_for(look).with_text_size(pct);
@@ -484,9 +417,7 @@ pub fn render_menu_columns(pct: u32) -> Canvas {
         folder.fill_rect(Rect::new(1, 1, px - 2, px - 2), Color::rgb(230, 200, 90));
         let items: Vec<MenuItem> = (0..20)
             .map(|i| {
-                MenuItem::entry(format!("Folder {i}"))
-                    .icon(Some(folder.clone()))
-                    .submenu(true)
+                MenuItem::entry(format!("Folder {i}")).icon(Some(folder.clone())).submenu(true)
             })
             .collect();
         let l = style.layout_within(&text, &items, theme.fonts.size_px, room);
@@ -542,9 +473,8 @@ pub fn render_list_icons(pct: u32) -> Canvas {
         let base = interfaces::theme_for(look).with_text_size(pct);
         let text = TextRenderer::load(&base.fonts);
         let cm = base.controls();
-        for (k, (checked, right)) in [(false, false), (true, false), (true, true)]
-            .into_iter()
-            .enumerate()
+        for (k, (checked, right)) in
+            [(false, false), (true, false), (true, true)].into_iter().enumerate()
         {
             let mut lb = listbox::ListBox::new(
                 vec!["Calculator".into(), "Notepad".into(), "Paint".into()],
@@ -565,25 +495,13 @@ pub fn render_list_icons(pct: u32) -> Canvas {
             for (j, s) in [1, 2].into_iter().enumerate() {
                 let px = lay.icon * s;
                 let mut icon = Canvas::new(px as u32, px as u32);
-                icon.fill_rect(
-                    Rect::new(s, s, px - 2 * s, px - 2 * s),
-                    Color::rgb(40, 120, 220),
-                );
+                icon.fill_rect(Rect::new(s, s, px - 2 * s, px - 2 * s), Color::rgb(40, 120, 220));
                 let theme = base.scaled(s);
                 let mut list = Canvas::new((frame.width * s) as u32, (frame.height * s) as u32);
                 let icons = vec![Some(icon); 3];
                 let font = theme.fonts.size_px;
                 let text = text.for_output(s);
-                listbox::draw(
-                    &mut list,
-                    text,
-                    &theme.paint(),
-                    &lb,
-                    &lay,
-                    &icons,
-                    None,
-                    font,
-                );
+                listbox::draw(&mut list, text, &theme.paint(), &lb, &lay, &icons, None, font);
                 let x = (2 * k + j) as i32 * cell_w + 10;
                 c.blit_canvas(x, row as i32 * cell_h + 10, &list);
             }
@@ -613,10 +531,7 @@ pub fn render_list_tree(pct: u32) -> Canvas {
         for (x, s) in [(10, 1), (10 + cell_w, 2)] {
             let n = listview::ICON_PX * s;
             let mut icon = Canvas::new(n as u32, n as u32);
-            icon.fill_rect(
-                Rect::new(s, s, n - 2 * s, n - 2 * s),
-                Color::rgb(40, 120, 220),
-            );
+            icon.fill_rect(Rect::new(s, s, n - 2 * s, n - 2 * s), Color::rgb(40, 120, 220));
             let icon = std::rc::Rc::new(icon);
             let mut lv = listview::tree_sample();
             for (r, _) in lv.rows.iter_mut() {
@@ -639,10 +554,7 @@ pub fn render_taskpane_icons(pct: u32) -> Canvas {
     use reprisekit::controls::taskpane::{self, Row, Section, TaskPane};
     let looks = [Interface::Classic, Interface::Blue, Interface::Glass];
     let (cell_w, cell_h) = (440, 300);
-    let mut c = Canvas::new(
-        (3 * cell_w) as u32,
-        (looks.len() as i32 * cell_h * 2) as u32,
-    );
+    let mut c = Canvas::new((3 * cell_w) as u32, (looks.len() as i32 * cell_h * 2) as u32);
     c.fill_rect(c.bounds(), Color::rgb(58, 110, 165));
     for (row, &look) in looks.iter().enumerate() {
         let base = interfaces::theme_for(look).with_text_size(pct);
@@ -693,10 +605,7 @@ pub fn render_tree_icons(pct: u32) -> Canvas {
     let icon = |px: i32, s: i32| {
         let px = px * s;
         let mut icon = Canvas::new(px as u32, px as u32);
-        icon.fill_rect(
-            Rect::new(s, s, px - 2 * s, px - 2 * s),
-            Color::rgb(40, 120, 220),
-        );
+        icon.fill_rect(Rect::new(s, s, px - 2 * s, px - 2 * s), Color::rgb(40, 120, 220));
         icon
     };
     for &look in &looks {
@@ -716,10 +625,7 @@ pub fn render_tree_icons(pct: u32) -> Canvas {
                 children: kids,
                 ..Node::new(label, false)
             };
-            let programs = node(
-                "Programs",
-                vec![node("Notepad", vec![]), node("Paint", vec![])],
-            );
+            let programs = node("Programs", vec![node("Notepad", vec![]), node("Paint", vec![])]);
             let mut tv = TreeView::new(
                 vec![node("Start Menu", vec![programs, node("Terminal", vec![])])],
                 treeview::Style::Classic,
@@ -733,38 +639,18 @@ pub fn render_tree_icons(pct: u32) -> Canvas {
 
             let rows = vec![
                 Row::Group("Recommended Programs:".into()),
-                Row::Item {
-                    name: "Notepad".into(),
-                    data: (),
-                },
+                Row::Item { name: "Notepad".into(), data: () },
                 Row::Group("Other Programs:".into()),
-                Row::Item {
-                    name: "Paint".into(),
-                    data: (),
-                },
+                Row::Item { name: "Paint".into(), data: () },
             ];
             let list = GroupList::new(rows);
-            let frame = Rect::new(
-                0,
-                0,
-                base.text.len(220),
-                4 * cm.text.len(grouplist::ROW_H) + 4,
-            );
+            let frame = Rect::new(0, 0, base.text.len(220), 4 * cm.text.len(grouplist::ROW_H) + 4);
             let lay = grouplist::layout(&list, frame, &cm);
             let art = icon(grouplist::icon_px(cm.text), s);
             let icons = vec![Some(&art); 4];
             let mut gl = Canvas::new((frame.width * s) as u32, (frame.height * s) as u32);
             let shown = grouplist::Shown::Focused;
-            grouplist::draw(
-                &mut gl,
-                text,
-                &theme.paint(),
-                &list,
-                &lay,
-                &icons,
-                shown,
-                font,
-            );
+            grouplist::draw(&mut gl, text, &theme.paint(), &list, &lay, &icons, shown, font);
             parts.push(gl);
 
             let art = std::rc::Rc::new(icon(listview::icon_px(cm.text), s));
@@ -788,12 +674,7 @@ pub fn render_tree_icons(pct: u32) -> Canvas {
             );
             let lay = listview::layout(&lv, frame, &cm);
             let bare = listview::ListView {
-                rows: (lv.rows.iter())
-                    .map(|r| listview::Row {
-                        icon: None,
-                        ..r.clone()
-                    })
-                    .collect(),
+                rows: (lv.rows.iter()).map(|r| listview::Row { icon: None, ..r.clone() }).collect(),
                 columns: lv.columns.clone(),
                 ..listview::ListView::default()
             };
@@ -815,9 +696,8 @@ pub fn render_tree_icons(pct: u32) -> Canvas {
         .map(|r| r.iter().map(|p| p.width as i32 + 10).sum::<i32>())
         .max()
         .unwrap_or(0);
-    let heights: Vec<i32> = (drawn.iter())
-        .map(|r| r.iter().map(|p| p.height as i32 + 10).max().unwrap_or(0))
-        .collect();
+    let heights: Vec<i32> =
+        (drawn.iter()).map(|r| r.iter().map(|p| p.height as i32 + 10).max().unwrap_or(0)).collect();
     let mut c = Canvas::new((w + 10) as u32, (heights.iter().sum::<i32>() + 10) as u32);
     c.fill_rect(c.bounds(), Color::rgb(58, 110, 165));
     let mut y = 10;
@@ -856,24 +736,13 @@ pub fn render_trackbars(pct: u32) -> Canvas {
                 (trackbar::layout_grown(&flat, 4, 4, w, k), true, true),
                 (trackbar::layout_grown(&flat, 4, 4, w, k), false, false),
                 (trackbar::layout_grown(&loud, 4, 4, w, k), true, false),
-                (
-                    trackbar::layout_vertical_with(&upright, 4, 4, tall, thumb, k),
-                    true,
-                    false,
-                ),
+                (trackbar::layout_vertical_with(&upright, 4, 4, tall, thumb, k), true, false),
             ];
             for (lay, enabled, focused) in lays {
                 let (pw, ph) = (lay.bounds.width + 8, lay.bounds.height + 8);
                 let mut part = Canvas::new((pw * s) as u32, (ph * s) as u32);
                 part.fill_rect(part.bounds(), theme.colors.button_face);
-                draw_trackbar(
-                    &mut part,
-                    &theme.paint(),
-                    &lay,
-                    enabled,
-                    focused,
-                    Interaction::Idle,
-                );
+                draw_trackbar(&mut part, &theme.paint(), &lay, enabled, focused, Interaction::Idle);
                 parts.push(part);
             }
         }
@@ -883,9 +752,8 @@ pub fn render_trackbars(pct: u32) -> Canvas {
         .map(|r| r.iter().map(|p| p.width as i32 + 10).sum::<i32>())
         .max()
         .unwrap_or(0);
-    let heights: Vec<i32> = (rows.iter())
-        .map(|r| r.iter().map(|p| p.height as i32 + 10).max().unwrap_or(0))
-        .collect();
+    let heights: Vec<i32> =
+        (rows.iter()).map(|r| r.iter().map(|p| p.height as i32 + 10).max().unwrap_or(0)).collect();
     let mut c = Canvas::new((w + 10) as u32, (heights.iter().sum::<i32>() + 10) as u32);
     c.fill_rect(c.bounds(), Color::rgb(58, 110, 165));
     let mut y = 10;
@@ -906,10 +774,7 @@ pub fn render_views_chevrons(pct: u32) -> Canvas {
     let looks = [Interface::Classic, Interface::Blue, Interface::Glass];
     let cell_h = 280;
     let pane_w = Theme::default().with_text_size(pct).text.len(180);
-    let mut c = Canvas::new(
-        (3 * pane_w + 30) as u32,
-        (looks.len() as i32 * cell_h * 2) as u32,
-    );
+    let mut c = Canvas::new((3 * pane_w + 30) as u32, (looks.len() as i32 * cell_h * 2) as u32);
     c.fill_rect(c.bounds(), Color::rgb(58, 110, 165));
     for (row, &look) in looks.iter().enumerate() {
         let base = cued(interfaces::theme_for(look)).with_text_size(pct);
@@ -938,15 +803,7 @@ pub fn render_views_chevrons(pct: u32) -> Canvas {
             };
             let strip = Rect::new(0, 0, w, toolbar::height(true, &cm));
             let rects = toolbar::layout(&tb, text, px, strip, &cm);
-            toolbar::draw(
-                &mut cell,
-                text,
-                &theme.paint(),
-                &tb,
-                strip,
-                &rects,
-                px * s as u32,
-            );
+            toolbar::draw(&mut cell, text, &theme.paint(), &tb, strip, &rects, px * s as u32);
             let mut folded = Section::links("Other Places", vec![Row::new("Desktop", None)]);
             folded.open = false;
             let tp = TaskPane {
@@ -962,11 +819,7 @@ pub fn render_views_chevrons(pct: u32) -> Canvas {
             let r = Rect::new(0, strip.bottom() + 6, w, h - strip.bottom() - 6);
             let lay = taskpane::layout(&tp, text, px, r, &cm);
             taskpane::draw(&mut cell, text, &theme.paint(), &tp, &lay, px * s as u32);
-            c.blit_canvas(
-                10 + j as i32 * (pane_w + 10),
-                row as i32 * cell_h * 2 + 10,
-                &cell,
-            );
+            c.blit_canvas(10 + j as i32 * (pane_w + 10), row as i32 * cell_h * 2 + 10, &cell);
         }
     }
     c

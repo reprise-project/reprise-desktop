@@ -82,11 +82,7 @@ fn wedge(used: f64, (cx, cy): (f64, f64), (rx, ry): (f64, f64)) -> Vec<(f64, f64
 pub fn paint(used: f64, pal: &Palette, d: i32) -> Canvas {
     let k = f64::from(d);
     let used = shown_share(used);
-    let (w, h, depth) = (
-        f64::from(PIE_W) * k,
-        f64::from(PIE_H) * k,
-        f64::from(DEPTH) * k,
-    );
+    let (w, h, depth) = (f64::from(PIE_W) * k, f64::from(PIE_H) * k, f64::from(DEPTH) * k);
     let (cx, rx) = (w / 2.0, w / 2.0);
     let ry = (h - depth) / 2.0;
     let (top_y, bottom_y) = (ry, ry + depth);
@@ -95,11 +91,7 @@ pub fn paint(used: f64, pal: &Palette, d: i32) -> Canvas {
     let split = cx + rx * (TAU * used.min(0.5)).cos();
     let solid = |c: Color| premul(c, 255);
     let blend = |c: fn(&Palette, Slice) -> Color, share: f64| {
-        mix(
-            solid(c(pal, Slice::Free)),
-            solid(c(pal, Slice::Used)),
-            share,
-        )
+        mix(solid(c(pal, Slice::Free)), solid(c(pal, Slice::Used)), share)
     };
     let edge = k;
     draw(PIE_W, PIE_H, d, |x, y| {
@@ -123,11 +115,7 @@ pub fn paint(used: f64, pal: &Palette, d: i32) -> Canvas {
         let mut band = blend(Palette::side, side_used);
         if pal.gloss {
             let u = ((mx - cx) / rx).clamp(-1.0, 1.0);
-            band = mix(
-                band,
-                solid(Color::rgb(0, 0, 0)),
-                BAND_SHADE * u.abs().powi(3),
-            );
+            band = mix(band, solid(Color::rgb(0, 0, 0)), BAND_SHADE * u.abs().powi(3));
         }
         let mut px = scale(band, on);
         let on_top = top(0.0);

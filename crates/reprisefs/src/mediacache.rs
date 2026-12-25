@@ -115,18 +115,11 @@ pub struct MediaCache {
 impl MediaCache {
     /// None without a home folder.
     pub fn system() -> Option<MediaCache> {
-        Some(MediaCache::at(
-            reprisexdg::cache_home()?.join("reprise/media"),
-        ))
+        Some(MediaCache::at(reprisexdg::cache_home()?.join("reprise/media")))
     }
 
     pub fn at(root: PathBuf) -> MediaCache {
-        MediaCache {
-            root,
-            file_max: FILE_MAX,
-            total_max: TOTAL_MAX,
-            measured: Mutex::new(None),
-        }
+        MediaCache { root, file_max: FILE_MAX, total_max: TOTAL_MAX, measured: Mutex::new(None) }
     }
 
     pub fn root(&self) -> &Path {
@@ -165,10 +158,7 @@ impl MediaCache {
                 folders.entry(folder).or_default().push(line);
             }
         }
-        std::fs::DirBuilder::new()
-            .recursive(true)
-            .mode(0o700)
-            .create(&self.root)?;
+        std::fs::DirBuilder::new().recursive(true).mode(0o700).create(&self.root)?;
         for (folder, new) in folders {
             self.add(&self.file(folder), new)?;
         }
@@ -274,9 +264,7 @@ mod tests {
         ];
         cache.keep(&answers).unwrap();
         let newer = (8, AT.1, AT.2);
-        cache
-            .keep(&[(Path::new("/m/a/1.mp3"), newer, &song("New"))])
-            .unwrap();
+        cache.keep(&[(Path::new("/m/a/1.mp3"), newer, &song("New"))]).unwrap();
         let kept = cache.load(Path::new("/m/a"));
         assert_eq!(kept.len(), 2);
         assert_eq!(kept[&OsString::from("1.mp3")], (newer, song("New")));
@@ -296,9 +284,7 @@ mod tests {
     #[test]
     fn only_the_user_can_read_the_answers() {
         let (dir, cache) = cache();
-        cache
-            .keep(&[(Path::new("/m/a.mp3"), AT, &song("A"))])
-            .unwrap();
+        cache.keep(&[(Path::new("/m/a.mp3"), AT, &song("A"))]).unwrap();
         let mode = |p: &Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
         assert_eq!(mode(&dir.path().join("reprise/media")), 0o700);
         assert_eq!(mode(&cache.file(Path::new("/m"))), 0o600);
@@ -308,9 +294,7 @@ mod tests {
     fn a_damaged_file_loses_only_its_damaged_lines() {
         let (_dir, cache) = cache();
         let (folder, name) = (Path::new("/m"), |n: &str| OsString::from(n));
-        cache
-            .keep(&[(Path::new("/m/a.mp3"), AT, &song("A"))])
-            .unwrap();
+        cache.keep(&[(Path::new("/m/a.mp3"), AT, &song("A"))]).unwrap();
         let file = cache.file(folder);
         let mut bytes = std::fs::read(&file).unwrap();
         // A name that would leave the folder.
@@ -320,9 +304,7 @@ mod tests {
         bytes.extend("[".repeat(100_000).bytes());
         bytes.extend(b"\n{\"name\":\"torn.mp3\",\"stamp\":[7,1");
         std::fs::write(&file, bytes).unwrap();
-        cache
-            .keep(&[(Path::new("/m/b.mp3"), AT, &song("B"))])
-            .unwrap();
+        cache.keep(&[(Path::new("/m/b.mp3"), AT, &song("B"))]).unwrap();
         let kept = cache.load(folder);
         assert_eq!(kept.len(), 2);
         assert!(kept.contains_key(&name("a.mp3")) && kept.contains_key(&name("b.mp3")));
@@ -373,9 +355,7 @@ mod tests {
         for i in 0..100 {
             let path = PathBuf::from(format!("/m/{i}.mp3"));
             cache.keep(&[(&path, AT, &song("A"))]).unwrap();
-            let len = std::fs::metadata(cache.file(Path::new("/m")))
-                .unwrap()
-                .len();
+            let len = std::fs::metadata(cache.file(Path::new("/m"))).unwrap().len();
             assert!(len <= 4096, "{len} bytes after {i}");
         }
         let kept = cache.load(Path::new("/m"));

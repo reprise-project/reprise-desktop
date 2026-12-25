@@ -163,9 +163,7 @@ impl Decoders {
     fn stand_in(&self, state: &AtomicU8) {
         let spare = self.limits.spare;
         let free = |n: usize| (n < spare).then_some(n + 1);
-        let taken = self
-            .spares
-            .try_update(Ordering::AcqRel, Ordering::Acquire, free);
+        let taken = self.spares.try_update(Ordering::AcqRel, Ordering::Acquire, free);
         if taken.is_err() {
             return;
         }
@@ -204,10 +202,7 @@ impl Decoders {
             return None;
         }
         *n += 1;
-        Some(Held {
-            app: app.to_string(),
-            held: self.held.clone(),
-        })
+        Some(Held { app: app.to_string(), held: self.held.clone() })
     }
 }
 

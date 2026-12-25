@@ -90,10 +90,7 @@ impl Daemon {
         }
         out.push(Effect::Log(
             Level::Info,
-            format!(
-                "{}'s session {} is in the background with a remote client",
-                e.user, e.id
-            ),
+            format!("{}'s session {} is in the background with a remote client", e.user, e.id),
         ));
         let id = e.id.clone();
         self.sessions.set_background(&id, true);

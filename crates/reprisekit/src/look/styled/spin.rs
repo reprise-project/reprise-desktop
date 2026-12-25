@@ -79,11 +79,7 @@ mod tests {
             assert_eq!(p.frame(State::Normal), Rect::new(0, 0, 15, 8), "{part:?}");
             assert_eq!(p.frame(State::Hot), Rect::new(0, 8, 15, 8), "{part:?}");
             assert_eq!(p.frame(State::Pressed), Rect::new(0, 16, 15, 8), "{part:?}");
-            assert_eq!(
-                p.frame(State::Disabled),
-                Rect::new(0, 24, 15, 8),
-                "{part:?}"
-            );
+            assert_eq!(p.frame(State::Disabled), Rect::new(0, 24, 15, 8), "{part:?}");
         }
     }
 
@@ -99,24 +95,12 @@ mod tests {
     fn the_chevron_inks_the_faces_mark_at_rest_hot_and_pressed() {
         let s = blue::Variant::Blue.scheme();
         for (part, faces) in [
-            (
-                Part::SpinUp,
-                [s.spin_up.normal, s.spin_up.hot, s.spin_up.pressed],
-            ),
-            (
-                Part::SpinDown,
-                [s.spin_down.normal, s.spin_down.hot, s.spin_down.pressed],
-            ),
+            (Part::SpinUp, [s.spin_up.normal, s.spin_up.hot, s.spin_up.pressed]),
+            (Part::SpinDown, [s.spin_down.normal, s.spin_down.hot, s.spin_down.pressed]),
         ] {
-            for (state, face) in [State::Normal, State::Hot, State::Pressed]
-                .into_iter()
-                .zip(faces)
+            for (state, face) in [State::Normal, State::Hot, State::Pressed].into_iter().zip(faces)
             {
-                assert_eq!(
-                    ink(part, state),
-                    face.mark.unwrap().argb(),
-                    "{part:?} {state:?}"
-                );
+                assert_eq!(ink(part, state), face.mark.unwrap().argb(), "{part:?} {state:?}");
             }
         }
     }
@@ -144,20 +128,15 @@ mod tests {
                 Arrow::Up => (up, down, Part::SpinUp, Part::SpinDown),
                 _ => (down, up, Part::SpinDown, Part::SpinUp),
             };
-            assert!(
-                frame_of(&c, lit, lit_part, state),
-                "{arrow:?} {how:?}: its frame"
-            );
+            assert!(frame_of(&c, lit, lit_part, state), "{arrow:?} {how:?}: its frame");
             assert!(
                 frame_of(&c, rest, rest_part, State::Normal),
                 "{arrow:?} {how:?}: the other at rest"
             );
         }
         let greyed = draw(false, None);
-        for lit in [
-            Some((Arrow::Up, Interaction::Hot)),
-            Some((Arrow::Down, Interaction::Pressed)),
-        ] {
+        for lit in [Some((Arrow::Up, Interaction::Hot)), Some((Arrow::Down, Interaction::Pressed))]
+        {
             assert!(draw(false, lit) == greyed, "a greyed spinner under {lit:?}");
         }
     }
@@ -250,9 +229,7 @@ mod tests {
             .collect();
         let min_x = hits.iter().map(|&(x, _)| x).min().unwrap();
         let min_y = hits.iter().map(|&(_, y)| y).min().unwrap();
-        hits.into_iter()
-            .map(|(x, y)| (x - min_x, y - min_y))
-            .collect()
+        hits.into_iter().map(|(x, y)| (x - min_x, y - min_y)).collect()
     }
 
     /// A year field's buttons are 16x9 or 16x10, the plain spinner's 15x8.

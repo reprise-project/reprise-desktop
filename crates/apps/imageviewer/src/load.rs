@@ -83,16 +83,11 @@ pub struct Unopened {
 
 impl Picture {
     pub fn source(&self) -> Source {
-        Source {
-            stamp: self.stamp,
-            fingerprint: Some(self.fingerprint),
-        }
+        Source { stamp: self.stamp, fingerprint: Some(self.fingerprint) }
     }
 
     pub fn size(&self) -> (u32, u32) {
-        self.frames
-            .first()
-            .map_or((0, 0), |(c, _)| (c.width, c.height))
+        self.frames.first().map_or((0, 0), |(c, _)| (c.width, c.height))
     }
 
     pub fn animated(&self) -> bool {
@@ -238,9 +233,8 @@ fn read(
     stamp: Option<Stamp>,
 ) -> Result<Picture, String> {
     let budget = Budget::viewer();
-    let bytes = file
-        .and_then(|f| read_capped_from(f, budget.file))
-        .map_err(|e| read_error(path, e))?;
+    let bytes =
+        file.and_then(|f| read_capped_from(f, budget.file)).map_err(|e| read_error(path, e))?;
     let mut p = picture(&bytes, budget)?;
     p.path = path.to_path_buf();
     p.stamp = stamp;
@@ -261,10 +255,7 @@ pub(crate) fn picture(bytes: &[u8], budget: Budget) -> Result<Picture, String> {
     let len = bytes.len() as u64;
     let over = Over::of(bytes);
     if let Some(f) = frames(bytes, budget) {
-        let frames: Vec<_> = f
-            .into_iter()
-            .map(|f| (Arc::new(f.canvas), f.delay_ms))
-            .collect();
+        let frames: Vec<_> = f.into_iter().map(|f| (Arc::new(f.canvas), f.delay_ms)).collect();
         let profile = profile(bytes);
         return Ok(Picture {
             path: PathBuf::new(),
@@ -283,13 +274,11 @@ pub(crate) fn picture(bytes: &[u8], budget: Budget) -> Result<Picture, String> {
             title: None,
         });
     }
-    let d = Decoders::viewer_set()
-        .decode_to_save(bytes, budget)
-        .map_err(|e| match e {
-            Unread::TooLarge => too_large(),
-            Unread::Unreadable => cannot_open(),
-            Unread::NoDecoder => tr!("no-heic-decoder"),
-        })?;
+    let d = Decoders::viewer_set().decode_to_save(bytes, budget).map_err(|e| match e {
+        Unread::TooLarge => too_large(),
+        Unread::Unreadable => cannot_open(),
+        Unread::NoDecoder => tr!("no-heic-decoder"),
+    })?;
     Ok(Picture {
         path: PathBuf::new(),
         rewrite: Rewrite::of(bytes),
@@ -349,10 +338,7 @@ fn while_still(path: PathBuf, seen: Source, then: impl FnOnce(PathBuf, Source) -
     match still(&path, seen) {
         Ok(Some(seen)) => then(path, seen),
         Ok(None) => Msg::Another(path),
-        Err(e) => Msg::Deleted {
-            path,
-            result: Err(why(&e)),
-        },
+        Err(e) => Msg::Deleted { path, result: Err(why(&e)) },
     }
 }
 
@@ -398,12 +384,7 @@ fn work(rx: Receiver<Job>, post: Poster<Msg>) {
                 let listing = std::thread::Builder::new().name("imageviewer-list".into());
                 if let Err(e) = listing.spawn(move || {
                     if let Ok(pictures) = crate::folder::list(&dir, crate::folder::BY_NAME) {
-                        own.post(Msg::Listed {
-                            dir,
-                            order,
-                            early: true,
-                            pictures,
-                        });
+                        own.post(Msg::Listed { dir, order, early: true, pictures });
                     }
                     own.post(run(job));
                 }) {
@@ -431,61 +412,41 @@ fn replaces(later: &Job, job: &Job) -> bool {
 
 pub fn run(job: Job) -> Msg {
     match job {
-        Job::Open { generation, path } => Msg::Opened {
-            generation,
-            picture: open(&path),
-            copied: None,
-        },
-        Job::OpenEntry {
-            generation,
-            zip,
-            entry,
-        } => match crate::walk::copy_out(&zip, &entry, Budget::viewer().file) {
-            Ok(copied) => Msg::Opened {
-                generation,
-                picture: open(&copied.path),
-                copied: Some(copied),
-            },
-            Err(why) => Msg::Opened {
-                generation,
-                picture: Err(Unopened { why, stamp: None }),
-                copied: None,
-            },
-        },
-        Job::Reread {
-            generation,
-            path,
-            was,
-        } => {
+        Job::Open { generation, path } => {
+            Msg::Opened { generation, picture: open(&path), copied: None }
+        }
+        Job::OpenEntry { generation, zip, entry } => {
+            match crate::walk::copy_out(&zip, &entry, Budget::viewer().file) {
+                Ok(copied) => {
+                    Msg::Opened { generation, picture: open(&copied.path), copied: Some(copied) }
+                }
+                Err(why) => Msg::Opened {
+                    generation,
+                    picture: Err(Unopened { why, stamp: None }),
+                    copied: None,
+                },
+            }
+        }
+        Job::Reread { generation, path, was } => {
             let now = std::fs::metadata(&path).ok().as_ref().map(stamp);
             if now.is_none() || now == was {
                 return Msg::Unchanged;
             }
             match open(&path) {
-                Ok(picture) => Msg::Reread {
-                    generation,
-                    picture,
-                },
+                Ok(picture) => Msg::Reread { generation, picture },
                 Err(file) => Msg::Unread { generation, file },
             }
         }
         Job::List(dir, order) => match crate::folder::list(&dir, order) {
-            Ok(pictures) => Msg::Listed {
-                dir,
-                order,
-                early: false,
-                pictures,
-            },
+            Ok(pictures) => Msg::Listed { dir, order, early: false, pictures },
             Err(e) => {
                 log::warn!("imageviewer: list the folder: {e}");
                 Msg::Unchanged
             }
         },
-        Job::ListArchive { zip, inner_dir } => Msg::ListedArchive {
-            pictures: crate::walk::list(&zip, &inner_dir),
-            zip,
-            inner_dir,
-        },
+        Job::ListArchive { zip, inner_dir } => {
+            Msg::ListedArchive { pictures: crate::walk::list(&zip, &inner_dir), zip, inner_dir }
+        }
         Job::Render { key, picture } => {
             let (w, h) = (key.size.0.max(1) as u32, key.size.1.max(1) as u32);
             Msg::Rendered {
@@ -495,17 +456,11 @@ pub fn run(job: Job) -> Msg {
         }
         Job::Fate { path, erase, seen } => while_still(path, seen, |path, seen| {
             let others = reprisefs::owners::others(std::slice::from_ref(&path));
-            Msg::Fate {
-                mode: fate(&path, erase, &others),
-                path,
-                others,
-                seen,
-            }
+            Msg::Fate { mode: fate(&path, erase, &others), path, others, seen }
         }),
-        Job::Delete { path, erase, seen } => while_still(path, seen, |path, _| Msg::Deleted {
-            result: delete(&path, erase),
-            path,
-        }),
+        Job::Delete { path, erase, seen } => {
+            while_still(path, seen, |path, _| Msg::Deleted { result: delete(&path, erase), path })
+        }
     }
 }
 
@@ -554,10 +509,7 @@ mod tests {
         let path = dir.path().join("a.png");
         std::fs::write(&path, b"not a picture").unwrap();
         let (tx, rx) = channel();
-        let open = |generation| Job::Open {
-            generation,
-            path: path.clone(),
-        };
+        let open = |generation| Job::Open { generation, path: path.clone() };
         let list = || Job::List(dir.path().into(), crate::folder::BY_NAME);
         tx.send(open(1)).unwrap();
         tx.send(list()).unwrap();
@@ -595,12 +547,7 @@ mod tests {
         work(rx, post);
         let listed: Vec<_> = (posted.iter())
             .map(|m| match m {
-                Msg::Listed {
-                    order,
-                    early,
-                    pictures,
-                    ..
-                } => (order, early, pictures),
+                Msg::Listed { order, early, pictures, .. } => (order, early, pictures),
                 _ => panic!("a listing"),
             })
             .collect();
@@ -632,9 +579,7 @@ mod tests {
         std::thread::spawn(move || tx.send(open(&p).err().map(|e| e.why)));
         let opened = rx.recv_timeout(std::time::Duration::from_secs(60));
         assert_eq!(
-            opened
-                .expect("the open returns without a writer")
-                .as_deref(),
+            opened.expect("the open returns without a writer").as_deref(),
             Some(cannot_open().as_str())
         );
     }
@@ -647,15 +592,10 @@ mod tests {
                 .into_bytes();
         pam.resize(pam.len() + (w * h * 4) as usize, 0xff);
         assert_eq!(
-            Decoders::default_set()
-                .decode(&pam, (96, 96), Budget::THUMBNAIL)
-                .err(),
+            Decoders::default_set().decode(&pam, (96, 96), Budget::THUMBNAIL).err(),
             Some(Unread::TooLarge)
         );
-        let viewer = Budget {
-            file: 1 << 30,
-            pixels: 4 * Budget::THUMBNAIL.pixels,
-        };
+        let viewer = Budget { file: 1 << 30, pixels: 4 * Budget::THUMBNAIL.pixels };
         let p = picture(&pam, viewer).unwrap();
         assert_eq!(p.size(), (w, h));
         drop(p);

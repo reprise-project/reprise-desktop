@@ -21,11 +21,9 @@ pub fn sentence(ask: &Ask, name: &str) -> String {
     match ask {
         Ask::PinCode => tr!("pair-type-pin", name = name),
         Ask::Passkey => tr!("pair-type-passkey", name = name),
-        Ask::ShowPin(_) | Ask::ShowPasskey(_) => tr!(
-            "pair-show-passkey",
-            name = name,
-            enter = reprisekit::keycap::shown_chord("Enter")
-        ),
+        Ask::ShowPin(_) | Ask::ShowPasskey(_) => {
+            tr!("pair-show-passkey", name = name, enter = reprisekit::keycap::shown_chord("Enter"))
+        }
         Ask::Confirm(_) => tr!("pair-confirm-passkey", name = name),
         Ask::Authorize => tr!("pair-authorize", name = name),
     }
@@ -55,18 +53,10 @@ pub fn items(
     let wrap_w = forms.text.len(body.width);
     let lines = wrap(text, &sentence(ask, name), wrap_w, forms.fonts.size_px);
     let refs: Vec<&str> = lines.iter().map(|l| &*l.text).collect();
-    let mut out = vec![Item::lines_at(
-        "sentence", body.x, body.y, body.width, &refs,
-    )];
+    let mut out = vec![Item::lines_at("sentence", body.x, body.y, body.width, &refs)];
     let mut y = body.y + LINE_H * lines.len() as i32 + 12;
     if let Some(code) = shown_code(ask) {
-        out.push(Item::label_at(
-            "shown",
-            body.x + 16,
-            y,
-            body.width - 16,
-            &code,
-        ));
+        out.push(Item::label_at("shown", body.x + 16, y, body.width - 16, &code));
         y += LINE_H + 12;
     }
     match ask {
@@ -77,12 +67,7 @@ pub fn items(
                 tr!("pair-passkey-label")
             };
             out.push(Item::label_at("code_label", body.x, y + 4, 60, &label));
-            out.push(Item::edit(
-                CODE,
-                Rect::new(body.x + 64, y, 120, EDIT_H),
-                "",
-                true,
-            ));
+            out.push(Item::edit(CODE, Rect::new(body.x + 64, y, 120, EDIT_H), "", true));
         }
         Ask::Confirm(_) => {
             out.push(radio(YES, body.x, y, &tr!("pair-match"), accept));
@@ -116,11 +101,9 @@ pub fn answer(ask: &Ask, form: &Form) -> Option<Answer> {
     match ask {
         Ask::PinCode => pin(form.edit_text(CODE)).map(Answer::Pin),
         Ask::Passkey => passkey(form.edit_text(CODE)).map(Answer::Passkey),
-        Ask::Confirm(_) | Ask::Authorize => Some(if form.checked(YES) == Some(true) {
-            Answer::Accept
-        } else {
-            Answer::Reject
-        }),
+        Ask::Confirm(_) | Ask::Authorize => {
+            Some(if form.checked(YES) == Some(true) { Answer::Accept } else { Answer::Reject })
+        }
         Ask::ShowPin(_) | Ask::ShowPasskey(_) => None,
     }
 }
@@ -143,14 +126,7 @@ mod tests {
 
     fn form(ask: &Ask) -> Form {
         let text = TextRenderer::load(&FontConfig::default());
-        Form::new(items(
-            ask,
-            "Pad",
-            Rect::new(10, 10, 300, 150),
-            &text,
-            &Theme::default(),
-            true,
-        ))
+        Form::new(items(ask, "Pad", Rect::new(10, 10, 300, 150), &text, &Theme::default(), true))
     }
 
     #[test]
@@ -207,9 +183,6 @@ mod tests {
         let f = form(&ask);
         assert!(!ready(&ask, &f));
         assert_eq!(answer(&ask, &f), None);
-        assert_eq!(
-            sentence(&ask, "Pad"),
-            "Type this passkey on Pad, then press its Enter key:"
-        );
+        assert_eq!(sentence(&ask, "Pad"), "Type this passkey on Pad, then press its Enter key:");
     }
 }

@@ -4,11 +4,7 @@ use std::sync::atomic::AtomicBool;
 
 /// Wednesday 16 December 2026, 15:00 local, weeks starting on Monday.
 fn cal(order: DateOrder) -> Calendar {
-    Calendar {
-        now: mktime(2026, 12, 16, 15, 0, 0),
-        order,
-        first_weekday: 1,
-    }
+    Calendar { now: mktime(2026, 12, 16, 15, 0, 0), order, first_weekday: 1 }
 }
 
 fn parse(text: &str) -> Terms {
@@ -50,10 +46,7 @@ fn an_unknown_key_or_value_stays_in_the_name() {
     let t = parse("kind:banana size:big modified:soon type:pdf");
     assert_eq!(
         t,
-        Terms {
-            name: "kind:banana size:big modified:soon type:pdf".into(),
-            ..Terms::default()
-        }
+        Terms { name: "kind:banana size:big modified:soon type:pdf".into(), ..Terms::default() }
     );
 }
 
@@ -99,14 +92,8 @@ fn named_periods_end_with_today() {
     assert_eq!(m("week"), Some((day(2026, 12, 14).0, end)), "Monday");
     assert_eq!(m("month"), Some((day(2026, 12, 1).0, end)));
     assert_eq!(m("year"), Some((day(2026, 1, 1).0, end)));
-    let sunday = Calendar {
-        first_weekday: 0,
-        ..cal(DateOrder::Mdy)
-    };
-    assert_eq!(
-        Terms::parse("modified:week", &sunday).modified,
-        Some((day(2026, 12, 13).0, end))
-    );
+    let sunday = Calendar { first_weekday: 0, ..cal(DateOrder::Mdy) };
+    assert_eq!(Terms::parse("modified:week", &sunday).modified, Some((day(2026, 12, 13).0, end)));
 }
 
 #[test]
@@ -139,10 +126,7 @@ fn admits_checks_each_term() {
     assert!(!t.admits(Some(Kind::Document), false, 2000, Some(noon)));
     assert!(!t.admits(Some(Kind::Document), false, 10, Some(noon - 86_400)));
     assert!(!t.admits(Some(Kind::Document), false, 10, None));
-    assert!(
-        !parse("size:<1KB").admits(Some(Kind::Folder), true, 0, None),
-        "a folder has no size"
-    );
+    assert!(!parse("size:<1KB").admits(Some(Kind::Folder), true, 0, None), "a folder has no size");
 }
 
 #[test]
@@ -154,14 +138,8 @@ fn a_kind_comes_from_the_folder_the_program_or_the_type() {
          application/vnd.oasis.opendocument.spreadsheet:x-office-spreadsheet\n\
          image/x-photo-cd:media-optical\nmessage/rfc822:emblem-mail\n",
     ]);
-    assert_eq!(
-        Kind::of(true, false, Some("image/png"), &tree),
-        Some(Kind::Folder)
-    );
-    assert_eq!(
-        Kind::of(false, true, Some("text/x-shellscript"), &tree),
-        Some(Kind::Program)
-    );
+    assert_eq!(Kind::of(true, false, Some("image/png"), &tree), Some(Kind::Folder));
+    assert_eq!(Kind::of(false, true, Some("text/x-shellscript"), &tree), Some(Kind::Program));
     let of = |m| Kind::of(false, false, Some(m), &tree);
     assert_eq!(of("image/jpeg"), Some(Kind::Picture));
     assert_eq!(of("audio/flac"), Some(Kind::Music));
@@ -170,10 +148,7 @@ fn a_kind_comes_from_the_folder_the_program_or_the_type() {
     assert_eq!(of("application/x-compressed-tar"), Some(Kind::Archive));
     assert_eq!(of("application/vnd.rar"), Some(Kind::Archive));
     assert_eq!(of("application/epub+zip"), Some(Kind::Document));
-    assert_eq!(
-        of("application/vnd.oasis.opendocument.spreadsheet"),
-        Some(Kind::Document)
-    );
+    assert_eq!(of("application/vnd.oasis.opendocument.spreadsheet"), Some(Kind::Document));
     assert_eq!(of("application/pdf"), Some(Kind::Document));
     assert_eq!(of("font/ttf"), None);
     assert_eq!(of("application/x-font-bdf"), None);
@@ -185,11 +160,8 @@ fn a_kind_comes_from_the_folder_the_program_or_the_type() {
 #[test]
 fn a_kind_filter_keeps_only_hits_of_that_kind() {
     let dir = tempfile::tempdir().expect("a temp dir");
-    let (pic, doc, sub) = (
-        dir.path().join("a.png"),
-        dir.path().join("a.txt"),
-        dir.path().join("a-dir"),
-    );
+    let (pic, doc, sub) =
+        (dir.path().join("a.png"), dir.path().join("a.txt"), dir.path().join("a-dir"));
     std::fs::write(&pic, "x").expect("write");
     std::fs::write(&doc, "x").expect("write");
     std::fs::create_dir(&sub).expect("mkdir");
@@ -197,10 +169,8 @@ fn a_kind_filter_keeps_only_hits_of_that_kind() {
     let found = |text: &str| {
         let mut q = super::super::Query::folder("", dir.path());
         Terms::parse(text, &cal(DateOrder::Mdy)).narrow(&mut q.filter, &globs);
-        let lines: Vec<String> = [&pic, &doc, &sub]
-            .iter()
-            .map(|p| p.display().to_string())
-            .collect();
+        let lines: Vec<String> =
+            [&pic, &doc, &sub].iter().map(|p| p.display().to_string()).collect();
         let mut cmd = std::process::Command::new("printf");
         cmd.arg("%s\\0").args(lines);
         super::super::collect(cmd, &q, &AtomicBool::new(false))

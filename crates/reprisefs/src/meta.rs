@@ -168,11 +168,8 @@ pub fn folder_look(dir: &Path) -> (Option<String>, Option<PathBuf>) {
     let text = directory_text(dir);
     let icon = text.as_deref().and_then(|t| entry_value(t, ICON_KEY));
     let picture = text.as_deref().and_then(|t| entry_value(t, PICTURE_KEY));
-    let gvfs = if icon.is_some() && picture.is_some() {
-        (None, None)
-    } else {
-        crate::gvfsmeta::look(dir)
-    };
+    let gvfs =
+        if icon.is_some() && picture.is_some() { (None, None) } else { crate::gvfsmeta::look(dir) };
     let picture = match picture {
         Some(v) => picture_at(dir, &v),
         None => gvfs.1,
@@ -308,13 +305,7 @@ pub struct FolderLook<'a> {
 }
 
 pub fn set_folder_icon(dir: &Path, icon: Option<&str>) -> io::Result<()> {
-    set_folder_look(
-        dir,
-        FolderLook {
-            icon: Some(icon),
-            ..FolderLook::default()
-        },
-    )
+    set_folder_look(dir, FolderLook { icon: Some(icon), ..FolderLook::default() })
 }
 
 /// Into `dir`'s [`DIRECTORY_FILE`] in one write. A picture whose path is not UTF-8 is refused, and
@@ -350,12 +341,8 @@ pub fn set_folder_look(dir: &Path, look: FolderLook) -> io::Result<()> {
 }
 
 fn picture_value(dir: &Path, pic: &Path) -> io::Result<String> {
-    let rel = (pic.strip_prefix(dir).ok())
-        .filter(|r| !r.as_os_str().is_empty())
-        .unwrap_or(pic);
-    let s = rel
-        .to_str()
-        .ok_or_else(|| io::Error::from(io::ErrorKind::InvalidFilename))?;
+    let rel = (pic.strip_prefix(dir).ok()).filter(|r| !r.as_os_str().is_empty()).unwrap_or(pic);
+    let s = rel.to_str().ok_or_else(|| io::Error::from(io::ErrorKind::InvalidFilename))?;
     Ok(escape(s))
 }
 
@@ -423,10 +410,7 @@ pub fn write_summary(path: &Path, moves: &[(usize, String)]) -> io::Result<()> {
             continue;
         };
         if let Err(e) = set_summary(path, key, value) {
-            log::warn!(
-                "properties: could not write {key} on {}: {e}",
-                path.display()
-            );
+            log::warn!("properties: could not write {key} on {}: {e}", path.display());
             first.get_or_insert(e);
         }
     }
@@ -501,13 +485,7 @@ mod tests {
         std::fs::create_dir(&d).unwrap();
         let read = || std::fs::read_to_string(d.join(DIRECTORY_FILE)).unwrap();
         let set = |p: Option<&Path>| {
-            set_folder_look(
-                &d,
-                FolderLook {
-                    picture: Some(p),
-                    ..FolderLook::default()
-                },
-            )
+            set_folder_look(&d, FolderLook { picture: Some(p), ..FolderLook::default() })
         };
         assert_eq!(folder_picture(&d), None);
         set(Some(&d.join(" beach.jpg"))).unwrap();
@@ -595,29 +573,16 @@ mod tests {
         if std::fs::write(d.join("probe"), "").is_ok() {
             return;
         }
-        let look = FolderLook {
-            icon: Some(Some("folder-music")),
-            picture: Some(Some(&d.join("b.png"))),
-        };
+        let look =
+            FolderLook { icon: Some(Some("folder-music")), picture: Some(Some(&d.join("b.png"))) };
         let refused = set_folder_look(&d, look);
-        let cleared = set_folder_look(
-            &d,
-            FolderLook {
-                picture: Some(None),
-                ..FolderLook::default()
-            },
-        );
+        let cleared =
+            set_folder_look(&d, FolderLook { picture: Some(None), ..FolderLook::default() });
         std::fs::set_permissions(&d, PermissionsExt::from_mode(0o755)).unwrap();
         for e in [refused, cleared] {
-            assert_eq!(
-                e.map_err(|e| e.kind()),
-                Err(io::ErrorKind::PermissionDenied)
-            );
+            assert_eq!(e.map_err(|e| e.kind()), Err(io::ErrorKind::PermissionDenied));
         }
-        assert_eq!(
-            std::fs::read_to_string(d.join(DIRECTORY_FILE)).unwrap(),
-            old
-        );
+        assert_eq!(std::fs::read_to_string(d.join(DIRECTORY_FILE)).unwrap(), old);
         let names: Vec<_> = std::fs::read_dir(&d).unwrap().flatten().collect();
         assert_eq!(names.len(), 1, "no temporary file is left");
     }
